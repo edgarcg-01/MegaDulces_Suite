@@ -24,7 +24,7 @@ function fakeTrx(f: Fake) {
       const skus = params[0] as string[];
       return Promise.resolve({ rows: (f.barras ?? []).filter((x) => skus.includes(x.sku)) });
     }
-    if (/FROM catalog\.products/.test(sql) && /GROUP BY 1/.test(sql)) return Promise.resolve({ rows: f.catalogo });
+    if (/mkt:promos-kepler/.test(sql)) return Promise.resolve({ rows: f.catalogo });
     if (/v_kepler_sales_lines/.test(sql) && /min\(business_date\)/.test(sql)) {
       const canales = params[params.length - 1] as string[];
       return Promise.resolve({ rows: f.semana.filter((r) => canales.includes(String(r['canal']))) });

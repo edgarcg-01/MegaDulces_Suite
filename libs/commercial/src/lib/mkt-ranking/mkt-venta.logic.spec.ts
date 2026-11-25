@@ -130,3 +130,31 @@ describe('[MKT.30] ranking de vendedores (sólo lo que se le cargó)', () => {
     expect(armar({ canal: 'ruta' }).mostrador).toBeNull();
   });
 });
+
+describe('[MKT.47] la promoción vigente que no vendió sale con 0', () => {
+  // Vendió en las 4 semanas anteriores en mostrador de 02, y esta semana nada.
+  const vigente: PromoBase = { promo_id: 'k-00041', code: '00041', nombre: '$120 MARCA DE PRUEBA', productos: ['N1'], canales: ['mostrador'], sucursales: ['02'] };
+  const conVigente = (filtro = {}, objetivos: Parameters<typeof armarRankings>[0]['objetivos'] = []) =>
+    armarRankings({ lineas: base(), promos: [...PROMOS, vigente], objetivos, sucursales: SUC, filtro });
+
+  it('⭐ entra con 0 paquetes, al final, con su objetivo y avance 0 (es la que va mal)', () => {
+    const r = conVigente({}, [{ promo_id: 'k-00041', canal: 'mostrador', warehouse_code: '02', objetivo: 8 }]);
+    const p = r.promos.find((x) => x.code === '00041')!;
+    expect(p).toMatchObject({ paquetes: 0, objetivo: 8, avance: 0, dinero: 0 });
+    expect(r.promos[r.promos.length - 1].code).toBe('00041');
+    expect(r.totales.objetivo).toBe(8);
+    expect(r.totales.promos_sin_dato).toBe(armar().totales.promos_sin_dato); // no suma «sin dato»
+  });
+
+  it('[negativa] fuera del filtro no sale: otro canal (vecinal) u otra sucursal (06) o zona (ZAMORA)', () => {
+    expect(conVigente({ canal: 'preventa' }).promos.find((x) => x.code === '00041')).toBeUndefined();
+    expect(conVigente({ sucursal: '06' }).promos.find((x) => x.code === '00041')).toBeUndefined();
+    expect(conVigente({ zona: 'ZAMORA' }).promos.find((x) => x.code === '00041')).toBeUndefined();
+    expect(conVigente({ zona: 'LA PIEDAD RD' }).promos.find((x) => x.code === '00041')).toBeDefined();
+  });
+
+  it('[negativa] sin saber dónde está vigente (sin `canales`) sólo sale lo que vendió, como antes', () => {
+    const r = armarRankings({ lineas: base(), promos: [...PROMOS, { ...vigente, canales: undefined }], objetivos: [], sucursales: SUC, filtro: {} });
+    expect(r.promos.find((x) => x.code === '00041')).toBeUndefined();
+  });
+});
