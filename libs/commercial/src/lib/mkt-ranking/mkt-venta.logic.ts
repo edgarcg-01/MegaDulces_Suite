@@ -76,6 +76,23 @@ export interface DesglosePromo {
   dinero: number | null;
 }
 
+/**
+ * `[MKT.49]` El semáforo del avance, regla del PM (2026-11-26): del 50 % del objetivo para arriba,
+ * verde («cumple»); abajo, rojo («debajo»). Sin objetivo no hay semáforo (`null`): no se pinta de rojo
+ * lo que nadie midió (ADR-056). Vive aquí para que la pantalla y el PDF no lo recalculen.
+ */
+export const UMBRAL_SEMAFORO = 0.5;
+export type Semaforo = 'cumple' | 'debajo';
+export function semaforo(avance: number | null): Semaforo | null {
+  if (avance === null || !Number.isFinite(avance)) return null;
+  return avance >= UMBRAL_SEMAFORO ? 'cumple' : 'debajo';
+}
+
+/** paquetes ÷ objetivo; `null` si no hay objetivo (o es 0). */
+function avanceDe(paquetes: number, objetivo: number | null): number | null {
+  return objetivo ? paquetes / objetivo : null;
+}
+
 export interface PromoVenta extends DesglosePromo {
   promo_id: string;
   code: string;
@@ -84,8 +101,9 @@ export interface PromoVenta extends DesglosePromo {
   objetivo: number | null;
   /** paquetes ÷ objetivo (sin tope: aquí se ve cuánto se pasó); `null` sin objetivo. */
   avance: number | null;
+  semaforo: Semaforo | null;
   por_canal: Array<DesglosePromo & { canal: Canal }>;
-  por_sucursal: Array<DesglosePromo & { warehouse_code: string; nombre: string; zona: string; objetivo: number | null }>;
+  por_sucursal: Array<DesglosePromo & { warehouse_code: string; nombre: string; zona: string; objetivo: number | null; avance: number | null; semaforo: Semaforo | null }>;
 }
 
 export interface PromoDeVendedor {
@@ -113,7 +131,16 @@ export interface VendedorVenta {
 }
 
 export interface RankingsVenta {
-  totales: { paquetes: number; objetivo: number | null; dinero: number; promos: number; promos_sin_dato: number };
+  totales: {
+    paquetes: number; objetivo: number | null; dinero: number; promos: number; promos_sin_dato: number;
+    /** `[MKT.50]` Promociones que vendieron al menos un paquete (las vigentes en 0 no cuentan). */
+    promos_con_venta: number;
+    /** Paquetes de las promociones QUE TIENEN objetivo: el avance global compara peras con peras. */
+    paquetes_con_objetivo: number;
+    /** paquetes_con_objetivo ÷ objetivo; `null` si ninguna tiene objetivo. */
+    avance: number | null;
+    semaforo: Semaforo | null;
+  };
   sucursal_top: { warehouse_code: string; nombre: string; zona: string; paquetes: number } | null;
   promos: PromoVenta[];
   vendedores: VendedorVenta[];
@@ -214,20 +241,27 @@ export function armarRankings(p: {
   const promosVenta: PromoVenta[] = promos.filter((pr) => porPromo.has(pr.code) || vigenteEnFiltro(pr)).map((pr) => {
     const a = porPromo.get(pr.code) ?? { total: nuevo(), canal: new Map<Canal, Acc>(), suc: new Map<string, Acc>() };
     const objetivo = objPromo.get(pr.promo_id) ?? null;
+    const avance = avanceDe(a.total.paquetes, objetivo);
     return {
       promo_id: pr.promo_id, code: pr.code, nombre: pr.nombre,
       paquetes: a.total.paquetes, dinero: dineroO(pr, a.total.dinero),
-      objetivo, avance: objetivo ? a.total.paquetes / objetivo : null,
+      objetivo, avance, semaforo: semaforo(avance),
       por_canal: CANALES.filter((c) => a.canal.has(c)).map((c) => ({ canal: c, paquetes: a.canal.get(c)!.paquetes, dinero: dineroO(pr, a.canal.get(c)!.dinero) })),
-      por_sucursal: [...a.suc.entries()].map(([w, x]) => ({
-        warehouse_code: w, nombre: nombreSuc(w), zona: zonaDe(sucursales, w),
-        paquetes: x.paquetes, dinero: dineroO(pr, x.dinero), objetivo: objSuc.get(`${pr.promo_id}|${w}`) ?? null,
-      })).sort((x, y) => y.paquetes - x.paquetes || x.warehouse_code.localeCompare(y.warehouse_code)),
+      por_sucursal: [...a.suc.entries()].map(([w, x]) => {
+        const obj = objSuc.get(`${pr.promo_id}|${w}`) ?? null;
+        const av = avanceDe(x.paquetes, obj);
+        return {
+          warehouse_code: w, nombre: nombreSuc(w), zona: zonaDe(sucursales, w),
+          paquetes: x.paquetes, dinero: dineroO(pr, x.dinero), objetivo: obj, avance: av, semaforo: semaforo(av),
+        };
+      }).sort((x, y) => y.paquetes - x.paquetes || x.warehouse_code.localeCompare(y.warehouse_code)),
     };
   }).sort((x, y) => y.paquetes - x.paquetes || (y.dinero ?? -1) - (x.dinero ?? -1) || x.nombre.localeCompare(y.nombre, 'es'));
 
   const top = [...porSucursal.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0];
   const objetivoTotal = promosVenta.reduce((acc, x) => acc + (x.objetivo ?? 0), 0);
+  const paquetesConObjetivo = promosVenta.reduce((acc, x) => acc + (x.objetivo ? x.paquetes : 0), 0);
+  const avanceTotal = avanceDe(paquetesConObjetivo, objetivoTotal > 0 ? objetivoTotal : null);
 
   // ── Ranking de vendedores: sólo lo que se le cargó a cada uno ──
   interface AccV { canal: Canal; w: string; vendedor: string; tickets: Set<string>; promos: Map<string, Acc>; visto: Set<string>; total: number }
@@ -276,6 +310,10 @@ export function armarRankings(p: {
       promos: promosVenta.length,
       // Una vigente sin venta (`[MKT.47]`) no deja dinero sin contar: no es «sin dato».
       promos_sin_dato: promosVenta.filter((x) => x.dinero === null && x.paquetes > 0).length,
+      promos_con_venta: promosVenta.filter((x) => x.paquetes > 0).length,
+      paquetes_con_objetivo: paquetesConObjetivo,
+      avance: avanceTotal,
+      semaforo: semaforo(avanceTotal),
     },
     sucursal_top: top ? { warehouse_code: top[0], nombre: nombreSuc(top[0]), zona: zonaDe(sucursales, top[0]), paquetes: top[1] } : null,
     promos: promosVenta,

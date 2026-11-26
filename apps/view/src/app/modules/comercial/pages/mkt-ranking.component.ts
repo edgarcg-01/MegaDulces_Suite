@@ -26,7 +26,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { PROMOS_TABS } from '../promos-tabs';
 import {
-  CANALES, CANAL_VENTA, Canal, MktRankingService, PromoVenta, VendedorVenta, VentaSemana, canalesSinContrastar, coincidePromoVenta, dinero,
+  CANALES, CANAL_VENTA, Canal, MktRankingService, PromoVenta, SEMAFORO_TEXTO, Semaforo, VendedorVenta, VentaSemana, canalesSinContrastar, coincidePromoVenta, dinero,
   moverSemana, pct, textoProductos, textoSemana,
 } from '../mkt-ranking.service';
 import { pdfVenta } from '../mkt-venta-pdf';
@@ -141,8 +141,24 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
                   </td>
                   <td class="vt-num vt-fuerte">{{ n0(p.paquetes) }}</td>
                   <td class="vt-num vt-tenue">{{ p.objetivo === null ? '—' : n0(p.objetivo) }}</td>
-                  <td><div class="vt-avance"><span class="vt-barra" aria-hidden="true"><span [style.width.%]="barra(p.avance)"></span></span><span class="vt-tenue">{{ pct(p.avance) }}</span></div></td>
+                  <td><div class="vt-avance" [attr.data-semaforo]="p.semaforo ?? null" [attr.title]="p.semaforo ? semaforoTexto(p.semaforo) : 'Sin objetivo'">
+                    <span class="vt-barra" aria-hidden="true"><span [style.width.%]="barra(p.avance)"></span></span>
+                    <span class="vt-pct">{{ pct(p.avance) }}</span>@if (p.semaforo) {<span class="sr-only">, {{ semaforoTexto(p.semaforo) }}</span>}</div></td>
                   <td class="vt-num" [class.vt-tenue]="p.dinero === null">{{ dinero(p.dinero) }}</td>
+                </tr>
+              </ng-template>
+              <!-- [MKT.50] El total de la semana con los filtros (del servidor: la búsqueda no lo cambia). -->
+              <ng-template #footer>
+                <tr class="vt-total">
+                  <td></td>
+                  <th scope="row">Total · {{ d.totales.promos_con_venta ?? d.totales.promos }} de {{ d.totales.promos }} promociones vendieron
+                    @if (busqueda()) { <span class="vt-sub">De toda la semana con los filtros; la búsqueda no lo cambia.</span> }</th>
+                  <td class="vt-num">{{ n0(d.totales.paquetes) }}</td>
+                  <td class="vt-num">{{ d.totales.objetivo === null ? '—' : n0(d.totales.objetivo) }}</td>
+                  <td><div class="vt-avance" [attr.data-semaforo]="d.totales.semaforo ?? null">
+                    <span class="vt-barra" aria-hidden="true"><span [style.width.%]="barra(d.totales.avance ?? null)"></span></span>
+                    <span class="vt-pct">{{ pct(d.totales.avance) }}</span>@if (d.totales.semaforo) {<span class="sr-only">, {{ semaforoTexto(d.totales.semaforo) }}</span>}</div></td>
+                  <td class="vt-num">{{ dinero(d.totales.dinero) }}</td>
                 </tr>
               </ng-template>
               <ng-template #emptymessage><tr><td colspan="6" class="vt-tenue">{{ sinCodigosBarras()
@@ -213,11 +229,13 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
             <app-segmented [options]="opcionesDesglose" [value]="desglose()" (valueChange)="desglose.set($any($event))" ariaLabel="Ver por"></app-segmented>
           </div>
           <table class="vt-mini">
-            <thead><tr><th>{{ desglose() === 'sucursal' ? 'Sucursal' : 'Zona' }}</th>@if (desglose() === 'sucursal') {<th>Zona</th>}<th class="vt-num">Paquetes</th><th class="vt-num">Objetivo</th><th class="vt-num">Dinero</th></tr></thead>
+            <thead><tr><th>{{ desglose() === 'sucursal' ? 'Sucursal' : 'Zona' }}</th>@if (desglose() === 'sucursal') {<th>Zona</th>}<th class="vt-num">Paquetes</th><th class="vt-num">Objetivo</th>@if (desglose() === 'sucursal') {<th class="vt-num">Avance</th>}<th class="vt-num">Dinero</th></tr></thead>
             <tbody>
               @for (s of filasDesglose(); track s.clave) {
                 <tr><td>{{ s.nombre }}</td>@if (desglose() === 'sucursal') {<td class="vt-tenue">{{ s.zona }}</td>}<td class="vt-num vt-fuerte">{{ n0(s.paquetes) }}</td>
-                  <td class="vt-num vt-tenue">{{ s.objetivo === null ? '—' : n0(s.objetivo) }}</td><td class="vt-num">{{ dinero(s.dinero) }}</td></tr>
+                  <td class="vt-num vt-tenue">{{ s.objetivo === null ? '—' : n0(s.objetivo) }}</td>
+                  @if (desglose() === 'sucursal') {<td class="vt-num"><span class="vt-pct" [attr.data-semaforo]="s.semaforo ?? null" [attr.title]="s.semaforo ? semaforoTexto(s.semaforo) : 'Sin objetivo'">{{ pct(s.avance) }}</span>@if (s.semaforo) {<span class="sr-only">, {{ semaforoTexto(s.semaforo) }}</span>}</td>}
+                  <td class="vt-num">{{ dinero(s.dinero) }}</td></tr>
               }
             </tbody>
           </table>
@@ -315,7 +333,13 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
     .vt-fila { cursor: pointer; }
     .vt-avance { display: flex; align-items: center; gap: 8px; }
     .vt-barra { flex: 1; height: 6px; border-radius: 999px; background: var(--border, #E4E4E7); overflow: hidden; }
-    .vt-barra > span { display: block; height: 100%; background: var(--action); }
+    .vt-barra > span { display: block; height: 100%; background: var(--fg-3, #6B6B74); }
+    /* [MKT.49] Semáforo: >= 50 % verde, < 50 % rojo; sin objetivo, neutro. El % va escrito junto (el color no va solo). */
+    .vt-pct { color: var(--fg-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+    [data-semaforo="cumple"] .vt-barra > span { background: var(--ok-fg); }
+    [data-semaforo="debajo"] .vt-barra > span { background: var(--bad-fg); }
+    [data-semaforo="cumple"] .vt-pct, .vt-pct[data-semaforo="cumple"] { color: var(--ok-soft-fg); font-weight: 700; }
+    [data-semaforo="debajo"] .vt-pct, .vt-pct[data-semaforo="debajo"] { color: var(--bad-soft-fg); font-weight: 700; }
     .vt-aviso { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--fg-2); background: var(--surface-1, #FAFAFA);
       border: 1px solid var(--border, #E4E4E7); border-radius: 8px; padding: 8px 12px; }
     .vt-nota { margin: 4px 0 0; font-size: 12px; color: var(--fg-3, #6B6B74); line-height: 1.5; }
@@ -410,7 +434,12 @@ export class MktRankingComponent {
     const suc = d.sucursal_top;
     const sinDato = d.totales.promos_sin_dato;
     return [
-      { label: 'Paquetes', value: d.totales.paquetes, format: 'number', sub: d.totales.objetivo === null ? 'sin objetivo' : `de ${n0(d.totales.objetivo)} de objetivo` },
+      {
+        label: 'Paquetes', value: d.totales.paquetes, format: 'number', tone: this.tono(d.totales.semaforo),
+        sub: d.totales.objetivo === null ? 'sin objetivo'
+          : `de ${n0(d.totales.objetivo)} de objetivo · ${pct(d.totales.avance)}${d.totales.semaforo ? ` (${SEMAFORO_TEXTO[d.totales.semaforo]})` : ''}`,
+      },
+      { label: 'Promociones que vendieron', value: d.totales.promos_con_venta ?? d.totales.promos, format: 'number', sub: `de ${n0(d.totales.promos)} vigentes` },
       {
         label: 'Dinero', value: d.totales.dinero, format: 'currency',
         sub: sinDato ? `al menos · ${sinDato} ${sinDato === 1 ? 'promoción' : 'promociones'} sin dato` : 'lo que pagó el cliente',
@@ -424,7 +453,10 @@ export class MktRankingComponent {
     const p = this.abiertaPromo();
     if (!p) return [];
     return [
-      { label: 'Paquetes', value: p.paquetes, format: 'number', sub: p.objetivo === null ? 'sin objetivo' : `de ${n0(p.objetivo)} · ${pct(p.avance)}` },
+      {
+        label: 'Paquetes', value: p.paquetes, format: 'number', tone: this.tono(p.semaforo),
+        sub: p.objetivo === null ? 'sin objetivo' : `de ${n0(p.objetivo)} · ${pct(p.avance)}${p.semaforo ? ` (${SEMAFORO_TEXTO[p.semaforo]})` : ''}`,
+      },
       { label: 'Dinero', value: p.dinero === null ? 'sin dato' : p.dinero, format: p.dinero === null ? 'text' : 'currency2' },
       { label: 'Lugar', value: `#${this.lugarDe(p)} de ${this.datos()?.promos.length ?? 0}`, format: 'text' },
     ];
@@ -461,6 +493,9 @@ export class MktRankingComponent {
   });
 
   canalTexto(c: Canal): string { return CANAL_VENTA[c]; }
+  semaforoTexto(s: Semaforo): string { return SEMAFORO_TEXTO[s]; }
+  /** El tono de la cifra sigue al semáforo del servidor; sin objetivo, el de siempre. */
+  tono(s: Semaforo | null | undefined): 'ok' | 'bad' | undefined { return s === 'cumple' ? 'ok' : s === 'debajo' ? 'bad' : undefined; }
   barra(avance: number | null): number { return avance === null ? 0 : Math.min(100, Math.round(avance * 100)); }
 
   readonly textoFiltro = computed(() => this.filtrosEnPalabras().join(' · ') || 'todas las sucursales y canales');

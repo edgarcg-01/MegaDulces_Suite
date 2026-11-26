@@ -9,21 +9,30 @@ import type jsPDFType from 'jspdf';
 import {
   INK, M, MUTED, dibujarEncabezado, dibujarNotas, dibujarPies, fecha, fechaHoraArchivo, lastY, loadLibs, loadLogo, tablaBase, alinearTitulos,
 } from '../compras/compras-pdf-comun';
-import { CANAL_VENTA, VendedorVenta, VentaSemana, dinero, pct, textoSemana, canalesSinContrastar } from './mkt-ranking.service';
+import { CANAL_VENTA, SEMAFORO_TEXTO, Semaforo, VendedorVenta, VentaSemana, dinero, pct, textoSemana, canalesSinContrastar } from './mkt-ranking.service';
 
 const SALTO = String.fromCharCode(10);
 const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 });
 
 /** Renglones del ranking de promociones: lugar, promoción (con código), paquetes, objetivo, avance, dinero. */
 export function filasPromos(d: VentaSemana): string[][] {
-  return d.promos.map((p, i) => [
-    String(i + 1),
-    [p.nombre, `Código ${p.code}`].join(SALTO),
-    n0(p.paquetes),
-    p.objetivo === null ? '-' : n0(p.objetivo),
-    p.avance === null ? '-' : pct(p.avance),
-    dinero(p.dinero),
-  ]);
+  // `[MKT.49]` El semáforo va ESCRITO bajo el porcentaje: el PDF se imprime en blanco y negro.
+  const avance = (a: number | null | undefined, s: Semaforo | null | undefined) =>
+    a === null || a === undefined ? '-' : pct(a) + (s ? SALTO + SEMAFORO_TEXTO[s] : '');
+  const t = d.totales;
+  return [
+    ...d.promos.map((p, i) => [
+      String(i + 1),
+      [p.nombre, `Código ${p.code}`].join(SALTO),
+      n0(p.paquetes),
+      p.objetivo === null ? '-' : n0(p.objetivo),
+      avance(p.avance, p.semaforo),
+      dinero(p.dinero),
+    ]),
+    // `[MKT.50]` El total de la semana con los filtros: cuántas vendieron y cuántos paquetes.
+    ['', `Total${SALTO}${t.promos_con_venta ?? t.promos} de ${t.promos} promociones vendieron`, n0(t.paquetes),
+      t.objetivo === null ? '-' : n0(t.objetivo), avance(t.avance, t.semaforo), dinero(t.dinero)],
+  ];
 }
 
 /** Renglones del ranking de vendedores: lugar, vendedor (con su ruta o sucursal), canal, paquetes, promociones, total. */

@@ -414,6 +414,21 @@ Nota de marca de la semana: $63,661.17. Lectura de los renglones de los tickets:
 - El **catálogo** con códigos reutilizados borrados afecta a otros módulos (la app del vendedor lista las promociones desde `catalog.products.is_promo`; NO MEDIDO si muestra las 8). Es de la sincronización compartida: para el responsable técnico.
 - La ventana de «vigente» (4 semanas) deja en cero 47 promociones la semana 47; 30 llevan 2+ semanas sin vender (probablemente agotadas). Con la vigencia de la alta (`/mkt/acuerdos`, cuando esté en prod) se puede acotar.
 
+## 6o. `[MKT.48]`–`[MKT.50]` — incentivo vecinal sin re-factura, semáforo y totales (2026-11-26, C1–C3)
+
+**Pedido (PM, vía el dev):** semáforo del avance (≥ 50 % verde, < 50 % rojo); total de promociones vendidas, global y por promoción; y corregir el incentivo de vecinal que contaba la re-factura. El PM confirmó la ventana de «vigente» en **4 semanas** (queda como está).
+
+| Item | Capa | Pieza | Verificado con |
+|---|---|---|---|
+| `[MKT.48]` | C1 | `resultadoIncentivo`: a la venta materializada se le RESTA la re-factura de vecinal leída de la línea (sucursal × vendedor × SKU); `por_cliente` lee la línea sin re-factura | Prod (sólo lectura, sem. 47, 20 SKU): matview = sin re-factura + re-factura **al centavo en 103 de 103 llaves**, unidades y dinero; restar cuesta ~100 ms (leer toda la línea, 3–5 s). En prod hay **0 incentivos** dados de alta: el pago de más no ocurrió todavía. Spec `mkt-ranking.incentivos.spec.ts` (5, con 2 negativas) |
+| `[MKT.49]` | C1 | `semaforo()` + `UMBRAL_SEMAFORO = 0.5` en `mkt-venta.logic.ts`: por promoción, por sucursal y global; sin objetivo = `null` (nunca rojo por no medir) | 50 % exacto = verde, 49.99 % = rojo, ∞/null = sin semáforo |
+| `[MKT.50]` | C1 | `totales`: `promos_con_venta`, `paquetes_con_objetivo`, `avance` y `semaforo` globales. El avance global compara sólo las promociones CON objetivo (antes, la tira dividía todos los paquetes entre el objetivo de unas cuantas) | spec: 7 de 16, no 12 de 16 |
+| `[MKT.49]`–`[MKT.50]` | C3 | `/mkt/ranking`: barra y % en verde/rojo con la palabra para lector de pantalla; renglón **Total** al pie de la tabla (del servidor; la búsqueda no lo cambia y lo dice); métrica «Promociones que vendieron»; avance por sucursal en el detalle; PDF con el semáforo escrito bajo el % y el renglón Total | `check:pantalla mkt-ranking` 0 fallas; specs del PDF |
+
+**Pruebas:** ranking 124 (+9); view 52. Mutación (umbral `>`, avance global con todos los paquetes, sin restar la re-factura) → 6 rojos; restaurado → verde.
+
+**NO MEDIDO:** la pantalla viva (local o prod) y el tiempo del incentivo con un incentivo real (no hay ninguno). Con nivel C: los colores salen de `--ok-soft-fg`/`--bad-soft-fg` (texto) y `--ok-fg`/`--bad-fg` (barra), que la tabla de contraste da como aptos para texto y relleno respectivamente; sin captura.
+
 ## 7. Pendiente / abierto
 
 - `[MKT.29]` **Incentivos con canal Rutas** sin las camionetas (`resultadoIncentivo` lee sólo `v_kepler_sales_lines`/`mv_kepler_sales_daily`). Y pasar a Comercial los conflictos de captura de §6j.

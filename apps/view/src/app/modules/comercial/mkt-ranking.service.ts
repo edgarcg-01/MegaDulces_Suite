@@ -275,6 +275,13 @@ export const CANAL_VENTA: Record<Canal, string> = {
 /** El filtro de zona para las sucursales sin zona (nunca se adivina). */
 export const SIN_ZONA = 'Sin zona';
 
+/**
+ * `[MKT.49]` El semáforo del avance. La regla (50 % del objetivo) vive en el servidor
+ * (`mkt-venta.logic.ts`, `UMBRAL_SEMAFORO`); aquí sólo se nombra. El color nunca va solo: lleva su palabra.
+ */
+export type Semaforo = 'cumple' | 'debajo';
+export const SEMAFORO_TEXTO: Record<Semaforo, string> = { cumple: '50 % o más', debajo: 'debajo del 50 %' };
+
 /** `dinero: null` = la promoción no tiene producto identificado («sin dato»), NO cero. */
 export interface DesglosePromo { paquetes: number; dinero: number | null }
 export interface ObjetivoSucursal { fijo: number | null; mixto: boolean; automatico: number | null; sucursales: string[] }
@@ -284,8 +291,10 @@ export interface PromoVenta extends DesglosePromo {
   nombre: string;
   objetivo: number | null;
   avance: number | null;
+  /** `[MKT.49]` Lo decide el servidor (50 % del objetivo o más = cumple); `null` sin objetivo. Opcional: API vieja. */
+  semaforo?: Semaforo | null;
   por_canal: Array<DesglosePromo & { canal: Canal }>;
-  por_sucursal: Array<DesglosePromo & { warehouse_code: string; nombre: string; zona: string; objetivo: number | null }>;
+  por_sucursal: Array<DesglosePromo & { warehouse_code: string; nombre: string; zona: string; objetivo: number | null; avance?: number | null; semaforo?: Semaforo | null }>;
   productos_nombres: string[];
   /** [MKT.27] Los SKU del producto: la pistola lee un código de barras y se resuelve a uno de éstos. */
   productos_skus: string[];
@@ -325,7 +334,14 @@ export interface VentaSemana {
   filtro: { canal: Canal | null; sucursal: string | null; zona: string | null };
   sucursales_lista: Array<{ code: string; nombre: string; zona: string }>;
   zonas_lista: string[];
-  totales: { paquetes: number; objetivo: number | null; dinero: number; promos: number; promos_sin_dato: number };
+  totales: {
+    paquetes: number; objetivo: number | null; dinero: number; promos: number; promos_sin_dato: number;
+    /** `[MKT.50]` Promociones que vendieron al menos un paquete. Opcional: una API vieja no lo manda. */
+    promos_con_venta?: number;
+    paquetes_con_objetivo?: number;
+    avance?: number | null;
+    semaforo?: Semaforo | null;
+  };
   sucursal_top: { warehouse_code: string; nombre: string; zona: string; paquetes: number } | null;
   promos: PromoVenta[];
   /** [MKT.27] `sku → códigos de barras`; null = no se pudieron leer (la pantalla lo dice). */

@@ -1,4 +1,4 @@
-import { armarRankings, LineaVenta, PromoBase, SucursalInfo, SIN_ZONA } from './mkt-venta.logic';
+import { armarRankings, LineaVenta, PromoBase, SucursalInfo, SIN_ZONA, UMBRAL_SEMAFORO, semaforo } from './mkt-venta.logic';
 
 /**
  * `[MKT.30]`/`[MKT.31]` Los dos rankings. Cada caso tiene un resultado que se conoce de antemano.
@@ -156,5 +156,52 @@ describe('[MKT.47] la promoción vigente que no vendió sale con 0', () => {
   it('[negativa] sin saber dónde está vigente (sin `canales`) sólo sale lo que vendió, como antes', () => {
     const r = armarRankings({ lineas: base(), promos: [...PROMOS, { ...vigente, canales: undefined }], objetivos: [], sucursales: SUC, filtro: {} });
     expect(r.promos.find((x) => x.code === '00041')).toBeUndefined();
+  });
+});
+
+describe('[MKT.49]-[MKT.50] semáforo (50 % del objetivo) y totales de la semana', () => {
+  // La Rosa: 3 paquetes en 01 contra objetivo 6 → 50 % exacto. Leche: 4 (3 en 06 + 1 en 04) contra 10 en 06.
+  const objetivos: Parameters<typeof armarRankings>[0]['objetivos'] = [
+    { promo_id: 'k-62253', canal: 'mostrador', warehouse_code: '01', objetivo: 6 },
+    { promo_id: 'k-09066', canal: 'preventa', warehouse_code: '06', objetivo: 10 },
+  ];
+
+  it('⭐ el 50 % exacto es verde; abajo, rojo; sin objetivo, sin semáforo (nunca rojo por no medir)', () => {
+    expect(semaforo(0.5)).toBe('cumple');
+    expect(semaforo(1.8)).toBe('cumple');
+    expect(semaforo(0.4999)).toBe('debajo');
+    expect(semaforo(0)).toBe('debajo');
+    expect(semaforo(null)).toBeNull();
+    expect(semaforo(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(UMBRAL_SEMAFORO).toBe(0.5);
+  });
+
+  it('cada promoción y cada sucursal lleva su avance y su semáforo', () => {
+    const r = armar({}, base(), objetivos);
+    const de = (c: string) => r.promos.find((p) => p.code === c)!;
+    expect(de('62253')).toMatchObject({ avance: 0.5, semaforo: 'cumple' });
+    expect(de('09066')).toMatchObject({ avance: 0.4, semaforo: 'debajo' });
+    expect(de('77777')).toMatchObject({ objetivo: null, avance: null, semaforo: null });
+    const leche = de('09066').por_sucursal;
+    expect(leche.find((s) => s.warehouse_code === '06')).toMatchObject({ paquetes: 3, objetivo: 10, avance: 0.3, semaforo: 'debajo' });
+    expect(leche.find((s) => s.warehouse_code === '04')).toMatchObject({ objetivo: null, avance: null, semaforo: null });
+  });
+
+  it('⭐ el avance global sólo compara las promociones QUE TIENEN objetivo (7 de 16, no 12 de 16)', () => {
+    const t = armar({}, base(), objetivos).totales;
+    expect(t.paquetes).toBe(12);
+    expect(t.objetivo).toBe(16);
+    expect(t.paquetes_con_objetivo).toBe(7);
+    expect(t.avance).toBeCloseTo(7 / 16);
+    expect(t.semaforo).toBe('debajo');
+    expect(t.promos_con_venta).toBe(4);
+  });
+
+  it('[negativa] sin ningún objetivo: avance y semáforo global null, y la vigente en 0 no cuenta como «vendió»', () => {
+    const vigente: PromoBase = { promo_id: 'k-00041', code: '00041', nombre: 'VIGENTE EN 0', productos: ['N1'], canales: ['mostrador'], sucursales: ['02'] };
+    const t = armarRankings({ lineas: base(), promos: [...PROMOS, vigente], objetivos: [], sucursales: SUC, filtro: {} }).totales;
+    expect(t).toMatchObject({ objetivo: null, avance: null, semaforo: null, paquetes_con_objetivo: 0 });
+    expect(t.promos).toBe(5);
+    expect(t.promos_con_venta).toBe(4);
   });
 });

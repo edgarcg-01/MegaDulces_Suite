@@ -30,7 +30,20 @@ describe('[MKT.30] PDF de los rankings', () => {
     expect(filasPromos(d())).toEqual([
       ['1', `3 PROD LA ROSA${SALTO}Código 62253`, '157', '200', '79 %', '$27,464.80'],
       ['2', `KISSES${SALTO}Código 00126`, '29', '-', '-', 'sin dato'],
+      ['', `Total${SALTO}2 de 2 promociones vendieron`, '186', '-', '-', '$100.00'],
     ]);
+  });
+
+  it('[MKT.49]-[MKT.50] el semáforo va escrito bajo el % y el total trae el avance global', () => {
+    const base = d();
+    const conSemaforo = d({
+      totales: { ...base.totales, objetivo: 200, promos_con_venta: 1, paquetes_con_objetivo: 157, avance: 0.785, semaforo: 'cumple' },
+      promos: [{ ...base.promos[0], semaforo: 'cumple' }, { ...base.promos[1], objetivo: 100, avance: 0.29, semaforo: 'debajo' }],
+    });
+    const f = filasPromos(conSemaforo);
+    expect(f[0][4]).toBe(`79 %${SALTO}50 % o más`);
+    expect(f[1][4]).toBe(`29 %${SALTO}debajo del 50 %`);
+    expect(f[2]).toEqual(['', `Total${SALTO}1 de 2 promociones vendieron`, '186', '200', `79 %${SALTO}50 % o más`, '$100.00']);
   });
 
   it('vendedores: el canal con el nombre de Mercadotecnia y cuántas promos no tienen dato', () => {

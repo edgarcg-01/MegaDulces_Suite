@@ -1522,7 +1522,7 @@ export class MktRankingService {
     ] as const);
     const vacio: VentaSemana = {
       semana, filtro: { canal: f.canal ?? null, sucursal: f.sucursal ?? null, zona: f.zona ?? null },
-      sucursales_lista: [], zonas_lista: [], totales: { paquetes: 0, objetivo: null, dinero: 0, promos: 0, promos_sin_dato: 0 },
+      sucursales_lista: [], zonas_lista: [], totales: { paquetes: 0, objetivo: null, dinero: 0, promos: 0, promos_sin_dato: 0, promos_con_venta: 0, paquetes_con_objetivo: 0, avance: null, semaforo: null },
       sucursal_top: null, promos: [], codigos_barras: {}, vendedores: [], mostrador: null, dinero_contrastado: DINERO_CONTRASTADO,
       criterio: CRITERIO_VENTA, consultado_at: new Date().toISOString(),
     };
@@ -1915,6 +1915,7 @@ export class MktRankingService {
           WHERE l.business_date BETWEEN ? AND ?
             AND l.sku = ANY(?::text[])
             AND l.canal = ANY(?::text[])
+            AND l.${SIN_REFACTURA}
             ${inc.warehouse_codes ? 'AND l.warehouse_code = ANY(?::text[])' : ''}
           GROUP BY 1, 2`,
         [lunes, hasta, inc.skus, inc.canales, ...(inc.warehouse_codes ? [inc.warehouse_codes] : [])]);
@@ -1936,6 +1937,29 @@ export class MktRankingService {
         [lunes, lunes, desde, hasta, inc.skus, inc.canales, ...(inc.warehouse_codes ? [inc.warehouse_codes] : [])]);
       // El factor de caja de la ficha de Kepler de cada sucursal, sólo de estos SKUs (11 ms medido;
       // unirlo dentro de la consulta de venta tardaba 31 s).
+      // `[MKT.48]` La venta materializada cuenta la RE-FACTURA de vecinal (U-D-12) además del ticket:
+      // un incentivo de vecinal pagaba de más. Medido en prod (sólo lectura, 2026-11-26, semana 47,
+      // 20 SKU, 103 llaves sucursal×vendedor×SKU): matview = línea sin re-factura + re-factura, al
+      // centavo en unidades y en dinero. Se RESTA la re-factura leída de la línea (~100 ms); leer
+      // toda la línea vecinal tardaba 3–5 s para 8 semanas.
+      const refac = new Map<string, { sem_u: number; acum_u: number; sem_m: number; acum_m: number }>();
+      if (inc.canales.includes('preventa')) {
+        const rf = await trx.raw(
+          `SELECT warehouse_code, vendor_code, sku,
+                  sum(qty) FILTER (WHERE business_date >= ?) sem_u, sum(qty) acum_u,
+                  sum(importe) FILTER (WHERE business_date >= ?) sem_m, sum(importe) acum_m
+             FROM analytics.v_kepler_sales_lines
+            WHERE business_date BETWEEN ? AND ?
+              AND sku = ANY(?::text[])
+              AND canal = 'preventa' AND es_refactura
+              ${inc.warehouse_codes ? 'AND warehouse_code = ANY(?::text[])' : ''}
+            GROUP BY 1, 2, 3`,
+          [lunes, lunes, desde, hasta, inc.skus, ...(inc.warehouse_codes ? [inc.warehouse_codes] : [])]);
+        for (const x of rf.rows as Array<Record<string, unknown>>) {
+          refac.set(`${x['warehouse_code']}|${x['vendor_code'] ?? ''}|${x['sku']}`,
+            { sem_u: n(x['sem_u']), acum_u: n(x['acum_u']), sem_m: n(x['sem_m']), acum_m: n(x['acum_m']) });
+        }
+      }
       const factor = new Map<string, number>();
       if (inc.tipo === 'por_caja') {
         const f = await trx.raw(
@@ -1949,14 +1973,18 @@ export class MktRankingService {
       for (const x of r.rows as Array<Record<string, unknown>>) {
         const k = `${x['warehouse_code']}|${x['vendor_code']}`;
         const acc = porVendedor.get(k) ?? { warehouse_code: x['warehouse_code'], vendor_code: x['vendor_code'], vendor_name: x['vendor_name'], canal: x['canal'], sem: 0, acum: 0, sin_resolver: 0 };
+        // La re-factura sólo existe en vecinal: en los demás canales la llave no aparece y resta 0.
+        const rf = x['canal'] === 'preventa' ? refac.get(`${x['warehouse_code']}|${x['vendor_code'] ?? ''}|${x['sku']}`) : undefined;
+        const semU = n(x['sem_u']) - (rf?.sem_u ?? 0), acumU = n(x['acum_u']) - (rf?.acum_u ?? 0);
+        const semM = n(x['sem_m']) - (rf?.sem_m ?? 0), acumM = n(x['acum_m']) - (rf?.acum_m ?? 0);
         if (inc.tipo === 'por_monto') {
-          acc.sem += n(x['sem_m']); acc.acum += n(x['acum_m']);
+          acc.sem += semM; acc.acum += acumM;
         } else if (inc.tipo === 'por_unidad') {
-          acc.sem += n(x['sem_u']); acc.acum += n(x['acum_u']);
+          acc.sem += semU; acc.acum += acumU;
         } else {
           const f = factor.get(`${x['warehouse_code']}|${x['sku']}`);
-          if (f) { acc.sem += n(x['sem_u']) / f; acc.acum += n(x['acum_u']) / f; }
-          else acc.sin_resolver += n(x['acum_u']);
+          if (f) { acc.sem += semU / f; acc.acum += acumU / f; }
+          else acc.sin_resolver += acumU;
         }
         porVendedor.set(k, acc);
       }
