@@ -5,7 +5,9 @@ import type {
   HrAltaPersonaBody, HrArchivarPersonaBody, HrBajaLoteBody, HrBajaLoteResultadoDto, HrBajaPlazaBody, HrBajaPlazaDto, HrBajaResultadoDto,
   HrCatalogosFichaDto, HrFichaPersonaDto, HrFichaPlazaBody, HrFichaPlazaDto, HrLigarBody, HrLigarResultadoDto, HrNombrePorConfirmarDto,
   HrNombresPorConfirmarResponse, HrPersonaBuscadaDto, HrPosiblesBajasResponse, HrSinPersonaDto, HrSinPersonaResponse, HrSinPlazasDto,
+  HrPreregistroBody, HrPreregistroFilaDto, HrPreregistroResponse, HrPreregistroResultadoDto,
 } from '@megadulces/contracts';
+import { errorDeHorario, escribirHorario, type HorarioPersonaDto } from './attendance-schedules.service';
 import { esRelojDesconocido, nombreParaReloj } from './logic/relojes';
 import { TIPOS_INCIDENCIA } from './logic/incidencias';
 import {
@@ -745,6 +747,139 @@ export class HrAttendanceEnrollmentsService {
         site_code: site, person_code: codigo, seccion: ficha.report_section, promotora: ficha.is_promoter,
         nombre: v.nombre ?? dueno?.nombre ?? null,
       };
+    });
+  }
+
+  // ── `[RH.23]` Pre-registro desde la sucursal ──────────────────────────────────────────────────────────────────────
+
+  /**
+   * La sucursal de quien pregunta y sus plazas de checado. Sin sucursal en su cuenta no se adivina una: se declara.
+   * El alcance lo pone ESTE servidor, no la pantalla: el encargado de una sucursal no ve ni escribe gente de otra.
+   */
+  private async misPlazas(trx: Knex.Transaction, tenant: string): Promise<{ sucursal: string | null; plazas: string[] }> {
+    const q = this.quien();
+    if (!q.id) return { sucursal: null, plazas: [] };
+    const u = await trx('identity.users').where({ tenant_id: tenant, id: q.id }).whereNull('deleted_at').first('warehouse_code');
+    const sucursal = (u?.warehouse_code as string | null) ?? null;
+    if (!sucursal) return { sucursal: null, plazas: [] };
+    const plazas = (await trx('hr.attendance_sites').where({ tenant_id: tenant, warehouse_code: sucursal, is_active: true })
+      .orderBy('code').select('code')).map((r: { code: string }) => r.code);
+    return { sucursal, plazas };
+  }
+
+  /** Los que checaron en 14 días en las plazas de mi sucursal y no son nadie todavía, con secciones y puestos para elegir. */
+  async preregistroPendientes(): Promise<HrPreregistroResponse> {
+    return this.run(async (trx, tenant) => {
+      const { sucursal, plazas } = await this.misPlazas(trx, tenant);
+      const vacio = { filas: [], total: 0, secciones: {}, puestos: [] };
+      if (!sucursal) return { sucursal: null, motivo: 'Tu cuenta no tiene sucursal: pídele a Sistemas que te la asigne.', ...vacio };
+      if (!plazas.length) return { sucursal, motivo: 'Tu sucursal no tiene checador registrado en la Suite.', ...vacio };
+      const filas: Array<Record<string, unknown>> = (await trx.raw(`
+        SELECT e.id AS enrollment_id, d.site_code, COALESCE(s.name, d.site_code) AS site_name, s.warehouse_code,
+               d.serial_number, COALESCE(e.person_code, e.device_user_id) AS codigo, e.device_name AS nombre_reloj,
+               u.ultima, u.n14
+          FROM hr.device_enrollments e
+          JOIN hr.attendance_devices d ON d.tenant_id = e.tenant_id AND d.id = e.device_id
+          LEFT JOIN hr.attendance_sites s ON s.tenant_id = d.tenant_id AND s.code = d.site_code
+          JOIN LATERAL (
+            SELECT max(l.punched_at) AS ultima, count(*)::int AS n14
+              FROM hr.attendance_logs l
+             WHERE l.tenant_id = e.tenant_id AND l.device_id = e.device_id AND l.device_user_id = e.device_user_id
+               AND l.punched_at >= now() - interval '14 days') u ON u.n14 > 0
+         WHERE e.tenant_id = ? AND e.user_id IS NULL AND e.match_status <> 'ignorado'
+           AND d.is_active AND d.site_code = ANY(?)
+         ORDER BY u.ultima DESC
+         LIMIT 100`, [tenant, plazas])).rows;
+      // Un mismo código en dos relojes de la plaza es UNA persona: se muestra una vez (el alta liga todos), con la checada
+      // más reciente y el nombre MÁS COMPLETO de sus relojes («ANA E» en uno y «ANA LÓPEZ RUIZ» en otro): con el corto el
+      // motor no propone a la persona que ya existe y la sucursal la daría de alta dos veces.
+      const porCodigo = new Map<string, Record<string, unknown>>();
+      for (const f of filas) {
+        if (esRelojDesconocido(String(f['serial_number'])) || RE_ADMIN.test(String(f['nombre_reloj'] ?? ''))) continue;
+        const k = `${f['site_code']}|${f['codigo']}`;
+        const ya = porCodigo.get(k);
+        if (!ya) { porCodigo.set(k, { ...f }); continue; }
+        if (String(f['nombre_reloj'] ?? '').trim().length > String(ya['nombre_reloj'] ?? '').trim().length) ya['nombre_reloj'] = f['nombre_reloj'];
+        ya['n14'] = Number(ya['n14'] ?? 0) + Number(f['n14'] ?? 0);
+      }
+      const vivas = [...porCodigo.values()];
+      const cuentas = await this.cuentas(trx, tenant);
+      const secciones: Record<string, string[]> = {};
+      for (const r of (await trx('hr.person_site_profiles').where({ tenant_id: tenant, is_active: true }).whereIn('site_code', plazas)
+        .whereNotNull('report_section').distinct('site_code', 'report_section').orderBy('report_section')) as Array<{ site_code: string; report_section: string }>) {
+        (secciones[r.site_code] ??= []).push(r.report_section);
+      }
+      const puestos = (await trx('identity.positions').where({ tenant_id: tenant }).whereNull('deleted_at')
+        .orderBy('name').select('code', 'name', 'department_code'))
+        .map((p: { code: string; name: string; department_code: string | null }) => ({ code: p.code, nombre: p.name, department_code: p.department_code ?? null }));
+      const salida: HrPreregistroFilaDto[] = vivas.map((f) => ({
+        enrollment_id: String(f['enrollment_id']),
+        site_code: String(f['site_code']),
+        site_name: String(f['site_name']),
+        codigo: String(f['codigo']),
+        nombre_reloj: (f['nombre_reloj'] as string | null) ?? null,
+        ultima_checada: f['ultima'] ? new Date(f['ultima'] as string).toISOString() : null,
+        checadas_14d: Number(f['n14'] ?? 0),
+        candidatos: candidatosPara({
+          nombreReloj: (f['nombre_reloj'] as string | null) ?? null,
+          almacen: (f['warehouse_code'] as string | null) ?? null,
+          ligadosMismoCodigo: [],
+          cuentas,
+        }),
+      }));
+      return { sucursal, motivo: null, filas: salida, total: salida.length, secciones, puestos };
+    });
+  }
+
+  /**
+   * Completa el registro de UN código de mi sucursal en una sola transacción: crea a la persona sin acceso (o la liga a
+   * la que ya existe), le pone puesto (el departamento sale del puesto, como `[RH.22.1]`) y su horario. Queda «por
+   * validar RH» (`preregistro_sucursal` en la bitácora de personas).
+   */
+  async preregistrar(id: string, b: HrPreregistroBody): Promise<HrPreregistroResultadoDto> {
+    const horario = { ...(b?.horario ?? {}) } as HorarioPersonaDto;
+    const errH = errorDeHorario(horario);
+    if (errH) throw new BadRequestException(errH);
+    const ligarA = b?.user_id ? String(b.user_id) : null;
+    if (ligarA && !/^[0-9a-f-]{36}$/i.test(ligarA)) throw new BadRequestException('Elige a la persona.');
+    const puesto = String(b?.puesto_code ?? '').trim();
+    if (!ligarA && !puesto) throw new BadRequestException('Elige su puesto.');
+    const v = ligarA ? null : validarAlta({ nombre: b?.nombre, seccion: b?.seccion });
+    if (v && 'error' in v) throw new BadRequestException(v.error);
+    return this.run(async (trx, tenant) => {
+      const { plazas } = await this.misPlazas(trx, tenant);
+      const e = await this.tomar(trx, tenant, id);
+      // 404 y no 403: a quien no es de esa sucursal no se le confirma que el código existe.
+      if (!plazas.includes(e.site_code)) throw new NotFoundException('Ese código no es de un checador de tu sucursal.');
+      if (e.user_id) throw new ConflictException('Ese código ya tiene persona: alguien lo registró antes que tú.');
+      let userId: string;
+      let nombre: string;
+      let n: number;
+      if (ligarA) {
+        const u = await trx('identity.users').where({ tenant_id: tenant, id: ligarA }).whereNull('deleted_at')
+          .whereIn('kind', ['interno', 'externo']).first('id', 'nombre');
+        if (!u) throw new BadRequestException('Esa persona no existe en la Suite.');
+        const otros = await this.otrosDuenos(trx, tenant, e, ligarA);
+        if (otros.length) throw new ConflictException(`El código ${e.codigo} ya es de ${otros.map((o) => o.nombre ?? 'otra persona').join(', ')}: avísale a RH.`);
+        userId = ligarA;
+        nombre = String(u.nombre ?? '');
+        n = await this.aplicarLiga(trx, tenant, e, userId, [], 'ligado desde la sucursal (pre-registro)');
+      } else {
+        const alta = v as { nombre: string; seccion: string };
+        const pos = await trx('identity.positions').where({ tenant_id: tenant, code: puesto }).whereNull('deleted_at').first('code', 'department_code');
+        if (!pos) throw new BadRequestException('Ese puesto no existe.');
+        ({ userId, n } = await this.crearYLigar(trx, tenant, e, alta, false));
+        nombre = alta.nombre;
+        await trx('identity.users').where({ tenant_id: tenant, id: userId })
+          .update({ position_code: pos.code, department_code: pos.department_code ?? null, updated_at: trx.fn.now() });
+      }
+      const q = this.quien();
+      await escribirHorario(trx, tenant, e.site_code, [e.codigo], horario, q, 'Horario del pre-registro de sucursal (por validar RH)');
+      await this.asentar(trx, tenant, userId, 'preregistro_sucursal', {
+        site_code: e.site_code, codigo: e.codigo, nueva: !ligarA, puesto: ligarA ? null : puesto,
+        horario: { entrada: horario.starts_at, salida: horario.ends_at, comida_min: horario.lunch_minutes },
+      });
+      return { user_id: userId, nombre, enrolamientos: n, nueva: !ligarA };
     });
   }
 

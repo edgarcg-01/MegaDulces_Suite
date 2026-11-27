@@ -120,6 +120,10 @@ export enum Permission {
   // Dar de alta y pausar relojes, y mandarles órdenes (renombrar, restaurar a alguien). Fuera de
   // los grupos «de paquete»: una orden se ejecuta en el equipo físico de una plaza.
   HR_DEVICES_GESTIONAR = 'HR_DEVICES_GESTIONAR',
+  // `[RH.23]` Pre-registro desde la sucursal: el encargado o su auxiliar completa nombre, puesto, sección y horario de
+  // quien se dio de alta en el checador de SU sucursal (el servidor acota por su `warehouse_code`). RH lo valida
+  // después. No abre `/rh` ni da acceso a nada más: la persona queda sin acceso a la Suite.
+  HR_PREREGISTRO_CAPTURAR = 'HR_PREREGISTRO_CAPTURAR',
   // Módulo: RH / Nómina — frente NE, `[NE.2.3]`. Ligar el código con que un sistema de nómina
   // nombra a una persona (ContPAQi hoy; el padrón viejo cuando entre) con la persona de la Suite,
   // y consultar por qué los que no ligaron no ligaron. ⚠️ Una sola clave porque consultar y

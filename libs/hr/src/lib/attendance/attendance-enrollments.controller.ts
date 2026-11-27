@@ -5,6 +5,7 @@ import type {
   HrAltaPersonaBody, HrArchivarPersonaBody, HrBajaLoteBody, HrBajaLoteResultadoDto, HrBajaPlazaBody, HrBajaPlazaDto, HrBajaResultadoDto,
   HrCatalogosFichaDto, HrDesligarBody, HrFichaPersonaDto, HrFichaPlazaBody, HrFichaPlazaDto, HrLigarBody, HrLigarResultadoDto,
   HrNombresPorConfirmarResponse, HrPersonaBuscadaDto, HrPosiblesBajasResponse, HrSinPersonaResponse,
+  HrPreregistroBody, HrPreregistroResponse, HrPreregistroResultadoDto,
 } from '@megadulces/contracts';
 import { HrAttendanceEnrollmentsService } from './attendance-enrollments.service';
 
@@ -25,6 +26,24 @@ export class HrAttendanceEnrollmentsController {
   @ApiOperation({ summary: 'RH — códigos que checan sin persona, con los candidatos que propone el motor de personas.' })
   sinPersona(): Promise<HrSinPersonaResponse> {
     return this.enrollments.sinPersona();
+  }
+
+  /**
+   * `[RH.23]` Pre-registro desde la sucursal. Sólo `HR_PREREGISTRO_CAPTURAR` (encargados y auxiliares): el alcance a SU
+   * sucursal lo pone el servicio con el `warehouse_code` de la cuenta, no la pantalla.
+   */
+  @Get('preregistro')
+  @RequirePermissions(Permission.HR_PREREGISTRO_CAPTURAR)
+  @ApiOperation({ summary: 'Sucursal — quienes checan en el checador de MI sucursal y no tienen registro todavía.' })
+  preregistroPendientes(): Promise<HrPreregistroResponse> {
+    return this.enrollments.preregistroPendientes();
+  }
+
+  @Post('preregistro/:id')
+  @RequirePermissions(Permission.HR_PREREGISTRO_CAPTURAR)
+  @ApiOperation({ summary: 'Sucursal — completar el registro de un código: nombre, puesto, sección y horario (por validar RH).' })
+  preregistrar(@Param('id') id: string, @Body() b: HrPreregistroBody): Promise<HrPreregistroResultadoDto> {
+    return this.enrollments.preregistrar(id, b);
   }
 
   @Get('people')
