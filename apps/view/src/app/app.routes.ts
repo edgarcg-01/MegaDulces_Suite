@@ -1063,13 +1063,6 @@ export const routes: Routes = [
         // `landing-guards.spec`.
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
       },
-      // `[MKT.6]` El RESULTADO del acuerdo: ¿movió la aguja? Pantalla aparte de `acuerdos`
-      // porque son dos preguntas distintas —"se ejecutó" y "sirvió"— y mezclarlas haría que
-      // "subió tres fotos" y "vendió $12,000 más" se lean como el mismo hecho.
-      // Mismas dos audiencias que el expediente, y por eso el mismo `anyPermissionGuard`: la
-      // plaza que sube la evidencia tiene derecho a saber si su exhibición vendió. El recorte
-      // de QUÉ plazas ve lo hace el alcance en el servidor, no este guard.
-      {
       // `[MKT.41]` La alta (y continuar un borrador con ?borrador=<id>): sólo quien gestiona.
       // Va ANTES de `acuerdos/:id`, o «nueva» se leería como un id.
       {
@@ -1084,6 +1077,13 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/comercial/pages/mkt-acuerdo-expediente.component').then(m => m.MktAcuerdoExpedienteComponent),
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
       },
+      // `[MKT.6]` El RESULTADO del acuerdo: ¿movió la aguja? Pantalla aparte de `acuerdos`
+      // porque son dos preguntas distintas —"se ejecutó" y "sirvió"— y mezclarlas haría que
+      // "subió tres fotos" y "vendió $12,000 más" se lean como el mismo hecho.
+      // Mismas dos audiencias que el expediente, y por eso el mismo `anyPermissionGuard`: la
+      // plaza que sube la evidencia tiene derecho a saber si su exhibición vendió. El recorte
+      // de QUÉ plazas ve lo hace el alcance en el servidor, no este guard.
+      {
         path: 'resultado',
         loadComponent: () => import('./modules/comercial/pages/mkt-resultado.component').then(m => m.MktResultadoComponent),
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
