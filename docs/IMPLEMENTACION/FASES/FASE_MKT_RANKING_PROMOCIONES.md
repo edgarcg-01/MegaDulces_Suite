@@ -463,6 +463,20 @@ De paso: se quitaron los `title` del semáforo (bloque A): la palabra ya iba par
 
 **NO MEDIDO:** la pantalla viva y el PDF impreso (nivel C: no se vio renderizado).
 
+## 6r. `[MKT.56]` — la mecánica de cada promoción, derivada del nombre (2026-11-27, C1–C3)
+
+**Pedido (PM, punto 7):** «clasificar promociones»; el dev: «busca en los Excel cómo lo manejan». **Hallazgo** (Excel de la máquina, sólo lectura, sin copiar datos): clasifican en dos niveles: el **tipo de apoyo** (columna RECURSO del control de apoyos: Promoción, Descuento, Apoyo, Bono, Degustación, Precio bajo, Folleto…) y la **mecánica**, que sólo vive en el texto. Esta entrega es la mecánica (D.2a, sin migración); el tipo de apoyo va aparte (D.2b, se captura en la alta).
+
+| Capa | Pieza | Verificado con |
+|---|---|---|
+| C1 | `mecanicaDePromocion` + `MECANICA_TEXTO` en `libs/contracts/src/http/codigo-simbolico.contract.ts` (junto a `esCodigoSimbolico`: una regla para servidor y pantallas). 8 clases; lo más específico primero; `sin_clasificar` nunca se adivina | **Prod (sólo lectura, 2026-11-27), las 233 promociones del universo:** compra y te regalan 185 · combo 9 · bonificación 1 en N 8 · monto mínimo 6 · pegado 6 · 2×1/3×2 5 · precio especial 2 · **sin clasificar 12** (casi todas no son promociones: reciclaje, descontinuado, IEPS) → **221 de 233 (94.8 %)**; la regla del archivo da los mismos conteos que el borrador. Spec: 8 casos + negativas («60X90» no es 3×2; lo que no es promoción queda sin clasificar) |
+| C1 | `venta()` manda `tipo_mecanica` por promoción (no `mecanica`: en este módulo ese nombre ya es el TEXTO de la promo) | spec de `venta()` |
+| C3 | Ranking: filtro «Todas las mecánicas» con su cuenta (en pantalla; el total de la semana no cambia y lo dice; va en los filtros del PDF); la mecánica en el detalle; columna opcional «Mecánica» en el reporte para proveedor | view 60 · `ngc` 0 · `check:pantalla` 0 fallas |
+
+**Lección:** un `node -e` entre comillas dobles se comió `$event` y dejó la plantilla con `mecanica.set( || null)`; `ngc` y `check:pantalla` dieron 0 y **sólo la prueba del componente (JIT) lo vio**. Desde aquí, la spec del componente va siempre junto a `ngc`.
+
+**NO MEDIDO:** la pantalla viva. **Abierto para el PM:** ¿el ranking incluye también los DESCUENTOS y BONOS del control de apoyos (no tienen código en Kepler) o sólo promociones con código?
+
 ## 7. Pendiente / abierto
 
 - `[MKT.29]` **Incentivos con canal Rutas** sin las camionetas (`resultadoIncentivo` lee sólo `v_kepler_sales_lines`/`mv_kepler_sales_daily`). Y pasar a Comercial los conflictos de captura de §6j.

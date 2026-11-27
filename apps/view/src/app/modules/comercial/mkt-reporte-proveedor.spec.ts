@@ -5,7 +5,7 @@ import type { PromoVenta, VentaSemana } from './mkt-ranking.service';
 const promo = (o: Partial<PromoVenta>): PromoVenta => ({
   promo_id: 'k-1', code: '62253', nombre: '3 PROD MARCA A', paquetes: 10, dinero: 100, objetivo: 20, avance: 0.5, semaforo: 'cumple',
   por_canal: [], por_sucursal: [], productos_nombres: ['PRODUCTO A'], productos_skus: ['A1'], productos_metodo: 'ticket_y_nombre',
-  proveedor: 'PROVEEDOR UNO', objetivo_sucursal: { fijo: null, mixto: false, automatico: null, sucursales: [] },
+  proveedor: 'PROVEEDOR UNO', tipo_mecanica: 'combo', objetivo_sucursal: { fijo: null, mixto: false, automatico: null, sucursales: [] },
   ...o,
 } as PromoVenta);
 
@@ -68,5 +68,12 @@ describe('[MKT.53]-[MKT.54] reporte para el proveedor', () => {
   it('«Sin proveedor» saca sólo las que no tienen', () => {
     const r = armarReporte(d, { proveedor: SIN_PROVEEDOR, detalle: 'promocion', columnas: ['codigo'] });
     expect(r.body.map((f) => f[0])).toEqual(['00041', 'Total · 1 promoción']);
+  });
+
+  it('[MKT.56] la mecánica es una columna más (apagada por defecto); sin dato, «Sin clasificar»', () => {
+    expect(columnasPorDefecto('promocion')).not.toContain('mecanica');
+    const r = armarReporte(d, { proveedor: TODOS_PROVEEDORES, detalle: 'promocion', columnas: ['codigo', 'mecanica'] });
+    expect(r.head).toEqual(['Código', 'Mecánica']);
+    expect(r.body[0]).toEqual(['62253', 'Combo']);
   });
 });

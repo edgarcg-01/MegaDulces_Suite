@@ -244,3 +244,10 @@ describe('[MKT.51]-[MKT.52] venta(): rango libre y objetivos por participante', 
     await expect(svc.venta(undefined, {}, { desde: '2026-02-30', hasta: '2026-03-02' })).rejects.toThrow('no son válidas');
   });
 });
+
+describe('[MKT.56] venta(): la mecánica de cada promoción', () => {
+  it('sale del nombre de Kepler con la regla de libs/contracts', async () => {
+    const r = await svcCon(fakeTrx(BASE).trx).venta('2026-11-09', {});
+    expect(r.promos[0].tipo_mecanica).toBe('compra_y_regalo'); // «3 PROD LA ROSA = GRATIS 1»
+  });
+});

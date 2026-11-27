@@ -2,6 +2,9 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { coincideBusqueda } from '@megadulces/ui-web';
+import { MECANICA_TEXTO, type MecanicaPromocion } from '@megadulces/contracts';
+
+export { MECANICA_TEXTO, type MecanicaPromocion };
 import { environment } from '../../../environments/environment';
 
 /**
@@ -329,6 +332,8 @@ export interface PromoVenta extends DesglosePromo {
   /** [MKT.24] El proveedor (asignado o del producto), para buscarlo; null = ninguno. */
   proveedor: string | null;
   objetivo_sucursal: ObjetivoSucursal;
+  /** `[MKT.56]` La mecánica, derivada del nombre en el servidor. Opcional: API vieja. */
+  tipo_mecanica?: MecanicaPromocion;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import type { Knex } from 'knex';
+import { mecanicaDePromocion, type MecanicaPromocion } from '@megadulces/contracts';
 import { TenantCacheService, TenantKnexService, TenantContextService, todayMx } from '@megadulces/platform-core';
 import {
   Canal, CANALES, CANAL_TEXTO, Semana, Periodo, TipoIncentivo, Redondeo,
@@ -321,6 +322,8 @@ export interface VentaSemana {
     /** `[MKT.24]` El proveedor (asignado o del producto), para buscarlo; NULL = ninguno. */
     proveedor: string | null;
     objetivo_sucursal: ObjetivoSucursal;
+    /** `[MKT.56]` Compra y te regalan, combo, 1 en N… derivada del nombre (no confundir con `mecanica`, que aquí es el TEXTO de la promo); `sin_clasificar` nunca se adivina. */
+    tipo_mecanica: MecanicaPromocion;
   }>;
   /** `[MKT.27]` Códigos de barras de los productos (`sku → códigos`); NULL = no se pudieron leer. */
   codigos_barras: Record<string, string[]> | null;
@@ -1729,6 +1732,8 @@ export class MktRankingService {
           ...p, productos_metodo: x?.metodo ?? 'sin_identificar', productos_nombres: (x?.productos ?? []).map((y) => y.nombre ?? y.sku),
           productos_skus: (x?.productos ?? []).map((y) => y.sku), proveedor: proveedorDe.get(p.promo_id) ?? null,
           objetivo_sucursal: objetivoSucursal(p.promo_id),
+          // `[MKT.56]` La mecánica, derivada del nombre de Kepler (regla única en libs/contracts).
+          tipo_mecanica: mecanicaDePromocion(p.nombre),
         };
       }),
       codigos_barras,

@@ -10,12 +10,12 @@
  *  · Avance: paquetes ÷ objetivo de ESA sucursal (con el semáforo del 50 %);
  *  · Participación: qué parte de los paquetes de la promoción vendió esa sucursal.
  */
-import { PromoVenta, SEMAFORO_TEXTO, Semaforo, VentaSemana, dinero, pct, textoProductos } from './mkt-ranking.service';
+import { MECANICA_TEXTO, PromoVenta, SEMAFORO_TEXTO, Semaforo, VentaSemana, dinero, pct, textoProductos } from './mkt-ranking.service';
 
 export type Detalle = 'promocion' | 'sucursal';
 
 export type ColumnaId =
-  | 'codigo' | 'promocion' | 'producto' | 'proveedor' | 'sucursal' | 'zona'
+  | 'codigo' | 'promocion' | 'mecanica' | 'producto' | 'proveedor' | 'sucursal' | 'zona'
   | 'paquetes' | 'objetivo' | 'avance' | 'semaforo' | 'participacion' | 'dinero' | 'sucursales';
 
 export interface Columna {
@@ -34,6 +34,7 @@ export interface Columna {
 export const COLUMNAS: Columna[] = [
   { id: 'codigo', titulo: 'Código', numero: false, detalles: ['promocion', 'sucursal'], porDefecto: true, ayuda: 'El código de la promoción en Kepler' },
   { id: 'promocion', titulo: 'Promoción', numero: false, detalles: ['promocion', 'sucursal'], porDefecto: true, ayuda: 'El nombre de la promoción' },
+  { id: 'mecanica', titulo: 'Mecánica', numero: false, detalles: ['promocion', 'sucursal'], porDefecto: false, ayuda: 'Compra y te regalan, combo, 1 en N… (sale del nombre en Kepler)' },
   { id: 'producto', titulo: 'Producto que la activa', numero: false, detalles: ['promocion', 'sucursal'], porDefecto: false, ayuda: 'El producto que el cliente compra para ganarla' },
   { id: 'proveedor', titulo: 'Proveedor', numero: false, detalles: ['promocion', 'sucursal'], porDefecto: false, ayuda: 'Útil si el reporte lleva varios proveedores' },
   { id: 'sucursal', titulo: 'Sucursal', numero: false, detalles: ['sucursal'], porDefecto: true, ayuda: 'Dónde se vendió' },
@@ -105,7 +106,7 @@ export function armarReporte(d: VentaSemana, o: OpcionesReporte): Reporte {
   const filas: Fila[] = [];
   for (const p of promos) {
     const comun: Fila = {
-      codigo: p.code, promocion: p.nombre, producto: textoProductos(p.productos_metodo, p.productos_nombres), proveedor: p.proveedor ?? 'Sin proveedor',
+      codigo: p.code, promocion: p.nombre, mecanica: MECANICA_TEXTO[p.tipo_mecanica ?? 'sin_clasificar'], producto: textoProductos(p.productos_metodo, p.productos_nombres), proveedor: p.proveedor ?? 'Sin proveedor',
     };
     if (o.detalle === 'promocion') {
       filas.push({

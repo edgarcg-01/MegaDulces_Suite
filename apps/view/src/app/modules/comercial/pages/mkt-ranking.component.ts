@@ -27,7 +27,7 @@ import { Permission } from '../../../core/constants/permissions';
 import { PROMOS_TABS } from '../promos-tabs';
 import {
   CANALES, CANAL_VENTA, Canal, MktRankingService, PromoVenta, SEMAFORO_TEXTO, Semaforo, VendedorVenta, VentaSemana, canalesSinContrastar, coincidePromoVenta, dinero,
-  MAX_DIAS_RANGO, ParticipantePromo, RangoFechas, diasDeRango, moverSemana, pct, semanasRecientes, textoProductos, textoSemana,
+  MAX_DIAS_RANGO, MECANICA_TEXTO, MecanicaPromocion, ParticipantePromo, RangoFechas, diasDeRango, moverSemana, pct, semanasRecientes, textoProductos, textoSemana,
 } from '../mkt-ranking.service';
 import { pdfReporteProveedor, pdfVenta } from '../mkt-venta-pdf';
 import { ColumnaId, Detalle, SIN_PROVEEDOR, TODOS_PROVEEDORES, armarReporte, columnasDe, columnasPorDefecto, proveedoresDe } from '../mkt-reporte-proveedor';
@@ -135,6 +135,10 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
                   [showClear]="true" placeholder="Todas las sucursales" appendTo="body" ariaLabel="Sucursal" [filter]="true" filterBy="label"></p-select>
         <p-select [options]="opcionesZona()" optionLabel="label" optionValue="value" [ngModel]="zona()" (ngModelChange)="elegirZona($event)"
                   [showClear]="true" placeholder="Todas las zonas" appendTo="body" ariaLabel="Zona"></p-select>
+        @if (vista() === 'promociones') {
+          <p-select [options]="opcionesMecanica()" optionLabel="label" optionValue="value" [ngModel]="mecanica()" (ngModelChange)="mecanica.set($event || null)"
+                    [showClear]="true" placeholder="Todas las mecánicas" appendTo="body" ariaLabel="Mecánica de la promoción"></p-select>
+        }
       </div>
 
       <app-load-state [loading]="res.isLoading() && !datos()" [error]="error()" [isEmpty]="!!datos() && !datos()!.promos.length"
@@ -182,7 +186,7 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
                 <tr class="vt-total">
                   <td></td>
                   <th scope="row">Total · {{ d.totales.promos_con_venta ?? d.totales.promos }} de {{ d.totales.promos }} promociones vendieron
-                    @if (busqueda()) { <span class="vt-sub">De toda la semana con los filtros; la búsqueda no lo cambia.</span> }</th>
+                    @if (busqueda() || mecanica()) { <span class="vt-sub">De toda la semana con los filtros; la búsqueda y la mecánica no lo cambian.</span> }</th>
                   <td class="vt-num">{{ n0(d.totales.paquetes) }}</td>
                   <td class="vt-num">{{ d.totales.objetivo === null ? '—' : n0(d.totales.objetivo) }}</td>
                   <td><div class="vt-avance" [attr.data-semaforo]="d.totales.semaforo ?? null">
@@ -244,7 +248,7 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
         @if (abiertaPromo(); as p) {
           <app-metric-strip [items]="metricasPromo()" density="compact" ariaLabel="La promoción"></app-metric-strip>
           @if (p.dinero === null) { <p class="vt-aviso" role="note">Sin producto identificado: no se puede saber cuánto pagó el cliente por ella.</p> }
-          <p class="vt-sub">{{ textoProductos(p.productos_metodo, p.productos_nombres) }}</p>
+          <p class="vt-sub">{{ mecanicaTexto(p.tipo_mecanica) }} · {{ textoProductos(p.productos_metodo, p.productos_nombres) }}</p>
           <h3 class="vt-h3">Dónde se vendió</h3>
           <table class="vt-mini">
             <thead><tr><th>Canal</th><th class="vt-num">Paquetes</th><th class="vt-num">Dinero</th><th class="vt-num">Del total</th></tr></thead>
@@ -533,8 +537,17 @@ export class MktRankingComponent {
   readonly filasPromos = computed(() => {
     const q = this.busqueda();
     const d = this.datos();
-    return (d?.promos ?? []).filter((p) => coincidePromoVenta(q, p, d?.codigos_barras ?? null));
+    const mec = this.mecanica();
+    return (d?.promos ?? []).filter((p) => (!mec || (p.tipo_mecanica ?? 'sin_clasificar') === mec) && coincidePromoVenta(q, p, d?.codigos_barras ?? null));
   });
+  /** `[MKT.56]` Filtro por mecánica (en la pantalla: el total de la semana no cambia y lo dice). */
+  readonly mecanica = signal<MecanicaPromocion | null>(null);
+  readonly opcionesMecanica = computed(() => {
+    const c = new Map<MecanicaPromocion, number>();
+    for (const p of this.datos()?.promos ?? []) { const m = p.tipo_mecanica ?? 'sin_clasificar'; c.set(m, (c.get(m) ?? 0) + 1); }
+    return (Object.keys(MECANICA_TEXTO) as MecanicaPromocion[]).filter((m) => c.has(m)).map((m) => ({ value: m, label: `${MECANICA_TEXTO[m]} (${c.get(m)})` }));
+  });
+  mecanicaTexto(m: MecanicaPromocion | undefined): string { return MECANICA_TEXTO[m ?? 'sin_clasificar']; }
   /** [MKT.27] Si no se pudieron leer los códigos de barras y lo buscado parece uno, se dice (no es «ninguna coincide»). */
   readonly sinCodigosBarras = computed(() => this.datos()?.codigos_barras === null && /^\d{8,14}$/.test(this.busqueda().trim()));
   readonly filasVendedores = computed(() => {
@@ -628,6 +641,7 @@ export class MktRankingComponent {
     if (this.canal()) out.push(CANAL_VENTA[this.canal()!]);
     if (this.sucursal()) out.push(d?.sucursales_lista.find((s) => s.code === this.sucursal())?.nombre ?? `Sucursal ${this.sucursal()}`);
     if (this.zona()) out.push(`Zona ${this.zona()}`);
+    if (this.mecanica()) out.push(`Mecánica: ${MECANICA_TEXTO[this.mecanica()!]}`);
     if (this.busqueda().trim()) out.push(`Búsqueda «${this.busqueda().trim()}»`);
     return out;
   }
