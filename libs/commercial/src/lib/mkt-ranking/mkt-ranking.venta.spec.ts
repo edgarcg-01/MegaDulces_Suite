@@ -203,3 +203,44 @@ describe('[MKT.30] venta(): ranking de vendedores (lo cargado)', () => {
     expect(r.vendedores[0]).toMatchObject({ nombre: 'RUTA VECINAL CENTRO', fuente: 'kepler' });
   });
 });
+
+describe('[MKT.51]-[MKT.52] venta(): rango libre y objetivos por participante', () => {
+  const UUID = '11111111-2222-3333-4444-555555555555';
+  const registradas = [{ id: UUID, code: '62253', activo: true, mecanica: '', objetivos: 2, updated_at: new Date() }];
+  const fijo = (w: string, v: number) => ({ promo_id: UUID, warehouse_code: w, canal: 'mostrador', vendor_code: '', objetivo_semanal: v });
+  const conDos = { ...BASE, keplerLineas: [...BASE.keplerLineas, linea({ warehouse_code: '04', folio: '300', sku: '62253', qty: 1 })], registradas, fijos: [fijo('01', 5), fijo('04', 5)] };
+  const rango = { desde: '2026-11-09', hasta: '2026-11-18' }; // 10 días
+
+  it('⭐ el rango manda sobre la semana: lee de «desde» a «hasta» y el objetivo semanal se prorratea (× 10/7)', async () => {
+    const { trx, consultas } = fakeTrx(conDos);
+    const r = await svcCon(trx).venta('2026-10-05', {}, rango);
+    expect(r.semana).toMatchObject({ lunes: '2026-11-09', domingo: '2026-11-18', dias: 10, rango: true });
+    const q = consultas.find((c) => /WITH tk AS MATERIALIZED/.test(c.sql) && /v_kepler_sales_lines/.test(c.sql))!;
+    expect(q.params.slice(0, 2)).toEqual(['2026-11-09', '2026-11-18']);
+    // 5 a la semana en cada sucursal → 7.1 en 10 días (redondeo a un decimal por renglón).
+    expect(r.promos[0].objetivo).toBeCloseTo(14.2);
+  });
+
+  it('[negativa] la semana de siempre no prorratea (factor 1)', async () => {
+    const r = await svcCon(fakeTrx(conDos).trx).venta('2026-11-09', {});
+    expect(r.semana).toMatchObject({ rango: false, dias: 7 });
+    expect(r.promos[0].objetivo).toBe(10);
+  });
+
+  it('cada sucursal × canal × ruta es un renglón editable: lo que vendió, el semanal guardado y si es fijo', async () => {
+    const r = await svcCon(fakeTrx(conDos).trx).venta(undefined, {}, rango);
+    expect(r.promos[0].por_participante).toEqual([
+      expect.objectContaining({ warehouse_code: '01', canal: 'mostrador', vendor_code: '', paquetes: 3, objetivo: 7.1, objetivo_semanal: 5, fijo: true }),
+      expect.objectContaining({ warehouse_code: '01', canal: 'preventa', vendor_code: '01:1V001', paquetes: 4, objetivo: null, fijo: false }),
+      expect.objectContaining({ warehouse_code: '04', canal: 'mostrador', vendor_code: '', paquetes: 1, objetivo: 7.1, objetivo_semanal: 5, fijo: true }),
+    ]);
+  });
+
+  it('[negativa] un rango al revés, con días futuros o de más de 31 días es un 400 (nunca un ranking vacío)', async () => {
+    const svc = svcCon(fakeTrx(conDos).trx);
+    await expect(svc.venta(undefined, {}, { desde: '2026-11-18', hasta: '2026-11-09' })).rejects.toThrow('posterior');
+    await expect(svc.venta(undefined, {}, { desde: '2026-11-09', hasta: '2999-01-01' })).rejects.toThrow('después de hoy');
+    await expect(svc.venta(undefined, {}, { desde: '2026-01-01', hasta: '2026-11-18' })).rejects.toThrow('31 días');
+    await expect(svc.venta(undefined, {}, { desde: '2026-02-30', hasta: '2026-03-02' })).rejects.toThrow('no son válidas');
+  });
+});

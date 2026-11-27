@@ -55,7 +55,32 @@ export interface ObjetivoParticipante {
   promo_id: string;
   canal: Canal;
   warehouse_code: string;
+  /** El objetivo DEL PERIODO (el semanal × días ÷ 7 en un rango, `[MKT.51]`). */
   objetivo: number;
+  /** `[MKT.52]` Quién: '' en mostrador; la ruta o camioneta en los demás canales (la llave del objetivo guardado). */
+  vendor_code?: string;
+  /** El objetivo SEMANAL (lo que se guarda y se edita). Sin dato = `objetivo`. */
+  semanal?: number;
+  /** true = lo fijó Mercadotecnia; false = el automático. */
+  fijo?: boolean;
+}
+
+/**
+ * `[MKT.52]` Un participante de la promoción: sucursal × canal × ruta, la llave con la que se guarda un
+ * objetivo. Es el renglón donde el objetivo se EDITA (D2: el total no se reparte, se edita por renglón).
+ */
+export interface ParticipantePromo {
+  warehouse_code: string;
+  nombre: string;
+  canal: Canal;
+  /** '' en mostrador. */
+  vendor_code: string;
+  paquetes: number;
+  objetivo: number | null;
+  objetivo_semanal: number | null;
+  fijo: boolean;
+  avance: number | null;
+  semaforo: Semaforo | null;
 }
 
 export interface SucursalInfo { nombre: string; zona: string | null }
@@ -104,6 +129,7 @@ export interface PromoVenta extends DesglosePromo {
   semaforo: Semaforo | null;
   por_canal: Array<DesglosePromo & { canal: Canal }>;
   por_sucursal: Array<DesglosePromo & { warehouse_code: string; nombre: string; zona: string; objetivo: number | null; avance: number | null; semaforo: Semaforo | null }>;
+  por_participante: ParticipantePromo[];
 }
 
 export interface PromoDeVendedor {
@@ -198,6 +224,9 @@ export function armarRankings(p: {
   const nuevo = (): Acc => ({ paquetes: 0, dinero: 0 });
   const porPromo = new Map<string, { total: Acc; canal: Map<Canal, Acc>; suc: Map<string, Acc> }>();
   const porSucursal = new Map<string, number>();
+  /** `[MKT.52]` promo|sucursal|canal|ruta → paquetes. */
+  const porParticipante = new Map<string, number>();
+  const llavePart = (code: string, w: string, canal: Canal, v: string | null) => `${code}|${w}|${canal}|${canal === 'mostrador' ? '' : (v ?? '')}`;
   const vistoTotal = new Set<string>();
   let dineroTotal = 0;
   for (const [tk, t] of conPromo) {
@@ -211,6 +240,8 @@ export function armarRankings(p: {
       const as = a.suc.get(t.w) ?? nuevo(); sumar(as); a.suc.set(t.w, as);
       porPromo.set(code, a);
       porSucursal.set(t.w, (porSucursal.get(t.w) ?? 0) + qty);
+      const kp = llavePart(code, t.w, t.canal, t.vendedor);
+      porParticipante.set(kp, (porParticipante.get(kp) ?? 0) + qty);
       for (const s of pr.productos) {
         const k = `${tk}|${s}`;
         if (!vistoTotal.has(k) && t.importe.has(s)) { vistoTotal.add(k); dineroTotal += t.importe.get(s)!; }
@@ -221,12 +252,36 @@ export function armarRankings(p: {
   // Objetivos dentro del filtro, por promo y por promo × sucursal.
   const objPromo = new Map<string, number>();
   const objSuc = new Map<string, number>();
+  /** `[MKT.52]` promo_id → (sucursal|canal|ruta → objetivo). */
+  const objPart = new Map<string, Map<string, ObjetivoParticipante>>();
   for (const o of p.objetivos) {
     if (!(o.objetivo > 0) || !enFiltro(filtro, o.canal, o.warehouse_code, sucursales)) continue;
     objPromo.set(o.promo_id, (objPromo.get(o.promo_id) ?? 0) + o.objetivo);
     const k = `${o.promo_id}|${o.warehouse_code}`;
     objSuc.set(k, (objSuc.get(k) ?? 0) + o.objetivo);
+    const m = objPart.get(o.promo_id) ?? new Map<string, ObjetivoParticipante>();
+    m.set(`${o.warehouse_code}|${o.canal}|${o.canal === 'mostrador' ? '' : (o.vendor_code ?? '')}`, o);
+    objPart.set(o.promo_id, m);
   }
+  /** `[MKT.52]` Los participantes de una promo: los que vendieron y los que tienen objetivo, dentro del filtro. */
+  const participantesDe = (pr: PromoBase): ParticipantePromo[] => {
+    const objs = objPart.get(pr.promo_id) ?? new Map<string, ObjetivoParticipante>();
+    const llaves = new Set<string>(objs.keys());
+    const pref = `${pr.code}|`;
+    for (const k of porParticipante.keys()) if (k.startsWith(pref)) llaves.add(k.slice(pref.length));
+    return [...llaves].map((k) => {
+      const [w, canal, ...resto] = k.split('|');
+      const o = objs.get(k);
+      const paquetes = porParticipante.get(`${pr.code}|${k}`) ?? 0;
+      const objetivo = o ? o.objetivo : null;
+      const av = avanceDe(paquetes, objetivo);
+      return {
+        warehouse_code: w, nombre: nombreSuc(w), canal: canal as Canal, vendor_code: resto.join('|'), paquetes,
+        objetivo, objetivo_semanal: o ? (o.semanal ?? o.objetivo) : null, fijo: o?.fijo === true, avance: av, semaforo: semaforo(av),
+      };
+    }).sort((a, b) => a.warehouse_code.localeCompare(b.warehouse_code) || CANALES.indexOf(a.canal) - CANALES.indexOf(b.canal)
+      || b.paquetes - a.paquetes || a.vendor_code.localeCompare(b.vendor_code));
+  };
 
   const dineroO = (pr: PromoBase, v: number) => (pr.productos.length ? r2(v) : null);
   // `[MKT.47]` Vigente sin venta en el filtro: entra con 0 si alguno de sus canales y sucursales cae en él.
@@ -255,6 +310,7 @@ export function armarRankings(p: {
           paquetes: x.paquetes, dinero: dineroO(pr, x.dinero), objetivo: obj, avance: av, semaforo: semaforo(av),
         };
       }).sort((x, y) => y.paquetes - x.paquetes || x.warehouse_code.localeCompare(y.warehouse_code)),
+      por_participante: participantesDe(pr),
     };
   }).sort((x, y) => y.paquetes - x.paquetes || (y.dinero ?? -1) - (x.dinero ?? -1) || x.nombre.localeCompare(y.nombre, 'es'));
 

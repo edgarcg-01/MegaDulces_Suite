@@ -3,8 +3,8 @@ import { createHash } from 'crypto';
 import type { Knex } from 'knex';
 import { TenantCacheService, TenantKnexService, TenantContextService, todayMx } from '@megadulces/platform-core';
 import {
-  Canal, CANALES, CANAL_TEXTO, Semana, TipoIncentivo, Redondeo,
-  esCanal, resolverSemana, sumarDias, cubrimiento, puntaje, ordenarRanking, promedioGeneral,
+  Canal, CANALES, CANAL_TEXTO, Semana, Periodo, TipoIncentivo, Redondeo,
+  esCanal, resolverSemana, resolverPeriodo, periodoDeSemana, factorObjetivo, MAX_DIAS_PERIODO, sumarDias, cubrimiento, puntaje, ordenarRanking, promedioGeneral,
   objetivoSugerido, unidadesDePago, textoRegla, lunesDe,
   identificarProductos, ProductosDePromo, MetodoProducto, CandidatoProducto,
 } from './mkt-ranking.logic';
@@ -305,7 +305,8 @@ export interface ObjetivoSucursal { fijo: number | null; mixto: boolean; automat
 
 /** `[MKT.30]`/`[MKT.31]` Los dos rankings de la semana: promociones (toda la venta) y vendedores (lo cargado). */
 export interface VentaSemana {
-  semana: Semana;
+  /** `[MKT.51]` La semana o el rango libre (`rango: true`, `desde`…`domingo`, `dias`). */
+  semana: Periodo;
   filtro: { canal: Canal | null; sucursal: string | null; zona: string | null };
   /** Las sucursales que vendieron alguna promoción en la semana (para el filtro), con su zona. */
   sucursales_lista: Array<{ code: string; nombre: string; zona: string }>;
@@ -1001,6 +1002,20 @@ export class MktRankingService {
 
   // ═════════════════════════════════ ranking ═════════════════════════════════
 
+  /** `[MKT.51]` El rango libre, con su error en palabras (un 400, nunca un ranking vacío que parezca real). */
+  periodo(desde: string, hasta: string): Periodo {
+    try {
+      return resolverPeriodo(String(desde).trim(), String(hasta).trim(), todayMx());
+    } catch (e) {
+      const m = e instanceof Error ? e.message : '';
+      throw new BadRequestException(
+        m === 'rango_invertido' ? 'La fecha «desde» es posterior a «hasta»'
+          : m === 'periodo_futuro' ? 'El rango no puede terminar después de hoy'
+            : m === 'rango_largo' ? `El rango puede ser de ${MAX_DIAS_PERIODO} días como máximo`
+              : 'Las fechas del rango no son válidas (AAAA-MM-DD)');
+    }
+  }
+
   semana(pedida: string | undefined): Semana {
     try {
       return resolverSemana(pedida, todayMx());
@@ -1512,8 +1527,15 @@ export class MktRankingService {
    *  · la zona de cada sucursal (`commercial.warehouses.zone_id` → `trade.zones`); sin zona = «Sin zona».
    * Sólo lectura. El tiempo en prod está NO MEDIDO (el servidor no respondía al escribir esto).
    */
-  async venta(semanaPedida: string | undefined, filtro: FiltroVenta): Promise<VentaSemana> {
-    const semana = this.semana(semanaPedida);
+  async venta(semanaPedida: string | undefined, filtro: FiltroVenta, rango?: { desde?: string; hasta?: string }): Promise<VentaSemana> {
+    // `[MKT.51]` Un rango libre reemplaza a la semana; el objetivo semanal se prorratea (días ÷ 7).
+    const semana: Periodo = rango && (rango.desde || rango.hasta)
+      ? this.periodo(rango.desde ?? '', rango.hasta ?? '')
+      : periodoDeSemana(this.semana(semanaPedida));
+    // El automático es el promedio de las 4 semanas ANTERIORES a la semana en que empieza el periodo.
+    const semanaBase = semana.rango ? this.semana(semana.desde) : semana;
+    const factor = factorObjetivo(semana);
+    const delPeriodo = (semanal: number) => (semana.rango ? Math.round(semanal * factor * 10) / 10 : semanal);
     type Filas = { rows: Array<Record<string, unknown>> };
     const f: FiltroVenta = { canal: filtro.canal ?? null, sucursal: filtro.sucursal ?? null, zona: filtro.zona ?? null };
     const [sucursales, promos] = await this.tk.run(async (trx) => [
@@ -1539,7 +1561,7 @@ export class MktRankingService {
     const fijosP = idsFijos.length
       ? this.tk.run((t) => t('commercial.mkt_ranking_objectives').whereIn('promo_id', idsFijos) as unknown as Promise<Array<Record<string, unknown>>>)
       : Promise.resolve([] as Array<Record<string, unknown>>);
-    const dinamicosP = this.tk.run((t) => this.objetivosDinamicos(t, promos, semana, [...CANALES]));
+    const dinamicosP = this.tk.run((t) => this.objetivosDinamicos(t, promos, semanaBase, [...CANALES]));
     const asignadosP = this.tk.run((t) => t('commercial.mkt_promo_ticket_sellers').whereBetween('business_date', [semana.lunes, semana.hasta])
       .select('warehouse_code', 'doc_tipo', 'caja', 'folio', 'person_code', 'person_name') as unknown as Promise<Array<Record<string, unknown>>>);
     const quienP: Promise<QuienTrabajaLasRutas | null> = this.tk.run((t) => leerQuienTrabajaLasRutas(t, tenantId)).catch((e: unknown) => {
@@ -1623,12 +1645,20 @@ export class MktRankingService {
     // Objetivos: lo fijado gana; donde no hay, el dinámico de la semana.
     const obj = new Map<string, ObjetivoParticipante>();
     for (const d of dinamicos) {
-      if (d.sugerido !== null) obj.set(`${d.promo_id}|${d.warehouse_code}|${d.canal}|${d.vendor_code}`, { promo_id: d.promo_id, canal: d.canal, warehouse_code: d.warehouse_code, objetivo: d.sugerido });
+      if (d.sugerido !== null) {
+        obj.set(`${d.promo_id}|${d.warehouse_code}|${d.canal}|${d.vendor_code}`, {
+          promo_id: d.promo_id, canal: d.canal, warehouse_code: d.warehouse_code, vendor_code: d.vendor_code,
+          objetivo: delPeriodo(d.sugerido), semanal: d.sugerido, fijo: false,
+        });
+      }
     }
     for (const o of fijos) {
       if (!esCanal(o['canal'])) continue;
       obj.set(`${o['promo_id']}|${o['warehouse_code']}|${o['canal']}|${o['vendor_code'] ?? ''}`,
-        { promo_id: String(o['promo_id']), canal: o['canal'] as Canal, warehouse_code: String(o['warehouse_code']), objetivo: n(o['objetivo_semanal']) });
+        {
+          promo_id: String(o['promo_id']), canal: o['canal'] as Canal, warehouse_code: String(o['warehouse_code']), vendor_code: String(o['vendor_code'] ?? ''),
+          objetivo: delPeriodo(n(o['objetivo_semanal'])), semanal: n(o['objetivo_semanal']), fijo: true,
+        });
     }
 
     const r = armarRankings({

@@ -429,6 +429,25 @@ Nota de marca de la semana: $63,661.17. Lectura de los renglones de los tickets:
 
 **NO MEDIDO:** la pantalla viva (local o prod) y el tiempo del incentivo con un incentivo real (no hay ninguno). Con nivel C: los colores salen de `--ok-soft-fg`/`--bad-soft-fg` (texto) y `--ok-fg`/`--bad-fg` (barra), que la tabla de contraste da como aptos para texto y relleno respectivamente; sin captura.
 
+## 6p. `[MKT.51]`–`[MKT.52]` — semanas clicables, rango libre y objetivo editable por renglón (2026-11-26/27, C1–C3)
+
+**Pedido (PM, puntos 3 y 4):** «números de semana clicables y rango libre de fechas»; «objetivo editable en todo el ranking». Decisiones tomadas con la recomendación (**pendientes de ratificar por el PM**): D1 objetivo de un rango = semanal × días ÷ 7; D2 el total no se reparte, se edita por renglón (sucursal × canal × ruta, la llave con que se guarda); D3 tira de 8 semanas y rango máximo de **31 días** (no 92: medido abajo).
+
+| Item | Capa | Pieza | Verificado con |
+|---|---|---|---|
+| `[MKT.51]` | C1 | `resolverPeriodo` / `periodoDeSemana` / `factorObjetivo` (`mkt-ranking.logic.ts`); `venta()` acepta `{desde, hasta}`, prorratea el objetivo (redondeo a un decimal por renglón) y toma el automático de las 4 semanas previas a la semana en que empieza el rango | spec: 10 días → × 10/7; [negativas] invertido, futuro, 32 días, fecha imposible (400 con su mensaje) |
+| `[MKT.51]` | C2 | `GET venta?desde=&hasta=`: el controlador revisa la FORMA (las dos fechas, AAAA-MM-DD); el significado, el servicio. **Escrito por el dev** (modo aprendizaje), revisado | `mkt-ranking.controller.spec.ts` (4, con 2 negativas) |
+| `[MKT.52]` | C1 | `por_participante` en cada promoción: sucursal × canal × ruta con paquetes, objetivo del periodo, semanal, `fijo`, avance y semáforo | spec de `venta()` con objetivos fijos y una ruta vecinal |
+| `[MKT.51]`–`[MKT.52]` | C3 | Tira S40…S47 con «hoy»; «Rango de fechas» (calendario de rango, dice los días y bloquea > 31); el detalle de la promo trae «Objetivos» editables por renglón (gris = automático) que guardan SÓLO lo cambiado con `PUT promos/:id/objetivos` (actualiza por llave, no borra otros) | `ngc` 0 errores · `check:pantalla mkt-ranking` 0 fallas · view 52 |
+
+**D3 medido en prod (sólo lectura, 2026-11-26, la consulta principal de `venta`, fría / caliente):** 7 días 2.8 s / 0.4 s · 28 días 7.9 s / 1.5 s · 92 días 10.5 s / 5.9 s. No cumple < 3 s: máximo 31 días. **La primera consulta de un mes tarda ~8 s** (declarado; acelerarlo pide una venta resumida, otra fase).
+
+**Pruebas:** ranking 136 (+12); view 52. Mutación (factor siempre 1, máximo + 1) → 4 rojos; restaurado → verde.
+
+**Corrección del bloque A:** `327f2d333` dejó la pantalla sin compilar (las filas por zona del detalle no declaraban `avance`/`semaforo`; vitest y `check:pantalla` no tipan plantillas, `ngc` sí). Arreglado en este bloque; desde aquí `ngc` va antes de cada commit con pantalla.
+
+**NO MEDIDO:** la pantalla viva; la escritura de objetivos desde el detalle contra base real con el payload de la pantalla (regla 13: el endpoint es el de siempre, probado en `[MKT.23]`, pero este payload por ruta no se ejerció); el tiempo de `venta()` completo con rango en prod.
+
 ## 7. Pendiente / abierto
 
 - `[MKT.29]` **Incentivos con canal Rutas** sin las camionetas (`resultadoIncentivo` lee sólo `v_kepler_sales_lines`/`mv_kepler_sales_daily`). Y pasar a Comercial los conflictos de captura de §6j.

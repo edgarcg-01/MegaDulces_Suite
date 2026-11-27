@@ -27,7 +27,7 @@ import { Permission } from '../../../core/constants/permissions';
 import { PROMOS_TABS } from '../promos-tabs';
 import {
   CANALES, CANAL_VENTA, Canal, MktRankingService, PromoVenta, SEMAFORO_TEXTO, Semaforo, VendedorVenta, VentaSemana, canalesSinContrastar, coincidePromoVenta, dinero,
-  moverSemana, pct, textoProductos, textoSemana,
+  MAX_DIAS_RANGO, ParticipantePromo, RangoFechas, diasDeRango, moverSemana, pct, semanasRecientes, textoProductos, textoSemana,
 } from '../mkt-ranking.service';
 import { pdfVenta } from '../mkt-venta-pdf';
 
@@ -93,6 +93,32 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
       </header>
 
       <app-page-tabs [tabs]="tabs" variant="menu" ariaLabel="Secciones de Mercadotecnia" />
+
+      <!-- [MKT.51] Las últimas semanas con un clic, y un rango libre (hasta 31 días). -->
+      <div class="vt-semanas" role="group" aria-label="Elegir semana o rango">
+        @for (s of semanasTira; track s.lunes) {
+          <button type="button" class="vt-chip" [class.vt-chip--on]="lunesVisto() === s.lunes" [attr.aria-pressed]="lunesVisto() === s.lunes"
+                  (click)="elegirSemana(s.lunes)" [disabled]="!datos()" [attr.aria-label]="'Semana ' + s.numero + (s.en_curso ? ' (en curso)' : '')">
+            S{{ s.numero }}@if (s.en_curso) {<span class="vt-chip-sub">hoy</span>}
+          </button>
+        }
+        <button type="button" class="vt-chip" [class.vt-chip--on]="esRango()" [attr.aria-pressed]="esRango()" (click)="rangoTmp.set(null); calRango.toggle($event)"
+                aria-haspopup="dialog" [disabled]="!datos()">
+          <i class="pi pi-calendar-plus" aria-hidden="true"></i> {{ esRango() ? 'Rango: ' + semanaTexto() : 'Rango de fechas' }}
+        </button>
+        <p-popover #calRango appendTo="body" ariaLabel="Elegir rango de fechas">
+          <p-datepicker [inline]="true" selectionMode="range" [firstDayOfWeek]="1" [maxDate]="hoy" [ngModel]="rangoTmp()" (ngModelChange)="rangoTmp.set($event)"
+                        ariaLabel="Elige el primer y el último día del rango" />
+          <div class="vt-rango-pie">
+            <span class="vt-pista" role="status">{{ rangoTmpDias() === null ? 'Toca el primer día y luego el último.'
+              : rangoTmpDias()! > maxDiasRango ? rangoTmpDias() + ' días: el máximo es ' + maxDiasRango + '.'
+              : rangoTmpDias() + (rangoTmpDias() === 1 ? ' día' : ' días') + ' · el objetivo semanal se prorratea.' }}</span>
+            <button pButton type="button" class="p-button-sm" (click)="aplicarRango() && calRango.hide()"
+                    [disabled]="rangoTmpDias() === null || rangoTmpDias()! > maxDiasRango">
+              <span class="p-button-label">Ver rango</span></button>
+          </div>
+        </p-popover>
+      </div>
 
       <app-segmented [options]="opcionesVista" [value]="vista()" (valueChange)="elegirVista($event)" ariaLabel="Ranking"></app-segmented>
 
@@ -209,7 +235,7 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
       </app-load-state>
 
       <!-- La promoción: dónde se vendió (canal, sucursal, zona). Sin vendedores: eso es el otro ranking. -->
-      <app-side-peek [open]="!!abiertaPromo()" (openChange)="!$event && abiertaPromo.set(null)" [title]="abiertaPromo()?.nombre ?? ''"
+      <app-side-peek [open]="!!abiertaPromo()" (openChange)="!$event && abiertaPromoId.set(null)" [title]="abiertaPromo()?.nombre ?? ''"
                      [subtitle]="abiertaPromo() ? 'Código ' + abiertaPromo()!.code + ' · ' + semanaTexto() : null">
         @if (abiertaPromo(); as p) {
           <app-metric-strip [items]="metricasPromo()" density="compact" ariaLabel="La promoción"></app-metric-strip>
@@ -239,6 +265,41 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
               }
             </tbody>
           </table>
+
+          <!-- [MKT.52] El objetivo se edita aquí, por sucursal × canal × ruta (la llave con que se guarda). -->
+          @if (p.por_participante; as parts) {
+            <h3 class="vt-h3">Objetivos <span class="vt-tenue">· paquetes a la semana{{ esRango() ? '; en este rango se prorratean por días' : '' }}</span></h3>
+            <table class="vt-mini">
+              <thead><tr><th>Sucursal</th><th>Canal</th><th class="vt-num">Paquetes</th><th class="vt-num">Objetivo semanal</th><th class="vt-num">Avance</th></tr></thead>
+              <tbody>
+                @for (x of parts; track llaveP(x)) {
+                  <tr>
+                    <td>{{ x.nombre }}</td>
+                    <td>{{ canalTexto(x.canal) }}@if (x.vendor_code) {<span class="vt-sub">{{ rutaTexto(x.vendor_code) }}</span>}</td>
+                    <td class="vt-num vt-fuerte">{{ n0(x.paquetes) }}</td>
+                    <td class="vt-num">
+                      <input pInputText type="text" inputmode="numeric" class="vt-obj" [class.vt-obj--cambio]="cambiosP().has(llaveP(x))"
+                             [ngModel]="valorP(x)" (ngModelChange)="editarP(x, $event)" [disabled]="!puedeGestionar || guardandoP()"
+                             [placeholder]="x.fijo || x.objetivo_semanal === null ? 'sin' : 'auto ' + n0(x.objetivo_semanal)"
+                             [attr.aria-label]="'Objetivo semanal de ' + x.nombre + ', ' + canalTexto(x.canal) + (x.vendor_code ? ' ' + rutaTexto(x.vendor_code) : '')" />
+                    </td>
+                    <td class="vt-num"><span class="vt-pct" [attr.data-semaforo]="x.semaforo ?? null">{{ pct(x.avance) }}</span>@if (x.semaforo) {<span class="sr-only">, {{ semaforoTexto(x.semaforo) }}</span>}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5" class="vt-tenue">Nadie la vendió ni tiene objetivo con estos filtros.</td></tr>
+                }
+              </tbody>
+            </table>
+            <p class="vt-nota">Vacío = automático (el promedio de sus 4 semanas anteriores, en gris). Lo que escribas queda fijo hasta que lo cambies o lo borres.</p>
+            @if (!puedeGestionar) { <p class="vt-aviso" role="note">Puedes verlos; para cambiarlos hace falta permiso de Mercadotecnia.</p> }
+            <div class="vt-pie">
+              <span class="vt-tenue" role="status">{{ cambiosP().size ? cambiosP().size + (cambiosP().size === 1 ? ' cambio sin guardar' : ' cambios sin guardar') : '' }}</span>
+              <button pButton type="button" class="p-button-sm p-button-text" (click)="cancelarP()" [disabled]="!cambiosP().size || guardandoP()">
+                <span class="p-button-label">Cancelar</span></button>
+              <button pButton type="button" class="p-button-sm" (click)="guardarP()" [disabled]="!cambiosP().size || guardandoP() || !puedeGestionar" [loading]="guardandoP()">
+                <span class="p-button-label">Guardar objetivos</span></button>
+            </div>
+          }
         }
       </app-side-peek>
 
@@ -350,6 +411,17 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
     .vt-mini th.vt-num { text-align: right; }
     .vt-total th, .vt-total td { font-weight: 700; border-bottom: 0; }
     .vt-obj { width: 76px; text-align: right; }
+    /* [MKT.51] La tira de semanas: chips compactos, el elegido con el color de acción. */
+    .vt-semanas { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .vt-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+      border: 1px solid var(--border, #E4E4E7); background: var(--surface-0, #fff); color: var(--fg-1); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .vt-chip:hover:not(:disabled) { border-color: var(--fg-3, #6B6B74); }
+    .vt-chip:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+    .vt-chip--on { border-color: var(--action); color: var(--action); font-weight: 700; }
+    .vt-chip-sub { font-size: 11px; color: var(--fg-3, #6B6B74); font-weight: 500; }
+    .vt-chip:disabled { opacity: .5; cursor: default; }
+    @media (pointer: coarse) { .vt-chip { min-height: 44px; } }
+    .vt-rango-pie { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
     .vt-obj--cambio { border-color: var(--action); font-weight: 700; }
     .vt-pie { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border, #E4E4E7); }
     .vt-pie > span { margin-right: auto; }
@@ -371,12 +443,16 @@ export class MktRankingComponent {
 
   /** NULL = la última semana (la decide el servidor). */
   readonly semana = signal<string | null>(null);
+  /** `[MKT.51]` Rango libre: si hay, manda sobre la semana. */
+  readonly rango = signal<RangoFechas | null>(null);
   readonly vista = signal<Vista>('promociones');
   readonly canal = signal<Canal | null>(null);
   readonly sucursal = signal<string | null>(null);
   readonly zona = signal<string | null>(null);
   readonly busqueda = signal('');
-  readonly abiertaPromo = signal<PromoVenta | null>(null);
+  /** Por su id: al guardar objetivos se recarga y el detalle sigue abierto con los datos nuevos. */
+  readonly abiertaPromoId = signal<string | null>(null);
+  readonly abiertaPromo = computed(() => { const id = this.abiertaPromoId(); return id ? (this.datos()?.promos.find((p) => p.promo_id === id) ?? null) : null; });
   readonly abiertoVendedor = signal<VendedorVenta | null>(null);
   readonly desglose = signal<'sucursal' | 'zona'>('sucursal');
   readonly objetivosAbierto = signal(false);
@@ -394,8 +470,8 @@ export class MktRankingComponent {
   readonly opcionesDesglose: SegOption[] = [{ label: 'Sucursal', value: 'sucursal' }, { label: 'Zona', value: 'zona' }];
 
   readonly res = rxResource({
-    params: () => ({ semana: this.semana(), canal: this.canal(), sucursal: this.sucursal(), zona: this.zona() }),
-    stream: ({ params }) => this.api.venta(params.semana, { canal: params.canal, sucursal: params.sucursal, zona: params.zona }),
+    params: () => ({ semana: this.semana(), rango: this.rango(), canal: this.canal(), sucursal: this.sucursal(), zona: this.zona() }),
+    stream: ({ params }) => this.api.venta(params.semana, { canal: params.canal, sucursal: params.sucursal, zona: params.zona }, params.rango),
   });
   /** Lo último que llegó: al cambiar un filtro se queda lo anterior atenuado; si la carga FALLA, se suelta. */
   readonly datos = linkedSignal<{ v: VentaSemana | undefined; cargando: boolean }, VentaSemana | undefined>({
@@ -475,10 +551,12 @@ export class MktRankingComponent {
   readonly filasDesglose = computed(() => {
     const p = this.abiertaPromo();
     if (!p) return [];
-    if (this.desglose() === 'sucursal') return p.por_sucursal.map((s) => ({ clave: s.warehouse_code, ...s }));
-    const z = new Map<string, { clave: string; nombre: string; zona: string; paquetes: number; objetivo: number | null; dinero: number | null }>();
+    if (this.desglose() === 'sucursal') return p.por_sucursal.map((s) => ({ clave: s.warehouse_code, ...s, avance: s.avance ?? null, semaforo: s.semaforo ?? null }));
+    // Por zona no hay semáforo (se suman sucursales; la columna Avance sólo se ve por sucursal), pero la fila
+    // tiene la misma forma que la de sucursal para que la plantilla tipe.
+    const z = new Map<string, { clave: string; nombre: string; zona: string; paquetes: number; objetivo: number | null; dinero: number | null; avance: number | null; semaforo: Semaforo | null }>();
     for (const s of p.por_sucursal) {
-      const a = z.get(s.zona) ?? { clave: s.zona, nombre: s.zona, zona: s.zona, paquetes: 0, objetivo: null, dinero: s.dinero === null ? null : 0 };
+      const a = z.get(s.zona) ?? { clave: s.zona, nombre: s.zona, zona: s.zona, paquetes: 0, objetivo: null, dinero: s.dinero === null ? null : 0, avance: null, semaforo: null };
       a.paquetes += s.paquetes;
       if (s.objetivo !== null) a.objetivo = (a.objetivo ?? 0) + s.objetivo;
       if (a.dinero !== null && s.dinero !== null) a.dinero = Math.round((a.dinero + s.dinero) * 100) / 100;
@@ -514,9 +592,9 @@ export class MktRankingComponent {
   elegirCanal(v: string): void { this.cerrarDetalles(); this.canal.set(v === TODOS ? null : (v as Canal)); }
   elegirSucursal(v: string | null): void { this.cerrarDetalles(); this.sucursal.set(v || null); }
   elegirZona(v: string | null): void { this.cerrarDetalles(); this.zona.set(v || null); }
-  abrirPromo(p: PromoVenta): void { this.abiertoVendedor.set(null); this.desglose.set('sucursal'); this.abiertaPromo.set(p); }
-  abrirVendedor(v: VendedorVenta): void { this.abiertaPromo.set(null); this.abiertoVendedor.set(v); }
-  private cerrarDetalles(): void { this.abiertaPromo.set(null); this.abiertoVendedor.set(null); }
+  abrirPromo(p: PromoVenta): void { this.cambiosP.set(new Map()); this.abiertoVendedor.set(null); this.desglose.set('sucursal'); this.abiertaPromoId.set(p.promo_id); }
+  abrirVendedor(v: VendedorVenta): void { this.abiertaPromoId.set(null); this.abiertoVendedor.set(v); }
+  private cerrarDetalles(): void { this.cambiosP.set(new Map()); this.abiertaPromoId.set(null); this.abiertoVendedor.set(null); }
 
   /** Hoy: el calendario no ofrece semanas futuras (no hay venta que medir). */
   readonly hoy = new Date();
@@ -532,13 +610,90 @@ export class MktRankingComponent {
     l.setDate(l.getDate() - ((l.getDay() + 6) % 7));
     const p2 = (n: number) => String(n).padStart(2, '0');
     this.cerrarDetalles();
+    this.rango.set(null);
     this.semana.set(l.getFullYear() + '-' + p2(l.getMonth() + 1) + '-' + p2(l.getDate()));
   }
   cambiarSemana(delta: number): void {
     const d = this.datos();
     if (!d) return;
     this.cerrarDetalles();
+    // Desde un rango, las flechas vuelven a semanas: la del día en que empezaba el rango, ± 1.
+    this.rango.set(null);
     this.semana.set(moverSemana(d.semana.lunes, delta));
+  }
+
+  // ── `[MKT.51]` semanas clicables y rango libre ──
+  private static ymd(d: Date): string {
+    const p2 = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  }
+  /** Las últimas 8 semanas, para elegir con un clic. */
+  readonly semanasTira = semanasRecientes(MktRankingComponent.ymd(this.hoy), 8);
+  /** La semana que se ve (null si es un rango). */
+  readonly lunesVisto = computed(() => { const s = this.datos()?.semana; return s && !s.rango ? s.lunes : null; });
+  readonly esRango = computed(() => !!this.datos()?.semana.rango);
+  elegirSemana(lunes: string): void {
+    this.cerrarDetalles();
+    this.rango.set(null);
+    this.semana.set(lunes);
+  }
+  /** Lo elegido en el calendario de rango (dos clics: desde y hasta). */
+  readonly rangoTmp = signal<Date[] | null>(null);
+  readonly rangoTmpDias = computed(() => {
+    const r = this.rangoTmp();
+    if (!r || r.length < 2 || !r[0] || !r[1]) return null;
+    return diasDeRango({ desde: MktRankingComponent.ymd(r[0]), hasta: MktRankingComponent.ymd(r[1]) });
+  });
+  readonly maxDiasRango = MAX_DIAS_RANGO;
+  /** Aplica el rango; un rango de más de 31 días no se pide (el servidor lo rechazaría). */
+  aplicarRango(): boolean {
+    const r = this.rangoTmp();
+    const dias = this.rangoTmpDias();
+    if (!r || dias === null || dias > MAX_DIAS_RANGO) return false;
+    this.cerrarDetalles();
+    this.rango.set({ desde: MktRankingComponent.ymd(r[0]), hasta: MktRankingComponent.ymd(r[1]) });
+    return true;
+  }
+
+  // ── `[MKT.52]` objetivos por participante (sucursal × canal × ruta), en el detalle de la promo ──
+  /** Lo tecleado sin guardar: llave del participante → texto ('' = volver al automático). */
+  readonly cambiosP = signal(new Map<string, string>());
+  readonly guardandoP = signal(false);
+  llaveP(x: ParticipantePromo): string { return `${x.warehouse_code}|${x.canal}|${x.vendor_code}`; }
+  valorP(x: ParticipantePromo): string {
+    const c = this.cambiosP();
+    if (c.has(this.llaveP(x))) return c.get(this.llaveP(x))!;
+    return x.fijo && x.objetivo_semanal !== null ? String(x.objetivo_semanal) : '';
+  }
+  editarP(x: ParticipantePromo, texto: string): void {
+    const limpio = String(texto ?? '').replace(/[^\d.]/g, '');
+    const original = x.fijo && x.objetivo_semanal !== null ? String(x.objetivo_semanal) : '';
+    const m = new Map(this.cambiosP());
+    if (limpio === original) m.delete(this.llaveP(x)); else m.set(this.llaveP(x), limpio);
+    this.cambiosP.set(m);
+  }
+  rutaTexto(vendor: string): string { return vendor.split(':').pop() || vendor; }
+  cancelarP(): void { this.cambiosP.set(new Map()); }
+  /** Guarda SÓLO los renglones cambiados (el endpoint actualiza por llave: no borra los demás). */
+  async guardarP(): Promise<void> {
+    const p = this.abiertaPromo();
+    if (!p || !this.cambiosP().size || this.guardandoP() || !this.puedeGestionar) return;
+    const items = [...this.cambiosP().entries()].map(([k, texto]) => {
+      const [warehouse_code, canal, ...resto] = k.split('|');
+      const v = texto.trim() === '' ? null : Number(texto);
+      return { warehouse_code, canal: canal as Canal, vendor_code: resto.join('|'), objetivo_semanal: v !== null && v > 0 ? v : null };
+    });
+    this.guardandoP.set(true);
+    try {
+      await firstValueFrom(this.api.guardarObjetivos(p.promo_id, items));
+      this.toast.add({ severity: 'success', summary: 'Objetivos guardados', detail: `${items.length} ${items.length === 1 ? 'renglón' : 'renglones'} de ${p.nombre}` });
+      this.cambiosP.set(new Map());
+      this.res.reload();
+    } catch {
+      this.toast.add({ severity: 'error', summary: 'No se guardaron los objetivos', detail: 'Lo que escribiste sigue aquí. Intenta de nuevo.' });
+    } finally {
+      this.guardandoP.set(false);
+    }
   }
 
   // ── objetivos ──

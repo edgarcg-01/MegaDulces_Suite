@@ -72,6 +72,46 @@ export function resolverSemana(pedida: string | undefined, hoy: string): Semana 
   return { lunes, domingo, numero: numeroSemana(lunes), hasta: en_curso ? hoy : domingo, en_curso };
 }
 
+/**
+ * `[MKT.51]` Un PERIODO de fechas libre (el PM pidió «rango libre», 2026-11-26). Lleva la misma
+ * forma que `Semana` para que las lecturas de venta no cambien: `lunes` = desde y `domingo` = hasta
+ * (no son lunes ni domingo). `dias` = los días pedidos, ambos extremos incluidos.
+ * Regla del objetivo en un rango (D1, recomendación pendiente de ratificar por el PM): el objetivo
+ * es SEMANAL, así que en un periodo se prorratea: objetivo × días ÷ 7 (`factorObjetivo`).
+ */
+// D3: se pidió hasta 92 días si cargaba en < 3 s. Medido en prod (sólo lectura, 2026-11-26, la consulta
+// principal): 7 días 2.8 s / 0.4 s (fría / caliente), 28 días 7.9 s / 1.5 s, 92 días 10.5 s / 5.9 s.
+// No cumple: el máximo queda en un mes. La primera consulta de un mes tarda ~8 s (declarado al PM).
+export const MAX_DIAS_PERIODO = 31;
+export interface Periodo extends Semana {
+  desde: string;
+  dias: number;
+  /** true = rango libre; false = una semana de lunes a domingo (como siempre). */
+  rango: boolean;
+}
+
+export type ErrorPeriodo = 'fecha_invalida' | 'rango_invertido' | 'periodo_futuro' | 'rango_largo';
+
+export function resolverPeriodo(desde: string, hasta: string, hoy: string): Periodo {
+  const valida = (x: string) => /^\d{4}-\d{2}-\d{2}$/.test(x) && iso(utc(x)) === x;
+  if (!valida(desde) || !valida(hasta)) throw new Error('fecha_invalida' satisfies ErrorPeriodo);
+  if (desde > hasta) throw new Error('rango_invertido' satisfies ErrorPeriodo);
+  if (hasta > hoy) throw new Error('periodo_futuro' satisfies ErrorPeriodo);
+  const dias = Math.round((utc(hasta).getTime() - utc(desde).getTime()) / DIA) + 1;
+  if (dias > MAX_DIAS_PERIODO) throw new Error('rango_largo' satisfies ErrorPeriodo);
+  return { lunes: desde, domingo: hasta, numero: numeroSemana(desde), hasta, en_curso: hasta >= hoy, desde, dias, rango: true };
+}
+
+/** La semana de siempre, vista como periodo de 7 días. */
+export function periodoDeSemana(s: Semana): Periodo {
+  return { ...s, desde: s.lunes, dias: 7, rango: false };
+}
+
+/** Cuánto del objetivo SEMANAL le toca al periodo: 1 en una semana; días ÷ 7 en un rango. */
+export function factorObjetivo(p: Pick<Periodo, 'dias' | 'rango'>): number {
+  return p.rango ? p.dias / 7 : 1;
+}
+
 // ─────────────────────────────── cubrimiento y ranking ───────────────────────────────
 
 /** Venta ÷ objetivo con tope de 100 %. NULL si no hay objetivo (no se puede medir, no es cero). */

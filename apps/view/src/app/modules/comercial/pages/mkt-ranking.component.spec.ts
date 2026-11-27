@@ -162,8 +162,8 @@ describe('[MKT.30] Ranking de promociones: toda la venta', () => {
     expect(texto(el)).not.toContain('Quién la vendió');
     comp.desglose.set('zona');
     expect(comp.filasDesglose()).toEqual([
-      { clave: 'LA PIEDAD RD', nombre: 'LA PIEDAD RD', zona: 'LA PIEDAD RD', paquetes: 130, objetivo: 160, dinero: 22000 },
-      { clave: 'Sin zona', nombre: 'Sin zona', zona: 'Sin zona', paquetes: 27, objetivo: null, dinero: 5464.8 },
+      { clave: 'LA PIEDAD RD', nombre: 'LA PIEDAD RD', zona: 'LA PIEDAD RD', paquetes: 130, objetivo: 160, dinero: 22000, avance: null, semaforo: null },
+      { clave: 'Sin zona', nombre: 'Sin zona', zona: 'Sin zona', paquetes: 27, objetivo: null, dinero: 5464.8, avance: null, semaforo: null },
     ]);
   });
 });

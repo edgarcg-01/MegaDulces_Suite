@@ -39,7 +39,32 @@ export function textoProductos(metodo: MetodoProducto, nombres: string[]): strin
   return metodo === 'pocos_tickets' ? 'Producto: aún sin tickets suficientes' : 'Producto sin identificar';
 }
 
-export interface Semana { lunes: string; domingo: string; numero: number; hasta: string; en_curso: boolean }
+export interface Semana {
+  lunes: string; domingo: string; numero: number; hasta: string; en_curso: boolean;
+  /** `[MKT.51]` Sólo en `venta`: true = rango libre (`lunes` = desde, `domingo` = hasta). Opcional: API vieja. */
+  rango?: boolean;
+  dias?: number;
+}
+
+/** `[MKT.51]` El rango libre: hasta 31 días, sin días futuros (lo valida el servidor; aquí sólo se avisa). */
+export const MAX_DIAS_RANGO = 31;
+export interface RangoFechas { desde: string; hasta: string }
+
+/** `[MKT.52]` Sucursal × canal × ruta: la llave con la que se guarda un objetivo (el renglón donde se edita). */
+export interface ParticipantePromo {
+  warehouse_code: string;
+  nombre: string;
+  canal: Canal;
+  vendor_code: string;
+  paquetes: number;
+  /** El del periodo (en un rango: semanal × días ÷ 7). */
+  objetivo: number | null;
+  /** El semanal: lo que se guarda y se edita. */
+  objetivo_semanal: number | null;
+  fijo: boolean;
+  avance: number | null;
+  semaforo: Semaforo | null;
+}
 
 export interface RenglonRanking {
   promo_id: string;
@@ -295,6 +320,8 @@ export interface PromoVenta extends DesglosePromo {
   semaforo?: Semaforo | null;
   por_canal: Array<DesglosePromo & { canal: Canal }>;
   por_sucursal: Array<DesglosePromo & { warehouse_code: string; nombre: string; zona: string; objetivo: number | null; avance?: number | null; semaforo?: Semaforo | null }>;
+  /** `[MKT.52]` Donde se edita el objetivo. Opcional: API vieja. */
+  por_participante?: ParticipantePromo[];
   productos_nombres: string[];
   /** [MKT.27] Los SKU del producto: la pistola lee un código de barras y se resuelve a uno de éstos. */
   productos_skus: string[];
@@ -372,9 +399,11 @@ export class MktRankingService {
   private readonly base = `${environment.apiUrl}/commercial/mkt-ranking`;
 
   /** [MKT.30] Los dos rankings de la semana; los filtros los aplica el SERVIDOR (el total no repite renglones). */
-  venta(semana: string | null, f: FiltroVenta): Observable<VentaSemana> {
+  venta(semana: string | null, f: FiltroVenta, rango: RangoFechas | null = null): Observable<VentaSemana> {
     let p = new HttpParams();
-    if (semana) p = p.set('semana', semana);
+    // `[MKT.51]` El rango libre reemplaza a la semana.
+    if (rango) p = p.set('desde', rango.desde).set('hasta', rango.hasta);
+    else if (semana) p = p.set('semana', semana);
     if (f.canal) p = p.set('canal', f.canal);
     if (f.sucursal) p = p.set('sucursal', f.sucursal);
     if (f.zona) p = p.set('zona', f.zona);
@@ -449,9 +478,38 @@ export function textoSemana(s: Semana): string {
   const fmt = (d: string, mes: boolean) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', ...(mes ? { month: 'short' } : {}), timeZone: 'UTC' })
     .format(new Date(`${d}T00:00:00Z`)).replace('.', '');
   const mismoMes = s.lunes.slice(0, 7) === s.domingo.slice(0, 7);
+  // `[MKT.51]` Un rango libre se dice como rango, con sus días (el objetivo se prorratea por ellos).
+  if (s.rango) {
+    const dias = s.dias ?? 0;
+    return `Del ${fmt(s.lunes, !mismoMes)} al ${fmt(s.domingo, true)} · ${dias} ${dias === 1 ? 'día' : 'días'}${s.en_curso ? ' (en curso)' : ''}`;
+  }
   return `Semana ${s.numero} · ${fmt(s.lunes, !mismoMes)} al ${fmt(s.domingo, true)}${s.en_curso ? ' (en curso)' : ''}`;
 }
 
 /** Lunes de la semana anterior / siguiente. */
 export const moverSemana = (lunes: string, semanas: number) =>
   new Date(Date.parse(`${lunes}T00:00:00Z`) + semanas * 7 * 86400000).toISOString().slice(0, 10);
+
+/** Número de semana ISO de un lunes (la del título «SEMANA 45» del Excel). */
+export function numeroSemanaIso(lunes: string): number {
+  const d = new Date(`${lunes}T00:00:00Z`);
+  const jueves = new Date(d.getTime() + 3 * 86400000);
+  const enero1 = Date.UTC(jueves.getUTCFullYear(), 0, 1);
+  return Math.floor((jueves.getTime() - enero1) / 86400000 / 7) + 1;
+}
+
+/**
+ * `[MKT.51]` La tira de semanas clicables: las últimas `n` semanas hasta la de `hoy` (AAAA-MM-DD),
+ * de la más vieja a la más nueva. La de hoy va marcada «en curso».
+ */
+export function semanasRecientes(hoy: string, n = 8): Array<{ lunes: string; numero: number; en_curso: boolean }> {
+  const d = new Date(`${hoy}T00:00:00Z`);
+  const lunesHoy = new Date(d.getTime() - (((d.getUTCDay() + 6) % 7) * 86400000)).toISOString().slice(0, 10);
+  return Array.from({ length: n }, (_, i) => {
+    const lunes = moverSemana(lunesHoy, i - (n - 1));
+    return { lunes, numero: numeroSemanaIso(lunes), en_curso: lunes === lunesHoy };
+  });
+}
+
+/** Días de un rango, ambos extremos incluidos (para avisar antes de pedirlo). */
+export const diasDeRango = (r: RangoFechas) => Math.round((Date.parse(`${r.hasta}T00:00:00Z`) - Date.parse(`${r.desde}T00:00:00Z`)) / 86400000) + 1;

@@ -57,13 +57,18 @@ export class MktRankingController {
   @ApiOperation({ summary: 'Ranking de promociones (toda la venta, los 4 canales) y de vendedores (lo cargado a cada uno), con dinero' })
   venta(
     @Query('semana') semana?: string, @Query('canal') canal?: string, @Query('sucursal') sucursal?: string, @Query('zona') zona?: string,
+    @Query('desde') desde?: string, @Query('hasta') hasta?: string,
   ): ReturnType<MktRankingService['venta']> {
     // Un filtro inválido se rechaza: un ranking vacío que parezca real es peor que un 400.
     if (canal && !esCanal(canal)) throw new BadRequestException('El canal no es válido');
     if (sucursal && !/^\d{2}$/.test(sucursal)) throw new BadRequestException('La sucursal no es válida');
+    // `[MKT.51]` El rango libre: aquí sólo la FORMA; el significado (orden, futuro, máximo de días) lo revisa el servicio.
+    if (Boolean(desde) !== Boolean(hasta)) throw new BadRequestException('El rango necesita las dos fechas: desde y hasta');
+    if (desde && !/^\d{4}-\d{2}-\d{2}$/.test(desde)) throw new BadRequestException('La fecha «desde» no es válida, usa AAAA-MM-DD');
+    if (hasta && !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) throw new BadRequestException('La fecha «hasta» no es válida, usa AAAA-MM-DD');
     const z = String(zona ?? '').trim();
     if (z.length > 100) throw new BadRequestException('La zona no es válida');
-    return this.service.venta(semana, { canal: canal ? (canal as Canal) : null, sucursal: sucursal || null, zona: z || null });
+    return this.service.venta(semana, { canal: canal ? (canal as Canal) : null, sucursal: sucursal || null, zona: z || null }, desde && hasta ? { desde, hasta } : undefined);
   }
 
   // ─────────── proveedor de la promoción (`[MKT.24]`) ───────────
