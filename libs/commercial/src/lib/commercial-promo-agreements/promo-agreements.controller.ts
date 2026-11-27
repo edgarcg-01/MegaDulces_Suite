@@ -1,12 +1,18 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
-import { RolesGuard, RequirePermissions, RequireAnyPermission, Permission } from '@megadulces/platform-core';
-import {
-  PromoAgreementsService,
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiTags, ApiBearerAuth, ApiOperation, ApiConsumes } from '@nestjs/swagger';
+import { RolesGuard, RequirePermissions, RequireAnyPermission, Permission, SkipTenantTx } from '@megadulces/platform-core';
+import { MAX_ARCHIVO_MKT_BYTES } from './promo-agreements.archivo';
+import { PromoAgreementsService } from './promo-agreements.service';
+// Sólo tipos: con emitDecoratorMetadata + isolatedModules un tipo en una firma decorada va como `import type` (TS1272).
+import type {
   CrearAcuerdoDto,
   CanalDto,
   AgreementStatus,
   FileKind,
+  AgregarCodigoDto,
+  CierreConMotivoDto,
+  ArchivoSubidoMkt,
 } from './promo-agreements.service';
 
 /**
@@ -47,6 +53,11 @@ interface AuthedRequest {
  * Vive en el servicio (`ScopeService`, ADR-050) porque es una decisión sobre FILAS, no sobre
  * rutas. Un guard sólo sabe si la puerta se abre; no sabe qué hay del otro lado.
  */
+/** Quién firma la acción. Un typo aquí guardaría a nombre de `undefined` sin avisar. */
+function quien(req: AuthedRequest): { id?: string; username?: string } {
+  return { id: req?.user?.id, username: req?.user?.username };
+}
+
 @ApiTags('commercial-promo-agreements')
 @ApiBearerAuth()
 @UseGuards(RolesGuard)
@@ -120,6 +131,16 @@ export class PromoAgreementsController {
     return this.service.quitarEvidencia(fileId);
   }
 
+  // ── [MKT.41] LOOKUP DE LA ALTA ──────────────────────────────────────────────────────────────
+  // Va ANTES de `@Get(':id')`: Nest registra en orden y `proveedores` se leería como un id.
+
+  @Get('proveedores')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'Buscar proveedores del catálogo para la alta (máx. 20; vacío con menos de 2 letras)' })
+  buscarProveedores(@Query('search') search?: string): ReturnType<PromoAgreementsService['buscarProveedores']> {
+    return this.service.buscarProveedores(search);
+  }
+
   // ── EXPEDIENTE ────────────────────────────────────────────────────────────────────────────
 
   @Get(':id')
@@ -163,8 +184,84 @@ export class PromoAgreementsController {
 
   @Patch(':id/estado')
   @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
-  @ApiOperation({ summary: 'Mover el estado: vigente · cerrado · cancelado' })
-  cambiarEstado(@Param('id') id: string, @Body() dto: { status: AgreementStatus }): ReturnType<PromoAgreementsService['cambiarEstado']> {
-    return this.service.cambiarEstado(id, dto?.status);
+  @ApiOperation({
+    summary: '[MKT.1] Mover el estado (se conserva por la pantalla actual)',
+    description: '[MKT.37] Ya no salta la regla: «cerrado» exige la prueba de cumplimiento (409); lo demás tiene su acción.',
+  })
+  cambiarEstado(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: { status: AgreementStatus }): ReturnType<PromoAgreementsService['cambiarEstado']> {
+    return this.service.cambiarEstado(id, dto?.status, quien(req));
+  }
+
+  // ── [MKT.37] EL CICLO ─────────────────────────────────────────────────────────────────────
+
+  @Patch(':id')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'Corregir la carátula de un borrador (409 si ya se autorizó)' })
+  editarBorrador(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CrearAcuerdoDto): ReturnType<PromoAgreementsService['editarBorrador']> {
+    return this.service.editarBorrador(id, dto);
+  }
+
+  @Delete(':id')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'Descartar un borrador (baja lógica; 409 si ya se autorizó)' })
+  descartarBorrador(@Param('id', ParseUUIDPipe) id: string): ReturnType<PromoAgreementsService['descartarBorrador']> {
+    return this.service.descartarBorrador(id);
+  }
+
+  @Post(':id/cerrar')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'Cerrar: el proveedor cumplió (409 sin archivo de cumplimiento)' })
+  cerrar(@Req() req: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): ReturnType<PromoAgreementsService['cerrar']> {
+    return this.service.cerrar(id, quien(req));
+  }
+
+  @Post(':id/no-cumplio')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'Cerrar como «no cumplió» (D13, sólo en local): ya empezó, motivo obligatorio' })
+  noCumplio(@Req() req: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CierreConMotivoDto): ReturnType<PromoAgreementsService['noCumplio']> {
+    return this.service.noCumplio(id, dto, quien(req));
+  }
+
+  @Post(':id/cancelar')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'Cancelar: todavía no empieza, motivo obligatorio' })
+  cancelar(@Req() req: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CierreConMotivoDto): ReturnType<PromoAgreementsService['cancelar']> {
+    return this.service.cancelar(id, dto, quien(req));
+  }
+
+  @Post(':id/codigos')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({
+    summary: 'Anotar un código de Kepler con su vigencia',
+    description: '409 con los cruces si el mismo código está en otra promoción en fechas que se pisan; se reenvía con aceptar_cruce=true.',
+  })
+  agregarCodigo(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AgregarCodigoDto): ReturnType<PromoAgreementsService['agregarCodigo']> {
+    return this.service.agregarCodigo(id, dto);
+  }
+
+  // ── [MKT.38] ARCHIVOS DEL ACUERDO ─────────────────────────────────────────────────────────
+
+  @Post(':id/archivos')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  // La subida al almacén puede tardar: sin la transacción automática, la conexión no queda
+  // ociosa mientras sube (patrón de levantamiento). El servicio abre transacciones cortas.
+  @SkipTenantTx()
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_ARCHIVO_MKT_BYTES, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Subir UN archivo al acuerdo (file + kind: negociacion · cumplimiento · formato_pdf · nota_credito)' })
+  subirArchivo(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: ArchivoSubidoMkt | undefined,
+    @Body() body: { kind?: string; nota?: string },
+  ): ReturnType<PromoAgreementsService['subirArchivo']> {
+    return this.service.subirArchivo(id, file, body ?? {}, quien(req));
+  }
+
+  @Get('archivos/:fileId/url')
+  @RequireAnyPermission(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)
+  @ApiOperation({ summary: 'URL firmada (10 min) para abrir un archivo del expediente; la plaza sólo los suyos' })
+  urlArchivo(@Param('fileId', ParseUUIDPipe) fileId: string): ReturnType<PromoAgreementsService['urlArchivo']> {
+    return this.service.urlArchivo(fileId);
   }
 }

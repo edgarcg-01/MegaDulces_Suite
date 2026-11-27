@@ -1070,6 +1070,20 @@ export const routes: Routes = [
       // plaza que sube la evidencia tiene derecho a saber si su exhibición vendió. El recorte
       // de QUÉ plazas ve lo hace el alcance en el servidor, no este guard.
       {
+      // `[MKT.41]` La alta (y continuar un borrador con ?borrador=<id>): sólo quien gestiona.
+      // Va ANTES de `acuerdos/:id`, o «nueva» se leería como un id.
+      {
+        path: 'acuerdos/nueva',
+        loadComponent: () => import('./modules/comercial/pages/mkt-acuerdo-alta.component').then(m => m.MktAcuerdoAltaComponent),
+        canActivate: [permissionGuard(Permission.MKT_AGREEMENTS_GESTIONAR)]
+      },
+      // `[MKT.42]` El expediente de una promoción: las mismas tres audiencias que la bandeja; el
+      // servidor recorta qué canales y qué dinero ve cada quien.
+      {
+        path: 'acuerdos/:id',
+        loadComponent: () => import('./modules/comercial/pages/mkt-acuerdo-expediente.component').then(m => m.MktAcuerdoExpedienteComponent),
+        canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
+      },
         path: 'resultado',
         loadComponent: () => import('./modules/comercial/pages/mkt-resultado.component').then(m => m.MktResultadoComponent),
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]

@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
 /**
- * `[MKT.1]` — Acuerdos con proveedor (formato MKTN001).
+ * `[MKT.1]` — Acuerdos con proveedor (formato MKTN001) · `[MKT.40]`–`[MKT.42]` su ciclo.
  *
  * Servicio **propio** y no un bloque más en `comercial.service.ts` (que ya pasa de 1,600 líneas):
  * es un dominio con su propio permiso, su propio expediente y su propia regla de dinero.
@@ -14,11 +14,32 @@ import { environment } from '../../../environments/environment';
  * No son lo mismo y la pantalla los dibuja distinto — «—» contra «sin monto pactado». Si el tipo
  * fuera `monto: number | null` a secas, el primer caso se leería como el segundo y la pantalla
  * afirmaría que no se negoció dinero cuando en realidad no le toca verlo (ADR-056).
+ *
+ * Los tipos espejan los del servidor (`libs/commercial/.../promo-agreements.mapper.ts` y
+ * `.service.ts`); las reglas del ciclo NO se repiten aquí: la pantalla manda y el servidor decide
+ * (409 con su motivo). Lo único que la pantalla deriva es qué botón ofrecer.
  */
 
-export type AgreementStatus = 'borrador' | 'autorizado' | 'vigente' | 'cerrado' | 'cancelado';
+export type AgreementStatus = 'borrador' | 'autorizado' | 'vigente' | 'cerrado' | 'no_cumplio' | 'cancelado';
 export type ApoyoTipo = 'sell_out' | 'sell_in' | 'exhibicion' | 'promocional' | 'otro';
-export type FileKind = 'negociacion' | 'evidencia' | 'formato_pdf' | 'nota_credito';
+export type FileKind = 'negociacion' | 'evidencia' | 'formato_pdf' | 'nota_credito' | 'cumplimiento';
+export type CanalVenta = 'mostrador' | 'preventa' | 'ruta' | 'mayoreo';
+export type PresupuestoTipo = 'topado' | 'abierto' | 'por_volumen';
+export type RecursoTipo =
+  | 'cedis_nota_credito'
+  | 'proveedor_sin_cargo'
+  | 'proveedor_promocionales'
+  | 'presupuesto_a_favor'
+  | 'otros';
+/** `[MKT.35]` La etapa la DERIVA el servidor de la vigencia (`etapaDe`); no se guarda. */
+export type Etapa =
+  | 'borrador'
+  | 'por_iniciar'
+  | 'activa'
+  | 'esperando_proveedor'
+  | 'cerrada'
+  | 'no_cumplio'
+  | 'cancelada';
 
 /** Fila del tablero. */
 export interface AcuerdoResumen {
@@ -36,12 +57,16 @@ export interface AcuerdoResumen {
   canales_total: number;
   canales_con_evidencia: number;
   evidencia_total: number;
+  etapa?: Etapa;
+  dias_esperando?: number | null;
 }
 
 /** Un expediente de plaza dentro del acuerdo. */
 export interface CanalExpediente {
   id: string;
-  warehouse_code: string;
+  canal: CanalVenta;
+  /** `null` = el canal entero, sin sucursal (p. ej. toda la ruta vecinal). */
+  warehouse_code: string | null;
   warehouse_name: string | null;
   cajas_texto: string | null;
   cajas_lp: number | null;
@@ -59,7 +84,10 @@ export interface ArchivoExpediente {
   channel_id: string | null;
   kind: FileKind;
   file_name: string;
-  file_url: string;
+  /** Enlace tecleado (`[MKT.1]`). `null` cuando se SUBIÓ: se abre con `urlArchivo`. */
+  file_url: string | null;
+  /** `[MKT.38]` true = está en el almacén; la URL se pide firmada al abrirlo. */
+  subido?: boolean;
   mime_type: string | null;
   size_bytes: number | null;
   nota: string | null;
@@ -67,10 +95,67 @@ export interface ArchivoExpediente {
   uploaded_at: string;
 }
 
+export interface CodigoDelAcuerdo {
+  id?: string;
+  position: number;
+  code: string;
+  descripcion: string | null;
+  vigencia_desde?: string | null;
+  vigencia_hasta?: string | null;
+}
+
+/** Un código igual, de OTRA promoción, en fechas que se pisan (el 409 `cruce` los trae). */
+export interface CruceDeCodigo {
+  agreement_id: string;
+  folio: string | null;
+  code: string;
+  vigencia_desde: string;
+  vigencia_hasta: string | null;
+}
+
+/**
+ * El expediente completo. ⚠️ La carátula viene **plana** (así la arma el servidor desde
+ * `[MKT.1]`): la pantalla vieja la leía como `d.cabecera[...]`, que no existe, y abrir una fila
+ * tronaba. Las claves de dinero pueden no venir (sin `MKT_AGREEMENTS_GESTIONAR`).
+ */
 export interface AcuerdoDetalle {
-  /** Carátula del formato. Las cinco claves de dinero pueden no venir. */
-  cabecera: Record<string, unknown>;
-  codigos: { position: number; code: string; descripcion: string | null }[];
+  id: string;
+  folio: string | null;
+  empresa: string | null;
+  proveedor: string;
+  supplier_id: string | null;
+  apoyo: ApoyoTipo;
+  agente_ventas: string | null;
+  fecha_negociacion: string | null;
+  /** El «PERIODO» del formato MKTN001, tal como se escribió. */
+  periodo?: number | null;
+  distribucion_producto?: string | null;
+  distribucion_codigo?: string | null;
+  distribucion_cargo?: 'con_cargo' | 'sin_cargo' | null;
+  vigencia_desde: string | null;
+  vigencia_hasta: string | null;
+  vigencia_hasta_texto: string | null;
+  oferta_negociada: string | null;
+  mecanica: string;
+  recurso: RecursoTipo;
+  recurso_otros: string | null;
+  status: AgreementStatus;
+  authorized_by_username: string | null;
+  authorized_at: string | null;
+  created_by_username: string | null;
+  created_at: string | null;
+  closed_at: string | null;
+  closed_by_username: string | null;
+  cierre_motivo: string | null;
+  cierre_nota: string | null;
+  monto?: number | string | null;
+  presupuesto_tipo?: PresupuestoTipo | null;
+  presupuesto_detalle?: string | null;
+  presupuesto_fecha?: string | null;
+  conceptos?: string | null;
+  etapa: Etapa;
+  dias_esperando: number | null;
+  codigos: CodigoDelAcuerdo[];
   canales: CanalExpediente[];
   archivos: ArchivoExpediente[];
 }
@@ -82,6 +167,55 @@ export interface ResumenAcuerdos {
   canales_sin_evidencia: number;
   /** Ausente si no puede ver dinero · `null` si ninguno de los activos tiene monto pactado. */
   monto_comprometido?: number | null;
+}
+
+/**
+ * Un canal tal como lo manda el paso «Canales» de la alta, con su renglón de la «Distribución de
+ * cajas» del formato MKTN001: cajas o piezas en texto para una sucursal o la Ruta vecinal, y el
+ * desglose LP / CAN / MOR para Mayoreo y Ruta diaria.
+ */
+export interface CanalDto {
+  canal: CanalVenta;
+  warehouse_code?: string | null;
+  cajas_texto?: string | null;
+  cajas_lp?: number | null;
+  cajas_can?: number | null;
+  cajas_mor?: number | null;
+  /** «Con cargo» (true) / «Sin cargo» (false) de ese renglón; null = no se anotó. */
+  con_cargo?: boolean | null;
+}
+
+/** El cuerpo de la alta y de «corregir borrador» (mismo contrato que `CrearAcuerdoDto`). */
+export interface AltaDto {
+  empresa: string;
+  proveedor: string;
+  supplier_id?: string | null;
+  apoyo?: ApoyoTipo;
+  agente_ventas?: string | null;
+  fecha_negociacion: string;
+  vigencia_desde: string;
+  vigencia_hasta?: string | null;
+  vigencia_hasta_texto?: string | null;
+  oferta_negociada?: string | null;
+  mecanica: string;
+  periodo?: number | null;
+  presupuesto_tipo?: PresupuestoTipo;
+  presupuesto_detalle?: string | null;
+  presupuesto_fecha?: string | null;
+  recurso: RecursoTipo;
+  recurso_otros?: string | null;
+  conceptos?: string | null;
+  monto?: number | null;
+  distribucion_producto?: string | null;
+  distribucion_codigo?: string | null;
+  distribucion_cargo?: 'con_cargo' | 'sin_cargo' | null;
+  canales?: CanalDto[];
+}
+
+export interface ProveedorOpcion {
+  id: string;
+  code: string | null;
+  name: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -101,7 +235,7 @@ export class PromoAgreementsService {
 
   /** Expediente completo. La plaza recibe sólo su canal (lo recorta el servidor). */
   obtener(id: string): Observable<AcuerdoDetalle> {
-    return this.http.get<AcuerdoDetalle>(`${this.base}/${id}`);
+    return this.http.get<AcuerdoDetalle>(`${this.base}/${encodeURIComponent(id)}`);
   }
 
   // ── Plaza ─────────────────────────────────────────────────────────────────
@@ -126,19 +260,68 @@ export class PromoAgreementsService {
     return this.http.delete<{ ok: boolean }>(`${this.base}/evidencia/${fileId}`);
   }
 
-  // ── Alta y ciclo de vida (Mercadotecnia) ──────────────────────────────────
-  crear(dto: Record<string, unknown>) {
-    return this.http.post<{ id: string }>(this.base, dto);
+  // ── Alta y ciclo (Mercadotecnia) ──────────────────────────────────────────
+  /** `[MKT.41]` Proveedores del catálogo (máx. 20; vacío con menos de 2 letras). */
+  buscarProveedores(search: string): Observable<ProveedorOpcion[]> {
+    return this.http.get<ProveedorOpcion[]>(`${this.base}/proveedores`, { params: { search } });
   }
 
-  fijarCanales(id: string, canales: Record<string, unknown>[]) {
-    return this.http.patch<{ ok: boolean }>(`${this.base}/${id}/canales`, { canales });
+  crear(dto: AltaDto) {
+    return this.http.post<{ id: string; folio: string | null }>(this.base, dto);
   }
 
+  editarBorrador(id: string, dto: AltaDto) {
+    return this.http.patch<{ id: string }>(`${this.base}/${id}`, dto);
+  }
+
+  descartarBorrador(id: string) {
+    return this.http.delete<{ ok: true }>(`${this.base}/${id}`);
+  }
+
+  fijarCanales(id: string, canales: CanalDto[]) {
+    return this.http.patch<{ ok: boolean; canales: number }>(`${this.base}/${id}/canales`, { canales });
+  }
+
+  /** 409 `sin_aprobacion` / `sin_canales` con la frase que ve la persona. */
   autorizar(id: string) {
     return this.http.post<{ folio: string }>(`${this.base}/${id}/autorizar`, {});
   }
 
+  /** 409 `sin_cumplimiento` si no hay prueba de que el proveedor cumplió. */
+  cerrar(id: string) {
+    return this.http.post<{ status: AgreementStatus }>(`${this.base}/${id}/cerrar`, {});
+  }
+
+  /** D13 (propuesta, sólo en local): ya empezó y el proveedor no cumplió. Motivo obligatorio. */
+  noCumplio(id: string, motivo: string, nota?: string | null) {
+    return this.http.post<{ status: AgreementStatus }>(`${this.base}/${id}/no-cumplio`, { motivo, nota: nota || null });
+  }
+
+  /** Todavía no empieza y se cae. Motivo obligatorio. */
+  cancelar(id: string, motivo: string, nota?: string | null) {
+    return this.http.post<{ status: AgreementStatus }>(`${this.base}/${id}/cancelar`, { motivo, nota: nota || null });
+  }
+
+  /** 409 `cruce` (con `cruces`) si el código está en otra promoción en fechas que se pisan. */
+  agregarCodigo(id: string, dto: { code: string; vigencia_desde?: string | null; vigencia_hasta?: string | null; aceptar_cruce?: boolean }) {
+    return this.http.post<CodigoDelAcuerdo & { cruces: CruceDeCodigo[] }>(`${this.base}/${id}/codigos`, dto);
+  }
+
+  /** `[MKT.38]` UN archivo por envío (multipart: `file` + `kind`), 15 MB. */
+  subirArchivo(id: string, file: File, kind: Exclude<FileKind, 'evidencia'>, nota?: string) {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    fd.append('kind', kind);
+    if (nota) fd.append('nota', nota);
+    return this.http.post<ArchivoExpediente>(`${this.base}/${id}/archivos`, fd);
+  }
+
+  /** URL firmada (10 min) para ver un archivo subido. */
+  urlArchivo(fileId: string) {
+    return this.http.get<{ url: string; expira_en_s: number | null }>(`${this.base}/archivos/${fileId}/url`);
+  }
+
+  /** `[MKT.1]` Se conserva por compatibilidad; el ciclo nuevo usa `cerrar`/`cancelar`/`noCumplio`. */
   cambiarEstado(id: string, status: AgreementStatus) {
     return this.http.patch<{ ok: boolean }>(`${this.base}/${id}/estado`, { status });
   }
