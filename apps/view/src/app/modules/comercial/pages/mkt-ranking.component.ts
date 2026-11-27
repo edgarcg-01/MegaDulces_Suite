@@ -29,7 +29,8 @@ import {
   CANALES, CANAL_VENTA, Canal, MktRankingService, PromoVenta, SEMAFORO_TEXTO, Semaforo, VendedorVenta, VentaSemana, canalesSinContrastar, coincidePromoVenta, dinero,
   MAX_DIAS_RANGO, ParticipantePromo, RangoFechas, diasDeRango, moverSemana, pct, semanasRecientes, textoProductos, textoSemana,
 } from '../mkt-ranking.service';
-import { pdfVenta } from '../mkt-venta-pdf';
+import { pdfReporteProveedor, pdfVenta } from '../mkt-venta-pdf';
+import { ColumnaId, Detalle, SIN_PROVEEDOR, TODOS_PROVEEDORES, armarReporte, columnasDe, columnasPorDefecto, proveedoresDe } from '../mkt-reporte-proveedor';
 
 type Vista = 'promociones' | 'vendedores';
 const TODOS = 'todos';
@@ -88,6 +89,9 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
           </button>
           <button pButton type="button" class="p-button-sm" (click)="pdf()" [disabled]="generando() || !datos() || actualizando()" [loading]="generando()">
             <span class="p-button-icon p-button-icon-left pi pi-file-pdf" aria-hidden="true"></span><span class="p-button-label">PDF</span>
+          </button>
+          <button pButton type="button" class="p-button-sm p-button-outlined" (click)="reporteAbierto.set(true)" [disabled]="!datos()">
+            <span class="p-button-icon p-button-icon-left pi pi-list-check" aria-hidden="true"></span><span class="p-button-label">Reporte para proveedor</span>
           </button>
         </div>
       </header>
@@ -167,7 +171,7 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
                   </td>
                   <td class="vt-num vt-fuerte">{{ n0(p.paquetes) }}</td>
                   <td class="vt-num vt-tenue">{{ p.objetivo === null ? '—' : n0(p.objetivo) }}</td>
-                  <td><div class="vt-avance" [attr.data-semaforo]="p.semaforo ?? null" [attr.title]="p.semaforo ? semaforoTexto(p.semaforo) : 'Sin objetivo'">
+                  <td><div class="vt-avance" [attr.data-semaforo]="p.semaforo ?? null">
                     <span class="vt-barra" aria-hidden="true"><span [style.width.%]="barra(p.avance)"></span></span>
                     <span class="vt-pct">{{ pct(p.avance) }}</span>@if (p.semaforo) {<span class="sr-only">, {{ semaforoTexto(p.semaforo) }}</span>}</div></td>
                   <td class="vt-num" [class.vt-tenue]="p.dinero === null">{{ dinero(p.dinero) }}</td>
@@ -260,7 +264,7 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
               @for (s of filasDesglose(); track s.clave) {
                 <tr><td>{{ s.nombre }}</td>@if (desglose() === 'sucursal') {<td class="vt-tenue">{{ s.zona }}</td>}<td class="vt-num vt-fuerte">{{ n0(s.paquetes) }}</td>
                   <td class="vt-num vt-tenue">{{ s.objetivo === null ? '—' : n0(s.objetivo) }}</td>
-                  @if (desglose() === 'sucursal') {<td class="vt-num"><span class="vt-pct" [attr.data-semaforo]="s.semaforo ?? null" [attr.title]="s.semaforo ? semaforoTexto(s.semaforo) : 'Sin objetivo'">{{ pct(s.avance) }}</span>@if (s.semaforo) {<span class="sr-only">, {{ semaforoTexto(s.semaforo) }}</span>}</td>}
+                  @if (desglose() === 'sucursal') {<td class="vt-num"><span class="vt-pct" [attr.data-semaforo]="s.semaforo ?? null">{{ pct(s.avance) }}</span>@if (s.semaforo) {<span class="sr-only">, {{ semaforoTexto(s.semaforo) }}</span>}</td>}
                   <td class="vt-num">{{ dinero(s.dinero) }}</td></tr>
               }
             </tbody>
@@ -326,6 +330,37 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
           <p class="vt-nota">Precio: lo que pagó el cliente por un paquete de la promoción, en promedio. Total = lo que pagó por sus productos.
             @if (v.promos_sin_dato) { {{ v.promos_sin_dato }} {{ v.promos_sin_dato === 1 ? 'promoción no tiene' : 'promociones no tienen' }} producto identificado: su dinero no entra al total. }</p>
         }
+      </app-side-peek>
+
+      <!-- [MKT.53]-[MKT.54] Reporte para el proveedor: quien lo saca elige el proveedor, el detalle y las columnas. -->
+      <app-side-peek [open]="reporteAbierto()" (openChange)="reporteAbierto.set($event)" [title]="'Reporte para proveedor'"
+                     [subtitle]="datos() ? semanaTexto() + ' · ' + textoFiltro() : null">
+        <div class="vt-rep">
+          <label class="vt-rep-campo"><span>Proveedor</span>
+            <p-select [options]="opcionesProveedor()" optionLabel="label" optionValue="value" [ngModel]="repProveedor()" (ngModelChange)="repProveedor.set($event)"
+                      appendTo="body" ariaLabel="Proveedor" [filter]="true" filterBy="label"></p-select>
+          </label>
+          <div class="vt-rep-campo"><span id="rep-detalle">Detalle</span>
+            <app-segmented [options]="opcionesDetalle" [value]="repDetalle()" (valueChange)="repDetalle.set($any($event))" ariaLabel="Detalle del reporte"></app-segmented>
+          </div>
+          <fieldset class="vt-rep-cols">
+            <legend>Columnas del reporte <button type="button" class="vt-link" (click)="columnasDeNuevo()">las de siempre</button></legend>
+            @for (c of columnasVisibles(); track c.id) {
+              <label class="vt-rep-col">
+                <input type="checkbox" [checked]="marcada(c.id)" (change)="alternarColumna(c.id)" />
+                <span><span class="vt-nombre">{{ c.titulo }}</span><span class="vt-sub">{{ c.ayuda }}</span></span>
+              </label>
+            }
+          </fieldset>
+          @if (vistaPrevia(); as r) {
+            <p class="vt-nota" role="status">{{ r.head.length ? r.head.length + ' columnas · ' + r.promos + (r.promos === 1 ? ' promoción' : ' promociones') + ' · ' + (r.body.length - 1) + ' renglones' + (r.head.length > 6 ? ' · hoja horizontal' : '') : 'Elige al menos una columna.' }}</p>
+          }
+          <div class="vt-pie">
+            <span></span>
+            <button pButton type="button" class="p-button-sm" (click)="pdfProveedor()" [disabled]="generando() || !vistaPrevia()?.head?.length || !vistaPrevia()?.promos" [loading]="generando()">
+              <span class="p-button-icon p-button-icon-left pi pi-file-pdf" aria-hidden="true"></span><span class="p-button-label">Generar PDF</span></button>
+          </div>
+        </div>
       </app-side-peek>
 
       <!-- Objetivos: se cambian todos en un solo lugar (paquetes por sucursal a la semana, en Sucursales). -->
@@ -421,6 +456,16 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
     .vt-chip-sub { font-size: 11px; color: var(--fg-3, #6B6B74); font-weight: 500; }
     .vt-chip:disabled { opacity: .5; cursor: default; }
     @media (pointer: coarse) { .vt-chip { min-height: 44px; } }
+    /* [MKT.53] Reporte para proveedor: campos apilados y una casilla por columna. */
+    .vt-rep { display: flex; flex-direction: column; gap: 12px; }
+    .vt-rep-campo { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--fg-2); }
+    .vt-rep-cols { border: 1px solid var(--border, #E4E4E7); border-radius: 8px; padding: 8px 12px; margin: 0; }
+    .vt-rep-cols legend { font-size: 12px; font-weight: 600; color: var(--fg-2); padding: 0 4px; }
+    .vt-rep-col { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; cursor: pointer; min-height: 32px; }
+    .vt-rep-col input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--action); }
+    @media (pointer: coarse) { .vt-rep-col { min-height: 44px; } }
+    .vt-link { all: unset; cursor: pointer; color: var(--action); font-weight: 500; margin-left: 8px; }
+    .vt-link:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
     .vt-rango-pie { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
     .vt-obj--cambio { border-color: var(--action); font-weight: 700; }
     .vt-pie { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border, #E4E4E7); }
@@ -753,6 +798,75 @@ export class MktRankingComponent {
     const win = abrirPestanaParaPdf('Preparando el reporte…');
     try {
       const { blob, archivo } = await pdfVenta({ datos, vista, filtros: this.filtrosEnPalabras(), elaboro: this.auth.user()?.username ?? 'Mercadotecnia' });
+      const donde = entregarPdf(win, blob, archivo);
+      if (donde === 'descarga') this.toast.add({ severity: 'success', summary: 'Reporte descargado', detail: archivo });
+    } catch {
+      cerrarPestanaDePdf(win);
+      this.toast.add({ severity: 'error', summary: 'No se pudo generar el PDF', detail: 'Intenta de nuevo.' });
+    } finally {
+      this.generando.set(false);
+    }
+  }
+
+  // ── `[MKT.53]`–`[MKT.54]` reporte para el proveedor: él elige las columnas ──
+  readonly reporteAbierto = signal(false);
+  readonly repProveedor = signal<string>(TODOS_PROVEEDORES);
+  readonly repDetalle = signal<Detalle>('promocion');
+  /** Las columnas marcadas, por detalle (cambiar de detalle no pierde lo marcado en el otro). */
+  readonly repColumnas = signal<Record<Detalle, ColumnaId[]>>(MktRankingComponent.columnasGuardadas());
+  readonly opcionesDetalle: SegOption[] = [{ label: 'Por promoción', value: 'promocion' }, { label: 'Por promoción y sucursal', value: 'sucursal' }];
+  readonly columnasVisibles = computed(() => columnasDe(this.repDetalle()));
+  readonly opcionesProveedor = computed(() => {
+    const d = this.datos();
+    return [{ value: TODOS_PROVEEDORES, label: `Todos (${d?.promos.length ?? 0} promociones)` },
+      ...(d ? proveedoresDe(d).map((p) => ({ value: p.value, label: `${p.label} (${p.promos})` })) : [])];
+  });
+  readonly vistaPrevia = computed(() => {
+    const d = this.datos();
+    if (!d) return null;
+    return armarReporte(d, { proveedor: this.repProveedor(), detalle: this.repDetalle(), columnas: this.repColumnas()[this.repDetalle()] });
+  });
+  private static readonly CLAVE_COLUMNAS = 'mkt-reporte-proveedor:columnas';
+  /** Lo último que eligió esta persona en este navegador (comodidad; si no hay o falla, las de siempre). */
+  private static columnasGuardadas(): Record<Detalle, ColumnaId[]> {
+    const base = { promocion: columnasPorDefecto('promocion'), sucursal: columnasPorDefecto('sucursal') };
+    try {
+      const g = JSON.parse(localStorage.getItem(MktRankingComponent.CLAVE_COLUMNAS) ?? 'null') as Partial<Record<Detalle, ColumnaId[]>> | null;
+      const validas = (det: Detalle, xs: unknown) => (Array.isArray(xs) ? xs.filter((x): x is ColumnaId => columnasDe(det).some((c) => c.id === x)) : null);
+      return { promocion: validas('promocion', g?.promocion) ?? base.promocion, sucursal: validas('sucursal', g?.sucursal) ?? base.sucursal };
+    } catch {
+      return base;
+    }
+  }
+  marcada(id: ColumnaId): boolean { return this.repColumnas()[this.repDetalle()].includes(id); }
+  alternarColumna(id: ColumnaId): void {
+    const det = this.repDetalle();
+    const actual = this.repColumnas()[det];
+    const nuevo = { ...this.repColumnas(), [det]: actual.includes(id) ? actual.filter((x) => x !== id) : [...actual, id] };
+    this.repColumnas.set(nuevo);
+    try { localStorage.setItem(MktRankingComponent.CLAVE_COLUMNAS, JSON.stringify(nuevo)); } catch { /* sin almacenamiento: no se recuerda, nada más */ }
+  }
+  columnasDeNuevo(): void {
+    const det = this.repDetalle();
+    const nuevo = { ...this.repColumnas(), [det]: columnasPorDefecto(det) };
+    this.repColumnas.set(nuevo);
+    try { localStorage.setItem(MktRankingComponent.CLAVE_COLUMNAS, JSON.stringify(nuevo)); } catch { /* idem */ }
+  }
+  async pdfProveedor(): Promise<void> {
+    const d = this.datos();
+    const prev = this.vistaPrevia();
+    if (!d || !prev || this.generando() || this.actualizando()) return;
+    if (!prev.head.length) { this.toast.add({ severity: 'info', summary: 'Elige al menos una columna' }); return; }
+    if (!prev.promos) { this.toast.add({ severity: 'info', summary: 'Nada que reportar', detail: 'Ese proveedor no tiene promociones con estos filtros.' }); return; }
+    const prov = this.repProveedor();
+    const proveedorTexto = prov === TODOS_PROVEEDORES ? 'Todos los proveedores' : prov === SIN_PROVEEDOR ? 'Sin proveedor' : prov;
+    this.generando.set(true);
+    const win = abrirPestanaParaPdf('Preparando el reporte…');
+    try {
+      const { blob, archivo } = await pdfReporteProveedor({
+        datos: d, opciones: { proveedor: prov, detalle: this.repDetalle(), columnas: this.repColumnas()[this.repDetalle()] },
+        proveedorTexto, filtros: this.filtrosEnPalabras().filter((x) => !x.startsWith('Búsqueda')), elaboro: this.auth.user()?.username ?? 'Mercadotecnia',
+      });
       const donde = entregarPdf(win, blob, archivo);
       if (donde === 'descarga') this.toast.add({ severity: 'success', summary: 'Reporte descargado', detail: archivo });
     } catch {

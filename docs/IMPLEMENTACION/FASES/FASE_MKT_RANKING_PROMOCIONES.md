@@ -448,6 +448,21 @@ Nota de marca de la semana: $63,661.17. Lectura de los renglones de los tickets:
 
 **NO MEDIDO:** la pantalla viva; la escritura de objetivos desde el detalle contra base real con el payload de la pantalla (regla 13: el endpoint es el de siempre, probado en `[MKT.23]`, pero este payload por ruta no se ejerció); el tiempo de `venta()` completo con rango en prod.
 
+## 6q. `[MKT.53]`–`[MKT.54]` — reporte para el proveedor con columnas a elegir y % por sucursal (2026-11-27, C3)
+
+**Pedido (PM, puntos 9 y 10):** «reporte de % vendido por sucursal»; «reportes para proveedor totalmente editables», que el dev aclaró: *en PDF, que quien lo saca elija qué campos aparecen, cada campo como una casilla que se pone o se quita*.
+
+**Sin servidor:** todo lo necesario ya viaja en `venta()` (proveedor, paquetes, objetivo, avance y semáforo por promoción y por sucursal). «% vendido por sucursal» tiene dos lecturas y las dos son columnas: **Avance** (paquetes ÷ objetivo de la sucursal, con semáforo; marcada por defecto) y **% del total** (qué parte de la promo vendió esa sucursal).
+
+| Item | Pieza | Verificado con |
+|---|---|---|
+| `[MKT.53]` | `mkt-reporte-proveedor.ts` (puro): catálogo de 13 columnas con su detalle y ayuda; `armarReporte` (filas por promoción o por promoción × sucursal, columnas en el orden del catálogo, renglón Total; el total de un proveedor no lleva semáforo porque el umbral es del servidor) | spec: 7 casos, con negativas (columna que no aplica al detalle no sale; sin objetivo no hay avance ni semáforo; sin dinero = «sin dato» y el total dice «al menos») |
+| `[MKT.54]` | `/mkt/ranking` → «Reporte para proveedor»: proveedor (o todos / sin proveedor), detalle, casillas de columnas («las de siempre» para volver), conteo previo y «Generar PDF» (`pdfReporteProveedor`; horizontal con más de 6 columnas). La elección se recuerda en el navegador (sólo comodidad, con try/catch) | `ngc` 0 errores · `check:pantalla` 0 fallas y 0 avisos · view 59 |
+
+De paso: se quitaron los `title` del semáforo (bloque A): la palabra ya iba para lector de pantalla y el % se ve (aviso TBL de la compuerta).
+
+**NO MEDIDO:** la pantalla viva y el PDF impreso (nivel C: no se vio renderizado).
+
 ## 7. Pendiente / abierto
 
 - `[MKT.29]` **Incentivos con canal Rutas** sin las camionetas (`resultadoIncentivo` lee sólo `v_kepler_sales_lines`/`mv_kepler_sales_daily`). Y pasar a Comercial los conflictos de captura de §6j.

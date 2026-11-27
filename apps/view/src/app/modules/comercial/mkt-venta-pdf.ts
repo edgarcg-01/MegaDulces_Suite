@@ -10,6 +10,7 @@ import {
   INK, M, MUTED, dibujarEncabezado, dibujarNotas, dibujarPies, fecha, fechaHoraArchivo, lastY, loadLibs, loadLogo, tablaBase, alinearTitulos,
 } from '../compras/compras-pdf-comun';
 import { CANAL_VENTA, SEMAFORO_TEXTO, Semaforo, VendedorVenta, VentaSemana, dinero, pct, textoSemana, canalesSinContrastar } from './mkt-ranking.service';
+import { armarReporte, OpcionesReporte } from './mkt-reporte-proveedor';
 
 const SALTO = String.fromCharCode(10);
 const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 });
@@ -82,6 +83,43 @@ function titulo(doc: jsPDFType, y: number, texto: string, sub?: string): number 
     return y + 30;
   }
   return y + 18;
+}
+
+/**
+ * `[MKT.53]`–`[MKT.54]` El reporte para el proveedor, con las columnas que se eligieron. Las filas las
+ * arma `armarReporte` (puro, probado); aquí sólo se dibujan. Con más de 6 columnas, la hoja va horizontal.
+ */
+export async function pdfReporteProveedor(p: {
+  datos: VentaSemana; opciones: OpcionesReporte; proveedorTexto: string; filtros: string[]; elaboro: string;
+}): Promise<{ blob: Blob; archivo: string }> {
+  const r = armarReporte(p.datos, p.opciones);
+  const [{ jsPDF, autoTable }, logo] = await Promise.all([loadLibs(), loadLogo()]);
+  const doc = new jsPDF({ orientation: r.head.length > 6 ? 'landscape' : 'portrait', unit: 'pt', format: 'letter' });
+  const d = p.datos;
+  const emitido = new Date();
+  let y = dibujarEncabezado(doc, logo, {
+    titulo: `Promociones · ${p.proveedorTexto}`,
+    cajaTitulo: d.semana.rango ? 'RANGO' : `SEMANA ${d.semana.numero}`,
+    cajaLineas: [textoSemana(d.semana).replace(/^Semana \d+ · /, ''), `Emitido: ${fecha(emitido)}`, `Elaboró: ${p.elaboro}`],
+  });
+  const sub = [p.opciones.detalle === 'sucursal' ? 'Por promoción y sucursal' : 'Por promoción', ...p.filtros].join('  ·  ');
+  y = titulo(doc, y, `${r.promos} ${r.promos === 1 ? 'promoción' : 'promociones'} · ${n0(r.paquetes)} paquetes`, sub);
+  autoTable(doc, {
+    ...tablaBase, startY: y, head: [r.head], body: r.body,
+    columnStyles: Object.fromEntries(r.head.map((_, i) => [i, r.derecha.includes(i) ? { halign: 'right' } : {}])),
+    didParseCell: alinearTitulos(r.derecha),
+    margin: { left: M, right: M, bottom: 40 },
+  });
+  y = lastY(doc, y) + 16;
+  dibujarNotas(doc, y + 4, [
+    'Paquetes = veces que se aplicó el código de la promoción en Kepler. Objetivo: el que fijó Mercadotecnia o, si no fijó, el promedio de sus 4 semanas anteriores'
+      + (d.semana.rango ? '; en un rango, el semanal se prorratea por días.' : '.'),
+    'Avance = paquetes ÷ objetivo. Semáforo: 50 % o más del objetivo, o debajo. «% del total» = qué parte de los paquetes de la promoción vendió esa sucursal.',
+    'Dinero = lo que pagó el cliente, con impuestos, por los productos que activan la promoción en los tickets donde se aplicó. Sin producto identificado: «sin dato», no cero.',
+  ]);
+  dibujarPies(doc, `Promociones · ${p.proveedorTexto}`, new Date(d.consultado_at), 'Mercadotecnia > Ranking > Reporte para proveedor');
+  const slug = p.proveedorTexto.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toUpperCase().slice(0, 40);
+  return { blob: doc.output('blob'), archivo: `PROMOCIONES-${slug || 'PROVEEDOR'}-${d.semana.rango ? 'RANGO' : 'S' + d.semana.numero}-${fechaHoraArchivo(emitido)}.pdf` };
 }
 
 /** El reporte de lo que se ve: la pestaña abierta, con sus filtros en la portada y en el nombre. */
