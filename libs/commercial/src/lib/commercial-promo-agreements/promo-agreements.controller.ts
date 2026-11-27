@@ -134,6 +134,13 @@ export class PromoAgreementsController {
   // ── [MKT.41] LOOKUP DE LA ALTA ──────────────────────────────────────────────────────────────
   // Va ANTES de `@Get(':id')`: Nest registra en orden y `proveedores` se leería como un id.
 
+  @Get('codigo-kepler/:code')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: '[MKT.55] Qué es un código en Kepler hoy, con qué nombres se ha vendido y su última venta (sólo avisa)' })
+  consultarCodigoKepler(@Param('code') code: string): ReturnType<PromoAgreementsService['consultarCodigoKepler']> {
+    return this.service.consultarCodigoKepler(code);
+  }
+
   @Get('proveedores')
   @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
   @ApiOperation({ summary: 'Buscar proveedores del catálogo para la alta (máx. 20; vacío con menos de 2 letras)' })

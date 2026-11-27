@@ -218,6 +218,23 @@ export interface ProveedorOpcion {
   name: string;
 }
 
+/**
+ * `[MKT.55]` Qué es un código de Kepler y qué ha sido (Kepler reutiliza los códigos). Espejo de
+ * `promo-agreements.codigo-kepler.ts` del servidor: la regla vive allá; aquí sólo se muestra.
+ */
+export interface CodigoKepler {
+  code: string;
+  existe: boolean;
+  nombre_hoy: string | null;
+  es_promocion: boolean;
+  historial: Array<{ nombre: string; primera: string; ultima: string; tickets: number; plazas: string[]; actual: boolean }>;
+  ultima_venta: string | null;
+  dias_sin_venta: number | null;
+  avisos: Array<{ tipo: 'no_existe' | 'no_es_promocion' | 'reutilizado' | 'nunca_vendido' | 'sin_venta_reciente'; texto: string }>;
+  historia_desde: string;
+  consultado_at: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class PromoAgreementsService {
   private readonly http = inject(HttpClient);
@@ -300,6 +317,11 @@ export class PromoAgreementsService {
   /** Todavía no empieza y se cae. Motivo obligatorio. */
   cancelar(id: string, motivo: string, nota?: string | null) {
     return this.http.post<{ status: AgreementStatus }>(`${this.base}/${id}/cancelar`, { motivo, nota: nota || null });
+  }
+
+  /** `[MKT.55]` Qué es un código en Kepler hoy y con qué nombres se ha vendido (sólo avisa, no bloquea). */
+  codigoKepler(code: string) {
+    return this.http.get<CodigoKepler>(`${this.base}/codigo-kepler/${encodeURIComponent(code)}`);
   }
 
   /** 409 `cruce` (con `cruces`) si el código está en otra promoción en fechas que se pisan. */

@@ -25,6 +25,7 @@ import {
   AcuerdoDetalle,
   ArchivoExpediente,
   CanalExpediente,
+  CodigoKepler,
   CruceDeCodigo,
   FileKind,
 } from '../promo-agreements.service';
@@ -217,7 +218,8 @@ type Desenlace = 'no_cumplio' | 'cancelar';
               @if (acc().codigos) {
                 <form class="ex-cod-form" (submit)="$event.preventDefault(); agregarCodigo(false)">
                   <div class="ex-campo"><label for="ex-cod">Código</label>
-                    <input pInputText id="ex-cod" name="cod" [(ngModel)]="codNuevo" maxlength="40" /></div>
+                    <input pInputText id="ex-cod" name="cod" [(ngModel)]="codNuevo" maxlength="40" (blur)="revisarCodigo()"
+                           aria-describedby="ex-kepler" /></div>
                   <div class="ex-campo"><label for="ex-cdes">Desde</label>
                     <p-datepicker inputId="ex-cdes" name="cdes" [(ngModel)]="codDesde" dateFormat="dd/mm/yy" appendTo="body" /></div>
                   <div class="ex-campo"><label for="ex-chas">Hasta</label>
@@ -225,6 +227,35 @@ type Desenlace = 'no_cumplio' | 'cancelar';
                   <button pButton type="submit" size="small" [disabled]="!codNuevo.trim() || ocupado()">Agregar</button>
                 </form>
                 <p class="ex-ayuda">Las fechas vienen de la vigencia; cámbialas si el código se dio de alta en Kepler después.</p>
+                <!-- [MKT.55] Qué es el código en Kepler y qué ha sido, antes de anotarlo. Sólo avisa. -->
+                <div id="ex-kepler" aria-live="polite">
+                  @if (revisando()) {
+                    <p class="ex-ayuda">Revisando {{ codNuevo.trim() }} en Kepler…</p>
+                  } @else if (errorRevision()) {
+                    <p class="ex-ayuda">No se pudo revisar el código en Kepler ({{ errorRevision() }}). Puedes anotarlo igual.</p>
+                  } @else if (revision(); as k) {
+                    <div class="ex-kepler">
+                      <p class="ex-kepler-hoy">
+                        <span class="ex-meta">En Kepler hoy</span>
+                        <strong>{{ k.existe ? (k.nombre_hoy || 'sin nombre') : 'No existe' }}</strong>
+                        @if (k.existe) { <span class="ex-kepler-tipo" [class.ex-kepler-tipo--no]="!k.es_promocion">{{ k.es_promocion ? 'Es promoción' : 'No es promoción' }}</span> }
+                      </p>
+                      @for (a of k.avisos; track a.tipo) { <p class="ex-kepler-aviso"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ a.texto }}</p> }
+                      @if (k.historial.length) {
+                        <p class="ex-meta">Con qué nombre se ha vendido</p>
+                        <ul class="ex-kepler-hist">
+                          @for (h of k.historial; track h.nombre) {
+                            <li>
+                              <span>{{ h.nombre }}@if (h.actual) { <span class="ex-kepler-tipo">hoy</span> }</span>
+                              <span class="ex-meta">{{ rango(h.primera, h.ultima) }} · {{ h.tickets }} {{ h.tickets === 1 ? 'ticket' : 'tickets' }} · {{ h.plazas.length }} {{ h.plazas.length === 1 ? 'sucursal' : 'sucursales' }}</span>
+                            </li>
+                          }
+                        </ul>
+                      }
+                      <p class="ex-ayuda">Ventas de mostrador y mayoreo desde el {{ fecha(k.historia_desde) }}; las de ruta no cuentan aquí. Kepler no guarda cuándo vence una promoción.</p>
+                    </div>
+                  }
+                </div>
                 @if (cruces().length) {
                   <div class="ex-cruce" role="alert">
                     <p><strong>El código {{ codNuevo }} ya está en otra promoción en fechas que se cruzan:</strong></p>
@@ -371,6 +402,14 @@ type Desenlace = 'no_cumplio' | 'cancelar';
     @container (max-width: 36rem) { .ex-cod-form { grid-template-columns: 1fr; } }
     .ex-campo { display: grid; gap: .25rem; }
     .ex-campo label { font-size: var(--fs-sm); }
+    /* [MKT.55] Lo que Kepler dice del código: neutro; el aviso, con su icono y su texto (no sólo color). */
+    .ex-kepler { border: 1px solid var(--border, #E4E4E7); border-radius: var(--radius-sm, .25rem); padding: .75rem; display: grid; gap: .375rem; font-size: var(--fs-sm); margin-top: .5rem; }
+    .ex-kepler-hoy { margin: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
+    .ex-kepler-tipo { font-size: var(--fs-xs, .75rem); font-weight: 600; padding: 0 .375rem; border-radius: 999px; background: var(--ok-soft-bg); color: var(--ok-soft-fg); }
+    .ex-kepler-tipo--no { background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
+    .ex-kepler-aviso { margin: 0; color: var(--warn-soft-fg); }
+    .ex-kepler-hist { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+    .ex-kepler-hist li { display: grid; gap: .125rem; }
     .ex-cruce { border: 1px solid var(--warn-fg); border-radius: var(--radius-sm, .25rem); padding: .75rem; display: grid; gap: .375rem; font-size: var(--fs-sm); }
     .ex-cruce p, .ex-cruce ul { margin: 0; }
     .ex-form { display: grid; gap: .375rem; }
@@ -590,6 +629,26 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
   }
 
   // ── Códigos de Kepler ─────────────────────────────────────────────────────
+  /** `[MKT.55]` Lo que Kepler dice del código tecleado (sólo avisa). */
+  readonly revision = signal<CodigoKepler | null>(null);
+  readonly revisando = signal(false);
+  readonly errorRevision = signal<string | null>(null);
+  private revisado = '';
+  /** Al salir del campo: una sola consulta por código (si no cambió, no se repite). */
+  revisarCodigo(): void {
+    const code = this.codNuevo.trim();
+    if (code === this.revisado) return;
+    this.revisado = code;
+    this.revision.set(null);
+    this.errorRevision.set(null);
+    if (!/^[0-9A-Za-z]{1,20}$/.test(code)) return;
+    this.revisando.set(true);
+    this.svc.codigoKepler(code).subscribe({
+      next: (k) => { if (this.revisado === code) { this.revision.set(k); this.revisando.set(false); } },
+      error: (e) => { if (this.revisado === code) { this.errorRevision.set(motivoDelError(e, 'sin conexión')); this.revisando.set(false); } },
+    });
+  }
+
   agregarCodigo(aceptarCruce: boolean): void {
     const code = this.codNuevo.trim();
     if (!code) return;
@@ -604,6 +663,8 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
         this.ocupado.set(false);
         this.cruces.set([]);
         this.codNuevo = '';
+        this.revisado = '';
+        this.revision.set(null);
         this.toast.add({ severity: 'success', summary: `Código ${code} anotado` });
         this.cargar();
       },

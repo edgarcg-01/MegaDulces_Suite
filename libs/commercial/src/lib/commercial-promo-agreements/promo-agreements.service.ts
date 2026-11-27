@@ -29,6 +29,7 @@ import {
   type CruceDeCodigo,
 } from './promo-agreements.ciclo';
 import { revisarArchivoMkt } from './promo-agreements.archivo';
+import { CodigoKepler, esCodigoValido, leerCodigoKepler } from './promo-agreements.codigo-kepler';
 
 // Se re-exportan para que los consumidores sigan importando de un solo lugar.
 export type { AgreementStatus, ApoyoTipo, AcuerdoResumen, CanalExpediente, CanalVenta, Etapa, CruceDeCodigo };
@@ -267,6 +268,16 @@ export class PromoAgreementsService {
    * «no hay proveedores». La búsqueda es la compartida (`applySmartSearch`), no una nueva.
    * Tope de 20: es un autocompletar, no un listado; la pantalla lo dice si llega al tope.
    */
+  /**
+   * `[MKT.55]` Qué es (y qué ha sido) un código de Kepler, antes de anotarlo en una promoción: su nombre hoy,
+   * si es promoción y con qué nombres se ha vendido. Sólo lectura; sólo avisa (no bloquea el alta del código).
+   */
+  async consultarCodigoKepler(codigo: string | undefined): Promise<CodigoKepler> {
+    const code = String(codigo ?? '').trim();
+    if (!esCodigoValido(code)) throw new BadRequestException('El código no es válido: letras y números, hasta 20');
+    return this.tk.run((trx) => leerCodigoKepler(trx, code, todayMx()));
+  }
+
   async buscarProveedores(search: string | undefined): Promise<{ id: string; code: string | null; name: string }[]> {
     const q = String(search ?? '').trim();
     if (q.length < 2) return [];
