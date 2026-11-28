@@ -255,6 +255,94 @@ La segunda **no hace falta para contar**, y hay tres razones para no terminarla 
 estén **rotulados físicamente** con su código (`TA011`…), porque si el contador no puede leer en
 qué rack está parado, ninguna de las protecciones de §4 funciona.
 
+#### 3.2c ⛔⛔ E10 — La cola de racks NO ve el catálogo que se cargó: son dos tablas distintas
+
+**Medido el 2026-11-28 al intentar simular el conteo.** La simulación no llegó a correr: se detuvo
+en el primer paso, porque la cola arranca vacía.
+
+| Pieza | Tabla que usa | Filas de Yurécuaro |
+|---|---|---:|
+| El catálogo que cargó Claudia, desde `/almacen/ubicaciones` (fase UB) | `commercial.warehouse_bins` | **286** (47 racks) |
+| La **cola de racks** del conteo, que siembra `inventory_count_rack_state` | `commercial.warehouse_aisles` | **0** |
+
+`commercial.warehouse_aisles` tiene **4 filas en toda la base**, las cuatro de Padre Hidalgo, del
+**19 de junio de 2026**, con `grid_row = 0, grid_col = 0` — ni siquiera tienen posición. Es el
+catálogo muerto que **F30** ya nombraba, y la cola nueva (`[ICR.M8]`) se construyó encima de él.
+
+⛔ **Consecuencia, si el martes se corre así:** la cola siembra **cero racks** y un solo montón «sin
+rack». Todo el protocolo de §4 —tomar un rack, verlo en el tablero, pedir el siguiente, cerrarlo—
+queda sin efecto: una sola bolsa para todas las personas, que es exactamente el conteo duplicado
+que el protocolo existe para impedir.
+
+Y hay un segundo defecto encima: la cola **ordena por `warehouse_aisles.walk_sequence`**, una
+columna que **no existe en prod**. La migración que la agrega (`20261127181143`) está **sin
+aplicar**, así que hoy ese `ORDER BY` fallaría.
+
+#### La causa: dos pantallas para el mismo catálogo
+
+| Pantalla | Ruta | Escribe en | Filas vivas |
+|---|---|---|---:|
+| **Ubicaciones** (fase UB, ADR-090) | `/almacen/ubicaciones` | `warehouse_bins` | **762** |
+| **Pasillos** («layout 2D del almacén») | `/comercial/inventory/aisles` | `warehouse_aisles` | **4** |
+
+Claudia usó la primera, que es la viva y la que tiene código, nivel, tipo y orden de recorrido. El
+conteo lee la segunda. **Nadie se equivocó**: las dos pantallas existen, las dos dicen que sirven
+para mapear el almacén, y ninguna avisa que la otra es la que el conteo mira.
+
+#### El arreglo propuesto, y por qué es acotado
+
+⭐ **Que la cola lea el catálogo vivo**, con la identidad del rack derivada de lo que ya existe:
+
+- el **rack** es el grupo `(zona, pasillo, rack)` de `warehouse_bins`;
+- su **identidad** es el `id` del bin de nivel más bajo de ese rack — determinista, estable, ya está
+  en la base, no se inventa nada ni se copia (`derive-no-copy`);
+- su **orden de recorrido** es `min(pick_sequence)` del rack, que ya está calculado.
+
+En el servicio son **cuatro lugares** (la siembra, dos `LEFT JOIN` y el `ORDER BY`), no las 73
+menciones de `aisle_id`: la columna sigue llamándose igual, cambia a qué apunta. Y la migración
+`20261127181143` **no está aplicada**, así que su llave foránea se corrige antes de aplicarla —
+sin tocar ninguna migración ya aplicada.
+
+⛔ **No está probado.** El cambio toca el camino que ESCRIBE, y la regla 13 pide ejercerlo contra
+Postgres real con el payload de la pantalla antes de darlo por bueno.
+
+---
+
+#### 3.2d ⚠️ Pares y nones: el orden de recorrido no corresponde al local
+
+Edgar, 2026-11-28: *«están asignados por pares y nones y los pegamos seguidos»*.
+
+El sistema genera el orden con [`[UB.RF.18]`](../../../libs/contracts/src/http/warehouse-locations.contract.ts),
+que asume **dos frentes enfrentados a los lados de un corredor**: baja por los nones y vuelve por
+los pares. Medido en Yurécuaro, el pasillo A sale así:
+
+```
+el sistema dice:   1 · 3 · 5 · 7 · 9 · 11 · 13 · 15 · 14 · 12 · 10 · 8 · 6 · 4 · 2
+el local es:       1 · 2 · 3 · 4 · 5 · 6  · 7  · 8  · 9  · 10 · 11 · 12 · 13 · 14 · 15
+```
+
+| Pasillo | Racks | Camina el sistema | Camina el seguido | De más |
+|---|---:|---:|---:|---:|
+| A · B | 15 c/u | 27 c/u | 14 c/u | **+13 c/u** |
+| C | 9 | 15 | 8 | +7 |
+| D · E | 4 c/u | 5 c/u | 3 c/u | +2 c/u |
+| **Total** | **47** | **79** | **42** | **+37** |
+
+*(unidad: posiciones de anaquel; el instrumento se controló contra un pasillo de 4 racks de
+respuesta conocida)*
+
+⭐ **El dato que importa: de 42 entregas de «el siguiente rack», 37 mandan a un anaquel NO contiguo
+— el 88 %.** El recorrido completo camina **1.88 veces** lo necesario.
+
+**No corrompe el conteo** —cada rack se cuenta igual de bien—, pero vacía de sentido el orden de
+recorrido, que es justo lo que la cola usa para repartir.
+
+**El arreglo es barato y no toca los códigos:** `pick_sequence` es un número por ubicación,
+editable. Recalcularlo en orden seguido son 286 filas. ⛔ Lo que hay que resolver **antes del
+lunes** es el origen: la captura asume el modelo de dos frentes, así que lo que se cargue el lunes
+—los pasillos que faltan y las otras sucursales— **vuelve a nacer con el mismo orden**. La captura
+tiene que preguntar cómo es el pasillo: *dos frentes enfrentados* o *una sola fila seguida*.
+
 ### 3.3 Los hallazgos nuevos
 
 Van al doc del módulo como **F31–F35**; acá el resumen de por qué importan para el martes.
@@ -674,3 +762,4 @@ con doble conteo ciego, **~810**.
 | 2026-11-27 | Siguen los patrones. **E8**: medido con las tres vías del permiso, **nadie en Yurécuaro puede contar** — es el único hallazgo que, solo, impide el martes. **E9**: la resolución del código de barras no normaliza y conviven dos formatos (1,468 de 13 dígitos contra 786 de 12), así que hasta el 39 % del folio podría no machear; se agrega la **hoja de ocho disparos** (§6b) porque eso sólo se mide apretando el gatillo. Y se descubre que `commercial.stock` **está muerta por decisión** (`[CANON.7.5]`, 2026-11-25): la reconciliación escribe en una tabla que ya nadie alimenta. Cuatro riesgos más descartados con medición (§5.0). |
 | 2026-11-27 | Edgar pide buscar más patrones de error. Se agregan **E1–E7** (§5.1) y, antes, los **cuatro riesgos descartados con medición** (§5.0): el catálogo duplicado no toca a Yurécuaro, el ODS no está atrasado, no hay carrera entre capturas y el cero sí es capturable. El más grave de los nuevos: **el umbral de recuento nace en cero**, o sea que la red de seguridad está apagada salvo que se encienda al abrir el folio. Se agrega la **lista de verificación del lunes** (§6b). |
 | 2026-11-28 | **Yurécuaro ya tiene catálogo.** Claudia Martínez (supervisor) dio de alta **286 ubicaciones en 47 racks y 5 pasillos** entre las 09:27 y las 10:35, con orden de recorrido completo: el reparto por rack **se puede usar el martes** y cae el prerrequisito que §6 daba por abierto. Lo que aparece al medirlo: las 286 son **zona `T`, piso de venta — cero de bodega** (F29 otra vez, idéntico a PH); **46 son cabeceras** y los pasillos D y E son casi puras cabeceras; y la asignación producto↔rack va en **184 vivas, el 8.8 % de los 2,016 artículos**, toda en el pasillo A. Se recomienda **parar esa captura** (§3.2b): el conteo produce la asignación, y precargarla puede romper el conteo a ciegas. Del padrón: de las **8 cuentas activas de la sucursal ninguna puede contar**, las 17 del padrón de la foto están **inactivas con rol `sin_acceso`**, y la única habilitada es Claudia — la misma que capturó, o sea que contaría y se firmaría sola (§6c). |
+| 2026-11-28 | **La simulación del martes se detuvo en el primer paso, y ahí estaba el bloqueo.** **E10**: la cola de racks siembra desde `commercial.warehouse_aisles` —**4 filas en toda la base**, todas de Padre Hidalgo, de junio— y el catálogo que cargó Claudia vive en `warehouse_bins`. **El martes la cola arrancaría con cero racks**: una sola bolsa para todos, que es el conteo duplicado que el protocolo existe para impedir. La causa son **dos pantallas para el mismo catálogo** (`/almacen/ubicaciones` escribe una, `/comercial/inventory/aisles` la otra) y ninguna avisa cuál mira el conteo. El arreglo propuesto —que la cola lea el catálogo vivo, con el rack identificado por su bin de nivel más bajo— toca **cuatro lugares** del servicio y la migración `20261127181143`, que **no está aplicada** (§3.2c). Y **3.2d**: el orden de recorrido asume dos frentes enfrentados (`[UB.RF.18]`) y los racks se pegaron seguidos — **37 de 42 entregas de «siguiente rack» mandan a un anaquel no contiguo (88 %)** y el recorrido camina **1.88×**. Lo que hay que arreglar antes del lunes es la captura, o lo que se cargue vuelve a nacer con el mismo orden. |
