@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -27,6 +27,7 @@ import { UsoService } from '../../../core/services/uso.service';
 import { AlmacenUbicacionesCatalogoService } from '../almacen-ubicaciones-catalogo.service';
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { UbicacionesAsignacionExcelComponent } from '../components/ubicaciones-asignacion-excel.component';
+import { ProductScanFieldComponent } from '../../comercial/components/product-scan-field.component';
 import {
   clasificarLectura,
   lugaresEnPalabras,
@@ -54,6 +55,10 @@ interface Aviso { tono: 'ok' | 'mal' | 'info'; texto: string; deshacer?: Deshace
 interface Hecho { id: string; code: string; sku: string; nombre: string; rotulo: string | null }
 /** Una ubicación que no existe: se crea y después se hace lo que se iba a hacer con ella. */
 interface PorCrear { code: string; luego: 'aqui' | 'asignar' }
+/** `[UB.RF.22]` El lado fijo de la jornada: `auto` es deducirlo del código, como siempre. */
+type Lado = 'auto' | 'exhibicion_tienda' | 'surtido_fijo';
+/** `[UB.RF.21]` Lo que se tiene en la mano, para el renglón de arriba de la barra de trabajo. */
+interface EnLaMano { etiqueta: string; que: string; esCodigo: boolean; cuantos: number; aqui: boolean }
 /** Un renglón de la presentación: un papel y sus asignaciones (vacío = «falta»). */
 interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: ProductAssignment[] }
 
@@ -82,7 +87,7 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
   selector: 'app-almacen-ubicaciones-asignacion',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ButtonModule, SelectModule, InputTextModule, SegmentedComponent, UbicacionesAsignacionExcelComponent, LoadStateComponent, MetricStripComponent, FreshnessPillComponent],
+  imports: [FormsModule, ButtonModule, SelectModule, InputTextModule, SegmentedComponent, ProductScanFieldComponent, UbicacionesAsignacionExcelComponent, LoadStateComponent, MetricStripComponent, FreshnessPillComponent],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head ub-head">
@@ -106,16 +111,109 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
         <button pButton type="button" class="p-button-sm p-button-text ub-volver" (click)="verExcel(false)"><span class="p-button-icon pi pi-arrow-left" aria-hidden="true"></span><span class="p-button-label">Ubicar productos</span></button>
         <app-ubicaciones-asignacion-excel [warehouse]="almacen()!" (cambio)="cargarLista()" />
       } @else {
-        <!-- EL campo: producto o ubicación. El lector «teclea» y manda Enter. -->
-        <form class="ub-campo" role="search" (ngSubmit)="leer()">
-          <label class="ub-l ub-l-campo" for="ub-in">{{ rotuloCampo() }}</label>
-          <div class="ub-campo-row">
-            <input #campo pInputText id="ub-in" name="lectura" class="ub-in" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"
-              [ngModel]="entrada()" (ngModelChange)="onEntrada($event)" aria-describedby="ub-ayuda" />
-            <button pButton type="submit" class="ub-go"><span class="p-button-label">{{ ocupado() ? 'Guardando…' : 'Listo' }}</span></button>
+        <!--
+          [UB.RF.21] LA BARRA DE TRABAJO, pegada arriba: qué se tiene en la mano, a qué lado va, EL
+          campo, la pregunta que bloquea y la confirmación. Las cinco piezas que se usan mientras se
+          escanea, juntas y sin scroll.
+
+          Medido en prod el 2026-11-28, celular de 390×844 con el TECLADO ARRIBA (quedan 358 px de
+          alto útil): al guardar, la confirmación «… en tienda TA021 · Deshacer» caía 136 px POR
+          DEBAJO del pliegue y el lugar nuevo de la ficha 541 px. O sea que la pantalla no cambiaba
+          y había que bajar para saber si se había guardado. Peor con el panel que BLOQUEA: «BZ999
+          no existe · Crear» caía 116 px abajo, invisible, y el trabajo se detenía sin decir por qué.
+        -->
+        <div class="ub-trabajo">
+          @if (enLaMano(); as mano) {
+            <p class="ub-mano">
+              <!-- Con espacios de verdad en el texto: un lector de pantalla no lee «En la manoAVILA». -->
+              <span class="ub-mano-et">{{ mano.etiqueta + ' ' }}</span>
+              <span class="ub-mano-que" [class.mono]="mano.esCodigo">{{ mano.que + ' ' }}</span>
+              @if (mano.cuantos) { <span class="ub-sub">{{ mano.cuantos }} ya</span> }
+              <button type="button" class="ub-link ub-tap ub-mano-x" (click)="soltarLoDeLaMano()">{{ mano.aqui ? 'Terminar' : 'Soltar' }}</button>
+            </p>
+          }
+
+          <!--
+            [UB.RF.22] «Poner en»: el lado se fija UNA vez y vale para todo lo que se escanee después
+            (Edgar, 2026-11-28: «un botón de todo tienda o todo bodega para no estar bajando a
+            elegir»). Antes el lado se señalaba con «Poner lugar», un botón que vive DENTRO de la
+            ficha del producto —en celular, 427 px por debajo del pliegue— y que valía para un solo
+            producto. Por omisión queda «Como el código», que es lo que la pantalla hacía siempre:
+            nadie cambia de conducta sin tocar nada.
+          -->
+          @if (puedeGestionar() && !aqui()) {
+            <app-segmented class="ub-lado" [options]="lados()" [value]="lado()" (valueChange)="pickLado($any($event))" ariaLabel="Dónde va lo que escanees" />
+          }
+
+          <!--
+            [UB.RF.23] EL campo es el de escaneo compartido: pistola, CÁMARA y tecleado, el mismo de
+            Caducidades, Levantamiento y Revisión de caducidad. Antes era un «input» pelado, así que
+            en un teléfono SIN lector había que teclear a mano la clave del producto y el código de
+            la ubicación — unos 10 caracteres por producto, en la pantalla cuyo trabajo es recorrer
+            miles. Y no toda pistola manda Enter: este campo dispara solo cuando entra una ráfaga o
+            un código de barras completo, así que el lector del teléfono funciona sin configurarlo.
+          -->
+          <div class="ub-campo" role="search">
+            <span class="ub-l ub-l-campo" id="ub-l-campo">{{ rotuloCampo() }}@if (ocupado()) {<span class="ub-sub ub-guardando"> · guardando…</span>}</span>
+            <!--
+              ⛔ A este campo NO se le pasa «ocupado»: el componente de escaneo se niega a disparar
+              mientras lo esté, y acá lo leído entra a una FILA («cola») que se procesa en orden. Esa
+              fila es lo que hace que una ráfaga de pistola no pierda lecturas mientras se guarda la
+              anterior; pasarle «ocupado» las tiraría en silencio, que es justo lo contrario de lo
+              que esta pantalla necesita. El estado de guardado se dice arriba, en el rótulo.
+            -->
+            <app-product-scan-field
+              [valor]="entrada()" (valorChange)="onEntrada($event)" (buscar)="leer($event)"
+              [etiqueta]="rotuloCampo()" [placeholder]="placeholderCampo()"
+              [refocoTick]="foco()" [conPie]="false" describedBy="ub-ayuda" [mono]="true"
+              (sinCamara)="avisoCamara($event)" />
+            <!--
+              En celular, con algo en la mano, la ayuda larga se vuelve invisible PERO NO se quita del
+              árbol de accesibilidad («.ub-ayuda-off» la esconde con clip, no con display:none): es la
+              descripción del campo y un lector de pantalla la sigue leyendo.
+            -->
+            <p id="ub-ayuda" class="ub-sub" [class.ub-ayuda-off]="!!enLaMano()">{{ ayudaCampo() }}</p>
           </div>
-          <p id="ub-ayuda" class="ub-sub">{{ ayudaCampo() }}</p>
-        </form>
+
+          @if (porCrear(); as c) {
+            <div class="ub-accion" role="group" aria-label="Ubicación que no existe">
+              <span><b class="mono">{{ c.code }}</b> no existe en {{ almacen()?.name }}.</span>
+              <span class="ub-btns">
+                <button pButton type="button" class="p-button-sm ub-tap" [loading]="ocupado()" (click)="crear(c)"><span class="p-button-label">{{ c.luego === 'asignar' ? 'Crear ' + c.code + ' y asignar' : 'Crear ' + c.code }}</span></button>
+                <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" (click)="cancelarAccion()"><span class="p-button-label">Cancelar</span></button>
+              </span>
+            </div>
+          }
+          @if (elegir(); as e) {
+            <div class="ub-accion" role="group" [attr.aria-label]="'¿' + e.detalle.product.nombre + ' va en ' + opcionesTexto(e.opciones) + '?'">
+              <span><b>{{ e.detalle.product.nombre }}</b> en <b class="mono">{{ e.ubic.code }}</b>: ¿va en {{ opcionesTexto(e.opciones) }}?</span>
+              <span class="ub-btns">
+                @for (p of e.opciones; track p.peldano) {
+                  <button pButton type="button" class="p-button-sm p-button-outlined ub-tap" (click)="elegirPresentacion(e.detalle, p.peldano, e.ubic)"><span class="p-button-label">{{ p.rotulo || 'Presentación ' + p.peldano }}</span></button>
+                }
+                <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" (click)="cancelarAccion()"><span class="p-button-label">Cancelar</span></button>
+              </span>
+            </div>
+          }
+          @if (mover(); as m) {
+            <div class="ub-accion" role="group" aria-label="Ya tiene ese lugar en otra ubicación">
+              <span><b>{{ m.detalle.product.nombre }}</b> · {{ m.asignacion.presentacion_rotulo || 'presentación ' + m.asignacion.presentacion }} ya tiene {{ papelTexto(m.asignacion.papel) }} en <b class="mono">{{ m.asignacion.code }}</b>.</span>
+              <span class="ub-btns">
+                <button pButton type="button" class="p-button-sm ub-tap" [loading]="ocupado()" (click)="moverA(m.detalle, m.asignacion, m.ubic)"><span class="p-button-label">Moverlo a {{ m.ubic.code }}</span></button>
+                <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" (click)="cancelarAccion()"><span class="p-button-label">Dejarlo en {{ m.asignacion.code }}</span></button>
+              </span>
+            </div>
+          }
+
+          <!-- Una sola región viva, siempre presente: lo que pasó con la última lectura. -->
+          <p class="ub-msg" [class.ub-ok]="aviso()?.tono === 'ok'" [class.ub-mal]="aviso()?.tono === 'mal'" aria-live="polite">
+            @if (aviso(); as a) {
+              @if (a.tono === 'ok') { <i class="pi pi-check" aria-hidden="true"></i> } @else if (a.tono === 'mal') { <i class="pi pi-times-circle" aria-hidden="true"></i> }
+              <span>{{ a.texto }}</span>
+              @if (a.deshacer && puedeGestionar()) { <button type="button" class="ub-link ub-tap" [disabled]="ocupado()" (click)="deshacer(a.deshacer)">Deshacer</button> }
+            }
+          </p>
+        </div>
 
         @if (aqui(); as u) {
           <section class="ub-aqui" aria-labelledby="ub-h-aqui">
@@ -134,45 +232,6 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
             }
           </section>
         }
-
-        @if (porCrear(); as c) {
-          <div class="ub-accion" role="group" aria-label="Ubicación que no existe">
-            <span><b class="mono">{{ c.code }}</b> no existe en {{ almacen()?.name }}.</span>
-            <span class="ub-btns">
-              <button pButton type="button" class="p-button-sm ub-tap" [loading]="ocupado()" (click)="crear(c)"><span class="p-button-label">{{ c.luego === 'asignar' ? 'Crear ' + c.code + ' y asignar' : 'Crear ' + c.code }}</span></button>
-              <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" (click)="cancelarAccion()"><span class="p-button-label">Cancelar</span></button>
-            </span>
-          </div>
-        }
-        @if (elegir(); as e) {
-          <div class="ub-accion" role="group" [attr.aria-label]="'¿' + e.detalle.product.nombre + ' va en ' + opcionesTexto(e.opciones) + '?'">
-            <span><b>{{ e.detalle.product.nombre }}</b> en <b class="mono">{{ e.ubic.code }}</b>: ¿va en {{ opcionesTexto(e.opciones) }}?</span>
-            <span class="ub-btns">
-              @for (p of e.opciones; track p.peldano) {
-                <button pButton type="button" class="p-button-sm p-button-outlined ub-tap" (click)="elegirPresentacion(e.detalle, p.peldano, e.ubic)"><span class="p-button-label">{{ p.rotulo || 'Presentación ' + p.peldano }}</span></button>
-              }
-              <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" (click)="cancelarAccion()"><span class="p-button-label">Cancelar</span></button>
-            </span>
-          </div>
-        }
-        @if (mover(); as m) {
-          <div class="ub-accion" role="group" aria-label="Ya tiene ese lugar en otra ubicación">
-            <span><b>{{ m.detalle.product.nombre }}</b> · {{ m.asignacion.presentacion_rotulo || 'presentación ' + m.asignacion.presentacion }} ya tiene {{ papelTexto(m.asignacion.papel) }} en <b class="mono">{{ m.asignacion.code }}</b>.</span>
-            <span class="ub-btns">
-              <button pButton type="button" class="p-button-sm ub-tap" [loading]="ocupado()" (click)="moverA(m.detalle, m.asignacion, m.ubic)"><span class="p-button-label">Moverlo a {{ m.ubic.code }}</span></button>
-              <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" (click)="cancelarAccion()"><span class="p-button-label">Dejarlo en {{ m.asignacion.code }}</span></button>
-            </span>
-          </div>
-        }
-
-        <!-- Una sola región viva, siempre presente: lo que pasó con la última lectura. -->
-        <p class="ub-msg" [class.ub-ok]="aviso()?.tono === 'ok'" [class.ub-mal]="aviso()?.tono === 'mal'" aria-live="polite">
-          @if (aviso(); as a) {
-            @if (a.tono === 'ok') { <i class="pi pi-check" aria-hidden="true"></i> } @else if (a.tono === 'mal') { <i class="pi pi-times-circle" aria-hidden="true"></i> }
-            <span>{{ a.texto }}</span>
-            @if (a.deshacer && puedeGestionar()) { <button type="button" class="ub-link ub-tap" [disabled]="ocupado()" (click)="deshacer(a.deshacer)">Deshacer</button> }
-          }
-        </p>
 
         @if (modo() === 'producto') {
           <section class="ub-prod" aria-labelledby="ub-h-prod">
@@ -332,8 +391,39 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
     /* Angosta (celular, o el panel con el menú abierto): los botones de un lugar bajan a su renglón. */
     @container (max-width: 26rem) {
       .ub-lugar .ub-btns, .ub-poner { margin-left:0; flex-basis:100%; }
-      .ub-go { min-width:4.5rem; }
+      /*
+        [UB.RF.21] Con el teclado arriba quedan ~358 px de alto útil (medido en prod el 2026-11-28,
+        celular de 390×844). La barra de trabajo tiene que caber en menos de la mitad para que debajo
+        se vea trabajo, así que acá se aprieta: el rótulo y la confirmación a UN renglón, y la ayuda
+        larga invisible mientras hay algo en la mano.
+      */
+      .ub-trabajo .ub-l-campo { font-size:var(--fs-sm); font-weight:700; text-transform:uppercase; letter-spacing:.04em;
+        color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      /* Invisible, NO quitada: sigue siendo la descripción del campo («aria-describedby»). */
+      .ub-trabajo .ub-ayuda-off { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); border:0; }
+      .ub-trabajo .ub-msg { font-size:var(--fs-sm); flex-wrap:nowrap; }
+      .ub-trabajo .ub-msg > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .ub-trabajo .ub-msg .ub-link { flex:none; margin-left:auto; }
+      .ub-head { margin-bottom:.4rem; }
+      .ub-head-text h1 { font-size:var(--fs-h3); }
     }
+    /*
+      [UB.RF.21] LA BARRA DE TRABAJO. Va pegada arriba del panel que scrollea en todos los anchos:
+      lo que se tiene en la mano, a qué lado va, el campo, la pregunta que bloquea y la confirmación.
+      Los márgenes negativos la hacen llegar de borde a borde («.surf-page» mete 1rem de cada lado).
+    */
+    .ub-trabajo { position:sticky; top:0; z-index:20; background:var(--layout-bg);
+      margin:0 -1rem .5rem; padding:.35rem 1rem .5rem; box-shadow:0 6px 10px -10px rgb(0 0 0 / .45); }
+    .ub-trabajo .ub-campo { margin-bottom:0; }
+    .ub-trabajo .ub-msg { margin:.3rem 0 0; }
+    .ub-trabajo .ub-accion { margin:.4rem 0 0; }
+    /* Lo que se tiene en la mano, en UN renglón: el producto abierto o la ubicación de trabajo. */
+    .ub-mano { display:flex; align-items:center; gap:.4rem; margin:0 0 .3rem; font-size:var(--fs-sm); min-width:0; }
+    .ub-mano-et { flex:none; font-size:.6875rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase;
+      padding:.1rem .4rem; border:1px solid var(--border-color); border-radius:var(--r-sm); color:var(--text-muted); }
+    .ub-mano-que { flex:1 1 auto; min-width:0; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ub-mano-x { flex:none; margin-left:auto; }
+    .ub-lado { display:block; margin:0 0 .35rem; }
     .ub-head { display:flex; justify-content:space-between; align-items:flex-end; gap:.5rem 1rem; flex-wrap:wrap; margin-bottom:.75rem; }
     .ub-head-text { display:flex; flex-wrap:wrap; align-items:baseline; gap:.35rem .75rem; min-width:0; }
     .ub-head-text h1 { margin:0; font-size:var(--fs-h2); font-weight:700; letter-spacing:-.01em; }
@@ -344,9 +434,12 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
     /* El campo: lo primero y lo más grande de la pantalla. */
     .ub-campo { display:flex; flex-direction:column; gap:.3rem; margin-bottom:.5rem; }
     .ub-l-campo { font-size:var(--fs-body); }
-    .ub-campo-row { display:flex; gap:.5rem; }
-    .ub-in { flex:1 1 auto; min-width:0; min-height:3rem; font-size:var(--fs-lg); font-family:var(--font-mono); letter-spacing:.02em; }
-    .ub-go { min-height:3rem; min-width:5.5rem; }
+    /* [UB.RF.23] El renglón del campo lo dibuja «app-product-scan-field»: input + limpiar + cámara +
+       buscar. El monoespaciado se le PIDE con [mono], no se le impone con ::ng-deep: sobre un
+       componente nuestro eso es un token mal hecho (DESIGN §S), y el estilo de ese campo lo
+       decide ese campo. */
+    .ub-campo app-product-scan-field { display:block; }
+    .ub-guardando { font-weight:600; }
     .ub-sub { font-size:var(--fs-sm); color:var(--text-muted); margin:0; }
     .ub-tap { min-height:2.75rem; }
     @media (pointer: fine) { .ub-tap { min-height:2.25rem; } }
@@ -415,8 +508,15 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly location = inject(Location);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly campo = viewChild<ElementRef<HTMLInputElement>>('campo');
+  /**
+   * [UB.RF.23] El foco ya no se toma a mano: el campo vive dentro del componente de escaneo, que
+   * reenfoca cuando este contador cambia. Es lo que permite la ráfaga — tras cada guardado el foco
+   * vuelve solo y el siguiente disparo de la pistola entra sin tocar la pantalla.
+   */
+  readonly foco = signal(0);
   private readonly q$ = new Subject<string>();
+  /** `[UB.RF.24]` Pide la lista de nuevo cuando se para de escanear, no una vez por producto. */
+  private readonly refresco$ = new Subject<void>();
 
   readonly almacenes = signal<Array<{ id: string; code: string; name: string }>>([]);
   readonly warehouseId = signal<string | null>(null);
@@ -441,6 +541,12 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
   readonly errDet = signal<string | null>(null);
   /** La presentación leída por su código de barras, o el lugar (tienda/bodega) que la persona señaló con «Poner lugar». */
   readonly senalada = signal<{ peldano: 1 | 2 | 3 | null; papel: AssignmentRole | null } | null>(null);
+  /**
+   * `[UB.RF.22]` El lado al que va lo que se escanee, FIJO hasta que se cambie: «todo tienda», «todo
+   * bodega» o `auto`, que es deducirlo del código como siempre (`T…` tienda, `B…` bodega/reserva).
+   * Por omisión `auto`: la pantalla se comporta igual que antes para quien no toca el control.
+   */
+  readonly lado = signal<Lado>('auto');
   readonly aqui = signal<WarehouseLocationRow | null>(null);
   readonly hechos = signal<Hecho[]>([]);
   readonly aviso = signal<Aviso | null>(null);
@@ -466,6 +572,27 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
   readonly almacenOpts = computed(() => this.almacenes().map((w) => ({ label: w.name, value: w.id })));
   readonly hechosAqui = computed(() => this.hechos().filter((h) => h.code === this.aqui()?.code));
 
+  /**
+   * `[UB.RF.21]` Lo que se tiene en la mano, en UN renglón arriba del campo: la ubicación de trabajo
+   * («Aquí TA021 · 3 ya») o el producto abierto. Con el teclado arriba, ese renglón y la
+   * confirmación son lo único que dice en qué se está y qué acaba de pasar.
+   */
+  readonly enLaMano = computed<EnLaMano | null>(() => {
+    const u = this.aqui();
+    if (u) return { etiqueta: 'Aquí', que: u.code, esCodigo: true, cuantos: this.hechosAqui().length, aqui: true };
+    const d = this.modo() === 'producto' ? this.det() : null;
+    if (!d) return null;
+    const p = this.senalada()?.peldano ? d.presentaciones.find((x) => x.peldano === this.senalada()!.peldano) : null;
+    return { etiqueta: 'En la mano', que: p?.rotulo ? `${d.product.nombre} · ${p.rotulo}` : d.product.nombre, esCodigo: false, cuantos: 0, aqui: false };
+  });
+
+  /** `[UB.RF.22]` Los tres lados. `auto` primero porque es lo que la pantalla hacía siempre. */
+  readonly lados = computed<SegOption[]>(() => [
+    { label: 'Como el código', value: 'auto' },
+    { label: 'Todo tienda', value: 'exhibicion_tienda' },
+    { label: 'Todo bodega', value: 'surtido_fijo' },
+  ]);
+
   readonly filtros = computed<SegOption[]>(() => {
     const l = this.lista();
     const n = (v: number) => (l?.ficha_kepler ? ` (${fmt(v)})` : '');
@@ -482,24 +609,37 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     return porVenta ? `${base} · lo más vendido primero` : base;
   });
 
-  /** El rótulo del campo dice lo que va a pasar con lo que se lea. */
+  /**
+   * El rótulo del campo dice lo que va a pasar con lo que se lea. `[UB.RF.21]` Cuando hay algo en la
+   * mano el rótulo es CORTO: el renglón de arriba ya dice el producto o la ubicación, y en celular
+   * repetirlo costaba dos renglones de los pocos que deja el teclado. El nombre completo no se
+   * pierde: vive en la ayuda, que es la descripción del campo y se anuncia igual.
+   */
   readonly rotuloCampo = computed(() => {
     const d = this.modo() === 'producto' ? this.det() : null;
-    if (this.aqui()) return `Escanea un producto para ponerlo en ${this.aqui()!.code}`;
+    if (this.aqui()) return 'Producto que está aquí';
     if (d && this.puedeGestionar()) {
       const s = this.senalada();
       const p = s?.peldano ? d.presentaciones.find((x) => x.peldano === s.peldano) : null;
-      const de = s?.papel ? `de ${lugarTexto(s.papel)} ` : '';
-      if (p) return `Ubicación ${de}para ${d.product.nombre} · ${p.rotulo || 'presentación ' + p.peldano}`;
-      return de ? `Ubicación ${de}para ${d.product.nombre}` : `Ubicación para ${d.product.nombre}, u otro producto`;
+      // [UB.RF.22] El lado fijo de la jornada manda si nadie señaló uno para este producto.
+      const papel = s?.papel ?? (this.lado() === 'auto' ? null : (this.lado() as AssignmentRole));
+      const de = papel ? ` de ${lugarTexto(papel)}` : '';
+      return p ? `Ubicación${de} · ${p.rotulo || 'presentación ' + p.peldano}` : `Ubicación${de}`;
     }
     return this.puedeGestionar() ? 'Producto o ubicación' : 'Buscar producto';
   });
   readonly ayudaCampo = computed(() => {
     if (!this.puedeGestionar()) return 'Clave, nombre o código de barras. Para ubicar productos se necesita el permiso de gestionar ubicaciones.';
-    if (this.aqui()) return 'Escanea cada producto que está en este lugar. Otra ubicación cambia el lugar.';
-    if (this.modo() === 'producto') return 'Escanea el cartel de la ubicación o escribe su código (BA053 bodega, TA011 tienda) y pulsa Listo.';
+    const u = this.aqui();
+    if (u) return `Escanea cada producto que está en ${u.code}. Otra ubicación cambia el lugar.`;
+    const d = this.modo() === 'producto' ? this.det() : null;
+    if (d) return `Escanea el cartel de la ubicación de ${d.product.nombre} o escribe su código (BA053 bodega, TA011 tienda) y pulsa Listo.`;
     return 'Escanea o escribe una clave, un nombre o un código de barras para abrir el producto; o una ubicación (BA053) para ubicar ahí varios.';
+  });
+  /** `[UB.RF.23]` Lo que se espera AHORA, corto: va dentro del campo y se lee de reojo. */
+  readonly placeholderCampo = computed(() => {
+    if (this.aqui()) return 'Escanea el producto';
+    return this.modo() === 'producto' ? 'Escanea la ubicación (BA053, TA011)' : 'Escanea o escribe';
   });
   readonly papelDeAqui = computed(() => {
     const u = this.aqui();
@@ -519,6 +659,8 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
       this.q.set(t);
       this.cargarLista();
     });
+    // [UB.RF.24] Un solo refresco por ráfaga: 1.5 s sin guardar nada y recién ahí se pide la lista.
+    this.refresco$.pipe(debounceTime(1500), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.cargarLista());
     // «Atrás» del celular con un producto abierto: la URL deja de nombrarlo y se vuelve a la lista.
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((m) => {
       if (!m.get('producto') && this.modo() === 'producto' && this.productoEnHistorial) {
@@ -663,21 +805,26 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
 
   // ── El campo ────────────────────────────────────────────────────────────────────────────────
 
+  /** [UB.RF.23] Si la cámara no abre (sin HTTPS, sin permiso), el motivo se ve en la barra. */
+  avisoCamara(texto: string): void {
+    this.aviso.set({ tono: 'mal', texto });
+  }
+
   onEntrada(v: string): void {
     this.entrada.set(v);
     this.q$.next(v);
   }
 
   enfocar(): void {
-    queueMicrotask(() => this.campo()?.nativeElement.focus());
+    this.foco.update((n) => n + 1);
   }
 
   /**
    * Enter (lector o teclado): una ubicación o un producto. Lo leído entra a una FILA y el campo se vacía
    * al instante: un lector rápido no pierde lecturas ni las pega a la anterior mientras se guarda.
    */
-  leer(): void {
-    const raw = this.entrada().trim();
+  leer(leido?: string): void {
+    const raw = (leido ?? this.entrada()).trim();
     this.entrada.set('');
     this.enfocar();
     if (!raw) return;
@@ -782,7 +929,10 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
         void this.router.navigate([], { relativeTo: this.route, queryParams: { producto: d.product.id }, queryParamsHandling: 'merge' });
       }
     }
-    this.aviso.set({ tono: 'info', texto: `${d.product.nombre}: ${this.puedeGestionar() ? 'escanea o escribe su ubicación.' : 'esto es lo que tiene.'}` });
+    // [UB.RF.21] Al abrir un producto la línea de la confirmación queda LIBRE: el renglón «en la
+    // mano» ya dice cuál es y el rótulo del campo qué hacer. Repetirlo ahí gastaba el único renglón
+    // que, con el teclado arriba, sirve para decir si lo último se guardó.
+    this.aviso.set(this.puedeGestionar() ? null : { tono: 'info', texto: `${d.product.nombre}: esto es lo que tiene.` });
     // Lo tecleado para encontrarlo ya cumplió: al volver, la lista es otra vez la de «por ubicar».
     if (this.q()) { this.q.set(''); this.filtro.set('sin_ubicacion'); this.cargarLista(); }
     this.enfocar();
@@ -810,11 +960,30 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     this.enfocar();
   }
 
+  /**
+   * `[UB.RF.22]` Fijar el lado para TODO lo que se escanee después. No toca lo ya guardado y no
+   * cambia a dónde va un código que ya dice su lado: lo que hace es que un código del OTRO lado no
+   * se guarde en silencio (`asignarAlAbierto`) y que el rótulo del campo diga a qué lado se está.
+   */
+  pickLado(v: Lado): void {
+    this.lado.set(v);
+    this.senalada.update((s) => (s ? { peldano: s.peldano, papel: null } : null));
+    this.aviso.set(v === 'auto'
+      ? { tono: 'info', texto: 'Cada ubicación decide su lado: T es tienda, B es bodega.' }
+      : { tono: 'info', texto: `Todo lo que escanees va a ${lugarTexto(v as AssignmentRole).toUpperCase()} hasta que lo cambies.` });
+    this.enfocar();
+  }
+
+  /** `[UB.RF.21]` El botón de salida del renglón «en la mano»: suelta el producto o termina el lugar. */
+  soltarLoDeLaMano(): void {
+    if (this.aqui()) { this.soltarAqui(); return; }
+    this.volverALista();
+  }
+
   /** «Poner lugar» de tienda o bodega: conserva la presentación si ya se leyó por su código de barras. */
   senalar(papel: AssignmentRole): void {
-    const d = this.det();
     this.senalada.update((s) => ({ peldano: s?.peldano ?? null, papel }));
-    this.aviso.set({ tono: 'info', texto: `Escanea o escribe la ubicación de ${lugarTexto(papel)} para ${d?.product.nombre ?? 'el producto'}.` });
+    this.aviso.set({ tono: 'info', texto: `Escanea la ubicación de ${lugarTexto(papel)}.` });
     this.enfocar();
   }
 
@@ -850,6 +1019,14 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     const papel = papelParaUbicacion(u);
     if (!('papel' in papel)) { this.aviso.set({ tono: 'mal', texto: papel.motivo }); return; }
     if (!d.presentaciones.length) { this.aviso.set({ tono: 'mal', texto: `${d.product.nombre} no tiene ficha en Kepler aquí: no hay presentación que ubicar.` }); return; }
+    // [UB.RF.22] Con el lado fijo, un código del OTRO lado no se guarda en silencio: se dice cuál es
+    // cuál, y el cambio está a un toque arriba. Fijar el lado es decir «esta vuelta es de tienda»;
+    // si lo que se escanea no lo es, casi siempre es el código equivocado, no un cambio de plan.
+    const fijo = this.lado();
+    if (fijo !== 'auto' && papel.papel !== fijo) {
+      this.aviso.set({ tono: 'mal', texto: `${u.code} es de ${lugarTexto(papel.papel)} y estás poniendo ${lugarTexto(fijo as AssignmentRole).toUpperCase()}. Cambia el lado arriba o escanea un código de ${lugarTexto(fijo as AssignmentRole)}.` });
+      return;
+    }
     const pres = presentacionParaLugar(d, this.senalada()?.peldano ?? null);
     if ('opciones' in pres) { this.elegir.set({ detalle: d, opciones: pres.opciones, ubic: u }); return; }
     await this.asignar(d, pres.peldano, papel.papel, u);
@@ -877,7 +1054,9 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     const rotulo = d.presentaciones.find((p) => p.peldano === peldano)?.rotulo ?? null;
     const que = `${d.product.nombre} · ${rotulo ?? 'presentación ' + peldano}`;
     if (d.asignaciones.some((a) => a.presentacion === peldano && a.papel === papel && a.code === u.code)) {
-      this.aviso.set({ tono: 'ok', texto: `${que} ya estaba en ${u.code}.` });
+      // [UB.RF.21] El hecho NUEVO va primero y el producto al final: en celular el renglón se recorta
+      // por la derecha, y lo que no puede perderse es el lugar, no el nombre (que está en «en la mano»).
+      this.aviso.set({ tono: 'ok', texto: `Ya estaba en ${u.code} · ${que}` });
       return;
     }
     // Lugar fijo y reserva son uno por presentación: si ya tiene otro, se ofrece moverlo (no se duplica).
@@ -892,7 +1071,7 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
       // se había guardado. Medido el 2026-11-25: dos productos guardados a las 13:54 y 13:55, y a las
       // 13:56 un intento de dar de alta la ubicación donde acababan de quedar.
       this.hechos.update((l) => [{ id: a.id, code: u.code, sku: d.product.sku, nombre: d.product.nombre, rotulo }, ...l.filter((x) => x.id !== a.id)]);
-      this.aviso.set({ tono: 'ok', texto: `${que} en ${papel === 'exhibicion_tienda' ? 'tienda' : papel === 'surtido_fijo' ? 'bodega' : 'reserva'} ${u.code}.`, deshacer: { tipo: 'quitar', id: a.id } });
+      this.aviso.set({ tono: 'ok', texto: `Guardado en ${lugarTexto(papel)} ${u.code} · ${que}`, deshacer: { tipo: 'quitar', id: a.id } });
       this.trasGuardar(d.product.id);
     } catch (e) {
       this.rechazo('asignar', e, { code: u.code, papel, presentacion: peldano });
@@ -905,7 +1084,7 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
       const r = await firstValueFrom(this.api.updateAssignment(a.id, { bin_code: u.code }));
       this.mover.set(null);
       this.hechos.update((l) => [{ id: r.id, code: u.code, sku: d.product.sku, nombre: d.product.nombre, rotulo: a.presentacion_rotulo }, ...l.filter((x) => x.id !== r.id)]); // [UB.RF.19]
-      this.aviso.set({ tono: 'ok', texto: `${d.product.nombre} se movió de ${a.code} a ${u.code}.`, deshacer: { tipo: 'volver', id: r.id, code: a.code } });
+      this.aviso.set({ tono: 'ok', texto: `Movido a ${u.code} · ${d.product.nombre} (estaba en ${a.code})`, deshacer: { tipo: 'volver', id: r.id, code: a.code } });
       this.trasGuardar(d.product.id);
     } catch (e) {
       this.rechazo('mover', e, { code: u.code, papel: a.papel, presentacion: a.presentacion });
@@ -1031,11 +1210,24 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
   }
 
   /** Tras guardar: el producto abierto se relee y la lista también (sus cifras y la tarjeta cambiaron). */
+  /**
+   * `[UB.RF.24]` Tras guardar, la tarjeta sale de la lista EN EL ACTO y la lista se vuelve a pedir
+   * recién cuando se deja de escanear.
+   *
+   * Antes cada guardado pedía los 50 productos de nuevo —**173 a 546 ms medidos en prod el
+   * 2026-11-28**— y su único efecto visible era que esa tarjeta desapareciera, porque el filtro de
+   * entrada es «Por ubicar» y el producto acababa de dejar de estarlo. En una ráfaga sobre un mismo
+   * rack eso es un viaje al servidor por producto, compitiendo con el guardado siguiente.
+   *
+   * Las cifras de arriba (KPIs, cuentas del filtro) quedan atrasadas **hasta que se para**, no más:
+   * es el único precio, y se paga una vez por ráfaga en vez de una vez por producto.
+   */
   private trasGuardar(productId: string | null): void {
     if (productId && this.modo() === 'producto' && this.det()?.product.id === productId) {
       void this.leerDetalle(productId).then((d) => { if (d) this.det.set(d); });
     }
-    this.cargarLista();
+    if (productId) { this.filas.update((l) => l.filter((f) => f.product_id !== productId)); }
+    this.refresco$.next();
   }
 
   /**

@@ -671,6 +671,145 @@ sólo ésa.
 - **si el 42 % de rechazos del alta individual** (5 de 12 llamadas en 30 días) es validación o permiso:
   `analytics.ui_usage` no separa el código de 4xx. Los 5 de hoy sí: los cinco fueron «ya existe».
 
+### 8.10 El celular, de punta a punta (UB.RF.21–UB.RF.27, 2026-11-28) 🧪
+
+**El pedido, de Edgar:** *«necesito que mejoremos el diseño de la interfaz de teléfono a la hora de
+asignar productos, tengo que hacer scroll hasta abajo para verificar que sí se agregó, eso quita
+tiempo… considerando cuando se despliega el teclado»*, y en la misma sesión: *«un botón de todo
+tienda o todo bodega para no estar bajando a elegir»* y *«hoy tenemos unos teléfonos con lector,
+pero es importante poderlo hacer universal»*.
+
+#### Lo que se midió, y con qué
+
+Nivel A sobre **prod**, celular emulado de **390 × 844** con el **teclado arriba** (quedan **358 px**
+de alto útil en el panel que scrollea), asignando de verdad `63004` a `TA021` en Padre Hidalgo y
+deshaciéndolo después. Más consultas de sólo lectura a `pg-prod` y la telemetría de uso.
+
+| # | Lo que se creía | Lo que midió prod |
+|---|---|---|
+| 1 | Al guardar, la pantalla lo dice | La confirmación cae **136 px bajo el pliegue** y el lugar nuevo **541 px**: antes y después de pulsar «Listo» la pantalla se ve **igual** |
+| 2 | Si algo falla, se ve | El panel que BLOQUEA («`BZ999` no existe · Crear») cae **116 px abajo**, invisible: el trabajo se detiene y la pantalla no dice por qué |
+| 3 | La lista abre mostrando trabajo | La **primera tarjeta nace 203 px bajo el pliegue**: al entrar no se ve ni un renglón |
+| 4 | «Poner lugar» elige el lado | **No elige nada.** El papel siempre sale de `papelParaUbicacion(u)`, o sea del código; `senalada.papel` sólo cambiaba el rótulo. Y vive **427 px** abajo, y dura **un** producto |
+| 5 | El campo sirve con cualquier teléfono | Era un `<input>` pelado: **sin cámara**. En un teléfono sin lector hay que teclear la clave y el código de ubicación — unos **10 caracteres por producto** |
+| 6 | Guardar sólo guarda | Cada guardado volvía a pedir **50 productos** (**173–546 ms** medidos), y su único efecto visible era que la tarjeta desapareciera |
+| 7 | La pantalla pide lo suyo | Con la pestaña abierta **49 minutos sin tocar nada**: **114 llamadas** a la API y **108 no eran de esta pantalla** — 49 de ellas, un `setInterval` pelado de requisiciones que seguía pidiendo con la pestaña escondida |
+| 8 | El módulo está repartido | **24 de 290** personas activas pueden poner un lugar, y **sólo 13 por su puesto** (encargado_tienda 10, encargado_bodega 2, supervisor 1). **71 pueden ver** y **45 acomodar**. Surtidor (12) y almacenista (9) **ven y no pueden** |
+
+⭐ **Y el uso lo confirma:** en 60 días, `/almacen/ubicaciones/asignacion` tiene **3 persona-días en
+celular, de 1 sola persona (superadmin)**, contra **13 persona-días de 6 personas** en el mapa. No es
+que la pantalla estorbe: es que **casi nadie tiene la llave** (regla 20).
+
+⛔ **Un error de medición que vale contar.** El punto 8 dio primero **36** personas, preguntando si la
+clave **estaba** en el permiso del rol. En prod hay **4,550 permisos guardados en `false`** contra
+**1,833** en `true`: la pregunta mal hecha contaba a quienes lo tienen **negado**. Lo cazó el control,
+no el razonamiento — «autorizar pedidos» daba **290 de 290**, un 100 % redondo. El número bueno es
+**24**, con control negativo (una clave inventada devuelve exactamente los 7 admins de plataforma).
+
+#### Qué cambió
+
+- **`[UB.RF.21]` La barra de trabajo, pegada arriba.** Las cinco piezas que se usan escaneando —qué
+  se tiene en la mano, a qué lado va, EL campo, la pregunta que bloquea y la confirmación con su
+  «Deshacer»— viven en un bloque `sticky`. Medido con el CSS real inyectado sobre prod, mismo
+  teléfono y mismo teclado: **barra 222 px de 358, confirmación visible con cero scroll**.
+- **`[UB.RF.22]` «Como el código · Todo tienda · Todo bodega».** El lado se fija una vez y **dura la
+  jornada**. Con un lado fijo, un código del otro lado **no se guarda en silencio**: se dice cuál es
+  cuál y el cambio está a un toque. Por omisión queda «Como el código», que es lo que la pantalla
+  hacía siempre.
+- **`[UB.RF.23]` El campo escanea.** Pasa a ser `app-product-scan-field`, el mismo de Caducidades,
+  Levantamiento y Revisión de caducidad: pistola, **cámara** y tecleado. Y **no toda pistola manda
+  Enter**: ese campo dispara solo con una ráfaga o un código de barras completo, así que el lector de
+  los teléfonos que ya hay funciona sin configurarlo. ⛔ **No se le pasa `ocupado`**: el componente se
+  niega a disparar mientras lo esté, y acá lo leído entra a una **fila** que se procesa en orden —
+  pasárselo tiraría en silencio las lecturas que caen mientras se guarda la anterior.
+- **`[UB.RF.24]` Un refresco por ráfaga, no uno por producto.** La tarjeta sale de la lista en el acto
+  y la lista se vuelve a pedir **1.5 s después del último guardado**. Las cifras de arriba quedan
+  atrasadas hasta que se para de escanear: es el único precio, y se paga una vez por ráfaga.
+- **`[UB.RF.25]` La campana deja de sondear a escondidas.** El sondeo de requisiciones era el único
+  `setInterval` pelado que quedaba, justo lo que advertía el comentario de al lado; pasa a
+  `encuestarVisible`, como los otros tres.
+
+#### Lo que NO se hizo, y se dice
+
+- **`[UB.RF.26]`** El cableado de la cámara (zxing) tiene ahora **tres** consumidores, y el propio
+  componente dejó escrito que al tercero *«conviene extraer la cámara a una primitiva compartida»*.
+  Queda como **deuda con nombre** (ADR-056): no se improvisa en la misma vuelta que otros cinco
+  cambios, y toca el Andén, que es operación viva.
+- **`[UB.RF.27]`** La pantalla abre en **1,338 ms** (`warehouse/locations` baja el catálogo completo
+  del almacén). Supera el piso de 500 ms. **No se tocó**: antes de optimizar hay que medir de dónde
+  sale ese tiempo, y eso es trabajo de servidor.
+- **El permiso NO se repartió.** Que un surtidor decida el lugar fijo de un producto es una decisión
+  de negocio, no de interfaz, y la firma Edgar.
+
+#### Lo que sigue sin medir
+
+- **La pantalla viva con esto desplegado**: no se compila en local, así que se verificó el CSS real
+  inyectado sobre prod, no el componente corriendo.
+- **Un teléfono físico**, y el lector de los que ya tienen lector.
+- ⚠️ **La cámara pide contexto seguro.** Medido: `megadulcessuite.com` es HTTPS y `getUserMedia`
+  existe. Pero la suite también se alcanza por LAN (`http://192.168.0.222:30080`), que **no** lo es:
+  ahí el botón dice por qué no abre, y no abre.
+- **Nadie de la sucursal lo ha usado así todavía.**
+
+### 8.11 Yurécuaro se capturó corrida, y la numeración está bien (UB.RF.28–UB.RF.29, 2026-11-28) 🧪
+
+**Lo reportó Edgar:** *«me equivoqué hoy en asignar los racks de la sucursal de Yurécuaro, los puse
+seguidos y no por pares ni nones, fui corrido»*.
+
+#### Lo que se midió, antes de tocar nada
+
+Todo en **prod**, sólo lectura, el 2026-11-28:
+
+| Qué | Cuánto |
+|---|---|
+| Ubicaciones de Yurécuaro | **286**, todas de tienda, todas creadas **ese día** por `claudia_mata` |
+| Forma de los pasillos | A y B de **15** racks, C de **9**, D y E de **4**; racks **1…N corridos** |
+| Qué tan «capturado» está | Los cinco son **rectángulos perfectos** (15×6, 15×6, 9×6, 4×6, 4×7): **andamio generado por rango, no censo** |
+| Trabajo encima | **188 asignaciones, 183 productos, 24 ubicaciones** — los 6 niveles de los racks 1 a 4 del pasillo A |
+| Rótulos escritos | **0 de 286**: el dato **no dice de qué lado está cada rack** |
+
+⭐ **Por eso se preguntó en vez de deducir.** De qué cara es cada rack no está en ningún lado y no se
+puede inferir. Edgar contestó dos cosas que cambian todo: **se bajó por una cara y se volvió por la
+otra**, y **las etiquetas ya están impresas y pegadas**.
+
+#### Lo que estaba mal no era la numeración
+
+Si se bajó por los racks 1…8 y se volvió por los 9…15, **el orden corrido ES el recorrido físico**.
+Lo que está mal es que `defaultPickSequence` ordena **toda** sucursal como Padre Hidalgo —nones de
+ida, pares de vuelta—, y en Yurécuaro eso manda a recorrer el pasillo **dos veces**:
+
+| | Pasillo A, nivel 1 |
+|---|---|
+| Hoy | `TA011 → TA031 → TA051 → TA071 → TA091 → TA111 → TA131 → TA151 → TA141 → TA121 → … → TA021` |
+| Con el cambio | `TA011 → TA021 → TA031 → … → TA151` |
+
+Una señal que ya apuntaba ahí: con dos caras enfrentadas cada rack tiene su gemelo y el total por
+pasillo da **par** — en Padre Hidalgo 22, 20 y 18. En Yurécuaro son **15, 15 y 9: los tres impares**.
+
+#### Qué entra
+
+- **`[UB.RF.28]`** La migración `20261128124549` recalcula `pick_sequence` **sólo de Yurécuaro**:
+  **255 de 286** cambian de lugar en la fila. ⭐ **No toca un solo código de ubicación**, porque las
+  etiquetas ya están pegadas y renumerar habría costado reimprimir la tienda entera para quedar
+  exactamente igual de bien.
+- **Los controles del ensayo en seco**, corridos sobre el SQL **leído del archivo** de la migración,
+  no copiado a mano: (1) el WHERE alcanza **sólo Yurécuaro, 286 filas** —si fallara, Padre Hidalgo
+  cambiaría 412—; (2) **286 filas → 286 valores distintos**: permutación que no pisa ni pierde;
+  (3) la ruta del pasillo A queda consecutiva; (4) y el testigo de que el «antes» es el real: la
+  fórmula vigente aplicada a Padre Hidalgo reproduce sus **471 de 471** con **cero** diferencias.
+
+#### Lo que NO arregla
+
+- **`[UB.RF.29]`** El código **sigue asumiendo pares y nones** para todas las sucursales. Una
+  ubicación **nueva** de Yurécuaro vuelve a nacer con el orden de Padre Hidalgo, y convivirían dos
+  órdenes en el mismo pasillo — justo lo que `[UB.RF.18]` quiso evitar. Y los textos siguen
+  afirmando «frente de nones, enfrente del TA10», que en Yurécuaro es **falso**: eso es veracidad,
+  no estética. La decisión a firmar antes de codear: **dónde vive la forma del pasillo** — en el
+  croquis, por pieza y cara, que es donde `[UB.PL.12]` la puso y hoy Yurécuaro no tiene croquis; o
+  en el almacén, como valor por omisión más grueso.
+- **La migración NO está aplicada**: es escritura en prod, espera la palabra de Edgar, y el
+  aplicador exige que el archivo esté en `origin/main` — o sea que va después de empujar.
+
 ## 9. Preguntas abiertas
 
 | Clave | Pregunta | Bloquea |

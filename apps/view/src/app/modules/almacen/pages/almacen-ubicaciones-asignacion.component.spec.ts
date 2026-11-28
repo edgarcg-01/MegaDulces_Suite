@@ -153,7 +153,9 @@ describe('[UB.RF.11] Ubicar productos', () => {
     expect(texto()).toContain('AVILA MAZAPAN 40 en BA053: ¿va en PAQ o CJA?');
     await clic(/^\s*PAQ\s*$/);
     expect(api.createAssignment).toHaveBeenCalledWith({ warehouse_id: PH.id, product_id: 'p-07302', presentacion: 1, papel: 'surtido_fijo', bin_code: 'BA053' });
-    expect(texto()).toContain('AVILA MAZAPAN 40 · PAQ en bodega BA053.');
+    // [UB.RF.21] El hecho NUEVO va primero: en celular el renglón se recorta por la derecha y lo
+    // que no puede perderse es el lugar, no el nombre (que ya está en «En la mano»).
+    expect(texto()).toContain('Guardado en bodega BA053 · AVILA MAZAPAN 40 · PAQ');
     await clic(/Deshacer/);
     expect(api.removeAssignment).toHaveBeenCalledWith('a-1BA053');
   });
@@ -169,12 +171,176 @@ describe('[UB.RF.11] Ubicar productos', () => {
     const { c, api, leer, clic, texto } = montar();
     await leer('07302');
     await clic(/Poner lugar/); // el primero: tienda
-    expect(c.rotuloCampo()).toBe('Ubicación de tienda para AVILA MAZAPAN 40');
+    // [UB.RF.21] El rótulo es corto a propósito: el producto lo dice el renglón «En la mano» de la
+    // barra de trabajo, y el nombre completo sigue en la ayuda, que es la descripción del campo.
+    expect(c.rotuloCampo()).toBe('Ubicación de tienda');
+    expect(c.enLaMano()?.que).toBe('AVILA MAZAPAN 40');
+    expect(c.ayudaCampo()).toContain('AVILA MAZAPAN 40');
     await leer('TA011');
     expect(api.createAssignment).not.toHaveBeenCalled();
     expect(texto()).toContain('¿va en PAQ o CJA?');
     await clic(/^\s*CJA\s*$/);
     expect(api.createAssignment).toHaveBeenCalledWith(expect.objectContaining({ presentacion: 2, papel: 'exhibicion_tienda', bin_code: 'TA011' }));
+  });
+
+  // ── [UB.RF.21] La barra de trabajo ──────────────────────────────────────────────────────────
+
+  /*
+   * Medido en prod el 2026-11-28, celular de 390×844 con el teclado arriba (358 px de alto útil):
+   * la confirmación caía 136 px POR DEBAJO del pliegue y el panel «no existe · Crear» 116 px. Acá no
+   * se puede medir el pliegue —no hay pantalla—, pero sí lo que lo causaba: que esas piezas vivieran
+   * FUERA del bloque pegado arriba. Si alguien las saca de ahí, estas pruebas se ponen rojas.
+   */
+
+  it('⭐ la confirmación y el «Deshacer» viven DENTRO de la barra pegada arriba, no abajo de la ficha', async () => {
+    const { fix, leer, clic } = montar();
+    const el = fix.nativeElement as HTMLElement;
+    await leer('07302');
+    await leer('BA053');
+    await clic(/^\s*PAQ\s*$/);
+    const barra = el.querySelector('.ub-trabajo');
+    const msg = el.querySelector('.ub-msg');
+    expect(barra).toBeTruthy();
+    expect(msg && barra?.contains(msg)).toBe(true);
+    const deshacer = Array.from(el.querySelectorAll('button')).find((b) => /Deshacer/.test(b.textContent ?? ''));
+    expect(deshacer && barra?.contains(deshacer)).toBe(true);
+  });
+
+  it('⭐ la pregunta que BLOQUEA («no existe», «¿PAQ o CJA?») también va dentro de la barra', async () => {
+    const { fix, leer } = montar();
+    const el = fix.nativeElement as HTMLElement;
+    await leer('07302');
+    await leer('BZ999'); // no está en el catálogo simulado: sale «no existe · Crear»
+    const barra = el.querySelector('.ub-trabajo');
+    const panel = el.querySelector('.ub-accion');
+    expect(panel?.textContent).toContain('no existe');
+    expect(panel && barra?.contains(panel)).toBe(true);
+  });
+
+  it('el renglón «En la mano» dice qué se tiene y lo suelta', async () => {
+    const { c, leer, texto, clic } = montar();
+    expect(c.enLaMano()).toBeNull();
+    await leer('07302');
+    expect(c.enLaMano()).toEqual(expect.objectContaining({ etiqueta: 'En la mano', que: 'AVILA MAZAPAN 40', aqui: false }));
+    expect(texto()).toContain('En la mano AVILA MAZAPAN 40');
+    await clic(/^\s*Soltar\s*$/);
+    expect(c.modo()).toBe('lista');
+    expect(c.enLaMano()).toBeNull();
+  });
+
+  it('con una ubicación de trabajo, «En la mano» es esa ubicación y cuenta lo que ya se puso', async () => {
+    const { c, leer } = montar();
+    await leer('BA053');
+    expect(c.enLaMano()).toEqual(expect.objectContaining({ etiqueta: 'Aquí', que: 'BA053', esCodigo: true, cuantos: 0, aqui: true }));
+    await leer('C07302'); // el código de barras de la caja: entra sin preguntar
+    expect(c.enLaMano()?.cuantos).toBe(1);
+  });
+
+  // ── [UB.RF.23] El campo escanea: pistola, cámara y tecleado ─────────────────────────────────
+
+  it('⭐ el campo es el de escaneo compartido, no un input pelado: hay cámara en cualquier teléfono', async () => {
+    const { fix, pausa } = montar();
+    await pausa();
+    const el = fix.nativeElement as HTMLElement;
+    expect(el.querySelector('app-product-scan-field')).toBeTruthy();
+    // El input viejo ya no existe: si alguien lo repone, vuelve el teléfono sin cámara.
+    expect(el.querySelector('#ub-in')).toBeNull();
+    expect(el.querySelector('button[aria-label="Escanear con la cámara"]')).toBeTruthy();
+  });
+
+  it('el disparo trae el código consigo (cámara y ráfaga de pistola no pasan por el ngModel)', async () => {
+    const { c, api, pausa } = montar();
+    await pausa();
+    c.leer('07302'); // como lo emite (buscar) del campo de escaneo
+    await pausa();
+    expect(api.products).toHaveBeenCalledWith(PH.id, expect.objectContaining({ q: '07302' }));
+    expect(c.modo()).toBe('producto');
+  });
+
+  /*
+   * ⛔ Control de una regresión que casi entra: el componente de escaneo se niega a disparar
+   * mientras su entrada «ocupado» esté en true. Si se le pasara, una ráfaga perdería las lecturas
+   * que caen mientras se guarda la anterior. Acá se comprueba que la FILA las conserva.
+   */
+  it('⭐ una lectura que cae MIENTRAS se guarda no se pierde: entra a la fila y se procesa después', async () => {
+    const { c, api, pausa } = montar();
+    await pausa();
+    c.ocupado.set(true);          // como si estuviera guardando
+    c.leer('07302');              // disparo durante el guardado
+    expect(api.products).not.toHaveBeenCalledWith(PH.id, expect.objectContaining({ q: '07302' }));
+    c.ocupado.set(false);
+    await (c as unknown as { procesarCola(): Promise<void> }).procesarCola();
+    await pausa();
+    expect(api.products).toHaveBeenCalledWith(PH.id, expect.objectContaining({ q: '07302' }));
+  });
+
+  it('si la cámara no abre, el motivo se ve en la barra en vez de quedarse mudo', async () => {
+    const { c, texto, pausa } = montar();
+    await pausa();
+    c.avisoCamara('No se pudo abrir la cámara. Revisa los permisos (requiere HTTPS).');
+    await pausa();
+    expect(texto()).toContain('No se pudo abrir la cámara');
+  });
+
+  // ── [UB.RF.24] Un refresco por ráfaga, no uno por producto ──────────────────────────────────
+
+  it('⭐ guardar NO vuelve a pedir la lista: la tarjeta sale sola y el refresco espera a que se pare', async () => {
+    const { c, api, leer, clic, pausa } = montar();
+    await pausa();
+    expect(c.filas().some((f) => f.product_id === 'p-07302')).toBe(true);
+    const antes = api.products.mock.calls.length;
+    await leer('07302');
+    await leer('BA053');
+    await clic(/^\s*PAQ\s*$/);
+    // La tarjeta se fue en el acto…
+    expect(c.filas().some((f) => f.product_id === 'p-07302')).toBe(false);
+    // …y el guardado no gastó un viaje más que el de abrir el producto.
+    expect(api.products.mock.calls.length).toBe(antes + 1);
+  });
+
+  it('control: al parar de escanear SÍ se vuelve a pedir la lista (si no, las cifras quedarían viejas)', async () => {
+    const { api, leer, clic, pausa } = montar();
+    await pausa();
+    await leer('07302');
+    await leer('BA053');
+    await clic(/^\s*PAQ\s*$/);
+    const antes = api.products.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 1700)); // el silencio que destraba el refresco
+    await pausa();
+    expect(api.products.mock.calls.length).toBeGreaterThan(antes);
+  }, 10000);
+
+  // ── [UB.RF.22] Todo tienda / todo bodega ────────────────────────────────────────────────────
+
+  it('⭐ con «Todo bodega» fijo, un código de TIENDA no se guarda en silencio: lo dice y no llama al servidor', async () => {
+    const { c, api, leer, texto } = montar();
+    c.pickLado('surtido_fijo');
+    expect(c.rotuloCampo()).toBe('Producto o ubicación');
+    await leer('07302');
+    expect(c.rotuloCampo()).toBe('Ubicación de bodega');
+    await leer('TA011');
+    expect(api.createAssignment).not.toHaveBeenCalled();
+    expect(texto()).toContain('TA011 es de tienda y estás poniendo BODEGA');
+  });
+
+  /* El control negativo de la de arriba: sin lado fijo, ESE MISMO código sí entra. */
+  it('control: con «Como el código» (lo de siempre), el mismo TA011 sí asigna', async () => {
+    const { c, api, leer, clic } = montar();
+    expect(c.lado()).toBe('auto');
+    await leer('07302');
+    await leer('TA011');
+    await clic(/^\s*PAQ\s*$/);
+    expect(api.createAssignment).toHaveBeenCalledWith(expect.objectContaining({ papel: 'exhibicion_tienda', bin_code: 'TA011' }));
+  });
+
+  it('el lado fijo NO se pierde al cambiar de producto: es de la jornada, no del producto', async () => {
+    const { c, leer, clic } = montar();
+    c.pickLado('exhibicion_tienda');
+    await leer('07302');
+    await clic(/^\s*Soltar\s*$/);
+    expect(c.lado()).toBe('exhibicion_tienda');
+    await leer('07302');
+    expect(c.rotuloCampo()).toBe('Ubicación de tienda');
   });
 
   // ── [UB.RF.13] Paquete O caja ───────────────────────────────────────────────────────────────
