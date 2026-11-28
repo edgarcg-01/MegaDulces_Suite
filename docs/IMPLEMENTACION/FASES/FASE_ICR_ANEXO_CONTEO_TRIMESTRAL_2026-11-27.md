@@ -343,6 +343,60 @@ lunes** es el origen: la captura asume el modelo de dos frentes, así que lo que
 —los pasillos que faltan y las otras sucursales— **vuelve a nacer con el mismo orden**. La captura
 tiene que preguntar cómo es el pasillo: *dos frentes enfrentados* o *una sola fila seguida*.
 
+#### 3.2e ⭐⭐ La simulación de las DOS pantallas (2026-11-28) — nivel A, pantalla viva
+
+Pedido de Edgar: *«podemos simular dos pantallas a la vez, la del supervisor y la del contador»*.
+
+**Cómo se montó.** Frontend local (`nx serve view`) contra la API de **producción**, con el proxy
+que corta toda escritura salvo el módulo de inventario físico (excepción autorizada por Edgar el
+2026-11-27). Dos **contextos de navegador aislados** —sesiones independientes de verdad, no dos
+pestañas compartiendo `localStorage`—: una en `/almacen/inventory/sessions` (supervisor) y otra en
+`/almacen/inventory/count` (contador). Folio **`INV-2026-00011`**, cíclico de 6 artículos, Padre
+Hidalgo, abierto como prueba el 27-nov.
+
+⛔ Se corrió sobre **Padre Hidalgo y no sobre Yurécuaro**, porque Yurécuaro no tiene folio y porque
+—§3.2c— su selector de rack vendría vacío. Lo que se prueba acá es **el mecanismo**, no la
+sucursal.
+
+##### Lo que FUNCIONA, probado
+
+| | Qué se probó | Resultado |
+|---|---|---|
+| 1 | **Las dos pantallas se hablan** | el contador registra y el supervisor pasa de `1/6` a `2/6` y «hace 0 min» |
+| 2 | **El contador puede decir en qué rack está** | el selector «¿En qué rack estás?» existe y funciona |
+| 3 | ⭐⭐ **La regla madre de §4.1 está construida y es correcta** | ver abajo |
+| 4 | **La bitácora guarda el rack** | las tres capturas quedaron con su rack, cantidad, unidad, factor y hora |
+| 5 | **El conteo es ciego** | en ningún momento apareció el teórico |
+
+⭐⭐ **El punto 3 es el hallazgo bueno del día.** Se capturó el mismo producto tres veces:
+
+| # | Cantidad | Rack | Qué hizo el servidor |
+|---|---:|---|---|
+| 1 | 1212 | P-01 | lo guardó |
+| 2 | 12 | P-01 — **el mismo** | **pisó**: corrección, 1212 → 12 |
+| 3 | 5 | P-02 — **otro** | **sumó**: 12 + 5 = **17** |
+
+`count_1 = 17.000`, medido en base. Es exactamente la regla que se acordó —*mismo rack corrige,
+otro rack suma, porque el producto está en los dos lados*— y **ya está funcionando en producción**.
+Esto corrige lo que decía **F35** («el mismo producto en dos racks se pierde»): no se pierde.
+
+##### Lo que NO funciona
+
+| # | Qué pasó | Por qué importa el martes |
+|---|---|---|
+| **S1** | ⛔ **El aviso que pidió Edgar no existe.** Al contar el mismo producto en otro rack **no apareció una sola palabra**. Sumó bien, pero en silencio | Era la protección central de §4.3: *«avisar, no negar»*. Hoy nadie se entera de que ese producto ya estaba en otro rack, ni de que su número se sumó al de otra persona |
+| **S2** | ⚠️ **El chip del rack se trunca a «P-»** | El contador **no puede verificar** en qué rack el sistema cree que está, que es justo lo que Edgar pidió mostrar |
+| **S3** | ⚠️ **«Últimos conteos» muestra los tres envíos** (1212, 12, 5) **los tres rotulados «1er conteo»**, sin decir cuál quedó ni que se sumaron. El valor vigente —17— **no aparece en ningún lado** | Es un historial de ENVÍOS que se lee como el estado. Quien revise su trabajo ve tres números distintos del mismo producto y ninguna marca de cuál vale |
+| **S4** | ⚠️ **1212 unidades se aceptaron sin un solo aviso** | El umbral del folio es 0.00. Es `[ICR.M7]` visto en vivo: con cero, un dedazo de tres dígitos entra como si nada |
+| **S5** | ⚠️ El supervisor muestra **«Discrepancias 0» y «Valor en riesgo $0»** sin haber calculado nada | Un cero que no se midió se lee como «todo bien» (regla 11) |
+| **S6** | ⚠️ El panel **«En vivo» quedó en «Esperando conteos…»** y no mostró la captura | ⛔ **NO MEDIDO contra prod**: puede ser el websocket a través del proxy local. Hay que volver a verlo sin proxy |
+
+##### Lo que queda sucio, declarado
+
+El folio de prueba `INV-2026-00011` quedó con el **SKU 70001 (LA ROSA MAZAPAN /30) en 17 unidades**,
+que es un número de simulación, no un conteo. Es un folio de prueba de la propia sesión —no de la
+operación— y hay que **cancelarlo antes del martes** para que no se confunda con uno real.
+
 ### 3.3 Los hallazgos nuevos
 
 Van al doc del módulo como **F31–F35**; acá el resumen de por qué importan para el martes.
@@ -763,3 +817,4 @@ con doble conteo ciego, **~810**.
 | 2026-11-27 | Edgar pide buscar más patrones de error. Se agregan **E1–E7** (§5.1) y, antes, los **cuatro riesgos descartados con medición** (§5.0): el catálogo duplicado no toca a Yurécuaro, el ODS no está atrasado, no hay carrera entre capturas y el cero sí es capturable. El más grave de los nuevos: **el umbral de recuento nace en cero**, o sea que la red de seguridad está apagada salvo que se encienda al abrir el folio. Se agrega la **lista de verificación del lunes** (§6b). |
 | 2026-11-28 | **Yurécuaro ya tiene catálogo.** Claudia Martínez (supervisor) dio de alta **286 ubicaciones en 47 racks y 5 pasillos** entre las 09:27 y las 10:35, con orden de recorrido completo: el reparto por rack **se puede usar el martes** y cae el prerrequisito que §6 daba por abierto. Lo que aparece al medirlo: las 286 son **zona `T`, piso de venta — cero de bodega** (F29 otra vez, idéntico a PH); **46 son cabeceras** y los pasillos D y E son casi puras cabeceras; y la asignación producto↔rack va en **184 vivas, el 8.8 % de los 2,016 artículos**, toda en el pasillo A. Se recomienda **parar esa captura** (§3.2b): el conteo produce la asignación, y precargarla puede romper el conteo a ciegas. Del padrón: de las **8 cuentas activas de la sucursal ninguna puede contar**, las 17 del padrón de la foto están **inactivas con rol `sin_acceso`**, y la única habilitada es Claudia — la misma que capturó, o sea que contaría y se firmaría sola (§6c). |
 | 2026-11-28 | **La simulación del martes se detuvo en el primer paso, y ahí estaba el bloqueo.** **E10**: la cola de racks siembra desde `commercial.warehouse_aisles` —**4 filas en toda la base**, todas de Padre Hidalgo, de junio— y el catálogo que cargó Claudia vive en `warehouse_bins`. **El martes la cola arrancaría con cero racks**: una sola bolsa para todos, que es el conteo duplicado que el protocolo existe para impedir. La causa son **dos pantallas para el mismo catálogo** (`/almacen/ubicaciones` escribe una, `/comercial/inventory/aisles` la otra) y ninguna avisa cuál mira el conteo. El arreglo propuesto —que la cola lea el catálogo vivo, con el rack identificado por su bin de nivel más bajo— toca **cuatro lugares** del servicio y la migración `20261127181143`, que **no está aplicada** (§3.2c). Y **3.2d**: el orden de recorrido asume dos frentes enfrentados (`[UB.RF.18]`) y los racks se pegaron seguidos — **37 de 42 entregas de «siguiente rack» mandan a un anaquel no contiguo (88 %)** y el recorrido camina **1.88×**. Lo que hay que arreglar antes del lunes es la captura, o lo que se cargue vuelve a nacer con el mismo orden. |
+| 2026-11-28 | **Simulación de las dos pantallas, en vivo** (§3.2e). Dos contextos de navegador aislados —supervisor y contador, sesiones separadas— contra la API de producción. **Se hablan**: el contador registra y el supervisor pasa de `1/6` a `2/6`. ⭐⭐ Y el hallazgo bueno: **la regla madre de §4.1 ya está construida y es correcta** — el mismo producto capturado en el mismo rack **pisa** (1212 → 12) y en otro rack **suma** (12 + 5 = **17**, medido en base). Eso corrige **F35**: el producto en dos racks no se pierde. Lo que falta: ⛔ **el aviso de «ya se contó en otro rack» NO existe** —sumó en silencio, y era la protección central de §4.3—; el **chip del rack se trunca a «P-»**, así que el contador no puede verificar dónde está; «Últimos conteos» muestra los tres envíos como «1er conteo» sin decir cuál quedó, y el valor vigente (17) no aparece; **1212 unidades entraron sin un aviso** (el umbral en cero, `[ICR.M7]` en vivo); y el supervisor publica «Discrepancias 0 · Valor en riesgo $0» sin haber calculado nada. ⚠️ El folio de prueba `INV-2026-00011` quedó con el SKU 70001 en 17 unidades: **cancelarlo antes del martes**. |
