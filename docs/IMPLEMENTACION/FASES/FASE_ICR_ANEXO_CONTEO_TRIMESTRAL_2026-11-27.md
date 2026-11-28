@@ -397,6 +397,91 @@ El folio de prueba `INV-2026-00011` quedó con el **SKU 70001 (LA ROSA MAZAPAN /
 que es un número de simulación, no un conteo. Es un folio de prueba de la propia sesión —no de la
 operación— y hay que **cancelarlo antes del martes** para que no se confunda con uno real.
 
+#### 3.2f ⭐⭐ `[ICR.M12]` El rediseño de la pantalla del contador
+
+> *«Estoy viendo demasiados errores de diseño en interfaz. No dice el producto, toma pasillos
+> inventados y no los de ubicaciones, no existe el botón para decir qué unidad de medida es,
+> debemos considerar que el teclado va a salir y debemos ser específicos con qué debe ver el
+> usuario.»* — Edgar, 2026-11-28
+
+Los cuatro señalamientos se midieron en la pantalla viva. **Tres son ciertos, uno es más grave de
+lo que parecía y uno resultó ser otra cosa.**
+
+##### Lo medido, antes de tocar nada
+
+| # | Señalamiento | Qué se midió | Veredicto |
+|---|---|---|---|
+| 1 | **No dice el producto** | El nombre aparece **sólo después de resolver el código** (Enter, o el Enter que manda el escáner). Mientras se teclea a mano la pantalla está muda — y **202 de 2,016 artículos de Yurécuaro (10 %) no tienen código de barras**, o sea que se teclean | ⚠️ **Cierto a medias**, y empeora: una vez resuelto, el nombre quedaba **fuera de la vista** al enfocar la cantidad |
+| 2 | **Pasillos inventados, no los de ubicaciones** | Es **E10** (§3.2c), confirmado contra la API: el selector sirve `warehouse_aisles` — 4 filas de Padre Hidalgo de junio— y para Yurécuaro devuelve `[]` | ⛔ **Cierto, y es el bloqueo del martes** |
+| 3 | **No hay botón de unidad** | El selector existe, **pero sólo cuando el producto declara más de una unidad**. Medido en Yurécuaro: **1,420 de 2,016 (70.5 %) tienen una sola** y ven un texto fijo que no se puede cambiar; 393 (19.5 %) ven el selector; 202 (10 %) no tienen ninguna. **345 de esos productos tienen caja** | ⛔ **Cierto en 7 de cada 10 casos** |
+| 4 | **El teclado va a salir** | Con el teclado abierto quedan **~420 px**. El campo de código empezaba en **y=476**, la cantidad en y=569 y el botón de registrar en **y=642** | ⛔ **Cierto, y era lo peor: CERO píxeles de trabajo visibles** |
+
+⭐ Y una corrección a lo que esta sesión había reportado antes: **el aviso de «ya se contó en otro
+rack» no hay que construirlo — ya está construido y se tira en el camino.** El servidor devuelve
+`capture_mode` (`first` / `correction` / `added`), `other_captures` (con el rack y el nombre de
+quién contó), `previous_own_qty` y `scanned_unit`. La interfaz del frontend —
+`InventoryCountResult`— declara **8 campos de los ~20 que llegan**, así que para TypeScript esos
+datos no existen y **nadie los usa: 0 menciones en el componente**. Es el patrón de siempre: el
+defecto vive en la frontera entre las dos piezas, no dentro de ninguna.
+
+##### Las cinco preguntas, contestadas antes de tocar la plantilla
+
+| | Pregunta | Respuesta |
+|---|---|---|
+| 1 | **¿Qué ve y en qué orden?** | La persona está **de pie, con un producto en la mano y el teclado abierto**. En ese momento sólo importan cuatro cosas, en este orden: **dónde estoy parada** (el rack) · **qué tengo en la mano** (el producto) · **en qué unidad y cuánto** · **confirmar**. Nada más se gana su lugar |
+| 2 | **¿Qué NO ve?** | El título y el subtítulo —son una instrucción que se lee una vez, antes de empezar, y pagan 170 px—; el progreso del folio completo, que es del supervisor; y «Terminar» no comparte fila con lo que se toca cien veces por hora |
+| 3 | **¿Qué accesibilidad?** | Todo arriba del teclado, no debajo. «Terminar» con área táctil de 44 px (Fitts en puntero grueso). El rack **pegado**: un rack que se ve sólo cuando no estás capturando no evita ninguna confusión |
+| 4 | **¿Ligada a otro proceso?** | Sí: la cola de racks (tomar/cerrar) y el tablero del supervisor, que ve el avance en vivo |
+| 5 | **¿Le toca a esta pantalla?** | El avance del folio entero es del supervisor. Acá va **«llevas N»**, que es lo de la persona |
+
+##### Lo que se cambió, y lo que midió cada cambio
+
+El instrumento mide **quién pinta el píxel** (`elementFromPoint`), no la posición: la primera
+versión usaba `getBoundingClientRect` y dio «visible» para piezas que la captura mostraba
+tapadas. Viewport de **390 × 420 px** — un celular con el teclado abierto.
+
+| # | Cambio | Por qué |
+|---|---|---|
+| 1 | **El encabezado se va mientras se cuenta** | título y subtítulo son una instrucción que se lee una vez; pagaban 170 px. El campo de código pasó de **y=476 a y=338** |
+| 2 | **Fase y progreso se funden**, con la barra en 3 px | dos bloques pagaban ~140 px arriba del trabajo |
+| 3 | **Zona pegada: el rack Y el producto** | las dos únicas cosas que no pueden perderse mientras se teclea. El rack se iba 135 px fuera al enfocar la cantidad |
+| 4 | **El avance sale de lo pegado** | «llevas N» se mira al levantar la vista; adentro, la barra crecía a 150 px y tapaba la unidad |
+| 5 | **Cantidad y unidad, en una fila** | son un dato solo: «12 PAQ» es una frase; separadas por 56 px, la unidad caía detrás de la barra — y desplazar **no lo arreglaba**, la página ya está al final del scroll |
+| 6 | **`--ic-pegado` se mide en runtime** (`ResizeObserver`) | la barra mide distinto con producto o sin él, y con selector de rack o sin él: cualquier constante falla en algún estado |
+| 7 | **«Terminar» a icono de 44 px, apartado** | es lo único irreversible; no comparte fila con lo que se toca cien veces por hora |
+| 8 | **El hueco de racks se declara** | un selector que no se pinta se lee como «no hace falta elegir rack» |
+| 9 | ⛔ **El selector de rack: `display: flex`, no `block`** | la clase cae sobre el mismo elemento que PrimeNG marca `.p-select`; con `block` el rótulo, la «×» y el chevron **se apilan** y se leía «P-». **Esta regla venía de antes de `[ICR.M12]`** — era el «chip truncado» que vio Edgar |
+| 10 | **La etiqueta del rack es el CÓDIGO** (`TA011`), no código + nombre | es lo que está rotulado en el anaquel, y es contra lo que la persona compara |
+
+##### El resultado, medido
+
+| Pieza | Antes | Después |
+|---|---|---|
+| Rack | fuera | **se ve** |
+| Producto | fuera | **se ve** |
+| Unidad | fuera | **se ve** |
+| Cantidad | fuera | **se ve** |
+| Registrar | fuera (222 px por debajo) | **se ve** |
+
+**De 0 de 5 a 5 de 5**, con el teclado abierto. Compuertas: `check:pantalla -- comercial` da
+**0 NUEVAS**; `check:cascada` dice que **ningún archivo de este árbol creció** (lo rojo ya venía
+en `origin/main`).
+
+⚠️ **Lo que NO se probó:** un escáner físico, un celular real y el teclado real del sistema
+operativo — el viewport de 420 px es una **simulación** de lo que el teclado deja. Va en la hoja
+del lunes (§6b).
+
+##### Lo que queda pendiente de este frente
+
+1. ⛔ **Conectar los campos que el servidor ya manda** (`capture_mode`, `other_captures`,
+   `previous_own_qty`): es **el aviso que pidió Edgar** y sólo falta declararlos en
+   `InventoryCountResult` y pintarlos.
+2. ⛔ **La unidad en el 70.5 % de los casos.** No se puede ofrecer «cajas» donde el catálogo no la
+   declara sin inventar el factor —y el del ERP coincide con el del catálogo en 21 de 511 (4.1 %)—.
+   La salida honesta es **preguntarle a quien tiene la caja en la mano** cuántas piezas trae, y
+   mostrar la multiplicación con el factor suelto. Es trabajo de pantalla **y** de backend.
+3. **E10**, que es backend y necesita desplegarse.
+
 ### 3.3 Los hallazgos nuevos
 
 Van al doc del módulo como **F31–F35**; acá el resumen de por qué importan para el martes.

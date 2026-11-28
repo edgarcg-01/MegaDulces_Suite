@@ -76,15 +76,26 @@ interface FeedEntry {
   template: `
     <div class="surf-page in ic-page" [class.is-counting]="sessionActive()">
       <p-toast position="top-center"></p-toast>
-      @if (!sessionActive()) {
-      }
+      <!--
+        [ICR.M12] El encabezado SE VA mientras se cuenta, y esto no es cosmetica.
 
-      <header class="surf-page-head">
-        <div class="surf-page-head-text">
-          <h1>Conteo de inventario</h1>
-          <p class="surf-page-sub">Escanea el código y registra la cantidad física. No verás el teórico.</p>
-        </div>
-      </header>
+        Medido el 2026-11-28 en la pantalla viva, celular de 390px con el TECLADO ABIERTO
+        (quedan ~420px de alto): el campo de codigo empezaba en y=476, la cantidad en y=569
+        y el boton de registrar en y=642. O sea CERO pixeles de trabajo visibles: la persona
+        veia el titulo, el subtitulo, las migas y la barra de progreso, y el trabajo empezaba
+        56px DEBAJO de donde terminaba la pantalla.
+
+        El titulo y el subtitulo son una instruccion que se lee UNA vez, antes de empezar.
+        Mientras se cuenta no deciden nada y pagan 170px que el trabajo necesita.
+      -->
+      @if (!sessionActive()) {
+        <header class="surf-page-head">
+          <div class="surf-page-head-text">
+            <h1>Conteo de inventario</h1>
+            <p class="surf-page-sub">Escanea el código y registra la cantidad física. No verás el teórico.</p>
+          </div>
+        </header>
+      }
 
       @if (!folios().length) {
         <div class="ic-empty">
@@ -227,41 +238,93 @@ interface FeedEntry {
 
         @if (sessionActive()) {
           <!--
-            [ICR.M3] DÓNDE ESTÁ PARADA LA PERSONA, en la barra que ya existía.
-            Decía «Conteo en curso · Fase 1»: que el conteo está en curso ya lo dicen la
-            pantalla entera y el botón Terminar, así que ese texto paga el lugar del rack.
-            ⛔ El rack es el LUGAR FÍSICO desde donde se cuenta, no el que el catálogo le
-            asigna al producto. Se elige una vez y se queda.
-            ⚠️ Sin racks dados de alta —Yurécuaro al 2026-11-27 tiene cero— el selector no se
-            pinta y se cuenta igual: todo cae en el montón «sin rack».
+            [ICR.M12] EL AVANCE va FUERA de lo pegado, a proposito.
+
+            «Llevas N» no se consulta mientras se teclea: se mira al levantar la vista. Si
+            viaja pegado arriba, roba 24px a lo que SI se mira, que es el producto. Medido el
+            2026-11-28: con el progreso adentro, la barra pegada crecia a ~150px y tapaba la
+            unidad y la mitad del campo de cantidad — y la captura de pantalla lo desmintio
+            despues de que el rect dijera que «se veian».
           -->
-          <div class="ic-phase-banner">
-            <span><i class="pi pi-stopwatch"></i> Fase {{ currentPass() }}</span>
-            @if (opcionesDeRack().length) {
-              <p-select
-                [options]="opcionesDeRack()"
-                [(ngModel)]="rackElegido"
-                optionLabel="etiqueta"
-                optionValue="id"
-                placeholder="¿En qué rack estás?"
-                class="ic-rack-select"
-                appendTo="body"
-                [showClear]="true"
-                ariaLabel="Rack en el que estás contando"
-              ></p-select>
-            }
-            <button pButton severity="success" size="small" [loading]="finishing()" (click)="finishCount()"><span class="p-button-icon p-button-icon-left pi pi-flag-fill" aria-hidden="true"></span><span class="p-button-label">Terminar</span></button>
+          <div class="ic-avance">
+            <div class="ic-avance-barra"><div class="ic-avance-fill" [style.width.%]="pct()"></div></div>
+            <p class="ic-avance-meta">
+              <!-- [ICR.M12] La fase baja acá: ocupaba lugar en la fila pegada y el rack lo necesita. -->
+              <span class="ic-fase"><i class="pi pi-stopwatch" aria-hidden="true"></i> Fase {{ currentPass() }}</span>
+              <span aria-hidden="true">·</span>
+              <span>llevas <b>{{ progress()?.mine ?? 0 }}</b></span>
+              <span aria-hidden="true">·</span>
+              <span>el folio <b>{{ progress()?.counted ?? 0 }}</b>/<b>{{ progress()?.total ?? 0 }}</b></span>
+            </p>
           </div>
-          <!-- Progreso ciego -->
-          <div class="ic-progress">
-            <div class="ic-progress-bar">
-              <div class="ic-progress-fill" [style.width.%]="pct()"></div>
+
+          <!--
+            [ICR.M12] LA ZONA PEGADA: las dos unicas cosas que no pueden perderse mientras se
+            teclea con el teclado abierto — DONDE estoy parada (el rack) y QUE tengo en la
+            mano (el producto). Todo lo demas se desplaza.
+
+            ⛔ El rack es el LUGAR FISICO desde donde se cuenta, no el que el catalogo le
+            asigna al producto. Se elige una vez y se queda.
+            ⚠️ Sin racks dados de alta el selector no se pinta: el hueco se declara abajo.
+          -->
+          <div class="ic-barra">
+            <div class="ic-barra-fila">
+              @if (opcionesDeRack().length) {
+                <p-select
+                  [options]="opcionesDeRack()"
+                  [(ngModel)]="rackElegido"
+                  optionLabel="etiqueta"
+                  optionValue="id"
+                  placeholder="¿Qué rack?"
+                  [filter]="opcionesDeRack().length > 8"
+                  filterPlaceholder="Buscar rack"
+                  class="ic-rack-select"
+                  appendTo="body"
+                  [showClear]="true"
+                  ariaLabel="Rack en el que estás contando"
+                ></p-select>
+              } @else {
+                <!--
+                  [ICR.M12] El hueco se DECLARA (regla 11). Un selector que no se pinta se lee
+                  como «no hace falta elegir rack», y lo que pasa es que la sucursal no tiene
+                  ninguno dado de alta: todo cae en el monton «sin rack».
+                -->
+                <span class="ic-sin-racks"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Sin racks dados de alta · todo cae en «sin rack»</span>
+              }
+              <!--
+                «Terminar» cierra la jornada y es lo unico irreversible de esta pantalla.
+                Con el pulgar sobre el teclado no puede compartir fila con lo que se toca
+                cien veces por hora, asi que queda al extremo y solo con su icono + rotulo
+                accesible (Von Restorff al reves: lo peligroso no se destaca, se aparta).
+              -->
+              <button pButton severity="success" size="small" class="ic-terminar" [loading]="finishing()" (click)="finishCount()" aria-label="Terminar la jornada de conteo"><span class="p-button-icon pi pi-flag-fill" aria-hidden="true"></span></button>
             </div>
-            <div class="ic-progress-meta">
-              <span><b>{{ progress()?.counted ?? 0 }}</b> de <b>{{ progress()?.total ?? 0 }}</b> contados</span>
-              <span class="ic-remaining"><b>{{ progress()?.remaining ?? 0 }}</b> restantes</span>
-              <span class="ic-mine">tú: <b>{{ progress()?.mine ?? 0 }}</b></span>
-            </div>
+            <!--
+              [ICR.M12] QUE ESTOY CONTANDO, pegado junto a DONDE ESTOY.
+
+              Estaba abajo, dentro de la tarjeta de captura, y al enfocar la cantidad con el
+              teclado abierto el navegador lo desplazaba fuera de la vista: la persona tecleaba
+              un numero sin el nombre del producto a la vista. Son las dos unicas cosas que no
+              pueden perderse mientras se teclea — donde estoy parada y que tengo en la mano —,
+              asi que viajan juntas y no se van con el desplazamiento.
+            -->
+            @if (resolving()) {
+              <div class="ic-prod ic-prod-loading"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando producto…</div>
+            } @else if (resolved()) {
+              <div class="ic-prod ic-prod-ok" aria-live="polite">
+                <i class="pi pi-check-circle" aria-hidden="true"></i>
+                <div class="ic-prod-info">
+                  <span class="ic-prod-name">{{ resolved()?.product_name }}</span>
+                  <span class="ic-prod-meta">{{ resolved()?.sku }}@if (resolved()?.brand_name) { · {{ resolved()?.brand_name }} }@if (resolved()?.location) { · ubic. {{ resolved()?.location }} }</span>
+                </div>
+              </div>
+            } @else if (notFound()) {
+              @if (!offline.online()) {
+                <div class="ic-prod ic-prod-warn"><i class="pi pi-cloud" aria-hidden="true"></i> Sin conexión — se registra y se identifica al subir.</div>
+              } @else {
+                <div class="ic-prod ic-prod-bad"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Código no reconocido en el catálogo</div>
+              }
+            }
           </div>
 
           <div class="ic-work">
@@ -298,24 +361,7 @@ interface FeedEntry {
               </div>
             }
 
-            <!-- Producto reconocido -->
-            @if (resolving()) {
-              <div class="ic-prod ic-prod-loading"><i class="pi pi-spin pi-spinner"></i> Buscando producto…</div>
-            } @else if (resolved()) {
-              <div class="ic-prod ic-prod-ok">
-                <i class="pi pi-check-circle"></i>
-                <div class="ic-prod-info">
-                  <span class="ic-prod-name">{{ resolved()?.product_name }}</span>
-                  <span class="ic-prod-meta">{{ resolved()?.sku }}@if (resolved()?.brand_name) { · {{ resolved()?.brand_name }} }@if (resolved()?.category_name) { · {{ resolved()?.category_name }} }@if (resolved()?.location) { · ubic. {{ resolved()?.location }} }</span>
-                </div>
-              </div>
-            } @else if (notFound()) {
-              @if (!offline.online()) {
-                <div class="ic-prod ic-prod-warn"><i class="pi pi-cloud"></i> Sin conexión — se registra y se identifica al subir.</div>
-              } @else {
-                <div class="ic-prod ic-prod-bad"><i class="pi pi-exclamation-triangle"></i> Código no reconocido en el catálogo</div>
-              }
-            }
+            <!-- [ICR.M12] El producto reconocido se MOVIÓ a la zona pegada, junto al rack. -->
 
             <!--
               [IC.F24] EN QUE UNIDAD se cuenta, antes de teclear el numero.
@@ -326,42 +372,62 @@ interface FeedEntry {
               El valor por defecto es el del codigo que viene con el SKU (is_primary, que son
               todos kepler_base con factor 1). El selector solo aparece cuando hay mas de una.
             -->
-            @if (resolved()) {
-              @if (opcionesDeUnidad().length > 1) {
-                <label class="ic-label" for="ic-unidad">Unidad</label>
-                <p-select
-                  inputId="ic-unidad"
-                  [options]="opcionesDeUnidad()"
-                  [(ngModel)]="unidad"
-                  optionLabel="etiqueta"
-                  optionValue="unit"
-                  class="ic-unidad"
-                ></p-select>
-              } @else if (unidad()) {
-                <p class="ic-unidad-fija">Se cuenta en <strong>{{ unidad() }}</strong>.</p>
-              } @else {
-                <p class="ic-unidad-fija ic-unidad-falta">
-                  <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-                  Este producto no tiene unidad en el catálogo. Cuenta como venga y avisa al supervisor.
-                </p>
-              }
-            }
+            <!--
+              [ICR.M12] CUANTO y DE QUE son UN SOLO dato, asi que van en una sola fila.
 
+              Estaban en dos bloques separados por 56px, y con el teclado abierto esa franja
+              caia justo detras de la barra pegada: la unidad no se veia mientras se tecleaba
+              el numero. Medido el 2026-11-28, y el desplazamiento NO lo arreglaba — la pagina
+              ya esta al final del scroll y no queda recorrido que dar.
+              Juntas tambien se leen mejor: «12 PAQ» es una frase, «12» y «PAQ» a 56px no.
+            -->
             <label class="ic-label" for="ic-qty">Cantidad física</label>
-            <p-inputnumber
-              #qtyInput
-              appCantidadFisica
-              inputId="ic-qty"
-              [(ngModel)]="qty"
-              [min]="0"
-              [showButtons]="true"
-              buttonLayout="horizontal"
-              incrementButtonIcon="pi pi-plus"
-              decrementButtonIcon="pi pi-minus"
-              inputStyleClass="ic-input ic-input-qty"
-              (onKeyDown)="onQtyKey($event)"
-              placeholder="0"
-            ></p-inputnumber>
+            <div class="ic-cantidad-fila">
+              <p-inputnumber
+                #qtyInput
+                appCantidadFisica
+                inputId="ic-qty"
+                [(ngModel)]="qty"
+                [min]="0"
+                [showButtons]="true"
+                buttonLayout="horizontal"
+                incrementButtonIcon="pi pi-plus"
+                decrementButtonIcon="pi pi-minus"
+                inputStyleClass="ic-input ic-input-qty"
+                (onKeyDown)="onQtyKey($event)"
+                placeholder="0"
+              ></p-inputnumber>
+              @if (resolved()) {
+                @if (opcionesDeUnidad().length > 1) {
+                  <p-select
+                    inputId="ic-unidad"
+                    [options]="opcionesDeUnidad()"
+                    [(ngModel)]="unidad"
+                    optionLabel="etiqueta"
+                    optionValue="unit"
+                    class="ic-unidad"
+                    ariaLabel="Unidad en la que estás contando"
+                  ></p-select>
+                } @else if (unidad()) {
+                  <!--
+                    ⛔ Medido el 2026-11-28 en Yurecuaro: 1,420 de 2,016 articulos (70.5 %)
+                    declaran UNA sola unidad, asi que esto es lo que ve la persona en 7 de cada
+                    10 escaneos — y 345 de esos productos tienen caja. No se puede ofrecer
+                    «cajas» donde el catalogo no la declara sin inventar el factor (el del ERP
+                    coincide con el del catalogo en 21 de 511, 4.1 %). Queda como DEUDA con
+                    nombre en el anexo 3.2f: preguntarle a quien tiene la caja en la mano.
+                  -->
+                  <span class="ic-unidad-chip" [attr.aria-label]="'Se cuenta en ' + unidad()">{{ unidad() }}</span>
+                } @else {
+                  <span class="ic-unidad-chip ic-unidad-falta" aria-label="Este producto no tiene unidad declarada en el catálogo">
+                    <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> sin unidad
+                  </span>
+                }
+              }
+            </div>
+            @if (resolved() && !unidad()) {
+              <p class="ic-unidad-aviso">Este producto no tiene unidad en el catálogo. Cuenta como venga y avisa al supervisor.</p>
+            }
 
             <!--
               [ICR.M6] LA CUENTA, ANTES DE ACEPTAR.
@@ -458,8 +524,67 @@ interface FeedEntry {
     :host ::ng-deep .ic-start-btn { padding: .9rem 2rem; font-size: 1.05rem; min-height: 48px; }
 
     /* Banner "conteo en curso" */
-    .ic-phase-banner { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem .5rem .5rem .9rem; margin-bottom: 1rem; border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--action, #f05a28) 12%, transparent); color: var(--text-main, #09090B); font-weight: 600; }
-    .ic-phase-banner i { margin-right: .35rem; color: var(--action, #f05a28); }
+    /*
+      [ICR.M12] La barra unica: fase + rack + «Terminar», y debajo el progreso en 3px.
+      Reemplaza a .ic-phase-banner + .ic-progress, que juntos pagaban ~140px arriba del
+      trabajo. Medido con el teclado abierto (~420px de alto), ese precio dejaba el boton
+      de registrar fuera de la pantalla.
+    */
+    /*
+      ⭐ PEGADA ARRIBA (Edgar, 2026-11-27: «debemos mostrar qué rack está contando para evitar
+      confusiones»). Medido el 2026-11-28: al enfocar la cantidad con el teclado abierto, el
+      navegador desplaza para que el boton de registrar entre, y el rack se iba 135px arriba
+      de la pantalla. Un rack que se ve sólo cuando no estás capturando no evita ninguna
+      confusión: se ve JUSTO mientras tecleás o no sirve.
+      Fondo opaco y no translúcido: si no, el contenido se lee por debajo al desplazar.
+    */
+    .ic-barra { position: sticky; top: 0; z-index: 5; margin-bottom: .75rem; padding: .4rem .45rem .5rem; border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--action, #f05a28) 10%, var(--surface-page, #FAFAF9)); }
+    /*
+      ⛔ Una barra pegada TAPA lo que el navegador desplaza debajo de ella, y el desplazamiento
+      lo hace solo al enfocar un campo con el teclado abierto. Medido el 2026-11-28: sin esto,
+      al tocar «Cantidad física» el nombre del producto y la unidad quedaban DETRÁS de la barra
+      — el rect decía «dentro del viewport» y la captura mostraba que no se veían.
+      scroll-margin-top le dice al navegador donde empieza de verdad el contenido.
+      ⛔ SIN ACENTOS GRAVES en este bloque: es un template literal de JS y uno solo lo CIERRA.
+      Ya paso tres veces (TS1010 «Failed to resolve styles at position 1 to a string»).
+    */
+    .ic-capture, .ic-capture input, .ic-capture .p-inputnumber, .ic-submit {
+      /* --ic-pegado lo escribe el componente midiendo la barra; 10rem es el piso si no corre. */
+      scroll-margin-top: calc(var(--ic-pegado, 10rem) + 5.5rem);
+    }
+    .ic-barra-fila { display: flex; align-items: center; gap: .5rem; }
+    .ic-fase { font-weight: 700; color: var(--text-main, #09090B); white-space: nowrap; }
+    .ic-fase i { margin-right: .25rem; color: var(--action, #f05a28); }
+    /*
+      El rack se COME el espacio sobrante: es lo que la persona tiene que poder leer entero.
+
+      ⛔ flex, NO block. La clase cae sobre el MISMO elemento que PrimeNG marca como .p-select
+      (medido: el host trae "ic-rack-select p-component p-inputwrapper p-select"), y ese
+      componente necesita ser flex para poner en fila el rotulo, la «×» y el chevron.
+      Con display:block los tres se apilan y el rotulo se corta: en 390px se leia «P-» con los
+      dos iconos debajo — o sea que el rack, lo unico que Edgar pidio mostrar para evitar
+      confusiones, era lo mas ilegible de la pantalla. La regla venia asi de antes; no nacio
+      con [ICR.M12], pero se arregla aca porque aca se midio.
+    */
+    .ic-rack-select { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
+    /*
+      Lo irreversible, apartado y con area tactil de 44px (Fitts en puntero grueso).
+      ⛔ SIN ::ng-deep, a proposito. La clase va en el <button> de ESTA plantilla, asi que el
+      encapsulado le pone su atributo y el selector compila a .ic-terminar[_ngcontent-x]:
+      especificidad 0,2,0 contra el 0,1,0 de .p-button de PrimeNG, o sea que gana sin perforar
+      la cascada. Perforarla costaba un +1 en check-cascada (sello 580) y esa deuda tiene que
+      BAJAR, no crecer.
+    */
+    .ic-terminar { flex: none; width: 44px; height: 44px; padding: 0; justify-content: center; }
+    .ic-sin-racks { flex: 1 1 auto; min-width: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--warn-soft-fg); display: flex; align-items: center; gap: .3rem; }
+    /* El avance, FUERA de lo pegado: se mira al levantar la vista, no mientras se teclea. */
+    .ic-avance { margin: 0 .1rem .6rem; }
+    .ic-avance-barra { height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--text-main, #09090B) 12%, transparent); overflow: hidden; }
+    .ic-avance-fill { height: 100%; background: var(--action, #f05a28); border-radius: inherit; transition: width .3s var(--ease-out, ease); }
+    /* «Llevas N» primero: es lo de la persona. El folio entero es del supervisor. */
+    .ic-avance-meta { display: flex; gap: .4rem; margin: .3rem 0 0; font-size: var(--fs-xs); color: var(--text-muted, #52525B); }
+    .ic-avance-meta b { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); font-weight: 700; }
+    @media (prefers-reduced-motion: reduce) { .ic-avance-fill { transition: none; } }
 
     /* Banner de red (offline-first): conteos a salvo en la cola; cero pérdida. */
     .ic-net { display: flex; align-items: center; gap: .4rem; padding: .5rem .8rem; margin-bottom: 1rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
@@ -475,8 +600,6 @@ interface FeedEntry {
       encapsulado normal y no hace falta perforar la cascada (misma razon que .ic-unidad).
       La compuerta de cascada pide que esa deuda BAJE, no que crezca.
     */
-    .ic-phase-banner { flex-wrap: wrap; }
-    .ic-rack-select { display: block; flex: 1 1 10rem; min-width: 0; }
     /* [ICR.M10] Elegir entre dos productos que comparten código: botones grandes, uno por
        renglón, porque se tocan de pie y equivocarse acá escribe el conteo en el producto que
        no es. Botón nativo con pButton, para estilarlo sin ng-deep. */
@@ -489,12 +612,7 @@ interface FeedEntry {
     .ic-discarded-list small { opacity: .8; }
 
     /* Progreso ciego — barra + cifras tabulares (Geist Mono). */
-    .ic-progress { margin-bottom: 1.25rem; }
-    .ic-progress-bar { height: 10px; border-radius: var(--r-pill, 999px); background: var(--border-color, #E4E4E7); overflow: hidden; }
-    .ic-progress-fill { height: 100%; background: var(--action, #f05a28); border-radius: inherit; transition: width .3s var(--ease-out, ease); }
-    .ic-progress-meta { display: flex; justify-content: space-between; gap: .5rem; font-size: .8rem; margin-top: .45rem; color: var(--text-muted, #52525B); }
-    .ic-progress-meta b { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); font-weight: 600; }
-    .ic-mine { margin-left: auto; }
+    /* [ICR.M12] .ic-progress / .ic-phase-banner se retiraron: los reemplaza .ic-barra. */
 
     /* Captura — tarjeta activa (lo que el contador mira en bucle). */
     .ic-capture { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1.5rem; background: var(--card-bg, #fff); border: 1px solid var(--border-color, #E4E4E7); border-radius: var(--r-lg, 16px); padding: 1rem 1rem 1.15rem; }
@@ -503,14 +621,19 @@ interface FeedEntry {
       [IC.F24] La unidad, pegada al campo de cantidad. Cuando hay una sola no se gasta un
       selector: se dice en una linea. Cuando no hay ninguna se avisa, que es distinto de callar.
     */
-    .ic-unidad-fija { margin: .35rem 0 0; font-size: var(--fs-sm); color: var(--text-muted, #52525B); }
-    .ic-unidad-falta { color: var(--warn-soft-fg); display: flex; gap: .4rem; align-items: baseline; }
+    /* [ICR.M12] «cuanto» y «de que» en una fila: el numero manda, la unidad lo acompana. */
+    .ic-cantidad-fila { display: flex; gap: .5rem; align-items: stretch; }
+    .ic-cantidad-fila .p-inputnumber { flex: 1 1 auto; min-width: 0; }
+    /* El chip no es un control: dice la unidad cuando el catalogo declara una sola. */
+    .ic-unidad-chip { flex: none; display: inline-flex; align-items: center; gap: .3rem; padding: 0 .7rem; border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--text-main, #09090B) 6%, transparent); font-family: var(--font-mono, monospace); font-weight: 700; font-size: var(--fs-sm); color: var(--text-main, #09090B); white-space: nowrap; }
+    .ic-unidad-falta { color: var(--warn-soft-fg); background: var(--warn-soft-bg, #fef3c7); }
+    .ic-unidad-aviso { margin: .35rem 0 0; font-size: var(--fs-xs); color: var(--warn-soft-fg); }
     /*
       [IC.F24] La clase va en el ELEMENTO p-select, no en styleClass: asi la regla alcanza
       al host con el encapsulado normal y no hace falta perforar la cascada, que DESIGN.md §S reserva
       para pelear contra vendor. La compuerta de cascada pide que esa deuda BAJE, no que crezca.
     */
-    .ic-unidad { display: block; width: 100%; }
+    .ic-unidad { flex: none; min-width: 7rem; }
     .ic-label:first-child { margin-top: 0; }
     .ic-code-row { display: flex; gap: .5rem; align-items: stretch; }
     .ic-code-row .ic-input-code { flex: 1; }
@@ -573,12 +696,10 @@ interface FeedEntry {
     .ic-feed-sku { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-family: var(--font-mono, monospace); }
     .ic-feed-qty { font-size: 1.15rem; font-weight: 700; font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); }
 
-    @media (prefers-reduced-motion: reduce) {
-      .ic-progress-fill { transition: none; }
-    }
   `],
 })
 export class ComercialInventoryCountComponent {
+  private readonly host = inject(ElementRef<HTMLElement>);
   private readonly svc = inject(ComercialService);
   private readonly toast = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
@@ -686,9 +807,19 @@ export class ComercialInventoryCountComponent {
    * igual y todo cae en «sin rack».
    */
   readonly racks = signal<{ id: string; code: string; name: string | null }[]>([]);
-  readonly opcionesDeRack = computed(() =>
-    this.racks().map((r) => ({ id: r.id, etiqueta: r.name ? `${r.code} · ${r.name}` : r.code })),
-  );
+  /**
+   * `[ICR.M12]` **La etiqueta es el CÓDIGO, no código + nombre.**
+   *
+   * Decía `${code} · ${name}` y en el celular eso no cabía: medido el 2026-11-28 en 390px, el
+   * rótulo se partía en dos renglones dentro del control y se leía «¿E» — o sea que el rack,
+   * que es lo que Edgar pidió mostrar para evitar confusiones, era lo único ilegible de la
+   * pantalla.
+   *
+   * El código es además **lo que está rotulado en el anaquel** (`TA011`), que es contra lo que
+   * la persona compara. El nombre, donde existe, es redundante: los cuatro de Padre Hidalgo
+   * dicen `P-01 · Pasillo 1`. Los de Yurécuaro no tienen nombre, así que no se pierde nada.
+   */
+  readonly opcionesDeRack = computed(() => this.racks().map((r) => ({ id: r.id, etiqueta: r.code })));
 
   /** `[ICR.M10]` Escaneos detenidos porque el código casa con más de un producto. */
   readonly ambiguos = signal<InventoryScanPending[]>([]);
@@ -723,7 +854,48 @@ export class ComercialInventoryCountComponent {
     this.retrySync();
     this.destroyRef.onDestroy(() => { this.stopScan(); this.focus.stop(); this.stopPeriodicFlush(); });
     this.setupIntegrityMonitor();
+    this.vigilarAltoDeLaZonaPegada();
   }
+
+  /**
+   * `[ICR.M12]` **Cuánto mide la zona pegada, medido — no supuesto.**
+   *
+   * La barra con el rack y el producto va `position: sticky`, así que TAPA lo que el navegador
+   * desplace debajo de ella — y el navegador desplaza solo, cada vez que se enfoca un campo con
+   * el teclado abierto. `scroll-margin-top` es lo que le dice dónde empieza el contenido de
+   * verdad, pero su valor **no se puede escribir a mano**: la barra mide distinto según haya
+   * producto resuelto o no, y según el selector de rack se pinte o no.
+   *
+   * Medido el 2026-11-28, celular de 390px con el teclado abierto (~420px de alto): con un
+   * valor fijo de 10rem la unidad («Se cuenta en PAQ») quedaba **detrás de la barra**, que en
+   * ese estado medía 133px. Con dos estados distintos, cualquier número fijo falla en uno.
+   *
+   * ⛔ Y la lección del instrumento, que vale más que el arreglo: la primera verificación usó
+   * `getBoundingClientRect` y dio «visible» para las cinco piezas. **La captura de pantalla lo
+   * desmintió.** Estar dentro del viewport no es verse. Lo que se mide ahora es quién pinta el
+   * píxel (`elementFromPoint`).
+   */
+  private vigilarAltoDeLaZonaPegada(): void {
+    if (typeof ResizeObserver === 'undefined') return; // SSR y navegadores viejos: sin esto se degrada al CSS base.
+    const anfitrion = this.host.nativeElement;
+    const ro = new ResizeObserver((entradas) => {
+      for (const e of entradas) {
+        const alto = Math.round(e.target.getBoundingClientRect().height);
+        if (alto > 0) anfitrion.style.setProperty('--ic-pegado', alto + 'px');
+      }
+    });
+    // La barra aparece y desaparece con la jornada, así que se busca cada vez que cambia el DOM
+    // del host en vez de una sola vez al montar.
+    const mo = new MutationObserver(() => {
+      const barra = anfitrion.querySelector('.ic-barra');
+      if (barra && !this.barraObservada) { this.barraObservada = barra; ro.observe(barra); }
+      else if (!barra && this.barraObservada) { ro.unobserve(this.barraObservada); this.barraObservada = null; }
+    });
+    mo.observe(anfitrion, { childList: true, subtree: true });
+    this.destroyRef.onDestroy(() => { ro.disconnect(); mo.disconnect(); });
+  }
+
+  private barraObservada: Element | null = null;
 
   private setupIntegrityMonitor() {
     const onHidden = () => { if (this.sessionActive()) this.leftAt ??= Date.now(); };
