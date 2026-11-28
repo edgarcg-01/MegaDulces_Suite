@@ -185,19 +185,75 @@ construido está validado por el uso — ni el conteo ciego, ni el doble conteo,
 
 ### 3.2 Yurécuaro, el piloto
 
-| | |
-|---|---:|
-| Artículos con existencia en el ODS | **2,024** |
-| Filas en el ODS (con y sin existencia) | 3,144 |
-| Ubicaciones dadas de alta | **0** |
-| Pasillos dados de alta | **0** |
-| Artículos **con** código de barras | **1,828** (90 %) |
-| Artículos **sin** código: hay que buscarlos por nombre | **196** (10 %) |
+⭐ **Actualizado el 2026-11-28, 11:00.** Esa mañana Claudia Martínez (supervisor) dio de alta el
+catálogo entero de la sucursal: **286 ubicaciones en 47 racks**, entre las 09:27 y las 10:35, en
+cinco lotes de captura. Lo que sigue son las dos mediciones, para que se vea qué cambió en un día.
 
-Es la más chica de las sucursales —Padre Hidalgo tiene 3,357— pero dos mil artículos no son pocos.
+| | 11-27 | 11-28 |
+|---|---:|---:|
+| Artículos con existencia en el ODS | 2,024 | **2,016** |
+| Filas en el ODS (con y sin existencia) | 3,144 | 3,144 |
+| **Ubicaciones dadas de alta** | 0 | **286** |
+| **Racks** | 0 | **47** |
+| Pasillos | 0 | **5** (A, B, C, D, E) |
+| Asignaciones producto↔ubicación, vivas | 0 | **184** |
+| Productos con ubicación, **de los 2,016** | 0 | **178 — el 8.8 %** |
+| Artículos con código de barras | 1,828 (90 %) | *(no re-medido)* |
 
-⛔ **Yurécuaro no tiene ni un pasillo ni una ubicación**, así que el reparto que ya existe **no se
-puede usar ahí** hasta que alguien los dé de alta. Ver §6.
+La existencia baja de 2,024 a 2,016 porque es existencia viva: la sucursal vendió. No es una
+corrección, es el dato de otro día.
+
+#### Lo que el catálogo nuevo SÍ resuelve
+
+**El reparto de racks ya se puede usar.** Los 47 racks traen `pick_sequence` completo (ni uno nulo),
+así que la cola puede entregar «el siguiente rack» en orden de recorrido desde hoy:
+
+| Pasillo | Racks | Ubicaciones | Tipo |
+|---|---:|---:|---|
+| A | 15 | 90 | piso |
+| B | 15 | 90 | piso |
+| C | 9 | 54 | piso |
+| D | 4 | 24 | 3 cabeceras + 1 piso |
+| E | 4 | 28 | 4 cabeceras |
+
+Eso cierra el bloqueo que §6 daba por abierto el 27-nov («Yurécuaro no tiene ni un pasillo»).
+
+#### Lo que NO resuelve, y hay que decidir antes del martes
+
+- ⛔ **Las 286 ubicaciones son zona `T` — piso de venta. Cero de bodega.** Es **F29 otra vez**,
+  idéntico a Padre Hidalgo. Si Yurécuaro guarda mercancía en un espacio aparte, ese espacio no
+  tiene un solo rack y **nadie lo puede contar por recorrido**. Hay que preguntarlo, no suponerlo.
+- ⚠️ **46 de 286 (16 %) son `tienda_cabecera`**, y los pasillos D y E son **casi puras cabeceras**
+  (D: 18 de 24 · E: 28 de 28). Es el patrón del [anexo de planograma de PH](FASE_UB_ANEXO_PLANOGRAMA.md),
+  donde 60 de 315 cabeceras estaban dadas de alta como pasillos. Acá al menos vienen **tipadas**
+  como cabecera, lo que es mejor; falta confirmar con quien capturó que D y E son de verdad dos
+  bloques de cabeceras y no dos pasillos mal armados.
+- ⚠️ **Las 184 asignaciones están todas en el pasillo A, racks 1 a 4** (60 · 48 · 38 · 38). Los
+  racks A5–A15 y los pasillos B, C, D y E tienen **cero**. El ritmo medido es de ~6 por minuto, o
+  sea unas **5.6 horas** para los 2,016. Ver §3.2b: la recomendación es **no hacerlas**.
+
+#### 3.2b ⭐⭐ La asignación previa no es la ruta crítica — y conviene parar
+
+Para contar por recorrido hacen falta **dos cosas distintas**, y sólo una es requisito:
+
+1. **El catálogo de racks**, para repartir el trabajo y que nadie contara lo mismo dos veces.
+   ✅ **Está completo.**
+2. **La asignación producto↔rack**, que dice qué se espera en cada rack. ⬜ Al 8.8 %.
+
+La segunda **no hace falta para contar**, y hay tres razones para no terminarla antes del martes:
+
+- ⭐ **El conteo la produce.** Si el contador escanea un producto parado frente a `TA051`, el
+  sistema aprende que ese producto vive ahí. Capturar los 2,016 a mano y después contarlos es
+  **hacer el mismo trabajo dos veces**, y la segunda vez con mejor dato (el físico, no el supuesto).
+- ⛔ **Puede romper el conteo a ciegas.** El folio se abre con `blind_double_count`; si la pantalla
+  del rack muestra lo que «debería» haber ahí, deja de ser ciego y el segundo conteo pierde su
+  valor como control. Lo que se gana en comodidad se paga en veracidad.
+- El **aviso de «este producto ya se contó en otro rack»** (§4.3) no depende de la asignación: se
+  dispara contra lo contado **en este folio**, que es un hecho de hoy y no un supuesto de ayer.
+
+**Lo que sí hay que terminar antes del martes** está en §6b, y es otra cosa: que los 47 racks
+estén **rotulados físicamente** con su código (`TA011`…), porque si el contador no puede leer en
+qué rack está parado, ninguna de las protecciones de §4 funciona.
 
 ### 3.3 Los hallazgos nuevos
 
@@ -421,12 +477,13 @@ entero:
   se cierra con el archivo de exportación y su acuse**, que ya existe.
 - **La regla de cierre por rack** (que lo no contado en un rack cerrado valga como faltante). Lo que
   sí puede estar es el **«terminé mi rack» informativo**, para que el supervisor vea el avance.
-- **Las ubicaciones físicas de Yurécuaro.** Los rótulos no están puestos y no hay ni una ubicación
-  capturada. El martes se trabaja con **racks** (pasillos), no con ubicaciones finas.
+- **Las ubicaciones físicas de Yurécuaro.** ⭐ **Resuelto a medias el 2026-11-28:** el catálogo ya
+  existe —**286 ubicaciones en 47 racks, 5 pasillos**, con orden de recorrido completo (§3.2)—, así
+  que el reparto por rack **sí se puede usar el martes**. Lo que falta es **físico**: que los racks
+  estén rotulados con su código (`TA011`…). Y falta la **bodega**: las 286 son del piso de venta.
 
-⛔ **Y el prerrequisito que no es de Claude:** alguien de Yurécuaro tiene que dar de alta sus racks y
-**repartir los productos entre ellos** con la pantalla de pasillos (por marca es el camino realista).
-Sin eso, nada del protocolo tiene dónde pararse.
+⛔ **El prerrequisito que no es de Claude** —dar de alta los racks— **se cumplió el 2026-11-28**:
+lo hizo Claudia Martínez en una hora. Queda el rótulo físico, y queda decidir si la bodega entra.
 
 ---
 
@@ -535,6 +592,29 @@ existen**, líderes incluidas.
 Dos nombres casi iguales, personas distintas. Es el tipo de confusión que deja la llave en quien no
 era.
 
+### El padrón de Yurécuaro, medido el 2026-11-28
+
+La sucursal tiene **8 cuentas activas**, y **ninguna puede contar**:
+
+| Rol | Personas | Llaves de inventario |
+|---|---:|---|
+| `cajero` | 4 | **ninguna** |
+| `encargado_tienda` | 1 (Guadalupe Meléndez) | ver · ajustar · gestionar ubicaciones — ⛔ **no contar, no supervisar, no reconciliar** |
+| `etiquetas_anaquel` · `vendedor_ruta` · `verificador_precios` | 3 | **ninguna** |
+
+Y hay **17 cuentas más** del padrón de la sucursal (`mt.yurecuaro-centro.N`) que son, por los
+nombres, la gente de la foto que mandó Edgar: están **desactivadas** y con rol `sin_acceso`. Cero
+overrides por persona para la sucursal 04.
+
+⭐ **La única persona que hoy puede contar, supervisar y reconciliar en Yurécuaro es Claudia
+Martínez (`claudia_mata`, rol `supervisor`)** — la misma que capturó las 286 ubicaciones. Si no se
+reparte nada antes del martes, el conteo lo haría ella sola **y se autorizaría a sí misma**, que es
+exactamente lo que la segregación de funciones existe para impedir.
+
+⚠️ Claudia aparece **dos veces** en el padrón: su cuenta de trabajo (`claudia_mata`, supervisor,
+activa) y una del padrón de sucursal (`mt.yurecuaro-centro.2`, `sin_acceso`, inactiva). Al repartir
+llaves, la que importa es la primera.
+
 ### ⛔ El problema que la lista crea, y que no se arregla configurando
 
 Si las siete cuentan o supervisan, **no queda nadie que pueda cerrar el folio**: la reconciliación
@@ -593,3 +673,4 @@ con doble conteo ciego, **~810**.
 | 2026-11-27 | Edgar resuelve el fin de cola (§4.6): se pasa solo a la segunda vuelta, el libre **puede unirse** al rack ocupado porque el aviso anuncia el traslape, y el supervisor puede **liberar** un rack. De ahí sale que **el histórico es del rack, no de la persona**. |
 | 2026-11-27 | Siguen los patrones. **E8**: medido con las tres vías del permiso, **nadie en Yurécuaro puede contar** — es el único hallazgo que, solo, impide el martes. **E9**: la resolución del código de barras no normaliza y conviven dos formatos (1,468 de 13 dígitos contra 786 de 12), así que hasta el 39 % del folio podría no machear; se agrega la **hoja de ocho disparos** (§6b) porque eso sólo se mide apretando el gatillo. Y se descubre que `commercial.stock` **está muerta por decisión** (`[CANON.7.5]`, 2026-11-25): la reconciliación escribe en una tabla que ya nadie alimenta. Cuatro riesgos más descartados con medición (§5.0). |
 | 2026-11-27 | Edgar pide buscar más patrones de error. Se agregan **E1–E7** (§5.1) y, antes, los **cuatro riesgos descartados con medición** (§5.0): el catálogo duplicado no toca a Yurécuaro, el ODS no está atrasado, no hay carrera entre capturas y el cero sí es capturable. El más grave de los nuevos: **el umbral de recuento nace en cero**, o sea que la red de seguridad está apagada salvo que se encienda al abrir el folio. Se agrega la **lista de verificación del lunes** (§6b). |
+| 2026-11-28 | **Yurécuaro ya tiene catálogo.** Claudia Martínez (supervisor) dio de alta **286 ubicaciones en 47 racks y 5 pasillos** entre las 09:27 y las 10:35, con orden de recorrido completo: el reparto por rack **se puede usar el martes** y cae el prerrequisito que §6 daba por abierto. Lo que aparece al medirlo: las 286 son **zona `T`, piso de venta — cero de bodega** (F29 otra vez, idéntico a PH); **46 son cabeceras** y los pasillos D y E son casi puras cabeceras; y la asignación producto↔rack va en **184 vivas, el 8.8 % de los 2,016 artículos**, toda en el pasillo A. Se recomienda **parar esa captura** (§3.2b): el conteo produce la asignación, y precargarla puede romper el conteo a ciegas. Del padrón: de las **8 cuentas activas de la sucursal ninguna puede contar**, las 17 del padrón de la foto están **inactivas con rol `sin_acceso`**, y la única habilitada es Claudia — la misma que capturó, o sea que contaría y se firmaría sola (§6c). |
