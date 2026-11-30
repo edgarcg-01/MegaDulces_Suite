@@ -1,25 +1,26 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 51 KB, 540 líneas, 13 secciones.
+> **Índice navegable** — 60 KB, 638 líneas, 14 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_CSU_ANEXO_FACTURA_AL_BANCO_2026-11-26.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 25 | 61 | 3 | Fase CSU · Anexo FB — De la factura al banco |
-| 62 | 90 | 2 | 1. En una pantalla |
-| 91 | 158 | 5 | 2. El universo medido (1 al 25-nov-2026) |
-| 159 | 168 | 1 | 3. Lo que creíamos y cayó |
-| 169 | 179 | 1 | 4. Decisiones a firmar |
-| 180 | 189 | 1 | 5. Qué NO incluye |
-| 190 | 199 | 1 | 6. El orden |
-| 200 | 413 | 21 | 7. Las capas y sus items |
-| 414 | 421 | 1 | 8. Riesgos y bloqueos |
-| 422 | 431 | 1 | 9. DoD |
-| 432 | 476 | 7 | 10. Prueba visual de la pantalla de hoy — criterios de CSU.31/32 (2026-11-27) |
-| 477 | 534 | 5 | 11. CSU.31 — el diseño, antes de la plantilla (2026-11-27) |
-| 535 | 565 | 3 | Bitácora |
+| 26 | 62 | 3 | Fase CSU · Anexo FB — De la factura al banco |
+| 63 | 91 | 2 | 1. En una pantalla |
+| 92 | 159 | 5 | 2. El universo medido (1 al 25-nov-2026) |
+| 160 | 169 | 1 | 3. Lo que creíamos y cayó |
+| 170 | 180 | 1 | 4. Decisiones a firmar |
+| 181 | 190 | 1 | 5. Qué NO incluye |
+| 191 | 200 | 1 | 6. El orden |
+| 201 | 438 | 23 | 7. Las capas y sus items |
+| 439 | 446 | 1 | 8. Riesgos y bloqueos |
+| 447 | 456 | 1 | 9. DoD |
+| 457 | 502 | 8 | 10. Prueba visual de la pantalla de hoy — criterios de CSU.31/32 (2026-11-27) |
+| 503 | 560 | 5 | 11. CSU.31 — el diseño, antes de la plantilla (2026-11-27) |
+| 561 | 627 | 6 | 12. CSU.32 — el diseño, antes de la plantilla (2026-11-29) |
+| 628 | 664 | 3 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase CSU · Anexo FB — De la factura al banco
@@ -406,10 +407,34 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   medidas (U-A-5, U-D-5 y U-D-12 todas con sub 1; las notas U-A-21/25 sin folios repetidos entre subs). Pruebas: el
   spec de la pantalla 35/35, finance 139/139; **8 mutantes de los arreglos, los 8 mueren**.
   **Falta para ✅:** soltar CSU.29–31 juntos y medir en prod (CSU.UI.8, .11); Edgar firma D1–D2.
-- [ ] **[CSU.32]** ⬜ **Pestaña «Facturas de contado» y el rastro de una factura; el buscador acepta factura y
+- [ ] **[CSU.32]** 🧪 **Pestaña «Facturas de contado» y el rastro de una factura; el buscador acepta factura y
   ticket** — 2026-11-26. **Capa:** C3. **Depende de:** CSU.30. Pantallas 3 y 4 de la maqueta; descarga a Excel.
   **Criterios de la prueba visual (§10):** CSU.UI.2 (sus indicadores filtran), CSU.UI.4 (filas con rótulo en
   celular), CSU.UI.12 (se pide por sucursal).
+  **Hecho (2026-11-29, diseño en §12):** tercera pestaña de «Cortes y arqueos» (`/finanzas/cortes-sucursales/facturas`,
+  permiso de Cortes, sin permiso nuevo). Arriba 4 indicadores que filtran (facturas, «su corte ya llegó», «esperan el
+  depósito», con nota de crédito) y «Además:» con el resto (por saber, sin conciliar, sin corte, facturadas otro día),
+  cada número abre su lista; «Por tipo» de la API, cada tipo filtra; la lista (8 columnas, 50 por página, rótulos en
+  celular) con «A dónde» = la cuenta del corte cuando es UNA y «N cuentas» cuando se repartió; el **rastro** en panel
+  lateral: la respuesta (en qué corte entró y dónde está su dinero) y 4 pasos (factura y notas · ticket · corte y su
+  venta del turno · depósitos y dónde está cada uno). Buscador por folio con o sin ceros y con su tipo, ticket
+  (`3-5114`), nota, corte, cuenta, cliente o monto. Excel de lo que se ve. Ida y vuelta: el folio en el detalle del
+  corte (CSU.31) abre su rastro (`?factura=<tipo>-<folio>`) y el rastro abre su corte (`?corte=<clave>`, Cortes lo
+  abre con su día). **API:** cada factura trae su `estado` (la MISMA regla que `por_corte`) y la respuesta el
+  `plazo_cobro_dias`; las frases de la llegada salieron a `cortes-sucursales.shared.ts` para que las dos pestañas
+  pinten igual (ADR-056).
+  **Verificado:** en prod (sólo lectura, 1–28 nov) el estado de cada factura suma exactamente `por_corte` de su tipo,
+  en la red y en Morelia Abastos; spec 18/18 (pantallas de Cortes 85/85), finance 141/141; `ngc` aislado 0 con
+  negativa (TS2339) y `tsgo` 0 con negativa (TS2741); `check:pantalla` 10/10 reglas sin deuda. **Prueba visual en
+  nivel A, 3 perfiles**, con la vista local y la respuesta de facturas armada por las funciones nuevas contra prod:
+  los 4 indicadores y los 4 números de «Además» dan su mismo número en la lista (559 · 112 · 157 · 4 · 276 · 7 · 7 ·
+  21); la Métrica 3 = **1 búsqueda + 1 clic** (`ud121-376` → el rastro de `0000376`: corte `0000161`, Santander
+  1604, los 4 depósitos en el banco); el panel con el título a la vista en Fold y celular, Escape devuelve el foco a
+  la fila; sin desborde (1440/1440, 750/750, 390/390); contraste AA en claro y oscuro (lo más justo: el enlace, 5.0);
+  el Excel se descarga; 0 errores de consola propios. La prueba encontró y se corrigió: la cabecera del celular (el
+  título a una palabra por renglón y la píldora encima), los espacios de «Además» y el indicador marcado sin filtro.
+  **NO MEDIDO:** el `GET …/facturas` nuevo en la API real (la local es del 26-nov; la respuesta se sirvió desde las
+  mismas funciones); el tiempo en prod; lector de pantalla. **Heredado:** filtros bajo 44 px al dedo (CSU.UI.13).
 
 ## 8. Riesgos y bloqueos
 
@@ -461,6 +486,7 @@ por día con su estado · terciario = folios, cajas y cuentas.
 | CSU.UI.10 | 🟠 | Marco contra trabajo: en escritorio el 62 % de lo visible es marco antes de la primera fila y la lista de cortes empieza bajo el pliegue; en celular el encabezado mide 240 px (subtítulo de 6 renglones, «CONTADO» en uno propio), el primer monto está a 626 de 694 px y el primer día a 4.4 pantallas (8 tarjetas de sucursal de 242 px). Con el detalle abierto, 59 montos a la vista; «$173,631.85» 5 veces | Carga · Hick · F | La respuesta del periodo va arriba en una frase y CSU.31 no agrega franjas: lo nuevo reemplaza (una cifra que ya no decide) o entra en lo que hay; el subtítulo en un renglón |
 | CSU.UI.11 | 🟠 | La respuesta de noviembre pesa **3.4 MB** de JSON (737 cortes; comprimida en el cable) y tarda 1.1–1.2 s con la API local (3.6 s la primera vez); la regla es < 500 ms. En prod: **NO MEDIDO** | Doherty · Rendimiento | Medir en prod antes y después de soltar CSU.29+31; si pasa de 1.5 s, la llegada se pide aparte (no bloquea la lista) |
 | CSU.UI.12 | 🟡 | La pestaña de facturas de la red pesa 197 KB comprimidos contra 33 KB por sucursal (CSU.30) | Rendimiento | CSU.32 pide por sucursal |
+| CSU.UI.13 | 🟠 | **Heredado, del sistema (2026-11-29, prueba de CSU.32):** en el Fold, con puntero táctil, los filtros miden menos de 44 px al dedo — buscador y calendario 38 px, selectores 35 px — **igual en Cortes / Sucursales** (ya en prod). Son los controles de PrimeNG sin regla táctil en `styles.css` (sólo existe la de 16 px contra el zoom de iOS) | Fitts · 44 px | No se arregla en CSU.32: es un cambio global de CSS que toca todas las pantallas. Item propio del sistema de diseño, con su prueba en varias pantallas |
 
 **Lo que pasa (✓):** contraste AA sin fallas en claro y oscuro, en los 3 perfiles (lo más justo: pastillas ámbar
 4.52 y verde 4.57); cargando, falla con «Reintentar» que funciona y el aviso de septiembre; `/` lleva al buscador y
@@ -532,6 +558,73 @@ terciario = folios, caja-turno y cuentas. **Color:** neutro para «llegó» y «
 más del plazo («sin depósito» vencido, «sin conciliar»); rojo sólo lo que ya era rojo (faltante de arqueo, cobrado
 de más).
 
+## 12. CSU.32 — el diseño, antes de la plantilla (2026-11-29)
+
+Escrito antes de la primera línea de plantilla (`diseno` §0a). Medido en `pg-prod` (`system_identifier`
+7688376744939610156), sólo lectura, con la misma consulta de la API (`csu30-facturas-prod.js`), del 1 al 28-nov.
+CSU.26–31 están en prod desde el 2026-11-28 (`/api/health` sirve `fec20d4b0`, que contiene el merge `240662d68`).
+
+1. **Propósito.** Cerrar la Métrica 3: de una factura de contado, saber **en qué corte entró y si llegó su dinero**
+   con 1 búsqueda y 1 clic. Prueba de la frase: *«¿llegó el dinero de cada factura de contado?»* (una pregunta).
+2. **Quién entra.** El permiso es el de Cortes (`FINANCE_CORTES_VER`, ya repartido: no hay permiso nuevo). En 30
+   días la lista de cortes tuvo 484 llamadas en 26 días (finanzas, finanzas operativo, contabilidad, dirección,
+   encargado y auxiliar de tienda), y las facturas del turno de CSU.31 ya llevan 104 en 2 días (encargado de tienda,
+   finanzas operativo). Encargado y auxiliar ven sólo su sucursal (CSU.6).
+3. **El estado real (1–28 nov, la red).** 4,133 facturas de contado: «Cont No Fiscal» (`U-D-12`) 2,373 por
+   $3,147,685.42 con impuestos, «TK Contado» (`U-D-5`) 1,760 por $2,097,049.31; 144 notas de crédito por
+   −$41,970.65. Por el corte de su ticket: **2,057 en cortes cuyo dinero llegó**, 459 por saber, 251 en cortes a los
+   que les falta depositar, 493 sin conciliar, 841 sin depósito, 32 sin corte (12 de antes del corte POS, 20 de otro
+   periodo). Lo que decide el diseño:
+   - **Sólo 1,586 (38 %) están en un corte que se depositó a UNA cuenta**; 1,674 (41 %) en cortes repartidos en
+     varias y 841 (20 %) en cortes sin depósito. Kepler liga el depósito al corte, no a la factura: la columna dice
+     la cuenta cuando es una y «N cuentas» cuando son varias, **nunca atribuye** (§5). La «probable» de la maqueta
+     (dos facturas que suman casi el depósito a Caja General) **se retira**: es atribuir por monto.
+   - **159 folios se repiten entre los dos tipos** en la misma sucursal: la factura se nombra con su tipo
+     (`UD1201-0000376`), y el buscador encuentra las dos.
+   - 237 se facturaron otro día que el ticket; 15 tickets tienen dos facturas.
+   - Peso: la red 2,256 KB (219 KB comprimidos); una sucursal, hasta 1,504 facturas al mes (Morelia Madero).
+4. **Qué ve, en qué orden (nivel 0).** La frase del periodo (Q.1): *«De N facturas de contado, X están en cortes
+   cuyo dinero ya llegó (…); Y esperan…»*, cada número filtra · la tabla **Por tipo** (facturas, monto con
+   impuestos, notas, neto, en cortes que llegaron), cada renglón filtra la lista · la lista de facturas.
+5. **Qué no ve.**
+
+   | Pieza | Decisión | Por qué |
+   |---|---|---|
+   | La factura global `U-D-6` (maqueta) | fuera de la tabla; una nota dice que existe y por qué no entra | no sale de un ticket de caja (§5); qué cubre está por confirmar |
+   | «Probable: Caja General» (maqueta) | se retira | atribuir por monto (§5); 41 % de las facturas están en cortes repartidos |
+   | «Ticket sin forma de pago» en el renglón (maqueta) | se retira del renglón | `c97` no es la forma de pago (CSU.28): el rastro dice lo que el ticket trae, literal, y la venta sin forma de pago se dice del corte |
+   | Selector de tipo | no hay: el renglón de «Por tipo» filtra | un control menos (Hick) |
+
+6. **El mapa de desglose.**
+
+   | Cifra | Se abre en | Trae | Fuente |
+   |---|---|---|---|
+   | Cada número de la frase | «Mostrar» con esa clase | las facturas de esa clase; la lista llega al número | `FacturasContadoTipo.por_corte` |
+   | Renglón de «Por tipo» | la lista filtrada por ese tipo | sus facturas | `FacturasContadoTipo` |
+   | Una factura | el **rastro**, en un panel lateral | 1 factura y sus notas · 2 ticket · 3 corte y su venta del turno · 4 depósitos aplicados al corte · 5 dónde está cada uno (renglón del banco o `CI`→`CC`) | `FacturaContado` + `cortes[clave]` (la misma llegada de CSU.31) |
+   | El corte del rastro | Cortes / Sucursales con ese corte abierto | el detalle de CSU.31 | `?month&sucursal&corte` |
+   | Una factura en el detalle del corte (CSU.31) | su rastro, en esta pestaña | | `?…&factura=<tipo>-<folio>` |
+
+7. **Accesibilidad.** La factura se encuentra por folio con o sin ceros y con su tipo (`376`, `UD1201-376`,
+   `ud121-376`), por su ticket (`3-5114`), cliente, monto o folio del corte; `/` lleva al buscador. Cada renglón se
+   abre con Enter; el panel cierra con Esc. Los estados llevan palabra. Montos «con impuestos» (`kdm1.c16`, que
+   lleva IVA e IEPS). El **documento fuente** (PDF o XML de la factura): **NO** en este item, no se midió dónde vive.
+8. **Ligas.** Ida y vuelta con el detalle del corte (paso 6). El banco y Caja General se leen, no se ligan aquí.
+9. **¿Le toca a esta pantalla?** Sí (D1 = a): tercera pestaña de «Cortes y arqueos», con el permiso de Cortes.
+10. **La maqueta.** Pantallas 3 y 4 del lienzo, con los cambios del paso 5. Sucursal en un selector (quien ve una
+    sola sucursal no lo necesita) que **se pide al servidor**: así «Por tipo» es el de la API (`tipos`), no una
+    segunda suma en el navegador. «Todas» pide la red (222 KB comprimidos, menos que la lista de cortes); una
+    sucursal, hasta 36 KB (CSU.UI.12). ⚠️ Pedir una sucursal no le ahorra tiempo al servidor: arma los cortes de la
+    red igual (1.2–2.9 s en la base, deuda de CSU.29b).
+11. **Criterios.** CSU.UI.2 (cada número filtra y la lista llega a su número), CSU.UI.4 (en celular cada renglón
+    con rótulo), 44 px al dedo, contraste AA en claro y oscuro, Métrica 3 = 1 búsqueda + 1 clic, el Excel lleva lo
+    que se ve.
+12. **Lo que la interfaz NO resuelve.** En qué cuenta quedó una factura cuyo corte se repartió (Kepler no lo
+    guarda) · la factura global `U-D-6` · el PDF o XML · Santander 1604 sin pasar al banco (BFU) · el tiempo de la
+    API (CSU.29b: arma los cortes de la red aunque se pida una sucursal).
+
+**Jerarquía:** primario = la frase · secundario = «Por tipo» y la lista · terciario = folios, ticket, cuentas.
+
 ## Bitácora
 
 - **2026-11-26** — Rastreo a mano de 623 facturas de contado de Morelia Abastos (10-sep → 26-nov) y cruce con el
@@ -562,3 +655,9 @@ de más).
   Cada uno se verificó en el código y se midió en prod: el que pesaba era el último día del libro de Bancos, que viene
   cortado en 7 de 16 cuentas (29 depósitos, $1,056,681.22, pasan de «sin conciliar» a «por saber»). Los demás son 0
   casos hoy y se corrigieron igual; las llaves sin sub-tipo, 0 colisiones, se declaran.
+- **2026-11-29** — CSU.26–31 en prod desde el 28-nov (`/api/health` sirve `fec20d4b0`, que contiene el merge
+  `240662d68` del PR #652). CSU.32 🧪: diseño escrito antes de la plantilla (§12) y la pestaña construida. Lo que la
+  medición cambió del diseño: sólo el 38 % de las facturas está en un corte depositado a una sola cuenta, así que
+  la pantalla nunca atribuye una cuenta a una factura (se retiró la «probable» de la maqueta); 159 folios se repiten
+  entre tipos, así que la factura se nombra con su tipo. Hallazgo heredado del sistema: los filtros bajo 44 px al
+  dedo (CSU.UI.13).

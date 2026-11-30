@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Cortes y arqueos › Facturas de contado: de cada factura, el ticket del que salió, el corte de su turno y si el dinero de ese corte llegó (CSU.32 · 2026-11-29)
+- Pestaña nueva junto a Cortes / Sucursales, con el mismo permiso. Arriba, cuántas facturas de contado hubo en el periodo, en cuántas el corte de su turno ya llegó al banco o a Caja General, cuántas esperan el depósito y cuántas tienen nota de crédito; cada número abre su lista. Debajo, las facturas por tipo de Kepler (TK Contado y Cont No Fiscal) con sus notas de crédito, y la lista, con la cuenta a la que Kepler depositó su corte.
+- Tocar una factura abre su rastro: la factura y sus notas, el ticket del que salió, el corte de su turno y los depósitos de ese corte con el renglón del banco o la entrada de Caja General de cada uno. Si el corte se depositó en varias cuentas, lo dice y no adivina en cuál quedó la factura: Kepler liga el depósito al corte, no a la factura.
+- Se encuentra una factura por su folio (con o sin ceros, o con su tipo: `ud121-376`), por su ticket (`3-5114`), su nota de crédito, su corte, su cuenta, el cliente o el monto. Los montos van con impuestos. Se descarga a Excel lo que se ve.
+- En el detalle de un corte, el folio de cada factura del turno abre su rastro, y el rastro abre su corte.
+- Internal: cada factura de `GET /finance/cortes-sucursales/facturas` trae su `estado` (la misma regla que los totales por tipo) y la respuesta el `plazo_cobro_dias`; las frases de la llegada se comparten entre las dos pestañas (`cortes-sucursales.shared.ts`); sin migración ni permisos.
 ### Fixed — Compras › Revisión de facturas: se recorre con el teclado, el foco se ve y los estados se leen (RE.90 · 2026-11-30 · en código, sin soltar)
 - Con Tab ya se llega a cualquier entrada de la lista. Antes, al salir del buscador —aunque no se hubiera escrito nada— la lista se volvía a pedir y el cursor regresaba al inicio de la página: se llegaba a la fila 5 a 8 y no más. Ahora salir del buscador sólo busca si cambió lo que se busca, y recargar la lista ya no rehace las filas.
 - El marco de foco de la flecha «Ver los renglones» y de «reintentar» ya se ve; antes la regla existía y el navegador no pintaba nada.
