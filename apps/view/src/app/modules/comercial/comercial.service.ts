@@ -4051,7 +4051,16 @@ export interface TomarSiguienteRackRespuesta {
 
 export interface CerrarRackRespuesta {
   ok: true;
-  cerrado: { aisle_id: string | null; pass: number };
+  cerrado: {
+    aisle_id: string | null;
+    pass: number;
+    /**
+     * ⭐ `[ICR.M20]` Productos que el catálogo ubica en ese rack y que **no** contaste en esta
+     * vuelta. `null` = no se puede saber (montón «sin rack» o rack sin catálogo) y entonces la
+     * pantalla **no afirma nada**. ⛔ Nunca trae cantidades: el conteo sigue ciego.
+     */
+    faltan_del_catalogo: number | null;
+  };
   siguiente: TomarSiguienteRackRespuesta;
 }
 

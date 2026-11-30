@@ -201,23 +201,15 @@ interface FeedEntry {
         -->
         @if (avisos().length) {
           <div class="ic-net ic-aviso-dup" role="status">
-            <span><i class="pi pi-info-circle" aria-hidden="true"></i> {{ avisos().length }} producto(s) ya se habían contado</span>
+            <span class="ic-aviso-cab"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ avisos().length === 1 ? 'Este producto ya se había contado' : avisos().length + ' productos ya se habían contado' }}</span>
             <ul class="ic-aviso-list">
               @for (v of avisos(); track v.scan_uuid) {
                 <li>
-                  <b>{{ v.product_name || v.sku || 'Producto' }}</b>
-                  @if (v.capture_mode === 'added') {
-                    — se <b>sumó</b> a lo contado en
-                    @for (o of v.other_captures; track $index) {
-                      <span class="ic-aviso-donde">{{ o.aisle_code || 'el montón' }}@if (o.counted_by_name) { por {{ o.counted_by_name }} }</span>@if (!$last) { <span>, </span> }
-                    }
-                  } @else {
-                    — <b>reemplazó</b> tu captura anterior@if (v.previous_own_qty !== null) { de {{ v.previous_own_qty }} } en este rack
-                  }
+                  <b>{{ v.product_name || v.sku || 'Producto' }}</b>@if (v.capture_mode === 'added') {<span> — se <b>sumó</b> a lo de @for (o of v.other_captures; track $index) {<span class="ic-aviso-donde">{{ o.aisle_code || 'el montón' }}</span>@if (o.counted_by_name) {<span> ({{ o.counted_by_name }})</span>}@if (!$last) {<span>, </span>}}</span>} @else {<span> — <b>reemplazó</b> tu captura@if (v.previous_own_qty !== null) {<span> de {{ v.previous_own_qty }}</span>} en este rack</span>}
                 </li>
               }
             </ul>
-            <button pButton [text]="true" size="small" severity="secondary" (click)="limpiarAvisos()"><span class="p-button-label">Entendido</span></button>
+            <button pButton [text]="true" size="small" severity="secondary" class="ic-aviso-ok" (click)="limpiarAvisos()"><span class="p-button-label">Entendido</span></button>
           </div>
         }
         <!-- Escaneos rechazados por el servidor (folio cerrado / segregación): no se
@@ -624,12 +616,26 @@ interface FeedEntry {
       blanco da 2.15:1 y no pasa AA como texto (sirve para rellenos, iconos y bordes).
     */
     .ic-aviso-dup {
+      /*
+        ⛔ COLUMNA, no fila. .ic-net es flex en fila y con un parrafo largo partia el titulo en
+        cuatro renglones de dos palabras a la izquierda y empujaba el boton FUERA de la caja
+        (medido en 420px el 2026-11-30: «Entendido» se leia «ntendid»). align-items: stretch
+        para que la lista y el boton ocupen el ancho, no el alto de una fila.
+      */
+      flex-direction: column; align-items: stretch; gap: .3rem;
       border: 1px solid color-mix(in srgb, var(--warn-fg, #F59E0B) 45%, transparent);
       background: color-mix(in srgb, var(--warn-fg, #F59E0B) 8%, transparent);
       color: var(--warn-soft-fg, #92400E);
     }
-    .ic-aviso-list { margin: .35rem 0 .25rem; padding-left: 1.1rem; font-size: var(--fs-xs); line-height: 1.45; }
+    .ic-aviso-cab { display: flex; align-items: center; gap: .4rem; }
+    .ic-aviso-list { margin: 0; padding-left: 1.1rem; font-size: var(--fs-xs); line-height: 1.5; }
+    /*
+      ⛔ El nombre del producto NO va monoespaciado: .ic-net b lo pone asi porque ahi los <b>
+      son cifras (tabular-nums). Aqui son nombres, y el mono los vuelve mas dificiles de leer.
+    */
+    .ic-aviso-list b { font-family: inherit; font-variant-numeric: normal; }
     .ic-aviso-donde { font-weight: 700; }
+    .ic-aviso-ok { align-self: flex-end; }
     /*
       Lo irreversible, apartado y con area tactil de 44px (Fitts en puntero grueso).
       ⛔ SIN ::ng-deep, a proposito. La clase va en el <button> de ESTA plantilla, asi que el
@@ -1302,11 +1308,30 @@ export class ComercialInventoryCountComponent {
           this.aplicarRespuestaDeLaCola(r.siguiente);
           this.refreshProgress();
           const sig = r.siguiente?.rack;
-          this.toast.add({
-            severity: 'success',
-            summary: actual ? 'Listo ' + actual.code : 'Rack cerrado',
-            detail: sig ? 'Sigue ' + sig.code : (r.siguiente?.motivo ?? 'No queda rack libre'),
-          });
+          /*
+            ⭐⭐ `[ICR.M20]` **El control de completitud del rack.** El error más caro no es
+            escanear mal: es cerrar un rack habiéndose saltado una repisa, porque nadie lo nota
+            y en la reconciliación parece robo. Si el catálogo ubica productos ahí que no
+            contaste, se dice — **sin cantidades** (el conteo sigue ciego) y **sin bloquear**
+            («no negarlo, sólo advertirlo», §4.4): el rack ya quedó cerrado.
+            ⛔ `null` significa que no se puede saber (montón «sin rack» o rack sin catálogo):
+            ahí no se afirma nada, ni que falte ni que esté completo.
+          */
+          const faltan = r.cerrado?.faltan_del_catalogo;
+          if (typeof faltan === 'number' && faltan > 0) {
+            this.toast.add({
+              severity: 'warn',
+              life: 8000,
+              summary: (actual ? actual.code + ': ' : '') + 'faltan ' + faltan + ' producto(s)',
+              detail: 'El catálogo los ubica en ese rack y no los contaste. Si ya no están ahí, sigue.',
+            });
+          } else {
+            this.toast.add({
+              severity: 'success',
+              summary: actual ? 'Listo ' + actual.code : 'Rack cerrado',
+              detail: sig ? 'Sigue ' + sig.code : (r.siguiente?.motivo ?? 'No queda rack libre'),
+            });
+          }
           this.focusCode();
         },
         error: (e) => {

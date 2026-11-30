@@ -142,7 +142,16 @@ interface FilaOcupada extends FilaDeRack {
 
 export interface CerrarRackRespuesta {
   ok: true;
-  cerrado: { aisle_id: string | null; pass: number };
+  cerrado: {
+    aisle_id: string | null;
+    pass: number;
+    /**
+     * ⭐ `[ICR.M20]` Cuántos productos que el catálogo ubica en este rack **no** tienen captura
+     * tuya en esta vuelta. `null` = el montón «sin rack» o un rack sin catálogo: entonces no se
+     * sabe y **no se afirma nada** (regla 11). ⛔ Sin cantidades: el conteo sigue ciego.
+     */
+    faltan_del_catalogo: number | null;
+  };
   siguiente: TomarSiguienteRespuesta;
 }
 
@@ -422,7 +431,56 @@ export class InventoryRackQueueService {
           [countId, fila.aisle_id, uid, uid],
         );
       }
-      return { aisle_id: fila.aisle_id as string | null, pass: Number(fila.pass) };
+      /*
+        ⭐⭐ `[ICR.M20]` **El control de que el rack se cerró COMPLETO.** Edgar, 2026-11-30:
+        «dejar lo menos posible al error humano».
+
+        El error más caro del conteo no es escanear mal: es **cerrar un rack habiéndose saltado
+        una repisa**. Nadie lo nota, y seis productos sin contar se vuelven un faltante fantasma
+        que en la reconciliación parece robo. El sistema sí lo puede saber: el catálogo de
+        ubicaciones dice qué productos viven en este rack.
+
+        Medido en Yurécuaro el 2026-11-30: **33 racks con catálogo**, con un promedio de **38.9
+        productos** cada uno (de 1 a 69). En los 23 racks sin catálogo esto devuelve 0 y la
+        pantalla no afirma nada — regla 11: lo que no se puede medir se declara, no se dibuja.
+
+        ⛔ **Esto NO rompe el conteo ciego.** El ciego es sobre CANTIDADES: acá no viaja ni una.
+        Sólo se dice cuántos productos de los que el catálogo ubica en este rack no tienen
+        captura tuya en esta vuelta — y la persona los está viendo con sus propios ojos.
+        ⛔ Y **no bloquea**: «no negarlo, sólo advertirlo» (§4.4). El rack ya quedó cerrado
+        cuando esto se calcula.
+      */
+      let faltanDelCatalogo: number | null = null;
+      if (fila.aisle_id) {
+        const { rows } = await trx.raw(
+          `SELECT count(*)::int AS n
+             FROM (
+               SELECT DISTINCT asg.product_id
+                 FROM commercial.warehouse_bins b
+                 JOIN commercial.bin_assignments asg ON asg.bin_id = b.id
+                WHERE b.active
+                  AND (b.warehouse_id, b.zona, b.pasillo, b.rack) = (
+                        SELECT r.warehouse_id, r.zona, r.pasillo, r.rack
+                          FROM commercial.warehouse_bins r WHERE r.id = ?::uuid)
+             ) esperados
+            WHERE NOT EXISTS (
+                    SELECT 1
+                      FROM commercial.inventory_count_scan_log l
+                      JOIN commercial.inventory_count_items it ON it.id = l.item_id
+                     WHERE l.count_id = ?
+                       AND l.aisle_id = ?::uuid
+                       AND l.slot = ?
+                       AND it.product_id = esperados.product_id)`,
+          [fila.aisle_id, countId, fila.aisle_id, `count_${Number(fila.pass)}`],
+        );
+        faltanDelCatalogo = Number(rows?.[0]?.n ?? 0);
+      }
+
+      return {
+        aisle_id: fila.aisle_id as string | null,
+        pass: Number(fila.pass),
+        faltan_del_catalogo: faltanDelCatalogo,
+      };
     });
 
     // Paso 4 de la regla madre: «el sistema le entrega el siguiente libre». Va en su propia
