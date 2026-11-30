@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Fixed — Compras › Revisión de facturas: se recorre con el teclado, el foco se ve y los estados se leen (RE.90 · 2026-11-30 · en código, sin soltar)
+- Con Tab ya se llega a cualquier entrada de la lista. Antes, al salir del buscador —aunque no se hubiera escrito nada— la lista se volvía a pedir y el cursor regresaba al inicio de la página: se llegaba a la fila 5 a 8 y no más. Ahora salir del buscador sólo busca si cambió lo que se busca, y recargar la lista ya no rehace las filas.
+- El marco de foco de la flecha «Ver los renglones» y de «reintentar» ya se ve; antes la regla existía y el navegador no pintaba nada.
+- «Cuadra», «Revisar», «Validada» y los demás estados de la fila pasan a un tono más oscuro que se lee sobre blanco: de 2.15:1 y 3.30:1 a 6.8:1 o más.
+- Internal: regla 6 de `check:estilos` (`anilloSinEstilo`): un `outline` sin estilo de línea no pinta nada; tope 0. Sin migración ni cambios de API.
+
 ### Changed — Gastos: una factura fuera de la norma fiscal se ve pero no se usa para un gasto (PGP.226 · 2026-11-29 · en código, sin soltar)
 - «Mandar a firma» no acepta una factura con uso S01 o con régimen distinto de 612 mientras Administración o Contabilidad no decidan «se usa» en Finanzas › Facturas fuera de norma; el mensaje dice por qué y dónde se decide. Tampoco una decidida «no se usa».
 - «Generar gasto» (comprobación X-A-10) no escribe el gasto con esa factura y le dice a Contabilidad que le toca decidir; también frena una factura que el proveedor canceló después de pedir el gasto.
