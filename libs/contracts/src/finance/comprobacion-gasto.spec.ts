@@ -1,5 +1,6 @@
 import {
-  comprobacionDelVale, montoDelAviso, montoLeidoDelVale, QUIEN_RESUELVE_TEXTO, totalParaComprobar, type SolicitudAComprobar, type ValeAComprobar,
+  comprobacionDelVale, montoDelAviso, montoLeidoDelVale, nombreDelDocumentoKepler, QUIEN_RESUELVE_TEXTO, totalParaComprobar,
+  type SolicitudAComprobar, type ValeAComprobar,
 } from './comprobacion-gasto.contract';
 
 /**
@@ -137,5 +138,29 @@ describe('[PGP.123] comprobacionDelVale', () => {
     expect(montoLeidoDelVale('', 'Evidencia subida por quien capturó — falta que alguien la revise')).toBeNull();
     expect(montoLeidoDelVale(undefined, undefined)).toBeNull();
     expect(montoDelAviso('El comprobante dice $— y la solicitud $5.00')).toBeNull();
+  });
+});
+
+/**
+ * `[PGP.123]` G-PAG.1 — Cómo se nombra el pago del gasto para ir a buscarlo en Kepler. Formas medidas en prod el
+ * 2026-11-30: `kdxf` devuelve `tipo-subtipo-folio` (`26-1-0000113`) y los tipos vistos en los pagos de gastos son
+ * 26, 25, 55 y 60, todos del género X y naturaleza D.
+ */
+describe('[PGP.123] G-PAG.1 el nombre del documento que pagó', () => {
+  it('arma el nombre con el que Kepler lo encuentra, con el tipo y el subtipo a dos dígitos', () => {
+    expect(nombreDelDocumentoKepler('26-1-0000113')).toBe('XD2601-0000113');
+    expect(nombreDelDocumentoKepler('25-1-0000007')).toBe('XD2501-0000007');
+    expect(nombreDelDocumentoKepler('55-10-0000022')).toBe('XD5510-0000022');
+    expect(nombreDelDocumentoKepler(' 26-1-0000200 ')).toBe('XD2601-0000200');
+  });
+
+  // ⛔ NEGATIVA: un documento a medias no se nombra — un nombre inventado manda a buscar algo que no existe.
+  it('sin tipo, subtipo o folio no inventa un documento', () => {
+    expect(nombreDelDocumentoKepler(null)).toBeNull();
+    expect(nombreDelDocumentoKepler(undefined)).toBeNull();
+    expect(nombreDelDocumentoKepler('')).toBeNull();
+    expect(nombreDelDocumentoKepler('26-0000113')).toBeNull();
+    expect(nombreDelDocumentoKepler('26-1-')).toBeNull();
+    expect(nombreDelDocumentoKepler('XD2601-0000113')).toBeNull();
   });
 });

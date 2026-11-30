@@ -216,6 +216,53 @@ export interface EscrituraDelGastoEnLaBase {
 }
 
 /**
+ * `[PGP.123]` G-PAG.1 (2026-11-30) — **¿Ya salió el dinero?** El gasto (X-A-10) NO mueve la caja: deja un cargo en la
+ * cuenta por pagar del acreedor (`kepler_ods.kdxe`, `c3='A'`), y la caja la mueve el PAGO (`X-D-26`, a veces `X-D-25`
+ * o `X-D-55`), que es lo que aparece en `/finanzas/caja-general`.
+ *
+ * Medido en prod el 2026-11-30: de 3,880 gastos de 90 días en las 9 sucursales, **87.0 % ya pagados** (`c20 = 0`) y
+ * 503 abiertos por $2.59M; pero de los recién aplicados (≤ 2 días) **sólo 7 de 45 estaban pagados**. Por eso un vale
+ * recién comprobado casi nunca tiene el dinero fuera, y decir que «salió» afirma lo que no se midió. Del cargo al
+ * pago: mediana **1 día**, p90 5, máximo 71 (n = 7,464 aplicaciones).
+ *
+ * ⛔ **El hecho es `saldo` (`kdxe.c20`, el saldo GUARDADO), nunca la suma de las aplicaciones.** El ODS no ve los
+ * DELETE de Kepler (GOTCHAS §22) y `kdxf` acumula: medido, el cargo 05/`0000069` de GB004 ($136.73, saldo 0) trae
+ * **seis** aplicaciones que suman $185.50. Por eso `documento` y `fecha` viajan como REFERENCIA —para ir a buscarlo
+ * en Kepler— y ningún importe aplicado se publica.
+ */
+export interface PagoDelGasto {
+  /** El cargo en la cuenta por pagar (`kdxe.c11`). */
+  importe: number | null;
+  /** Lo que falta por pagar de ese cargo (`kdxe.c20`). `0` = pagado. */
+  saldo: number | null;
+  /** `true` saldo 0 · `false` falta · `null` no se pudo leer (se declara, no se dibuja). */
+  pagado: boolean | null;
+  /** El cargo se pagó en parte: queda saldo, pero menor que el importe. */
+  parcial: boolean;
+  /** El documento que lo pagó, como lo nombra Kepler: `X-D-26 0000113`. Referencia, no prueba del monto. */
+  documento: string | null;
+  /** `YYYY-MM-DD` de la aplicación más reciente. */
+  fecha: string | null;
+  /** Cuántas aplicaciones trae el cargo en `kdxf` (> 1 = se pagó en varias). */
+  aplicaciones: number;
+}
+
+/**
+ * `[PGP.123]` G-PAG.1 — **Cómo se nombra el pago para ir a buscarlo en Kepler**: `26-1-0000113` → `XD2601-0000113`.
+ *
+ * Es el mismo vocabulario de `XA1501-<folio>` (`documentoKepler`, PGP.79) y el que ya usa la pista de una solicitud
+ * cancelada: género + naturaleza + tipo + subtipo, y el folio detrás. No se inventa una forma nueva (ADR-056).
+ *
+ * Los pagos de un gasto son género `X`, naturaleza `D` — medido en prod el 2026-11-30 sobre las 24,463 aplicaciones a
+ * cargos tipo 10 de acreedores `G*`: tipo `26` (23,780), `25` (574), `55` (106) y `60` (3), todas `X-D-*`. Sin tipo,
+ * subtipo o folio devuelve `null`: un documento a medias no se nombra.
+ */
+export function nombreDelDocumentoKepler(doc: unknown): string | null {
+  const m = /^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{1,10})\s*$/.exec(String(doc ?? ''));
+  return m ? `XD${m[1].padStart(2, '0')}${m[2].padStart(2, '0')}-${m[3]}` : null;
+}
+
+/**
  * `[PGP.123]` G.9 — Lo que «Esperan a Kepler» dice del gasto de un vale validado que no lo tiene (anexo G §14):
  * la regla G.5 (se comprueba solo, o el motivo y a quién le toca), cómo va el X-A-10 que escribe la Suite, y si en esa
  * base la escritura está abierta. Lo calcula el servidor en lote; la pantalla sólo lo pinta.
@@ -225,4 +272,9 @@ export interface ComprobacionEnLaCola {
   /** `null` = la Suite todavía no lo ha intentado. */
   gasto: EstadoKeplerDelGasto | null;
   escritura: EscrituraDelGastoEnLaBase;
+  /**
+   * G-PAG.1 — El pago del gasto en Kepler (`kdxe`/`kdxf`). `null` = no se pudo leer, o el gasto todavía no existe:
+   * la ruta lo declara `sin_medir`, nunca «sin pagar».
+   */
+  pago?: PagoDelGasto | null;
 }

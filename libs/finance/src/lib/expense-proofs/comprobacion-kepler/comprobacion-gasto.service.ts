@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import type { Knex } from 'knex';
 import { KNEX_NEW_DB, TenantKnexService, latirCron, todayMx, urlDeServidor } from '@megadulces/platform-core';
 import {
-  comprobacionDelVale, totalParaComprobar, montoLeidoDelVale, formaPago, type ComprobacionEnLaCola, type EscrituraDelGastoEnLaBase, type EstadoKeplerDelGasto,
+  comprobacionDelVale, totalParaComprobar, montoLeidoDelVale, formaPago, nombreDelDocumentoKepler,
+  type ComprobacionEnLaCola, type EscrituraDelGastoEnLaBase, type EstadoKeplerDelGasto, type PagoDelGasto,
   type SolicitudAComprobar, type ValeAComprobar,
 } from '@megadulces/contracts';
 
@@ -124,6 +125,40 @@ const SQL_LOTE_SOLICITUDES = `SELECT s.sucursal, btrim(s.c6) AS folio, btrim(s.c
 /** El RFC (`kdxd.c10`) de esos acreedores, en una pasada. */
 const SQL_LOTE_RFC = `SELECT DISTINCT ON (sucursal, btrim(c2)) sucursal, btrim(c2) AS clave, nullif(btrim(c10), '') AS rfc
     FROM kepler_ods.kdxd WHERE sucursal = ANY(?::text[]) AND btrim(c2) = ANY(?::text[]) ORDER BY sucursal, btrim(c2), c1`;
+/**
+ * `[PGP.123]` G-PAG.1 — **El pago del gasto**: el cargo del X-A-10 en la cuenta por pagar (`kdxe`, `c3='A'`) con su
+ * saldo guardado, y como REFERENCIA el documento que lo aplicó más recientemente (`kdxf`, `c7='10'`).
+ *
+ * Las dos tablas se barren UNA vez cada una (`MATERIALIZED`), no una por vale: medido en prod el 2026-11-30, con 60
+ * pares la versión correlacionada tardaba 685 ms y ésta **56 ms** (5 ms para un solo vale). Control negativo: un folio
+ * inventado (`9999999`) devuelve 0 filas.
+ *
+ * ⛔ No se suma `kdxf.c10`: el ODS conserva aplicaciones que Kepler borró (GOTCHAS §22) y la suma miente — medido, el
+ * cargo 05/`0000069` ($136.73, saldo 0) trae seis aplicaciones por $185.50. Quien dice si salió el dinero es `c20`.
+ *
+ * ⚠️ Compara sin `btrim`: medido, las 62,357 filas de `kdxe` traen `c6` a 7 dígitos exactos y ninguna con espacios;
+ * `c4`/`c5` son `numeric`. Si un folio llegara con espacios, ese vale saldría `sin_medir` (se dice), nunca con el
+ * pago de otro.
+ */
+const SQL_LOTE_PAGO = `
+WITH pares AS (SELECT DISTINCT suc, fol FROM unnest(?::text[], ?::text[]) AS p(suc, fol)),
+cargos AS MATERIALIZED (
+  SELECT e.sucursal, e.c2 AS acreedor, e.c6 AS folio, e.c11::float8 AS importe, e.c20::float8 AS saldo
+    FROM kepler_ods.kdxe e
+   WHERE e.sucursal = ANY(?::text[]) AND e.c6 = ANY(?::text[]) AND e.c3 = 'A' AND e.c4 = 10 AND e.c5 = 1
+), elegidos AS (SELECT c.* FROM cargos c JOIN pares p ON p.suc = c.sucursal AND p.fol = c.folio),
+aplic AS MATERIALIZED (
+  SELECT x.sucursal, x.c2 AS acreedor, x.c9 AS folio, count(*)::int AS aplicaciones,
+         (array_agg(x.c4 || '-' || x.c5 || '-' || x.c6 ORDER BY x.c3 DESC, x.c6 DESC))[1] AS doc,
+         max(to_char(x.c3, 'YYYY-MM-DD')) AS fecha
+    FROM kepler_ods.kdxf x
+   WHERE x.sucursal = ANY(?::text[]) AND x.c9 = ANY(?::text[]) AND x.c7 = '10' AND x.c8 = '1'
+   GROUP BY 1, 2, 3
+)
+SELECT e.sucursal, e.folio, e.importe, e.saldo, a.doc, a.fecha, coalesce(a.aplicaciones, 0) AS aplicaciones
+  FROM elegidos e
+  LEFT JOIN aplic a ON a.sucursal = e.sucursal AND a.acreedor = e.acreedor AND a.folio = e.folio`;
+
 /** Los gastos vivos (X-A-10) de esas solicitudes (`idx_kdm1_xa_chain`). */
 const SQL_LOTE_GASTOS = `SELECT g.sucursal, btrim(g.c39) AS solicitud, min(btrim(g.c6)) AS gasto_folio
     FROM kepler_ods.kdm1 g
@@ -173,6 +208,42 @@ export class ComprobacionGastoService {
       return { ...r, gasto_vivo: !!r.gasto_folio };
     } catch (e) {
       this.logger.warn(`vale de ${sucursal}/${folio}: no se pudo leer la solicitud en el ODS: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+  /**
+   * `[PGP.123]` G-PAG.1 — **¿Ya salió el dinero de esos gastos?** En LOTE, por (sucursal, folio del X-A-10): el saldo
+   * del cargo en la cuenta por pagar y, como referencia, el documento que lo pagó. `null` = no se pudo leer: el
+   * contrato lo declara, la ruta lo pinta `sin_medir` y NUNCA se dibuja como «sin pagar».
+   */
+  private async pagosDeLosGastos(trx: Trx, gastos: ReadonlyArray<{ sucursal: string; folio: string | null }>): Promise<Map<string, PagoDelGasto> | null> {
+    const pares = gastos.filter((g) => g.sucursal && g.folio);
+    if (!pares.length) return new Map();
+    try {
+      type Fila = { sucursal: string; folio: string; importe: number | null; saldo: number | null; doc: string | null; fecha: string | null; aplicaciones: number };
+      const sucs = pares.map((g) => g.sucursal);
+      const fols = pares.map((g) => String(g.folio));
+      // En su SAVEPOINT (GOTCHAS §2): si falla, la transacción de la cola sigue viva y el pago se declara sin medir.
+      const filas = await trx.transaction(async (sp) => ((await sp.raw(SQL_LOTE_PAGO, [sucs, fols, sucs, fols, sucs, fols])) as { rows: Fila[] }).rows);
+      const out = new Map<string, PagoDelGasto>();
+      for (const f of filas) {
+        const importe = f.importe == null ? null : Number(f.importe);
+        const saldo = f.saldo == null ? null : Number(f.saldo);
+        const cent = (x: number | null): number | null => (x == null ? null : Math.round(x * 100));
+        const pagado = saldo == null ? null : cent(saldo) === 0;
+        out.set(`${f.sucursal}|${f.folio}`, {
+          importe, saldo, pagado,
+          // Pagado en parte: queda saldo, pero menos que el cargo. Con el importe sin leer no se afirma.
+          parcial: pagado === false && importe != null && saldo != null && (cent(saldo) as number) < (cent(importe) as number),
+          documento: nombreDelDocumentoKepler(f.doc),
+          fecha: f.fecha ?? null,
+          aplicaciones: Number(f.aplicaciones ?? 0),
+        });
+      }
+      return out;
+    } catch (e) {
+      this.logger.warn(`la cola: no se pudo leer el pago de ${pares.length} gastos en el ODS: ${(e as Error).message}`);
       return null;
     }
   }
@@ -252,12 +323,22 @@ export class ComprobacionGastoService {
       }
       const encendidas = new Set<string>(await trx.transaction(async (sp) => sp('commercial.kepler_push_switch')
         .where({ tipo: TIPO_INTERRUPTOR, encendida: true }).pluck('sucursal')).catch(() => [] as string[]));
+      // G-PAG.1 — El pago de los gastos que ya tienen folio (del ODS o del que escribió la Suite).
+      const folioDelGasto = (v: ValeParaGasto): string | null => {
+        const s = solicitudes.get(`${String(v.sucursal ?? '').trim()}|${folio7(v.folio_solicitud)}`) ?? null;
+        const f = String(s?.gasto_folio ?? v.kepler_expense_folio ?? '').trim();
+        return f ? folio7(f) : null;
+      };
+      const pagos = await this.pagosDeLosGastos(trx, vales.map((v) => ({ sucursal: String(v.sucursal ?? '').trim(), folio: folioDelGasto(v) })));
+
       const hoy = todayMx();
       for (const v of vales) {
         const s = solicitudes.get(`${String(v.sucursal ?? '').trim()}|${folio7(v.folio_solicitud)}`) ?? null;
         const declarado = !!String(v.cfdi_uuid ?? '').trim();
         const cfdi = declarado ? cfdis.get(String(v.cfdi_uuid).trim().toLowerCase()) ?? null : null;
+        const gf = folioDelGasto(v);
         out.set(String(v.id), {
+          pago: pagos && gf ? pagos.get(`${String(v.sucursal ?? '').trim()}|${gf}`) ?? null : null,
           comprobacion: comprobacionDelVale({ status: v.status, sucursal: v.sucursal, folio_solicitud: v.folio_solicitud,
             total: totalParaComprobar(v.importe, v.capture_meta), cfdi, cfdi_declarado: declarado, monto_leido: montoLeidoDelVale(v.monto_ocr, v.revision_nota) }, s, hoy),
           gasto: conG6 && (v.kepler_expense_status || v.kepler_expense_folio) ? this.estadoDe(v) : null,
