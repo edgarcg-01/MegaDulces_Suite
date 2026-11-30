@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListene
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { Subscription } from 'rxjs';
 import { CommonModule } from '@angular/common';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -27,8 +27,13 @@ import { money, dmy } from './finanzas-format';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
+import {
+  type Sev, plural, diasEntre, hoyMx, variantesDeFolio, consultaDeCortes, celdaLlegada, fraseDelCorte, llegadaDelCobro, ligaAlRastro,
+} from './cortes-sucursales.shared';
 
-type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
+// `[CSU.32]` Viven en `cortes-sucursales.shared.ts` (las usa también «Facturas de contado»); se re-exportan aquí para
+// que quien las importaba de este archivo siga igual.
+export { diasEntre, hoyMx, variantesDeFolio, consultaDeCortes, celdaLlegada, fraseDelCorte, llegadaDelCobro } from './cortes-sucursales.shared';
 
 const COBRO: Record<CorteEstadoCobro, { label: string; sev: Sev }> = {
   sin_cobro: { label: 'Sin cobro', sev: 'secondary' },
@@ -88,31 +93,6 @@ export function camposBuscablesDeCorte(c: CorteRow): (string | number | null | u
 }
 
 /**
- * `[CSU.13]` Cómo se ESCRIBE un folio de Kepler a mano, medido en lo que reportó el PM: «au501-00076» para
- * el cobro `UA0501-0000076`. Tres diferencias contra el folio real, las tres comunes:
- *   · las letras al revés (`AU` por `UA`: el documento es U-A-5-1),
- *   · el tipo sin su cero (`501` por `0501`, o hasta `51`),
- *   · el folio con otra cantidad de ceros (`00076` por `0000076`).
- * Como la búsqueda compara FRAGMENTOS de texto, ninguna de esas formas encontraba nada. La regla: un folio
- * se compara por NÚMERO, no por texto. El documento publica sus variantes cortas (folio sin ceros) y la
- * consulta se lleva a esa misma forma corta con `consultaDeCortes`.
- */
-export function variantesDeFolio(prefijo: string | null | undefined, folio: string | null | undefined): string[] {
-  const m = (prefijo ?? '').toUpperCase().match(/^([A-Z])([A-Z])(\d{2})(\d{2})$/);
-  if (!m || !folio || !/^\d+$/.test(folio)) return [];
-  const [, a, b, tipo, serie] = m;
-  const n = String(Number(folio));
-  const tipos = [...new Set([`${tipo}${serie}`, `${Number(tipo)}${serie}`, `${Number(tipo)}${Number(serie)}`])];
-  // `#` cierra el número: sin él, `ua0501-76` sería fragmento de `ua0501-761` y el folio 76 traería el 761.
-  return [`${a}${b}`, `${b}${a}`].flatMap((letras) => tipos.map((t) => `${letras}${t}-${n}#`));
-}
-
-/** Lleva cada palabra con forma de folio (`au501-00076`, `UA0501-0000076`) a su forma corta (`au501-76#`). */
-export function consultaDeCortes(q: string | null | undefined): string {
-  return (q ?? '').split(/\s+/).map((t) => t.replace(/^([a-z]{2}\d{1,4})-0*(\d+)$/i, '$1-$2#')).join(' ');
-}
-
-/**
  * `[CSU.15]` Un día de una sucursal, con sus cortes adentro. Es la fila de la lista principal.
  *
  * El grano es **(fecha, sucursal)** y no sólo la fecha: el total que hoy se suma a mano es el de
@@ -164,14 +144,6 @@ export function celdaCorte(c: CorteRow): { label: string; sev: Sev } {
   if (c.cuadre === 'cuadra' && c.arqueo?.arqueo_declarado) return { label: '= esperado', sev: 'secondary' };
   return { label: etiquetaCuadre(c), sev: CUADRE[c.cuadre].sev };
 }
-
-/** `[CSU.21]` Días entre dos fechas 'YYYY-MM-DD'. */
-export function diasEntre(desde: string, hasta: string): number {
-  return Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000);
-}
-
-/** `[CSU.21]` Hoy en la hora de la tienda, 'YYYY-MM-DD'. */
-export const hoyMx = (): string => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
 
 /**
  * `[CSU.20]` Por qué un conteo del cajero no está en ningún corte, en palabras. «Sin caja» es una
@@ -326,8 +298,6 @@ export function agruparCortesPorDia(
 }
 
 // ─── [CSU.31] Anexo FB: ¿dónde está hoy el dinero que vendió cada caja? ─────────────────────────────────────
-
-const plural = (n: number, uno: string, varios: string): string => `${n.toLocaleString('es-MX')} ${n === 1 ? uno : varios}`;
 
 /**
  * `[CSU.31]` CSU.UI.1 — el último cobro aplicado **hasta hoy**. Kepler trae cobros con fecha futura (medido el
@@ -500,67 +470,6 @@ export function fraseDelPeriodo(
   return t;
 }
 
-/**
- * `[CSU.31]` ¿Llegó el dinero del corte?, como se pinta en la lista y en el detalle. `null` = no se midió: la celda
- * cae al estado de cobro de siempre (nunca «no llegó»). Color (CSU.UI.7): «llegó» y «por saber» neutros; ámbar lo
- * que lleva más del plazo sin depósito y lo aplicado sin testigo.
- */
-export function celdaLlegada(c: CorteRow, hoy: string, plazo: number): { label: string; sev: Sev } | null {
-  const l = c.llegada ?? null;
-  if (!l) return null;
-  const edad = l.edad_dias ?? diasEntre(c.fecha, hoy);
-  switch (l.estado) {
-    // Revisión: un corte saldado SÓLO con devoluciones o ajustes (cuenta puente) queda «llegó» con $0 llegado: nada
-    // falta, pero tampoco llegó dinero. Se dice lo que es (y así no choca con «Con dinero que ya llegó»).
-    case 'llego': return l.llego < 0.005 && l.puente > 0.005 ? { label: 'Saldado con devoluciones o ajustes', sev: 'secondary' } : { label: 'Llegó', sev: 'secondary' };
-    case 'por_saber': return { label: `Por saber ${money(l.por_saber)}`, sev: 'secondary' };
-    case 'sin_conciliar': return { label: `Sin conciliar ${money(l.sin_conciliar)}`, sev: 'warn' };
-    case 'parcial': return { label: `Falta depositar ${money(l.sin_deposito)}`, sev: edad > plazo ? 'warn' : 'secondary' };
-    case 'sin_deposito': return { label: `Sin depósito · ${plural(edad, 'día', 'días')}`, sev: edad > plazo ? 'warn' : 'secondary' };
-  }
-}
-
-/** `[CSU.31]` La respuesta del corte, arriba del detalle (Q.1): dónde está su dinero, en una o dos frases. */
-export function fraseDelCorte(c: CorteRow): string | null {
-  const l = c.llegada ?? null;
-  if (!l) return null;
-  const fechas = c.cobros.map((b) => b.fecha).filter((f): f is string => !!f).sort();
-  const cuando = !fechas.length ? '' : fechas[0] === fechas[fechas.length - 1] ? ` el ${dmy(fechas[0])}` : ` del ${dmy(fechas[0])} al ${dmy(fechas[fechas.length - 1])}`;
-  const cuentas = [...new Set(c.cobros.map((b) => b.llegada?.cuenta_bancos ?? b.cuenta_tesoreria).filter((x): x is string => !!x))];
-  const a = cuentas.length ? ` a ${cuentas.length > 2 ? `${cuentas.length} cuentas` : cuentas.join(' y ')}` : '';
-  const tambien = l.llego > 0.005 ? ` ${money(l.llego)} sí llegaron.` : '';
-  switch (l.estado) {
-    case 'llego':
-      if (l.llego < 0.005 && l.puente > 0.005) return `Kepler saldó el corte con devoluciones o ajustes por ${money(l.puente)}: ese dinero no viaja al banco.`;
-      return `El dinero del corte llegó: ${money(l.llego)} en ${plural(c.cobros.length, 'depósito', 'depósitos')}${cuando}${a}.`;
-    case 'por_saber': return `${money(l.por_saber)} están en una cuenta cuyo estado de cuenta Bancos todavía no tiene completo para esa fecha: no se puede saber si llegaron.${tambien}`;
-    // Revisión: «sin conciliar» es que falta el TESTIGO, no que falte el dinero: se dice eso.
-    case 'sin_conciliar': return `${money(l.sin_conciliar)} que Kepler aplicó a este corte no tienen renglón del banco ni entrada de Caja General que los respalde: Bancos no los ha conciliado.${tambien}`;
-    case 'parcial': return `Falta depositar ${money(l.sin_deposito)} de ${money(c.monto)}.${tambien}`;
-    case 'sin_deposito': return `Kepler no le ha aplicado ningún depósito${l.edad_dias != null ? `; el corte tiene ${plural(l.edad_dias, 'día', 'días')}` : ''}.`;
-  }
-}
-
-/** `[CSU.31]` Dónde llegó UN depósito, en palabras. `alerta` = lo aplicado no tiene testigo. */
-export function llegadaDelCobro(b: CorteCobro): { titulo: string; alerta: boolean } {
-  const l = b.llegada ?? null;
-  if (!l) return { titulo: 'No se pudo medir si llegó.', alerta: false };
-  const cuenta = l.cuenta_bancos ?? b.cuenta_tesoreria ?? l.cuenta;
-  switch (l.estado) {
-    case 'en_banco': return { titulo: l.renglones.some((r) => r.debil) ? 'En el banco (probable: lo ligó un pase débil de la conciliación)' : 'En el banco', alerta: false };
-    case 'en_caja_general': return { titulo: 'En Caja General', alerta: false };
-    case 'caja_sin_asiento': return { titulo: 'Falta su entrada en Caja General', alerta: true };
-    case 'banco_sin_libro': {
-      // El último día del estado de cuenta suele venir cortado (CSU.26): si llega justo al día del depósito, se dice.
-      const mismoDia = !!l.libro_hasta && !!b.fecha && l.libro_hasta >= b.fecha ? ', el mismo día del depósito, y ese último día suele venir incompleto' : '';
-      return { titulo: `Todavía no se puede saber: el estado de cuenta de ${cuenta ?? 'esa cuenta'} en Bancos llega al ${l.libro_hasta ? dmy(l.libro_hasta) : '—'}${mismoDia}`, alerta: false };
-    }
-    case 'sin_conciliar': return { titulo: `Sin conciliar en Bancos${cuenta ? ` (${cuenta}${l.libro_hasta ? `, su estado de cuenta llega al ${dmy(l.libro_hasta)}` : ''})` : ''}`, alerta: true };
-    case 'puente': return { titulo: 'No viaja a un banco: devolución, ajuste o traspaso', alerta: false };
-    case 'sin_cuenta': return { titulo: 'Sin cuenta de tesorería en Kepler', alerta: true };
-  }
-}
-
 /** El corte de caja POS (U-D-23) arrancó en Kepler con el cambio del 1-oct-2026. */
 const INICIO_CORTES = '2026-10-01';
 
@@ -581,7 +490,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, FormsModule, ButtonModule, TableModule, SelectModule, DatePickerModule, TagModule,
-    InputTextModule, IconFieldModule, InputIconModule, MetricStripComponent, SucursalPipe, PageTabsComponent, ContextHelpComponent, SidePeekComponent],
+    InputTextModule, IconFieldModule, InputIconModule, MetricStripComponent, SucursalPipe, PageTabsComponent, ContextHelpComponent, SidePeekComponent, RouterLink],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head">
@@ -855,10 +764,11 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
                     <p class="cs-hint">Ningún ticket de este turno se facturó.</p>
                   } @else {
                     <div class="dt-scope"><table class="cs-mini cs-facturas dt-stack">
-                      <thead><tr><th scope="col">Factura</th><th scope="col">Ticket</th><th scope="col">Cliente</th><th scope="col" class="ta-r">Monto</th><th scope="col">Nota de crédito</th></tr></thead>
+                      <thead><tr><th scope="col">Factura</th><th scope="col">Ticket</th><th scope="col">Cliente</th><th scope="col" class="ta-r">Monto con impuestos</th><th scope="col">Nota de crédito</th></tr></thead>
                       <tbody>
                         @for (f of ft.facturas; track f.tipo + '-' + f.folio) {
-                          <tr><td role="cell" data-label="Factura"><span class="cs-mono">{{ f.folio }}</span><span class="cs-sub-celda">{{ f.tipo_nombre ?? ('Tipo ' + f.tipo) }}@if (f.fecha !== c.fecha) { · facturada el {{ dmy(f.fecha) }} }</span></td>
+                          <!-- [CSU.32] El folio abre el rastro de la factura en «Facturas de contado» (el mes de la factura). -->
+                          <tr><td role="cell" data-label="Factura"><a class="cs-link cs-mono" [routerLink]="['/finanzas/cortes-sucursales/facturas']" [queryParams]="ligaRastro(f)" [attr.aria-label]="'Rastro de la factura ' + f.folio">{{ f.folio }}</a><span class="cs-sub-celda">{{ f.tipo_nombre ?? ('Tipo ' + f.tipo) }}@if (f.fecha !== c.fecha) { · facturada el {{ dmy(f.fecha) }} }</span></td>
                             <td role="cell" class="cs-mono" data-label="Ticket">{{ f.ticket ? f.ticket.caja + '-' + sinCerosFolio(f.ticket.folio) : '—' }}</td>
                             <td role="cell" data-label="Cliente">{{ f.cliente ?? '—' }}</td>
                             <td role="cell" class="ta-r num" data-label="Monto">{{ money(f.total) }}</td>
@@ -1405,6 +1315,8 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
    */
   private readonly route = inject(ActivatedRoute, { optional: true });
   private sucursalPedida: string | null = null;
+  /** `[CSU.32]` El corte que pidió el rastro de una factura (`?corte=<clave>`): se abre una vez, si está en el periodo. */
+  private cortePedido: string | null = null;
 
   /**
    * `[CSU.31]` CSU.UI.3: debajo de 68.75rem la rejilla pone el detalle DEBAJO de la lista (fuera de la vista); ahí
@@ -1424,6 +1336,7 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
     const m = qp?.get('month');
     if (m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m)) this.mes.set(m);
     this.sucursalPedida = qp?.get('sucursal') || null;
+    this.cortePedido = qp?.get('corte') || null;
     this.reload();
   }
 
@@ -1469,6 +1382,16 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
         if (!this.selSuc() && !d.alcance.todas && d.sucursales.length === 1) this.selSuc.set(d.sucursales[0]);
         const c = this.selCorte();
         this.selCorte.set(c ? d.cortes.find((x) => x.clave === c.clave) ?? null : null);
+        // [CSU.32] «Abrir el corte» desde el rastro de una factura: su sucursal, su día abierto y su detalle.
+        if (this.cortePedido) {
+          const k = d.cortes.find((x) => x.clave === this.cortePedido);
+          this.cortePedido = null;
+          if (k) {
+            this.selSuc.set(d.sucursales.find((x) => x.sucursal === k.sucursal) ?? this.selSuc());
+            this.abiertosManual.update((e) => ({ ...e, [`${k.fecha}|${k.sucursal}`]: true }));
+            this.selCorte.set(k);
+          }
+        }
         this.loading.set(false);
       },
       error: () => { this.loading.set(false); this.err.set('No se pudieron cargar los cortes.'); },
@@ -1643,6 +1566,8 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
   celdaDeLlegada(c: CorteRow): { label: string; sev: Sev } | null { return celdaLlegada(c, hoyMx(), this.plazo()); }
   fraseCorte(c: CorteRow): string | null { return fraseDelCorte(c); }
   llegadaCobro(b: CorteCobro): { titulo: string; alerta: boolean } { return llegadaDelCobro(b); }
+  /** `[CSU.32]` A dónde lleva el folio de una factura del turno: su rastro, en el mes de la factura. */
+  ligaRastro(f: FacturaContado): Record<string, string> { return ligaAlRastro(f); }
   aplicadoDe(c: CorteRow): number { return Math.round(c.cobros.reduce((t, b) => t + b.monto, 0) * 100) / 100; }
   /** El folio del ticket como lo dice la caja: «5168», no «0005168» (la maqueta: «ticket 3-5114»). */
   sinCerosFolio(f: string): string { return /^\d+$/.test(f) ? String(Number(f)) : f; }

@@ -105,7 +105,7 @@ export function parametrosFacturas(desde: string, hasta: string, sucursales: str
 export type NotaDeCredito = FacturaNotaCredito;
 export type TicketDeOrigen = FacturaTicket;
 /** La factura sin su corte (el corte lo pone `armarFacturas`). */
-export type FacturaDeContado = Omit<FacturaContado, 'corte' | 'sin_corte'>;
+export type FacturaDeContado = Omit<FacturaContado, 'corte' | 'sin_corte' | 'estado'>;
 
 /** Una fila de `SQL_FACTURAS_CONTADO` (los `numeric` llegan como texto). */
 export interface FacturaCruda {
@@ -214,7 +214,7 @@ export function armarFacturas(
   cortes: ReadonlyArray<CorteRow>,
   o: {
     periodo: { from: string; to: string }; alcance: CortesAlcance; sucursal: string | null; corte: string | null;
-    rango: { desde: string; hasta: string }; llegada_medida: boolean;
+    rango: { desde: string; hasta: string }; llegada_medida: boolean; plazo_cobro_dias: number;
   },
 ): FacturasContadoResponse {
   const pedido = o.corte ? cortes.find((c) => c.clave === o.corte) ?? null : null;
@@ -227,7 +227,9 @@ export function armarFacturas(
   for (const f of [...elegidas].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.folio.localeCompare(a.folio))) {
     const r = pedido ? { corte: pedido, por_que: null } : corteDeFactura(f, cortes, o.rango);
     if (r.corte) usados[r.corte.clave] = aFacturaCorte(r.corte);
-    salida.push({ ...f, corte: r.corte ? r.corte.clave : null, sin_corte: r.por_que });
+    // [CSU.32] El estado viaja en cada factura: la pantalla filtra por él y su lista llega al número de `por_corte`.
+    const estado: FacturaEstadoCorte = r.corte ? (r.corte.llegada?.estado ?? 'no_medido') : r.por_que;
+    salida.push({ ...f, corte: r.corte ? r.corte.clave : null, sin_corte: r.por_que, estado });
     let t = porTipo.get(f.tipo);
     if (!t) {
       t = { tipo: f.tipo, tipo_nombre: f.tipo_nombre, facturas: 0, monto: 0, notas: 0, notas_monto: 0, neto: 0,
@@ -236,7 +238,6 @@ export function armarFacturas(
     }
     t.facturas += 1; t.monto = r2(t.monto + f.total); t.notas += f.notas.length; t.notas_monto = r2(t.notas_monto + f.notas_total);
     t.neto = r2(t.neto + f.neto);
-    const estado: FacturaEstadoCorte = r.corte ? (r.corte.llegada?.estado ?? 'no_medido') : r.por_que;
     t.por_corte[estado].facturas += 1;
     t.por_corte[estado].monto = r2(t.por_corte[estado].monto + f.total);
   }
@@ -244,6 +245,7 @@ export function armarFacturas(
     periodo: o.periodo, alcance: o.alcance, sucursal: o.sucursal, corte: o.corte,
     tipos: [...porTipo.values()].sort((a, b) => b.monto - a.monto),
     facturas: salida, cortes: usados, cortes_desde: o.rango.desde, cortes_hasta: o.rango.hasta, llegada_medida: o.llegada_medida,
+    plazo_cobro_dias: o.plazo_cobro_dias,
   };
 }
 

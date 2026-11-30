@@ -3359,6 +3359,31 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  // [CSU.32] Anexo FB: la pestaña «Facturas de contado» y el rastro de una factura.
+  'facturas-contado': {
+    title: 'Facturas de contado',
+    intro: 'Cada factura de contado sale de un ticket de caja, y el dinero de ese ticket lo trae el corte de su turno. Aquí se ven las facturas por tipo, con sus notas de crédito, y si el dinero de su corte llegó al banco o a Caja General. Tocar una factura abre su rastro: factura → ticket → corte → depósitos → banco.',
+    groups: [
+      {
+        heading: 'Qué entra',
+        entries: [
+          { term: 'TK Contado y Cont No Fiscal', def: 'Las facturas de Kepler U-D-5 («Factura TK Contado») y U-D-12 («Factura Cont No Fiscal»): las que salen de un ticket de caja. La factura global (U-D-6), las de Telemarketing (U-D-8) y las de crédito no salen de un ticket y no entran aquí.' },
+          { term: 'Monto con impuestos', def: 'El importe de la factura en Kepler, con IVA e IEPS: lo que pagó el cliente.' },
+          { term: 'Nota de crédito', def: 'La nota de crédito de Kepler ligada a la factura (U-A-21 fiscal, U-A-25 no fiscal), con su motivo. El neto es la factura menos sus notas. El corte ya la descuenta como devolución del turno.' },
+          { term: 'Las facturas no suman a la venta', def: 'Una factura de contado es un ticket que ya está en la venta de su turno: sumarla aparte contaría dos veces el mismo dinero.' },
+        ],
+      },
+      {
+        heading: '¿Llegó su dinero?',
+        entries: [
+          { term: 'El estado es el de su corte', def: 'Kepler liga el depósito al corte, no al ticket ni a la factura. Por eso cada factura dice lo que pasó con el dinero de su corte: llegó, por saber, falta depositar, sin conciliar o sin depósito (mismas palabras que en Cortes / Sucursales).' },
+          { term: 'A dónde', def: 'La cuenta a la que Kepler aplicó los depósitos del corte. Si el corte se depositó en varias cuentas, dice cuántas: no se puede saber en cuál quedó una factura, y la pantalla no lo adivina.' },
+          { term: 'Sin corte', def: 'La factura no tiene corte en este periodo: su ticket es de otro mes (su corte se ve en ese mes), de antes del 1-oct-2026 (no existía el corte de caja en Kepler), no hay corte de su turno, o dos cortes casan con su turno.' },
+          { term: 'Rastro', def: 'Los cinco pasos de una factura hasta el banco: la factura y sus notas, el ticket de donde salió, el corte de su turno, los depósitos que Kepler aplicó a ese corte y dónde está cada uno (el renglón del estado de cuenta o la entrada de Caja General).' },
+        ],
+      },
+    ],
+  },
 
   // `[GP.A.5]` Crédito de clientes › Por autorizar. Lo lee Crédito y cobranza al decidir un pedido de
   // telemarketing. Cada cifra está medida en producción (anexo EA de GP, 19 al 23 de noviembre de 2026).
