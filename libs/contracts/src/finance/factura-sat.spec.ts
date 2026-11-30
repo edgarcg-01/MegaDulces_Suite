@@ -324,7 +324,7 @@ describe('[PGP.122] S.13 — lo que ve la persona', () => {
   const item = (p: Partial<FacturaPorRegistrar>): FacturaPorRegistrar => ({
     uuid: 'u', emisor_rfc: RFC, emisor_nombre: 'A', serie_folio: null, fecha: '2026-11-05', dias: 1, total: 100, subtotal: 86.21,
     descuento: 0, iva: 13.79, metodo_pago: null, forma_pago: null, acreedores: [], sucursal: sucursalPropuesta(new Map()),
-    contabilizada: null, motivo: '', avisos: [], ...p,
+    contabilizada: null, motivo: '', avisos: [], fuera_de_norma: null, ...p,
   });
   it('agrupa por emisor: primero el de la factura más antigua, y dentro por fecha', () => {
     const g = agruparPorEmisor([

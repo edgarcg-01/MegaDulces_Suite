@@ -1098,6 +1098,11 @@ export class FinanzasPedirGastoComponent {
    */
   usarFactura(f: FacturaPorRegistrar): void {
     if (this.enviando()) return;
+    // [PGP.226] La bandeja ya no la ofrece; si llega, se dice lo mismo que diría «Mandar a firma».
+    if (f.fuera_de_norma) {
+      this.toast.add({ severity: 'warn', summary: 'Esta factura no sirve para un gasto', detail: f.fuera_de_norma, life: 10000 });
+      return;
+    }
     const a = f.acreedores.find((x) => x.en_la_sucursal && x.registrable);
     if (!a) {
       this.toast.add({ severity: 'warn', summary: 'No se puede usar en esta base', life: 8000,

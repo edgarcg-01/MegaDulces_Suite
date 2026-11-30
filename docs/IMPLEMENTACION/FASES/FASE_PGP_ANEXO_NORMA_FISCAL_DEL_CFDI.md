@@ -133,9 +133,9 @@ Tres cuidados que deciden el diseño:
 |---|---|---|
 | Calendario: crear, sumar factura, reprogramar · autorizar el pago y el día | **Construido (`[PGP.225]`)**: el servidor rechaza (409, factura por factura con su motivo) **antes de escribir**. Al programar detiene cancelada y PUE de mes anterior; al autorizar, además, lo que el SAT no ha verificado. Con `[PGP.224]`, una decisión «no se usa» ya detiene y una «se usa» quita el aviso. Con `[PGP.229]`, S01 y régimen **sin decisión** se programan pero **no se autorizan**, y el 409 dice dónde decidir. Lo que no liga un CFDI único pasa (D-NF6) | N0, N1, N2, N3, N4 |
 | Póliza de egreso ContPAQi (dictamen) | Suma N1–N3 a lo que ya bloquea | N1, N2, N3 |
-| Bandeja del SAT y crear solicitud | Lo informativo no se puede elegir; S01 espera su autorización | N0, N2, N3, N4 |
-| Comprobación X-A-10 | Revisar estatus y tipo, que hoy no revisa | N0, N3 |
-| Caja (`origen_uuid`) | Validar el UUID que se guarda | N0, N3 |
+| Bandeja del SAT y crear solicitud | **Construido (`[PGP.226]`, §9)**: se ve y no se usa; «Mandar a firma» da 400 con el motivo y dónde se decide | N0, rol, N2, N3 (N4 sólo avisa) |
+| Comprobación X-A-10 | **Construido (`[PGP.226]`, §9)**: G.5 dice `fuera_de_norma` y no escribe el gasto | N0, rol, N2, N3 |
+| Caja (`origen_uuid`) | **Sin camino vivo** (§9): ninguna pantalla lo manda y prod tiene 0; queda como deuda con nombre | N0, N3 |
 | Expediente RE, factura compartida, materialidad `confirm()`, libro de compras | La misma norma en todos los caminos (hoy `validate` individual salta F1–F12) | N0, N2, N3 |
 | Ventas (cruce de ingreso, emisión, ajuste de abono) | Emitida con régimen ≠ 612 no cuenta como venta; arreglar `'Cancelado'` | N0, N3 |
 | Bandeja nueva «Facturas fuera de norma» | Lista lo detenido y es donde Administración y Contabilidad autorizan | N2 (y N3 si D-NF3) |
@@ -150,7 +150,7 @@ Orden por dinero × esfuerzo (la regla de Edgar): primero donde sale el dinero.
 | `[PGP.223]` | C1 | `normaFiscalDelCfdi` en `libs/contracts` | Pruebas de cada regla con su negativa: frontera de mes (31-oct pagada 1-nov), zona horaria de México, forma 04/28 sin freno, S01 autorizada y negada, régimen, sin verificar; mutantes en rojo |
 | `[PGP.224]` | C0+C1 | Tabla de autorizaciones (migración generada con `nueva-migracion.js`) y su único lector, ya leído por el freno del Calendario | `tenant_id` + audit; probada contra Postgres real — **🧪 2026-11-26**: 13/13, `up()` real dos veces, cada restricción con su negativa |
 | `[PGP.225]` | C2 | **Freno en Pagos**: crear, sumar, reprogramar y autorizar (pago y día) consultan la norma en el servidor; marcar pagado no (el dinero ya salió) | Prueba con base real y el payload de la pantalla: una PUE 02/03 de mes anterior da 409; la misma con tarjeta pasa; lo sin ligar se declara |
-| `[PGP.226]` | C2 | Freno en Gastos: bandeja del SAT, crear solicitud, X-A-10, caja | Ídem, por cada punto que escribe |
+| `[PGP.226]` | C2+C3 | Freno en Gastos: bandeja del SAT, crear solicitud, X-A-10, caja | Ídem, por cada punto que escribe — **🧪 2026-11-29** (§9; la caja no tiene camino vivo) |
 | `[PGP.227]` | C2 | Freno en Compras: los caminos del expediente, materialidad, libro de compras, dictamen ContPAQi | Ídem |
 | `[PGP.228]` | C2 | Ventas: emitidas con régimen ≠ 612 fuera de la venta; ajuste de abono (`'Cancelado'`) | Antes/después del número de venta medido (regla 15) |
 | `[PGP.229]` | C2+C3 | Bandeja «Facturas fuera de norma» + decidir y revocar (el endpoint que escribe la tabla de `[PGP.224]`) + encender el freno de S01 y régimen sin decisión | Skill `diseno` (§0b), `check:pantalla`, prueba visual 3 perfiles, endpoint probado contra Postgres real con el payload de la pantalla, permiso repartido en prod a los puestos de D-NF2 — **🧪 2026-11-26** (diseño en §8; falta la prueba visual y repartir en prod) |
@@ -206,3 +206,38 @@ Emisor                          Folio     Fecha    Total        Pide decisión  
 CFE SUMINISTRADOR …  CSS160…    A-1234   12-nov   $3,480.00    Régimen 606, no 612           28-nov · 261128-01-03  [Decidir]
 GASOLINERA DEL VALLE …  GVZ…    B-55     03-nov   $1,250.00    Uso S01 (sin efectos)         —                      [Decidir]
 ```
+
+## 9. `[PGP.226]` El freno en Gastos — construido el 2026-11-29
+
+**Lo medido antes de construir (prod, sólo lectura, 2026-11-29).** Por Gastos casi no pasan facturas todavía: en toda su
+historia sólo **2** solicitudes llevan factura (ninguna fuera de norma), la caja **nunca** guardó un `origen_uuid`, y el
+libro de compras tiene 278 facturas sin una sola S01 ni otro régimen. De las **663** facturas de acreedores de gasto que
+la bandeja del SAT puede ofrecer desde el corte del 1-oct, **4** estaban fuera de norma (**$246,670.55**: 1 S01 de
+$118,039.28 y 3 de otro régimen); es un techo, porque incluye las que ya se registraron. Se construye igual porque la
+solicitud (X-A-15) y la comprobación (X-A-10 con su póliza) **se escriben en Kepler**, y lo que se escribe allá no se
+deshace desde aquí.
+
+**La regla, una sola vez** (`libs/contracts`, `norma-fiscal-cfdi.contract.ts`): `frenoDelRegistro(cfdi, uso, hoy,
+decisiones)` = `detieneElRegistro(normaFiscalDelCfdi(…))`. Detiene `solo_informativa` (cancelada, emitida, decidida «no
+se usa») y `requiere_autorizacion` (S01 o régimen ≠ 612 sin decisión). **No** detiene lo que es sólo del pago: la PUE de
+mes anterior (N1), lo que el SAT no ha verificado (D-NF5) ni el régimen que la factura no trae (`sin_medir`). Quien
+registra no decide (la llave es de Contabilidad y Dirección): el texto dice «se decide en Finanzas › Facturas fuera de
+norma». El lector compartido `libs/finance/src/lib/shared/norma-fiscal-del-registro.sql.ts` trae la factura (en las dos
+cajas del UUID, por el índice) y las decisiones (`[PGP.224]`); `[PGP.227]` (Compras) usará el mismo.
+
+| Punto | Qué hace ahora | Prueba contra Postgres real |
+|---|---|---|
+| **Solicitud** (`crear`, «Mandar a firma») | 400 antes de guardar el vale: «La factura … no sirve para el gasto: … (se decide en Finanzas › Facturas fuera de norma)». Si la norma no se pudo leer, también 400 (nunca pasa a ciegas) | `test-newdb-solicitud-gasto-suite.js`: S01 en MAYÚSCULAS como en prod → 400 y ningún vale; decidida «se usa» → el mismo payload pasa |
+| **Comprobación X-A-10** (G.5) | Motivo nuevo `fuera_de_norma`, el primero dentro de la factura: no se escribe el gasto. Le toca a **Contabilidad** si espera decisión, a **la sucursal** si es cancelada o «no se usa». Se revisa al comprobar y no sólo al pedir (la factura se pudo cancelar después: hallazgo §7). Sin la norma leída, la factura no se da por leída (`sin_medir`) | `test-newdb-comprobacion-gasto-suite.js` tramo P: «Generar gasto» queda pendiente con el motivo y Kepler intacto; la cola dice `fuera_de_norma`/Contabilidad; decidida «se usa», el mismo clic escribe |
+| **Bandeja del SAT** (S.13) | Cada factura trae `fuera_de_norma` (texto o `null`). Se **ve**, no se ofrece «Usar esta factura», el panel lo dice arriba, y la bandeja lo declara. Las decisiones se leen frescas en cada petición (la lectura pesada se guarda un minuto) | `test-newdb-facturas-sat-bandeja.js` tramo I: control en norma, S01, régimen 601, el acreedor sigue registrable; tras decidir, la siguiente petición ya cambia |
+| **Caja** (`origen_uuid`) | **No se construyó: no hay camino vivo.** Ninguna pantalla manda `origen_uuid` (buscado en `apps/`) y prod tiene 0 en toda su historia. Deuda con nombre: si una pantalla empieza a mandarlo, el freno va en `cash-ledger.service.ts` con `leerFrenosDelRegistro`. El autorrelleno propone el último CFDI del RFC sin mirar rol ni estatus, pero sólo propone | — |
+
+**La pantalla (skill `diseno` §0b, las cinco preguntas):** (1) *qué ve y en qué orden*: la misma bandeja; la fila fuera
+de norma muestra, en el lugar del botón, por qué no se usa y dónde se decide. (2) *qué no ve*: no se esconde la factura
+(lo informativo se ve), ni se agrega una pastilla: el texto ya ocupa el lugar de la acción. (3) *accesibilidad*: el
+motivo es texto, no color; en el panel va primero, con su título. (4) *ligas*: el texto nombra la bandeja «Facturas fuera
+de norma», donde se decide (el atajo directo queda con `[PGP.229.2]`). (5) *¿le toca?*: sí; el proveedor sigue siendo
+de esta base (antes, si todas sus facturas quedaban fuera, se habría ido a «sin acreedor en Kepler»: lo cuida una prueba).
+
+**Sin validación visual:** las cinco preguntas y las pruebas de la pantalla (`facturas-sat-bandeja`, `pedir-gasto`) no
+sustituyen verla; está pendiente en los tres perfiles.
