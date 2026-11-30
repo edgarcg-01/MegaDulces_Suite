@@ -363,11 +363,25 @@ sh ops/prod/aplicar-migracion.sh <mig>
 ### Las huérfanas: una fila del ledger sin archivo
 
 `--pendientes` también lista **huérfanas** — nombres que el ledger de prod tiene y el repo ya
-no. Hoy hay una (`20260921200000_budget_sales_plan_method_fallback.js`, batch 1), y su efecto
-no es cosmético: **el envoltorio copia ese archivo al pod en CADA migración** para que
-`knex.migrate.list()` no aborte con *«the migration directory is corrupt»*. Es trabajo
-repetido sobre un diagnóstico falso. Se resuelve mirando por qué sobra esa fila, no borrando
-el archivo del repo.
+no. Importan porque su efecto no es cosmético: **el envoltorio copia ese archivo al pod en
+CADA migración** para que `knex.migrate.list()` no aborte con *«the migration directory is
+corrupt»*. Es trabajo repetido sobre un diagnóstico falso. Se resuelve mirando por qué sobra
+esa fila, **no borrando el archivo del repo** — y el caso real se arregló al revés: devolviendo
+el archivo.
+
+⭐ **Medido el 2026-11-30: CERO huérfanas.** 1,612 filas en `public.knex_migrations`, 1,612
+archivos en `database/migrations-newdb` en `origin/main`, y la resta en los dos sentidos da
+vacío. Este párrafo decía hasta hoy que había una
+(`20260921200000_budget_sales_plan_method_fallback.js`): **ya no la hay**. Ese archivo se había
+perdido en el commit sin pathspec que borró 4,887 archivos, y volvió con la restauración del
+árbol (`557f7edfe`, 2026-10-06) — o sea que la huérfana era el síntoma de aquel incidente, no
+una fila de más en prod.
+
+⚠️ **Y el instrumento NO fue el script.** Fue la resta directa ledger ↔ `git ls-tree origin/main`;
+`--pendientes` no se pudo correr en esa sesión. Así que lo medido es que **el ledger y el repo
+coinciden**, no que el script esté de acuerdo. Si alguna vez vuelve a listar una huérfana con
+estos dos en acuerdo, el defecto está en el script —probablemente en que mira UNA de las cuatro
+carpetas— y no en prod.
 
 ---
 
