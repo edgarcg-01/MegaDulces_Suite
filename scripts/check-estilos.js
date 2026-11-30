@@ -166,6 +166,11 @@ const TOPE = {
   // desde el 2026-10-03 (outline -> --focus-ring, box-shadow -> --action-ring) y el patron volvio.
   // 39 = 50 medidos menos los 11 de calendario-pagos; cruzado con grep: 39 usos en 27 archivos.
   haloComoAnillo: 39,
+  // CERRADA al nacer, 2026-11-30 (`[RE.90]`, auditoria de /compras/revision-facturas desde el puesto
+  // de compras): `outline: var(--focus-ring)` EXISTE y no se pinta. El token es sólo un COLOR; en el
+  // atajo `outline` sin estilo de línea el navegador pone `outline-style: none` (medido en Chrome:
+  // `rgb(200, 64, 26) none`). Dos reglas, las dos en ese archivo, y las dos arregladas en ese commit.
+  anilloSinEstilo: 0,
 };
 
 /** La escala real, leída de tokens.css — no copiada a mano, que es como se desincronizan. */
@@ -204,7 +209,7 @@ function selectorAnillo(sel) {
 // ── Las cinco reglas, sobre un bloque de CSS ya extraído ────────────────────────────────────
 function analizar(css, rel, escala) {
   const limpio = sinComentarios(css);
-  const h = { fontSize: [], hex: [], breakpoint: [], outline: [], haloComoAnillo: [] };
+  const h = { fontSize: [], hex: [], breakpoint: [], outline: [], haloComoAnillo: [], anilloSinEstilo: [] };
 
   // 1 — font-size con literal
   for (const m of limpio.matchAll(/font-size\s*:\s*([^;}]+)/g)) {
@@ -291,6 +296,18 @@ function analizar(css, rel, escala) {
     h.haloComoAnillo.push({ rel });
   }
 
+  // 6 — el atajo `outline` sin estilo de línea: `outline: var(--focus-ring)` o `outline: 2px
+  //     var(--x)` dejan `outline-style: none` y el anillo no se pinta. `outline:none|0` es de la
+  //     regla 4; `outline-color`/`-offset`/`-width` no son el atajo y no entran.
+  for (const m of limpio.matchAll(/(^|[;{\s])outline\s*:\s*([^;}]+)/g)) {
+    const v = m[2].replace(/!important/i, '').trim();
+    // El NOMBRE de un token no es un estilo de línea: `var(--x-auto)` o `var(--shadow-inset)` no lo dan.
+    const sinTokens = v.replace(/var\([^)]*\)/g, ' ');
+    if (/\b(solid|dotted|dashed|double|groove|ridge|inset|outset|auto|none|hidden)\b/i.test(sinTokens)) continue;
+    if (/^(0(px|rem|em)?|inherit|initial|unset|revert|revert-layer)$/i.test(v)) continue;
+    h.anilloSinEstilo.push({ rel, valor: v.slice(0, 48) });
+  }
+
   return h;
 }
 
@@ -335,6 +352,17 @@ if (process.argv.includes('--self-test')) {
     ['outline con --focus-ring → limpio', '.a:focus-visible{outline:2px solid var(--focus-ring)}', 'haloComoAnillo', 0],
     ['halo en box-shadow → limpio (es su uso)', '.a:focus-visible{box-shadow:0 0 0 3px var(--action-ring)}', 'haloComoAnillo', 0],
     ['outline-offset no es outline → limpio', '.a{outline-offset:1px;box-shadow:0 0 0 2px var(--action-ring)}', 'haloComoAnillo', 0],
+    // Regla 6: el atajo sin estilo. La firma exacta de los 2 de /compras/revision-facturas.
+    ['outline con sólo el color → rojo',       '.a:focus-visible{outline:var(--focus-ring);outline-offset:1px}', 'anilloSinEstilo', 1],
+    ['outline ancho + color sin estilo → rojo', '.a:focus-visible{outline:2px var(--focus-ring)}',          'anilloSinEstilo', 1],
+    ['outline con estilo → limpio',            '.a:focus-visible{outline:2px solid var(--focus-ring)}',    'anilloSinEstilo', 0],
+    ['outline con estilo e !important → limpio', '.a:focus-visible{outline:2px solid var(--focus-ring) !important}', 'anilloSinEstilo', 0],
+    ['outline-color con outline-style → limpio', '.a:focus-visible{outline-style:solid;outline-color:var(--focus-ring)}', 'anilloSinEstilo', 0],
+    ['outline:none es de la regla 4, no de ésta', '.a{outline:none}',                                     'anilloSinEstilo', 0],
+    ['outline:0 es de la regla 4, no de ésta',  '.a{outline:0}',                                            'anilloSinEstilo', 0],
+    ['outline:0px tampoco es de ésta',          '.a{outline:0px !important}',                               'anilloSinEstilo', 0],
+    ['el nombre del token no es un estilo → rojo', '.a:focus-visible{outline:var(--ring-auto)}',            'anilloSinEstilo', 1],
+    ['color y ancho en otro orden → rojo',      '.a:focus-visible{outline:var(--focus-ring) 2px}',          'anilloSinEstilo', 1],
   ];
   let fallos = 0;
   for (const [nombre, css, regla, esperado] of casos) {
@@ -346,7 +374,7 @@ if (process.argv.includes('--self-test')) {
     console.error('\n❌ La compuerta no clasifica ' + fallos + ' caso(s) como debe. Arreglala antes de confiar en su verde.\n');
     process.exit(1);
   }
-  console.log('\n✅ ' + casos.length + ' casos: las 5 reglas marcan y eximen exactamente donde deben.\n');
+  console.log('\n✅ ' + casos.length + ' casos: las 6 reglas marcan y eximen exactamente donde deben.\n');
   process.exit(0);
 }
 
@@ -397,7 +425,7 @@ function bloquesDeComponente(src, noMedido) {
 
 const escala = escalaReal();
 const archivos = DIRS.flatMap((d) => walk(path.join(ROOT, d), []));
-const total = { fontSize: [], hex: [], breakpoint: [], outline: [], haloComoAnillo: [] };
+const total = { fontSize: [], hex: [], breakpoint: [], outline: [], haloComoAnillo: [], anilloSinEstilo: [] };
 const noMedido = [];
 
 for (const abs of archivos) {
@@ -416,6 +444,7 @@ const ROTULO = {
   breakpoint: '@media con breakpoint en px (§R los pide en rem)',
   outline:    'outline:none sin un :focus-visible hermano',
   haloComoAnillo: 'outline con el halo var(--action-ring) (1.56:1, no se ve)',
+  anilloSinEstilo: 'outline sin estilo de línea (outline-style none: el anillo no se pinta)',
 };
 
 const COMO = {
@@ -424,6 +453,7 @@ const COMO = {
   breakpoint: 'Pasalo a rem (640px = 40rem). En px, el breakpoint no acompaña el zoom al 200%.',
   outline:    'Si apagás el outline, el bloque TIENE que traer su :focus-visible con el anillo tokenizado. Sin anillo no hay teclado.',
   haloComoAnillo: 'outline → var(--focus-ring) (sólido, 5.00:1); var(--action-ring) es sólo para box-shadow.',
+  anilloSinEstilo: 'El token es sólo un color: escribí el atajo entero, outline: 2px solid var(--focus-ring).',
 };
 
 let rojo = false;
@@ -453,7 +483,7 @@ const nm = noMedido.length
   ? ' ⚠️ ' + noMedido.length + ' bloque(s) con ${} NO MEDIDOS (su CSS depende de una expresión).'
   : '';
 
-console.log('✅ ' + archivos.length + ' archivo(s) · 5 reglas de CSS dentro de su tope:');
+console.log('✅ ' + archivos.length + ' archivo(s) · 6 reglas de CSS dentro de su tope:');
 for (const k of Object.keys(total)) {
   console.log('   ' + String(total[k].length).padStart(5) + ' / ' + String(TOPE[k]).padEnd(5) + ' ' + ROTULO[k]);
 }
