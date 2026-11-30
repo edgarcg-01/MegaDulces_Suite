@@ -20,11 +20,23 @@
 # ─────────────────────────────────────────────────────────────────────────────
 FROM pgvector/pgvector:pg18
 
-# 2.59.1 desde PGDG, que el repo de esta imagen ya trae configurado. Se fija la versión a
+# Desde PGDG, que el repo de esta imagen ya trae configurado. Se fija la versión a
 # propósito: una imagen que instala "lo último" no es reproducible, y el respaldo es
 # justamente donde uno no quiere sorpresas de versión.
+# ⚠️ [OPS.PG.1] PGDG RETIRA las versiones viejas, y este pin ya se quedó atrás una vez.
+#    Medido: el 2026-10-31 (`61767704d`) hubo que subir la imagen de RESPALDO de 2.59.1 a 2.59.3
+#    con este mismo motivo -- «el pin viejo ya no existe en apt y el Dockerfile no construía»--
+#    y esta imagen quedó en 2.59.1. El 2026-11-30 cobró: el vigía falló con `exit code 100` en
+#    este `apt-get`, y como la base no compila NINGUNO de los cuatro servicios se recrea, así que
+#    prod se quedó sirviendo el commit anterior con las imágenes nuevas ya descargadas.
+#
+# ⛔ Y OJO CON «IGUALAR» LOS DOS PINES: la versión upstream es la misma que en
+#    `Dockerfile.backup` (2.59.3), pero el sufijo de suite es DISTINTO A PROPÓSITO --
+#    `pgdg12` acá, `pgdg13` allá-- porque son imágenes base distintas. Alinearlos rompe la
+#    build: ya pasó en `5f559dbb9` (2026-09-22, «el pin de pgbackrest es pgdg13 en esta imagen,
+#    no pgdg12»). Se suben juntas de versión, cada una con SU suite.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends pgbackrest=2.59.1-1.pgdg12+1 \
+ && apt-get install -y --no-install-recommends pgbackrest=2.59.3-1.pgdg12+1 \
  && rm -rf /var/lib/apt/lists/*
 
 # La configuración va HORNEADA, no montada desde el host: así vive versionada en el repo y no
