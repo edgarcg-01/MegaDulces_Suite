@@ -6,7 +6,7 @@ import {
   PaymentCalendarService, ObligationSource, CreateAllocationDto, AllocationItemDto, ItemDiscountDto,
   PrepareAllocationDto, PrepararEnTransferenciasDto, CreateAgreementDto, ReprogramReason,
 } from './payment-calendar.service';
-import type { AllocationRowLite, DayOrderRank } from './payment-calendar.service';
+import type { AllocationRowLite, DayOrderRank, PrepararEnPartesDto } from './payment-calendar.service';
 import type { CfdiDelRenglon } from '@megadulces/contracts/finance/cfdi-factura';
 import { PaymentCalendarDocumentService } from './payment-calendar-document.service';
 import type { AnticipoDeudaRow, AnticipoRow, CoberturaDelProgramaHttp, VencidosConMotivo, CorteSueltaRow, GuiaFueraDePrograma, PagosAtrasadosDia, PayableEvidenceFile, PayableEvidenceRow, PaymentCalendarBandeja, PaymentCalendarEnsayoKepler, PaymentCalendarEscrituraKepler, PaymentCalendarAjusteAlSaldo, PaymentCalendarItemDiscountResult, PaymentCalendarPartido, PaymentCalendarReprogramado, PaymentCalendarSuficiencia, PaymentCalendarWeek, PaymentOriginAccount, PayableEvidenceQuery, SupplierCreditRow, SupplierPaymentHabit, SupplierUnappliedCreditRow } from '@megadulces/contracts';
@@ -395,6 +395,13 @@ export class PaymentCalendarController {
   @ApiOperation({ summary: '[PGP.190] Prepara un pago que sale en varias transferencias: lo parte en un pago por transferencia (mismo día, misma cuenta destino, cada uno con su cuenta de origen).' })
   prepararEnTransferencias(@Param('id') id: string, @Body() dto: PrepararEnTransferenciasDto, @Req() req: AuthedRequest): Promise<PaymentCalendarPartido> {
     return this.svc.prepararEnTransferencias(id, dto, req.user?.username || 'sistema');
+  }
+
+  @Post('allocations/:id/preparar-en-partes')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_GESTIONAR)
+  @ApiOperation({ summary: '[PGP.234] Prepara un pago que sale en varias partes, cada una con su método: transferencia (misma cuenta destino) o cheque (su número y a nombre de quién). Lo parte en un pago por parte, en el mismo día.' })
+  prepararEnPartes(@Param('id') id: string, @Body() dto: PrepararEnPartesDto, @Req() req: AuthedRequest): Promise<PaymentCalendarPartido> {
+    return this.svc.prepararEnPartes(id, dto, req.user?.username || 'sistema');
   }
 
   /**

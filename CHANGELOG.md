@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Pagos › Calendario: un pago sale en transferencia y cheques (PGP.234 · 2026-11-30 · en código, sin soltar)
+- «Preparar pago» ofrece «Sale en varias partes (transferencias o cheques)»: cada parte dice cómo sale, su importe y su cuenta de origen. Así se registra la nómina que se paga con una transferencia y varios cheques; vale para cualquier pago.
+- Cada cheque es su propio pago, con su número y a nombre de quién va (en la nómina, la persona que lo cobra): se imprime con ese nombre, su póliza lo lleva y Kepler lo recibe en las observaciones de su X-D-25. Un pago entero con cheque también lleva «a nombre de».
+- Un número de cheque no se repite en el mismo pago ni en otro pago vivo de la misma cuenta. El tope de BBVA por transferencia no aplica a los cheques.
+- «Sale en varias transferencias» funciona igual que antes.
+- En partes, el diálogo se ensancha para que la cuenta de origen de cada parte se lea entera; con el dedo, sus campos miden 44 px. En el celular, el renglón del pago parte su texto (antes cortaba el nombre) y «Imprimir cheque» ya no se encima con «Autorizar».
+- Internal: migración `20261130113333` (una columna; se aplica antes de soltar). Ruta nueva `POST allocations/:id/preparar-en-partes`. Suite `test-newdb-pgp234-partes-con-cheque.js`.
+
 ### Changed — Gastos: una factura fuera de la norma fiscal se ve pero no se usa para un gasto (PGP.226 · 2026-11-29 · en código, sin soltar)
 - «Mandar a firma» no acepta una factura con uso S01 o con régimen distinto de 612 mientras Administración o Contabilidad no decidan «se usa» en Finanzas › Facturas fuera de norma; el mensaje dice por qué y dónde se decide. Tampoco una decidida «no se usa».
 - «Generar gasto» (comprobación X-A-10) no escribe el gasto con esa factura y le dice a Contabilidad que le toca decidir; también frena una factura que el proveedor canceló después de pedir el gasto.

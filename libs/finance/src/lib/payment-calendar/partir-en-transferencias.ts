@@ -62,19 +62,30 @@ const centavos = (n: number): number => Math.round(n * 100);
 const pesos = (c: number): string => (c / 100).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
 
 /**
+ * `[PGP.234]` Cómo se llama cada parte en los avisos: «transferencia» (PGP.190) o «parte» cuando el pago mezcla
+ * transferencia y cheques (las dos palabras son femeninas: «la 1ª parte», «una sola parte»).
+ */
+export interface PalabraDeLaParte { una: string; varias: string }
+export const PALABRA_TRANSFERENCIA: PalabraDeLaParte = { una: 'transferencia', varias: 'transferencias' };
+export const PALABRA_PARTE: PalabraDeLaParte = { una: 'parte', varias: 'partes' };
+
+/**
  * Reparte los renglones entre las transferencias. Los importes van en el orden de las transferencias y tienen que
  * sumar exactamente el pago (al centavo).
  */
-export function partirEnTransferencias(renglones: readonly RenglonParaPartir[], importes: readonly number[]): ParteDelPago[] {
-  if (importes.length < 2) throw new ErrorAlPartir('Para partir el pago se necesitan al menos dos transferencias.');
-  if (importes.length > MAX_TRANSFERENCIAS) throw new ErrorAlPartir(`Un pago se parte en ${MAX_TRANSFERENCIAS} transferencias como máximo.`);
+export function partirEnTransferencias(
+  renglones: readonly RenglonParaPartir[], importes: readonly number[], palabra: PalabraDeLaParte = PALABRA_TRANSFERENCIA,
+): ParteDelPago[] {
+  const { una, varias } = palabra;
+  if (importes.length < 2) throw new ErrorAlPartir(`Para partir el pago se necesitan al menos dos ${varias}.`);
+  if (importes.length > MAX_TRANSFERENCIAS) throw new ErrorAlPartir(`Un pago se parte en ${MAX_TRANSFERENCIAS} ${varias} como máximo.`);
   if (!renglones.length) throw new ErrorAlPartir('El pago no tiene facturas que repartir.');
   const imp = importes.map((x) => (Number.isFinite(x) ? centavos(x) : NaN));
-  if (imp.some((x) => !(x > 0))) throw new ErrorAlPartir('Cada transferencia lleva un importe mayor que cero.');
+  if (imp.some((x) => !(x > 0))) throw new ErrorAlPartir(`Cada ${una} lleva un importe mayor que cero.`);
   const total = renglones.reduce((s, r) => s + centavos(r.applied_amount), 0);
   const suma = imp.reduce((s, x) => s + x, 0);
   if (suma !== total) {
-    throw new ErrorAlPartir(`Las transferencias suman ${pesos(suma)} y el pago es de ${pesos(total)}: tienen que sumar lo mismo.`);
+    throw new ErrorAlPartir(`Las ${varias} suman ${pesos(suma)} y el pago es de ${pesos(total)}: tienen que sumar lo mismo.`);
   }
 
   const partes: ParteDelPago[] = imp.map((c) => ({ importe: c / 100, tramos: [] }));
@@ -98,10 +109,10 @@ export function partirEnTransferencias(renglones: readonly RenglonParaPartir[], 
           ...(pos > inicioDeK ? [pos - inicioDeK] : []),
           ...(pos + monto < suma ? [pos + monto - inicioDeK] : []),
         ].map(pesos);
-        throw new ErrorAlPartir(`La factura ${r.factura} lleva descuento al pagar y no se parte entre dos transferencias`
+        throw new ErrorAlPartir(`La factura ${r.factura} lleva descuento al pagar y no se parte entre dos ${varias}`
           + (opciones.length
-            ? `: deja la ${k + 1}ª transferencia en ${opciones.join(' o en ')}.`
-            : ': es la única del pago, así que este pago sale en una sola transferencia.'));
+            ? `: deja la ${k + 1}ª ${una} en ${opciones.join(' o en ')}.`
+            : `: es la única del pago, así que este pago sale en una sola ${una}.`));
       }
       partes[k].tramos.push({ item_id: r.id, applied_amount: toma / 100 });
       resto -= toma;

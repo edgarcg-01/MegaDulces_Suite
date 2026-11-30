@@ -26,6 +26,7 @@ import { assertDescuentoPermitido, descuentoSobreCubierto, descuentosSobreCubier
 import { SQL_ANTICIPOS_CON_APARTADO, SQL_ANTICIPO_PARA_FACTURA, type FilaAnticipoParaFactura } from './anticipo-calendario.sql';
 import { faltaCuentaParaTransferirAnticipo, faltaOrigenMismoBanco, tipoDeAcreedor, warehouseName } from '@megadulces/contracts';
 import { avisoDeTope, excesoDeTope } from '@megadulces/contracts';
+import { folioDelCheque } from '@megadulces/contracts';
 // `[PGP.157]` La caja del anticipo en efectivo (la de su base) y los estados de un día ya autorizado.
 import { cajaDeSalidaTexto, ESTADOS_DIA_AUTORIZADO } from '@megadulces/contracts';
 import { cierreCompleto, type CierreKeplerPago } from '@megadulces/contracts';
@@ -64,7 +65,7 @@ import {
   MOTIVO_CUBIERTA_POR_OTRA_PARTE, SQL_RENGLONES_VIVOS_DE_LAS_FACTURAS, cubiertoAntesPorRenglon, debeParaEsteRenglon,
   type CargoKepler, type FacturaParaDebeMenos, type ModoAjusteAlSaldo, type OpcionesAjusteAlSaldo, type RenglonVivoDeLaFactura,
 } from './debe-menos';
-import { ErrorAlPartir, EVENTO_PARTIDO_EN_TRANSFERENCIAS, partirEnTransferencias, type ParteDelPago } from './partir-en-transferencias';
+import { ErrorAlPartir, EVENTO_PARTIDO_EN_TRANSFERENCIAS, PALABRA_PARTE, PALABRA_TRANSFERENCIA, partirEnTransferencias, type ParteDelPago } from './partir-en-transferencias';
 import { SQL_CUBIERTO, TABLE_BY_SOURCE, recalcularObligacion, type ObligationSource } from './recalcular-obligacion';
 import { armarSuficiencia } from './suficiencia-de-cuentas';
 import { leerEntradaDeSuficiencia } from './suficiencia-de-cuentas.query';
@@ -258,6 +259,19 @@ export interface PrepareAllocationDto {
   bank_account_id?: string | null; destination_account_text?: string | null;
   cash_register_text?: string | null; reference_text?: string | null;
   supplier_payment_account_id?: string | null;
+  /** `[PGP.234]` A nombre de quién va el cheque (sólo cheque; de 2 a 60 letras). Vacío = el nombre de la factura. */
+  payee_name_text?: string | null;
+}
+/** `[PGP.234]` Lo más largo de «a nombre de» (= el CHECK de la migración 20261130113333 y las observaciones de Kepler). */
+export const LARGO_A_NOMBRE_DE = 60;
+/**
+ * `[PGP.234]` Preparar un pago en varias partes, cada una con su método: transferencia (a la cuenta destino del pago, que
+ * es una) o cheque (con su número y a nombre de quién). Campos `unknown`: se validan en el servicio (interfaz, no clase: #414).
+ */
+export interface PrepararEnPartesDto {
+  supplier_payment_account_id?: unknown;
+  destination_account_text?: unknown;
+  partes?: unknown;
 }
 /**
  * `[PGP.190]` Preparar un pago que sale en varias transferencias: UNA cuenta destino (la del proveedor) y, por
@@ -1298,8 +1312,10 @@ export class PaymentCalendarService {
         .whereNot('a.status', 'cancelled')
         .first(trx.raw("to_char(l.lot_date, 'YYYY-MM-DD') AS dia"), 'ba.bank AS banco', 'a.payment_method', 'a.reference_text',
           // El importe como TEXTO del numeric: los centavos se leen exactos, sin pasar por un flotante.
-          trx.raw('a.amount_assigned::text AS amount_assigned'))) as
-        { dia: string; banco: string | null; payment_method: string | null; reference_text: string | null; amount_assigned: string } | undefined;
+          trx.raw('a.amount_assigned::text AS amount_assigned'),
+          // `[PGP.234]` A nombre de quién (sin la migración, la columna no existe: `to_jsonb` no truena).
+          trx.raw(`to_jsonb(a) ->> 'payee_name_text' AS a_nombre_de`))) as
+        { dia: string; banco: string | null; payment_method: string | null; reference_text: string | null; amount_assigned: string; a_nombre_de: string | null } | undefined;
       if (!r) return null;
       // El beneficiario y las facturas, del pago ARMADO: lo que la pantalla muestra es lo que se imprime.
       const pago = (await this.armarDias(trx, tenantId, [r.dia]))?.armadas.find((x) => x.id === allocationId);
@@ -1311,6 +1327,7 @@ export class PaymentCalendarService {
         reference_text: r.reference_text ?? null,
         amount_assigned: r.amount_assigned,
         items: (pago.items ?? []).map((it) => ({ applied_amount: it.applied_amount, beneficiary: (it.beneficiary ?? null) as string | null })),
+        a_nombre_de: r.a_nombre_de ?? null,
       };
     });
   }
@@ -1352,6 +1369,8 @@ export class PaymentCalendarService {
         reference_text: a.reference_text ?? null,
         amount_assigned: a.amount_texto,
         items: ((pago.items ?? []) as unknown as ItemDePoliza[]),
+        // `[PGP.234]` El mismo nombre que el cheque: la póliza y el cheque no pueden decir dos nombres.
+        a_nombre_de: typeof a['payee_name_text'] === 'string' ? a['payee_name_text'] as string : null,
       };
     });
   }
@@ -3176,6 +3195,8 @@ export class PaymentCalendarService {
         bank_account_id: allocation.bank_account_id, destination_account_text: allocation.destination_account_text,
         cash_register_text: allocation.cash_register_text, reference_text: allocation.reference_text,
         supplier_payment_account_id: allocation.supplier_payment_account_id,
+        // `[PGP.234]` El cheque movido de día sigue a nombre de la misma persona.
+        ...(allocation.payee_name_text ? { payee_name_text: allocation.payee_name_text } : {}),
         reprogrammed_from_id: allocation.id, created_by: username,
         // `[PGP.190]` La transferencia movida sigue siendo parte de su pago partido (sólo si la columna ya existe).
         ...(allocation.split_from_id ? { split_from_id: allocation.split_from_id } : {}),
@@ -3340,6 +3361,28 @@ export class PaymentCalendarService {
       }
     }
     if (dto.payment_method === 'cheque' && !dto.reference_text?.trim()) throw new BadRequestException('Cheque requiere folio/referencia');
+    // `[PGP.234]` A nombre de quién va el cheque: sólo en un cheque, de 2 a 60 letras. Otro método lo limpia (el CHECK lo exige).
+    const aNombreDe = dto.payment_method === 'cheque' ? (dto.payee_name_text ?? '').replace(/\s+/g, ' ').trim() || null : null;
+    if (aNombreDe && (aNombreDe.length < 2 || aNombreDe.length > LARGO_A_NOMBRE_DE)) {
+      throw new BadRequestException(`«A nombre de» lleva de 2 a ${LARGO_A_NOMBRE_DE} letras (escribiste ${aNombreDe.length}).`);
+    }
+    const conColumnaDelNombre = 'payee_name_text' in allocation;
+    if (aNombreDe && !conColumnaDelNombre) {
+      throw new ServiceUnavailableException('Falta aplicar la migración pgp234 (a nombre de quién va el cheque): avisa a Sistemas.');
+    }
+    // `[PGP.234]` Un número de cheque es de UN pago: dos pagos vivos con el mismo cheque de la misma cuenta imprimirían dos
+    // veces el mismo papel. Se compara por el número (`folioDelCheque`), no por el texto escrito.
+    if (dto.payment_method === 'cheque' && dto.bank_account_id) {
+      const folio = folioDelCheque(dto.reference_text);
+      if (folio) {
+        const { rows: otros } = await trx.raw(
+          `SELECT a.id FROM finance.payment_allocations a
+            WHERE a.tenant_id = ? AND a.id <> ? AND a.bank_account_id = ? AND a.payment_method = 'cheque' AND a.status <> 'cancelled'
+              AND ltrim(substring(coalesce(a.reference_text, '') FROM '[0-9]{3,}'), '0') = ltrim(?, '0')
+            LIMIT 1`, [tenantId, allocationId, dto.bank_account_id, folio]);
+        if (otros.length) throw new BadRequestException(`El cheque ${folio} de esa cuenta ya está en otro pago: cada cheque es de un solo pago.`);
+      }
+    }
     /**
      * `[PGP.157]` **Un anticipo en efectivo sale de la Caja General de SU base** (cada base cuadra sola; Francisco,
      * 2026-11-19): el de una compra de Morelia sale de la 08, se captura en su Kepler y se aplica a su factura. Por eso
@@ -3365,6 +3408,7 @@ export class PaymentCalendarService {
       payment_method: dto.payment_method, bank_account_id: needsOrigin ? dto.bank_account_id : null,
       destination_account_text: destinationText, cash_register_text: cajaTexto,
       reference_text: dto.reference_text ?? null, supplier_payment_account_id: accountId,
+      ...(conColumnaDelNombre ? { payee_name_text: aNombreDe } : {}),
       updated_by: username, updated_at: trx.fn.now(),
     }).returning('*');
 
@@ -3430,11 +3474,51 @@ export class PaymentCalendarService {
    * cuenta aprobada de su cotización en un solo movimiento (`[PGP.128]` D12). Todo o nada: una transacción.
    */
   async prepararEnTransferencias(allocationId: string, dto: PrepararEnTransferenciasDto, username: string): Promise<PaymentCalendarPartido> {
-    const tenantId = this.tenantCtx.requireTenantId();
     const lista = Array.isArray(dto?.transferencias) ? (dto.transferencias as { amount?: unknown; bank_account_id?: unknown }[]) : [];
-    const importes = lista.map((t) => (typeof t?.amount === 'number' ? t.amount : typeof t?.amount === 'string' && t.amount.trim() ? Number(t.amount) : NaN));
-    const origenes = lista.map((t) => (typeof t?.bank_account_id === 'string' ? t.bank_account_id.trim() : ''));
+    return this.partirYPreparar(allocationId, lista.map((t) => ({ metodo: 'transferencia', amount: t?.amount, bank_account_id: t?.bank_account_id })), dto, username);
+  }
+
+  /**
+   * `[PGP.234]` **Preparar un pago en varias partes, cada una con su método** (Francisco, 2026-11-30: «de una nómina se paga
+   * vía transferencia y cheques»; DVT2 «un cheque, una parte», DVT4 «para cualquier pago»). Lo mismo que
+   * `prepararEnTransferencias` —partir en pagos del mismo día, cada uno preparado, todo o nada—, pero cada parte dice si
+   * sale en transferencia (a la cuenta destino del pago, que es una) o en cheque (con su número y a nombre de quién).
+   */
+  async prepararEnPartes(allocationId: string, dto: PrepararEnPartesDto, username: string): Promise<PaymentCalendarPartido> {
+    const lista = Array.isArray(dto?.partes) ? (dto.partes as Record<string, unknown>[]) : [];
+    return this.partirYPreparar(allocationId, lista.map((p) => ({
+      metodo: p?.payment_method, amount: p?.amount, bank_account_id: p?.bank_account_id, numero: p?.reference_text, a_nombre_de: p?.payee_name_text,
+    })), dto, username, true);
+  }
+
+  /** `[PGP.190]`/`[PGP.234]` El cuerpo común: partir el pago en partes del mismo día y preparar cada una con su método. */
+  private async partirYPreparar(
+    allocationId: string,
+    crudas: { metodo: unknown; amount: unknown; bank_account_id: unknown; numero?: unknown; a_nombre_de?: unknown }[],
+    dto: { supplier_payment_account_id?: unknown; destination_account_text?: unknown },
+    username: string,
+    enPartes = false,
+  ): Promise<PaymentCalendarPartido> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const importes = crudas.map((t) => (typeof t?.amount === 'number' ? t.amount : typeof t?.amount === 'string' && t.amount.trim() ? Number(t.amount) : NaN));
+    const origenes = crudas.map((t) => (typeof t?.bank_account_id === 'string' ? t.bank_account_id.trim() : ''));
     const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    const metodos = crudas.map((t) => t?.metodo);
+    if (metodos.some((m) => m !== 'transferencia' && m !== 'cheque')) throw new BadRequestException('Cada parte sale en transferencia o en cheque.');
+    const numeros = crudas.map((t) => texto(t?.numero));
+    const nombres = crudas.map((t) => texto(t?.a_nombre_de));
+    // `[PGP.234]` Un cheque lleva su número, y dos partes no llevan el mismo cheque de la misma cuenta.
+    const chequesVistos = new Set<string>();
+    for (let k = 0; k < crudas.length; k++) {
+      if (metodos[k] !== 'cheque') continue;
+      const folio = folioDelCheque(numeros[k]);
+      if (!folio) throw new BadRequestException(`La parte ${k + 1} es un cheque: escribe su número.`);
+      const numero = folio.replace(/^0+/, '') || '0';
+      const llave = `${origenes[k]}|${numero}`;
+      if (chequesVistos.has(llave)) throw new BadRequestException(`El cheque ${numero} está dos veces en el pago: cada cheque es una parte.`);
+      chequesVistos.add(llave);
+    }
+    const palabra = enPartes ? PALABRA_PARTE : PALABRA_TRANSFERENCIA;
     const destino: Pick<PrepareAllocationDto, 'supplier_payment_account_id' | 'destination_account_text'> = {
       supplier_payment_account_id: texto(dto?.supplier_payment_account_id), destination_account_text: texto(dto?.destination_account_text),
     };
@@ -3458,7 +3542,7 @@ export class PaymentCalendarService {
           WHERE i.allocation_id = ? AND i.obligation_source = 'supplier_payable' AND to_jsonb(o) ->> 'nature' = 'anticipo' LIMIT 1`,
         [tenantId, allocationId]);
       if (anticipos.length) throw new BadRequestException('Un anticipo no se parte en transferencias: sale en una sola, a la cuenta aprobada de su cotización.');
-      if (origenes.length !== importes.length || origenes.some((o) => !o)) throw new BadRequestException('Elige la cuenta de origen de cada transferencia.');
+      if (origenes.length !== importes.length || origenes.some((o) => !o)) throw new BadRequestException(`Elige la cuenta de origen de cada ${palabra.una}.`);
 
       // El reparto, con el nombre de cada factura para los avisos (las de Kepler por su folio).
       const keplerIds = items.filter((i) => i.obligation_source === 'kepler_payable').map((i) => String(i.obligation_id));
@@ -3471,7 +3555,7 @@ export class PaymentCalendarService {
       try {
         partes = partirEnTransferencias(items.map((i) => ({
           id: String(i.id), applied_amount: Number(i.applied_amount), discount_amount: Number(i.discount_amount ?? 0), factura: nombreDe(i.obligation_id),
-        })), importes);
+        })), importes, palabra);
       } catch (e: unknown) {
         if (e instanceof ErrorAlPartir) throw new BadRequestException(e.message);
         throw e;
@@ -3483,6 +3567,8 @@ export class PaymentCalendarService {
         ? ((await trx('finance.bank_accounts').whereIn('id', uuids).select('id', 'bank')) as { id: string; bank: string | null }[]).map((r) => [String(r.id), r.bank])
         : []);
       for (let k = 0; k < partes.length; k++) {
+        // `[PGP.234]` El tope es por TRANSFERENCIA: un cheque no pasa por el SPEI del banco.
+        if (metodos[k] !== 'transferencia') continue;
         const tope = avisoDeTope({ importe: partes[k].importe, banco: bancoDe.get(origenes[k]) ?? null, parte: k + 1 });
         if (tope) throw new BadRequestException(tope);
       }
@@ -3523,23 +3609,35 @@ export class PaymentCalendarService {
       const obligaciones = new Map(items.map((i) => [`${i.obligation_source}:${i.obligation_id}`, i]));
       for (const i of obligaciones.values()) await this.recalcObligation(trx, i.obligation_source, String(i.obligation_id));
 
-      // Cada parte, preparada con las mismas reglas que «Preparar pago» (destino, CLABE, mismo banco).
+      // Cada parte, preparada con las mismas reglas que «Preparar pago»: una transferencia con su destino, CLABE y mismo banco
+      // (el alta de una CLABE a mano se pide una vez, con la primera transferencia); `[PGP.234]` un cheque con su número (que
+      // no use otro pago vivo de la misma cuenta) y a nombre de quién.
+      const primeraTransferencia = metodos.indexOf('transferencia');
       for (let k = 0; k < ids.length; k++) {
-        await this.prepareEn(trx, tenantId, ids[k], { payment_method: 'transferencia', bank_account_id: origenes[k], ...destino }, username, { pedirAltaDeCuenta: k === 0 });
+        const prep: PrepareAllocationDto = metodos[k] === 'cheque'
+          ? { payment_method: 'cheque', bank_account_id: origenes[k], reference_text: numeros[k], payee_name_text: nombres[k] }
+          : { payment_method: 'transferencia', bank_account_id: origenes[k], ...destino };
+        await this.prepareEn(trx, tenantId, ids[k], prep, username, { pedirAltaDeCuenta: k === primeraTransferencia });
       }
 
-      const resumen = ids.map((id, k) => ({ id, importe: partes[k].importe, origen: origenes[k] }));
+      const resumen = ids.map((id, k) => ({
+        id, importe: partes[k].importe, origen: origenes[k],
+        ...(enPartes ? { metodo: metodos[k], ...(metodos[k] === 'cheque' ? { cheque: folioDelCheque(numeros[k]), a_nombre_de: nombres[k] } : {}) } : {}),
+      }));
       for (const id of ids) {
         await trx('finance.payment_allocation_history').insert({
           tenant_id: tenantId, allocation_id: id, event: EVENTO_PARTIDO_EN_TRANSFERENCIAS, status_from: 'pending', status_to: 'pending', created_by: username,
-          detail: JSON.stringify({ regla: 'PGP.190', original: String(a.id), antes: Number(a.amount_assigned), partes: resumen }),
+          detail: JSON.stringify({ regla: enPartes ? 'PGP.234' : 'PGP.190', original: String(a.id), antes: Number(a.amount_assigned), partes: resumen }),
         });
       }
-      const filas = await trx('finance.payment_allocations').whereIn('id', ids).select('id', 'amount_assigned', 'bank_account_id');
-      const porPago = new Map((filas as { id: string; amount_assigned: string | number; bank_account_id: string | null }[]).map((f) => [String(f.id), f]));
+      const filas = await trx('finance.payment_allocations').whereIn('id', ids).select('id', 'amount_assigned', 'bank_account_id', 'payment_method');
+      const porPago = new Map((filas as { id: string; amount_assigned: string | number; bank_account_id: string | null; payment_method: string | null }[]).map((f) => [String(f.id), f]));
       return {
         original: String(a.id),
-        partes: ids.map((id, k) => ({ id, parte: k + 1, de: ids.length, amount_assigned: Number(porPago.get(id)?.amount_assigned ?? partes[k].importe), bank_account_id: porPago.get(id)?.bank_account_id ?? origenes[k] })),
+        partes: ids.map((id, k) => ({
+          id, parte: k + 1, de: ids.length, amount_assigned: Number(porPago.get(id)?.amount_assigned ?? partes[k].importe),
+          bank_account_id: porPago.get(id)?.bank_account_id ?? origenes[k], payment_method: (porPago.get(id)?.payment_method ?? metodos[k]) as string,
+        })),
       };
     });
   }
