@@ -62,12 +62,14 @@ export function esCodigoCompleto(code: string, rafaga: boolean): boolean {
         <input
           #campo
           class="psf-in"
+          [class.psf-mono]="mono()"
           type="text"
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"
           inputmode="text"
           [attr.aria-label]="etiqueta()"
+          [attr.aria-describedby]="describedBy()"
           [placeholder]="placeholder()"
           [disabled]="deshabilitado()"
           [ngModel]="valor()"
@@ -156,6 +158,8 @@ export function esCodigoCompleto(code: string, rafaga: boolean): boolean {
     }
     .psf-in:focus { outline: none; border-color: var(--action); box-shadow: 0 0 0 3px var(--action-ring); }
     .psf-in::placeholder { color: var(--text-faint); font-weight: 400; }
+    /* [UB.RF.23] Cuando lo que entra es un código, no un nombre. */
+    .psf-mono { font-family: var(--font-mono); letter-spacing: .02em; }
     .psf-btn {
       flex: 0 0 auto; min-width: 48px; min-height: 48px;
       background: var(--card-bg); color: var(--text-muted);
@@ -242,6 +246,21 @@ export class ProductScanFieldComponent implements AfterViewInit, OnDestroy {
    * buscador, y usa este componente por su escáner. Por defecto el campo se ve (las demás pantallas no cambian).
    */
   readonly soloCamara = input(false);
+  /**
+   * `[UB.RF.23]` El `id` del texto que explica el campo, para `aria-describedby`. Aditivo: sin él, el
+   * atributo no se pone y ninguna de las pantallas que ya lo montan cambia. Existe porque Ubicar
+   * productos esconde esa ayuda **a la vista** en celular pero la deja en el árbol de accesibilidad,
+   * y sin esta entrada la descripción se perdía al pasar del `<input>` propio a este componente.
+   */
+  readonly describedBy = input<string | null>(null);
+  /**
+   * `[UB.RF.23]` Monoespaciado para lo que se teclea, cuando lo que entra es un CÓDIGO y no un
+   * nombre: las columnas alineadas hacen que un dígito de más se vea. Aditivo y apagado por
+   * omisión, así que ninguna pantalla que ya lo monta cambia. ⛔ Va acá y no en el padre a
+   * propósito: tocarlo desde afuera pedía `::ng-deep`, y sobre un componente NUESTRO eso es un
+   * token mal hecho (DESIGN §S). El estilo de este campo lo decide este campo.
+   */
+  readonly mono = input(false);
 
   readonly valorChange = output<string>();
   /** El operador disparó: pistola (Enter), cámara (lectura) o botón de lupa. */
