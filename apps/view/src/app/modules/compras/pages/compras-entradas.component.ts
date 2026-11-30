@@ -259,7 +259,8 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
              alta, otro header y otro hover para la MISMA entidad que la lista de pendientes. -->
         <!-- La densidad la lleva surf-table--compact y no is-dense: el primero es el modificador
              de la tabla PrimeNG, el segundo el de la variante plain (tabla cruda). -->
-        <p-table [value]="rows()" styleClass="p-datatable-sm surf-table surf-table--sticky cb-table"
+        <!-- [RE.90] rowTrackBy por entrada: una recarga ya no rehace las filas ni tira el foco. -->
+        <p-table [value]="rows()" [rowTrackBy]="porFila" styleClass="p-datatable-sm surf-table surf-table--sticky cb-table"
                  [class.surf-table--compact]="density.dense()"
                  [rowHover]="true" [scrollable]="true" scrollHeight="62vh" [loading]="loading()">
           <!-- RE.20.2 — encabezados ordenables. Sólo Fecha, Proveedor y Monto: son las tres que
@@ -1471,7 +1472,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
        estado, no solicitado). 3 de cada 4 ajustes son beneficio negociado —descuento, pronto
        pago, apoyo de marca— y pintar de rojo un apoyo de marca entrena a ignorar el color. */
     .cb-ajuste { color: var(--text-muted); font-variant-numeric: tabular-nums; }
-    .cb-ajuste.is-op { color: var(--warn-fg); font-weight: 600; }
+    .cb-ajuste.is-op { color: var(--warn-soft-fg); font-weight: 600; }
     /* Totales de TODO lo filtrado, no de la página: se separan del cuerpo por peso y fondo. */
     .cb-tot > td {
       background: var(--surface-2); font-weight: 600;
@@ -1507,10 +1508,10 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
       font-size: var(--fs-xs, .75rem); color: var(--text-muted);
       border: 1px solid var(--border-color); border-radius: var(--r-sm, .35rem); }
     .fresh-chip b { color: var(--text-main); font-weight: 600; font-family: var(--font-mono); font-size: .95em; }
-    .fresh-chip.late { color: var(--warn-fg, var(--bad-fg)); border-color: currentColor; }
+    .fresh-chip.late { color: var(--warn-soft-fg, var(--bad-fg)); border-color: currentColor; }
     .fresh-chip.late b { color: inherit; }
-    .fresh-note { font-size: var(--fs-xs, .75rem); color: var(--warn-fg, var(--bad-fg)); }
-    .fecha-mala { color: var(--warn-fg, var(--bad-fg)); font-size: .8em; margin-left: .25rem; }
+    .fresh-note { font-size: var(--fs-xs, .75rem); color: var(--warn-soft-fg, var(--bad-fg)); }
+    .fecha-mala { color: var(--warn-soft-fg, var(--bad-fg)); font-size: .8em; margin-left: .25rem; }
     .cb-table .ta-r { text-align: right; font-variant-numeric: tabular-nums; }
     .cb-table td.ta-r { font-family: var(--font-mono, ui-monospace, monospace); }
     .cb-table .strong { font-weight: 600; color: var(--text-main); }
@@ -1524,8 +1525,8 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-cuadre { display: inline-flex; align-items: center; gap: .3rem; font-size: var(--fs-micro); white-space: nowrap; }
     .cb-cuadre .pi { font-size: .8rem; }
     .cb-cuadre-txt { font-weight: 600; }
-    .cb-cuadre[data-cuadre="cuadra"] { color: var(--ok-fg); }
-    .cb-cuadre[data-cuadre="revisar"] { color: var(--warn-fg); }
+    .cb-cuadre[data-cuadre="cuadra"] { color: var(--ok-soft-fg); }
+    .cb-cuadre[data-cuadre="revisar"] { color: var(--warn-soft-fg); }
     /* "No se leyó" en gris a propósito: no es un descuadre del proveedor, es una hoja que no se
        pudo leer. Pintarla de ámbar la mete en la misma cola que los descuadres reales, y son
        cosas que se arreglan distinto — una se re-escanea, la otra se audita. */
@@ -1535,13 +1536,13 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-plaza { display: inline-flex; align-items: center; gap: .25rem; margin-top: .15rem;
                 font-size: var(--fs-micro); font-weight: 600; white-space: nowrap; }
     .cb-plaza .pi { font-size: .7rem; }
-    .cb-plaza[data-pz="ajena"] { color: var(--warn-fg); }
+    .cb-plaza[data-pz="ajena"] { color: var(--warn-soft-fg); }
     .cb-plaza[data-pz="sin"]   { color: var(--text-muted); font-weight: 500; }
     /* RE.26 — el apartado de validación: los dos botones que deciden van juntos y separados
        del resto de las acciones, con el estado dicho en palabras al lado. */
     .cb-valida { display: inline-flex; align-items: center; gap: .15rem; }
     .cb-valida-hecho { display: inline-flex; align-items: center; gap: .25rem; font-size: var(--fs-micro); font-weight: 600; }
-    .cb-valida[data-estado="validado"] .cb-valida-hecho { color: var(--ok-fg); }
+    .cb-valida[data-estado="validado"] .cb-valida-hecho { color: var(--ok-soft-fg); }
     .cb-valida[data-estado="rechazado"] .cb-valida-hecho { color: var(--bad-fg); }
     /* RE.26.1 — el folio de la hoja interna se muestra siempre que se haya leído. Cuando casa va
        en gris (es contexto: contra qué se comparó); cuando NO casa sube a ámbar y cambia de ícono,
@@ -1550,7 +1551,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
       display: block; font-style: normal; font-size: var(--fs-micro);
       color: var(--text-muted); white-space: nowrap;
     }
-    .cb-folint[data-ok="false"] { color: var(--warn-fg); }
+    .cb-folint[data-ok="false"] { color: var(--warn-soft-fg); }
     .cb-empty { text-align: center; color: var(--text-muted); padding: 2rem; }
     .cb-form { display: flex; flex-direction: column; gap: .85rem; padding: .25rem 0; }
     /* [RE.60] La ficha de la entrada en una línea. */
@@ -1568,11 +1569,11 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-pickbtn { display: inline-flex; align-items: center; gap: .4rem; padding: .55rem .9rem; border: 1px solid var(--border-color); border-radius: var(--r-sm, .4rem); font-size: .85rem; color: var(--text-main); cursor: pointer; background: var(--card-bg); transition: border-color .15s, color .15s; }
     .cb-pickbtn:hover { border-color: var(--action); color: var(--action); }
     .cb-pickbtn i { font-size: .95rem; }
-    .cb-filepick { font-size: .78rem; color: var(--ok-fg); display: inline-flex; align-items: center; gap: .3rem; }
+    .cb-filepick { font-size: .78rem; color: var(--ok-soft-fg); display: inline-flex; align-items: center; gap: .3rem; }
     .cb-ocr-actions { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
     .cb-hint { font-size: .74rem; color: var(--text-muted); }
     .cb-proc { font-size: .8rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: .4rem; }
-    .cb-stored { font-size: .78rem; color: var(--ok-fg); display: inline-flex; align-items: center; gap: .3rem; }
+    .cb-stored { font-size: .78rem; color: var(--ok-soft-fg); display: inline-flex; align-items: center; gap: .3rem; }
     .cb-auto { font-style: normal; font-size: .68rem; color: var(--text-muted); text-transform: none; letter-spacing: 0; opacity: .8; }
     .cb-fields-head { font-size: .8rem; font-weight: 600; color: var(--text-main); margin-top: .3rem; }
     /* Lectura del modelo: se ve como dato leído, no como campos deshabilitados. Un input
@@ -1629,7 +1630,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     }
     .cb-caret:hover { color: var(--text-main); }
     .cb-caret:active { color: var(--action); }
-    .cb-caret:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+    .cb-caret:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
     /* El caret es el objetivo táctil más chico de la fila: las celdas ya crecen solas por los
        tokens de altura, el botón no. En touch tiene que llegar al mínimo (Fitts). */
     @media (pointer: coarse) {
@@ -1646,7 +1647,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
       background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
       color: var(--action); text-decoration: underline;
     }
-    .cb-exp-retry:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+    .cb-exp-retry:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     /* Lo único que la base compartida no cubre: el nombre del producto puede envolver, y la
        tabla anidada scrollea sola para no empujar la página en móvil. */
     .cb-exp-scroll { overflow-x: auto; }
@@ -1664,7 +1665,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-verdict.is-ok { border-left-color: var(--ok-fg); }
     .cb-verdict.is-ok > .pi { color: var(--ok-fg); }
     .cb-verdict.is-warn { border-left-color: var(--warn-fg); }
-    .cb-verdict.is-warn > .pi { color: var(--warn-fg); }
+    .cb-verdict.is-warn > .pi { color: var(--warn-soft-fg); }
     .cb-verdict.is-bad { border-left-color: var(--bad-fg); }
     .cb-verdict.is-bad > .pi { color: var(--bad-fg); }
     .cb-verdict-txt { min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
@@ -1676,14 +1677,14 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     /* [RE.35.5] Veredicto y hallazgos en la fila. El color nunca va solo: siempre la palabra. */
     .cb-exp-cell { white-space: normal; }
     .cb-cubo { display: inline-block; font-size: var(--fs-micro); font-weight: 700; padding: .1rem .45rem; border-radius: 999px; margin: 0 .25rem .15rem 0; border: 1px solid var(--border-color); color: var(--text-muted); }
-    .cb-cubo[data-cubo="auto"] { color: var(--ok-fg); border-color: var(--ok-fg); }
-    .cb-cubo[data-cubo="revisar"] { color: var(--warn-fg); border-color: var(--warn-fg); }
+    .cb-cubo[data-cubo="auto"] { color: var(--ok-soft-fg); border-color: var(--ok-fg); }
+    .cb-cubo[data-cubo="revisar"] { color: var(--warn-soft-fg); border-color: var(--warn-fg); }
     .cb-cubo[data-cubo="sin_cfdi_aun"] { color: var(--action); border-color: var(--action); }
     .cb-hal { display: inline-block; font-size: var(--fs-micro); padding: .05rem .4rem; border-radius: var(--r-sm); margin: 0 .25rem .15rem 0; background: var(--surface-2); color: var(--text-main); }
     .cb-hal[data-h="cobrar_nc"], .cb-hal[data-h="mal_emitida"] { color: var(--bad-fg); }
-    .cb-hal[data-h="sin_oc"], .cb-hal[data-h="incompleta"] { color: var(--warn-fg); }
-    .cb-hal[data-h="nc_aplicada"] { color: var(--ok-fg); }
-    .cb-hal[data-h="nc_solo_cfdi"], .cb-hal[data-h="nc_solo_kepler"] { color: var(--warn-fg); }
+    .cb-hal[data-h="sin_oc"], .cb-hal[data-h="incompleta"] { color: var(--warn-soft-fg); }
+    .cb-hal[data-h="nc_aplicada"] { color: var(--ok-soft-fg); }
+    .cb-hal[data-h="nc_solo_cfdi"], .cb-hal[data-h="nc_solo_kepler"] { color: var(--warn-soft-fg); }
     /* [RE.35.4] Buscar + Subir factura = una zona para soltar; el botón, al doble. */
     .cb-dropzone { position: relative; border: 2px dashed transparent; border-radius: var(--r-md); padding: 2px; margin: -4px; }
     .cb-dropzone.drag { border-color: var(--action); background: var(--warn-soft-bg); }
@@ -1771,7 +1772,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-star { border: none; background: transparent; cursor: pointer; color: var(--text-faint); padding: .1rem .2rem; font-size: .95rem; }
     .cb-star.on { color: var(--warn-soft-fg); }
     .cb-file-stat { display: inline-flex; align-items: center; font-size: .85rem; color: var(--text-muted); }
-    .cb-file-stat.ok { color: var(--ok-fg); }
+    .cb-file-stat.ok { color: var(--ok-soft-fg); }
     .cb-file-retry { border: none; background: transparent; cursor: pointer; color: var(--bad-fg); padding: .1rem .2rem; }
     .cb-file-x { flex: 0 0 auto; border: none; background: transparent; cursor: pointer; color: var(--text-muted); padding: .2rem .3rem; border-radius: var(--r-sm, .4rem); }
     .cb-file-x:hover { color: var(--bad-fg); background: var(--surface-hover, rgba(0,0,0,.04)); }
@@ -1790,7 +1791,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     /* RE (#4) — checklist de completitud por fuente (Kepler/Wincaja), packet-aware */
     .cb-checklist { border: 1px solid var(--border-color); border-radius: var(--r-md, .5rem); padding: .6rem .8rem; background: var(--surface-2); display: flex; flex-direction: column; gap: .45rem; }
     .cb-checklist-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; font-size: .8rem; color: var(--text-main); }
-    .cb-chk-ok { display: inline-flex; align-items: center; gap: .3rem; color: var(--ok-fg); font-weight: 600; }
+    .cb-chk-ok { display: inline-flex; align-items: center; gap: .3rem; color: var(--ok-soft-fg); font-weight: 600; }
     .cb-chk-miss { color: var(--warn-soft-fg); font-weight: 600; }
     .cb-chk-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
     .cb-chk-list li { display: inline-flex; align-items: center; gap: .35rem; font-size: .82rem; color: var(--text-muted); }
@@ -1798,7 +1799,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-chk-list li.ok .pi { color: var(--ok-fg); }
     .cb-chk-list li .pi-circle { color: var(--text-faint); }
     /* RE.pkt.1 — cómo se cumplió cada requerido (auto=OCR con página / manual) + evidencia */
-    .cb-chk-via { font-size: .66rem; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; color: var(--ok-fg); background: color-mix(in srgb, var(--ok-fg) 12%, transparent); border-radius: var(--r-sm, .25rem); padding: .05rem .3rem; }
+    .cb-chk-via { font-size: .66rem; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; color: var(--ok-soft-fg); background: color-mix(in srgb, var(--ok-fg) 12%, transparent); border-radius: var(--r-sm, .25rem); padding: .05rem .3rem; }
     .cb-chk-via-manual { color: var(--text-muted); background: color-mix(in srgb, var(--text-muted) 12%, transparent); }
     .cb-chk-list li.opt { color: var(--text-faint); }
     .cb-chk-list li.opt .pi-minus-circle { color: var(--text-faint); }
@@ -1834,8 +1835,8 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-file-folio { font-size: .72rem; font-family: var(--font-mono); color: var(--text-muted); background: var(--surface-2); border: 1px solid var(--border-color); border-radius: var(--r-sm, .4rem); padding: .05rem .3rem; max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .cb-file-card.dup { border-color: var(--bad-fg); box-shadow: inset 3px 0 0 var(--bad-fg); }
     .cb-file-dup { display: flex; align-items: center; gap: .3rem; margin-top: .25rem; font-size: .74rem; color: var(--bad-fg); }
-    .cb-file-dup.is-aviso { color: var(--warn-fg); align-items: flex-start; }
-    .cb-dup { display: flex; align-items: center; gap: .4rem; font-size: .8rem; color: var(--bad-fg); background: var(--bad-soft-bg); border: 1px solid var(--bad-border); border-radius: var(--r-sm, .4rem); padding: .4rem .6rem; }
+    .cb-file-dup.is-aviso { color: var(--warn-soft-fg); align-items: flex-start; }
+    .cb-dup { display: flex; align-items: center; gap: .4rem; font-size: .8rem; color: var(--bad-soft-fg); background: var(--bad-soft-bg); border: 1px solid var(--bad-border); border-radius: var(--r-sm, .4rem); padding: .4rem .6rem; }
     /* RE.2 — ajustes que explican el descuadre */
     .cb-explains { margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: .5rem; }
     .cb-explains-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; font-size: .8rem; font-weight: 600; color: var(--text-main); }
@@ -1848,7 +1849,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-explains-folio { color: var(--text-main); }
     .cb-explains-fecha { font-size: .76rem; white-space: nowrap; }
     .cb-explains-motivo { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-main); }
-    .cb-explains-exact { font-size: .72rem; color: var(--ok-fg); display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }
+    .cb-explains-exact { font-size: .72rem; color: var(--ok-soft-fg); display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }
     .cb-explains-heur { font-size: .72rem; color: var(--text-muted); white-space: nowrap; }
     .cb-explains-monto { font-family: var(--font-mono); white-space: nowrap; }
     /* [RE.81] Las de otras entradas: plegadas, con su conteo en el resumen. */
@@ -1869,7 +1870,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-qty-bad { color: var(--bad-fg); font-weight: 600; }
     .cb-method { font-size: .76rem; color: var(--text-muted); }
     .cb-method.alias { color: var(--text-main); font-weight: 600; }
-    .cb-learned { font-size: .78rem; color: var(--ok-fg); display: inline-flex; align-items: center; gap: .3rem; }
+    .cb-learned { font-size: .78rem; color: var(--ok-soft-fg); display: inline-flex; align-items: center; gap: .3rem; }
     .xs { font-size: .7rem; }
     .cb-recon-orphans { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .78rem; padding-top: .3rem; }
     .cb-orphan { padding: .1rem .45rem; border: 1px dashed var(--border-color); border-radius: var(--r-sm, .4rem); color: var(--text-main); }
@@ -1879,7 +1880,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-view-none { padding: .3rem 0; }
     .cb-view-dep { border: 1px solid var(--border-color); border-radius: var(--r-md, .5rem); padding: .8rem .9rem; display: flex; flex-direction: column; gap: .6rem; }
     .cb-view-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
-    .cb-view-dupaviso { display: flex; gap: .4rem; align-items: flex-start; margin: .35rem 0 0; font-size: var(--fs-sm); color: var(--warn-fg); }
+    .cb-view-dupaviso { display: flex; gap: .4rem; align-items: flex-start; margin: .35rem 0 0; font-size: var(--fs-sm); color: var(--warn-soft-fg); }
     .cb-view-dupaviso .pi { margin-top: .15rem; }
     .cb-view-meta { font-size: .74rem; color: var(--text-muted); margin-left: auto; }
     .cb-view-files { display: flex; flex-wrap: wrap; gap: .6rem; }
@@ -1900,7 +1901,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-peek .cb-table th { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); font-weight: 600; }
     .cb-recon-base { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); }
     .cb-recon-nolee { display: flex; gap: var(--sp-2); align-items: flex-start; border: 1px solid var(--border-color); border-left: 4px solid var(--warn-fg); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
-    .cb-recon-nolee > .pi { margin-top: .15rem; color: var(--warn-fg); }
+    .cb-recon-nolee > .pi { margin-top: .15rem; color: var(--warn-soft-fg); }
     .cb-recon-nolee p, .cb-recon-nolee ul { margin: 0; }
     .cb-recon-nolee ul { padding-left: var(--sp-4); }
     .cb-par { color: var(--text-muted); display: flex; align-items: baseline; gap: .3rem; flex-wrap: wrap; }
@@ -2177,7 +2178,17 @@ export class ComprasEntradasComponent {
       });
   }
   search = '';
+  /** `[RE.90]` El término con el que se pidió la lista por última vez (ver `queue()`). */
+  private buscado = '';
+  /** `[RE.90]` La petición de lista vigente: la respuesta de una anterior se descarta. */
+  private listaPedido = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * `[RE.90]` Cada fila es su entrada (sucursal/folio, la misma clave de `filaAbierta`). Sin esto,
+   * PrimeNG rastrea las filas por OBJETO: cualquier recarga —buscar, validar, devolver— trae objetos
+   * nuevos, rehace las 55 filas y quien estaba con el teclado en una fila pierde el foco.
+   */
+  readonly porFila = (_i: number, c: EntradaRow): string => this.claveFila(c);
 
   // attach dialog
   readonly showAttach = signal(false);
@@ -2498,7 +2509,18 @@ export class ComprasEntradasComponent {
     ];
   }
 
-  queue() { if (this.timer) clearTimeout(this.timer); this.timer = setTimeout(() => { this.page.set(1); this.load(); }, 300); }
+  /**
+   * `[RE.90]` Salir del buscador busca SÓLO si el término cambió. Antes, cada salida —también la de
+   * quien sólo pasaba con Tab hacia la lista— volvía a pedirla (1,037 ms promedio en prod) y, al
+   * rehacer las filas, el foco caía al inicio de la página: con el teclado no se llegaba a la fila 8.
+   */
+  queue() {
+    // Lo armado por una salida anterior se cancela SIEMPRE: si se volvió al término ya buscado, ese
+    // temporizador recargaría (y saltaría a la página 1) por nada.
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if ((this.search || '') === this.buscado) return;
+    this.timer = setTimeout(() => { this.page.set(1); this.load(); }, 300);
+  }
   /** `[RE.75]` Enter en el buscador: un término nuevo se busca desde la página 1, igual que `queue()`. */
   buscarAhora() { this.page.set(1); this.load(); }
   /** `[RE.75]` Hay entradas fuera de esta página: «Aprobar N» y «Siguiente» sólo ven la página. */
@@ -2881,6 +2903,13 @@ export class ComprasEntradasComponent {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.loading.set(true);
     this.error.set(null);
+    // `[RE.90]` Un término nuevo se busca desde la página 1 venga de donde venga la carga (también la
+    // que sigue a validar o devolver mientras se escribía), y queda anotado: salir del buscador ya no
+    // vuelve a pedir lo mismo (ver `queue()`).
+    const termino = this.search || '';
+    if (termino !== this.buscado) this.page.set(1);
+    this.buscado = termino;
+    const pedido = ++this.listaPedido;
     const q = this.consultaLista();
     const porPagina = q.lente === 'dinero' && !q.bandeja && !q.hallazgo;
     if (porPagina) this.cargarConteos(q);
@@ -2888,8 +2917,10 @@ export class ComprasEntradasComponent {
     this.svc.list({ ...q, ...(porPagina ? { expediente_lote: 'pagina' as const } : {}) })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (r) => { this.report.set(r); this.cargadoAt.set(Date.now()); this.loading.set(false); },
-        error: () => { this.error.set('No se pudieron cargar las entradas.'); this.loading.set(false); },
+        // `[RE.90]` Una respuesta de una consulta anterior no pisa la vigente (como `cargarConteos`):
+        // antes, salir del buscador la volvía a pedir y eso tapaba la carrera; ya no.
+        next: (r) => { if (pedido !== this.listaPedido) return; this.report.set(r); this.cargadoAt.set(Date.now()); this.loading.set(false); },
+        error: () => { if (pedido !== this.listaPedido) return; this.error.set('No se pudieron cargar las entradas.'); this.loading.set(false); },
       });
   }
 
