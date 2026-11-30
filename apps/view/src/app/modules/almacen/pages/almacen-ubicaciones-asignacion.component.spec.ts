@@ -113,12 +113,14 @@ describe('[UB.RF.11] Ubicar productos', () => {
     expect(texto()).not.toMatch(/% ya ubicado/);
   });
 
-  it('⭐ la tarjeta dice en palabras dónde está: tienda TA011 y bodega «falta»', async () => {
+  /** [UB.RF.36] La tarjeta dice los lugares que TIENE. «Bodega falta» era un reclamo falso. */
+  it('⭐ la tarjeta dice los lugares que TIENE, y no reclama el que no hace falta', async () => {
     const { fix, pausa } = montar();
     await pausa();
     const card = (fix.nativeElement as HTMLElement).querySelector('.ub-card')!;
     expect(card.tagName).toBe('BUTTON');
-    expect(card.textContent?.replace(/\s+/g, ' ')).toContain('BUBBALOO TUTI-FRUTI 239.7GR/47 02009 Tienda TA011 · Bodega falta');
+    expect(card.textContent?.replace(/\s+/g, ' ')).toContain('BUBBALOO TUTI-FRUTI 239.7GR/47 02009 Tienda TA011');
+    expect(card.textContent).not.toContain('falta');
   });
 
   it('sin ubicaciones de bodega, lo dice arriba y cómo se crean', async () => {
@@ -149,7 +151,7 @@ describe('[UB.RF.11] Ubicar productos', () => {
     await leer('07302');
     expect(c.modo()).toBe('producto');
     expect(texto()).toContain('AVILA MAZAPAN 40');
-    expect(texto()).toContain('Bodega falta');
+    expect(texto()).toContain('Sin lugar todavía.'); // [UB.RF.36] eso SÍ es un pendiente
     await leer('BA053');
     expect(texto()).toContain('AVILA MAZAPAN 40 en BA053: ¿va en PAQ o CJA?');
     await clic(/^\s*PAQ\s*$/);
@@ -470,21 +472,24 @@ describe('[UB.RF.11] Ubicar productos', () => {
 
   // ── [UB.RF.13] Paquete O caja ───────────────────────────────────────────────────────────────
 
-  it('⭐ un producto va en paquete O en caja: con su PAQ en tienda, la tienda NO dice «falta» (la CJA no pide la suya)', async () => {
+  it('⭐ [UB.RF.36] con su PAQ en tienda, la ficha muestra SÓLO tienda: la bodega no se reclama', async () => {
     const enTienda = { id: 'a-t', bin_id: 'b-TA011', code: 'TA011', zona: 'T' as const, estado: 'activa' as const, presentacion: 1 as const, presentacion_rotulo: 'PAQ', papel: 'exhibicion_tienda' as const, min_qty: null, max_qty: null };
     const { fix, leer, texto } = montar({ detalle: DETALLE([enTienda]) });
     await leer('07302');
     const lugares = Array.from((fix.nativeElement as HTMLElement).querySelectorAll('.ub-lugar')).map((n) => n.textContent?.replace(/\s+/g, ' ').trim());
-    expect(lugares).toEqual([expect.stringMatching(/^Tienda TA011 PAQ sin mínimo ni máximo/), expect.stringMatching(/^Bodega falta/)]);
-    expect(texto().match(/falta/g)).toHaveLength(1);
+    // Un solo renglón: el que tiene. Antes eran dos y el segundo decía «Bodega falta».
+    expect(lugares).toEqual([expect.stringMatching(/^Tienda TA011 PAQ sin mínimo ni máximo/)]);
+    expect(texto()).not.toContain('falta');
+    expect(texto()).toContain('Poner otro lugar'); // se puede agregar, no se exige
     expect(texto()).toContain('Va en PAQ o CJA · 1 CJA = 20 PAQ');
   });
 
-  it('NEGATIVA: sin nada asignado, falta UNA tienda y UNA bodega por producto, no una por presentación', async () => {
+  it('⭐ NEGATIVA: sin NINGÚN lugar sí se dice, una sola vez y con la acción al lado', async () => {
     const { leer, texto } = montar();
     await leer('07302');
-    expect(texto().match(/Tienda falta/g)).toHaveLength(1);
-    expect(texto().match(/Bodega falta/g)).toHaveLength(1);
+    expect(texto().match(/Sin lugar todavía./g)).toHaveLength(1);
+    expect(texto()).toContain('Poner lugar');
+    expect(texto()).not.toContain('Bodega falta');
   });
 
   it('⭐ NEGATIVA: con el PAQ ya en bodega, otra ubicación de bodega NO se va sola a la CJA: se pregunta', async () => {

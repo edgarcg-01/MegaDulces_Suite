@@ -161,6 +161,9 @@ export class UbicacionesAsignacionExcelComponent {
     this.errArchivo.set(null);
     this.archivo.set(f.name);
     this.filas.set([]);
+    // `vacias` también se reinicia: si no, el archivo NUEVO se anuncia con los vacíos del ANTERIOR
+    // («plantilla-2.xlsx · 0 renglones · 5 vacíos ignorados»), un conteo de un archivo que ya no está.
+    this.vacias.set(0);
     try {
       const tabla = /\.csv$/i.test(f.name) ? csvATabla(decodificarCsv(await f.arrayBuffer())) : await leerXlsx(await f.arrayBuffer());
       const r = leerTablaAsignaciones(tabla);
