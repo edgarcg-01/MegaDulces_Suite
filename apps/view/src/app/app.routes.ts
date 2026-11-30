@@ -680,6 +680,14 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.COMPRAS_OBLIGACIONES_VER)]
       },
       {
+        // `[PGP.214]` Contratos de cargos del banco (anexo CR §3.8): lo que el banco cobra solo entra al Calendario cuando
+        // Tesorería confirma su contrato. Se ve con la clave de Pagos; confirmar, corregir, terminar y rechazar piden
+        // FINANCE_CHARGE_CONTRACTS_GESTIONAR, que el botón y la API revisan (llave de acción, no de entrada).
+        path: 'contratos-cargo',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-contratos-cargo.component').then(m => m.FinanzasContratosCargoComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_PAYMENTS_VER)]
+      },
+      {
         /**
          * SM.4 — Supervisor de Movimientos: bandeja de descuadres (caja/inventario/cruce).
          * `[SM.9]` Llegó de `/almacen/cuadre` (redirect allá). El componente se queda en

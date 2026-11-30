@@ -3141,6 +3141,38 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  // `[PGP.214]` Contratos de cargos del banco (anexo CR): qué es una propuesta, qué pide confirmarla y qué pasa después.
+  'contratos-de-cargo': {
+    title: 'Contratos de cargos del banco — qué se confirma y qué pasa después',
+    intro:
+      'Hay cargos que el banco cobra solo, sin que nadie los programe: la renta de una arrendadora, el capital y los intereses de un crédito, un seguro, las comisiones fijas de una cuenta. Cada uno tiene que estar sustentado por un contrato. El sistema los propone con lo que ve en el banco; Tesorería los confirma, y desde ahí su cargo de cada mes entra solo al Calendario de pagos, antes de que el banco lo cobre.',
+    groups: [
+      {
+        heading: 'Los estados',
+        entries: [
+          { term: 'Por confirmar (propuesta)', def: 'El sistema vio la misma cuenta, el mismo concepto y el mismo importe en tres meses o más, y armó el contrato con eso. El acreedor que trae es el concepto del banco: hay que escribir quién cobra de verdad. Una propuesta no entra al Calendario.' },
+          { term: 'Vigente', def: 'Tesorería lo confirmó. Su cargo de este mes y el del siguiente quedan programados en el Calendario como cargo automático, ya autorizados: la firma es la del contrato, no se vuelve a firmar cada mes. Cuando el banco lo cobra, el pago se cierra solo.' },
+          { term: 'Terminado', def: 'El contrato ya no cobra (se pagó el crédito, venció el arrendamiento). Lo programado después de su último día sale del Calendario; lo de antes se queda, porque el banco llega a cobrar hasta 9 días tarde.' },
+          { term: 'Rechazado', def: 'La propuesta no era un contrato. No se vuelve a proponer, y sus cargos siguen apareciendo como «sin contrato».' },
+        ],
+      },
+      {
+        heading: 'Lo que pide confirmar',
+        entries: [
+          { term: 'Qué es', def: 'Arrendamiento, crédito, seguro, FONACOT, cuota de comisión, servicio o nómina. El concepto del banco no lo dice (la domiciliación de una arrendadora y la de un seguro se ven iguales), por eso una propuesta puede llegar «por clasificar».' },
+          { term: 'El PDF del contrato', def: 'Obligatorio para arrendamiento, crédito, seguro y FONACOT. Una cuota de comisión no tiene contrato aparte: es el de la cuenta.' },
+          { term: 'Importe fijo, por tabla o estimado', def: 'Fijo: el mismo importe cada vez (con cuántos cargos al mes). Por tabla: la tabla de amortización del contrato, una fila por pago. Estimado: lo último que cobró el banco; en un crédito, el interés se calcula con el saldo, la tasa y los días, y se recalcula un día antes del cargo.' },
+        ],
+      },
+      {
+        heading: 'Sin contrato',
+        entries: [
+          { term: 'Cargo sin contrato', def: 'Un cargo que el banco cobró solo y que ningún contrato vigente sustenta: no tiene contrato, su propuesta no se ha confirmado, se rechazó, cobró un importe distinto o cayó fuera de la vigencia. Es un hallazgo para Tesorería, no un gasto que se da por bueno.' },
+          { term: 'Lo que NO es un cargo automático', def: 'Los pagos referenciados que hace la empresa (impuestos, luz, teléfono, FONACOT por CIE) y las compras con tarjeta de débito. Esos no llevan contrato aquí.' },
+        ],
+      },
+    ],
+  },
   'anticipos-proveedor': {
     title: 'Anticipos a proveedor — qué hacer con cada uno',
     intro:
