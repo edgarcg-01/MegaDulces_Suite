@@ -550,7 +550,7 @@ export class PresaleControlService {
     trx: Knex.Transaction,
     f: {
       almacenes: string[] | null; autorId?: string; orderIds?: string[]; soloAbiertos?: boolean; paraPescar?: boolean;
-      groupIds?: string[]; conPartesDeGrupo?: boolean;
+      groupIds?: string[]; conPartesDeGrupo?: boolean; creadoEl?: string;
     },
   ): Promise<PresaleOrderRow[]> {
     const tenantId = this.tenantCtx.requireTenantId();
@@ -582,6 +582,12 @@ export class PresaleControlService {
       groupIds?: string[];
       /** `[MCP.3.13]` El alcance suma las partes de los grupos cuyo principal es del alcance. */
       conPartesDeGrupo?: boolean;
+      /**
+       * `[MCP.37]` Sólo los levantados ese día (`YYYY-MM-DD`, hora de México). Va EN el SQL, antes del tope de
+       * filas: filtrado después, una vendedora con más de {@link MAX_FILAS} pedidos abiertos veía vacío su día
+       * (medido el 2026-11-30: 554 abiertos, los de hoy en los lugares 538 a 554 del orden).
+       */
+      creadoEl?: string;
     },
   ): Promise<Record<string, unknown>[]> {
     const params: Knex.RawBinding[] = [];
@@ -628,6 +634,10 @@ export class PresaleControlService {
     if (f.autorId) {
       donde += ' AND o.user_id = ?';
       params.push(f.autorId);
+    }
+    if (f.creadoEl) {
+      donde += ` AND (o.created_at AT TIME ZONE 'America/Mexico_City')::date = ?::date`;
+      params.push(f.creadoEl);
     }
     if (f.orderIds) {
       donde += ' AND o.id = ANY(?::uuid[])';
