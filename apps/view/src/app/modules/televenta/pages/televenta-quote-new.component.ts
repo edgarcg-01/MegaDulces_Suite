@@ -19,7 +19,7 @@ import { InputGroupAddonModule } from 'primeng/inputgroupaddon';
 import { MessageService } from 'primeng/api';
 import { isoLocalDate } from '../../../shared/util/date-presets.util';
 import { AuthService } from '../../../core/services/auth.service';
-import { atajoDeTecla } from '../quote-atajos';
+import { atajoDeTecla } from '../../../shared/util/atajos-teclado.util';
 import { bloquearRecargaAutomatica } from '../../../core/services/recarga-segura';
 import {
   type BorradorCotizacion,

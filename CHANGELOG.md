@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Changed — Almacén › Autoabasto: el pedido a mano se captura de corrido con el teclado (AB.PM.6 · 2026-11-30 · en código, sin soltar)
+- La captura abre con el cursor en el buscador. Se teclea el código, Enter lo agrega y lleva a su cantidad, «30c» son 30 cajas y Enter guarda y regresa al buscador. Al guardar un renglón el cursor ya no se pierde.
+- «/» regresa al buscador y Ctrl+Enter abre la confirmación (y con ella abierta, manda). Al cerrarla, el cursor vuelve al buscador.
+- «Tienes» y «Hay allá» se dicen en la unidad del renglón, y el renglón que pide más de lo que tiene la sucursal que surte lo dice, también al confirmar: es un dato, no un candado. La nota del pedido se escribe en la confirmación.
+- Medido con el caso de una promotora (10 productos a 30 cajas, sólo teclado): de 698 teclas a 240 en escritorio y de 708 a 240 en laptop; sin la nota, 132. La tabla ya no se recorre de lado en 1366.
+- Internal: `atajoDeTecla` pasa de Cotizaciones a `shared/util/atajos-teclado.util.ts` (lo usan dos módulos); `unidadPorLetra` en `captura-teclado.util.ts`; `excedeOrigen` y `enPresentacion` en `libs/contracts`.
+- Pendiente declarado: en el Fold y en el celular la tabla todavía se recorre de lado; el pedido aparte espera la decisión D-PM6.
 ### Fixed — Almacén › Ubicaciones: el croquis decía que un mueble no tenía lugar, con el mueble dibujado al lado (UB.PL.15 · 2026-11-27)
 - Con las corridas de los pasillos B y C ya dibujadas en el croquis, el pie de la pantalla seguía diciendo que no tenían lugar. Ahora el aviso cuenta las caras que faltan de verdad.
 - En el camino se corrigió el orden del croquis de Padre Hidalgo: las corridas van c, b, a de izquierda a derecha, como el plano de la sucursal.

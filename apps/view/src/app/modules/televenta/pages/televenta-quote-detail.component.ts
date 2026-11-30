@@ -16,7 +16,7 @@ import { DatePickerModule } from 'primeng/datepicker';
 import { InputTextModule } from 'primeng/inputtext';
 import { isoLocalDate } from '../../../shared/util/date-presets.util';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { atajoDeTecla } from '../quote-atajos';
+import { atajoDeTecla } from '../../../shared/util/atajos-teclado.util';
 import { Subject, debounceTime, distinctUntilChanged, switchMap, catchError, of } from 'rxjs';
 import { escalera, factorDe, type Presentacion } from '@megadulces/ui-web';
 import {
