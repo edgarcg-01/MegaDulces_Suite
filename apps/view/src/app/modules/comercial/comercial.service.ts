@@ -3897,8 +3897,17 @@ export interface InventoryCount {
   updated_at?: string;
   /** `[IC.13]` SKUs del snapshot de apertura. */
   items_total?: number;
-  /** `[IC.13]` SKUs con al menos un conteo registrado. */
+  /** `[IC.13]` SKUs con **primer** conteo registrado. ⛔ En un folio de doble conteo ciego
+   * esto NO es el avance: es la mitad del trabajo. Para el avance se usa `items_counted_2`
+   * junto con éste — ver `[ICR.M23]`. */
   items_counted?: number;
+  /**
+   * `[ICR.M23]` SKUs con **segundo** conteo registrado. Sólo tiene sentido cuando
+   * `blind_double_count` es verdadero; en un folio de una sola vuelta llega en 0.
+   */
+  items_counted_2?: number;
+  /** `[ICR.M23]` En qué vuelta va el folio (1 o 2). */
+  current_pass?: number;
   /**
    * `[IC.13]` Último escaneo REAL del folio. **NULL = nadie contó nunca** — no se rellena
    * con `started_at`, que daría una "última actividad" inventada.

@@ -2291,6 +2291,7 @@ export class InventoryCountService {
       const { rows } = await trx.raw(
         `WITH f AS (
            SELECT c.id, c.folio, c.warehouse_id, c.type, c.status, c.freeze_movements,
+                  c.blind_double_count, c.current_pass,
                   c.started_at, c.closed_at, c.created_at, c.updated_at
              FROM commercial.inventory_counts c
             WHERE (?::uuid IS NULL OR c.warehouse_id = ?::uuid)
@@ -2300,15 +2301,18 @@ export class InventoryCountService {
          SELECT f.id, f.folio, f.warehouse_id,
                 w.code AS warehouse_code, w.name AS warehouse_name,
                 f.type, f.status, f.freeze_movements,
+                f.blind_double_count, f.current_pass,
                 f.started_at, f.closed_at, f.created_at, f.updated_at,
-                COALESCE(prog.items_total, 0)   AS items_total,
-                COALESCE(prog.items_counted, 0) AS items_counted,
+                COALESCE(prog.items_total, 0)     AS items_total,
+                COALESCE(prog.items_counted, 0)   AS items_counted,
+                COALESCE(prog.items_counted_2, 0) AS items_counted_2,
                 prog.last_count_at
            FROM f
            LEFT JOIN commercial.warehouses w ON w.id = f.warehouse_id
            LEFT JOIN LATERAL (
              SELECT COUNT(*)::int AS items_total,
                     COUNT(*) FILTER (WHERE i.count_1 IS NOT NULL)::int AS items_counted,
+                    COUNT(*) FILTER (WHERE i.count_2 IS NOT NULL)::int AS items_counted_2,
                     MAX(GREATEST(i.counted_at_1, i.counted_at_2, i.counted_at_3)) AS last_count_at
                FROM commercial.inventory_count_items i
               WHERE i.count_id = f.id

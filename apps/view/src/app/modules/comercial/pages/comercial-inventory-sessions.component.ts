@@ -35,6 +35,85 @@ const ACTIVOS = ['open', 'counting', 'review', 'ready_to_reconcile'];
  * discutir, en vez de quedar como un `24 * 3600 * 1000` suelto adentro de un `if`.
  */
 const HORAS_SIN_AVANZAR = 24;
+
+/** Una opción del selector de personas. */
+export interface OpcionPersona { label: string; value: string; }
+/** Un grupo del selector: los de la sucursal que se cuenta, y el resto. */
+export interface GrupoPersonas { label: string; items: OpcionPersona[]; }
+
+/**
+ * `[IC.27]` **Qué dice cada renglón de la lista de personas.** `Nombre — puesto · sucursal`, más
+ * el aviso de que ya está comprometida en otro conteo abierto.
+ *
+ * No es adorno: desde que la lista es universal son **263 nombres** (medido en prod el
+ * 2026-11-24) y hay nombres repetidos. Sin el puesto y la sucursal, elegir entre dos «Luis» es
+ * adivinar; y traer a alguien que ya está contando en otra plaza se descubre el día del
+ * inventario, cuando no llega.
+ *
+ * Vive fuera del componente para poder probarse sin levantar la pantalla entera.
+ */
+export function etiquetaDeAsignable(u: AssignableUser, folioActual?: string | null): string {
+  const quien = u.nombre?.trim() || u.username;
+  const donde = u.warehouse_code ? `suc. ${u.warehouse_code}` : 'oficina';
+  const ocupado = u.folio_vivo && u.folio_vivo !== folioActual ? ` · ya en ${u.folio_vivo}` : '';
+  return `${quien} — ${u.role_name} · ${donde}${ocupado}`;
+}
+
+/**
+ * `[IC.27]` Dos grupos: **los del almacén que se cuenta arriba**, el resto abajo.
+ *
+ * Es el único orden que ayuda con 263 nombres — pero **no esconde a nadie**, porque el equipo se
+ * arma justamente con gente de otras plazas y de oficinas: las 90 promotoras activas no tienen
+ * sucursal registrada y caen siempre en el segundo grupo.
+ */
+/**
+ * ⭐⭐ `[ICR.M23]` **El trabajo de un folio de doble conteo ciego son DOS vueltas, no una.**
+ *
+ * El avance se calculaba `items_counted / items_total` —o sea sólo la primera vuelta— y por eso
+ * la barra llegaba al **100 % con la mitad del trabajo hecho**: terminada la primera pasada de un
+ * folio ciego, la lista mostraba «2,033 / 2,033 (100 %)» mientras faltaba contar los 2,033 otra
+ * vez. Quien supervisa lee justamente esa barra para decidir si el conteo puede cerrar, así que
+ * el número que miraba para cerrar le decía que ya estaba.
+ *
+ * ⛔ No se arregla cambiando `items_counted` en el servidor: ese campo significa «SKUs con primer
+ * conteo» y otra pantalla lo usa con ese significado. El servidor agrega `items_counted_2` y el
+ * avance se **deriva** acá, que es donde se sabe que la unidad de trabajo es la captura, no el SKU.
+ *
+ * ⚠️ Mientras la API desplegada no mande `items_counted_2`, el campo llega `undefined` y el
+ * avance queda **subestimado**, nunca inflado. Es el lado seguro del error: un folio se ve más
+ * atrasado de lo que está, y nadie lo cierra a medias por creerle.
+ */
+export function avanceDelFolio(c: InventoryCount): { hechos: number; total: number; vueltas: number } {
+  const skus = c.items_total ?? 0;
+  const vueltas = c.blind_double_count ? 2 : 1;
+  const hechos = (c.items_counted ?? 0) + (vueltas === 2 ? (c.items_counted_2 ?? 0) : 0);
+  return { hechos, total: skus * vueltas, vueltas };
+}
+
+/** `[ICR.M23]` % del TRABAJO hecho. 0 si el folio no tiene snapshot (no se divide por cero). */
+export function pctDelFolio(c: InventoryCount): number {
+  const { hechos, total } = avanceDelFolio(c);
+  if (!total) return 0;
+  return Math.min(100, (hechos / total) * 100);
+}
+
+export function agruparContadores(
+  users: AssignableUser[],
+  almacen: string | null,
+  folioActual: string | null,
+): GrupoPersonas[] {
+  const opt = (u: AssignableUser): OpcionPersona => ({ label: etiquetaDeAsignable(u, folioActual), value: u.id });
+  const aqui = almacen ? users.filter((u) => u.warehouse_code === almacen) : [];
+  const resto = almacen ? users.filter((u) => u.warehouse_code !== almacen) : users;
+  const grupos: GrupoPersonas[] = [];
+  if (aqui.length) grupos.push({ label: `De la sucursal ${almacen} · ${aqui.length}`, items: aqui.map(opt) });
+  if (resto.length)
+    grupos.push({
+      label: aqui.length ? `Otras sucursales y oficinas · ${resto.length}` : `Todo el personal activo · ${resto.length}`,
+      items: resto.map(opt),
+    });
+  return grupos;
+}
 /** A partir de acá el aviso pasa de ámbar a rojo. Misma salvedad que el de arriba. */
 const DIAS_ABANDONADO = 7;
 
@@ -112,9 +191,17 @@ const DIAS_ABANDONADO = 7;
               } @else {
                 <div class="in-bar" [attr.aria-hidden]="true"><span [style.width.%]="pct(c)"></span></div>
                 <span class="in-avance-txt" [class.in-avance-cero]="!c.items_counted">
-                  {{ c.items_counted | number }} / {{ c.items_total | number }}
+                  {{ trabajo(c).hechos | number }} / {{ trabajo(c).total | number }}
                   <span class="in-dim">({{ pct(c) | number:'1.0-1' }}%)</span>
                 </span>
+                <!--
+                  [ICR.M23] En doble conteo ciego el trabajo son DOS vueltas. Se dice, porque
+                  si no el denominador parece el numero de SKUs y 50% se lee como "va a la
+                  mitad de los productos" cuando significa "termino la primera vuelta".
+                -->
+                @if (c.blind_double_count) {
+                  <span class="in-dim in-vueltas">2 vueltas · va en la {{ c.current_pass || 1 }}.ª</span>
+                }
               }
             </td>
 
@@ -181,17 +268,21 @@ const DIAS_ABANDONADO = 7;
         } @else {
           <div class="in-form">
             <label>Contadores</label>
-            <p-multiselect [options]="counterOpts()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value"
-                           placeholder="Sin asignar — lo cuenta quien tenga el permiso" [filter]="true" display="chip"
+            <p-multiselect [options]="counterGroups()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value"
+                           [group]="true" optionGroupLabel="label" optionGroupChildren="items"
+                           placeholder="Busca a cualquier persona activa" [filter]="true" display="chip"
+                           filterPlaceHolder="Nombre, puesto o sucursal"
                            styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
-            <small>Dejarlo vacío NO bloquea el folio: queda abierto a cualquiera con permiso de contar.</small>
+            <small>Cualquier persona activa puede contar este folio: quien quede asignado entra
+              aunque su puesto no cuente inventarios, y deja de entrar cuando el folio cierra.</small>
 
             <label>Supervisores responsables</label>
             <p-multiselect [options]="supervisorOpts()" [(ngModel)]="selSupervisors" optionLabel="label" optionValue="value"
                            placeholder="Sin asignar" [filter]="true" display="chip"
                            styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
+            <small>Acá sólo aparece quien puede abrir el folio y ver el teórico.</small>
           </div>
         }
         <ng-template #footer>
@@ -294,8 +385,10 @@ const DIAS_ABANDONADO = 7;
 
           @if (canAssign()) {
             <label>Contadores (quiénes van a contar)</label>
-            <p-multiselect [options]="counterOpts()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value"
-                           placeholder="Todos los que tengan permiso (folio abierto)" [filter]="true" display="chip"
+            <p-multiselect [options]="counterGroups()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value"
+                           [group]="true" optionGroupLabel="label" optionGroupChildren="items"
+                           placeholder="Busca a cualquier persona activa" [filter]="true" display="chip"
+                           filterPlaceHolder="Nombre, puesto o sucursal"
                            styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
             <label>Supervisores responsables</label>
@@ -333,6 +426,12 @@ const DIAS_ABANDONADO = 7;
     .in-bar { height: 4px; border-radius: var(--r-pill, 999px); background: var(--hover-bg); overflow: hidden; margin-bottom: .2rem; }
     .in-bar > span { display: block; height: 100%; background: var(--action); }
     .in-avance-txt { font-size: .75rem; font-variant-numeric: tabular-nums; }
+    /*
+      [ICR.M23] «2 vueltas · va en la 1.ª» debajo del avance, SOLO en folios de doble conteo
+      ciego. Renglon propio y no al lado: en la celda angosta de la tabla competia con la
+      fraccion y las dos quedaban ilegibles.
+    */
+    .in-vueltas { display: block; font-size: .7rem; line-height: 1.3; }
     .in-avance-cero { color: var(--warn-soft-fg); font-weight: 600; }
 
     .in-aviso { display: flex; gap: .5rem; align-items: flex-start; font-size: .78rem; line-height: 1.35; color: var(--warn-soft-fg); background: var(--warn-soft-bg); padding: .5rem .6rem; border-radius: var(--r-md, 8px); }
@@ -360,7 +459,7 @@ export class ComercialInventorySessionsComponent {
   private readonly router = inject(Router);
 
   counts = signal<InventoryCount[]>([]);
-  warehouses = signal<{ id: string; label: string }[]>([]);
+  warehouses = signal<{ id: string; code: string; label: string }[]>([]);
   loading = signal(false);
   opening = signal(false);
   dialogVisible = signal(false);
@@ -454,10 +553,34 @@ export class ComercialInventorySessionsComponent {
   asignarFolio = signal<InventoryCount | null>(null);
   asignarGuardando = signal(false);
   asignarCargando = signal(false);
-  counterOpts = signal<{ label: string; value: string }[]>([]);
-  supervisorOpts = signal<{ label: string; value: string }[]>([]);
+  /** `[IC.27]` Las personas crudas, no etiquetas ya cocinadas: el orden y el rótulo dependen
+   *  del almacén del folio, que cambia mientras el diálogo está abierto. */
+  counterUsers = signal<AssignableUser[]>([]);
+  supervisorUsers = signal<AssignableUser[]>([]);
   selCounters = signal<string[]>([]);
   selSupervisors = signal<string[]>([]);
+
+  /** El almacén que se está contando: el del folio que se asigna, o el elegido al abrir uno. */
+  private almacenDelContexto = computed<string | null>(() => {
+    const folio = this.asignarFolio();
+    if (this.asignarVisible() && folio) return folio.warehouse_code ?? null;
+    const id = this.formWarehouse();
+    return this.warehouses().find((w) => w.id === id)?.code ?? null;
+  });
+
+  /**
+   * `[IC.27]` Dos grupos: **los del almacén que se cuenta arriba**, el resto abajo. Es el único
+   * orden que ayuda cuando la lista es de 263 nombres — pero no esconde a nadie, porque el
+   * equipo se arma justamente con gente de otras plazas, y las 90 promotoras no tienen sucursal
+   * registrada y caerían siempre en el segundo grupo.
+   */
+  counterGroups = computed(() =>
+    agruparContadores(this.counterUsers(), this.almacenDelContexto(), this.asignarFolio()?.folio ?? null),
+  );
+
+  supervisorOpts = computed(() =>
+    this.supervisorUsers().map((u) => ({ label: etiquetaDeAsignable(u), value: u.id })),
+  );
 
   typeOptions = [
     { label: 'Total (todo el almacén)', value: 'full' },
@@ -496,8 +619,7 @@ export class ComercialInventorySessionsComponent {
     this.asignarCargando.set(true);
     this.asignarVisible.set(true);
 
-    const opt = (u: AssignableUser) => ({ label: `${u.nombre || u.username} (${u.role_name})`, value: u.id });
-    const catalogos = this.counterOpts().length
+    const catalogos = this.counterUsers().length
       ? null
       : forkJoin({
           counters: this.svc.inventoryAssignableUsers('counter'),
@@ -512,8 +634,8 @@ export class ComercialInventorySessionsComponent {
       .subscribe({
         next: ({ asignados, catalogos: cat }) => {
           if (cat) {
-            this.counterOpts.set(cat.counters.map(opt));
-            this.supervisorOpts.set(cat.supervisors.map(opt));
+            this.counterUsers.set(cat.counters);
+            this.supervisorUsers.set(cat.supervisors);
           }
           this.selCounters.set(asignados.filter((a) => a.assignment_role === 'counter').map((a) => a.user_id));
           this.selSupervisors.set(asignados.filter((a) => a.assignment_role === 'supervisor').map((a) => a.user_id));
@@ -570,15 +692,14 @@ export class ComercialInventorySessionsComponent {
       this.svc.listWarehouses()
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({
-          next: (ws: Warehouse[]) => this.warehouses.set(ws.map((w) => ({ id: w.id, label: `${w.code} · ${w.name}` }))),
+          next: (ws: Warehouse[]) => this.warehouses.set(ws.map((w) => ({ id: w.id, code: w.code, label: `${w.code} · ${w.name}` }))),
         });
     }
-    if (this.canAssign() && !this.counterOpts().length) {
-      const opt = (u: AssignableUser) => ({ label: `${u.nombre || u.username} (${u.role_name})`, value: u.id });
+    if (this.canAssign() && !this.counterUsers().length) {
       this.svc.inventoryAssignableUsers('counter').pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({ next: (us) => this.counterOpts.set(us.map(opt)) });
+        .subscribe({ next: (us) => this.counterUsers.set(us) });
       this.svc.inventoryAssignableUsers('supervisor').pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({ next: (us) => this.supervisorOpts.set(us.map(opt)) });
+        .subscribe({ next: (us) => this.supervisorUsers.set(us) });
     }
     this.selCounters.set([]);
     this.selSupervisors.set([]);
@@ -693,12 +814,11 @@ export class ComercialInventorySessionsComponent {
       });
   }
 
-  /** % de SKUs con al menos un conteo. 0 si el folio no tiene snapshot. */
-  pct(c: InventoryCount): number {
-    const t = c.items_total ?? 0;
-    if (!t) return 0;
-    return Math.min(100, ((c.items_counted ?? 0) / t) * 100);
-  }
+  /** `[ICR.M23]` Ver `avanceDelFolio`: el trabajo son dos vueltas si el folio es ciego. */
+  trabajo(c: InventoryCount) { return avanceDelFolio(c); }
+
+  /** % del TRABAJO hecho (las dos vueltas si el folio es ciego). 0 si no hay snapshot. */
+  pct(c: InventoryCount): number { return pctDelFolio(c); }
 
   /** Folio vivo que además bloquea pedidos y ajustes en su almacén. */
   estaCongelando(c: InventoryCount): boolean {
@@ -738,7 +858,7 @@ export class ComercialInventorySessionsComponent {
     if (!Number.isFinite(horas) || horas < HORAS_SIN_AVANZAR) return null;
     return {
       etiqueta: `Sin avanzar ${this.hace(c.last_count_at, false)}`,
-      detalle: `Último escaneo ${this.hace(c.last_count_at)}; van ${(c.items_counted ?? 0).toLocaleString('es-MX')} de ${(c.items_total ?? 0).toLocaleString('es-MX')} SKUs.${frio}`,
+      detalle: `Último escaneo ${this.hace(c.last_count_at)}; van ${this.trabajo(c).hechos.toLocaleString('es-MX')} de ${this.trabajo(c).total.toLocaleString('es-MX')} conteos${this.trabajo(c).vueltas === 2 ? ' (2 vueltas)' : ''}.${frio}`,
       grave: horas / 24 >= DIAS_ABANDONADO,
     };
   }
