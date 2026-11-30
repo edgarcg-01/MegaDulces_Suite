@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { DecimalPipe } from '@angular/common';
+import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
@@ -92,11 +93,22 @@ interface FeedEntry {
         Mientras se cuenta no deciden nada y pagan 170px que el trabajo necesita.
       -->
       @if (!sessionActive()) {
-        <header class="surf-page-head">
+        <header class="surf-page-head ic-head">
           <div class="surf-page-head-text">
             <h1>Conteo de inventario</h1>
             <p class="surf-page-sub">Escanea el código y registra la cantidad física. No verás el teórico.</p>
           </div>
+          <!--
+            [ICR.M22] LA UNICA salida mientras no se esta contando. La pantalla ya no lleva
+            marco (ni barra lateral, ni topbar, ni migas), asi que sin esto quien se asomo por
+            error queda sin forma de volver. Una vez iniciada la jornada desaparece: entonces
+            la salida es «Terminar», que cierra como corresponde.
+          -->
+          <button pButton [text]="true" severity="secondary" size="small" class="ic-salir"
+                  (click)="salirDelConteo()" aria-label="Salir del conteo y volver a Almacén">
+            <span class="p-button-icon pi pi-arrow-left" aria-hidden="true"></span>
+            <span class="p-button-label">Salir</span>
+          </button>
         </header>
       }
 
@@ -611,6 +623,13 @@ interface FeedEntry {
     .ic-rack-listo-txt { margin-left: .3rem; }
     .ic-rack-esperando { flex: 1 1 auto; font-size: var(--fs-xs); color: var(--fg-2, #52525B); display: flex; align-items: center; gap: .35rem; }
     /*
+      [ICR.M22] La cabecera reparte: el titulo a la izquierda y la UNICA salida a la derecha.
+      Sin marco, este boton es la forma de volver — asi que area tactil de 44px aunque sea
+      secundario, y rotulo visible, no solo icono.
+    */
+    .ic-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+    .ic-salir { flex: none; min-height: 44px; }
+    /*
       [ICR.M13] El aviso de duplicado. Ambar y SIN boton de accion: no hay nada que arreglar.
       ⛔ El color del texto va con --warn-soft-fg, no con --warn-fg: medido, --warn-fg sobre
       blanco da 2.15:1 y no pasa AA como texto (sirve para rellenos, iconos y bordes).
@@ -773,6 +792,8 @@ export class ComercialInventoryCountComponent {
   private readonly toast = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly focus = inject(CountFocusService);
+  /** `[ICR.M22]` Para la única salida que queda cuando la pantalla no lleva marco. */
+  private readonly router = inject(Router);
   readonly offline = inject(InventoryOfflineService);
 
   @ViewChild('codeInput') codeInput?: ElementRef<HTMLInputElement>;
@@ -894,6 +915,15 @@ export class ComercialInventoryCountComponent {
   limpiarAvisos() { this.offline.limpiarAvisos(); }
 
   /**
+   * `[ICR.M22]` Volver al almacén. Sólo existe antes de iniciar la jornada: una vez contando,
+   * la salida es «Terminar». El `countFocusGuard` no se dispara acá porque `focus.start()` aún
+   * no corrió — y no debe, porque no hay nada que proteger.
+   */
+  salirDelConteo() {
+    this.router.navigateByUrl('/almacen');
+  }
+
+  /**
    * ⛔⛔ `[ICR.M14]` **El tope de la cantidad, para que un CÓDIGO no entre como conteo.**
    *
    * El campo no tenía `max` y el servidor sólo exigía `>= 0`. Si el escáner dispara con el foco
@@ -940,7 +970,17 @@ export class ComercialInventoryCountComponent {
     // persona acaba de abrir la pantalla justamente a ver si ya subió.
     this.startPeriodicFlush();
     this.retrySync();
-    this.destroyRef.onDestroy(() => { this.stopScan(); this.focus.stop(); this.stopPeriodicFlush(); });
+    /*
+      ⭐⭐ `[ICR.M22]` **Esta pantalla no lleva marco.** Entrar basta: elegir un folio tampoco
+      necesita doce destinos al lado. Edgar, 2026-11-30: «está viendo demasiada información».
+      ⛔ Es `entrar()` y no `start()` a propósito: `start()` enciende además el CanDeactivate, y
+      preguntar «¿seguro que querés salir?» a quien sólo se asomó no protege nada y enseña a
+      ignorar los diálogos.
+    */
+    this.focus.entrar();
+    // ⛔ `salir()` va SIEMPRE: si el marco no vuelve, la persona se queda sin navegación en
+    // cualquier pantalla a la que vaya después.
+    this.destroyRef.onDestroy(() => { this.stopScan(); this.focus.stop(); this.focus.salir(); this.stopPeriodicFlush(); });
     this.setupIntegrityMonitor();
     this.vigilarAltoDeLaZonaPegada();
   }

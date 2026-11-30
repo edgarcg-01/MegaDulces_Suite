@@ -1548,7 +1548,31 @@ export class LayoutComponent implements OnInit, OnDestroy {
    * items del proyecto activo. Si hay más, el slot #5 es "Más" → abre drawer.
    * Patrón FB / Instagram / Twitter / Slack mobile.
    */
-  useBottomNav = computed(() => this.isMobile() && !this.isRestricted() && !this.countFocusActive());
+  useBottomNav = computed(() => this.isMobile() && !this.isRestricted() && !this.sinMarco());
+
+  /**
+   * ⭐⭐ `[ICR.M22]` **La pantalla de foco no lleva marco: ni barra lateral, ni topbar, ni migas,
+   * ni barra inferior.** Edgar, 2026-11-30, mirando la pantalla del contador: *«está viendo
+   * demasiada información»*.
+   *
+   * Lo que se midió ese día en la pantalla viva, contando los controles que la persona puede
+   * tocar — y cuántos de ellos son de la tarea:
+   *
+   * | | celular (420px) | computadora |
+   * |---|---:|---:|
+   * | antes de iniciar | 2 de 12 | 2 de 24 |
+   * | con la jornada activa | 2 de 8 | — |
+   *
+   * O sea que al contador se le ofrecían **Inventario, Ubicaciones, Abasto, Pedidos, Ruta
+   * Directa, Andén, Etiquetas, Control, Análisis BI, Movimientos, Incidencias, Mi trabajo, tema
+   * oscuro, cerrar sesión, notificaciones, «Levantar productos» y «Reportar un problema»**
+   * mientras tenía la tarima enfrente. La intención contraria ya estaba escrita en
+   * `app.routes.ts` desde WMS.1; lo que faltaba era cumplirla.
+   *
+   * ⛔ El `countFocusGuard` NO sustituye a esto: pregunta DESPUÉS de que la persona ya tocó y ya
+   * se distrajo, y un diálogo a media tarima es peor que no ofrecer la salida.
+   */
+  sinMarco = this.countFocus.sinMarco;
 
   bottomNavItems = computed(() => {
     if (!this.useBottomNav()) return [];

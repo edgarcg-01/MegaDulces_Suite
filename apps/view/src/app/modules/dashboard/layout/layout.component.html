@@ -11,7 +11,7 @@
   [class.theme-monochrome]="themeService.isMonochrome()"
 >
   <!-- Mobile Overlay (solo si no es restringido) -->
-  @if (sidebarOpen() && isMobile() && !isRestricted() && !countFocusActive()) {
+  @if (sidebarOpen() && isMobile() && !isRestricted() && !sinMarco()) {
     <div
       class="fixed inset-0 bg-black/50 z-40 lg:hidden"
       (click)="closeSidebar()"
@@ -29,7 +29,7 @@
 
     Mobile: drawer overlay controlado por `sidebarOpen` (translate).
   -->
-  @if (!isRestricted() && !countFocusActive()) {
+  @if (!isRestricted() && !sinMarco()) {
     <!--
       Widths:
         - Base `w-64` para mobile (drawer 256px que entra/sale con translate).
@@ -232,13 +232,16 @@
       debajo del sidebar. Como `ml-16` es CONSTANTE, el contenido NUNCA
       se mueve aunque el sidebar se expanda a w-64 (que flota encima).
   -->
-  <div class="flex-1 flex flex-col overflow-hidden min-h-0 min-w-0" [class.lg:ml-16]="!isRestricted() && !countFocusActive()">
+  <div class="flex-1 flex flex-col overflow-hidden min-h-0 min-w-0" [class.lg:ml-16]="!isRestricted() && !sinMarco()">
     <!--
       Top Bar. `safe-top` pinta el bg-surface-sidebar detrás del notch /
       Dynamic Island. `min-h-14` mantiene la altura mínima del contenido
       pero permite que el header crezca con el inset top. Sin esto el
       hamburger queda parcialmente debajo del notch en iPhone 14+.
     -->
+    <!-- [ICR.M22] El topbar no se pinta en una pantalla de foco: la hamburguesa abre los 12
+         destinos del almacen, y «Levantar productos» / «Reportar un problema» sacan del conteo. -->
+    @if (!sinMarco()) {
     <header
       class="min-h-14 bg-surface-sidebar border-b border-divider flex items-center justify-between px-4 lg:px-6 shrink-0 transition-colors duration-300 safe-top"
     >
@@ -428,12 +431,16 @@
         ></p-menu>
       </div>
     </header>
+    }
 
     <!--
       Breadcrumb semántico (ol + li). Antes era `<span>...<span>` con un
       `aria-label`; screen readers no podían iterarlo como lista. Ahora
       cumple WCAG 1.3.1 (Info and Relationships).
     -->
+    <!-- [ICR.M22] Las migas tampoco: son dos enlaces mas que sacan de la pantalla, y el
+         contador ya sabe donde esta (el titulo lo dice). -->
+    @if (!sinMarco()) {
     <nav
       class="px-6 py-2 bg-surface-card border-b border-divider text-xs text-content-muted"
       aria-label="Migas de pan"
@@ -459,6 +466,7 @@
         </li>
       </ol>
     </nav>
+    }
 
     <!--
       Page Content. `[MT.5]` Desde la pantalla partida son DOS columnas, cada
