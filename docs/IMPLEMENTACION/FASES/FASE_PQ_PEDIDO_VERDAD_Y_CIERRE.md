@@ -2923,12 +2923,39 @@ No se parcha (regla 1): un factor nuevo nace como **vista** derivada del sell-ou
 | D49 | ¿El cumplimiento del proveedor infla el pedido? | (a) sí, ×1/fill topado · (b) no: la cobertura manda | ✅ **(b), Edgar 2026-11-27** — `[PQ.169]` |
 | D50 | ¿Qué temporada multiplica la venta? | (a) por sucursal · (b) ninguna (la cobertura en días de venta actual) · (c) la de hoy (red) · (d) sólo los productos de temporada confirmada en `catalog` (PQ.94) | ⚠️ Edgar firmó **(a)** y la verificación la refutó (18 % peor que no usar factor, peor que la de hoy). **Recomendación: (b) por default + (d)** para lo que Compras confirma de Navidad. Falta firma |
 
+### 21.3 «Los traspasos me salen en dos lugares» → `[PQ.171]` (2026-11-30)
+
+**El reporte (Compras, aide_piceno):** los traspasos aparecían en la lista principal y otra vez detrás
+de «Ver N traspasos más». **La causa:** el pedido se calculaba para las sucursales elegidas, pero la
+lista de traspasos se pedía para toda la red. La columna «Traspaso» sumaba traspasos entre sucursales
+que la compradora no eligió, y como esas sucursales no salían en el desglose, sus traspasos se iban
+al botón.
+
+**El cambio:** la lista de traspasos usa la misma selección que el pedido. Entra un traspaso cuando
+la sucursal que recibe **o** la que manda está en la selección. Los que manda una sucursal elegida
+cuentan porque bajan su existencia. El reparto no cambia, porque se calcula sobre toda la red antes
+del filtro. La hoja «Traspasos» del Excel usa el mismo filtro. Además, el KPI «A traspasar» decía
+«desde CEDIS», y eso no es cierto: Padre Hidalgo, Canindo y Morelia Abastos también mandan.
+
+**Medido en prod (sólo lectura), con la selección Morelia Madero + Morelia Abastos:**
+- En la Salsa Valentina quedan sólo los traspasos de Morelia Abastos a Morelia Madero, cada uno en su renglón.
+- Los que van de Padre Hidalgo y Canindo a otras sucursales ya no aparecen.
+- En toda la red, los traspasos detrás del botón bajan de 3,380 (en 1,913 productos) a cero.
+
+**Lo que queda, a propósito:** si se elige sólo la sucursal que manda (por ejemplo, Padre Hidalgo),
+sus envíos a sucursales no elegidas siguen en el botón: 2,624 traspasos. En el renglón de esa
+sucursal se ven como «manda N a …»; para editarlos se usa el botón, porque la sucursal que recibe no
+está en la tabla.
+
+**Pendiente, mismo defecto:** el KPI «Sobrestock» todavía se pide para toda la red. No se tocó.
+
 ---
 
 ## 10. Bitácora
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-11-30 | **§21.3 `[PQ.171]` 🧪**: los traspasos se piden con la misma selección de sucursales que el pedido (la que recibe o la que manda). Con Morelia Madero + Morelia Abastos, los traspasos detrás de «Ver N más» pasan de 3,380 a 0 | sesión Claude + PM |
 | 2026-11-27 | **§21 «pongo 30 días y sugiere para 45»**: el comprador tenía razón, el motor pedía ~49 días (temporada de la red × surtido) y el tope lo dejaba en 45. **`[PQ.169]` 🧪** (D49): el surtido ya no multiplica, ni en Pedido ni en «Ver pedido» del proveedor; $25.23 M → $24.96 M, control $0. **`[PQ.170]` ✅ C0**: la temporada por sucursal (opción a) pierde contra la de hoy y contra no tener factor; D50 vuelve a Edgar | sesión Claude + PM |
 | 2026-11-25 | **§19.15 `[PQ.95]` tramo 1**: la etiqueta del freno en Pedido (fin de pico por sucursal y temporada confirmada) y el filtro «Con freno» con su conteo por etiqueta; consulta real contra prod sin mover ningún número. Nacen `[PQ.95.2]` (el freno de temporada en el número, antes del 24-dic), `[PQ.95.3]` (motivo obligatorio) y `[PQ.95.4]` (la mesa de Autoabasto, dentro del rediseño del PM) | sesión Claude + Francisco |
 | 2026-11-20 | **§19.14 Navidad 2026 en caliente**: análisis de sobra, falta, parados y traspasos fuera del repo; página compartida y junta de los lunes (D45); dueños por puesto (D46); confirman fechas y productos la jefatura de compras con la dirección comercial (D47); orden en la Suite: `[PQ.132]` bandeja → `[PQ.95]` → «En curso» (D48, falta ratificar). Medido: la mercadotecnia de plaza no puede abrir Temporadas | sesión Claude + Francisco |
