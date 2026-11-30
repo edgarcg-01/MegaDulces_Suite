@@ -94,7 +94,7 @@ const largo = (s: string) => [...s.trim()].length;
                   <th scope="col">Emisor</th>
                   <th scope="col">Folio</th>
                   <th scope="col">Fecha</th>
-                  <th scope="col" class="comm-num">Total</th>
+                  <th scope="col" class="comm-num">Total con impuestos</th>
                   <th scope="col">{{ vista() === 'por' ? 'Pide decisión' : 'Decisión' }}</th>
                   <th scope="col">Pago</th>
                   <th scope="col"><span class="sr-only">Abrir</span></th>
