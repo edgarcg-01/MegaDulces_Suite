@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { columnaPorTecla, movimientoPorTecla, moverEnRenglon, moverEntreCampos, pasoPorTecla, type TeclaPaso } from './captura-teclado.util';
+import { columnaPorTecla, movimientoPorTecla, moverEnRenglon, moverEntreCampos, pasoPorTecla, unidadPorLetra, type TeclaPaso } from './captura-teclado.util';
 
 const T = (key: string, m: Partial<TeclaPaso> = {}): TeclaPaso =>
   ({ key, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...m });
@@ -166,5 +166,35 @@ describe('[PQ.129.2] moverEnRenglon — de Traspaso a Pedir sin salir del rengl�
     expect(moverEnRenglon(e, 'input.tr, input.q')).toBe(false);
     expect(e.preventDefault).not.toHaveBeenCalled();
     t.remove();
+  });
+});
+
+describe('[AB.PM.6] unidadPorLetra — «30c» = 30 CJA, como se dicta', () => {
+  const ESC = [{ unidad: 'CJA' }, { unidad: 'PAQ' }, { unidad: 'PZA' }];
+  const t = (key: string, o: Partial<{ altKey: boolean; ctrlKey: boolean; metaKey: boolean }> = {}) =>
+    ({ key, altKey: !!o.altKey, ctrlKey: !!o.ctrlKey, metaKey: !!o.metaKey });
+
+  it('la letra elige la presentación que empieza con ella, en mayúscula o minúscula', () => {
+    expect(unidadPorLetra(t('c'), ESC, 'PZA')).toBe('CJA');
+    expect(unidadPorLetra(t('C'), ESC, 'PAQ')).toBe('CJA');
+  });
+
+  it('⭐ dos que empiezan igual: repetir la letra pasa a la siguiente (PAQ → PZA → PAQ)', () => {
+    expect(unidadPorLetra(t('p'), ESC, 'CJA')).toBe('PAQ');
+    expect(unidadPorLetra(t('p'), ESC, 'PAQ')).toBe('PZA');
+    expect(unidadPorLetra(t('p'), ESC, 'PZA')).toBe('PAQ');
+  });
+
+  it('⛔ una letra sin presentación, un número o una tecla con Ctrl/Alt/⌘ no cambian nada', () => {
+    expect(unidadPorLetra(t('k'), ESC, 'CJA')).toBeNull();
+    expect(unidadPorLetra(t('3'), ESC, 'CJA')).toBeNull();
+    expect(unidadPorLetra(t('Enter'), ESC, 'CJA')).toBeNull();
+    expect(unidadPorLetra(t('c', { ctrlKey: true }), ESC, 'PZA')).toBeNull();
+    expect(unidadPorLetra(t('c', { altKey: true }), ESC, 'PZA')).toBeNull();
+    expect(unidadPorLetra(t('c', { metaKey: true }), ESC, 'PZA')).toBeNull();
+  });
+
+  it('sin escalera no hay a dónde cambiar', () => {
+    expect(unidadPorLetra(t('c'), [], null)).toBeNull();
   });
 });

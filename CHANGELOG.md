@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Changed — Almacén › Autoabasto: el pedido a mano se captura de corrido con el teclado (AB.PM.6 · 2026-11-30 · en código, sin soltar)
+- La captura abre con el cursor en el buscador. Se teclea el código, Enter lo agrega y lleva a su cantidad, «30c» son 30 cajas y Enter guarda y regresa al buscador. Al guardar un renglón el cursor ya no se pierde.
+- «/» regresa al buscador y Ctrl+Enter abre la confirmación (y con ella abierta, manda). Al cerrarla, el cursor vuelve al buscador.
+- «Tienes» y «Hay allá» se dicen en la unidad del renglón, y el renglón que pide más de lo que tiene la sucursal que surte lo dice, también al confirmar: es un dato, no un candado. La nota del pedido se escribe en la confirmación.
+- Medido con el caso de una promotora (10 productos a 30 cajas, sólo teclado): de 698 teclas a 240 en escritorio y de 708 a 240 en laptop; sin la nota, 132. La tabla ya no se recorre de lado en 1366.
+- Internal: `atajoDeTecla` pasa de Cotizaciones a `shared/util/atajos-teclado.util.ts` (lo usan dos módulos); `unidadPorLetra` en `captura-teclado.util.ts`; `excedeOrigen` y `enPresentacion` en `libs/contracts`.
+- Pendiente declarado: en el Fold y en el celular la tabla todavía se recorre de lado; el pedido aparte espera la decisión D-PM6.
 ### Fixed — Finanzas › Gastos: quien pidió un gasto aprobado como provisional ya puede subir su factura (PGP.122.18 · 2026-11-30)
 - Si la solicitud se pidió con una foto que no alcanza (por ejemplo, un vale escrito a mano) y quien firma la aprobó como provisional, «Subir comprobante» decía «ya está validada / cerrada. No hay nada que capturar» y no dejaba subir la factura. Ahora la deja subir, y el vale pasa a revisión como cualquier comprobante.
 ### Added — Compras › Proveedores › Revisión: a qué proveedor le debemos la revisión de negocio de este trimestre, y con qué números llegamos (PQ.3.9 C0–C3 · 2026-11-29 · en código, sin soltar)
