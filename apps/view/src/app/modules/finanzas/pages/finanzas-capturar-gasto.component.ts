@@ -829,8 +829,18 @@ export class FinanzasCapturarGastoComponent {
      * `provisional` es, literalmente, «aprobado pero debiendo el comprobante»: si esta puesto
      * y el comprobante no llego, hay algo que subir. No depende de la clasificacion.
      */
+    /*
+     * `[PGP.122.18]` ⛔ **Sin «&& !comprobante».** La captura le agregaba esa condición a la regla del servidor
+     * (`debeComprobante`: lleva evidencia, provisional o sólo cotización), y un vale aprobado como PROVISIONAL que ya
+     * traía una foto se leía «cerrado». Caso del 2026-11-30, 08/0000542: se pidió con la foto de un vale provisional
+     * escrito a mano (rol `comprobante_1`), quien firma lo aprobó como provisional —ese papel no alcanza— y quien lo
+     * pidió, al tener la factura, leyó «ya está validada / cerrada. No hay nada que capturar». La ruta del vale le
+     * decía «Falta subir el comprobante» y el servidor sí la aceptaba: sólo esta pantalla cerraba la puerta.
+     * `aprobada` + provisional con un comprobante adjunto sólo existe cuando quien firma ya lo vio y dijo que no
+     * alcanza (lo que se sube después pasa a `revision`), así que el papel que ya está no cierra nada.
+     */
     if (p.status === 'aprobada') {
-      const debe = (p.requiere_evidencia || p.provisional === true) && !p.comprobante;
+      const debe = p.requiere_evidencia || p.provisional === true;
       return debe ? 'evidencia' : 'cerrada';
     }
     if (p.status === 'revision') return 'revision';

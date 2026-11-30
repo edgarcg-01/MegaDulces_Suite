@@ -553,9 +553,20 @@ describe('[GX.41] FinanzasCapturarGastoComponent · abrir desde la URL', () => {
       expect(comp.modo()).toBe('evidencia');
     });
 
-    /** ⛔ Y con el comprobante ya adjunto no hay nada que subir, marca o no marca. */
-    it('con el comprobante puesto, cierra', () => {
-      expect(conExistente({ requiere_evidencia: true, provisional: true, comprobante: true }).modo()).toBe('cerrada');
+    /**
+     * `[PGP.122.18]` ⭐ El caso de 08/0000542 (2026-11-30): pedido con la foto de un vale provisional (rol
+     * `comprobante_1`) y aprobado como provisional. Esa foto no cierra nada: quien firma ya dijo que no alcanza, y
+     * quien lo pidió tiene que poder subir la factura. Esta prueba decía lo contrario («con el comprobante puesto,
+     * cierra, marca o no marca») y fijaba el defecto.
+     */
+    it('⭐ [PGP.122.18] provisional con una foto ya adjunta → EVIDENCIA: se sube la factura', () => {
+      expect(conExistente({ requiere_evidencia: false, provisional: true, comprobante: true }).modo()).toBe('evidencia');
+      expect(conExistente({ requiere_evidencia: true, provisional: true, comprobante: true }).modo()).toBe('evidencia');
+    });
+
+    /** ⛔ La negativa: sin la marca y sin pedir evidencia, la foto que trae lo deja cerrado (como el servidor). */
+    it('[PGP.122.18] sin `provisional` ni evidencia requerida, con su foto, cierra', () => {
+      expect(conExistente({ requiere_evidencia: false, provisional: false, comprobante: true }).modo()).toBe('cerrada');
     });
   });
 
