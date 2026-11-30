@@ -206,6 +206,12 @@ export interface FacturaContado {
   /** Clave del corte de su turno en `FacturasContadoResponse.cortes`; `null` → ver `sin_corte`. */
   corte: string | null;
   sin_corte: FacturaSinCorte | null;
+  /**
+   * `[CSU.32]` El estado del corte de su turno, con la MISMA regla que cuenta `FacturasContadoTipo.por_corte`: la
+   * llegada del corte, el porqué de no tener corte, o `no_medido`. La pantalla filtra por aquí y la lista llega al
+   * número de su tipo (no recalcula la regla en el navegador).
+   */
+  estado: FacturaEstadoCorte;
 }
 
 /** `[CSU.30]` El estado del corte de una factura: su llegada, por qué no tiene corte, o `no_medido`. */
@@ -247,6 +253,8 @@ export interface FacturasContadoResponse {
   cortes_hasta: string;
   /** `false` = la llegada de los cortes no se midió: el estado de cada factura sale `no_medido`. */
   llegada_medida: boolean;
+  /** `[CSU.32]` El mismo plazo de cobro de la lista de cortes: «sin depósito» pasado este plazo se marca. */
+  plazo_cobro_dias: number;
 }
 
 /** `[CSU.29]` La llegada de todo el periodo (lo aplicado, sumado por clase) y cuántos cortes hay en cada estado. */
