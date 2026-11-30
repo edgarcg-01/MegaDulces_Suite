@@ -220,6 +220,58 @@ export function fechaEsperadaDelPeriodo(periodo: string, dia: number): string {
   return `${periodo}-${String(Math.min(Math.max(1, dia), ultimo)).padStart(2, '0')}`;
 }
 
+/**
+ * `[PGP.214]` **Cuánto cobra un contrato en un periodo**, como lo lee la pantalla: fijo × cargos del periodo; por tabla,
+ * las filas de ese mes; estimado, lo último que cobró el banco por su serie × cargos del periodo (rotulado «estimado»,
+ * DCR8/DCR10). Un renglón sin dato (tabla sin fila del mes, estimado sin serie) NO suma cero: se cuenta en `sin_dato`
+ * (regla 11). El importe que se programa lo calcula `generarCargosDelMes`; esto es su lectura, para ordenar y mostrar.
+ */
+export interface ImporteDelPeriodo {
+  importe: number;
+  /** Algún renglón entra por estimado: el importe no es exacto. */
+  estimado: boolean;
+  /** Renglones sin con qué calcularse en ese periodo. */
+  sin_dato: number;
+}
+export function importeDelPeriodo(c: {
+  renglones: readonly { regla_importe: ReglaImporteCargo; importe_fijo: number | null; cargos_por_periodo: number; series_key: string | null;
+    tabla: readonly { fecha: string; importe: number }[] }[];
+  evidencia: readonly { series_key: string; ultimo_importe: number }[];
+}, periodo: string): ImporteDelPeriodo {
+  let importe = 0, estimado = false, sinDato = 0;
+  for (const r of c.renglones) {
+    const veces = Math.max(1, Number(r.cargos_por_periodo) || 1);
+    if (r.regla_importe === 'fijo') {
+      if (Number(r.importe_fijo) > 0) importe += Number(r.importe_fijo) * veces; else sinDato++;
+    } else if (r.regla_importe === 'tabla') {
+      const filas = r.tabla.filter((f) => periodoDe(f.fecha) === periodo);
+      if (filas.length) importe += filas.reduce((s, f) => s + Number(f.importe), 0); else sinDato++;
+    } else {
+      const serie = r.series_key ? c.evidencia.find((e) => e.series_key === r.series_key) : undefined;
+      if (serie && Number(serie.ultimo_importe) > 0) { importe += Number(serie.ultimo_importe) * veces; estimado = true; } else sinDato++;
+    }
+  }
+  return { importe: Math.round(importe * 100) / 100, estimado, sin_dato: sinDato };
+}
+
+/**
+ * `[PGP.214]` El día del próximo cargo de un contrato mensual a partir de `hoy` (el mismo día que usa
+ * `generarCargosDelMes`: `dia_desde` del periodo). `null` si el contrato ya terminó para entonces o es semanal (la
+ * nómina es `[PGP.215]`).
+ */
+export function proximoCargo(c: { cadencia: CadenciaContratoCargo; dia_desde: number; dia_hasta: number; inicio: string | null; fin: string | null }, hoy: string): string | null {
+  if (c.cadencia !== 'mensual') return null;
+  for (const p of periodosDelHorizonte(hoy, 14)) {
+    const fecha = fechaEsperadaDelPeriodo(p, c.dia_desde);
+    // Si hoy cae dentro de la ventana de cobro, el cargo de este mes sigue en curso.
+    if (fechaEsperadaDelPeriodo(p, c.dia_hasta) < hoy) continue;
+    if (c.inicio && fecha < c.inicio) continue;
+    if (c.fin && fecha > c.fin) return null;
+    return fecha;
+  }
+  return null;
+}
+
 /** Quién autoriza el cargo de cada mes (DCR5: «la firma es la del contrato»): se guarda en `authorized_by`. */
 export const autorizadoPorContrato = (contratoId: string): string => `contrato:${contratoId}`;
 

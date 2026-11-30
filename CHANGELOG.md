@@ -16,6 +16,21 @@
 - Medido con el caso de una promotora (10 productos a 30 cajas, sólo teclado): de 698 teclas a 240 en escritorio y de 708 a 240 en laptop; sin la nota, 132. La tabla ya no se recorre de lado en 1366.
 - Internal: `atajoDeTecla` pasa de Cotizaciones a `shared/util/atajos-teclado.util.ts` (lo usan dos módulos); `unidadPorLetra` en `captura-teclado.util.ts`; `excedeOrigen` y `enPresentacion` en `libs/contracts`.
 - Pendiente declarado: en el Fold y en el celular la tabla todavía se recorre de lado; el pedido aparte espera la decisión D-PM6.
+### Added — Pagos › Contratos de cargo: la pantalla donde Tesorería confirma lo que el banco cobra solo (PGP.214 · 2026-11-29 · en código, sin soltar)
+- Pestaña nueva en Pagos, junto a «Cuentas de pago». Abre con lo que el banco cobró este mes sin contrato y las propuestas
+  que esperan a Tesorería, la de más dinero al mes primero, con lo que le falta a cada una (qué es, el PDF).
+- En el detalle se ve lo que vio el banco (cuántos cargos, de cuánto, en qué fechas). Mientras es propuesta se corrige el
+  contrato: quién cobra, días, vigencia, conceptos e importes. La tabla de amortización se pega desde Excel. Se sube el
+  PDF y se confirma: desde ahí, su cargo de cada mes entra solo al Calendario.
+- Un contrato vigente dice su próximo cargo y abre el Calendario en ese día. Terminarlo pide motivo y último día, y dice
+  qué salió del Calendario.
+- «Sin contrato» lista cada cargo del banco con su porqué: si tiene propuesta, la abre; si no, da de alta su contrato con
+  la cuenta, el día y el importe ya puestos.
+- Internal:
+  - `importeDelPeriodo` y `proximoCargo` en `@megadulces/contracts`;
+  - ruta `/finanzas/contratos-cargo` con la clave de Pagos, y escribir con la de `[PGP.213]`;
+  - sin migración propia: `[PGP.213]` (#645) ya está en prod con la suya.
+
 ### Changed — Gastos: una factura fuera de la norma fiscal se ve pero no se usa para un gasto (PGP.226 · 2026-11-29 · en código, sin soltar)
 - «Mandar a firma» no acepta una factura con uso S01 o con régimen distinto de 612 mientras Administración o Contabilidad no decidan «se usa» en Finanzas › Facturas fuera de norma; el mensaje dice por qué y dónde se decide. Tampoco una decidida «no se usa».
 - «Generar gasto» (comprobación X-A-10) no escribe el gasto con esa factura y le dice a Contabilidad que le toca decidir; también frena una factura que el proveedor canceló después de pedir el gasto.

@@ -62,6 +62,29 @@ spec:
     metadata:
       labels: { app: pg-rag }
     spec:
+      # ⛔ EL TERCER POSTGRES — y el único que se salvó por suerte, no por diseño.
+      #
+      # El kernel `7.0.0-44` (2026-11-29) niega `operation="signal"` entre procesos dentro de
+      # los contenedores, y PostgreSQL 16+ despierta a sus procesos auxiliares con `SIGURG`.
+      # El 2026-11-29 eso dejó a `pg-prod` dormido 10 h 15 min en recuperación y a
+      # `pgvector-md` 23 min diciendo «ready to accept connections» mientras no atendía una
+      # sola conexión. `pg-rag` levantó 1/1 — pero corre la MISMA imagen (`pgvector:pg18`) y
+      # la misma mecánica: lo que lo salvó fue no tener recuperación pendiente ese arranque.
+      # ⭐ Se parchea igual, porque «no falló esta vez» no es una defensa.
+      #
+      # Medido en el pod vivo antes de escribir esto: `id` → uid=999(postgres) gid=999 y el
+      # datadir `/var/lib/postgresql/18/docker` es `999`. Declarar `runAsUser: 999` reproduce
+      # lo que gosu ya hacía, y de paso SALTEA gosu — que es Go, y el runtime de Go también
+      # usa `SIGURG`.
+      #
+      # ⚠️ Esto ESQUIVA el problema, no lo arregla: baja AppArmor para este pod. La cura de
+      # fondo es volver al kernel `7.0.0-38`. Historia completa: `docs/GOTCHAS.md` §99.
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        appArmorProfile:
+          type: Unconfined
       containers:
         - name: postgres
           image: pgvector/pgvector:pg18
