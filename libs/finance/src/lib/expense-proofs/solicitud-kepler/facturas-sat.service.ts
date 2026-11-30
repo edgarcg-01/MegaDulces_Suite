@@ -8,10 +8,14 @@ import {
   type DocumentoDeGasto, type FacturaDescartada, type FacturaPorRegistrar, type FacturaSat, type FacturaYaRegistrada,
   type FuentesDelRegistro, type PagoDeGasto, type RegistroDeLaFactura, type ValeConFactura, type ValeSinFactura, type ViaRfcDelAcreedor,
 } from '@megadulces/contracts';
+import {
+  frenoDelRegistro, textoDelFrenoDelRegistro, type AutorizacionNorma, type CfdiParaNorma,
+} from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 
 import { construirPadron, resolverRfcAcreedor, type ViaRfc } from '../../contpaqi/rfc-acreedor';
 import { conceptosDelCfdi } from '../../goods-receipt-proofs/fuente-renglones';
 import { sqlDiaDelCfdi } from '../../shared/dia-del-cfdi.sql';
+import { leerDecisionesNorma } from '../../shared/norma-fiscal-autorizaciones.sql';
 
 /** La vía del contrato y la del primitivo CP.8.71 son la misma: si una cambia, esto deja de compilar. */
 const _mismaVia: ViaRfcDelAcreedor = '' as ViaRfc;
@@ -53,6 +57,15 @@ interface ClaveDeAcreedor {
   sucursales: Set<string>;
 }
 
+/** `[PGP.226]` Las columnas de `fiscal.cfdis` que la norma fiscal lee y la bandeja no muestra. */
+interface ColumnasDeLaNorma {
+  rol: string;
+  estatus_sat: string | null;
+  receptor_regimen: string | null;
+  emisor_regimen: string | null;
+  tipo_comprobante: string | null;
+}
+
 /** Lo que se lee de Kepler y del SAT, igual para todas las sucursales. */
 interface Lectura {
   /** RFC del emisor → claves de acreedor de gasto (la escalera ya aplicada). */
@@ -62,6 +75,8 @@ interface Lectura {
   facturas: FacturaSat[];
   /** De esos acreedores, las que quedaron fuera por mercancía, activo, retención o moneda. */
   fuera: number;
+  /** `[PGP.226]` Lo que la norma fiscal del CFDI lee de cada factura del universo, por UUID en minúsculas. */
+  normaDe: Map<string, CfdiParaNorma>;
   /** Los X-A-15 y X-A-10 vivos de TODOS los acreedores desde 30 días antes del corte. */
   documentos: DocumentoDeGasto[];
   pagos: PagoDeGasto[];
@@ -84,6 +99,8 @@ interface Fresco {
   vales: ValeConFactura[];
   valesSinFactura: ValeSinFactura[];
   descartes: Descarte[];
+  /** `[PGP.226]` Lo que ya decidió Administración o Contabilidad, por UUID en minúsculas (cambia con cada clic de la bandeja «Facturas fuera de norma»). */
+  decisiones: Map<string, AutorizacionNorma[]>;
 }
 
 /** El registro y sus pistas, calculados sobre UNA lectura y lo fresco que los alimenta (su `firma`). */
@@ -263,6 +280,7 @@ export class FacturasSatService {
       sucursal: d.sucursal, alcance: d.alcance, motivo: d.motivo, por: d.por, cuando: d.cuando,
     });
     let sinClara = 0;
+    let fueraDeNorma = 0;
     for (const f of l.facturas) {
       const propuesta = sucursalPropuesta(l.historia.get(f.emisor_rfc) ?? new Map());
       const r = registro.get(f.uuid);
@@ -298,11 +316,18 @@ export class FacturasSatService {
       const p = pistas(f, sucursalesQueLaVen(propuesta));
       const otrasSucursales = propias.filter((d) => d.sucursal !== s)
         .map((d) => `${d.sucursal} dijo que no es de su sucursal (${d.por}, ${d.cuando.slice(0, 10)}).`);
+      // [PGP.226] La norma fiscal del CFDI (anexo NF): se ve y no se usa. La misma regla con la que «Mandar a firma» la
+      // rechaza (`frenoDelRegistro`, uso `gasto`). Sin su lectura (no debería faltar: sale de la misma consulta) se dice.
+      const cfdi = l.normaDe.get(f.uuid);
+      const freno = cfdi ? frenoDelRegistro(cfdi, 'gasto', hoy, fresco.decisiones.get(f.uuid)) : null;
+      const fuera_de_norma = !cfdi ? 'No se pudo revisar la norma fiscal de esta factura: vuelve a cargar la bandeja'
+        : freno ? textoDelFrenoDelRegistro(freno) : null;
+      if (fuera_de_norma) fueraDeNorma++;
       porRegistrar.push({
         uuid: f.uuid, emisor_rfc: f.emisor_rfc, emisor_nombre: f.emisor_nombre, serie_folio: serieFolio(f), fecha: f.fecha,
         dias: diasEntre(f.fecha, hoy), total: f.total, subtotal: f.subtotal, descuento: f.descuento, iva: f.iva,
         metodo_pago: f.metodo_pago, forma_pago: f.forma_pago, acreedores, sucursal: propuesta, contabilizada: f.contabilizada,
-        motivo: motivoSinRegistro(f, claves, p), avisos: [...avisosSinRegistro(p), ...otrasSucursales],
+        motivo: motivoSinRegistro(f, claves, p), avisos: [...avisosSinRegistro(p), ...otrasSucursales], fuera_de_norma,
       });
     }
     porRegistrar.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.uuid.localeCompare(b.uuid));
@@ -315,6 +340,7 @@ export class FacturasSatService {
       'Si una factura se registró en Kepler a nombre de OTRO acreedor (un reembolso) sin su folio ni su UUID en la referencia, la regla no la ve. Cuando en una sucursal que ve la factura (o en la 00) hay un documento de otro acreedor por el mismo importe, la factura lo avisa: es una pista débil, porque muchos importes se repiten por casualidad.',
       'La sucursal se propone con la historia del acreedor desde el corte del 1-oct (acierta 93.1 % cuando propone); cuando no alcanza, la ven sus dos sucursales de historia y 00.',
     ];
+    if (fueraDeNorma) declarado.push(`${fueraDeNorma} factura(s) de esta bandeja no se pueden usar para un gasto por la norma fiscal del CFDI (uso S01 o régimen distinto de 612 sin decisión, o decidida «no se usa»): se ven, pero sólo se registran cuando Administración o Contabilidad dice «se usa» en Finanzas › Facturas fuera de norma.`);
     if (l.fuera) declarado.push(`${l.fuera} factura(s) de estos acreedores no entran: mercancía (G01), activo fijo (I0x), con retención o en otra moneda.`);
     if (horas !== null && horas > HORAS_SIN_LLEGADAS) declarado.push(`No ha llegado ninguna factura nueva del SAT en ${horas} horas: la descarga de ContPAQi puede estar detenida.`);
     if (l.ultimaLlegada === null) declarado.push('No se pudo saber cuándo llegó la última factura del SAT.');
@@ -399,21 +425,29 @@ export class FacturasSatService {
              ${SQL_DIA_DEL_CFDI} AS fecha,
              c.total::float8 AS total, coalesce(c.subtotal, 0)::float8 AS subtotal, coalesce(c.descuento, 0)::float8 AS descuento,
              ${SQL_IVA_DEL_CFDI} AS iva, coalesce(c.total_retenidos, 0)::float8 AS retenido,
-             c.moneda, c.receptor_uso_cfdi AS uso, c.metodo_pago, c.forma_pago, c.aso_contabilidad AS contabilizada, c.created_at
+             c.moneda, c.receptor_uso_cfdi AS uso, c.metodo_pago, c.forma_pago, c.aso_contabilidad AS contabilizada, c.created_at,
+             -- [PGP.226] Lo que la norma fiscal lee (la fecha y el uso ya vienen arriba).
+             c.rol, c.estatus_sat, c.receptor_regimen, c.emisor_regimen, c.tipo_comprobante
         FROM fiscal.cfdis c
        WHERE c.rol = 'recibidas' AND c.tipo_comprobante = 'I' AND coalesce(c.estatus_sat, '') NOT ILIKE 'cancel%'
-         AND c.fecha >= (?::date - 1)`, [CORTE_SUCURSALES])).rows as Array<FacturaSat & { created_at: Date | string | null }>;
+         AND c.fecha >= (?::date - 1)`, [CORTE_SUCURSALES])).rows as Array<FacturaSat & { created_at: Date | string | null } & ColumnasDeLaNorma>;
     let ultima: number | null = null;
     let fuera = 0;
     const facturas: FacturaSat[] = [];
+    const normaDe = new Map<string, CfdiParaNorma>();
     for (const c of crudas) {
       const t = c.created_at ? Date.parse(new Date(c.created_at).toISOString()) : NaN;
       if (Number.isFinite(t) && (ultima === null || t > ultima)) ultima = t;
       if (c.fecha < CORTE_SUCURSALES || !acreedoresDe.has(c.emisor_rfc)) continue;
       if (fueraDeLaBandeja(c)) { fuera++; continue; }
-      const { created_at: _c, ...f } = c;
+      const { created_at: _c, rol, estatus_sat, receptor_regimen, emisor_regimen, tipo_comprobante, ...f } = c;
       void _c;
-      facturas.push({ ...f, uuid: String(f.uuid).trim().toLowerCase(), total: Number(f.total), subtotal: Number(f.subtotal), descuento: Number(f.descuento),
+      const uuid = String(f.uuid).trim().toLowerCase();
+      normaDe.set(uuid, {
+        uuid, rol, fecha: f.fecha, estatus_sat, metodo_pago: f.metodo_pago, forma_pago: f.forma_pago, receptor_uso_cfdi: f.uso,
+        receptor_regimen, emisor_regimen, emisor_rfc: f.emisor_rfc, tipo_comprobante,
+      });
+      facturas.push({ ...f, uuid, total: Number(f.total), subtotal: Number(f.subtotal), descuento: Number(f.descuento),
         iva: f.iva === null || f.iva === undefined ? null : Number(f.iva), retenido: Number(f.retenido) });
     }
     const lista = [...claves.keys()];
@@ -448,7 +482,7 @@ export class FacturasSatService {
       historia.set(rfc, m);
     }
     return {
-      acreedoresDe, claves, facturas, fuera,
+      acreedoresDe, claves, facturas, fuera, normaDe,
       documentos: documentos.map((d) => ({ ...d, sucursal: String(d.sucursal).trim(), tipo: Number(d.tipo) === 10 ? 10 : 15, total: Number(d.total), referencia: String(d.referencia ?? '') })),
       pagos: pagos.map((p) => ({ ...p, sucursal: String(p.sucursal).trim(), total: Number(p.total) })),
       historia, ultimaLlegada: ultima === null ? null : new Date(ultima).toISOString(),
@@ -476,7 +510,15 @@ export class FacturasSatService {
       descartes = filas.map((r) => ({ uuid: r.cfdi_uuid, sucursal: r.sucursal, alcance: r.scope === 'sucursal' ? 'sucursal' : 'todas',
         motivo: r.reason, por: r.created_by, cuando: new Date(r.created_at).toISOString() }));
     }
-    return { vales, valesSinFactura, descartes };
+    // [PGP.226] Las decisiones vivas de la norma fiscal (todas: son decenas, no miles). Sin la tabla (una base sin la
+    // migración de PGP.224) no hay ninguna, y lo que pide decisión se queda esperándola: nunca se da por autorizado.
+    const decisiones = new Map<string, AutorizacionNorma[]>();
+    if (await trx.schema.withSchema('finance').hasTable('cfdi_norm_authorizations')) {
+      for (const [uuid, ds] of await leerDecisionesNorma(trx, this.tenantCtx.requireTenantId(), null)) {
+        decisiones.set(uuid, ds.map((d) => ({ regla: d.regla, decision: d.decision, por: d.por })));
+      }
+    }
+    return { vales, valesSinFactura, descartes, decisiones };
   }
 
   /** La sucursal pedida, si quien consulta la puede ver (ScopeService, ADR-050). Fuera de `tk.run`: usa su conexión. */

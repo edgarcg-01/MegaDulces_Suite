@@ -45,7 +45,7 @@ Module._resolveFilename = function (req, ...rest) {
   if (req === '@megadulces/contracts') return path.join(CONTRATOS, 'index.ts');
   if (req.startsWith('@megadulces/contracts/')) {
     const sub = path.join(CONTRATOS, req.slice('@megadulces/contracts/'.length));
-    for (const f of [`${sub}.ts`, path.join(sub, 'index.ts')]) if (fs.existsSync(f)) return f;
+    for (const f of [`${sub}.ts`, `${sub}.contract.ts`, path.join(sub, 'index.ts')]) if (fs.existsSync(f)) return f;
   }
   return resolver.call(this, req, ...rest);
 };
@@ -95,6 +95,7 @@ const u = (n) => `5a5a${String(n).padStart(4, '0')}-0000-4000-8000-0000000${Stri
 const F = {
   A1: u(1), A2: u(2), A3: u(3), B1: u(4), C1: u(5), D1: u(6), G01: u(7), CANC: u(8), A6a: u(9), A6b: u(10), PRE: u(11), SUITE: u(12),
   A8: u(13), A9: u(14), A10: u(15), A11: u(16), A12: u(17), A13: u(18), E1: u(19), F1: u(20), K1: u(21),
+  N0: u(24), N1: u(22), N2: u(23),   // [PGP.226] el control (G03, 612), una S01 y un régimen 601
 };
 const QUIEN = 'Ana Prueba Capturista';
 /** Lo que manda la pantalla al sacar una factura «para todas» y «sólo de esta sucursal». */
@@ -122,6 +123,7 @@ async function main() {
   if (!(await knex.raw('SELECT 1 FROM pg_roles WHERE rolname = ?', [ROL_API])).rows.length) noMedido(`no existe el rol ${ROL_API}: sin él no se prueba RLS ni GRANT como en la API`);
   if (!(await knex.schema.withSchema('finance').hasColumn('expense_sat_invoice_dismissals', 'scope'))) noMedido('falta la migración de S.13 (20261115045210) en esta base');
   if (!(await knex.schema.withSchema('finance').hasColumn('expense_proofs', 'cfdi_uuid'))) noMedido('falta la migración de [PGP.122] (20261115003547) en esta base');
+  if (!(await knex.schema.withSchema('finance').hasTable('cfdi_norm_authorizations'))) noMedido('falta la migración de [PGP.224] (20261126215436) en esta base: sin ella no hay decisiones de la norma fiscal');
 
   const hoy = todayMx();
   const d0 = diasDesde(hoy, -10);
@@ -137,11 +139,11 @@ async function main() {
   };
   const iva16 = (t) => Math.round((t - t / 1.16) * 100) / 100;
   const cfdi = (uuid, p) => knex.raw(`
-    INSERT INTO fiscal.cfdis (tenant_id, uuid, rol, tipo_comprobante, emisor_rfc, emisor_nombre, receptor_rfc, receptor_uso_cfdi, subtotal, descuento,
+    INSERT INTO fiscal.cfdis (tenant_id, uuid, rol, tipo_comprobante, emisor_rfc, emisor_nombre, receptor_rfc, receptor_uso_cfdi, receptor_regimen, subtotal, descuento,
                               total, total_trasladados, total_retenidos, impuestos, moneda, metodo_pago, forma_pago, estatus_sat, fecha, serie, folio, xml,
                               aso_contabilidad, source)
-    VALUES (?, ?, 'recibidas', 'I', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?::jsonb, 'MXN', 'PUE', '01', ?, ?::timestamptz, ?, ?, ?, ?, ?)`, [
-    T, uuid, p.rfc, p.nombre ?? `EMISOR ${p.rfc}`, RECEPTOR, p.uso ?? 'G03', p.subtotal ?? Math.round((p.total / 1.16) * 100) / 100, p.total,
+    VALUES (?, ?, 'recibidas', 'I', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?::jsonb, 'MXN', 'PUE', '01', ?, ?::timestamptz, ?, ?, ?, ?, ?)`, [
+    T, uuid, p.rfc, p.nombre ?? `EMISOR ${p.rfc}`, RECEPTOR, p.uso ?? 'G03', p.regimen ?? '612', p.subtotal ?? Math.round((p.total / 1.16) * 100) / 100, p.total,
     iva16(p.total), p.retenido ?? 0, JSON.stringify(p.impuestos ?? { iva_trasladado: iva16(p.total) }),
     p.estatus ?? 'vigente', p.instante ?? `${p.fecha ?? d0}T12:00:00-06:00`, p.serie ?? 'A', p.folio ?? null, p.xml ?? null, p.contabilizada ?? false,
     p.source ?? 'contpaqi_add',
@@ -372,6 +374,30 @@ async function main() {
     check(k1?.senal === 'difusa' && k1.documento?.folio === '0990130',
       '⛔ al regresarla vuelve a competir y toma su gasto: el registro guardado no la deja «por registrar»', k1);
 
+    // ── I. [PGP.226] La norma fiscal del CFDI: se ve, no se usa, y la decisión se lee fresca ─────────────────────
+    console.log('\n— I. [PGP.226] la norma fiscal: S01 y régimen ≠ 612 sin decisión se ven y no se usan');
+    await cfdi(F.N0, { rfc: RFC_A, total: 700, folio: '600' });
+    await cfdi(F.N1, { rfc: RFC_A, total: 701, folio: '601', uso: 'S01' });
+    await cfdi(F.N2, { rfc: RFC_A, total: 702, folio: '602', regimen: '601' });
+    const svcN = nuevo();
+    const n = async () => { const b = await svcN.bandeja('06'); return { b, f: new Map(b.por_registrar.map((x) => [x.uuid, x])) }; };
+    let r = await n();
+    check(r.f.has(F.N0) && r.f.get(F.N0).fuera_de_norma === null, 'control: N0 (G03, 612, vigente) está por registrar y se puede usar', r.f.get(F.N0)?.fuera_de_norma ?? 'no está por registrar');
+    check(r.f.get(F.N1)?.fuera_de_norma === 'Uso S01 (sin efectos fiscales): necesita la autorización de Administración o Contabilidad (se decide en Finanzas › Facturas fuera de norma)',
+      '⛔ N1 (S01) se ve en la bandeja y dice por qué no se usa y dónde se decide', r.f.get(F.N1)?.fuera_de_norma);
+    check(/^Viene a nuestro nombre con régimen 601, no 612: .*\(se decide en Finanzas › Facturas fuera de norma\)$/.test(String(r.f.get(F.N2)?.fuera_de_norma)),
+      '⛔ N2 (régimen 601) se ve y dice por qué no se usa', r.f.get(F.N2)?.fuera_de_norma);
+    check(r.f.get(F.N1)?.acreedores[0]?.registrable === true, 'el acreedor sigue siendo registrable: el freno es de la factura, no del proveedor', r.f.get(F.N1)?.acreedores);
+    check(r.b.declarado.some((d) => /factura\(s\) de esta bandeja no se pueden usar para un gasto por la norma fiscal/.test(d)), 'la bandeja lo declara en «lo que esta lista no ve»', r.b.declarado);
+    const decidir = (uuid, regla, decision) => knex('finance.cfdi_norm_authorizations').insert({
+      tenant_id: T, cfdi_uuid: uuid, norm_rule: regla, decision, reason: 'decisión de prueba s13', created_by: 'conta.prueba', updated_by: 'conta.prueba' });
+    await decidir(F.N1, 'sin_efectos_fiscales', 'se_usa');
+    await decidir(F.N2, 'regimen', 'no_se_usa');
+    r = await n();   // la MISMA instancia: la lectura pesada está guardada; las decisiones se leen frescas
+    check(r.f.get(F.N1)?.fuera_de_norma === null, '⭐ decidida «se usa»: la siguiente petición ya la deja usar (sin esperar el minuto de la lectura)', r.f.get(F.N1)?.fuera_de_norma);
+    check(r.f.get(F.N2)?.fuera_de_norma === 'Viene a nuestro nombre con régimen 601, no 612: conta.prueba decidió que no se usa',
+      '⛔ decidida «no se usa»: se queda sin usar, dice quién, y ya no manda a decidir', r.f.get(F.N2)?.fuera_de_norma);
+
     // ── H. RLS y los candados de la tabla, versionados ───────────────────────────────────────────
     console.log('\n— H. RLS entre tenants y los candados de la tabla de descartes');
     const comoOtro = (fn) => knex.transaction(async (trx) => { await trx.raw(`SET LOCAL ROLE ${ROL_API}`); await trx.raw(`SET LOCAL app.tenant_id = '${OTRO_TENANT}'`); return fn(trx); });
@@ -391,6 +417,9 @@ async function main() {
     alcance.visibles = null;
     const err = (q) => q.catch((e) => console.log(`  ! limpieza: ${e.message}`));
     await err(knex('finance.expense_sat_invoice_dismissals').where({ tenant_id: T }).whereIn('cfdi_uuid', Object.values(F)).del());
+    if (await knex.schema.withSchema('finance').hasTable('cfdi_norm_authorizations')) {
+      await err(knex('finance.cfdi_norm_authorizations').where({ tenant_id: T }).whereIn('cfdi_uuid', Object.values(F)).del());
+    }
     await err(knex('fiscal.cfdis').where({ tenant_id: T }).whereIn('uuid', Object.values(F)).del());
     if (vales.length) await err(knex('finance.expense_proofs').whereIn('id', vales).del());
     for (const [tabla, ctids] of Object.entries(sembradas)) {

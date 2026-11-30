@@ -174,15 +174,33 @@ suite('[UB.3] Asignación por producto y presentación, contra Postgres real (tr
     expect(a).toMatchObject({ code: 'BA052', min_qty: 4, max_qty: 12 });
   });
 
-  it('la lista cuenta sobre el universo con ficha en Kepler y un lugar fijo dado de baja NO cuenta', async () => {
+  /**
+   * `[UB.RF.32]` «Por ubicar» = **sin NINGUN lugar**, no «sin lugar de bodega». Esta prueba documentaba
+   * el criterio viejo: daba de baja el lugar de BODEGA y esperaba que el producto volviera a «por
+   * ubicar» **aunque siguiera exhibido en tienda**. En prod eso publicaba el universo entero para
+   * siempre (medido 2026-11-30: cero asignaciones `surtido_fijo` en las 9 sucursales), y el contador no
+   * bajaba por mas que se trabajara. Ahora hace falta que se caigan LOS DOS lugares.
+   */
+  it('⭐ [UB.RF.32] «por ubicar» es sin NINGUN lugar: sin el de bodega pero con el de tienda, NO cuenta', async () => {
     const l = await svc.products(ids['w'], 'UBIT', 'todos', 50, 0);
-    expect(l).toMatchObject({ ficha_kepler: true, universo: 1, total: 1, sin_ubicacion: 0 });
+    expect(l).toMatchObject({ ficha_kepler: true, universo: 1, total: 1, sin_ubicacion: 0, con_bodega: 1, con_tienda: 1 });
     expect(l.filas.map((f) => [f.sku, f.surtido_fijo, f.asignaciones])).toEqual([[SKU, ['BA052'], 2]]);
     await trx('commercial.warehouse_bins').where({ id: ids['BA052'] }).update({ estado: 'baja', active: false, motivo_estado: 'UBIT prueba' });
     try {
+      // Se cayo el lugar de bodega y queda el de tienda: NO es «por ubicar», y el de bodega se cuenta aparte.
       const sin = await svc.products(ids['w'], 'UBIT', 'sin_ubicacion', 50, 0);
-      expect(sin).toMatchObject({ universo: 1, total: 1, sin_ubicacion: 1 });
-      expect(sin.filas[0].surtido_fijo).toEqual([]);
+      expect(sin).toMatchObject({ universo: 1, total: 0, sin_ubicacion: 0, con_bodega: 0, con_tienda: 1 });
+      const todos = await svc.products(ids['w'], 'UBIT', 'todos', 50, 0);
+      expect(todos.filas[0].surtido_fijo).toEqual([]);
+      // Control: con los DOS lugares caidos, ahi si es «por ubicar». Es lo que separa el criterio nuevo
+      // de «no cuenta nunca»: la cifra tiene que poder llegar a 1.
+      await trx('commercial.warehouse_bins').where({ id: ids['TA021'] }).update({ estado: 'baja', active: false, motivo_estado: 'UBIT prueba' });
+      try {
+        const ninguno = await svc.products(ids['w'], 'UBIT', 'sin_ubicacion', 50, 0);
+        expect(ninguno).toMatchObject({ universo: 1, total: 1, sin_ubicacion: 1, con_bodega: 0, con_tienda: 0 });
+      } finally {
+        await trx('commercial.warehouse_bins').where({ id: ids['TA021'] }).update({ estado: 'activa', active: true, motivo_estado: null });
+      }
     } finally {
       await trx('commercial.warehouse_bins').where({ id: ids['BA052'] }).update({ estado: 'activa', active: true, motivo_estado: null });
     }
@@ -305,5 +323,43 @@ suite('[UB.3] Asignación por producto y presentación, contra Postgres real (tr
     // La página vacía (offset más allá) trae las cifras igual.
     const vacia = await svc.products(ids['w'], 'UBIT', 'todos', 50, 100, 'venta');
     expect(vacia).toMatchObject({ filas: [], universo: 3, total: 3, con_venta: 2 });
+  });
+
+  // `[UB.RF.15]` Captura por rack: lo que la pantalla manda al cerrar un rack (el MISMO payload que arma
+  // `filasParaGuardar`: presentación por peldaño en dígito, papel por su clave) y la lista filtrada por rack.
+  // Va después de [UB.RF.11]: usa sus productos sembrados (UBIT-ZZ2 y UBIT-AA3, sin lugares).
+  it('[UB.RF.15] el rack de una exhibición QUITADA no la cuenta (control): TA02 sale vacío', async () => {
+    const l = await svc.products(ids['w'], undefined, 'todos', 100, 0, 'nombre', 'TA02');
+    expect(l).toMatchObject({ universo: 0, total: 0, filas: [] });
+  });
+
+  it('[UB.RF.15] cerrar el rack TA02: el payload de la pantalla crea las dos exhibiciones en TA021', async () => {
+    const filas: BulkAssignmentInputRow[] = [
+      { fila: 1, sku: SKU, presentacion: '1', ubicacion: 'TA021', papel: 'exhibicion_tienda' },
+      { fila: 2, sku: 'UBIT-ZZ2', presentacion: '1', ubicacion: 'TA021', papel: 'exhibicion_tienda' },
+    ];
+    const p = await svc.bulkPreview({ warehouse_id: ids['w'], filas, archivo: null });
+    expect(p.conteo).toEqual({ nueva: 2, cambia: 0, igual: 0, repetida: 0, error: 0 });
+    await expect(svc.bulkApply({ warehouse_id: ids['w'], filas, archivo: null })).resolves.toEqual({ creadas: 2, actualizadas: 0, omitidas: 0 });
+    // Leer el mismo producto otra vez en el mismo nivel: «ya está así», no un duplicado.
+    const otra = await svc.bulkPreview({ warehouse_id: ids['w'], filas: filas.slice(0, 1), archivo: null });
+    expect(otra.conteo).toMatchObject({ nueva: 0, igual: 1 });
+  });
+
+  it('[UB.RF.15] rack=TA02 trae sólo lo que tiene lugar en ese rack, con sus lugares; un producto sin lugar ahí no sale', async () => {
+    const l = await svc.products(ids['w'], undefined, 'todos', 100, 0, 'nombre', 'ta02');
+    expect(l.filas.map((f) => f.sku)).toEqual([SKU, 'UBIT-ZZ2']);
+    expect(l).toMatchObject({ universo: 2, total: 2 });
+    expect(l.filas.every((f) => f.lugares.some((x) => x.code === 'TA021' && x.papel === 'exhibicion_tienda'))).toBe(true);
+    // Otro rack con lugar del mismo producto: BA05 (BA053 y BA054) trae al primero, no a UBIT-ZZ2.
+    const ba05 = await svc.products(ids['w'], undefined, 'todos', 100, 0, 'nombre', 'BA05');
+    expect(ba05.filas.map((f) => f.sku)).toEqual([SKU]);
+    // Sin rack, la lista es la de siempre (los 3 productos con ficha).
+    expect((await svc.products(ids['w'], 'UBIT', 'todos', 100, 0, 'nombre')).universo).toBe(3);
+  });
+
+  it('⛔ [UB.RF.15] un rack mal escrito es 400 en claro, no una lista vacía que parezca «no hay nada»', async () => {
+    await expect(svc.products(ids['w'], undefined, 'todos', 100, 0, 'nombre', 'TA021')).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/no es un rack/) });
+    await expect(svc.products(ids['w'], undefined, 'todos', 100, 0, 'nombre', 'XA01')).rejects.toMatchObject({ status: 400 });
   });
 });

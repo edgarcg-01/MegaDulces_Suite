@@ -16,8 +16,10 @@ import {
   type PrecargaDeLaSolicitud, type SolicitudGastoCreada, type DetalleDeLaSolicitud, type SucursalesAbiertasDeLaSolicitud,
   type SolicitudKeplerCancelada, type CancelacionDeSolicitudDisponible,
 } from '@megadulces/contracts';
+import { textoDelFrenoDelRegistro } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 
 import { ExpenseProofsGateway } from '../expense-proofs.gateway';
+import { leerFrenosDelRegistro } from '../../shared/norma-fiscal-del-registro.sql';
 import {
   escrituraDeSolicitudEncendida, KeplerSolicitudGastoSinkAdapter, plantillaSolicitudDe,
   type EntregaSolicitudKepler, type ResultadoEscrituraSolicitud,
@@ -556,6 +558,14 @@ export class SolicitudGastoService {
           if (/cancel/i.test(cf.estatus)) no.push(`La factura ${uuidPedido} está cancelada en el SAT`);
           if (Math.abs(cf.total - t.total) > 1) no.push(`La factura es por $${cf.total.toFixed(2)} y la solicitud por $${t.total.toFixed(2)}`);
           if (d && !rfcCompatible(d.rfc, cf.rfc)) no.push(`La factura es de ${cf.rfc} y el acreedor ${acreedor} tiene otro RFC en Kepler (${d.rfc})`);
+          // [PGP.226] La norma fiscal del CFDI (anexo NF): una S01 o un régimen distinto de 612 sin la decisión de
+          // Administración o Contabilidad, o decidida «no se usa», no respalda un gasto. La cancelada ya se dijo arriba.
+          if (!/cancel/i.test(cf.estatus)) {
+            const frenos = await leerFrenosDelRegistro(trx, this.tenantCtx.requireTenantId(), [uuidPedido], 'gasto', hoy);
+            const freno = frenos.get(uuidPedido);
+            if (!frenos.has(uuidPedido)) no.push(`No se pudo revisar la norma fiscal de la factura ${uuidPedido}: vuelve a intentarlo`);
+            else if (freno) no.push(`La factura ${uuidPedido} no sirve para el gasto: ${textoDelFrenoDelRegistro(freno)}`);
+          }
         }
         const otro = await trx('finance.expense_proofs').whereRaw('lower(cfdi_uuid) = ?', [uuidPedido]).whereNot('status', 'rechazada').first('id');
         if (otro) no.push(`La factura ${uuidPedido} ya respalda otro vale`);

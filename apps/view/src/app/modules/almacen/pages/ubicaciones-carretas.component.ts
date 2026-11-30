@@ -52,10 +52,12 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
       @if (puedeGestionar()) {
         <form class="ca-alta" (ngSubmit)="darDeAlta()" aria-label="Dar de alta carretas por rango">
           <app-segmented [options]="tipos" [value]="tipo()" (valueChange)="tipo.set($any($event))" ariaLabel="Tipo" />
-          <label class="ca-f"><span class="ca-l">Del número</span><input name="desde" type="number" inputmode="numeric" min="1" [max]="max" class="ca-in" [ngModel]="desde()" (ngModelChange)="desde.set($event)" /></label>
+          <label class="ca-f"><span class="ca-l">Del número</span><input name="desde" type="number" inputmode="numeric" min="1" [max]="max" class="ca-in" [ngModel]="desdeNum()" (ngModelChange)="desde.set($event)" /></label>
           <label class="ca-f"><span class="ca-l">al</span><input name="hasta" type="number" inputmode="numeric" min="1" [max]="max" class="ca-in" [ngModel]="hasta()" (ngModelChange)="hasta.set($event)" /></label>
           <button pButton type="submit" class="ca-tap" [loading]="ocupado()" [disabled]="!rangoValido()"><span class="p-button-label">Dar de alta</span></button>
         </form>
+        <!-- [GP.RF.19] El botón apagado decía por qué: nada. Ahora el motivo se lee ANTES de tocarlo. -->
+        @if (motivoRango(); as m) { <p class="ca-hint ca-mal">{{ m }}</p> }
         <p class="ca-hint">Carretas y carritos comparten numeración (C01 a C{{ max }}): Kepler guarda la carreta en una sola columna.</p>
       }
 
@@ -140,14 +142,31 @@ export class UbicacionesCarretasComponent {
   readonly error = signal<string | null>(null);
   readonly aviso = signal<{ texto: string; mal: boolean } | null>(null);
   readonly tipo = signal<CartKind>('carreta');
-  readonly desde = signal<number | null>(1);
+  /** `null` = todavía no se tecleó: vale el siguiente número libre, que el catálogo ya sabe. */
+  readonly desde = signal<number | null>(null);
   readonly hasta = signal<number | null>(null);
   readonly ocupado = signal(false);
   readonly liberar = signal<string | null>(null);
   readonly carteles = signal<CartelUbicacion[]>([]);
-  readonly rangoValido = computed(() => {
-    const d = Number(this.desde()), h = Number(this.hasta());
-    return Number.isInteger(d) && Number.isInteger(h) && d >= 1 && h <= CART_NUM_MAX && d <= h;
+  /**
+   * `[GP.RF.19]` El primer número NO se pregunta: es el que sigue al más alto que ya existe. La
+   * numeración es una sola para carretas y carritos (`CART_CODE_RE`), así que se mira todo el catálogo.
+   * Si se deriva de más, se teclea encima; si se deriva de menos, el alta dice «Ya existían».
+   */
+  readonly siguienteLibre = computed(() => {
+    const cs = this.data()?.carretas ?? [];
+    const max = cs.reduce((m, c) => Math.max(m, c.numero), 0);
+    return Math.min(max + 1, CART_NUM_MAX);
+  });
+  readonly desdeNum = computed(() => this.desde() ?? this.siguienteLibre());
+  readonly rangoValido = computed(() => !this.motivoRango());
+  /** `[GP.RF.19]` Por qué no se puede dar de alta todavía, en palabras y antes de tocar el botón. */
+  readonly motivoRango = computed<string | null>(() => {
+    const d = Number(this.desdeNum()), h = Number(this.hasta());
+    if (this.hasta() === null || this.hasta() === undefined || !Number.isInteger(h)) return 'Falta el número final.';
+    if (!Number.isInteger(d) || d < 1 || h > CART_NUM_MAX) return `Los números van del 1 al ${CART_NUM_MAX}.`;
+    if (d > h) return `El primero (${d}) va antes que el último (${h}).`;
+    return null;
   });
   private folio = 0;
 
@@ -180,12 +199,15 @@ export class UbicacionesCarretasComponent {
     if (!this.rangoValido() || this.ocupado()) return;
     this.ocupado.set(true);
     try {
-      const r = await firstValueFrom(this.api.bulk({ warehouse_id: this.warehouse().id, tipo: this.tipo(), desde: Number(this.desde()), hasta: Number(this.hasta()) }));
+      const r = await firstValueFrom(this.api.bulk({ warehouse_id: this.warehouse().id, tipo: this.tipo(), desde: Number(this.desdeNum()), hasta: Number(this.hasta()) }));
       const partes = [
         r.creadas.length ? `Se dieron de alta ${rango(r.creadas)}.` : 'No se dio de alta ninguna.',
         r.ya_existian.length ? `Ya existían: ${rango(r.ya_existian)}.` : '',
       ].filter(Boolean);
       this.aviso.set({ texto: partes.join(' '), mal: false });
+      // Lo tecleado ya se usó: el siguiente alta vuelve a arrancar en el número libre que sigue.
+      this.desde.set(null);
+      this.hasta.set(null);
       await this.cargar();
       // Las nuevas, listas para imprimir: la carreta existe cuando tiene su cartel pegado.
       const nuevas = (this.data()?.carretas ?? []).filter((c) => r.creadas.includes(c.code));
