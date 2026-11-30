@@ -25,3 +25,43 @@ export function pareceCodigoDeBarras(texto: string | null | undefined): boolean 
 export function normalizarCodigoDeBarras(texto: string | null | undefined): string {
   return String(texto ?? '').trim().toUpperCase();
 }
+
+/**
+ * `[BU.4.3]` **Las formas equivalentes de un código numérico: el MISMO identificador con y sin ceros
+ * a la izquierda.** Un código de 8, 12, 13 o 14 dígitos es el mismo número; el cero a la izquierda
+ * es relleno, no información. Por eso `614143434792` y `0614143434792` son el mismo producto.
+ *
+ * ── Por qué existe ──────────────────────────────────────────────────────────────────────────
+ * El cruce contra las casillas de Kepler es por **igualdad exacta**, y Kepler no guarda todos los
+ * códigos de la misma forma. Medido en prod el 2026-11-30, sucursal 01:
+ *
+ * | Forma guardada | Productos |
+ * |---|---:|
+ * | 13 dígitos (EAN-13) | 4,866 |
+ * | 12 dígitos (UPC-A) | 2,497 |
+ * | **13 dígitos que empiezan con 0** | **77** |
+ *
+ * Esos 77 son un UPC-A guardado con el cero del EAN-13 adelante, y **el lector manda los 12
+ * impresos**: nunca se encontraban. Lo reportó Edgar con dos casos (`05115` y `87279`) y los dos
+ * resultaron del mismo proveedor —prefijo `0614143`, 27 productos—: no son productos sueltos, son
+ * cargas enteras. Comprobado contra prod con el mismo SQL del buscador: `614143434792` no devolvía
+ * nada y `0614143434792` devolvía `87279`.
+ *
+ * ⚠️ **Lo que cuesta, medido:** hoy **10** códigos ya apuntan a dos claves distintas; comparando por
+ * formas equivalentes serían **14**. Los 4 nuevos no devuelven un producto equivocado: devuelven
+ * dos, y la pantalla ya pregunta cuál («coincide con N productos: toca el tuyo»). Preguntar sobre
+ * un dato que de verdad es ambiguo es la respuesta correcta.
+ *
+ * ⛔ Sólo para códigos **enteramente numéricos**. La etiqueta de caja (`C` + clave) no se toca: ahí
+ * los ceros SÍ son parte de la clave (`C05115` no es `C5115`).
+ */
+export function formasEquivalentes(texto: string | null | undefined): string[] {
+  const codigo = normalizarCodigoDeBarras(texto);
+  if (!/^[0-9]+$/.test(codigo)) return codigo ? [codigo] : [];
+  const nucleo = codigo.replace(/^0+/, '');
+  if (!nucleo) return [codigo]; // todo ceros: no hay núcleo que rellenar
+  const formas = new Set<string>([codigo, nucleo]);
+  // Sólo los largos que un GTIN puede tener: rellenar más allá de 14 inventa códigos que no existen.
+  for (let n = Math.max(nucleo.length, 8); n <= 14; n++) formas.add(nucleo.padStart(n, '0'));
+  return [...formas];
+}

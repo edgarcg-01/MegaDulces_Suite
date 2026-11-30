@@ -1,5 +1,5 @@
 import { FIXTURE_KINDS, nombrePieza, type WarehouseLocationRow } from '@megadulces/contracts';
-import { ariaDeRack, armarPasillos, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
+import { ariaDeRack, armarPasillos, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
 
 const nivel = (p: Partial<WarehouseLocationRow>): WarehouseLocationRow => ({
   id: 'x', warehouse_id: 'w', warehouse_code: '01', code: 'BA051', label: null, familia: 'ubicacion',
@@ -286,5 +286,35 @@ describe('[UB.PL.15] el aviso de «sin lugar» nombra CARAS, no piezas', () => {
 
   it('sin caras, no hay nada que avisar', () => {
     expect(nombresDeCarasSinLugar([], piezas)).toEqual([]);
+  });
+});
+
+/**
+ * `[UB.RF.30]` El panel del rack dice en qué NIVELES de ese rack está cada producto.
+ *
+ * Un producto puede tener lugares en varios racks y en las dos zonas; si no se filtrara por el
+ * prefijo, el panel de `TA01` diría los niveles de `TB07`. Y el nivel se lee del código, que es
+ * donde vive: `TA013` es el nivel 3 de `TA01`.
+ */
+describe('[UB.RF.30] mapa · en qué niveles del rack está el producto', () => {
+  it('un solo nivel se dice en singular', () => {
+    expect(nivelesEnElRack([{ code: 'TA013' }], 'TA01')).toBe('nivel 3');
+  });
+
+  it('⭐ varios niveles van ordenados y con «y» al final', () => {
+    expect(nivelesEnElRack([{ code: 'TA013' }, { code: 'TA011' }, { code: 'TA015' }], 'TA01')).toBe('niveles 1, 3 y 5');
+  });
+
+  it('⭐ NEGATIVA: los lugares de OTRO rack no cuentan (si contaran, el panel mentiría)', () => {
+    expect(nivelesEnElRack([{ code: 'TB071' }, { code: 'BA053' }], 'TA01')).toBe('');
+  });
+
+  it('⭐ NEGATIVA: TA011 y TA111 empiezan parecido pero son racks distintos', () => {
+    expect(nivelesEnElRack([{ code: 'TA111' }], 'TA01')).toBe('');
+    expect(nivelesEnElRack([{ code: 'TA111' }], 'TA11')).toBe('nivel 1');
+  });
+
+  it('sin lugares acá no se dice nada, en vez de «nivel» sin número', () => {
+    expect(nivelesEnElRack([], 'TA01')).toBe('');
   });
 });

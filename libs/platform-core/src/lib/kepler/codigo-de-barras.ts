@@ -1,6 +1,9 @@
 import type { Knex } from 'knex';
 import { applySmartSearch, type SmartSearchOptions } from '../search/smart-search';
-import { normalizarCodigoDeBarras, pareceCodigoDeBarras } from '@megadulces/contracts/http/codigo-de-barras';
+import { formasEquivalentes, normalizarCodigoDeBarras, pareceCodigoDeBarras } from '@megadulces/contracts/http/codigo-de-barras';
+
+/** Re-exportada para quien ya usa este modulo: la regla de las formas vive en el contrato. */
+export { formasEquivalentes };
 
 /**
  * `[BU.4.2]` Todo buscador de producto del servidor encuentra el producto por su CÓDIGO DE BARRAS,
@@ -28,9 +31,15 @@ export const KDII_CASILLAS_DE_CODIGO = ['c7', 'c93', 'c102', 'c82', 'c95', 'c96'
 export function sqlClavesDeCodigoDeBarras(
   termino: string | null | undefined,
   sucursal?: string | null,
-): { sql: string; bindings: string[] } | null {
+): { sql: string; bindings: (string | string[])[] } | null {
   if (!pareceCodigoDeBarras(termino)) return null;
   const codigo = normalizarCodigoDeBarras(termino);
+  // [BU.4.3] No se busca UNA forma sino TODAS las equivalentes: el mismo identificador con y sin
+  // ceros a la izquierda. Kepler guarda unos códigos como UPC-A de 12 y otros como EAN-13 de 13 con
+  // el cero adelante, y el lector manda los 12 impresos — así, 77 productos de la sucursal 01 no se
+  // encontraban nunca (medido 2026-11-30; los casos de Edgar, 05115 y 87279, eran dos de ellos).
+  // Sigue siendo igualdad exacta contra un arreglo chico: no se recorre la tabla ni se pierde índice.
+  const formas = formasEquivalentes(codigo);
   const porSucursal = sucursal ? ' AND btrim(k.sucursal) = ?' : '';
   const sucBind = sucursal ? [String(sucursal).trim()] : [];
   // La etiqueta de caja `C` + clave NO está guardada en ninguna casilla: Kepler la arma al imprimir
@@ -39,11 +48,11 @@ export function sqlClavesDeCodigoDeBarras(
   const ramaCaja = etiquetaCaja ? '\n      UNION\n      SELECT ?::text' : '';
   return {
     sql: `SELECT btrim(k.c1) AS sku FROM kepler_ods.kdii k
-       WHERE ARRAY[btrim(k.c1), btrim(k.c7), btrim(k.c82), btrim(k.c93), btrim(k.c95), btrim(k.c96), btrim(k.c85)] @> ARRAY[?::text]${porSucursal}
+       WHERE ARRAY[btrim(k.c1), btrim(k.c7), btrim(k.c82), btrim(k.c93), btrim(k.c95), btrim(k.c96), btrim(k.c85)] && ?::text[]${porSucursal}
       UNION
       SELECT btrim(k.c1) FROM kepler_ods.kdii k
-       WHERE btrim(k.c102) = ?${porSucursal}${ramaCaja}`,
-    bindings: [codigo, ...sucBind, codigo, ...sucBind, ...(etiquetaCaja ? [etiquetaCaja] : [])],
+       WHERE btrim(k.c102) = ANY(?::text[])${porSucursal}${ramaCaja}`,
+    bindings: [formas, ...sucBind, formas, ...sucBind, ...(etiquetaCaja ? [etiquetaCaja] : [])],
   };
 }
 
@@ -58,7 +67,7 @@ export function sqlSkuPorCodigoDeBarras(
   columnaSku: string,
   termino: string | null | undefined,
   sucursal?: string | null,
-): { sql: string; bindings: string[] } | null {
+): { sql: string; bindings: (string | string[])[] } | null {
   const claves = sqlClavesDeCodigoDeBarras(termino, sucursal);
   if (!claves) return null;
   if (!/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/i.test(columnaSku)) {
@@ -121,11 +130,11 @@ export function sqlSkuPorCodigoDeBarrasNombrado(
   columnaSku: string,
   termino: string | null | undefined,
   prefijo = 'bu4',
-): { sql: string; binds: Record<string, string> } | null {
+): { sql: string; binds: Record<string, string | string[]> } | null {
   const q = sqlSkuPorCodigoDeBarras(columnaSku, termino);
   if (!q) return null;
   let i = 0;
-  const binds: Record<string, string> = {};
+  const binds: Record<string, string | string[]> = {};
   const sql = q.sql.replace(/\?/g, () => {
     const nombre = `${prefijo}_${i}`;
     binds[nombre] = q.bindings[i++];
