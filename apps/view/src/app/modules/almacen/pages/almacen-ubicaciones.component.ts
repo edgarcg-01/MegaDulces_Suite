@@ -18,6 +18,9 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { BinLocationService, WarehouseBin, LotLocation, UnlocatedLot, BinLookup } from '../bin-location.service';
 import { tipoDeUbicacion, TIPOS_UBICACION } from '../shared/tipo-ubicacion';
+import { firstValueFrom } from 'rxjs';
+import { AlmacenUbicacionesCatalogoService } from '../almacen-ubicaciones-catalogo.service';
+import { rackOfLocationCode, type ProductLocationRow } from '@megadulces/contracts';
 import { motivoHttp } from '../shared/http-motivo';
 import { validarMovimiento, Veredicto } from '../shared/mover-lote';
 // El campo de escaneo y el cartel viven en `anden/components/` porque ahí
@@ -196,6 +199,11 @@ interface UbicacionFila extends WarehouseBin {
             <div class="ub-chips" role="group" aria-label="Filtrar por tipo">
               <button type="button" class="ub-chip" [class.ub-chip-on]="tipoFiltro() === ''"
                 (click)="tipoFiltro.set('')">Todas</button>
+              <!-- [UB.RF.38] El trabajo primero; ver las vacias es una eleccion, no el estado inicial. -->
+              @if (conteoPorCodigo().size) {
+                <button type="button" class="ub-chip" [class.ub-chip-on]="soloConProducto()" [attr.aria-pressed]="soloConProducto()"
+                  (click)="soloConProducto.set(!soloConProducto())">Con producto ({{ conProducto().length }})</button>
+              }
               @for (t of tipos; track t.key) {
                 <button type="button" class="ub-chip" [class.ub-chip-on]="tipoFiltro() === t.key"
                   (click)="tipoFiltro.set(t.key)">{{ t.label }}</button>
@@ -216,9 +224,19 @@ interface UbicacionFila extends WarehouseBin {
                       (click)="abrir(b)">
                       <span class="ub-row-code">{{ b.code }}</span>
                       <span class="ub-row-lbl">{{ b.label || b.tipoLabel }}</span>
-                      <span class="ub-row-qty" [class.ub-row-vacia]="!b.unidades">
-                        @if (b.unidades) { {{ b.unidades | number }} } @else { vacía }
-                      </span>
+                      <!--
+                        [UB.RF.38] El renglon dice CUANTOS PRODUCTOS tienen su lugar ahi, que es el dato
+                        que el sistema si tiene. Las unidades fisicas se declaran aparte: el acomodo por
+                        escaneo tiene UNA fila en toda la base (medido 2026-11-30), asi que un 0 ahi no
+                        es «esta vacia», es «no se midio» (ADR-056).
+                      -->
+                      @if (productosDe(b); as n) {
+                        <span class="ub-row-qty">{{ n }} {{ n === 1 ? 'producto' : 'productos' }}</span>
+                      } @else if (productosDe(b) === 0) {
+                        <span class="ub-row-qty ub-row-vacia">sin productos</span>
+                      } @else {
+                        <span class="ub-row-qty ub-row-vacia">sin medir</span>
+                      }
                     </button>
                   </li>
                 }
@@ -233,7 +251,7 @@ interface UbicacionFila extends WarehouseBin {
                 <div class="ub-side-head">
                   <div>
                     <h2 class="ub-h2">{{ b.code }}</h2>
-                    <p class="ub-sub">{{ b.label || b.tipoLabel }} · {{ b.unidades | number }} unidades</p>
+                    <p class="ub-sub">{{ b.label || b.tipoLabel }}@if (b.unidades) { · {{ b.unidades | number }} unidades acomodadas con escaneo }</p>
                   </div>
                   <div class="ub-det-acts">
                     <!-- Un cartel se despega, se moja o se rompe. Sin reimpresión,
@@ -246,6 +264,26 @@ interface UbicacionFila extends WarehouseBin {
                     </button>
                   </div>
                 </div>
+                <!--
+                  [UB.RF.38] QUE HAY ADENTRO, que es la pregunta de quien esta parado frente al anaquel.
+                  Sale del catalogo de lugares (lo que el sistema si sabe), no del acomodo por escaneo.
+                -->
+                @if (cargandoDentro()) {
+                  <p class="ub-sub" aria-live="polite">Leyendo lo que hay en {{ b.code }}…</p>
+                } @else if (productosDentro().length) {
+                  <ul class="ub-dentro" [attr.aria-label]="'Productos en ' + b.code">
+                    @for (r of productosDentro(); track r.product_id) {
+                      <li class="ub-dentro-i">
+                        <span class="ub-dentro-n">{{ r.nombre }} <span class="ub-mono ub-sub">{{ r.sku }}</span></span>
+                        @if (puedeGestionar() && lugarDe(r); as l) {
+                          <button pButton [text]="true" size="small" severity="secondary" [attr.aria-label]="'Quitar ' + r.nombre + ' de ' + l.code" [disabled]="quitando()" (click)="quitarDeLaUbicacion(r, l)">Quitar</button>
+                        }
+                      </li>
+                    }
+                  </ul>
+                } @else {
+                  <p class="ub-hint">{{ b.code }} no tiene ningún producto con su lugar aquí.</p>
+                }
 
                 <app-load-state [loading]="cargandoDetalle()" [error]="errorDetalle()"
                   [isEmpty]="!contenido().length" emptyIcon="pi-inbox"
@@ -531,6 +569,13 @@ interface UbicacionFila extends WarehouseBin {
     /* [UB.RF.31] El sub-rotulo dice QUE universo cuenta el numero: sin el, tres cifras de familias
        distintas se leen como tres cifras de lo mismo. */
     .ub-kpi-s { font-size: var(--fs-micro); color: var(--text-muted); line-height:1.25; }
+    /* [UB.RF.38] Lo que hay adentro: se agrupa con espacio y un filete, sin caja nueva. */
+    .ub-dentro { list-style:none; margin:.5rem 0 0; padding:.5rem 0 0; border-top:1px solid var(--border-color);
+      display:flex; flex-direction:column; gap:.15rem; }
+    .ub-dentro-i { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.25rem .75rem;
+      min-height:2.25rem; padding:.1rem 0; }
+    .ub-dentro-n { font-weight:600; overflow-wrap:anywhere; flex:1 1 12rem; }
+    @media (pointer: coarse) { .ub-dentro-i { min-height:2.75rem; } }
     .ub-kpi-nm { font-size: var(--fs-md); color: var(--text-muted); font-style:italic; }
     .ub-kpi-warn .ub-kpi-n { color: var(--bad-fg, #b91c1c); }
     .ub-layout { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 1rem; align-items: start; }
@@ -584,6 +629,7 @@ interface UbicacionFila extends WarehouseBin {
 export class AlmacenUbicacionesComponent implements OnInit {
   private readonly svc = inject(BinLocationService);
   private readonly comercial = inject(ComercialService);
+  private readonly catalogo = inject(AlmacenUbicacionesCatalogoService); // [UB.RF.38] el mismo que dibuja el Mapa
   private readonly toast = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
@@ -657,6 +703,13 @@ export class AlmacenUbicacionesComponent implements OnInit {
 
   readonly destinoAviso = computed(() => this.veredictoMover().aviso);
   readonly puedeMover = computed(() => !this.moviendo() && this.veredictoMover().puede);
+  /**
+   * `[UB.RF.38]` Quitar un lugar es tocar el CATALOGO de ubicaciones, no el inventario: por eso pide la
+   * misma clave que el Mapa y Asignacion, no la de recibir. Si no la tiene, ve el contenido y no lo toca.
+   */
+  readonly puedeGestionar = computed(
+    () => this.perms.isAdmin() || !!this.auth.user()?.permissions?.[Permission.ALMACEN_UBICACIONES_GESTIONAR],
+  );
 
   // put-away
   readonly puProductLabel = signal<string>('');
@@ -681,13 +734,20 @@ export class AlmacenUbicacionesComponent implements OnInit {
     }),
   );
 
+  /**
+   * `[UB.RF.38]` Abre por **las que tienen producto, la mas cargada primero**: eso es el trabajo. Antes
+   * abria con todas mezcladas, vacias incluidas, ordenadas por codigo — y en Yurecuaro eso son 324
+   * renglones donde las 226 que importan no se distinguen. El chip «Todas» sigue a un toque.
+   */
   readonly filasVisibles = computed(() => {
     const q = this.busqueda().trim().toLowerCase();
     const t = this.tipoFiltro();
-    return this.filas().filter((b) => {
+    const m = this.conteoPorCodigo();
+    const base = this.soloConProducto() && m.size ? this.conProducto() : this.ubicacionesReales();
+    return base.filter((b) => {
       if (t && b.tipo !== t) return false;
       if (!q) return true;
-      return `${b.code} ${b.label ?? ''} ${b.tipoLabel}`.toLowerCase().includes(q);
+      return (b.code + ' ' + (b.label ?? '') + ' ' + b.tipoLabel).toLowerCase().includes(q);
     });
   });
 
@@ -728,6 +788,107 @@ export class AlmacenUbicacionesComponent implements OnInit {
     this.reload();
   }
 
+  /**
+   * `[UB.RF.38]` **Cuántos productos tiene cada ubicación.** Es el dato que convierte esta pantalla en
+   * algo útil: el catálogo de ubicaciones sí sabe dónde VA cada producto (1,946 lugares en Yurécuaro,
+   * 52 en Padre Hidalgo, medido el 2026-11-30), mientras que lo que esta pantalla publicaba —mercancía
+   * acomodada con escaneo— tiene **una fila en toda la base**, del 5 de octubre.
+   *
+   * Se pide al mismo endpoint que dibuja el Mapa, así que las dos pantallas cuentan lo mismo.
+   */
+  readonly conteoPorCodigo = signal<ReadonlyMap<string, number>>(new Map());
+
+  private cargarConteos(): void {
+    const w = this.warehouseId;
+    if (!w) return;
+    this.catalogo.list(w).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => {
+        const m = new Map<string, number>();
+        for (const u of d.ubicaciones ?? []) m.set(u.code.toUpperCase(), u.productos_asignados ?? 0);
+        this.conteoPorCodigo.set(m);
+      },
+      // Sin conteos la pantalla sigue sirviendo: se declara, no se dibuja un cero.
+      error: () => this.conteoPorCodigo.set(new Map()),
+    });
+  }
+
+  /** `[UB.RF.38]` Cuántos productos tienen su lugar en esta ubicación. `null` = todavía no se midió. */
+  productosDe(b: UbicacionFila): number | null {
+    const m = this.conteoPorCodigo();
+    if (!m.size) return null;
+    return m.get(b.code.toUpperCase()) ?? 0;
+  }
+
+  /** `[UB.RF.38]` Las ubicaciones QUE TIENEN producto, la más cargada primero: eso es el trabajo. */
+  readonly conProducto = computed(() => {
+    const m = this.conteoPorCodigo();
+    return this.ubicacionesReales()
+      .filter((b) => (m.get(b.code.toUpperCase()) ?? 0) > 0)
+      .sort((a, b) => (m.get(b.code.toUpperCase()) ?? 0) - (m.get(a.code.toUpperCase()) ?? 0));
+  });
+
+  /** `[UB.RF.38]` Mostrar sólo las que tienen producto (por omisión) o todas, con su conteo dicho. */
+  readonly soloConProducto = signal(true);
+
+  /**
+   * `[UB.RF.38]` Los productos de la ubicación abierta. El servidor filtra por RACK (`[UB.RF.15]`) y
+   * aquí se afina al nivel exacto, que es la misma técnica de Asignación: sin endpoint nuevo.
+   */
+  readonly productosDentro = signal<ProductLocationRow[]>([]);
+  readonly cargandoDentro = signal(false);
+  private folioDentro = 0;
+
+  private cargarProductosDe(code: string): void {
+    const w = this.warehouseId;
+    const rack = rackOfLocationCode(code);
+    const folio = ++this.folioDentro;
+    this.productosDentro.set([]);
+    if (!w || !rack) return;
+    this.cargandoDentro.set(true);
+    this.catalogo.products(w, { q: '', filtro: 'todos', limit: 50, offset: 0, rack })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (l) => {
+          if (folio !== this.folioDentro) return;
+          this.cargandoDentro.set(false);
+          const arriba = code.toUpperCase();
+          this.productosDentro.set(l.filas.filter((f) => (f.lugares ?? []).some((x) => x.code.toUpperCase() === arriba)));
+        },
+        error: () => { if (folio === this.folioDentro) this.cargandoDentro.set(false); },
+      });
+  }
+
+  /** `[UB.RF.38]` El lugar de ESTE producto en la ubicación abierta, para poder quitarlo desde acá. */
+  lugarDe(r: ProductLocationRow): { id: string; code: string } | null {
+    const code = this.seleccionada()?.code?.toUpperCase();
+    const l = code ? (r.lugares ?? []).find((x) => x.code.toUpperCase() === code) : null;
+    return l ? { id: l.id, code: l.code } : null;
+  }
+
+  /**
+   * `[UB.RF.38]` Quitar el lugar desde donde se ve el error, parado frente al anaquel. Mismo endpoint
+   * que ya usa Asignación (`removeAssignment`): no es un camino de escritura nuevo.
+   */
+  async quitarDeLaUbicacion(r: ProductLocationRow, l: { id: string; code: string }): Promise<void> {
+    if (this.quitando()) return;
+    this.quitando.set(true);
+    try {
+      await firstValueFrom(this.catalogo.removeAssignment(l.id));
+      this.productosDentro.update((xs) => xs.filter((x) => x.product_id !== r.product_id));
+      this.conteoPorCodigo.update((m) => {
+        const n = new Map(m);
+        n.set(l.code.toUpperCase(), Math.max(0, (n.get(l.code.toUpperCase()) ?? 1) - 1));
+        return n;
+      });
+      this.toast.add({ severity: 'success', summary: 'Listo', detail: `${r.nombre} se quitó de ${l.code}.` });
+    } catch (e) {
+      this.toast.add({ severity: 'error', summary: 'No se pudo quitar', detail: this.motivo(e) });
+    } finally {
+      this.quitando.set(false);
+    }
+  }
+  readonly quitando = signal(false);
+
   reload(): void {
     if (!this.warehouseId) return;
     this.loading.set(true);
@@ -738,6 +899,7 @@ export class AlmacenUbicacionesComponent implements OnInit {
       next: (r) => { this.bins.set(r || []); this.loading.set(false); },
       error: (e) => { this.loading.set(false); this.error.set(this.motivo(e)); },
     });
+    this.cargarConteos(); // [UB.RF.38] cuántos productos tiene cada ubicación
     // El auxiliar sólo se pide con un producto elegido: sin filtro trae hasta 1000
     // renglones que nadie va a leer, y el contenido por ubicación ya lo da el detalle.
     if (this.filterProductId) {
@@ -762,6 +924,7 @@ export class AlmacenUbicacionesComponent implements OnInit {
   }
 
   abrir(b: UbicacionFila): void {
+    this.cargarProductosDe(b.code); // [UB.RF.38] que hay adentro
     this.seleccionada.set(b);
     this.contenido.set([]);
     this.errorDetalle.set(null);

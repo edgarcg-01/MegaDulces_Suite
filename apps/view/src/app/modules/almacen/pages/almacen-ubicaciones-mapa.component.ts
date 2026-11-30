@@ -660,7 +660,7 @@ export function nombresDeCarasSinLugar(
     app-metric-strip { display:block; margin-bottom:.75rem; }
     .ub-split { display:flex; flex-wrap:wrap; gap:.75rem; align-items:flex-start; }
     .ub-block { border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); min-width:0; flex:999 1 36rem; }
-    .ub-side { flex:1 1 20rem; }
+    .ub-side { flex:1 1 20rem; scroll-margin-top:.75rem; }
     .ub-bh { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.5rem; padding:.6rem .85rem; border-bottom:1px solid var(--border-color); }
     /* [UB.RF.17] --focus-ring (anillo SÓLIDO), no --action-ring: ése es el halo translúcido de un
        box-shadow y como outline daba 1.56:1 en claro y 1.07:1 sobre una celda pintada. El mapa se
@@ -1400,6 +1400,27 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.sel.set(cierra ? null : { pasillo, celda });
     if (cierra) { this.prodRack.set(null); this.errProd.set(null); return; }
     this.cargarProductosDelRack(pasillo, celda.rack);
+    this.irAlDetalle();
+  }
+
+  /**
+   * `[UB.RF.35]` **Tocar un rack tiene que LLEVARTE a su detalle.** Medido en la pantalla viva el
+   * 2026-11-30, Yurécuaro en un teléfono de 390×846: el panel del rack nace **1,320 px por debajo del
+   * pliegue**, así que al tocar un cuadro no pasa nada visible y hay que bajar más de una pantalla y
+   * media para encontrar lo que uno acaba de pedir. *Edgar: «muestra la cantidad de productos, pero no
+   * te dice cuáles y no te permite borrarlos».* Estaban los dos — fuera de la vista.
+   *
+   * Es el mismo defecto que `[UB.RF.21]` arregló en Asignación y que acá seguía entero.
+   *
+   * ⚠️ `scroll-margin-top` deja aire arriba para que el título del panel no quede pegado al borde, y
+   * `block: 'start'` sube el panel en vez de centrarlo: en un teléfono, centrar lo deja a la mitad.
+   */
+  private irAlDetalle(): void {
+    queueMicrotask(() => {
+      const p = this.host.nativeElement.querySelector<HTMLElement>('.ub-side');
+      if (!p) return;
+      try { p.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { p.scrollIntoView(); }
+    });
   }
 
   /**

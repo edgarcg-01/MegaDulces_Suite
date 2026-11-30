@@ -14,6 +14,7 @@ import {
   type ClaveDeKepler,
   LOCATION_RACK_RE,
   parseLocationCode,
+  rackOfLocationCode,
   type AssignmentRole,
   type ProductAssignment,
   type ProductLocationDetail,
@@ -220,6 +221,27 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
               <span class="ub-aqui-txt"><b id="ub-h-aqui">Aquí: {{ descripcionUbic(u) }}</b><br>{{ papelDeAqui() }}</span>
               <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" (click)="soltarAqui()"><span class="p-button-label">Terminar aquí</span></button>
             </div>
+            <!--
+              [UB.RF.37] Lo que YA está en esta ubicación. Antes la pantalla te dejaba parado acá sin
+              decir qué contenía, y el Mapa sí lo sabía: la misma consulta. Se puede quitar desde aquí.
+            -->
+            @if (cargandoAqui()) {
+              <p class="ub-sub" aria-live="polite">Leyendo lo que hay en {{ u.code }}…</p>
+            } @else if (enAqui().length) {
+              <details class="ub-yahay" open>
+                <summary>{{ enAqui().length }} {{ enAqui().length === 1 ? 'producto ya está aquí' : 'productos ya están aquí' }}</summary>
+                <ul class="ub-hechos" aria-label="Lo que ya está aquí">
+                  @for (r of enAqui(); track r.product_id) {
+                    <li><span class="ub-hecho-nom">{{ r.nombre }} <span class="mono ub-sub">{{ r.sku }}</span></span>
+                      @if (puedeGestionar() && lugarAqui(r); as l) {
+                        <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" [attr.aria-label]="'Quitar ' + r.nombre + ' de ' + l.code" [disabled]="ocupado()" (click)="quitarDeAqui(r, l)"><span class="p-button-label">Quitar</span></button>
+                      }</li>
+                  }
+                </ul>
+              </details>
+            } @else if (!hechosAqui().length) {
+              <p class="ub-sub">{{ u.code }} todavía no tiene productos.</p>
+            }
             @if (hechosAqui().length) {
               <ul class="ub-hechos" aria-label="Asignados aquí">
                 @for (h of hechosAqui(); track h.id) {
@@ -277,14 +299,17 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
                             </span>
                           }
                         }
-                      } @empty {
-                        <span class="ub-falta">falta</span>
                       }
                     </div>
                   }
+                  <!--
+                    [UB.RF.36] Si no tiene lugar en NINGUN lado, eso si es un pendiente y se dice. Si ya
+                    tiene uno, el boton sigue ahi para agregar otro — nunca como reclamo.
+                  -->
+                  @if (sinNingunLugar(d)) { <p class="ub-sub"><span class="ub-falta">Sin lugar todavía.</span> Escanea la etiqueta de donde va.</p> }
                   <!-- [UB.RF.34] UNA sola accion, sin lado: la etiqueta decide a donde va. -->
-                  @if (puedeGestionar() && faltaAlgunLugar(d)) {
-                    <button pButton type="button" class="p-button-sm p-button-outlined ub-tap ub-poner" [attr.aria-label]="'Poner lugar a ' + d.product.nombre" (click)="senalar()"><span class="p-button-label">Poner lugar</span></button>
+                  @if (puedeGestionar()) {
+                    <button pButton type="button" class="p-button-sm p-button-outlined ub-tap ub-poner" [attr.aria-label]="(sinNingunLugar(d) ? 'Poner lugar a ' : 'Poner otro lugar a ') + d.product.nombre" (click)="senalar()"><span class="p-button-label">{{ sinNingunLugar(d) ? 'Poner lugar' : 'Poner otro lugar' }}</span></button>
                   }
                 </div>
               }
@@ -364,8 +389,9 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
                           <span class="ub-card-lugares">
                             <!-- Con espacios y « · » de verdad en el texto: un lector de pantalla no lee «TA011Bodega». -->
                             @for (x of lugaresDe(r); track x.etiqueta; let ultimo = $last) {
-                              <span class="ub-card-lugar">{{ x.etiqueta + ' ' }}@if (x.valor) { <b class="mono">{{ x.valor }}</b> } @else { <span class="ub-falta">falta</span> }{{ ultimo ? '' : ' · ' }}</span>
+                              <span class="ub-card-lugar">{{ x.etiqueta + ' ' }}<b class="mono">{{ x.valor }}</b>{{ ultimo ? '' : ' · ' }}</span>
                             }
+                            @if (!lugaresDe(r).length) { <span class="ub-falta">sin lugar</span> }
                           </span>
                         </button>
                       </li>
@@ -452,6 +478,9 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
     @media (pointer: fine) { .ub-tap { min-height:2.25rem; } }
     .ub-aqui { border:2px solid var(--text-main); border-radius:var(--r-md); background:var(--card-bg); padding:.6rem .75rem; margin-bottom:.5rem; }
     .ub-aqui-top { display:flex; align-items:center; gap:.5rem .9rem; flex-wrap:wrap; }
+    /* [UB.RF.37] Lo que ya está en la ubicación: se agrupa con espacio y un filete, sin caja nueva. */
+    .ub-yahay { margin:.45rem 0 0; padding:.4rem 0 0; border-top:1px solid var(--border-color); }
+    .ub-yahay > summary { font-size:var(--fs-sm); font-weight:700; cursor:pointer; min-height:2.25rem; display:flex; align-items:center; }
     .ub-aqui-code { font-size:2rem; font-weight:800; line-height:1; }
     .ub-aqui-txt { flex:1 1 12rem; font-size:var(--fs-sm); color:var(--text-muted); line-height:1.4; }
     .ub-aqui-txt b { color:var(--text-main); }
@@ -923,6 +952,11 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     const w = this.warehouseId();
     const donde = this.almacen()?.name ?? 'este almacén';
     const noEsta = `No encontré «${texto}» en ${donde}.`;
+    // [UB.RF.35] La cola de trabajo VUELVE. Medido en la pantalla viva el 2026-11-30: al teclear una
+    // clave que no está, la pausa del buscador ya la había puesto como filtro, y tras el aviso la
+    // pantalla quedaba en «De 0 productos que coinciden · Por ubicar (0)» con la lista vacía — se lee
+    // como que el almacén no tiene nada. El aviso dice lo que pasó; la lista no tiene por qué irse.
+    this.soltarFiltroFantasma(texto);
     if (!w) { this.aviso.set({ tono: 'mal', texto: noEsta }); return; }
     let k: ClaveDeKepler;
     try {
@@ -1049,10 +1083,6 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     this.volverALista();
   }
 
-  /** `[UB.RF.34]` ¿A este producto le falta algun lugar? Es lo que justifica ofrecer la accion. */
-  faltaAlgunLugar(d: ProductLocationDetail): boolean {
-    return this.filasDe(d).some((f) => !f.asignaciones.length);
-  }
 
   /**
    * `[UB.RF.34]` **Un solo «Poner lugar», sin lado.** Antes había uno por renglón —uno de tienda y uno
@@ -1076,13 +1106,20 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
   filasDe(d: ProductLocationDetail): FilaPapel[] {
     const vivos = new Set(d.presentaciones.map((p) => p.peldano));
     const de = (papel: AssignmentRole) => d.asignaciones.filter((a) => vivos.has(a.presentacion) && a.papel === papel);
-    const filas: FilaPapel[] = [
-      { papel: 'exhibicion_tienda', etiqueta: 'Tienda', asignaciones: de('exhibicion_tienda') },
-      { papel: 'surtido_fijo', etiqueta: 'Bodega', asignaciones: de('surtido_fijo') },
-    ];
-    const reserva = de('reserva_preferida');
-    if (reserva.length) filas.push({ papel: 'reserva_preferida', etiqueta: 'Reserva', asignaciones: reserva });
+    // [UB.RF.36] SÓLO los lugares que tiene. Antes se pintaban Tienda y Bodega siempre, y al que no
+    // tenía se le ponía «falta», como si fuera un pendiente: en Yurécuaro eso marcaba 1,553 productos
+    // que están donde van. Un producto puede vivir en tienda, en bodega o en los dos.
+    const filas: FilaPapel[] = [];
+    for (const [papel, etiqueta] of [['exhibicion_tienda', 'Tienda'], ['surtido_fijo', 'Bodega'], ['reserva_preferida', 'Reserva']] as const) {
+      const asignaciones = de(papel);
+      if (asignaciones.length) filas.push({ papel, etiqueta, asignaciones });
+    }
     return filas;
+  }
+
+  /** `[UB.RF.36]` No tiene lugar en NINGÚN lado: eso sí es un pendiente, y es lo que cuenta «Por ubicar». */
+  sinNingunLugar(d: ProductLocationDetail): boolean {
+    return !this.filasDe(d).length;
   }
 
   /** Asignaciones cuya presentación ya no está en la escalera de Kepler: se ven y se pueden quitar. */
@@ -1193,18 +1230,83 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     }
   }
 
+  /**
+   * `[UB.RF.37]` **Lo que YA está en la ubicación abierta.** Escanear `TA011` te dejaba parado ahí listo
+   * para escanear productos, pero sin decir qué contenía — y el Mapa sí lo sabía, con la misma consulta.
+   * *Edgar, 2026-11-30: «cuando busco en asignación algún rack (TA011) no aparecen los productos que
+   * están en el mismo».* Quien abre una ubicación casi siempre quiere ver su contenido antes de tocarlo:
+   * para comprobar, para corregir, o para quitar algo que ya no está.
+   *
+   * Usa el filtro `?rack=` que ya existe (`[UB.RF.15]`) y afina al NIVEL exacto en el navegador, porque
+   * el servidor filtra por rack y aquí la ubicación es un nivel suyo. Tope corto: esto es un panel.
+   */
+  readonly enAqui = signal<ProductLocationRow[]>([]);
+  readonly cargandoAqui = signal(false);
+  private folioAqui = 0;
+
+  private cargarLoQueHayAqui(code: string): void {
+    const w = this.warehouseId();
+    const rack = rackOfLocationCode(code);
+    const folio = ++this.folioAqui;
+    this.enAqui.set([]);
+    if (!w || !rack) return;
+    this.cargandoAqui.set(true);
+    this.api.products(w, { q: '', filtro: 'todos', limit: 50, offset: 0, rack })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (l) => {
+          if (folio !== this.folioAqui) return;
+          this.cargandoAqui.set(false);
+          const arriba = code.toUpperCase();
+          this.enAqui.set(l.filas.filter((f) => (f.lugares ?? []).some((x) => x.code.toUpperCase() === arriba)));
+        },
+        // Sin esto la pantalla sigue sirviendo para escanear: el contenido es ayuda, no el trabajo.
+        error: () => { if (folio === this.folioAqui) this.cargandoAqui.set(false); },
+      });
+  }
+
+  /** `[UB.RF.37]` El lugar de ESTE producto en la ubicación abierta, para poder quitarlo desde acá. */
+  lugarAqui(r: ProductLocationRow): { id: string; code: string } | null {
+    const code = this.aqui()?.code?.toUpperCase();
+    const l = code ? (r.lugares ?? []).find((x) => x.code.toUpperCase() === code) : null;
+    return l ? { id: l.id, code: l.code } : null;
+  }
+
   private fijarAqui(u: WarehouseLocationRow): void {
     const p = papelParaUbicacion(u);
     if (!('papel' in p)) { this.aviso.set({ tono: 'mal', texto: p.motivo }); return; }
     if (this.modo() === 'producto') this.volverALista();
     this.aqui.set(u);
+    this.cargarLoQueHayAqui(u.code); // [UB.RF.37] lo que YA está ahí
     // [UB.RF.31] Leer otra etiqueta ya cambia de lugar solo (este mismo metodo), pero nadie lo sabia
     // y se buscaba el boton. Ahora se dice. *Edgar, 2026-11-30: «el boton de terminar puede ser opcional,
     // al leer otra etiqueta de rack se cambia automaticamente».*
     this.aviso.set({ tono: 'info', texto: `Aquí: ${u.code}. Escanea los productos que están ahí; otra etiqueta te cambia de lugar sola.` });
   }
 
+  /**
+   * `[UB.RF.37]` Quitar, desde la ubicación abierta, algo que ya no está ahí. Es el mismo endpoint que
+   * usa la ficha del producto (`removeAssignment`), no un camino de escritura nuevo: lo que cambia es
+   * que se puede hacer **donde se ve el error**, parado frente al anaquel, sin abrir otra pantalla.
+   */
+  async quitarDeAqui(r: ProductLocationRow, l: { id: string; code: string }): Promise<void> {
+    if (this.ocupado()) return;
+    this.ocupado.set(true);
+    try {
+      await firstValueFrom(this.api.removeAssignment(l.id));
+      this.enAqui.update((xs) => xs.filter((x) => x.product_id !== r.product_id));
+      this.aviso.set({ tono: 'ok', texto: `${r.nombre} se quitó de ${l.code}.` });
+      this.refresco$.next();
+    } catch (e) {
+      this.rechazo('quitar', e, { code: l.code });
+    } finally {
+      this.ocupado.set(false);
+      this.enfocar();
+    }
+  }
+
   soltarAqui(): void {
+    this.enAqui.set([]);
     this.aqui.set(null);
     this.hechos.set([]);
     this.enfocar();
