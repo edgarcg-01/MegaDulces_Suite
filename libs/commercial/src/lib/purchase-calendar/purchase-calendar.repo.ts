@@ -322,9 +322,10 @@ export async function leerPropuestas(
 
 /**
  * `[PQ.3.18]` La compra de 12 meses por proveedor (monto y OC vivas), en un SAVEPOINT: si falla, el peso se DECLARA
- * no medido (`embudo.measured: false`) y las propuestas se entregan igual, en el orden de Kepler.
+ * no medido (`embudo.measured: false`) y las propuestas se entregan igual, en el orden de Kepler. `[PQ.3.9]` La Revisión
+ * la usa para el MISMO 80 % (DC10).
  */
-async function leerCompraDoceMeses(
+export async function leerCompraDoceMeses(
   trx: Knex.Transaction, hoy: string, codes: readonly string[], alFallar: (e: unknown) => void,
 ): Promise<Map<string, CompraDoceMeses> | null> {
   if (!codes.length) return new Map();

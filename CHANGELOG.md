@@ -16,6 +16,24 @@
 - «Sale en varias transferencias» funciona igual que antes.
 - En partes, el diálogo se ensancha para que la cuenta de origen de cada parte se lea entera; con el dedo, sus campos miden 44 px. En el celular, el renglón del pago parte su texto (antes cortaba el nombre) y «Imprimir cheque» ya no se encima con «Autorizar».
 - Internal: migración `20261130113333` (una columna; se aplica antes de soltar). Ruta nueva `POST allocations/:id/preparar-en-partes`. Suite `test-newdb-pgp234-partes-con-cheque.js`.
+### Added — Compras › Proveedores › Revisión: a qué proveedor le debemos la revisión de negocio de este trimestre, y con qué números llegamos (PQ.3.9 C0–C3 · 2026-11-29 · en código, sin soltar)
+- Nueva pestaña «Revisión» en Compras › Proveedores (`/compras/revision`, entre Citas y Acuerdos). Arriba dice cuántas revisiones faltan del trimestre y cuándo cierra.
+- Cinco cifras filtran la lista: por programar, pasó sin minuta, agendadas, hechas y sin revisión periódica. La lista pone primero lo que falta y, dentro, lo que más pesa en la compra.
+- Quién lleva revisión: el 80 % de la compra de 12 meses, cada trimestre (la misma regla del embudo del Calendario); el resto, a pedido. El periodo es de calendario.
+- La gerencia de compras puede fijar por proveedor trimestral, semestral, anual o a pedido, con nota (con la llave del ciclo del Calendario).
+- «Agendar revisión» abre Citas con el proveedor y el tipo «Revisión de negocio» ya puestos.
+- La ficha del proveedor muestra:
+  - la compra mes a mes con impuestos, con desde cuándo hay historia de cada sucursal;
+  - sus reuniones y sus acuerdos abiertos y vencidos;
+  - el plazo pactado;
+  - la cartera en totales (el detalle por factura, sólo con la llave de Pagos);
+  - el cumplimiento de surtido con su fecha;
+  - los acuerdos MKTN001.
+- La tendencia anual y el tiempo de entrega se declaran no medibles, con su motivo. El lado de venta de la ficha (venta, margen, share, clientes) va aparte, en PQ.3.30.
+- Changed: Citas acepta `?agendar=&nombre=&tipo=` y abre el diálogo con eso puesto; Acuerdos acepta `?q=` en su buscador.
+- Quién entra: las llaves de Citas, sin llaves nuevas; nadie tiene que volver a entrar.
+- Internal: `SUPPLIER_BALANCE_PORT` en contracts y su binding en `apps/api/src/composition`, para que commercial no importe finance. `losPrimerosQueJuntan` sale del embudo para que Revisión use la misma regla.
+- Migración, a mano antes de soltar: `20261129193857` (la tabla de periodicidades; no mueve datos).
 ### Added — Cortes y arqueos › Facturas de contado: de cada factura, el ticket del que salió, el corte de su turno y si el dinero de ese corte llegó (CSU.32 · 2026-11-29)
 - Pestaña nueva junto a Cortes / Sucursales, con el mismo permiso. Arriba, cuántas facturas de contado hubo en el periodo, en cuántas el corte de su turno ya llegó al banco o a Caja General, cuántas esperan el depósito y cuántas tienen nota de crédito; cada número abre su lista. Debajo, las facturas por tipo de Kepler (TK Contado y Cont No Fiscal) con sus notas de crédito, y la lista, con la cuenta a la que Kepler depositó su corte.
 - Tocar una factura abre su rastro: la factura y sus notas, el ticket del que salió, el corte de su turno y los depósitos de ese corte con el renglón del banco o la entrada de Caja General de cada uno. Si el corte se depositó en varias cuentas, lo dice y no adivina en cuál quedó la factura: Kepler liga el depósito al corte, no a la factura.
