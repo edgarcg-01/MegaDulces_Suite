@@ -6,6 +6,8 @@
 
 export * from './ports/order-fulfillment.port';
 export * from './ports/customer-provisioning.port';
+// `[PQ.3.9]` La ficha de Revisión (commercial) pregunta el saldo del proveedor a Finanzas sin cruzar la frontera.
+export * from './ports/supplier-balance.port';
 export * from './ports/finance-notifier.port';
 export * from './ports/recon-notifier.port';
 export * from './ports/contpaqi-poliza-sink.port';
@@ -114,6 +116,8 @@ export * from './http/purchase-calendar.contract';
 export * from './http/supplier-meetings.contract';
 // `[PQ.3.10]` Compras › Proveedores › Acuerdos: áreas y estados (el canónico del contrato de tareas, ADR-128).
 export * from './http/supplier-agreements.contract';
+// `[PQ.3.9]` Compras › Proveedores › Revisión: la periodicidad de la revisión de negocio (periodos de calendario, DC47).
+export * from './http/supplier-reviews.contract';
 // [GX.9] Egresos: etiqueta/serie por familia contable (150 activo · 511 compras · 6xx gastos · 702-764 financieros e impuestos).
 // Dato chico (4 entradas): no pega al bundle inicial.
 export * from './http/expense-family.contract';
