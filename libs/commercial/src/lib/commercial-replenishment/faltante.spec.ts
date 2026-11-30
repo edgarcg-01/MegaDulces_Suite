@@ -48,6 +48,16 @@ describe('[PQ.44] la regla de reorden (D33)', () => {
     expect(CTL).toMatch(/transferPlan\(\{\s+warehouse_ids, supplier_id, brand_id, category_id, search,\s+coverage_days/);
   });
 
+  it('⛔ [PQ.172] el sobrestock recibe la selección del Pedido y la filtra por el alcance (whIds)', () => {
+    const CTL = readFileSync(join(__dirname, 'commercial-replenishment.controller.ts'), 'utf8');
+    expect(CTL).toContain('this.svc.overstockList({ warehouse_id, warehouse_ids, supplier_id');
+    const ov = SVC.slice(SVC.indexOf('async overstockList('));
+    expect(ov).toContain('const whIds = await this.whIds(q);');
+    expect(ov).toContain('filters.push(`ov.wh IN (${whIds.map((_, i) => `:zw${i}`).join(\',\')})`);');
+    // La interfaz lo declara: sin el campo, TS no deja pasarlo y `whIds` nunca lo vería.
+    expect(SVC).toMatch(/export interface OverstockQuery \{\s+warehouse_id\?: string;\s+warehouse_ids\?: string;/);
+  });
+
   it('⛔ [PQ.169] D49: Pedido pide lo que dice la cobertura — el cumplimiento del proveedor no multiplica', () => {
     // La cantidad cruda termina en la resta del tránsito, sin ningún factor detrás.
     expect(SVC).toContain(`- (\${transitoDescontado('sum(b.transit_eff_cajas)', 'sum(b.transit_cajas)')}))::numeric, 1)\`;`);

@@ -2948,6 +2948,11 @@ sucursal se ven como «manda N a …»; para editarlos se usa el botón, porque 
 está en la tabla.
 
 **Pendiente, mismo defecto:** el KPI «Sobrestock» todavía se pide para toda la red. No se tocó.
+→ Resuelto el mismo día en `[PQ.172]` (Edgar: *«sí, arregla de una vez»*): `GET /overstock` acepta
+`warehouse_ids` (el filtro por sucursal ya existía y pasa por el alcance, `whIds`), la pantalla manda la
+misma selección y el KPI dice «inmovilizado en tus sucursales» o «en toda la red». Medido en prod (sólo
+lectura) con Morelia Madero + Morelia Abastos: los renglones de sobrestock pasan de 4,161 (toda la red)
+a 879, los de esas dos sucursales. El sobrestock no tiene «la que manda»: es de cada sucursal.
 
 ---
 
@@ -2955,6 +2960,7 @@ está en la tabla.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-11-30 | **§21.3 `[PQ.172]` 🧪**: «Sobrestock» también se pide con la selección de sucursales del pedido. Con Morelia Madero + Morelia Abastos, de 4,161 renglones (toda la red) a 879 | sesión Claude + PM |
 | 2026-11-30 | **§21.3 `[PQ.171]` 🧪**: los traspasos se piden con la misma selección de sucursales que el pedido (la que recibe o la que manda). Con Morelia Madero + Morelia Abastos, los traspasos detrás de «Ver N más» pasan de 3,380 a 0 | sesión Claude + PM |
 | 2026-11-27 | **§21 «pongo 30 días y sugiere para 45»**: el comprador tenía razón, el motor pedía ~49 días (temporada de la red × surtido) y el tope lo dejaba en 45. **`[PQ.169]` 🧪** (D49): el surtido ya no multiplica, ni en Pedido ni en «Ver pedido» del proveedor; $25.23 M → $24.96 M, control $0. **`[PQ.170]` ✅ C0**: la temporada por sucursal (opción a) pierde contra la de hoy y contra no tener factor; D50 vuelve a Edgar | sesión Claude + PM |
 | 2026-11-25 | **§19.15 `[PQ.95]` tramo 1**: la etiqueta del freno en Pedido (fin de pico por sucursal y temporada confirmada) y el filtro «Con freno» con su conteo por etiqueta; consulta real contra prod sin mover ningún número. Nacen `[PQ.95.2]` (el freno de temporada en el número, antes del 24-dic), `[PQ.95.3]` (motivo obligatorio) y `[PQ.95.4]` (la mesa de Autoabasto, dentro del rediseño del PM) | sesión Claude + Francisco |

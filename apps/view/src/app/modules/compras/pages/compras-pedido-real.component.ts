@@ -5143,7 +5143,8 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
         .pipe(catchError(() => of(null as PurchaseSuggestionResponse | null))),
       tr: this.api.transferSuggestion({ warehouse_id: wh, warehouse_ids: sel, supplier_id: sup, brand_id: brand, category_id: cat, search: s, coverage_days: this.coverage, pageSize, product_ids })
         .pipe(catchError(() => of(null as TransferSuggestionResponse | null))),
-      ov: this.api.overstock({ warehouse_id: wh, supplier_id: sup, brand_id: brand, category_id: cat, search: s, over_days: 90, pageSize, product_ids })
+      // `[PQ.172]` El sobrestock, también de las sucursales elegidas (antes, toda la red).
+      ov: this.api.overstock({ warehouse_id: wh, warehouse_ids: sel, supplier_id: sup, brand_id: brand, category_id: cat, search: s, over_days: 90, pageSize, product_ids })
         .pipe(catchError(() => of(null as OverstockResponse | null))),
     });
   }
@@ -5169,7 +5170,8 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       // renglones: medido el 2026-11-05, $3.5 M de $5.0 M en traspasos y $9.5 M de $13.2 M en sobrestock.
       // [PQ.171] Del mismo alcance que «A comprar». No sólo sale del CEDIS: Padre Hidalgo, Canindo y Morelia Abastos también mandan.
       this.kpiDeLista('A traspasar', this.trTotal(), (this.wbWarehouses.length ? 'que reciben o mandan tus sucursales' : 'en toda la red') + ' · con impuestos'),
-      this.kpiDeLista('Sobrestock', this.ovTotal(), 'inmovilizado · con impuestos', 'warn'),
+      // [PQ.172] Del mismo alcance: antes sumaba el inmovilizado de toda la red aunque eligieras sucursales.
+      this.kpiDeLista('Sobrestock', this.ovTotal(), 'inmovilizado ' + (this.wbWarehouses.length ? 'en tus sucursales' : 'en toda la red') + ' · con impuestos', 'warn'),
       // [PQ.74] «SKUs» salió: el paginador dice cuántos productos hay.
       // `[PQ.38]` Los dos operandos de «Días de existencia», a la vista y con los mismos filtros que
       // la tabla: la venta va A PRECIO (suma de «Valor venta»), la existencia AL COSTO (suma de

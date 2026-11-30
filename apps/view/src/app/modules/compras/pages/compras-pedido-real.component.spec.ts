@@ -1651,6 +1651,22 @@ describe('[PQ.76] las tres listas: por producto de la página, y los KPIs con el
     expect(c.pedidoKpi().find((x) => x.label === 'A traspasar')?.sub).toContain('tus sucursales');
   });
 
+  it('⛔ [PQ.172] el sobrestock también se pide con la selección de sucursales del pedido', () => {
+    const ov: Array<Record<string, unknown>> = [];
+    const f = montar({ ...VACIO, rows: [] }, undefined, 'u1', { overstock: (q: Record<string, unknown>) => { ov.push(q); return of({ rows: [], total_valor: 0 }); } });
+    const c = f.componentInstance;
+    // Control: sin selección, la red entera (y el rótulo lo dice). Se limpia a mano: la selección se recuerda entre montajes.
+    c.wbWarehouses = [];
+    c.loadWorkbook();
+    expect(ov[ov.length - 1]['warehouse_ids']).toBeUndefined();
+    expect(c.pedidoKpi().find((x) => x.label === 'Sobrestock')?.sub).toContain('en toda la red');
+    // Antes: el comprador elegía sus sucursales y el sobrestock seguía sumando la red entera.
+    c.wbWarehouses = ['w-07', 'w-08'];
+    c.loadWorkbook();
+    expect(ov[ov.length - 1]['warehouse_ids']).toEqual(['w-07', 'w-08']);
+    expect(c.pedidoKpi().find((x) => x.label === 'Sobrestock')?.sub).toContain('en tus sucursales');
+  });
+
   it('⛔ «A traspasar» y «Sobrestock» son el total del servidor, no la suma de lo que viajó', () => {
     const c = montar(VACIO, undefined, 'u1', {
       transferSuggestion: () => of({ rows: [tr('p1', 1)], total_valor: 5049069 }),

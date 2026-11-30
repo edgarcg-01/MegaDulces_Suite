@@ -100,7 +100,7 @@ export class CommercialReplenishmentController {
 
   @Get('overstock')
   @RequirePermissions(Permission.COMPRAS_PEDIDO_VER)
-  @ApiOperation({ summary: 'RA-PRO.19 — sobrestock (capital inmovilizado) por almacén, topología-aware (CEDIS vs demanda de red). excedente = max(0, stock − demanda_efectiva × over_days), valuado en cajas al costo real. Filtros: warehouse_id, supplier_id, category_id, search, over_days(=90).' })
+  @ApiOperation({ summary: 'RA-PRO.19 — sobrestock (capital inmovilizado) por almacén, topología-aware (CEDIS vs demanda de red). excedente = max(0, stock − demanda_efectiva × over_days), valuado en cajas al costo real. Filtros: warehouse_id, warehouse_ids (CSV, la selección del Pedido), supplier_id, category_id, search, over_days(=90).' })
   overstock(
     @Query('warehouse_id') warehouse_id?: string,
     @Query('supplier_id') supplier_id?: string,
@@ -111,8 +111,9 @@ export class CommercialReplenishmentController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('product_ids') product_ids?: string,
+    @Query('warehouse_ids') warehouse_ids?: string,
   ) {
-    return this.svc.overstockList({ warehouse_id, supplier_id, brand_id, category_id, search, over_days: over_days ? Number(over_days) : undefined, page: page ? Number(page) : undefined, pageSize: pageSize ? Number(pageSize) : undefined, product_ids });
+    return this.svc.overstockList({ warehouse_id, warehouse_ids, supplier_id, brand_id, category_id, search, over_days: over_days ? Number(over_days) : undefined, page: page ? Number(page) : undefined, pageSize: pageSize ? Number(pageSize) : undefined, product_ids });
   }
 
   @Get('workbook')

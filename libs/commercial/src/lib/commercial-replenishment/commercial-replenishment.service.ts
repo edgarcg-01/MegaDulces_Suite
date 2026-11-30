@@ -343,6 +343,8 @@ export interface TransferSuggestionQuery {
 // RA-PRO.19 — Sobrestock (capital inmovilizado), topología-aware (el CEDIS se mide vs demanda de red).
 export interface OverstockQuery {
   warehouse_id?: string;
+  /** `[PQ.172]` CSV: la misma selección de sucursales del Pedido (antes el sobrestock era de toda la red). */
+  warehouse_ids?: string;
   supplier_id?: string;
   brand_id?: string;
   category_id?: string;

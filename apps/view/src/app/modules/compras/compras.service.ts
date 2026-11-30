@@ -184,6 +184,8 @@ export interface OverstockQuery {
   warehouse_id?: string; supplier_id?: string; brand_id?: string; category_id?: string; search?: string; over_days?: number; page?: number; pageSize?: number;
   /** `[PQ.76]` Sólo los renglones de estos productos; los totales siguen siendo del filtro completo. */
   product_ids?: string[];
+  /** `[PQ.172]` La misma selección de sucursales del Pedido. */
+  warehouse_ids?: string[];
 }
 
 // RA-PRO.32 — réplica del workbook del comprador (una fila por SKU, columnas por PUNTO DE COMPRA
@@ -1598,6 +1600,7 @@ export class ComprasService {
     if (q.pageSize) p.set('pageSize', String(q.pageSize));
     if (q.brand_id) p.set('brand_id', q.brand_id);
     if (q.product_ids?.length) p.set('product_ids', q.product_ids.join(','));
+    if (q.warehouse_ids?.length) p.set('warehouse_ids', q.warehouse_ids.join(','));
     const qs = p.toString();
     return this.http.get<OverstockResponse>(`${this.base}/overstock${qs ? '?' + qs : ''}`);
   }
