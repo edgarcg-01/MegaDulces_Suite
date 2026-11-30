@@ -584,6 +584,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
       },
       {
+        // [CSU.32] Facturas de contado por tipo y el rastro de una factura hasta el banco. Mismo permiso que Cortes.
+        path: 'cortes-sucursales/facturas',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-facturas-contado.component').then(m => m.FinanzasFacturasContadoComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
+      },
+      {
         path: 'egresos/detalle',
         loadComponent: () => import('./modules/comercial/pages/comercial-egreso-detalle.component').then(m => m.ComercialEgresoDetalleComponent),
         canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER)]

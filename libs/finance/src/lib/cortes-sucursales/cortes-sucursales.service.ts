@@ -379,7 +379,7 @@ export class CortesSucursalesService {
       ? await this.tk.run(tenantId, async (trx) => (await trx.raw(SQL_FACTURAS_CONTADO, parametrosFacturas(periodo.from, periodo.to, sucs))).rows as FacturaCruda[])
       : [];
     const resp = armarFacturas(crudas.map(facturaDeContado), cortes.cortes, {
-      periodo, alcance, sucursal, corte, rango, llegada_medida: cortes.llegada !== null,
+      periodo, alcance, sucursal, corte, rango, llegada_medida: cortes.llegada !== null, plazo_cobro_dias: cortes.plazo_cobro_dias,
     });
     this.logger.debug(`[CSU.30] facturas ${periodo.from}..${periodo.to}: ${resp.facturas.length} en ${Date.now() - t0} ms (más los cortes)`);
     return resp;
