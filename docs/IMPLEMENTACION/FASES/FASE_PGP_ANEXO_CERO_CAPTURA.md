@@ -12,7 +12,7 @@ MÉTRICA:  documentos de pago a proveedores de mercancía (C…) en Kepler escri
 CAPA TOPE: C3
 ÁREA:      Finanzas (Tesorería)
 DUEÑO:     <por asignar — lo firma Edgar>
-ESTADO:    🔨 D1–D7 firmadas por Edgar el 2026-11-17; frente 1 (`[PGP.130]`) en curso
+ESTADO:    🔨 D1–D7 firmadas por Edgar el 2026-11-17; frente 1 (`[PGP.130]`) en curso · estado medido al 2026-11-29 en §4d
 ```
 
 Medido en `pg-prod` (`system_identifier 7688376744939610156`, sólo lectura) sobre `kepler_ods.kdm1` (`X-D-25/26/60`,
@@ -259,6 +259,80 @@ del 13-nov, aplicar $346,929.24 a la `0010007` y el resto a las facturas del pag
 
 ---
 
+### 4d. Estado medido al 2026-11-29: el plan contra el tracker y contra prod
+
+> Lo pidió Francisco el 2026-11-29 («revisa el plan C vs lo que actualizó el PM»). El PM movió el plan desde el
+> tracker —`[PGP.232]` ✅ (el comprobante escribe en Kepler y el banco re-afirma, D1), `[PGP.192]` ❌, y `[PGP.232]` /
+> `[PGP.233]` nuevos en el Calendario—, y este anexo seguía en el 18-nov. Todo lo de abajo es de sólo lectura en
+> `pg-prod` (`system_identifier 7688376744939610156`) y en `git` contra `fec20d4b0`, lo que sirve `/api/health`.
+
+**La métrica, otra vez** (30-oct → 28-nov, 9 servidores; universo: `kdm1` `X-D-25/26/60` de acreedor `C…`, sin
+cancelados; «lo escribió la Suite» = el evento `escrito_en_kepler` de `finance.payment_allocation_history` casado por
+sucursal + prefijo + folio; el medio, el `tipo_cuenta` de `analytics.kepler_bank_movements` por la pierna del
+documento):
+
+| Medio | Documentos | Los escribió la Suite | Dinero | Lo escribió la Suite |
+|---|---:|---:|---:|---:|
+| Transferencia (`X-D-26` por banco) | 223 | **120 (53.8 %)** | $40.9 M | $20.7 M (50.7 %) |
+| Cheque (`X-D-25`) | 19 | 6 | $3.4 M | $1.0 M |
+| Anticipo (`X-D-60`, banco y caja) | 9 | 0 | $0.4 M | — |
+| **Caja** (`X-D-26`, efectivo de la sucursal) | **229** | **0** | $5.3 M | — |
+| Cuenta puente | 3 | 0 | $0.7 M | — |
+| **Total** | **483** | **126 (26.1 %)** | **$50.7 M** | **$21.8 M (42.9 %)** |
+
+- **Antes: 3 de 477 (0.6 %).** La semana del 23-nov la Suite escribió **88 de 138** documentos (64 %, contando la
+  caja en el denominador; sólo transferencias es más). ⭐ **La meta de la fase —60 % de las transferencias al
+  15-dic— va en camino.**
+- **Control del instrumento:** sobre la ventana del anexo (17-oct → 16-nov) da **16 de 514**: **3** escritos antes del
+  18-nov, que son los 3 de 477 del plan, y 13 escritos después para pagos fechados en esa ventana (el documento lleva
+  la fecha del pago, no la de la escritura). El universo creció de 477 a 514 con lo que el ODS trajo después.
+
+**Frente por frente** (el estado de §4 era el del 18-nov):
+
+| Frente | Item | En §4 | Hoy en el tracker | Hoy en prod |
+|---|---|---|---|---|
+| 0 | `[PGP.149]` | 🔨 | ✅ 19-nov | ✅ |
+| 1 | `[PGP.130]` + `[PGP.232]` | 🔨 | 130 sigue 🔨; 232 ✅ 27-nov | **los dos en prod** (`4578914ad` y `94d93f6f7` ⊂ `fec20d4b0`): 120 de 223 transferencias |
+| 2 | `[PGP.131]` | espera D4 | ✅ 20-nov | 01–08: 61 de 298 `X-D-26` (la caja va en el denominador) |
+| 3 | `[PGP.132]` | prioridad 2 | 🧪 | **en prod** (`e5086b274`): `ligado_a_kepler` y `pagado_en_kepler` corren con cada aviso |
+| 4 | `[PGP.133]` → anexo CH, `[PGP.171]` | ⬜ | ✅ 26-nov | 6 de 19 cheques (empezó el 26-nov) |
+| 5 | `[PGP.134]` (D6) | ⬜ | ⬜; `[PGP.232]` ya marca `sin_autorizar` en el comprobante y `[PGP.192]` quedó ❌ | ver H1 |
+| 6 | `[PGP.135]` efectivo | ⬜ | ⬜ | **229 de caja, ninguno**: ver H2 |
+| 7 | `[PGP.136]` anticipos | ⬜ | ⬜ | 0 de 9 |
+| 8 | `[PGP.112]` póliza | ya existe | — | NO MEDIDO hoy |
+| 9 | `[PGP.137]` dispersión | ⬜ | ⬜ | — |
+| 10 | `[PGP.139]` · `[PGP.140]` | 🧪 · ⬜ | 🧪 · ⬜ | 139 **en prod** (`5206ef744`) |
+| 11 | `[PGP.146]` | 🔨 | ✅ 19-nov | ✅ |
+| 12 | `[PGP.147]` · `[PGP.148]` | 🔨 | ✅ 19-nov | ✅ |
+| — | `[PGP.184]` (§4b) | — | ✅ 20-nov | ✅ |
+| — | `[PGP.232]` cobertura · `[PGP.233]` | — | 🧪 «sin enviar» | **en prod** (`a06831772` ⊂ `fec20d4b0`) |
+
+**Hallazgos, para el PM:**
+
+- **H1 — D6 descansa en un paso que nadie usa.** De **333** pagos ejecutados desde el 30-oct, **2** se autorizaron en la
+  Suite, con la misma regla que usa el código (`authorized_at` o el día liberado); los **42 días** del periodo siguen
+  en `draft`. «Registrarlo y marcarlo pagado sin autorizar» marcaría el 99 %, y una marca que cubre todo no avisa
+  nada (`[PGP.192]` ya lo había medido: 207 de 207). Decide el PM: o la autorización en la Suite se vuelve el paso
+  real (y antes se mide por qué no se usa), o D6 se reescribe.
+- **H2 — Lo que falta es el efectivo, no la transferencia.** La caja son **232 de 483 documentos (48 %)** y la Suite
+  no escribe ninguno: es el frente 6, que espera a LE. La métrica sobre todos los `C…` no puede pasar de ~52 % sin
+  él; la meta, que es sobre transferencias, sí. ⭐ Recomendación: publicar la métrica partida por medio, como en la
+  tabla de arriba.
+- **H3 — Desde el 26-nov no entra nada.** La última carga del banco es del 26-nov a las 09:39 y el último comprobante,
+  del mismo día; desde entonces la Suite no escribió ningún documento, y no tenía qué: Kepler tiene 1 pago `C…` el
+  27-nov y ninguno el 28. D5 (a) pide la carga **diaria**. **NO MEDIDO:** si lo programado para el 27-nov salió del
+  banco: sin la descarga, nadie lo puede decir.
+- **H4 — El tracker no cerró lo que ya está en prod.** `[PGP.130]` (🔨), `[PGP.132]`, `[PGP.139]` y `[PGP.141]` (🧪)
+  están en prod desde el 17-nov; `[PGP.232]` (cobertura) y `[PGP.233]` dicen «sin enviar» y prod los sirve. Por el
+  método, 🧪 no es cerrar.
+- **H5 — Dos números repetidos.** `[PGP.232]` está dos veces (el escritor por comprobante, ✅, y la cobertura del
+  programa, 🧪) y `[PGP.147]` también (el pago que lleva de más, ✅, y «tres facturas de sucursal anteriores al
+  corte», 🧪). Conviene renumerar el que entró después antes de que alguien cite el número.
+- **H6 — D4 tiene fecha.** El permiso de la póliza de enero (`kdc22701`, §6) tiene que estar antes del **31-dic**:
+  quedan 32 días y lo concede quien administra Kepler.
+- **H7 — El anexo no tiene dueño** («por asignar»). Desde el 27-nov, la fase 🔨 sin dueño ni cierre comprometido cae a
+  ⏸️ (caducidad). **NO MEDIDO** en el Tablero PM: esta sesión no tiene permiso de leer el proyecto.
+
 ## 5. Qué NO incluye
 
 - **Pagos a acreedores de gasto (`G…`), 1,999 documentos.** Son otros procesos y tienen dueño: cargos del banco
@@ -341,3 +415,7 @@ del 13-nov, aplicar $346,929.24 a la `0010007` y el resto a las facturas del pag
   moverlo (27 de 55 reprogramaciones iban a hoy o antes, sin decir nada). «Desde que se armó» cuenta desde el pago
   original. Prueba con base real 25/25 y 6 mutaciones en rojo; incluye los casos 5–7 de `[PGP.148]`, que en el CI de
   `main` nunca corrieron porque el caso 4 abortaba la transacción por `ck_pai_discount_consistency`.
+- **2026-11-29** — Estado medido contra el tracker y contra prod (§4d), pedido de Francisco: la Suite escribe
+  **120 de 223 transferencias (53.8 %)** y 126 de 483 documentos `C…` en 30 días, contra 3 de 477; lo que falta es la
+  caja (229 documentos, ninguno; frente 6). Siete hallazgos para el PM (H1–H7): D6 descansa en una autorización que
+  no se usa (2 de 333), la carga del banco se detuvo el 26-nov, y el tracker no cerró lo que prod ya sirve.
