@@ -1687,9 +1687,11 @@ export class WeeklyAnalyticsService {
     const linea = String(q.supplier_code || '').trim();
     const texto = String(q.q || '').trim();
     const filtros: string[] = [];
-    // `string[]`, no `unknown[]`: los bindings de knex son tipados y un `unknown[]` no
-    // encaja en `RawBinding`. Todos estos filtros son texto, así que no cuesta nada.
-    const fBind: string[] = [];
+    // `(string | string[])[]`, no `unknown[]`: los bindings de knex son tipados y un `unknown[]` no
+    // encaja en `RawBinding`. Casi todos estos filtros son texto; el del código de barras entra
+    // como ARREGLO desde `[BU.4.3]` (se buscan todas las formas equivalentes del mismo número, con
+    // y sin ceros a la izquierda), y `?::text[]` lo recibe tal cual.
+    const fBind: (string | string[])[] = [];
     if (tipo) { filtros.push(`AND tx.tipo_code = ?`); fBind.push(tipo); }
     if (grupo) { filtros.push(`AND tx.grupo_code = ?`); fBind.push(grupo); }
     if (linea === SIN_LINEA) filtros.push(`AND pr.supplier_id IS NULL`);

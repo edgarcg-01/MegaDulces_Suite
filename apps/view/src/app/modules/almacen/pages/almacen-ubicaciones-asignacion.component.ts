@@ -564,6 +564,12 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
   private folioAlmacen = 0;
   /** El producto se abrió empujando una entrada al historial: «atrás» del celular regresa a la lista. */
   private productoEnHistorial = false;
+  /**
+   * `[UB.RF.30]` La ubicación que pidió la URL (`?aqui=TA011`) y todavía no se pudo fijar, porque el
+   * catálogo del almacén llega después. Se guarda y se aplica cuando llega; si no, el mapa mandaría
+   * a «no existe» una ubicación que sí existe, sólo porque el mapa local estaba vacío.
+   */
+  private aquiPedido: string | null = null;
 
   private readonly vista = toSignal(this.route.queryParamMap.pipe(map((m) => m.get('vista'))), { initialValue: null });
   readonly puedeGestionar = computed(() => this.perms.isAdmin() || !!this.auth.user()?.permissions?.[Permission.ALMACEN_UBICACIONES_GESTIONAR]);
@@ -674,6 +680,14 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
         if (rack) this.filtro.set('con_ubicacion');
         if (this.warehouseId()) this.cargarLista();
       }
+      // [UB.RF.30] `?aqui=TA011`: se llega del mapa YA PARADO en esa ubicación, y todo lo que se
+      // escanee va ahí. Es el mismo camino que escanear su cartel, así que hereda sus avisos: si no
+      // existe ofrece crearla, y si no recibe productos (recepción, merma) lo dice en vez de callar.
+      const aqui = m.get('aqui');
+      if (aqui && aqui.toUpperCase() !== this.aqui()?.code) {
+        this.aquiPedido = aqui.toUpperCase();
+        this.aplicarAquiPedido();
+      }
     });
     this.cargarAlmacenes();
   }
@@ -694,7 +708,7 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
         // [UB.RF.7] el almacén que eligió en Mapa o Contenido, si está en su alcance.
         const id = elegirAlmacen(d.alcance.almacenes, d.warehouse.id) ?? d.warehouse.id;
         this.warehouseId.set(id);
-        if (id === d.warehouse.id) this.ubicaciones = new Map(d.ubicaciones.map((u) => [u.code, u]));
+        if (id === d.warehouse.id) { this.ubicaciones = new Map(d.ubicaciones.map((u) => [u.code, u])); this.aplicarAquiPedido(); }
         else this.cargarUbicaciones(id);
         this.cargarLista();
         this.enfocar();
@@ -706,9 +720,24 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
   private cargarUbicaciones(id: string): void {
     const folio = this.folioAlmacen;
     this.api.list(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (r) => { if (folio === this.folioAlmacen) this.ubicaciones = new Map(r.ubicaciones.map((u) => [u.code, u])); },
+      next: (r) => {
+        if (folio !== this.folioAlmacen) return;
+        this.ubicaciones = new Map(r.ubicaciones.map((u) => [u.code, u]));
+        this.aplicarAquiPedido();
+      },
       error: () => undefined, // sin el mapa, «no existe» lo dice el servidor al asignar
     });
+  }
+
+  /**
+   * `[UB.RF.30]` Fija la ubicación que pidió la URL, en cuanto hay catálogo con el que resolverla.
+   * Se consume una sola vez: si después la persona toca «Terminar aquí», no se le vuelve a imponer.
+   */
+  private aplicarAquiPedido(): void {
+    const code = this.aquiPedido;
+    if (!code || !this.warehouseId() || !this.ubicaciones.size) return;
+    this.aquiPedido = null;
+    void this.leerUbicacion(code);
   }
 
   pickAlmacen(id: string): void {
@@ -730,7 +759,7 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     if (!w) return;
     const folio = ++this.folioLista;
     this.err.set(null);
-    this.api.products(w, { q: this.q(), filtro: this.filtro(), orden: 'venta', limit: PAGINA, offset: 0 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.products(w, { q: this.q(), filtro: this.filtro(), orden: 'venta', limit: PAGINA, offset: 0, rack: this.rack() ?? undefined }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (l) => {
         if (folio !== this.folioLista) return;
         this.lista.set(l);
@@ -747,7 +776,7 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     if (!w || this.cargandoMas()) return;
     const folio = this.folioLista;
     this.cargandoMas.set(true);
-    this.api.products(w, { q: this.q(), filtro: this.filtro(), orden: 'venta', limit: PAGINA, offset: this.filas().length }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.products(w, { q: this.q(), filtro: this.filtro(), orden: 'venta', limit: PAGINA, offset: this.filas().length, rack: this.rack() ?? undefined }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (l) => {
         this.cargandoMas.set(false);
         if (folio !== this.folioLista) return;

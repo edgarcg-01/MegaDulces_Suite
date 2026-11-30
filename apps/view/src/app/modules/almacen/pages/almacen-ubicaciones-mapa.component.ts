@@ -38,6 +38,8 @@ import {
   type LocationKind,
   type LocationZone,
   type RackFace,
+  type ProductLocationRow,
+  type ProductLocationsList,
   type WarehouseFixture,
   type WarehouseLocationRow,
   type WarehouseLocationsResponse,
@@ -540,13 +542,50 @@ export function nombresDeCarasSinLugar(
                             <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" [attr.aria-label]="'Imprimir ' + (formatoCartel() === 'etiqueta' ? 'la etiqueta' : 'el cartel') + ' de ' + n.code" (click)="verCarteles({ code: n.code })"><span class="p-button-icon pi pi-print" aria-hidden="true"></span></button>
                           }
                           @if (n.motivo_estado) { <span class="ub-sub">{{ n.motivo_estado }}</span> }
+                          @if (puedeGestionar() && n.estado === 'activa') {
+                            <button pButton type="button" class="p-button-sm p-button-text" [attr.aria-label]="'Ubicar productos en ' + n.code" (click)="ubicarAqui(n.code)"><span class="p-button-label">Ubicar aquí</span></button>
+                          }
                         </li>
                       }
                     </ul>
+
+                    <!--
+                      [UB.RF.30] Los productos que YA están en este rack, acá mismo. Antes el mapa
+                      publicaba «N productos» por nivel y no había forma de ver CUÁLES: el número
+                      denunciaba y no llevaba a ningún lado. Edgar, 2026-11-30: «necesito que los
+                      productos se puedan visualizar… al seleccionar los racks y dar clic».
+                    -->
+                    <div class="ub-rackprod">
+                      @if (cargandoProd()) {
+                        <p class="ub-sub" aria-live="polite">Leyendo los productos de {{ s.pasillo }}{{ dos(s.celda.rack) }}…</p>
+                      } @else if (errProd(); as e) {
+                        <p class="ub-sub ub-bad" role="alert">{{ e }}</p>
+                      } @else if (prodRack(); as pr) {
+                        @if (pr.filas.length) {
+                          <h4 class="ub-rackprod-h">{{ pr.total }} {{ pr.total === 1 ? 'producto' : 'productos' }} en este rack</h4>
+                          <ul class="ub-rackprod-l">
+                            @for (p of pr.filas; track p.product_id) {
+                              <li>
+                                <button type="button" class="ub-rackprod-i" (click)="verProducto(p.product_id)">
+                                  <span class="ub-rackprod-n">{{ p.nombre + ' ' }}</span>
+                                  <span class="ub-sub mono">{{ p.sku + ' ' }}</span>
+                                  <span class="ub-sub">{{ dondeEnElRack(p) }}</span>
+                                </button>
+                              </li>
+                            }
+                          </ul>
+                          @if (pr.filas.length < pr.total) {
+                            <button pButton type="button" class="p-button-sm p-button-text" (click)="verAsignacion()"><span class="p-button-label">Ver los {{ pr.total }} en Asignación</span></button>
+                          }
+                        } @else {
+                          <p class="ub-sub">Este rack todavía no tiene productos ubicados.</p>
+                        }
+                      }
+                    </div>
+
                     <div class="ub-acts ub-acts-start">
-                      <!-- [UB.RF.17] Q.4: el numero del mapa lleva a donde se arregla. El boton NO dice
-                           "ver sus N productos" porque Asignacion todavia no se puede filtrar por rack:
-                           [UB.RF.15] trae ese filtro y no esta en el repo. Prometerlo seria un rotulo falso. -->
+                      <!-- [UB.RF.17] Q.4: el número del mapa lleva a donde se arregla — y desde
+                           [UB.RF.30] el filtro por rack está en el repo, así que ya se puede prometer. -->
                       <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verAsignacion()"><span class="p-button-icon pi pi-sitemap" aria-hidden="true"></span><span class="p-button-label">Asignar productos</span></button>
                       <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" (click)="verCarteles({ pasillo: s.pasillo, rack: s.celda.rack })"><span class="p-button-icon pi pi-print" aria-hidden="true"></span><span class="p-button-label">Imprimir {{ formatoCartel() === 'etiqueta' ? 'las etiquetas' : 'los carteles' }}</span></button>
                     </div>
@@ -713,6 +752,15 @@ export function nombresDeCarasSinLugar(
     .ub-step h3 { font-size:var(--fs-sm); font-weight:700; margin:0; }
     .ub-levels { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:.4rem; }
     .ub-level { display:grid; grid-template-columns:auto 1fr auto auto; gap:.15rem .6rem; align-items:center; padding:.45rem .6rem; border:1px solid var(--border-color); border-radius:var(--r-sm); }
+    /* [UB.RF.30] Los productos del rack. Se agrupan con espacio y un filete, sin caja nueva. */
+    .ub-rackprod { margin:.6rem 0 0; padding:.5rem 0 0; border-top:1px solid var(--border-color); }
+    .ub-rackprod-h { margin:0 0 .35rem; font-size:var(--fs-sm); font-weight:700; }
+    .ub-rackprod-l { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:.15rem; }
+    .ub-rackprod-i { display:flex; flex-wrap:wrap; align-items:baseline; gap:.1rem .5rem; width:100%; min-height:2.25rem;
+      text-align:left; padding:.3rem .4rem; background:none; border:0; border-radius:var(--r-sm); color:var(--text-main); font:inherit; cursor:pointer; }
+    .ub-rackprod-i:hover { background:var(--hover-bg); }
+    .ub-rackprod-i:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }
+    .ub-rackprod-n { font-weight:600; overflow-wrap:anywhere; }
     .ub-level .ub-sub { grid-column:1 / -1; }
     .ub-code { font-size:var(--fs-lg); font-weight:600; }
     .ub-level-txt { font-size:var(--fs-xs); color:var(--text-muted); min-width:0; }
@@ -844,6 +892,11 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly warehouseId = signal<string | null>(null);
   readonly zona = signal<LocationZone>('B');
   readonly sel = signal<{ pasillo: string; celda: Celda } | null>(null);
+  /** `[UB.RF.30]` Los productos del rack seleccionado: se piden al seleccionarlo, no al cargar el mapa. */
+  readonly prodRack = signal<ProductLocationsList | null>(null);
+  readonly cargandoProd = signal(false);
+  readonly errProd = signal<string | null>(null);
+  private folioProd = 0;
   readonly selKey = computed(() => {
     const s = this.sel();
     return s ? s.pasillo + s.celda.rack : null;
@@ -1291,6 +1344,13 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    * entre al repo, esto vuelve a llevar el rack y el botón puede decir «ver sus N productos».
    */
   verAsignacion(): void {
+    // [UB.RF.30] Con un rack seleccionado se llega a Asignación FILTRADA por él. Antes se navegaba
+    // pelado: el número del mapa denunciaba y la lista que abría no tenía nada que ver con el rack.
+    const s = this.sel();
+    if (s) {
+      void this.router.navigate(['/almacen/ubicaciones/asignacion'], { queryParams: { rack: this.zona() + s.pasillo + this.dos(s.celda.rack) } });
+      return;
+    }
     void this.router.navigate(['/almacen/ubicaciones/asignacion']);
   }
 
@@ -1313,7 +1373,53 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
 
   pickRack(pasillo: string, celda: Celda, fi: number, ci: number): void {
     this.foco.set({ fi, ci });
-    this.sel.set(this.selKey() === pasillo + celda.rack ? null : { pasillo, celda });
+    const cierra = this.selKey() === pasillo + celda.rack;
+    this.sel.set(cierra ? null : { pasillo, celda });
+    if (cierra) { this.prodRack.set(null); this.errProd.set(null); return; }
+    this.cargarProductosDelRack(pasillo, celda.rack);
+  }
+
+  /**
+   * `[UB.RF.30]` Los productos que ya tienen lugar en este rack. Usa el filtro `?rack=` que el
+   * servidor acepta desde `[UB.RF.15]`; se pide un tope corto porque esto es un panel, no la lista
+   * de trabajo, y si hay más se dice y se ofrece abrirla entera (regla de la cifra recorrible: el
+   * número que se publica tiene que poder alcanzarse).
+   */
+  private cargarProductosDelRack(pasillo: string, rack: number): void {
+    const w = this.warehouseId();
+    if (!w) return;
+    const folio = ++this.folioProd;
+    this.prodRack.set(null);
+    this.errProd.set(null);
+    this.cargandoProd.set(true);
+    this.api.products(w, { q: '', filtro: 'todos', limit: 25, offset: 0, rack: this.zona() + pasillo + this.dos(rack) })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (l) => { if (folio !== this.folioProd) return; this.cargandoProd.set(false); this.prodRack.set(l); },
+        error: (e: HttpErrorResponse) => {
+          if (folio !== this.folioProd) return;
+          this.cargandoProd.set(false);
+          const m = e.error?.message;
+          this.errProd.set(typeof m === 'string' ? `No se pudieron leer los productos de este rack: ${m}` : 'No se pudieron leer los productos de este rack.');
+        },
+      });
+  }
+
+  /** En qué niveles de ESTE rack está el producto, en palabras: «niveles 1 y 3». */
+  dondeEnElRack(p: ProductLocationRow): string {
+    const s = this.sel();
+    if (!s) return '';
+    return nivelesEnElRack(p.lugares ?? [], this.zona() + s.pasillo + this.dos(s.celda.rack));
+  }
+
+  /** `[UB.RF.30]` Abrir la ficha de ese producto en Asignación, para cambiarle o quitarle el lugar. */
+  verProducto(productId: string): void {
+    void this.router.navigate(['/almacen/ubicaciones/asignacion'], { queryParams: { producto: productId } });
+  }
+
+  /** `[UB.RF.30]` Ir a Asignación YA PARADO en esa ubicación: lo que se escanee después va ahí. */
+  ubicarAqui(code: string): void {
+    void this.router.navigate(['/almacen/ubicaciones/asignacion'], { queryParams: { aqui: code } });
   }
 
   esFoco(fi: number, ci: number): boolean {
@@ -1500,6 +1606,23 @@ export function armarPasillos(conFormato: WarehouseLocationRow[], zona: Location
     });
     return { pasillo, columnas, nones: frente('nones'), pares: frente('pares') };
   });
+}
+
+/**
+ * `[UB.RF.30]` En qué niveles de ESTE rack está un producto, en palabras.
+ *
+ * Un producto puede tener lugares en varios racks y hasta en otra zona; acá sólo interesan los de
+ * este rack, así que se filtra por el prefijo del código (`TA01`) y se lee el último carácter, que
+ * es el nivel. Devuelve cadena vacía si no tiene ninguno acá — el panel entonces no dice nada, en
+ * vez de inventar «nivel» sin número.
+ */
+export function nivelesEnElRack(lugares: ReadonlyArray<{ code: string }>, prefijo: string): string {
+  const niveles = [...new Set(lugares.filter((l) => l.code.startsWith(prefijo)).map((l) => l.code.slice(prefijo.length)))]
+    .filter(Boolean)
+    .sort();
+  if (!niveles.length) return '';
+  if (niveles.length === 1) return `nivel ${niveles[0]}`;
+  return `niveles ${niveles.slice(0, -1).join(', ')} y ${niveles[niveles.length - 1]}`;
 }
 
 /**

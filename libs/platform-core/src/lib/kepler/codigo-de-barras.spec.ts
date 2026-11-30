@@ -1,5 +1,5 @@
 import knexFactory from 'knex';
-import { orPorCodigoDeBarras, sqlSkuPorCodigoDeBarras } from './codigo-de-barras';
+import { formasEquivalentes, orPorCodigoDeBarras, sqlSkuPorCodigoDeBarras } from './codigo-de-barras';
 
 // `[BU.4.2]` La forma del SQL. Que ENCUENTRA se midió contra prod en sólo lectura (2026-11-14,
 // system_identifier 7688376744939610156): EAN en c7 → 00066 · sólo en c102 → 08090 · C00066 → 00066 ·
@@ -17,21 +17,23 @@ describe('sqlSkuPorCodigoDeBarras [BU.4.2]', () => {
   it('un EAN busca en el índice GIN y en c102, con el código limpio en ambos', () => {
     const q = sqlSkuPorCodigoDeBarras('p.sku', ' 7501079221165 ')!;
     expect(q.sql).toContain('btrim(p.sku) = ANY(ARRAY(');
-    expect(q.sql).toContain('ARRAY[btrim(k.c1), btrim(k.c7), btrim(k.c82), btrim(k.c93), btrim(k.c95), btrim(k.c96), btrim(k.c85)] @> ARRAY[?::text]');
-    expect(q.sql).toContain('btrim(k.c102) = ?');
-    expect(q.bindings).toEqual(['7501079221165', '7501079221165']);
+    expect(q.sql).toContain('ARRAY[btrim(k.c1), btrim(k.c7), btrim(k.c82), btrim(k.c93), btrim(k.c95), btrim(k.c96), btrim(k.c85)] && ?::text[]');
+    expect(q.sql).toContain('btrim(k.c102) = ANY(?::text[])');
+    // [BU.4.3] No va UNA forma: van todas las equivalentes (el mismo numero con y sin ceros).
+    expect(q.bindings).toEqual([['7501079221165', '07501079221165'], ['7501079221165', '07501079221165']]);
     expect(q.sql.split('?').length - 1).toBe(q.bindings.length);
   });
 
   it('con sucursal la filtra en las dos ramas', () => {
     const q = sqlSkuPorCodigoDeBarras('v.sku', '7501079221165', '01')!;
-    expect(q.bindings).toEqual(['7501079221165', '01', '7501079221165', '01']);
+    expect(q.bindings).toEqual([['7501079221165', '07501079221165'], '01', ['7501079221165', '07501079221165'], '01']);
     expect(q.sql.split('?').length - 1).toBe(q.bindings.length);
   });
 
   it('la etiqueta de caja C + clave es la clave (Kepler no la guarda: la arma al imprimir)', () => {
     const q = sqlSkuPorCodigoDeBarras('p.sku', 'c00066')!;
-    expect(q.bindings).toEqual(['C00066', 'C00066', '00066']);
+    // La etiqueta de caja NO se normaliza: ahi los ceros son parte de la clave.
+    expect(q.bindings).toEqual([['C00066'], ['C00066'], '00066']);
     expect(q.sql.split('?').length - 1).toBe(q.bindings.length);
   });
 
@@ -63,9 +65,9 @@ describe('variantes [BU.4.2]', () => {
     const { sqlSkuPorCodigoDeBarrasNombrado } = await import('./codigo-de-barras');
     const q = sqlSkuPorCodigoDeBarrasNombrado('pr.sku', 'C00066', 'cb')!;
     expect(q.sql).not.toContain('?');
-    expect(q.binds).toEqual({ cb_0: 'C00066', cb_1: 'C00066', cb_2: '00066' });
+    expect(q.binds).toEqual({ cb_0: ['C00066'], cb_1: ['C00066'], cb_2: '00066' });
     const sql = knex.raw(`SELECT 1 FROM catalog.products pr WHERE (pr.nombre ILIKE :s OR ${q.sql})`, { s: '%x%', ...q.binds }).toSQL();
-    expect(sql.bindings).toEqual(['%x%', 'C00066', 'C00066', '00066']);
+    expect(sql.bindings).toEqual(['%x%', ['C00066'], ['C00066'], '00066']);
     expect(sqlSkuPorCodigoDeBarrasNombrado('pr.sku', 'gomitas')).toBeNull();
   });
 
@@ -81,5 +83,68 @@ describe('variantes [BU.4.2]', () => {
     const viejo = knex('catalog.products as p');
     applySmartSearch(viejo, 'gomitas rojas', { columns: ['p.nombre', 'p.sku'], fuzzy: false });
     expect(nuevo.toSQL().sql).toBe(viejo.toSQL().sql);
+  });
+});
+
+/**
+ * `[BU.4.3]` **El cero a la izquierda es relleno, no información.** Kepler guarda unos códigos como
+ * UPC-A de 12 dígitos y otros como EAN-13 de 13 con el cero adelante; el lector manda los 12
+ * impresos y el cruce era por igualdad exacta, así que los segundos no se encontraban nunca.
+ *
+ * Medido en prod el 2026-11-30 con el mismo SQL del buscador: `614143434792` devolvía **nada** y
+ * `0614143434792` devolvía **87279**. Lo reportó Edgar con dos casos (`05115` y `87279`) y los dos
+ * eran del mismo proveedor —prefijo `0614143`, 27 productos—: cargas enteras, no casos sueltos.
+ */
+describe('formasEquivalentes [BU.4.3]', () => {
+  it('⭐ el caso de Edgar: lo impreso y lo guardado son la misma forma', () => {
+    expect(formasEquivalentes('614143434792')).toContain('0614143434792');
+    expect(formasEquivalentes('0614143434792')).toContain('614143434792');
+  });
+
+  it('el código tal cual SIEMPRE está entre sus formas', () => {
+    for (const c of ['614143434792', '0614143434792', '025046021499', '12345678']) {
+      expect(formasEquivalentes(c)).toContain(c);
+    }
+  });
+
+  it('⛔ NEGATIVA: la etiqueta de caja NO se normaliza — ahí el cero es parte de la clave', () => {
+    expect(formasEquivalentes('C05115')).toEqual(['C05115']);
+    expect(formasEquivalentes('C05115')).not.toContain('C5115');
+  });
+
+  it('⛔ NEGATIVA: no se inventan formas más largas que un GTIN', () => {
+    for (const f of formasEquivalentes('614143434792')) expect(f.length).toBeLessThanOrEqual(14);
+  });
+
+  it('⛔ NEGATIVA: dos códigos que NO son el mismo número no comparten ninguna forma', () => {
+    const a = new Set(formasEquivalentes('614143434792'));
+    const b = formasEquivalentes('614143602276');
+    expect(b.filter((x) => a.has(x))).toEqual([]);
+  });
+
+  it('un código de puros ceros no se queda sin formas', () => {
+    expect(formasEquivalentes('00000000')).toEqual(['00000000']);
+  });
+
+  it('sin texto no hay formas', () => {
+    expect(formasEquivalentes('')).toEqual([]);
+    expect(formasEquivalentes(null)).toEqual([]);
+  });
+});
+
+/**
+ * `[BU.4.3]` Y lo mismo, ya armado como SQL: lo que de verdad decide si el 87279 se encuentra.
+ */
+describe('sqlSkuPorCodigoDeBarras · ceros a la izquierda [BU.4.3]', () => {
+  it('⭐ escaneando los 12 impresos, la consulta busca TAMBIÉN la forma de 13 que Kepler guarda', () => {
+    const q = sqlSkuPorCodigoDeBarras('p.sku', '614143434792')!;
+    const formas = q.bindings[0] as string[];
+    expect(formas).toContain('614143434792');
+    expect(formas).toContain('0614143434792');
+  });
+
+  it('⛔ NEGATIVA: una clave de 5 dígitos sigue sin entrar acá (eso lo busca el SKU)', () => {
+    expect(sqlSkuPorCodigoDeBarras('p.sku', '05115')).toBeNull();
+    expect(sqlSkuPorCodigoDeBarras('p.sku', '87279')).toBeNull();
   });
 });
