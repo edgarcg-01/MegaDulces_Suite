@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { map } from 'rxjs';
+import { firstValueFrom, map } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -519,7 +519,7 @@ export function nombresDeCarasSinLugar(
                   <p class="ub-hint" role="status"><b>{{ carasSinLugar().length }}</b> caras sin lugar todavía: {{ nombresSinLugar() }}. Falta acomodarlas en el croquis.</p>
                 }
                 @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
-                <p class="ub-hint">Cada pasillo tiene dos frentes, uno a cada lado del corredor: los racks <b>nones</b> de un lado y los <b>pares</b> del otro, así que el <b class="num">{{ dos(1) }}</b> queda enfrente del <b class="num">{{ dos(2) }}</b>. El número del cuadro es cuántos productos ya tienen su lugar ahí; tócalo para ver sus niveles.</p>
+                <p class="ub-hint">Cada pasillo tiene dos frentes, uno a cada lado del corredor: los racks <b>nones</b> de un lado y los <b>pares</b> del otro, así que el <b class="num">{{ dos(1) }}</b> queda enfrente del <b class="num">{{ dos(2) }}</b>. El número del cuadro es cuántos <b>lugares de producto</b> hay ahí: un producto puesto en dos niveles cuenta dos. Tócalo para ver cuáles son y quitarlos.</p>
               } @else {
                 <div class="ub-empty"><i class="pi pi-map" aria-hidden="true"></i><span>Todavía no hay ubicaciones de {{ zona() === 'B' ? 'bodega' : 'tienda' }} con el formato nuevo en {{ d.warehouse.code }}.</span>@if (puedeGestionar()) { <span>Da de alta la primera aquí a la derecha, o muchas a la vez con «Captura masiva» (por rango o desde Excel).</span> }</div>
               }
@@ -562,7 +562,8 @@ export function nombresDeCarasSinLugar(
                         <p class="ub-sub ub-bad" role="alert">{{ e }}</p>
                       } @else if (prodRack(); as pr) {
                         @if (pr.filas.length) {
-                          <h4 class="ub-rackprod-h">{{ pr.total }} {{ pr.total === 1 ? 'producto' : 'productos' }} en este rack</h4>
+                          <!-- [UB.RF.31] El cuadro del mapa cuenta LUGARES y este panel cuenta PRODUCTOS: medido el 2026-11-30, TA01 de Padre Hidalgo publicaba 48 arriba y 37 aquí. Cuando no coinciden se dice por que, en vez de dejar dos numeros peleados. -->
+                          <h4 class="ub-rackprod-h">{{ pr.total }} {{ pr.total === 1 ? 'producto' : 'productos' }} en este rack@if (s.celda.productos > pr.total) {<span class="ub-sub">{{ " · " + s.celda.productos }} lugares: alguno esta en mas de un nivel</span>}</h4>
                           <ul class="ub-rackprod-l">
                             @for (p of pr.filas; track p.product_id) {
                               <li>
@@ -571,6 +572,19 @@ export function nombresDeCarasSinLugar(
                                   <span class="ub-sub mono">{{ p.sku + ' ' }}</span>
                                   <span class="ub-sub">{{ dondeEnElRack(p) }}</span>
                                 </button>
+                                @if (puedeGestionar()) {
+                                  @for (l of lugaresAqui(p); track l.id) {
+                                    @if (porQuitar() === l.id) {
+                                      <span class="ub-rackprod-q">
+                                        <span class="ub-sub">¿Quitar de {{ l.code }}?</span>
+                                        <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" (click)="porQuitar.set(null)"><span class="p-button-label">No</span></button>
+                                        <button pButton type="button" class="p-button-sm p-button-outlined p-button-danger ub-tap" [attr.aria-label]="'Si, quitar ' + p.nombre + ' de ' + l.code" [loading]="quitando()" (click)="quitarDeAqui(p, l)"><span class="p-button-label">Si, quitar</span></button>
+                                      </span>
+                                    } @else {
+                                      <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" [attr.aria-label]="'Quitar ' + p.nombre + ' de ' + l.code" (click)="porQuitar.set(l.id)"><span class="p-button-label">Quitar{{ lugaresAqui(p).length > 1 ? " de " + l.code : "" }}</span></button>
+                                    }
+                                  }
+                                }
                               </li>
                             }
                           </ul>
@@ -754,6 +768,10 @@ export function nombresDeCarasSinLugar(
     .ub-level { display:grid; grid-template-columns:auto 1fr auto auto; gap:.15rem .6rem; align-items:center; padding:.45rem .6rem; border:1px solid var(--border-color); border-radius:var(--r-sm); }
     /* [UB.RF.30] Los productos del rack. Se agrupan con espacio y un filete, sin caja nueva. */
     .ub-rackprod { margin:.6rem 0 0; padding:.5rem 0 0; border-top:1px solid var(--border-color); }
+    /* [UB.RF.31] Fitts: el boton de quitar se toca con el pulgar, igual que en Asignacion. */
+    .ub-tap { min-height:2.75rem; }
+    @media (pointer: fine) { .ub-tap { min-height:2.25rem; } }
+    .ub-rackprod-q { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .5rem; padding:0 .4rem .3rem; }
     .ub-rackprod-h { margin:0 0 .35rem; font-size:var(--fs-sm); font-weight:700; }
     .ub-rackprod-l { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:.15rem; }
     .ub-rackprod-i { display:flex; flex-wrap:wrap; align-items:baseline; gap:.1rem .5rem; width:100%; min-height:2.25rem;
@@ -896,6 +914,9 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly prodRack = signal<ProductLocationsList | null>(null);
   readonly cargandoProd = signal(false);
   readonly errProd = signal<string | null>(null);
+  /** `[UB.RF.31]` La asignacion que se esta por quitar (confirmacion en linea, sin dialogo que tape el rack). */
+  readonly porQuitar = signal<string | null>(null);
+  readonly quitando = signal(false);
   private folioProd = 0;
   readonly selKey = computed(() => {
     const s = this.sel();
@@ -970,13 +991,15 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
         value: enMapa.length,
         sub: otra > 0 ? `y ${otra} en ${zona === 'bodega' ? 'tienda' : 'bodega'}` : 'las que recorre este mapa',
       },
-      { label: 'Con producto asignado', value: conProducto, sub: conProducto ? `de ${recorrible.length} a la vista` : 'nadie tiene lugar fijo todavía' },
+      // [UB.RF.31] Cuenta UBICACIONES, no productos: Padre Hidalgo publicaba «Con producto asignado 5»
+      // al lado de una nota que decia «Yurecuaro tiene 897», y las dos palabras eran «producto».
+      { label: 'Ubicaciones con producto', value: conProducto, sub: conProducto ? 'de ' + recorrible.length + ' a la vista' : 'nadie tiene lugar fijo todavia' },
     ];
     // [UB.RF.17] ADR-056: si el acomodo con escaneo nunca escribió en este almacén, el cero NO se
     // publica como un hecho de la operación. Medido el 2026-11-25: una sola fila en todo prod.
     items.push(
       r.contenido_medido
-        ? { label: 'Con mercancía', value: conMercancia, sub: 'acomodada con escaneo' }
+        ? { label: 'Con mercancía', value: conMercancia, sub: 'acomodada con escaneo, de ' + recorrible.length + ' a la vista' }
         : {
             label: 'Con mercancía',
             value: 'sin medir',
@@ -1412,6 +1435,45 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     return nivelesEnElRack(p.lugares ?? [], this.zona() + s.pasillo + this.dos(s.celda.rack));
   }
 
+  /**
+   * `[UB.RF.31]` Los lugares que ESTE producto tiene en ESTE rack. Puede ser mas de uno (dos niveles),
+   * y por eso cada uno trae su propio boton con su codigo: quitar «de este rack» sin decir de cual
+   * nivel seria una accion que la persona no puede predecir.
+   */
+  lugaresAqui(p: ProductLocationRow): ReadonlyArray<{ id: string; code: string }> {
+    const s = this.sel();
+    if (!s) return [];
+    const prefijo = this.zona() + s.pasillo + this.dos(s.celda.rack);
+    return (p.lugares ?? []).filter((l) => l.code.startsWith(prefijo)).map((l) => ({ id: l.id, code: l.code }));
+  }
+
+  /**
+   * `[UB.RF.31]` Quitar el lugar desde el rack, que es donde se ve. Antes habia que abrir la ficha del
+   * producto en Asignacion, buscar el renglon entre todos sus lugares y volver al mapa para el
+   * siguiente. *Edgar, 2026-11-30: «para borrar un producto o una linea tambien es complicado».*
+   *
+   * Usa el MISMO endpoint que ya usa Asignacion (`removeAssignment`), no un camino de escritura nuevo.
+   */
+  async quitarDeAqui(p: ProductLocationRow, l: { id: string; code: string }): Promise<void> {
+    if (this.quitando()) return;
+    this.quitando.set(true);
+    this.errProd.set(null);
+    try {
+      await firstValueFrom(this.api.removeAssignment(l.id));
+      this.porQuitar.set(null);
+      const s = this.sel();
+      // El cuadro del mapa y el panel cuentan lo mismo: los dos se vuelven a leer.
+      if (s) this.cargarProductosDelRack(s.pasillo, s.celda.rack);
+      this.reload();
+    } catch (e) {
+      this.porQuitar.set(null);
+      const m = (e as HttpErrorResponse)?.error?.message;
+      this.errProd.set(typeof m === 'string' ? 'No se pudo quitar de ' + l.code + ': ' + m : 'No se pudo quitar de ' + l.code + '.');
+    } finally {
+      this.quitando.set(false);
+    }
+  }
+
   /** `[UB.RF.30]` Abrir la ficha de ese producto en Asignación, para cambiarle o quitarle el lugar. */
   verProducto(productId: string): void {
     void this.router.navigate(['/almacen/ubicaciones/asignacion'], { queryParams: { producto: productId } });
@@ -1642,7 +1704,9 @@ export function ariaDeRack(pasillo: string, rack: number, estado: EstadoRack, ni
   const code = `${pasillo}${String(rack).padStart(2, '0')}, frente de ${rackFace(rack)}`;
   if (estado === 'vacio') return `Rack ${code}, ${ESTADO_LABEL.vacio}`;
   const cuantos = `${niveles} ${niveles === 1 ? 'nivel' : 'niveles'}`;
-  const conProducto = productos === 0 ? 'sin productos asignados' : `${productos} ${productos === 1 ? 'producto asignado' : 'productos asignados'}`;
+  // [UB.RF.31] «lugares», no «productos»: el cuadro suma renglones de asignacion y el panel cuenta
+  // productos distintos. TA01 de Padre Hidalgo publicaba 48 y 37 el mismo dia (medido 2026-11-30).
+  const conProducto = productos === 0 ? 'sin lugares de producto' : productos + (productos === 1 ? ' lugar de producto' : ' lugares de producto');
   return `Rack ${code}, ${ESTADO_LABEL[estado]}, ${cuantos}, ${conProducto}`;
 }
 

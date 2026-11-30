@@ -10,6 +10,9 @@ import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
 import {
   describeLocationCode,
+  esPrefijoDeUbicacion,
+  type ClaveDeKepler,
+  LOCATION_RACK_RE,
   parseLocationCode,
   type AssignmentRole,
   type ProductAssignment,
@@ -55,8 +58,6 @@ interface Aviso { tono: 'ok' | 'mal' | 'info'; texto: string; deshacer?: Deshace
 interface Hecho { id: string; code: string; sku: string; nombre: string; rotulo: string | null }
 /** Una ubicación que no existe: se crea y después se hace lo que se iba a hacer con ella. */
 interface PorCrear { code: string; luego: 'aqui' | 'asignar' }
-/** `[UB.RF.22]` El lado fijo de la jornada: `auto` es deducirlo del código, como siempre. */
-type Lado = 'auto' | 'exhibicion_tienda' | 'surtido_fijo';
 /** `[UB.RF.21]` Lo que se tiene en la mano, para el renglón de arriba de la barra de trabajo. */
 interface EnLaMano { etiqueta: string; que: string; esCodigo: boolean; cuantos: number; aqui: boolean }
 /** Un renglón de la presentación: un papel y sus asignaciones (vacío = «falta»). */
@@ -134,16 +135,13 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
           }
 
           <!--
-            [UB.RF.22] «Poner en»: el lado se fija UNA vez y vale para todo lo que se escanee después
-            (Edgar, 2026-11-28: «un botón de todo tienda o todo bodega para no estar bajando a
-            elegir»). Antes el lado se señalaba con «Poner lugar», un botón que vive DENTRO de la
-            ficha del producto —en celular, 427 px por debajo del pliegue— y que valía para un solo
-            producto. Por omisión queda «Como el código», que es lo que la pantalla hacía siempre:
-            nadie cambia de conducta sin tocar nada.
+            [UB.RF.31] Aqui vivia el selector «todo tienda / todo bodega». Lo QUITO: la etiqueta ya lo
+            dice. El codigo de una ubicacion empieza por su zona (T tienda, B bodega), asi que
+            «papelParaUbicacion» lo sabe sin preguntarle a nadie — y preguntarlo ademas BLOQUEABA:
+            con «todo tienda» fijo, escanear un codigo de bodega se rechazaba. *Edgar, 2026-11-30:
+            «tampoco debemos preguntar si es todo bodega o todo tienda, ya que la misma etiqueta nos
+            dice si es bodega o tienda».* Gana un renglon de los pocos que deja el teclado abierto.
           -->
-          @if (puedeGestionar() && !aqui()) {
-            <app-segmented class="ub-lado" [options]="lados()" [value]="lado()" (valueChange)="pickLado($any($event))" ariaLabel="Dónde va lo que escanees" />
-          }
 
           <!--
             [UB.RF.23] EL campo es el de escaneo compartido: pistola, CÁMARA y tecleado, el mismo de
@@ -281,11 +279,12 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
                         }
                       } @empty {
                         <span class="ub-falta">falta</span>
-                        @if (puedeGestionar()) {
-                          <button pButton type="button" class="p-button-sm p-button-outlined ub-tap ub-poner" [attr.aria-label]="'Poner lugar de ' + f.etiqueta.toLowerCase() + ' a ' + d.product.nombre" (click)="senalar(f.papel)"><span class="p-button-label">Poner lugar</span></button>
-                        }
                       }
                     </div>
+                  }
+                  <!-- [UB.RF.34] UNA sola accion, sin lado: la etiqueta decide a donde va. -->
+                  @if (puedeGestionar() && faltaAlgunLugar(d)) {
+                    <button pButton type="button" class="p-button-sm p-button-outlined ub-tap ub-poner" [attr.aria-label]="'Poner lugar a ' + d.product.nombre" (click)="senalar()"><span class="p-button-label">Poner lugar</span></button>
                   }
                 </div>
               }
@@ -328,6 +327,15 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
                   <!-- La respuesta primero, con rótulos que dicen lo que cuentan: tienda Y bodega (antes, «0 % ya ubicado»). -->
                   <app-metric-strip [items]="kpis()" density="compact" ariaLabel="Avance de la ubicación" />
                   <p class="ub-avance">{{ avance(l) }}</p>
+                  <!--
+                    [UB.RF.31] Llegando del mapa con ?rack=, TODAS las cifras de arriba son del rack y la
+                    linea decia «de Padre Hidalgo». Medido el 2026-11-30: sin rack el universo es 9,069 y
+                    con rack=TA01 es 37, con la misma frase. El recorte ahora se ve y se suelta de un toque.
+                  -->
+                  @if (rack(); as rk) {
+                    <p class="ub-recorte" role="note">Viendo sólo el rack <b class="mono">{{ rk }}</b>: las cifras de arriba son de ese rack, no de la sucursal.
+                      <button pButton type="button" class="p-button-sm p-button-text ub-tap" (click)="quitarRack()"><span class="p-button-label">Ver toda la sucursal</span></button></p>
+                  }
                   <!-- [UB.RF.19] Lo que se acaba de ubicar queda A LA VISTA. Al guardar, el producto sale
                        de la lista (el filtro de entrada es «Por ubicar» y ya dejó de estarlo) y la unica
                        senal era un aviso que se va: se leia como que no se habia guardado. -->
@@ -423,7 +431,6 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
       padding:.1rem .4rem; border:1px solid var(--border-color); border-radius:var(--r-sm); color:var(--text-muted); }
     .ub-mano-que { flex:1 1 auto; min-width:0; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .ub-mano-x { flex:none; margin-left:auto; }
-    .ub-lado { display:block; margin:0 0 .35rem; }
     .ub-head { display:flex; justify-content:space-between; align-items:flex-end; gap:.5rem 1rem; flex-wrap:wrap; margin-bottom:.75rem; }
     .ub-head-text { display:flex; flex-wrap:wrap; align-items:baseline; gap:.35rem .75rem; min-width:0; }
     .ub-head-text h1 { margin:0; font-size:var(--fs-h2); font-weight:700; letter-spacing:-.01em; }
@@ -466,6 +473,9 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
     .ub-recien { margin:.6rem 0; padding:.5rem .7rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
     .ub-h3 { margin:0; font-size:var(--fs-sm); font-weight:700; }
     .ub-recien .ub-hechos li:first-child { border-top:0; }
+    /* [UB.RF.31] El recorte por rack se VE: es lo que explica por que las cifras de arriba son chicas. */
+    .ub-recorte { margin:.1rem 0 .4rem; font-size:var(--fs-xs); color:var(--warn-soft-fg); background:var(--warn-soft-bg);
+      border:1px solid var(--warn-border); border-radius:var(--r-sm); padding:.35rem .5rem; display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .5rem; }
     .ub-avance { margin:.15rem 0 .5rem; font-size:var(--fs-sm); color:var(--text-main); }
     .ub-cards { list-style:none; margin:.6rem 0 0; padding:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap:.5rem; }
     .ub-card { width:100%; min-height:3.5rem; display:flex; flex-direction:column; align-items:flex-start; gap:.15rem; text-align:left; padding:.6rem .75rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); color:var(--text-main); font:inherit; cursor:pointer; }
@@ -540,13 +550,8 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
   readonly cargandoDet = signal(false);
   readonly errDet = signal<string | null>(null);
   /** La presentación leída por su código de barras, o el lugar (tienda/bodega) que la persona señaló con «Poner lugar». */
-  readonly senalada = signal<{ peldano: 1 | 2 | 3 | null; papel: AssignmentRole | null } | null>(null);
-  /**
-   * `[UB.RF.22]` El lado al que va lo que se escanee, FIJO hasta que se cambie: «todo tienda», «todo
-   * bodega» o `auto`, que es deducirlo del código como siempre (`T…` tienda, `B…` bodega/reserva).
-   * Por omisión `auto`: la pantalla se comporta igual que antes para quien no toca el control.
-   */
-  readonly lado = signal<Lado>('auto');
+  /** `[UB.RF.34]` Solo la PRESENTACION: el lado lo decide la etiqueta, no la pantalla. */
+  readonly senalada = signal<{ peldano: 1 | 2 | 3 | null } | null>(null);
   readonly aqui = signal<WarehouseLocationRow | null>(null);
   readonly hechos = signal<Hecho[]>([]);
   readonly aviso = signal<Aviso | null>(null);
@@ -592,12 +597,6 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     return { etiqueta: 'En la mano', que: p?.rotulo ? `${d.product.nombre} · ${p.rotulo}` : d.product.nombre, esCodigo: false, cuantos: 0, aqui: false };
   });
 
-  /** `[UB.RF.22]` Los tres lados. `auto` primero porque es lo que la pantalla hacía siempre. */
-  readonly lados = computed<SegOption[]>(() => [
-    { label: 'Como el código', value: 'auto' },
-    { label: 'Todo tienda', value: 'exhibicion_tienda' },
-    { label: 'Todo bodega', value: 'surtido_fijo' },
-  ]);
 
   readonly filtros = computed<SegOption[]>(() => {
     const l = this.lista();
@@ -627,10 +626,7 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     if (d && this.puedeGestionar()) {
       const s = this.senalada();
       const p = s?.peldano ? d.presentaciones.find((x) => x.peldano === s.peldano) : null;
-      // [UB.RF.22] El lado fijo de la jornada manda si nadie señaló uno para este producto.
-      const papel = s?.papel ?? (this.lado() === 'auto' ? null : (this.lado() as AssignmentRole));
-      const de = papel ? ` de ${lugarTexto(papel)}` : '';
-      return p ? `Ubicación${de} · ${p.rotulo || 'presentación ' + p.peldano}` : `Ubicación${de}`;
+      return p ? 'Ubicación · ' + (p.rotulo || 'presentación ' + p.peldano) : 'Ubicación';
     }
     return this.puedeGestionar() ? 'Producto o ubicación' : 'Buscar producto';
   });
@@ -660,7 +656,9 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     // Teclear filtra la lista (con pausa); Enter procesa la lectura. Una ubicación no filtra.
     this.q$.pipe(debounceTime(350), takeUntilDestroyed(this.destroyRef)).subscribe((v) => {
       const t = v.trim();
-      if (clasificarLectura(t).tipo === 'ubicacion' || this.modo() === 'producto' || this.aqui()) return;
+      // [UB.RF.31] Ni con un codigo COMPLETO ni con uno a medias: `TA011` pasa por `ta0`, que si filtra.
+      if (clasificarLectura(t).tipo === 'ubicacion' || esPrefijoDeUbicacion(t)) return;
+      if (this.modo() === 'producto' || this.aqui()) return;
       if (t === this.q()) return;
       this.q.set(t);
       this.cargarLista();
@@ -810,7 +808,9 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
   readonly kpis = computed<MetricStripItem[]>(() => {
     const l = this.lista();
     if (!l?.ficha_kepler) return [];
-    const con = Math.max(0, l.universo - l.sin_ubicacion);
+    // [UB.RF.32] El lugar de bodega lo DICE el servidor. Deducirlo restando dejo de ser cierto cuando
+    // «Por ubicar» paso a significar «sin NINGUN lugar»: la resta habria empezado a mentir en silencio.
+    const con = l.con_bodega;
     return [
       { label: 'Con lugar para surtir', value: con, sub: 'en bodega' },
       { label: 'Con lugar en tienda', value: l.con_tienda, sub: 'exhibición' },
@@ -822,13 +822,14 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
 
   /** La línea dice el universo de las cifras: de cuántos productos y por qué orden. */
   avance(l: ProductLocationsList): string {
-    const de = this.q() ? `De ${fmt(l.universo)} productos que coinciden` : `De ${fmt(l.universo)} productos de ${l.warehouse?.name ?? 'la sucursal'}`;
+    const donde = this.rack() ? 'del rack ' + this.rack() : 'de ' + (l.warehouse?.name ?? 'la sucursal');
+    const de = this.q() ? 'De ' + fmt(l.universo) + ' productos que coinciden' : 'De ' + fmt(l.universo) + ' productos ' + donde;
     const orden = l.con_venta == null ? 'sin venta registrada aquí: van por nombre' : 'van primero los que más se vendieron en los últimos 30 días';
     return `${de}; ${orden}.`;
   }
   vacioTexto(l: ProductLocationsList): string {
     if (this.q()) return `Ningún producto coincide con «${this.q()}» en ${l.warehouse?.name ?? 'este almacén'}.`;
-    return this.filtro() === 'sin_ubicacion' ? 'Todos tienen lugar para surtir.' : 'Ninguno todavía.';
+    return this.filtro() === 'sin_ubicacion' ? 'Todos tienen lugar.' : 'Ninguno todavía.';
   }
   lugaresDe(r: ProductLocationRow): LugarEnPalabras[] { return lugaresEnPalabras(r.lugares ?? []); }
 
@@ -869,13 +870,26 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     const l = clasificarLectura(raw);
     this.ocupado.set(true);
     try {
-      if (l.tipo === 'ubicacion') await this.leerUbicacion(l.code);
+      if (l.tipo === 'ubicacion') { this.soltarFiltroFantasma(l.code); await this.leerUbicacion(l.code); }
       else if (l.tipo === 'producto') await this.leerProducto(l.texto);
     } finally {
       this.ocupado.set(false);
       this.enfocar();
     }
     void this.procesarCola();
+  }
+
+  /**
+   * `[UB.RF.31]` Si el filtro de la lista es el principio del codigo que se acaba de leer, era basura
+   * de la tecleada y se suelta. Sin esto quedaba puesto para siempre: la lista vacia y las cifras del
+   * encabezado calculadas sobre un filtro que nadie escribio a proposito.
+   */
+  private soltarFiltroFantasma(code: string): void {
+    const q = this.q().trim().toUpperCase();
+    if (!q || !code.toUpperCase().startsWith(q)) return;
+    this.q.set('');
+    this.entrada.set('');
+    this.cargarLista();
   }
 
   private async leerUbicacion(code: string): Promise<void> {
@@ -891,7 +905,48 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     else this.fijarAqui(u);
   }
 
+  /**
+   * `[UB.RF.33]` **Un callejón sin salida tiene que decir por qué lo es.** Antes, una clave que no
+   * aparecía daba «No encontré «00413»», y a partir de ahí la única salida era que alguien midiera la
+   * base a mano — pasó tres veces en un día. Ahora, cuando la búsqueda no devuelve nada, se le pregunta
+   * a Kepler si la clave existe aquí, y la respuesta dice cuál de los tres casos es.
+   *
+   * Medido en prod el 2026-11-30: de las ~9,687 claves que Kepler tiene por sucursal, **617 no se
+   * pueden ubicar** — 70 están en el catálogo de la Suite pero **borradas** y 547 **no están**. Las 70
+   * son promociones con la clave **reciclada**: Kepler reusó `00413` para «2 PROD MOLINA = GRATIS 1
+   * SALA DE SOYA» y nuestro catálogo guarda la anterior, dada de baja.
+   *
+   * ⛔ Esto NO tapa el hueco: el catálogo propio sigue sin seguir las claves de Kepler, y eso se arregla
+   * en la fase del catálogo, no aquí. Lo que hace es que deje de parecer un error de quien escanea.
+   */
+  private async noEncontre(texto: string): Promise<void> {
+    const w = this.warehouseId();
+    const donde = this.almacen()?.name ?? 'este almacén';
+    const noEsta = `No encontré «${texto}» en ${donde}.`;
+    if (!w) { this.aviso.set({ tono: 'mal', texto: noEsta }); return; }
+    let k: ClaveDeKepler;
+    try {
+      k = await firstValueFrom(this.api.claveDeKepler(w, texto));
+    } catch {
+      // Si la consulta de respaldo falla, se dice lo de siempre: nunca se inventa un motivo.
+      this.aviso.set({ tono: 'mal', texto: noEsta });
+      return;
+    }
+    if (!k.en_kepler || !k.motivo) { this.aviso.set({ tono: 'mal', texto: noEsta }); return; }
+    const quees = k.nombre ? ` («${k.nombre}»)` : '';
+    this.aviso.set({
+      tono: 'mal',
+      texto: `${texto}${quees} SÍ está en Kepler, pero todavía no está en el catálogo de la Suite: no se puede ubicar. Repórtalo a Compras con esta clave.`,
+    });
+  }
+
   private async leerProducto(texto: string): Promise<void> {
+    // [UB.RF.31] `TA01` es el RACK y `TA011` el nivel: quien escanea el de 4 llegaba a «no encontre»,
+    // que manda a buscar el defecto en el producto cuando el problema es la etiqueta.
+    if (LOCATION_RACK_RE.test(texto.trim().toUpperCase())) {
+      this.aviso.set({ tono: 'info', texto: `${texto.toUpperCase()} es un rack, no una ubicación: escanea la etiqueta del nivel (${texto.toUpperCase()}1, ${texto.toUpperCase()}2…).` });
+      return;
+    }
     const w = this.warehouseId();
     if (!w) return;
     let lista: ProductLocationsList;
@@ -903,7 +958,7 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     }
     const exacto = lista.filas.filter((f) => f.sku.toUpperCase() === texto.toUpperCase());
     const filas = exacto.length === 1 ? exacto : lista.filas;
-    if (!filas.length) { this.aviso.set({ tono: 'mal', texto: `No encontré «${texto}» en ${this.almacen()?.name ?? 'este almacén'}.` }); return; }
+    if (!filas.length) { await this.noEncontre(texto); return; }
     if (filas.length > 1) {
       // Varios: la lista los muestra y la persona toca el suyo.
       this.aviso.set({ tono: 'info', texto: `«${texto}» coincide con ${fmt(lista.total)} productos: toca el tuyo o escanea su código de barras.` });
@@ -950,7 +1005,7 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     this.quitar.set(null);
     const p = lectura ? presentacionDeLectura(d, lectura) : null;
     const porCodigo = p && 'peldano' in p && d.presentaciones.length > 1 && d.presentaciones.some((x) => x.codigos.some((c) => c.toUpperCase() === lectura!.trim().toUpperCase()));
-    this.senalada.set(porCodigo ? { peldano: p.peldano, papel: null } : null);
+    this.senalada.set(porCodigo ? { peldano: p.peldano } : null);
     if (this.modo() !== 'producto') {
       this.modo.set('producto');
       if (this.route.snapshot.queryParamMap.get('producto') !== d.product.id) {
@@ -989,30 +1044,26 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     this.enfocar();
   }
 
-  /**
-   * `[UB.RF.22]` Fijar el lado para TODO lo que se escanee después. No toca lo ya guardado y no
-   * cambia a dónde va un código que ya dice su lado: lo que hace es que un código del OTRO lado no
-   * se guarde en silencio (`asignarAlAbierto`) y que el rótulo del campo diga a qué lado se está.
-   */
-  pickLado(v: Lado): void {
-    this.lado.set(v);
-    this.senalada.update((s) => (s ? { peldano: s.peldano, papel: null } : null));
-    this.aviso.set(v === 'auto'
-      ? { tono: 'info', texto: 'Cada ubicación decide su lado: T es tienda, B es bodega.' }
-      : { tono: 'info', texto: `Todo lo que escanees va a ${lugarTexto(v as AssignmentRole).toUpperCase()} hasta que lo cambies.` });
-    this.enfocar();
-  }
-
-  /** `[UB.RF.21]` El botón de salida del renglón «en la mano»: suelta el producto o termina el lugar. */
   soltarLoDeLaMano(): void {
     if (this.aqui()) { this.soltarAqui(); return; }
     this.volverALista();
   }
 
-  /** «Poner lugar» de tienda o bodega: conserva la presentación si ya se leyó por su código de barras. */
-  senalar(papel: AssignmentRole): void {
-    this.senalada.update((s) => ({ peldano: s?.peldano ?? null, papel }));
-    this.aviso.set({ tono: 'info', texto: `Escanea la ubicación de ${lugarTexto(papel)}.` });
+  /** `[UB.RF.34]` ¿A este producto le falta algun lugar? Es lo que justifica ofrecer la accion. */
+  faltaAlgunLugar(d: ProductLocationDetail): boolean {
+    return this.filasDe(d).some((f) => !f.asignaciones.length);
+  }
+
+  /**
+   * `[UB.RF.34]` **Un solo «Poner lugar», sin lado.** Antes había uno por renglón —uno de tienda y uno
+   * de bodega— y el que se tocaba **no cambiaba nada**: a dónde va el producto lo decide la etiqueta que
+   * se escanea (`papelParaUbicacion`), no el botón. Peor que un paso de más: tocar el de tienda y
+   * escanear `BA053` mandaba el producto a BODEGA después de haber anunciado «Escanea la ubicación de
+   * tienda». *Edgar, 2026-11-30: «ya no debemos preguntarlo, ya que se ubica mediante la etiqueta
+   * automáticamente».* Los renglones siguen diciendo cuál falta; la acción es una sola y dice la verdad.
+   */
+  senalar(): void {
+    this.aviso.set({ tono: 'info', texto: 'Escanea la etiqueta del lugar: la T o la B del código decide si es tienda o bodega.' });
     this.enfocar();
   }
 
@@ -1048,14 +1099,7 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     const papel = papelParaUbicacion(u);
     if (!('papel' in papel)) { this.aviso.set({ tono: 'mal', texto: papel.motivo }); return; }
     if (!d.presentaciones.length) { this.aviso.set({ tono: 'mal', texto: `${d.product.nombre} no tiene ficha en Kepler aquí: no hay presentación que ubicar.` }); return; }
-    // [UB.RF.22] Con el lado fijo, un código del OTRO lado no se guarda en silencio: se dice cuál es
-    // cuál, y el cambio está a un toque arriba. Fijar el lado es decir «esta vuelta es de tienda»;
-    // si lo que se escanea no lo es, casi siempre es el código equivocado, no un cambio de plan.
-    const fijo = this.lado();
-    if (fijo !== 'auto' && papel.papel !== fijo) {
-      this.aviso.set({ tono: 'mal', texto: `${u.code} es de ${lugarTexto(papel.papel)} y estás poniendo ${lugarTexto(fijo as AssignmentRole).toUpperCase()}. Cambia el lado arriba o escanea un código de ${lugarTexto(fijo as AssignmentRole)}.` });
-      return;
-    }
+    // [UB.RF.31] Sin guardia de lado: el codigo DICE su lado y papelParaUbicacion ya lo dedujo.
     const pres = presentacionParaLugar(d, this.senalada()?.peldano ?? null);
     if ('opciones' in pres) { this.elegir.set({ detalle: d, opciones: pres.opciones, ubic: u }); return; }
     await this.asignar(d, pres.peldano, papel.papel, u);
@@ -1154,7 +1198,10 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     if (!('papel' in p)) { this.aviso.set({ tono: 'mal', texto: p.motivo }); return; }
     if (this.modo() === 'producto') this.volverALista();
     this.aqui.set(u);
-    this.aviso.set({ tono: 'info', texto: `Aquí: ${u.code}. Escanea los productos que están ahí.` });
+    // [UB.RF.31] Leer otra etiqueta ya cambia de lugar solo (este mismo metodo), pero nadie lo sabia
+    // y se buscaba el boton. Ahora se dice. *Edgar, 2026-11-30: «el boton de terminar puede ser opcional,
+    // al leer otra etiqueta de rack se cambia automaticamente».*
+    this.aviso.set({ tono: 'info', texto: `Aquí: ${u.code}. Escanea los productos que están ahí; otra etiqueta te cambia de lugar sola.` });
   }
 
   soltarAqui(): void {
