@@ -9,6 +9,21 @@
 ---
 
 ## [Unreleased]
+### Added — Pagos › Contratos de cargo: la pantalla donde Tesorería confirma lo que el banco cobra solo (PGP.214 · 2026-11-29 · en código, sin soltar)
+- Pestaña nueva en Pagos, junto a «Cuentas de pago». Abre con lo que el banco cobró este mes sin contrato y las propuestas
+  que esperan a Tesorería, la de más dinero al mes primero, con lo que le falta a cada una (qué es, el PDF).
+- En el detalle se ve lo que vio el banco (cuántos cargos, de cuánto, en qué fechas). Mientras es propuesta se corrige el
+  contrato: quién cobra, días, vigencia, conceptos e importes. La tabla de amortización se pega desde Excel. Se sube el
+  PDF y se confirma: desde ahí, su cargo de cada mes entra solo al Calendario.
+- Un contrato vigente dice su próximo cargo y abre el Calendario en ese día. Terminarlo pide motivo y último día, y dice
+  qué salió del Calendario.
+- «Sin contrato» lista cada cargo del banco con su porqué: si tiene propuesta, la abre; si no, da de alta su contrato con
+  la cuenta, el día y el importe ya puestos.
+- Internal:
+  - `importeDelPeriodo` y `proximoCargo` en `@megadulces/contracts`;
+  - ruta `/finanzas/contratos-cargo` con la clave de Pagos, y escribir con la de `[PGP.213]`;
+  - sin migración propia: `[PGP.213]` (#645) ya está en prod con la suya.
+
 ### Fixed — Almacén › Ubicaciones: el croquis decía que un mueble no tenía lugar, con el mueble dibujado al lado (UB.PL.15 · 2026-11-27)
 - Con las corridas de los pasillos B y C ya dibujadas en el croquis, el pie de la pantalla seguía diciendo que no tenían lugar. Ahora el aviso cuenta las caras que faltan de verdad.
 - En el camino se corrigió el orden del croquis de Padre Hidalgo: las corridas van c, b, a de izquierda a derecha, como el plano de la sucursal.

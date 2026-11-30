@@ -379,6 +379,94 @@ del cargo y la sucursal sale del contrato.
 - La categoría de cada movimiento: es el motor de Bancos (anexo BFU, Edgar). El detector **lee** las categorías y
   no toca `motor-de-categoria.ts` ni `clasificador.ts`.
 
+### 3.8 La pantalla de contratos (`[PGP.214]`) — por escrito antes de construirla (`diseno` §0a/§0b)
+
+Medido en prod en sólo lectura el 2026-11-27, con el mismo código de la API (`[PGP.213]`).
+
+1. **Propósito.** Tesorería **confirma** el contrato que sustenta cada cargo que el banco cobra solo (DCR1), y desde ese
+   momento el cargo entra al Calendario antes de que el banco lo cobre (DCR5, DCR9). La pregunta, sin «y»: **¿qué
+   cargos del banco faltan por sustentar con un contrato confirmado?**
+2. **Quién entra.** Escriben tesoreria (1 persona), finanzas_operativo (9) y finanzas (2), con la clave de `[PGP.213]`.
+   Ven, con la de Pagos, los que ya usan el Calendario. En los últimos 30 días: direccion (26 días con uso),
+   contabilidad (21), finanzas (17), finanzas_operativo (15) y tesoreria (3). Es de escritorio, y en el Fold tiene que
+   funcionar.
+3. **El estado real.**
+   - En prod hay **0 contratos**: la API todavía no se despliega.
+   - Con la primera carga del banco salen **41 propuestas**: 14 por clasificar, 25 cuotas de comisión y 2 créditos de
+     4 renglones.
+   - Del 1 al 27 de noviembre hay **59 cargos sin contrato ($781,570.77)** en 5 cuentas: Santander 2169 (17, ≈ $298
+     mil), BBVA 5712 (15, ≈ $246 mil), Banorte 7744 (11, ≈ $235 mil) y dos cuentas de comisiones (16, ≈ $3 mil). En 12
+     meses: 561 cargos, ≈ $24.3 M.
+   - ⭐ **El cuello son las 14 por clasificar.** Son la arrendadora y los seguros, o sea, el dinero grande. Para
+     confirmarse piden tipo y PDF (DCR11), y su acreedor provisional es el concepto del banco: **14 se llaman igual**
+     («DOMICILIACION PAGO SERVICIO»). Sólo las distinguen la cuenta, los días, el importe y el concepto completo, así
+     que eso va en la fila. Las 25 cuotas de comisión suman ≈ $6 mil al mes y no piden PDF: se confirman rápido.
+4. **Qué ve al entrar (nivel 0), en este orden:**
+   - el titular con el faltante del mes («$781,570.77 en 59 cargos sin contrato; 41 propuestas esperan a Tesorería»);
+   - tres cifras que filtran: sin contrato este mes, por confirmar y vigentes (con lo que programan al mes);
+   - las propuestas por confirmar, **la de más dinero al mes primero**. En cada fila: acreedor, tipo, cuenta, días,
+     importe al mes y lo que le falta.
+5. **Qué no ve:**
+
+   | Pieza | Decisión | Por qué |
+   |---|---|---|
+   | La tabla de amortización | En el detalle | Sólo la usa un crédito por tabla, y sólo para corregirlo |
+   | Cada fecha de la evidencia | En el detalle | En la fila basta «12 cargos desde jun · último 17-nov» |
+   | La «pasada» completa (proponer, recalcular, programar, cerrar) | Fuera | La corre la carga del banco. Sólo «Buscar propuestas ahora», al pie y en el estado vacío |
+   | Terminados y rechazados | Pestaña «Cerrados» | No piden trabajo, pero explican por qué un cargo sigue sin contrato |
+
+6. **El mapa de desglose:**
+
+   | Cifra | Dónde se abre | Qué contiene | Endpoint |
+   |---|---|---|---|
+   | Sin contrato este mes ($ y cargos) | Vista «Sin contrato», con el mes | Cada cargo: fecha, cuenta, concepto completo, importe y porqué. Si tiene propuesta, abre la propuesta; si no, «Dar de alta» prellenado | `GET …/sin-contrato` |
+   | Por confirmar | Vista «Por confirmar» → el detalle | Lo que le falta, la evidencia del banco, el contrato editable, sus conceptos y el PDF | `GET …/charge-contracts` |
+   | Vigentes ($ al mes) | Vista «Vigentes» → el detalle | Conceptos, PDF, quién y cuándo confirmó, el próximo cargo en el Calendario y Terminar | ídem + `…/:id/documento` |
+
+7. **Accesibilidad de la información.**
+   - Hay buscador (acreedor, cuenta, concepto, importe) y las filas se abren con Enter.
+   - El **PDF del contrato** se abre desde la fila y desde el detalle.
+   - El cargo del banco muestra su concepto completo: es lo único que lo identifica.
+   - Ver el renglón en el estado de cuenta (Bancos) queda **NO MEDIDO**: no hay una ruta que abra un movimiento por
+     su id.
+8. **Ligas.** Viene del banco por el detector (`[PGP.209]`) y va al Calendario (`[PGP.211]`): un contrato vigente
+   abre el Calendario en el día de su próximo cargo. Un cargo sin contrato con propuesta abre esa propuesta.
+9. **¿Le toca a esta pantalla?** Sí: es un paso del ciclo de Pagos (sin contrato confirmado, el cargo no entra al
+   Calendario), así que va como pestaña de Pagos, después de «Cuentas de pago». Lo que no le toca:
+   - el cargo programado: vive en el Calendario;
+   - escribir en Kepler: es `[PGP.216]` y `[PGP.217]`;
+   - la nómina: es `[PGP.215]`.
+10. **La maqueta:**
+
+    ```
+    [Calendario de pagos] [Cuentas de pago] [Contratos de cargo] [Salidas del banco] …
+    Contratos de cargos del banco (?)                                  leído hace 1 min  ↻
+    Este mes el banco cobró $781,570.77 en 59 cargos sin contrato. 41 propuestas esperan a Tesorería.
+    SIN CONTRATO ESTE MES $781,570.77 · 59   POR CONFIRMAR 41   VIGENTES 0 · $0.00 al mes
+    [Por confirmar 41 | Vigentes 0 | Sin contrato 59 | Cerrados 0]  [buscar…]   Dar de alta
+    Acreedor                      Tipo            Cuenta          Días   Al mes       Le falta
+    DOMICILIACION PAGO SERVICIO   Por clasificar  Santander 2169  12–14  $42,582.00   Tipo · PDF   Revisar
+      12 cargos desde jun · último 17-nov
+    Las propuestas se arman solas con cada carga del banco. Buscar propuestas ahora
+    ── detalle (cajón) ─────────────────────────────────────────────
+    Lo que le falta · Lo que vio el banco · El contrato (editable) · Conceptos · PDF
+    [Confirmar contrato]  Guardar sin confirmar                      Rechazar (aparte, en rojo)
+    ```
+
+11. **Criterios de aceptación** (`auditoria-diseno/VALORES.md`):
+    - contraste AA en claro y oscuro;
+    - 44 px al dedo en el Fold;
+    - sin desplazamiento horizontal a 390 px;
+    - una sola acción primaria (Confirmar);
+    - el botón se apaga en el primer clic;
+    - cerrar con algo tecleado pregunta;
+    - la cifra de arriba se recorre (con `has_more`, se dice cuántos faltan);
+    - `check:pantalla` sin fallas nuevas.
+12. **Lo que la interfaz no resuelve:**
+    - hasta que se suelte `[PGP.213]` con su migración, la pantalla muestra el estado vacío;
+    - el nombre real del acreedor lo escribe Tesorería: el banco no lo da;
+    - abrir el movimiento en Bancos (paso 7).
+
 ## 4. Items
 
 | Item | Capa | Qué | Criterio verificable |
