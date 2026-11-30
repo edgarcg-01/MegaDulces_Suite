@@ -28,10 +28,26 @@ import { AlmacenUbicacionesCatalogoService } from '../almacen-ubicaciones-catalo
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { AndenCartelComponent, type CartelUbicacion } from '../anden/components/anden-cartel.component';
 import { csvATabla, decodificarCsv, leerTablaUbicaciones, leerXlsx } from '../shared/ubicaciones-archivo';
+import { tipoPorDefecto } from '../components/ubicaciones-censo.logica';
 
 /** `[UB.RF.15]` `rack` = productos por rack; `rango` y `archivo` crean ubicaciones. */
 type Modo = 'rack' | 'rango' | 'archivo';
 type Sev = 'success' | 'secondary' | 'warn' | 'danger' | 'info';
+
+/**
+ * `[UB.RF.18]` Qué zona nombra un tipo: `tienda_*` es de tienda; surtido y reserva son de bodega.
+ * Recepción, cuarentena y merma no nombran zona y valen en las dos (devuelven `null`).
+ *
+ * ⚠️ Deuda con nombre (ADR-056): esto vive acá porque es el único consumidor. Su lugar es
+ * `libs/contracts` junto a `LOCATION_KINDS`, para que el servidor avise lo mismo.
+ */
+export function zonaDelTipo(t: LocationKind | null): LocationZone | null {
+  if (t === 'tienda_piso' || t === 'tienda_cabecera') return 'T';
+  if (t === 'surtido' || t === 'reserva') return 'B';
+  return null;
+}
+
+const ZONA_TXT: Record<LocationZone, string> = { B: 'bodega', T: 'tienda' };
 
 // [UB.RF.9] En el resumen la etiqueta va con su cuenta: «Se crean 180», no «Se crea 180».
 const ACCION: Record<BulkLocationAction, { label: string; plural: string; sev: Sev }> = {
@@ -88,9 +104,12 @@ const ACCION: Record<BulkLocationAction, { label: string; plural: string; sev: S
             <label class="uc-mini"><span class="sr-only">Nivel hasta</span><input pInputText type="number" class="mono" name="nh" min="1" [max]="nivelMax" [ngModel]="rango().nivel_hasta" (ngModelChange)="setRango('nivel_hasta', $event)" /></label>
           </div>
           <label class="uc-field" for="uc-tipo-r"><span class="uc-l">Tipo</span>
-            <p-select inputId="uc-tipo-r" name="tipo" [options]="tipos" optionLabel="label" optionValue="key" [ngModel]="tipo()" (onChange)="tipo.set($event.value); limpiarPrevia()" appendTo="body" placeholder="Sin tipo" [showClear]="true" />
+            <p-select inputId="uc-tipo-r" name="tipo" [options]="tipos" optionLabel="label" optionValue="key" [ngModel]="tipoRango()" (onChange)="tipoRango.set($event.value); limpiarPrevia()" appendTo="body" placeholder="Sin tipo" [showClear]="true" />
           </label>
           <p class="uc-cuenta" [class.uc-bad]="!cuenta().ok" aria-live="polite">{{ cuentaTxt() }}</p>
+          <!-- [UB.RF.18] El tipo y la zona se contradicen: medido en prod, 6 de las 7 capturas deshechas
+               tenían esa mezcla y las 11 que se quedaron, ninguna. Se avisa, no se bloquea. -->
+          @if (avisoZonaTipo(); as a) { <p class="uc-cuenta uc-warn" role="alert">{{ a }}</p> }
           <button pButton type="submit" class="p-button-sm p-button-outlined" [disabled]="!cuenta().ok || cargando()" [loading]="cargando() && !aplicando()"><span class="p-button-label">Revisar</span></button>
         </form>
       } @else {
@@ -205,7 +224,13 @@ const ACCION: Record<BulkLocationAction, { label: string; plural: string; sev: S
     .uc-pair .uc-l { grid-column:1 / -1; }
     .uc-l { font-size:var(--fs-xs); color:var(--text-muted); }
     .uc-mini input { width:4rem; height:2.5rem; text-align:center; }
-    @media (pointer: coarse) { .uc-mini input, .uc-filebtn { height:2.75rem; } }
+    /* Los campos ya tenían su piso táctil; los BOTONES no. Esta pantalla se usa con el celular en la
+       mano, igual que sus dos hermanas (.ur-tap, .ca-tap), y era la única sin el piso de 44 px. */
+    @media (pointer: coarse) {
+      .uc-mini input, .uc-filebtn { height:2.75rem; }
+      .uc-step button, .uc-confirm button { min-height:2.75rem; }
+      .uc-link { min-height:2.75rem; padding:0 .25rem; }
+    }
     .uc-a { font-size:var(--fs-xs); color:var(--text-muted); }
     .uc-cuenta { margin:0; font-size:var(--fs-sm); flex-basis:100%; }
     .uc-file { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
@@ -218,6 +243,8 @@ const ACCION: Record<BulkLocationAction, { label: string; plural: string; sev: S
     .uc-acts { display:flex; justify-content:flex-end; gap:.5rem; }
     .uc-sub { font-size:var(--fs-xs); color:var(--text-muted); margin:0; }
     .uc-sub.uc-bad, .uc-cuenta.uc-bad, .uc-step.uc-bad { color:var(--bad-fg); }
+    /* [GP.RF.13] el tono para TEXTO: --warn-fg da 2.15:1 sobre blanco y no pasa AA. */
+    .uc-cuenta.uc-warn { color:var(--warn-soft-fg); }
     .uc-link { background:none; border:0; padding:0; color:var(--action); font:inherit; text-decoration:underline; cursor:pointer; }
     .uc-link:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
     /* [GP.RF.13] texto: el tono para texto (el de relleno no llega a 4.5:1). */ .uc-ok { margin:0; font-size:var(--fs-sm); color:var(--ok-soft-fg); }
@@ -260,6 +287,12 @@ export class UbicacionesCapturaComponent {
 
   readonly modo = signal<Modo>('rango');
   readonly rango = signal<LocationRangeSpec>({ zona: 'B', pasillo_desde: 'A', pasillo_hasta: 'D', rack_desde: 1, rack_hasta: 15, nivel_desde: 1, nivel_hasta: 3 });
+  /**
+   * `[UB.RF.18]` El tipo del rango SALE de la zona (`tipoPorDefecto`, la misma regla del alta por
+   * escaneo): bodega = surtido, tienda = piso. Se puede cambiar; vuelve a derivarse al tocar la zona.
+   */
+  readonly tipoRango = signal<LocationKind | null>(tipoPorDefecto('B'));
+  /** El del Excel es otro: ahí la zona la trae cada código, así que nada se deriva. */
   readonly tipo = signal<LocationKind | null>(null);
   readonly archivo = signal<string | null>(null);
   readonly filas = signal<BulkLocationInputRow[]>([]);
@@ -321,7 +354,18 @@ export class UbicacionesCapturaComponent {
   setRango<K extends keyof LocationRangeSpec>(k: K, v: LocationRangeSpec[K]): void {
     const val = (k === 'pasillo_desde' || k === 'pasillo_hasta' ? String(v ?? '').toUpperCase() : k === 'zona' ? v : Number(v)) as LocationRangeSpec[K];
     this.rango.update((r) => ({ ...r, [k]: val }));
+    // [UB.RF.18] La zona ya dice el tipo: tocarla lo pone, en vez de preguntarlo aparte.
+    if (k === 'zona') this.tipoRango.set(tipoPorDefecto(val as LocationZone));
     this.limpiarPrevia();
+  }
+
+  /** `[UB.RF.18]` El tipo elegido nombra la otra zona: se dice antes de crear. No bloquea. */
+  avisoZonaTipo(): string | null {
+    const t = this.tipoRango();
+    const z = zonaDelTipo(t);
+    const zr = this.rango().zona;
+    if (!z || z === zr) return null;
+    return `«${this.tipoLabel(t)}» es de ${ZONA_TXT[z]} y estás creando en ${ZONA_TXT[zr]}: los códigos van a empezar con ${zr}.`;
   }
 
   limpiarPrevia(): void {
@@ -330,8 +374,10 @@ export class UbicacionesCapturaComponent {
   }
 
   private cuerpo(): BulkLocationsBody {
-    const base = { warehouse_id: this.warehouse().id, tipo: this.tipo() };
-    return this.modo() === 'rango' ? { ...base, rango: this.rango() } : { ...base, filas: this.filas(), archivo: this.archivo() };
+    const id = this.warehouse().id;
+    return this.modo() === 'rango'
+      ? { warehouse_id: id, tipo: this.tipoRango(), rango: this.rango() }
+      : { warehouse_id: id, tipo: this.tipo(), filas: this.filas(), archivo: this.archivo() };
   }
 
   revisar(): void {
@@ -373,6 +419,9 @@ export class UbicacionesCapturaComponent {
     this.errArchivo.set(null);
     this.archivo.set(f.name);
     this.filas.set([]);
+    // La cuenta de vacíos es del archivo ANTERIOR hasta que éste se lea: si no se puede leer, no se
+    // deja «· 3 vacíos ignorados» colgando del nombre del nuevo.
+    this.vacias.set(0);
     try {
       const tabla = /\.csv$/i.test(f.name) ? csvATabla(decodificarCsv(await f.arrayBuffer())) : await leerXlsx(await f.arrayBuffer());
       const r = leerTablaUbicaciones(tabla);

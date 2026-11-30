@@ -35,6 +35,19 @@ describe('[PQ.44] la regla de reorden (D33)', () => {
     expect(SVC).not.toMatch(/\$\{oh\} <= rp\.reorder_point`\)/);
   });
 
+  it('⛔ [PQ.171] con la selección del Pedido, el traspaso entra si la que recibe O la que manda está en ella', () => {
+    const CTL = readFileSync(join(__dirname, 'commercial-replenishment.controller.ts'), 'utf8');
+    expect(SVC).toContain('filters.push(q.warehouse_ids?.trim() ? `(bd.wh IN (${lista}) OR bd.src IN (${lista}))` : `bd.wh IN (${lista})`);');
+    // El reparto se calcula ANTES del filtro: elegir sucursales no cambia cuánto le toca a cada una.
+    const plan = SVC.slice(SVC.indexOf('async transferPlan('), SVC.indexOf('async overstockList('));
+    const reparto = plan.indexOf('SUM(deficit_cjs) OVER (PARTITION BY src, product_id)');
+    expect(reparto).toBeGreaterThan(0);
+    expect(reparto).toBeLessThan(plan.indexOf('WHERE ${where}`;'));   // dentro del CTE `bd`, antes del filtro de afuera
+    // El endpoint y la hoja de Excel la reciben.
+    expect(CTL).toContain('this.svc.transferPlan({ warehouse_id, warehouse_ids, supplier_id');
+    expect(CTL).toMatch(/transferPlan\(\{\s+warehouse_ids, supplier_id, brand_id, category_id, search,\s+coverage_days/);
+  });
+
   it('⛔ [PQ.169] D49: Pedido pide lo que dice la cobertura — el cumplimiento del proveedor no multiplica', () => {
     // La cantidad cruda termina en la resta del tránsito, sin ningún factor detrás.
     expect(SVC).toContain(`- (\${transitoDescontado('sum(b.transit_eff_cajas)', 'sum(b.transit_cajas)')}))::numeric, 1)\`;`);

@@ -16,6 +16,12 @@
 - Medido con el caso de una promotora (10 productos a 30 cajas, sólo teclado): de 698 teclas a 240 en escritorio y de 708 a 240 en laptop; sin la nota, 132. La tabla ya no se recorre de lado en 1366.
 - Internal: `atajoDeTecla` pasa de Cotizaciones a `shared/util/atajos-teclado.util.ts` (lo usan dos módulos); `unidadPorLetra` en `captura-teclado.util.ts`; `excedeOrigen` y `enPresentacion` en `libs/contracts`.
 - Pendiente declarado: en el Fold y en el celular la tabla todavía se recorre de lado; el pedido aparte espera la decisión D-PM6.
+### Changed — Gastos: una factura fuera de la norma fiscal se ve pero no se usa para un gasto (PGP.226 · 2026-11-29 · en código, sin soltar)
+- «Mandar a firma» no acepta una factura con uso S01 o con régimen distinto de 612 mientras Administración o Contabilidad no decidan «se usa» en Finanzas › Facturas fuera de norma; el mensaje dice por qué y dónde se decide. Tampoco una decidida «no se usa».
+- «Generar gasto» (comprobación X-A-10) no escribe el gasto con esa factura y le dice a Contabilidad que le toca decidir; también frena una factura que el proveedor canceló después de pedir el gasto.
+- La bandeja de facturas del SAT de Pedir gasto la muestra con el motivo en lugar de «Usar esta factura»; al decidirla, la siguiente vez ya se puede usar.
+- Internal: `frenoDelRegistro` en `norma-fiscal-cfdi.contract.ts` y el lector `shared/norma-fiscal-del-registro.sql.ts`; motivo `fuera_de_norma` en G.5; `fuera_de_norma` en `FacturaPorRegistrar`. Sin migración. La caja no se tocó: ninguna pantalla manda la factura.
+- Finanzas › Facturas fuera de norma: la columna y las cifras dicen que el importe es «con impuestos», y el conteo dice «facturas».
 ### Fixed — Almacén › Ubicaciones: el croquis decía que un mueble no tenía lugar, con el mueble dibujado al lado (UB.PL.15 · 2026-11-27)
 - Con las corridas de los pasillos B y C ya dibujadas en el croquis, el pie de la pantalla seguía diciendo que no tenían lugar. Ahora el aviso cuenta las caras que faltan de verdad.
 - En el camino se corrigió el orden del croquis de Padre Hidalgo: las corridas van c, b, a de izquierda a derecha, como el plano de la sucursal.

@@ -55,9 +55,9 @@ describe('[UB.RF.17] mapa · el número que se pinta', () => {
   });
 
   it('⭐ lo que oye quien no ve el cuadro dice frente, estado, niveles y productos (el color no porta nada solo)', () => {
-    expect(ariaDeRack('A', 5, 'activa', 4, 3)).toBe('Rack A05, frente de nones, dada de alta, 4 niveles, 3 productos asignados');
-    expect(ariaDeRack('B', 1, 'activa', 1, 1)).toBe('Rack B01, frente de nones, dada de alta, 1 nivel, 1 producto asignado');
-    expect(ariaDeRack('C', 12, 'bloqueada', 2, 0)).toBe('Rack C12, frente de pares, con un nivel bloqueado, 2 niveles, sin productos asignados');
+    expect(ariaDeRack('A', 5, 'activa', 4, 3)).toBe('Rack A05, frente de nones, dada de alta, 4 niveles, 3 lugares de producto');
+    expect(ariaDeRack('B', 1, 'activa', 1, 1)).toBe('Rack B01, frente de nones, dada de alta, 1 nivel, 1 lugar de producto');
+    expect(ariaDeRack('C', 12, 'bloqueada', 2, 0)).toBe('Rack C12, frente de pares, con un nivel bloqueado, 2 niveles, sin lugares de producto');
   });
 
   it('NEGATIVA: un rack sin dar de alta no habla de niveles ni de productos que no tiene', () => {
