@@ -916,7 +916,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                                      (sucursal fuera del desglose, sin calcular o con dos orígenes): todo traspaso se alcanza. -->
                                 @if (trasFueraDeTabla(r); as n) {
                                   <button type="button" class="pr-zlink" (click)="setTab(r.product_id, 'tr')"
-                                          title="Traspasos de este producto que no se pueden cambiar en la tabla de arriba: la sucursal no está en el desglose, no se pudo calcular o le llega de dos lugares.">Ver {{ n === 1 ? '1 traspaso más' : n + ' traspasos más' }}</button>
+                                          title="Traspasos de este producto que no se pueden cambiar en la tabla de arriba: la sucursal que lo recibe no está en la tabla (una tuya se lo manda a otra que no elegiste), no se pudo calcular o le llega de dos lugares.">Ver {{ n === 1 ? '1 traspaso más' : n + ' traspasos más' }}</button>
                                 }
                               } @else {
                                 <button type="button" class="pr-zlink" (click)="setTab(r.product_id, 'buy')">← Volver al pedido</button>
@@ -5134,10 +5134,14 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     const brand = this.fBrand || undefined;
     // `[PQ.76]` Con `product_ids` el servidor no topa en 500: trae todos los renglones de esos productos.
     const pageSize = product_ids ? 5000 : 1000;
+    // `[PQ.171]` Los traspasos, de la MISMA selección de sucursales que el pedido (la que recibe o la que
+    // manda). Antes venía la red entera: la lista decía «+8 cj» y en las sucursales elegidas no estaban,
+    // caían en «Ver N traspasos más» (reporte de Compras, 2026-11-30).
+    const sel = ignoreWarehouse && this.wbWarehouses.length ? this.wbWarehouses : undefined;
     return forkJoin({
       buy: this.api.purchaseSuggestion({ supplier_id: sup, brand_id: brand, category_id: cat, warehouse_id: wh, scope: 'needed', search: s, coverage_days: this.coverage, pageSize, product_ids })
         .pipe(catchError(() => of(null as PurchaseSuggestionResponse | null))),
-      tr: this.api.transferSuggestion({ warehouse_id: wh, supplier_id: sup, brand_id: brand, category_id: cat, search: s, coverage_days: this.coverage, pageSize, product_ids })
+      tr: this.api.transferSuggestion({ warehouse_id: wh, warehouse_ids: sel, supplier_id: sup, brand_id: brand, category_id: cat, search: s, coverage_days: this.coverage, pageSize, product_ids })
         .pipe(catchError(() => of(null as TransferSuggestionResponse | null))),
       ov: this.api.overstock({ warehouse_id: wh, supplier_id: sup, brand_id: brand, category_id: cat, search: s, over_days: 90, pageSize, product_ids })
         .pipe(catchError(() => of(null as OverstockResponse | null))),
@@ -5163,7 +5167,8 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
         : { label: 'A comprar', value: t.pedido, format: 'currency', tone: 'brand', sub: 'sin IVA · venta × cobertura' },
       // `[PQ.76]` Total del filtro completo (el del servidor). Antes era la suma de los primeros 500
       // renglones: medido el 2026-11-05, $3.5 M de $5.0 M en traspasos y $9.5 M de $13.2 M en sobrestock.
-      this.kpiDeLista('A traspasar', this.trTotal(), 'desde CEDIS · con impuestos'),
+      // [PQ.171] Del mismo alcance que «A comprar». No sólo sale del CEDIS: Padre Hidalgo, Canindo y Morelia Abastos también mandan.
+      this.kpiDeLista('A traspasar', this.trTotal(), (this.wbWarehouses.length ? 'que reciben o mandan tus sucursales' : 'en toda la red') + ' · con impuestos'),
       this.kpiDeLista('Sobrestock', this.ovTotal(), 'inmovilizado · con impuestos', 'warn'),
       // [PQ.74] «SKUs» salió: el paginador dice cuántos productos hay.
       // `[PQ.38]` Los dos operandos de «Días de existencia», a la vista y con los mismos filtros que

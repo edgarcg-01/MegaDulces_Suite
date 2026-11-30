@@ -81,7 +81,7 @@ export class CommercialReplenishmentController {
 
   @Get('transfer-suggestion')
   @RequirePermissions(Permission.COMPRAS_PEDIDO_VER)
-  @ApiOperation({ summary: 'RA-PRO.20 — traspaso preciso (topología): déficit de sucursal ← stock del CEDIS que la surte. transfer = déficit × min(1, stock_cedis/Σdéficit), en cajas al costo real. Filtros: warehouse_id(destino), supplier_id, category_id, search, coverage_days(=30).' })
+  @ApiOperation({ summary: 'RA-PRO.20 — traspaso preciso (topología): déficit de sucursal ← stock del CEDIS que la surte. transfer = déficit × min(1, stock_cedis/Σdéficit), en cajas al costo real. Filtros: warehouse_id(destino), warehouse_ids(CSV: la que recibe O la que manda), supplier_id, category_id, search, coverage_days(=30).' })
   transferSuggestion(
     @Query('warehouse_id') warehouse_id?: string,
     @Query('supplier_id') supplier_id?: string,
@@ -92,8 +92,10 @@ export class CommercialReplenishmentController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('product_ids') product_ids?: string,
+    // [PQ.171] La selección de sucursales del Pedido: el traspaso entra si la que recibe o la que manda está en ella.
+    @Query('warehouse_ids') warehouse_ids?: string,
   ) {
-    return this.svc.transferPlan({ warehouse_id, supplier_id, brand_id, category_id, search, coverage_days: coverage_days ? Number(coverage_days) : undefined, page: page ? Number(page) : undefined, pageSize: pageSize ? Number(pageSize) : undefined, product_ids });
+    return this.svc.transferPlan({ warehouse_id, warehouse_ids, supplier_id, brand_id, category_id, search, coverage_days: coverage_days ? Number(coverage_days) : undefined, page: page ? Number(page) : undefined, pageSize: pageSize ? Number(pageSize) : undefined, product_ids });
   }
 
   @Get('overstock')
@@ -168,10 +170,11 @@ export class CommercialReplenishmentController {
       export: true,
     });
     // Hoja "Traspasos" — mismos filtros estructurales (proveedor/categoría/búsqueda/cobertura).
-    // Los traspasos son CEDIS→sucursal (cross-warehouse) → no se acotan por warehouse_ids ni por
-    // iad/scope/sobrestock (refinamientos del pedido de compra); es la red completa en scope.
+    // No se acotan por iad/scope/sobrestock (refinamientos del pedido de compra).
+    // [PQ.171] Sí por la selección de sucursales, igual que la pantalla: entra el traspaso que recibe
+    // O manda una sucursal elegida. Antes era la red entera y no cuadraba con lo que se veía.
     const transfers = await this.svc.transferPlan({
-      supplier_id, brand_id, category_id, search,
+      warehouse_ids, supplier_id, brand_id, category_id, search,
       coverage_days: coverage_days ? Number(coverage_days) : undefined,
       export: true,
     });
