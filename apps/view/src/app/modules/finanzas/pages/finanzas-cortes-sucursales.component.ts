@@ -855,7 +855,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
                     <p class="cs-hint">Ningún ticket de este turno se facturó.</p>
                   } @else {
                     <div class="dt-scope"><table class="cs-mini cs-facturas dt-stack">
-                      <thead><tr><th scope="col">Factura</th><th scope="col">Ticket</th><th scope="col">Cliente</th><th scope="col" class="ta-r">Monto</th><th scope="col">Nota de crédito</th></tr></thead>
+                      <thead><tr><th scope="col">Factura</th><th scope="col">Ticket</th><th scope="col">Cliente</th><th scope="col" class="ta-r">Monto con impuestos</th><th scope="col">Nota de crédito</th></tr></thead>
                       <tbody>
                         @for (f of ft.facturas; track f.tipo + '-' + f.folio) {
                           <tr><td role="cell" data-label="Factura"><span class="cs-mono">{{ f.folio }}</span><span class="cs-sub-celda">{{ f.tipo_nombre ?? ('Tipo ' + f.tipo) }}@if (f.fecha !== c.fecha) { · facturada el {{ dmy(f.fecha) }} }</span></td>
