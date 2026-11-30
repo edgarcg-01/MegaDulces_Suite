@@ -15,6 +15,7 @@ import { AnalisisStateService } from './modules/tienda/analisis/analisis-state.s
 import { rutasDelPanel } from './core/panel/panel-routes';
 import { SplitShellComponent } from './core/panel/split-shell.component';
 import { countFocusGuard } from './core/guards/count-focus.guard';
+import { contarInventarioGuard } from './core/guards/contar-inventario.guard';
 import { unsavedChangesGuard } from './core/guards/unsaved-changes.guard';
 
 /** `[LE.6.9]` Quien tiene la clave del cambio entra a la Ventanilla; los demás siguen en Captura (D34). */
@@ -1839,7 +1840,9 @@ export const routes: Routes = [
         // Fase I.2 — página del contador (handheld, conteo ciego)
         path: 'inventory/count',
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-count.component').then(m => m.ComercialInventoryCountComponent),
-        canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_CONTAR)],
+        // `[IC.27]` La clave CONTAR o estar asignado al folio: el equipo se arma con gente de
+        // otras sucursales y de oficinas (90 promotoras activas, ninguna con la clave).
+        canActivate: [contarInventarioGuard],
         canDeactivate: [countFocusGuard]
       },
       {
