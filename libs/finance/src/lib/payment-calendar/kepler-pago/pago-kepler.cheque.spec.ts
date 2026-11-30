@@ -54,6 +54,19 @@ describe('[PGP.171] el cheque en Kepler', () => {
     expect(r.ok && r.plan.kdxf[0]['c4']).toBe(26);
   });
 
+  it('[PGP.234] el cheque de nómina lleva a nombre de quién en las observaciones (c24), como lo captura Tesorería', () => {
+    const r = armarPagoKepler(entrada({ observaciones: '  María del  Carmen Pérez ' }));
+    expect(r.ok && r.plan.kdm1['c24']).toBe('María del Carmen Pérez');
+    // El acreedor (c32) sigue siendo el de Kepler: en la nómina, «NOMINA».
+    expect(r.ok && r.plan.kdm1['c32']).toBe('PROVEEDOR DE PRUEBA');
+    // Control: sin nombre, las observaciones van vacías (lo de siempre).
+    const sin = armarPagoKepler(entrada());
+    expect(sin.ok && sin.plan.kdm1['c24']).toBe('');
+    // Nunca más de 60 letras (el tope de «a nombre de»).
+    const largo = armarPagoKepler(entrada({ observaciones: 'N'.repeat(70) }));
+    expect(largo.ok && String(largo.plan.kdm1['c24']).length).toBe(60);
+  });
+
   it('NEGATIVA: un número de cheque que no es número no se escribe', () => {
     const r = armarPagoKepler(entrada({ cheque: '12' }));
     expect(r.ok).toBe(false);

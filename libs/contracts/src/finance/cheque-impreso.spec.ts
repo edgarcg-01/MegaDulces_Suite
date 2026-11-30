@@ -161,6 +161,21 @@ describe('[PGP.165] ¿el pago puede salir en cheque impreso?', () => {
     expect(d.ok ? '' : d.texto).toContain('A SA · B SA');
   });
 
+  it('[PGP.234] el cheque de nómina sale a nombre de la persona escrita en «Preparar», no de «NOMINA»', () => {
+    const nomina = pago({ reference_text: '17219', amount_assigned: '2187.60', banco: 'SANTANDER', items: [{ applied_amount: '2187.60', beneficiary: 'NOMINA' }] });
+    expect(dictamenCheque({ ...nomina, a_nombre_de: '  María del  Carmen Pérez ' })).toMatchObject({ ok: true, folio: '17219', beneficiario: 'MARÍA DEL CARMEN PÉREZ' });
+    // Control: sin el nombre escrito, el de la factura (lo de siempre).
+    expect(dictamenCheque(nomina)).toMatchObject({ ok: true, beneficiario: 'NOMINA' });
+  });
+
+  it('[PGP.234] el nombre escrito también resuelve dos beneficiarios distintos; uno vacío no cuenta', () => {
+    const dos = pago({ items: [{ applied_amount: 100_000, beneficiary: 'A SA' }, { applied_amount: 7_446.93, beneficiary: 'B SA' }] });
+    expect(dictamenCheque({ ...dos, a_nombre_de: 'A SA' })).toMatchObject({ ok: true, beneficiario: 'A SA' });
+    expect(dictamenCheque({ ...dos, a_nombre_de: '   ' })).toMatchObject({ ok: false, motivo: 'varios_beneficiarios' });
+    // NEGATIVA: el nombre no salta las otras reglas (un cheque que no cuadra no se imprime aunque traiga nombre).
+    expect(dictamenCheque({ ...pago({ amount_assigned: '107446.94' }), a_nombre_de: 'A SA' })).toMatchObject({ ok: false, motivo: 'no_cuadra' });
+  });
+
   it('no pide la autorización de la Suite: la autoriza la firma de Dirección en el papel', () => {
     // El contrato no tiene ningún campo de autorización: si alguien lo agrega, esta prueba lo obliga a decidirlo aquí.
     expect(Object.keys(pago()).sort()).toEqual(['amount_assigned', 'banco', 'items', 'payment_method', 'reference_text']);

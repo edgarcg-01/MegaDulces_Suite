@@ -47,8 +47,8 @@ describe('[PGP.190.2] la ✕ para quitar una transferencia se ve', () => {
     c.activarVarias(true);
     c.agregarTransferencia();
     pintar();
-    const xs = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label^="Quitar la transferencia"]')];
-    expect(xs.map((b) => b.getAttribute('aria-label'))).toEqual(['Quitar la transferencia 1', 'Quitar la transferencia 2', 'Quitar la transferencia 3']);
+    const xs = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label^="Quitar la parte"]')];
+    expect(xs.map((b) => b.getAttribute('aria-label'))).toEqual(['Quitar la parte 1', 'Quitar la parte 2', 'Quitar la parte 3']);
     for (const b of xs) {
       expect(b.querySelector('.pi.pi-times')).not.toBeNull();
       expect(b.querySelector('.pi')?.getAttribute('aria-hidden')).toBe('true');
@@ -65,7 +65,7 @@ describe('[PGP.190.2] la ✕ para quitar una transferencia se ve', () => {
     c.prepareVisible = true;
     c.activarVarias(true);
     pintar();
-    expect(document.querySelectorAll('button[aria-label^="Quitar la transferencia"]').length).toBe(0);
+    expect(document.querySelectorAll('button[aria-label^="Quitar la parte"]').length).toBe(0);
     expect(document.querySelectorAll('.cal-prep-tr').length).toBe(2);
   });
 });
