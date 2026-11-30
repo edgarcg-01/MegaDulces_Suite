@@ -7,6 +7,16 @@ import { throwError } from 'rxjs';
 import { loginUrlTree } from '../auth/login-redirect';
 import { enRutaPublica } from '../auth/rutas-publicas';
 
+/**
+ * `[ICR.M21]` ¿La persona está parada en la pantalla de login? Acepta la URL con query (viene
+ * siempre con `?returnUrl=` o `?reason=`), con hash y con el outlet del panel, igual que
+ * `esRutaPublica`. Se mira **la pantalla**, no la URL de la petición: el 401 lo provoca una
+ * llamada de fondo (telemetría, accesos), no el formulario.
+ */
+export function esPantallaDeLogin(url: string | null | undefined): boolean {
+  return String(url ?? '').replace(/^\/+/, '').split(/[/?#(;]/)[0] === 'login';
+}
+
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const authService = inject(AuthService);
   const router = inject(Router);
@@ -59,6 +69,26 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       // perdiendo dónde estabas. Ahora se lleva el motivo y la ruta de vuelta.
       if (error.status === 401) {
         const from = router.url;
+        /*
+          ⛔⛔ `[ICR.M21]` **Si ya estás en el login, un 401 NO vuelve a navegar — te BORRA lo que
+          estás tecleando.**
+
+          Medido el 2026-11-30 con la pantalla viva: al abrir `/login`, la telemetría de uso
+          dispara `GET /api/telemetry/suite` sin sesión (todavía no hay), eso contesta **401**, y
+          este bloque navegaba a `/login?reason=expired`. Esa navegación **recrea el componente**,
+          así que el usuario y la contraseña a medio escribir se pierden. El síntoma se ve como
+          «el campo no acepta lo que escribo», que manda a buscar el defecto donde no está.
+
+          Es la ironía de `[CG.203]`: ahí el 401 del arranque mandaba al login desde una pantalla
+          pública; acá manda al login **desde el login**. La lista `RUTAS_PUBLICAS` no cubre este
+          caso a propósito —`login` no es una pantalla pública, es LA puerta—, así que la guarda
+          va acá, que es donde se decide navegar.
+
+          ⛔ Tampoco se hace `logout()`: no hay sesión que cerrar, y llamarlo limpia el
+          `localStorage` en medio del tecleo. El error igual se propaga: quien pidió esa petición
+          decide qué mostrar.
+        */
+        if (esPantallaDeLogin(from)) return throwError(() => error);
         // `[COT.50]` Involuntario: la cotización a medias se queda para cuando vuelva a entrar.
         authService.logout({ involuntario: true });
         // La regla de "a dónde volver" vive en 'login-redirect', compartida con
