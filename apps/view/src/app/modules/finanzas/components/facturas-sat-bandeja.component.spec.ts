@@ -22,7 +22,7 @@ const GASOLINERA: ProveedorDeLaBandeja = { clave: 'GZS13A', nombre: 'GASOLINERA 
 const F = (over: Partial<FacturaPorRegistrar> = {}): FacturaPorRegistrar => ({
   uuid: '5a5a0001-0000-4000-8000-000000000001', emisor_rfc: 'QZA991231AA1', emisor_nombre: 'GASOLINERA DE PRUEBA SA DE CV', serie_folio: 'A-501',
   fecha: '2026-11-05', dias: 10, total: 500, subtotal: 431.03, descuento: 0, iva: 68.97, metodo_pago: 'PUE', forma_pago: '04',
-  acreedores: [ACREEDOR], sucursal: sucursalPropuesta(new Map([['06', 5]])), contabilizada: false, motivo: 'En Kepler no hay una X-A-15…', avisos: [], ...over,
+  acreedores: [ACREEDOR], sucursal: sucursalPropuesta(new Map([['06', 5]])), contabilizada: false, motivo: 'En Kepler no hay una X-A-15…', avisos: [], fuera_de_norma: null, ...over,
 });
 const B = (over: Partial<BandejaDeFacturasSat> = {}): BandejaDeFacturasSat => ({
   sucursal: '06', desde: '2026-10-01', ultima_llegada: '2026-11-15T05:52:00.000Z', horas_sin_llegadas: 3,
@@ -198,6 +198,25 @@ describe('[PGP.122] S.13 + S.17 FacturasSatBandejaComponent', () => {
     fix.detectChanges();
     expect(botones('Usar esta factura').length).toBe(0);
     expect(txt()).toContain('Kepler tiene para GZS13A el RFC QZF991231ZZ9');
+  });
+
+  it('⛔ [PGP.226] fuera de la norma fiscal: se ve, no se ofrece usarla, dice por qué y dónde se decide; el proveedor sigue siendo de aquí', () => {
+    const NORMA = 'Uso S01 (sin efectos fiscales): necesita la autorización de Administración o Contabilidad (se decide en Finanzas › Facturas fuera de norma)';
+    montar('06', GASOLINERA);
+    bandeja().flush(B({ por_registrar: [F({ fuera_de_norma: NORMA }), F({ uuid: 'f0000000-0000-4000-8000-000000000002', serie_folio: 'A-2' })] }));
+    fix.detectChanges();
+    // Control: la otra factura del mismo proveedor sí se ofrece (una sola, no las dos).
+    expect(botones('Usar esta factura').length).toBe(1);
+    expect(txt()).toContain(NORMA);
+    expect(c.registrableAqui(F({ fuera_de_norma: NORMA }))).toBe(false);
+    expect(c.porQueNo(F({ fuera_de_norma: NORMA }))).toBe(NORMA);
+    // Sin proveedor elegido: aunque TODAS sus facturas estén fuera de norma, el emisor tiene acreedor en esta base
+    // (no se manda a «sin acreedor en Kepler»).
+    const solo = B({ por_registrar: [F({ fuera_de_norma: NORMA })] });
+    montar();
+    bandeja().flush(solo);
+    expect(c.emisores().map((e) => [e.nombre, e.acreedor?.clave ?? null, e.por_que_no])).toEqual([['GASOLINERA DE PRUEBA', 'GZS13A', null]]);
+    expect(c.sinAcreedor().length).toBe(0);
   });
 
   it('la sucursal se nombra («06 Canindo»), no sólo su clave', () => {

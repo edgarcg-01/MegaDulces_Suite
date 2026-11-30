@@ -70,7 +70,7 @@ Module._resolveFilename = function (req, ...rest) {
   if (req === '@megadulces/contracts') return path.join(CONTRATOS, 'index.ts');
   if (req.startsWith('@megadulces/contracts/')) {
     const sub = path.join(CONTRATOS, req.slice('@megadulces/contracts/'.length));
-    for (const f of [`${sub}.ts`, path.join(sub, 'index.ts')]) if (fs.existsSync(f)) return f;
+    for (const f of [`${sub}.ts`, `${sub}.contract.ts`, path.join(sub, 'index.ts')]) if (fs.existsSync(f)) return f;
   }
   return resolver.call(this, req, ...rest);
 };
@@ -152,6 +152,7 @@ async function main() {
   if (!(await knex.schema.withSchema('finance').hasColumn('expense_proofs', 'kepler_expense_status'))) {
     noMedido('falta la migración de [PGP.123] (20261115124001) en esta base');
   }
+  if (!(await knex.schema.withSchema('finance').hasTable('cfdi_norm_authorizations'))) noMedido('falta la migración de [PGP.224] (20261126215436) en esta base: sin ella no hay decisiones de la norma fiscal');
   const hoy = todayMx();
   const MES = `kdc2${hoy.slice(2, 4)}${hoy.slice(5, 7)}`;
 
@@ -215,6 +216,8 @@ async function main() {
   const proofs = new ExpenseProofsService(tk, ctx, {}, almacen, lector, undefined, undefined, undefined, undefined, comp);
 
   const sembradas = { kdm1: [], kdxd: [] };
+  const cfdisSembrados = [];
+  const decisionesSembradas = [];
   const sembrar = async (tabla, filas) => {
     for (const f of filas) {
       const cols = Object.keys(f);
@@ -251,7 +254,7 @@ async function main() {
     if (!sw0) return;
     // Lo que haya dejado una corrida abortada, por los folios EXCLUSIVOS de la prueba (no existen en ningún Kepler).
     const FOLIOS = ['0990120', '0990121', '0990122', '0990123', '0990124', '0990125', '0990126', '0990127', '0990128', '0990129',
-      '0990140', '0990141', '0990142', '0990143', '0990144', '0990145', '0990146', '0990147', '0990150', '0990151', '0990152', '0990153'];
+      '0990140', '0990141', '0990142', '0990143', '0990144', '0990145', '0990146', '0990147', '0990150', '0990151', '0990152', '0990153', '0990160'];
     await knex.raw(`DELETE FROM kepler_ods.kdm1 WHERE sucursal = ? AND c2 = 'X' AND c3 = 'A' AND ((c4 = 15 AND c6 = ANY(?)) OR (c4 = 10 AND c39 = ANY(?)))`, [SUC, FOLIOS, FOLIOS]);
     const viejos = await knex('finance.expense_proofs').where({ tenant_id: T, sucursal: SUC, solicitante: 'prueba pgp123' }).whereIn('folio_solicitud', FOLIOS).pluck('id');
     if (viejos.length) {
@@ -661,6 +664,33 @@ async function main() {
     const rj = await proofs.reject(m2, QUIEN.full_name, 'prueba: su gasto nunca se escribió', QUIEN);
     check(rj.status === 'rechazada', 'sin gasto escrito por la Suite, el rechazo de siempre pasa', rj);
 
+    // ── P ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    // Después de N a propósito: escribe un gasto, y antes correría los folios que esperan las secciones de arriba (O no los mira).
+    console.log('\n— P. ⛔ [PGP.226] La factura del vale está fuera de la norma fiscal: no se escribe; decidida «se usa», sí');
+    await interruptor(true);
+    await solicitudEnKepler('0990160');
+    await solicitudEnOds('0990160');
+    const UUID_S01 = '0c0c0c0c-2222-4333-8444-955555555555';
+    // En MAYÚSCULAS, como las recibidas de prod; el vale la guarda en minúsculas.
+    await knex.raw(`INSERT INTO fiscal.cfdis (tenant_id, uuid, rol, tipo_comprobante, emisor_rfc, receptor_uso_cfdi, receptor_regimen, subtotal, total_trasladados, total, estatus_sat, fecha, serie, folio)
+      VALUES (?, ?, 'recibidas', 'I', 'XAXX010101000', 'S01', '612', 100, 16, 116, 'vigente', now(), 'F', '129')`, [T, UUID_S01.toUpperCase()]);
+    cfdisSembrados.push(UUID_S01.toUpperCase());
+    const p = await valeAprobado('0990160', { cfdi_uuid: UUID_S01 });
+    await proofs.validate(p, QUIEN.full_name, PANTALLA, QUIEN);
+    const rp = await generar(p);
+    check(rp?.status === 'pending' && /La factura no sirve para el gasto: Uso S01 \(sin efectos fiscales\): .*\(se decide en Finanzas › Facturas fuera de norma\)/.test(rp?.nota ?? '')
+      && (await gastoEnKepler('0990160')).length === 0,
+      '⛔ S01 sin decisión → al generar queda pendiente con el motivo y dónde se decide, y Kepler no se toca', rp);
+    const fp = (await proofs.esperanKepler(2000)).vales.find((x) => x.id === p);
+    check(fp?.gasto_kepler?.comprobacion.listo === false && fp.gasto_kepler.comprobacion.motivo === 'fuera_de_norma' && fp.gasto_kepler.comprobacion.quien === 'contabilidad',
+      'la cola lo dice: fuera de norma, y le toca a Contabilidad (la decide en la bandeja)', fp?.gasto_kepler?.comprobacion);
+    await knex('finance.cfdi_norm_authorizations').insert({ tenant_id: T, cfdi_uuid: UUID_S01, norm_rule: 'sin_efectos_fiscales', decision: 'se_usa',
+      reason: 'decisión de prueba de la comprobación', created_by: 'conta.prueba', updated_by: 'conta.prueba' });
+    decisionesSembradas.push(UUID_S01);
+    const rp2 = await generar(p);
+    check(rp2?.status === 'written' && (await gastoEnKepler('0990160')).length === 1,
+      '⭐ decidida «se usa» (Administración o Contabilidad): el mismo «Generar gasto» ya lo escribe en Kepler', rp2);
+
     // ── O ────────────────────────────────────────────────────────────────────────────────────────────────────────────
     console.log('\n— O. [PGP.122] La solicitud nacida en la Suite que Kepler rechazó: la cola dice cómo va su escritura y se abre por su id');
     if (!(await knex.schema.withSchema('finance').hasColumn('expense_proofs', 'kepler_request_status'))) {
@@ -678,6 +708,7 @@ async function main() {
       const bx = await proofs.buscarGastos('00000000-0000-0000-0000-000000000000');
       check(bx.vales.length === 0, 'un id que no existe no trae nada (no cae a la búsqueda por texto)', bx.vales.length);
     }
+
   } finally {
     // ── Limpieza: exactamente lo que se creó ──────────────────────────────────────────────────────────────────────────
     const err = (q) => q.catch((x) => console.log(`  ! limpieza: ${x.message}`));
@@ -690,6 +721,8 @@ async function main() {
     for (const [tabla, ctids] of Object.entries(sembradas)) {
       if (ctids.length) await err(knex.raw(`DELETE FROM kepler_ods.${tabla} WHERE ctid = ANY(?::tid[])`, [ctids]));
     }
+    if (decisionesSembradas.length) await err(knex('finance.cfdi_norm_authorizations').where({ tenant_id: T }).whereIn('cfdi_uuid', decisionesSembradas).del());
+    if (cfdisSembrados.length) await err(knex('fiscal.cfdis').where({ tenant_id: T }).whereIn('uuid', cfdisSembrados).del());
     if (sw0) await err(knex('commercial.kepler_push_switch').where({ tenant_id: T, sucursal: SUC, tipo: TIPO }).update({ encendida: sw0.encendida, tope_dia: sw0.tope_dia }));
     if (!latido0) await err(knex('analytics.cron_runs').where({ tenant_id: T, job_key: JOB }).del());
     const quedan = ids.length ? Number((await knex('finance.expense_proofs').whereIn('id', ids).count({ n: '*' }))[0].n) : 0;
