@@ -125,7 +125,7 @@ spec:
           # `npm run check:base-tags`: si cambiás `Dockerfile.pg` o `pgbackrest.conf` y no lo
           # bumpeás, la compuerta se pone roja. Sin ella, prod seguiría sirviendo la imagen
           # VIEJA sin un solo error.
-          image: localhost:5000/trade-prod-pg:base-a5997f0732cf
+          image: localhost:5000/trade-prod-pg:base-9142b71b47d6
           # ═══ [K3S.42] EL `command` DEL COMPOSE — SIN ESTO EL POD ARRANCA EN DEFAULTS ═══
           #
           # ⛔⛔ ESTO FALTABA EN LOS TRES MANIFIESTOS Y DOS YA ESTABAN EN PRODUCCIÓN ASÍ.
