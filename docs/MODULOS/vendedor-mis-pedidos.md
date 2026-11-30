@@ -6,6 +6,27 @@ nuevas van arriba.
 
 ---
 
+## El día ya no sale vacío a quien junta muchos pedidos abiertos (MCP.37, 2026-11-30)
+
+- **Problema:** un vendedor levantó 17 pedidos el 30-nov y su «Mis pedidos» de ese día salía vacío, sin aviso. Medido
+  en prod: tenía **554** pedidos de ruta confirmados y sin entrega registrada (desde el 11-sep). El servidor los
+  ordena por día de entrega, del más viejo al más nuevo, se queda con los primeros **500** y **después** filtra por el
+  día elegido: los de hoy estaban en los lugares 538 a 554, fuera del tope. Otros dos vendedores iban en 407 y 404.
+- **Solución:** el día viaja a la consulta (`creadoEl`) y se filtra **antes** del tope. La lista de un día trae sólo
+  lo levantado ese día, junte quien junte. Nada más cambia: los mismos estados, el mismo orden, el mismo avance.
+- **Cómo:** `PresaleControlService.leerPedidos` acepta `creadoEl` (día en hora de México) y lo pone en el `WHERE`;
+  `sellerStatus` se lo pasa cuando la app manda `?date=`. Sin día (apps de antes) se comporta igual que antes.
+- **Por qué no subir el tope:** sólo aplaza el mismo vacío, porque los pedidos abiertos siguen sumando. El fondo es de
+  proceso: de los pedidos abiertos de todos los vendedores, **2,063 están surtidos y ahí se quedaron**, y la entrega
+  sólo se ha registrado **14 veces** (la última el 16-oct). Si la ruta termina en el surtido o debe registrar la
+  entrega es decisión del PM; darlos por entregados sin que nadie lo vea afirmaría algo que no pasó.
+- **Pruebas:** `presale-picking.mis-pedidos-dia.spec.ts` (3: el día llega a la consulta; sin día no se inventa; un día
+  mal escrito o futuro no consulta) con un sabotaje en rojo; `presale-control.creado-el.it.spec.ts` contra Postgres
+  real en el CI (520 abiertos viejos + 2 de hoy: sin `creadoEl` los de hoy no vienen, con él vienen exactamente los
+  dos).
+
+---
+
 ## Pasar una cotización a venta, ver la existencia al cotizar y leer la etiqueta del pedido (MCP.33–35, 2026-11-24)
 
 - **Problema:** una cotización que el cliente aceptaba se volvía a capturar: «Convertir en pedido» copiaba los
