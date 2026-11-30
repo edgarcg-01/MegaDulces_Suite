@@ -579,6 +579,20 @@ export class ComprasCitasComponent implements OnInit {
     // `[PQ.3.10]` Un acuerdo lleva a su reunión: `/compras/citas?reunion=<id>` la abre en el detalle.
     const reunion = this.route.snapshot.queryParamMap.get('reunion');
     if (reunion) this.abrir(reunion);
+    // `[PQ.3.9]` Revisión lleva a agendar: `/compras/citas?agendar=<clave>&nombre=<nombre>&tipo=business_review` abre
+    // «Agendar» con el proveedor y el tipo puestos. La clave la vuelve a validar la API al guardar (catálogo).
+    this.agendarDesdeEnlace();
+  }
+
+  private agendarDesdeEnlace(): void {
+    const p = this.route.snapshot.queryParamMap;
+    const code = (p.get('agendar') ?? '').trim();
+    if (!code || !this.puedeAgendar()) return;
+    this.abrirNueva();
+    const name = (p.get('nombre') ?? '').trim();
+    this.fProveedor = { code, name: name && name !== `Clave ${code}` ? name : null, etiqueta: name ? `${name} · ${code}` : `Clave ${code}` };
+    const tipo = p.get('tipo');
+    if (tipo && (TIPOS_REUNION as readonly string[]).includes(tipo)) this.cambiarTipo(tipo);
   }
 
   cargar(): void {

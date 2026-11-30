@@ -1480,6 +1480,13 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/compras/pages/compras-acuerdos.component').then(m => m.ComprasAcuerdosComponent),
         canActivate: [anyPermissionGuard(Permission.COMPRAS_CITAS_VER, Permission.COMPRAS_CITAS_AGENDAR)]
       },
+      {
+        // `[PQ.3.9]` Proveedores › Revisión: a quién le debemos la revisión de negocio del periodo y su ficha (anexo C
+        // §10.21). Con las llaves de Citas (las dos abren: NO REBOTE); la periodicidad la guarda la llave del ciclo.
+        path: 'revision',
+        loadComponent: () => import('./modules/compras/pages/compras-revision.component').then(m => m.ComprasRevisionComponent),
+        canActivate: [anyPermissionGuard(Permission.COMPRAS_CITAS_VER, Permission.COMPRAS_CITAS_AGENDAR)]
+      },
       { path: 'que-toca', redirectTo: 'pedido', pathMatch: 'full' },
       { path: 'pedido-real', redirectTo: 'pedido', pathMatch: 'full' },        // fusionada en Pedido
       { path: 'existencia-critica', redirectTo: 'pedido', pathMatch: 'full' }, // fusionada en Pedido
