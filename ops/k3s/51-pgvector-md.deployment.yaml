@@ -62,6 +62,26 @@ spec:
       # ⚠️ 65 GB no se apagan de golpe. Postgres necesita su checkpoint de cierre; si lo matan
       # antes, el arranque siguiente entra en recuperación y tarda. El default de K8s son 30 s.
       terminationGracePeriodSeconds: 120
+      # ⛔⛔ SIN ESTO NO ENTRA UN SOLO DATO DE KEPLER. No es «la base de los embeddings»: acá viven
+      # las réplicas de las NUEVE sucursales, así que si este pod no queda `Ready`, el Service se
+      # queda sin endpoints y TODA la ingesta falla con `ECONNREFUSED` contra su ClusterIP.
+      #
+      # El kernel `7.0.0-44` (2026-11-29) niega señales entre procesos en los contenedores y
+      # PostgreSQL 16+ usa `SIGURG` para despertar a los suyos. Acá el síntoma fue más engañoso
+      # que en `pg-prod`: el log decía **`database system is ready to accept connections`** y aun
+      # así **una conexión nueva no se atendía nunca** — medido: `select count(*) from pg_database`
+      # colgada los 25 s del tope, y el readiness fallando con `command timed out after 15s`.
+      # O sea: «listo» en el log y mudo en la práctica. Estuvo 23 min así, con la ingesta entera
+      # caída y los slots `sub_md_NN` reteniendo WAL que crecía en cada sucursal (67 MB en la 08).
+      #
+      # ⚠️ Esto ESQUIVA el problema, no lo arregla: baja AppArmor para este pod. La cura de fondo
+      # es volver al kernel `7.0.0-38`. Historia completa y las cuatro salidas: `docs/GOTCHAS.md` §99.
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        appArmorProfile:
+          type: Unconfined
       containers:
         - name: postgres
           image: pgvector/pgvector:pg18

@@ -73,6 +73,16 @@ export const PAGOS_TABS: readonly PageTab[] = [
     permission: Permission.COMPRAS_OBLIGACIONES_VER,
   },
   {
+    // `[PGP.214]` Lo que el banco cobra solo (domiciliaciones, créditos, seguros, comisiones), sustentado por un contrato
+    // (anexo CR). Entra por ser un paso del ciclo, no por tema: sin el contrato confirmado, el cargo no entra al Calendario
+    // y el programa se puede llevar el dinero que el banco va a cobrar (DCR9). Va pegada a «Cuentas de pago» porque las
+    // dos se resuelven ANTES de armar el programa.
+    label: 'Contratos de cargo',
+    route: '/finanzas/contratos-cargo',
+    icon: 'pi pi-file-check',
+    permission: Permission.FINANCE_PAYMENTS_VER,
+  },
+  {
     // `[PGP.229]` Las facturas fuera de norma fiscal (S01, régimen ≠ 612) que esperan la decisión de Administración o
     // Contabilidad. Es un paso del ciclo, no un reporte: sin esa decisión el Calendario no autoriza el pago. Va después
     // de «Cuentas de pago» porque las dos se resuelven antes de autorizar.
