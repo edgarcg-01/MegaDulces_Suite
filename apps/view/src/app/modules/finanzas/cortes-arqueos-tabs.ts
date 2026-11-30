@@ -6,11 +6,12 @@ import { Permission } from '../../core/constants/permissions';
  *
  * - **Cortes / Sucursales** (`[CSU]`): el corte de caja POS (`U-D-23`) → el cobro que lo salda → el
  *   arqueo del turno.
+ * - **Facturas de contado** (`[CSU.32]`): cada factura de contado → su ticket → el corte de su turno → el banco.
  * - **Cuadre de movimientos** (`[SM.9]`): el arqueo ciego contra el corte de caja (ADR-029).
  *
  * Eran dos renglones del sidebar de Finanzas (uno en «Ingresos» y otro en «Egresos y bancos»); los dos
  * miran la misma caja de sucursal. Se pliegan en uno para que el sidebar quepa sin scroll.
- * ⛔ La barra la pintan las DOS páginas (lección de `[NAV.2]`). Cada pestaña conserva su permiso.
+ * ⛔ La barra la pintan TODAS sus páginas (lección de `[NAV.2]`). Cada pestaña conserva su permiso.
  */
 /** ⛔ `[AUD-A5]` El conjunto no se llama como ninguna de sus pestañas: la migaja toma este nombre. */
 export const CORTES_ARQUEOS_LABEL = 'Cortes y arqueos';
@@ -20,6 +21,13 @@ export const CORTES_ARQUEOS_TABS: PageTab[] = [
     label: 'Cortes / Sucursales',
     route: '/finanzas/cortes-sucursales',
     icon: 'pi pi-shop',
+    permission: Permission.FINANCE_CORTES_VER,
+  },
+  {
+    // [CSU.32] Anexo FB: cada factura de contado → su ticket → su corte → el banco. Mismo permiso que Cortes.
+    label: 'Facturas de contado',
+    route: '/finanzas/cortes-sucursales/facturas',
+    icon: 'pi pi-file',
     permission: Permission.FINANCE_CORTES_VER,
   },
   {
