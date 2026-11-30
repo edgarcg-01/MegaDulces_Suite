@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, OnInit, afterNextRender, computed, inject, input, output, signal,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
@@ -10,16 +12,17 @@ import { DialogModule } from 'primeng/dialog';
 import type { DialogPassThrough } from 'primeng/types/dialog';
 import { TextareaModule } from 'primeng/textarea';
 import {
-  partirCaptura, RECHAZO_KEPLER_MSG, TOPE_COBERTURA_DIAS, warehouseName,
+  enPresentacion, excedeOrigen, partirCaptura, RECHAZO_KEPLER_MSG, TOPE_COBERTURA_DIAS, warehouseName,
   type AlcanceRenglon, type AutoabastoManoEnviarResponse, type AutoabastoManoProducto, type AutoabastoManoRenglon,
-  type DestinoCaptura, type GrupoCaptura, type RechazoKepler,
+  type DestinoCaptura, type GrupoCaptura, type RechazoKepler, type UnidadCaptura,
 } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { makeDebouncedSearch } from '../../../shared/util/debounced-search.util';
-import { moverEntreCampos, pasoPorTecla } from '../../../shared/util/captura-teclado.util';
+import { moverEntreCampos, pasoPorTecla, unidadPorLetra } from '../../../shared/util/captura-teclado.util';
+import { atajoDeTecla } from '../../../shared/util/atajos-teclado.util';
 import { AutoabastoService } from '../autoabasto.service';
 import { qty } from '../porques.util';
 
@@ -85,9 +88,13 @@ interface Fila {
     .am-sec-t { margin: 0; font-size: var(--fs-lg); font-weight: 700; }
     .am-txt { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); max-width: 72ch; }
     .am-quien { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+    .am-quien-l { font-size: var(--fs-sm); color: var(--text-muted); }
+    .am-busca-h { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; justify-content: space-between; }
     .am-search { width: 100%; font-size: var(--fs-body); }
     .am-keys { font-size: var(--fs-xs); color: var(--text-faint); }
-    .am-res { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-color); }
+    /* [AB.PM.6] Las sugerencias no empujan la tabla fuera de la pantalla: ~4 filas, y ↑ ↓ las recorren adentro. */
+    .am-res { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-color);
+              max-height: min(22rem, 42vh); overflow-y: auto; }
     .am-ri { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center;
              padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border-color); }
     .am-ri-on { background: var(--surface-selected-bg); box-shadow: inset 3px 0 0 var(--action); }
@@ -103,7 +110,7 @@ interface Fila {
     .am-chip-warn { background: var(--warn-soft-bg); color: var(--warn-soft-fg); border-color: var(--warn-border); }
     .am-kepler { display: flex; gap: .375rem; align-items: baseline; margin-top: var(--sp-1); font-size: var(--fs-xs);
                  font-weight: 600; color: var(--bad-fg); line-height: 1.4; }
-    .am-c-prod { min-width: 16rem; }
+    .am-c-prod { min-width: 14rem; }
     .am-band { font-weight: 700; font-size: var(--fs-sm); }
     .am-band-sub { font-weight: 500; color: var(--text-muted); }
     .am-al { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -115,7 +122,7 @@ interface Fila {
                   background: var(--card-bg); color: var(--text-main); cursor: pointer; font-size: var(--fs-body); }
     .am-qty { width: 4.5rem; height: 2rem; text-align: right; font-variant-numeric: tabular-nums; }
     .am-u { min-width: 6rem; }
-    .am-dest { min-width: 11rem; }
+    .am-dest { min-width: 9rem; }
     .am-x { background: none; border: 0; color: var(--text-faint); width: 2rem; height: 2rem; border-radius: var(--r-sm); cursor: pointer; }
     .am-x:hover { color: var(--bad-fg); background: var(--surface-hover-bg); }
     .am-save { display: block; font-size: var(--fs-xs); color: var(--text-faint); }
@@ -128,10 +135,13 @@ interface Fila {
     .am-link { background: none; border: 0; padding: 0; color: var(--action); font: inherit; font-weight: 600; cursor: pointer; }
     .am-cols { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: flex-start; }
     .am-main { flex: 999 1 40rem; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
-    .am-side { flex: 1 1 20rem; min-width: 0; }
+    /* [AB.PM.6] «Lo que sale» va DEBAJO: a su lado, la tabla no cabía y se recorría de lado (prueba del 2026-11-29). */
+    .am-side { flex: 1 1 100%; min-width: 0; }
     .am-dest-l { display: flex; flex-direction: column; gap: var(--sp-1); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--border-color); }
     .am-dest-h { display: flex; justify-content: space-between; gap: var(--sp-2); font-weight: 700; font-size: var(--fs-sm); }
     .am-num { font-variant-numeric: tabular-nums; }
+    .am-sec-nota { padding-left: 0; padding-right: 0; }
+    .am-sec-nota textarea { width: 100%; }
     .am-ln { display: flex; gap: var(--sp-3); align-items: baseline; padding: var(--sp-1) 0; font-size: var(--fs-sm);
              border-bottom: 1px solid var(--border-color); }
     .am-ln > span:nth-child(2) { flex: 1; }
@@ -236,30 +246,32 @@ interface Fila {
         <div class="am-main">
 
           @if (puedeAjustar()) {
-            <section class="am-card am-sec" aria-labelledby="am-quien">
-              <h3 id="am-quien" class="am-sec-t">¿A quién se lo pides?</h3>
-              <div class="am-quien">
-                <p-select [options]="destinoOpts()" optionLabel="label" optionValue="value" [ngModel]="origen()"
-                          (ngModelChange)="elegirOrigen($event)" [filter]="destinoOpts().length > 8" class="am-dest"
-                          placeholder="Elige la sucursal" ariaLabel="A quién se lo pides" />
+            <!-- [AB.PM.6] «A quién» va en la línea del buscador: era una tarjeta entera antes de poder buscar, y a
+                 1366×768 dejaba el buscador cortado al fondo de la pantalla (prueba del 2026-11-29). -->
+            <section class="am-card" aria-labelledby="am-busca">
+              <div class="am-sec">
+                <div class="am-busca-h">
+                  <h3 id="am-busca" class="am-sec-t">Agrega productos</h3>
+                  <div class="am-quien">
+                    <span class="am-quien-l">Se lo pides a</span>
+                    <p-select [options]="destinoOpts()" optionLabel="label" optionValue="value" [ngModel]="origen()"
+                              (ngModelChange)="elegirOrigen($event)" [filter]="destinoOpts().length > 8" class="am-dest"
+                              placeholder="Elige la sucursal" ariaLabel="A quién se lo pides" />
+                  </div>
+                </div>
                 @if (origenesError()) {
                   <span class="am-err">No se pudo leer a quién se le puede pedir.
                     <button type="button" class="am-link" (click)="cargarOrigenes()">Reintentar</button></span>
                 }
-              </div>
-              <p class="am-txt">Es a quién va lo que agregues; cada renglón se puede mover después. Las camionetas no aparecen.
-                Lo que ninguna sucursal tiene va a Compras, que confirma a quién se le pide.</p>
-            </section>
-
-            <section class="am-card" aria-labelledby="am-busca">
-              <div class="am-sec">
-                <h3 id="am-busca" class="am-sec-t">Agrega productos</h3>
                 <input #buscador pInputText type="search" class="am-search" enterkeyhint="search" autocomplete="off"
                        placeholder="Código, nombre o código de barras, en cualquier orden"
                        [ngModel]="term()" (ngModelChange)="teclearBusqueda($event)" (keydown)="teclaBusqueda($event)"
                        aria-label="Buscar producto por código, nombre o código de barras" aria-controls="am-res"
                        aria-keyshortcuts="ArrowUp ArrowDown Enter Escape" />
-                <span class="am-keys">Enter agrega el marcado · ↑ ↓ eligen · Esc limpia. Sin escribir, salen los que más vende tu sucursal.</span>
+                <span class="am-keys">Enter agrega el marcado y te lleva a su cantidad; ahí «30c» son 30 CJA y Enter te regresa
+                  aquí · ↑ ↓ eligen · Esc limpia · «/» vuelve aquí · Ctrl+Enter manda.</span>
+                <span class="am-keys">Lo que agregues va a la sucursal elegida (cada renglón se puede mover después); lo que
+                  ninguna tiene va a Compras, que confirma a quién se le pide. Sin escribir, salen los que más vende tu sucursal.</span>
               </div>
               <app-load-state [loading]="buscando()" [error]="errorBusqueda()" [isEmpty]="buscado() && !resultados().length"
                               [skeletonRows]="3" emptyTitle="Nada con eso" emptyHint="Prueba con otra palabra o con el código."
@@ -272,9 +284,9 @@ interface Fila {
                         <div><span class="am-sku">{{ p.sku }}</span><span class="am-name">{{ p.nombre }}</span></div>
                         <div class="am-dato">
                           @if (origenSel(); as o) {
-                            {{ o.name }} tiene <strong>{{ cifra(p.existencia_origen, p.unidad_base) }}</strong> ·
+                            {{ o.name }} tiene <strong>{{ existenciaEnCajas(p.existencia_origen, p) }}</strong> ·
                           }
-                          tú tienes {{ cifra(p.existencia, p.unidad_base) }} ·
+                          tú tienes {{ existenciaEnCajas(p.existencia, p) }} ·
                           {{ textoAlcance(p.alcance) }}
                           @if (cajaDe(p); as c) { · {{ c }} }
                         </div>
@@ -318,7 +330,9 @@ interface Fila {
               <!-- dt-scope: sin el contenedor la regla de apilado es INERTE (dense-table.css); la prueba visual
                    del 2026-11-26 lo encontró en el celular: la columna congelada tapaba la cantidad. -->
               <div class="dt-scope">
-              <p-table [value]="filas()" dataKey="r.product_id" rowGroupMode="subheader" groupRowsBy="grupo" [scrollable]="true"
+              <!-- [AB.PM.6] rowTrackBy por producto: sin él, guardar un renglón rehacía TODAS las filas y el cursor se
+                   perdía (10 de 10 en la prueba del 2026-11-29). Lo mismo que quote-lines-table de Cotizaciones. -->
+              <p-table [value]="filas()" dataKey="r.product_id" [rowTrackBy]="porProducto" rowGroupMode="subheader" groupRowsBy="grupo" [scrollable]="true"
                        size="small" class="dt-stack surf-table surf-table--plain surf-table--frozen-first">
                 <ng-template #header>
                   <tr>
@@ -351,8 +365,9 @@ interface Fila {
                         @if (r.viene) { <div class="am-chips"><span class="am-chip am-chip-info">ya viene {{ cifra(r.viene, r.unidad_base) }}</span></div> }
                       </div>
                     </td>
-                    <td class="comm-num dt-num" data-label="Tienes" role="cell" [attr.aria-label]="'Tienes ' + (r.existencia == null ? 'sin dato' : qty(r.existencia))">{{ r.existencia == null ? '—' : qty(r.existencia) }}</td>
-                    <td class="comm-num dt-num" data-label="Hay allá" role="cell">{{ r.destino.tipo === 'compras' || r.existencia_origen == null ? '—' : qty(r.existencia_origen) }}</td>
+                    <!-- [AB.PM.6] En la unidad del renglón y con su unidad: se pintaba «845» (piezas) junto a «30 CJA». -->
+                    <td class="comm-num dt-num" data-label="Tienes" role="cell" [attr.aria-label]="'Tienes ' + (r.existencia == null ? 'sin dato' : enSuUnidad(r.existencia, r))">{{ r.existencia == null ? '—' : enSuUnidad(r.existencia, r) }}</td>
+                    <td class="comm-num dt-num" data-label="Hay allá" role="cell">{{ r.destino.tipo === 'compras' || r.existencia_origen == null ? '—' : enSuUnidad(r.existencia_origen, r) }}</td>
                     <td class="am-al" data-label="Alcance" role="cell" [pTooltip]="cuentaAlcance(r)" tooltipPosition="top">
                       <div>
                       @if (r.alcance_con_pedido.estado === 'medible') {
@@ -383,6 +398,9 @@ interface Fila {
                       }
                       @if (st?.guardando) { <span class="am-save">guardando…</span> }
                       @else if (st?.error) { <span class="am-save am-err">no se guardó: {{ st.error }}</span> }
+                      @if (excedeDe(r)) {
+                        <div><span class="am-chip am-chip-warn">más de lo que hay allá ({{ enSuUnidad(r.existencia_origen, r) }})</span></div>
+                      }
                     </td>
                     <td data-label="Se lo pides a" role="cell">
                       @if (puedeAjustar()) {
@@ -406,13 +424,6 @@ interface Fila {
               </p-table>
               </div>
             </app-load-state>
-            @if (puedeAjustar() && renglones().length) {
-              <div class="am-sec">
-                <label for="am-nota" class="am-name">Nota para quien surte <span class="am-band-sub">(opcional)</span></label>
-                <textarea pTextarea id="am-nota" rows="2" maxlength="500" [ngModel]="nota()" (ngModelChange)="nota.set($event)"
-                          placeholder="Ej.: es para el pedido de la escuela del viernes"></textarea>
-              </div>
-            }
           </section>
         </div>
 
@@ -446,20 +457,21 @@ interface Fila {
         </aside>
       </div>
 
-      <p-dialog [visible]="confirmar()" (visibleChange)="$event || confirmar.set(false)" [modal]="true" [draggable]="false"
+      <!-- [AB.PM.6] (onHide): se mande, falle o se cancele con Esc, el cursor regresa al buscador; sin esto quedaba
+           en <body> (prueba de teclado del 2026-11-30, 2 de 2 perfiles). -->
+      <p-dialog [visible]="confirmar()" (visibleChange)="$event || confirmar.set(false)" (onHide)="alCerrarConfirmacion()"
+                [modal]="true" [draggable]="false"
                 [style]="{ width: '40rem' }" [header]="etiquetaPedir()" [pt]="ptDialogo">
         <p class="am-txt">Al confirmar, cada sucursal recibe su pedido en Kepler <strong>ya autorizado</strong> y lo ve en Surtir. No pasa por Compras.</p>
-        @for (g of gruposQueSalen(); track g.code) {
-          <div class="am-sec">
-            <div class="am-dest-h"><span>{{ nombreDe(g.code) }}</span><span class="am-num">{{ g.renglones.length }} {{ g.renglones.length === 1 ? 'renglón' : 'renglones' }}</span></div>
-            @for (r of g.renglones; track r.product_id) {
-              <div class="am-ln"><span class="am-sku">{{ r.sku }}</span><span>{{ r.nombre }}</span><span class="am-num">{{ qty(r.cantidad) }} {{ r.unidad }}</span></div>
-            }
-          </div>
-        }
-        @if (pasanTope().length || seQuedan().length) {
+        <!-- [AB.PM.6] Los avisos y la nota van ARRIBA de la lista: a 768 de alto, con 11 renglones, el aviso quedaba
+             cortado al fondo (prueba del 2026-11-29). La lista es lo que se recorre. -->
+        @if (pasanTope().length || seQuedan().length || excedenOrigen().length) {
           <div class="am-note am-note-warn">
             <div>
+              @if (excedenOrigen().length) {
+                <div><strong>{{ excedenOrigen().length }} {{ excedenOrigen().length === 1 ? 'renglón pide' : 'renglones piden' }} más de lo que hay allá hoy</strong>
+                  ({{ listaSku(excedenOrigen()) }}). Sale igual: la existencia es un dato, no un candado.</div>
+              }
               @if (pasanTope().length) {
                 <div><strong>{{ pasanTope().length }} {{ pasanTope().length === 1 ? 'renglón queda' : 'renglones quedan' }} por encima del tope de {{ tope }} días</strong>
                   ({{ listaSku(pasanTope()) }}). Puedes mandarlo así o bajarlo.</div>
@@ -469,6 +481,19 @@ interface Fila {
                   Compras por confirmar o Kepler los rechazaría. Se quedan en tu pedido a mano.</div>
               }
             </div>
+          </div>
+        }
+        <div class="am-sec am-sec-nota">
+          <label for="am-nota" class="am-name">Nota para quien surte <span class="am-band-sub">(opcional; va con todo lo que sale a cada sucursal)</span></label>
+          <textarea pTextarea id="am-nota" rows="2" maxlength="500" [ngModel]="nota()" (ngModelChange)="nota.set($event)"
+                    placeholder="Ej.: es para el pedido de la escuela del viernes"></textarea>
+        </div>
+        @for (g of gruposQueSalen(); track g.code) {
+          <div class="am-sec">
+            <div class="am-dest-h"><span>{{ nombreDe(g.code) }}</span><span class="am-num">{{ g.renglones.length }} {{ g.renglones.length === 1 ? 'renglón' : 'renglones' }}</span></div>
+            @for (r of g.renglones; track r.product_id) {
+              <div class="am-ln"><span class="am-sku">{{ r.sku }}</span><span>{{ r.nombre }}</span><span class="am-num">{{ qty(r.cantidad) }} {{ r.unidad }}</span></div>
+            }
           </div>
         }
         <ng-template #footer>
@@ -485,6 +510,10 @@ interface Fila {
 export class AutoabastoAManoComponent implements OnInit {
   private readonly svc = inject(AutoabastoService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+
+  /** `[AB.PM.6]` La fila se rastrea por su producto: guardar no la rehace y el cursor se queda en su campo. */
+  readonly porProducto = (_i: number, f: Fila): string => f.r.product_id;
 
   /** El almacén que pide (ya validado en la mesa: está en el alcance de la persona). */
   readonly almacen = input.required<{ id: string; code: string; name: string }>();
@@ -558,6 +587,12 @@ export class AutoabastoAManoComponent implements OnInit {
   ngOnInit(): void {
     this.cargar();
     this.cargarOrigenes();
+    // [AB.PM.6] Se abre para capturar: la captura sube al tope de la vista (el encabezado de la mesa no le quita la
+    // pantalla) y el cursor queda en el buscador. Antes quedaba en ningún lado: 34 Tab para llegar a buscar.
+    afterNextRender(() => {
+      this.host.nativeElement.scrollIntoView?.({ block: 'start' });
+      this.enfocarBuscador(false);
+    }, { injector: this.injector });
   }
 
   // ── Carga ──────────────────────────────────────────────────────────────────────────────────
@@ -661,8 +696,8 @@ export class AutoabastoAManoComponent implements OnInit {
 
   teclaBusqueda(ev: KeyboardEvent): void {
     const n = this.resultados().length;
-    if (ev.key === 'ArrowDown' && n) { ev.preventDefault(); this.activo.set(Math.min(n - 1, this.activo() + 1)); }
-    else if (ev.key === 'ArrowUp' && n) { ev.preventDefault(); this.activo.set(Math.max(0, this.activo() - 1)); }
+    if (ev.key === 'ArrowDown' && n) { ev.preventDefault(); this.activo.set(Math.min(n - 1, this.activo() + 1)); this.verMarcado(); }
+    else if (ev.key === 'ArrowUp' && n) { ev.preventDefault(); this.activo.set(Math.max(0, this.activo() - 1)); this.verMarcado(); }
     else if (ev.key === 'Escape') { ev.preventDefault(); this.teclearBusqueda(''); }
     else if (ev.key === 'Enter' && n) {
       ev.preventDefault();
@@ -670,6 +705,20 @@ export class AutoabastoAManoComponent implements OnInit {
       if (!p) return;
       if (this.enEstePedido(p.product_id)) this.irARenglon(p.product_id); else this.agregar(p);
     }
+  }
+
+  /** La sugerencia marcada se ve: la lista tiene alto fijo y ↑ ↓ la recorren por dentro, sin mover la página. */
+  private verMarcado(): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('#am-res li[aria-selected=true]')
+      ?.scrollIntoView?.({ block: 'nearest' }), { injector: this.injector });
+  }
+
+  /** El cursor al buscador, con lo escrito marcado: teclear el siguiente código lo reemplaza (sin Esc). */
+  private enfocarBuscador(marcar = true): void {
+    const el = this.host.nativeElement.querySelector<HTMLInputElement>('input[type=search]');
+    if (!el) return;
+    el.focus();
+    if (marcar) el.select();
   }
 
   /**
@@ -699,14 +748,15 @@ export class AutoabastoAManoComponent implements OnInit {
         this.cambio = true;
         this.ponerRenglon(r.renglon);
         this.agregando.update((a) => { const c = { ...a }; delete c[p.product_id]; return c; });
-        // Se queda en el buscador para seguir agregando; el renglón nuevo se ve abajo.
-        queueMicrotask(() => this.host.nativeElement.querySelector<HTMLInputElement>('input[type=search]')?.focus());
-        this.intentarSalir();
+        // [AB.PM.6] Como Cotizaciones (COT.16): agregado, el cursor va a SU cantidad, marcada para teclear encima;
+        // Enter ahí la guarda y regresa al buscador. Antes volvía al buscador y llegar a la cantidad costaba otro Enter.
+        if (!this.saliendo()) afterNextRender(() => this.irARenglon(p.product_id), { injector: this.injector });
+        this.alTerminarVuelo();
       },
       error: (e) => {
         this.agregando.update((a) => { const c = { ...a }; delete c[p.product_id]; return c; });
         this.errorBusqueda.set(e?.error?.message ?? 'No se pudo agregar.');
-        this.intentarSalir();
+        this.alTerminarVuelo();
       },
     });
   }
@@ -717,7 +767,7 @@ export class AutoabastoAManoComponent implements OnInit {
 
   irARenglon(productId: string): void {
     const tr = this.host.nativeElement.querySelector<HTMLElement>(`#am-r-${productId}`);
-    tr?.scrollIntoView({ block: 'center' });
+    tr?.scrollIntoView?.({ block: 'nearest' });   // lo mínimo: centrar movía la página en cada producto
     const inp = tr?.querySelector<HTMLInputElement>('input.am-qty');
     inp?.focus();
     inp?.select();
@@ -760,10 +810,82 @@ export class AutoabastoAManoComponent implements OnInit {
     (ev.target as HTMLInputElement)?.select();
   }
 
+  /**
+   * En la cantidad: ← → suman/restan · una letra cambia la unidad («30c» = 30 CJA) · Enter guarda YA y regresa al
+   * buscador (`[AB.PM.6]`, como Cotizaciones) · ↑ ↓ cambian de renglón · Ctrl+Enter sube al atajo de mandar.
+   */
   teclaCantidad(ev: KeyboardEvent, r: AutoabastoManoRenglon): void {
     const paso = pasoPorTecla(ev);
     if (paso) { ev.preventDefault(); this.mover(r, paso); return; }
+    if (/^\p{L}$/u.test(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();                       // una letra nunca es cantidad (la «e» del campo numérico tampoco)
+      const u = unidadPorLetra(ev, r.unidades, this.unidadDe(r));
+      if (u && u !== this.unidadDe(r)) this.cambiar(r, { unidad: u });
+      return;
+    }
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      this.guardarYa(r.product_id);
+      this.enfocarBuscador();
+      return;
+    }
     moverEntreCampos(ev, this.host.nativeElement, 'input.am-qty');
+  }
+
+  /** Lo que espera su pausa se guarda ya (Enter, Ctrl+Enter): no hay que esperar los 700 ms. */
+  private guardarYa(productId: string): void {
+    const t = this.timers.get(productId);
+    if (!t) return;                              // nada esperando: ya se guardó o ya va en camino
+    clearTimeout(t);
+    this.guardar(productId);
+  }
+
+  // ── Atajos ─────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * `[AB.PM.6]` Los atajos de Cotizaciones (`atajoDeTecla`, `[COT.33]`): «/» al buscador · Ctrl+Enter manda (abre
+   * la confirmación; con ella abierta, confirma) · Alt+1/2/3 la unidad del renglón donde está el cursor, de menor
+   * a mayor. La pantalla sólo existe mientras se captura, así que el atajo no se escapa a la mesa.
+   */
+  @HostListener('document:keydown', ['$event'])
+  onTecla(ev: KeyboardEvent): void {
+    if (!this.puedeAjustar()) return;
+    const a = atajoDeTecla(ev, { crear: true });
+    if (!a) return;
+    if (a.tipo === 'buscar') { ev.preventDefault(); this.enfocarBuscador(); return; }
+    if (a.tipo === 'crear') { ev.preventDefault(); this.pedirConTeclado(); return; }
+    const fila = (ev.target as HTMLElement | null)?.closest?.('tr[id^="am-r-"]');
+    const r = fila ? this.renglones().find((x) => `am-r-${x.product_id}` === fila.id) : undefined;
+    const u = r ? r.unidades[r.unidades.length - 1 - a.indice] : undefined;
+    if (r && u) { ev.preventDefault(); if (u.unidad !== this.unidadDe(r)) this.cambiar(r, { unidad: u.unidad }); }
+  }
+
+  /** Ctrl+Enter abre la confirmación cuando lo tecleado ya se guardó (se guarda ya lo que esperaba su pausa). */
+  private pedirAlGuardar = false;
+
+  pedirConTeclado(): void {
+    if (this.confirmar()) { if (!this.enviando()) this.enviar(); return; }
+    for (const id of [...this.timers.keys()]) this.guardarYa(id);
+    this.pedirAlGuardar = true;
+    this.intentarPedir();
+  }
+
+  private intentarPedir(): void {
+    if (!this.pedirAlGuardar || this.enVuelo.size || this.timers.size || Object.keys(this.agregando()).length) return;
+    this.pedirAlGuardar = false;
+    // Un guardado que falló se queda marcado en su renglón y frena, igual que el botón (no se manda lo que no se ve).
+    if (!this.sinGuardar() && this.sale().renglones && !this.enviando()) this.confirmar.set(true);
+  }
+
+  /** La confirmación ya se cerró (mandó, falló o se canceló): el cursor regresa al buscador. */
+  alCerrarConfirmacion(): void {
+    this.enfocarBuscador();
+  }
+
+  /** Volvió todo lo que viajaba: lo que esperaba a que terminara (salir, o abrir la confirmación) sigue. */
+  private alTerminarVuelo(): void {
+    this.intentarSalir();
+    this.intentarPedir();
   }
 
   teclear(r: AutoabastoManoRenglon, ev: Event): void {
@@ -794,7 +916,7 @@ export class AutoabastoAManoComponent implements OnInit {
     // Con otro guardado del renglón en camino, éste espera a que vuelva y entonces manda lo MÁS NUEVO.
     if (this.enVuelo.has(productId)) { this.trasVuelo.set(productId, () => this.guardar(productId)); return; }
     const e = this.edicion()[productId];
-    if (!e) { this.intentarSalir(); return; }
+    if (!e) { this.alTerminarVuelo(); return; }
     this.enVuelo.add(productId);
     this.edicion.update((x) => ({ ...x, [productId]: { ...e, guardando: true } }));
     this.svc.manoGuardar({
@@ -829,7 +951,7 @@ export class AutoabastoAManoComponent implements OnInit {
     this.enVuelo.delete(productId);
     const sigue = this.trasVuelo.get(productId);
     this.trasVuelo.delete(productId);
-    if (sigue) sigue(); else this.intentarSalir();
+    if (sigue) sigue(); else this.alTerminarVuelo();
   }
 
   private ponerRenglon(r: AutoabastoManoRenglon): void {
@@ -890,6 +1012,13 @@ export class AutoabastoAManoComponent implements OnInit {
   });
 
   readonly seQuedan = computed(() => this.renglones().filter((r) => r.destino.tipo === 'compras' || !!r.kepler));
+  /** `[AB.PM.6]` Lo que sale pidiendo más de lo que tiene hoy la sucursal que surte (dato, no candado: R4). */
+  readonly excedenOrigen = computed(() => this.gruposQueSalen().flatMap((g) => g.renglones).filter((r) => this.excedeDe(r) != null));
+
+  excedeDe(r: AutoabastoManoRenglon): number | null {
+    return excedeOrigen({ destino: r.destino, cantidad_base: r.cantidad_base, existencia_origen: r.existencia_origen });
+  }
+
   readonly pasanTope = computed(() => this.gruposQueSalen().flatMap((g) => g.renglones).filter((r) => r.alcance_con_pedido.pasa_tope));
 
   salenDe(g: GrupoCaptura): number {
@@ -972,6 +1101,29 @@ export class AutoabastoAManoComponent implements OnInit {
 
   cifra(n: number | null | undefined, unidad: string | null): string {
     return n == null ? 'sin dato' : `${qty(n)}${unidad ? ' ' + unidad : ''}`;
+  }
+
+  /**
+   * `[AB.PM.6]` Una existencia (unidad base) en la presentación en que va el renglón, con su unidad: «11.7 CJA».
+   * Si la presentación es la base, o no hay factor, en unidad base. La tabla pintaba «845» junto a «30 CJA».
+   */
+  enSuUnidad(base: number | null, r: AutoabastoManoRenglon): string {
+    return this.enPresentacionDe(base, r.unidades.find((u) => u.unidad === this.unidadDe(r)), r.unidad_base);
+  }
+
+  /**
+   * `[AB.PM.6]` En el buscador, la existencia en la presentación MAYOR (en la que se suele pedir entre sucursales) y,
+   * entre paréntesis, la cifra exacta en unidad base: «11.7 CJA (845 PZA)».
+   */
+  existenciaEnCajas(base: number | null, p: AutoabastoManoProducto): string {
+    const mayor = p.unidades[0];
+    if (base == null || !mayor || mayor.factor <= 1) return this.cifra(base, p.unidad_base);
+    return `${this.enPresentacionDe(base, mayor, p.unidad_base)} (${this.cifra(base, p.unidad_base)})`;
+  }
+
+  private enPresentacionDe(base: number | null, u: UnidadCaptura | undefined, unidadBase: string | null): string {
+    const v = u && u.factor > 1 ? enPresentacion(base, u.factor) : null;
+    return v == null || !u ? this.cifra(base, unidadBase) : `${qty(v)} ${u.unidad}`;
   }
 
   dias(n: number | null): string {

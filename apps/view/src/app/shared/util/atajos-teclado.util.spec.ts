@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { atajoDeTecla } from './quote-atajos';
+import { atajoDeTecla } from './atajos-teclado.util';
 
 const tecla = (key: string, o: Partial<{ code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; target: EventTarget | null }> = {}) => ({
   key, code: o.code ?? '', ctrlKey: !!o.ctrlKey, metaKey: !!o.metaKey, altKey: !!o.altKey, target: o.target ?? document.body,
 });
 
-describe('[COT.33] atajos del cotizador', () => {
+describe('[COT.33] atajos de captura (cotizador y pedido a mano)', () => {
   it('«/» fuera de un campo lleva al buscador', () => {
     expect(atajoDeTecla(tecla('/'))).toEqual({ tipo: 'buscar' });
   });
