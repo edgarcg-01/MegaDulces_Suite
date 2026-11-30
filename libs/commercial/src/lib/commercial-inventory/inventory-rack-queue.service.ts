@@ -223,15 +223,18 @@ export class InventoryRackQueueService {
    * al abrir el folio, los racks dados de alta a media mañana quedarían fuera y **nadie se
    * enteraría**: no saldrían en la cola ni como pendientes.
    *
-   * ⚠️ Con el catálogo vacío queda **una sola fila**: el montón. Ése es el caso de Yurécuaro si el
-   * lunes no alcanzan a capturar, y el sistema tiene que comportarse —no quedarse sin cola—.
+   * ⚠️ Con el catálogo vacío queda **una sola fila**: el montón. Ya no es el caso de Yurécuaro
+   * —`[ICR.M8b]`, 2026-11-30: la cola pasó a `commercial.v_warehouse_racks`, derivada de las
+   * ubicaciones que la gente sí captura, y ahí Yurécuaro tiene **56 racks** y Padre Hidalgo
+   * **93**—, pero una sucursal sin capturar sigue siendo posible y el sistema tiene que
+   * comportarse, no quedarse sin cola.
    */
   private async ensureQueue(trx: Knex.Transaction, folio: { id: string; warehouse_id: string }, uid: string): Promise<void> {
     await trx.raw(
       `INSERT INTO commercial.inventory_count_rack_state
          (tenant_id, count_id, aisle_id, pass, status, created_by, updated_by)
        SELECT public.current_tenant_id(), ?, a.id, 1, 'free', ?, ?
-         FROM commercial.warehouse_aisles a
+         FROM commercial.v_warehouse_racks a
         WHERE a.warehouse_id = ? AND a.active = true
        ON CONFLICT DO NOTHING`,
       [folio.id, uid, uid, folio.warehouse_id],
@@ -263,9 +266,12 @@ export class InventoryRackQueueService {
    *
    * El orden de la cola: **primero la vuelta 1 de todos los racks**, después la 2; dentro de cada
    * vuelta, por `walk_sequence` (el recorrido del almacén), y el montón «sin rack» **al final**.
-   * ⚠️ Medido el 2026-11-27: las 4 filas del catálogo tienen `grid_row = grid_col = 0`, o sea que
-   * hoy **no hay orden ninguno**; por eso el desempate explícito por `code` e `id`, para que la
-   * cola sea al menos estable mientras nadie capture el recorrido.
+   *
+   * ⭐ `[ICR.M8b]` (2026-11-30) ese orden **ya es el recorrido real**: `walk_sequence` sale de
+   * `min(pick_sequence)` de las ubicaciones del rack, que es lo que la captura numeró caminando
+   * el pasillo. Antes salía de `warehouse_aisles`, cuyas 4 filas tenían `grid_row = grid_col = 0`
+   * —o sea ningún orden—. El desempate explícito por `code` e `id` se conserva para una sucursal
+   * cuyas ubicaciones aún no tengan `pick_sequence`.
    */
   async takeNext(countId: string): Promise<TomarSiguienteRespuesta> {
     const uid = this.userId();
@@ -291,7 +297,7 @@ export class InventoryRackQueueService {
       // bloqueada el otro NO la espera — se lleva la siguiente. Sin `SKIP LOCKED` la cola se
       // serializa; sin `FOR UPDATE` los dos se llevarían el mismo rack.
       //
-      // ⛔ `FOR UPDATE OF r` y no `FOR UPDATE` a secas: `warehouse_aisles` entra por LEFT JOIN
+      // ⛔ `FOR UPDATE OF r` y no `FOR UPDATE` a secas: `v_warehouse_racks` entra por LEFT JOIN
       // (el montón «sin rack» no tiene fila ahí) y Postgres rechaza bloquear el lado nulo de un
       // outer join.
       //
@@ -312,7 +318,7 @@ export class InventoryRackQueueService {
           WHERE s.id = (
             SELECT r.id
               FROM commercial.inventory_count_rack_state r
-              LEFT JOIN commercial.warehouse_aisles a ON a.id = r.aisle_id
+              LEFT JOIN commercial.v_warehouse_racks a ON a.id = r.aisle_id
              WHERE r.count_id = ?
                AND r.status = 'free'
                AND NOT (?::uuid = ANY(r.held_by))
@@ -600,7 +606,7 @@ export class InventoryRackQueueService {
                     AND l.slot = 'count_' || s.pass
                     AND l.quantity_native IS NOT NULL)::int AS productos_capturados
            FROM commercial.inventory_count_rack_state s
-           LEFT JOIN commercial.warehouse_aisles a ON a.id = s.aisle_id
+           LEFT JOIN commercial.v_warehouse_racks a ON a.id = s.aisle_id
            LEFT JOIN identity.users u ON u.id = s.holder_id
           WHERE s.count_id = ?
           ORDER BY s.pass ASC, (s.aisle_id IS NULL) ASC,
@@ -665,7 +671,7 @@ export class InventoryRackQueueService {
     takenAt: string | null,
   ): Promise<RackDeLaCola> {
     const a = aisleId
-      ? await trx('commercial.warehouse_aisles').where('id', aisleId).first('code', 'name', 'walk_sequence')
+      ? await trx('commercial.v_warehouse_racks').where('id', aisleId).first('code', 'name', 'walk_sequence')
       : null;
     return {
       aisle_id: aisleId,
@@ -691,7 +697,7 @@ export class InventoryRackQueueService {
       `SELECT s.aisle_id, s.pass, s.taken_at, a.code, a.name,
               u.nombre AS holder_nombre, u.username AS holder_username
          FROM commercial.inventory_count_rack_state s
-         LEFT JOIN commercial.warehouse_aisles a ON a.id = s.aisle_id
+         LEFT JOIN commercial.v_warehouse_racks a ON a.id = s.aisle_id
          LEFT JOIN identity.users u ON u.id = s.holder_id
         WHERE s.count_id = ?
           AND s.status = 'taken'

@@ -241,6 +241,12 @@ export interface OpenCycleCountDto {
   notes?: string;
 }
 
+/**
+ * `[ICR.M14]` Tope de una cantidad contada. Nueve veces el máximo histórico (110,844) y por
+ * debajo del código de barras más corto que existe en el catálogo. Ver `submitCount`.
+ */
+export const TOPE_CANTIDAD_CONTADA = 1_000_000;
+
 export interface SubmitCountDto {
   product_id?: string;
   barcode?: string;
@@ -992,6 +998,24 @@ export class InventoryCountService {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     if (typeof dto.quantity !== 'number' || dto.quantity < 0)
       throw new BadRequestException('quantity debe ser número >= 0');
+    /*
+      ⛔⛔ `[ICR.M14]` **Un CÓDIGO DE BARRAS no es una cantidad.** Si el escáner dispara con el
+      foco en el campo de cantidad —pasa, porque el guard `[IC.F7]` devuelve el foco al código
+      sólo cuando el código NO se reconoció— el código entra como el conteo, y además ese
+      producto queda sin contar. Dos defectos de un disparo, y ninguno hace ruido: el renglón
+      queda con un número enorme que nadie mira hasta la reconciliación.
+
+      El tope sale de medir, no de la intuición: la cantidad más grande de toda la historia del
+      conteo es 110,844 (p99.9 = 13,304), y 12,805 de 13,026 códigos de barras (98.3 %) tienen
+      12 a 14 dígitos, o sea valen 1e11 o más. Un millón es nueve veces el máximo histórico y
+      rechaza TODOS los códigos. El frontend también lo acota, pero eso es comodidad: la
+      validación vive acá, porque la captura también entra por la cola offline.
+    */
+    if (dto.quantity > TOPE_CANTIDAD_CONTADA)
+      throw new BadRequestException(
+        `La cantidad ${dto.quantity} supera el tope de ${TOPE_CANTIDAD_CONTADA}. ` +
+          '¿Se escaneó un código de barras dentro del campo de cantidad?',
+      );
     if (!dto.product_id && !dto.barcode)
       throw new BadRequestException('Se requiere product_id o barcode');
 
@@ -2042,13 +2066,23 @@ export class InventoryCountService {
       // El avance ciego se mide contra la pasada activa (count_1 o count_2).
       const pass = Number(count.current_pass) || 1;
       const col = pass >= 2 ? 'count_2' : 'count_1';
+      /*
+        ⛔ `[ICR.M16]` **«Llevas N» es de ESTA pasada, no de las tres.**
+
+        Decía `counted_by_1 OR counted_by_2 OR counted_by_3`, o sea el acumulado de todo el
+        folio, mientras `total`, `counted` y `remaining` miden sólo la pasada activa. El efecto:
+        al arrancar la Fase 2 el contador abre la pantalla y lee **«llevas 340 · el folio 0/3364»**
+        — su marcador de la fase anterior ya puesto, contra un avance en cero. Peor que confundir:
+        a la mitad de la Fase 2 el número parece decir que casi terminó.
+      */
+      const autor = pass >= 2 ? 'counted_by_2' : 'counted_by_1';
       const [agg] = await trx('commercial.inventory_count_items')
         .where({ count_id: countId })
         .select(
           trx.raw('COUNT(*)::int AS total'),
           trx.raw(`COUNT(*) FILTER (WHERE ${col} IS NOT NULL)::int AS counted`),
           trx.raw(`COUNT(*) FILTER (WHERE ${col} IS NULL)::int AS remaining`),
-          trx.raw(`COUNT(*) FILTER (WHERE counted_by_1 = ? OR counted_by_2 = ? OR counted_by_3 = ?)::int AS mine`, [uid, uid, uid]),
+          trx.raw(`COUNT(*) FILTER (WHERE ${autor} = ?)::int AS mine`, [uid]),
         );
       return { folio: count.folio, status: count.status, current_pass: pass, ...agg };
     });
@@ -3318,6 +3352,36 @@ export class InventoryCountService {
       await trx('commercial.inventory_counts').where({ id: countId }).update({ status: 'review' });
       return { current_pass: pass, status: 'review', next: 'review' };
     });
+
+    /*
+      ⭐⭐ `[ICR.M15]` **Comparar los conteos NO es una decisión humana, así que no se pide un
+      clic.** Edgar, 2026-11-30: *«todo lo más simplificado para el usuario, menos clics
+      humanos»*.
+
+      Hasta hoy `computeDiscrepancies` sólo corría al apretar «Calcular discrepancias», y entre
+      que el conteo llegaba al 100 % y ese clic la pantalla publicaba **«Discrepancias 0 · Valor
+      en riesgo $0» sobre un inventario completo y sin comparar** — un cero que es indistinguible
+      de «todo cuadró», que es exactamente el caso en que nadie va a apretar el botón. Además el
+      lápiz de resolver no aparecía en ninguna fila, así que la reconciliación no podía avanzar.
+
+      Va FUERA de la transacción de arriba a propósito: `computeDiscrepancies` abre la suya.
+      ⚠️ Y si falla, el avance de fase NO se revierte —ya está escrito y es correcto—: se
+      registra y el botón manual sigue existiendo como respaldo. Un error comparando no puede
+      dejar al folio sin avanzar.
+    */
+    if (result.next === 'review') {
+      try {
+        const cmp = await this.computeDiscrepancies(countId);
+        this.logger.log(
+          `[ICR.M15] folio ${countId} pasó a revisión: ${cmp.discrepancies} discrepancia(s), ${cmp.resolved} resuelta(s) sola(s)`,
+        );
+      } catch (e) {
+        this.logger.error(
+          `[ICR.M15] folio ${countId} avanzó a revisión pero NO se pudieron comparar los conteos: ${(e as Error)?.message}`,
+        );
+      }
+    }
+
     this.emitMonitor(countId, {
       type: 'phase',
       current_pass: result.current_pass,

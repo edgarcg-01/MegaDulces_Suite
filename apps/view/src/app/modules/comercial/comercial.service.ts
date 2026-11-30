@@ -1533,6 +1533,29 @@ export class ComercialService {
     return this.http.post<{ updated: number }>(`${this.base}/inventory/aisles/assign`, body);
   }
 
+  // ── Cola de racks del conteo (`[ICR.M8]`) ───────────────────────────
+  //
+  // ⭐ El contador NO elige rack: el sistema se lo entrega. `rackNext` lo pide, `rackFinish` lo
+  // cierra y devuelve el siguiente en la MISMA respuesta (un viaje, no dos), `rackRelease` lo
+  // suelta sin cerrarlo y `rackJoin` se suma a uno ocupado cuando ya no quedan libres.
+  rackNext(countId: string) {
+    return this.http.post<TomarSiguienteRackRespuesta>(`${this.base}/inventory/counts/${countId}/rack/next`, {});
+  }
+  rackFinish(countId: string, aisleId: string | null) {
+    return this.http.post<CerrarRackRespuesta>(`${this.base}/inventory/counts/${countId}/rack/finish`, { aisle_id: aisleId });
+  }
+  rackJoin(countId: string, aisleId: string | null) {
+    return this.http.post<{ ok: true; rack: RackDeLaCola; retomado: boolean; soy_el_dueno: boolean }>(
+      `${this.base}/inventory/counts/${countId}/rack/join`, { aisle_id: aisleId });
+  }
+  rackRelease(countId: string, aisleId: string | null, reason?: string) {
+    return this.http.post<{ ok: true; rack: RackDeLaCola; capturas_conservadas: number }>(
+      `${this.base}/inventory/counts/${countId}/rack/release`, { aisle_id: aisleId, reason });
+  }
+  rackBoard(countId: string) {
+    return this.http.get<InventoryRackBoard>(`${this.base}/inventory/counts/${countId}/rack/board`);
+  }
+
   // ── Tablero de equipos por folio (Fase PA.3) ────────────────────────
   inventoryAisleTeams(countId: string) {
     return this.http.get<AisleTeamBoard>(`${this.base}/inventory/counts/${countId}/aisle-teams`);
@@ -3883,11 +3906,23 @@ export interface InventoryCount {
   last_count_at?: string | null;
 }
 
+/**
+ * `[IC.27]` Una persona que se puede sumar al equipo de un conteo. Para `counter` la lista es
+ * UNIVERSAL (todos los activos internos, promotoras incluidas): la llave para contar la da la
+ * asignación, no el rol. Los tres campos de abajo son lo que la pantalla necesita para elegir
+ * con criterio y no sólo un nombre suelto.
+ */
 export interface AssignableUser {
   id: string;
   username: string;
   nombre: string | null;
   role_name: string;
+  /** Sucursal de la persona, o `null` si es de oficina (las 90 promotoras no tienen). */
+  warehouse_code?: string | null;
+  /** ¿Trae la clave `CONTAR` por su rol? Informativo: sin ella igual puede contar si se le asigna. */
+  puede_contar?: boolean;
+  /** Folio ABIERTO donde ya está asignada como contadora, si lo hay. */
+  folio_vivo?: string | null;
 }
 
 export interface InventoryCatalogRow {
@@ -3964,6 +3999,87 @@ export interface InventoryCountResult {
   product_name: string | null;
   location: string | null;
   quantity: number;
+  /**
+   * ⭐⭐ `[ICR.M13]` Lo que sigue **ya lo devolvía el servidor** y el contrato no lo declaraba, así
+   * que TypeScript lo hacía invisible y la pantalla lo tiraba. Medido el 2026-11-30: `submitCount`
+   * devuelve ~20 campos y acá había **8**. Entre los perdidos estaba el aviso que Edgar pidió el
+   * 2026-11-27 (*«podemos dar un aviso: contado en otro rack, ¿estás seguro de agregar?, pero no
+   * negarlo, sólo advertirlo»*) — construido en el servidor y descartado en la frontera.
+   */
+  capture_mode?: 'first' | 'correction' | 'added';
+  /**
+   * Quién más contó este producto en ESTE folio y en qué rack. Vacío si nadie.
+   * ⛔ **Sin la cantidad, a propósito**: el conteo es ciego y ver el número del otro lo anularía.
+   */
+  other_captures?: {
+    aisle_id: string | null;
+    aisle_code: string | null;
+    counted_by: string | null;
+    counted_by_name: string | null;
+    counted_at: string | null;
+  }[];
+  /** Lo que yo mismo tenía capturado antes en este rack, cuando esto es una corrección. */
+  previous_own_qty?: number | null;
+  /** El rack donde quedó registrada la captura. */
+  aisle_code?: string | null;
+  /** La unidad en que se escaneó (pieza, caja, paquete) y su factor. */
+  scanned_unit?: string | null;
+  units_available?: UnidadDeConteo[];
+}
+
+/** `[ICR.M8]` Un rack tal como la cola se lo entrega a la persona. */
+export interface RackDeLaCola {
+  /** `null` = el montón «sin rack»: lo que no tiene ubicación también se cuenta. */
+  aisle_id: string | null;
+  code: string;
+  name: string | null;
+  /** La vuelta DE ESTE RACK. Se manda como `capture_pass` al capturar. */
+  pass: number;
+  walk_sequence: number | null;
+  taken_at: string | null;
+  /** Qué productos ya se contaron acá en esta vuelta — sin cantidades: el conteo es ciego. */
+  ya_contado?: { product_id: string | null; product_sku: string | null; name: string | null }[];
+}
+
+export interface TomarSiguienteRackRespuesta {
+  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado';
+  rack: RackDeLaCola | null;
+  libres: number;
+  puedes_unirte: { aisle_id: string | null; code: string; holder: string | null; desde: string | null }[];
+  motivo?: string;
+}
+
+export interface CerrarRackRespuesta {
+  ok: true;
+  cerrado: { aisle_id: string | null; pass: number };
+  siguiente: TomarSiguienteRackRespuesta;
+}
+
+/** `[ICR.M8]` El tablero del supervisor: cada rack con su estado y quién lo tiene. */
+export interface InventoryRackBoard {
+  folio: string;
+  status: string;
+  current_pass: number;
+  blind_double_count: boolean;
+  /** Se publica a propósito: sin recorrido capturado la cola entrega en un orden que NO es el del almacén. */
+  sin_orden_de_recorrido: boolean;
+  racks: {
+    aisle_id: string | null;
+    code: string;
+    name: string | null;
+    pass: number;
+    status: string;
+    walk_sequence: number | null;
+    holder: { user_id: string; name: string } | null;
+    taken_at: string | null;
+    minutos_tomado: number | null;
+    finished_at: string | null;
+    released_at: string | null;
+    release_reason: string | null;
+    personas: number;
+    productos_capturados: number;
+  }[];
+  resumen: { libres: number; tomados: number; terminados: number };
 }
 
 export interface InventorySupervisorProgress {

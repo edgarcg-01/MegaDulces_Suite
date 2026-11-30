@@ -18,6 +18,29 @@ import { normalizarCodigoDeBarras } from './codigo-de-barras-normalizado';
  *
  * Auto-contenido (no toca offline-sync.service): su propio listener + flush.
  */
+
+/** `[ICR.M13]` Lo que el servidor contestó a una captura, cuando hay algo que advertir. */
+export interface AvisoDeCaptura {
+  scan_uuid: string;
+  sku: string | null;
+  product_name: string | null;
+  /** `correction` pisó tu número anterior en ESTE rack · `added` se sumó a lo de otro rack. */
+  capture_mode: 'correction' | 'added';
+  /** Tu número anterior, sólo en `correction`. */
+  previous_own_qty: number | null;
+  /** Dónde y quién contó antes. ⛔ Sin cantidad: el conteo es ciego. */
+  other_captures: { aisle_code: string | null; counted_by_name: string | null }[];
+  ts: Date;
+}
+
+/** Lo que contesta `POST :id/count`. Sólo los campos que este servicio mira. */
+interface RespuestaDeCaptura {
+  sku?: string | null;
+  product_name?: string | null;
+  capture_mode?: 'first' | 'correction' | 'added';
+  previous_own_qty?: number | null;
+  other_captures?: { aisle_code?: string | null; counted_by_name?: string | null }[];
+}
 @Injectable({ providedIn: 'root' })
 export class InventoryOfflineService {
   private readonly db = inject(OfflineDatabaseService);
@@ -29,6 +52,47 @@ export class InventoryOfflineService {
   readonly online = signal(typeof navigator !== 'undefined' ? navigator.onLine : true);
   readonly syncing = signal(false);
   readonly hasPending = computed(() => this.pending() > 0);
+
+  /**
+   * ⭐⭐ `[ICR.M13]` **Los avisos de que alguien más ya contó ese producto.**
+   *
+   * Edgar lo pidió el 2026-11-27: *«podemos dar un aviso: contado en otro rack, ¿estás seguro de
+   * agregar?, pero no negarlo, sólo advertirlo»*. Medido el 2026-11-30: el servidor **ya lo
+   * mandaba** —`capture_mode`, `other_captures` con rack y persona, `previous_own_qty`— y acá la
+   * respuesta del `POST` se descartaba entera (`await firstValueFrom(this.http.post(...))`, sin
+   * tipo y sin leer el resultado). El aviso estaba construido y se tiraba en la frontera.
+   *
+   * ⚠️ Llega **en diferido**, no al escanear: la captura se guarda local primero y sube después.
+   * Por eso es un aviso que se acumula, no un diálogo que interrumpe — interrumpir a alguien que
+   * ya está contando otro producto sería peor que no avisar.
+   */
+  readonly avisosDeCaptura = signal<AvisoDeCaptura[]>([]);
+
+  /** Vacía la bandeja de avisos (la persona los leyó). */
+  limpiarAvisos() { this.avisosDeCaptura.set([]); }
+
+  /**
+   * `[ICR.M13]` Guarda el aviso sólo cuando hay algo que advertir. Un `first` —nadie lo había
+   * contado— es el caso normal y **no genera ruido**: avisar de todo es no avisar de nada.
+   */
+  private registrarAviso(scanUuid: string, res: RespuestaDeCaptura | null | undefined) {
+    const modo = res?.capture_mode;
+    if (modo !== 'correction' && modo !== 'added') return;
+    const aviso: AvisoDeCaptura = {
+      scan_uuid: scanUuid,
+      sku: res?.sku ?? null,
+      product_name: res?.product_name ?? null,
+      capture_mode: modo,
+      previous_own_qty: res?.previous_own_qty ?? null,
+      other_captures: (res?.other_captures ?? []).map((c) => ({
+        aisle_code: c?.aisle_code ?? null,
+        counted_by_name: c?.counted_by_name ?? null,
+      })),
+      ts: new Date(),
+    };
+    // Los más nuevos arriba, y con tope: la bandeja informa, no es un historial.
+    this.avisosDeCaptura.update((a) => [aviso, ...a].slice(0, 20));
+  }
 
   private flushing = false;
 
@@ -197,8 +261,10 @@ export class InventoryOfflineService {
       const pend = all.filter((s) => !s.sincronizado && s.estado !== 'descartado' && s.estado !== 'ambiguo');
       for (const s of pend) {
         try {
-          await firstValueFrom(
-            this.http.post(`${this.apiUrl}/commercial/inventory/counts/${s.count_id}/count`, {
+          // ⭐ `[ICR.M13]` La respuesta se LEE. Antes se descartaba y con ella el aviso de que
+          // alguien más ya había contado ese producto en otro rack.
+          const res = await firstValueFrom(
+            this.http.post<RespuestaDeCaptura>(`${this.apiUrl}/commercial/inventory/counts/${s.count_id}/count`, {
               scan_uuid: s.scan_uuid,
               capture_pass: s.capture_pass,
               quantity: s.quantity,
@@ -211,6 +277,7 @@ export class InventoryOfflineService {
           );
           await this.db.inventoryScans.update(s.scan_uuid, { sincronizado: true });
           out.synced++;
+          this.registrarAviso(s.scan_uuid, res);
         } catch (e: any) {
           const status = e?.status;
           if (status === 409 && e?.error?.code === 'CODIGO_AMBIGUO') {

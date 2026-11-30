@@ -16,7 +16,10 @@ import { DecodeHintType, BarcodeFormat } from '@zxing/library';
 import { controlesSiSigueAbierta, detenerLector } from '../../../shared/util/lector-camara.util';
 import { App as CapApp } from '@capacitor/app';
 import type { PluginListenerHandle } from '@capacitor/core';
-import { ComercialService, InventoryCount, InventoryCounterProgress, ResolvedProduct } from '../comercial.service';
+import {
+  ComercialService, InventoryCount, InventoryCounterProgress, ResolvedProduct,
+  RackDeLaCola, TomarSiguienteRackRespuesta,
+} from '../comercial.service';
 import { CountFocusService } from '../../../core/services/count-focus.service';
 import { CantidadFisicaDirective } from '../../../shared/directives/cantidad-fisica.directive';
 import { InventoryOfflineService } from '../../../core/services/inventory-offline.service';
@@ -185,6 +188,38 @@ interface FeedEntry {
             }
           </div>
         }
+        <!--
+          ⭐⭐ [ICR.M13] EL AVISO DE QUE ALGUIEN MAS YA LO CONTO. Edgar, 2026-11-27: «podemos dar
+          un aviso: contado en otro rack, ¿estas seguro de agregar?, pero no negarlo, solo
+          advertirlo». El servidor lo mandaba desde entonces y la pantalla lo tiraba.
+
+          ⛔ AMBAR, no rojo, y sin boton de accion: NO hay nada que arreglar. El numero se sumo
+          bien. Esto informa, porque sumar dos conteos del mismo producto en racks distintos es
+          correcto cuando la mercancia esta en los dos lados y es un error cuando alguien conto
+          de mas — y quien puede distinguirlo es la persona, no el sistema.
+          ⛔ Nunca dice la cantidad ajena: el conteo es ciego.
+        -->
+        @if (avisos().length) {
+          <div class="ic-net ic-aviso-dup" role="status">
+            <span><i class="pi pi-info-circle" aria-hidden="true"></i> {{ avisos().length }} producto(s) ya se habían contado</span>
+            <ul class="ic-aviso-list">
+              @for (v of avisos(); track v.scan_uuid) {
+                <li>
+                  <b>{{ v.product_name || v.sku || 'Producto' }}</b>
+                  @if (v.capture_mode === 'added') {
+                    — se <b>sumó</b> a lo contado en
+                    @for (o of v.other_captures; track $index) {
+                      <span class="ic-aviso-donde">{{ o.aisle_code || 'el montón' }}@if (o.counted_by_name) { por {{ o.counted_by_name }} }</span>@if (!$last) { <span>, </span> }
+                    }
+                  } @else {
+                    — <b>reemplazó</b> tu captura anterior@if (v.previous_own_qty !== null) { de {{ v.previous_own_qty }} } en este rack
+                  }
+                </li>
+              }
+            </ul>
+            <button pButton [text]="true" size="small" severity="secondary" (click)="limpiarAvisos()"><span class="p-button-label">Entendido</span></button>
+          </div>
+        }
         <!-- Escaneos rechazados por el servidor (folio cerrado / segregación): no se
              reintentan, pero NO desaparecen en silencio — el contador los ve y avisa. -->
         @if (discarded().length) {
@@ -264,32 +299,39 @@ interface FeedEntry {
             mano (el producto). Todo lo demas se desplaza.
 
             ⛔ El rack es el LUGAR FISICO desde donde se cuenta, no el que el catalogo le
-            asigna al producto. Se elige una vez y se queda.
-            ⚠️ Sin racks dados de alta el selector no se pinta: el hueco se declara abajo.
+            asigna al producto.
+
+            ⭐⭐ [ICR.M8b] YA NO SE ELIGE: el sistema lo ENTREGA. Edgar, 2026-11-30: «debemos
+            asignar todo automaticamente para dejar lo menos posible al error humano». Antes
+            habia un desplegable con los racks del almacen — tres toques por rack (abrir,
+            buscar, elegir), nada que impidiera que dos personas eligieran el mismo, y en
+            Yurecuaro salia VACIO porque leia un catalogo muerto. Ahora la cola bloquea un
+            rack a tu nombre y «Termine» cierra y trae el siguiente en el mismo viaje.
           -->
           <div class="ic-barra">
             <div class="ic-barra-fila">
-              @if (opcionesDeRack().length) {
-                <p-select
-                  [options]="opcionesDeRack()"
-                  [(ngModel)]="rackElegido"
-                  optionLabel="etiqueta"
-                  optionValue="id"
-                  placeholder="¿Qué rack?"
-                  [filter]="opcionesDeRack().length > 8"
-                  filterPlaceholder="Buscar rack"
-                  class="ic-rack-select"
-                  appendTo="body"
-                  [showClear]="true"
-                  ariaLabel="Rack en el que estás contando"
-                ></p-select>
-              } @else {
+              @if (rackActual(); as r) {
+                <span class="ic-rack-chip" [attr.aria-label]="'Estás contando en ' + (r.name || r.code)">
+                  <i class="pi pi-map-marker" aria-hidden="true"></i>
+                  <b class="ic-rack-code">{{ r.code }}</b>
+                  @if (r.name) { <span class="ic-rack-name">{{ r.name }}</span> }
+                </span>
+                <button pButton size="small" class="ic-rack-listo" [loading]="cerrandoRack()"
+                        (click)="terminarRack()"
+                        [attr.aria-label]="'Terminé el rack ' + r.code + ', dame el siguiente'">
+                  <span class="p-button-icon pi pi-check" aria-hidden="true"></span>
+                  <span class="ic-rack-listo-txt">Terminé</span>
+                </button>
+              } @else if (pidiendoRack()) {
+                <span class="ic-rack-esperando"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando tu rack…</span>
+              } @else if (colaAgotada()) {
                 <!--
-                  [ICR.M12] El hueco se DECLARA (regla 11). Un selector que no se pinta se lee
-                  como «no hace falta elegir rack», y lo que pasa es que la sucursal no tiene
-                  ninguno dado de alta: todo cae en el monton «sin rack».
+                  [ICR.M8b] El hueco se DECLARA (regla 11): «no queda nada» y «no te toca nada»
+                  son cosas distintas, y el servidor las distingue. El motivo viene de el.
                 -->
-                <span class="ic-sin-racks"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Sin racks dados de alta · todo cae en «sin rack»</span>
+                <span class="ic-sin-racks"><i class="pi pi-flag" aria-hidden="true"></i> {{ colaAgotada() }}</span>
+              } @else {
+                <span class="ic-sin-racks"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Sin rack asignado · todo cae en el montón</span>
               }
               <!--
                 «Terminar» cierra la jornada y es lo unico irreversible de esta pantalla.
@@ -389,6 +431,7 @@ interface FeedEntry {
                 inputId="ic-qty"
                 [(ngModel)]="qty"
                 [min]="0"
+                [max]="TOPE_CANTIDAD"
                 [showButtons]="true"
                 buttonLayout="horizontal"
                 incrementButtonIcon="pi pi-plus"
@@ -556,17 +599,37 @@ interface FeedEntry {
     .ic-fase { font-weight: 700; color: var(--text-main, #09090B); white-space: nowrap; }
     .ic-fase i { margin-right: .25rem; color: var(--action, #f05a28); }
     /*
-      El rack se COME el espacio sobrante: es lo que la persona tiene que poder leer entero.
+      [ICR.M8b] El rack ENTREGADO. Se come el espacio sobrante: es lo que la persona tiene que
+      poder leer entero, y ya no es un control — es un rotulo, porque no hay nada que elegir.
 
-      ⛔ flex, NO block. La clase cae sobre el MISMO elemento que PrimeNG marca como .p-select
-      (medido: el host trae "ic-rack-select p-component p-inputwrapper p-select"), y ese
-      componente necesita ser flex para poner en fila el rotulo, la «×» y el chevron.
-      Con display:block los tres se apilan y el rotulo se corta: en 390px se leia «P-» con los
-      dos iconos debajo — o sea que el rack, lo unico que Edgar pidio mostrar para evitar
-      confusiones, era lo mas ilegible de la pantalla. La regla venia asi de antes; no nacio
-      con [ICR.M12], pero se arregla aca porque aca se midio.
+      El codigo va grande (es lo que esta impreso en el carton del anaquel y lo que la persona
+      compara de un vistazo); el nombre largo va chico y se recorta, porque sirve para confirmar,
+      no para buscar. Jerarquia por tamano + contraste, no por color (Q.5).
     */
-    .ic-rack-select { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
+    .ic-rack-chip {
+      flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: .4rem;
+      padding: .3rem .55rem; border-radius: var(--radius-md, .5rem);
+      background: color-mix(in srgb, var(--action, #f05a28) 10%, transparent);
+    }
+    .ic-rack-chip i { color: var(--action, #f05a28); align-self: center; }
+    .ic-rack-code { font-size: var(--fs-md, 1rem); font-weight: 800; letter-spacing: .02em; white-space: nowrap; color: var(--text-main, #09090B); }
+    .ic-rack-name { font-size: var(--fs-xs); color: var(--fg-2, #52525B); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* El boton que se usa a cada rack: area tactil completa y rotulo visible, no solo icono. */
+    .ic-rack-listo { flex: none; min-height: 44px; }
+    .ic-rack-listo-txt { margin-left: .3rem; }
+    .ic-rack-esperando { flex: 1 1 auto; font-size: var(--fs-xs); color: var(--fg-2, #52525B); display: flex; align-items: center; gap: .35rem; }
+    /*
+      [ICR.M13] El aviso de duplicado. Ambar y SIN boton de accion: no hay nada que arreglar.
+      ⛔ El color del texto va con --warn-soft-fg, no con --warn-fg: medido, --warn-fg sobre
+      blanco da 2.15:1 y no pasa AA como texto (sirve para rellenos, iconos y bordes).
+    */
+    .ic-aviso-dup {
+      border: 1px solid color-mix(in srgb, var(--warn-fg, #F59E0B) 45%, transparent);
+      background: color-mix(in srgb, var(--warn-fg, #F59E0B) 8%, transparent);
+      color: var(--warn-soft-fg, #92400E);
+    }
+    .ic-aviso-list { margin: .35rem 0 .25rem; padding-left: 1.1rem; font-size: var(--fs-xs); line-height: 1.45; }
+    .ic-aviso-donde { font-weight: 700; }
     /*
       Lo irreversible, apartado y con area tactil de 44px (Fitts en puntero grueso).
       ⛔ SIN ::ng-deep, a proposito. La clase va en el <button> de ESTA plantilla, asi que el
@@ -793,33 +856,52 @@ export class ComercialInventoryCountComponent {
     this.offline.pending() > 0 || this.discarded().length > 0 || this.ambiguos().length > 0);
 
   /**
-   * `[ICR.M3]` **El rack donde está parada la persona.** `null` = el montón «sin rack», que
-   * es un rack más de la cola y alguien tiene que cerrarlo.
+   * ⭐⭐ `[ICR.M8b]` **El rack que el sistema me entregó.** `null` mientras no tengo ninguno.
    *
-   * ⛔ No es el rack que el catálogo le asigna al producto: es el lugar físico desde donde se
-   * cuenta. Por eso se elige UNA vez y se queda, en vez de salir del producto escaneado.
+   * Edgar, 2026-11-30: *«debemos asignar todo automáticamente para dejar lo menos posible al
+   * error humano»*. Hasta hoy esto era un desplegable (`rackElegido`) con los racks del almacén:
+   * tres toques por rack, nada que impidiera que dos personas eligieran el mismo, y en Yurécuaro
+   * **salía vacío** porque leía `warehouse_aisles` (0 filas) en vez de las ubicaciones reales
+   * (56 racks). Ahora la cola del servidor bloquea un rack a mi nombre y me lo entrega.
+   *
+   * ⛔ Sigue sin ser el rack que el catálogo le asigna al producto: es el lugar físico desde
+   * donde se cuenta. Lo que cambió es **quién lo decide**, no qué significa.
    */
-  readonly rackElegido = signal<string | null>(null);
+  readonly rackActual = signal<RackDeLaCola | null>(null);
+  /** El id que viaja en cada captura. Se deriva del rack entregado; ya nadie lo teclea. */
+  readonly rackElegido = computed(() => this.rackActual()?.aisle_id ?? null);
+  /** Pidiendo rack a la cola: se dice, para que el silencio no parezca «no hay». */
+  readonly pidiendoRack = signal(false);
+  /** Cerrando el rack y trayendo el siguiente (un solo viaje). */
+  readonly cerrandoRack = signal(false);
+  /**
+   * El motivo por el que la cola no me dio nada, **tal como lo manda el servidor**: «no quedan
+   * libres, podés unirte a…» y «no queda nada que te toque» son cosas distintas y se distinguen
+   * (regla 11: el hueco se declara, no se dibuja como vacío).
+   */
+  readonly colaAgotada = signal<string | null>(null);
+  /** Racks ocupados a los que me puedo unir cuando la cola no tiene libres (§4.6). */
+  readonly puedoUnirme = signal<{ aisle_id: string | null; code: string; holder: string | null }[]>([]);
+
+  /** `[ICR.M13]` Los productos que alguien más ya había contado. Viene del sincronizador. */
+  readonly avisos = this.offline.avisosDeCaptura;
+  limpiarAvisos() { this.offline.limpiarAvisos(); }
 
   /**
-   * Los racks del almacén del folio. ⚠️ Yurécuaro tiene **0 dados de alta** al 2026-11-27 (los
-   * crean el lunes), así que la lista vacía es el caso normal y **no bloquea nada**: se cuenta
-   * igual y todo cae en «sin rack».
-   */
-  readonly racks = signal<{ id: string; code: string; name: string | null }[]>([]);
-  /**
-   * `[ICR.M12]` **La etiqueta es el CÓDIGO, no código + nombre.**
+   * ⛔⛔ `[ICR.M14]` **El tope de la cantidad, para que un CÓDIGO no entre como conteo.**
    *
-   * Decía `${code} · ${name}` y en el celular eso no cabía: medido el 2026-11-28 en 390px, el
-   * rótulo se partía en dos renglones dentro del control y se leía «¿E» — o sea que el rack,
-   * que es lo que Edgar pidió mostrar para evitar confusiones, era lo único ilegible de la
-   * pantalla.
+   * El campo no tenía `max` y el servidor sólo exigía `>= 0`. Si el escáner dispara con el foco
+   * en la cantidad —pasa: el guard `[IC.F7]` devuelve el foco al código **sólo** cuando el
+   * código no se reconoció— el código de barras se registra como la cantidad contada, y además
+   * ese producto queda **sin contar**. Lo viví yo mismo el 2026-11-28: un artefacto de tecleo
+   * escribió `1212` en un folio de prueba de producción.
    *
-   * El código es además **lo que está rotulado en el anaquel** (`TA011`), que es contra lo que
-   * la persona compara. El nombre, donde existe, es redundante: los cuatro de Padre Hidalgo
-   * dicen `P-01 · Pasillo 1`. Los de Yurécuaro no tienen nombre, así que no se pierde nada.
+   * El número sale de medir, no de la intuición: la cantidad más grande de toda la historia del
+   * conteo es **110,844** (p99.9 = 13,304), y **12,805 de 13,026 códigos de barras (98.3 %)
+   * tienen 12 a 14 dígitos**, o sea valen 1e11 o más. Un millón deja pasar cualquier conteo real
+   * —nueve veces el máximo histórico— y rechaza **todos** los códigos de barras.
    */
-  readonly opcionesDeRack = computed(() => this.racks().map((r) => ({ id: r.id, etiqueta: r.code })));
+  readonly TOPE_CANTIDAD = 1_000_000;
 
   /** `[ICR.M10]` Escaneos detenidos porque el código casa con más de un producto. */
   readonly ambiguos = signal<InventoryScanPending[]>([]);
@@ -1029,7 +1111,9 @@ export class ComercialInventoryCountComponent {
             this.refreshDiscarded();
             this.refreshCatalogoLocal();
             this.refreshAmbiguos();
-            this.loadRacks(open[0].warehouse_id);
+            // `[ICR.M8b]` El rack NO se pide acá: entrar a la pantalla no es estar contando, y
+            // pedirlo lo bloquearía a nombre de alguien que todavía no empezó — dejando al resto
+            // del equipo sin ese rack. Se pide al iniciar la jornada (`startCount`).
           }
         },
         error: () => this.toast.add({ severity: 'error', summary: 'No se pudieron cargar los folios' }),
@@ -1049,10 +1133,13 @@ export class ComercialInventoryCountComponent {
     this.refreshDiscarded();
     this.refreshCatalogoLocal();
     this.refreshAmbiguos();
-    // `[ICR.M3]` El rack elegido es de ESTE folio: cambiar de folio lo suelta, para que no se
-    // cuente en un rack del almacén anterior.
-    this.rackElegido.set(null);
-    this.loadRacks(this.folios().find((f) => f.id === this.selectedFolioId())?.warehouse_id);
+    // `[ICR.M3]` El rack es de ESTE folio: cambiar de folio lo suelta, para que no se cuente en
+    // un rack del almacén anterior. `[ICR.M8b]` No se vuelve a pedir acá: la cola entrega al
+    // INICIAR la jornada, y pedir un rack sin haber iniciado lo bloquearía a nombre de alguien
+    // que todavía no está contando.
+    this.rackActual.set(null);
+    this.colaAgotada.set(null);
+    this.puedoUnirme.set([]);
   }
 
   startCount() {
@@ -1071,6 +1158,8 @@ export class ComercialInventoryCountComponent {
           this.refreshDiscarded();
           this.prefetchCatalog();
           this.startPeriodicFlush();
+          // ⭐ `[ICR.M8b]` El rack llega solo al arrancar. Nadie lo pide, nadie lo elige.
+          this.pedirRack();
           this.focusCode();
         },
         error: (e) => {
@@ -1158,18 +1247,93 @@ export class ComercialInventoryCountComponent {
   }
 
   /**
-   * `[ICR.M3]` Los racks del almacén del folio, para que la persona diga dónde está parada.
-   * Si no hay ninguno —Yurécuaro hoy— la lista queda vacía y el selector no se pinta.
+   * ⭐⭐ `[ICR.M8b]` **Pedirle el rack a la cola.** Reemplaza a `loadRacks`, que bajaba la lista
+   * entera del almacén para que la persona eligiera.
+   *
+   * Se llama solo al iniciar la jornada: nadie aprieta «dame un rack». Si la persona ya tenía
+   * uno tomado —se le cerró la app, se le acabó la batería— el servidor le devuelve **ése
+   * mismo**, así que recuperar el trabajo tampoco cuesta un toque.
    */
-  private loadRacks(warehouseId: string | null | undefined) {
-    if (!warehouseId) { this.racks.set([]); return; }
-    this.svc.listAisles(warehouseId)
+  private pedirRack() {
+    const id = this.selectedFolioId();
+    if (!id) return;
+    this.pidiendoRack.set(true);
+    this.svc.rackNext(id)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (r) => this.racks.set((r?.aisles ?? [])
-          .filter((a) => a.active)
-          .map((a) => ({ id: a.id, code: a.code, name: a.name }))),
-        error: () => this.racks.set([]), // sin racks se cuenta igual: todo cae en «sin rack»
+        next: (r) => { this.pidiendoRack.set(false); this.aplicarRespuestaDeLaCola(r); },
+        error: (e) => {
+          this.pidiendoRack.set(false);
+          this.rackActual.set(null);
+          // ⚠️ El hueco se DECLARA: sin rack se puede contar igual (cae en el montón), pero la
+          // persona tiene que saber que está contando sin reparto, no creer que es lo normal.
+          this.colaAgotada.set('No se pudo pedir tu rack · estás contando sin reparto');
+          this.toast.add({ severity: 'warn', summary: 'Sin rack asignado', detail: e?.error?.message });
+        },
+      });
+  }
+
+  /** Lo que la cola contestó, traducido a lo que la pantalla muestra. */
+  private aplicarRespuestaDeLaCola(r: TomarSiguienteRackRespuesta) {
+    this.puedoUnirme.set(r.puedes_unirte ?? []);
+    if (r.rack) {
+      this.rackActual.set(r.rack);
+      this.colaAgotada.set(null);
+      return;
+    }
+    this.rackActual.set(null);
+    this.colaAgotada.set(r.motivo ?? 'No queda rack libre para ti');
+  }
+
+  /**
+   * ⭐ `[ICR.M8b]` **«Terminé» cierra y trae el siguiente en el mismo viaje.** Un toque por rack,
+   * no tres. El servidor decide cuál sigue, en orden de recorrido.
+   */
+  terminarRack() {
+    const id = this.selectedFolioId();
+    const actual = this.rackActual();
+    if (!id || this.cerrandoRack()) return;
+    this.cerrandoRack.set(true);
+    this.svc.rackFinish(id, actual?.aisle_id ?? null)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.cerrandoRack.set(false);
+          this.aplicarRespuestaDeLaCola(r.siguiente);
+          this.refreshProgress();
+          const sig = r.siguiente?.rack;
+          this.toast.add({
+            severity: 'success',
+            summary: actual ? 'Listo ' + actual.code : 'Rack cerrado',
+            detail: sig ? 'Sigue ' + sig.code : (r.siguiente?.motivo ?? 'No queda rack libre'),
+          });
+          this.focusCode();
+        },
+        error: (e) => {
+          this.cerrandoRack.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se pudo cerrar el rack', detail: e?.error?.message });
+        },
+      });
+  }
+
+  /** Soltar el rack sin cerrarlo. ⭐ NO borra lo capturado: el servidor dice cuánto conservó. */
+  soltarRack() {
+    const id = this.selectedFolioId();
+    const actual = this.rackActual();
+    if (!id || !actual) return;
+    this.svc.rackRelease(id, actual.aisle_id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.rackActual.set(null);
+          this.colaAgotada.set(null);
+          this.toast.add({
+            severity: 'info',
+            summary: 'Soltaste ' + actual.code,
+            detail: 'Se conservaron ' + r.capturas_conservadas + ' capturas',
+          });
+        },
+        error: (e) => this.toast.add({ severity: 'warn', summary: 'No se pudo soltar', detail: e?.error?.message }),
       });
   }
 
@@ -1333,7 +1497,12 @@ export class ComercialInventoryCountComponent {
     this.submitting.set(true);
     const r = this.resolved();
     const productId = r?.product_id ?? null;
-    const capturePass = this.currentPass();
+    // ⛔⛔ `[ICR.M8b]` **La vuelta es la DEL RACK, no la del folio.** Un rack pasa a su segunda
+    // vuelta en cuanto cierra la primera, sin esperar a que el folio entero avance (§4.6). Si acá
+    // se mandara `currentPass()` —la del folio—, las capturas de la segunda vuelta de un rack
+    // caerían en `count_1` y **pisarían la primera**: el doble conteo ciego quedaría en uno solo
+    // y nadie lo vería, porque el número resultante es perfectamente plausible.
+    const capturePass = this.rackActual()?.pass ?? this.currentPass();
     const scanUuid = this.offline.newScanUuid();
 
     // 1) Local primero — el escaneo nunca se pierde aunque no haya red.
