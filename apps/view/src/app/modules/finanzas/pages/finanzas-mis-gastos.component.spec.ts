@@ -419,11 +419,12 @@ describe('FinanzasMisGastosComponent', () => {
       return [...fila.querySelectorAll('.mg-seg')].map((s) => s.getAttribute('data-estado'));
     };
 
-    it('un aprobado: cinco segmentos, el comprobante toca ahora, y el lector oye el paso', () => {
+    // G-PAG.1 (2026-11-30): seis, con el pago al final.
+    it('un aprobado: seis segmentos, el comprobante toca ahora, y el lector oye el paso', () => {
       montar(REPORTE({ rows: [FILA({ id: 'r1', status: 'aprobada', folio_solicitud: '0000301' })] }));
       ver('tu');
-      expect(segs('0000301')).toEqual(['hecho', 'hecho', 'actual', 'pendiente', 'pendiente']);
-      expect(txt()).toContain('Paso 3 de 5, Comprobante: toca ahora');
+      expect(segs('0000301')).toEqual(['hecho', 'hecho', 'actual', 'pendiente', 'pendiente', 'pendiente']);
+      expect(txt()).toContain('Paso 3 de 6, Comprobante: toca ahora');
       expect(txt()).toContain('Pendiente de comprobación');
       const mini = fix.nativeElement.querySelector('.mg-mini') as HTMLElement;
       expect(mini.getAttribute('aria-hidden')).toBe('true');
@@ -433,6 +434,24 @@ describe('FinanzasMisGastosComponent', () => {
       montar(REPORTE({ rows: [FILA({ id: 'r2', status: 'validada', folio_solicitud: '0000302', etapa: 'autorizado', gasto_folios: [] })] }));
       ver('kepler');
       expect(segs('0000302')[4]).toBe('sin_medir');
+      expect(txt()).not.toContain('Ruta terminada');
+    });
+
+    /**
+     * G-PAG.1 — El gasto escrito ya no cierra la fila: mientras el cargo tenga saldo, el sexto segmento dice que
+     * falta el pago. Es el caso del vale 0000154 de Yurécuaro, medido en prod el 2026-11-30 (saldo $960.00).
+     */
+    it('cerrado con el gasto escrito y el cargo abierto: el sexto segmento dice que falta el pago', () => {
+      const conPago = {
+        comprobacion: { listo: false, quien: 'nadie', texto: '' },
+        escritura: { abierta: true, motivo: null, detalle: null },
+        gasto: { id: 'g', status: 'written', folio: '0000132', poliza: 'kdc22611/D/482', fecha: null, nota: null, intentos: 0, siguiente: null },
+        pago: { importe: 960, saldo: 960, pagado: false, parcial: false, documento: null, fecha: null, aplicaciones: 0 },
+      };
+      montar(REPORTE({ rows: [FILA({ id: 'r3', status: 'validada', folio_solicitud: '0000154', etapa: 'ejercido', gasto_folios: [], gasto_kepler: conPago } as never)] }));
+      ver('kepler');
+      expect(segs('0000154')).toEqual(['hecho', 'hecho', 'hecho', 'hecho', 'hecho', 'actual']);
+      expect(txt()).toContain('Paso 6 de 6, Pago: toca ahora');
       expect(txt()).not.toContain('Ruta terminada');
     });
 

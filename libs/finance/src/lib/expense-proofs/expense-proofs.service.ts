@@ -2748,7 +2748,8 @@ export class ExpenseProofsService {
                 trx.raw('COUNT(DISTINCT (r.sucursal, r.folio)) FILTER (WHERE p.id IS NOT NULL)::int AS con_expediente'));
 
       const ESTADO_LABEL: Record<string, string> = {
-        F: 'Aplicada — el dinero salió', A: 'Autorizada, sin ejercer', N: 'Por ejercer', C: 'Cancelada',
+        // G-PAG.1: la `F` es «Kepler ya le generó su gasto», no «el dinero salió» (eso lo dice el pago del cargo).
+        F: 'Aplicada — con su gasto en Kepler', A: 'Autorizada, sin ejercer', N: 'Por ejercer', C: 'Cancelada',
       };
       const num = (v: any) => (v == null ? null : Number(v));
       const mesActual = new Date().toISOString().slice(0, 7);

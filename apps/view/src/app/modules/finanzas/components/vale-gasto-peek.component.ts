@@ -116,7 +116,8 @@ type DocDelExpediente = DocEvidencia;
 
         @if (p.concepto) { <p class="vp-con">{{ p.concepto }}</p> }
 
-        <!-- [PGP.123] G-RED.1 (2026-11-23) — La ruta del vale: los cinco pasos en orden, cuál toca ahora y a dónde ir.
+        <!-- [PGP.123] G-RED.1 (2026-11-23) — La ruta del vale: los seis pasos en orden (el de pago, G-PAG.1), cuál toca
+             ahora y a dónde ir.
              Contesta «¿dónde veo mi solicitud, mi comprobante, la autorización?» (auditoría de usuario del 2026-11-23).
              modern-web-guidance (accessibility): <ol> porque el orden importa; el paso actual con aria-current="step"; el
              estado va en ícono de forma distinta + palabra para lector de pantalla, nunca sólo en color. -->
@@ -560,8 +561,11 @@ type DocDelExpediente = DocEvidencia;
 
   @media (max-width: 48rem) { .vp-datos { grid-template-columns: 1fr; } }
 
-  /* [PGP.123] G-RED.1 — La ruta del vale. A lo ancho, cinco columnas con su línea; angosta, apilada (container query
-     sobre el panel, no sobre la ventana: el panel cambia de ancho con el menú abierto). */
+  /* [PGP.123] G-RED.1 — La ruta del vale. A lo ancho, una columna por paso con su línea; angosta, apilada (container
+     query sobre el panel, no sobre la ventana: el panel cambia de ancho con el menú abierto).
+     G-PAG.1 (2026-11-30): con el paso «Pago» son SEIS columnas, y a 45rem (el ancho habitual del panel) cada una
+     quedaba en ~7rem — el texto del pago («Pagado · XD2601-0000113 · 05/11/26») no cabe. Por eso el umbral de apilado
+     subió de 40rem a 52rem: debajo de eso la ruta va en vertical, que es donde sí se lee. */
   .vp-ruta-w { container-type: inline-size; }
   .vp-ruta { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr); gap: var(--sp-3); }
@@ -594,7 +598,7 @@ type DocDelExpediente = DocEvidencia;
   .vp-paso-ir:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
   .vp-h[tabindex='-1']:focus { outline: none; }
   .vp-h[tabindex='-1']:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  @container (max-width: 40rem) {
+  @container (max-width: 52rem) {
     .vp-ruta { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--sp-2); }
     .vp-paso { padding-top: 0; padding-left: 2.25rem; min-height: 1.75rem; }
     .vp-paso::before { top: 1.5rem; bottom: calc(-1 * var(--sp-2)); left: .625rem; right: auto; width: 2px; height: auto; }
@@ -793,6 +797,8 @@ export class ValeGastoPeekComponent {
           const quien = this.lineaG()?.quien;
           return `En la Suite ya se cerró; falta el gasto en Kepler${quien ? `: le toca a ${quien}` : ''}.`;
         }
+        // G-PAG.1: y con el cargo abierto tampoco está todo resuelto — falta que salga el dinero, y lo hace Finanzas.
+        if (this.actual()?.clave === 'pago') return 'En la Suite ya se cerró y Kepler tiene el gasto; falta el pago, que hace Finanzas.';
         return 'En la Suite ya se resolvió: aquí no hay nada que decidir.';
       }
     }

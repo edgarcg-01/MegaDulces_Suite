@@ -1,128 +1,129 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 311 KB, 5346 líneas, 116 secciones.
+> **Índice navegable** — 314 KB, 5396 líneas, 117 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/GOTCHAS.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 129 | 139 | 1 | GOTCHAS y lecciones — conocimiento tribal del proyecto |
-| 140 | 163 | 1 | 1. Multi-tenant / RLS (la trampa #1 del proyecto) |
-| 164 | 197 | 2 | 2. Transacciones — el request entero va en UNA trx |
-| 198 | 249 | 4 | 3. Migraciones Knex — la trampa que tumba el deploy |
-| 250 | 306 | 4 | 4. Permisos / authz — agregar un permiso son 5 touch-points (y un PROYECTO nuevo, 6) |
-| 307 | 358 | 3 | 5. Knex — gotchas de sintaxis |
-| 359 | 370 | 1 | 6. Dinero |
-| 371 | 394 | 2 | 7. Cron / timezone |
-| 395 | 408 | 1 | 8. Verificar builds y tests (no te mientas a vos mismo) |
-| 409 | 429 | 1 | 9. Git / workflow |
-| 430 | 442 | 1 | 10. Arrancar la API en Windows |
-| 443 | 458 | 1 | 11. Soft-delete — columna `activo` GENERATED |
-| 459 | 484 | 1 | 12. TypeScript — `typescript` sigue en 6.0.3 aunque el latest sea 7.x |
-| 485 | 533 | 3 | 13. Feeds on-prem — "tarea Running" NO significa que el feed corra |
-| 534 | 548 | 1 | 14. Espejo de feeds a la réplica de pruebas (`FEEDS_MIRROR_URL`) |
-| 549 | 566 | 1 | 15. `run-prod-feeds.js` — un step `[ruta, ...flags]` puede matar el modo entero |
-| 567 | 608 | 3 | 16. Trampas chicas de los feeds on-prem (ya vividas) |
-| 609 | 648 | 2 | 17. `DATABASE_URL_NEW` tiene DOS roles — y moverla calla el CDC |
-| 649 | 672 | 1 | 18. Rotar `FEEDS_INGEST_KEY` deja ciegos a los consumidores WAL (y su alerta también) |
-| 673 | 708 | 2 | 19. derive-no-copy tiene un GATE DE COSTO (no todo lo derivable puede ser vista) |
-| 709 | 728 | 1 | 20. `MAX(texto)` para desempatar depende del COLLATION → el mismo importer da distinto por DB |
-| 729 | 763 | 2 | 21. El ODS corre los timestamps +6h por un carril y no por el otro → filas DUPLICADAS |
-| 764 | 816 | 3 | 22. El ODS conserva filas borradas aguas arriba (el poll es ciego a los DELETE) |
-| 817 | 874 | 2 | 23. `loose: true` de swc: el PUT que devolvía 500 (y por qué `.swcrc` no lo arregla) |
-| 875 | 953 | 4 | 24. El Postgres de oficina es COMPARTIDO y el password de un rol es del cluster |
-| 954 | 1004 | 2 | 25. `DATABASE_URL` y `DATABASE_URL_NEW` tienen que ser la MISMA base física |
-| 1005 | 1041 | 2 | 23. Repointear al ODS: "mismo SQL" NO implica "mismo plan" |
-| 1042 | 1062 | 1 | 24. Reconciliar residuo del ODS por (tabla, SUCURSAL), nunca por el delta global |
-| 1063 | 1094 | 2 | 25. Una columna que se llama `_cajas` puede no estar en cajas — cruzá magnitudes |
-| 1095 | 1117 | 1 | 26. `WITH x AS (...)` que el planner inlinea: 30 s → 15 min |
-| 1118 | 1139 | 1 | 27. Dos versiones del mismo importer escribiendo la misma tabla |
-| 1140 | 1168 | 1 | 28. Una vista normalizada puede ser 1000× más lenta que la tabla cruda (btrim mata el índice) |
-| 1169 | 1221 | 3 | 29. Hay DOS `knex_migrations` y el `search_path` te da la equivocada |
-| 1222 | 1229 | 1 | correr knex (esas quedan como "completed", sólo corren las tuyas) |
-| 1230 | 1280 | 3 | 30. "Proceso vivo" no es "feed vivo": el descubrimiento vacío que se cachea |
-| 1281 | 1325 | 2 | 31. El folio se recicla: unir por folio filtrando fecha en UNA sola punta duplica |
-| 1326 | 1383 | 4 | 32. `buf.clear()` después de un `await`: el CDC que perdía 2-7% de las filas todos los días |
-| 1384 | 1433 | 3 | 32. REGLA: nunca hacer copias de tablas — siempre la tabla principal |
-| 1434 | 1484 | 3 | 33. La bomba de calendario: la replicación lógica no replica DDL |
-| 1485 | 1594 | 7 | 34. Un backtick en un comentario de `styles`/`template` rompe el build sin decir dónde |
-| 1595 | 1642 | 2 | 33. Un rol dedicado "sólo lectura" tumbó producción porque el login SÍ escribe |
-| 1643 | 1688 | 3 | 35. Un carril de ingesta con DOS dueños: el muerto pasa el healthcheck con el pulso del vivo |
-| 1689 | 1733 | 2 | 36. La ingesta del ODS: tres saltos, y por qué el tercero no puede ser replicación lógica |
-| 1734 | 1782 | 3 | 37. Un hueco en un contador NO es una fila perdida (y el centinela que estira el calendario) |
-| 1783 | 1868 | 5 | 38. Un `ALTER TABLE` que ESPERA no es lento: encola a todos detrás de sí (y tumba el login) |
-| 1869 | 1893 | 1 | 39. Correr un importer A MANO mientras existe su tarea programada: te lo matan a los 13 min |
-| 1894 | 1967 | 4 | 40. `1fr` no baja de `min-content`: la pantalla que se sale del teléfono y **no** scrollea |
-| 1968 | 2010 | 2 | 41. PrimeNG v22 **ignora `styleClass`** en `p-select` y `p-inputnumber` (108 usos sospechosos) |
-| 2011 | 2062 | 3 | 42. Un header de seguridad puede matar una feature entera, y sólo se ve en producción |
-| 2063 | 2185 | 5 | 43. §33 otra vez, pero sin calendario — y el `GRANT` que dice que sí y no hace nada |
-| 2186 | 2228 | 3 | 37. Dark mode: los **alias** de token están congelados en su valor CLARO (`--border`, `--surface-card`, `--c-t |
-| 2229 | 2261 | 2 | 44. `nx build` desde un git worktree compila el OTRO checkout (y el build sale verde) |
-| 2262 | 2294 | 2 | 45. Un byte NUL dentro de un literal de string: el archivo se ve normal y `grep` lo llama binario |
-| 2295 | 2317 | 1 | Un `node_modules` enlazado por junction hace que nx pruebe OTRO árbol (2026-09-10) |
-| 2318 | 2362 | 3 | …y BORRAR ese junction con `Remove-Item` vacía el `node_modules` de TODOS (2026-09-11) |
-| 2363 | 2380 | 1 | Un `computed()` que lee una propiedad plana se queda clavado (2026-09-10) |
-| 2381 | 2432 | 3 | Un `ADD COLUMN` sobre una tabla de 50 filas encoló 11 sesiones de producción (2026-09-10) |
-| 2433 | 2470 | 2 | 46. Cambiar `stdio: 'inherit'` por tubos rompe `close`, y el síntoma es un cuelgue de 10 minutos |
-| 2471 | 2517 | 2 | 47. `dotenv.config()` imprime un banner a stdout — y contamina cualquier `$(node -e …)` |
-| 2518 | 2553 | 2 | 48. ⛔ `git commit --amend` en este repo pisa el commit de OTRA sesión |
-| 2554 | 2763 | 13 | 49. Un auto-ajuste que mide UNA vez es un bug diferido: se re-mide cuando cambia el INSUMO, no en "el momento" |
-| 2764 | 2797 | 2 | 50. Un folio de Kepler NO identifica un turno: se reusa el mismo día en la misma caja |
-| 2798 | 2811 | 1 | 51. `COMMENT ON` no acepta bind params |
-| 2812 | 2931 | 6 | 52. ❌ REFUTADO — se midió la base de DESARROLLO y se publicó como incidente de producción |
-| 2932 | 2967 | 2 | 53. En Windows, la CAJA de la letra de unidad decide si Angular compila tus tests |
-| 2968 | 2993 | 1 | 54. Un signo de menor en un comentario CSS también rompe el archivo (hermano del §34) |
-| 2994 | 3104 | 6 | 55. Una tabla que el POS publica y el espejo no escucha: el hueco que NINGÚN latido puede ver |
-| 3105 | 3174 | 4 | 56. ⛔⛔ REFUTÁ TU PROPIA IDEA antes de escribir algo que cambie cómo opera el equipo |
-| 3175 | 3252 | 3 | 57. Dos silencios de Nx: un `exclude` que no excluye y un comentario `//` que se come el JSON |
-| 3253 | 3317 | 2 | 58. Un secreto pasado *adentro* del `RUN` sale impreso en el log de build |
-| 3318 | 3366 | 2 | 59. Un diálogo sin botones: `pTemplate="footer"` dejó de proyectar en PrimeNG 22 |
-| 3367 | 3502 | 7 | 60. La imagen de prod cargaba 618 MB de Angular que la api nunca requiere — y el `--chown` de un `COPY` costab |
-| 3503 | 3537 | 2 | 61. `windowsHide` no es cosmético: 4 de 6 lectores del `.mdb` abrían consola en el escritorio |
-| 3538 | 3594 | 3 | 62. `CI=true` × Nx Cloud: ~45–80 s de peaje POR CORRIDA, aunque no haya nada que compilar |
-| 3595 | 3650 | 3 | 63. Arreglar que un control SE VEA no es arreglar que FUNCIONE — y un `computed()` sobre campo plano queda con |
-| 3651 | 3691 | 2 | 64. Un latido atado al SINK: mudar cómo se embarcan las filas apagó la vigilancia, y el tablero quedó verde |
-| 3692 | 3719 | 1 | 65. `ALTER SYSTEM` no hace nada, en silencio, sobre un parámetro que el compose pasa por `-c` |
-| 3720 | 3793 | 5 | 66. El shadow del ODS es estado POR RÉPLICA, no por destino — y al mudar prod dio por enviado lo que nunca lle |
-| 3794 | 3831 | 2 | 67. Postgres NO acepta parámetros ligados en `SET` — y el doble del test no lo ve |
-| 3832 | 3889 | 3 | 68. `nx build` verde no dice NADA sobre si la app arranca — el grafo de inyección se resuelve al levantar el p |
-| 3890 | 3936 | 2 | 69. Dos `SAVEPOINT` concurrentes sobre la misma transacción: `Promise.all` deja la medición ciega y filtra un  |
-| 3937 | 3980 | 2 | 70. Una interfaz declarada a mano NO puede atrapar un desajuste de wire — y el spec tampoco, porque su fixture |
-| 3981 | 4040 | 3 | 71. `knex.raw()` se come los `?` de una REGEX y los convierte en `$1`, `$2` — aunque no le pases bindings |
-| 4041 | 4072 | 2 | 72. El gate de tipado es un comando APARTE: `tsc` y los dos `nx build` pasan en verde con violaciones adentro |
-| 4073 | 4127 | 3 | 73. En LOCAL todos los websockets fallan: el proxy de dev enruta `/socket.io` y la app pide `/reports/socket.i |
-| 4128 | 4169 | 3 | 74. Un `mv` sobre un archivo montado como *bind mount* desengancha el montaje PARA SIEMPRE — el contenedor sig |
-| 4170 | 4247 | 6 | 75. `npm run migrate:new` sobre una base VACÍA no llega al final: se detiene en la migración 88, y otra vez en |
-| 4248 | 4279 | 2 | 76. `diff -rq` SIGUE los symlinks: dos directorios "idénticos" pueden ser uno solo y catorce enlaces |
-| 4280 | 4311 | 1 | 77. `git commit -- <ruta>` DESHACE un `git rm --cached` de esa misma ruta, y sale exit 0 |
-| 4312 | 4352 | 2 | 78. Un commit de RESTAURACIÓN se lleva la autoría de cada línea que toca: el `git blame` posterior apunta a qu |
-| 4353 | 4404 | 3 | 79. ⛔ Nada de Python — y el costo de que la regla viviera sólo en la memoria de UNA sesión |
-| 4405 | 4460 | 3 | 80. ⛔⛔ Un ENSAYO que no usa el rol del que EJECUTA no ensayó nada — y `LEFT JOIN` convierte eso en `NULL` sin  |
-| 4461 | 4498 | 2 | 81. ⛔ `updated_at` no dice cuándo cambió el dato: dice cuándo pasó el importer — y eso es el 91.4% del catálog |
-| 4499 | 4566 | 4 | 82. ⛔⛔ `String(fecha).slice(0,10)` sobre una columna `date` da `"Wed May 27"` — y publicó una acusación de $18 |
-| 4567 | 4646 | 4 | 83. ⛔⛔ Un corpus vectorial AUSENTE se ve EXACTAMENTE igual que «este producto no está en el catálogo» — 24 día |
-| 4647 | 4709 | 3 | 84. ⛔⛔ Un shipper VERDE con `rows_affected = 0` puede ser que murió el ORIGEN, no la tubería — y el carril her |
-| 4710 | 4739 | 3 | 85. ⛔⛔ Un parámetro DECORADO tipado con un nombre que también es un VALOR mata el arranque de la API — y todo  |
-| 4740 | 4797 | 3 | 86. ⛔⛔ `doc_tipo + folio` NO identifica un cobro: el folio de camioneta es consecutivo POR UNIDAD — capturar u |
-| 4798 | 4951 | 7 | 87. ⛔⛔ Un latido escrito por el CONSUMIDOR dice «ok» mientras el dato del productor está atascado — y mi propi |
-| 4952 | 4961 | 2 | 88. ⛔⛔ `@Throttle({ default: … })` NO limita nada: los tiers se llaman `short`, `medium` y `long` |
-| 4962 | 5007 | 3 | 89. ⛔⛔ Un documento CANCELADO en Kepler deja su aplicación VIVA en `kdm5` — quien suma `kdm5.c13` cuenta diner |
-| 5008 | 5038 | 2 | 90. ⛔ `styleClass` en `p-inputicon` dibuja una lupa de 0 px, y `track i` sobre un esqueleto repite la llave (N |
-| 5039 | 5070 | 4 | 91. ⛔ Seis trampas de HERRAMIENTA que no avisan — y las seis cobraron en el ciclo de Caducidades (2026-10-16) |
-| 5071 | 5089 | 3 | 92. ⛔ Un índice de EXPRESIÓN sin `ANALYZE` no existe para el planificador — y la prueba que apaga `enable_seqs |
-| 5090 | 5116 | 5 | 93. ⛔ `/api/health` en verde con la suite en blanco: el 404 que la CDN guarda durante un despliegue |
-| 5117 | 5197 | 6 | 94. ⛔⛔ Una prueba escrita en el Kepler vivo es un documento REAL: la sucursal la ejerce en minutos y la Suite  |
-| 5198 | 5242 | 3 | 95. ⛔⛔ Un pago a proveedor no se arregla por caso: se mide el cuadre de los libros, o el pago doble pasa entre |
-| 5243 | 5298 | 4 | 96. ⛔⛔ Todo monto dice si lleva impuestos: una cifra sin base hace dudar del cobro y hace comprar de más |
-| 5299 | 5339 | 3 | 97. ⛔ `CREATE OR REPLACE VIEW` sólo deja AGREGAR columnas al final — y un medidor que filtra por viewport absu |
-| 5340 | 5371 | 2 | 98. ⛔ Una compuerta de trinquete no se mide con `grep`: el número que decide es el del script |
-| 5372 | 5464 | 5 | 99. ⛔⛔ Un kernel nuevo bloqueó las SEÑALES entre procesos: PostgreSQL arranca, recupera y se queda dormido PAR |
-| 5465 | 5466 | 1 | 1. ¿esta corriendo postgres, o solo el entrypoint? (sin `ps` en la imagen) |
-| 5467 | 5468 | 1 | 2. ¿trabaja o duerme?  1 nucleo + 1 MiB = gosu colgado · 0 % + 0 disco = esperando una señal |
-| 5469 | 5470 | 1 | 3. que dice el cluster de si mismo |
-| 5471 | 5471 | 1 | 4. subir el detalle: sin esto el log NO dice nada entre «redo done» y el cuelgue |
-| 5472 | 5474 | 1 |    -c log_min_messages=debug1   -> se ve «resetting unlogged relations», MultiXact… y ahí se corta |
+| 130 | 140 | 1 | GOTCHAS y lecciones — conocimiento tribal del proyecto |
+| 141 | 164 | 1 | 1. Multi-tenant / RLS (la trampa #1 del proyecto) |
+| 165 | 198 | 2 | 2. Transacciones — el request entero va en UNA trx |
+| 199 | 250 | 4 | 3. Migraciones Knex — la trampa que tumba el deploy |
+| 251 | 307 | 4 | 4. Permisos / authz — agregar un permiso son 5 touch-points (y un PROYECTO nuevo, 6) |
+| 308 | 359 | 3 | 5. Knex — gotchas de sintaxis |
+| 360 | 371 | 1 | 6. Dinero |
+| 372 | 395 | 2 | 7. Cron / timezone |
+| 396 | 409 | 1 | 8. Verificar builds y tests (no te mientas a vos mismo) |
+| 410 | 430 | 1 | 9. Git / workflow |
+| 431 | 443 | 1 | 10. Arrancar la API en Windows |
+| 444 | 459 | 1 | 11. Soft-delete — columna `activo` GENERATED |
+| 460 | 485 | 1 | 12. TypeScript — `typescript` sigue en 6.0.3 aunque el latest sea 7.x |
+| 486 | 534 | 3 | 13. Feeds on-prem — "tarea Running" NO significa que el feed corra |
+| 535 | 549 | 1 | 14. Espejo de feeds a la réplica de pruebas (`FEEDS_MIRROR_URL`) |
+| 550 | 567 | 1 | 15. `run-prod-feeds.js` — un step `[ruta, ...flags]` puede matar el modo entero |
+| 568 | 609 | 3 | 16. Trampas chicas de los feeds on-prem (ya vividas) |
+| 610 | 649 | 2 | 17. `DATABASE_URL_NEW` tiene DOS roles — y moverla calla el CDC |
+| 650 | 673 | 1 | 18. Rotar `FEEDS_INGEST_KEY` deja ciegos a los consumidores WAL (y su alerta también) |
+| 674 | 709 | 2 | 19. derive-no-copy tiene un GATE DE COSTO (no todo lo derivable puede ser vista) |
+| 710 | 729 | 1 | 20. `MAX(texto)` para desempatar depende del COLLATION → el mismo importer da distinto por DB |
+| 730 | 764 | 2 | 21. El ODS corre los timestamps +6h por un carril y no por el otro → filas DUPLICADAS |
+| 765 | 817 | 3 | 22. El ODS conserva filas borradas aguas arriba (el poll es ciego a los DELETE) |
+| 818 | 875 | 2 | 23. `loose: true` de swc: el PUT que devolvía 500 (y por qué `.swcrc` no lo arregla) |
+| 876 | 954 | 4 | 24. El Postgres de oficina es COMPARTIDO y el password de un rol es del cluster |
+| 955 | 1005 | 2 | 25. `DATABASE_URL` y `DATABASE_URL_NEW` tienen que ser la MISMA base física |
+| 1006 | 1042 | 2 | 23. Repointear al ODS: "mismo SQL" NO implica "mismo plan" |
+| 1043 | 1063 | 1 | 24. Reconciliar residuo del ODS por (tabla, SUCURSAL), nunca por el delta global |
+| 1064 | 1095 | 2 | 25. Una columna que se llama `_cajas` puede no estar en cajas — cruzá magnitudes |
+| 1096 | 1118 | 1 | 26. `WITH x AS (...)` que el planner inlinea: 30 s → 15 min |
+| 1119 | 1140 | 1 | 27. Dos versiones del mismo importer escribiendo la misma tabla |
+| 1141 | 1169 | 1 | 28. Una vista normalizada puede ser 1000× más lenta que la tabla cruda (btrim mata el índice) |
+| 1170 | 1222 | 3 | 29. Hay DOS `knex_migrations` y el `search_path` te da la equivocada |
+| 1223 | 1230 | 1 | correr knex (esas quedan como "completed", sólo corren las tuyas) |
+| 1231 | 1281 | 3 | 30. "Proceso vivo" no es "feed vivo": el descubrimiento vacío que se cachea |
+| 1282 | 1326 | 2 | 31. El folio se recicla: unir por folio filtrando fecha en UNA sola punta duplica |
+| 1327 | 1384 | 4 | 32. `buf.clear()` después de un `await`: el CDC que perdía 2-7% de las filas todos los días |
+| 1385 | 1434 | 3 | 32. REGLA: nunca hacer copias de tablas — siempre la tabla principal |
+| 1435 | 1485 | 3 | 33. La bomba de calendario: la replicación lógica no replica DDL |
+| 1486 | 1595 | 7 | 34. Un backtick en un comentario de `styles`/`template` rompe el build sin decir dónde |
+| 1596 | 1643 | 2 | 33. Un rol dedicado "sólo lectura" tumbó producción porque el login SÍ escribe |
+| 1644 | 1689 | 3 | 35. Un carril de ingesta con DOS dueños: el muerto pasa el healthcheck con el pulso del vivo |
+| 1690 | 1734 | 2 | 36. La ingesta del ODS: tres saltos, y por qué el tercero no puede ser replicación lógica |
+| 1735 | 1783 | 3 | 37. Un hueco en un contador NO es una fila perdida (y el centinela que estira el calendario) |
+| 1784 | 1869 | 5 | 38. Un `ALTER TABLE` que ESPERA no es lento: encola a todos detrás de sí (y tumba el login) |
+| 1870 | 1894 | 1 | 39. Correr un importer A MANO mientras existe su tarea programada: te lo matan a los 13 min |
+| 1895 | 1968 | 4 | 40. `1fr` no baja de `min-content`: la pantalla que se sale del teléfono y **no** scrollea |
+| 1969 | 2011 | 2 | 41. PrimeNG v22 **ignora `styleClass`** en `p-select` y `p-inputnumber` (108 usos sospechosos) |
+| 2012 | 2063 | 3 | 42. Un header de seguridad puede matar una feature entera, y sólo se ve en producción |
+| 2064 | 2186 | 5 | 43. §33 otra vez, pero sin calendario — y el `GRANT` que dice que sí y no hace nada |
+| 2187 | 2229 | 3 | 37. Dark mode: los **alias** de token están congelados en su valor CLARO (`--border`, `--surface-card`, `--c-t |
+| 2230 | 2262 | 2 | 44. `nx build` desde un git worktree compila el OTRO checkout (y el build sale verde) |
+| 2263 | 2295 | 2 | 45. Un byte NUL dentro de un literal de string: el archivo se ve normal y `grep` lo llama binario |
+| 2296 | 2318 | 1 | Un `node_modules` enlazado por junction hace que nx pruebe OTRO árbol (2026-09-10) |
+| 2319 | 2363 | 3 | …y BORRAR ese junction con `Remove-Item` vacía el `node_modules` de TODOS (2026-09-11) |
+| 2364 | 2381 | 1 | Un `computed()` que lee una propiedad plana se queda clavado (2026-09-10) |
+| 2382 | 2433 | 3 | Un `ADD COLUMN` sobre una tabla de 50 filas encoló 11 sesiones de producción (2026-09-10) |
+| 2434 | 2471 | 2 | 46. Cambiar `stdio: 'inherit'` por tubos rompe `close`, y el síntoma es un cuelgue de 10 minutos |
+| 2472 | 2518 | 2 | 47. `dotenv.config()` imprime un banner a stdout — y contamina cualquier `$(node -e …)` |
+| 2519 | 2554 | 2 | 48. ⛔ `git commit --amend` en este repo pisa el commit de OTRA sesión |
+| 2555 | 2764 | 13 | 49. Un auto-ajuste que mide UNA vez es un bug diferido: se re-mide cuando cambia el INSUMO, no en "el momento" |
+| 2765 | 2798 | 2 | 50. Un folio de Kepler NO identifica un turno: se reusa el mismo día en la misma caja |
+| 2799 | 2812 | 1 | 51. `COMMENT ON` no acepta bind params |
+| 2813 | 2932 | 6 | 52. ❌ REFUTADO — se midió la base de DESARROLLO y se publicó como incidente de producción |
+| 2933 | 2968 | 2 | 53. En Windows, la CAJA de la letra de unidad decide si Angular compila tus tests |
+| 2969 | 2994 | 1 | 54. Un signo de menor en un comentario CSS también rompe el archivo (hermano del §34) |
+| 2995 | 3105 | 6 | 55. Una tabla que el POS publica y el espejo no escucha: el hueco que NINGÚN latido puede ver |
+| 3106 | 3175 | 4 | 56. ⛔⛔ REFUTÁ TU PROPIA IDEA antes de escribir algo que cambie cómo opera el equipo |
+| 3176 | 3253 | 3 | 57. Dos silencios de Nx: un `exclude` que no excluye y un comentario `//` que se come el JSON |
+| 3254 | 3318 | 2 | 58. Un secreto pasado *adentro* del `RUN` sale impreso en el log de build |
+| 3319 | 3367 | 2 | 59. Un diálogo sin botones: `pTemplate="footer"` dejó de proyectar en PrimeNG 22 |
+| 3368 | 3503 | 7 | 60. La imagen de prod cargaba 618 MB de Angular que la api nunca requiere — y el `--chown` de un `COPY` costab |
+| 3504 | 3538 | 2 | 61. `windowsHide` no es cosmético: 4 de 6 lectores del `.mdb` abrían consola en el escritorio |
+| 3539 | 3595 | 3 | 62. `CI=true` × Nx Cloud: ~45–80 s de peaje POR CORRIDA, aunque no haya nada que compilar |
+| 3596 | 3651 | 3 | 63. Arreglar que un control SE VEA no es arreglar que FUNCIONE — y un `computed()` sobre campo plano queda con |
+| 3652 | 3692 | 2 | 64. Un latido atado al SINK: mudar cómo se embarcan las filas apagó la vigilancia, y el tablero quedó verde |
+| 3693 | 3720 | 1 | 65. `ALTER SYSTEM` no hace nada, en silencio, sobre un parámetro que el compose pasa por `-c` |
+| 3721 | 3794 | 5 | 66. El shadow del ODS es estado POR RÉPLICA, no por destino — y al mudar prod dio por enviado lo que nunca lle |
+| 3795 | 3832 | 2 | 67. Postgres NO acepta parámetros ligados en `SET` — y el doble del test no lo ve |
+| 3833 | 3890 | 3 | 68. `nx build` verde no dice NADA sobre si la app arranca — el grafo de inyección se resuelve al levantar el p |
+| 3891 | 3937 | 2 | 69. Dos `SAVEPOINT` concurrentes sobre la misma transacción: `Promise.all` deja la medición ciega y filtra un  |
+| 3938 | 3981 | 2 | 70. Una interfaz declarada a mano NO puede atrapar un desajuste de wire — y el spec tampoco, porque su fixture |
+| 3982 | 4041 | 3 | 71. `knex.raw()` se come los `?` de una REGEX y los convierte en `$1`, `$2` — aunque no le pases bindings |
+| 4042 | 4073 | 2 | 72. El gate de tipado es un comando APARTE: `tsc` y los dos `nx build` pasan en verde con violaciones adentro |
+| 4074 | 4128 | 3 | 73. En LOCAL todos los websockets fallan: el proxy de dev enruta `/socket.io` y la app pide `/reports/socket.i |
+| 4129 | 4170 | 3 | 74. Un `mv` sobre un archivo montado como *bind mount* desengancha el montaje PARA SIEMPRE — el contenedor sig |
+| 4171 | 4248 | 6 | 75. `npm run migrate:new` sobre una base VACÍA no llega al final: se detiene en la migración 88, y otra vez en |
+| 4249 | 4280 | 2 | 76. `diff -rq` SIGUE los symlinks: dos directorios "idénticos" pueden ser uno solo y catorce enlaces |
+| 4281 | 4312 | 1 | 77. `git commit -- <ruta>` DESHACE un `git rm --cached` de esa misma ruta, y sale exit 0 |
+| 4313 | 4353 | 2 | 78. Un commit de RESTAURACIÓN se lleva la autoría de cada línea que toca: el `git blame` posterior apunta a qu |
+| 4354 | 4405 | 3 | 79. ⛔ Nada de Python — y el costo de que la regla viviera sólo en la memoria de UNA sesión |
+| 4406 | 4461 | 3 | 80. ⛔⛔ Un ENSAYO que no usa el rol del que EJECUTA no ensayó nada — y `LEFT JOIN` convierte eso en `NULL` sin  |
+| 4462 | 4499 | 2 | 81. ⛔ `updated_at` no dice cuándo cambió el dato: dice cuándo pasó el importer — y eso es el 91.4% del catálog |
+| 4500 | 4567 | 4 | 82. ⛔⛔ `String(fecha).slice(0,10)` sobre una columna `date` da `"Wed May 27"` — y publicó una acusación de $18 |
+| 4568 | 4647 | 4 | 83. ⛔⛔ Un corpus vectorial AUSENTE se ve EXACTAMENTE igual que «este producto no está en el catálogo» — 24 día |
+| 4648 | 4710 | 3 | 84. ⛔⛔ Un shipper VERDE con `rows_affected = 0` puede ser que murió el ORIGEN, no la tubería — y el carril her |
+| 4711 | 4740 | 3 | 85. ⛔⛔ Un parámetro DECORADO tipado con un nombre que también es un VALOR mata el arranque de la API — y todo  |
+| 4741 | 4798 | 3 | 86. ⛔⛔ `doc_tipo + folio` NO identifica un cobro: el folio de camioneta es consecutivo POR UNIDAD — capturar u |
+| 4799 | 4952 | 7 | 87. ⛔⛔ Un latido escrito por el CONSUMIDOR dice «ok» mientras el dato del productor está atascado — y mi propi |
+| 4953 | 4962 | 2 | 88. ⛔⛔ `@Throttle({ default: … })` NO limita nada: los tiers se llaman `short`, `medium` y `long` |
+| 4963 | 5008 | 3 | 89. ⛔⛔ Un documento CANCELADO en Kepler deja su aplicación VIVA en `kdm5` — quien suma `kdm5.c13` cuenta diner |
+| 5009 | 5039 | 2 | 90. ⛔ `styleClass` en `p-inputicon` dibuja una lupa de 0 px, y `track i` sobre un esqueleto repite la llave (N |
+| 5040 | 5071 | 4 | 91. ⛔ Seis trampas de HERRAMIENTA que no avisan — y las seis cobraron en el ciclo de Caducidades (2026-10-16) |
+| 5072 | 5090 | 3 | 92. ⛔ Un índice de EXPRESIÓN sin `ANALYZE` no existe para el planificador — y la prueba que apaga `enable_seqs |
+| 5091 | 5117 | 5 | 93. ⛔ `/api/health` en verde con la suite en blanco: el 404 que la CDN guarda durante un despliegue |
+| 5118 | 5198 | 6 | 94. ⛔⛔ Una prueba escrita en el Kepler vivo es un documento REAL: la sucursal la ejerce en minutos y la Suite  |
+| 5199 | 5243 | 3 | 95. ⛔⛔ Un pago a proveedor no se arregla por caso: se mide el cuadre de los libros, o el pago doble pasa entre |
+| 5244 | 5299 | 4 | 96. ⛔⛔ Todo monto dice si lleva impuestos: una cifra sin base hace dudar del cobro y hace comprar de más |
+| 5300 | 5340 | 3 | 97. ⛔ `CREATE OR REPLACE VIEW` sólo deja AGREGAR columnas al final — y un medidor que filtra por viewport absu |
+| 5341 | 5372 | 2 | 98. ⛔ Una compuerta de trinquete no se mide con `grep`: el número que decide es el del script |
+| 5373 | 5465 | 5 | 99. ⛔⛔ Un kernel nuevo bloqueó las SEÑALES entre procesos: PostgreSQL arranca, recupera y se queda dormido PAR |
+| 5466 | 5467 | 1 | 1. ¿esta corriendo postgres, o solo el entrypoint? (sin `ps` en la imagen) |
+| 5468 | 5469 | 1 | 2. ¿trabaja o duerme?  1 nucleo + 1 MiB = gosu colgado · 0 % + 0 disco = esperando una señal |
+| 5470 | 5471 | 1 | 3. que dice el cluster de si mismo |
+| 5472 | 5472 | 1 | 4. subir el detalle: sin esto el log NO dice nada entre «redo done» y el cuelgue |
+| 5473 | 5477 | 1 |    -c log_min_messages=debug1   -> se ve «resetting unlogged relations», MultiXact… y ahí se corta |
+| 5478 | 5525 | 3 | 100. ⛔⛔ El gasto (X-A-10) NO mueve la caja: deja un cargo por pagar, y «aplicado» no es «el dinero salió» |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -5471,3 +5472,53 @@ kubectl -n prod exec <pod> -- pg_controldata -D /var/lib/postgresql/18/docker | 
 # 4. subir el detalle: sin esto el log NO dice nada entre «redo done» y el cuelgue
 #    -c log_min_messages=debug1   -> se ve «resetting unlogged relations», MultiXact… y ahí se corta
 ```
+
+---
+
+## 100. ⛔⛔ El gasto (X-A-10) NO mueve la caja: deja un cargo por pagar, y «aplicado» no es «el dinero salió»
+
+**Dónde pega:** cualquier pantalla que siga un vale de gasto, y cualquier respuesta a «¿por qué mi
+gasto no sale en caja?». Lo encontró Edgar el 2026-11-30, mirando su propio vale.
+
+**La cadena real en Kepler**, y en qué paso se mueve el dinero:
+
+| Documento | Qué hace | ¿Mueve la caja? |
+|---|---|---|
+| `X-A-15` (solicitud) | la autorización del gasto | **no** |
+| `X-A-10` (gasto) | **cargo** en la cuenta por pagar del acreedor (`kdxe`, `c3='A'`) + su póliza D | **no** |
+| `X-D-26` (pago; a veces `X-D-25`, `X-D-55`) | abona el cargo (`kdxf`) y sale de la cuenta de tesorería | **sí** |
+
+**Medido en prod ese día:** en `analytics.bank_movement_legs` —de donde come
+`/finanzas/caja-general`— **no existe ni un X-A-10 ni un X-A-15**: sus 13 tipos son todos de
+tesorería (`U-A-5`, `X-D-26`, `U-A-7`, `N-A-26`, `U-A-25`, `X-D-25`, `X-A-45`, `X-D-60`, `U-A-35`,
+`N-A-10`, `N-A-15`, `X-D-10`, `U-A-40`). Y la pantalla además filtra `account_label='CG'` (la clave
+`0011`, la caja general del ERP, sin filtro de sucursal: las 9 aparecen).
+
+⛔ **Por eso «aplicada (F) = el dinero salió» es falso la mayor parte del tiempo**: de 3,880 gastos
+de 90 días, 87.0 % estaban pagados, **pero de los recién aplicados (≤ 2 días) sólo 7 de 45**. Del
+cargo al pago: mediana **1 día**, p90 5, máximo 71 (n = 7,464 aplicaciones). Una pantalla que lee
+la `F` y anuncia que el dinero salió acierta a los pocos días y miente el día que la persona
+pregunta.
+
+**Cómo se contesta bien** (`kdxe` del cargo `A`/`10`/`1`, llave única: 7,416 llaves, 0 duplicadas):
+
+```sql
+-- ¿ya salió el dinero de ESTE gasto?  c20 = 0 -> pagado;  > 0 -> todavía no
+SELECT c11 AS cargo_con_impuestos, c20 AS saldo
+  FROM kepler_ods.kdxe
+ WHERE sucursal = :suc AND c3 = 'A' AND c4 = 10 AND c5 = 1 AND c6 = :folio_del_gasto;
+```
+
+⛔ **El hecho es `c20`, NUNCA la suma de `kdxf`.** El ODS no ve los DELETE de Kepler (§22) y las
+aplicaciones se acumulan: el cargo 05/`0000069` ($136.73, saldo 0) trae **seis** aplicaciones que
+suman $185.50. De `kdxf` se toma el documento y la fecha como **referencia para ir a buscarlo**
+(`XD2601-0000113`), no un importe.
+
+⚠️ **El cargo es CON IMPUESTOS** (§96): medido, `kdxe.c11` es igual al total del gasto
+(`kdm1.c16`) en 2,594 de 2,608, con el IVA (`c13`) adentro.
+
+⚠️ Y `kdm1.c42` del gasto **no** baja al pagarse: quien baja es `kdxe.c20`. Medir el saldo en
+`c42` hace parecer que no se paga nunca ninguno.
+
+Lo que lo consume: el paso «Pago» de la ruta del vale (`G-PAG.1`, `ruta-del-vale.ts`), que sin
+lectura dice **«sin leer», jamás «sin pagar»**.

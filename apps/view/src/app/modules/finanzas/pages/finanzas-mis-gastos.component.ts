@@ -241,7 +241,7 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
                     @if (diaLocal(f.fechaDocumentoDistinta); as d) { <span>documento del {{ d | date: 'dd/MM/yy' }}</span> }
                   </div>
                 </div></td>
-                <!-- [PGP.123] G-RED.2: la ruta del vale en cinco segmentos (los del panel), sobre el nombre de etapa que la gente
+                <!-- [PGP.123] G-RED.2: la ruta del vale en seis segmentos (los del panel, con el pago), sobre el nombre de etapa que la gente
                      ya usa (GX.65.5). La barrita es para el ojo; el lector de pantalla oye el paso en palabras. -->
                 <td class="mg-c-etapa" data-label="Etapa" role="cell"><div class="mg-celda">
                   @if (f.segmentos.length) {
@@ -381,7 +381,8 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
     /* [PGP.123] G-RED.2 — La barrita de la ruta. Mismo código que los marcadores del panel: lleno = hecho, naranja = toca
        ahora, rojo = con problema, contorno = después, punteado = no aplica / sin leer, tenue = cortado por un rechazo.
        El estado nunca va sólo en el color: la columna «Qué te falta» lo dice en palabras y el lector oye el paso. */
-    .mg-mini { display: flex; gap: 2px; width: 5.5rem; margin-bottom: 4px; }
+    /* G-PAG.1: con el sexto segmento (el pago), 5.5rem dejaba cada tramo en 13px; 6.5rem lo devuelve a ~16px. */
+    .mg-mini { display: flex; gap: 2px; width: 6.5rem; margin-bottom: 4px; }
     .mg-seg { flex: 1; height: 6px; border-radius: 2px; box-sizing: border-box; border: 1px solid var(--fg-3); background: transparent; }
     .mg-seg[data-estado='hecho'] { background: var(--fg-1); border-color: var(--fg-1); }
     .mg-seg[data-estado='actual'] { background: var(--action); border-color: var(--action); }

@@ -17,7 +17,7 @@ import { requiereEvidencia, type ValeGasto } from '../comprobaciones.service';
  */
 export type EstadoDelPaso = 'hecho' | 'actual' | 'pendiente' | 'no_aplica' | 'mal' | 'sin_medir';
 
-export type ClaveDelPaso = 'pedido' | 'firma' | 'comprobante' | 'revision' | 'gasto' | 'rechazo';
+export type ClaveDelPaso = 'pedido' | 'firma' | 'comprobante' | 'revision' | 'gasto' | 'pago' | 'rechazo';
 
 /** A qué sección del panel lleva el paso («Ver …»). `null` = no tiene una sección propia. */
 export type SeccionDelPaso = 'kepler' | 'evidencia' | 'gasto' | null;
@@ -138,8 +138,49 @@ export function rutaDelVale(
     revision = { clave: 'revision', nombre: 'Revisión', estado: 'pendiente', seccion: null, texto: 'Finanzas revisa el comprobante' };
   }
 
-  return [pedido, firma, comprobante, revision, pasoDelGasto(st, g)];
+  return [pedido, firma, comprobante, revision, pasoDelGasto(st, g), pasoDelPago(st, g)];
 }
+
+/**
+ * `[PGP.123]` G-PAG.1 (2026-11-30) — **El sexto paso: ¿ya salió el dinero?**
+ *
+ * Nace de una pregunta de Edgar sobre su propio vale: «¿por qué mi gasto no sale en caja?». El X-A-10 **no mueve la
+ * caja**: deja un cargo en la cuenta por pagar, y la caja la mueve el pago (`XD2601-…`), que es lo que se ve en
+ * `/finanzas/caja-general`. La ruta terminaba en «Gasto en Kepler», así que un vale al que le falta el pago se veía
+ * idéntico a uno terminado.
+ *
+ * Medido en prod ese día: 87.0 % de los 3,880 gastos de 90 días ya estaban pagados, pero de los recién aplicados
+ * (≤ 2 días) **sólo 7 de 45**. Mediana del cargo al pago: 1 día (p90 5, máximo 71).
+ *
+ * ⛔ Sin lectura de Kepler es `sin_medir`, nunca «sin pagar»: no tener el dato no es haberlo medido (ADR-056).
+ */
+function pasoDelPago(st: string, g: ComprobacionEnLaCola | null | undefined): PasoDeLaRuta {
+  const base = { clave: 'pago' as const, nombre: 'Pago' };
+  const gastoListo = st === 'validada' && !!g?.gasto?.folio && g.gasto.status !== 'cancelled';
+  if (!gastoListo) return { ...base, estado: 'pendiente', seccion: null, texto: 'Finanzas lo paga en Kepler, después del gasto' };
+  const p = g?.pago;
+  if (!p || p.pagado == null) return { ...base, estado: 'sin_medir', seccion: 'gasto', texto: 'Todavía no se lee de Kepler si ya se pagó' };
+  if (p.pagado) {
+    const partes = ['Pagado', p.documento, p.fecha ? diaCorto(p.fecha) : null].filter(Boolean) as string[];
+    // Varias aplicaciones: se dice que fueron varias y se nombra la última. ⛔ No se suman sus importes (el ODS
+    // conserva aplicaciones que Kepler borró: GOTCHAS §22).
+    return { ...base, estado: 'hecho', seccion: 'gasto', texto: `${partes.join(' · ')}${p.aplicaciones > 1 ? ` (en ${p.aplicaciones} pagos; el último)` : ''}` };
+  }
+  // El saldo del cargo es CON IMPUESTOS: medido el 2026-11-30, `kdxe.c11` es el total del gasto (`kdm1.c16`) en
+  // 2,594 de 2,608, con el IVA (`c13`) adentro. Todo monto dice su base (GOTCHAS §96).
+  const falta = p.saldo == null ? null : `${pesos(p.saldo)} con impuestos`;
+  return {
+    ...base, estado: 'actual', seccion: 'gasto',
+    texto: p.parcial
+      ? `Pagado en parte${falta ? `: faltan ${falta}` : ''}; lo termina Finanzas en Kepler`
+      : `Falta el pago${falta ? ` de ${falta}` : ''}; lo paga Finanzas en Kepler, y ahí sale en Caja General`,
+  };
+}
+
+/** `dd/mm/aa`, como el resto del expediente del gasto. */
+const diaCorto = (f: string): string => (/^\d{4}-\d{2}-\d{2}/.test(f) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : f);
+/** Pesos con dos decimales; los `numeric` de Postgres llegan como texto, así que se fuerza `Number`. */
+const pesos = (n: number): string => `$${(Math.round(Number(n) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function pasoDelGasto(st: string, g: ComprobacionEnLaCola | null | undefined): PasoDeLaRuta {
   const base = { clave: 'gasto' as const, nombre: 'Gasto en Kepler' };
@@ -165,7 +206,8 @@ export function pasoActual(ruta: readonly PasoDeLaRuta[]): PasoDeLaRuta | null {
  * sin dibujar como «después» lo que no va a pasar.
  */
 export type EstadoDelSegmento = EstadoDelPaso | 'cortado';
-export const PASOS_DE_LA_RUTA = 5;
+/** Seis desde G-PAG.1 (2026-11-30): el pago es un paso del vale, no un detalle de Finanzas. */
+export const PASOS_DE_LA_RUTA = 6;
 
 export function segmentosDeLaRuta(ruta: readonly PasoDeLaRuta[]): EstadoDelSegmento[] {
   if (!ruta.length) return [];

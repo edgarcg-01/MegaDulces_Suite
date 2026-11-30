@@ -1,31 +1,32 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 89 KB, 1004 líneas, 19 secciones.
+> **Índice navegable** — 93 KB, 1071 líneas, 20 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_COMPROBACION_DE_GASTO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 31 | 67 | 3 | Fase PGP · Anexo G — La comprobación del gasto (X-A-10) se escribe desde la Suite |
-| 68 | 77 | 1 | 1. El pedido, literal |
-| 78 | 117 | 3 | 2. Qué es comprobar hoy (medido) |
-| 118 | 278 | 11 | 3. Qué escribe un X-A-10 dentro de Kepler (las 9 escrituras) |
-| 279 | 295 | 1 | 4. Lo que Kepler no cuida y la Suite sí |
-| 296 | 393 | 6 | 5. El diseño |
-| 394 | 413 | 1 | 6. Alcance v1 y lo que no entra |
-| 414 | 420 | 1 | 7. El orden de construcción, de abajo hacia arriba |
-| 421 | 440 | 2 | 8. Plan por capas (`[PGP.123]`) |
-| 441 | 453 | 1 | 9. Pruebas (cada compuerta con su prueba negativa) |
-| 454 | 478 | 5 | 10. Decisiones |
-| 479 | 501 | 1 | 11. Riesgos y NO MEDIDO |
-| 502 | 514 | 1 | 12. Hallazgos fuera de alcance, con su dueño |
-| 515 | 556 | 10 | 13. Construcción — lo que ya está y lo que es de Edgar |
-| 557 | 905 | 31 | 14. La interfaz de la comprobación — prueba visual (2026-11-15) |
-| 906 | 938 | 3 | 15. El primer gasto escrito por la Suite (2026-11-20) |
-| 939 | 978 | 4 | 16. «Generar gasto»: una persona lo genera con un clic (G.14, 2026-11-21) |
-| 979 | 1012 | 3 | 17. Mis gastos: el folio de la comprobación con su columna (G.15, 2026-11-21) |
-| 1013 | 1035 | 2 | 18. En prod, en las 9, y «Ya lo comparé · Generar» (G.16, 2026-11-21) |
+| 32 | 68 | 3 | Fase PGP · Anexo G — La comprobación del gasto (X-A-10) se escribe desde la Suite |
+| 69 | 78 | 1 | 1. El pedido, literal |
+| 79 | 118 | 3 | 2. Qué es comprobar hoy (medido) |
+| 119 | 279 | 11 | 3. Qué escribe un X-A-10 dentro de Kepler (las 9 escrituras) |
+| 280 | 296 | 1 | 4. Lo que Kepler no cuida y la Suite sí |
+| 297 | 394 | 6 | 5. El diseño |
+| 395 | 414 | 1 | 6. Alcance v1 y lo que no entra |
+| 415 | 421 | 1 | 7. El orden de construcción, de abajo hacia arriba |
+| 422 | 441 | 2 | 8. Plan por capas (`[PGP.123]`) |
+| 442 | 454 | 1 | 9. Pruebas (cada compuerta con su prueba negativa) |
+| 455 | 479 | 5 | 10. Decisiones |
+| 480 | 502 | 1 | 11. Riesgos y NO MEDIDO |
+| 503 | 515 | 1 | 12. Hallazgos fuera de alcance, con su dueño |
+| 516 | 557 | 10 | 13. Construcción — lo que ya está y lo que es de Edgar |
+| 558 | 906 | 31 | 14. La interfaz de la comprobación — prueba visual (2026-11-15) |
+| 907 | 939 | 3 | 15. El primer gasto escrito por la Suite (2026-11-20) |
+| 940 | 979 | 4 | 16. «Generar gasto»: una persona lo genera con un clic (G.14, 2026-11-21) |
+| 980 | 1013 | 3 | 17. Mis gastos: el folio de la comprobación con su columna (G.15, 2026-11-21) |
+| 1014 | 1038 | 2 | 18. En prod, en las 9, y «Ya lo comparé · Generar» (G.16, 2026-11-21) |
+| 1039 | 1103 | 4 | 19. El sexto paso: ¿ya salió el dinero? (G-PAG.1, 2026-11-30) |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase PGP · Anexo G — La comprobación del gasto (X-A-10) se escribe desde la Suite
@@ -1032,3 +1033,70 @@ rejilla. NO MEDIDO: el botón apilado (las filas locales no traen acción); su p
   vale `0000377` de 06 (lectura $291.65 contra $25,162.59) sin forma de generarse, con `/api/health` en `c9a22dead`.
   Entró el 2026-11-25 junto con **G.16b**: en Mis gastos, cuando se ofrece el botón, «A qué espera» dice «Compara el
   comprobante y genera el gasto» (la misma regla `pideComparar`: el texto nunca promete un botón que no está).
+
+---
+
+## 19. El sexto paso: ¿ya salió el dinero? (G-PAG.1, 2026-11-30)
+
+**De dónde sale.** Edgar miró su propio vale en «Mis gastos» —`0000154`, $960.00, efectivo,
+Yurécuaro, comprobado, con su X-A-10 `0000132` y su póliza D 482— y preguntó: *«¿por qué mi gasto
+no sale en caja?»*.
+
+### 19.1 Lo que se midió antes de tocar nada (prod, sólo lectura)
+
+1. **El gasto no mueve la caja.** En `analytics.bank_movement_legs` —la fuente de
+   `/finanzas/caja-general`— **no hay ni un X-A-10 ni un X-A-15**: sus 13 tipos son de tesorería.
+   La pantalla además filtra `account_label='CG'` (clave `0011`), sin filtro de sucursal.
+2. **Lo que el gasto deja es un cargo por pagar.** `kdxe` del vale: acreedor `GV005`
+   (VIATICOS ADMINISTRATIVOS), importe **$960.00**, saldo **$960.00** — no había salido nada.
+3. **Quien mueve la caja es el pago.** Par verificado en la misma sucursal: X-A-10 `0000074`
+   ($4,480, 5-nov) → X-D-26 `0000113` ($4,480, el mismo día), saldo 0; y ese X-D-26 sí aparece en
+   Caja General, con beneficiario «VIATICOS ADMINISTRATIVOS».
+4. **Cuánto tarda.** De 3,880 gastos de 90 días en las 9 sucursales, **87.0 % pagados**
+   (`c20 = 0`), 503 abiertos por $2.59M. Del cargo al pago: mediana **1 día**, p90 5, máximo 71
+   (n = 7,464 aplicaciones). ⭐ Pero de los recién aplicados (≤ 2 días) **sólo 7 de 45** estaban
+   pagados: cuando la persona pregunta, el dinero casi nunca ha salido.
+5. ⚠️ **Una medición mía estuvo mal y se corrigió el mismo día:** primero miré `kdm1.c42` y conté
+   «los 132 gastos de la 04 con saldo». `c42` no baja al pagarse. El saldo del acreedor es
+   `kdxe.c20`, y por ahí la 04 tiene 105 de 132 pagados (79.5 %).
+
+### 19.2 Lo que se cambió
+
+| Pieza | Antes | Ahora |
+|---|---|---|
+| La ruta del vale | cinco pasos, terminaba en «Gasto en Kepler» | **seis**: «Pago» lee el saldo del cargo |
+| `autorizado_label` (`F`) | «Autorizado y aplicado — **el dinero salió**» | «Autorizado y aplicado — Kepler ya le generó el gasto» |
+| «Ejercido» | «…: el dinero salió.» | «… Mira el paso Pago para saber si ya salió el dinero.» |
+| Estado `F` de la solicitud | «Kepler ya la aplicó: el dinero salió.» | «Kepler ya la aplicó: le generó su gasto.» |
+| Lista de solicitudes | «Aplicada — el dinero salió» | «Aplicada — con su gasto en Kepler» |
+| Panel, «a qué espera» | «aquí no hay nada que decidir» | con el cargo abierto: «falta el pago, que hace Finanzas» |
+| Firma del cierre automático | «(el dinero salió)» | «(ya tiene su gasto)» — ⛔ **sólo para las nuevas**: las 79 filas que ya la guardaron no se reescriben |
+
+El paso dice, según el caso: `Pagado · XD2601-0000113 · 05/11/26` · `Falta el pago de $960.00 con
+impuestos; lo paga Finanzas en Kepler, y ahí sale en Caja General` · `Pagado en parte: faltan …` ·
+`Todavía no se lee de Kepler si ya se pagó`.
+
+### 19.3 Las decisiones, con su porqué
+
+- ⛔ **El hecho es `kdxe.c20`, no la suma de `kdxf`.** El ODS no ve los DELETE (GOTCHAS §22) y las
+  aplicaciones se acumulan: el cargo 05/`0000069` ($136.73, saldo 0) trae **seis** aplicaciones
+  por $185.50. De `kdxf` sólo se toma el documento más reciente y su fecha, como referencia.
+- **El saldo se publica con impuestos** (GOTCHAS §96): medido, `kdxe.c11` = `kdm1.c16` en 2,594 de
+  2,608, con el IVA (`c13`) adentro.
+- **El documento se nombra como ya lo nombra la suite**: `XD2601-0000113`, el mismo vocabulario de
+  `XA1501-…` (ADR-056: no se inventa un primitivo nuevo).
+- **Sin lectura, `sin_medir`**: no tener el dato no es haberlo medido.
+- **La lectura va en lote**, una pasada por tabla (`MATERIALIZED`): **56 ms con 60 vales** contra
+  685 ms de la versión correlacionada, 5 ms para uno. Control negativo: folio inventado → 0 filas.
+- **Diseño:** con seis pasos, a 45rem cada columna quedaba en ~7rem y el texto del pago no cabía;
+  el umbral de apilado del panel subió de 40rem a 52rem.
+
+### 19.4 Pruebas
+
+- Ruta del vale **38 ✓** (12 nuevas), con **prueba negativa ejercida**: al hacer que el paso dijera
+  «Pagado» sin lectura, caen 2 pruebas; restaurado, 38 ✓.
+- Contratos **70 ✓** (2 nuevas, con la negativa de `nombreDelDocumentoKepler`).
+- `expense-proofs` **422 ✓** (3 saltadas) · `cierre-kepler` + `pago-aprobado` **45 ✓**.
+- Compuertas: `check:pantalla` **0 nuevas** · `check:templates` ✓ · `check:estilos` sin deuda nueva
+  · `check:motion` ✓.
+- ⚠️ **Sin validación visual** (no se levantó la app) y **arranque no verificado**.

@@ -865,10 +865,11 @@ describe('[PGP.123] G-RED.1 la ruta del vale en el panel', () => {
   const pasos = (fix: ComponentFixture<ValeGastoPeekComponent>) =>
     Array.from(fix.nativeElement.querySelectorAll('ol.vp-ruta > li')) as HTMLElement[];
 
-  it('pinta los cinco pasos en una lista ordenada y marca SÓLO el que toca ahora', () => {
+  // G-PAG.1 (2026-11-30): seis — el «Pago» cierra la ruta, porque el gasto en Kepler no es el dinero fuera.
+  it('pinta los seis pasos en una lista ordenada y marca SÓLO el que toca ahora', () => {
     const fix = montar(V({ status: 'recibida' }));
     const li = pasos(fix);
-    expect(li.map((x) => x.querySelector('.vp-paso-n')?.childNodes[0]?.textContent?.trim())).toEqual(['Pedido', 'Firma', 'Comprobante', 'Revisión', 'Gasto en Kepler']);
+    expect(li.map((x) => x.querySelector('.vp-paso-n')?.childNodes[0]?.textContent?.trim())).toEqual(['Pedido', 'Firma', 'Comprobante', 'Revisión', 'Gasto en Kepler', 'Pago']);
     expect(li.filter((x) => x.getAttribute('aria-current') === 'step').length).toBe(1);
     expect(li[1].getAttribute('aria-current')).toBe('step');
     // El estado también en palabra (lector de pantalla), no sólo en color.

@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Added — Gastos: el vale dice si su dinero ya salió, y deja de decir que salió cuando no (G-PAG.1 · 2026-11-30 · en código, sin soltar)
+- La ruta del vale gana un sexto paso, **Pago**: «Pagado · XD2601-0000113 · 05/11/26» cuando el dinero salió, o «Falta el pago de $960.00 con impuestos; lo paga Finanzas en Kepler, y ahí sale en Caja General» cuando el cargo sigue abierto. Si todavía no se pudo leer, dice «sin leer» — nunca «sin pagar».
+- Cuatro textos dejaron de afirmar lo que no se había medido. Un gasto aplicado en Kepler no es dinero fuera: de los vales comprobados en los últimos dos días, sólo 7 de 45 estaban pagados. Donde se leía «el dinero salió» ahora se lee «Kepler ya le generó el gasto», y el panel ya no remata con «aquí no hay nada que decidir» cuando falta el pago.
+- Por qué importa: el gasto deja un cargo por pagar con el acreedor; quien mueve la caja —y quien aparece en Caja General— es el pago que captura Finanzas. Del gasto al pago suele pasar un día, pero puede pasar más: hoy hay 503 gastos esperando.
+- Internal: lectura en lote de `kepler_ods.kdxe`/`kdxf` dentro de `enLaCola` (56 ms con 60 vales contra 685 ms correlacionada; 5 ms para uno), sin migración ni endpoint nuevo. ⛔ El hecho es `kdxe.c20`, nunca la suma de `kdxf`: el ODS no ve los DELETE y un cargo de $136.73 trae seis aplicaciones por $185.50. La firma de cierre automático cambia sólo para las nuevas; las 79 filas que ya la guardaron no se reescriben. Ruta del vale 38 ✓ con prueba negativa ejercida, contratos 70 ✓, expense-proofs 422 ✓, `check:pantalla` 0 nuevas. Sin validación visual.
 ### Fixed — Almacén › Ubicaciones: el croquis decía que un mueble no tenía lugar, con el mueble dibujado al lado (UB.PL.15 · 2026-11-27)
 - Con las corridas de los pasillos B y C ya dibujadas en el croquis, el pie de la pantalla seguía diciendo que no tenían lugar. Ahora el aviso cuenta las caras que faltan de verdad.
 - En el camino se corrigió el orden del croquis de Padre Hidalgo: las corridas van c, b, a de izquierda a derecha, como el plano de la sucursal.

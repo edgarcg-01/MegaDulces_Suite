@@ -24,8 +24,15 @@
 /** Los estados de NUESTRO trámite que la `F` de Kepler puede cerrar. */
 export const ESTADOS_QUE_CIERRA_KEPLER: readonly string[] = ['recibida', 'aprobada', 'revision'];
 
-/** Quién firma el cierre. No es una persona: es el hecho de Kepler, y así se lee en el historial. */
-export const FIRMA_CIERRE_KEPLER = 'Kepler: autorizado y aplicado (el dinero salió)';
+/**
+ * Quién firma el cierre. No es una persona: es el hecho de Kepler, y así se lee en el historial.
+ *
+ * G-PAG.1 (2026-11-30) — decía «(el dinero salió)» y eso la `F` no lo prueba: aplicar es que Kepler le generó su
+ * gasto, y el dinero sale con el pago del cargo. ⛔ Las **79 filas** que ya guardaron el texto viejo (medido en prod
+ * ese día) se quedan como están: una firma ya puesta no se reescribe. Nadie compara esta constante —sólo se escribe
+ * (`cierre-kepler.service.ts`)—, así que convivir los dos textos no rompe ninguna lectura.
+ */
+export const FIRMA_CIERRE_KEPLER = 'Kepler: autorizada y aplicada (ya tiene su gasto)';
 
 export interface ValeAbierto {
   id: string;

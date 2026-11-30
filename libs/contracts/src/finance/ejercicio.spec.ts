@@ -120,10 +120,15 @@ describe('[GX.39] los textos', () => {
     }
   });
 
-  /** ⭐ La frase que el usuario pidio textual: «su gasto se aprobo y se ejercio». */
-  it('el ejercido le dice a la persona que el dinero salio', () => {
+  /**
+   * ⭐ La frase que el usuario pidio textual: «su gasto se aprobo y se ejercio».
+   * G-PAG.1 (2026-11-30): ejercido manda a mirar el PAGO, y ya no afirma que el dinero salio — medido en prod,
+   * de 45 gastos aplicados en 2 dias solo 7 estaban pagados.
+   */
+  it('el ejercido manda al paso Pago en vez de afirmar que el dinero salio', () => {
     expect(EXPLICACION_ETAPA['ejercido']).toContain('ejerci');
-    expect(EXPLICACION_ETAPA['ejercido']).toContain('dinero');
+    expect(EXPLICACION_ETAPA['ejercido']).toMatch(/pago/i);
+    expect(EXPLICACION_ETAPA['ejercido']).not.toMatch(/el dinero sali[oó]\./i);
   });
 
   /** ⛔ «Sin medir» no puede sonar a que esta bien ni a que esta mal: tiene que sonar a que no se sabe. */
@@ -226,10 +231,17 @@ describe('[GX.48] la constancia de autorizacion de Kepler', () => {
     expect(Object.keys(c ?? {})).not.toContain('fecha_autorizacion');
   });
 
-  it('la F se lee como autorizado Y aplicado', () => {
+  /**
+   * G-PAG.1 — La `F` se lee «autorizado y aplicado», y aplicado es que Kepler le generó su gasto. ⛔ NO dice que el
+   * dinero haya salido: el gasto deja un cargo por pagar, y de 45 gastos aplicados en 2 días sólo 7 estaban pagados
+   * (prod, 2026-11-30). Quien contesta eso es el paso «Pago», que lee el saldo del cargo.
+   */
+  it('la F se lee como autorizado Y aplicado, sin afirmar que el dinero salió', () => {
     const c = constanciaDeAutorizacion({ ...datos(), estado: 'F' });
     expect(c?.autorizado).toBe('F');
-    expect(c?.autorizado_label).toMatch(/dinero/i);
+    expect(c?.autorizado_label).toMatch(/aplicad/i);
+    expect(c?.autorizado_label).toMatch(/gasto/i);
+    expect(c?.autorizado_label).not.toMatch(/dinero/i);
   });
 
   /** ⛔ Antes de la `A` no hay nada que constatar. Una constancia vacia diria que si la hubo. */

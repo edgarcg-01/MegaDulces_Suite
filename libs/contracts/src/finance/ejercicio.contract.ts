@@ -194,7 +194,11 @@ export function constanciaDeAutorizacion(d: {
   return {
     documento: doc,
     autorizado: letra,
-    autorizado_label: letra === 'F' ? 'Autorizado y aplicado — el dinero salió' : 'Autorizado',
+    // G-PAG.1 (2026-11-30) — ⛔ La `F` dice que Kepler APLICÓ la solicitud (ya le generó su gasto), NO que el dinero
+    // haya salido: el gasto deja un cargo por pagar y la caja la mueve el pago (`XD2601-…`). Medido ese día en prod:
+    // de 45 gastos aplicados en los últimos 2 días, sólo 7 estaban pagados — la frase anterior («el dinero salió»)
+    // era falsa para 38 de 45. Quien contesta «¿ya salió?» es el paso «Pago» de la ruta, que lee el saldo.
+    autorizado_label: letra === 'F' ? 'Autorizado y aplicado — Kepler ya le generó el gasto' : 'Autorizado',
     monto: Number(d.importe ?? 0),
     fecha_documento: d.fecha ?? null,
     destinatario: d.destinatario ?? null,
@@ -220,7 +224,8 @@ export const EXPLICACION_ETAPA: Record<EtapaEjercicio, string> = {
   en_captura: 'Tu gasto esta en tramite con nosotros.',
   por_ejercer: 'Aprobado de este lado. Espera a que lo autoricen en Kepler.',
   autorizado: 'Autorizado en Kepler. Falta que salga el dinero.',
-  ejercido: 'Tu gasto se aprobo y se ejercio: el dinero salio.',
+  // G-PAG.1: ejercido = Kepler ya tiene el gasto. Si ya se pagó lo dice el paso «Pago» de la ruta, que lee el saldo.
+  ejercido: 'Tu gasto se aprobo y se ejercio. Mira el paso Pago para saber si ya salio el dinero.',
   cancelado_kepler: 'La solicitud se cancelo en Kepler.',
   rechazada: 'Te lo devolvieron. Revisa el motivo y volve a mandarlo.',
   sin_medir: 'Todavia no podemos ver el estado en Kepler.',
@@ -581,7 +586,8 @@ export function explicacionKepler(k: KeplerDelVale, status: StatusVale | string,
       ? 'Al aprobar, la Suite la autoriza en Kepler.'
       : 'Se aprobó aquí sin que la Suite la autorizara en Kepler (la firma es de antes, o la escritura estaba apagada): allá sigue sin autorizar.';
     case 'A': return 'Kepler la tiene autorizada.';
-    case 'F': return 'Kepler ya la aplicó: el dinero salió.';
+    // G-PAG.1: aplicada = Kepler le generó su gasto. Que el dinero haya salido lo dice el pago, no este estado.
+    case 'F': return 'Kepler ya la aplicó: le generó su gasto.';
     default: return '';
   }
 }

@@ -1,4 +1,4 @@
-import type { ComprobacionEnLaCola, EstadoKeplerDelGasto, KeplerDelVale } from '@megadulces/contracts';
+import type { ComprobacionEnLaCola, EstadoKeplerDelGasto, KeplerDelVale, PagoDelGasto } from '@megadulces/contracts';
 import { pasoActual, resumenDeLaRuta, rutaDelVale, segmentosDeLaRuta, tieneComprobante, type PasoDeLaRuta } from './ruta-del-vale';
 
 /**
@@ -12,11 +12,19 @@ const V = (over: Record<string, unknown> = {}) => ({
   folio_solicitud: '0000101', validated_by: null, motivo_rechazo: null, ...over,
 }) as Parameters<typeof rutaDelVale>[0];
 
-const G = (gasto: Partial<EstadoKeplerDelGasto> | null, listo = true): ComprobacionEnLaCola => ({
+const G = (gasto: Partial<EstadoKeplerDelGasto> | null, listo = true, pago: PagoDelGasto | null = null): ComprobacionEnLaCola => ({
   comprobacion: listo ? { listo: true, fecha: '2026-11-23' } : { listo: false, motivo: 'lectura_distinta', quien: 'finanzas', texto: 'El comprobante dice otro monto' },
   gasto: gasto ? { id: 'v', status: null, folio: null, poliza: null, fecha: null, nota: null, intentos: 0, siguiente: null, ...gasto } : null,
   escritura: { abierta: true, motivo: null, detalle: null },
+  pago,
 });
+
+/** G-PAG.1 — El pago del cargo, como lo devuelve la cola. Por defecto, pagado de una sola vez. */
+const P = (over: Partial<PagoDelGasto> = {}): PagoDelGasto => ({
+  importe: 960, saldo: 0, pagado: true, parcial: false, documento: 'XD2601-0000113', fecha: '2026-11-05', aplicaciones: 1, ...over,
+});
+/** Un gasto ya escrito en Kepler, que es la condición para que el paso del pago mida algo. */
+const ESCRITO = { status: 'written', folio: '0000095', poliza: 'kdc22611/D/406' };
 
 const K = (over: Partial<KeplerDelVale> = {}): KeplerDelVale => ({
   solicitud: 'XA1501-0000101', estado: 'A', suite: { resultado: 'escrito' as never, at: '2026-11-23T17:00:00Z', nota: null, firmo: 'demo.firma' }, ...over,
@@ -31,7 +39,7 @@ describe('[PGP.123] G-RED.1 la ruta del vale', () => {
 
   it('recién pedido: la firma toca ahora y nada después dice «hecho»', () => {
     const r = rutaDelVale(V(), null, undefined);
-    expect(estados(r)).toBe('pedido:hecho firma:actual comprobante:pendiente revision:pendiente gasto:pendiente');
+    expect(estados(r)).toBe('pedido:hecho firma:actual comprobante:pendiente revision:pendiente gasto:pendiente pago:pendiente');
     expect(r[1].texto).toBe('Espera la firma de quien aprueba gastos');
     expect(pasoActual(r)?.clave).toBe('firma');
   });
@@ -43,7 +51,7 @@ describe('[PGP.123] G-RED.1 la ruta del vale', () => {
 
   it('firmado y debiendo el comprobante: el comprobante toca ahora; la firma dice quién firmó y la solicitud', () => {
     const r = rutaDelVale(V({ status: 'aprobada' }), K(), undefined);
-    expect(estados(r)).toBe('pedido:hecho firma:hecho comprobante:actual revision:pendiente gasto:pendiente');
+    expect(estados(r)).toBe('pedido:hecho firma:hecho comprobante:actual revision:pendiente gasto:pendiente pago:pendiente');
     expect(r[1].texto).toBe('Firmó demo.firma · solicitud XA1501-0000101 en Kepler');
     expect(r[1].seccion).toBe('kepler');
   });
@@ -62,7 +70,7 @@ describe('[PGP.123] G-RED.1 la ruta del vale', () => {
 
   it('en revisión: Finanzas revisa', () => {
     const r = rutaDelVale(V({ status: 'revision', tiene_evidencia: true }), null, undefined);
-    expect(estados(r)).toBe('pedido:hecho firma:hecho comprobante:hecho revision:actual gasto:pendiente');
+    expect(estados(r)).toBe('pedido:hecho firma:hecho comprobante:hecho revision:actual gasto:pendiente pago:pendiente');
   });
 
   it('⛔ cerrado pero el gasto todavía no se lee: «sin leer», nunca «después» ni «hecho»', () => {
@@ -83,10 +91,63 @@ describe('[PGP.123] G-RED.1 la ruta del vale', () => {
     expect(pasoActual(r)?.clave).toBe('gasto');
   });
 
-  it('gasto escrito: folio y póliza en palabras de Kepler, la ruta termina', () => {
-    const r = rutaDelVale(V({ status: 'validada', tiene_evidencia: true }), null, G({ status: 'written', folio: '0000095', poliza: 'kdc22611/D/406' }));
+  it('gasto escrito: folio y póliza en palabras de Kepler', () => {
+    const r = rutaDelVale(V({ status: 'validada', tiene_evidencia: true }), null, G(ESCRITO, true, P()));
     expect(r[4]).toMatchObject({ estado: 'hecho', texto: 'Folio 0000095 · póliza D 406 (nov 2026)' });
     expect(pasoActual(r)).toBeNull();
+  });
+
+  /**
+   * G-PAG.1 — El sexto paso. ⛔ El gasto escrito NO termina la ruta: el X-A-10 deja un cargo por pagar y la caja la
+   * mueve el pago. Medido en prod el 2026-11-30 sobre el vale 0000154 de Yurécuaro: gasto `0000132` escrito, cargo
+   * `kdxe` de $960.00 con saldo $960.00 — nada había salido.
+   */
+  describe('G-PAG.1 el paso del pago', () => {
+    const validada = { status: 'validada', tiene_evidencia: true };
+
+    it('⛔ con el gasto escrito pero el cargo abierto, la ruta NO termina: el pago toca ahora, y dice cuánto y a quién', () => {
+      const r = rutaDelVale(V(validada), null, G(ESCRITO, true, P({ saldo: 960, pagado: false })));
+      expect(r[5]).toMatchObject({ clave: 'pago', estado: 'actual' });
+      expect(r[5].texto).toContain('Falta el pago de $960.00 con impuestos');
+      expect(r[5].texto).toMatch(/Finanzas/);
+      expect(pasoActual(r)?.clave).toBe('pago');
+    });
+
+    it('pagado: el documento con el que buscarlo en Kepler y la fecha; la ruta termina', () => {
+      const r = rutaDelVale(V(validada), null, G(ESCRITO, true, P()));
+      expect(r[5]).toMatchObject({ estado: 'hecho', texto: 'Pagado · XD2601-0000113 · 05/11/26' });
+      expect(pasoActual(r)).toBeNull();
+    });
+
+    it('pagado en varias aplicaciones: lo dice y nombra la última, sin sumar importes', () => {
+      const r = rutaDelVale(V(validada), null, G(ESCRITO, true, P({ aplicaciones: 6, documento: 'XD2601-0000200', fecha: '2026-11-28' })));
+      expect(r[5].texto).toBe('Pagado · XD2601-0000200 · 28/11/26 (en 6 pagos; el último)');
+    });
+
+    it('pagado en parte: ni «pagado» ni «falta el pago» entero', () => {
+      const r = rutaDelVale(V(validada), null, G(ESCRITO, true, P({ saldo: 360, pagado: false, parcial: true })));
+      expect(r[5].estado).toBe('actual');
+      expect(r[5].texto).toContain('Pagado en parte: faltan $360.00 con impuestos');
+    });
+
+    it('⛔ sin lectura del pago es «sin leer», NUNCA «sin pagar»', () => {
+      const r = rutaDelVale(V(validada), null, G(ESCRITO));
+      expect(r[5]).toMatchObject({ estado: 'sin_medir', texto: 'Todavía no se lee de Kepler si ya se pagó' });
+      const saldoSinLeer = rutaDelVale(V(validada), null, G(ESCRITO, true, P({ saldo: null, importe: null, pagado: null })));
+      expect(saldoSinLeer[5].estado).toBe('sin_medir');
+    });
+
+    it('sin gasto en Kepler todavía, el pago es «después» y no compite por «toca ahora»', () => {
+      const r = rutaDelVale(V(validada), null, G(null));
+      expect(r[5]).toMatchObject({ estado: 'pendiente', texto: 'Finanzas lo paga en Kepler, después del gasto' });
+      expect(pasoActual(r)?.clave).toBe('gasto');
+    });
+
+    it('⛔ con el gasto cancelado no se habla de su pago', () => {
+      const r = rutaDelVale(V(validada), null, G({ status: 'cancelled', folio: '0000095' }, true, P()));
+      expect(r[5].estado).toBe('pendiente');
+      expect(pasoActual(r)?.clave).toBe('gasto');
+    });
   });
 
   it('⛔ Kepler canceló el gasto: es un problema, no «hecho» aunque traiga folio', () => {
@@ -116,7 +177,7 @@ describe('[PGP.123] G-RED.1 la ruta del vale', () => {
     // approve sólo deja `aprobada` si es provisional o si pide comprobante y no lo trae; el no comprobable cierra en
     // `validada`. Un «no aplica» aquí contradecía a la lista («Te toca subir la evidencia»).
     const r = rutaDelVale(V({ status: 'aprobada', requiere_evidencia: false }), null, undefined);
-    expect(estados(r)).toBe('pedido:hecho firma:hecho comprobante:actual revision:pendiente gasto:pendiente');
+    expect(estados(r)).toBe('pedido:hecho firma:hecho comprobante:actual revision:pendiente gasto:pendiente pago:pendiente');
   });
 
   describe('G-RED.1b con la forma de /mine (sin requiere_evidencia ni tiene_evidencia)', () => {
@@ -166,21 +227,21 @@ describe('[PGP.123] G-RED.1 la ruta del vale', () => {
 });
 
 describe('[PGP.123] G-RED.2 la barrita de la fila', () => {
-  it('cinco segmentos con el estado de cada paso, y en palabras dónde va', () => {
+  it('seis segmentos con el estado de cada paso, y en palabras dónde va', () => {
     const r = rutaDelVale(V({ status: 'aprobada' }), null, undefined);
-    expect(segmentosDeLaRuta(r)).toEqual(['hecho', 'hecho', 'actual', 'pendiente', 'pendiente']);
-    expect(resumenDeLaRuta(r)).toBe('Paso 3 de 5, Comprobante: toca ahora');
+    expect(segmentosDeLaRuta(r)).toEqual(['hecho', 'hecho', 'actual', 'pendiente', 'pendiente', 'pendiente']);
+    expect(resumenDeLaRuta(r)).toBe('Paso 3 de 6, Comprobante: toca ahora');
   });
 
   it('el rechazo corta la ruta: los pasos que ya no van a ocurrir son «cortado», no «después»', () => {
     const r = rutaDelVale(V({ status: 'rechazada', motivo_rechazo: 'x' }), null, undefined);
-    expect(segmentosDeLaRuta(r)).toEqual(['hecho', 'mal', 'cortado', 'cortado', 'cortado']);
+    expect(segmentosDeLaRuta(r)).toEqual(['hecho', 'mal', 'cortado', 'cortado', 'cortado', 'cortado']);
     expect(resumenDeLaRuta(r)).toBe('Se rechazó: la ruta termina');
   });
 
   it('el problema manda sobre lo que toca: con el gasto cancelado, dice el paso 5 con problema', () => {
     const r = rutaDelVale(V({ status: 'validada', tiene_evidencia: true }), null, G({ status: 'cancelled', folio: '0000095' }));
-    expect(resumenDeLaRuta(r)).toBe('Paso 5 de 5, Gasto en Kepler: con problema');
+    expect(resumenDeLaRuta(r)).toBe('Paso 5 de 6, Gasto en Kepler: con problema');
   });
 
   it('⛔ cerrado con el gasto sin leer NO es «Ruta terminada»', () => {
@@ -189,10 +250,24 @@ describe('[PGP.123] G-RED.2 la barrita de la fila', () => {
     expect(resumenDeLaRuta(r)).toBe('Cerrado en la Suite; Gasto en Kepler: sin leer');
   });
 
-  it('gasto escrito: ruta terminada', () => {
-    const r = rutaDelVale(V({ status: 'validada', tiene_evidencia: true }), null, G({ status: 'written', folio: '0000095', poliza: 'kdc22611/D/406' }));
-    expect(segmentosDeLaRuta(r)).toEqual(['hecho', 'hecho', 'hecho', 'hecho', 'hecho']);
+  it('gasto escrito y pagado: ruta terminada', () => {
+    const r = rutaDelVale(V({ status: 'validada', tiene_evidencia: true }), null, G(ESCRITO, true, P()));
+    expect(segmentosDeLaRuta(r)).toEqual(['hecho', 'hecho', 'hecho', 'hecho', 'hecho', 'hecho']);
     expect(resumenDeLaRuta(r)).toBe('Ruta terminada');
+  });
+
+  /** G-PAG.1 — ⛔ El gasto escrito ya no es «terminada»: mientras el cargo tenga saldo, falta un paso y se dice cuál. */
+  it('gasto escrito con el pago pendiente: la barrita lo dice, no cierra', () => {
+    const r = rutaDelVale(V({ status: 'validada', tiene_evidencia: true }), null, G(ESCRITO, true, P({ saldo: 960, pagado: false })));
+    expect(segmentosDeLaRuta(r)).toEqual(['hecho', 'hecho', 'hecho', 'hecho', 'hecho', 'actual']);
+    expect(resumenDeLaRuta(r)).toBe('Paso 6 de 6, Pago: toca ahora');
+  });
+
+  /** Y sin leer el pago tampoco es «terminada»: se dice qué falta leer. */
+  it('gasto escrito con el pago sin leer: declara la lectura que falta', () => {
+    const r = rutaDelVale(V({ status: 'validada', tiene_evidencia: true }), null, G(ESCRITO));
+    expect(segmentosDeLaRuta(r)[5]).toBe('sin_medir');
+    expect(resumenDeLaRuta(r)).toBe('Cerrado en la Suite; Pago: sin leer');
   });
 
   it('sin ruta no hay barrita ni resumen', () => {
