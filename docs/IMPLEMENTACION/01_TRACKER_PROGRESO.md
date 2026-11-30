@@ -1,5 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
+> **Índice navegable** — 3673 KB, 16451 líneas, 78 secciones.
 > **Índice navegable** — 3649 KB, 16430 líneas, 78 secciones.
 > **Índice navegable** — 3643 KB, 16429 líneas, 78 secciones.
 > **Índice navegable** — 3677 KB, 16451 líneas, 78 secciones.
@@ -18,6 +19,81 @@
 | 91 | 98 | 15 | Tracker de Progreso |
 | 99 | 199 | 288 | 📊 Estado global de fases |
 | 200 | 226 | 1 | 🚦 Estado por item (granular) |
+| 227 | 4650 | 962 | 🎯 EN PROGRESO |
+| 4667 | 4704 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 4705 | 4738 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 4739 | 4823 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 4824 | 4927 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 4928 | 4994 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 4995 | 5098 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5099 | 5182 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5183 | 5352 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5353 | 5415 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 5416 | 5488 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 5489 | 5540 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 5541 | 6537 | 284 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6538 | 6551 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6552 | 6576 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 6577 | 6599 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 6600 | 6638 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 6639 | 7440 | 78 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 7441 | 7625 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 7626 | 7668 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 7669 | 7746 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 7747 | 7840 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 7841 | 7976 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 7977 | 7993 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 7994 | 8048 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8049 | 8116 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8117 | 8369 | 20 | Fase CH — Checadores / Control de asistencia |
+| 8370 | 8435 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 8436 | 8463 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 8464 | 8630 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 8631 | 8659 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 8660 | 9057 | 186 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9058 | 9120 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9121 | 9250 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9251 | 9313 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9314 | 9474 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 9475 | 9545 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 9546 | 9594 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 9595 | 9627 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 9628 | 10696 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 10697 | 10828 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 10829 | 10882 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 10883 | 10922 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 10923 | 10975 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 10976 | 11042 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11043 | 11205 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11206 | 11489 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 11490 | 11657 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 11658 | 14088 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14089 | 14097 | 1 | Fase RR — Ventas por ruta |
+| 14098 | 14417 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 14418 | 14428 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 14429 | 14449 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 14450 | 14460 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 14461 | 14472 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 14473 | 14532 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 14533 | 14960 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 14961 | 14975 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 14976 | 15017 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15018 | 15185 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15186 | 15217 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15218 | 15520 | 83 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 15521 | 15593 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 15594 | 15602 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 15603 | 15717 | 101 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 15724 | 15733 | 1 | 📝 Convenciones |
+| 15734 | 15771 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 15772 | 15790 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 15791 | 15843 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 15844 | 16261 | 135 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16262 | 16292 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16293 | 16314 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 16315 | 16348 | 9 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 16349 | 16400 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 16401 | 16541 | 147 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 | 227 | 4649 | 954 | 🎯 EN PROGRESO |
 | 227 | 4682 | 956 | 🎯 EN PROGRESO |
 | 4699 | 4736 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
@@ -1149,6 +1225,7 @@ Pedido de Edgar (2026-11-17): *«hagamos que nada se capture a mano»*. Firmó D
   - [ ] ⬜ **[PGP.122.15] Los cuatro tipos de egreso en «Mis gastos», empezando por el activo fijo: propuesta medida (2026-11-21, anexo S §19, sin abrir: 9 fases 🔨 contra 4):** Francisco pidió indagar cómo maneja Kepler los activos y llamar al módulo «solicitud de egreso». Medido: Kepler tiene la pantalla «Activos fijos» (`kdt1`, grupos con tasa en `kdtact`, depreciación en `kdt2`) pero el proceso no la alimenta: 308 renglones de X-A-10 a la 150 en 2026 ($4.42 M) contra 2 activos con póliza de 2026; el catálogo es una copia en los 9 servidores (183 activos distintos) y casi sin factura ni proveedor; `kdt2` vacía y 0 depreciación en Kepler y en ContPAQi en 2025–2026 (ContPAQi tiene 15 cuentas de depreciación sin movimiento). Por la X-A-15 pasan $88.3 M en 12 meses y el gasto es el 39 %. Propuesta: tipo de egreso al pedir; el activo con grupo, ubicación y resguardo; el alta al comprobar; depreciación derivada con su póliza para ContPAQi; la lista del rezago 2026. DS47 ✅ y DS48 ✅ (Francisco, 2026-11-21): se queda «Mis gastos»; cuatro tipos de egreso (operativos, compra de activo, financieros e impuestos) y el concepto elegido define el resto del formulario. Esperan DS49 (Edgar), DS50–DS51 (Contabilidad) y DS52 ✅ (Francisco, 2026-11-21): por la cuenta mayor del concepto — operativos (familia 6 sin `601-015`, más `514` y `517`; ~8,800 solicitudes v1, $34.0 M en 12 meses), activo (`150`; 205, $4.7 M), impuestos (`760`–`763` y `601-015`; ~180, $12.3 M), financieros (`702` y `210`; 6, $0.2 M) y el resto no es un egreso que se pida. **Formulario de compra de activo diseñado (anexo S §20, los 12 pasos de `diseno`)**: el concepto con cuenta `150` abre «Compra de activo» (¿bien nuevo o reparación/consumible?, grupo y vida fiscal de `kdtact`, qué es, cuántos, dónde va, quién lo resguarda). Medido: el 64 % de los renglones de «activo» es de menos de $5,000 (5.7 % del dinero) y 1 de cada 4 dice ser reparación, refacción o servicio; el 54 % del dinero va a subcuentas sin grupo. DS53 ✅ (activo si cuesta más de $5,000 por unidad y dura más de 12 meses), DS55 ✅ (3 bienes = 3 activos) y DS56 ✅ (el resguardo lo asigna Presupuestos y Control de Activos en el alta: recibe la factura, etiqueta y asigna; ya no se pide al solicitar) — Francisco, 2026-11-21. Esperan DS54 (grupos que faltan: Contabilidad) y DS49–DS51. El formulario de activo se construye en **[PGP.122.17]** (2026-11-22).
   - [ ] ⬜ **[PGP.122.16] El catálogo de conceptos en la Suite: propuesta medida (2026-11-21, anexo S §21, sin abrir):** Francisco pidió «revisar los conceptos actuales y traer a la Suite el control del catálogo de conceptos». Medido en los 9 `kdco`: 414 códigos, sólo 273 en los 9 servidores; 46 con otro nombre, 3 con otro rubro y 8 con otra subcuenta entre servidores; 113 filas sin cuenta; 26 repetidos; 62 sin uso en 12 meses; de los 50 conceptos de activo usados, 16 siempre ≤ $5,000 (gasto con DS53) y 19 mixtos. Propuesta: un solo catálogo en la Suite (con su tipo de egreso y su regla de activo) que la Suite escribe en los 9 `kdco`, como DS42 con los acreedores; primero se corrige lo de hoy con el libro de revisión (local, fuera del repo). DS57 ✅, DS58 ✅ (Contabilidad propone, Dirección General decide) y DS59 ✅ — Francisco, 2026-11-22. Arquitectura en ADR-126 (propuesto): la Suite no copia el catálogo; lo lee de los 9 `kdco`, guarda sólo la propuesta y la decisión, y escribe lo aprobado. Falta que Edgar ratifique el escritor y el cupo.
   - [ ] 🧪 **[PGP.122.17] Pedir la compra de un activo con su propio formulario (2026-11-22, «arranca» de Francisco; anexo S §20.1; falta que el PM ratifique el frente):** DS47 abre la cuenta `150`: un concepto de activo ya se pide desde la Suite (desde PGP.122.14 salía deshabilitado). Al elegirlo, el renglón abre «Compra de activo». Primero pregunta si es un bien nuevo o una reparación, refacción o consumible; lo segundo es gasto y ofrece «Cambiar el concepto». Si es un bien, muestra el grupo y la vida fiscal de `kdtact` por la subcuenta (o «Contabilidad aún no lo define», DS54), pide qué es (hasta 200 caracteres), cuántos (1–999, DS55) y el lugar, y calcula «Por unidad: $X sin IVA»: con $5,000 o menos dice que es gasto (DS53). La regla vive en el contrato (`faltaDelActivo`) y `crear` la vuelve a aplicar con la cuenta de Kepler: 400 con el renglón y el motivo. Lo capturado se guarda en `finance.expense_proof_lines` (`asset_description`, `asset_quantity` con CHECK mayor que 0, `asset_location`), tres columnas nulas: se extiende la tabla del renglón en vez de crear otra. Se guarda sólo si la cuenta es `150` y es un bien. Quien firma lo ve en el panel: «Compra de activo: … · 3 unidades de $6,000.00 · lugar». El hábito del proveedor también abre el bloque. Medido en prod (sólo lectura): `app_runtime` lee `kdtact`; en los 9 servidores la `150-002` trae además una fila sin grupo, que se descarta; ningún concepto usa la `158`. **Migración `20261122002332` antes de soltar**; en Docker: `up` dos veces, `down` y `up`. Pruebas: contrato 70 ✓ · catálogo 3 ✓ · Pedir un gasto 32 ✓ · panel 56 ✓ · contra Postgres real (Docker, `app_runtime` con RLS) 147 ✓ · 6 ✗. Las 6 son del bloque O, igual que en `main` (CI `d7cf82d08`: 125 ✓ · 6 ✗). 20 verificaciones nuevas: el payload de la pantalla, lo que lee quien firma, 8 rechazos sin vale y la firma que lo escribe en Kepler con su cuenta `150`. 5 mutantes → rojos. `tsc` finance 41 (= línea base, TS1272) · `check:pantalla`, `cifra`, `estilos`, `teclado` y tablas densas: 0 nuevas. Prueba visual ✓ (2026-11-22, base local de Docker, escritorio 1440 · Fold 750 · celular 390, como `superoot`): la pregunta, «es gasto» con «Cambiar el concepto» (el foco vuelve al concepto), DS53 con 2 de $4,500, el bien de $9,000, el 213 sin grupo y el panel de Aprobación con «… · 3 unidades de $6,000.00»; contraste de 4.54:1 para arriba (grupo y por unidad 4.8, aviso de DS53 7.56, panel 19.9) y nada se sale de la pantalla. Corregido en la prueba: con el dedo, el botón medía 28 px y los campos 38 → 44; en el celular, «Cambiar el concepto» se partía en 3 renglones → baja en una línea. Deuda con nombre: los demás campos del formulario miden ~38 px con el dedo. **Falta:** verlo en Mis gastos (hoy sólo en Aprobación); el alta en `kdt1` y quién resguarda (DS49, DS56); los grupos que faltan (DS54).
+  - [ ] 🧪 **[PGP.122.18] Quien pidió el gasto puede subir la factura de un vale aprobado como provisional, aunque ya traiga una foto (2026-11-30, observación de usuario en 08/0000542):** se pidió con la foto de un vale provisional escrito a mano (rol `comprobante_1`) y quien firma lo aprobó como provisional, porque ese papel no alcanza. Al tener la factura, quien lo pidió abrió «Subir comprobante» y la captura le contestó «Esta solicitud ya está validada / cerrada. No hay nada que capturar», mientras la ruta del vale decía «Falta subir el comprobante» y el servidor (`debeComprobante`) sí la aceptaba. La captura le agregaba `&& !comprobante` a la regla del servidor; ahora usa la misma (`requiere_evidencia || provisional`): un vale sólo queda `aprobada` + provisional con un comprobante adjunto cuando quien firma ya lo vio y dijo que no alcanza (lo que se sube después pasa a `revision`). Esa vez lo destrabó el autorizador con «Agregar evidencia» y «Dar por comprobado». Medido en prod (sólo lectura): hoy no hay otro vale en `aprobada`; el defecto vuelve con cada solicitud de la Suite firmada como provisional, porque pedir exige una foto. Pruebas: captura 55 ✓; la prueba que fijaba el defecto («con el comprobante puesto, cierra, marca o no marca») se reescribió con el caso real y su negativa, y con la regla vieja sale roja. **Fuera del código, para Contabilidad:** el X-A-10 `0000496` de esa solicitud (póliza `kdc22611/D/4489`) se generó como «ticket 93600», con IVA $0.00 y sin el UUID de la factura (serie A, folio 50747, que todavía no baja del SAT); si la factura desglosa IVA, la póliza quedó sin el IVA acreditable. NO MEDIDO: el monto y el IVA de esa factura.
   - [ ] 🧪 **R1 por evento (2026-11-18, anexo §17.6):** `tg_solicitud_suite_ins`/`_upd` en `kepler_ods.kdm1` (por sentencia, sólo `NOTIFY solicitud_gasto_kepler`) + `SolicitudPorEventoService` en el worker corre `SolicitudGastoService.lazo()` (seen_in_ods, cancelada en Kepler, huérfanas) sin reloj; el ciclo de 5 min queda de árbitro y su latido dice cuántas encontró él y no el aviso. Disparador 10 ✓ contra Postgres local (negativa con `down()`, 3 mutantes muertos) · arranque 10 ✓ (2 mutantes muertos). **Falta:** migración `20261118085331` fuera de horario (Edgar) y desplegar. DS46 resuelta por la D15 de Edgar: `contpaqi_nom` trae el pago del 13-nov.
   - [ ] 🧪 **R1 por evento (2026-11-18, anexo §17.6):** `tg_solicitud_suite_ins`/`_upd` en `kepler_ods.kdm1` (por sentencia, sólo `NOTIFY solicitud_gasto_kepler`) + `SolicitudPorEventoService` en el worker corre `SolicitudGastoService.lazo()` (seen_in_ods, cancelada en Kepler, huérfanas) sin reloj; el ciclo de 5 min queda de árbitro y su latido dice cuántas encontró él y no el aviso. Disparador 10 ✓ contra Postgres local (negativa con `down()`, 3 mutantes muertos) · arranque 10 ✓ (2 mutantes muertos). Migración `20261118085331` ✅ en prod el 2026-11-18 (lote 1201, 0.1 s; los dos disparadores habilitados, la ingesta sigue escribiendo `kdm1`). Permiso de 05 aplicado y ensayo con ROLLBACK limpio el mismo día. **Falta:** desplegar. DS46 resuelta por la D15 de Edgar: `contpaqi_nom` trae el pago del 13-nov.
   - [ ] 🧪 **R1 / S.2-mínimo (2026-11-17, anexo §16):** el lazo DESPUÉS de escribir, condición del canario. El cron (`SolicitudGastoService.ciclo`): (1) solicitud de la Suite **cancelada en Kepler** → el vale pasa a `cancelled` con su nota, **no se rechaza solo** (pudo pagarse), y el latido sale en rojo mientras siga firmado; rechazarlo ya no reescribe la nota; (2) X-A-15 con la marca `SUITE SG-` **sin vale** → rojo (por la marca, no por `c67`: Kepler lo reescribe al cancelar y PGP.79 pone `SUITE` en las suyas); (3) **contador** `KFXA1501` atrasado en una sucursal abierta → rojo (`revisarContador`, Kepler vivo, una sola foto). Sin migración: `cancelled` ya está en el CHECK. **Medido:** `revisarContador` real contra un Kepler de prueba (Postgres local) 7 ✓, mutante «nunca atrasado» → 3 ✗ · el SQL exacto del servicio contra el esquema de prod en transacción `READ ONLY` (25006: válido y sin escribir; control con columna inventada → 42703) · control positivo en prod: la misma unión sobre los vales de hoy encuentra los **43** validados con la solicitud cancelada · huérfanas hoy 0 (49 ms) · typecheck de `libs/finance` sin errores nuevos. **NO MEDIDO:** la sección N de `test-newdb-solicitud-gasto-suite.js` (15 casos) contra Postgres real — Docker local no arrancó; corre en `pruebas-db`.
