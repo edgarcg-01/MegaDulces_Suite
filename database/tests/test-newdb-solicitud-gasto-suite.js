@@ -69,7 +69,7 @@ Module._resolveFilename = function (req, ...rest) {
   if (req === '@megadulces/contracts') return path.join(CONTRATOS, 'index.ts');
   if (req.startsWith('@megadulces/contracts/')) {
     const sub = path.join(CONTRATOS, req.slice('@megadulces/contracts/'.length));
-    for (const f of [`${sub}.ts`, path.join(sub, 'index.ts')]) if (fs.existsSync(f)) return f;
+    for (const f of [`${sub}.ts`, `${sub}.contract.ts`, path.join(sub, 'index.ts')]) if (fs.existsSync(f)) return f;
   }
   return resolver.call(this, req, ...rest);
 };
@@ -153,6 +153,9 @@ async function main() {
   if (!(await knex.schema.withSchema('finance').hasColumn('expense_proofs', 'kepler_request_status'))) {
     noMedido('falta la migración de [PGP.122] (20261115003547) en esta base');
   }
+  if (!(await knex.schema.withSchema('finance').hasTable('cfdi_norm_authorizations'))) {
+    noMedido('falta la migración de [PGP.224] (20261126215436) en esta base: sin ella no hay decisiones de la norma fiscal');
+  }
 
   const hoy = todayMx();
   const ayer = diasDesde(hoy, -1);
@@ -185,6 +188,7 @@ async function main() {
   const ids = [];
   const sembradas = { kdxd: [], kdco: [], kdcp: [], kdc3: [], kdm1: [], kdm6: [], kdtact: [] };
   const cfdisSembrados = [];
+  const decisionesSembradas = [];
   const sembrar = async (tabla, filas) => {
     for (const f of filas) {
       const cols = Object.keys(f);
@@ -526,6 +530,22 @@ async function main() {
     await no(conSat, /ya respalda otro vale/, 'la misma factura del SAT no respalda dos vales');
     await no({ comprobante: { tipo: 'cfdi', folio: 'X', fecha: ayer, uuid: '00000000-0000-4000-8000-000000000000' }, files: [] }, /no está entre las recibidas/, '⛔ un UUID inventado → 400: no está entre las facturas recibidas del SAT');
     await no({ ...conSat, renglones: [{ concepto: C_GASTO, proyecto: PROYECTO, departamento: DEPTO, importe: 500 }], iva: 80 }, /es por \$116/, '⛔ la factura es por otro total → 400');
+    // d2) [PGP.226] la norma fiscal del CFDI: una S01 sin decisión no respalda el gasto (400, nada escrito); decidida
+    //     «se usa», la misma sí. Guardada en MAYÚSCULAS, como las recibidas de prod; la pantalla manda minúsculas.
+    const UUID_S01 = '6f9a1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7c';
+    await knex.raw(`INSERT INTO fiscal.cfdis (tenant_id, uuid, rol, tipo_comprobante, emisor_rfc, receptor_uso_cfdi, receptor_regimen, subtotal, total_trasladados, total, estatus_sat, fecha, serie, folio)
+      VALUES (?, ?, 'recibidas', 'I', 'XAXX010101000', 'S01', '612', 100, 16, 116, 'vigente', ?::timestamptz, 'F', '394')`, [T, UUID_S01.toUpperCase(), `${ayer}T12:00:00-06:00`]);
+    cfdisSembrados.push(UUID_S01.toUpperCase());
+    decisionesSembradas.push(UUID_S01);
+    const conS01 = { comprobante: { tipo: 'cfdi', folio: 'F-394', fecha: ayer, uuid: UUID_S01 }, files: [] };
+    const valesAntesS01 = Number((await knex('finance.expense_proofs').where({ tenant_id: T, origen: 'solicitud' }).count({ n: '*' }))[0].n);
+    await no(conS01, /La factura 6f9a1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7c no sirve para el gasto: Uso S01 \(sin efectos fiscales\): necesita la autorización de Administración o Contabilidad \(se decide en Finanzas › Facturas fuera de norma\)/,
+      '⛔ [PGP.226] una S01 sin decisión → 400: dice por qué y dónde se decide');
+    check(Number((await knex('finance.expense_proofs').where({ tenant_id: T, origen: 'solicitud' }).count({ n: '*' }))[0].n) === valesAntesS01, '… y no se escribió ningún vale');
+    await knex('finance.cfdi_norm_authorizations').insert({ tenant_id: T, cfdi_uuid: UUID_S01, norm_rule: 'sin_efectos_fiscales', decision: 'se_usa',
+      reason: 'decisión de prueba de la solicitud', created_by: 'conta.prueba', updated_by: 'conta.prueba' });
+    const cS01 = await pedir(conS01);
+    check((await vale(cS01.id)).cfdi_uuid === UUID_S01, '⭐ [PGP.226] decidida «se usa» (Administración o Contabilidad), la misma S01 ya respalda el gasto');
     const rS = await firmar(cS.id);
     check(rS.status === 'validada' && rS.solicitud_kepler?.status === 'written', 'la factura del SAT respalda la firma (sin foto) y se escribe en Kepler', rS);
     // e) rechazar: antes de escribirse queda cancelled (no se escribe); ya escrita → 409 (se cancela en Kepler, DS8)
@@ -837,6 +857,7 @@ async function main() {
     }
   } finally {
     // ── Limpieza: exactamente lo que se creó ─────────────────────────────────────────────────────
+    if (decisionesSembradas.length) await knex('finance.cfdi_norm_authorizations').where({ tenant_id: T }).whereIn('cfdi_uuid', decisionesSembradas).del().catch((e) => console.log(`  ! limpieza: ${e.message}`));
     if (cfdisSembrados.length) await knex('fiscal.cfdis').where({ tenant_id: T }).whereIn('uuid', cfdisSembrados).del().catch((e) => console.log(`  ! limpieza: ${e.message}`));
     const err = (q) => q.catch((e) => console.log(`  ! limpieza: ${e.message}`));
     if (ids.length) {

@@ -158,6 +158,8 @@ export interface TransferSuggestionQuery {
   warehouse_id?: string; supplier_id?: string; brand_id?: string; category_id?: string; search?: string; coverage_days?: number; page?: number; pageSize?: number;
   /** `[PQ.76]` Sólo los renglones de estos productos; los totales siguen siendo del filtro completo. */
   product_ids?: string[];
+  /** `[PQ.171]` Las sucursales elegidas en el Pedido: entra el traspaso que alguna recibe o manda. */
+  warehouse_ids?: string[];
 }
 
 // RA-PRO.19 — sobrestock / capital inmovilizado
@@ -1579,6 +1581,7 @@ export class ComprasService {
     if (q.pageSize) p.set('pageSize', String(q.pageSize));
     if (q.brand_id) p.set('brand_id', q.brand_id);
     if (q.product_ids?.length) p.set('product_ids', q.product_ids.join(','));
+    if (q.warehouse_ids?.length) p.set('warehouse_ids', q.warehouse_ids.join(','));
     const qs = p.toString();
     return this.http.get<TransferSuggestionResponse>(`${this.base}/transfer-suggestion${qs ? '?' + qs : ''}`);
   }

@@ -322,6 +322,12 @@ export interface PurchaseSuggestionQuery {
 // RA-PRO.20 — Traspaso preciso (topología-aware): déficit de sucursal ← superávit del CEDIS que la surte.
 export interface TransferSuggestionQuery {
   warehouse_id?: string;    // filtro por sucursal DESTINO
+  /**
+   * `[PQ.171]` CSV: las sucursales que el comprador eligió en el Pedido. Entra el traspaso si la
+   * que RECIBE o la que MANDA está en la selección. Sin esto, la lista traía la red entera y lo de
+   * otras sucursales caía en «Ver N traspasos más» (reporte de Compras, 2026-11-30).
+   */
+  warehouse_ids?: string;
   supplier_id?: string;
   brand_id?: string;
   category_id?: string;
@@ -3766,7 +3772,11 @@ export class CommercialReplenishmentService {
       if (whIds) {
         if (!whIds.length) filters.push('false');
         else {
-          filters.push(`bd.wh IN (${whIds.map((_, i) => `:zw${i}`).join(',')})`);
+          const lista = whIds.map((_, i) => `:zw${i}`).join(',');
+          // `[PQ.171]` Con la selección del Pedido (`warehouse_ids`) entra también lo que la sucursal
+          // MANDA: su existencia baja por eso. Sin selección, el destino, como siempre. El reparto no
+          // cambia: el window de `bd` corre antes de este WHERE, sobre la red entera.
+          filters.push(q.warehouse_ids?.trim() ? `(bd.wh IN (${lista}) OR bd.src IN (${lista}))` : `bd.wh IN (${lista})`);
           whIds.forEach((w, i) => { binds[`zw${i}`] = w; });
         }
       }

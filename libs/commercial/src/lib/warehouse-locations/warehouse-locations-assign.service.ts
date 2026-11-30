@@ -4,10 +4,13 @@ import { TenantKnexService, TenantContextService, ScopeService, applySmartSearch
 import {
   ASSIGNMENT_ROLES,
   LOCATION_BULK_MAX,
+  LOCATION_RACK_RE,
+  normalizeLocationCode,
   parseAssignmentRole,
   parseLocationCode,
   resolvePresentation,
   type AssignmentRole,
+  type ClaveDeKepler,
   type BulkAssignmentAction,
   type BulkAssignmentPreviewRow,
   type BulkAssignmentsBody,
@@ -192,10 +195,15 @@ export class WarehouseLocationsAssignService {
     limitRaw?: number,
     offsetRaw?: number,
     orden: ProductLocationOrder = 'nombre',
+    rackRaw?: string,
   ): Promise<ProductLocationsList> {
     this.tenantCtx.requireTenantId();
     const warehouseId = String(warehouseIdRaw ?? '').toLowerCase();
     if (!UUID.test(warehouseId)) throw new BadRequestException('warehouse_id inválido');
+    // [UB.RF.15] `rack=TA01`: sólo lo que ya tiene un lugar vivo en ese rack (la captura por rack lo usa para
+    // decir qué ya estaba y no se leyó). Vacío = sin filtro, como antes.
+    const rack = rackRaw == null || String(rackRaw).trim() === '' ? null : normalizeLocationCode(rackRaw);
+    if (rack !== null && !LOCATION_RACK_RE.test(rack)) throw new BadRequestException(`«${rackRaw}» no es un rack: zona, pasillo y 2 dígitos, como TA01.`);
     const limit = Math.min(100, Math.max(1, Number(limitRaw) || 50));
     const offset = Math.max(0, Number(offsetRaw) || 0);
     const ctx = await contextoDeAlcance(this.scope, 'warehouse/locations/products');
@@ -205,7 +213,7 @@ export class WarehouseLocationsAssignService {
       const base = { warehouse: { id: wh.id, code: wh.code, name: wh.name }, limit, offset, orden };
       const bodega = await this.ubicacionesDeBodega(trx, wh.id);
       if (!wh.kepler_code) {
-        return { ...base, ficha_kepler: false, universo: 0, total: 0, sin_ubicacion: 0, con_tienda: 0, con_venta: null, ubicaciones_bodega: bodega, filas: [] };
+        return { ...base, ficha_kepler: false, universo: 0, total: 0, sin_ubicacion: 0, con_tienda: 0, con_bodega: 0, con_venta: null, ubicaciones_bodega: bodega, filas: [] };
       }
       // Un lugar en una ubicación DADA DE BAJA no cuenta: el producto ya no tiene dónde surtirse.
       const lugar = (papel: AssignmentRole) =>
@@ -234,7 +242,23 @@ export class WarehouseLocationsAssignService {
         .whereRaw('EXISTS (SELECT 1 FROM kepler_ods.kdii k WHERE btrim(k.sucursal) = ? AND btrim(k.c1) = p.sku)', [wh.kepler_code])
         .select('p.id', 'p.sku', 'p.nombre', 'v.r', trx.raw('EXISTS (?) AS con_surtido', [lugar('surtido_fijo')]), trx.raw('EXISTS (?) AS con_tienda', [lugar('exhibicion_tienda')]));
       applySmartSearchConCodigo(u, q, { columns: ['p.nombre', 'p.sku'] }, 'p.sku', wh.kepler_code); // [BU.4.2] + código de barras de ESTA sucursal
-      const enFiltro = filtro === 'sin_ubicacion' ? 'NOT u.con_surtido' : filtro === 'con_ubicacion' ? 'u.con_surtido' : 'true';
+      // [UB.RF.15] El mismo criterio que un «lugar»: asignación viva en una ubicación que no está dada de baja.
+      if (rack) {
+        u.whereRaw(
+          `EXISTS (SELECT 1 FROM commercial.bin_assignments ra
+             JOIN commercial.warehouse_bins rb ON rb.tenant_id = ra.tenant_id AND rb.id = ra.bin_id
+            WHERE ra.product_id = p.id AND ra.warehouse_id = ? AND ra.deleted_at IS NULL
+              AND rb.estado <> 'baja' AND upper(rb.code) LIKE ?)`,
+          [wh.id, `${rack}_`],
+        );
+      }
+      // [UB.RF.32] «Por ubicar» = sin NINGUN lugar, no «sin lugar de bodega». Medido en prod el
+      // 2026-11-30: `surtido_fijo` tiene CERO asignaciones en las 9 sucursales, asi que el criterio viejo
+      // publicaba el universo entero para siempre — Yurecuaro decia «9,072 por ubicar» con 1,067 productos
+      // ya ubicados en tienda, y el numero no bajaba aunque se trabajara todo el dia. Con el criterio nuevo
+      // dice 8,005. El lugar de BODEGA no se pierde de vista: viaja aparte, en `con_bodega`.
+      const sinLugar = 'NOT u.con_surtido AND NOT u.con_tienda';
+      const enFiltro = filtro === 'sin_ubicacion' ? sinLugar : filtro === 'con_ubicacion' ? '(u.con_surtido OR u.con_tienda)' : 'true';
       // Nombre + clave al final: con nombres repetidos el orden es estable y la página no salta ni repite.
       const ordenSql = orden === 'venta' ? 'r DESC NULLS LAST, nombre, sku' : 'nombre, sku';
       // [UB.RF.11] UNA consulta: el universo se arma una vez y de él salen las cifras y la página. Las
@@ -244,7 +268,8 @@ export class WarehouseLocationsAssignService {
         .with('k', (qb) =>
           qb.from('u').select(
             trx.raw('count(*)::int AS universo'),
-            trx.raw('(count(*) FILTER (WHERE NOT u.con_surtido))::int AS sin'),
+            trx.raw('(count(*) FILTER (WHERE ' + sinLugar + '))::int AS sin'),
+            trx.raw('(count(*) FILTER (WHERE u.con_surtido))::int AS bodega'),
             trx.raw('(count(*) FILTER (WHERE u.con_tienda))::int AS tienda'),
             trx.raw('(count(*) FILTER (WHERE u.r > 0))::int AS con_venta'),
             trx.raw(`(count(*) FILTER (WHERE ${enFiltro}))::int AS total`),
@@ -268,6 +293,7 @@ export class WarehouseLocationsAssignService {
         total: Number(k['total']) || 0,
         sin_ubicacion: Number(k['sin']) || 0,
         con_tienda: Number(k['tienda']) || 0,
+        con_bodega: Number(k['bodega']) || 0,
         con_venta: hayVenta ? Number(k['con_venta']) || 0 : null,
         ubicaciones_bodega: bodega,
         filas: pagina.map((f) => {
@@ -280,7 +306,7 @@ export class WarehouseLocationsAssignService {
             nombre: String(f['nombre']),
             surtido_fijo: vivos.filter((l) => l.papel === 'surtido_fijo').map((l) => l.code),
             asignaciones: todos.length,
-            lugares: vivos.map(({ papel, code, presentacion, rotulo }) => ({ papel, code, presentacion, rotulo })),
+            lugares: vivos.map(({ id, papel, code, presentacion, rotulo }) => ({ id, papel, code, presentacion, rotulo })),
           };
         }),
       };
@@ -303,8 +329,8 @@ export class WarehouseLocationsAssignService {
     trx: Knex.Transaction,
     warehouseId: string,
     productIds: string[],
-  ): Promise<Map<string, Array<{ papel: AssignmentRole; code: string; presentacion: 1 | 2 | 3; rotulo: string | null; vivo: boolean }>>> {
-    const out = new Map<string, Array<{ papel: AssignmentRole; code: string; presentacion: 1 | 2 | 3; rotulo: string | null; vivo: boolean }>>();
+  ): Promise<Map<string, Array<{ id: string; papel: AssignmentRole; code: string; presentacion: 1 | 2 | 3; rotulo: string | null; vivo: boolean }>>> {
+    const out = new Map<string, Array<{ id: string; papel: AssignmentRole; code: string; presentacion: 1 | 2 | 3; rotulo: string | null; vivo: boolean }>>();
     if (!productIds.length) return out;
     const rows = await trx('commercial.bin_assignments as a')
       .join('commercial.warehouse_bins as b', function () {
@@ -314,11 +340,12 @@ export class WarehouseLocationsAssignService {
       .whereIn('a.product_id', productIds)
       .whereNull('a.deleted_at')
       .orderBy([{ column: 'a.presentacion', order: 'desc' }, { column: 'a.papel' }, { column: 'b.code' }])
-      .select('a.product_id', 'a.papel', 'b.code', 'a.presentacion', 'a.presentacion_rotulo', 'b.estado');
+      .select('a.id', 'a.product_id', 'a.papel', 'b.code', 'a.presentacion', 'a.presentacion_rotulo', 'b.estado');
     for (const r of rows as Array<Record<string, unknown>>) {
       const id = String(r['product_id']);
       if (!out.has(id)) out.set(id, []);
       out.get(id)!.push({
+        id: String(r['id']),
         papel: r['papel'] as AssignmentRole,
         code: String(r['code']),
         presentacion: Number(r['presentacion']) as 1 | 2 | 3,
@@ -327,6 +354,35 @@ export class WarehouseLocationsAssignService {
       });
     }
     return out;
+  }
+
+  /**
+   * `[UB.RF.33]` ¿Kepler tiene esta clave en esta sucursal, y por qué no se puede ubicar? Una consulta
+   * chica, por el índice `ix_kdii_suc_sku`, para que la pantalla no termine en «no encontré» cuando la
+   * clave existe. Medido en prod el 2026-11-30: **617 claves por sucursal** caen en este hueco (70
+   * borradas en el catálogo propio, 547 que no están), y las borradas son promociones cuya clave Kepler
+   * recicló. Lo reportó Edgar con el 00413: *«no pasa pero sí existe en Kepler, es una promoción»*.
+   */
+  async claveDeKepler(warehouseIdRaw: string, skuRaw: string): Promise<ClaveDeKepler> {
+    this.tenantCtx.requireTenantId();
+    const warehouseId = String(warehouseIdRaw ?? '').toLowerCase();
+    const sku = String(skuRaw ?? '').trim();
+    if (!UUID.test(warehouseId)) throw new BadRequestException('Almacén inválido');
+    if (!sku) throw new BadRequestException('Escribe la clave que buscas.');
+    const ctx = await contextoDeAlcance(this.scope, 'warehouse/locations/products');
+    return this.tk.run(async (trx) => {
+      const wh = await almacenDeUbicaciones(trx, this.scope, ctx, warehouseId, false);
+      if (!wh.kepler_code) return { sku, en_kepler: false, nombre: null, motivo: null };
+      const k = await trx('kepler_ods.kdii')
+        .whereRaw('btrim(sucursal) = ? AND btrim(c1) = ?', [wh.kepler_code, sku])
+        .first(trx.raw('btrim(c2) AS nombre'));
+      if (!k) return { sku, en_kepler: false, nombre: null, motivo: null };
+      // El catálogo propio es lo que decide si se puede ubicar: la pantalla recorre `catalog.products`
+      // vivos, así que una fila borrada y una ausente producen el MISMO callejón, con causas distintas.
+      const p = await trx('catalog.products').where({ sku }).first('id', 'deleted_at');
+      const motivo = !p ? ('no_esta_en_catalogo' as const) : p['deleted_at'] ? ('borrado_en_catalogo' as const) : null;
+      return { sku, en_kepler: true, nombre: String(k['nombre'] ?? '') || null, motivo };
+    });
   }
 
   async detail(warehouseIdRaw: string, productIdRaw: string): Promise<ProductLocationDetail> {

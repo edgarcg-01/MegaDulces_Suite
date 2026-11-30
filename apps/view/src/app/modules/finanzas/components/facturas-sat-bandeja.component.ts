@@ -183,6 +183,13 @@ export interface EmisorConFacturas {
           <p class="fs-p-t" role="alert">{{ e }}</p>
         } @else if (detalle(); as d) {
           @if (d.por_registrar; as f) {
+            @if (f.fuera_de_norma) {
+              <!-- [PGP.226] Lo primero: por qué no se ofrece «Usar esta factura» (la norma fiscal del CFDI). -->
+              <section class="fs-p" role="note">
+                <h4>No sirve para un gasto (norma fiscal)</h4>
+                <p>{{ f.fuera_de_norma }}</p>
+              </section>
+            }
             <section class="fs-p">
               <h4>Por qué está aquí</h4>
               <p>{{ f.motivo }}</p>
@@ -378,8 +385,8 @@ export class FacturasSatBandejaComponent {
 
   /** Los emisores con facturas sin gasto, el de la factura más antigua primero (lo que más urge, como en S.13 H5). */
   readonly emisores = computed((): EmisorConFacturas[] => agruparPorEmisor(this.bandeja()?.por_registrar ?? []).map((g) => {
-    const f = g.facturas.find((x) => this.registrableAqui(x));
-    const a = f?.acreedores.find((x) => x.en_la_sucursal && x.registrable);
+    // [PGP.226] El proveedor es de aquí aunque sus facturas estén fuera de la norma fiscal: cada fila dice por qué no se usa.
+    const a = g.facturas.map((x) => this.acreedorAqui(x)).find((x) => x !== null) ?? null;
     const nombre = a?.nombre || g.emisor_nombre || g.emisor_rfc;
     return {
       rfc: g.emisor_rfc, nombre, n: g.facturas.length, total: g.total, mas_antigua: g.mas_antigua,
@@ -462,12 +469,21 @@ export class FacturasSatBandejaComponent {
     });
   }
 
-  /** Se ofrece «Usar esta factura» sólo si «Mandar a firma» lo aceptaría: el acreedor en esta base y con un RFC compatible. */
+  /**
+   * Se ofrece «Usar esta factura» sólo si «Mandar a firma» lo aceptaría: el acreedor en esta base y con un RFC
+   * compatible, y `[PGP.226]` la factura dentro de la norma fiscal del CFDI.
+   */
   registrableAqui(f: FacturaPorRegistrar): boolean {
-    return f.acreedores.some((a) => a.en_la_sucursal && a.registrable);
+    return !f.fuera_de_norma && this.acreedorAqui(f) !== null;
+  }
+
+  /** El acreedor de Kepler con el que esta base la registraría (sin mirar la norma: el proveedor sí es de aquí). */
+  private acreedorAqui(f: FacturaPorRegistrar): FacturaPorRegistrar['acreedores'][number] | null {
+    return f.acreedores.find((a) => a.en_la_sucursal && a.registrable) ?? null;
   }
 
   porQueNo(f: FacturaPorRegistrar): string {
+    if (f.fuera_de_norma) return f.fuera_de_norma;
     const aqui = f.acreedores.find((a) => a.en_la_sucursal && !a.registrable);
     return aqui?.por_que_no ?? 'El acreedor no está en el catálogo de Kepler de esta sucursal';
   }

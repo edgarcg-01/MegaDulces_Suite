@@ -185,19 +185,302 @@ construido está validado por el uso — ni el conteo ciego, ni el doble conteo,
 
 ### 3.2 Yurécuaro, el piloto
 
-| | |
-|---|---:|
-| Artículos con existencia en el ODS | **2,024** |
-| Filas en el ODS (con y sin existencia) | 3,144 |
-| Ubicaciones dadas de alta | **0** |
-| Pasillos dados de alta | **0** |
-| Artículos **con** código de barras | **1,828** (90 %) |
-| Artículos **sin** código: hay que buscarlos por nombre | **196** (10 %) |
+⭐ **Actualizado el 2026-11-28, 11:00.** Esa mañana Claudia Martínez (supervisor) dio de alta el
+catálogo entero de la sucursal: **286 ubicaciones en 47 racks**, entre las 09:27 y las 10:35, en
+cinco lotes de captura. Lo que sigue son las dos mediciones, para que se vea qué cambió en un día.
 
-Es la más chica de las sucursales —Padre Hidalgo tiene 3,357— pero dos mil artículos no son pocos.
+| | 11-27 | 11-28 |
+|---|---:|---:|
+| Artículos con existencia en el ODS | 2,024 | **2,016** |
+| Filas en el ODS (con y sin existencia) | 3,144 | 3,144 |
+| **Ubicaciones dadas de alta** | 0 | **286** |
+| **Racks** | 0 | **47** |
+| Pasillos | 0 | **5** (A, B, C, D, E) |
+| Asignaciones producto↔ubicación, vivas | 0 | **184** |
+| Productos con ubicación, **de los 2,016** | 0 | **178 — el 8.8 %** |
+| Artículos con código de barras | 1,828 (90 %) | *(no re-medido)* |
 
-⛔ **Yurécuaro no tiene ni un pasillo ni una ubicación**, así que el reparto que ya existe **no se
-puede usar ahí** hasta que alguien los dé de alta. Ver §6.
+La existencia baja de 2,024 a 2,016 porque es existencia viva: la sucursal vendió. No es una
+corrección, es el dato de otro día.
+
+#### Lo que el catálogo nuevo SÍ resuelve
+
+**El reparto de racks ya se puede usar.** Los 47 racks traen `pick_sequence` completo (ni uno nulo),
+así que la cola puede entregar «el siguiente rack» en orden de recorrido desde hoy:
+
+| Pasillo | Racks | Ubicaciones | Tipo |
+|---|---:|---:|---|
+| A | 15 | 90 | piso |
+| B | 15 | 90 | piso |
+| C | 9 | 54 | piso |
+| D | 4 | 24 | 3 cabeceras + 1 piso |
+| E | 4 | 28 | 4 cabeceras |
+
+Eso cierra el bloqueo que §6 daba por abierto el 27-nov («Yurécuaro no tiene ni un pasillo»).
+
+#### Lo que NO resuelve, y hay que decidir antes del martes
+
+- ⛔ **Las 286 ubicaciones son zona `T` — piso de venta. Cero de bodega.** Es **F29 otra vez**,
+  idéntico a Padre Hidalgo. Si Yurécuaro guarda mercancía en un espacio aparte, ese espacio no
+  tiene un solo rack y **nadie lo puede contar por recorrido**. Hay que preguntarlo, no suponerlo.
+- ⚠️ **46 de 286 (16 %) son `tienda_cabecera`**, y los pasillos D y E son **casi puras cabeceras**
+  (D: 18 de 24 · E: 28 de 28). Es el patrón del [anexo de planograma de PH](FASE_UB_ANEXO_PLANOGRAMA.md),
+  donde 60 de 315 cabeceras estaban dadas de alta como pasillos. Acá al menos vienen **tipadas**
+  como cabecera, lo que es mejor; falta confirmar con quien capturó que D y E son de verdad dos
+  bloques de cabeceras y no dos pasillos mal armados.
+- ⚠️ **Las 184 asignaciones están todas en el pasillo A, racks 1 a 4** (60 · 48 · 38 · 38). Los
+  racks A5–A15 y los pasillos B, C, D y E tienen **cero**. El ritmo medido es de ~6 por minuto, o
+  sea unas **5.6 horas** para los 2,016. Ver §3.2b: la recomendación es **no hacerlas**.
+
+#### 3.2b ⭐⭐ La asignación previa no es la ruta crítica — y conviene parar
+
+Para contar por recorrido hacen falta **dos cosas distintas**, y sólo una es requisito:
+
+1. **El catálogo de racks**, para repartir el trabajo y que nadie contara lo mismo dos veces.
+   ✅ **Está completo.**
+2. **La asignación producto↔rack**, que dice qué se espera en cada rack. ⬜ Al 8.8 %.
+
+La segunda **no hace falta para contar**, y hay tres razones para no terminarla antes del martes:
+
+- ⭐ **El conteo la produce.** Si el contador escanea un producto parado frente a `TA051`, el
+  sistema aprende que ese producto vive ahí. Capturar los 2,016 a mano y después contarlos es
+  **hacer el mismo trabajo dos veces**, y la segunda vez con mejor dato (el físico, no el supuesto).
+- ⛔ **Puede romper el conteo a ciegas.** El folio se abre con `blind_double_count`; si la pantalla
+  del rack muestra lo que «debería» haber ahí, deja de ser ciego y el segundo conteo pierde su
+  valor como control. Lo que se gana en comodidad se paga en veracidad.
+- El **aviso de «este producto ya se contó en otro rack»** (§4.3) no depende de la asignación: se
+  dispara contra lo contado **en este folio**, que es un hecho de hoy y no un supuesto de ayer.
+
+**Lo que sí hay que terminar antes del martes** está en §6b, y es otra cosa: que los 47 racks
+estén **rotulados físicamente** con su código (`TA011`…), porque si el contador no puede leer en
+qué rack está parado, ninguna de las protecciones de §4 funciona.
+
+#### 3.2c ⛔⛔ E10 — La cola de racks NO ve el catálogo que se cargó: son dos tablas distintas
+
+**Medido el 2026-11-28 al intentar simular el conteo.** La simulación no llegó a correr: se detuvo
+en el primer paso, porque la cola arranca vacía.
+
+| Pieza | Tabla que usa | Filas de Yurécuaro |
+|---|---|---:|
+| El catálogo que cargó Claudia, desde `/almacen/ubicaciones` (fase UB) | `commercial.warehouse_bins` | **286** (47 racks) |
+| La **cola de racks** del conteo, que siembra `inventory_count_rack_state` | `commercial.warehouse_aisles` | **0** |
+
+`commercial.warehouse_aisles` tiene **4 filas en toda la base**, las cuatro de Padre Hidalgo, del
+**19 de junio de 2026**, con `grid_row = 0, grid_col = 0` — ni siquiera tienen posición. Es el
+catálogo muerto que **F30** ya nombraba, y la cola nueva (`[ICR.M8]`) se construyó encima de él.
+
+⛔ **Consecuencia, si el martes se corre así:** la cola siembra **cero racks** y un solo montón «sin
+rack». Todo el protocolo de §4 —tomar un rack, verlo en el tablero, pedir el siguiente, cerrarlo—
+queda sin efecto: una sola bolsa para todas las personas, que es exactamente el conteo duplicado
+que el protocolo existe para impedir.
+
+Y hay un segundo defecto encima: la cola **ordena por `warehouse_aisles.walk_sequence`**, una
+columna que **no existe en prod**. La migración que la agrega (`20261127181143`) está **sin
+aplicar**, así que hoy ese `ORDER BY` fallaría.
+
+#### La causa: dos pantallas para el mismo catálogo
+
+| Pantalla | Ruta | Escribe en | Filas vivas |
+|---|---|---|---:|
+| **Ubicaciones** (fase UB, ADR-090) | `/almacen/ubicaciones` | `warehouse_bins` | **762** |
+| **Pasillos** («layout 2D del almacén») | `/comercial/inventory/aisles` | `warehouse_aisles` | **4** |
+
+Claudia usó la primera, que es la viva y la que tiene código, nivel, tipo y orden de recorrido. El
+conteo lee la segunda. **Nadie se equivocó**: las dos pantallas existen, las dos dicen que sirven
+para mapear el almacén, y ninguna avisa que la otra es la que el conteo mira.
+
+#### El arreglo propuesto, y por qué es acotado
+
+⭐ **Que la cola lea el catálogo vivo**, con la identidad del rack derivada de lo que ya existe:
+
+- el **rack** es el grupo `(zona, pasillo, rack)` de `warehouse_bins`;
+- su **identidad** es el `id` del bin de nivel más bajo de ese rack — determinista, estable, ya está
+  en la base, no se inventa nada ni se copia (`derive-no-copy`);
+- su **orden de recorrido** es `min(pick_sequence)` del rack, que ya está calculado.
+
+En el servicio son **cuatro lugares** (la siembra, dos `LEFT JOIN` y el `ORDER BY`), no las 73
+menciones de `aisle_id`: la columna sigue llamándose igual, cambia a qué apunta. Y la migración
+`20261127181143` **no está aplicada**, así que su llave foránea se corrige antes de aplicarla —
+sin tocar ninguna migración ya aplicada.
+
+⛔ **No está probado.** El cambio toca el camino que ESCRIBE, y la regla 13 pide ejercerlo contra
+Postgres real con el payload de la pantalla antes de darlo por bueno.
+
+---
+
+#### 3.2d ⚠️ Pares y nones: el orden de recorrido no corresponde al local
+
+Edgar, 2026-11-28: *«están asignados por pares y nones y los pegamos seguidos»*.
+
+El sistema genera el orden con [`[UB.RF.18]`](../../../libs/contracts/src/http/warehouse-locations.contract.ts),
+que asume **dos frentes enfrentados a los lados de un corredor**: baja por los nones y vuelve por
+los pares. Medido en Yurécuaro, el pasillo A sale así:
+
+```
+el sistema dice:   1 · 3 · 5 · 7 · 9 · 11 · 13 · 15 · 14 · 12 · 10 · 8 · 6 · 4 · 2
+el local es:       1 · 2 · 3 · 4 · 5 · 6  · 7  · 8  · 9  · 10 · 11 · 12 · 13 · 14 · 15
+```
+
+| Pasillo | Racks | Camina el sistema | Camina el seguido | De más |
+|---|---:|---:|---:|---:|
+| A · B | 15 c/u | 27 c/u | 14 c/u | **+13 c/u** |
+| C | 9 | 15 | 8 | +7 |
+| D · E | 4 c/u | 5 c/u | 3 c/u | +2 c/u |
+| **Total** | **47** | **79** | **42** | **+37** |
+
+*(unidad: posiciones de anaquel; el instrumento se controló contra un pasillo de 4 racks de
+respuesta conocida)*
+
+⭐ **El dato que importa: de 42 entregas de «el siguiente rack», 37 mandan a un anaquel NO contiguo
+— el 88 %.** El recorrido completo camina **1.88 veces** lo necesario.
+
+**No corrompe el conteo** —cada rack se cuenta igual de bien—, pero vacía de sentido el orden de
+recorrido, que es justo lo que la cola usa para repartir.
+
+**El arreglo es barato y no toca los códigos:** `pick_sequence` es un número por ubicación,
+editable. Recalcularlo en orden seguido son 286 filas. ⛔ Lo que hay que resolver **antes del
+lunes** es el origen: la captura asume el modelo de dos frentes, así que lo que se cargue el lunes
+—los pasillos que faltan y las otras sucursales— **vuelve a nacer con el mismo orden**. La captura
+tiene que preguntar cómo es el pasillo: *dos frentes enfrentados* o *una sola fila seguida*.
+
+#### 3.2e ⭐⭐ La simulación de las DOS pantallas (2026-11-28) — nivel A, pantalla viva
+
+Pedido de Edgar: *«podemos simular dos pantallas a la vez, la del supervisor y la del contador»*.
+
+**Cómo se montó.** Frontend local (`nx serve view`) contra la API de **producción**, con el proxy
+que corta toda escritura salvo el módulo de inventario físico (excepción autorizada por Edgar el
+2026-11-27). Dos **contextos de navegador aislados** —sesiones independientes de verdad, no dos
+pestañas compartiendo `localStorage`—: una en `/almacen/inventory/sessions` (supervisor) y otra en
+`/almacen/inventory/count` (contador). Folio **`INV-2026-00011`**, cíclico de 6 artículos, Padre
+Hidalgo, abierto como prueba el 27-nov.
+
+⛔ Se corrió sobre **Padre Hidalgo y no sobre Yurécuaro**, porque Yurécuaro no tiene folio y porque
+—§3.2c— su selector de rack vendría vacío. Lo que se prueba acá es **el mecanismo**, no la
+sucursal.
+
+##### Lo que FUNCIONA, probado
+
+| | Qué se probó | Resultado |
+|---|---|---|
+| 1 | **Las dos pantallas se hablan** | el contador registra y el supervisor pasa de `1/6` a `2/6` y «hace 0 min» |
+| 2 | **El contador puede decir en qué rack está** | el selector «¿En qué rack estás?» existe y funciona |
+| 3 | ⭐⭐ **La regla madre de §4.1 está construida y es correcta** | ver abajo |
+| 4 | **La bitácora guarda el rack** | las tres capturas quedaron con su rack, cantidad, unidad, factor y hora |
+| 5 | **El conteo es ciego** | en ningún momento apareció el teórico |
+
+⭐⭐ **El punto 3 es el hallazgo bueno del día.** Se capturó el mismo producto tres veces:
+
+| # | Cantidad | Rack | Qué hizo el servidor |
+|---|---:|---|---|
+| 1 | 1212 | P-01 | lo guardó |
+| 2 | 12 | P-01 — **el mismo** | **pisó**: corrección, 1212 → 12 |
+| 3 | 5 | P-02 — **otro** | **sumó**: 12 + 5 = **17** |
+
+`count_1 = 17.000`, medido en base. Es exactamente la regla que se acordó —*mismo rack corrige,
+otro rack suma, porque el producto está en los dos lados*— y **ya está funcionando en producción**.
+Esto corrige lo que decía **F35** («el mismo producto en dos racks se pierde»): no se pierde.
+
+##### Lo que NO funciona
+
+| # | Qué pasó | Por qué importa el martes |
+|---|---|---|
+| **S1** | ⛔ **El aviso que pidió Edgar no existe.** Al contar el mismo producto en otro rack **no apareció una sola palabra**. Sumó bien, pero en silencio | Era la protección central de §4.3: *«avisar, no negar»*. Hoy nadie se entera de que ese producto ya estaba en otro rack, ni de que su número se sumó al de otra persona |
+| **S2** | ⚠️ **El chip del rack se trunca a «P-»** | El contador **no puede verificar** en qué rack el sistema cree que está, que es justo lo que Edgar pidió mostrar |
+| **S3** | ⚠️ **«Últimos conteos» muestra los tres envíos** (1212, 12, 5) **los tres rotulados «1er conteo»**, sin decir cuál quedó ni que se sumaron. El valor vigente —17— **no aparece en ningún lado** | Es un historial de ENVÍOS que se lee como el estado. Quien revise su trabajo ve tres números distintos del mismo producto y ninguna marca de cuál vale |
+| **S4** | ⚠️ **1212 unidades se aceptaron sin un solo aviso** | El umbral del folio es 0.00. Es `[ICR.M7]` visto en vivo: con cero, un dedazo de tres dígitos entra como si nada |
+| **S5** | ⚠️ El supervisor muestra **«Discrepancias 0» y «Valor en riesgo $0»** sin haber calculado nada | Un cero que no se midió se lee como «todo bien» (regla 11) |
+| **S6** | ⚠️ El panel **«En vivo» quedó en «Esperando conteos…»** y no mostró la captura | ⛔ **NO MEDIDO contra prod**: puede ser el websocket a través del proxy local. Hay que volver a verlo sin proxy |
+
+##### Lo que queda sucio, declarado
+
+El folio de prueba `INV-2026-00011` quedó con el **SKU 70001 (LA ROSA MAZAPAN /30) en 17 unidades**,
+que es un número de simulación, no un conteo. Es un folio de prueba de la propia sesión —no de la
+operación— y hay que **cancelarlo antes del martes** para que no se confunda con uno real.
+
+#### 3.2f ⭐⭐ `[ICR.M12]` El rediseño de la pantalla del contador
+
+> *«Estoy viendo demasiados errores de diseño en interfaz. No dice el producto, toma pasillos
+> inventados y no los de ubicaciones, no existe el botón para decir qué unidad de medida es,
+> debemos considerar que el teclado va a salir y debemos ser específicos con qué debe ver el
+> usuario.»* — Edgar, 2026-11-28
+
+Los cuatro señalamientos se midieron en la pantalla viva. **Tres son ciertos, uno es más grave de
+lo que parecía y uno resultó ser otra cosa.**
+
+##### Lo medido, antes de tocar nada
+
+| # | Señalamiento | Qué se midió | Veredicto |
+|---|---|---|---|
+| 1 | **No dice el producto** | El nombre aparece **sólo después de resolver el código** (Enter, o el Enter que manda el escáner). Mientras se teclea a mano la pantalla está muda — y **202 de 2,016 artículos de Yurécuaro (10 %) no tienen código de barras**, o sea que se teclean | ⚠️ **Cierto a medias**, y empeora: una vez resuelto, el nombre quedaba **fuera de la vista** al enfocar la cantidad |
+| 2 | **Pasillos inventados, no los de ubicaciones** | Es **E10** (§3.2c), confirmado contra la API: el selector sirve `warehouse_aisles` — 4 filas de Padre Hidalgo de junio— y para Yurécuaro devuelve `[]` | ⛔ **Cierto, y es el bloqueo del martes** |
+| 3 | **No hay botón de unidad** | El selector existe, **pero sólo cuando el producto declara más de una unidad**. Medido en Yurécuaro: **1,420 de 2,016 (70.5 %) tienen una sola** y ven un texto fijo que no se puede cambiar; 393 (19.5 %) ven el selector; 202 (10 %) no tienen ninguna. **345 de esos productos tienen caja** | ⛔ **Cierto en 7 de cada 10 casos** |
+| 4 | **El teclado va a salir** | Con el teclado abierto quedan **~420 px**. El campo de código empezaba en **y=476**, la cantidad en y=569 y el botón de registrar en **y=642** | ⛔ **Cierto, y era lo peor: CERO píxeles de trabajo visibles** |
+
+⭐ Y una corrección a lo que esta sesión había reportado antes: **el aviso de «ya se contó en otro
+rack» no hay que construirlo — ya está construido y se tira en el camino.** El servidor devuelve
+`capture_mode` (`first` / `correction` / `added`), `other_captures` (con el rack y el nombre de
+quién contó), `previous_own_qty` y `scanned_unit`. La interfaz del frontend —
+`InventoryCountResult`— declara **8 campos de los ~20 que llegan**, así que para TypeScript esos
+datos no existen y **nadie los usa: 0 menciones en el componente**. Es el patrón de siempre: el
+defecto vive en la frontera entre las dos piezas, no dentro de ninguna.
+
+##### Las cinco preguntas, contestadas antes de tocar la plantilla
+
+| | Pregunta | Respuesta |
+|---|---|---|
+| 1 | **¿Qué ve y en qué orden?** | La persona está **de pie, con un producto en la mano y el teclado abierto**. En ese momento sólo importan cuatro cosas, en este orden: **dónde estoy parada** (el rack) · **qué tengo en la mano** (el producto) · **en qué unidad y cuánto** · **confirmar**. Nada más se gana su lugar |
+| 2 | **¿Qué NO ve?** | El título y el subtítulo —son una instrucción que se lee una vez, antes de empezar, y pagan 170 px—; el progreso del folio completo, que es del supervisor; y «Terminar» no comparte fila con lo que se toca cien veces por hora |
+| 3 | **¿Qué accesibilidad?** | Todo arriba del teclado, no debajo. «Terminar» con área táctil de 44 px (Fitts en puntero grueso). El rack **pegado**: un rack que se ve sólo cuando no estás capturando no evita ninguna confusión |
+| 4 | **¿Ligada a otro proceso?** | Sí: la cola de racks (tomar/cerrar) y el tablero del supervisor, que ve el avance en vivo |
+| 5 | **¿Le toca a esta pantalla?** | El avance del folio entero es del supervisor. Acá va **«llevas N»**, que es lo de la persona |
+
+##### Lo que se cambió, y lo que midió cada cambio
+
+El instrumento mide **quién pinta el píxel** (`elementFromPoint`), no la posición: la primera
+versión usaba `getBoundingClientRect` y dio «visible» para piezas que la captura mostraba
+tapadas. Viewport de **390 × 420 px** — un celular con el teclado abierto.
+
+| # | Cambio | Por qué |
+|---|---|---|
+| 1 | **El encabezado se va mientras se cuenta** | título y subtítulo son una instrucción que se lee una vez; pagaban 170 px. El campo de código pasó de **y=476 a y=338** |
+| 2 | **Fase y progreso se funden**, con la barra en 3 px | dos bloques pagaban ~140 px arriba del trabajo |
+| 3 | **Zona pegada: el rack Y el producto** | las dos únicas cosas que no pueden perderse mientras se teclea. El rack se iba 135 px fuera al enfocar la cantidad |
+| 4 | **El avance sale de lo pegado** | «llevas N» se mira al levantar la vista; adentro, la barra crecía a 150 px y tapaba la unidad |
+| 5 | **Cantidad y unidad, en una fila** | son un dato solo: «12 PAQ» es una frase; separadas por 56 px, la unidad caía detrás de la barra — y desplazar **no lo arreglaba**, la página ya está al final del scroll |
+| 6 | **`--ic-pegado` se mide en runtime** (`ResizeObserver`) | la barra mide distinto con producto o sin él, y con selector de rack o sin él: cualquier constante falla en algún estado |
+| 7 | **«Terminar» a icono de 44 px, apartado** | es lo único irreversible; no comparte fila con lo que se toca cien veces por hora |
+| 8 | **El hueco de racks se declara** | un selector que no se pinta se lee como «no hace falta elegir rack» |
+| 9 | ⛔ **El selector de rack: `display: flex`, no `block`** | la clase cae sobre el mismo elemento que PrimeNG marca `.p-select`; con `block` el rótulo, la «×» y el chevron **se apilan** y se leía «P-». **Esta regla venía de antes de `[ICR.M12]`** — era el «chip truncado» que vio Edgar |
+| 10 | **La etiqueta del rack es el CÓDIGO** (`TA011`), no código + nombre | es lo que está rotulado en el anaquel, y es contra lo que la persona compara |
+
+##### El resultado, medido
+
+| Pieza | Antes | Después |
+|---|---|---|
+| Rack | fuera | **se ve** |
+| Producto | fuera | **se ve** |
+| Unidad | fuera | **se ve** |
+| Cantidad | fuera | **se ve** |
+| Registrar | fuera (222 px por debajo) | **se ve** |
+
+**De 0 de 5 a 5 de 5**, con el teclado abierto. Compuertas: `check:pantalla -- comercial` da
+**0 NUEVAS**; `check:cascada` dice que **ningún archivo de este árbol creció** (lo rojo ya venía
+en `origin/main`).
+
+⚠️ **Lo que NO se probó:** un escáner físico, un celular real y el teclado real del sistema
+operativo — el viewport de 420 px es una **simulación** de lo que el teclado deja. Va en la hoja
+del lunes (§6b).
+
+##### Lo que queda pendiente de este frente
+
+1. ⛔ **Conectar los campos que el servidor ya manda** (`capture_mode`, `other_captures`,
+   `previous_own_qty`): es **el aviso que pidió Edgar** y sólo falta declararlos en
+   `InventoryCountResult` y pintarlos.
+2. ⛔ **La unidad en el 70.5 % de los casos.** No se puede ofrecer «cajas» donde el catálogo no la
+   declara sin inventar el factor —y el del ERP coincide con el del catálogo en 21 de 511 (4.1 %)—.
+   La salida honesta es **preguntarle a quien tiene la caja en la mano** cuántas piezas trae, y
+   mostrar la multiplicación con el factor suelto. Es trabajo de pantalla **y** de backend.
+3. **E10**, que es backend y necesita desplegarse.
 
 ### 3.3 Los hallazgos nuevos
 
@@ -421,12 +704,13 @@ entero:
   se cierra con el archivo de exportación y su acuse**, que ya existe.
 - **La regla de cierre por rack** (que lo no contado en un rack cerrado valga como faltante). Lo que
   sí puede estar es el **«terminé mi rack» informativo**, para que el supervisor vea el avance.
-- **Las ubicaciones físicas de Yurécuaro.** Los rótulos no están puestos y no hay ni una ubicación
-  capturada. El martes se trabaja con **racks** (pasillos), no con ubicaciones finas.
+- **Las ubicaciones físicas de Yurécuaro.** ⭐ **Resuelto a medias el 2026-11-28:** el catálogo ya
+  existe —**286 ubicaciones en 47 racks, 5 pasillos**, con orden de recorrido completo (§3.2)—, así
+  que el reparto por rack **sí se puede usar el martes**. Lo que falta es **físico**: que los racks
+  estén rotulados con su código (`TA011`…). Y falta la **bodega**: las 286 son del piso de venta.
 
-⛔ **Y el prerrequisito que no es de Claude:** alguien de Yurécuaro tiene que dar de alta sus racks y
-**repartir los productos entre ellos** con la pantalla de pasillos (por marca es el camino realista).
-Sin eso, nada del protocolo tiene dónde pararse.
+⛔ **El prerrequisito que no es de Claude** —dar de alta los racks— **se cumplió el 2026-11-28**:
+lo hizo Claudia Martínez en una hora. Queda el rótulo físico, y queda decidir si la bodega entra.
 
 ---
 
@@ -535,6 +819,29 @@ existen**, líderes incluidas.
 Dos nombres casi iguales, personas distintas. Es el tipo de confusión que deja la llave en quien no
 era.
 
+### El padrón de Yurécuaro, medido el 2026-11-28
+
+La sucursal tiene **8 cuentas activas**, y **ninguna puede contar**:
+
+| Rol | Personas | Llaves de inventario |
+|---|---:|---|
+| `cajero` | 4 | **ninguna** |
+| `encargado_tienda` | 1 (Guadalupe Meléndez) | ver · ajustar · gestionar ubicaciones — ⛔ **no contar, no supervisar, no reconciliar** |
+| `etiquetas_anaquel` · `vendedor_ruta` · `verificador_precios` | 3 | **ninguna** |
+
+Y hay **17 cuentas más** del padrón de la sucursal (`mt.yurecuaro-centro.N`) que son, por los
+nombres, la gente de la foto que mandó Edgar: están **desactivadas** y con rol `sin_acceso`. Cero
+overrides por persona para la sucursal 04.
+
+⭐ **La única persona que hoy puede contar, supervisar y reconciliar en Yurécuaro es Claudia
+Martínez (`claudia_mata`, rol `supervisor`)** — la misma que capturó las 286 ubicaciones. Si no se
+reparte nada antes del martes, el conteo lo haría ella sola **y se autorizaría a sí misma**, que es
+exactamente lo que la segregación de funciones existe para impedir.
+
+⚠️ Claudia aparece **dos veces** en el padrón: su cuenta de trabajo (`claudia_mata`, supervisor,
+activa) y una del padrón de sucursal (`mt.yurecuaro-centro.2`, `sin_acceso`, inactiva). Al repartir
+llaves, la que importa es la primera.
+
 ### ⛔ El problema que la lista crea, y que no se arregla configurando
 
 Si las siete cuentan o supervisan, **no queda nadie que pueda cerrar el folio**: la reconciliación
@@ -582,6 +889,7 @@ con doble conteo ciego, **~810**.
 | **A6** | ⛔⛔ **A quién se le reparte la llave de contar** (E8). Hoy **nadie en Yurécuaro la tiene**, y a tres les está puesta en «no» | Claude prepara el diff exacto de llaves por persona en cuanto Edgar diga quiénes cuentan. **Sin esto el martes no ocurre** | Edgar |
 | **A4** | **Quién mapea** los productos a los racks de Yurécuaro | Alguien de la sucursal, el lunes, por marca | Edgar |
 | **A5** | ¿El trimestral corre con **doble conteo ciego**? Duplica el trabajo (2,024 → 4,048 capturas) | **Sí** en el piloto: es lo que protege del escaneo equivocado, que es invisible | Edgar |
+| **A10** | ⛔ **«Valor en riesgo» publica sólo el dinero YA ACEPTADO.** Suma la varianza de los renglones `resolved`; una discrepancia abierta aporta **cero**, y cuando nace de un desempate fallido del doble conteo ni siquiera se le escribe `variance`. Un folio con N discrepancias abiertas muestra «Valor en riesgo $0» al lado de «Discrepancias N»: el indicador vale lo mínimo cuando el riesgo es máximo | Publicar **dos** cifras distintas: lo resuelto (como hoy) y **lo que está en disputa**, acotado por `COALESCE(\|variance\|, \|count_1 − count_2\|) × costo`, rotulado como cota y no como hecho. Lo que no se pueda valuar se **declara**, no se suma como 0 | Edgar — cambia qué significa un número de dinero |
 
 ---
 
@@ -593,3 +901,9 @@ con doble conteo ciego, **~810**.
 | 2026-11-27 | Edgar resuelve el fin de cola (§4.6): se pasa solo a la segunda vuelta, el libre **puede unirse** al rack ocupado porque el aviso anuncia el traslape, y el supervisor puede **liberar** un rack. De ahí sale que **el histórico es del rack, no de la persona**. |
 | 2026-11-27 | Siguen los patrones. **E8**: medido con las tres vías del permiso, **nadie en Yurécuaro puede contar** — es el único hallazgo que, solo, impide el martes. **E9**: la resolución del código de barras no normaliza y conviven dos formatos (1,468 de 13 dígitos contra 786 de 12), así que hasta el 39 % del folio podría no machear; se agrega la **hoja de ocho disparos** (§6b) porque eso sólo se mide apretando el gatillo. Y se descubre que `commercial.stock` **está muerta por decisión** (`[CANON.7.5]`, 2026-11-25): la reconciliación escribe en una tabla que ya nadie alimenta. Cuatro riesgos más descartados con medición (§5.0). |
 | 2026-11-27 | Edgar pide buscar más patrones de error. Se agregan **E1–E7** (§5.1) y, antes, los **cuatro riesgos descartados con medición** (§5.0): el catálogo duplicado no toca a Yurécuaro, el ODS no está atrasado, no hay carrera entre capturas y el cero sí es capturable. El más grave de los nuevos: **el umbral de recuento nace en cero**, o sea que la red de seguridad está apagada salvo que se encienda al abrir el folio. Se agrega la **lista de verificación del lunes** (§6b). |
+| 2026-11-28 | **Yurécuaro ya tiene catálogo.** Claudia Martínez (supervisor) dio de alta **286 ubicaciones en 47 racks y 5 pasillos** entre las 09:27 y las 10:35, con orden de recorrido completo: el reparto por rack **se puede usar el martes** y cae el prerrequisito que §6 daba por abierto. Lo que aparece al medirlo: las 286 son **zona `T`, piso de venta — cero de bodega** (F29 otra vez, idéntico a PH); **46 son cabeceras** y los pasillos D y E son casi puras cabeceras; y la asignación producto↔rack va en **184 vivas, el 8.8 % de los 2,016 artículos**, toda en el pasillo A. Se recomienda **parar esa captura** (§3.2b): el conteo produce la asignación, y precargarla puede romper el conteo a ciegas. Del padrón: de las **8 cuentas activas de la sucursal ninguna puede contar**, las 17 del padrón de la foto están **inactivas con rol `sin_acceso`**, y la única habilitada es Claudia — la misma que capturó, o sea que contaría y se firmaría sola (§6c). |
+| 2026-11-28 | **La simulación del martes se detuvo en el primer paso, y ahí estaba el bloqueo.** **E10**: la cola de racks siembra desde `commercial.warehouse_aisles` —**4 filas en toda la base**, todas de Padre Hidalgo, de junio— y el catálogo que cargó Claudia vive en `warehouse_bins`. **El martes la cola arrancaría con cero racks**: una sola bolsa para todos, que es el conteo duplicado que el protocolo existe para impedir. La causa son **dos pantallas para el mismo catálogo** (`/almacen/ubicaciones` escribe una, `/comercial/inventory/aisles` la otra) y ninguna avisa cuál mira el conteo. El arreglo propuesto —que la cola lea el catálogo vivo, con el rack identificado por su bin de nivel más bajo— toca **cuatro lugares** del servicio y la migración `20261127181143`, que **no está aplicada** (§3.2c). Y **3.2d**: el orden de recorrido asume dos frentes enfrentados (`[UB.RF.18]`) y los racks se pegaron seguidos — **37 de 42 entregas de «siguiente rack» mandan a un anaquel no contiguo (88 %)** y el recorrido camina **1.88×**. Lo que hay que arreglar antes del lunes es la captura, o lo que se cargue vuelve a nacer con el mismo orden. |
+| 2026-11-28 | **Simulación de las dos pantallas, en vivo** (§3.2e). Dos contextos de navegador aislados —supervisor y contador, sesiones separadas— contra la API de producción. **Se hablan**: el contador registra y el supervisor pasa de `1/6` a `2/6`. ⭐⭐ Y el hallazgo bueno: **la regla madre de §4.1 ya está construida y es correcta** — el mismo producto capturado en el mismo rack **pisa** (1212 → 12) y en otro rack **suma** (12 + 5 = **17**, medido en base). Eso corrige **F35**: el producto en dos racks no se pierde. Lo que falta: ⛔ **el aviso de «ya se contó en otro rack» NO existe** —sumó en silencio, y era la protección central de §4.3—; el **chip del rack se trunca a «P-»**, así que el contador no puede verificar dónde está; «Últimos conteos» muestra los tres envíos como «1er conteo» sin decir cuál quedó, y el valor vigente (17) no aparece; **1212 unidades entraron sin un aviso** (el umbral en cero, `[ICR.M7]` en vivo); y el supervisor publica «Discrepancias 0 · Valor en riesgo $0» sin haber calculado nada. ⚠️ El folio de prueba `INV-2026-00011` quedó con el SKU 70001 en 17 unidades: **cancelarlo antes del martes**. |
+| 2026-11-30 | ⭐⭐ **El sistema asigna el rack; la persona sólo cuenta** (`[ICR.M8b]`). Edgar: *«debemos asignar todo automáticamente para dejar lo menos posible al error humano»*. Al ir a conectarlo apareció que la cola de racks —757 líneas, su prueba de integración y su tabla **ya aplicada en prod**— **no tenía un solo endpoint**: cero consumidores en todo el repo y `inventory_count_rack_state` en **0 filas**. Se había construido el mecanismo y nunca se le abrió la puerta. Lo hecho: la cola pasa a leer las ubicaciones reales por **vista derivada** (`commercial.v_warehouse_racks` sobre `warehouse_bins`, `security_invoker`) — Yurécuaro entra con **56 racks** contra 0 del catálogo viejo, Padre Hidalgo con 93 contra 4, y `warehouse_aisles` no se toca; se escribe el controlador (5 endpoints) y se registra el servicio; y la pantalla **deja de elegir**: recibe su rack y «Terminé» cierra y trae el siguiente en un viaje. Eran **3 toques por rack × 56 = 168** sólo para decir dónde estás. Eso cierra **E10**. |
+| 2026-11-30 | **Tres defectos encontrados construyendo, los tres silenciosos.** ⛔⛔ `[ICR.M8b]` la captura mandaba `capture_pass` **del folio** y no **del rack**: con doble conteo ciego la 2.ª vuelta de un rack habría caído en `count_1` y **pisado la 1.ª**, dejando un testigo donde deben ir dos y con un número plausible. ⭐⭐ `[ICR.M13]` **el aviso que Edgar pidió el 27-nov ya estaba construido y se tiraba en la frontera**: el servidor manda `capture_mode`, `other_captures` (rack y persona) y `previous_own_qty`, el sincronizador hacía `await post(...)` sin leer la respuesta y el contrato del frontend declaraba **8 campos de ~20**. Ahora se pinta, en ámbar y sin botón de acción: no hay nada que arreglar, se informa. ⛔ `[ICR.M14]` **nada acotaba la cantidad** — un código escaneado dentro del campo entraba como el conteo *y* dejaba ese producto sin contar. Tope de **1,000,000** en pantalla y en servidor: nueve veces el máximo histórico (**110,844**) y por debajo del **98.3 % de los códigos de barras**, que tienen 12 a 14 dígitos. Me pasó a mí el 28-nov (un `1212` en un folio de prueba de producción). |
+| 2026-11-30 | **Auditoría de diseño del módulo completo** (agente, nivel C+B, sin pantalla viva — declarado; el informe completo y la ficha §3c quedan en el scratchpad). **12 hallazgos**, veredicto **veracidad 🔴 no pasa**. Arreglados hoy: `[ICR.M15]` **comparar los conteos ya no pide un clic** —`advancePass` llama a `computeDiscrepancies` al pasar a revisión; entre el 100 % y ese clic la pantalla publicaba «Discrepancias 0 · Valor en riesgo $0» sobre un inventario completo y sin comparar, y no se podía resolver ni una fila— y `[ICR.M16]` **«llevas N» sumaba las tres pasadas** mientras el resto del avance mide sólo la activa, así que al arrancar la Fase 2 se leía el marcador de la Fase 1 contra un avance en cero. Quedan abiertos, con su cifra: el **«valor en riesgo» publica sólo lo ya resuelto** (A10, decisión de Edgar porque cambia qué significa un KPI de dinero); **reescanear dentro del MISMO rack sigue pisando** y **11 de 24 capturas del histórico (46 %) pisaron a otra** —ahora al menos avisa—; la **barra de avance llega a 100 % con la mitad del trabajo** (cuenta sólo `count_1`, y 7 de 8 folios son de doble conteo); resolver discrepancias es **de una en una**; y cinco más de carga, contraste y retrabajo. |

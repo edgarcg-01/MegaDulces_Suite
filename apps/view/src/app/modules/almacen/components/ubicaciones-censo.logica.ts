@@ -61,20 +61,31 @@ const norm = (s: string): string => s.trim().toUpperCase();
 export interface LugarEnPalabras { etiqueta: 'Tienda' | 'Bodega' | 'Reserva'; valor: string | null }
 
 /**
- * `[UB.RF.11]` Dónde está un producto, para su tarjeta: tienda y bodega siempre (si falta, se dice),
- * reserva sólo si tiene. Con más de una presentación entre sus lugares, cada código lleva su rótulo
- * («BA053 (CJA)»); con una sola, el rótulo sobra.
+ * `[UB.RF.36]` Dónde está un producto, para su tarjeta: **sólo los lugares que TIENE**. Reserva igual.
+ * Con más de una presentación entre sus lugares, cada código lleva su rótulo («BA053 (CJA)»); con una
+ * sola, el rótulo sobra. Si no tiene ninguno, la lista vuelve vacía y la tarjeta dice «sin lugar».
+ *
+ * ⛔ Antes publicaba **tienda y bodega siempre**, y al que no tenía le ponía «falta» — como si fuera un
+ * pendiente. No lo es: un producto puede vivir sólo en tienda, sólo en bodega o en los dos. Medido en
+ * prod el 2026-11-30: en Yurécuaro, **1,553 productos** con lugar en tienda y cero en bodega salían
+ * todos marcados «Bodega falta». *Edgar: «siempre pide que un producto que está en tienda esté en
+ * bodega, pero no debe ser así; puede ser opcional que esté en alguno de los dos o en ambos».*
+ * «Falta» queda para lo que de verdad falta: no tener lugar en ningún lado.
  */
 export function lugaresEnPalabras(lugares: ReadonlyArray<Pick<ProductPlace, 'papel' | 'code' | 'presentacion' | 'rotulo'>>): LugarEnPalabras[] {
   const varias = new Set(lugares.map((l) => l.presentacion)).size > 1;
   const de = (papel: AssignmentRole) =>
     lugares.filter((l) => l.papel === papel).map((l) => (varias && l.rotulo ? `${l.code} (${l.rotulo})` : l.code)).join(', ') || null;
-  const out: LugarEnPalabras[] = [
-    { etiqueta: 'Tienda', valor: de('exhibicion_tienda') },
-    { etiqueta: 'Bodega', valor: de('surtido_fijo') },
+  const orden: Array<{ etiqueta: LugarEnPalabras['etiqueta']; papel: AssignmentRole }> = [
+    { etiqueta: 'Tienda', papel: 'exhibicion_tienda' },
+    { etiqueta: 'Bodega', papel: 'surtido_fijo' },
+    { etiqueta: 'Reserva', papel: 'reserva_preferida' },
   ];
-  const reserva = de('reserva_preferida');
-  if (reserva) out.push({ etiqueta: 'Reserva', valor: reserva });
+  const out: LugarEnPalabras[] = [];
+  for (const o of orden) {
+    const valor = de(o.papel);
+    if (valor) out.push({ etiqueta: o.etiqueta, valor });
+  }
   return out;
 }
 
