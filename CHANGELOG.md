@@ -11,6 +11,20 @@
 ## [Unreleased]
 ### Fixed — Finanzas › Gastos: quien pidió un gasto aprobado como provisional ya puede subir su factura (PGP.122.18 · 2026-11-30)
 - Si la solicitud se pidió con una foto que no alcanza (por ejemplo, un vale escrito a mano) y quien firma la aprobó como provisional, «Subir comprobante» decía «ya está validada / cerrada. No hay nada que capturar» y no dejaba subir la factura. Ahora la deja subir, y el vale pasa a revisión como cualquier comprobante.
+### Added — Pagos › Contratos de cargo: la pantalla donde Tesorería confirma lo que el banco cobra solo (PGP.214 · 2026-11-29 · en código, sin soltar)
+- Pestaña nueva en Pagos, junto a «Cuentas de pago». Abre con lo que el banco cobró este mes sin contrato y las propuestas
+  que esperan a Tesorería, la de más dinero al mes primero, con lo que le falta a cada una (qué es, el PDF).
+- En el detalle se ve lo que vio el banco (cuántos cargos, de cuánto, en qué fechas). Mientras es propuesta se corrige el
+  contrato: quién cobra, días, vigencia, conceptos e importes. La tabla de amortización se pega desde Excel. Se sube el
+  PDF y se confirma: desde ahí, su cargo de cada mes entra solo al Calendario.
+- Un contrato vigente dice su próximo cargo y abre el Calendario en ese día. Terminarlo pide motivo y último día, y dice
+  qué salió del Calendario.
+- «Sin contrato» lista cada cargo del banco con su porqué: si tiene propuesta, la abre; si no, da de alta su contrato con
+  la cuenta, el día y el importe ya puestos.
+- Internal:
+  - `importeDelPeriodo` y `proximoCargo` en `@megadulces/contracts`;
+  - ruta `/finanzas/contratos-cargo` con la clave de Pagos, y escribir con la de `[PGP.213]`;
+  - sin migración propia: `[PGP.213]` (#645) ya está en prod con la suya.
 
 ### Changed — Gastos: una factura fuera de la norma fiscal se ve pero no se usa para un gasto (PGP.226 · 2026-11-29 · en código, sin soltar)
 - «Mandar a firma» no acepta una factura con uso S01 o con régimen distinto de 612 mientras Administración o Contabilidad no decidan «se usa» en Finanzas › Facturas fuera de norma; el mensaje dice por qué y dónde se decide. Tampoco una decidida «no se usa».

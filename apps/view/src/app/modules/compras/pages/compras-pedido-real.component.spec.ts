@@ -1637,6 +1637,20 @@ describe('[PQ.76] las tres listas: por producto de la página, y los KPIs con el
     for (const q of vistos) expect(q['product_ids']).toEqual(['00000000-0000-0000-0000-000000000000']);
   });
 
+  it('⛔ [PQ.171] los traspasos se piden con la MISMA selección de sucursales que el pedido', () => {
+    const tras: Array<Record<string, unknown>> = [];
+    const f = montar({ ...VACIO, rows: [] }, undefined, 'u1', { transferSuggestion: (q: Record<string, unknown>) => { tras.push(q); return of({ rows: [], total_valor: 0 }); } });
+    const c = f.componentInstance;
+    // Control: sin selección, la red entera (y el rótulo lo dice).
+    expect(tras[0]['warehouse_ids']).toBeUndefined();
+    expect(c.pedidoKpi().find((x) => x.label === 'A traspasar')?.sub).toContain('en toda la red');
+    // El caso del reporte: el comprador eligió sus sucursales; antes la lista seguía trayendo la red.
+    c.wbWarehouses = ['w-07', 'w-08'];
+    c.loadWorkbook();
+    expect(tras[tras.length - 1]['warehouse_ids']).toEqual(['w-07', 'w-08']);
+    expect(c.pedidoKpi().find((x) => x.label === 'A traspasar')?.sub).toContain('tus sucursales');
+  });
+
   it('⛔ «A traspasar» y «Sobrestock» son el total del servidor, no la suma de lo que viajó', () => {
     const c = montar(VACIO, undefined, 'u1', {
       transferSuggestion: () => of({ rows: [tr('p1', 1)], total_valor: 5049069 }),
