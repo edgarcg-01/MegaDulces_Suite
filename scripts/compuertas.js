@@ -90,6 +90,19 @@ const COMPUERTAS = [
   // que para la tuberia. Una compuerta que pasa sobre un archivo que no inspecciona se lee igual
   // que una que lo aprobo.
   { nombre: 'sql-backticks', script: 'check-sql-backticks.js', que: 'ningun comentario SQL lleva acentos graves (rompen el template literal)', push: true, ms: 900 },
+  // `[DEPLOY.2]` El tag de una imagen base es `base-<12 hex>` del sha256 de SUS ENTRADAS del repo.
+  // Si se toca `ops/prod/Dockerfile.pg` y nadie bumpea el tag del manifiesto, el aplicador pide una
+  // imagen que YA EXISTE: no hay error de build, el despliegue termina bien, `/api/health` contesta
+  // el commit nuevo -- y el contenedor sigue corriendo lo viejo. La falla es SILENCIOSA.
+  // ⛔ Esta compuerta existia desde antes y NO ESTABA EN NINGUNA LISTA: ni aca, ni en `.github/`.
+  // Medido el 2026-11-30: `Dockerfile.pg` se quedo 30 dias atras del mismo arreglo que ya se le
+  // habia hecho a su gemela `Dockerfile.backup` (61767704d, 2026-10-31), tiro el despliegue con
+  // `exit code 100`, y al arreglarlo el commit salio SIN el bump del tag. Las dos desincronizaciones
+  // del mismo par las encontro una persona mirando, no un automatismo. Por eso entra al push.
+  // ⭐ Y frena a QUIEN LO CAUSA, no al de al lado: el texto del hallazgo nombra `ops/prod/Dockerfile.pg`
+  // --la entrada que cambio--, no solo el yaml, asi que `clasificar()` lo cruza con los archivos de
+  // ESE push. Verificado con prueba negativa, abajo.
+  { nombre: 'base-tags', script: 'check-base-image-tags.js', que: 'el tag base-<hash> del manifiesto coincide con el hash de sus entradas (si no, prod sirve la imagen VIEJA sin error)', push: true, ms: 450 },
   // `[CSU.11]` Kepler cancela en la CABECERA (kdm1.c43='C') y deja la aplicacion viva en kdm5 con su monto:
   // 854 de 70,478 en prod (2026-10-21), $171,986.56 de cobrado falso en Cortes de octubre y 13 facturas
   // "pagadas" que no lo estaban. Se habia corregido 3 veces, consumidor por consumidor. La regla vive en
