@@ -72,6 +72,8 @@ describe('[NAV.7] apartados del sidebar de Finanzas', () => {
     expect(PAGOS_TABS.map((t) => t.route)).toEqual([
       '/finanzas/calendario-pagos',
       '/finanzas/cuentas-pago',
+      // `[PGP.214]` (2026-11-27) sumó «Contratos de cargo»: sin el contrato confirmado, el cargo del banco no entra al Calendario.
+      '/finanzas/contratos-cargo',
       '/finanzas/facturas-fuera-de-norma',
       '/finanzas/salidas-banco',
       '/finanzas/pagos-comprobantes',

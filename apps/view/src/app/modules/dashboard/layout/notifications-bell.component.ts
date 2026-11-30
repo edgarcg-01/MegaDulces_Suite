@@ -288,7 +288,6 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
   readonly rqN = signal<number | null>(null);
   readonly rqMonto = signal(0);
   private rqVisto: Set<string> | null = null;
-  private rqTimer: ReturnType<typeof setInterval> | null = null;
   readonly hasNew = computed(() => this.newSince());
 
   /**
@@ -342,10 +341,12 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
     }
     if (this.rqActivo()) {
       this.pollRequisiciones();
-      this.zone.runOutsideAngular(() => {
-        this.rqTimer = setInterval(() => this.zone.run(() => this.pollRequisiciones()), 60_000);
-      });
-      this.destroyRef.onDestroy(() => { if (this.rqTimer) clearInterval(this.rqTimer); });
+      // Era el único `setInterval` pelado que quedaba acá, justo lo que advierte el comentario de
+      // arriba: seguía pidiendo con la pestaña escondida. Medido el 2026-11-28 en una pestaña de
+      // `/almacen/ubicaciones/asignacion` abierta 49 minutos sin tocar nada: 114 llamadas a la API,
+      // y 108 no eran de esa pantalla — 49 de ellas, éstas. En sucursal, con celular y datos, eso
+      // es batería y plan que se van en una cifra que nadie está mirando.
+      encuestarVisible(60_000, () => this.pollRequisiciones(), { destroyRef: this.destroyRef, zone: this.zone });
     }
     if (this.devActivo()) {
       this.pollDevueltas();

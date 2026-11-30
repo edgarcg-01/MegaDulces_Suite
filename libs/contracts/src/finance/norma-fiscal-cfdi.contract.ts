@@ -305,3 +305,38 @@ export function textoDelFreno(frenos: readonly FrenoDelPago[], momento: MomentoD
     + (f.motivo.veredicto === 'requiere_autorizacion' ? ` (${DONDE_SE_DECIDE})` : '');
   return `No se puede ${momento} este pago — ${frenos.map(una).join(' · ')}`;
 }
+
+// ─── [PGP.226] El freno al REGISTRAR un gasto (y una compra, [PGP.227]) ─────────────────────────────
+//
+// Registrar es usar la factura para un documento: la solicitud de gasto (X-A-15) y su comprobación (X-A-10 con su
+// póliza), que la Suite ESCRIBE en Kepler. Por eso se frena antes de escribir, y no al pagar.
+
+/** Los usos que registran (el pago tiene su propio momento: `detieneElPago`). */
+export type UsoDelRegistro = Extract<UsoDelCfdi, 'gasto' | 'compra'>;
+
+/**
+ * Lo que detiene registrar:
+ * - `solo_informativa` (cancelada, emitida por nosotros, o decidida «no se usa»): siempre.
+ * - `requiere_autorizacion` (S01, régimen ≠ 612 sin decisión): hasta que Administración o Contabilidad diga «se usa».
+ *   Registrar un gasto con una factura sin efectos fiscales es justo la no deducción que el anexo NF quiere evitar.
+ * - `sin_medir` NO detiene: al registrar sólo puede venir del régimen que la factura no trae (se dice, como al pagar).
+ *   Lo que el SAT no ha verificado es aviso al registrar (D-NF5 es del pago, que todavía no sale).
+ */
+export function detieneElRegistro(n: NormaDelCfdi): MotivoNorma | null {
+  return n.motivos.find((m) => m.veredicto === 'solo_informativa' || m.veredicto === 'requiere_autorizacion') ?? null;
+}
+
+/** El freno de UNA factura al registrarla `hoy` (`YYYY-MM-DD`, México); null = se puede. */
+export function frenoDelRegistro(
+  cfdi: CfdiParaNorma, uso: UsoDelRegistro, hoy: string, autorizaciones?: readonly AutorizacionNorma[] | null,
+): MotivoNorma | null {
+  return detieneElRegistro(normaFiscalDelCfdi({ cfdi, uso, fecha_operacion: hoy, hoy, autorizaciones }));
+}
+
+/** Quien registra no decide (la llave es de Contabilidad y Dirección): el texto dice dónde se decide. */
+export const DONDE_SE_DECIDE_EL_REGISTRO = 'se decide en Finanzas › Facturas fuera de norma';
+
+/** El motivo, en llano, para el rechazo y para la fila; si espera decisión, dice dónde se toma. */
+export function textoDelFrenoDelRegistro(m: MotivoNorma): string {
+  return m.veredicto === 'requiere_autorizacion' ? `${m.texto} (${DONDE_SE_DECIDE_EL_REGISTRO})` : m.texto;
+}
