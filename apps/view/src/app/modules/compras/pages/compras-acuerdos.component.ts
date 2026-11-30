@@ -391,6 +391,9 @@ export class ComprasAcuerdosComponent implements OnInit {
   ngOnInit(): void {
     const p = this.route.snapshot.queryParamMap;
     if (p.get('de') === 'mios') this.de.set('mios');
+    // `[PQ.3.9]` La ficha de Revisión lleva a los acuerdos de su proveedor con el buscador puesto (`?q=<clave>`).
+    const q = (p.get('q') ?? '').trim();
+    if (q) this.q.set(q);
     this.pedido = p.get('acuerdo');
     this.cargar();
   }

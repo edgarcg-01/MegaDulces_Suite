@@ -81,6 +81,15 @@ describe('[PQ.3.10] Acuerdos · la pestaña', () => {
     expect(el.querySelector('app-metric-strip')).toBeNull();
   });
 
+  it('[PQ.3.9] la ficha de Revisión llega con ?q=<clave>: el buscador puesto', () => {
+    const { c, el } = montar({ query: { q: 'PRV01' } });
+    expect(c.q()).toBe('PRV01');
+    expect(filas(el)).toHaveLength(2);
+    TestBed.resetTestingModule();
+    const otro = montar({ query: { q: 'NADIE' } });
+    expect(otro.c.filtrados()).toEqual([]);
+  });
+
   it('«Mi trabajo» llega con ?de=mios: sólo los de quien mira', () => {
     const { el } = montar({ query: { de: 'mios' } });
     expect(filas(el)).toEqual(['Mandar la lista de precios 2027']);
