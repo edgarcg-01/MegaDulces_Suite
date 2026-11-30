@@ -106,6 +106,15 @@ suite('[TP.20.5] La ficha de la obligación contra Postgres real (transacción r
     expect(Number(campo('Aplicado'))).toBe(0);
   });
 
+  it('⛔ la sucursal se dice por su NOMBRE: «08» se lee como 8 Esquinas y es Morelia Abastos', async () => {
+    const r = await svc.resolve(refFactura(FOLIO), ADMIN);
+    const suc = String(r.fields.find((f) => f.label === 'Sucursal')?.value ?? '');
+    // Control negativo: el código solo (lo que se publicaba antes) ya no alcanza.
+    expect(suc).not.toBe(SUC);
+    expect(suc).toContain('CEDIS');
+    expect(suc).toContain(SUC);
+  });
+
   it('⭐ el pago aplicado aparece como RELACIÓN, con lo que aplicó a ESTA factura', async () => {
     const r = await svc.resolve(refFactura(FOLIO_PARCIAL), ADMIN);
     const pago = r.relations.find((x) => x.group === 'Pagos aplicados (Kepler)');

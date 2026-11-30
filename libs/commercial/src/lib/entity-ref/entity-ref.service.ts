@@ -216,7 +216,7 @@ export class EntityRefService {
 
     const fields: RefField[] = [
       { label: 'Fecha', value: e.receipt_date, kind: 'date', source: 'erp_goods_receipts.receipt_date' },
-      { label: 'Sucursal', value: e.sucursal, kind: 'mono' },
+      { label: 'Sucursal', value: `${branchName(e.sucursal)} (${e.sucursal})` },
       { label: 'Documento', value: `${e.doc_prefix} ${e.folio}`, kind: 'mono', source: 'kdm1 (Aplica Orden Entrada)' },
       { label: 'Proveedor', value: e.proveedor_nombre || e.proveedor_code },
       { label: 'RFC', value: e.proveedor_rfc, kind: 'mono' },
@@ -549,7 +549,7 @@ export class EntityRefService {
         { label: 'Monto', value: n(p.monto), kind: 'money' },
         { label: 'Descuento aplicado', value: n(p.descuento), kind: 'money', source: 'kdmm.c84 (pronto pago)' },
         { label: 'Concepto', value: p.concepto },
-        { label: 'Sucursal', value: p.sucursal, kind: 'mono' },
+        { label: 'Sucursal', value: `${branchName(p.sucursal)} (${p.sucursal})` },
       ],
       relations, notes,
     };
@@ -642,7 +642,7 @@ export class EntityRefService {
       { label: 'Proveedor', value: v.proveedor_nombre || v.proveedor, source: 'kdxd.c3' },
       { label: 'Código', value: v.proveedor, kind: 'mono', source: 'kdxe.c2' },
       { label: 'Documento', value: `${v.doc_tipo}-${v.doc_sub} ${v.folio}`, kind: 'mono', source: 'kdxe.c4/c5/c6' },
-      { label: 'Sucursal', value: v.sucursal, kind: 'mono' },
+      { label: 'Sucursal', value: `${branchName(v.sucursal)} (${v.sucursal})` },
       { label: 'Fecha', value: v.fecha_txt, kind: 'date', source: 'kdxe.c7' },
       { label: 'Vence', value: v.vencimiento_txt, kind: 'date', source: 'kdxe.c10' },
       { label: 'Importe', value: n(v.importe), kind: 'money', source: 'kdxe.c11' },
@@ -995,7 +995,7 @@ export class EntityRefService {
     const fields: RefField[] = [
       { label: 'Fecha', value: d.doc_date, kind: 'date', source: 'kdm1.c9' },
       { label: 'Vence', value: d.due_date, kind: 'date', source: 'kdm1.c18' },
-      { label: 'Sucursal', value: d.sucursal, kind: 'mono' },
+      { label: 'Sucursal', value: `${branchName(d.sucursal)} (${d.sucursal})` },
       { label: 'Proveedor', value: d.proveedor_nombre || d.proveedor_code },
       { label: 'RFC', value: d.proveedor_rfc, kind: 'mono' },
       { label: 'Condición de pago', value: d.condicion_pago, source: 'kdm1.c30' },
