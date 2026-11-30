@@ -9,6 +9,9 @@
 ---
 
 ## [Unreleased]
+### Fixed — Finanzas › Gastos: quien pidió un gasto aprobado como provisional ya puede subir su factura (PGP.122.18 · 2026-11-30)
+- Si la solicitud se pidió con una foto que no alcanza (por ejemplo, un vale escrito a mano) y quien firma la aprobó como provisional, «Subir comprobante» decía «ya está validada / cerrada. No hay nada que capturar» y no dejaba subir la factura. Ahora la deja subir, y el vale pasa a revisión como cualquier comprobante.
+
 ### Changed — Gastos: una factura fuera de la norma fiscal se ve pero no se usa para un gasto (PGP.226 · 2026-11-29 · en código, sin soltar)
 - «Mandar a firma» no acepta una factura con uso S01 o con régimen distinto de 612 mientras Administración o Contabilidad no decidan «se usa» en Finanzas › Facturas fuera de norma; el mensaje dice por qué y dónde se decide. Tampoco una decidida «no se usa».
 - «Generar gasto» (comprobación X-A-10) no escribe el gasto con esa factura y le dice a Contabilidad que le toca decidir; también frena una factura que el proveedor canceló después de pedir el gasto.
