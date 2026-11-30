@@ -236,6 +236,47 @@ describe('[UB.RF.11] Ubicar productos', () => {
     expect(c.enLaMano()?.cuantos).toBe(1);
   });
 
+  // ── [UB.RF.30] Llegar del mapa ya parado en la ubicación ────────────────────────────────────
+
+  /*
+   * El mapa publicaba «N productos» por rack y no había forma de ver cuáles ni de ubicar ahí:
+   * el número denunciaba y no llevaba a ningún lado. Con `?aqui=TA011` se llega YA PARADO en esa
+   * ubicación, que es el modo que esta pantalla ya tenía pero al que sólo se entraba escaneando
+   * el cartel estando enfrente.
+   */
+  it('⭐ con ?aqui=TA011 se abre ya parado en esa ubicación, sin escanear nada', async () => {
+    const { c, pausa, texto } = montar();
+    await pausa();
+    expect(c.aqui()).toBeNull(); // control: sin el parámetro no se impone ninguna
+    c.entrada.set('');
+    (c as unknown as { aquiPedido: string | null }).aquiPedido = 'TA011';
+    (c as unknown as { aplicarAquiPedido(): void }).aplicarAquiPedido();
+    await pausa();
+    expect(c.aqui()?.code).toBe('TA011');
+    expect(texto()).toContain('Aquí: TA011');
+    expect(c.enLaMano()).toEqual(expect.objectContaining({ etiqueta: 'Aquí', que: 'TA011' }));
+  });
+
+  it('⭐ NEGATIVA: un código que el almacén no tiene no se fija en silencio — ofrece crearlo', async () => {
+    const { c, pausa, texto } = montar();
+    await pausa();
+    (c as unknown as { aquiPedido: string | null }).aquiPedido = 'TZ999';
+    (c as unknown as { aplicarAquiPedido(): void }).aplicarAquiPedido();
+    await pausa();
+    expect(c.aqui()).toBeNull();
+    expect(texto()).toContain('TZ999 no existe');
+  });
+
+  it('lo pedido por la URL espera al catálogo: sin ubicaciones cargadas no se descarta, se guarda', async () => {
+    const { c } = montar();
+    const priv = c as unknown as { aquiPedido: string | null; ubicaciones: Map<string, unknown>; aplicarAquiPedido(): void };
+    priv.ubicaciones = new Map();          // todavía no llegó el catálogo
+    priv.aquiPedido = 'TA011';
+    priv.aplicarAquiPedido();
+    expect(priv.aquiPedido).toBe('TA011'); // sigue pendiente, no se perdió
+    expect(c.aqui()).toBeNull();
+  });
+
   // ── [UB.RF.23] El campo escanea: pistola, cámara y tecleado ─────────────────────────────────
 
   it('⭐ el campo es el de escaneo compartido, no un input pelado: hay cámara en cualquier teléfono', async () => {
