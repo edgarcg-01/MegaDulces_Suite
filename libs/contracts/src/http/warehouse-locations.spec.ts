@@ -8,6 +8,7 @@ import {
   resolvePresentation,
   type ProductPresentation,
   describeLocationCode,
+  esPrefijoDeUbicacion,
   formatLocationCode,
   LOCATION_CODE_RE,
   parseLocationCode,
@@ -289,5 +290,24 @@ describe('[GP.11.1] código de carreta', () => {
   it('⭐ la migración usa la MISMA expresión que el contrato (una regla, tres compuertas)', () => {
     const mig = fs.readFileSync(path.resolve(__dirname, '../../../../database/migrations-newdb/20261120112959_gp11_1_carretas_en_catalogo.js'), 'utf8');
     expect(/const CART_RE = '([^']+)'/.exec(mig)?.[1]).toBe(CART_CODE_RE.source);
+  });
+});
+
+describe('[UB.RF.31] esPrefijoDeUbicacion — lo que todavía puede volverse un código', () => {
+  it('⭐ los pasos intermedios de teclear BA053 SON prefijo: por eso no deben filtrar la lista', () => {
+    expect(['B', 'BA', 'BA0', 'BA05'].map(esPrefijoDeUbicacion)).toEqual([true, true, true, true]);
+    expect(['T', 'TA', 'TA0', 'TA01'].map(esPrefijoDeUbicacion)).toEqual([true, true, true, true]);
+  });
+
+  /* El control negativo: si dijera que sí a todo, el buscador de productos dejaría de filtrar. */
+  it('control: un SKU, un nombre, un código de barras y el código COMPLETO no son prefijo', () => {
+    expect(['05052', 'gomitas', '614143434792', 'BA053', 'TA011', 'AB1', 'C05052', ''].map(esPrefijoDeUbicacion))
+      .toEqual([false, false, false, false, false, false, false, false]);
+  });
+
+  it('la zona sólo es T o B, y el pasillo una letra: «BB» sí, «B1A» no', () => {
+    expect(esPrefijoDeUbicacion('BB')).toBe(true);
+    expect(esPrefijoDeUbicacion('B1A')).toBe(false);
+    expect(esPrefijoDeUbicacion('ba0')).toBe(true); // se normaliza a mayúsculas, como el escaneo
   });
 });

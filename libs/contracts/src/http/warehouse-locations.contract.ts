@@ -121,6 +121,25 @@ export function parseLocationCode(raw: string | null | undefined): LocationCodeP
 }
 
 /**
+ * `[UB.RF.31]` **Lo que se está tecleando todavía puede volverse un código de ubicación.** Un código
+ * tiene exactamente 5 caracteres (`BA053`), así que mientras se escribe pasa por `B`, `BA`, `BA0` y
+ * `BA05` — y ninguno de ésos es un código válido.
+ *
+ * ⛔ Por qué importa: el buscador de Asignación filtra con una pausa de 350 ms, y un lector de mano
+ * teclea tan rápido que el filtro se dispara igual con el código a medias. Medido el 2026-11-30: al
+ * escanear `TA011` quedaba `ta0` como filtro de la lista, la lista salía vacía y **las cifras del
+ * encabezado se calculaban sobre ese filtro fantasma** mientras se leían como de toda la sucursal.
+ *
+ * ⚠️ Lo que cuesta: una búsqueda de 1 a 4 caracteres que empiece con T o B seguida de letra y
+ * dígitos deja de filtrar al teclear. Sigue funcionando con Enter. Un SKU de Kepler tiene 5 dígitos
+ * y ningún nombre de producto se busca con dos caracteres, así que el precio es chico y se declara.
+ */
+export function esPrefijoDeUbicacion(texto: string | null | undefined): boolean {
+  const t = normalizeLocationCode(texto);
+  return t.length > 0 && t.length < 5 && /^[TB]([A-Z]([0-9][0-9]?)?)?$/.test(t);
+}
+
+/**
  * `[UB.RF.15]` Un rack es el código de ubicación sin el nivel: zona + pasillo + 2 dígitos (`TA01`).
  * La captura por rack lo usa para elegir el rack y para pedir lo que ya tiene asignado.
  */
@@ -580,11 +599,42 @@ export interface ProductLocationDetail {
 
 /** `[UB.RF.11]` Un lugar vivo del producto en el almacén (asignación cuya ubicación no está dada de baja). */
 export interface ProductPlace {
+  /**
+   * `[UB.RF.31]` El identificador de la ASIGNACIÓN que pone al producto ahí. Viaja con el lugar
+   * para que QUITARLO se pueda hacer desde donde se ve —el rack en el mapa— y no obligue a abrir la
+   * ficha del producto. *Edgar, 2026-11-30: «para borrar un producto o una línea también es
+   * complicado».*
+   */
+  id: string;
   papel: AssignmentRole;
   code: string;
   presentacion: 1 | 2 | 3;
   /** El rótulo de la presentación cuando se asignó (`PAQ`, `CJA`…). */
   rotulo: string | null;
+}
+
+/**
+ * `[UB.RF.33]` **Lo que Kepler SÍ tiene y la Suite no puede ubicar.** Cuando una clave no aparece en
+ * la pantalla, la pregunta siguiente siempre es la misma: ¿la escribí mal, o el sistema no la tiene?
+ * Esto la contesta sin que nadie mida la base a mano.
+ *
+ * ⛔ Medido en prod el 2026-11-30: de las ~9,687 claves que Kepler tiene por sucursal, **617 no se
+ * pueden ubicar** — 70 existen en `catalog.products` pero están **borradas**, y 547 **no están**. Los
+ * 70 borrados son promociones con la clave **reciclada**: Kepler reusó `00413` para «2 PROD MOLINA =
+ * GRATIS 1 SALA DE SOYA» y el catálogo de la Suite guarda la anterior, dada de baja. Lo reportó Edgar
+ * con ese caso: *«el producto 00413 no pasa pero sí existe en Kepler, es una promoción»*.
+ *
+ * ⚠️ Esto NO arregla el hueco —el catálogo propio sigue sin seguir las claves de Kepler, y eso es de
+ * la fase del catálogo, no de ésta—: hace que el callejón sin salida **diga por qué lo es**.
+ */
+export interface ClaveDeKepler {
+  sku: string;
+  /** `true` = Kepler tiene esa clave en esta sucursal. */
+  en_kepler: boolean;
+  /** El nombre según Kepler, que es el que la persona tiene enfrente. `null` si no está. */
+  nombre: string | null;
+  /** Por qué no se puede ubicar. `null` cuando sí se puede (o cuando ni Kepler la tiene). */
+  motivo: 'borrado_en_catalogo' | 'no_esta_en_catalogo' | null;
 }
 
 export interface ProductLocationRow {
@@ -611,10 +661,21 @@ export interface ProductLocationsList {
   universo: number;
   /** Los de la página actual, con el filtro de lugar fijo puesto. */
   total: number;
-  /** Del universo, cuántos NO tienen lugar fijo de surtido en ninguna presentación. */
+  /**
+   * `[UB.RF.32]` Del universo, cuántos **no tienen NINGÚN lugar** — ni de surtido en bodega ni de
+   * exhibición en tienda. ⛔ Antes contaba sólo los sin lugar de BODEGA, y como `surtido_fijo` tiene
+   * cero asignaciones en las 9 sucursales (medido 2026-11-30), publicaba el universo entero para
+   * siempre: Yurécuaro decía «9,072 por ubicar» con 1,067 productos ya ubicados.
+   */
   sin_ubicacion: number;
   /** `[UB.RF.11]` Del universo, cuántos tienen lugar en tienda (exhibición). */
   con_tienda: number;
+  /**
+   * `[UB.RF.32]` Del universo, cuántos tienen lugar fijo de surtido en BODEGA. Viaja aparte desde que
+   * «Por ubicar» pasó a significar «sin NINGÚN lugar»: antes la pantalla lo deducía restando, y al
+   * cambiar el criterio esa resta habría empezado a mentir sin que nada lo dijera.
+   */
+  con_bodega: number;
   /**
    * `[UB.RF.11]` Del universo, cuántos se vendieron en los últimos 30 días (sin mayoreo, como
    * `analytics.product_demand`). `null` = la sucursal no tiene venta registrada (CEDIS): la lista

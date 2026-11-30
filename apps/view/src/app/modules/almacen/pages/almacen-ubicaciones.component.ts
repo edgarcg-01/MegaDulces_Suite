@@ -143,19 +143,38 @@ interface UbicacionFila extends WarehouseBin {
           <p>Selecciona un almacén para ver cómo está acomodado — o escanea un rack arriba y te llevo solo.</p>
         </div>
       } @else {
-        <!-- Los tres números que contestan "¿cómo vamos?" sin abrir nada. -->
+        <!--
+          [UB.RF.31] Los tres numeros contaban cosas distintas con la misma pinta: dos eran conteos
+          de UBICACIONES y el tercero una CANTIDAD de mercancia sin unidad. Y el primero sumaba las
+          carretas, que no son ubicaciones. Medido el 2026-11-30: Zamora Centro publicaba «3
+          ubicaciones» (sus 3 carretas) y Padre Hidalgo «471 · 0 · 4,332».
+        -->
         <div class="ub-kpis">
           <div class="ub-kpi">
-            <span class="ub-kpi-n">{{ filas().length }}</span>
+            <span class="ub-kpi-n">{{ ubicacionesReales().length }}</span>
             <span class="ub-kpi-l">ubicaciones</span>
+            @if (fueraDelMapa() > 0) { <span class="ub-kpi-s">y {{ fueraDelMapa() }} {{ fueraDelMapa() === 1 ? 'carreta o lugar de espera' : 'carretas y lugares de espera' }}</span> }
           </div>
+          <!--
+            ADR-056: el acomodo con escaneo es lo UNICO que escribe aqui, y en casi ningun almacen
+            escribio nunca. Un 0 ahi no es «ninguna tiene mercancia», es «no hay con que saberlo» —
+            el Mapa ya lo declaraba asi y esta pantalla lo dibujaba como cero.
+          -->
           <div class="ub-kpi">
-            <span class="ub-kpi-n">{{ conMercancia() }}</span>
-            <span class="ub-kpi-l">con mercancía</span>
+            @if (conMercancia() > 0) {
+              <span class="ub-kpi-n">{{ conMercancia() }}</span>
+              <span class="ub-kpi-l">con mercancía</span>
+              <span class="ub-kpi-s">acomodada con escaneo</span>
+            } @else {
+              <span class="ub-kpi-n ub-kpi-nm">sin medir</span>
+              <span class="ub-kpi-l">con mercancía</span>
+              <span class="ub-kpi-s">el acomodo con escaneo todavía no registra nada en este almacén</span>
+            }
           </div>
           <div class="ub-kpi" [class.ub-kpi-warn]="porUbicarTotal() > 0">
             <span class="ub-kpi-n">{{ porUbicarTotal() | number }}</span>
-            <span class="ub-kpi-l">por acomodar</span>
+            <span class="ub-kpi-l">mercancía por acomodar</span>
+            <span class="ub-kpi-s">unidades de los lotes recibidos · el lote no dice si son piezas o cajas</span>
           </div>
         </div>
 
@@ -509,6 +528,10 @@ interface UbicacionFila extends WarehouseBin {
     }
     .ub-kpi-n { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
     .ub-kpi-l { font-size: var(--fs-xs); color: var(--text-muted); }
+    /* [UB.RF.31] El sub-rotulo dice QUE universo cuenta el numero: sin el, tres cifras de familias
+       distintas se leen como tres cifras de lo mismo. */
+    .ub-kpi-s { font-size: var(--fs-micro); color: var(--text-muted); line-height:1.25; }
+    .ub-kpi-nm { font-size: var(--fs-md); color: var(--text-muted); font-style:italic; }
     .ub-kpi-warn .ub-kpi-n { color: var(--bad-fg, #b91c1c); }
     .ub-layout { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 1rem; align-items: start; }
     @media (max-width: 60rem) { .ub-layout { grid-template-columns: 1fr; } }
@@ -668,6 +691,14 @@ export class AlmacenUbicacionesComponent implements OnInit {
     });
   });
 
+  /**
+   * `[UB.RF.31]` Las que SON ubicaciones de almacen. `listBins` devuelve todo `warehouse_bins`, y ahi
+   * viven tambien las carretas y los lugares de espera: contarlas como ubicaciones es lo que hacia que
+   * esta pantalla dijera 3 donde el Mapa dice 0. Un renglon sin `familia` (dato viejo) cuenta como
+   * ubicacion, que es lo que era antes de que la columna existiera.
+   */
+  readonly ubicacionesReales = computed(() => this.filas().filter((b) => !b.familia || b.familia === 'ubicacion' || b.familia === 'legado'));
+  readonly fueraDelMapa = computed(() => this.filas().length - this.ubicacionesReales().length);
   readonly conMercancia = computed(() => this.filas().filter((b) => b.unidades > 0).length);
   readonly porUbicarTotal = computed(() => this.unlocated().reduce((a, u) => a + Number(u.to_locate || 0), 0));
 

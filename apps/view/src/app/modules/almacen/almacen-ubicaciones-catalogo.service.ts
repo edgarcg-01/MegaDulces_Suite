@@ -7,6 +7,7 @@ import type {
   BulkAssignmentsResult,
   CreateAssignmentBody,
   ProductAssignment,
+  ClaveDeKepler,
   ProductLocationDetail,
   ProductLocationFilter,
   ProductLocationOrder,
@@ -127,6 +128,17 @@ export class AlmacenUbicacionesCatalogoService {
     if (orden) p = p.set('orden', orden); // [UB.RF.11] `venta`: lo más vendido primero
     if (rack) p = p.set('rack', rack); // [UB.RF.15] sólo lo que ya tiene lugar en ese rack
     return this.http.get<ProductLocationsList>(`${this.base}/products`, { params: p });
+  }
+
+  /**
+   * `[UB.RF.33]` Cuando una clave no aparece en la lista: ¿Kepler la tiene aquí, y por qué no se puede
+   * ubicar? Se pregunta SÓLO cuando la búsqueda no devolvió nada, así que no cuesta nada en el camino
+   * normal. Medido en prod el 2026-11-30: 617 claves por sucursal caen en ese hueco.
+   */
+  claveDeKepler(warehouseId: string, sku: string): Observable<ClaveDeKepler> {
+    return this.http.get<ClaveDeKepler>(`${this.base}/products/kepler/${encodeURIComponent(sku)}`, {
+      params: new HttpParams().set('warehouse_id', warehouseId),
+    });
   }
 
   productDetail(warehouseId: string, productId: string): Observable<ProductLocationDetail> {
