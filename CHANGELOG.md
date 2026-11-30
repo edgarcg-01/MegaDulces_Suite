@@ -16,6 +16,8 @@
 - «Sale en varias transferencias» funciona igual que antes.
 - En partes, el diálogo se ensancha para que la cuenta de origen de cada parte se lea entera; con el dedo, sus campos miden 44 px. En el celular, el renglón del pago parte su texto (antes cortaba el nombre) y «Imprimir cheque» ya no se encima con «Autorizar».
 - Internal: migración `20261130113333` (una columna; se aplica antes de soltar). Ruta nueva `POST allocations/:id/preparar-en-partes`. Suite `test-newdb-pgp234-partes-con-cheque.js`.
+### Fixed — Finanzas › Gastos: quien pidió un gasto aprobado como provisional ya puede subir su factura (PGP.122.18 · 2026-11-30)
+- Si la solicitud se pidió con una foto que no alcanza (por ejemplo, un vale escrito a mano) y quien firma la aprobó como provisional, «Subir comprobante» decía «ya está validada / cerrada. No hay nada que capturar» y no dejaba subir la factura. Ahora la deja subir, y el vale pasa a revisión como cualquier comprobante.
 ### Added — Compras › Proveedores › Revisión: a qué proveedor le debemos la revisión de negocio de este trimestre, y con qué números llegamos (PQ.3.9 C0–C3 · 2026-11-29 · en código, sin soltar)
 - Nueva pestaña «Revisión» en Compras › Proveedores (`/compras/revision`, entre Citas y Acuerdos). Arriba dice cuántas revisiones faltan del trimestre y cuándo cierra.
 - Cinco cifras filtran la lista: por programar, pasó sin minuta, agendadas, hechas y sin revisión periódica. La lista pone primero lo que falta y, dentro, lo que más pesa en la compra.
