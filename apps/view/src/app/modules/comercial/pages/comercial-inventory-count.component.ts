@@ -627,7 +627,21 @@ interface FeedEntry {
       confusión: se ve JUSTO mientras tecleás o no sirve.
       Fondo opaco y no translúcido: si no, el contenido se lee por debajo al desplazar.
     */
-    .ic-barra { position: sticky; top: 0; z-index: 5; margin-bottom: .75rem; padding: .4rem .45rem .5rem; border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--action, #f05a28) 10%, var(--surface-page, #FAFAF9)); }
+    /*
+      ⛔⛔ [ICR.M35] ESTA BARRA ERA CASI BLANCA EN MODO OSCURO, y es la barra que lleva el
+      nombre del producto, el campo de cantidad y el boton Registrar -- o sea, el trabajo.
+
+      La causa no era el color: era un TOKEN FANTASMA. Pedia --surface-page, que NO EXISTE en
+      tokens.css (medido: 1 solo uso en todo el repo, y cero definiciones), asi que siempre
+      ganaba el respaldo #FAFAF9. Mezclado con el naranja daba #f9eae4 en los DOS temas, y
+      encima iba texto --text-main, que en oscuro vale #FAFAFA.
+      Medido: texto a 1.12:1 y el atenuado a 2.19:1, contra un piso de 4.5. Invisible.
+
+      Va --card-bg, que si existe y vale #18181B en oscuro: 16.97:1 en los dos modos.
+      ⭐ La leccion no es el token que elegi: es que un respaldo CLARO sobre un token que no
+      existe rompe el modo oscuro EN SILENCIO -- el CSS es valido y nada se queja.
+    */
+    .ic-barra { position: sticky; top: 0; z-index: 5; margin-bottom: .75rem; padding: .4rem .45rem .5rem; border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--action, #f05a28) 10%, var(--card-bg, #fff)); }
     /*
       ⛔ Una barra pegada TAPA lo que el navegador desplaza debajo de ella, y el desplazamiento
       lo hace solo al enfocar un campo con el teclado abierto. Medido el 2026-11-28: sin esto,
@@ -800,8 +814,17 @@ interface FeedEntry {
     .ic-scan-mask { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 0 1rem; pointer-events: none; }
     .ic-scan-frame { width: min(80%, 360px); aspect-ratio: 5 / 3; border: 3px solid rgba(255,255,255,.92); border-radius: var(--r-md, 12px); box-shadow: 0 0 0 9999px rgba(0,0,0,.45); }
     .ic-scan-hint { margin: 0; color: #fff; font-weight: 600; font-size: .95rem; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
-    :host ::ng-deep .ic-scan-cancel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); min-height: 50px; min-width: 170px; background: rgba(255,255,255,.95); color: var(--text-main, #09090B); border: none; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
-    :host ::ng-deep .ic-scan-cancel:hover { background: #fff; color: var(--text-main, #09090B); }
+    /*
+      ⛔⛔ [ICR.M35] EN MODO OSCURO ESTE BOTON ERA INVISIBLE: blanco sobre blanco, 1.07:1
+      contra el piso de 4.5. El fondo del boton es blanco FIJO, pero el texto usaba
+      --text-main, que en oscuro vale #FAFAFA. La persona abre la camara para escanear y
+      queda atrapada en una pantalla completa sin ver como salir -- y la camara se abre
+      justamente cuando el codigo esta roto, o sea en el peor momento.
+      El overlay es negro SIEMPRE (es video a pantalla completa), asi que sus colores no
+      siguen al tema: van fijos. Medido: 17.77:1 en los dos modos.
+    */
+    :host ::ng-deep .ic-scan-cancel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); min-height: 50px; min-width: 170px; background: rgba(255,255,255,.95); color: #09090B; border: none; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+    :host ::ng-deep .ic-scan-cancel:hover { background: #fff; color: #09090B; }
 
     /* Producto reconocido — feedback semántico tokenizado (dark-safe). */
     .ic-prod { display: flex; align-items: center; gap: .6rem; padding: .7rem .85rem; border-radius: var(--r-md, 12px); margin-top: .5rem; }
