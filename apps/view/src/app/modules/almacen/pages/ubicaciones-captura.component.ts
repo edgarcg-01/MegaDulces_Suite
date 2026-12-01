@@ -286,12 +286,18 @@ export class UbicacionesCapturaComponent {
   ];
 
   readonly modo = signal<Modo>('rango');
-  readonly rango = signal<LocationRangeSpec>({ zona: 'B', pasillo_desde: 'A', pasillo_hasta: 'D', rack_desde: 1, rack_hasta: 15, nivel_desde: 1, nivel_hasta: 3 });
+  /**
+   * `[UB.RF.40]` **El rango arranca en TIENDA** (Edgar, 2026-11-30: «se arranca en tienda»).
+   * Historicamente la captura por rango creo 758 ubicaciones de tienda contra 38 de bodega, pero
+   * las dos capturas mas recientes fueron de bodega, asi que el numero solo no decidia: lo decidio
+   * quien conoce el plan de la operacion. El tipo sigue saliendo de la zona (`tipoPorDefecto`).
+   */
+  readonly rango = signal<LocationRangeSpec>({ zona: 'T', pasillo_desde: 'A', pasillo_hasta: 'D', rack_desde: 1, rack_hasta: 15, nivel_desde: 1, nivel_hasta: 3 });
   /**
    * `[UB.RF.18]` El tipo del rango SALE de la zona (`tipoPorDefecto`, la misma regla del alta por
    * escaneo): bodega = surtido, tienda = piso. Se puede cambiar; vuelve a derivarse al tocar la zona.
    */
-  readonly tipoRango = signal<LocationKind | null>(tipoPorDefecto('B'));
+  readonly tipoRango = signal<LocationKind | null>(tipoPorDefecto('T'));
   /** El del Excel es otro: ahí la zona la trae cada código, así que nada se deriva. */
   readonly tipo = signal<LocationKind | null>(null);
   readonly archivo = signal<string | null>(null);

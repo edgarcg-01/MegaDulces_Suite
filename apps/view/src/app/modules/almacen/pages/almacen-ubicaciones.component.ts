@@ -20,7 +20,7 @@ import { BinLocationService, WarehouseBin, LotLocation, UnlocatedLot, BinLookup 
 import { tipoDeUbicacion, TIPOS_UBICACION } from '../shared/tipo-ubicacion';
 import { firstValueFrom } from 'rxjs';
 import { AlmacenUbicacionesCatalogoService } from '../almacen-ubicaciones-catalogo.service';
-import { rackOfLocationCode, type ProductLocationRow } from '@megadulces/contracts';
+import { parseLocationCode, rackOfLocationCode, type ProductLocationRow } from '@megadulces/contracts';
 import { motivoHttp } from '../shared/http-motivo';
 import { validarMovimiento, Veredicto } from '../shared/mover-lote';
 // El campo de escaneo y el cartel viven en `anden/components/` porque ahí
@@ -152,34 +152,18 @@ interface UbicacionFila extends WarehouseBin {
           carretas, que no son ubicaciones. Medido el 2026-11-30: Zamora Centro publicaba «3
           ubicaciones» (sus 3 carretas) y Padre Hidalgo «471 · 0 · 4,332».
         -->
-        <div class="ub-kpis">
-          <div class="ub-kpi">
-            <span class="ub-kpi-n">{{ ubicacionesReales().length }}</span>
-            <span class="ub-kpi-l">ubicaciones</span>
-            @if (fueraDelMapa() > 0) { <span class="ub-kpi-s">y {{ fueraDelMapa() }} {{ fueraDelMapa() === 1 ? 'carreta o lugar de espera' : 'carretas y lugares de espera' }}</span> }
-          </div>
-          <!--
-            ADR-056: el acomodo con escaneo es lo UNICO que escribe aqui, y en casi ningun almacen
-            escribio nunca. Un 0 ahi no es «ninguna tiene mercancia», es «no hay con que saberlo» —
-            el Mapa ya lo declaraba asi y esta pantalla lo dibujaba como cero.
-          -->
-          <div class="ub-kpi">
-            @if (conMercancia() > 0) {
-              <span class="ub-kpi-n">{{ conMercancia() }}</span>
-              <span class="ub-kpi-l">con mercancía</span>
-              <span class="ub-kpi-s">acomodada con escaneo</span>
-            } @else {
-              <span class="ub-kpi-n ub-kpi-nm">sin medir</span>
-              <span class="ub-kpi-l">con mercancía</span>
-              <span class="ub-kpi-s">el acomodo con escaneo todavía no registra nada en este almacén</span>
-            }
-          </div>
-          <div class="ub-kpi" [class.ub-kpi-warn]="porUbicarTotal() > 0">
-            <span class="ub-kpi-n">{{ porUbicarTotal() | number }}</span>
-            <span class="ub-kpi-l">mercancía por acomodar</span>
-            <span class="ub-kpi-s">unidades de los lotes recibidos · el lote no dice si son piezas o cajas</span>
-          </div>
-        </div>
+        <!--
+          [UB.RF.39] UNA linea, no tres cifras de familias distintas. Antes la tira comparaba dos
+          conteos de UBICACIONES con una CANTIDAD de mercancia sin unidad, y la del medio decia
+          «sin medir» ocupando un tercio del ancho. Lo que esta pantalla contesta es «que hay en cada
+          lugar»: eso va primero y lo demas se dice en palabras, cuando aplica.
+        -->
+        <p class="ub-resumen">
+          <b>{{ conProducto().length | number }}</b> de {{ ubicacionesReales().length | number }} ubicaciones tienen producto.
+          @if (fueraDelMapa() > 0) { <span class="ub-sub">Y {{ fueraDelMapa() }} {{ fueraDelMapa() === 1 ? 'carreta o lugar de espera' : 'carretas y lugares de espera' }}, fuera del mapa.</span> }
+          @if (porUbicarTotal() > 0) { <span class="ub-sub">Hay {{ porUbicarTotal() | number }} unidades recibidas por acomodar — abajo.</span> }
+          @if (conMercancia() === 0) { <span class="ub-sub">El acomodo con escaneo todavía no registra mercancía en este almacén: lo que se ve son los lugares, no las existencias.</span> }
+        </p>
 
         <div class="ub-layout">
           <!-- ── MAESTRO: las ubicaciones ───────────────────────────────── -->
@@ -196,19 +180,29 @@ interface UbicacionFila extends WarehouseBin {
             <input pInputText class="ub-buscar" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)"
               placeholder="Buscar por código o nombre (R-12, Tarima 3…)" />
 
-            <div class="ub-chips" role="group" aria-label="Filtrar por tipo">
-              <button type="button" class="ub-chip" [class.ub-chip-on]="tipoFiltro() === ''"
-                (click)="tipoFiltro.set('')">Todas</button>
-              <!-- [UB.RF.38] El trabajo primero; ver las vacias es una eleccion, no el estado inicial. -->
-              @if (conteoPorCodigo().size) {
+            <!--
+              [UB.RF.39] DOS ejes, dos grupos. Antes «Todas» (que filtra por TIPO) y «Con producto»
+              (que filtra por CONTENIDO) vivian en el mismo renglon y los dos se pintaban encendidos a
+              la vez: se leia como dos filtros peleados. Son preguntas distintas y ahora se ven asi.
+            -->
+            @if (conteoPorCodigo().size) {
+              <div class="ub-chips" role="group" aria-label="Qué ubicaciones ver">
                 <button type="button" class="ub-chip" [class.ub-chip-on]="soloConProducto()" [attr.aria-pressed]="soloConProducto()"
-                  (click)="soloConProducto.set(!soloConProducto())">Con producto ({{ conProducto().length }})</button>
-              }
-              @for (t of tipos; track t.key) {
-                <button type="button" class="ub-chip" [class.ub-chip-on]="tipoFiltro() === t.key"
-                  (click)="tipoFiltro.set(t.key)">{{ t.label }}</button>
-              }
-            </div>
+                  (click)="soloConProducto.set(true)">Con producto ({{ conProducto().length }})</button>
+                <button type="button" class="ub-chip" [class.ub-chip-on]="!soloConProducto()" [attr.aria-pressed]="!soloConProducto()"
+                  (click)="soloConProducto.set(false)">Todas ({{ ubicacionesReales().length }})</button>
+              </div>
+            }
+            @if (hayTipoViejo()) {
+              <div class="ub-chips" role="group" aria-label="Filtrar por tipo">
+                <button type="button" class="ub-chip" [class.ub-chip-on]="tipoFiltro() === ''"
+                  (click)="tipoFiltro.set('')">Todos los tipos</button>
+                @for (t of tipos; track t.key) {
+                  <button type="button" class="ub-chip" [class.ub-chip-on]="tipoFiltro() === t.key"
+                    (click)="tipoFiltro.set(t.key)">{{ t.label }}</button>
+                }
+              </div>
+            }
 
             <app-load-state [loading]="loading()" [error]="error()" [isEmpty]="!filasVisibles().length"
               emptyIcon="pi-map-marker"
@@ -223,7 +217,7 @@ interface UbicacionFila extends WarehouseBin {
                     <button type="button" class="ub-row" [class.ub-row-on]="seleccionada()?.id === b.id"
                       (click)="abrir(b)">
                       <span class="ub-row-code">{{ b.code }}</span>
-                      <span class="ub-row-lbl">{{ b.label || b.tipoLabel }}</span>
+                      <span class="ub-row-lbl">{{ etiquetaDe(b) }}</span>
                       <!--
                         [UB.RF.38] El renglon dice CUANTOS PRODUCTOS tienen su lugar ahi, que es el dato
                         que el sistema si tiene. Las unidades fisicas se declaran aparte: el acomodo por
@@ -570,6 +564,8 @@ interface UbicacionFila extends WarehouseBin {
        distintas se leen como tres cifras de lo mismo. */
     .ub-kpi-s { font-size: var(--fs-micro); color: var(--text-muted); line-height:1.25; }
     /* [UB.RF.38] Lo que hay adentro: se agrupa con espacio y un filete, sin caja nueva. */
+    /* [UB.RF.39] El resumen en UNA línea: lo que la pantalla contesta, antes de la lista. */
+    .ub-resumen { margin:.25rem 0 .75rem; font-size:var(--fs-sm); color:var(--text-main); display:flex; flex-wrap:wrap; gap:.15rem .6rem; }
     .ub-dentro { list-style:none; margin:.5rem 0 0; padding:.5rem 0 0; border-top:1px solid var(--border-color);
       display:flex; flex-direction:column; gap:.15rem; }
     .ub-dentro-i { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.25rem .75rem;
@@ -733,6 +729,26 @@ export class AlmacenUbicacionesComponent implements OnInit {
       return { ...b, unidades: Number(b.units || 0), tipo: t.key, tipoLabel: t.label };
     }),
   );
+
+  /**
+   * `[UB.RF.39]` Qué ES esta ubicación, dicho con lo que su código ya dice. `tipoDeUbicacion` deriva
+   * «Rack / Tarima / Otra» del vocabulario VIEJO (`R-12`, `T-3`), y con el formato `BA053` **todo cae en
+   * «Otra»**: medido en la pantalla viva el 2026-11-30, las 253 ubicaciones de Yurécuaro decían «Otra»,
+   * una palabra que no informa nada y que se repetía 253 veces. Con un código del formato nuevo se dice
+   * su zona y su nivel, que es lo que el código afirma; con uno viejo, lo de siempre.
+   */
+  etiquetaDe(b: UbicacionFila): string {
+    const p = parseLocationCode(b.code);
+    if (p.ok) return `${p.parts.zona === 'B' ? 'Bodega' : 'Tienda'} · pasillo ${p.parts.pasillo} · nivel ${p.parts.nivel}`;
+    return b.label || b.tipoLabel;
+  }
+
+  /**
+   * `[UB.RF.39]` ¿Sirve de algo filtrar por «Rack / Tarima / Otra»? Sólo si alguna ubicación usa ese
+   * vocabulario. Donde todas son del formato `BA053`, los tres botones filtran por una palabra que
+   * ninguna lleva de verdad: ocupan lugar y no deciden nada.
+   */
+  readonly hayTipoViejo = computed(() => this.ubicacionesReales().some((b) => !parseLocationCode(b.code).ok));
 
   /**
    * `[UB.RF.38]` Abre por **las que tienen producto, la mas cargada primero**: eso es el trabajo. Antes
