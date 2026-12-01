@@ -1,8 +1,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
-import type { FichaRevision, FilaRevision, ListaRevision } from '@megadulces/contracts';
+import { of, Subject, throwError, type Observable } from 'rxjs';
+import type { FichaDeVenta, FichaRevision, FilaRevision, ListaRevision, VentaDeLaRevision } from '@megadulces/contracts';
 import { ComprasRevisionComponent } from './compras-revision.component';
 import { RevisionProveedoresService } from '../revision-proveedores.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -52,10 +52,35 @@ const ficha = (o: Partial<FichaRevision> = {}): FichaRevision => ({
   ...o,
 });
 
-function montar(o: { llaves?: string[]; error?: boolean; peso?: boolean; query?: Record<string, string>; ficha?: FichaRevision } = {}) {
+/** [PQ.3.30] El lado venta, medido: cinco categorías (las tres primeras juntan más del 80 %), dos pisos y las rutas juntas. */
+const DECLARADOS = { canales: { measured: false as const, note: 'El canal sin la re-factura … (PQ.3.31).' }, clientes: { measured: false as const, note: 'El cliente sólo está … (PQ.3.31).' } };
+const ventaMedida = (o: Partial<VentaDeLaRevision> = {}): FichaDeVenta => ({
+  supplier_code: 'PRV01', ...DECLARADOS,
+  venta: {
+    measured: true, base: 'sin_impuestos', al: '2026-11-29', venta: 1000000, margen: 150000, margen_pct: 15, costeada_pct: 100, fuera_ud12: 40000,
+    ventana: { tipo: 'en_curso', desde: '2026-10-01', hasta: '2026-11-29', etiqueta: 'oct–dic 2026, a la fecha', kepler_desde: '2026-09-30',
+      motivo: 'El trimestre jul–sep 2026 no está completo en Kepler: la última sucursal empezó a vender ahí el 30 sep 2026.' },
+    categorias: [
+      { tipo: 'DULCES', grupo: 'MAZAPAN', venta: 500000, margen_pct: 12.5, share_pct: 99.2, venta_categoria: 504000 },
+      { tipo: 'DULCES', grupo: 'GOMITAS', venta: 250000, margen_pct: 20, share_pct: 30, venta_categoria: 833333 },
+      { tipo: 'BOTANAS', grupo: 'PAPAS', venta: 150000, margen_pct: null, share_pct: null, venta_categoria: null },
+      { tipo: 'DULCES', grupo: 'PALETAS', venta: 70000, margen_pct: 10, share_pct: 5, venta_categoria: 1400000 },
+      { tipo: null, grupo: null, venta: 30000, margen_pct: 9, share_pct: null, venta_categoria: null },
+    ],
+    pisos: [
+      { codigo: '08', nombre: 'Morelia Abastos', rutas: null, venta: 700000, pct: 70 },
+      { codigo: 'RUTAS', nombre: 'Rutas de reparto', rutas: 6, venta: 300000, pct: 30 },
+    ],
+    note: 'Venta neta sin impuestos de los productos de su línea en el catálogo.',
+    ...o,
+  },
+});
+
+function montar(o: { llaves?: string[]; error?: boolean; peso?: boolean; query?: Record<string, string>; ficha?: FichaRevision; venta?: (c: string) => Observable<FichaDeVenta> } = {}) {
   const api = {
     lista: vi.fn(() => (o.error ? throwError(() => ({ status: 500 })) : of(lista({ peso: o.peso })))),
     ficha: vi.fn(() => of(o.ficha ?? ficha())),
+    venta: vi.fn((c: string) => (o.venta ? o.venta(c) : of(ventaMedida()))),
     fijar: vi.fn(() => of({ supplier_code: 'PRV01', fijada: 'semester', nota: null })),
   };
   const llaves = o.llaves ?? [Permission.COMPRAS_CITAS_AGENDAR, Permission.COMPRAS_CALENDARIO_CICLO];
@@ -204,5 +229,83 @@ describe('[PQ.3.9] Revisión · la pestaña', () => {
     c.fNota = 'algo';
     c.guardarPeriodicidad();
     expect(api.fijar).toHaveBeenLastCalledWith('PRV01', { period: null, note: null });
+  });
+});
+
+describe('[PQ.3.30] Revisión · el lado venta de la ficha', () => {
+  const abrirPrimero = (m: ReturnType<typeof montar>) => { m.c.abrir(m.c.lista()!.proveedores[0]); m.f.detectChanges(); };
+  const seccion = () => document.body.querySelector('section[aria-labelledby="rv-venta-titulo"]');
+
+  it('llega APARTE con la base de impuestos, el periodo y su porqué, lo que quedó fuera y canal/clientes declarados', () => {
+    const m = montar();
+    abrirPrimero(m);
+    expect(m.api.venta).toHaveBeenCalledWith('PRV01');
+    const t = texto(seccion());
+    expect(t).toContain('Venta de su línea sin impuestos');
+    expect(t).toContain('$1,000,000');
+    expect(t).toContain('Oct–dic 2026, a la fecha: del 1 oct 2026 al 29 nov 2026.');
+    expect(t).toContain('jul–sep 2026 no está completo en Kepler');
+    expect(t).toContain('Quedaron fuera $40,000 sin impuestos del contado no fiscal (U-D-12).');
+    expect(t).toContain('Canales: no se mide todavía.');
+    expect(t).toContain('Principales clientes: no se mide todavía.');
+    expect(t).toContain('PQ.3.31');
+  });
+
+  it('las categorías: de entrada las que juntan el 80 % (aquí 3), el resto a un clic; sin dato y sin categoría, en palabras', () => {
+    const m = montar();
+    abrirPrimero(m);
+    const tabla = () => seccion()!.querySelector('table[aria-label^="Venta de su línea por categoría"]')!;
+    const renglones = () => [...tabla().querySelectorAll('tbody tr')].map((r) => texto(r).trim());
+    expect(renglones()).toHaveLength(3);
+    expect(renglones()[0]).toContain('DULCES › MAZAPAN');
+    expect(renglones()[2]).toContain('BOTANAS › PAPAS');
+    expect(renglones()[2]).toContain('sin dato');
+    expect(renglones().join()).not.toContain('null');
+    const mas = [...seccion()!.querySelectorAll('button')].find((b) => texto(b).includes('categorías restantes'))!;
+    expect(texto(mas).trim()).toBe('Ver las 2 categorías restantes');
+    mas.click();
+    m.f.detectChanges();
+    expect(renglones()).toHaveLength(5);
+    expect(renglones()[4]).toContain('Sin categoría en Kepler');
+    expect([...seccion()!.querySelectorAll('button')].some((b) => texto(b).includes('categorías restantes'))).toBe(false);
+  });
+
+  it('dónde se vende: la sucursal y las rutas juntas con cuántas son; el % con su espacio que no se parte', () => {
+    const m = montar();
+    abrirPrimero(m);
+    const pisos = [...seccion()!.querySelectorAll('table[aria-label^="Dónde se vende"] tbody tr')].map((r) => texto(r).trim());
+    expect(pisos[0]).toContain('Morelia Abastos');
+    expect(pisos[1]).toContain('Rutas de reparto (6)');
+    expect(seccion()!.textContent).toContain('70 %');
+  });
+
+  it('la venta declarada (sin ventana o fuente caída) dice por qué y no dibuja un cero', () => {
+    const m = montar({ venta: () => of({ supplier_code: 'PRV01', ...DECLARADOS, venta: { measured: false, note: 'No se pudo leer la venta de este proveedor: la consulta falló.' } }) });
+    abrirPrimero(m);
+    const t = texto(seccion());
+    expect(t).toContain('No se pudo leer la venta de este proveedor');
+    expect(t).not.toContain('$0');
+    expect(seccion()!.querySelector('table')).toBeNull();
+  });
+
+  it('si la venta falla, el resto de la ficha se ve igual (la compra no la espera)', () => {
+    const m = montar({ venta: () => throwError(() => ({ status: 500 })) });
+    abrirPrimero(m);
+    expect(m.c.errorVenta()).toBeTruthy();
+    expect(texto(document.body)).toContain('Compra de 12 meses');
+    expect(m.c.ficha()).not.toBeNull();
+  });
+
+  it('la respuesta de un proveedor que ya se cerró no se pinta en la ficha del siguiente', () => {
+    const pendientes = new Map<string, Subject<FichaDeVenta>>();
+    const m = montar({ venta: (c) => { const s = new Subject<FichaDeVenta>(); pendientes.set(c, s); return s; } });
+    m.c.abrir(m.c.lista()!.proveedores[0]);
+    m.c.abrir(m.c.lista()!.proveedores[1]);
+    pendientes.get('PRV01')!.next(ventaMedida());
+    expect(m.c.venta()).toBeNull();
+    expect(m.c.cargandoVenta()).toBe(true);
+    pendientes.get('PRV02')!.next({ ...ventaMedida(), supplier_code: 'PRV02' });
+    expect(m.c.venta()?.supplier_code).toBe('PRV02');
+    expect(m.c.cargandoVenta()).toBe(false);
   });
 });

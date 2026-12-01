@@ -2,10 +2,13 @@ import type { Knex } from 'knex';
 import {
   ESTADOS_ACUERDO_CERRADOS, LIMITES_ACUERDOS,
   type AcuerdoGuardado, type AcuerdoVista, type AcuerdosDeReunion, type CapturarAcuerdoDto, type EstadoAcuerdo, type EstadoReunion,
-  type ListaAcuerdos,
+  type ListaAcuerdos, type PlanDeTrabajo, type PlanesDeTrabajo,
 } from '@megadulces/contracts';
 import { isPlatformAdminRole, permisoEfectivoSql } from '@megadulces/platform-core';
 import { LLAVE_AGENDAR, relojMx, type Quien } from '../supplier-meetings/supplier-meetings.repo';
+import type { ReunionDeRevision } from '../supplier-reviews/supplier-reviews.domain';
+import { breve, universoConPeso } from '../supplier-reviews/supplier-reviews.repo';
+import { aniosDelPlan, avanceDelPlan, ordenarPlanes, situacionDelPlan, validarAnio } from './supplier-agreements.plan.domain';
 import {
   acciones, AcuerdosError, estadoTras, exigir, ordenar, porQueNoRecibe, situacion, validarAcuerdo, validarNota,
   type ReunionDelAcuerdo,
@@ -75,6 +78,84 @@ async function leerAcuerdos(
 }
 
 const EN = (estados: readonly EstadoAcuerdo[]) => `a.status IN (${estados.map((e) => `'${e}'`).join(', ')})`;
+
+/**
+ * `[PQ.3.11]` `GET /compras/proveedores/acuerdos/plan?anio=AAAA` — el plan de trabajo del año (anexo C §10.23).
+ *  - El plan de un año son las reuniones `work_plan` de Citas con ese `work_plan_year` (la cancelada no hace plan).
+ *  - Su avance: SÓLO los acuerdos de esas reuniones (DC54).
+ *  - A quién se le debe: al 80 % de la compra, con el MISMO cálculo de la Revisión (`universoConPeso`, DC53). Si la
+ *    compra no se pudo medir, nadie «falta» y se dice; los que ya tienen plan se ven igual.
+ */
+export async function leerPlanes(trx: Knex.Transaction, tenant: string, anioPedido: unknown): Promise<PlanesDeTrabajo> {
+  const { hoy, ahora } = await relojMx(trx);
+  const anio = validarAnio(anioPedido, hoy);
+  const u = await universoConPeso(trx, tenant, hoy);
+
+  const reuniones = (await trx.raw(`
+    SELECT id::text AS id, supplier_code, status, ${ISO('starts_at')} AS starts_at, ${ISO('ends_at')} AS ends_at
+      FROM ${MEETINGS} WHERE tenant_id = ? AND kind = 'work_plan' AND work_plan_year = ?
+     ORDER BY starts_at DESC`, [tenant, anio])).rows as (ReunionDeRevision & { supplier_code: string })[];
+  const conPlan = ((await trx.raw(`
+    SELECT DISTINCT work_plan_year AS y FROM ${MEETINGS}
+     WHERE tenant_id = ? AND kind = 'work_plan' AND status <> 'cancelled' AND work_plan_year IS NOT NULL`, [tenant])).rows as { y: number }[])
+    .map((r) => Number(r.y));
+
+  const porProveedor = new Map<string, (ReunionDeRevision & { supplier_code: string })[]>();
+  for (const r of reuniones) porProveedor.set(r.supplier_code, [...(porProveedor.get(r.supplier_code) ?? []), r]);
+  const ids = reuniones.map((r) => r.id);
+  // Los acuerdos de las reuniones del plan (DC54): lo abierto primero, lo más atrasado arriba.
+  const acuerdos = ids.length
+    ? await leerAcuerdos(trx, tenant, hoy, `a.meeting_id = ANY(?::uuid[])`, [ids],
+      `(a.status IN ('pending', 'in_progress')) DESC, a.due_date, a.created_at`)
+    : [];
+  const deCodigo = new Map<string, AcuerdoVista[]>();
+  for (const a of acuerdos) deCodigo.set(a.supplier_code, [...(deCodigo.get(a.supplier_code) ?? []), a]);
+
+  // Los nombres de quien tiene plan pero no está en el universo (la ficha viva primero, como Citas).
+  const fuera = [...porProveedor.keys()].filter((c) => !u.nombres.has(c));
+  const nombresFuera = new Map(fuera.length ? ((await trx.raw(`
+    SELECT DISTINCT ON (x.code) x.code, x.name FROM catalog.suppliers x
+     WHERE x.tenant_id = :t AND x.code = ANY(:codes::text[])
+     ORDER BY x.code, (x.deleted_at IS NULL) DESC, x.updated_at DESC`, { t: tenant, codes: fuera })).rows as { code: string; name: string }[])
+    .map((r) => [r.code, r.name]) : []);
+
+  const codigos = new Set<string>([...(u.pesan ?? []), ...porProveedor.keys()]);
+  const planes: PlanDeTrabajo[] = [];
+  for (const code of codigos) {
+    const suyas = (porProveedor.get(code) ?? []).filter((r) => r.status !== 'cancelled');
+    const debe = u.pesan ? u.pesan.has(code) : false;
+    const { situacion } = situacionDelPlan(suyas, ahora);
+    // Quien no se debe y no tiene plan vivo (sólo canceladas) no entra a la lista.
+    if (!debe && situacion === 'sin_plan') continue;
+    const suyos = deCodigo.get(code) ?? [];
+    const { avance, por_area } = avanceDelPlan(suyos, hoy);
+    planes.push({
+      supplier_code: code,
+      supplier_name: u.nombres.get(code) ?? nombresFuera.get(code) ?? null,
+      compra_pct: u.pct(code),
+      debe_plan: debe,
+      situacion,
+      reuniones: suyas.map((r) => breve(r, ahora)),
+      avance, por_area, acuerdos: suyos,
+    });
+  }
+  const ordenados = ordenarPlanes(planes);
+  return {
+    hoy, anio, anios: aniosDelPlan(hoy, conPlan),
+    peso: u.peso,
+    conteos: {
+      deben: ordenados.filter((p) => p.debe_plan).length,
+      faltan: ordenados.filter((p) => p.debe_plan && p.situacion === 'sin_plan').length,
+      con_plan: ordenados.filter((p) => p.situacion !== 'sin_plan').length,
+      con_vencidos: ordenados.filter((p) => p.avance.vencidos > 0).length,
+    },
+    planes: ordenados,
+    mercadotecnia: {
+      measured: false,
+      note: 'Los acuerdos de Mercadotecnia todavía no se ligan con su acuerdo MKTN001 (segundo tramo, DC46): su avance de sell-out no se mide aquí.',
+    },
+  };
+}
 
 /**
  * `GET /compras/proveedores/acuerdos` — los abiertos (vencido, vence hoy, esta semana, al día; lo más atrasado arriba)

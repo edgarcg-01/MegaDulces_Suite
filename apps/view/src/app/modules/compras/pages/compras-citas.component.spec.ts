@@ -198,4 +198,17 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
     const sin = montar({ agendar: false, query: { agendar: 'PRV01', tipo: 'business_review' } });
     expect(sin.c.dlg()).toBe(false);
   });
+
+  it('[PQ.3.11] ?tipo=work_plan&anio= (desde el plan de trabajo) pone el plan con su año; un año que Citas no ofrece se queda con el propuesto', () => {
+    const base = montar({ query: { agendar: 'PRV01', tipo: 'work_plan' } });
+    const [y0, y1] = base.c.anios();
+    expect(base.c.fAnio).toBe(y1); // sin año, el propuesto (el siguiente)
+    TestBed.resetTestingModule();
+    const con = montar({ query: { agendar: 'PRV01', nombre: 'Dulcería de Prueba', tipo: 'work_plan', anio: String(y0) } });
+    expect(con.c.fTipo).toBe('work_plan');
+    expect(con.c.fAnio).toBe(y0);
+    TestBed.resetTestingModule();
+    const raro = montar({ query: { agendar: 'PRV01', tipo: 'work_plan', anio: '2099' } });
+    expect(raro.c.fAnio).toBe(y1);
+  });
 });

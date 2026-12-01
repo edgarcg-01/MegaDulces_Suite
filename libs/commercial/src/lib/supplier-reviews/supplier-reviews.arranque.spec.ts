@@ -39,6 +39,8 @@ describe('[PQ.3.9] cada ruta con su método, su camino y su llave (sin llaves nu
   const LEER: [string, RequestMethod, string][] = [
     ['lista', RequestMethod.GET, '/'],
     ['ficha', RequestMethod.GET, ':codigo'],
+    // [PQ.3.30] El lado venta de la ficha: las mismas llaves que la ficha (sin llaves nuevas).
+    ['venta', RequestMethod.GET, ':codigo/venta'],
   ];
 
   it.each(LEER)('%s: %s %s, con ver o agendar Citas', (h, metodo, camino) => {
@@ -58,10 +60,10 @@ describe('[PQ.3.9] cada ruta con su método, su camino y su llave (sin llaves nu
     expect(v).not.toContain(Permission.COMPRAS_CITAS_AGENDAR);
   });
 
-  it('las tres rutas, ni una más (una ruta nueva entra a esta lista con su llave)', () => {
+  it('las cuatro rutas, ni una más (una ruta nueva entra a esta lista con su llave)', () => {
     const conRuta = Object.getOwnPropertyNames(SupplierReviewsController.prototype)
       .filter((k) => k !== 'constructor' && Reflect.getMetadata(METHOD_METADATA, P[k]) !== undefined);
-    expect(conRuta.sort()).toEqual(['ficha', 'fijar', 'lista']);
+    expect(conRuta.sort()).toEqual(['ficha', 'fijar', 'lista', 'venta']);
   });
 
   it('PRUEBA NEGATIVA: un método sin decorador no lleva ninguna llave', () => {

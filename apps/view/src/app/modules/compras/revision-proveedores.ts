@@ -1,6 +1,7 @@
 import {
   ETIQUETA_PERIODO_REVISION, ETIQUETA_SITUACION_REVISION,
-  type CondicionDeLaFicha, type FilaRevision, type ListaRevision, type PeriodoRevision, type SituacionRevision,
+  type CategoriaDeVenta, type CondicionDeLaFicha, type FilaRevision, type ListaRevision, type PeriodoRevision, type PisoDeVenta,
+  type SituacionRevision, type VentaDeLaRevision,
 } from '@megadulces/contracts';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import { fechaMx } from './acuerdos-proveedores';
@@ -152,4 +153,49 @@ export function plazoEnPalabras(c: CondicionDeLaFicha): string {
   const desde = c.base_plazo === 'recepcion' ? ' desde la recepción' : c.base_plazo === 'factura' ? ' desde la factura' : '';
   const dias = c.plazo_dias === 0 ? 'De contado' : `${c.plazo_dias} días${desde}`;
   return c.estado === 'confirmado' ? dias : `${dias} (sin confirmar)`;
+}
+
+// ── `[PQ.3.30]` La ficha del lado VENTA (anexo C §10.22; DC48, DC50, DC51, DC52) ─────────────────────────────────────
+
+/** «2026-10-01» → «1 oct 2026». */
+function fechaConAnio(f: string): string {
+  return `${Number(f.slice(8, 10))} ${MESES[Number(f.slice(5, 7)) - 1] ?? f.slice(5, 7)} ${f.slice(0, 4)}`;
+}
+
+/**
+ * El periodo de la venta en palabras (DC52): cuál es, sus días, por qué no es el trimestre cerrado (si no lo es) y hasta
+ * qué día hay venta registrada. «Oct–dic 2026, a la fecha: del 1 oct 2026 al 29 nov 2026. El trimestre jul–sep 2026 no
+ * está completo en Kepler: … Con venta hasta el 29 nov 2026.»
+ */
+export function ventanaEnPalabras(v: Pick<VentaDeLaRevision, 'ventana' | 'al'>): string {
+  const w = v.ventana;
+  const etiqueta = w.etiqueta.charAt(0).toUpperCase() + w.etiqueta.slice(1);
+  const partes = [`${etiqueta}: del ${fechaConAnio(w.desde)} al ${fechaConAnio(w.hasta)}.`];
+  if (w.motivo) partes.push(w.motivo);
+  partes.push(v.al ? `Con venta hasta el ${fechaConAnio(v.al)}.` : 'Su línea no vendió en el periodo.');
+  return partes.join(' ');
+}
+
+/** La categoría de Kepler: «DULCES › GOMITAS»; sin tipo ni grupo, se dice. */
+export function categoriaEnPalabras(c: Pick<CategoriaDeVenta, 'tipo' | 'grupo'>): string {
+  if (c.tipo && c.grupo) return `${c.tipo} › ${c.grupo}`;
+  return c.tipo ?? c.grupo ?? 'Sin categoría en Kepler';
+}
+
+/** Cuántas categorías se ven de entrada: las que juntan el 80 % de su venta, al menos 3 (si hay); el resto, a un clic. */
+export function categoriasDeEntrada(cs: readonly Pick<CategoriaDeVenta, 'venta'>[]): number {
+  const total = cs.reduce((a, c) => a + Math.max(0, c.venta), 0);
+  let acum = 0;
+  let n = 0;
+  for (const c of cs) {
+    n += 1;
+    acum += Math.max(0, c.venta);
+    if (total > 0 && acum / total >= 0.8) break;
+  }
+  return Math.min(cs.length, Math.max(n, 3));
+}
+
+/** Dónde se vende: el nombre de la sucursal, o «Rutas de reparto (6)». */
+export function pisoEnPalabras(p: Pick<PisoDeVenta, 'nombre' | 'rutas'>): string {
+  return p.rutas ? `${p.nombre} (${p.rutas})` : p.nombre;
 }
