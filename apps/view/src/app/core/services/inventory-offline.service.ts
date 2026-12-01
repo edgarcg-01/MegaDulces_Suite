@@ -57,7 +57,10 @@ interface RespuestaDeCaptura {
 }
 /** `[ICR.M39]` Comparar sin acentos ni mayúsculas, igual que `unaccent(lower())` del servidor. */
 function sinAcentos(t: string): string {
-  return t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  // ⛔ El rango de marcas diacríticas se arma con `String.raw`: escrito como literal, el
+  // generador se comió las barras y quedaron los caracteres combinantes CRUDOS en el archivo
+  // —invisibles al leerlo y frágiles ante cualquier reformateo—. Mismo caso que `\p{L}` abajo.
+  return t.normalize('NFD').replace(new RegExp(String.raw`[̀-ͯ]`, 'g'), '').toLowerCase();
 }
 
 @Injectable({ providedIn: 'root' })
@@ -215,7 +218,10 @@ export class InventoryOfflineService {
     const porSku = await this.db.inventoryCatalog.get(`${countId}:sku:${texto.toUpperCase()}`);
     if (porSku) return porSku;
 
-    if (texto.length >= 3 && /p{L}/u.test(texto)) {
+    // ⛔ `/\p{L}/u` escrito con `String.raw` a propósito: el generador que creó este archivo se
+    // comió la barra invertida y quedó `/p{L}/u`, que es un error de sintaxis (TS1508) y tiró
+    // el CI. Es la trampa de los backslashes que el repo ya tiene documentada.
+    if (texto.length >= 3 && new RegExp(String.raw`\p{L}`, 'u').test(texto)) {
       const aguja = sinAcentos(texto);
       const candidatos: InventoryCatalogEntry[] = [];
       const vistos = new Set<string>();
