@@ -173,6 +173,28 @@ interface FeedEntry {
           ⚠️ El contador de pendientes cuenta la cola ENTERA (todos los folios), no la del folio
           elegido: es a propósito, porque lo que no subió de otro folio tampoco llegó.
         -->
+        <!--
+          ⭐⭐ [ICR.M41] LA LINEA QUE DICE QUE EL TRABAJO ESTA A SALVO.
+          Edgar: «el telefono se cierra o se sale y se pierde lo contado» + «hay que generar
+          un control de que uno no pierda informacion». Medido: las capturas NO se pierden
+          (viven en Dexie y sobreviven a cerrar la app), pero la pantalla solo hablaba cuando
+          algo iba MAL -- y callar es indistinguible de «se perdio». Quien cerraba el telefono
+          y volvia a entrar no tenia una sola senal de que su trabajo seguia ahi, porque el
+          feed vive en memoria y arranca vacio.
+          Esta linea lee Dexie, asi que sobrevive a recargar, a cerrar la app y a que se muera
+          la bateria. Es la cifra que deja a alguien irse tranquilo -- o quedarse.
+        -->
+        @if (resumen(); as r) {
+          @if (r.total > 0) {
+            <div class="ic-guardado" [class.ic-guardado-falta]="r.pendientes > 0" role="status">
+              @if (r.pendientes === 0) {
+                <span><i class="pi pi-check-circle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) de este folio guardadas en este equipo y <b>subidas</b>.</span>
+              } @else {
+                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo · <b>{{ r.pendientes }}</b> sin subir todavía. No se pierden: se suben solas al haber señal.</span>
+              }
+            </div>
+          }
+        }
         @if (!offline.online() || offline.pending() > 0) {
           <div class="ic-net" role="status" [class.ic-net-off]="!offline.online()">
             @if (!offline.online()) {
@@ -791,6 +813,13 @@ interface FeedEntry {
     .ic-net { display: flex; align-items: center; gap: .4rem; padding: .5rem .8rem; margin-bottom: 1rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); flex-wrap: wrap; }
     /* [ICR.M40] Reintentar la descarga: 44px, se aprieta de pie. */
     .ic-cat-reintentar { min-height: 44px; flex: none; margin-left: auto; }
+    /*
+      [ICR.M41] «Tu trabajo esta guardado». En verde cuando todo subio y en ambar cuando
+      falta: el color NUNCA va solo, los dos llevan icono y la frase lo dice en palabras.
+      Usa los tokens -soft- porque son texto, no relleno.
+    */
+    .ic-guardado { display: flex; align-items: center; gap: .4rem; padding: .45rem .8rem; margin-bottom: .6rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--ok-soft-bg, #dcfce7); color: var(--ok-soft-fg, #166534); }
+    .ic-guardado-falta { background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
     .ic-net-off { background: var(--bad-soft-bg, #fee2e2); color: var(--bad-soft-fg, #991b1b); }
     .ic-net i { font-size: 1rem; }
     /* [ICR.M5] El número de la cola, en mono tabular: se lee de reojo y no baila al cambiar. */
@@ -1086,6 +1115,7 @@ export class ComercialInventoryCountComponent {
       this.feed.update((f) => f.map((x) => (x.ts === e.ts ? { ...x, qty: 0, borrada: true } : x)));
       const res = await this.offline.flush();
       if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
       this.toast.add({ severity: 'success', summary: 'Borrado', detail: e.name || e.sku || undefined });
     } catch {
       this.toast.add({ severity: 'warn', summary: 'No se pudo borrar', detail: 'Queda en la cola y se reintenta.' });
@@ -1145,6 +1175,7 @@ export class ComercialInventoryCountComponent {
       this.offline.quitarAviso(v.scan_uuid);
       const res = await this.offline.flush();
       if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
       this.toast.add({
         severity: 'success',
         summary: `Quedó en ${v.previous_own_qty + v.cantidad}`,
@@ -1190,6 +1221,20 @@ export class ComercialInventoryCountComponent {
    * se midió — **no es cero**: un cero dibujado sin medir sería el defecto que esto previene.
    */
   readonly catalogoLocal = signal<number | null>(null);
+
+  /**
+   * `[ICR.M41]` Lo guardado en ESTE equipo para el folio elegido. `null` = todavía no se
+   * midió; nunca se dibuja un cero inventado.
+   */
+  readonly resumen = signal<{ total: number; pendientes: number; subidas: number } | null>(null);
+
+  private refrescarResumen() {
+    const id = this.selectedFolioId();
+    if (!id) { this.resumen.set(null); return; }
+    this.offline.resumenDelFolio(id)
+      .then((r) => this.resumen.set(r))
+      .catch(() => this.resumen.set(null)); // no se pudo medir → no se afirma nada
+  }
 
   resolving = signal(false);
   notFound = signal(false);
@@ -1477,6 +1522,7 @@ export class ComercialInventoryCountComponent {
     if (this.offline.pending() > 0 && this.offline.online()) {
       const res = await this.offline.flush();
       if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
       if (res.discarded) this.refreshDiscarded();
       if (res.ambiguous) this.refreshAmbiguos();
     }
@@ -1529,6 +1575,7 @@ export class ComercialInventoryCountComponent {
       .then(() => { this.refreshAmbiguos(); return this.offline.flush(); })
       .then((res) => {
         if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
         this.refreshAmbiguos();
         if (res.discarded) this.refreshDiscarded();
       })
@@ -1650,7 +1697,7 @@ export class ComercialInventoryCountComponent {
     const id = this.selectedFolioId();
     if (!id) { this.catalogoLocal.set(null); return; }
     this.offline.catalogCountFor(id)
-      .then((n) => this.catalogoLocal.set(n))
+      .then((n) => { this.catalogoLocal.set(n); this.refrescarResumen(); })
       .catch(() => this.catalogoLocal.set(null)); // no se pudo medir → no se dibuja un cero
   }
 
@@ -1702,6 +1749,7 @@ export class ComercialInventoryCountComponent {
   retrySync() {
     this.offline.flush().then((res) => {
       if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
       if (res.discarded) this.refreshDiscarded();
       if (res.ambiguous) this.refreshAmbiguos();
     });
@@ -1723,6 +1771,7 @@ export class ComercialInventoryCountComponent {
       if (this.offline.online() && this.offline.pending() > 0) {
         this.offline.flush().then((res) => {
           if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
           if (res.discarded) this.refreshDiscarded();
           if (res.ambiguous) this.refreshAmbiguos();
         });
@@ -1866,6 +1915,7 @@ export class ComercialInventoryCountComponent {
     // 4) Sincronizar best-effort; refresca el avance si subió algo.
     this.offline.flush().then((res) => {
       if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
       if (res.discarded) this.refreshDiscarded();
       if (res.ambiguous) this.refreshAmbiguos();
     });

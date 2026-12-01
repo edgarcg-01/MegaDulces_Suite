@@ -251,6 +251,28 @@ export class InventoryOfflineService {
     return this.db.inventoryCatalog.where('count_id').equals(countId).count();
   }
 
+  /**
+   * ⭐⭐ `[ICR.M41]` **Cuánto trabajo hay guardado en ESTE teléfono, y cuánto falta subir.**
+   *
+   * Edgar, contando el 2026-12-01: *«el teléfono se cierra o se sale y se pierde lo contado»*
+   * y *«hay que generar un control de que uno no pierda información»*.
+   *
+   * Medido: las capturas **no se pierden** —viven en Dexie y sobreviven a cerrar la app— pero
+   * la pantalla **sólo hablaba cuando algo iba mal**. Si todo había subido, callaba; y callar
+   * es indistinguible de «se perdió». Quien cierra el teléfono a media tarima y vuelve a
+   * entrar no tenía UNA sola señal de que su trabajo seguía ahí: el feed vive en memoria y
+   * arranca vacío.
+   *
+   * Esto lee la verdad de Dexie, así que sobrevive a recargar, a que se cierre la app y a que
+   * se muera la batería. Es la cifra que deja a alguien irse tranquilo — o quedarse.
+   */
+  async resumenDelFolio(countId: string): Promise<{ total: number; pendientes: number; subidas: number }> {
+    const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
+    const vivas = todas.filter((s) => s.estado !== 'descartado');
+    const pendientes = vivas.filter((s) => !s.sincronizado).length;
+    return { total: vivas.length, pendientes, subidas: vivas.length - pendientes };
+  }
+
   // ───── Outbox de escaneos ─────
 
   /** Encola un escaneo (se persiste antes que la red → cero pérdida). */
