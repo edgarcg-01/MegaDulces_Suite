@@ -6,7 +6,12 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PERMISSIONS_KEY, ANY_PERMISSIONS_KEY } from '../decorators/permissions.decorator';
+import {
+  PERMISSIONS_KEY,
+  ANY_PERMISSIONS_KEY,
+  SIN_GOD_MODE_KEY,
+  CUENTA_LLAVE_MAESTRA,
+} from '../decorators/permissions.decorator';
 import { PermissionsCacheService } from '../ability/permissions-cache.service';
 import { isPlatformAdminRole } from '../ability/platform-admin';
 
@@ -99,7 +104,17 @@ export class RolesGuard implements CanActivate {
     // God-mode de plataforma (admin/superadmin) pasa todo. Ya no depende de un
     // permiso de negocio (ver `ability/platform-admin.ts`). Se evalúa sobre los roles
     // FRESCOS (perfil base + complementos), no sobre el snapshot del token.
-    if (rolesFrescos.some((r) => isPlatformAdminRole(r))) {
+    // ⭐⭐ `[ICR.M27]` …salvo donde el controlador marcó `@SinGodMode()`. Edgar, 2026-12-01:
+    // «en inventarios no existe god mode, sólo para superoot». En el conteo físico el permiso
+    // no abre una pantalla: DEFINE QUÉ VE la persona, y un conteo ciego deja de ser ciego si
+    // quien cuenta puede leer el teórico. La única cuenta que conserva el atajo es `superoot`,
+    // la llave de emergencia, que nadie usa para contar.
+    const sinGodMode = this.reflector.getAllAndOverride<boolean>(
+      SIN_GOD_MODE_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    const esLlaveMaestra = String(user?.username ?? '').toLowerCase() === CUENTA_LLAVE_MAESTRA;
+    if (rolesFrescos.some((r) => isPlatformAdminRole(r)) && (!sinGodMode || esLlaveMaestra)) {
       return true;
     }
 

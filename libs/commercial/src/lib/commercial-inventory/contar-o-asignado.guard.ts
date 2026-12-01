@@ -13,6 +13,7 @@ import {
   Permission,
   PermissionsCacheService,
   isPlatformAdminRole,
+  CUENTA_LLAVE_MAESTRA,
 } from '@megadulces/platform-core';
 
 /** Los estados en que un folio todavía se cuenta. Misma lista que `myCountingFolios`. */
@@ -89,7 +90,17 @@ export class ContarOAsignadoGuard implements CanActivate {
       request.user.permissions = permissions;
       request.user.roles_frescos = roles;
     }
-    if (roles.some((r) => isPlatformAdminRole(r))) return true;
+    // ⭐⭐ `[ICR.M27]` En inventarios NO hay god-mode (Edgar, 2026-12-01), sólo `superoot`.
+    // Acá el atajo era menos dañino que en `RolesGuard` —esta puerta sólo deja CONTAR— pero se
+    // quita igual: si pasa por rol y no por asignación, el folio no sabe quién es su contador, y
+    // de esa asignación dependen el reparto de racks y la regla de que la segunda vuelta no
+    // caiga en quien hizo la primera. Un superadmin que entra por god-mode rompe el doble conteo
+    // sin que nada lo marque.
+    if (
+      String(user.username ?? '').toLowerCase() === CUENTA_LLAVE_MAESTRA &&
+      roles.some((r) => isPlatformAdminRole(r))
+    )
+      return true;
     if (permissions[Permission.COMMERCIAL_INVENTORY_CONTAR] === true) return true;
 
     // ── 2. ¿Está asignado? ────────────────────────────────────────────────────────────────

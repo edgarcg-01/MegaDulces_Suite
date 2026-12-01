@@ -6,6 +6,7 @@ import { CommercialInventoryController } from './commercial-inventory.controller
 import { InventoryCountService } from './inventory-count.service';
 import { InventoryCountController } from './inventory-count.controller';
 import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
+import { NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
 import { InventoryAbcService } from './inventory-abc.service';
 import { InventoryAbcController } from './inventory-abc.controller';
 import { InventoryVarianceService } from './inventory-variance.service';
@@ -45,7 +46,7 @@ import { ExistenciaHistoricoController } from './existencia-historico.controller
     }),
   ],
   controllers: [CommercialInventoryController, InventoryCountController, InventoryAbcController, WarehouseAislesController, InventoryTeamController, InventoryRackQueueController, BinLocationController, InventoryInvestigationController, InventoryMonitoringController, InventoryRiskController, ExistenciaController, StockSnapshotController, ExistenciaHistoricoController, InventoryVarianceController],
-  providers: [ContarOAsignadoGuard, CommercialInventoryService, InventoryCountService, InventoryAbcService, CycleCountSchedulerService, WarehouseAislesService, InventoryTeamService, InventoryRackQueueService, InventoryMonitorGateway, BinLocationService, InventoryInvestigationService, InventoryMonitoringService, InventoryRiskService, ExistenciaService, StockSnapshotService, ExistenciaHistoricoService, InventoryVarianceService, InventoryCountPlanService],
+  providers: [ContarOAsignadoGuard, NoContadorDelFolioGuard, CommercialInventoryService, InventoryCountService, InventoryAbcService, CycleCountSchedulerService, WarehouseAislesService, InventoryTeamService, InventoryRackQueueService, InventoryMonitorGateway, BinLocationService, InventoryInvestigationService, InventoryMonitoringService, InventoryRiskService, ExistenciaService, StockSnapshotService, ExistenciaHistoricoService, InventoryVarianceService, InventoryCountPlanService],
   exports: [CommercialInventoryService, InventoryCountService, InventoryAbcService, WarehouseAislesService, BinLocationService, InventoryInvestigationService, InventoryMonitoringService, InventoryRiskService, ExistenciaService, StockSnapshotService, InventoryVarianceService, InventoryCountPlanService],
 })
 export class CommercialInventoryModule {}

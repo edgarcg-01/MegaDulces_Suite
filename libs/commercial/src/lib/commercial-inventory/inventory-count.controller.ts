@@ -22,8 +22,10 @@ import {
   RequireAnyPermission,
   Permission,
   isPlatformAdminRole,
+  SinGodMode,
 } from '@megadulces/platform-core';
 import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
+import { NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
 import type { InventoryCountItemRow } from './inventory-count.service';
 
 /**
@@ -38,6 +40,7 @@ import type { InventoryCountItemRow } from './inventory-count.service';
  * sucursales y de oficinas (promotoras incluidas) que no tiene la clave — y la asignación se
  * apaga sola al cerrarse el folio. El teórico (`:id/items`) NO se movió: sigue en `SUPERVISAR`.
  */
+@SinGodMode()
 @ApiTags('commercial-inventory-counts')
 @ApiBearerAuth()
 @UseGuards(RolesGuard)
@@ -218,6 +221,7 @@ export class InventoryCountController {
    * `:id/items`, que **sigue exigiendo `SUPERVISAR` a secas** — ver el bloque de ahí abajo.
    */
   @Get(':id/progress')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequireAnyPermission(
     Permission.COMMERCIAL_INVENTORY_SUPERVISAR,
     Permission.COMMERCIAL_INVENTORY_ASIGNAR,
@@ -228,6 +232,7 @@ export class InventoryCountController {
   }
 
   @Get(':id/aisle-progress')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Avance del conteo POR PASILLO (cobertura/discrepancias) + bucket sin pasillo — PA.4' })
   aisleProgress(@Param('id') id: string) {
@@ -242,6 +247,7 @@ export class InventoryCountController {
    * abre a `ASIGNAR`, el encargado de sucursal pasa a saber el número antes que quien cuenta.
    */
   @Get(':id/items')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Items del folio con teórico + varianza (no para contadores)' })
   items(

@@ -71,9 +71,32 @@ describe('IC.27 · quien trae la clave entra como siempre', () => {
     expect(llamadas.tablas).toHaveLength(0);
   });
 
-  it('el admin de plataforma pasa aunque su mapa no traiga la clave', async () => {
+  /**
+   * ⛔⛔ `[ICR.M27]` **Esta prueba decía lo contrario hasta el 2026-12-01, y la decisión la dio
+   * vuelta.** Edgar, mirando el ensayo: *«en inventarios no existe god mode, sólo para
+   * superoot»*. Antes un `superadmin` sin la clave y sin asignación entraba igual; el precio
+   * era que el folio **no sabía quién era su contador**, y de esa asignación dependen el
+   * reparto de racks y la regla de que la segunda vuelta no caiga en quien hizo la primera.
+   * Un superadmin entrando por el atajo rompía el doble conteo sin que nada lo marcara.
+   */
+  it('⛔ el admin de plataforma YA NO pasa sin clave y sin asignación', async () => {
     const { knex } = knexFalso(undefined);
     const guard = new ContarOAsignadoGuard(knex, cacheFalso(SIN_NADA, ['superadmin']));
+    await expect(guard.canActivate(contexto(CONTADOR, { id: 'f-1' }))).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('`superoot` SÍ pasa: es la única excepción que se conserva', async () => {
+    const { knex } = knexFalso(undefined);
+    const guard = new ContarOAsignadoGuard(knex, cacheFalso(SIN_NADA, ['superadmin']));
+    const llaveMaestra = { ...CONTADOR, username: 'superoot', role_name: 'superadmin' };
+    await expect(guard.canActivate(contexto(llaveMaestra, { id: 'f-1' }))).resolves.toBe(true);
+  });
+
+  it('un superadmin que SÍ trae la clave sigue entrando (no se le quitó nada ganado)', async () => {
+    const { knex } = knexFalso(undefined);
+    const guard = new ContarOAsignadoGuard(knex, cacheFalso(CONTAR, ['superadmin']));
     await expect(guard.canActivate(contexto(CONTADOR, { id: 'f-1' }))).resolves.toBe(true);
   });
 
