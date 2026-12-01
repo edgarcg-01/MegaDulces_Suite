@@ -239,6 +239,32 @@ export class InventoryRackQueueService {
    * comportarse, no quedarse sin cola.
    */
   private async ensureQueue(trx: Knex.Transaction, folio: { id: string; warehouse_id: string }, uid: string): Promise<void> {
+    /*
+      ⭐ `[ICR.M29]` **Se siembra UNA vez por folio, no en cada petición.**
+
+      Esto corría entero en cada «dame el siguiente rack» y en cada carga del tablero del
+      supervisor: la consulta de abajo más un `INSERT … ON CONFLICT DO NOTHING` que no insertaba
+      nada. Medido contra prod (folio total de Yurécuaro, 2,033 renglones, 48 racks): **23 ms**
+      la siembra contra **3 ms** esta comprobación.
+
+      ⛔ Y lo que de verdad importa no son los 20 ms: es que ese INSERT toma candados sobre
+      `inventory_count_rack_state`, que es **la misma tabla en la que los contadores compiten**
+      con `FOR UPDATE … SKIP LOCKED`. Un supervisor con el tablero abierto refrescando le mete
+      escrituras inútiles a la tabla caliente justo mientras la gente pide racks.
+
+      La segunda vuelta no depende de esto: cada rack la crea al cerrarse su primera (ver
+      `finish`), así que una fila `free` de la vuelta 2 nunca aparece antes de tiempo.
+    */
+    const [{ sembrado }] = (
+      await trx.raw(
+        `SELECT EXISTS (
+           SELECT 1 FROM commercial.inventory_count_rack_state WHERE count_id = ?
+         ) AS sembrado`,
+        [folio.id],
+      )
+    ).rows;
+    if (sembrado) return;
+
     // ⭐⭐ `[ICR.M24]` **Sólo entran a la cola los racks que tienen algo DE ESTE FOLIO.**
     //
     // Esto sembraba todos los racks activos del almacén, mirara o no el folio lo que hay en
