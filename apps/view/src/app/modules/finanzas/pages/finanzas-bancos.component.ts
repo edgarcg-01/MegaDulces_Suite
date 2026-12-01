@@ -41,6 +41,7 @@ import { BancosAdminComponent } from './bancos/bancos-admin.component';
 import { BancosFactorajeComponent } from './bancos/bancos-factoraje.component';
 import { BancosThreeWayComponent } from './bancos/bancos-three-way.component';
 import { BancosComisionesComponent } from './bancos/bancos-comisiones.component';
+import { BancosTraspasosComponent } from './bancos/bancos-traspasos.component';
 import { BANCOS_STYLES } from './bancos/bancos.styles';
 import { FINANZAS_SHARED_STYLES } from './finanzas-shared.styles';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
@@ -97,7 +98,7 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
 @Component({
   selector: 'app-finanzas-bancos',
   standalone: true,
-  imports: [DatePipe, FormsModule, ButtonModule, MenuModule, TableModule, ToastModule, SelectModule, CheckboxModule, InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent, FreshnessPillComponent, ContextHelpComponent, BancosConcentradoComponent, BancosConciliacionComponent, BancosCuentasComponent, BancosIngresosComponent, BancosEstadoBancoComponent, BancosDescargasAvisoComponent, BancosCierreComponent, BancosMovimientosComponent, BancosAdminComponent, BancosFactorajeComponent, BancosThreeWayComponent, BancosComisionesComponent, PageTabsComponent, SidePeekComponent, DecimalPipe, ConfirmDialogModule],
+  imports: [DatePipe, FormsModule, ButtonModule, MenuModule, TableModule, ToastModule, SelectModule, CheckboxModule, InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent, FreshnessPillComponent, ContextHelpComponent, BancosConcentradoComponent, BancosConciliacionComponent, BancosCuentasComponent, BancosIngresosComponent, BancosEstadoBancoComponent, BancosDescargasAvisoComponent, BancosCierreComponent, BancosMovimientosComponent, BancosAdminComponent, BancosFactorajeComponent, BancosThreeWayComponent, BancosComisionesComponent, BancosTraspasosComponent, PageTabsComponent, SidePeekComponent, DecimalPipe, ConfirmDialogModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService, ConfirmationService],
   template: `
@@ -232,6 +233,11 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
       @if (view() === 'comisiones') {
         <bancos-comisiones [data]="comisiones()" [loading]="comLoading()" [error]="comError()" (reintentar)="cargarComisiones()"
                            [generando]="comGenerando()" [resultado]="comResultado()" (generar)="confirmarGenerarComisiones()" />
+      }
+
+      <!-- ── TRASPASOS: entre cuentas propias; la Suite los escribe solos en Kepler (CB.97). Carga sus propios datos. ── -->
+      @if (view() === 'traspasos') {
+        <bancos-traspasos [periodo]="period()" (irAEstados)="goView('estados')" />
       }
 
 
