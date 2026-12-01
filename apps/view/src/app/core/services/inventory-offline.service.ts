@@ -55,6 +55,11 @@ interface RespuestaDeCaptura {
   previous_own_qty?: number | null;
   other_captures?: { aisle_code?: string | null; counted_by_name?: string | null }[];
 }
+/** `[ICR.M39]` Comparar sin acentos ni mayúsculas, igual que `unaccent(lower())` del servidor. */
+function sinAcentos(t: string): string {
+  return t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
 @Injectable({ providedIn: 'root' })
 export class InventoryOfflineService {
   private readonly db = inject(OfflineDatabaseService);
@@ -149,12 +154,28 @@ export class InventoryOfflineService {
   async cacheFolioCatalog(countId: string, rows: Array<Omit<InventoryCatalogEntry, 'id' | 'count_id'>>): Promise<void> {
     const entries: InventoryCatalogEntry[] = [];
     for (const r of rows) {
-      if (!r.barcode) continue;
-      entries.push({ id: `${countId}:${r.barcode}`, count_id: countId, ...r });
-      const norm = normalizarCodigoDeBarras(r.barcode);
-      if (norm && norm !== r.barcode) {
-        entries.push({ id: `${countId}:${norm}`, count_id: countId, ...r });
+      /*
+        ⭐⭐ `[ICR.M39]` **Antes: `if (!r.barcode) continue` — un producto sin código NI
+        SIQUIERA ENTRABA al caché.** Edgar, contando el 2026-12-01: *«el sistema de conteo sin
+        conexión falla, no hay un caché de códigos de barras, SKUs o descripciones»*.
+
+        El caché SÍ guardaba sku y nombre en cada fila; lo que no había era (a) una entrada
+        para el producto sin código y (b) forma de BUSCAR por sku o nombre — `resolveLocal`
+        sólo miraba el código. Sin señal, entonces, un producto con la etiqueta rota era
+        invisible: ni por código, ni por SKU, ni por nombre.
+
+        Ahora cada producto entra aunque no tenga código, con una llave propia por SKU, y la
+        búsqueda de abajo recorre las tres puertas igual que el servidor.
+      */
+      const base = { count_id: countId, ...r };
+      if (r.barcode) {
+        entries.push({ id: `${countId}:${r.barcode}`, ...base });
+        const norm = normalizarCodigoDeBarras(r.barcode);
+        if (norm && norm !== r.barcode) entries.push({ id: `${countId}:${norm}`, ...base });
       }
+      // ⛔ La entrada por SKU va SIEMPRE, tenga código o no: es la unica puerta de los
+      // productos sin etiqueta, y la segunda de todos los demas.
+      if (r.sku) entries.push({ id: `${countId}:sku:${String(r.sku).toUpperCase()}`, ...base });
     }
     if (entries.length) await this.db.inventoryCatalog.bulkPut(entries);
   }
@@ -176,8 +197,42 @@ export class InventoryOfflineService {
     const exacto = await this.db.inventoryCatalog.get(`${countId}:${barcode}`);
     if (exacto) return exacto;
     const norm = normalizarCodigoDeBarras(barcode);
-    if (!norm || norm === barcode) return null;
-    return (await this.db.inventoryCatalog.get(`${countId}:${norm}`)) ?? null;
+    if (norm && norm !== barcode) {
+      const porNorm = await this.db.inventoryCatalog.get(`${countId}:${norm}`);
+      if (porNorm) return porNorm;
+    }
+
+    /*
+      ⭐⭐ `[ICR.M39]` **Las otras dos puertas, las mismas que el servidor.** Sin esto, sin
+      señal sólo servía el código de barras: con la etiqueta rota el producto no se podía
+      contar, que es exactamente el caso en que alguien teclea el SKU o el nombre.
+      El orden es el del servidor (`[ICR.M34]`): código → SKU → nombre, y el nombre sólo con
+      3 caracteres y al menos una letra, para que un código numérico no caiga acá.
+    */
+    const texto = String(barcode ?? '').trim();
+    if (!texto) return null;
+
+    const porSku = await this.db.inventoryCatalog.get(`${countId}:sku:${texto.toUpperCase()}`);
+    if (porSku) return porSku;
+
+    if (texto.length >= 3 && /p{L}/u.test(texto)) {
+      const aguja = sinAcentos(texto);
+      const candidatos: InventoryCatalogEntry[] = [];
+      const vistos = new Set<string>();
+      await this.db.inventoryCatalog
+        .where('count_id').equals(countId)
+        .each((e) => {
+          if (!e.product_name || !sinAcentos(e.product_name).includes(aguja)) return;
+          const clave = String(e.product_id ?? e.sku ?? e.barcode ?? '');
+          if (vistos.has(clave)) return;
+          vistos.add(clave);
+          candidatos.push(e);
+        });
+      // ⛔ Si casan varios NO se elige: igual que el servidor, que levanta CODIGO_AMBIGUO.
+      // Devolver uno al azar contaria la mercancia en el renglon equivocado, en silencio.
+      if (candidatos.length === 1) return candidatos[0];
+    }
+    return null;
   }
 
   /**

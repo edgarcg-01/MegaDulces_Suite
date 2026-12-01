@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+/** `[ICR.M40]` `timeout` para que la descarga del catálogo no pueda quedarse colgada. */
+import { timeout } from 'rxjs';
 
 import { DecimalPipe } from '@angular/common';
 import { Router } from '@angular/router';
@@ -186,6 +188,18 @@ interface FeedEntry {
           código. Se DICE antes de empezar, en vez de que se descubra escaneando.
           Se pinta sólo con la medición hecha (0) — nunca con catalogoLocal() en null.
         -->
+        <!--
+          [ICR.M40] En que va la descarga del catalogo. Antes no se decia nada: si la peticion
+          se colgaba, la persona miraba «cargando» para siempre sin saber si podia empezar.
+        -->
+        @if (catalogoEstado() === 'bajando') {
+          <div class="ic-net" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Descargando el catálogo para poder contar sin señal…</div>
+        } @else if (catalogoEstado() === 'fallo') {
+          <div class="ic-net ic-net-off" role="alert">
+            <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No se pudo descargar el catálogo. Con señal podés contar igual; sin señal no se van a reconocer los códigos.</span>
+            <button pButton size="small" severity="secondary" class="ic-cat-reintentar" (click)="reintentarCatalogo()"><span class="p-button-label">Reintentar</span></button>
+          </div>
+        }
         @if (!offline.online() && catalogoLocal() === 0) {
           <div class="ic-net ic-net-off" role="alert">
             <span><i class="pi pi-database"></i> Este dispositivo no tiene descargado el catálogo del folio y no hay conexión: ningún código se va a reconocer. Conéctate una vez antes de empezar.</span>
@@ -774,7 +788,9 @@ interface FeedEntry {
     @media (prefers-reduced-motion: reduce) { .ic-avance-fill { transition: none; } }
 
     /* Banner de red (offline-first): conteos a salvo en la cola; cero pérdida. */
-    .ic-net { display: flex; align-items: center; gap: .4rem; padding: .5rem .8rem; margin-bottom: 1rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
+    .ic-net { display: flex; align-items: center; gap: .4rem; padding: .5rem .8rem; margin-bottom: 1rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); flex-wrap: wrap; }
+    /* [ICR.M40] Reintentar la descarga: 44px, se aprieta de pie. */
+    .ic-cat-reintentar { min-height: 44px; flex: none; margin-left: auto; }
     .ic-net-off { background: var(--bad-soft-bg, #fee2e2); color: var(--bad-soft-fg, #991b1b); }
     .ic-net i { font-size: 1rem; }
     /* [ICR.M5] El número de la cola, en mono tabular: se lee de reojo y no baila al cambiar. */
@@ -1640,14 +1656,33 @@ export class ComercialInventoryCountComponent {
 
   /** Pre-cachea el catálogo del folio (blind-safe) al iniciar la jornada con red,
    *  para que el primer escaneo offline de un SKU del folio se reconozca sin red. */
+  /**
+   * ⭐⭐ `[ICR.M40]` **La descarga del catálogo DICE en qué va, y no se puede colgar.**
+   *
+   * Edgar, contando el 2026-12-01: *«el sistema de carga offline falla, se queda cargando»*.
+   *
+   * Esto era `best-effort` mudo: sin tope de tiempo y sin estado. Si la petición se quedaba
+   * colgada —red de sucursal, túnel a medio caer— no había ni error ni fin: la persona se
+   * quedaba mirando «cargando» para siempre, sin saber si podía empezar a contar.
+   *
+   * Ahora: **25 segundos de tope**, un estado que se puede leer, y un reintento a mano. El
+   * tope no es decoración: sin él, una petición colgada no falla nunca y el `catch` que
+   * supuestamente lo cubría no corre jamás.
+   */
+  readonly catalogoEstado = signal<'sin_red' | 'bajando' | 'listo' | 'fallo'>('listo');
+
+  reintentarCatalogo() { this.prefetchCatalog(); }
+
   private prefetchCatalog() {
     const id = this.selectedFolioId();
     // ⛔ `[ICR.M5]` Sin red no hay descarga, y eso **se mide y se dice**: quien llega a la
     // sucursal con el teléfono ya sin señal no puede reconocer ni un código, y hasta hoy se
     // enteraba escaneando. No se fuerza la descarga —no hay cómo—: se declara.
-    if (!id || !this.offline.online()) { this.refreshCatalogoLocal(); return; }
+    if (!id) { this.refreshCatalogoLocal(); return; }
+    if (!this.offline.online()) { this.catalogoEstado.set('sin_red'); this.refreshCatalogoLocal(); return; }
+    this.catalogoEstado.set('bajando');
     this.svc.inventoryCounterCatalog(id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(timeout(25_000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (rows) => this.offline.cacheFolioCatalog(id, rows.map((r) => ({
           barcode: r.barcode ?? '',
@@ -1655,8 +1690,10 @@ export class ComercialInventoryCountComponent {
           sku: r.sku ?? null,
           product_name: r.product_name ?? null,
           location: r.location ?? null,
-        }))).then(() => this.refreshCatalogoLocal()).catch(() => this.refreshCatalogoLocal()),
-        error: () => this.refreshCatalogoLocal(), // best-effort; el lazy-cache cubre lo escaneado online
+        })))
+          .then(() => { this.catalogoEstado.set('listo'); this.refreshCatalogoLocal(); })
+          .catch(() => { this.catalogoEstado.set('fallo'); this.refreshCatalogoLocal(); }),
+        error: () => { this.catalogoEstado.set('fallo'); this.refreshCatalogoLocal(); },
       });
   }
 
