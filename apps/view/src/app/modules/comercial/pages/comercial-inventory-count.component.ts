@@ -191,6 +191,23 @@ interface FeedEntry {
                 <span><i class="pi pi-check-circle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) de este folio guardadas en este equipo y <b>subidas</b>.</span>
               } @else {
                 <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo · <b>{{ r.pendientes }}</b> sin subir todavía. No se pierden: se suben solas al haber señal.</span>
+                <!--
+                  [ICR.M43] CRUCE 1 del protocolo de auditoria: toda cifra publicada se tiene
+                  que poder RECORRER. Publicaba «3 sin subir» y no habia forma de llegar a
+                  esas 3 -- la persona sabia que faltaba algo y no QUE. Con la lista puede
+                  decidir si vale la pena esperar la señal o ir a buscarla.
+                -->
+                <button pButton [text]="true" size="small" severity="secondary" class="ic-guardado-ver"
+                        (click)="verPendientes()">
+                  <span class="p-button-label">{{ pendientesVisibles().length ? 'Ocultar' : 'Ver cuáles' }}</span>
+                </button>
+                @if (pendientesVisibles().length) {
+                  <ul class="ic-discarded-list">
+                    @for (p of pendientesVisibles(); track p.scan_uuid) {
+                      <li><b>{{ p.quantity }}</b> · {{ p.barcode || p.product_id }}</li>
+                    }
+                  </ul>
+                }
               }
             </div>
           }
@@ -820,6 +837,9 @@ interface FeedEntry {
     */
     .ic-guardado { display: flex; align-items: center; gap: .4rem; padding: .45rem .8rem; margin-bottom: .6rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--ok-soft-bg, #dcfce7); color: var(--ok-soft-fg, #166534); }
     .ic-guardado-falta { background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
+    .ic-guardado { flex-wrap: wrap; }
+    .ic-guardado-ver { min-height: 44px; flex: none; }
+    .ic-guardado .ic-discarded-list { flex-basis: 100%; }
     .ic-net-off { background: var(--bad-soft-bg, #fee2e2); color: var(--bad-soft-fg, #991b1b); }
     .ic-net i { font-size: 1rem; }
     /* [ICR.M5] El número de la cola, en mono tabular: se lee de reojo y no baila al cambiar. */
@@ -937,8 +957,15 @@ interface FeedEntry {
       saber si borro el renglon que queria.
     */
     .ic-feed-accion { min-height: 44px; flex: none; }
-    .ic-feed-borrada .ic-feed-name, .ic-feed-borrada .ic-feed-qty { text-decoration: line-through; color: var(--text-faint, #A1A1AA); }
-    .ic-feed-borrada-txt { font-size: var(--fs-xs); color: var(--text-faint, #A1A1AA); font-style: italic; }
+    /*
+      ⛔ [ICR.M43] Va --text-muted y NO --text-faint: medido, el faint da 2.56:1 en claro,
+      bajo el piso de 4.5. Y atenuar esto de mas es contraproducente -- el renglon tachado es
+      LA PRUEBA de que se borro el que se queria. Si no se puede leer, la accion destructiva
+      deja de tener testigo, que es lo unico que la hacia segura. El tachado ya comunica el
+      estado; el color no tiene que hacerlo ademas.
+    */
+    .ic-feed-borrada .ic-feed-name, .ic-feed-borrada .ic-feed-qty { text-decoration: line-through; color: var(--text-muted, #52525B); }
+    .ic-feed-borrada-txt { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-style: italic; }
     .ic-feed-row:last-child { border-bottom: none; }
     .ic-feed-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .ic-feed-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-main, #09090B); }
@@ -1227,6 +1254,24 @@ export class ComercialInventoryCountComponent {
    * midió; nunca se dibuja un cero inventado.
    */
   readonly resumen = signal<{ total: number; pendientes: number; subidas: number } | null>(null);
+
+  /**
+   * `[ICR.M43]` Los pendientes, uno por uno. Sale del CRUCE 1 del protocolo de auditoría:
+   * una cifra publicada que no se puede recorrer deja a la persona sabiendo que algo falta y
+   * sin saber qué — y con eso no puede decidir si espera la señal o va a buscarla.
+   */
+  readonly pendientesVisibles = signal<{ scan_uuid: string; quantity: number; barcode: string | null; product_id: string | null }[]>([]);
+
+  verPendientes() {
+    if (this.pendientesVisibles().length) { this.pendientesVisibles.set([]); return; }
+    const id = this.selectedFolioId();
+    if (!id) return;
+    this.offline.pendingFor(id)
+      .then((ps) => this.pendientesVisibles.set(ps.map((p) => ({
+        scan_uuid: p.scan_uuid, quantity: p.quantity, barcode: p.barcode ?? null, product_id: p.product_id ?? null,
+      }))))
+      .catch(() => { /* best-effort: la cifra ya esta, la lista es el desglose */ });
+  }
 
   private refrescarResumen() {
     const id = this.selectedFolioId();
