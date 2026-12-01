@@ -1,5 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
+> **Índice navegable** — 3716 KB, 16512 líneas, 78 secciones.
 > **Índice navegable** — 3718 KB, 16508 líneas, 78 secciones.
 > **Índice navegable** — 3721 KB, 16507 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
@@ -23,6 +24,69 @@
 | 5393 | 5455 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
 | 5456 | 5528 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
 | 5529 | 5580 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 5581 | 6579 | 294 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6580 | 6593 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6594 | 6618 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 6619 | 6641 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 6642 | 6680 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 6681 | 7482 | 78 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 7483 | 7667 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 7668 | 7710 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 7711 | 7788 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 7789 | 7882 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 7883 | 8018 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8019 | 8035 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8036 | 8090 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8091 | 8158 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8159 | 8411 | 20 | Fase CH — Checadores / Control de asistencia |
+| 8412 | 8477 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 8478 | 8505 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 8506 | 8672 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 8673 | 8701 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 8702 | 9100 | 191 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9101 | 9163 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9164 | 9293 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9294 | 9356 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9357 | 9517 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 9518 | 9588 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 9589 | 9637 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 9638 | 9670 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 9671 | 10739 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 10740 | 10871 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 10872 | 10925 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 10926 | 10965 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 10966 | 11018 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11019 | 11085 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11086 | 11248 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11249 | 11532 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 11533 | 11700 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 11701 | 14131 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14132 | 14140 | 1 | Fase RR — Ventas por ruta |
+| 14141 | 14460 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 14461 | 14471 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 14472 | 14492 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 14493 | 14503 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 14504 | 14515 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 14516 | 14575 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 14576 | 15003 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15004 | 15018 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15019 | 15060 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15061 | 15228 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15229 | 15260 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15261 | 15563 | 83 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 15564 | 15636 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 15637 | 15645 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 15646 | 15766 | 105 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 15773 | 15782 | 1 | 📝 Convenciones |
+| 15783 | 15820 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 15821 | 15839 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 15840 | 15892 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 15893 | 16310 | 135 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16311 | 16341 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16342 | 16363 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 16364 | 16397 | 9 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 16398 | 16449 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 16450 | 16602 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 | 5581 | 6580 | 298 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
 | 6581 | 6594 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
 | 6595 | 6619 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
@@ -16592,6 +16656,11 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
   - **Medido (2026-11-30, [anexo PM §9.1](FASES/FASE_AB_ANEXO_PEDIDO_A_MANO_2026-11-26.md)):** la misma prueba de la promotora, con `md` de vuelta: **698 → 240 teclas a 1440×900 y 708 → 240 a 1366×768** (sin las 108 letras de la nota: 590/600 → **132**); Tab/Shift+Tab 455 → 32, y los 32 son de la mesa para llegar a «Pedir a mano»; 9–10 teclas por producto (antes 27–65); el cursor no se perdió en ningún guardado (antes 10 de 10); la tabla ya no se recorre de lado; el aviso de la confirmación se ve completo a 768; 0 mouse. Fold (750×832) y celular (390×844): ningún objetivo táctil de menos de 44 px y la confirmación completa. **No se cumple:** «≤ 150» sólo sin la nota (con ella, 240); y en Fold y celular **la tabla sí se recorre de lado** (1,066 en 716; 379 en 356) y en el celular la primera sugerencia queda bajo el borde (y = 862 en 844). Ninguna de las dos la introdujo este item; queda declarada, sin item hasta que alguien capture desde el celular. **Falta:** el merge de Edgar; al salir, AB.PM.5 (piloto) mide con gente real.
 
 - [ ] ⬜ `[AB.PM.7]` **El pedido aparte** (C2+C3, 2026-11-29). Espera **D-PM6** de Edgar: hoy todo lo que va a una sucursal sale en un solo pedido de Kepler con una sola nota; en la prueba, un renglón de prueba olvidado (83262, 43 CJA, del 27-nov) viajó dentro del pedido de la promotora. Y R1 hace que un extra sobre el sugerido lo reemplace en vez de sumarse.
+
+- [ ] 🧪 `[AB.PM.8]` **La captura con la forma de Cotizaciones** (C3, 2026-11-30; [anexo PM §10](FASES/FASE_AB_ANEXO_PEDIDO_A_MANO_2026-11-26.md)). Pedido literal de Francisco, con una captura de «Nueva cotización»: *«yo espero una interfaz más así, con su buscador, seleccione unidad y abajo una parrilla con lo que va agregado»*.
+  - **Hecho:** ① a quién, en una línea · ② el artículo: el buscador en la cabecera con las sugerencias flotando sobre la parrilla (se abren al teclear o con ↓, Esc las cierra); al elegir, la franja con la unidad de menor a mayor (`p-selectbutton`), la cantidad, la previa del alcance y de «más de lo que hay allá» (con `alcanceDelRenglon`, la misma del servidor) y «Agregar»; debajo, lo último agregado (`app-ultimo-agregado`, que pasa de Cotizaciones a `shared/components/`, ADR-056) · ③ la parrilla, lo último arriba y marcado. **Elegir ya no guarda: un guardado por producto**, con la cantidad que la persona decidió; si ya estaba en el pedido, la franja abre con SU cantidad y lo cambia conservando a quién se le pide. Enter antes de que llegue la búsqueda elige de ESA respuesta (el código exacto): antes elegía de la lista anterior. Lo que queda en la franja no se pierde: «Volver» y la confirmación lo avisan y Ctrl+Enter lo agrega primero (si no se pudo, no abre). Atajos: `30c` o Alt+1/2/3, Enter, Esc, «/», Ctrl+Enter; la línea de atajos no se pinta con el dedo (`[COT.49]`). Deuda con nombre: el número de paso no es pieza de `libs/design-tokens`.
+  - **Probado:** `autoabasto-a-mano.component.spec.ts` 49/49 (16 nuevas, 7 reescritas al flujo de la franja); vista almacén + Cotizaciones + `shared` 1,446/1,446 y `ngc` 0 errores en una copia limpia de `origin/main`; **36 mutantes en rojo** (21 de la franja y 15 de `[AB.PM.6]`; uno se retiró con su código), y el de «Enter en la parrilla guarda ya» quedaba VIVO tras el cambio: se le escribió su prueba. `check:pantalla -- autoabasto` sin fallas nuevas; `check:unidades`, `check:teclado`, `check:templates`, `check:busqueda`, `check:estilos` y `check-primeng-api` en verde; eslint sin avisos nuevos. `check:cascada` rojo heredado (estos archivos no cambian sus conteos).
+  - **Medido (2026-11-30, [anexo PM §10.1](FASES/FASE_AB_ANEXO_PEDIDO_A_MANO_2026-11-26.md)):** la prueba de la promotora, con el Enter sin esperar las sugerencias: **242 teclas a 1440×900 y a 1366×768** (las 2 de más contra `[AB.PM.6]` son del dato: hoy 9 de 10 entran sin propuesta en CJA); **1 PUT por producto** (10/10); el cursor regresa al buscador 10/10; la franja, lo último agregado y el renglón marcado a la vista 10/10; la parrilla no se mueve al teclear; sin desplazamiento lateral a 1366; aviso completo a 768; 0 mouse. Fold y celular: ningún objetivo de menos de 44 px (la medición encontró «Cambiar artículo» en 24 y se arregló); sigue declarado que la parrilla se recorre de lado ahí. **Falta:** el merge de Edgar.
 
 - [ ] ⬜ `[AB.NI.11]` **Declarar la ruta y confirmarla** (C2, 2026-11-25). La sucursal **propone** desde el renglón; Compras **confirma**; el envío acepta el renglón cuya ruta se acaba de confirmar. ⛔⛔ **La propuesta NO escribe en Kepler por sí sola**: un `X-A-30` a un proveedor equivocado es un acto hacia afuera y no se dispara con la palabra de una sola persona. **Criterio medido contra base real con el payload de la pantalla (regla 13):** tras declarar sin confirmar, el conteo de documentos del servidor es **idéntico**; con la ruta confirmada, el mismo renglón que decía «no tiene a quién pedírselo» sale, y sale **por el carril que se declaró** (`U-D-40` si matriz, `X-A-30` si proveedor). ✅ **Quién declara: RESUELTO por Edgar el 2026-11-25 — «sí, la sucursal propone y compras confirma».** Queda ratificado el default con el que se construyó `[AB.NI.10]`: el paso de confirmación es **firme** y los dos criterios de arriba son los definitivos. ⛔ Es lo que vuelve obligatorio que una ruta `proposed` **no sea enviable** — sin confirmación, la palabra de una sola persona dispararía un `X-A-30` a un proveedor equivocado, que es un acto hacia afuera. *Lo que se automatiza es el acto que ya hacen; lo que se quita es la hoja de papel que hoy lo transporta.* ⛔ **Sigue bloqueado por la migración de `[AB.NI.9]`, que no está aplicada en prod:** sin la tabla no se puede ejercer el criterio contra base real (regla 13).
 

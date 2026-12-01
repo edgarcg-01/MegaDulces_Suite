@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Changed — Almacén › Autoabasto: el pedido a mano se captura como una cotización (AB.PM.8 · 2026-11-30 · en código, sin soltar)
+- Tres pasos, como «Nueva cotización»: a quién se lo pides, el artículo y la parrilla de lo que llevas. Las sugerencias flotan sobre la parrilla en vez de empujarla.
+- Al elegir un artículo se abre su franja: la presentación de la más chica a la más grande, la cantidad, cuántos días te va a durar y si pides más de lo que hay en la sucursal que surte. «Agregar» lo manda a la parrilla, donde queda arriba y marcado, y debajo del buscador se dice lo que entró.
+- Elegir ya no guarda nada: cada producto se guarda una sola vez, con la cantidad decidida. Lo que se deja en la franja sin agregar no se pierde: «Volver» y la confirmación lo avisan.
+- Con un lector de código, el Enter que llega antes que las sugerencias elige el producto de ese código (antes podía elegir el de la búsqueda anterior).
+- Internal: `app-ultimo-agregado` pasa de Cotizaciones a `shared/components/` (lo usan dos módulos). Medido con la misma prueba de la promotora: 242 teclas, 1 guardado por producto, sin mouse.
 ### Added — Compras › Proveedores: la ficha de Revisión del lado venta y el plan de trabajo anual (PQ.3.30 · PQ.3.11 · 2026-11-30 · en código, sin soltar)
 - **Revisión › la ficha, lado venta.** Después de la compra, «Venta de su línea», sin impuestos:
   - venta y margen de los productos de su línea en el catálogo;
