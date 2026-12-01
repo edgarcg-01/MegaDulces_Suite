@@ -28,7 +28,7 @@ import {
   SinGodMode,
 } from '@megadulces/platform-core';
 import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
-import { NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
+import { ContadorPuede, NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
 import type { InventoryCountItemRow } from './inventory-count.service';
 
 /**
@@ -46,7 +46,20 @@ import type { InventoryCountItemRow } from './inventory-count.service';
 @SinGodMode()
 @ApiTags('commercial-inventory-counts')
 @ApiBearerAuth()
-@UseGuards(RolesGuard)
+/*
+  ⛔⛔ `[ICR.M52]` **El guard de la ceguera va en la CLASE; las rutas del contador se marcan.**
+
+  Antes estaba ruta por ruta: medido el 2026-12-01, de 29 rutas **11 lo tenían y 18 no** — el
+  equipo del folio, las sesiones, las interrupciones, el estado de la exportación y las cinco
+  rutas de la cola de anaqueles quedaban abiertas para alguien que estaba contando ese folio.
+  Una lista de prohibiciones escrita a mano **envejece sola**: la ruta de mañana nace abierta
+  y nadie se entera hasta que alguien ve lo que no debía.
+
+  ⭐ Ahora niega por omisión y `@ContadorPuede()` abre lo que de verdad es trabajo de contar
+  (y que no revela teórico ni varianza). Una ruta nueva nace **ciega**: para abrirla hay que
+  decirlo, que es justo cuando se sabe qué devuelve.
+*/
+@UseGuards(RolesGuard, NoContadorDelFolioGuard)
 @Controller('commercial/inventory/counts')
 export class InventoryCountController {
   constructor(private readonly service: InventoryCountService) {}
@@ -58,6 +71,7 @@ export class InventoryCountController {
     return this.service.listCounts(warehouseId);
   }
 
+  @ContadorPuede()
   @Get('mine')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Folios que el contador puede contar (asignado, o folios sin contadores asignados)' })
@@ -66,6 +80,7 @@ export class InventoryCountController {
   }
 
   @Throttle({ short: { ttl: 1000, limit: 40 }, medium: { ttl: 10_000, limit: 300 }, long: { ttl: 60_000, limit: 1500 } })
+  @ContadorPuede()
   @Get('resolve')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Resolver código de barras/SKU → identificación del producto (ciego, sin existencia)' })
@@ -145,6 +160,7 @@ export class InventoryCountController {
     contando.
   */
   @Throttle({ short: { ttl: 1000, limit: 40 }, medium: { ttl: 10_000, limit: 300 }, long: { ttl: 60_000, limit: 1500 } })
+  @ContadorPuede()
   @Post(':id/count')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Registrar conteo CIEGO (barcode o product_id)' })
@@ -152,6 +168,7 @@ export class InventoryCountController {
     return this.service.submitCount(id, body);
   }
 
+  @ContadorPuede()
   @Get(':id/count-progress')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Avance CIEGO para el contador (sin teórico ni varianza)' })
@@ -159,6 +176,7 @@ export class InventoryCountController {
     return this.service.counterProgress(id);
   }
 
+  @ContadorPuede()
   @Get(':id/catalog')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Catálogo blind-safe del folio (sku/barcode/nombre/ubic., SIN existencia) para pre-cache offline' })
@@ -166,6 +184,7 @@ export class InventoryCountController {
     return this.service.counterCatalog(id);
   }
 
+  @ContadorPuede()
   @Post(':id/session/start')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'El contador abre su jornada de conteo (modo foco)' })
@@ -173,6 +192,7 @@ export class InventoryCountController {
     return this.service.startSession(id);
   }
 
+  @ContadorPuede()
   @Post(':id/session/finish')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'El contador termina su jornada de conteo' })
@@ -188,7 +208,6 @@ export class InventoryCountController {
   }
 
   @Post(':id/advance-pass')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({
     summary:
@@ -202,6 +221,7 @@ export class InventoryCountController {
     return this.service.advancePass(id, { forzar: body?.forzar === true });
   }
 
+  @ContadorPuede()
   @Post(':id/interruption')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Registrar que el contador salió de la app (background/lock) durante el folio' })
@@ -238,7 +258,6 @@ export class InventoryCountController {
   }
 
   @Post(':id/assignments')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
   @ApiOperation({ summary: 'Reemplazar la lista de asignados de un rol (body: {role, user_ids})' })
   setAssignments(
@@ -258,7 +277,6 @@ export class InventoryCountController {
    * `:id/items`, que **sigue exigiendo `SUPERVISAR` a secas** — ver el bloque de ahí abajo.
    */
   @Get(':id/progress')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequireAnyPermission(
     Permission.COMMERCIAL_INVENTORY_SUPERVISAR,
     Permission.COMMERCIAL_INVENTORY_ASIGNAR,
@@ -269,7 +287,6 @@ export class InventoryCountController {
   }
 
   @Get(':id/aisle-progress')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Avance del conteo POR PASILLO (cobertura/discrepancias) + bucket sin pasillo — PA.4' })
   aisleProgress(@Param('id') id: string) {
@@ -284,7 +301,6 @@ export class InventoryCountController {
    * abre a `ASIGNAR`, el encargado de sucursal pasa a saber el número antes que quien cuenta.
    */
   @Get(':id/items')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Items del folio con teórico + varianza (no para contadores)' })
   items(
@@ -297,7 +313,6 @@ export class InventoryCountController {
   }
 
   @Post(':id/compute')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Calcular discrepancias y pasar a review' })
   compute(@Param('id') id: string) {
@@ -305,7 +320,6 @@ export class InventoryCountController {
   }
 
   @Post(':id/items/:itemId/resolve')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Resolver manualmente el valor final de un item' })
   resolve(
@@ -317,7 +331,6 @@ export class InventoryCountController {
   }
 
   @Get(':id/kepler-export')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
   @ApiOperation({ summary: 'Exportar el ajuste del folio reconciliado al formato Kepler (InvIn/InvOut/PhysInv). No escribe en el ERP.' })
   keplerExport(@Param('id') id: string) {
@@ -326,7 +339,6 @@ export class InventoryCountController {
 
   // ── [IC.7] El acuse: sin esto el ciclo no cierra ─────────────────────────────────────
   @Post(':id/kepler-export/ack')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
   @ApiOperation({
     summary: 'Confirmar que el archivo YA se capturó en Kepler, con quién y cuándo. '
@@ -348,7 +360,6 @@ export class InventoryCountController {
   }
 
   @Post(':id/reconcile')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
   @ApiOperation({ summary: 'Reconciliar: ajustar stock al físico + cerrar folio' })
   reconcile(@Param('id') id: string) {
@@ -370,7 +381,6 @@ export class InventoryCountController {
    * exija el poder de vaciar un almacén.
    */
   @Post(':id/cancel')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequireAnyPermission(
     Permission.COMMERCIAL_INVENTORY_RECONCILIAR,
     Permission.COMMERCIAL_INVENTORY_CANCELAR_CONTEO,

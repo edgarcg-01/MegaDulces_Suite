@@ -86,8 +86,24 @@ export class InventoryOfflineService {
   private readonly http = inject(HttpClient);
   private readonly apiUrl = environment.apiUrl;
 
-  /** Pendientes sin sincronizar (para el banner del contador). */
+  /**
+   * ⛔⛔ `[ICR.M51]` **Lo que de verdad va a subir solo.** Edgar, 2026-12-01: *«el punto de
+   * "sin subir" no funciona y no se sube automáticamente»*.
+   *
+   * Hasta hoy este número también contaba los escaneos **ambiguos** —el código casa con dos
+   * productos y falta que alguien diga cuál—, y `flush()` los saltea a propósito, porque
+   * reintentarlos chocaría contra el mismo 409 para siempre. O sea que el cartel decía
+   * «N sin subir, se suben solas al haber señal» sobre capturas que **nadie iba a subir**:
+   * el número no bajaba nunca, el temporizador seguía intentando cada 15 s sin hacer nada,
+   * y al cerrar el aviso decía «no te vayas hasta que llegue a cero» — una espera infinita.
+   *
+   * ⭐ No se esconden: se cuentan **aparte**, con la instrucción que sí les corresponde
+   * (`esperandoEleccion`, y la bandeja de ambiguos que ya existe). Un rótulo que nombra una
+   * cosa y cuenta otra es peor que no tener el número.
+   */
   readonly pending = signal(0);
+  /** `[ICR.M51]` Capturas detenidas esperando que una PERSONA elija el producto. No suben solas. */
+  readonly esperandoEleccion = signal(0);
   readonly online = signal(typeof navigator !== 'undefined' ? navigator.onLine : true);
   readonly syncing = signal(false);
   readonly hasPending = computed(() => this.pending() > 0);
@@ -292,11 +308,16 @@ export class InventoryOfflineService {
    * Esto lee la verdad de Dexie, así que sobrevive a recargar, a que se cierre la app y a que
    * se muera la batería. Es la cifra que deja a alguien irse tranquilo — o quedarse.
    */
-  async resumenDelFolio(countId: string): Promise<{ total: number; pendientes: number; subidas: number }> {
+  async resumenDelFolio(
+    countId: string,
+  ): Promise<{ total: number; pendientes: number; esperando: number; subidas: number }> {
     const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
     const vivas = todas.filter((s) => s.estado !== 'descartado');
-    const pendientes = vivas.filter((s) => !s.sincronizado).length;
-    return { total: vivas.length, pendientes, subidas: vivas.length - pendientes };
+    // `[ICR.M51]` «Pendiente» = lo que sube solo. Lo ambiguo espera a una persona y va aparte,
+    // o la línea de «guardado en este equipo» promete una subida que no va a ocurrir.
+    const pendientes = vivas.filter((s) => !s.sincronizado && s.estado !== 'ambiguo').length;
+    const esperando = vivas.filter((s) => !s.sincronizado && s.estado === 'ambiguo').length;
+    return { total: vivas.length, pendientes, esperando, subidas: vivas.length - pendientes - esperando };
   }
 
   // ───── Outbox de escaneos ─────
@@ -373,13 +394,14 @@ export class InventoryOfflineService {
   }
 
   /**
-   * ⛔ Un escaneo `ambiguo` **cuenta como pendiente**: no llegó al folio y alguien tiene que
-   * actuar. Dejarlo fuera del número lo volvería invisible, que es el defecto de E4 con otra
-   * causa.
+   * `[ICR.M51]` Dos números, porque son dos cosas: lo que la red va a resolver sola y lo que
+   * espera a una persona. Antes era uno solo y prometía por los dos.
    */
   private async refreshPending(): Promise<void> {
     const all = await this.db.inventoryScans.toArray();
-    this.pending.set(all.filter((s) => !s.sincronizado && s.estado !== 'descartado').length);
+    const vivas = all.filter((s) => !s.sincronizado && s.estado !== 'descartado');
+    this.pending.set(vivas.filter((s) => s.estado !== 'ambiguo').length);
+    this.esperandoEleccion.set(vivas.filter((s) => s.estado === 'ambiguo').length);
   }
 
   // ───── Sync ─────

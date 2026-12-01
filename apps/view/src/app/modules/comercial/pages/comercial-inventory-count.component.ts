@@ -208,10 +208,15 @@ interface CandidatoDeBusqueda {
         @if (resumen(); as r) {
           @if (r.total > 0) {
             <div class="ic-guardado" [class.ic-guardado-falta]="r.pendientes > 0" role="status">
-              @if (r.pendientes === 0) {
+              <!--
+                  [ICR.M51] Tres estados, no dos: subidas, esperando señal, y esperando que una
+                  PERSONA diga cuál producto. El tercero NO sube solo (flush saltea los ambiguos
+                  a proposito), y contarlo como "sin subir" prometia una espera que no terminaba.
+              -->
+              @if (r.pendientes === 0 && r.esperando === 0) {
                 <span><i class="pi pi-check-circle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) de este folio guardadas en este equipo y <b>subidas</b>.</span>
               } @else {
-                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo · <b>{{ r.pendientes }}</b> sin subir todavía. No se pierden: se suben solas al haber señal.</span>
+                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas cuál producto contaste: ésas NO suben solas }.</span>
                 <!--
                   [ICR.M43] CRUCE 1 del protocolo de auditoria: toda cifra publicada se tiene
                   que poder RECORRER. Publicaba «3 sin subir» y no habia forma de llegar a
@@ -365,6 +370,7 @@ interface CandidatoDeBusqueda {
                    — lo que falta es que alguien diga qué producto contó, arriba. -->
               <p><b>{{ ambiguos().length }}</b> escaneos esperan que digas qué producto contaste. Resuélvelos arriba antes de irte: así como están, no entran al folio.</p>
             } @else if (offline.pending() > 0) {
+              <!-- [ICR.M51] Lo que sube solo pide ESPERAR; lo ambiguo pide CONTESTAR. Son dos frases. -->
               <p>Faltan <b>{{ offline.pending() }}</b> escaneos por subir. No cierres la app ni te vayas hasta que llegue a cero.</p>
             } @else if (discarded().length) {
               <p>Tu conteo subió, pero <b>{{ discarded().length }}</b> escaneos quedaron rechazados y no entraron al folio. Avisa al supervisor antes de irte.</p>
@@ -1355,7 +1361,13 @@ export class ComercialInventoryCountComponent {
    * `[ICR.M41]` Lo guardado en ESTE equipo para el folio elegido. `null` = todavía no se
    * midió; nunca se dibuja un cero inventado.
    */
-  readonly resumen = signal<{ total: number; pendientes: number; subidas: number } | null>(null);
+  readonly resumen = signal<{
+    total: number;
+    pendientes: number;
+    /** `[ICR.M51]` Las que esperan que una PERSONA elija el producto. No suben solas. */
+    esperando: number;
+    subidas: number;
+  } | null>(null);
 
   /**
    * `[ICR.M43]` Los pendientes, uno por uno. Sale del CRUCE 1 del protocolo de auditoría:
