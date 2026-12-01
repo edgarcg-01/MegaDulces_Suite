@@ -206,6 +206,33 @@ por accidente, ensucian códigos estables y la cobertura de los proveedores que 
 `diferencia` < $1. Y la última fila sólo se cobra si Recepción busca por el RFC de la factura cuando
 Kepler no lo tiene: hoy busca alias e historia **sólo** por el RFC de Kepler.
 
+**11. Camiones con varias facturas (`DP8`, medido el 2026-12-01).** 90 días, 3,090 aplicaciones `X-A-20`
+de `analytics.erp_goods_receipts` sin duplicados: cada una con su propio vale (3,090 vales distintos). Se
+llamó **entrega** a los vales del mismo proveedor, sucursal y día capturados con ≤ 60 min entre uno y el
+siguiente (la hora es la de captura del vale, `fecha_recepcion_fuente = 'vale'`: lo más cercano a la
+llegada que guarda Kepler). Con 30 y 120 min la cifra apenas se mueve (33.2 % a 37.4 % de los vales).
+
+| | Valor |
+|---|---:|
+| Entregas | 2,385 |
+| Con 2 o más vales | **387** (227 con 2 · 69 con 3 · 54 con 4 · 37 con 5+ · máximo 11) |
+| Vales y dinero en esas entregas | **35.3 % · 47.3 %** |
+| Cada vale con una factura distinta (referencia útil, ≥ 3 dígitos, sin `S/N`) | **359 de 387**; sólo 14 parten una factura en dos vales |
+| Traen varias OC · alguna factura sin OC · una sola OC | **233 (60 %) · 89 (23 %) · 70 (18 %)** |
+| El mismo SKU en 2+ vales del mismo camión | **115 de 387 (29.7 %)**; 495 de 6,141 pares entrega–SKU |
+| Sucursal 08 | 85 de 574 entregas; 33.8 % de sus vales; hasta 11 vales por camión; capturarlos toma mediana 9 min (p90 41) |
+
+Un caso de la 08, 19-nov: cuatro vales de un mismo proveedor capturados de 16:55 a 16:58 (folios
+consecutivos), cuatro facturas distintas, sólo una con OC, cada una en otra unidad (CJA, PZA, PAQ,
+PAQ+PZA); $99,216.50 con impuestos (el importe `c16` es la suma de sus renglones × 1.08: IEPS 8 %).
+
+**Lo que le pide a la interfaz:** (a) el proveedor arma **la entrega**, no la OC: cada factura se empareja
+contra lo pendiente de **todas** sus OC abiertas en esa sucursal (DP3); (b) la factura sin OC entra a la
+cita, marcada, y Compras elige su OC o la aprueba (DP2); (c) el Andén **cuenta el camión por producto** y
+reparte lo contado entre los vales, porque en casi un tercio de esos camiones el mismo producto viene en
+dos facturas y físicamente no llega separado. Una consulta de 90 días con los renglones superó 45 s y se
+acotó (ONBOARDING §8.0b, punto 78: una a la vez, `statement_timeout` corto); la agrupación es un **proxy**.
+
 ## 4. Cómo se lleva a la Suite
 
 **Un concepto nuevo, de la Suite: la cita.** Es lo que el sector ya le pide al proveedor (§1): una
@@ -256,6 +283,13 @@ proveedor (DP4, después); pagos y estado de cuenta en el portal (eso es PGP); d
 > que cada cambio lleve autorización hace una doble responsabilidad entre el vendedor y el comprador»
 > (`[PQ.155]`). **DP1** sigue siendo de Edgar; la posición de Compras es abrir.
 
+> **DP8, decidida por Francisco (Compras) el 2026-12-01:** *«la cita es la entrega del proveedor y el vale
+> de entrada cada factura que comprende esa entrega; un proveedor puede llegar con un camión y 4 facturas, o
+> sea 4 vales de entrada».* Confirma DP6 y fija que **una cita agrupa N vales**: N facturas → N vales →
+> N órdenes de entrada → N aplicaciones, cada una con su CFDI. Lo medido la respalda (§3.11: en 359 de 387
+> camiones con varios vales, cada vale ya es una factura distinta). Como DP2–DP7, falta que Edgar la
+> ratifique. DP9–DP11 salen de esa medición y son propuestas.
+
 | # | Decisión | Opciones | Recomendación |
 |---|---|---|---|
 | **DP1** | ¿Quién empareja la factura, y el proveedor entra a la Suite? | (a) cuenta por proveedor (rol `proveedor`, sólo sus OC y citas) · (b) liga firmada por OC, sin cuenta · (c) nadie de fuera: Compras o Almacén empareja la factura al bajarla del SAT | **(a) es el destino; (c) es el respaldo que no espera la firma.** Los proveedores ya sacan citas en las suites de otras empresas del sector (§1): el hábito existe, así que el piloto puede ir directo a (a) con pocos proveedores si Edgar firma abrir la Suite a externos (superficie expuesta, alta y baja de cuentas, qué ve cada uno). Mientras, (c) con la misma pantalla: Compras empareja la factura al bajarla del SAT (~1 día antes del camión, §3.5). (b) se descarta: una liga reenviada enseña precios a quien sea |
@@ -265,6 +299,10 @@ proveedor (DP4, después); pagos y estado de cuenta en el portal (eso es PGP); d
 | **DP4** | La lista de precios del proveedor | subirla ahora · después, sobre las mismas equivalencias | **Después.** Es un dato nuevo (su Excel/PDF), no está en Kepler; con la equivalencia por código, cruzarla es directo. Primero lo que ya llega solo (la factura). **2026-11-24:** gana peso — validar el costo al aplicar (`[PQ.157]`) pregunta «¿se anunció el cambio?», y la respuesta es su lista vigente. **Francisco decidió otra cosa, mejor:** la lista **vive en la Suite y la mantiene el proveedor**; cada cambio (precio, vigencia, promoción) es una **solicitud que autoriza el comprador**. Doble responsabilidad: el vendedor responde por lo que publica, el comprador por lo que autoriza. Va con la cuenta del proveedor (DP1). Propuesta para arrancar: la Suite le precarga su lista con lo que ya sabemos (su código, su descripción, su unidad y el último costo aplicado) y él la confirma; cada diferencia es su primera solicitud. Si el cambio autorizado se escribe también en Kepler (`kdpv_prov_prod`): **no decidido** (es escribir en Kepler, de Edgar) |
 | **DP5** | Piloto | proveedores × sucursal | **La sucursal del anexo R (DR4, 08) y sus proveedores de más renglones**; los 10 primeros de la empresa son el 52.9 % del dinero |
 | **DP6** | ¿Un vale por factura? | sí · uno por OC | **Sí.** Es la forma de Kepler hoy (1 vale → 1 orden → 1 aplicación → 1 renglón de cuentas por pagar) y deja la factura ligada al vale por construcción (hoy, 24 %). Y sin crear una OC por factura (§3.8c): el vale de cada factura cuelga de la OC real; si una factura cubre renglones de varias OC, cada renglón del vale lleva la liga de su renglón de OC (`c19`–`c23`). Que Kepler acepte un vale con renglones de dos OC: **NO MEDIDO** (ensayo de `[PQ.112.4]`) |
+| **DP8** ✅ | ¿Qué es la cita? | una entrega (camión) con N facturas · una cita por factura | **Decidida (Francisco, 2026-12-01): la cita es la entrega; cada factura, un vale.** Una cita por factura obligaría a 4 citas para un camión (§3.11) |
+| **DP9** | ¿Una factura puede partirse en dos vales? | no · sí | **No.** Hoy pasa en 14 de 387 entregas; con la cita, una factura es exactamente un vale |
+| **DP10** | Faltante de un producto que viene en varias facturas del mismo camión | (a) queda en la entrega y Compras lo asigna a una factura al validar el costo · (b) cae solo en la última factura que lo trae | **(a).** El Andén cuenta por producto y no sabe de qué factura era la caja; el dinero se decide al aplicar (`[PQ.157]`). El reclamo al proveedor sale igual |
+| **DP11** | Factura sin OC dentro de una entrega | entra marcada y la cita se confirma · la cita espera a que tenga OC | **Entra marcada.** Pasa en el 23 % de los camiones con varias facturas; Compras elige su OC o la aprueba sin OC (DP2) antes de que llegue el camión |
 
 ## 6. El orden
 
@@ -352,6 +390,7 @@ recibido (hoy 24 %). **Esfuerzo:** C0 S; equivalencias M; aviso + pantalla M–L
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-01 | **DP8 decidida por Francisco:** la cita es la entrega del proveedor y cada factura de esa entrega es un vale (un camión con 4 facturas = 4 vales). Medido (§3.11): el 35.3 % de los vales y el 47.3 % del dinero llegan en camiones con varias facturas; en el 60 % de esos camiones vienen varias OC, en el 23 % alguna factura sin OC y en el 29.7 % el mismo producto en dos facturas. De ahí DP9–DP11 (propuestas) y la propuesta de interfaz: el proveedor arma la entrega (no la OC) y el Andén cuenta el camión por producto y reparte entre los vales. ⚠️ Una primera corrida dio 40 % por un error de la consulta (la comparación con el vale anterior se cruzaba entre umbrales); se corrigió antes de escribirla aquí | Claude |
 | 2026-11-24 | **`[PQ.148]` 🧪** (segundo tramo, en local): lo aprendido de la historia es una **vista**, no una copia (regla 1): `commercial.v_supplier_item_code_history` (mig `20261124231441`, `security_invoker`), con el método de §3.2 —factura ↔ aplicación `X-A-20` uno a uno en los dos sentidos, renglón ↔ renglón por importe ±0.5 % uno a uno— y las guardas del primer tramo. Hoy: 1,494 equivalencias de 60 proveedores (desde 2025-10-27), 1,396 estables; de las vistas en 2+ facturas, 851 de 949 siempre en el mismo SKU (en un año cambia más que en 60 días: las demás no proponen solas, van a revisión). El motor la usa **al último**: lo confirmado (código, descripción) y el código de barras van antes, y su producto tiene que venir en la entrada; la pantalla lo rotula «Historial», sin negrita, y al dar por buena la factura pasa a confirmado. **Cierre medido** (prod, sólo lectura, aprende de lo anterior al 25-oct y prueba los 30 días siguientes): acierta 1,054 de 1,058 (99.6 %) contra 0 de 1,025 del placebo; renglones de factura con propuesta (366 facturas, sin CL005) **654 → 1,899 de 2,797 (23.4 % → 67.9 %)**, 74.5 % con la vista de hoy. Costo: la vista entera 4 s y un proveedor 0.4–1 s; tardaba 16 s hasta que la condición de fecha dejó de llevar `AT TIME ZONE` (con RLS, una función no *leakproof* no entra al índice). Pruebas: motor 44/44 con 5 mutantes en rojo; `test-newdb-pq148-code-history` 27/0/0 (casos armados con `VALUES`, 6 mutantes de la vista en rojo, el control contra Kepler en prod); la migración sube, se repite, baja y vuelve a subir contra Postgres real | Claude |
 | 2026-11-24 | **`[PQ.148]` 🧪** (primer tramo, en local): `commercial.supplier_item_aliases` gana `codigo_proveedor` (mig `20261124210829`, columna + índice único por proveedor y código); el motor de Recepción empareja primero por código y cae a la descripción si ese producto no vino; se aprende con código salvo los de 1–2 caracteres (número de renglón) y los repetidos en la factura (medido: 98 % de los pares proveedor-código tienen una sola descripción). Probado: 39/39 del motor con 4 mutantes en rojo y 6/6 contra Postgres real como `app_runtime` con 3 negativas en rojo. De paso apareció `AUD-CI.1`: la prueba de RE.53 contra base real nunca corrió en el CI. Falta lo aprendido de la historia (como vista, regla 1) | Claude |
 | 2026-11-25 | **`[PQ.150]` 🧪** (primer tramo, en local): la factura ligada a su aplicación es la vista `commercial.v_supplier_invoice_application` y su matvista por costo (mig `20261125090951`, refresco cada hora). Tres llaves, uno a uno: RFC + folio de la referencia, folio + total (el acreedor sin RFC: 59 % de las aplicaciones), RFC + total. **553 → 962 de 1,938 aplicaciones de 60 días (dinero 41 % → 77 %)**; las llaves concuerdan 458 de 458; testigo por renglón 75–93 % contra 2–9 % del placebo (§3.10). Control con respuesta conocida: la vista y una medición que usa las funciones TS de Recepción dan las mismas 962 ligas, par por par. Hallazgos: dos proveedores con la aplicación 3–9 % abajo de su factura en 69 aplicaciones (va a `[PQ.157]`); la historia de PQ.148 **no** puede aprender de las ligas de total distinto (la cobertura bajaría de 60.0 % a 49.3 %), así que filtra; Recepción busca alias e historia sólo por el RFC de Kepler. Pruebas: `test-newdb-pq150-invoice-application` 34/0/1 contra prod en sólo lectura y 29/0/1 en Postgres local (TS ≡ SQL en 33 mil valores reales, 18 casos armados, 7 mutantes en rojo); la migración sube, se repite, refresca con `CONCURRENTLY`, baja y vuelve a subir contra Postgres real, y su compuerta se niega con 5,000 aplicaciones y cero pares | Claude |
