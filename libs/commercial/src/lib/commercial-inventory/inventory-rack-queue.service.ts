@@ -239,15 +239,70 @@ export class InventoryRackQueueService {
    * comportarse, no quedarse sin cola.
    */
   private async ensureQueue(trx: Knex.Transaction, folio: { id: string; warehouse_id: string }, uid: string): Promise<void> {
-    await trx.raw(
-      `INSERT INTO commercial.inventory_count_rack_state
+    // ⭐⭐ `[ICR.M24]` **Sólo entran a la cola los racks que tienen algo DE ESTE FOLIO.**
+    //
+    // Esto sembraba todos los racks activos del almacén, mirara o no el folio lo que hay en
+    // ellos. En un conteo total da igual —el folio trae todos los productos—, pero en uno
+    // cíclico es un reparto de trabajo inexistente: medido en Yurécuaro el 2026-12-01, un folio
+    // de 20 SKUs sobre 3 racks habría repartido **los 56 racks de la sucursal**, y 53 personas-
+    // turno se habrían ido a pararse frente a un anaquel que este conteo no mira, con un
+    // «Terminé» por cada uno.
+    //
+    // ⚠️ Lo que esto DEJA FUERA, dicho y no escondido: los racks sin un solo producto asignado
+    // en el catálogo de ubicaciones (8 de los 56 de Yurécuaro). No se pierden las piezas que
+    // haya ahí — lo que se escanee sin rack cae en el montón «sin rack», que se siembra siempre
+    // y se recorre al final. Lo que se pierde es que alguien pase a MIRARLOS, y por eso el
+    // conteo de excluidos se registra abajo en vez de quedar en silencio.
+    // ⚠️ Va contra `warehouse_bins` y NO contra `v_warehouse_racks`, aunque la vista diga
+    // exactamente esto: la vista hace `DISTINCT ON` y dos funciones de ventana sobre la tabla
+    // entera antes de que el filtro por sucursal pueda aplicarse, y eso acá se paga caro.
+    // Medido contra prod el 2026-12-01 con el folio total de Yurécuaro: **463 ms** con la vista
+    // contra **15 ms** sin ella, misma respuesta (48 racks de 56).
+    //
+    // ⛔ El precio es que el `DISTINCT ON ... ORDER BY` de abajo **tiene que ser idéntico al de
+    // `v_warehouse_racks`**, o la cola guardaría un `aisle_id` que la vista no reconoce y el
+    // rack se quedaría sin rótulo. El control está en la prueba y se corrió contra prod: los 48
+    // ids elegidos existen los 48 en la vista, cero huérfanos. Si tocás la vista, tocá esto.
+    const { rowCount: sembrados } = await trx.raw(
+      `WITH bins AS (
+         SELECT b.id, b.warehouse_id, b.zona, b.pasillo, b.rack, b.nivel, b.code
+           FROM commercial.warehouse_bins b
+          WHERE b.warehouse_id = ? AND b.active = true AND b.rack IS NOT NULL
+       ),
+       con_producto AS (
+         SELECT DISTINCT bb.zona, bb.pasillo, bb.rack
+           FROM bins bb
+           JOIN commercial.bin_assignments asg ON asg.bin_id = bb.id
+           JOIN commercial.inventory_count_items it
+             ON it.product_id = asg.product_id AND it.count_id = ?
+       ),
+       elegidos AS (
+         SELECT DISTINCT ON (b.warehouse_id, b.zona, b.pasillo, b.rack) b.id
+           FROM bins b
+           JOIN con_producto cp ON cp.zona    IS NOT DISTINCT FROM b.zona
+                               AND cp.pasillo IS NOT DISTINCT FROM b.pasillo
+                               AND cp.rack    IS NOT DISTINCT FROM b.rack
+          ORDER BY b.warehouse_id, b.zona, b.pasillo, b.rack, b.nivel NULLS LAST, b.code
+       )
+       INSERT INTO commercial.inventory_count_rack_state
          (tenant_id, count_id, aisle_id, pass, status, created_by, updated_by)
-       SELECT public.current_tenant_id(), ?, a.id, 1, 'free', ?, ?
-         FROM commercial.v_warehouse_racks a
-        WHERE a.warehouse_id = ? AND a.active = true
+       SELECT public.current_tenant_id(), ?, e.id, 1, 'free', ?, ?
+         FROM elegidos e
        ON CONFLICT DO NOTHING`,
-      [folio.id, uid, uid, folio.warehouse_id],
+      [folio.warehouse_id, folio.id, folio.id, uid, uid],
     );
+    if (sembrados) {
+      const { rows } = await trx.raw(
+        `SELECT count(*)::int AS n FROM commercial.v_warehouse_racks
+          WHERE warehouse_id = ? AND active = true`,
+        [folio.warehouse_id],
+      );
+      const enLaSucursal = Number(rows?.[0]?.n ?? 0);
+      this.logger.log(
+        `[ICR.M24] folio ${folio.id}: ${sembrados} rack(s) a la cola de ${enLaSucursal} de la ` +
+          `sucursal; ${enLaSucursal - sembrados} quedan fuera por no tener producto de este folio`,
+      );
+    }
     // El montón «sin rack», siempre. Va aparte porque no sale de ninguna fila del catálogo.
     await trx.raw(
       `INSERT INTO commercial.inventory_count_rack_state
