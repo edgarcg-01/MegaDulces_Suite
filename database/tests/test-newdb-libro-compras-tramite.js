@@ -51,6 +51,10 @@ Module._resolveFilename = function resolver(pedido, ...resto) {
 
 const knexLib = require('knex');
 require('dotenv').config({ path: path.join(ROOT, '.env'), quiet: true });
+// [PGP.227] platform-core no carga sin un secreto de firma, y el job `pruebas-db` no trae uno: la suite moría al crear
+// el servicio («[AUTHZ-HARD] JWT_SECRET no está definido») y en el CI no pasaba de la siembra. Uno de prueba, sólo para
+// este proceso (el mismo patrón que las suites de ALC y CGA.72).
+process.env.JWT_SECRET = process.env.JWT_SECRET || `prueba-local-lc17-${'x'.repeat(40)}`;
 const { classify, assertSafeTarget } = require('./_lib/assert-safe-target');
 
 const SRC = path.join(ROOT, 'libs', 'finance', 'src', 'lib', 'purchase-book');
@@ -75,6 +79,11 @@ const SUF_AUTO = '9990047';
 const RFC_DOBLE = 'LCD190101AAA';
 const SUF_DOBLE = ['9990057', '9990067'];
 const UUIDS2 = ['1C190000-0000-4000-8000-000000000001', '1C190000-0000-4000-8000-000000000002'];
+// [PGP.227] Dos facturas del proveedor CON historial fuera de la norma fiscal: una S01 y una con régimen 601.
+const UUIDS_NF = ['1C227000-0000-4000-8000-000000000001', '1C227000-0000-4000-8000-000000000002'];
+// `EstatusService` (libs/fiscal) sólo consulta al SAT lo que trae emisor, RECEPTOR y total: sin el receptor la siembra
+// no se podía verificar y [1c] daba «pidió 0» (y [2] se caía con «sin verificar ante el SAT»).
+const RFC_RECEPTOR = 'LCR170101AAA';
 
 let ok = 0;
 let fail = 0;
@@ -263,7 +272,10 @@ async function completo(urlAdmin, urlRuntime) {
     const ids = (await admin('finance.purchase_book_runs').where({ tenant_id: MEGA, anio_mes: MES }).select('id')).map((r) => r.id);
     if (ids.length) await admin('finance.purchase_book_run_items').whereIn('run_id', ids).del();
     await admin('finance.purchase_book_runs').where({ tenant_id: MEGA, anio_mes: MES }).del();
-    await admin('fiscal.cfdis').where({ tenant_id: MEGA }).whereIn('uuid', [...UUIDS, ...UUIDS2]).del();
+    await admin('fiscal.cfdis').where({ tenant_id: MEGA }).whereIn('uuid', [...UUIDS, ...UUIDS2, ...UUIDS_NF]).del();
+    if (await admin.schema.withSchema('finance').hasTable('cfdi_norm_authorizations')) {
+      await admin('finance.cfdi_norm_authorizations').where({ tenant_id: MEGA }).whereIn('cfdi_uuid', UUIDS_NF.map((u) => u.toLowerCase())).del();
+    }
     await admin('finance.gl_supplier_accounts').where({ tenant_id: MEGA }).whereIn('rfc', [RFC, RFC_SIN_HIST, RFC_NUEVO, RFC_AUTO, RFC_DOBLE]).del();
     await admin('analytics.gl_poliza_lines').where({ tenant_id: MEGA, source: 'contpaqi', anio_mes: '2031-02' })
       .whereIn('cuenta', [`212${SUF}`]).del();
@@ -302,7 +314,7 @@ async function completo(urlAdmin, urlRuntime) {
     for (const [i, c] of cfdis.entries()) {
       await admin('fiscal.cfdis').insert({
         tenant_id: MEGA, uuid: c.uuid, tipo_comprobante: 'I', serie: 'LC', folio: `17${i}`,
-        fecha: `2031-03-1${i}`, emisor_rfc: RFC, emisor_nombre: 'CANDADO LC17',
+        fecha: `2031-03-1${i}`, emisor_rfc: RFC, emisor_nombre: 'CANDADO LC17', receptor_rfc: RFC_RECEPTOR,
         subtotal: c.subtotal, descuento: 0, total: c.total, impuestos: JSON.stringify(c.imp),
         rol: 'recibidas', source: 'contpaqi_add', aso_contabilidad: false,
       });
@@ -324,7 +336,7 @@ async function completo(urlAdmin, urlRuntime) {
     for (const [i, [uuid, rfc, nombre]] of [[UUIDS[2], RFC_SIN_HIST, 'CANDADO SIN HISTORIAL'], [UUIDS[3], RFC_NUEVO, 'CANDADO PROVEEDOR NUEVO LC18']].entries()) {
       await admin('fiscal.cfdis').insert({
         tenant_id: MEGA, uuid, tipo_comprobante: 'I', serie: 'LC', folio: `18${i}`,
-        fecha: '2031-03-20', emisor_rfc: rfc, emisor_nombre: nombre,
+        fecha: '2031-03-20', emisor_rfc: rfc, emisor_nombre: nombre, receptor_rfc: RFC_RECEPTOR,
         subtotal: 80, descuento: 0, total: 80, impuestos: JSON.stringify({ iva_trasladado: 0, ieps_trasladado: 0 }),
         rol: 'recibidas', source: 'contpaqi_add', aso_contabilidad: false,
       });
@@ -392,6 +404,64 @@ async function completo(urlAdmin, urlRuntime) {
     check(d.resumen.sin_verificar_sat === 0 && !d.bloqueantes.some((b) => /SAT/.test(b)), 'con las marcadas vigentes, el bloqueo se levanta');
     const fNoEnc = d.facturas.find((f) => f.uuid === UUIDS[2]);
     check(fNoEnc && fNoEnc.estatus_sat === 'desconocido' && !!fNoEnc.estatus_verificado_at, 'la no encontrada sigue «desconocido» (no se da por vigente), con la hora de la consulta');
+
+    console.log('\n[1n] PGP.227 — la norma fiscal del CFDI: fuera de norma se ve, no entra sola y no se postea');
+    if (!(await admin.schema.withSchema('finance').hasTable('cfdi_norm_authorizations'))) {
+      noMedido('falta la migración de [PGP.224] (20261126215436): sin la tabla de decisiones no se prueba la norma del libro');
+    } else {
+      // Vigentes (el SAT ya no estorba: el rechazo que se mida es sólo el de la norma) y del proveedor con historial,
+      // así que sin la norma entrarían solas.
+      for (const [i, [uuid, uso, regimen]] of [[UUIDS_NF[0], 'S01', '612'], [UUIDS_NF[1], 'G01', '601']].entries()) {
+        await admin('fiscal.cfdis').insert({
+          tenant_id: MEGA, uuid, tipo_comprobante: 'I', serie: 'NF', folio: `227${i}`, fecha: `2031-03-2${i + 1}`,
+          emisor_rfc: RFC, emisor_nombre: 'CANDADO LC17', receptor_rfc: RFC_RECEPTOR, receptor_uso_cfdi: uso, receptor_regimen: regimen,
+          metodo_pago: 'PPD', forma_pago: '99', subtotal: 1000, descuento: 0, total: 1160,
+          impuestos: JSON.stringify({ iva_trasladado: 160, ieps_trasladado: 0, subtotal_iva_16: 1000 }),
+          rol: 'recibidas', source: 'contpaqi_add', aso_contabilidad: false, estatus_sat: 'vigente',
+        });
+      }
+      d = await svc.getMes(MES, 'complemento');
+      const [fS01, fReg] = UUIDS_NF.map((u) => d.facturas.find((f) => f.uuid === u));
+      check(fS01 && !fS01.incluida && /S01/.test(String(fS01.fuera_de_norma)) && /Facturas fuera de norma/.test(String(fS01.fuera_de_norma))
+        && /fuera de la norma fiscal/.test(String(fS01.motivo_exclusion))
+        // El renglón lleva el motivo CORTO (la regla y dónde se decide); el texto entero, en `fuera_de_norma`.
+        && /uso S01/.test(String(fS01.motivo_exclusion)) && /Facturas fuera de norma/.test(String(fS01.motivo_exclusion))
+        && String(fS01.motivo_exclusion).length <= 110,
+        `⭐ la S01 del proveedor con historial NO entra sola, y dice por qué y dónde se decide («${fS01 && fS01.motivo_exclusion}»)`);
+      check(fReg && !fReg.incluida && /612/.test(String(fReg.fuera_de_norma)), `la de régimen 601 tampoco («${fReg && fReg.fuera_de_norma}»)`);
+      check(d.facturas.filter((f) => UUIDS.slice(0, 2).includes(f.uuid)).every((f) => f.incluida && f.fuera_de_norma === null),
+        'control: las dos del mismo proveedor que están en norma siguen entrando (fuera_de_norma = null)');
+      check(!d.bloqueantes.some((b) => /norma fiscal/.test(b)), 'excluidas no bloquean el mes');
+      // LC.21: la tarjeta del tablero y el detalle dicen lo mismo — el SQL del tablero ya no las cuenta como «entran».
+      const tarjeta = (await svc.listNoAsociados(120)).find((m) => m.anio_mes === MES);
+      check(tarjeta && tarjeta.entran === d.resumen.incluidas && Math.abs(tarjeta.monto_entran - d.resumen.total) < 0.005,
+        `⭐ LC.21: la tarjeta del mes cuenta lo mismo que el detalle (tarjeta ${tarjeta && tarjeta.entran} / $${tarjeta && tarjeta.monto_entran} · detalle ${d.resumen.incluidas} / $${d.resumen.total})`);
+      // Marcada a mano (lo que hace la pantalla con el checkbox): bloquea y el servidor no la postea.
+      await svc.setInclusion(MES, [UUIDS_NF[0]], true, undefined, 'complemento');
+      d = await svc.getMes(MES, 'complemento');
+      check(d.bloqueantes.some((b) => /fuera de la norma fiscal/.test(b) && /Facturas fuera de norma/.test(b)),
+        `marcada a mano, la S01 es BLOQUEANTE y dice dónde se decide (${d.bloqueantes.join(' · ')})`);
+      const eNorma = await rechazo(() => svc.generar(MES, { impuestos: 'global', uuid: true, ...T }));
+      check(eNorma && /fuera de la norma fiscal/.test(msg(eNorma)), `⛔ prueba negativa: generar con la S01 marcada se rechaza en el servidor (${eNorma && msg(eNorma)})`);
+      check(!(await corrida()).archivo_contenido, 'y no dejó archivo');
+      // Administración o Contabilidad decide «se usa» (la tabla de PGP.224, como la escribe la bandeja).
+      await admin('finance.cfdi_norm_authorizations').insert({
+        tenant_id: MEGA, cfdi_uuid: UUIDS_NF[0].toLowerCase(), norm_rule: 'sin_efectos_fiscales', decision: 'se_usa',
+        reason: 'decisión de prueba del libro de compras', created_by: 'conta.prueba', updated_by: 'conta.prueba',
+      });
+      d = await svc.getMes(MES, 'complemento');
+      const fDec = d.facturas.find((f) => f.uuid === UUIDS_NF[0]);
+      check(fDec && fDec.fuera_de_norma === null && fDec.incluida && !d.bloqueantes.some((b) => /norma fiscal/.test(b)),
+        '⭐ decidida «se usa», la S01 ya puede entrar y el bloqueo se levanta (la siguiente lectura, sin caché)');
+      // Fuera del resto de la suite: [2] espera exactamente las 2 facturas de siempre.
+      await svc.setInclusion(MES, [UUIDS_NF[0]], false, 'prueba PGP.227', 'complemento');
+      const ids = (await admin('finance.purchase_book_runs').where({ tenant_id: MEGA, anio_mes: MES }).select('id')).map((r) => r.id);
+      await admin('finance.purchase_book_run_items').whereIn('run_id', ids).whereIn('cfdi_uuid', UUIDS_NF).del();
+      await admin('finance.cfdi_norm_authorizations').where({ tenant_id: MEGA }).whereIn('cfdi_uuid', UUIDS_NF.map((u) => u.toLowerCase())).del();
+      await admin('fiscal.cfdis').where({ tenant_id: MEGA }).whereIn('uuid', UUIDS_NF).del();
+      d = await svc.getMes(MES, 'complemento');
+      check(!d.facturas.some((f) => UUIDS_NF.includes(f.uuid)) && d.resumen.incluidas === 2, 'limpio: el mes vuelve a sus 2 facturas');
+    }
 
     console.log('\n[1d] LC.19.2 — con las pólizas sin leer no se genera');
     check(d.frescura && d.frescura.status === 'fresh' && d.frescura.inputs.length === 2,

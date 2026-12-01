@@ -1,5 +1,27 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
+import { TenantKnexService, TenantContextService, todayMx } from '@megadulces/platform-core';
+import { normaFiscalDelCfdi, type CfdiParaNorma } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
+
+/**
+ * `[PGP.227]` **Lo que la norma fiscal del CFDI (anexo NF) le pide a la evidencia de materialidad.** La asignación
+ * CFDI ↔ operación prueba que la operación EXISTIÓ (defensa ante la 69-B), no la registra fiscalmente: lo que la usa
+ * para la compra o el gasto (validar el expediente, el libro de compras, la póliza) ya pasa por la norma completa.
+ * Aquí sólo se frena lo que ninguna decisión levanta: la factura **cancelada** ante el SAT y la **emitida** por
+ * nosotros. Una S01 o un régimen distinto del 612 sí pueden probar que la operación ocurrió.
+ *
+ * La regla es la de `libs/contracts` (`normaFiscalDelCfdi`), no una copia: se toman sólo sus motivos de esas dos reglas.
+ * `null` = sirve como evidencia.
+ */
+function frenoDeLaEvidencia(c: CfdiParaNorma, docTipo: string): string | null {
+  const uso = docTipo === 'XA1001' ? 'gasto' : 'compra';
+  const m = normaFiscalDelCfdi({ cfdi: c, uso, fecha_operacion: todayMx(), hoy: todayMx() }).motivos
+    .find((x) => x.regla === 'cancelada' || x.regla === 'rol');
+  return m ? `Esa factura no prueba la operación: ${m.texto}` : null;
+}
+
+/** `[PGP.227]` Las columnas de `fiscal.cfdis` que pide la regla. */
+const COLUMNAS_NORMA = ['uuid', 'rol', 'fecha', 'estatus_sat', 'metodo_pago', 'forma_pago', 'receptor_uso_cfdi',
+  'receptor_regimen', 'emisor_regimen', 'emisor_rfc', 'tipo_comprobante'] as const;
 
 /** Misma tolerancia heurística que la conciliación póliza↔CFDI (Kepler no guarda
  *  el UUID → se casa por RFC + importe ± $1 + fecha ± 5 días). */
@@ -129,8 +151,11 @@ export class MaterialidadAssignmentsService {
     if (!cfdiId || !sucursal || !docFolio) throw new BadRequestException('cfdi_id, sucursal y doc_folio son obligatorios');
 
     return this.tk.run(async (trx) => {
-      const cfdi = await trx('fiscal.cfdis').where({ id: cfdiId }).select('id', 'uuid', 'emisor_rfc', 'total', 'fecha').first();
+      const cfdi = await trx('fiscal.cfdis').where({ id: cfdiId }).select('id', 'total', ...COLUMNAS_NORMA).first();
       if (!cfdi) throw new NotFoundException('CFDI no encontrado');
+      // `[PGP.227]` Antes de escribir: una cancelada o una emitida no prueban la operación.
+      const freno = frenoDeLaEvidencia(cfdi, docTipo);
+      if (freno) throw new BadRequestException(freno);
 
       const clash = await trx('fiscal.cfdi_assignments')
         .where({ tenant_id: tid, status: 'confirmed', sucursal, doc_tipo: docTipo, doc_folio: docFolio })
@@ -335,9 +360,19 @@ export class MaterialidadAssignmentsService {
     if (!lista.length) throw new BadRequestException('No se recibió ninguna propuesta que confirmar');
 
     return this.tk.run(async (trx) => {
+      // `[PGP.227]` Una propuesta se hizo con la factura vigente; si el SAT la canceló después, ya no prueba la
+      // operación y no se confirma: se queda propuesta y se dice cuál y por qué.
+      const propuestas = (await trx('fiscal.cfdi_assignments as a').join('fiscal.cfdis as c', 'c.id', 'a.cfdi_id')
+        .where({ 'a.tenant_id': tid, 'a.status': 'auto' }).whereIn('a.id', lista)
+        .select('a.id as asignacion_id', 'a.doc_tipo', ...COLUMNAS_NORMA.map((k) => `c.${k}`))) as (CfdiParaNorma & { asignacion_id: string; doc_tipo: string })[];
+      const detenidas = propuestas.flatMap((p) => {
+        const motivo = frenoDeLaEvidencia(p, p.doc_tipo);
+        return motivo ? [{ id: String(p.asignacion_id), uuid: String(p.uuid).toUpperCase(), motivo }] : [];
+      });
+      const fuera = new Set(detenidas.map((d) => d.id));
       const n = await trx('fiscal.cfdi_assignments')
         .where({ tenant_id: tid, status: 'auto' })
-        .whereIn('id', lista)
+        .whereIn('id', lista.filter((id) => !fuera.has(id)))
         .update({
           status: 'confirmed',
           // ⚠️ `match_source` conserva que el par lo encontró la máquina. Quien confirma responde
@@ -346,7 +381,7 @@ export class MaterialidadAssignmentsService {
           created_by_username: ctx?.username ?? null,
           updated_at: trx.fn.now(),
         });
-      return { confirmadas: n, pedidas: lista.length };
+      return { confirmadas: n, pedidas: lista.length, detenidas };
     });
   }
 

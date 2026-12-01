@@ -25,10 +25,14 @@ require('ts-node').register({
     moduleResolution: 'node', ignoreDeprecations: '6.0',
   },
 });
-const ALIAS = {
-  '@megadulces/contracts': path.join(ROOT, 'libs/contracts/src/index.ts'),
-  '@megadulces/platform-core': path.join(ROOT, 'libs/platform-core/src/index.ts'),
-};
+// [PGP.227] Los alias salen del tsconfig y no de una lista a mano (como en test-newdb-libro-compras-tramite.js): con
+// sólo los dos barriles, la suite moría en el CI con «Cannot find module '@megadulces/contracts/finance/
+// kepler-payable-key'» y no llegaba a dictaminar nada.
+const ALIAS = {};
+for (const m of require('fs').readFileSync(path.join(ROOT, 'tsconfig.base.json'), 'utf8')
+  .matchAll(/"(@megadulces\/[^"]+)"\s*:\s*\[\s*"([^"]+)"/g)) {
+  ALIAS[m[1]] = path.join(ROOT, m[2]);
+}
 const Module = require('module');
 const resolveOriginal = Module._resolveFilename;
 Module._resolveFilename = function resolver(pedido, ...resto) {
@@ -48,6 +52,8 @@ const BANCO = '1020990002';
 const POR = 'candado-cp888';
 const FOLIO = '88801';
 const MES_REAL = '2026-09';
+// [PGP.227] Dos CFDI recibidos para el dictamen: una S01 (fuera de la norma fiscal) y una G03 de control.
+const NF = ['0C227CCC-1111-4111-8111-000000000001', '0C227CCC-2222-4222-8222-000000000002'];
 
 let ok = 0;
 let fail = 0;
@@ -248,8 +254,58 @@ async function completo(urlAdmin, urlRuntime) {
     try { await armado.generarArchivoMes(MES); } catch (e) { err = e; }
     check(/lo frena el dictamen \(1 pólizas: [^)]*ya_capturada 1/.test(String(err && err.message)),
       `si todo lo pendiente está frenado no hay archivo, y lo dice: «${String(err && err.message).slice(0, 80)}…»`);
+
+    // ── [PGP.227] La norma fiscal del CFDI: el lector REAL del contexto (como app_runtime, con RLS) y el dictamen ─────
+    console.log('\n[D] PGP.227 — la norma fiscal del CFDI: una S01 sin decisión no se asocia en la póliza de egreso');
+    if (!(await admin.schema.withSchema('finance').hasTable('cfdi_norm_authorizations'))) {
+      noMedido('falta la migración de [PGP.224] (20261126215436): sin la tabla de decisiones el dictamen declara norma_no_medida');
+    } else {
+      // Lo que haya dejado una corrida que se cayó a la mitad.
+      await admin('finance.cfdi_norm_authorizations').where({ tenant_id: MEGA }).whereIn('cfdi_uuid', NF.map((u) => u.toLowerCase())).del();
+      await admin('fiscal.cfdis').where({ tenant_id: MEGA }).whereIn('uuid', NF).del();
+      // En MAYÚSCULAS, como guarda fiscal.cfdis las recibidas en prod; la decisión, en minúsculas, como la escribe la bandeja.
+      for (const [uuid, uso] of [[NF[0], 'S01'], [NF[1], 'G03']]) {
+        await admin('fiscal.cfdis').insert({
+          tenant_id: MEGA, uuid, tipo_comprobante: 'I', rol: 'recibidas', source: 'contpaqi_add', fecha: '2001-03-04',
+          emisor_rfc: 'NFP010101AB2', emisor_nombre: 'CANDADO NF CP888', receptor_rfc: 'NFE010101AB1', receptor_uso_cfdi: uso,
+          receptor_regimen: '612', metodo_pago: 'PPD', forma_pago: '99', subtotal: 100, descuento: 0, total: 116, estatus_sat: 'vigente',
+        });
+      }
+      const { leerContextoDictamen } = require(path.join(SRC, 'dictamen.contexto.ts'));
+      const { dictaminarArchivo } = require(path.join(SRC, 'dictamen.ts'));
+      const m = (cuenta, abono) => ({ cuenta, abono, importe: 116, concepto: 'CANDADO NF', seg_negocio: 0 });
+      const pol = (uuid, clave) => ({ clave, uuids: [uuid], asiento: { tipo_poliza: 2, fecha: '2001-03-05', concepto: 'CANDADO NF', total: 116, movimientos: [m(GASTO, false), m(BANCO, true)] } });
+      const hoyD = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+      const dictaminarNf = () => runtime.transaction(async (trx) => {
+        await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [MEGA]);
+        const ps = [pol(NF[0], 'nf|s01'), pol(NF[1], 'nf|g03')];
+        const ctx = await leerContextoDictamen(trx, MEGA, MES, hoyD, ps);
+        return { ctx, d: Object.fromEntries(dictaminarArchivo(ps, ctx).map((x) => [x.clave, x])) };
+      });
+      const regla = (x, r) => x && x.hallazgos.find((h) => h.regla === r);
+      let r = await dictaminarNf();
+      check(r.ctx.frenosNorma instanceof Map && r.ctx.frenosNorma.has(NF[0]) && r.ctx.frenosNorma.get(NF[1]) === null,
+        `el contexto lee la norma de los dos CFDI (${r.ctx.frenosNorma ? [...r.ctx.frenosNorma.keys()].length : 'null'} leídos)`);
+      check(!regla(r.d['nf|g03'], 'cfdi_fuera_de_norma') && !regla(r.d['nf|g03'], 'norma_no_medida'),
+        'control: la G03 en norma no dice nada de la norma');
+      const h1 = regla(r.d['nf|s01'], 'cfdi_fuera_de_norma');
+      check(h1 && h1.severidad === 'bloquea' && /S01/.test(h1.mensaje) && /Facturas fuera de norma/.test(h1.mensaje) && r.d['nf|s01'].veredicto === 'bloqueada',
+        `⭐ la S01 sin decisión BLOQUEA la póliza y dice dónde se decide («${h1 && h1.mensaje}»)`);
+      await admin('finance.cfdi_norm_authorizations').insert({ tenant_id: MEGA, cfdi_uuid: NF[0].toLowerCase(), norm_rule: 'sin_efectos_fiscales',
+        decision: 'se_usa', reason: 'decisión de prueba del dictamen', created_by: 'conta.prueba', updated_by: 'conta.prueba' });
+      r = await dictaminarNf();
+      check(!regla(r.d['nf|s01'], 'cfdi_fuera_de_norma'), '⭐ decidida «se usa», la misma S01 ya se asocia (la siguiente lectura, sin caché)');
+      await admin('finance.cfdi_norm_authorizations').where({ tenant_id: MEGA, cfdi_uuid: NF[0].toLowerCase() })
+        .update({ decision: 'no_se_usa', reason: 'decisión de prueba: no se usa', updated_by: 'conta.prueba' });
+      r = await dictaminarNf();
+      check(regla(r.d['nf|s01'], 'cfdi_fuera_de_norma')?.severidad === 'bloquea', 'decidida «no se usa», vuelve a bloquear');
+    }
   } finally {
     try {
+      if (await admin.schema.withSchema('finance').hasTable('cfdi_norm_authorizations')) {
+        await admin('finance.cfdi_norm_authorizations').where({ tenant_id: MEGA }).whereIn('cfdi_uuid', NF.map((u) => u.toLowerCase())).del();
+      }
+      await admin('fiscal.cfdis').where({ tenant_id: MEGA }).whereIn('uuid', NF).del();
       await admin('analytics.gl_poliza_lines').where(suPoliza).del();
       await admin('analytics.gl_polizas').where(suPoliza).del();
       await admin('analytics.gl_polizas').where(suya6).del();
