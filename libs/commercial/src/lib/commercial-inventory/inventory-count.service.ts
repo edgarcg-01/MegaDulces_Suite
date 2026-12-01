@@ -558,6 +558,38 @@ export class InventoryCountService {
       ]);
     }
 
+    /*
+      ⭐⭐ `[ICR.M34]` **El último recurso: buscar POR NOMBRE, dentro del folio.**
+
+      Edgar, 2026-12-01: *«cuando el código de barras está mal no permite buscar un producto
+      por nombre o SKU»*. El SKU sí funcionaba (coincidencia exacta, primer nivel); **el nombre
+      no, en absoluto**. Y ése es el caso real del almacén: la etiqueta rota, despegada o
+      borrada. Sin esto, ese producto **no se puede contar** — la persona lo deja sin contar y
+      aparece como faltante fantasma, que en la reconciliación se lee como robo.
+
+      Tres cosas lo hacen seguro:
+        · va **al final**, cuando ningún código casó: nunca le gana a un escaneo bueno;
+        · se limita a **los productos DEL FOLIO**, así que no abre el catálogo entero ni revela
+          nada que el conteo ciego proteja (son cantidades lo que se oculta, no nombres);
+        · pide **3 caracteres y al menos una letra**: un código numérico no cae acá por error,
+          y «a» no devuelve el almacén entero.
+
+      Si casan varios —lo normal al teclear «mazapan»— no se elige al azar: se levanta el
+      mismo `CODIGO_AMBIGUO` que ya existe desde `[ICR.M10]`, y la pantalla le muestra los
+      candidatos para que la persona diga cuál contó.
+    */
+    const texto = c.trim();
+    if (texto.length >= 3 && /\p{L}/u.test(texto)) {
+      const patron = `%${texto.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+      niveles.push([
+        'folio-por-nombre',
+        () =>
+          enElFolio((qb) =>
+            qb.whereRaw(`unaccent(lower(p.nombre)) LIKE unaccent(lower(?))`, [patron]),
+          ),
+      ]);
+    }
+
     for (const [fuente, consulta] of niveles) {
       const filas = await consulta();
       const unicos = Array.from(new Map(filas.map((p) => [String(p.id), p])).values());

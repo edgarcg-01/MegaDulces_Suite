@@ -415,7 +415,7 @@ interface FeedEntry {
                 enterkeyhint="send"
                 [(ngModel)]="code"
                 (keydown.enter)="onCodeEnter()"
-                placeholder="Escanea, o teclea el código o el SKU"
+                placeholder="Escanea, o teclea código, SKU o nombre"
                 class="ic-input ic-input-code"
               />
               @if (scanSupported()) {
