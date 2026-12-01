@@ -1,0 +1,1436 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Manual de Facturas fuera de norma</title>
+<!-- [PGP.236] Manual de capacitación de la norma fiscal del CFDI (anexo NF). Lo abre el botón «Manual» de /finanzas/facturas-fuera-de-norma.
+     El CSS y el motor de avance se copiaron del manual del Calendario de compras al crearlo; desde ahí, ESTE archivo es la fuente
+     y se edita aquí. Las celdas de las tablas de explicación (.grid-t.stack) llevan data-label con el rótulo de su columna:
+     sin él, en el celular la celda pierde su título.
+     Si cambia un rótulo de la pantalla, cambia aquí: facturas-fuera-de-norma-manual.spec.ts lo compara. -->
+<script>
+  // El manual sigue el tema que la persona eligió en la Suite: mismo origen, mismas claves que ThemeService.
+  (function () {
+    try {
+      if (localStorage.getItem('tradeMarketingThemeUserChoice') === 'true') {
+        var oscuro = JSON.parse(localStorage.getItem('tradeMarketingThemeMode') || 'false');
+        document.documentElement.setAttribute('data-theme', oscuro ? 'dark' : 'light');
+      }
+    } catch (e) { /* sin almacenamiento: sigue al sistema */ }
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: manual de campo en una columna. Cada lección = para qué → la pantalla anotada (las maquetas copian la Suite) → pasos → error común → compruébalo. */
+:root{
+  --bg:#F6F6F7; --paper:#FFFFFF; --sunk:#F0F0F2; --ink:#18181B; --ink-2:#4B4B53; --ink-3:#686871; --line:#E4E4E7; --line-2:#D4D4D8;
+  --action:#C8401A; --action-ink:#FFFFFF; --action-soft:#FBE7DF; --action-line:#F0BFAC;
+  --ok:#166534; --ok-bg:#DCFCE7; --warn:#92400E; --warn-bg:#FEF3C7; --bad:#991B1B; --bad-bg:#FEE2E2; --mute:#3F3F46; --mute-bg:#E9E9EC;
+  --bad-num:#DC2626; --warn-num:#B45309;
+  --shadow:0 1px 2px rgba(24,24,27,.06),0 10px 28px rgba(24,24,27,.07);
+  --f:"Hanken Grotesk",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --m:"Geist Mono",ui-monospace,SFMono-Regular,Consolas,monospace;
+  --r:12px; --r-s:7px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111111; --paper:#18181B; --sunk:#202024; --ink:#F4F4F5; --ink-2:#BDBDC5; --ink-3:#93939C; --line:#2B2B30; --line-2:#3B3B42;
+    --action:#F05A28; --action-ink:#18181B; --action-soft:rgba(240,90,40,.15); --action-line:rgba(240,90,40,.42);
+    --ok:#86EFAC; --ok-bg:rgba(34,197,94,.16); --warn:#FCD34D; --warn-bg:rgba(251,191,36,.15); --bad:#FCA5A5; --bad-bg:rgba(239,68,68,.17); --mute:#D4D4D8; --mute-bg:#2B2B30;
+    --bad-num:#F87171; --warn-num:#FBBF24;
+    --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111111; --paper:#18181B; --sunk:#202024; --ink:#F4F4F5; --ink-2:#BDBDC5; --ink-3:#93939C; --line:#2B2B30; --line-2:#3B3B42;
+  --action:#F05A28; --action-ink:#18181B; --action-soft:rgba(240,90,40,.15); --action-line:rgba(240,90,40,.42);
+  --ok:#86EFAC; --ok-bg:rgba(34,197,94,.16); --warn:#FCD34D; --warn-bg:rgba(251,191,36,.15); --bad:#FCA5A5; --bad-bg:rgba(239,68,68,.17); --mute:#D4D4D8; --mute-bg:#2B2B30;
+  --bad-num:#F87171; --warn-num:#FBBF24;
+  --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.35);
+  color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}
+body{background:var(--bg);color:var(--ink);font-family:var(--f);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.wrap{max-width:1040px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3,h4{text-wrap:balance;margin:0;line-height:1.15}
+p{margin:0}
+a{color:var(--action);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--action);outline-offset:2px;border-radius:4px}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--m)}
+
+/* ── Portada ─────────────────────────────────────────────── */
+.cover{padding-block:44px 36px}
+.cover-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:40px;align-items:center}
+.kicker{font:600 12px/1 var(--m);letter-spacing:.08em;text-transform:uppercase;color:var(--action)}
+.cover h1{font-size:clamp(34px,5.4vw,54px);font-weight:800;letter-spacing:-.02em;margin-top:14px}
+.cover .lead{font-size:19px;color:var(--ink-2);margin-top:16px;max-width:36ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.meta span{font-size:13px;color:var(--ink-2);background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:5px 11px}
+.oneliner{margin-top:26px;padding:16px 18px;border-left:3px solid var(--action);background:var(--paper);border-radius:0 var(--r-s) var(--r-s) 0;font-size:17px;max-width:52ch}
+.oneliner b{color:var(--ink)}
+.hero-card{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:18px}
+.hero-card .hc-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;color:var(--ink-3)}
+.hero-card .hc-top b{color:var(--ink);font-size:15px}
+.hero-card ul{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.hero-card li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-s);font-size:13.5px}
+.hero-card li span:first-child{font-weight:600;min-width:0}
+.hero-card li small{display:block;font-weight:400;color:var(--ink-3);font-size:12px}
+.hero-card .hc-foot{margin-top:12px;font-size:12.5px;color:var(--ink-3)}
+
+/* ── Rutas ───────────────────────────────────────────────── */
+.routes{padding-block:8px 40px}
+.routes h2{font-size:22px}
+.routes .sub{color:var(--ink-2);margin-top:6px}
+.route-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.route{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:18px;display:flex;flex-direction:column;gap:10px}
+.route h3{font-size:18px}
+.route .who-list{font-size:13.5px;color:var(--ink-2)}
+.route .time{font:600 12px/1 var(--m);color:var(--action);letter-spacing:.04em}
+.route ol{margin:0;padding-left:20px;font-size:14px;color:var(--ink-2);display:grid;gap:3px}
+.route.main{border-color:var(--action-line);box-shadow:0 0 0 3px var(--action-soft)}
+#avance{font-size:13px;color:var(--ink-3);margin-top:14px}
+
+/* ── Índice pegajoso ─────────────────────────────────────── */
+.toc{position:sticky;top:env(safe-area-inset-top,0px);z-index:6;background:var(--bg);border-block:1px solid var(--line)}
+.toc-row{display:flex;gap:6px;overflow-x:auto;padding-block:9px;scrollbar-width:thin}
+.toc a{flex:none;font-size:13px;font-weight:600;color:var(--ink-2);text-decoration:none;padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:var(--paper);white-space:nowrap}
+.toc a:hover{color:var(--ink);border-color:var(--line-2)}
+.toc a.is-done::after{content:"";display:inline-block;width:5px;height:9px;margin-left:7px;border:solid var(--ok);border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-2px)}
+
+/* ── Lección ─────────────────────────────────────────────── */
+.lesson{padding-block:52px;border-bottom:1px solid var(--line)}
+.l-head{display:grid;gap:10px;max-width:70ch}
+.eyebrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font:600 12px/1 var(--m);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3)}
+.eyebrow .n{color:var(--action)}
+.for{font:600 11px/1 var(--f);letter-spacing:.04em;text-transform:uppercase;padding:4px 7px;border-radius:5px;background:var(--mute-bg);color:var(--mute)}
+.lesson h2{font-size:clamp(26px,3.4vw,32px);font-weight:800;letter-spacing:-.01em}
+.why{font-size:18px;color:var(--ink-2)}
+.goal{margin-top:6px;font-size:14.5px;color:var(--ink-2)}
+.goal b{color:var(--ink)}
+.block{margin-top:28px}
+.block > h3{font-size:18px;margin-bottom:12px}
+.prose{max-width:68ch;color:var(--ink-2);display:grid;gap:10px}
+.prose b{color:var(--ink)}
+
+.done-box{margin-top:30px;display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-2)}
+.done-box input{width:20px;height:20px;accent-color:var(--action)}
+
+/* ── Antes / ahora ───────────────────────────────────────── */
+.vs{display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);gap:0;align-items:stretch}
+.vs-card{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.vs-card.old{background:var(--sunk)}
+.vs-card h4{font-size:15px;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+.vs-card ul{margin:0;padding-left:18px;display:grid;gap:7px;font-size:14.5px;color:var(--ink-2)}
+.vs-mid{display:grid;place-items:center;color:var(--action);font-size:24px;font-weight:800}
+.sheet{display:grid;grid-template-columns:auto repeat(4,1fr);gap:2px;font-size:11px;margin-top:14px}
+.sheet div{padding:4px 6px;background:var(--paper);border-radius:3px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet .h{font-weight:700;color:var(--ink);background:transparent}
+.sheet .c1{background:#BBF7D0;color:#14532D}.sheet .c2{background:#FECACA;color:#7F1D1D}.sheet .c3{background:#FDE68A;color:#713F12}.sheet .c0{background:var(--paper)}
+.note-s{font-size:12.5px;color:var(--ink-3);margin-top:10px}
+
+/* ── Tabla de quién ve qué ───────────────────────────────── */
+.scroll{overflow-x:auto}
+.grid-t{width:100%;border-collapse:collapse;font-size:14.5px;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.grid-t th,.grid-t td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.grid-t th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);background:var(--sunk)}
+.grid-t td.c{text-align:center;font-weight:700}
+.yes{color:var(--ok)} .no{color:var(--ink-3);font-weight:400}
+.grid-t tr:last-child td{border-bottom:0}
+
+/* ── Glosario ────────────────────────────────────────────── */
+.words{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.word{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:grid;gap:8px;align-content:start}
+.word h4{font-size:16px}
+.word p{font-size:14px;color:var(--ink-2)}
+.word .eg{font-size:13px;color:var(--ink-3);border-top:1px dashed var(--line);padding-top:8px}
+.rule-eq{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px}
+.rule-eq span{padding:5px 8px;border-radius:6px;background:var(--sunk);border:1px solid var(--line);font-weight:600}
+.rule-eq i{font-style:normal;color:var(--ink-3);font-weight:700}
+.states{display:grid;gap:10px}
+.state{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:start;padding:12px 14px;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s)}
+.state p{font-size:14px;color:var(--ink-2)}
+.state p b{color:var(--ink)}
+
+/* ── Etiquetas (igual que p-tag en la Suite) ─────────────── */
+.tag{display:inline-block;font:700 12px/1.25 var(--f);padding:3px 8px;border-radius:5px;white-space:nowrap}
+.tag.bad{background:var(--bad-bg);color:var(--bad)}
+.tag.warn{background:var(--warn-bg);color:var(--warn)}
+.tag.ok{background:var(--ok-bg);color:var(--ok)}
+.tag.mute{background:var(--mute-bg);color:var(--mute)}
+
+/* ── Maquetas de la Suite ────────────────────────────────── */
+.shot{margin:0;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.shot-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:9px 14px;background:var(--sunk);border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-3)}
+.shot-bar b{color:var(--ink-2);font-weight:600}
+.shot-bar .dots{display:inline-flex;gap:5px;margin-right:6px}
+.shot-bar .dots i{width:9px;height:9px;border-radius:50%;background:var(--line-2);display:block}
+.app{padding:20px 22px;font-size:13.5px;color:var(--ink)}
+.app-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.app-h1{font-size:24px;font-weight:700;letter-spacing:-.01em}
+.app-sub{font-size:12.5px;color:var(--ink-3);margin-top:3px}
+.fresh{font-size:12px;color:var(--ink-3);white-space:nowrap}
+.answer{font-size:16px;font-weight:500;line-height:1.5;margin-top:16px;max-width:62ch}
+.scope-line{font-size:12.5px;color:var(--ink-3);margin-top:6px}
+.kpis{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:14px;padding-bottom:4px}
+.k{display:inline-flex;align-items:baseline;gap:7px;font-size:12px}
+.k b{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.k b.bad{color:var(--bad-num)} .k b.warn{color:var(--warn-num)}
+.k em{font-style:normal;font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:11px}
+.k small{color:var(--ink-3);font-size:11.5px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;background:var(--sunk);border:1px solid var(--line);border-radius:9px}
+.seg span{padding:6px 11px;border-radius:7px;font-size:12.5px;font-weight:500;color:var(--ink-2)}
+.seg span.on{background:var(--paper);color:var(--ink);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.search{flex:1 1 220px;min-width:0;max-width:420px;padding:8px 11px;border:1px solid var(--line-2);border-radius:7px;color:var(--ink-3);font-size:13px;background:var(--paper)}
+.btn{display:inline-flex;align-items:center;gap:6px;font:600 12.5px/1 var(--f);padding:8px 11px;border-radius:7px;border:1px solid var(--line-2);color:var(--ink-2);background:var(--paper);white-space:nowrap}
+.btn.text{border-color:transparent;background:transparent}
+.btn.primary{background:var(--action);border-color:var(--action);color:var(--action-ink)}
+.btn.bad{color:var(--bad);border-color:transparent;background:transparent}
+.acc{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+
+.t{width:100%;border-collapse:collapse;margin-top:14px}
+.t th{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+.t td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.t tr.day-break td{border-top:2px solid var(--line-2)}
+.c{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pri{font-weight:600;color:var(--ink)}
+.sub{color:var(--ink-3);font-size:12px}
+.lnk{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.lnk.act{color:var(--action);text-decoration-color:var(--action-line)}
+@media (max-width:760px){
+  .t thead{display:none}
+  .t,.t tbody,.t tr,.t td{display:block;width:100%}
+  .t tr{border:1px solid var(--line);border-radius:9px;padding:6px 12px;margin-bottom:10px}
+  .t tr.day-break td{border-top:0}
+  .t td{display:grid;grid-template-columns:6.6rem minmax(0,1fr);gap:10px;border:0;padding:7px 0}
+  .t td::before{content:attr(data-label);font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);padding-top:2px}
+}
+
+/* Marcas de la maqueta */
+.pin{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--action);color:var(--action-ink);font:800 12px/1 var(--f);flex:none;vertical-align:middle;box-shadow:0 0 0 3px var(--action-soft)}
+.pinned{display:flex;gap:8px;align-items:flex-start}
+.pinned > .pin{margin-top:1px}
+.legend{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px 26px}
+.legend li{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;color:var(--ink-2)}
+.legend li b{color:var(--ink)}
+.caption{font-size:12.5px;color:var(--ink-3);margin-top:10px}
+
+/* Diálogo y panel lateral */
+.dlg-stage{background:var(--sunk);border:1px solid var(--line);border-radius:var(--r);padding:24px 16px;display:grid;place-items:center}
+.dlg{width:100%;max-width:560px;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);font-size:13.5px}
+.dlg-h{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:16px 18px 6px;font-size:17px;font-weight:700}
+.dlg-h .x{color:var(--ink-3);font-weight:400;font-size:18px}
+.dlg-b{padding:8px 18px 18px;display:grid;gap:10px}
+.lbl{font-size:12.5px;font-weight:700;color:var(--ink);margin-top:4px}
+.field{padding:8px 11px;border:1px solid var(--line-2);border-radius:7px;color:var(--ink);background:var(--paper);display:flex;justify-content:space-between;gap:8px}
+.field.empty{color:var(--ink-3)}
+.days{display:flex;flex-wrap:wrap;gap:5px}
+.days span{min-width:44px;text-align:center;padding:8px 6px;border:1px solid var(--line-2);border-radius:7px;font-weight:600;color:var(--ink-2);font-size:12.5px}
+.days span.on{background:var(--action);border-color:var(--action);color:var(--action-ink)}
+.preview{padding:9px 11px;background:var(--sunk);border-radius:7px;font-size:13px}
+.toast{margin-top:14px;padding:10px 12px;border:1px solid var(--ok-bg);background:var(--ok-bg);color:var(--ok);border-radius:8px;font-size:13.5px;font-weight:600}
+.warnbox{padding:9px 11px;background:var(--warn-bg);color:var(--warn);border-radius:7px;font-size:13px}
+.peek{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);min-height:100%}
+.peek-dim{background:var(--sunk);padding:18px;display:grid;align-content:start;gap:10px}
+.peek-dim .ghost{height:14px;border-radius:4px;background:var(--line)}
+.peek-panel{border-left:1px solid var(--line);padding:18px;display:grid;gap:14px;align-content:start}
+.peek-panel h5{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin:0 0 4px}
+.peek-title{font-size:18px;font-weight:700}
+@media (max-width:760px){.peek{grid-template-columns:1fr}.peek-dim{display:none}.peek-panel{border-left:0}}
+
+/* Embudo */
+.funnel{display:grid;gap:10px;margin-top:14px}
+.funnel-total{font-size:15px;font-weight:600}
+.step-row{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:12px;align-items:center}
+.step-row .bar{height:12px;background:var(--sunk);border:1px solid var(--line);border-radius:999px;overflow:hidden;position:relative}
+.step-row .bar i{position:absolute;inset:0 auto 0 0;background:var(--action);border-radius:999px}
+.step-row .bar s{position:absolute;inset:0 auto 0 0;background:var(--action-soft);border-right:2px solid var(--action-line)}
+.step-row .bar i{z-index:1}
+.step-name{font-size:13px;font-weight:600;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.step-name.on{text-decoration-color:var(--action);text-decoration-thickness:2px}
+.step-sub{font-size:12px;color:var(--ink-3)}
+@media (max-width:640px){.step-row{grid-template-columns:1fr}}
+
+/* ── Diagramas ───────────────────────────────────────────── */
+.life{display:grid;gap:16px}
+.lane{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.lane h4{font-size:14px;color:var(--ink-2);margin-bottom:12px;font-weight:600}
+.chain{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.node{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper);min-width:0}
+.node small{font-size:12px;color:var(--ink-3)}
+.arrow{display:flex;flex-direction:column;align-items:center;font-size:11.5px;color:var(--ink-3);text-align:center;max-width:150px;line-height:1.3}
+.arrow::after{content:"";display:block;width:52px;height:2px;background:var(--ink-3);margin-top:6px;position:relative;
+  -webkit-mask:linear-gradient(#000 0 0);}
+.arrow b{color:var(--action);font-size:20px;line-height:1}
+@media (max-width:760px){.chain{flex-direction:column;align-items:stretch}.arrow{max-width:none;flex-direction:row;gap:8px;justify-content:flex-start;padding-left:12px}.arrow::after{display:none}.arrow b{transform:rotate(90deg)}}
+.side-states{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.golden{margin-top:16px;padding:14px 16px;border-radius:var(--r-s);background:var(--action-soft);border:1px solid var(--action-line);font-weight:600}
+
+.decide{display:grid;gap:10px;max-width:820px}
+.q-row{display:grid;grid-template-columns:minmax(0,1fr) 70px minmax(0,1fr);gap:0;align-items:center}
+.q{background:var(--paper);border:2px solid var(--ink);border-radius:10px;padding:12px 14px;font-weight:700}
+.yes-arrow{text-align:center;font:700 12px/1.2 var(--f);color:var(--ok)}
+.yes-arrow b{display:block;font-size:20px}
+.r{border-radius:10px;padding:12px 14px;font-size:14.5px;border:1px solid var(--line);background:var(--paper)}
+.r b{display:block}
+.r.good{background:var(--ok-bg);border-color:transparent;color:var(--ok)}
+.r.act{background:var(--action-soft);border-color:var(--action-line)}
+.r.act b{color:var(--ink)}
+.no-arrow{padding-left:22px;font:700 12px/1.2 var(--f);color:var(--bad)}
+@media (max-width:640px){.q-row{grid-template-columns:1fr}.yes-arrow{text-align:left;padding:6px 0 6px 14px}.yes-arrow b{display:inline;transform:rotate(90deg)}}
+
+.steps4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;counter-reset:s}
+.st{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:grid;gap:8px;align-content:start}
+.st .big{font:800 30px/1 var(--f);color:var(--action)}
+.st h4{font-size:15.5px}
+.st p{font-size:13.5px;color:var(--ink-2)}
+@media (max-width:860px){.steps4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.steps4{grid-template-columns:1fr}}
+
+/* Calendarios de ejemplo */
+.examples{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.ex{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:grid;gap:10px;align-content:start}
+.ex h4{font-size:15.5px}
+.ex .said{font-size:13.5px;color:var(--ink-2);font-style:italic}
+.ex dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;margin:0;font-size:13px}
+.ex dt{color:var(--ink-3)} .ex dd{margin:0;font-weight:600}
+.mcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;font-size:12px;text-align:center;max-width:300px}
+.mcal .h{font-weight:700;color:var(--ink-3);font-size:10.5px;padding-bottom:2px}
+.mcal span{padding:6px 0;border-radius:5px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.mcal .hit{background:var(--action);color:var(--action-ink);font-weight:800}
+.mcal .off{color:var(--ink-3);text-decoration:line-through;background:var(--sunk)}
+.mcal .we{color:var(--ink-3)}
+.mcal-title{font-size:12.5px;font-weight:700}
+.tl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:11.5px;text-align:center}
+.tl div{padding:8px 2px;border-top:3px solid var(--line-2)}
+.tl .a{border-top-color:var(--ink)} .tl .hit{border-top-color:var(--action);font-weight:700;color:var(--ink)}
+.tl small{display:block;color:var(--ink-3)}
+
+/* Así sí / así no */
+.dd{display:grid;gap:12px}
+.dd-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.dd-c{border-radius:var(--r-s);padding:13px 14px;font-size:14.5px;display:grid;gap:4px}
+.dd-c span{font:800 11px/1 var(--f);letter-spacing:.06em;text-transform:uppercase}
+.dd-c.n{background:var(--bad-bg);color:var(--bad)}
+.dd-c.y{background:var(--ok-bg);color:var(--ok)}
+.dd-c p{color:var(--ink)}
+@media (max-width:640px){.dd-row{grid-template-columns:1fr}}
+
+/* Cajas de compruébalo, casos y tips */
+details.check,details.case{background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);padding:0;margin-top:22px;max-width:760px}
+details.case{margin-top:0}
+details summary{cursor:pointer;padding:13px 16px;font-weight:600;list-style:none;display:flex;gap:10px;align-items:flex-start}
+details summary::-webkit-details-marker{display:none}
+details summary::before{content:"+";display:inline-grid;place-items:center;flex:none;width:20px;height:20px;border-radius:5px;background:var(--sunk);color:var(--ink-2);font-weight:800;line-height:1}
+details[open] summary::before{content:"−"}
+details .ans{padding:0 16px 14px 46px;color:var(--ink-2);font-size:14.5px;display:grid;gap:6px}
+details .ans b{color:var(--ink)}
+.cases{display:grid;gap:10px;max-width:820px}
+.case-tag{font:700 11px/1 var(--f);letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);margin-right:4px}
+.tip{display:flex;gap:12px;padding:13px 15px;border-radius:var(--r-s);background:var(--paper);border:1px dashed var(--line-2);font-size:14.5px;color:var(--ink-2);max-width:760px}
+.tip b{color:var(--ink)}
+.tip .ti{font:800 11px/1.6 var(--f);letter-spacing:.05em;text-transform:uppercase;color:var(--action);flex:none}
+.soon{display:flex;gap:12px;padding:13px 15px;border-radius:var(--r-s);background:var(--sunk);border:1px solid var(--line);font-size:14px;color:var(--ink-2);max-width:760px}
+.soon .ti{font:800 11px/1.6 var(--f);letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);flex:none}
+.motivos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+.motivo{background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);padding:11px 13px;font-size:13.5px;color:var(--ink-2)}
+.motivo b{display:block;color:var(--ink);font-size:14px}
+
+.maint{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.mt{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:15px;display:grid;gap:7px;align-content:start}
+.mt .btn{justify-self:start}
+.mt p{font-size:13.5px;color:var(--ink-2)}
+
+/* ── Autoevaluación ──────────────────────────────────────── */
+.quiz{display:grid;gap:14px;max-width:820px}
+.qz{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin:0}
+.qz legend{font-weight:700;font-size:15.5px;padding:0;display:flex;gap:10px}
+.qz legend span{color:var(--action);font-variant-numeric:tabular-nums}
+.opts{display:grid;gap:6px;margin-top:12px}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:14.5px;color:var(--ink-2)}
+.opt:hover{border-color:var(--line-2)}
+.opt input{margin-top:3px;accent-color:var(--action);flex:none}
+.opt.right{border-color:transparent;background:var(--ok-bg);color:var(--ok);font-weight:600}
+.opt.wrong{border-color:transparent;background:var(--bad-bg);color:var(--bad)}
+.fb{margin-top:10px;font-size:14px;color:var(--ink-2)}
+.fb:empty{display:none}
+.score{position:sticky;bottom:max(12px,env(safe-area-inset-bottom,0px));background:var(--paper);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:12px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;max-width:820px}
+.score b{font-size:18px}
+.reset{font:600 13px/1 var(--f);padding:9px 12px;border-radius:7px;border:1px solid var(--line-2);background:var(--paper);color:var(--ink);cursor:pointer}
+
+/* ── Tarjeta de bolsillo ─────────────────────────────────── */
+.pocket{max-width:560px;background:var(--paper);border:2px solid var(--ink);border-radius:16px;padding:22px;display:grid;gap:14px}
+.pocket .ph{display:flex;justify-content:space-between;gap:10px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:10px}
+.pocket .ph b{font-size:19px;font-weight:800}
+.pocket .ph span{font:600 11px/1 var(--m);color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em}
+.pocket ol{margin:0;padding-left:0;list-style:none;display:grid;gap:9px;counter-reset:p}
+.pocket ol li{counter-increment:p;display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px;font-size:14px}
+.pocket ol li::before{content:counter(p);display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--action);color:var(--action-ink);font-weight:800;font-size:12px}
+.pocket .mini{display:grid;gap:4px;font-size:13px;padding-left:34px;color:var(--ink-2)}
+.pocket .legend-s{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;font-size:13px;color:var(--ink-2);border-top:1px solid var(--line);padding-top:12px}
+.pocket .gold{font-weight:800;font-size:14.5px;text-align:center;padding:10px;border-radius:9px;background:var(--action-soft)}
+
+/* ── Guía de quien capacita ──────────────────────────────── */
+.guide{background:var(--paper);border-top:1px solid var(--line)}
+.princ{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.pr{border:1px solid var(--line);border-radius:var(--r);padding:16px;display:grid;gap:6px;align-content:start;background:var(--bg)}
+.pr h4{font-size:15.5px}
+.pr p{font-size:14px;color:var(--ink-2)}
+.pr .src{font-size:12px;color:var(--ink-3)}
+.agenda{display:grid;gap:8px;max-width:860px}
+.ag{display:grid;grid-template-columns:92px minmax(0,1fr);gap:14px;align-items:start;padding:11px 14px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--bg)}
+.ag .tm{font:600 13px/1.4 var(--m);color:var(--action)}
+.ag b{display:block}
+.ag p{font-size:14px;color:var(--ink-2)}
+.ag .mode{font:700 11px/1 var(--f);letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);margin-left:6px}
+.bar60{display:flex;height:16px;border-radius:999px;overflow:hidden;border:1px solid var(--line);max-width:860px;margin-bottom:12px}
+.bar60 i{display:block;height:100%}
+.waves{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.wave{border:1px solid var(--line);border-radius:var(--r);padding:16px;background:var(--bg);display:grid;gap:6px;align-content:start}
+.wave .wn{font:700 12px/1 var(--m);color:var(--action);letter-spacing:.06em;text-transform:uppercase}
+.wave p{font-size:14px;color:var(--ink-2)}
+@media (max-width:760px){.waves{grid-template-columns:1fr}}
+.checklist{list-style:none;margin:0;padding:0;display:grid;gap:8px;max-width:760px}
+.checklist li{display:flex;gap:10px;font-size:14.5px;color:var(--ink-2)}
+.checklist li::before{content:"";flex:none;width:16px;height:16px;border:2px solid var(--line-2);border-radius:4px;margin-top:3px}
+.foot{padding-block:36px 56px;color:var(--ink-3);font-size:13px}
+
+@media (max-width:860px){
+  .cover-grid{grid-template-columns:1fr}
+  .route-grid{grid-template-columns:1fr}
+  .vs{grid-template-columns:1fr}
+  .vs-mid{transform:rotate(90deg);padding-block:4px}
+  .state{grid-template-columns:1fr;gap:6px}
+}
+
+/* ── Parte 2 · Gerencia ──────────────────────────────────── */
+.meta a{font-size:13px;font-weight:700;color:var(--action);background:var(--action-soft);border:1px solid var(--action-line);border-radius:999px;padding:5px 11px;text-decoration:none}
+.route .go{margin-top:auto;font-weight:700;font-size:14px;text-decoration:none}
+.toc a.part{color:var(--action);border-color:var(--action-line);background:var(--action-soft)}
+.part-band{background:var(--action-soft);border-block:1px solid var(--action-line);padding-block:52px}
+.part-band h2{font-size:clamp(30px,4.2vw,42px);font-weight:800;letter-spacing:-.015em;margin-top:12px}
+.part-band .why{margin-top:12px;max-width:68ch}
+.fmap-t{font-size:16px;margin-top:30px}
+.fmap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+.fn{display:grid;gap:5px;align-content:start;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:14px;text-decoration:none;color:var(--ink)}
+.fn:hover{border-color:var(--action-line)}
+.fn-n{font:700 11px/1 var(--m);color:var(--action);letter-spacing:.06em}
+.fn b{font-size:15px;line-height:1.25}
+.fn small{font-size:12.5px;color:var(--ink-3)}
+@media (max-width:860px){.fmap{grid-template-columns:repeat(2,minmax(0,1fr))}}
+mark.hl{background:var(--action-soft);color:inherit;border-radius:3px;padding:0 3px;box-shadow:0 0 0 1px var(--action-line)}
+.seg span.hl-seg{box-shadow:inset 0 0 0 2px var(--action);color:var(--ink);font-weight:700}
+.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:grid;gap:10px;align-content:start;font-size:13.5px}
+.panel .seg{justify-self:start}
+.mgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.mgrid span{text-align:center;padding:6px 0;border:1px solid var(--line-2);border-radius:6px;font-size:12px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.mgrid span.on{background:var(--action);border-color:var(--action);color:var(--action-ink);font-weight:700}
+.mgrid span.wide{grid-column:span 4}
+.flowh{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+@media (max-width:760px){.flowh{flex-direction:column;align-items:stretch}}
+.multi{max-width:640px;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.multi-h{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;padding:12px 14px;background:var(--sunk);border-bottom:1px solid var(--line)}
+.multi-r{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.5fr);gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);font-size:14px;align-items:baseline}
+.multi-r:last-child{border-bottom:0}
+@media (max-width:560px){.multi-r{grid-template-columns:1fr;gap:2px}}
+.two-dlg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px}
+.btn.danger-solid{background:var(--bad-num);border-color:var(--bad-num);color:var(--paper)}
+/* Casillas de las maquetas (PQ.3.21): como las de la Suite, marcada = relleno del color de acción. */
+.checks{display:flex;flex-wrap:wrap;gap:6px 16px}
+.ck{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink)}
+.ck::before{content:"";width:16px;height:16px;flex:none;border:1.5px solid var(--line-2);border-radius:4px;background:var(--paper)}
+.ck.on::before{background:var(--action);border-color:var(--action);box-shadow:inset 0 0 0 3px var(--paper)}
+/* Con el dedo, todo lo que se toca del manual mide 44 px (la prueba visual midió el índice en 34 y la liga de regreso en 18). */
+@media (pointer: coarse){
+  .toc a,.backbar a,.route .go,.meta a,.reset,.fn,details summary,.opt,.done-box{min-height:44px}
+  .toc a,.backbar a,.route .go,.meta a{display:inline-flex;align-items:center}
+}
+
+/* [PGP.236] Piezas propias del manual de Facturas fuera de norma (el resto es el CSS del manual del Calendario). */
+.reglas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.regla{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:grid;gap:8px;align-content:start}
+.regla .tag{justify-self:start}
+.regla h3{font-size:16.5px}
+.regla p{font-size:14px;color:var(--ink-2)}
+.regla .dice{font-size:13px;color:var(--ink);background:var(--sunk);border-radius:var(--r-s);padding:9px 11px;border-left:3px solid var(--line-2)}
+.regla .sale b{color:var(--ink)}
+.cita{padding:10px 14px;border-left:3px solid var(--action-line);background:var(--paper);border-radius:0 var(--r-s) var(--r-s) 0;color:var(--ink);font-size:14.5px}
+.msg-err{display:grid;gap:4px;max-width:760px;padding:13px 15px;border-radius:var(--r-s);background:var(--bad-bg);color:var(--bad);font-size:14px}
+.msg-err b{font-size:14.5px}
+.msg-err span{color:var(--ink)}
+.peek-panel .datos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;font-size:12.5px;min-width:0}
+.peek-panel .datos > div{display:grid;gap:2px;min-width:0}
+.peek-panel .datos .mono{overflow-wrap:anywhere}
+.grid-t.donde td:first-child{min-width:150px}
+.peek{font-size:13.5px;color:var(--ink)}
+/* En el celular, las tablas de explicación se apilan como tarjetas; cada celda lleva el rótulo de su columna
+   (data-label, lo pone armar.js desde el encabezado). */
+@media (max-width:640px){
+  .grid-t.stack thead{display:none}
+  .grid-t.stack,.grid-t.stack tbody,.grid-t.stack tr,.grid-t.stack td{display:block;width:100%}
+  .grid-t.stack tr{border-bottom:1px solid var(--line);padding:8px 0}
+  .grid-t.stack tr:last-child{border-bottom:0}
+  .grid-t.stack td{border:0;padding:5px 14px}
+  .grid-t.stack td:first-child{font-weight:700;color:var(--ink)}
+  .grid-t.stack td:not(:first-child)::before{content:attr(data-label);display:block;font:700 10.5px/1.6 var(--f);letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3)}
+}
+/* «Sin medir» es severity info en la Suite: el sky de Aura (100/700 en claro; 500 al 16 % y 300 en oscuro). */
+:root{--info:#0369A1;--info-bg:#E0F2FE}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--info:#7DD3FC;--info-bg:rgba(14,165,233,.16)}}
+:root[data-theme="dark"]{--info:#7DD3FC;--info-bg:rgba(14,165,233,.16)}
+.tag.info{background:var(--info-bg);color:var(--info)}
+</style>
+<style>
+/* Lo que el artifact traía de su envoltura y un documento suelto no: márgenes, safe-area y la liga de regreso. */
+:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0}
+img{max-width:100%}
+.backbar{padding-block:14px 0;font-size:14px}
+.backbar a{font-weight:600;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap backbar"><a href="/finanzas/facturas-fuera-de-norma">← Ir a Facturas fuera de norma</a></div>
+<!-- ═════════════════ PORTADA ═════════════════ -->
+<header class="cover">
+  <div class="wrap cover-grid">
+    <div>
+      <p class="kicker">Finanzas · Manual de capacitación</p>
+      <h1>Facturas fuera de norma, desde cero</h1>
+      <p class="lead">Qué factura no sirve para pagar, para un gasto o para una compra, dónde te la vas a topar y qué haces cuando te detiene. Con una parte completa para Administración y Contabilidad: decidir si se usa.</p>
+      <div class="meta">
+        <span>En la Suite: Finanzas › Pagos › Fuera de norma</span>
+        <span>Describe la Suite al lun 1 dic 2026</span>
+        <span>Los proveedores de los ejemplos son inventados</span>
+        <a href="#decide">Parte 2: quien decide ›</a>
+      </div>
+      <p class="oneliner">Una factura recibida tiene que ser <b>a nuestro nombre con régimen 612, con efectos fiscales y vigente</b>. Si no, la Suite no la deja usar hasta que alguien con autoridad decida, o hasta que el proveedor la corrija.</p>
+    </div>
+    <div class="hero-card" aria-label="Ejemplo de lo que la norma revisa">
+      <div class="hc-top"><b>Facturas fuera de norma</b><span>por decidir</span></div>
+      <ul>
+        <li><span>SEGUROS EJEMPLO<small>Póliza de flotilla · $48,720.00</small></span><span class="tag warn">Régimen distinto de 612</span></li>
+        <li><span>PAPELERÍA EJEMPLO<small>Hojas y tóner · $3,915.60</small></span><span class="tag warn">Uso S01 (sin efectos fiscales)</span></li>
+        <li><span>REFACCIONES EJEMPLO<small>Ya en el pago del jue 4 dic</small></span><span class="tag warn">Régimen distinto de 612</span></li>
+      </ul>
+      <p class="hc-foot">Basta una firma, de Administración o de Contabilidad, y queda quién, cuándo y por qué.</p>
+    </div>
+  </div>
+</header>
+
+<!-- ═════════════════ RUTAS ═════════════════ -->
+<section class="routes" aria-labelledby="rutas-t">
+  <div class="wrap">
+    <h2 id="rutas-t">Elige tu ruta</h2>
+    <p class="sub">A casi todos les toca toparse con una factura detenida. Decidir es de pocos. Aprende sólo lo que vas a usar.</p>
+    <div class="route-grid">
+      <article class="route main">
+        <span class="time">≈ 35 MIN</span>
+        <h3>Me topé con una factura detenida</h3>
+        <p class="who-list">Tesorería y quien programa o autoriza pagos, quien pide un gasto, quien revisa las facturas de las entradas, Contabilidad con el libro de compras y las pólizas.</p>
+        <ol>
+          <li><a href="#l0">Para qué sirve</a> · <a href="#l1">Las reglas</a></li>
+          <li><a href="#l2">Las cuatro etiquetas</a> · <a href="#l3">Dónde te la topas</a></li>
+          <li><a href="#l4">Qué hacer</a> · <a href="#l5">El Calendario de pagos</a></li>
+          <li><a href="#practica">Práctica</a> y <a href="#examen">autoevaluación</a></li>
+        </ol>
+      </article>
+      <article class="route">
+        <span class="time">≈ 1 H · EN UNA SESIÓN</span>
+        <h3>Decido si se usa</h3>
+        <p class="who-list">Administración y Contabilidad (los perfiles con la llave «Decidir facturas fuera de norma fiscal»).</p>
+        <ol>
+          <li>Parte 1: toda la ruta anterior</li>
+          <li><a href="#decide">Parte 2</a>: <a href="#d1">la bandeja</a> · <a href="#d2">abrir una factura</a></li>
+          <li><a href="#d3">Decidir</a> · <a href="#d4">qué pasa después</a> · <a href="#d5">revocar</a></li>
+          <li><a href="#d6">Cómo decidir</a> · <a href="#dcasos">casos</a> · <a href="#dexamen">autoevaluación</a></li>
+        </ol>
+      </article>
+      <article class="route">
+        <span class="time">≈ 10 MIN</span>
+        <h3>Sólo consulto</h3>
+        <p class="who-list">Dirección, gerencias y quien quiere saber por qué un pago no salió.</p>
+        <ol>
+          <li><a href="#l0">Para qué sirve</a></li>
+          <li><a href="#l1">Las reglas</a></li>
+          <li><a href="#d1">La bandeja</a> (vista «Decididas»)</li>
+          <li><a href="#tarjeta">La tarjeta</a></li>
+        </ol>
+      </article>
+    </div>
+    <p id="avance">Al final de cada lección hay una casilla para marcar tu avance.</p>
+  </div>
+</section>
+
+<nav class="toc" aria-label="Lecciones">
+  <div class="wrap toc-row">
+    <a href="#l0" data-toc="l0">0 · Para qué</a>
+    <a href="#l1" data-toc="l1">1 · Las reglas</a>
+    <a href="#l2" data-toc="l2">2 · Etiquetas</a>
+    <a href="#l3" data-toc="l3">3 · Dónde</a>
+    <a href="#l4" data-toc="l4">4 · Qué hacer</a>
+    <a href="#l5" data-toc="l5">5 · Pagos</a>
+    <a href="#errores">Errores comunes</a>
+    <a href="#practica">Práctica</a>
+    <a href="#examen">Autoevaluación</a>
+    <a href="#tarjeta">Tarjeta</a>
+    <a href="#decide" class="part">Parte 2 · Quien decide</a>
+    <a href="#d1" data-toc="d1">D1 · La bandeja</a>
+    <a href="#d2" data-toc="d2">D2 · Abrir</a>
+    <a href="#d3" data-toc="d3">D3 · Decidir</a>
+    <a href="#d4" data-toc="d4">D4 · Después</a>
+    <a href="#d5" data-toc="d5">D5 · Revocar</a>
+    <a href="#d6" data-toc="d6">D6 · Cómo decidir</a>
+    <a href="#guia">Para capacitar</a>
+  </div>
+</nav>
+
+<!-- ═════════════════ L0 ═════════════════ -->
+<section class="lesson" id="l0">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección 0</span> · ≈ 4 min <span class="for">Todos</span></p>
+      <h2>Para qué sirve</h2>
+      <p class="why">Cada mes llegaban facturas que Contabilidad no podía deducir: venían sin efectos fiscales, a nombre de otro régimen, o eran PUE pagadas en un mes que ya había cerrado. Se descubría tarde, cuando el dinero ya había salido.</p>
+    </div>
+    <div class="block">
+      <div class="vs">
+        <div class="vs-card old">
+          <h4>Antes</h4>
+          <ul>
+            <li>El Calendario pintaba un aviso, pero el pago se podía autorizar igual.</li>
+            <li>Una factura S01 entraba al gasto o al libro de compras como cualquier otra.</li>
+            <li>Cada pantalla revisaba cosas distintas, a su manera.</li>
+            <li>Nadie sabía quién había aceptado una factura rara, ni por qué.</li>
+          </ul>
+        </div>
+        <div class="vs-mid" aria-hidden="true">→</div>
+        <div class="vs-card">
+          <h4>Ahora</h4>
+          <ul>
+            <li>Una sola regla, la misma en Pagos, Gastos, Compras y Contabilidad.</li>
+            <li>La factura que no cumple <b>se detiene antes de escribir</b>, con el motivo en palabras.</li>
+            <li>Lo que tiene arreglo se decide en <b>un solo lugar</b>: Finanzas › Pagos › Fuera de norma.</li>
+            <li>Cada decisión queda con nombre, fecha y motivo, para todos.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">La idea</span><span>La Suite no te prohíbe trabajar: te avisa <b>antes</b> de que el error cueste. Lo que se puede arreglar tiene una salida clara, y el mensaje te dice cuál.</span></div>
+    </div>
+    <label class="done-box"><input type="checkbox" data-leccion="l0"> Ya lo entendí</label>
+  </div>
+</section>
+
+<!-- ═════════════════ L1 ═════════════════ -->
+<section class="lesson" id="l1">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección 1</span> · ≈ 8 min <span class="for">Todos</span></p>
+      <h2>Las reglas, en llano</h2>
+      <p class="why">Son seis reglas. Todas miran datos que el proveedor escribió en la factura (el CFDI) o lo que dice el SAT, no algo que capturemos nosotros.</p>
+    </div>
+    <div class="block">
+      <div class="reglas">
+        <article class="regla">
+          <span class="tag bad">No se paga</span>
+          <h3>Cancelada</h3>
+          <p>El SAT la tiene cancelada. Ya no vale para nada fiscal.</p>
+          <p class="dice">«El SAT la tiene cancelada: sólo informativa. Pide la que la sustituye»</p>
+          <p class="sale"><b>Salida:</b> pide al proveedor la factura que la sustituye.</p>
+        </article>
+        <article class="regla">
+          <span class="tag warn">Pide decisión</span>
+          <h3>Uso S01 (sin efectos fiscales)</h3>
+          <p>El proveedor timbró la factura diciendo que no tiene efectos fiscales: no es deducible.</p>
+          <p class="dice">«Uso S01 (sin efectos fiscales): necesita la autorización de Administración o Contabilidad»</p>
+          <p class="sale"><b>Salida:</b> que Administración o Contabilidad decida si se usa, o que el proveedor la vuelva a timbrar con el uso correcto.</p>
+        </article>
+        <article class="regla">
+          <span class="tag warn">Pide decisión</span>
+          <h3>Régimen distinto de 612</h3>
+          <p>La empresa es persona física con actividad empresarial: <b>régimen 612</b>. La factura llegó a nuestro nombre con otro régimen.</p>
+          <p class="dice">«Viene a nuestro nombre con régimen 606, no 612: necesita la autorización de Administración o Contabilidad, o que el emisor la vuelva a timbrar»</p>
+          <p class="sale"><b>Salida:</b> que el emisor la vuelva a timbrar con 612, o que se decida si se usa.</p>
+        </article>
+        <article class="regla">
+          <span class="tag bad">No se paga</span>
+          <h3>PUE de un mes anterior</h3>
+          <p>Sólo la <b>PUE</b>, sólo al <b>pagar</b>, y sólo por transferencia o cheque (forma 02 o 03). Una factura PUE dice «ya me pagaste en este mes»: si el pago sale en un mes posterior, no se puede deducir.</p>
+          <p class="dice">«PUE del 15-oct: su mes cerró el 31-oct y el pago sale el 4-dic. No se paga: pide al proveedor que la sustituya por PPD»</p>
+          <p class="sale"><b>Salida:</b> el proveedor la cancela y la sustituye por una PPD, y emite su complemento de pago (REP) cuando cobra.</p>
+        </article>
+        <article class="regla">
+          <span class="tag warn">Pide decisión</span>
+          <h3>PPD de un ejercicio anterior</h3>
+          <p>La PPD <b>no tiene problema de mes</b>: lo que la acota es la declaración anual. Una PPD de un año se recibe hasta el <b>15 de enero</b> del año siguiente y se paga sola hasta el <b>31 de marzo</b>. Pasado su plazo, pide decisión.</p>
+          <p class="dice">«PPD del ejercicio 2025 (se pagaba sola hasta el 31-mar-2026 y el pago sale el 4-dic-2026): necesita la autorización de Administración o Contabilidad»</p>
+          <p class="sale"><b>Salida:</b> que Administración o Contabilidad decida si se usa. En la bandeja aparece cuando ya está en un pago del Calendario (ver <a href="#nofalta">lo que todavía no está</a>).</p>
+        </article>
+        <article class="regla">
+          <span class="tag info">Sin medir</span>
+          <h3>Sin verificar en el SAT</h3>
+          <p>El SAT todavía no confirma si sigue vigente. La Suite lo pregunta sola cada noche.</p>
+          <p class="dice">Al pagar: «El SAT todavía no la verifica: no se paga hasta que el escáner nocturno la verifique»</p>
+          <p class="sale"><b>Salida:</b> esperar a la noche. Para registrar un gasto o una compra es sólo un aviso: no detiene.</p>
+        </article>
+      </div>
+    </div>
+    <div class="block">
+      <h3>Lo que pasa solo, sin pedir decisión</h3>
+      <div class="motivos">
+        <div class="motivo"><b>El IMSS</b>Timbra con régimen 606 y no re-timbra. Es excepción por regla: su régimen no pide decisión. Si el IMSS manda una factura cancelada, esa sí se detiene.</div>
+        <div class="motivo"><b>Las comisiones del banco</b>BBVA, Banorte y Santander cobran sus comisiones solos y timbran con S01. No tienen a quién pedirle otra factura: pasan.</div>
+        <div class="motivo"><b>Los traslados</b>Una factura de traslado (tipo T) lleva S01 porque el SAT lo exige. No ampara dinero: no pide decisión.</div>
+        <div class="motivo"><b>PUE con tarjeta o efectivo</b>Ya se pagó en el momento. La regla de la PUE sólo mira transferencias y cheques.</div>
+      </div>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">Para no confundirse</span><span>«Régimen» es el del <b>receptor</b> (nosotros, 612), no el del proveedor. El proveedor puede tener el régimen que quiera; lo que importa es con qué régimen nos puso a nosotros en la factura.</span></div>
+    </div>
+    <details class="check">
+      <summary>Compruébalo: una factura de un proveedor de papelería trae uso S01. ¿Se puede pagar?</summary>
+      <div class="ans"><p><b>Se puede programar, pero no autorizar</b> hasta que Administración o Contabilidad decida si se usa, o hasta que el proveedor la vuelva a timbrar con otro uso.</p></div>
+    </details>
+    <label class="done-box"><input type="checkbox" data-leccion="l1"> Ya lo entendí</label>
+  </div>
+</section>
+
+<!-- ═════════════════ L2 ═════════════════ -->
+<section class="lesson" id="l2">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección 2</span> · ≈ 5 min <span class="for">Todos</span></p>
+      <h2>Las cuatro etiquetas</h2>
+      <p class="why">Cada regla termina en una de cuatro etiquetas. La etiqueta siempre lleva su palabra: nadie tiene que adivinar por el color.</p>
+    </div>
+    <div class="block">
+      <div class="scroll">
+        <table class="grid-t stack">
+          <thead><tr><th>Lo que dice la etiqueta</th><th>Qué significa</th><th>Qué haces tú</th></tr></thead>
+          <tbody>
+            <tr><td data-label="Lo que dice la etiqueta"><span class="tag warn">Pide decisión</span></td><td data-label="Qué significa">Tiene arreglo, pero no lo decides tú. Sin decisión se ve y se puede programar, pero no se usa.</td><td data-label="Qué haces tú">Avisa a Administración o Contabilidad, o pide al proveedor que la corrija.</td></tr>
+            <tr><td data-label="Lo que dice la etiqueta"><span class="tag bad">No se paga</span></td><td data-label="Qué significa">Ninguna firma la arregla: cancelada, PUE de un mes anterior, factura emitida por nosotros, o alguien ya decidió «No se usa».</td><td data-label="Qué haces tú">Consigue otra factura: la que la sustituye, una PPD, o una correcta.</td></tr>
+            <tr><td data-label="Lo que dice la etiqueta"><span class="tag info">Sin medir</span></td><td data-label="Qué significa">Todavía no se sabe: el SAT no la ha verificado, o a la factura le falta un dato (su fecha, su régimen). Nunca se pinta como buena.</td><td data-label="Qué haces tú">Si es el SAT, espera a mañana para autorizar. Si le falta un dato, se dice y no detiene.</td></tr>
+            <tr><td data-label="Lo que dice la etiqueta"><span class="tag mute">Aviso</span></td><td data-label="Qué significa">Se usa, pero hay algo que saber. Por ejemplo: ya se decidió «Se usa», o es una excepción por regla (el IMSS, la comisión del banco).</td><td data-label="Qué haces tú">Nada.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="caption">En la Suite, «Sin medir» va en azul y «Aviso» en gris. La palabra siempre lo dice: no hace falta distinguir el color.</p>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">La decisión es por regla</span><span>Una factura puede traer S01 <b>y</b> otro régimen. Cada regla se decide aparte. Y si después aparece otra (por ejemplo, el SAT la cancela), esa no estaba decidida y vuelve a detener.</span></div>
+    </div>
+    <label class="done-box"><input type="checkbox" data-leccion="l2"> Ya lo entendí</label>
+  </div>
+</section>
+
+<!-- ═════════════════ L3 ═════════════════ -->
+<section class="lesson" id="l3">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección 3</span> · ≈ 8 min <span class="for">Todos</span></p>
+      <h2>Dónde te la vas a topar</h2>
+      <p class="why">La misma regla vive en siete lugares. En cada uno el mensaje dice qué factura es, qué regla falla y dónde se decide.</p>
+    </div>
+    <div class="block">
+      <div class="scroll">
+        <table class="grid-t stack donde">
+          <thead><tr><th>Dónde</th><th>Cuándo detiene</th><th>Lo que ves</th></tr></thead>
+          <tbody>
+            <tr><td data-label="Dónde"><b>Calendario de pagos</b><br><span class="sub">Finanzas › Pagos</span></td><td data-label="Cuándo detiene">Al programar: la cancelada y la PUE de un mes anterior. Al autorizar el pago o el día: además, lo que pide decisión y lo que el SAT no ha verificado.</td><td data-label="Lo que ves">«No se puede autorizar este pago — la factura de $48,720.00 (CFDI 5A1C0E77): …». Ver la <a href="#l5">lección 5</a>.</td></tr>
+            <tr><td data-label="Dónde"><b>Pedir un gasto</b><br><span class="sub">Gastos › Pedir un gasto › Registrar o pedir</span></td><td data-label="Cuándo detiene">La bandeja de facturas del SAT ya no ofrece «Usar esta factura». «Mandar a firma» la rechaza.</td><td data-label="Lo que ves">En su panel, primero: <b>«No sirve para un gasto (norma fiscal)»</b> y el motivo.</td></tr>
+            <tr><td data-label="Dónde"><b>Comprobación del gasto</b><br><span class="sub">Gastos › Aprobación de gastos y Expediente (el vale)</span></td><td data-label="Cuándo detiene">El vale trae una factura fuera de norma.</td><td data-label="Lo que ves">«La factura no sirve para el gasto: …». Si pide decisión va a Contabilidad; si está cancelada o se decidió «No se usa», regresa a la sucursal.</td></tr>
+            <tr><td data-label="Dónde"><b>Revisión de facturas</b><br><span class="sub">Compras › Revisión de facturas (las entradas)</span></td><td data-label="Cuándo detiene">Al validar una entrada, a mano o en lote, y al ligar una factura compartida.</td><td data-label="Lo que ves">«La factura … no sirve para la compra: …». En lote se omite esa entrada y se dice por qué; las demás se validan.</td></tr>
+            <tr><td data-label="Dónde"><b>Movimientos no asociados</b><br><span class="sub">Contabilidad › Libro de compras</span></td><td data-label="Cuándo detiene">No se puede marcar para el TXT: su casilla está apagada. Si ya estaba marcada, el mes no se genera hasta quitarla o hasta que se decida «Se usa».</td><td data-label="Lo que ves">La etiqueta <span class="tag warn">Fuera de norma fiscal</span> en el grupo «Revisar», y el motivo corto: «fuera de la norma fiscal · régimen distinto de 612 · se decide en Finanzas › Facturas fuera de norma».</td></tr>
+            <tr><td data-label="Dónde"><b>Pólizas de egresos para ContPAQi</b><br><span class="sub">Contabilidad › Puente ContPAQi</span></td><td data-label="Cuándo detiene">La póliza que asociaría la factura queda bloqueada. La PUE de un mes anterior no la bloquea: el pago ya ocurrió.</td><td data-label="Lo que ves">El hallazgo «El CFDI … no se asocia: …».</td></tr>
+            <tr><td data-label="Dónde"><b>Expediente de materialidad</b><br><span class="sub">Contabilidad › Materialidad</span></td><td data-label="Cuándo detiene">Sólo la cancelada y la emitida por nosotros. Una S01 o un régimen distinto de 612 sí prueban que la operación existió.</td><td data-label="Lo que ves">«Esa factura no prueba la operación: …». Al confirmar en lote: «N no se confirmaron: …».</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">En Ventas</span><span>Las facturas que emitimos no se detienen: S01 es lo normal en la factura global. Lo que sí cambió es el cierre contable: el testigo de Ventas ya no cuenta las canceladas, las rentas del 606, la nómina ni las notas de crédito. Su etiqueta dice «fiscal.cfdis: facturas de venta (con impuestos)».</span></div>
+    </div>
+    <label class="done-box"><input type="checkbox" data-leccion="l3"> Ya lo entendí</label>
+  </div>
+</section>
+
+<!-- ═════════════════ L4 ═════════════════ -->
+<section class="lesson" id="l4">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección 4</span> · ≈ 6 min <span class="for">Todos</span></p>
+      <h2>Qué hacer cuando te detiene</h2>
+      <p class="why">Lee el motivo completo: siempre dice qué regla falla. Luego sigue este camino.</p>
+    </div>
+    <div class="block">
+      <div class="decide" role="group" aria-label="Qué hacer con una factura detenida">
+        <div class="q-row">
+          <div class="q">¿El motivo dice «se decide en Finanzas › Facturas fuera de norma»?</div>
+          <div class="yes-arrow"><b>→</b>Sí</div>
+          <div class="r act"><b>Avisa a Administración o Contabilidad.</b>Ya la ven en su bandeja. Mientras, el pago se puede programar; cuando decidan «Se usa», vuelve a intentar.</div>
+        </div>
+        <div class="no-arrow">↓ No</div>
+        <div class="q-row">
+          <div class="q">¿Dice que el SAT la tiene cancelada?</div>
+          <div class="yes-arrow"><b>→</b>Sí</div>
+          <div class="r act"><b>Pide la factura que la sustituye.</b>Cuando llegue, úsala en lugar de la cancelada.</div>
+        </div>
+        <div class="no-arrow">↓ No</div>
+        <div class="q-row">
+          <div class="q">¿Es una PUE de un mes anterior?</div>
+          <div class="yes-arrow"><b>→</b>Sí</div>
+          <div class="r act"><b>Pide al proveedor que la sustituya por una PPD.</b>Y que emita su complemento de pago cuando cobre.</div>
+        </div>
+        <div class="no-arrow">↓ No</div>
+        <div class="q-row">
+          <div class="q">¿Alguien ya decidió «No se usa»?</div>
+          <div class="yes-arrow"><b>→</b>Sí</div>
+          <div class="r act"><b>Consigue otra factura.</b>Esa decisión es definitiva mientras nadie la revoque.</div>
+        </div>
+        <div class="no-arrow">↓ No</div>
+        <div class="q-row">
+          <div class="q">¿Dice que el SAT todavía no la verifica?</div>
+          <div class="yes-arrow"><b>→</b>Sí</div>
+          <div class="r good"><b>Espera a mañana.</b>La Suite la verifica en la noche y entonces se puede autorizar.</div>
+        </div>
+      </div>
+    </div>
+    <div class="block">
+      <h3>Para pedirle al proveedor la corrección</h3>
+      <div class="prose">
+        <p>Sé concreto: el problema no es tuyo ni suyo, es del dato que trae la factura. Por ejemplo:</p>
+        <p class="cita">«Su factura 4471 nos llegó con uso S01. Nos la puede volver a timbrar con uso G03 (gastos en general), a nombre de nuestro régimen 612.»</p>
+        <p class="cita">«Su factura 0932 es PUE del 15 de octubre y la estamos pagando en diciembre. Por favor cancélela y emítala como PPD; al recibir el pago, emita su complemento.»</p>
+      </div>
+    </div>
+    <details class="check">
+      <summary>Compruébalo: el motivo dice «El SAT la tiene cancelada». ¿Le pides a Contabilidad que decida?</summary>
+      <div class="ans"><p><b>No.</b> Una cancelada no tiene decisión que la arregle. Pide al proveedor la factura que la sustituye.</p></div>
+    </details>
+    <label class="done-box"><input type="checkbox" data-leccion="l4"> Ya lo practiqué</label>
+  </div>
+</section>
+
+<!-- ═════════════════ L5 ═════════════════ -->
+<section class="lesson" id="l5">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección 5</span> · ≈ 6 min <span class="for">Pagos</span><span class="for">Decide</span></p>
+      <h2>El Calendario de pagos</h2>
+      <p class="why">Es donde más se va a ver. La regla corre en el servidor, en dos momentos distintos.</p>
+    </div>
+    <div class="block">
+      <div class="scroll">
+        <table class="grid-t stack">
+          <thead><tr><th>Momento</th><th>Detiene</th><th>No detiene</th></tr></thead>
+          <tbody>
+            <tr><td data-label="Momento"><b>Programar</b><br><span class="sub">crear el pago, sumarle una factura, reprogramarlo</span></td><td data-label="Detiene">Cancelada · PUE de un mes anterior · decidida «No se usa» · emitida por nosotros</td><td data-label="No detiene">Lo que pide decisión y lo sin verificar: se programa para que el pago se vea y quien decide lo encuentre.</td></tr>
+            <tr><td data-label="Momento"><b>Autorizar</b><br><span class="sub">el pago o el día completo</span></td><td data-label="Detiene">Todo lo anterior, <b>más</b> lo que pide decisión (S01, régimen, la PPD de un ejercicio anterior pasado el 31 de marzo) y lo que el SAT todavía no verifica</td><td data-label="No detiene">Una PPD de cualquier mes, y la del año anterior hasta el 31 de marzo. Una factura que no dice su régimen (las viejas, versión 3.3): se avisa.</td></tr>
+            <tr><td data-label="Momento"><b>Marcar pagado</b></td><td data-label="Detiene">Nada</td><td data-label="No detiene">El banco ya mostró la salida: negarse dejaría como pendiente un pago que ya salió.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="block">
+      <h3>Cómo se lee el mensaje</h3>
+      <div class="msg-err" role="img" aria-label="Ejemplo del mensaje al autorizar">
+        <b>No se pudo autorizar</b>
+        <span>No se puede autorizar este pago — la factura de $48,720.00 (CFDI 5A1C0E77): Viene a nuestro nombre con régimen 611, no 612: necesita la autorización de Administración o Contabilidad, o que el emisor la vuelva a timbrar (decídela en Finanzas › Facturas fuera de norma)</span>
+      </div>
+      <ol class="legend">
+        <li><span class="pin">1</span><span><b>Qué no se pudo:</b> autorizar (o programar) este pago.</span></li>
+        <li><span class="pin">2</span><span><b>Cuál factura:</b> el importe y los primeros 8 caracteres del folio fiscal (UUID), para encontrarla.</span></li>
+        <li><span class="pin">3</span><span><b>Qué regla falla</b>, en palabras.</span></li>
+        <li><span class="pin">4</span><span><b>Dónde se arregla:</b> «decídela en Finanzas › Facturas fuera de norma». Si el pago trae varias facturas, las dice todas, separadas por «·».</span></li>
+      </ol>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">En el renglón</span><span>Antes de autorizar ya lo puedes ver: el renglón de la factura en el Calendario trae sus avisos fiscales, y el de la PUE de un mes anterior va en ámbar. El pago con una factura que pide decisión sale en la bandeja, en la columna «Pago».</span></div>
+    </div>
+    <details class="check">
+      <summary>Compruébalo: un pago con una factura S01 se programó sin problema. ¿Ya puede salir?</summary>
+      <div class="ans"><p><b>No.</b> Programar lo deja; autorizar no, hasta que se decida «Se usa». Avísale a quien decide antes del día del pago.</p></div>
+    </details>
+    <label class="done-box"><input type="checkbox" data-leccion="l5"> Ya lo entendí</label>
+  </div>
+</section>
+
+<!-- ═════════════════ ERRORES ═════════════════ -->
+<section class="lesson" id="errores">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Repaso</span> · ≈ 3 min <span class="for">Todos</span></p>
+      <h2>Errores comunes</h2>
+      <p class="why">Los que más se cometen al empezar, y lo que se hace en su lugar.</p>
+    </div>
+    <div class="block dd">
+      <div class="dd-row"><div class="dd-c n"><span>Así no</span><p>Pedirle a Contabilidad que «autorice» una factura cancelada.</p></div><div class="dd-c y"><span>Así sí</span><p>Pedir al proveedor la factura que la sustituye. Una cancelada no tiene decisión.</p></div></div>
+      <div class="dd-row"><div class="dd-c n"><span>Así no</span><p>Esperar al día del pago para avisar que una factura pide decisión.</p></div><div class="dd-c y"><span>Así sí</span><p>Avisar en cuanto la programas: la bandeja dice cuándo sale el pago, y quien decide empieza por las más próximas.</p></div></div>
+      <div class="dd-row"><div class="dd-c n"><span>Así no</span><p>Leer «régimen 606» como un problema del proveedor.</p></div><div class="dd-c y"><span>Así sí</span><p>Es el régimen con que nos pusieron a nosotros. Lo correcto es 612: que la vuelva a timbrar.</p></div></div>
+      <div class="dd-row"><div class="dd-c n"><span>Así no</span><p>Buscar otra factura del mismo proveedor «que sí pase» para el mismo gasto.</p></div><div class="dd-c y"><span>Así sí</span><p>La factura tiene que ser la de esa operación. Si no sirve, que la corrija quien la emitió.</p></div></div>
+      <div class="dd-row"><div class="dd-c n"><span>Así no</span><p>Pedir una PPD para un pago con tarjeta.</p></div><div class="dd-c y"><span>Así sí</span><p>La PUE con tarjeta o efectivo no se detiene: ya se pagó en el momento.</p></div></div>
+      <div class="dd-row"><div class="dd-c n"><span>Así no</span><p>Tratar una PPD de octubre que se paga en diciembre como la PUE: pedir que la sustituyan.</p></div><div class="dd-c y"><span>Así sí</span><p>La regla del mes es sólo de la PUE. La PPD sólo mira el año: se paga sola hasta el 31 de marzo del año siguiente.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════ PRÁCTICA ═════════════════ -->
+<section class="lesson" id="practica">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Práctica</span> · ≈ 8 min <span class="for">Todos</span></p>
+      <h2>Casos para practicar</h2>
+      <p class="why">Piensa tu respuesta antes de abrir cada caso. Hoy es lunes 1 de diciembre.</p>
+    </div>
+    <div class="block cases">
+      <details class="case"><summary><span><span class="case-tag">Caso 1</span>Vas a autorizar el pago del jueves y la Suite dice: «… la factura de $3,915.60 (CFDI 2B9E14C0): Uso S01 (sin efectos fiscales): necesita la autorización de Administración o Contabilidad (decídela en Finanzas › Facturas fuera de norma)».</span></summary>
+        <div class="ans"><p><b>Avísale a Administración o Contabilidad hoy.</b> La factura ya está en su bandeja. Cuando decidan «Se usa», autoriza otra vez. Si deciden «No se usa», pide al proveedor otra factura.</p></div></details>
+      <details class="case"><summary><span><span class="case-tag">Caso 2</span>Al crear un pago, la Suite dice: «PUE del 15-oct: su mes cerró el 31-oct y el pago sale el 4-dic. No se paga: pide al proveedor que la sustituya por PPD».</span></summary>
+        <div class="ans"><p><b>Pide al proveedor que la cancele y la emita como PPD.</b> Nadie la puede autorizar: no es una decisión, es la factura equivocada para un pago en diciembre.</p></div></details>
+      <details class="case"><summary><span><span class="case-tag">Caso 3</span>En Pedir un gasto, la factura de SEGUROS EJEMPLO aparece en la bandeja del SAT, pero sin el botón «Usar esta factura».</span></summary>
+        <div class="ans"><p><b>Ábrela:</b> arriba dice «No sirve para un gasto (norma fiscal)» y el motivo. Si pide decisión, avisa a Contabilidad; si no, pide otra factura al proveedor.</p></div></details>
+      <details class="case"><summary><span><span class="case-tag">Caso 4</span>Validaste en lote 12 entradas y la Suite validó 11. La que quedó dice «La factura … no sirve para la compra: …».</span></summary>
+        <div class="ans"><p><b>Las 11 ya están.</b> La que quedó espera: según el motivo, avisa a quien decide o pide la factura correcta. No la valides «a mano» para saltarte el freno: también la detiene.</p></div></details>
+      <details class="case"><summary><span><span class="case-tag">Caso 5</span>Un pago de comisiones de BBVA trae una factura S01.</span></summary>
+        <div class="ans"><p><b>Pasa sin pedir decisión.</b> Las comisiones que el banco cobra solo (BBVA, Banorte, Santander) son excepción por regla.</p></div></details>
+      <details class="case"><summary><span><span class="case-tag">Caso 6</span>Vas a pagar el 4 de diciembre una factura PPD del 20 de octubre. ¿Hay que pedir que la sustituyan?</span></summary>
+        <div class="ans"><p><b>No.</b> La regla del mes es sólo de la PUE. La PPD de este año se paga sin freno; la de un año anterior, sola hasta el 31 de marzo y después con decisión.</p></div></details>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════ AUTOEVALUACIÓN ═════════════════ -->
+<section class="lesson" id="examen">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Autoevaluación</span> · ≈ 5 min <span class="for">Todos</span></p>
+      <h2>¿Todo listo para operar?</h2>
+      <p class="why">Nueve preguntas. Con ocho bien, ya puedes trabajar con facturas fuera de norma. Cada respuesta te dice dónde repasar.</p>
+    </div>
+    <div class="block">
+      <div class="quiz" data-quiz="general"></div>
+      <div class="score" style="margin-top:16px"><span data-score="general" aria-live="polite">Contesta las 9 preguntas.</span><button type="button" class="reset" data-reset="general">Volver a empezar</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════ TARJETA ═════════════════ -->
+<section class="lesson" id="tarjeta">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Tarjeta de bolsillo</span> <span class="for">Todos</span></p>
+      <h2>Todo en una tarjeta</h2>
+      <p class="why">Tómale captura y tenla a la mano en el celular, o pégala junto a la computadora.</p>
+    </div>
+    <div class="block">
+      <div class="pocket">
+        <div class="ph"><b>Facturas fuera de norma</b><span>Qué hacer</span></div>
+        <ol>
+          <li><span>Lee el motivo <b>completo</b>: dice qué regla falla.</span></li>
+          <li><span>Busca la salida según la regla:</span></li>
+        </ol>
+        <div class="mini">
+          <span>Uso S01 o régimen distinto de 612 → <b>avisa a Administración o Contabilidad</b> (o que el proveedor la re-timbre).</span>
+          <span>PPD de un año anterior, fuera de plazo → <b>avisa a Administración o Contabilidad</b>.</span>
+          <span>Cancelada → <b>pide la que la sustituye</b>.</span>
+          <span>PUE de un mes anterior → <b>pide que la sustituya por PPD</b>.</span>
+          <span>«No se usa» → <b>consigue otra factura</b>.</span>
+          <span>Sin verificar → <b>espera a mañana</b>.</span>
+        </div>
+        <ol start="3" style="counter-reset:p 2">
+          <li><span>Avisa en cuanto la ves, no el día del pago.</span></li>
+        </ol>
+        <div class="legend-s">
+          <span class="tag warn">Pide decisión</span><span>Tiene arreglo; decide Administración o Contabilidad</span>
+          <span class="tag bad">No se paga</span><span>Ninguna firma la arregla: otra factura</span>
+          <span class="tag info">Sin medir</span><span>No se sabe todavía: al pagar, espera al SAT</span>
+          <span class="tag mute">Aviso</span><span>Se usa; sólo hay algo que saber</span>
+        </div>
+        <p class="gold">Nosotros somos régimen 612. La factura dice cómo nos timbraron.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════ PARTE 2 · QUIEN DECIDE ═════════════════ -->
+<section class="part-band" id="decide">
+  <div class="wrap">
+    <p class="kicker">Parte 2 · Administración y Contabilidad</p>
+    <h2>Decidir si se usa</h2>
+    <p class="why">Sólo los perfiles con la llave «Decidir facturas fuera de norma fiscal» deciden. Basta una firma, de Administración o de Contabilidad, en cualquier orden. Aquí está todo lo que puedes hacer, en el orden en que se usa. Antes, toma la Parte 1: tienes que conocer las reglas que vas a decidir.</p>
+    <h3 class="fmap-t">Tus funciones de un vistazo</h3>
+    <div class="fmap">
+      <a class="fn" href="#d1"><span class="fn-n">D1</span><b>Ver qué espera decisión</b><small>Pagos › Fuera de norma</small></a>
+      <a class="fn" href="#d2"><span class="fn-n">D2</span><b>Revisar una factura</b><small>la fila › el panel</small></a>
+      <a class="fn" href="#d3"><span class="fn-n">D3</span><b>Decidir</b><small>Se usa / No se usa + motivo</small></a>
+      <a class="fn" href="#d4"><span class="fn-n">D4</span><b>Saber qué se libera</b><small>Pagos, Gastos, Compras</small></a>
+      <a class="fn" href="#d5"><span class="fn-n">D5</span><b>Revocar una decisión</b><small>Decididas › el panel</small></a>
+      <a class="fn" href="#d6"><span class="fn-n">D6</span><b>Decidir con criterio</b><small>las preguntas guía</small></a>
+    </div>
+  </div>
+</section>
+
+<!-- D1 -->
+<section class="lesson" id="d1">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección D1</span> · ≈ 6 min <span class="for">Decide</span><span class="for">Consulta</span></p>
+      <h2>La bandeja «Fuera de norma»</h2>
+      <p class="why">Está en Finanzas › Pagos, como una pestaña más. Ahí llegan todas las facturas recibidas con uso S01 o con un régimen distinto de 612 que esperan decisión.</p>
+    </div>
+    <div class="block">
+      <figure class="shot">
+        <div class="shot-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>Finanzas / Pagos / <b>Fuera de norma</b></div>
+        <div class="app">
+          <div class="app-head">
+            <div class="pinned"><span class="pin">1</span><div><h4 class="app-h1">Facturas fuera de norma</h4><p class="app-sub">Las facturas recibidas con uso S01 o con un régimen distinto de 612. No se autorizan en el Calendario hasta que Administración o Contabilidad decida si se usan.</p></div></div>
+            <span class="fresh">○ leído ahora</span>
+          </div>
+          <div class="pinned answer"><span class="pin">2</span><p>3 esperan decisión · 1 ya está en un pago · la más próxima sale el 4-dic</p></div>
+          <div class="pinned" style="margin-top:6px"><span class="pin">3</span>
+            <div class="kpis" style="margin-top:0">
+              <span class="k"><b class="warn">$56,551.16</b><em>importe con impuestos que espera decisión</em></span>
+              <span class="k"><b class="bad">1</b><em>facturas ya en un pago</em></span>
+              <span class="k"><b class="bad">$3,915.60</b><em>importe con impuestos en un pago</em></span>
+            </div>
+          </div>
+          <div class="toolbar">
+            <span class="pin">4</span>
+            <span class="seg" aria-hidden="true"><span class="on">Por decidir 3</span><span>Decididas 0</span></span>
+            <span class="pin">5</span>
+            <span class="search">Emisor, RFC, folio o UUID</span>
+          </div>
+          <table class="t">
+            <thead><tr><th>Emisor</th><th>Folio</th><th>Fecha</th><th>Total con impuestos</th><th>Pide decisión</th><th>Pago</th><th><span style="position:absolute;left:-9999px">Abrir</span></th></tr></thead>
+            <tbody>
+              <tr>
+                <td data-label="Emisor"><div class="c"><span class="pinned"><span class="pin">6</span><span class="lnk">PAPELERÍA EJEMPLO</span></span><span class="sub mono">PEJ010101AB1</span></div></td>
+                <td data-label="Folio"><span class="mono">A-4471</span></td>
+                <td data-label="Fecha"><span class="mono">20-nov</span></td>
+                <td data-label="Total con impuestos"><span class="mono num">$3,915.60</span></td>
+                <td data-label="Pide decisión"><span class="tag warn">Uso S01 (sin efectos fiscales)</span></td>
+                <td data-label="Pago"><div class="c"><span class="pinned"><span class="pin">7</span><span class="mono">4-dic</span></span><span class="sub mono">A-4471</span></div></td>
+                <td data-label="Abrir"><div class="acc"><span class="pin">8</span><span class="btn text">Decidir</span></div></td>
+              </tr>
+              <tr>
+                <td data-label="Emisor"><div class="c"><span class="lnk">SEGUROS EJEMPLO</span><span class="sub mono">SEJ990101CD2</span></div></td>
+                <td data-label="Folio"><span class="mono">P-0932</span></td>
+                <td data-label="Fecha"><span class="mono">12-nov</span></td>
+                <td data-label="Total con impuestos"><span class="mono num">$48,720.00</span></td>
+                <td data-label="Pide decisión"><span class="tag warn">Régimen distinto de 612</span></td>
+                <td data-label="Pago"><span class="sub">Sin pago programado</span></td>
+                <td data-label="Abrir"><div class="acc"><span class="btn text">Decidir</span></div></td>
+              </tr>
+              <tr>
+                <td data-label="Emisor"><div class="c"><span class="lnk">LIMPIEZA EJEMPLO</span><span class="sub mono">LEJ050505EF3</span></div></td>
+                <td data-label="Folio"><span class="mono">—</span></td>
+                <td data-label="Fecha"><span class="mono">27-nov</span></td>
+                <td data-label="Total con impuestos"><span class="mono num">$3,915.56</span></td>
+                <td data-label="Pide decisión"><span class="tag warn">Régimen distinto de 612</span></td>
+                <td data-label="Pago"><span class="sub">Sin pago programado</span></td>
+                <td data-label="Abrir"><div class="acc"><span class="btn text">Decidir</span></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </figure>
+      <ol class="legend">
+        <li><span class="pin">1</span><span><b>El título y su ayuda.</b> El ícono de ayuda junto al título explica cada regla. A la derecha, cuándo se leyó y el botón para volver a leer.</span></li>
+        <li><span class="pin">2</span><span><b>La frase de arriba:</b> cuántas esperan decisión, cuántas ya están en un pago y cuándo sale la más próxima. Si dice «Ninguna factura espera decisión», no hay pendientes.</span></li>
+        <li><span class="pin">3</span><span><b>El dinero que espera:</b> el importe con impuestos de lo que espera decisión, y de eso, lo que ya está en un pago. El rojo dice que hay prisa.</span></li>
+        <li><span class="pin">4</span><span><b>«Por decidir» y «Decididas».</b> Cada una con su cuenta.</span></li>
+        <li><span class="pin">5</span><span><b>Buscar</b> por emisor, RFC, folio o UUID.</span></li>
+        <li><span class="pin">6</span><span><b>Las columnas:</b> Emisor (con su RFC), Folio, Fecha, Total con impuestos y la regla que pide decisión. En «Decididas» esa columna se llama «Decisión».</span></li>
+        <li><span class="pin">7</span><span><b>Pago:</b> si ya está en un pago del Calendario, el día del más próximo y su folio, «Autorizado» si ese día ya se autorizó, y «y 1 más» si está en otro pago. Si no, «Sin pago programado».</span></li>
+        <li><span class="pin">8</span><span><b>«Decidir»</b> abre la factura. Si no tienes la llave para decidir, el botón dice «Ver».</span></li>
+      </ol>
+      <p class="caption">Si la lista no tiene nada, dice por qué: «Ninguna factura espera decisión.», «Todavía no hay decisiones.» (en «Decididas») o «Ninguna factura coincide con la búsqueda.».</p>
+    </div>
+    <div class="block">
+      <h3>Qué facturas aparecen</h3>
+      <div class="prose">
+        <p>Las recibidas <b>desde el 1 de enero del año pasado</b> que piden decisión, y de cualquier fecha las que <b>ya están en un pago</b> del Calendario o <b>ya tienen una decisión</b>. La nota al pie de la pantalla lo dice con su fecha.</p>
+        <p>La <b>PPD de un ejercicio anterior</b> fuera de plazo entra sólo por un pago del Calendario (o porque ya tiene decisión): buscarlas todas traería miles de facturas viejas que ya se pagaron.</p>
+        <p>No aparecen las del IMSS, las comisiones que el banco cobra solo ni los traslados: no piden decisión. Tampoco un pago del Calendario que no tiene CFDI ligado: el Calendario tampoco lo detiene.</p>
+      </div>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">No la ves</span><span>La pestaña aparece a quien entra a Pagos. Para decidir hace falta la llave «Decidir facturas fuera de norma fiscal», que tienen los perfiles de Contabilidad y de Dirección. Si te la acaban de dar, sal de la Suite y vuelve a entrar: los permisos llegan al iniciar sesión.</span></div>
+    </div>
+    <label class="done-box"><input type="checkbox" data-leccion="d1"> Ya lo entendí</label>
+  </div>
+</section>
+
+<!-- D2 -->
+<section class="lesson" id="d2">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección D2</span> · ≈ 5 min <span class="for">Decide</span></p>
+      <h2>Abrir una factura</h2>
+      <p class="why">Un clic en la fila abre el panel a la derecha. Todo lo que necesitas para decidir está ahí, sin salir de la pantalla.</p>
+    </div>
+    <div class="block">
+      <figure class="shot">
+        <div class="shot-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>Fuera de norma / <b>SEGUROS EJEMPLO</b></div>
+        <div class="peek">
+          <div class="peek-dim" aria-hidden="true"><div class="ghost" style="width:70%"></div><div class="ghost" style="width:90%"></div><div class="ghost" style="width:60%"></div><div class="ghost" style="width:85%"></div></div>
+          <div class="peek-panel">
+            <div><div class="peek-title">SEGUROS EJEMPLO</div><div class="sub">P-0932 · 12-nov · $48,720.00</div></div>
+            <section class="pinned"><span class="pin">1</span><div><h5>Qué dice la norma al pagarla</h5><div><span class="tag warn">Pide decisión</span> Viene a nuestro nombre con régimen 611, no 612: necesita la autorización de Administración o Contabilidad, o que el emisor la vuelva a timbrar</div></div></section>
+            <section class="pinned"><span class="pin">2</span><div class="datos"><div><span class="sub">Método y forma</span><span class="mono">PPD · 99</span></div><div><span class="sub">Uso</span><span class="mono">G03</span></div><div><span class="sub">Régimen a nuestro nombre</span><span class="mono">611</span></div><div><span class="sub">UUID</span><span class="mono">5a1c0e77-…-9f3b</span></div></div></section>
+            <section class="pinned"><span class="pin">3</span><div><h5>En el Calendario</h5><div class="sub">No está en ningún pago programado.</div></div></section>
+            <section class="pinned"><span class="pin">4</span><div><h5>Decidir: Régimen distinto de 612</h5><div class="sub">Se usa / No se usa · Motivo (queda para todos)</div></div></section>
+            <section class="pinned"><span class="pin">5</span><div><h5>La factura</h5><div class="acc" style="margin:0"><span class="btn">Descargar XML</span><span class="btn text">Verificar en el SAT</span></div></div></section>
+          </div>
+        </div>
+      </figure>
+      <ol class="legend">
+        <li><span class="pin">1</span><span><b>Qué dice la norma al pagarla:</b> cada regla con su etiqueta y su texto. Puede haber más de una.</span></li>
+        <li><span class="pin">2</span><span><b>Los datos que la regla miró:</b> método y forma de pago, uso, régimen a nuestro nombre y UUID completo.</span></li>
+        <li><span class="pin">3</span><span><b>En el Calendario:</b> cada pago que la lleva, con liga al día. Te dice si hay prisa.</span></li>
+        <li><span class="pin">4</span><span><b>Decidir:</b> una sección por cada regla que pide decisión. Se ve en la <a href="#d3">lección D3</a>.</span></li>
+        <li><span class="pin">5</span><span><b>La factura:</b> el XML para descargar y la liga para verificarla en el SAT. Ver el documento es parte de decidir bien.</span></li>
+      </ol>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">Sin la llave</span><span>En lugar de la sección para decidir verás «Decidir esta factura es de Administración o Contabilidad.» Todo lo demás del panel se ve igual.</span></div>
+    </div>
+    <label class="done-box"><input type="checkbox" data-leccion="d2"> Ya lo entendí</label>
+  </div>
+</section>
+
+<!-- D3 -->
+<section class="lesson" id="d3">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección D3</span> · ≈ 6 min <span class="for">Decide</span></p>
+      <h2>Decidir</h2>
+      <p class="why">Tres pasos, por cada regla. El botón no se habilita hasta que eliges y escribes por qué.</p>
+    </div>
+    <div class="block">
+      <div class="dlg-stage">
+        <div class="dlg" role="img" aria-label="La sección para decidir una regla">
+          <div class="dlg-h"><span>Decidir: Régimen distinto de 612</span></div>
+          <div class="dlg-b">
+            <span class="lbl pinned"><span class="pin">1</span>¿Se usa?</span>
+            <span class="seg"><span class="on">Se usa</span><span>No se usa</span></span>
+            <span class="lbl pinned"><span class="pin">2</span>Motivo (queda para todos)</span>
+            <span class="field"><span>Aseguradora: no re-timbra. Póliza de la flotilla, contrato vigente.</span></span>
+            <p class="sub">Basta tu firma: queda a tu nombre, con la fecha.</p>
+            <div class="acc" style="margin-top:6px"><span class="pin">3</span><span class="btn primary">Guardar decisión</span></div>
+          </div>
+        </div>
+      </div>
+      <ol class="legend">
+        <li><span class="pin">1</span><span><b>«Se usa»</b> o <b>«No se usa».</b> Decides esa regla, no la factura entera.</span></li>
+        <li><span class="pin">2</span><span><b>El motivo</b>, de al menos 3 caracteres y hasta 300. El campo vacío dice «Por qué se usa o por qué no». Lo leerán Tesorería, Contabilidad y quien audite: escríbelo para ellos.</span></li>
+        <li><span class="pin">3</span><span><b>Guardar decisión.</b> Queda a tu nombre, con la fecha.</span></li>
+      </ol>
+      <p class="toast">Se usa — Régimen distinto de 612 · queda a nombre de ANA EJEMPLO</p>
+      <p class="caption">La confirmación que ves al guardar. La factura pasa a «Decididas».</p>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">Dos reglas</span><span>Si la factura trae S01 y otro régimen, aparecen dos secciones «Decidir». Decide las dos: con una sola, la otra la sigue deteniendo.</span></div>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">Si no se guarda</span><span>Sale «No se guardó la decisión» con la causa, y lo que escribiste sigue ahí mientras no cierres la página. Un doble clic no decide dos veces.</span></div>
+    </div>
+    <details class="check">
+      <summary>Compruébalo: eliges «Se usa» y escribes «ok». ¿Se puede guardar?</summary>
+      <div class="ans"><p><b>No.</b> «Guardar decisión» se habilita con al menos 3 caracteres, y «ok» tiene 2. Y aunque pasara, no dice nada: escribe por qué se usa, que lo leerán otros.</p></div>
+    </details>
+    <label class="done-box"><input type="checkbox" data-leccion="d3"> Ya lo practiqué</label>
+  </div>
+</section>
+
+<!-- D4 -->
+<section class="lesson" id="d4">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección D4</span> · ≈ 4 min <span class="for">Decide</span></p>
+      <h2>Qué pasa después de decidir</h2>
+      <p class="why">La decisión vale en toda la Suite, al momento. No hay que repetirla en cada pantalla.</p>
+    </div>
+    <div class="block">
+      <div class="scroll">
+        <table class="grid-t stack">
+          <thead><tr><th>Dónde</th><th>Con «Se usa»</th><th>Con «No se usa»</th></tr></thead>
+          <tbody>
+            <tr><td data-label="Dónde"><b>Calendario de pagos</b></td><td data-label="Con «Se usa»">El pago ya se puede autorizar.</td><td data-label="Con «No se usa»">Ni se programa ni se autoriza: hace falta otra factura.</td></tr>
+            <tr><td data-label="Dónde"><b>Pedir un gasto y comprobarlo</b></td><td data-label="Con «Se usa»">La factura se ofrece y la solicitud pasa.</td><td data-label="Con «No se usa»">La comprobación regresa a la sucursal.</td></tr>
+            <tr><td data-label="Dónde"><b>Revisión de facturas de entradas</b></td><td data-label="Con «Se usa»">La entrada se puede validar.</td><td data-label="Con «No se usa»">No se valida: el proveedor tiene que mandar otra.</td></tr>
+            <tr><td data-label="Dónde"><b>Libro de compras y pólizas</b></td><td data-label="Con «Se usa»">Entra al TXT y la póliza se puede entregar.</td><td data-label="Con «No se usa»">No entra; si estaba marcada, el mes no se genera hasta desmarcarla.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">Lo que no cubre</span><span>«Se usa» libera la regla que decidiste, nada más. Si después el SAT la cancela, esa regla nueva vuelve a detenerla. Y una PUE de un mes anterior nunca pasa por aquí: no se decide, se sustituye.</span></div>
+    </div>
+    <label class="done-box"><input type="checkbox" data-leccion="d4"> Ya lo entendí</label>
+  </div>
+</section>
+
+<!-- D5 -->
+<section class="lesson" id="d5">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección D5</span> · ≈ 3 min <span class="for">Decide</span></p>
+      <h2>Revocar una decisión</h2>
+      <p class="why">Si alguien se equivocó, la decisión no se borra: se revoca, con su motivo, y la factura vuelve a pedir decisión.</p>
+    </div>
+    <div class="block">
+      <div class="steps4">
+        <div class="st"><span class="big">1</span><h4>Decididas</h4><p>Cambia a «Decididas» y abre la factura.</p></div>
+        <div class="st"><span class="big">2</span><h4>Revocar esta decisión</h4><p>Está debajo de cada decisión, en la sección «Decisiones».</p></div>
+        <div class="st"><span class="big">3</span><h4>Por qué se revoca</h4><p>Escribe el motivo: al menos 3 caracteres.</p></div>
+        <div class="st"><span class="big">4</span><h4>Revocar</h4><p>O «Cancelar» si te arrepientes. Al revocar dice «Decisión revocada · La factura vuelve a pedir decisión.»; si falla, «No se revocó».</p></div>
+      </div>
+    </div>
+    <div class="block">
+      <div class="tip"><span class="ti">El historial</span><span>La decisión revocada no desaparece: queda quién la tomó, quién la revocó y por qué. Así se puede explicar cualquier pago después.</span></div>
+    </div>
+    <label class="done-box"><input type="checkbox" data-leccion="d5"> Ya lo entendí</label>
+  </div>
+</section>
+
+<!-- D6 -->
+<section class="lesson" id="d6">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lección D6</span> · ≈ 8 min <span class="for">Decide</span></p>
+      <h2>Cómo decidir con criterio</h2>
+      <p class="why">La Suite no decide por ti: te pone los datos enfrente. Estas preguntas ayudan a que dos personas decidan igual el mismo caso. Son una propuesta para empezar: el criterio final es de Administración y Contabilidad, y si lo cambian, este manual se corrige.</p>
+    </div>
+    <div class="block">
+      <div class="decide" role="group" aria-label="Preguntas guía para decidir">
+        <div class="q-row">
+          <div class="q">¿La operación existió y la necesitamos? (el servicio se dio, la mercancía llegó)</div>
+          <div class="yes-arrow"><b>→</b>No</div>
+          <div class="r act"><b>No se usa.</b>No se paga algo que no ocurrió, con o sin factura.</div>
+        </div>
+        <div class="no-arrow">↓ Sí</div>
+        <div class="q-row">
+          <div class="q">¿El emisor puede volver a timbrar con 612 o con el uso correcto? (proveedor recurrente, con quien se habla)</div>
+          <div class="yes-arrow"><b>→</b>Sí</div>
+          <div class="r act"><b>No se usa, y que la re-timbre.</b>En el motivo escribe que se pidió la factura correcta.</div>
+        </div>
+        <div class="no-arrow">↓ No puede o no lo hará</div>
+        <div class="q-row">
+          <div class="q">¿Se paga de todos modos aunque no sea deducible? (servicios públicos, gobierno, aseguradoras, compras únicas)</div>
+          <div class="yes-arrow"><b>→</b>Sí</div>
+          <div class="r good"><b>Se usa.</b>Escribe por qué no hay otra factura posible.</div>
+        </div>
+      </div>
+      <p class="caption">CFE, agua, aseguradoras y gobierno estatal suelen timbrar con otro régimen y no re-timbran: por eso pasan por esta decisión. El IMSS ya es excepción por regla y no llega a la bandeja.</p>
+    </div>
+    <div class="block">
+      <h3>Tu rutina</h3>
+      <div class="prose">
+        <p><b>Una vez al día</b>, abre la bandeja y lee la frase de arriba. Empieza por las que <b>ya están en un pago</b>, de la más próxima a la más lejana: son las que detienen dinero que tiene fecha.</p>
+        <p>Las que no tienen pago pueden esperar, pero no se van solas: la factura sigue fuera de norma hasta que alguien decida o el proveedor la sustituya.</p>
+      </div>
+    </div>
+    <label class="done-box"><input type="checkbox" data-leccion="d6"> Ya lo entendí</label>
+  </div>
+</section>
+
+<!-- CASOS DE QUIEN DECIDE -->
+<section class="lesson" id="dcasos">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Práctica</span> · ≈ 8 min <span class="for">Decide</span></p>
+      <h2>Casos de quien decide</h2>
+      <p class="why">Piensa tu respuesta antes de abrir cada caso.</p>
+    </div>
+    <div class="block cases">
+      <details class="case"><summary><span><span class="case-tag">Caso 1</span>PAPELERÍA EJEMPLO, uso S01, $3,915.60, ya en el pago del jueves. Es el proveedor de siempre.</span></summary>
+        <div class="ans"><p><b>No se usa</b>, con el motivo «Se pidió al proveedor re-timbrar con G03». Como hay prisa, avisa a Tesorería: el pago de esa factura se mueve hasta que llegue la correcta.</p></div></details>
+      <details class="case"><summary><span><span class="case-tag">Caso 2</span>SEGUROS EJEMPLO, régimen 611, la póliza de la flotilla. La aseguradora no re-timbra.</span></summary>
+        <div class="ans"><p><b>Se usa</b>, con el motivo «Aseguradora: no re-timbra. Póliza de la flotilla, contrato vigente». La operación existió y se paga de todos modos.</p></div></details>
+      <details class="case"><summary><span><span class="case-tag">Caso 3</span>Una factura trae S01 y régimen 606. Decides «Se usa» en el régimen.</span></summary>
+        <div class="ans"><p><b>Todavía la detiene la S01.</b> Cada regla se decide aparte: decide también «Decidir: Uso S01 (sin efectos fiscales)».</p></div></details>
+      <details class="case"><summary><span><span class="case-tag">Caso 4</span>Decidiste «Se usa» por error en una factura que el proveedor sí iba a corregir.</span></summary>
+        <div class="ans"><p><b>Decididas › la factura › Revocar esta decisión</b>, con el motivo. Vuelve a pedir decisión y queda el historial.</p></div></details>
+      <details class="case"><summary><span><span class="case-tag">Caso 5</span>Tesorería te pide «autorizar» una PUE de octubre que se paga en diciembre.</span></summary>
+        <div class="ans"><p><b>No está en tu bandeja, y no se decide.</b> Esa factura no se paga: el proveedor la sustituye por una PPD.</p></div></details>
+    </div>
+  </div>
+</section>
+
+<!-- AUTOEVALUACIÓN DE QUIEN DECIDE -->
+<section class="lesson" id="dexamen">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Autoevaluación</span> · ≈ 4 min <span class="for">Decide</span></p>
+      <h2>¿Todo listo para decidir?</h2>
+      <p class="why">Seis preguntas. Con cinco bien, ya puedes decidir.</p>
+    </div>
+    <div class="block">
+      <div class="quiz" data-quiz="decide"></div>
+      <div class="score" style="margin-top:16px"><span data-score="decide" aria-live="polite">Contesta las 6 preguntas.</span><button type="button" class="reset" data-reset="decide">Volver a empezar</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════ GUÍA ═════════════════ -->
+<section class="lesson" id="guia">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Para quien capacita</span></p>
+      <h2>Cómo usar este manual para capacitar</h2>
+      <p class="why">Una sesión corta por grupo, con la Suite abierta y una factura real de la bandeja.</p>
+    </div>
+    <div class="block">
+      <div class="scroll">
+        <table class="grid-t stack">
+          <thead><tr><th>Grupo</th><th>Ruta</th><th>Tiempo</th><th>Cierre</th></tr></thead>
+          <tbody>
+            <tr><td data-label="Grupo">Tesorería y quien autoriza pagos</td><td data-label="Ruta">L0–L5, casos 1, 2, 5 y 6</td><td data-label="Tiempo">35 min</td><td data-label="Cierre">Autoevaluación (8 de 9)</td></tr>
+            <tr><td data-label="Grupo">Quien pide y comprueba gastos</td><td data-label="Ruta">L0–L4, caso 3</td><td data-label="Tiempo">25 min</td><td data-label="Cierre">Autoevaluación (8 de 9)</td></tr>
+            <tr><td data-label="Grupo">Quien revisa facturas de entradas</td><td data-label="Ruta">L0–L4, caso 4</td><td data-label="Tiempo">25 min</td><td data-label="Cierre">Autoevaluación (8 de 9)</td></tr>
+            <tr><td data-label="Grupo">Administración y Contabilidad</td><td data-label="Ruta">Parte 1 completa + D1–D6</td><td data-label="Tiempo">1 h</td><td data-label="Cierre">Las dos autoevaluaciones y una decisión real en la bandeja</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="block">
+      <h3>Cómo saber si funcionó</h3>
+      <div class="prose">
+        <p>A la semana, en la bandeja: ¿cuántas facturas que ya están en un pago siguen sin decisión? Si el número baja y nadie pide «autorizar» una cancelada o una PUE de un mes anterior, la regla se entendió.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════ LO QUE TODAVÍA NO ESTÁ ═════════════════ -->
+<section class="lesson" id="nofalta">
+  <div class="wrap">
+    <div class="l-head">
+      <p class="eyebrow"><span class="n">Lo que viene</span></p>
+      <h2>Lo que todavía no está en la Suite</h2>
+      <p class="why">Para que nadie lo busque.</p>
+    </div>
+    <div class="block">
+      <ul class="prose">
+        <li><b>Decidir desde el Calendario.</b> Hoy el mensaje te manda a la bandeja; el atajo «Decidir» en el renglón del pago todavía no está.</li>
+        <li><b>Las facturas que emitimos casi no se verifican en el SAT</b> (3 % de ellas). Por eso en Ventas «sin canceladas» sólo saca las que se saben canceladas.</li>
+        <li><b>La caja chica</b> todavía no revisa la norma de la factura que liga a un gasto.</li>
+        <li><b>La PPD de un año anterior que se detiene al registrar</b> un gasto o una compra (pasado el 15 de enero) y no está en ningún pago del Calendario <b>no aparece en la bandeja</b>: hoy no tiene dónde decidirse. Avisa a Contabilidad y a Sistemas.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer class="foot">
+  <div class="wrap">Manual de Facturas fuera de norma · describe la Suite al lunes 1 de diciembre de 2026. Los textos de las imágenes son los de la pantalla; los proveedores, RFC, folios y personas de los ejemplos son inventados.</div>
+</footer>
+
+<script>
+(function(){
+  var KEY = 'manual-nf-progreso';
+  var done = {};
+  try { done = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { done = {}; }
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('input[data-leccion]'));
+  function save(){ try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) {} }
+  function paint(){
+    var n = 0;
+    boxes.forEach(function(b){ b.checked = !!done[b.dataset.leccion]; if (b.checked) n++; });
+    document.querySelectorAll('[data-toc]').forEach(function(a){ a.classList.toggle('is-done', !!done[a.dataset.toc]); });
+    var el = document.getElementById('avance');
+    if (el) el.textContent = n ? ('Llevas ' + n + ' de ' + boxes.length + ' lecciones marcadas en este equipo.') : 'Al final de cada lección hay una casilla para marcar tu avance.';
+  }
+  boxes.forEach(function(b){ b.addEventListener('change', function(){ done[b.dataset.leccion] = b.checked; save(); paint(); }); });
+  paint();
+
+  var QUIZ = {
+    general: { pase: 8, bien: ' · Ya puedes trabajar con facturas fuera de norma.', items: [
+      { q: 'Una factura de papelería llega con uso S01. ¿Qué etiqueta lleva?', o: ['No se paga', 'Pide decisión', 'Aviso'], a: 1, e: 'S01 tiene arreglo: Administración o Contabilidad deciden si se usa, o el proveedor la vuelve a timbrar.', l: 'l1' },
+      { q: 'El motivo dice «El SAT la tiene cancelada». ¿Qué haces?', o: ['Pedir a Contabilidad que decida', 'Pedir al proveedor la factura que la sustituye', 'Esperar a mañana'], a: 1, e: 'Una cancelada no tiene decisión que la arregle: hace falta la que la sustituye.', l: 'l4' },
+      { q: 'Una PUE del 15 de octubre se paga por transferencia el 4 de diciembre. ¿Qué pasa?', o: ['Se paga si Contabilidad decide «Se usa»', 'No se paga: el proveedor la sustituye por una PPD', 'Se paga con un aviso'], a: 1, e: 'Su mes ya cerró. No es una decisión: es la factura equivocada para ese pago.', l: 'l1' },
+      { q: '¿Con qué régimen nos debe poner una factura que recibimos?', o: ['601', '612', '606'], a: 1, e: 'La empresa es régimen 612. Lo que se revisa es cómo nos timbraron a nosotros, no el régimen del proveedor.', l: 'l1' },
+      { q: 'Un pago trae una factura S01 sin decisión. ¿Qué se puede hacer con él?', o: ['Nada: ni programarlo', 'Programarlo, pero no autorizarlo hasta que se decida', 'Autorizarlo con un aviso'], a: 1, e: 'Programar lo deja, para que el pago se vea; autorizar espera a que se decida «Se usa».', l: 'l5' },
+      { q: 'Al marcar un pago como pagado, ¿se revisa la norma?', o: ['Sí, igual que al autorizar', 'No: el banco ya mostró la salida', 'Sólo si es PUE'], a: 1, e: 'Negarse dejaría como pendiente un pago que ya salió. Se revisa al programar y al autorizar.', l: 'l5' },
+      { q: 'La comisión que BBVA cobra sola llega con S01. ¿Qué pasa?', o: ['Pide decisión', 'Pasa: es excepción por regla', 'No se paga'], a: 1, e: 'Las comisiones que BBVA, Banorte y Santander cobran solos no tienen a quién pedirle otra factura.', l: 'l1' },
+      { q: 'Al autorizar, la Suite dice «El SAT todavía no la verifica». ¿Qué haces?', o: ['Pedir a Contabilidad que decida', 'Esperar a que se verifique en la noche y autorizar mañana', 'Pedir otra factura'], a: 1, e: 'Es «Sin medir»: no se sabe todavía. La Suite la verifica cada noche.', l: 'l2' },
+      { q: 'Una PPD del 20 de octubre se paga el 4 de diciembre. ¿Qué pasa?', o: ['No se paga: el proveedor la sustituye', 'Se paga: la regla del mes es sólo de la PUE', 'Pide decisión'], a: 1, e: 'La PPD no tiene problema de mes; la de un año anterior se paga sola hasta el 31 de marzo.', l: 'l1' }
+    ] },
+    decide: { pase: 5, bien: ' · Ya puedes decidir.', items: [
+      { q: '¿Dónde se decide una factura fuera de norma?', o: ['En el renglón del pago, en el Calendario', 'En Finanzas › Pagos › Fuera de norma', 'En Kepler'], a: 1, e: 'Todo se decide en un solo lugar. El atajo desde el Calendario todavía no está.', l: 'd1' },
+      { q: '¿Cuántas firmas hacen falta para decidir?', o: ['Una: de Administración o de Contabilidad', 'Dos: Administración y Contabilidad', 'La de Dirección'], a: 0, e: 'Basta una firma, de cualquiera de las dos áreas, y queda a su nombre con la fecha.', l: 'd3' },
+      { q: 'Una factura trae S01 y régimen 606. Decides «Se usa» sólo en el régimen. ¿Ya se puede pagar?', o: ['Sí', 'No: la S01 la sigue deteniendo', 'Sí, con un aviso'], a: 1, e: 'Cada regla se decide aparte: aparecen dos secciones «Decidir».', l: 'd3' },
+      { q: 'Te equivocaste en una decisión. ¿Qué haces?', o: ['Borrarla', 'Revocarla con su motivo: la factura vuelve a pedir decisión', 'Pedirlo a Sistemas'], a: 1, e: 'La decisión no se borra: se revoca, y queda el historial.', l: 'd5' },
+      { q: '¿Por cuáles empiezas cada día?', o: ['Por las más antiguas', 'Por las que ya están en un pago, la más próxima primero', 'Por las de mayor importe'], a: 1, e: 'Son las que detienen dinero que ya tiene fecha.', l: 'd6' },
+      { q: 'Con las preguntas guía: el proveedor de siempre puede volver a timbrar con 612. ¿Qué decides?', o: ['Se usa, para no atrasar el pago', 'No se usa, y que la re-timbre (dilo en el motivo)', 'La dejas sin decidir'], a: 1, e: 'Si quien la emitió la puede corregir, lo correcto es la factura correcta.', l: 'd6' }
+    ] }
+  };
+  var NOMBRE = { l0: 'la lección 0', l1: 'la lección 1', l2: 'la lección 2', l3: 'la lección 3', l4: 'la lección 4', l5: 'la lección 5', d1: 'la lección D1', d2: 'la lección D2', d3: 'la lección D3', d4: 'la lección D4', d5: 'la lección D5', d6: 'la lección D6' };
+
+  function setup(box){
+    var key = box.dataset.quiz, cfg = QUIZ[key];
+    if (!cfg) return;
+    var scoreEl = document.querySelector('[data-score="' + key + '"]');
+    var resetBtn = document.querySelector('[data-reset="' + key + '"]');
+    var resp = {};
+    function mark(i, fs){
+      var item = cfg.items[i], j = resp[i];
+      fs.querySelectorAll('.opt').forEach(function(l, k){ l.classList.remove('right', 'wrong'); if (k === item.a) l.classList.add('right'); else if (k === j) l.classList.add('wrong'); });
+      var fb = fs.querySelector('.fb');
+      fb.textContent = '';
+      var strong = document.createElement('b'); strong.textContent = j === item.a ? 'Correcto. ' : 'No. ';
+      fb.appendChild(strong);
+      fb.appendChild(document.createTextNode(item.e + ' '));
+      if (j !== item.a) { var a = document.createElement('a'); a.href = '#' + item.l; a.textContent = 'Repasa ' + NOMBRE[item.l] + '.'; fb.appendChild(a); }
+    }
+    function total(){
+      var hechas = Object.keys(resp).length, bien = 0, n = cfg.items.length;
+      Object.keys(resp).forEach(function(k){ if (resp[k] === cfg.items[k].a) bien++; });
+      scoreEl.textContent = '';
+      var b = document.createElement('b'); b.textContent = bien + ' de ' + (hechas < n ? hechas : n); scoreEl.appendChild(b);
+      if (hechas < n) { scoreEl.appendChild(document.createTextNode(' correctas · faltan ' + (n - hechas))); return; }
+      scoreEl.appendChild(document.createTextNode(bien >= cfg.pase ? cfg.bien : ' · Repasa las lecciones que marcan tus respuestas y vuelve a intentarlo.'));
+    }
+    function render(){
+      box.innerHTML = '';
+      cfg.items.forEach(function(item, i){
+        var fs = document.createElement('fieldset'); fs.className = 'qz';
+        var lg = document.createElement('legend');
+        var num = document.createElement('span'); num.textContent = (i + 1) + '.';
+        var tx = document.createElement('b'); tx.textContent = item.q;
+        lg.appendChild(num); lg.appendChild(tx); fs.appendChild(lg);
+        var opts = document.createElement('div'); opts.className = 'opts';
+        item.o.forEach(function(txt, j){
+          var lab = document.createElement('label'); lab.className = 'opt';
+          var inp = document.createElement('input'); inp.type = 'radio'; inp.name = key + '-q' + i; inp.id = key + '-q' + i + '-' + j; inp.value = String(j);
+          lab.setAttribute('for', inp.id);
+          var sp = document.createElement('span'); sp.textContent = txt;
+          lab.appendChild(inp); lab.appendChild(sp); opts.appendChild(lab);
+          inp.addEventListener('change', function(){ resp[i] = j; mark(i, fs); total(); });
+        });
+        fs.appendChild(opts);
+        var fb = document.createElement('p'); fb.className = 'fb'; fb.setAttribute('aria-live', 'polite'); fs.appendChild(fb);
+        box.appendChild(fs);
+      });
+    }
+    if (resetBtn) resetBtn.addEventListener('click', function(){ resp = {}; render(); scoreEl.textContent = 'Contesta las ' + cfg.items.length + ' preguntas.'; });
+    render();
+  }
+  document.querySelectorAll('[data-quiz]').forEach(setup);
+})();
+</script>
+</body>
+</html>

@@ -565,11 +565,29 @@ interface CandidatoDeBusqueda {
             -->
             <label class="ic-label" for="ic-qty">Cantidad física</label>
             <div class="ic-cantidad-fila">
+              <!--
+                ⛔⛔ [ICR.M59] EL CAMPO ACEPTA DECIMALES, Y ANTES NO.
+
+                Edgar, 2026-12-01: «mismo problema con las unidades en kg, medio kilo o asi».
+                Tenia razon y era peor de lo que parece: un p-inputnumber SIN maxFractionDigits
+                es literalmente la configuracion "integer only" de PrimeNG (verificado en su
+                documentacion, v22.1.4, no de memoria). O sea que medio kilo NO SE PODIA
+                TECLEAR: el campo lo redondeaba y nadie veia por que.
+
+                Tres decimales porque es EXACTAMENTE lo que el servidor guarda: la cantidad
+                se normaliza con toFixed(3). Un campo que acepta menos de lo que la base
+                almacena pierde datos en silencio; uno que acepta mas promete una precision
+                que no existe. Medido en el folio vivo: 2 renglones tienen teorico
+                fraccionario, asi que la fraccion no es un caso hipotetico.
+              -->
               <p-inputnumber
                 #qtyInput
                 appCantidadFisica
                 inputId="ic-qty"
                 [(ngModel)]="qty"
+                mode="decimal"
+                [minFractionDigits]="0"
+                [maxFractionDigits]="3"
                 [min]="0"
                 [max]="TOPE_CANTIDAD"
                 [showButtons]="true"

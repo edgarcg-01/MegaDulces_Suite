@@ -164,11 +164,12 @@ Orden por dinero × esfuerzo (la regla de Edgar): primero donde sale el dinero.
 | `[PGP.223]` | C1 | `normaFiscalDelCfdi` en `libs/contracts` | Pruebas de cada regla con su negativa: frontera de mes (31-oct pagada 1-nov), zona horaria de México, forma 04/28 sin freno, S01 autorizada y negada, régimen, sin verificar; mutantes en rojo |
 | `[PGP.224]` | C0+C1 | Tabla de autorizaciones (migración generada con `nueva-migracion.js`) y su único lector, ya leído por el freno del Calendario | `tenant_id` + audit; probada contra Postgres real — **🧪 2026-11-26**: 13/13, `up()` real dos veces, cada restricción con su negativa |
 | `[PGP.225]` | C2 | **Freno en Pagos**: crear, sumar, reprogramar y autorizar (pago y día) consultan la norma en el servidor; marcar pagado no (el dinero ya salió) | Prueba con base real y el payload de la pantalla: una PUE 02/03 de mes anterior da 409; la misma con tarjeta pasa; lo sin ligar se declara |
-| `[PGP.226]` | C2+C3 | Freno en Gastos: bandeja del SAT, crear solicitud, X-A-10, caja | Ídem, por cada punto que escribe — **🧪 2026-11-29** (§9; la caja no tiene camino vivo) |
-| `[PGP.227]` | C2 | Freno en Compras: los caminos del expediente, materialidad, libro de compras, dictamen ContPAQi | Ídem — **🧪 2026-11-29** (§10; la cifra de prod, medida el 2026-11-30) |
-| `[PGP.228]` | C2 | Ventas: emitidas con régimen ≠ 612 fuera de la venta; ajuste de abono (`'Cancelado'`) | Antes/después del número de venta medido (regla 15) — **🧪 2026-11-30** (§11; migración `20261130105129`, sin aplicar) |
+| `[PGP.226]` | C2+C3 | Freno en Gastos: bandeja del SAT, crear solicitud, X-A-10, caja | Ídem, por cada punto que escribe — **✅ PROD 2026-11-30** (#655; §9; la caja no tiene camino vivo) |
+| `[PGP.227]` | C2 | Freno en Compras: los caminos del expediente, materialidad, libro de compras, dictamen ContPAQi | Ídem — **✅ PROD 2026-12-01** (#665; §10; la cifra de prod, medida el 2026-11-30) |
+| `[PGP.228]` | C2 | Ventas: emitidas con régimen ≠ 612 fuera de la venta; ajuste de abono (`'Cancelado'`) | Antes/después del número de venta medido (regla 15) — **✅ PROD 2026-12-01** (#665; §11; migración `20261130105129` aplicada el 2026-12-01) |
 | `[PGP.229]` | C2+C3 | Bandeja «Facturas fuera de norma» + decidir y revocar (el endpoint que escribe la tabla de `[PGP.224]`) + encender el freno de S01 y régimen sin decisión | Skill `diseno` (§0b), `check:pantalla`, prueba visual 3 perfiles, endpoint probado contra Postgres real con el payload de la pantalla, permiso repartido en prod a los puestos de D-NF2 — **🧪 2026-11-26** (diseño en §8; falta la prueba visual y repartir en prod) |
-| `[PGP.230]` | — | El candado tiene prueba negativa | Romper la regla a propósito pone rojo el `check` — **🧪 2026-11-30** (§12: `check:norma-fiscal`) |
+| `[PGP.230]` | — | El candado tiene prueba negativa | Romper la regla a propósito pone rojo el `check` — **✅ en `main` 2026-12-01** (#665; §12: `check:norma-fiscal`) |
+| `[PGP.236]` | C3 | El manual de capacitación, dentro de la Suite (botón «Manual» de la bandeja) | El candado del manual con mutante en rojo, prueba visual del manual — **🧪 2026-12-01** (§14) |
 
 ## 6. Decisiones
 
@@ -438,4 +439,63 @@ mes del libro, que ya existían). Lo simulado se dice en cada fila.
 - **El cierre en el celular:** la columna del testigo queda a la derecha de una tabla que se desplaza de lado (también con
   la etiqueta vieja).
 - **El libro:** con el mes «No se puede generar todavía», el botón «Generar TXT» se ve habilitado.
+
+## 14. `[PGP.236]` El manual de capacitación — 2026-12-01
+
+Pedido por Francisco: *«el manual de capacitación de este módulo, como lo hicimos con el otro»* (el del Calendario de
+compras, `[PQ.3.20]`). Mismo patrón: un HTML en `apps/view/src/assets/manuales/facturas-fuera-de-norma.html`, el botón
+«Manual» (`app-manual-link`) en el encabezado de la bandeja, que lo abre en otra pestaña, y un candado que lee los
+rótulos de la pantalla y exige que el manual los enseñe.
+
+**Para quién y en qué orden.** Casi todos se topan con una factura detenida; decidir es de pocos. Por eso dos partes:
+**todos** (Tesorería, quien pide o comprueba gastos, quien revisa las facturas de las entradas, Contabilidad con el libro
+y las pólizas) y **quien decide** (las llaves de D-NF2). Lo que enseña sale del código y de prod al 1-dic, no de este
+plan:
+
+- **Seis reglas**, con el texto exacto que da la Suite: cancelada, uso S01, régimen ≠ 612, PUE de un mes anterior (sólo
+  la PUE, sólo al pagar y sólo 02/03), **la PPD de un ejercicio anterior** (N5, `[PGP.235]`: entró a `main` mientras se
+  armaba este PR y el candado lo cazó solo: en una copia limpia de `origin/main` salió rojo pidiendo «PPD de un
+  ejercicio anterior») y sin verificar; y lo que pasa solo (IMSS, las comisiones de BBVA, Banorte y Santander, los
+  traslados, la PUE con tarjeta o efectivo).
+- **Cuatro etiquetas**, como las pinta la bandeja (`VEREDICTO`): «Pide decisión», «No se paga», «Sin medir» (azul,
+  severity info) y «Aviso». ⚠️ Un primer borrador las contaba como tres y pintaba «Sin verificar» como aviso: **al pagar
+  es «Sin medir» y detiene la autorización** (`detieneElPago`); sólo al registrar es aviso. Se corrigió leyendo el
+  contrato, no el plan.
+- **Siete lugares** donde detiene, cada uno con su mensaje y su momento (programar ≠ autorizar; marcar pagado no
+  revisa; la comprobación que pide decisión va a Contabilidad y la demás vuelve a la sucursal; el libro apaga la
+  casilla; la póliza no la frena una PUE; la materialidad sólo la cancelada y la emitida).
+- **Las preguntas guía para decidir** (D6) son una **propuesta**: el manual lo dice, y el criterio final es de
+  Administración y Contabilidad.
+
+**El candado** (`apps/view/src/app/modules/finanzas/facturas-fuera-de-norma-manual.spec.ts`) lee 54 rótulos: las
+opciones y cifras (`label: '…', value:`), columnas, secciones del panel, datos de la factura, botones, campos y sus
+textos de ayuda, avisos fijos, lista vacía, toasts, `VEREDICTO`, el nombre de cada regla que se decide, la pestaña de
+Pagos, el «dónde se decide» del contrato, el aviso de la bandeja del SAT y la etiqueta del libro. Además exige que cada
+celda de las tablas que se apilan lleve su `data-label`. Tres mutantes en rojo: el manual sin «Revocar esta decisión»,
+la pantalla con «Archivadas» en lugar de «Decididas» (ésta pone rojos dos casos: la lectura y la comparación) y una
+celda sin `data-label`.
+
+⚠️ **Una trampa de entorno que parece del código:** con la unidad en minúscula (`c:\…`, la que hereda la terminal de VS
+Code) el spec falla al resolver `@oxc-project/runtime/helpers/decorate` desde `manual-link.component.ts`, y el del
+Calendario falla igual. Es lo que documenta `raizCanonica()` en `vitest.shared.ts`: el plugin de Angular no encuentra el
+componente en su programa y Vite cae a su propio transformador. Con `cd /c/DEV && cd MegaDulces_Suite` (unidad `C:`)
+pasa 6/6.
+
+**Prueba visual del manual** (archivo estático; escritorio 1440×900, Fold 7 750×832 táctil, celular 390×844 táctil y
+oscuro): 0 desbordes horizontales, 0 anclas rotas, 0 errores de consola, la autoevaluación califica y manda a repasar,
+el avance sobrevive a recargar, objetivos táctiles ≥ 44 px. Encontró las tablas de explicación apretadas a 390 px (tres
+columnas de texto): en el celular ahora se apilan como tarjetas, con el rótulo de cada columna en la celda.
+**Sin validación visual:** el botón en la pantalla viva (es el mismo primitivo del Calendario, en el mismo tipo de
+contenedor).
+
+El manual reusa el CSS y el motor de avance del manual del Calendario (copiados al crearlo). **El HTML del repo es la
+fuente y se edita ahí**; las celdas de sus tablas de explicación llevan `data-label` con el rótulo de su columna, que es
+lo que las apila en el celular.
+
+**Hallazgo de paso (de `[PGP.235]`, no de este item):** la PPD de un ejercicio anterior que se detiene **al registrar**
+un gasto o una compra (pasado el 15-ene) y no está en ningún pago del Calendario **no entra a la bandeja**
+(`SQL_CFDIS_DE_LA_BANDEJA` sólo la trae por un pago o por una decisión previa), pero su mensaje dice «se decide en
+Finanzas › Facturas fuera de norma». Hoy no tiene dónde decidirse. El manual lo declara en «Lo que todavía no está».
+Ya puede morder: una PPD de 2025 que se registre hoy pasó su ventana de recibir el 15-ene-2026. **NO MEDIDO** cuántos
+gastos o compras se registran con una PPD de un ejercicio anterior.
 

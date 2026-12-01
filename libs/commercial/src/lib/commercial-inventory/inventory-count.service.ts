@@ -2690,7 +2690,24 @@ export class InventoryCountService {
       Y el factor nunca se inventa: si el catálogo no lo declara, la unidad entra con factor 1
       y se ve que no hubo conversión, en vez de multiplicar por un número adivinado.
     */
-    if (!opciones.length) {
+    /*
+      ⛔⛔ `[ICR.M59]` **Esto corría SÓLO si no había ningún código, y por eso el kilo no
+      aparecía en el selector.**
+
+      Edgar, 2026-12-01: *«mismo problema con las unidades en kg, medio kilo o así; te mencioné
+      mil veces el selector para estos casos»*.
+
+      Un producto que se vende POR PESO suele tener su código de barras en piezas o en paquete.
+      Con la condición `if (!opciones.length)`, bastaba un solo código para que el catálogo de
+      productos —que es donde vive `unit_sale = KGS`— no se mirara nunca. El selector ofrecía
+      PZA y nada más, y quien tenía la báscula enfrente no tenía dónde decir «medio kilo».
+
+      Es el mismo defecto que `[ICR.M56]`: varias fuentes contestan la misma pregunta y se
+      consulta una sola. Ahora el respaldo corre SIEMPRE y **sólo agrega lo que falta**
+      (`agregar` descarta la unidad que ya esté, sin importar mayúsculas), así que no le quita
+      ni le cambia nada a los productos que sí tienen sus códigos completos.
+    */
+    {
       const { rows: pr } = await trx.raw(
         `SELECT p.unit_sale, p.unit_purchase, p.factor_sale::float8 AS factor_sale,
                 p.factor_purchase::float8 AS factor_purchase
@@ -2717,7 +2734,9 @@ export class InventoryCountService {
             es_nativa: nativa,
           });
         };
-        agregar(p.unit_sale, p.factor_sale, true);
+        // ⛔ `nativa = true` SÓLO si todavía no hay una: la del código primario manda, y
+        //    dos nativas harían que la conversión no supiera contra qué convertir.
+        agregar(p.unit_sale, p.factor_sale, !opciones.some((o) => o.es_nativa));
         agregar(p.unit_purchase, p.factor_purchase, false);
       }
     }

@@ -14,6 +14,9 @@
 - Medido en prod: se suelta una factura (Canindo, $30,682.64) y ninguna otra cambia; ninguna se vuelve a bloquear.
 - Internal: `corte-suelta.sql.ts` excluye lo aplicado por documentos 40/55 cancelados (`kdm1.c43 = 'C'`), con la misma llave que `analytics.v_supplier_payables`. Sin migración.
 
+### Added — Finanzas › Pagos › Fuera de norma: el manual de capacitación, a un clic (PGP.236 · 2026-12-01 · en código, sin soltar)
+- Botón «Manual» en el encabezado de la bandeja: abre en otra pestaña el manual de la norma fiscal del CFDI. Dos partes: para todos (las seis reglas, con la PPD de un ejercicio anterior, las cuatro etiquetas, los siete lugares donde una factura se detiene y qué hacer) y para Administración y Contabilidad (la bandeja, decidir, revocar y cómo decidir con criterio), con casos, autoevaluaciones y la tarjeta de bolsillo.
+- Internal: `facturas-fuera-de-norma-manual.spec.ts` exige que los 54 rótulos de la pantalla estén en el manual; si la pantalla cambia uno, el manual se pone rojo hasta corregirse.
 ### Added — Clientes repetidos en Kepler: una bandeja para revisarlos, no para fusionarlos (ALC.6.2 · 2026-12-01 · en código, sin soltar)
 - Alta de clientes gana una pantalla que lista los clientes que **ya** están repetidos en Kepler: **39 grupos con 81 claves**, de 2,615 clientes. Cada grupo dice si las claves comparten también el nombre, cuánto saldo abierto traen y, pidiéndolo, cuándo vendió cada una.
 - **No fusiona ni da de baja a nadie, y es a propósito.** Al medirlos aparecieron dos cosas que lo impiden: en **9 de los 21 grupos más probables las dos claves siguen vendiendo**, y **18 claves tienen saldo abierto** — retirar una mueve dinero. Lo que la pantalla guarda es la decisión: cuál clave se conserva, cuáles se dan de baja y por qué. La baja la ejecuta una persona en Kepler, porque la Suite no tiene ningún camino para modificar el maestro del ERP.
