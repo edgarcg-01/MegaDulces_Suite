@@ -376,6 +376,16 @@ interface FeedEntry {
           <div class="ic-work">
           <!-- Captura -->
           <div class="ic-capture">
+            <!--
+              [ICR.M31] El campo del código es un IDENTIFICADOR, no prosa. Sin autocorrect,
+              autocapitalize y spellcheck apagados, el teclado del celular puede corregir o
+              capitalizar lo que la persona teclea a mano y el código deja de machar — y el
+              defecto se ve como «el producto no existe», que manda a buscar el problema al
+              catálogo en vez de al teclado. enterkeyhint="send" hace que la tecla diga
+              «Enviar» en vez de un salto de línea genérico, que es lo que el Enter hace acá.
+              (Guía «forms» de modern-web-guidance.)
+              ⛔ Sin acentos graves acá adentro: cierran el template literal (TS1010).
+            -->
             <label class="ic-label" for="ic-code">Código de barras</label>
             <div class="ic-code-row">
               <input
@@ -385,6 +395,10 @@ interface FeedEntry {
                 type="text"
                 inputmode="numeric"
                 autocomplete="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                enterkeyhint="send"
                 [(ngModel)]="code"
                 (keydown.enter)="onCodeEnter()"
                 placeholder="Escanea, teclea o usa la cámara"
