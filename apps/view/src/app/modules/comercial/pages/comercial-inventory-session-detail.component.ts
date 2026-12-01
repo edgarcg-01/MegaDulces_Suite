@@ -18,7 +18,7 @@ import { SelectModule } from 'primeng/select';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { Subject } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
-import { ComercialService, InventoryCountItem, InventorySupervisorProgress, AssignableUser, InventoryInterruptions, InventoryCountSession } from '../comercial.service';
+import { ComercialService, InventoryCountItem, InventorySupervisorProgress, AssignableUser, InventoryInterruptions, InventoryCountSession, InventoryRackBoard } from '../comercial.service';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { CantidadFisicaDirective } from '../../../shared/directives/cantidad-fisica.directive';
 import { InventoryMonitorSocketService } from '../inventory-monitor-socket.service';
@@ -129,6 +129,49 @@ interface LiveCountEntry {
       }
 
       <!--
+        ⭐⭐ [ICR.M54] EL TRABAJO: en que anaquel va cada quien y quien esta DETENIDO.
+
+        Edgar, 2026-12-01: «necesito que tu tambien me digas que debe ver el supervisor».
+        Esto es lo primero. El endpoint del tablero existia desde [ICR.M8b] y NINGUN
+        componente lo usaba: la cola repartia 56 anaqueles reales y quien supervisa no veia
+        ni uno. Mientras tanto la pantalla ofrecia «Equipos por pasillo», que lee un catalogo
+        con 0 filas en esta sucursal.
+
+        El orden de los anaqueles es el de RIESGO, no el del almacen: primero los que llevan
+        mas tiempo en silencio. Lo que decide a quien ir a ver no es quien tiene un anaquel
+        sino hace cuanto que no captura -- el tiempo tomado sube igual contando que parado.
+      -->
+      @if (tablero(); as tb) {
+        <div class="in-racks">
+          <div class="in-racks-head">
+            <span class="in-racks-title"><i class="pi pi-th-large"></i> Anaqueles</span>
+            <span class="in-racks-resumen">{{ tb.resumen.terminados }} terminados &middot; {{ tb.resumen.tomados }} en curso &middot; {{ tb.resumen.libres }} sin empezar</span>
+          </div>
+          @if (tb.sin_orden_de_recorrido) {
+            <p class="in-racks-aviso">El recorrido del almacen no esta capturado: la cola entrega en un orden estable, pero no es el orden fisico.</p>
+          }
+          @if (enCurso().length) {
+            <ul class="in-racks-list">
+              @for (r of enCurso(); track r.aisle_id) {
+                <li class="in-racks-row" [class.in-racks-detenido]="detenido(r)">
+                  <span class="in-racks-code">{{ r.code }}</span>
+                  <span class="in-racks-quien">{{ r.holder?.name || r.personas + ' persona(s)' }}</span>
+                  <span class="in-racks-prod">{{ r.productos_capturados }} prod.</span>
+                  <span class="in-racks-silencio">
+                    @if (r.minutos_sin_capturar === null) { sin capturar nada }
+                    @else if (detenido(r)) { detenido {{ r.minutos_sin_capturar }} min }
+                    @else { ultima hace {{ r.minutos_sin_capturar }} min }
+                  </span>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="in-racks-aviso">Nadie tiene un anaquel tomado en este momento.</p>
+          }
+        </div>
+      }
+
+      <!--
         [ICR.M38] CUALES faltan, no cuantos. Antes el 409 decia «faltan 12» y ahi terminaba:
         quien supervisa quedaba con el folio trabado y sin forma de saber cuales ni en que
         anaquel. Con 61 renglones se recorre a ojo; con los 2,143 de un conteo total, no.
@@ -193,22 +236,46 @@ interface LiveCountEntry {
           @if (progress()?.status !== 'counting') {
             <button pButton size="small" severity="secondary" [loading]="computing()" (click)="compute()"><span class="p-button-icon p-button-icon-left pi pi-calculator" aria-hidden="true"></span><span class="p-button-label">Calcular discrepancias</span></button>
           }
-          @if (canAssign()) {
-            <button pButton size="small" [text]="true" severity="secondary" [routerLink]="['/almacen/inventory/sessions', countId, 'teams']"><span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span><span class="p-button-label">Equipos por pasillo</span></button>
-          }
+          <!--
+            ⛔⛔ [ICR.M53] «Equipos por pasillo» SE RETIRA de la vista. No es gusto: medido en
+            prod el 2026-12-01, el servicio que lo alimenta lee commercial.warehouse_aisles,
+            que tiene 4 filas en TODA la base y 0 en Yurecuaro -- o sea que en esta sucursal
+            la pantalla nunca pudo armar un equipo. El trabajo YA se reparte solo, por otro
+            mecanismo: la cola de anaqueles ([ICR.M8b]) sobre los 56 anaqueles reales. Dos
+            repartidores para un reparto, y el que se ofrecia era el muerto (ADR-056).
+          -->
           @if (canReconcile()) {
             <button pButton size="small" severity="success" [loading]="reconciling()"
                     [disabled]="bloqueado()" [pTooltip]="bloqueoResumen()"
                     (click)="confirmReconcile()"><span class="p-button-icon p-button-icon-left pi pi-check-circle" aria-hidden="true"></span><span class="p-button-label">Reconciliar</span></button>
           }
+          <!--
+            ⛔⛔ [ICR.M53] CANCELAR no va al lado de Reconciliar. Edgar, 2026-12-01: «el boton
+            de cancelar folio esta muy a la mano y puede causar error». Y se ve en los datos:
+            11 de los 13 folios que existen estan CANCELADOS. Cancelar tira el trabajo de
+            varias personas y no hay camino de vuelta.
+            Von Restorff al reves: la destructiva no compite con la de todos los dias. Queda
+            detras de una divulgacion, y el rotulo nombra el folio que se va a cancelar.
+          -->
           @if (canReconcile()) {
-            <button pButton size="small" [text]="true" severity="danger" (click)="confirmCancel()"><span class="p-button-icon p-button-icon-left pi pi-times" aria-hidden="true"></span><span class="p-button-label">Cancelar folio</span></button>
+            @if (!verRiesgo()) {
+              <button pButton size="small" [text]="true" severity="secondary" (click)="verRiesgo.set(true)"><span class="p-button-label">Mas acciones</span></button>
+            } @else {
+              <button pButton size="small" [text]="true" severity="danger" (click)="confirmCancel()"><span class="p-button-icon p-button-icon-left pi pi-times" aria-hidden="true"></span><span class="p-button-label">Cancelar folio {{ progress()?.folio }}</span></button>
+            }
           }
         </div>
       }
 
-      <!-- Asignación de personas (Fase I.4) -->
-      @if (canAssign() && !isTerminal()) {
+      <!--
+        ⛔⛔ [ICR.M53] El EQUIPO no se edita mientras se cuenta. Edgar, 2026-12-01: «el equipo
+        ya no se deberia poder editar, o al menos no tenerlo en la vista principal para que
+        el enfoque sea otro». Y hay una razon mas dura que el enfoque: quien esta asignado
+        como contador de un folio ciego no puede ver el teorico ([ICR.M52]), asi que cambiar
+        el equipo a media vuelta cambia quien ve que. Se decide al abrir, y se corrige con el
+        folio detenido.
+      -->
+      @if (canAssign() && !isTerminal() && progress()?.status !== 'counting') {
         <div class="in-assign">
           <div class="in-assign-col">
             <label>Contadores asignados</label>
@@ -489,6 +556,20 @@ interface LiveCountEntry {
     .in-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok-fg); animation: in-pulse 1.4s ease-in-out infinite; }
     @keyframes in-pulse { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
     app-metric-strip { display:block; margin-bottom: 1.25rem; }
+    /* [ICR.M54] El trabajo del folio. Jerarquia por tamano y contraste, no por color. */
+    .in-racks { border: 1px solid var(--border-color, #E4E4E7); border-radius: var(--radius-md, .5rem); padding: .75rem; margin-bottom: 1rem; }
+    .in-racks-head { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; flex-wrap: wrap; margin-bottom: .5rem; }
+    .in-racks-title { font-weight: 600; display: inline-flex; align-items: center; gap: .4rem; }
+    .in-racks-title i { color: var(--action, #ea580c); }
+    .in-racks-resumen { font-size: var(--fs-sm, .85rem); color: var(--text-muted, #52525B); font-variant-numeric: tabular-nums; }
+    .in-racks-aviso { font-size: var(--fs-sm, .85rem); color: var(--text-muted, #52525B); margin: .25rem 0 0; }
+    .in-racks-list { list-style: none; margin: 0; padding: 0; }
+    .in-racks-row { display: flex; align-items: center; gap: .75rem; padding: .45rem .25rem; border-top: 1px solid var(--border-color, #E4E4E7); flex-wrap: wrap; }
+    .in-racks-code { font-family: var(--font-mono, monospace); font-weight: 700; min-width: 5ch; }
+    .in-racks-quien { flex: 1; min-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .in-racks-prod, .in-racks-silencio { font-size: var(--fs-sm, .85rem); color: var(--text-muted, #52525B); font-variant-numeric: tabular-nums; }
+    /* El unico color del bloque, y marca una sola cosa: alguien detenido. Nunca va solo: la palabra lo dice. */
+    .in-racks-detenido .in-racks-silencio { color: var(--warn-soft-fg, #92400E); font-weight: 600; }
     .in-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
     .in-assign { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; padding: .85rem 1rem; background: var(--card-bg); border: 1px solid var(--surface-200,#e7e5e4); border-radius: 12px; }
     .in-assign-col { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: .3rem; }
@@ -736,6 +817,27 @@ export class ComercialInventorySessionDetailComponent {
   });
   loading = signal(false);
   computing = signal(false);
+  /** `[ICR.M54]` El tablero de anaqueles: el trabajo del folio, que la pantalla no mostraba. */
+  readonly tablero = signal<InventoryRackBoard | null>(null);
+  /** Los anaqueles tomados AHORA, los que llevan mas tiempo callados primero. */
+  readonly enCurso = computed(() =>
+    (this.tablero()?.racks ?? [])
+      .filter((r) => r.status === 'taken' && r.pass === (this.tablero()?.current_pass ?? r.pass))
+      .sort((a, b) => (b.minutos_sin_capturar ?? 1e9) - (a.minutos_sin_capturar ?? 1e9)),
+  );
+
+  /**
+   * ⭐ `[ICR.M54]` Cuantos minutos de silencio son «detenido». **15**, y el numero se declara
+   * en vez de esconderse en un `if`: medido el 2026-12-01 sobre la bitacora de la primera
+   * simulacion, 113 capturas de 3 personas en una jornada -- el ritmo normal deja huecos de
+   * minutos, no de cuartos de hora. Si en campo resulta otro, se cambia aca y se dice.
+   */
+  static readonly MINUTOS_PARA_DETENIDO = 15;
+  detenido(r: { minutos_sin_capturar: number | null }): boolean {
+    return (r.minutos_sin_capturar ?? 0) >= ComercialInventorySessionDetailComponent.MINUTOS_PARA_DETENIDO;
+  }
+  /** `[ICR.M53]` Si ya se pidieron las acciones de riesgo (cancelar). Arranca cerrada. */
+  readonly verRiesgo = signal(false);
   reconciling = signal(false);
 
   /**
@@ -1014,6 +1116,11 @@ export class ComercialInventorySessionDetailComponent {
 
   load() {
     this.loading.set(true);
+    // `[ICR.M54]` El tablero va con cada carga. Best-effort: si falla, la pantalla sigue
+    // sirviendo; lo que no hace es dibujar un tablero vacio como si no hubiera nadie.
+    this.svc.rackBoard(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({ next: (b) => this.tablero.set(b), error: () => this.tablero.set(null) });
     this.avanceFalla.set(null);
     this.itemsFalla.set(null);
     this.svc.inventorySupervisorProgress(this.countId)

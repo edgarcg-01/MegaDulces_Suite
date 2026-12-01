@@ -35,10 +35,20 @@ function knexFalso(fila: unknown) {
   return { knex, visto };
 }
 
+/**
+ * `[ICR.M52]` El reflector del guard. Por omisión la ruta **no** está en la lista blanca,
+ * que es la mitad del cambio: lo que no se marcó se niega.
+ */
+function reflectorFalso(contadorPuede = false) {
+  return { getAllAndOverride: () => contadorPuede } as never;
+}
+
 function contexto(user: unknown, params: Record<string, string> = {}) {
   return {
     getType: () => 'http',
-    switchToHttp: () => ({ getRequest: () => ({ user, params }) }),
+    getHandler: () => () => undefined,
+    getClass: () => class {},
+    switchToHttp: () => ({ getRequest: () => ({ user, params, method: 'GET', url: '/x' }) }),
   } as never;
 }
 
@@ -50,7 +60,7 @@ const LLAVE_MAESTRA = { sub: 'u-9', tenant_id: 't-1', role_name: 'superadmin', u
 describe('ICR.M27 · el contador NO ve el teórico de su folio', () => {
   it('un SUPERADMIN asignado como contador en un folio ciego queda FUERA', async () => {
     const { knex } = knexFalso({ folio: 'INV-2026-00013' });
-    const g = new NoContadorDelFolioGuard(knex);
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
     await expect(g.canActivate(contexto(SUPERADMIN, { id: FOLIO }))).rejects.toBeInstanceOf(
       ForbiddenException,
     );
@@ -58,7 +68,7 @@ describe('ICR.M27 · el contador NO ve el teórico de su folio', () => {
 
   it('el mensaje dice qué hacer, no sólo que no se puede', async () => {
     const { knex } = knexFalso({ folio: 'INV-2026-00013' });
-    const g = new NoContadorDelFolioGuard(knex);
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
     await g.canActivate(contexto(SUPERADMIN, { id: FOLIO })).catch((e: Error) => {
       expect(e.message).toContain('conteo es ciego');
       expect(e.message).toContain('quítate del equipo de contadores');
@@ -67,7 +77,7 @@ describe('ICR.M27 · el contador NO ve el teórico de su folio', () => {
 
   it('pregunta por las CUATRO condiciones, no sólo por la asignación', async () => {
     const { knex, visto } = knexFalso(undefined);
-    const g = new NoContadorDelFolioGuard(knex);
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
     await g.canActivate(contexto(SUPERADMIN, { id: FOLIO }));
     const planas = JSON.stringify([...visto.where, ...visto.andWhere, ...visto.whereIn]);
     expect(planas).toContain('counter');            // el papel, no cualquier asignación
@@ -80,36 +90,42 @@ describe('ICR.M27 · el contador NO ve el teórico de su folio', () => {
 describe('ICR.M27 · CONTROLES NEGATIVOS — a quién NO debe cerrarle la puerta', () => {
   it('un supervisor que NO está asignado como contador PASA', async () => {
     const { knex } = knexFalso(undefined); // sin fila = sin asignación de contador
-    const g = new NoContadorDelFolioGuard(knex);
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
     await expect(g.canActivate(contexto(SUPERVISOR, { id: FOLIO }))).resolves.toBe(true);
   });
 
   it('`superoot` PASA aunque esté asignado: es la llave de emergencia', async () => {
     const { knex } = knexFalso({ folio: 'INV-2026-00013' });
-    const g = new NoContadorDelFolioGuard(knex);
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
     await expect(g.canActivate(contexto(LLAVE_MAESTRA, { id: FOLIO }))).resolves.toBe(true);
   });
 
-  it('sin folio en la ruta PASA (no hay nada que proteger)', async () => {
-    const { knex } = knexFalso({ folio: 'X' });
-    const g = new NoContadorDelFolioGuard(knex);
+  it('sin folio en la ruta, quien NO cuenta nada PASA', async () => {
+    const { knex } = knexFalso(undefined); // no cuenta ningún folio ciego vivo
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
     await expect(g.canActivate(contexto(SUPERADMIN, {}))).resolves.toBe(true);
+  });
+
+  it('una ruta marcada @ContadorPuede() PASA aunque la persona cuente el folio', async () => {
+    const { knex } = knexFalso({ folio: 'INV-2026-00013' });
+    const g = new NoContadorDelFolioGuard(reflectorFalso(true), knex);
+    await expect(g.canActivate(contexto(SUPERADMIN, { id: FOLIO }))).resolves.toBe(true);
   });
 
   it('un id con forma inválida PASA, para que conteste el 400 de la ruta y no un 403 confuso', async () => {
     const { knex } = knexFalso({ folio: 'X' });
-    const g = new NoContadorDelFolioGuard(knex);
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
     await expect(g.canActivate(contexto(SUPERADMIN, { id: 'no-es-uuid' }))).resolves.toBe(true);
   });
 
   it('sin sesión PASA: autenticar es trabajo del guard de antes, no de éste', async () => {
     const { knex } = knexFalso({ folio: 'X' });
-    const g = new NoContadorDelFolioGuard(knex);
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
     await expect(g.canActivate(contexto(undefined, { id: FOLIO }))).resolves.toBe(true);
   });
 
   it('sin knex PASA en vez de reventar: este guard no puede tirar la API', async () => {
-    const g = new NoContadorDelFolioGuard(undefined);
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), undefined);
     await expect(g.canActivate(contexto(SUPERADMIN, { id: FOLIO }))).resolves.toBe(true);
   });
 });
@@ -119,10 +135,36 @@ describe('ICR.M27 · CONTROLES NEGATIVOS — a quién NO debe cerrarle la puerta
  * error, es que estás en el lugar equivocado— de «te falta la clave». Si tuviera que
  * reconocerlo por el texto del mensaje, cambiar una palabra acá la rompería en silencio.
  */
+/**
+ * ⭐⭐ `[ICR.M52]` La prueba negativa del cambio de forma: **lo que no se marcó, se niega**.
+ *
+ * Sin esto, la inversión sería una intención. Medido el 2026-12-01, antes del cambio: de 29
+ * rutas del controlador, 11 tenían el guard y 18 no — y entre las 18 estaba el equipo del
+ * folio, que es justamente «información de supervisor» que vio una contadora.
+ */
+describe('ICR.M52 · niega por omisión, no por lista', () => {
+  it('una ruta NO marcada se le niega a quien cuenta el folio', async () => {
+    const { knex } = knexFalso({ folio: 'INV-2026-00013' });
+    const g = new NoContadorDelFolioGuard(reflectorFalso(false), knex);
+    await expect(g.canActivate(contexto(SUPERADMIN, { id: FOLIO }))).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('una ruta SIN folio en la URL también se niega si la persona cuenta un folio ciego', async () => {
+    const { knex, visto } = knexFalso({ folio: 'INV-2026-00013' });
+    const g = new NoContadorDelFolioGuard(reflectorFalso(false), knex);
+    await expect(g.canActivate(contexto(SUPERADMIN, {}))).rejects.toBeInstanceOf(ForbiddenException);
+    // y sin `:id` no se filtra por folio: se pregunta por CUALQUIERA que esté contando
+    const planas = JSON.stringify([...visto.where, ...visto.andWhere, ...visto.whereIn]);
+    expect(planas).not.toContain('a.count_id');
+  });
+});
+
 describe('ICR.M28 · el 403 lleva un código que la pantalla puede leer', () => {
   it('responde con code ERES_CONTADOR_DE_ESTE_FOLIO, no sólo con texto', async () => {
     const { knex } = knexFalso({ folio: 'INV-2026-00014' });
-    const g = new NoContadorDelFolioGuard(knex);
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
     let cuerpo: { code?: string; message?: string } | null = null;
     await g
       .canActivate(contexto(SUPERADMIN, { id: FOLIO }))

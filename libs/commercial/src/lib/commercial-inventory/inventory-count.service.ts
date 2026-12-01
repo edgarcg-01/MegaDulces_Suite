@@ -7,7 +7,16 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { TenantKnexService, TenantContextService, applySmartSearch } from '@megadulces/platform-core';
+import type { Knex } from 'knex';
+import {
+  TenantKnexService,
+  TenantContextService,
+  applySmartSearch,
+  smartSearchRank,
+} from '@megadulces/platform-core';
+// `[ICR.M48]` El vocabulario del buscador de la suite: lo que la gente DICE contra como
+// Kepler lo ESCRIBE (paleta=PAL, chocolate=CHOC). No se duplica aca (regla 16 / ADR-056).
+import { PALABRAS_RELLENO, SINONIMOS_CATALOGO } from '../commercial-quotes/catalog-search-terms';
 import { InventoryMonitorGateway } from './inventory-monitor.gateway';
 
 /**
@@ -303,10 +312,55 @@ export interface CapturaDeConteo {
 }
 
 /** `[IC.F24]` Una unidad en que se puede contar un producto, con su factor contra la nativa. */
+/**
+ * `[ICR.M49]` **La identificación de un producto para quien cuenta.** CIEGA por contrato: no
+ * trae existencia, ni teórico, ni varianza — sólo qué es lo que se tiene en la mano.
+ *
+ * Las dos ramas de `resolveProduct` (el catálogo del almacén y el comercial) devuelven la
+ * MISMA forma a propósito: si difirieran, la pantalla tendría que adivinar de cuál vino, y
+ * ése es el defecto que puso un código de categoría en el lugar de la marca (`[IC.F13]`).
+ */
+export interface ProductoIdentificado {
+  product_id: string | null;
+  sku: string | null;
+  product_name: string | null;
+  /** El código con el que se encontró. Puede faltar: hay productos sin etiqueta. */
+  barcode?: string | null;
+  brand_name: string | null;
+  /** ⛔ El NOMBRE de la categoría, nunca su código (`[IC.F13]`). */
+  category_name: string | null;
+  unit_default: string | null;
+  units_available: UnidadDeConteo[];
+  location: string | null;
+  unit_sale: string | null;
+  /** De qué catálogo salió: `inventory` (almacén) o `catalog` (comercial). */
+  source: string;
+  /** `[ICR.M11]` Lo que dice el código escaneado. Informativo: el factor falta casi siempre. */
+  scanned_unit?: string | null;
+  scanned_unit_factor?: number | null;
+  scanned_code_is_native?: boolean | null;
+}
+
 export interface UnidadDeConteo {
   unit: string;
-  /** Unidades NATIVAS por cada una de ésta. La nativa vale 1. */
-  factor: number;
+  /**
+   * ⛔⛔ `[ICR.M55]` Unidades NATIVAS por cada una de ésta. La nativa vale 1, y **`null`
+   * significa QUE NO SE SABE** — no 1.
+   *
+   * Antes se publicaba `1` cuando el catálogo no traía factor, y eso es una mentira con
+   * cara de dato: quien elige «CJA» en un producto así captura 10 cajas y el inventario
+   * guarda 10 piezas, en silencio. Medido en el folio vivo del 2026-12-01: de los **42
+   * códigos de CAJA sólo 3 traen factor**, y 62 de 250 productos tienen alguna unidad sin él.
+   */
+  factor: number | null;
+  /**
+   * ⭐⭐ `[ICR.M56]` **De dónde salió ese factor** (ADR-056: el número dice con qué se calculó).
+   *
+   * `nativa` es 1 por definición · `codigo` lo trae `catalog.product_barcodes` · `erp` es el
+   * `display_box_factor` de la MISMA fila de la que salió el teórico · `catalogo` es
+   * `public.products` · `null` = no se sabe, y entonces `factor` también es `null`.
+   */
+  factor_origen: 'nativa' | 'codigo' | 'erp' | 'catalogo' | null;
   /** `true` si es la del código que viene con el SKU (`is_primary`): la nativa. */
   es_nativa: boolean;
 }
@@ -428,16 +482,26 @@ export class InventoryCountService {
    * contesta reenvía con `product_id`.
    */
   private codigoAmbiguo(code: string, filas: FilaDeProducto[]): never {
+    // ⭐ `[ICR.M48]` Un tope de candidatos, porque buscar por descripción puede traer muchos:
+    //    medido en el folio vivo, «pal» casa con 26 productos y «salsa» con 18. Veintiséis
+    //    botones en un teléfono no son una pregunta, son un muro: se muestran los mejores y se
+    //    dice cuántos hay, que es lo que le enseña a la persona a escribir una palabra más.
+    const TOPE = 12;
+    const mostrados = filas.slice(0, TOPE);
+    const sobran = filas.length - mostrados.length;
     throw new ConflictException({
       statusCode: 409,
       error: 'Conflict',
       /** Llave estable para que la pantalla lo distinga de los demás 409. */
       code: 'CODIGO_AMBIGUO',
-      message:
-        `El código '${code}' coincide con ${filas.length} productos distintos. `
-        + 'Elegí cuál contaste y reenvía con product_id.',
+      message: sobran > 0
+        ? `'${code}' coincide con ${filas.length} productos. Estos son los ${TOPE} más parecidos; `
+          + 'si no está, escribe una palabra más (la marca o el tamaño).'
+        : `El código '${code}' coincide con ${filas.length} productos distintos. `
+          + 'Elegí cuál contaste y reenvía con product_id.',
       barcode: code,
-      candidates: filas.map((p) => ({
+      total_candidatos: filas.length,
+      candidates: mostrados.map((p) => ({
         product_id: p.id,
         sku: p.sku,
         product_name: p.nombre,
@@ -567,35 +631,70 @@ export class InventoryCountService {
     }
 
     /*
-      ⭐⭐ `[ICR.M34]` **El último recurso: buscar POR NOMBRE, dentro del folio.**
+      ⭐⭐ `[ICR.M48]` **Buscar por DESCRIPCIÓN con el buscador bueno, el que ya tiene la suite.**
 
-      Edgar, 2026-12-01: *«cuando el código de barras está mal no permite buscar un producto
-      por nombre o SKU»*. El SKU sí funcionaba (coincidencia exacta, primer nivel); **el nombre
-      no, en absoluto**. Y ése es el caso real del almacén: la etiqueta rota, despegada o
-      borrada. Sin esto, ese producto **no se puede contar** — la persona lo deja sin contar y
-      aparece como faltante fantasma, que en la reconciliación se lee como robo.
+      Edgar, 2026-12-01: *«el buscador sigue siendo muy malo, debemos investigar cómo funciona un
+      buen buscador en nuestro proyecto; el problema principal es cuando buscas descripción»*.
 
-      Tres cosas lo hacen seguro:
-        · va **al final**, cuando ningún código casó: nunca le gana a un escaneo bueno;
-        · se limita a **los productos DEL FOLIO**, así que no abre el catálogo entero ni revela
-          nada que el conteo ciego proteja (son cantidades lo que se oculta, no nombres);
-        · pide **3 caracteres y al menos una letra**: un código numérico no cae acá por error,
-          y «a» no devuelve el almacén entero.
+      `[ICR.M34]` abrió la puerta del nombre, pero con el patrón que esta suite ya había retirado
+      de todos lados: UN `LIKE '%la frase entera%'`. Eso sólo encuentra lo que se teclea **pegado
+      y en el mismo orden que Kepler lo escribió**, y nadie teclea así.
 
-      Si casan varios —lo normal al teclear «mazapan»— no se elige al azar: se levanta el
-      mismo `CODIGO_AMBIGUO` que ya existe desde `[ICR.M10]`, y la pantalla le muestra los
-      candidatos para que la persona diga cuál contó.
+      *Medido en el folio vivo (prod, 2026-12-01, 235 productos): **231 tienen nombre de dos o más
+      palabras**, y si la persona teclea la primera y la última palabra DEL PROPIO NOMBRE
+      —«escobon mara» para «PAL ESCOBON BLUE MARA /40»— el buscador de ayer falla en **216 de 231
+      (93.5 %)**. Exigiendo cada palabra por separado: **232 de 232**.*
+
+      ⭐ **No se inventa un buscador: se usa el de la casa** (regla 16 / ADR-056, fase BU). El
+      mismo `applySmartSearch` + `smartSearchRank` + el mismo vocabulario `SINONIMOS_CATALOGO`
+      que usa el cotizador, que traduce lo que la gente DICE a cómo Kepler lo ESCRIBE. Ese
+      vocabulario se midió para la sucursal 01; **vuelto a medir hoy contra el catálogo de
+      Yurécuaro sostiene**: PAL 174 · CHOC 125 · VIT 101 · GALL 88 · EXH 87 · BLS 55.
+
+      Dos escalones, y el orden importa igual que en el resto de la escalera:
+        · `folio-por-nombre` — **estricto**: cada palabra tiene que aparecer (sin acentos, en
+          cualquier orden), con sinónimos y singular/diminutivo. Lo que se escribió bien gana;
+        · `folio-por-nombre-aprox` — sólo si el estricto no trajo NADA: agrega tolerancia a
+          errores de dedo por trigramas («escobn» → «escobon»). Nunca le quita resultados al
+          estricto, porque corre después.
+
+      Lo que no cambia de `[ICR.M34]`, porque es lo que lo vuelve seguro: va **al final** (ningún
+      escaneo bueno pierde contra el nombre), se limita a **los productos DEL FOLIO**, pide 3
+      caracteres y al menos una letra, y si casan varios **no elige**: levanta `CODIGO_AMBIGUO`
+      con los candidatos ya ordenados por qué tan bien coinciden.
     */
     const texto = c.trim();
-    if (texto.length >= 3 && /\p{L}/u.test(texto)) {
-      const patron = `%${texto.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
-      niveles.push([
-        'folio-por-nombre',
-        () =>
-          enElFolio((qb) =>
-            qb.whereRaw(`unaccent(lower(p.nombre)) LIKE unaccent(lower(?))`, [patron]),
-          ),
-      ]);
+    if (countId && texto.length >= 3 && /\p{L}/u.test(texto)) {
+      const COLS = ['p.nombre', 'p.sku'];
+      const orden = smartSearchRank(texto, { columns: COLS, ignore: PALABRAS_RELLENO });
+      // ⚠️ `trx` viene tipado estructuralmente (`TrxConsultable`, `[ICR.M10]`) con lo MÍNIMO
+      //    que usan los niveles por código. `applySmartSearch` pide el builder de Knex entero,
+      //    así que acá —y sólo acá— se recupera el tipo real: el objeto en ejecución ES la
+      //    transacción que entrega `tk.run`, la misma que reciben los demás niveles.
+      const knexTrx = trx as unknown as Knex.Transaction;
+      const porNombre = (aproximado: boolean) => async (): Promise<FilaDeProducto[]> => {
+        const qb = knexTrx('commercial.inventory_count_items as i')
+          .join('public.products as p', 'p.id', 'i.product_id')
+          .where('i.count_id', countId)
+          .distinct('p.id', 'p.sku', 'p.nombre', 'p.barcode');
+        applySmartSearch(qb, texto, {
+          columns: COLS,
+          // ⛔ `fuzzy` ES el escalón: en el estricto apaga el OR de trigramas, que es lo que
+          // metería ruido cuando la palabra SÍ está escrita bien.
+          fuzzy: aproximado,
+          stem: true,
+          synonyms: SINONIMOS_CATALOGO,
+          ignore: PALABRAS_RELLENO,
+        });
+        if (orden) {
+          // ⚠️ Con `DISTINCT` el orden tiene que estar en el SELECT: va como alias `coincidencia`
+          // y se ordena por el alias. Es función del nombre y el SKU, así que no cambia el dedup.
+          qb.select(knexTrx.raw(orden.sql + ' AS coincidencia', orden.bindings)).orderBy('coincidencia');
+        }
+        return (await qb) as unknown as FilaDeProducto[];
+      };
+      niveles.push(['folio-por-nombre', porNombre(false)]);
+      niveles.push(['folio-por-nombre-aprox', porNombre(true)]);
     }
 
     for (const [fuente, consulta] of niveles) {
@@ -1243,10 +1342,55 @@ export class InventoryCountService {
       }
 
       if (!item) {
+        /*
+          ⛔⛔ `[ICR.M45]` **Un producto encontrado NO vale cero: vale lo que el ERP diga de él.**
+
+          Edgar, supervisando el ensayo 2: *«las existencias teóricas están mal — 73068 PAL
+          ESCOBON BLUE MARA /40, el teórico marca 0»*. Medido en prod en ese momento:
+
+            ERP (`v_erp_stock_on_hand`)   13
+            `commercial.stock`            15
+            teórico guardado en el folio   0   ← inventado acá
+            contado                        9
+
+          Esto escribía `expected_qty: 0` fijo para todo renglón que naciera de un escaneo. En
+          un folio **cíclico** —acotado a una lista de productos— eso le pasa a TODO lo que la
+          gente encuentra fuera de la lista, que es justo lo que un inventario físico existe
+          para descubrir. En el folio del 2026-12-01 ya eran **72 renglones contados contra un
+          teórico falso**.
+
+          ⭐ Y el daño no es cosmético, es el signo de la diferencia: con teórico 0, nueve
+          piezas encontradas salen como **+9 de sobrante**; con el teórico real de 13 son
+          **−4 de faltante**. La reconciliación habría ajustado hacia el lado contrario.
+
+          Ahora se pregunta. Sólo queda en 0 cuando el ERP de verdad no conoce el producto en
+          este almacén — y entonces el 0 **es** el teórico, no un relleno. Misma preferencia de
+          fuentes que al abrir el folio: ERP primero, `commercial.stock` después.
+        */
+        let teorico = 0;
+        if (!isInv && productId) {
+          const { rows: tr } = await trx.raw(
+            `SELECT COALESCE(
+                      (SELECT e.qty_stock_units FROM analytics.v_erp_stock_on_hand e
+                        WHERE e.product_id = ?::uuid AND e.warehouse_id = ?::uuid
+                          AND e.tenant_id = public.current_tenant_id()),
+                      (SELECT s.quantity FROM commercial.stock s
+                        WHERE s.product_id = ?::uuid AND s.warehouse_id = ?::uuid),
+                      0)::numeric AS teorico`,
+            [productId, count.warehouse_id, productId, count.warehouse_id],
+          );
+          const v = Number(tr?.[0]?.teorico);
+          teorico = Number.isFinite(v) && v > 0 ? v : 0;
+          if (teorico > 0)
+            this.logger.log(
+              `[ICR.M45] folio ${count.folio}: producto fuera de la lista dado de alta con su ` +
+                `teórico real (${teorico}), no con cero.`,
+            );
+        }
         const insertRow: any = {
           tenant_id: trx.raw('public.current_tenant_id()'),
           count_id: countId,
-          expected_qty: 0,
+          expected_qty: teorico,
           status: 'pending',
           updated_by: uid,
         };
@@ -1338,7 +1482,7 @@ export class InventoryCountService {
       //
       // Sin unidad declarada y sin nativa conocida, el factor es 1 y la unidad queda NULL:
       // se comporta exactamente como antes y **se ve** que nadie declaró nada.
-      const { nativa, opciones } = await this.unidadesDeConteo(trx, productId, productSku);
+      const { nativa, opciones } = await this.unidadesDeConteo(trx, productId, productSku, count.warehouse_id);
       const pedida = (dto.unit ?? '').trim().toUpperCase();
 
       // ── ⛔⛔ `[ICR.M11]` Escanear la CAJA no puede contar piezas en silencio ───────────────
@@ -1380,7 +1524,20 @@ export class InventoryCountService {
         });
       }
       let unidadUsada: string | null = nativa?.unit ?? null;
-      let factorUsado = 1;
+      /**
+       * ⛔⛔ `[ICR.M55]` `null` = **se contó en una unidad cuya equivalencia no se conoce**.
+       *
+       * Edgar, 2026-12-01: *«si es caja se declara en caja, si es pieza se declara pieza, por
+       * eso el selector de unidad de medida»*. El selector existe para declarar la UNIDAD; la
+       * conversión no es trabajo de quien está parado frente al anaquel.
+       *
+       * Entonces, cuando el catálogo no sabe cuántas piezas trae esa caja: **no se inventa un
+       * 1, no se detiene a la persona**. Se guarda «10 CJA» tal cual, con la equivalencia en
+       * `null`, y el renglón queda marcado. Reconciliar está bloqueado mientras quede uno
+       * así, y el supervisor lo resuelve al final — que es quien tiene el catálogo, no quien
+       * tiene la caja en la mano.
+       */
+      let factorUsado: number | null = 1;
       /**
        * ⭐⭐ `[ICR.M44]` **Contar en cajas DECLARANDO cuántas piezas trae la caja.**
        * Edgar, 2026-12-01: *«que sí se pueda contar en cajas declarando las piezas»*.
@@ -1421,21 +1578,52 @@ export class InventoryCountService {
           factorUsado = factorDeclarado;
           unidadDeclarada = true;
         } else {
-          throw new BadRequestException(
-            opciones.length
-              ? `Este producto no se cuenta en '${pedida}'. Sus unidades son: ${opciones.map((o) => o.unit).join(', ')}. `
-                + 'Si de verdad lo estás contando así, declara cuántas piezas trae cada una.'
-              : `Este producto no tiene unidades declaradas. Declara cuántas piezas trae cada '${pedida}' para poder contarlo así.`,
-          );
+          // ⭐ `[ICR.M55]` Una unidad que el catálogo no conoce TAMBIÉN se acepta, con la
+          //    equivalencia en `null`. Antes se rechazaba la captura pidiéndole a la persona
+          //    que declarara las piezas: eso es la conversión, y no es su trabajo.
+          unidadUsada = pedida;
+          factorUsado = null;
         }
       }
       // ⛔ Un factor declarado absurdo multiplica el error, así que tiene su tope — el mismo
       // razonamiento que `[ICR.M14]` para la cantidad.
-      if (unidadDeclarada && factorUsado > 10_000)
+      if (unidadDeclarada && factorUsado !== null && factorUsado > 10_000)
         throw new BadRequestException(
           `Declaraste ${factorUsado} piezas por ${unidadUsada}. Revisa el número: el tope es 10,000.`,
         );
-      const cantidad = +(dto.quantity * factorUsado).toFixed(3);
+      /**
+       * ⛔ `[ICR.M55]` Sin equivalencia **no se convierte**: se guarda el número tal como se
+       * declaró, y `count_N_factor` queda en `null` diciendo que falta la conversión. Antes
+       * se multiplicaba por 1, que es exactamente igual de silencioso que no convertir pero
+       * **afirma** que 10 cajas son 10 piezas.
+       */
+      const conversionPendiente = factorUsado === null;
+      const cantidad = +(dto.quantity * (factorUsado ?? 1)).toFixed(3);
+      /*
+        ⛔⛔ `[ICR.M47]` **El tope miraba la cantidad TECLEADA, no la convertida.**
+
+        Encontrado en el folio vivo del 2026-12-01: SKU 70006 (SURTIDO CARAMELO Y PAL 18KG)
+        quedó con **18,000,000 de piezas**. Alguien tecleó 1,000,000 en cajas —un código de
+        barras metido en el campo de cantidad, que es el defecto que `[ICR.M14]` existe para
+        atajar— y pasó por dos razones encadenadas:
+
+          · el tope es `> 1,000,000`, y 1,000,000 exacto NO es mayor: entró al filo;
+          · y el tope se aplicaba ANTES de multiplicar por el factor de la caja (18).
+
+        1,000,000 × 18 = 18,000,000. El tope hizo su trabajo sobre el número equivocado.
+
+        ⭐ La lección: un límite que se verifica antes de una conversión no limita nada. Lo que
+        llega al inventario es el número CONVERTIDO, así que ése es el que tiene que caber.
+        El mensaje muestra la cuenta completa, porque «cantidad inválida» no le dice a nadie
+        que el problema fue multiplicar por 18.
+      */
+      if (cantidad > TOPE_CANTIDAD_CONTADA)
+        throw new BadRequestException(
+          `${dto.quantity} ${unidadUsada ?? 'unidad(es)'} × ${factorUsado} = ` +
+            `${cantidad.toLocaleString('es-MX')}, que supera el tope de ` +
+            `${TOPE_CANTIDAD_CONTADA.toLocaleString('es-MX')}. ` +
+            '¿Escaneaste el código en el campo de la cantidad?',
+        );
       const livePass = Number(count.current_pass) || 1;
       const cp = dto.capture_pass === 1 || dto.capture_pass === 2 ? dto.capture_pass : null;
       const effectivePass = cp ?? livePass;
@@ -1672,6 +1860,12 @@ export class InventoryCountService {
         unit_factor: factorUsado,
         /** `[ICR.M44]` `true` = el factor lo declaró quien contó, no el catálogo. */
         unit_factor_declarado: unidadDeclarada,
+        /**
+         * ⭐ `[ICR.M55]` `true` = se guardó en la unidad declarada **sin convertir**, porque
+         * nadie sabe cuántas piezas trae. La captura vale; falta la equivalencia, y es del
+         * supervisor. La pantalla lo dice en el momento, no al final.
+         */
+        conversion_pendiente: conversionPendiente,
         quantity_native: cantidad,
         units_available: opciones,
         /**
@@ -1695,7 +1889,107 @@ export class InventoryCountService {
         username: this.tenantCtx.get()?.username ?? null,
       });
     }
+    // ⭐ `[ICR.M53]` Y se califica el renglón, si la captura lo dejó completo. Va DESPUÉS de
+    //    la transacción y en best-effort: calificar nunca puede tirar una captura.
+    await this.calificarRenglonSiQuedoCompleto(countId, (result as { product_id?: string | null }).product_id ?? null);
     return result;
+  }
+
+  /**
+   * ⭐⭐ `[ICR.M53]` **La discrepancia se calcula sola, cuando entra la segunda vuelta.**
+   *
+   * Edgar, 2026-12-01: *«las discrepancias deberían calcular automáticamente»*. Tiene razón:
+   * el estado de un renglón sale de tres números que ya están en su fila, el cálculo es
+   * idempotente y no decide nada que una persona tenga que decidir. Un botón para eso es
+   * trabajo que el sistema le pasa a alguien.
+   *
+   * ── Lo que NO hace, y es la mitad del diseño ──────────────────────────────────────────
+   *
+   * ⛔ **No mueve el folio a `review`.** Eso sí es una decisión de operación —hay gente en
+   * piso— y es lo que vuelve a `computeDiscrepancies` una puerta de un solo sentido
+   * (`[ICR.M32]`). Acá sólo se califica el RENGLÓN.
+   *
+   * ⛔ **Sólo en folios CIEGOS y sólo con las dos vueltas presentes.** En uno de una sola
+   * vuelta, `c1` alcanzaría para resolver el renglón apenas se captura, y eso cambiaría el
+   * avance que ve el supervisor a mitad del conteo sin que nadie lo haya pedido. Ahí el
+   * botón sigue siendo el camino.
+   *
+   * ⛔ **No toca lo que un supervisor ya resolvió a mano** (`status = resolved`).
+   *
+   * Es la misma aritmética de `computeDiscrepancies`, por un renglón. Si cambia una, cambia
+   * la otra: por eso el empate, el tercer conteo y la tolerancia se leen igual acá.
+   */
+  private async calificarRenglonSiQuedoCompleto(
+    countId: string,
+    productId: string | null,
+  ): Promise<void> {
+    if (!productId) return;
+    try {
+      await this.tk.run(async (trx) => {
+        const count = await trx('commercial.inventory_counts').where({ id: countId }).first();
+        if (!count || !count.blind_double_count) return;
+        if (count.status !== 'counting' && count.status !== 'review') return;
+        const it = await trx('commercial.inventory_count_items')
+          .where({ count_id: countId, product_id: productId })
+          .first();
+        if (!it || it.status === 'resolved') return;
+        const c1 = it.count_1 != null ? Number(it.count_1) : null;
+        const c2 = it.count_2 != null ? Number(it.count_2) : null;
+        const c3 = it.count_3 != null ? Number(it.count_3) : null;
+        // Con una sola vuelta no hay nada que calificar: la otra puede cambiarlo todo.
+        if (c1 == null || c2 == null) return;
+        // ⛔ `[ICR.M55]` Y si alguna vuelta se contó en una unidad sin equivalencia conocida,
+        //    tampoco: comparar 10 CJA contra 10 PZA no es una discrepancia, es una resta mal
+        //    planteada. Queda al supervisor, y el bloqueo `sin_equivalencia` lo nombra.
+        if (
+          (it.count_1_unit && it.count_1_factor == null) ||
+          (it.count_2_unit && it.count_2_factor == null) ||
+          (it.count_3 != null && it.count_3_unit && it.count_3_factor == null)
+        ) return;
+
+        let finalQty: number | null = null;
+        if (c1 === c2) finalQty = c1;
+        else if (c3 != null && (c3 === c1 || c3 === c2)) finalQty = c3;
+
+        if (finalQty == null) {
+          if (it.status !== 'discrepancy') {
+            await trx('commercial.inventory_count_items')
+              .where({ id: it.id })
+              .update({ status: 'discrepancy', updated_at: trx.fn.now() });
+          }
+          return;
+        }
+
+        const baseline = this.varianceBaseline(count, it);
+        const variance = +(finalQty - baseline).toFixed(3);
+        const threshold = Number(count.recount_threshold_pct) || 0;
+        // Count-back: las dos vueltas coinciden pero la varianza se sale de tolerancia →
+        // NO se auto-resuelve. Misma regla que `computeDiscrepancies`.
+        if (threshold > 0 && Math.abs(variance) > (Math.abs(baseline) * threshold) / 100) {
+          await trx('commercial.inventory_count_items')
+            .where({ id: it.id })
+            .update({
+              status: 'discrepancy',
+              variance,
+              notes:
+                it.notes ||
+                `Fuera de tolerancia (±${threshold}%): requiere recuento o resolución manual.`,
+              updated_at: trx.fn.now(),
+            });
+          return;
+        }
+        await trx('commercial.inventory_count_items')
+          .where({ id: it.id })
+          .update({ final_qty: finalQty, variance, status: 'resolved', updated_at: trx.fn.now() });
+      });
+    } catch (e) {
+      // ⛔ Calificar es una conveniencia: la captura YA se guardó y el botón de recalcular
+      //    sigue existiendo. Que esto falle no puede costarle una captura a nadie.
+      this.logger.warn(
+        `[ICR.M53] No se pudo calificar el renglón del producto ${productId} del folio ${countId}: ` +
+          `${(e as Error)?.message ?? e}`,
+      );
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -2113,13 +2407,30 @@ export class InventoryCountService {
    * Resuelve un código de barras (o product_id) a la identificación del producto
    * — nombre/sku/marca/ubicación — para que el contador confirme QUÉ escaneó.
    * CIEGO: no devuelve existencia ni teórico. (CONTAR)
+   *
+   * ⛔⛔ `[ICR.M49]` **`countId` NO es opcional por comodidad: sin él esta pantalla buscaba
+   * con otra escalera que la de contar.** Medido el 2026-12-01: este endpoint pasaba `null`,
+   * así que el nivel por NOMBRE de `[ICR.M48]` —que sólo existe dentro del folio— nunca
+   * corría acá. La persona tecleaba la descripción, la pantalla contestaba «código no
+   * reconocido»… y la misma descripción SÍ resolvía al capturar. Identificar y contar tienen
+   * que usar la misma regla, o la pantalla miente sobre lo que el sistema sabe.
    */
-  async resolveProduct(barcode?: string, productId?: string) {
+  async resolveProduct(
+    barcode?: string,
+    productId?: string,
+    countId?: string,
+  ): Promise<ProductoIdentificado> {
     const code = barcode?.trim();
     if (!code && !(productId && UUID.test(productId)))
       throw new BadRequestException('Se requiere barcode o product_id');
 
     return this.tk.run(async (trx) => {
+      // `[ICR.M56]` El almacen del folio, una sola vez: lo necesita la equivalencia de
+      // unidades para completar desde el ERP lo que el catalogo de codigos no declara.
+      const almacenDelFolio: string | null =
+        countId && UUID.test(countId)
+          ? ((await trx('commercial.inventory_counts').where({ id: countId }).first('warehouse_id')) as { warehouse_id?: string } | undefined)?.warehouse_id ?? null
+          : null;
       // 1) inventory.products = catálogo del almacén (TODOS los productos, con
       //    codigo_barras). Es la fuente real en prod. Sin tenant_id ni id uuid;
       //    se identifica por sku → product_id queda null (el conteo por sku es
@@ -2141,9 +2452,39 @@ export class InventoryCountService {
           const cat = inv.categoria
             ? await trx('catalog.categories').where({ code: inv.categoria }).first('name')
             : null;
+          /*
+            ⛔⛔ `[ICR.M58]` **Esta rama perdía el `product_id`, y con él la mitad del trabajo.**
+
+            `resolveProduct` tiene dos ramas: el catálogo del ALMACÉN (`inventory.products`,
+            que identifica por SKU y no tiene UUID) y el comercial (`public.products`, que sí).
+            La primera gana casi siempre, y llamaba a `unidadesDeConteo` con `productId = null`.
+
+            Consecuencia medida en prod el 2026-12-01, probando con el usuario de David contra
+            el folio vivo: el SKU **60023** (GELATINA MANZANA/DGARI) salía con `CJA` sin
+            equivalencia —`factor: null`— **mientras el ERP la declara: 50**. El arreglo de
+            `[ICR.M56]` no podía ni correr, porque sin `product_id` no hay a qué producto
+            preguntarle. Un arreglo que no alcanza al camino que de verdad se usa no arregla nada.
+
+            ⭐ El UUID se resuelve **dentro del folio**, no por SKU contra el catálogo entero:
+            `public.products` tiene el mismo SKU más de una vez (es el defecto `[IC.F1]`, el
+            que creaba renglones fantasma con teórico 0), y en el folio hay exactamente uno.
+            Sin folio no se adivina: se queda en `null` y la unidad se declara desconocida.
+
+            ⛔ Lo que NO cambia: la respuesta sigue mandando `product_id: null` en esta rama.
+            El id de acá es para RESOLVER LA UNIDAD, no para cambiar cómo se captura — al
+            capturar, el servidor vuelve a resolver el código dentro del folio y de ahí sale
+            la identidad buena. Tocar eso sería otro cambio, y no es el que hace falta.
+          */
+          const idEnElFolio = countId && UUID.test(countId)
+            ? ((await trx('commercial.inventory_count_items as i')
+                .join('public.products as p', 'p.id', 'i.product_id')
+                .where('i.count_id', countId)
+                .andWhere('p.sku', inv.sku)
+                .first('i.product_id')) as { product_id?: string } | undefined)?.product_id ?? null
+            : null;
           // `[IC.F24]` En qué unidad se cuenta: la del código que trae el SKU, y las demás
           // como opción. Sin primario no se inventa una — la pantalla lo declara.
-          const un = await this.unidadesDeConteo(trx, null, inv.sku);
+          const un = await this.unidadesDeConteo(trx, idEnElFolio, inv.sku, almacenDelFolio);
           return {
             product_id: null,
             sku: inv.sku,
@@ -2167,10 +2508,11 @@ export class InventoryCountService {
       if (productId && UUID.test(productId)) {
         prod = await trx('public.products').where({ id: productId }).first();
       } else if (code) {
-        // `[ICR.M10]` Mismo resolvedor que `submitCount` (sin folio: este endpoint no sabe de
-        // cuál viene). Si identificar y contar usaran reglas distintas, la pantalla diría
-        // «no encontrado» para algo que después sí se cuenta — o peor, al revés.
-        const hallado = await this.resolverProductoPorCodigo(trx, null, code, true);
+        // `[ICR.M10]` Mismo resolvedor que `submitCount`, y desde `[ICR.M49]` con el MISMO
+        // folio: si identificar y contar usan reglas distintas, la pantalla dice «no
+        // encontrado» para algo que después sí se cuenta — o peor, al revés.
+        const folio = countId && UUID.test(countId) ? countId : null;
+        const hallado = await this.resolverProductoPorCodigo(trx, folio, code, true);
         codigoResuelto = hallado;
         if (hallado) prod = await trx('public.products').where({ id: hallado.product_id }).first();
       }
@@ -2179,7 +2521,9 @@ export class InventoryCountService {
         ? await trx('public.brands').where({ id: prod.brand_id }).first()
         : null;
       // `[IC.F24]` Misma regla en las dos ramas, para que la pantalla no tenga que adivinar.
-      const un = await this.unidadesDeConteo(trx, prod.id, prod.sku);
+      // `[ICR.M56]` El almacen del folio, para completar la equivalencia desde el ERP. Sin folio
+      // se queda sin ese relleno y la unidad sale declarada como desconocida, que es lo honesto.
+      const un = await this.unidadesDeConteo(trx, prod.id, prod.sku, almacenDelFolio);
       return {
         product_id: prod.id,
         sku: prod.sku,
@@ -2300,6 +2644,12 @@ export class InventoryCountService {
     trx: TrxConRaw,
     productId: string | null | undefined,
     sku: string | null | undefined,
+    /**
+     * `[ICR.M56]` El almacén del folio. Sin él no se puede completar la equivalencia desde el
+     * ERP —el factor de caja es por almacén— y las unidades vuelven a salir incompletas. Es
+     * opcional sólo porque hay un llamador que todavía no lo tiene; pasarlo es lo correcto.
+     */
+    warehouseId?: string | null,
   ): Promise<{ nativa: UnidadDeConteo | null; opciones: UnidadDeConteo[] }> {
     if (!productId && !sku) return { nativa: null, opciones: [] };
     const { rows } = await trx.raw(
@@ -2313,9 +2663,14 @@ export class InventoryCountService {
     const filas = (rows ?? []) as unknown as { unit: string; factor: number; is_primary: boolean }[];
     const opciones: UnidadDeConteo[] = filas.map((f) => ({
       unit: f.unit,
-      factor: Number(f.factor) > 0 ? Number(f.factor) : 1,
+      // ⛔ `[ICR.M55]` La NATIVA vale 1 por definición (es la unidad del teórico). Para
+      //    cualquier otra, sin factor en el catálogo el valor honesto es `null`: no se sabe.
+      factor:
+        Number(f.factor) > 0 ? Number(f.factor) : f.is_primary === true ? 1 : null,
+      factor_origen:
+        Number(f.factor) > 0 ? 'codigo' : f.is_primary === true ? 'nativa' : null,
       es_nativa: f.is_primary === true,
-    }));
+    })) as UnidadDeConteo[];
 
     /*
       ⭐⭐ `[ICR.M36]` **Si el producto no tiene códigos, su unidad igual existe: está en el
@@ -2353,10 +2708,68 @@ export class InventoryCountService {
           const u = String(unit ?? '').trim();
           if (!u || opciones.some((o) => o.unit.toUpperCase() === u.toUpperCase())) return;
           const f = Number(factor);
-          opciones.push({ unit: u, factor: Number.isFinite(f) && f > 0 ? f : 1, es_nativa: nativa });
+          const hay = Number.isFinite(f) && f > 0;
+          opciones.push({
+            unit: u,
+            // Igual que arriba: la nativa es 1 por definición; lo demás, o se sabe o es null.
+            factor: hay ? f : nativa ? 1 : null,
+            factor_origen: hay ? 'catalogo' : nativa ? 'nativa' : null,
+            es_nativa: nativa,
+          });
         };
         agregar(p.unit_sale, p.factor_sale, true);
         agregar(p.unit_purchase, p.factor_purchase, false);
+      }
+    }
+
+    /*
+      ⭐⭐⭐ `[ICR.M56]` **El hueco no se declara: se LLENA, con la fuente de la que ya sale
+      el teórico.**
+
+      Edgar, 2026-12-01: *«nada de parches, las soluciones tienen que ser robustas»*. Y antes:
+      *«si es caja se declara en caja, si es pieza se declara pieza, por eso el selector»*.
+
+      El defecto no era que faltara el dato — es que **tres lugares contestan la misma
+      pregunta y el contador consultaba el único vacío**. Medido en el folio vivo del
+      2026-12-01, sobre los 42 productos con código de CAJA:
+
+        · `catalog.product_barcodes.factor` (lo único que se leía) ....  **3 de 42**
+        · `v_erp_stock_on_hand.display_box_factor` ....................  **42 de 42**
+        · el renglón del folio, que ya lo copió al abrir ..............  61 de 250 renglones
+
+      ⭐ **El control que lo vuelve usable** (regla 10: nunca adivinar una fuente): en los 17
+      códigos de caja del almacén que SÍ traen factor en el catálogo, el del ERP coincide
+      **17 de 17, cero diferencias**. Y no es una coincidencia cualquiera: `display_box_factor`
+      viaja en la MISMA fila que `qty_stock_units`, que es el teórico que se congeló al abrir
+      el folio — o sea que es el factor consistente con el número contra el que se va a
+      comparar. Usar otro es fabricar una varianza.
+
+      ⛔ El ERP **no pisa** lo que el catálogo ya declaró: sólo rellena lo que falta. Donde
+      los dos existen coinciden, así que el orden no cambia ningún número de hoy — y si algún
+      día dejaran de coincidir, el que manda sigue siendo el que ya mandaba, sin sorpresas.
+    */
+    const sinFactor = opciones.filter((o) => o.factor === null);
+    if (sinFactor.length && warehouseId && productId) {
+      const { rows: er } = await trx.raw(
+        `SELECT NULLIF(e.display_box_factor, 0)::float8 AS caja
+           FROM analytics.v_erp_stock_on_hand e
+          WHERE e.product_id = ?::uuid AND e.warehouse_id = ?::uuid
+            AND e.tenant_id = public.current_tenant_id()
+          LIMIT 1`,
+        [productId, warehouseId],
+      );
+      const caja = Number((er?.[0] as { caja?: number } | undefined)?.caja);
+      if (Number.isFinite(caja) && caja > 0) {
+        // ⛔⛔ Y SOLO si hay UNA sola unidad sin factor que no sea la nativa.
+        //    `display_box_factor` describe LA caja del producto, una sola. Si faltaran dos
+        //    equivalencias (p. ej. CJA y PAQ), no hay forma de saber a cuál se refiere, y
+        //    repartir el mismo número entre las dos seria inventar la mitad. Ahi se dejan
+        //    las dos declaradas como desconocidas, que es lo que de verdad se sabe.
+        const candidatas = sinFactor.filter((o) => !o.es_nativa);
+        if (candidatas.length === 1) {
+          candidatas[0].factor = caja;
+          candidatas[0].factor_origen = 'erp';
+        }
       }
     }
 
@@ -2778,6 +3191,33 @@ export class InventoryCountService {
     if (disc.length) b.push({
       code: 'discrepancias', items: disc.length,
       mensaje: `${disc.length} discrepancia(s) sin resolver.`,
+    });
+
+    /*
+      ⛔⛔ `[ICR.M55]` **Contado en una unidad cuya equivalencia no se conoce.**
+
+      Alguien declaró «10 CJA» y el catálogo no sabe cuántas piezas trae esa caja. La captura
+      es buena —la persona contó bien— pero el número **todavía no es comparable** contra el
+      teórico, que está en otra unidad. Antes esto no existía como estado: se multiplicaba por
+      1 y el folio cerraba afirmando que 10 cajas son 10 piezas.
+
+      *Medido en el folio vivo del 2026-12-01: de los 42 códigos de CAJA sólo 3 traen factor,
+      y 62 de 250 productos tienen alguna unidad sin él.*
+
+      Se resuelve declarando la equivalencia del producto, o fijando a mano la cantidad final
+      del renglón — las dos son del supervisor, que es quien tiene el catálogo.
+    */
+    const sinConvertir = items.filter(
+      (it) =>
+        (it.count_1 != null && it.count_1_unit && it.count_1_factor == null) ||
+        (it.count_2 != null && it.count_2_unit && it.count_2_factor == null) ||
+        (it.count_3 != null && it.count_3_unit && it.count_3_factor == null),
+    );
+    if (sinConvertir.length) b.push({
+      code: 'sin_equivalencia', items: sinConvertir.length,
+      mensaje: `${sinConvertir.length} artículo(s) contados en caja o paquete sin saber cuántas `
+        + 'piezas trae. Declara la equivalencia del producto o fija la cantidad final a mano: el '
+        + 'número está contado, pero todavía no se puede comparar con el teórico.',
     });
 
     // ⛔ `[ICR.M32]` **El mensaje recomendaba apretar una puerta de un solo sentido.**

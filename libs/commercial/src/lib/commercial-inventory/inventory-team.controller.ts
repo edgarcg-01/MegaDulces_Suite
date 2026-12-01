@@ -18,13 +18,14 @@ import { RolesGuard, RequirePermissions, RequireAnyPermission, Permission } from
  */
 @ApiTags('commercial-inventory-teams')
 @ApiBearerAuth()
-@UseGuards(RolesGuard)
+// `[ICR.M52]` El tablero de equipos es del supervisor entero: el guard va en la CLASE y no
+// ruta por ruta. Antes se marcaban las tres a mano, y la cuarta iba a nacer abierta.
+@UseGuards(RolesGuard, NoContadorDelFolioGuard)
 @Controller('commercial/inventory')
 export class InventoryTeamController {
   constructor(private readonly service: InventoryTeamService) {}
 
   @Get('counts/:id/aisle-teams')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequireAnyPermission(
     Permission.COMMERCIAL_INVENTORY_SUPERVISAR,
     Permission.COMMERCIAL_INVENTORY_ASIGNAR,
@@ -35,7 +36,6 @@ export class InventoryTeamController {
   }
 
   @Post('counts/:id/generate-teams')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
   @ApiOperation({ summary: 'Auto-generar equipos PAREJOS (1 supervisor/pasillo + contadores repartidos) — PA.3' })
   generate(@Param('id') id: string, @Body() body: GenerateTeamsDto) {
@@ -43,7 +43,6 @@ export class InventoryTeamController {
   }
 
   @Post('counts/:id/aisle-teams')
-  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
   @ApiOperation({ summary: 'Set manual del tablero (ajuste fino tras auto-generar) — PA.3' })
   setTeams(@Param('id') id: string, @Body() body: SetTeamsDto) {

@@ -233,6 +233,32 @@ reparte lo contado entre los vales, porque en casi un tercio de esos camiones el
 dos facturas y físicamente no llega separado. Una consulta de 90 días con los renglones superó 45 s y se
 acotó (ONBOARDING §8.0b, punto 78: una a la vez, `statement_timeout` corto); la agrupación es un **proxy**.
 
+**12. Un camión, varios orígenes: fleteras y logística interna (medido el 2026-12-01, 90 días).** Francisco:
+*«una cita con camión trae varios proveedores, por ejemplo logística interna y fleteras»*. Dos fuentes distintas:
+
+- **Compras:** el vale **no guarda el transporte** (en 347 vales de la 08 de 30 días, ninguna columna de unidad
+  o chofer viene llena; `c83`/`c84` sólo se llenan en `U-D-40`/`U-D-41`). Proxy: vales de **distintos**
+  proveedores capturados en la misma sucursal, por el mismo usuario de Kepler (`c67`), con ≤ 10 min entre uno y
+  otro. 202 grupos juntan 2+ proveedores (19.5 % de los vales, 17.8 % del dinero; hasta 8 proveedores), pero
+  de 433 pares sólo 14 se repiten en 3+ días. **Control:** de los días en que **ambos** entregaron, ¿en cuántos
+  llegaron juntos? En **CEDIS (00)** casi siempre (dos pares 4 de 4; un grupo de 4 proveedores 3 de 3–4): la
+  huella de una fletera que consolida. En la **07 y la 08** no: son proveedores de entrega casi diaria que
+  coinciden por azar (un par, 5 de 49 días). De los proveedores de CEDIS, tres traen dirección de Guadalajara y
+  el resto no trae dirección: la fletera es **probable, no probada**, y quién es no está en ningún dato. Es un
+  mínimo: no ve a la fletera de visita menos frecuente ni lo que capturan dos personas.
+- **Logística interna:** sale de las guías de embarque (`analytics.erp_shipment_stop_closure`, paradas tipo
+  traspaso con su sucursal destino). **1,601 llegadas** de 1,392 viajes; **478 (29.9 %) traen 2+ traspasos**, que
+  son el **64.8 %** de los traspasos; hasta 18 en una llegada; 100 viajes visitan 2+ sucursales y 31 llevan
+  además clientes. La 08: 184 llegadas, 37 con varios traspasos. El 97 % de esas paradas tiene registrada su
+  recepción. Kepler **sí** guarda unidad, placas, chofer y paradas del viaje. No medido: si el camión interno
+  recoge mercancía de proveedores en el camino.
+
+**Lo que cambia:** la cita es la **llegada de un camión**, con N documentos de uno o varios orígenes —facturas de
+proveedores (cada una un vale, DP8) y traspasos (cada uno su recepción)—, no «la entrega de un proveedor». El
+proveedor declara en su aviso **quién lo trae**; las facturas de una misma fletera se juntan en una cita; la cita
+de logística interna puede nacer sola del embarque; y el reclamo se separa: faltante contra la factura al
+proveedor, daño en el camino a la fletera, diferencia de traspaso a CEDIS (DP12–DP14).
+
 ## 4. Cómo se lleva a la Suite
 
 **Un concepto nuevo, de la Suite: la cita.** Es lo que el sector ya le pide al proveedor (§1): una
@@ -288,7 +314,9 @@ proveedor (DP4, después); pagos y estado de cuenta en el portal (eso es PGP); d
 > sea 4 vales de entrada».* Confirma DP6 y fija que **una cita agrupa N vales**: N facturas → N vales →
 > N órdenes de entrada → N aplicaciones, cada una con su CFDI. Lo medido la respalda (§3.11: en 359 de 387
 > camiones con varios vales, cada vale ya es una factura distinta). Como DP2–DP7, falta que Edgar la
-> ratifique. DP9–DP11 salen de esa medición y son propuestas.
+> ratifique. DP9–DP11 salen de esa medición y son propuestas. **Ampliada el mismo día** (Francisco: *«una cita
+> con camión trae varios proveedores, por ejemplo logística interna y fleteras»*): la cita es **el camión**, con
+> facturas de uno o varios proveedores y traspasos internos (§3.12); de ahí DP12–DP14, propuestas.
 
 | # | Decisión | Opciones | Recomendación |
 |---|---|---|---|
@@ -303,6 +331,9 @@ proveedor (DP4, después); pagos y estado de cuenta en el portal (eso es PGP); d
 | **DP9** | ¿Una factura puede partirse en dos vales? | no · sí | **No.** Hoy pasa en 14 de 387 entregas; con la cita, una factura es exactamente un vale |
 | **DP10** | Faltante de un producto que viene en varias facturas del mismo camión | (a) queda en la entrega y Compras lo asigna a una factura al validar el costo · (b) cae solo en la última factura que lo trae | **(a).** El Andén cuenta por producto y no sabe de qué factura era la caja; el dinero se decide al aplicar (`[PQ.157]`). El reclamo al proveedor sale igual |
 | **DP11** | Factura sin OC dentro de una entrega | entra marcada y la cita se confirma · la cita espera a que tenga OC | **Entra marcada.** Pasa en el 23 % de los camiones con varias facturas; Compras elige su OC o la aprueba sin OC (DP2) antes de que llegue el camión |
+| **DP12** | ¿Quién trae la mercancía? | el proveedor lo declara en su aviso (él o una fletera de un catálogo) · Compras lo captura al confirmar · no se registra | **Lo declara el proveedor en su aviso**; Compras lo corrige al confirmar. Las facturas de la misma fletera, sucursal y día se juntan en una cita. El catálogo de transportistas no existe en ningún dato (§3.12): nace aquí. La fletera no necesita cuenta al principio |
+| **DP13** | ¿A quién se reclama? | separar por causa · todo al proveedor | **Por causa:** faltante contra la factura, al proveedor; daño o faltante en el camino, a la fletera; diferencia de traspaso, reclamo interno a CEDIS (ya existe). Si se le puede cobrar a la fletera depende de quién paga el flete y la maniobra: **NO MEDIDO** (anexo R) |
+| **DP14** | La cita de logística interna | nace sola del embarque de Kepler · la captura almacén | **Nace sola:** la guía ya trae unidad, placas, chofer y paradas; la Suite crea la cita de cada sucursal destino con sus traspasos. La hora estimada podría venir del GPS de la flota (fase LT): **NO MEDIDO** |
 
 ## 6. El orden
 
@@ -390,6 +421,7 @@ recibido (hoy 24 %). **Esfuerzo:** C0 S; equivalencias M; aviso + pantalla M–L
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-01 | **DP8 ampliada (Francisco): la cita es el camión**, que puede traer varios proveedores (fleteras) o traspasos (logística interna). Medido (§3.12): el vale no guarda el transporte; en CEDIS hay grupos de proveedores que llegan juntos casi siempre (huella de fletera, probable), en la 07 y la 08 no; la logística interna trae 2+ traspasos en el 29.9 % de sus 1,601 llegadas (64.8 % de los traspasos) y Kepler sí guarda su unidad y chofer. De ahí DP12–DP14 (propuestas) | Claude |
 | 2026-12-01 | **DP8 decidida por Francisco:** la cita es la entrega del proveedor y cada factura de esa entrega es un vale (un camión con 4 facturas = 4 vales). Medido (§3.11): el 35.3 % de los vales y el 47.3 % del dinero llegan en camiones con varias facturas; en el 60 % de esos camiones vienen varias OC, en el 23 % alguna factura sin OC y en el 29.7 % el mismo producto en dos facturas. De ahí DP9–DP11 (propuestas) y la propuesta de interfaz: el proveedor arma la entrega (no la OC) y el Andén cuenta el camión por producto y reparte entre los vales. ⚠️ Una primera corrida dio 40 % por un error de la consulta (la comparación con el vale anterior se cruzaba entre umbrales); se corrigió antes de escribirla aquí | Claude |
 | 2026-11-24 | **`[PQ.148]` 🧪** (segundo tramo, en local): lo aprendido de la historia es una **vista**, no una copia (regla 1): `commercial.v_supplier_item_code_history` (mig `20261124231441`, `security_invoker`), con el método de §3.2 —factura ↔ aplicación `X-A-20` uno a uno en los dos sentidos, renglón ↔ renglón por importe ±0.5 % uno a uno— y las guardas del primer tramo. Hoy: 1,494 equivalencias de 60 proveedores (desde 2025-10-27), 1,396 estables; de las vistas en 2+ facturas, 851 de 949 siempre en el mismo SKU (en un año cambia más que en 60 días: las demás no proponen solas, van a revisión). El motor la usa **al último**: lo confirmado (código, descripción) y el código de barras van antes, y su producto tiene que venir en la entrada; la pantalla lo rotula «Historial», sin negrita, y al dar por buena la factura pasa a confirmado. **Cierre medido** (prod, sólo lectura, aprende de lo anterior al 25-oct y prueba los 30 días siguientes): acierta 1,054 de 1,058 (99.6 %) contra 0 de 1,025 del placebo; renglones de factura con propuesta (366 facturas, sin CL005) **654 → 1,899 de 2,797 (23.4 % → 67.9 %)**, 74.5 % con la vista de hoy. Costo: la vista entera 4 s y un proveedor 0.4–1 s; tardaba 16 s hasta que la condición de fecha dejó de llevar `AT TIME ZONE` (con RLS, una función no *leakproof* no entra al índice). Pruebas: motor 44/44 con 5 mutantes en rojo; `test-newdb-pq148-code-history` 27/0/0 (casos armados con `VALUES`, 6 mutantes de la vista en rojo, el control contra Kepler en prod); la migración sube, se repite, baja y vuelve a subir contra Postgres real | Claude |
 | 2026-11-24 | **`[PQ.148]` 🧪** (primer tramo, en local): `commercial.supplier_item_aliases` gana `codigo_proveedor` (mig `20261124210829`, columna + índice único por proveedor y código); el motor de Recepción empareja primero por código y cae a la descripción si ese producto no vino; se aprende con código salvo los de 1–2 caracteres (número de renglón) y los repetidos en la factura (medido: 98 % de los pares proveedor-código tienen una sola descripción). Probado: 39/39 del motor con 4 mutantes en rojo y 6/6 contra Postgres real como `app_runtime` con 3 negativas en rojo. De paso apareció `AUD-CI.1`: la prueba de RE.53 contra base real nunca corrió en el CI. Falta lo aprendido de la historia (como vista, regla 1) | Claude |

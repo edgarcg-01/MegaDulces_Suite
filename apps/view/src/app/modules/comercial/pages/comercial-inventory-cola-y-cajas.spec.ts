@@ -92,6 +92,14 @@ describe('[ICR.M6] contar en cajas muestra la cuenta antes de aceptar', () => {
       expect(cuentaDeConversion(3, null, [PAQ, CJA])).toBeNull();
     });
 
+    it('⛔⛔ [ICR.M56] factor DESCONOCIDO (null): no se dibuja ninguna cuenta', () => {
+      // Medido el 2026-12-01: de los 42 codigos de CAJA del folio vivo solo 3 traian factor,
+      // y el catalogo publicaba 1 para los otros 39. Eso dibujaba «3 CJA x 1 = 3 PZA»: una
+      // cuenta correcta sobre un numero inventado, que es la peor forma de equivocarse
+      // porque se ve bien. El tipo admite null justamente para que no se pueda volver a colar.
+      expect(cuentaDeConversion(3, 'CJA', [PAQ, { unit: 'CJA', factor: null, es_nativa: false }])).toBeNull();
+    });
+
     it('factor 1, o no positivo: no hay cuenta que verificar', () => {
       expect(cuentaDeConversion(3, 'OTRO', [PAQ, { unit: 'OTRO', factor: 1, es_nativa: false }])).toBeNull();
       expect(cuentaDeConversion(3, 'OTRO', [PAQ, { unit: 'OTRO', factor: 0, es_nativa: false }])).toBeNull();

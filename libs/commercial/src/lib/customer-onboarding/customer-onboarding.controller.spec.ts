@@ -26,12 +26,12 @@ function entra(m: Metodo, llaves: Permission[]): boolean {
 }
 const alcanza = (llaves: Permission[]) => metodos.filter((m) => entra(m, llaves)).sort();
 
-const LECTURAS = ['catalogs', 'constanciaUrl', 'documentos', 'inbox', 'one', 'planKepler'];
+const LECTURAS = ['catalogs', 'constanciaUrl', 'documentos', 'duplicadosDeKepler', 'inbox', 'movimientoDeGrupo', 'one', 'planKepler', 'tableroEscritura'];
 
 describe('[ALC.0.6] alta de clientes: cada endpoint pide su llave', () => {
-  it('el recorrido mide algo: quince endpoints, y ninguno sin llave', () => {
+  it('el recorrido mide algo: veinte endpoints, y ninguno sin llave', () => {
     expect(metodos.sort()).toEqual(
-      ['cancel', 'catalogs', 'constancia', 'constanciaUrl', 'create', 'credit', 'documentos', 'inbox', 'leerDocumentos', 'link', 'one', 'planKepler', 'postalCode', 'validate', 'writeKepler'],
+      ['cancel', 'catalogs', 'constancia', 'constanciaUrl', 'create', 'credit', 'decidirDuplicado', 'documentos', 'duplicadosDeKepler', 'fijarEscritura', 'inbox', 'leerDocumentos', 'link', 'movimientoDeGrupo', 'one', 'planKepler', 'postalCode', 'tableroEscritura', 'validate', 'writeKepler'],
     );
     for (const m of metodos) {
       expect((todas(m)?.length ?? 0) + (alguna(m)?.length ?? 0), `${m} no declara llave: quedaría abierto a cualquiera con sesión`).toBeGreaterThan(0);
@@ -41,13 +41,13 @@ describe('[ALC.0.6] alta de clientes: cada endpoint pide su llave', () => {
     expect(Reflect.getMetadata(ANY_PERMISSIONS_KEY, CustomerOnboardingController)).toBeUndefined();
   });
 
-  it('sólo consultar (`_VER`) abre las seis lecturas (con el plan de Kepler y los documentos) y ninguna escritura', () => {
+  it('sólo consultar (`_VER`) abre las nueve lecturas (con el plan de Kepler y los documentos) y ninguna escritura', () => {
     expect(alcanza([Permission.COMMERCIAL_ALTA_CLIENTES_VER])).toEqual(LECTURAS);
   });
 
   it('control: capturar (`ALTA_CLIENTES`) abre lecturas, captura (con el CP y los documentos), liga y cancela; no decide crédito', () => {
     expect(alcanza([Permission.COMMERCIAL_ALTA_CLIENTES])).toEqual(
-      ['cancel', 'catalogs', 'constancia', 'constanciaUrl', 'create', 'documentos', 'inbox', 'leerDocumentos', 'link', 'one', 'planKepler', 'postalCode', 'validate'],
+      ['cancel', 'catalogs', 'constancia', 'constanciaUrl', 'create', 'decidirDuplicado', 'documentos', 'duplicadosDeKepler', 'inbox', 'leerDocumentos', 'link', 'movimientoDeGrupo', 'one', 'planKepler', 'postalCode', 'tableroEscritura', 'validate'],
     );
   });
 
@@ -60,8 +60,8 @@ describe('[ALC.0.6] alta de clientes: cada endpoint pide su llave', () => {
     for (const llave of [Permission.COMMERCIAL_ALTA_CLIENTES, Permission.COMMERCIAL_ALTA_CLIENTES_CREDITO, Permission.COMMERCIAL_ALTA_CLIENTES_VER]) {
       expect(alcanza([llave])).not.toContain('writeKepler');
     }
-    expect(alcanza([Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER])).toEqual(['writeKepler']);
-    expect(alcanza([Permission.COMMERCIAL_ALTA_CLIENTES_VER, Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER])).toEqual([...LECTURAS, 'writeKepler'].sort());
+    expect(alcanza([Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER])).toEqual(['fijarEscritura', 'writeKepler']);
+    expect(alcanza([Permission.COMMERCIAL_ALTA_CLIENTES_VER, Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER])).toEqual([...LECTURAS, 'fijarEscritura', 'writeKepler'].sort());
   });
 
   it('control: decidir crédito (`_CREDITO`) abre lecturas y el crédito; no captura ni liga', () => {

@@ -152,6 +152,11 @@ export interface InventoryScanPending {
    */
   unit?: string | null;
   /**
+   * `[ICR.M46]` Piezas por `unit`, DECLARADAS por quien contó cuando el catálogo no las sabe.
+   * No va indexada, así que Dexie no sube de versión.
+   */
+  unit_factor?: number | null;
+  /**
    * `[ICR.M3]` **Dónde está parada la persona** cuando capturó, no dónde el catálogo dice que
    * va el producto. `null`/ausente = el montón «sin rack», que es un rack más de la cola.
    * No va indexada, así que Dexie no necesita subir de versión.

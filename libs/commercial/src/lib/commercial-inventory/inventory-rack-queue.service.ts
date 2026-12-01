@@ -192,6 +192,10 @@ export interface TableroDeRacks {
     release_reason: string | null;
     personas: number;
     productos_capturados: number;
+    /** `[ICR.M54]` Cuándo entró la última captura de este anaquel en esta vuelta. */
+    ultima_captura: string | null;
+    /** `[ICR.M54]` Minutos de silencio: lo que distingue «contando» de «detenido». */
+    minutos_sin_capturar: number | null;
   }[];
   resumen: { libres: number; tomados: number; terminados: number };
 }
@@ -743,7 +747,15 @@ export class InventoryRackQueueService {
                   WHERE l.count_id = s.count_id
                     AND l.aisle_id IS NOT DISTINCT FROM s.aisle_id
                     AND l.slot = 'count_' || s.pass
-                    AND l.quantity_native IS NOT NULL)::int AS productos_capturados
+                    AND l.quantity_native IS NOT NULL)::int AS productos_capturados,
+                -- [ICR.M54] CUANDO entro la última captura de este anaquel. Es lo que
+                --    distingue "esta contando" de "esta detenido": el tiempo que lleva tomado
+                --    sube igual en los dos casos, y es el unico que se publicaba.
+                (SELECT max(l.applied_at)
+                   FROM commercial.inventory_count_scan_log l
+                  WHERE l.count_id = s.count_id
+                    AND l.aisle_id IS NOT DISTINCT FROM s.aisle_id
+                    AND l.slot = 'count_' || s.pass) AS ultima_captura
            FROM commercial.inventory_count_rack_state s
            LEFT JOIN commercial.v_warehouse_racks a ON a.id = s.aisle_id
            LEFT JOIN identity.users u ON u.id = s.holder_id
@@ -769,6 +781,19 @@ export class InventoryRackQueueService {
         release_reason: r.release_reason,
         personas: Array.isArray(r.held_by) ? r.held_by.length : 0,
         productos_capturados: Number(r.productos_capturados) || 0,
+        /** `[ICR.M54]` Cuándo entró la última captura de este anaquel en esta vuelta. */
+        ultima_captura: (r as unknown as { ultima_captura?: string | null }).ultima_captura ?? null,
+        /**
+         * ⭐ `[ICR.M54]` Minutos de SILENCIO. `null` = nunca se capturó nada acá.
+         *
+         * El supervisor no necesita saber quién tiene un anaquel: necesita saber **quién
+         * está detenido**. Un anaquel tomado hace 40 minutos con la última captura hace 25
+         * es alguien a quien hay que ir a ver; uno tomado hace 40 con captura hace 1 va bien.
+         * `minutos_tomado` sube igual en los dos casos, y era lo único que se publicaba.
+         */
+        minutos_sin_capturar: (r as unknown as { ultima_captura?: string | null }).ultima_captura
+          ? Math.round((Date.now() - new Date((r as unknown as { ultima_captura: string }).ultima_captura).getTime()) / 60000)
+          : null,
       }));
 
       return {
