@@ -11,8 +11,9 @@ import { TooltipModule } from 'primeng/tooltip';
 import { DialogModule } from 'primeng/dialog';
 import type { DialogPassThrough } from 'primeng/types/dialog';
 import { TextareaModule } from 'primeng/textarea';
+import { SelectButtonModule } from 'primeng/selectbutton';
 import {
-  enPresentacion, excedeOrigen, partirCaptura, RECHAZO_KEPLER_MSG, TOPE_COBERTURA_DIAS, warehouseName,
+  alcanceDelRenglon, enPresentacion, excedeOrigen, partirCaptura, RECHAZO_KEPLER_MSG, TOPE_COBERTURA_DIAS, warehouseName,
   type AlcanceRenglon, type AutoabastoManoEnviarResponse, type AutoabastoManoProducto, type AutoabastoManoRenglon,
   type DestinoCaptura, type GrupoCaptura, type RechazoKepler, type UnidadCaptura,
 } from '@megadulces/contracts';
@@ -23,6 +24,7 @@ import { ContextHelpComponent } from '../../../shared/context-help/context-help.
 import { makeDebouncedSearch } from '../../../shared/util/debounced-search.util';
 import { moverEntreCampos, pasoPorTecla, unidadPorLetra } from '../../../shared/util/captura-teclado.util';
 import { atajoDeTecla } from '../../../shared/util/atajos-teclado.util';
+import { UltimoAgregadoComponent, type UltimoAgregado } from '../../../shared/components/ultimo-agregado/ultimo-agregado.component';
 import { AutoabastoService } from '../autoabasto.service';
 import { qty } from '../porques.util';
 
@@ -38,7 +40,12 @@ import { qty } from '../porques.util';
  *
  * ⛔ Nada se calcula aquí: el alcance, la propuesta, lo que Kepler rechazaría y el factor de cada unidad
  * los pone el servidor (`GET/PUT pedido/mano`). Lo único que se arma en la pantalla es la partición por
- * destino, con la MISMA función pura que usa el servidor al mandar (`partirCaptura`, ADR-056).
+ * destino, con la MISMA función pura que usa el servidor al mandar (`partirCaptura`, ADR-056), y la
+ * PREVIA de la franja antes de agregar («con esto: 23 → 108 días»), con la misma `alcanceDelRenglon` del
+ * servidor; lo que queda en la parrilla es lo que el servidor guardó.
+ *
+ * `[AB.PM.8]` La forma es la de Cotizaciones: ① a quién · ② el artículo (el buscador, y al elegir, su unidad
+ * de menor a mayor y su cantidad) · ③ la parrilla de lo que va agregado, lo último arriba y marcado.
  */
 
 /** El valor de «Compras» en los selectores de destino (R7: ruta por confirmar). */
@@ -68,7 +75,8 @@ interface Fila {
   standalone: true,
   imports: [
     CommonModule, FormsModule, ButtonModule, TableModule, SelectModule, InputTextModule, TooltipModule, DialogModule,
-    TextareaModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, ContextHelpComponent,
+    TextareaModule, SelectButtonModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, ContextHelpComponent,
+    UltimoAgregadoComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
@@ -87,22 +95,51 @@ interface Fila {
     .am-sec { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
     .am-sec-t { margin: 0; font-size: var(--fs-lg); font-weight: 700; }
     .am-txt { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); max-width: 72ch; }
-    .am-quien { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
-    .am-quien-l { font-size: var(--fs-sm); color: var(--text-muted); }
-    .am-busca-h { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; justify-content: space-between; }
+    /* [AB.PM.8] Los pasos ①②③ de Cotizaciones. El número de paso no es pieza de libs/design-tokens (Cotizaciones,
+       Logística y shared traen cada uno el suyo): deuda con nombre en el anexo PM §10. */
+    .am-paso-h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); }
+    .am-paso-h-busca { flex-wrap: nowrap; }
+    .am-paso-h-plano { padding: 0; }
+    .am-paso-n { width: 1.25rem; height: 1.25rem; flex: none; border-radius: 50%; background: var(--action); color: var(--action-ink);
+                 display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-xs); font-weight: 700; }
+    .am-paso-t { margin: 0; font-size: var(--fs-body); font-weight: 700; white-space: nowrap; }
+    .am-busca { position: relative; flex: 1 1 auto; min-width: 0; }
     .am-search { width: 100%; font-size: var(--fs-body); }
-    .am-keys { font-size: var(--fs-xs); color: var(--text-faint); }
-    /* [AB.PM.6] Las sugerencias no empujan la tabla fuera de la pantalla: ~4 filas, y ↑ ↓ las recorren adentro. */
-    .am-res { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-color);
-              max-height: min(22rem, 42vh); overflow-y: auto; }
-    .am-ri { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center;
-             padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border-color); }
-    .am-ri-on { background: var(--surface-selected-bg); box-shadow: inset 3px 0 0 var(--action); }
-    .am-ri-main { flex: 1 1 22rem; min-width: 0; }
+    /* Las sugerencias flotan sobre la parrilla: no la empujan fuera de la pantalla, y ↑ ↓ las recorren por dentro. */
+    .am-res { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 50; list-style: none; margin: 0; padding: 0;
+              max-height: min(22rem, 50vh); overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--r-md);
+              background: var(--card-bg); box-shadow: var(--shadow-float); }
+    .am-res li + li { border-top: 1px solid var(--border-color); }
+    .am-res-msg { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); color: var(--text-muted); }
+    .am-ri { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--sp-1) var(--sp-4);
+             padding: var(--sp-2) var(--sp-4); background: none; border: 0; color: var(--text-main); font: inherit; text-align: left; cursor: pointer; }
+    .am-ri:hover, .am-ri-on { background: var(--surface-selected-bg); box-shadow: inset 3px 0 0 var(--action); }
+    .am-ri-nom { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+    .am-ri-meta { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .am-ri-meta strong { color: var(--text-main); }
+    .am-franja { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border-color); }
+    .am-fr-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); }
+    .am-fr-nom { font-size: var(--fs-body); }
+    .am-pill { font-size: var(--fs-xs); color: var(--text-muted); padding: .0625rem .5rem; border: 1px solid var(--border-color);
+               border-radius: var(--r-pill); font-variant-numeric: tabular-nums; }
+    .am-pill b { color: var(--text-main); }
+    .am-fr-cambiar { margin-left: auto; font-size: var(--fs-sm); }
+    .am-fr-config { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+    .am-fr-ut { font-weight: 700; font-size: var(--fs-sm); }
+    .am-fr-us { font-size: var(--fs-xs); color: var(--text-muted); }
+    .am-fr-q { display: inline-flex; align-items: center; gap: var(--sp-1); }
+    .am-fr-ul { font-weight: 600; font-size: var(--fs-sm); }
+    .am-fr-prev { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .am-atajos { margin: 0; padding: 0 var(--sp-4) var(--sp-3); font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.7; }
+    .am-atajos kbd { font-family: var(--font-mono); font-size: var(--fs-micro); padding: 0 .3rem; border: 1px solid var(--border-color);
+                     border-radius: var(--r-sm); background: var(--card-bg); color: var(--text-main); }
+    /* [COT.49] Con el dedo no hay Alt, Ctrl ni flechas: los atajos serían ruido entre el buscador y la parrilla. */
+    @media (hover: none) and (pointer: coarse) { .am-atajos { display: none; } }
+    @media (max-width: 40rem) { .am-paso-h-busca { flex-wrap: wrap; } .am-busca { flex: 1 1 100%; } }
+    .am-r-on > td { background: var(--surface-selected-bg); }
+    .am-r-on > td:first-child { box-shadow: inset 3px 0 0 var(--action); }
     .am-sku { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-muted); margin-right: var(--sp-2); }
     .am-name { font-weight: 600; font-size: var(--fs-sm); }
-    .am-dato { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-    .am-dato strong { color: var(--text-main); }
     .am-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
     .am-chip { display: inline-flex; align-items: center; gap: .25rem; padding: .0625rem .5rem; border-radius: var(--r-pill);
                font-size: var(--fs-xs); font-weight: 600; border: 1px solid var(--border-color); color: var(--text-muted); }
@@ -152,6 +189,8 @@ interface Fila {
     @media (pointer: coarse) {
       .am-stepbtn, .am-qty, .am-x { min-width: var(--tap-min); min-height: var(--tap-min); }
       .am-back, button.p-button, .am-search { min-height: var(--tap-min); }
+      /* [AB.PM.8] «Cambiar artículo» medía 24 px al dedo (prueba visual del 2026-11-30, Fold y celular). */
+      .am-fr-cambiar { min-height: var(--tap-min); }
       p-select.am-dest, p-select.am-u { min-height: var(--tap-min); align-items: center; }
     }
   `],
@@ -195,6 +234,14 @@ interface Fila {
           <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
           <span>{{ n === 1 ? 'Un cambio no se pudo guardar' : n + ' cambios no se pudieron guardar' }}: {{ n === 1 ? 'está marcado' : 'están marcados' }}
             abajo. Corrígelo o toca «Volver a tu mesa» otra vez para descartar{{ n === 1 ? 'lo' : 'los' }}.</span>
+        </p>
+      }
+
+      @if (sinAgregarAlSalir() && elegido(); as e) {
+        <p class="am-note am-note-warn" role="alert">
+          <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+          <span>{{ e.sku }} {{ e.nombre }} está arriba sin agregar. Agrégalo con Enter, o toca «Volver a tu mesa» otra vez
+            para dejarlo fuera.</span>
         </p>
       }
 
@@ -246,80 +293,143 @@ interface Fila {
         <div class="am-main">
 
           @if (puedeAjustar()) {
-            <!-- [AB.PM.6] «A quién» va en la línea del buscador: era una tarjeta entera antes de poder buscar, y a
-                 1366×768 dejaba el buscador cortado al fondo de la pantalla (prueba del 2026-11-29). -->
-            <section class="am-card" aria-labelledby="am-busca">
-              <div class="am-sec">
-                <div class="am-busca-h">
-                  <h3 id="am-busca" class="am-sec-t">Agrega productos</h3>
-                  <div class="am-quien">
-                    <span class="am-quien-l">Se lo pides a</span>
-                    <p-select [options]="destinoOpts()" optionLabel="label" optionValue="value" [ngModel]="origen()"
-                              (ngModelChange)="elegirOrigen($event)" [filter]="destinoOpts().length > 8" class="am-dest"
-                              placeholder="Elige la sucursal" ariaLabel="A quién se lo pides" />
-                  </div>
-                </div>
+            <!-- [AB.PM.8] Como Cotizaciones (lo pidió Francisco con su captura, 2026-11-30): ① a quién · ② el artículo,
+                 su unidad y su cantidad · ③ la parrilla de lo que va agregado. -->
+            <section class="am-card" aria-labelledby="am-p1">
+              <div class="am-paso-h">
+                <span class="am-paso-n" aria-hidden="true">1</span>
+                <h3 id="am-p1" class="am-paso-t">Se lo pides a</h3>
+                <p-select [options]="destinoOpts()" optionLabel="label" optionValue="value" [ngModel]="origen()"
+                          (ngModelChange)="elegirOrigen($event)" [filter]="destinoOpts().length > 8" class="am-dest"
+                          placeholder="Elige la sucursal" ariaLabel="A quién se lo pides" />
+                <span class="am-txt">Cada renglón se puede mover después; lo que ninguna tiene va a Compras, que confirma a quién se le pide.</span>
                 @if (origenesError()) {
                   <span class="am-err">No se pudo leer a quién se le puede pedir.
                     <button type="button" class="am-link" (click)="cargarOrigenes()">Reintentar</button></span>
                 }
-                <input #buscador pInputText type="search" class="am-search" enterkeyhint="search" autocomplete="off"
-                       placeholder="Código, nombre o código de barras, en cualquier orden"
-                       [ngModel]="term()" (ngModelChange)="teclearBusqueda($event)" (keydown)="teclaBusqueda($event)"
-                       aria-label="Buscar producto por código, nombre o código de barras" aria-controls="am-res"
-                       aria-keyshortcuts="ArrowUp ArrowDown Enter Escape" />
-                <span class="am-keys">Enter agrega el marcado y te lleva a su cantidad; ahí «30c» son 30 CJA y Enter te regresa
-                  aquí · ↑ ↓ eligen · Esc limpia · «/» vuelve aquí · Ctrl+Enter manda.</span>
-                <span class="am-keys">Lo que agregues va a la sucursal elegida (cada renglón se puede mover después); lo que
-                  ninguna tiene va a Compras, que confirma a quién se le pide. Sin escribir, salen los que más vende tu sucursal.</span>
               </div>
-              <app-load-state [loading]="buscando()" [error]="errorBusqueda()" [isEmpty]="buscado() && !resultados().length"
-                              [skeletonRows]="3" emptyTitle="Nada con eso" emptyHint="Prueba con otra palabra o con el código."
-                              (retry)="buscar(term())">
-                <ul id="am-res" class="am-res" role="listbox" aria-label="Productos encontrados">
-                  @for (p of resultados(); track p.product_id; let i = $index) {
-                    @let ya = enEstePedido(p.product_id);
-                    <li class="am-ri" role="option" [attr.aria-selected]="i === activo()" [class.am-ri-on]="i === activo()">
-                      <div class="am-ri-main">
-                        <div><span class="am-sku">{{ p.sku }}</span><span class="am-name">{{ p.nombre }}</span></div>
-                        <div class="am-dato">
-                          @if (origenSel(); as o) {
-                            {{ o.name }} tiene <strong>{{ existenciaEnCajas(p.existencia_origen, p) }}</strong> ·
-                          }
-                          tú tienes {{ existenciaEnCajas(p.existencia, p) }} ·
-                          {{ textoAlcance(p.alcance) }}
-                          @if (cajaDe(p); as c) { · {{ c }} }
-                        </div>
-                        <div class="am-chips">
-                          @if (p.kepler) { <span class="am-kepler"><i class="pi pi-ban" aria-hidden="true"></i> {{ textoKepler(p.kepler) }}</span> }
-                          @if (enSugerido()[p.product_id]; as s) {
-                            <span class="am-chip am-chip-info">ya va en tu pedido sugerido · {{ qty(s.cantidad) }} {{ s.unidad }}</span>
-                            <span class="am-dato">Si lo pides aquí, sale del sugerido para que no te llegue dos veces.</span>
-                          }
-                          @if (ya) { <span class="am-chip">ya está en este pedido · {{ qty(ya.cantidad) }} {{ ya.unidad }} a {{ nombreDestino(ya.destino) }}</span> }
-                          @if (!p.unidades.length) { <span class="am-chip am-chip-warn">Kepler no trae su escalera de unidades: no se puede pedir</span> }
-                          @if (p.viene) { <span class="am-chip">ya viene {{ cifra(p.viene, p.unidad_base) }}</span> }
-                        </div>
-                      </div>
-                      @if (ya) {
-                        <button pButton type="button" class="p-button-sm p-button-outlined" (click)="irARenglon(p.product_id)">Cambiar cantidad</button>
-                      } @else {
-                        <button pButton type="button" class="p-button-sm" [class.p-button-outlined]="!!enSugerido()[p.product_id]"
-                                (click)="agregar(p)" [disabled]="!p.unidades.length || !origen() || agregando()[p.product_id]">
-                          {{ enSugerido()[p.product_id] ? 'Pedirlo aquí' : 'Agregar' }}
-                          @if (cantidadAlAgregar(p); as ca) { · {{ qty(ca.cantidad) }} {{ ca.unidad }} }
-                        </button>
+            </section>
+
+            <section class="am-card" aria-labelledby="am-p2">
+              <div class="am-paso-h am-paso-h-busca">
+                <span class="am-paso-n" aria-hidden="true">2</span>
+                <h3 id="am-p2" class="am-paso-t">Artículo</h3>
+                <!-- Las sugerencias FLOTAN sobre la parrilla (no la empujan) y se abren al teclear o con ↓, como
+                     Cotizaciones [E.29]; se cierran con Esc, al elegir o al salir del buscador. -->
+                <div class="am-busca" (focusout)="alSalirDelBuscador($event)">
+                  <input #buscador pInputText type="search" class="am-search" enterkeyhint="search" autocomplete="off"
+                         placeholder="Código, nombre o código de barras · ↓ muestra los que más vende tu sucursal"
+                         [ngModel]="term()" (ngModelChange)="teclearBusqueda($event)" (keydown)="teclaBusqueda($event)"
+                         role="combobox" aria-autocomplete="list" aria-controls="am-res" [attr.aria-expanded]="abierto()"
+                         [attr.aria-activedescendant]="abierto() && resultados().length ? 'am-o-' + activo() : null"
+                         aria-label="Buscar producto por código, nombre o código de barras"
+                         aria-keyshortcuts="ArrowUp ArrowDown Enter Escape" />
+                  @if (abierto()) {
+                    <ul id="am-res" class="am-res" role="listbox" aria-label="Productos encontrados, los que más vende tu sucursal primero">
+                      @if (errorBusqueda(); as eb) {
+                        <li class="am-res-msg" role="none"><span class="am-err">{{ eb }}</span>
+                          <button type="button" class="am-link" (mousedown)="$event.preventDefault()" (click)="buscar(term())">Reintentar</button></li>
+                      } @else if (buscando() && !resultados().length) {
+                        <li class="am-res-msg" role="none">Buscando…</li>
+                      } @else if (buscado() && !resultados().length) {
+                        <li class="am-res-msg" role="none">Nada con «{{ term() }}». Prueba con otra palabra o con el código.</li>
                       }
-                    </li>
+                      @for (p of resultados(); track p.product_id; let i = $index) {
+                        @let ya = enEstePedido(p.product_id);
+                        <li role="none">
+                          <button type="button" class="am-ri" role="option" tabindex="-1" [id]="'am-o-' + i"
+                                  [attr.aria-selected]="i === activo()" [class.am-ri-on]="i === activo()"
+                                  (mousedown)="$event.preventDefault()" (mouseenter)="activo.set(i)" (click)="elegir(p)">
+                            <span class="am-ri-nom">
+                              <span class="am-sku">{{ p.sku }}</span><span class="am-name">{{ p.nombre }}</span>
+                              @if (ya) { <span class="am-chip">en tu pedido · {{ qty(ya.cantidad) }} {{ ya.unidad }}</span> }
+                              @if (enSugerido()[p.product_id]; as s) { <span class="am-chip am-chip-info">en el sugerido · {{ qty(s.cantidad) }} {{ s.unidad }}</span> }
+                              @if (!p.unidades.length) { <span class="am-chip am-chip-warn">sin escalera de unidades</span> }
+                              @if (p.kepler) { <span class="am-chip am-chip-warn">Kepler lo rechazaría</span> }
+                            </span>
+                            <span class="am-ri-meta">
+                              @if (origenSel(); as o) { allá <strong>{{ existenciaEnCajas(p.existencia_origen, p) }}</strong> · }
+                              tienes {{ existenciaEnCajas(p.existencia, p) }} · {{ textoAlcance(p.alcance) }}
+                            </span>
+                          </button>
+                        </li>
+                      }
+                    </ul>
                   }
-                </ul>
-              </app-load-state>
+                </div>
+              </div>
+
+              <!-- La franja del artículo elegido: de quién es y cuánto hay, la unidad de MENOR a MAYOR y la cantidad.
+                   «Agregar» lo manda a la parrilla con lo que la persona decidió (un solo guardado). -->
+              @if (elegido(); as e) {
+                @let ya = yaElegido();
+                <div class="am-franja" role="group" [attr.aria-label]="'Artículo elegido: ' + e.nombre">
+                  <div class="am-fr-info">
+                    <strong class="am-fr-nom">{{ e.nombre }}</strong>
+                    <span class="am-pill">SKU <b>{{ e.sku }}</b></span>
+                    @if (cajaDe(e); as c) { <span class="am-pill">{{ c }}</span> }
+                    <span class="am-pill">tienes <b>{{ existenciaEnCajas(e.existencia, e) }}</b></span>
+                    @if (origenSel(); as o) { <span class="am-pill">{{ o.name }} tiene <b>{{ existenciaEnCajas(e.existencia_origen, e) }}</b></span> }
+                    <span class="am-pill">{{ textoAlcance(e.alcance) }}</span>
+                    @if (e.viene) { <span class="am-chip am-chip-info">ya viene {{ cifra(e.viene, e.unidad_base) }}</span> }
+                    <button type="button" class="am-link am-fr-cambiar" (click)="limpiarElegido()">Cambiar artículo</button>
+                  </div>
+                  @if (ya || enSugerido()[e.product_id] || e.kepler || !e.unidades.length) {
+                    <div class="am-chips">
+                      @if (ya) { <span class="am-chip">ya está en este pedido · {{ qty(ya.cantidad) }} {{ ya.unidad }} a {{ nombreDestino(ya.destino) }}: al guardar, cambia a lo de abajo</span> }
+                      @if (enSugerido()[e.product_id]; as s) {
+                        <span class="am-chip am-chip-info">ya va en tu pedido sugerido · {{ qty(s.cantidad) }} {{ s.unidad }}: si lo pides aquí, sale del sugerido para que no te llegue dos veces</span>
+                      }
+                      @if (e.kepler) { <span class="am-kepler"><i class="pi pi-ban" aria-hidden="true"></i> {{ textoKepler(e.kepler) }}</span> }
+                      @if (!e.unidades.length) { <span class="am-chip am-chip-warn">Kepler no trae su escalera de unidades: no se puede pedir</span> }
+                    </div>
+                  }
+                  @if (e.unidades.length) {
+                    <div class="am-fr-config">
+                      <p-selectbutton [options]="unidadesElegido()" optionLabel="unidad" optionValue="unidad" [ngModel]="unidadElegida()"
+                                      (ngModelChange)="unidadElegida.set($event)" [allowEmpty]="false" class="am-fr-u"
+                                      ariaLabel="Unidad en que lo pides">
+                        <ng-template #item let-u>
+                          <!-- La elegida lleva palomita además del contorno: no depende sólo del color ([COT.56]). -->
+                          <i class="pi" [class.pi-check-circle]="u.unidad === unidadElegida()" [class.pi-box]="u.unidad !== unidadElegida()" aria-hidden="true"></i>
+                          <span class="am-fr-ut">{{ u.unidad }}</span><span class="am-fr-us">· {{ u.factor === 1 ? 'la base' : qty(u.factor) + ' ' + (e.unidad_base ?? '') }}</span>
+                        </ng-template>
+                      </p-selectbutton>
+                      <span class="am-fr-q">
+                        <input pInputText type="number" min="1" step="1" inputmode="numeric" class="am-qty am-fqty"
+                               [value]="cantidadElegida() ?? ''" (input)="teclearElegida($event)" (keydown)="teclaFranja($event)"
+                               (focus)="seleccionar($event)" aria-keyshortcuts="Enter Escape"
+                               [attr.aria-label]="'Cantidad en ' + unidadElegida()" />
+                        <span class="am-fr-ul">{{ unidadElegida() }}</span>
+                      </span>
+                      <span class="am-fr-prev" aria-live="polite">{{ previaElegido() }}</span>
+                      <button pButton type="button" class="p-button-sm" (click)="agregarElegido()"
+                              [disabled]="!!agregando()[e.product_id] || cantidadElegida() == null">
+                        <span class="p-button-icon p-button-icon-left pi" [class.pi-plus-circle]="!agregando()[e.product_id]"
+                              [class.pi-spinner]="!!agregando()[e.product_id]" [class.pi-spin]="!!agregando()[e.product_id]" aria-hidden="true"></span>
+                        <span class="p-button-label">{{ ya ? 'Cambiar' : 'Agregar' }}</span>
+                      </button>
+                    </div>
+                  }
+                  @if (errorFranja(); as ef) { <span class="am-err" role="alert">{{ ef }}</span> }
+                </div>
+              }
+              <!-- [COT.46] Lo que acaba de entrar, donde está la vista. -->
+              <app-ultimo-agregado [info]="ultimo()" (ver)="irARenglon($event)" />
+              <p class="am-atajos">
+                Teclado: <kbd>/</kbd> buscar · <kbd>↑</kbd><kbd>↓</kbd> y <kbd>Enter</kbd> eligen · <kbd>30c</kbd> o
+                <kbd>Alt</kbd>+<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> unidad · <kbd>Enter</kbd> agrega · <kbd>Esc</kbd> cambia de
+                artículo · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> pide
+              </p>
             </section>
           }
 
           <section class="am-card" aria-labelledby="am-llevas">
             <div class="am-sec">
-              <h3 id="am-llevas" class="am-sec-t">Lo que llevas · {{ renglones().length }} {{ renglones().length === 1 ? 'renglón' : 'renglones' }}</h3>
+              <div class="am-paso-h am-paso-h-plano">
+                @if (puedeAjustar()) { <span class="am-paso-n" aria-hidden="true">3</span> }
+                <h3 id="am-llevas" class="am-paso-t">Lo que llevas · {{ renglones().length }} {{ renglones().length === 1 ? 'renglón' : 'renglones' }}</h3>
+              </div>
               <p class="am-txt"><strong>Alcance</strong> = cuántos días te dura lo que tienes, más lo que ya viene, más lo que pides,
                 al ritmo de venta de los últimos 30 días: la misma cuenta de Pedido de Compras. Tu sucursal pide para
                 <strong>{{ objetivo() }} días</strong>; ningún renglón debería pasar de <strong>{{ tope }}</strong>. La existencia de
@@ -353,7 +463,8 @@ interface Fila {
                 <ng-template #body let-f>
                   @let r = f.r;
                   @let st = edicion()[r.product_id];
-                  <tr [attr.id]="'am-r-' + r.product_id">
+                  <!-- [AB.PM.8] Lo último agregado entra ARRIBA (ponerRenglon) y se marca, como en Cotizaciones. -->
+                  <tr [attr.id]="'am-r-' + r.product_id" [class.am-r-on]="marcado() === r.product_id">
                     <!-- La identidad sube al tope y va SIN rótulo al apilarse (dense-table.css: sin data-label).
                          Un solo bloque adentro: la celda apilada es flex y repartiría código, nombre y aviso. -->
                     <td class="dt-id" role="cell">
@@ -465,9 +576,12 @@ interface Fila {
         <p class="am-txt">Al confirmar, cada sucursal recibe su pedido en Kepler <strong>ya autorizado</strong> y lo ve en Surtir. No pasa por Compras.</p>
         <!-- [AB.PM.6] Los avisos y la nota van ARRIBA de la lista: a 768 de alto, con 11 renglones, el aviso quedaba
              cortado al fondo (prueba del 2026-11-29). La lista es lo que se recorre. -->
-        @if (pasanTope().length || seQuedan().length || excedenOrigen().length) {
+        @if (pasanTope().length || seQuedan().length || excedenOrigen().length || elegido()) {
           <div class="am-note am-note-warn">
             <div>
+              @if (elegido(); as e) {
+                <div><strong>{{ e.sku }} está arriba sin agregar</strong>: no va en este pedido.</div>
+              }
               @if (excedenOrigen().length) {
                 <div><strong>{{ excedenOrigen().length }} {{ excedenOrigen().length === 1 ? 'renglón pide' : 'renglones piden' }} más de lo que hay allá hoy</strong>
                   ({{ listaSku(excedenOrigen()) }}). Sale igual: la existencia es un dato, no un candado.</div>
@@ -551,6 +665,28 @@ export class AutoabastoAManoComponent implements OnInit {
   readonly agregando = signal<Record<string, boolean>>({});
   private busquedaN = 0;
   readonly onBuscar = makeDebouncedSearch((t) => this.buscar(t), 300);
+  /** `[AB.PM.8]` Las sugerencias flotan: abiertas al teclear o con ↓, cerradas al elegir, con Esc o al salir. */
+  readonly abierto = signal(false);
+  /** El término con que llegaron los `resultados` (lo escrito puede ir adelante de lo que se ve). */
+  private resultadosDe = '';
+  /**
+   * Enter antes de que lleguen las sugerencias de lo escrito (un lector de código teclea y da Enter de golpe):
+   * se elige al llegar, de ESA respuesta. Elegir de la lista anterior era elegir otro producto.
+   */
+  private enterPendiente = false;
+
+  // ── La franja del artículo elegido (`[AB.PM.8]`, como Cotizaciones) ─────────────────────────────
+  readonly elegido = signal<AutoabastoManoProducto | null>(null);
+  /** `null` = lo escrito no es una cantidad (vacío, cero, decimal): «Agregar» no se puede. */
+  readonly cantidadElegida = signal<number | null>(1);
+  readonly unidadElegida = signal<string | null>(null);
+  readonly errorFranja = signal<string | null>(null);
+  /** Lo último que entró, debajo del buscador (`app-ultimo-agregado`, `[COT.46]`). */
+  readonly ultimo = signal<UltimoAgregado | null>(null);
+  /** El renglón que se acaba de agregar: se marca en la parrilla. */
+  readonly marcado = signal<string | null>(null);
+  /** Un primer «Volver» con un artículo en la franja lo avisa; el segundo lo deja fuera. */
+  readonly sinAgregarAlSalir = signal(false);
 
   // ── Lo que llevas ──────────────────────────────────────────────────────────────────────────
   readonly renglones = signal<AutoabastoManoRenglon[]>([]);
@@ -633,6 +769,8 @@ export class AutoabastoAManoComponent implements OnInit {
    * se sale cuando todo volvió. Si algo sigue sin guardarse, se dice y un segundo «Volver» lo descarta.
    */
   salir(): void {
+    // [AB.PM.8] Un artículo elegido y sin agregar es trabajo tecleado: el primer «Volver» lo dice, el segundo lo deja.
+    if (this.elegido() && !this.sinAgregarAlSalir()) { this.sinAgregarAlSalir.set(true); return; }
     if (this.sinGuardarAlSalir() > 0) { this.cerrarYa(); return; }
     this.saliendo.set(true);
     for (const id of Object.keys(this.edicion())) {
@@ -671,6 +809,7 @@ export class AutoabastoAManoComponent implements OnInit {
   teclearBusqueda(v: string): void {
     this.term.set(v ?? '');
     this.onBuscar(v ?? '');
+    this.abierto.set(!!(v ?? '').trim());
   }
 
   buscar(t: string): void {
@@ -681,35 +820,67 @@ export class AutoabastoAManoComponent implements OnInit {
     this.svc.manoBuscar(this.almacen().id, (t ?? '').trim(), origen).subscribe({
       next: (r) => {
         if (n !== this.busquedaN) return;   // llegó tarde: ya se escribió otra cosa
+        this.resultadosDe = (t ?? '').trim();
         this.resultados.set(r.productos);
         this.activo.set(0);
         this.buscado.set(true);
         this.buscando.set(false);
+        if (this.enterPendiente) { this.enterPendiente = false; this.elegirAlLlegar(); }
       },
       error: (e) => {
         if (n !== this.busquedaN) return;
+        this.enterPendiente = false;
         this.errorBusqueda.set(e?.error?.message ?? 'No se pudo buscar.');
         this.buscando.set(false);
       },
     });
   }
 
+  /**
+   * En el buscador: ↓ abre las sugerencias (sin escribir, los que más vende tu sucursal) y baja · ↑ sube ·
+   * Enter elige el marcado y lleva a su cantidad · Esc cierra la lista, y con ella cerrada, borra lo escrito.
+   */
   teclaBusqueda(ev: KeyboardEvent): void {
     const n = this.resultados().length;
-    if (ev.key === 'ArrowDown' && n) { ev.preventDefault(); this.activo.set(Math.min(n - 1, this.activo() + 1)); this.verMarcado(); }
-    else if (ev.key === 'ArrowUp' && n) { ev.preventDefault(); this.activo.set(Math.max(0, this.activo() - 1)); this.verMarcado(); }
-    else if (ev.key === 'Escape') { ev.preventDefault(); this.teclearBusqueda(''); }
-    else if (ev.key === 'Enter' && n) {
+    if (ev.key === 'ArrowDown') {
       ev.preventDefault();
+      if (!this.abierto()) { this.abierto.set(true); return; }
+      if (n) { this.activo.set(Math.min(n - 1, this.activo() + 1)); this.verMarcado(); }
+    } else if (ev.key === 'ArrowUp' && n) {
+      ev.preventDefault(); this.activo.set(Math.max(0, this.activo() - 1)); this.verMarcado();
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      if (this.abierto()) this.abierto.set(false); else this.teclearBusqueda('');
+    } else if (ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey) {
+      ev.preventDefault();
+      // Lo que se ve es de otro término (o va en camino): se busca YA y se elige de esa respuesta.
+      if (this.buscando() || this.term().trim() !== this.resultadosDe) {
+        this.enterPendiente = true;
+        this.buscar(this.term());
+        return;
+      }
       const p = this.resultados()[this.activo()];
-      if (!p) return;
-      if (this.enEstePedido(p.product_id)) this.irARenglon(p.product_id); else this.agregar(p);
+      if (p) this.elegir(p);
     }
+  }
+
+  /** Llegó la respuesta de un Enter que se adelantó: el código exacto si está, si no el primero. */
+  private elegirAlLlegar(): void {
+    const t = this.resultadosDe.toUpperCase();
+    const rs = this.resultados();
+    const p = rs.find((x) => x.sku.toUpperCase() === t) ?? rs[0];
+    if (p) this.elegir(p); else this.abierto.set(true);   // «Nada con…» a la vista
+  }
+
+  /** Se sale del buscador y de su lista (Tab, un clic afuera): la lista se cierra. */
+  alSalirDelBuscador(ev: FocusEvent): void {
+    const a = ev.relatedTarget as Node | null;
+    if (!a || !(ev.currentTarget as HTMLElement).contains(a)) this.abierto.set(false);
   }
 
   /** La sugerencia marcada se ve: la lista tiene alto fijo y ↑ ↓ la recorren por dentro, sin mover la página. */
   private verMarcado(): void {
-    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('#am-res li[aria-selected=true]')
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('#am-res [aria-selected=true]')
       ?.scrollIntoView?.({ block: 'nearest' }), { injector: this.injector });
   }
 
@@ -734,31 +905,140 @@ export class AutoabastoAManoComponent implements OnInit {
     return { cantidad: 1, unidad: p.unidades[p.unidades.length - 1].unidad };
   }
 
-  agregar(p: AutoabastoManoProducto): void {
+  // ── La franja (`[AB.PM.8]`) ────────────────────────────────────────────────────────────────
+
+  /** Si el elegido ya está en el pedido, su renglón: la franja lo CAMBIA en vez de agregarlo. */
+  readonly yaElegido = computed(() => {
+    const e = this.elegido();
+    return e ? this.enEstePedido(e.product_id) : null;
+  });
+
+  /** Las presentaciones de MENOR a MAYOR, de izquierda a derecha, como Cotizaciones (la escalera viene al revés). */
+  readonly unidadesElegido = computed(() => [...(this.elegido()?.unidades ?? [])].reverse());
+
+  /**
+   * La previa de lo que deja la cantidad de la franja, ANTES de agregar: con la misma `alcanceDelRenglon` del
+   * servidor y la existencia de la sucursal que surte. Lo que queda en la parrilla es lo que el servidor guardó.
+   */
+  readonly previaElegido = computed(() => {
+    const e = this.elegido();
+    const n = this.cantidadElegida();
+    const u = e?.unidades.find((x) => x.unidad === this.unidadElegida());
+    if (!e || n == null || !u) return '';
+    const base = n * u.factor;
+    const a = alcanceDelRenglon({ venta30Base: e.venta_30d, existenciaBase: e.existencia ?? 0, vieneBase: e.viene ?? 0,
+      noConfiable: e.alcance.estado === 'no_confiable', pedidoBase: base, almacenCode: this.almacen().code });
+    const partes = [a.estado === 'medible' ? `con esto: ${this.dias(a.hoy)} → ${this.dias(a.con_pedido)}` : this.textoNoMide(a)];
+    if (a.pasa_tope) partes.push(`pasa el tope de ${a.tope} días`);
+    const ya = this.yaElegido();
+    const o = this.origen();
+    const destino: DestinoCaptura | null = ya ? ya.destino : o && o !== COMPRAS ? { tipo: 'sucursal', code: o } : null;
+    const allá = ya ? ya.existencia_origen : e.existencia_origen;
+    if (destino && excedeOrigen({ destino, cantidad_base: base, existencia_origen: allá }) != null) {
+      partes.push(`más de lo que hay allá (${this.existenciaEnCajas(allá, e)})`);
+    }
+    return partes.join(' · ');
+  });
+
+  /**
+   * Elegir NO agrega: abre la franja con la cantidad con que entraría (la suya si ya está en el pedido, la del
+   * sugerido, la propuesta, o uno de la unidad más chica) y deja el cursor en la cantidad, marcada.
+   */
+  elegir(p: AutoabastoManoProducto): void {
+    if (!this.puedeAjustar()) return;
+    const ya = this.enEstePedido(p.product_id);
+    const c = ya ? { cantidad: this.cantidadDe(ya), unidad: this.unidadDe(ya) ?? '' } : this.cantidadAlAgregar(p);
+    this.elegido.set(p);
+    this.cantidadElegida.set(c?.cantidad ?? 1);
+    this.unidadElegida.set(c?.unidad ?? null);
+    this.errorFranja.set(null);
+    this.sinAgregarAlSalir.set(false);
+    this.abierto.set(false);
+    afterNextRender(() => {
+      const el = this.host.nativeElement.querySelector<HTMLInputElement>('input.am-fqty');
+      if (!el) { this.enfocarBuscador(); return; }   // sin escalera: no hay cantidad que teclear
+      el.focus();
+      el.select();
+    }, { injector: this.injector });
+  }
+
+  limpiarElegido(): void {
+    this.elegido.set(null);
+    this.errorFranja.set(null);
+    this.sinAgregarAlSalir.set(false);
+    this.enfocarBuscador();
+  }
+
+  teclearElegida(ev: Event): void {
+    const v = Number((ev.target as HTMLInputElement).value);
+    this.cantidadElegida.set(Number.isInteger(v) && v >= 1 ? v : null);
+    this.errorFranja.set(null);
+  }
+
+  /** En la cantidad de la franja: una letra elige la unidad («30c») · Enter agrega · Esc cambia de artículo. */
+  teclaFranja(ev: KeyboardEvent): void {
+    const e = this.elegido();
+    if (!e) return;
+    if (/^\p{L}$/u.test(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();                       // una letra nunca es cantidad
+      const u = unidadPorLetra(ev, e.unidades, this.unidadElegida());
+      if (u) this.unidadElegida.set(u);
+      return;
+    }
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); this.agregarElegido(); return; }
+    if (ev.key === 'Escape') { ev.preventDefault(); this.limpiarElegido(); }
+  }
+
+  /**
+   * «Agregar»: un solo guardado con la cantidad y la unidad que la persona decidió. Si el producto ya estaba en el
+   * pedido, se cambia SU renglón por el camino de la parrilla (un guardado a la vez por renglón) y conserva a
+   * quién se le pide. Al volver, el cursor regresa al buscador con lo escrito marcado.
+   */
+  agregarElegido(): void {
+    const p = this.elegido();
+    if (!p || !this.puedeAjustar() || this.agregando()[p.product_id]) return;
+    const cantidad = this.cantidadElegida();
+    const u = p.unidades.find((x) => x.unidad === this.unidadElegida());
+    if (cantidad == null) { this.errorFranja.set('Escribe una cantidad entera, de 1 en adelante.'); return; }
+    if (!u) { this.errorFranja.set(p.unidades.length ? 'Elige la unidad.' : 'Sin escalera de unidades no se puede pedir.'); return; }
+    const ya = this.enEstePedido(p.product_id);
+    if (ya) {
+      const antes = `${qty(this.cantidadDe(ya))} ${this.unidadDe(ya) ?? ''}`.trim();
+      this.cambiar(ya, { cantidad, unidad: u.unidad });
+      this.guardarYa(ya.product_id);
+      this.alAgregar(p, `${qty(cantidad)} ${u.unidad} a ${this.nombreDestino(ya.destino)} (antes ${antes})`);
+      return;
+    }
     const origen = this.origen();
-    const c = this.cantidadAlAgregar(p);
-    if (!this.puedeAjustar() || !origen || !c || this.agregando()[p.product_id]) return;
-    const { cantidad, unidad } = c;
+    if (!origen) { this.errorFranja.set('Elige arriba a quién se lo pides.'); return; }
     this.agregando.update((a) => ({ ...a, [p.product_id]: true }));
     this.svc.manoGuardar({
       warehouse_id: this.almacen().id, product_id: p.product_id, origen_code: origen === COMPRAS ? null : origen,
-      cantidad, unidad, ms_en_renglon: null,
+      cantidad, unidad: u.unidad, ms_en_renglon: null,
     }).subscribe({
       next: (r) => {
         this.cambio = true;
         this.ponerRenglon(r.renglon);
         this.agregando.update((a) => { const c = { ...a }; delete c[p.product_id]; return c; });
-        // [AB.PM.6] Como Cotizaciones (COT.16): agregado, el cursor va a SU cantidad, marcada para teclear encima;
-        // Enter ahí la guarda y regresa al buscador. Antes volvía al buscador y llegar a la cantidad costaba otro Enter.
-        if (!this.saliendo()) afterNextRender(() => this.irARenglon(p.product_id), { injector: this.injector });
+        this.alAgregar(p, `${qty(r.renglon.cantidad)} ${r.renglon.unidad ?? ''} a ${this.nombreDestino(r.renglon.destino)}`);
         this.alTerminarVuelo();
       },
       error: (e) => {
         this.agregando.update((a) => { const c = { ...a }; delete c[p.product_id]; return c; });
-        this.errorBusqueda.set(e?.error?.message ?? 'No se pudo agregar.');
+        this.errorFranja.set(e?.error?.message ?? 'No se pudo agregar.');
         this.alTerminarVuelo();
       },
     });
+  }
+
+  /** Entró (o cambió): se dice debajo del buscador, se marca en la parrilla y el cursor regresa a buscar. */
+  private alAgregar(p: AutoabastoManoProducto, detalle: string): void {
+    this.ultimo.set({ id: p.product_id, numero: null, nombre: `${p.sku} ${p.nombre}`, detalle, sumado: false });
+    this.marcado.set(p.product_id);
+    if (this.elegido()?.product_id === p.product_id) this.elegido.set(null);
+    this.errorFranja.set(null);
+    this.sinAgregarAlSalir.set(false);
+    if (!this.saliendo()) afterNextRender(() => this.enfocarBuscador(), { injector: this.injector });
   }
 
   enEstePedido(productId: string): AutoabastoManoRenglon | null {
@@ -854,6 +1134,13 @@ export class AutoabastoAManoComponent implements OnInit {
     if (!a) return;
     if (a.tipo === 'buscar') { ev.preventDefault(); this.enfocarBuscador(); return; }
     if (a.tipo === 'crear') { ev.preventDefault(); this.pedirConTeclado(); return; }
+    // [AB.PM.8] En la franja, Alt+1/2/3 eligen la unidad del artículo elegido (de menor a mayor, como los botones).
+    const e = this.elegido();
+    if (e && (ev.target as HTMLElement | null)?.closest?.('.am-franja')) {
+      const u = this.unidadesElegido()[a.indice];
+      if (u) { ev.preventDefault(); this.unidadElegida.set(u.unidad); }
+      return;
+    }
     const fila = (ev.target as HTMLElement | null)?.closest?.('tr[id^="am-r-"]');
     const r = fila ? this.renglones().find((x) => `am-r-${x.product_id}` === fila.id) : undefined;
     const u = r ? r.unidades[r.unidades.length - 1 - a.indice] : undefined;
@@ -865,6 +1152,14 @@ export class AutoabastoAManoComponent implements OnInit {
 
   pedirConTeclado(): void {
     if (this.confirmar()) { if (!this.enviando()) this.enviar(); return; }
+    // [AB.PM.8] Lo que está en la franja se agrega primero: lo tecleado no se pierde. Si no se pudo (cantidad mal),
+    // se queda ahí con su aviso y NO se abre la confirmación.
+    const e = this.elegido();
+    if (e) {
+      this.agregarElegido();
+      const sigue = this.elegido();
+      if (sigue && !this.agregando()[sigue.product_id]) return;
+    }
     for (const id of [...this.timers.keys()]) this.guardarYa(id);
     this.pedirAlGuardar = true;
     this.intentarPedir();
@@ -873,8 +1168,9 @@ export class AutoabastoAManoComponent implements OnInit {
   private intentarPedir(): void {
     if (!this.pedirAlGuardar || this.enVuelo.size || this.timers.size || Object.keys(this.agregando()).length) return;
     this.pedirAlGuardar = false;
-    // Un guardado que falló se queda marcado en su renglón y frena, igual que el botón (no se manda lo que no se ve).
-    if (!this.sinGuardar() && this.sale().renglones && !this.enviando()) this.confirmar.set(true);
+    // Un guardado que falló se queda marcado en su renglón y frena, igual que el botón (no se manda lo que no se ve);
+    // un artículo que no se pudo agregar se queda en la franja y también frena.
+    if (!this.sinGuardar() && !this.elegido() && this.sale().renglones && !this.enviando()) this.confirmar.set(true);
   }
 
   /** La confirmación ya se cerró (mandó, falló o se canceló): el cursor regresa al buscador. */

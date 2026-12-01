@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Changed — Almacén › Autoabasto: el pedido a mano se captura como una cotización (AB.PM.8 · 2026-11-30 · en código, sin soltar)
+- Tres pasos, como «Nueva cotización»: a quién se lo pides, el artículo y la parrilla de lo que llevas. Las sugerencias flotan sobre la parrilla en vez de empujarla.
+- Al elegir un artículo se abre su franja: la presentación de la más chica a la más grande, la cantidad, cuántos días te va a durar y si pides más de lo que hay en la sucursal que surte. «Agregar» lo manda a la parrilla, donde queda arriba y marcado, y debajo del buscador se dice lo que entró.
+- Elegir ya no guarda nada: cada producto se guarda una sola vez, con la cantidad decidida. Lo que se deja en la franja sin agregar no se pierde: «Volver» y la confirmación lo avisan.
+- Con un lector de código, el Enter que llega antes que las sugerencias elige el producto de ese código (antes podía elegir el de la búsqueda anterior).
+- Internal: `app-ultimo-agregado` pasa de Cotizaciones a `shared/components/` (lo usan dos módulos). Medido con la misma prueba de la promotora: 242 teclas, 1 guardado por producto, sin mouse.
 ### Added — Pagos › Calendario: un pago sale en transferencia y cheques (PGP.234 · 2026-11-30 · en código, sin soltar)
 - «Preparar pago» ofrece «Sale en varias partes (transferencias o cheques)»: cada parte dice cómo sale, su importe y su cuenta de origen. Así se registra la nómina que se paga con una transferencia y varios cheques; vale para cualquier pago.
 - Cada cheque es su propio pago, con su número y a nombre de quién va (en la nómina, la persona que lo cobra): se imprime con ese nombre, su póliza lo lleva y Kepler lo recibe en las observaciones de su X-D-25. Un pago entero con cheque también lleva «a nombre de».
