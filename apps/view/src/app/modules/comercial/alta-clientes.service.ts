@@ -4,18 +4,23 @@ import { Observable } from 'rxjs';
 import type {
   ArchivoParaLeerAlta,
   BandejaAlta,
+  BandejaDuplicados,
+  ClaveDuplicada,
   DocumentoDeSolicitud,
   LeerDocumentosRespuesta,
   CatalogosAlta,
   CodigoPostalAlta,
   CrearSolicitudRespuesta,
   DecidirCreditoBody,
+  DecidirDuplicadoBody,
   EstadoSolicitudAlta,
+  FijarEscrituraAltaBody,
   PlanAltaKepler,
   RevisionAlta,
   SolicitudAlta,
   SolicitudAltaBody,
   SubirConstanciaRespuesta,
+  TableroEscrituraAlta,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -106,6 +111,32 @@ export class AltaClientesService {
 
   decidirCredito(id: string, body: DecidirCreditoBody): Observable<SolicitudAlta> {
     return this.http.post<SolicitudAlta>(`${this.base}/${id}/credit`, body);
+  }
+
+  /** `[ALC.6.2]` Los clientes que ya están repetidos en Kepler, derivados del ODS. */
+  duplicadosDeKepler(): Observable<BandejaDuplicados> {
+    return this.http.get<BandejaDuplicados>(`${this.base}/duplicados`);
+  }
+
+  /** `[ALC.6.2]` El movimiento de un grupo. Aparte de la bandeja: cuesta ~1.1 s. */
+  movimientoDeDuplicados(claves: string[]): Observable<ClaveDuplicada[]> {
+    return this.http.get<ClaveDuplicada[]>(`${this.base}/duplicados/movimiento`,
+      { params: new HttpParams().set('claves', claves.join(',')) });
+  }
+
+  /** `[ALC.6.2]` La decisión sobre un grupo. ⛔ No toca Kepler: la baja la hace una persona allá. */
+  decidirDuplicado(body: DecidirDuplicadoBody): Observable<BandejaDuplicados> {
+    return this.http.put<BandejaDuplicados>(`${this.base}/duplicados`, body);
+  }
+
+  /** `[ALC.5]` Qué sucursales escriben clientes en Kepler, agrupadas por zona. */
+  tableroEscritura(): Observable<TableroEscrituraAlta> {
+    return this.http.get<TableroEscrituraAlta>(`${this.base}/kepler-escritura`);
+  }
+
+  /** `[ALC.5]` Enciende o apaga por zona, por sucursal o por varias. Vale en la siguiente alta. */
+  fijarEscritura(body: FijarEscrituraAltaBody): Observable<TableroEscrituraAlta> {
+    return this.http.put<TableroEscrituraAlta>(`${this.base}/kepler-escritura`, body);
   }
 
   /** `[ALC.2.8]` Lo que se escribiría en Kepler y por qué no se puede todavía. No escribe. */

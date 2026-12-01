@@ -2320,6 +2320,18 @@ export class CommercialReplenishmentService {
       const general = q.group === 'general';
       // `[ZN.3.3]` Antes se parseaba `warehouse_ids` acá a mano, sin pasar por el alcance.
       const whIds = await this.whIds(q);
+      // `[VP.4]` PISTA DE PODA para la existencia viva de abajo. La rama de rutas de
+      // `analytics.v_erp_stock_on_hand` recorre una foreign table de 149,462 filas para devolver
+      // CERO cuando el alcance no tiene rutas — el planificador no puede empujarle el filtro
+      // porque une por `w.code = 'RUTA-' || split_part(truck,...)`. Medido en prod el 2026-12-01:
+      // **381 ms contra 39 ms** con esta pista, porque `source` es constante por rama del UNION y
+      // con ella la rama entera se descarta. ⛔ Sólo se aplica cuando se SABE que el alcance no
+      // incluye rutas: el plan tiene 11 almacenes `RUTA-` de 20, así que ponerla siempre perdería
+      // la existencia de las camionetas. Sin selección explícita no se pone: el alcance es todo.
+      const sinRutas = !!whIds?.length && !(await trx('commercial.warehouses')
+        .where({ tenant_id: tenantId }).whereIn('id', whIds)
+        .andWhere('code', 'like', 'RUTA-%').first());
+      const PISTA_ODS = sinRutas ? " AND source <> 'runner'" : '';
       let whFilter = '';
       if (whIds) {
         if (!whIds.length) whFilter = ' AND false';
@@ -2469,7 +2481,18 @@ export class CommercialReplenishmentService {
                  -- casa (rutas, Wincaja, o un proveedor distinto al de Kepler) queda el del fact.
                  -- Medido 2026-11-05: 33,444 de 34,023 renglones de sucursal casan, 0 duplicados.
                  COALESCE(kpp.c4, rp.caja_cost) AS caja_cost,
-                 rp.suf, rp.bf, rp.display_bf, rp.daily_pieces, rp.stock_pz, rp.transit_cajas,
+                 rp.suf, rp.bf, rp.display_bf, rp.daily_pieces,
+                 -- [VP.4] La EXISTENCIA se lee del ODS en VIVO, igual que el costo de caja de
+                 -- PQ.78 unas lineas arriba y por el mismo motivo: el fact se rehace cada 15 min,
+                 -- asi que lo que esta pantalla mostraba era una FOTO de hasta un cuarto de hora.
+                 -- Medido en prod el 2026-12-01 con la foto a 13 min: 312 celdas desviadas y 3,371
+                 -- unidades en las 9 sucursales. El fact NO se toca (demanda, costos y
+                 -- estacionalidad son caros y cambian lento): se reemplaza solo esta columna.
+                 -- Donde el ODS no tiene fila queda el valor del fact -- misma caida que PQ.78 --
+                 -- porque la vista aplica el corte de CEDIS y un COALESCE a cero dibujaria en
+                 -- blanco lo que si existe. Medido: 1,100 renglones caen asi.
+                 -- SIN ACENTOS GRAVES EN ESTE COMENTARIO: va dentro de un template literal de JS.
+                 COALESCE(odsx.u, rp.stock_pz) AS stock_pz, rp.transit_cajas,
                  -- [RA.TR] Las dos columnas viajan CRUDAS hasta donde la politica decide (abajo,
                  -- en la columna ped). El COALESCE que vivia aca duplicaba la caida que ahora hace
                  -- transitoDescontado, y era un sexto lugar donde la regla podia divergir.
@@ -2523,6 +2546,15 @@ export class CommercialReplenishmentService {
             LEFT JOIN catalog.suppliers spk ON spk.tenant_id = pr.tenant_id AND spk.id = pr.supplier_id
             LEFT JOIN kepler_ods.kdpv_prov_prod kpp
                    ON kpp.sucursal = w.code AND kpp.c1 = spk.code AND kpp.c2 = pr.sku AND kpp.c4 > 0
+            -- [VP.4] La existencia VIVA del ODS. Se une por CODIGO de almacen, no por id: es la
+            -- forma que el planificador puede podar (misma llave que kpp de arriba). El GROUP BY
+            -- es necesario porque la vista trae una fila por FUENTE (kepler y runner), y sin el
+            -- un almacen con las dos duplicaria el renglon. Medido en prod el 2026-12-01 sobre las
+            -- 9 sucursales: 267 ms con la pista de poda, 679 ms sin ella.
+            LEFT JOIN (SELECT warehouse_code, product_id, sum(qty_stock_units) AS u
+                         FROM analytics.v_erp_stock_on_hand
+                        WHERE true ${PISTA_ODS} GROUP BY warehouse_code, product_id) odsx
+                   ON odsx.warehouse_code = w.code AND odsx.product_id = pr.id
             LEFT JOIN kepler_ods.kdii kii ON kii.sucursal = w.code AND kii.c1 = pr.sku
             LEFT JOIN kepler_ods.kdii k00 ON k00.sucursal = '00' AND k00.c1 = pr.sku
             LEFT JOIN commercial.reorder_policy rop ON rop.tenant_id = pr.tenant_id AND rop.product_id = pr.id AND rop.warehouse_id = rp.warehouse_id

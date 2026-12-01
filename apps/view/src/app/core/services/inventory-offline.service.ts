@@ -30,6 +30,20 @@ export interface AvisoDeCaptura {
   previous_own_qty: number | null;
   /** Dónde y quién contó antes. ⛔ Sin cantidad: el conteo es ciego. */
   other_captures: { aisle_code: string | null; counted_by_name: string | null }[];
+  /**
+   * ⭐⭐ `[ICR.M33]` Lo necesario para poder OFRECER LA SUMA, no sólo informar que se pisó.
+   * Un producto que vive en dos repisas del MISMO rack se cuenta dos veces y la segunda
+   * captura reemplaza a la primera: medido en el folio del 2026-12-02, le pasa a 3 de 61
+   * productos. Con esto el aviso puede ofrecer «sumar» en un toque, en vez de pedirle a la
+   * persona que haga la cuenta de cabeza y vuelva a escanear.
+   */
+  cantidad: number;
+  count_id: string;
+  product_id: string | null;
+  barcode: string | null;
+  unit: string | null;
+  aisle_id: string | null;
+  capture_pass: number;
   ts: Date;
 }
 
@@ -41,14 +55,55 @@ interface RespuestaDeCaptura {
   previous_own_qty?: number | null;
   other_captures?: { aisle_code?: string | null; counted_by_name?: string | null }[];
 }
+/** `[ICR.M39]` Comparar sin acentos ni mayúsculas, igual que `unaccent(lower())` del servidor. */
+function sinAcentos(t: string): string {
+  // ⛔ El rango de marcas diacríticas se arma con `String.raw`: escrito como literal, el
+  // generador se comió las barras y quedaron los caracteres combinantes CRUDOS en el archivo
+  // —invisibles al leerlo y frágiles ante cualquier reformateo—. Mismo caso que `\p{L}` abajo.
+  return t.normalize('NFD').replace(new RegExp(String.raw`[̀-ͯ]`, 'g'), '').toLowerCase();
+}
+
+/**
+ * ⭐⭐ `[ICR.M48]` **Sin red se busca por PALABRAS, igual que con red.**
+ *
+ * El servidor dejó de buscar la frase entera pegada (`applySmartSearch`): cada palabra tiene
+ * que aparecer, en cualquier orden. Si acá siguiera el `includes()` de la frase, el mismo
+ * «escobon mara» que online encuentra el producto, sin señal no encontraría nada — y la
+ * persona no sabría por qué. *Medido en el folio vivo: de 231 productos con nombre de dos o
+ * más palabras, la frase pegada falla en 216.*
+ *
+ * ⛔ Lo que NO se copia son los SINÓNIMOS del catálogo (`pal`=paleta): viven en una librería
+ * del servidor y duplicarlos acá sería un segundo vocabulario que se desincroniza (ADR-056).
+ * Queda declarado: sin red, «paleta» no encuentra «PAL». Se busca por lo que dice la etiqueta.
+ */
+function palabrasDeBusqueda(texto: string): string[] {
+  return sinAcentos(texto).split(/\s+/).filter(Boolean);
+}
+
 @Injectable({ providedIn: 'root' })
 export class InventoryOfflineService {
   private readonly db = inject(OfflineDatabaseService);
   private readonly http = inject(HttpClient);
   private readonly apiUrl = environment.apiUrl;
 
-  /** Pendientes sin sincronizar (para el banner del contador). */
+  /**
+   * ⛔⛔ `[ICR.M51]` **Lo que de verdad va a subir solo.** Edgar, 2026-12-01: *«el punto de
+   * "sin subir" no funciona y no se sube automáticamente»*.
+   *
+   * Hasta hoy este número también contaba los escaneos **ambiguos** —el código casa con dos
+   * productos y falta que alguien diga cuál—, y `flush()` los saltea a propósito, porque
+   * reintentarlos chocaría contra el mismo 409 para siempre. O sea que el cartel decía
+   * «N sin subir, se suben solas al haber señal» sobre capturas que **nadie iba a subir**:
+   * el número no bajaba nunca, el temporizador seguía intentando cada 15 s sin hacer nada,
+   * y al cerrar el aviso decía «no te vayas hasta que llegue a cero» — una espera infinita.
+   *
+   * ⭐ No se esconden: se cuentan **aparte**, con la instrucción que sí les corresponde
+   * (`esperandoEleccion`, y la bandeja de ambiguos que ya existe). Un rótulo que nombra una
+   * cosa y cuenta otra es peor que no tener el número.
+   */
   readonly pending = signal(0);
+  /** `[ICR.M51]` Capturas detenidas esperando que una PERSONA elija el producto. No suben solas. */
+  readonly esperandoEleccion = signal(0);
   readonly online = signal(typeof navigator !== 'undefined' ? navigator.onLine : true);
   readonly syncing = signal(false);
   readonly hasPending = computed(() => this.pending() > 0);
@@ -71,15 +126,20 @@ export class InventoryOfflineService {
   /** Vacía la bandeja de avisos (la persona los leyó). */
   limpiarAvisos() { this.avisosDeCaptura.set([]); }
 
+  /** `[ICR.M33]` Quita UN aviso ya atendido (p. ej. cuando la persona aceptó sumar). */
+  quitarAviso(scanUuid: string) {
+    this.avisosDeCaptura.update((a) => a.filter((x) => x.scan_uuid !== scanUuid));
+  }
+
   /**
    * `[ICR.M13]` Guarda el aviso sólo cuando hay algo que advertir. Un `first` —nadie lo había
    * contado— es el caso normal y **no genera ruido**: avisar de todo es no avisar de nada.
    */
-  private registrarAviso(scanUuid: string, res: RespuestaDeCaptura | null | undefined) {
+  private registrarAviso(s: InventoryScanPending, res: RespuestaDeCaptura | null | undefined) {
     const modo = res?.capture_mode;
     if (modo !== 'correction' && modo !== 'added') return;
     const aviso: AvisoDeCaptura = {
-      scan_uuid: scanUuid,
+      scan_uuid: s.scan_uuid,
       sku: res?.sku ?? null,
       product_name: res?.product_name ?? null,
       capture_mode: modo,
@@ -88,6 +148,13 @@ export class InventoryOfflineService {
         aisle_code: c?.aisle_code ?? null,
         counted_by_name: c?.counted_by_name ?? null,
       })),
+      cantidad: s.quantity,
+      count_id: s.count_id,
+      product_id: s.product_id ?? null,
+      barcode: s.barcode ?? null,
+      unit: s.unit ?? null,
+      aisle_id: s.aisle_id ?? null,
+      capture_pass: s.capture_pass,
       ts: new Date(),
     };
     // Los más nuevos arriba, y con tope: la bandeja informa, no es un historial.
@@ -123,12 +190,28 @@ export class InventoryOfflineService {
   async cacheFolioCatalog(countId: string, rows: Array<Omit<InventoryCatalogEntry, 'id' | 'count_id'>>): Promise<void> {
     const entries: InventoryCatalogEntry[] = [];
     for (const r of rows) {
-      if (!r.barcode) continue;
-      entries.push({ id: `${countId}:${r.barcode}`, count_id: countId, ...r });
-      const norm = normalizarCodigoDeBarras(r.barcode);
-      if (norm && norm !== r.barcode) {
-        entries.push({ id: `${countId}:${norm}`, count_id: countId, ...r });
+      /*
+        ⭐⭐ `[ICR.M39]` **Antes: `if (!r.barcode) continue` — un producto sin código NI
+        SIQUIERA ENTRABA al caché.** Edgar, contando el 2026-12-01: *«el sistema de conteo sin
+        conexión falla, no hay un caché de códigos de barras, SKUs o descripciones»*.
+
+        El caché SÍ guardaba sku y nombre en cada fila; lo que no había era (a) una entrada
+        para el producto sin código y (b) forma de BUSCAR por sku o nombre — `resolveLocal`
+        sólo miraba el código. Sin señal, entonces, un producto con la etiqueta rota era
+        invisible: ni por código, ni por SKU, ni por nombre.
+
+        Ahora cada producto entra aunque no tenga código, con una llave propia por SKU, y la
+        búsqueda de abajo recorre las tres puertas igual que el servidor.
+      */
+      const base = { count_id: countId, ...r };
+      if (r.barcode) {
+        entries.push({ id: `${countId}:${r.barcode}`, ...base });
+        const norm = normalizarCodigoDeBarras(r.barcode);
+        if (norm && norm !== r.barcode) entries.push({ id: `${countId}:${norm}`, ...base });
       }
+      // ⛔ La entrada por SKU va SIEMPRE, tenga código o no: es la unica puerta de los
+      // productos sin etiqueta, y la segunda de todos los demas.
+      if (r.sku) entries.push({ id: `${countId}:sku:${String(r.sku).toUpperCase()}`, ...base });
     }
     if (entries.length) await this.db.inventoryCatalog.bulkPut(entries);
   }
@@ -150,8 +233,48 @@ export class InventoryOfflineService {
     const exacto = await this.db.inventoryCatalog.get(`${countId}:${barcode}`);
     if (exacto) return exacto;
     const norm = normalizarCodigoDeBarras(barcode);
-    if (!norm || norm === barcode) return null;
-    return (await this.db.inventoryCatalog.get(`${countId}:${norm}`)) ?? null;
+    if (norm && norm !== barcode) {
+      const porNorm = await this.db.inventoryCatalog.get(`${countId}:${norm}`);
+      if (porNorm) return porNorm;
+    }
+
+    /*
+      ⭐⭐ `[ICR.M39]` **Las otras dos puertas, las mismas que el servidor.** Sin esto, sin
+      señal sólo servía el código de barras: con la etiqueta rota el producto no se podía
+      contar, que es exactamente el caso en que alguien teclea el SKU o el nombre.
+      El orden es el del servidor (`[ICR.M34]`): código → SKU → nombre, y el nombre sólo con
+      3 caracteres y al menos una letra, para que un código numérico no caiga acá.
+    */
+    const texto = String(barcode ?? '').trim();
+    if (!texto) return null;
+
+    const porSku = await this.db.inventoryCatalog.get(`${countId}:sku:${texto.toUpperCase()}`);
+    if (porSku) return porSku;
+
+    // ⛔ `/\p{L}/u` escrito con `String.raw` a propósito: el generador que creó este archivo se
+    // comió la barra invertida y quedó `/p{L}/u`, que es un error de sintaxis (TS1508) y tiró
+    // el CI. Es la trampa de los backslashes que el repo ya tiene documentada.
+    if (texto.length >= 3 && new RegExp(String.raw`\p{L}`, 'u').test(texto)) {
+      // `[ICR.M48]` Cada palabra tiene que aparecer, en cualquier orden, en el nombre O en el
+      // SKU — el mismo pajar que arma el servidor con `concat_ws(nombre, sku)`.
+      const palabras = palabrasDeBusqueda(texto);
+      const candidatos: InventoryCatalogEntry[] = [];
+      const vistos = new Set<string>();
+      await this.db.inventoryCatalog
+        .where('count_id').equals(countId)
+        .each((e) => {
+          const pajar = sinAcentos([e.product_name ?? '', e.sku ?? ''].join(' '));
+          if (!e.product_name || !palabras.every((p) => pajar.includes(p))) return;
+          const clave = String(e.product_id ?? e.sku ?? e.barcode ?? '');
+          if (vistos.has(clave)) return;
+          vistos.add(clave);
+          candidatos.push(e);
+        });
+      // ⛔ Si casan varios NO se elige: igual que el servidor, que levanta CODIGO_AMBIGUO.
+      // Devolver uno al azar contaria la mercancia en el renglon equivocado, en silencio.
+      if (candidatos.length === 1) return candidatos[0];
+    }
+    return null;
   }
 
   /**
@@ -170,6 +293,33 @@ export class InventoryOfflineService {
     return this.db.inventoryCatalog.where('count_id').equals(countId).count();
   }
 
+  /**
+   * ⭐⭐ `[ICR.M41]` **Cuánto trabajo hay guardado en ESTE teléfono, y cuánto falta subir.**
+   *
+   * Edgar, contando el 2026-12-01: *«el teléfono se cierra o se sale y se pierde lo contado»*
+   * y *«hay que generar un control de que uno no pierda información»*.
+   *
+   * Medido: las capturas **no se pierden** —viven en Dexie y sobreviven a cerrar la app— pero
+   * la pantalla **sólo hablaba cuando algo iba mal**. Si todo había subido, callaba; y callar
+   * es indistinguible de «se perdió». Quien cierra el teléfono a media tarima y vuelve a
+   * entrar no tenía UNA sola señal de que su trabajo seguía ahí: el feed vive en memoria y
+   * arranca vacío.
+   *
+   * Esto lee la verdad de Dexie, así que sobrevive a recargar, a que se cierre la app y a que
+   * se muera la batería. Es la cifra que deja a alguien irse tranquilo — o quedarse.
+   */
+  async resumenDelFolio(
+    countId: string,
+  ): Promise<{ total: number; pendientes: number; esperando: number; subidas: number }> {
+    const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
+    const vivas = todas.filter((s) => s.estado !== 'descartado');
+    // `[ICR.M51]` «Pendiente» = lo que sube solo. Lo ambiguo espera a una persona y va aparte,
+    // o la línea de «guardado en este equipo» promete una subida que no va a ocurrir.
+    const pendientes = vivas.filter((s) => !s.sincronizado && s.estado !== 'ambiguo').length;
+    const esperando = vivas.filter((s) => !s.sincronizado && s.estado === 'ambiguo').length;
+    return { total: vivas.length, pendientes, esperando, subidas: vivas.length - pendientes - esperando };
+  }
+
   // ───── Outbox de escaneos ─────
 
   /** Encola un escaneo (se persiste antes que la red → cero pérdida). */
@@ -181,6 +331,12 @@ export class InventoryOfflineService {
     quantity: number;
     /** `[IC.F24]` En qué unidad dijo haber contado. `null` = la del código del SKU. */
     unit?: string | null;
+    /**
+     * `[ICR.M46]` Las piezas que trae esa unidad, DECLARADAS por quien contó. Viaja con el
+     * escaneo para que una captura hecha sin red llegue con su factor y no se normalice con
+     * uno del catálogo que puede no ser el de la caja que tenía enfrente.
+     */
+    unit_factor?: number | null;
     /** `[ICR.M3]` El rack en el que está parada la persona. `null` = el montón «sin rack». */
     aisle_id?: string | null;
     capture_pass: number;
@@ -192,6 +348,7 @@ export class InventoryOfflineService {
       barcode: scan.barcode ?? null,
       quantity: scan.quantity,
       unit: scan.unit ?? null,
+      unit_factor: scan.unit_factor ?? null,
       aisle_id: scan.aisle_id ?? null,
       capture_pass: scan.capture_pass,
       client_ts: new Date().toISOString(),
@@ -237,13 +394,14 @@ export class InventoryOfflineService {
   }
 
   /**
-   * ⛔ Un escaneo `ambiguo` **cuenta como pendiente**: no llegó al folio y alguien tiene que
-   * actuar. Dejarlo fuera del número lo volvería invisible, que es el defecto de E4 con otra
-   * causa.
+   * `[ICR.M51]` Dos números, porque son dos cosas: lo que la red va a resolver sola y lo que
+   * espera a una persona. Antes era uno solo y prometía por los dos.
    */
   private async refreshPending(): Promise<void> {
     const all = await this.db.inventoryScans.toArray();
-    this.pending.set(all.filter((s) => !s.sincronizado && s.estado !== 'descartado').length);
+    const vivas = all.filter((s) => !s.sincronizado && s.estado !== 'descartado');
+    this.pending.set(vivas.filter((s) => s.estado !== 'ambiguo').length);
+    this.esperandoEleccion.set(vivas.filter((s) => s.estado === 'ambiguo').length);
   }
 
   // ───── Sync ─────
@@ -269,6 +427,8 @@ export class InventoryOfflineService {
               capture_pass: s.capture_pass,
               quantity: s.quantity,
               unit: s.unit ?? undefined,
+              // `[ICR.M46]` El factor DECLARADO. Sólo viaja si existe: si no, manda el catálogo.
+              ...(s.unit_factor ? { unit_factor: s.unit_factor } : {}),
               // `[ICR.M3]` El rack donde estaba parada la persona. Se omite cuando no hay —el
               // servidor lo toma como «sin rack»—, y nunca se manda vacío.
               ...(s.aisle_id ? { aisle_id: s.aisle_id } : {}),
@@ -277,7 +437,7 @@ export class InventoryOfflineService {
           );
           await this.db.inventoryScans.update(s.scan_uuid, { sincronizado: true });
           out.synced++;
-          this.registrarAviso(s.scan_uuid, res);
+          this.registrarAviso(s, res);
         } catch (e: any) {
           const status = e?.status;
           if (status === 409 && e?.error?.code === 'CODIGO_AMBIGUO') {

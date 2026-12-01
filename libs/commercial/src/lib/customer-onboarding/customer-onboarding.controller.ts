@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   Permission,
@@ -13,9 +13,13 @@ import type {
   BandejaAlta,
   CatalogosAlta,
   CodigoPostalAlta,
+  BandejaDuplicados,
+  ClaveDuplicada,
   CrearSolicitudRespuesta,
   DecidirCreditoBody,
+  DecidirDuplicadoBody,
   DocumentoDeSolicitud,
+  FijarEscrituraAltaBody,
   LeerDocumentosBody,
   LeerDocumentosRespuesta,
   LigarSolicitudBody,
@@ -25,6 +29,7 @@ import type {
   SolicitudAltaBody,
   SubirConstanciaBody,
   SubirConstanciaRespuesta,
+  TableroEscrituraAlta,
 } from '@megadulces/contracts';
 import { CustomerOnboardingService, type ActorAlta } from './customer-onboarding.service';
 
@@ -70,6 +75,7 @@ export class CustomerOnboardingController {
       roleName: ctx?.roleName ?? u?.role_name ?? null,
       puedeCredito: esAdmin || u?.permissions?.[Permission.COMMERCIAL_ALTA_CLIENTES_CREDITO] === true,
       puedeKepler: esAdmin || u?.permissions?.[Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER] === true,
+      puedeAlta: esAdmin || u?.permissions?.[Permission.COMMERCIAL_ALTA_CLIENTES] === true,
     };
   }
 
@@ -78,6 +84,54 @@ export class CustomerOnboardingController {
   @ApiOperation({ summary: 'Sucursales de tu alcance y, de la elegida, vendedores, grupos y zonas de Kepler; régimen fiscal del SAT' })
   catalogs(@Query('branch') branch: string, @Query() query: Record<string, unknown>): Promise<CatalogosAlta> {
     return this.service.catalogos(branch, query);
+  }
+
+  /** `[ALC.6.2]` Los clientes que ya están duplicados en Kepler, derivados del ODS. No fusiona nada. */
+  @Get('duplicados')
+  @RequireAnyPermission(...VER_BANDEJA)
+  @ApiOperation({ summary: 'ALC.6.2 — grupos de claves de Kepler que comparten un RFC propio, con su saldo y la decisión tomada. Derivado del ODS; no fusiona ni da de baja.' })
+  duplicadosDeKepler(@Req() req: { user?: UsuarioDeLaPeticion }): Promise<BandejaDuplicados> {
+    return this.service.duplicadosDeKepler(this.actor(req));
+  }
+
+  /** `[ALC.6.2]` El movimiento de un grupo, aparte: cuesta ~1.1 s y la lista abre sin él. */
+  @Get('duplicados/movimiento')
+  @RequireAnyPermission(...VER_BANDEJA)
+  @ApiOperation({ summary: 'ALC.6.2 — última venta y documentos de hasta 10 claves (2 años). Separado de la bandeja porque cuesta ~1.1 s.' })
+  movimientoDeGrupo(@Query('claves') claves: string): Promise<ClaveDuplicada[]> {
+    return this.service.movimientoDeGrupo(String(claves ?? '').split(',').filter(Boolean));
+  }
+
+  /** `[ALC.6.2]` La decisión sobre un grupo: qué clave se conserva y por qué. No toca Kepler. */
+  @Put('duplicados')
+  @RequirePermissions(Permission.COMMERCIAL_ALTA_CLIENTES)
+  @ApiOperation({ summary: 'ALC.6.2 — registra la decisión sobre un grupo de duplicados (revisado / no es duplicado) con la clave que se conserva. NO escribe en Kepler: la baja la hace una persona allá.' })
+  decidirDuplicado(@Body() dto: DecidirDuplicadoBody, @Req() req: { user?: UsuarioDeLaPeticion }): Promise<BandejaDuplicados> {
+    return this.service.decidirDuplicado(dto, this.actor(req));
+  }
+
+  /**
+   * `[ALC.5]` El interruptor de la escritura a Kepler, agrupado por zona. Leerlo lo puede quien ve
+   * la bandeja (para entender por qué «Dar de alta en Kepler» no se puede); cambiarlo, sólo la
+   * llave que escribe.
+   */
+  @Get('kepler-escritura')
+  @RequireAnyPermission(...VER_BANDEJA)
+  @ApiOperation({ summary: 'ALC.5 — qué sucursales escriben clientes en Kepler, por zona (encendida, tope, altas de hoy y qué falta).' })
+  tableroEscritura(@Req() req: { user?: UsuarioDeLaPeticion }, @Query() query: Record<string, unknown>): Promise<TableroEscrituraAlta> {
+    return this.service.tableroEscritura(this.actor(req), query);
+  }
+
+  /** `[ALC.5]` Encender/apagar por zona o por sucursal. Vale en la siguiente alta, sin desplegar. */
+  @Put('kepler-escritura')
+  @RequirePermissions(Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER)
+  @ApiOperation({ summary: 'ALC.5 — enciende o apaga la escritura de clientes a Kepler por zona, por sucursal o por varias. Body: { zonas?, sucursales?, encendida, tope_dia?, nota? }.' })
+  fijarEscritura(
+    @Body() dto: FijarEscrituraAltaBody,
+    @Req() req: { user?: UsuarioDeLaPeticion },
+    @Query() query: Record<string, unknown>,
+  ): Promise<TableroEscrituraAlta> {
+    return this.service.fijarEscritura(dto, this.actor(req), query);
   }
 
   @Get('postal-code/:cp')

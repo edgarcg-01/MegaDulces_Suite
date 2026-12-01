@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+/** `[ICR.M40]` `timeout` para que la descarga del catálogo no pueda quedarse colgada. */
+import { timeout } from 'rxjs';
 
 import { DecimalPipe } from '@angular/common';
 import { Router } from '@angular/router';
@@ -24,6 +26,7 @@ import {
 import { CountFocusService } from '../../../core/services/count-focus.service';
 import { CantidadFisicaDirective } from '../../../shared/directives/cantidad-fisica.directive';
 import { InventoryOfflineService } from '../../../core/services/inventory-offline.service';
+import type { AvisoDeCaptura } from '../../../core/services/inventory-offline.service';
 import type { InventoryScanPending } from '../../../core/services/offline-database.service';
 import { cuentaDeConversion, type CuentaDeConversion } from './conteo-cuenta-de-conversion';
 
@@ -49,6 +52,39 @@ interface FeedEntry {
   qty: number;
   slot: string;
   ts: Date;
+  /**
+   * `[ICR.M37]` Lo necesario para BORRAR o CORREGIR esta captura. Sin esto el feed era un
+   * recibo que no se podia deshacer: una cantidad mal tecleada se quedaba en el inventario.
+   */
+  count_id: string;
+  product_id: string | null;
+  barcode: string | null;
+  unit: string | null;
+  /**
+   * `[ICR.M46]` Las piezas por unidad con que se multiplico. Viajaba en el renglon del feed
+   * desde que existe el selector, pero el tipo no lo declaraba: el literal lo colaba sin que
+   * nadie lo viera. Lo saco `[ICR.M50]` al anotar el renglon.
+   */
+  unit_factor?: number | null;
+  aisle_id: string | null;
+  capture_pass: number;
+  /** Queda en 0 cuando la persona la borro, para que se vea que se borro y no desaparezca. */
+  borrada?: boolean;
+  /**
+   * `[ICR.M50]` Esta captura REEMPLAZO a una anterior del mismo producto en el mismo anaquel.
+   * El renglon viejo no se queda al lado: confunde (Edgar, 2026-12-01). Queda la hora.
+   */
+  editada?: boolean;
+  /** Lo que decia antes de corregirse. Solo para el rotulo; la bitacora del servidor guarda todo. */
+  antes?: number | null;
+}
+
+/** `[ICR.M49]` Un producto entre los que casaron con lo que se tecleo, para que la persona elija. */
+interface CandidatoDeBusqueda {
+  product_id: string | null;
+  sku: string | null;
+  product_name: string | null;
+  barcode: string | null;
 }
 
 /**
@@ -158,6 +194,50 @@ interface FeedEntry {
           ⚠️ El contador de pendientes cuenta la cola ENTERA (todos los folios), no la del folio
           elegido: es a propósito, porque lo que no subió de otro folio tampoco llegó.
         -->
+        <!--
+          ⭐⭐ [ICR.M41] LA LINEA QUE DICE QUE EL TRABAJO ESTA A SALVO.
+          Edgar: «el telefono se cierra o se sale y se pierde lo contado» + «hay que generar
+          un control de que uno no pierda informacion». Medido: las capturas NO se pierden
+          (viven en Dexie y sobreviven a cerrar la app), pero la pantalla solo hablaba cuando
+          algo iba MAL -- y callar es indistinguible de «se perdio». Quien cerraba el telefono
+          y volvia a entrar no tenia una sola senal de que su trabajo seguia ahi, porque el
+          feed vive en memoria y arranca vacio.
+          Esta linea lee Dexie, asi que sobrevive a recargar, a cerrar la app y a que se muera
+          la bateria. Es la cifra que deja a alguien irse tranquilo -- o quedarse.
+        -->
+        @if (resumen(); as r) {
+          @if (r.total > 0) {
+            <div class="ic-guardado" [class.ic-guardado-falta]="r.pendientes > 0" role="status">
+              <!--
+                  [ICR.M51] Tres estados, no dos: subidas, esperando señal, y esperando que una
+                  PERSONA diga cuál producto. El tercero NO sube solo (flush saltea los ambiguos
+                  a proposito), y contarlo como "sin subir" prometia una espera que no terminaba.
+              -->
+              @if (r.pendientes === 0 && r.esperando === 0) {
+                <span><i class="pi pi-check-circle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) de este folio guardadas en este equipo y <b>subidas</b>.</span>
+              } @else {
+                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas cuál producto contaste: ésas NO suben solas }.</span>
+                <!--
+                  [ICR.M43] CRUCE 1 del protocolo de auditoria: toda cifra publicada se tiene
+                  que poder RECORRER. Publicaba «3 sin subir» y no habia forma de llegar a
+                  esas 3 -- la persona sabia que faltaba algo y no QUE. Con la lista puede
+                  decidir si vale la pena esperar la señal o ir a buscarla.
+                -->
+                <button pButton [text]="true" size="small" severity="secondary" class="ic-guardado-ver"
+                        (click)="verPendientes()">
+                  <span class="p-button-label">{{ pendientesVisibles().length ? 'Ocultar' : 'Ver cuáles' }}</span>
+                </button>
+                @if (pendientesVisibles().length) {
+                  <ul class="ic-discarded-list">
+                    @for (p of pendientesVisibles(); track p.scan_uuid) {
+                      <li><b>{{ p.quantity }}</b> · {{ p.barcode || p.product_id }}</li>
+                    }
+                  </ul>
+                }
+              }
+            </div>
+          }
+        }
         @if (!offline.online() || offline.pending() > 0) {
           <div class="ic-net" role="status" [class.ic-net-off]="!offline.online()">
             @if (!offline.online()) {
@@ -173,6 +253,18 @@ interface FeedEntry {
           código. Se DICE antes de empezar, en vez de que se descubra escaneando.
           Se pinta sólo con la medición hecha (0) — nunca con catalogoLocal() en null.
         -->
+        <!--
+          [ICR.M40] En que va la descarga del catalogo. Antes no se decia nada: si la peticion
+          se colgaba, la persona miraba «cargando» para siempre sin saber si podia empezar.
+        -->
+        @if (catalogoEstado() === 'bajando') {
+          <div class="ic-net" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Descargando el catálogo para poder contar sin señal…</div>
+        } @else if (catalogoEstado() === 'fallo') {
+          <div class="ic-net ic-net-off" role="alert">
+            <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No se pudo descargar el catálogo. Con señal podés contar igual; sin señal no se van a reconocer los códigos.</span>
+            <button pButton size="small" severity="secondary" class="ic-cat-reintentar" (click)="reintentarCatalogo()"><span class="p-button-label">Reintentar</span></button>
+          </div>
+        }
         @if (!offline.online() && catalogoLocal() === 0) {
           <div class="ic-net ic-net-off" role="alert">
             <span><i class="pi pi-database"></i> Este dispositivo no tiene descargado el catálogo del folio y no hay conexión: ningún código se va a reconocer. Conéctate una vez antes de empezar.</span>
@@ -218,6 +310,19 @@ interface FeedEntry {
               @for (v of avisos(); track v.scan_uuid) {
                 <li>
                   <b>{{ v.product_name || v.sku || 'Producto' }}</b>@if (v.capture_mode === 'added') {<span> — se <b>sumó</b> a lo de @for (o of v.other_captures; track $index) {<span class="ic-aviso-donde">{{ o.aisle_code || 'el montón' }}</span>@if (o.counted_by_name) {<span> ({{ o.counted_by_name }})</span>}@if (!$last) {<span>, </span>}}</span>} @else {<span> — <b>reemplazó</b> tu captura@if (v.previous_own_qty !== null) {<span> de {{ v.previous_own_qty }}</span>} en este rack</span>}
+                  <!--
+                    ⭐⭐ [ICR.M33] Si el producto esta en DOS repisas del mismo anaquel, la
+                    segunda captura pisa a la primera y se pierden las piezas de la primera.
+                    Medido en el folio del 2-dic: le pasa a 3 de 61 productos. El aviso
+                    informaba el dano y dejaba a la persona hacer la suma de cabeza y volver a
+                    escanear. Ahora la ofrece en un toque, con la cuenta hecha a la vista.
+                  -->
+                  @if (v.capture_mode === 'correction' && v.previous_own_qty !== null) {
+                    <button pButton size="small" severity="secondary" class="ic-aviso-sumar"
+                            [disabled]="sumando() === v.scan_uuid" (click)="sumarAviso(v)">
+                      <span class="p-button-label">Sumar: {{ v.previous_own_qty }} + {{ v.cantidad }} = {{ v.previous_own_qty + v.cantidad }}</span>
+                    </button>
+                  }
                 </li>
               }
             </ul>
@@ -265,6 +370,7 @@ interface FeedEntry {
                    — lo que falta es que alguien diga qué producto contó, arriba. -->
               <p><b>{{ ambiguos().length }}</b> escaneos esperan que digas qué producto contaste. Resuélvelos arriba antes de irte: así como están, no entran al folio.</p>
             } @else if (offline.pending() > 0) {
+              <!-- [ICR.M51] Lo que sube solo pide ESPERAR; lo ambiguo pide CONTESTAR. Son dos frases. -->
               <p>Faltan <b>{{ offline.pending() }}</b> escaneos por subir. No cierres la app ni te vayas hasta que llegue a cero.</p>
             } @else if (discarded().length) {
               <p>Tu conteo subió, pero <b>{{ discarded().length }}</b> escaneos quedaron rechazados y no entraron al folio. Avisa al supervisor antes de irte.</p>
@@ -364,6 +470,22 @@ interface FeedEntry {
                   <span class="ic-prod-meta">{{ resolved()?.sku }}@if (resolved()?.brand_name) { · {{ resolved()?.brand_name }} }@if (resolved()?.location) { · ubic. {{ resolved()?.location }} }</span>
                 </div>
               </div>
+            } @else if (candidatos().length) {
+              <!--
+                [ICR.M49] Buscar por descripcion casi siempre casa con varios. Antes el 409 se
+                veia como "codigo no reconocido" y la persona contaba a ciegas; la pregunta
+                llegaba despues, en la bandeja de ambiguos. Se pregunta AQUI, antes de contar.
+              -->
+              <div class="ic-prod ic-prod-warn ic-elegir">
+                <span class="ic-elegir-cab">{{ candidatosTotal() }} productos coinciden. Toca el que contaste:</span>
+                @for (c of candidatos(); track c.product_id) {
+                  <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn"
+                          (click)="elegirProducto(c)"><span class="p-button-label">{{ c.product_name || c.sku || 'Producto sin nombre' }}@if (c.sku) { &middot; {{ c.sku }} }</span></button>
+                }
+                @if (candidatosTotal() > candidatos().length) {
+                  <span class="ic-elegir-mas">Si no esta aqui, escribe una palabra mas (la marca o el tamano).</span>
+                }
+              </div>
             } @else if (notFound()) {
               @if (!offline.online()) {
                 <div class="ic-prod ic-prod-warn"><i class="pi pi-cloud" aria-hidden="true"></i> Sin conexión — se registra y se identifica al subir.</div>
@@ -401,7 +523,7 @@ interface FeedEntry {
                 enterkeyhint="send"
                 [(ngModel)]="code"
                 (keydown.enter)="onCodeEnter()"
-                placeholder="Escanea, teclea o usa la cámara"
+                placeholder="Escanea, o teclea código, SKU o nombre"
                 class="ic-input ic-input-code"
               />
               @if (scanSupported()) {
@@ -458,18 +580,48 @@ interface FeedEntry {
                 (onKeyDown)="onQtyKey($event)"
                 placeholder="0"
               ></p-inputnumber>
+              <!--
+                ⭐⭐ [ICR.M46] EL SELECTOR SALE SIEMPRE, no solo cuando el catalogo declara dos.
+                Edgar, contando: «las unidades de medida siguen sin permitirlas cambiar; deberia
+                ser un selector». Medido en el folio del 1-dic: de 136 productos, **113 (83%)
+                declaran UNA sola unidad**, asi que en 8 de cada 10 escaneos no habia selector y
+                quien tenia una tarima de cajas enfrente tenia que abrirlas o multiplicar de
+                cabeza.
+                La opcion «Otra unidad...» pide cuantas piezas trae, porque el factor NO se puede
+                inventar: medido, el del ERP coincide con el del catalogo en 4.1% de los casos.
+                Lo declara quien tiene la caja en la mano y queda registrado con esa procedencia.
+              -->
               @if (resolved()) {
-                @if (opcionesDeUnidad().length > 1) {
+                @if (opcionesDeUnidad().length > 1 || unidad()) {
                   <p-select
                     inputId="ic-unidad"
                     [options]="opcionesDeUnidad()"
                     [(ngModel)]="unidad"
+                    (onChange)="alCambiarUnidad()"
                     optionLabel="etiqueta"
                     optionValue="unit"
                     class="ic-unidad"
                     ariaLabel="Unidad en la que estás contando"
                   ></p-select>
-                } @else if (unidad()) {
+                }
+                @if (unidadOtra()) {
+                  <!--
+                    ⛔⛔ [ICR.M55] AQUI YA NO SE PIDE EL FACTOR. Edgar, 2026-12-01: «si es caja
+                    se declara en caja, si es pieza se declara pieza, por eso el selector de
+                    unidad de medida». El selector existe para declarar la UNIDAD; convertir
+                    cajas a piezas es trabajo del catalogo, no de quien esta parado frente al
+                    anaquel con la caja en la mano. Se captura «10 CJA» y asi se guarda; la
+                    equivalencia la pone despues el supervisor, y hasta entonces el folio no
+                    se puede reconciliar (bloqueo sin_equivalencia).
+                  -->
+                  <div class="ic-otra-unidad">
+                    <input pInputText class="ic-input ic-otra-nombre" [(ngModel)]="otraUnidad"
+                           placeholder="CAJA" autocapitalize="characters" autocorrect="off"
+                           spellcheck="false" aria-label="Nombre de la unidad, por ejemplo CAJA" />
+                    <span class="ic-otra-ayuda">Cuenta en {{ otraUnidad() || 'esa unidad' }} y teclea cuántas hay. No necesitas saber cuántas piezas trae.</span>
+                  </div>
+                }
+                @if (false) {
                   <!--
                     ⛔ Medido el 2026-11-28 en Yurecuaro: 1,420 de 2,016 articulos (70.5 %)
                     declaran UNA sola unidad, asi que esto es lo que ve la persona en 7 de cada
@@ -479,6 +631,10 @@ interface FeedEntry {
                     nombre en el anexo 3.2f: preguntarle a quien tiene la caja en la mano.
                   -->
                   <span class="ic-unidad-chip" [attr.aria-label]="'Se cuenta en ' + unidad()">{{ unidad() }}</span>
+                  @if (sinEquivalencia()) {
+                    <!-- [ICR.M55] Se DICE, no se esconde: la captura vale y la conversion falta. -->
+                    <span class="ic-unidad-chip ic-unidad-falta">falta equivalencia</span>
+                  }
                 } @else {
                   <span class="ic-unidad-chip ic-unidad-falta" aria-label="Este producto no tiene unidad declarada en el catálogo">
                     <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> sin unidad
@@ -486,8 +642,22 @@ interface FeedEntry {
                 }
               }
             </div>
+            <!--
+              ⛔⛔ [ICR.M33] SIN CONEXION este letrero MENTIA, y mentia en el 100% de los
+              escaneos. El catalogo que se descarga para trabajar sin red no guarda las
+              unidades, asi que al caerse la señal unidad() queda vacia SIEMPRE y la pantalla
+              afirmaba «este producto no tiene unidad en el catalogo» de los 61 productos --
+              cuando casi todos si la tienen. Un aviso que suena 61 veces deja de significar
+              algo, y encima acusa al catalogo de un hueco que es de la cache.
+              Lo que no se pudo medir se DECLARA (regla 11): sin red decimos que no podemos
+              confirmarla, no que no existe.
+            -->
             @if (resolved() && !unidad()) {
-              <p class="ic-unidad-aviso">Este producto no tiene unidad en el catálogo. Cuenta como venga y avisa al supervisor.</p>
+              @if (!offline.online()) {
+                <p class="ic-unidad-aviso">Sin conexión: no puedo confirmar la unidad de este producto. Cuenta como venga; al volver la señal se verifica.</p>
+              } @else {
+                <p class="ic-unidad-aviso">Este producto no tiene unidad en el catálogo. Cuenta como venga y avisa al supervisor.</p>
+              }
             }
 
             <!--
@@ -528,16 +698,36 @@ interface FeedEntry {
             <div class="ic-feed">
               <h3>Últimos conteos</h3>
               @for (e of feed(); track e.ts) {
-                <div class="ic-feed-row">
+                <div class="ic-feed-row" [class.ic-feed-borrada]="e.borrada">
                   <div class="ic-feed-main">
                     <span class="ic-feed-name">{{ e.name || e.sku || '—' }}</span>
                     @if (e.sku) { <span class="ic-feed-sku">{{ e.sku }}</span> }
                   </div>
                   <span class="ic-feed-qty">{{ e.qty }}</span>
+                  @if (e.editada && !e.borrada) {
+                    <!-- [ICR.M50] Un solo renglon por producto: el vigente, con la hora en que se corrigio. -->
+                    <span class="ic-feed-editada">corregido {{ hora(e.ts) }}</span>
+                  }
                   <p-tag
                     [value]="slotLabel(e.slot)"
                     [severity]="e.slot === 'count_2' ? 'success' : (e.slot === 'count_3' ? 'warn' : 'info')"
                   ></p-tag>
+                  <!--
+                    [ICR.M37] Corregir y borrar lo recien contado. Hasta hoy el feed era un
+                    recibo que no se podia deshacer: una cantidad mal tecleada se quedaba en
+                    el inventario y la unica salida era volver a escanear de memoria.
+                  -->
+                  @if (!e.borrada) {
+                    <button pButton [text]="true" size="small" severity="secondary" class="ic-feed-accion"
+                            [attr.aria-label]="'Corregir ' + (e.name || e.sku || 'este conteo')"
+                            (click)="corregirDelFeed(e)"><span class="p-button-label">Corregir</span></button>
+                    <button pButton [text]="true" size="small" severity="danger" class="ic-feed-accion"
+                            [disabled]="borrando() === e.ts.toISOString()"
+                            [attr.aria-label]="'Borrar el conteo de ' + (e.name || e.sku || 'este producto')"
+                            (click)="borrarDelFeed(e)"><span class="p-button-label">Borrar</span></button>
+                  } @else {
+                    <span class="ic-feed-borrada-txt">borrada</span>
+                  }
                 </div>
               }
             </div>
@@ -599,7 +789,21 @@ interface FeedEntry {
       confusión: se ve JUSTO mientras tecleás o no sirve.
       Fondo opaco y no translúcido: si no, el contenido se lee por debajo al desplazar.
     */
-    .ic-barra { position: sticky; top: 0; z-index: 5; margin-bottom: .75rem; padding: .4rem .45rem .5rem; border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--action, #f05a28) 10%, var(--surface-page, #FAFAF9)); }
+    /*
+      ⛔⛔ [ICR.M35] ESTA BARRA ERA CASI BLANCA EN MODO OSCURO, y es la barra que lleva el
+      nombre del producto, el campo de cantidad y el boton Registrar -- o sea, el trabajo.
+
+      La causa no era el color: era un TOKEN FANTASMA. Pedia --surface-page, que NO EXISTE en
+      tokens.css (medido: 1 solo uso en todo el repo, y cero definiciones), asi que siempre
+      ganaba el respaldo #FAFAF9. Mezclado con el naranja daba #f9eae4 en los DOS temas, y
+      encima iba texto --text-main, que en oscuro vale #FAFAFA.
+      Medido: texto a 1.12:1 y el atenuado a 2.19:1, contra un piso de 4.5. Invisible.
+
+      Va --card-bg, que si existe y vale #18181B en oscuro: 16.97:1 en los dos modos.
+      ⭐ La leccion no es el token que elegi: es que un respaldo CLARO sobre un token que no
+      existe rompe el modo oscuro EN SILENCIO -- el CSS es valido y nada se queja.
+    */
+    .ic-barra { position: sticky; top: 0; z-index: 5; margin-bottom: .75rem; padding: .4rem .45rem .5rem; border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--action, #f05a28) 10%, var(--card-bg, #fff)); }
     /*
       ⛔ Una barra pegada TAPA lo que el navegador desplaza debajo de ella, y el desplazamiento
       lo hace solo al enfocar un campo con el teclado abierto. Medido el 2026-11-28: sin esto,
@@ -668,7 +872,22 @@ interface FeedEntry {
     */
     .ic-aviso-list b { font-family: inherit; font-variant-numeric: normal; }
     .ic-aviso-donde { font-weight: 700; }
+    /*
+      [ICR.M33] Los dos botones del aviso, a 44px. Medido antes: «Entendido» y «Reintentar»
+      daban 72x27 contra el piso tactil de 44, y «Reintentar» es justo el que se aprieta de
+      pie y con prisa cuando la cola se traba. El de sumar es el que recupera piezas: no
+      puede ser el mas chico de la pantalla.
+    */
     .ic-aviso-ok { align-self: flex-end; }
+    /*
+      ⛔ Sin ::ng-deep: pButton es una directiva sobre un button NATIVO de esta plantilla, asi
+      que el atributo de alcance del componente ya cae sobre el y basta la clase. La compuerta
+      «cascada» frena el ::ng-deep nuevo y tenia razon: lo habia puesto de reflejo.
+      font-variant-numeric se hereda al rotulo, que es lo unico que necesitaba la cifra.
+      ⛔ Y sin acentos graves aca adentro: parten el bloque de estilos (TS1005).
+    */
+    .ic-aviso-ok, .ic-aviso-sumar { min-height: 44px; }
+    .ic-aviso-sumar { display: block; margin-top: .4rem; font-variant-numeric: tabular-nums; }
     /*
       Lo irreversible, apartado y con area tactil de 44px (Fitts en puntero grueso).
       ⛔ SIN ::ng-deep, a proposito. La clase va en el <button> de ESTA plantilla, asi que el
@@ -689,7 +908,19 @@ interface FeedEntry {
     @media (prefers-reduced-motion: reduce) { .ic-avance-fill { transition: none; } }
 
     /* Banner de red (offline-first): conteos a salvo en la cola; cero pérdida. */
-    .ic-net { display: flex; align-items: center; gap: .4rem; padding: .5rem .8rem; margin-bottom: 1rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
+    .ic-net { display: flex; align-items: center; gap: .4rem; padding: .5rem .8rem; margin-bottom: 1rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); flex-wrap: wrap; }
+    /* [ICR.M40] Reintentar la descarga: 44px, se aprieta de pie. */
+    .ic-cat-reintentar { min-height: 44px; flex: none; margin-left: auto; }
+    /*
+      [ICR.M41] «Tu trabajo esta guardado». En verde cuando todo subio y en ambar cuando
+      falta: el color NUNCA va solo, los dos llevan icono y la frase lo dice en palabras.
+      Usa los tokens -soft- porque son texto, no relleno.
+    */
+    .ic-guardado { display: flex; align-items: center; gap: .4rem; padding: .45rem .8rem; margin-bottom: .6rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--ok-soft-bg, #dcfce7); color: var(--ok-soft-fg, #166534); }
+    .ic-guardado-falta { background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
+    .ic-guardado { flex-wrap: wrap; }
+    .ic-guardado-ver { min-height: 44px; flex: none; }
+    .ic-guardado .ic-discarded-list { flex-basis: 100%; }
     .ic-net-off { background: var(--bad-soft-bg, #fee2e2); color: var(--bad-soft-fg, #991b1b); }
     .ic-net i { font-size: 1rem; }
     /* [ICR.M5] El número de la cola, en mono tabular: se lee de reojo y no baila al cambiar. */
@@ -757,8 +988,17 @@ interface FeedEntry {
     .ic-scan-mask { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 0 1rem; pointer-events: none; }
     .ic-scan-frame { width: min(80%, 360px); aspect-ratio: 5 / 3; border: 3px solid rgba(255,255,255,.92); border-radius: var(--r-md, 12px); box-shadow: 0 0 0 9999px rgba(0,0,0,.45); }
     .ic-scan-hint { margin: 0; color: #fff; font-weight: 600; font-size: .95rem; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
-    :host ::ng-deep .ic-scan-cancel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); min-height: 50px; min-width: 170px; background: rgba(255,255,255,.95); color: var(--text-main, #09090B); border: none; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
-    :host ::ng-deep .ic-scan-cancel:hover { background: #fff; color: var(--text-main, #09090B); }
+    /*
+      ⛔⛔ [ICR.M35] EN MODO OSCURO ESTE BOTON ERA INVISIBLE: blanco sobre blanco, 1.07:1
+      contra el piso de 4.5. El fondo del boton es blanco FIJO, pero el texto usaba
+      --text-main, que en oscuro vale #FAFAFA. La persona abre la camara para escanear y
+      queda atrapada en una pantalla completa sin ver como salir -- y la camara se abre
+      justamente cuando el codigo esta roto, o sea en el peor momento.
+      El overlay es negro SIEMPRE (es video a pantalla completa), asi que sus colores no
+      siguen al tema: van fijos. Medido: 17.77:1 en los dos modos.
+    */
+    :host ::ng-deep .ic-scan-cancel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); min-height: 50px; min-width: 170px; background: rgba(255,255,255,.95); color: #09090B; border: none; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+    :host ::ng-deep .ic-scan-cancel:hover { background: #fff; color: #09090B; }
 
     /* Producto reconocido — feedback semántico tokenizado (dark-safe). */
     .ic-prod { display: flex; align-items: center; gap: .6rem; padding: .7rem .85rem; border-radius: var(--r-md, 12px); margin-top: .5rem; }
@@ -791,8 +1031,29 @@ interface FeedEntry {
 
     /* Feed de últimos conteos */
     .ic-feed h3 { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted, #52525B); margin: 0 0 .5rem; }
-    .ic-feed-row { display: flex; align-items: center; gap: .75rem; padding: .6rem .25rem; border-bottom: 1px solid var(--border-color, #E4E4E7); }
+    .ic-feed-row { display: flex; align-items: center; gap: .75rem; padding: .6rem .25rem; border-bottom: 1px solid var(--border-color, #E4E4E7); flex-wrap: wrap; }
+    /*
+      [ICR.M37] Corregir y Borrar, a 44px de alto porque se aprietan de pie. La fila borrada
+      NO se esconde: se atenua y se rotula. Si desapareciera, la persona no tendria forma de
+      saber si borro el renglon que queria.
+    */
+    .ic-feed-accion { min-height: 44px; flex: none; }
+    /*
+      ⛔ [ICR.M43] Va --text-muted y NO --text-faint: medido, el faint da 2.56:1 en claro,
+      bajo el piso de 4.5. Y atenuar esto de mas es contraproducente -- el renglon tachado es
+      LA PRUEBA de que se borro el que se queria. Si no se puede leer, la accion destructiva
+      deja de tener testigo, que es lo unico que la hacia segura. El tachado ya comunica el
+      estado; el color no tiene que hacerlo ademas.
+    */
+    .ic-feed-borrada .ic-feed-name, .ic-feed-borrada .ic-feed-qty { text-decoration: line-through; color: var(--text-muted, #52525B); }
+    .ic-feed-borrada-txt { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-style: italic; }
     .ic-feed-row:last-child { border-bottom: none; }
+    /* [ICR.M50] La marca de corregido es terciaria: no compite con la cantidad. */
+    .ic-feed-editada { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-variant-numeric: tabular-nums; flex: none; }
+    /* [ICR.M49] La lista de candidatos ocupa el ancho y cada boton llega a 44px (Fitts, touch). */
+    .ic-elegir { flex-direction: column; align-items: stretch; gap: .35rem; }
+    .ic-elegir-cab { font-size: .8rem; font-weight: 600; }
+    .ic-elegir-mas { font-size: .75rem; opacity: .85; }
     .ic-feed-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .ic-feed-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-main, #09090B); }
     .ic-feed-sku { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-family: var(--font-mono, monospace); }
@@ -850,18 +1111,75 @@ export class ComercialInventoryCountComponent {
    */
   unidad = signal<string | null>(null);
 
+  /**
+   * `[ICR.M46]` Lo que de verdad viaja: si la persona eligió «otra unidad», va el nombre que
+   * escribió y el factor que declaró; si no, la del catálogo y sin factor (manda el catálogo).
+   */
+  unidadEnviada(): string | null {
+    if (!this.unidadOtra()) return this.unidad();
+    const u = this.otraUnidad().trim().toUpperCase();
+    return u || null;
+  }
+
+  /**
+   * ⛔⛔ `[ICR.M55]` **Ya no viaja un factor declarado por quien cuenta.** Devuelve siempre
+   * `null`, y el servidor resuelve: si conoce la equivalencia la aplica, y si no, guarda el
+   * número en la unidad declarada y marca el renglón.
+   *
+   * Se deja el método —y no se borra la llamada— para que el contrato de la captura no
+   * cambie de forma: `unit_factor` sigue existiendo y lo usa la cola offline que ya está en
+   * los teléfonos. Lo que cambia es quién lo llena.
+   */
+  factorEnviado(): number | null {
+    return null;
+  }
+
+  /**
+   * `[ICR.M55]` ¿La unidad elegida se cuenta sin saber a cuánto equivale? Es lo que la
+   * pantalla dice en el momento, en vez de que aparezca al final como un folio trabado.
+   */
+  sinEquivalencia(): boolean {
+    if (this.unidadOtra()) return true;
+    const u = this.unidad();
+    if (!u) return false;
+    const op = (this.resolved()?.units_available ?? []).find((o) => o.unit === u);
+    return !!op && op.factor === null;
+  }
+
+  /** `[ICR.M46]` El valor reservado de la opción «otra unidad». No puede chocar con una real. */
+  static readonly OTRA = '__otra__';
+
+  /** `[ICR.M55]` El nombre de la unidad que declara quien cuenta. La equivalencia NO: ésa es
+   *  del catálogo, y si falta se marca el renglón. */
+  readonly otraUnidad = signal<string>('');
+  readonly unidadOtra = computed(() => this.unidad() === ComercialInventoryCountComponent.OTRA);
+
+  /** `[ICR.M46]` Al salir de «otra unidad» se limpia, para no mandar un factor viejo. */
+  alCambiarUnidad() {
+    if (!this.unidadOtra()) this.otraUnidad.set('');
+  }
+
   readonly opcionesDeUnidad = computed<OpcionDeUnidad[]>(() => {
     const us = this.resolved()?.units_available ?? [];
     const nativa = us.find((u) => u.es_nativa)?.unit ?? null;
-    return us.map((u) => ({
+    const base = us.map((u) => ({
       unit: u.unit,
       // La nativa se nombra sola; las demás dicen a cuánto equivalen, que es lo que
       // permite elegir sin tener que acordarse del factor.
       etiqueta:
-        u.es_nativa || !nativa || u.factor === 1
+        u.es_nativa || !nativa
           ? u.unit
-          : `${u.unit} · 1 = ${u.factor} ${nativa}`,
+          // ⛔ `[ICR.M55]` `factor === null` NO es 1: es «no se sabe», y se dice en la
+          //    etiqueta. Antes se publicaba 1 y la opción se veía igual de confiable que
+          //    las demás — de ahí salían 10 cajas guardadas como 10 piezas.
+          : u.factor === null
+            ? `${u.unit} · equivalencia sin declarar`
+            : u.factor === 1
+              ? u.unit
+              : `${u.unit} · 1 = ${u.factor} ${nativa}`,
     }));
+    // ⭐ Siempre al final: es la salida para el 83 % de productos que declaran una sola unidad.
+    return [...base, { unit: ComercialInventoryCountComponent.OTRA, etiqueta: 'Otra unidad…' }];
   });
   /**
    * ⛔⛔ `[ICR.M6]` **La cuenta que se muestra antes de aceptar, cuando se cuenta en cajas.**
@@ -928,6 +1246,119 @@ export class ComercialInventoryCountComponent {
   readonly avisos = this.offline.avisosDeCaptura;
   limpiarAvisos() { this.offline.limpiarAvisos(); }
 
+  /** `[ICR.M33]` Cuál aviso está sumando ahora (para no permitir dos toques). */
+  readonly sumando = signal<string | null>(null);
+
+  /** `[ICR.M37]` Qué renglón del feed se está borrando (para no permitir dos toques). */
+  readonly borrando = signal<string | null>(null);
+
+  /**
+   * ⭐⭐ `[ICR.M37]` **Borrar una captura equivocada.** Edgar, contando el 2026-12-01: *«dar la
+   * opción de borrar o editar un producto que ya se contó»*.
+   *
+   * Hasta hoy el feed «Últimos conteos» era un recibo que no se podía deshacer: si alguien
+   * tecleaba 300 en vez de 30, o escaneaba el producto de al lado, eso se quedaba en el
+   * inventario. La única salida era volver a escanear ese producto de memoria.
+   *
+   * ⭐ No hace falta un endpoint nuevo: el servidor ya acepta **cantidad 0**, y en la misma
+   * identidad `(rack, persona)` una captura **reemplaza** a la anterior. Borrar es capturar 0.
+   * Y como queda registrada, el borrado **deja rastro en la bitácora** en vez de evaporarse —
+   * que es lo que se quiere de una corrección en un inventario.
+   *
+   * El renglón NO desaparece de la lista: se marca «borrada». Si desapareciera, la persona no
+   * tendría forma de saber si borró el que quería.
+   */
+  async borrarDelFeed(e: FeedEntry) {
+    const clave = e.ts.toISOString();
+    if (e.borrada || this.borrando()) return;
+    this.borrando.set(clave);
+    try {
+      await this.offline.queueScan({
+        scan_uuid: this.offline.newScanUuid(),
+        count_id: e.count_id,
+        product_id: e.product_id,
+        barcode: e.product_id ? null : e.barcode,
+        quantity: 0,
+        unit: e.unit,
+        aisle_id: e.aisle_id,
+        capture_pass: e.capture_pass,
+      });
+      this.feed.update((f) => f.map((x) => (x.ts === e.ts ? { ...x, qty: 0, borrada: true } : x)));
+      const res = await this.offline.flush();
+      if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
+      this.toast.add({ severity: 'success', summary: 'Borrado', detail: e.name || e.sku || undefined });
+    } catch {
+      this.toast.add({ severity: 'warn', summary: 'No se pudo borrar', detail: 'Queda en la cola y se reintenta.' });
+    } finally {
+      this.borrando.set(null);
+    }
+  }
+
+  /**
+   * `[ICR.M37]` **Corregir** = volver a dejar el producto en el campo, listo para teclear la
+   * cantidad buena. No se inventa un camino nuevo: re-capturar en el mismo rack ya reemplaza,
+   * que es exactamente lo que significa corregir. Lo que faltaba era no tener que acordarse
+   * del código.
+   */
+  corregirDelFeed(e: FeedEntry) {
+    this.code.set(e.barcode || e.sku || '');
+    this.toast.add({
+      severity: 'info',
+      summary: 'Vuelve a contarlo',
+      detail: 'Escribe la cantidad correcta: reemplaza a la anterior.',
+    });
+    void this.onCodeEnter();
+  }
+
+  /**
+   * ⭐⭐ `[ICR.M33]` **Recupera las piezas que la re-captura pisó, en un toque.**
+   *
+   * Un producto que vive en DOS repisas del mismo anaquel se escanea dos veces, y como la
+   * identidad de una captura es `(rack, persona)`, la segunda **reemplaza** a la primera: se
+   * cuentan 12 en una repisa, 8 en la otra, y el renglón queda en 8. Medido en el folio del
+   * 2026-12-02: le pasa a **3 de 61 productos** (SKU 70185 en TD04, 83178 en TD01, 89401 en
+   * TE04).
+   *
+   * ⛔ El servidor no puede decidirlo solo, y por eso no lo decide: *«encontré más»* y *«me
+   * equivoqué»* son indistinguibles desde el dato. Lo que sí se puede es **no dejar el daño
+   * consumado**: el aviso ya decía «reemplazó tu captura de 12», y ahora ofrece la suma con la
+   * cuenta hecha. Un toque, y sólo aparece en el caso ambiguo.
+   *
+   * Se reenvía como una captura más —mismo rack, misma vuelta, `scan_uuid` nuevo— así que
+   * vuelve a caer en la misma identidad y **reemplaza con el total**. No se duplica.
+   */
+  async sumarAviso(v: AvisoDeCaptura) {
+    if (v.previous_own_qty === null || this.sumando()) return;
+    this.sumando.set(v.scan_uuid);
+    try {
+      await this.offline.queueScan({
+        scan_uuid: this.offline.newScanUuid(),
+        count_id: v.count_id,
+        product_id: v.product_id,
+        barcode: v.product_id ? null : v.barcode,
+        quantity: v.previous_own_qty + v.cantidad,
+        unit: v.unit,
+        aisle_id: v.aisle_id,
+        capture_pass: v.capture_pass,
+      });
+      // El aviso ya se atendió: se quita para que no se pueda sumar dos veces.
+      this.offline.quitarAviso(v.scan_uuid);
+      const res = await this.offline.flush();
+      if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
+      this.toast.add({
+        severity: 'success',
+        summary: `Quedó en ${v.previous_own_qty + v.cantidad}`,
+        detail: v.product_name || v.sku || undefined,
+      });
+    } catch {
+      this.toast.add({ severity: 'warn', summary: 'No se pudo sumar', detail: 'Queda en la cola y se reintenta.' });
+    } finally {
+      this.sumando.set(null);
+    }
+  }
+
   /**
    * `[ICR.M22]` Volver al almacén. Sólo existe antes de iniciar la jornada: una vez contando,
    * la salida es «Terminar». El `countFocusGuard` no se dispara acá porque `focus.start()` aún
@@ -962,8 +1393,50 @@ export class ComercialInventoryCountComponent {
    */
   readonly catalogoLocal = signal<number | null>(null);
 
+  /**
+   * `[ICR.M41]` Lo guardado en ESTE equipo para el folio elegido. `null` = todavía no se
+   * midió; nunca se dibuja un cero inventado.
+   */
+  readonly resumen = signal<{
+    total: number;
+    pendientes: number;
+    /** `[ICR.M51]` Las que esperan que una PERSONA elija el producto. No suben solas. */
+    esperando: number;
+    subidas: number;
+  } | null>(null);
+
+  /**
+   * `[ICR.M43]` Los pendientes, uno por uno. Sale del CRUCE 1 del protocolo de auditoría:
+   * una cifra publicada que no se puede recorrer deja a la persona sabiendo que algo falta y
+   * sin saber qué — y con eso no puede decidir si espera la señal o va a buscarla.
+   */
+  readonly pendientesVisibles = signal<{ scan_uuid: string; quantity: number; barcode: string | null; product_id: string | null }[]>([]);
+
+  verPendientes() {
+    if (this.pendientesVisibles().length) { this.pendientesVisibles.set([]); return; }
+    const id = this.selectedFolioId();
+    if (!id) return;
+    this.offline.pendingFor(id)
+      .then((ps) => this.pendientesVisibles.set(ps.map((p) => ({
+        scan_uuid: p.scan_uuid, quantity: p.quantity, barcode: p.barcode ?? null, product_id: p.product_id ?? null,
+      }))))
+      .catch(() => { /* best-effort: la cifra ya esta, la lista es el desglose */ });
+  }
+
+  private refrescarResumen() {
+    const id = this.selectedFolioId();
+    if (!id) { this.resumen.set(null); return; }
+    this.offline.resumenDelFolio(id)
+      .then((r) => this.resumen.set(r))
+      .catch(() => this.resumen.set(null)); // no se pudo medir → no se afirma nada
+  }
+
   resolving = signal(false);
   notFound = signal(false);
+  /** `[ICR.M49]` Los productos que casaron con lo tecleado, cuando fue mas de uno. */
+  readonly candidatos = signal<CandidatoDeBusqueda[]>([]);
+  /** Cuantos casaron EN TOTAL (el servidor manda los 12 mejores): dice si falta escribir mas. */
+  readonly candidatosTotal = signal(0);
 
   pct = computed(() => {
     const p = this.progress();
@@ -1248,6 +1721,7 @@ export class ComercialInventoryCountComponent {
     if (this.offline.pending() > 0 && this.offline.online()) {
       const res = await this.offline.flush();
       if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
       if (res.discarded) this.refreshDiscarded();
       if (res.ambiguous) this.refreshAmbiguos();
     }
@@ -1300,6 +1774,7 @@ export class ComercialInventoryCountComponent {
       .then(() => { this.refreshAmbiguos(); return this.offline.flush(); })
       .then((res) => {
         if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
         this.refreshAmbiguos();
         if (res.discarded) this.refreshDiscarded();
       })
@@ -1421,20 +1896,39 @@ export class ComercialInventoryCountComponent {
     const id = this.selectedFolioId();
     if (!id) { this.catalogoLocal.set(null); return; }
     this.offline.catalogCountFor(id)
-      .then((n) => this.catalogoLocal.set(n))
+      .then((n) => { this.catalogoLocal.set(n); this.refrescarResumen(); })
       .catch(() => this.catalogoLocal.set(null)); // no se pudo medir → no se dibuja un cero
   }
 
   /** Pre-cachea el catálogo del folio (blind-safe) al iniciar la jornada con red,
    *  para que el primer escaneo offline de un SKU del folio se reconozca sin red. */
+  /**
+   * ⭐⭐ `[ICR.M40]` **La descarga del catálogo DICE en qué va, y no se puede colgar.**
+   *
+   * Edgar, contando el 2026-12-01: *«el sistema de carga offline falla, se queda cargando»*.
+   *
+   * Esto era `best-effort` mudo: sin tope de tiempo y sin estado. Si la petición se quedaba
+   * colgada —red de sucursal, túnel a medio caer— no había ni error ni fin: la persona se
+   * quedaba mirando «cargando» para siempre, sin saber si podía empezar a contar.
+   *
+   * Ahora: **25 segundos de tope**, un estado que se puede leer, y un reintento a mano. El
+   * tope no es decoración: sin él, una petición colgada no falla nunca y el `catch` que
+   * supuestamente lo cubría no corre jamás.
+   */
+  readonly catalogoEstado = signal<'sin_red' | 'bajando' | 'listo' | 'fallo'>('listo');
+
+  reintentarCatalogo() { this.prefetchCatalog(); }
+
   private prefetchCatalog() {
     const id = this.selectedFolioId();
     // ⛔ `[ICR.M5]` Sin red no hay descarga, y eso **se mide y se dice**: quien llega a la
     // sucursal con el teléfono ya sin señal no puede reconocer ni un código, y hasta hoy se
     // enteraba escaneando. No se fuerza la descarga —no hay cómo—: se declara.
-    if (!id || !this.offline.online()) { this.refreshCatalogoLocal(); return; }
+    if (!id) { this.refreshCatalogoLocal(); return; }
+    if (!this.offline.online()) { this.catalogoEstado.set('sin_red'); this.refreshCatalogoLocal(); return; }
+    this.catalogoEstado.set('bajando');
     this.svc.inventoryCounterCatalog(id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(timeout(25_000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (rows) => this.offline.cacheFolioCatalog(id, rows.map((r) => ({
           barcode: r.barcode ?? '',
@@ -1442,8 +1936,10 @@ export class ComercialInventoryCountComponent {
           sku: r.sku ?? null,
           product_name: r.product_name ?? null,
           location: r.location ?? null,
-        }))).then(() => this.refreshCatalogoLocal()).catch(() => this.refreshCatalogoLocal()),
-        error: () => this.refreshCatalogoLocal(), // best-effort; el lazy-cache cubre lo escaneado online
+        })))
+          .then(() => { this.catalogoEstado.set('listo'); this.refreshCatalogoLocal(); })
+          .catch(() => { this.catalogoEstado.set('fallo'); this.refreshCatalogoLocal(); }),
+        error: () => { this.catalogoEstado.set('fallo'); this.refreshCatalogoLocal(); },
       });
   }
 
@@ -1452,6 +1948,7 @@ export class ComercialInventoryCountComponent {
   retrySync() {
     this.offline.flush().then((res) => {
       if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
       if (res.discarded) this.refreshDiscarded();
       if (res.ambiguous) this.refreshAmbiguos();
     });
@@ -1473,6 +1970,7 @@ export class ComercialInventoryCountComponent {
       if (this.offline.online() && this.offline.pending() > 0) {
         this.offline.flush().then((res) => {
           if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
           if (res.discarded) this.refreshDiscarded();
           if (res.ambiguous) this.refreshAmbiguos();
         });
@@ -1504,11 +2002,15 @@ export class ComercialInventoryCountComponent {
   private resolveCode() {
     const barcode = this.code().trim();
     const id = this.selectedFolioId();
-    if (!barcode) { this.resolved.set(null); this.notFound.set(false); return; }
+    if (!barcode) { this.resolved.set(null); this.notFound.set(false); this.candidatos.set([]); return; }
     this.resolving.set(true);
     this.notFound.set(false);
     this.resolved.set(null);
-    this.svc.resolveInventoryProduct(barcode)
+    this.candidatos.set([]);
+    // `[ICR.M49]` El folio viaja: sin el, el servidor no puede buscar por NOMBRE (ese nivel
+    // solo mira los productos del folio) y la pantalla contesta "no reconocido" por algo que
+    // al capturar si resuelve.
+    this.svc.resolveInventoryProduct(barcode, { countId: id })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (p) => {
@@ -1521,7 +2023,17 @@ export class ComercialInventoryCountComponent {
             product_name: p.product_name ?? null, location: p.location ?? null,
           });
         },
-        error: async () => {
+        error: async (err: unknown) => {
+          // `[ICR.M49]` Varios productos casaron: se pregunta aqui mismo, no despues.
+          const cuerpo = (err as { error?: Record<string, unknown> })?.error ?? {};
+          const lista = Array.isArray(cuerpo['candidates']) ? (cuerpo['candidates'] as CandidatoDeBusqueda[]) : [];
+          if (cuerpo['code'] === 'CODIGO_AMBIGUO' && lista.length) {
+            this.candidatos.set(lista);
+            this.candidatosTotal.set(Number(cuerpo['total_candidatos']) || lista.length);
+            this.resolving.set(false);
+            this.devolverFocoAlCodigo();
+            return;
+          }
           if (id) {
             const c = await this.offline.resolveLocal(id, barcode);
             if (c) {
@@ -1535,6 +2047,51 @@ export class ComercialInventoryCountComponent {
           this.devolverFocoAlCodigo();
         },
       });
+  }
+
+  /**
+   * `[ICR.M49]` La persona dijo cual de los candidatos tiene en la mano. Se vuelve a pedir la
+   * ficha por `product_id` para traer la unidad y la ubicacion; si eso falla, se queda con lo
+   * que ya mando el 409, que alcanza para contar (`submit` manda `product_id`).
+   */
+  elegirProducto(c: CandidatoDeBusqueda) {
+    this.candidatos.set([]);
+    this.notFound.set(false);
+    const id = this.selectedFolioId();
+    const basico = { product_id: c.product_id, sku: c.sku, product_name: c.product_name } as ResolvedProduct;
+    if (!c.product_id) { this.resolved.set(basico); this.saltarACantidad(); return; }
+    this.resolving.set(true);
+    this.svc.resolveInventoryProduct(c.barcode ?? c.sku ?? '', { countId: id, productId: c.product_id })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (p) => {
+          this.resolved.set(p);
+          this.unidad.set(p?.unit_default ?? null);
+          this.resolving.set(false);
+          this.saltarACantidad();
+        },
+        error: () => {
+          this.resolved.set(basico);
+          this.resolving.set(false);
+          this.saltarACantidad();
+        },
+      });
+  }
+
+  /** El foco va a la cantidad: la persona ya dijo QUE es, lo que falta es CUANTO. */
+  private saltarACantidad() {
+    const el = this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null;
+    el?.focus();
+    el?.select();
+  }
+
+  /** `[ICR.M50]` La hora de una correccion, en el reloj de la persona (sin pipe: el AOT). */
+  hora(d: Date): string {
+    try {
+      return new Date(d).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return '';
+    }
   }
 
   onQtyKey(event: KeyboardEvent) {
@@ -1589,28 +2146,61 @@ export class ComercialInventoryCountComponent {
       scan_uuid: scanUuid, count_id: id,
       product_id: productId, barcode: productId ? null : barcode,
       // `[IC.F24]` Viaja con el escaneo: un conteo hecho sin red llega con su unidad.
-      quantity, unit: this.unidad(),
+      quantity, unit: this.unidadEnviada(), unit_factor: this.factorEnviado(),
       // `[ICR.M3]` Y con el rack donde está parada la persona, que no es donde el catálogo
       // dice que va el producto. Sin rack elegido va `null`: el montón «sin rack».
       aisle_id: this.rackElegido(),
       capture_pass: capturePass,
     });
+    /*
+      ⭐⭐ `[ICR.M50]` **Una corrección deja UN renglón, no dos.**
+
+      Edgar, 2026-12-01: *«cuando se corrija un producto únicamente dejar el registro de cuándo
+      se editó, porque tiende a confundir al usuario — y dejar el registro de que se editó»*.
+
+      El feed apilaba las dos capturas del mismo producto, y las dos se veían igual de
+      vigentes: «ESCOBON 8» arriba de «ESCOBON 9». Pero en el mismo anaquel la segunda
+      **reemplazó** a la primera (la identidad de una captura es `(anaquel, persona)`), así
+      que la de abajo ya no existe en el folio: el recibo decía dos cosas, una de ellas falsa.
+
+      ⛔ Colapsar **sólo cuando de verdad reemplaza**: mismo producto, mismo anaquel y misma
+      vuelta. En anaqueles distintos el servidor SUMA (el producto vive en los dos lados) y
+      ahí los dos renglones son ciertos — juntarlos escondería la mitad de lo contado.
+
+      ⭐ No se pierde nada: cada captura queda en la bitácora del servidor
+      (`inventory_count_scan_log`, una fila por escaneo). Lo que se quita es el renglón
+      caduco de la PANTALLA, y en su lugar queda dicho que hubo corrección y a qué hora.
+    */
+    const mismaCaptura = (x: FeedEntry) =>
+      x.aisle_id === this.rackElegido() &&
+      x.capture_pass === capturePass &&
+      (productId ? x.product_id === productId : !x.product_id && x.barcode === barcode);
     // 2) Feed optimista (el server confirma el slot real al sincronizar).
-    this.feed.update((f) => [
-      { sku: r?.sku ?? null, name: r?.product_name ?? barcode, qty: quantity, slot: `count_${capturePass}`, ts: new Date() },
-      ...f,
-    ].slice(0, 15));
+    this.feed.update((f) => {
+      const previo = f.find(mismaCaptura);
+      const renglon: FeedEntry = {
+        sku: r?.sku ?? null, name: r?.product_name ?? barcode, qty: quantity,
+        slot: `count_${capturePass}`, ts: new Date(),
+        count_id: id, product_id: productId, barcode: productId ? null : barcode,
+        unit: this.unidadEnviada(), unit_factor: this.factorEnviado(), aisle_id: this.rackElegido(), capture_pass: capturePass,
+        editada: !!previo,
+        antes: previo ? previo.qty : null,
+      };
+      return [renglon, ...f.filter((x) => !mismaCaptura(x))].slice(0, 15);
+    });
     // 3) Limpiar para el próximo escaneo — no esperamos a la red.
     this.code.set('');
     this.qty.set(null);
     this.resolved.set(null);
     this.unidad.set(null);
     this.notFound.set(false);
+    this.candidatos.set([]);
     this.submitting.set(false);
     this.focusCode();
     // 4) Sincronizar best-effort; refresca el avance si subió algo.
     this.offline.flush().then((res) => {
       if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
       if (res.discarded) this.refreshDiscarded();
       if (res.ambiguous) this.refreshAmbiguos();
     });

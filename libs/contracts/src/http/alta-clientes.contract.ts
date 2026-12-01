@@ -109,13 +109,30 @@ export interface HallazgoAlta {
 }
 
 /** Un cliente de Kepler que ya tiene ese RFC (o un nombre muy parecido, si el RFC es genérico). */
+/**
+ * `[ALC.6]` En qué se parece una ficha de Kepler a la que se está capturando. Varias señales
+ * pueden coincidir a la vez, y de eso sale la fuerza.
+ */
+export type SenalDuplicado = 'rfc' | 'telefono' | 'nombre' | 'codigo_postal';
+
 export interface PosibleDuplicado {
   clave: string;
   nombre: string;
   rfc: string | null;
   /** Sucursales de Kepler donde existe esa clave. */
   sucursales: string[];
-  por: 'rfc' | 'nombre';
+  /** La señal principal. Se conserva por compatibilidad: `senales` es lo que manda. */
+  por: 'rfc' | 'nombre' | 'telefono';
+  /** `[ALC.6]` Todo en lo que coincide, sin repetir. */
+  senales: SenalDuplicado[];
+  /**
+   * `alta` = pide confirmar antes de guardar · `media` = avisa · `baja` = sólo se muestra.
+   * ⛔ Un nombre parecido por sí solo es `baja`: el nombre comercial más repetido del padrón lo
+   * usan siete tienditas distintas.
+   */
+  fuerza: 'alta' | 'media' | 'baja';
+  /** Por qué aparece, en llano, para que la persona pueda decidir («mismo RFC · nombre muy parecido»). */
+  porque: string;
 }
 
 // ── Catálogos que pide la forma ─────────────────────────────────────────────────────────────
@@ -409,6 +426,129 @@ export interface EscrituraKeplerSolicitud {
   intentada_el: string | null;
   intentada_por_nombre: string | null;
   servidores: ResultadoServidorAlta[];
+}
+
+// ─────────────────── `[ALC.6.2]` Los duplicados que ya existen en Kepler ───────────────────
+
+/** Una clave de Kepler dentro de un grupo de posibles duplicados. */
+export interface ClaveDuplicada {
+  clave: string;
+  nombre: string;
+  codigo_postal: string | null;
+  /** Saldo abierto de cartera. ⛔ Con saldo, retirar la clave mueve dinero: no es un trámite. */
+  saldo: number | null;
+  /** `null` = todavía no se midió (el movimiento se pide aparte, porque cuesta ~1 s). */
+  ultima_venta: string | null;
+  documentos: number | null;
+  /** En cuántas de las 9 bases de Kepler existe la clave. Menos de 9 = propagación incompleta. */
+  bases: number;
+}
+
+/**
+ * `[ALC.6.2]` Un grupo de claves de Kepler que comparten un RFC propio válido.
+ *
+ * ⛔ El grupo se DERIVA del ODS en cada consulta; no hay copia del padrón. Lo único guardado es la
+ * decisión. El RFC que los agrupa **no sale en el contrato**: es un dato fiscal y no necesita
+ * viajar — el grupo se nombra por sus claves.
+ */
+export interface GrupoDuplicado {
+  claves: ClaveDuplicada[];
+  /** Las claves comparten también el nombre: duplicado casi seguro. */
+  mismo_nombre: boolean;
+  /** Mezcla una clave vieja (`C…`) con una nueva numérica: suele ser la migración, no un error. */
+  pareja_clave_vieja: boolean;
+  estado: 'pendiente' | 'revisado' | 'no_es_duplicado';
+  clave_conservar: string | null;
+  claves_retirar: string[];
+  nota: string | null;
+  decidido_por_nombre: string | null;
+  decidido_el: string | null;
+}
+
+export interface BandejaDuplicados {
+  grupos: GrupoDuplicado[];
+  /** Cuántos clientes hay en el maestro: el denominador de todo lo de arriba. */
+  clientes_en_kepler: number;
+  /** ⛔ `false` mientras la tabla de decisiones no esté en la base: se ve, no se puede decidir. */
+  migrada: boolean;
+  puede_decidir: boolean;
+}
+
+/** `PUT /commercial/customer-onboarding/duplicados` — la decisión sobre un grupo. */
+export interface DecidirDuplicadoBody {
+  /** Las claves del grupo; el servidor deriva de ellas a qué RFC pertenecen. */
+  claves: string[];
+  estado: 'pendiente' | 'revisado' | 'no_es_duplicado';
+  clave_conservar?: string | null;
+  nota?: string | null;
+}
+
+// ─────────────────── `[ALC.5]` El interruptor de la escritura, por zona ───────────────────
+
+/**
+ * `[ALC.5]` Una sucursal en el tablero de la escritura directa a Kepler.
+ *
+ * La verdad se guarda POR SUCURSAL (`commercial.kepler_push_switch`, tipo `cliente`): la zona es
+ * cómo se agrupa y cómo se aplica en lote, no una segunda copia del estado.
+ */
+export interface SucursalEscrituraAlta {
+  /** Clave de Kepler de la sucursal: `00`…`08`. */
+  sucursal: string;
+  nombre: string | null;
+  encendida: boolean;
+  /** `null` = sin tope diario. */
+  tope_dia: number | null;
+  nota: string | null;
+  actualizado_el: string | null;
+  actualizado_por: string | null;
+  /** El servidor de esa sucursal tiene conexión configurada en el secreto (sin conectarse). */
+  conexion_ok: boolean;
+  /**
+   * Por qué NO escribiría aunque la enciendas (`null` = nada falta). ⛔ Encendida en la Suite no
+   * basta: la fila lo DICE en vez de pintarse como si escribiera.
+   */
+  falta: string | null;
+  /** Altas escritas hoy desde esa sucursal (contra el tope). */
+  altas_hoy: number;
+  /** ¿Está en el alcance de quien consulta? Fuera del alcance se ve, no se cambia. */
+  editable: boolean;
+}
+
+/**
+ * `[ALC.5]` Una zona de clientes con sus sucursales. ⛔ El catálogo sale del ODS
+ * (`kepler_ods.kduk` en el concentrador), no de una tabla propia.
+ */
+export interface ZonaEscrituraAlta {
+  /** El código de zona de Kepler: `10000` La Piedad · `20000` Morelia · `30000` Zamora; `SIN_ZONA` para lo que no la tiene (CEDIS). */
+  zona: string;
+  nombre: string;
+  sucursales: SucursalEscrituraAlta[];
+}
+
+/** `GET /commercial/customer-onboarding/kepler-escritura` — quién escribe hoy en Kepler. */
+export interface TableroEscrituraAlta {
+  zonas: ZonaEscrituraAlta[];
+  /** El renglón del interruptor existe en esta base; `false` = no se puede cambiar nada aquí. */
+  migrada: boolean;
+  /** El concentrador `SC`: sin su conexión no se escribe en NINGUNA sucursal. */
+  concentrador: ServidorEscrituraKepler;
+  /** ¿Quien consulta tiene la llave `COMMERCIAL_ALTA_CLIENTES_KEPLER`? */
+  puede_editar: boolean;
+}
+
+/**
+ * `PUT /commercial/customer-onboarding/kepler-escritura` — enciende o apaga una sucursal, varias,
+ * una zona entera o varias zonas. Zonas y sucursales se suman; al menos una de las dos.
+ */
+export interface FijarEscrituraAltaBody {
+  /** Códigos de zona de Kepler (`10000`, `20000`…): se expanden a sus sucursales. */
+  zonas?: string[];
+  /** Claves de sucursal (`00`…`08`). */
+  sucursales?: string[];
+  encendida: boolean;
+  /** `null` = sin tope. Si se omite, se conserva el que tenía cada sucursal. */
+  tope_dia?: number | null;
+  nota?: string | null;
 }
 
 /** `POST /commercial/customer-onboarding/constancia` — el PDF, en data URI. */

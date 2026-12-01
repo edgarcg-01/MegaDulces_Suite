@@ -721,11 +721,158 @@ ninguna en los cuatro archivos de este cambio (medido: 0 en cada uno). De esas 2
 | CB.62.4 | C2 | 🧪 **En código (§9.5):** C1 (`comisiones-kepler.escritor.ts`, 14 pruebas, 3 mutantes) + C2 (`comisiones-kepler.escritor.service.ts` encadena los tres escritores, `POST …/generar` con `FINANCE_BANK_GESTIONAR`, reclamo atómico y bitácora `finance.bank_commission_kepler_days`) + migración `20261126095249` con los diales apagados + candado de arranque con dos negativas + `GRANT` cerrado. **Falta para encender:** avisarle a Finanzas, aplicar el `GRANT` en 01–08, la bandera en el secreto, el renglón de la sucursal, la fecha de D3 en BBVA 4885 y **el canario** (un día real, revisado documento por documento) | Canario verde en una sucursal; prueba negativa de cada candado |
 | CB.62.5 | C3 | 🧪 **El botón ENCENDIDO (2026-11-26, §9.6).** Llama a `POST …/generar` con confirmación, se apaga en el primer clic y el resultado **se queda en pantalla, día por día**. Falta: la línea «esta descarga trae N comisiones → Comisiones» en Estados de cuenta, y verla en prod | `diseno` + `check:pantalla` ✅; validación visual en prod |
 | CB.62.6 | — | Póliza de ContPAQi: ya existe (`[CP.8.91]`, banco × mes); falta la firma de contabilidad de `comision_bancaria` → 5200650000 | Firma de contabilidad |
+| CB.62.7 | C2 | 🧪 **La conciliación no vuelve a adivinar lo que la Suite escribió** (§9.7). Pase 0 de `runMatchTreasury`: las identidades de `bank_commission_kepler_days` se fijan ANTES del greedy, ligadas por `client_uuid = 'banco:' \|\| line_key` (exacta, 1:1). Pieza pura `recon-identidad.ts` con 16 pruebas, una negativa por candado | Antes/después en seco sobre prod: 28 → 78 casados con su pago, 5 → 0 con un documento ajeno |
+| CB.62.8 | C2 | 🧪 **Cada renglón del gasto dice su terminal** (§9.8). `kdm6.c9` deja de copiarse siempre de `kdco`: `DatosSolicitudKepler.renglones[].descripcion` (opcional) escribe `COM CREDITO 5096838 17/11`. Firmado por Edgar el 2026-12-01 | Un gasto real en Kepler con sus renglones distinguibles uno de otro |
+| CB.62.9 | C3 | 🧪 **La pantalla dice de qué venta salió cada comisión** (§9.9): terminal y clase por cargo, la venta del día con su tasa, y si el cargo quedó casado con SU pago en el banco. `check:pantalla -- finanzas` 0 fallas nuevas | Validación visual en prod |
+| CB.62.10 | C2 | ✅ **El tope diario pasa de 5 a 20, APLICADO en prod el 2026-12-01** (`system_identifier 7688376744939610156`): los 8 renglones de 01–08 en 20, verificado con una lectura aparte. ⛔ Costó **dos** migraciones: la primera (`20261201103848`) se registró en el ledger (id 2207), imprimió `OK` en 0.1 s y **no movió ni una fila** — abría con `hasTable('commercial.kepler_push_switch')`, que no parte el esquema del nombre y da `false`. La buena es `20261201133631`, con `withSchema` y una guardia que **verifica el estado final y tira la transacción**. Entero en [GOTCHAS §101](../../GOTCHAS.md) | ✅ Los 8 renglones en 20 · ⬜ falta un día que antes se topaba, escrito |
+| CB.62.15 | C3 | 🧪 **El rediseño: la pantalla pregunta DÓNDE está atorada la comisión** (§9.10), aprobado por Edgar el 2026-12-01. Reemplaza el orden firmado el 2026-11-10: abría celebrando 32 cargos listos de 800 y dejaba los 492 atorados en tres acordeones que nacían cerrados (0 de 492 renglones visibles al entrar), con 222 de ellos que no son trabajo nuestro dibujados igual que los 270 que sí lo son. Ahora: titular = cuántos esperan por nosotros, reparto **a escala** de los cinco montones, y UNA lista filtrada por dueño. 35 pruebas, `check:pantalla` 0 fallas nuevas | Validación visual en prod |
+| CB.62.11–14 | — | 🔨 **El represamiento**, abierto por Edgar el 2026-12-01: [anexo](FASE_CB_ANEXO_REPRESAMIENTO_COMISIONES_2026-12-01.md). 492 de 800 cargos sin resolver; la Suite deja 0 gastos a medias y la captura manual 46 de 187. Cuatro decisiones (D1–D4) y cinco items. **Falta dueño y fecha de cierre** | Por item, en el anexo |
 
 Fuera de alcance por ahora: las cuotas fijas sin depósito (renta de terminal, cuota de afiliación de Santander y
 BanBajío): otra forma de gasto, a medir aparte.
 
 ---
+
+
+---
+
+### 9.7 `[CB.62.7]` 🧪 Lo que la Suite escribió no se vuelve a adivinar (2026-12-01)
+
+**El defecto, medido en prod el 2026-11-30 (sólo lectura).** Cuando la Suite escribe un pago `X-D-26` desde un
+cargo del banco, sabe exactamente cuál originó cuál y lo guarda en `finance.bank_commission_kepler_days`
+(`pagos[].cargo` → `pagos[].folio`). El motor de conciliación tiraba esa identidad y volvía a aparear por importe
+±tolerancia y fecha ±días. De **78 pagos de comisión** escritos:
+
+| | cargos |
+|---|---:|
+| casados con **su** renglón del banco | 28 |
+| casados con un documento **ajeno** (el renglón afirmaba ser un pago que no era) | 5 |
+| **sin casar** — pagados en Kepler y contados como pendientes | 45 |
+
+⛔ **No le faltaban candidatos.** El renglón correcto existía para los 78, y los dos universos tienen el mismo
+tamaño (1,488 renglones de comisión en noviembre, `bank_statement_lines` = `bank_movements`). Casaba por importe
+entre 1,488 comisiones parecidas y el empate es permanente: casó contra otra fecha (hasta 7 días), otro importe
+(hasta $0.81) y hasta una comisión contra el IVA de otra terminal. Es la trampa de
+`feedback_amount_match_needs_placebo_control`, en el lugar donde la identidad **ya estaba escrita**.
+
+**La liga entre los dos lados es exacta y no se adivina:** `bank_movements.client_uuid = 'banco:' || bank_statement_lines.line_key`,
+que es como `alimentarDelBanco` pasa la descarga al libro. Medida el 2026-11-30: 1:1, sin un solo `client_uuid`
+repetido, resuelve los 78 cargos y el 94.5 % de los renglones de noviembre.
+
+**Lo construido.** `recon-identidad.ts` (C1 puro, 16 pruebas con una negativa por candado) + un **pase 0** en
+`runMatchTreasury` que corre ANTES del greedy, así que ningún pase posterior puede llevarse un documento cuya
+pareja ya se conoce. `match_type: 'exact'` (el CHECK de la tabla admite `exact|inferred|manual`: no hace falta
+migración) y `matched_by: 'suite-escritura'`, para poder separar lo que se sabe de lo que se infiere.
+
+Los candados, cada uno con su prueba negativa: el documento vivo en Kepler tiene que valer lo que la bitácora dice
+que se escribió **al centavo** (si alguien lo editó, no se fija y se declara) · el cargo del banco también · dos
+pagos que reclaman el mismo cargo no fijan **ninguno** (y el orden de la lista no decide) · un folio repetido en el
+feed no elige al último. Lo que no se fija se publica agrupado por motivo en `diff.identidad`.
+
+**Antes/después, en seco contra prod** (`system_identifier 7688376744939610156`): **28 → 78** casados con su pago,
+**5 → 0** con un documento ajeno, **45 → 0** sin casar.
+
+⚠️ **Y lo que puede empeorar, declarado:** 48 renglones del banco están hoy casados contra un pago que el pase 0
+reclama. Al liberarlos, algunos volverán a casar con otra cosa y otros no, así que **el porcentaje de conciliación
+puede bajar** — estaba inflado con pareos falsos. Cuántos recasan es **NO MEDIDO**: lo dirá el `dry_run` del motor
+ya desplegado, que publica `ganados`/`perdidos`. Ese antes/después se corre **antes** de dejarlo escribir
+(`feedback_bancos_verdad_absoluta_cero_perdida`).
+
+### 9.8 `[CB.62.8]` 🧪 Cada renglón del gasto dice de qué terminal es (2026-12-01)
+
+**Firmado por Edgar el 2026-12-01.** Un gasto de cuatro comisiones se veía en Kepler como cuatro renglones
+idénticos —«COMISIONES BANCARIAS POR VENTA»— de distinto importe: para saber cuál era cuál había que volver al
+estado de cuenta. Medido en el ODS: los 39 renglones que la Suite llevaba escritos tenían los tres el mismo texto,
+porque el escritor lo copia de `kdco.c2`.
+
+La terminal y la clase **ya se conocían**: el armador las parsea del texto del banco para formar el bloque
+(`cargoDeTarjeta`), y se tiraban. Ahora `DatosSolicitudKepler.renglones[].descripcion` (opcional) viaja hasta
+`kdm6.c9` y el renglón dice `COM CREDITO 5096838 17/11`.
+
+- **30 caracteres, medidos:** `c9` nunca pasa de 30 en 32,120 renglones del ODS, y «COMISIONES BANCARIAS POR
+  VENTA» son exactamente 30. Que el campo sea libre también está medido: **924 de 5,225** gastos multirrenglón ya
+  llevan descripciones distintas entre sus renglones.
+- Si no cabe entero se suelta la **fecha**, nunca la terminal: una terminal a medias no identifica nada.
+- Sin terminal legible, el renglón conserva el texto de siempre: no se inventa uno.
+- El campo es **opcional**, así que el plan de los flujos que no lo piden (PGP) sale byte por byte igual que antes.
+- ⛔ La **cuenta** (`c8`) sigue saliendo siempre del catálogo del servidor: no es un rótulo, es a dónde va el dinero.
+- ⚠️ La revisión del sink exigía `c9 = el texto del concepto` y habría **rechazado todas las comisiones**: ahora
+  exige el texto PEDIDO cuando lo hay, y el del concepto cuando no. El gasto clona los renglones de su solicitud,
+  así que hereda el texto sin tocar su escritor.
+
+### 9.9 `[CB.62.9]` 🧪 La pantalla dice de qué venta salió cada comisión (2026-12-01)
+
+Las cinco preguntas (`diseno` §0b), contestadas antes de tocar la plantilla:
+
+1. **Qué ve al entrar** — se conserva lo firmado el 2026-11-10 (cuánto está listo y el único botón). El contexto se
+   agrega donde la persona ya mira, no en una sección nueva.
+2. **Qué NO ve** — la tasa **no** sube a cifra de cabecera. Medida en noviembre es **2.010 % en crédito y 1.689 % en
+   débito** en las 7 terminales, y sólo **4 bloques de 594** se salen (±0.02 pp), por **$1.45** en total: una cifra
+   que siempre dice lo mismo es ruido. Va en el detalle, y lo que informa es cuando se sale.
+3. **Accesibilidad** — terminal y clase en el detalle del día, no en la lista (la ensancharía sin decidir nada).
+4. **Ligada a otro proceso** — sí, a la conciliación: el detalle decía «pago 0000250» sin decir si ese pago quedó
+   casado con su cargo. Escribir en Kepler y que el banco lo reconozca son **dos cosas** (entre una y otra corre el
+   motor, por evento), y ahora la pantalla lo dice en vez de dejar suponer que escribir cierra el lazo.
+5. **Le toca a esta pantalla** — sí; el cuadre vive en otra pestaña, pero «este cargo ya está conciliado» es del renglón.
+
+⛔ `venta: null` cuando ningún cargo del día trae su depósito, y entonces la pantalla lo **dice**: no se dibuja un
+0 % ni una venta en cero (ADR-056). La tasa se mide contra la comisión **sin IVA** —es lo que cobra el banco— y el
+nombre de cada monto dice si lleva impuestos.
+
+Verificado contra prod (15–30 nov): 378 depósitos, $3,669,872.18 de venta, $69,556.04 de comisión → **1.895 %**
+global, entre la de débito y la de crédito como corresponde a la mezcla, con el IVA al 16.0 % exacto.
+`check:pantalla -- finanzas`: **0 fallas nuevas**. Falta verla en prod.
+
+### 9.10 `[CB.62.15]` 🔨 El rediseño: la pantalla deja de preguntar «¿cuánto puedo escribir?» (2026-12-01)
+
+**Aprobado por Edgar el 2026-12-01**, después de ver el artefacto con el antes y el después. ⛔ **Reemplaza el
+orden que él mismo firmó el 2026-11-10** (§9.4: «primero la respuesta —cuánto está listo y el único botón—»): ese
+orden era correcto cuando la pantalla **sólo leía**; auditada ya escribiendo, empuja a mirar al lado contrario.
+
+#### Lo que encontró la auditoría (nivel B+C, 2026-12-01)
+
+| # | Hallazgo | Medido |
+|---|---|---|
+| 1 | ⛔ **Abre celebrando el 4 % y esconde el 61 %.** Lo listo ocupaba el lugar primario con la cifra más grande; lo atorado vivía en tres acordeones que **nacían cerrados** (`abierta = signal(null)`) | 32 cargos listos de 800 · **0 de 492 renglones atorados visibles al entrar** |
+| 2 | ⭐⭐ **Los tres montones se dibujaban iguales y no lo son.** Tres cajones del mismo tamaño, sin forma de saber por dónde empezar | **222 de los 492 esperan a la SUCURSAL** (no es trabajo nuestro) contra **270 que sí lo son** |
+| 3 | **Conflación**: contestaba tres preguntas —cuánto puedo escribir, qué quedó fuera y por qué, qué pasó con lo último escrito— en una pantalla | la prueba de la frase necesitaba dos «y» |
+| 4 | **El mismo dato dos veces**: la franja de cifras y el encabezado de cada acordeón publicaban el mismo conteo | 218, 222 y 52, cada uno **dos veces** |
+| 5 | ⛔ **Dos contrastes por debajo de AA**, uno introducido ese mismo día | `--ok-fg` **3.30:1** (mío, «casado con su pago») y `--warn-fg` **2.15:1** (previo, el aviso de centavos) |
+
+El 5 no era propuesta sino defecto: se corrigió aparte, con su control (21.00 y 4.48), en `526bd7658`.
+
+#### La pantalla nueva
+
+La pregunta pasa a ser **«¿dónde está atorada la comisión de la terminal, y de quién depende?»**.
+
+1. **Primario** — cuántos cargos esperan **por nosotros** (la Suite + Finanzas + lo que hay que mirar). Lo que
+   espera a la sucursal y lo ya cerrado va en el renglón de abajo: existe, pero no es el titular.
+2. **El reparto a escala** — `app-metric-strip mode="composition"`: una barra con los cinco montones en su
+   tamaño real y su leyenda. ⛔ El color nunca va solo: cada segmento lleva su nombre escrito, y el `aria-label`
+   dice el reparto completo en una frase.
+3. **La acción** — el botón sigue siendo el único que escribe, pero en una banda tranquila con su importe y lo
+   que va a escribir; dejó de ser el titular.
+4. **UNA lista de trabajo** — una sola tabla filtrada por **dueño** (`app-segmented`), en lugar de cuatro tablas
+   con tres plegadas. Abre en el montón donde hay trabajo nuestro (`montonInicial`), nunca en uno vacío.
+5. **Sin conteos repetidos** — los conteos viven en la leyenda de la barra, en cargos. El filtro **no** los
+   repite: listaría días o cuentas, y dos números distintos con las mismas palabras al lado se leen como el
+   mismo número mal copiado.
+
+#### Lo que NO cambia
+
+El detalle del día al lado (`app-side-peek`) con su venta, su tasa, sus terminales y su conciliación (§9.9); la
+bandeja de resultados que **se queda** después de escribir; los candados del escritor (§9.5); el permiso.
+
+#### Lo medido y lo no medido
+
+- `check:pantalla -- bancos-comisiones`: **tipa, 0 errores semánticos, cumple las 10 reglas, 0 fallas nuevas.**
+- `check:estilos`, `check:motion`, `check:teclado`: sin deuda nueva.
+- Pruebas: **35** en `bancos-comisiones.spec.ts`, 14 de ellas del rediseño, con su control negativo (el reparto
+  no puede decir otra cosa que el resumen; un montón vacío nunca es el inicial; sin venta medida es `null`, y la
+  misma función con venta sí devuelve tasa).
+- `--text-faint`, el token del «sin medir» de la tabla: **5.28:1** en claro y **5.25:1** en oscuro, AA.
+- ⛔ **NO MEDIDO**: la pantalla viva. Alturas en px, el pliegue real, el recorrido con teclado, `forced-colors`
+  y 390 px de ancho se declaran sin medir hasta verla en prod.
 
 ## 10. `[CB.74–CB.77]` Auditoría de `/finanzas/bancos` y sus vistas (2026-11-17)
 

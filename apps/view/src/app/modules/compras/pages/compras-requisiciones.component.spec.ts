@@ -470,7 +470,7 @@ describe('[PQ.14] el apagado de Kepler es un estado de la bandeja, no una falla 
 
   it('los dos textos reales del apagado se etiquetan «Kepler apagado», en gris, no en rojo', () => {
     const c = montarCon([]).componentInstance;
-    for (const motivo of ['KEPLER_PUSH_URL sin configurar', 'La escritura a Kepler de la sucursal 00 está apagada (falta KEPLER_PUSH_URL_00)']) {
+    for (const motivo of ['KEPLER_PUSH_URL sin configurar', 'La escritura a Kepler de CEDIS está apagada (falta KEPLER_PUSH_URL_00)']) {
       const r = APROBADA({ kepler_error: motivo }) as never;
       expect(c.keplerApagado(r)).toBe(true);
       expect(c.keplerLabel(r)).toBe('Kepler apagado');

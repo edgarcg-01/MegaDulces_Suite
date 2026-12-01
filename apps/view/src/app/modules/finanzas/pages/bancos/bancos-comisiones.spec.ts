@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { CargoComision, DiaComision, PropuestaComisiones } from '../../bank.service';
-import { cifrasDeComisiones, notaDeAccion, polizaDelGasto, textoDeAjuste, vistaDeComisiones } from './bancos-comisiones';
+import {
+  filtrosDeComisiones, montonInicial, notaDeAccion, polizaDelGasto, repartoDeComisiones, segmentosDeComisiones,
+  tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
+} from './bancos-comisiones';
 
 /**
  * `[CB.62]` La vista «Comisiones»: cada sección cuenta lo mismo que el resumen de la API (si la lista y la cifra de
  * arriba no casan, la pantalla miente), lo más reciente primero, y lo que ya está completo en Kepler no sale.
  */
 const c = (id: string, tipo: 'comision' | 'iva', importe: number, o: Partial<CargoComision> = {}): CargoComision =>
-  ({ id, cuenta: '4885', concepto: `${tipo === 'iva' ? 'IVA TASA' : 'APLI TASA'} DE DES CREDITO/175096865`, fecha: '2026-11-03', importe, tipo, kepler_pago: null, kepler_sucursal: null, kepler_ajuste_centavos: null, kepler_gasto: null, ...o });
+  ({ id, cuenta: '4885', concepto: `${tipo === 'iva' ? 'IVA TASA' : 'APLI TASA'} DE DES CREDITO/175096865`, fecha: '2026-11-03', importe, tipo, kepler_pago: null, kepler_sucursal: null, kepler_ajuste_centavos: null, kepler_gasto: null, terminal: '5096865', clase: 'CREDITO', conciliado_con: null, conciliado_con_su_pago: null, ...o });
 const dia = (sucursal: string, dia_venta: string, estado: DiaComision['estado'], cargos: CargoComision[], o: Partial<DiaComision> = {}): DiaComision =>
-  ({ sucursal, dia_venta, acreedor: 'GB004', banco: 'BBVA', estado, motivos: [], total: cargos.reduce((s, x) => s + x.importe, 0), iva: 0, cargos, plan: null, ...o });
+  ({ sucursal, dia_venta, acreedor: 'GB004', banco: 'BBVA', estado, motivos: [], total: cargos.reduce((s, x) => s + x.importe, 0), iva: 0, venta: null, cargos, plan: null, ...o });
 
 const PROPUESTA: PropuestaComisiones = {
   medido: true, motivo: null, desde: '2026-10-27', hasta: '2026-11-10', descarga: { hasta: '2026-11-10', subida_en: '2026-11-10T15:43:45Z' },
@@ -82,14 +85,6 @@ describe('[CB.62] vistaDeComisiones', () => {
 });
 
 describe('[CB.62] cifras y póliza', () => {
-  it('la franja dice lo que NO se escribe y cada cifra abre su lista', () => {
-    const it = cifrasDeComisiones(PROPUESTA);
-    expect(it.map((x) => [x.label, x.value, x.drill ?? null])).toEqual([
-      ['Finanzas los dejó a medias', 2, 'medias'], ['Esperando a la sucursal', 6, 'espera'], ['Por revisar', 6, 'revisar'], ['Con su pago en Kepler', 5, null],
-    ]);
-    expect(it[2].tone).toBe('warn');
-  });
-
   it('la póliza del gasto se lee por cuenta, cargo o abono e importe', () => {
     expect(polizaDelGasto(PROPUESTA.dias[1])).toEqual([
       { cuenta: '201', lado: 'Abono', importe: 108.55 }, { cuenta: '122-001', lado: 'Cargo', importe: 14.97 }, { cuenta: '611-003', lado: 'Cargo', importe: 93.58 },
@@ -145,5 +140,161 @@ describe('[CB.62.4] la nota del botón Generar en Kepler', () => {
 
   it('sin datos todavía no invita a escribir', () => {
     expect(notaDeAccion(null, false)).toContain('No hay días listos');
+  });
+});
+
+/**
+ * `[CB.62.9]` El contexto que la pantalla no publicaba: de qué terminal salió cada comisión y contra cuánta
+ * venta se cobró. La tasa medida en noviembre es 2.010 % en crédito y 1.689 % en débito.
+ */
+describe('[CB.62.9] textoDeTerminal', () => {
+  const c = (terminal: string | null, clase: string | null) => ({ terminal, clase });
+
+  it('dice la terminal y la clase en el idioma de la persona, no en el del banco', () => {
+    expect(textoDeTerminal(c('5096838', 'CREDITO'))).toBe('terminal 5096838 · crédito');
+    expect(textoDeTerminal(c('5096865', 'DEBITO'))).toBe('terminal 5096865 · débito');
+    expect(textoDeTerminal(c('5096852', 'INTER'))).toBe('terminal 5096852 · internacional');
+    expect(textoDeTerminal(c('5096809', 'AMEX_NAL'))).toBe('terminal 5096809 · AMEX nacional');
+    expect(textoDeTerminal(c('08991964C', 'BTE'))).toBe('terminal 08991964C · Banorte');
+  });
+
+  it('sin terminal devuelve null: el cargo huérfano no tiene bloque y no se le inventa uno', () => {
+    expect(textoDeTerminal(c(null, 'CREDITO'))).toBeNull();
+    expect(textoDeTerminal(c('', null))).toBeNull();
+  });
+
+  it('una clase que no conoce la dice tal cual en vez de callarla', () => {
+    expect(textoDeTerminal(c('5096838', 'NUEVA_CLASE'))).toBe('terminal 5096838 · nueva_clase');
+  });
+});
+
+describe('[CB.62.9] tasaDelDia', () => {
+  it('mide la comisión SIN IVA contra la venta: la tasa de contrato de crédito', () => {
+    // $100,000 de venta, $2,010 de comisión y su IVA: 2.010 %, la tasa medida en noviembre.
+    const t = tasaDelDia({ venta: 100000, total: 2331.60, iva: 321.60 });
+    expect(t).toBeCloseTo(0.0201, 6);
+  });
+
+  it('la de débito', () => {
+    expect(tasaDelDia({ venta: 100000, total: 1959.24, iva: 270.24 })).toBeCloseTo(0.01689, 6);
+  });
+
+  it('⛔ sin venta medida devuelve null, NO cero: un 0 % diría que el banco no cobró', () => {
+    expect(tasaDelDia({ venta: null, total: 100, iva: 13.79 })).toBeNull();
+  });
+
+  it('⛔ una venta en cero tampoco se divide: devuelve null', () => {
+    expect(tasaDelDia({ venta: 0, total: 100, iva: 13.79 })).toBeNull();
+  });
+});
+
+/**
+ * `[CB.62.15]` **El rediseño.** La pantalla ya no pregunta «¿cuánto puedo escribir?» sino «¿dónde está
+ * atorada la comisión, y de quién depende?». Lo que se prueba acá es exactamente lo que la auditoría del
+ * 2026-12-01 encontró mal: que el reparto cuadre con el resumen (si no, la barra miente sobre el tamaño de
+ * cada montón), que lo que espera a la sucursal NO se cuente como trabajo nuestro, que la pantalla abra en
+ * un montón con filas, y que una fila sin venta medida no se rellene con un cero.
+ */
+describe('[CB.62.15] repartoDeComisiones', () => {
+  it('reparte el universo igual que el resumen de la API: la barra no puede decir otra cosa que las cifras', () => {
+    const x = repartoDeComisiones(PROPUESTA);
+    expect([x.suite, x.finanzas, x.sucursal, x.revisar, x.cerrados]).toEqual([4, 2, 6, 6, 5]);
+    expect(x.clasificados).toBe(23);
+    expect(x.cargos).toBe(23);
+    expect(x.sin_clasificar).toBe(0);
+  });
+
+  it('⭐ el titular NO cuenta lo que espera a la sucursal: ése no es trabajo nuestro', () => {
+    // El hallazgo de la auditoría: 222 de los 492 atorados esperaban a la sucursal y se dibujaban igual.
+    const x = repartoDeComisiones(PROPUESTA);
+    expect(x.nuestros).toBe(4 + 2 + 6);
+    expect(x.nuestros).not.toBe(x.clasificados - x.cerrados);
+  });
+
+  it('⛔ lo que el resumen no reparte se DECLARA sin clasificar, no se reparte entre los montones', () => {
+    const p = { ...PROPUESTA, resumen: { ...PROPUESTA.resumen, cargos: 30 } };
+    const x = repartoDeComisiones(p);
+    expect(x.sin_clasificar).toBe(7);
+    expect(x.clasificados).toBe(23);
+    expect(segmentosDeComisiones(x).map((s) => s.label)).toContain('Sin clasificar');
+  });
+
+  it('y si la suma pasa al universo declarado, no se inventa un montón negativo', () => {
+    const p = { ...PROPUESTA, resumen: { ...PROPUESTA.resumen, cargos: 10 } };
+    expect(repartoDeComisiones(p).sin_clasificar).toBe(0);
+  });
+
+  it('cada segmento lleva su nombre escrito: el color nunca es el único portador (Q.6)', () => {
+    const s = segmentosDeComisiones(repartoDeComisiones(PROPUESTA));
+    expect(s.map((x) => x.label)).toEqual(['La Suite los escribe', 'Finanzas los termina', 'Esperan a la sucursal', 'Hay que mirarlos', 'Ya cerrados']);
+    expect(s.every((x) => !!x.tone)).toBe(true);
+    // Y lo que oye quien no la ve dice el reparto entero, no «imagen».
+    expect(textoDelReparto(repartoDeComisiones(PROPUESTA)))
+      .toBe('De 23 cargos: 4 los escribe la Suite, 2 los termina Finanzas, 6 esperan a la sucursal, 6 hay que mirarlos, 5 ya están cerrados.');
+  });
+});
+
+describe('[CB.62.15] la lista de trabajo', () => {
+  it('cada montón trae las MISMAS filas que su sección vieja: una tabla, cuatro universos', () => {
+    const v = vistaDeComisiones(PROPUESTA);
+    expect(trabajoDeComisiones(PROPUESTA, 'suite').map((f) => f.clave))
+      .toEqual(v.listos.map((d) => `d|${d.sucursal}|${d.dia_venta}|${d.acreedor}`));
+    expect(trabajoDeComisiones(PROPUESTA, 'finanzas').length).toBe(v.medias.length);
+    expect(trabajoDeComisiones(PROPUESTA, 'sucursal').length).toBe(v.espera.length);
+    expect(trabajoDeComisiones(PROPUESTA, 'revisar').map((f) => f.clave)).toEqual(v.revisar.map((f) => f.clave));
+  });
+
+  it('la fila de la Suite dice qué falta y se puede abrir; el total es el de sus cargos SIN pago', () => {
+    const f = trabajoDeComisiones(PROPUESTA, 'suite').find((x) => x.sucursal === '05')!;
+    expect(f.falta).toBe('escribirlo en Kepler');
+    expect(f.dia).not.toBeNull();
+    expect(f.cargos).toBe(2);
+    expect(f.total).toBeCloseTo(108.55, 2);
+  });
+
+  it('la que espera a la sucursal va por cuenta, sin día de venta, y lo dice', () => {
+    const f = trabajoDeComisiones(PROPUESTA, 'sucursal').find((x) => x.cuenta === '4176')!;
+    expect(f.sucursal).toBeNull();
+    expect(f.falta).toBe('2 depósitos sin capturar en Kepler');
+    expect(f.dia).toBeNull();
+  });
+
+  it('⛔ una fila sin venta medida NO trae cero: trae null, y la pantalla lo escribe', () => {
+    // Ninguna fila del juego de prueba tiene venta: todas deben venir en null, nunca en 0.
+    for (const m of ['suite', 'finanzas', 'sucursal', 'revisar'] as const) {
+      for (const f of trabajoDeComisiones(PROPUESTA, m)) {
+        expect(f.venta).toBeNull();
+        expect(f.tasa).toBeNull();
+      }
+    }
+    // Y con venta medida sí sale la tasa, para que el control no esté midiendo siempre lo mismo.
+    const con = { ...PROPUESTA, dias: PROPUESTA.dias.map((d) => (d.estado === 'lista' && d.sucursal === '05' ? { ...d, venta: 5000, iva: 14.97 } : d)) };
+    const f = trabajoDeComisiones(con, 'suite').find((x) => x.sucursal === '05')!;
+    expect(f.venta).toBe(5000);
+    expect(f.tasa).toBeCloseTo(93.58 / 5000, 6);
+  });
+});
+
+describe('[CB.62.15] montonInicial', () => {
+  it('abre donde está el trabajo que podemos cerrar nosotros', () => {
+    expect(montonInicial(PROPUESTA)).toBe('suite');
+  });
+
+  it('⛔ nunca abre en un montón vacío: sin nada listo baja a Finanzas, luego a lo que hay que mirar', () => {
+    const sinListos = { ...PROPUESTA, resumen: { ...PROPUESTA.resumen, listos: 0 } };
+    expect(montonInicial(sinListos)).toBe('finanzas');
+    const soloRevisar = { ...PROPUESTA, resumen: { ...PROPUESTA.resumen, listos: 0, gasto_capturado_sin_pago: 0 } };
+    expect(montonInicial(soloRevisar)).toBe('revisar');
+  });
+
+  it('la sucursal es lo ÚLTIMO: ahí no hay nada que hacer salvo esperar', () => {
+    const soloEspera = { ...PROPUESTA, resumen: { ...PROPUESTA.resumen, listos: 0, gasto_capturado_sin_pago: 0, por_revisar: 0 } };
+    expect(montonInicial(soloEspera)).toBe('sucursal');
+  });
+
+  it('los cuatro filtros existen siempre y cada vacío dice por qué está vacío', () => {
+    expect(filtrosDeComisiones().map((f) => f.value)).toEqual(['suite', 'finanzas', 'sucursal', 'revisar']);
+    const textos = (['suite', 'finanzas', 'sucursal', 'revisar'] as const).map(vacioDelMonton);
+    expect(new Set(textos).size).toBe(4);
   });
 });

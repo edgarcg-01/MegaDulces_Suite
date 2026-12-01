@@ -9,6 +9,7 @@ import { buildClaimIndex, claimFueraDeAlcance, claimVerdict, type ClaimRow } fro
 import { elegirEnLaSemana } from './recon-pase-semana';
 import { PASE_GRUPO_ACREEDOR, paseDelGrupo } from './recon-pase-grupo';
 import { huellaPareos, planEscritura, type PareoFila } from './recon-escritura';
+import { llaveDocumento, pareosPorIdentidad, type DocumentoDelMotor, type IdentidadConocida, type MovimientoDelMotor } from './recon-identidad';
 import { aplicarMotorDeCategoria } from './estado-de-cuenta/motor-de-categoria.aplicar';
 import { coberturaDeCategoria, grupoDeLaFila, leerFila, NOMBRE_DE_GRUPO, type FilaDeCobertura } from './estado-de-cuenta/cobertura-de-categoria';
 import { NOMBRE_DE_ORIGEN } from './estado-de-cuenta/origen-del-renglon';
@@ -37,6 +38,19 @@ const n = (v: any) => Number(v) || 0;
 interface FilaTraspaso {
   id: string | number; fecha: string; account_label: string | null; alias: string; concept: string | null;
   entra: string | number; sale: string | number;
+}
+
+/**
+ * `[CB.62.7]` El documento de Kepler **como lo tiene el pool del motor**: los cinco campos que la pieza pura
+ * `recon-identidad.ts` necesita, más la clave del banco, que es lo que va a `bank_recon_matches.kepler_cuenta`.
+ * Está acá y no allá porque esa pieza no debe saber qué columnas guarda esta tabla.
+ */
+type DocumentoDelPool = DocumentoDelMotor & { clave: string | null };
+
+/** `[CB.62.7]` Un pago que la Suite escribió y anotó: de qué cargo del banco salió, sin adivinar. */
+interface FilaConocida {
+  movimiento: string; sucursal: string | null; folio: string | null;
+  importe: string | number | null; dia_venta: string;
 }
 
 /**
@@ -2094,6 +2108,48 @@ export class FinanceBankService {
           kepler_doc_tipo: p.doc_tipo, kepler_doc_folio: p.folio,
           kepler_cuenta: p.clave, kepler_amount: p.importe, match_type: 'inferred', match_confidence: conf, matched_by: by });
       };
+      /**
+       * `[CB.62.7]` El pareo que NO se infirió: la Suite escribió ese documento desde ese cargo del banco y lo
+       * anotó. `match_type: 'exact'` porque eso es (el CHECK de la tabla admite `exact|inferred|manual`), y
+       * `matched_by` dice quién lo sabe, para poder separarlo de lo que el motor adivina.
+       */
+      const emitIdentidad = (movimiento: string, p: DocumentoDelPool): void => {
+        p.used = true; matchedSet.add(movimiento);
+        matches.push({ tenant_id: tenantId, bank_movement_id: movimiento, kepler_sucursal: p.sucursal ?? null,
+          kepler_doc_tipo: p.doc_tipo, kepler_doc_folio: p.folio, kepler_cuenta: p.clave,
+          kepler_amount: p.importe, match_type: 'exact', match_confidence: 1, matched_by: 'suite-escritura' });
+      };
+
+      // ── Pase 0 · IDENTIDAD: lo que la Suite escribió no se adivina ───────────────────────────────────────
+      // [CB.62.7] Cuando la Suite escribe un pago en Kepler desde un cargo del banco, sabe cuál es cuál y lo
+      // guarda. Corre ANTES que todo: el greedy no puede llevarse un documento cuya pareja ya se conoce.
+      // Medido en prod el 2026-11-30, antes de este pase: de 78 pagos de comisión escritos por la Suite, 28
+      // estaban casados con su renglón, 5 con un documento ajeno y 45 sin casar — pagados y contados como
+      // pendientes. La liga es exacta (`client_uuid = 'banco:' || line_key`), no por importe.
+      const conocidas = ((await trx.raw(
+        `SELECT bm.id AS movimiento, d.sucursal, btrim(pg->>'folio') AS folio,
+                l.amount_out AS importe, d.dia_venta::text AS dia_venta
+           FROM finance.bank_commission_kepler_days d
+           CROSS JOIN LATERAL jsonb_array_elements(d.pagos) AS pg
+           JOIN finance.bank_statement_lines l ON l.id = (pg->>'cargo')::uuid
+           JOIN finance.bank_movements bm ON bm.client_uuid = 'banco:' || l.line_key AND bm.deleted_at IS NULL
+           JOIN finance.bank_statements st ON st.id = bm.statement_id
+          WHERE d.tenant_id = ? AND d.estado = 'escrito' AND st.period = ?`,
+        [tenantId, period])).rows as FilaConocida[])
+        .map((r) => ({ movimiento: r.movimiento, sucursal: r.sucursal, doc_tipo: 'X-D-26',
+          folio: String(r.folio ?? '').trim(), importe: n(r.importe), dia_venta: r.dia_venta })) as IdentidadConocida[];
+      // Sólo hace falta saber que el movimiento sigue en la ventana: lo demás lo trae el pase.
+      const idsDeMovimiento = new Set<string>(bankMovs.map((m: { id: string }) => m.id));
+      const identidad = pareosPorIdentidad(
+        conocidas,
+        new Map<string, MovimientoDelMotor>(bankMovs.map((m) => [m.id, { id: m.id, amount: m.amount, dir: m.dir === 'in' ? 'in' : 'out' }])),
+        // ⛔ Se pasan los objetos VIVOS del pool, no copias: `emitIdentidad` les pone `used` y eso es lo que saca
+        // al documento del alcance del greedy. Con una copia, el pase 1 lo volvería a tomar.
+        kepAll as DocumentoDelPool[],
+      );
+      for (const par of identidad.fijar) {
+        if (idsDeMovimiento.has(par.movimiento)) emitIdentidad(par.movimiento, par.documento);
+      }
 
       // Pase 1: monto exacto (o ±$1) + fecha ±7d, greedy, por (cuenta,dirección).
       // [BFU.7.5] La elección vive en `recon-pase-semana.ts`: con un exacto LEJOS ya no se pierde el documento del
@@ -2311,6 +2367,13 @@ export class FinanceBankService {
           monto: Math.round(m.amount * 100) / 100, concepto: String(m.concept || '').slice(0, 60),
         })),
         perdidos_truncados: Math.max(0, perdidos.length - 50),
+        // [CB.62.7] Lo que NO se adivinó porque ya se sabía, y lo que se sabía y aun así no se pudo fijar
+        // (ADR-056: un hueco sin nombre es un hueco inventado). Los motivos van agrupados, no uno por uno.
+        identidad: {
+          conocidas: conocidas.length, fijados: identidad.fijar.length, no_fijados: identidad.no_fijadas.length,
+          motivos: Array.from(identidad.no_fijadas.reduce((m, x) => m.set(x.motivo, (m.get(x.motivo) ?? 0) + 1), new Map<string, number>()).entries())
+            .sort((a, b) => b[1] - a[1]).map(([motivo, n]) => ({ motivo, n })),
+        },
       };
       if (dryRun) {
         this.logger.log(`match-tesoreria ${period} [EN SECO]: ${diff.casados_antes} → ${diff.casados_despues} (+${diff.ganados} / −${diff.perdidos}); escribiría −${plan.borrar.length}/+${plan.insertar.length} pareos y ${plan.aMatched.length + plan.aUnmatched.length} estados; no se escribió nada`);

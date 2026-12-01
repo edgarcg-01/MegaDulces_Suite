@@ -23,16 +23,22 @@ import {
 } from '@megadulces/platform-core';
 import {
   CASILLAS_KEPLER,
+  warehouseName,
   type BandejaAlta,
   type CatalogosAlta,
   type CodigoPostalAlta,
   type CoincidenciaKepler,
   type ConstanciaSituacionFiscal,
+  type BandejaDuplicados,
+  type ClaveDuplicada,
   type CrearSolicitudRespuesta,
   type DecidirCreditoBody,
+  type DecidirDuplicadoBody,
   type DocumentoDeSolicitud,
   type EstadoSolicitudAlta,
   type FichaKeplerCliente,
+  type FijarEscrituraAltaBody,
+  type GrupoDuplicado,
   type FuenteLecturaAlta,
   type LecturaConstancia,
   type LeerDocumentosBody,
@@ -50,15 +56,22 @@ import {
   type SolicitudAltaBody,
   type SubirConstanciaBody,
   type SubirConstanciaRespuesta,
+  type SucursalEscrituraAlta,
+  type TableroEscrituraAlta,
   type UbicacionAlta,
   type UsoCfdiOpcion,
+  type ZonaEscrituraAlta,
 } from '@megadulces/contracts';
 import {
   bloquea, diferenciaDeCredito, estadoInicial, pideCredito, revisarSolicitud, type ContextoRevision, type FichaKeplerLeida,
 } from './alta-clientes.rules';
+import {
+  fuerzaDe, frena, ordenarDuplicados, porqueDe, rfcParaComparar, senalesDe, telefonoComparable,
+  type FichaCandidata, type FichaEnCaptura,
+} from './duplicados';
 import { estadoCorto, fichaDesdeConstancia, fichaVacia, recortesDe } from './ficha-kepler';
 import {
-  PISO_DE_SUCURSAL, ZONA_DE_SUCURSAL, armarClienteKepler, columnasDelPlan, formaPagoPorDefecto, planConClave,
+  PISO_DE_SUCURSAL, SERVIDORES_CLIENTE, ZONA_DE_SUCURSAL, armarClienteKepler, columnasDelPlan, formaPagoPorDefecto, planConClave,
   siguienteClave, telefonoKepler, textoKepler, usoCfdiPorDefecto, type ArmadoClienteKepler,
 } from './kepler-cliente.armador';
 import { KeplerClienteSinkAdapter } from './kepler-cliente-sink.adapter';
@@ -136,10 +149,29 @@ const ubicacionDe = (u: unknown): UbicacionAlta | null => {
   const p = Number(x['precision_m']);
   return { lat, lng, origen, precision_m: origen === 'gps' && Number.isFinite(p) && p >= 0 ? Math.round(p * 10) / 10 : null };
 };
+/**
+ * ⛔ Una sucursal se NOMBRA, jamás se numera (PM, 2026-10-22; Edgar otra vez el 2026-12-01:
+ * «siempre se debe mostrar por nombre»). Vale también para los mensajes del SERVIDOR: salen tal
+ * cual en la pantalla, y «07» no le dice a nadie que es Morelia Madero. `SC` no es una sucursal:
+ * es el concentrador, y así se llama.
+ */
+const nombreSuc = (codigo: string): string =>
+  codigo === 'SC' ? 'el concentrador' : warehouseName(codigo) || codigo;
+
+/** Varias sucursales, por su nombre y en el orden en que se pidieron. */
+const nombresSuc = (codigos: readonly string[]): string => codigos.map(nombreSuc).join(', ');
+
 const isoFecha = (v: string | Date | null): string | null =>
   v == null ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
 
-export interface ActorAlta { userId: string | null; roleName: string | null; puedeCredito: boolean; puedeKepler?: boolean }
+export interface ActorAlta {
+  userId: string | null;
+  roleName: string | null;
+  puedeCredito: boolean;
+  puedeKepler?: boolean;
+  /** `[ALC.6.2]` Captura altas: es quien puede decidir sobre un grupo de duplicados. */
+  puedeAlta?: boolean;
+}
 
 @Injectable()
 export class CustomerOnboardingService {
@@ -166,7 +198,7 @@ export class CustomerOnboardingService {
     if (!/^\d{2}$/.test(branch)) throw new BadRequestException('Sucursal inválida: es la clave de Kepler de dos dígitos (00…08).');
     const alcance = await this.sucursalesDelAlcance(query);
     if (alcance !== null && !alcance.includes(branch)) {
-      throw new ForbiddenException(`La sucursal ${branch} no está en tu alcance.`);
+      throw new ForbiddenException(`${nombreSuc(branch)} no está en tu alcance.`);
     }
   }
 
@@ -312,40 +344,96 @@ export class CustomerOnboardingService {
 
   // ───────────────────────────── duplicados y contexto ─────────────────────────────
 
-  /** Fichas de Kepler con el mismo RFC propio (en cualquier sucursal) o, con RFC genérico, nombre muy parecido en la sucursal. */
-  private async duplicados(trx: Knex | Knex.Transaction, rfcRaw: string, nombre: string, branch: string): Promise<PosibleDuplicado[]> {
-    const rfc = normalizarClaveFiscal(rfcRaw);
-    const r = validarRfc(rfc);
-    if (r.ok && !r.generico) {
-      const { rows } = await trx.raw(
-        `/* alc:duplicados-rfc */
-         SELECT btrim(d.c2) AS clave, max(btrim(d.c3)) AS nombre, max(upper(btrim(d.c10))) AS rfc,
+  /**
+   * `[ALC.6]` **Anti-duplicados: tres señales, no una.**
+   *
+   * Antes esto era un `if`: con RFC propio buscaba ese RFC exacto y se iba; sólo con el genérico
+   * miraba el nombre. Dos huecos medidos en el maestro (2,614 clientes, 2026-12-01):
+   *  - **El RFC se comparaba con `btrim`, que NO quita `\r`**: 21 fichas traen `XAXX010101000\r`
+   *    —el genérico con un retorno de carro— y se comportan como RFC propio. Con los demás mal
+   *    escritos son **41 claves** que podían hermanar a desconocidos. Ahora un RFC que no valida
+   *    no es identidad: se declara y se buscan las otras señales.
+   *  - **El teléfono no se miraba** y es la señal más limpia que hay (365 fichas lo traen; donde se
+   *    repite, casi siempre es el mismo cliente).
+   *
+   * Y lo que NO se hace: marcar por nombre a secas. 120 nombres se repiten en 278 claves y son
+   * negocios distintos —el nombre más repetido lo usan **siete** tienditas—; por eso el nombre solo es
+   * fuerza `baja` y, si tiene homónimos, el aviso lo dice.
+   *
+   * Las tres consultas van en una: el candidato puede entrar por cualquier señal, y la pantalla
+   * las recibe ordenadas por lo probable.
+   */
+  private async duplicados(
+    trx: Knex | Knex.Transaction, rfcRaw: string, nombre: string, branch: string,
+    telefonos: readonly (string | null | undefined)[] = [], codigoPostal: string | null = null,
+  ): Promise<PosibleDuplicado[]> {
+    const rfc = rfcParaComparar(normalizarClaveFiscal(rfcRaw));
+    const nom = normalizarNombre(nombre);
+    const tels = telefonos.map(telefonoComparable).filter((t): t is string => !!t);
+    // La palabra MÁS LARGA del nombre como filtro grueso en SQL (el parecido fino va en el motor de
+    // MCP.3.8). ⚠️ Antes era la primera de 4 letras, y en un padrón de tienditas eso es «ABARROTES»:
+    // medido contra prod, barre 796 claves; la palabra rara del mismo nombre barre 4.
+    const primera = nom ? [...nom.split(' ')].sort((a, b) => b.length - a.length)[0] ?? '' : '';
+    if (!rfc.comparable && !tels.length && !primera) return [];
+
+    const { rows } = await trx.raw(
+      `/* alc:duplicados */
+       WITH f AS (
+         SELECT btrim(d.c2) AS clave,
+                max(btrim(d.c3)) AS nombre,
+                max(upper(regexp_replace(coalesce(d.c10, ''), '[^A-Za-z0-9]', '', 'g'))) AS rfc,
+                max(btrim(coalesce(d.c27, ''))) AS codigo_postal,
+                array_agg(DISTINCT regexp_replace(coalesce(d.c7, ''), '[^0-9]', '', 'g')) AS tel1,
+                array_agg(DISTINCT regexp_replace(coalesce(d.c8, ''), '[^0-9]', '', 'g')) AS tel2,
+                array_agg(DISTINCT regexp_replace(coalesce(d.c9, ''), '[^0-9]', '', 'g')) AS tel3,
                 array_agg(DISTINCT d.sucursal ORDER BY d.sucursal) AS sucursales
            FROM kepler_ods.kdud d
-          WHERE upper(btrim(d.c10)) = ?
+          WHERE (?::text <> '' AND upper(regexp_replace(coalesce(d.c10, ''), '[^A-Za-z0-9]', '', 'g')) = ?::text)
+             OR (cardinality(?::text[]) > 0 AND (
+                   regexp_replace(coalesce(d.c7, ''), '[^0-9]', '', 'g') = ANY(?::text[])
+                OR regexp_replace(coalesce(d.c8, ''), '[^0-9]', '', 'g') = ANY(?::text[])
+                OR regexp_replace(coalesce(d.c9, ''), '[^0-9]', '', 'g') = ANY(?::text[])))
+             OR (?::text <> '' AND upper(d.c3) LIKE ?::text)
           GROUP BY btrim(d.c2)
-          ORDER BY 1
-          LIMIT 20`,
-        [rfc],
-      );
-      return rows.map((x: PosibleDuplicado) => ({ ...x, por: 'rfc' as const }));
-    }
-    const nom = normalizarNombre(nombre);
-    if (!nom || !/^\d{2}$/.test(branch)) return [];
-    // Primera palabra significativa como filtro grueso en SQL; el parecido fino, en el motor de MCP.3.8.
-    const primera = nom.split(' ').find((w) => w.length >= 4) ?? nom.split(' ')[0];
-    const { rows } = await trx.raw(
-      `/* alc:duplicados-nombre */
-       SELECT btrim(d.c2) AS clave, btrim(d.c3) AS nombre, upper(btrim(d.c10)) AS rfc
-         FROM kepler_ods.kdud d
-        WHERE d.sucursal = ? AND upper(d.c3) LIKE ?
-        LIMIT 400`,
-      [branch, `%${primera.toUpperCase()}%`],
+          LIMIT 2000
+       )
+       -- Los homónimos, en la MISMA pasada: cuántos candidatos comparten ese nombre exacto.
+       -- ⚠️ Esto era un subselect correlacionado contra todo el maestro y costaba 10.8 s con 400
+       -- candidatos (medido contra prod); como ventana sobre el CTE no cuesta nada.
+       SELECT f.*, count(*) OVER (PARTITION BY upper(f.nombre)) AS homonimos
+         FROM f ORDER BY f.clave`,
+      [
+        rfc.comparable ? rfc.rfc : '', rfc.comparable ? rfc.rfc : '',
+        tels, tels, tels, tels,
+        primera, primera ? `%${primera.toUpperCase()}%` : '',
+      ],
     );
-    return rows
-      .filter((x: { nombre: string }) => parecido(nom, normalizarNombre(x.nombre)) >= UMBRAL_PARECIDO)
-      .slice(0, 10)
-      .map((x: { clave: string; nombre: string; rfc: string | null }) => ({ ...x, rfc: x.rfc || null, sucursales: [branch], por: 'nombre' as const }));
+
+    const captura: FichaEnCaptura = { nombre, rfc: rfcRaw, telefonos, codigo_postal: codigoPostal };
+    const out: PosibleDuplicado[] = [];
+    for (const r of rows as Array<Record<string, unknown>>) {
+      const ficha: FichaCandidata = {
+        clave: String(r['clave']),
+        nombre: String(r['nombre'] ?? ''),
+        rfc: (r['rfc'] as string) || null,
+        telefonos: [...(r['tel1'] as string[] ?? []), ...(r['tel2'] as string[] ?? []), ...(r['tel3'] as string[] ?? [])],
+        codigo_postal: (r['codigo_postal'] as string) || null,
+        sucursales: (r['sucursales'] as string[]) ?? [branch],
+      };
+      const senales = senalesDe(captura, ficha);
+      if (!senales.length) continue;
+      out.push({
+        clave: ficha.clave,
+        nombre: ficha.nombre,
+        rfc: ficha.rfc,
+        sucursales: [...(ficha.sucursales ?? [])],
+        por: senales.includes('rfc') ? 'rfc' : senales.includes('telefono') ? 'telefono' : 'nombre',
+        senales,
+        fuerza: fuerzaDe(senales),
+        porque: porqueDe(senales, Number(r['homonimos'] ?? 0)),
+      });
+    }
+    return ordenarDuplicados(out).slice(0, 20);
   }
 
   private async contexto(trx: Knex | Knex.Transaction, b: SolicitudAltaBody): Promise<ContextoRevision> {
@@ -479,7 +567,8 @@ export class CustomerOnboardingService {
       ];
       return {
         lectura, constancia_key, aviso_guardado, armado, regimen_sugerido, regimenes_vigentes: vigentes.map((r) => r.clave), hallazgos,
-        duplicados: await this.duplicados(trx, c.rfc, c.nombre_fiscal, branch),
+        // La constancia del SAT no trae teléfono; el CP sí, y es la señal que acompaña al nombre.
+        duplicados: await this.duplicados(trx, c.rfc, c.nombre_fiscal, branch, [], armado.ficha.codigo_postal ?? null),
       };
     });
   }
@@ -673,7 +762,7 @@ export class CustomerOnboardingService {
         lectura: { ok: true, constancia, faltantes: propuestaIa?.faltantes ?? [], avisos: [] },
         armado, regimen_sugerido, regimenes_vigentes: unicos, hallazgos, lectura_id, que_se_leyo,
         uso_cfdi: propuestaIa?.uso_cfdi ?? null, forma_pago: propuestaIa?.forma_pago ?? null, comentario: propuestaIa?.comentario ?? null,
-        duplicados: await this.duplicados(trx, constancia.rfc, constancia.nombre_fiscal, branch),
+        duplicados: await this.duplicados(trx, constancia.rfc, constancia.nombre_fiscal, branch, [], armado.ficha.codigo_postal ?? null),
       };
     });
   }
@@ -722,7 +811,7 @@ export class CustomerOnboardingService {
       const { b, hallazgo } = await this.conEstadoDelCp(trx, b0);
       return {
         hallazgos: [...(hallazgo ? [hallazgo] : []), ...revisarSolicitud(b, await this.contexto(trx, b))],
-        duplicados: await this.duplicados(trx, b.rfc, b.nombre_fiscal, b.branch),
+        duplicados: await this.duplicados(trx, b.rfc, b.nombre_fiscal, b.branch, [b.ficha?.telefono_1, b.ficha?.telefono_2, b.ficha?.telefono_3], b.ficha?.codigo_postal ?? null),
         recortes: recortesDe(b.ficha),
       };
     });
@@ -763,15 +852,17 @@ export class CustomerOnboardingService {
       const est = await this.conEstadoDelCp(trx, b);
       b = est.b;
       const hallazgos = [...(est.hallazgo ? [est.hallazgo] : []), ...revisarSolicitud(b, await this.contexto(trx, b))];
-      const duplicados = await this.duplicados(trx, b.rfc, b.nombre_fiscal, b.branch);
+      const duplicados = await this.duplicados(trx, b.rfc, b.nombre_fiscal, b.branch, [b.ficha?.telefono_1, b.ficha?.telefono_2, b.ficha?.telefono_3], b.ficha?.codigo_postal ?? null);
       const revision: RevisionAlta = { hallazgos, duplicados, recortes: recortesDe(b.ficha) };
       if (bloquea(hallazgos)) {
         throw new BadRequestException({ message: 'La solicitud tiene datos que no se pueden guardar así.', revision });
       }
-      const porRfc = duplicados.filter((d) => d.por === 'rfc');
-      if (porRfc.length && !b.confirmar_duplicado) {
+      // `[ALC.6]` Frena lo probable (RFC repetido, o teléfono repetido): el motivo va en el
+      // mensaje, porque «ya existe» sin decir en qué se parece no deja decidir a nadie.
+      const probables = duplicados.filter((d) => frena([d]));
+      if (probables.length && !b.confirmar_duplicado) {
         throw new ConflictException({
-          message: `Ese RFC ya está en Kepler con la clave ${porRfc.map((d) => d.clave).join(', ')}. Si de verdad es otra ficha, confírmalo.`,
+          message: `Ya hay en Kepler ${probables.length === 1 ? 'un cliente que se parece' : `${probables.length} clientes que se parecen`}: ${probables.map((d) => `${d.clave} ${d.nombre} (${d.porque})`).join(' · ')}. Si de verdad es otra ficha, confírmalo.`,
           revision,
         });
       }
@@ -814,7 +905,7 @@ export class CustomerOnboardingService {
                 SET corrections = ?::jsonb, updated_at = now(), updated_by = ? WHERE id = ?`,
             [JSON.stringify(correcciones), me, lecturaDoc.id]);
         }
-        this.logger.log(`[ALC] solicitud ${rows[0].id} (${b.rfc}, sucursal ${b.branch}) creada por ${me}`);
+        this.logger.log(`[ALC] solicitud ${rows[0].id} (${b.rfc}, ${nombreSuc(b.branch)}) creada por ${me}`);
         return { solicitud: await this.leerUna(trx, rows[0].id), revision };
       } catch (e) {
         if ((e as { constraint?: string })?.constraint === 'ux_customer_onboarding_requests_reading') {
@@ -1043,7 +1134,7 @@ export class CustomerOnboardingService {
       );
       const kepler = k[0] as FichaKeplerLeida | undefined;
       if (!kepler) {
-        throw new NotFoundException(`Kepler (sucursal ${s.branch}) todavía no tiene la clave ${clave}. Si la acabas de capturar, espera a que llegue al ODS y vuelve a intentar.`);
+        throw new NotFoundException(`Kepler (${nombreSuc(s.branch)}) todavía no tiene la clave ${clave}. Si la acabas de capturar, espera a que llegue al ODS y vuelve a intentar.`);
       }
       if (!GENERICOS.has(s.rfc) && kepler.rfc !== s.rfc) {
         throw new ConflictException(`La clave ${clave} en Kepler tiene otro RFC (${kepler.rfc || 'vacío'}), no ${s.rfc}. Revisa la clave o corrige el RFC en Kepler.`);
@@ -1166,9 +1257,9 @@ export class CustomerOnboardingService {
     if (!actor.puedeKepler) return 'Escribir en Kepler pide la llave «Dar de alta clientes en Kepler».';
     if (bloquea(hallazgos)) return 'La ficha tiene datos que Kepler no recibiría así: corrígelos (abajo) antes de escribir.';
     const sw = await this.interruptorCliente(trx, s.branch);
-    if (!sw.encendida) return `La escritura directa está apagada para la sucursal ${s.branch}. Mientras, se captura en Kepler con estas casillas y se liga.`;
+    if (!sw.encendida) return `La escritura directa está apagada para ${nombreSuc(s.branch)}. Mientras, se captura en Kepler con estas casillas y se liga.`;
     const apagados = servidores.filter((x) => !x.configurado).map((x) => x.servidor);
-    if (apagados.length) return `Faltan las conexiones a Kepler de: ${apagados.join(', ')}. Sin las 10 no se escribe en ninguna.`;
+    if (apagados.length) return `Faltan las conexiones a Kepler de: ${nombresSuc(apagados)}. Sin las 10 no se escribe en ninguna.`;
     if (sw.tope_dia != null) {
       const { rows: [hoy] } = await trx.raw(
         `/* alc:tope */ SELECT count(*)::int AS n FROM commercial.customer_onboarding_requests
@@ -1177,7 +1268,7 @@ export class CustomerOnboardingService {
                 >= (date_trunc('day', now() AT TIME ZONE 'America/Mexico_City') AT TIME ZONE 'America/Mexico_City')`,
         [s.branch, s.id],
       );
-      if (hoy.n >= sw.tope_dia) return `Hoy ya se escribieron ${hoy.n} alta(s) desde la sucursal ${s.branch}; el tope del interruptor es ${sw.tope_dia} por día.`;
+      if (hoy.n >= sw.tope_dia) return `Hoy ya se escribieron ${hoy.n} alta(s) desde ${nombreSuc(s.branch)}; el tope del interruptor es ${sw.tope_dia} por día.`;
     }
     return null;
   }
@@ -1316,6 +1407,397 @@ export class CustomerOnboardingService {
       throw new ConflictException(`${entrega.servidores[0]?.motivo ?? `La clave ${clave.clave} ya existe en Kepler.`} Vuelve a intentar: se tomará la siguiente.`);
     }
     return solicitud;
+  }
+
+  // ──────────── `[ALC.6.2]` Los duplicados que YA existen en Kepler ────────────
+
+  /**
+   * `[ALC.6.2]` **La bandeja de duplicados: se derivan del ODS, no se copian.**
+   *
+   * Grupos de claves que comparten un RFC propio válido en el maestro (`kepler_ods.kdud` en el
+   * concentrador). Medido el 2026-12-01 sobre 2,614 clientes: **39 grupos, 81 claves**; en **22**
+   * las claves comparten también el nombre.
+   *
+   * ⛔⛔ **Esto NO fusiona ni da de baja a nadie**, y no es un descuido: en **9 grupos las dos
+   * claves siguen vendiendo** y **10 claves tienen saldo abierto**. Decisión de Edgar
+   * (2026-12-01): esos se reportan y no se tocan. Además la Suite no tiene camino para modificar
+   * `kdud` —el sink sólo inserta, y está apagado—, así que la baja la ejecuta una persona en
+   * Kepler y aquí queda el acuerdo.
+   *
+   * ⚠️ El movimiento de ventas NO viene aquí: cuesta ~1.1 s por grupo contra
+   * `v_kepler_sales_lines` (medido) y la lista abre en ~90 ms sin él. Se pide por grupo, y
+   * mientras no se pida, `ultima_venta` va en `null` — **no en cero**.
+   */
+  async duplicadosDeKepler(actor: ActorAlta): Promise<BandejaDuplicados> {
+    return this.tk.run(async (trx) => {
+      const { rows: [t] } = await trx.raw(`SELECT to_regclass('commercial.customer_duplicate_reviews') IS NOT NULL AS hay`);
+      const migrada = t?.hay === true;
+
+      const { rows } = await trx.raw(
+        `/* alc:duplicados-existentes */
+         WITH maestro AS (
+           SELECT btrim(d.c2) AS clave, btrim(d.c3) AS nombre,
+                  upper(regexp_replace(coalesce(d.c10, ''), '[^A-Za-z0-9]', '', 'g')) AS rfc,
+                  upper(regexp_replace(btrim(d.c3), '[^A-Za-z0-9]', '', 'g')) AS nombre_norm,
+                  nullif(btrim(coalesce(d.c27, '')), '') AS codigo_postal
+             FROM kepler_ods.kdud d
+            WHERE d.sucursal = '00'
+         ), propios AS (
+           -- ⛔ Sólo RFC que IDENTIFICAN: el genérico (y el genérico mal escrito) no es de nadie.
+           SELECT * FROM maestro
+            WHERE rfc <> '' AND length(rfc) IN (12, 13) AND rfc NOT LIKE 'XAXX%' AND rfc NOT LIKE 'XEXX%'
+         ), grupos AS (
+           SELECT rfc, count(DISTINCT nombre_norm) = 1 AS mismo_nombre
+             FROM propios GROUP BY rfc HAVING count(DISTINCT clave) > 1
+         ), bases AS (
+           SELECT btrim(c2) AS clave, count(DISTINCT sucursal)::int AS n
+             FROM kepler_ods.kdud WHERE btrim(c2) IN (SELECT clave FROM propios p JOIN grupos g ON g.rfc = p.rfc)
+            GROUP BY 1
+         )
+         SELECT p.rfc, g.mismo_nombre, p.clave, p.nombre, p.codigo_postal,
+                coalesce(b.n, 0) AS bases,
+                (SELECT round(sum(r.saldo_documento)::numeric, 2) FROM analytics.customer_receivables_current r
+                  WHERE r.cliente_code = p.clave AND coalesce(r.saldo_documento, 0) <> 0) AS saldo
+           FROM propios p
+           JOIN grupos g ON g.rfc = p.rfc
+           LEFT JOIN bases b ON b.clave = p.clave
+          ORDER BY g.mismo_nombre DESC, p.rfc, p.clave`,
+      );
+
+      const decisiones = new Map<string, Record<string, unknown>>();
+      if (migrada) {
+        const { rows: ds } = await trx.raw(
+          `/* alc:duplicados-decisiones */
+           SELECT r.rfc_norm, r.estado, r.clave_conservar, r.claves_retirar, r.nota, r.decidido_el,
+                  u.nombre AS decidido_por_nombre
+             FROM commercial.customer_duplicate_reviews r
+             LEFT JOIN public.users u ON u.id = r.decidido_por
+            WHERE r.tenant_id = public.current_tenant_id()`,
+        );
+        for (const d of ds) decisiones.set(String(d.rfc_norm), d);
+      }
+
+      const { rows: [tot] } = await trx.raw(
+        `/* alc:clientes-total */ SELECT count(*)::int AS n FROM kepler_ods.kdud WHERE sucursal = '00'`);
+
+      const porRfc = new Map<string, GrupoDuplicado>();
+      for (const r of rows as Array<Record<string, unknown>>) {
+        const rfc = String(r['rfc']);
+        const g = porRfc.get(rfc) ?? {
+          claves: [], mismo_nombre: r['mismo_nombre'] === true, pareja_clave_vieja: false,
+          estado: 'pendiente' as const, clave_conservar: null, claves_retirar: [], nota: null,
+          decidido_por_nombre: null, decidido_el: null,
+        };
+        g.claves.push({
+          clave: String(r['clave']),
+          nombre: String(r['nombre'] ?? ''),
+          codigo_postal: (r['codigo_postal'] as string) ?? null,
+          saldo: r['saldo'] == null ? null : Number(r['saldo']),
+          ultima_venta: null, documentos: null, // se miden aparte: ver `movimientoDeGrupo`
+          bases: Number(r['bases'] ?? 0),
+        });
+        porRfc.set(rfc, g);
+      }
+
+      const grupos: GrupoDuplicado[] = [];
+      for (const [rfc, g] of porRfc) {
+        g.pareja_clave_vieja = g.claves.some((c) => /^[A-Za-z]/.test(c.clave)) && g.claves.some((c) => /^\d/.test(c.clave));
+        const d = decisiones.get(rfc);
+        if (d) {
+          g.estado = d['estado'] as GrupoDuplicado['estado'];
+          g.clave_conservar = (d['clave_conservar'] as string) ?? null;
+          g.claves_retirar = (d['claves_retirar'] as string[]) ?? [];
+          g.nota = (d['nota'] as string) ?? null;
+          g.decidido_por_nombre = (d['decidido_por_nombre'] as string) ?? null;
+          g.decidido_el = d['decidido_el'] ? new Date(d['decidido_el'] as string).toISOString() : null;
+        }
+        grupos.push(g);
+      }
+      // Lo que falta decidir primero, y dentro de eso lo más probable.
+      const peso = (g: GrupoDuplicado) => (g.estado === 'pendiente' ? 0 : 1) * 10 + (g.mismo_nombre ? 0 : 1);
+      grupos.sort((a, b) => peso(a) - peso(b) || a.claves[0].clave.localeCompare(b.claves[0].clave));
+
+      return {
+        grupos,
+        clientes_en_kepler: Number(tot?.n ?? 0),
+        migrada,
+        puede_decidir: actor.puedeAlta === true,
+      };
+    });
+  }
+
+  /**
+   * `[ALC.6.2]` El movimiento de las claves de UN grupo. Aparte de la bandeja a propósito: cuesta
+   * ~1.1 s contra `v_kepler_sales_lines` (medido contra prod) y meterlo en la lista la volvía
+   * inusable. Ventana de 2 años: medido, las claves que se mueven se mueven dentro de 180 días.
+   */
+  async movimientoDeGrupo(claves: readonly string[]): Promise<ClaveDuplicada[]> {
+    const limpias = [...new Set(claves.map((c) => String(c ?? '').trim()).filter(Boolean))].slice(0, 10);
+    if (!limpias.length) throw new BadRequestException('Dime de qué claves quieres el movimiento.');
+    return this.tk.run(async (trx) => {
+      const { rows } = await trx.raw(
+        `/* alc:duplicados-movimiento */
+         SELECT s.cliente AS clave, max(s.business_date)::text AS ultima_venta,
+                count(DISTINCT s.folio)::int AS documentos
+           FROM analytics.v_kepler_sales_lines s
+          WHERE s.cliente = ANY(?) AND s.business_date >= current_date - 730
+          GROUP BY 1`,
+        [limpias],
+      );
+      const vistos = new Map(rows.map((r: Record<string, unknown>) => [String(r['clave']), r]));
+      // ⛔ Una clave sin ventas devuelve `0 documentos` y `ultima_venta: null`: «no vendió» es un
+      // hecho medido; lo que nunca se dibuja es un cero sin haber mirado.
+      return limpias.map((clave) => {
+        const r = vistos.get(clave);
+        return {
+          clave, nombre: '', codigo_postal: null, saldo: null, bases: 0,
+          ultima_venta: (r?.['ultima_venta'] as string) ?? null,
+          documentos: Number(r?.['documentos'] ?? 0),
+        };
+      });
+    });
+  }
+
+  /** `[ALC.6.2]` La decisión sobre un grupo. El RFC se deriva de las claves: no viaja por la red. */
+  async decidirDuplicado(body: DecidirDuplicadoBody, actor: ActorAlta): Promise<BandejaDuplicados> {
+    const me = this.tenantCtx.get()?.userId;
+    if (!me) throw new UnauthorizedException('Sin usuario en la sesión.');
+    if (actor.puedeAlta !== true) throw new ForbiddenException('Decidir sobre un duplicado pide la llave de alta de clientes.');
+    const estados = ['pendiente', 'revisado', 'no_es_duplicado'];
+    if (!estados.includes(body?.estado)) throw new BadRequestException(`Estado inválido: ${estados.join(', ')}.`);
+    const claves = [...new Set((body?.claves ?? []).map((c) => String(c ?? '').trim()).filter(Boolean))];
+    if (claves.length < 2) throw new BadRequestException('Un grupo de duplicados son al menos dos claves.');
+    const conservar = txt(body.clave_conservar);
+    if (body.estado === 'revisado' && !conservar) {
+      throw new BadRequestException('Di cuál clave se conserva: «revisado» sin decisión no cierra nada.');
+    }
+    if (conservar && !claves.includes(conservar)) {
+      throw new BadRequestException(`La clave que se conserva (${conservar}) no es de este grupo.`);
+    }
+
+    return this.tk.run(async (trx) => {
+      const { rows: [t] } = await trx.raw(`SELECT to_regclass('commercial.customer_duplicate_reviews') IS NOT NULL AS hay`);
+      if (t?.hay !== true) throw new ConflictException('La bandeja de duplicados todavía no está en esta base.');
+
+      // El RFC que agrupa, derivado del ODS: así el dato fiscal no viaja ni queda en un log.
+      const { rows: rfcs } = await trx.raw(
+        `/* alc:duplicados-rfc-del-grupo */
+         SELECT DISTINCT upper(regexp_replace(coalesce(c10, ''), '[^A-Za-z0-9]', '', 'g')) AS rfc
+           FROM kepler_ods.kdud WHERE sucursal = '00' AND btrim(c2) = ANY(?)`,
+        [claves],
+      );
+      const propios = (rfcs as Array<{ rfc: string }>)
+        .map((r) => r.rfc)
+        .filter((r) => r && r.length >= 12 && !r.startsWith('XAXX') && !r.startsWith('XEXX'));
+      if (propios.length !== 1) {
+        throw new BadRequestException(
+          propios.length === 0
+            ? 'Esas claves no comparten un RFC propio en Kepler: no son un grupo de duplicados.'
+            : 'Esas claves no son un solo grupo: tienen RFC distintos.',
+        );
+      }
+
+      await trx.raw(
+        `/* alc:duplicados-decidir */
+         INSERT INTO commercial.customer_duplicate_reviews
+                (tenant_id, rfc_norm, estado, clave_conservar, claves_retirar, nota, decidido_por, decidido_el, created_by, updated_by)
+         VALUES (public.current_tenant_id(), ?, ?, ?, ?, ?, ?, now(), ?, ?)
+         ON CONFLICT (tenant_id, rfc_norm)
+         DO UPDATE SET estado = EXCLUDED.estado, clave_conservar = EXCLUDED.clave_conservar,
+                       claves_retirar = EXCLUDED.claves_retirar, nota = EXCLUDED.nota,
+                       decidido_por = EXCLUDED.decidido_por, decidido_el = now(),
+                       updated_at = now(), updated_by = EXCLUDED.updated_by`,
+        [propios[0], body.estado, conservar, claves.filter((c) => c !== conservar), txt(body.nota), me, me, me],
+      );
+      // ⛔ Sin el RFC en el log: es un dato fiscal.
+      this.logger.log(`[ALC.6.2] grupo de ${claves.length} claves → ${body.estado}${conservar ? `, se conserva ${conservar}` : ''} por ${me}`);
+      return this.duplicadosDeKepler(actor);
+    });
+  }
+
+  // ──────────────── `[ALC.5]` El interruptor de la escritura, por zona ────────────────
+
+  /**
+   * `[ALC.5]` **Quién escribe hoy en Kepler, agrupado por zona** (Edgar, 2026-12-01: *«que se pueda
+   * ser por zona, sucursales una o varias… y en un futuro poder editarlo»*).
+   *
+   * ⛔⛔ **Las zonas salen del ODS** (regla 1; Edgar, 2026-12-01: *«todo debe salir desde el
+   * ODS»*): el catálogo es `kepler_ods.kduk` leído en el **concentrador** —`10000` CLIENTES ZONA LA
+   * PIEDAD · `20000` MORELIA · `30000` ZAMORA—, el mismo que ya usa `catalogos()`. ⚠️ La primera
+   * versión de este panel las tomaba de `analytics.v_branch_zone`, que no es ODS: sale de
+   * `commercial.warehouses.purchase_zone` (tecleada) con un `CASE` fijo a tres plazas, así que una
+   * cuarta plaza habría caído en «Sin zona» sin avisar.
+   *
+   * La pertenencia sucursal → zona es `ZONA_DE_SUCURSAL`, **la misma con la que el armador decide
+   * la serie de la clave**: el panel agrupa por lo que de verdad se va a escribir, no por una tabla
+   * paralela que puede divergir. Una sucursal sin zona ahí se agrupa en «Sin zona» y lo DICE.
+   *
+   * **Contrastado contra un hecho independiente** (regla 10, medido en prod el 2026-12-01): la zona
+   * de los clientes que compraron en cada sucursal en 30 días (`v_kepler_sales_lines` × `kdud.c14`
+   * del concentrador) da **8 de 8 iguales**, con pureza de 95.8 % a 100 %. ⚠️ La zona NO es idéntica
+   * entre réplicas —274 de 2,611 claves (10.5 %) difieren—, por eso el testigo se lee en el
+   * concentrador; leerlo en las nueve multiplica las filas y devuelve un empate de 25/25/25.
+   *
+   * ⛔ No hay tabla de zonas nueva (ADR-056): la verdad del interruptor sigue siendo UNA fila por
+   * sucursal en `commercial.kepler_push_switch` (tipo `cliente`); la zona sólo agrupa.
+   *
+   * ⛔ «Encendida» no es «escribe»: cada renglón trae si su servidor tiene conexión, y el
+   * concentrador `SC` aparte —sin él no escribe NINGUNA—.
+   */
+  async tableroEscritura(actor: ActorAlta, query: Record<string, unknown> = {}): Promise<TableroEscrituraAlta> {
+    const alcance = await this.sucursalesDelAlcance(query);
+    const servidores = new Map(this.kepler.servidores().map((s) => [s.servidor, s]));
+    const concentrador = servidores.get('SC') ?? { servidor: 'SC', configurado: false, motivo: 'Sin conexión configurada' };
+
+    return this.tk.run(async (trx) => {
+      const { rows: [t] } = await trx.raw(`SELECT to_regclass('commercial.kepler_push_switch') IS NOT NULL AS hay`);
+      const migrada = t?.hay === true;
+
+      // El catálogo de zonas, del ODS: el del concentrador, que es el maestro de donde Kepler
+      // propaga. `initcap` sobre el nombre de Kepler («CLIENTES ZONA LA PIEDAD» → «La Piedad»):
+      // es presentación del mismo texto, no otro nombre.
+      const { rows: catZonas } = await trx.raw(
+        `/* alc:zonas-ods */
+         SELECT btrim(c1) AS zona,
+                -- [[:space:]] y no \\s: un backslash en un SQL embebido se pierde en el camino y
+                -- el recorte falla en silencio (devuelve «Clientes Zona La Piedad»). Medido.
+                initcap(btrim(regexp_replace(btrim(c2), '^CLIENTES[[:space:]]+ZONA[[:space:]]+', '', 'i'))) AS nombre
+           FROM kepler_ods.kduk
+          WHERE sucursal = '00' AND btrim(coalesce(c1, '')) ~ '^[0-9]{5}$'
+          ORDER BY 1`,
+      );
+      const nombreZona = new Map<string, string>(
+        (catZonas as Array<{ zona: string; nombre: string }>).map((z) => [z.zona, z.nombre]),
+      );
+
+      const sw = new Map<string, Record<string, unknown>>();
+      if (migrada) {
+        const { rows } = await trx.raw(
+          `/* alc:interruptores */
+           SELECT s.sucursal, s.encendida, s.tope_dia, s.nota, s.updated_at, u.nombre AS actualizado_por
+             FROM commercial.kepler_push_switch s
+             LEFT JOIN public.users u ON u.id = s.updated_by
+            WHERE s.tenant_id = public.current_tenant_id() AND s.tipo = 'cliente'`,
+        );
+        for (const r of rows) sw.set(String(r.sucursal), r);
+      }
+
+      // Las escritas HOY por sucursal: es contra lo que se mide el tope.
+      const { rows: hoyRows } = await trx.raw(
+        `/* alc:altas-hoy */
+         SELECT branch, count(*)::int AS n FROM commercial.customer_onboarding_requests
+          WHERE deleted_at IS NULL AND kepler_code IS NOT NULL
+            AND coalesce(kepler_written_at, (kepler_write_result->>'intentada_el')::timestamptz)
+                >= (date_trunc('day', now() AT TIME ZONE 'America/Mexico_City') AT TIME ZONE 'America/Mexico_City')
+          GROUP BY 1`,
+      );
+      const hoy = new Map<string, number>(hoyRows.map((r: { branch: string; n: number }) => [r.branch, Number(r.n)]));
+
+      // El universo son los servidores donde se escribe el alta (`SERVIDORES_CLIENTE` sin el
+      // concentrador, que va aparte): ni más ni menos que las bases que el sink toca.
+      const agrupadas = new Map<string, ZonaEscrituraAlta>();
+      for (const sucursal of SERVIDORES_CLIENTE.filter((s) => s !== 'SC')) {
+        const f = sw.get(sucursal);
+        const srv = servidores.get(sucursal);
+        const conexion_ok = srv?.configurado === true;
+        // La zona con la que el armador decide la serie de la clave: se agrupa por lo que se escribe.
+        const zonaKepler = ZONA_DE_SUCURSAL[sucursal] ?? null;
+        const sinZona = sucursal !== '00' && !zonaKepler;
+        const falta = !conexion_ok ? (srv?.motivo ?? `Sin conexión a Kepler en ${nombreSuc(sucursal)}`)
+          : !concentrador.configurado ? 'Falta la conexión al concentrador (SC): sin él no se escribe en ninguna'
+          : !migrada ? 'El interruptor no está en esta base'
+          : sinZona ? 'Esta sucursal no tiene zona de clientes en Kepler: la serie de la clave no se puede armar'
+          : null;
+        const fila: SucursalEscrituraAlta = {
+          sucursal,
+          nombre: warehouseName(sucursal) || null,
+          encendida: f?.['encendida'] === true,
+          tope_dia: f?.['tope_dia'] == null ? null : Number(f['tope_dia']),
+          nota: (f?.['nota'] as string | null) ?? null,
+          actualizado_el: f?.['updated_at'] ? new Date(f['updated_at'] as string).toISOString() : null,
+          actualizado_por: (f?.['actualizado_por'] as string | null) ?? null,
+          conexion_ok,
+          falta,
+          altas_hoy: hoy.get(sucursal) ?? 0,
+          editable: actor.puedeKepler === true && (alcance === null || alcance.includes(sucursal)),
+        };
+        // Sin zona en Kepler no se adivina una: se agrupa en «Sin zona» y la fila lo dice.
+        const zona = zonaKepler ?? 'SIN_ZONA';
+        const g = agrupadas.get(zona) ?? {
+          zona,
+          nombre: zonaKepler ? nombreZona.get(zonaKepler) ?? `Zona ${zonaKepler}` : 'Sin zona',
+          sucursales: [],
+        };
+        g.sucursales.push(fila);
+        agrupadas.set(zona, g);
+      }
+
+      return { zonas: [...agrupadas.values()], migrada, concentrador, puede_editar: actor.puedeKepler === true };
+    });
+  }
+
+  /**
+   * `[ALC.5]` **Enciende o apaga: una sucursal, varias, una zona entera o varias zonas.**
+   *
+   * Falla cerrada y en voz alta: una zona o una sucursal que no existe es 400 con las que sí; una
+   * fuera del alcance de quien pide es 403 nombrándola (no se aplica «lo que se pudo»: o todas o
+   * ninguna). `tope_dia` omitido CONSERVA el que tenía cada sucursal (apagar no borra el tope).
+   */
+  async fijarEscritura(body: FijarEscrituraAltaBody, actor: ActorAlta, query: Record<string, unknown> = {}): Promise<TableroEscrituraAlta> {
+    const me = this.tenantCtx.get()?.userId;
+    if (!me) throw new UnauthorizedException('Sin usuario en la sesión.');
+    if (!actor.puedeKepler) throw new ForbiddenException('Cambiar la escritura a Kepler pide la llave «Dar de alta clientes en Kepler».');
+    if (typeof body?.encendida !== 'boolean') throw new BadRequestException('Falta «encendida» (true o false).');
+    if (body.tope_dia != null && (!Number.isInteger(body.tope_dia) || body.tope_dia < 1)) {
+      throw new BadRequestException('El tope del día es un entero de 1 para arriba, o null para quitarlo.');
+    }
+    const nota = txt(body.nota);
+
+    const tablero = await this.tableroEscritura(actor, query);
+    const todas = tablero.zonas.flatMap((z) => z.sucursales.map((s) => ({ ...s, zona: z.zona })));
+    const pedidas = new Set<string>();
+
+    for (const zRaw of body.zonas ?? []) {
+      const z = String(zRaw).trim().toUpperCase();
+      const enZona = todas.filter((s) => s.zona.toUpperCase() === z);
+      if (!enZona.length) {
+        throw new BadRequestException(`La zona «${zRaw}» no existe. Las que hay: ${tablero.zonas.map((x) => x.nombre).join(', ')}.`);
+      }
+      for (const s of enZona) pedidas.add(s.sucursal);
+    }
+    for (const sRaw of body.sucursales ?? []) {
+      const s = String(sRaw).trim();
+      if (!todas.some((x) => x.sucursal === s)) {
+        throw new BadRequestException(`La sucursal «${sRaw}» no existe. Las que hay: ${nombresSuc(todas.map((x) => x.sucursal))}.`);
+      }
+      pedidas.add(s);
+    }
+    if (!pedidas.size) throw new BadRequestException('Di a qué se aplica: «zonas», «sucursales» o las dos.');
+    if (!tablero.migrada) throw new ConflictException('El interruptor no está en esta base: no se puede cambiar nada aquí.');
+
+    const fuera = [...pedidas].filter((s) => !todas.find((x) => x.sucursal === s)?.editable);
+    if (fuera.length) throw new ForbiddenException(`Fuera de tu alcance: ${nombresSuc(fuera)}. No se cambió ninguna.`);
+
+    await this.tk.run(async (trx) => {
+      for (const sucursal of pedidas) {
+        const actual = todas.find((x) => x.sucursal === sucursal)!;
+        const tope = body.tope_dia === undefined ? actual.tope_dia : body.tope_dia;
+        await trx.raw(
+          `/* alc:fijar-interruptor */
+           INSERT INTO commercial.kepler_push_switch (tenant_id, sucursal, tipo, encendida, tope_dia, nota, created_by, updated_by)
+           VALUES (public.current_tenant_id(), ?, 'cliente', ?, ?, ?, ?, ?)
+           ON CONFLICT (tenant_id, sucursal, tipo)
+           DO UPDATE SET encendida = EXCLUDED.encendida, tope_dia = EXCLUDED.tope_dia,
+                         nota = coalesce(EXCLUDED.nota, commercial.kepler_push_switch.nota),
+                         updated_at = now(), updated_by = EXCLUDED.updated_by`,
+          [sucursal, body.encendida, tope, nota, me, me],
+        );
+      }
+    });
+    this.logger.log(
+      `[ALC.5] Escritura de clientes a Kepler → ${body.encendida ? 'ENCENDIDA' : 'apagada'} en ${nombresSuc([...pedidas].sort())} por ${me}`,
+    );
+    return this.tableroEscritura(actor, query);
   }
 
   // ───────────────────────────── 6. cancelar ─────────────────────────────

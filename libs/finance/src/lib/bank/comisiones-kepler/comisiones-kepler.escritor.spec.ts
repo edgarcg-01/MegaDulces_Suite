@@ -1,5 +1,5 @@
 import type { PlantillaComisiones } from './comisiones-kepler.armador';
-import { AREA_COMISIONES, CONCEPTO_COMISION, entregasDelDia, esNuestro, marcaDeComisiones, referenciaDelCargo } from './comisiones-kepler.escritor';
+import { AREA_COMISIONES, CONCEPTO_COMISION, entregasDelDia, esNuestro, LARGO_TEXTO_RENGLON, marcaDeComisiones, referenciaDelCargo, TEXTO_RENGLON_GENERICO, textoDelRenglon } from './comisiones-kepler.escritor';
 import type { CargoPropuesta, DiaPropuesta } from './comisiones-kepler.query';
 
 /**
@@ -178,5 +178,55 @@ describe('[CB.62.4] esNuestro — el candado sólo se abre para el gasto que esc
   });
   it('y un cargo sin gasto no se confunde con uno propio', () => {
     expect(esNuestro(null, '0000116')).toBe(false);
+  });
+});
+
+/**
+ * `[CB.62.8]` El renglón del gasto dice de qué terminal es. Firmado por Edgar el 2026-12-01: hasta aquí los
+ * cuatro renglones de un gasto salían con el mismo texto y sólo se distinguían por su importe.
+ */
+describe('[CB.62.8] textoDelRenglon — cada renglón dice su terminal', () => {
+  it('dice la clase, la terminal y el día en que el banco lo cobró', () => {
+    expect(textoDelRenglon('CREDITO', '5096838', '2026-11-17')).toBe('COM CREDITO 5096838 17/11');
+  });
+
+  it('⛔ nunca pasa de los 30 caracteres que acepta kdm6.c9', () => {
+    for (const [clase, term] of [['CREDITO', '5096838'], ['DEBITO', '5096865'], ['AMEX_INTL', '5096809'],
+                                 ['INTER', '5096852'], ['BTE', '08991964C'], ['OTRA', '999999999999999']] as const) {
+      expect(textoDelRenglon(clase, term, '2026-11-17').length).toBeLessThanOrEqual(LARGO_TEXTO_RENGLON);
+    }
+  });
+
+  it('cuando no cabe entero suelta la FECHA, no la terminal: identificar el renglón importa más', () => {
+    const t = textoDelRenglon('CLASEMUYLARGADETARJETA', '08991964C', '2026-11-17');
+    expect(t).toContain('08991964C');
+    expect(t).not.toContain('17/11');
+    expect(t.length).toBeLessThanOrEqual(LARGO_TEXTO_RENGLON);
+  });
+
+  it('sin terminal conserva el texto de siempre en vez de inventar uno', () => {
+    expect(textoDelRenglon('CREDITO', '', '2026-11-17')).toBe(TEXTO_RENGLON_GENERICO);
+    expect(textoDelRenglon(null, null, '2026-11-17')).toBe(TEXTO_RENGLON_GENERICO);
+  });
+
+  it('con una fecha ilegible dice la terminal igual, sin el día', () => {
+    expect(textoDelRenglon('DEBITO', '5096865', 'no-es-fecha')).toBe('COM DEBITO 5096865');
+  });
+
+  it('el renglón de la solicitud lleva la terminal que trae el texto del banco', () => {
+    const e = ok(entregasDelDia(DIA_BUENO, PLANTILLA, CAPTURA));
+    expect(e.solicitud.renglones.map((r) => r.descripcion)).toEqual(['COM CREDITO 5096809 20/11']);
+  });
+
+  it('un cargo cuyo texto del banco no se deja leer conserva la descripción genérica', () => {
+    const d = dia([cargo({ concepto: 'CARGO RARO SIN TERMINAL' }),
+                   cargo({ id: 'l2', importe: 106.36, tipo: 'iva', concepto: 'IVA TASA DE DESC CREDITO/175096809' })]);
+    const e = ok(entregasDelDia(d, PLANTILLA, CAPTURA));
+    expect(e.solicitud.renglones[0].descripcion).toBe(TEXTO_RENGLON_GENERICO);
+  });
+
+  it('el IVA no hace renglón: sólo las comisiones llevan descripción', () => {
+    const e = ok(entregasDelDia(DIA_BUENO, PLANTILLA, CAPTURA));
+    expect(e.solicitud.renglones).toHaveLength(1);
   });
 });

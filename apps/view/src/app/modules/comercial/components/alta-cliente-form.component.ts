@@ -137,14 +137,18 @@ const CONTACTO: CasillaKepler[] = ['telefono_1', 'telefono_2', 'telefono_3', 'em
             @for (h of avisosGenerales(); track h.mensaje) { <li [class.af-bloquea]="h.gravedad === 'bloquea'">{{ h.mensaje }}</li> }
           </ul>
         }
+        <!-- [ALC.6] El aviso dice en QUÉ se parece cada uno: «ya existe» sin el porqué no deja decidir. -->
         @if (duplicados().length) {
-          <div class="af-banda af-banda-warn" role="alert">
+          <div class="af-banda" [class.af-banda-warn]="hayProbable()" [class.af-banda-info]="!hayProbable()" role="alert">
             <i class="pi pi-clone" aria-hidden="true"></i>
             <div>
-              <strong>{{ duplicados()[0].por === 'rfc' ? 'Este RFC ya está en Kepler' : 'En Kepler hay clientes con un nombre muy parecido' }}:</strong>
+              <strong>{{ hayProbable() ? 'Puede que este cliente ya esté en Kepler' : 'En Kepler hay clientes parecidos' }}:</strong>
               <ul class="af-dups">
                 @for (d of duplicados(); track d.clave) {
-                  <li><span class="af-mono">{{ d.clave }}</span> {{ d.nombre }} · {{ sucursalesDe(d) }}</li>
+                  <li>
+                    <span class="af-mono">{{ d.clave }}</span> {{ d.nombre }} · {{ sucursalesDe(d) }}
+                    <span class="af-dup-por" [class.af-dup-fuerte]="d.fuerza === 'alta'">{{ d.porque }}</span>
+                  </li>
                 }
               </ul>
               @if (pideConfirmar()) {
@@ -405,6 +409,8 @@ const CONTACTO: CasillaKepler[] = ['telefono_1', 'telefono_2', 'telefono_3', 'em
     .af-avisos { margin: 0; padding-left: var(--sp-4); font-size: var(--fs-sm); color: var(--warn-soft-fg); }
     .af-avisos .af-bloquea { color: var(--bad-fg); }
     .af-dups { margin: var(--sp-1) 0; padding-left: var(--sp-4); }
+    .af-dup-por { color: var(--text-muted); font-size: var(--fs-xs); }
+    .af-dup-fuerte { color: var(--text-main); font-weight: 600; }
     .af-destino { margin: 0; font-size: var(--fs-sm); color: var(--fg-2); display: flex; gap: var(--sp-2); align-items: center; }
     .af-pie { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
       border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
@@ -448,6 +454,8 @@ export class AltaClienteFormComponent implements OnInit, OnDestroy {
   readonly hallazgos = signal<HallazgoAlta[]>([]);
   readonly duplicados = signal<PosibleDuplicado[]>([]);
   readonly pideConfirmar = signal(false);
+  /** `[ALC.6]` ¿Alguno es probable (RFC o teléfono repetido)? Decide el tono del aviso. */
+  readonly hayProbable = computed(() => this.duplicados().some((d) => d.fuerza === 'alta' || d.senales.includes('rfc')));
   readonly guardando = signal(false);
   readonly errorLectura = signal<string | null>(null);
   readonly confirmarDescarte = signal(false);

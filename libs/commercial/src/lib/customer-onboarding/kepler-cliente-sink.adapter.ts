@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
 import { urlDelConcentrador, urlDeServidor, type Env, type Resolucion } from '@megadulces/platform-core';
+import { warehouseName } from '@megadulces/contracts';
 import type { ResultadoServidorAlta, ServidorEscrituraKepler } from '@megadulces/contracts';
 
 import {
@@ -27,6 +28,13 @@ export function servidoresDeCliente(env: Env): ServidorEscrituraKepler[] {
 }
 
 const RFC_GENERICOS = new Set(['XAXX010101000', 'XEXX010101000']);
+
+/**
+ * ⛔ El servidor se NOMBRA en todo lo que ve una persona: estos motivos salen tal cual en el
+ * detalle del alta. `SC` no es una sucursal, es el concentrador.
+ */
+const nombreServidor = (servidor: string): string =>
+  servidor === 'SC' ? 'el concentrador' : warehouseName(servidor) || servidor;
 
 /** Quién escribió, en la bitácora de Kepler (`kdlogmov.c1`/`c4`): la Suite, no una persona (como `kdm1.c67` en KR). */
 export const CAPTURISTA_SUITE = 'SUITE';
@@ -130,7 +138,7 @@ export class KeplerClienteSinkAdapter implements OnModuleDestroy {
         const { rows } = await c.query(`SELECT btrim(c2) AS c2 FROM md.kdud WHERE upper(btrim(c2)) ~ $1`, [serie.cuenta]);
         for (const r of rows) existentes.push(String(r.c2));
       } catch (err) {
-        return { ok: false, motivo: `Kepler ${servidor} no contestó: ${(err as Error).message}. No se escribió nada.` };
+        return { ok: false, motivo: `Kepler en ${nombreServidor(servidor)} no contestó: ${(err as Error).message}. No se escribió nada.` };
       } finally {
         c?.release();
       }
@@ -183,7 +191,7 @@ export class KeplerClienteSinkAdapter implements OnModuleDestroy {
         const mismo = RFC_GENERICOS.has(rfc) ? ya.c10 === rfc && ya.c3 === plan.kdud['c3'] : ya.c10 === rfc;
         if (!mismo) {
           await c.query('ROLLBACK');
-          return { servidor, estado: 'rechazada', ajena: true, motivo: `La clave ${plan.clave} ya es de otro cliente en Kepler ${servidor} («${ya.c3}», RFC ${ya.c10 || 'vacío'}). No se tocó.` };
+          return { servidor, estado: 'rechazada', ajena: true, motivo: `La clave ${plan.clave} ya es de otro cliente en Kepler, en ${nombreServidor(servidor)} («${ya.c3}», RFC ${ya.c10 || 'vacío'}). No se tocó.` };
         }
       } else {
         const i = insertDe('kdud', plan.kdud);
@@ -210,7 +218,7 @@ export class KeplerClienteSinkAdapter implements OnModuleDestroy {
     } catch (err) {
       await c?.query('ROLLBACK').catch(() => undefined);
       const motivo = (err as Error).message;
-      this.logger.error(`[ALC] ${folio} rechazada por Kepler ${servidor}: ${motivo}`);
+      this.logger.error(`[ALC] ${folio} rechazada por Kepler en ${nombreServidor(servidor)}: ${motivo}`);
       return { servidor, estado: 'rechazada', motivo };
     } finally {
       c?.release();

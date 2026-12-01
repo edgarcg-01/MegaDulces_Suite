@@ -33,6 +33,8 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { AltaClientesService } from '../alta-clientes.service';
 import { AltaClienteFormComponent } from '../components/alta-cliente-form.component';
+import { AltaClientesEscrituraComponent } from '../components/alta-clientes-escritura.component';
+import { AltaClientesDuplicadosComponent } from '../components/alta-clientes-duplicados.component';
 
 type Vista = 'pendientes' | EstadoSolicitudAlta | 'todas';
 
@@ -80,7 +82,7 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
   imports: [
     CommonModule, FormsModule, RouterLink, ButtonModule, DialogModule, InputNumberModule, InputTextModule, TableModule, TagModule,
     TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SegmentedComponent,
-    SidePeekComponent, SucursalPipe, AltaClienteFormComponent,
+    SidePeekComponent, SucursalPipe, AltaClienteFormComponent, AltaClientesEscrituraComponent, AltaClientesDuplicadosComponent,
   ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -97,6 +99,12 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
         </div>
         <div class="ac-acciones">
           <app-freshness-pill measures="data" [since]="bandeja()?.kepler_as_of ?? null" label="Maestro de Kepler" [staleAfterSec]="3600" />
+          <button pButton type="button" severity="secondary" [text]="true" (click)="duplicados.set(true)">
+            <span class="p-button-icon p-button-icon-left pi pi-clone" aria-hidden="true"></span>Repetidos en Kepler
+          </button>
+          <button pButton type="button" severity="secondary" [text]="true" (click)="escritura.set(true)">
+            <span class="p-button-icon p-button-icon-left pi pi-sliders-h" aria-hidden="true"></span>Escritura a Kepler
+          </button>
           @if (puedeCapturar()) {
             <button pButton type="button" (click)="nuevo()">
               <span class="p-button-icon p-button-icon-left pi pi-user-plus" aria-hidden="true"></span>Nuevo cliente
@@ -179,6 +187,10 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
       <app-alta-cliente-form [catalogos]="catalogos()" [branchInicial]="catalogos()?.branch ?? ''" (guardada)="guardada($event)" (cerrar)="cerrarDialogo()" (sucursal)="sucursalForma.set($event)" />
     </p-dialog>
 
+    <app-alta-clientes-escritura [abierto]="escritura()" (cerrar)="escritura.set(false)" (cambio)="planRes.reload()" />
+
+    <app-alta-clientes-duplicados [abierto]="duplicados()" (cerrar)="duplicados.set(false)" />
+
     <app-side-peek [open]="!!abierta()" (openChange)="!$event && abierta.set(null)" [title]="abierta()?.nombre_fiscal ?? ''"
                    [subtitle]="abierta() ? abierta()!.folio + ' · ' + abierta()!.rfc : null" [width]="560">
       @if (abierta(); as s) {
@@ -236,7 +248,13 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
                   <span class="ac-clave-num ac-mono">{{ p.clave_propuesta || '—' }}</span>
                   <span class="ac-tenue">{{ p.clave_reservada ? 'Reservada para esta alta' : 'La clave que sigue' }}{{ p.serie ? ' · serie ' + p.serie.patron + (p.serie.tipo === 'credito' ? ', crédito' : ', contado') : '' }}{{ p.clave_reservada ? '' : '. Al escribir se vuelve a contar en las 10 bases.' }}</span>
                 </p>
-                @if (p.bloqueo_escritura) { <p class="ac-nota">{{ p.bloqueo_escritura }}</p> }
+                @if (p.bloqueo_escritura) {
+                  <p class="ac-nota">{{ p.bloqueo_escritura }}
+                    @if (p.bloqueo_escritura.includes('apagada')) {
+                      <button pButton type="button" size="small" class="p-button-text p-button-sm" (click)="escritura.set(true)">Abrir la escritura a Kepler</button>
+                    }
+                  </p>
+                }
                 @if (p.puede_escribir && !p.bloqueo_escritura) {
                   @if (confirmarKepler()) {
                     <div class="ac-botones ac-confirmar" role="group" aria-label="Confirmar el alta en Kepler">
@@ -469,6 +487,10 @@ export class ComercialAltaClientesComponent {
   readonly vista = signal<Vista>('pendientes');
   readonly busqueda = signal('');
   readonly dialogo = signal(false);
+  /** `[ALC.5]` El panel de la escritura a Kepler por zona (se abre desde el encabezado o desde el freno). */
+  readonly escritura = signal(false);
+  /** `[ALC.6.2]` La bandeja de clientes ya repetidos en Kepler. */
+  readonly duplicados = signal(false);
   readonly abierta = signal<SolicitudAlta | null>(null);
   readonly seleccion = computed(() => this.abierta());
   readonly clave = signal('');

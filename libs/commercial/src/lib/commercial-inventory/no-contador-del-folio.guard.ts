@@ -7,8 +7,21 @@ import {
   Logger,
   Optional,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { SetMetadata } from '@nestjs/common';
 import { Knex } from 'knex';
 import { KNEX_CONNECTION, CUENTA_LLAVE_MAESTRA } from '@megadulces/platform-core';
+
+/**
+ * ⭐⭐ `[ICR.M52]` La llave de la lista BLANCA: esta ruta es trabajo de quien cuenta.
+ *
+ * Lo que marca no es un permiso: es que la ruta **no revela el teórico ni la varianza**, y
+ * por eso quien está contando el folio puede usarla. Ponerla obliga a pensarlo una vez, al
+ * escribir la ruta, que es cuando se sabe qué devuelve.
+ */
+export const CONTADOR_PUEDE_KEY = 'contador_puede';
+export const ContadorPuede = (): MethodDecorator & ClassDecorator =>
+  SetMetadata(CONTADOR_PUEDE_KEY, true);
 
 /** Un folio en el que todavía se cuenta. Misma lista que `ContarOAsignadoGuard`. */
 const CONTABLES = ['counting', 'review'];
@@ -52,12 +65,36 @@ export const CODIGO_ERES_CONTADOR = 'ERES_CONTADOR_DE_ESTE_FOLIO';
  * —el supervisor puede hacerlo desde el equipo del folio— y entra.
  *
  * ⭐ La única exenta es `superoot`, la llave de emergencia, que no cuenta inventarios.
+ *
+ * ── ⛔⛔ `[ICR.M52]` Por qué ahora NIEGA POR DEFECTO ──────────────────────────────────────
+ *
+ * Edgar, 2026-12-01: *«Viviana, que sigue siendo contadora en la fase dos, le sale
+ * información de supervisor; estás haciendo pequeños parches y no arreglas las cosas de
+ * profundidad»*. Tenía razón, y la causa es de forma, no de caso.
+ *
+ * Este guard nació puesto **ruta por ruta**: once `@UseGuards(...)` escritos a mano sobre las
+ * rutas que alguien recordó. Medido ese día sobre el controlador: de **29 rutas, 11 tenían el
+ * guard y 18 no** — entre ellas el equipo del folio (`:id/assignments`), las sesiones, las
+ * interrupciones, el estado de la exportación y **las cinco rutas de la cola de anaqueles**.
+ * Una lista de prohibiciones escrita a mano **envejece sola**: la ruta que se escriba mañana
+ * nace abierta, y nadie se entera hasta que alguien ve lo que no debía.
+ *
+ * ⭐ Invertido: el guard va en la **clase** y niega todo a quien cuenta el folio; las rutas
+ * que son trabajo del contador se marcan con `@ContadorPuede()`. Una ruta nueva nace **ciega
+ * por omisión** y hay que pensarla para abrirla, que es el orden correcto.
+ *
+ * ⭐ Y cubre las rutas **sin folio en la URL** (`/ira`, la lista): si la persona está contando
+ * un folio ciego AHORA, tampoco le corresponde el tablero de exactitud. Antes esas ni
+ * siquiera podían evaluarse, porque el guard sólo sabía mirar `:id`.
  */
 @Injectable()
 export class NoContadorDelFolioGuard implements CanActivate {
   private readonly logger = new Logger(NoContadorDelFolioGuard.name);
 
-  constructor(@Optional() @Inject(KNEX_CONNECTION) private readonly knex?: Knex) {}
+  constructor(
+    private readonly reflector: Reflector,
+    @Optional() @Inject(KNEX_CONNECTION) private readonly knex?: Knex,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     if (context.getType() !== 'http') return true;
@@ -67,18 +104,26 @@ export class NoContadorDelFolioGuard implements CanActivate {
 
     if (String(user.username ?? '').toLowerCase() === CUENTA_LLAVE_MAESTRA) return true;
 
+    // ⭐ `[ICR.M52]` La lista BLANCA: si la ruta está marcada como trabajo de quien cuenta,
+    //    pasa. Todo lo demás de estos controladores se le niega mientras cuente el folio.
+    const puedeElContador = this.reflector.getAllAndOverride<boolean>(CONTADOR_PUEDE_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (puedeElContador) return true;
+
     const countId = request.params?.id;
-    // Sin folio en la ruta no hay nada que proteger acá; y un id con forma inválida se deja
-    // pasar a propósito, para que conteste el 400 de la ruta y no un 403 que confunde.
-    if (!countId || !UUID.test(countId)) return true;
+    // ⛔ Un id con forma inválida se deja pasar a propósito, para que conteste el 400 de la
+    //    ruta y no un 403 que confunde. Pero SIN folio en la URL ya no se deja pasar: se
+    //    pregunta si la persona está contando algún folio ciego ahora mismo (`[ICR.M52]`).
+    if (countId && !UUID.test(countId)) return true;
 
     const userId = user.sub ?? user.id;
     const tenantId = user.tenant_id;
     if (!userId || !tenantId || !this.knex) return true;
 
-    const fila = await this.knex('commercial.inventory_count_assignments as a')
+    const consulta = this.knex('commercial.inventory_count_assignments as a')
       .join('commercial.inventory_counts as c', 'c.id', 'a.count_id')
-      .where('a.count_id', countId)
       .andWhere('a.user_id', userId)
       .andWhere('a.tenant_id', tenantId)
       .andWhere('a.assignment_role', 'counter')
@@ -86,14 +131,16 @@ export class NoContadorDelFolioGuard implements CanActivate {
       // ⛔ Sólo los folios CIEGOS. En uno de una sola vuelta el teórico no es un secreto que
       // proteger, y bloquear ahí sería quitarle una pantalla a alguien sin ganar nada.
       .andWhere('c.blind_double_count', true)
-      .select('c.folio')
-      .first();
+      .select('c.folio');
+    if (countId) consulta.where('a.count_id', countId);
+    const fila = await consulta.first();
 
     if (!fila) return true;
 
     this.logger.warn(
-      `[ICR.M27] Bloqueo 403: ${user.username} (rol ${user.role_name}) pidió el teórico del folio ` +
-        `${fila.folio}, donde está asignado como CONTADOR. Un conteo ciego deja de serlo.`,
+      `[ICR.M52] Bloqueo 403: ${user.username} (rol ${user.role_name}) pidió ` +
+        `${request.method} ${request.route?.path ?? request.url}, que no es trabajo de contador, ` +
+        `y está asignado como CONTADOR del folio ${fila.folio}. Un conteo ciego deja de serlo.`,
     );
     // ⭐ `[ICR.M28]` Va con `code`, no sólo con texto. La pantalla tiene que distinguir «sos el
     // contador de este folio» de «no tenés la clave»: en el primer caso no corresponde un error

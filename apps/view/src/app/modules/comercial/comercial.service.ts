@@ -1749,8 +1749,16 @@ export class ComercialService {
     return this.http.get<InventoryCatalogRow[]>(`${this.base}/inventory/counts/${countId}/catalog`);
   }
 
-  resolveInventoryProduct(barcode: string) {
-    return this.http.get<ResolvedProduct>(`${this.base}/inventory/counts/resolve`, { params: new HttpParams().set('barcode', barcode) });
+  /**
+   * `[ICR.M49]` Identificación del producto para el contador. El **folio va siempre** que se
+   * sepa: sin él el servidor no puede buscar por nombre (ese nivel sólo mira los productos
+   * del folio). `productId` sirve para cuando la persona ya eligió entre varios candidatos.
+   */
+  resolveInventoryProduct(barcode: string, opciones?: { countId?: string | null; productId?: string | null }) {
+    let params = new HttpParams().set('barcode', barcode);
+    if (opciones?.countId) params = params.set('count_id', opciones.countId);
+    if (opciones?.productId) params = params.set('product_id', opciones.productId);
+    return this.http.get<ResolvedProduct>(`${this.base}/inventory/counts/resolve`, { params });
   }
 
   inventoryAssignableUsers(role: 'counter' | 'supervisor') {
@@ -1940,8 +1948,12 @@ export class ComercialService {
     return this.http.get<InventoryCountSession[]>(`${this.base}/inventory/counts/${countId}/sessions`);
   }
 
-  inventoryAdvancePass(countId: string) {
-    return this.http.post<{ current_pass: number; status: string; next: string }>(`${this.base}/inventory/counts/${countId}/advance-pass`, {});
+  /**
+   * `[ICR.M38]` Con `forzar` avanza aunque falten productos por contar. No afloja el dinero:
+   * `reconcile` sigue frenado mientras haya un renglón sin valor final.
+   */
+  inventoryAdvancePass(countId: string, forzar = false) {
+    return this.http.post<{ current_pass: number; status: string; next: string }>(`${this.base}/inventory/counts/${countId}/advance-pass`, { forzar });
   }
 
   // Stock muerto (analytics)
@@ -3976,8 +3988,13 @@ export interface InventoryCountSession {
 /** `[IC.F24]` Una unidad en que se puede contar un producto, con su factor contra la nativa. */
 export interface UnidadDeConteo {
   unit: string;
-  /** Unidades NATIVAS por cada una de ésta. La nativa vale 1. */
-  factor: number;
+  /**
+   * ⛔ `[ICR.M55]` Unidades NATIVAS por cada una de ésta. La nativa vale 1, y **`null` es
+   * QUE NO SE SABE** — no 1. Medido: de 42 códigos de CAJA del folio vivo, sólo 3 traen factor.
+   */
+  factor: number | null;
+  /** `[ICR.M56]` De donde salio ese factor: nativa (=1) · codigo · erp · catalogo · null (no se sabe). */
+  factor_origen?: 'nativa' | 'codigo' | 'erp' | 'catalogo' | null;
   /** `true` si es la del código que viene con el SKU: la unidad del teórico. */
   es_nativa: boolean;
 }
@@ -4096,6 +4113,10 @@ export interface InventoryRackBoard {
     release_reason: string | null;
     personas: number;
     productos_capturados: number;
+    /** `[ICR.M54]` Cuándo entró la última captura de este anaquel en esta vuelta. */
+    ultima_captura: string | null;
+    /** `[ICR.M54]` Minutos de silencio: lo que distingue «contando» de «detenido». */
+    minutos_sin_capturar: number | null;
   }[];
   resumen: { libres: number; tomados: number; terminados: number };
 }

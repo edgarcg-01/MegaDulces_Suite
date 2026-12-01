@@ -10,6 +10,7 @@ import type {
   TableroDeRacks,
 } from './inventory-rack-queue.service';
 import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
+import { ContadorPuede, NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
 
 /**
  * ⭐⭐ `[ICR.M8b]` — **La puerta de la cola de racks.** Edgar, 2026-11-30: *«debemos asignar todo
@@ -43,10 +44,18 @@ import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
  */
 @ApiTags('commercial-inventory-rack-queue')
 @ApiBearerAuth()
+/*
+  `[ICR.M52]` La cola de anaqueles estaba ENTERA fuera del guard: sus cinco rutas. Pedir
+  anaquel, cerrarlo, sumarse o soltarlo SÍ es trabajo de quien cuenta —y ninguna de esas
+  respuestas trae el teórico—, así que van marcadas; el TABLERO de la cola es vista de
+  supervisor y queda negado por omisión.
+*/
+@UseGuards(NoContadorDelFolioGuard)
 @Controller('commercial/inventory/counts')
 export class InventoryRackQueueController {
   constructor(private readonly service: InventoryRackQueueService) {}
 
+  @ContadorPuede()
   @Post(':id/rack/next')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({
@@ -57,6 +66,7 @@ export class InventoryRackQueueController {
     return this.service.takeNext(id);
   }
 
+  @ContadorPuede()
   @Post(':id/rack/finish')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({
@@ -69,6 +79,7 @@ export class InventoryRackQueueController {
     return this.service.finish(id, body ?? {});
   }
 
+  @ContadorPuede()
   @Post(':id/rack/join')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({
@@ -82,6 +93,7 @@ export class InventoryRackQueueController {
     return this.service.join(id, body ?? {});
   }
 
+  @ContadorPuede()
   @Post(':id/rack/release')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({

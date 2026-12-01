@@ -20,6 +20,8 @@
  * Sin base de datos a propósito; se prueba en `kepler-servidores.spec.ts` (commercial).
  */
 
+import { warehouseName } from '@megadulces/contracts/http/warehouse-order';
+
 export type Env = Readonly<Record<string, string | undefined>>;
 
 /**
@@ -59,7 +61,10 @@ export function urlDeServidor(sucursal: string, env: Env): Resolucion<string> {
     const legada = valorDeEnv(env, 'KEPLER_PUSH_URL');
     if (legada) return { ok: true, valor: legada };
   }
-  return { ok: false, motivo: `La escritura a Kepler de la sucursal ${s} está apagada (falta KEPLER_PUSH_URL_${s})` };
+  // ⛔ La sucursal se NOMBRA, también en un motivo del servidor: este texto sale tal cual en la
+  // pantalla de Compras y en la de Alta de clientes. El nombre de la variable sí va crudo: es el
+  // nombre técnico de lo que falta, y es lo que se va a configurar.
+  return { ok: false, motivo: `La escritura a Kepler de ${warehouseName(s) || `la sucursal ${s}`} está apagada (falta KEPLER_PUSH_URL_${s})` };
 }
 
 /**
