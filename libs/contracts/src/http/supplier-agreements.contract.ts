@@ -12,6 +12,7 @@
  * Sólo tipos y constantes: no lee el reloj ni la base.
  */
 import type { AreaParticipante } from './supplier-meetings.contract';
+import type { BloqueNoMedido, ReunionDeRevisionBreve } from './supplier-reviews.contract';
 import type { EstadoTarea } from '../work/task.contract';
 
 /**
@@ -170,4 +171,78 @@ export interface AcuerdosDeReunion {
 /** Lo que regresa capturar, editar, iniciar, cumplir o cancelar. */
 export interface AcuerdoGuardado {
   readonly id: string;
+}
+
+// ── El plan de trabajo anual (`[PQ.3.11]`, anexo C §9.4 y §10.23; DC12, DC53, DC54) ─────────────────────────────────
+//
+// `GET /compras/proveedores/acuerdos/plan?anio=AAAA`. Sin tabla nueva: el plan de un año son las reuniones de Citas de
+// tipo `work_plan` con ese `work_plan_year`, y su avance, los acuerdos DE ESAS reuniones (DC54). Se le debe al 80 % de la
+// compra de 12 meses, con la misma regla que la Revisión (DC53).
+
+/** Cómo va el plan del año, con la regla de Citas: hecho manda sobre «pasó sin minuta» y sobre agendado; la cancelada no cuenta. */
+export type SituacionPlan = 'sin_plan' | 'sin_minuta' | 'agendado' | 'hecho';
+export const SITUACIONES_PLAN: readonly SituacionPlan[] = ['sin_plan', 'sin_minuta', 'agendado', 'hecho'];
+export const ETIQUETA_SITUACION_PLAN: Readonly<Record<SituacionPlan, string>> = {
+  sin_plan: 'Sin plan',
+  sin_minuta: 'Pasó sin minuta',
+  agendado: 'Agendado',
+  hecho: 'Hecho',
+};
+
+/** Los años que se ofrecen: no antes del primero que acepta Citas. */
+export const PRIMER_ANIO_PLAN = 2025;
+export const ULTIMO_ANIO_PLAN = 2100;
+
+/** El avance de lo pactado: cumplidos contra el total sin cancelados; los vencidos son abiertos con fecha ya pasada. */
+export interface AvanceDelPlan {
+  readonly total: number;
+  readonly cumplidos: number;
+  readonly cancelados: number;
+  readonly abiertos: number;
+  readonly vencidos: number;
+}
+
+export interface AvanceDeArea extends AvanceDelPlan {
+  readonly area: AreaAcuerdo;
+}
+
+/** Un proveedor en el plan del año: el que se le debe (80 %) o el que ya tiene plan. */
+export interface PlanDeTrabajo {
+  readonly supplier_code: string;
+  readonly supplier_name: string | null;
+  /** % de la compra de 12 meses; `null` = no se midió. */
+  readonly compra_pct: number | null;
+  /** Está en el 80 % de la compra (DC53): si no tiene plan, falta. */
+  readonly debe_plan: boolean;
+  readonly situacion: SituacionPlan;
+  /** Sus reuniones de plan de trabajo de ese año (sin las canceladas), la más reciente arriba. */
+  readonly reuniones: readonly ReunionDeRevisionBreve[];
+  readonly avance: AvanceDelPlan;
+  /** Sólo las áreas con acuerdos, en el orden de `AREAS_ACUERDO`. */
+  readonly por_area: readonly AvanceDeArea[];
+  /** Los acuerdos de esas reuniones (DC54): lo abierto primero, lo más atrasado arriba. */
+  readonly acuerdos: readonly AcuerdoVista[];
+}
+
+export interface PlanesDeTrabajo {
+  readonly hoy: string;
+  readonly anio: number;
+  /** El año en curso, el siguiente y los que ya tienen plan, de menor a mayor. */
+  readonly anios: readonly number[];
+  /** Si la compra no se pudo medir, nadie «falta» y se dice por qué. */
+  readonly peso: { readonly measured: boolean; readonly note: string | null; readonly umbral_pct: number };
+  readonly conteos: {
+    /** Cuántos del 80 % se deben. */
+    readonly deben: number;
+    /** De ellos, sin plan del año. */
+    readonly faltan: number;
+    /** Proveedores con plan del año (agendado, sin minuta o hecho), de cualquier peso. */
+    readonly con_plan: number;
+    /** Planes con algún acuerdo vencido. */
+    readonly con_vencidos: number;
+  };
+  /** Lo que falta primero (por peso), luego lo que pasó sin minuta, lo atrasado, lo agendado y lo hecho. */
+  readonly planes: readonly PlanDeTrabajo[];
+  /** La liga de los acuerdos de Mercadotecnia con su MKTN001 (DC12): segundo tramo de DC46, declarado. */
+  readonly mercadotecnia: BloqueNoMedido;
 }

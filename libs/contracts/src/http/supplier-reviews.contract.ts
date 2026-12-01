@@ -205,3 +205,87 @@ export interface PeriodicidadGuardada {
   readonly fijada: PeriodoRevision | null;
   readonly nota: string | null;
 }
+
+// ── La ficha, lado VENTA (`[PQ.3.30]`, anexo C §10.22; DC48, DC50, DC51, DC52) ─────────────────────────────────────
+//
+// `GET compras/proveedores/revision/:codigo/venta`, APARTE de la ficha: tarda 1–4 s y el lado proveedor no la espera.
+// La venta de un producto cuenta para el proveedor de su LÍNEA en el catálogo (DC48). Sale de la vista del margen
+// (`analytics.v_margin_standard_daily`): venta neta SIN impuestos y su costo. Sin el `U-D-12` (DC51): ahí Kepler mezcla la
+// re-factura de las rutas vecinales con venta real y sólo se separan renglón por renglón; lo que quedó fuera se dice.
+
+/**
+ * El periodo de la venta (DC52): el trimestre de calendario que cerró cuando Kepler ya lo cubría entero en todas las
+ * sucursales (`cerrado`); si no, el trimestre en curso a la fecha (`en_curso`).
+ */
+export type TipoVentanaVenta = 'cerrado' | 'en_curso';
+
+export interface VentanaDeVenta {
+  readonly tipo: TipoVentanaVenta;
+  readonly desde: string;
+  readonly hasta: string;
+  /** «jul–sep 2026» · «oct–dic 2026, a la fecha». */
+  readonly etiqueta: string;
+  /** Desde qué día vende en Kepler la última sucursal en cambiarse; `null` = todas desde siempre. */
+  readonly kepler_desde: string | null;
+  /** Por qué no es el trimestre cerrado (sólo `en_curso`). */
+  readonly motivo: string | null;
+}
+
+/** La venta de la línea en UNA categoría de Kepler: el par tipo › grupo (no son jerarquía, DC50). */
+export interface CategoriaDeVenta {
+  /** `null` = el producto no tiene tipo en Kepler. */
+  readonly tipo: string | null;
+  readonly grupo: string | null;
+  readonly venta: number;
+  readonly margen_pct: number | null;
+  /** Su parte de la venta de la categoría en Mega Dulces (DC50); `null` = sin categoría en Kepler. */
+  readonly share_pct: number | null;
+  /** La venta de TODA la categoría (de cualquier proveedor); `null` = sin categoría. */
+  readonly venta_categoria: number | null;
+}
+
+/** Dónde se vende lo del proveedor: cada sucursal, y las rutas de reparto juntas en un renglón. */
+export interface PisoDeVenta {
+  /** Código del almacén; las rutas juntas llevan `RUTAS`. */
+  readonly codigo: string;
+  readonly nombre: string;
+  /** Cuántas rutas junta el renglón `RUTAS`; `null` en una sucursal. */
+  readonly rutas: number | null;
+  readonly venta: number;
+  /** Su parte de la venta del proveedor. */
+  readonly pct: number | null;
+}
+
+/** El código del renglón que junta las rutas de reparto. */
+export const PISO_RUTAS = 'RUTAS';
+
+export interface VentaDeLaRevision {
+  readonly measured: true;
+  /** Venta neta del renglón de Kepler: IVA e IEPS fuera. */
+  readonly base: 'sin_impuestos';
+  readonly ventana: VentanaDeVenta;
+  /** Último día con venta del proveedor dentro de la ventana; `null` = no vendió. */
+  readonly al: string | null;
+  readonly venta: number;
+  /** Venta con costo menos su costo; `null` = nada de su venta trae costo. */
+  readonly margen: number | null;
+  readonly margen_pct: number | null;
+  /** % de la venta que trae costo (lo que no, no entra al margen). */
+  readonly costeada_pct: number | null;
+  /** La venta del `U-D-12` que se dejó fuera (DC51), sin impuestos. */
+  readonly fuera_ud12: number;
+  /** De mayor a menor venta. */
+  readonly categorias: readonly CategoriaDeVenta[];
+  /** De mayor a menor venta. */
+  readonly pisos: readonly PisoDeVenta[];
+  readonly note: string;
+}
+
+export interface FichaDeVenta {
+  readonly supplier_code: string;
+  readonly venta: VentaDeLaRevision | BloqueNoMedido;
+  /** Declarado hasta PQ.3.31 (DC51): el canal sin la re-factura vecinal sólo sale renglón por renglón. */
+  readonly canales: BloqueNoMedido;
+  /** Declarado hasta PQ.3.31 (DC51): el cliente sólo está en la venta renglón por renglón. */
+  readonly clientes: BloqueNoMedido;
+}

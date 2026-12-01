@@ -9,6 +9,23 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Proveedores: la ficha de Revisión del lado venta y el plan de trabajo anual (PQ.3.30 · PQ.3.11 · 2026-11-30 · en código, sin soltar)
+- **Revisión › la ficha, lado venta.** Después de la compra, «Venta de su línea», sin impuestos:
+  - venta y margen de los productos de su línea en el catálogo;
+  - las categorías de Kepler (tipo › grupo) que juntan el 80 % de su venta, con su parte de toda la categoría en Mega Dulces; el resto, a un clic;
+  - dónde se vende: cada sucursal y las rutas de reparto juntas.
+- El periodo se dice: el trimestre que cerró si Kepler ya lo cubría entero; si no, el trimestre en curso hasta ayer, con su porqué.
+- El contado no fiscal (U-D-12) queda fuera, con su monto: ahí Kepler mezcla la re-factura de las rutas vecinales.
+- Canal y principales clientes salen como «no se mide todavía», con su porqué (PQ.3.31).
+- **Acuerdos › Plan de trabajo.** Una vista nueva en la misma pestaña:
+  - cuántos proveedores del 80 % de la compra no tienen plan del año;
+  - cifras que filtran y lo que falta primero;
+  - el avance de los acuerdos de sus reuniones de plan («2 de 3 cumplidos · 1 vencido»);
+  - el plan de cada proveedor con sus reuniones, su avance por área y sus acuerdos.
+- «Agendar plan de trabajo» abre Citas con el proveedor, el tipo y el año puestos.
+- Changed: Citas acepta `&anio=` al agendar un plan de trabajo; Acuerdos acepta `?modo=plan&anio=`.
+- Quién entra: las llaves de Citas, sin llaves nuevas; nadie tiene que volver a entrar. Sin migraciones.
+- Internal: `GET /compras/proveedores/revision/:codigo/venta` y `GET /compras/proveedores/acuerdos/plan?anio=`; `universoConPeso` (el 80 % de la Revisión) lo comparten Revisión y el plan.
 ### Added — Pagos › Calendario: un pago sale en transferencia y cheques (PGP.234 · 2026-11-30 · en código, sin soltar)
 - «Preparar pago» ofrece «Sale en varias partes (transferencias o cheques)»: cada parte dice cómo sale, su importe y su cuenta de origen. Así se registra la nómina que se paga con una transferencia y varios cheques; vale para cualquier pago.
 - Cada cheque es su propio pago, con su número y a nombre de quién va (en la nómina, la persona que lo cobra): se imprime con ese nombre, su póliza lo lleva y Kepler lo recibe en las observaciones de su X-D-25. Un pago entero con cheque también lleva «a nombre de».

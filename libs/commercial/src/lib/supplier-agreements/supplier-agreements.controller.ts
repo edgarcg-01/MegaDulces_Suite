@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { AcuerdoGuardado, AcuerdosDeReunion, CapturarAcuerdoDto, CerrarAcuerdoDto, ListaAcuerdos } from '@megadulces/contracts';
+import type { AcuerdoGuardado, AcuerdosDeReunion, CapturarAcuerdoDto, CerrarAcuerdoDto, ListaAcuerdos, PlanesDeTrabajo } from '@megadulces/contracts';
 import { Permission, RequireAnyPermission, RequirePermissions } from '@megadulces/platform-core';
 import { quien, type Sesion } from '../supplier-meetings/supplier-meetings.controller';
 import { SupplierAgreementsService } from './supplier-agreements.service';
@@ -20,6 +20,13 @@ export class SupplierAgreementsController {
   @ApiOperation({ summary: 'PQ.3.10: los acuerdos abiertos (lo vencido primero) y los últimos cerrados' })
   lista(): Promise<ListaAcuerdos> {
     return this.service.lista();
+  }
+
+  @Get('plan')
+  @RequireAnyPermission(Permission.COMPRAS_CITAS_VER, Permission.COMPRAS_CITAS_AGENDAR)
+  @ApiOperation({ summary: 'PQ.3.11: el plan de trabajo del año (a quién le falta, del 80 % de la compra; avance de los acuerdos de sus reuniones de plan)' })
+  planes(@Query('anio') anio?: string): Promise<PlanesDeTrabajo> {
+    return this.service.planes(anio);
   }
 
   @Get('reunion/:meetingId')

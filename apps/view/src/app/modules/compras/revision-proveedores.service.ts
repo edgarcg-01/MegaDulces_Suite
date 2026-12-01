@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
-import type { FichaRevision, FijarPeriodicidadDto, ListaRevision, PeriodicidadGuardada } from '@megadulces/contracts';
+import type { FichaDeVenta, FichaRevision, FijarPeriodicidadDto, ListaRevision, PeriodicidadGuardada } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /**
@@ -19,6 +19,11 @@ export class RevisionProveedoresService {
 
   ficha(codigo: string): Observable<FichaRevision> {
     return this.http.get<FichaRevision>(`${this.base}/${encodeURIComponent(codigo)}`);
+  }
+
+  /** [PQ.3.30] El lado venta de la ficha, aparte (tarda 1–4 s): misma llave que la ficha. */
+  venta(codigo: string): Observable<FichaDeVenta> {
+    return this.http.get<FichaDeVenta>(`${this.base}/${encodeURIComponent(codigo)}/venta`);
   }
 
   fijar(codigo: string, dto: FijarPeriodicidadDto): Observable<PeriodicidadGuardada> {

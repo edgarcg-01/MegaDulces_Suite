@@ -1,10 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Knex } from 'knex';
-import type { AcuerdoGuardado, AcuerdosDeReunion, CapturarAcuerdoDto, ListaAcuerdos } from '@megadulces/contracts';
+import type { AcuerdoGuardado, AcuerdosDeReunion, CapturarAcuerdoDto, ListaAcuerdos, PlanesDeTrabajo } from '@megadulces/contracts';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import type { Quien } from '../supplier-meetings/supplier-meetings.repo';
 import { AcuerdosError } from './supplier-agreements.domain';
-import { capturar, cerrar, editar, iniciar, leerDeReunion, leerLista } from './supplier-agreements.repo';
+import { capturar, cerrar, editar, iniciar, leerDeReunion, leerLista, leerPlanes } from './supplier-agreements.repo';
 
 /** El error del dominio, en el código HTTP que la pantalla sabe leer (con su mensaje en español). */
 export function traducir(e: unknown): never {
@@ -30,6 +30,12 @@ export class SupplierAgreementsService {
   lista(): Promise<ListaAcuerdos> {
     const tenant = this.tenantCtx.requireTenantId();
     return this.tk.run((trx: Knex.Transaction) => leerLista(trx, tenant));
+  }
+
+  /** `[PQ.3.11]` El plan de trabajo del año (DC53, DC54). */
+  planes(anio: unknown): Promise<PlanesDeTrabajo> {
+    const tenant = this.tenantCtx.requireTenantId();
+    return this.tk.run((trx: Knex.Transaction) => leerPlanes(trx, tenant, anio)).catch(traducir);
   }
 
   deReunion(meetingId: string): Promise<AcuerdosDeReunion> {
