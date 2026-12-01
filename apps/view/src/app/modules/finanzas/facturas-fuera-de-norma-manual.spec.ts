@@ -33,7 +33,7 @@ const BANDEJA_SAT = join(__dirname, 'components', 'facturas-sat-bandeja.componen
 const LIBRO = join(__dirname, '..', 'contabilidad', 'pages', 'libro-compras', 'movimientos-no-asociados.component.ts');
 
 /** Espacios normales: el manual y la pantalla usan espacios que no se parten (U+00A0, `&nbsp;`). */
-const plano = (t: string) => t.replace(/&nbsp;/g, ' ').replace(/[ \t\r\n ]+/g, ' ').trim();
+const plano = (t: string) => t.replace(/&nbsp;/g, ' ').replace(/[ \t\r\n\u00a0]+/g, ' ').trim();
 
 /** El texto del manual como lo lee una persona: sin script, sin estilos, sin etiquetas. */
 function textoDelManual(): string {
