@@ -451,7 +451,7 @@ const LC18_STYLES = `
                          el cruce tiene falsos positivos por diseño y quien lleva el libro
                          es quien sabe. -->
                     <p-checkbox [ngModel]="f.incluida" [binary]="true"
-                                [disabled]="!puedeGestionar() || f.prueba_certeza === 'exacta' || f.estatus_sat === 'cancelado'"
+                                [disabled]="!puedeGestionar() || f.prueba_certeza === 'exacta' || f.estatus_sat === 'cancelado' || (!!f.fuera_de_norma && !f.incluida)"
                                 (ngModelChange)="alternar(f, $event)"
                                 [ariaLabel]="'Incluir ' + f.emisor_nombre" />
                   </td>
@@ -526,6 +526,11 @@ const LC18_STYLES = `
                       <span class="na-listo" [pTooltip]="f.prueba_detalle ?? ''">
                         <i class="pi pi-check" aria-hidden="true"></i>Ya en el libro
                       </span>
+                    } @else if (f.fuera_de_norma) {
+                      <!-- PGP.227: la norma fiscal del CFDI. Que regla y donde se decide van en el renglon, corto
+                           (Excluida: ...); la regla entera, en el globo, como «Importe ya posteado». Si alguien la
+                           marco a mano, el bloqueo de arriba lo dice. -->
+                      <p-tag value="Fuera de norma fiscal" severity="warn" [pTooltip]="f.fuera_de_norma ?? ''" />
                     } @else if (f.prueba_certeza === 'por_importe') {
                       <p-tag value="Importe ya posteado" severity="warn" [pTooltip]="f.prueba_detalle ?? ''" />
                     } @else if (!f.account_suffix) {
@@ -916,7 +921,7 @@ export class MovimientosNoAsociadosComponent implements OnInit {
    */
   private grupo(f: FacturaMes): Grupo {
     if (f.prueba_certeza === 'exacta') return 'ya_libro';
-    if (f.estatus_sat === 'cancelado' || f.prueba_certeza === 'por_importe') return 'revisar';
+    if (f.estatus_sat === 'cancelado' || f.prueba_certeza === 'por_importe' || f.fuera_de_norma) return 'revisar';
     if (!f.account_suffix || !f.cuenta_existe) return 'sin_cuenta';
     if (!f.en_libro_reciente) return 'sin_historial';
     return 'entran';

@@ -9,6 +9,19 @@
 ---
 
 ## [Unreleased]
+### Fixed — Contabilidad › Cierre: el testigo de Ventas cuenta sólo facturas de venta, y el ajuste de abono mide lo que la factura sigue debiendo ante el SAT (PGP.228 · 2026-11-30 · en código, sin soltar)
+- Cierre contable: el testigo de Ventas sumaba todas las facturas emitidas; desde finales de octubre eso incluye los recibos de nómina, y la cobertura de 2026 se veía en ~0.87 en vez de ~0.91. Ahora cuenta sólo las facturas de venta del régimen 612 que no están canceladas, y la etiqueta lo dice («con impuestos»). Ningún mes cambia de color.
+- El cuadre fiscal del ingreso, CFDI por CFDI, ya no presenta las 27 facturas de renta (régimen 606) como «plaza en Wincaja» ni las canceladas como diferencia de importe.
+- Ajuste de abono: lo que cada factura sigue debiendo ante el SAT se guardaba siempre como «no medido» porque la consulta fallaba; ahora se mide, y no cuenta un complemento de pago cancelado.
+- Internal: migración `20261130105129` (dos `CREATE OR REPLACE VIEW`, sin datos; se aplica antes de soltar). La vista de cierre tarda ~0.3 s más en su refresco de cada 15 min. Suite `test-newdb-pgp228-emitidas-fuera-de-venta.js`.
+- Internal (PGP.230): compuerta nueva `npm run check:norma-fiscal` en el `pre-push`. Frena siempre un `estatus_sat` comparado con un valor que la base no admite (como el `'Cancelado'` de arriba), y frena una regla NUEVA de la norma fiscal escrita a mano en el servidor: si un CFDI sirve lo decide `normaFiscalDelCfdi`. Nace con 40 comparaciones selladas en 14 archivos; `:self` con 8 casos en rojo a propósito.
+
+### Changed — Compras: una factura fuera de la norma fiscal no se acredita, no se asocia a una póliza ni da por buena una entrada (PGP.227 · 2026-11-29 · en código, sin soltar)
+- Movimientos no asociados (libro de compras): una factura con uso S01 o con régimen distinto de 612, sin la decisión de Administración o Contabilidad, ya no entra sola al TXT; la fila dice «Fuera de norma fiscal», qué regla y dónde se decide (la regla completa, al pasar el puntero por la etiqueta). Si alguien la marca a mano, el mes no se genera hasta que se decida en Finanzas › Facturas fuera de norma o se desmarque. La tarjeta del mes cuenta lo mismo que el detalle.
+- Puente ContPAQi: una póliza de egreso que asociaría una factura así queda frenada con el motivo. Un pago con una PUE de mes anterior no se frena aquí, porque el pago ya ocurrió.
+- Revisión de facturas de entradas: validar una entrada (sola o en lote, también cuando cuadra al peso) o ligarle una factura compartida no acepta una factura fuera de norma; el mensaje dice cuál y dónde se decide.
+- Materialidad: una factura cancelada ante el SAT o emitida por nosotros no se confirma como evidencia; al confirmar en lote, el aviso dice cuántas no se confirmaron y por qué.
+- Internal: usa `frenoDelRegistro` y el lector compartido de PGP.226 (el PR va después de #655). Sin migración. Las suites del libro y del dictamen ya corren enteras contra Postgres (antes morían por `JWT_SECRET`, un `receptor_rfc` sin sembrar y un alias). Medido en prod el 30-nov: detiene 6 de 2,159 entradas por validar y 7 facturas de noviembre del libro ($238,578.33 con impuestos); pólizas y materialidad todavía sin uso.
 ### Added — Pagos › Calendario: un pago sale en transferencia y cheques (PGP.234 · 2026-11-30 · en código, sin soltar)
 - «Preparar pago» ofrece «Sale en varias partes (transferencias o cheques)»: cada parte dice cómo sale, su importe y su cuenta de origen. Así se registra la nómina que se paga con una transferencia y varios cheques; vale para cualquier pago.
 - Cada cheque es su propio pago, con su número y a nombre de quién va (en la nómina, la persona que lo cobra): se imprime con ese nombre, su póliza lo lleva y Kepler lo recibe en las observaciones de su X-D-25. Un pago entero con cheque también lleva «a nombre de».
