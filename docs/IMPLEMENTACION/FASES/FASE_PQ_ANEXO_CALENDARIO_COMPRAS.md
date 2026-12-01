@@ -3,8 +3,10 @@
 > Anexo de [`FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md`](FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md), frente **F2** (agenda de
 > proveedores). Reemplaza el alcance de **PQ.3** y lo parte en **PQ.3.1–PQ.3.14**; absorbe la pestaña Ciclo
 > de **PQ.4** y la fuente del aviso de **PQ.5**. Método: [`METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md).
-> Las decisiones de este anexo se numeran **DC1–DC50** para no confundirlas con las D del plan base.
+> Las decisiones de este anexo se numeran **DC1–DC54** para no confundirlas con las D del plan base.
 > ⭐ **Revisión (PQ.3.9 y PQ.3.30): a quién le debemos la revisión de negocio, con qué números, y DC47–DC50: §10.21.**
+> ⭐ **La ficha del lado venta (PQ.3.30), lo que se midió y DC51–DC52 (qué periodo y qué bloques salen ya): §10.22.**
+> ⭐ **El plan de trabajo anual (PQ.3.11), a quién se le debe y qué acuerdos cuentan (DC53–DC54): §10.23.**
 > ⭐ **Cómo se revisa (reglas por alcance: corporativo, zona o sucursal) y las visitas por WhatsApp: §10.**
 > ⭐ **El apartado se llama «Proveedores» (DC32, 2026-11-24): Calendario · Citas · Revisión · Acuerdos · Listas de
 > precios. Cómo quedó en el menú y qué apartado es cada item: §10.14.**
@@ -170,6 +172,10 @@ Ciclo de Pedido: una sola agenda.
 | DC48 | **La venta de un producto se cuenta para el proveedor de su línea en el catálogo** (PQ.3.30): no se reparte por lo comprado, como en TDA.A2 (una venta no sabe de qué entrega salió). Cierra R5 para la ficha | ✅ Francisco, 2026-11-29 |
 | DC49 | **La cartera en la ficha: totales para todos, detalle para Tesorería** (PQ.3.9): saldo, vencido y lo programado los ve quien ve Citas; el detalle por factura y pago, sólo con la llave de Pagos | ✅ Francisco, 2026-11-29 |
 | DC50 | **El share es la parte del proveedor en la venta de su categoría dentro de Mega Dulces** (PQ.3.30): el de mercado externo sólo si el proveedor lo trae, marcado como dato suyo | ✅ Francisco, 2026-11-29 |
+| DC51 | **La ficha de venta sale ya con lo que las vistas rápidas miden bien** (PQ.3.30, §10.22): venta y margen por categoría, share y pisos de venta, **sin el contado no fiscal (`U-D-12`)**, porque ahí Kepler mezcla la re-factura de las rutas vecinales con venta real y sólo se separan renglón por renglón; lo que queda fuera se dice con su monto. Canal y principales clientes, declarados hasta su base (PQ.3.31) | ✅ Francisco, 2026-11-30 |
+| DC52 | **El periodo de la venta en la ficha** (PQ.3.30): el trimestre de calendario que cerró (DC47) cuando Kepler lo cubre entero en las 9 sucursales; si no, el trimestre en curso a la fecha, y la ficha dice por qué | ✅ Francisco, 2026-11-30 |
+| DC53 | **El plan de trabajo anual se le debe al 80 % de la compra** (PQ.3.11, §10.23): los mismos que llevan la revisión trimestral por su peso (DC10); la pantalla dice cuántos no tienen plan del año y ofrece agendarlo. Los demás pueden tenerlo, pero no cuentan como faltantes | ✅ Francisco, 2026-11-30 |
+| DC54 | **El avance del plan cuenta sólo los acuerdos de sus reuniones de plan de trabajo de ese año** (PQ.3.11, DC12, §9.4): lo que sale de una revisión o de una cita sigue en Acuerdos, pero no mueve el avance del plan | ✅ Francisco, 2026-11-30 |
 | DC39 | **Se retira `import-supplier-params.js`**: el ciclo del motor y el pedido típico salen de una vista derivada de Kepler (regla 1, cero importers). Los valores que nadie sabe quién puso (172 ciclos y 255 mínimos «desconocido») no se promueven a «mínimo pactado»: se declaran y se le muestran a Compras para que capture los reales (PQ.3.25) | 🟡 Claude, 2026-11-25 (técnica, por regla 1) |
 
 ### 4.1 Quién entra (DC6), medido contra los roles de prod
@@ -247,6 +253,7 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | PQ.3.28 | **La pestaña «Condiciones»** (DC38): las condiciones de cada proveedor en un lugar; Parámetros de compra queda con lo del motor. Espera el OK de la jefa de compras y de Edgar | C3 |
 | PQ.3.29 | **La requisición de la Suite atiende la revisión en la sucursal destino** (DC40, §10.18): actividad nueva del calendario, sin marcas automáticas | C0→C3 |
 | PQ.3.30 | **La ficha de revisión, lado venta** (§10.21; DC48, DC50): venta y margen por categoría, share dentro de la categoría, principales clientes, pisos de venta y canales, con la línea del catálogo como proveedor; cada bloque medido contra su fuente antes de pintarse | C0→C3 |
+| PQ.3.31 | **La base de la venta renglón por renglón para la ficha** (§10.22, DC51): canal y principales clientes sin la re-factura vecinal. La línea canónica (`v_kepler_sales_lines`) tarda 12–14 s en vivo y no hay vista materializada con cliente; materializarla es una 2ª materialización de la venta (regla 2) o extender la del sell-out (que cambia cifras publicadas): **la decide Edgar** | C0→C3 |
 
 ## 7. Definición de Terminado
 
@@ -293,6 +300,8 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | 2026-11-25 | **DC40 ✅ · PQ.3.29 🧪** (§10.18): feedback de Compras —que la requisición marque al proveedor como revisado—. Medido: la compra sale de una sucursal y va a otras (253 de 425 requisiciones en 30 días), así que la OC de Kepler no caía en la sucursal de la regla; las 4 marcas «se pidió fuera de Kepler» de 30 días tenían su requisición. La requisición cuenta desde que se crea, en la sucursal destino. Antes/después en prod: «toca hoy» 1 → 0 y «sin ancla» 1 → 0 | Francisco (feedback de Compras) + sesión Claude |
 | 2026-11-26 | **DC43–DC46 ✅ · PQ.3.10 🔨** (§10.20): Francisco decidió los acuerdos —el del proveedor lo sigue el organizador de la cita, los manejan los que agendan Citas, siempre salen de una reunión y las ligas por área van después—. El acuerdo es la novena fuente del contrato único de tareas (ADR-128). Medido antes de construir: 0 citas en prod (Citas salió el 2026-11-26) |
 | 2026-11-29 | **PQ.3.10 ✅ · DC47–DC50 ✅ · PQ.3.9 🔨 · PQ.3.30 ⬜** (§10.21): Acuerdos en prod (#650, mig batch 1280). La Revisión, medida antes de diseñar: el 80 % de la compra son 48 proveedores y ninguno tiene revisión; la tendencia anual no se puede medir (OC en firme desde enero de 2026, sucursales escalonadas); el cumplimiento de surtido no se refresca desde el 2026-10-02. Francisco decidió el periodo de calendario, la venta por la línea del catálogo, la cartera (totales para todos, detalle para Tesorería) y el share dentro de la categoría. La ficha se parte: el lado proveedor (PQ.3.9) y el de venta (PQ.3.30) | Francisco + sesión Claude |
+| 2026-11-30 | **DC51–DC52 ✅ · PQ.3.30 🔨 · PQ.3.31 ⬜** (§10.22): el lado venta, medido antes de construir. Kepler cubre las 9 sucursales desde el 30 de septiembre; la re-factura vecinal infla la línea de 18 de los 45 proveedores con venta en más de 3 % (hasta 14.4 %) y sólo se separa renglón por renglón, igual que el cliente. Francisco eligió sacar ya venta, margen, share y pisos sin el `U-D-12`, con canal y clientes declarados (su base es PQ.3.31), y el trimestre cerrado si Kepler lo cubre entero o el en curso a la fecha | Francisco + sesión Claude |
+| 2026-11-30 | **DC53–DC54 ✅ · PQ.3.11 🔨** (§10.23): el plan de trabajo anual, medido antes de construir: 0 reuniones y 0 acuerdos guardados (Citas se abrió 9 veces en 2 días, Acuerdos 2), 0 acuerdos MKTN001. Francisco decidió que el plan se le debe al 80 % de la compra y que su avance cuenta sólo los acuerdos de sus reuniones de plan | Francisco + sesión Claude |
 
 ---
 
@@ -1914,3 +1923,127 @@ revisión de PEDIDO, otra cosa. Una tabla chica, sólo para las excepciones:
   que falle se declara (`measured: false`), nunca en cero.
 - C3: la respuesta arriba, la lista por peso, «Agendar revisión» abre Citas con el proveedor y el tipo puestos; prueba
   visual en 3 perfiles.
+
+### 10.22 La ficha del lado venta: lo que se midió y lo que sale ya (PQ.3.30 · DC51–DC52 · 2026-11-30)
+
+Medido antes de construir (pg-prod, sólo lectura, 2026-11-30, ventana 1-oct → 29-nov):
+
+- **Kepler cubre las 9 sucursales desde el 30 de septiembre** (`analytics.v_branch_erp_cutover`: la última en cambiarse
+  fue la `00`). Antes, 6 sucursales vendían parte del tiempo en Wincaja, sin costo por renglón ni cliente. Por eso el
+  trimestre jul–sep no está completo en Kepler y una comparación contra el trimestre anterior todavía no se puede hacer.
+- **El margen** (`analytics.v_margin_standard_daily`, VERDAD §16): el **100 %** de la venta neta de la ventana trae costo
+  (del renglón o de la ficha). Venta **sin impuestos** (IVA e IEPS fuera por renglón).
+- **La categoría** (`analytics.v_product_taxonomy`, tipo y grupo de Kepler, DC50): el **99 %** de la venta tiene tipo;
+  «NO APLICA» es un valor real (~9 % de la venta), no un hueco. Tipo y grupo no son jerarquía: la categoría es el PAR.
+- **La línea del catálogo** (DC48): **45 de los 48** proveedores del 80 % tienen venta en su línea.
+- ⛔ **La re-factura de las rutas vecinales** (`U-D-12` que re-emite el ticket, VEC.7): en la ventana es ~2.8 % de la venta
+  de Kepler y ~36 % del canal vecinal; en la línea de cada proveedor, **mediana 2.4 %, p90 6.7 %, máximo 14.4 %; 18 de los
+  45 pasan de 3 %**. En las vistas rápidas va mezclada con el contado no fiscal real (`U-D-12` fuera de las rutas, ~1.9 %
+  de la venta): la vista del margen no trae la marca y la del sell-out la mete en «Vecinal». Sólo la separa la línea
+  canónica (`analytics.v_kepler_sales_lines.es_refactura`), renglón por renglón.
+- **El cliente** sólo existe en esa misma línea: «CONTADO» es el 95 % del mostrador, y en la línea de cada proveedor la
+  venta con cliente identificado va del **15 % al 60 %** (mediana 39 %).
+- ⛔ **La línea canónica no sirve para abrir una ficha**: es una vista en vivo sobre `kdm1`/`kdm2`; una pasada por la
+  ventana tarda **12–14 s**, y acotada a los SKUs de un proveedor el planificador elige un plan que pasó de **300 s** (lo
+  cortó su `statement_timeout`). No hay ninguna vista materializada con cliente.
+- La consulta de la ficha con las vistas rápidas: **0.5–2.6 s la línea + 0.6–1.2 s las categorías** (tres proveedores,
+  del más grande al más chico). Cuadra: la suma de sus categorías = la venta de la línea, al centavo; ninguna categoría con
+  share mayor a 100 %.
+
+**Lo que decidió Francisco el 2026-11-30**
+
+- **DC51 — Sale ya lo que las vistas rápidas miden bien.** Venta y margen por categoría, share en la categoría y pisos de
+  venta, **sin el `U-D-12`**: con eso la re-factura no infla nada; el contado no fiscal real queda fuera y la ficha dice
+  cuánto fue. Canal y principales clientes se **declaran** («no medido», con su porqué) hasta que exista su base:
+  **PQ.3.31**, que es materializar la venta renglón por renglón (2ª materialización, regla 2) o extender la del sell-out
+  (cambia cifras publicadas). Esa la decide Edgar.
+- **DC52 — El periodo.** El trimestre de calendario que cerró (DC47) cuando Kepler lo cubre entero; si no, el trimestre en
+  curso a la fecha, y la ficha lo dice. Hoy sale del 1 de octubre a ayer; desde enero de 2027, oct–dic 2026.
+
+**Cómo queda (los doce pasos, en corto)**
+
+1. **Propósito.** El bloque contesta *«¿cómo se vende lo de este proveedor en Mega Dulces?»*: es la otra mitad de la
+   ficha, la que se lleva a la mesa con el proveedor.
+2. **Quién entra.** Los mismos de la Revisión (`COMPRAS_CITAS_VER` o `COMPRAS_CITAS_AGENDAR`): sin llaves nuevas.
+3. **Estado real.** 0 revisiones hechas; nadie ve hoy la venta de un proveedor junta con su compra.
+4. **Nivel 0 (en la ficha).** Venta del periodo sin impuestos y su margen, con el periodo dicho («oct–dic 2026, a la
+   fecha») y lo que quedó fuera (`U-D-12`).
+5. **Qué no ve.** La venta por SKU (eso es Tienda › Análisis, TDA.A2), la comparación contra el periodo anterior (no hay
+   periodo completo con qué) y el share de mercado externo (sólo si el proveedor lo trae).
+6. **Desglose.** Categorías: tipo › grupo, venta, margen y share, las que juntan el 80 % de su venta y el resto a un clic.
+   Pisos: cada sucursal y las rutas de reparto juntas, con su parte de la venta del proveedor.
+7. **Accesibilidad.** Todo monto dice su base («sin impuestos»); el % sin dato dice «sin dato».
+8. **Ligas.** Viene de la lista de Revisión; la ficha es la misma (side-peek), este bloque llega aparte.
+9. **¿Le toca?** Sí: DC11 lo pidió en la ficha. El análisis fino por producto vive en Tienda.
+10. **Maqueta.** La «Ficha de revisión» del 2026-11-20, bloques de venta.
+11. **Criterios.** Abajo.
+12. **Lo que no puede resolver.** Canal y clientes sin re-factura (PQ.3.31); la tendencia (no hay periodo anterior
+    completo en Kepler); la línea es la de HOY: si a un producto le cambian el proveedor, su venta se re-atribuye sola.
+
+**La API**: `GET compras/proveedores/revision/:codigo/venta`, **aparte de la ficha** (1–4 s), para que el lado proveedor
+no espere a la venta. Devuelve `venta` (medida o declarada), `canales` y `clientes` (declarados, DC51).
+
+**Criterios de aceptación**
+
+- C1: la ventana (DC52) con sus bordes: trimestre cerrado cubierto, cambio de sistema dentro del trimestre, primer día del
+  trimestre, ninguna sucursal con corte; la venta por categoría y por piso suma la de la línea; el share es contra su PAR
+  tipo › grupo y nunca pasa de 100 % sin decirlo; las rutas se juntan en un renglón.
+- C2: contra Postgres real como `app_runtime`, con sustitutos de las vistas de margen y de corte que tienen SUS columnas: el
+  `U-D-12` fuera y su monto dicho, el share contra toda la categoría (de cualquier proveedor), la clave que no existe 404;
+  y el repositorio REAL en sólo lectura contra prod con los mismos cuadres.
+- C3: el bloque en la ficha con su propio estado de carga, la base de impuestos en cada monto, el periodo dicho, canal y
+  clientes declarados; prueba visual en 3 perfiles y oscuro.
+
+### 10.23 El plan de trabajo anual: a quién se le debe y cómo va (PQ.3.11 · DC53–DC54 · 2026-11-30)
+
+Medido antes de construir (pg-prod, sólo lectura, 2026-11-30):
+
+- **0 reuniones** guardadas en Citas (de ningún tipo) y **0 acuerdos**. Citas se abrió **9 veces en 2 días**
+  (`compras_operaciones`, `direccion`, `gerente_compras`) y Acuerdos **2**: la gente ya entra, todavía no captura.
+- **0 acuerdos MKTN001** (`commercial.promo_agreements`): la liga del plan con Mercadotecnia (DC12) no tiene con qué
+  medirse, y además es el segundo tramo de DC46. Se declara.
+- Citas ya guarda el **año del plan** (`supplier_meetings.work_plan_year`, sólo y siempre en el plan de trabajo, 2025–2100)
+  y no limita a uno por proveedor y año: el plan de un año son **sus reuniones de plan de trabajo de ese año** (el
+  arranque y, si hay, sus seguimientos).
+
+**Lo que decidió Francisco el 2026-11-30**
+
+- **DC53 — A quién se le debe.** Al 80 % de la compra de 12 meses, con la MISMA consulta y la MISMA regla que la Revisión
+  (DC10). La pantalla dice cuántos de ellos no tienen plan del año y ofrece «Agendar plan de trabajo» (Citas con el
+  proveedor, el tipo y el año puestos). Los demás pueden tenerlo y se ven, pero no cuentan como faltantes.
+- **DC54 — Qué cuenta.** Sólo los acuerdos de sus reuniones de plan de trabajo de ese año. Lo que sale de una revisión o
+  de una cita sigue en Acuerdos y no mueve el avance del plan.
+
+**Cómo queda (los doce pasos, en corto)**
+
+1. **Propósito.** *«¿Con qué proveedor nos falta el plan del año, y cómo va lo que pactamos en él?»*. El acto que cierra:
+   agendar el plan al que le falta, o abrir el acuerdo atrasado.
+2. **Quién entra.** Los de Citas y Acuerdos (DC41, DC44): `COMPRAS_CITAS_VER` o `COMPRAS_CITAS_AGENDAR`. Sin llaves nuevas.
+3. **Estado real.** 0 planes: el primer uso será agendarlos. Por eso arriba va cuántos faltan del 80 %.
+4. **Nivel 0.** En la pestaña Acuerdos, la vista «Plan de trabajo» con el año: la respuesta (*«Faltan 48 de 48 planes de
+   trabajo 2027 del 80 % de la compra»*), la lista con lo que falta primero (por peso) y después los que tienen plan
+   (lo atrasado primero): proveedor, peso, situación del plan (sin plan · agendado · pasó sin minuta · hecho), avance
+   («3 de 5 cumplidos») y vencidos.
+5. **Qué no ve.** Los acuerdos de revisiones y citas (DC54: siguen en la vista de Acuerdos); el avance de sell-out de cada
+   MKTN001 (DC46, segundo tramo; hoy 0 acuerdos MKTN001), declarado.
+6. **Desglose.** La fila abre el plan en side-peek: sus reuniones (a Citas), el avance por área (compras, Mercadotecnia,
+   Finanzas, Dirección, el proveedor) y cada acuerdo con su responsable, fecha y estado.
+7. **Accesibilidad.** Buscador común; la situación en palabras; el avance como «N de M», no sólo una barra.
+8. **Ligas.** Viene de Citas (la reunión de plan) y de Acuerdos; va a Citas a agendar o a abrir la reunión.
+9. **¿Le toca?** Sí: DC32 lo puso en Acuerdos. Capturar o cerrar acuerdos sigue en la vista de Acuerdos y en la reunión.
+10. **Maqueta.** La de Revisión: respuesta, tira, barra, tabla densa + side-peek.
+11. **Criterios.** Abajo.
+12. **Lo que no resuelve.** La liga con MKTN001 (DC46) y los avisos (correo, PQ.3.12).
+
+**La API**: `GET compras/proveedores/acuerdos/plan?anio=AAAA` (los años que se ofrecen: el en curso, el siguiente y los
+que ya tienen plan). Sin tabla nueva: lee `supplier_meetings` (tipo y año), `supplier_agreements` y el peso de la Revisión.
+
+**Criterios de aceptación**
+
+- C1: la situación del plan con la regla de Citas (hecho manda sobre sin minuta y agendado; la cancelada no cuenta); el
+  avance cuenta cumplidos contra el total sin cancelados, por área; el orden (falta primero, por peso; luego lo atrasado).
+- C2: contra Postgres real como `app_runtime`: el 80 % con la consulta real; un acuerdo de una revisión NO entra al plan;
+  una reunión de plan de OTRO año tampoco; la cancelada no hace plan; sin la compra medida, nadie «falta» y se dice; con
+  otro tenant, nada.
+- C3: la vista en Acuerdos con la respuesta arriba, «Agendar plan de trabajo» sólo con la llave de agendar; prueba visual
+  en 3 perfiles y oscuro.

@@ -36,6 +36,8 @@ describe('[PQ.3.10] cada ruta con su método, su camino y su llave (DC44: las de
   const LEER: [string, RequestMethod, string][] = [
     ['lista', RequestMethod.GET, '/'],
     ['deReunion', RequestMethod.GET, 'reunion/:meetingId'],
+    // [PQ.3.11] El plan de trabajo del año: las mismas llaves de leer (sin llaves nuevas).
+    ['planes', RequestMethod.GET, 'plan'],
   ];
   const AGENDAR: [string, RequestMethod, string][] = [
     ['capturar', RequestMethod.POST, 'reunion/:meetingId'],
@@ -61,7 +63,7 @@ describe('[PQ.3.10] cada ruta con su método, su camino y su llave (DC44: las de
     expect(v).not.toContain(Permission.COMPRAS_CITAS_VER);
   });
 
-  it('las siete rutas, ni una más (una ruta nueva entra a esta lista con su llave)', () => {
+  it('las ocho rutas, ni una más (una ruta nueva entra a esta lista con su llave)', () => {
     const conRuta = Object.getOwnPropertyNames(SupplierAgreementsController.prototype)
       .filter((k) => k !== 'constructor' && Reflect.getMetadata(METHOD_METADATA, P[k]) !== undefined);
     expect(conRuta.sort()).toEqual([...LEER, ...AGENDAR].map(([h]) => h).sort());

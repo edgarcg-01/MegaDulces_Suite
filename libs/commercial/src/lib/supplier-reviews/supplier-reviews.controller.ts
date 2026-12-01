@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Put, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { FichaRevision, FijarPeriodicidadDto, ListaRevision, PeriodicidadGuardada } from '@megadulces/contracts';
+import type { FichaDeVenta, FichaRevision, FijarPeriodicidadDto, ListaRevision, PeriodicidadGuardada } from '@megadulces/contracts';
 import { Permission, RequireAnyPermission, RequirePermissions } from '@megadulces/platform-core';
 import { quien, type Sesion } from '../supplier-meetings/supplier-meetings.controller';
 import { SupplierReviewsService } from './supplier-reviews.service';
@@ -26,6 +26,13 @@ export class SupplierReviewsController {
   @ApiOperation({ summary: 'PQ.3.9: la ficha del lado proveedor (compra, reuniones, acuerdos, plazo, cartera, surtido); lo no medido, declarado' })
   ficha(@Param('codigo') codigo: string): Promise<FichaRevision> {
     return this.service.ficha(codigo);
+  }
+
+  @Get(':codigo/venta')
+  @RequireAnyPermission(Permission.COMPRAS_CITAS_VER, Permission.COMPRAS_CITAS_AGENDAR)
+  @ApiOperation({ summary: 'PQ.3.30: la ficha del lado venta (venta y margen por categoría, share y pisos, sin el U-D-12; canal y clientes declarados)' })
+  venta(@Param('codigo') codigo: string): Promise<FichaDeVenta> {
+    return this.service.venta(codigo);
   }
 
   @Put(':codigo/periodicidad')

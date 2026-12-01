@@ -2,13 +2,13 @@ import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Opt
 import type { Knex } from 'knex';
 import {
   SUPPLIER_BALANCE_PORT,
-  type BloqueNoMedido, type CarteraDeLaFicha, type FichaRevision, type ListaRevision, type PeriodicidadGuardada,
+  type BloqueNoMedido, type CarteraDeLaFicha, type FichaDeVenta, type FichaRevision, type ListaRevision, type PeriodicidadGuardada,
   type SupplierBalancePort,
 } from '@megadulces/contracts';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import type { Quien } from '../supplier-meetings/supplier-meetings.repo';
 import { RevisionError } from './supplier-reviews.domain';
-import { fijarPeriodicidad, leerFicha, leerLista } from './supplier-reviews.repo';
+import { fijarPeriodicidad, leerFicha, leerLista, leerVenta } from './supplier-reviews.repo';
 
 /** El error del dominio, en el código HTTP que la pantalla sabe leer (con su mensaje en español). */
 export function traducir(e: unknown): never {
@@ -44,6 +44,12 @@ export class SupplierReviewsService {
     const tenant = this.tenantCtx.requireTenantId();
     const base = await this.tk.run((trx: Knex.Transaction) => leerFicha(trx, tenant, codigo)).catch(traducir);
     return { ...base, cartera: await this.cartera(base.proveedor.supplier_code, base.hoy) };
+  }
+
+  /** `[PQ.3.30]` La ficha del lado venta (DC51, DC52): aparte de la ficha porque tarda 1–4 s. */
+  venta(codigo: string): Promise<FichaDeVenta> {
+    const tenant = this.tenantCtx.requireTenantId();
+    return this.tk.run((trx: Knex.Transaction) => leerVenta(trx, tenant, codigo)).catch(traducir);
   }
 
   fijar(quien: Quien, codigo: string, dto: unknown): Promise<PeriodicidadGuardada> {

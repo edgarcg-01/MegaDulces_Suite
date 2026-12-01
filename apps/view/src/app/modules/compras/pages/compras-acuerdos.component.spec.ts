@@ -43,6 +43,9 @@ function montar(o: { agendar?: boolean; error?: boolean; query?: Record<string, 
     lista: vi.fn(() => (o.error ? throwError(() => ({ status: 500 })) : of(lista()))),
     deReunion: vi.fn(), capturar: vi.fn(), editar: vi.fn(() => of({ id: 'a2' })),
     iniciar: vi.fn(() => of({ id: 'a1' })), cumplir: vi.fn(() => of({ id: 'a1' })), cancelar: vi.fn(() => of({ id: 'a1' })),
+    // [PQ.3.11] El plan de trabajo (vive en esta pestaña): un año sin planes.
+    planes: vi.fn((anio?: number) => of({ hoy: '2026-11-30', anio: anio ?? 2026, anios: [2026, 2027], peso: { measured: true, note: null, umbral_pct: 80 },
+      conteos: { deben: 0, faltan: 0, con_plan: 0, con_vencidos: 0 }, planes: [], mercadotecnia: { measured: false, note: 'Se declara (DC46).' } })),
   };
   const citas = { opciones: vi.fn(() => of({ personas: [{ user_id: 'U-LUIS', nombre: 'Luis Mercadotecnia', puesto: 'mkt', area: 'marketing' }] } as OpcionesCitas)) };
   const agendar = o.agendar ?? true;
@@ -147,5 +150,39 @@ describe('[PQ.3.10] Acuerdos · la pestaña', () => {
     const nada = montar({ query: { acuerdo: 'no-existe' } });
     expect(nada.c.sel()).toBeNull();
     expect(nada.c.aviso()).toContain('no está entre los que se cargaron');
+  });
+});
+
+describe('[PQ.3.11] Acuerdos · la vista «Plan de trabajo» en la misma pestaña', () => {
+  it('abre en la lista de acuerdos; el plan no se pide hasta elegirlo', () => {
+    const { el, api } = montar();
+    expect(el.querySelector('app-plan-de-trabajo')).toBeNull();
+    expect(api.planes).not.toHaveBeenCalled();
+  });
+
+  it('?modo=plan&anio=2027 abre el plan de ese año (y no la lista)', () => {
+    const { el, api, c } = montar({ query: { modo: 'plan', anio: '2027' } });
+    expect(c.modo()).toBe('plan');
+    expect(el.querySelector('app-plan-de-trabajo')).not.toBeNull();
+    expect(el.querySelector('.ac-respuesta')).toBeNull();
+    expect(api.planes).toHaveBeenCalledWith(2027);
+  });
+
+  it('elegir «Plan de trabajo» lo pide sin año (el en curso); un modo raro no cambia nada', () => {
+    const { f, c, el, api } = montar();
+    c.cambiarModo('otra_cosa');
+    expect(c.modo()).toBe('acuerdos');
+    c.cambiarModo('plan');
+    f.detectChanges();
+    expect(el.querySelector('app-plan-de-trabajo')).not.toBeNull();
+    expect(api.planes).toHaveBeenCalledWith(undefined);
+  });
+
+  it('«Ver sus acuerdos en la lista» regresa a la lista con el buscador en la clave', () => {
+    const { f, c } = montar({ query: { modo: 'plan' } });
+    c.verAcuerdosDe('PRV01');
+    f.detectChanges();
+    expect(c.modo()).toBe('acuerdos');
+    expect(c.q()).toBe('PRV01');
   });
 });

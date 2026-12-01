@@ -66,6 +66,15 @@
 .rv-meses th { font-weight: var(--fw-medium); color: var(--fg-2); text-align: left; padding: 2px var(--sp-2) 2px 0; }
 .rv-meses td { padding: 2px var(--sp-2) 2px 0; border-top: 1px solid var(--border-color); }
 .rv-meses .rv-num { text-align: right; }
+/* [PQ.3.30] Las tablas de venta ocupan el ancho de la ficha. El nombre largo de una categoría se parte por PALABRA (con
+   «anywhere» la columna se encogía a 61 px en el celular y partía «MAZAPA-N»); la cifra no se parte (.rv-num), el
+   ENCABEZADO sí: con «Su parte de la categoría» sin partir la tabla medía 362 px en una sección de 349 (prueba visual). */
+.rv-venta { width: 100%; }
+.rv-venta td:first-child { overflow-wrap: break-word; }
+.rv-venta th.rv-num { white-space: normal; }
+/* Un código de documento de Kepler no se parte en su guion («U-» / «D-12» en el celular). */
+.rv-codigo { white-space: nowrap; }
+.rv-mas { margin-top: var(--sp-1); text-decoration: underline; text-decoration-color: var(--action); text-underline-offset: 3px; }
 .rv-dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--sp-3); margin: 0; font-variant-numeric: tabular-nums; }
 .rv-dl dt { color: var(--fg-2); }
 .rv-dl dd { margin: 0; color: var(--fg-1); }

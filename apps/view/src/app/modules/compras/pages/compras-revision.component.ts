@@ -11,7 +11,8 @@ import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
 import {
   ETIQUETA_TIPO_REUNION, ETIQUETA_SITUACION_REUNION, MAX_NOTA_PERIODICIDAD,
-  type FichaRevision, type FilaRevision, type ListaRevision, type PeriodoRevision, type SituacionRevision, type TipoReunion,
+  type FichaDeVenta, type FichaRevision, type FilaRevision, type ListaRevision, type PeriodoRevision, type SituacionRevision,
+  type TipoReunion,
 } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
@@ -27,9 +28,10 @@ import { RevisionProveedoresService } from '../revision-proveedores.service';
 import { fechaMx, ptDialogoTactil } from '../acuerdos-proveedores';
 import { diaCorto, diaLargo } from '../citas-proveedores';
 import {
-  agendarRevision, enLaVista, etiquetaSituacion, filtrarRevision, historiaEnPalabras, mesEnPalabras, OPCIONES_PERIODICIDAD,
-  periodicidadEnPalabras, pesoEnPalabras, pesos, pesosConCentavos, plazoEnPalabras, proveedorEnPalabras,
-  respuestaRevision, saldoDeCartera, SEVERIDAD_REVISION, situacionAparte, ultimaEnPalabras, type VistaRevision,
+  agendarRevision, categoriaEnPalabras, categoriasDeEntrada, enLaVista, etiquetaSituacion, filtrarRevision, historiaEnPalabras,
+  mesEnPalabras, OPCIONES_PERIODICIDAD, periodicidadEnPalabras, pesoEnPalabras, pesos, pesosConCentavos, pisoEnPalabras,
+  plazoEnPalabras, proveedorEnPalabras, respuestaRevision, saldoDeCartera, SEVERIDAD_REVISION, situacionAparte,
+  ultimaEnPalabras, ventanaEnPalabras, type VistaRevision,
 } from '../revision-proveedores';
 
 /**
@@ -56,8 +58,18 @@ import {
  *  9. **¿Le toca?** La lista y la periodicidad, aquí; la reunión, en Citas; los acuerdos, en Acuerdos.
  * 10. **Maqueta.** La de Acuerdos: cabecera, pestañas, respuesta, tira, barra, tabla densa + side-peek.
  * 11. **Aceptación.** 44 px al dedo; nada se sale a 390 px; ningún cero mientras carga o con error; montos con su base.
- * 12. **Lo que no resuelve.** La tendencia anual (historia de OC escalonada), el tiempo de entrega (PQ.3.27) y el lado
- *     venta de la ficha (PQ.3.30).
+ * 12. **Lo que no resuelve.** La tendencia anual (historia de OC escalonada) y el tiempo de entrega (PQ.3.27).
+ *
+ * `[PQ.3.30]` **El lado venta de la ficha** (anexo C §10.22; DC48, DC50, DC51, DC52), las cinco preguntas:
+ *  1. **Qué ve y en qué orden**: justo después de la compra (las dos mitades de la mesa), la venta de su línea sin
+ *     impuestos y su margen; el periodo dicho (y por qué no es el trimestre cerrado); lo que quedó fuera (U-D-12); las
+ *     categorías que juntan el 80 % de su venta con su parte de la categoría; dónde se vende, con las rutas juntas.
+ *  2. **Qué no ve**: la venta por producto (Tienda › Análisis), la comparación contra el periodo anterior (no hay uno
+ *     completo en Kepler) y el share de mercado externo (sólo si el proveedor lo trae).
+ *  3. **Accesibilidad**: cada monto con su base, «sin dato» en vez de un % vacío, el resto de las categorías a un clic,
+ *     tablas con su nombre para el lector de pantalla.
+ *  4. **Ligas**: llega aparte (1–4 s) con su propio estado de carga; la ficha del lado proveedor no la espera.
+ *  5. **¿Le toca?** Sí: DC11 pidió la venta en la ficha. Canal y principales clientes se declaran (PQ.3.31).
  *
  * Jerarquía (§Q.5): primario = la respuesta y el proveedor de cada renglón; secundario = situación y peso; terciario =
  * periodicidad, clave y última revisión.
@@ -209,6 +221,55 @@ import {
                     <p class="rv-sub">{{ x.compra.note }} Historia: {{ historia(x.compra.historia) }}.</p>
                   } @else { <p class="rv-declarado">{{ x.compra.note }}</p> }
                   <p class="rv-declarado"><strong>Tendencia: no se mide.</strong> {{ x.tendencia.note }}</p>
+                </section>
+
+                <!-- [PQ.3.30] El lado venta: llega APARTE (1–4 s) con su propio estado; la ficha no lo espera. -->
+                <section aria-labelledby="rv-venta-titulo">
+                  <h3 id="rv-venta-titulo">Venta de su línea <span class="rv-base">sin impuestos</span></h3>
+                  <app-load-state [loading]="cargandoVenta()" [error]="errorVenta()" [isEmpty]="false" [skeletonRows]="4" (retry)="cargarVenta(f.supplier_code)">
+                    @if (venta(); as vv) {
+                      @if (vv.venta.measured) {
+                        @let v = vv.venta;
+                        <p class="rv-cifra">{{ pesos(v.venta) }}
+                          <span class="rv-sub rv-inline">· margen {{ porc(v.margen_pct) }}</span></p>
+                        <p class="rv-sub">{{ ventana(v) }}</p>
+                        @if (v.fuera_ud12 > 0) {
+                          <p class="rv-sub">Quedaron fuera {{ pesos(v.fuera_ud12) }} sin impuestos del contado no fiscal (<span class="rv-codigo">U-D-12</span>).</p>
+                        }
+                        @if (v.costeada_pct !== null && v.costeada_pct < 100) {
+                          <p class="rv-sub">El margen es sobre el {{ porc(v.costeada_pct) }} de la venta que trae costo.</p>
+                        }
+                        @if (v.categorias.length) {
+                          <table class="rv-meses rv-venta" aria-label="Venta de su línea por categoría de Kepler, sin impuestos">
+                            <thead><tr><th>Categoría</th><th class="rv-num">Venta sin impuestos</th><th class="rv-num">Margen</th><th class="rv-num">Su parte de la categoría</th></tr></thead>
+                            <tbody>
+                              @for (c of v.categorias.slice(0, todasCategorias() ? v.categorias.length : deEntrada(v.categorias)); track $index) {
+                                <tr><td>{{ categoria(c) }}</td><td class="rv-num">{{ pesos(c.venta) }}</td><td class="rv-num">{{ porc(c.margen_pct) }}</td><td class="rv-num">{{ porc(c.share_pct) }}</td></tr>
+                              }
+                            </tbody>
+                          </table>
+                          @if (!todasCategorias() && v.categorias.length > deEntrada(v.categorias)) {
+                            <button type="button" class="rv-link rv-mas" (click)="todasCategorias.set(true)">
+                              Ver las {{ v.categorias.length - deEntrada(v.categorias) }} categorías restantes</button>
+                          }
+                          <p class="rv-sub">«Su parte» es su venta dentro de toda la venta de esa categoría en Mega Dulces, de cualquier proveedor.</p>
+                        }
+                        @if (v.pisos.length) {
+                          <table class="rv-meses rv-venta" aria-label="Dónde se vende su línea, sin impuestos">
+                            <thead><tr><th>Dónde se vende</th><th class="rv-num">Venta sin impuestos</th><th class="rv-num">Su parte</th></tr></thead>
+                            <tbody>
+                              @for (p of v.pisos; track p.codigo) {
+                                <tr><td>{{ piso(p) }}</td><td class="rv-num">{{ pesos(p.venta) }}</td><td class="rv-num">{{ porc(p.pct) }}</td></tr>
+                              }
+                            </tbody>
+                          </table>
+                        }
+                        <p class="rv-sub">{{ v.note }}</p>
+                      } @else { <p class="rv-declarado">{{ vv.venta.note }}</p> }
+                      <p class="rv-declarado"><strong>Canales: no se mide todavía.</strong> {{ vv.canales.note }}</p>
+                      <p class="rv-declarado"><strong>Principales clientes: no se mide todavía.</strong> {{ vv.clientes.note }}</p>
+                    }
+                  </app-load-state>
                 </section>
 
                 <section>
@@ -394,6 +455,11 @@ export class ComprasRevisionComponent implements OnInit {
   readonly ficha = signal<FichaRevision | null>(null);
   readonly cargandoFicha = signal(false);
   readonly errorFicha = signal<string | null>(null);
+  /** `[PQ.3.30]` El lado venta: aparte de la ficha, con su propio estado. */
+  readonly venta = signal<FichaDeVenta | null>(null);
+  readonly cargandoVenta = signal(false);
+  readonly errorVenta = signal<string | null>(null);
+  readonly todasCategorias = signal(false);
   readonly dlg = signal(false);
   readonly dlgProveedor = signal<FilaRevision | null>(null);
   readonly errorDlg = signal<string | null>(null);
@@ -416,6 +482,10 @@ export class ComprasRevisionComponent implements OnInit {
   readonly mes = mesEnPalabras;
   readonly historia = historiaEnPalabras;
   readonly plazo = plazoEnPalabras;
+  readonly ventana = ventanaEnPalabras;
+  readonly categoria = categoriaEnPalabras;
+  readonly deEntrada = categoriasDeEntrada;
+  readonly piso = pisoEnPalabras;
   readonly diaCorto = diaCorto;
   readonly diaLargo = diaLargo;
   readonly fechaMx = fechaMx;
@@ -473,12 +543,27 @@ export class ComprasRevisionComponent implements OnInit {
   abrir(f: FilaRevision): void {
     this.sel.set(f);
     this.cargarFicha(f.supplier_code);
+    this.cargarVenta(f.supplier_code);
   }
 
   cerrar(): void {
     this.sel.set(null);
     this.ficha.set(null);
     this.errorFicha.set(null);
+    this.venta.set(null);
+    this.errorVenta.set(null);
+  }
+
+  /** `[PQ.3.30]` La venta llega aparte: si la persona ya abrió otro proveedor, la respuesta vieja no se pinta. */
+  cargarVenta(codigo: string): void {
+    this.venta.set(null);
+    this.errorVenta.set(null);
+    this.todasCategorias.set(false);
+    this.cargandoVenta.set(true);
+    this.api.venta(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (v) => { if (this.sel()?.supplier_code === codigo) { this.venta.set(v); this.cargandoVenta.set(false); } },
+      error: (e) => { if (this.sel()?.supplier_code === codigo) { this.errorVenta.set(motivoHttp(e, 'leer la venta del proveedor')); this.cargandoVenta.set(false); } },
+    });
   }
 
   cargarFicha(codigo: string): void {

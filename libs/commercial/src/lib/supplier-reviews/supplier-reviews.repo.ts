@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import type { Knex } from 'knex';
 import {
   PERIODOS_REVISION, SITUACIONES_REVISION, UMBRAL_COMPRA_REVISION_PCT,
-  type BloqueNoMedido, type CompraDeLaFicha, type CondicionDeLaFicha, type FichaRevision, type FilaRevision, type ListaRevision,
+  type BloqueNoMedido, type CompraDeLaFicha, type CondicionDeLaFicha, type FichaDeVenta, type FichaRevision, type FilaRevision, type ListaRevision,
   type PeriodicidadGuardada, type PeriodoConFecha, type PeriodoEnCurso, type PeriodoRevision, type ReunionDeRevisionBreve,
   type SituacionRevision, type SurtidoDeLaFicha, type TipoReunion,
 } from '@megadulces/contracts';
@@ -14,6 +14,9 @@ import {
   diasQueQuedan, historiaSinHuecos, notaDeTendencia, ordenarRevision, periodicidadQueManda, periodoQueContiene, RevisionError,
   situacionEnElPeriodo, ultimaHecha, validarPeriodicidad, type ReunionDeRevision,
 } from './supplier-reviews.domain';
+import {
+  armarVenta, NOTA_CANALES, NOTA_CLIENTES, NOTA_VENTA, ventanaDeVenta, type RenglonDeVenta, type TotalDeCategoria,
+} from './supplier-reviews.venta.domain';
 
 /**
  * `[PQ.3.9]` Compras › Proveedores › Revisión — el acceso a la base (C2). Cada función recibe la transacción con el tenant
@@ -64,12 +67,32 @@ async function aparte<T>(trx: Knex.Transaction, que: string, fn: (sp: Knex.Trans
   }
 }
 
-const breve = (r: ReunionDeRevision, ahora: string): ReunionDeRevisionBreve => ({ id: r.id, starts_at: r.starts_at, situacion: situacionDeReunion(r, ahora) });
+/** Una reunión en corto, con la situación de Citas. `[PQ.3.11]` La usa también el plan de trabajo. */
+export const breve = (r: ReunionDeRevision, ahora: string): ReunionDeRevisionBreve => ({ id: r.id, starts_at: r.starts_at, situacion: situacionDeReunion(r, ahora) });
 
 /** Todo lo que la lista necesita, del universo completo (el 80 % se mide contra TODA la compra, no contra un proveedor). */
+/**
+ * El universo de la Revisión (el del Calendario más las claves con periodicidad fijada), sus nombres y el peso de cada
+ * clave en la compra de 12 meses: la MISMA compra y la MISMA regla del 80 % que el embudo (DC10). `[PQ.3.11]` El plan de
+ * trabajo la usa tal cual para saber a quién se le debe (DC53): un solo cálculo del 80 %, no dos.
+ */
+export interface UniversoConPeso {
+  readonly codes: readonly string[];
+  readonly fija: ReadonlyMap<string, { supplier_code: string; period: PeriodoRevision; note: string | null }>;
+  readonly nombres: ReadonlyMap<string, string>;
+  /** Las claves del 80 %; `null` = la compra no se pudo medir. */
+  readonly pesan: ReadonlySet<string> | null;
+  readonly pct: (code: string) => number | null;
+  readonly peso: ListaRevision['peso'];
+}
+
 async function armar(trx: Knex.Transaction, tenant: string): Promise<{ hoy: string; ahora: string; lista: ListaRevision; reuniones: ReunionLeida[] }> {
   const { hoy, ahora } = await relojMx(trx);
+  const { codes, fija, nombres, pesan, pct, peso } = await universoConPeso(trx, tenant, hoy);
+  return armarCon(trx, tenant, hoy, ahora, { codes, fija, nombres, pesan, pct, peso });
+}
 
+export async function universoConPeso(trx: Knex.Transaction, tenant: string, hoy: string): Promise<UniversoConPeso> {
   // El universo del Calendario (la vista PQ.3.1) y las periodicidades fijadas (también de claves fuera de él).
   const universo = (await trx.raw(
     `SELECT supplier_code FROM commercial.v_purchase_calendar_proposal WHERE tenant_id = ?`, [tenant])).rows as { supplier_code: string }[];
@@ -94,7 +117,20 @@ async function armar(trx: Knex.Transaction, tenant: string): Promise<{ hoy: stri
     : null;
   const pct = (c: string): number | null =>
     !compra ? null : total > 0 ? Math.round((1000 * Math.max(0, compra.get(c)?.monto ?? 0)) / total) / 10 : 0;
+  return {
+    codes, fija, nombres, pesan, pct,
+    peso: {
+      measured: !!compra,
+      note: compra ? null : `No se pudo leer la compra de 12 meses (${errorCompra || 'sin detalle'}): la regla del 80 % no se aplicó y sólo cuentan las periodicidades fijadas.`,
+      umbral_pct: UMBRAL_COMPRA_REVISION_PCT,
+    },
+  };
+}
 
+async function armarCon(
+  trx: Knex.Transaction, tenant: string, hoy: string, ahora: string, u: UniversoConPeso,
+): Promise<{ hoy: string; ahora: string; lista: ListaRevision; reuniones: ReunionLeida[] }> {
+  const { codes, fija, nombres, pesan, pct, peso } = u;
   const reuniones = (await trx.raw(`
     SELECT id::text AS id, supplier_code, kind, status, ${ISO('starts_at')} AS starts_at, ${ISO('ends_at')} AS ends_at
       FROM ${MEETINGS} WHERE tenant_id = ? ORDER BY starts_at`, [tenant])).rows as ReunionLeida[];
@@ -148,11 +184,7 @@ async function armar(trx: Knex.Transaction, tenant: string): Promise<{ hoy: stri
     lista: {
       hoy,
       periodos,
-      peso: {
-        measured: !!compra,
-        note: compra ? null : `No se pudo leer la compra de 12 meses (${errorCompra || 'sin detalle'}): la regla del 80 % no se aplicó y sólo cuentan las periodicidades fijadas.`,
-        umbral_pct: UMBRAL_COMPRA_REVISION_PCT,
-      },
+      peso,
       conteos: {
         ...conteos,
         a_pedido: filas.filter((x) => x.periodo === 'on_request').length,
@@ -304,6 +336,75 @@ export async function leerFicha(trx: Knex.Transaction, tenant: string, codigo: s
     mercadotecnia,
     tiempo_entrega: NO_MEDIDO('No se mide todavía: en Kepler la mayoría de las órdenes se capturan el mismo día que la entrada, así que su diferencia no es el tiempo real. Es PQ.3.27.'),
   };
+}
+
+// ── `[PQ.3.30]` La ficha del lado VENTA (anexo C §10.22; DC48, DC50, DC51, DC52) ───────────────────────────────────────
+//
+// Las tres fuentes ya existen y se leen como están (ADR-056, regla 1: nada se copia):
+//  - `analytics.v_margin_standard_daily` — venta neta SIN impuestos y su costo, por almacén × producto × día × documento
+//    (VERDAD §16; nunca `mv_sales_blended`, que repite el markup). Medido el 2026-11-30: el 100 % de la venta de oct–nov trae
+//    costo. El `U-D-12` (doctype 12) se deja fuera y se suma aparte (DC51): mezcla la re-factura vecinal con venta real.
+//  - `analytics.v_product_taxonomy` — el tipo y el grupo de Kepler por SKU (DC50; `catalog.products.category_id` no sirve).
+//  - `analytics.v_branch_erp_cutover` — desde cuándo vende cada sucursal en Kepler (DC52, VERDAD §5).
+const MARGEN = 'analytics.v_margin_standard_daily';
+const TAXONOMIA = 'analytics.v_product_taxonomy';
+const CORTE = 'analytics.v_branch_erp_cutover';
+
+/**
+ * `GET /compras/proveedores/revision/:codigo/venta` — la venta de la línea del proveedor en el catálogo (DC48), en la
+ * ventana de DC52: total, margen, por categoría con su share y por piso. Canal y clientes, declarados (DC51, PQ.3.31). Lo
+ * que no se pudo leer se declara; una clave que no está en el catálogo es 404.
+ */
+export async function leerVenta(trx: Knex.Transaction, tenant: string, codigo: string): Promise<FichaDeVenta> {
+  const code = clave(codigo);
+  const hay = await trx('catalog.suppliers').where({ tenant_id: tenant, code }).first('id');
+  if (!hay) throw new RevisionError('no_encontrada', `La clave ${code} no está en el catálogo de proveedores.`);
+  const { hoy } = await relojMx(trx);
+  const con = (venta: FichaDeVenta['venta']): FichaDeVenta => ({
+    supplier_code: code, venta, canales: NO_MEDIDO(NOTA_CANALES), clientes: NO_MEDIDO(NOTA_CLIENTES),
+  });
+
+  // La última sucursal en cambiarse a Kepler decide qué trimestre está completo. `-infinity` = vendió siempre en Kepler.
+  const corteR = await aparte(trx, 'cambio a Kepler', async (sp) => (await sp.raw(`
+    SELECT count(*)::int AS n, max(cutover_date) FILTER (WHERE cutover_date > '-infinity'::date)::text AS desde
+      FROM ${CORTE} WHERE tenant_id = ?`, [tenant])).rows[0] as { n: number; desde: string | null });
+  if (!corteR.ok) return con(NO_MEDIDO(`No se pudo leer desde cuándo vende cada sucursal en Kepler: ${corteR.error}`));
+  if (!Number(corteR.v?.n)) {
+    return con(NO_MEDIDO('No hay registro de cuándo empezó cada sucursal a vender en Kepler: sin eso no se sabe qué periodo está completo.'));
+  }
+  const ventana = ventanaDeVenta(hoy, corteR.v.desde ?? null);
+  if ('sin' in ventana) return con(NO_MEDIDO(ventana.sin));
+
+  const ventaR = await aparte(trx, 'venta', async (sp) => {
+    const renglones = ((await sp.raw(`
+      SELECT t.tipo_code, t.tipo_nombre AS tipo, t.grupo_code, t.grupo_nombre AS grupo,
+             w.code AS almacen, w.name AS almacen_nombre, m.es_ruta,
+             COALESCE(sum(m.venta_neta) FILTER (WHERE m.doctype <> 12), 0)::float8 AS venta,
+             COALESCE(sum(m.venta_neta_costeada) FILTER (WHERE m.doctype <> 12), 0)::float8 AS costeada,
+             (sum(m.cogs) FILTER (WHERE m.doctype <> 12))::float8 AS cogs,
+             COALESCE(sum(m.venta_neta) FILTER (WHERE m.doctype = 12), 0)::float8 AS ud12,
+             (max(m.sale_date) FILTER (WHERE m.doctype <> 12))::text AS al
+        FROM ${MARGEN} m
+        JOIN catalog.products p ON p.id = m.product_id
+        JOIN catalog.suppliers s ON s.id = p.supplier_id
+        JOIN commercial.warehouses w ON w.id = m.warehouse_id
+        LEFT JOIN ${TAXONOMIA} t ON t.sku = m.sku
+       WHERE m.tenant_id = ? AND s.tenant_id = ? AND s.code = ? AND m.sale_date BETWEEN ?::date AND ?::date
+       GROUP BY 1, 2, 3, 4, 5, 6, 7`, [tenant, tenant, code, ventana.desde, ventana.hasta])).rows as RenglonDeVenta[])
+      .map((r) => ({ ...r, es_ruta: Boolean(r.es_ruta) }));
+    // La venta de TODA la categoría (de cualquier proveedor), sólo de las categorías donde vendió la línea.
+    const pares = [...new Set(renglones.filter((r) => r.tipo_code && r.grupo_code && Number(r.venta) !== 0)
+      .map((r) => `${r.tipo_code}|${r.grupo_code}`))];
+    const totales = pares.length ? ((await sp.raw(`
+      SELECT t.tipo_code, t.grupo_code, COALESCE(sum(m.venta_neta), 0)::float8 AS venta
+        FROM ${MARGEN} m JOIN ${TAXONOMIA} t ON t.sku = m.sku
+       WHERE m.tenant_id = ? AND m.sale_date BETWEEN ?::date AND ?::date AND m.doctype <> 12
+         AND t.tipo_code || '|' || t.grupo_code = ANY(?::text[])
+       GROUP BY 1, 2`, [tenant, ventana.desde, ventana.hasta, pares])).rows as TotalDeCategoria[]) : [];
+    return armarVenta(renglones, totales);
+  });
+  if (!ventaR.ok) return con(NO_MEDIDO(`No se pudo leer la venta de este proveedor: ${ventaR.error}`));
+  return con({ measured: true, base: 'sin_impuestos', ventana, ...ventaR.v, note: NOTA_VENTA });
 }
 
 /**
