@@ -626,6 +626,8 @@ export class ContabilidadMaterialidadComponent {
           // ⚠️ `confirmadas: 0` NO es un error del servidor: alguien más ya la confirmó o la quitó.
           // Decir "Confirmada" ahí sería afirmar algo que esta sesión no hizo.
           if (r?.confirmadas) this.toast.add({ severity: 'success', summary: 'Confirmada', detail: 'La propuesta ya es evidencia.' });
+          // [PGP.227] La factura se canceló después de proponerla: no prueba la operación, y se dice por qué.
+          else if (r?.detenidas?.length) this.toast.add({ severity: 'warn', summary: 'No se confirmó', detail: r.detenidas[0].motivo });
           else this.toast.add({ severity: 'info', summary: 'Sin cambios', detail: 'Esa propuesta ya no estaba pendiente. Se recarga la lista.' });
           this.reloadRecon();
         },
@@ -652,10 +654,16 @@ export class ContabilidadMaterialidadComponent {
           // Se reporta lo que el servidor DIJO que confirmó, no lo que se pidió: si otra sesión
           // tocó algunas en el medio, los dos números difieren y hay que decirlo.
           const n = r?.confirmadas ?? 0;
+          // [PGP.227] Las detenidas no son «ya no estaba pendiente»: su factura se canceló y no prueba la operación.
+          const detenidas = r?.detenidas ?? [];
+          const det = detenidas.length;
+          const resto = ids.length - n - det;
           this.toast.add({
             severity: n === ids.length ? 'success' : 'warn',
             summary: `${n} confirmada${n === 1 ? '' : 's'}`,
-            detail: n === ids.length ? 'Ya son evidencia de materialidad.' : `Se pidieron ${ids.length}; el resto ya no estaba pendiente.`,
+            detail: n === ids.length ? 'Ya son evidencia de materialidad.'
+              : [det ? `${det} no se confirmaron: ${detenidas[0].motivo}` : '', resto > 0 ? `${resto} ya no estaban pendientes` : '']
+                .filter(Boolean).join(' · ') + '.',
           });
           this.reloadRecon();
         },
