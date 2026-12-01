@@ -19,6 +19,8 @@ interface Fake {
   ventas?: Array<Record<string, unknown>>;
   personas?: Array<Record<string, unknown>>;
   asignados?: Array<Record<string, unknown>>;
+  /** `[MKT.45]`/`[MKT.46]` La historia por línea (vecinal y huérfanos), por semana. */
+  linea?: Array<Record<string, unknown>>;
 }
 
 /** Un `trx` de knex de mentira: `raw` por la tabla que lee; `trx(tabla)` encadena y resuelve filas. */
@@ -27,7 +29,7 @@ function fakeTrx(f: Fake) {
   const raw = (sql: string, params: unknown[] = []) => {
     log.raw.push({ sql, params });
     if (/pg_advisory_xact_lock/.test(sql)) return Promise.resolve({ rows: [] });
-    if (/FROM catalog\.products/.test(sql) && /GROUP BY 1/.test(sql)) return Promise.resolve({ rows: f.catalogo ?? [] });
+    if (/mkt:promos-kepler/.test(sql)) return Promise.resolve({ rows: f.catalogo ?? [] });
     if (/FROM catalog\.products/.test(sql)) {
       const c = (f.catalogo ?? []).find((x) => x.code === params[0]);
       return Promise.resolve({ rows: c ? [{ nombre: c.nombre }] : [] });
@@ -36,6 +38,7 @@ function fakeTrx(f: Fake) {
     const enCanal = (rows: Array<Record<string, unknown>>) => rows.filter((r) => (params[params.length - 1] as string[]).includes(String(r['canal'])));
     if (/mv_kepler_sales_daily/.test(sql)) return Promise.resolve({ rows: enCanal(f.hist ?? []) });
     if (/hr\.attendance_logs/.test(sql)) return Promise.resolve({ rows: f.personas ?? [] });
+    if (/v_kepler_sales_lines/.test(sql) && /date_trunc\('week'/.test(sql)) return Promise.resolve({ rows: f.linea ?? [] });
     if (/v_kepler_sales_lines/.test(sql) && /kdpv_folio_caja/.test(sql)) return Promise.resolve({ rows: f.ventas ?? [] });
     if (/v_kepler_sales_lines/.test(sql)) return Promise.resolve({ rows: enCanal(f.semana ?? []) });
     return Promise.resolve({ rows: [] });
@@ -92,27 +95,38 @@ describe('[MKT.22] las promociones de la semana salen de Kepler', () => {
     ],
   };
 
+  const de = (ps: Array<{ code: string }>, code: string) => ps.find((p) => p.code === code) as Record<string, unknown> | undefined;
+
   it('⭐ entra lo que VENDIÓ esa semana en ese canal; nadie la dio de alta (id k-<código>)', async () => {
     const { trx } = fakeTrx(base);
     const ps = await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador');
-    expect(ps.map((p: { code: string }) => p.code)).toEqual(['09066']);
-    expect(ps[0].id).toBe(idKepler('09066'));
-    expect(ps[0].mecanica).toBe('3 LECHES = GRATIS 1');
-    expect(ps[0].canales).toEqual(['mostrador']);
+    const p = de(ps, '09066')!;
+    expect(p['id']).toBe(idKepler('09066'));
+    expect(p['mecanica']).toBe('3 LECHES = GRATIS 1');
+    expect(p['canales']).toEqual(['mostrador']);
   });
 
-  it('[negativa] vendió antes pero no esta semana → no entra (27100); vendió en otro canal → no entra (00110)', async () => {
+  it('⭐ [MKT.47] vigente = vendió en la semana o en las 4 anteriores: la que no vendió ESTA semana entra (sale con 0)', async () => {
     const { trx } = fakeTrx(base);
     const ps = await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador');
-    expect(ps.find((p: { code: string }) => p.code === '27100')).toBeUndefined();
-    expect(ps.find((p: { code: string }) => p.code === '00110')).toBeUndefined();
+    expect(ps.map((p: { code: string }) => p.code).sort()).toEqual(['09066', '27100']);
+    expect(de(ps, '27100')!['warehouse_codes']).toEqual(['02']);
+    expect(de(ps, '27100')!['canales']).toEqual(['mostrador']);
+  });
+
+  it('[negativa] vendió en otro canal → no entra (00110); la historia se pide sólo desde 4 semanas antes', async () => {
+    const { trx, log } = fakeTrx(base);
+    const ps = await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador');
+    expect(de(ps, '00110')).toBeUndefined();
+    const h = log.raw.find((r) => /mv_kepler_sales_daily/.test(r.sql))!;
+    expect(h.params.slice(1, 3)).toEqual(['2026-10-05', '2026-11-08']); // 4 semanas antes del lunes 2-nov → domingo 8-nov
   });
 
   it('cuenta en las sucursales donde vendió (la semana o las 4 previas) y empieza en su primera venta', async () => {
     const { trx } = fakeTrx(base);
-    const [p] = await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador');
-    expect(p.warehouse_codes).toEqual(['03', '05']);
-    expect(p.vigencia_desde).toBe('2026-10-20');
+    const p = de(await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador'), '09066')!;
+    expect(p['warehouse_codes']).toEqual(['03', '05']);
+    expect(p['vigencia_desde']).toBe('2026-10-20');
   });
 
   it('una promo nueva (sin historia) empieza el lunes de la semana: el dinámico no promedia ceros de antes', async () => {
@@ -125,13 +139,13 @@ describe('[MKT.22] las promociones de la semana salen de Kepler', () => {
   it('con renglón propio usa SU id (la llave de los objetivos) y su nombre; activo=false la saca', async () => {
     const reg = { id: UUID, code: '09066', mecanica: 'Leche San Juan', activo: true, objetivos: 3, updated_at: new Date() };
     let { trx } = fakeTrx({ ...base, registradas: [reg] });
-    const [p] = await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador');
-    expect(p.id).toBe(UUID);
-    expect(p.mecanica).toBe('Leche San Juan');
-    expect(p.descripcion_kepler).toBe('3 LECHES = GRATIS 1');
-    expect(p.objetivos).toBe(3);
+    const p = de(await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador'), '09066')!;
+    expect(p['id']).toBe(UUID);
+    expect(p['mecanica']).toBe('Leche San Juan');
+    expect(p['descripcion_kepler']).toBe('3 LECHES = GRATIS 1');
+    expect(p['objetivos']).toBe(3);
     ({ trx } = fakeTrx({ ...base, registradas: [{ ...reg, activo: false }] }));
-    expect(await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador')).toEqual([]);
+    expect(de(await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador'), '09066')).toBeUndefined();
   });
 
   it('la lista de Objetivos (ventana de 5 semanas) incluye lo que vendió en la ventana aunque no esta semana', async () => {
@@ -226,5 +240,58 @@ describe('[MKT.23] ¿Quién vendió? — promos de Kepler y toda la sucursal', (
     const r = await vendSvc(trx).tickets('03', '7', 'C01', false);
     expect(r.tickets).toEqual([]);
     expect(log.raw.some((x) => /kdpv_folio_caja/.test(x.sql))).toBe(false);
+  });
+});
+
+describe('[MKT.45]-[MKT.46] lo que el catálogo y la matview no ven bien', () => {
+  // `00917` en prod: Kepler lo reutilizó y su renglón del catálogo quedó borrado.
+  const huerfano = { code: '00917', nombre: '1 BLS PRUEBA A + 1 BLS PRUEBA B = GRATIS 1', en_catalogo: false };
+  const lineaHuerfano = [{
+    semana: new Date('2026-10-19T00:00:00Z'), canal: 'mostrador', warehouse_code: '06', vendor_code: '', sku: '00917', qty: 4,
+    primera: new Date('2026-10-20T00:00:00Z'), ultima: new Date('2026-10-22T00:00:00Z'),
+  }];
+
+  it('⭐ [MKT.45] un código de Kepler SIN renglón vivo en el catálogo entra, con el nombre de Kepler y su historia de la línea', async () => {
+    const { trx } = fakeTrx({ catalogo: [huerfano], linea: lineaHuerfano });
+    const ps = await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador');
+    expect(ps.map((p: { code: string }) => p.code)).toEqual(['00917']);
+    expect(ps[0].descripcion_kepler).toBe(huerfano.nombre);
+    expect(ps[0].warehouse_codes).toEqual(['06']);
+    expect(ps[0].vigencia_desde).toBe('2026-10-20');
+  });
+
+  it('[negativa] si el código SÍ está en el catálogo, su historia es la de la matview (la línea no se consulta)', async () => {
+    const { trx, log } = fakeTrx({ catalogo: [{ ...huerfano, en_catalogo: true }], linea: lineaHuerfano });
+    expect(await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador')).toEqual([]);
+    expect(log.raw.some((r) => /date_trunc\('week'/.test(r.sql) && /v_kepler_sales_lines/.test(r.sql))).toBe(false);
+  });
+
+  it('⭐ [MKT.46] la venta de la semana se lee SIN la re-factura vecinal (U-D-12)', async () => {
+    const { trx, log } = fakeTrx({ catalogo, semana: [] });
+    await priv(svcCon(trx)).promosVigentes(trx, semana, 'mostrador');
+    const q = log.raw.find((r) => /v_kepler_sales_lines/.test(r.sql))!;
+    expect(q.sql).toMatch(/es_refactura IS NOT TRUE/);
+  });
+
+  // El objetivo dinámico de vecinal: la matview trae el ticket Y su re-factura (20 por semana); la línea sin
+  // re-factura, 10. Debe salir de la línea.
+  const promo = { id: 'k-09066', code: '09066', canales: ['preventa', 'mostrador'], warehouse_codes: null, vigencia_desde: '2026-01-01' };
+  const semanas = ['2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26'];
+  const fila = (canal: string, qty: number) => semanas.map((s) => ({
+    semana: new Date(`${s}T00:00:00Z`), warehouse_code: '01', canal, vendor_code: canal === 'mostrador' ? '' : '01:1V001', sku: '09066', qty, vendor_name: 'RUTA 1',
+  }));
+
+  it('⭐ [MKT.46] el objetivo dinámico de vecinal sale de la línea sin re-facturas (10/semana), no de la matview (20)', async () => {
+    const { trx } = fakeTrx({ catalogo, hist: fila('preventa', 20), linea: fila('preventa', 10) });
+    const r = await priv(svcCon(trx)).objetivosDinamicos(trx, [promo], semana, ['preventa']);
+    expect(r).toHaveLength(1);
+    expect(r[0].sugerido).toBe(10);
+  });
+
+  it('[negativa] mostrador sigue saliendo de la matview: la línea no lo pisa', async () => {
+    const { trx } = fakeTrx({ catalogo, hist: fila('mostrador', 20), linea: fila('mostrador', 10) });
+    const r = await priv(svcCon(trx)).objetivosDinamicos(trx, [promo], semana, ['mostrador']);
+    expect(r).toHaveLength(1);
+    expect(r[0].sugerido).toBe(20);
   });
 });

@@ -380,6 +380,40 @@ Nota de marca de la semana: $63,661.17. Lectura de los renglones de los tickets:
 
 **NO MEDIDO:** la pantalla viva y el tiempo de `venta()` en prod (prod no respondía el 2026-11-19); el dinero de Ruta vecinal, Ruta directa y Telemarketing contra `kdm1.c16` (declarado en pantalla y PDF con `DINERO_CONTRASTADO`; se contrasta antes del merge); el arranque de la API (se agregó un método al controlador sin tocar el constructor); el texto de la ayuda contextual `mkt-ranking` todavía describe el ranking por cubrimiento (`context-help.dictionary.ts` tiene cambios sin commitear de otra sesión: no se tocó).
 
+## 6n. `[MKT.45]`–`[MKT.47]` — lo que el ranking no veía y lo que contaba doble (2026-11-25, C0–C1)
+
+**Pedido (prueba con el PM, 2026-11-24):** «revisa bien los datos: hay productos que jalas como promociones y no lo son»; «ruta directa, clientes, mayoreo: que realmente pertenezcan a ese mundo»; y el caso concreto: dos promociones de Mercadotecnia que «no aparecen» (`00917` y `00041`). El dev autorizó leer prod en sólo lectura y arreglar los tres puntos.
+
+**Lo medido en prod (sólo lectura, `system_identifier` verificado, 26-oct → 22/24-nov):**
+
+| # | Hallazgo | Evidencia |
+|---|---|---|
+| 1 | El catálogo de la Suite pierde los códigos que Kepler REUTILIZA: el renglón de `catalog.products` queda borrado y con el nombre viejo, y la sincronización (`ods-derived.js`) sólo toca renglones vivos | 8 códigos que Kepler marca como promoción y vendieron (744 tickets) no estaban en el ranking; `00917` es uno. La matview `mv_kepler_sales_daily` une `catalog.products ... deleted_at IS NULL`: tampoco tiene su historia |
+| 2 | La lista de promociones del catálogo está casi limpia | de 104 con venta, 4 eran basura (precio $0 sin «GRATIS», o «INHABILITADO»), ~9 tickets |
+| 3 | La venta vecinal cuenta el ticket (U-D-10) y su re-factura (U-D-12) | 159 de 162 líneas de re-factura tienen gemelo (mismo cliente, producto, cantidad, ≤3 días) contra 68 del placebo con otro cliente; vecinal +88 %. La matview también la cuenta (1,367 contra 746 sin re-factura): el objetivo dinámico de vecinal salía al doble |
+| 4 | `00041` sí estaba; desaparecía la semana en que no vendía (regla «sólo las que vendieron esta semana») | última venta 19-nov; semana del 23-nov sin venta |
+| 5 | Ruta directa: las 11 camionetas que venden se cuentan todas | 21–28 → 01, 501–505 → 06; `321`/`322` (07) y `VEC-PH-H` dadas de alta sin una venta. Las claves `xVnnn` son vecinal (`kepler_vecinal`), ya contadas |
+
+**Lo construido:**
+
+| Capa | Pieza | Verificado con |
+|---|---|---|
+| C1 | `mkt-promos-kepler.ts` (nuevo): qué es promoción lo dice `kdii` — simbólico («= GRATIS» o $0.01 en todas) o paquete a precio especial que el catálogo marca; nombre de Kepler de hoy; `en_catalogo`. Lo usan `promosVigentes`, `promoIdParaObjetivos`, las existencias del ranking y «¿Quién vendió?» (`mkt-vendedoras.service.ts`) — una regla en un lugar | `[MKT.45]` huérfano entra con nombre e historia de la línea; [negativa] en catálogo → la línea no se consulta |
+| C1 | `historiaLinea` (caché 10 min): 5 semanas de la línea sin re-facturas para vecinal (todos los códigos) y para los códigos sin renglón en el catálogo; el objetivo dinámico quita esas dos partes de la matview | `[MKT.46]` vecinal sale de la línea (10, no 20); [negativa] mostrador sigue en la matview |
+| C1 | `SIN_REFACTURA` en toda lectura de la línea del ranking y de `venta()` (semana, participantes, productos, tickets con promoción) | `[MKT.46]` la consulta de la semana lleva el filtro |
+| C1 | `[MKT.47]` vigente = vendió en la semana o en las 4 anteriores; sale con 0 y su objetivo (en `ranking()` ya pasaba; en `armarRankings` se agrega `canales`/`sucursales` a `PromoBase`) | entra con 0, al final, avance 0, no suma «sin dato»; [negativas] fuera de canal/sucursal/zona no sale; sin `canales` se comporta como antes |
+
+**Antes / después (prod, sólo lectura, semana 47 = 16–22 nov, misma consulta):** universo 377 códigos del catálogo → 232 de Kepler (entran 13, salen 158; de los que salen sólo 4 vendieron en 5 semanas, los 4 basura). Promociones con venta en la semana: mostrador 54 → 58, vecinal 20 → 20, ruta 4 → 5, mayoreo 18 → 18. Paquetes: vecinal 490 → 253 (sin re-factura), mostrador 1,198 → 1,559 (entran los códigos reutilizados). Lista de la semana: 65 → 116 promociones, de las cuales 47 vigentes sin venta (17 llevan 1 semana sin vender, 11 dos, 11 tres, 8 cuatro). Control: `00917`, `00041`, `00136`, `09083` presentes (antes sólo `00041`).
+
+**Pruebas:** ranking 115 (+9); 2 mutaciones (sin filtro de re-factura y sin historia por línea · vigente nunca entra) → 4 rojos; restauradas → verde. Tipos: 0 errores en los archivos tocados (los 101 de `tsc -p libs/commercial` son de controllers ajenos).
+
+**NO MEDIDO:** el endpoint en prod y su tiempo (no se levanta el backend local; se mide tras desplegar). Riesgo con nombre: la primera consulta de cada semana suma ~1.4 s (la historia por línea), después va en caché.
+
+**Fuera de este cambio, a decidir por el PM:**
+- Los **incentivos** por unidad/caja/monto leen la matview, que cuenta la re-factura vecinal: un incentivo de vecinal paga de más. Es dinero: no se tocó.
+- El **catálogo** con códigos reutilizados borrados afecta a otros módulos (la app del vendedor lista las promociones desde `catalog.products.is_promo`; NO MEDIDO si muestra las 8). Es de la sincronización compartida: para el responsable técnico.
+- La ventana de «vigente» (4 semanas) deja en cero 47 promociones la semana 47; 30 llevan 2+ semanas sin vender (probablemente agotadas). Con la vigencia de la alta (`/mkt/acuerdos`, cuando esté en prod) se puede acotar.
+
 ## 7. Pendiente / abierto
 
 - `[MKT.29]` **Incentivos con canal Rutas** sin las camionetas (`resultadoIncentivo` lee sólo `v_kepler_sales_lines`/`mv_kepler_sales_daily`). Y pasar a Comercial los conflictos de captura de §6j.

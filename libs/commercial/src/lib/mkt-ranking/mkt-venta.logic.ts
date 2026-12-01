@@ -42,6 +42,13 @@ export interface PromoBase {
   nombre: string;
   /** SKU de los productos que activan la promoción; vacío = sin identificar («sin dato»). */
   productos: string[];
+  /**
+   * `[MKT.47]` Dónde está VIGENTE (vendió en la semana o en las 4 anteriores). Con esto, la que no
+   * vendió esta semana sale en el ranking con 0 si su canal o sucursal entra en el filtro. Sin el dato
+   * (`undefined`), sólo sale si vendió. `sucursales: null` = todas.
+   */
+  canales?: Canal[];
+  sucursales?: string[] | null;
 }
 
 export interface ObjetivoParticipante {
@@ -195,8 +202,17 @@ export function armarRankings(p: {
   }
 
   const dineroO = (pr: PromoBase, v: number) => (pr.productos.length ? r2(v) : null);
-  const promosVenta: PromoVenta[] = promos.filter((pr) => porPromo.has(pr.code)).map((pr) => {
-    const a = porPromo.get(pr.code)!;
+  // `[MKT.47]` Vigente sin venta en el filtro: entra con 0 si alguno de sus canales y sucursales cae en él.
+  const vigenteEnFiltro = (pr: PromoBase): boolean => {
+    if (!pr.canales) return false;
+    const canales = pr.canales.filter((c) => !filtro.canal || filtro.canal === c);
+    if (!canales.length) return false;
+    if (!filtro.sucursal && !filtro.zona) return true;
+    const sucs = pr.sucursales ?? [...sucursales.keys()];
+    return sucs.some((w) => canales.some((c) => enFiltro(filtro, c, w, sucursales)));
+  };
+  const promosVenta: PromoVenta[] = promos.filter((pr) => porPromo.has(pr.code) || vigenteEnFiltro(pr)).map((pr) => {
+    const a = porPromo.get(pr.code) ?? { total: nuevo(), canal: new Map<Canal, Acc>(), suc: new Map<string, Acc>() };
     const objetivo = objPromo.get(pr.promo_id) ?? null;
     return {
       promo_id: pr.promo_id, code: pr.code, nombre: pr.nombre,
@@ -258,7 +274,8 @@ export function armarRankings(p: {
       objetivo: objetivoTotal > 0 ? objetivoTotal : null,
       dinero: r2(dineroTotal),
       promos: promosVenta.length,
-      promos_sin_dato: promosVenta.filter((x) => x.dinero === null).length,
+      // Una vigente sin venta (`[MKT.47]`) no deja dinero sin contar: no es «sin dato».
+      promos_sin_dato: promosVenta.filter((x) => x.dinero === null && x.paquetes > 0).length,
     },
     sucursal_top: top ? { warehouse_code: top[0], nombre: nombreSuc(top[0]), zona: zonaDe(sucursales, top[0]), paquetes: top[1] } : null,
     promos: promosVenta,

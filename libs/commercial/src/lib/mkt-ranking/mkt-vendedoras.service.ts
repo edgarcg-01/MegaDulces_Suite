@@ -2,6 +2,7 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService, ScopeService, todayMx } from '@megadulces/platform-core';
 import { sumarDias } from './mkt-ranking.logic';
+import { leerPromosKepler } from './mkt-promos-kepler';
 
 /**
  * `[MKT.18]` — Quién vendió cada ticket con promoción en el mostrador. La cajera lo escribe desde su
@@ -116,14 +117,9 @@ export class MktVendedorasService {
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   }
 
-  /** `[MKT.23]` Las promociones de Kepler con su nombre: las mismas que ve la app de vendedor. */
+  /** `[MKT.23]`/`[MKT.45]` Las promociones de Kepler con su nombre de HOY: las mismas que el ranking. */
   private async promosKepler(trx: Knex.Transaction): Promise<Map<string, string>> {
-    const r = await trx.raw(
-      `SELECT btrim(sku) code, (array_agg(btrim(nombre) ORDER BY activo DESC, updated_at DESC NULLS LAST))[1] nombre
-         FROM catalog.products
-        WHERE is_promo AND deleted_at IS NULL AND sku IS NOT NULL AND btrim(sku) <> ''
-        GROUP BY 1`);
-    return new Map((r.rows as Array<{ code: string; nombre: string | null }>).map((x) => [x.code, x.nombre ?? x.code]));
+    return new Map([...(await leerPromosKepler(trx)).values()].map((p) => [p.code, p.nombre]));
   }
 
   /**

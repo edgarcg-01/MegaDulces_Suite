@@ -43,7 +43,7 @@ function fakeTrx(f: Fake) {
       return Promise.resolve({ rows: (f.camionetasLineas ?? []).length
         ? [{ canal: 'ruta', sku: '62253', warehouse_code: '04', primera: new Date('2026-11-10T00:00:00Z'), en_ventana: true }] : [] });
     }
-    if (/FROM catalog\.products/.test(sql) && /GROUP BY 1/.test(sql)) return Promise.resolve({ rows: [{ code: '62253', nombre: '3 PROD LA ROSA = GRATIS 1' }] });
+    if (/mkt:promos-kepler/.test(sql)) return Promise.resolve({ rows: [{ code: '62253', nombre: '3 PROD LA ROSA = GRATIS 1' }] });
     if (/v_kepler_sales_lines/.test(sql) && /min\(business_date\)/.test(sql)) {
       const canales = params[params.length - 1] as string[];
       return Promise.resolve({ rows: SEMANA_PROMO.filter((r) => canales.includes(r.canal)) });
