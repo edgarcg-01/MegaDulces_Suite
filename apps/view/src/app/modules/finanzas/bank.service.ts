@@ -559,6 +559,12 @@ export interface CargoComision {
   kepler_pago: string | null; kepler_sucursal: string | null; kepler_gasto: string | null;
   /** Centavos que Finanzas capturó de más (+) o de menos (−) contra el banco; 0 = exacto, null = sin pago. */
   kepler_ajuste_centavos: number | null;
+  /** `[CB.62.9]` La terminal y la clase de tarjeta del bloque. `null` en un cargo huérfano (no tiene bloque). */
+  terminal: string | null; clase: string | null;
+  /** Con qué documento de Kepler quedó casado en la conciliación (`X-D-26 0000250`); `null` = todavía con ninguno. */
+  conciliado_con: string | null;
+  /** `true` = casado con SU pago · `false` = casado con otro documento · `null` = sin casar. */
+  conciliado_con_su_pago: boolean | null;
 }
 /** Lo que se escribiría en Kepler: sólo lo que la pantalla muestra del plan (renglones del gasto y pólizas). */
 export interface PlanComision {
@@ -569,6 +575,8 @@ export interface PlanComision {
 export interface DiaComision {
   sucursal: string; dia_venta: string; acreedor: string; banco: string; estado: EstadoDiaComision; motivos: string[];
   total: number; iva: number; cargos: CargoComision[]; plan: PlanComision | null;
+  /** `[CB.62.9]` Lo que el banco depositó ese día por esas terminales. `null` = no se pudo medir, nunca cero. */
+  venta: number | null;
 }
 export interface BloqueComisionPorRevisar {
   deposito: { id: string; cuenta: string; banco: string; fecha: string; importe: number };

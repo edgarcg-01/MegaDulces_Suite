@@ -38,6 +38,24 @@ export interface CargoPropuesta {
   kepler_ajuste_centavos: number | null;
   /** La solicitud o el gasto de Finanzas donde ya está esta comisión como renglón 611-003, si lo hay. */
   kepler_gasto: string | null;
+  /**
+   * `[CB.62.9]` La terminal y la clase de tarjeta (`CREDITO`, `DEBITO`, `INTER`, `AMEX_NAL`, `AMEX_INTL`, `BTE`)
+   * del bloque al que pertenece el cargo. `null` sólo en un cargo huérfano, que por definición no tiene bloque.
+   * Salen del mismo lector que forma los bloques; la pantalla NO vuelve a leer el texto del banco.
+   */
+  terminal: string | null;
+  clase: string | null;
+  /**
+   * `[CB.62.9]` Con qué documento de Kepler quedó CASADO este cargo en la conciliación (`X-D-26 0000250`), y
+   * si ese documento es el pago que la Suite escribió para él. `null` = todavía no está casado.
+   *
+   * ⛔ Escribir el pago y que el banco lo reconozca son dos cosas distintas, y hasta `[CB.62.7]` solían no
+   * coincidir: medido el 2026-11-30, de 78 pagos escritos por la Suite el motor había casado 28 con su renglón,
+   * 5 con un documento ajeno y 45 con ninguno. Por eso se publica el documento, no un simple «sí».
+   */
+  conciliado_con: string | null;
+  /** `true` sólo si el cargo está casado con SU pago. `false` = casado con otro documento. `null` = sin casar. */
+  conciliado_con_su_pago: boolean | null;
 }
 
 export interface DiaPropuesta {
@@ -50,6 +68,12 @@ export interface DiaPropuesta {
   motivos: string[];
   total: number;
   iva: number;
+  /**
+   * `[CB.62.9]` La venta con tarjeta de ese día: lo que el banco DEPOSITÓ por las terminales cuyos cargos forman
+   * el día. Con ella la comisión deja de ser un importe suelto y se puede leer como lo que es, un porcentaje de
+   * una venta. `null` = no se pudo medir (ningún cargo del día trae su depósito), nunca cero.
+   */
+  venta: number | null;
   cargos: CargoPropuesta[];
   /** Lo que se escribiría: sólo cuando está `lista` (o, para medir, con `armarTodo`). */
   plan: PlanComisionesKepler | null;
@@ -79,6 +103,32 @@ export interface BloquePorRevisar {
 
 /** Hasta cuántos días un depósito sin capturar se espera en vez de revisarse (p90 de la sucursal más lenta). */
 export const DIAS_DE_ESPERA = 10;
+
+/**
+ * `[CB.62.9]` ¿El documento con el que la conciliación casó este cargo es **el pago que la Suite le escribió**?
+ *
+ * Los dos lados vienen con forma distinta: la conciliación publica `X-D-26 0000760` y el pago propio llega como
+ * `pago 0000760` (así lo arma `cruzarConKepler`). Se compara el FOLIO, y la sucursal cuando ambos la traen —el
+ * folio reinicia por plaza y por año (`[CB.51]`)—.
+ *
+ * ⛔ El tipo se recorta ANTES de quedarse con los dígitos. Sin eso, `X-D-26 0000760` da `260000760`, no casa
+ * nunca con `0000760` y **todo** sale «casado con otro documento». Pasó: la primera versión del instrumento con
+ * el que se miró la pantalla decía 0 de 32 bien casados, y eran 9 de 32.
+ */
+export function esElMismoPago(
+  documentoCasado: string | null | undefined,
+  pagoPropio: string | null | undefined,
+  sucursalCasada?: string | null,
+  sucursalDelPago?: string | null,
+): boolean {
+  const soloFolio = (s: string): string => s.trim().replace(/^\S+\s+/, '').replace(/\D+/g, '');
+  const propio = String(pagoPropio ?? '').replace(/\D+/g, '');
+  const casado = soloFolio(String(documentoCasado ?? ''));
+  if (!propio || !casado || propio !== casado) return false;
+  const a = String(sucursalDelPago ?? '').trim();
+  const b = String(sucursalCasada ?? '').trim();
+  return !a || !b || a === b;
+}
 
 export interface PropuestaComisiones {
   medido: boolean;
@@ -222,6 +272,21 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   const fechas = todos.map((c) => c.fecha).sort();
   const [f0, f1] = [fechas[0], fechas[fechas.length - 1]];
 
+  // `[CB.62.9]` ¿El cargo ya quedó casado en la conciliación, y contra qué documento? Escribir el pago en Kepler
+  // y que el banco lo reconozca son DOS cosas: entre una y otra corre el motor (`[CB.53]`, por evento). La
+  // pantalla lo dice en vez de dejar suponer que escribir cierra el lazo.
+  // ⛔ La liga con el libro es exacta —`client_uuid = 'banco:' || line_key`, como lo alimenta `alimentarDelBanco`—,
+  // no por importe. Medida el 2026-11-30: 1:1, sin repetidos, resuelve el 94.5 % de los renglones de noviembre.
+  const conciliadoDe = new Map<string, { suc: string | null; doc: string; por: string }>(
+    ((await db.raw(`
+      SELECT l.id, r.kepler_sucursal AS suc,
+             btrim(r.kepler_doc_tipo) || ' ' || btrim(r.kepler_doc_folio) AS doc, r.matched_by AS por
+        FROM finance.bank_statement_lines l
+        JOIN finance.bank_movements bm ON bm.client_uuid = 'banco:' || l.line_key AND bm.deleted_at IS NULL
+        JOIN finance.bank_recon_matches r ON r.bank_movement_id = bm.id
+       WHERE l.id = ANY(?)`, [todos.map((c) => c.id)])).rows as { id: string; suc: string | null; doc: string; por: string }[])
+      .map((r) => [r.id, { suc: r.suc, doc: t(r.doc), por: t(r.por) }]));
+
   // El banco como acreedor de cada cuenta de tesorería: voto de sus X-D-26 a bancos de los últimos 120 días.
   const acreedorDe = new Map<string, string>((await db.raw(`
     SELECT DISTINCT ON (cta) cta, acr FROM (
@@ -272,10 +337,49 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   const enGasto = cruzarConGastos(grupos.flatMap((g) => g.cargos.filter((c) => c.tipo === 'comision')
     .map((c) => ({ id: c.id, importe: c.importe, sucursal: g.sucursal, diaVenta: g.diaVenta }))), renglones);
 
+  // `[CB.62.9]` **De qué venta salió cada comisión.** El bloque lo sabe —lo abre el depósito de su terminal— y
+  // hasta ahora se tiraba al agrupar por día de venta: la pantalla mostraba importes sin decir de qué terminal
+  // eran ni contra cuánta venta se cobraron. No se vuelve a leer el texto del banco: se toma del mismo bloque
+  // que ya lo leyó (`bloquesDeTarjeta`), que es quien decide a qué depósito pertenece cada cargo.
+  const origenDe = new Map<string, { terminal: string; clase: string; deposito_id: string; venta: number }>();
+  for (const b of bloques) {
+    for (const c of b.cargos) {
+      origenDe.set(c.id, { terminal: b.deposito.terminal, clase: b.deposito.clase, deposito_id: b.deposito.id, venta: b.deposito.importe });
+    }
+  }
+
+  /**
+   * Qué dice la conciliación de este cargo. El pago propio llega como «pago 0000250» (así lo publica
+   * `cruzarConKepler`) y el match como «X-D-26 0000250»: se compara por el folio y la sucursal, no por el texto.
+   */
+  const conciliacionDe = (id: string, pagoPropio: string | null, sucursalPago: string | null): Pick<CargoPropuesta, 'conciliado_con' | 'conciliado_con_su_pago'> => {
+    const m = conciliadoDe.get(id);
+    if (!m) return { conciliado_con: null, conciliado_con_su_pago: null };
+    return { conciliado_con: m.doc, conciliado_con_su_pago: esElMismoPago(m.doc, pagoPropio, m.suc, sucursalPago) };
+  };
+
   const vista = (c: CargoTarjeta): CargoPropuesta => ({
     id: c.id, cuenta: c.cuenta, concepto: conceptoDe.get(c.id) ?? '', fecha: c.fecha, importe: c.importe, tipo: c.tipo,
     kepler_pago: enKepler.get(c.id)?.folio ?? null, kepler_sucursal: enKepler.get(c.id)?.sucursal ?? null, kepler_ajuste_centavos: enKepler.get(c.id)?.ajusteCentavos ?? null, kepler_gasto: enGasto.get(c.id)?.folio ?? null,
+    terminal: origenDe.get(c.id)?.terminal ?? null, clase: origenDe.get(c.id)?.clase ?? null,
+    ...conciliacionDe(c.id, enKepler.get(c.id)?.folio ?? null, enKepler.get(c.id)?.sucursal ?? null),
   });
+
+
+  /**
+   * La venta con tarjeta de un día: la suma de los depósitos DISTINTOS que abren sus bloques (un depósito paga
+   * varios cargos —su comisión y su IVA—, así que sumarlo por cargo lo contaría dos veces).
+   * `null` cuando ningún cargo del día tiene su depósito: no se publica un cero que parecería «no vendió».
+   */
+  const ventaDelDia = (cargos: readonly CargoTarjeta[]): number | null => {
+    const vistos = new Map<string, number>();
+    for (const c of cargos) {
+      const o = origenDe.get(c.id);
+      if (o) vistos.set(o.deposito_id, o.venta);
+    }
+    if (!vistos.size) return null;
+    return Array.from(vistos.values()).reduce((s, v) => s + cent(v), 0) / 100;
+  };
 
   const pl = await plantillas(db, [...new Map(grupos.map((g) => [`${g.sucursal}|${g.acreedor}`, { sucursal: g.sucursal, acreedor: g.acreedor }])).values()], hasta);
   const dias: DiaPropuesta[] = grupos.map((g) => {
@@ -283,7 +387,7 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
     const capturados = cargos.filter((c) => c.kepler_pago).length;
     const suma = (tipo?: 'iva') => cargos.filter((c) => !tipo || c.tipo === tipo).reduce((s, c) => s + cent(c.importe), 0) / 100;
     const p = pl.get(`${g.sucursal}|${g.acreedor}`);
-    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), cargos, plantilla: p ?? null };
+    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null };
     const paraMedir = (): PlanComisionesKepler | null => {
       if (!opciones.armarTodo || !p) return null;
       const r = armarComisionesKepler(g, p);

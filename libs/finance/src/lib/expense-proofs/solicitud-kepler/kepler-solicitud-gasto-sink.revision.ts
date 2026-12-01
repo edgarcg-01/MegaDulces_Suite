@@ -51,7 +51,14 @@ export async function revisarEscrituraSolicitud(c: PoolClient, w: EscrituraSolic
     if (r.c6 !== w.folio) no.push(`renglón ${i + 1}: folio ${r.c6}`);
     if (r.c7 !== i + 1) no.push(`renglón ${i + 1}: c7 = ${r.c7}`);
     if (!r.c8 || r.c8 !== r.cuenta) no.push(`renglón ${i + 1}: cuenta ${r.c8} ≠ la del concepto ${r.c12} (${r.cuenta})`);
-    if (r.c9 !== r.nombre) no.push(`renglón ${i + 1}: texto ${r.c9} ≠ el del concepto (${r.nombre})`);
+    // [CB.62.8] El texto es del concepto SALVO que el plan haya pedido uno propio por renglón; entonces se exige
+    // que sea EXACTAMENTE el pedido. La cuenta (`c8`) no tiene esa salida: es a dónde va el dinero, no un rótulo.
+    const pedido = String((w.plan.kdm6[i] as Record<string, unknown> | undefined)?.c9 ?? '').trim();
+    if (pedido) {
+      if (r.c9 !== pedido) no.push(`renglón ${i + 1}: texto ${r.c9} ≠ el pedido (${pedido})`);
+    } else if (r.c9 !== r.nombre) {
+      no.push(`renglón ${i + 1}: texto ${r.c9} ≠ el del concepto (${r.nombre})`);
+    }
   });
   const suma = l.reduce((s, r) => s + cent(r.c11), 0);
   if (suma + cent(H.c14) - cent(H.c15) !== cent(H.c16)) no.push(`c16 ${H.c16} ≠ Σ renglones ${suma / 100} + IVA ${H.c14} − retención ${H.c15}`);

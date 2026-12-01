@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { DatosSolicitudKepler } from '../../expense-proofs/solicitud-kepler/solicitud-kepler.armador';
 import type { PlantillaComisiones } from './comisiones-kepler.armador';
-import { CONCEPTO_GASTO_COMISION } from './comisiones-kepler.armador';
+import { cargoDeTarjeta, CONCEPTO_GASTO_COMISION } from './comisiones-kepler.armador';
 import type { CargoPropuesta, DiaPropuesta } from './comisiones-kepler.query';
 
 /**
@@ -109,6 +109,50 @@ export function esNuestro(keplerGasto: string | null | undefined, gastoPropio?: 
 export const referenciaDelCargo = (tipo: CargoPropuesta['tipo']): string => (tipo === 'iva' ? 'IVA' : 'COMISIONES');
 
 /**
+ * `[CB.62.8]` **El renglón del gasto dice de qué terminal es.** Firmado por Edgar el 2026-12-01.
+ *
+ * Hasta ahora los renglones salían todos con el mismo texto, «COMISIONES BANCARIAS POR VENTA», porque el escritor
+ * de la solicitud copia `kdm6.c9` del catálogo (`kdco.c2`). Un gasto de cuatro comisiones se veía como cuatro
+ * renglones idénticos de distinto importe: para saber cuál era cuál había que volver al estado de cuenta.
+ *
+ * La terminal y la clase de tarjeta **ya se conocen** — el armador las parsea del texto del banco para poder
+ * formar el bloque (`cargoDeTarjeta`) — y se tiraban.
+ *
+ * ⛔ **30 caracteres, medidos, no supuestos.** `kdm6.c9` de Kepler nunca pasa de 30 (máximo observado en 32,120
+ * renglones del ODS el 2026-11-30, y «COMISIONES BANCARIAS POR VENTA» son exactamente 30). Que el campo acepte
+ * texto libre por renglón también está medido: 924 de 5,225 gastos multirrenglón llevan descripciones distintas
+ * entre sus renglones. Si el texto completo no cabe, se suelta la fecha antes que la terminal: identificar el
+ * renglón importa más que decir qué día lo cobró el banco (el día de venta ya va en la cabecera).
+ */
+/** Lo que Kepler pone hoy desde el catálogo: el texto que se conserva cuando no se sabe la terminal. */
+export const TEXTO_RENGLON_GENERICO = 'COMISIONES BANCARIAS POR VENTA';
+
+export const LARGO_TEXTO_RENGLON = 30;
+
+/** `CREDITO` · `DEBITO` · `INTER` · `AMEX_NAL` · `AMEX_INTL` · `BTE`, como las nombra el armador. */
+export function textoDelRenglon(clase: string | null | undefined, terminal: string | null | undefined, fechaCargo: string): string {
+  const c = String(clase ?? '').trim().toUpperCase();
+  const t = String(terminal ?? '').trim();
+  // Sin terminal no se inventa una: queda el texto de siempre, que es lo que hay hoy.
+  if (!t) return TEXTO_RENGLON_GENERICO;
+  const dm = /^\d{4}-\d{2}-\d{2}$/.test(fechaCargo) ? `${fechaCargo.slice(8, 10)}/${fechaCargo.slice(5, 7)}` : '';
+  const base = `COM ${c || 'TARJETA'} ${t}`.replace(/\s+/g, ' ').trim();
+  const conFecha = dm ? `${base} ${dm}` : base;
+  if (conFecha.length <= LARGO_TEXTO_RENGLON) return conFecha;
+  if (base.length <= LARGO_TEXTO_RENGLON) return base;
+  // ⛔ Lo que se recorta es la CLASE, nunca la terminal: una terminal a medias no identifica nada, y el renglón
+  // existe para poder decir cuál es. Si ni así cabe (una terminal de más de 26 caracteres, que no existe en la
+  // descarga), se recorta el conjunto antes que escribir algo más largo de lo que Kepler guarda.
+  const sinClase = `COM ${t}`;
+  if (sinClase.length <= LARGO_TEXTO_RENGLON) {
+    const espacio = LARGO_TEXTO_RENGLON - sinClase.length - 1;
+    return espacio > 0 ? `COM ${(c || 'TARJETA').slice(0, espacio)} ${t}` : sinClase;
+  }
+  return sinClase.slice(0, LARGO_TEXTO_RENGLON);
+}
+
+
+/**
  * Traduce un día `lista` a sus tres entregas, o dice por qué no. **Fail-closed: un motivo basta.** No repite los
  * candados contra duplicados (`candadosDelDia`, C2 los vuelve a correr sobre lo vivo): aquí se revisa que el día
  * tenga con qué escribirse.
@@ -156,12 +200,19 @@ export function entregasDelDia(
     acreedor: p.acreedor,
     fechaSolicitud: d.dia_venta,
     fechaPago: d.dia_venta,
-    renglones: comisiones.map((c) => ({
-      concepto: CONCEPTO_COMISION,
-      proyecto: p.proyecto,
-      departamento: p.departamento,
-      importe: cent(c.importe) / 100,
-    })),
+    renglones: comisiones.map((c) => {
+      // [CB.62.8] La terminal y la clase salen del texto del banco, con el MISMO lector que forma el bloque
+      // (`cargoDeTarjeta`): no se re-parsea a mano ni se guarda aparte. Si el texto no se deja leer, el renglón
+      // conserva la descripción de siempre en vez de inventar una.
+      const t = cargoDeTarjeta({ concepto: c.concepto, entra: 0, sale: Number(c.importe) });
+      return {
+        concepto: CONCEPTO_COMISION,
+        proyecto: p.proyecto,
+        departamento: p.departamento,
+        importe: cent(c.importe) / 100,
+        descripcion: textoDelRenglon(t?.clase, t?.terminal, c.fecha),
+      };
+    }),
     iva,
     // La comisión no trae comprobante: `c25` queda vacío (439 de 442) y `c11` lleva la referencia que esa
     // sucursal usa con ese banco, copiada de su último gasto (`PlantillaComisiones.referenciaGasto`).

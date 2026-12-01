@@ -1,4 +1,4 @@
-import { candadosDelDia } from './comisiones-kepler.query';
+import { candadosDelDia, esElMismoPago } from './comisiones-kepler.query';
 
 /**
  * `[CB.62]` Los tres candados contra duplicados, con los casos que los motivaron (medidos en prod el 2026-11-10).
@@ -36,5 +36,42 @@ describe('[CB.62] candadosDelDia', () => {
 
   it('un día sin cargos no se da por capturado (no es «todos sus pagos»)', () => {
     expect(candadosDelDia([], [])).toBeNull();
+  });
+});
+
+/**
+ * `[CB.62.9]` El caso REAL que lo trajo: al mirar la pantalla con datos de prod, los 8 cargos del día
+ * 01/26-nov decían «casado con X-D-26 0000760, que no es su pago» — y dos de ellos SÍ eran su pago.
+ * El instrumento quitaba los no-dígitos de «X-D-26 0000760» y lo dejaba en «260000760».
+ */
+describe('[CB.62.9] esElMismoPago — el folio, no el tipo de documento', () => {
+  it('⛔ el caso real: «X-D-26 0000760» ES el pago «pago 0000760»', () => {
+    expect(esElMismoPago('X-D-26 0000760', 'pago 0000760')).toBe(true);
+  });
+
+  it('el mutante: si no se recortara el tipo, «260000760» no casaría — y daría false', () => {
+    // Si alguien quita el `replace(/^\S+\s+/, '')`, este caso se vuelve false y la prueba de arriba truena.
+    expect('X-D-26 0000760'.replace(/\D+/g, '')).toBe('260000760');
+    expect(esElMismoPago('X-D-26 0000760', 'pago 0000760')).toBe(true);
+  });
+
+  it('otro folio no es su pago', () => {
+    expect(esElMismoPago('X-D-26 0000761', 'pago 0000760')).toBe(false);
+  });
+
+  it('el mismo folio en OTRA sucursal no es su pago: el folio reinicia por plaza', () => {
+    expect(esElMismoPago('X-D-26 0000760', 'pago 0000760', '08', '01')).toBe(false);
+    expect(esElMismoPago('X-D-26 0000760', 'pago 0000760', '01', '01')).toBe(true);
+  });
+
+  it('sin pago propio o sin documento casado, nunca es «su pago»', () => {
+    expect(esElMismoPago('X-D-26 0000760', null)).toBe(false);
+    expect(esElMismoPago(null, 'pago 0000760')).toBe(false);
+    expect(esElMismoPago('', '')).toBe(false);
+  });
+
+  it('si una de las dos sucursales no se conoce, no se descarta por eso', () => {
+    expect(esElMismoPago('X-D-26 0000760', 'pago 0000760', null, '01')).toBe(true);
+    expect(esElMismoPago('X-D-26 0000760', 'pago 0000760', '01', null)).toBe(true);
   });
 });

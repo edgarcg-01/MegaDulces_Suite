@@ -2,16 +2,15 @@ import type { BloqueComisionPorRevisar, CargoComision, DiaComision, PropuestaCom
 import type { MetricStripItem } from '../../../../shared/components/metric-strip/metric-strip.component';
 
 /**
- * `[CB.62]` La vista «Comisiones» de Bancos, sin Angular: qué va en cada sección y en qué orden, para probarlo
- * solo. La pregunta que contesta: ¿qué comisiones del banco faltan en Kepler?
+ * `[CB.62]` La vista «Comisiones» de Bancos, sin Angular: qué va en cada montón y en qué orden, para probarlo
+ * solo. La pregunta que contesta, desde el rediseño del 2026-12-01 (`[CB.62.15]`, abajo):
+ * **¿dónde está atorada la comisión de la terminal, y de quién depende?**
  *
- * Las secciones son las MISMAS cuatro del resumen de la API (`resumen`), que no se enciman:
- *   listos · Finanzas los dejó a medias · esperando a la sucursal · por revisar  (+ los ya completos, sólo el conteo).
- * La cifra de cada sección sale del resumen; las filas, de los días y bloques. Un día o bloque cuyos cargos ya tienen
+ * El reparto es el MISMO del resumen de la API (`resumen`), y los montones no se enciman:
+ *   la Suite los escribe · Finanzas los termina · esperan a la sucursal · hay que mirarlos (+ los ya cerrados).
+ * Las cifras salen del resumen; las filas, de los días y bloques. Un día o bloque cuyos cargos ya tienen
  * todos su pago en Kepler no es trabajo de nadie y no sale en ninguna lista.
  */
-
-export type SeccionComisiones = 'listos' | 'medias' | 'espera' | 'revisar';
 
 /** Los depósitos que la sucursal aún no captura, juntos por cuenta: el banco no dice de qué sucursal son. */
 export interface FilaEspera { cuenta: string; banco: string; depositos: number; cargos: number; total: number; desde: string }
@@ -78,17 +77,6 @@ export function vistaDeComisiones(p: PropuestaComisiones): VistaComisiones {
   return { listos, medias, espera, revisar };
 }
 
-/** La franja de cifras: las secciones que NO están listas, cada una se abre (`drill`) en su lista. */
-export function cifrasDeComisiones(p: PropuestaComisiones): MetricStripItem[] {
-  const r = p.resumen;
-  return [
-    { label: 'Finanzas los dejó a medias', value: r.gasto_capturado_sin_pago, format: 'number', sub: 'gasto capturado, faltan pagos', drill: 'medias', drillLabel: 'Ver los días que Finanzas dejó a medias' },
-    { label: 'Esperando a la sucursal', value: r.esperando_sucursal, format: 'number', sub: 'sin su depósito en Kepler', drill: 'espera', drillLabel: 'Ver lo que espera a la sucursal' },
-    { label: 'Por revisar', value: r.por_revisar, format: 'number', tone: r.por_revisar ? 'warn' : 'default', sub: 'con su motivo', drill: 'revisar', drillLabel: 'Ver lo que hay que revisar' },
-    { label: 'Con su pago en Kepler', value: r.ya_en_kepler, format: 'number', tone: 'muted', sub: 'cargos completos' },
-  ];
-}
-
 /**
  * `[CB.62.4]` La línea bajo el botón «Generar en Kepler».
  *
@@ -117,7 +105,196 @@ export function textoDeAjuste(c: Pick<CargoComision, 'importe' | 'kepler_pago' |
   return `Finanzas capturó $${capturado.toFixed(2)}, ${Math.abs(a)} ¢ ${a < 0 ? 'menos' : 'más'} que el banco`;
 }
 
+/**
+ * `[CB.62.9]` **De qué terminal es el cargo**, en el idioma de la persona. El banco dice `CREDITO`, `TDC INTER`
+ * o `NAL. AMEX`; la pantalla dice crédito, internacional o AMEX nacional. `null` sólo en un cargo huérfano.
+ */
+const CLASES: Record<string, string> = {
+  CREDITO: 'crédito', DEBITO: 'débito', INTER: 'internacional',
+  AMEX_NAL: 'AMEX nacional', AMEX_INTL: 'AMEX internacional', BTE: 'Banorte', OTRA: 'sin clasificar',
+};
+
+export function textoDeTerminal(c: Pick<CargoComision, 'terminal' | 'clase'>): string | null {
+  if (!c.terminal) return null;
+  const clase = CLASES[String(c.clase ?? '').toUpperCase()] ?? String(c.clase ?? '').toLowerCase();
+  return clase ? `terminal ${c.terminal} · ${clase}` : `terminal ${c.terminal}`;
+}
+
+/**
+ * `[CB.62.9]` **La comisión como lo que es: un porcentaje de una venta.** Medida en noviembre, la tasa es
+ * 2.010 % en crédito y 1.689 % en débito en las 7 terminales, y sólo 4 bloques de 594 se salen (±0.02 pp, $1.45
+ * en total). Por eso NO sube a cifra de cabecera: una cifra que siempre dice lo mismo es ruido. Va en el detalle
+ * del día, para que el importe se pueda leer, y lo que se destaca es cuando se sale.
+ *
+ * ⛔ `null` cuando no se midió la venta (ningún cargo del día trae su depósito): no se dibuja un 0 %.
+ */
+export function tasaDelDia(d: Pick<DiaComision, 'venta' | 'total' | 'iva'>): number | null {
+  const venta = Number(d.venta);
+  if (!d.venta || !(venta > 0)) return null;
+  // La tasa se mide contra la comisión SIN IVA: es lo que cobra el banco; el IVA es impuesto sobre eso.
+  const comision = (Math.round(Number(d.total) * 100) - Math.round(Number(d.iva) * 100)) / 100;
+  return comision / venta;
+}
+
 /** Los renglones de la póliza del gasto como los verá la persona: cuenta, cargo o abono, importe. */
 export function polizaDelGasto(d: DiaComision): { cuenta: string; lado: 'Cargo' | 'Abono'; importe: number }[] {
   return (d.plan?.gasto.poliza.renglones ?? []).map((r) => ({ cuenta: r.c3, lado: r.c4 === 'C' ? 'Cargo' : 'Abono', importe: Number(r.c5) }));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// `[CB.62.15]` EL REDISEÑO — la pregunta de la pantalla cambia.
+//
+// Hasta el 2026-12-01 la pantalla preguntaba «¿cuánto puedo escribir?» y contestaba con lo LISTO,
+// que medido ese día eran 32 cargos de 800 (4 %), en el lugar más grande; los 492 atorados vivían
+// en tres acordeones que nacían cerrados — cero de 492 renglones visibles al entrar. Y los tres
+// montones se dibujaban iguales siendo cosas distintas: 222 de los 492 **no son trabajo nuestro**
+// (esperan a que la sucursal capture su depósito) y 270 sí.
+//
+// La pregunta nueva es **«¿dónde está atorada la comisión, y de quién depende?»**: el reparto a
+// escala arriba (quién debe mover cada montón) y UNA sola lista de trabajo, filtrada por dueño.
+// Aprobado por Edgar el 2026-12-01; reemplaza el orden que él mismo firmó el 2026-11-10.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** De quién depende el montón. ⛔ `sucursal` NO es trabajo nuestro: se espera, no se empuja. */
+export type MontonComisiones = 'suite' | 'finanzas' | 'sucursal' | 'revisar';
+
+export interface RepartoComisiones {
+  /** El universo que declara la API para la ventana. */
+  cargos: number;
+  /** La suma de los cinco montones. Si no llega a `cargos`, la diferencia se declara, no se reparte. */
+  clasificados: number;
+  /** Lo que espera por NOSOTROS: la Suite + Finanzas + lo que hay que mirar. El titular. */
+  nuestros: number;
+  suite: number; finanzas: number; sucursal: number; revisar: number; cerrados: number;
+  sin_clasificar: number;
+}
+
+export function repartoDeComisiones(p: PropuestaComisiones): RepartoComisiones {
+  const r = p.resumen;
+  const suite = r.listos, finanzas = r.gasto_capturado_sin_pago, sucursal = r.esperando_sucursal;
+  const revisar = r.por_revisar, cerrados = r.ya_en_kepler;
+  const clasificados = suite + finanzas + sucursal + revisar + cerrados;
+  return {
+    cargos: r.cargos, clasificados, nuestros: suite + finanzas + revisar,
+    suite, finanzas, sucursal, revisar, cerrados,
+    sin_clasificar: Math.max(0, r.cargos - clasificados),
+  };
+}
+
+/**
+ * La barra a escala (`mode="composition"`): los cinco montones con su tamaño real y su leyenda.
+ * ⛔ El color nunca va solo — cada segmento lleva su nombre escrito en la leyenda (Q.6).
+ */
+export function segmentosDeComisiones(x: RepartoComisiones): MetricStripItem[] {
+  const s: MetricStripItem[] = [
+    { label: 'La Suite los escribe', value: x.suite, format: 'number', tone: 'brand' },
+    { label: 'Finanzas los termina', value: x.finanzas, format: 'number', tone: 'warn' },
+    { label: 'Esperan a la sucursal', value: x.sucursal, format: 'number', tone: 'muted' },
+    { label: 'Hay que mirarlos', value: x.revisar, format: 'number', tone: 'bad' },
+    { label: 'Ya cerrados', value: x.cerrados, format: 'number', tone: 'ok' },
+  ];
+  if (x.sin_clasificar) s.push({ label: 'Sin clasificar', value: x.sin_clasificar, format: 'number', tone: 'default' });
+  return s;
+}
+
+/** Lo que lee en voz alta la barra: el reparto completo en una frase, no «imagen». */
+export function textoDelReparto(x: RepartoComisiones): string {
+  const n = x.clasificados + x.sin_clasificar;
+  const p = [`${x.suite} los escribe la Suite`, `${x.finanzas} los termina Finanzas`,
+    `${x.sucursal} esperan a la sucursal`, `${x.revisar} hay que mirarlos`, `${x.cerrados} ya están cerrados`];
+  if (x.sin_clasificar) p.push(`${x.sin_clasificar} sin clasificar`);
+  return `De ${n} cargos: ${p.join(', ')}.`;
+}
+
+/** Un renglón de trabajo, igual para los cuatro montones: una sola lista en vez de cuatro tablas. */
+export interface FilaTrabajo {
+  clave: string;
+  /** La sucursal cuando se conoce (el depósito ya está en Kepler); si no, `null` y manda la cuenta. */
+  sucursal: string | null;
+  banco: string;
+  cuenta: string | null;
+  fecha: string;
+  cargos: number;
+  total: number;
+  /** La venta con tarjeta de ese día. `null` = no se pudo medir **o** el renglón no es un día. */
+  venta: number | null;
+  tasa: number | null;
+  /** Qué falta, en una frase: lo que decide si es tuyo. */
+  falta: string;
+  /** El día, si lo hay, para abrir su detalle al lado. */
+  dia: DiaComision | null;
+}
+
+const filaDeDia = (d: DiaComision, falta: string, cs: readonly CargoComision[]): FilaTrabajo => ({
+  clave: `d|${d.sucursal}|${d.dia_venta}|${d.acreedor}`, sucursal: d.sucursal, banco: d.banco, cuenta: null,
+  fecha: d.dia_venta, cargos: cs.length, total: cs.reduce((s, c) => s + cent(c.importe), 0) / 100,
+  venta: d.venta ?? null, tasa: tasaDelDia(d), falta, dia: d,
+});
+
+/**
+ * `[CB.62.15]` **La lista de trabajo del montón elegido.** Una sola tabla: lo que cambia es el
+ * universo y la frase de «qué falta», no la forma. Se arma sobre `vistaDeComisiones`, que ya
+ * reparte y ordena, para que la lista y las cifras de arriba no puedan discrepar.
+ */
+export function trabajoDeComisiones(p: PropuestaComisiones, monton: MontonComisiones): FilaTrabajo[] {
+  const v = vistaDeComisiones(p);
+  switch (monton) {
+    case 'suite':
+      return v.listos.map((d) => filaDeDia(d, 'escribirlo en Kepler', sinPago(d.cargos)));
+    case 'finanzas':
+      return v.medias.map((d) => filaDeDia(d, d.motivos.join(' · ') || 'el gasto está capturado y faltan sus pagos', sinPago(d.cargos)));
+    case 'sucursal':
+      return v.espera.map((f) => ({
+        clave: `e|${f.banco}|${f.cuenta}`, sucursal: null, banco: f.banco, cuenta: f.cuenta, fecha: f.desde,
+        cargos: f.cargos, total: f.total, venta: null, tasa: null,
+        falta: `${f.depositos} ${f.depositos === 1 ? 'depósito' : 'depósitos'} sin capturar en Kepler`, dia: null,
+      }));
+    case 'revisar':
+      return v.revisar.map((f) => ({
+        clave: f.clave, sucursal: f.sucursal, banco: f.banco, cuenta: f.cuenta, fecha: f.fecha,
+        cargos: f.cargos, total: f.total, venta: f.dia?.venta ?? null, tasa: f.dia ? tasaDelDia(f.dia) : null,
+        falta: f.motivo, dia: f.dia,
+      }));
+  }
+}
+
+/**
+ * ⭐ **Con qué montón abre la pantalla.** Abre donde hay trabajo NUESTRO, empezando por el que
+ * podemos cerrar nosotros mismos; `sucursal` es lo último porque ahí no hay nada que hacer salvo
+ * esperar. ⛔ Nunca abre en un montón vacío: una lista vacía al entrar es una pantalla que miente
+ * sobre dónde está el trabajo.
+ */
+export function montonInicial(p: PropuestaComisiones): MontonComisiones {
+  const r = p.resumen;
+  if (r.listos) return 'suite';
+  if (r.gasto_capturado_sin_pago) return 'finanzas';
+  if (r.por_revisar) return 'revisar';
+  if (r.esperando_sucursal) return 'sucursal';
+  return 'suite';
+}
+
+/**
+ * El filtro de la lista de trabajo. ⛔ **Sin conteo a propósito**: el de arriba está en CARGOS y
+ * éste listaría DÍAS o CUENTAS — dos números distintos con las mismas palabras al lado se leen
+ * como el mismo número mal copiado. Las etiquetas son las de la leyenda, para que se vea cuál es
+ * cuál de un vistazo. Los cuatro van siempre: un control que cambia de tamaño con el dato obliga
+ * a buscar de nuevo el botón cada vez.
+ */
+export function filtrosDeComisiones(): { label: string; value: MontonComisiones }[] {
+  return [
+    { label: 'La Suite los escribe', value: 'suite' },
+    { label: 'Finanzas los termina', value: 'finanzas' },
+    { label: 'Esperan a la sucursal', value: 'sucursal' },
+    { label: 'Hay que mirarlos', value: 'revisar' },
+  ];
+}
+
+/** El vacío de cada montón dice por qué está vacío, que no es lo mismo en los cuatro. */
+export function vacioDelMonton(m: MontonComisiones): string {
+  switch (m) {
+    case 'suite': return 'Nada listo para escribir: lo que trae la descarga ya lo tiene Finanzas, espera a la sucursal o hay que mirarlo.';
+    case 'finanzas': return 'Finanzas no dejó ningún gasto a medias.';
+    case 'sucursal': return 'Ninguna sucursal debe capturar un depósito.';
+    case 'revisar': return 'Nada que mirar: la Suite pudo clasificar todos los cargos.';
+  }
 }

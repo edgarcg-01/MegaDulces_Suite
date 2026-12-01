@@ -383,6 +383,9 @@ export class KeplerSolicitudGastoSinkAdapter implements OnModuleDestroy {
       if (d.rowCount !== 1) throw new Error(`El acreedor ${plan.kdm1.c10} no se pudo copiar del catálogo (${d.rowCount} filas)`);
 
       // Renglones: la cuenta (c8) y el texto (c9) del concepto en kdco de ESTE servidor (99.5 % es así).
+      // [CB.62.8] `c9` sólo lo pone `kdco` cuando el plan NO trae descripción propia. Con ella, cada renglón dice
+      // de qué es (las comisiones de terminal escriben su terminal y su clase). La cuenta `c8` SIEMPRE sale del
+      // catálogo del servidor: esa no es un rótulo, es a dónde va el dinero.
       // ⚠️ VALUES y no INSERT … SELECT: en un SELECT los parámetros nacen `text` y no toman el tipo de la
       // columna destino (c4/c5/c7/c11 son numeric). Que el concepto exista y tenga cuenta ya lo revisó
       // `faltanEnCatalogos`; si aun así faltara, el NOT NULL de la temporal lo rebota.
@@ -391,9 +394,10 @@ export class KeplerSolicitudGastoSinkAdapter implements OnModuleDestroy {
           `INSERT INTO _l (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18)
            VALUES ($1, $2, $3, $4, $5, '0000000', $6,
                    (SELECT left(btrim(k.c3), 20) FROM md.kdco k WHERE btrim(k.c1) = $9 AND btrim(k.c3) <> '' ORDER BY k.c1 LIMIT 1),
-                   (SELECT left(btrim(k.c2), 30) FROM md.kdco k WHERE btrim(k.c1) = $9 AND btrim(k.c3) <> '' ORDER BY k.c1 LIMIT 1),
+                   COALESCE(NULLIF(left(btrim($16::text), 30), ''),
+                            (SELECT left(btrim(k.c2), 30) FROM md.kdco k WHERE btrim(k.c1) = $9 AND btrim(k.c3) <> '' ORDER BY k.c1 LIMIT 1)),
                    $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-          [r.c1, r.c2, r.c3, r.c4, r.c5, r.c7, r.c10, r.c11, r.c12, r.c13, r.c14, r.c15, r.c16, r.c17, r.c18]);
+          [r.c1, r.c2, r.c3, r.c4, r.c5, r.c7, r.c10, r.c11, r.c12, r.c13, r.c14, r.c15, r.c16, r.c17, r.c18, r.c9 ?? '']);
       }
 
       // ── El folio, AL FINAL: candado del contador, greatest(c4, MAX+1), contador avanzado ──────

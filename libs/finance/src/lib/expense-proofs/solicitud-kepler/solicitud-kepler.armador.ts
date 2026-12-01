@@ -55,7 +55,15 @@ export interface DatosSolicitudKepler {
   fechaSolicitud: string;
   /** `YYYY-MM-DD` → `c18` (fecha de pago); sin ella, la de solicitud (`c18 = c9` en el 85 %). */
   fechaPago?: string | null;
-  renglones: ReadonlyArray<{ concepto: string; proyecto: string; departamento: string; importe: number }>;
+  /**
+   * `descripcion` es OPCIONAL y por renglón (`kdm6.c9`, 30 caracteres). Sin ella el escritor copia el texto del
+   * concepto desde `kdco` de ese servidor, que es lo que hace Kepler y lo que hacían todos los flujos hasta
+   * `[CB.62.8]`. Con ella, cada renglón puede decir de qué es: las comisiones de terminal escriben su terminal y
+   * su clase de tarjeta, porque cuatro renglones con el mismo texto y distinto importe no se pueden auditar.
+   * Medido en el ODS el 2026-11-30: `c9` nunca pasa de 30 caracteres, y 924 de 5,225 gastos multirrenglón ya
+   * llevan descripciones distintas entre sus renglones, así que el campo es libre de verdad.
+   */
+  renglones: ReadonlyArray<{ concepto: string; proyecto: string; departamento: string; importe: number; descripcion?: string | null }>;
   /** IVA de toda la solicitud (`c14`). */
   iva: number;
   /** El documento que ampara el gasto → `c11` (folio) y `c25` (`AMPARA …`). */
@@ -112,6 +120,12 @@ const CLAVE = /^[^\s'"]{1,10}$/;
 /** `^\d-\d{2}-(\d{2})-\d{2}$`: los proyectos con año en el código (p. ej. `2-15-26-02` es de 2026). */
 /** `c90` decodificados: efectivo 01, cheque 02, transferencia 03, tarjeta 04, otro 99. «Vales» (07) va vacío. */
 export const C90_DECODIFICADOS: ReadonlySet<string> = new Set(['01', '02', '03', '04', '99']);
+
+/**
+ * `[CB.62.8]` El ancho de `kdm6.c9` en Kepler. **Medido, no supuesto**: en 32,120 renglones de gasto del ODS
+ * (2026-11-30) el texto más largo tiene exactamente 30 caracteres, y hay seis textos distintos que llegan a 30.
+ */
+export const LARGO_DESCRIPCION_RENGLON = 30;
 
 const PROYECTO_CON_ANO = /^\d-\d{2}-(\d{2})-\d{2}$/;
 const cent = (n: unknown): number => Math.round(Number(n) * 100);
@@ -189,10 +203,18 @@ export function armarSolicitudKepler(d: DatosSolicitudKepler): ResultadoSolicitu
     // Sólo los códigos decodificados (anexo §5.1: 07 y 98 siguen sin decodificar y no se escriben).
     c90: fp && C90_DECODIFICADOS.has(fp.codigo_kepler) ? fp.codigo_kepler : '',
   };
-  const kdm6 = renglones.map((r, i) => ({
-    c1: d.sucursal, c2: 'X', c3: 'A', c4: 15, c5: 1, c7: i + 1, c10: 'C',
-    c11: cent(r.importe) / 100, c12: String(r.concepto).trim(), c13: String(r.proyecto).trim(),
-    c14: '', c15: '', c16: String(r.departamento).trim(), c17: 0, c18: 0,
-  }));
+  const kdm6 = renglones.map((r, i) => {
+    const fila: Record<string, Valor> = {
+      c1: d.sucursal, c2: 'X', c3: 'A', c4: 15, c5: 1, c7: i + 1, c10: 'C',
+      c11: cent(r.importe) / 100, c12: String(r.concepto).trim(), c13: String(r.proyecto).trim(),
+      c14: '', c15: '', c16: String(r.departamento).trim(), c17: 0, c18: 0,
+    };
+    // [CB.62.8] `c9` (la descripción) SÓLO va si quien llama pidió una propia. Sin ella el plan no lleva la
+    // columna y el escritor copia el texto del concepto desde `kdco`, que es lo de siempre: los flujos que no
+    // piden descripción (PGP) arman exactamente el mismo plan que antes.
+    const texto = textoKeplerCabe(r.descripcion ?? '', LARGO_DESCRIPCION_RENGLON);
+    if (texto) fila.c9 = texto;
+    return fila;
+  });
   return { ok: true, plan: { kdm1, kdm6, subtotal: t.subtotal, iva: t.iva, total: t.total } };
 }
