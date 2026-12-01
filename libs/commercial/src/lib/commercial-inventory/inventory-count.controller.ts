@@ -160,6 +160,7 @@ export class InventoryCountController {
   }
 
   @Post(':id/advance-pass')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Avanzar de fase (1→2) o cerrar conteo a revisión, si la pasada está 100% cubierta' })
   advancePass(@Param('id') id: string) {
@@ -202,6 +203,7 @@ export class InventoryCountController {
   }
 
   @Post(':id/assignments')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
   @ApiOperation({ summary: 'Reemplazar la lista de asignados de un rol (body: {role, user_ids})' })
   setAssignments(
@@ -260,6 +262,7 @@ export class InventoryCountController {
   }
 
   @Post(':id/compute')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Calcular discrepancias y pasar a review' })
   compute(@Param('id') id: string) {
@@ -267,6 +270,7 @@ export class InventoryCountController {
   }
 
   @Post(':id/items/:itemId/resolve')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Resolver manualmente el valor final de un item' })
   resolve(
@@ -278,6 +282,7 @@ export class InventoryCountController {
   }
 
   @Get(':id/kepler-export')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
   @ApiOperation({ summary: 'Exportar el ajuste del folio reconciliado al formato Kepler (InvIn/InvOut/PhysInv). No escribe en el ERP.' })
   keplerExport(@Param('id') id: string) {
@@ -286,6 +291,7 @@ export class InventoryCountController {
 
   // ── [IC.7] El acuse: sin esto el ciclo no cierra ─────────────────────────────────────
   @Post(':id/kepler-export/ack')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
   @ApiOperation({
     summary: 'Confirmar que el archivo YA se capturó en Kepler, con quién y cuándo. '
@@ -307,6 +313,7 @@ export class InventoryCountController {
   }
 
   @Post(':id/reconcile')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
   @ApiOperation({ summary: 'Reconciliar: ajustar stock al físico + cerrar folio' })
   reconcile(@Param('id') id: string) {
@@ -328,6 +335,7 @@ export class InventoryCountController {
    * exija el poder de vaciar un almacén.
    */
   @Post(':id/cancel')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequireAnyPermission(
     Permission.COMMERCIAL_INVENTORY_RECONCILIAR,
     Permission.COMMERCIAL_INVENTORY_CANCELAR_CONTEO,

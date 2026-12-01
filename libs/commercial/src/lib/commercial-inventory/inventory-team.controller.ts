@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { InventoryTeamService } from './inventory-team.service';
 import type { GenerateTeamsDto, SetTeamsDto } from './inventory-team.service';
+import { NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
 import { RolesGuard, RequirePermissions, RequireAnyPermission, Permission } from '@megadulces/platform-core';
 
 /**
@@ -23,6 +24,7 @@ export class InventoryTeamController {
   constructor(private readonly service: InventoryTeamService) {}
 
   @Get('counts/:id/aisle-teams')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequireAnyPermission(
     Permission.COMMERCIAL_INVENTORY_SUPERVISAR,
     Permission.COMMERCIAL_INVENTORY_ASIGNAR,
@@ -33,6 +35,7 @@ export class InventoryTeamController {
   }
 
   @Post('counts/:id/generate-teams')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
   @ApiOperation({ summary: 'Auto-generar equipos PAREJOS (1 supervisor/pasillo + contadores repartidos) — PA.3' })
   generate(@Param('id') id: string, @Body() body: GenerateTeamsDto) {
@@ -40,6 +43,7 @@ export class InventoryTeamController {
   }
 
   @Post('counts/:id/aisle-teams')
+  @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
   @ApiOperation({ summary: 'Set manual del tablero (ajuste fino tras auto-generar) — PA.3' })
   setTeams(@Param('id') id: string, @Body() body: SetTeamsDto) {

@@ -16,6 +16,13 @@ const CONTABLES = ['counting', 'review'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
+ * `[ICR.M28]` El código que la pantalla lee para saber que esto NO es «te falta un permiso»
+ * sino «esta pantalla no es la tuya». Se exporta para que el frontend no lo adivine por el
+ * texto del mensaje.
+ */
+export const CODIGO_ERES_CONTADOR = 'ERES_CONTADOR_DE_ESTE_FOLIO';
+
+/**
  * ⭐⭐ `[ICR.M27]` — **Quien CUENTA un folio no puede ver el teórico DE ESE FOLIO.**
  *
  * Edgar, 2026-12-01, mirando el ensayo: *«los superadmin, aunque sean contadores, les aparece
@@ -88,9 +95,17 @@ export class NoContadorDelFolioGuard implements CanActivate {
       `[ICR.M27] Bloqueo 403: ${user.username} (rol ${user.role_name}) pidió el teórico del folio ` +
         `${fila.folio}, donde está asignado como CONTADOR. Un conteo ciego deja de serlo.`,
     );
-    throw new ForbiddenException(
-      'Estás contando este folio, así que no puedes ver el teórico: el conteo es ciego. ' +
+    // ⭐ `[ICR.M28]` Va con `code`, no sólo con texto. La pantalla tiene que distinguir «sos el
+    // contador de este folio» de «no tenés la clave»: en el primer caso no corresponde un error
+    // rojo sino mandar a la persona a SU pantalla. Y si el frontend tuviera que reconocerlo por
+    // el mensaje, cambiar una palabra acá rompería la pantalla sin que nada lo marque.
+    throw new ForbiddenException({
+      statusCode: 403,
+      error: 'Forbidden',
+      code: CODIGO_ERES_CONTADOR,
+      message:
+        'Estás contando este folio, así que no puedes ver el teórico: el conteo es ciego. ' +
         'Si necesitas supervisarlo, quítate del equipo de contadores primero.',
-    );
+    });
   }
 }

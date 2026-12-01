@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
@@ -536,6 +536,8 @@ export class ComercialInventorySessionDetailComponent {
   private readonly toast = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
   private readonly route = inject(ActivatedRoute);
+  /** `[ICR.M28]` Para mandar al contador a SU pantalla en vez de dibujarle la del supervisor. */
+  private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly monitor = inject(InventoryMonitorSocketService);
@@ -879,6 +881,28 @@ export class ComercialInventorySessionDetailComponent {
         // ⛔ [IC.F18] El progreso NO se queda en null en silencio: si queda, los KPIs
         // pintaban `?? 0` y la pantalla afirmaba un inventario cuadrado. Se declara.
         error: (e) => {
+          /*
+            ⭐⭐ `[ICR.M28]` **Esta pantalla no es la del contador: si es él, se lo lleva a la suya.**
+
+            Edgar, 2026-12-01, mirando lo que le salía a David: *«muestra una interfaz que no
+            debería ser de contador»*. El servidor ya lo frenaba —`[ICR.M27]`, todos los KPIs en
+            NO MEDIDO— pero la pantalla igual se dibujaba entera: «Reconciliar», «Cancelar
+            folio» y el selector de contadores donde podía **quitarse a sí mismo** y así ver el
+            teórico. O sea que la ceguera se saltaba sola, y encima el botón más destructivo del
+            módulo quedaba a un clic de alguien que vino a contar.
+
+            Se reconoce por `code`, no por el texto del mensaje: cambiar una palabra en el
+            servidor no puede romper esto en silencio.
+          */
+          if (e?.error?.code === 'ERES_CONTADOR_DE_ESTE_FOLIO') {
+            this.toast.add({
+              severity: 'info',
+              summary: 'Este folio lo estás contando',
+              detail: 'Te llevamos a tu pantalla de conteo.',
+            });
+            this.router.navigateByUrl('/almacen/inventory/count');
+            return;
+          }
           this.progress.set(null);
           this.avanceFalla.set(e?.status === 403 ? 'sin_permiso' : 'error');
           this.toast.add({

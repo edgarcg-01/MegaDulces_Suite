@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
+import { NoContadorDelFolioGuard, CODIGO_ERES_CONTADOR } from './no-contador-del-folio.guard';
 
 /**
  * ⭐⭐ `[ICR.M27]` — **Quien cuenta un folio no ve el teórico de ese folio.**
@@ -111,5 +111,24 @@ describe('ICR.M27 · CONTROLES NEGATIVOS — a quién NO debe cerrarle la puerta
   it('sin knex PASA en vez de reventar: este guard no puede tirar la API', async () => {
     const g = new NoContadorDelFolioGuard(undefined);
     await expect(g.canActivate(contexto(SUPERADMIN, { id: FOLIO }))).resolves.toBe(true);
+  });
+});
+
+/**
+ * `[ICR.M28]` La pantalla tiene que distinguir «sos el contador de este folio» —que no es un
+ * error, es que estás en el lugar equivocado— de «te falta la clave». Si tuviera que
+ * reconocerlo por el texto del mensaje, cambiar una palabra acá la rompería en silencio.
+ */
+describe('ICR.M28 · el 403 lleva un código que la pantalla puede leer', () => {
+  it('responde con code ERES_CONTADOR_DE_ESTE_FOLIO, no sólo con texto', async () => {
+    const { knex } = knexFalso({ folio: 'INV-2026-00014' });
+    const g = new NoContadorDelFolioGuard(knex);
+    let cuerpo: { code?: string; message?: string } | null = null;
+    await g
+      .canActivate(contexto(SUPERADMIN, { id: FOLIO }))
+      .catch((e: ForbiddenException) => { cuerpo = e.getResponse() as typeof cuerpo; });
+    expect(cuerpo).not.toBeNull();
+    expect(cuerpo!.code).toBe(CODIGO_ERES_CONTADOR);
+    expect(cuerpo!.message).toContain('conteo es ciego');
   });
 });
