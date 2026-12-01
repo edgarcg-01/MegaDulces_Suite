@@ -98,6 +98,20 @@ la operación; devuelve un veredicto y sus motivos:
 | **rol** | recibida usada como venta, o emitida usada como pago/compra/gasto | informativa | informativa | informativa | — |
 | **N3** régimen | recibida: `receptor_regimen ≠ '612'` · emitida: `emisor_regimen ≠ '612'` | requiere autorización (D-NF3); **el IMSS, excepción por regla**, y **la comisión S01 del banco** (D-NF4) | requiere autorización; el IMSS y la comisión del banco pasan | **no es venta** | Autorización, o el emisor la re-timbra con 612 |
 | **N4** sin verificar | `estatus_sat` no es `vigente` ni `cancelado` | **sin medir: no se paga** (D-NF5) | aviso | aviso (sólo 3 % de las emitidas está verificado: un candado borraría la venta, D-NF7) | El escáner la verifica |
+| **N5** PPD de ejercicio anterior | recibida `metodo_pago = 'PPD'` de un ejercicio anterior, **fuera de su ventana**: pagar hasta el **31-mar** · recibir hasta el **15-ene** del año siguiente | requiere autorización pasado el 31-mar | requiere autorización pasado el 15-ene | — | Autorización «se usa» / «no se usa» |
+
+> ⛔⛔ **N1 es de la PUE y sólo de la PUE.** Edgar, 2026-12-01: *«las facturas en PPD NO tienen problema de desfase de
+> fecha, sólo en la declaración anual; el límite para recibir facturas con año anterior en PPD sería el 15 de enero,
+> pero en tema de pagos se autoriza automáticamente hasta el 31 de marzo; la regla del mes anterior es para las
+> facturas timbradas en PUE»*. La norma fiscal ya lo tenía bien (su prueba negativa «PPD no tiene mes: sin freno»
+> existe desde `[PGP.223]`); **quien las confundía era la comprobación del gasto** (DG1), que frenaba por el mes de la
+> *solicitud* sin mirar la factura. *Cifra: 58 vales detenidos, $142,276.62, **cero** con CFDI ligado.* Ver DG1-b en
+> [`FASE_PGP_ANEXO_COMPROBACION_DE_GASTO.md`](FASE_PGP_ANEXO_COMPROBACION_DE_GASTO.md) §10.
+>
+> ⛔ **N5 no agrega una rama al SQL de la bandeja, y sí tiene salida.** La PPD vieja que de verdad se va a usar está
+> en un pago pendiente del Calendario, y por ahí entra. Traerlas todas la inflaría **19×** sin que ninguna pida nada:
+> medido el 2026-12-01, las PPD recibidas de 2025 con 612 y sin S01 son **8,024** ($596.8 M, casi todas ya pagadas)
+> contra las **437** que la bandeja trae hoy.
 
 **Construida (`[PGP.223]`, 2026-11-26):** `libs/contracts/src/finance/norma-fiscal-cfdi.contract.ts`. La decisión
 es **por UUID y por regla** (`[PGP.224]`: un renglón vivo por regla, y basta una firma, de Administración o de
@@ -169,6 +183,7 @@ Orden por dinero × esfuerzo (la regla de Edgar): primero donde sale el dinero.
 | **D-NF7** | Las emitidas casi no se verifican en el SAT (3 %). ¿Se extiende el escáner? Cuesta consultas al SAT | Edgar | Sí, sólo tipo I del año en curso | Abierta |
 | **D-NF8** | Las 27 facturas de renta (606) emitidas: ¿fuera de la venta? | Francisco | Sí: son ingreso de la persona, no de la distribuidora | **Francisco, 2026-11-26: confirmado** (la regla ya la aplicaba; se cuenta en `[PGP.228]`) |
 | **D-NF9** | El mes de la PUE: ¿fecha de emisión o de timbrado? | Francisco | Emisión (`Fecha`), como el aviso de hoy | Abierta; la regla usa la emisión (lo recomendado), como el aviso de hoy |
+| **D-NF10** | ⭐ ¿Qué acota a la **PPD**, si no la acota el mes? | **Edgar** | La declaración **anual**: recibir del ejercicio anterior hasta el **15-ene**, pagar hasta el **31-mar**; pasada su ventana, autorización de Administración o Contabilidad | ✅ **Edgar, 2026-12-01**, al revisar por qué no se generaba el gasto del vale 0000529 (CFE, 08): *«las facturas en PPD NO tienen problema de desfase de fecha, sólo en la declaración anual»*. Construida como **N5** (`[PGP.234]`), autorizable como S01 y régimen. ⚠️ Hoy (1-dic-2026) no detiene nada: la ventana del ejercicio 2026 abre hasta el 1-ene-2027 |
 
 ## 7. Hallazgos de paso (no son de este anexo; se anotan para no perderlos)
 

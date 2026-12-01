@@ -22,8 +22,11 @@ export interface ValeAComprobar {
   folio_solicitud: string | null;
   /** El importe del vale. */
   total: number | null;
-  /** El CFDI recibido ligado al vale (`cfdi_uuid` → `fiscal.cfdis`), si lo trae. */
-  cfdi?: { uuid: string; total: number; emisor_rfc: string; retenciones: number } | null;
+  /**
+   * El CFDI recibido ligado al vale (`cfdi_uuid` → `fiscal.cfdis`), si lo trae.
+   * `metodo_pago` (`PUE`/`PPD`) decide DG1-b: la regla del mes anterior es de la PUE (Edgar, 2026-12-01).
+   */
+  cfdi?: { uuid: string; total: number; emisor_rfc: string; retenciones: number; metodo_pago?: string | null } | null;
   /**
    * El vale trae `cfdi_uuid`. Si es `true` y `cfdi` no llegó, la factura NO se pudo leer (o todavía no está en la
    * Suite): no se sabe si casa con la solicitud. ⛔ Nunca se trata como «no trae factura»: así se escribía un gasto a
@@ -93,9 +96,16 @@ const pesos = (c: number): string => `$${(c / 100).toLocaleString('en-US', { min
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const no = (motivo: MotivoSinComprobar, quien: QuienResuelve, texto: string): Comprobacion => ({ listo: false, motivo, texto, quien });
 
+/** DG1-c: hasta $1 entre la factura y la solicitud no detiene (la misma tolerancia con la que se ligó la factura). */
+export const TOLERANCIA_CENTAVOS = 100;
+
+/** ¿El CFDI ligado está timbrado en PUE? Sin factura ligada no se sabe, y DG1-b sólo frena lo que SÍ es PUE. */
+const esPue = (metodoPago: string | null | undefined): boolean => String(metodoPago ?? '').trim().toUpperCase() === 'PUE';
+
 /**
  * ¿Se puede comprobar ya este vale? `hoy` es la fecha de México (`YYYY-MM-DD`). El primer motivo gana, en el orden
- * en que una persona lo arreglaría. `listo` trae la fecha del gasto: la de la solicitud (DG1), siempre del mes en curso.
+ * en que una persona lo arreglaría. `listo` trae la fecha del gasto (DG1): la de la solicitud si cae en el mes en curso
+ * y, si su mes ya pasó, la de HOY (DG1-b) — la póliza nunca cae en un mes anterior.
  */
 export function comprobacionDelVale(v: ValeAComprobar, s: SolicitudAComprobar | null | undefined, hoy: string): Comprobacion {
   if (v.status === 'rechazada') return no('rechazado', 'nadie', 'El vale se rechazó en la Suite: no se comprueba');
@@ -121,7 +131,11 @@ export function comprobacionDelVale(v: ValeAComprobar, s: SolicitudAComprobar | 
   }
   if (v.cfdi) {
     if (cent(v.cfdi.retenciones) > 0) return no('retencion', 'contabilidad', 'La factura trae retenciones: se comprueba en Kepler');
-    if (cent(v.cfdi.total) !== cent(s.total)) {
+    // DG1-c (2026-12-01): hasta $1 de diferencia NO detiene. El gasto se escribe por el total de la SOLICITUD, así que
+    // un redondeo del timbrado no cambia lo que se asienta; la misma tolerancia con la que el ligador casó esa factura
+    // (`cfdi-factura.contract.ts`: mismo RFC, total ±$1, fecha ±45 días). *Cifra: el vale 0000529 de la 08 (CFE,
+    // $28,761.60) y su CFDI ($28,761.58) difieren DOS centavos.*
+    if (Math.abs(cent(v.cfdi.total) - cent(s.total)) > TOLERANCIA_CENTAVOS) {
       return no('factura_distinta', 'sucursal', `La factura es por ${pesos(cent(v.cfdi.total))} y la solicitud por ${pesos(cent(s.total))}`);
     }
     if (!rfcCompatible(s.acreedor_rfc, v.cfdi.emisor_rfc)) {
@@ -138,7 +152,16 @@ export function comprobacionDelVale(v: ValeAComprobar, s: SolicitudAComprobar | 
   if (s.fecha > hoy) return no('fecha_futura', 'sucursal', `La solicitud tiene fecha futura (${s.fecha})`);
   if (s.fecha.slice(0, 7) !== hoy.slice(0, 7)) {
     const mes = MESES[Number(s.fecha.slice(5, 7)) - 1] ?? s.fecha.slice(0, 7);
-    return no('fecha_otro_mes', 'contabilidad', `La solicitud es de ${mes}: la póliza caería en un mes anterior, se comprueba en Kepler`);
+    // ⭐ DG1-b (Edgar, 2026-12-01): **la regla del mes anterior es de la PUE.** Una PPD no tiene desfase de fecha, así
+    // que un gasto suyo (o uno sin factura ligada) no espera a nadie: se asienta con la fecha de HOY, en el mes en
+    // curso. Así la póliza nunca cae en un mes ya revisado —que era el riesgo que DG1 cuidaba (42 gastos de noviembre
+    // fechados en octubre)— y lo que sí tiene problema fiscal sigue frenado.
+    // *Cifra (prod, 2026-12-01): 58 vales validados y autorizados esperaban por esta regla, $142,276.62, **0 con CFDI
+    // ligado**; entre ellos el 0000529 de la 08 (CFE $28,761.60), cuya factura es PPD.*
+    if (esPue(v.cfdi?.metodo_pago)) {
+      return no('fecha_otro_mes', 'contabilidad', `La factura es PUE de ${mes} y ese mes ya cerró: se comprueba en Kepler, o pide al proveedor que la sustituya por PPD`);
+    }
+    return { listo: true, fecha: hoy };
   }
   return { listo: true, fecha: s.fecha };
 }

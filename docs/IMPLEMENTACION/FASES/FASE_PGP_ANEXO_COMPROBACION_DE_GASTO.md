@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 93 KB, 1071 líneas, 20 secciones.
+> **Índice navegable** — 94 KB, 1073 líneas, 20 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_COMPROBACION_DE_GASTO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -17,16 +17,16 @@
 | 415 | 421 | 1 | 7. El orden de construcción, de abajo hacia arriba |
 | 422 | 441 | 2 | 8. Plan por capas (`[PGP.123]`) |
 | 442 | 454 | 1 | 9. Pruebas (cada compuerta con su prueba negativa) |
-| 455 | 479 | 5 | 10. Decisiones |
-| 480 | 502 | 1 | 11. Riesgos y NO MEDIDO |
-| 503 | 515 | 1 | 12. Hallazgos fuera de alcance, con su dueño |
-| 516 | 557 | 10 | 13. Construcción — lo que ya está y lo que es de Edgar |
-| 558 | 906 | 31 | 14. La interfaz de la comprobación — prueba visual (2026-11-15) |
-| 907 | 939 | 3 | 15. El primer gasto escrito por la Suite (2026-11-20) |
-| 940 | 979 | 4 | 16. «Generar gasto»: una persona lo genera con un clic (G.14, 2026-11-21) |
-| 980 | 1013 | 3 | 17. Mis gastos: el folio de la comprobación con su columna (G.15, 2026-11-21) |
-| 1014 | 1038 | 2 | 18. En prod, en las 9, y «Ya lo comparé · Generar» (G.16, 2026-11-21) |
-| 1039 | 1103 | 4 | 19. El sexto paso: ¿ya salió el dinero? (G-PAG.1, 2026-11-30) |
+| 455 | 481 | 6 | 10. Decisiones |
+| 482 | 504 | 1 | 11. Riesgos y NO MEDIDO |
+| 505 | 517 | 1 | 12. Hallazgos fuera de alcance, con su dueño |
+| 518 | 559 | 10 | 13. Construcción — lo que ya está y lo que es de Edgar |
+| 560 | 908 | 31 | 14. La interfaz de la comprobación — prueba visual (2026-11-15) |
+| 909 | 941 | 3 | 15. El primer gasto escrito por la Suite (2026-11-20) |
+| 942 | 981 | 4 | 16. «Generar gasto»: una persona lo genera con un clic (G.14, 2026-11-21) |
+| 982 | 1015 | 3 | 17. Mis gastos: el folio de la comprobación con su columna (G.15, 2026-11-21) |
+| 1016 | 1040 | 2 | 18. En prod, en las 9, y «Ya lo comparé · Generar» (G.16, 2026-11-21) |
+| 1041 | 1105 | 4 | 19. El sexto paso: ¿ya salió el dinero? (G-PAG.1, 2026-11-30) |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase PGP · Anexo G — La comprobación del gasto (X-A-10) se escribe desde la Suite
@@ -460,7 +460,9 @@ falta permiso sobre `kdc22701`.
 
 | # | Decisión | Dueño | Recomendación |
 |---|---|---|---|
-| **DG1** | ⭐ La fecha del X-A-10 (`c9`), que decide el mes de la póliza y de los acumulados | Contabilidad / Edgar | **La fecha de la solicitud si cae en el mes en curso; si cae en un mes anterior, no se escribe sola** (queda «por comprobar: fecha de otro mes», para Contabilidad, como la manda G.5) hasta que Contabilidad diga hasta qué día se puede asentar el mes anterior. Hoy el 8.5 % se fecha en el mes anterior |
+| **DG1** | ⭐ La fecha del X-A-10 (`c9`), que decide el mes de la póliza y de los acumulados | Contabilidad / Edgar | ✅ **Cerrada por Edgar el 2026-12-01 (DG1-b).** La fecha de la solicitud si cae en el mes en curso; **si su mes ya pasó, la fecha de HOY** — la póliza nunca cae en un mes ya revisado, que era lo que DG1 cuidaba. El freno de «mes anterior» queda **sólo para la PUE**, que es de quien es la regla (abajo). *Antes: no se escribía sola y esperaba a una decisión que nunca llegó.* |
+| **DG1-b** | ⭐⭐ ¿Qué frena de verdad el mes anterior? | Edgar | ✅ **La PUE, y sólo la PUE** (Edgar, 2026-12-01): *«las facturas en PPD NO tienen problema de desfase de fecha»*. G.5 mira el `metodo_pago` del CFDI ligado: **PUE** de un mes cerrado → sigue frenado, para Contabilidad; **PPD o sin factura ligada** → se comprueba. *Cifra: el 2026-12-01 esperaban por esta regla **58 vales, $142,276.62**, y **ninguno tenía CFDI ligado** — ni uno era el caso que la regla quería frenar. El que lo destapó: el 0000529 de la 08 (CFE, $28,761.60), cuya factura es **PPD**; lo levantó Diana Rodríguez (Contabilidad), que fue a la Suite a autorizarlo y no encontró dónde, porque la pantalla nunca existió.* |
+| **DG1-c** | La tolerancia al casar la factura con la solicitud | Finanzas | ✅ **±$1** (2026-12-01), la misma del ligador de CFDI. El gasto se escribe por el total de la **solicitud**, así que un redondeo del timbrado no cambia lo que se asienta. *Cifra: el vale 0000529 y su CFDI difieren **dos centavos**; al centavo exacto, ligar la factura lo habría pasado de «otro mes» a «factura distinta» sin destrabar nada.* |
 | **DG2** | El IVA del gasto | Finanzas | **El X-A-10 copia el IVA de su solicitud**, como Kepler (98.5 %). Desglosarlo del XML se decide al registrar (S.13 ya lo llena), no al comprobar. Hoy sólo el 29 % de las facturas casadas lo desglosa: cambiarlo cambia números (regla 15) |
 | **DG3** | La forma de pago (`c90`) | Finanzas | La de la solicitud; si viene vacía, **la del vale** (sólo códigos decodificados: 01, 02, 03, 04, 99); si tampoco, `01` como Kepler. Hoy Kepler dice `01` en 771 casos donde el vale dice otra cosa |
 | **DG4** | ¿Escribir la cuadrícula del UUID en Kepler? | Edgar / Finanzas | **No en v1**: hoy nadie la llena y ContPAQi ya asocia el 96.5 %. La Suite guarda el UUID. Se revisa con G.1 |

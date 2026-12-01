@@ -70,7 +70,7 @@ describe('[PGP.223] la norma fiscal del CFDI', () => {
       }
       expect(v(pue({ forma_pago: '02' }), { fecha_operacion: '2026-12-15', hoy: '2026-12-15' })).toBe('solo_informativa');
     });
-    it('⛔ PPD no tiene mes: sin freno', () => {
+    it('⛔ PPD no tiene mes: sin freno (ni cuatro meses después, dentro de su ventana anual)', () => {
       expect(v(cfdi(), { fecha_operacion: '2027-03-01', hoy: '2027-03-01' })).toBe('apta');
     });
     it('⛔ el freno es al pago: la misma PUE se registra como compra o gasto', () => {
@@ -81,6 +81,60 @@ describe('[PGP.223] la norma fiscal del CFDI', () => {
     });
     it('una PUE cuya fecha no se pudo leer se declara: sin medir, no apta', () => {
       expect(reglas(pue({ fecha: null }))).toEqual(['pue_mes_anterior:sin_medir']);
+    });
+  });
+
+  // `[PGP.234]` N5 — la ventana ANUAL de la PPD (Edgar, 2026-12-01). El CFDI base es PPD del 28-oct-2026.
+  describe('N5 · PPD del ejercicio anterior', () => {
+    it('⭐ pagarla después del 31 de marzo del año siguiente pide la firma de Administración o Contabilidad', () => {
+      const n = normaFiscalDelCfdi(e(cfdi(), { fecha_operacion: '2027-04-01', hoy: '2027-04-01' }));
+      expect(n.veredicto).toBe('requiere_autorizacion');
+      expect(n.motivos[0]).toMatchObject({ regla: 'ppd_ejercicio_anterior' });
+      expect(n.motivos[0].texto).toBe('PPD del ejercicio 2026 (se pagaba sola hasta el 31-mar-2027 y el pago sale el 1-abr-2027): necesita la autorización de Administración o Contabilidad');
+    });
+
+    it('⛔ NEGATIVA — el 31 de marzo todavía pasa sola; el 1 de abril ya no', () => {
+      expect(v(cfdi(), { fecha_operacion: '2027-03-31', hoy: '2027-03-31' })).toBe('apta');
+      expect(v(cfdi(), { fecha_operacion: '2027-04-01', hoy: '2027-03-31' })).toBe('requiere_autorizacion');
+    });
+
+    it('⛔ NEGATIVA — dentro de su propio ejercicio nunca aplica, por tarde que sea', () => {
+      expect(v(cfdi({ fecha: '2026-01-05' }), { fecha_operacion: '2026-12-31', hoy: '2026-12-31' })).toBe('apta');
+    });
+
+    it('⛔ NEGATIVA — es de la PPD: la misma fecha en PUE la decide N1, no N5', () => {
+      expect(reglas(pue(), { fecha_operacion: '2027-04-01', hoy: '2027-04-01' })).toEqual(['pue_mes_anterior:solo_informativa']);
+    });
+
+    it('registrarla (compra o gasto) tiene su propia ventana: el 15 de enero', () => {
+      for (const uso of ['compra', 'gasto'] as const) {
+        expect(v(cfdi(), { uso, fecha_operacion: '2027-01-15', hoy: '2027-01-15' })).toBe('apta');
+        const n = normaFiscalDelCfdi(e(cfdi(), { uso, fecha_operacion: '2027-01-16', hoy: '2027-01-16' }));
+        expect(n.veredicto).toBe('requiere_autorizacion');
+        expect(n.motivos[0].texto).toBe('PPD del ejercicio 2026 (se recibía hasta el 15-ene-2027): necesita la autorización de Administración o Contabilidad');
+      }
+      // ⛔ Al registrar manda HOY, no el día de la operación: una compra con fecha vieja no reabre la ventana.
+      expect(v(cfdi(), { uso: 'gasto', fecha_operacion: '2026-12-31', hoy: '2027-02-01' })).toBe('requiere_autorizacion');
+    });
+
+    it('la ventana se cuenta desde el ejercicio DE LA FACTURA, no desde hoy', () => {
+      // Una PPD de 2025 vista en 2027 cerró su ventana en 2026: no se "renueva" cada año.
+      const n = normaFiscalDelCfdi(e(cfdi({ fecha: '2025-07-01' }), { fecha_operacion: '2027-02-01', hoy: '2027-02-01' }));
+      expect(n.motivos[0].texto).toBe('PPD del ejercicio 2025 (se pagaba sola hasta el 31-mar-2026 y el pago sale el 1-feb-2027): necesita la autorización de Administración o Contabilidad');
+    });
+
+    it('una firma la vuelve apta, y un «no se usa» la detiene siempre', () => {
+      const fuera = { fecha_operacion: '2027-04-01', hoy: '2027-04-01' };
+      expect(v(cfdi(), { ...fuera, autorizaciones: [{ regla: 'ppd_ejercicio_anterior', decision: 'se_usa', por: 'Contabilidad' }] })).toBe('apta');
+      expect(v(cfdi(), { ...fuera, autorizaciones: [{ regla: 'ppd_ejercicio_anterior', decision: 'no_se_usa', por: 'Contabilidad' }] })).toBe('solo_informativa');
+    });
+
+    it('una PPD cuya fecha no se pudo leer se declara: sin medir, no apta', () => {
+      expect(reglas(cfdi({ fecha: null }))).toEqual(['ppd_ejercicio_anterior:sin_medir']);
+    });
+
+    it('⛔ NEGATIVA — una EMITIDA en PPD no la mira N5 (la ventana es de lo que recibimos)', () => {
+      expect(reglas(cfdi({ rol: 'emitidas', emisor_regimen: '612' }), { uso: 'venta', fecha_operacion: '2027-04-01', hoy: '2027-04-01' })).toEqual([]);
     });
   });
 

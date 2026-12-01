@@ -75,23 +75,46 @@ describe('[PGP.123] comprobacionDelVale', () => {
   });
 
   it('⛔ una factura que no casa: por total, por RFC de otro, o con retenciones', () => {
-    expect(motivo({ cfdi: { uuid: 'u', total: 115, emisor_rfc: 'QZA991231AA1', retenciones: 0 } })).toBe('factura_distinta/sucursal');
+    expect(motivo({ cfdi: { uuid: 'u', total: 100, emisor_rfc: 'QZA991231AA1', retenciones: 0 } })).toBe('factura_distinta/sucursal');
     expect(motivo({ cfdi: { uuid: 'u', total: 116, emisor_rfc: 'QZB881231BB2', retenciones: 0 } })).toBe('factura_distinta/sucursal');
     expect(motivo({ cfdi: { uuid: 'u', total: 116, emisor_rfc: 'QZA991231AA1', retenciones: 1.25 } })).toBe('retencion/contabilidad');
   });
 
-  it('⭐ DG1: una solicitud de otro mes no se comprueba sola (su póliza caería en un mes ya revisado)', () => {
-    const r = comprobacionDelVale(vale(), sol({ fecha: '2026-10-30' }), HOY);
-    expect(r).toMatchObject({ listo: false, motivo: 'fecha_otro_mes', quien: 'contabilidad' });
-    expect(r.listo ? '' : r.texto).toContain('octubre');
+  it('⭐ DG1-b: una solicitud de otro mes SIN factura PUE se comprueba sola, con la fecha de HOY', () => {
+    // Edgar, 2026-12-01: la regla del mes anterior es de la PUE. Sin factura ligada no hay desfase que cuidar, y la
+    // póliza se asienta en el mes en curso (nunca en uno ya revisado, que era lo que DG1 cuidaba).
+    expect(comprobacionDelVale(vale(), sol({ fecha: '2026-10-30' }), HOY)).toEqual({ listo: true, fecha: HOY });
+    const ppd = { uuid: 'u', total: 116, emisor_rfc: 'QZA991231AA1', retenciones: 0, metodo_pago: 'PPD' };
+    expect(comprobacionDelVale(vale({ cfdi: ppd }), sol({ fecha: '2026-10-30' }), HOY)).toEqual({ listo: true, fecha: HOY });
     expect(motivo({}, { fecha: '2026-11-16' })).toBe('fecha_futura/sucursal');
     expect(motivo({}, { fecha: '2026-11-01' })).toBe('listo');
+  });
+
+  it('⛔ NEGATIVA de DG1-b — con factura PUE de un mes que ya cerró, sigue frenado y es de Contabilidad', () => {
+    const pue = { uuid: 'u', total: 116, emisor_rfc: 'QZA991231AA1', retenciones: 0, metodo_pago: 'PUE' };
+    const r = comprobacionDelVale(vale({ cfdi: pue }), sol({ fecha: '2026-10-30' }), HOY);
+    expect(r).toMatchObject({ listo: false, motivo: 'fecha_otro_mes', quien: 'contabilidad' });
+    expect(r.listo ? '' : r.texto).toContain('octubre');
+    // El método se lee sin espacios ni mayúsculas, como en la norma fiscal.
+    expect(motivo({ cfdi: { ...pue, metodo_pago: ' pue ' } }, { fecha: '2026-10-30' })).toBe('fecha_otro_mes/contabilidad');
+    // Y dentro de su propio mes la PUE no frena nada: la fecha sigue siendo la de la solicitud.
+    expect(comprobacionDelVale(vale({ cfdi: pue }), sol(), HOY)).toEqual({ listo: true, fecha: '2026-11-10' });
+  });
+
+  it('⭐ DG1-c: hasta $1 entre la factura y la solicitud no detiene; más, sí', () => {
+    const f = (total: number) => ({ uuid: 'u', total, emisor_rfc: 'QZA991231AA1', retenciones: 0, metodo_pago: 'PPD' });
+    // El caso que lo motivó: el vale 0000529 de la 08 y su CFDI difieren dos centavos.
+    expect(motivo({ cfdi: f(115.98) })).toBe('listo');
+    expect(motivo({ cfdi: f(117) })).toBe('listo');
+    expect(motivo({ cfdi: f(115) })).toBe('listo');
+    expect(motivo({ cfdi: f(114.99) })).toBe('factura_distinta/sucursal');
+    expect(motivo({ cfdi: f(117.01) })).toBe('factura_distinta/sucursal');
   });
 
   it('⭐ quién: la comprobación en Kepler es de la sucursal; Finanzas sólo autoriza (Francisco, 2026-11-17)', () => {
     // Todo lo que «se comprueba en Kepler» a mano lo hace la sucursal: el «Alta gasto CFDI» es suyo.
     for (const m of [motivo({}, { saldo: 16 }), motivo({ total: 116.01 }), motivo({}, { fecha: '2026-11-16' }),
-      motivo({ cfdi: { uuid: 'u', total: 115, emisor_rfc: 'QZA991231AA1', retenciones: 0 } })]) {
+      motivo({ cfdi: { uuid: 'u', total: 100, emisor_rfc: 'QZA991231AA1', retenciones: 0 } })]) {
       expect(m.endsWith('/sucursal')).toBe(true);
     }
     // Finanzas autoriza la solicitud (y revisa la cancelada); no comprueba.

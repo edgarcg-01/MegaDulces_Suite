@@ -11,6 +11,7 @@
  * | N0 `cancelada` | `estatus_sat` cancelado | informativa | informativa | informativa |
  * | `rol` | recibida usada como venta, o emitida usada como pago/compra/gasto | informativa | informativa | informativa |
  * | N1 `pue_mes_anterior` | PUE, forma 02/03, y el dinero sale después del mes de la factura | **no se paga** | — | — |
+ * | N5 `ppd_ejercicio_anterior` | PPD recibida de un ejercicio anterior, fuera de su ventana (pagar: 31-mar · recibir: 15-ene) | autorización | autorización | — |
  * | N2 `sin_efectos_fiscales` | uso S01 | autorización | autorización | — (la factura global es S01) |
  * | N3 `regimen` | recibida: régimen del receptor ≠ 612 · emitida: del emisor ≠ 612 | autorización | autorización | **no es venta** |
  * | N4 `sin_verificar` | el SAT todavía no la verifica | **espera** | aviso | aviso |
@@ -25,6 +26,8 @@
  * 23:30 del 31-oct es octubre aunque en UTC ya sea 1-nov.
  * ⛔ N1 se mide contra el día en que SALE el dinero, nunca antes de hoy: un pago programado en octubre que
  * se autoriza en noviembre ya sale en noviembre.
+ * ⛔ **N1 es de la PUE y sólo de la PUE** (Edgar, 2026-12-01): la PPD no tiene desfase de mes. Lo que acota a la PPD
+ * es N5, y es ANUAL. Confundirlas frenaba gastos que nadie tenía que autorizar (`[PGP.234]`).
  */
 import { FORMAS_PUE_POR_PAGAR, fechaCortaMx, finDeMes, type CfdiRecibido } from './cfdi-factura.contract';
 import { diaDeFecha, diaMxDeInstante } from './dia-negocio.contract';
@@ -56,7 +59,26 @@ export const COBRAN_SOLOS_SUS_COMISIONES: ReadonlyMap<string, string> = new Map(
 ]);
 
 export type UsoDelCfdi = 'pago' | 'compra' | 'gasto' | 'venta';
-export type ReglaNorma = 'cancelada' | 'rol' | 'pue_mes_anterior' | 'sin_efectos_fiscales' | 'regimen' | 'sin_verificar';
+export type ReglaNorma = 'cancelada' | 'rol' | 'pue_mes_anterior' | 'ppd_ejercicio_anterior' | 'sin_efectos_fiscales' | 'regimen' | 'sin_verificar';
+
+/**
+ * `[PGP.234]` **N5 — la PPD del ejercicio anterior.** Regla de Edgar (2026-12-01): *«las facturas en PPD NO tienen
+ * problema de desfase de fecha, sólo en la declaración anual; el límite para recibir facturas con año anterior en PPD
+ * sería el 15 de enero, pero en tema de pagos se autoriza automáticamente hasta el 31 de marzo»*.
+ *
+ * Dos ventanas, las dos contadas desde el ejercicio **de la factura** (no desde hoy: una PPD de 2025 vista en 2027
+ * cerró su ventana en 2026, no en 2027):
+ * - **recibir / registrar** (compra, gasto): hasta el **15 de enero** del año siguiente.
+ * - **pagar**: hasta el **31 de marzo** del año siguiente — ahí dentro pasa sola.
+ *
+ * Pasada su ventana no se prohíbe: pide la firma de Administración o Contabilidad, como S01 y régimen (D-NF2), y se
+ * decide en «Facturas fuera de norma».
+ */
+export const limiteRecepcionPpd = (ejercicio: string): string => `${Number(ejercicio) + 1}-01-15`;
+export const limitePagoPpd = (ejercicio: string): string => `${Number(ejercicio) + 1}-03-31`;
+
+/** `31-mar-2027`: en una ventana ANUAL el año es parte del dato, y `fechaCortaMx` sola no lo dice. */
+const conAnio = (dia: string): string => `${fechaCortaMx(dia)}-${dia.slice(0, 4)}`;
 
 /**
  * - `apta`: se puede usar para registrar.
@@ -67,7 +89,7 @@ export type ReglaNorma = 'cancelada' | 'rol' | 'pue_mes_anterior' | 'sin_efectos
 export type VeredictoNorma = 'apta' | 'sin_medir' | 'requiere_autorizacion' | 'solo_informativa';
 
 /** Las reglas que Administración o Contabilidad pueden autorizar; las demás no tienen esa salida. */
-export const REGLAS_AUTORIZABLES: ReadonlySet<ReglaNorma> = new Set<ReglaNorma>(['sin_efectos_fiscales', 'regimen']);
+export const REGLAS_AUTORIZABLES: ReadonlySet<ReglaNorma> = new Set<ReglaNorma>(['sin_efectos_fiscales', 'regimen', 'ppd_ejercicio_anterior']);
 
 /** El CFDI tal como está en `fiscal.cfdis`. */
 export interface CfdiParaNorma {
@@ -192,6 +214,29 @@ export function normaFiscalDelCfdi(e: EntradaNorma): NormaDelCfdi {
     return { regla, veredicto: 'requiere_autorizacion', texto: `${que}: ${salida}` };
   };
   const pideAutorizacion = 'necesita la autorización de Administración o Contabilidad';
+
+  // N5 · PPD del ejercicio anterior (Edgar, 2026-12-01). ⛔ La PPD NO tiene el problema de mes de la PUE: lo que la
+  // acota es la declaración ANUAL. Se mide contra el ejercicio DE LA FACTURA y, al pagar, contra el día en que sale
+  // el dinero (como N1); al registrar, contra hoy. Dentro de su ventana no dice nada.
+  if (recibida && !venta && limpio(c.metodo_pago).toUpperCase() === 'PPD') {
+    const dia = diaDelCfdi(c.fecha);
+    if (!dia) {
+      m.push({ regla: 'ppd_ejercicio_anterior', veredicto: 'sin_medir', texto: 'Es PPD y no se pudo leer su fecha: no se sabe de qué ejercicio es' });
+    } else {
+      const ejercicio = dia.slice(0, 4);
+      const pago = e.uso === 'pago';
+      const cuando = pago ? (e.fecha_operacion > e.hoy ? e.fecha_operacion : e.hoy) : e.hoy;
+      const limite = pago ? limitePagoPpd(ejercicio) : limiteRecepcionPpd(ejercicio);
+      if (cuando.slice(0, 4) > ejercicio && cuando > limite) {
+        m.push(conAutorizacion(
+          'ppd_ejercicio_anterior',
+          pago
+            ? `PPD del ejercicio ${ejercicio} (se pagaba sola hasta el ${conAnio(limite)} y el pago sale el ${conAnio(cuando)})`
+            : `PPD del ejercicio ${ejercicio} (se recibía hasta el ${conAnio(limite)})`,
+          pideAutorizacion));
+      }
+    }
+  }
 
   // N2 · sin efectos fiscales. En venta, S01 es lo normal (la factura global a público en general); en un
   // traslado, también (el SAT lo exige). La comisión que el banco cobra solo no tiene a quién pedirle (D-NF4).

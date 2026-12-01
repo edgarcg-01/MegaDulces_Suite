@@ -259,9 +259,9 @@ export class ComprobacionGastoService {
     if (!u) return { cfdi: null, declarado: false };
     const f = await trx.transaction(async (sp) => sp('fiscal.cfdis').where('tenant_id', sp.raw('public.current_tenant_id()'))
       .whereIn('uuid', [...new Set([u.toUpperCase(), u.toLowerCase()])]).where({ rol: 'recibidas' })
-      .first<{ uuid: string; total: string | number; emisor_rfc: string; total_retenidos: string | number | null } | undefined>('uuid', 'total', 'emisor_rfc', 'total_retenidos'))
+      .first<{ uuid: string; total: string | number; emisor_rfc: string; total_retenidos: string | number | null; metodo_pago: string | null } | undefined>('uuid', 'total', 'emisor_rfc', 'total_retenidos', 'metodo_pago'))
       .catch((e) => { this.logger.warn(`vale con factura ${u}: no se pudo leer en fiscal.cfdis: ${(e as Error).message}`); return undefined; });
-    return { cfdi: f ? { uuid: f.uuid, total: Number(f.total), emisor_rfc: String(f.emisor_rfc ?? ''), retenciones: Number(f.total_retenidos ?? 0) } : null, declarado: true };
+    return { cfdi: f ? { uuid: f.uuid, total: Number(f.total), emisor_rfc: String(f.emisor_rfc ?? ''), retenciones: Number(f.total_retenidos ?? 0), metodo_pago: f.metodo_pago ?? null } : null, declarado: true };
   }
 
   /**
@@ -317,9 +317,9 @@ export class ComprobacionGastoService {
         const variantes = [...new Set(uuids.flatMap((x) => [x, x.toUpperCase()]))];
         const filas = await trx.transaction(async (sp) => sp('fiscal.cfdis').where('tenant_id', sp.raw('public.current_tenant_id()'))
           .whereIn('uuid', variantes).where({ rol: 'recibidas' })
-          .select<Array<{ uuid: string; total: string | number; emisor_rfc: string; total_retenidos: string | number | null }>>('uuid', 'total', 'emisor_rfc', 'total_retenidos'))
-          .catch(() => [] as Array<{ uuid: string; total: string | number; emisor_rfc: string; total_retenidos: string | number | null }>);
-        for (const c of filas) cfdis.set(String(c.uuid).toLowerCase(), { uuid: c.uuid, total: Number(c.total), emisor_rfc: String(c.emisor_rfc ?? ''), retenciones: Number(c.total_retenidos ?? 0) });
+          .select<Array<{ uuid: string; total: string | number; emisor_rfc: string; total_retenidos: string | number | null; metodo_pago: string | null }>>('uuid', 'total', 'emisor_rfc', 'total_retenidos', 'metodo_pago'))
+          .catch(() => [] as Array<{ uuid: string; total: string | number; emisor_rfc: string; total_retenidos: string | number | null; metodo_pago: string | null }>);
+        for (const c of filas) cfdis.set(String(c.uuid).toLowerCase(), { uuid: c.uuid, total: Number(c.total), emisor_rfc: String(c.emisor_rfc ?? ''), retenciones: Number(c.total_retenidos ?? 0), metodo_pago: c.metodo_pago ?? null });
       }
       const encendidas = new Set<string>(await trx.transaction(async (sp) => sp('commercial.kepler_push_switch')
         .where({ tipo: TIPO_INTERRUPTOR, encendida: true }).pluck('sucursal')).catch(() => [] as string[]));

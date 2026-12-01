@@ -14,6 +14,7 @@ export const NOMBRE_DE_LA_REGLA: Readonly<Record<ReglaNorma, string>> = {
   cancelada: 'cancelada en el SAT',
   rol: 'factura emitida por nosotros',
   pue_mes_anterior: 'PUE de un mes anterior',
+  ppd_ejercicio_anterior: 'PPD de un ejercicio anterior',
   sin_efectos_fiscales: 'uso S01 (sin efectos fiscales)',
   regimen: 'régimen distinto de 612',
   sin_verificar: 'sin verificar en el SAT',

@@ -18,6 +18,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * `[PGP.229]` Las recibidas tipo I no canceladas que PODRÍAN pedir decisión (superconjunto: la regla decide en TS,
  * anexo NF §3 cuidado 3): S01 o régimen ≠ 612 desde `desde`, más las que ya tienen decisión o están en un pago.
  * Parámetros: `[tenant, desde, uuids en minúsculas]`.
+ *
+ * ⛔ **N5 (PPD del ejercicio anterior, `[PGP.234]`) NO agrega una rama acá, a propósito**, y sí tiene salida: la
+ * PPD vieja que de verdad se va a usar está en un pago pendiente del Calendario, y esa entra por `uuids`. Traerlas
+ * todas inflaría la bandeja **19×** sin que ninguna pida nada: medido en prod el 2026-12-01, las PPD recibidas de
+ * 2025 con 612 y sin S01 son **8,024** ($596.8 M, casi todas ya pagadas) contra las **437** que la bandeja trae hoy.
  */
 export const SQL_CFDIS_DE_LA_BANDEJA = `
 SELECT c.uuid::text AS uuid, upper(btrim(c.emisor_rfc)) AS emisor_rfc, c.emisor_nombre,
@@ -88,7 +93,7 @@ export class FacturasFueraDeNormaService {
     const tenantId = this.tenantCtx.requireTenantId();
     const u = this.uuid(uuid);
     const regla = dto?.regla as ReglaNorma;
-    if (!REGLAS_AUTORIZABLES.has(regla)) throw new BadRequestException('Di qué se decide: el uso S01 o el régimen');
+    if (!REGLAS_AUTORIZABLES.has(regla)) throw new BadRequestException('Di qué se decide: el uso S01, el régimen o la PPD del ejercicio anterior');
     const decision = dto?.decision;
     if (decision !== 'se_usa' && decision !== 'no_se_usa') throw new BadRequestException('Di si la factura se usa o no se usa');
     const motivo = motivoValido(dto?.motivo, 'de la decisión');
