@@ -193,22 +193,46 @@ interface LiveCountEntry {
           @if (progress()?.status !== 'counting') {
             <button pButton size="small" severity="secondary" [loading]="computing()" (click)="compute()"><span class="p-button-icon p-button-icon-left pi pi-calculator" aria-hidden="true"></span><span class="p-button-label">Calcular discrepancias</span></button>
           }
-          @if (canAssign()) {
-            <button pButton size="small" [text]="true" severity="secondary" [routerLink]="['/almacen/inventory/sessions', countId, 'teams']"><span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span><span class="p-button-label">Equipos por pasillo</span></button>
-          }
+          <!--
+            ⛔⛔ [ICR.M53] «Equipos por pasillo» SE RETIRA de la vista. No es gusto: medido en
+            prod el 2026-12-01, el servicio que lo alimenta lee commercial.warehouse_aisles,
+            que tiene 4 filas en TODA la base y 0 en Yurecuaro -- o sea que en esta sucursal
+            la pantalla nunca pudo armar un equipo. El trabajo YA se reparte solo, por otro
+            mecanismo: la cola de anaqueles ([ICR.M8b]) sobre los 56 anaqueles reales. Dos
+            repartidores para un reparto, y el que se ofrecia era el muerto (ADR-056).
+          -->
           @if (canReconcile()) {
             <button pButton size="small" severity="success" [loading]="reconciling()"
                     [disabled]="bloqueado()" [pTooltip]="bloqueoResumen()"
                     (click)="confirmReconcile()"><span class="p-button-icon p-button-icon-left pi pi-check-circle" aria-hidden="true"></span><span class="p-button-label">Reconciliar</span></button>
           }
+          <!--
+            ⛔⛔ [ICR.M53] CANCELAR no va al lado de Reconciliar. Edgar, 2026-12-01: «el boton
+            de cancelar folio esta muy a la mano y puede causar error». Y se ve en los datos:
+            11 de los 13 folios que existen estan CANCELADOS. Cancelar tira el trabajo de
+            varias personas y no hay camino de vuelta.
+            Von Restorff al reves: la destructiva no compite con la de todos los dias. Queda
+            detras de una divulgacion, y el rotulo nombra el folio que se va a cancelar.
+          -->
           @if (canReconcile()) {
-            <button pButton size="small" [text]="true" severity="danger" (click)="confirmCancel()"><span class="p-button-icon p-button-icon-left pi pi-times" aria-hidden="true"></span><span class="p-button-label">Cancelar folio</span></button>
+            @if (!verRiesgo()) {
+              <button pButton size="small" [text]="true" severity="secondary" (click)="verRiesgo.set(true)"><span class="p-button-label">Mas acciones</span></button>
+            } @else {
+              <button pButton size="small" [text]="true" severity="danger" (click)="confirmCancel()"><span class="p-button-icon p-button-icon-left pi pi-times" aria-hidden="true"></span><span class="p-button-label">Cancelar folio {{ progress()?.folio }}</span></button>
+            }
           }
         </div>
       }
 
-      <!-- Asignación de personas (Fase I.4) -->
-      @if (canAssign() && !isTerminal()) {
+      <!--
+        ⛔⛔ [ICR.M53] El EQUIPO no se edita mientras se cuenta. Edgar, 2026-12-01: «el equipo
+        ya no se deberia poder editar, o al menos no tenerlo en la vista principal para que
+        el enfoque sea otro». Y hay una razon mas dura que el enfoque: quien esta asignado
+        como contador de un folio ciego no puede ver el teorico ([ICR.M52]), asi que cambiar
+        el equipo a media vuelta cambia quien ve que. Se decide al abrir, y se corrige con el
+        folio detenido.
+      -->
+      @if (canAssign() && !isTerminal() && progress()?.status !== 'counting') {
         <div class="in-assign">
           <div class="in-assign-col">
             <label>Contadores asignados</label>
@@ -736,6 +760,8 @@ export class ComercialInventorySessionDetailComponent {
   });
   loading = signal(false);
   computing = signal(false);
+  /** `[ICR.M53]` Si ya se pidieron las acciones de riesgo (cancelar). Arranca cerrada. */
+  readonly verRiesgo = signal(false);
   reconciling = signal(false);
 
   /**

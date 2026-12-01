@@ -1848,7 +1848,99 @@ export class InventoryCountService {
         username: this.tenantCtx.get()?.username ?? null,
       });
     }
+    // ⭐ `[ICR.M53]` Y se califica el renglón, si la captura lo dejó completo. Va DESPUÉS de
+    //    la transacción y en best-effort: calificar nunca puede tirar una captura.
+    await this.calificarRenglonSiQuedoCompleto(countId, (result as { product_id?: string | null }).product_id ?? null);
     return result;
+  }
+
+  /**
+   * ⭐⭐ `[ICR.M53]` **La discrepancia se calcula sola, cuando entra la segunda vuelta.**
+   *
+   * Edgar, 2026-12-01: *«las discrepancias deberían calcular automáticamente»*. Tiene razón:
+   * el estado de un renglón sale de tres números que ya están en su fila, el cálculo es
+   * idempotente y no decide nada que una persona tenga que decidir. Un botón para eso es
+   * trabajo que el sistema le pasa a alguien.
+   *
+   * ── Lo que NO hace, y es la mitad del diseño ──────────────────────────────────────────
+   *
+   * ⛔ **No mueve el folio a `review`.** Eso sí es una decisión de operación —hay gente en
+   * piso— y es lo que vuelve a `computeDiscrepancies` una puerta de un solo sentido
+   * (`[ICR.M32]`). Acá sólo se califica el RENGLÓN.
+   *
+   * ⛔ **Sólo en folios CIEGOS y sólo con las dos vueltas presentes.** En uno de una sola
+   * vuelta, `c1` alcanzaría para resolver el renglón apenas se captura, y eso cambiaría el
+   * avance que ve el supervisor a mitad del conteo sin que nadie lo haya pedido. Ahí el
+   * botón sigue siendo el camino.
+   *
+   * ⛔ **No toca lo que un supervisor ya resolvió a mano** (`status = resolved`).
+   *
+   * Es la misma aritmética de `computeDiscrepancies`, por un renglón. Si cambia una, cambia
+   * la otra: por eso el empate, el tercer conteo y la tolerancia se leen igual acá.
+   */
+  private async calificarRenglonSiQuedoCompleto(
+    countId: string,
+    productId: string | null,
+  ): Promise<void> {
+    if (!productId) return;
+    try {
+      await this.tk.run(async (trx) => {
+        const count = await trx('commercial.inventory_counts').where({ id: countId }).first();
+        if (!count || !count.blind_double_count) return;
+        if (count.status !== 'counting' && count.status !== 'review') return;
+        const it = await trx('commercial.inventory_count_items')
+          .where({ count_id: countId, product_id: productId })
+          .first();
+        if (!it || it.status === 'resolved') return;
+        const c1 = it.count_1 != null ? Number(it.count_1) : null;
+        const c2 = it.count_2 != null ? Number(it.count_2) : null;
+        const c3 = it.count_3 != null ? Number(it.count_3) : null;
+        // Con una sola vuelta no hay nada que calificar: la otra puede cambiarlo todo.
+        if (c1 == null || c2 == null) return;
+
+        let finalQty: number | null = null;
+        if (c1 === c2) finalQty = c1;
+        else if (c3 != null && (c3 === c1 || c3 === c2)) finalQty = c3;
+
+        if (finalQty == null) {
+          if (it.status !== 'discrepancy') {
+            await trx('commercial.inventory_count_items')
+              .where({ id: it.id })
+              .update({ status: 'discrepancy', updated_at: trx.fn.now() });
+          }
+          return;
+        }
+
+        const baseline = this.varianceBaseline(count, it);
+        const variance = +(finalQty - baseline).toFixed(3);
+        const threshold = Number(count.recount_threshold_pct) || 0;
+        // Count-back: las dos vueltas coinciden pero la varianza se sale de tolerancia →
+        // NO se auto-resuelve. Misma regla que `computeDiscrepancies`.
+        if (threshold > 0 && Math.abs(variance) > (Math.abs(baseline) * threshold) / 100) {
+          await trx('commercial.inventory_count_items')
+            .where({ id: it.id })
+            .update({
+              status: 'discrepancy',
+              variance,
+              notes:
+                it.notes ||
+                `Fuera de tolerancia (±${threshold}%): requiere recuento o resolución manual.`,
+              updated_at: trx.fn.now(),
+            });
+          return;
+        }
+        await trx('commercial.inventory_count_items')
+          .where({ id: it.id })
+          .update({ final_qty: finalQty, variance, status: 'resolved', updated_at: trx.fn.now() });
+      });
+    } catch (e) {
+      // ⛔ Calificar es una conveniencia: la captura YA se guardó y el botón de recalcular
+      //    sigue existiendo. Que esto falle no puede costarle una captura a nadie.
+      this.logger.warn(
+        `[ICR.M53] No se pudo calificar el renglón del producto ${productId} del folio ${countId}: ` +
+          `${(e as Error)?.message ?? e}`,
+      );
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────
