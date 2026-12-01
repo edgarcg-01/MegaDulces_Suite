@@ -8,6 +8,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { InventoryCountService } from './inventory-count.service';
 import type {
@@ -62,6 +63,7 @@ export class InventoryCountController {
     return this.service.myCountingFolios();
   }
 
+  @Throttle({ short: { ttl: 1000, limit: 40 }, medium: { ttl: 10_000, limit: 300 }, long: { ttl: 60_000, limit: 1500 } })
   @Get('resolve')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Resolver código de barras/SKU → identificación del producto (ciego, sin existencia)' })
@@ -117,6 +119,24 @@ export class InventoryCountController {
     return this.service.openCycleCount(body);
   }
 
+  /*
+    ⭐⭐ `[ICR.M30]` **El límite de peticiones estaba pensado para alguien navegando, no para
+    alguien escaneando.** Medido hoy contra prod ejerciendo el carril de conteo: el servidor
+    empezó a contestar **429 «Too Many Requests»** a mitad de la prueba.
+
+    Los límites generales son por **IP**: 10/seg, 60/10seg y **200/min** — y en una sucursal
+    TODOS los que cuentan salen por la misma IP. Mañana son 2,143 productos × 2 vueltas =
+    4,286 capturas; con varias personas con pistola, 200/min se agota.
+
+    ⚠️ No se pierde nada —un 429 cae en el reintento de la cola local, verificado— pero la cola
+    se atora y la persona deja de saber si su trabajo subió, que es justo lo que hace que la
+    gente cuente dos veces «por las dudas».
+
+    Se sube sólo acá, no en toda la API, y no se quita: estas rutas ya exigen sesión y
+    asignación al folio, así que el techo nuevo acota igual un abuso pero no estorba a nadie
+    contando.
+  */
+  @Throttle({ short: { ttl: 1000, limit: 40 }, medium: { ttl: 10_000, limit: 300 }, long: { ttl: 60_000, limit: 1500 } })
   @Post(':id/count')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Registrar conteo CIEGO (barcode o product_id)' })
