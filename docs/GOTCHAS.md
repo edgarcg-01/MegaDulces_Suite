@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 318 KB, 5460 líneas, 118 secciones.
+> **Índice navegable** — 318 KB, 5466 líneas, 118 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/GOTCHAS.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -124,7 +124,7 @@
 | 5482 | 5482 | 1 | 4. subir el detalle: sin esto el log NO dice nada entre «redo done» y el cuelgue |
 | 5483 | 5487 | 1 |    -c log_min_messages=debug1   -> se ve «resetting unlogged relations», MultiXact… y ahí se corta |
 | 5488 | 5537 | 3 | 100. ⛔⛔ El gasto (X-A-10) NO mueve la caja: deja un cargo por pagar, y «aplicado» no es «el dinero salió» |
-| 5538 | 5590 | 3 | 101. ⛔⛔ `hasTable('esquema.tabla')` devuelve FALSE: la migración se salta a sí misma y dice OK |
+| 5538 | 5596 | 4 | 101. ⛔⛔ `hasTable('esquema.tabla')` devuelve FALSE: la migración se salta a sí misma y dice OK |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -5565,10 +5565,16 @@ if (!existe) return;                                                        // �
 1. ⛔ **Un guardia idempotente mal escrito no falla: convierte la migración en un no-op.** Es la
    peor forma de fallar, porque el ledger queda con la migración aplicada y **nadie la va a volver
    a correr**: hay que escribir otra.
-2. ⛔ **La guardia de verificación sólo imprimía.** La migración traía
-   `if (r !== 8) console.log(...)`, que sí corrió — pero **el envoltorio de despliegue no relaya el
-   stdout del pod**, así que lo único que llegó a la terminal fue `OK`. Una guardia que sólo
-   imprime no es una guardia: tiene que **tirar la transacción**.
+2. ⛔ **La guardia de verificación estaba DESPUÉS del `return`.** La migración traía
+   `if (r !== 8) console.log(...)`, que nunca se ejecutó: el `return` temprano salió antes. Una
+   guardia que vive después del punto por donde se escapa la función no protege de nada — y una
+   que sólo imprime tampoco: tiene que **tirar la transacción**.
+   ⚠️ **Corrige lo que decía este punto hasta el 2026-12-01**: afirmaba que el envoltorio «no
+   relaya el stdout del pod». **Es falso, y lo refutó la corrección misma**: al aplicar
+   `20261201133631`, su `console.log` apareció en la terminal
+   (*«tope=20 en las 8 filas de comisiones_terminal; esta corrida cambió 8»*). El `console.log`
+   de la vieja no se vio porque **no corrió**, no porque se perdiera. ⭐ Dos explicaciones del
+   mismo silencio, y la cómoda —«la herramienta se come la salida»— era la equivocada.
 3. ⚠️ **La primera explicación fue otra y estaba equivocada.** La tabla tiene `FORCE ROW LEVEL
    SECURITY` con la política `tenant_id = current_tenant_id()`, así que «el UPDATE no vio las
    filas por RLS» cuadraba perfecto. No era: medido desde el propio pod, el aplicador entra como

@@ -23,7 +23,9 @@
  * y deja de depender de que el aplicador sea superusuario—, pero no es lo que fallaba.
  *
  * ⛔ **La guardia vieja tampoco servía.** Traía `if (r !== 8) console.log(...)`, que sí corrió —
- * pero el envoltorio de despliegue **no relaya el stdout del pod** y lo único que llegó fue `OK`.
+ * pero vivía **después del `return`**, así que nunca corrió. (⚠️ La primera versión de este
+ * comentario culpaba al envoltorio de no relayar el stdout del pod: **es falso** — el
+ * `console.log` de abajo sí llegó a la terminal al aplicar esta migración.)
  * Una guardia que sólo imprime no es una guardia: acá se **verifica el estado final y se tira la
  * transacción** si no quedó como debe.
  *
