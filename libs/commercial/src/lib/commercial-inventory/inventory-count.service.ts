@@ -2647,11 +2647,24 @@ export class InventoryCountService {
       mensaje: `${disc.length} discrepancia(s) sin resolver.`,
     });
 
+    // ⛔ `[ICR.M32]` **El mensaje recomendaba apretar una puerta de un solo sentido.**
+    //
+    // Decía «Corre "calcular discrepancias" o resolvelos», y con el folio todavía contando ese
+    // consejo (a) no puede funcionar —no hay dos conteos que comparar— y (b) si se sigue, deja
+    // el folio en `review` sin posibilidad de volver a `counting`: **sin segunda vuelta**.
+    // Ahora el consejo se da sólo cuando de verdad corresponde, y mientras se cuenta dice lo
+    // que falta: contar. (`resolvelos` → `resuélvelos`: es texto de pantalla, no voseo.)
     const unresolved = items.filter((it) => it.final_qty == null);
-    if (unresolved.length) b.push({
-      code: 'sin_valor_final', items: unresolved.length,
-      mensaje: `${unresolved.length} item(s) sin valor final. Corre "calcular discrepancias" o resolvelos.`,
-    });
+    if (unresolved.length) {
+      const sinContar = items.filter((it) => it.count_1 == null).length;
+      b.push({
+        code: 'sin_valor_final',
+        items: unresolved.length,
+        mensaje: sinContar
+          ? `${unresolved.length} artículo(s) sin valor final: todavía faltan ${sinContar} por contar.`
+          : `${unresolved.length} artículo(s) sin valor final. Compara los conteos o resuélvelos uno por uno.`,
+      });
+    }
 
     // Opt-in: sólo si el folio define umbral de recuento. Una merma grande no se postea al
     // ledger sin clasificar — alimenta el shrinkage por causa del IRA.

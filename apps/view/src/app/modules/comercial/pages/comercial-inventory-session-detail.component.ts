@@ -155,7 +155,18 @@ interface LiveCountEntry {
       <!-- Acciones -->
       @if (!isTerminal()) {
         <div class="in-actions">
-          <button pButton size="small" severity="secondary" [loading]="computing()" (click)="compute()"><span class="p-button-icon p-button-icon-left pi pi-calculator" aria-hidden="true"></span><span class="p-button-label">Calcular discrepancias</span></button>
+          <!--
+            ⛔⛔ [ICR.M32] «Calcular discrepancias» es una puerta de UN SOLO SENTIDO y por eso
+            no se ofrece mientras se cuenta. computeDiscrepancies termina, sin condicion, con
+            status = 'review'; advancePass exige 'counting' y NINGUN endpoint del modulo
+            devuelve un folio de 'review' a 'counting'. Un clic distraido durante la primera
+            vuelta deja el folio sin segunda vuelta, y la unica salida medida es cancelarlo y
+            reabrirlo. Ademas [ICR.M15] ya corre la comparacion sola al avanzar de fase, asi
+            que durante el conteo este boton no aportaba nada y solo agregaba riesgo.
+          -->
+          @if (progress()?.status !== 'counting') {
+            <button pButton size="small" severity="secondary" [loading]="computing()" (click)="compute()"><span class="p-button-icon p-button-icon-left pi pi-calculator" aria-hidden="true"></span><span class="p-button-label">Calcular discrepancias</span></button>
+          }
           @if (canAssign()) {
             <button pButton size="small" [text]="true" severity="secondary" [routerLink]="['/almacen/inventory/sessions', countId, 'teams']"><span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span><span class="p-button-label">Equipos por pasillo</span></button>
           }
@@ -414,8 +425,16 @@ interface LiveCountEntry {
   `,
   styles: [`
     /* [CNT.1] Lo que falta para cerrar va ARRIBA del boton y se ve: no es una nota al pie. */
+    /*
+      [ICR.M32] El texto que dice QUE FALTA PARA CERRAR era el menos legible de la pantalla:
+      medido sobre lo pintado, 1.95:1 contra el piso de 4.5. --warn-fg es un color de RELLENO
+      (2.15:1 sobre blanco) y acá bajaba aun mas por el fondo tenido. Para texto va
+      --warn-soft-fg, que es lo que el aviso de tope de este MISMO archivo ya usaba, con su
+      comentario explicandolo: la leccion estaba escrita y no se habia aplicado al bloque de
+      al lado. El borde y el fondo si se quedan con --warn-fg: ahi es relleno, no texto.
+    */
     .in-bloqueos {
-      font-size: var(--fs-xs); color: var(--warn-fg); margin: 0 0 1rem;
+      font-size: var(--fs-sm); color: var(--warn-soft-fg); margin: 0 0 1rem;
       padding: .55rem .8rem; border-left: 3px solid var(--warn-fg);
       background: color-mix(in srgb, var(--warn-fg) 7%, transparent); border-radius: 4px;
       line-height: 1.5; max-width: 90ch;
@@ -583,10 +602,50 @@ export class ComercialInventorySessionDetailComponent {
         }),
       );
     }
+    /*
+      ⛔⛔ `[ICR.M32]` **Esta tira decía 100 % justo cuando faltaba la mitad del trabajo.**
+
+      Medido el 2026-12-01 simulando la segunda vuelta de un folio ciego: publicaba
+      «COBERTURA 100.0 % · CONTADOS 61/61 · SIN CONTAR 0», y lo único que la contradecía eran
+      catorce píxeles grises que decían «0 % cubierto».
+
+      La causa: `coverage_pct` y `uncounted` del servidor miran **sólo `count_1`**. Entrar a la
+      fase 2 exige, por definición, tener los 61 primeros conteos — así que la tira marca el
+      100 % exactamente en el momento en que arranca la mitad que falta.
+
+      ⭐ Es el MISMO defecto que `[ICR.M23]` arregló en la lista de folios y que nunca se portó
+      acá. Dos pantallas del mismo hecho con universos distintos: la lista decía «0 / 122» del
+      folio que el detalle llamaba «0/61», y ninguna declaraba que contaban cosas distintas.
+      Quien supervisa lee esta tira para decidir si el conteo puede cerrar.
+
+      El servidor ya manda lo que hace falta (`counted_pass`, `current_pass`,
+      `blind_double_count`); sólo había que usarlo.
+    */
+    const vueltas = p.blind_double_count ? 2 : 1;
+    const vuelta = Number(p.current_pass) || 1;
+    const total = p.total ?? 0;
+    const trabajoTotal = total * vueltas;
+    // Lo hecho = la primera vuelta entera + lo que lleve la segunda (si ya arrancó).
+    const hechoEstaVuelta = p.counted_pass ?? (vuelta >= 2 ? 0 : (p.counted_once ?? 0));
+    const trabajoHecho = (p.counted_once ?? 0) + (vuelta >= 2 ? hechoEstaVuelta : 0);
+    const faltanEstaVuelta = Math.max(0, total - hechoEstaVuelta);
+    const sufijo = vueltas === 2 ? ` (vuelta ${vuelta} de 2)` : '';
+
     return [
-      { label: 'Cobertura', value: p.coverage_pct ?? 0, format: 'percent' },
-      { label: 'Contados', value: `${p.counted_once ?? 0}/${p.total ?? 0}`, format: 'text' },
-      { label: 'Sin contar', value: p.uncounted ?? 0, tone: (p.uncounted ?? 0) > 0 ? 'bad' : 'default' },
+      {
+        label: 'Cobertura',
+        value: trabajoTotal ? +((trabajoHecho / trabajoTotal) * 100).toFixed(1) : 0,
+        format: 'percent',
+        stateNote: vueltas === 2 ? 'Sobre las DOS vueltas del conteo ciego, no sobre una.' : undefined,
+      },
+      { label: 'Contados', value: `${trabajoHecho}/${trabajoTotal}`, format: 'text' },
+      {
+        // ⛔ «Sin contar» es de la VUELTA EN CURSO: es lo que le falta a la gente hoy, no lo
+        // que le faltó a la primera vuelta —que en la segunda es siempre cero y por eso mentía—.
+        label: `Sin contar${sufijo}`,
+        value: faltanEstaVuelta,
+        tone: faltanEstaVuelta > 0 ? 'bad' : 'default',
+      },
       { label: 'Discrepancias', value: p.discrepancies ?? 0, tone: (p.discrepancies ?? 0) > 0 ? 'warn' : 'default' },
       { label: 'Valor en riesgo', value: +(p.value_at_variance ?? 0), format: 'currency' },
     ];
