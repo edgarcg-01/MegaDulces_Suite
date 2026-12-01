@@ -1243,10 +1243,55 @@ export class InventoryCountService {
       }
 
       if (!item) {
+        /*
+          ⛔⛔ `[ICR.M45]` **Un producto encontrado NO vale cero: vale lo que el ERP diga de él.**
+
+          Edgar, supervisando el ensayo 2: *«las existencias teóricas están mal — 73068 PAL
+          ESCOBON BLUE MARA /40, el teórico marca 0»*. Medido en prod en ese momento:
+
+            ERP (`v_erp_stock_on_hand`)   13
+            `commercial.stock`            15
+            teórico guardado en el folio   0   ← inventado acá
+            contado                        9
+
+          Esto escribía `expected_qty: 0` fijo para todo renglón que naciera de un escaneo. En
+          un folio **cíclico** —acotado a una lista de productos— eso le pasa a TODO lo que la
+          gente encuentra fuera de la lista, que es justo lo que un inventario físico existe
+          para descubrir. En el folio del 2026-12-01 ya eran **72 renglones contados contra un
+          teórico falso**.
+
+          ⭐ Y el daño no es cosmético, es el signo de la diferencia: con teórico 0, nueve
+          piezas encontradas salen como **+9 de sobrante**; con el teórico real de 13 son
+          **−4 de faltante**. La reconciliación habría ajustado hacia el lado contrario.
+
+          Ahora se pregunta. Sólo queda en 0 cuando el ERP de verdad no conoce el producto en
+          este almacén — y entonces el 0 **es** el teórico, no un relleno. Misma preferencia de
+          fuentes que al abrir el folio: ERP primero, `commercial.stock` después.
+        */
+        let teorico = 0;
+        if (!isInv && productId) {
+          const { rows: tr } = await trx.raw(
+            `SELECT COALESCE(
+                      (SELECT e.qty_stock_units FROM analytics.v_erp_stock_on_hand e
+                        WHERE e.product_id = ?::uuid AND e.warehouse_id = ?::uuid
+                          AND e.tenant_id = public.current_tenant_id()),
+                      (SELECT s.quantity FROM commercial.stock s
+                        WHERE s.product_id = ?::uuid AND s.warehouse_id = ?::uuid),
+                      0)::numeric AS teorico`,
+            [productId, count.warehouse_id, productId, count.warehouse_id],
+          );
+          const v = Number(tr?.[0]?.teorico);
+          teorico = Number.isFinite(v) && v > 0 ? v : 0;
+          if (teorico > 0)
+            this.logger.log(
+              `[ICR.M45] folio ${count.folio}: producto fuera de la lista dado de alta con su ` +
+                `teórico real (${teorico}), no con cero.`,
+            );
+        }
         const insertRow: any = {
           tenant_id: trx.raw('public.current_tenant_id()'),
           count_id: countId,
-          expected_qty: 0,
+          expected_qty: teorico,
           status: 'pending',
           updated_by: uid,
         };
