@@ -325,6 +325,32 @@ revisión con ese renglón señalado. Lo que no se puede emparejar nunca se marc
 dos productos cruzados con el mismo número de cajas). **Hoy no se sabe cuántas facturas pasarían solas con
 esta regla: es el C0 de PQ.151**, con la vista de PQ.150 y la equivalencia de PQ.148.
 
+**Medido el 2026-12-01 (C0 de `[PQ.151]`, prod en sólo lectura, tres lecturas una a la vez y el cruce fuera
+de la base).** Universo: las **1,010 facturas** ligadas 1 a 1 a su aplicación (vista de PQ.150) con aplicación en
+los últimos 60 días, sin CL005; $97,796,953 con impuestos (el `Total` del CFDI). Cada condición se aplica sobre
+las que pasaron la anterior:
+
+| Condición | Facturas | % | % del dinero |
+|---|---:|---:|---:|
+| (1) vigente, tipo I, receptor la empresa | 1,010 | 100.0 | 100.0 |
+| (2) **todos** sus conceptos con código aprendido **antes** de la factura y estable | 252 | 25.0 | 17.8 |
+| (3a) todos sus renglones de la aplicación en una OC | 185 | 18.3 | 13.8 |
+| (4) todos al precio de la OC, a 1 centavo o 0.5 % (estado «igual» de PQ.157) | **130** | **12.9** | **9.5** |
+| Sucursal 08 (mismas condiciones) | 21 de 311 | 6.8 | 2.7 |
+
+**Es un techo, no la cifra:** (3) cantidad × factor = pendiente **NO se midió** (sólo que el renglón esté en una
+OC), y (4) usa el precio **aplicado** como proxy del facturado. La regla real da 12.9 % o menos. Control de (2):
+con equivalencias aprendidas en cualquier fecha (incluida la propia factura) suben a 407 facturas, nunca bajan.
+
+**Donde se cae:** 758 de las 1,010 se caen primero en (2). De 8,022 conceptos: 4,566 (56.9 %) pasan; 1,110
+(13.8 %) traen un código **nunca aprendido**, 865 (10.8 %) uno aprendido **después** de esa factura, 796 (9.9 %)
+uno **inestable** (el mismo código cayó en más de un SKU) y 685 (8.5 %) **sin código**. Una factura tiene
+mediana 5 conceptos (p90 19): basta uno para que vaya entera a revisión. **Lo que esto le dice a la cita:** el
+cuello no es el precio ni la OC, es el catálogo del proveedor. Cada renglón que el proveedor (o Compras)
+confirma al sacar la cita enseña su equivalencia (anexo P §4, paso 8), así que la cifra debe subir con el uso;
+el piloto la mide mes con mes, y la meta se fija después de ver la curva, no antes. Universo sesgado: sólo
+facturas que ya se pudieron ligar a su aplicación (las que no, ni siquiera llegan aquí).
+
 **Lo que la prueba visual del 2026-11-25 le pide a la pantalla de PQ.157** (nivel A, tres perfiles): el precio
 de la OC y la diferencia van en cada renglón del detalle que ya se usa para validar (la lista se cargó 12,600
 veces en 30 días); el panel se llama «Aplicación» y muestra el folio de su orden de entrada junto al de la OC y
