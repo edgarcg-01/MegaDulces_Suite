@@ -2259,6 +2259,50 @@ export class InventoryCountService {
       factor: Number(f.factor) > 0 ? Number(f.factor) : 1,
       es_nativa: f.is_primary === true,
     }));
+
+    /*
+      ⭐⭐ `[ICR.M36]` **Si el producto no tiene códigos, su unidad igual existe: está en el
+      catálogo de productos.**
+
+      Edgar, contando el 2026-12-01: *«el 83010 sale sin unidad de medida, todos tienen»*. Y
+      tenía razón: `83010` (HABA C/CASCARA 1KG DON MEMO) declara `unit_sale = PZA`,
+      `unit_purchase = CJA` y `factor_sale = 10` en `public.products` — lo que **no** tiene es
+      una sola fila en `catalog.product_barcodes`, que era la única tabla que esto miraba.
+
+      Medido en el folio de hoy: **13 productos** quedaban sin unidad por este motivo, y a la
+      persona le salía «este producto no tiene unidad en el catálogo» — un rótulo falso que
+      además la deja contando «como venga», sin poder declarar si son piezas o cajas.
+
+      ⛔ El respaldo va DESPUÉS y sólo si no hubo códigos: cuando los hay, mandan ellos, que
+      son los que la báscula del escáner conoce y los que traen el factor real de esa caja.
+      Y el factor nunca se inventa: si el catálogo no lo declara, la unidad entra con factor 1
+      y se ve que no hubo conversión, en vez de multiplicar por un número adivinado.
+    */
+    if (!opciones.length) {
+      const { rows: pr } = await trx.raw(
+        `SELECT p.unit_sale, p.unit_purchase, p.factor_sale::float8 AS factor_sale,
+                p.factor_purchase::float8 AS factor_purchase
+           FROM public.products p
+          WHERE (p.id = ?::uuid OR (?::uuid IS NULL AND p.sku = ?))
+          LIMIT 1`,
+        [productId ?? null, productId ?? null, sku ?? null],
+      );
+      const p = pr?.[0] as
+        | { unit_sale: string | null; unit_purchase: string | null; factor_sale: number | null; factor_purchase: number | null }
+        | undefined;
+      if (p) {
+        // La de VENTA es la nativa: es la unidad en la que el almacén mueve la pieza suelta.
+        const agregar = (unit: string | null, factor: number | null, nativa: boolean) => {
+          const u = String(unit ?? '').trim();
+          if (!u || opciones.some((o) => o.unit.toUpperCase() === u.toUpperCase())) return;
+          const f = Number(factor);
+          opciones.push({ unit: u, factor: Number.isFinite(f) && f > 0 ? f : 1, es_nativa: nativa });
+        };
+        agregar(p.unit_sale, p.factor_sale, true);
+        agregar(p.unit_purchase, p.factor_purchase, false);
+      }
+    }
+
     return { nativa: opciones.find((o) => o.es_nativa) ?? null, opciones };
   }
 
