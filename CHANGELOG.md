@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Fixed — Pagos › Calendario: una nota cancelada en Kepler ya no deja una factura «por confirmar» (PGP.237 · 2026-12-01 · en código, sin soltar)
+- Una factura de sucursal de antes del corte del 1-oct que Kepler debe completa ya se puede agregar al Calendario aunque una nota de crédito o devolución que se le aplicó se haya cancelado después. Kepler conserva la aplicación cancelada; la regla de «por confirmar» la contaba como nota y la factura no tenía salida.
+- Medido en prod: se suelta una factura (Canindo, $30,682.64) y ninguna otra cambia; ninguna se vuelve a bloquear.
+- Internal: `corte-suelta.sql.ts` excluye lo aplicado por documentos 40/55 cancelados (`kdm1.c43 = 'C'`), con la misma llave que `analytics.v_supplier_payables`. Sin migración.
+
 ### Changed — Bancos › Comisiones: la pantalla ahora pregunta dónde está atorada la comisión, no cuánto se puede escribir (CB.62.15 · 2026-12-01 · en código, sin soltar)
 - La pantalla abría con lo que estaba listo para escribir: 32 cargos de 800, el 4 %, con la cifra más grande y el único botón. Los 492 que están atorados vivían en tres secciones plegadas que nacían cerradas, así que al entrar no se veía **ni un renglón** de ellos. Ese orden era el correcto cuando la pantalla sólo leía; desde que escribe en Kepler empuja a mirar al lado contrario.
 - Y los tres montones se dibujaban del mismo tamaño siendo cosas distintas: **222 de los 492 no son trabajo nuestro** —esperan a que la sucursal capture su depósito—, y 270 sí lo son. No había forma de saber por dónde empezar.

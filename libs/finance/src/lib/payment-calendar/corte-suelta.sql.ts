@@ -27,6 +27,18 @@ export const SQL_CORTE_SUELTAS = `
     SELECT p.sucursal, p.proveedor, p.doc_tipo, p.doc_sub, p.folio, p.referencia, p.importe, p.pendiente
       FROM analytics.v_supplier_payables p
      WHERE p.tenant_id = ? AND p.sucursal <> '00' AND p.vencimiento < ?::date AND p.proveedor NOT LIKE 'TI%'
+  ), canc AS MATERIALIZED (
+    -- [PGP.237] Las notas (55) y devoluciones (40) CANCELADAS en Kepler (kdm1.c43 = 'C'), con la MISMA llave que la
+    -- vista (v_supplier_payables, CTE canc/aplc de [PGP.67]/[PGP.99]): Kepler no borra lo que aplicaron en kdxf, y la
+    -- vista ya lo resta del pendiente. De la lista de la vista sólo hacen falta 40 y 55: los pagos y anticipos
+    -- cancelados (25/26/60) ya no cuentan como nota (abajo). Sin esto, una nota de corte cancelada dejaba «por
+    -- confirmar» para siempre una factura que Kepler debe completa (06 X-20-1 0000057, CF004, $30,682.64, 2026-12-01).
+    SELECT m.sucursal, m.c1, m.c10, m.c4, m.c5, m.c6
+      FROM kepler_ods.kdm1 m
+     WHERE m.c3 = 'D' AND m.c4 IN ('40', '55') AND m.c43 = 'C' AND btrim(m.c1) = m.sucursal AND m.sucursal <> '00'
+       -- ⛔ Sin NULL: con uno, el NOT IN de abajo daría «desconocido» y SOLTARÍA facturas (el lado peligroso). Las
+       -- demás columnas son de la llave primaria de kdm1; el acreedor no.
+       AND m.c10 IS NOT NULL
   ), notas AS MATERIALIZED (
     -- La llave de la vista (v_supplier_payables, CTE apl): sucursal + c7/c8/c9, sin acreedor. Un tipo vacío
     -- cuenta como nota: sólo un pago o anticipo DECLARADO (25/26/60) deja de bloquear.
@@ -37,6 +49,9 @@ export const SQL_CORTE_SUELTAS = `
        -- Sin factura a la cual atribuirla no baja ningún pendiente; con un NULL dentro, el IN de abajo daría
        -- «desconocido» (y por el COALESCE, bloqueada) a todas las de su sucursal que coincidan en lo demás.
        AND f.c7 IS NOT NULL AND f.c8 IS NOT NULL AND f.c9 IS NOT NULL
+       -- [PGP.237] Lo que aplicó un documento cancelado no es nota: ya no baja el pendiente. Con NOT IN (hash) y no
+       -- con LEFT JOIN o NOT EXISTS: medido en prod el 2026-12-01, mismo resultado y 563–649 ms contra 1.0–1.2 s.
+       AND (f.sucursal, f.c1, f.c2, f.c4, f.c5, f.c6) NOT IN (SELECT canc.sucursal, canc.c1, canc.c10, canc.c4, canc.c5, canc.c6 FROM canc)
   ), marcada AS MATERIALIZED (
     SELECT l.*,
            (l.sucursal, l.doc_tipo, l.doc_sub, btrim(l.folio))
