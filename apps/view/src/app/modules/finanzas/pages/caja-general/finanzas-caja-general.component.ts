@@ -2030,14 +2030,30 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
           <header class="cg-bandeja-head">
             <h2 class="fin-h2"><i class="pi pi-file" aria-hidden="true"></i> Gastos y órdenes de entrada</h2>
             <span class="cg-bandeja-sp"></span>
-            <small class="fin-dim">{{ pagables().length }} documento(s) por pagar que coinciden con la búsqueda — aún no son movimientos de caja</small>
+            <!-- ⛔ [CG.145] El rótulo dice CUÁL de las dos listas es. Decía siempre "que coinciden
+                 con la búsqueda", y desde que la cola se llena sin buscar eso seria falso con la
+                 lista a la vista (ley 0 del estandar: nada afirma lo que no es). -->
+            @if (searchPend()) {
+              <small class="fin-dim">{{ pagables().length }} documento(s) por pagar que coinciden con la búsqueda — aún no son movimientos de caja</small>
+            } @else if (colaGastos(); as c) {
+              <small class="fin-dim">{{ c.total }} gasto(s) autorizado(s) que siguen debiéndose · {{ money(c.monto) }} con impuestos · del más viejo primero
+                @if (c.total > pagables().length) { — se muestran los {{ pagables().length }} que llevan más esperando }
+                — aún no son movimientos de caja</small>
+            } @else {
+              <small class="fin-dim">{{ pagables().length }} gasto(s) autorizado(s) que siguen debiéndose, del más viejo primero — aún no son movimientos de caja</small>
+            }
           </header>
           <div class="cg-caos-list">
             @for (g of pagables(); track g.origen_ref) {
               <div class="cg-caos-row">
                 <span class="cg-caos-tag">{{ g.pagable_label }}</span>
                 <span class="mono">{{ g.folio }}</span>
-                <span class="fin-dim">{{ dmy(g.fecha_valor) }}</span>
+                <!-- La sucursal se NOMBRA (PM, 2026-10-22): la cola cruza las nueve plazas y "04"
+                     no le dice a nadie que es Yurecuaro. -->
+                <span class="fin-dim">{{ g.sucursal | sucursal }}</span>
+                <span class="fin-dim">{{ dmy(g.fecha_valor) }}
+                  @if (diasDeEspera(g.fecha_valor); as d) { <small class="fin-dim">· {{ d }} d</small> }
+                </span>
                 <span class="cg-caos-ref">{{ g.beneficiario || 'sin beneficiario' }}
                   @if (g.concepto) { <small class="fin-dim">· {{ g.concepto }}</small> }
                 </span>
@@ -4716,6 +4732,20 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
 
   readonly money = money;
   readonly dmy = dmy;
+  /**
+   * `[CG.145]` Cuántos días lleva esperando un gasto por pagar. La fecha sola no dice si algo
+   * lleva un día o dos meses, y la cola se ordena justamente por eso.
+   *
+   * ⚠️ Devuelve `null` —no `0`— cuando la fecha no se puede leer **y también para el mismo día**:
+   * el `@if … as` de la plantilla descarta el cero, y «· 0 d» sería ruido en cada fila de hoy.
+   */
+  diasDeEspera(fecha: string | null | undefined): number | null {
+    if (!fecha) return null;
+    const t = Date.parse(`${String(fecha).slice(0, 10)}T12:00:00`);
+    if (Number.isNaN(t)) return null;
+    const dias = Math.floor((Date.now() - t) / 86_400_000);
+    return dias > 0 ? dias : null;
+  }
   // `[CGP-V.7]` Para lo que puede no haberse medido: dice «sin medir» en vez de $0.00.
   readonly moneyOSinMedir = moneyOSinMedir;
   readonly diaCorto = diaCorto;
@@ -4878,6 +4908,12 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
    * viniendo pegados a su fila de Kepler (`caos_match`), que es donde sirven: autorrellenan el arqueo.
    */
   pagables = signal<Array<MovimientoPendiente & { pagable_label: string }>>([]);
+  /**
+   * ⭐ `[CG.145]` El universo de la cola de gastos por pagar — **no** `pagables().length`, que es
+   * lo que cupo en la página (100). `null` = hubo búsqueda, o la API desplegada todavía no lo
+   * manda; en los dos casos la pantalla dice lo que sabe y no inventa un total.
+   */
+  colaGastos = signal<{ total: number; monto: number; dias: number } | null>(null);
 
   /**
    * CS.3.4 — El detector DENTRO de la captura: candidatos del cajero propuestos para ESTE gasto y
@@ -5653,7 +5689,10 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
    */
   readonly seccionesJornada = computed<SegOption[]>(() => {
     const rc = this.recurrentes();
-    const pend = this.pagables().length + (rc?.medido?.sin_regla ?? 0);
+    // ⭐ `[CG.145]` El conteo del botón es el UNIVERSO de la cola, no lo que cupo en la página: la
+    // pantalla pide 100 y en 60 días hay cientos. Sin `colaGastos` (búsqueda, o API vieja) cuenta
+    // lo que tiene a la vista, que es lo único que puede afirmar.
+    const pend = (this.colaGastos()?.total ?? this.pagables().length) + (rc?.medido?.sin_regla ?? 0);
     const movs = this.rows().length;
     /**
      * ⭐⭐ `[CG.128]` **«Movimientos» se separa del cuadre, y esto salió de MEDIR LA PANTALLA VIVA.**
@@ -8712,9 +8751,11 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
         // `[CG.93]` Lo único que tiene que hacer la persona es CONTAR. Ver `avanzarAlSiguiente()`.
         // ⚠️ SÓLO cuando quien llamó venía de guardar: ver el bloque de `encadenar` arriba.
         if (encadenar) this.avanzarAlSiguiente();
-        // CG — los documentos POR PAGAR (gastos / órdenes de entrada) sólo vienen con búsqueda: sin
-        // término la lista llega vacía y la sección no se pinta, que es lo correcto.
+        // CG — los documentos POR PAGAR (gastos / órdenes de entrada). ⭐ `[CG.145]` Con búsqueda
+        // es la red (cualquier documento); sin ella, la cola de gastos que siguen debiéndose, y
+        // `pagables_cola` trae su universo porque la página se topa en 100.
         this.pagables.set(r.pagables ?? []);
+        this.colaGastos.set(r.pagables_cola ?? null);
         this.confirmables.set(r.confirmables ?? 0);
         // `[CG.30]` Cuántos hay DE VERDAD en la ventana. `rows.length` es cuánto cupo en la página
         // (tope 100), y el subtítulo lo estaba publicando como si fuera el trabajo pendiente.

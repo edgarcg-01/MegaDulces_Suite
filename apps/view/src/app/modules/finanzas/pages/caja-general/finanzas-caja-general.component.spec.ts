@@ -6742,3 +6742,38 @@ describe('[CG.160] cierre de un corte con conteo ya sellado', () => {
     });
   });
 });
+
+/**
+ * ⭐ `[CG.145]` **La antigüedad de un gasto por pagar.**
+ *
+ * La cola se ordena por quién lleva más esperando, así que la fila tiene que decir cuánto. La
+ * fecha sola no distingue «ayer» de «hace dos meses» sin que la persona haga la resta.
+ *
+ * ⛔ Lo que se afirma, y que no es obvio: el mismo día devuelve `null`, **no `0`**. La plantilla
+ * usa `@if (diasDeEspera(f); as d)`, que descarta el cero igual que el null — si esto devolviera 0
+ * la prueba pasaría por accidente y nadie sabría que la decisión está tomada acá.
+ */
+describe('[CG.145] diasDeEspera — cuánto lleva esperando un gasto', () => {
+  const comp = Object.create(FinanzasCajaGeneralComponent.prototype) as FinanzasCajaGeneralComponent;
+  const hace = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10);
+
+  it('cuenta los días cumplidos', () => {
+    expect(comp.diasDeEspera(hace(1))).toBe(1);
+    expect(comp.diasDeEspera(hace(57))).toBe(57);
+  });
+
+  it('⛔ el mismo día es null, no 0: «· 0 d» sería ruido en cada fila de hoy', () => {
+    expect(comp.diasDeEspera(hace(0))).toBeNull();
+  });
+
+  it('una fecha ilegible o ausente se declara, no se dibuja un cero', () => {
+    expect(comp.diasDeEspera(null)).toBeNull();
+    expect(comp.diasDeEspera('')).toBeNull();
+    expect(comp.diasDeEspera('no es una fecha')).toBeNull();
+  });
+
+  it('lee la fecha con hora de mediodía: no se corre un día por la zona horaria', () => {
+    // A las 00:00 UTC, México (-06) todavía está en el día anterior: parsear sin hora restaría uno.
+    expect(comp.diasDeEspera(`${hace(3)}T00:00:00.000Z`)).toBe(3);
+  });
+});

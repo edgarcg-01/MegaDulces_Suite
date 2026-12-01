@@ -903,6 +903,12 @@ export interface PendientesResponse {
    * siempre con `confirmable:false`: pagar uno exige elegir cuenta y contar el efectivo.
    */
   pagables?: Array<MovimientoPendiente & { pagable_label: string }>;
+  /**
+   * ⭐ `[CG.145]` El universo de la cola de gastos por pagar, que NO es el largo de `pagables`:
+   * la pantalla pide 100 y en 60 días hay cientos. `null`/ausente cuando hubo búsqueda (ahí
+   * `pagables` es la red de documentos, pagados o no) o cuando la API desplegada todavía no lo manda.
+   */
+  pagables_cola?: { total: number; monto: number; dias: number } | null;
   limit: number;
   has_more: boolean;
   /**

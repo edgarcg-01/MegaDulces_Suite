@@ -324,6 +324,34 @@ const CLASE_DESCUADRE: Record<string, ClaseDescuadre> = { ingreso: 'caja_entrega
 /** La cuenta de servicio del autollenado (`20261016105305`). Sus filas NO cuentan como historia. */
 const SVC_AUTOLLENADO_ID = '00000000-0000-0000-0000-0000000ca11e';
 
+/**
+ * ⭐ `[CG.145]` Cuántos gastos por pagar caben en la cola. **No es el `limit` de la página de
+ * movimientos**: aquélla pagina un historial, ésta es la lista de lo que se debe, ordenada por
+ * antigüedad — y una cola así, topada corta, esconde **lo más nuevo**, que es justo lo que alguien
+ * acaba de autorizar.
+ *
+ * 500 porque el universo medido el 2026-12-01 (60 días, las nueve plazas) es **384**: cabe entero y
+ * deja aire. Si algún día se topa, la pantalla lo declara con `pagables_cola.total` en vez de
+ * hacerse pasar por completa.
+ */
+const COLA_GASTOS_MAX = 500;
+
+/**
+ * `[CG.145]` Un renglón de la cola, tal como lo devuelve la consulta. Es el borde entre Postgres y
+ * el código, así que se declara: ⛔ `numeric` llega como **string** por el driver (de ahí
+ * `Number()` al armar el monto) y `date` llega como `Date`, no como texto.
+ */
+interface FilaGastoPorPagar {
+  sucursal: string;
+  folio: string;
+  acreedor: string | null;
+  saldo: string | number;
+  fecha: Date | string | null;
+  beneficiario: string | null;
+  concepto: string | null;
+  solicitud: string | null;
+}
+
 /** `[CGA-A.18]` Una fila de `finance.caja_autofill_declarada`: lo que la empresa DECIDIÓ. */
 /** `[CGA-A.19]` Lo que la cobertura lee de cada fila ya resuelta por `resolverCuentas()`. */
 interface FilaConCuenta {
@@ -1969,14 +1997,29 @@ export class CashLedgerService {
       // `[CGA-A.71]` A cada pendiente, la captura del libro que YA lo trae por otro camino (un depósito de
       // CAOS sin documento declarado, otra llave). Se marca, no se esconde: confirmarlo lo metería dos veces.
       const conLibro = await this.marcarYaEnLibro(trx, tenantId, conCredito);
-      // CG — el BUSCADOR suma los documentos POR PAGAR que caen FUERA del efectivo inferido: gastos
-      // (XA1001) y órdenes de entrada (XA2001). Sólo con término de búsqueda (red para lo fuera del
-      // modelo); nunca en la lista por default, que es la cola de trabajo del efectivo.
-      const pagables = q.search
-        ? await this.buscarPagables(trx, tenantId, String(q.search), Math.min(limit, 100))
-        : [];
+      // CG — los documentos POR PAGAR que caen FUERA del efectivo inferido: gastos (XA1001) y
+      // órdenes de entrada (XA2001).
+      //
+      // ⭐ `[CG.145]` Con término de búsqueda es la RED (cualquier documento, pagado o no). Sin él
+      // ya no es una lista vacía: es **la cola de gastos que siguen debiéndose** (`gastosPorPagar`,
+      // filtrada por el saldo del cargo). Antes, un gasto sólo aparecía si alguien acertaba a
+      // escribir su nombre — y lo que hay que buscar para verlo, para quien paga, no existe.
+      // ⛔ `[CG.145]` El tope de la cola es PROPIO (`COLA_GASTOS_MAX`), no el `limit` de la página de
+      // movimientos. Medido el 2026-12-01: con `Math.min(limit, 100)` la página llegaba hasta el
+      // 3-nov y **el vale que originó este trabajo —del día anterior— quedaba fuera**: una cola
+      // ordenada por antigüedad y topada esconde justo lo que acaba de entrar.
+      const colaGastos = q.search ? null : await this.gastosPorPagar(trx, tenantId, COLA_GASTOS_MAX);
+      const pagables = colaGastos
+        ? colaGastos.filas
+        : await this.buscarPagables(trx, tenantId, String(q.search), Math.min(limit, 100));
       return {
         rows: conLibro, pagables, limit, has_more: rows.length === limit,
+        /**
+         * ⭐ `[CG.145]` El universo de la cola de gastos por pagar, para que la pantalla no tome
+         * el tamaño de la página por el trabajo. `null` cuando hubo búsqueda: ahí `pagables` es
+         * la red (cualquier documento, pagado o no), que es otra pregunta y no tiene este total.
+         */
+        pagables_cola: colaGastos ? { total: colaGastos.total, monto: colaGastos.monto, dias: colaGastos.dias } : null,
         // `[CGA-A.71]` Cuántas de las DEVUELTAS ya están en el libro por otro camino (mismo alcance que `confirmables`).
         ya_en_libro: conLibro.filter((r) => r.ya_en_libro).length,
         // ⭐ CG.22.3 — DE CUÁNDO es este dato. La lista sale de `analytics.mv_caja_movimientos`,
@@ -2140,6 +2183,101 @@ export class CashLedgerService {
    * ⛔ Ni un `?` en el subquery de exclusión: knex lo tomaría como binding (ya costó una columna en
    * `20260819220000`). Se guarda con `to_regclass` para entornos sin la vista (idempotente).
    */
+  /**
+   * ⭐⭐ `[CG.145]` **Los gastos que ESPERAN pago, en la cola por default** — sin que nadie tenga
+   * que adivinar un término de búsqueda.
+   *
+   * Edgar, 2026-12-01, sobre su propio vale (`0000154`, $960, Yurécuaro): *«¿por qué mi gasto no
+   * sale en caja-general?… el pago se hace desde caja-general, es por eso que tiene que salir ahí,
+   * para que lo puedan pagar»*. Y tenía razón en que ya estaba armado: `buscarPagables` encontraba
+   * su gasto perfectamente — **pero sólo si alguien lo escribía en el buscador**. Un gasto que hay
+   * que buscar por nombre para que aparezca es, para quien paga, un gasto que no existe.
+   *
+   * ── Lo que obliga a que NO sea `buscarPagables` sin el `search` ─────────────────────────────
+   * Medido en prod el 2026-12-01: los `XA1001` fuera del libro son **11,698 documentos, $86.2 M**.
+   * Volcarlos sería cambiar una lista vacía por un muro. La cola de verdad es otra pregunta: **qué
+   * sigue DEBIÉNDOSE**, y eso lo dice el saldo del cargo en la cuenta por pagar (`kdxe.c20`), no el
+   * documento. Con ese filtro son **384 en 60 días, $2,025,402.34 con impuestos**.
+   *
+   * ⛔ **El saldo manda, nunca la suma de `kdxf`**: el ODS no ve los DELETE de Kepler y las
+   * aplicaciones se acumulan rancias (GOTCHAS §22). Medido el mismo día: un vale de $3,000 traía
+   * dos aplicaciones de $3,000 y su cargo seguía entero.
+   *
+   * ── Por qué arranca por `kdxe` y no por la vista ────────────────────────────────────────────
+   * `analytics.expense_documents` es una VISTA sobre `kdm1` con su contabilidad: filtrarla entera
+   * costaba **5,545 ms**. Arrancando por los cargos abiertos (`kdxe` tiene 62,720 filas y 1,349
+   * cargos de gasto abiertos) y buscando después su documento: **71 ms**. Misma respuesta, 78×.
+   *
+   * ── Los dos controles, ejercidos contra prod ────────────────────────────────────────────────
+   *  · **Positivo:** el gasto `0000132` de la 04 sale, con su acreedor `GV005`, su saldo de $960 y
+   *    su solicitud `0000154`.
+   *  · **Negativo:** el gasto `0009959` de la 00, **ya pagado**, NO sale.
+   *
+   * El monto es el **saldo** (lo que falta pagar), no el importe del documento: un gasto pagado a
+   * medias debe a la caja lo que queda, no lo que costó. Los dos viajan con impuestos, como todo
+   * lo que Kepler guarda en esta cuenta.
+   */
+  private async gastosPorPagar(trx: Knex.Transaction, tenantId: string, limit: number, dias = 60) {
+    const CTE = `
+      WITH abiertos AS (
+        SELECT x.sucursal, btrim(x.c6) AS folio, x.c20::numeric AS saldo
+          FROM kepler_ods.kdxe x
+         WHERE x.c3 = 'A' AND x.c4 = 10 AND x.c5 = 1 AND x.c20::numeric > 0
+      )
+      SELECT count(*)::int AS n, coalesce(sum(a.saldo), 0)::float8 AS monto
+        FROM abiertos a
+        JOIN kepler_ods.kdm1 m
+          ON m.sucursal = a.sucursal AND m.c2 = 'X' AND m.c3 = 'A' AND m.c4 = 10 AND m.c5 = 1
+         AND btrim(m.c6) = a.folio AND btrim(m.c43) <> 'C'
+       WHERE m.c9::date > current_date - ?::int
+         AND NOT EXISTS (
+           SELECT 1 FROM finance.cash_ledger l
+            WHERE l.tenant_id = ? AND l.origen_tipo = 'gasto'
+              AND l.origen_ref = a.sucursal || '|XA1001|' || a.folio
+              AND l.deleted_at IS NULL AND l.estado <> 'cancelado')`;
+    // ⛔ `[CG.145]` El UNIVERSO, aparte de la página. La pantalla pide 100 y en 60 días hay 384: un
+    // conteo que dijera «100» sería una lista topada haciéndose pasar por completa (`[CG.30]` ya
+    // midió ese defecto en la otra bandeja: publicaba «31 de 100» teniendo 12,793).
+    const tot = await trx.raw(CTE, [dias, tenantId]);
+    const rows = await trx.raw(`
+      WITH abiertos AS (
+        SELECT x.sucursal, btrim(x.c6) AS folio, btrim(x.c2) AS acreedor, x.c20::numeric AS saldo
+          FROM kepler_ods.kdxe x
+         WHERE x.c3 = 'A' AND x.c4 = 10 AND x.c5 = 1 AND x.c20::numeric > 0
+      )
+      SELECT a.sucursal, a.folio, a.acreedor, a.saldo,
+             m.c9::date AS fecha,
+             NULLIF(btrim(m.c32), '') AS beneficiario,
+             NULLIF(btrim(m.c24), '') AS concepto,
+             btrim(m.c39) AS solicitud
+        FROM abiertos a
+        JOIN kepler_ods.kdm1 m
+          ON m.sucursal = a.sucursal AND m.c2 = 'X' AND m.c3 = 'A' AND m.c4 = 10 AND m.c5 = 1
+         AND btrim(m.c6) = a.folio AND btrim(m.c43) <> 'C'
+       WHERE m.c9::date > current_date - ?::int
+         AND NOT EXISTS (
+           SELECT 1 FROM finance.cash_ledger l
+            WHERE l.tenant_id = ? AND l.origen_tipo = 'gasto'
+              AND l.origen_ref = a.sucursal || '|XA1001|' || a.folio
+              AND l.deleted_at IS NULL AND l.estado <> 'cancelado')
+       ORDER BY m.c9::date ASC, a.saldo DESC
+       LIMIT ?`, [dias, tenantId, limit]);
+    // Misma forma que un pendiente de caja: la pantalla lo abre con el mismo `capturarDesde()`.
+    const filas = (rows.rows as FilaGastoPorPagar[]).map((r) => ({
+      origen_ref: `${r.sucursal}|XA1001|${r.folio}`,
+      tipo: 'gasto', origen_tipo: 'gasto',
+      sucursal: r.sucursal, doc_tipo: 'XA1001', folio: r.folio,
+      fecha_valor: ymd(r.fecha) || '',
+      beneficiario: r.beneficiario, concepto: r.concepto,
+      monto: Number(r.saldo), pagable_label: 'Gasto',
+      clave_banco: '', caja_nombre: null, entidad_code: r.acreedor, metodo: null,
+      confirmable: false, kepler_cuenta: null, kepler_concepto: null,
+      motivo: 'sin_cuenta' as const,
+      motivo_texto: 'Gasto autorizado que sigue debiéndose: elige la cuenta contable y cuenta el efectivo que se entrega.',
+    }));
+    return { filas, total: Number(tot.rows[0]?.n ?? 0), monto: Number(tot.rows[0]?.monto ?? 0), dias };
+  }
+
   private async buscarPagables(trx: Knex.Transaction, tenantId: string, search: string, limit: number) {
     const existe = await trx.raw(`SELECT to_regclass('analytics.expense_documents') AS t`);
     if (!existe.rows[0]?.t) return [];
