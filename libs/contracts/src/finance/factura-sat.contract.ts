@@ -718,6 +718,12 @@ export interface FacturaPorRegistrar {
   motivo: string;
   /** Lo que hay que revisar antes de registrar (posible reembolso, otra sucursal dijo que no es suya…). */
   avisos: string[];
+  /**
+   * `[PGP.226]` Por qué la norma fiscal del CFDI (anexo NF) no deja usarla para un gasto, en llano (S01 o régimen
+   * ≠ 612 sin decisión, decidida «no se usa»); `null` = se puede. Se VE en la bandeja y no se usa: «Usar esta
+   * factura» no se ofrece y «Mandar a firma» la rechaza con el mismo texto.
+   */
+  fuera_de_norma: string | null;
 }
 
 export interface FacturaYaRegistrada {

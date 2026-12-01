@@ -163,8 +163,129 @@ El problema no es el dibujo: **es que el dato no puede decir la verdad.**
 - [ ] 6 · El permiso de D4 verificado **repartido en prod**, no sólo declarado (regla 20).
 - [ ] 7 · Alguien de Padre Hidalgo usó el croquis en piso y dijo si se parece a su tienda.
 
-## 11. Bitácora
+## 11. Segunda vuelta (2026-11-27/28) — el pasillo es una FILA DE RACKS
+
+> ⛔⛔ **La primera vuelta modeló mal la pieza, y el error se sostuvo cinco items.** Una pieza se
+> guarda con **una fila y una columna**, como si fuera un bloque entero. Edgar lo cortó en una
+> frase: *«separemos cada pasillo en racks, para que se puedan poner cabeceras entre racks. existen
+> cabeceras entre mitades de pasillo.»* Un pasillo **no es un bloque**: es una **fila ordenada de
+> racks**, y entre dos racks cualesquiera cabe una cabecera — que, puesta en medio, **parte el
+> pasillo en dos mitades y abre el paso**.
+>
+> ⭐ Lo encontró **mirando una maqueta**, no una compuerta. Es el tercer defecto seguido de esta
+> fase que encuentra una persona viendo la pantalla (`[UB.PL.10]`, `[UB.PL.15]`, éste).
+
+### 11.1 Lo que se midió, y con qué
+
+Todo contra **prod**, el 2026-11-27: la pantalla viva (`megadulcessuite.com/almacen/ubicaciones`,
+nivel A) y consultas de sólo lectura a `pg-prod`.
+
+| # | Lo que se creía | Lo que midió prod |
+|---|---|---|
+| 5 | Las cabeceras de PH son **cinco** (D a H) | Son **siete**: `tienda_cabecera` cubre **D, E, F, G, H, J y K** (150 de 471 ubicaciones). `I` es `tienda_piso`. J y K se venían tratando como pasillos — en el código y en el croquis |
+| 6 | Una cabecera cabe en el catálogo de formas | **J y K tienen 9 racks** cada una y `FIXTURE_KINDS.cabecera.racksMax` es **4**. O están mal clasificadas, o son **varias cabeceras bajo una misma letra** → **D7** |
+| 7 | El croquis dibuja lo que hay | Dibuja las **siete cabeceras con nones, pares y un corredor en medio**. `dosFrentes: false` dice que ese corredor **no existe**. El propio contrato lo advierte: *«dibujarla con corredor en medio es dibujar algo que no existe»* |
+| 8 | La pantalla deja agregar un mueble | **No.** `POST /fixtures` existe en el controlador y `crearPieza()` en el servicio del frontend: **ningún componente los llama**. La única forma de que una pieza exista es `derivar()`, que la saca de ubicaciones **que ya estaban** — así que una cabecera nueva no entra hasta que alguien capture sus códigos, y los códigos no se capturan bien porque no hay dónde decir que es cabecera |
+| 9 | El croquis reemplazó a la lista vieja | **Conviven**: 160 racks dibujados y **98 distintos** ⇒ **62 salen dos veces**. Todo A, B y C está en el croquis **y otra vez** en la lista «Pasillo A…K» de abajo |
+| 10 | El croquis cabe en la pantalla | **7.4 pantallas** (6,484 px de alto). Las 6 caras quedan **una debajo de la otra en una columna de 194 px**, tirando **1,695 px de 1,889** de ancho. La lista vieja, que sí dibuja a lo ancho, resuelve los **once** pasillos en 1,962 px |
+| 11 | El pie de la pantalla explica el dibujo | Lo **contradice**: dice «el 01 queda enfrente del 02» y el croquis enfrenta **C·pares con B·nones**. Las dos no pueden ser ciertas — y la correcta es la del croquis: nones y pares son **las dos caras del mismo rack**, espalda con espalda |
+| 12 | Las cifras de la cabecera se leen solas | «CON PRODUCTO ASIGNADO **5** · de 471» son **ubicaciones**; la caja del rack A01 dice «**47**» y son **productos**. Mismas palabras, distinta unidad, a la vista al mismo tiempo (regla de `check:unidades`) |
+
+**El estado real de Padre Hidalgo**, que es el que manda sobre el resto:
+
+| letra | tipo | racks | niveles | ubicaciones |
+|---|---|---:|---:|---:|
+| A · B · C | anaquel | 22 · 22 · 18 | 5 · 6 · 5 | 301 |
+| I | anaquel | 5 | 4 | 20 |
+| D E F G H | **cabecera** | 2 c/u | 6 | 60 |
+| J · K | **cabecera** | 9 c/u | 5 | 90 |
+
+⭐ Y lo que no cambia por nada de esto: **5 ubicaciones con producto de 471**. El croquis dejó de
+ser el cuello; el cuello son las asignaciones.
+
+### 11.2 El modelo que reemplaza al de la primera vuelta
+
+| | Primera vuelta | Segunda vuelta |
+|---|---|---|
+| Qué es un pasillo | un bloque de `racks × niveles` | una **lista ordenada de posiciones de rack**, cada una con su frente non y su frente par |
+| Dónde está una pieza | `fila` y `columna` de la pieza | un **ancla**: a qué pasillo se pega y **entre qué dos racks** |
+| Una cabecera a la mitad | no se puede decir | `ancla = (pasillo, índice)`; en medio **parte** el pasillo, en una punta no |
+| Orientación | implícita, siempre apilado | **por pasillo**: parado o acostado, sin que cambie nada por dentro |
+| El corredor | se dibujaba como pieza | **no se configura**: es el espacio que queda libre entre dos muebles |
+
+⛔ **El corredor dejó de ser un objeto.** Eso es lo que destraba el resto: si el corredor es
+«lo que no está ocupado», una cabecera puede ir a la mitad, a tres cuartos o donde la tienda la
+tenga **sin una sola regla nueva**, y un pasillo acostado se dibuja igual que uno parado.
+
+Maqueta con los 98 racks reales, para mirar antes de construir:
+`https://claude.ai/artifact/XmEfWjawWN4baFrh9wGViP` (privada; se comparte desde su menú).
+
+### 11.3 Decisiones a firmar
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D7** | J y K son cabeceras de **9 racks** contra un máximo de 4 | (a) subir `racksMax`; (b) **partirlas** en varias cabeceras; (c) dejarlas y declarar la excepción | **(c) hasta que alguien las vea en piso.** Partirlas cambia códigos ya impresos (D1/D2) y subir el máximo borra la pregunta sin contestarla. ⛔ Quien decide esto es **quien conoce la tienda**, no la oficina |
+| **D8** | ¿El ancla mueve los códigos? | (a) **no**: el código sigue siendo `[TB][A-Z][01-99][1-9]` y el ancla vive al lado; (b) el código refleja la posición | **(a)**, por lo mismo que D1: el CHECK de la base, `normalizeBinCode` del escáner y las etiquetas impresas dependen del formato. **Mover un mueble no debe reimprimir una etiqueta** |
+| **D9** | ¿Qué pasa con la lista «Pasillo A…K» que duplica el croquis? | (a) se borra; (b) queda como vista alterna | **(a)**. Son 62 de 160 racks dibujados dos veces; dos dibujos del mismo hecho se contradicen el día que uno se actualice y el otro no |
+
+### 11.4 Las capas de esta vuelta
+
+#### C0 — El ancla existe (dato)
+
+- **[UB.PL.16]** ⬜ La posición deja de ser `fila`/`columna` de pieza. Una cabecera se guarda
+  **anclada**: a qué pieza se pega y **después de cuál de sus posiciones de rack** (0 = antes del
+  primero, N = después del último). Migración idempotente que **afloja**: las columnas viejas se
+  conservan y nadie queda fuera de regla. ⛔ Va **antes** que el código desplegado (regla:
+  una migración nunca exige lo que la API en prod no manda).
+- **[UB.PL.17]** ⬜ Cada pieza guarda su **orientación** (parada / acostada) por pasillo y zona.
+  Por omisión, parada: ninguna sucursal cambia de dibujo el día que entra.
+
+#### C1 — Las reglas del ancla (dominio, puro)
+
+- **[UB.PL.18]** ⬜ Función pura que, dado un pasillo y sus anclas, devuelve **los tramos**: cuántos
+  racks de cada lado y dónde queda el paso. Con prueba negativa: un ancla en una punta **no** parte
+  el pasillo; una en medio sí, y la suma de los tramos es el total de racks.
+- **[UB.PL.19]** ⬜ Dos anclas no pueden caer en la misma ranura, y un ancla no puede apuntar a una
+  posición que el pasillo no tiene. Prueba negativa ejercida.
+
+#### C2 — La API
+
+- **[UB.PL.20]** ⬜ **Enganchar `POST /fixtures`**: agregar un mueble desde la pantalla, eligiendo
+  qué es. ⛔ Es un endpoint que **escribe**: no está probado hasta que una prueba lo ejerció contra
+  base real con el payload de la pantalla (regla 13).
+- **[UB.PL.21]** ⬜ Guardar y leer el ancla y la orientación en el mismo viaje que el acomodo
+  (`acomodar` ya devuelve sólo lo que se movió; se extiende, no se duplica).
+
+#### C3 — El mapa y el editor
+
+- **[UB.PL.22]** ⬜ El mapa dibuja **rack por rack**, con una ranura entre cada dos racks. Una
+  cabecera soltada ahí parte el pasillo y lo dice en palabras («Partido en 2: 5 + 6 racks»).
+  Las cabeceras se dibujan **de una sola cara, sin corredor**.
+- **[UB.PL.23]** ⬜ Se borra la lista «Pasillo A…K» (D9) y el croquis queda como **único dibujo**.
+  Métrica de cierre: racks dibujados == racks distintos.
+- **[UB.PL.24]** ⬜ El pie deja de contradecir el dibujo, y cada cifra dice **su unidad**
+  (ubicaciones contra productos). `npm run check:unidades` en verde sobre la pantalla.
+- **[UB.PL.25]** ⬜ Cada pasillo se para o se acuesta desde la pantalla, y el croquis entra en
+  **una pantalla** de alto.
+
+### 11.5 Qué NO incluye esta vuelta
+
+- **No cambia el código de ubicación** ni reimprime etiquetas (D8).
+- **No decide dónde va cada cabecera de Padre Hidalgo**: el plano de papel las ubica, **ningún dato
+  del sistema lo dice**, y no se inventa. Quedan en «sin lugar», se usan igual, y se declara.
+- **No reclasifica J y K** hasta que alguien las vea en piso (D7).
+- No replica a las otras 8 sucursales.
+
+### 11.6 Lo que sigue sin medir
+
+- **Dónde va parada cada una de las 7 cabeceras y el pasillo I.** Es lo único que separa al croquis
+  de estar completo, y es de la tienda, no del sistema.
+- Si el croquis configurado **se parece a Padre Hidalgo**: nadie de la sucursal lo ha mirado
+  (punto 7 de la DoD, abierto desde el 2026-11-26).
+
+## 12. Bitácora
 
 | Fecha | Qué |
 |---|---|
 | 2026-11-26 | Anexo abierto. Medido: 60 de 315 ubicaciones de PH son cabeceras dadas de alta como pasillos; 0 de 9 almacenes con croquis; 51 asignaciones vivas. Tablero: 10 fases 🔨 contra cupo de 4 ⇒ **anexo, no fase nueva** |
+| 2026-11-28 | **Segunda vuelta** (§11): el pasillo es una **fila de racks** y la cabecera se ancla **ENTRE** dos (Edgar, mirando la maqueta). Medido en prod el 27-nov: las cabeceras son **7 y no 5** (J y K también), **62 de 160 racks** se dibujan dos veces, el croquis mide **7.4 pantallas** usando 194 px de 1,889, el pie **contradice** al dibujo y `POST /fixtures` **no tiene un solo consumidor**. Items `[UB.PL.16]`–`[UB.PL.25]`, decisiones **D7–D9** |

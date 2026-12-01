@@ -178,6 +178,26 @@ const unDecimal = (x: number): number => Math.round(x * 10) / 10;
 const OCASIONAL = new Set(['pocas_compras', 'una_compra']);
 
 /**
+ * `[PQ.3.18]` `[PQ.3.9]` Los primeros que, de mayor a menor, juntan `umbral` % del total: entra el que empieza ANTES de
+ * cruzarlo, y uno con valor 0 o menos ya no entra. Desempate por clave, para que el corte no dependa del orden de la base.
+ * Una sola regla para el escalón 1 del embudo (§10.10) y para «el 80 % de la compra» de la Revisión (DC10, §10.21).
+ */
+export function losPrimerosQueJuntan<T>(
+  xs: readonly T[], clave: (x: T) => string, valor: (x: T) => number, umbral: number,
+): Set<string> {
+  const out = new Set<string>();
+  const total = xs.reduce((a, x) => a + Math.max(0, valor(x)), 0);
+  if (total <= 0) return out;
+  let acum = 0;
+  for (const x of [...xs].sort((a, b) => valor(b) - valor(a) || clave(a).localeCompare(clave(b)))) {
+    if ((100 * acum) / total >= umbral || valor(x) <= 0) break;
+    out.add(clave(x));
+    acum += valor(x);
+  }
+  return out;
+}
+
+/**
  * `[PQ.3.18]` El embudo de llenado (anexo C §10.10), puro. Escalón 1 = los que, de mayor a menor, juntan el 80 % de la
  * COMPRA **o** el 50 % de las OC (dinero y operaciones no ordenan igual); 3 = ocasionales (una o pocas compras, sin
  * día fijo); 2 = el resto. El escalón es del proveedor, no de si ya tiene regla: así el avance de cada escalón no se
@@ -202,20 +222,8 @@ export function armarEmbudo(
   const de = (f: FilaEmbudo): CompraDoceMeses => compra.get(f.supplier_code) ?? { monto: 0, ocs: 0 };
   const totalMonto = filas.reduce((a, f) => a + Math.max(0, de(f).monto), 0);
   const totalOcs = filas.reduce((a, f) => a + Math.max(0, de(f).ocs), 0);
-  // Los primeros que, de mayor a menor, juntan el umbral: entra el que empieza ANTES de cruzarlo.
-  const primeros = (valor: (f: FilaEmbudo) => number, total: number, umbral: number): Set<string> => {
-    const out = new Set<string>();
-    if (total <= 0) return out;
-    let acum = 0;
-    for (const f of [...filas].sort((a, b) => valor(b) - valor(a) || a.supplier_code.localeCompare(b.supplier_code))) {
-      if ((100 * acum) / total >= umbral || valor(f) <= 0) break;
-      out.add(f.supplier_code);
-      acum += valor(f);
-    }
-    return out;
-  };
-  const porCompra = primeros((f) => Math.max(0, de(f).monto), totalMonto, ESCALON1_COMPRA_PCT);
-  const porOcs = primeros((f) => Math.max(0, de(f).ocs), totalOcs, ESCALON1_OCS_PCT);
+  const porCompra = losPrimerosQueJuntan(filas, (f) => f.supplier_code, (f) => Math.max(0, de(f).monto), ESCALON1_COMPRA_PCT);
+  const porOcs = losPrimerosQueJuntan(filas, (f) => f.supplier_code, (f) => Math.max(0, de(f).ocs), ESCALON1_OCS_PCT);
   const escalonDe = (f: FilaEmbudo): EscalonLlenado =>
     porCompra.has(f.supplier_code) || porOcs.has(f.supplier_code) ? 1 : OCASIONAL.has(f.proposal_status) && !f.con_dia_fijo ? 3 : 2;
   const pct = (x: number, t: number): number => (t > 0 ? unDecimal((100 * x) / t) : 0);

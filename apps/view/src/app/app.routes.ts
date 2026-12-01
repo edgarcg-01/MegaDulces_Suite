@@ -585,6 +585,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
       },
       {
+        // [CSU.32] Facturas de contado por tipo y el rastro de una factura hasta el banco. Mismo permiso que Cortes.
+        path: 'cortes-sucursales/facturas',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-facturas-contado.component').then(m => m.FinanzasFacturasContadoComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
+      },
+      {
         path: 'egresos/detalle',
         loadComponent: () => import('./modules/comercial/pages/comercial-egreso-detalle.component').then(m => m.ComercialEgresoDetalleComponent),
         canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER)]
@@ -673,6 +679,14 @@ export const routes: Routes = [
         path: 'cuentas-pago',
         loadComponent: () => import('./modules/finanzas/pages/finanzas-cuentas-pago.component').then(m => m.FinanzasCuentasPagoComponent),
         canActivate: [permissionGuard(Permission.COMPRAS_OBLIGACIONES_VER)]
+      },
+      {
+        // `[PGP.214]` Contratos de cargos del banco (anexo CR §3.8): lo que el banco cobra solo entra al Calendario cuando
+        // Tesorería confirma su contrato. Se ve con la clave de Pagos; confirmar, corregir, terminar y rechazar piden
+        // FINANCE_CHARGE_CONTRACTS_GESTIONAR, que el botón y la API revisan (llave de acción, no de entrada).
+        path: 'contratos-cargo',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-contratos-cargo.component').then(m => m.FinanzasContratosCargoComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_PAYMENTS_VER)]
       },
       {
         /**
@@ -1465,6 +1479,13 @@ export const routes: Routes = [
         // llaves de Citas, sin llaves nuevas (DC44): las dos abren la ruta (NO REBOTE). «Mi trabajo» llega con ?de=mios.
         path: 'acuerdos',
         loadComponent: () => import('./modules/compras/pages/compras-acuerdos.component').then(m => m.ComprasAcuerdosComponent),
+        canActivate: [anyPermissionGuard(Permission.COMPRAS_CITAS_VER, Permission.COMPRAS_CITAS_AGENDAR)]
+      },
+      {
+        // `[PQ.3.9]` Proveedores › Revisión: a quién le debemos la revisión de negocio del periodo y su ficha (anexo C
+        // §10.21). Con las llaves de Citas (las dos abren: NO REBOTE); la periodicidad la guarda la llave del ciclo.
+        path: 'revision',
+        loadComponent: () => import('./modules/compras/pages/compras-revision.component').then(m => m.ComprasRevisionComponent),
         canActivate: [anyPermissionGuard(Permission.COMPRAS_CITAS_VER, Permission.COMPRAS_CITAS_AGENDAR)]
       },
       { path: 'que-toca', redirectTo: 'pedido', pathMatch: 'full' },

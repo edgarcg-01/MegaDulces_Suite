@@ -1281,6 +1281,10 @@ jobs:
           # escrita que no corre en ningún lado — que es la deuda que este job vino a cerrar.
           npx vitest run --root libs/finance it.spec 2>&1 | tee integracion.log
           npx vitest run --root libs/commercial it.spec 2>&1 | tee -a integracion.log
+          # `[PGP.227]` Tercera raíz: la materialidad (`libs/fiscal`) tenía dos `.it.spec` que no corrían en ningún lado
+          # (RE.86 y la norma fiscal). En serie: en paralelo, 1 de 5 corridas locales se venció a 5 s en frío; en serie,
+          # todas verdes (7/7, la más lenta 447 ms).
+          npx vitest run --root libs/fiscal --no-file-parallelism it.spec 2>&1 | tee -a integracion.log
           echo "rc=$?" >> "$GITHUB_OUTPUT"
           set -e
           # Una suite que no encontró archivos NO es una suite verde.

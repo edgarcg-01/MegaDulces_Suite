@@ -299,6 +299,11 @@ export interface PagoParaCheque {
   banco: string | null;
   /** Cada factura con lo aplicado y el beneficiario con el que el Calendario la muestra. */
   items: ReadonlyArray<{ applied_amount: number | string; beneficiary?: string | null }>;
+  /**
+   * `[PGP.234]` A nombre de quién va el cheque, escrito en «Preparar» (`payment_allocations.payee_name_text`): manda sobre
+   * el nombre de las facturas. Lo necesita el cheque de nómina, cuya factura dice «NOMINA» y no la persona que lo cobra.
+   */
+  a_nombre_de?: string | null;
 }
 
 export type DictamenCheque =
@@ -362,6 +367,9 @@ export function dictamenCheque(p: PagoParaCheque): DictamenCheque {
     suma += c;
   }
   if (suma !== centavos) return no('no_cuadra');
+  // `[PGP.234]` El nombre escrito en «Preparar» manda: el cheque de nómina va a la persona, no a «NOMINA».
+  const escrito = nombreNormal(p.a_nombre_de);
+  if (escrito) return { ok: true, plantilla, folio, centavos, beneficiario: escrito };
   const nombres = [...new Set(p.items.map((it) => nombreNormal(it.beneficiary)).filter((n) => !!n))];
   if (!nombres.length) return no('sin_beneficiario');
   if (nombres.length > 1) return no('varios_beneficiarios', ` (${nombres.join(' · ')})`);

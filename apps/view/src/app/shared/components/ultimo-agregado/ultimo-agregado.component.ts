@@ -46,6 +46,10 @@ export async function verRenglonEnLista(id: string): Promise<void> {
  * agregado y se anuncia al lector de pantalla; «Ver en la lista» baja al renglón y deja el cursor en su
  * cantidad (quien lo pide navega a él). Al AGREGAR la página NO se desplaza sola: el buscador se quedaría
  * fuera de la vista a media captura.
+ *
+ * `[AB.PM.8]` Vive en `shared/` porque lo usan dos módulos (ADR-056): Cotizaciones y el pedido a mano de
+ * Autoabasto. `verRenglonEnLista` sigue siendo de la tabla de Cotizaciones (`renglon-<id>`, `qty-inline`); cada
+ * pantalla atiende `(ver)` a su manera.
  */
 @Component({
   selector: 'app-ultimo-agregado',

@@ -30,6 +30,8 @@ export interface EntregaPagoKepler {
   facturas: FacturaDelPago[];
   /** `[PGP.171]` El número del cheque cobrado: presente = `X-D-25` (cheque), ausente = `X-D-26` (transferencia). */
   cheque?: string | null;
+  /** `[PGP.234]` A nombre de quién va el cheque (la persona de un cheque de nómina): las observaciones (`kdm1.c24`). */
+  observaciones?: string | null;
 }
 
 export type ResultadoPagoKepler =
@@ -301,7 +303,7 @@ export class KeplerPagoSinkAdapter implements OnModuleDestroy {
 
       const armado = armarPagosKepler({
         sucursal: e.sucursal, fecha: e.fecha, hora: e.hora, referencia: e.referencia, importe: e.importe,
-        cuentaTesoreria: cuentas[0].code, destino: e.destino, proveedor, facturas, cheque: e.cheque ?? null,
+        cuentaTesoreria: cuentas[0].code, destino: e.destino, proveedor, facturas, cheque: e.cheque ?? null, observaciones: e.observaciones ?? null,
       });
       if (!armado.ok) return { estado: 'rechazado', motivo: armado.motivos.join(' · ') };
 

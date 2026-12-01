@@ -1,25 +1,28 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 51 KB, 540 líneas, 13 secciones.
+> **Índice navegable** — 76 KB, 806 líneas, 16 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_CSU_ANEXO_FACTURA_AL_BANCO_2026-11-26.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 25 | 61 | 3 | Fase CSU · Anexo FB — De la factura al banco |
-| 62 | 90 | 2 | 1. En una pantalla |
-| 91 | 158 | 5 | 2. El universo medido (1 al 25-nov-2026) |
-| 159 | 168 | 1 | 3. Lo que creíamos y cayó |
-| 169 | 179 | 1 | 4. Decisiones a firmar |
-| 180 | 189 | 1 | 5. Qué NO incluye |
-| 190 | 199 | 1 | 6. El orden |
-| 200 | 413 | 21 | 7. Las capas y sus items |
-| 414 | 421 | 1 | 8. Riesgos y bloqueos |
-| 422 | 431 | 1 | 9. DoD |
-| 432 | 476 | 7 | 10. Prueba visual de la pantalla de hoy — criterios de CSU.31/32 (2026-11-27) |
-| 477 | 534 | 5 | 11. CSU.31 — el diseño, antes de la plantilla (2026-11-27) |
-| 535 | 565 | 3 | Bitácora |
+| 28 | 64 | 3 | Fase CSU · Anexo FB — De la factura al banco |
+| 65 | 93 | 2 | 1. En una pantalla |
+| 94 | 161 | 5 | 2. El universo medido (1 al 25-nov-2026) |
+| 162 | 171 | 1 | 3. Lo que creíamos y cayó |
+| 172 | 182 | 1 | 4. Decisiones a firmar |
+| 183 | 192 | 1 | 5. Qué NO incluye |
+| 193 | 202 | 1 | 6. El orden |
+| 203 | 517 | 30 | 7. Las capas y sus items |
+| 518 | 525 | 1 | 8. Riesgos y bloqueos |
+| 526 | 535 | 1 | 9. DoD |
+| 536 | 583 | 9 | 10. Prueba visual de la pantalla de hoy — criterios de CSU.31/32 (2026-11-27) |
+| 584 | 641 | 5 | 11. CSU.31 — el diseño, antes de la plantilla (2026-11-27) |
+| 642 | 708 | 6 | 12. CSU.32 — el diseño, antes de la plantilla (2026-11-29) |
+| 709 | 734 | 3 | 13. CSU.26–31 verificado en prod (2026-11-30) |
+| 735 | 787 | 4 | 14. CSU.34 — el trazo, antes de la plantilla (2026-11-30) |
+| 788 | 834 | 4 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase CSU · Anexo FB — De la factura al banco
@@ -199,7 +202,7 @@ siguiente regla a probar. **NO MEDIDA** hoy.
 
 ## 7. Las capas y sus items
 
-- [ ] **[CSU.26]** 🧪 **Cada depósito aplicado a un corte dice dónde está: renglón del banco, Caja General, o por
+- [x] **[CSU.26]** ✅ **Cada depósito aplicado a un corte dice dónde está: renglón del banco, Caja General, o por
   qué todavía no se puede decir** — 2026-11-26. **Para:** Tesorería, Finanzas, Contabilidad (los roles de
   `FINANCE_CORTES_VER`). **Por qué:** métrica 1, $27,672,286.79 del 1 al 25-nov. **Capa:** C0 (+ la clase de cada
   depósito). **Depende de:** nada (absorbe CSU.3 y CSU.4).
@@ -218,7 +221,7 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   **Pruebas:** `llegada-al-banco.spec.ts` 17/17; 8 mutantes, los 8 mueren. **Rendimiento:** la red, un mes, 314 ms
   (la primera versión casaba la conciliación con `IN (SELECT …)` y pasaba de 90 s: la tabla no tiene índice por
   documento; ahora se lee una vez por la lista de folios). **¿Escribe?** no.
-  **Falta para ✅:** colgarlo del servicio y el contrato (CSU.29) y verlo en pantalla (CSU.31).
+  **✅ 2026-11-30:** en prod desde el 28-nov (#652) y verificado en prod: §13.
   **No incluye:** ligar a mano lo sin conciliar, ni pasar Santander 1604 al banco (BFU).
   **Revisión independiente del diff (2026-11-27), dos cambios:**
   - **El último día del libro ya no cuenta como cubierto** (`libro_hasta <= fecha` → «por saber»). Medido ese día: en
@@ -231,7 +234,7 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   - **Un asiento de Caja General cancelado no es testigo** (`estado <> 'cancelado'`, como todo lector de
     `cash_ledger`). En toda la historia de prod hay 545 asientos de depósitos y **0 cancelados**: no cambia ninguna
     cifra hoy, y su negativa contra datos reales no se pudo hacer (no hay casos) — NO MEDIDO.
-- [ ] **[CSU.27]** 🧪 **El corte dice si su dinero llegó, y la venta sin forma de pago deja de ser «Corte distinto»**
+- [x] **[CSU.27]** ✅ **El corte dice si su dinero llegó, y la venta sin forma de pago deja de ser «Corte distinto»**
   — 2026-11-26. **Capa:** C1 (+ la venta del turno como testigo, C0). **Depende de:** CSU.26 (🧪).
   **Hecho:** `libs/finance/src/lib/cortes-sucursales/llegada-del-corte.ts`:
   - `SQL_VENTA_TURNO` + `ventaDelTurno`: tickets del turno por caja, folio de turno y ±1 día (por `ix_kdm1_venta_fecha`;
@@ -251,8 +254,8 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   sin depósito 84. Hay cortes con depósito parcial de hasta 25 días (Padre Hidalgo 20, 8 Esquinas 8): **NO MEDIDO**
   si es dinero que falta o depósitos aplicados a otro documento (CSU.5).
   **Pruebas:** `llegada-del-corte.spec.ts` 19/19 (con CSU.26, 36/36); 11 mutantes, los 11 mueren.
-  **Falta para ✅:** el contrato y la pantalla (CSU.29, CSU.31).
-- [ ] **[CSU.28]** 🧪 **El detalle del corte muestra la venta del turno: tickets, devoluciones y facturas de
+  **✅ 2026-11-30:** en prod desde el 28-nov (#652) y verificado en prod: §13.
+- [x] **[CSU.28]** ✅ **El detalle del corte muestra la venta del turno: tickets, devoluciones y facturas de
   contado con sus notas** — 2026-11-26. **Capa:** C0+C1. **Depende de:** CSU.27 (la venta del turno y `mismoTurno`).
   **Hecho:** `libs/finance/src/lib/cortes-sucursales/facturas-de-contado.ts`:
   - `SQL_FACTURAS_CONTADO`: las facturas `U-D-5` y `U-D-12` no canceladas que salen de un ticket, con su ticket (caja,
@@ -274,7 +277,7 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   tickets se casaban con un Nested Loop: 22 M filas descartadas; ahora por llave, la lección de CSU.22).
   **Pruebas:** `facturas-de-contado.spec.ts` 18/18 (las de Cortes / Sucursales, 115/115); 10 mutantes, los 10 mueren.
   **No incluye:** forma de pago por ticket (`c97` se muestra tal cual; un ticket con tarjeta y «0|0»: NO MEDIDO).
-- [ ] **[CSU.29]** 🧪 **El contrato de Cortes / Sucursales trae la llegada al banco y la venta del turno** —
+- [x] **[CSU.29]** ✅ **El contrato de Cortes / Sucursales trae la llegada al banco y la venta del turno** —
   2026-11-26. **Capa:** C2. **Depende de:** CSU.26–28 (🧪).
   **Hecho:**
   - Contrato (`cortes-sucursales.contract.ts`), una sola definición que también usa la librería:
@@ -305,7 +308,7 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   dentro de la base (octubre): lee ~todos los documentos `U-D` del mes por `ix_kdm1_venta_fecha` para sumar los
   tickets. Opción: índice que cubra `(c9::date, sucursal, c5, c80, c16)` para tickets, creado `CONCURRENTLY` fuera de
   horario (regla 9). Medir antes/después con `csu29-respuesta-prod.js`.
-- [ ] **[CSU.30]** 🧪 **Facturas de contado por tipo, con sus notas y su rastro, en la API** — 2026-11-26.
+- [x] **[CSU.30]** ✅ **Facturas de contado por tipo, con sus notas y su rastro, en la API** — 2026-11-26.
   **Capa:** C2. **Depende de:** CSU.28, CSU.29 (🧪).
   **Hecho:** `GET /finance/cortes-sucursales/facturas?month|from+to&sucursal&corte` → `FacturasContadoResponse`:
   resumen por tipo (facturas, monto, notas, neto y **el estado del corte** de cada factura: su llegada, por qué no
@@ -332,7 +335,7 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   más con `@Query` de texto. NO se levantó la API en local (regla 3).
   **Corrige:** el error de tipos de `trx.raw(SQL_LLEGADA, …)` que traía el commit de CSU.29 (los parámetros eran
   `unknown[]`); no lo vi en esa revisión.
-- [ ] **[CSU.31]** 🧪 **Cortes / Sucursales responde «¿llegó el dinero?»** — 2026-11-26. **Capa:** C3.
+- [ ] **[CSU.31]** 🚀 **Cortes / Sucursales responde «¿llegó el dinero?»** — 2026-11-26. **Capa:** C3.
   **Depende de:** CSU.29. Pantallas 1 y 2 de la maqueta. Skill `diseno` + `check:pantalla` antes y después.
   **Criterios de la prueba visual (§10):** CSU.UI.1–7 y CSU.UI.9–11. ⛔ Sale **junto con CSU.29**: con la llegada
   en la respuesta y la pantalla diciendo «Todavía no se mide», la pantalla negaría un dato que ya tiene (CSU.UI.8).
@@ -405,11 +408,112 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   **92**; «con dinero que ya llegó» sigue en 549. Las llaves sin sub-tipo (`c5`) que señaló la revisión: **0 colisiones**
   medidas (U-A-5, U-D-5 y U-D-12 todas con sub 1; las notas U-A-21/25 sin folios repetidos entre subs). Pruebas: el
   spec de la pantalla 35/35, finance 139/139; **8 mutantes de los arreglos, los 8 mueren**.
-  **Falta para ✅:** soltar CSU.29–31 juntos y medir en prod (CSU.UI.8, .11); Edgar firma D1–D2.
-- [ ] **[CSU.32]** ⬜ **Pestaña «Facturas de contado» y el rastro de una factura; el buscador acepta factura y
+  **🚀 en prod desde el 28-nov (#652); verificado el 2026-11-30 (§13) salvo el tiempo:** CSU.UI.11 no pasa (la
+  consulta del mes tarda 1.6–1.9 s, 5.9 s la primera) → `[CSU.33]`. **Falta para ✅:** CSU.33 y que Edgar firme D1–D2.
+- [ ] **[CSU.32]** 🧪 **Pestaña «Facturas de contado» y el rastro de una factura; el buscador acepta factura y
   ticket** — 2026-11-26. **Capa:** C3. **Depende de:** CSU.30. Pantallas 3 y 4 de la maqueta; descarga a Excel.
   **Criterios de la prueba visual (§10):** CSU.UI.2 (sus indicadores filtran), CSU.UI.4 (filas con rótulo en
   celular), CSU.UI.12 (se pide por sucursal).
+  **Hecho (2026-11-29, diseño en §12):** tercera pestaña de «Cortes y arqueos» (`/finanzas/cortes-sucursales/facturas`,
+  permiso de Cortes, sin permiso nuevo). Arriba 4 indicadores que filtran (facturas, «su corte ya llegó», «esperan el
+  depósito», con nota de crédito) y «Además:» con el resto (por saber, sin conciliar, sin corte, facturadas otro día),
+  cada número abre su lista; «Por tipo» de la API, cada tipo filtra; la lista (8 columnas, 50 por página, rótulos en
+  celular) con «A dónde» = la cuenta del corte cuando es UNA y «N cuentas» cuando se repartió; el **rastro** en panel
+  lateral: la respuesta (en qué corte entró y dónde está su dinero) y 4 pasos (factura y notas · ticket · corte y su
+  venta del turno · depósitos y dónde está cada uno). Buscador por folio con o sin ceros y con su tipo, ticket
+  (`3-5114`), nota, corte, cuenta, cliente o monto. Excel de lo que se ve. Ida y vuelta: el folio en el detalle del
+  corte (CSU.31) abre su rastro (`?factura=<tipo>-<folio>`) y el rastro abre su corte (`?corte=<clave>`, Cortes lo
+  abre con su día). **API:** cada factura trae su `estado` (la MISMA regla que `por_corte`) y la respuesta el
+  `plazo_cobro_dias`; las frases de la llegada salieron a `cortes-sucursales.shared.ts` para que las dos pestañas
+  pinten igual (ADR-056).
+  **Verificado:** en prod (sólo lectura, 1–28 nov) el estado de cada factura suma exactamente `por_corte` de su tipo,
+  en la red y en Morelia Abastos; spec 18/18 (pantallas de Cortes 85/85), finance 141/141; `ngc` aislado 0 con
+  negativa (TS2339) y `tsgo` 0 con negativa (TS2741); `check:pantalla` 10/10 reglas sin deuda. **Prueba visual en
+  nivel A, 3 perfiles**, con la vista local y la respuesta de facturas armada por las funciones nuevas contra prod:
+  los 4 indicadores y los 4 números de «Además» dan su mismo número en la lista (559 · 112 · 157 · 4 · 276 · 7 · 7 ·
+  21); la Métrica 3 = **1 búsqueda + 1 clic** (`ud121-376` → el rastro de `0000376`: corte `0000161`, Santander
+  1604, los 4 depósitos en el banco); el panel con el título a la vista en Fold y celular, Escape devuelve el foco a
+  la fila; sin desborde (1440/1440, 750/750, 390/390); contraste AA en claro y oscuro (lo más justo: el enlace, 5.0);
+  el Excel se descarga; 0 errores de consola propios. La prueba encontró y se corrigió: la cabecera del celular (el
+  título a una palabra por renglón y la píldora encima), los espacios de «Además» y el indicador marcado sin filtro.
+  **NO MEDIDO:** el `GET …/facturas` nuevo en la API real (la local es del 26-nov; la respuesta se sirvió desde las
+  mismas funciones); el tiempo en prod; lector de pantalla. **Heredado:** filtros bajo 44 px al dedo (CSU.UI.13).
+- [ ] **[CSU.33]** ⬜ **La lista de cortes no espera a la llegada: un mes abre en menos de 1.5 s** — 2026-11-30.
+  **Capa:** C2+C3. **Depende de:** que #656 (CSU.32) entre a `main`, porque toca el mismo componente y el mismo
+  servicio. **Por qué:** CSU.UI.11, medido en prod el 2026-11-30 (§13). La consulta de noviembre tarda **1.56–1.88 s**
+  y la primera del día **5.87 s**. La pantalla tiene la cifra de «Llegó a la empresa» a los 2.05–2.35 s (7.49 s la
+  primera). La regla de §10: «si pasa de 1.5 s, la llegada se pide aparte (no bloquea la lista)».
+  **De dónde salen los segundos** (`csu29-respuesta-prod.js`, noviembre completo, desde fuera del clúster):
+  - la respuesta de siempre: **1,268 ms**;
+  - el anexo, con sus dos consultas en paralelo: **590 ms**;
+  - el armado: 24 ms.
+  En el navegador el JSON pesa **3.8 MB**. El peso comprimido en el cable: NO MEDIDO (la intercepción de la prueba
+  lo oculta).
+  **Lo que este item NO alcanza:**
+  - Sacar la llegada deja la lista en ~1.3 s: baja de 1.5 s, pero queda **lejos de los 500 ms**. Lo que sobra es la
+    respuesta de siempre (el motor de Edgar), y este item no la toca.
+  - Por qué la primera carga del día tarda 5.9 s: NO MEDIDO (¿la caché de la base fría?).
+  **De paso:** el `GET …/facturas` de UN corte tarda **1.32 s** por 6 KB, porque arma los cortes de la red del día
+  aunque se pida una sucursal (lo que ya nombraba CSU.29b).
+  **Criterio:** la lista con sus indicadores en menos de 1.5 s (mediana de 3 cargas en prod). La llegada se pinta
+  después, con su «midiendo…» declarado y nunca como cero (ADR-056). Medición antes y después en prod (regla 15).
+- [ ] **[CSU.34]** 🧪 **El detalle del corte, en un trazo: corte → conteo → depósito → banco** — 2026-11-30.
+  Pedido de Francisco al revisar en prod: *«más legible en un trazo: corte, conteo, depósito»*. **Capa:** C2+C3.
+  **Por qué:** la liga con el banco vive en el paso 3, debajo de la venta y del arqueo. Para seguir el dinero de un
+  corte hay que leer los tres pasos. Además, el paso 3 **afirma algo falso** (CSU.UI.15).
+  **Lo que pide:**
+  - El trazo arriba del detalle: el corte (fecha, caja-turno, monto), el conteo del cajero (efectivo contado contra
+    esperado) y, por cada depósito, una fila depósito → renglón del banco o entrada de Caja General, con su fecha y
+    su estado. Cada nodo baja a su paso, donde queda el desglose.
+  - Dos datos que la respuesta todavía no trae:
+    - el **total del depósito**: `SQL_LLEGADA` ya lo lee (`h.total`) y no llega al contrato;
+    - **cuándo lo ligó Bancos**: `bank_recon_matches.created_at`, que contesta «¿en qué momento se une?».
+  - Si el depósito se repartió, se nombra el otro corte y se abre desde ahí.
+  **Caso de prueba** (8 Esquinas, 22-nov). El corte `0000204` cerró el 22/11 a las 15:48, por $68,323.62. El 23/11
+  se depositaron $90,000.00 en efectivo en Santander 2169: `UA0501-0000401` «VENTAS 22/11/2026 8E», repartido en
+  $68,323.62 a `0000204` y $21,676.38 a `0000205`. El 25/11 a las 15:37, Bancos lo casó (`motor-tes`) con STDR 2169
+  23/11 $90,000.00 «DEPOSITO EN EFECTIVO».
+  **Hecho (2026-11-30, diseño en §14):**
+  - **API:** `CobroLlegada.total_deposito` y `CobroRenglonBanco.ligado_en` (`null` = no se midió). `SQL_LLEGADA` los
+    lee de `h.total` y de `bank_recon_matches.created_at`, en hora de México.
+  - **Pantalla:** «Del corte al banco» arriba del desglose, y el paso 3 se va. Las paradas:
+    - «Corte» baja a la venta del turno (`#cs-venta-t`);
+    - «Conteo» baja a lo que contó el cajero, con `celdaDelCajero`, la misma regla que la columna de la lista;
+    - un «Depósito N de M» por cada depósito, con su nota (`notasDelDeposito`) y dónde llegó, más la hora de la liga.
+    El folio del otro corte lo abre (`abrirCorte`: su sucursal y su día).
+  - **El mismo arreglo en el rastro de «Facturas de contado».** Ahí el otro corte sólo se nombra si viene en la
+    respuesta, que trae los cortes CON facturas; si no, la nota dice «Kepler aplicó $X fuera de este corte», que es
+    cierto. Medido en `0000219` (8 Esquinas): su depósito de $90,000.00 está en 4 cortes y Facturas sólo trae uno.
+  **Verificado:**
+  - **El defecto, medido en prod con la función nueva** (noviembre, 1,831 cobros en 819 cortes):
+    - «cubre este y otros depósitos»: 588 → **14**, las 14 ciertas (Zamora, lote o grupo);
+    - **638 repartidos**: 613 nombran su corte, 20 además lo que quedó fuera del periodo y 5 dicen «fuera de este
+      corte»;
+    - 102 «centavos» y 0 «distinto».
+  - **La consulta nueva en prod:** las invariantes siguen en 0 fuera. El anexo pasó de 590 a 532 ms y el peso, de 155
+    a 163 KB comprimidos.
+  - **Pruebas:** spec `finanzas-cortes-sucursales.trazo.spec.ts` 25/25; Facturas +1; finance +5 (146/146); en la
+    copia limpia, finanzas de la vista 2,268/2,268.
+  - **Tipos:** `ngc` aislado 0, con su negativa (TS2339); `tsgo` 0, con su negativa (TS2741).
+  - **Compuertas:** `check:pantalla` 0 nuevas en las dos pantallas; unidades, cifra, montos, teclado y motion en
+    verde; eslint 0 errores. `estilos` y `cascada` salen rojos sólo por deuda ajena (Pagos de otra sesión y la base
+    de `origin/main`).
+  - **Prueba visual en nivel A, 3 perfiles.** Vista local servida desde una copia limpia; la API local, a la que se
+    le puso la llegada armada contra prod con las MISMAS funciones; escrituras bloqueadas.
+    - `0000204`: «El depósito es de $90,000.00; $21,676.38 se aplicaron al corte 0000205» y «Bancos lo ligó el
+      25/11/26 a las 15:37». El folio abre `0000205`, que muestra sus 4 depósitos y «$0.10 menos que el depósito».
+    - Zamora `0000097`: la frase cierta sigue.
+    - Navegación: «Corte» y «Conteo» llevan el foco a su desglose.
+    - Sin desborde (1440/1440, 750/750, 390/390); 0 objetivos bajo 44 px al dedo.
+    - Contraste: 7.73 en claro y 6.91 en oscuro; el folio, 5.0.
+  - **18 mutantes, los 18 mueren** (en la copia limpia): entre ellos, volver a comparar contra lo aplicado, quitar el
+    &ngsp; del folio, juzgar el conteo con otra regla y que Facturas no use la nota.
+  **La prueba corrigió el diseño:**
+  - Angular recortaba el espacio antes del folio («al corte0000205»). Ahora va con `&ngsp;` y una prueba lo cuida.
+  - El conteo de `0000204` es **$60,962.50 declarados**, no $61,177.82: ésos son los que Kepler esperaba en bruto.
+    Menos $215.39 de devoluciones, la diferencia es $0.07, y por eso cuadra.
+  **NO MEDIDO:** el tiempo en prod (va con CSU.33); lector de pantalla; el GET …/facturas real con los campos
+  nuevos (se sirvió el armado por las mismas funciones); `tsgo` no tipa los specs de `libs/finance`.
 
 ## 8. Riesgos y bloqueos
 
@@ -459,8 +563,11 @@ por día con su estado · terciario = folios, cajas y cuentas.
 | CSU.UI.8 | 🔴 | Con CSU.29 desplegado y sin CSU.31, el paso 3 diría «Todavía **no se mide**» con la llegada ya en la respuesta (medido en local: la respuesta trae `llegada`) | Ley 0 · ADR-056 | CSU.29 y CSU.31 se sueltan juntos. Si la medición falla (`llegada: null`) se dice «No se pudo medir la llegada», nunca «no llegó» |
 | CSU.UI.9 | 🟠 | Al dedo: el botón de desplegar mide 28×28 (20×28 en celular), «ver todas / limpiar / desplegar todos» 18 px de alto, «Actualizar» 28 px. Control: lo que ya usa `--tap-min` (el aviso «Cajero») sí llega a 44 | Fitts | Todo lo nuevo y lo que CSU.31 toque, ≥ 44 px con `pointer: coarse` vía `--tap-min` |
 | CSU.UI.10 | 🟠 | Marco contra trabajo: en escritorio el 62 % de lo visible es marco antes de la primera fila y la lista de cortes empieza bajo el pliegue; en celular el encabezado mide 240 px (subtítulo de 6 renglones, «CONTADO» en uno propio), el primer monto está a 626 de 694 px y el primer día a 4.4 pantallas (8 tarjetas de sucursal de 242 px). Con el detalle abierto, 59 montos a la vista; «$173,631.85» 5 veces | Carga · Hick · F | La respuesta del periodo va arriba en una frase y CSU.31 no agrega franjas: lo nuevo reemplaza (una cifra que ya no decide) o entra en lo que hay; el subtítulo en un renglón |
-| CSU.UI.11 | 🟠 | La respuesta de noviembre pesa **3.4 MB** de JSON (737 cortes; comprimida en el cable) y tarda 1.1–1.2 s con la API local (3.6 s la primera vez); la regla es < 500 ms. En prod: **NO MEDIDO** | Doherty · Rendimiento | Medir en prod antes y después de soltar CSU.29+31; si pasa de 1.5 s, la llegada se pide aparte (no bloquea la lista) |
+| CSU.UI.11 | 🟠 | La respuesta de noviembre pesa **3.4 MB** de JSON (737 cortes; comprimida en el cable) y tarda 1.1–1.2 s con la API local (3.6 s la primera vez); la regla es < 500 ms. **En prod (2026-11-30, §13): 1.56–1.88 s, y 5.87 s la primera del día; 3.8 MB de JSON → no pasa: `[CSU.33]`** | Doherty · Rendimiento | Medir en prod antes y después de soltar CSU.29+31; si pasa de 1.5 s, la llegada se pide aparte (no bloquea la lista) |
 | CSU.UI.12 | 🟡 | La pestaña de facturas de la red pesa 197 KB comprimidos contra 33 KB por sucursal (CSU.30) | Rendimiento | CSU.32 pide por sucursal |
+| CSU.UI.13 | 🟠 | **Heredado, del sistema (2026-11-29, prueba de CSU.32):** en el Fold, con puntero táctil, los filtros miden menos de 44 px al dedo — buscador y calendario 38 px, selectores 35 px — **igual en Cortes / Sucursales** (ya en prod). Son los controles de PrimeNG sin regla táctil en `styles.css` (sólo existe la de 16 px contra el zoom de iOS) | Fitts · 44 px | No se arregla en CSU.32: es un cambio global de CSS que toca todas las pantallas. Item propio del sistema de diseño, con su prueba en varias pantallas |
+| CSU.UI.14 | 🟡 | **En prod (2026-11-30, lo vio Francisco):** «Mostrar» ofrece «Días con conteos fuera de corte · 414». Ese 414 son **cortes** (como en todas las opciones), pero se lee como 414 días, y noviembre no tiene más de 240 días-sucursal | Cruce 2 · Comprensión | La etiqueta nombra lo que cuenta su número: «En días con conteos fuera de corte», con una prueba de que ninguna opción nombra otra unidad (y su negativa). Arreglado en local; sale con el siguiente PR |
+| CSU.UI.15 | 🔴 | **En prod (2026-11-30, medido en noviembre completo):** el paso 3 dice «un abono que cubre este y otros depósitos» cuando el renglón del banco ≠ lo **aplicado a este corte**. Sale **588 veces y es cierto en 14**: los abonos que Bancos casó por lote o agrupados, todos de Zamora Centro. **En 476 el depósito se repartió entre varios cortes**: el banco es igual al total del depósito (`0000204`: banco $90,000.00 = `UA0501-0000401`, que dio $68,323.62 a este corte y $21,676.38 al `0000205`). **En 98 el banco difiere del depósito por centavos** (redondeo o comisión, casado con tolerancia) | Cruce 2 · Ley 0 | La frase sale de comparar contra el **total del depósito** y el tipo de pareo. Repartido → «el depósito es de $X; $Y fueron al corte Z». Con tolerancia → «el banco registró $X ($d de diferencia)». Sólo lote o grupo → «un abono que cubre este y otros depósitos». Con prueba por caso y su negativa. **Arreglado en CSU.34 (local, 2026-11-30): 588 → 14, las 14 ciertas** |
 
 **Lo que pasa (✓):** contraste AA sin fallas en claro y oscuro, en los 3 perfiles (lo más justo: pastillas ámbar
 4.52 y verde 4.57); cargando, falla con «Reintentar» que funciona y el aviso de septiembre; `/` lleva al buscador y
@@ -532,6 +639,152 @@ terciario = folios, caja-turno y cuentas. **Color:** neutro para «llegó» y «
 más del plazo («sin depósito» vencido, «sin conciliar»); rojo sólo lo que ya era rojo (faltante de arqueo, cobrado
 de más).
 
+## 12. CSU.32 — el diseño, antes de la plantilla (2026-11-29)
+
+Escrito antes de la primera línea de plantilla (`diseno` §0a). Medido en `pg-prod` (`system_identifier`
+7688376744939610156), sólo lectura, con la misma consulta de la API (`csu30-facturas-prod.js`), del 1 al 28-nov.
+CSU.26–31 están en prod desde el 2026-11-28 (`/api/health` sirve `fec20d4b0`, que contiene el merge `240662d68`).
+
+1. **Propósito.** Cerrar la Métrica 3: de una factura de contado, saber **en qué corte entró y si llegó su dinero**
+   con 1 búsqueda y 1 clic. Prueba de la frase: *«¿llegó el dinero de cada factura de contado?»* (una pregunta).
+2. **Quién entra.** El permiso es el de Cortes (`FINANCE_CORTES_VER`, ya repartido: no hay permiso nuevo). En 30
+   días la lista de cortes tuvo 484 llamadas en 26 días (finanzas, finanzas operativo, contabilidad, dirección,
+   encargado y auxiliar de tienda), y las facturas del turno de CSU.31 ya llevan 104 en 2 días (encargado de tienda,
+   finanzas operativo). Encargado y auxiliar ven sólo su sucursal (CSU.6).
+3. **El estado real (1–28 nov, la red).** 4,133 facturas de contado: «Cont No Fiscal» (`U-D-12`) 2,373 por
+   $3,147,685.42 con impuestos, «TK Contado» (`U-D-5`) 1,760 por $2,097,049.31; 144 notas de crédito por
+   −$41,970.65. Por el corte de su ticket: **2,057 en cortes cuyo dinero llegó**, 459 por saber, 251 en cortes a los
+   que les falta depositar, 493 sin conciliar, 841 sin depósito, 32 sin corte (12 de antes del corte POS, 20 de otro
+   periodo). Lo que decide el diseño:
+   - **Sólo 1,586 (38 %) están en un corte que se depositó a UNA cuenta**; 1,674 (41 %) en cortes repartidos en
+     varias y 841 (20 %) en cortes sin depósito. Kepler liga el depósito al corte, no a la factura: la columna dice
+     la cuenta cuando es una y «N cuentas» cuando son varias, **nunca atribuye** (§5). La «probable» de la maqueta
+     (dos facturas que suman casi el depósito a Caja General) **se retira**: es atribuir por monto.
+   - **159 folios se repiten entre los dos tipos** en la misma sucursal: la factura se nombra con su tipo
+     (`UD1201-0000376`), y el buscador encuentra las dos.
+   - 237 se facturaron otro día que el ticket; 15 tickets tienen dos facturas.
+   - Peso: la red 2,256 KB (219 KB comprimidos); una sucursal, hasta 1,504 facturas al mes (Morelia Madero).
+4. **Qué ve, en qué orden (nivel 0).** La frase del periodo (Q.1): *«De N facturas de contado, X están en cortes
+   cuyo dinero ya llegó (…); Y esperan…»*, cada número filtra · la tabla **Por tipo** (facturas, monto con
+   impuestos, notas, neto, en cortes que llegaron), cada renglón filtra la lista · la lista de facturas.
+5. **Qué no ve.**
+
+   | Pieza | Decisión | Por qué |
+   |---|---|---|
+   | La factura global `U-D-6` (maqueta) | fuera de la tabla; una nota dice que existe y por qué no entra | no sale de un ticket de caja (§5); qué cubre está por confirmar |
+   | «Probable: Caja General» (maqueta) | se retira | atribuir por monto (§5); 41 % de las facturas están en cortes repartidos |
+   | «Ticket sin forma de pago» en el renglón (maqueta) | se retira del renglón | `c97` no es la forma de pago (CSU.28): el rastro dice lo que el ticket trae, literal, y la venta sin forma de pago se dice del corte |
+   | Selector de tipo | no hay: el renglón de «Por tipo» filtra | un control menos (Hick) |
+
+6. **El mapa de desglose.**
+
+   | Cifra | Se abre en | Trae | Fuente |
+   |---|---|---|---|
+   | Cada número de la frase | «Mostrar» con esa clase | las facturas de esa clase; la lista llega al número | `FacturasContadoTipo.por_corte` |
+   | Renglón de «Por tipo» | la lista filtrada por ese tipo | sus facturas | `FacturasContadoTipo` |
+   | Una factura | el **rastro**, en un panel lateral | 1 factura y sus notas · 2 ticket · 3 corte y su venta del turno · 4 depósitos aplicados al corte · 5 dónde está cada uno (renglón del banco o `CI`→`CC`) | `FacturaContado` + `cortes[clave]` (la misma llegada de CSU.31) |
+   | El corte del rastro | Cortes / Sucursales con ese corte abierto | el detalle de CSU.31 | `?month&sucursal&corte` |
+   | Una factura en el detalle del corte (CSU.31) | su rastro, en esta pestaña | | `?…&factura=<tipo>-<folio>` |
+
+7. **Accesibilidad.** La factura se encuentra por folio con o sin ceros y con su tipo (`376`, `UD1201-376`,
+   `ud121-376`), por su ticket (`3-5114`), cliente, monto o folio del corte; `/` lleva al buscador. Cada renglón se
+   abre con Enter; el panel cierra con Esc. Los estados llevan palabra. Montos «con impuestos» (`kdm1.c16`, que
+   lleva IVA e IEPS). El **documento fuente** (PDF o XML de la factura): **NO** en este item, no se midió dónde vive.
+8. **Ligas.** Ida y vuelta con el detalle del corte (paso 6). El banco y Caja General se leen, no se ligan aquí.
+9. **¿Le toca a esta pantalla?** Sí (D1 = a): tercera pestaña de «Cortes y arqueos», con el permiso de Cortes.
+10. **La maqueta.** Pantallas 3 y 4 del lienzo, con los cambios del paso 5. Sucursal en un selector (quien ve una
+    sola sucursal no lo necesita) que **se pide al servidor**: así «Por tipo» es el de la API (`tipos`), no una
+    segunda suma en el navegador. «Todas» pide la red (222 KB comprimidos, menos que la lista de cortes); una
+    sucursal, hasta 36 KB (CSU.UI.12). ⚠️ Pedir una sucursal no le ahorra tiempo al servidor: arma los cortes de la
+    red igual (1.2–2.9 s en la base, deuda de CSU.29b).
+11. **Criterios.** CSU.UI.2 (cada número filtra y la lista llega a su número), CSU.UI.4 (en celular cada renglón
+    con rótulo), 44 px al dedo, contraste AA en claro y oscuro, Métrica 3 = 1 búsqueda + 1 clic, el Excel lleva lo
+    que se ve.
+12. **Lo que la interfaz NO resuelve.** En qué cuenta quedó una factura cuyo corte se repartió (Kepler no lo
+    guarda) · la factura global `U-D-6` · el PDF o XML · Santander 1604 sin pasar al banco (BFU) · el tiempo de la
+    API (CSU.29b: arma los cortes de la red aunque se pida una sucursal).
+
+**Jerarquía:** primario = la frase · secundario = «Por tipo» y la lista · terciario = folios, ticket, cuentas.
+
+## 13. CSU.26–31 verificado en prod (2026-11-30)
+
+**Cómo se midió:** Francisco revisó la pantalla en su navegador, y además inició sesión en una ventana aparte, con
+un perfil propio que se borra al terminar. Con esa sesión, una prueba recorrió la pantalla **sin escribir nada**:
+toda escritura se respondía con 403 antes de salir, y sólo hubo 7 envíos de telemetría, todos bloqueados.
+`/api/health` sirve `5893f056e`, que contiene el PR #652. Los guiones y las capturas tienen datos de prod: viven
+fuera del repo.
+
+| Qué se verificó | Resultado |
+|---|---|
+| La liga `?month=2026-11&sucursal=08` | Abre con «Viendo Morelia Abastos» en las 3 cargas. En la captura de Francisco no había sucursal elegida, pero fue un clic: un indicador la quita a propósito |
+| Las cifras de la captura de Francisco (818 cortes) | Llegó + devoluciones + por saber + sin conciliar = lo cobrado, al centavo ($29,566,598.82). Vendido − cobrado = pendiente. Las 8 sucursales suman los indicadores (818 cortes, 209 sin cuadrar) |
+| CSU.UI.2: cada número lleva a sus cortes | Los 3 indicadores y los 5 números de la frase dan su mismo número en la pista: 209 · $21,935,530.57 · $7,338,889.01 · 100 · 104 · 225 · 143 · 37 |
+| Las invariantes del servicio (noviembre, 819 cortes) | `csu29-respuesta-prod.js`: 0 cortes fuera de llegó + por saber + sin conciliar + puente = aplicado, y 0 fuera de aplicado + sin depósito = monto |
+| El detalle de `0000161` | Igual que en la prueba local (CSU.31): llegó $173,631.85 en 4 depósitos a STDR 1604; venta sin forma de pago $89,436.19; los 3 pasos; 7 facturas del turno |
+| El `GET …/facturas` real (CSU.30) | HTTP 200 con las mismas 7 facturas que la respuesta calculada de la prueba local; tarda 1.32 s |
+| CSU.UI.11, el tiempo (consulta de noviembre) | Carga 1: 5.87 s (5.59 s de espera), la cifra en pantalla a los 7.49 s. Carga 2: 1.88 s, en pantalla a los 2.35 s. Carga 3: 1.56 s, en pantalla a los 2.05 s. JSON de 3.8 MB → **no pasa: `[CSU.33]`** |
+| La consola | Sólo el beacon de Cloudflare Insights, que la política de contenido de la página bloquea; nada de esta pantalla |
+| 1 carga de 6 | No terminó en 2 minutos. A la misma hora, una consulta de medición a la base tampoco respondió, y no se reprodujo. Por qué: NO MEDIDO |
+
+**Métrica 1, con la consulta del servicio en prod (1–30 nov):** llegó **$21,935,530.57 de $29,566,598.82 (74.2 %)**.
+Por saber $6,478,080.65: Santander 1604 sigue sin estado de cuenta después del 10-nov (§8).
+
+**Lo que la revisión de Francisco encontró:** CSU.UI.14, la etiqueta de «Mostrar» que nombraba días y contaba
+cortes. Arreglado en local, con su prueba y su negativa.
+
+## 14. CSU.34 — el trazo, antes de la plantilla (2026-11-30)
+
+**La frase:** «¿por dónde pasó el dinero de este corte, y dónde está hoy?». Contesta UNA pregunta; la venta del turno y
+el arqueo son su desglose, no otras preguntas.
+
+1. **Qué ve primero.** La respuesta del corte (la frase de CSU.31, igual) y debajo **«Del corte al banco»**, una vía
+   vertical en el orden del dinero:
+   - **Corte:** fecha, caja-turno y monto;
+   - **Conteo:** quién contó, cuántos retiros y el cierre, el efectivo declarado y el MISMO veredicto que la columna
+     «Cajero» de la lista (`celdaCajero`);
+   - **por cada depósito:** su fila (fecha, folio, forma, cuenta de Kepler, lo aplicado) y debajo **a dónde llegó**:
+     el renglón del banco, la entrada de Caja General, o por qué todavía no se sabe (`llegadaDelCobro`, igual);
+   - **al pie:** llegó de lo aplicado y el saldo del corte.
+2. **Qué no ve.** El paso 3 deja de existir: su contenido ES la vía (repetirlo sería el mismo dato dos veces). Los
+   pasos 1 y 2 quedan abajo como desglose, sin cambios.
+3. **Accesibilidad.** «Corte» baja a la venta del turno, «Conteo» a lo que contó el cajero (`verConteos`, el mismo de
+   la lista), y el otro corte de un depósito repartido se abre con un clic. El estado lleva palabra e ícono, no sólo
+   color. En celular y en el panel lateral, la misma vía (ya es vertical). Sin cajas nuevas: la vía es una línea.
+4. **Ligas.** Un depósito repartido nombra **a qué otro corte** fue el resto, con su monto (`otrosCortesDelDeposito`,
+   sobre los cortes ya cargados). Si ese corte cae fuera del periodo, se dice. El renglón del banco dice **cuándo lo
+   ligó Bancos** (`ligado_en`): ésa es la respuesta a «¿en qué momento se une?».
+5. **¿Le toca a esta pantalla?** Sí: es la misma pregunta de Cortes, reordenada. La API suma sólo dos datos que ya
+   lee: el total del depósito (`total_deposito`, de `h.total`) y la fecha de la liga (`bank_recon_matches.created_at`).
+
+**La nota del renglón** (`notasDelDeposito`; arregla CSU.UI.15). Sale de comparar el banco contra el **total del
+depósito**, no contra lo aplicado a este corte:
+- **repartido** — el total pasa lo aplicado: «el depósito es de $90,000.00; $21,676.38 se aplicaron al corte
+  0000205»;
+- **varios** — el pareo es por lote o grupo: «un abono del banco que cubre este y otros depósitos»;
+- **centavos** — banco y depósito difieren hasta $1.00: «el banco registró $X, $0.10 menos que el depósito». El
+  peso es el tope medido en noviembre: tolerancia, cruzado y 2 partes llegan a $1.00 como máximo;
+- **distinto** — otra diferencia: se dicen los dos montos, sin explicarla;
+- **sin total** (no se midió): no se afirma nada.
+
+**Maqueta** (el caso de prueba, 8 Esquinas):
+```
+Del corte al banco
+● Corte      22/11/26 · caja 3-278                                       $68,323.62
+│
+● Conteo     (la cajera) · 4 retiros y el cierre · efectivo $60,962.50   [Cuadra]
+│
+● Depósito   23/11/26 · UA0501-0000401 · otro · SANTANDER 2169            $68,323.62
+│              el depósito es de $90,000.00; $21,676.38 se aplicaron al corte 0000205 ↗
+│   ✓ En el banco   STDR 2169 · 23/11/26 · $90,000.00 · «DEPOSITO EN EFECTIVO»
+│                   Bancos lo ligó el 25/11/26 a las 15:37
+Llegó, de lo aplicado al corte                                $68,323.62 de $68,323.62
+Saldo del corte                                                                  $0.00
+```
+
+**Jerarquía:** primario = la frase del corte · secundario = la vía · terciario = folios, conceptos y la hora de la
+liga. **Criterios:** 0 frases «cubre este y otros depósitos» donde el depósito sólo se repartió (los 476 de
+noviembre); el otro corte se abre en 1 clic; los 3 perfiles sin desborde; contraste AA; 44 px al dedo en lo nuevo.
+
 ## Bitácora
 
 - **2026-11-26** — Rastreo a mano de 623 facturas de contado de Morelia Abastos (10-sep → 26-nov) y cruce con el
@@ -562,3 +815,19 @@ de más).
   Cada uno se verificó en el código y se midió en prod: el que pesaba era el último día del libro de Bancos, que viene
   cortado en 7 de 16 cuentas (29 depósitos, $1,056,681.22, pasan de «sin conciliar» a «por saber»). Los demás son 0
   casos hoy y se corrigieron igual; las llaves sin sub-tipo, 0 colisiones, se declaran.
+- **2026-11-29** — CSU.26–31 en prod desde el 28-nov (`/api/health` sirve `fec20d4b0`, que contiene el merge
+  `240662d68` del PR #652). CSU.32 🧪: diseño escrito antes de la plantilla (§12) y la pestaña construida. Lo que la
+  medición cambió del diseño: sólo el 38 % de las facturas está en un corte depositado a una sola cuenta, así que
+  la pantalla nunca atribuye una cuenta a una factura (se retiró la «probable» de la maqueta); 159 folios se repiten
+  entre tipos, así que la factura se nombra con su tipo. Hallazgo heredado del sistema: los filtros bajo 44 px al
+  dedo (CSU.UI.13).
+- **2026-11-30** — Francisco revisó la pantalla en prod, y la prueba de sólo lectura la recorrió con su sesión
+  (§13). CSU.26–30 pasan a ✅: las cifras cierran al centavo y cada número lleva a sus cortes. El `GET …/facturas`
+  real devuelve lo mismo que se había calculado. CSU.31 queda 🚀 porque el tiempo no pasa: 1.6–1.9 s, y 5.9 s la
+  primera del día; de eso, 1.27 s son la respuesta de siempre y 0.59 s el anexo → `[CSU.33]`, que sigue después del
+  #656. De la revisión de Francisco sale CSU.UI.14: «Mostrar» decía «Días…» y contaba cortes.
+- **2026-11-30 (tarde)** — Francisco preguntó «¿en qué momento se une con el depósito en banco?» y pidió verlo «más
+  legible en un trazo». CSU.34 🧪: «Del corte al banco» arriba del detalle, con la hora en que Bancos ligó cada
+  depósito. Al responderle apareció CSU.UI.15: la nota «cubre este y otros depósitos» era falsa en 574 de 588 casos de
+  noviembre. Ahora compara contra el total del depósito y nombra el otro corte; queda en 14, las ciertas. Sale después
+  del #656, en su propio PR.

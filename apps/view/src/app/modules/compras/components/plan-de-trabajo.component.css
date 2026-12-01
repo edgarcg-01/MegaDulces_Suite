@@ -1,0 +1,76 @@
+/* `[PQ.3.11]` Compras › Proveedores › Acuerdos › Plan de trabajo — superficie Operations. Cero hex crudo: sólo tokens. */
+:host { display: block; }
+
+.pt-plan { display: flex; flex-direction: column; gap: var(--sp-4); min-height: 0; container-type: inline-size; }
+
+/* Jerarquía (§Q.5): primario = la respuesta y el proveedor; secundario = la situación del plan y el avance; terciario =
+   peso, clave y día de la reunión. */
+.pt-respuesta { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-medium); color: var(--fg-1); max-width: 80ch; }
+.pt-nota { margin: 0; font-size: var(--fs-xs); color: var(--fg-2); max-width: 90ch; }
+.pt-pie { margin-top: var(--sp-2); }
+
+.pt-barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.pt-buscar { flex: 1 1 16rem; min-width: 0; max-width: 28rem; }
+
+.pt-table th {
+  font-size: var(--fs-micro); font-weight: var(--fw-medium);
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-2);
+}
+.pt-table td { font-size: var(--fs-sm); vertical-align: top; }
+.pt-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Celda de varias líneas: UN solo hijo (en la tabla apilada del celular la celda es flex). */
+.pt-celda { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; align-items: flex-start; }
+.pt-celda-num { align-items: flex-end; }
+.pt-sub { display: block; font-size: var(--fs-xs); color: var(--fg-2); }
+.pt-sub.pt-inline { display: inline; }
+/* Lo vencido se dice en palabras; el color sólo acompaña. */
+.pt-mal { color: var(--bad-soft-fg); font-weight: var(--fw-medium); }
+.pt-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* El proveedor abre su plan: parece texto, se comporta como botón (teclado y lector). */
+.pt-link {
+  padding: 0; border: 0; background: none; text-align: left; cursor: pointer;
+  font: inherit; font-weight: var(--fw-medium); color: var(--fg-1); overflow-wrap: break-word;
+}
+.pt-link:hover { text-decoration: underline; }
+.pt-link:focus-visible, .pt-ir:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.pt-ir { color: var(--fg-1); text-decoration: underline; text-decoration-color: var(--action); text-underline-offset: 3px; }
+
+.pt-acc { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+
+.pt-error {
+  display: block; margin: 0; padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--bad-border); border-radius: var(--r-md);
+  background: var(--bad-soft-bg); color: var(--bad-soft-fg); font-size: var(--fs-xs); max-width: 90ch;
+}
+
+/* ── El plan de un proveedor (side-peek) ─────────────────────────────────── */
+.pt-peek { display: flex; flex-direction: column; gap: var(--sp-5); font-size: var(--fs-sm); }
+.pt-peek section { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }
+.pt-peek h3 {
+  margin: 0; font-size: var(--fs-micro); font-weight: var(--fw-medium);
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-2);
+}
+.pt-peek p { margin: 0; }
+.pt-peek-estado { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.pt-declarado { color: var(--fg-2); font-size: var(--fs-xs); max-width: 60ch; }
+.pt-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
+.pt-acuerdos li { display: flex; flex-direction: column; gap: 2px; }
+.pt-acuerdo-desc { color: var(--fg-1); }
+.pt-acuerdo-cab { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.pt-areas { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.pt-areas th { font-weight: var(--fw-medium); color: var(--fg-2); text-align: left; padding: 2px var(--sp-2) 2px 0; }
+.pt-areas th.pt-num { text-align: right; white-space: normal; }
+.pt-areas td { padding: 2px var(--sp-2) 2px 0; border-top: 1px solid var(--border-color); }
+
+/* Angosto: el buscador ocupa el renglón entero. */
+@container (max-width: 34rem) {
+  .pt-buscar { flex: 1 1 100%; max-width: none; }
+}
+
+/* Táctil: objetivos de 44 px (Fitts gana a la densidad cuando el puntero es el dedo). */
+@media (pointer: coarse) {
+  button[pButton], a[pButton], .pt-link, .pt-ir { min-height: var(--tap-min, 44px); }
+  a[pButton], .pt-ir { display: inline-flex; align-items: center; }
+  .pt-buscar { min-height: var(--tap-min, 44px); }
+}

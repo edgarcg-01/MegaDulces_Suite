@@ -1,5 +1,6 @@
 import {
   alcanceDelRenglon, partirCaptura, escaleraDeCaptura, unidadesDeCaptura, propuestaDelRenglon, unidadDeCaptura, fallaDeOrigen,
+  excedeOrigen, enPresentacion,
   type RenglonCaptura,
 } from './autoabasto-captura.contract';
 import { DIAS_POR_MES } from './cantidad-pedido.contract';
@@ -224,5 +225,42 @@ describe('[AB.PM.3] R8 (b): la propuesta es la regla de media caja sobre lo que 
 
   it('⛔ sin escalera no se propone: no hay unidad en qué decirlo', () => {
     expect(propuestaDelRenglon({ venta30Base: 300, existenciaBase: 0, vieneBase: 0, almacenCode: '07', escalera: null })).toBeNull();
+  });
+});
+
+describe('[AB.PM.6] excedeOrigen y enPresentacion: lo que hay allá, en la unidad en que se pide', () => {
+  // Controles reales de la prueba del 2026-11-29 (Morelia Madero → Morelia Abastos, pg-prod sólo lectura).
+  const matriz08 = { tipo: 'sucursal' as const, code: '08' };
+
+  it('70137: 30 CJA de 72 = 2,160 PZA contra 845 → pide 1,315 PZA de más', () => {
+    expect(excedeOrigen({ destino: matriz08, cantidad_base: 2160, existencia_origen: 845 })).toBe(1315);
+  });
+
+  it('70056: 30 CJA de 16 = 480 PAQ contra 1,945 → cabe (null)', () => {
+    expect(excedeOrigen({ destino: matriz08, cantidad_base: 480, existencia_origen: 1945 })).toBeNull();
+  });
+
+  it('⛔ justo lo que hay NO es «de más» (el borde es >, no ≥)', () => {
+    expect(excedeOrigen({ destino: matriz08, cantidad_base: 845, existencia_origen: 845 })).toBeNull();
+  });
+
+  it('⛔ sin existencia medida del origen no se afirma nada (null, nunca «cabe» ni «falta todo»)', () => {
+    expect(excedeOrigen({ destino: matriz08, cantidad_base: 2160, existencia_origen: null })).toBeNull();
+  });
+
+  it('a Compras no hay «allá» todavía (R7)', () => {
+    expect(excedeOrigen({ destino: { tipo: 'compras' }, cantidad_base: 2160, existencia_origen: 0 })).toBeNull();
+  });
+
+  it('existencia negativa en el origen (Kepler la deja pasar): todo lo pedido es de más', () => {
+    expect(excedeOrigen({ destino: matriz08, cantidad_base: 100, existencia_origen: -20 })).toBe(120);
+  });
+
+  it('enPresentacion: 845 PZA en una caja de 72 son 11.7 CJA; sin dato o sin factor, null', () => {
+    expect(enPresentacion(845, 72)).toBeCloseTo(11.736, 3);
+    expect(enPresentacion(1945, 1)).toBe(1945);
+    expect(enPresentacion(null, 72)).toBeNull();
+    expect(enPresentacion(845, 0)).toBeNull();
+    expect(enPresentacion(845, null)).toBeNull();
   });
 });

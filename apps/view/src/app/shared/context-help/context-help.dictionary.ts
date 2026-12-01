@@ -3141,6 +3141,38 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  // `[PGP.214]` Contratos de cargos del banco (anexo CR): qué es una propuesta, qué pide confirmarla y qué pasa después.
+  'contratos-de-cargo': {
+    title: 'Contratos de cargos del banco — qué se confirma y qué pasa después',
+    intro:
+      'Hay cargos que el banco cobra solo, sin que nadie los programe: la renta de una arrendadora, el capital y los intereses de un crédito, un seguro, las comisiones fijas de una cuenta. Cada uno tiene que estar sustentado por un contrato. El sistema los propone con lo que ve en el banco; Tesorería los confirma, y desde ahí su cargo de cada mes entra solo al Calendario de pagos, antes de que el banco lo cobre.',
+    groups: [
+      {
+        heading: 'Los estados',
+        entries: [
+          { term: 'Por confirmar (propuesta)', def: 'El sistema vio la misma cuenta, el mismo concepto y el mismo importe en tres meses o más, y armó el contrato con eso. El acreedor que trae es el concepto del banco: hay que escribir quién cobra de verdad. Una propuesta no entra al Calendario.' },
+          { term: 'Vigente', def: 'Tesorería lo confirmó. Su cargo de este mes y el del siguiente quedan programados en el Calendario como cargo automático, ya autorizados: la firma es la del contrato, no se vuelve a firmar cada mes. Cuando el banco lo cobra, el pago se cierra solo.' },
+          { term: 'Terminado', def: 'El contrato ya no cobra (se pagó el crédito, venció el arrendamiento). Lo programado después de su último día sale del Calendario; lo de antes se queda, porque el banco llega a cobrar hasta 9 días tarde.' },
+          { term: 'Rechazado', def: 'La propuesta no era un contrato. No se vuelve a proponer, y sus cargos siguen apareciendo como «sin contrato».' },
+        ],
+      },
+      {
+        heading: 'Lo que pide confirmar',
+        entries: [
+          { term: 'Qué es', def: 'Arrendamiento, crédito, seguro, FONACOT, cuota de comisión, servicio o nómina. El concepto del banco no lo dice (la domiciliación de una arrendadora y la de un seguro se ven iguales), por eso una propuesta puede llegar «por clasificar».' },
+          { term: 'El PDF del contrato', def: 'Obligatorio para arrendamiento, crédito, seguro y FONACOT. Una cuota de comisión no tiene contrato aparte: es el de la cuenta.' },
+          { term: 'Importe fijo, por tabla o estimado', def: 'Fijo: el mismo importe cada vez (con cuántos cargos al mes). Por tabla: la tabla de amortización del contrato, una fila por pago. Estimado: lo último que cobró el banco; en un crédito, el interés se calcula con el saldo, la tasa y los días, y se recalcula un día antes del cargo.' },
+        ],
+      },
+      {
+        heading: 'Sin contrato',
+        entries: [
+          { term: 'Cargo sin contrato', def: 'Un cargo que el banco cobró solo y que ningún contrato vigente sustenta: no tiene contrato, su propuesta no se ha confirmado, se rechazó, cobró un importe distinto o cayó fuera de la vigencia. Es un hallazgo para Tesorería, no un gasto que se da por bueno.' },
+          { term: 'Lo que NO es un cargo automático', def: 'Los pagos referenciados que hace la empresa (impuestos, luz, teléfono, FONACOT por CIE) y las compras con tarjeta de débito. Esos no llevan contrato aquí.' },
+        ],
+      },
+    ],
+  },
   'anticipos-proveedor': {
     title: 'Anticipos a proveedor — qué hacer con cada uno',
     intro:
@@ -3355,6 +3387,31 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'Sin depósito', def: 'Kepler todavía no le aplicó ningún depósito al corte. Dice cuántos días tiene; pasado el plazo de cobro se marca en ámbar.' },
           { term: 'Venta sin forma de pago', def: 'El corte pasa lo que la caja registró cobrado, y es igual a los tickets del turno menos sus devoluciones: hubo tickets que se cerraron sin decir cómo se pagaron. Antes se veía como «Corte distinto». Cuenta dentro de «Sin cuadrar».' },
           { term: 'Mostrar', def: 'Lo que ve la lista. Cada opción lleva su número, el mismo que la cifra de arriba que la abre: tocar una cifra o un número de la frase es lo mismo que elegirlo aquí.' },
+        ],
+      },
+    ],
+  },
+  // [CSU.32] Anexo FB: la pestaña «Facturas de contado» y el rastro de una factura.
+  'facturas-contado': {
+    title: 'Facturas de contado',
+    intro: 'Cada factura de contado sale de un ticket de caja, y el dinero de ese ticket lo trae el corte de su turno. Aquí se ven las facturas por tipo, con sus notas de crédito, y si el dinero de su corte llegó al banco o a Caja General. Tocar una factura abre su rastro: factura → ticket → corte → depósitos → banco.',
+    groups: [
+      {
+        heading: 'Qué entra',
+        entries: [
+          { term: 'TK Contado y Cont No Fiscal', def: 'Las facturas de Kepler U-D-5 («Factura TK Contado») y U-D-12 («Factura Cont No Fiscal»): las que salen de un ticket de caja. La factura global (U-D-6), las de Telemarketing (U-D-8) y las de crédito no salen de un ticket y no entran aquí.' },
+          { term: 'Monto con impuestos', def: 'El importe de la factura en Kepler, con IVA e IEPS: lo que pagó el cliente.' },
+          { term: 'Nota de crédito', def: 'La nota de crédito de Kepler ligada a la factura (U-A-21 fiscal, U-A-25 no fiscal), con su motivo. El neto es la factura menos sus notas. El corte ya la descuenta como devolución del turno.' },
+          { term: 'Las facturas no suman a la venta', def: 'Una factura de contado es un ticket que ya está en la venta de su turno: sumarla aparte contaría dos veces el mismo dinero.' },
+        ],
+      },
+      {
+        heading: '¿Llegó su dinero?',
+        entries: [
+          { term: 'El estado es el de su corte', def: 'Kepler liga el depósito al corte, no al ticket ni a la factura. Por eso cada factura dice lo que pasó con el dinero de su corte: llegó, por saber, falta depositar, sin conciliar o sin depósito (mismas palabras que en Cortes / Sucursales).' },
+          { term: 'A dónde', def: 'La cuenta a la que Kepler aplicó los depósitos del corte. Si el corte se depositó en varias cuentas, dice cuántas: no se puede saber en cuál quedó una factura, y la pantalla no lo adivina.' },
+          { term: 'Sin corte', def: 'La factura no tiene corte en este periodo: su ticket es de otro mes (su corte se ve en ese mes), de antes del 1-oct-2026 (no existía el corte de caja en Kepler), no hay corte de su turno, o dos cortes casan con su turno.' },
+          { term: 'Rastro', def: 'Los cinco pasos de una factura hasta el banco: la factura y sus notas, el ticket de donde salió, el corte de su turno, los depósitos que Kepler aplicó a ese corte y dónde está cada uno (el renglón del estado de cuenta o la entrada de Caja General).' },
         ],
       },
     ],

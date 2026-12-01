@@ -85,6 +85,62 @@ describe('[GP.11.5] Ubicaciones › Carretas', () => {
     expect(api.bulk).not.toHaveBeenCalled();
   });
 
+  /**
+   * `[GP.RF.19]` El primer número lo sabe el catálogo, y el botón apagado dice por qué.
+   *
+   * El caso: la pantalla abría con «Del número 1 al ___» y «Dar de alta» apagado, sin una palabra.
+   * El 1 nunca era el número a dar de alta (medido el 2026-11-30: la única sucursal con carretas,
+   * la 05, ya tiene C01–C03), así que todo alta arrancaba corrigiendo un dato que el sistema ya tenía.
+   */
+  it('⭐ el primer número sale del catálogo: con C01–C03 arranca en 4, no en 1', async () => {
+    const { fix, pausa } = montar([R([C('C01'), C('C02'), C('C03')])], { gestiona: true });
+    await pausa();
+    expect(fix.componentInstance.siguienteLibre()).toBe(4);
+    expect(fix.componentInstance.desdeNum()).toBe(4);
+    // NEGATIVA: sin carretas, el siguiente libre es el 1.
+    TestBed.resetTestingModule();
+    const vacio = montar([R([])], { gestiona: true });
+    await vacio.pausa();
+    expect(vacio.fix.componentInstance.desdeNum()).toBe(1);
+  });
+
+  it('⭐ lo tecleado gana sobre lo derivado, y tras el alta vuelve a derivarse', async () => {
+    const { fix, api, pausa } = montar([R([C('C01')]), R([C('C01'), C('C02'), C('C03')])], { gestiona: true });
+    await pausa();
+    expect(fix.componentInstance.desdeNum()).toBe(2);
+    fix.componentInstance.desde.set(7);
+    fix.componentInstance.hasta.set(9);
+    expect(fix.componentInstance.desdeNum()).toBe(7);
+    await fix.componentInstance.darDeAlta();
+    await pausa();
+    expect(api.bulk).toHaveBeenCalledWith({ warehouse_id: 'w-ph', tipo: 'carreta', desde: 7, hasta: 9 });
+    // Lo tecleado se soltó: vuelve a mandar el catálogo (ahora C01–C03 → 4).
+    expect(fix.componentInstance.desde()).toBeNull();
+    expect(fix.componentInstance.hasta()).toBeNull();
+    expect(fix.componentInstance.desdeNum()).toBe(4);
+  });
+
+  it('⭐ el botón apagado dice POR QUÉ, antes de tocarlo', async () => {
+    const { fix, pausa, texto } = montar([R([C('C01')])], { gestiona: true });
+    await pausa();
+    // Al entrar falta el número final: se lee, no se adivina.
+    expect(fix.componentInstance.motivoRango()).toBe('Falta el número final.');
+    expect(texto()).toContain('Falta el número final.');
+    fix.componentInstance.hasta.set(100);
+    fix.detectChanges();
+    expect(texto()).toContain('Los números van del 1 al 99.');
+    fix.componentInstance.desde.set(9);
+    fix.componentInstance.hasta.set(4);
+    fix.detectChanges();
+    expect(texto()).toContain('El primero (9) va antes que el último (4).');
+    // NEGATIVA: con un rango bueno no queda ningún motivo en pantalla.
+    fix.componentInstance.hasta.set(12);
+    fix.detectChanges();
+    expect(fix.componentInstance.motivoRango()).toBeNull();
+    expect(texto()).not.toContain('El primero');
+    expect(fix.componentInstance.rangoValido()).toBe(true);
+  });
+
   it('⭐ liberar a mano: sólo el coordinador, con confirmación', async () => {
     const sin = montar([R([OCUPADA])]);
     await sin.pausa();

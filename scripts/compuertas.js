@@ -266,6 +266,15 @@ const COMPUERTAS = [
    */
   { nombre: 'cantidad con unidad', script: 'check-cantidad-con-unidad.js', que: 'toda cantidad NUEVA de mercancía dice su unidad (cajas, piezas, paquetes, kg)', push: true, ms: 600 },
   { nombre: 'monto con base', script: 'check-monto-con-base.js', que: 'todo monto NUEVO dice si lleva IVA o no (con IVA / sin IVA / con impuestos / a precio)', push: true, ms: 840 },
+  /**
+   * `[PGP.230]` Si un CFDI sirve lo decide la norma fiscal (`normaFiscalDelCfdi`, anexo NF de PGP), no una comparación
+   * a mano. Nace del 2026-11-30: el ajuste de abono filtraba con `estatus_sat <> 'Cancelado'`, que el CHECK de la columna
+   * hace imposible (sólo minúsculas): el filtro no excluía nada. Rojo SIEMPRE ante un valor imposible (libs, apps y
+   * migraciones); sellada por archivo para las comparaciones de estatus/uso/régimen a mano en el servidor (40 en 14
+   * archivos al nacer). Medido: 937–1,227 ms (tres corridas, recorre las migraciones). `:self` con 18 casos más el
+   * archivo de antes del arreglo; 8 en rojo a propósito.
+   */
+  { nombre: 'norma fiscal', script: 'check-norma-fiscal.js', que: 'ningún estatus de CFDI imposible y ninguna regla NUEVA de la norma fiscal escrita a mano (normaFiscalDelCfdi)', push: true, ms: 1100 },
   { nombre: 'cifra recorrible', script: 'check-cifra-recorrible.js', que: 'ninguna lista NUEVA se topa en silencio: o manda limit, o declara que se topó (ESTANDAR §1.2)', push: true, ms: 900 },
   { nombre: 'búsqueda', script: 'check-busqueda.js', que: 'ningún buscador con .toLowerCase().includes() (DESIGN D.8)', push: true, ms: 198 },
   // `[DS.1]` / `[DS.3]` Las dos de la auditoría del design system (2026-10-02/03). ⚠️ Nacieron

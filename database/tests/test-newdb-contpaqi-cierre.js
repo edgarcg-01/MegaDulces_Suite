@@ -296,16 +296,24 @@ const money = (v) => (v === null ? 'null' : Number(v).toLocaleString('es-MX', { 
       } else {
         t('el índice de fiscal.cfdis es válido (no quedó INVALID por un CONCURRENTLY cortado)',
           ix.rows[0].valido === true);
+        /*
+         * `[PGP.228]` La consulta es la que la vista corre HOY: el testigo de ventas se quedó con la factura de venta
+         * (tipo I, del 612, no cancelada; el filtro sale de la migración para que esta copia no se separe de la vista).
+         * Esas tres columnas no están en el INCLUDE del índice cubriente, así que el plan ya no es Index Only Scan: lee
+         * el heap. Medido en prod el 2026-11-30, la vista entera 662–924 ms → 972–1,096 ms; la pantalla lee la vista
+         * materializada (refresco cada 15 min). Recuperar el Index Only Scan = un índice con esas columnas en INCLUDE
+         * (CREATE INDEX CONCURRENTLY fuera de horario): deuda con nombre en el anexo NF §11. Lo que sigue exigiéndose:
+         * que use UN índice y no recorra la tabla.
+         */
+        const { TESTIGO_VENTAS } = require(path.join(__dirname, '..', 'migrations-newdb', '20261130105129_pgp228_emitidas_fuera_de_la_venta.js'));
         const plan = await knex.raw(`
           EXPLAIN (ANALYZE, COSTS OFF)
           SELECT tenant_id, to_char(fecha,'YYYY-MM'),
-                 sum(total) FILTER (WHERE rol='recibidas'), sum(total) FILTER (WHERE rol='emitidas')
+                 sum(total) FILTER (WHERE rol='recibidas'), sum(total) FILTER (WHERE rol='emitidas'${TESTIGO_VENTAS})
             FROM fiscal.cfdis WHERE fecha >= TIMESTAMPTZ '2025-01-01 00:00:00+00' GROUP BY 1,2`);
         const txt = plan.rows.map((r) => r['QUERY PLAN']).join(' ');
-        t('⭐ el plan del testigo de CFDI USA el índice, no lo ignora (existir no es servir)',
-          /ix_fiscal_cfdis_mes_rol/.test(txt), txt.slice(0, 140));
-        t('…y lo usa como Index Only Scan: no baja al heap de 460 MB',
-          /Index Only Scan/.test(txt));
+        t('⭐ el plan del testigo de CFDI usa un índice de fecha, no recorre la tabla (existir no es servir)',
+          /ix_fiscal_cfdis_(mes_rol|fecha)/.test(txt) && !/Seq Scan/.test(txt), txt.slice(0, 140));
       }
     }
     if (!existe) {

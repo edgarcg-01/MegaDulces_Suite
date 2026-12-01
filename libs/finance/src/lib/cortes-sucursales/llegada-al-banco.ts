@@ -75,7 +75,8 @@ rk AS MATERIALIZED (
   -- UNA pasada por la conciliación, filtrada por la lista de folios. Medido en prod (2026-11-26): con el
   -- casado por (sucursal, tipo, folio) IN (SELECT … FROM h) el planner estimaba 1 depósito y recorría la
   -- tabla entera (26 MB, sin índice por documento) UNA VEZ POR DEPÓSITO: 1,298 depósitos pasaban de 90 s.
-  SELECT r.kepler_sucursal AS sucursal, r.kepler_doc_tipo AS tipo, r.kepler_doc_folio AS folio, r.bank_movement_id, r.matched_by
+  SELECT r.kepler_sucursal AS sucursal, r.kepler_doc_tipo AS tipo, r.kepler_doc_folio AS folio, r.bank_movement_id, r.matched_by,
+         r.created_at
     FROM finance.bank_recon_matches r
    WHERE r.tenant_id = ?::uuid AND r.kepler_doc_folio = ANY(?::text[]) AND r.kepler_doc_tipo LIKE 'U-A-%'
 ),
@@ -83,7 +84,9 @@ rm AS MATERIALIZED (
   SELECT rk.sucursal, rk.tipo, rk.folio,
          jsonb_agg(jsonb_build_object(
            'cuenta', a.alias, 'fecha', to_char(m.movement_date, 'YYYY-MM-DD'), 'monto', m.amount_in,
-           'concepto', nullif(btrim(m.concept), ''), 'pareo', rk.matched_by) ORDER BY m.movement_date, m.amount_in) AS renglones
+           'concepto', nullif(btrim(m.concept), ''), 'pareo', rk.matched_by,
+           -- [CSU.34] Cuándo lo casó Bancos (timestamptz → hora de México): el momento en que el corte se une con el banco.
+           'ligado_en', to_char(rk.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD"T"HH24:MI')) ORDER BY m.movement_date, m.amount_in) AS renglones
     FROM rk
     JOIN h ON h.sucursal = rk.sucursal AND h.tipo = rk.tipo AND h.folio = rk.folio
     JOIN finance.bank_movements m ON m.id = rk.bank_movement_id AND m.deleted_at IS NULL
@@ -142,7 +145,7 @@ export interface EvidenciaCruda {
   fecha: string | null;
   total: number | string | null;
   cuenta: string | null;
-  renglones: Array<{ cuenta: string; fecha: string; monto: number | string; concepto: string | null; pareo: string }>;
+  renglones: Array<{ cuenta: string; fecha: string; monto: number | string; concepto: string | null; pareo: string; ligado_en?: string | null }>;
   asientos: Array<{ entrada: string; fecha: string; monto: number | string; estado: string; corte: string | null; corte_estado: string | null }>;
   cuenta_bancos: string | null;
   libro_hasta: string | null;
@@ -159,13 +162,15 @@ const num = (x: number | string | null | undefined): number => Math.round(Number
 export function clasificarLlegada(medio: CorteMedioCobro | null, ev: EvidenciaCruda | null): LlegadaDeposito {
   const renglones: RenglonDelBanco[] = (ev?.renglones ?? []).map((r) => ({
     cuenta: r.cuenta, fecha: r.fecha, monto: num(r.monto), concepto: r.concepto ?? null, pareo: r.pareo,
-    debil: PASES_DEBILES.has(r.pareo),
+    debil: PASES_DEBILES.has(r.pareo), ligado_en: r.ligado_en ?? null,
   }));
   const caja_general: AsientoDeCajaGeneral[] = (ev?.asientos ?? []).map((a) => ({
     entrada: a.entrada, fecha: a.fecha, monto: num(a.monto), estado: a.estado, corte: a.corte ?? null, corte_estado: a.corte_estado ?? null,
   }));
   const base = {
     cuenta: ev?.cuenta ?? null, renglones, caja_general, cuenta_bancos: ev?.cuenta_bancos ?? null, libro_hasta: ev?.libro_hasta ?? null,
+    // [CSU.34] El total del depósito (no lo aplicado a un corte): sin evidencia, no se midió.
+    total_deposito: ev?.total == null ? null : num(ev.total),
   };
   if (!ev) return { estado: 'sin_cuenta', ...base };
   if (medio === 'puente') return { estado: 'puente', ...base };

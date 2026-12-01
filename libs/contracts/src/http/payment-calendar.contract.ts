@@ -116,7 +116,26 @@ export interface PaymentCalendarPrepararEnTransferencias {
 /** `[PGP.190]` Lo que regresa partir: el pago original (es la 1ª parte) y cada parte con su importe y su origen. */
 export interface PaymentCalendarPartido {
   original: string;
-  partes: { id: string; parte: number; de: number; amount_assigned: number; bank_account_id: string | null }[];
+  /** `[PGP.234]` `payment_method`: cómo sale cada parte (transferencia o cheque). Ausente en respuestas de antes. */
+  partes: { id: string; parte: number; de: number; amount_assigned: number; bank_account_id: string | null; payment_method?: string }[];
+}
+
+/**
+ * `[PGP.234]` `POST allocations/:id/preparar-en-partes`: el pago sale en varias partes, cada una con su método. La
+ * cuenta destino (de las transferencias) es una; un cheque lleva su número y a nombre de quién va.
+ */
+export interface PrepararEnPartesBody {
+  supplier_payment_account_id?: string | null;
+  destination_account_text?: string | null;
+  partes: {
+    payment_method: 'transferencia' | 'cheque';
+    amount: number;
+    bank_account_id: string;
+    /** El número del cheque (sólo cheque). */
+    reference_text?: string | null;
+    /** A nombre de quién va el cheque (sólo cheque; de 2 a 60 letras). */
+    payee_name_text?: string | null;
+  }[];
 }
 
 /** `[PGP.190]` «Transferencia k de n» de un pago partido; `grupo` es el id del pago original. */
@@ -411,6 +430,8 @@ export interface PaymentCalendarAllocation {
   debe_menos?: DebeMenosDelPago | null;
   /** `[PGP.190]` Parte de un pago partido en transferencias («transferencia 1 de 2»). Null = pago sin partir; ausente = API anterior. */
   transferencia?: PaymentCalendarTransferenciaDe | null;
+  /** `[PGP.234]` A nombre de quién va el cheque (sólo cheque). Null = el nombre de la factura; ausente = API anterior. */
+  payee_name_text?: string | null;
   /** `[PGP.107]` La evidencia guardada al marcar Pagado (null = sin marcar, efectivo, o anterior a PGP.107). */
   paid_bank_movement_id?: string | null;
   paid_proof_id?: string | null;

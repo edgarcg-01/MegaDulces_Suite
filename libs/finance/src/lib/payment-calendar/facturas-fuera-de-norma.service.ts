@@ -19,7 +19,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * anexo NF §3 cuidado 3): S01 o régimen ≠ 612 desde `desde`, más las que ya tienen decisión o están en un pago.
  * Parámetros: `[tenant, desde, uuids en minúsculas]`.
  *
- * ⛔ **N5 (PPD del ejercicio anterior, `[PGP.234]`) NO agrega una rama acá, a propósito**, y sí tiene salida: la
+ * ⛔ **N5 (PPD del ejercicio anterior, `[PGP.235]`) NO agrega una rama acá, a propósito**, y sí tiene salida: la
  * PPD vieja que de verdad se va a usar está en un pago pendiente del Calendario, y esa entra por `uuids`. Traerlas
  * todas inflaría la bandeja **19×** sin que ninguna pida nada: medido en prod el 2026-12-01, las PPD recibidas de
  * 2025 con 612 y sin S01 son **8,024** ($596.8 M, casi todas ya pagadas) contra las **437** que la bandeja trae hoy.

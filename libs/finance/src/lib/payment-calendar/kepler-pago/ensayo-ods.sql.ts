@@ -87,6 +87,7 @@ export async function leerEnsayoPagoKepler(
     SELECT a.id::text AS id, a.status, a.payment_method, a.bank_account_id::text AS bank_account_id, a.kepler_payment_folio,
            a.paid_bank_movement_id::text AS paid_bank_movement_id,
            a.destination_account_text, a.amount_assigned::float8 AS importe, coalesce(a.folio, left(a.id::text, 8)) AS referencia, a.reference_text,
+           to_jsonb(a) ->> 'payee_name_text' AS a_nombre_de,
            to_char(a.paid_bank_date, 'YYYY-MM-DD') AS paid_bank_date, a.paid_proof_id::text AS paid_proof_id,
            (SELECT to_char(coalesce(p.ocr_fecha, p.pago_date), 'YYYY-MM-DD') FROM finance.supplier_payment_proofs p WHERE p.id = a.paid_proof_id) AS paid_proof_date, to_char(a.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS alta,
            l.status AS lot_status, to_char(l.lot_date, 'YYYY-MM-DD') AS dia,
@@ -212,6 +213,7 @@ export async function leerEnsayoPagoKepler(
   const armado = armarPagosKepler({
     sucursal: servidor, fecha: a.paid_bank_date ?? a.paid_proof_date ?? a.dia, hora: '00:00', referencia, importe: Number(a.importe),
     cuentaTesoreria: cuentaSuite || capturas[0]?.cuenta || '', destino: a.destination_account_text ?? null, proveedor, facturas, cheque,
+    observaciones: a.a_nombre_de ?? null,
   });
   if (!armado.ok) motivos.push(...armado.motivos.filter((m) => !motivos.includes(m)));
   const planes = armado.ok ? armado.planes : [];
@@ -224,7 +226,7 @@ export async function leerEnsayoPagoKepler(
     alListo({
       sucursal: servidor, fecha: a.paid_bank_date ?? a.paid_proof_date ?? a.dia, hora: '00:00', referencia, acreedor, cheque,
       importe: Number(a.importe), origen: { bank: String(a.bank ?? ''), account_label: String(a.account_label ?? '') },
-      destino: a.destination_account_text ?? null,
+      destino: a.destination_account_text ?? null, observaciones: a.a_nombre_de ?? null,
       facturas: facturas.map((f) => ({ tipo: f.tipo, subtipo: f.subtipo, folio: f.folio, aplicado: f.aplicado })),
     });
   }

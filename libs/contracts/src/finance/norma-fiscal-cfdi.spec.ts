@@ -1,5 +1,6 @@
 import {
-  detieneElPago, diaDelCfdi, motivoQueDetiene, normaDelPago, normaFiscalDelCfdi, puedeRegistrar, textoDelFreno,
+  DONDE_SE_DECIDE_EL_REGISTRO, detieneElPago, detieneElRegistro, diaDelCfdi, frenoDelRegistro, motivoQueDetiene, normaDelPago, normaFiscalDelCfdi,
+  puedeRegistrar, textoDelFreno, textoDelFrenoDelRegistro,
   type CfdiParaNorma, type EntradaNorma,
 } from './norma-fiscal-cfdi.contract';
 import type { CfdiRecibido } from './cfdi-factura.contract';
@@ -84,7 +85,7 @@ describe('[PGP.223] la norma fiscal del CFDI', () => {
     });
   });
 
-  // `[PGP.234]` N5 — la ventana ANUAL de la PPD (Edgar, 2026-12-01). El CFDI base es PPD del 28-oct-2026.
+  // `[PGP.235]` N5 — la ventana ANUAL de la PPD (Edgar, 2026-12-01). El CFDI base es PPD del 28-oct-2026.
   describe('N5 · PPD del ejercicio anterior', () => {
     it('⭐ pagarla después del 31 de marzo del año siguiente pide la firma de Administración o Contabilidad', () => {
       const n = normaFiscalDelCfdi(e(cfdi(), { fecha_operacion: '2027-04-01', hoy: '2027-04-01' }));
@@ -328,5 +329,60 @@ describe('[PGP.225] el freno en Pagos', () => {
     if (!motivo) throw new Error('la PUE de mes anterior debía detener');
     const t = textoDelFreno([{ uuid: 'a1b2c3d4-0000', total: 11600, motivo }], 'programar');
     expect(t).toBe('No se puede programar este pago — la factura de $11,600.00 (CFDI A1B2C3D4): PUE del 28-oct: su mes cerró el 31-oct y el pago sale el 2-nov. No se paga: pide al proveedor que la sustituya por PPD');
+  });
+});
+
+describe('[PGP.226] el freno al registrar un gasto (o una compra)', () => {
+  const HOY = '2026-11-29';
+  const f = (c: CfdiParaNorma, a?: Parameters<typeof frenoDelRegistro>[3]) => frenoDelRegistro(c, 'gasto', HOY, a);
+
+  it('⭐ una recibida en regla se registra (control), igual que una S01 del banco y el régimen del IMSS', () => {
+    expect(f(cfdi())).toBeNull();
+    expect(f(cfdi({ receptor_uso_cfdi: 'S01', emisor_rfc: 'BBA830831LJ2' }))).toBeNull();
+    expect(f(cfdi({ receptor_regimen: '606', emisor_rfc: 'IMS421231I45' }))).toBeNull();
+    expect(frenoDelRegistro(cfdi(), 'compra', HOY)).toBeNull();
+  });
+
+  it('⛔ S01 sin decisión detiene el registro, y el texto dice dónde se decide (quien registra no decide)', () => {
+    const m = f(cfdi({ receptor_uso_cfdi: 'S01' }));
+    expect(m?.regla).toBe('sin_efectos_fiscales');
+    expect(m?.veredicto).toBe('requiere_autorizacion');
+    expect(textoDelFrenoDelRegistro(m!)).toBe(`Uso S01 (sin efectos fiscales): necesita la autorización de Administración o Contabilidad (${DONDE_SE_DECIDE_EL_REGISTRO})`);
+    expect(DONDE_SE_DECIDE_EL_REGISTRO).toBe('se decide en Finanzas › Facturas fuera de norma');
+  });
+
+  it('⛔ régimen distinto de 612 sin decisión detiene el registro', () => {
+    const m = f(cfdi({ receptor_regimen: '601' }));
+    expect(m?.regla).toBe('regimen');
+    expect(m?.veredicto).toBe('requiere_autorizacion');
+  });
+
+  it('la decisión manda: «se usa» registra; «no se usa» detiene sin mandar a decidir otra vez', () => {
+    const s01 = cfdi({ receptor_uso_cfdi: 'S01' });
+    expect(f(s01, [{ regla: 'sin_efectos_fiscales', decision: 'se_usa', por: 'conta1' }])).toBeNull();
+    const no = f(s01, [{ regla: 'sin_efectos_fiscales', decision: 'no_se_usa', por: 'conta1' }]);
+    expect(no?.veredicto).toBe('solo_informativa');
+    expect(textoDelFrenoDelRegistro(no!)).toBe('Uso S01 (sin efectos fiscales): conta1 decidió que no se usa');
+    // Decidir una regla no cubre la otra.
+    expect(f(cfdi({ receptor_uso_cfdi: 'S01', receptor_regimen: '601' }), [{ regla: 'sin_efectos_fiscales', decision: 'se_usa' }])?.regla).toBe('regimen');
+  });
+
+  it('⛔ cancelada y emitida no se registran nunca', () => {
+    expect(f(cfdi({ estatus_sat: 'cancelado' }))?.regla).toBe('cancelada');
+    expect(f(cfdi({ rol: 'emitidas', emisor_regimen: '612' }))?.regla).toBe('rol');
+  });
+
+  it('lo que es sólo del pago NO detiene el registro: PUE de mes anterior, sin verificar, y el régimen que la factura no trae', () => {
+    expect(f(pue({ fecha: '2026-09-15' }))).toBeNull();
+    expect(f(cfdi({ estatus_sat: 'desconocido' }))).toBeNull();
+    expect(f(cfdi({ receptor_regimen: null }))).toBeNull();
+    // Control: las tres SÍ detienen al pagar (al autorizar), así que la diferencia es del momento, no de la regla.
+    expect(detieneElPago(normaFiscalDelCfdi(e(pue({ fecha: '2026-09-15' }))), 'programar')?.regla).toBe('pue_mes_anterior');
+    expect(detieneElPago(normaFiscalDelCfdi(e(cfdi({ estatus_sat: 'desconocido' }))), 'autorizar')?.regla).toBe('sin_verificar');
+  });
+
+  it('detieneElRegistro toma el más severo: la cancelada gana a la S01', () => {
+    const n = normaFiscalDelCfdi(e(cfdi({ estatus_sat: 'cancelado', receptor_uso_cfdi: 'S01' }), { uso: 'gasto' }));
+    expect(detieneElRegistro(n)?.regla).toBe('cancelada');
   });
 });

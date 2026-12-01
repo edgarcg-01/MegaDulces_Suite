@@ -693,7 +693,9 @@ export class PresalePickingService {
     // (72 de hace más de 7 días, el más viejo del 26-ago), porque casi ninguno llega a «entregado».
     const dia = fechaDelDia(fecha, hoy);
     return this.tk.run(async (trx) => {
-      const pedidos = await this.presale.pedidosParaGuias(trx, { almacenes: null, autorId: userId });
+      // [MCP.37] El día va a la consulta, ANTES del tope de filas: filtrarlo aquí dejaba vacío el día de quien
+      // junta más de 500 pedidos abiertos (los más viejos llenaban el tope). El `.filter` de abajo queda igual.
+      const pedidos = await this.presale.pedidosParaGuias(trx, { almacenes: null, autorId: userId, ...(dia ? { creadoEl: dia } : {}) });
       const recientes = pedidos
         .filter((p) => (dia
           ? fechaMx(p.created_at) === dia

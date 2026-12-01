@@ -18,6 +18,10 @@ export interface WarehouseBin {
   code: string;
   label?: string | null;
   active: boolean;
+  /** `[UB.RF.31]` `ubicacion` es la del mapa; `carreta`, `espera` y `legado` NO son ubicaciones de almacen. */
+  familia?: 'ubicacion' | 'carreta' | 'espera' | 'legado' | null;
+  estado?: 'activa' | 'bloqueada' | 'baja' | null;
+  zona?: 'B' | 'T' | null;
   units?: string | number;
 }
 

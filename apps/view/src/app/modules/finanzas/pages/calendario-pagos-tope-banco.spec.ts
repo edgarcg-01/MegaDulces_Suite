@@ -95,7 +95,7 @@ describe('[PGP.221] «Preparar pago» parte sola lo que pasa del tope del banco'
     c.prepOriginId = 'BBVA-5712';
     c.partirSiPasaDelTope();
     expect(c.prepPartes.map((p) => p.amount)).toEqual(['1,000,000.00', '20,891.81']);
-    c.prepPartes = [{ amount: '600000', origin: 'BBVA-5712' }, { amount: '', origin: 'SANT-2169' }];
+    c.prepPartes = [{ amount: '600000', origin: 'BBVA-5712', metodo: 'transferencia', numero: '', nombre: '' }, { amount: '', origin: 'SANT-2169', metodo: 'transferencia', numero: '', nombre: '' }];
     c.partirSiPasaDelTope();
     expect(c.prepPartes.map((p) => p.amount)).toEqual(['600000', '']);
   });
@@ -115,7 +115,7 @@ describe('[PGP.221] «Preparar pago» parte sola lo que pasa del tope del banco'
     const { c, http } = montar();
     preparar(c, pago(2000000), 'SANT-2169');
     c.activarVarias(true);
-    c.prepPartes = [{ amount: '1500000', origin: 'BBVA-5712' }, { amount: '', origin: 'BBVA-5712' }];
+    c.prepPartes = [{ amount: '1500000', origin: 'BBVA-5712', metodo: 'transferencia', numero: '', nombre: '' }, { amount: '', origin: 'BBVA-5712', metodo: 'transferencia', numero: '', nombre: '' }];
     c.prepAccountId = null;
     c.prepDestination = 'CITI · CLABE 002180001234567893';
     c.confirmPrepare();

@@ -39,7 +39,7 @@ const agenda = (o: Partial<AgendaCitas> = {}): AgendaCitas => ({
   ...o,
 });
 
-function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; reunion?: string } = {}) {
+function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; reunion?: string; query?: Record<string, string> } = {}) {
   const api = {
     agenda: vi.fn(() => (o.error ? throwError(() => ({ status: 500 })) : of(o.agenda ?? agenda()))),
     detalle: vi.fn((): ReturnType<CitasProveedoresService['detalle']> => of({ reunion: reunion(), anterior: null } as DetalleReunion)),
@@ -68,7 +68,9 @@ function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; r
       provideRouter([]), { provide: CitasProveedoresService, useValue: api }, { provide: PermissionsService, useValue: perms },
       { provide: AuthService, useValue: { user: signal({ sub: 'U-YO' }) } },
       { provide: AcuerdosProveedoresService, useValue: acuerdos },
-      ...(o.reunion ? [{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({ reunion: o.reunion }) } } }] : []),
+      ...(o.reunion || o.query
+        ? [{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(o.query ?? { reunion: o.reunion as string }) } } }]
+        : []),
     ],
   });
   const f = TestBed.createComponent(ComprasCitasComponent);
@@ -181,5 +183,32 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
     expect(c.falta()).toBe('Elige el proveedor.');
     c.guardar();
     expect(api.agendar).not.toHaveBeenCalled();
+  });
+
+  it('[PQ.3.9] ?agendar= (desde Revisión) abre «Agendar» con el proveedor y la revisión de negocio; un tipo raro no; sin la llave, nada', () => {
+    const { c } = montar({ query: { agendar: 'PRV01', nombre: 'Dulcería de Prueba', tipo: 'business_review' } });
+    expect(c.dlg()).toBe(true);
+    expect(c.fProveedor).toEqual({ code: 'PRV01', name: 'Dulcería de Prueba', etiqueta: 'Dulcería de Prueba · PRV01' });
+    expect(c.fTipo).toBe('business_review');
+    TestBed.resetTestingModule();
+    const raro = montar({ query: { agendar: 'PRV01', tipo: 'otra_cosa' } });
+    expect(raro.c.fTipo).toBe('executive');
+    expect(raro.c.fProveedor?.etiqueta).toBe('Clave PRV01');
+    TestBed.resetTestingModule();
+    const sin = montar({ agendar: false, query: { agendar: 'PRV01', tipo: 'business_review' } });
+    expect(sin.c.dlg()).toBe(false);
+  });
+
+  it('[PQ.3.11] ?tipo=work_plan&anio= (desde el plan de trabajo) pone el plan con su año; un año que Citas no ofrece se queda con el propuesto', () => {
+    const base = montar({ query: { agendar: 'PRV01', tipo: 'work_plan' } });
+    const [y0, y1] = base.c.anios();
+    expect(base.c.fAnio).toBe(y1); // sin año, el propuesto (el siguiente)
+    TestBed.resetTestingModule();
+    const con = montar({ query: { agendar: 'PRV01', nombre: 'Dulcería de Prueba', tipo: 'work_plan', anio: String(y0) } });
+    expect(con.c.fTipo).toBe('work_plan');
+    expect(con.c.fAnio).toBe(y0);
+    TestBed.resetTestingModule();
+    const raro = montar({ query: { agendar: 'PRV01', tipo: 'work_plan', anio: '2099' } });
+    expect(raro.c.fAnio).toBe(y1);
   });
 });

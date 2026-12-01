@@ -1,0 +1,16 @@
+{
+  "libs/finance/src/lib/contpaqi/dictamen.ts": 3,
+  "libs/finance/src/lib/customer-ledger/ajuste-abono.service.ts": 1,
+  "libs/finance/src/lib/goods-receipt-proofs/goods-receipt-expediente.service.ts": 1,
+  "libs/finance/src/lib/payment-calendar/cfdi-factura.sql.ts": 5,
+  "libs/finance/src/lib/payment-calendar/facturas-fuera-de-norma.service.ts": 3,
+  "libs/finance/src/lib/purchase-book/purchase-book.service.ts": 9,
+  "libs/fiscal/src/lib/conciliacion/poliza-cruce.service.ts": 3,
+  "libs/fiscal/src/lib/diot/diot.service.ts": 2,
+  "libs/fiscal/src/lib/emision/emision.service.ts": 3,
+  "libs/fiscal/src/lib/estatus/estatus.service.ts": 3,
+  "libs/fiscal/src/lib/listas/sat-list-cross.service.ts": 1,
+  "libs/fiscal/src/lib/materialidad/cfdi-contabilidad.service.ts": 2,
+  "libs/fiscal/src/lib/materialidad/materialidad-assignments.service.ts": 3,
+  "libs/fiscal/src/lib/materialidad/materialidad.service.ts": 1
+}

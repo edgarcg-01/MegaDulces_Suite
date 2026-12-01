@@ -27,7 +27,7 @@
  * ⛔ N1 se mide contra el día en que SALE el dinero, nunca antes de hoy: un pago programado en octubre que
  * se autoriza en noviembre ya sale en noviembre.
  * ⛔ **N1 es de la PUE y sólo de la PUE** (Edgar, 2026-12-01): la PPD no tiene desfase de mes. Lo que acota a la PPD
- * es N5, y es ANUAL. Confundirlas frenaba gastos que nadie tenía que autorizar (`[PGP.234]`).
+ * es N5, y es ANUAL. Confundirlas frenaba gastos que nadie tenía que autorizar (`[PGP.235]`).
  */
 import { FORMAS_PUE_POR_PAGAR, fechaCortaMx, finDeMes, type CfdiRecibido } from './cfdi-factura.contract';
 import { diaDeFecha, diaMxDeInstante } from './dia-negocio.contract';
@@ -62,7 +62,7 @@ export type UsoDelCfdi = 'pago' | 'compra' | 'gasto' | 'venta';
 export type ReglaNorma = 'cancelada' | 'rol' | 'pue_mes_anterior' | 'ppd_ejercicio_anterior' | 'sin_efectos_fiscales' | 'regimen' | 'sin_verificar';
 
 /**
- * `[PGP.234]` **N5 — la PPD del ejercicio anterior.** Regla de Edgar (2026-12-01): *«las facturas en PPD NO tienen
+ * `[PGP.235]` **N5 — la PPD del ejercicio anterior.** Regla de Edgar (2026-12-01): *«las facturas en PPD NO tienen
  * problema de desfase de fecha, sólo en la declaración anual; el límite para recibir facturas con año anterior en PPD
  * sería el 15 de enero, pero en tema de pagos se autoriza automáticamente hasta el 31 de marzo»*.
  *
@@ -349,4 +349,39 @@ export function textoDelFreno(frenos: readonly FrenoDelPago[], momento: MomentoD
   const una = (f: FrenoDelPago) => `la factura de ${PESOS.format(f.total)} (CFDI ${f.uuid.slice(0, 8).toUpperCase()}): ${f.motivo.texto}`
     + (f.motivo.veredicto === 'requiere_autorizacion' ? ` (${DONDE_SE_DECIDE})` : '');
   return `No se puede ${momento} este pago — ${frenos.map(una).join(' · ')}`;
+}
+
+// ─── [PGP.226] El freno al REGISTRAR un gasto (y una compra, [PGP.227]) ─────────────────────────────
+//
+// Registrar es usar la factura para un documento: la solicitud de gasto (X-A-15) y su comprobación (X-A-10 con su
+// póliza), que la Suite ESCRIBE en Kepler. Por eso se frena antes de escribir, y no al pagar.
+
+/** Los usos que registran (el pago tiene su propio momento: `detieneElPago`). */
+export type UsoDelRegistro = Extract<UsoDelCfdi, 'gasto' | 'compra'>;
+
+/**
+ * Lo que detiene registrar:
+ * - `solo_informativa` (cancelada, emitida por nosotros, o decidida «no se usa»): siempre.
+ * - `requiere_autorizacion` (S01, régimen ≠ 612 sin decisión): hasta que Administración o Contabilidad diga «se usa».
+ *   Registrar un gasto con una factura sin efectos fiscales es justo la no deducción que el anexo NF quiere evitar.
+ * - `sin_medir` NO detiene: al registrar sólo puede venir del régimen que la factura no trae (se dice, como al pagar).
+ *   Lo que el SAT no ha verificado es aviso al registrar (D-NF5 es del pago, que todavía no sale).
+ */
+export function detieneElRegistro(n: NormaDelCfdi): MotivoNorma | null {
+  return n.motivos.find((m) => m.veredicto === 'solo_informativa' || m.veredicto === 'requiere_autorizacion') ?? null;
+}
+
+/** El freno de UNA factura al registrarla `hoy` (`YYYY-MM-DD`, México); null = se puede. */
+export function frenoDelRegistro(
+  cfdi: CfdiParaNorma, uso: UsoDelRegistro, hoy: string, autorizaciones?: readonly AutorizacionNorma[] | null,
+): MotivoNorma | null {
+  return detieneElRegistro(normaFiscalDelCfdi({ cfdi, uso, fecha_operacion: hoy, hoy, autorizaciones }));
+}
+
+/** Quien registra no decide (la llave es de Contabilidad y Dirección): el texto dice dónde se decide. */
+export const DONDE_SE_DECIDE_EL_REGISTRO = 'se decide en Finanzas › Facturas fuera de norma';
+
+/** El motivo, en llano, para el rechazo y para la fila; si espera decisión, dice dónde se toma. */
+export function textoDelFrenoDelRegistro(m: MotivoNorma): string {
+  return m.veredicto === 'requiere_autorizacion' ? `${m.texto} (${DONDE_SE_DECIDE_EL_REGISTRO})` : m.texto;
 }

@@ -1,12 +1,14 @@
 /**
- * `[COT.33]` Los atajos de teclado del cotizador (alta y detalle), en UNA función pura: las dos
- * pantallas leen la tecla igual y se prueba sin montar Angular (`quote-atajos.spec.ts`).
+ * `[COT.33]` Los atajos de teclado de una captura, en UNA función pura: las pantallas leen la tecla igual y se
+ * prueba sin montar Angular (`atajos-teclado.util.spec.ts`). Nació en el cotizador (alta y detalle) y pasó a
+ * `shared/` con `[AB.PM.6]` (2026-11-29), cuando el pedido a mano de Autoabasto la necesitó: dos módulos, un
+ * primitivo (ADR-056).
  *
- * - `/` → al buscador de artículo. Convención de la suite (Calendario de pagos, Catálogo digital).
+ * - `/` → al buscador. Convención de la suite (Calendario de pagos, Catálogo digital, Cotizaciones).
  *   Sólo FUERA de un campo: dentro, «/» es texto (una observación, una lista del cliente).
  * - `Alt+1/2/3` → la unidad, de menor a mayor. Por `code` y no por `key`: con Alt la tecla puede
  *   llegar como otro carácter según el teclado.
- * - `Ctrl+Enter` (o ⌘+Enter) → crear la cotización, si la pantalla lo permite.
+ * - `Ctrl+Enter` (o ⌘+Enter) → crear / mandar, si la pantalla lo permite.
  */
 export type Atajo = { tipo: 'buscar' } | { tipo: 'crear' } | { tipo: 'unidad'; indice: number } | null;
 

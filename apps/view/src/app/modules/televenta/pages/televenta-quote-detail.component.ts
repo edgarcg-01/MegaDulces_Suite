@@ -16,7 +16,7 @@ import { DatePickerModule } from 'primeng/datepicker';
 import { InputTextModule } from 'primeng/inputtext';
 import { isoLocalDate } from '../../../shared/util/date-presets.util';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { atajoDeTecla } from '../quote-atajos';
+import { atajoDeTecla } from '../../../shared/util/atajos-teclado.util';
 import { Subject, debounceTime, distinctUntilChanged, switchMap, catchError, of } from 'rxjs';
 import { escalera, factorDe, type Presentacion } from '@megadulces/ui-web';
 import {
@@ -62,7 +62,7 @@ import { LARGO_NOTA_CIERRE, MOTIVOS_CIERRE_COTIZACION, NOTA_PIEZA_SOLO_EN_PISO, 
 import { desgloseDescuento, pasosDelPrecio, explicacionDelPrecio, precioSinRedondear } from '../quote-discount-breakdown';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { QuoteLinesTableComponent, type RenglonTabla, type CambioCantidad } from '../components/quote-lines-table.component';
-import { UltimoAgregadoComponent, textoAgregado, verRenglonEnLista, type UltimoAgregado } from '../components/ultimo-agregado.component';
+import { UltimoAgregadoComponent, textoAgregado, verRenglonEnLista, type UltimoAgregado } from '../../../shared/components/ultimo-agregado/ultimo-agregado.component';
 import { QuoteTrackingComponent, marcaRenglon } from '../components/quote-tracking.component';
 import type { CambioContraCotizacion, SeguimientoCotizacion } from '../quotes.service';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';

@@ -5,6 +5,7 @@ import type {
   BulkAssignmentsBody,
   BulkAssignmentsPreview,
   BulkAssignmentsResult,
+  ClaveDeKepler,
   CreateAssignmentBody,
   ProductAssignment,
   ProductLocationDetail,
@@ -183,7 +184,7 @@ export class WarehouseLocationsController {
 
   @Get('products')
   @RequireAnyPermission(Permission.ALMACEN_UBICACIONES_VER, Permission.ALMACEN_UBICACIONES_ACOMODAR, Permission.ALMACEN_UBICACIONES_GESTIONAR)
-  @ApiOperation({ summary: 'Productos con ficha Kepler en el almacén, con sus lugares (?warehouse_id=&q=&filtro=todos|sin_ubicacion|con_ubicacion&orden=nombre|venta&limit=&offset=).' })
+  @ApiOperation({ summary: 'Productos con ficha Kepler en el almacén, con sus lugares (?warehouse_id=&q=&filtro=todos|sin_ubicacion|con_ubicacion&orden=nombre|venta&limit=&offset=&rack=TA01).' })
   products(
     @Query('warehouse_id') warehouseId: string,
     @Query('q') q?: string,
@@ -191,9 +192,19 @@ export class WarehouseLocationsController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
     @Query('orden') orden?: string,
+    // [UB.RF.15] Sólo lo que ya tiene un lugar vivo en ese rack (la captura por rack).
+    @Query('rack') rack?: string,
   ): Promise<ProductLocationsList> {
     const f: ProductLocationFilter = filtro === 'sin_ubicacion' || filtro === 'con_ubicacion' ? filtro : 'todos';
-    return this.assign.products(warehouseId, q, f, Number(limit), Number(offset), orden === 'venta' ? 'venta' : 'nombre');
+    return this.assign.products(warehouseId, q, f, Number(limit), Number(offset), orden === 'venta' ? 'venta' : 'nombre', rack);
+  }
+
+  // [UB.RF.33] Va ANTES de 'products/:productId' para que Nest no lea «kepler» como un id de producto.
+  @Get('products/kepler/:sku')
+  @RequireAnyPermission(Permission.ALMACEN_UBICACIONES_VER, Permission.ALMACEN_UBICACIONES_ACOMODAR, Permission.ALMACEN_UBICACIONES_GESTIONAR)
+  @ApiOperation({ summary: 'Si una clave no aparece en la lista: ¿Kepler la tiene en esta sucursal, y por qué no se puede ubicar? (?warehouse_id=).' })
+  claveDeKepler(@Param('sku') sku: string, @Query('warehouse_id') warehouseId: string): Promise<ClaveDeKepler> {
+    return this.assign.claveDeKepler(warehouseId, sku);
   }
 
   @Get('products/:productId')

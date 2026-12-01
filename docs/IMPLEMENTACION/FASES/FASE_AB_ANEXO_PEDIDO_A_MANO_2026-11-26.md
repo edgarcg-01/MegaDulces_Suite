@@ -98,6 +98,7 @@ el celular. Las reglas que la maqueta fija:
 | **D-PM3** | ¿Quién saca el buscador de Cotizaciones a una pieza común? | **Este frente**, que es el primero que lo necesita fuera de Cotizaciones. Con `applySmartSearch` (fase BU) | decidido |
 | **D-PM4** | ¿El tope diario de traspasos se separa del de compras? | **Se queda compartido** y se mide en el piloto (`[AB.NI.8]` ya lo arregló para que la compra no se lo coma) | Edgar |
 | **D-PM5** | ¿Un producto puede llegar dos veces (sugerido + a mano)? | **No** (R1) | resuelta por diseño |
+| **D-PM6** | ¿Un pedido a mano puede salir **aparte** (con su nombre y su nota), aunque vaya a la misma sucursal que el resto? Caso de Francisco (2026-11-29): la promotora de De la Rosa pide 30 cajas de 10 productos «por orden aparte». Hoy todo lo que va a una sucursal sale en **un** pedido de Kepler, y un renglón olvidado viaja con él (§9). Y si el producto ya va en el sugerido, R1 lo **mueve**: el extra reemplaza en vez de sumarse | Propuesta: un «pedido aparte» con nombre que sale como su propio pedido de Kepler con su nota; el extra sobre el sugerido se teclea sumado mientras no se decida | Edgar |
 
 ---
 
@@ -110,6 +111,9 @@ el celular. Las reglas que la maqueta fija:
 | `[AB.PM.3]` | C2 | Buscar (con existencia del origen y la propia, lo que viene y el alcance), guardar el renglón a mano, y **enviar** por el escritor que ya existe. Permiso: `AUTOABASTO_SOLICITAR`, que ya está repartido. Regla 13: probado contra base real con el payload de la pantalla |
 | `[AB.PM.4]` | C3 | «Pedir algo a mano» en la mesa (un bloque, sin rehacer lo de Edgar) y la pantalla de captura; el buscador de Cotizaciones como pieza común (D-PM3). Prueba visual en 3 perfiles |
 | `[AB.PM.5]` | — | Piloto Morelia Abastos → Morelia Madero, donde el interruptor ya está encendido, y su medición |
+| `[AB.PM.6]` | C3 | La captura de corrido, con teclado y sin desplazarse (§9): medida con la prueba de la promotora, 698 teclas → meta ≤ 150 |
+| `[AB.PM.7]` | C2+C3 | El pedido aparte (D-PM6), si Edgar lo firma |
+| `[AB.PM.8]` | C3 | La captura con la forma de Cotizaciones (§10): tres pasos, el buscador flota, al elegir se escoge unidad y cantidad, y abajo la parrilla de lo agregado |
 
 ---
 
@@ -187,3 +191,186 @@ el celular. Las reglas que la maqueta fija:
   Madero pidió a Morelia Abastos en 30 días (sin los de precio simbólico, 1,187). Un producto que no esté
   en el catálogo de la sucursal que pide no aparece.
 - **Pedidos de carga de ruta** (`RD`, `RUTA`): no son abasto entre sucursales (ADR-127).
+
+---
+
+## 9. `[AB.PM.6]` La captura de corrido, con teclado (prueba del 2026-11-29)
+
+**El pedido literal** (Francisco, 2026-11-29, ya en prod): *«actúa desde atención a la promotora de La Rosa que
+solicita una orden extra de 30 cajas de los 10 productos que más rotan y va por orden aparte a solicitud en la
+matriz correspondiente; corre una prueba y dame tus impresiones buscando que la interfaz sea ágil, intuitiva y
+evitando el uso del mouse y el scroll en pantalla»*. Y después: *«sí, arranca»*.
+
+**Lo medido** (montaje `prueba-teclado.js`: API local contra `pg-prod` en sólo lectura, escrituras en un
+borrador en memoria sembrado con el borrador real de 07; Morelia Madero → Morelia Abastos; los 10 De la Rosa
+con más venta de 30 días en 07 según `analytics.replenishment_plan`; sólo teclado):
+
+| | 1440×900 | 1366×768 |
+|---|---:|---:|
+| Teclas para 10 productos + nota + mandar | **698** | **708** |
+| De ellas, Tab / Shift+Tab (sólo moverse) | 455 (65 %) | — |
+| El cursor se pierde al guardar un renglón | 10 de 10 | 10 de 10 |
+| Volver al buscador tras cada producto (Shift+Tab) | 11 → 47, crece 4 por renglón (287 en total) | igual |
+| Del abrir al buscador (Tab) | 34 | 34 |
+| Del buscador a la nota / de la nota al botón de mandar | 46 / 48 | 46 / 48 |
+| Productos que entran en 1 PZA o 1 PAQ (sin propuesta) y hay que cambiar a CJA | 7 de 10 (3 a 8 teclas cada uno) | igual |
+| El renglón recién agregado, fuera de la vista | 1 de 10 | 9 de 10 |
+| La tabla se recorre de lado al editar («Tienes» y «Hay allá» tapadas) | sí | sí |
+| El aviso del diálogo de confirmar, cortado | no | sí |
+
+**La causa del cursor perdido:** `p-table` rastrea las filas por identidad (`rowTrackBy` por defecto) y
+`filas()` las crea nuevas en cada cambio, así que guardar un renglón rehace TODAS las filas y destruye el campo
+enfocado. Cotizaciones ya lo había resuelto en `quote-lines-table` con `[rowTrackBy]` por id.
+
+**Lo que se encontró de negocio** (no es de esta pantalla resolverlo todo):
+- **No sale aparte** (D-PM6): el renglón de prueba de 83262 (43 CJA, capturado por `superuser` el 27-nov y nunca
+  mandado) viajó dentro del pedido de la promotora: 11 renglones en un pedido, con una sola nota.
+- **2 de 10 piden más de lo que tiene la sucursal que surte**, y la pantalla no lo decía: 70137 (30 CJA de 72 =
+  2,160 PZA; Morelia Abastos tiene 845) y 70031 (9,600 PZA contra 7,488). «Hay allá» se pintaba en unidad base
+  **sin unidad**, junto a «Pides» en cajas. Sigue siendo un dato, no un candado (R4).
+- **8 de 10 pasan el tope de 45 días** (70031: 35 → 415 días). Se dice y se deja mandar: correcto.
+
+**Las cinco preguntas, lo que cambia** (`diseno` §0b):
+1. *Qué ve y en qué orden:* el mismo orden; la captura toma la parte de arriba de la pantalla al abrir, «a quién
+   se lo pides» pasa a la primera línea del buscador, las sugerencias ocupan a lo más ~4 filas (se recorren con
+   ↑ ↓ sin mover la página) y «Lo que sale» va debajo de lo que llevas (su resumen ya está en el botón y en la
+   franja de cifras).
+2. *Qué no ve:* nada se quita; la nota pasa al diálogo de confirmar, que es donde se decide qué sale.
+3. *Accesibilidad:* sin mouse, de corrido, como Cotizaciones (`[COT.16]`, `[COT.33]`): abre con el cursor en el
+   buscador → código → Enter agrega y lleva a su cantidad → número y letra de la unidad (`30c` = 30 CJA) → Enter
+   guarda y vuelve al buscador con el texto marcado. «/» regresa al buscador y Ctrl+Enter manda (el atajo de
+   Cotizaciones, que pasa a `shared/` porque ahora lo usan dos módulos, ADR-056). Guardar no mueve el cursor.
+   Existencias en la unidad del renglón, con su unidad.
+4. *Ligas:* sin cambio.
+5. *¿Le toca?:* sí; el pedido aparte es otra cosa (D-PM6, `[AB.PM.7]`).
+
+**Criterios** (la misma prueba, antes y después): ≤ 150 teclas para el caso de la promotora en los dos tamaños;
+0 usos del mouse; el cursor sigue en su campo después de cada guardado (10 de 10); el renglón que se edita y el
+buscador se ven sin desplazar a 1366×768; la tabla sin desplazamiento lateral a 1366; el aviso del diálogo se ve
+completo a 768 de alto; «pides más de lo que hay allá» dicho en el renglón y en el diálogo; `check:pantalla` sin
+falla nueva; la vista compila; el celular y el Fold sin desplazamiento lateral y con 44 px al dedo.
+
+**Se queda igual, a propósito:** sin propuesta, el producto entra con **uno de la unidad más chica** (decisión de
+`[AB.PM.4]`: nunca una caja que nadie pidió). Lo que cambia es que corregir la unidad cuesta una tecla.
+
+### 9.1 Lo medido después (2026-11-30)
+
+La misma prueba (`prueba-teclado-v2.js`), el mismo montaje y los mismos 10 productos, ya con `[AB.PM.6]`.
+`md` estuvo fuera de la red del 29-nov ~20:30 al 30-nov en la mañana; la medición se corrió al volver.
+
+| | Antes 1440×900 | Después 1440×900 | Antes 1366×768 | Después 1366×768 |
+|---|---:|---:|---:|---:|
+| Teclas, todo el caso (de la mesa a mandar, con la nota) | 698 | **240** | 708 | **240** |
+| Las mismas, sin las 108 letras de la nota | 590 | **132** | 600 | **132** |
+| Tab / Shift+Tab | 455 | **32** (todos en la mesa) | 455 | **32** |
+| Teclas por producto (código, Enter, `30c`, Enter) | 30–62 | **9–10** | 27–65 | **9–10** |
+| El cursor se pierde al guardar | 10 de 10 | **0 de 10** | 10 de 10 | **0 de 10** |
+| Del abrir al buscador | 34 Tab | **0** | 34 Tab | **0** |
+| La tabla se recorre de lado | sí | **no** | sí | **no** |
+| El renglón que se edita, a la vista | 9 de 10 | 10 de 10 | 1 de 10 | 10 de 10 (1 al borde: 721…768, la vista se acomodó 26 px) |
+| El aviso del diálogo, completo | sí | sí | no | **sí** |
+| El cursor al mandar | — | `body` → **buscador** | — | `body` → **buscador** |
+| Mouse | 0 | 0 | 0 | 0 |
+
+- **Encontrado al medir y arreglado en el mismo item:** al mandar (o al cancelar la confirmación), el cursor
+  quedaba en `<body>` en los dos tamaños. Ahora el cierre del diálogo (`onHide`) lo regresa al buscador.
+- **Lo que queda de la meta de ≤ 150:** el criterio no decía si la nota contaba. Con la nota (108 letras que
+  ninguna pantalla puede ahorrar) son 240; sin ella, 132. De las 132, **32 son Tab en la mesa** para llegar a
+  «Pedir a mano», que es la pantalla de `[AB.NI.12]` y no se tocó.
+- **Fold (750×832) y celular (390×844), con el dedo:** ningún objetivo mide menos de 44 px; la confirmación
+  muestra el aviso, la nota y el botón completos. **No se cumple «sin desplazamiento lateral»:** en el Fold la
+  tabla mide 1,066 en 716 (la columna del producto queda fija y la unidad cae en 686…782) y en el celular 379 en
+  356. No lo introdujo `[AB.PM.6]` (angostó las columnas y bajó «Lo que sale»), pero tampoco lo resuelve. Y en
+  el celular, al teclear un código la primera sugerencia queda bajo el borde (y = 862 en 844) aun sin el
+  teclado en pantalla, que la prueba no simula. Es la captura en el celular, otro trabajo: no se abre item
+  hasta que alguien la use ahí.
+- **De negocio, otra vez:** el renglón de prueba de 83262 (43 CJA de `superuser`) seguía en el borrador de 07 el
+  30-nov y volvió a viajar con la promotora (D-PM6).
+
+## 10. `[AB.PM.8]` La captura con la forma de Cotizaciones (2026-11-30)
+
+**El pedido literal** (Francisco, 2026-11-30, con una captura de «Nueva cotización»): *«yo espero una interfaz
+más así, con su buscador, seleccione unidad y abajo una parrilla con lo que va agregado»*.
+
+**Qué cambia contra `[AB.PM.6]`:** hoy un producto entra al pedido en cuanto se elige (con su propuesta o con
+uno de la unidad más chica) y la cantidad se corrige EN la tabla. Cotizaciones lo hace en otro orden, y es el
+que se pide: se elige el artículo, **arriba** se escogen la unidad y la cantidad, y «Agregar» lo manda a la
+parrilla. Un solo guardado por producto, con la cantidad que la persona decidió.
+
+**Las cinco preguntas** (`diseno` §0b):
+1. *Qué ve y en qué orden:* ① **Se lo pides a** (una línea) → ② **Artículo**: el buscador en la cabecera de su
+   tarjeta y, al elegir, la franja del artículo (de quién es, cuánto tienes, cuánto hay allá, cuántos días te
+   dura) con la **unidad de menor a mayor**, la cantidad y «Agregar»; debajo, lo último que entró → ③ **Lo que
+   llevas**: la parrilla, lo último arriba y marcado → «Lo que sale». La franja de cifras se queda arriba.
+2. *Qué no ve:* las sugerencias ya no empujan la parrilla: flotan sobre ella y se abren al teclear o con ↓
+   (como Cotizaciones, `[E.29]`). Los dos párrafos bajo el buscador se van: el de «a quién» pasa a la línea ①,
+   el del teclado a la línea de atajos (que no se pinta con el dedo, `[COT.49]`). El botón «Agregar · 1 PZA» de
+   cada sugerencia se va: agregar es decidir la cantidad.
+3. *Accesibilidad:* sin mouse, igual de corto que `[AB.PM.6]`: código → Enter (elige y lleva a la cantidad de
+   la franja) → `30c` o Alt+1/2/3 → Enter (agrega y regresa al buscador) · Esc en la franja cambia de artículo ·
+   «/» y Ctrl+Enter como hoy (Ctrl+Enter con un artículo en la franja lo agrega primero: lo tecleado no se
+   pierde). Con el dedo, la unidad es un botón de 44 px por presentación.
+4. *Ligas:* sin cambio (la mesa, el sugerido R1, «Lo que te va a llegar»).
+5. *¿Le toca?:* sí. Elegir un producto que ya está en el pedido abre la franja con SU cantidad y «Cambiar»;
+   uno que va en el sugerido lo dice, como hoy.
+
+**La maqueta:**
+
+```
+← Volver a tu mesa
+Pedir a mano  · cargado ahora                                  (?)  [➤ Pedir a Morelia Abastos  11]
+[ Sale al mandarlo 11 │ Pedido a mano 11 │ Se queda 0 │ Pasan el tope 9 ]
+┌ ① Se lo pides a  [Morelia Abastos · tu matriz ▾]  Lo que ninguna tiene va a Compras, que confirma.
+┌ ② Artículo  [🔍 70137                                                                    ]
+│   LA ROSA JAPONES TUBO 200G 6P   SKU 70137 · CJA de 72 · tienes 8.2 CJA · allá 11.7 CJA · 23 días   Cambiar artículo
+│   [PZA·1] [PAQ·6] [✓CJA·72]   [ 30 ] CJA   con esto: 23 → 108 días · pasa el tope · más de lo que hay allá   [+ Agregar]
+│   ✓ Agregado: LA ROSA JAPONES TUBO 200G 6P · 30 CJA a Morelia Abastos
+│   Teclado: / buscar · ↑↓ Enter eligen · 30c o Alt+1 2 3 unidad · Enter agrega · Esc cambia de artículo · Ctrl+Enter pide
+┌ ③ Lo que llevas · 11 renglones   (?)
+│   Morelia Abastos · tu matriz · 11 renglones
+│ ▌ 70137 LA ROSA JAPONES…   8.2 CJA   11.7 CJA   23 → 108   [30] [CJA▾]   [Morelia Abastos ▾]   ×   ← lo último, marcado
+│   83262 APROZA CHETO…       …
+└ Lo que sale …
+```
+
+**Criterios** (la misma prueba de la promotora, `prueba-teclado-v3.js`): ≤ 240 teclas en los dos tamaños (no
+empeora `[AB.PM.6]`); 0 mouse; el cursor nunca en `<body>`; **un PUT por producto** (antes hasta dos: agregar y
+corregir); la franja y lo último agregado se ven sin desplazar a 1366×768; las sugerencias no mueven la parrilla;
+Fold y celular con 44 px al dedo; `check:pantalla` sin falla nueva; la vista compila.
+
+### 10.1 Lo medido (2026-11-30)
+
+La prueba de la promotora con el flujo nuevo (`prueba-teclado-v3.js`, mismo montaje: API local contra `pg-prod` en
+sólo lectura, borrador en memoria; el renglón de prueba de 83262 ya no estaba en el borrador de 07). El Enter va
+**sin esperar las sugerencias**, como un lector de código.
+
+| | `[AB.PM.6]` 1440 / 1366 | **`[AB.PM.8]`** 1440 / 1366 |
+|---|---:|---:|
+| Teclas, todo el caso (con las 108 letras de la nota) | 240 / 240 | **242 / 242** |
+| Enter · Tab · Shift+Tab | 21 · 32 · 0 | **21 · 32 · 0** |
+| Teclas por producto | 9–10 | **9–10** |
+| Guardados (PUT) por producto | 2 por código (agregar y corregir); NO MEDIDO en su prueba | **1** (10 de 10, contados) |
+| El cursor regresa al buscador tras agregar | 10 de 10 | **10 de 10** |
+| La franja, lo último agregado y el renglón marcado, a la vista | — | **10 de 10** en los dos tamaños |
+| La parrilla se mueve al teclear (sugerencias) | — | **no** (495 → 495 px) |
+| La tabla se recorre de lado · la página brinca | no · no | **no · no** |
+| El aviso de la confirmación, completo a 768 | sí | **sí** |
+| Mouse | 0 | **0** |
+
+- **Las 2 teclas de más son del dato, no de la pantalla:** hoy 9 de los 10 entran sin propuesta en CJA (ayer 7), y
+  cada uno pide su «c». La navegación es la misma tecla por tecla.
+- **Del Enter a la franja:** 0.8–1.1 s, la vuelta de la búsqueda del código; el Enter adelantado eligió el producto
+  exacto en 20 de 20.
+- **Fold y celular, con el dedo:** la franja muestra las presentaciones como botones (PZA · la base, PAQ · 6 PZA,
+  CJA · 72 PZA) y se agrega con un toque. La medición encontró **«Cambiar artículo» en 24 px** y se arregló (44).
+  Sigue declarado lo de `[AB.PM.6]`: la parrilla se recorre de lado en el Fold y el celular, y en el celular la
+  sugerencia queda a medias bajo el borde (788…914 de 844, antes fuera). En el Fold la franja toca el borde
+  inferior (602…835 de 832), donde está la barra de navegación de la suite.
+- **Encontrado al levantar la prueba (no es de esta pantalla):** dos `nx serve view` a la vez en la misma máquina
+  comparten `.angular/cache/…/vite/deps`; al arrancar el segundo reescribió las dependencias y la app tronó al
+  entrar (`firstCreatePass`, dos copias del núcleo de Angular). Con `--prebundle=false` el segundo no toca la caché.
+
+**Primitivos:** `app-ultimo-agregado` (Cotizaciones, `[COT.46]`) pasa a `shared/components/` porque ahora lo usan
+dos módulos (ADR-056). El número de paso (①②③) **no** existe compartido: Cotizaciones, Logística y un componente
+de `shared` traen cada uno su `.step-num`; aquí va el cuarto, local, y queda como deuda con nombre: **«el número de
+paso no es una pieza de `libs/design-tokens`»**.

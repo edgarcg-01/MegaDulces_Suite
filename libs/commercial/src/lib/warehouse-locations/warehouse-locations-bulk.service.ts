@@ -17,12 +17,52 @@ import {
   type LocationCaptureBatch,
   type LocationCodeParts,
   type LocationKind,
+  type LocationZone,
   type UndoLocationBatchResult,
 } from '@megadulces/contracts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LABEL_MAX = 120;
 const TIPOS = new Set<string>(LOCATION_KINDS.map((k) => k.key));
+const TIPO_LABEL = new Map<string, string>(LOCATION_KINDS.map((k) => [k.key, k.label]));
+
+/**
+ * `[UB.2]` **La zona ya dice qué tipos caben**: surtido y reserva son de BODEGA, piso y cabecera son
+ * de TIENDA. No es una regla nueva — es la que ya estaba escrita en tres lados: `ASSIGNMENT_ROLES`
+ * pone cada papel en su zona, `tipoPorDefecto` la aplica en el censo por escaneo, y
+ * `papelParaUbicacion` se niega a darle un papel a una ubicación de bodega tipada `tienda_*`.
+ * Recepción, cuarentena y merma no tienen zona escrita: van en cualquiera, y aquí no se inventan.
+ *
+ * ⛔ Lo que costaba no compararlas, medido en prod el 2026-11-30 sobre
+ * `commercial.location_capture_batches`: de 18 capturas, **5 declararon un tipo que contradice su
+ * zona y las 5 se deshicieron — 580 ubicaciones creadas, 580 retiradas, cero sobrevivientes**.
+ * Las 12 coherentes crearon 1,109 y sólo una se deshizo. Hoy no vive ni una ubicación incoherente
+ * (0 de 796): todas acabaron en la basura, pero después de crearse, escanearse y rehacerse.
+ *
+ * ⚠️ Deuda con nombre (ADR-056): `tipoPorDefecto` (apps/view) y este mapa son la MISMA regla en dos
+ * archivos. Su casa es `libs/contracts`, junto a `LOCATION_KINDS`; mudarla toca un archivo
+ * compartido y queda fuera de este cambio.
+ */
+const ZONA_DEL_TIPO: Partial<Record<LocationKind, LocationZone>> = {
+  surtido: 'B',
+  reserva: 'B',
+  tienda_piso: 'T',
+  tienda_cabecera: 'T',
+};
+
+const ZONA_EN_PALABRAS = (z: LocationZone): string => (z === 'T' ? 'tienda (T…)' : 'bodega (B…)');
+
+/** El motivo si el tipo contradice la zona; `null` si no hay contradicción (o no hay regla escrita). */
+export function tipoContradiceLaZona(zona: LocationZone | null | undefined, tipo: string | null | undefined): string | null {
+  if (!zona || !tipo) return null;
+  const suya = ZONA_DEL_TIPO[tipo as LocationKind];
+  if (!suya || suya === zona) return null;
+  const caben = (Object.keys(ZONA_DEL_TIPO) as LocationKind[])
+    .filter((k) => ZONA_DEL_TIPO[k] === zona)
+    .map((k) => TIPO_LABEL.get(k) ?? k);
+  return `«${TIPO_LABEL.get(tipo) ?? tipo}» es de ${ZONA_EN_PALABRAS(suya)} y esto es de ${ZONA_EN_PALABRAS(zona)}. Ahí van: ${caben.join(' o ')}.`;
+}
+
 /** Lo que se pinta en la vista previa; los conteos sí cubren todo. */
 const PREVIEW_MAX = 500;
 /** Primero lo que tiene algo que decir. */
@@ -70,6 +110,12 @@ export class WarehouseLocationsBulkService {
     const hayFilas = Array.isArray(body.filas);
     if (hayRango === hayFilas) throw new BadRequestException('Manda un rango o los renglones de un archivo (uno de los dos).');
     if (body.tipo != null && !TIPOS.has(body.tipo)) throw new BadRequestException(`Tipo de ubicación desconocido: ${body.tipo}`);
+    // Un rango entero con el tipo cambiado de zona: se dice ANTES de revisar, no renglón por renglón
+    // (todos dirían lo mismo). En el archivo la zona la trae cada código, y ahí sí se señala la fila.
+    if (hayRango) {
+      const choca = tipoContradiceLaZona(body.rango?.zona, body.tipo);
+      if (choca) throw new BadRequestException(choca);
+    }
     if (hayFilas && (body.filas?.length ?? 0) > LOCATION_BULK_MAX) {
       throw new BadRequestException(`El archivo trae ${body.filas?.length} renglones; el tope por captura es ${LOCATION_BULK_MAX}.`);
     }
@@ -109,7 +155,15 @@ export class WarehouseLocationsBulkService {
           filas.push({ ...base, tipo: null, accion: 'error', motivo: `El nombre no puede pasar de ${LABEL_MAX} caracteres.` });
           continue;
         }
-        filas.push({ ...base, tipo: (tipoTxt || tipoGeneral) as LocationKind | null, accion: 'nueva', motivo: null });
+        const tipoFila = (tipoTxt || tipoGeneral) as LocationKind | null;
+        // La zona la dice el propio código (`BA053` → B): un tipo de tienda en una ubicación de
+        // bodega no se crea, se señala con su fila.
+        const choca = tipoContradiceLaZona(parsed.parts.zona, tipoFila);
+        if (choca) {
+          filas.push({ ...base, tipo: null, accion: 'error', motivo: choca });
+          continue;
+        }
+        filas.push({ ...base, tipo: tipoFila, accion: 'nueva', motivo: null });
       }
     }
 
@@ -346,12 +400,22 @@ export class WarehouseLocationsBulkService {
   }
 }
 
-/** "Bodega · A–D · racks 01–15 · niveles 1–3" o "Archivo ubicaciones-PH.xlsx (412 renglones)". */
+/**
+ * "Bodega · Surtido (lugar fijo) · pasillos A–D · racks 01–15 · niveles 1–3" o
+ * "Archivo ubicaciones-PH.xlsx (412 renglones)".
+ *
+ * ⭐ El **tipo va en la descripción**: es lo único que distingue una captura buena de la que se tira.
+ * Medido en prod el 2026-11-30: de las 7 capturas deshechas, 5 se diferenciaban de las que
+ * sobrevivieron SÓLO en el tipo (tienda en bodega, surtido en tienda) y una no traía tipo —
+ * 760 de las 1,134 ubicaciones retiradas. Esa era justo la columna que el historial no mostraba,
+ * o sea que quien decidía si deshacer leía dos renglones idénticos.
+ */
 export function describirLote(kind: string, params: Record<string, unknown>): string {
   if (kind === 'rango') {
     const r = (params['rango'] ?? {}) as Record<string, unknown>;
     const dos = (n: unknown) => String(n ?? '').padStart(2, '0');
-    return `${r['zona'] === 'T' ? 'Tienda' : 'Bodega'} · pasillos ${r['pasillo_desde']}–${r['pasillo_hasta']} · racks ${dos(r['rack_desde'])}–${dos(r['rack_hasta'])} · niveles ${r['nivel_desde']}–${r['nivel_hasta']}`;
+    const tipo = params['tipo'] == null ? 'Sin tipo' : TIPO_LABEL.get(String(params['tipo'])) ?? String(params['tipo']);
+    return `${r['zona'] === 'T' ? 'Tienda' : 'Bodega'} · ${tipo} · pasillos ${r['pasillo_desde']}–${r['pasillo_hasta']} · racks ${dos(r['rack_desde'])}–${dos(r['rack_hasta'])} · niveles ${r['nivel_desde']}–${r['nivel_hasta']}`;
   }
   const archivo = params['archivo'] ? String(params['archivo']) : 'sin nombre';
   return `Archivo ${archivo} (${Number(params['renglones']) || 0} renglones)`;

@@ -1,4 +1,5 @@
 import { rfcCompatible } from './solicitud-gasto.contract';
+import { textoDelFrenoDelRegistro, type MotivoNorma } from './norma-fiscal-cfdi.contract';
 
 /**
  * `[PGP.123]` G.5 — **Cuándo la Suite comprueba un gasto en Kepler (escribe su X-A-10), o por qué no.**
@@ -22,11 +23,21 @@ export interface ValeAComprobar {
   folio_solicitud: string | null;
   /** El importe del vale. */
   total: number | null;
-  /**
-   * El CFDI recibido ligado al vale (`cfdi_uuid` → `fiscal.cfdis`), si lo trae.
-   * `metodo_pago` (`PUE`/`PPD`) decide DG1-b: la regla del mes anterior es de la PUE (Edgar, 2026-12-01).
-   */
-  cfdi?: { uuid: string; total: number; emisor_rfc: string; retenciones: number; metodo_pago?: string | null } | null;
+  /** El CFDI recibido ligado al vale (`cfdi_uuid` → `fiscal.cfdis`), si lo trae. */
+  cfdi?: {
+    uuid: string; total: number; emisor_rfc: string; retenciones: number;
+    /**
+     * `[PGP.235]` `PUE`/`PPD`: decide DG1-b, la regla del mes anterior (Edgar, 2026-12-01). Es de la PUE y sólo de la
+     * PUE; a la PPD la acota la ventana ANUAL de N5, que ya viaja resuelta en `norma`.
+     */
+    metodo_pago?: string | null;
+    /**
+     * `[PGP.226]` Lo que la norma fiscal del CFDI (anexo NF) dice al REGISTRAR el gasto con esta factura
+     * (`frenoDelRegistro`, uso `gasto`): `null` = se puede. Se revisa al comprobar y no sólo al pedir: la factura se
+     * pudo cancelar después, o el vale nació antes del freno. Ausente = quien la leyó no la revisó.
+     */
+    norma?: MotivoNorma | null;
+  } | null;
   /**
    * El vale trae `cfdi_uuid`. Si es `true` y `cfdi` no llegó, la factura NO se pudo leer (o todavía no está en la
    * Suite): no se sabe si casa con la solicitud. ⛔ Nunca se trata como «no trae factura»: así se escribía un gasto a
@@ -72,7 +83,9 @@ export type MotivoSinComprobar =
   | 'factura_distinta'
   | 'lectura_distinta'
   | 'fecha_futura'
-  | 'fecha_otro_mes';
+  | 'fecha_otro_mes'
+  /** `[PGP.226]` La factura está fuera de la norma fiscal: cancelada, emitida, S01 o régimen sin decisión, «no se usa». */
+  | 'fuera_de_norma';
 
 /**
  * A quién le toca: `nadie` (no hay nada que hacer), la Suite, **la sucursal** (comprueba el gasto en Kepler: el «Alta
@@ -130,6 +143,12 @@ export function comprobacionDelVale(v: ValeAComprobar, s: SolicitudAComprobar | 
     return no('sin_medir', 'nadie', 'El vale trae factura y la Suite no la pudo leer: no se sabe si casa con la solicitud');
   }
   if (v.cfdi) {
+    // [PGP.226] Primero la norma: con una factura cancelada o sin efectos fiscales, lo demás no importa. Lo que espera
+    // decisión lo resuelve Contabilidad (o Administración); lo demás, quien pidió el gasto (con otra factura).
+    if (v.cfdi.norma) {
+      return no('fuera_de_norma', v.cfdi.norma.veredicto === 'requiere_autorizacion' ? 'contabilidad' : 'sucursal',
+        `La factura no sirve para el gasto: ${textoDelFrenoDelRegistro(v.cfdi.norma)}`);
+    }
     if (cent(v.cfdi.retenciones) > 0) return no('retencion', 'contabilidad', 'La factura trae retenciones: se comprueba en Kepler');
     // DG1-c (2026-12-01): hasta $1 de diferencia NO detiene. El gasto se escribe por el total de la SOLICITUD, así que
     // un redondeo del timbrado no cambia lo que se asienta; la misma tolerancia con la que el ligador casó esa factura
@@ -155,7 +174,8 @@ export function comprobacionDelVale(v: ValeAComprobar, s: SolicitudAComprobar | 
     // ⭐ DG1-b (Edgar, 2026-12-01): **la regla del mes anterior es de la PUE.** Una PPD no tiene desfase de fecha, así
     // que un gasto suyo (o uno sin factura ligada) no espera a nadie: se asienta con la fecha de HOY, en el mes en
     // curso. Así la póliza nunca cae en un mes ya revisado —que era el riesgo que DG1 cuidaba (42 gastos de noviembre
-    // fechados en octubre)— y lo que sí tiene problema fiscal sigue frenado.
+    // fechados en octubre)— y lo que sí tiene problema fiscal sigue frenado. A la PPD la acota la ventana ANUAL de N5
+    // (`[PGP.235]`), que llega resuelta en `v.cfdi.norma` y ya detuvo arriba.
     // *Cifra (prod, 2026-12-01): 58 vales validados y autorizados esperaban por esta regla, $142,276.62, **0 con CFDI
     // ligado**; entre ellos el 0000529 de la 08 (CFE $28,761.60), cuya factura es PPD.*
     if (esPue(v.cfdi?.metodo_pago)) {
