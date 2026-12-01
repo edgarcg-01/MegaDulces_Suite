@@ -5,13 +5,17 @@ import {
   TenantKnexService, TenantContextService, laneAt, evalInput, composeFreshness, FRESHNESS_UNKNOWN, type Freshness,
 } from '@megadulces/platform-core';
 import {
-  FINANCE_FINDINGS_SINK_PORT, FinanceFindingsSinkPort, FinanceFindingInput, FinanceRuleInput,
+  FINANCE_FINDINGS_SINK_PORT, FinanceFindingsSinkPort, FinanceFindingInput, FinanceRuleInput, NOMBRE_DE_LA_REGLA,
 } from '@megadulces/contracts';
 import {
   TIPO_POLIZA_DIARIO, r2, construirTxt, parsearTxt, vigenciaArchivo, vigenciaPorBanderas, REGEX_LINEA_LEGADA,
   type Movimiento, type PolizaTxtParseada,
 } from './poliza-txt';
+import {
+  frenoDelRegistro, textoDelFrenoDelRegistro, type AutorizacionNorma,
+} from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 import { CFDI_ESTATUS_PORT, type CfdiEstatusPort, type VerificacionCfdis } from './cfdi-estatus.port';
+import { leerAutorizacionesNorma } from '../shared/norma-fiscal-autorizaciones.sql';
 
 /** `[LC.19.1]` Por llamada a «Verificar en el SAT»: ~0.25 s por CFDI → ~25 s, lejos del corte de 100 s de Cloudflare. */
 const LOTE_VERIFICACION_SAT = 100;
@@ -414,6 +418,12 @@ export interface FacturaMes {
   estatus_sat: string;
   /** Cuándo se le preguntó al SAT por última vez (null = nunca). */
   estatus_verificado_at: string | null;
+  /**
+   * `[PGP.227]` Por qué la norma fiscal del CFDI (anexo NF) no deja usarla para la compra: uso S01 o un régimen del
+   * receptor que no es el 612, sin la decisión de Administración o Contabilidad, o decidida «no se usa». `null` = se
+   * puede. La cancelada no se repite aquí: ya la dicen `estatus_sat` y su propio motivo.
+   */
+  fuera_de_norma: string | null;
 }
 
 @Injectable()
@@ -800,7 +810,12 @@ export class PurchaseBookService {
                   (p.importe IS NOT NULL OR g.importe IS NOT NULL OR lu.cfdi_uuid IS NOT NULL) AS ya_en_poliza,
                   (lu.cfdi_uuid IS NOT NULL) AS por_uuid,
                   (c.rfc IS NOT NULL) AS con_cuenta,
-                  (lh.cuenta IS NOT NULL) AS con_historial
+                  (lh.cuenta IS NOT NULL) AS con_historial,
+                  -- [PGP.227] Lo que la norma fiscal del CFDI lee. La regla NO se reescribe aqui: abajo se juntan las
+                  -- candidatas (un superconjunto: S01 o regimen distinto del 612) y la regla de libs/contracts decide.
+                  upper(f.uuid) AS uuid, upper(btrim(f.emisor_rfc)) AS emisor_rfc, f.receptor_uso_cfdi, f.receptor_regimen,
+                  f.emisor_regimen, f.metodo_pago, f.forma_pago, f.estatus_sat,
+                  (lu.cfdi_uuid IS NULL AND d.incluida IS NULL) AS por_default
              FROM fiscal.cfdis f
              LEFT JOIN libro_uuid lu ON lu.cfdi_uuid = upper(f.uuid)
              LEFT JOIN patas p
@@ -858,7 +873,13 @@ export class PurchaseBookService {
                   count(*) FILTER (WHERE sin_asociar AND NOT ya_en_poliza AND con_cuenta AND NOT con_historial)   AS sin_historial,
                   sum(total) FILTER (WHERE sin_asociar AND NOT ya_en_poliza AND con_cuenta AND NOT con_historial) AS monto_sin_historial,
                   count(*) FILTER (WHERE sin_asociar AND NOT ya_en_poliza AND NOT con_cuenta)   AS fuera_catalogo,
-                  sum(total) FILTER (WHERE sin_asociar AND NOT ya_en_poliza AND NOT con_cuenta) AS monto_fuera
+                  sum(total) FILTER (WHERE sin_asociar AND NOT ya_en_poliza AND NOT con_cuenta) AS monto_fuera,
+                  -- [PGP.227] Las que entrarian solas y podrian estar fuera de la norma fiscal: las juzga la regla en TS.
+                  jsonb_agg(jsonb_build_object('uuid', uuid, 'total', total, 'emisor_rfc', emisor_rfc,
+                      'receptor_uso_cfdi', receptor_uso_cfdi, 'receptor_regimen', receptor_regimen, 'emisor_regimen', emisor_regimen,
+                      'metodo_pago', metodo_pago, 'forma_pago', forma_pago, 'estatus_sat', estatus_sat))
+                    FILTER (WHERE sin_asociar AND entra AND por_default
+                              AND (receptor_uso_cfdi = 'S01' OR receptor_regimen IS DISTINCT FROM '612')) AS norma_candidatas
              FROM totales t LEFT JOIN base b ON b.anio_mes = t.anio_mes
             GROUP BY t.anio_mes
          ), libro AS (
@@ -883,6 +904,9 @@ export class PurchaseBookService {
           limit + VENTANA_PRUEBA_MESES, limit /* dec */, limit, limit,
           TIPO_POLIZA_DIARIO, String(FOLIO_LIBRO), limit],
       );
+      // [PGP.227] Lo que getMes deja fuera por la norma fiscal tampoco «entra» en la tarjeta (LC.21: las dos cifras
+      // son la misma). La regla decide sobre las candidatas que juntó el SQL, con las decisiones vivas.
+      const fueraDeNorma = await this.fueraDeNormaPorMes(knex, rows);
       return rows.map((r: Record<string, unknown>) => ({
         anio_mes: r['anio_mes'],
         cfdis: Number(r['cfdis']),
@@ -900,8 +924,8 @@ export class PurchaseBookService {
         monto_faltan: r2(r['monto_faltan']),
         // Lo accionable: es lo que la tarjeta del mes debe mostrar, para que no contradiga
         // al encabezado del detalle (que también cuenta solo lo que entra al TXT).
-        entran: Number(r['entran']),
-        monto_entran: r2(r['monto_entran']),
+        entran: Number(r['entran']) - (fueraDeNorma.get(String(r['anio_mes']))?.n ?? 0),
+        monto_entran: r2(Number(r['monto_entran'] ?? 0) - (fueraDeNorma.get(String(r['anio_mes']))?.monto ?? 0)),
         sin_historial: Number(r['sin_historial'] ?? 0),
         monto_sin_historial: r2(r['monto_sin_historial']),
         fuera_catalogo: Number(r['fuera_catalogo']),
@@ -1050,6 +1074,8 @@ export class PurchaseBookService {
                 coalesce(a.compra_iva_existe, false)    AS compra_iva_existe,
                 f.aso_contabilidad, coalesce(f.estatus_sat, 'desconocido') AS estatus_sat,
                 f.estatus_checked_at,
+                -- [PGP.227] Lo que la norma fiscal del CFDI lee (uso, regimenes, metodo y forma).
+                f.metodo_pago, f.forma_pago, f.receptor_uso_cfdi, f.receptor_regimen, f.emisor_regimen,
                 -- Defensa contra el doble registro mientras el TXT no lleve UUID. Hay DOS
                 -- formas de que una compra ya esté contabilizada, y hay que mirar las dos:
                 --
@@ -1103,6 +1129,13 @@ export class PurchaseBookService {
           run?.id ?? null, this.inicioDeMes(anioMes), this.inicioDelSiguiente(anioMes), tipo],
       );
 
+      // [PGP.227] La norma fiscal del CFDI (anexo NF): la regla vive en libs/contracts y las decisiones de
+      // Administración o Contabilidad tienen un solo lector. Sin la tabla (una base sin la migración de PGP.224) no hay
+      // decisiones, y lo que pide decisión se queda esperándola: nunca se da por autorizado.
+      const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+      const decisiones = (await knex.schema.withSchema('finance').hasTable('cfdi_norm_authorizations'))
+        ? await leerAutorizacionesNorma(knex, this.ctx.requireTenantId(), rows.map((r: Record<string, unknown>) => String(r['uuid'])))
+        : new Map<string, AutorizacionNorma[]>();
       const facturas: FacturaMes[] = rows.map((r: Record<string, unknown>) => {
         const total = r2(r['total']), iva = r2(r['iva']), iepsTotal = r2(r['ieps']);
         // [LC.18] Lo que se acredita es el IEPS al 8 %; el resto queda en el costo, como en el
@@ -1145,7 +1178,22 @@ export class PurchaseBookService {
         // [LC.18] Y en `complemento` el proveedor tiene que haber entrado al libro en los
         // últimos meses: lo que no, queda para que una persona lo revise (ver en_libro_reciente).
         const sinHistorial = tipo === 'complemento' && !enLibroReciente;
-        const porDefault = conCuenta && !yaEnPoliza && !cancelado && !sinHistorial;
+        // [PGP.227] Fuera de la norma fiscal (S01, régimen ≠ 612 sin decisión, o «no se usa») no entra sola. La
+        // cancelada ya tiene su motivo y su bloqueante propios: no se repite.
+        const freno = frenoDelRegistro({
+          uuid: String(r['uuid']), rol: 'recibidas', fecha: String(r['fecha']).slice(0, 10), estatus_sat: estatusSat,
+          metodo_pago: (r['metodo_pago'] as string) ?? null, forma_pago: (r['forma_pago'] as string) ?? null,
+          receptor_uso_cfdi: (r['receptor_uso_cfdi'] as string) ?? null, receptor_regimen: (r['receptor_regimen'] as string) ?? null,
+          emisor_regimen: (r['emisor_regimen'] as string) ?? null, emisor_rfc: (r['emisor_rfc'] as string) ?? null, tipo_comprobante: 'I',
+        }, 'compra', hoy, decisiones.get(String(r['uuid']).toLowerCase()));
+        const fueraDeNorma = freno && freno.regla !== 'cancelada' ? textoDelFrenoDelRegistro(freno) : null;
+        // El motivo del renglón va CORTO (qué regla y dónde se decide): el texto entero de la regla, en una columna
+        // angosta, apilaba ~15 líneas por factura (prueba visual del 2026-11-30). El entero viaja en `fuera_de_norma`.
+        const motivoNorma = freno && fueraDeNorma
+          ? `fuera de la norma fiscal · ${NOMBRE_DE_LA_REGLA[freno.regla] ?? freno.regla} · ${freno.veredicto === 'requiere_autorizacion'
+            ? 'se decide en Finanzas › Facturas fuera de norma' : 'decidida: no se usa'}`
+          : null;
+        const porDefault = conCuenta && !yaEnPoliza && !cancelado && !sinHistorial && !fueraDeNorma;
         return {
           uuid: String(r['uuid']),
           emisor_rfc: String(r['emisor_rfc'] ?? ''),
@@ -1182,6 +1230,7 @@ export class PurchaseBookService {
               : r['incluida'] === true,
           motivo_exclusion: (r['motivo'] as string)
             ?? (cancelado ? 'CFDI cancelado en el SAT' : null)
+            ?? motivoNorma
             ?? detalle
             ?? (conCuenta && sinHistorial
               ? `el proveedor no entró al libro en los últimos ${MESES_HISTORIAL} meses: revísala y márcala si va`
@@ -1193,6 +1242,7 @@ export class PurchaseBookService {
             ? null
             : r['aso_contabilidad'] === true,
           ya_en_poliza: yaEnPoliza,
+          fuera_de_norma: fueraDeNorma,
         };
       });
 
@@ -1240,6 +1290,12 @@ export class PurchaseBookService {
       if (cancelados.length) {
         // Bloqueante, no aviso: un cancelado posteado es un asiento que hay que reversar.
         bloqueantes.push(`${cancelados.length} factura(s) canceladas en el SAT — no se pueden postear`);
+      }
+      // [PGP.227] Marcada a mano y fuera de la norma fiscal: el TXT la acreditaría. Bloquea hasta que se decida o se excluya.
+      const fueraDeNorma = dentro.filter((f) => f.fuera_de_norma);
+      if (fueraDeNorma.length) {
+        bloqueantes.push(`${fueraDeNorma.length} factura(s) fuera de la norma fiscal (uso S01 o régimen distinto del 612): `
+          + 'no se postean hasta que Administración o Contabilidad decidan en Finanzas › Facturas fuera de norma');
       }
       if (sinMapa.length) bloqueantes.push(`${sinMapa.length} factura(s) de un RFC que no está en el mapa de cuentas`);
       if (ctaMala.length) bloqueantes.push(`${ctaMala.length} factura(s) con una cuenta de proveedor que no existe en ContPAQi`);
@@ -1685,6 +1741,36 @@ export class PurchaseBookService {
     return r;
   }
 
+  /**
+   * `[PGP.227]` De las candidatas que juntó el SQL del tablero (las que entrarían solas con uso S01 o un régimen del
+   * receptor distinto del 612), cuántas y cuánto detiene la norma fiscal del CFDI, por mes. La regla es la de
+   * `libs/contracts` y las decisiones las del único lector: el SQL sólo trae un superconjunto (anexo NF §3.3).
+   */
+  private async fueraDeNormaPorMes(knex: Knex, rows: Record<string, unknown>[]): Promise<Map<string, { n: number; monto: number }>> {
+    const out = new Map<string, { n: number; monto: number }>();
+    type Candidata = { uuid: string; total: number; emisor_rfc: string | null; receptor_uso_cfdi: string | null; receptor_regimen: string | null;
+      emisor_regimen: string | null; metodo_pago: string | null; forma_pago: string | null; estatus_sat: string | null };
+    const porMes = rows.map((r) => ({ mes: String(r['anio_mes']), cs: (Array.isArray(r['norma_candidatas']) ? r['norma_candidatas'] : []) as Candidata[] }));
+    const uuids = porMes.flatMap((m) => m.cs.map((c) => c.uuid));
+    if (!uuids.length) return out;
+    const decisiones = (await knex.schema.withSchema('finance').hasTable('cfdi_norm_authorizations'))
+      ? await leerAutorizacionesNorma(knex, this.ctx.requireTenantId(), uuids)
+      : new Map<string, AutorizacionNorma[]>();
+    const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+    for (const { mes, cs } of porMes) {
+      for (const c of cs) {
+        const freno = frenoDelRegistro({ ...c, rol: 'recibidas', fecha: `${mes}-01`, tipo_comprobante: 'I' },
+          'compra', hoy, decisiones.get(c.uuid.toLowerCase()));
+        if (!freno || freno.regla === 'cancelada') continue;
+        const acc = out.get(mes) ?? { n: 0, monto: 0 };
+        acc.n += 1;
+        acc.monto += Number(c.total) || 0;
+        out.set(mes, acc);
+      }
+    }
+    return out;
+  }
+
   private async ensureRun(knex: any, anioMes: string, tipo: TipoCorrida = 'libro') {
     const existente = await knex('finance.purchase_book_runs')
       .where({ anio_mes: anioMes, tipo }).whereNull('deleted_at').first();
@@ -1906,7 +1992,9 @@ export class PurchaseBookService {
       || (f.base_exenta > 0.004 && (!f.cuenta_compra_exenta || !f.compra_exenta_existe))
       || f.base_exenta < -0.004
       // [LC.19.1] Sólo lo que consta vigente ante el SAT (antes: todo lo que no fuera `cancelado`).
-      || !estaVigente(f));
+      || !estaVigente(f)
+      // [PGP.227] Ni lo que la norma fiscal del CFDI detiene.
+      || !!f.fuera_de_norma);
     if (rechazables.length) {
       throw new BadRequestException(
         `${rechazables.length} factura(s) no se pueden postear: ${bloqueantes.join(' · ')}. Resuélvelo o exclúyelas.`,
