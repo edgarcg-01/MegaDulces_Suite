@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 3713 KB, 16507 líneas, 78 secciones.
+> **Índice navegable** — 3715 KB, 16509 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -10,81 +10,81 @@
 | 91 | 98 | 15 | Tracker de Progreso |
 | 99 | 199 | 288 | 📊 Estado global de fases |
 | 200 | 226 | 1 | 🚦 Estado por item (granular) |
-| 227 | 4690 | 978 | 🎯 EN PROGRESO |
-| 4707 | 4744 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
-| 4745 | 4778 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
-| 4779 | 4863 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
-| 4864 | 4967 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
-| 4968 | 5034 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
-| 5035 | 5138 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
-| 5139 | 5222 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
-| 5223 | 5392 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
-| 5393 | 5455 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
-| 5456 | 5528 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
-| 5529 | 5580 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
-| 5581 | 6579 | 294 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
-| 6580 | 6593 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
-| 6594 | 6618 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
-| 6619 | 6641 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
-| 6642 | 6680 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
-| 6681 | 7482 | 78 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
-| 7483 | 7667 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
-| 7668 | 7710 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
-| 7711 | 7788 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
-| 7789 | 7882 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
-| 7883 | 8018 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
-| 8019 | 8035 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
-| 8036 | 8090 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
-| 8091 | 8158 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
-| 8159 | 8411 | 20 | Fase CH — Checadores / Control de asistencia |
-| 8412 | 8477 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
-| 8478 | 8505 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
-| 8506 | 8672 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
-| 8673 | 8701 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
-| 8702 | 9100 | 191 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
-| 9101 | 9163 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
-| 9164 | 9293 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
-| 9294 | 9356 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
-| 9357 | 9517 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
-| 9518 | 9588 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
-| 9589 | 9637 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
-| 9638 | 9670 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
-| 9671 | 10739 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
-| 10740 | 10871 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
-| 10872 | 10925 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
-| 10926 | 10965 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
-| 10966 | 11018 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
-| 11019 | 11085 | 20 | Fase WMS-BI — Análisis BI de Almacén |
-| 11086 | 11248 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
-| 11249 | 11532 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
-| 11533 | 11700 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
-| 11701 | 14131 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
-| 14132 | 14140 | 1 | Fase RR — Ventas por ruta |
-| 14141 | 14460 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
-| 14461 | 14471 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
-| 14472 | 14492 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
-| 14493 | 14503 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
-| 14504 | 14515 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
-| 14516 | 14575 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
-| 14576 | 15003 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
-| 15004 | 15018 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
-| 15019 | 15060 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
-| 15061 | 15228 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
-| 15229 | 15260 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
-| 15261 | 15563 | 83 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 15564 | 15636 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 15637 | 15645 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 15646 | 15766 | 105 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 15773 | 15782 | 1 | 📝 Convenciones |
-| 15783 | 15820 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 15821 | 15839 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 15840 | 15892 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 15893 | 16310 | 135 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 16311 | 16341 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 16342 | 16363 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 16364 | 16397 | 9 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 16398 | 16449 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 16450 | 16597 | 152 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 227 | 4692 | 980 | 🎯 EN PROGRESO |
+| 4709 | 4746 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 4747 | 4780 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 4781 | 4865 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 4866 | 4969 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 4970 | 5036 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5037 | 5140 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5141 | 5224 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5225 | 5394 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5395 | 5457 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 5458 | 5530 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 5531 | 5582 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 5583 | 6581 | 294 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6582 | 6595 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6596 | 6620 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 6621 | 6643 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 6644 | 6682 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 6683 | 7484 | 78 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 7485 | 7669 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 7670 | 7712 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 7713 | 7790 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 7791 | 7884 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 7885 | 8020 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8021 | 8037 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8038 | 8092 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8093 | 8160 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8161 | 8413 | 20 | Fase CH — Checadores / Control de asistencia |
+| 8414 | 8479 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 8480 | 8507 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 8508 | 8674 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 8675 | 8703 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 8704 | 9102 | 191 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9103 | 9165 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9166 | 9295 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9296 | 9358 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9359 | 9519 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 9520 | 9590 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 9591 | 9639 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 9640 | 9672 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 9673 | 10741 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 10742 | 10873 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 10874 | 10927 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 10928 | 10967 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 10968 | 11020 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11021 | 11087 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11088 | 11250 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11251 | 11534 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 11535 | 11702 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 11703 | 14133 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14134 | 14142 | 1 | Fase RR — Ventas por ruta |
+| 14143 | 14462 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 14463 | 14473 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 14474 | 14494 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 14495 | 14505 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 14506 | 14517 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 14518 | 14577 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 14578 | 15005 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15006 | 15020 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15021 | 15062 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15063 | 15230 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15231 | 15262 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15263 | 15565 | 83 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 15566 | 15638 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 15639 | 15647 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 15648 | 15768 | 105 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 15775 | 15784 | 1 | 📝 Convenciones |
+| 15785 | 15822 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 15823 | 15841 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 15842 | 15894 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 15895 | 16312 | 135 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16313 | 16343 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16344 | 16365 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 16366 | 16399 | 9 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 16400 | 16451 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 16452 | 16599 | 152 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -1480,14 +1480,16 @@ Pedido de Edgar (2026-11-17): *«hagamos que nada se capture a mano»*. Firmó D
 
 > Pedido de Francisco tras rastrear a mano las facturas de contado de Morelia Abastos; maqueta aprobada por él el mismo día. **D1 = a (vive en Cortes / Sucursales) y D2 = b (lo construye Francisco con Claude), elegidas por Francisco el 2026-11-26; falta que Edgar las ratifique** (la pantalla es suya: CSU.21–25). Métrica HOY: el paso «Llegó a la empresa» dice «Todavía no se mide»; con el testigo de Bancos (CSU.26, 1–25 nov, 8 sucursales) llegó $19,886,107.18 de $27,672,286.79 (71.9 %); $5,672,784.87 esperan a que **Santander 1604 se pase al banco** (bloqueo de BFU).
 
-- [ ] **[CSU.26]** 🧪 **Cada depósito aplicado a un corte dice dónde está: renglón del banco, Caja General, o por qué todavía no se puede decir** (C0; absorbe CSU.3 y CSU.4). `llegada-al-banco.ts`: `SQL_LLEGADA` + `clasificarLlegada` (7 clases), con la conciliación de Bancos como testigo (no un pareo propio). Los 5 controles OK en prod (`database/scripts/csu26-llegada-prod.js`): `0000363` en el banco, `0000366` en Caja General (`CI-2026-00343`/`CC-2026-00023`), `0000538` sin libro (Santander 1604 hasta el 10-nov), `0000401` sin conciliar, `0000495` puente. Spec 17/17, 8 mutantes muertos; la red en 314 ms. 🧪 2026-11-26 Revisión independiente (2026-11-27): el último día del libro de Bancos ya no cuenta como cubierto (viene cortado en 7 de 16 cuentas; el banco asienta el 99 % a más tardar al día siguiente): sin conciliar 128 depósitos $2,003,858.82 → 99 $947,177.60, por saber → $6,729,466.09, llegó sin cambio; los asientos cancelados de Caja General dejan de ser testigo (0 en la historia de prod).
-- [ ] **[CSU.27]** 🧪 **El corte dice si su dinero llegó, y la venta sin forma de pago deja de ser «Corte distinto»** (C1). `llegada-del-corte.ts`: la venta del turno como testigo (el corte = tickets − devoluciones en 698 de 707), `ventaSinFormaDePago` sobre el `veredictoCuadre` que ya existe, y `llegadaDelCorte` (sin depósito con su edad → sin conciliar → parcial → por saber → llegó). En prod (`database/scripts/csu27-corte-prod.js`): `0000161` llegó + $89,436.19, `0000165` sin conciliar $8,335.54, `0000163` llegó, Zamora `0000154` sin causa. Venta sin forma de pago con testigo: **33 cortes, $471,283.35**. Spec 19/19, 11 mutantes muertos. 🧪 2026-11-26
-- [ ] **[CSU.28]** 🧪 **El detalle del corte muestra la venta del turno: tickets, devoluciones y facturas de contado con sus notas** (C0+C1). `facturas-de-contado.ts`: `SQL_FACTURAS_CONTADO` (facturas `U-D-5`/`U-D-12` con su ticket y sus notas; 174 ms la red), `facturasDelTurno`, `corteDeFactura` (sin corte dice por qué) y `ventaDelTurnoDetalle`, con `mismoTurno` como regla única ticket → corte. En prod (`database/scripts/csu28-turno-prod.js`): `0000161` = 118 tickets − devoluciones = el corte, con 0000373/374/376; nota `UA2501-0000017` −$8,392.25; 379/380 → `0000163`; 471 → `0000024` (oct); 539 → antes del corte POS; Morelia Abastos igual a la consulta directa (246 · $1,237,163.50 · 4 notas). Red: 3,648 de 3,658 facturas con su corte. Spec 18/18, 10 mutantes muertos. 🧪 2026-11-26
-- [ ] **[CSU.29]** 🧪 **El contrato de Cortes / Sucursales trae la llegada al banco y la venta del turno** (C2). Contrato: `CorteCobro.llegada`, `CorteRow.llegada`/`venta_turno`/`venta_sin_forma_de_pago` y en la respuesta `llegada` y `venta_sin_forma_de_pago` (`null` = no medido). Servicio: `anexarFacturaAlBanco` corre las dos consultas en paralelo; si una falla, su parte queda `null` y la pantalla sigue. Medido en prod (`database/scripts/csu29-respuesta-prod.js`): gzip 103 → 137 KB (nov) y 136 → 175 KB (oct); dentro de la base el anexo cuesta 345–507 ms (la venta por turno) → falla «< 500 ms» por 7 ms en un mes completo: deuda `[CSU.29b]`. Invariantes 0 fuera en 707 y 906 cortes. 9 consumidores recorridos, `check:pantalla` 0 nuevas; spec 122/122. Arranque no verificado en local (regla 3). 🧪 2026-11-26
+- [x] **[CSU.26]** ✅ **en prod 2026-11-28 (#652), verificado en prod 2026-11-30** (anexo FB §13) · antes: 🧪 **Cada depósito aplicado a un corte dice dónde está: renglón del banco, Caja General, o por qué todavía no se puede decir** (C0; absorbe CSU.3 y CSU.4). `llegada-al-banco.ts`: `SQL_LLEGADA` + `clasificarLlegada` (7 clases), con la conciliación de Bancos como testigo (no un pareo propio). Los 5 controles OK en prod (`database/scripts/csu26-llegada-prod.js`): `0000363` en el banco, `0000366` en Caja General (`CI-2026-00343`/`CC-2026-00023`), `0000538` sin libro (Santander 1604 hasta el 10-nov), `0000401` sin conciliar, `0000495` puente. Spec 17/17, 8 mutantes muertos; la red en 314 ms. 🧪 2026-11-26 Revisión independiente (2026-11-27): el último día del libro de Bancos ya no cuenta como cubierto (viene cortado en 7 de 16 cuentas; el banco asienta el 99 % a más tardar al día siguiente): sin conciliar 128 depósitos $2,003,858.82 → 99 $947,177.60, por saber → $6,729,466.09, llegó sin cambio; los asientos cancelados de Caja General dejan de ser testigo (0 en la historia de prod).
+- [x] **[CSU.27]** ✅ **en prod 2026-11-28 (#652), verificado en prod 2026-11-30** (anexo FB §13) · antes: 🧪 **El corte dice si su dinero llegó, y la venta sin forma de pago deja de ser «Corte distinto»** (C1). `llegada-del-corte.ts`: la venta del turno como testigo (el corte = tickets − devoluciones en 698 de 707), `ventaSinFormaDePago` sobre el `veredictoCuadre` que ya existe, y `llegadaDelCorte` (sin depósito con su edad → sin conciliar → parcial → por saber → llegó). En prod (`database/scripts/csu27-corte-prod.js`): `0000161` llegó + $89,436.19, `0000165` sin conciliar $8,335.54, `0000163` llegó, Zamora `0000154` sin causa. Venta sin forma de pago con testigo: **33 cortes, $471,283.35**. Spec 19/19, 11 mutantes muertos. 🧪 2026-11-26
+- [x] **[CSU.28]** ✅ **en prod 2026-11-28 (#652), verificado en prod 2026-11-30** (anexo FB §13) · antes: 🧪 **El detalle del corte muestra la venta del turno: tickets, devoluciones y facturas de contado con sus notas** (C0+C1). `facturas-de-contado.ts`: `SQL_FACTURAS_CONTADO` (facturas `U-D-5`/`U-D-12` con su ticket y sus notas; 174 ms la red), `facturasDelTurno`, `corteDeFactura` (sin corte dice por qué) y `ventaDelTurnoDetalle`, con `mismoTurno` como regla única ticket → corte. En prod (`database/scripts/csu28-turno-prod.js`): `0000161` = 118 tickets − devoluciones = el corte, con 0000373/374/376; nota `UA2501-0000017` −$8,392.25; 379/380 → `0000163`; 471 → `0000024` (oct); 539 → antes del corte POS; Morelia Abastos igual a la consulta directa (246 · $1,237,163.50 · 4 notas). Red: 3,648 de 3,658 facturas con su corte. Spec 18/18, 10 mutantes muertos. 🧪 2026-11-26
+- [x] **[CSU.29]** ✅ **en prod 2026-11-28 (#652), verificado en prod 2026-11-30** (anexo FB §13) · antes: 🧪 **El contrato de Cortes / Sucursales trae la llegada al banco y la venta del turno** (C2). Contrato: `CorteCobro.llegada`, `CorteRow.llegada`/`venta_turno`/`venta_sin_forma_de_pago` y en la respuesta `llegada` y `venta_sin_forma_de_pago` (`null` = no medido). Servicio: `anexarFacturaAlBanco` corre las dos consultas en paralelo; si una falla, su parte queda `null` y la pantalla sigue. Medido en prod (`database/scripts/csu29-respuesta-prod.js`): gzip 103 → 137 KB (nov) y 136 → 175 KB (oct); dentro de la base el anexo cuesta 345–507 ms (la venta por turno) → falla «< 500 ms» por 7 ms en un mes completo: deuda `[CSU.29b]`. Invariantes 0 fuera en 707 y 906 cortes. 9 consumidores recorridos, `check:pantalla` 0 nuevas; spec 122/122. Arranque no verificado en local (regla 3). 🧪 2026-11-26
 - [ ] **[CSU.29b]** ⬜ **La venta del turno de un mes completo, en menos de 500 ms** (deuda de CSU.29: hoy 507 ms en la base; índice que la cubra, `CONCURRENTLY` y fuera de horario).
-- [ ] **[CSU.30]** 🧪 **Facturas de contado por tipo, con sus notas y su rastro, en la API** (C2). `GET /finance/cortes-sucursales/facturas` (`month`/`from+to`, `sucursal`, `corte`): resumen por tipo con el estado del corte de cada factura, las facturas con ticket, notas y corte, y los cortes una vez (el mismo `CorteRow` de la lista, con su llegada). Misma llave `FINANCE_CORTES_VER` (spec de arranque lee la metadata de `RolesGuard`); tienda que pide otra sucursal → 403 sin tocar la base. En prod (`database/scripts/csu30-facturas-prod.js`): Morelia Abastos 246 · $1,237,163.50 · 4 notas y 251 · $586,310.30; 376 → 0000161 llegó; 471 → otro periodo; 539 → antes del corte POS. gzip 197 KB la red, 33 KB una sucursal. 138/138; `lint:boundary` limpio. Corrige un error de tipos del commit de CSU.29. 🧪 2026-11-27
-- [ ] **[CSU.31]** 🧪 **Cortes / Sucursales responde «¿llegó el dinero?»** (C3, pantallas 1–2 de la maqueta). La frase del periodo arriba (cuánto llegó, lo por saber con su cuenta, sin conciliar, sin depósito, venta sin forma de pago) y cada número abre sus cortes; «Llegó a la empresa» entra a los indicadores y tres de ellos filtran; «Mostrar» (9 filtros con su número) reemplaza «Sólo con saldo», una sola regla (`cumpleFiltro`) para todo; «¿Llegó?» reemplaza a «Cobro» en la lista (8 columnas, rótulos para el celular); el detalle en 3 pasos (la venta del turno con sus facturas de contado, el arqueo, cada depósito con dónde llegó) y en panel lateral debajo de 68.75rem; el último cobro sin fechas futuras. Spec `finanzas-cortes-sucursales.llegada.spec.ts`. Prueba visual de después en los 3 perfiles (anexo CSU.31): los 3 indicadores y los 5 números de la frase dan en la lista su mismo número; detalle en panel lateral a la vista en Fold y celular; 0 objetivos bajo 44 px; Fold sin desplazamiento dentro de la tabla; contraste AA en claro y oscuro. Spec 29/29 (pantalla 79/79), 15 mutantes muertos, ngc aislado con negativa en rojo. Falta soltar CSU.29–31 juntos y medir en prod. 🧪 2026-11-27 Revisión independiente del diff (2026-11-27): 4 defectos y 4 casos de borde verificados en el código y medidos en prod; corregidos (saldado con devoluciones ≠ «Llegó», «sin conciliar» ≠ «no está», facturas sin turno no se afirman, filtro sin medición se quita, conteos fuera de corte), 8 mutantes en rojo (anexo, CSU.31).
+- [x] **[CSU.30]** ✅ **en prod 2026-11-28 (#652), verificado en prod 2026-11-30** (anexo FB §13) · antes: 🧪 **Facturas de contado por tipo, con sus notas y su rastro, en la API** (C2). `GET /finance/cortes-sucursales/facturas` (`month`/`from+to`, `sucursal`, `corte`): resumen por tipo con el estado del corte de cada factura, las facturas con ticket, notas y corte, y los cortes una vez (el mismo `CorteRow` de la lista, con su llegada). Misma llave `FINANCE_CORTES_VER` (spec de arranque lee la metadata de `RolesGuard`); tienda que pide otra sucursal → 403 sin tocar la base. En prod (`database/scripts/csu30-facturas-prod.js`): Morelia Abastos 246 · $1,237,163.50 · 4 notas y 251 · $586,310.30; 376 → 0000161 llegó; 471 → otro periodo; 539 → antes del corte POS. gzip 197 KB la red, 33 KB una sucursal. 138/138; `lint:boundary` limpio. Corrige un error de tipos del commit de CSU.29. 🧪 2026-11-27
+- [ ] **[CSU.31]** 🚀 **en prod 2026-11-28 (#652), verificado en prod 2026-11-30 salvo el tiempo** (1.6–1.9 s la consulta del mes, 5.9 s la primera del día → `[CSU.33]`); falta para ✅: CSU.33 y que Edgar firme D1–D2 · CSU.UI.14 («Mostrar» decía «Días con conteos…» y contaba cortes) arreglado en local, sale con el siguiente PR · antes: 🧪 **Cortes / Sucursales responde «¿llegó el dinero?»** (C3, pantallas 1–2 de la maqueta). La frase del periodo arriba (cuánto llegó, lo por saber con su cuenta, sin conciliar, sin depósito, venta sin forma de pago) y cada número abre sus cortes; «Llegó a la empresa» entra a los indicadores y tres de ellos filtran; «Mostrar» (9 filtros con su número) reemplaza «Sólo con saldo», una sola regla (`cumpleFiltro`) para todo; «¿Llegó?» reemplaza a «Cobro» en la lista (8 columnas, rótulos para el celular); el detalle en 3 pasos (la venta del turno con sus facturas de contado, el arqueo, cada depósito con dónde llegó) y en panel lateral debajo de 68.75rem; el último cobro sin fechas futuras. Spec `finanzas-cortes-sucursales.llegada.spec.ts`. Prueba visual de después en los 3 perfiles (anexo CSU.31): los 3 indicadores y los 5 números de la frase dan en la lista su mismo número; detalle en panel lateral a la vista en Fold y celular; 0 objetivos bajo 44 px; Fold sin desplazamiento dentro de la tabla; contraste AA en claro y oscuro. Spec 29/29 (pantalla 79/79), 15 mutantes muertos, ngc aislado con negativa en rojo. Falta soltar CSU.29–31 juntos y medir en prod. 🧪 2026-11-27 Revisión independiente del diff (2026-11-27): 4 defectos y 4 casos de borde verificados en el código y medidos en prod; corregidos (saldado con devoluciones ≠ «Llegó», «sin conciliar» ≠ «no está», facturas sin turno no se afirman, filtro sin medición se quita, conteos fuera de corte), 8 mutantes en rojo (anexo, CSU.31).
 - [ ] **[CSU.32]** 🧪 **Pestaña «Facturas de contado» y el rastro de una factura; el buscador acepta factura y ticket** (C3, pantallas 3–4; diseño en el anexo §12). Tercera pestaña de «Cortes y arqueos» con el permiso de Cortes: 4 indicadores que filtran y «Además» con el resto, «Por tipo» de la API, la lista con «A dónde» (la cuenta del corte si es UNA, «N cuentas» si se repartió: nunca se atribuye) y el rastro en panel lateral (factura → ticket → corte → depósitos → banco). Buscador por folio con su tipo, ticket, nota, corte o cuenta; Excel de lo que se ve; ida y vuelta con el detalle del corte (`?factura=`, `?corte=`). API: `estado` por factura (la regla de `por_corte`) y `plazo_cobro_dias`. En prod (sólo lectura, 1–28 nov) el estado suma exactamente `por_corte`; spec 18/18, finance 141/141, ngc y tsgo con negativa; prueba visual en 3 perfiles: cada cifra iguala su lista, 1 búsqueda + 1 clic al rastro, AA claro y oscuro, sin desborde. NO MEDIDO: el endpoint nuevo en la API real y el tiempo en prod. Heredado: filtros bajo 44 px al dedo (CSU.UI.13). 🧪 2026-11-29
+- [ ] **[CSU.33]** ⬜ **La lista de cortes no espera a la llegada: un mes abre en menos de 1.5 s** (C2+C3; CSU.UI.11 medido en prod el 2026-11-30: la consulta de noviembre tarda 1.56–1.88 s y 5.87 s la primera del día, con 3.8 MB de JSON; de eso, 1,268 ms son la respuesta de siempre y 590 ms el anexo). Remedio de §10: la llegada se pide aparte, con su «midiendo…» declarado y nunca como cero. Deja la lista en ~1.3 s, lejos de los 500 ms: el resto es el motor de Edgar. Va después del #656 (mismo componente y servicio). Medir antes y después en prod.
+- [ ] **[CSU.34]** 🧪 **El detalle del corte en un trazo: corte → conteo → depósito → banco** · 🧪 en código 2026-11-30 (anexo FB §14 y el item): en prod con la función nueva, «cubre otros depósitos» pasa de 588 a 14 (las ciertas), 638 repartidos nombran su corte; prueba visual 3 perfiles; 18 mutantes, los 18 mueren; sale en PR propio después del #656 · antes: ⬜ (C2+C3; pedido de Francisco el 2026-11-30 al revisar en prod). Cada depósito en una fila depósito → renglón del banco, con el total del depósito y cuándo lo ligó Bancos (dos datos que la respuesta no trae todavía). Arregla **CSU.UI.15 🔴**: «un abono que cubre este y otros depósitos» sale 588 veces en noviembre y es cierto en 14; en 476 el depósito se repartió entre cortes y en 98 son centavos de redondeo o comisión (anexo FB §10).
 
 ### Fase RA-DYN — Motor de pedido: unir lo que ya sabíamos · 2026-10-02 · ADR-056 / ADR-059
 

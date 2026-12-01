@@ -1,4 +1,4 @@
-import type { CorteCobro, CorteRow, FacturaContado } from '@megadulces/contracts';
+import type { CobroRenglonBanco, CorteCobro, CorteRow, FacturaContado } from '@megadulces/contracts';
 import { money, dmy } from './finanzas-format';
 
 /**
@@ -112,6 +112,100 @@ export function ligaAlRastro(f: Pick<FacturaContado, 'tipo' | 'folio' | 'fecha' 
 /** `[CSU.32]` El rastro de una factura → su corte abierto en Cortes / Sucursales (en el mes del corte). */
 export function ligaAlCorte(c: Pick<CorteRow, 'clave' | 'fecha' | 'sucursal'>): Record<string, string> {
   return { month: c.fecha.slice(0, 7), sucursal: c.sucursal, corte: c.clave };
+}
+
+/**
+ * `[CSU.34]` Hasta cuánto pueden diferir el banco y el depósito cuando la conciliación los casó como el MISMO
+ * depósito: medido en prod (noviembre, 2026-11-30), los pareos con tolerancia, cruzados y de dos partes llegan a $1.00
+ * como máximo. Más que eso ya no es redondeo ni comisión, y la pantalla no lo explica: dice los dos montos.
+ */
+export const CENTAVOS_DE_DIFERENCIA = 1;
+
+/** Los pareos de la conciliación que casan UN abono del banco con VARIOS depósitos de Kepler (por lote o agrupados). */
+const PAREO_DE_VARIOS = /group|lote/;
+
+/** `[CSU.34]` Otro corte al que Kepler aplicó parte del MISMO depósito, con lo que le aplicó. */
+export interface OtroCorteDelDeposito {
+  clave: string;
+  folio: string;
+  fecha: string;
+  aplicado: number;
+}
+
+/** Lo que necesita `otrosCortesDelDeposito` de un corte: el de la lista o el de una factura (`FacturaCorte`). */
+type CorteConCobros = Pick<CorteRow, 'clave' | 'sucursal' | 'folio' | 'fecha' | 'cobros'>;
+
+/**
+ * `[CSU.34]` A qué otros cortes fue el resto de un depósito repartido, buscando en los cortes ya cargados (mismo
+ * documento, mismo folio, misma sucursal). Los que caen fuera del periodo no están: `notasDelDeposito` dice cuánto falta.
+ */
+export function otrosCortesDelDeposito(
+  cortes: Iterable<CorteConCobros>, c: Pick<CorteRow, 'clave' | 'sucursal'>, b: Pick<CorteCobro, 'doc_prefix' | 'folio'>,
+): OtroCorteDelDeposito[] {
+  const otros: OtroCorteDelDeposito[] = [];
+  for (const k of cortes) {
+    if (k.clave === c.clave || k.sucursal !== c.sucursal) continue;
+    const aplicado = k.cobros.filter((x) => x.doc_prefix === b.doc_prefix && x.folio === b.folio).reduce((s, x) => s + x.monto, 0);
+    if (aplicado >= 0.005) otros.push({ clave: k.clave, folio: k.folio, fecha: k.fecha, aplicado: Math.round(aplicado * 100) / 100 });
+  }
+  return otros.sort((x, y) => x.fecha.localeCompare(y.fecha) || x.folio.localeCompare(y.folio));
+}
+
+export type TipoNotaDeposito = 'repartido' | 'varios' | 'centavos' | 'distinto';
+
+/**
+ * Una nota bajo el depósito. `cortes` sólo en «repartido»: los otros cortes que se encontraron (la pantalla los liga).
+ * `fuera`: lo que del resto NO está en los cortes cargados (otro periodo u otra sucursal fuera del alcance).
+ */
+export interface NotaDeposito {
+  tipo: TipoNotaDeposito;
+  texto: string;
+  cortes?: OtroCorteDelDeposito[];
+  fuera?: number;
+}
+
+/**
+ * `[CSU.34]` Qué decir de UN depósito cuando su dinero y el renglón del banco no se ven iguales. Arregla CSU.UI.15:
+ * antes la pantalla comparaba el banco contra lo APLICADO A ESTE CORTE y decía «un abono que cubre este y otros
+ * depósitos» — en noviembre, 588 veces, cierto en 14. Ahora se compara contra el TOTAL del depósito:
+ *  · repartido — el depósito pasa lo aplicado a este corte: Kepler lo repartió; se nombra a qué otros cortes;
+ *  · varios    — la conciliación casó el abono por lote o grupo: ése sí cubre otros depósitos;
+ *  · centavos  — banco y depósito difieren hasta `CENTAVOS_DE_DIFERENCIA` (redondeo o comisión);
+ *  · distinto  — otra diferencia: los dos montos, sin explicación inventada.
+ * Sin el total del depósito (no se midió) no se afirma nada sobre el banco.
+ */
+export function notasDelDeposito(b: CorteCobro, otros: readonly OtroCorteDelDeposito[] = []): NotaDeposito[] {
+  const l = b.llegada ?? null;
+  if (!l) return [];
+  const notas: NotaDeposito[] = [];
+  const total = l.total_deposito ?? null;
+  if (total != null && total - b.monto >= 0.01) {
+    const resto = Math.round((total - b.monto) * 100) / 100;
+    const enOtros = Math.round(otros.reduce((s, o) => s + o.aplicado, 0) * 100) / 100;
+    const fuera = Math.round((resto - enOtros) * 100) / 100;
+    // Sin el otro corte a la vista no se afirma que fue a un corte: Kepler también aplica depósitos a otros cargos.
+    notas.push(otros.length
+      ? { tipo: 'repartido', texto: `El depósito es de ${money(total)}; ${money(resto)} se aplicaron ${otros.length === 1 ? 'al corte' : 'a los cortes'}`, cortes: [...otros], ...(fuera >= 0.01 ? { fuera } : {}) }
+      : { tipo: 'repartido', texto: `El depósito es de ${money(total)}; Kepler aplicó ${money(resto)} fuera de este corte`, cortes: [] });
+  }
+  if (!l.renglones.length || total == null) return notas;
+  if (l.renglones.some((r) => PAREO_DE_VARIOS.test(r.pareo))) {
+    notas.push({ tipo: 'varios', texto: 'Un abono del banco que cubre este y otros depósitos' });
+    return notas;
+  }
+  const banco = Math.round(l.renglones.reduce((s, r) => s + r.monto, 0) * 100) / 100;
+  const dif = Math.round((banco - total) * 100) / 100;
+  if (Math.abs(dif) < 0.01) return notas;
+  notas.push(Math.abs(dif) <= CENTAVOS_DE_DIFERENCIA
+    ? { tipo: 'centavos', texto: `El banco registró ${money(banco)}: ${money(Math.abs(dif))} ${dif < 0 ? 'menos' : 'más'} que el depósito` }
+    : { tipo: 'distinto', texto: `El banco registró ${money(banco)} y el depósito es de ${money(total)}` });
+  return notas;
+}
+
+/** `[CSU.34]` Cuándo casó Bancos el depósito con ese renglón: el momento en que el corte se une con el banco. */
+export function ligadoPorBancos(r: Pick<CobroRenglonBanco, 'ligado_en'>): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(r.ligado_en ?? '');
+  return m ? `Bancos lo ligó el ${dmy(m[1])} a las ${m[2]}` : null;
 }
 
 /** `[CSU.31]` Dónde llegó UN depósito, en palabras. `alerta` = lo aplicado no tiene testigo. */

@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Changed — Cortes y arqueos › Cortes / Sucursales: el detalle del corte, en un trazo «Del corte al banco» (CSU.34 · 2026-11-30 · en código, sin soltar)
+- Arriba del detalle, una vía en el orden del dinero: el corte, lo que contó el cajero (con el mismo veredicto que la columna «Cajero») y cada depósito con dónde llegó. «Corte» baja a la venta del turno y «Conteo» a lo que contó el cajero. Reemplaza al paso 3, que decía lo mismo debajo de todo.
+- Cada renglón del banco dice cuándo lo ligó Bancos: es el momento en que el corte «se une» con el depósito.
+- Fixed: la nota «un abono que cubre este y otros depósitos» comparaba el banco contra lo aplicado a ESE corte; en noviembre salía 588 veces y era cierta en 14. Ahora se compara contra el total del depósito. Si Kepler lo repartió, dice a qué otro corte fue el resto y lo abre con un clic; si la diferencia son centavos, lo dice. La frase queda sólo donde es cierta. Lo mismo en el rastro de «Facturas de contado».
+- Fixed: «Mostrar» decía «Días con conteos fuera de corte · 414» y el número contaba cortes; ahora dice «En días con conteos fuera de corte».
+- Internal: el contrato suma `CobroLlegada.total_deposito` y `CobroRenglonBanco.ligado_en` (`null` = no se midió); `SQL_LLEGADA` los lee de `kdm1.c16` y `bank_recon_matches.created_at`. Sin migración ni permisos.
+
 ### Added — Pagos › Calendario: un pago sale en transferencia y cheques (PGP.234 · 2026-11-30 · en código, sin soltar)
 - «Preparar pago» ofrece «Sale en varias partes (transferencias o cheques)»: cada parte dice cómo sale, su importe y su cuenta de origen. Así se registra la nómina que se paga con una transferencia y varios cheques; vale para cualquier pago.
 - Cada cheque es su propio pago, con su número y a nombre de quién va (en la nómina, la persona que lo cobra): se imprime con ese nombre, su póliza lo lleva y Kepler lo recibe en las observaciones de su X-D-25. Un pago entero con cheque también lleva «a nombre de».

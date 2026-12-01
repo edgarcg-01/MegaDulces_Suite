@@ -32,7 +32,7 @@ import { FINANZAS_SHARED_STYLES } from './finanzas-shared.styles';
 import { money, dmy } from './finanzas-format';
 import {
   type Sev, plural, diasEntre, hoyMx, variantesDeFolio, consultaDeCortes, celdaLlegada, fraseDelCorte, cuentasDelCorte, llegadaDelCobro,
-  llaveFactura, ligaAlCorte,
+  llaveFactura, ligaAlCorte, notasDelDeposito, otrosCortesDelDeposito, ligadoPorBancos, type NotaDeposito, type OtroCorteDelDeposito,
 } from './cortes-sucursales.shared';
 
 // ─── [CSU.32] Facturas de contado: de la factura al banco (anexo FB §12) ───────────────────────────────────────────
@@ -349,11 +349,17 @@ const iso = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${
                 <h3><span class="fc-n">4</span> Los depósitos del corte y dónde está cada uno</h3>
                 @for (b of c.cobros; track b.doc_prefix + b.folio) {
                   <div class="fc-row fc-row-cobro"><span><span class="fc-mono">{{ b.doc_prefix }}-{{ b.folio }}</span>@if (b.fecha) { · {{ dmy(b.fecha) }} } · {{ b.cuenta_tesoreria ?? 'sin cuenta en Kepler' }}</span><span class="num">{{ money(b.monto) }}</span></div>
+                  <!-- [CSU.34] La misma nota que Cortes (CSU.UI.15): el banco contra el TOTAL del depósito, y el resto de
+                       un depósito repartido lleva a su corte. -->
+                  @for (nota of notasDeposito(c, b); track nota.tipo) {
+                    <p class="fc-via-nota">{{ nota.texto }}@for (o of nota.cortes ?? []; track o.clave; let ult = $last) {&ngsp;<a class="fc-link fc-mono" [routerLink]="['/finanzas/cortes-sucursales']" [queryParams]="ligaOtroCorte(c, o)" [attr.aria-label]="'Abrir el corte ' + o.folio">{{ o.folio }}</a>@if ((nota.cortes?.length ?? 0) > 1) {&ngsp;<span class="muted">({{ money(o.aplicado) }})</span> }@if (!ult) {,&ngsp;} }@if (nota.fuera) {&ngsp;y {{ money(nota.fuera) }} fuera de los cortes de este periodo }</p>
+                  }
                   @let ll = llegada(b);
                   <div class="fc-llega" [class.fc-llega-alerta]="ll.alerta">
                     <span class="fc-llega-t"><i class="pi" [class.pi-check]="!ll.alerta && (b.llegada?.estado === 'en_banco' || b.llegada?.estado === 'en_caja_general')" [class.pi-exclamation-circle]="ll.alerta" [class.pi-clock]="b.llegada?.estado === 'banco_sin_libro'" aria-hidden="true"></i>{{ ll.titulo }}</span>
                     @for (x of b.llegada?.renglones ?? []; track $index) {
                       <span class="fc-llega-r">{{ x.cuenta }} · {{ dmy(x.fecha) }} · {{ money(x.monto) }}@if (x.concepto) { · «{{ x.concepto }}» }</span>
+                      @if (ligado(x); as lg) { <span class="fc-llega-r">{{ lg }}</span> }
                     }
                     @for (x of b.llegada?.caja_general ?? []; track x.entrada) {
                       <span class="fc-llega-r">{{ x.entrada }} · {{ dmy(x.fecha) }} · {{ money(x.monto) }} → @if (x.corte) { corte {{ x.corte }} } @else { <span class="muted">sin corte de Caja General todavía</span> }</span>
@@ -428,6 +434,7 @@ const iso = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${
     .fc-llega-t { display:flex; align-items:center; gap:.35rem; color:var(--text-main); }
     .fc-llega-t .pi { font-size:var(--fs-nano); }
     .fc-llega-alerta .fc-llega-t { font-weight:600; }
+    .fc-via-nota { margin:.1rem 0 .1rem 1rem; font-size:var(--fs-xs); line-height:1.45; color:var(--text-muted); }
     .fc-llega-r { overflow-wrap:anywhere; }
   `],
 })
@@ -665,6 +672,12 @@ export class FinanzasFacturasContadoComponent implements OnInit {
   respuesta(r: FilaFactura): string { return respuestaDelRastro(r.f, r.corte); }
   llegada(b: CorteCobro): { titulo: string; alerta: boolean } { return llegadaDelCobro(b); }
   ligaCorte(c: FacturaCorte): Record<string, string> { return ligaAlCorte(c); }
+  /** `[CSU.34]` Las notas de un depósito del corte (CSU.UI.15), con los otros cortes de la respuesta a los que fue el resto. */
+  notasDeposito(c: FacturaCorte, b: CorteCobro): NotaDeposito[] {
+    return notasDelDeposito(b, otrosCortesDelDeposito(Object.values(this.data()?.cortes ?? {}), c, b));
+  }
+  ligaOtroCorte(c: FacturaCorte, o: OtroCorteDelDeposito): Record<string, string> { return ligaAlCorte({ clave: o.clave, fecha: o.fecha, sucursal: c.sucursal }); }
+  ligado(r: { ligado_en: string | null }): string | null { return ligadoPorBancos(r); }
   aplicado(c: FacturaCorte): number { return Math.round(c.cobros.reduce((t, b) => t + b.monto, 0) * 100) / 100; }
   diasAFactura(f: FacturaContado): number { return f.ticket ? diasEntre(f.ticket.fecha, f.fecha) : 0; }
 

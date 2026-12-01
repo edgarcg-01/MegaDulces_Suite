@@ -11,7 +11,7 @@
  *    7744: lo ve Bancos, no esta pantalla.)
  *  · `UA0501-0000495` cuenta 0001 DEVOLUCIONES → puente.
  */
-import { clasificarLlegada, llaveDeDocumento, parametrosLlegada, tipoDeConciliacion, LLEGO, type EvidenciaCruda } from './llegada-al-banco';
+import { clasificarLlegada, llaveDeDocumento, parametrosLlegada, tipoDeConciliacion, LLEGO, SQL_LLEGADA, type EvidenciaCruda } from './llegada-al-banco';
 
 const ev = (x: Partial<EvidenciaCruda>): EvidenciaCruda => ({
   sucursal: '08', c4: 5, c5: 1, folio: '0000000', fecha: '2026-11-03', total: '0.00', cuenta: '1604',
@@ -56,7 +56,7 @@ describe('[CSU.26] dónde está cada depósito — los cinco casos reales', () =
   it('0000363: la conciliación lo casó con Santander 1604 el 3-nov → en el banco', () => {
     const l = clasificarLlegada('banco', R363);
     expect(l.estado).toBe('en_banco');
-    expect(l.renglones).toEqual([{ cuenta: 'STDR 1604', fecha: '2026-11-03', monto: 8600, concepto: 'VENTA MORELIA ABASTOS', pareo: 'motor-tes', debil: false }]);
+    expect(l.renglones).toEqual([{ cuenta: 'STDR 1604', fecha: '2026-11-03', monto: 8600, concepto: 'VENTA MORELIA ABASTOS', pareo: 'motor-tes', debil: false, ligado_en: null }]);
     expect(LLEGO.has(l.estado)).toBe(true);
   });
   it('0000366: su entrada de Caja General cerró en CC-2026-00023 → en Caja General', () => {
@@ -119,5 +119,31 @@ describe('[CSU.26] lo que NO se puede afirmar', () => {
   it('los montos de pg llegan como texto y salen como número a dos decimales', () => {
     const l = clasificarLlegada('banco', { ...R363, renglones: [{ ...R363.renglones[0], monto: '146040.000' }] });
     expect(l.renglones[0].monto).toBe(146040);
+  });
+});
+
+describe('[CSU.34] el total del depósito y cuándo lo ligó Bancos', () => {
+  // 8 Esquinas, 22-nov (medido en prod el 2026-11-30): UA0501-0000401 es de $90,000.00 y Kepler lo repartió en dos
+  // cortes; Bancos lo casó el 25-nov a las 15:37 con STDR 2169 del 23-nov por $90,000.00.
+  const R8E = ev({
+    sucursal: '03', folio: '0000401', fecha: '2026-11-23', total: '90000.00', cuenta: '2169', cuenta_bancos: 'STDR 2169', libro_hasta: '2026-11-27',
+    renglones: [{ cuenta: 'STDR 2169', fecha: '2026-11-23', monto: '90000.00', concepto: 'DEPOSITO EN EFECTIVO', pareo: 'motor-tes', ligado_en: '2026-11-25T15:37' }],
+  });
+  it('el total del depósito sale de kdm1 (no lo aplicado a un corte), como número', () => {
+    expect(clasificarLlegada('banco', R8E).total_deposito).toBe(90000);
+  });
+  it('cada renglón dice cuándo lo casó la conciliación', () => {
+    expect(clasificarLlegada('banco', R8E).renglones[0].ligado_en).toBe('2026-11-25T15:37');
+  });
+  it('⛔ sin evidencia, o con el depósito fuera de kdm1, el total NO se inventa: null (no se midió), nunca 0', () => {
+    expect(clasificarLlegada('banco', null).total_deposito).toBeNull();
+    expect(clasificarLlegada('banco', { ...R8E, total: null }).total_deposito).toBeNull();
+  });
+  it('⛔ una fila vieja sin la fecha de la liga queda null, no una fecha inventada', () => {
+    const sin = { cuenta: 'STDR 2169', fecha: '2026-11-23', monto: '90000.00', concepto: 'DEPOSITO EN EFECTIVO', pareo: 'motor-tes' };
+    expect(clasificarLlegada('banco', { ...R8E, renglones: [sin] }).renglones[0].ligado_en).toBeNull();
+  });
+  it('la consulta pide la fecha de la liga en hora de México', () => {
+    expect(SQL_LLEGADA).toMatch(/'ligado_en', to_char\(rk\.created_at AT TIME ZONE 'America\/Mexico_City'/);
   });
 });
