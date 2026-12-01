@@ -5,6 +5,7 @@ import { CommercialInventoryService } from './commercial-inventory.service';
 import { CommercialInventoryController } from './commercial-inventory.controller';
 import { InventoryCountService } from './inventory-count.service';
 import { InventoryCountController } from './inventory-count.controller';
+import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
 import { InventoryAbcService } from './inventory-abc.service';
 import { InventoryAbcController } from './inventory-abc.controller';
 import { InventoryVarianceService } from './inventory-variance.service';
@@ -15,6 +16,8 @@ import { WarehouseAislesService } from './warehouse-aisles.service';
 import { WarehouseAislesController } from './warehouse-aisles.controller';
 import { InventoryTeamService } from './inventory-team.service';
 import { InventoryTeamController } from './inventory-team.controller';
+import { InventoryRackQueueService } from './inventory-rack-queue.service';
+import { InventoryRackQueueController } from './inventory-rack-queue.controller';
 import { InventoryMonitorGateway } from './inventory-monitor.gateway';
 import { BinLocationService } from './bin-location.service';
 import { BinLocationController } from './bin-location.controller';
@@ -41,8 +44,8 @@ import { ExistenciaHistoricoController } from './existencia-historico.controller
       verifyOptions: jwtVerifyOptions,
     }),
   ],
-  controllers: [CommercialInventoryController, InventoryCountController, InventoryAbcController, WarehouseAislesController, InventoryTeamController, BinLocationController, InventoryInvestigationController, InventoryMonitoringController, InventoryRiskController, ExistenciaController, StockSnapshotController, ExistenciaHistoricoController, InventoryVarianceController],
-  providers: [CommercialInventoryService, InventoryCountService, InventoryAbcService, CycleCountSchedulerService, WarehouseAislesService, InventoryTeamService, InventoryMonitorGateway, BinLocationService, InventoryInvestigationService, InventoryMonitoringService, InventoryRiskService, ExistenciaService, StockSnapshotService, ExistenciaHistoricoService, InventoryVarianceService, InventoryCountPlanService],
+  controllers: [CommercialInventoryController, InventoryCountController, InventoryAbcController, WarehouseAislesController, InventoryTeamController, InventoryRackQueueController, BinLocationController, InventoryInvestigationController, InventoryMonitoringController, InventoryRiskController, ExistenciaController, StockSnapshotController, ExistenciaHistoricoController, InventoryVarianceController],
+  providers: [ContarOAsignadoGuard, CommercialInventoryService, InventoryCountService, InventoryAbcService, CycleCountSchedulerService, WarehouseAislesService, InventoryTeamService, InventoryRackQueueService, InventoryMonitorGateway, BinLocationService, InventoryInvestigationService, InventoryMonitoringService, InventoryRiskService, ExistenciaService, StockSnapshotService, ExistenciaHistoricoService, InventoryVarianceService, InventoryCountPlanService],
   exports: [CommercialInventoryService, InventoryCountService, InventoryAbcService, WarehouseAislesService, BinLocationService, InventoryInvestigationService, InventoryMonitoringService, InventoryRiskService, ExistenciaService, StockSnapshotService, InventoryVarianceService, InventoryCountPlanService],
 })
 export class CommercialInventoryModule {}

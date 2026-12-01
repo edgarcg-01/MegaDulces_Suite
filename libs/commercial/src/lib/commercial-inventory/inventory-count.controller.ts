@@ -15,7 +15,6 @@ import type {
   OpenCycleCountDto,
   SubmitCountDto,
   ResolveItemDto,
-  InventoryCountItemRow,
 } from './inventory-count.service';
 import {
   RolesGuard,
@@ -24,12 +23,20 @@ import {
   Permission,
   isPlatformAdminRole,
 } from '@megadulces/platform-core';
+import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
+import type { InventoryCountItemRow } from './inventory-count.service';
 
 /**
  * Inventario físico (Fase I). Endpoints gateados por la jerarquía:
  *   CONTAR      → enviar conteos (ciego).
  *   SUPERVISAR  → abrir folio, ver avance/items, calcular discrepancias, resolver.
  *   RECONCILIAR → autorizar el ajuste de saldo y cerrar.
+ *
+ * `[IC.27]` Las rutas del CONTADOR ya no piden la clave con `@RequirePermissions`: llevan
+ * `@UseGuards(ContarOAsignadoGuard)`, que deja pasar a quien trae `CONTAR` **o a quien está
+ * asignado como contador en ese folio**. El equipo de un inventario se arma con gente de otras
+ * sucursales y de oficinas (promotoras incluidas) que no tiene la clave — y la asignación se
+ * apaga sola al cerrarse el folio. El teórico (`:id/items`) NO se movió: sigue en `SUPERVISAR`.
  */
 @ApiTags('commercial-inventory-counts')
 @ApiBearerAuth()
@@ -46,14 +53,14 @@ export class InventoryCountController {
   }
 
   @Get('mine')
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_CONTAR)
+  @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Folios que el contador puede contar (asignado, o folios sin contadores asignados)' })
   myFolios() {
     return this.service.myCountingFolios();
   }
 
   @Get('resolve')
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_CONTAR)
+  @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Resolver código de barras/SKU → identificación del producto (ciego, sin existencia)' })
   resolveProduct(@Query('barcode') barcode?: string, @Query('product_id') productId?: string) {
     return this.service.resolveProduct(barcode, productId);
@@ -108,35 +115,35 @@ export class InventoryCountController {
   }
 
   @Post(':id/count')
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_CONTAR)
+  @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Registrar conteo CIEGO (barcode o product_id)' })
   submit(@Param('id') id: string, @Body() body: SubmitCountDto) {
     return this.service.submitCount(id, body);
   }
 
   @Get(':id/count-progress')
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_CONTAR)
+  @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Avance CIEGO para el contador (sin teórico ni varianza)' })
   countProgress(@Param('id') id: string) {
     return this.service.counterProgress(id);
   }
 
   @Get(':id/catalog')
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_CONTAR)
+  @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Catálogo blind-safe del folio (sku/barcode/nombre/ubic., SIN existencia) para pre-cache offline' })
   catalog(@Param('id') id: string) {
     return this.service.counterCatalog(id);
   }
 
   @Post(':id/session/start')
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_CONTAR)
+  @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'El contador abre su jornada de conteo (modo foco)' })
   startSession(@Param('id') id: string) {
     return this.service.startSession(id);
   }
 
   @Post(':id/session/finish')
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_CONTAR)
+  @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'El contador termina su jornada de conteo' })
   finishSession(@Param('id') id: string) {
     return this.service.finishSession(id);
@@ -157,7 +164,7 @@ export class InventoryCountController {
   }
 
   @Post(':id/interruption')
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_CONTAR)
+  @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Registrar que el contador salió de la app (background/lock) durante el folio' })
   interruption(
     @Param('id') id: string,
