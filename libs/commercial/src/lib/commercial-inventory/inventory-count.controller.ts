@@ -64,6 +64,21 @@ import type { InventoryCountItemRow } from './inventory-count.service';
 export class InventoryCountController {
   constructor(private readonly service: InventoryCountService) {}
 
+  /*
+    ⭐ `[ICR.M57]` La LISTA de folios la puede ver quien cuenta, y esto se midio, no se supuso.
+
+    `[ICR.M52]` dejo esta ruta sin marcar y en prod aparecio el bloqueo: "david_cisneros pidio
+    GET /commercial/inventory/counts". Revisado lo que devuelve `listCounts`: folio, almacen,
+    tipo, estado, vuelta, fechas y los CONTEOS AGREGADOS (cuantos renglones, cuantos con primera
+    y segunda vuelta). Ni teorico, ni varianza, ni valor, ni una sola cantidad ajena -- o sea
+    que no hay nada aqui que un conteo ciego deba esconder.
+
+    ⛔ Negar por omision es lo correcto; equivocarse del lado de negar y corregir con la
+    medicion en la mano tambien. Lo que NO vale es abrirla "por si acaso": se abre porque se
+    reviso que devuelve. Medido en los logs de prod: era la UNICA ruta sobre-bloqueada (4
+    intentos); todo el resto del flujo del contador pasaba limpio.
+  */
+  @ContadorPuede()
   @Get()
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_VER)
   @ApiOperation({ summary: 'Listar folios de inventario' })
