@@ -4108,6 +4108,10 @@ export interface InventoryRackBoard {
     release_reason: string | null;
     personas: number;
     productos_capturados: number;
+    /** `[ICR.M54]` Cuándo entró la última captura de este anaquel en esta vuelta. */
+    ultima_captura: string | null;
+    /** `[ICR.M54]` Minutos de silencio: lo que distingue «contando» de «detenido». */
+    minutos_sin_capturar: number | null;
   }[];
   resumen: { libres: number; tomados: number; terminados: number };
 }
