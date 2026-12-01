@@ -16,6 +16,23 @@
 - Fixed: «Mostrar» decía «Días con conteos fuera de corte · 414» y el número contaba cortes; ahora dice «En días con conteos fuera de corte».
 - Internal: el contrato suma `CobroLlegada.total_deposito` y `CobroRenglonBanco.ligado_en` (`null` = no se midió); `SQL_LLEGADA` los lee de `kdm1.c16` y `bank_recon_matches.created_at`. Sin migración ni permisos.
 
+### Added — Compras › Proveedores: la ficha de Revisión del lado venta y el plan de trabajo anual (PQ.3.30 · PQ.3.11 · 2026-11-30 · en código, sin soltar)
+- **Revisión › la ficha, lado venta.** Después de la compra, «Venta de su línea», sin impuestos:
+  - venta y margen de los productos de su línea en el catálogo;
+  - las categorías de Kepler (tipo › grupo) que juntan el 80 % de su venta, con su parte de toda la categoría en Mega Dulces; el resto, a un clic;
+  - dónde se vende: cada sucursal y las rutas de reparto juntas.
+- El periodo se dice: el trimestre que cerró si Kepler ya lo cubría entero; si no, el trimestre en curso hasta ayer, con su porqué.
+- El contado no fiscal (U-D-12) queda fuera, con su monto: ahí Kepler mezcla la re-factura de las rutas vecinales.
+- Canal y principales clientes salen como «no se mide todavía», con su porqué (PQ.3.31).
+- **Acuerdos › Plan de trabajo.** Una vista nueva en la misma pestaña:
+  - cuántos proveedores del 80 % de la compra no tienen plan del año;
+  - cifras que filtran y lo que falta primero;
+  - el avance de los acuerdos de sus reuniones de plan («2 de 3 cumplidos · 1 vencido»);
+  - el plan de cada proveedor con sus reuniones, su avance por área y sus acuerdos.
+- «Agendar plan de trabajo» abre Citas con el proveedor, el tipo y el año puestos.
+- Changed: Citas acepta `&anio=` al agendar un plan de trabajo; Acuerdos acepta `?modo=plan&anio=`.
+- Quién entra: las llaves de Citas, sin llaves nuevas; nadie tiene que volver a entrar. Sin migraciones.
+- Internal: `GET /compras/proveedores/revision/:codigo/venta` y `GET /compras/proveedores/acuerdos/plan?anio=`; `universoConPeso` (el 80 % de la Revisión) lo comparten Revisión y el plan.
 ### Fixed — Contabilidad › Cierre: el testigo de Ventas cuenta sólo facturas de venta, y el ajuste de abono mide lo que la factura sigue debiendo ante el SAT (PGP.228 · 2026-11-30 · en código, sin soltar)
 - Cierre contable: el testigo de Ventas sumaba todas las facturas emitidas; desde finales de octubre eso incluye los recibos de nómina, y la cobertura de 2026 se veía en ~0.87 en vez de ~0.91. Ahora cuenta sólo las facturas de venta del régimen 612 que no están canceladas, y la etiqueta lo dice («con impuestos»). Ningún mes cambia de color.
 - El cuadre fiscal del ingreso, CFDI por CFDI, ya no presenta las 27 facturas de renta (régimen 606) como «plaza en Wincaja» ni las canceladas como diferencia de importe.

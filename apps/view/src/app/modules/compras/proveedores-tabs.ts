@@ -11,9 +11,9 @@ import { Permission } from '../../core/constants/permissions';
  *  - **Citas** — `/compras/citas`: la agenda de reuniones con el proveedor (PQ.3.8): EXISTE. Las visitas por WhatsApp
  *    (PQ.3.13) y la invitación (PQ.3.12) entran sobre ella.
  *  - **Revisión** — `/compras/revision`: a quién le debemos la revisión de negocio del periodo y su ficha (PQ.3.9): EXISTE,
- *    con las llaves de Citas. El lado venta de la ficha (PQ.3.30): por construir.
+ *    con las llaves de Citas. El lado venta de la ficha (PQ.3.30): EXISTE, aparte de la ficha (`…/:codigo/venta`).
  *  - **Acuerdos** — `/compras/acuerdos`: lo pactado en cada reunión, con dueño y fecha (PQ.3.10): EXISTE, con las llaves
- *    de Citas (DC44). El plan de trabajo anual (PQ.3.11): por construir.
+ *    de Citas (DC44). El plan de trabajo anual (PQ.3.11): EXISTE, como vista de la misma pestaña (`?modo=plan&anio=`).
  *  - **Listas de precios** — la del proveedor, con su vigencia y cada cambio autorizado (PQ.155, anexo P):
  *    por construir; hoy sólo hay una ruta de marcador en Catálogo (`/compras/catalogo/listas-precios`).
  *

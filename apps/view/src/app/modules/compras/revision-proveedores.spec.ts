@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { FilaRevision, ListaRevision } from '@megadulces/contracts';
 import {
-  agendarRevision, filtrarRevision, historiaEnPalabras, mesEnPalabras, periodicidadEnPalabras, pesoEnPalabras, plazoEnPalabras,
+  agendarRevision, categoriaEnPalabras, categoriasDeEntrada, filtrarRevision, pisoEnPalabras, ventanaEnPalabras, historiaEnPalabras, mesEnPalabras, periodicidadEnPalabras, pesoEnPalabras, plazoEnPalabras,
   proveedorEnPalabras, respuestaRevision, saldoDeCartera, situacionAparte, ultimaEnPalabras,
 } from './revision-proveedores';
 
@@ -116,5 +116,37 @@ describe('[PQ.3.9] Revisión · en palabras', () => {
     expect(plazoEnPalabras({ measured: true, plazo_dias: null, base_plazo: null, estado: 'sin_plazo' })).toBe('Sin plazo capturado.');
     expect(plazoEnPalabras({ measured: true, plazo_dias: null, base_plazo: null, estado: 'interno' })).toMatch(/interno/);
     expect(plazoEnPalabras({ measured: true, plazo_dias: null, base_plazo: null, estado: 'sin_ficha' })).toMatch(/no tiene ficha viva/);
+  });
+});
+
+describe('[PQ.3.30] Revisión · el lado venta en palabras', () => {
+  const ventana = { tipo: 'en_curso' as const, desde: '2026-10-01', hasta: '2026-11-29', etiqueta: 'oct–dic 2026, a la fecha', kepler_desde: '2026-09-30',
+    motivo: 'El trimestre jul–sep 2026 no está completo en Kepler: la última sucursal empezó a vender ahí el 30 sep 2026.' };
+
+  it('el periodo: cuál, sus días, por qué no es el cerrado y hasta cuándo hay venta', () => {
+    expect(ventanaEnPalabras({ ventana, al: '2026-11-28' })).toBe('Oct–dic 2026, a la fecha: del 1 oct 2026 al 29 nov 2026. '
+      + 'El trimestre jul–sep 2026 no está completo en Kepler: la última sucursal empezó a vender ahí el 30 sep 2026. Con venta hasta el 28 nov 2026.');
+    expect(ventanaEnPalabras({ ventana: { ...ventana, tipo: 'cerrado', etiqueta: 'oct–dic 2026', desde: '2026-10-01', hasta: '2026-12-31', motivo: null }, al: null }))
+      .toBe('Oct–dic 2026: del 1 oct 2026 al 31 dic 2026. Su línea no vendió en el periodo.');
+  });
+
+  it('la categoría de Kepler: el par, o lo que haya, o que no tiene', () => {
+    expect(categoriaEnPalabras({ tipo: 'DULCES', grupo: 'GOMITAS' })).toBe('DULCES › GOMITAS');
+    expect(categoriaEnPalabras({ tipo: 'DULCES', grupo: null })).toBe('DULCES');
+    expect(categoriaEnPalabras({ tipo: null, grupo: null })).toBe('Sin categoría en Kepler');
+  });
+
+  it('de entrada, las categorías que juntan el 80 %, al menos 3 (si hay)', () => {
+    const v = (...xs: number[]) => xs.map((venta) => ({ venta }));
+    expect(categoriasDeEntrada(v(50, 25, 15, 7, 3))).toBe(3);
+    expect(categoriasDeEntrada(v(30, 20, 15, 15, 10, 5, 5))).toBe(4); // 30+20+15+15 = 80 %: el 80 % exacto ya junta
+    expect(categoriasDeEntrada(v(95, 3, 1, 1))).toBe(3);
+    expect(categoriasDeEntrada(v(100))).toBe(1);
+    expect(categoriasDeEntrada([])).toBe(0);
+  });
+
+  it('dónde se vende: la sucursal por nombre; las rutas con cuántas son', () => {
+    expect(pisoEnPalabras({ nombre: 'Padre Hidalgo', rutas: null })).toBe('Padre Hidalgo');
+    expect(pisoEnPalabras({ nombre: 'Rutas de reparto', rutas: 6 })).toBe('Rutas de reparto (6)');
   });
 });
