@@ -182,9 +182,16 @@ export class InventoryCountController {
   @Post(':id/advance-pass')
   @UseGuards(NoContadorDelFolioGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
-  @ApiOperation({ summary: 'Avanzar de fase (1→2) o cerrar conteo a revisión, si la pasada está 100% cubierta' })
-  advancePass(@Param('id') id: string) {
-    return this.service.advancePass(id);
+  @ApiOperation({
+    summary:
+      'Avanzar de fase (1→2) o cerrar a revisión. Si faltan productos devuelve 409 con la LISTA; ' +
+      'con {forzar:true} avanza igual y los deja declarados como no contados — ICR.M38',
+  })
+  advancePass(
+    @Param('id') id: string,
+    @Body() body?: { forzar?: boolean },
+  ): Promise<{ current_pass: number; status: string; next: string }> {
+    return this.service.advancePass(id, { forzar: body?.forzar === true });
   }
 
   @Post(':id/interruption')

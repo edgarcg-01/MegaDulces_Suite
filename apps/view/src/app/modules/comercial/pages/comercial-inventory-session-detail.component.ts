@@ -128,6 +128,32 @@ interface LiveCountEntry {
         </div>
       }
 
+      <!--
+        [ICR.M38] CUALES faltan, no cuantos. Antes el 409 decia «faltan 12» y ahi terminaba:
+        quien supervisa quedaba con el folio trabado y sin forma de saber cuales ni en que
+        anaquel. Con 61 renglones se recorre a ojo; con los 2,143 de un conteo total, no.
+      -->
+      @if (faltantes().length) {
+        <div class="in-faltantes">
+          <b>Faltan {{ totalFaltantes() }} producto(s) por contar</b>
+          @if (totalFaltantes() > faltantes().length) {
+            <span class="in-faltantes-tope"> — se listan los primeros {{ faltantes().length }}</span>
+          }
+          <ul>
+            @for (f of faltantes(); track f.sku) {
+              <li>
+                <span class="in-faltantes-rack">{{ f.rack }}</span>
+                <b>{{ f.sku }}</b> {{ f.nombre }}
+              </li>
+            }
+          </ul>
+          <div class="in-faltantes-acciones">
+            <button pButton size="small" severity="secondary" (click)="avanzarIgual()"><span class="p-button-label">Avanzar igual</span></button>
+            <button pButton size="small" [text]="true" severity="secondary" (click)="faltantes.set([])"><span class="p-button-label">Cerrar</span></button>
+          </div>
+        </div>
+      }
+
       <!-- [CNT.1] QUE FALTA PARA PODER CERRAR, antes del boton y no despues del 409.
            Medido en prod: los 6 folios que existen estan CANCELADOS -- 18,845 renglones y 9
            contados. El coverage guard de reconcile() es correcto y de diseno (un no-contado no
@@ -440,6 +466,22 @@ interface LiveCountEntry {
       line-height: 1.5; max-width: 90ch;
     }
     .in-bloqueos ul { margin: .25rem 0 .25rem 1.1rem; padding: 0; }
+    /*
+      [ICR.M38] La lista de lo que falta contar. Usa --warn-soft-fg como texto por la misma
+      razon que .in-bloqueos: el -fg pelado es color de relleno y da 1.95:1 sobre este fondo.
+      El anaquel va primero y en monoespaciada porque es el dato con el que alguien CAMINA.
+    */
+    .in-faltantes {
+      font-size: var(--fs-sm); color: var(--warn-soft-fg); margin: 0 0 1rem;
+      padding: .55rem .8rem; border-left: 3px solid var(--warn-fg);
+      background: color-mix(in srgb, var(--warn-fg) 7%, transparent); border-radius: 4px;
+      line-height: 1.5; max-width: 90ch;
+    }
+    .in-faltantes ul { margin: .4rem 0; padding: 0 0 0 .2rem; list-style: none; }
+    .in-faltantes li { padding: .15rem 0; }
+    .in-faltantes-rack { display: inline-block; min-width: 5.5rem; font-family: var(--font-mono, monospace); font-weight: 700; }
+    .in-faltantes-tope { font-size: var(--fs-xs); }
+    .in-faltantes-acciones { display: flex; gap: .5rem; margin-top: .5rem; }
     .in-bloqueos-pie { display: block; color: var(--fg-3); margin-top: .25rem; }
     .in-listo { font-size: var(--fs-xs); color: var(--ok-fg); margin: 0 0 1rem; }
     .in-head-actions { display: flex; gap: .5rem; align-items: center; }
@@ -880,21 +922,62 @@ export class ComercialInventorySessionDetailComponent {
       .subscribe({ next: (r) => this.sessions.set(r), error: () => { /* no crítico */ } });
   }
 
-  advancePass() {
+  /**
+   * ⭐⭐ `[ICR.M38]` **«Faltan 12» no sirve si no se puede llegar a esos 12.**
+   *
+   * Edgar, cerrando el ensayo: *«no deja cerrar porque marca que faltan productos, pero
+   * dejemos cerrar con advertencia, o que diga dónde están los productos o lo que falta»*.
+   *
+   * El servidor ahora devuelve la LISTA (SKU, nombre y anaquel) con el 409, y acá se pinta en
+   * vez de un aviso con un número. La salida no es sólo informar: se puede **avanzar igual**,
+   * a propósito, y el diálogo dice qué significa eso.
+   *
+   * ⛔ Forzar mueve la FASE, nunca el ajuste de existencias: `reconcile` tiene su propia
+   * compuerta y sigue frenado mientras haya un renglón sin valor final. Lo que se evita es que
+   * un folio quede trabado toda la noche por tres productos que ya nadie va a ir a buscar; lo
+   * que no se pierde es que esos tres sigan declarados como NO CONTADOS.
+   */
+  readonly faltantes = signal<{ sku: string | null; nombre: string | null; rack: string | null }[]>([]);
+  readonly totalFaltantes = signal(0);
+
+  advancePass(forzar = false) {
     this.advancing.set(true);
-    this.svc.inventoryAdvancePass(this.countId)
+    this.svc.inventoryAdvancePass(this.countId, forzar)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
           this.advancing.set(false);
+          this.faltantes.set([]); this.totalFaltantes.set(0);
           this.toast.add({
             severity: 'success',
             summary: r.next === 'review' ? 'Conteo cerrado — en revisión' : `Fase ${r.current_pass} habilitada`,
           });
           this.load();
         },
-        error: (e) => { this.advancing.set(false); this.toast.add({ severity: 'warn', summary: 'No se pudo avanzar', detail: e?.error?.message }); },
+        error: (e) => {
+          this.advancing.set(false);
+          if (e?.error?.code === 'FASE_INCOMPLETA') {
+            this.faltantes.set(e.error.faltantes ?? []);
+            this.totalFaltantes.set(Number(e.error.total_sin_contar) || 0);
+            return; // el panel de abajo lo explica; un toast rojo no agrega nada
+          }
+          this.toast.add({ severity: 'warn', summary: 'No se pudo avanzar', detail: e?.error?.message });
+        },
       });
+  }
+
+  /** `[ICR.M38]` Avanzar sabiendo que quedan sin contar. Pide confirmación con el número. */
+  avanzarIgual() {
+    this.confirm.confirm({
+      header: 'Avanzar con productos sin contar',
+      message:
+        `Quedan ${this.totalFaltantes()} producto(s) sin contar. Si avanzas, quedan declarados `
+        + 'como NO CONTADOS: no se toman como cero, y habrá que resolverlos uno por uno antes '
+        + 'de poder reconciliar el folio.',
+      acceptLabel: 'Avanzar igual',
+      rejectLabel: 'Mejor los cuento',
+      accept: () => this.advancePass(true),
+    });
   }
 
   fmtDuration(s: number | null): string {

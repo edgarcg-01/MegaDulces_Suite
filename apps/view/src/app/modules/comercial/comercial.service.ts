@@ -1940,8 +1940,12 @@ export class ComercialService {
     return this.http.get<InventoryCountSession[]>(`${this.base}/inventory/counts/${countId}/sessions`);
   }
 
-  inventoryAdvancePass(countId: string) {
-    return this.http.post<{ current_pass: number; status: string; next: string }>(`${this.base}/inventory/counts/${countId}/advance-pass`, {});
+  /**
+   * `[ICR.M38]` Con `forzar` avanza aunque falten productos por contar. No afloja el dinero:
+   * `reconcile` sigue frenado mientras haya un renglón sin valor final.
+   */
+  inventoryAdvancePass(countId: string, forzar = false) {
+    return this.http.post<{ current_pass: number; status: string; next: string }>(`${this.base}/inventory/counts/${countId}/advance-pass`, { forzar });
   }
 
   // Stock muerto (analytics)

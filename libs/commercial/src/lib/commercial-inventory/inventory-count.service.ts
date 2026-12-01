@@ -3491,7 +3491,10 @@ export class InventoryCountService {
    *   última pasada            → review (el supervisor calcula discrepancias)
    * (SUPERVISAR)
    */
-  async advancePass(countId: string) {
+  async advancePass(
+    countId: string,
+    opciones?: { forzar?: boolean },
+  ): Promise<{ current_pass: number; status: string; next: string }> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     const result = await this.tk.run(async (trx) => {
       const count = await this.getCountOrThrow(trx, countId);
@@ -3499,13 +3502,73 @@ export class InventoryCountService {
         throw new ConflictException(`El folio está en '${count.status}'; no admite avanzar de fase.`);
       const pass = Number(count.current_pass) || 1;
       const col = pass >= 2 ? 'count_2' : 'count_1';
-      const [{ n }] = await trx('commercial.inventory_count_items')
-        .where({ count_id: countId })
-        .whereNull(col)
-        .count('* as n');
-      const uncounted = Number(n) || 0;
-      if (uncounted > 0)
-        throw new ConflictException(`Fase ${pass} incompleta: faltan ${uncounted} SKU(s) por contar.`);
+
+      /*
+        ⭐⭐ `[ICR.M38]` **«Faltan 12» no sirve si no se puede llegar a esos 12.**
+
+        Edgar, cerrando el ensayo: *«no deja cerrar porque marca que faltan productos, pero
+        dejemos cerrar con advertencia, o que diga dónde están los productos o lo que falta»*.
+
+        Esto decía el número y nada más. Quien supervisa quedaba con un folio trabado y sin
+        forma de saber **cuáles** ni **en qué anaquel** — con 61 renglones se recorre a ojo;
+        con los 2,143 de un conteo total, no.
+
+        Ahora el 403 lleva la LISTA: SKU, nombre y el anaquel donde el catálogo dice que vive,
+        para poder mandar a alguien a contarlos. Se topa en 25 y el error dice el total, porque
+        un mensaje de error que crece sin límite deja de leerse.
+      */
+      const faltantes = await trx('commercial.inventory_count_items as i')
+        .leftJoin('public.products as p', 'p.id', 'i.product_id')
+        .leftJoin('commercial.v_warehouse_racks as r', 'r.id', 'i.aisle_id')
+        .where('i.count_id', countId)
+        .whereNull(`i.${col}`)
+        .select(
+          trx.raw('COALESCE(p.sku, i.product_sku) AS sku'),
+          trx.raw('p.nombre AS nombre'),
+          trx.raw('r.code AS rack'),
+        )
+        .orderByRaw('r.walk_sequence ASC NULLS LAST, 1')
+        .limit(26);
+      const uncounted = faltantes.length;
+      if (uncounted > 0) {
+        const TOPE = 25;
+        const muestra = (faltantes as { sku: string | null; nombre: string | null; rack: string | null }[])
+          .slice(0, TOPE)
+          .map((f) => ({ sku: f.sku, nombre: f.nombre, rack: f.rack ?? 'sin anaquel' }));
+        const [{ n: totalReal }] = await trx('commercial.inventory_count_items')
+          .where({ count_id: countId })
+          .whereNull(col)
+          .count('* as n');
+        const total = Number(totalReal) || uncounted;
+
+        /*
+          ⭐ Y se puede avanzar IGUAL, a propósito y con el motivo escrito. No afloja el
+          dinero: `reconcile` sigue frenado por su propia compuerta mientras haya un renglón
+          sin valor final (`bloqueosParaReconciliar`), así que forzar acá mueve la FASE, nunca
+          el ajuste de existencias. Lo que se gana es que un folio no quede trabado toda la
+          noche por tres productos que ya nadie va a ir a buscar; lo que no se pierde es que
+          esos tres sigan declarados como no contados y haya que resolverlos uno por uno.
+        */
+        if (!opciones?.forzar) {
+          throw new ConflictException({
+            statusCode: 409,
+            error: 'Conflict',
+            code: 'FASE_INCOMPLETA',
+            total_sin_contar: total,
+            faltantes: muestra,
+            mostrados: muestra.length,
+            message:
+              `Fase ${pass} incompleta: faltan ${total} producto(s) por contar` +
+              (total > TOPE ? ` (se listan los primeros ${TOPE})` : '') +
+              '. Puedes avanzar de todos modos: quedarán declarados como NO CONTADOS y habrá ' +
+              'que resolverlos uno por uno antes de reconciliar.',
+          });
+        }
+        this.logger.warn(
+          `[ICR.M38] folio ${count.folio}: se avanzó de la fase ${pass} A PROPÓSITO con ` +
+            `${total} producto(s) sin contar.`,
+        );
+      }
 
       if (pass === 1 && count.blind_double_count) {
         await trx('commercial.inventory_counts').where({ id: countId }).update({ current_pass: 2 });
