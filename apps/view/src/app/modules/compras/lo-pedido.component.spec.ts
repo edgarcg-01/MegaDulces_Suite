@@ -81,7 +81,7 @@ describe('[PQ.28] Lo pedido', () => {
   // ── `[PQ.31]` Lo que encontró la auditoría del 2026-10-29 ──────────────────────────────────
   it('un traspaso con la escritura APAGADA no es una falla: gris y sin prometer (68 de 100 salían en rojo)', () => {
     const { c } = montar({});
-    const apagado = fila({ source_type: 'branch', kepler_folio: null, kepler_error: 'La escritura a Kepler de la sucursal 00 está apagada (falta KEPLER_PUSH_URL_00)' });
+    const apagado = fila({ source_type: 'branch', kepler_folio: null, kepler_error: 'La escritura a Kepler de CEDIS está apagada (falta KEPLER_PUSH_URL_00)' });
     expect(c.keplerApagado(apagado)).toBe(true);
     expect(c.malEnKepler(apagado)).toBe(false);
     expect(c.enKepler(apagado)).toBe('sale cuando se encienda su escritura a Kepler');
