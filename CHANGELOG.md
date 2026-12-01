@@ -9,6 +9,9 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Pagos › Fuera de norma: el manual de capacitación, a un clic (PGP.236 · 2026-12-01 · en código, sin soltar)
+- Botón «Manual» en el encabezado de la bandeja: abre en otra pestaña el manual de la norma fiscal del CFDI. Dos partes: para todos (las seis reglas, con la PPD de un ejercicio anterior, las cuatro etiquetas, los siete lugares donde una factura se detiene y qué hacer) y para Administración y Contabilidad (la bandeja, decidir, revocar y cómo decidir con criterio), con casos, autoevaluaciones y la tarjeta de bolsillo.
+- Internal: `facturas-fuera-de-norma-manual.spec.ts` exige que los 54 rótulos de la pantalla estén en el manual; si la pantalla cambia uno, el manual se pone rojo hasta corregirse.
 ### Fixed — Gastos: el gasto de una factura PPD dejó de esperar un permiso que nadie podía dar (PGP.235 · 2026-12-01 · en código, sin soltar)
 - Un vale de luz de Morelia Abastos ($28,761.60, solicitud de noviembre) no generaba su gasto: la Suite decía que hacía falta Contabilidad, y Contabilidad entró a buscar dónde autorizarlo y **esa pantalla nunca existió**. La regla quedó escrita a medias en noviembre, esperando una definición que no llegó.
 - Además frenaba por la razón equivocada. El desfase de mes es un problema de las facturas **PUE**; esa factura es **PPD**, y una PPD no lo tiene. Ahora el gasto mira el método de pago de su factura: una PUE de un mes ya cerrado sigue detenida —y dice que hay que pedir su sustitución por PPD—, y todo lo demás se comprueba, asentado con la fecha del día, nunca en un mes ya revisado.

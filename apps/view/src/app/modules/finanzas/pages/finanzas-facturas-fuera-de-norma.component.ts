@@ -21,6 +21,7 @@ import { SegmentedComponent, SegOption } from '../../../shared/components/segmen
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { CfdiVisorComponent } from '../../../shared/components/cfdi-visor/cfdi-visor.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { ManualLinkComponent } from '../../../shared/components/manual-link/manual-link.component';
 import { FacturasFueraDeNormaService } from '../facturas-fuera-de-norma.service';
 import { PagosTabsComponent } from '../pagos-tabs.component';
 
@@ -51,7 +52,7 @@ const largo = (s: string) => [...s.trim()].length;
   imports: [
     RouterLink, ButtonModule, TableModule, TagModule, TextareaModule, ToastModule,
     LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent,
-    CfdiVisorComponent, ContextHelpComponent, PagosTabsComponent,
+    CfdiVisorComponent, ContextHelpComponent, PagosTabsComponent, ManualLinkComponent,
   ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -65,6 +66,8 @@ const largo = (s: string) => [...s.trim()].length;
           <p class="surf-page-sub">Las facturas recibidas con uso S01 o con un régimen distinto de 612. No se autorizan en el Calendario hasta que Administración o Contabilidad decida si se usan.</p>
         </div>
         <div class="fn-head-der">
+          <!-- [PGP.236] El manual de capacitación (assets/manuales/facturas-fuera-de-norma.html), en otra pestaña. -->
+          <app-manual-link manual="facturas-fuera-de-norma" titulo="Facturas fuera de norma" />
           <app-freshness-pill measures="fetch" [since]="datos()?.leido_en ?? null" />
           <button pButton type="button" class="p-button-sm p-button-text" [disabled]="cargando()" (click)="cargar()" aria-label="Volver a leer">
             <span class="p-button-icon pi pi-refresh" aria-hidden="true"></span>
