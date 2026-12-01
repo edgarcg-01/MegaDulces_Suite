@@ -19,7 +19,8 @@
  *   catalogo    la cuenta existe en ContPAQi, es afectable, no está de baja, cumple la máscara 3-3-4
  *   fecha       válida, dentro del periodo del archivo, no futura, en un ejercicio abierto de ContPAQi
  *   formato     lo que el archivo (latin1, campos de 100) no puede escribir
- *   cfdi        UUID bien formado, conocido, no cancelado, nuestro, en pesos, sin retenciones, de un emisor
+ *   cfdi        UUID bien formado, conocido, no cancelado, nuestro, en la norma fiscal (`[PGP.227]`), en pesos, sin
+ *               retenciones, de un emisor
  *   proveedor   el RFC de los CFDI es el de la cuenta del proveedor; el emisor no está en la lista 69-B
  *   duplicado   ya la capturó contabilidad (en egreso por la pata de banco; en diario, traspaso por traspaso) · el
  *               CFDI ya está en otra póliza · repetido en el mismo archivo · la réplica que lo dice tiene más de un día
@@ -32,6 +33,7 @@
  * 606 falsas alarmas) y «tres o más facturas» (13 %). El complemento de pago (PPD sin REP) no hace mala a la
  * póliza: lo cubre el detector fiscal `ppd_sin_rep`, no se duplica aquí.
  */
+import { textoDelFrenoDelRegistro, type MotivoNorma } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 import { asientoCuadra, type Asiento } from './poliza-egreso';
 import { TIPO_POLIZA_DIARIO } from './traspasos';
 
@@ -113,6 +115,12 @@ export interface ContextoDictamen {
   catalogo: Map<string, CuentaDelCatalogo> | null;
   /** `fiscal.cfdis`, por UUID en mayúsculas. */
   cfdis: Map<string, CfdiDelContexto> | null;
+  /**
+   * `[PGP.227]` La norma fiscal del CFDI al registrar (anexo NF, `frenoDelRegistro` de `libs/contracts` con las
+   * decisiones de Administración o Contabilidad), por UUID en mayúsculas: el motivo si no se puede asociar, `null` si
+   * se puede. `null` el mapa entero = no se leyó (se declara `norma_no_medida`).
+   */
+  frenosNorma: Map<string, MotivoNorma | null> | null;
   /** Pólizas de egreso que contabilidad ya capturó, del periodo con ±3 días a las orillas. */
   polizasDeElla: PolizaDeElla[] | null;
   /**
@@ -326,6 +334,27 @@ function cfdis(p: PolizaADictaminar, ctx: ContextoDictamen, out: Hallazgo[]): Cf
     out.push(h('cfdi_cancelado', 'cfdi', 'bloquea',
       `El CFDI ${c.uuid} está cancelado ante el SAT: no se asocia un comprobante cancelado`
       + (c.sustituto ? `; el proveedor lo sustituyó por ${String(c.sustituto).toUpperCase()}.` : '.')));
+  }
+  // `[PGP.227]` La norma fiscal del CFDI (anexo NF): una S01 o un régimen distinto del 612 sin la decisión de
+  // Administración o Contabilidad, o decidida «no se usa», no se asocia — ContPAQi la deduciría. La cancelada y la
+  // emitida ya las frenan `cfdi_cancelado` y `cfdi_de_otro_receptor`: no se dicen dos veces. La PUE de un mes anterior
+  // NO frena aquí: el dinero ya salió (la misma corrección que `[PGP.225]` al marcar pagado); la dice el aviso
+  // `pue_pagada_fuera` del Calendario (`[PGP.158]`).
+  if (cs.length && !ctx.frenosNorma) {
+    out.push(h('norma_no_medida', 'cfdi', 'revisar',
+      'No se leyó la norma fiscal de los CFDI: no se comprobó su uso (S01) ni el régimen del receptor.'));
+  } else if (ctx.frenosNorma) {
+    const frenos = ctx.frenosNorma;
+    const sinLeer = cs.filter((c) => !frenos.has(c.uuid)).length;
+    if (sinLeer) {
+      out.push(h('norma_no_medida', 'cfdi', 'revisar',
+        `${sinLeer} de ${cs.length} CFDI sin la norma fiscal leída: no se comprobó su uso (S01) ni el régimen del receptor.`));
+    }
+    for (const c of cs) {
+      const m = frenos.get(c.uuid);
+      if (!m || m.regla === 'cancelada' || m.regla === 'rol') continue;
+      out.push(h('cfdi_fuera_de_norma', 'cfdi', 'bloquea', `El CFDI ${c.uuid} no se asocia: ${textoDelFrenoDelRegistro(m)}.`));
+    }
   }
   const sinEstatus = cs.filter((c) => c.estatus_sat !== 'vigente' && c.estatus_sat !== 'cancelado').length;
   if (sinEstatus) {

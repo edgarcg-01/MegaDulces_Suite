@@ -79,8 +79,9 @@ export class MaterialidadService {
    * `[MAT.5.1]` Confirma en lote las PROPUESTAS de la máquina (`auto` → `confirmed`). Recibe ids
    * de asignación, no de CFDI. El endpoint existía desde MAT.5 y ningún componente lo llamaba.
    */
-  confirmBatch(ids: string[]): Observable<{ confirmadas: number; pedidas: number }> {
-    return this.http.post<{ confirmadas: number; pedidas: number }>(`${this.base}/assignments/confirm-batch`, { ids });
+  /** `[PGP.227]` `detenidas`: las propuestas cuya factura ya no prueba la operación (cancelada ante el SAT), con su motivo. */
+  confirmBatch(ids: string[]): Observable<{ confirmadas: number; pedidas: number; detenidas?: { id: string; uuid: string; motivo: string }[] }> {
+    return this.http.post<{ confirmadas: number; pedidas: number; detenidas?: { id: string; uuid: string; motivo: string }[] }>(`${this.base}/assignments/confirm-batch`, { ids });
   }
   rejectAssign(b: MatAssignInput): Observable<unknown> { return this.http.post(`${this.base}/assignments/reject`, b); }
   unassign(id: string): Observable<unknown> { return this.http.delete(`${this.base}/assignments/${encodeURIComponent(id)}`); }

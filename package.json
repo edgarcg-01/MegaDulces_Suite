@@ -131,6 +131,8 @@
     "check:cifra:self": "node scripts/check-cifra-recorrible.js --self-test",
     "check:montos": "node scripts/check-monto-con-base.js",
     "check:montos:self": "node scripts/check-monto-con-base.js --self-test",
+    "check:norma-fiscal": "node scripts/check-norma-fiscal.js",
+    "check:norma-fiscal:self": "node scripts/check-norma-fiscal.js --self-test",
     "check:unidades": "node scripts/check-cantidad-con-unidad.js",
     "check:unidades:self": "node scripts/check-cantidad-con-unidad.js --self-test"
   },

@@ -73,13 +73,19 @@ export const RESTOS_DEL_CLIENTE = `SELECT doc_code, btrim(folio) AS folio,
  * nombra. El parseo se validó el 2026-11-25 contra los 9,889 complementos de 2026 con un control aritmético
  * (`ImpSaldoAnt − ImpPagado = ImpSaldoInsoluto`): **0 de 15,160 renglones sin cuadrar**.
  * ⛔ El `raw` del complemento **no** trae el nodo de pagos: el dato sólo está en el XML, y por eso se lee de ahí.
+ * `[PGP.228]` Un complemento cancelado no cuenta (N0 del anexo NF). El CHECK de `estatus_sat` sólo admite minúsculas:
+ * la comparación contra `'Cancelado'` no podía excluir nada. Se compara como `normaFiscalDelCfdi` (empieza con «cancel»).
+ * ⛔ `[PGP.228]` Sin un solo `?` fuera de los parámetros (GOTCHAS §71): el prefijo opcional del nodo se escribe `:{0,1}`,
+ * que es lo mismo que `:?`. Con `:?` knex lo contaba como un parámetro más y la consulta fallaba SIEMPRE con «Expected 3
+ * bindings, saw 4»; `medirInsolutoSat` lo atrapaba y devolvía `null`, así que el insoluto nunca se midió (medido en prod
+ * el 2026-11-30 sobre 5 restos UD0801: los 5 en `null`; 0 ajustes registrados todavía).
  */
 export const INSOLUTO_SAT = `
   WITH nodos AS (
-    SELECT c.fecha, (regexp_matches(c.xml, '<[a-zA-Z0-9]*:?DoctoRelacionado ([^>]*)>', 'g'))[1] AS a
+    SELECT c.fecha, (regexp_matches(c.xml, '<[a-zA-Z0-9]*:{0,1}DoctoRelacionado ([^>]*)>', 'g'))[1] AS a
       FROM fiscal.cfdis c
      WHERE c.rol = 'emitidas' AND c.tipo_comprobante = 'P' AND c.xml IS NOT NULL
-       AND coalesce(c.estatus_sat, '') <> 'Cancelado' AND c.xml LIKE '%' || ? || '%'
+       AND lower(coalesce(c.estatus_sat, '')) NOT LIKE 'cancel%' AND c.xml LIKE '%' || ? || '%'
   )
   SELECT substring(a from 'ImpSaldoInsoluto="([0-9.]+)"')::numeric::float8 AS insoluto
     FROM nodos

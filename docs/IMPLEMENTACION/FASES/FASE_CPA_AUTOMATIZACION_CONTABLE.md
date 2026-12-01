@@ -393,6 +393,14 @@ contador, ni al SDK, ni a que ContPAQi acepte nada.
 > implicación. ⚠️ Y el `NO MEDIDO` del gate **ya había envejecido**: culpaba a un índice que
 > faltaba cuando el índice ya estaba en uso. Una causa escrita a mano caduca sin avisar.
 >
+> **`[PGP.228]` (2026-11-30): el testigo de Ventas cambió de definición, y el Index Only Scan se dejó a propósito.**
+> Sumaba todas las emitidas; desde el 27-oct la carga trae la nómina (tipo N) y la cobertura de 2026 bajó de ~0.90 a
+> ~0.87 sin que nadie tocara la vista (la banda de arriba se midió el 10-oct, antes de esa carga). Ahora es la factura
+> de venta: tipo I, del 612, no cancelada (anexo NF de PGP §11). Cobertura 2026 0.8537–0.8998 → 0.8979–0.9355; ningún
+> mes cambia de estado. Esas tres columnas no están en el `INCLUDE`: el testigo lee el heap y la vista pasa de 662–924 ms
+> a 972–1,096 ms (la pantalla lee la matvista). El candado del plan medía una copia de la consulta vieja; ahora toma el
+> filtro de la migración y exige índice sin `Seq Scan`. Recuperar el Index Only Scan es un índice con esas columnas.
+>
 > ~~**El arreglo:** una migración nueva que lo recree **sin predicado parcial**~~
 > (`(tenant_id, fecha) INCLUDE (rol, total)`, ~26 MB estimados sobre 428,626 filas), o con el
 > predicado escrito como `timestamptz`. Y el candado tiene que dejar de preguntar si el índice

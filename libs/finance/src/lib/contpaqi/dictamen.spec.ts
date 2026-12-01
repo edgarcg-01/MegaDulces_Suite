@@ -1,4 +1,5 @@
 import { dictaminar, dictaminarArchivo, resumenDictamen, type ContextoDictamen, type PolizaADictaminar } from './dictamen';
+import type { MotivoNorma } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 
 /**
  * `[CP.8.95]` Candado del dictamen. Puro: sin base, sin Nest.
@@ -38,6 +39,8 @@ const cfdi = (cambios: Record<string, unknown> = {}) => ({
   estatus_sat: 'vigente', sustituto: null, mixta: false, relacion: null, ...cambios,
 });
 
+// [PGP.227] Por default, cada CFDI del contexto tiene su norma leída y en regla (null = se puede asociar).
+const enNorma = (cfdis: ContextoDictamen['cfdis']) => new Map<string, MotivoNorma | null>([...(cfdis ?? new Map()).keys()].map((u): [string, null] => [u, null]));
 const contexto = (cambios: Partial<ContextoDictamen> = {}): ContextoDictamen => ({
   periodo: '2026-09',
   hoy: '2026-10-29',
@@ -54,6 +57,7 @@ const contexto = (cambios: Partial<ContextoDictamen> = {}): ContextoDictamen => 
   rfcDeCuenta: new Map([[CTA_PROV, new Set([PROV])]]),
   efos: new Set(),
   ...cambios,
+  frenosNorma: 'frenosNorma' in cambios ? cambios.frenosNorma ?? null : enNorma(cambios.cfdis === undefined ? new Map([[U1, cfdi()]]) : cambios.cfdis),
 });
 
 const reglas = (d: { hallazgos: { regla: string }[] }) => d.hallazgos.map((x) => x.regla);
@@ -168,6 +172,51 @@ describe('[CP.8.95] dictamen de una póliza', () => {
     });
     it('⛔ sin CFDI leídos no pasa en verde', () => {
       expect(dictaminar(poliza(), contexto({ cfdis: null })).veredicto).toBe('revisar');
+    });
+
+    describe('[PGP.227] la norma fiscal del CFDI', () => {
+      const s01: MotivoNorma = {
+        regla: 'sin_efectos_fiscales', veredicto: 'requiere_autorizacion',
+        texto: 'Uso S01 (sin efectos fiscales): necesita la autorización de Administración o Contabilidad',
+      };
+      const conFreno = (m: MotivoNorma | null, c: Record<string, unknown> = {}) =>
+        contexto({ cfdis: new Map([[U1, cfdi(c)]]), frenosNorma: new Map([[U1, m]]) });
+      it('control: en norma no dice nada (la póliza limpia sigue lista)', () => {
+        const d = dictaminar(poliza(), conFreno(null));
+        expect(reglas(d)).not.toContain('cfdi_fuera_de_norma');
+        expect(d.veredicto).toBe('lista');
+      });
+      it('⭐ la S01 sin decisión BLOQUEA y dice dónde se decide', () => {
+        const d = dictaminar(poliza(), conFreno(s01));
+        expect(sev(d, 'cfdi_fuera_de_norma')).toBe('bloquea');
+        const m = d.hallazgos.find((x) => x.regla === 'cfdi_fuera_de_norma')?.mensaje ?? '';
+        expect(m).toContain(U1);
+        expect(m).toContain('S01');
+        expect(m).toContain('Facturas fuera de norma');
+        expect(d.veredicto).toBe('bloqueada');
+      });
+      it('decidida «no se usa» (informativa) también bloquea', () => {
+        const no: MotivoNorma = { regla: 'regimen', veredicto: 'solo_informativa', texto: 'Decidido «no se usa» por conta' };
+        expect(sev(dictaminar(poliza(), conFreno(no)), 'cfdi_fuera_de_norma')).toBe('bloquea');
+      });
+      it('la cancelada y la emitida no se dicen dos veces: ya las frenan cfdi_cancelado y cfdi_de_otro_receptor', () => {
+        const canc: MotivoNorma = { regla: 'cancelada', veredicto: 'solo_informativa', texto: 'El SAT la tiene cancelada' };
+        const d = dictaminar(poliza(), conFreno(canc, { estatus_sat: 'cancelado' }));
+        expect(reglas(d)).toContain('cfdi_cancelado');
+        expect(reglas(d)).not.toContain('cfdi_fuera_de_norma');
+        const rol: MotivoNorma = { regla: 'rol', veredicto: 'solo_informativa', texto: 'Es una factura emitida por nosotros' };
+        expect(reglas(dictaminar(poliza(), conFreno(rol)))).not.toContain('cfdi_fuera_de_norma');
+      });
+      it('⛔ sin la norma leída no pasa en verde: se revisa', () => {
+        const d = dictaminar(poliza(), contexto({ frenosNorma: null }));
+        expect(sev(d, 'norma_no_medida')).toBe('revisar');
+        expect(d.veredicto).toBe('revisar');
+        const parcial = dictaminar(poliza(), contexto({ frenosNorma: new Map() }));
+        expect(parcial.hallazgos.find((x) => x.regla === 'norma_no_medida')?.mensaje).toContain('1 de 1');
+      });
+      it('una póliza sin CFDI no pide la norma', () => {
+        expect(reglas(dictaminar(poliza({}, []), contexto({ frenosNorma: null })))).not.toContain('norma_no_medida');
+      });
     });
   });
 

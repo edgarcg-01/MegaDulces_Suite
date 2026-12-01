@@ -81,6 +81,11 @@ export interface FacturaMes {
   estatus_sat: string;
   /** LC.19.1: cuándo se le preguntó al SAT por última vez (null = nunca). */
   estatus_verificado_at: string | null;
+  /**
+   * `[PGP.227]` Por qué la norma fiscal del CFDI no la deja entrar (uso S01 o régimen distinto del 612 sin decisión,
+   * o decidida «no se usa»), con dónde se decide. `null` = se puede. Opcional: un servidor anterior no la manda.
+   */
+  fuera_de_norma?: string | null;
 }
 
 /** LC.19.6: lo que hizo una vuelta de `preparar`. Cada `motivo` dice por qué un paso NO se hizo solo. */

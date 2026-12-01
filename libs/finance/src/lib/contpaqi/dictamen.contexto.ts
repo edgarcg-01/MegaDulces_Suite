@@ -3,6 +3,8 @@ import type {
   CfdiDelContexto, ContextoDictamen, CuentaDelCatalogo, PolizaADictaminar, PolizaDeElla,
 } from './dictamen';
 import { TIPO_POLIZA_DIARIO } from './traspasos';
+import type { MotivoNorma } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
+import { leerFrenosDelRegistro } from '../shared/norma-fiscal-del-registro.sql';
 
 /** Las tablas de la réplica de las que sale una asociación CFDI ↔ póliza (`analytics.v_contpaqi_cfdi_poliza`). */
 const TABLAS_DE_ASOCIACION = ['ct_asoccfdis', 'ct_asocdoctosadministrativos', 'ct_asoccfdinodosdepago',
@@ -177,10 +179,19 @@ export async function leerContextoDictamen(
       .whereIn('rfc', emisores).pluck('rfc')
     : []);
 
+  // [PGP.227] La norma fiscal de los CFDI (anexo NF): la regla de libs/contracts y las decisiones de Administración o
+  // Contabilidad, con el lector compartido. Sin la tabla de decisiones (una base sin la migración de PGP.224) no se
+  // lee: `null`, y el dictamen lo declara `norma_no_medida` en vez de pasar en verde.
+  let frenosNorma: Map<string, MotivoNorma | null> | null = null;
+  if (await trx.schema.withSchema('finance').hasTable('cfdi_norm_authorizations')) {
+    frenosNorma = new Map();
+    for (const [u, m] of await leerFrenosDelRegistro(trx, tenantId, uuids, 'compra', hoy)) frenosNorma.set(u.toUpperCase(), m);
+  }
+
   return {
     periodo, hoy,
     rfcEmpresa: emisora?.rfc ?? null,
-    catalogo, cfdis,
+    catalogo, cfdis, frenosNorma,
     polizasDeElla: [...porPoliza.values()],
     diariosDeElla,
     uuidEnEgresos, asociacionesAl, ejercicios, provisiones, anticipos, rfcDeCuenta, efos,
