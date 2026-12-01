@@ -797,20 +797,69 @@ export class InventoryCountService {
         // que no sean conmensurables (ADR-057: la unidad se resuelve una vez, con testigo).
         // ⚠️ `unit_source` puede venir NULL y se guarda NULL — no se rellena con 1. Un factor
         //    inventado es peor que un factor ausente: el ausente se ve.
+        // ⭐⭐ `[ICR.M26]` **«Jamás debemos limitar los productos»** (Edgar, 2026-12-01).
+        //
+        // Esto sembraba sólo `qty_stock_units > 0`, o sea **sólo lo que el ERP cree que hay**.
+        // Y el inventario físico existe justamente para encontrar lo que el ERP NO sabe: la
+        // entrada que llegó y no se capturó, lo devuelto, lo mal ubicado. Un producto que el
+        // sistema da en cero y está en el anaquel quedaba invisible.
+        //
+        // Medido en Yurécuaro el 2026-12-01, y es lo que decide la forma del arreglo:
+        //   · 2,029 productos con existencia según el ERP   → entraban;
+        //   ·    92 con UBICACIÓN y el ERP en cero          → NO entraban. Ahora sí;
+        //   ·    22 con UBICACIÓN y sin fila en el ERP      → NO entraban. Ahora sí;
+        //   · 1,033 en cero y SIN ubicación                 → siguen fuera, a propósito (abajo).
+        //
+        // ⛔ Por qué los 1,033 siguen fuera, y no es por ahorrar trabajo: `advancePass` exige
+        // que NO quede un solo renglón sin contar para pasar de vuelta o cerrar. Un producto
+        // sin ubicación y sin existencia no tiene anaquel al que mandar a nadie, así que nadie
+        // podría contarlo nunca — y el folio **no cerraría jamás**. Serían 1,033 renglones
+        // imposibles contra 2,143 reales.
+        //
+        // ⭐ Y no quedan sin red: si alguien ENCUENTRA uno de ésos, lo escanea y `submitCount`
+        // le da de alta el renglón como sobrante con teórico 0 (el `else` de «sobrante
+        // legítimo», más abajo en este mismo archivo). O sea que el límite ya no existe donde
+        // importa: en lo que la persona tiene enfrente. Lo que la lista define es la
+        // EXPECTATIVA, no la frontera.
         snapInserted = await trx.raw(
-          `INSERT INTO commercial.inventory_count_items
+          `WITH ubicados AS (
+             SELECT DISTINCT asg.product_id
+               FROM commercial.warehouse_bins b
+               JOIN commercial.bin_assignments asg ON asg.bin_id = b.id
+              WHERE b.active = true AND b.warehouse_id = ?
+           ),
+           universo AS (
+             -- lo que el ERP conoce de este almacén: CON existencia, o con ubicación aunque
+             -- la dé en cero. La unidad y el factor vienen de la misma fila que la cantidad.
+             SELECT e.tenant_id, e.product_id,
+                    e.qty_stock_units                  AS expected,
+                    NULLIF(e.display_box_factor, 0)    AS factor,
+                    e.unit_source
+               FROM analytics.v_erp_stock_on_hand e
+              WHERE e.warehouse_id = ? AND e.tenant_id = public.current_tenant_id()
+                AND (e.qty_stock_units > 0 OR e.product_id IN (SELECT product_id FROM ubicados))
+             UNION
+             -- y lo que TIENE ubicación y el ERP ni conoce: teórico 0, sin factor inventado.
+             SELECT public.current_tenant_id(), u.product_id, 0, NULL, NULL
+               FROM ubicados u
+              WHERE NOT EXISTS (
+                      SELECT 1 FROM analytics.v_erp_stock_on_hand e2
+                       WHERE e2.warehouse_id = ? AND e2.product_id = u.product_id
+                         AND e2.tenant_id = public.current_tenant_id())
+           )
+           INSERT INTO commercial.inventory_count_items
              (tenant_id, count_id, product_id, aisle_id, location, expected_qty, status,
               unit_label, unit_factor, unit_source)
-           SELECT e.tenant_id, ?, e.product_id, s.aisle_id, NULL::text, e.qty_stock_units, 'pending',
-                  NULL, NULLIF(e.display_box_factor, 0), e.unit_source
-             FROM analytics.v_erp_stock_on_hand e
+           SELECT un.tenant_id, ?, un.product_id, s.aisle_id, NULL::text, un.expected, 'pending',
+                  NULL, un.factor, un.unit_source
+             FROM universo un
              LEFT JOIN commercial.stock s
-               ON s.warehouse_id = e.warehouse_id AND s.product_id = e.product_id
-              AND s.tenant_id = e.tenant_id
-            WHERE e.warehouse_id = ? AND e.tenant_id = public.current_tenant_id()
-              AND e.qty_stock_units > 0
-            ${subset ? 'AND e.product_id = ANY(?::uuid[])' : ''}`,
-          subset ? [count.id, dto.warehouse_id, dto.product_ids] : [count.id, dto.warehouse_id],
+               ON s.warehouse_id = ? AND s.product_id = un.product_id
+              AND s.tenant_id = un.tenant_id
+            ${subset ? 'WHERE un.product_id = ANY(?::uuid[])' : ''}`,
+          subset
+            ? [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, dto.warehouse_id, dto.product_ids]
+            : [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, dto.warehouse_id],
         );
       } else if (stockSource === 'inventory') {
         // por sku desde inventory.warehouse_stock (catálogo del almacén)
@@ -1212,7 +1261,18 @@ export class InventoryCountService {
       const rackPedido = String(dto.aisle_id ?? '').trim();
       if (rackPedido) {
         if (!UUID.test(rackPedido)) throw new BadRequestException('aisle_id inválido');
-        const rack = await trx('commercial.warehouse_aisles')
+        // ⛔⛔ `[ICR.M25]` Va contra `v_warehouse_racks`, **no** contra `warehouse_aisles`.
+        //
+        // `[ICR.M8b]` movió la cola de racks al catálogo vivo y esta validación se quedó
+        // mirando el muerto. El efecto no era un detalle: la cola entrega un `aisle_id` que
+        // sale de `warehouse_bins`, la pantalla lo manda en cada escaneo, y acá no se
+        // encontraba — **404 «Ese rack no existe en este almacén» en TODA captura con rack**.
+        // Yurécuaro tiene 0 filas en `warehouse_aisles` y 56 racks reales, así que el conteo
+        // de mañana no habría podido registrar ni una pieza.
+        //
+        // ⭐ El defecto vivía en la FRONTERA: las dos piezas eran correctas por separado y
+        // ninguna prueba cruzaba de una a la otra.
+        const rack = await trx('commercial.v_warehouse_racks')
           .where({ id: rackPedido, warehouse_id: count.warehouse_id })
           .first();
         // Se valida contra el almacén del folio a propósito: un rack inventado crearía una
@@ -1469,8 +1529,10 @@ export class InventoryCountService {
       const idsPersonas = [...new Set(ajenas.map((c) => c.applied_by))].filter(
         (x): x is string => !!x,
       );
+      // `[ICR.M25]` El rótulo del rack sale del catálogo VIVO, igual que la validación de
+      // arriba. Contra `warehouse_aisles` el aviso de «se sumó a lo de…» salía sin nombre.
       const racks = idsRacks.length
-        ? await trx('commercial.warehouse_aisles')
+        ? await trx('commercial.v_warehouse_racks')
             .whereIn('id', idsRacks)
             .select('id', 'code', 'name')
         : [];
@@ -2332,17 +2394,24 @@ export class InventoryCountService {
     return this.tk.run(async (trx) => {
       const count = await this.getCountOrThrow(trx, countId);
       const byAisle = await trx.raw(
-        `SELECT a.id AS aisle_id, a.code, a.name, a.grid_row, a.grid_col,
+        // `[ICR.M25]` La TERCERA referencia al catálogo muerto, y la última. Ésta no rompía
+        // nada porque el endpoint no tiene un solo consumidor —lo reemplazó `rack/board`—,
+        // pero dejarla es exactamente cómo nació el 404 de `submitCount`: tres lugares
+        // mirando la misma tabla y sólo dos migrados.
+        // ⚠️ `grid_row`/`grid_col` no existen en el catálogo vivo; el orden ahora es el
+        // RECORRIDO real (`walk_sequence`), que es lo que aquellas dos nunca llegaron a ser
+        // (las 4 filas de junio las tenían las dos en 0).
+        `SELECT a.id AS aisle_id, a.code, a.name, a.walk_sequence,
                 COUNT(i.id)::int AS total,
                 COUNT(i.id) FILTER (WHERE i.count_1 IS NOT NULL)::int AS counted,
                 COUNT(i.id) FILTER (WHERE i.count_1 IS NULL)::int AS uncounted,
                 COUNT(i.id) FILTER (WHERE i.status = 'discrepancy')::int AS discrepancies,
                 COUNT(i.id) FILTER (WHERE i.status = 'resolved')::int AS resolved
-           FROM commercial.warehouse_aisles a
+           FROM commercial.v_warehouse_racks a
            LEFT JOIN commercial.inventory_count_items i ON i.aisle_id = a.id AND i.count_id = ?
           WHERE a.warehouse_id = ? AND a.active = true
-          GROUP BY a.id, a.code, a.name, a.grid_row, a.grid_col
-          ORDER BY a.grid_row, a.grid_col`,
+          GROUP BY a.id, a.code, a.name, a.walk_sequence
+          ORDER BY a.walk_sequence NULLS LAST, a.code`,
         [countId, count.warehouse_id],
       );
       const un = await trx.raw(
