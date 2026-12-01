@@ -1481,6 +1481,31 @@ export class InventoryCountService {
           `Declaraste ${factorUsado} piezas por ${unidadUsada}. Revisa el número: el tope es 10,000.`,
         );
       const cantidad = +(dto.quantity * factorUsado).toFixed(3);
+      /*
+        ⛔⛔ `[ICR.M47]` **El tope miraba la cantidad TECLEADA, no la convertida.**
+
+        Encontrado en el folio vivo del 2026-12-01: SKU 70006 (SURTIDO CARAMELO Y PAL 18KG)
+        quedó con **18,000,000 de piezas**. Alguien tecleó 1,000,000 en cajas —un código de
+        barras metido en el campo de cantidad, que es el defecto que `[ICR.M14]` existe para
+        atajar— y pasó por dos razones encadenadas:
+
+          · el tope es `> 1,000,000`, y 1,000,000 exacto NO es mayor: entró al filo;
+          · y el tope se aplicaba ANTES de multiplicar por el factor de la caja (18).
+
+        1,000,000 × 18 = 18,000,000. El tope hizo su trabajo sobre el número equivocado.
+
+        ⭐ La lección: un límite que se verifica antes de una conversión no limita nada. Lo que
+        llega al inventario es el número CONVERTIDO, así que ése es el que tiene que caber.
+        El mensaje muestra la cuenta completa, porque «cantidad inválida» no le dice a nadie
+        que el problema fue multiplicar por 18.
+      */
+      if (cantidad > TOPE_CANTIDAD_CONTADA)
+        throw new BadRequestException(
+          `${dto.quantity} ${unidadUsada ?? 'unidad(es)'} × ${factorUsado} = ` +
+            `${cantidad.toLocaleString('es-MX')}, que supera el tope de ` +
+            `${TOPE_CANTIDAD_CONTADA.toLocaleString('es-MX')}. ` +
+            '¿Escaneaste el código en el campo de la cantidad?',
+        );
       const livePass = Number(count.current_pass) || 1;
       const cp = dto.capture_pass === 1 || dto.capture_pass === 2 ? dto.capture_pass : null;
       const effectivePass = cp ?? livePass;

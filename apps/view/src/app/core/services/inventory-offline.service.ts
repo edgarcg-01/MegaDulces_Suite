@@ -290,6 +290,12 @@ export class InventoryOfflineService {
     quantity: number;
     /** `[IC.F24]` En qué unidad dijo haber contado. `null` = la del código del SKU. */
     unit?: string | null;
+    /**
+     * `[ICR.M46]` Las piezas que trae esa unidad, DECLARADAS por quien contó. Viaja con el
+     * escaneo para que una captura hecha sin red llegue con su factor y no se normalice con
+     * uno del catálogo que puede no ser el de la caja que tenía enfrente.
+     */
+    unit_factor?: number | null;
     /** `[ICR.M3]` El rack en el que está parada la persona. `null` = el montón «sin rack». */
     aisle_id?: string | null;
     capture_pass: number;
@@ -301,6 +307,7 @@ export class InventoryOfflineService {
       barcode: scan.barcode ?? null,
       quantity: scan.quantity,
       unit: scan.unit ?? null,
+      unit_factor: scan.unit_factor ?? null,
       aisle_id: scan.aisle_id ?? null,
       capture_pass: scan.capture_pass,
       client_ts: new Date().toISOString(),
@@ -378,6 +385,8 @@ export class InventoryOfflineService {
               capture_pass: s.capture_pass,
               quantity: s.quantity,
               unit: s.unit ?? undefined,
+              // `[ICR.M46]` El factor DECLARADO. Sólo viaja si existe: si no, manda el catálogo.
+              ...(s.unit_factor ? { unit_factor: s.unit_factor } : {}),
               // `[ICR.M3]` El rack donde estaba parada la persona. Se omite cuando no hay —el
               // servidor lo toma como «sin rack»—, y nunca se manda vacío.
               ...(s.aisle_id ? { aisle_id: s.aisle_id } : {}),

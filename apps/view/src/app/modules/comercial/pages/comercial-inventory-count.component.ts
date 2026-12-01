@@ -537,18 +537,42 @@ interface FeedEntry {
                 (onKeyDown)="onQtyKey($event)"
                 placeholder="0"
               ></p-inputnumber>
+              <!--
+                ⭐⭐ [ICR.M46] EL SELECTOR SALE SIEMPRE, no solo cuando el catalogo declara dos.
+                Edgar, contando: «las unidades de medida siguen sin permitirlas cambiar; deberia
+                ser un selector». Medido en el folio del 1-dic: de 136 productos, **113 (83%)
+                declaran UNA sola unidad**, asi que en 8 de cada 10 escaneos no habia selector y
+                quien tenia una tarima de cajas enfrente tenia que abrirlas o multiplicar de
+                cabeza.
+                La opcion «Otra unidad...» pide cuantas piezas trae, porque el factor NO se puede
+                inventar: medido, el del ERP coincide con el del catalogo en 4.1% de los casos.
+                Lo declara quien tiene la caja en la mano y queda registrado con esa procedencia.
+              -->
               @if (resolved()) {
-                @if (opcionesDeUnidad().length > 1) {
+                @if (opcionesDeUnidad().length > 1 || unidad()) {
                   <p-select
                     inputId="ic-unidad"
                     [options]="opcionesDeUnidad()"
                     [(ngModel)]="unidad"
+                    (onChange)="alCambiarUnidad()"
                     optionLabel="etiqueta"
                     optionValue="unit"
                     class="ic-unidad"
                     ariaLabel="Unidad en la que estás contando"
                   ></p-select>
-                } @else if (unidad()) {
+                }
+                @if (unidadOtra()) {
+                  <div class="ic-otra-unidad">
+                    <input pInputText class="ic-input ic-otra-nombre" [(ngModel)]="otraUnidad"
+                           placeholder="CAJA" autocapitalize="characters" autocorrect="off"
+                           spellcheck="false" aria-label="Nombre de la unidad, por ejemplo CAJA" />
+                    <p-inputnumber [(ngModel)]="otroFactor" [min]="1" [max]="10000" [showButtons]="false"
+                                   inputStyleClass="ic-input ic-otra-factor" placeholder="piezas"
+                                   ariaLabel="Cuántas piezas trae cada una"></p-inputnumber>
+                    <span class="ic-otra-ayuda">¿Cuántas piezas trae cada {{ otraUnidad() || 'unidad' }}? Cuéntalas de una.</span>
+                  </div>
+                }
+                @if (false) {
                   <!--
                     ⛔ Medido el 2026-11-28 en Yurecuaro: 1,420 de 2,016 articulos (70.5 %)
                     declaran UNA sola unidad, asi que esto es lo que ve la persona en 7 de cada
@@ -1024,10 +1048,39 @@ export class ComercialInventoryCountComponent {
    */
   unidad = signal<string | null>(null);
 
+  /**
+   * `[ICR.M46]` Lo que de verdad viaja: si la persona eligió «otra unidad», va el nombre que
+   * escribió y el factor que declaró; si no, la del catálogo y sin factor (manda el catálogo).
+   */
+  unidadEnviada(): string | null {
+    if (!this.unidadOtra()) return this.unidad();
+    const u = this.otraUnidad().trim().toUpperCase();
+    return u || null;
+  }
+
+  factorEnviado(): number | null {
+    if (!this.unidadOtra()) return null;
+    const f = Number(this.otroFactor());
+    return Number.isFinite(f) && f > 0 ? f : null;
+  }
+
+  /** `[ICR.M46]` El valor reservado de la opción «otra unidad». No puede chocar con una real. */
+  static readonly OTRA = '__otra__';
+
+  /** `[ICR.M46]` Nombre y piezas por unidad que DECLARA quien tiene la caja en la mano. */
+  readonly otraUnidad = signal<string>('');
+  readonly otroFactor = signal<number | null>(null);
+  readonly unidadOtra = computed(() => this.unidad() === ComercialInventoryCountComponent.OTRA);
+
+  /** `[ICR.M46]` Al salir de «otra unidad» se limpia, para no mandar un factor viejo. */
+  alCambiarUnidad() {
+    if (!this.unidadOtra()) { this.otraUnidad.set(''); this.otroFactor.set(null); }
+  }
+
   readonly opcionesDeUnidad = computed<OpcionDeUnidad[]>(() => {
     const us = this.resolved()?.units_available ?? [];
     const nativa = us.find((u) => u.es_nativa)?.unit ?? null;
-    return us.map((u) => ({
+    const base = us.map((u) => ({
       unit: u.unit,
       // La nativa se nombra sola; las demás dicen a cuánto equivalen, que es lo que
       // permite elegir sin tener que acordarse del factor.
@@ -1036,6 +1089,8 @@ export class ComercialInventoryCountComponent {
           ? u.unit
           : `${u.unit} · 1 = ${u.factor} ${nativa}`,
     }));
+    // ⭐ Siempre al final: es la salida para el 83 % de productos que declaran una sola unidad.
+    return [...base, { unit: ComercialInventoryCountComponent.OTRA, etiqueta: 'Otra unidad…' }];
   });
   /**
    * ⛔⛔ `[ICR.M6]` **La cuenta que se muestra antes de aceptar, cuando se cuenta en cajas.**
@@ -1933,7 +1988,7 @@ export class ComercialInventoryCountComponent {
       scan_uuid: scanUuid, count_id: id,
       product_id: productId, barcode: productId ? null : barcode,
       // `[IC.F24]` Viaja con el escaneo: un conteo hecho sin red llega con su unidad.
-      quantity, unit: this.unidad(),
+      quantity, unit: this.unidadEnviada(), unit_factor: this.factorEnviado(),
       // `[ICR.M3]` Y con el rack donde está parada la persona, que no es donde el catálogo
       // dice que va el producto. Sin rack elegido va `null`: el montón «sin rack».
       aisle_id: this.rackElegido(),
@@ -1945,7 +2000,7 @@ export class ComercialInventoryCountComponent {
         sku: r?.sku ?? null, name: r?.product_name ?? barcode, qty: quantity,
         slot: `count_${capturePass}`, ts: new Date(),
         count_id: id, product_id: productId, barcode: productId ? null : barcode,
-        unit: this.unidad(), aisle_id: this.rackElegido(), capture_pass: capturePass,
+        unit: this.unidadEnviada(), unit_factor: this.factorEnviado(), aisle_id: this.rackElegido(), capture_pass: capturePass,
       },
       ...f,
     ].slice(0, 15));
