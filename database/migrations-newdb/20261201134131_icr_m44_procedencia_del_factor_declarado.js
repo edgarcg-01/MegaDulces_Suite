@@ -47,11 +47,14 @@ exports.up = async function up(knex) {
   }
 
   await knex.raw(`ALTER TABLE ${TABLA} ADD COLUMN ${COLUMNA} text`);
-  await knex.raw(
-    `COMMENT ON COLUMN ${TABLA}.${COLUMNA} IS
-     'De dónde salió unit_factor. NULL = del catálogo (codigo de barras o producto). ' ||
-     '''declarado_por_contador'' = lo declaró quien contó, con la caja en la mano (ICR.M44).'`,
-  );
+  // ⛔ `COMMENT ON` pide un LITERAL, no una expresión: con `'a' || 'b'` Postgres contesta
+  //    «syntax error at or near "||"» y la migración entera se va al suelo. Así nació, y así
+  //    falló al aplicarse en prod el 2026-12-01 (sin dejar nada: la transacción revirtió, ni
+  //    columna ni renglón en el ledger).
+  // ⭐ Y el texto va SIN comillas simples adentro, ni siquiera escapadas: el comentario es
+  //    prosa y no vale la pena que su puntuación pueda romper una migración. ⛔ Tampoco va
+  //    como parámetro (`IS ?`): `COMMENT ON` es un comando de utilería y no admite binds.
+  await knex.raw(`COMMENT ON COLUMN ${TABLA}.${COLUMNA} IS 'De donde salio unit_factor. NULL = del catalogo (codigo de barras o del producto). El valor declarado_por_contador significa que lo declaro quien conto, con la caja en la mano (ICR.M44).'`);
 
   const [{ n }] = (await knex.raw(`SELECT count(*)::int AS n FROM ${TABLA}`)).rows;
   console.log(
