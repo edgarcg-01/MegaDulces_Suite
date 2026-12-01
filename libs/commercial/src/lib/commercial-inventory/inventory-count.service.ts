@@ -2452,9 +2452,39 @@ export class InventoryCountService {
           const cat = inv.categoria
             ? await trx('catalog.categories').where({ code: inv.categoria }).first('name')
             : null;
+          /*
+            ⛔⛔ `[ICR.M58]` **Esta rama perdía el `product_id`, y con él la mitad del trabajo.**
+
+            `resolveProduct` tiene dos ramas: el catálogo del ALMACÉN (`inventory.products`,
+            que identifica por SKU y no tiene UUID) y el comercial (`public.products`, que sí).
+            La primera gana casi siempre, y llamaba a `unidadesDeConteo` con `productId = null`.
+
+            Consecuencia medida en prod el 2026-12-01, probando con el usuario de David contra
+            el folio vivo: el SKU **60023** (GELATINA MANZANA/DGARI) salía con `CJA` sin
+            equivalencia —`factor: null`— **mientras el ERP la declara: 50**. El arreglo de
+            `[ICR.M56]` no podía ni correr, porque sin `product_id` no hay a qué producto
+            preguntarle. Un arreglo que no alcanza al camino que de verdad se usa no arregla nada.
+
+            ⭐ El UUID se resuelve **dentro del folio**, no por SKU contra el catálogo entero:
+            `public.products` tiene el mismo SKU más de una vez (es el defecto `[IC.F1]`, el
+            que creaba renglones fantasma con teórico 0), y en el folio hay exactamente uno.
+            Sin folio no se adivina: se queda en `null` y la unidad se declara desconocida.
+
+            ⛔ Lo que NO cambia: la respuesta sigue mandando `product_id: null` en esta rama.
+            El id de acá es para RESOLVER LA UNIDAD, no para cambiar cómo se captura — al
+            capturar, el servidor vuelve a resolver el código dentro del folio y de ahí sale
+            la identidad buena. Tocar eso sería otro cambio, y no es el que hace falta.
+          */
+          const idEnElFolio = countId && UUID.test(countId)
+            ? ((await trx('commercial.inventory_count_items as i')
+                .join('public.products as p', 'p.id', 'i.product_id')
+                .where('i.count_id', countId)
+                .andWhere('p.sku', inv.sku)
+                .first('i.product_id')) as { product_id?: string } | undefined)?.product_id ?? null
+            : null;
           // `[IC.F24]` En qué unidad se cuenta: la del código que trae el SKU, y las demás
           // como opción. Sin primario no se inventa una — la pantalla lo declara.
-          const un = await this.unidadesDeConteo(trx, null, inv.sku);
+          const un = await this.unidadesDeConteo(trx, idEnElFolio, inv.sku, almacenDelFolio);
           return {
             product_id: null,
             sku: inv.sku,
