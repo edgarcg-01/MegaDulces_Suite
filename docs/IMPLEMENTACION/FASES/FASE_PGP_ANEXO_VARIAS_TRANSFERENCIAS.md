@@ -69,7 +69,8 @@ transferencias ya cubren lo que debe: quítala de este pago»**. Aplica al aviso
 
 - **Volver a juntar** las partes en un pago: no hay botón. Si se partió mal, cada parte se puede mover, quitarle facturas o
   partirse otra vez.
-- **Cheque, efectivo o cargo automático** en varias partes: sólo transferencia (es lo que se midió).
+- **Cheque, efectivo o cargo automático** en varias partes: sólo transferencia (es lo que se midió). ⚠️ **Superado el
+  2026-11-30 por `[PGP.234]` (§10):** una parte puede ser cheque. Efectivo y cargo automático siguen sin partirse.
 - **Elegir qué factura va en qué transferencia:** se reparten en el orden del pago.
 - **Los 3 pagos ya ejecutados sin casar** con el banco (octubre–noviembre) no se arreglan solos: siguen como están.
 
@@ -136,3 +137,154 @@ de alto con el dedo.
 
 **Fuera de alcance, con nombre:** que el banco parta un pago NO partido en la Suite y la Suite lo escriba como N documentos (la
 propuesta 2 del caso, sobre `[PGP.201]`, de Edgar); varios PDF para un pago (propuesta 3).
+
+## 10. Partes con cheque: la nómina sale en transferencia y cheques (`[PGP.234]`, 2026-11-30)
+
+**El pedido.** Francisco, 2026-11-30, sobre «Preparar pago» de un pago de NOMINA ($104,546.40): *«de una nómina se paga vía
+transferencia y cheques; en preparación podemos cargar el cheque y la transferencia»*. Corrige lo que §5 dejó fuera.
+
+**Lo medido (prod, sólo lectura, 2026-11-30).**
+
+- **Cómo se pagaron los 225 gastos de nómina** (`X-A-10` de `GN001`, oct–nov):
+
+  | Forma de pago | Gastos | Importe |
+  |---|---:|---:|
+  | Sólo transferencia | 135 | $2.48 M |
+  | **Transferencia y cheques** | **36** | **$1.55 M** |
+  | Sólo cheques | 25 | $0.73 M |
+  | Sin pago | 29 | — |
+
+  En los mixtos hubo de 1 a 4 cheques por gasto. Pasa en todas las sucursales menos la 07, y el cheque se lleva del 3 %
+  al 46 % del gasto.
+- **El cheque de nómina en Kepler.** Cada cheque es su propio `X-D-25` desde Santander 2169:
+  - el número va en la referencia («CHEQUE 17219»);
+  - **el nombre de quien lo cobra va en las observaciones** (`c24`, «NOM 46 <nombre>»; el más largo, 59 letras);
+  - el acreedor (`c32`) sigue siendo «NOMINA».
+- **El Calendario ya se usa para la nómina.** Desde el 13-nov Tesorería programa cada gasto el viernes que se paga:
+  - de 28, sólo 11 están pagados;
+  - los otros 17 siguen **pendientes y sin método**, casi todos de los que llevan transferencia y cheques;
+  - el de $104,546.40 (PH, semana 48) se armó el 30-nov para el 4-dic.
+- **Lo que faltaba en el pago:** «a nombre de». El cheque impreso y el `X-D-25` toman el nombre del acreedor de la
+  factura; en la nómina eso es «NOMINA», que no es una persona.
+
+**Las decisiones (Francisco, 2026-11-30).**
+
+| # | Decisión |
+|---|---|
+| **DVT2** | **Un cheque, una parte.** Cada cheque es su propio pago, con su importe y su número. Así se casa con el banco por su número al cobrarse (`[PGP.166]`) y Kepler recibe un `X-D-25` por cheque (`[PGP.171]`), como lo captura hoy Finanzas. La transferencia es otra parte. |
+| **DVT3** | **El cheque de nómina va a nombre de la persona** que lo cobra: se escribe en «Preparar». Sale en el cheque impreso y en las observaciones del `X-D-25`. |
+| **DVT4** | **Para cualquier pago**, no sólo la nómina: la casilla pasa a «Sale en varias partes» y cada parte elige transferencia o cheque. |
+| **DVT5** | **Los cheques de nómina se imprimen desde la Suite**, como los de proveedor: la plantilla de Santander 2169 ya está medida (`[PGP.165.1]`). |
+
+**Cómo queda.**
+
+- **«Preparar pago»: la casilla «Sale en varias partes».** Un renglón por parte, con su método (transferencia o cheque), su
+  importe y su cuenta de origen. La última lleva el resto.
+  - **Una transferencia** usa la cuenta destino del pago, que es una.
+  - **Un cheque** lleva su **número** y **a nombre de quién** va. Si el pago no es de nómina, el nombre ya viene escrito con
+    el de la factura y se puede cambiar.
+- **Un pago entero con cheque** (sin partir) también lleva «a nombre de».
+- **Al guardar** (una transacción, todo o nada), como en §3. Cada parte queda preparada con su propio método. El tope de
+  BBVA (§9) sólo aplica a las transferencias.
+- **Lo que se rechaza, dicho:**
+  - un cheque sin número o sin nombre, o un nombre de más de 60 letras;
+  - dos cheques con el mismo número en la misma cuenta, en el pago o contra otro pago vivo;
+  - todo lo que ya rechaza §3.
+- **El renglón del día** dice «parte k de n · cheque 17219» o «parte k de n · transferencia».
+- **El cheque impreso y la póliza** usan «a nombre de». El `X-D-25` lo escribe en sus observaciones.
+
+**Items.** `[PGP.234]`:
+
+| Capa | Qué | Criterio |
+|---|---|---|
+| C1 | `finance.payment_allocations.payee_name_text` (migración generada, idempotente) | Sólo en un cheque y de 2 a 60 letras (CHECK); `up()` real contra Postgres |
+| C2 | «Preparar en partes» y «Preparar» con cheque y nombre; el cheque impreso, la póliza y el `X-D-25` | Probado contra Postgres real con el cuerpo de la pantalla: mixto 1 transferencia + 2 cheques, los rechazos todo o nada, el número repetido, y lo de §3 sin cambio |
+| C3 | El diálogo y el renglón del día | `diseno` §0b; validación visual en los 3 perfiles |
+
+**Las cinco preguntas (`diseno` §0b).**
+
+1. **Qué ve:** las partes, cada una con su método, importe y origen; en un cheque, número y nombre.
+2. **Qué no ve:** el reparto de facturas entre las partes, que va en el orden del pago (§3).
+3. **Accesibilidad:** cada campo con su etiqueta, el error dentro del diálogo, y el método escrito, no sólo dicho por
+   color.
+4. **Ligas:** cada parte es un pago, con su salida del banco (por importe o por número de cheque), su documento de Kepler y
+   su comprobante.
+5. **¿Le toca a esta pantalla?** Sí: preparar es donde se decide cómo sale el dinero.
+
+**En código (2026-11-30).**
+
+- **C1:** migración `20261130113333_pgp234_cheque_a_nombre_de`: una columna nula y un CHECK; **se aplica antes de soltar**.
+  Se recorrieron los caminos que cambian `payment_method`:
+  - `prepareEn` limpia el nombre si el método no es cheque;
+  - los `coalesce` sólo llenan un método vacío;
+  - reprogramar lo copia.
+- **C2:**
+  - `prepararEnPartes` y el cuerpo común `partirYPreparar`: «varias transferencias» pasa por ahí sin cambiar su
+    comportamiento ni sus textos;
+  - `prepareEn` recibe «a nombre de» y no deja repetir un número de cheque;
+  - `dictamenCheque` usa el nombre escrito, y con él la póliza;
+  - el `X-D-25` escribe las observaciones (`c24`).
+- **C3:** el diálogo y el renglón del día.
+
+**Verificación (2026-11-30).**
+
+| Qué | Resultado |
+|---|---|
+| `test-newdb-pgp234-partes-con-cheque.js` (servicio y migración reales; base armada como el CI, en un Postgres aparte) | **19/19** |
+| `test-newdb-pgp190-partir-en-transferencias.js` en la misma base (regresión) | 23/23 |
+| contracts (`cheque-impreso`, `poliza-cheque`) | 35/35 |
+| Kepler (`pago-kepler.*`) y el reparto | 76/76 |
+| La pantalla: `calendario-pagos-partes-con-cheque.spec.ts` (nueva, 6) + tope, quitar parte y anticipo | 38/38 |
+| `check-template-types` del Calendario | en verde |
+
+**Prueba visual (2026-11-30): escritorio 1440×900, Fold 7 750×832 táctil, celular 390×844 táctil, oscuro.** La vista
+compilada en modo desarrollo, servida desde disco por el navegador de prueba. La API va simulada: la bandeja trae una
+nómina sin preparar, una nómina ya partida en transferencia + 2 cheques (uno con un nombre de 58 letras) y un cheque solo.
+Toda escritura se intercepta y se contesta 403, así que no hay base, ni prod, ni contraseña. Se recorre con clics y teclado
+como una persona:
+
+- se elige «Transferencia», se marca «Sale en varias partes», la parte 2 pasa a cheque y se agrega otra;
+- se llenan los importes, los orígenes, los números y los nombres;
+- se manda dos veces: sin el número del cheque 3, y completo;
+- se repite con un cheque solo.
+
+**30 revisiones por perfil (29 en el celular), todas en verde.** Esto miden:
+
+- el renglón dice «cheque, parte 2 de 3 · a nombre de …» y el nombre largo se lee entero;
+- el cheque de nómina nace sin nombre;
+- «Otra parte» entra antes de la última, con su método;
+- el resto, $24,546.40, va en la última;
+- sin número no sale nada y el aviso dice cuál parte;
+- el cuerpo del `POST …/preparar-en-partes` trae las 3 partes con método, importe, origen, número y nombre;
+- un rechazo deja el diálogo abierto con su mensaje;
+- el cheque solo manda el nombre sin espacios de más;
+- nada se sale ni desplaza de lado;
+- cada control mide ≥ 44 px con el dedo.
+
+**Lo que encontró, y se arregló en el mismo item:**
+
+| Hallazgo (medido) | Arreglo |
+|---|---|
+| Con la columna nueva «Cómo sale», a 32rem el origen de cada parte quedaba en «Santand…» (122 px): con dos cuentas del mismo banco no se distinguen | el diálogo se ensancha a 46rem mientras se ven las partes (origen: 298 px en escritorio, 280 en el Fold 7) |
+| «Transferencia» cortada en «Transfere…» (128 px) | columna de 8.5–10rem (160 px) |
+| Con el dedo, los campos del diálogo medían 35–38 px, los de las partes y los de arriba por igual | `--tap-min` (44 px) en todo «Preparar pago» con `pointer: coarse` |
+| A 390 px el renglón no se partía (regla global `nowrap`): «a nombre de J…» cortado en el borde. **Venía de antes** (el «transferencia 1 de 3» de PGP.190 igual) | en la tarjeta del celular la celda parte su texto |
+| A 390 px «Imprimir cheque / Póliza» se enciman con «Autorizar / Cambiar». **Venía de antes** (anexo CH): el alto de renglón del propio componente (`--row-h-lg`), en bloque, deja de ser un mínimo y fija la celda | en la tarjeta, la celda crece con lo que lleva |
+
+**Control negativo:** con el CSS de antes inyectado en la página, la misma prueba se pone roja en lo que dice medir. Da 2
+fallas en escritorio, 6 en el Fold 7 y 5 en el celular: origen y método cortados, botones encimados, renglón cortado y
+controles bajo 44 px.
+
+El CSS nuevo no agrega `::ng-deep` ni `!important` (`check:cascada` sólo deja bajar esos conteos). Para lograrlo, el
+cuerpo del diálogo va en un `div` propio, y en la tarjeta del celular el selector del renglón pesa más que el del alto.
+Una primera versión con `::ng-deep` se reescribió: la midió la prueba en una copia limpia de `origin/main`.
+
+**Declarado, no arreglado:**
+
+- A 390 px «Transferencia» se sigue cortando en el selector de la parte («Transfere…»). Con dos opciones, «Transfere…» y
+  «Cheque» no se confunden, y darle su renglón haría cada parte una fila más alta.
+- El selector «Método de pago» (anterior a PGP.234) se anuncia como «Método», su placeholder, y no como su etiqueta: PrimeNG
+  le pone el placeholder de `aria-label`. Su arreglo va aparte.
+
+**No medido:** lector de pantalla, `forced-colors`, zoom al 200 %, y la pantalla contra la API real (la local corre un
+`dist` del 26-nov sin la ruta nueva).

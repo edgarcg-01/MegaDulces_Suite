@@ -98,6 +98,11 @@ export interface CobroRenglonBanco {
   pareo: string;
   /** Pase que el motor de categoría no usa para decidir (`PASES_DEBILES`): la pantalla dice «probable». */
   debil: boolean;
+  /**
+   * `[CSU.34]` Cuándo la conciliación de Bancos casó el depósito con este renglón (`bank_recon_matches.created_at`,
+   * hora de México, `YYYY-MM-DDTHH:MM`): el momento en que el corte «se une» con el banco. `null` = no se sabe.
+   */
+  ligado_en: string | null;
 }
 
 export interface CobroAsientoCajaGeneral {
@@ -120,6 +125,13 @@ export interface CobroLlegada {
   /** La cuenta de Bancos que concilia esa cuenta de Kepler (la de más pareos), y hasta qué día llega su libro. */
   cuenta_bancos: string | null;
   libro_hasta: string | null;
+  /**
+   * `[CSU.34]` El total del depósito en Kepler (`kdm1.c16`). Kepler reparte un depósito entre varios cortes: lo
+   * aplicado a ESTE corte es `CorteCobro.monto`, y el renglón del banco se compara contra este total (CSU.UI.15: 476
+   * de 588 notas de noviembre comparaban contra lo aplicado y decían «cubre otros depósitos» sin que fuera cierto).
+   * `null` = no se midió (el depósito no está en `kdm1`).
+   */
+  total_deposito: number | null;
 }
 
 /**
@@ -206,6 +218,12 @@ export interface FacturaContado {
   /** Clave del corte de su turno en `FacturasContadoResponse.cortes`; `null` → ver `sin_corte`. */
   corte: string | null;
   sin_corte: FacturaSinCorte | null;
+  /**
+   * `[CSU.32]` El estado del corte de su turno, con la MISMA regla que cuenta `FacturasContadoTipo.por_corte`: la
+   * llegada del corte, el porqué de no tener corte, o `no_medido`. La pantalla filtra por aquí y la lista llega al
+   * número de su tipo (no recalcula la regla en el navegador).
+   */
+  estado: FacturaEstadoCorte;
 }
 
 /** `[CSU.30]` El estado del corte de una factura: su llegada, por qué no tiene corte, o `no_medido`. */
@@ -247,6 +265,8 @@ export interface FacturasContadoResponse {
   cortes_hasta: string;
   /** `false` = la llegada de los cortes no se midió: el estado de cada factura sale `no_medido`. */
   llegada_medida: boolean;
+  /** `[CSU.32]` El mismo plazo de cobro de la lista de cortes: «sin depósito» pasado este plazo se marca. */
+  plazo_cobro_dias: number;
 }
 
 /** `[CSU.29]` La llegada de todo el periodo (lo aplicado, sumado por clase) y cuántos cortes hay en cada estado. */

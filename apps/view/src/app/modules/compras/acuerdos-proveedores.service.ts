@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
-import type { AcuerdoGuardado, AcuerdosDeReunion, CapturarAcuerdoDto, ListaAcuerdos } from '@megadulces/contracts';
+import type { AcuerdoGuardado, AcuerdosDeReunion, CapturarAcuerdoDto, ListaAcuerdos, PlanesDeTrabajo } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /**
@@ -16,6 +16,11 @@ export class AcuerdosProveedoresService {
 
   lista(): Observable<ListaAcuerdos> {
     return this.http.get<ListaAcuerdos>(this.base);
+  }
+
+  /** `[PQ.3.11]` El plan de trabajo del año (sin año: el en curso). Mismas llaves de leer. */
+  planes(anio?: number): Observable<PlanesDeTrabajo> {
+    return this.http.get<PlanesDeTrabajo>(`${this.base}/plan`, { params: anio ? { anio: String(anio) } : {} });
   }
 
   deReunion(meetingId: string): Observable<AcuerdosDeReunion> {

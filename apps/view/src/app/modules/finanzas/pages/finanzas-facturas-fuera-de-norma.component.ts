@@ -110,7 +110,7 @@ const largo = (s: string) => [...s.trim()].length;
                   </td>
                   <td role="cell" data-label="Folio"><span class="fn-mono">{{ f.serie_folio || '—' }}</span></td>
                   <td role="cell" data-label="Fecha"><span class="fn-mono fn-nowrap">{{ fecha(f.fecha) }}</span></td>
-                  <td class="comm-num" role="cell" data-label="Total"><span class="fn-mono fn-nowrap">{{ dinero(f.total) }}</span></td>
+                  <td class="comm-num" role="cell" data-label="Total con impuestos"><span class="fn-mono fn-nowrap">{{ dinero(f.total) }}</span></td>
                   <td role="cell" [attr.data-label]="vista() === 'por' ? 'Pide decisión' : 'Decisión'">
                     @if (vista() === 'por') {
                       <span class="fn-reglas">
@@ -369,9 +369,9 @@ export class FinanzasFacturasFueraDeNormaComponent {
     const pago = this.enUnPago();
     // Los conteos ya los dicen el titular y las pestañas: aquí va el dinero que espera la decisión (derivar, no repetir).
     return [
-      { label: 'importe que espera decisión', value: d.por_decidir.reduce((s, f) => s + Number(f.total), 0), format: 'currency2', tone: d.por_decidir.length ? 'warn' : 'ok' },
-      { label: 'ya en un pago', value: pago.length, format: 'number', tone: pago.length ? 'bad' : 'muted' },
-      { label: 'importe en un pago', value: pago.reduce((s, f) => s + Number(f.total), 0), format: 'currency2', tone: pago.length ? 'bad' : 'muted' },
+      { label: 'importe con impuestos que espera decisión', value: d.por_decidir.reduce((s, f) => s + Number(f.total), 0), format: 'currency2', tone: d.por_decidir.length ? 'warn' : 'ok' },
+      { label: 'facturas ya en un pago', value: pago.length, format: 'number', tone: pago.length ? 'bad' : 'muted' },
+      { label: 'importe con impuestos en un pago', value: pago.reduce((s, f) => s + Number(f.total), 0), format: 'currency2', tone: pago.length ? 'bad' : 'muted' },
     ];
   });
   readonly vistaOpts = computed<SegOption[]>(() => [

@@ -84,14 +84,25 @@ describe('[UB.3b] tipoPorDefecto al dar de alta desde el escaneo', () => {
   });
 });
 
-// [UB.RF.11] Lo que la pantalla rehecha dice y decide sin pantalla de por medio.
 const A = (presentacion: 1 | 2 | 3, papel: 'surtido_fijo' | 'exhibicion_tienda' | 'reserva_preferida', code: string, estado: 'activa' | 'baja' = 'activa') =>
   ({ id: 'a' + code, bin_id: 'b' + code, code, zona: code[0] as 'B' | 'T', estado, presentacion, presentacion_rotulo: presentacion === 1 ? 'PAQ' : 'CJA', papel, min_qty: null, max_qty: null });
 
+/**
+ * `[UB.RF.11]` Lo que la pantalla rehecha dice y decide sin pantalla de por medio.
+ * `[UB.RF.36]` ⛔ **La regla cambió el 2026-11-30 y ESTE spec no se actualizó con ella**: quedó
+ * rojo en el CI afirmando lo contrario de lo que hace el código. El spec del COMPONENTE sí se
+ * reescribió; el del módulo de lógica —la misma función, un archivo al lado— se pasó por alto.
+ *
+ * La regla nueva: se nombran **sólo los lugares que el producto TIENE**. Antes se pintaban Tienda
+ * y Bodega siempre, y al que no tenía se le ponía «falta», como si fuera un pendiente. Medido en
+ * prod ese día: **1,553 productos de Yurécuaro** con lugar en tienda y ninguno en bodega salían
+ * todos marcados «Bodega falta» — y están donde van. «Falta» queda para lo único que es cierto,
+ * no tener NINGUNO, y eso lo dice la pantalla con «Sin lugar todavía», una sola vez.
+ */
 describe('[UB.RF.11] lugaresEnPalabras', () => {
-  it('tienda y bodega SIEMPRE: lo que falta se dice «falta» (valor null), no se esconde', () => {
+  it('⭐ `[UB.RF.36]` se nombran SÓLO los lugares que el producto tiene: sin bodega, no se inventa un «falta»', () => {
     expect(lugaresEnPalabras([{ papel: 'exhibicion_tienda', code: 'TA011', presentacion: 1, rotulo: 'PAQ' }]))
-      .toEqual([{ etiqueta: 'Tienda', valor: 'TA011' }, { etiqueta: 'Bodega', valor: null }]);
+      .toEqual([{ etiqueta: 'Tienda', valor: 'TA011' }]);
   });
   it('con varias presentaciones cada código lleva su rótulo; la reserva sale sólo si hay', () => {
     expect(lugaresEnPalabras([
@@ -99,10 +110,12 @@ describe('[UB.RF.11] lugaresEnPalabras', () => {
       { papel: 'surtido_fijo', code: 'BA052', presentacion: 1, rotulo: 'PAQ' },
       { papel: 'reserva_preferida', code: 'BC022', presentacion: 2, rotulo: 'CJA' },
     ])).toEqual([
-      { etiqueta: 'Tienda', valor: null },
       { etiqueta: 'Bodega', valor: 'BA053 (CJA), BA052 (PAQ)' },
       { etiqueta: 'Reserva', valor: 'BC022 (CJA)' },
     ]);
+  });
+  it('⭐ NEGATIVA: sin ningún lugar devuelve la lista VACÍA — no un renglón que diga «falta»', () => {
+    expect(lugaresEnPalabras([])).toEqual([]);
   });
 });
 

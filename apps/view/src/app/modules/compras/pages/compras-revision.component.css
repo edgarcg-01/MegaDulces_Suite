@@ -1,0 +1,99 @@
+/* `[PQ.3.9]` Compras › Proveedores › Revisión — superficie Operations. Cero hex crudo: sólo tokens (como Acuerdos). */
+:host { display: block; }
+
+.rv-page { display: flex; flex-direction: column; gap: var(--sp-4); min-height: 0; container-type: inline-size; }
+.rv-head-acc { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+
+/* Jerarquía (§Q.5): primario = la respuesta y el proveedor de cada renglón; secundario = situación y peso; terciario =
+   periodicidad, clave y última revisión. */
+.rv-respuesta { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-medium); color: var(--fg-1); max-width: 80ch; }
+.rv-nota { margin: 0; font-size: var(--fs-xs); color: var(--fg-2); max-width: 90ch; }
+
+.rv-barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.rv-buscar { flex: 1 1 16rem; min-width: 0; max-width: 28rem; }
+
+.rv-table th {
+  font-size: var(--fs-micro); font-weight: var(--fw-medium);
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-2);
+}
+.rv-table td { font-size: var(--fs-sm); vertical-align: top; }
+.rv-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Celda de varias líneas: UN solo hijo (en la tabla apilada del celular la celda es flex). */
+.rv-celda { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; align-items: flex-start; }
+.rv-sub { display: block; font-size: var(--fs-xs); color: var(--fg-2); }
+.rv-sub.rv-inline { display: inline; }
+.rv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* El proveedor abre su ficha: parece texto, se comporta como botón (teclado y lector). */
+.rv-link {
+  padding: 0; border: 0; background: none; text-align: left; cursor: pointer;
+  font: inherit; font-weight: var(--fw-medium); color: var(--fg-1); overflow-wrap: anywhere;
+}
+.rv-link:hover { text-decoration: underline; }
+.rv-link:focus-visible, .rv-ir:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.rv-ir { color: var(--fg-1); text-decoration: underline; text-decoration-color: var(--action); text-underline-offset: 3px; }
+
+.rv-acc { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+
+.rv-aviso {
+  margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color);
+  border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--fg-1); max-width: 90ch;
+}
+.rv-error {
+  display: block; margin: 0; padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--bad-border); border-radius: var(--r-md);
+  background: var(--bad-soft-bg); color: var(--bad-soft-fg); font-size: var(--fs-xs); max-width: 90ch;
+}
+
+/* ── La ficha (side-peek) ───────────────────────────────────────────────── */
+.rv-peek { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-sm); }
+.rv-peek section { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }
+/* Los bloques de la ficha: cada uno se separa por aire, no por cajas (Gestalt). */
+.rv-bloques { display: flex; flex-direction: column; gap: var(--sp-5); }
+.rv-peek h3 {
+  margin: 0; font-size: var(--fs-micro); font-weight: var(--fw-medium);
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-2);
+}
+/* La base del monto va con el título del bloque, en minúsculas: todo monto dice si lleva impuestos (GOTCHAS §96). */
+.rv-peek h3 .rv-base { text-transform: none; letter-spacing: 0; font-weight: var(--fw-regular); }
+.rv-peek p { margin: 0; }
+.rv-peek-estado { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.rv-cifra { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--fg-1); font-variant-numeric: tabular-nums; }
+/* Lo NO medido se dice con su porqué, aparte de lo medido (nunca un cero). */
+.rv-declarado { color: var(--fg-2); font-size: var(--fs-xs); max-width: 60ch; }
+.rv-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.rv-meses { border-collapse: collapse; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.rv-meses th { font-weight: var(--fw-medium); color: var(--fg-2); text-align: left; padding: 2px var(--sp-2) 2px 0; }
+.rv-meses td { padding: 2px var(--sp-2) 2px 0; border-top: 1px solid var(--border-color); }
+.rv-meses .rv-num { text-align: right; }
+/* [PQ.3.30] Las tablas de venta ocupan el ancho de la ficha. El nombre largo de una categoría se parte por PALABRA (con
+   «anywhere» la columna se encogía a 61 px en el celular y partía «MAZAPA-N»); la cifra no se parte (.rv-num), el
+   ENCABEZADO sí: con «Su parte de la categoría» sin partir la tabla medía 362 px en una sección de 349 (prueba visual). */
+.rv-venta { width: 100%; }
+.rv-venta td:first-child { overflow-wrap: break-word; }
+.rv-venta th.rv-num { white-space: normal; }
+/* Un código de documento de Kepler no se parte en su guion («U-» / «D-12» en el celular). */
+.rv-codigo { white-space: nowrap; }
+.rv-mas { margin-top: var(--sp-1); text-decoration: underline; text-decoration-color: var(--action); text-underline-offset: 3px; }
+.rv-dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--sp-3); margin: 0; font-variant-numeric: tabular-nums; }
+.rv-dl dt { color: var(--fg-2); }
+.rv-dl dd { margin: 0; color: var(--fg-1); }
+
+/* ── Diálogo de periodicidad ───────────────────────────────────────────────── */
+.rv-form { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rv-form p { margin: 0; }
+.rv-form textarea { width: 100%; resize: vertical; }
+.rv-select { width: 100%; }
+.rv-label { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--fg-1); }
+
+/* Angosto: el buscador ocupa el renglón entero. */
+@container (max-width: 34rem) {
+  .rv-buscar { flex: 1 1 100%; max-width: none; }
+}
+
+/* Táctil: objetivos de 44 px (Fitts gana a la densidad cuando el puntero es el dedo). */
+@media (pointer: coarse) {
+  button[pButton], a[pButton], .rv-link, .rv-ir { min-height: var(--tap-min, 44px); }
+  a[pButton], .rv-ir { display: inline-flex; align-items: center; }
+  .rv-buscar, .rv-select { min-height: var(--tap-min, 44px); }
+}

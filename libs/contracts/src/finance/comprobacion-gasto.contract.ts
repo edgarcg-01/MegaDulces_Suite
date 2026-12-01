@@ -1,4 +1,5 @@
 import { rfcCompatible } from './solicitud-gasto.contract';
+import { textoDelFrenoDelRegistro, type MotivoNorma } from './norma-fiscal-cfdi.contract';
 
 /**
  * `[PGP.123]` G.5 — **Cuándo la Suite comprueba un gasto en Kepler (escribe su X-A-10), o por qué no.**
@@ -23,7 +24,15 @@ export interface ValeAComprobar {
   /** El importe del vale. */
   total: number | null;
   /** El CFDI recibido ligado al vale (`cfdi_uuid` → `fiscal.cfdis`), si lo trae. */
-  cfdi?: { uuid: string; total: number; emisor_rfc: string; retenciones: number } | null;
+  cfdi?: {
+    uuid: string; total: number; emisor_rfc: string; retenciones: number;
+    /**
+     * `[PGP.226]` Lo que la norma fiscal del CFDI (anexo NF) dice al REGISTRAR el gasto con esta factura
+     * (`frenoDelRegistro`, uso `gasto`): `null` = se puede. Se revisa al comprobar y no sólo al pedir: la factura se
+     * pudo cancelar después, o el vale nació antes del freno. Ausente = quien la leyó no la revisó.
+     */
+    norma?: MotivoNorma | null;
+  } | null;
   /**
    * El vale trae `cfdi_uuid`. Si es `true` y `cfdi` no llegó, la factura NO se pudo leer (o todavía no está en la
    * Suite): no se sabe si casa con la solicitud. ⛔ Nunca se trata como «no trae factura»: así se escribía un gasto a
@@ -69,7 +78,9 @@ export type MotivoSinComprobar =
   | 'factura_distinta'
   | 'lectura_distinta'
   | 'fecha_futura'
-  | 'fecha_otro_mes';
+  | 'fecha_otro_mes'
+  /** `[PGP.226]` La factura está fuera de la norma fiscal: cancelada, emitida, S01 o régimen sin decisión, «no se usa». */
+  | 'fuera_de_norma';
 
 /**
  * A quién le toca: `nadie` (no hay nada que hacer), la Suite, **la sucursal** (comprueba el gasto en Kepler: el «Alta
@@ -120,6 +131,12 @@ export function comprobacionDelVale(v: ValeAComprobar, s: SolicitudAComprobar | 
     return no('sin_medir', 'nadie', 'El vale trae factura y la Suite no la pudo leer: no se sabe si casa con la solicitud');
   }
   if (v.cfdi) {
+    // [PGP.226] Primero la norma: con una factura cancelada o sin efectos fiscales, lo demás no importa. Lo que espera
+    // decisión lo resuelve Contabilidad (o Administración); lo demás, quien pidió el gasto (con otra factura).
+    if (v.cfdi.norma) {
+      return no('fuera_de_norma', v.cfdi.norma.veredicto === 'requiere_autorizacion' ? 'contabilidad' : 'sucursal',
+        `La factura no sirve para el gasto: ${textoDelFrenoDelRegistro(v.cfdi.norma)}`);
+    }
     if (cent(v.cfdi.retenciones) > 0) return no('retencion', 'contabilidad', 'La factura trae retenciones: se comprueba en Kepler');
     if (cent(v.cfdi.total) !== cent(s.total)) {
       return no('factura_distinta', 'sucursal', `La factura es por ${pesos(cent(v.cfdi.total))} y la solicitud por ${pesos(cent(s.total))}`);

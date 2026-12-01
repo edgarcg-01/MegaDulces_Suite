@@ -75,6 +75,27 @@ export function columnaPorTecla(t: TeclaPaso): 1 | -1 | 0 {
 }
 
 /**
+ * `[AB.PM.6]` **La unidad con una letra**, en el campo de la cantidad: «30c» = 30 CJA, como se dicta. La letra
+ * elige la presentación cuyo rótulo empieza con ella; si dos empiezan igual (PAQ y PZA), repetir la letra pasa a
+ * la siguiente, en el orden en que llegan (de la mayor a la base). `null` = ninguna empieza con esa letra (la
+ * tecla no hace nada). Sólo letras sueltas, sin Ctrl/Alt/⌘: con ellos la tecla es de otro atajo.
+ * Medido el 2026-11-29: en la prueba de la promotora, 7 de 10 productos entraban en 1 PZA/1 PAQ y pasar a CJA
+ * costaba de 3 a 8 teclas en el selector.
+ */
+export function unidadPorLetra(
+  t: Pick<TeclaPaso, 'key' | 'altKey' | 'ctrlKey' | 'metaKey'>,
+  unidades: ReadonlyArray<{ unidad: string }>,
+  actual: string | null | undefined,
+): string | null {
+  if (t.altKey || t.ctrlKey || t.metaKey || !/^\p{L}$/u.test(t.key)) return null;
+  const letra = t.key.toLocaleUpperCase('es-MX');
+  const con = unidades.map((u) => u.unidad).filter((u) => u.toLocaleUpperCase('es-MX').startsWith(letra));
+  if (!con.length) return null;
+  const i = con.indexOf(String(actual ?? '').toLocaleUpperCase('es-MX'));
+  return con[(i + 1) % con.length];
+}
+
+/**
  * `[PQ.129.2]` Mueve el foco a la caja anterior / siguiente del renglón (`tr`) en orden de lectura y la
  * deja seleccionada. Sin caja en esa dirección NO corta lo nativo y devuelve `false`: en el borde la
  * tecla sigue siendo del navegador (guía de navegación espacial). Devuelve `true` si movió.

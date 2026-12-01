@@ -91,8 +91,33 @@ exports.up = async function up(knex) {
   console.log(`[ICR.M8b] vista ${VISTA}: ${racks} racks reales (el catálogo viejo tenía ${viejos})`);
 
   // Lo que apunte al catálogo viejo no satisface la llave nueva. Medido: 3 filas en
-  // `assignments` (pruebas de junio), 0 en `items`, 0 en `rack_state`. Se suelta a NULL —no se
-  // borra la asignación, sólo su pasillo muerto— y se imprime cuántas tocó cada tabla.
+  // `assignments` (pruebas de junio), 0 en `items`, 0 en `rack_state`.
+  //
+  // ⛔ Soltarlas a NULL NO alcanza, y eso tiró el primer intento contra prod (2026-11-30):
+  // `commercial_inv_assign_unique` es (tenant, count, aisle, user, rol) **NULLS NOT DISTINCT**,
+  // así que ahí un NULL no es un hueco, es un valor. Las 3 huérfanas tienen su GEMELA ya en NULL
+  // con el mismo conteo, la misma persona y el mismo rol, y el UPDATE las volvía duplicados
+  // exactos: «duplicate key value violates unique constraint». ⭐ Es el MISMO razonamiento que la
+  // cola de abajo ya escribía —«chocaría con su índice único, se borra»—: estaba hecho para una
+  // tabla y no para la otra.
+  //
+  // Entonces, en dos pasos: la huérfana que YA tiene gemela sin rack se borra (no se pierde el
+  // reparto, la gemela lo conserva); la que no tiene gemela se suelta a NULL y conserva todo.
+  {
+    const tabla = 'commercial.inventory_count_assignments';
+    const { rowCount: gemelas } = await knex.raw(
+      `DELETE FROM ${tabla} a
+        WHERE a.aisle_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM commercial.warehouse_bins b WHERE b.id = a.aisle_id)
+          AND EXISTS (SELECT 1 FROM ${tabla} g
+                       WHERE g.id <> a.id AND g.aisle_id IS NULL
+                         AND g.tenant_id = a.tenant_id AND g.count_id = a.count_id
+                         AND g.user_id IS NOT DISTINCT FROM a.user_id
+                         AND g.assignment_role IS NOT DISTINCT FROM a.assignment_role)`,
+    );
+    console.log(`[ICR.M8b] ${tabla}: ${gemelas} huérfana(s) que duplicaban a una fila sin rack, borradas`);
+  }
+  // `items` no lleva índice único con el rack adentro y midió 0 filas con pasillo: va derecho.
   for (const tabla of [
     'commercial.inventory_count_assignments',
     'commercial.inventory_count_items',

@@ -76,7 +76,7 @@ async function conectar() {
     const crudas = (await c.query(pg(FC.SQL_FACTURAS_CONTADO), FC.parametrosFacturas(from, to, sucs))).rows;
     const facturas = crudas.map(FC.facturaDeContado);
     const msFact = Date.now() - t1;
-    const base = { periodo: { from, to }, alcance: { todas: true, sucursales: [] }, sucursal: null, corte: null, rango, llegada_medida: resp.llegada !== null };
+    const base = { periodo: { from, to }, alcance: { todas: true, sucursales: [] }, sucursal: null, corte: null, rango, llegada_medida: resp.llegada !== null, plazo_cobro_dias: resp.plazo_cobro_dias };
     const r = FC.armarFacturas(facturas, resp.cortes, base);
     const r08 = FC.armarFacturas(facturas, resp.cortes, { ...base, sucursal: '08' });
     const rCorte = FC.armarFacturas(facturas, resp.cortes, { ...base, corte: '08-UD2301-0000161' });

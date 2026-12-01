@@ -238,7 +238,11 @@ export class BinLocationService {
       if (warehouseId) q = q.where('b.warehouse_id', warehouseId);
       return q
         .select(
+          // [UB.RF.31] `familia` y `estado` VIAJAN: sin ellos, Contenido contaba las carretas como
+          // ubicaciones y publicaba «3 ubicaciones» en Zamora Centro, donde el Mapa publica 0 y declara
+          // «3 carretas fuera del mapa» (medido 2026-11-30). Aditivo: no se filtra nada aqui.
           'b.id', 'b.warehouse_id', 'w.code as warehouse_code', 'b.aisle_id', 'b.code', 'b.label', 'b.active',
+          'b.familia', 'b.estado', 'b.zona',
           trx.raw(`(SELECT COALESCE(SUM(quantity),0) FROM commercial.stock_lot_locations l WHERE l.bin_id = b.id) AS units`),
         )
         .orderBy('w.code')

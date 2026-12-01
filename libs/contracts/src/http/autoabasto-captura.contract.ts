@@ -211,6 +211,33 @@ export function propuestaDelRenglon(e: EntradaTope & { almacenCode?: string | nu
   return r.cantidad > 0 && r.unidad ? r : null;
 }
 
+// ── [AB.PM.6] Lo que hay allá, en la unidad en que se pide ───────────────────────────────────
+
+/**
+ * `[AB.PM.6]` Cuánto pide el renglón **por encima de lo que tiene hoy la sucursal que surte**, en unidad base.
+ * `null` = cabe, va a Compras (no hay «allá» todavía, R7) o la existencia del origen no se midió — nunca se dice
+ * «cabe» por no saber. Es un dato, **no un candado** (R4, ADR-127 §4): se dice en el renglón y al confirmar.
+ * Las dos cifras están en la MISMA unidad base (las pone el servidor), así que se comparan sin factor.
+ * Medido el 2026-11-29 (la promotora de De la Rosa): 70137 pedía 30 CJA de 72 = 2,160 PZA y Morelia Abastos tenía
+ * 845; la pantalla pintaba «845» sin unidad junto a «30 CJA».
+ */
+export function excedeOrigen(r: { destino: DestinoCaptura; cantidad_base: number; existencia_origen: number | null }): number | null {
+  if (r.destino.tipo !== 'sucursal' || r.existencia_origen == null) return null;
+  const sobra = Number(r.cantidad_base) - Number(r.existencia_origen);
+  return Number.isFinite(sobra) && sobra > 0 ? sobra : null;
+}
+
+/**
+ * `[AB.PM.6]` Una cantidad en unidad base, dicha en otra presentación de la escalera (`base ÷ factor`): «845 PZA»
+ * en una caja de 72 son «11.7 CJA». `null` = sin dato o sin factor — no se inventa.
+ */
+export function enPresentacion(base: number | null | undefined, factor: number | null | undefined): number | null {
+  const b = Number(base);
+  const f = Number(factor);
+  if (base == null || factor == null || !Number.isFinite(b) || !Number.isFinite(f) || !(f > 0)) return null;
+  return b / f;
+}
+
 // ── [AB.PM.3] R8 (d): lo que Kepler rechazaría del traspaso ──────────────────────────────────
 
 /**

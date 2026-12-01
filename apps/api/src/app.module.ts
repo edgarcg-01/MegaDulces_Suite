@@ -23,7 +23,7 @@ import { CatalogsModule } from '@megadulces/trade';
 // Fase K — AI product match en captures wizard paso 5.
 import { AiProductMatcherModule, BusinessDefinitionsModule, ChecklistsModule, WorkOrdersModule } from '@megadulces/platform-core';
 // Fase V — OCR del ticket del vendedor (Claude Haiku vision + matcher).
-import { TicketExtractorModule, CommercialCustomersModule, CommercialWarehousesModule, CommercialPricingModule, CommercialProfitabilityModule, CommercialStandardCostModule, CommercialCommissionsModule, CommercialRouteProfitModule, CommercialInventoryModule, CommercialReceivingModule, CommercialExpiryReviewsModule, CommercialStockoutsModule, CommercialPosVoidsModule, CommercialPromoAgreementsModule, CommercialPromoSelloutModule, MktRankingModule, CommercialReplenishmentModule, CommercialMovementsModule, CommercialLabelsModule, CommercialSalesDocumentsModule, CommercialBiAlmacenModule, CommercialTicketsModule, EntityRefModule, CommercialOrdersModule, CommercialPaymentsModule, CommercialHomeDeliveryModule, CommercialRiderLiquidationModule, CommercialPickingModule, WarehouseOrdersModule, WarehouseLocationsModule, PresaleControlModule, PresalePickingModule, NewCustomersKeplerModule, CustomerOnboardingModule, ProductSheetsModule, TemporadasModule, PurchaseCalendarModule, SupplierMeetingsModule, SupplierAgreementsModule, ApplicationCostModule, CommercialCargaModule, CommercialAnalyticsModule, CommercialAlertsModule, CommercialRecommendationsModule, CommercialIntelligenceModule, CommercialPromotionsModule, CommercialProductsModule, PortalAiOrderModule, CommercialCatalogSearchModule, CommercialTeleventaModule, CommercialQuotesModule, CommercialStockReservationModule, CommercialTrustModule, CommercialRouteControlModule, CommercialVendorSalesModule, CommercialVendorRoutesModule, CommercialTrackingModule, CommercialTelemetryModule, CommercialPushModule, CommercialSupplierPaymentObligationsModule } from '@megadulces/commercial';
+import { TicketExtractorModule, CommercialCustomersModule, CommercialWarehousesModule, CommercialPricingModule, CommercialProfitabilityModule, CommercialStandardCostModule, CommercialCommissionsModule, CommercialRouteProfitModule, CommercialInventoryModule, CommercialReceivingModule, CommercialExpiryReviewsModule, CommercialStockoutsModule, CommercialPosVoidsModule, CommercialPromoAgreementsModule, CommercialPromoSelloutModule, MktRankingModule, CommercialReplenishmentModule, CommercialMovementsModule, CommercialLabelsModule, CommercialSalesDocumentsModule, CommercialBiAlmacenModule, CommercialTicketsModule, EntityRefModule, CommercialOrdersModule, CommercialPaymentsModule, CommercialHomeDeliveryModule, CommercialRiderLiquidationModule, CommercialPickingModule, WarehouseOrdersModule, WarehouseLocationsModule, PresaleControlModule, PresalePickingModule, NewCustomersKeplerModule, CustomerOnboardingModule, ProductSheetsModule, TemporadasModule, PurchaseCalendarModule, SupplierMeetingsModule, SupplierAgreementsModule, SupplierReviewsModule, ApplicationCostModule, CommercialCargaModule, CommercialAnalyticsModule, CommercialAlertsModule, CommercialRecommendationsModule, CommercialIntelligenceModule, CommercialPromotionsModule, CommercialProductsModule, PortalAiOrderModule, CommercialCatalogSearchModule, CommercialTeleventaModule, CommercialQuotesModule, CommercialStockReservationModule, CommercialTrustModule, CommercialRouteControlModule, CommercialVendorSalesModule, CommercialVendorRoutesModule, CommercialTrackingModule, CommercialTelemetryModule, CommercialPushModule, CommercialSupplierPaymentObligationsModule } from '@megadulces/commercial';
 import { ScoringModule } from '@megadulces/trade';
 import { ScoringV2Module } from '@megadulces/trade';
 import { ReportsModule } from '@megadulces/trade';
@@ -130,6 +130,8 @@ import { ReconNotifierBindingModule } from './composition/recon-notifier.binding
 // FISCAL.1.1 — binding del Port de consolidación de hallazgos → Maat (finance.findings).
 import { FinanceFindingsSinkBindingModule } from './composition/finance-findings-sink.binding.module';
 import { CfdiEstatusBindingModule } from './composition/cfdi-estatus.binding.module';
+// [PQ.3.9] La ficha de Revisión (commercial) pregunta el saldo del proveedor a Finanzas (ECA) sin cruzar la frontera.
+import { SupplierBalanceBindingModule } from './composition/supplier-balance.binding.module';
 import { InvoiceIssuerBindingModule } from './composition/invoice-issuer.binding.module';
 // Composition root: liga ORDER_FULFILLMENT_PORT (contracts) ← CommercialOrdersService.
 // Permite que logística dispare el fulfill sin importar commercial (DI inversion).
@@ -188,6 +190,8 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
       SupplierMeetingsModule,
       // [PQ.3.10] Proveedores › Acuerdos: lo que se decide en una reunión, con dueño y fecha.
       SupplierAgreementsModule,
+      // [PQ.3.9] Proveedores › Revisión: a quién le debemos la revisión de negocio y su ficha.
+      SupplierReviewsModule,
       // [PQ.157] Validar el costo al aplicar: la decisión de Compras por renglón.
       ApplicationCostModule,
       WarehouseOrdersModule,
@@ -299,6 +303,7 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
       FiscalDiotModule,
       FiscalEstatusModule,
       CfdiEstatusBindingModule,
+      SupplierBalanceBindingModule,
       FiscalContabilidadModule,
       FiscalMaterialidadModule,
       FiscalImpuestosModule,

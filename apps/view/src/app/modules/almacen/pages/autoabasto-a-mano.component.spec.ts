@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
+import { By } from '@angular/platform-browser';
+import { Dialog } from 'primeng/dialog';
 import { Subject, of } from 'rxjs';
 import { afterEach, vi } from 'vitest';
 import type { AlcanceRenglon, AutoabastoManoProducto, AutoabastoManoRenglon } from '@megadulces/contracts';
@@ -41,7 +43,7 @@ const respuestaGuardar = (req: Guardado) => ({ pedido_id: 'b-1', renglon: renglo
  * que la prueba lo resuelva (`ok()` o `falla()`), para probar lo que pasa mientras viaja.
  */
 function montar(o: { renglones?: AutoabastoManoRenglon[]; productos?: AutoabastoManoProducto[]; puede?: boolean;
-  manual?: boolean; vieneMedido?: boolean } = {}) {
+  manual?: boolean; vieneMedido?: boolean; buscarDevuelve?: (q: string) => AutoabastoManoProducto[] } = {}) {
   const ll = { guardar: [] as Guardado[], buscar: [] as Array<[string, string, string | null]>, enviar: [] as unknown[], mano: 0,
     quitar: [] as string[], vuelos: [] as Array<{ que: 'guardar' | 'quitar'; ok: () => void; falla: (m: string) => void }> };
   const enVuelo = <T>(que: 'guardar' | 'quitar', valor: T) => {
@@ -59,7 +61,7 @@ function montar(o: { renglones?: AutoabastoManoRenglon[]; productos?: Autoabasto
         manoOrigenes: () => of({ origenes: [{ code: '08', name: 'Morelia Abastos' }, { code: '01', name: 'Padre Hidalgo' }] }),
         manoBuscar: (w: string, q: string, origen: string | null) => {
           ll.buscar.push([w, q, origen]);
-          return of({ origen: null, productos: o.productos ?? [], viene_medido: true });
+          return of({ origen: null, productos: o.buscarDevuelve ? o.buscarDevuelve(q) : o.productos ?? [], viene_medido: true });
         },
         manoGuardar: (req: Guardado) => {
           ll.guardar.push(req);
@@ -112,48 +114,59 @@ describe('[AB.PM.4] a quién se le pide', () => {
   });
 });
 
+/** `[AB.PM.8]` Elegir abre la franja; «Agregar» guarda lo que la franja dice. */
+const elegirYAgregar = (c: AutoabastoAManoComponent, p: AutoabastoManoProducto) => { c.elegir(p); c.agregarElegido(); };
+
 describe('[AB.PM.4] el buscador y agregar', () => {
-  it('dice lo que ya va en el sugerido (R1) y lo que tiene la sucursal elegida', () => {
-    const { f } = montar({ productos: [producto()] });
+  it('dice lo que ya va en el sugerido (R1) y lo que tiene la sucursal elegida, en la lista y en la franja', () => {
+    const { f, c } = montar({ productos: [producto()] });
+    c.abierto.set(true);
     f.detectChanges();
-    const t = texto(f);
+    let t = texto(f);
+    expect(t).toContain('en el sugerido · 20 PAQ');
+    // [AB.PM.6] en la caja (en la que se pide entre sucursales) y, entre paréntesis, la cifra exacta en unidad base
+    expect(t).toContain('allá 24.3 CJA (729 PAQ)');
+    c.elegir(producto());
+    f.detectChanges();
+    t = texto(f);
     expect(t).toContain('ya va en tu pedido sugerido · 20 PAQ');
-    expect(t).toContain('Morelia Abastos tiene 729 PAQ');
+    expect(t).toContain('Morelia Abastos tiene 24.3 CJA (729 PAQ)');
     expect(t).toContain('CJA de 30');
   });
 
   it('⭐ pasarlo del sugerido CONSERVA su cantidad y unidad (no la recalcula: el sugerido trae la temporada)', () => {
-    const { f, c, ll } = montar({ productos: [producto()] });
-    f.detectChanges();
-    expect(texto(f)).toContain('Pedirlo aquí · 20 PAQ');
-    c.agregar(producto());
+    const { c, ll } = montar({ productos: [producto()] });
+    c.elegir(producto());
+    expect([c.cantidadElegida(), c.unidadElegida()]).toEqual([20, 'PAQ']);
+    c.agregarElegido();
     expect(ll.guardar[0]).toMatchObject({ cantidad: 20, unidad: 'PAQ' });
   });
 
   it('lo que NO va en el sugerido entra con la propuesta de media caja, a la sucursal elegida', () => {
     const { c, ll } = montar();
-    c.agregar(producto({ product_id: 'p-otro' }));
+    elegirYAgregar(c, producto({ product_id: 'p-otro' }));
     expect(ll.guardar).toEqual([expect.objectContaining({ product_id: 'p-otro', origen_code: '08', cantidad: 2, unidad: 'CJA' })]);
     expect(c.renglones()).toHaveLength(1);
   });
 
-  it('sin propuesta agrega UNO de la unidad más chica (nunca una caja que nadie pidió)', () => {
+  it('sin propuesta entra UNO de la unidad más chica (nunca una caja que nadie pidió)', () => {
     const { c, ll } = montar();
-    c.agregar(producto({ product_id: 'p-otro', propuesta: null }));
+    elegirYAgregar(c, producto({ product_id: 'p-otro', propuesta: null }));
     expect(ll.guardar[0]).toMatchObject({ cantidad: 1, unidad: 'PAQ' });
   });
 
   it('a Compras se guarda sin sucursal (R7)', () => {
     const { c, ll } = montar();
     c.elegirOrigen('__compras__');
-    c.agregar(producto({ product_id: 'p-otro' }));
+    elegirYAgregar(c, producto({ product_id: 'p-otro' }));
     expect(ll.guardar[0].origen_code).toBeNull();
   });
 
-  it('⛔ sin escalera de Kepler no se agrega', () => {
+  it('⛔ sin escalera de Kepler no se agrega, y se dice', () => {
     const { c, ll } = montar();
-    c.agregar(producto({ unidades: [] }));
+    elegirYAgregar(c, producto({ unidades: [] }));
     expect(ll.guardar).toHaveLength(0);
+    expect(c.errorFranja()).toContain('Sin escalera');
   });
 });
 
@@ -225,7 +238,7 @@ describe('[AB.PM.4] permiso y vuelta a la mesa', () => {
     f.detectChanges();
     const t = texto(f);
     expect(t).toContain('te falta el permiso');
-    expect(t).not.toContain('Agrega productos');
+    expect((f.nativeElement as HTMLElement).querySelector('input[type=search]')).toBeNull();
     expect(t).toContain('VASO BOLO');
   });
 
@@ -234,7 +247,7 @@ describe('[AB.PM.4] permiso y vuelta a la mesa', () => {
     const salio: boolean[] = [];
     c.cerrar.subscribe((v) => salio.push(v));
     c.salir();
-    c.agregar(producto());
+    elegirYAgregar(c, producto());
     c.salir();
     expect(salio).toEqual([false, true]);
   });
@@ -322,5 +335,342 @@ describe('[AB.PM.4] lo que no se midió se dice', () => {
     const x = document.querySelector<HTMLElement>('.p-dialog-close-button');
     expect(x).not.toBeNull();
     expect(x?.getAttribute('style') ?? '').toContain('min-height: var(--tap-min)');
+  });
+});
+
+/**
+ * `[AB.PM.6]` La prueba de la promotora (2026-11-29): 698 teclas para 10 productos, el cursor perdido en cada
+ * guardado, la letra de la unidad a 3-8 teclas en un selector y «Hay allá» sin unidad. Esto es lo que la arregla.
+ */
+describe('[AB.PM.6] de corrido, con teclado', () => {
+  const tecla = (key: string, o: KeyboardEventInit = {}) => new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...o });
+  const raiz = (f: ReturnType<typeof montar>['f']) => f.nativeElement as HTMLElement;
+  const buscador = (f: ReturnType<typeof montar>['f']) => raiz(f).querySelector<HTMLInputElement>('input[type=search]') as HTMLInputElement;
+  const cantidad = (f: ReturnType<typeof montar>['f'], id: string) =>
+    raiz(f).querySelector<HTMLInputElement>(`#am-r-${id} input.am-qty`) as HTMLInputElement;
+
+  it('abre con el cursor en el buscador (antes en ningún lado: 34 Tab para llegar)', async () => {
+    const { f } = montar();
+    await f.whenStable();
+    f.detectChanges();
+    expect(document.activeElement).toBe(buscador(f));
+  });
+
+  it('⛔ guardar un renglón NO rehace su fila: el cursor se queda en su cantidad (rowTrackBy)', () => {
+    vi.useFakeTimers();
+    const { f, c } = montar({ renglones: [renglon()] });
+    f.detectChanges();
+    const inp = cantidad(f, 'p-28022');
+    inp.focus();
+    c.cambiar(c.renglones()[0], { cantidad: 3 });
+    vi.advanceTimersByTime(700);              // se guarda: el servidor devuelve el renglón nuevo
+    f.detectChanges();
+    expect(cantidad(f, 'p-28022')).toBe(inp);  // la MISMA fila, no una nueva
+    expect(document.activeElement).toBe(inp);
+  });
+
+  it('⭐ Enter en una sugerencia la ELIGE y lleva a la cantidad de la franja; «30c» Enter la agrega y regresa al buscador', async () => {
+    const { f, c, ll } = montar({ productos: [producto({ product_id: 'p-70137', sku: '70137', propuesta: null })] });
+    f.detectChanges();
+    c.teclaBusqueda(tecla('Enter'));
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    expect(ll.guardar).toHaveLength(0);                                  // [AB.PM.8] elegir no agrega
+    const inp = raiz(f).querySelector<HTMLInputElement>('input.am-fqty') as HTMLInputElement;
+    expect(document.activeElement).toBe(inp);
+    inp.value = '30';
+    inp.dispatchEvent(new Event('input'));
+    inp.dispatchEvent(tecla('c'));                                       // 1 PAQ (sin propuesta) → CJA
+    inp.dispatchEvent(tecla('Enter'));
+    expect(ll.guardar).toEqual([expect.objectContaining({ product_id: 'p-70137', cantidad: 30, unidad: 'CJA' })]);
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    expect(document.activeElement).toBe(buscador(f));
+  });
+
+  it('⭐ en la parrilla, Enter en una cantidad la guarda YA (sin esperar la pausa) y regresa al buscador', () => {
+    vi.useFakeTimers();
+    const { f, ll } = montar({ renglones: [renglon()] });
+    f.detectChanges();
+    const inp = cantidad(f, 'p-28022');
+    inp.focus();
+    inp.value = '7';
+    inp.dispatchEvent(new Event('input'));
+    inp.dispatchEvent(tecla('Enter'));
+    expect(ll.guardar.at(-1)).toMatchObject({ product_id: 'p-28022', cantidad: 7 });   // sin avanzar los 700 ms
+    expect(document.activeElement).toBe(buscador(f));
+  });
+
+  it('⭐ la letra cambia la unidad («30c» = 30 CJA); una letra sin presentación no escribe nada', () => {
+    vi.useFakeTimers();
+    const { f, c } = montar({ renglones: [renglon({ cantidad: 1, unidad: 'PAQ', cantidad_base: 1 })] });
+    f.detectChanges();
+    const inp = cantidad(f, 'p-28022');
+    const conC = tecla('c');
+    inp.dispatchEvent(conC);
+    expect(conC.defaultPrevented).toBe(true);
+    expect(c.unidadDe(c.renglones()[0])).toBe('CJA');
+    const conK = tecla('k');
+    inp.dispatchEvent(conK);
+    expect(conK.defaultPrevented).toBe(true);
+    expect(c.unidadDe(c.renglones()[0])).toBe('CJA');
+  });
+
+  it('«/» fuera de un campo regresa al buscador', () => {
+    const { f } = montar();
+    f.detectChanges();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    document.body.dispatchEvent(tecla('/'));
+    expect(document.activeElement).toBe(buscador(f));
+  });
+
+  it('⭐ Ctrl+Enter guarda lo que esperaba su pausa y abre la confirmación al volver; con ella abierta, manda', () => {
+    vi.useFakeTimers();
+    const { f, c, ll } = montar({ renglones: [renglon()], manual: true });
+    f.detectChanges();
+    c.cambiar(c.renglones()[0], { cantidad: 30 });
+    document.body.dispatchEvent(tecla('Enter', { ctrlKey: true }));
+    expect(ll.guardar.at(-1)).toMatchObject({ cantidad: 30 });   // no esperó los 700 ms
+    expect(c.confirmar()).toBe(false);                            // todavía viaja
+    ll.vuelos[0].ok();
+    expect(c.confirmar()).toBe(true);
+    document.body.dispatchEvent(tecla('Enter', { ctrlKey: true }));
+    expect(ll.enviar).toHaveLength(1);
+  });
+
+  it('⛔ Ctrl+Enter con un guardado que falló NO abre la confirmación: no se manda lo que no se ve', () => {
+    vi.useFakeTimers();
+    const { c, ll } = montar({ renglones: [renglon()], manual: true });
+    c.cambiar(c.renglones()[0], { cantidad: 30 });
+    document.body.dispatchEvent(tecla('Enter', { ctrlKey: true }));
+    ll.vuelos[0].falla('sin red');
+    expect(c.confirmar()).toBe(false);
+  });
+
+  it('⭐ las existencias van en la unidad del renglón, y «más de lo que hay allá» se dice en el renglón y al confirmar', () => {
+    // 30 CJA de 30 = 900 PAQ contra 729 que hay allá; el otro (1 CJA = 30 PAQ) cabe.
+    const pide = renglon({ cantidad: 30, unidad: 'CJA', cantidad_base: 900, existencia: 246, existencia_origen: 729 });
+    const cabe = renglon({ product_id: 'p-70056', sku: '70056', cantidad: 1, cantidad_base: 30 });
+    const { f, c } = montar({ renglones: [pide, cabe] });
+    f.detectChanges();
+    const t = texto(f);
+    expect(t).toContain('8.2 CJA');                                   // tienes: 246 PAQ ÷ 30
+    expect(t).toContain('más de lo que hay allá (24.3 CJA)');         // allá: 729 PAQ ÷ 30
+    expect(c.excedenOrigen().map((x) => x.sku)).toEqual(['28022']);
+    c.confirmar.set(true);
+    f.detectChanges();
+    expect((document.body.textContent || '').replace(/\s+/g, ' ')).toContain('1 renglón pide más de lo que hay allá hoy (28022)');
+  });
+
+  it('⛔ al cerrarse la confirmación (mandó, falló o se canceló) el cursor regresa al buscador, no a <body>', () => {
+    const { f, c } = montar({ renglones: [renglon()] });
+    f.detectChanges();
+    c.confirmar.set(true);
+    f.detectChanges();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    expect(document.activeElement).not.toBe(buscador(f));
+    c.enviar();
+    f.detectChanges();
+    f.debugElement.query(By.directive(Dialog)).componentInstance.onHide.emit({});   // PrimeNG lo emite al terminar de cerrarse
+    expect(document.activeElement).toBe(buscador(f));
+  });
+
+  it('la nota se escribe en la confirmación, donde se decide qué sale', () => {
+    const { f, c } = montar({ renglones: [renglon()] });
+    f.detectChanges();
+    expect(raiz(f).querySelector('#am-nota')).toBeNull();
+    c.confirmar.set(true);
+    f.detectChanges();
+    expect(document.querySelector('#am-nota')).not.toBeNull();
+  });
+});
+
+/**
+ * `[AB.PM.8]` La forma de Cotizaciones (Francisco, 2026-11-30): elegir abre la franja con la unidad de menor a
+ * mayor y la cantidad; «Agregar» manda a la parrilla lo que la persona decidió, en UN guardado.
+ */
+describe('[AB.PM.8] la franja del artículo, como Cotizaciones', () => {
+  const tecla = (key: string, o: KeyboardEventInit = {}) => new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...o });
+  const raiz = (f: ReturnType<typeof montar>['f']) => f.nativeElement as HTMLElement;
+  const franja = (f: ReturnType<typeof montar>['f']) => raiz(f).querySelector<HTMLInputElement>('input.am-fqty') as HTMLInputElement;
+  const p70137 = () => producto({ product_id: 'p-70137', sku: '70137', nombre: 'LA ROSA JAPONES', propuesta: null });
+
+  it('⭐ elegir NO guarda: abre la franja con las unidades de MENOR a MAYOR', () => {
+    const { f, c, ll } = montar();
+    c.elegir(p70137());
+    f.detectChanges();
+    expect(ll.guardar).toHaveLength(0);
+    expect(c.unidadesElegido().map((u) => u.unidad)).toEqual(['PAQ', 'CJA']);
+    expect(franja(f)).not.toBeNull();
+    expect(texto(f)).toContain('LA ROSA JAPONES');
+  });
+
+  it('⭐ un solo guardado por producto, con la cantidad y la unidad de la franja', () => {
+    const { c, ll } = montar();
+    c.elegir(p70137());
+    c.cantidadElegida.set(30);
+    c.unidadElegida.set('CJA');
+    c.agregarElegido();
+    expect(ll.guardar).toEqual([expect.objectContaining({ product_id: 'p-70137', cantidad: 30, unidad: 'CJA', origen_code: '08' })]);
+    expect(c.elegido()).toBeNull();
+  });
+
+  it('⭐ lo agregado se dice debajo del buscador y se MARCA en la parrilla, arriba', () => {
+    const { f, c } = montar({ renglones: [renglon()] });
+    c.elegir(p70137());
+    c.cantidadElegida.set(30);
+    c.unidadElegida.set('CJA');
+    c.agregarElegido();
+    f.detectChanges();
+    expect(c.renglones()[0].product_id).toBe('p-70137');
+    expect(c.marcado()).toBe('p-70137');
+    expect(raiz(f).querySelector('#am-r-p-70137')?.classList.contains('am-r-on')).toBe(true);
+    expect(texto(f)).toContain('Agregado: 70137 LA ROSA JAPONES · 30 CJA a Morelia Abastos');
+  });
+
+  it('⛔ Enter antes de que llegue la búsqueda de lo escrito elige de ESA respuesta, no de la lista anterior', () => {
+    const otro = producto({ product_id: 'p-otro', sku: '70001', propuesta: null });
+    const { c, ll } = montar({ buscarDevuelve: (q) => (q === '70137' ? [otro, p70137()] : [otro]) });
+    c.teclearBusqueda('70137');                     // la búsqueda espera su pausa: la lista sigue siendo la de ''
+    c.teclaBusqueda(tecla('Enter'));
+    expect(ll.buscar.at(-1)?.[1]).toBe('70137');    // se buscó YA
+    expect(c.elegido()?.sku).toBe('70137');         // el código exacto, aunque no sea el primero
+  });
+
+  it('la lista se abre al teclear o con ↓; Esc la cierra sin borrar lo escrito (y otra Esc lo borra); elegir la cierra', () => {
+    const { c } = montar({ productos: [p70137()] });
+    expect(c.abierto()).toBe(false);
+    c.teclaBusqueda(tecla('ArrowDown'));
+    expect(c.abierto()).toBe(true);
+    c.teclaBusqueda(tecla('Escape'));
+    expect(c.abierto()).toBe(false);
+    c.teclearBusqueda('rosa');
+    expect(c.abierto()).toBe(true);
+    c.teclaBusqueda(tecla('Escape'));
+    expect([c.abierto(), c.term()]).toEqual([false, 'rosa']);
+    c.teclaBusqueda(tecla('Escape'));
+    expect(c.term()).toBe('');
+    c.teclearBusqueda('rosa');
+    c.elegir(p70137());
+    expect(c.abierto()).toBe(false);
+  });
+
+  it('en la franja: la letra y Alt+1/2/3 eligen la unidad; Esc cambia de artículo y regresa al buscador', () => {
+    const { f, c } = montar();
+    c.elegir(p70137());
+    f.detectChanges();
+    const inp = franja(f);
+    inp.dispatchEvent(tecla('c'));
+    expect(c.unidadElegida()).toBe('CJA');
+    inp.dispatchEvent(tecla('1', { altKey: true, code: 'Digit1' }));   // atajoDeTecla lee `code`: con Alt, `key` varía
+    expect(c.unidadElegida()).toBe('PAQ');          // Alt+1 = la más chica, como los botones
+    inp.dispatchEvent(tecla('Escape'));
+    expect(c.elegido()).toBeNull();
+    expect(document.activeElement).toBe(raiz(f).querySelector('input[type=search]'));
+  });
+
+  it('⛔ una cantidad que no es entera de 1 en adelante no se agrega, y se dice', () => {
+    const { f, c, ll } = montar();
+    c.elegir(p70137());
+    f.detectChanges();
+    const inp = franja(f);
+    inp.value = '0';
+    inp.dispatchEvent(new Event('input'));
+    inp.dispatchEvent(tecla('Enter'));
+    expect(ll.guardar).toHaveLength(0);
+    expect(c.errorFranja()).toContain('cantidad entera');
+  });
+
+  it('⭐ elegir algo que YA está en el pedido abre con SU cantidad y lo CAMBIA (conserva a quién se le pide)', () => {
+    vi.useFakeTimers();
+    const ya = renglon({ destino: { tipo: 'sucursal', code: '01' }, origen_nombre: 'Padre Hidalgo' });
+    const { f, c, ll } = montar({ renglones: [ya] });
+    c.elegir(producto());
+    f.detectChanges();
+    expect([c.cantidadElegida(), c.unidadElegida()]).toEqual([2, 'CJA']);
+    expect(raiz(f).querySelector('.am-fr-config button .p-button-label')?.textContent?.trim()).toBe('Cambiar');
+    c.cantidadElegida.set(5);
+    c.agregarElegido();
+    expect(ll.guardar.at(-1)).toMatchObject({ product_id: 'p-28022', cantidad: 5, unidad: 'CJA', origen_code: '01' });
+    expect(c.ultimo()?.detalle).toContain('antes 2 CJA');
+  });
+
+  it('la previa dice el alcance con lo que pides y «más de lo que hay allá», antes de agregar', () => {
+    const { c } = montar();
+    c.elegir(producto({ product_id: 'p-otro' }));
+    c.cantidadElegida.set(30);
+    c.unidadElegida.set('CJA');                     // 900 PAQ contra 729 allá
+    expect(c.previaElegido()).toContain('con esto:');
+    expect(c.previaElegido()).toContain('más de lo que hay allá (24.3 CJA (729 PAQ))');
+    c.cantidadElegida.set(2);
+    expect(c.previaElegido()).not.toContain('más de lo que hay allá');
+  });
+
+  it('⭐ Ctrl+Enter con un artículo en la franja lo agrega primero y abre la confirmación cuando vuelve', () => {
+    const { c, ll } = montar({ renglones: [renglon()], manual: true });
+    c.elegir(p70137());
+    document.body.dispatchEvent(tecla('Enter', { ctrlKey: true }));
+    expect(ll.guardar.at(-1)).toMatchObject({ product_id: 'p-70137' });
+    expect(c.confirmar()).toBe(false);              // todavía viaja
+    ll.vuelos[0].ok();
+    expect(c.confirmar()).toBe(true);
+  });
+
+  it('⛔ Ctrl+Enter con una cantidad mala en la franja NO abre la confirmación (lo tecleado no se pierde)', () => {
+    const { c, ll } = montar({ renglones: [renglon()] });
+    c.elegir(p70137());
+    c.cantidadElegida.set(null);
+    document.body.dispatchEvent(tecla('Enter', { ctrlKey: true }));
+    expect(ll.guardar).toHaveLength(0);
+    expect(c.confirmar()).toBe(false);
+    expect(c.elegido()?.sku).toBe('70137');
+  });
+
+  it('⛔ …y no deja «pedir» pendiente: con un guardado de la parrilla en camino, corregir y agregar no abre la confirmación', () => {
+    vi.useFakeTimers();
+    const { c, ll } = montar({ renglones: [renglon()], manual: true });
+    c.cambiar(c.renglones()[0], { cantidad: 3 });   // un cambio de la parrilla esperando su pausa
+    c.elegir(p70137());
+    c.cantidadElegida.set(null);
+    document.body.dispatchEvent(tecla('Enter', { ctrlKey: true }));
+    c.cantidadElegida.set(3);
+    c.agregarElegido();                             // Enter: agregar NO es pedir
+    vi.advanceTimersByTime(700);
+    for (let i = 0; i < 3; i++) for (const v of [...ll.vuelos]) v.ok();
+    expect(c.renglones().map((r) => r.product_id)).toContain('p-70137');
+    expect(c.confirmar()).toBe(false);
+  });
+
+  it('⛔ si el servidor no agrega lo de la franja, Ctrl+Enter no abre la confirmación: se queda arriba con su aviso', () => {
+    const { c, ll } = montar({ renglones: [renglon()], manual: true });
+    c.elegir(p70137());
+    document.body.dispatchEvent(tecla('Enter', { ctrlKey: true }));
+    ll.vuelos[0].falla('sin red');
+    expect(c.confirmar()).toBe(false);
+    expect(c.elegido()?.sku).toBe('70137');
+    expect(c.errorFranja()).toBe('sin red');
+  });
+
+  it('⛔ «Volver» con un artículo sin agregar lo avisa; el segundo «Volver» lo deja fuera', () => {
+    const { f, c } = montar();
+    const salio: boolean[] = [];
+    c.cerrar.subscribe((v) => salio.push(v));
+    c.elegir(p70137());
+    c.salir();
+    f.detectChanges();
+    expect(salio).toEqual([]);
+    expect(texto(f)).toContain('está arriba sin agregar');
+    c.salir();
+    expect(salio).toEqual([false]);
+  });
+
+  it('la confirmación avisa del artículo que quedó arriba sin agregar', () => {
+    const { f, c } = montar({ renglones: [renglon()] });
+    c.elegir(p70137());
+    c.confirmar.set(true);
+    f.detectChanges();
+    expect((document.body.textContent || '').replace(/\s+/g, ' ')).toContain('70137 está arriba sin agregar');
   });
 });

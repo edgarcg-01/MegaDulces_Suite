@@ -130,7 +130,15 @@ export interface PagoKeplerEntrada {
    * cobro (DCH5 b): la fecha es la del cobro y la referencia, la que pone Tesorería, `CHEQUE <número>`.
    */
   cheque?: string | null;
+  /**
+   * `[PGP.234]` Las observaciones del documento (`kdm1.c24`): a nombre de quién va el cheque, escrito en «Preparar». Así
+   * captura Tesorería el cheque de nómina («NOM 46 <nombre>»; el más largo medido, 59 letras). Vacío si no hay.
+   */
+  observaciones?: string | null;
 }
+
+/** `[PGP.234]` Lo más largo que se escribe en las observaciones (`kdm1.c24`): el mismo tope que «a nombre de» (60). */
+export const LARGO_OBSERVACIONES = 60;
 
 /** `[PGP.171]` El tipo de documento del pago en Kepler: `X-D-26` transferencia, `X-D-25` cheque. */
 export const TIPO_TRANSFERENCIA = 26;
@@ -298,7 +306,7 @@ export function armarPagoKepler(e: PagoKeplerEntrada): ResultadoArmado {
         c81, c82, c84,
         // El código de banco es lo que la CLABE dice por definición (3 primeros dígitos, ABM).
         c85: clabe ? clabe.slice(0, 3) : '', c86: '',
-        c19: '', c20: '', c24: '',
+        c19: '', c20: '', c24: (e.observaciones ?? '').replace(/\s+/g, ' ').trim().slice(0, LARGO_OBSERVACIONES),
       },
       kdxe: {
         c2: prov.codigo, c7: e.fecha, c11: importe, c17: importe, c16: e.referencia, c18: concepto, c20: 0, c22: c45,

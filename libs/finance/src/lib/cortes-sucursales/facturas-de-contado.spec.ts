@@ -149,7 +149,7 @@ describe('[CSU.30] la respuesta de facturas', () => {
   const CORTES_ROW = [fila(C161, { cuadre: 'corte_distinto', diferencia: 89436.19, venta_sin_forma_de_pago: 89436.19 }), fila(C163, { llegada: null })];
   const BASE = {
     periodo: { from: '2026-11-01', to: '2026-11-25' }, alcance: { todas: true, sucursales: [] }, sucursal: null, corte: null,
-    rango: { desde: '2026-10-31', hasta: '2026-11-26' }, llegada_medida: true,
+    rango: { desde: '2026-10-31', hasta: '2026-11-26' }, llegada_medida: true, plazo_cobro_dias: 3,
   };
 
   it('las del periodo por su fecha, la más nueva primero, cada una con su corte o con por qué no lo tiene', () => {
@@ -191,5 +191,23 @@ describe('[CSU.30] la respuesta de facturas', () => {
   });
   it('con «sucursal»: sólo las suyas', () => {
     expect(armarFacturas(TODAS, CORTES_ROW, { ...BASE, sucursal: '07' }).facturas).toEqual([]);
+  });
+  it('[CSU.32] cada factura trae el estado de su corte, y contarlas por estado da EXACTAMENTE `por_corte` de su tipo', () => {
+    const r = armarFacturas(TODAS, CORTES_ROW, BASE);
+    expect(r.facturas.map((f) => [f.folio, f.estado])).toEqual([
+      ['0000539', 'antes_del_corte_pos'], ['0000471', 'otro_periodo'],
+      ['0000380', 'no_medido'], ['0000379', 'no_medido'],
+      ['0000376', 'llego'], ['0000374', 'llego'], ['0000373', 'llego'],
+    ]);
+    for (const t of r.tipos) {
+      for (const [estado, v] of Object.entries(t.por_corte)) {
+        const mias = r.facturas.filter((f) => f.tipo === t.tipo && f.estado === estado);
+        expect([estado, mias.length, Math.round(mias.reduce((s, f) => s + f.total, 0) * 100) / 100]).toEqual([estado, v.facturas, v.monto]);
+      }
+    }
+  });
+  it('[CSU.32] con «corte», el estado es el del corte pedido', () => {
+    const r = armarFacturas(TODAS, CORTES_ROW, { ...BASE, corte: '08-UD2301-0000161' });
+    expect(r.facturas.every((f) => f.estado === 'llego')).toBe(true);
   });
 });

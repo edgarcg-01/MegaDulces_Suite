@@ -31,6 +31,7 @@ import {
   ptDialogoTactil, responsableEnPalabras, SEVERIDAD_ACUERDO, type DeQuien, type VistaAcuerdos,
 } from '../acuerdos-proveedores';
 import { AcuerdoFormComponent } from '../components/acuerdo-form.component';
+import { PlanDeTrabajoComponent } from '../components/plan-de-trabajo.component';
 
 /**
  * `[PQ.3.10]` Compras › Proveedores › **Acuerdos** (anexo C §10.20; DC43–DC46; ADR-128).
@@ -57,7 +58,8 @@ import { AcuerdoFormComponent } from '../components/acuerdo-form.component';
  *     dice cuántas de cuántas.
  *  8. **Ligas.** De dónde viene: la reunión (fecha y proveedor en el renglón, abre en Citas). A dónde va: «Mi trabajo» de
  *     su responsable. Las ligas a MKTN001, condición de pago y ciclo/mínimo/precio NO existen todavía (DC46).
- *  9. **¿Le toca?** Trabajar los acuerdos vive aquí; capturarlos, en la reunión (Citas); el plan anual, en PQ.3.11.
+ *  9. **¿Le toca?** Trabajar los acuerdos vive aquí; capturarlos, en la reunión (Citas); el plan anual, en la vista
+ *     «Plan de trabajo» de esta misma pestaña (`[PQ.3.11]`, `PlanDeTrabajoComponent`, `?modo=plan&anio=`).
  * 10. **Maqueta.** La de Citas: misma cabecera, pestañas, respuesta, tira, barra de filtros y tabla densa + side-peek.
  * 11. **Aceptación.** 44 px al dedo con puntero grueso; nada se sale a 390 px; ningún cero dibujado mientras carga o con
  *     error; lo que falta para guardar se dice antes de mandar.
@@ -72,7 +74,7 @@ import { AcuerdoFormComponent } from '../components/acuerdo-form.component';
   imports: [
     FormsModule, RouterLink, ButtonModule, TableModule, TagModule, DialogModule, InputTextModule, SelectModule, TextareaModule,
     LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent, PageTabsComponent,
-    AcuerdoFormComponent,
+    AcuerdoFormComponent, PlanDeTrabajoComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -85,12 +87,19 @@ import { AcuerdoFormComponent } from '../components/acuerdo-form.component';
           </p>
         </div>
         <div class="ac-head-acc">
-          <app-freshness-pill measures="fetch" [since]="cargadoEn()" />
+          <!-- [PQ.3.11] En el plan, la edad la dice el plan (es otra lectura). -->
+          @if (modo() !== 'plan') { <app-freshness-pill measures="fetch" [since]="cargadoEn()" /> }
         </div>
       </header>
 
       <app-page-tabs [tabs]="tabs" />
 
+      <!-- [PQ.3.11] El plan de trabajo del año vive aquí (DC32): la lista de acuerdos o el plan. -->
+      <app-segmented [options]="opcionesModo" [value]="modo()" (valueChange)="cambiarModo($event)" ariaLabel="Acuerdos o plan de trabajo" />
+
+      @if (modo() === 'plan') {
+        <app-plan-de-trabajo [anioInicial]="anioPedido" (verAcuerdos)="verAcuerdosDe($event)" />
+      } @else {
       @if (errorAccion()) { <p class="ac-error" role="alert">{{ errorAccion() }}</p> }
       @if (aviso()) { <p class="ac-aviso" role="status">{{ aviso() }}</p> }
 
@@ -179,6 +188,7 @@ import { AcuerdoFormComponent } from '../components/acuerdo-form.component';
           }
         }
       </app-load-state>
+      }
 
       <!-- ===== Detalle de un acuerdo ===== -->
       <app-side-peek [open]="!!sel()" (openChange)="!$event && sel.set(null)" [width]="520"
@@ -294,6 +304,11 @@ export class ComprasAcuerdosComponent implements OnInit {
   readonly cargando = signal(true);
   readonly error = signal<string | null>(null);
   readonly cargadoEn = signal<Date | null>(null);
+  /** `[PQ.3.11]` La lista de acuerdos o el plan de trabajo del año (`?modo=plan&anio=`). */
+  readonly modo = signal<'acuerdos' | 'plan'>('acuerdos');
+  readonly opcionesModo: SegOption[] = [{ label: 'Acuerdos', value: 'acuerdos' }, { label: 'Plan de trabajo', value: 'plan' }];
+  /** El año que pidió el enlace; el plan lo lee al nacer. */
+  anioPedido: number | null = null;
   readonly vista = signal<VistaAcuerdos>('abiertos');
   readonly de = signal<DeQuien>('todos');
   readonly filtroArea = signal<AreaAcuerdo | 'todas'>('todas');
@@ -391,8 +406,31 @@ export class ComprasAcuerdosComponent implements OnInit {
   ngOnInit(): void {
     const p = this.route.snapshot.queryParamMap;
     if (p.get('de') === 'mios') this.de.set('mios');
+    // `[PQ.3.9]` La ficha de Revisión lleva a los acuerdos de su proveedor con el buscador puesto (`?q=<clave>`).
+    const q = (p.get('q') ?? '').trim();
+    if (q) this.q.set(q);
     this.pedido = p.get('acuerdo');
+    // `[PQ.3.11]` `?modo=plan&anio=2027` abre el plan de trabajo de ese año.
+    if (p.get('modo') === 'plan') {
+      this.modo.set('plan');
+      const y = Number(p.get('anio'));
+      this.anioPedido = Number.isInteger(y) && y > 0 ? y : null;
+    }
     this.cargar();
+  }
+
+  /** `[PQ.3.11]` Cambia entre la lista y el plan, y lo deja en la dirección (para volver o compartirla). */
+  cambiarModo(v: string): void {
+    if (v !== 'acuerdos' && v !== 'plan') return;
+    this.modo.set(v);
+    void this.router.navigate([], { queryParams: { modo: v === 'plan' ? 'plan' : null, anio: null }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
+  /** «Ver sus acuerdos en la lista» desde el plan: la lista con el buscador puesto en la clave (abiertos y cerrados). */
+  verAcuerdosDe(codigo: string): void {
+    this.q.set(codigo);
+    this.situacion.set(null);
+    this.cambiarModo('acuerdos');
   }
 
   cargar(): void {

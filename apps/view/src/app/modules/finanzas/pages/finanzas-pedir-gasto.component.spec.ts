@@ -6,7 +6,7 @@ import { registerLocaleData } from '@angular/common';
 import localeEsMx from '@angular/common/locales/es-MX';
 import { provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
-import { ConfirmationService, type Confirmation } from 'primeng/api';
+import { ConfirmationService, MessageService, type Confirmation } from 'primeng/api';
 import { Select } from 'primeng/select';
 import { sucursalPropuesta, type FacturaPorRegistrar, type FaltanteSolicitud, type LecturaDelComprobante, type PrecargaDeLaSolicitud } from '@megadulces/contracts';
 import { FinanzasPedirGastoComponent } from './finanzas-pedir-gasto.component';
@@ -103,7 +103,7 @@ const PROVEEDOR = { clave: 'GZS13A', nombre: 'GASOLINERA DE PRUEBA', rfc: 'QZA99
 const F = (over: Partial<FacturaPorRegistrar> = {}): FacturaPorRegistrar => ({
   uuid: '5a5a0001-0000-4000-8000-000000000001', emisor_rfc: 'QZA991231AA1', emisor_nombre: 'GASOLINERA DE PRUEBA', serie_folio: 'A-501',
   fecha: hoy, dias: 0, total: 500, subtotal: 431.03, descuento: 0, iva: 68.97, metodo_pago: 'PUE', forma_pago: '04',
-  acreedores: [ACREEDOR], sucursal: sucursalPropuesta(new Map([['06', 5]])), contabilizada: false, motivo: 'm', avisos: [], ...over,
+  acreedores: [ACREEDOR], sucursal: sucursalPropuesta(new Map([['06', 5]])), contabilizada: false, motivo: 'm', avisos: [], fuera_de_norma: null, ...over,
 });
 const PRECARGA = (forma_pago: string | null, extra: Partial<PrecargaDeLaSolicitud> = {}): PrecargaDeLaSolicitud => ({
   acreedor: null, alcance: { dentro: true }, conceptos: [{ codigo: 'GAS', nombre: 'GASOLINA', cuenta: '601-001', fuera_de_alcance: null, usos: 3 }],
@@ -360,6 +360,21 @@ describe('[PGP.122] S.17 FinanzasPedirGastoComponent · base, proveedor y sus fa
     expect(c.faltan()).toEqual([]);
     // Nada falta: el foco va a «Qué es y cuánto» (el concepto y el área, que son lo que se revisa).
     expect(document.activeElement?.id).toBe('pg-que');
+  });
+
+  it('⛔ [PGP.226] una factura fuera de la norma fiscal no llena el comprobante: avisa con el mismo texto que el servidor', () => {
+    abrir([F()]);
+    elegir(PRECARGA('efectivo'));
+    const NORMA = 'Régimen 601: necesita la autorización de Administración o Contabilidad (se decide en Finanzas › Facturas fuera de norma)';
+    const avisos = vi.spyOn(fix.debugElement.injector.get(MessageService), 'add');
+    const spy = vi.spyOn(confirmar, 'confirm');
+    c.usarFactura(F({ fuera_de_norma: NORMA }));
+    expect(c.cfdiUuid()).not.toBe(F().uuid);
+    expect(spy).not.toHaveBeenCalled();
+    expect(avisos).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Esta factura no sirve para un gasto', detail: NORMA }));
+    // Control: la misma factura sin el freno sí se usa.
+    c.usarFactura(F());
+    expect(c.cfdiUuid()).toBe(F().uuid);
   });
 
   it('H7 · H19 · DS29: con un comprobante capturado pregunta antes, con el foco en «No», y nombra sólo eso', () => {

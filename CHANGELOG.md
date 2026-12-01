@@ -14,6 +14,115 @@
 - Cuatro textos dejaron de afirmar lo que no se había medido. Un gasto aplicado en Kepler no es dinero fuera: de los vales comprobados en los últimos dos días, sólo 7 de 45 estaban pagados. Donde se leía «el dinero salió» ahora se lee «Kepler ya le generó el gasto», y el panel ya no remata con «aquí no hay nada que decidir» cuando falta el pago.
 - Por qué importa: el gasto deja un cargo por pagar con el acreedor; quien mueve la caja —y quien aparece en Caja General— es el pago que captura Finanzas. Del gasto al pago suele pasar un día, pero puede pasar más: hoy hay 503 gastos esperando.
 - Internal: lectura en lote de `kepler_ods.kdxe`/`kdxf` dentro de `enLaCola` (56 ms con 60 vales contra 685 ms correlacionada; 5 ms para uno), sin migración ni endpoint nuevo. ⛔ El hecho es `kdxe.c20`, nunca la suma de `kdxf`: el ODS no ve los DELETE y un cargo de $136.73 trae seis aplicaciones por $185.50. La firma de cierre automático cambia sólo para las nuevas; las 79 filas que ya la guardaron no se reescriben. Ruta del vale 38 ✓ con prueba negativa ejercida, contratos 70 ✓, expense-proofs 422 ✓, `check:pantalla` 0 nuevas. Sin validación visual.
+### Changed — Cortes y arqueos › Cortes / Sucursales: el detalle del corte, en un trazo «Del corte al banco» (CSU.34 · 2026-11-30 · en código, sin soltar)
+- Arriba del detalle, una vía en el orden del dinero: el corte, lo que contó el cajero (con el mismo veredicto que la columna «Cajero») y cada depósito con dónde llegó. «Corte» baja a la venta del turno y «Conteo» a lo que contó el cajero. Reemplaza al paso 3, que decía lo mismo debajo de todo.
+- Cada renglón del banco dice cuándo lo ligó Bancos: es el momento en que el corte «se une» con el depósito.
+- Fixed: la nota «un abono que cubre este y otros depósitos» comparaba el banco contra lo aplicado a ESE corte; en noviembre salía 588 veces y era cierta en 14. Ahora se compara contra el total del depósito. Si Kepler lo repartió, dice a qué otro corte fue el resto y lo abre con un clic; si la diferencia son centavos, lo dice. La frase queda sólo donde es cierta. Lo mismo en el rastro de «Facturas de contado».
+- Fixed: «Mostrar» decía «Días con conteos fuera de corte · 414» y el número contaba cortes; ahora dice «En días con conteos fuera de corte».
+- Internal: el contrato suma `CobroLlegada.total_deposito` y `CobroRenglonBanco.ligado_en` (`null` = no se midió); `SQL_LLEGADA` los lee de `kdm1.c16` y `bank_recon_matches.created_at`. Sin migración ni permisos.
+
+### Changed — Almacén › Autoabasto: el pedido a mano se captura como una cotización (AB.PM.8 · 2026-11-30 · en código, sin soltar)
+- Tres pasos, como «Nueva cotización»: a quién se lo pides, el artículo y la parrilla de lo que llevas. Las sugerencias flotan sobre la parrilla en vez de empujarla.
+- Al elegir un artículo se abre su franja: la presentación de la más chica a la más grande, la cantidad, cuántos días te va a durar y si pides más de lo que hay en la sucursal que surte. «Agregar» lo manda a la parrilla, donde queda arriba y marcado, y debajo del buscador se dice lo que entró.
+- Elegir ya no guarda nada: cada producto se guarda una sola vez, con la cantidad decidida. Lo que se deja en la franja sin agregar no se pierde: «Volver» y la confirmación lo avisan.
+- Con un lector de código, el Enter que llega antes que las sugerencias elige el producto de ese código (antes podía elegir el de la búsqueda anterior).
+- Internal: `app-ultimo-agregado` pasa de Cotizaciones a `shared/components/` (lo usan dos módulos). Medido con la misma prueba de la promotora: 242 teclas, 1 guardado por producto, sin mouse.
+### Added — Compras › Proveedores: la ficha de Revisión del lado venta y el plan de trabajo anual (PQ.3.30 · PQ.3.11 · 2026-11-30 · en código, sin soltar)
+- **Revisión › la ficha, lado venta.** Después de la compra, «Venta de su línea», sin impuestos:
+  - venta y margen de los productos de su línea en el catálogo;
+  - las categorías de Kepler (tipo › grupo) que juntan el 80 % de su venta, con su parte de toda la categoría en Mega Dulces; el resto, a un clic;
+  - dónde se vende: cada sucursal y las rutas de reparto juntas.
+- El periodo se dice: el trimestre que cerró si Kepler ya lo cubría entero; si no, el trimestre en curso hasta ayer, con su porqué.
+- El contado no fiscal (U-D-12) queda fuera, con su monto: ahí Kepler mezcla la re-factura de las rutas vecinales.
+- Canal y principales clientes salen como «no se mide todavía», con su porqué (PQ.3.31).
+- **Acuerdos › Plan de trabajo.** Una vista nueva en la misma pestaña:
+  - cuántos proveedores del 80 % de la compra no tienen plan del año;
+  - cifras que filtran y lo que falta primero;
+  - el avance de los acuerdos de sus reuniones de plan («2 de 3 cumplidos · 1 vencido»);
+  - el plan de cada proveedor con sus reuniones, su avance por área y sus acuerdos.
+- «Agendar plan de trabajo» abre Citas con el proveedor, el tipo y el año puestos.
+- Changed: Citas acepta `&anio=` al agendar un plan de trabajo; Acuerdos acepta `?modo=plan&anio=`.
+- Quién entra: las llaves de Citas, sin llaves nuevas; nadie tiene que volver a entrar. Sin migraciones.
+- Internal: `GET /compras/proveedores/revision/:codigo/venta` y `GET /compras/proveedores/acuerdos/plan?anio=`; `universoConPeso` (el 80 % de la Revisión) lo comparten Revisión y el plan.
+### Fixed — Contabilidad › Cierre: el testigo de Ventas cuenta sólo facturas de venta, y el ajuste de abono mide lo que la factura sigue debiendo ante el SAT (PGP.228 · 2026-11-30 · en código, sin soltar)
+- Cierre contable: el testigo de Ventas sumaba todas las facturas emitidas; desde finales de octubre eso incluye los recibos de nómina, y la cobertura de 2026 se veía en ~0.87 en vez de ~0.91. Ahora cuenta sólo las facturas de venta del régimen 612 que no están canceladas, y la etiqueta lo dice («con impuestos»). Ningún mes cambia de color.
+- El cuadre fiscal del ingreso, CFDI por CFDI, ya no presenta las 27 facturas de renta (régimen 606) como «plaza en Wincaja» ni las canceladas como diferencia de importe.
+- Ajuste de abono: lo que cada factura sigue debiendo ante el SAT se guardaba siempre como «no medido» porque la consulta fallaba; ahora se mide, y no cuenta un complemento de pago cancelado.
+- Internal: migración `20261130105129` (dos `CREATE OR REPLACE VIEW`, sin datos; se aplica antes de soltar). La vista de cierre tarda ~0.3 s más en su refresco de cada 15 min. Suite `test-newdb-pgp228-emitidas-fuera-de-venta.js`.
+- Internal (PGP.230): compuerta nueva `npm run check:norma-fiscal` en el `pre-push`. Frena siempre un `estatus_sat` comparado con un valor que la base no admite (como el `'Cancelado'` de arriba), y frena una regla NUEVA de la norma fiscal escrita a mano en el servidor: si un CFDI sirve lo decide `normaFiscalDelCfdi`. Nace con 40 comparaciones selladas en 14 archivos; `:self` con 8 casos en rojo a propósito.
+
+### Changed — Compras: una factura fuera de la norma fiscal no se acredita, no se asocia a una póliza ni da por buena una entrada (PGP.227 · 2026-11-29 · en código, sin soltar)
+- Movimientos no asociados (libro de compras): una factura con uso S01 o con régimen distinto de 612, sin la decisión de Administración o Contabilidad, ya no entra sola al TXT; la fila dice «Fuera de norma fiscal», qué regla y dónde se decide (la regla completa, al pasar el puntero por la etiqueta). Si alguien la marca a mano, el mes no se genera hasta que se decida en Finanzas › Facturas fuera de norma o se desmarque. La tarjeta del mes cuenta lo mismo que el detalle.
+- Puente ContPAQi: una póliza de egreso que asociaría una factura así queda frenada con el motivo. Un pago con una PUE de mes anterior no se frena aquí, porque el pago ya ocurrió.
+- Revisión de facturas de entradas: validar una entrada (sola o en lote, también cuando cuadra al peso) o ligarle una factura compartida no acepta una factura fuera de norma; el mensaje dice cuál y dónde se decide.
+- Materialidad: una factura cancelada ante el SAT o emitida por nosotros no se confirma como evidencia; al confirmar en lote, el aviso dice cuántas no se confirmaron y por qué.
+- Internal: usa `frenoDelRegistro` y el lector compartido de PGP.226 (el PR va después de #655). Sin migración. Las suites del libro y del dictamen ya corren enteras contra Postgres (antes morían por `JWT_SECRET`, un `receptor_rfc` sin sembrar y un alias). Medido en prod el 30-nov: detiene 6 de 2,159 entradas por validar y 7 facturas de noviembre del libro ($238,578.33 con impuestos); pólizas y materialidad todavía sin uso.
+### Added — Pagos › Calendario: un pago sale en transferencia y cheques (PGP.234 · 2026-11-30 · en código, sin soltar)
+- «Preparar pago» ofrece «Sale en varias partes (transferencias o cheques)»: cada parte dice cómo sale, su importe y su cuenta de origen. Así se registra la nómina que se paga con una transferencia y varios cheques; vale para cualquier pago.
+- Cada cheque es su propio pago, con su número y a nombre de quién va (en la nómina, la persona que lo cobra): se imprime con ese nombre, su póliza lo lleva y Kepler lo recibe en las observaciones de su X-D-25. Un pago entero con cheque también lleva «a nombre de».
+- Un número de cheque no se repite en el mismo pago ni en otro pago vivo de la misma cuenta. El tope de BBVA por transferencia no aplica a los cheques.
+- «Sale en varias transferencias» funciona igual que antes.
+- En partes, el diálogo se ensancha para que la cuenta de origen de cada parte se lea entera; con el dedo, sus campos miden 44 px. En el celular, el renglón del pago parte su texto (antes cortaba el nombre) y «Imprimir cheque» ya no se encima con «Autorizar».
+- Internal: migración `20261130113333` (una columna; se aplica antes de soltar). Ruta nueva `POST allocations/:id/preparar-en-partes`. Suite `test-newdb-pgp234-partes-con-cheque.js`.
+### Changed — Almacén › Autoabasto: el pedido a mano se captura de corrido con el teclado (AB.PM.6 · 2026-11-30 · en código, sin soltar)
+- La captura abre con el cursor en el buscador. Se teclea el código, Enter lo agrega y lleva a su cantidad, «30c» son 30 cajas y Enter guarda y regresa al buscador. Al guardar un renglón el cursor ya no se pierde.
+- «/» regresa al buscador y Ctrl+Enter abre la confirmación (y con ella abierta, manda). Al cerrarla, el cursor vuelve al buscador.
+- «Tienes» y «Hay allá» se dicen en la unidad del renglón, y el renglón que pide más de lo que tiene la sucursal que surte lo dice, también al confirmar: es un dato, no un candado. La nota del pedido se escribe en la confirmación.
+- Medido con el caso de una promotora (10 productos a 30 cajas, sólo teclado): de 698 teclas a 240 en escritorio y de 708 a 240 en laptop; sin la nota, 132. La tabla ya no se recorre de lado en 1366.
+- Internal: `atajoDeTecla` pasa de Cotizaciones a `shared/util/atajos-teclado.util.ts` (lo usan dos módulos); `unidadPorLetra` en `captura-teclado.util.ts`; `excedeOrigen` y `enPresentacion` en `libs/contracts`.
+- Pendiente declarado: en el Fold y en el celular la tabla todavía se recorre de lado; el pedido aparte espera la decisión D-PM6.
+### Fixed — Finanzas › Gastos: quien pidió un gasto aprobado como provisional ya puede subir su factura (PGP.122.18 · 2026-11-30)
+- Si la solicitud se pidió con una foto que no alcanza (por ejemplo, un vale escrito a mano) y quien firma la aprobó como provisional, «Subir comprobante» decía «ya está validada / cerrada. No hay nada que capturar» y no dejaba subir la factura. Ahora la deja subir, y el vale pasa a revisión como cualquier comprobante.
+### Added — Compras › Proveedores › Revisión: a qué proveedor le debemos la revisión de negocio de este trimestre, y con qué números llegamos (PQ.3.9 C0–C3 · 2026-11-29 · en código, sin soltar)
+- Nueva pestaña «Revisión» en Compras › Proveedores (`/compras/revision`, entre Citas y Acuerdos). Arriba dice cuántas revisiones faltan del trimestre y cuándo cierra.
+- Cinco cifras filtran la lista: por programar, pasó sin minuta, agendadas, hechas y sin revisión periódica. La lista pone primero lo que falta y, dentro, lo que más pesa en la compra.
+- Quién lleva revisión: el 80 % de la compra de 12 meses, cada trimestre (la misma regla del embudo del Calendario); el resto, a pedido. El periodo es de calendario.
+- La gerencia de compras puede fijar por proveedor trimestral, semestral, anual o a pedido, con nota (con la llave del ciclo del Calendario).
+- «Agendar revisión» abre Citas con el proveedor y el tipo «Revisión de negocio» ya puestos.
+- La ficha del proveedor muestra:
+  - la compra mes a mes con impuestos, con desde cuándo hay historia de cada sucursal;
+  - sus reuniones y sus acuerdos abiertos y vencidos;
+  - el plazo pactado;
+  - la cartera en totales (el detalle por factura, sólo con la llave de Pagos);
+  - el cumplimiento de surtido con su fecha;
+  - los acuerdos MKTN001.
+- La tendencia anual y el tiempo de entrega se declaran no medibles, con su motivo. El lado de venta de la ficha (venta, margen, share, clientes) va aparte, en PQ.3.30.
+- Changed: Citas acepta `?agendar=&nombre=&tipo=` y abre el diálogo con eso puesto; Acuerdos acepta `?q=` en su buscador.
+- Quién entra: las llaves de Citas, sin llaves nuevas; nadie tiene que volver a entrar.
+- Internal: `SUPPLIER_BALANCE_PORT` en contracts y su binding en `apps/api/src/composition`, para que commercial no importe finance. `losPrimerosQueJuntan` sale del embudo para que Revisión use la misma regla.
+- Migración, a mano antes de soltar: `20261129193857` (la tabla de periodicidades; no mueve datos).
+### Added — Cortes y arqueos › Facturas de contado: de cada factura, el ticket del que salió, el corte de su turno y si el dinero de ese corte llegó (CSU.32 · 2026-11-29)
+- Pestaña nueva junto a Cortes / Sucursales, con el mismo permiso. Arriba, cuántas facturas de contado hubo en el periodo, en cuántas el corte de su turno ya llegó al banco o a Caja General, cuántas esperan el depósito y cuántas tienen nota de crédito; cada número abre su lista. Debajo, las facturas por tipo de Kepler (TK Contado y Cont No Fiscal) con sus notas de crédito, y la lista, con la cuenta a la que Kepler depositó su corte.
+- Tocar una factura abre su rastro: la factura y sus notas, el ticket del que salió, el corte de su turno y los depósitos de ese corte con el renglón del banco o la entrada de Caja General de cada uno. Si el corte se depositó en varias cuentas, lo dice y no adivina en cuál quedó la factura: Kepler liga el depósito al corte, no a la factura.
+- Se encuentra una factura por su folio (con o sin ceros, o con su tipo: `ud121-376`), por su ticket (`3-5114`), su nota de crédito, su corte, su cuenta, el cliente o el monto. Los montos van con impuestos. Se descarga a Excel lo que se ve.
+- En el detalle de un corte, el folio de cada factura del turno abre su rastro, y el rastro abre su corte.
+- Internal: cada factura de `GET /finance/cortes-sucursales/facturas` trae su `estado` (la misma regla que los totales por tipo) y la respuesta el `plazo_cobro_dias`; las frases de la llegada se comparten entre las dos pestañas (`cortes-sucursales.shared.ts`); sin migración ni permisos.
+### Fixed — Compras › Revisión de facturas: se recorre con el teclado, el foco se ve y los estados se leen (RE.90 · 2026-11-30 · en código, sin soltar)
+- Con Tab ya se llega a cualquier entrada de la lista. Antes, al salir del buscador —aunque no se hubiera escrito nada— la lista se volvía a pedir y el cursor regresaba al inicio de la página: se llegaba a la fila 5 a 8 y no más. Ahora salir del buscador sólo busca si cambió lo que se busca, y recargar la lista ya no rehace las filas.
+- El marco de foco de la flecha «Ver los renglones» y de «reintentar» ya se ve; antes la regla existía y el navegador no pintaba nada.
+- «Cuadra», «Revisar», «Validada» y los demás estados de la fila pasan a un tono más oscuro que se lee sobre blanco: de 2.15:1 y 3.30:1 a 6.8:1 o más.
+- Internal: regla 6 de `check:estilos` (`anilloSinEstilo`): un `outline` sin estilo de línea no pinta nada; tope 0. Sin migración ni cambios de API.
+### Added — Pagos › Contratos de cargo: la pantalla donde Tesorería confirma lo que el banco cobra solo (PGP.214 · 2026-11-29 · en código, sin soltar)
+- Pestaña nueva en Pagos, junto a «Cuentas de pago». Abre con lo que el banco cobró este mes sin contrato y las propuestas
+  que esperan a Tesorería, la de más dinero al mes primero, con lo que le falta a cada una (qué es, el PDF).
+- En el detalle se ve lo que vio el banco (cuántos cargos, de cuánto, en qué fechas). Mientras es propuesta se corrige el
+  contrato: quién cobra, días, vigencia, conceptos e importes. La tabla de amortización se pega desde Excel. Se sube el
+  PDF y se confirma: desde ahí, su cargo de cada mes entra solo al Calendario.
+- Un contrato vigente dice su próximo cargo y abre el Calendario en ese día. Terminarlo pide motivo y último día, y dice
+  qué salió del Calendario.
+- «Sin contrato» lista cada cargo del banco con su porqué: si tiene propuesta, la abre; si no, da de alta su contrato con
+  la cuenta, el día y el importe ya puestos.
+- Internal:
+  - `importeDelPeriodo` y `proximoCargo` en `@megadulces/contracts`;
+  - ruta `/finanzas/contratos-cargo` con la clave de Pagos, y escribir con la de `[PGP.213]`;
+  - sin migración propia: `[PGP.213]` (#645) ya está en prod con la suya.
+
+### Changed — Gastos: una factura fuera de la norma fiscal se ve pero no se usa para un gasto (PGP.226 · 2026-11-29 · en código, sin soltar)
+- «Mandar a firma» no acepta una factura con uso S01 o con régimen distinto de 612 mientras Administración o Contabilidad no decidan «se usa» en Finanzas › Facturas fuera de norma; el mensaje dice por qué y dónde se decide. Tampoco una decidida «no se usa».
+- «Generar gasto» (comprobación X-A-10) no escribe el gasto con esa factura y le dice a Contabilidad que le toca decidir; también frena una factura que el proveedor canceló después de pedir el gasto.
+- La bandeja de facturas del SAT de Pedir gasto la muestra con el motivo en lugar de «Usar esta factura»; al decidirla, la siguiente vez ya se puede usar.
+- Internal: `frenoDelRegistro` en `norma-fiscal-cfdi.contract.ts` y el lector `shared/norma-fiscal-del-registro.sql.ts`; motivo `fuera_de_norma` en G.5; `fuera_de_norma` en `FacturaPorRegistrar`. Sin migración. La caja no se tocó: ninguna pantalla manda la factura.
+- Finanzas › Facturas fuera de norma: la columna y las cifras dicen que el importe es «con impuestos», y el conteo dice «facturas».
 ### Fixed — Almacén › Ubicaciones: el croquis decía que un mueble no tenía lugar, con el mueble dibujado al lado (UB.PL.15 · 2026-11-27)
 - Con las corridas de los pasillos B y C ya dibujadas en el croquis, el pie de la pantalla seguía diciendo que no tenían lugar. Ahora el aviso cuenta las caras que faltan de verdad.
 - En el camino se corrigió el orden del croquis de Padre Hidalgo: las corridas van c, b, a de izquierda a derecha, como el plano de la sucursal.

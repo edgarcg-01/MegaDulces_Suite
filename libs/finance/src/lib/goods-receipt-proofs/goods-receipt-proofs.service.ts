@@ -1,7 +1,9 @@
 import { Injectable, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import type { Knex } from 'knex';
-import { TenantKnexService, TenantContextService, CloudinaryService, ObjectStorageService, applySmartSearch, ScopeService } from '@megadulces/platform-core';
+import { TenantKnexService, TenantContextService, CloudinaryService, ObjectStorageService, applySmartSearch, ScopeService, todayMx } from '@megadulces/platform-core';
+import { textoDelFrenoDelRegistro, type MotivoNorma } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
+import { leerFrenosDelRegistro } from '../shared/norma-fiscal-del-registro.sql';
 import { LlmExtractorService, OcrReadingsService, RemisionFields, RemisionLine } from '@megadulces/platform-core';
 // `[RE.25]` El cuadre del documento. Puro y medido — ver el encabezado de `receipt-match.ts`.
 // `CUADRE_SQL` vive allá y no acá a propósito: es la MISMA regla que `evaluarCuadre()`, y
@@ -384,6 +386,17 @@ type FilaComprobanteCruda = {
 const ORDEN_ENTRADA_SQL = `(SELECT NULLIF(btrim(oe.c39), '') FROM kepler_ods.kdm1 oe
   WHERE oe.sucursal = c.sucursal AND oe.c2 = 'X' AND oe.c3 = 'A' AND btrim(oe.c4::text) = '20'
     AND btrim(oe.c6) = c.folio AND btrim(oe.c37::text) = '40' LIMIT 1)`;
+
+/**
+ * `[PGP.227]` El freno de un CFDI ya leído (`leerFrenosDelRegistro`): el texto, o `null` si se puede usar para la compra.
+ * Función y no método: las pruebas de integración llaman los métodos del servicio con su propio `this`.
+ */
+function textoFrenoNorma(uuid: string, frenos: Map<string, MotivoNorma | null>): string | null {
+  const k = uuid.trim().toLowerCase();
+  if (!frenos.has(k)) return `No se pudo revisar la norma fiscal de la factura ${uuid.toUpperCase()}: no está en los CFDI descargados`;
+  const m = frenos.get(k);
+  return m ? `La factura ${uuid.toUpperCase()} no sirve para la compra: ${textoDelFrenoDelRegistro(m)}` : null;
+}
 
 @Injectable()
 export class GoodsReceiptProofsService {
@@ -2952,7 +2965,7 @@ export class GoodsReceiptProofsService {
    * debería comparar ids.
    */
   async validate(id: string, actor?: string) {
-    this.tenantCtx.requireTenantId();
+    const tenantId = this.tenantCtx.requireTenantId();
     const validada = await this.tk.run(async (trx) => {
       const prev = await trx('finance.goods_receipt_proofs').where({ id })
         .first('id', 'status', 'created_by', 'sucursal', 'folio');
@@ -2964,6 +2977,9 @@ export class GoodsReceiptProofsService {
       if (this.mismaPersona(prev.created_by, actor)) {
         throw new ForbiddenException('No puedes validar la evidencia que tú mismo subiste — que la revise otra persona.');
       }
+      // `[PGP.227]` Dar por buena la compra con una factura fuera de la norma fiscal es usarla: se frena antes de escribir.
+      const freno = (await this.frenosNormaDeEntradas(trx, tenantId, [{ id, sucursal: prev.sucursal, folio: prev.folio }])).get(id);
+      if (freno) throw new BadRequestException(freno);
       const [row] = await trx('finance.goods_receipt_proofs').where({ id }).whereIn('status', ['recibido', 'rechazado'])
         .update({ status: 'validado', validated_by: actor || null, validated_at: trx.fn.now(), motivo_rechazo: null, updated_at: trx.fn.now() })
         .returning(['id', 'status']);
@@ -2979,6 +2995,29 @@ export class GoodsReceiptProofsService {
     // `[RE.53]` Dada por buena: aprende las equivalencias que pasan el umbral (no frena si falla).
     await this.aprenderAlValidar(id, actor);
     return validada;
+  }
+
+  /**
+   * `[PGP.227]` **La norma fiscal de la factura de cada entrada** (anexo NF): por id de evidencia, el texto del freno
+   * o `null` si se puede dar por buena. La factura es la que liga el expediente (la misma que ve el panel); la regla,
+   * `frenoDelRegistro` de `libs/contracts` con las decisiones de Administración o Contabilidad, por el lector
+   * compartido. Detiene la cancelada, la S01 y el régimen distinto del 612 sin decisión, y la decidida «no se usa».
+   *
+   * Sin CFDI ligado (una remisión, o la factura que todavía no llega) no hay factura que juzgar y no se detiene: la
+   * misma regla que el Calendario (D-NF6). Un CFDI ligado cuya norma no se pudo leer NO pasa: se dice.
+   *
+   * De una sola vez para todo el lote (un `calcularLote` y una lectura de la norma), no por evidencia.
+   */
+  private async frenosNormaDeEntradas(
+    trx: Knex.Transaction, tenantId: string, entradas: { id: string; sucursal: string; folio: string }[],
+  ): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
+    if (!entradas.length) return out;
+    const exps = await this.expediente.calcularLote(trx, tenantId, entradas.map((e) => ({ sucursal: e.sucursal, folio: e.folio })));
+    const uuidDe = new Map(entradas.map((e) => [e.id, exps.get(`${e.sucursal}/${e.folio}`)?.cfdi?.uuid ?? null]));
+    const frenos = await leerFrenosDelRegistro(trx, tenantId, [...uuidDe.values()], 'compra', todayMx());
+    for (const [id, uuid] of uuidDe) out.set(id, uuid ? textoFrenoNorma(uuid, frenos) : null);
+    return out;
   }
 
   /** ¿El actor es quien subió? Normaliza espacios/caso porque los dos lados son texto libre. */
@@ -3074,6 +3113,9 @@ export class GoodsReceiptProofsService {
         .whereRaw(`COALESCE(estatus_sat, '') NOT ILIKE 'cancel%'`)
         .first('id', 'uuid', 'emisor_rfc', trx.raw('total::float8 AS total'))) as { id: string; uuid: string; emisor_rfc: string; total: number } | undefined;
       if (!cfdi) throw new BadRequestException('esa factura no está en ContPAQi como recibida vigente');
+      // `[PGP.227]` Ligarla es usarla para la compra: fuera de la norma fiscal, no (la cancelada ya la dejó fuera el SELECT).
+      const frenoNorma = textoFrenoNorma(cfdi.uuid, await leerFrenosDelRegistro(trx, tenantId, [cfdi.uuid], 'compra', todayMx()));
+      if (frenoNorma) throw new BadRequestException(frenoNorma);
       const rfcEntrada = String(entrada.proveedor_rfc || '').trim().toUpperCase();
       if (!rfcEntrada || rfcEntrada !== String(cfdi.emisor_rfc || '').trim().toUpperCase()) {
         throw new BadRequestException(`la factura es de ${cfdi.emisor_rfc} y la entrada es de ${rfcEntrada || 'un proveedor sin RFC en Kepler'}`);
@@ -3293,6 +3335,12 @@ export class GoodsReceiptProofsService {
     const tenantId = this.tenantCtx.requireTenantId();
     const lista = (ids || []).map(String).filter(Boolean).slice(0, 200);
     if (!lista.length) throw new BadRequestException('no llegó ninguna evidencia');
+    // `[PGP.227]` La norma fiscal de la factura de cada entrada, de una vez para todo el lote. Vale para las TRES puertas
+    // (cuadra al peso, ajuste ligado, expediente que pasa solo): las dos primeras no miraban la factura en absoluto. Se
+    // dice dentro de cada una, después del alcance: a quien no le toca la sucursal no se le muestra su factura.
+    const frenosNorma = await this.tk.run(async (trx) => this.frenosNormaDeEntradas(trx, tenantId,
+      (await trx('finance.goods_receipt_proofs').whereIn('id', lista).select('id', 'sucursal', 'folio'))
+        .map((p: { id: string; sucursal: string; folio: string }) => ({ id: String(p.id), sucursal: p.sucursal, folio: p.folio }))));
     const out: { id: string; ok: boolean; motivo?: string }[] = [];
     for (const id of lista) {
       try {
@@ -3348,6 +3396,8 @@ export class GoodsReceiptProofsService {
             }
           }
           if (this.mismaPersona(prev.created_by, actor)) throw new BadRequestException('la subiste tú');
+          const freno = frenosNorma.get(id);
+          if (freno) throw new BadRequestException(freno);
           const [row] = await trx('finance.goods_receipt_proofs').where({ id }).where('status', 'recibido')
             .update({ status: 'validado', validated_by: actor || null, validated_at: trx.fn.now(), motivo_rechazo: null, updated_at: trx.fn.now() })
             .returning(['id']);

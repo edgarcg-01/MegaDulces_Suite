@@ -8,7 +8,9 @@ import {
   type ComprobacionEnLaCola, type EscrituraDelGastoEnLaBase, type EstadoKeplerDelGasto, type PagoDelGasto,
   type SolicitudAComprobar, type ValeAComprobar,
 } from '@megadulces/contracts';
+import type { MotivoNorma } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 
+import { leerFrenosDelRegistro } from '../../shared/norma-fiscal-del-registro.sql';
 import {
   KeplerGastoSinkAdapter, type EntregaGastoKepler, type ResultadoEscrituraGasto,
 } from './kepler-gasto-sink.adapter';
@@ -261,7 +263,25 @@ export class ComprobacionGastoService {
       .whereIn('uuid', [...new Set([u.toUpperCase(), u.toLowerCase()])]).where({ rol: 'recibidas' })
       .first<{ uuid: string; total: string | number; emisor_rfc: string; total_retenidos: string | number | null } | undefined>('uuid', 'total', 'emisor_rfc', 'total_retenidos'))
       .catch((e) => { this.logger.warn(`vale con factura ${u}: no se pudo leer en fiscal.cfdis: ${(e as Error).message}`); return undefined; });
-    return { cfdi: f ? { uuid: f.uuid, total: Number(f.total), emisor_rfc: String(f.emisor_rfc ?? ''), retenciones: Number(f.total_retenidos ?? 0) } : null, declarado: true };
+    if (!f) return { cfdi: null, declarado: true };
+    // [PGP.226] Sin la norma fiscal revisada la factura no se da por leída: G.5 lo declara `sin_medir` y no escribe.
+    const frenos = await this.frenosDe(trx, [f.uuid]);
+    const k = String(f.uuid).toLowerCase();
+    if (!frenos?.has(k)) return { cfdi: null, declarado: true };
+    return { cfdi: { uuid: f.uuid, total: Number(f.total), emisor_rfc: String(f.emisor_rfc ?? ''), retenciones: Number(f.total_retenidos ?? 0), norma: frenos.get(k) ?? null }, declarado: true };
+  }
+
+  /**
+   * `[PGP.226]` **La norma fiscal del CFDI al registrar el gasto** (anexo NF): por UUID en minúsculas, el motivo que
+   * detiene o `null`. En su SAVEPOINT (GOTCHAS §2) y con el tenant de la sesión (también la corre el cron, sin
+   * petición). `null` = no se pudo leer: quien llama no da la factura por leída.
+   */
+  private async frenosDe(trx: Knex.Transaction, uuids: readonly string[]): Promise<Map<string, MotivoNorma | null> | null> {
+    return trx.transaction(async (sp) => {
+      const t = ((await sp.raw('SELECT public.current_tenant_id()::text AS t')) as { rows: Array<{ t: string | null }> }).rows[0]?.t;
+      if (!t) throw new Error('la sesión no trae tenant');
+      return leerFrenosDelRegistro(sp, t, uuids, 'gasto', todayMx());
+    }).catch((e) => { this.logger.warn(`norma fiscal de ${uuids.length} factura(s): no se pudo leer: ${(e as Error).message}`); return null; });
   }
 
   /**
@@ -319,7 +339,13 @@ export class ComprobacionGastoService {
           .whereIn('uuid', variantes).where({ rol: 'recibidas' })
           .select<Array<{ uuid: string; total: string | number; emisor_rfc: string; total_retenidos: string | number | null }>>('uuid', 'total', 'emisor_rfc', 'total_retenidos'))
           .catch(() => [] as Array<{ uuid: string; total: string | number; emisor_rfc: string; total_retenidos: string | number | null }>);
-        for (const c of filas) cfdis.set(String(c.uuid).toLowerCase(), { uuid: c.uuid, total: Number(c.total), emisor_rfc: String(c.emisor_rfc ?? ''), retenciones: Number(c.total_retenidos ?? 0) });
+        // [PGP.226] La norma fiscal de cada factura; la que no se pudo revisar no se da por leída (G.5: `sin_medir`).
+        const frenos = filas.length ? await this.frenosDe(trx, filas.map((c) => c.uuid)) : null;
+        for (const c of filas) {
+          const k = String(c.uuid).toLowerCase();
+          if (!frenos?.has(k)) continue;
+          cfdis.set(k, { uuid: c.uuid, total: Number(c.total), emisor_rfc: String(c.emisor_rfc ?? ''), retenciones: Number(c.total_retenidos ?? 0), norma: frenos.get(k) ?? null });
+        }
       }
       const encendidas = new Set<string>(await trx.transaction(async (sp) => sp('commercial.kepler_push_switch')
         .where({ tipo: TIPO_INTERRUPTOR, encendida: true }).pluck('sucursal')).catch(() => [] as string[]));

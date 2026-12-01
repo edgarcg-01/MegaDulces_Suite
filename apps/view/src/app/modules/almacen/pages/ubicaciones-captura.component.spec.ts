@@ -116,3 +116,87 @@ describe('[UB.RF.15] La captura se reinicia por el ALMACÉN, no por el objeto', 
     expect((fix.nativeElement as HTMLElement).textContent).not.toContain('Últimas capturas');
   });
 });
+
+/**
+ * `[UB.RF.18]` La zona ya dice el tipo, y cuando no coinciden se avisa.
+ * `[UB.RF.40]` Y desde el 2026-11-30 el rango **arranca en TIENDA** (Edgar: «se arranca en tienda»).
+ *
+ * El caso (medido en prod el 2026-11-30, `commercial.location_capture_batches`): de 18 capturas por
+ * rango, **7 se deshicieron** y **6 de esas 7** tenían la zona peleada con el tipo (`B` + tienda_piso
+ * ×2, `B` + tienda_cabecera, `T` + surtido ×2) o el tipo en blanco. De las 11 que se quedaron,
+ * **ninguna**. Tres se volvieron a capturar idénticas el mismo día cambiando sólo la zona: 258
+ * ubicaciones tecleadas dos veces. Una ubicación de bodega con tipo de tienda no puede recibir
+ * ningún producto (`papelParaUbicacion`), así que la captura «funciona» y el catálogo nace muerto.
+ *
+ * ⭐ Y ahí está el porqué del default nuevo: **tres de esas siete son «la zona se quedó en B»** con
+ * un tipo de tienda. El default viejo no era neutral — era el lado equivocado del error más caro
+ * que esta pantalla sabe cometer. El acumulado apunta igual: 758 ubicaciones de tienda creadas por
+ * rango contra 38 de bodega.
+ */
+describe('[UB.RF.18] El tipo sale de la zona', () => {
+  it('⭐ `[UB.RF.40]` al entrar, TIENDA ya trae «Tienda · piso»: no se pregunta lo que la zona contesta', () => {
+    const { fix } = montar(() => of([]));
+    expect(fix.componentInstance.rango().zona).toBe('T');
+    expect(fix.componentInstance.tipoRango()).toBe('tienda_piso');
+  });
+
+  it('⭐ tocar «B · Bodega» pone «Surtido» sin un toque más, y volver a «T» lo devuelve', () => {
+    const { fix } = montar(() => of([]));
+    const c = fix.componentInstance;
+    c.setRango('zona', 'B');
+    expect(c.tipoRango()).toBe('surtido');
+    expect(c.avisoZonaTipo()).toBeNull();
+    c.setRango('zona', 'T');
+    expect(c.tipoRango()).toBe('tienda_piso');
+    expect(c.avisoZonaTipo()).toBeNull();
+  });
+
+  it('⭐ el tipo que nombra la otra zona se AVISA antes de crear (el caso de las 258 recapturadas)', () => {
+    const { fix } = montar(() => of([]));
+    const c = fix.componentInstance;
+    c.setRango('zona', 'B');
+    c.tipoRango.set('tienda_piso'); // la mezcla exacta que se deshizo 3 veces
+    const a = c.avisoZonaTipo();
+    expect(a).toContain('es de tienda y estás creando en bodega');
+    fix.detectChanges();
+    expect((fix.nativeElement as HTMLElement).textContent).toContain('es de tienda y estás creando en bodega');
+  });
+
+  it('NEGATIVA: recepción, cuarentena y merma no nombran zona — no avisan en ninguna', () => {
+    const { fix } = montar(() => of([]));
+    const c = fix.componentInstance;
+    for (const t of ['recepcion', 'cuarentena', 'merma'] as const) {
+      c.tipoRango.set(t);
+      c.setRango('zona', 'B');
+      c.tipoRango.set(t);
+      expect(c.avisoZonaTipo()).toBeNull();
+    }
+    // Y el par que SÍ coincide tampoco avisa.
+    c.setRango('zona', 'T');
+    expect(c.avisoZonaTipo()).toBeNull();
+  });
+
+  it('el Excel NO hereda el tipo del rango: ahí la zona la trae cada código', () => {
+    const { fix } = montar(() => of([]));
+    const c = fix.componentInstance;
+    expect(c.tipoRango()).toBe('tienda_piso');
+    expect(c.tipo()).toBeNull();
+  });
+});
+
+/**
+ * La cuenta de renglones vacíos es del archivo que se leyó. Si el siguiente no se puede leer, el
+ * nombre nuevo quedaba con la cuenta vieja colgando («archivo-B.xlsx · 0 renglones · 3 vacíos»).
+ */
+describe('[UB.RF.18] La cuenta de vacíos no sobrevive al archivo', () => {
+  it('⭐ un archivo que no se puede leer deja la cuenta en cero, no la del anterior', async () => {
+    const { fix } = montar(() => of([]));
+    const c = fix.componentInstance;
+    c.vacias.set(3);
+    const ev = { target: { files: [{ name: 'otro.xlsx', arrayBuffer: () => Promise.reject(new Error('roto')) }], value: 'x' } } as unknown as Event;
+    await c.onArchivo(ev);
+    expect(c.archivo()).toBe('otro.xlsx');
+    expect(c.vacias()).toBe(0);
+    expect(c.errArchivo()).toContain('No se pudo leer el archivo');
+  });
+});

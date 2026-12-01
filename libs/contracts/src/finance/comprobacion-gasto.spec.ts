@@ -2,6 +2,7 @@ import {
   comprobacionDelVale, montoDelAviso, montoLeidoDelVale, nombreDelDocumentoKepler, QUIEN_RESUELVE_TEXTO, totalParaComprobar,
   type SolicitudAComprobar, type ValeAComprobar,
 } from './comprobacion-gasto.contract';
+import type { MotivoNorma } from './norma-fiscal-cfdi.contract';
 
 /**
  * `[PGP.123]` G.5 — Candado de «cuándo se comprueba» (anexo G §5.1). Cada condición tiene su caso con su motivo y a
@@ -162,5 +163,32 @@ describe('[PGP.123] G-PAG.1 el nombre del documento que pagó', () => {
     expect(nombreDelDocumentoKepler('26-0000113')).toBeNull();
     expect(nombreDelDocumentoKepler('26-1-')).toBeNull();
     expect(nombreDelDocumentoKepler('XD2601-0000113')).toBeNull();
+  });
+});
+
+describe('[PGP.226] la norma fiscal del CFDI frena la comprobación (X-A-10)', () => {
+  const CASA = { uuid: 'u', total: 116, emisor_rfc: 'QZA991231AA1', retenciones: 0 };
+  const S01: MotivoNorma = { regla: 'sin_efectos_fiscales', veredicto: 'requiere_autorizacion', texto: 'Uso S01 (sin efectos fiscales): necesita la autorización de Administración o Contabilidad' };
+  const CANCELADA: MotivoNorma = { regla: 'cancelada', veredicto: 'solo_informativa', texto: 'El SAT la tiene cancelada: sólo informativa. Pide la que la sustituye' };
+
+  it('control: la factura en norma (norma null) se comprueba como antes', () => {
+    expect(motivo({ cfdi: { ...CASA, norma: null } })).toBe('listo');
+  });
+
+  it('⛔ S01 o régimen sin decisión: no se escribe, y le toca a Contabilidad (decide en la bandeja)', () => {
+    const r = comprobacionDelVale(vale({ cfdi: { ...CASA, norma: S01 } }), sol(), HOY);
+    expect(r).toEqual({
+      listo: false, motivo: 'fuera_de_norma', quien: 'contabilidad',
+      texto: 'La factura no sirve para el gasto: Uso S01 (sin efectos fiscales): necesita la autorización de Administración o Contabilidad (se decide en Finanzas › Facturas fuera de norma)',
+    });
+  });
+
+  it('⛔ cancelada (o «no se usa»): no se escribe, y le toca a la sucursal (otra factura)', () => {
+    expect(motivo({ cfdi: { ...CASA, norma: CANCELADA } })).toBe('fuera_de_norma/sucursal');
+  });
+
+  it('la norma va antes que retenciones, total y RFC (con esa factura lo demás no importa); la solicitud sigue antes', () => {
+    expect(motivo({ cfdi: { ...CASA, retenciones: 5, total: 999, emisor_rfc: 'OTRO010101AA1', norma: S01 } })).toBe('fuera_de_norma/contabilidad');
+    expect(motivo({ cfdi: { ...CASA, norma: S01 } }, { estado: 'C' })).toBe('cancelada/finanzas');
   });
 });
