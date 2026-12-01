@@ -28,7 +28,8 @@ import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tab
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
 import {
-  type Sev, plural, diasEntre, hoyMx, variantesDeFolio, consultaDeCortes, celdaLlegada, fraseDelCorte, llegadaDelCobro, ligaAlRastro,
+  type Sev, type NotaDeposito, plural, diasEntre, hoyMx, variantesDeFolio, consultaDeCortes, celdaLlegada, fraseDelCorte, llegadaDelCobro, ligaAlRastro,
+  notasDelDeposito, otrosCortesDelDeposito, ligadoPorBancos,
 } from './cortes-sucursales.shared';
 
 // `[CSU.32]` Viven en `cortes-sucursales.shared.ts` (las usa también «Facturas de contado»); se re-exportan aquí para
@@ -143,6 +144,33 @@ export function celdaArqueo(dif: number | null | undefined, sinDato: string, umb
 export function celdaCorte(c: CorteRow): { label: string; sev: Sev } {
   if (c.cuadre === 'cuadra' && c.arqueo?.arqueo_declarado) return { label: '= esperado', sev: 'secondary' };
   return { label: etiquetaCuadre(c), sev: CUADRE[c.cuadre].sev };
+}
+
+/** `[CSU.17]` El cajero: su diferencia, o por qué no hay — no contó, no capturó el cierre, o sus conteos apuntan a otro turno. */
+export function celdaDelCajero(a: CorteArqueo, umbral: number): { label: string; sev: Sev } {
+  const d = a.declaracion_cajero;
+  if (d) return celdaArqueo(d.diferencia, 'Sin cierre', umbral);
+  return celdaArqueo(null, a.conteos_cajero_sin_ligar ? `Sin ligar (${a.conteos_cajero_sin_ligar})` : 'No contó');
+}
+
+/** `[CSU.34]` El paso «Conteo» del trazo. `veredicto` es el de la columna «Cajero» de la lista; `null` sin arqueo. */
+export interface ConteoDelTrazo { texto: string; veredicto: { label: string; sev: Sev } | null }
+
+/**
+ * `[CSU.34]` Quién contó el turno, qué contó y el efectivo que declaró, con el MISMO veredicto que la lista
+ * (`celdaDelCajero`): el trazo no juzga el arqueo con otra regla. Sin arqueo o sin declaración, se dice por qué.
+ */
+export function conteoDelTrazo(c: Pick<CorteRow, 'arqueo'>, umbral: number): ConteoDelTrazo {
+  const a = c.arqueo;
+  if (!a) return { texto: 'No se encontró el arqueo del turno: sin medir', veredicto: null };
+  const veredicto = celdaDelCajero(a, umbral);
+  const d = a.declaracion_cajero;
+  if (!d) return { texto: a.conteos_cajero_sin_ligar ? 'Sin declaración del cajero para este turno' : 'El cajero no hizo arqueo ciego de este turno', veredicto };
+  const quien = [...a.conteos_cajero].reverse().find((k) => k.usuario)?.usuario ?? a.cajero_nombre ?? a.cajero;
+  const cierre = d.cajon !== null;
+  const que = d.retiros_n ? `${plural(d.retiros_n, 'retiro', 'retiros')}${cierre ? ' y el cierre' : ', sin cierre'}` : cierre ? 'sólo el cierre' : 'sin cierre';
+  const efectivo = d.efectivo !== null ? ` · efectivo ${money(d.efectivo)}` : '';
+  return { texto: `${quien ? `${quien} · ` : ''}${que}${efectivo}`, veredicto };
 }
 
 /**
@@ -344,7 +372,8 @@ export function etiquetaFiltro(f: FiltroCortes, plazo: number): string {
     case 'con_llegada': return 'Con dinero que ya llegó';
     case 'por_saber': return 'Por saber: Bancos no tiene el banco de esa fecha';
     case 'sin_conciliar': return 'Sin conciliar en Bancos ni en Caja General';
-    case 'fuera_de_corte': return 'Días con conteos fuera de corte';
+    // [CSU.UI.14] El número de cada opción cuenta CORTES (los de esos días); «Días con…» se leía como 414 días.
+    case 'fuera_de_corte': return 'En días con conteos fuera de corte';
   }
 }
 
@@ -735,8 +764,77 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
               @if (fraseCorte(c); as fr) { <p class="cs-frase-corte">{{ fr }}</p> }
               @if (c.venta_sin_forma_de_pago != null) { <p class="cs-frase-corte">El turno vendió <b>{{ money(c.venta_sin_forma_de_pago) }}</b> más de lo que la caja registró cobrado: venta sin forma de pago (paso 1).</p> }
 
+              <!-- [CSU.34] Del corte al banco: el dinero del corte en el orden en que se mueve — el corte, lo que contó el
+                   cajero y cada depósito con dónde llegó. Pedido de Francisco (2026-11-30): «más legible en un trazo».
+                   Reemplaza al paso 3 (era lo mismo, debajo de todo); la venta del turno y el arqueo quedan abajo como su
+                   desglose, y «Corte» y «Conteo» bajan a ellos. -->
+              <div class="cs-step cs-trazo">
+                <h3 id="cs-trazo-t">Del corte al banco</h3>
+                @let ct = conteoTrazo(c);
+                <ol class="cs-via" aria-labelledby="cs-trazo-t">
+                  <li class="cs-via-n">
+                    <span class="cs-via-q">Corte</span>
+                    <button type="button" class="cs-via-b" (click)="irAlPaso(c, '#cs-venta-t')" [attr.aria-label]="'Corte ' + c.documento + ' del ' + dmy(c.fecha) + ', ' + money(c.monto) + ': ver la venta del turno'">
+                      <span>{{ dmy(c.fecha) }} · {{ c.referencia }}</span><span class="num">{{ money(c.monto) }}</span>
+                    </button>
+                  </li>
+                  <li class="cs-via-n">
+                    <span class="cs-via-q">Conteo</span>
+                    @if (c.arqueo?.conteos_cajero?.length) {
+                      <button type="button" class="cs-via-b" (click)="verConteos(c)" [attr.aria-label]="'Conteo del cajero: ' + ct.texto + (ct.veredicto ? ', ' + ct.veredicto.label : '') + '. Ver lo que contó'">
+                        <span>{{ ct.texto }}</span>@if (ct.veredicto; as v) { <p-tag [value]="v.label" [severity]="v.sev" styleClass="cs-tag" /> }
+                      </button>
+                    } @else {
+                      <div class="cs-via-b cs-via-fija"><span>{{ ct.texto }}</span>@if (ct.veredicto; as v) { <p-tag [value]="v.label" [severity]="v.sev" styleClass="cs-tag" /> }</div>
+                    }
+                  </li>
+                  @for (b of c.cobros; track b.doc_prefix + b.folio; let i = $index, n = $count) {
+                    @let ll = llegadaCobro(b);
+                    <li class="cs-via-n" [class.cs-via-alerta]="ll.alerta">
+                      <span class="cs-via-q">@if (n > 1) { Depósito {{ i + 1 }} de {{ n }} } @else { Depósito }</span>
+                      <div class="cs-via-c">
+                        <div class="cs-row cs-row-cobro"><span><span class="cs-mono">{{ b.doc_prefix }}-{{ b.folio }}</span> · {{ b.forma_pago || 'sin forma' }}@if (b.fecha) { · {{ dmy(b.fecha) }} }@if (b.concepto) { <span class="muted"> · {{ b.concepto }}</span> }
+                          <span class="cs-dep" [class.muted]="b.medio_cobro !== 'banco'"><i class="pi {{ depositoIcon(b) }}" aria-hidden="true"></i>{{ depositoLabel(b) }}</span></span><span class="num">{{ money(b.monto) }}</span></div>
+                        <!-- [CSU.34] CSU.UI.15: lo que el banco y el depósito tienen distinto se explica contra el TOTAL del
+                             depósito (notasDelDeposito), y el resto de un depósito repartido lleva a su corte. -->
+                        @for (nota of notasDeposito(c, b); track nota.tipo) {
+                          <p class="cs-via-nota">{{ nota.texto }}@for (o of nota.cortes ?? []; track o.clave; let ult = $last) {&ngsp;<button type="button" class="cs-link cs-mono" (click)="abrirCorte(o.clave)" [attr.aria-label]="'Abrir el corte ' + o.folio">{{ o.folio }}</button>@if ((nota.cortes?.length ?? 0) > 1) {&ngsp;<span class="muted">({{ money(o.aplicado) }})</span> }@if (!ult) {,&ngsp;} }@if (nota.fuera) {&ngsp;y {{ money(nota.fuera) }} fuera de los cortes de este periodo }</p>
+                        }
+                        <!-- [CSU.31] Dónde llegó: el renglón del banco o la entrada de Caja General son el testigo (la
+                             conciliación de Bancos, CSU.26), no la cuenta que dice Kepler. -->
+                        <div class="cs-llega" [class.cs-llega-alerta]="ll.alerta">
+                          <span class="cs-llega-t"><i class="pi" [class.pi-check]="!ll.alerta && (b.llegada?.estado === 'en_banco' || b.llegada?.estado === 'en_caja_general')" [class.pi-exclamation-circle]="ll.alerta" [class.pi-clock]="b.llegada?.estado === 'banco_sin_libro'" aria-hidden="true"></i>{{ ll.titulo }}</span>
+                          @for (r of b.llegada?.renglones ?? []; track $index) {
+                            <span class="cs-llega-r">{{ r.cuenta }} · {{ dmy(r.fecha) }} · {{ money(r.monto) }}@if (r.concepto) { · «{{ r.concepto }}» }</span>
+                            @if (ligado(r); as lg) { <span class="cs-llega-r cs-llega-cuando">{{ lg }}</span> }
+                          }
+                          @for (x of b.llegada?.caja_general ?? []; track x.entrada) {
+                            <span class="cs-llega-r">{{ x.entrada }} · {{ dmy(x.fecha) }} · {{ money(x.monto) }} → @if (x.corte) { corte {{ x.corte }} } @else { <span class="muted">sin corte de Caja General todavía</span> }</span>
+                          }
+                        </div>
+                      </div>
+                    </li>
+                  } @empty {
+                    <li class="cs-via-n"><span class="cs-via-q">Depósito</span><p class="cs-hint cs-via-c">Ningún cobro aplicado a este corte.</p></li>
+                  }
+                </ol>
+                @if (c.llegada; as l) {
+                  <div class="cs-row cs-tot"><span>Llegó, de lo aplicado al corte</span><span class="num">{{ money(l.llego) }} de {{ money(aplicadoDe(c)) }}</span></div>
+                }
+                <div class="cs-row cs-tot"><span>Saldo del corte</span><span class="num" [class.cs-bad]="c.saldo > 0.005">{{ money(c.saldo) }}</span></div>
+                <!-- [CSU.13] Cancelados en Kepler: se VEN, marcados, y no entran a la cuenta de arriba. -->
+                @if (c.cobros_cancelados.length) {
+                  <div class="cs-cancelados" role="group" aria-label="Cobros cancelados en Kepler, no suman">
+                    @for (x of c.cobros_cancelados; track x.doc_prefix + x.folio) {
+                      <div class="cs-row cs-cancelado"><span>{{ x.doc_prefix }}-{{ x.folio }}@if (x.fecha) { · {{ dmy(x.fecha) }} }@if (x.concepto) { <span class="muted"> · {{ x.concepto }}</span> }
+                        <p-tag value="Cancelado en Kepler — no suma" severity="secondary" styleClass="cs-tag" /></span><span class="num cs-tachado">{{ money(x.monto) }}</span></div>
+                    }
+                  </div>
+                }
+              </div>
+
               <div class="cs-step">
-                <h3><span class="cs-n">1</span> La venta del turno</h3>
+                <h3 id="cs-venta-t" tabindex="-1"><span class="cs-n">1</span> La venta del turno</h3>
                 @if (c.venta_turno; as vt) {
                   <div class="cs-row"><span>Tickets del turno ({{ vt.tickets }})</span><span class="num">{{ money(vt.total) }}</span></div>
                   @if (vt.devoluciones > 0.005) { <div class="cs-row"><span>Devoluciones pagadas en la caja</span><span class="num">−{{ money(vt.devoluciones) }}</span></div> }
@@ -744,7 +842,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
                   @if (c.venta_sin_forma_de_pago != null && c.arqueo) {
                     <div class="cs-row"><span>Lo que la caja registró cobrado <span class="muted">(lo que Kepler esperaba, neto de devoluciones)</span></span><span class="num">{{ money(c.arqueo.esperado_neto) }}</span></div>
                     <div class="cs-row cs-tot"><span>Venta sin forma de pago</span><span class="num">{{ money(c.venta_sin_forma_de_pago) }}</span></div>
-                    <p class="cs-hint">Tickets que la caja cerró sin registrar cómo se pagaron. Si su dinero llegó, se ve en el paso 3.</p>
+                    <p class="cs-hint">Tickets que la caja cerró sin registrar cómo se pagaron. Si su dinero llegó, se ve arriba, en «Del corte al banco».</p>
                   }
                 } @else if (ventaMedida()) {
                   <p class="cs-hint">No se pudo ligar la venta de este turno: el corte no trae caja-turno, Kepler no tiene sus tickets, o el mismo turno se repite en otro corte cercano.</p>
@@ -898,40 +996,6 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
                 }
               </div>
 
-              <div class="cs-step">
-                <h3><span class="cs-n">3</span> Cobros aplicados en Kepler y a dónde llegaron</h3>
-                @for (b of c.cobros; track b.doc_prefix + b.folio) {
-                  <div class="cs-row cs-row-cobro"><span>{{ b.doc_prefix }}-{{ b.folio }} · {{ b.forma_pago || 'sin forma' }}@if (b.fecha) { · {{ dmy(b.fecha) }} }@if (b.concepto) { <span class="muted"> · {{ b.concepto }}</span> }
-                    <span class="cs-dep" [class.muted]="b.medio_cobro !== 'banco'"><i class="pi {{ depositoIcon(b) }}" aria-hidden="true"></i>{{ depositoLabel(b) }}</span></span><span class="num">{{ money(b.monto) }}</span></div>
-                  <!-- [CSU.31] Dónde llegó este depósito: el renglón del banco o la entrada de Caja General son el testigo
-                       (la conciliación de Bancos, CSU.26), no la cuenta que dice Kepler. -->
-                  @let ll = llegadaCobro(b);
-                  <div class="cs-llega" [class.cs-llega-alerta]="ll.alerta">
-                    <span class="cs-llega-t"><i class="pi" [class.pi-check]="!ll.alerta && (b.llegada?.estado === 'en_banco' || b.llegada?.estado === 'en_caja_general')" [class.pi-exclamation-circle]="ll.alerta" [class.pi-clock]="b.llegada?.estado === 'banco_sin_libro'" aria-hidden="true"></i>{{ ll.titulo }}</span>
-                    @for (r of b.llegada?.renglones ?? []; track $index) {
-                      <span class="cs-llega-r">{{ r.cuenta }} · {{ dmy(r.fecha) }} · {{ money(r.monto) }}@if (r.concepto) { · «{{ r.concepto }}» }@if (abs(r.monto - b.monto) >= 0.01 && (b.llegada?.renglones?.length ?? 0) === 1) { <span class="muted"> · un abono que cubre este y otros depósitos</span> }</span>
-                    }
-                    @for (x of b.llegada?.caja_general ?? []; track x.entrada) {
-                      <span class="cs-llega-r">{{ x.entrada }} · {{ dmy(x.fecha) }} · {{ money(x.monto) }} → @if (x.corte) { corte {{ x.corte }} } @else { <span class="muted">sin corte de Caja General todavía</span> }</span>
-                    }
-                  </div>
-                } @empty {
-                  <p class="cs-hint">Ningún cobro aplicado a este corte.</p>
-                }
-                @if (c.llegada; as l) {
-                  <div class="cs-row cs-tot"><span>Llegó, de lo aplicado al corte</span><span class="num">{{ money(l.llego) }} de {{ money(aplicadoDe(c)) }}</span></div>
-                }
-                <div class="cs-row cs-tot"><span>Saldo del corte</span><span class="num" [class.cs-bad]="c.saldo > 0.005">{{ money(c.saldo) }}</span></div>
-                <!-- [CSU.13] Cancelados en Kepler: se VEN, marcados, y no entran a la cuenta de arriba. -->
-                @if (c.cobros_cancelados.length) {
-                  <div class="cs-cancelados" role="group" aria-label="Cobros cancelados en Kepler, no suman">
-                    @for (x of c.cobros_cancelados; track x.doc_prefix + x.folio) {
-                      <div class="cs-row cs-cancelado"><span>{{ x.doc_prefix }}-{{ x.folio }}@if (x.fecha) { · {{ dmy(x.fecha) }} }@if (x.concepto) { <span class="muted"> · {{ x.concepto }}</span> }
-                        <p-tag value="Cancelado en Kepler — no suma" severity="secondary" styleClass="cs-tag" /></span><span class="num cs-tachado">{{ money(x.monto) }}</span></div>
-                    }
-                  </div>
-                }
-              </div>
 
         </ng-template>
       }
@@ -1110,6 +1174,24 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
       .cs-cortes th, .cs-cortes td { padding-left:var(--sp-1); padding-right:var(--sp-1); }
     }
     .cs-nota-cr { display:block; }
+    /* ── [CSU.34] Del corte al banco: una vía vertical. La línea y el punto son la estructura (sin cajas: CSU.UI.10);
+       cada parada lleva su nombre a la izquierda, y en el celular encima. */
+    .cs-via { list-style:none; margin:0; padding:0; }
+    .cs-via-n { position:relative; display:grid; grid-template-columns:7rem minmax(0, 1fr); gap:.6rem; padding:0 0 .55rem 1.1rem; }
+    .cs-via-n::before { content:''; position:absolute; left:.22rem; top:1rem; bottom:0; border-left:2px solid var(--border-color); }
+    .cs-via-n:last-child::before { display:none; }
+    .cs-via-n::after { content:''; position:absolute; left:0; top:.5rem; width:.55rem; height:.55rem; border-radius:50%; background:var(--text-muted); }
+    .cs-via-alerta::after { background:var(--text-main); }
+    .cs-via-q { padding-top:.35rem; font-size:var(--fs-micro); letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); font-weight:600; }
+    .cs-via-b { display:flex; justify-content:space-between; align-items:center; gap:.6rem; width:100%; min-height:max(1.75rem, var(--tap-min)); padding:.15rem 0; border:0; border-radius:var(--r-sm); background:none; color:var(--text-main); font:inherit; font-size:var(--fs-sm); text-align:left; cursor:pointer; }
+    button.cs-via-b:hover { background:var(--hover-bg); }
+    .cs-via-fija { cursor:default; }
+    .cs-via-c { min-width:0; }
+    .cs-via-nota { margin:.1rem 0 .1rem 1rem; font-size:var(--fs-xs); line-height:1.45; color:var(--text-muted); }
+    @media (max-width: 30rem) {
+      .cs-via-n { grid-template-columns:minmax(0, 1fr); gap:.1rem; }
+      .cs-via-q { padding-top:0; }
+    }
   `],
 })
 export class FinanzasCortesSucursalesComponent implements OnInit {
@@ -1498,16 +1580,33 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
    * `[CSU.25]` Desde el aviso «Cajero» de la lista: abre el corte y lleva la vista y el foco a sus conteos,
    * para que el teclado y el lector de pantalla sigan desde ahí. Sin animación (respeta movimiento reducido).
    */
-  verConteos(c: CorteRow): void {
+  verConteos(c: CorteRow): void { this.irAlPaso(c, '#cs-conteos-t'); }
+
+  /** `[CSU.34]` Abre el corte y lleva la vista (y el foco) a una parte de su detalle: el trazo baja a su desglose. */
+  irAlPaso(c: CorteRow, selector: string): void {
     this.selCorte.set(c);
     afterNextRender({
       read: () => {
-        const t = this.host.nativeElement.querySelector<HTMLElement>('#cs-conteos-t');
+        const t = this.host.nativeElement.querySelector<HTMLElement>(selector);
         if (!t) return;
         t.scrollIntoView?.({ block: 'center' });
         t.focus({ preventScroll: true });
       },
     }, { injector: this.injector });
+  }
+
+  /**
+   * `[CSU.34]` Abre otro corte del periodo (el resto de un depósito repartido): elige su sucursal si había otra, despliega
+   * su día y lo selecciona. La misma apertura que la liga `?corte=` (CSU.32).
+   */
+  abrirCorte(clave: string): void {
+    const d = this.data();
+    const k = d?.cortes.find((x) => x.clave === clave);
+    if (!d || !k) return;
+    const suc = this.selSuc();
+    if (suc && suc.sucursal !== k.sucursal) this.selSuc.set(d.sucursales.find((x) => x.sucursal === k.sucursal) ?? null);
+    this.abiertosManual.update((e) => ({ ...e, [`${k.fecha}|${k.sucursal}`]: true }));
+    this.selCorte.set(k);
   }
   /** `[CSU.24]` El efectivo del corte abierto, parte por parte, y en palabras dónde se separan. */
   readonly partesEfectivo = computed(() => { const a = this.selCorte()?.arqueo; return a ? partesDelEfectivo(a) : []; });
@@ -1545,11 +1644,14 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
     return celdaArqueo(a.fisico_diferencia, 'Sin desglose', this.umbral());
   }
   /** `[CSU.17]` El cajero: su diferencia, o por qué no hay — no contó, no capturó el cierre, o sus conteos apuntan a otro turno. */
-  celdaCajero(a: CorteArqueo): { label: string; sev: Sev } {
-    const d = a.declaracion_cajero;
-    if (d) return celdaArqueo(d.diferencia, 'Sin cierre', this.umbral());
-    return celdaArqueo(null, a.conteos_cajero_sin_ligar ? `Sin ligar (${a.conteos_cajero_sin_ligar})` : 'No contó');
+  celdaCajero(a: CorteArqueo): { label: string; sev: Sev } { return celdaDelCajero(a, this.umbral()); }
+  /** `[CSU.34]` El paso «Conteo» del trazo: quién contó, qué, y el MISMO veredicto que la columna «Cajero». */
+  conteoTrazo(c: CorteRow): ConteoDelTrazo { return conteoDelTrazo(c, this.umbral()); }
+  /** `[CSU.34]` Las notas de un depósito del corte, con los otros cortes (ya cargados) a los que fue el resto. */
+  notasDeposito(c: CorteRow, b: CorteCobro): NotaDeposito[] {
+    return notasDelDeposito(b, otrosCortesDelDeposito(this.data()?.cortes ?? [], c, b));
   }
+  ligado(r: { ligado_en: string | null }): string | null { return ligadoPorBancos(r); }
 
   /**
    * `[CSU.17]` La fecha del último cobro aplicado en Kepler entre los cortes del periodo: un «Sin cobro»

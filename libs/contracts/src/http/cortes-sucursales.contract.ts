@@ -98,6 +98,11 @@ export interface CobroRenglonBanco {
   pareo: string;
   /** Pase que el motor de categoría no usa para decidir (`PASES_DEBILES`): la pantalla dice «probable». */
   debil: boolean;
+  /**
+   * `[CSU.34]` Cuándo la conciliación de Bancos casó el depósito con este renglón (`bank_recon_matches.created_at`,
+   * hora de México, `YYYY-MM-DDTHH:MM`): el momento en que el corte «se une» con el banco. `null` = no se sabe.
+   */
+  ligado_en: string | null;
 }
 
 export interface CobroAsientoCajaGeneral {
@@ -120,6 +125,13 @@ export interface CobroLlegada {
   /** La cuenta de Bancos que concilia esa cuenta de Kepler (la de más pareos), y hasta qué día llega su libro. */
   cuenta_bancos: string | null;
   libro_hasta: string | null;
+  /**
+   * `[CSU.34]` El total del depósito en Kepler (`kdm1.c16`). Kepler reparte un depósito entre varios cortes: lo
+   * aplicado a ESTE corte es `CorteCobro.monto`, y el renglón del banco se compara contra este total (CSU.UI.15: 476
+   * de 588 notas de noviembre comparaban contra lo aplicado y decían «cubre otros depósitos» sin que fuera cierto).
+   * `null` = no se midió (el depósito no está en `kdm1`).
+   */
+  total_deposito: number | null;
 }
 
 /**

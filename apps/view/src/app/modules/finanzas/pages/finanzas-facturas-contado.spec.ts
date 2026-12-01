@@ -28,11 +28,11 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
 const HOY = '2026-11-29';
 
 const lleg = (p: Partial<CobroLlegada>): CobroLlegada => ({
-  estado: 'en_banco', cuenta: '1111', renglones: [], caja_general: [], cuenta_bancos: 'CUENTA A', libro_hasta: '2026-11-25', ...p,
+  estado: 'en_banco', cuenta: '1111', renglones: [], caja_general: [], cuenta_bancos: 'CUENTA A', libro_hasta: '2026-11-25', total_deposito: null, ...p,
 });
 const cobro = (folio: string, monto: number, cuenta: string): CorteCobro => ({
   doc_prefix: 'UA0501', folio, fecha: '2026-11-03', monto, forma_pago: 'deposito', concepto: 'DEPOSITO', medio_cobro: 'banco',
-  cuenta_tesoreria: `BANCO ${cuenta}`, llegada: lleg({ cuenta_bancos: cuenta, renglones: [{ cuenta, fecha: '2026-11-03', monto, concepto: 'VENTA', pareo: 'motor-tes', debil: false }] }),
+  cuenta_tesoreria: `BANCO ${cuenta}`, llegada: lleg({ cuenta_bancos: cuenta, renglones: [{ cuenta, fecha: '2026-11-03', monto, concepto: 'VENTA', pareo: 'motor-tes', debil: false, ligado_en: null }] }),
 });
 const llegada = (p: Partial<CorteLlegada>): CorteLlegada => ({
   estado: 'llego', llego: 0, por_saber: 0, sin_conciliar: 0, puente: 0, sin_deposito: 0, edad_dias: null, ...p,
@@ -222,6 +222,19 @@ describe('[CSU.32] la pantalla', () => {
     expect((el.ownerDocument.body.textContent ?? '').replace(/\s+/g, ' ')).toContain('repartido en 2 cuentas');
     expect([...el.ownerDocument.querySelectorAll('.fc-step h3')].map((h) => (h.textContent ?? '').replace(/\s+/g, ' ').trim()))
       .toEqual(['1 La factura', '2 El ticket de donde salió', '3 El corte de su turno', '4 Los depósitos del corte y dónde está cada uno']);
+  });
+
+  it('[CSU.34] el rastro usa la misma nota que Cortes (CSU.UI.15): el depósito repartido dice a qué corte fue el resto, y cuándo lo ligó Bancos', () => {
+    const b = K1.cobros[0];
+    const K1R: FacturaCorte = { ...K1, cobros: [{ ...b, llegada: { ...b.llegada!, total_deposito: 1300, renglones: [{ ...b.llegada!.renglones[0], monto: 1300, ligado_en: '2026-11-04T10:05' }] } }] };
+    const K7 = corte('0000007', { cobros: [{ ...b, monto: 300 }] });
+    const { el } = montar({ factura: '12-0000376' }, RESPUESTA({ cortes: { ...CORTES, [K1R.clave]: K1R, [K7.clave]: K7 } }));
+    const notas = [...el.ownerDocument.querySelectorAll('.fc-via-nota')].map((x) => (x.textContent ?? '').replace(/\s+/g, ' ').trim());
+    expect(notas).toEqual(['El depósito es de $1,300.00; $300.00 se aplicaron al corte 0000007']);
+    expect((el.ownerDocument.body.textContent ?? '').replace(/\s+/g, ' ')).toContain('Bancos lo ligó el 04/11/26 a las 10:05');
+    expect((el.ownerDocument.body.textContent ?? '')).not.toContain('cubre este y otros');
+    const liga = el.ownerDocument.querySelector<HTMLAnchorElement>('.fc-via-nota a');
+    expect(liga?.getAttribute('href')).toContain('corte=08-UD2301-0000007');
   });
 
   it('⛔ [negativa] una factura que no está en el periodo no abre otra: lo dice', () => {

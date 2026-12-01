@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Changed — Cortes y arqueos › Cortes / Sucursales: el detalle del corte, en un trazo «Del corte al banco» (CSU.34 · 2026-11-30 · en código, sin soltar)
+- Arriba del detalle, una vía en el orden del dinero: el corte, lo que contó el cajero (con el mismo veredicto que la columna «Cajero») y cada depósito con dónde llegó. «Corte» baja a la venta del turno y «Conteo» a lo que contó el cajero. Reemplaza al paso 3, que decía lo mismo debajo de todo.
+- Cada renglón del banco dice cuándo lo ligó Bancos: es el momento en que el corte «se une» con el depósito.
+- Fixed: la nota «un abono que cubre este y otros depósitos» comparaba el banco contra lo aplicado a ESE corte; en noviembre salía 588 veces y era cierta en 14. Ahora se compara contra el total del depósito. Si Kepler lo repartió, dice a qué otro corte fue el resto y lo abre con un clic; si la diferencia son centavos, lo dice. La frase queda sólo donde es cierta. Lo mismo en el rastro de «Facturas de contado».
+- Fixed: «Mostrar» decía «Días con conteos fuera de corte · 414» y el número contaba cortes; ahora dice «En días con conteos fuera de corte».
+- Internal: el contrato suma `CobroLlegada.total_deposito` y `CobroRenglonBanco.ligado_en` (`null` = no se midió); `SQL_LLEGADA` los lee de `kdm1.c16` y `bank_recon_matches.created_at`. Sin migración ni permisos.
+
 ### Changed — Almacén › Autoabasto: el pedido a mano se captura como una cotización (AB.PM.8 · 2026-11-30 · en código, sin soltar)
 - Tres pasos, como «Nueva cotización»: a quién se lo pides, el artículo y la parrilla de lo que llevas. Las sugerencias flotan sobre la parrilla en vez de empujarla.
 - Al elegir un artículo se abre su franja: la presentación de la más chica a la más grande, la cantidad, cuántos días te va a durar y si pides más de lo que hay en la sucursal que surte. «Agregar» lo manda a la parrilla, donde queda arriba y marcado, y debajo del buscador se dice lo que entró.

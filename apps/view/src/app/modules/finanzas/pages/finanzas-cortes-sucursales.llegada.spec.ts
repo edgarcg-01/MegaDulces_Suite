@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import type { CobroLlegada, CorteArqueo, CorteCobro, CorteLlegada, CorteRow, CortesSucursalesResponse, FacturasContadoResponse } from '@megadulces/contracts';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import {
-  FinanzasCortesSucursalesComponent, FILTROS_CORTES, camposBuscablesDeCorte, celdaLlegada, cuentasPorSaber, cumpleFiltro, etiquetaCuadre,
+  FinanzasCortesSucursalesComponent, FILTROS_CORTES, camposBuscablesDeCorte, celdaLlegada, cuentasPorSaber, cumpleFiltro, etiquetaCuadre, etiquetaFiltro,
   fraseDelCorte, fraseDelPeriodo, llegadaDelCobro, resumenDelFiltro, ultimoCobroHasta,
 } from './finanzas-cortes-sucursales.component';
 
@@ -25,7 +25,7 @@ const PLAZO = 3;
 const SIN_FUERA: ReadonlySet<string> = new Set();
 
 const lleg = (p: Partial<CobroLlegada>): CobroLlegada => ({
-  estado: 'en_banco', cuenta: '1604', renglones: [], caja_general: [], cuenta_bancos: 'STDR 9999', libro_hasta: '2026-11-25', ...p,
+  estado: 'en_banco', cuenta: '1604', renglones: [], caja_general: [], cuenta_bancos: 'STDR 9999', libro_hasta: '2026-11-25', total_deposito: null, ...p,
 });
 const cobro = (folio: string, monto: number, fecha: string, llegada: CobroLlegada | null): CorteCobro => ({
   doc_prefix: 'UA0501', folio, fecha, monto, forma_pago: 'deposito', concepto: 'DEPOSITO EFECTIVO', medio_cobro: 'banco',
@@ -50,8 +50,8 @@ function corte(p: Partial<CorteRow>): CorteRow {
 const LLEGO = corte({
   folio: '0000001', monto: 3000, cobrado: 3000,
   cobros: [
-    cobro('0000101', 1000, '2026-11-03', lleg({ renglones: [{ cuenta: 'STDR 9999', fecha: '2026-11-03', monto: 1000, concepto: 'VENTA', pareo: 'motor-tes', debil: false }] })),
-    cobro('0000102', 2000, '2026-11-09', lleg({ renglones: [{ cuenta: 'STDR 9999', fecha: '2026-11-09', monto: 5000, concepto: 'DEPOSITO', pareo: 'motor-tes-group', debil: true }] })),
+    cobro('0000101', 1000, '2026-11-03', lleg({ renglones: [{ cuenta: 'STDR 9999', fecha: '2026-11-03', monto: 1000, concepto: 'VENTA', pareo: 'motor-tes', debil: false, ligado_en: null }], total_deposito: 1000 })),
+    cobro('0000102', 2000, '2026-11-09', lleg({ renglones: [{ cuenta: 'STDR 9999', fecha: '2026-11-09', monto: 5000, concepto: 'DEPOSITO', pareo: 'motor-tes-group', debil: true, ligado_en: null }], total_deposito: 2000 })),
   ],
   llegada: llegadaCorte({ estado: 'llego', llego: 3000 }),
   venta_turno: { tickets: 20, total: 3000, devoluciones: 0, neto: 3000, igual_al_corte: true },
@@ -291,9 +291,10 @@ describe('[CSU.31] la pantalla', () => {
     expect(texto()).not.toContain('Todavía no se mide');
     expect(texto()).toContain('El dinero del corte llegó: $3,000.00 en 2 depósitos');
     expect([...el.querySelectorAll('.cs-step h3')].map((h) => (h.textContent ?? '').replace(/\s+/g, ' ').trim()))
-      .toEqual(['1 La venta del turno', '2 Corte contra el arqueo del turno', '3 Cobros aplicados en Kepler y a dónde llegaron']);
+      .toEqual(['Del corte al banco', '1 La venta del turno', '2 Corte contra el arqueo del turno']);
     expect(texto()).toContain('STDR 9999 · 09/11/26 · $5,000.00');
-    expect(texto()).toContain('un abono que cubre este y otros depósitos');
+    // [CSU.34] El caso VERDADERO de la frase: la conciliación casó el abono de $5,000 por grupo (cubre otros depósitos).
+    expect(texto()).toContain('Un abono del banco que cubre este y otros depósitos');
     const req = http.expectOne((r) => r.url.includes('/finance/cortes-sucursales/facturas?'));
     expect(req.request.url).toContain('corte=08-UD2301-0000001');
     expect(req.request.url).toContain('from=2026-11-02&to=2026-11-02');
@@ -334,6 +335,11 @@ describe('[CSU.31] la pantalla', () => {
     const ops = c.opcionesFiltro();
     expect(ops.filter((o) => o.disabled).map((o) => o.value)).toEqual(['venta_sin_forma_de_pago', 'con_llegada', 'por_saber', 'sin_conciliar']);
     expect(ops.find((o) => o.value === 'con_llegada')!.label).toContain('no se pudo medir');
+  });
+
+  it('[CSU.UI.14] el número de cada opción de «Mostrar» cuenta cortes: ninguna etiqueta nombra otra unidad (en prod, «Días con conteos fuera de corte · 414» se leía como 414 días)', () => {
+    for (const f of FILTROS_CORTES) expect(etiquetaFiltro(f, 3)).not.toMatch(/^(d[ií]as|conteos|dep[oó]sitos|facturas)\b/i);
+    expect(etiquetaFiltro('fuera_de_corte', 3)).toBe('En días con conteos fuera de corte');
   });
 
   it('revisión: un corte sin caja-turno NO pide sus facturas ni dice «ningún ticket se facturó»', () => {

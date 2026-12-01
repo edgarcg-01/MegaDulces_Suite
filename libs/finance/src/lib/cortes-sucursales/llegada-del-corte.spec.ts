@@ -133,7 +133,7 @@ describe('[CSU.29] colgar la llegada y la venta de la respuesta', () => {
     arqueo: null, sin_cuadrar: true, llegada: null, venta_turno: null, venta_sin_forma_de_pago: null, ...x,
   }) as CorteRow;
   const resp = (cortes: CorteRow[]): CortesSucursalesResponse => ({ cortes, llegada: null, venta_sin_forma_de_pago: null }) as unknown as CortesSucursalesResponse;
-  const banco: CobroLlegada = { estado: 'en_banco', cuenta: '1604', renglones: [], caja_general: [], cuenta_bancos: 'STDR 1604', libro_hasta: '2026-11-10' };
+  const banco: CobroLlegada = { estado: 'en_banco', cuenta: '1604', renglones: [], caja_general: [], cuenta_bancos: 'STDR 1604', libro_hasta: '2026-11-10', total_deposito: null };
   const mapa = (pares: Array<[string, CobroLlegada]>) => new Map(pares.map(([f, l]) => [`08|UA0501|${f}`, l]));
 
   it('0000161: cada depósito trae su llegada, el corte llegó, y su venta sin forma de pago queda dicha', () => {
