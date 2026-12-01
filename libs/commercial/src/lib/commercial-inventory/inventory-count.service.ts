@@ -266,6 +266,14 @@ export interface SubmitCountDto {
    */
   unit?: string;
   /**
+   * `[ICR.M44]` **Cuántas piezas trae cada `unit`, DECLARADO por quien tiene la caja en la
+   * mano.** Permite contar en una unidad que el catálogo no declara (el 70.5 % de los
+   * productos declara una sola) sin inventar el factor: medido, el del ERP coincide con el del
+   * catálogo en 4.1 % de los casos, así que aplicar uno supuesto multiplica el error.
+   * Se guarda con la captura, así que el número queda auditable.
+   */
+  unit_factor?: number;
+  /**
    * ⭐ `[ICR.M3]` **El rack DONDE SE ESTÁ PARADO**, no donde el catálogo dice que va el
    * producto. Es la tercera pata de la identidad de la captura `(renglón, rack, persona,
    * vuelta)`: el mismo producto en dos racks **suma** en vez de perderse (F35).
@@ -1373,17 +1381,60 @@ export class InventoryCountService {
       }
       let unidadUsada: string | null = nativa?.unit ?? null;
       let factorUsado = 1;
+      /**
+       * ⭐⭐ `[ICR.M44]` **Contar en cajas DECLARANDO cuántas piezas trae la caja.**
+       * Edgar, 2026-12-01: *«que sí se pueda contar en cajas declarando las piezas»*.
+       *
+       * El problema que resuelve: **1,420 de 2,016 productos de Yurécuaro (70.5 %) declaran UNA
+       * sola unidad**, así que quien tiene enfrente una tarima de cajas tenía que abrirlas y
+       * contar pieza por pieza, o multiplicar de cabeza y teclear el total — que es donde nace
+       * el error de un cero de más.
+       *
+       * ⛔ Por qué NO se resolvió ofreciendo «cajas» con el factor del catálogo: medido, el
+       * factor del ERP coincide con el del catálogo en **21 de 511 casos (4.1 %)**. Un factor
+       * inventado multiplica el error por sí mismo y nadie lo ve: 10 cajas × 12 supuestas = 120
+       * piezas que no existen, con cara de dato.
+       *
+       * La salida es que lo declare quien tiene la caja en la mano. Y entonces **el factor
+       * declarado se GUARDA** (`unit_factor` + `unit_source = 'declarado_por_contador'`): el
+       * número queda auditable y se puede ver con qué se calculó, en vez de aparecer ya
+       * multiplicado y sin rastro. Es la regla de la procedencia (ADR-056) aplicada a una
+       * multiplicación.
+       */
+      const factorDeclarado = Number(dto.unit_factor);
+      const traeFactorDeclarado = Number.isFinite(factorDeclarado) && factorDeclarado > 0;
+      let unidadDeclarada = false;
       if (pedida) {
         const elegida = opciones.find((o) => o.unit.toUpperCase() === pedida);
-        if (!elegida)
+        if (elegida) {
+          unidadUsada = elegida.unit;
+          // ⭐ Aun con la unidad en el catálogo, un factor declarado MANDA: la caja que está en
+          // el anaquel es la que importa, no la que el catálogo recuerda. Queda marcada.
+          if (traeFactorDeclarado && factorDeclarado !== elegida.factor) {
+            factorUsado = factorDeclarado;
+            unidadDeclarada = true;
+          } else {
+            factorUsado = elegida.factor;
+          }
+        } else if (traeFactorDeclarado) {
+          unidadUsada = pedida;
+          factorUsado = factorDeclarado;
+          unidadDeclarada = true;
+        } else {
           throw new BadRequestException(
             opciones.length
-              ? `Este producto no se cuenta en '${pedida}'. Sus unidades son: ${opciones.map((o) => o.unit).join(', ')}.`
-              : `Este producto no tiene unidades declaradas, así que no se puede contar en '${pedida}'.`,
+              ? `Este producto no se cuenta en '${pedida}'. Sus unidades son: ${opciones.map((o) => o.unit).join(', ')}. `
+                + 'Si de verdad lo estás contando así, declara cuántas piezas trae cada una.'
+              : `Este producto no tiene unidades declaradas. Declara cuántas piezas trae cada '${pedida}' para poder contarlo así.`,
           );
-        unidadUsada = elegida.unit;
-        factorUsado = elegida.factor;
+        }
       }
+      // ⛔ Un factor declarado absurdo multiplica el error, así que tiene su tope — el mismo
+      // razonamiento que `[ICR.M14]` para la cantidad.
+      if (unidadDeclarada && factorUsado > 10_000)
+        throw new BadRequestException(
+          `Declaraste ${factorUsado} piezas por ${unidadUsada}. Revisa el número: el tope es 10,000.`,
+        );
       const cantidad = +(dto.quantity * factorUsado).toFixed(3);
       const livePass = Number(count.current_pass) || 1;
       const cp = dto.capture_pass === 1 || dto.capture_pass === 2 ? dto.capture_pass : null;
@@ -1505,6 +1556,10 @@ export class InventoryCountService {
           quantity_native: cantidad,
           unit: unidadUsada,
           unit_factor: factorUsado,
+          // `[ICR.M44]` De dónde salió ESE factor. Sin esto, una caja declarada por la persona
+          // y una del catálogo se ven igual en la bitácora, y la diferencia es justo la que
+          // alguien va a querer auditar si el número no cuadra.
+          unit_source: unidadDeclarada ? 'declarado_por_contador' : null,
           aisle_id: aisleDeLaCaptura,
         })
         .onConflict(['tenant_id', 'count_id', 'scan_uuid'])
@@ -1615,6 +1670,8 @@ export class InventoryCountService {
         /** `[IC.F24]` Lo que se guardó, y en qué unidad: el testigo de la conversión. */
         unit: unidadUsada,
         unit_factor: factorUsado,
+        /** `[ICR.M44]` `true` = el factor lo declaró quien contó, no el catálogo. */
+        unit_factor_declarado: unidadDeclarada,
         quantity_native: cantidad,
         units_available: opciones,
         /**
