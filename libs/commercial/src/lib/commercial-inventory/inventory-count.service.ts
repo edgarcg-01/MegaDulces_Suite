@@ -7,7 +7,16 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { TenantKnexService, TenantContextService, applySmartSearch } from '@megadulces/platform-core';
+import type { Knex } from 'knex';
+import {
+  TenantKnexService,
+  TenantContextService,
+  applySmartSearch,
+  smartSearchRank,
+} from '@megadulces/platform-core';
+// `[ICR.M48]` El vocabulario del buscador de la suite: lo que la gente DICE contra como
+// Kepler lo ESCRIBE (paleta=PAL, chocolate=CHOC). No se duplica aca (regla 16 / ADR-056).
+import { PALABRAS_RELLENO, SINONIMOS_CATALOGO } from '../commercial-quotes/catalog-search-terms';
 import { InventoryMonitorGateway } from './inventory-monitor.gateway';
 
 /**
@@ -303,6 +312,35 @@ export interface CapturaDeConteo {
 }
 
 /** `[IC.F24]` Una unidad en que se puede contar un producto, con su factor contra la nativa. */
+/**
+ * `[ICR.M49]` **La identificación de un producto para quien cuenta.** CIEGA por contrato: no
+ * trae existencia, ni teórico, ni varianza — sólo qué es lo que se tiene en la mano.
+ *
+ * Las dos ramas de `resolveProduct` (el catálogo del almacén y el comercial) devuelven la
+ * MISMA forma a propósito: si difirieran, la pantalla tendría que adivinar de cuál vino, y
+ * ése es el defecto que puso un código de categoría en el lugar de la marca (`[IC.F13]`).
+ */
+export interface ProductoIdentificado {
+  product_id: string | null;
+  sku: string | null;
+  product_name: string | null;
+  /** El código con el que se encontró. Puede faltar: hay productos sin etiqueta. */
+  barcode?: string | null;
+  brand_name: string | null;
+  /** ⛔ El NOMBRE de la categoría, nunca su código (`[IC.F13]`). */
+  category_name: string | null;
+  unit_default: string | null;
+  units_available: UnidadDeConteo[];
+  location: string | null;
+  unit_sale: string | null;
+  /** De qué catálogo salió: `inventory` (almacén) o `catalog` (comercial). */
+  source: string;
+  /** `[ICR.M11]` Lo que dice el código escaneado. Informativo: el factor falta casi siempre. */
+  scanned_unit?: string | null;
+  scanned_unit_factor?: number | null;
+  scanned_code_is_native?: boolean | null;
+}
+
 export interface UnidadDeConteo {
   unit: string;
   /** Unidades NATIVAS por cada una de ésta. La nativa vale 1. */
@@ -428,16 +466,26 @@ export class InventoryCountService {
    * contesta reenvía con `product_id`.
    */
   private codigoAmbiguo(code: string, filas: FilaDeProducto[]): never {
+    // ⭐ `[ICR.M48]` Un tope de candidatos, porque buscar por descripción puede traer muchos:
+    //    medido en el folio vivo, «pal» casa con 26 productos y «salsa» con 18. Veintiséis
+    //    botones en un teléfono no son una pregunta, son un muro: se muestran los mejores y se
+    //    dice cuántos hay, que es lo que le enseña a la persona a escribir una palabra más.
+    const TOPE = 12;
+    const mostrados = filas.slice(0, TOPE);
+    const sobran = filas.length - mostrados.length;
     throw new ConflictException({
       statusCode: 409,
       error: 'Conflict',
       /** Llave estable para que la pantalla lo distinga de los demás 409. */
       code: 'CODIGO_AMBIGUO',
-      message:
-        `El código '${code}' coincide con ${filas.length} productos distintos. `
-        + 'Elegí cuál contaste y reenvía con product_id.',
+      message: sobran > 0
+        ? `'${code}' coincide con ${filas.length} productos. Estos son los ${TOPE} más parecidos; `
+          + 'si no está, escribe una palabra más (la marca o el tamaño).'
+        : `El código '${code}' coincide con ${filas.length} productos distintos. `
+          + 'Elegí cuál contaste y reenvía con product_id.',
       barcode: code,
-      candidates: filas.map((p) => ({
+      total_candidatos: filas.length,
+      candidates: mostrados.map((p) => ({
         product_id: p.id,
         sku: p.sku,
         product_name: p.nombre,
@@ -567,35 +615,70 @@ export class InventoryCountService {
     }
 
     /*
-      ⭐⭐ `[ICR.M34]` **El último recurso: buscar POR NOMBRE, dentro del folio.**
+      ⭐⭐ `[ICR.M48]` **Buscar por DESCRIPCIÓN con el buscador bueno, el que ya tiene la suite.**
 
-      Edgar, 2026-12-01: *«cuando el código de barras está mal no permite buscar un producto
-      por nombre o SKU»*. El SKU sí funcionaba (coincidencia exacta, primer nivel); **el nombre
-      no, en absoluto**. Y ése es el caso real del almacén: la etiqueta rota, despegada o
-      borrada. Sin esto, ese producto **no se puede contar** — la persona lo deja sin contar y
-      aparece como faltante fantasma, que en la reconciliación se lee como robo.
+      Edgar, 2026-12-01: *«el buscador sigue siendo muy malo, debemos investigar cómo funciona un
+      buen buscador en nuestro proyecto; el problema principal es cuando buscas descripción»*.
 
-      Tres cosas lo hacen seguro:
-        · va **al final**, cuando ningún código casó: nunca le gana a un escaneo bueno;
-        · se limita a **los productos DEL FOLIO**, así que no abre el catálogo entero ni revela
-          nada que el conteo ciego proteja (son cantidades lo que se oculta, no nombres);
-        · pide **3 caracteres y al menos una letra**: un código numérico no cae acá por error,
-          y «a» no devuelve el almacén entero.
+      `[ICR.M34]` abrió la puerta del nombre, pero con el patrón que esta suite ya había retirado
+      de todos lados: UN `LIKE '%la frase entera%'`. Eso sólo encuentra lo que se teclea **pegado
+      y en el mismo orden que Kepler lo escribió**, y nadie teclea así.
 
-      Si casan varios —lo normal al teclear «mazapan»— no se elige al azar: se levanta el
-      mismo `CODIGO_AMBIGUO` que ya existe desde `[ICR.M10]`, y la pantalla le muestra los
-      candidatos para que la persona diga cuál contó.
+      *Medido en el folio vivo (prod, 2026-12-01, 235 productos): **231 tienen nombre de dos o más
+      palabras**, y si la persona teclea la primera y la última palabra DEL PROPIO NOMBRE
+      —«escobon mara» para «PAL ESCOBON BLUE MARA /40»— el buscador de ayer falla en **216 de 231
+      (93.5 %)**. Exigiendo cada palabra por separado: **232 de 232**.*
+
+      ⭐ **No se inventa un buscador: se usa el de la casa** (regla 16 / ADR-056, fase BU). El
+      mismo `applySmartSearch` + `smartSearchRank` + el mismo vocabulario `SINONIMOS_CATALOGO`
+      que usa el cotizador, que traduce lo que la gente DICE a cómo Kepler lo ESCRIBE. Ese
+      vocabulario se midió para la sucursal 01; **vuelto a medir hoy contra el catálogo de
+      Yurécuaro sostiene**: PAL 174 · CHOC 125 · VIT 101 · GALL 88 · EXH 87 · BLS 55.
+
+      Dos escalones, y el orden importa igual que en el resto de la escalera:
+        · `folio-por-nombre` — **estricto**: cada palabra tiene que aparecer (sin acentos, en
+          cualquier orden), con sinónimos y singular/diminutivo. Lo que se escribió bien gana;
+        · `folio-por-nombre-aprox` — sólo si el estricto no trajo NADA: agrega tolerancia a
+          errores de dedo por trigramas («escobn» → «escobon»). Nunca le quita resultados al
+          estricto, porque corre después.
+
+      Lo que no cambia de `[ICR.M34]`, porque es lo que lo vuelve seguro: va **al final** (ningún
+      escaneo bueno pierde contra el nombre), se limita a **los productos DEL FOLIO**, pide 3
+      caracteres y al menos una letra, y si casan varios **no elige**: levanta `CODIGO_AMBIGUO`
+      con los candidatos ya ordenados por qué tan bien coinciden.
     */
     const texto = c.trim();
-    if (texto.length >= 3 && /\p{L}/u.test(texto)) {
-      const patron = `%${texto.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
-      niveles.push([
-        'folio-por-nombre',
-        () =>
-          enElFolio((qb) =>
-            qb.whereRaw(`unaccent(lower(p.nombre)) LIKE unaccent(lower(?))`, [patron]),
-          ),
-      ]);
+    if (countId && texto.length >= 3 && /\p{L}/u.test(texto)) {
+      const COLS = ['p.nombre', 'p.sku'];
+      const orden = smartSearchRank(texto, { columns: COLS, ignore: PALABRAS_RELLENO });
+      // ⚠️ `trx` viene tipado estructuralmente (`TrxConsultable`, `[ICR.M10]`) con lo MÍNIMO
+      //    que usan los niveles por código. `applySmartSearch` pide el builder de Knex entero,
+      //    así que acá —y sólo acá— se recupera el tipo real: el objeto en ejecución ES la
+      //    transacción que entrega `tk.run`, la misma que reciben los demás niveles.
+      const knexTrx = trx as unknown as Knex.Transaction;
+      const porNombre = (aproximado: boolean) => async (): Promise<FilaDeProducto[]> => {
+        const qb = knexTrx('commercial.inventory_count_items as i')
+          .join('public.products as p', 'p.id', 'i.product_id')
+          .where('i.count_id', countId)
+          .distinct('p.id', 'p.sku', 'p.nombre', 'p.barcode');
+        applySmartSearch(qb, texto, {
+          columns: COLS,
+          // ⛔ `fuzzy` ES el escalón: en el estricto apaga el OR de trigramas, que es lo que
+          // metería ruido cuando la palabra SÍ está escrita bien.
+          fuzzy: aproximado,
+          stem: true,
+          synonyms: SINONIMOS_CATALOGO,
+          ignore: PALABRAS_RELLENO,
+        });
+        if (orden) {
+          // ⚠️ Con `DISTINCT` el orden tiene que estar en el SELECT: va como alias `coincidencia`
+          // y se ordena por el alias. Es función del nombre y el SKU, así que no cambia el dedup.
+          qb.select(knexTrx.raw(orden.sql + ' AS coincidencia', orden.bindings)).orderBy('coincidencia');
+        }
+        return (await qb) as unknown as FilaDeProducto[];
+      };
+      niveles.push(['folio-por-nombre', porNombre(false)]);
+      niveles.push(['folio-por-nombre-aprox', porNombre(true)]);
     }
 
     for (const [fuente, consulta] of niveles) {
@@ -2183,8 +2266,19 @@ export class InventoryCountService {
    * Resuelve un código de barras (o product_id) a la identificación del producto
    * — nombre/sku/marca/ubicación — para que el contador confirme QUÉ escaneó.
    * CIEGO: no devuelve existencia ni teórico. (CONTAR)
+   *
+   * ⛔⛔ `[ICR.M49]` **`countId` NO es opcional por comodidad: sin él esta pantalla buscaba
+   * con otra escalera que la de contar.** Medido el 2026-12-01: este endpoint pasaba `null`,
+   * así que el nivel por NOMBRE de `[ICR.M48]` —que sólo existe dentro del folio— nunca
+   * corría acá. La persona tecleaba la descripción, la pantalla contestaba «código no
+   * reconocido»… y la misma descripción SÍ resolvía al capturar. Identificar y contar tienen
+   * que usar la misma regla, o la pantalla miente sobre lo que el sistema sabe.
    */
-  async resolveProduct(barcode?: string, productId?: string) {
+  async resolveProduct(
+    barcode?: string,
+    productId?: string,
+    countId?: string,
+  ): Promise<ProductoIdentificado> {
     const code = barcode?.trim();
     if (!code && !(productId && UUID.test(productId)))
       throw new BadRequestException('Se requiere barcode o product_id');
@@ -2237,10 +2331,11 @@ export class InventoryCountService {
       if (productId && UUID.test(productId)) {
         prod = await trx('public.products').where({ id: productId }).first();
       } else if (code) {
-        // `[ICR.M10]` Mismo resolvedor que `submitCount` (sin folio: este endpoint no sabe de
-        // cuál viene). Si identificar y contar usaran reglas distintas, la pantalla diría
-        // «no encontrado» para algo que después sí se cuenta — o peor, al revés.
-        const hallado = await this.resolverProductoPorCodigo(trx, null, code, true);
+        // `[ICR.M10]` Mismo resolvedor que `submitCount`, y desde `[ICR.M49]` con el MISMO
+        // folio: si identificar y contar usan reglas distintas, la pantalla dice «no
+        // encontrado» para algo que después sí se cuenta — o peor, al revés.
+        const folio = countId && UUID.test(countId) ? countId : null;
+        const hallado = await this.resolverProductoPorCodigo(trx, folio, code, true);
         codigoResuelto = hallado;
         if (hallado) prod = await trx('public.products').where({ id: hallado.product_id }).first();
       }

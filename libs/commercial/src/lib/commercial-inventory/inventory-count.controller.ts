@@ -11,6 +11,8 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { InventoryCountService } from './inventory-count.service';
+// `[ICR.M49]` El contrato de la identificacion (ADR-052: el borde se tipa, no se infiere).
+import type { ProductoIdentificado } from './inventory-count.service';
 import type {
   OpenCountDto,
   OpenCycleCountDto,
@@ -67,8 +69,14 @@ export class InventoryCountController {
   @Get('resolve')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Resolver código de barras/SKU → identificación del producto (ciego, sin existencia)' })
-  resolveProduct(@Query('barcode') barcode?: string, @Query('product_id') productId?: string) {
-    return this.service.resolveProduct(barcode, productId);
+  resolveProduct(
+    @Query('barcode') barcode?: string,
+    @Query('product_id') productId?: string,
+    // `[ICR.M49]` El folio: sin él la identificación no puede buscar por nombre (el nivel
+    // por descripción sólo mira los productos del folio, que es lo que lo vuelve seguro).
+    @Query('count_id') countId?: string,
+  ): Promise<ProductoIdentificado> {
+    return this.service.resolveProduct(barcode, productId, countId);
   }
 
   @Get('assignable-users')

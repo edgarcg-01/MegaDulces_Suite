@@ -63,6 +63,23 @@ function sinAcentos(t: string): string {
   return t.normalize('NFD').replace(new RegExp(String.raw`[̀-ͯ]`, 'g'), '').toLowerCase();
 }
 
+/**
+ * ⭐⭐ `[ICR.M48]` **Sin red se busca por PALABRAS, igual que con red.**
+ *
+ * El servidor dejó de buscar la frase entera pegada (`applySmartSearch`): cada palabra tiene
+ * que aparecer, en cualquier orden. Si acá siguiera el `includes()` de la frase, el mismo
+ * «escobon mara» que online encuentra el producto, sin señal no encontraría nada — y la
+ * persona no sabría por qué. *Medido en el folio vivo: de 231 productos con nombre de dos o
+ * más palabras, la frase pegada falla en 216.*
+ *
+ * ⛔ Lo que NO se copia son los SINÓNIMOS del catálogo (`pal`=paleta): viven en una librería
+ * del servidor y duplicarlos acá sería un segundo vocabulario que se desincroniza (ADR-056).
+ * Queda declarado: sin red, «paleta» no encuentra «PAL». Se busca por lo que dice la etiqueta.
+ */
+function palabrasDeBusqueda(texto: string): string[] {
+  return sinAcentos(texto).split(/\s+/).filter(Boolean);
+}
+
 @Injectable({ providedIn: 'root' })
 export class InventoryOfflineService {
   private readonly db = inject(OfflineDatabaseService);
@@ -222,13 +239,16 @@ export class InventoryOfflineService {
     // comió la barra invertida y quedó `/p{L}/u`, que es un error de sintaxis (TS1508) y tiró
     // el CI. Es la trampa de los backslashes que el repo ya tiene documentada.
     if (texto.length >= 3 && new RegExp(String.raw`\p{L}`, 'u').test(texto)) {
-      const aguja = sinAcentos(texto);
+      // `[ICR.M48]` Cada palabra tiene que aparecer, en cualquier orden, en el nombre O en el
+      // SKU — el mismo pajar que arma el servidor con `concat_ws(nombre, sku)`.
+      const palabras = palabrasDeBusqueda(texto);
       const candidatos: InventoryCatalogEntry[] = [];
       const vistos = new Set<string>();
       await this.db.inventoryCatalog
         .where('count_id').equals(countId)
         .each((e) => {
-          if (!e.product_name || !sinAcentos(e.product_name).includes(aguja)) return;
+          const pajar = sinAcentos([e.product_name ?? '', e.sku ?? ''].join(' '));
+          if (!e.product_name || !palabras.every((p) => pajar.includes(p))) return;
           const clave = String(e.product_id ?? e.sku ?? e.barcode ?? '');
           if (vistos.has(clave)) return;
           vistos.add(clave);

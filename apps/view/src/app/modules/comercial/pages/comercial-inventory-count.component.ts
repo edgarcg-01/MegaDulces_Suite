@@ -60,10 +60,31 @@ interface FeedEntry {
   product_id: string | null;
   barcode: string | null;
   unit: string | null;
+  /**
+   * `[ICR.M46]` Las piezas por unidad con que se multiplico. Viajaba en el renglon del feed
+   * desde que existe el selector, pero el tipo no lo declaraba: el literal lo colaba sin que
+   * nadie lo viera. Lo saco `[ICR.M50]` al anotar el renglon.
+   */
+  unit_factor?: number | null;
   aisle_id: string | null;
   capture_pass: number;
   /** Queda en 0 cuando la persona la borro, para que se vea que se borro y no desaparezca. */
   borrada?: boolean;
+  /**
+   * `[ICR.M50]` Esta captura REEMPLAZO a una anterior del mismo producto en el mismo anaquel.
+   * El renglon viejo no se queda al lado: confunde (Edgar, 2026-12-01). Queda la hora.
+   */
+  editada?: boolean;
+  /** Lo que decia antes de corregirse. Solo para el rotulo; la bitacora del servidor guarda todo. */
+  antes?: number | null;
+}
+
+/** `[ICR.M49]` Un producto entre los que casaron con lo que se tecleo, para que la persona elija. */
+interface CandidatoDeBusqueda {
+  product_id: string | null;
+  sku: string | null;
+  product_name: string | null;
+  barcode: string | null;
 }
 
 /**
@@ -443,6 +464,22 @@ interface FeedEntry {
                   <span class="ic-prod-meta">{{ resolved()?.sku }}@if (resolved()?.brand_name) { · {{ resolved()?.brand_name }} }@if (resolved()?.location) { · ubic. {{ resolved()?.location }} }</span>
                 </div>
               </div>
+            } @else if (candidatos().length) {
+              <!--
+                [ICR.M49] Buscar por descripcion casi siempre casa con varios. Antes el 409 se
+                veia como "codigo no reconocido" y la persona contaba a ciegas; la pregunta
+                llegaba despues, en la bandeja de ambiguos. Se pregunta AQUI, antes de contar.
+              -->
+              <div class="ic-prod ic-prod-warn ic-elegir">
+                <span class="ic-elegir-cab">{{ candidatosTotal() }} productos coinciden. Toca el que contaste:</span>
+                @for (c of candidatos(); track c.product_id) {
+                  <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn"
+                          (click)="elegirProducto(c)"><span class="p-button-label">{{ c.product_name || c.sku || 'Producto sin nombre' }}@if (c.sku) { &middot; {{ c.sku }} }</span></button>
+                }
+                @if (candidatosTotal() > candidatos().length) {
+                  <span class="ic-elegir-mas">Si no esta aqui, escribe una palabra mas (la marca o el tamano).</span>
+                }
+              </div>
             } @else if (notFound()) {
               @if (!offline.online()) {
                 <div class="ic-prod ic-prod-warn"><i class="pi pi-cloud" aria-hidden="true"></i> Sin conexión — se registra y se identifica al subir.</div>
@@ -651,6 +688,10 @@ interface FeedEntry {
                     @if (e.sku) { <span class="ic-feed-sku">{{ e.sku }}</span> }
                   </div>
                   <span class="ic-feed-qty">{{ e.qty }}</span>
+                  @if (e.editada && !e.borrada) {
+                    <!-- [ICR.M50] Un solo renglon por producto: el vigente, con la hora en que se corrigio. -->
+                    <span class="ic-feed-editada">corregido {{ hora(e.ts) }}</span>
+                  }
                   <p-tag
                     [value]="slotLabel(e.slot)"
                     [severity]="e.slot === 'count_2' ? 'success' : (e.slot === 'count_3' ? 'warn' : 'info')"
@@ -991,6 +1032,12 @@ interface FeedEntry {
     .ic-feed-borrada .ic-feed-name, .ic-feed-borrada .ic-feed-qty { text-decoration: line-through; color: var(--text-muted, #52525B); }
     .ic-feed-borrada-txt { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-style: italic; }
     .ic-feed-row:last-child { border-bottom: none; }
+    /* [ICR.M50] La marca de corregido es terciaria: no compite con la cantidad. */
+    .ic-feed-editada { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-variant-numeric: tabular-nums; flex: none; }
+    /* [ICR.M49] La lista de candidatos ocupa el ancho y cada boton llega a 44px (Fitts, touch). */
+    .ic-elegir { flex-direction: column; align-items: stretch; gap: .35rem; }
+    .ic-elegir-cab { font-size: .8rem; font-weight: 600; }
+    .ic-elegir-mas { font-size: .75rem; opacity: .85; }
     .ic-feed-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .ic-feed-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-main, #09090B); }
     .ic-feed-sku { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-family: var(--font-mono, monospace); }
@@ -1338,6 +1385,10 @@ export class ComercialInventoryCountComponent {
 
   resolving = signal(false);
   notFound = signal(false);
+  /** `[ICR.M49]` Los productos que casaron con lo tecleado, cuando fue mas de uno. */
+  readonly candidatos = signal<CandidatoDeBusqueda[]>([]);
+  /** Cuantos casaron EN TOTAL (el servidor manda los 12 mejores): dice si falta escribir mas. */
+  readonly candidatosTotal = signal(0);
 
   pct = computed(() => {
     const p = this.progress();
@@ -1903,11 +1954,15 @@ export class ComercialInventoryCountComponent {
   private resolveCode() {
     const barcode = this.code().trim();
     const id = this.selectedFolioId();
-    if (!barcode) { this.resolved.set(null); this.notFound.set(false); return; }
+    if (!barcode) { this.resolved.set(null); this.notFound.set(false); this.candidatos.set([]); return; }
     this.resolving.set(true);
     this.notFound.set(false);
     this.resolved.set(null);
-    this.svc.resolveInventoryProduct(barcode)
+    this.candidatos.set([]);
+    // `[ICR.M49]` El folio viaja: sin el, el servidor no puede buscar por NOMBRE (ese nivel
+    // solo mira los productos del folio) y la pantalla contesta "no reconocido" por algo que
+    // al capturar si resuelve.
+    this.svc.resolveInventoryProduct(barcode, { countId: id })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (p) => {
@@ -1920,7 +1975,17 @@ export class ComercialInventoryCountComponent {
             product_name: p.product_name ?? null, location: p.location ?? null,
           });
         },
-        error: async () => {
+        error: async (err: unknown) => {
+          // `[ICR.M49]` Varios productos casaron: se pregunta aqui mismo, no despues.
+          const cuerpo = (err as { error?: Record<string, unknown> })?.error ?? {};
+          const lista = Array.isArray(cuerpo['candidates']) ? (cuerpo['candidates'] as CandidatoDeBusqueda[]) : [];
+          if (cuerpo['code'] === 'CODIGO_AMBIGUO' && lista.length) {
+            this.candidatos.set(lista);
+            this.candidatosTotal.set(Number(cuerpo['total_candidatos']) || lista.length);
+            this.resolving.set(false);
+            this.devolverFocoAlCodigo();
+            return;
+          }
           if (id) {
             const c = await this.offline.resolveLocal(id, barcode);
             if (c) {
@@ -1934,6 +1999,51 @@ export class ComercialInventoryCountComponent {
           this.devolverFocoAlCodigo();
         },
       });
+  }
+
+  /**
+   * `[ICR.M49]` La persona dijo cual de los candidatos tiene en la mano. Se vuelve a pedir la
+   * ficha por `product_id` para traer la unidad y la ubicacion; si eso falla, se queda con lo
+   * que ya mando el 409, que alcanza para contar (`submit` manda `product_id`).
+   */
+  elegirProducto(c: CandidatoDeBusqueda) {
+    this.candidatos.set([]);
+    this.notFound.set(false);
+    const id = this.selectedFolioId();
+    const basico = { product_id: c.product_id, sku: c.sku, product_name: c.product_name } as ResolvedProduct;
+    if (!c.product_id) { this.resolved.set(basico); this.saltarACantidad(); return; }
+    this.resolving.set(true);
+    this.svc.resolveInventoryProduct(c.barcode ?? c.sku ?? '', { countId: id, productId: c.product_id })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (p) => {
+          this.resolved.set(p);
+          this.unidad.set(p?.unit_default ?? null);
+          this.resolving.set(false);
+          this.saltarACantidad();
+        },
+        error: () => {
+          this.resolved.set(basico);
+          this.resolving.set(false);
+          this.saltarACantidad();
+        },
+      });
+  }
+
+  /** El foco va a la cantidad: la persona ya dijo QUE es, lo que falta es CUANTO. */
+  private saltarACantidad() {
+    const el = this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null;
+    el?.focus();
+    el?.select();
+  }
+
+  /** `[ICR.M50]` La hora de una correccion, en el reloj de la persona (sin pipe: el AOT). */
+  hora(d: Date): string {
+    try {
+      return new Date(d).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return '';
+    }
   }
 
   onQtyKey(event: KeyboardEvent) {
@@ -1994,22 +2104,49 @@ export class ComercialInventoryCountComponent {
       aisle_id: this.rackElegido(),
       capture_pass: capturePass,
     });
+    /*
+      ⭐⭐ `[ICR.M50]` **Una corrección deja UN renglón, no dos.**
+
+      Edgar, 2026-12-01: *«cuando se corrija un producto únicamente dejar el registro de cuándo
+      se editó, porque tiende a confundir al usuario — y dejar el registro de que se editó»*.
+
+      El feed apilaba las dos capturas del mismo producto, y las dos se veían igual de
+      vigentes: «ESCOBON 8» arriba de «ESCOBON 9». Pero en el mismo anaquel la segunda
+      **reemplazó** a la primera (la identidad de una captura es `(anaquel, persona)`), así
+      que la de abajo ya no existe en el folio: el recibo decía dos cosas, una de ellas falsa.
+
+      ⛔ Colapsar **sólo cuando de verdad reemplaza**: mismo producto, mismo anaquel y misma
+      vuelta. En anaqueles distintos el servidor SUMA (el producto vive en los dos lados) y
+      ahí los dos renglones son ciertos — juntarlos escondería la mitad de lo contado.
+
+      ⭐ No se pierde nada: cada captura queda en la bitácora del servidor
+      (`inventory_count_scan_log`, una fila por escaneo). Lo que se quita es el renglón
+      caduco de la PANTALLA, y en su lugar queda dicho que hubo corrección y a qué hora.
+    */
+    const mismaCaptura = (x: FeedEntry) =>
+      x.aisle_id === this.rackElegido() &&
+      x.capture_pass === capturePass &&
+      (productId ? x.product_id === productId : !x.product_id && x.barcode === barcode);
     // 2) Feed optimista (el server confirma el slot real al sincronizar).
-    this.feed.update((f) => [
-      {
+    this.feed.update((f) => {
+      const previo = f.find(mismaCaptura);
+      const renglon: FeedEntry = {
         sku: r?.sku ?? null, name: r?.product_name ?? barcode, qty: quantity,
         slot: `count_${capturePass}`, ts: new Date(),
         count_id: id, product_id: productId, barcode: productId ? null : barcode,
         unit: this.unidadEnviada(), unit_factor: this.factorEnviado(), aisle_id: this.rackElegido(), capture_pass: capturePass,
-      },
-      ...f,
-    ].slice(0, 15));
+        editada: !!previo,
+        antes: previo ? previo.qty : null,
+      };
+      return [renglon, ...f.filter((x) => !mismaCaptura(x))].slice(0, 15);
+    });
     // 3) Limpiar para el próximo escaneo — no esperamos a la red.
     this.code.set('');
     this.qty.set(null);
     this.resolved.set(null);
     this.unidad.set(null);
     this.notFound.set(false);
+    this.candidatos.set([]);
     this.submitting.set(false);
     this.focusCode();
     // 4) Sincronizar best-effort; refresca el avance si subió algo.

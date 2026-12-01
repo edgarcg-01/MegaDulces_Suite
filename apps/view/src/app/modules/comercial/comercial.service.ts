@@ -1749,8 +1749,16 @@ export class ComercialService {
     return this.http.get<InventoryCatalogRow[]>(`${this.base}/inventory/counts/${countId}/catalog`);
   }
 
-  resolveInventoryProduct(barcode: string) {
-    return this.http.get<ResolvedProduct>(`${this.base}/inventory/counts/resolve`, { params: new HttpParams().set('barcode', barcode) });
+  /**
+   * `[ICR.M49]` Identificación del producto para el contador. El **folio va siempre** que se
+   * sepa: sin él el servidor no puede buscar por nombre (ese nivel sólo mira los productos
+   * del folio). `productId` sirve para cuando la persona ya eligió entre varios candidatos.
+   */
+  resolveInventoryProduct(barcode: string, opciones?: { countId?: string | null; productId?: string | null }) {
+    let params = new HttpParams().set('barcode', barcode);
+    if (opciones?.countId) params = params.set('count_id', opciones.countId);
+    if (opciones?.productId) params = params.set('product_id', opciones.productId);
+    return this.http.get<ResolvedProduct>(`${this.base}/inventory/counts/resolve`, { params });
   }
 
   inventoryAssignableUsers(role: 'counter' | 'supervisor') {
