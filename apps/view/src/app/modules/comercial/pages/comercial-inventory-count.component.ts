@@ -24,6 +24,7 @@ import {
 import { CountFocusService } from '../../../core/services/count-focus.service';
 import { CantidadFisicaDirective } from '../../../shared/directives/cantidad-fisica.directive';
 import { InventoryOfflineService } from '../../../core/services/inventory-offline.service';
+import type { AvisoDeCaptura } from '../../../core/services/inventory-offline.service';
 import type { InventoryScanPending } from '../../../core/services/offline-database.service';
 import { cuentaDeConversion, type CuentaDeConversion } from './conteo-cuenta-de-conversion';
 
@@ -218,6 +219,19 @@ interface FeedEntry {
               @for (v of avisos(); track v.scan_uuid) {
                 <li>
                   <b>{{ v.product_name || v.sku || 'Producto' }}</b>@if (v.capture_mode === 'added') {<span> — se <b>sumó</b> a lo de @for (o of v.other_captures; track $index) {<span class="ic-aviso-donde">{{ o.aisle_code || 'el montón' }}</span>@if (o.counted_by_name) {<span> ({{ o.counted_by_name }})</span>}@if (!$last) {<span>, </span>}}</span>} @else {<span> — <b>reemplazó</b> tu captura@if (v.previous_own_qty !== null) {<span> de {{ v.previous_own_qty }}</span>} en este rack</span>}
+                  <!--
+                    ⭐⭐ [ICR.M33] Si el producto esta en DOS repisas del mismo anaquel, la
+                    segunda captura pisa a la primera y se pierden las piezas de la primera.
+                    Medido en el folio del 2-dic: le pasa a 3 de 61 productos. El aviso
+                    informaba el dano y dejaba a la persona hacer la suma de cabeza y volver a
+                    escanear. Ahora la ofrece en un toque, con la cuenta hecha a la vista.
+                  -->
+                  @if (v.capture_mode === 'correction' && v.previous_own_qty !== null) {
+                    <button pButton size="small" severity="secondary" class="ic-aviso-sumar"
+                            [disabled]="sumando() === v.scan_uuid" (click)="sumarAviso(v)">
+                      <span class="p-button-label">Sumar: {{ v.previous_own_qty }} + {{ v.cantidad }} = {{ v.previous_own_qty + v.cantidad }}</span>
+                    </button>
+                  }
                 </li>
               }
             </ul>
@@ -401,7 +415,7 @@ interface FeedEntry {
                 enterkeyhint="send"
                 [(ngModel)]="code"
                 (keydown.enter)="onCodeEnter()"
-                placeholder="Escanea, teclea o usa la cámara"
+                placeholder="Escanea, o teclea el código o el SKU"
                 class="ic-input ic-input-code"
               />
               @if (scanSupported()) {
@@ -486,8 +500,22 @@ interface FeedEntry {
                 }
               }
             </div>
+            <!--
+              ⛔⛔ [ICR.M33] SIN CONEXION este letrero MENTIA, y mentia en el 100% de los
+              escaneos. El catalogo que se descarga para trabajar sin red no guarda las
+              unidades, asi que al caerse la señal unidad() queda vacia SIEMPRE y la pantalla
+              afirmaba «este producto no tiene unidad en el catalogo» de los 61 productos --
+              cuando casi todos si la tienen. Un aviso que suena 61 veces deja de significar
+              algo, y encima acusa al catalogo de un hueco que es de la cache.
+              Lo que no se pudo medir se DECLARA (regla 11): sin red decimos que no podemos
+              confirmarla, no que no existe.
+            -->
             @if (resolved() && !unidad()) {
-              <p class="ic-unidad-aviso">Este producto no tiene unidad en el catálogo. Cuenta como venga y avisa al supervisor.</p>
+              @if (!offline.online()) {
+                <p class="ic-unidad-aviso">Sin conexión: no puedo confirmar la unidad de este producto. Cuenta como venga; al volver la señal se verifica.</p>
+              } @else {
+                <p class="ic-unidad-aviso">Este producto no tiene unidad en el catálogo. Cuenta como venga y avisa al supervisor.</p>
+              }
             }
 
             <!--
@@ -668,7 +696,22 @@ interface FeedEntry {
     */
     .ic-aviso-list b { font-family: inherit; font-variant-numeric: normal; }
     .ic-aviso-donde { font-weight: 700; }
+    /*
+      [ICR.M33] Los dos botones del aviso, a 44px. Medido antes: «Entendido» y «Reintentar»
+      daban 72x27 contra el piso tactil de 44, y «Reintentar» es justo el que se aprieta de
+      pie y con prisa cuando la cola se traba. El de sumar es el que recupera piezas: no
+      puede ser el mas chico de la pantalla.
+    */
     .ic-aviso-ok { align-self: flex-end; }
+    /*
+      ⛔ Sin ::ng-deep: pButton es una directiva sobre un button NATIVO de esta plantilla, asi
+      que el atributo de alcance del componente ya cae sobre el y basta la clase. La compuerta
+      «cascada» frena el ::ng-deep nuevo y tenia razon: lo habia puesto de reflejo.
+      font-variant-numeric se hereda al rotulo, que es lo unico que necesitaba la cifra.
+      ⛔ Y sin acentos graves aca adentro: parten el bloque de estilos (TS1005).
+    */
+    .ic-aviso-ok, .ic-aviso-sumar { min-height: 44px; }
+    .ic-aviso-sumar { display: block; margin-top: .4rem; font-variant-numeric: tabular-nums; }
     /*
       Lo irreversible, apartado y con area tactil de 44px (Fitts en puntero grueso).
       ⛔ SIN ::ng-deep, a proposito. La clase va en el <button> de ESTA plantilla, asi que el
@@ -927,6 +970,56 @@ export class ComercialInventoryCountComponent {
   /** `[ICR.M13]` Los productos que alguien más ya había contado. Viene del sincronizador. */
   readonly avisos = this.offline.avisosDeCaptura;
   limpiarAvisos() { this.offline.limpiarAvisos(); }
+
+  /** `[ICR.M33]` Cuál aviso está sumando ahora (para no permitir dos toques). */
+  readonly sumando = signal<string | null>(null);
+
+  /**
+   * ⭐⭐ `[ICR.M33]` **Recupera las piezas que la re-captura pisó, en un toque.**
+   *
+   * Un producto que vive en DOS repisas del mismo anaquel se escanea dos veces, y como la
+   * identidad de una captura es `(rack, persona)`, la segunda **reemplaza** a la primera: se
+   * cuentan 12 en una repisa, 8 en la otra, y el renglón queda en 8. Medido en el folio del
+   * 2026-12-02: le pasa a **3 de 61 productos** (SKU 70185 en TD04, 83178 en TD01, 89401 en
+   * TE04).
+   *
+   * ⛔ El servidor no puede decidirlo solo, y por eso no lo decide: *«encontré más»* y *«me
+   * equivoqué»* son indistinguibles desde el dato. Lo que sí se puede es **no dejar el daño
+   * consumado**: el aviso ya decía «reemplazó tu captura de 12», y ahora ofrece la suma con la
+   * cuenta hecha. Un toque, y sólo aparece en el caso ambiguo.
+   *
+   * Se reenvía como una captura más —mismo rack, misma vuelta, `scan_uuid` nuevo— así que
+   * vuelve a caer en la misma identidad y **reemplaza con el total**. No se duplica.
+   */
+  async sumarAviso(v: AvisoDeCaptura) {
+    if (v.previous_own_qty === null || this.sumando()) return;
+    this.sumando.set(v.scan_uuid);
+    try {
+      await this.offline.queueScan({
+        scan_uuid: this.offline.newScanUuid(),
+        count_id: v.count_id,
+        product_id: v.product_id,
+        barcode: v.product_id ? null : v.barcode,
+        quantity: v.previous_own_qty + v.cantidad,
+        unit: v.unit,
+        aisle_id: v.aisle_id,
+        capture_pass: v.capture_pass,
+      });
+      // El aviso ya se atendió: se quita para que no se pueda sumar dos veces.
+      this.offline.quitarAviso(v.scan_uuid);
+      const res = await this.offline.flush();
+      if (res.synced) this.refreshProgress();
+      this.toast.add({
+        severity: 'success',
+        summary: `Quedó en ${v.previous_own_qty + v.cantidad}`,
+        detail: v.product_name || v.sku || undefined,
+      });
+    } catch {
+      this.toast.add({ severity: 'warn', summary: 'No se pudo sumar', detail: 'Queda en la cola y se reintenta.' });
+    } finally {
+      this.sumando.set(null);
+    }
+  }
 
   /**
    * `[ICR.M22]` Volver al almacén. Sólo existe antes de iniciar la jornada: una vez contando,

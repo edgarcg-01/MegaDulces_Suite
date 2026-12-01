@@ -30,6 +30,20 @@ export interface AvisoDeCaptura {
   previous_own_qty: number | null;
   /** Dónde y quién contó antes. ⛔ Sin cantidad: el conteo es ciego. */
   other_captures: { aisle_code: string | null; counted_by_name: string | null }[];
+  /**
+   * ⭐⭐ `[ICR.M33]` Lo necesario para poder OFRECER LA SUMA, no sólo informar que se pisó.
+   * Un producto que vive en dos repisas del MISMO rack se cuenta dos veces y la segunda
+   * captura reemplaza a la primera: medido en el folio del 2026-12-02, le pasa a 3 de 61
+   * productos. Con esto el aviso puede ofrecer «sumar» en un toque, en vez de pedirle a la
+   * persona que haga la cuenta de cabeza y vuelva a escanear.
+   */
+  cantidad: number;
+  count_id: string;
+  product_id: string | null;
+  barcode: string | null;
+  unit: string | null;
+  aisle_id: string | null;
+  capture_pass: number;
   ts: Date;
 }
 
@@ -71,15 +85,20 @@ export class InventoryOfflineService {
   /** Vacía la bandeja de avisos (la persona los leyó). */
   limpiarAvisos() { this.avisosDeCaptura.set([]); }
 
+  /** `[ICR.M33]` Quita UN aviso ya atendido (p. ej. cuando la persona aceptó sumar). */
+  quitarAviso(scanUuid: string) {
+    this.avisosDeCaptura.update((a) => a.filter((x) => x.scan_uuid !== scanUuid));
+  }
+
   /**
    * `[ICR.M13]` Guarda el aviso sólo cuando hay algo que advertir. Un `first` —nadie lo había
    * contado— es el caso normal y **no genera ruido**: avisar de todo es no avisar de nada.
    */
-  private registrarAviso(scanUuid: string, res: RespuestaDeCaptura | null | undefined) {
+  private registrarAviso(s: InventoryScanPending, res: RespuestaDeCaptura | null | undefined) {
     const modo = res?.capture_mode;
     if (modo !== 'correction' && modo !== 'added') return;
     const aviso: AvisoDeCaptura = {
-      scan_uuid: scanUuid,
+      scan_uuid: s.scan_uuid,
       sku: res?.sku ?? null,
       product_name: res?.product_name ?? null,
       capture_mode: modo,
@@ -88,6 +107,13 @@ export class InventoryOfflineService {
         aisle_code: c?.aisle_code ?? null,
         counted_by_name: c?.counted_by_name ?? null,
       })),
+      cantidad: s.quantity,
+      count_id: s.count_id,
+      product_id: s.product_id ?? null,
+      barcode: s.barcode ?? null,
+      unit: s.unit ?? null,
+      aisle_id: s.aisle_id ?? null,
+      capture_pass: s.capture_pass,
       ts: new Date(),
     };
     // Los más nuevos arriba, y con tope: la bandeja informa, no es un historial.
@@ -277,7 +303,7 @@ export class InventoryOfflineService {
           );
           await this.db.inventoryScans.update(s.scan_uuid, { sincronizado: true });
           out.synced++;
-          this.registrarAviso(s.scan_uuid, res);
+          this.registrarAviso(s, res);
         } catch (e: any) {
           const status = e?.status;
           if (status === 409 && e?.error?.code === 'CODIGO_AMBIGUO') {
