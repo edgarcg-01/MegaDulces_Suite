@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Fixed — Pagos › Calendario: una nota cancelada en Kepler ya no deja una factura «por confirmar» (PGP.237 · 2026-12-01 · en código, sin soltar)
+- Una factura de sucursal de antes del corte del 1-oct que Kepler debe completa ya se puede agregar al Calendario aunque una nota de crédito o devolución que se le aplicó se haya cancelado después. Kepler conserva la aplicación cancelada; la regla de «por confirmar» la contaba como nota y la factura no tenía salida.
+- Medido en prod: se suelta una factura (Canindo, $30,682.64) y ninguna otra cambia; ninguna se vuelve a bloquear.
+- Internal: `corte-suelta.sql.ts` excluye lo aplicado por documentos 40/55 cancelados (`kdm1.c43 = 'C'`), con la misma llave que `analytics.v_supplier_payables`. Sin migración.
+
 ### Added — Finanzas › Pagos › Fuera de norma: el manual de capacitación, a un clic (PGP.236 · 2026-12-01 · en código, sin soltar)
 - Botón «Manual» en el encabezado de la bandeja: abre en otra pestaña el manual de la norma fiscal del CFDI. Dos partes: para todos (las seis reglas, con la PPD de un ejercicio anterior, las cuatro etiquetas, los siete lugares donde una factura se detiene y qué hacer) y para Administración y Contabilidad (la bandeja, decidir, revocar y cómo decidir con criterio), con casos, autoevaluaciones y la tarjeta de bolsillo.
 - Internal: `facturas-fuera-de-norma-manual.spec.ts` exige que los 54 rótulos de la pantalla estén en el manual; si la pantalla cambia uno, el manual se pone rojo hasta corregirse.

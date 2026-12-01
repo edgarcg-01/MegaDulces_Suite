@@ -50,6 +50,8 @@
  *  3. Bloquea lo que se le aplicó y **no** es un pago ni un anticipo declarado de la propia sucursal
  *     (`X-D-25/26/60`): notas de crédito, devoluciones, ajustes, o sin tipo (`nota_aplicada`), con la
  *     misma llave con la que la vista calcula lo aplicado.
+ *     `[PGP.237]` Lo que aplicó una nota (55) o devolución (40) CANCELADA en Kepler no cuenta: Kepler conserva la
+ *     aplicación en `kdxf`, y la vista ya la resta del pendiente (`[PGP.67]`/`[PGP.99]`).
  *
  * Medido en prod (sólo lectura, 2026-11-18, con este módulo): **208 bloqueadas**; se soltaban **66**
  * ($1,137,347.09 pendientes) → se sueltan **73** ($1,471,894.74 pendientes). Las 7 nuevas: 5 que sólo
