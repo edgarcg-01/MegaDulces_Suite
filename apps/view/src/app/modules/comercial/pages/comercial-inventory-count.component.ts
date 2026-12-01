@@ -605,14 +605,20 @@ interface CandidatoDeBusqueda {
                   ></p-select>
                 }
                 @if (unidadOtra()) {
+                  <!--
+                    ⛔⛔ [ICR.M55] AQUI YA NO SE PIDE EL FACTOR. Edgar, 2026-12-01: «si es caja
+                    se declara en caja, si es pieza se declara pieza, por eso el selector de
+                    unidad de medida». El selector existe para declarar la UNIDAD; convertir
+                    cajas a piezas es trabajo del catalogo, no de quien esta parado frente al
+                    anaquel con la caja en la mano. Se captura «10 CJA» y asi se guarda; la
+                    equivalencia la pone despues el supervisor, y hasta entonces el folio no
+                    se puede reconciliar (bloqueo sin_equivalencia).
+                  -->
                   <div class="ic-otra-unidad">
                     <input pInputText class="ic-input ic-otra-nombre" [(ngModel)]="otraUnidad"
                            placeholder="CAJA" autocapitalize="characters" autocorrect="off"
                            spellcheck="false" aria-label="Nombre de la unidad, por ejemplo CAJA" />
-                    <p-inputnumber [(ngModel)]="otroFactor" [min]="1" [max]="10000" [showButtons]="false"
-                                   inputStyleClass="ic-input ic-otra-factor" placeholder="piezas"
-                                   ariaLabel="Cuántas piezas trae cada una"></p-inputnumber>
-                    <span class="ic-otra-ayuda">¿Cuántas piezas trae cada {{ otraUnidad() || 'unidad' }}? Cuéntalas de una.</span>
+                    <span class="ic-otra-ayuda">Cuenta en {{ otraUnidad() || 'esa unidad' }} y teclea cuántas hay. No necesitas saber cuántas piezas trae.</span>
                   </div>
                 }
                 @if (false) {
@@ -625,6 +631,10 @@ interface CandidatoDeBusqueda {
                     nombre en el anexo 3.2f: preguntarle a quien tiene la caja en la mano.
                   -->
                   <span class="ic-unidad-chip" [attr.aria-label]="'Se cuenta en ' + unidad()">{{ unidad() }}</span>
+                  @if (sinEquivalencia()) {
+                    <!-- [ICR.M55] Se DICE, no se esconde: la captura vale y la conversion falta. -->
+                    <span class="ic-unidad-chip ic-unidad-falta">falta equivalencia</span>
+                  }
                 } @else {
                   <span class="ic-unidad-chip ic-unidad-falta" aria-label="Este producto no tiene unidad declarada en el catálogo">
                     <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> sin unidad
@@ -1111,23 +1121,42 @@ export class ComercialInventoryCountComponent {
     return u || null;
   }
 
+  /**
+   * ⛔⛔ `[ICR.M55]` **Ya no viaja un factor declarado por quien cuenta.** Devuelve siempre
+   * `null`, y el servidor resuelve: si conoce la equivalencia la aplica, y si no, guarda el
+   * número en la unidad declarada y marca el renglón.
+   *
+   * Se deja el método —y no se borra la llamada— para que el contrato de la captura no
+   * cambie de forma: `unit_factor` sigue existiendo y lo usa la cola offline que ya está en
+   * los teléfonos. Lo que cambia es quién lo llena.
+   */
   factorEnviado(): number | null {
-    if (!this.unidadOtra()) return null;
-    const f = Number(this.otroFactor());
-    return Number.isFinite(f) && f > 0 ? f : null;
+    return null;
+  }
+
+  /**
+   * `[ICR.M55]` ¿La unidad elegida se cuenta sin saber a cuánto equivale? Es lo que la
+   * pantalla dice en el momento, en vez de que aparezca al final como un folio trabado.
+   */
+  sinEquivalencia(): boolean {
+    if (this.unidadOtra()) return true;
+    const u = this.unidad();
+    if (!u) return false;
+    const op = (this.resolved()?.units_available ?? []).find((o) => o.unit === u);
+    return !!op && op.factor === null;
   }
 
   /** `[ICR.M46]` El valor reservado de la opción «otra unidad». No puede chocar con una real. */
   static readonly OTRA = '__otra__';
 
-  /** `[ICR.M46]` Nombre y piezas por unidad que DECLARA quien tiene la caja en la mano. */
+  /** `[ICR.M55]` El nombre de la unidad que declara quien cuenta. La equivalencia NO: ésa es
+   *  del catálogo, y si falta se marca el renglón. */
   readonly otraUnidad = signal<string>('');
-  readonly otroFactor = signal<number | null>(null);
   readonly unidadOtra = computed(() => this.unidad() === ComercialInventoryCountComponent.OTRA);
 
   /** `[ICR.M46]` Al salir de «otra unidad» se limpia, para no mandar un factor viejo. */
   alCambiarUnidad() {
-    if (!this.unidadOtra()) { this.otraUnidad.set(''); this.otroFactor.set(null); }
+    if (!this.unidadOtra()) this.otraUnidad.set('');
   }
 
   readonly opcionesDeUnidad = computed<OpcionDeUnidad[]>(() => {
@@ -1138,9 +1167,16 @@ export class ComercialInventoryCountComponent {
       // La nativa se nombra sola; las demás dicen a cuánto equivalen, que es lo que
       // permite elegir sin tener que acordarse del factor.
       etiqueta:
-        u.es_nativa || !nativa || u.factor === 1
+        u.es_nativa || !nativa
           ? u.unit
-          : `${u.unit} · 1 = ${u.factor} ${nativa}`,
+          // ⛔ `[ICR.M55]` `factor === null` NO es 1: es «no se sabe», y se dice en la
+          //    etiqueta. Antes se publicaba 1 y la opción se veía igual de confiable que
+          //    las demás — de ahí salían 10 cajas guardadas como 10 piezas.
+          : u.factor === null
+            ? `${u.unit} · equivalencia sin declarar`
+            : u.factor === 1
+              ? u.unit
+              : `${u.unit} · 1 = ${u.factor} ${nativa}`,
     }));
     // ⭐ Siempre al final: es la salida para el 83 % de productos que declaran una sola unidad.
     return [...base, { unit: ComercialInventoryCountComponent.OTRA, etiqueta: 'Otra unidad…' }];

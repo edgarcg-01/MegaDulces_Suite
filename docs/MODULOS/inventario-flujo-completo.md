@@ -71,9 +71,17 @@ quién ve qué.
    `chocolate`→`CHOC`) y tolerancia a errores de dedo.
    - Si coincide **un** producto, lo muestra.
    - Si coinciden **varios**, pregunta cuál, ahí mismo, antes de contar.
-5. **Teclea la cantidad y su unidad.** El selector de unidad sale siempre; si cuenta cajas, elige
-   «Otra unidad…» y declara **cuántas piezas trae la caja**. El sistema guarda las piezas y, por
-   separado, con qué factor se multiplicó y **si lo declaró la persona o salió del catálogo**.
+5. **Teclea la cantidad y su unidad.** El selector sale siempre y sirve para declarar **la unidad**:
+   si son cajas, se declara en cajas; si son piezas, en piezas. ⛔ **Nunca se le pide a quien cuenta
+   cuántas piezas trae la caja** — esa equivalencia es del catálogo, no de quien está parado frente
+   al anaquel.
+
+   El sistema la resuelve solo, y dice de dónde la sacó: del código del producto, del ERP
+   (`display_box_factor`, la misma fila de la que salió el teórico) o del catálogo de productos.
+   *Control medido el 2026-12-01: donde el catálogo y el ERP declaran los dos, coinciden 17 de 17.*
+   Si después de todo eso **no se sabe**, la captura se guarda **tal como se declaró** —«10 CJA» son
+   10 CJA, sin convertir—, el renglón queda marcado y el supervisor declara la equivalencia antes de
+   cerrar. A quien cuenta no se le detiene nunca.
 6. **Confirma.** La captura se guarda **primero en el teléfono** y después se sube. Sin señal no
    se pierde nada.
 7. **«Terminé».** Cierra el anaquel y, en la misma respuesta, le llega el siguiente.
@@ -225,6 +233,7 @@ por almacén y periodo, con su tolerancia. Es la medida de si el inventario est�
 |---|---|
 | Un código apunta a **dos productos** | No se adivina: se pregunta cuál, y la captura espera esa respuesta sin perderse |
 | El producto **no está en el folio** | Se cuenta igual: entra como renglón nuevo con su teórico real, no con cero |
+| Se cuenta en **caja** y nadie sabe cuántas piezas trae | Se guarda en cajas, sin convertir, y el renglón queda marcado. Reconciliar está bloqueado hasta que se declare la equivalencia. *Medido: de 42 códigos de caja del folio, sólo 3 la traían en el catálogo; el ERP la tiene para los 42* |
 | El teléfono se queda **sin señal** | Se sigue contando; sube al reconectar |
 | El teléfono **se cierra** | Lo capturado está en el equipo, no en memoria: al volver a entrar sigue ahí y se sube solo |
 | Alguien **cuenta el mismo producto en dos anaqueles** | Se suman, y se avisa dónde fue la otra captura — sin decir cuánto |

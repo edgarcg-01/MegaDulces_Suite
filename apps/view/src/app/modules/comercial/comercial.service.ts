@@ -3988,8 +3988,13 @@ export interface InventoryCountSession {
 /** `[IC.F24]` Una unidad en que se puede contar un producto, con su factor contra la nativa. */
 export interface UnidadDeConteo {
   unit: string;
-  /** Unidades NATIVAS por cada una de ésta. La nativa vale 1. */
-  factor: number;
+  /**
+   * ⛔ `[ICR.M55]` Unidades NATIVAS por cada una de ésta. La nativa vale 1, y **`null` es
+   * QUE NO SE SABE** — no 1. Medido: de 42 códigos de CAJA del folio vivo, sólo 3 traen factor.
+   */
+  factor: number | null;
+  /** `[ICR.M56]` De donde salio ese factor: nativa (=1) · codigo · erp · catalogo · null (no se sabe). */
+  factor_origen?: 'nativa' | 'codigo' | 'erp' | 'catalogo' | null;
   /** `true` si es la del código que viene con el SKU: la unidad del teórico. */
   es_nativa: boolean;
 }

@@ -21,8 +21,12 @@
 /** Una unidad en que se puede contar un producto, con su factor contra la nativa. */
 export interface UnidadParaContar {
   unit: string;
-  /** Unidades NATIVAS por cada una de ésta. La nativa vale 1. */
-  factor: number;
+  /**
+   * ⛔ `[ICR.M55]` Unidades NATIVAS por cada una de ésta. La nativa vale 1, y **`null` es
+   * QUE NO SE SABE**. Una cuenta de conversión con factor desconocido NO se dibuja: no hay
+   * cuenta que mostrar, y mostrar «3 CJA x 1 = 3 PZA» seria afirmar lo que nadie sabe.
+   */
+  factor: number | null;
   /** `true` si es la del código que viene con el SKU: la unidad del teórico. */
   es_nativa: boolean;
 }
@@ -65,12 +69,22 @@ export function cuentaDeConversion(
   if (!elegida || elegida.es_nativa) return null;
   const nativa = lista.find((u) => u.es_nativa);
   if (!nativa) return null;
-  if (!(elegida.factor > 0) || elegida.factor === 1) return null;
+  /*
+    ⛔⛔ `[ICR.M56]` Un factor DESCONOCIDO no tiene cuenta que mostrar.
+
+    Antes el tipo decia `number` y el catalogo mandaba 1 cuando no sabia, asi que esta
+    funcion dibujaba «3 CJA x 1 = 3 PZA»: una cuenta correcta sobre un factor inventado, que
+    es la peor forma de equivocarse porque se ve bien. Ahora el tipo admite `null` y el
+    compilador obliga a decidir aqui — que es justo lo que se queria: no se puede volver a
+    colar por descuido.
+  */
+  const factor = elegida.factor;
+  if (factor === null || !(factor > 0) || factor === 1) return null;
   return {
     cantidad,
     unidad: elegida.unit,
-    factor: elegida.factor,
+    factor,
     nativa: nativa.unit,
-    total: cantidad * elegida.factor,
+    total: cantidad * factor,
   };
 }
