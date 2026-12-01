@@ -50,6 +50,18 @@ interface FeedEntry {
   qty: number;
   slot: string;
   ts: Date;
+  /**
+   * `[ICR.M37]` Lo necesario para BORRAR o CORREGIR esta captura. Sin esto el feed era un
+   * recibo que no se podia deshacer: una cantidad mal tecleada se quedaba en el inventario.
+   */
+  count_id: string;
+  product_id: string | null;
+  barcode: string | null;
+  unit: string | null;
+  aisle_id: string | null;
+  capture_pass: number;
+  /** Queda en 0 cuando la persona la borro, para que se vea que se borro y no desaparezca. */
+  borrada?: boolean;
 }
 
 /**
@@ -556,7 +568,7 @@ interface FeedEntry {
             <div class="ic-feed">
               <h3>Últimos conteos</h3>
               @for (e of feed(); track e.ts) {
-                <div class="ic-feed-row">
+                <div class="ic-feed-row" [class.ic-feed-borrada]="e.borrada">
                   <div class="ic-feed-main">
                     <span class="ic-feed-name">{{ e.name || e.sku || '—' }}</span>
                     @if (e.sku) { <span class="ic-feed-sku">{{ e.sku }}</span> }
@@ -566,6 +578,22 @@ interface FeedEntry {
                     [value]="slotLabel(e.slot)"
                     [severity]="e.slot === 'count_2' ? 'success' : (e.slot === 'count_3' ? 'warn' : 'info')"
                   ></p-tag>
+                  <!--
+                    [ICR.M37] Corregir y borrar lo recien contado. Hasta hoy el feed era un
+                    recibo que no se podia deshacer: una cantidad mal tecleada se quedaba en
+                    el inventario y la unica salida era volver a escanear de memoria.
+                  -->
+                  @if (!e.borrada) {
+                    <button pButton [text]="true" size="small" severity="secondary" class="ic-feed-accion"
+                            [attr.aria-label]="'Corregir ' + (e.name || e.sku || 'este conteo')"
+                            (click)="corregirDelFeed(e)"><span class="p-button-label">Corregir</span></button>
+                    <button pButton [text]="true" size="small" severity="danger" class="ic-feed-accion"
+                            [disabled]="borrando() === e.ts.toISOString()"
+                            [attr.aria-label]="'Borrar el conteo de ' + (e.name || e.sku || 'este producto')"
+                            (click)="borrarDelFeed(e)"><span class="p-button-label">Borrar</span></button>
+                  } @else {
+                    <span class="ic-feed-borrada-txt">borrada</span>
+                  }
                 </div>
               }
             </div>
@@ -857,7 +885,15 @@ interface FeedEntry {
 
     /* Feed de últimos conteos */
     .ic-feed h3 { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted, #52525B); margin: 0 0 .5rem; }
-    .ic-feed-row { display: flex; align-items: center; gap: .75rem; padding: .6rem .25rem; border-bottom: 1px solid var(--border-color, #E4E4E7); }
+    .ic-feed-row { display: flex; align-items: center; gap: .75rem; padding: .6rem .25rem; border-bottom: 1px solid var(--border-color, #E4E4E7); flex-wrap: wrap; }
+    /*
+      [ICR.M37] Corregir y Borrar, a 44px de alto porque se aprietan de pie. La fila borrada
+      NO se esconde: se atenua y se rotula. Si desapareciera, la persona no tendria forma de
+      saber si borro el renglon que queria.
+    */
+    .ic-feed-accion { min-height: 44px; flex: none; }
+    .ic-feed-borrada .ic-feed-name, .ic-feed-borrada .ic-feed-qty { text-decoration: line-through; color: var(--text-faint, #A1A1AA); }
+    .ic-feed-borrada-txt { font-size: var(--fs-xs); color: var(--text-faint, #A1A1AA); font-style: italic; }
     .ic-feed-row:last-child { border-bottom: none; }
     .ic-feed-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .ic-feed-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-main, #09090B); }
@@ -996,6 +1032,67 @@ export class ComercialInventoryCountComponent {
 
   /** `[ICR.M33]` Cuál aviso está sumando ahora (para no permitir dos toques). */
   readonly sumando = signal<string | null>(null);
+
+  /** `[ICR.M37]` Qué renglón del feed se está borrando (para no permitir dos toques). */
+  readonly borrando = signal<string | null>(null);
+
+  /**
+   * ⭐⭐ `[ICR.M37]` **Borrar una captura equivocada.** Edgar, contando el 2026-12-01: *«dar la
+   * opción de borrar o editar un producto que ya se contó»*.
+   *
+   * Hasta hoy el feed «Últimos conteos» era un recibo que no se podía deshacer: si alguien
+   * tecleaba 300 en vez de 30, o escaneaba el producto de al lado, eso se quedaba en el
+   * inventario. La única salida era volver a escanear ese producto de memoria.
+   *
+   * ⭐ No hace falta un endpoint nuevo: el servidor ya acepta **cantidad 0**, y en la misma
+   * identidad `(rack, persona)` una captura **reemplaza** a la anterior. Borrar es capturar 0.
+   * Y como queda registrada, el borrado **deja rastro en la bitácora** en vez de evaporarse —
+   * que es lo que se quiere de una corrección en un inventario.
+   *
+   * El renglón NO desaparece de la lista: se marca «borrada». Si desapareciera, la persona no
+   * tendría forma de saber si borró el que quería.
+   */
+  async borrarDelFeed(e: FeedEntry) {
+    const clave = e.ts.toISOString();
+    if (e.borrada || this.borrando()) return;
+    this.borrando.set(clave);
+    try {
+      await this.offline.queueScan({
+        scan_uuid: this.offline.newScanUuid(),
+        count_id: e.count_id,
+        product_id: e.product_id,
+        barcode: e.product_id ? null : e.barcode,
+        quantity: 0,
+        unit: e.unit,
+        aisle_id: e.aisle_id,
+        capture_pass: e.capture_pass,
+      });
+      this.feed.update((f) => f.map((x) => (x.ts === e.ts ? { ...x, qty: 0, borrada: true } : x)));
+      const res = await this.offline.flush();
+      if (res.synced) this.refreshProgress();
+      this.toast.add({ severity: 'success', summary: 'Borrado', detail: e.name || e.sku || undefined });
+    } catch {
+      this.toast.add({ severity: 'warn', summary: 'No se pudo borrar', detail: 'Queda en la cola y se reintenta.' });
+    } finally {
+      this.borrando.set(null);
+    }
+  }
+
+  /**
+   * `[ICR.M37]` **Corregir** = volver a dejar el producto en el campo, listo para teclear la
+   * cantidad buena. No se inventa un camino nuevo: re-capturar en el mismo rack ya reemplaza,
+   * que es exactamente lo que significa corregir. Lo que faltaba era no tener que acordarse
+   * del código.
+   */
+  corregirDelFeed(e: FeedEntry) {
+    this.code.set(e.barcode || e.sku || '');
+    this.toast.add({
+      severity: 'info',
+      summary: 'Vuelve a contarlo',
+      detail: 'Escribe la cantidad correcta: reemplaza a la anterior.',
+    });
+    void this.onCodeEnter();
+  }
 
   /**
    * ⭐⭐ `[ICR.M33]` **Recupera las piezas que la re-captura pisó, en un toque.**
@@ -1713,7 +1810,12 @@ export class ComercialInventoryCountComponent {
     });
     // 2) Feed optimista (el server confirma el slot real al sincronizar).
     this.feed.update((f) => [
-      { sku: r?.sku ?? null, name: r?.product_name ?? barcode, qty: quantity, slot: `count_${capturePass}`, ts: new Date() },
+      {
+        sku: r?.sku ?? null, name: r?.product_name ?? barcode, qty: quantity,
+        slot: `count_${capturePass}`, ts: new Date(),
+        count_id: id, product_id: productId, barcode: productId ? null : barcode,
+        unit: this.unidad(), aisle_id: this.rackElegido(), capture_pass: capturePass,
+      },
       ...f,
     ].slice(0, 15));
     // 3) Limpiar para el próximo escaneo — no esperamos a la red.
