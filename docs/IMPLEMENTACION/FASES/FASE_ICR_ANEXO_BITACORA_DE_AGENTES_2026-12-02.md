@@ -18,7 +18,7 @@
 | **B** · corte y siembra | 1–3 | ICR.Z0.1 (siembra con negativos) · ICR.Z0.4 (corte, capitán, acta de corte) | ✅ entregado · 6/6 + 70/70 IT conjuntas · 5 mutaciones en rojo · acta idéntica a la del script contra prod | `c76954b01` (piezas propias; cableado en integración) |
 | **C** · compuerta y supervisor | 5 | ICR.Z1.6 conectada · Z1.5 muestras · Z1.12 · acta de cobertura · pantalla del supervisor (zona, desglose, tablero por vuelta) | 🔨 trabajando | — |
 | **D** · regla y conciliación | 0, 6, 7 | ICR.Z1.1 · Z1.8 causas con acción · Z1.9 ajuste contra la foto · Z1.10 segregación y aprobación | ✅ entregado · 18/18 IT · 613/614 de la carpeta · 16 mutaciones en rojo · 🔨 ajustando: el cuadre a cero aplica a todo `full` | `1653f4f08` (servicio en integración) |
-| **E** · Kepler y exportación | 7 | Lotes N-A-30/N-D-30 con fecha del corte, acuse, escritor registrado y apagado | ✅ entregado · 24 pruebas (11 puras, 9 IT, 4 de arranque) · 7 mutaciones en rojo | `144d7ad5b` (falta la ruta de la pantalla: integración) |
+| **E** · Kepler y exportación | 7 | Lotes N-A-30/N-D-30 con fecha del corte, acuse, escritor registrado y apagado | ✅ entregado · 24 pruebas (11 puras, 9 IT, 4 de arranque) · 7 mutaciones en rojo | `144d7ad5b` + `3116b6dfb` (fuente única `adjustment_qty`, 27 pruebas) · ruta de la pantalla en integración |
 | **F** · pantalla del contador | 4 | ICR.UI.8 (rack ancla + ventana) · Z1.14 (sumar + deshacer + doble toque) · «Está vacío» · Z1.13 | ✅ entregado · 10/10 IT + 72/72 conjuntas · 133/133 front · mutaciones en rojo | `13e226022` (submitCount y comercial.service en integración) |
 | **H** · conteo por nivel | 4 | ICR.Z1.3 (la captura lleva el nivel: se escanea la etiqueta TC061, TC062… sin botón) · niveles sin visitar se declaran vacíos al cerrar el rack · ICR.Z0.8 (el conteo agrega al mapa lo encontrado y propone quitar lo no encontrado) | 🔨 trabajando (dueño de submitCount y la pantalla del contador desde que F entregó) | — |
 | **G** · indicadores y reporte final | 8 | ICR.Z.A3 · reporte final · rastro por producto | ✅ entregado · 34 pruebas (25 puras, 5 IT, 4 de cableado) · mutaciones en rojo · scripts idénticos contra prod | `d9745c9d6` (módulo, index y ruta en integración) · rastro bajado a 121–229 ms con resultado idéntico contra prod (`df00df125`) |
@@ -35,7 +35,7 @@
 | D | C, E, G | `commercial.inventory_variance_causes` (19 causas) con `accion` (`capturar_documento` y `no_ajusta_recuento` dejan `adjustment_qty`=0) · en cada renglón reconciliado: `variance`, **`adjustment_qty` (la ÚNICA fuente del ajuste)**, `adjustment_action`, costo congelado · rutas `POST :id/approve-adjustment`, `POST :id/items/:itemId/counter-adjust`, `POST :id/counter-adjustments/:caId/approve`, `GET :id/cause-suggestions` · bloqueos `sin_acta_de_cobertura`, `sin_causa` · códigos `CAUSA_OBLIGATORIA`, `CAUSA_NO_VALE_EN_TOTAL`, `APROBACION_REQUERIDA`, `APROBACION_NO_CORRESPONDE`, `RENGLON_YA_EXPORTADO`, `MIGRACION_PENDIENTE`, `SOBRANTE_LO_CONFIRMA_OTRA_PERSONA` · el cierre del total **no escribe existencia** |
 | C | D | Tabla del acta de cobertura y `GET counts/:id/gate` *(pendiente de entrega)* |
 | G | C, pantalla | `GET counts/:id/indicators?horas=N` → `IndicadoresDelInventario` (cada indicador `{medido:true,valor,universo}` o `{medido:false,motivo,universo,parcial}`; `reporte` con diferencias por producto y «qué se hace» desde `CAUSAS_DE_DIFERENCIA.accion` de D) · `GET counts/:id/items/:itemId/trail` → `RastroDelRenglon` (vueltas con clase add/replace/undo, recuentos, fijado a mano, documentos Kepler antes/después/tránsito, venta desde el último conteo, qué se hace) · los documentos y el acuse los lee de E, no los recalcula |
-| E | G, D | `GET counts/:id/ajuste-kepler` (neto y bruto sin IVA, lotes, `se_resuelve_capturando`, `terminado`/`falta`) · `POST …/generar`, `…/lotes/:id/exportar`, `…/acuse` (tercero; 403 `ACUSE_NO_TERCERO`), `…/contraajuste` · constante `ACCION_CAUSA_CAPTURAR_DOCUMENTO` = `capturar_documento` |
+| E | G, D | `GET counts/:id/ajuste-kepler` (neto y bruto sin IVA, lotes, `se_resuelve_capturando`, `terminado`/`falta`) · `POST …/generar`, `…/lotes/:id/exportar`, `…/acuse` (tercero; 403 `ACUSE_NO_TERCERO`), `…/contraajuste` · constante `ACCION_CAUSA_CAPTURAR_DOCUMENTO` = `capturar_documento` · resumen con `fuente_del_ajuste` (`adjustment_qty`|`calculo`) y `control_difiere`; 409 `AJUSTE_CONTROL_DIFIERE` |
 
 ## 3. Decisiones del PM entregadas a los agentes
 
@@ -83,6 +83,7 @@
 | `c76954b01` | Corte, capitán y acta de corte (piezas propias) | B |
 | `144d7ad5b` | Ajuste a Kepler contra la foto: lotes, acuse, contraajuste, escritor apagado | E |
 | `d9745c9d6` | Indicadores, reporte final y rastro por producto | G |
+| `3116b6dfb` | La exportación toma `adjustment_qty` del cierre; su cálculo queda de control | E |
 | `df00df125` | El rastro: tránsito filtrado antes de la vista (0.9–1.0 s → 121–229 ms) | G |
 | `1653f4f08` | Regla del cuadre a cero, catálogo de causas con acción, segunda firma, contraajuste por renglón | D |
 | `13e226022` | Pantalla del contador: anaquel ancla, ventana al cambiar, suma con deshacer, doble toque, «Está vacío», aviso del mapa | F |
@@ -100,6 +101,7 @@
 - **La cola cuenta como capturada una captura deshecha** (`productos_capturados`, `ya_contado`, `faltan_del_catalogo`): pendiente para la integración.
 - **Los indicadores dependen de la migración 4 (`capture_kind`)**: sin ella salen NO MEDIDO en dinero y exactitud (no fallan).
 - **Ventana de 60 s del doble toque sin calibrar**: se mide con las recapturas del conteo del 2-dic.
+- **El ajuste de E nunca corrió contra un folio cerrado por el `reconcile` real de D** (la prueba arma las columnas a mano): lo cubre la simulación.
 - **Monto de la segunda firma: decisión de Edgar pendiente** (`platform.business_definitions`, `inventario.icr.umbral_aprobacion_ajuste`). Mientras tanto todo ajuste con valor, o sin costo, pide segunda firma.
 - **Custodio ≠ aprobador no implementado**: no hay dato de quién es el encargado de cada sucursal.
 - **`inventory-count.ubicacion-del-catalogo.spec.ts` en rojo** por el texto nuevo de la siembra de `openCount` (B): se arregla en la integración.
