@@ -2851,7 +2851,9 @@ export class GoodsReceiptProofsService {
    * refresca `last_seen`. La próxima remisión del mismo proveedor resuelve sola.
    */
   async confirmLineMatch(
-    dto: { proveedor_rfc?: string; descripcion?: string; sku?: string; nombre_interno?: string; unidad_proveedor?: string; box_factor?: number; codigo_proveedor?: string },
+    // `[RE.92]` Los opcionales aceptan `null`: es lo que manda la pantalla cuando no hay nombre, unidad o código
+    // único (`payloadLigar`), y el cuerpo ya los trataba igual (`?? null`, `|| null`).
+    dto: { proveedor_rfc?: string; descripcion?: string; sku?: string; nombre_interno?: string | null; unidad_proveedor?: string | null; box_factor?: number | null; codigo_proveedor?: string | null },
     actor?: string,
   ) {
     this.tenantCtx.requireTenantId();

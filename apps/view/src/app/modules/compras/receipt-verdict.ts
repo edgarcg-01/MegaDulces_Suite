@@ -1,5 +1,6 @@
 import type { ExpedienteNotasLados, ReceiptExpediente } from '@megadulces/contracts';
 import { CENTAVO, cuadraDentroDeTolerancia, escalaDeLectura, TOLERANCIA_TEXTO } from '@megadulces/contracts';
+import { descuentoQueExplicaTotal, type DescuentoAlPago } from '@megadulces/contracts/http/application-cost';
 import { EntradaDetail, EntradaLinea, ReceiptDeposit, type MotivoDescarte } from './entradas.service';
 import { money } from '../../shared/util';
 
@@ -47,7 +48,11 @@ export interface ReceiptVerdict {
 }
 
 /** `[RE.35.6]` El CFDI de ContPAQi que cuadra con la entrada, si lo hay. */
-export interface CfdiQueCuadra { uuid: string; total: number; /** La nota de crédito con que cuadra, si fue así. */ nota: number | null }
+export interface CfdiQueCuadra {
+  uuid: string; total: number; /** La nota de crédito con que cuadra, si fue así. */ nota: number | null;
+  /** `[RE.93]` Por qué cuadra cuando los dos totales no son iguales (la nota del check E1: p. ej. el descuento al pago). */
+  explicacion?: string | null;
+}
 
 /**
  * `[RE.35.6]` — **¿el CFDI de ContPAQi ya cuadra con Kepler?** Sólo cuando las tres cosas son
@@ -59,7 +64,7 @@ export interface CfdiQueCuadra { uuid: string; total: number; /** La nota de cr�
 export function cfdiQueCuadra(x: ReceiptExpediente | null | undefined): CfdiQueCuadra | null {
   if (!x?.cfdi || x.via !== 'factura' || !x.liga?.exacta) return null;
   const e1 = x.checks.find((c) => c.clave === 'E1_cuadre');
-  return e1?.estado === 'ok' ? { uuid: x.cfdi.uuid, total: Number(x.cfdi.total), nota: x.nota_credito ? Number(x.nota_credito.total) : null } : null;
+  return e1?.estado === 'ok' ? { uuid: x.cfdi.uuid, total: Number(x.cfdi.total), nota: x.nota_credito ? Number(x.nota_credito.total) : null, explicacion: e1.nota ?? null } : null;
 }
 
 /**
@@ -111,8 +116,11 @@ export function depForCuadre(d: EntradaDetail): ReceiptDeposit | null {
  *        un hueco de $1.25 mandaba a buscar una explicación que no estaba ahí.
  * @param cfdi `[RE.35.6]` el CFDI de ContPAQi que ya cuadra con la entrada (`cfdiQueCuadra`).
  *        Si viene, manda sobre el OCR: el papel identifica, el CFDI informa (ADR-085).
+ * @param descuentos `[RE.93]` los descuentos al pago declarados para el proveedor en «Costo contra la OC»: un papel a
+ *        precio de lista que × el factor da lo de Kepler cuadra (la misma regla que el expediente).
  */
-export function receiptVerdict(d: EntradaDetail, hayAjustes: boolean | readonly AjusteParaPista[] = false, cfdi: CfdiQueCuadra | null = null): ReceiptVerdict {
+export function receiptVerdict(d: EntradaDetail, hayAjustes: boolean | readonly AjusteParaPista[] = false, cfdi: CfdiQueCuadra | null = null,
+  descuentos: readonly Pick<DescuentoAlPago, 'factor' | 'pct'>[] = []): ReceiptVerdict {
   const kepler = Number(d.entrada.monto) || 0;
   const lineas = lineasTotal(d.lineas);
   const dep = depForCuadre(d);
@@ -165,7 +173,8 @@ export function receiptVerdict(d: EntradaDetail, hayAjustes: boolean | readonly 
       titulo: 'El total cuadra con el CFDI de ContPAQi',
       lectura: (cfdi.nota != null
         ? `El CFDI dice ${money(cfdi.total)} menos su nota de crédito de ${money(cfdi.nota)}, y Kepler registró ${money(kepler)}.`
-        : `El CFDI dice ${money(cfdi.total)} y Kepler registró ${money(kepler)}.`)
+        // `[RE.93]` Dos totales distintos que «cuadran» se explican (el descuento al pago, en palabras del expediente).
+        : `El CFDI dice ${money(cfdi.total)} y Kepler registró ${money(kepler)}.${!cuadraDentroDeTolerancia(cfdi.total - kepler, kepler) && cfdi.explicacion ? ` ${cfdi.explicacion}` : ''}`)
         + (ocrDesmentido ? ` El OCR leyó ${money(ocr as number)} del papel: es un error de lectura y no cuenta.` : '') };
   }
   if (ocr == null) {
@@ -206,6 +215,15 @@ export function receiptVerdict(d: EntradaDetail, hayAjustes: boolean | readonly 
       lectura: `El OCR leyó ${money(ocr)} y Kepler registró ${money(kepler)}: es la misma cifra con el separador corrido`
         + ` (×${escala >= 1 ? escala.toLocaleString('es-MX') : `1/${Math.round(1 / escala).toLocaleString('es-MX')}`}).`
         + ' Confirma el total en el papel de la derecha: no es una diferencia con el proveedor.' };
+  }
+  // `[RE.93]` El papel a precio de lista y Kepler con el neto: el descuento que el proveedor toma al pagar, ya declarado
+  // en «Costo contra la OC». Es un cuadre, no un cobro de más (un proveedor: 51 de 139 entradas en 60 días, al peso).
+  const dap = descuentoQueExplicaTotal(ocr, kepler, descuentos);
+  if (dap) {
+    const pct = descuentos.find((x) => x.factor === dap.factor)?.pct ?? Math.round((1 - dap.factor) * 10000) / 100;
+    return { ...base, tone: 'ok', icon: 'pi-check-circle',
+      titulo: 'Cuadra con el descuento al pago',
+      lectura: `La remisión dice ${money(ocr)}, a precio de lista; con el descuento que el proveedor toma al pagar (${pct.toLocaleString('es-MX')} %) queda en ${money(dap.neto)}, y Kepler registró ${money(kepler)}.` };
   }
   const sentido = (delta as number) > 0 ? 'El documento cobra de MÁS' : 'El documento cobra de MENOS';
   // Explicaciones frecuentes, en orden de probabilidad. Son pistas, no conclusiones.

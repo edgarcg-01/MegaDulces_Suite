@@ -111,6 +111,51 @@ describe.skipIf(!URL)('[RE.53] aprender una equivalencia — base real', () => {
     expect(r).toMatchObject({ sku: 'Q2L', veces_confirmado: 1 });
   });
 
+  // `[RE.92]` Lo que enseña la persona desde Revisión de facturas (✓, o ✗ y elegir). Regla 13: con el cuerpo
+  // EXACTO de la pantalla — el de `payloadLigar` en `apps/view/.../compras/ligar-renglon.ts`, cuya prueba usa este
+  // mismo renglón (imagen 4 de Francisco, 2026-12-01; el RFC de cada prueba es sintético).
+  const pantalla = (rfc: string) => ({
+    proveedor_rfc: rfc, descripcion: 'Bolsa Rollo Alta 60X90 C150 PZ Green Pack', sku: '17210',
+    nombre_interno: 'GREENPACK ROLLO ALTA 60X90 C 150', unidad_proveedor: 'KG', codigo_proveedor: 'GP-6090',
+  });
+  const aliasDe = (rfc: string) => tk.run((trx) => trx('commercial.supplier_item_aliases')
+    .where({ proveedor_rfc: rfc }).whereNull('deleted_at')
+    .select('descripcion_norm', 'codigo_proveedor', 'sku', 'nombre_interno', 'unidad_proveedor', 'veces_confirmado'));
+
+  it('[RE.92] ✓ con el cuerpo de la pantalla: se aprende con su código, su unidad y su nombre', async () => {
+    const R = `G${RFC}`;
+    expect(await svc.confirmLineMatch(pantalla(R), 'revisor')).toMatchObject({ sku: '17210', veces_confirmado: 1 });
+    const f = await aliasDe(R);
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ codigo_proveedor: 'GP-6090', sku: '17210', unidad_proveedor: 'KG', nombre_interno: 'GREENPACK ROLLO ALTA 60X90 C 150' });
+  });
+
+  it('[RE.92] ✗ y elegir otro CORRIGE lo aprendido (mismo renglón de la factura, otro SKU): no duplica, y la conciliación lee el nuevo', async () => {
+    const R = `C${RFC}`;
+    await svc.confirmLineMatch(pantalla(R), 'revisor');
+    expect(await svc.confirmLineMatch({ ...pantalla(R), sku: '17163', nombre_interno: 'GREENPACK NEGRA 80X120' }, 'revisor')).toMatchObject({ sku: '17163' });
+    const f = await aliasDe(R);
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ sku: '17163', nombre_interno: 'GREENPACK NEGRA 80X120' });
+    const eq = await equivalencias(R, null);
+    expect(eq.aliasPorCodigo.get('GP-6090')?.sku).toBe('17163');
+    expect(eq.aliasMap.get(f[0].descripcion_norm)?.sku).toBe('17163');
+  });
+
+  it('[RE.92] sin código único (la pantalla manda null) se aprende por la descripción, y la corrección también', async () => {
+    const R = `D${RFC}`;
+    const sinCodigo = { ...pantalla(R), descripcion: 'Bolsa Rollo Alta Natural 15X25 C45', codigo_proveedor: null, nombre_interno: null };
+    await svc.confirmLineMatch({ ...sinCodigo, sku: '17062' }, 'revisor');
+    await svc.confirmLineMatch({ ...sinCodigo, sku: '17066' }, 'revisor');
+    const f = await aliasDe(R);
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ codigo_proveedor: null, sku: '17066' });
+  });
+
+  it('[RE.92] NEGATIVA: sin RFC la API no guarda nada (la pantalla ni lo manda: lo dice una vez)', async () => {
+    await expect(svc.confirmLineMatch({ ...pantalla(''), proveedor_rfc: '' }, 'revisor')).rejects.toThrow(/proveedor_rfc/);
+  });
+
   // `[PQ.150]` segundo tramo: lo aprendido se busca con el RFC de la factura Y el del acreedor en Kepler.
   type Equivalencias = { aliasMap: Map<string, { sku: string }>; aliasPorCodigo: Map<string, { sku: string }>; historiaPorCodigo: Map<string, { sku: string }> };
   type ConEquivalencias = { equivalenciasDe: (trx: Knex.Transaction, tenantId: string, quien: ReturnType<typeof rfcsDelProveedor>) => Promise<Equivalencias> };

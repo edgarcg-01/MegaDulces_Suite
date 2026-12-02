@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import type { ConfirmarRenglonDto } from './ligar-renglon';
 import type { AvisoSucursal, DevueltasResumen, EntradasSinOcResumen, ExpedienteConteos, ExpedienteHallazgo, ExpedienteResumenFila, FacturaCompartidaLiga, IdentificacionEntrada, IdentificarLectura, LigaCompartidaCreada, LigaCompartidaDeshecha, MismaFactura, MismaFacturaDuplicado, ReceiptExpediente } from '@megadulces/contracts';
 
 /**
@@ -843,6 +844,12 @@ export class EntradasService {
   reconcile(sucursal: string, folio: string, lines: RemisionLine[]): Observable<ReconcileResult> {
     return this.http.post<ReconcileResult>(`${this.base}/reconcile`, { sucursal, folio, lines });
   }
-  // `[RE.53]` Sin `confirmLine`: la pantalla ya no pide aprender renglón por renglón; el sistema
-  // aprende solo al dar la factura por buena (POST /confirm-line queda en la API).
+  /**
+   * `[RE.92]` Aprende «este renglón de la factura ES este producto» (`confirm-line`, el UPSERT de `[RE.53]` en
+   * `commercial.supplier_item_aliases`). Sólo cuando la persona lo dice en un renglón que lo pide (✓, o ✗ y
+   * elegir): lo demás se sigue aprendiendo solo al dar la factura por buena. El cuerpo lo arma `payloadLigar`.
+   */
+  confirmLine(dto: ConfirmarRenglonDto): Observable<{ id: string; sku: string; veces_confirmado: number; confianza: number }> {
+    return this.http.post<{ id: string; sku: string; veces_confirmado: number; confianza: number }>(`${this.base}/confirm-line`, dto);
+  }
 }

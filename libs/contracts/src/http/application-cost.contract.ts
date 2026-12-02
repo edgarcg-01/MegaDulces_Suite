@@ -10,19 +10,25 @@
  * que el tope del reclamo y los textos de error sean los mismos en los dos lados. No lee el reloj ni la base.
  */
 
+import { cuadraDentroDeTolerancia } from './tolerancia-cuadre';
+
 /**
  * Lo que Compras decide sobre un renglón aplicado a otro costo que el de su OC (Francisco, 2026-11-26):
  *  - `accept`: el costo nuevo se acepta; la OC siguiente nace con él y, si el margen cambia, se avisa a precios.
  *  - `claim`: se reclama al proveedor una nota de crédito por la diferencia. Sólo cuando el costo SUBE.
  *  - `promotion`: precio de promoción o temporal, con fecha de fin; la OC siguiente no lo hereda.
+ *  - `payment_discount` (`[RE.93]`, Francisco, 2026-12-01): el proveedor factura a precio de lista y descuenta al
+ *    PAGAR (pronto pago, comercial). La OC está bien y no cambia; Kepler aplicó el neto. Sólo cuando el costo BAJA.
+ *    Su factor (aplicado ÷ OC) explica los demás renglones del proveedor y su factura (`descuentoQueExplica*`).
  */
-export type DecisionCosto = 'accept' | 'claim' | 'promotion';
-export const DECISIONES_COSTO: readonly DecisionCosto[] = ['accept', 'claim', 'promotion'];
+export type DecisionCosto = 'accept' | 'claim' | 'promotion' | 'payment_discount';
+export const DECISIONES_COSTO: readonly DecisionCosto[] = ['accept', 'claim', 'promotion', 'payment_discount'];
 
 export const ETIQUETA_DECISION_COSTO: Readonly<Record<DecisionCosto, string>> = {
   accept: 'Aceptar el costo',
   claim: 'Reclamar nota de crédito',
   promotion: 'Promoción temporal',
+  payment_discount: 'Descuento al pago',
 };
 
 /** Los estados de `commercial.v_application_line_cost` sobre los que se decide: sólo lo que difiere de la OC. */
@@ -91,6 +97,11 @@ export interface RenglonCostoConDecision extends RenglonCostoAplicado {
   decision: DecisionCostoGuardada | null;
   /** «Ya se aceptó antes»: otra decisión viva del mismo proveedor, producto y unidad con el mismo costo. */
   antecedente: DecisionCostoGuardada | null;
+  /**
+   * `[RE.93]` Sin decisión propia, el renglón baja contra su OC exactamente el descuento al pago que ya se declaró para
+   * este proveedor (`descuentoQueExplicaRenglon`): explicado, no «por decidir». `null` = no lo explica.
+   */
+  por_descuento_al_pago: DescuentoAlPago | null;
 }
 
 /** Los renglones de una aplicación `X-A-20` (lo que abre el panel de Revisión de facturas). */
@@ -98,8 +109,27 @@ export interface AplicacionCosto {
   sucursal: string;
   folio: string;
   renglones: RenglonCostoConDecision[];
-  /** Renglones que difieren de su OC y todavía no tienen decisión. */
+  /** Renglones que difieren de su OC, sin decisión y sin explicar por el descuento al pago. */
   por_decidir: number;
+  /** `[RE.93]` Los descuentos al pago declarados para los proveedores de esta aplicación, el más nuevo primero. */
+  descuentos_al_pago: DescuentoAlPago[];
+}
+
+/**
+ * `[RE.93]` Un descuento al pago declarado: sale de una decisión viva `payment_discount` (no de una tabla aparte, regla 2).
+ * `factor` es aplicado ÷ OC de ese renglón (0.9506 = 3 % y 2 % en cascada); `pct`, lo que baja, en porcentaje.
+ */
+export interface DescuentoAlPago {
+  supplier_code: string;
+  factor: number;
+  pct: number;
+  /** Lo que escribió quien lo declaró (ahí dice cómo se compone: «3 % pronto pago, 2 % comercial»). */
+  reason: string;
+  created_by: string;
+  created_at: string;
+  /** La aplicación donde se declaró. */
+  sucursal: string;
+  folio: string;
 }
 
 /** Una decisión guardada (viva o reemplazada). */
@@ -193,6 +223,11 @@ export function validarDecision(r: RenglonCostoAplicado, d: NuevaDecisionCosto):
   }
   if (letras(d.reason) < MOTIVO_MINIMO) e.push(`Escribe por qué, con al menos ${MOTIVO_MINIMO} letras.`);
 
+  // `[RE.93]` Un descuento baja el costo: si el aplicado está ARRIBA de la OC, lo que pasó es otra cosa.
+  if (d.decision === 'payment_discount' && r.cost_state !== 'baja') {
+    e.push('El descuento al pago sólo explica un costo que BAJA contra la OC: si subió, no es el descuento.');
+  }
+
   if (d.decision === 'claim') {
     const max = maximoReclamable(r);
     if (r.cost_state !== 'sube') e.push('Sólo se reclama cuando el costo sube: si bajó, no hay nota que pedir.');
@@ -236,4 +271,73 @@ export function yaDecididoAntes(previas: readonly DecisionCostoGuardada[], r: Re
     && mismoCosto(p.applied_price, r.applied_price));
   if (!candidatas.length) return null;
   return [...candidatas].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+}
+
+// ── `[RE.93]` El descuento al pago: declarado una vez, validado solo ─────────────────────────────────────────────
+
+/**
+ * Qué tan cerca del factor declarado tiene que caer otro renglón para darlo por el MISMO descuento: 0.05 puntos.
+ * Medido en CD015 (60 días, 2026-12-01): de 115 renglones que bajan, 105 caen exactos a 0.9506 y 6 a menos de
+ * 0.00013 (el redondeo del precio unitario); el siguiente está a 0.00115 y los otros 3 a 0.066 o más. Con 0.0005
+ * entran los 111 que son el descuento y ninguno que no lo es.
+ */
+export const TOL_FACTOR_DESCUENTO = 0.0005;
+
+/** Aplicado ÷ OC, a 6 decimales (como guarda la tabla los precios). `null` si falta alguno de los dos. */
+export function factorDeCosto(applied: number | null | undefined, oc: number | null | undefined): number | null {
+  const a = Number(applied), o = Number(oc);
+  if (!(a > 0) || !(o > 0)) return null;
+  return Math.round((a / o) * 1e6) / 1e6;
+}
+
+/**
+ * Los descuentos al pago declarados, a partir de las decisiones vivas `payment_discount` (las demás se ignoran): uno
+ * por factor distinto (a 4 decimales), el más nuevo primero. Un proveedor puede tener dos (una línea con 5 % y otra
+ * con 3 %): los dos valen.
+ */
+export function descuentosDeclarados(decisiones: readonly Pick<DecisionCostoGuardada,
+  'decision' | 'superseded_at' | 'supplier_code' | 'applied_price' | 'oc_price' | 'reason' | 'created_by' | 'created_at' | 'sucursal' | 'folio'>[]): DescuentoAlPago[] {
+  const porFactor = new Map<string, DescuentoAlPago>();
+  const vivas = decisiones.filter((d) => d.decision === 'payment_discount' && d.superseded_at == null)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  for (const d of vivas) {
+    const factor = factorDeCosto(d.applied_price, d.oc_price);
+    if (factor == null || factor >= 1) continue;
+    const k = `${norm(d.supplier_code)}|${factor.toFixed(4)}`;
+    if (porFactor.has(k)) continue;
+    porFactor.set(k, {
+      supplier_code: d.supplier_code.trim(), factor, pct: redondear2((1 - factor) * 100),
+      reason: d.reason, created_by: d.created_by, created_at: d.created_at, sucursal: d.sucursal, folio: d.folio,
+    });
+  }
+  return [...porFactor.values()];
+}
+
+/**
+ * ¿Este renglón baja contra su OC exactamente un descuento al pago ya declarado para SU proveedor? Sólo lo que baja
+ * (un descuento no sube el costo) y con OC comparable.
+ */
+export function descuentoQueExplicaRenglon(r: Pick<RenglonCostoAplicado, 'cost_state' | 'supplier_code' | 'applied_price' | 'oc_price'>,
+  declarados: readonly DescuentoAlPago[]): DescuentoAlPago | null {
+  if (r.cost_state !== 'baja') return null;
+  const f = factorDeCosto(r.applied_price, r.oc_price);
+  if (f == null) return null;
+  return declarados.find((d) => norm(d.supplier_code) === norm(r.supplier_code) && Math.abs(f - d.factor) <= TOL_FACTOR_DESCUENTO + EPS) ?? null;
+}
+
+/**
+ * ¿El documento viene MAYOR que Kepler justo por el descuento al pago? `documento × factor` contra lo que registró
+ * Kepler, con la MISMA tolerancia del cuadre de la factura (`cuadraDentroDeTolerancia`, R-v1). Sólo hacia arriba: el
+ * documento a lista es el que pesa más.
+ */
+export function descuentoQueExplicaTotal(documento: number | null | undefined, kepler: number | null | undefined,
+  declarados: readonly Pick<DescuentoAlPago, 'factor'>[]): { factor: number; neto: number; diferencia: number } | null {
+  const doc = Number(documento), kep = Number(kepler);
+  if (!(doc > 0) || !(kep > 0) || doc <= kep) return null;
+  for (const d of declarados) {
+    const neto = redondear2(doc * d.factor);
+    const diferencia = redondear2(neto - kep);
+    if (cuadraDentroDeTolerancia(diferencia, kep)) return { factor: d.factor, neto, diferencia };
+  }
+  return null;
 }

@@ -1,8 +1,10 @@
 import type { Knex } from 'knex';
 import type {
-  AplicacionCosto, DecisionCostoGuardada, GuardarDecisionCostoDto, RenglonCostoConDecision,
+  AplicacionCosto, DecisionCostoGuardada, DescuentoAlPago, GuardarDecisionCostoDto, RenglonCostoConDecision,
 } from '@megadulces/contracts/http/application-cost';
-import { maximoReclamable, redondear2, validarDecision, yaDecididoAntes } from './application-cost.domain';
+import {
+  descuentoQueExplicaRenglon, descuentosDeclarados, maximoReclamable, redondear2, validarDecision, yaDecididoAntes,
+} from './application-cost.domain';
 
 /**
  * `[PQ.157]` C2 — lectura y escritura de la decisión de costo. Cada función recibe la transacción con el tenant ya
@@ -42,7 +44,7 @@ const COLUMNAS_RENGLON = `
   btrim(v.oe_folio) AS oe_folio, btrim(v.vale_folio) AS vale_folio, btrim(v.oc_folio) AS oc_folio,
   coalesce(v.oc_de_la_suite, false) AS oc_de_la_suite`;
 
-type RenglonVista = Omit<RenglonCostoConDecision, 'maximo_reclamable' | 'decision' | 'antecedente'>;
+type RenglonVista = Omit<RenglonCostoConDecision, 'maximo_reclamable' | 'decision' | 'antecedente' | 'por_descuento_al_pago'>;
 
 const ISO = (col: string) => `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 const COLUMNAS_DECISION = `
@@ -87,21 +89,45 @@ export async function leerAplicacion(trx: Knex.Transaction, tenant: string, sucu
     previas = p as DecisionCostoGuardada[];
   }
 
+  // `[RE.93]` El descuento al pago declarado para el proveedor (en esta u otra aplicación): explica los renglones que
+  // bajan exactamente ese factor. Se lee de las decisiones vivas `payment_discount`, no de una tabla aparte.
+  const descuentos = await leerDescuentosAlPago(trx, tenant, [...new Set(renglones.map((r) => r.supplier_code))]);
+
   const salida: RenglonCostoConDecision[] = renglones.map((r) => {
     const decidible = r.cost_state === 'sube' || r.cost_state === 'baja';
+    const decision = porRenglon.get(llave(r)) ?? null;
     return {
       ...r,
       maximo_reclamable: maximoReclamable(r),
-      decision: porRenglon.get(llave(r)) ?? null,
+      decision,
       antecedente: decidible ? yaDecididoAntes(previas, r) : null,
+      // Una decisión propia manda: el descuento sólo explica lo que nadie decidió.
+      por_descuento_al_pago: decidible && !decision ? descuentoQueExplicaRenglon(r, descuentos) : null,
     };
   });
   return {
     sucursal,
     folio,
     renglones: salida,
-    por_decidir: salida.filter((r) => (r.cost_state === 'sube' || r.cost_state === 'baja') && !r.decision).length,
+    por_decidir: salida.filter((r) => (r.cost_state === 'sube' || r.cost_state === 'baja') && !r.decision && !r.por_descuento_al_pago).length,
+    descuentos_al_pago: descuentos,
   };
+}
+
+/**
+ * `[RE.93]` Los descuentos al pago declarados de unos proveedores (uno por factor, el más nuevo primero). Lo usan esta
+ * API y el expediente de Revisión de facturas (`libs/finance`, por lote), con la misma regla del contrato.
+ */
+export async function leerDescuentosAlPago(trx: Knex.Transaction, tenant: string, proveedores: readonly string[]): Promise<DescuentoAlPago[]> {
+  const codigos = [...new Set(proveedores.map((p) => (p ?? '').trim()).filter(Boolean))];
+  if (!codigos.length) return [];
+  const { rows } = await trx.raw(
+    `SELECT ${COLUMNAS_DECISION} FROM ${TABLA} d
+      WHERE d.tenant_id = ? AND d.superseded_at IS NULL AND d.decision = 'payment_discount' AND d.supplier_code = ANY(?)
+      ORDER BY d.created_at DESC`,
+    [tenant, codigos],
+  );
+  return descuentosDeclarados(rows as DecisionCostoGuardada[]);
 }
 
 /**

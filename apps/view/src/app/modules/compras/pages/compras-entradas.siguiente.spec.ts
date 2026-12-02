@@ -20,6 +20,8 @@ function armar() {
     showDetail: signal(false), detailLoading: signal(false), detailData: signal(null), detailTarget: signal(null),
     // [PQ.157] openDetail deja limpio el «sucio» de la decisión de costo de la entrada nueva.
     costoSucio: signal(false),
+    // [RE.93] openDetail limpia los descuentos al pago de la entrada anterior; [RE.92] conciliar cierra la lista para elegir.
+    descuentosAlPago: signal([]), renglonAbierto: signal(null), verLigados: signal(false),
     recon: signal(null), reconLoading: signal(false), verLineasKepler: signal(false), hojaIdx: signal(0),
     explains: signal([]), explainsLoading: signal(false), explainsTotal: signal(0), explainsOtras: signal([]), explainsError: signal(false),
     destroyRef: { onDestroy: () => () => undefined, destroyed: false },
