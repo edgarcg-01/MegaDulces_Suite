@@ -14,15 +14,15 @@ const unidades = [
 describe('[ICR.Z1.4] la captura mixta', () => {
   it('«3 cajas + 2 paquetes + 7 piezas = 99 piezas»', () => {
     const p = agregarParte(agregarParte(agregarParte([], { unidad: 'CJA', cantidad: 3 }), { unidad: 'PAQ', cantidad: 2 }), { unidad: 'PZA', cantidad: 7 });
-    expect(textoDePartes(p)).toBe('3 cajas + 2 paquetes + 7 piezas');
-    expect(cuentaDeLaMixta(p, unidades)).toMatchObject({ texto: '3 cajas + 2 paquetes + 7 piezas = 99 piezas', total: 99, faltan: [] });
+    expect(textoDePartes(p)).toBe('3 cja + 2 paq + 7 pza');
+    expect(cuentaDeLaMixta(p, unidades)).toMatchObject({ texto: '3 cja + 2 paq + 7 pza = 99 pza', total: 99, faltan: [] });
     expect(cuerpoDeLaMixta(p)).toEqual({ partes: [{ unidad: 'CJA', cantidad: 3 }, { unidad: 'PAQ', cantidad: 2 }, { unidad: 'PZA', cantidad: 7 }], quantity: 12, capture_kind: 'add' });
   });
   it('⛔ sin el factor de una parte NO se inventa el total: lo dice', () => {
     const p = [{ unidad: 'CJA', cantidad: 3 }, { unidad: 'DIS', cantidad: 1 }];
     const c = cuentaDeLaMixta(p, unidades);
     expect(c.total).toBeNull();
-    expect(c.texto).toBe('3 cajas + 1 exhibidor (falta saber cuántas piezas traen los exhibidores)');
+    expect(c.texto).toBe('3 cja + 1 dsp (falta saber cuánto trae cada dsp)');
   });
   it('la misma unidad dos veces se suma (el servidor rechazaría la repetida); 0 o vacío no agrega', () => {
     const p = agregarParte([{ unidad: 'CJA', cantidad: 3 }], { unidad: 'cja', cantidad: 2 });
@@ -38,8 +38,8 @@ describe('[ICR.Z1.4] la captura mixta', () => {
     expect([admiteDecimales('KG'), admiteDecimales('kgs'), admiteDecimales(null), admiteDecimales('CJA'), admiteDecimales('PZA')]).toEqual([true, true, true, false, false]);
   });
   it('la tarjeta «Anotado» la dice igual que se capturó', () => {
-    const a: Anotado = { scan_uuid: 's', nombre: 'Ferrero', cantidad: 10, unidad: null, piezas: 79, sinEquivalencia: false, anaquel: 'TC06', nivel: 'nivel 2', llevas: null, sumo: false, sinSenal: false, partesTexto: '3 cajas + 7 piezas' };
-    expect(lineasDeAnotado(a).cuanto).toBe('3 cajas + 7 piezas (= 79 piezas) en TC06 · nivel 2');
+    const a: Anotado = { scan_uuid: 's', nombre: 'Ferrero', cantidad: 10, unidad: null, piezas: 79, unidadBase: 'PZA', sinEquivalencia: false, anaquel: 'TC06', nivel: 'nivel 2', llevas: null, sumo: false, sinSenal: false, partesTexto: '3 cajas + 7 piezas' };
+    expect(lineasDeAnotado(a).cuanto).toBe('3 cajas + 7 piezas (= 79 pza) en TC06 · nivel 2');
   });
 });
 

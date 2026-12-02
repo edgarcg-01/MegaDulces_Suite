@@ -317,7 +317,17 @@ export function haceCuanto(iso: string | null, ahora: number): string {
   return s < 60 ? `hace ${s} s` : `hace ${Math.round(s / 60)} min`;
 }
 
-export const ROTULO_ZONA = (z: string): string => (z === 'T' ? 'Tienda' : z === 'B' ? 'Bodega' : z === '-' ? 'Mercancía fuera de anaquel' : z);
+/**
+ * `[ICR.Z1.27]` La zona del supervisor es zona + pasillo: 'TA' → «Tienda · pasillo A», 'BA' → «Bodega ·
+ * pasillo A»; 'T'/'B' solas → «Tienda»/«Bodega»; '-' → «Mercancía fuera de anaquel». Gemela del servidor:
+ * `rotuloDeZona` (libs/commercial/…/supervisor/zona-del-supervisor.ts), salvo el '-'.
+ */
+export const ROTULO_ZONA = (z: string): string => {
+  if (z === '-') return 'Mercancía fuera de anaquel';
+  const area = z.charAt(0) === 'T' ? 'Tienda' : z.charAt(0) === 'B' ? 'Bodega' : null;
+  if (!area) return z;
+  return z.length > 1 ? `${area} · pasillo ${z.slice(1)}` : area;
+};
 
 /** `[ICR.UI.S]` Las unidades de Kepler en palabras del piso (singular, plural). */
 const UNIDADES_EN_PALABRAS: Readonly<Record<string, readonly [string, string]>> = {
@@ -401,4 +411,48 @@ export function llegoTarde(hora: string, llego: string): string | null {
   const d = Date.parse(llego) - Date.parse(hora);
   if (!Number.isFinite(d) || d <= 120_000) return null;
   return `llegó ${Math.round(d / 60_000)} min después`;
+}
+
+/**
+ * ⭐⭐ `[ICR.UI.14]` **Una frase y UNA acción, según la fase del folio** (Edgar, 2-dic: «hagámosla ya»;
+ * diseño «lo que debe ver el supervisor»). La pantalla no enseña nada que todavía no se pueda atender.
+ *
+ *  · vuelta1 / vuelta2: cuántos anaqueles van cerrados y lo que hay por resolver; al cerrarse todos los
+ *    del 1.er conteo ciego → «Empezar el 2.º conteo».
+ *  · antes_de_firmar: se cerraron todos los anaqueles del último conteo → «Firmar el acta»; ya firmada →
+ *    «Pasar a revisar diferencias».
+ *  · revision / cerrado: sólo la frase (las diferencias se explican en la tabla del folio).
+ *  · sin_dato: no se pudo leer la cola → «—», nunca un avance inventado (regla 11).
+ */
+export type FaseDelSupervisor = 'sin_dato' | 'vuelta1' | 'vuelta2' | 'antes_de_firmar' | 'revision' | 'cerrado';
+export type AccionDelSupervisor = 'segundo_conteo' | 'firmar' | 'a_revision' | null;
+
+export function faseDelSupervisor(x: {
+  lectura: Lectura;
+  status: string | null | undefined;
+  pass: number;
+  dobleCiego: boolean;
+  termino: boolean;
+  actaFirmada: boolean;
+  porResolver: number;
+  cerradas: number;
+  de: number;
+}): { fase: FaseDelSupervisor; frase: string; accion: AccionDelSupervisor; textoAccion: string | null } {
+  const nada = { accion: null, textoAccion: null } as const;
+  if (x.status === 'cancelled') return { fase: 'cerrado', frase: 'Folio cancelado.', ...nada };
+  if (x.status === 'reconciled' || x.status === 'closed' || x.status === 'applied')
+    return { fase: 'cerrado', frase: 'Folio cerrado.', ...nada };
+  if (x.status === 'review')
+    return { fase: 'revision', frase: 'Conteo terminado: falta explicar las diferencias en la tabla del folio.', ...nada };
+  if (x.lectura !== 'ok' || !x.status) return { fase: 'sin_dato', frase: '—', ...nada };
+  const pendientes = x.porResolver > 0 ? ` · ${x.porResolver} ${x.porResolver === 1 ? 'cosa' : 'cosas'} por resolver` : '';
+  const ultimo = !(x.pass === 1 && x.dobleCiego);
+  const nombre = x.pass === 1 ? '1.er conteo' : '2.º conteo';
+  if (!x.termino)
+    return { fase: x.pass === 1 ? 'vuelta1' : 'vuelta2', frase: `${nombre}: ${x.cerradas} de ${x.de} anaqueles cerrados${pendientes}.`, ...nada };
+  if (!ultimo)
+    return { fase: 'vuelta1', frase: `Se cerraron los ${x.de} anaqueles del 1.er conteo${pendientes}.`, accion: 'segundo_conteo', textoAccion: 'Empezar el 2.º conteo' };
+  if (x.actaFirmada)
+    return { fase: 'antes_de_firmar', frase: `Acta del ${nombre} firmada.`, accion: 'a_revision', textoAccion: 'Pasar a revisar diferencias' };
+  return { fase: 'antes_de_firmar', frase: `Se cerraron los ${x.de} anaqueles del ${nombre}${pendientes}.`, accion: 'firmar', textoAccion: 'Firmar el acta' };
 }

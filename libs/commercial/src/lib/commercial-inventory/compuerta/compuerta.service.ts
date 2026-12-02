@@ -37,6 +37,7 @@ import {
   type TipoFueraDeRecorrido,
 } from './compuerta';
 import { cteCapturasVivas, leerCompuertaConDetalle, MUESTRA_MAX_FALLAS, MUESTRA_RENGLONES, resultadoDeMuestra } from './compuerta.sql';
+import { zonaDelSupervisorSql } from '../supervisor/zona-del-supervisor';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -111,6 +112,8 @@ export interface CompuertaDelFolio {
   frescura: ResultadoCompuerta['frescura'];
   bloqueos: string[];
   condiciones: CondicionDelSupervisor[];
+  /** `[ICR.Z1.25]` Lo informativo que no se cumplió: no frena la firma; queda escrito en el acta. */
+  pendientes_informativos: string[];
   /** Las piezas que dependen de una migración o de otra columna y no se pudieron leer. */
   no_medido: string[];
   recuentos: RecuentoRegistrado[];
@@ -130,6 +133,19 @@ export interface FirmaDeActaRespuesta {
   firmado_por: string;
   firmado_en: string;
   compuerta: CompuertaDelFolio;
+  /** La vuelta cuya acta se firmó. */
+  vuelta: number;
+  /**
+   * ⭐ `[ICR.Z1.26]` ¿Era la ÚLTIMA vuelta de un folio de cuadre a cero (la 2 en doble ciego, la 1 si
+   * no)? Entonces el controlador, en la misma acción, pasa el folio a revisión y compara los conteos.
+   */
+  es_ultima_vuelta: boolean;
+  /** `[ICR.Z1.26]` Lo llena el controlador: `true` si el folio quedó en revisión con esta firma. */
+  avanzo_a_revision?: boolean;
+  /** `[ICR.Z1.26]` Estado del folio después de firmar (`review` si avanzó). */
+  status?: string;
+  /** `[ICR.Z1.26]` Si era la última vuelta y NO avanzó: por qué (la firma queda hecha igual). */
+  motivo_sin_avanzar?: string | null;
 }
 
 export interface RegistrarRecuentoDto {
@@ -189,6 +205,7 @@ interface FolioDeLaCompuertaSrv {
   type: string;
   status: string;
   current_pass: number | null;
+  blind_double_count?: boolean | null;
 }
 
 interface FilaVueltaAnaquel {
@@ -337,7 +354,7 @@ export class InventoryGateService {
   /** El folio, o 404. Con `paraEscribir`, bloqueado (`FOR UPDATE`). */
   private async folio(trx: Knex.Transaction, countId: string, paraEscribir = false): Promise<FolioDeLaCompuertaSrv> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
-    const q = trx('commercial.inventory_counts').where({ id: countId }).first('id', 'folio', 'type', 'status', 'current_pass');
+    const q = trx('commercial.inventory_counts').where({ id: countId }).first('id', 'folio', 'type', 'status', 'current_pass', 'blind_double_count');
     const f = (await (paraEscribir ? q.forUpdate() : q)) as FolioDeLaCompuertaSrv | undefined;
     if (!f) throw new NotFoundException('Folio no encontrado');
     return f;
@@ -466,6 +483,7 @@ export class InventoryGateService {
       frescura: r.frescura,
       bloqueos: r.bloqueos,
       condiciones,
+      pendientes_informativos: r.pendientes_informativos,
       no_medido: noMedido,
       recuentos: recuentos.map((x) => ({ ...x, recontado_por: nombre(x.recontado_por) })),
       fuera_de_recorrido: e.fuera_de_recorrido.medido ? e.fuera_de_recorrido.datos : [],
@@ -597,14 +615,17 @@ export class InventoryGateService {
           pass: Number(f.current_pass) || 1,
           signed_by: uid,
           read_at: c.leida_en,
-          gate: JSON.stringify({ veredicto: c.veredicto, frescura: c.frescura, condiciones: c.condiciones.map(({ faltan, ...resto }) => ({ ...resto, faltan_total: faltan.total })) }),
+          gate: JSON.stringify({ veredicto: c.veredicto, frescura: c.frescura, firmado_con_pendientes: c.pendientes_informativos, condiciones: c.condiciones.map(({ faltan, ...resto }) => ({ ...resto, faltan_total: faltan.total })) }),
           created_by: uid,
           updated_by: uid,
         })
         .returning(['signed_at'])) as { signed_at: Date | string }[];
       const nombre = (await this.nombres(trx, [uid])).get(uid) ?? uid;
       this.logger.log(`[ICR.UI.1] folio ${f.folio}: acta de cobertura firmada por ${nombre}`);
-      return { ok: true as const, firmado_por: nombre, firmado_en: iso(fila?.signed_at), compuerta: { ...c, acta: await this.acta(trx, countId) } };
+      const vuelta = Number(f.current_pass) || 1;
+      // `[ICR.Z1.26]` La vuelta 1 de un doble ciego NO es la última: después viene «Empezar el 2.º conteo».
+      const esUltimaVuelta = f.type === 'full' && !(vuelta === 1 && f.blind_double_count === true);
+      return { ok: true as const, firmado_por: nombre, firmado_en: iso(fila?.signed_at), compuerta: { ...c, acta: await this.acta(trx, countId) }, vuelta, es_ultima_vuelta: esUltimaVuelta };
     });
   }
 
@@ -909,7 +930,7 @@ export class InventoryGateService {
         : ((await trx('commercial.v_warehouse_racks as r')
             .leftJoin('commercial.warehouse_bins as b', 'b.id', 'r.id')
             .where('r.id', aisleId)
-            .first('r.code', 'b.zona')) as { code: string; zona: string | null } | undefined);
+            .first('r.code', trx.raw(`${zonaDelSupervisorSql('b')} AS zona`))) as { code: string; zona: string | null } | undefined);
       if (!rack) throw new NotFoundException('Ese anaquel no es del mapa.');
 
       const conVacia = await this.hayColumnaVacia(trx);

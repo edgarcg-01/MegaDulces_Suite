@@ -636,6 +636,7 @@ export class InventoryRackQueueService {
             SELECT r.id
               FROM commercial.inventory_count_rack_state r
               LEFT JOIN commercial.v_warehouse_racks a ON a.id = r.aisle_id
+              LEFT JOIN commercial.warehouse_bins wb ON wb.id = r.aisle_id
              WHERE r.count_id = ?
                AND r.status = 'free'
                AND NOT (?::uuid = ANY(r.held_by))
@@ -647,6 +648,13 @@ export class InventoryRackQueueService {
                         AND ?::uuid = ANY(p.held_by))
              ORDER BY r.pass ASC,
                       (r.aisle_id IS NULL) ASC,
+                      -- ⭐ [ICR.Z1.28] Edgar, inventario de Yurécuaro 2-dic: la cola mandaba a TODOS al pasillo A
+                      -- (14 de 14 en TA01–TA14) y los supervisores de B, C, D/E y bodega no tenían a nadie. Gana
+                      -- el pasillo (zona + pasillo) con MENOS gente contando ahora; dentro, el orden del recorrido.
+                      (SELECT count(*) FROM commercial.inventory_count_rack_state t
+                         JOIN commercial.warehouse_bins tb ON tb.id = t.aisle_id
+                        WHERE t.count_id = r.count_id AND t.pass = r.pass AND t.status = 'taken'
+                          AND tb.zona IS NOT DISTINCT FROM wb.zona AND tb.pasillo IS NOT DISTINCT FROM wb.pasillo) ASC,
                       a.walk_sequence ASC NULLS LAST,
                       a.code ASC,
                       r.aisle_id ASC

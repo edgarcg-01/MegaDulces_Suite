@@ -19,6 +19,10 @@
 - Quién entra: las llaves de Citas, sin llaves nuevas; Dirección consulta.
 - La Suite no lee la respuesta del proveedor: la persona marca el horario que eligió.
 - Internal: migración `20261201220849` — `commercial.supplier_visit_hours`, `supplier_executives`, `supplier_visit_offers` y `supplier_visit_offer_slots` (con `tenant_id`, auditoría y RLS forzado; sin DELETE para `app_runtime`). Rutas `compras/proveedores/visitas`: lista, horario, huecos, ejecutivo, ofrecer, elegir y cancelar.
+### Changed — Cortes y arqueos › Cortes / Sucursales: la lista ya no espera a «¿llegó el dinero?» (CSU.33 · 2026-12-01 · en código, sin soltar)
+- La lista de cortes se pinta en cuanto llega; la llegada al banco y la venta del turno llegan después, en paralelo. Mientras tanto la pantalla dice «midiendo» (en la cifra, la frase, «Mostrar», la celda «¿Llegó?» y el detalle), nunca un cero ni «no se pudo medir».
+- La frase guarda el lugar de lo que va a decir: la pantalla no salta cuando llega la llegada.
+- Internal: `GET /finance/cortes-sucursales?llegada=aparte` (la lista sin el anexo, con `llegada_aparte: true`) y `GET /finance/cortes-sucursales/llegada` (`CortesLlegadaAnexo`, por el mismo camino de la lista). Sin la opción, la lista de siempre. Verificado contra prod: lista + anexo = la respuesta de siempre, campo por campo (`database/scripts/csu33-anexo-prod.js`). Sin migración ni permisos.
 
 ### Added — Comisiones: la Suite puede terminar el gasto que Finanzas dejó a medias (CB.62.11b · CB.62.16 · 2026-12-02 · en código, sin soltar)
 - Cuando Finanzas captura el gasto de las comisiones de la terminal y no alcanza a registrar los pagos, la cuenta por pagar queda abierta y el dinero sigue figurando como deuda con el banco. Ahora la Suite puede cerrar esos pagos, **sin tocar el gasto**: escribe únicamente los pagos que faltan y los aplica contra esa cuenta.

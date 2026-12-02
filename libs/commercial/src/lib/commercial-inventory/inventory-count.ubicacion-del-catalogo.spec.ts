@@ -70,7 +70,8 @@ describe('[IC.UB1] la ubicación sale del catálogo de /almacen/ubicaciones', ()
     // Cota floja a propósito: lo que vigila es que el ancla no se traiga medio archivo (son
     // ~28,000 caracteres), no el largo exacto del método — si no, cada línea que se le agregue
     // rompe el control por un motivo que no es el que vigila.
-    expect(metodo(FUENTE, 'listItems').length, 'el ancla de listItems falló').toBeLessThan(6000);
+    // (2-dic) 6,000 → 8,000: `[ICR.UI.10]` le sumó la unidad base al filtro `sin_equivalencia` (6,149).
+    expect(metodo(FUENTE, 'listItems').length, 'el ancla de listItems falló').toBeLessThan(8000);
     // Y el filtro de comentarios no se comió el código: lo que queda sigue teniendo los métodos.
     expect(CODIGO).toContain('async listItems(');
   });

@@ -24,6 +24,7 @@ import {
   type SinNombreDelFolio,
 } from './sin-nombre';
 import { SQL_PENDIENTE_SIN_NOMBRE, TABLA_SIN_NOMBRE } from './sin-nombre.sql';
+import { zonaDelSupervisorSql } from '../supervisor/zona-del-supervisor';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TABLA = TABLA_SIN_NOMBRE;
@@ -274,7 +275,7 @@ export class InventorySinNombreService {
   private async leer(trx: Knex.Transaction, countId: string, id: string | null, incluirResueltos = false): Promise<FilaPendiente[]> {
     const { rows } = (await trx.raw(
       `SELECT u.id, u.scan_uuid, u.barcode, u.quantity, u.unit, u.unit_factor, u.capture_kind, u.capture_pass,
-              u.aisle_id, COALESCE(vr.code, r.code) AS anaquel, r.zona, u.bin_id, b.code AS nivel_codigo, b.nivel,
+              u.aisle_id, COALESCE(vr.code, r.code) AS anaquel, ${zonaDelSupervisorSql('r')} AS zona, u.bin_id, b.code AS nivel_codigo, b.nivel,
               u.counted_by, COALESCE(us.nombre, us.username) AS contado_por_nombre,
               u.client_captured_at, u.created_at
          FROM ${TABLA} u

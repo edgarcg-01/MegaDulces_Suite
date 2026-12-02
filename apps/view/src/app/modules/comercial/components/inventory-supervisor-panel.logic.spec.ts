@@ -22,6 +22,7 @@ import {
   vueltaUnoTermino,
   type FilaDeCola,
 } from './inventory-supervisor-panel.logic';
+import { ROTULO_ZONA } from './inventory-supervisor-panel.logic';
 import { notasDelFolio } from '../pages/comercial-inventory-session-detail.component';
 
 /**
@@ -227,5 +228,38 @@ describe('[ICR.UI.J] panel del supervisor · lo que se dice cuando no se sabe', 
     expect(recontadorPara(['Ana'], ana, undefined)).toBeNull();
     expect(recontadorPara(['Ana'], ana, 'u9')).toBe('u9');
     expect(recontadorPara(undefined, null, undefined)).toBeNull();
+  });
+});
+
+describe('⭐⭐ [ICR.UI.14] faseDelSupervisor: una frase y UNA acción', async () => {
+  const { faseDelSupervisor } = await import('./inventory-supervisor-panel.logic');
+  const base = { lectura: 'ok' as const, status: 'counting', pass: 1, dobleCiego: true, termino: false, actaFirmada: false, porResolver: 0, cerradas: 1, de: 3 };
+  it('contando: cuántos anaqueles van cerrados, sin acción', () => {
+    expect(faseDelSupervisor(base)).toEqual({ fase: 'vuelta1', frase: '1.er conteo: 1 de 3 anaqueles cerrados.', accion: null, textoAccion: null });
+    expect(faseDelSupervisor({ ...base, porResolver: 2 }).frase).toBe('1.er conteo: 1 de 3 anaqueles cerrados · 2 cosas por resolver.');
+  });
+  it('1.er conteo ciego cerrado → «Empezar el 2.º conteo»', () => {
+    expect(faseDelSupervisor({ ...base, termino: true, cerradas: 3 })).toMatchObject({ fase: 'vuelta1', accion: 'segundo_conteo', textoAccion: 'Empezar el 2.º conteo' });
+  });
+  it('último conteo cerrado → «Firmar el acta»; firmada → «Pasar a revisar diferencias»', () => {
+    expect(faseDelSupervisor({ ...base, pass: 2, termino: true })).toMatchObject({ fase: 'antes_de_firmar', accion: 'firmar' });
+    expect(faseDelSupervisor({ ...base, dobleCiego: false, termino: true })).toMatchObject({ fase: 'antes_de_firmar', accion: 'firmar' });
+    expect(faseDelSupervisor({ ...base, pass: 2, termino: true, actaFirmada: true })).toMatchObject({ accion: 'a_revision' });
+  });
+  it('⛔ NEGATIVA: sin lectura de la cola no se afirma avance ni se ofrece acción', () => {
+    expect(faseDelSupervisor({ ...base, lectura: 'error', termino: true })).toEqual({ fase: 'sin_dato', frase: '—', accion: null, textoAccion: null });
+  });
+  it('⛔ NEGATIVA: con un anaquel abierto en el 1.er conteo NO se ofrece el 2.º', () => {
+    expect(faseDelSupervisor({ ...base, termino: false, cerradas: 2 }).accion).toBeNull();
+  });
+  it('revisión y cerrado: sólo la frase', () => {
+    expect(faseDelSupervisor({ ...base, status: 'review' })).toMatchObject({ fase: 'revision', accion: null });
+    expect(faseDelSupervisor({ ...base, status: 'cancelled' })).toMatchObject({ fase: 'cerrado', frase: 'Folio cancelado.' });
+  });
+});
+
+describe('[ICR.Z1.27] el rótulo de la zona del supervisor (zona + pasillo)', () => {
+  it('TA → Tienda · pasillo A; BA → Bodega · pasillo A; T/B solas; - fuera de anaquel', () => {
+    expect(['TA', 'TC', 'BA', 'T', 'B', '-'].map(ROTULO_ZONA)).toEqual(['Tienda · pasillo A', 'Tienda · pasillo C', 'Bodega · pasillo A', 'Tienda', 'Bodega', 'Mercancía fuera de anaquel']);
   });
 });

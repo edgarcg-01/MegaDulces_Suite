@@ -1,5 +1,5 @@
 import type {
-  CobroLlegada, CorteCuadre, CorteLlegada, CorteLlegadaEstado, CorteVentaTurno, CortesSucursalesResponse,
+  CobroLlegada, CorteCuadre, CorteLlegada, CorteLlegadaEstado, CorteVentaTurno, CortesLlegadaAnexo, CortesSucursalesResponse,
 } from '@megadulces/contracts';
 import type { LlegadaDeposito, LlegadaEstado } from './llegada-al-banco';
 
@@ -201,4 +201,23 @@ export function anexarLlegadaYVenta(
     }
     : null;
   resp.venta_sin_forma_de_pago = ventas ? { cortes: vsfpCortes, monto: r2(vsfpMonto) } : null;
+}
+
+/**
+ * `[CSU.33]` Lo que `anexarLlegadaYVenta` le puso a una respuesta, SIN lo que la lista ya trae: la llegada y la venta
+ * del turno de cada corte (por `clave`), la llegada de cada depósito (por `doc_prefix|folio`) y los dos resúmenes.
+ * Es lo que contesta `GET …/llegada`; la pantalla lo cuelga de la lista pedida con `llegada=aparte` y obtiene la
+ * MISMA respuesta que la de siempre (verificado contra prod con `database/scripts/csu33-anexo-prod.js`).
+ */
+export function anexoDeLaRespuesta(resp: CortesSucursalesResponse): CortesLlegadaAnexo {
+  const cortes: CortesLlegadaAnexo['cortes'] = {};
+  for (const c of resp.cortes) {
+    cortes[c.clave] = {
+      llegada: c.llegada ?? null,
+      venta_turno: c.venta_turno ?? null,
+      venta_sin_forma_de_pago: c.venta_sin_forma_de_pago ?? null,
+      cobros: Object.fromEntries(c.cobros.map((b) => [`${b.doc_prefix}|${b.folio}`, b.llegada ?? null])),
+    };
+  }
+  return { periodo: resp.periodo, cortes, llegada: resp.llegada ?? null, venta_sin_forma_de_pago: resp.venta_sin_forma_de_pago ?? null };
 }

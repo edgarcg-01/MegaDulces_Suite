@@ -1,4 +1,4 @@
-import type { CobroRenglonBanco, CorteCobro, CorteRow, FacturaContado } from '@megadulces/contracts';
+import type { CobroRenglonBanco, CorteCobro, CorteRow, CortesLlegadaAnexo, CortesSucursalesResponse, FacturaContado } from '@megadulces/contracts';
 import { money, dmy } from './finanzas-format';
 
 /**
@@ -43,6 +43,32 @@ export function variantesDeFolio(prefijo: string | null | undefined, folio: stri
 /** Lleva cada palabra con forma de folio (`au501-00076`, `UA0501-0000076`) a su forma corta (`au501-76#`). */
 export function consultaDeCortes(q: string | null | undefined): string {
   return (q ?? '').split(/\s+/).map((t) => t.replace(/^([a-z]{2}\d{1,4})-0*(\d+)$/i, '$1-$2#')).join(' ');
+}
+
+/**
+ * `[CSU.33]` Cuelga el anexo (`GET …/llegada`) de la lista pedida con `llegada=aparte`: es el inverso de
+ * `anexoDeLaRespuesta` del servidor, y juntos dan la MISMA respuesta que la lista de siempre (verificado contra prod).
+ * Devuelve una respuesta NUEVA (los cortes y cobros nuevos, para que la pantalla vuelva a calcular) y sin la bandera.
+ * Un corte o un depósito que el anexo no trae queda en `null`: no se midió, nunca «no llegó».
+ */
+export function aplicarAnexo(resp: CortesSucursalesResponse, anexo: CortesLlegadaAnexo): CortesSucursalesResponse {
+  const out: CortesSucursalesResponse = {
+    ...resp,
+    llegada: anexo.llegada,
+    venta_sin_forma_de_pago: anexo.venta_sin_forma_de_pago,
+    cortes: resp.cortes.map((c) => {
+      const a = anexo.cortes[c.clave];
+      return {
+        ...c,
+        llegada: a?.llegada ?? null,
+        venta_turno: a?.venta_turno ?? null,
+        venta_sin_forma_de_pago: a?.venta_sin_forma_de_pago ?? null,
+        cobros: c.cobros.map((b) => ({ ...b, llegada: a?.cobros[`${b.doc_prefix}|${b.folio}`] ?? null })),
+      };
+    }),
+  };
+  delete out.llegada_aparte;
+  return out;
 }
 
 /** Lo que necesitan las frases de la llegada: el corte de la lista o el de una factura (`FacturaCorte`, CSU.30). */
@@ -209,9 +235,10 @@ export function ligadoPorBancos(r: Pick<CobroRenglonBanco, 'ligado_en'>): string
 }
 
 /** `[CSU.31]` Dónde llegó UN depósito, en palabras. `alerta` = lo aplicado no tiene testigo. */
-export function llegadaDelCobro(b: CorteCobro): { titulo: string; alerta: boolean } {
+export function llegadaDelCobro(b: CorteCobro, midiendo = false): { titulo: string; alerta: boolean } {
   const l = b.llegada ?? null;
-  if (!l) return { titulo: 'No se pudo medir si llegó.', alerta: false };
+  // [CSU.33] Con la llegada pedida aparte, un null es «todavía no llega la respuesta», no «no se pudo medir».
+  if (!l) return { titulo: midiendo ? 'Midiendo si llegó…' : 'No se pudo medir si llegó.', alerta: false };
   const cuenta = l.cuenta_bancos ?? b.cuenta_tesoreria ?? l.cuenta;
   switch (l.estado) {
     case 'en_banco': return { titulo: l.renglones.some((r) => r.debil) ? 'En el banco (probable: lo ligó un pase débil de la conciliación)' : 'En el banco', alerta: false };

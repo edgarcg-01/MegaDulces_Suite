@@ -131,7 +131,7 @@ suite('[ICR.Z1.17] productos sin nombre y códigos cruzados (Postgres real, tran
       ])
       .onConflict()
       .ignore();
-    await trx('commercial.inventory_count_supervisor_zones').insert({ tenant_id: M, count_id: id, user_id: U.zsup, zona: 'B', created_by: U.sup, updated_by: U.sup });
+    await trx('commercial.inventory_count_supervisor_zones').insert({ tenant_id: M, count_id: id, user_id: U.zsup, zona: 'BA', created_by: U.sup, updated_by: U.sup });
     return id;
   }
 

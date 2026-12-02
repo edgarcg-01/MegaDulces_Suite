@@ -56,7 +56,7 @@ import {
 // cuál respuesta rige es la del contrato, la misma que leen su pantalla y los demás consumidores.
 import { resolverDefinicion, type RespuestaDefinicion } from '@megadulces/contracts';
 import { CODIGO_FOLIO_DE_PRUEBA } from '@megadulces/contracts';
-import { leerAnaquelesParaPrueba, leerProductosDeLosRacks, leerRacksElegidos } from './folio-de-prueba.sql';
+import { anaquelesSinCerrar, leerAnaquelesParaPrueba, leerProductosDeLosRacks, leerRacksElegidos } from './folio-de-prueba.sql';
 // `[ICR.Z1.8]` La causa que investiga abre su expediente con la MISMA función que `fromCount`.
 import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
 import { capturasVivasConNivel } from './niveles-del-rack';
@@ -67,6 +67,7 @@ import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type Res
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
 import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
 import { hayColumnaDeDesglose, resolverFactorVerificado } from './presentaciones/presentaciones.lectura';
+import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
 import { todayMx } from '@megadulces/platform-core';
 
 /**
@@ -616,7 +617,7 @@ export interface UnidadDeConteo {
    * `display_box_factor` de la MISMA fila de la que salió el teórico · `catalogo` es
    * `public.products` · `null` = no se sabe, y entonces `factor` también es `null`.
    */
-  factor_origen: 'nativa' | 'codigo' | 'erp' | 'catalogo' | null;
+  factor_origen: 'nativa' | 'codigo' | 'erp' | 'catalogo' | 'erp_resuelto' | 'verificado_en_conteo' | 'verificado_por_compras' | null;
   /** `true` si es la del código que viene con el SKU (`is_primary`): la nativa. */
   es_nativa: boolean;
 }
@@ -1203,10 +1204,16 @@ export class InventoryCountService {
       //
       // No puede ser un índice: tendría que mirar la tabla de ítems Y el estado del folio
       // padre, y un índice parcial no cruza tablas. Va acá, antes de crear nada.
-      const choque = await trx('commercial.inventory_count_items as i')
+      // ⭐ `[ICR.Z.PRUEBA]` (Edgar, 2-dic: capacitar en Yurécuaro con el total real ya abierto) Un folio de
+      // PRUEBA no ajusta nada —no va a Kepler (409 FOLIO_DE_PRUEBA) y las vistas de existencia lo excluyen—,
+      // así que no hay segundo ajuste que pise al primero: el candado no aplica. Convive con el real por
+      // otro ritmo (el índice único es almacén+ritmo).
+      const choque = prueba ? null : await trx('commercial.inventory_count_items as i')
         .join('commercial.inventory_counts as c', 'c.id', 'i.count_id')
         .where('c.warehouse_id', dto.warehouse_id)
         .whereIn('c.status', VIVOS)
+        // `[ICR.Z.PRUEBA]` Los renglones de un folio de PRUEBA no chocan: ese folio nunca ajusta.
+        .whereRaw('c.es_prueba IS NOT TRUE')
         .modify((qb) => { if (subset) qb.whereIn('i.product_id', subsetIds); })
         .select('c.folio')
         .count<{ folio: string; n: string }[]>('* as n')
@@ -3839,6 +3846,12 @@ ${cal.nota}` : cal.nota } : {}),
     warehouseId?: string | null,
   ): Promise<{ nativa: UnidadDeConteo | null; opciones: UnidadDeConteo[] }> {
     if (!productId && !sku) return { nativa: null, opciones: [] };
+    // ⭐⭐ `[ICR.Z1.23]` Primero la FICHA DE KEPLER de la sucursal del folio (ODS): es la unidad del
+    //    teórico y la escalera con la que Kepler convierte. Lo de abajo (códigos, catálogo, display_box)
+    //    queda SÓLO para un SKU sin ficha en esa sucursal. La misma regla que el catálogo del teléfono
+    //    (`unidadesDelProducto`), para que la pantalla y el servidor digan lo mismo.
+    const deLaFicha = await this.unidadesDeLaFichaDeKepler(trx, productId, sku, warehouseId);
+    if (deLaFicha) return deLaFicha;
     const { rows } = await trx.raw(
       `SELECT DISTINCT ON (b.unit) b.unit, b.factor::float8 AS factor, b.is_primary
          FROM catalog.product_barcodes b
@@ -3996,6 +4009,55 @@ ${cal.nota}` : cal.nota } : {}),
         o.factor_origen = null;
       }
     }
+    return { nativa: opciones.find((o) => o.es_nativa) ?? null, opciones };
+  }
+
+  /**
+   * ⭐⭐ `[ICR.Z1.23]` Las unidades de conteo según la ficha de Kepler (`kdii`) de la sucursal del
+   * almacén (`commercial.warehouses.kepler_code`). `null` = no se puede decir desde la ficha (sin
+   * almacén, sin vista, sin sucursal o sin ficha de ese SKU ahí): quien llama cae al camino anterior.
+   * El factor de cada unidad no base: presentación verificada → escalera con testigo de costo → `null`.
+   */
+  private async unidadesDeLaFichaDeKepler(
+    trx: TrxConRaw,
+    productId: string | null | undefined,
+    sku: string | null | undefined,
+    warehouseId: string | null | undefined,
+  ): Promise<{ nativa: UnidadDeConteo | null; opciones: UnidadDeConteo[] } | null> {
+    if (!warehouseId || !UUID.test(warehouseId)) return null;
+    const hay = (await trx.raw(`SELECT to_regclass('analytics.v_kepler_unit_ladder') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] } | undefined;
+    if (hay?.rows?.[0]?.hay !== true) return null;
+    const w = (await trx.raw(`SELECT btrim(kepler_code) AS suc FROM commercial.warehouses WHERE id = ?::uuid`, [warehouseId])) as { rows?: { suc?: string | null }[] } | undefined;
+    const sucursal = w?.rows?.[0]?.suc ?? null;
+    if (!sucursal) return null;
+    let clave = String(sku ?? '').trim() || null;
+    if (productId && UUID.test(productId)) {
+      const p = (await trx.raw(`SELECT btrim(sku) AS sku FROM public.products WHERE id = ?::uuid`, [productId])) as { rows?: { sku?: string | null }[] } | undefined;
+      clave = p?.rows?.[0]?.sku || clave;
+    }
+    if (!clave) return null;
+    const e = (await trx.raw(
+      `SELECT sucursal, u1_label, u2_label, u3_label, f2_cap, f3_cap, f2_costo, f3_costo
+         FROM analytics.v_kepler_unit_ladder WHERE sku = ?`,
+      [clave],
+    )) as { rows?: Parameters<typeof fichaDeLaSucursal>[0][number][] } | undefined;
+    const escalera = e?.rows ?? [];
+    if (!fichaDeLaSucursal(escalera, sucursal)) return null;
+    let presentaciones: { unit: string; factor: number; origin: UnidadDeConteo['factor_origen']; status: 'vigente' | 'conflicto' }[] = [];
+    const tp = productId && UUID.test(productId)
+      ? ((await trx.raw(`SELECT to_regclass('commercial.product_presentations') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] } | undefined)
+      : undefined;
+    if (productId && tp?.rows?.[0]?.hay === true) {
+      const pr = (await trx.raw(
+        `SELECT unit, factor::float8 AS factor, origin, status FROM commercial.product_presentations
+          WHERE tenant_id = public.current_tenant_id() AND deleted_at IS NULL
+            AND status IN ('vigente','conflicto') AND product_id = ?::uuid`,
+        [productId],
+      )) as { rows?: typeof presentaciones } | undefined;
+      presentaciones = pr?.rows ?? [];
+    }
+    const { units_available } = unidadesDelProducto([], null, presentaciones as Parameters<typeof unidadesDelProducto>[2], escalera, sucursal);
+    const opciones: UnidadDeConteo[] = units_available.map((u) => ({ unit: u.unit, factor: u.factor, factor_origen: u.factor_origen, es_nativa: u.es_nativa }));
     return { nativa: opciones.find((o) => o.es_nativa) ?? null, opciones };
   }
 
@@ -6052,7 +6114,45 @@ ${cal.nota}` : cal.nota } : {}),
       const col = pass >= 2 ? 'count_2' : 'count_1';
 
       /*
-        ⭐⭐ `[ICR.M38]` **«Faltan 12» no sirve si no se puede llegar a esos 12.**
+        ⭐⭐ `[ICR.Z1.24]` **Cuadre a cero: la vuelta se termina por ANAQUELES cerrados.** Lo que nadie
+        encontró pasa a cero (y la compuerta pide su recuento antes del acta), así que «faltan N
+        productos por contar» no aplica: frenaba el paso a la vuelta 2 de un folio con todos sus
+        anaqueles cerrados (Edgar, prueba de campo 2-dic, INV-2026-00020: 3 de 3 cerrados, 34 de
+        143 productos sin encontrar). Lo que sí frena: un anaquel sin cerrar.
+      */
+      if (esCuadreACero(count)) {
+        const r = await anaquelesSinCerrar(trx, countId, pass);
+        if ((r.total === 0 || r.abiertos.length > 0) && !motivoForzar) {
+          const muestra = r.abiertos.slice(0, 25).map((codigo) => ({ sku: null, nombre: `Anaquel ${codigo} sin cerrar`, rack: codigo, tramos: 0 }));
+          throw new ConflictException({
+            statusCode: 409,
+            error: 'Conflict',
+            code: 'FASE_INCOMPLETA',
+            fase: pass,
+            total_sin_contar: r.abiertos.length,
+            faltantes: muestra,
+            mostrados: muestra.length,
+            message: r.total === 0
+              ? `Vuelta ${pass}: todavía no se ha repartido ningún anaquel.`
+              : `Vuelta ${pass}: faltan ${r.abiertos.length} anaquel(es) por cerrar: ${r.abiertos.slice(0, 10).join(', ')}${r.abiertos.length > 10 ? ', …' : ''}.`,
+          });
+        }
+        if (motivoForzar && r.abiertos.length > 0) {
+          const quien = this.tenantCtx.get()?.username || this.userId() || 'sin usuario';
+          await trx('commercial.inventory_counts').where({ id: countId }).update({
+            notes: trx.raw(
+              `concat_ws(chr(10), NULLIF(notes, ''), ?::text || to_char(now() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI') || ?::text)`,
+              [`[Avance forzado] Vuelta ${pass} con ${r.abiertos.length} anaquel(es) sin cerrar (${r.abiertos.slice(0, 10).join(', ')}) · ${quien} · `, ` · Motivo: ${motivoForzar}`],
+            ),
+            updated_at: trx.fn.now(),
+            updated_by: this.userId(),
+          });
+        }
+      }
+
+      /*
+        ⭐⭐ `[ICR.M38]`
+ **«Faltan 12» no sirve si no se puede llegar a esos 12.**
 
         Edgar, cerrando el ensayo: *«no deja cerrar porque marca que faltan productos, pero
         dejemos cerrar con advertencia, o que diga dónde están los productos o lo que falta»*.
@@ -6072,7 +6172,7 @@ ${cal.nota}` : cal.nota } : {}),
         «sin anaquel» en TODOS los renglones. Si un producto está en varios pasillos se listan
         todos sus códigos; si de verdad no tiene ubicación, se dice.
       */
-      const faltantes = await trx('commercial.inventory_count_items as i')
+      const faltantes = esCuadreACero(count) ? [] : await trx('commercial.inventory_count_items as i')
         .leftJoin('public.products as p', 'p.id', 'i.product_id')
         .joinRaw(`LEFT JOIN LATERAL (${UBICACION_DEL_PRODUCTO} AND v.product_id = i.product_id) ub ON TRUE`, [
           count.warehouse_id,

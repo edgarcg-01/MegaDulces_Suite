@@ -97,17 +97,20 @@ describe('[ICR.Z1.3] regla del PM: un nivel escaneado está visitado', () => {
 
 describe('[ICR.Z1.3] contrato §3: la tarjeta «Anotado» y las unidades en palabras', async () => {
   const { lineasDeAnotado, palabraDeUnidad } = await import('./conteo-niveles');
-  const base = { scan_uuid: 's', nombre: 'Ferrero Rocher 24P', cantidad: 3, unidad: 'CJA', piezas: 72, sinEquivalencia: false, anaquel: 'TC06', nivel: 'nivel 2', llevas: 5, sumo: true, sinSenal: false };
+  const base = { scan_uuid: 's', nombre: 'Ferrero Rocher 24P', cantidad: 3, unidad: 'CJA', piezas: 72, unidadBase: 'PZA', sinEquivalencia: false, anaquel: 'TC06', nivel: 'nivel 2', llevas: 5, sumo: true, sinSenal: false };
   it('cajas con su equivalente, dónde y lo que lleva', () => {
-    expect(lineasDeAnotado(base)).toEqual({ titulo: 'Anotado: Ferrero Rocher 24P', cuanto: 'Sumaste 3 cajas (= 72 piezas) en TC06 · nivel 2', llevas: 'Llevas aquí: 5 cajas', senal: null });
+    expect(lineasDeAnotado(base)).toEqual({ titulo: 'Anotado: Ferrero Rocher 24P', cuanto: 'Sumaste 3 cja (= 72 pza) en TC06 · nivel 2', llevas: 'Llevas aquí: 5 cja', senal: null });
   });
   it('piezas, caja sin factor y sin señal', () => {
-    expect(lineasDeAnotado({ ...base, unidad: 'PZA', cantidad: 12, piezas: null, sumo: false }).cuanto).toBe('12 piezas en TC06 · nivel 2');
-    expect(lineasDeAnotado({ ...base, piezas: null, sinEquivalencia: true, sumo: false }).cuanto).toBe('3 cajas (falta saber cuántas piezas trae: avisa al supervisor) en TC06 · nivel 2');
+    expect(lineasDeAnotado({ ...base, unidad: 'PZA', cantidad: 12, piezas: null, sumo: false }).cuanto).toBe('12 pza en TC06 · nivel 2');
+    expect(lineasDeAnotado({ ...base, piezas: null, sinEquivalencia: true, sumo: false }).cuanto).toBe('3 cja (falta saber cuánto trae: avisa al supervisor) en TC06 · nivel 2');
+    // ⛔ [ICR.Z1.23] Sin unidad conocida NO se inventa «piezas»: el número va solo (decía «2 piezas» de algo en paquetes).
+    expect(lineasDeAnotado({ ...base, unidad: null, cantidad: 2, piezas: null, sumo: false }).cuanto).toBe('2 en TC06 · nivel 2');
     expect(lineasDeAnotado({ ...base, sinSenal: true }).senal).toBe('Se sube cuando vuelva la señal');
   });
-  it('nunca la sigla sola', () => {
-    expect([palabraDeUnidad('CJA', 1), palabraDeUnidad('CJA', 3), palabraDeUnidad('PAQ', 2), palabraDeUnidad(null, 1)]).toEqual(['caja', 'cajas', 'paquetes', 'pieza']);
+  // [ICR.Z1.23] Edgar, 2-dic: «podemos abreviar a pza, cja, paq» (reemplaza «nunca la sigla sola»).
+  it('abreviada, sin plural, y sin unidad → vacío (nunca «pieza» inventada)', () => {
+    expect([palabraDeUnidad('CJA', 1), palabraDeUnidad('CJA', 3), palabraDeUnidad('PAQ', 2), palabraDeUnidad('KGS', 2), palabraDeUnidad(null, 1)]).toEqual(['cja', 'cja', 'paq', 'kg', '']);
   });
 });
 
@@ -119,14 +122,14 @@ describe('[ICR.Z1.3] contrato §2 fila 5: la unidad como botones', async () => {
   it('sin uso: la nativa primero, luego de menor a mayor; más de 3 → «Otra»', () => {
     // (auditoría visual, ronda 3) Con tres unidades se ve sólo la unidad; la completa va al lector de pantalla.
     expect(botonesDeUnidad(us)).toEqual({ botones: [
-      { unit: 'PZA', etiqueta: 'Piezas', completa: 'Piezas' }, { unit: 'PAQ', etiqueta: 'Paquetes', completa: 'Paquetes de 6' }, { unit: 'CJA', etiqueta: 'Cajas', completa: 'Cajas de 24' },
+      { unit: 'PZA', etiqueta: 'Pza', completa: 'Pza' }, { unit: 'PAQ', etiqueta: 'Paq', completa: 'Paq de 6 pza' }, { unit: 'CJA', etiqueta: 'Cja', completa: 'Cja de 24 pza' },
     ], hayMas: true });
     // Con dos, cabe la completa.
-    expect(botonesDeUnidad(us.slice(0, 2)).botones.map((b) => b.etiqueta)).toEqual(['Piezas', 'Cajas de 24']);
+    expect(botonesDeUnidad(us.slice(0, 2)).botones.map((b) => b.etiqueta)).toEqual(['Pza', 'Cja de 24 pza']);
   });
   it('las más usadas con este producto mandan; sin factor lo dice', () => {
     const r = botonesDeUnidad(us, ['DIS', 'DIS', 'CJA']);
-    expect(r.botones.map((b) => b.completa)).toEqual(['Exhibidores (no sé cuántas piezas)', 'Cajas de 24', 'Piezas']);
+    expect(r.botones.map((b) => b.completa)).toEqual(['Dsp (no sé cuánto trae)', 'Cja de 24 pza', 'Pza']);
   });
 });
 

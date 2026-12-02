@@ -209,11 +209,11 @@ suite('[ICR.Z1.C] La compuerta lee la base (Postgres real, transacción revertid
     // ⭐ (integración, 2-dic) TA01: vuelta 1 cerrada y su vuelta 2 ya nació LIBRE. El folio está en la
     // vuelta 1: para SU acta, TA01 está cerrada (antes miraba todas las vueltas y el acta de la vuelta 1
     // no se podía firmar entre vueltas — lo encontró la simulación).
-    expect(ubicacion(us, R.TA01)).toMatchObject({ estado: 'cerrada', zona: 'T', orden: 10, productos_capturados: 2 });
+    expect(ubicacion(us, R.TA01)).toMatchObject({ estado: 'cerrada', zona: 'TA', orden: 10, productos_capturados: 2 });
     // TA02: E se corrigió a 0 → sólo C cuenta como capturado.
     expect(ubicacion(us, R.TA02)).toMatchObject({ estado: 'cerrada', productos_capturados: 1 });
     // ⛔ BA01 cerrada sin capturas, y «vacía a propósito» no se puede saber: NULL, no false.
-    expect(ubicacion(us, R.BA01)).toMatchObject({ estado: 'cerrada', productos_capturados: 0, vacia_a_proposito: null, zona: 'B' });
+    expect(ubicacion(us, R.BA01)).toMatchObject({ estado: 'cerrada', productos_capturados: 0, vacia_a_proposito: null, zona: 'BA' });
     expect(e.mapa.datos.sin_rack).toEqual({ estado: 'cerrada', tomada_por: null });
     expect(e.mapa.datos.congelado_en).toBeNull();
 
@@ -292,7 +292,7 @@ suite('[ICR.Z1.C] La compuerta lee la base (Postgres real, transacción revertid
     // 4 y 5: nada declarado ni muestreado → «falta» (o sin medir sin la tabla); nunca «hecho».
     expect(c4.estado).toBe((await existe('commercial.inventory_count_out_of_route')) ? 'falta' : 'no_medida');
     expect(c5.estado).toBe((await existe('commercial.inventory_count_samples')) ? 'falta' : 'no_medida');
-    expect(c5.universo).toBe('2 zonas del mapa: Bodega, Tienda.');
+    expect(c5.universo).toBe('2 zonas del mapa: Bodega · pasillo A, Tienda · pasillo A.');
   });
 
   it('CONTROL: con la cola cerrada y las piezas que faltan provistas, la misma lectura SÍ abre la compuerta', async () => {
@@ -321,8 +321,8 @@ suite('[ICR.Z1.C] La compuerta lee la base (Postgres real, transacción revertid
       muestra_por_zona: {
         medido: true as const,
         datos: [
-          { zona: 'T', resultado: 'aprobada' as const, revisadas: 4, de: 4 },
-          { zona: 'B', resultado: 'aprobada' as const, revisadas: 2, de: 2 },
+          { zona: 'TA', resultado: 'aprobada' as const, revisadas: 4, de: 4 },
+          { zona: 'BA', resultado: 'aprobada' as const, revisadas: 2, de: 2 },
         ],
       },
     };
@@ -381,8 +381,8 @@ suite('[ICR.Z1.C] La compuerta lee la base (Postgres real, transacción revertid
               muestra_por_zona: {
                 medido: true as const,
                 datos: [
-                  { zona: 'T', resultado: 'aprobada' as const, revisadas: 4, de: 4 },
-                  { zona: 'B', resultado: 'aprobada' as const, revisadas: 2, de: 2 },
+                  { zona: 'TA', resultado: 'aprobada' as const, revisadas: 4, de: 4 },
+                  { zona: 'BA', resultado: 'aprobada' as const, revisadas: 2, de: 2 },
                 ],
               },
             },

@@ -18,6 +18,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { nivelesDelRack } from '../niveles-del-rack';
+import { zonaDelSupervisorSql } from './zona-del-supervisor';
 import {
   MAX_EN_VIVO,
   ZONA_HORARIA,
@@ -290,7 +291,7 @@ export class InventorySupervisorLecturaService {
 
       const { rows: racks } = (await trx.raw(
         `SELECT s.aisle_id, COALESCE(r.code, CASE WHEN s.aisle_id IS NULL THEN 'Sin rack' ELSE 'anaquel sin código' END) AS codigo,
-                b.zona, s.pass::int AS pass, s.status, s.holder_id, s.taken_at, s.finished_at, s.finished_by, s.released_at,
+                ${zonaDelSupervisorSql('b')} AS zona, s.pass::int AS pass, s.status, s.holder_id, s.taken_at, s.finished_at, s.finished_by, s.released_at,
                 COALESCE(s.held_by, '{}') AS held_by
            FROM commercial.inventory_count_rack_state s
            LEFT JOIN commercial.v_warehouse_racks r ON r.id = s.aisle_id AND r.warehouse_id = ?::uuid
@@ -375,7 +376,7 @@ export class InventorySupervisorLecturaService {
     const r = (await trx('commercial.v_warehouse_racks as r')
       .join('commercial.warehouse_bins as b', 'b.id', 'r.id')
       .where({ 'r.id': rackId, 'r.warehouse_id': f.warehouse_id })
-      .first('r.code', 'b.zona')) as { code: string; zona: string | null } | undefined;
+      .first('r.code', trx.raw(`${zonaDelSupervisorSql('b')} AS zona`))) as { code: string; zona: string | null } | undefined;
     if (!r) throw new NotFoundException('Ese anaquel no es del mapa de este almacén.');
     const zona = r.zona ?? '-';
     if (alcance.zonas && !alcance.zonas.includes(zona)) {

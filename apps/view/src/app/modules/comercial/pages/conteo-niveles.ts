@@ -203,14 +203,39 @@ export function repartirSinVisitar(
 }
 
 /**
- * `[ICR.Z1.3]` La unidad en palabras del piso, con número: «3 cajas», «1 pieza». Nunca la sigla sola
- * (criterio de Edgar: CJA → cajas). Una sigla que no se conoce se muestra tal cual, en minúsculas.
+ * ⭐ `[ICR.Z1.23]` La unidad junto a un número, ABREVIADA: «3 cja», «1 pza», «2 paq», «5 kg».
+ * Edgar, 2-dic (prueba de campo): *«podemos abreviar a pza, cja, paq»* — reemplaza el criterio del
+ * 1-dic (CJA → «cajas»). La sigla sale de la ficha de Kepler de la sucursal (`unidadesDeConteo`).
+ * ⛔ Sin unidad NO se rellena «piezas» (decía «2 piezas» de un producto que Kepler lleva en paquetes):
+ * devuelve '' y el número va solo. `_cantidad` queda por compatibilidad (la abreviatura no tiene plural).
  */
-export function palabraDeUnidad(unidad: string | null | undefined, cantidad: number | null | undefined): string {
+const ABREVIATURA: Record<string, string> = {
+  PZA: 'pza', PZ: 'pza', PIEZA: 'pza', PIEZAS: 'pza',
+  CJA: 'cja', CAJA: 'cja', CJ: 'cja',
+  PAQ: 'paq', PAQUETE: 'paq',
+  KGS: 'kg', KG: 'kg', KILO: 'kg',
+  DIS: 'dsp', DSP: 'dsp', BOL: 'bol', BOLSA: 'bol', BTO: 'bto', BULTO: 'bto',
+};
+export function palabraDeUnidad(unidad: string | null | undefined, _cantidad?: number | null): string {
+  const u = String(unidad ?? '').trim().toUpperCase();
+  if (!u) return '';
+  return ABREVIATURA[u] ?? u.toLowerCase();
+}
+
+/** «3 cja» · «12» (sin unidad conocida, el número solo: nunca un «piezas» inventado). Puro. */
+export function cantidadConUnidad(cantidad: number | string | null | undefined, unidad: string | null | undefined): string {
+  const ab = palabraDeUnidad(unidad);
+  return ab ? `${cantidad} ${ab}` : String(cantidad ?? '');
+}
+
+/**
+ * La unidad con su NOMBRE, para frases sin número («¿La caja trae 24?»). Sin unidad → ''.
+ */
+export function nombreDeUnidad(unidad: string | null | undefined, cantidad: number | null | undefined): string {
   const u = String(unidad ?? '').trim().toUpperCase();
   const uno = cantidad === 1;
   const tabla: Record<string, [string, string]> = {
-    '': ['pieza', 'piezas'], PZA: ['pieza', 'piezas'], PZ: ['pieza', 'piezas'], PIEZA: ['pieza', 'piezas'],
+    PZA: ['pieza', 'piezas'], PZ: ['pieza', 'piezas'], PIEZA: ['pieza', 'piezas'],
     CJA: ['caja', 'cajas'], CAJA: ['caja', 'cajas'], CJ: ['caja', 'cajas'],
     PAQ: ['paquete', 'paquetes'], PAQUETE: ['paquete', 'paquetes'],
     KGS: ['kilo', 'kilos'], KG: ['kilo', 'kilos'], DIS: ['exhibidor', 'exhibidores'], DSP: ['exhibidor', 'exhibidores'],
@@ -220,6 +245,7 @@ export function palabraDeUnidad(unidad: string | null | undefined, cantidad: num
   return p ? p[uno ? 0 : 1] : u.toLowerCase();
 }
 
+
 /** La tarjeta «Anotado» (contrato de pantalla §3): qué, cuánto en su unidad, dónde y lo que lleva. */
 export interface Anotado {
   scan_uuid: string;
@@ -228,6 +254,8 @@ export interface Anotado {
   unidad: string | null;
   /** Piezas equivalentes; `null` = la unidad es la pieza o no se sabe (ver `sinEquivalencia`). */
   piezas: number | null;
+  /** `[ICR.Z1.23]` La unidad base de la ficha de Kepler, para decir el equivalente («= 24 pza»). */
+  unidadBase?: string | null;
   sinEquivalencia: boolean;
   anaquel: string | null;
   nivel: string | null;
@@ -243,10 +271,10 @@ export interface Anotado {
 
 /** Las líneas de la tarjeta «Anotado», en palabras. Puro. */
 export function lineasDeAnotado(a: Anotado): { titulo: string; cuanto: string; llevas: string | null; senal: string | null } {
-  const cuanto = a.partesTexto ? a.partesTexto : `${a.cantidad} ${palabraDeUnidad(a.unidad, a.cantidad)}`;
+  const cuanto = a.partesTexto ? a.partesTexto : cantidadConUnidad(a.cantidad, a.unidad);
   const extra = a.sinEquivalencia
-    ? ' (falta saber cuántas piezas trae: avisa al supervisor)'
-    : a.piezas != null ? ` (= ${a.piezas} ${palabraDeUnidad(null, a.piezas)})` : '';
+    ? ' (falta saber cuánto trae: avisa al supervisor)'
+    : a.piezas != null ? ` (= ${cantidadConUnidad(a.piezas, a.unidadBase)})` : '';
   const donde = a.anaquel ? ` en ${a.anaquel}${a.nivel ? ` · ${a.nivel}` : ''}` : '';
   // `[ICR.Z1.17]` «Anotado sin nombre: 12 piezas en TC06 · nivel 2. El supervisor le pone nombre.»
   if (a.sinNombre)
@@ -259,7 +287,7 @@ export function lineasDeAnotado(a: Anotado): { titulo: string; cuanto: string; l
   return {
     titulo: `Anotado: ${a.nombre}`,
     cuanto: (a.sumo ? `Sumaste ${cuanto}` : cuanto) + extra + donde,
-    llevas: a.llevas != null && a.sumo ? `Llevas aquí: ${a.llevas} ${palabraDeUnidad(a.unidad, a.llevas)}` : null,
+    llevas: a.llevas != null && a.sumo ? `Llevas aquí: ${cantidadConUnidad(a.llevas, a.unidad)}` : null,
     senal: a.sinSenal ? 'Se sube cuando vuelva la señal' : null,
   };
 }
@@ -277,9 +305,9 @@ const mayuscula = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slic
 
 /**
  * ⭐ `[ICR.Z1.3]` Contrato de pantalla §2 fila 5: **la unidad como botones**, no como menú:
- * `Piezas · Cajas de 24 · Paquetes de 6`. Más de 3 → las 3 más usadas con ESTE producto en este
+ * `Pza · Cja de 24 pza · Paq de 6 pza`. Más de 3 → las 3 más usadas con ESTE producto en este
  * teléfono (`usadas`, la más reciente primero) y lo demás detrás de «Otra». Sin uso, la nativa
- * primero y luego de menor a mayor. Una unidad sin factor conocido lo DICE: «Cajas (no sé cuántas piezas)».
+ * primero y luego de menor a mayor. Una unidad sin factor conocido lo DICE: «Cja (no sé cuánto trae)».
  */
 export function botonesDeUnidad(
   unidades: readonly { unit: string; factor: number | null; es_nativa?: boolean }[],
@@ -291,13 +319,14 @@ export function botonesDeUnidad(
     (usos.get(b.unit.toUpperCase()) ?? 0) - (usos.get(a.unit.toUpperCase()) ?? 0)
     || Number(!!b.es_nativa) - Number(!!a.es_nativa)
     || (a.factor ?? Number.MAX_SAFE_INTEGER) - (b.factor ?? Number.MAX_SAFE_INTEGER));
+  const nativa = unidades.find((u) => u.es_nativa)?.unit ?? null;
   const elegidas = orden.slice(0, 3);
   const cabeLaLarga = elegidas.length < 3;
   const botones = elegidas.map((u) => {
-    const plural = mayuscula(palabraDeUnidad(u.unit, 2));
+    const plural = mayuscula(palabraDeUnidad(u.unit));
     const completa = u.es_nativa || u.factor === 1
       ? plural
-      : u.factor != null ? `${plural} de ${u.factor}` : `${plural} (no sé cuántas piezas)`;
+      : u.factor != null ? `${plural} de ${cantidadConUnidad(u.factor, nativa)}` : `${plural} (no sé cuánto trae)`;
     return { unit: u.unit, etiqueta: cabeLaLarga ? completa : plural, completa };
   });
   return { botones, hayMas: unidades.length > 3 };
@@ -309,7 +338,7 @@ export function botonesDeUnidad(
  * («Verifica que 1 caja traiga 24 piezas. Si no, toca otra unidad y avisa al supervisor.»).
  */
 export function preguntaDelFactor(unidad: string | null | undefined, factor: number): string {
-  const una = palabraDeUnidad(unidad, 1);
+  const una = nombreDeUnidad(unidad, 1);
   const femeninas = new Set(['caja', 'bolsa', 'pieza']);
   const articulo = femeninas.has(una) ? 'La' : 'El';
   const n = Number.isInteger(factor) ? String(factor) : String(+factor.toFixed(3));

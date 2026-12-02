@@ -17,7 +17,7 @@ import { InputIconModule } from 'primeng/inputicon';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import type {
   CorteArqueo, CorteCobro, CorteConteoCajero, CorteConteoFuera, CorteCuadre, CorteDeclaracionCajero, CorteEstadoCobro, CorteLlegadaEstado, CorteRow, CorteSucursalResumen,
-  CortesSucursalesResponse, FacturaContado, FacturasContadoResponse,
+  CortesLlegadaAnexo, CortesSucursalesResponse, FacturaContado, FacturasContadoResponse,
 } from '@megadulces/contracts';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { environment } from '../../../../environments/environment';
@@ -29,7 +29,7 @@ import { ContextHelpComponent } from '../../../shared/context-help/context-help.
 import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
 import {
   type Sev, type NotaDeposito, plural, diasEntre, hoyMx, variantesDeFolio, consultaDeCortes, celdaLlegada, fraseDelCorte, llegadaDelCobro, ligaAlRastro,
-  notasDelDeposito, otrosCortesDelDeposito, ligadoPorBancos,
+  notasDelDeposito, otrosCortesDelDeposito, ligadoPorBancos, aplicarAnexo,
 } from './cortes-sucursales.shared';
 
 // `[CSU.32]` Viven en `cortes-sucursales.shared.ts` (las usa también «Facturas de contado»); se re-exportan aquí para
@@ -437,7 +437,16 @@ export function cuentasPorSaber(cortes: readonly CorteRow[]): { cuenta: string; 
 }
 
 /** `[CSU.31]` Un trozo de la frase del periodo: texto, o un número que abre sus cortes (`filtro`). */
-export interface TrozoFrase { texto: string; filtro?: FiltroCortes }
+export interface TrozoFrase { texto: string; filtro?: FiltroCortes; reserva?: true }
+
+/**
+ * `[CSU.33]` Mientras el anexo no llega, la frase guarda el lugar de lo que va a decir (lo que llegó, lo por saber, lo sin
+ * conciliar y la venta sin forma de pago) con un esqueleto del MISMO texto: se acomoda en renglones como el final, a
+ * cualquier ancho, y la pantalla no salta al llegar el anexo (DESIGN §V: CLS 0). Medido sin la reserva, en la prueba
+ * visual: la lista bajaba 21 px en escritorio, 86 en el Fold y 136 en el celular.
+ */
+export const RESERVA_LLEGADA = ' $0,000,000.00 no se pueden saber todavía: Bancos no tiene el estado de cuenta de esa fecha (XXXX 0000 llega al 00/00/00), en 00 cortes. 00 cortes tienen $000,000.00 sin conciliar: sin renglón del banco ni entrada de Caja General que los respalde.';
+export const RESERVA_VENTA = ' 00 cortes tienen venta sin forma de pago por $000,000.00.';
 
 /**
  * `[CSU.31]` La respuesta del periodo, en una frase (Q.1, CSU.UI.10): dónde está el dinero que Kepler aplicó a los
@@ -446,7 +455,7 @@ export interface TrozoFrase { texto: string; filtro?: FiltroCortes }
  */
 export function fraseDelPeriodo(
   cortes: readonly CorteRow[],
-  ctx: { hoy: string; plazo: number; llegadaMedida: boolean; ventaMedida: boolean; donde: string | null; diasConFuera: ReadonlySet<string> },
+  ctx: { hoy: string; plazo: number; llegadaMedida: boolean; ventaMedida: boolean; donde: string | null; diasConFuera: ReadonlySet<string>; midiendo?: boolean },
 ): TrozoFrase[] {
   if (!cortes.length) return [];
   const r = (f: FiltroCortes) => resumenDelFiltro(cortes, f, ctx.hoy, ctx.plazo, ctx.diasConFuera);
@@ -455,7 +464,11 @@ export function fraseDelPeriodo(
   const aplicado = Math.round(cortes.reduce((s, c) => s + c.cobros.reduce((x, b) => x + b.monto, 0), 0) * 100) / 100;
   const inicio = ctx.donde ? `En ${ctx.donde}, de` : 'De';
   if (!ctx.llegadaMedida) {
-    add(`${inicio} los cortes, Kepler aplicó ${money(aplicado)} en depósitos. No se pudo medir si ese dinero llegó al banco o a Caja General.`);
+    // [CSU.33] Con la llegada pedida aparte, mientras no llega se dice que se está midiendo (no «no se pudo»).
+    add(ctx.midiendo
+      ? `${inicio} los cortes, Kepler aplicó ${money(aplicado)} en depósitos. Midiendo si ese dinero ya llegó al banco o a Caja General…`
+      : `${inicio} los cortes, Kepler aplicó ${money(aplicado)} en depósitos. No se pudo medir si ese dinero llegó al banco o a Caja General.`);
+    if (ctx.midiendo) t.push({ texto: RESERVA_LLEGADA, reserva: true });
   } else {
     const llego = r('con_llegada').monto ?? 0;
     const puente = Math.round(cortes.reduce((s, c) => s + (c.llegada?.puente ?? 0), 0) * 100) / 100;
@@ -487,7 +500,7 @@ export function fraseDelPeriodo(
     add('.');
   }
   if (!ctx.ventaMedida) {
-    add(' La venta del turno no se pudo medir.');
+    if (ctx.midiendo) t.push({ texto: RESERVA_VENTA, reserva: true }); else add(' La venta del turno no se pudo medir.');
   } else {
     const vs = r('venta_sin_forma_de_pago');
     if (vs.cortes) {
@@ -581,7 +594,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
         <!-- [CSU.31] La respuesta del periodo (Q.1): dónde está el dinero. Cada número abre sus cortes (CSU.UI.2). -->
         @if (frase().length) {
           <p class="cs-respuesta">@for (t of frase(); track $index) {@if (t.filtro) {<button type="button" class="cs-link cs-link-frase" [class.cs-link-on]="filtro() === t.filtro"
-              [attr.aria-pressed]="filtro() === t.filtro" (click)="ponerFiltro(t.filtro, false)">{{ t.texto }}</button>} @else {<span>{{ t.texto }}</span>}}</p>
+              [attr.aria-pressed]="filtro() === t.filtro" (click)="ponerFiltro(t.filtro, false)">{{ t.texto }}</button>} @else if (t.reserva) {<span class="cs-reserva" aria-hidden="true">{{ t.texto }}</span>} @else {<span>{{ t.texto }}</span>}}</p>
         }
 
         <app-metric-strip [items]="kpiItems()" [instant]="true" ariaLabel="Resumen de cortes del periodo" [selected]="drillActivo()" (drill)="ponerFiltro($any($event), true)" />
@@ -618,7 +631,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
             <div class="cs-bh"><h2 id="cs-h-cortes">Cortes @if (selSuc(); as s) { · {{ s.sucursal_nombre }} }</h2>
               <span class="cs-hint" aria-live="polite">
                 <!-- [CSU.31] CSU.UI.2: con un filtro, cuántos de cuántos y cuánto suman —el número de la cifra que lo abrió—. -->
-                @if (filtro() !== 'todos') { <b>{{ resumenFiltroActivo().cortes }} de {{ cortesEnAlcance().length }} cortes · {{ etiquetaFiltro(filtro(), plazo()) }}@if (resumenFiltroActivo().monto !== null) { · {{ money(resumenFiltroActivo().monto!) }} }@if (filtro() === 'fuera_de_corte') { · {{ fueraEnLista().n }} conteo(s)@if (fueraEnLista().fuera) { ({{ fueraEnLista().fuera }} más en días sin cortes, que la lista no muestra) } }</b> · <button type="button" class="cs-link" (click)="ponerFiltro('todos', false)">Quitar filtro</button> · }
+                @if (filtro() !== 'todos' && llegadaMidiendo() && filtroDeLlegada()) { <b aria-busy="true">Midiendo «{{ etiquetaFiltro(filtro(), plazo()) }}»…</b> · <button type="button" class="cs-link" (click)="ponerFiltro('todos', false)">Quitar filtro</button> · } @else if (filtro() !== 'todos') { <b>{{ resumenFiltroActivo().cortes }} de {{ cortesEnAlcance().length }} cortes · {{ etiquetaFiltro(filtro(), plazo()) }}@if (resumenFiltroActivo().monto !== null) { · {{ money(resumenFiltroActivo().monto!) }} }@if (filtro() === 'fuera_de_corte') { · {{ fueraEnLista().n }} conteo(s)@if (fueraEnLista().fuera) { ({{ fueraEnLista().fuera }} más en días sin cortes, que la lista no muestra) } }</b> · <button type="button" class="cs-link" (click)="ponerFiltro('todos', false)">Quitar filtro</button> · }
                 @if (q().trim()) { {{ cortes().length }} de {{ cortesBase().length }} corte(s) con «{{ q().trim() }}» · <button type="button" class="cs-link" (click)="limpiarBusqueda()">limpiar</button> · } @else { {{ diasDeCortes().length }} día(s) · {{ cortes().length }} corte(s) · } pendiente {{ money(pendienteVisible()) }}@if (fueraVisibles().length) { · <button type="button" class="cs-link" (click)="ponerFiltro('fuera_de_corte', false)">{{ fueraVisibles().length }} conteo(s) fuera de corte</button> por {{ money(sumaFuera(fueraVisibles())) }} }
                 <!-- [CSU.31] CSU.UI.1: el último cobro HASTA HOY; los que Kepler fechó en el futuro se dicen y se buscan. -->
                 @if (ultimoCobro().fecha; as u) { · último cobro aplicado en Kepler: {{ dmy(u) }} }@if (ultimoCobro().futuros) { · <button type="button" class="cs-link" (click)="buscar(dmy(ultimoCobro().primeraFutura!))">{{ ultimoCobro().futuros }} cobro(s) con fecha posterior a hoy</button> }
@@ -673,7 +686,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
                           <td role="cell" class="ta-r num" data-label="Cobrado en Kepler" [class.muted]="!c.cobrado">{{ c.cobrado ? money(c.cobrado) : '—' }}</td>
                           <td role="cell" class="ta-r num cs-strong" data-label="Saldo" [class.cs-bad]="c.saldo > 0.005 && vencido(c)">{{ money(c.saldo) }}</td>
                           @let lc = celdaDeLlegada(c);
-                          <td role="cell" data-label="¿Llegó?">@if (lc) { <p-tag [value]="lc.label" [severity]="lc.sev" styleClass="cs-tag" /> } @else { <p-tag [value]="cobroLabel(c.estado_cobro)" [severity]="cobroSev(c.estado_cobro)" styleClass="cs-tag" /> }
+                          <td role="cell" data-label="¿Llegó?">@if (lc) { <p-tag [value]="lc.label" [severity]="lc.sev" styleClass="cs-tag" /> } @else if (llegadaMidiendo()) { <span class="muted cs-midiendo">midiendo…</span> } @else { <p-tag [value]="cobroLabel(c.estado_cobro)" [severity]="cobroSev(c.estado_cobro)" styleClass="cs-tag" /> }
                             @if (lc && c.estado_cobro === 'sobrecobrado') { <p-tag [value]="cobroLabel(c.estado_cobro)" [severity]="cobroSev(c.estado_cobro)" styleClass="cs-tag" /> }
                             @if (c.cobros_cancelados.length) { <p-tag [value]="c.cobros_cancelados.length + ' cancelado' + (c.cobros_cancelados.length > 1 ? 's' : '')" severity="secondary" styleClass="cs-tag" [attr.title]="'Cobros cancelados en Kepler: no suman'" /> }</td>
                           @let cc = celdaDelCorte(c);
@@ -728,6 +741,8 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
                   <div class="cs-empty"><i class="pi pi-search" aria-hidden="true"></i><span>Ningún corte coincide con «{{ q().trim() }}»{{ filtro() !== 'todos' ? ' entre «' + etiquetaFiltro(filtro(), plazo()) + '»' : '' }}.</span>
                     @if (enOtrasSucursales()) { <span>Hay {{ enOtrasSucursales() }} en otras sucursales · <button type="button" class="cs-link" (click)="pickSuc(null)">ver todas</button></span> }
                     <button type="button" class="cs-link" (click)="limpiarBusqueda()">Limpiar búsqueda</button></div>
+                } @else if (llegadaMidiendo() && filtroDeLlegada()) {
+                  <div class="cs-empty" aria-busy="true"><i class="pi pi-clock" aria-hidden="true"></i><span>Midiendo si el dinero llegó: «{{ etiquetaFiltro(filtro(), plazo()) }}» aparece en cuanto termine.</span></div>
                 } @else {
                   <div class="cs-empty"><i class="pi pi-check-circle" aria-hidden="true"></i><span>{{ filtro() !== 'todos' ? 'Ningún corte en «' + etiquetaFiltro(filtro(), plazo()) + '».' : 'Sin cortes en el periodo.' }}</span>
                     @if (filtro() !== 'todos') { <button type="button" class="cs-link" (click)="ponerFiltro('todos', false)">Quitar filtro</button> }</div>
@@ -761,7 +776,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
         <ng-template #detalleCorte let-c>
               <p class="cs-hint cs-pad">{{ c.sucursal | sucursal }} · {{ dmy(c.fecha) }}@if (c.arqueo?.cajero) { · cerró {{ c.arqueo?.cajero_nombre || c.arqueo?.cajero }} }</p>
               <!-- La respuesta del corte, primero (Q.1). -->
-              @if (fraseCorte(c); as fr) { <p class="cs-frase-corte">{{ fr }}</p> }
+              @if (fraseCorte(c); as fr) { <p class="cs-frase-corte">{{ fr }}</p> } @else if (llegadaMidiendo()) { <p class="cs-frase-corte cs-midiendo" aria-busy="true">Midiendo si el dinero del corte llegó…</p> }
               @if (c.venta_sin_forma_de_pago != null) { <p class="cs-frase-corte">El turno vendió <b>{{ money(c.venta_sin_forma_de_pago) }}</b> más de lo que la caja registró cobrado: venta sin forma de pago (paso 1).</p> }
 
               <!-- [CSU.34] Del corte al banco: el dinero del corte en el orden en que se mueve — el corte, lo que contó el
@@ -846,6 +861,8 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
                   }
                 } @else if (ventaMedida()) {
                   <p class="cs-hint">No se pudo ligar la venta de este turno: el corte no trae caja-turno, Kepler no tiene sus tickets, o el mismo turno se repite en otro corte cercano.</p>
+                } @else if (llegadaMidiendo()) {
+                  <p class="cs-hint" aria-busy="true">Midiendo la venta del turno…</p>
                 } @else {
                   <p class="cs-hint">La venta del turno <b>no se pudo medir</b> en esta consulta.</p>
                 }
@@ -1176,6 +1193,10 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
     .cs-nota-cr { display:block; }
     /* ── [CSU.34] Del corte al banco: una vía vertical. La línea y el punto son la estructura (sin cajas: CSU.UI.10);
        cada parada lleva su nombre a la izquierda, y en el celular encima. */
+    /* [CSU.33] Lo que todavía se está midiendo: en gris, con su palabra (no un cero, no un hueco). */
+    .cs-midiendo { font-size:var(--fs-xs); color:var(--text-muted); }
+    /* El lugar de lo que la frase va a decir: el mismo texto, sin leerse (esqueleto), sin animación. */
+    .cs-reserva { color:transparent; background:var(--hover-bg); border-radius:var(--r-sm); box-decoration-break:clone; -webkit-box-decoration-break:clone; user-select:none; }
     .cs-via { list-style:none; margin:0; padding:0; }
     .cs-via-n { position:relative; display:grid; grid-template-columns:7rem minmax(0, 1fr); gap:.6rem; padding:0 0 .55rem 1.1rem; }
     .cs-via-n::before { content:''; position:absolute; left:.22rem; top:1rem; bottom:0; border-left:2px solid var(--border-color); }
@@ -1263,6 +1284,14 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
   /** `[CSU.31]` ¿Se midió la llegada y la venta del turno? `null` o ausente = no (una API anterior a CSU.29, o la consulta falló). */
   readonly llegadaMedida = computed(() => (this.data()?.llegada ?? null) !== null);
   readonly ventaMedida = computed(() => (this.data()?.venta_sin_forma_de_pago ?? null) !== null);
+  /**
+   * `[CSU.33]` El anexo de la lista pedida con `llegada=aparte`: `midiendo` mientras no llega (un null es «todavía
+   * no», no «no se pudo medir»), `medido` cuando se colgó, `no_medido` si falló, y `completa` si la lista ya lo traía.
+   */
+  readonly anexo = signal<'midiendo' | 'medido' | 'no_medido' | 'completa'>('completa');
+  readonly llegadaMidiendo = computed(() => this.anexo() === 'midiendo');
+  /** El filtro puesto depende del anexo (la llegada o la venta del turno). */
+  readonly filtroDeLlegada = computed(() => FILTROS_DE_LLEGADA.has(this.filtro()) || this.filtro() === 'venta_sin_forma_de_pago');
 
   /** `[CSU.31]` Cuántos cortes y cuánto suma el filtro puesto, sobre la sucursal elegida o todas. */
   readonly resumenFiltroActivo = computed(() => resumenDelFiltro(this.cortesEnAlcance(), this.filtro(), hoyMx(), this.plazo(), this.diasConFuera()));
@@ -1273,7 +1302,7 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
     return FILTROS_CORTES.map((f) => {
       const sinMedir = (FILTROS_DE_LLEGADA.has(f) && !medida) || (f === 'venta_sin_forma_de_pago' && !this.ventaMedida());
       const n = f === 'todos' ? cortes.length : resumenDelFiltro(cortes, f, hoy, plazo, fuera).cortes;
-      return { value: f, label: `${etiquetaFiltro(f, plazo)} · ${sinMedir ? 'no se pudo medir' : n.toLocaleString('es-MX')}`, disabled: sinMedir };
+      return { value: f, label: `${etiquetaFiltro(f, plazo)} · ${sinMedir ? (this.llegadaMidiendo() ? 'midiendo…' : 'no se pudo medir') : n.toLocaleString('es-MX')}`, disabled: sinMedir };
     });
   });
 
@@ -1282,7 +1311,7 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
     if (!this.data()) return [];
     return fraseDelPeriodo(this.cortesEnAlcance(), {
       hoy: hoyMx(), plazo: this.plazo(), llegadaMedida: this.llegadaMedida(), ventaMedida: this.ventaMedida(),
-      donde: this.selSuc()?.sucursal_nombre ?? null, diasConFuera: this.diasConFuera(),
+      donde: this.selSuc()?.sucursal_nombre ?? null, diasConFuera: this.diasConFuera(), midiendo: this.llegadaMidiendo(),
     });
   });
 
@@ -1449,13 +1478,31 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
     const [a, b] = this.rangeDates || [];
     if (!this.mes() && a && b) { p.set('from', iso(a)); p.set('to', iso(b)); }
     else if (this.mes()) p.set('month', this.mes() as string);
-    this.http.get<CortesSucursalesResponse>(`${this.base}?${p.toString()}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    // [CSU.33] La lista y su anexo (la llegada al banco y la venta del turno) se piden EN PARALELO, y la lista no lo
+    // espera: medido en prod el 2026-11-30, el anexo era 0.44–0.52 s de una consulta de 1.6–1.9 s. Lo de una carga
+    // anterior no se cuelga de esta (`carga`).
+    const carga = ++this.carga;
+    this.listaSub?.unsubscribe();
+    this.anexoSub?.unsubscribe();
+    let lista: CortesSucursalesResponse | null = null;
+    let anexo: CortesLlegadaAnexo | null | undefined; // undefined = todavía no llega; null = falló
+    const colgar = () => { if (carga === this.carga && lista?.llegada_aparte && anexo !== undefined) this.colgarAnexo(lista, anexo); };
+    this.anexoSub = this.http.get<CortesLlegadaAnexo>(`${this.base}/llegada?${p.toString()}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (x) => { anexo = x; colgar(); },
+      error: () => { anexo = null; colgar(); },
+    });
+    const pl = new URLSearchParams(p);
+    pl.set('llegada', 'aparte');
+    this.listaSub = this.http.get<CortesSucursalesResponse>(`${this.base}?${pl.toString()}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
+        lista = d;
+        // Una API que no conoce `llegada=aparte` manda la lista completa: el anexo sobra.
+        if (d.llegada_aparte) this.anexo.set('midiendo'); else { this.anexoSub?.unsubscribe(); this.anexo.set('completa'); }
         this.data.set(d);
         // Revisión: si esta respuesta ya no trae la llegada (o la venta del turno) medida, un filtro que depende de
-        // ella daría una lista vacía que se lee como «ninguno»: se quita.
+        // ella daría una lista vacía que se lee como «ninguno»: se quita. [CSU.33] Con el anexo en camino, no todavía.
         const f = this.filtro();
-        if ((FILTROS_DE_LLEGADA.has(f) && (d.llegada ?? null) === null) || (f === 'venta_sin_forma_de_pago' && (d.venta_sin_forma_de_pago ?? null) === null)) this.filtro.set('todos');
+        if (!d.llegada_aparte && ((FILTROS_DE_LLEGADA.has(f) && (d.llegada ?? null) === null) || (f === 'venta_sin_forma_de_pago' && (d.venta_sin_forma_de_pago ?? null) === null))) this.filtro.set('todos');
         const s = this.selSuc();
         this.selSuc.set(s ? d.sucursales.find((x) => x.sucursal === s.sucursal) ?? null : null);
         // [BFU.4.5.12] La sucursal que pidió la liga de Bancos, una sola vez (si no está en el alcance, no se inventa).
@@ -1475,9 +1522,37 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
           }
         }
         this.loading.set(false);
+        colgar(); // si el anexo llegó antes que la lista
       },
-      error: () => { this.loading.set(false); this.err.set('No se pudieron cargar los cortes.'); },
+      error: () => { this.loading.set(false); this.err.set('No se pudieron cargar los cortes.'); this.anexoSub?.unsubscribe(); },
     });
+  }
+
+  private carga = 0;
+  private listaSub: Subscription | null = null;
+  private anexoSub: Subscription | null = null;
+
+  /**
+   * `[CSU.33]` Cuelga el anexo de la lista que se está viendo (o declara que no se pudo medir). El corte abierto se
+   * vuelve a tomar de la respuesta nueva; si resulta sin venta del turno ligada, sus facturas se vuelven a decidir
+   * (revisión de CSU.31: sin turno no se afirma «ningún ticket se facturó»).
+   */
+  private colgarAnexo(lista: CortesSucursalesResponse, a: CortesLlegadaAnexo | null): void {
+    if (this.data() !== lista) return; // la pantalla ya muestra otra cosa
+    if (!a) {
+      this.anexo.set('no_medido');
+      const f = this.filtro();
+      if (FILTROS_DE_LLEGADA.has(f) || f === 'venta_sin_forma_de_pago') this.filtro.set('todos');
+      return;
+    }
+    const d = aplicarAnexo(lista, a);
+    this.data.set(d);
+    this.anexo.set('medido');
+    const c = this.selCorte();
+    if (!c) return;
+    const k = d.cortes.find((x) => x.clave === c.clave) ?? null;
+    this.selCorte.set(k);
+    if (k && !k.venta_turno && this.ventaMedida()) this.pedirFacturas(k, true);
   }
 
   kpis(d: CortesSucursalesResponse): MetricStripItem[] {
@@ -1491,7 +1566,9 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
         label: 'Llegó a la empresa', value: ll.llego, format: 'currency2', tone: 'default', drill: 'con_llegada', drillLabel: 'Ver los cortes cuyo dinero ya llegó',
         sub: `${this.pct(ll.llego, ll.aplicado)} de lo cobrado${ll.por_saber > 0.005 ? ` · ${money(ll.por_saber)} por saber` : ''}`,
       }
-      : { label: 'Llegó a la empresa', value: 'No medido', format: 'text', tone: 'default', state: 'no_medido', stateNote: 'La consulta de la llegada al banco no respondió', sub: 'no se pudo medir' };
+      : this.llegadaMidiendo()
+        ? { label: 'Llegó a la empresa', value: 'Midiendo…', format: 'text', tone: 'default', state: 'no_medido', stateNote: 'Buscando cada depósito en el banco y en Caja General', sub: 'llega en un momento' }
+        : { label: 'Llegó a la empresa', value: 'No medido', format: 'text', tone: 'default', state: 'no_medido', stateNote: 'La consulta de la llegada al banco no respondió', sub: 'no se pudo medir' };
     const vsfp = d.venta_sin_forma_de_pago ?? null;
     return [
       { label: 'Vendido en cortes', value: t.vendido, format: 'currency2', tone: 'default', sub: `${t.cortes} cortes · ${d.sucursales.length} sucursales` },
@@ -1667,7 +1744,7 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
   }
   celdaDeLlegada(c: CorteRow): { label: string; sev: Sev } | null { return celdaLlegada(c, hoyMx(), this.plazo()); }
   fraseCorte(c: CorteRow): string | null { return fraseDelCorte(c); }
-  llegadaCobro(b: CorteCobro): { titulo: string; alerta: boolean } { return llegadaDelCobro(b); }
+  llegadaCobro(b: CorteCobro): { titulo: string; alerta: boolean } { return llegadaDelCobro(b, this.llegadaMidiendo()); }
   /** `[CSU.32]` A dónde lleva el folio de una factura del turno: su rastro, en el mes de la factura. */
   ligaRastro(f: FacturaContado): Record<string, string> { return ligaAlRastro(f); }
   aplicadoDe(c: CorteRow): number { return Math.round(c.cobros.reduce((t, b) => t + b.monto, 0) * 100) / 100; }

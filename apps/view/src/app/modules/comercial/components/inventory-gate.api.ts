@@ -50,6 +50,8 @@ export interface CompuertaDelFolio {
   bloqueos: string[];
   condiciones: CondicionDeCompuerta[];
   no_medido: string[];
+  /** `[ICR.Z1.24]` Revisiones que NO frenan la firma y quedan escritas en el acta como no hechas. */
+  pendientes_informativos?: string[];
   recuentos: {
     id: string;
     item_id: string;
@@ -135,6 +137,8 @@ export interface RenglonSinEquivalencia {
   product_name: string | null;
   count_1_unit?: string | null;
   count_2_unit?: string | null;
+  /** `[ICR.UI.13]` El 2.º conteo: en ciego, sin él el servidor no deja fijar la cantidad (409). */
+  count_2?: number | string | null;
   sin_equivalencia?: boolean;
   sin_equivalencia_pendiente?: boolean;
   /** `[ICR.UI.10]` La unidad base de Kepler: la cantidad que se fija va en ESTA unidad, no en «piezas». */

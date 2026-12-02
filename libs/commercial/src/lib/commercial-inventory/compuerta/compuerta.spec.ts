@@ -217,7 +217,8 @@ describe('[ICR.Z1.C] compuerta del cuadre a cero', () => {
       expect(c.cifra).toMatchObject({ hechas: 0, de: 1 });
       expect(c.faltan.items[0]).toMatchObject({ clave: 'p0', lista: 'pasan_a_cero', estado: 'sin_recuento', ubicaciones_posibles: 2 });
       expect(c.texto).toBe('Falta 1 producto por recontar.');
-      expect(r.puede_aplicar_cero).toBe(false);
+      expect(r.puede_aplicar_cero).toBe(true); // [ICR.Z1.25] informativa: no bloquea, se declara
+      expect(r.pendientes_informativos.length).toBeGreaterThan(0);
     });
 
     it('capturado en 0 también pasa a cero', () => {
@@ -263,7 +264,8 @@ describe('[ICR.Z1.C] compuerta del cuadre a cero', () => {
       expect(c.cumplida).toBe(false);
       expect(c.faltan.total).toBe(1);
       expect(c.faltan.items[0].estado).toBe('recuento_no_medido');
-      expect(r.puede_aplicar_cero).toBe(false);
+      expect(r.puede_aplicar_cero).toBe(true); // [ICR.Z1.25] informativa: no bloquea, se declara
+      expect(r.pendientes_informativos.length).toBeGreaterThan(0);
     });
 
     it('recuentos NO MEDIDOS pero nada pasa a cero → cumple (no hay nada que recontar)', () => {
@@ -275,7 +277,8 @@ describe('[ICR.Z1.C] compuerta del cuadre a cero', () => {
       const r = ev(conProductos(base(), []));
       expect(cond(r, 2).estado).toBe('no_medida');
       expect(cond(r, 3).estado).toBe('no_medida');
-      expect(r.puede_aplicar_cero).toBe(false);
+      expect(r.puede_aplicar_cero).toBe(true); // [ICR.Z1.25] informativa: no bloquea, se declara
+      expect(r.pendientes_informativos.length).toBeGreaterThan(0);
     });
 
     it('⛔ un renglón sin foto → sin medir', () => {
@@ -369,7 +372,7 @@ describe('[ICR.Z1.C] compuerta del cuadre a cero', () => {
     it('⛔ revisión NO MEDIDA con sobrantes → sin medir', () => {
       const e: EntradaCompuerta = { ...conProductos(base(), [sob]), revisiones_de_sobrante: { medido: false, motivo: 'x' } };
       expect(cond(ev(e), 3).estado).toBe('no_medida');
-      expect(ev(e).puede_aplicar_cero).toBe(false);
+      expect(ev(e).puede_aplicar_cero).toBe(true); // [ICR.Z1.25] informativa
     });
   });
 
@@ -468,7 +471,18 @@ describe('[ICR.Z1.C] compuerta del cuadre a cero', () => {
     const e = conMapa(conProductos(base(), [prod('p0', { contado: null })]), [ubic('t1', { estado: 'libre' }), ubic('b1', { zona: 'B' })]);
     const r = ev(e);
     expect(r.veredicto.titular).toBe('3 de 5');
-    expect(r.veredicto.texto).toBe('Todavía no puedes aplicar el cero. Faltan 1 ubicación abierta y 1 producto por recontar.');
+    // [ICR.Z1.25] Sólo la ubicación abierta frena; el recuento es informativo.
+    expect(r.veredicto.texto).toBe('Todavía no puedes aplicar el cero. Falta 1 ubicación abierta.');
+    expect(r.puede_aplicar_cero).toBe(false);
+    expect(r.pendientes_informativos).toContain('Pasan a cero recontados');
+  });
+
+  it('⛔ [ICR.Z1.25] NEGATIVA: con un anaquel abierto NO se firma aunque lo demás esté hecho; cerrado, sí (declarando lo pendiente)', () => {
+    const abierto = ev(conMapa(base(), [ubic('t1', { estado: 'libre' })]));
+    expect(abierto.puede_aplicar_cero).toBe(false);
+    const cerrado = ev(conProductos(base(), [prod('p0', { contado: null })]));
+    expect(cerrado.puede_aplicar_cero).toBe(true);
+    expect(cerrado.veredicto.texto).toContain('Quedará escrito que no se hizo');
   });
 
   it('⛔ [ICR.Z1.6] un NEGATIVO que nadie contó se recuenta antes del cero (al final y con su rótulo); un 0 capturado no', () => {

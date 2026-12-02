@@ -69,7 +69,46 @@ interface Presentacion { unit: string; factor: number; origin: UnidadDelTelefono
 type FilaDeEscalera = Parameters<typeof factorDeLaEscalera>[0][number];
 
 /**
+ * ⭐⭐ `[ICR.Z1.23]` **La LISTA de unidades sale de la ficha de Kepler de la SUCURSAL del folio**
+ * (`analytics.v_kepler_unit_ladder`, vista sobre `kepler_ods.kdii`: base `c11`, unidad dos `c80`,
+ * unidad tres `c83`). Edgar, 2-dic: *«seguimos teniendo problemas con unidades de medida, revisa que
+ * salgan del ODS, de la fuente de la verdad absoluta»*.
+ *
+ * Medido en prod (sólo lectura, 2-dic): en el folio de prueba INV-2026-00020 los 143 productos tienen
+ * ficha en la 04, y la unidad base que ofrecía el contador (código primario → `public.products.unit_sale`)
+ * difería de la ficha en **17 (12 %)**: pastas que Kepler lleva en KG con bulto de 20 salían como «PZA»,
+ * gomitas en PAQ como «PZA». En toda la 04: 9,633 SKU con ficha, **0** con base distinta entre
+ * sucursales, y 8,917 de 9,027 unidades no base (98.8 %) con factor resuelto con testigo de costo.
+ *
+ * Devuelve `null` si la sucursal no tiene ficha de ese SKU: entonces (y sólo entonces) se cae a lo de
+ * antes (códigos y catálogo), declarado. Puro.
+ */
+export function unidadesDeLaFicha(
+  fila: FilaDeEscalera | null | undefined,
+): { unit: string; nativa: boolean }[] | null {
+  const base = unidadCanonica(fila?.u1_label);
+  if (!fila || !base) return null;
+  const out = [{ unit: base, nativa: true }];
+  for (const u of [fila.u2_label, fila.u3_label]) {
+    const c = unidadCanonica(u);
+    if (!c || out.some((o) => o.unit === c)) continue;
+    out.push({ unit: c, nativa: false });
+  }
+  return out;
+}
+
+/** La fila de la ficha de ESA sucursal (`'04'`), o `undefined`. Puro. */
+export function fichaDeLaSucursal(
+  escalera: readonly FilaDeEscalera[],
+  sucursal: string | null | undefined,
+): FilaDeEscalera | undefined {
+  const s = String(sucursal ?? '').trim();
+  return s ? escalera.find((f) => String(f.sucursal ?? '').trim() === s && !!unidadCanonica(f.u1_label)) : undefined;
+}
+
+/**
  * Las unidades de UN producto con su factor verificado. Puro.
+ *  · `[ICR.Z1.23]` con `sucursal` y ficha de esa sucursal: las unidades son las de la FICHA (base = nativa).
  *  · candidatas: las de sus códigos (la del primario es la nativa) y las del producto (venta = nativa
  *    si no hubo primario; compra).
  *  · factor: nativa 1 · presentación en conflicto → null · vigente → su factor · escalera resuelta →
@@ -80,6 +119,7 @@ export function unidadesDelProducto(
   producto: { unit_sale: string | null; unit_purchase: string | null } | null,
   presentaciones: readonly Presentacion[],
   escalera: readonly FilaDeEscalera[],
+  sucursal?: string | null,
 ): { unit_default: string | null; units_available: UnidadDelTelefono[] } {
   const orden: { unit: string; nativa: boolean }[] = [];
   const agregar = (u: string | null | undefined, nativa: boolean) => {
@@ -87,9 +127,14 @@ export function unidadesDelProducto(
     if (!c || orden.some((o) => unidadCanonica(o.unit) === unidadCanonica(c))) return;
     orden.push({ unit: c, nativa });
   };
-  for (const c of [...codigos].sort((a, b) => Number(b.is_primary) - Number(a.is_primary))) agregar(c.unit, c.is_primary && !orden.some((o) => o.nativa));
-  agregar(producto?.unit_sale, !orden.some((o) => o.nativa));
-  agregar(producto?.unit_purchase, false);
+  const deLaFicha = unidadesDeLaFicha(fichaDeLaSucursal(escalera, sucursal));
+  if (deLaFicha) {
+    for (const u of deLaFicha) agregar(u.unit, u.nativa);
+  } else {
+    for (const c of [...codigos].sort((a, b) => Number(b.is_primary) - Number(a.is_primary))) agregar(c.unit, c.is_primary && !orden.some((o) => o.nativa));
+    agregar(producto?.unit_sale, !orden.some((o) => o.nativa));
+    agregar(producto?.unit_purchase, false);
+  }
   const units = orden.map(({ unit, nativa }): UnidadDelTelefono => {
     if (nativa) return { unit, factor: 1, factor_origen: 'nativa', es_nativa: true };
     const canon = unidadCanonica(unit);
@@ -144,6 +189,9 @@ export async function catalogoDelTelefono(
   }[];
   if (!productos.length) return [];
   const ids = productos.map((p) => p.product_id);
+  // `[ICR.Z1.23]` La sucursal de Kepler del folio (`warehouses.kepler_code`, como el export `[ICR.M12]`).
+  const { rows: wr } = await trx.raw(`SELECT btrim(kepler_code) AS suc FROM commercial.warehouses WHERE id = ?::uuid`, [folio.warehouse_id]);
+  const sucursal = ((wr ?? []) as { suc: string | null }[])[0]?.suc ?? null;
   const skus = [...new Set(productos.map((p) => (p.sku ?? '').trim()).filter(Boolean))];
 
   const { rows: codigos } = await trx.raw(
@@ -191,7 +239,7 @@ export async function catalogoDelTelefono(
 
   return productos.map((p) => {
     const cs = codigosDe.get(p.product_id) ?? [];
-    const { unit_default, units_available } = unidadesDelProducto(cs, p, presDe.get(p.product_id) ?? [], escDe.get((p.sku ?? '').trim()) ?? []);
+    const { unit_default, units_available } = unidadesDelProducto(cs, p, presDe.get(p.product_id) ?? [], escDe.get((p.sku ?? '').trim()) ?? [], sucursal);
     const barcodes = cs.map((c) => ({ barcode: c.barcode, unit: c.unit }));
     if (p.barcode_producto && !barcodes.some((b) => b.barcode === p.barcode_producto)) barcodes.push({ barcode: p.barcode_producto, unit: null });
     return filaDelCatalogo({

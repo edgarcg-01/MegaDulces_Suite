@@ -47,6 +47,7 @@ import {
   type Anotado, type NivelDeLaTira, type RespuestaDeNivel,
 } from './conteo-niveles';
 import { SENALES, type TipoDeSenal } from './conteo-senal';
+import { guardarAnotadoDelTelefono, leerAnotadoDelTelefono } from './conteo-anotado-del-telefono';
 import { loContasteEnElPrimero, textoNoSeAnoto } from './conteo-no-anotado';
 // `[ICR.Z1.18]` La hoja «Buscar producto» (agente T): búsqueda en vivo, «En este anaquel» primero, sin señal.
 import { BuscadorDeProductoConteoComponent, type ProductoElegidoDelBuscador } from '../components/buscador-de-producto-conteo.component';
@@ -368,7 +369,7 @@ interface CandidatoDeBusqueda {
               <div class="ic-ambiguo">
                 <span class="ic-ambiguo-cab">Contaste <b>{{ u.quantity }}</b> de {{ u.nombre || u.barcode || 'este producto' }}. ¿En qué unidad?</span>
                 @for (op of unidadesPara(u); track op.unit) {
-                  <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn" (click)="elegirUnidad(u.scan_uuid, op.unit)"><span class="p-button-label">{{ palabraDeUnidad(op.unit, 2) }}@if (op.factor && op.factor !== 1) { · traen {{ op.factor }} piezas }</span></button>
+                  <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn" (click)="elegirUnidad(u.scan_uuid, op.unit)"><span class="p-button-label">{{ palabraDeUnidad(op.unit, 2) }}@if (op.factor && op.factor !== 1) { · de {{ op.factor }} }</span></button>
                 }
                 @if (!unidadesPara(u).length) {
                   <span class="ic-ambiguo-sin">@if (offline.online()) { Buscando las unidades de este producto… } @else { Sin conexión no se pueden leer sus unidades: se piden al volver la señal. }</span>
@@ -1960,7 +1961,7 @@ export class ComercialInventoryCountComponent {
   readonly otraUnidad = signal<string>('');
   readonly unidadOtra = computed(() => this.unidad() === ComercialInventoryCountComponent.OTRA);
 
-  /** [ICR.Z1.3] Contrato §2 fila 3: «Caja de 24 piezas» · «Pieza» · «Caja (no sé cuántas piezas trae)». */
+  /** [ICR.Z1.3]/[ICR.Z1.23] «Cja de 24 pza» · «Pza» · «Cja (no sé cuánto trae)». */
   readonly presentacion = computed<string | null>(() => {
     const us = this.resolved()?.units_available ?? [];
     const u = this.unidad();
@@ -1970,7 +1971,7 @@ export class ComercialInventoryCountComponent {
     const una = palabraDeUnidad(op.unit, 1);
     const Una = una.charAt(0).toUpperCase() + una.slice(1);
     if (op.es_nativa || op.factor === 1) return Una;
-    return op.factor != null ? `${Una} de ${op.factor} ${palabraDeUnidad(nativa, op.factor)}` : `${Una} (no sé cuántas piezas trae)`;
+    return op.factor != null ? `${Una} de ${op.factor} ${palabraDeUnidad(nativa, op.factor)}` : `${Una} (no sé cuánto trae)`;
   });
 
   /** [ICR.Z1.3] Contrato §2 fila 12: lo anotado en el anaquel y conteo actuales, los últimos 5 (sin anaquel: los últimos 5). */
@@ -2046,15 +2047,15 @@ export class ComercialInventoryCountComponent {
       // permite elegir sin tener que acordarse del factor.
       etiqueta:
         u.es_nativa || !nativa
-          ? u.unit
+          ? palabraDeUnidad(u.unit)
           // ⛔ `[ICR.M55]` `factor === null` NO es 1: es «no se sabe», y se dice en la
           //    etiqueta. Antes se publicaba 1 y la opción se veía igual de confiable que
           //    las demás — de ahí salían 10 cajas guardadas como 10 piezas.
           : u.factor === null
-            ? `${u.unit} · no sé cuántas piezas trae`
+            ? `${palabraDeUnidad(u.unit)} · no sé cuánto trae`
             : u.factor === 1
-              ? u.unit
-              : `${u.unit} · 1 = ${u.factor} ${nativa}`,
+              ? palabraDeUnidad(u.unit)
+              : `${palabraDeUnidad(u.unit)} · 1 = ${u.factor} ${palabraDeUnidad(nativa)}`,
     }));
     // ⭐ Siempre al final: es la salida para el 83 % de productos que declaran una sola unidad.
     return [...base, { unit: ComercialInventoryCountComponent.OTRA, etiqueta: 'Otra unidad…' }];
@@ -2424,6 +2425,12 @@ export class ComercialInventoryCountComponent {
   private appStateHandle?: PluginListenerHandle;
 
   constructor() {
+    // `[ICR.Z1.25]` Cada cambio de lo anotado se guarda en el teléfono (sólo del folio ya cargado).
+    effect(() => {
+      const id = this.selectedFolioId();
+      const cs = this.capturasPropias();
+      if (id && this.anotadoCargadoDe === id) guardarAnotadoDelTelefono(id, untracked(() => this.auth.user()?.sub ?? null), cs);
+    });
     /*
       ⭐ `[ICR.T0]` **Al recargar la sesión o los permisos, las rechazadas se reintentan solas.**
       Un 403 «no estás asignado» o «sesión sin usuario» se arregla del lado del servidor; cuando
@@ -2669,6 +2676,8 @@ export class ComercialInventoryCountComponent {
             this.refreshDiscarded();
             this.refreshCatalogoLocal();
             this.refreshAmbiguos();
+            // `[ICR.Z1.25]` Lo anotado en este teléfono y, si la jornada seguía activa, retomarla.
+            this.retomarFolio(open[0].id);
             // `[ICR.M8b]` El rack NO se pide acá: entrar a la pantalla no es estar contando, y
             // pedirlo lo bloquearía a nombre de alguien que todavía no empezó — dejando al resto
             // del equipo sin ese rack. Se pide al iniciar la jornada (`startCount`).
@@ -2712,6 +2721,30 @@ export class ComercialInventoryCountComponent {
     this.rackActual.set(null);
     this.colaAgotada.set(null);
     this.puedoUnirme.set([]);
+    const id = this.selectedFolioId();
+    if (id) this.retomarFolio(id);
+  }
+
+  /**
+   * ⭐⭐ `[ICR.Z1.25]` Edgar, prueba de campo 2-dic: *«se cierra y muchas veces regresa a "iniciar
+   * conteo"»*. Al entrar a un folio: (1) se recarga la lista de lo anotado en ESTE teléfono por esta
+   * persona; (2) si el SERVIDOR dice que su jornada sigue activa en la vuelta actual, se retoma sola
+   * (`startCount` es idempotente y la cola le devuelve el anaquel que ya tenía). La fase y el
+   * anaquel siguen saliendo del servidor (`[ICR.T0]`); el teléfono sólo guarda la lista.
+   */
+  private anotadoCargadoDe: string | null = null;
+  private retomarFolio(id: string): void {
+    const uid = this.auth.user()?.sub ?? null;
+    this.capturasPropias.set(leerAnotadoDelTelefono(id, uid));
+    this.anotadoCargadoDe = id;
+    if (!uid || !this.offline.online()) return;
+    this.svc.inventorySessions(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (ss) => {
+        const activa = (ss ?? []).some((x) => x.user_id === uid && x.status === 'active');
+        if (activa && this.selectedFolioId() === id && !this.sessionActive() && !this.starting()) this.startCount();
+      },
+      error: () => { /* sin lectura: se queda en «Iniciar conteo», que también retoma */ },
+    });
   }
 
   startCount() {
@@ -4347,6 +4380,7 @@ export class ComercialInventoryCountComponent {
       this.anotado.set({
         scan_uuid: scanUuid, nombre: r?.product_name || r?.sku || barcode, cantidad: quantity, unidad: this.unidadEnviada(),
         piezas: conv ? conv.total : null, sinEquivalencia: this.sinEquivalencia(),
+        unidadBase: (this.resolved()?.units_available ?? []).find((o) => o.es_nativa)?.unit ?? null,
         anaquel: this.rackActual()?.aisle_id ? this.rackActual()?.code ?? null : null,
         nivel: nivel ? 'nivel ' + (nivel.nivel ?? nivel.code) : null,
         llevas: acum && !acum.vivas.some((c) => (c.unit ?? null) !== (this.unidadEnviada() ?? null)) ? acum.total : null,

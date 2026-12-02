@@ -398,8 +398,8 @@ suite('[ICR.SIM] Mini-simulación de un inventario total, de punta a punta (Post
     // Equipo (la pantalla llama setAssignments tras abrir).
     await conteo('CAP').setAssignments(folio, 'counter', ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'R1', 'R2'].map((p) => U[p as Persona]));
     await conteo('CAP').setAssignments(folio, 'supervisor', [U.S1, U.S2]);
-    await compuerta('CAP').asignarZonas(folio, { user_id: U.S1, zonas: ['T'] });
-    await compuerta('CAP').asignarZonas(folio, { user_id: U.S2, zonas: ['B'] });
+    await compuerta('CAP').asignarZonas(folio, { user_id: U.S1, zonas: ['TA', 'TB', 'TC'] });
+    await compuerta('CAP').asignarZonas(folio, { user_id: U.S2, zonas: ['BA'] });
     expect(folio).toBeTruthy();
   });
 
@@ -560,7 +560,7 @@ suite('[ICR.SIM] Mini-simulación de un inventario total, de punta a punta (Post
     control(!r5, 'S1 fija P5 en 18 pz con motivo', `S1 fijando P5: ${JSON.stringify(r5 && { s: r5.status, c: r5.code, m: r5.message })}`);
 
     // Muestras por zona (respuestas reales: lo capturado está; lo del mapa no capturado, no).
-    for (const zona of ['T', 'B']) {
+    for (const zona of ['TA', 'TB', 'TC', 'BA']) {
       const m: any = await compuerta('CAP').proponerMuestra(folio, zona);
       const g: any = await compuerta('CAP').guardarMuestra(folio, { zona, ronda: m.ronda, renglones: m.renglones.map((x: any) => ({ direccion: x.direccion, elegido: x.elegido, ubicacion_id: x.ubicacion_id, item_id: x.item_id, en_anaquel: x.direccion === 'captura_a_anaquel' })) } as never);
       nota(`muestra zona ${zona}: ${m.renglones.length} renglones → ${g.resultado} (fallas ${g.fallas})`);
