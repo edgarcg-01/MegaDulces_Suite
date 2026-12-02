@@ -1,35 +1,36 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 56 KB, 625 líneas, 23 secciones.
+> **Índice navegable** — 59 KB, 674 líneas, 24 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 35 | 67 | 2 | Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa |
-| 68 | 79 | 1 | Por qué, en cinco datos |
-| 80 | 95 | 1 | Las nueve etapas |
-| 96 | 112 | 1 | Etapa 0 · Reglas madre |
-| 113 | 133 | 2 | Etapa 1 · Planeación (4 a 2 semanas antes) |
-| 134 | 154 | 2 | Etapa 2 · Preparación física (2 semanas a 1 día antes) |
-| 155 | 172 | 1 | Etapa 3 · Corte (la hora cero) |
-| 173 | 193 | 2 | Etapa 4 · Conteo |
-| 194 | 212 | 2 | Etapa 5 · Cobertura y auditoría (antes de liberar a la cuadrilla) |
-| 213 | 239 | 2 | Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente) |
-| 240 | 261 | 2 | Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10) |
-| 262 | 286 | 2 | Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre) |
-| 287 | 302 | 1 | 9. Errores típicos y la etapa que los previene |
-| 303 | 316 | 1 | 10. Lo que no tiene evidencia (y cómo se va a medir) |
-| 317 | 327 | 1 | 11. Cómo se va a expandir este plan |
-| 328 | 369 | 3 | 12. Cómo se construye: Claude de PM, agentes de desarrollo |
-| 370 | 419 | 4 | 13. Cómo se evalúa una interfaz de esta fase |
-| 420 | 482 | 8 | 14. Capa 2 · Desarrollo, etapa por etapa |
-| 483 | 513 | 3 | 15. Dos principios que atraviesan todo el trabajo |
-| 514 | 541 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
-| 542 | 574 | 3 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
-| 575 | 652 | 8 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
-| 653 | 660 | 1 | Bitácora |
+| 36 | 68 | 2 | Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa |
+| 69 | 80 | 1 | Por qué, en cinco datos |
+| 81 | 96 | 1 | Las nueve etapas |
+| 97 | 113 | 1 | Etapa 0 · Reglas madre |
+| 114 | 134 | 2 | Etapa 1 · Planeación (4 a 2 semanas antes) |
+| 135 | 155 | 2 | Etapa 2 · Preparación física (2 semanas a 1 día antes) |
+| 156 | 173 | 1 | Etapa 3 · Corte (la hora cero) |
+| 174 | 194 | 2 | Etapa 4 · Conteo |
+| 195 | 213 | 2 | Etapa 5 · Cobertura y auditoría (antes de liberar a la cuadrilla) |
+| 214 | 240 | 2 | Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente) |
+| 241 | 262 | 2 | Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10) |
+| 263 | 287 | 2 | Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre) |
+| 288 | 303 | 1 | 9. Errores típicos y la etapa que los previene |
+| 304 | 317 | 1 | 10. Lo que no tiene evidencia (y cómo se va a medir) |
+| 318 | 328 | 1 | 11. Cómo se va a expandir este plan |
+| 329 | 370 | 3 | 12. Cómo se construye: Claude de PM, agentes de desarrollo |
+| 371 | 420 | 4 | 13. Cómo se evalúa una interfaz de esta fase |
+| 421 | 483 | 8 | 14. Capa 2 · Desarrollo, etapa por etapa |
+| 484 | 514 | 3 | 15. Dos principios que atraviesan todo el trabajo |
+| 515 | 542 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
+| 543 | 575 | 3 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
+| 576 | 653 | 8 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
+| 654 | 702 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
+| 703 | 710 | 1 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa
@@ -647,6 +648,55 @@ Lo midió la capa 3: **11 decisiones humanas por inventario**, más los **testig
 | N8 | **La prueba contra Postgres real es informativa en el CI**: una red de seguridad que no bloquea se ignora | — · decisión del PM: obligatoria para los archivos de `commercial-inventory` |
 | N9 | **Retirar lo muerto**: catálogo `warehouse_aisles`, escritura en `commercial.stock`, la prueba HTTP del reparto por pasillo | — · T2 |
 | N10 | **Capacitación y aviso a las sucursales** antes de la piloto | 1 · procedimiento |
+
+---
+
+## 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01)
+
+> *«Evaluando el funcionamiento del sistema, idealmente cuántos supervisores deben existir y cuál es
+> su rol a la hora de trabajar?»* Respuesta para Yurécuaro, con lo medido y lo que todavía no.
+
+### 19.1 El tamaño del trabajo, medido
+
+| Dato | Cifra | Medición |
+|---|---|---|
+| Ubicaciones a recorrer | 324 (286 tienda, 38 bodega) | [A5] |
+| Productos con existencia, más negativos | 2,029 + 217 | [A2], vista del libro |
+| Capturas esperadas por vuelta (producto × ubicación) | **~2,500**: 2,029 asignaciones vivas más los 487 productos sin ubicación | §18.3 |
+| Ritmo de captura | **~62 por hora-persona**, provisional: muestra de 27 capturas | [A7] — NO MEDIDO de verdad hasta la piloto |
+
+### 19.2 La cuadrilla que sale de esos números (estimación; se recalcula con [A10] después de la piloto)
+
+~2,500 capturas ÷ 62 por hora ≈ **40 horas-persona por vuelta**. En un domingo con ~8 horas de conteo:
+
+| Papel | Con segunda vuelta total | Con un conteo + muestra + recuento dirigido (D-Z2) |
+|---|---|---|
+| Contadores | ~10 | ~6 |
+| **Supervisores de zona** | **2** (1 por cada 8 contadores [I: GAO]) | **1–2** |
+| Equipo de recuento | 2 (una pareja) | 2 |
+| Mesa de control | 1 | 1 |
+| Capitán | 1 | 1 |
+
+**Recomendación del PM para la piloto: 2 supervisores de zona**, uno para la tienda (286 ubicaciones, muchas y chicas) y uno para la bodega (38 ubicaciones, pocas pero con cajas cerradas y pesadas, donde más pesa el error de unidad). Ninguno de los dos supervisa la zona de su propia tienda si es personal de ella (K7).
+
+### 19.3 Qué hace un supervisor de zona mientras se cuenta
+
+**Lo que el sistema ya hace por él** (§15): repartir los racks, entregar el siguiente al cerrar, mandar la segunda vuelta a otra persona, detectar quién lleva mucho tiempo con un rack.
+
+**Lo que le queda, en orden de frecuencia:**
+
+| # | Tarea | Por qué es suya |
+|---|---|---|
+| 1 | **Ver el veredicto de su zona**: «faltan 12 ubicaciones; nadie detenido» o «Juan lleva 25 min en B-07» | Es la única pregunta que contesta su pantalla (P3a, capa 4) |
+| 2 | **Distinguir «detenido» de «sin señal»** antes de actuar | Reasignar a alguien que sólo perdió la señal duplica el conteo (G2) |
+| 3 | **Liberar o reasignar una ubicación** cuando de verdad alguien se fue o no avanza | Es una decisión: el sistema no sabe por qué se detuvo |
+| 4 | **Hacer la muestra por zona** en los dos sentidos (anaquel → captura y captura → anaquel) | Es la quinta condición del acta (§17). Si su zona no pasa, manda recontarla entera con otro equipo |
+| 5 | **Resolver dudas en el piso**: un producto que nadie reconoce, una caja abierta, mercancía que no es de la tienda | Atención en persona; no se automatiza |
+| 6 | Avisar a la mesa de control cuando su zona está cerrada | Alimenta la compuerta |
+
+**Lo que NO hace:** contar su propia zona; ver el teórico o las diferencias durante el conteo (G1: rompería el conteo ciego por voz); aprobar el ajuste; firmar el acta (la firma el capitán).
+
+⚠️ **Hoy la empresa tiene un solo «Supervisor de inventarios»** (capa 3) y en el ensayo del 1-dic supervisó Prevención, que choca con «quien audita no opera». Para la piloto hacen falta **dos personas con la llave de supervisar** que no sean de Prevención ni encargados de la tienda. Los nombres son de Edgar.
 
 ---
 
