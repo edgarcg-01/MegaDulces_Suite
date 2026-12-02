@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 63 KB, 687 líneas, 24 secciones.
+> **Índice navegable** — 64 KB, 688 líneas, 24 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -28,9 +28,9 @@
 | 484 | 514 | 3 | 15. Dos principios que atraviesan todo el trabajo |
 | 515 | 542 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
 | 543 | 577 | 5 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
-| 578 | 666 | 10 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
-| 667 | 715 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
-| 716 | 723 | 1 | Bitácora |
+| 578 | 667 | 11 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
+| 668 | 716 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
+| 717 | 724 | 1 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa
@@ -608,6 +608,7 @@ ubicaciones»*): el **mapa** está completo —324 ubicaciones, 286 de tienda y 
 tienen ubicación; 487 no. De los 217 negativos, sólo 35 tienen ubicación. Hay 71 ubicaciones sin
 ningún producto asignado (55 de tienda, 16 de bodega) y 67 productos asignados sin existencia.
 - Contar no depende de la asignación: se cuenta lo que hay en cada ubicación, esté asignado o no.
+- ⛔ **Pero el REPARTO sí dependía de ella** (medido el 2026-12-01 en el código de prod `c02e0ef60`): la cola sólo siembra los racks que tienen algún producto del folio asignado, así que en un folio total de Yurécuaro **8 de 56 racks no se le darían a nadie** (BA02–BA04 en bodega; TB15 y TC06–TC09 en tienda) — y un rack que nadie visita es justo lo «no contado» que el cuadre a cero existe para eliminar. Edgar: *«lo importante es que todo sea escaneado, no dónde se encuentre»*. → **Nuevo item `ICR.Z1.15` (T1): la cola reparte TODAS las ubicaciones activas del mapa**, tengan o no asignación; un rack vacío se cierra «vacío a propósito» (pieza `closed_empty` de la compuerta) y lo que se escanee ahí propone su asignación (`ICR.Z0.8`). Para el 2-dic se cubre en el procedimiento (guía).
 - Lo que sí depende: dirigir el recuento de «pasan a cero» y la lista de `ICR.Z1.12`. Para los 487 sin ubicación, el recuento tiene que **buscar**, no ir a un lugar.
 - ⭐ **Decisión del PM (principio 2): la captura completa el mapa sola** → nuevo item **`ICR.Z0.8`**. Cada producto contado en una ubicación donde no estaba asignado queda propuesto como asignación, con su origen «encontrado en el conteo». Después de la piloto, el mapa de productos de Yurécuaro sale casi completo sin que nadie lo capture.
 - **Lotes y caducidad (N4):** quedan **fuera de la piloto** y se evalúan con el ritmo ya medido; decisión del PM por defecto, Edgar la puede revertir.
