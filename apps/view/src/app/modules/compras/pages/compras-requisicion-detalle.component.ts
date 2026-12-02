@@ -360,6 +360,10 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                padding: .5rem .7rem; border-radius: var(--radius-md);
                border: 1px solid var(--surface-border); background: var(--surface-card); font-size: var(--fs-sm); }
     .rd-ruta i { color: var(--action); }
+    /* [PQ.112.8] Con un motivo de varios renglones el boton se encogia y recortaba su rotulo
+       ("Reintent" en escritorio, "einte" a 390 px; medido con la prueba visual del 2026-12-02).
+       No se encoge, y al dedo mide lo que pide el token (44 px en pointer coarse, nada en raton). */
+    .rd-ruta > button { flex-shrink: 0; min-height: var(--tap-min); }
     .rd-ruta-tenue { opacity: .85; }
     .rd-ruta-tenue i { color: var(--text-muted); }
     .rd-ruta-l { font-weight: 600; }

@@ -207,6 +207,19 @@ Rótulos raros: `500`, `250`, `400`, `CUB` y `SER` son la **unidad base** de su 
 cubeta, servicio): 66 renglones legítimos. Los **49 fuera de la escalera** son casi todos `CJA` de un
 producto cuya ficha no tiene caja (KG con BTO): ahí no hay factor y el servidor debe rechazar.
 
+⛔ **2026-12-02 — el caso llegó de Compras y ya movió costo (`[PQ.112.8]`).** La OC 08-0000563 (17104,
+ficha KG con bulto BTO ×20) salió en `CJA`. Medido en prod (sólo lectura): desde el 28-oct, **148
+renglones de 24 OC** escritas por la Suite van en `CJA` sobre productos cuya ficha **no tiene** `CJA`
+(101 son KG con BTO). Precisión al párrafo anterior: sí tienen factor (el del bulto); lo que no
+tienen es el rótulo. De los 61 que ya llegaron a orden de entrada, **55 entraron sin convertir**: el
+kardex sumó cada bulto como 1 KG al costo del bulto, y el costo promedio de Kepler (`kdik.c16`) quedó
+en el del bulto por KG (17031 en la 00: $1,056.04 contra $42.24 de la ficha, entrada `0010404`, con
+existencia previa 0). La conversión a mano que §3b.5 midió en la `CJA` de una ficha que sí la tiene
+**no ocurre** en la de una que no la tiene. Quedan 15 OC abiertas así. Contención: el escritor rechaza
+ese renglón (`frenoUnidadFueraDeFicha`) hasta que `[PQ.112.7]` escriba en la forma de Kepler. Costo
+declarado: de 473 requisiciones de la Suite en ese tramo habría frenado **28**, y **22 eran mixtas**
+(166 renglones buenos frenados con ellas, porque el documento sale entero o no sale).
+
 **6. La aplicación** deja un renglón de cuentas por pagar en `kdxe` (`c3` A): 311 de 311 en la 08 (30
 días), con `c4`–`c6` el documento, `c9` el plazo, `c10` el vencimiento (fecha + plazo), `c11`=`c15`=`c17`
 el importe, `c20` el saldo, `c16` la referencia y `c18` el concepto. Si además mueve los acumulados del
@@ -489,6 +502,24 @@ sólo lectura no compite con ellos.
   Cierre: medición antes/después de «renglones de orden de entrada en CJA nacidos de OC de la Suite»
   (HOY 1,109 en 30 días) y de la conversión a mano (954); prueba contra base real; las OC en `CJA` que
   sigan vivas se declaran, no se reescriben.
+  ⭐ **La forma de Kepler, medida el 2026-12-02** (`X-A-35` a mano, 120 días, productos con caja en la
+  ficha): `c11` = unidad base · `c9` = cajas × factor · `c12` = costo por unidad base · `c55` = la caja
+  de la ficha · `c56` = cajas · `c57` = costo de la caja · `c58` = factor. Con la caja en la Unidad
+  Tres (grupos de 20 o más) así van 1,475 de 1,585 renglones con bulto BTO y 6,966 de 7,779 con caja
+  CJA; en `CJA` con `c58` 1, como escribe la Suite, sólo 70. Es mejor destino que
+  el camino de piezas del traspaso (`c55` = base, `c58` = 1): el kardex queda en unidad base y el
+  renglón conserva sus cajas. Cómo lo pinta la pantalla de Kepler: **NO MEDIDO**.
+- **`[PQ.112.8]`** 🧪 2026-12-02 **C1 — Contención: no escribir una unidad que la ficha no tiene.** El
+  sink rechaza la compra si un renglón en cajas enteras iría en `CJA` y la ficha de esa sucursal no
+  tiene `CJA` (base, Unidad Dos ni Tres); nombra SKU, unidad base y caja real, y dice la única salida:
+  capturar la orden a mano en Kepler (en una compra no hay «Marcar como ordenada», `[PQ.25]`; la prueba
+  visual lo encontró en la primera versión). La requisición se queda «aprobada · no salió a Kepler».
+  La prueba visual (3 perfiles + oscuro, 180/180) también arregló cómo se lee un motivo largo: el
+  botón «Reintentar» ya no se recorta, y en angosto el motivo se parte en renglones en la lista y en
+  «Lo pedido». ⚠️ Compara el RÓTULO, no el factor (revisión independiente): deja pasar una `CJA` que
+  no es la caja de la Suite (7 renglones desde el 28-oct, fichas `PZA / PZA ×20 / CJA ×12`) y una `CJA`
+  rotulada sin factor (15). Se retira cuando entre `[PQ.112.7]`, que contrasta los factores. Cierre: después de soltar,
+  cero renglones nuevos en `CJA` de la Suite con ficha sin `CJA` (antes: 148 en 24 OC desde el 28-oct).
 - **`[PQ.112.3]`** ⬜ **C0 — Preguntar a quien recibe** (como parámetro o por el canal del PM, no de
   memoria): a las seis claves de §3.8, por qué el Andén no se usa desde el 07-oct, quién captura la
   orden de entrada cuando no es quien hizo el vale (21.5 %), y qué es la maniobra.

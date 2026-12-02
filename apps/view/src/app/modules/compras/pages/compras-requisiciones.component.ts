@@ -580,6 +580,14 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
        no decide nada y competía con lo único rojo que importa (lo que no salió a Kepler). */
     .rq-est { font-weight: 600; color: var(--fg-1); }
     .rq-kepcell { min-width: 11rem; line-height: 1.35; }
+    /* [PQ.112.8] En angosto la regla global de tablas pone nowrap a toda celda y FIJA la ultima columna
+       a la derecha (sticky): el motivo de Kepler quedaba en UN renglon de ~2,200 px que tapaba la tabla
+       entera (prueba visual del 2026-12-02, Fold 7 y celular). Se parte en renglones, y angosto: la
+       columna fija tiene que dejar ver el folio a su lado (a 304 px dejaba una franja de 45). Ancho, no
+       tope: con max-width la tabla le dio a la columna fija su minimo y el motivo quedo en 137 px de ancho. */
+    @media (max-width: 48rem) {
+      .rq-kepcell .rq-sub { white-space: normal; width: min(15rem, 46vw); }
+    }
     .rq-kep-oc { color: var(--fg-1); }
     .rq-kep-mal { color: var(--bad-fg); font-weight: 600; }
     /* [PQ.1] Las dos etiquetas de una aprobada, una debajo de la otra: el estado y si salió al ERP. */

@@ -1,6 +1,93 @@
 import {
-  cajasDeBase, factorCoincideConFicha, factorExactoDeFicha, factorFichaKepler, frenoFichaSinCaja, rechazoDelTraspaso,
+  cajaFichaKepler, cajasDeBase, factorCoincideConFicha, factorExactoDeFicha, factorFichaKepler, frenoFichaSinCaja,
+  frenoUnidadFueraDeFicha, rechazoDelTraspaso,
 } from './ficha-kepler';
+
+/**
+ * `[PQ.112.8]` Fichas REALES de `kepler_ods.kdii` (prod, sólo lectura, 2026-12-02), tal como las da
+ * Postgres. 17104 es el caso que reportó Compras: la OC 08-0000563 salió en `CJA` y su ficha es KG
+ * con bulto BTO ×20. 32008 es una caja `CJA` de verdad (control).
+ */
+const FICHAS_REALES = {
+  '17104@08': { c11: 'KG', c77: '46.55', c78: '46.55', c79: '931.00', c80: 'KG', c81: '1.00', c83: 'BTO', c84: '20.00' },
+  '32008@01': { c11: 'PAQ', c77: '51.5', c78: '51.50', c79: '720.99', c80: 'PAQ', c81: '1.00', c83: 'CJA', c84: '14.00' },
+  '83769@00': { c11: 'KG', c77: '28.26', c78: '565.26', c79: '0.00', c80: 'BTO', c81: '20.00', c83: '', c84: '0.00' },
+  '94241@00': { c11: '250', c77: '9.79', c78: '391.56', c79: '0.00', c80: 'BTO', c81: '40.00', c83: 'PZA', c84: '0.00' },
+  '18078@08': { c11: 'CJA', c77: '174.48', c78: '0.00', c79: '0.00', c80: '', c81: '0.00', c83: '', c84: '0.00' },
+};
+
+describe('[PQ.112.8] cajaFichaKepler: la caja de la ficha con su rótulo', () => {
+  it('17104: KG con bulto BTO ×20 en la Unidad Tres', () => {
+    expect(cajaFichaKepler(FICHAS_REALES['17104@08'])).toEqual({ unidad: 'BTO', factor: 20 });
+  });
+  it('32008: PAQ con CJA ×14', () => {
+    expect(cajaFichaKepler(FICHAS_REALES['32008@01'])).toEqual({ unidad: 'CJA', factor: 14 });
+  });
+  it('83769: la caja vive en la Unidad Dos y la Tres viene vacía', () => {
+    expect(cajaFichaKepler(FICHAS_REALES['83769@00'])).toEqual({ unidad: 'BTO', factor: 20 });
+  });
+  it('94241: la Unidad Tres rotulada sin factor ni costo no es caja; la Dos sí (BTO ×40)', () => {
+    expect(cajaFichaKepler(FICHAS_REALES['94241@00'])).toEqual({ unidad: 'BTO', factor: 40 });
+  });
+  it('NEGATIVA: una ficha de unidad única no tiene caja', () => {
+    expect(cajaFichaKepler(FICHAS_REALES['18078@08'])).toBeNull();
+  });
+  it('elige el MISMO factor que factorFichaKepler en las cinco fichas', () => {
+    for (const f of Object.values(FICHAS_REALES)) {
+      const caja = cajaFichaKepler(f);
+      if (caja) expect(caja.factor).toBe(factorFichaKepler(f).factor);
+    }
+  });
+  it('un peldaño con factor y SIN rótulo se dice «sin rótulo», no se cambia por la Unidad Dos (revisión 2026-12-02)', () => {
+    const f = { c11: 'KG', c77: '46.55', c80: 'PAQ', c81: '5', c83: '', c84: '20' };
+    expect(factorFichaKepler(f).factor).toBe(20);
+    expect(cajaFichaKepler(f)).toEqual({ unidad: 'sin rótulo', factor: 20 });
+  });
+});
+
+describe('[PQ.112.8] frenoUnidadFueraDeFicha: la unidad escrita tiene que existir en la ficha', () => {
+  const ficha = new Map(Object.entries(FICHAS_REALES).map(([k, v]) => [k.split('@')[0], v]));
+
+  it('⛔ 17104 (la OC 08-0000563): rechaza nombrando SKU, unidad base y caja real', () => {
+    const r = frenoUnidadFueraDeFicha([{ sku: '17104' }], ficha, '08');
+    expect(r.motivo).toContain('17104 (KG, caja BTO ×20)');
+    expect(r.motivo).toContain('sucursal 08');
+    expect(r.motivo).toContain('captura esta orden allá a mano');
+    // ⛔ Prueba visual del 2026-12-02: el texto nombraba «Marcar como ordenada», un botón que una
+    // COMPRA no tiene (`[PQ.25]`). Ninguna acción entre «» que la pantalla no ofrezca.
+    expect(r.motivo).not.toMatch(/«|Marcar como ordenada/);
+    expect(r.lineas).toEqual([{ sku: '17104', motivo: 'en Kepler (sucursal 08) se maneja en KG, caja BTO ×20: no tiene CJA' }]);
+  });
+  it('CONTROL: 32008 tiene CJA en la ficha → pasa (el freno no toca una caja de verdad)', () => {
+    expect(frenoUnidadFueraDeFicha([{ sku: '32008' }], ficha, '01')).toEqual({ motivo: null, lineas: [] });
+  });
+  it('la regla pura: una ficha cuya unidad BASE es CJA cuenta como «tiene CJA»', () => {
+    // ⚠️ En el sink esta ficha (unidad única, factor 1) va antes por el camino de [PQ.87] a unidad base
+    // y no llega al freno. Lo que sí llegaría —CJA de base con una caja mayor— pasa por rótulo: es el
+    // límite declarado en la función (0 renglones medidos desde el 28-oct).
+    expect(frenoUnidadFueraDeFicha([{ sku: '18078' }], ficha, '08').motivo).toBeNull();
+  });
+  it('mezclada: sólo nombra los que no tienen CJA, y los cuenta todos', () => {
+    const r = frenoUnidadFueraDeFicha([{ sku: '32008' }, { sku: '17104' }, { sku: '83769' }, { sku: '94241' }], ficha, '00');
+    expect(r.lineas.map((l) => l.sku)).toEqual(['17104', '83769', '94241']);
+    expect(r.motivo).toMatch(/^3 renglón\(es\) irían en CJA/);
+    expect(r.motivo).toContain('94241 (250, caja BTO ×40)');
+    expect(r.motivo).not.toContain('32008');
+  });
+  it('el rótulo se compara sin espacios ni mayúsculas, como lo guarda Kepler', () => {
+    const sucia = new Map([['X1', { c11: ' pza ', c80: 'cja ', c81: '12' }]]);
+    expect(frenoUnidadFueraDeFicha([{ sku: 'X1' }], sucia, '08').motivo).toBeNull();
+  });
+  it('un SKU sin ficha NO se juzga aquí (lo rechaza el freno de impuestos con su motivo)', () => {
+    expect(frenoUnidadFueraDeFicha([{ sku: 'NOEXISTE' }], ficha, '08')).toEqual({ motivo: null, lineas: [] });
+  });
+  it('más de cinco: nombra cinco y dice cuántos faltan', () => {
+    const muchos = new Map(Array.from({ length: 7 }, (_, i) => [`B${i}`, FICHAS_REALES['17104@08']]));
+    const r = frenoUnidadFueraDeFicha([...muchos.keys()].map((sku) => ({ sku })), muchos, '08');
+    expect(r.motivo).toContain('y 2 más');
+    expect(r.lineas).toHaveLength(7);
+  });
+});
 
 /**
  * `[AB.PM.3]` R8 (d) — las tres revisiones del traspaso, hechas AL CAPTURAR. Medido el 2026-11-26

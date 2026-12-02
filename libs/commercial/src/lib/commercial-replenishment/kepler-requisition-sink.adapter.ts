@@ -11,7 +11,7 @@ import { reservarFolioKepler } from '@megadulces/platform-core';
 import { DOCTIPOS, coordenada } from './kepler-doctipo';
 import { MARCA_SUITE, plantillaDe, servidoresEncendidos, topeDiario, urlDeServidor } from './kepler-servidores';
 import { piezasEnteras } from './fraccion-caja';
-import { factorCoincideConFicha, factorFichaKepler, frenoFichaSinCaja } from './ficha-kepler';
+import { factorCoincideConFicha, factorFichaKepler, frenoFichaSinCaja, frenoUnidadFueraDeFicha } from './ficha-kepler';
 // `[KR.16]` `textoKepler` vive en `kepler-texto.ts` (`[PQ.160]`); se reexporta para no mover a quien ya lo importa de aquí.
 import { textoKepler } from './kepler-texto';
 export { textoKepler };
@@ -369,6 +369,13 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
           sinCajaEnKepler.add(sku);
           if (!unidadBase.has(sku)) unidadBase.set(sku, u);
         }
+        // ⛔ `[PQ.112.8]` Los renglones que irían en `CJA` (cajas enteras, con caja en la ficha), sólo
+        // si esa ficha tiene `CJA`. Si no, Kepler sumaría cada caja como una unidad base: ver
+        // `frenoUnidadFueraDeFicha`. Mismo criterio que arma `resueltas` abajo.
+        const filas = new Map(fk.rows.map((r) => [String(r.sku), r]));
+        const enCja = e.lineas.filter((l) => l.cajas === Math.round(l.cajas) && !sinCajaEnKepler.has(l.sku));
+        const fuera = frenoUnidadFueraDeFicha(enCja, filas, e.sucursal);
+        if (fuera.motivo) return { estado: 'rechazada', motivo: fuera.motivo, lineas: fuera.lineas };
       }
 
       const resueltas = e.lineas.map((l) => {
