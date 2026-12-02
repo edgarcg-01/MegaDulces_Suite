@@ -180,6 +180,80 @@ describe('[ICR.Z1.18] hoja «Buscar producto» del contador', () => {
     expect(t.html()).toContain('¿Qué producto es?');
     expect(t.html().replace(/\s+/g, ' ')).toContain('El código 7501234567890 marcó Kinder Delice; elige el correcto.');
   });
+
+  // ── Revisión del PM (2026-12-02, Playwright pm-80…90) ─────────────────────────────────────────
+  const botones = (t: Awaited<ReturnType<typeof montar>>) => Array.from((t.fix.nativeElement as HTMLElement).querySelectorAll('button'));
+
+  it('1 · servidor caído (500): muestra lo guardado en el teléfono, lo dice, y ofrece Reintentar y anotar sin nombre', async () => {
+    let falla = true;
+    const t = await montar({
+      api: () => (falla ? throwError(() => new HttpErrorResponse({ status: 500 })) : of(respuesta([prod('a', 'PAL ESCOBON BLUE MARA /40', false)]))),
+      inputs: { textoInicial: 'kinder' },
+    });
+    await espera();
+    t.fix.detectChanges();
+    expect(t.html()).toContain('No pude buscar en el servidor: te muestro lo guardado en el teléfono');
+    expect(t.html()).toContain('CHOC KINDER DELICE 10P'); // del catálogo guardado
+    // ⛔ NEGATIVA: ni el callejón sin salida de antes, ni la línea de «sin señal» (sí hay señal).
+    expect(t.html()).not.toContain('Intenta otra vez');
+    expect(t.html()).not.toContain('Sin señal');
+    expect(botones(t).some((b) => b.textContent?.includes('anótalo sin nombre'))).toBe(true);
+    falla = false;
+    botones(t).find((b) => b.textContent?.includes('Reintentar'))!.click();
+    await espera();
+    t.fix.detectChanges();
+    expect(t.llamadas.length).toBe(2);
+    expect(t.html()).not.toContain('No pude buscar en el servidor');
+    expect(t.html()).toContain('PAL ESCOBON BLUE MARA /40');
+  });
+
+  it('2 · «No lo encuentro: anótalo sin nombre» está SIEMPRE al final, también con resultados', async () => {
+    const t = await montar({
+      api: () => of(respuesta([prod('a', 'KINDER DELICE', false), prod('b', 'KINDER BUENO', false)])),
+      inputs: { textoInicial: 'kinder' },
+    });
+    const cuerpo = (t.fix.nativeElement as HTMLElement).querySelector('.bp-cuerpo')!;
+    const ultimo = cuerpo.lastElementChild as HTMLElement;
+    expect(cuerpo.querySelectorAll('[role=option]').length).toBe(2);
+    expect(ultimo.classList.contains('bp-sin-nombre')).toBe(true);
+    ultimo.click();
+    expect(t.sinNombre).toEqual(['kinder']);
+  });
+
+  it('3 · «¿Qué producto es?»: lo que marcó el código va al final, rotulado, y nunca resaltado por omisión', async () => {
+    const t = await montar({
+      api: () => of(respuesta([prod('k', 'Kinder Delice', false, { barcode: '7501234567890' }), prod('b', 'KINDER BUENO', false)])),
+      inputs: { textoInicial: 'kinder', barcodeEscaneado: '7501234567890', productoMarcado: 'Kinder Delice' },
+    });
+    const opciones = Array.from((t.fix.nativeElement as HTMLElement).querySelectorAll('[role=option]'));
+    expect(opciones.map((o) => o.textContent)).toEqual([expect.stringContaining('KINDER BUENO'), expect.stringContaining('Kinder Delice')]);
+    expect(t.html()).toContain('Esto marcó el código');
+    expect(t.cmp.activo()).toBe(0); // el único elegible es KINDER BUENO, no el que marcó el código
+    TestBed.resetTestingModule();
+    const solo = await montar({
+      api: () => of(respuesta([prod('k', 'Kinder Delice', false, { barcode: '7501234567890' })])),
+      inputs: { textoInicial: 'kinder', barcodeEscaneado: '7501234567890', productoMarcado: 'Kinder Delice' },
+    });
+    expect(solo.cmp.activo()).toBe(-1);
+  });
+
+  it('4 · con el dedo dice «Toca el que tienes en la mano»; con teclado, ↑↓ y Enter', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q === '(pointer: coarse)', media: q, addEventListener() {}, removeEventListener() {} })) as never;
+    try {
+      const t = await montar({ api: () => of(respuesta([prod('a', 'UNO', false), prod('b', 'DOS', false)])), inputs: { textoInicial: 'xx' } });
+      expect(t.html()).toContain('Toca el que tienes en la mano');
+      expect(t.html()).not.toContain('Enter elige');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('5 · «¿Quisiste decir escobon?» sin espacio antes del signo', async () => {
+    const t = await montar({ api: (_f, q) => of(respuesta([], { q, sugerencia: 'escobon' })), inputs: { textoInicial: 'escobom' } });
+    const p = (t.fix.nativeElement as HTMLElement).querySelector('.bp-sugerencia')!;
+    expect(p.textContent?.replace(/\s+/g, ' ').trim()).toBe('¿Quisiste decir escobon?');
+  });
 });
 
 describe('[ICR.Z1.18] presentacionLegible', () => {

@@ -16,7 +16,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ButtonModule } from 'primeng/button';
 import { Observable, Subject, catchError, debounceTime, from, map, merge, of, startWith, switchMap } from 'rxjs';
-import { buscarEnCatalogoLocal, resaltarCoincidencias, ubicacionesDe, type FilaDelCatalogoLocal, type TramoResaltado } from '@megadulces/ui-web';
+import { buscarEnCatalogoLocal, normalizarBusqueda, resaltarCoincidencias, ubicacionesDe, type FilaDelCatalogoLocal, type TramoResaltado } from '@megadulces/ui-web';
 
 import { ComercialService, type BuscadorDelFolioRespuesta, type BuscadorPresentacion } from '../comercial.service';
 import { InventoryOfflineService } from '../../../core/services/inventory-offline.service';
@@ -77,10 +77,12 @@ interface Vista {
   aproximado: boolean;
   sugerencia: string | null;
   origen: 'servidor' | 'telefono';
+  /** El servidor respondió con error (no por falta de señal): lo que se ve salió del teléfono. */
+  fallaServidor: boolean;
   error: boolean;
 }
 
-const VACIA: Vista = { q: '', modo: 'nada', renglones: [], total: 0, aproximado: false, sugerencia: null, origen: 'servidor', error: false };
+const VACIA: Vista = { q: '', modo: 'nada', renglones: [], total: 0, aproximado: false, sugerencia: null, origen: 'servidor', fallaServidor: false, error: false };
 
 /**
  * `[ICR.Z1.18]` La presentación legible, con las palabras del piso (`palabraDeUnidad`): la nativa
@@ -127,7 +129,12 @@ let siguienteId = 0;
         <button pButton type="button" class="bp-cerrar" severity="secondary" [text]="true" aria-label="Cerrar" (click)="cerrarHoja()"><span class="p-button-icon pi pi-times" aria-hidden="true"></span></button>
       </header>
 
-      @if (sinSenal()) {
+      @if (vista().fallaServidor) {
+        <div class="bp-falla">
+          <p class="bp-falla-texto"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No pude buscar en el servidor: te muestro lo guardado en el teléfono.</p>
+          <button pButton type="button" severity="secondary" [outlined]="true" size="small" class="bp-reintentar" (click)="reintentar()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
+        </div>
+      } @else if (sinSenal()) {
         <p class="bp-sin-senal"><i class="pi pi-cloud" aria-hidden="true"></i> Sin señal: busco en los productos guardados en el teléfono.</p>
       }
 
@@ -176,6 +183,7 @@ let siguienteId = 0;
                     class="bp-renglon"
                     [id]="ids.lista + '-' + (g.desde + i)"
                     [class.bp-activo]="activo() === g.desde + i"
+                    [class.bp-renglon-marcado]="g.clave === 'marcado'"
                     [attr.aria-selected]="activo() === g.desde + i"
                     (pointerenter)="activo.set(g.desde + i)"
                     (click)="elegir(r)"
@@ -201,7 +209,6 @@ let siguienteId = 0;
             @if (vista().sugerencia; as s) {
               <p class="bp-sugerencia">¿Quisiste decir <button type="button" class="bp-sugerencia-btn" (click)="usarSugerencia(s)">{{ s }}</button>?</p>
             }
-            <button pButton type="button" severity="secondary" [outlined]="true" class="bp-sin-nombre" (click)="anotarSinNombre()"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span><span class="p-button-label">No lo encuentro: anótalo sin nombre</span></button>
           </div>
         } @else if (vista().modo === 'anaquel' && !buscando()) {
           <p class="bp-ayuda">El mapa no tiene productos en {{ aisleCode() }}. Escribe el nombre o el código.</p>
@@ -209,7 +216,14 @@ let siguienteId = 0;
           <p class="bp-ayuda">Escribe dos letras del nombre o el código.</p>
         }
         @if (vista().error) {
-          <p class="bp-error">No pude buscar. Intenta otra vez.</p>
+          <div class="bp-nada">
+            <p class="bp-error">No pude buscar.</p>
+            <button pButton type="button" severity="secondary" [outlined]="true" class="bp-reintentar" (click)="reintentar()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
+          </div>
+        }
+        @if (ofreceSinNombre()) {
+          <!-- [ICR.Z1.18] SIEMPRE al final: con un código equivocado la lista casi siempre trae algo, pero no lo que tiene en la mano. -->
+          <button pButton type="button" severity="secondary" [outlined]="true" class="bp-sin-nombre" (click)="anotarSinNombre()"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span><span class="p-button-label">No lo encuentro: anótalo sin nombre</span></button>
         }
       </div>
     </dialog>
@@ -302,10 +316,17 @@ let siguienteId = 0;
       .bp-nada-texto { margin: 0; font-size: var(--fs-body, 1rem); color: var(--text-main); }
       .bp-sugerencia { margin: 0; font-size: var(--fs-body, 1rem); }
       .bp-sugerencia-btn {
-        min-height: 44px; padding: 0 var(--sp-1, .25rem); border: 0; background: transparent; cursor: pointer;
+        min-height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer;
         color: var(--action); font: inherit; font-weight: var(--fw-bold, 700); text-decoration: underline;
       }
-      .bp-sin-nombre { width: 100%; min-height: 48px; justify-content: center; }
+      .bp-sin-nombre { width: 100%; min-height: 48px; justify-content: center; margin-top: var(--sp-3, .75rem); }
+      .bp-reintentar { min-height: 44px; justify-content: center; }
+      .bp-falla {
+        display: flex; align-items: center; gap: var(--sp-2, .5rem); padding: var(--sp-1, .25rem) var(--sp-2, .5rem);
+        border-radius: var(--r-md, 12px); background: var(--warn-soft-bg); color: var(--warn-soft-fg);
+      }
+      .bp-falla-texto { flex: 1 1 auto; margin: 0; font-size: var(--fs-sm, .875rem); }
+      .bp-renglon-marcado .bp-nombre { color: var(--fg-2); }
       .bp-error { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-sm, .875rem); color: var(--bad-fg); }
 
       @media (prefers-reduced-motion: no-preference) {
@@ -333,6 +354,8 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
   readonly barcodeEscaneado = input<string | null>(null);
   /** El producto que ese código marcó («Kinder Delice»), para la línea de explicación. */
   readonly productoMarcado = input<string | null>(null);
+  /** Opcional: el product_id que el código marcó (más seguro que el nombre para apartarlo). */
+  readonly productoMarcadoId = input<string | null>(null);
 
   /** La persona eligió un producto. La hoja ya se cerró. */
   readonly elegido = output<ProductoElegidoDelBuscador>();
@@ -352,7 +375,11 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
   readonly buscando = signal(false);
   readonly activo = signal(-1);
   /** La última respuesta vino del teléfono por falta de señal (o el teléfono dice que no hay red). */
-  readonly sinSenal = computed(() => !this.offline.online() || this.vista().origen === 'telefono');
+  readonly sinSenal = computed(() => !this.offline.online() || (this.vista().origen === 'telefono' && !this.vista().fallaServidor));
+  /** Con el dedo, «↑↓ y Enter» no le dice nada a nadie. */
+  private readonly tactil = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  /** «No lo encuentro: anótalo sin nombre» va siempre al final, salvo mientras busca o sin nada que buscar. */
+  readonly ofreceSinNombre = computed(() => !this.buscando() && (this.vista().modo !== 'nada' || this.vista().error || this.texto().trim().length >= 2));
 
   private readonly teclas = new Subject<string>();
   private readonly ahora = new Subject<string>();
@@ -363,15 +390,24 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
   readonly grupos = computed(() => {
     const v = this.vista();
     const codigo = this.aisleCode();
-    if (v.modo === 'anaquel') {
-      return [{ clave: 'mapa', titulo: codigo ? `Productos de ${codigo} según el mapa` : null, renglones: v.renglones, desde: 0 }];
-    }
-    if (!this.aisleId()) return [{ clave: 'todos', titulo: null, renglones: v.renglones, desde: 0 }];
-    const aqui = v.renglones.filter((r) => r.en_este_anaquel);
-    const otros = v.renglones.filter((r) => !r.en_este_anaquel);
+    // [ICR.Z1.18] Lo que el código marcó (mal) va aparte y al final: es justo lo que NO tiene en la mano.
+    const marcados = v.renglones.filter((r) => this.esMarcado(r));
+    const resto = v.renglones.filter((r) => !this.esMarcado(r));
     const out: { clave: string; titulo: string | null; renglones: Renglon[]; desde: number }[] = [];
-    if (aqui.length) out.push({ clave: 'aqui', titulo: `En este anaquel${codigo ? ` (${codigo})` : ''}`, renglones: aqui, desde: 0 });
-    if (otros.length) out.push({ clave: 'otros', titulo: aqui.length ? 'En otros lugares' : null, renglones: otros, desde: aqui.length });
+    const poner = (clave: string, titulo: string | null, renglones: Renglon[]) => {
+      if (!renglones.length) return;
+      const desde = out.reduce((n, g) => n + g.renglones.length, 0);
+      out.push({ clave, titulo, renglones, desde });
+    };
+    if (v.modo === 'anaquel') poner('mapa', codigo ? `Productos de ${codigo} según el mapa` : null, resto);
+    else if (!this.aisleId()) poner('todos', null, resto);
+    else {
+      const aqui = resto.filter((r) => r.en_este_anaquel);
+      const otros = resto.filter((r) => !r.en_este_anaquel);
+      poner('aqui', `En este anaquel${codigo ? ` (${codigo})` : ''}`, aqui);
+      poner('otros', aqui.length ? 'En otros lugares' : null, otros);
+    }
+    poner('marcado', 'Esto marcó el código', marcados);
     return out;
   });
 
@@ -384,7 +420,7 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
     if (v.error || !v.renglones.length) return '';
     const n = v.total === 1 ? '1 producto' : `${v.total} productos`;
     if (v.aproximado) return `No hay nada escrito así; ${v.total === 1 ? 'éste se parece' : 'éstos se parecen'}.`;
-    return `${n} · ↑↓ para moverte, Enter elige`;
+    return this.tactil ? `${n} · Toca el que tienes en la mano` : `${n} · ↑↓ para moverte, Enter elige`;
   });
 
   constructor() {
@@ -453,6 +489,22 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
     this.campo()?.nativeElement?.focus();
   }
 
+  /** Vuelve a pedir lo mismo al servidor. */
+  reintentar(): void {
+    this.ahora.next(this.texto().trim());
+  }
+
+  /** ¿Es el producto que marcó el código escaneado («¿Qué producto es?»)? */
+  private esMarcado(r: Renglon): boolean {
+    const codigo = this.barcodeEscaneado();
+    if (!codigo) return false;
+    const id = this.productoMarcadoId();
+    if (id) return r.product_id === id;
+    if (r.barcode && r.barcode === codigo) return true;
+    const nombre = this.productoMarcado();
+    return !!nombre && normalizarBusqueda(r.nombre) === normalizarBusqueda(nombre);
+  }
+
   anotarSinNombre(): void {
     const t = this.texto().trim();
     this.cerrarHoja();
@@ -480,11 +532,13 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
     this.buscando.set(false);
     this.vista.set(v);
     // Resaltado por omisión: el único renglón, o el código exacto de un escaneo. Nunca uno «al azar».
+    // ⛔ Lo que marcó el código (mal) nunca queda resaltado por omisión.
     const lista = this.ordenados();
+    const elegibles = lista.map((r, k) => (this.esMarcado(r) ? -1 : k)).filter((k) => k >= 0);
     let i = -1;
-    if (lista.length === 1) i = 0;
+    if (elegibles.length === 1) i = elegibles[0];
     else if (pareceEscaneo(v.q)) {
-      const exactos = lista.map((r, k) => ((r.barcode === v.q || r.sku === v.q) ? k : -1)).filter((k) => k >= 0);
+      const exactos = elegibles.filter((k) => lista[k].barcode === v.q || lista[k].sku === v.q);
       if (exactos.length === 1) i = exactos[0];
     }
     this.activo.set(i);
@@ -510,9 +564,11 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
     if (!this.offline.online()) return from(this.buscarLocal(q));
     return this.api.buscarProductosDelFolio(this.folioId(), q.length >= 2 ? q : '', this.aisleId()).pipe(
       map((r) => this.deServidor(r, q)),
-      catchError((e: unknown) =>
-        e instanceof HttpErrorResponse && e.status === 0 ? from(this.buscarLocal(q)) : of({ ...VACIA, q, modo: 'busqueda' as const, error: true }),
-      ),
+      // Sin señal (status 0) o el servidor falló: se busca en lo guardado en el teléfono, y se dice cuál de las dos.
+      catchError((e: unknown) => {
+        const sinRed = e instanceof HttpErrorResponse && e.status === 0;
+        return from(this.buscarLocal(q)).pipe(map((v) => (sinRed || v.error ? v : { ...v, fallaServidor: true })));
+      }),
     );
   }
 
@@ -535,6 +591,7 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
       aproximado: r.aproximado,
       sugerencia: r.sugerencia,
       origen: 'servidor',
+      fallaServidor: false,
       error: false,
     };
   }
@@ -564,6 +621,7 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
         aproximado: false,
         sugerencia: null,
         origen: 'telefono',
+        fallaServidor: false,
         error: false,
       };
     } catch {
