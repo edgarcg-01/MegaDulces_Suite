@@ -5,6 +5,7 @@ import { InventoryRackQueueService } from './inventory-rack-queue.service';
 import type {
   TomarSiguienteRespuesta,
   CerrarRackRespuesta,
+  CerrarRackPedido,
   UnirseRespuesta,
   SoltarRackRespuesta,
   TableroDeRacks,
@@ -70,11 +71,13 @@ export class InventoryRackQueueController {
   @Post(':id/rack/finish')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({
-    summary: 'Terminé mi rack: lo cierra y entrega el siguiente en la misma respuesta — ICR.M8',
+    summary:
+      'Terminé mi rack: lo cierra y entrega el siguiente en la misma respuesta — ICR.M8. ' +
+      'Con `vacio: true` lo cierra VACÍO a propósito; 409 RACK_VACIO_CON_CAPTURAS si ya tiene capturas — ICR.Z1.2',
   })
   finish(
     @Param('id') id: string,
-    @Body() body: { aisle_id?: string | null },
+    @Body() body: CerrarRackPedido,
   ): Promise<CerrarRackRespuesta> {
     return this.service.finish(id, body ?? {});
   }
