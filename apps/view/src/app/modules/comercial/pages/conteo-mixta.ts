@@ -14,7 +14,7 @@
  *     «sin equivalencia» y la fija el supervisor.
  *  5. **¿Le toca a esta pantalla?** Sí: es la captura del contador.
  */
-import { palabraDeUnidad } from './conteo-niveles';
+import { cantidadConUnidad, palabraDeUnidad } from './conteo-niveles';
 
 export interface ParteDeLaMixta {
   unidad: string;
@@ -48,7 +48,7 @@ export function agregarParte(partes: readonly ParteDeLaMixta[], nueva: { unidad:
 
 /** «3 cajas + 2 paquetes + 7 piezas». */
 export function textoDePartes(partes: readonly ParteDeLaMixta[]): string {
-  return partes.map((p) => `${p.cantidad} ${palabraDeUnidad(p.unidad, p.cantidad)}`).join(' + ');
+  return partes.map((p) => cantidadConUnidad(p.cantidad, p.unidad)).join(' + ');
 }
 
 /** La unidad que sigue: la primera de los botones que todavía no se usó. */
@@ -75,11 +75,11 @@ export function cuentaDeLaMixta(
   const faltan = partes.filter((p) => factorDe(p.unidad) == null).map((p) => p.unidad);
   const base = textoDePartes(partes);
   if (faltan.length || !nativa) {
-    const cuales = faltan.map((u) => `los ${palabraDeUnidad(u, 2)}`).join(' y ');
-    return { texto: faltan.length ? `${base} (falta saber cuántas piezas traen ${cuales})` : base, total: null, faltan, nativa };
+    const cuales = faltan.map((u) => `cada ${palabraDeUnidad(u)}`).join(' y ');
+    return { texto: faltan.length ? `${base} (falta saber cuánto trae ${cuales})` : base, total: null, faltan, nativa };
   }
   const total = +partes.reduce((s, p) => s + p.cantidad * (factorDe(p.unidad) as number), 0).toFixed(3);
-  return { texto: `${base} = ${total} ${palabraDeUnidad(nativa, total)}`, total, faltan, nativa };
+  return { texto: `${base} = ${cantidadConUnidad(total, nativa)}`, total, faltan, nativa };
 }
 
 /** Lo que se manda: las partes, la suma de lo tecleado y siempre `add`. */

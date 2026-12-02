@@ -91,7 +91,7 @@ describe('[ICR.Z1.18] hoja «Buscar producto» del contador', () => {
     expect(t.llamadas).toEqual([{ folio: 'f', q: 'escobon', aisle: 'r6' }]);
     expect(t.html()).toContain('En este anaquel (TC06)');
     expect(t.html()).toContain('En otros lugares');
-    expect(t.html()).toContain('Pieza · Caja de 40 piezas · Mara');
+    expect(t.html()).toContain('Pza · Cja de 40 pza · Mara');
     expect(t.html()).toContain('Código 750a');
     // El campo es un buscador de teléfono: teclado de búsqueda, sin autocorrección.
     expect(t.campo().getAttribute('inputmode')).toBe('search');
@@ -130,7 +130,7 @@ describe('[ICR.Z1.18] hoja «Buscar producto» del contador', () => {
     t.tecla('Enter');
     await espera();
     expect(t.elegidos.map((p) => p.product_id)).toEqual(['b']);
-    expect(t.elegidos[0].presentacion).toBe('Pieza · Caja de 40 piezas');
+    expect(t.elegidos[0].presentacion).toBe('Pza · Cja de 40 pza');
     expect(t.cerradas()).toBe(1);
   });
 
@@ -258,8 +258,8 @@ describe('[ICR.Z1.18] hoja «Buscar producto» del contador', () => {
 
 describe('[ICR.Z1.18] presentacionLegible', () => {
   it('la nativa sola y cada empaque con lo que trae; sin equivalencia, sin número', () => {
-    expect(presentacionLegible([{ unidad: 'PZA', factor: 1, es_nativa: true }, { unidad: 'CJA', factor: 24, es_nativa: false }])).toBe('Pieza · Caja de 24 piezas');
-    expect(presentacionLegible([{ unidad: 'PZA', factor: 1, es_nativa: true }, { unidad: 'PAQ', factor: null, es_nativa: false }])).toBe('Pieza · Paquete');
+    expect(presentacionLegible([{ unidad: 'PZA', factor: 1, es_nativa: true }, { unidad: 'CJA', factor: 24, es_nativa: false }])).toBe('Pza · Cja de 24 pza');
+    expect(presentacionLegible([{ unidad: 'PZA', factor: 1, es_nativa: true }, { unidad: 'PAQ', factor: null, es_nativa: false }])).toBe('Pza · Paq');
     expect(presentacionLegible([])).toBeNull();
   });
 });

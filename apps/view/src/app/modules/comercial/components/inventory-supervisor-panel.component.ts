@@ -662,7 +662,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
       </div>
       <p class="sp-universo">Se contaron en una unidad distinta a la que usa Kepler. Ve al producto y escribe cuánto hay en total en la unidad que pide cada uno.</p>
       <ul class="sp-items">
-        @for (r of sinEquivalencia(); track r.id) {
+        @for (r of sinEquivalenciaAtendible(); track r.id) {
           @let porque = porQueNoFijar(fijarPiezas()[r.id], motivoFijar(), ocupado());
           @let base = palabraDeUnidad(r.unidad_base, 2);
           <li class="sp-item">
@@ -981,6 +981,12 @@ export class InventorySupervisorPanelComponent implements OnInit {
     lineasDeAvance(this.cola(), new Set(this.anaqueles().filter((a) => a.id !== null).map((a) => a.id)), this.anaqueles().filter((a) => a.id !== null).length, this.dobleCiego()));
   readonly vueltaUnoLista = computed(() => vueltaUnoTermino(this.anaqueles(), this.cola()));
   /** `[ICR.UI.J]` Se acabaron los anaqueles de este conteo: la compuerta pasa a ser lo principal. */
+  /**
+   * ⭐ `[ICR.UI.13]` Edgar, prueba de campo 2-dic: *«no me deja atender hasta que se hagan los dos conteos; no
+   * tiene caso mostrarlo desde la fase 1»*. En ciego el servidor rechaza fijar un renglón sin su 2.º conteo
+   * (`resolveItem`, 409), así que «Atiende ahora» sólo enseña los que YA se pueden resolver.
+   */
+  readonly sinEquivalenciaAtendible = computed(() => this.sinEquivalencia().filter((r) => !this.dobleCiego() || r.count_2 != null));
   readonly compuertaPrincipal = computed(() => this.lecturaCola() === 'ok' && conteoTermino(this.anaqueles(), this.cola(), this.pase()));
   /** `[ICR.UI.J]` A nombre de quién va la firma del acta (la sesión abierta: deuda ICR.UI.1). */
   readonly firmante = computed(() => {
@@ -1025,7 +1031,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
     const sinSenal = this.anaqueles().filter((a) => a.estado === 'detenido').sort((x, y) => (y.minutos_sin_capturar ?? 0) - (x.minutos_sin_capturar ?? 0));
     for (const a of sinSenal)
       out.push({ clave: `det:${a.codigo}`, titulo: a.quien ?? a.codigo, detalle: `${a.codigo} · ${textoSinCapturas(a.minutos_sin_capturar, a.fuente_minutos)}`, boton: a.quien ? `Ir con ${this.primerNombre(a.quien)}` : 'Ver el anaquel', accion: () => this.abrirAnaquel(a.id) });
-    const se = this.sinEquivalencia();
+    const se = this.sinEquivalenciaAtendible();
     if (se.length) {
       const n = se.length;
       const primero = se[0].product_name || se[0].sku || 'un producto';

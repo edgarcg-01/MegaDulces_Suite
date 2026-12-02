@@ -66,7 +66,7 @@ const tablero = {
   resumen: { libres: 0, tomados: 1, terminados: 1, vacios: 1 },
 };
 
-type SinEq = { id: string; sku: string; product_name: string; count_1_unit: string; sin_equivalencia_pendiente: boolean };
+type SinEq = { id: string; sku: string; product_name: string; count_1_unit: string; count_2?: number | null; sin_equivalencia_pendiente: boolean };
 interface Opciones { tablero?: unknown; errorCola?: boolean; errorSinEq?: boolean; motivos?: { code: string; label: string }[]; gente?: GenteDelFolio; errorGente?: boolean }
 
 /** `[ICR.UI.S]` La gente: Laura (u1) en TA01, nivel 2; por omisión su última hora es la de LLEGADA (22 min). */
@@ -185,7 +185,11 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
   });
 
   it('«Atiende ahora»: sin capturas > 15 min y las cajas sin piezas por caja, una acción cada uno', async () => {
-    const f = await montar(compuerta(), [{ id: 'x1', sku: 'S1', product_name: 'Galleta', count_1_unit: 'CJA', sin_equivalencia_pendiente: true }]);
+    const f = await montar(compuerta(), [
+      { id: 'x1', sku: 'S1', product_name: 'Galleta', count_1_unit: 'CJA', count_2: 3, sin_equivalencia_pendiente: true },
+      // ⛔ [ICR.UI.13] Sin su 2.º conteo (ciego) no se puede fijar: no se ofrece (Edgar: «no me deja atender»).
+      { id: 'x2', sku: 'S2', product_name: 'Chicle', count_1_unit: 'CJA', count_2: null, sin_equivalencia_pendiente: true },
+    ]);
     const avisos = [...f.nativeElement.querySelectorAll('.sp-aviso-fila')].map((li) => (li.textContent ?? '').replace(/\s+/g, ' ').trim());
     expect(avisos).toHaveLength(2);
     expect(avisos[0]).toContain('TA01');
@@ -194,6 +198,8 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     expect(avisos[0]).toContain('Ir con Laura');
     expect(avisos[0]).not.toContain('Liberar');
     expect(avisos[1]).toContain('1 producto contado en otra unidad'); // [ICR.UI.10]
+    expect(avisos[1]).toContain('Galleta');
+    expect(avisos[1]).not.toContain('Chicle');
     expect(avisos[1]).toContain('Pasar a la unidad de Kepler');
   });
 

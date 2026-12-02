@@ -67,6 +67,7 @@ import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type Res
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
 import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
 import { hayColumnaDeDesglose, resolverFactorVerificado } from './presentaciones/presentaciones.lectura';
+import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
 import { todayMx } from '@megadulces/platform-core';
 
 /**
@@ -616,7 +617,7 @@ export interface UnidadDeConteo {
    * `display_box_factor` de la MISMA fila de la que salió el teórico · `catalogo` es
    * `public.products` · `null` = no se sabe, y entonces `factor` también es `null`.
    */
-  factor_origen: 'nativa' | 'codigo' | 'erp' | 'catalogo' | null;
+  factor_origen: 'nativa' | 'codigo' | 'erp' | 'catalogo' | 'erp_resuelto' | 'verificado_en_conteo' | 'verificado_por_compras' | null;
   /** `true` si es la del código que viene con el SKU (`is_primary`): la nativa. */
   es_nativa: boolean;
 }
@@ -3839,6 +3840,12 @@ ${cal.nota}` : cal.nota } : {}),
     warehouseId?: string | null,
   ): Promise<{ nativa: UnidadDeConteo | null; opciones: UnidadDeConteo[] }> {
     if (!productId && !sku) return { nativa: null, opciones: [] };
+    // ⭐⭐ `[ICR.Z1.23]` Primero la FICHA DE KEPLER de la sucursal del folio (ODS): es la unidad del
+    //    teórico y la escalera con la que Kepler convierte. Lo de abajo (códigos, catálogo, display_box)
+    //    queda SÓLO para un SKU sin ficha en esa sucursal. La misma regla que el catálogo del teléfono
+    //    (`unidadesDelProducto`), para que la pantalla y el servidor digan lo mismo.
+    const deLaFicha = await this.unidadesDeLaFichaDeKepler(trx, productId, sku, warehouseId);
+    if (deLaFicha) return deLaFicha;
     const { rows } = await trx.raw(
       `SELECT DISTINCT ON (b.unit) b.unit, b.factor::float8 AS factor, b.is_primary
          FROM catalog.product_barcodes b
@@ -3996,6 +4003,55 @@ ${cal.nota}` : cal.nota } : {}),
         o.factor_origen = null;
       }
     }
+    return { nativa: opciones.find((o) => o.es_nativa) ?? null, opciones };
+  }
+
+  /**
+   * ⭐⭐ `[ICR.Z1.23]` Las unidades de conteo según la ficha de Kepler (`kdii`) de la sucursal del
+   * almacén (`commercial.warehouses.kepler_code`). `null` = no se puede decir desde la ficha (sin
+   * almacén, sin vista, sin sucursal o sin ficha de ese SKU ahí): quien llama cae al camino anterior.
+   * El factor de cada unidad no base: presentación verificada → escalera con testigo de costo → `null`.
+   */
+  private async unidadesDeLaFichaDeKepler(
+    trx: TrxConRaw,
+    productId: string | null | undefined,
+    sku: string | null | undefined,
+    warehouseId: string | null | undefined,
+  ): Promise<{ nativa: UnidadDeConteo | null; opciones: UnidadDeConteo[] } | null> {
+    if (!warehouseId || !UUID.test(warehouseId)) return null;
+    const hay = (await trx.raw(`SELECT to_regclass('analytics.v_kepler_unit_ladder') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] } | undefined;
+    if (hay?.rows?.[0]?.hay !== true) return null;
+    const w = (await trx.raw(`SELECT btrim(kepler_code) AS suc FROM commercial.warehouses WHERE id = ?::uuid`, [warehouseId])) as { rows?: { suc?: string | null }[] } | undefined;
+    const sucursal = w?.rows?.[0]?.suc ?? null;
+    if (!sucursal) return null;
+    let clave = String(sku ?? '').trim() || null;
+    if (productId && UUID.test(productId)) {
+      const p = (await trx.raw(`SELECT btrim(sku) AS sku FROM public.products WHERE id = ?::uuid`, [productId])) as { rows?: { sku?: string | null }[] } | undefined;
+      clave = p?.rows?.[0]?.sku || clave;
+    }
+    if (!clave) return null;
+    const e = (await trx.raw(
+      `SELECT sucursal, u1_label, u2_label, u3_label, f2_cap, f3_cap, f2_costo, f3_costo
+         FROM analytics.v_kepler_unit_ladder WHERE sku = ?`,
+      [clave],
+    )) as { rows?: Parameters<typeof fichaDeLaSucursal>[0][number][] } | undefined;
+    const escalera = e?.rows ?? [];
+    if (!fichaDeLaSucursal(escalera, sucursal)) return null;
+    let presentaciones: { unit: string; factor: number; origin: UnidadDeConteo['factor_origen']; status: 'vigente' | 'conflicto' }[] = [];
+    const tp = productId && UUID.test(productId)
+      ? ((await trx.raw(`SELECT to_regclass('commercial.product_presentations') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] } | undefined)
+      : undefined;
+    if (productId && tp?.rows?.[0]?.hay === true) {
+      const pr = (await trx.raw(
+        `SELECT unit, factor::float8 AS factor, origin, status FROM commercial.product_presentations
+          WHERE tenant_id = public.current_tenant_id() AND deleted_at IS NULL
+            AND status IN ('vigente','conflicto') AND product_id = ?::uuid`,
+        [productId],
+      )) as { rows?: typeof presentaciones } | undefined;
+      presentaciones = pr?.rows ?? [];
+    }
+    const { units_available } = unidadesDelProducto([], null, presentaciones as Parameters<typeof unidadesDelProducto>[2], escalera, sucursal);
+    const opciones: UnidadDeConteo[] = units_available.map((u) => ({ unit: u.unit, factor: u.factor, factor_origen: u.factor_origen, es_nativa: u.es_nativa }));
     return { nativa: opciones.find((o) => o.es_nativa) ?? null, opciones };
   }
 
