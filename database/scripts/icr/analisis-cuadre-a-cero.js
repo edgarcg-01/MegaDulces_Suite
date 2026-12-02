@@ -10,7 +10,7 @@
  * SÓLO LECTURA: transacción READ ONLY, statement_timeout, e imprime el host (nunca la URL) y el
  * system_identifier de la base antes de medir. Prod viva = 7688376744939610156.
  *
- * Uso:   node database/scripts/icr/analisis-cuadre-a-cero.js [salida.md]
+ * Uso:   node database/scripts/icr/analisis-cuadre-a-cero.js [salida.md] [--solo=A1,A1b]
  *        (lee PROD_DB_URL del .env). Sin argumento, escribe a la consola.
  *
  * Reglas de medición que ya mordieron (no quitarlas):
@@ -36,16 +36,16 @@ const knex = require(path.join(R, 'node_modules/knex'))({ client: 'pg', connecti
 const SID_PROD = '7688376744939610156';
 const SUCS = `('01','02','03','04','05','06','07','08')`;
 
-// Renglones de la familia de inventario físico (acta N-A-45, sobrante N-A-30, faltante N-D-30), sin duplicados.
-const RENGLONES = `
-  SELECT DISTINCT ON (l.sucursal, l.c1, l.c3, l.c4, l.c5, l.c6, l.c7)
-         m.sucursal AS suc, m.c9::date AS fecha, m.c3 AS nat, m.c4 AS td, m.c6 AS folio,
-         btrim(l.c8) AS sku, l.c9::numeric AS qty, l.c11 AS uni, l.c12 AS costo, l.c13 AS imp
-    FROM kepler_ods.kdm1 m
-    JOIN kepler_ods.kdm2 l ON l.sucursal=m.sucursal AND l.c1=m.c1 AND l.c2=m.c2 AND l.c3=m.c3
-                          AND l.c4=m.c4 AND l.c5=m.c5 AND l.c6=m.c6
-   WHERE m.c2='N' AND m.c43='N' AND ((m.c3='A' AND m.c4 IN (30,45)) OR (m.c3='D' AND m.c4=30))
-     AND m.c1 = m.sucursal AND btrim(l.c8) NOT IN ('00001','00002','00022')`;
+// ⛔ [ICR.Z.A3] UNA sola fuente: los renglones de inventario físico de Kepler (acta N-A-45, sobrante
+// N-A-30, faltante N-D-30, sin duplicados) y la [A1] viven en libs/ y los usa también la pantalla
+// «Indicadores del inventario» (su línea base de exactitud). Se cargan con jiti (TypeScript sin compilar).
+const { createJiti } = require(path.join(R, 'node_modules/jiti'));
+const { RENGLONES_KEPLER: RENGLONES, sqlExactitudKepler } = createJiti(__filename)(
+  path.join(R, 'libs/commercial/src/lib/commercial-inventory/indicadores/indicadores.consultas.ts'),
+);
+// `--solo=A1,A1b` corre sólo esas consultas (para comparar antes/después sin cargar todo prod).
+const SOLO = (process.argv.find((a) => a.startsWith('--solo=')) || '').slice(7).split(',').filter(Boolean);
+const SALIDA = process.argv.slice(2).find((a) => !a.startsWith('--'));
 
 const EXISTENCIA = `
   SELECT l.sucursal AS suc, btrim(l.c3) AS sku, (l.c4 + l.c8 - l.c9)::numeric AS qty,
@@ -66,15 +66,7 @@ const A = [
   {
     id: 'A1', titulo: 'Inventarios físicos registrados en Kepler, por sucursal y fecha (exactitud por renglón)',
     nota: 'exactitud = productos contados que NO generaron ajuste / productos contados. tipo = carga_inicial cuando todo lo contado entró como sobrante (no es un conteo).',
-    sql: `WITH r AS (${RENGLONES})
-      SELECT suc, fecha,
-        count(DISTINCT sku) FILTER (WHERE td=45) AS contados,
-        count(DISTINCT sku) FILTER (WHERE td=30 AND nat='A') AS sobrantes,
-        count(DISTINCT sku) FILTER (WHERE td=30 AND nat='D') AS faltantes,
-        CASE WHEN count(DISTINCT sku) FILTER (WHERE td=30 AND nat='A') >= 0.95 * count(DISTINCT sku) FILTER (WHERE td=45)
-             THEN 'carga_inicial' ELSE 'conteo' END AS tipo,
-        round(100.0 * (1 - (count(DISTINCT sku) FILTER (WHERE td=30))::numeric / nullif(count(DISTINCT sku) FILTER (WHERE td=45),0)), 1) AS exactitud_pct
-      FROM r GROUP BY 1,2 HAVING count(*) FILTER (WHERE td=45) > 0 ORDER BY 1,2`,
+    sql: sqlExactitudKepler(''),
   },
   {
     id: 'A1b', titulo: 'Control del valor: los 8 sobrantes más caros de Yurécuaro 15-jun-2026',
@@ -354,7 +346,7 @@ const fmt = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v == null
     const { rows } = await trx.raw('SELECT system_identifier::text AS s FROM pg_control_system()');
     const sid = rows[0].s;
     out.push(`system_identifier: \`${sid}\` ${sid === SID_PROD ? '(prod viva)' : '⛔ NO es prod viva'}`, '');
-    for (const q of A) {
+    for (const q of A.filter((x) => !SOLO.length || SOLO.includes(x.id))) {
       const t0 = Date.now();
       out.push(`## ${q.id} · ${q.titulo}`, '');
       if (q.nota) out.push(`> ${q.nota}`, '');
@@ -374,5 +366,5 @@ const fmt = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v == null
   });
   await knex.destroy();
   const txt = out.join('\n');
-  if (process.argv[2]) { fs.writeFileSync(process.argv[2], txt, 'utf8'); console.log('escrito', process.argv[2]); } else console.log(txt);
+  if (SALIDA) { fs.writeFileSync(SALIDA, txt, 'utf8'); console.log('escrito', SALIDA); } else console.log(txt);
 })().catch(async (e) => { console.error('ERR', e.message); await knex.destroy(); process.exit(1); });
