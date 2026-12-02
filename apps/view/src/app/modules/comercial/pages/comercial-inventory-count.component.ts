@@ -732,6 +732,7 @@ interface CandidatoDeBusqueda {
                 [textoInicial]="buscadorTexto()"
                 [barcodeEscaneado]="codigoCruzado()"
                 [productoMarcado]="buscadorMarcado()"
+                [productoMarcadoId]="buscadorMarcadoId()"
                 (elegido)="alElegirEnElBuscador($event)"
                 (sinNombre)="anotarSinNombre()"
                 (cerrar)="cerrarBuscador()" />
@@ -3411,9 +3412,12 @@ export class ComercialInventoryCountComponent {
   readonly buscadorTexto = signal('');
   /** «El código 750… marcó Kinder Delice; elige el correcto» (sólo desde «¿No es este producto?»). */
   readonly buscadorMarcado = signal<string | null>(null);
-  abrirBuscador(texto: string, marcado: string | null = null) {
+  /** El `product_id` que marcó el código: la hoja lo aparta al final («Esto marcó el código») y nunca lo resalta. */
+  readonly buscadorMarcadoId = signal<string | null>(null);
+  abrirBuscador(texto: string, marcado: string | null = null, marcadoId: string | null = null) {
     this.buscadorTexto.set(String(texto ?? '').trim());
     this.buscadorMarcado.set(marcado);
+    this.buscadorMarcadoId.set(marcadoId);
     this.buscadorAbierto.set(true);
   }
   /** La hoja se cierra sola antes de emitir; `cerrar` llega siempre después (también con Esc o atrás). */
@@ -3452,6 +3456,7 @@ export class ComercialInventoryCountComponent {
   /** «¿No es este producto?»: se guarda el código escaneado y se abre la hoja de búsqueda («¿Qué producto es?»). */
   noEsEste() {
     const marcado = this.resolved()?.product_name ?? null;
+    const marcadoId = this.resolved()?.product_id ?? null;
     const c = this.code().trim();
     this.codigoCruzado.set(c || null);
     this.partesAnteriores.set([]);
@@ -3462,7 +3467,7 @@ export class ComercialInventoryCountComponent {
     this.notFound.set(false);
     this.candidatos.set([]);
     this.code.set('');
-    this.abrirBuscador('', marcado);
+    this.abrirBuscador('', marcado, marcadoId);
   }
   /** «No lo encuentro: anótalo sin nombre». La cantidad en piezas; el servidor lo deja por identificar. */
   anotarSinNombre() {
