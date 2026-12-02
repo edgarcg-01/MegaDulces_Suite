@@ -20,6 +20,7 @@
 | **D** · regla y conciliación | 0, 6, 7 | ICR.Z1.1 · Z1.8 causas con acción · Z1.9 ajuste contra la foto · Z1.10 segregación y aprobación | 🔨 trabajando | — |
 | **E** · Kepler y exportación | 7 | Lotes N-A-30/N-D-30 con fecha del corte, acuse, escritor registrado y apagado | ✅ entregado · 24 pruebas (11 puras, 9 IT, 4 de arranque) · 7 mutaciones en rojo | `144d7ad5b` (falta la ruta de la pantalla: integración) |
 | **F** · pantalla del contador | 4 | ICR.UI.8 (rack ancla + ventana) · Z1.14 (sumar + deshacer + doble toque) · «Está vacío» · Z1.13 | ✅ entregado · 10/10 IT + 72/72 conjuntas · 133/133 front · mutaciones en rojo | `13e226022` (submitCount y comercial.service en integración) |
+| **H** · conteo por nivel | 4 | ICR.Z1.3 (la captura lleva el nivel: se escanea la etiqueta TC061, TC062… sin botón) · niveles sin visitar se declaran vacíos al cerrar el rack · ICR.Z0.8 (el conteo agrega al mapa lo encontrado y propone quitar lo no encontrado) | 🔨 trabajando (dueño de submitCount y la pantalla del contador desde que F entregó) | — |
 | **G** · indicadores y reporte final | 8 | ICR.Z.A3 · reporte final · rastro por producto | 🔨 trabajando | — |
 
 ## 2. Contratos publicados (lo que un agente le da a otro)
@@ -51,6 +52,7 @@
 | 01:55 | D | En `full`, libro ≤ 0 y contado > 0 → siempre «sobrante por verificar», sin umbral; libro ≤ 0 y contado 0 → «negativo llevado a lo contado» |
 | 01:55 | C | Los negativos sin contar entran a la hoja de recuento en su propio grupo; la condición 2 no es verde sin ellos |
 | 01:55 | E | El ajuste a Kepler se calcula contra la foto con negativos (−5 contado en 0 = entrada de 5) |
+| 03:10 | H | **Pedido de Edgar:** se cuenta por rack, pero el contador dice el nivel escaneando su etiqueta (TC061 → nivel 1, TC062 → nivel 2), sin botón; al cerrar, cada nivel sin visitar se declara vacío o se cuenta; el conteo completa el mapa (agrega solo, propone quitar). Supersede la nota «una etiqueta por anaquel basta» de ICR.Z1.3 |
 | 02:55 | C, D | Llevar el pliegue add/undo a la «viva» de la compuerta (C) y a `SIN_EQUIVALENCIA` (D); hoy usan la última fila y un undo da falso «sin equivalencia» |
 | 02:40 | D | **Un dueño por momento:** antes de exportar, la corrección es el contraajuste por renglón de D; después de exportar un lote, sólo el contraajuste de lote de E. El catálogo de causas lleva `accion`, con `capturar_documento` de E |
 
