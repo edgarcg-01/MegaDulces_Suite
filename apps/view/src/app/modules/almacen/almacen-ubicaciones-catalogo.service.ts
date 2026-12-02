@@ -30,6 +30,16 @@ import type {
   DerivarPiezasResult,
   LocationZone,
   WarehouseFixture,
+  LabelPrintsResponse,
+  RegisterLabelPrintsBody,
+  RegisterLabelPrintsResult,
+  SetInventoryClassBody,
+  SetInventoryClassResult,
+  MapReviewDeactivateResult,
+  MapReviewFinishBody,
+  MapReviewRack,
+  MapReviewResponse,
+  MapReviewVerdictBody,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -157,11 +167,47 @@ export class AlmacenUbicacionesCatalogoService {
     return this.http.delete<{ id: string; quitada: true }>(`${this.base}/assignments/${id}`);
   }
 
+  // ── `[ICR.Z0.2]` La revisión del mapa contra el piso ──
+  mapReview(warehouseId: string): Observable<MapReviewResponse> {
+    return this.http.get<MapReviewResponse>(`${this.base}/map-review`, { params: new HttpParams().set('warehouse_id', warehouseId) });
+  }
+
+  startMapReview(warehouseId: string): Observable<MapReviewResponse> {
+    return this.http.post<MapReviewResponse>(`${this.base}/map-review`, { warehouse_id: warehouseId });
+  }
+
+  setRackVerdict(reviewId: string, rack: string, body: MapReviewVerdictBody): Observable<MapReviewRack> {
+    return this.http.put<MapReviewRack>(`${this.base}/map-review/${reviewId}/racks/${encodeURIComponent(rack)}`, body);
+  }
+
+  deactivateRack(reviewId: string, rack: string): Observable<MapReviewDeactivateResult> {
+    return this.http.post<MapReviewDeactivateResult>(`${this.base}/map-review/${reviewId}/racks/${encodeURIComponent(rack)}/deactivate`, { confirmo: true });
+  }
+
+  finishMapReview(reviewId: string, body: MapReviewFinishBody): Observable<MapReviewResponse> {
+    return this.http.post<MapReviewResponse>(`${this.base}/map-review/${reviewId}/finish`, body);
+  }
+
+  /** `[ICR.Z1.7]` El tipo para el inventario de racks enteros o niveles sueltos. */
+  setInventoryClass(body: SetInventoryClassBody): Observable<SetInventoryClassResult> {
+    return this.http.patch<SetInventoryClassResult>(`${this.base}/inventory-class`, body);
+  }
+
   assignmentsPreview(body: BulkAssignmentsBody): Observable<BulkAssignmentsPreview> {
     return this.http.post<BulkAssignmentsPreview>(`${this.base}/assignments/bulk/preview`, body);
   }
 
   assignmentsApply(body: BulkAssignmentsBody): Observable<BulkAssignmentsResult> {
     return this.http.post<BulkAssignmentsResult>(`${this.base}/assignments/bulk`, body);
+  }
+
+  /** `[ICR.Z.P2]` Qué etiquetas de nivel ya salieron impresas en el almacén. */
+  labelPrints(warehouseId: string): Observable<LabelPrintsResponse> {
+    return this.http.get<LabelPrintsResponse>(`${environment.apiUrl}/warehouse/label-prints`, { params: new HttpParams().set('warehouse_id', warehouseId) });
+  }
+
+  /** `[ICR.Z.P2]` Anotar las etiquetas que se acaban de mandar a imprimir. */
+  registerLabelPrints(body: RegisterLabelPrintsBody): Observable<RegisterLabelPrintsResult> {
+    return this.http.post<RegisterLabelPrintsResult>(`${environment.apiUrl}/warehouse/label-prints`, body);
   }
 }
