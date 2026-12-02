@@ -287,3 +287,15 @@ describe('[PQ.3.11] Acuerdos · la vista «Plan de trabajo» en la misma pestañ
     expect(c.q()).toBe('PRV01');
   });
 });
+
+describe('[PQ.3.13] Acuerdos · pedir visita por WhatsApp desde un acuerdo abierto', () => {
+  it('lleva a Citas › Visitas con el proveedor, el acuerdo y lo acordado como motivo; sin agendar, no se ofrece', () => {
+    const con = montar({ query: { acuerdo: 'a2' } });
+    const a = [...con.el.querySelectorAll('a')].find((x) => texto(x).trim() === 'Pedir visita al proveedor por WhatsApp');
+    const href = a?.getAttribute('href') ?? '';
+    for (const x of ['/compras/citas', 'vista=visitas', 'visita=pedir', 'proveedor=PRV01', 'acuerdo=a2', 'motivo=Armar']) expect(href).toContain(x);
+    TestBed.resetTestingModule();
+    const sin = montar({ agendar: false, query: { acuerdo: 'a2' } });
+    expect([...sin.el.querySelectorAll('a')].some((x) => texto(x).includes('Pedir visita'))).toBe(false);
+  });
+});
