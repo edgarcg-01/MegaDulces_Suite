@@ -83,4 +83,32 @@ recontadores R1, R2 · aprobador AP (Contraloría). Nadie de la tienda cuenta.
 
 ## 4. Resultado
 
-*(Se llena al correrla: qué coincidió, qué no y por qué.)*
+### Corrida 1 · 2026-12-02 (antes de los arreglos de integración)
+
+Base local (no prod), una transacción que se revierte; servicios reales con la sesión de cada una de las 13 personas y el payload de la pantalla (sin guards de controladores ni RLS). Spec: `libs/commercial/src/lib/commercial-inventory/simulacion-inventario-total.it.spec.ts`.
+
+**9 de 10 renglones coinciden** en cantidad final, ajuste, valor y documento; el que no, P6, difiere sólo en la causa.
+
+| Total | Hoja | Sistema |
+|---|---|---|
+| Neto / bruto en la exportación (E) | −$304 / $1,748 | −$304 / $1,748 ✓ |
+| Neto / bruto en el reporte (G) | −$304 / $1,748 | **$16 / $2,068 ✗** (suma P4 y no lee `adjustment_qty`) |
+| N-A-30 · N-D-30 | 4 · +18 · +$722 / 4 · −34 · −$1,026, fecha del corte | ✓ |
+| P4 aparte | +8 · $320 | ✓ (el tránsito `98UD4101-SIMTR1` aparece en el acta y en el rastro) |
+| Ubicaciones · pasados a cero · negativos | 7 de 7 · 1 · 2 | ✓ |
+| Los 5 rechazos | deben ocurrir | ✓ los 5: `RACK_VACIO_CON_CAPTURAS`, `SEGREGACION_POR_VUELTA`, `COMPUERTA_NO_VERDE`, 403 de segregación al reconciliar, 409 al reconciliar o recalcular otra vez |
+
+**Defectos del sistema (con dueño):**
+1. ⛔ **«3 CJA» sin factor se contó como 3 piezas, en silencio**: el factor cae a 1 por omisión de la vista. Lo atrapó el umbral, no el sistema. → agente H. *(En la versión de prod de hoy la pantalla muestra «3 CJA × 1 = 3»: la guía del 2-dic ya dice avisar al supervisor.)*
+2. **La cola dio la vuelta 2 de un rack a quien contó en la vuelta 1, en otro rack, un producto de ese rack**: su captura dio 409 y quedó atorado. → agente H: el contador no se bloquea, el producto queda «lo cuenta otro» y va a la lista del supervisor.
+3. **El reporte (G) y la exportación (E) no daban el mismo neto.** → integración: el reporte lee `adjustment_qty`.
+
+**Diferencias entre la hoja y el código (decisión del PM):**
+- El acta de la vuelta 1 no se podía firmar entre vueltas (la condición 1 miraba todas las vueltas) → se corrige: cada acta evalúa su vuelta.
+- P6 recibió `no_encontrado_recuento` en vez de «merma desconocida»: **se acepta como causa automática**, pero el supervisor debe poder cambiarla (hoy no puede) → integración.
+- P8 y P11 se resolvieron solos dentro de la tolerancia sin causa → se automatiza `dentro_tolerancia`. **La hoja se corrige:** P11 (−2 de 50, 4 %) es `dentro_tolerancia`, no merma.
+- El recuento vive en su propia tabla, no en el primer conteo: la hoja se corrige en ese detalle; el resultado no cambia.
+
+### Corrida 2
+
+*(Después de los arreglos de H y de la integración.)*
