@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import type { AcuerdoVista, ListaAcuerdos } from '@megadulces/contracts';
+import type { AcuerdoVista, LigaMktn, ListaAcuerdos, MktnDelAcuerdo } from '@megadulces/contracts';
 import {
-  conteoPorArea, cuantosMios, dtoDeAcuerdo, faltaAcuerdo, fechaMx, filtrarAcuerdos, plazoAparte, plazoEnPalabras, respuestaAcuerdos, responsableEnPalabras,
-  SEVERIDAD_ACUERDO,
+  conteoPorArea, cuantosMios, dtoDeAcuerdo, faltaAcuerdo, fechaMx, filtrarAcuerdos, filtrarMktn, fueraEnPalabras, mktnEnLinea, mktnTitulo, plazoAparte,
+  plazoEnPalabras, proveedorMktn, respuestaAcuerdos, responsableEnPalabras, SEVERIDAD_ACUERDO, sinCandidatosEnPalabras, vigenciaMktn,
 } from './acuerdos-proveedores';
 
 /**
@@ -15,7 +15,7 @@ const acuerdo = (o: Partial<AcuerdoVista> = {}): AcuerdoVista => ({
   id: 'a1', meeting_id: 'r1', supplier_code: 'PRV01', supplier_name: 'Dulcería de Prueba', meeting_date: '2026-11-24', area: 'marketing',
   description: 'Armar la exhibición de diciembre', supplier_contact: null, assigned_to: { user_id: 'U-LUIS', nombre: 'Luis Mercadotecnia' },
   due_date: '2026-12-01', status: 'pending', situacion: 'esta_semana', acciones: ['iniciar', 'cumplir', 'cancelar', 'editar'],
-  closed_by: null, closed_at: null, closing_note: null, assigned_by: 'Ana Compras', assigned_at: '2026-11-24T17:00:00Z', ...o,
+  closed_by: null, closed_at: null, closing_note: null, assigned_by: 'Ana Compras', assigned_at: '2026-11-24T17:00:00Z', mktn001: null, ...o,
 });
 
 const lista = (abiertos: AcuerdoVista[], cerrados: AcuerdoVista[] = [], por = { vencido: 0, vence_hoy: 0, esta_semana: 0, al_dia: 0 }): ListaAcuerdos => ({
@@ -130,5 +130,60 @@ describe('[PQ.3.10] el formulario', () => {
     expect(dtoDeAcuerdo(acuerdo())).toEqual({
       area: 'marketing', description: 'Armar la exhibición de diciembre', due_date: '2026-12-01', assigned_to: 'U-LUIS', supplier_contact: null,
     });
+  });
+});
+
+describe('[PQ.3.10.2] el MKTN001 en palabras (DC55)', () => {
+  const m = (o: Partial<MktnDelAcuerdo> = {}): MktnDelAcuerdo => ({
+    id: 'p1', folio: 'MKT-0001', status: 'vigente', proveedor: 'Dulcería de Prueba', mismo_proveedor: true, fecha_negociacion: '2026-11-20',
+    vigencia_desde: '2026-12-01', vigencia_hasta: '2026-12-31', vigencia_hasta_texto: null, mecanica: '3x2 en la línea navideña', borrado: false, ...o,
+  });
+  const liga = (o: Partial<LigaMktn> = {}): LigaMktn => ({
+    acuerdo_id: 'a1', supplier_code: 'PRV01', supplier_name: 'Dulcería de Prueba', no_se_liga: null, ligado: null, en_la_suite: 0,
+    candidatos: { total: 0, tope: 200, mktn: [] }, fuera: { otro_proveedor: 0, cancelados: 0, de_otro_acuerdo: 0 }, ...o,
+  });
+
+  it('título: folio y estado; sin folio, que es borrador', () => {
+    expect(mktnTitulo(m())).toBe('MKT-0001 · Vigente');
+    expect(mktnTitulo(m({ folio: null, status: 'borrador' }))).toBe('Borrador, todavía sin folio');
+  });
+
+  it('vigencia: con fecha de fin (mismo año y cruzando año) o con su texto; sin inicio, se dice', () => {
+    expect(vigenciaMktn(m())).toBe('Del mar 1 dic al jue 31 dic de 2026');
+    expect(vigenciaMktn(m({ vigencia_hasta: '2027-01-15' }))).toBe('Del mar 1 dic de 2026 al vie 15 ene de 2027');
+    expect(vigenciaMktn(m({ vigencia_hasta: null, vigencia_hasta_texto: 'HASTA AGOTAR' }))).toBe('Desde el mar 1 dic de 2026, hasta agotar');
+    expect(vigenciaMktn(m({ vigencia_desde: '' }))).toBe('Sin vigencia capturada');
+  });
+
+  it('de quién es: por su clave o como lo escribió Mercadotecnia', () => {
+    expect(proveedorMktn(m())).toBe('Mismo proveedor');
+    expect(proveedorMktn(m({ mismo_proveedor: null, proveedor: 'DULCERIA X' }))).toBe('Mercadotecnia lo escribió como «DULCERIA X»');
+  });
+
+  it('en el renglón de Citas: sólo el de Mercadotecnia, con su folio, en borrador, borrado o sin MKTN001', () => {
+    const ligado = { ...m(), linked_by: 'Ana', linked_at: '2026-12-01T18:00:00Z' };
+    expect(mktnEnLinea(acuerdo())).toBe('Sin MKTN001');
+    expect(mktnEnLinea(acuerdo({ mktn001: ligado }))).toBe('MKTN001 MKT-0001');
+    expect(mktnEnLinea(acuerdo({ mktn001: { ...ligado, folio: null } }))).toBe('MKTN001 en borrador');
+    expect(mktnEnLinea(acuerdo({ mktn001: { ...ligado, borrado: true } }))).toBe('Su MKTN001 se borró en Mercadotecnia');
+    expect(mktnEnLinea(acuerdo({ area: 'compras' }))).toBeNull();
+  });
+
+  it('por qué no hay qué ligar: el motivo del acuerdo, 0 en la Suite, o los que no se ofrecen por su razón', () => {
+    expect(sinCandidatosEnPalabras(liga({ no_se_liga: 'El acuerdo está cancelado: ya no se liga a un MKTN001.' }))).toMatch(/cancelado/);
+    expect(sinCandidatosEnPalabras(liga())).toBe('Mercadotecnia todavía no ha dado de alta ningún MKTN001 en la Suite. Cuando lo haga, aquí lo ligas.');
+    expect(sinCandidatosEnPalabras(liga({ en_la_suite: 4, fuera: { otro_proveedor: 2, cancelados: 1, de_otro_acuerdo: 1 } })))
+      .toBe('Ningún MKTN001 se puede ligar: hay 2 de otro proveedor, 1 cancelado y 1 que ya cumple otro acuerdo.');
+    expect(sinCandidatosEnPalabras(liga({ en_la_suite: 1, candidatos: { total: 1, tope: 200, mktn: [m()] } }))).toBeNull();
+    expect(fueraEnPalabras({ otro_proveedor: 0, cancelados: 2, de_otro_acuerdo: 0 })).toBe('2 cancelados');
+    expect(fueraEnPalabras({ otro_proveedor: 0, cancelados: 0, de_otro_acuerdo: 0 })).toBeNull();
+  });
+
+  it('el buscador común: por folio, proveedor, mecánica o estado, sin acentos', () => {
+    const xs = [m(), m({ id: 'p2', folio: 'MKT-0002', proveedor: 'Chocolates Beta', mecanica: 'Exhibición en cabecera', status: 'borrador' })];
+    expect(filtrarMktn(xs, '0002').map((x) => x.id)).toEqual(['p2']);
+    expect(filtrarMktn(xs, 'exhibicion').map((x) => x.id)).toEqual(['p2']);
+    expect(filtrarMktn(xs, 'navideña').map((x) => x.id)).toEqual(['p1']);
+    expect(filtrarMktn(xs, '').map((x) => x.id)).toEqual(['p1', 'p2']);
   });
 });

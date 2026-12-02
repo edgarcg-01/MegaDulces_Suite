@@ -112,6 +112,75 @@ export const LIMITES_ACUERDOS = {
 /** Las situaciones de un acuerdo abierto (las que cuenta la pestaña). */
 export type SituacionAbierta = Exclude<SituacionAcuerdo, 'cumplido' | 'cancelado'>;
 
+// ── La liga de Mercadotecnia con su MKTN001 (`[PQ.3.10.2]`, anexo C §10.24; DC12, DC46, DC55, DC56) ─────────────────────
+//
+// El MKTN001 es el acuerdo promocional que lleva Mercadotecnia (`commercial.promo_agreements`, `[MKT.1]`, su módulo). La
+// liga vive en el acuerdo de Compras (`supplier_agreements.promo_agreement_id`): un acuerdo de Mercadotecnia, a lo más un
+// MKTN001; un MKTN001, a lo más un acuerdo. Se ve; no se exige para cumplir (DC56).
+
+/** El estado del MKTN001, con las palabras de su módulo (el CHECK de `promo_agreements`). */
+export type EstadoMktn = 'borrador' | 'autorizado' | 'vigente' | 'cerrado' | 'cancelado';
+export const ETIQUETA_ESTADO_MKTN: Readonly<Record<EstadoMktn, string>> = {
+  borrador: 'Borrador',
+  autorizado: 'Autorizado',
+  vigente: 'Vigente',
+  cerrado: 'Cerrado',
+  cancelado: 'Cancelado',
+};
+
+/** Un MKTN001 como se ve desde Compras: sin montos (son de Mercadotecnia). */
+export interface MktnDelAcuerdo {
+  readonly id: string;
+  /** `null` mientras es borrador: el folio nace al autorizar. */
+  readonly folio: string | null;
+  readonly status: EstadoMktn;
+  /** El proveedor como lo escribió Mercadotecnia (texto). */
+  readonly proveedor: string;
+  /**
+   * ¿Es el proveedor de la reunión? Por su clave del catálogo. `null` = el MKTN001 no guarda la clave (el alta de
+   * `[MKT.1]` sólo guarda el texto): lo decide la persona leyendo `proveedor`.
+   */
+  readonly mismo_proveedor: boolean | null;
+  readonly fecha_negociacion: string;
+  readonly vigencia_desde: string;
+  /** La vigencia termina en una fecha o en un texto («hasta agotar»): nunca las dos. */
+  readonly vigencia_hasta: string | null;
+  readonly vigencia_hasta_texto: string | null;
+  readonly mecanica: string;
+  /** Mercadotecnia lo borró (borrado suave): la liga se conserva y se dice. */
+  readonly borrado: boolean;
+}
+
+/** El MKTN001 ligado a un acuerdo, con quién lo ligó y cuándo. */
+export interface MktnLigado extends MktnDelAcuerdo {
+  readonly linked_by: string | null;
+  readonly linked_at: string;
+}
+
+/** Cuántos MKTN001 trae la lista para elegir (con el total siempre). */
+export const TOPE_CANDIDATOS_MKTN = 200;
+
+/** `GET /compras/proveedores/acuerdos/:id/mktn001` — su liga y, si se puede ligar, a cuáles. */
+export interface LigaMktn {
+  readonly acuerdo_id: string;
+  readonly supplier_code: string;
+  readonly supplier_name: string | null;
+  /** `null` si el acuerdo se puede ligar; si no, por qué (la misma regla que frena la escritura). */
+  readonly no_se_liga: string | null;
+  readonly ligado: MktnLigado | null;
+  /** Los MKTN001 de toda la Suite (sin borrados). Con 0 no hay qué ligar, y se dice. */
+  readonly en_la_suite: number;
+  /** Los que se pueden ligar: del mismo proveedor primero, después los que no guardan la clave; lo más nuevo arriba. */
+  readonly candidatos: { readonly total: number; readonly tope: number; readonly mktn: readonly MktnDelAcuerdo[] };
+  /** Por qué no se ofrecen los demás. */
+  readonly fuera: { readonly otro_proveedor: number; readonly cancelados: number; readonly de_otro_acuerdo: number };
+}
+
+/** Ligar un acuerdo de Mercadotecnia a un MKTN001. */
+export interface LigarMktnDto {
+  promo_agreement_id: string;
+}
+
 /** Un acuerdo como lo ve la persona: con su reunión de origen, sus nombres y lo que se le puede hacer. */
 export interface AcuerdoVista {
   readonly id: string;
@@ -137,6 +206,8 @@ export interface AcuerdoVista {
   /** Nombre de quien lo asignó por última vez y cuándo (cambiar el responsable lo renueva). */
   readonly assigned_by: string | null;
   readonly assigned_at: string;
+  /** `[PQ.3.10.2]` Su MKTN001 (sólo los de Mercadotecnia, DC55); `null` = sin liga. */
+  readonly mktn001: MktnLigado | null;
 }
 
 /** `GET /compras/proveedores/acuerdos` — la pestaña: los abiertos (lo vencido primero) y los últimos cerrados. */

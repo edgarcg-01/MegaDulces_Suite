@@ -31,6 +31,8 @@ import { Permission } from '../../../core/constants/permissions';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CitasProveedoresService } from '../citas-proveedores.service';
 import { AcuerdosDeReunionComponent } from '../components/acuerdos-de-reunion.component';
+// [PQ.3.10.2] El día de la Ciudad de México de un instante (cortar el ISO da el de UTC: desde las 18:00, el de mañana).
+import { fechaMx } from '../acuerdos-proveedores';
 import {
   aniosDelPlan, areaEnPalabras, choqueEnPalabras, diaCorto, diaLargo, dtoDeReunion, faltaParaGuardar, fechaDeIso, fechaIso, finSugerido, HORAS,
   horario, lugarEnPalabras, primeraDelDia, proveedorEnPalabras, quienVa, rangoSemana, relativo, respuesta, SEVERIDAD_SITUACION, sumarDiasIso,
@@ -269,7 +271,7 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
               <section>
                 <h3>Minuta</h3>
                 <p class="ct-texto">{{ d.reunion.minutes }}</p>
-                <p class="ct-sub">La escribió {{ d.reunion.minutes_by || 'alguien sin nombre' }}{{ d.reunion.minutes_at ? ' el ' + diaLargo(d.reunion.minutes_at.slice(0, 10)) : '' }}.</p>
+                <p class="ct-sub">La escribió {{ d.reunion.minutes_by || 'alguien sin nombre' }}{{ d.reunion.minutes_at ? ' el ' + diaLargo(fechaMx(d.reunion.minutes_at)) : '' }}.</p>
               </section>
             }
             @if (d.reunion.cancelled_reason) {
@@ -415,7 +417,7 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
           @if (reunionAccion(); as r) { <p class="ct-sub">{{ proveedor(r) }} · {{ diaLargo(r.date) }}, {{ horario(r) }}</p> }
           <label class="ct-label" for="ct-minuta">Qué se habló y qué se acordó</label>
           <textarea pTextarea id="ct-minuta" rows="7" [(ngModel)]="fMinuta" [maxlength]="limites.minuta"></textarea>
-          <p class="ct-nota">Al guardarla, la reunión queda <strong>realizada</strong> y su minuta ya no se cambia. {{ fMinuta.length }} de {{ limites.minuta }} caracteres.</p>
+          <p class="ct-nota">Al guardarla, la reunión queda <strong>realizada</strong> (su minuta ya no se cambia) y se abre su detalle para capturar sus acuerdos. {{ fMinuta.length }} de {{ limites.minuta }} caracteres.</p>
           @if (errorDlg()) { <p class="ct-error" role="alert">{{ errorDlg() }}</p> }
         </div>
         <ng-template #footer>
@@ -561,6 +563,7 @@ export class ComprasCitasComponent implements OnInit {
   // ── Lo que la plantilla pone en palabras ─────────────────────────────────────────────────────
   readonly diaCorto = diaCorto;
   readonly diaLargo = diaLargo;
+  readonly fechaMx = fechaMx;
   readonly horario = horario;
   readonly quienVa = quienVa;
   readonly proveedor = proveedorEnPalabras;
@@ -804,7 +807,15 @@ export class ComprasCitasComponent implements OnInit {
     this.guardando.set(true);
     this.errorDlg.set(null);
     this.api.minuta(r.id, this.fMinuta).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => { this.guardando.set(false); this.dlgMinuta.set(false); this.recargar(`Minuta guardada: la reunión con ${proveedorEnPalabras(r)} quedó realizada. Sus acuerdos se capturan en su detalle.`); },
+      // `[PQ.3.10.1]` La minuta es el paso que habilita los acuerdos: se abre el detalle de ESA reunión, donde ya aparece
+      // «Capturar acuerdo», aunque la minuta se haya escrito desde la lista (antes quedaba en la lista y había que buscarla).
+      next: () => {
+        this.guardando.set(false);
+        this.dlgMinuta.set(false);
+        this.aviso.set(`Minuta guardada: la reunión con ${proveedorEnPalabras(r)} quedó realizada. Ya puedes capturar sus acuerdos en su detalle.`);
+        this.cargar();
+        this.abrir(r.id);
+      },
       error: (e) => { this.guardando.set(false); this.errorDlg.set(motivoHttp(e, 'guardar la minuta')); },
     });
   }

@@ -9,6 +9,22 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Proveedores: el acuerdo de Mercadotecnia, ligado a su MKTN001 (PQ.3.10.2 · 2026-12-01 · en código, sin soltar)
+- **Acuerdos › el detalle de un acuerdo de Mercadotecnia** dice su MKTN001 (el acuerdo con proveedor de Promociones MKT):
+  - ligado: folio y estado, vigencia, si es el mismo proveedor, la mecánica y quién lo ligó, con «Quitar la liga»;
+  - sin ligar: por qué no hay qué ligar (hoy Mercadotecnia no tiene MKTN001 en la Suite) o «Ligar su MKTN001», que deja elegir con el mismo proveedor primero y sin ofrecer los cancelados, los de otro proveedor ni los que ya cumplen otro acuerdo.
+- **Citas:** el renglón de cada acuerdo de Mercadotecnia dice «MKTN001 …» o «Sin MKTN001».
+- **Plan de trabajo:** dice cuántos acuerdos de Mercadotecnia ya tienen su MKTN001.
+- El acuerdo se sigue cumpliendo a mano, con nota: la liga no cierra nada (DC56).
+- Quién entra: las llaves de Citas, sin llaves nuevas. «Abrir Promociones MKT» sólo a quien tiene su llave.
+- Internal: migración `20261201194218` — `commercial.supplier_agreements` gana `promo_agreement_id`, `promo_linked_by` y `promo_linked_at` (nulas; llave a `promo_agreements` con `ON DELETE SET NULL`; sólo Mercadotecnia; un MKTN001 cumple a lo más un acuerdo). `GET /compras/proveedores/acuerdos/:id/mktn001`, `POST …/:id/mktn001` y `POST …/:id/mktn001/quitar`.
+
+### Fixed — Compras › Proveedores: el camino al acuerdo (PQ.3.10.1 · 2026-12-01)
+- La ficha de una reunión que todavía no pasa ya no pide «escribe primero su minuta» sin botón: dice qué sigue.
+- Guardar la minuta desde la lista de Citas abre el detalle de esa reunión, donde se captura el acuerdo.
+- El vacío de Acuerdos explica el camino completo.
+- Citas: «La escribió … el» decía el día de UTC después de las 18:00; ahora, el de la Ciudad de México.
+- Revisión: los MKTN001 «con este proveedor» cuentan también los ligados a un acuerdo suyo, y ya no los borrados.
 ### Fixed — Pagos › Calendario: una nota cancelada en Kepler ya no deja una factura «por confirmar» (PGP.237 · 2026-12-01 · en código, sin soltar)
 - Una factura de sucursal de antes del corte del 1-oct que Kepler debe completa ya se puede agregar al Calendario aunque una nota de crédito o devolución que se le aplicó se haya cancelado después. Kepler conserva la aplicación cancelada; la regla de «por confirmar» la contaba como nota y la factura no tenía salida.
 - Medido en prod: se suelta una factura (Canindo, $30,682.64) y ninguna otra cambia; ninguna se vuelve a bloquear.

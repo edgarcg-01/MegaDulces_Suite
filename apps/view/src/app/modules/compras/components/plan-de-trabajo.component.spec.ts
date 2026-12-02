@@ -19,7 +19,7 @@ const acuerdo = (o: Partial<AcuerdoVista> = {}): AcuerdoVista => ({
   id: 'a1', meeting_id: 'm1', supplier_code: 'PRV02', supplier_name: 'Botanas de Prueba', meeting_date: '2026-11-27', area: 'compras',
   description: 'Mandar la lista de precios 2027', supplier_contact: null, assigned_to: { user_id: 'U1', nombre: 'Ana Compras' },
   due_date: '2026-11-29', status: 'pending', situacion: 'vencido', acciones: ['cumplir'], closed_by: null, closed_at: null, closing_note: null,
-  assigned_by: 'Ana Compras', assigned_at: '2026-11-27T18:00:00Z', ...o,
+  assigned_by: 'Ana Compras', assigned_at: '2026-11-27T18:00:00Z', mktn001: null, ...o,
 });
 const plan = (o: Partial<PlanDeTrabajo> = {}): PlanDeTrabajo => ({
   supplier_code: 'PRV01', supplier_name: 'Dulcería de Prueba', compra_pct: 30, debe_plan: true, situacion: 'sin_plan',

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -11,7 +11,7 @@ import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
 import {
   AREAS_ACUERDO, ETIQUETA_AREA_ACUERDO, ETIQUETA_SITUACION_ACUERDO, MAX_NOTA_CIERRE_ACUERDO,
-  type AccionAcuerdo, type AcuerdoVista, type AreaAcuerdo, type ListaAcuerdos, type SituacionAcuerdo,
+  type AccionAcuerdo, type AcuerdoVista, type AreaAcuerdo, type LigaMktn, type ListaAcuerdos, type SituacionAcuerdo,
 } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
@@ -27,8 +27,9 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { AcuerdosProveedoresService } from '../acuerdos-proveedores.service';
 import { diaCorto, diaLargo, relativo } from '../citas-proveedores';
 import {
-  areaAcuerdo, conteoPorArea, cuantosMios, fechaMx, filtrarAcuerdos, plazoAparte, plazoEnPalabras, proveedorDelAcuerdo, respuestaAcuerdos,
-  ptDialogoTactil, responsableEnPalabras, SEVERIDAD_ACUERDO, type DeQuien, type VistaAcuerdos,
+  areaAcuerdo, conteoPorArea, cuantosMios, fechaMx, filtrarAcuerdos, filtrarMktn, fueraEnPalabras, mktnTitulo, plazoAparte, plazoEnPalabras,
+  proveedorDelAcuerdo, proveedorMktn, respuestaAcuerdos, ptDialogoTactil, responsableEnPalabras, SEVERIDAD_ACUERDO, sinCandidatosEnPalabras,
+  vigenciaMktn, type DeQuien, type VistaAcuerdos,
 } from '../acuerdos-proveedores';
 import { AcuerdoFormComponent } from '../components/acuerdo-form.component';
 import { PlanDeTrabajoComponent } from '../components/plan-de-trabajo.component';
@@ -57,7 +58,8 @@ import { PlanDeTrabajoComponent } from '../components/plan-de-trabajo.component'
  *     área con su conteo; todo con teclado; la situación siempre en palabras, el color sólo acompaña. Lista topada → se
  *     dice cuántas de cuántas.
  *  8. **Ligas.** De dónde viene: la reunión (fecha y proveedor en el renglón, abre en Citas). A dónde va: «Mi trabajo» de
- *     su responsable. Las ligas a MKTN001, condición de pago y ciclo/mínimo/precio NO existen todavía (DC46).
+ *     su responsable. `[PQ.3.10.2]` El de Mercadotecnia, a su MKTN001 (DC55, ver abajo). Las de condición de pago y
+ *     ciclo/mínimo/precio NO existen todavía (DC46).
  *  9. **¿Le toca?** Trabajar los acuerdos vive aquí; capturarlos, en la reunión (Citas); el plan anual, en la vista
  *     «Plan de trabajo» de esta misma pestaña (`[PQ.3.11]`, `PlanDeTrabajoComponent`, `?modo=plan&anio=`).
  * 10. **Maqueta.** La de Citas: misma cabecera, pestañas, respuesta, tira, barra de filtros y tabla densa + side-peek.
@@ -67,6 +69,19 @@ import { PlanDeTrabajoComponent } from '../components/plan-de-trabajo.component'
  *
  * Jerarquía (§Q.5): primario = la respuesta y lo acordado de cada renglón; secundario = cuándo vence, el proveedor y
  * quién responde; terciario = área, día de la reunión y quién lo sigue.
+ *
+ * `[PQ.3.10.2]` **Su MKTN001** (anexo C §10.24; DC55, DC56), las cinco preguntas por escrito (skill `diseno` §0b):
+ *  1. **Qué ve y en qué orden.** En el detalle de un acuerdo de Mercadotecnia, después de «De la reunión»: con liga, el
+ *     folio y su estado, la vigencia, la mecánica y quién lo ligó; sin liga, por qué no hay qué ligar (hoy: Mercadotecnia
+ *     no tiene alta de MKTN001 en la Suite, 0 en prod el 2026-12-01) o un botón «Ligar su MKTN001».
+ *  2. **Qué no ve.** Montos y canales del MKTN001 (son de Mercadotecnia); los MKTN001 de otro proveedor, cancelados,
+ *     borrados o que ya cumplen otro acuerdo (no se ofrecen; se cuentan por su razón).
+ *  3. **Accesibilidad.** La lista para elegir: el mismo proveedor primero, buscador común (`[BU]`), radios nativos (teclado)
+ *     y 44 px al dedo. «Mismo proveedor» o «lo escribió como…» en palabras, no por color.
+ *  4. **Ligado a otro proceso.** Viene de la reunión (Citas); va al MKTN001 de Mercadotecnia («Abrir Promociones MKT» a
+ *     quien tiene su llave; su pantalla todavía no abre uno por id: se busca por folio). La ficha de Revisión lo cuenta.
+ *  5. **¿Le toca?** Ligar, sí (es el acuerdo de Compras). Dar de alta, autorizar o cerrar el MKTN001, NO: es del módulo de
+ *     Mercadotecnia. DC56: el acuerdo se sigue cumpliendo a mano, con nota; la liga no cierra nada.
  */
 @Component({
   selector: 'app-compras-acuerdos',
@@ -243,6 +258,45 @@ import { PlanDeTrabajoComponent } from '../components/plan-de-trabajo.component'
               <a class="ac-ir" [routerLink]="['/compras/citas']" [queryParams]="{ reunion: a.meeting_id }">Abrir la reunión en Citas (minuta y quién fue)</a>
             </section>
 
+            <!-- [PQ.3.10.2] El de Mercadotecnia, ligado a su MKTN001 (DC55). Se cumple a mano, con nota (DC56). -->
+            @if (a.area === 'marketing') {
+              <section class="ac-mktn">
+                <h3>Su MKTN001 (Mercadotecnia)</h3>
+                @if (a.mktn001; as m) {
+                  <p class="ac-mktn-titulo">{{ mktnTitulo(m) }}</p>
+                  <p class="ac-sub">{{ vigenciaMktn(m) }} · {{ proveedorMktn(m) }}</p>
+                  @if (m.mecanica) { <p class="ac-texto">{{ m.mecanica }}</p> }
+                  @if (m.borrado) { <p class="ac-aviso-mktn" role="status">Mercadotecnia lo borró: la liga se conserva para que se sepa con qué se cumplía.</p> }
+                  <p class="ac-sub">Lo ligó {{ m.linked_by || 'alguien sin nombre' }} el {{ diaLargo(fechaMx(m.linked_at)) }}.</p>
+                  <div class="ac-acc">
+                    @if (puedeVerMkt()) { <a class="ac-ir" routerLink="/mkt/acuerdos">Abrir Promociones MKT (búscalo por su folio)</a> }
+                    @if (puedeAgendar()) {
+                      <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" (click)="quitarLiga(a)" [disabled]="guardando()">
+                        <span class="p-button-label">Quitar la liga</span>
+                      </button>
+                    }
+                  </div>
+                } @else if (ligaError()) {
+                  <p class="ac-error" role="alert">{{ ligaError() }}</p>
+                  <button pButton type="button" class="p-button-sm p-button-text" (click)="cargarLiga(a)"><span class="p-button-label">Reintentar</span></button>
+                } @else if (liga(); as l) {
+                  <p>Sin MKTN001 ligado.</p>
+                  @if (sinCandidatos(l); as porque) {
+                    <p class="ac-sub">{{ porque }}</p>
+                  } @else if (puedeAgendar()) {
+                    <p class="ac-sub">{{ l.candidatos.total === 1 ? 'Hay 1 MKTN001 que se puede ligar.' : 'Hay ' + l.candidatos.total + ' MKTN001 que se pueden ligar.' }}</p>
+                    <div class="ac-acc">
+                      <button pButton type="button" class="p-button-sm p-button-outlined" (click)="abrirLiga()"><span class="p-button-label">Ligar su MKTN001</span></button>
+                    </div>
+                  } @else {
+                    <p class="ac-sub">Lo liga quien agenda Citas.</p>
+                  }
+                } @else {
+                  <p class="ac-sub">Buscando sus MKTN001…</p>
+                }
+              </section>
+            }
+
             @if (a.closing_note) {
               <section>
                 <h3>{{ a.status === 'done' ? 'Cómo se cumplió' : 'Por qué se canceló' }}</h3>
@@ -276,6 +330,44 @@ import { PlanDeTrabajoComponent } from '../components/plan-de-trabajo.component'
           <button pButton type="button" class="p-button-text p-button-secondary" (click)="dlgCierre.set(false)"><span class="p-button-label">Cerrar sin guardar</span></button>
           <button pButton type="button" [class.ac-btn-bad-solid]="cierre() === 'cancelar'" (click)="guardarCierre()" [disabled]="!fNota.trim() || guardando()">
             <span class="p-button-label">{{ guardando() ? 'Guardando…' : (cierre() === 'cumplir' ? 'Marcar cumplido' : 'Cancelar el acuerdo') }}</span>
+          </button>
+        </ng-template>
+      </p-dialog>
+
+      <!-- ===== [PQ.3.10.2] Ligar su MKTN001 ===== -->
+      <p-dialog [visible]="dlgLiga()" (visibleChange)="dlgLiga.set($event)" [modal]="true" [draggable]="false" [style]="{ width: 'min(40rem, 96vw)' }"
+                header="Ligar su MKTN001" [pt]="ptDialogo">
+        <div class="ac-form">
+          @if (sel(); as a) { <p class="ac-sub">{{ a.description }} · {{ proveedor(a) }}</p> }
+          @if (liga(); as l) {
+            <input pInputText type="search" class="ac-buscar-mktn" [ngModel]="qMktn()" (ngModelChange)="qMktn.set($event)"
+                   placeholder="Buscar folio, proveedor o mecánica" aria-label="Buscar MKTN001" autocomplete="off" />
+            <div class="ac-mktn-lista" role="radiogroup" aria-label="MKTN001 que se pueden ligar">
+              @for (m of candidatos(); track m.id) {
+                <label class="ac-mktn-op" [class.ac-mktn-op-sel]="elegido() === m.id">
+                  <input type="radio" name="ac-mktn" [value]="m.id" [checked]="elegido() === m.id" (change)="elegido.set(m.id)" />
+                  <span class="ac-mktn-op-txt">
+                    <span class="ac-mktn-titulo">{{ mktnTitulo(m) }}</span>
+                    <span class="ac-sub">{{ vigenciaMktn(m) }} · {{ proveedorMktn(m) }}</span>
+                    <span class="ac-mktn-mecanica">{{ m.mecanica }}</span>
+                  </span>
+                </label>
+              } @empty {
+                <p class="ac-sub">Ninguno coincide con «{{ qMktn() }}».</p>
+              }
+            </div>
+            @if (l.candidatos.total > l.candidatos.mktn.length) {
+              <p class="ac-nota">Se ven los {{ l.candidatos.mktn.length }} negociados más recientes de {{ l.candidatos.total }}.</p>
+            }
+            @if (fuera(l); as f) { <p class="ac-nota">No se ofrecen: {{ f }}.</p> }
+            <p class="ac-nota">El acuerdo se sigue cumpliendo a mano, con su nota: la liga dice con qué MKTN001 se cumple.</p>
+          }
+          @if (errorLiga()) { <p class="ac-error" role="alert">{{ errorLiga() }}</p> }
+        </div>
+        <ng-template #footer>
+          <button pButton type="button" class="p-button-text p-button-secondary" (click)="dlgLiga.set(false)"><span class="p-button-label">Cerrar sin guardar</span></button>
+          <button pButton type="button" (click)="ligarElegido()" [disabled]="!elegido() || guardando()">
+            <span class="p-button-label">{{ guardando() ? 'Guardando…' : 'Ligar' }}</span>
           </button>
         </ng-template>
       </p-dialog>
@@ -342,7 +434,8 @@ export class ComprasAcuerdosComponent implements OnInit {
   });
   readonly vacioTitulo = computed(() => (this.vista() === 'abiertos' ? 'Sin acuerdos abiertos' : 'Ningún acuerdo cerrado todavía'));
   readonly vacioPista = computed(() => (this.vista() === 'abiertos'
-    ? 'Los acuerdos se capturan en el detalle de una reunión realizada, en Citas: lo que se decidió, con su responsable y su fecha.'
+    // `[PQ.3.10.1]` El camino completo, porque «ve a Citas» solo no alcanzaba: en Citas no se veía dónde se crea.
+    ? 'Un acuerdo sale de una reunión que ya pasó: en Citas ábrela, escribe su minuta y en su detalle aparece «Capturar acuerdo». Las reuniones que ya pasaron sin minuta están en Citas › Sin minuta.'
     : 'Cuando un acuerdo se cumpla o se cancele, queda aquí con su nota.'));
   readonly respuestaTexto = computed(() => (this.lista() ? respuestaAcuerdos(this.lista()!) : ''));
 
@@ -388,6 +481,34 @@ export class ComprasAcuerdosComponent implements OnInit {
   readonly acuerdoCierre = signal<AcuerdoVista | null>(null);
   readonly errorDlg = signal<string | null>(null);
   fNota = '';
+
+  // ── `[PQ.3.10.2]` Su MKTN001: se lee al abrir un acuerdo de Mercadotecnia sin liga (con liga, ya vino en la lista) ──
+  /** Quien puede entrar a Promociones MKT (las llaves de su ruta). */
+  readonly puedeVerMkt = this.perms.hasAny$(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR);
+  readonly liga = signal<LigaMktn | null>(null);
+  readonly ligaError = signal<string | null>(null);
+  readonly dlgLiga = signal(false);
+  readonly elegido = signal<string | null>(null);
+  readonly qMktn = signal('');
+  readonly errorLiga = signal<string | null>(null);
+  readonly candidatos = computed(() => filtrarMktn(this.liga()?.candidatos.mktn ?? [], this.qMktn()));
+  readonly mktnTitulo = mktnTitulo;
+  readonly vigenciaMktn = vigenciaMktn;
+  readonly proveedorMktn = proveedorMktn;
+  readonly sinCandidatos = sinCandidatosEnPalabras;
+  fuera = (l: LigaMktn) => fueraEnPalabras(l.fuera);
+
+  constructor() {
+    // Otro acuerdo abierto (o el mismo, releído): su liga, no la del anterior.
+    effect(() => {
+      const a = this.sel();
+      untracked(() => {
+        this.liga.set(null);
+        this.ligaError.set(null);
+        if (a && a.area === 'marketing' && !a.mktn001) this.cargarLiga(a);
+      });
+    });
+  }
 
   // ── Lo que la plantilla pone en palabras ─────────────────────────────────────────────────────
   readonly diaCorto = diaCorto;
@@ -526,6 +647,54 @@ export class ComprasAcuerdosComponent implements OnInit {
         this.recargar(cumplir ? 'Acuerdo cumplido: queda con su nota en «Cerrados».' : 'Acuerdo cancelado: queda con su nota en «Cerrados».');
       },
       error: (e) => { this.guardando.set(false); this.errorDlg.set(motivoHttp(e, cumplir ? 'marcar el acuerdo cumplido' : 'cancelar el acuerdo')); },
+    });
+  }
+
+  // ── `[PQ.3.10.2]` Su MKTN001 ────────────────────────────────────────────────────────────────────────────────────
+
+  cargarLiga(a: AcuerdoVista): void {
+    this.ligaError.set(null);
+    this.api.liga(a.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      // Si mientras tanto se abrió otro acuerdo, esta respuesta ya no es suya.
+      next: (l) => { if (this.sel()?.id === l.acuerdo_id) this.liga.set(l); },
+      error: (e) => { if (this.sel()?.id === a.id) this.ligaError.set(motivoHttp(e, 'leer sus MKTN001')); },
+    });
+  }
+
+  abrirLiga(): void {
+    const l = this.liga();
+    this.qMktn.set('');
+    this.errorLiga.set(null);
+    // Con uno solo, ya viene elegido: un clic menos (sigue pidiendo «Ligar»).
+    this.elegido.set(l && l.candidatos.mktn.length === 1 ? l.candidatos.mktn[0].id : null);
+    this.dlgLiga.set(true);
+  }
+
+  ligarElegido(): void {
+    const a = this.sel();
+    const id = this.elegido();
+    if (!a || !id || this.guardando()) return;
+    const m = this.liga()?.candidatos.mktn.find((x) => x.id === id);
+    this.guardando.set(true);
+    this.errorLiga.set(null);
+    this.api.ligar(a.id, id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.guardando.set(false);
+        this.dlgLiga.set(false);
+        this.recargar(`Quedó ligado al MKTN001 ${m?.folio ?? 'en borrador'}. El acuerdo se cumple a mano, con su nota.`);
+      },
+      error: (e) => { this.guardando.set(false); this.errorLiga.set(motivoHttp(e, 'ligar el MKTN001')); },
+    });
+  }
+
+  quitarLiga(a: AcuerdoVista): void {
+    if (this.guardando()) return;
+    const folio = a.mktn001?.folio ?? 'en borrador';
+    this.guardando.set(true);
+    this.errorAccion.set(null);
+    this.api.quitarLiga(a.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => { this.guardando.set(false); this.recargar(`Se quitó la liga con el MKTN001 ${folio}.`); },
+      error: (e) => { this.guardando.set(false); this.errorAccion.set(motivoHttp(e, 'quitar la liga con el MKTN001')); },
     });
   }
 }

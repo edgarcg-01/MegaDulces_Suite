@@ -3,10 +3,11 @@
 > Anexo de [`FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md`](FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md), frente **F2** (agenda de
 > proveedores). Reemplaza el alcance de **PQ.3** y lo parte en **PQ.3.1–PQ.3.14**; absorbe la pestaña Ciclo
 > de **PQ.4** y la fuente del aviso de **PQ.5**. Método: [`METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md).
-> Las decisiones de este anexo se numeran **DC1–DC54** para no confundirlas con las D del plan base.
+> Las decisiones de este anexo se numeran **DC1–DC56** para no confundirlas con las D del plan base.
 > ⭐ **Revisión (PQ.3.9 y PQ.3.30): a quién le debemos la revisión de negocio, con qué números, y DC47–DC50: §10.21.**
 > ⭐ **La ficha del lado venta (PQ.3.30), lo que se midió y DC51–DC52 (qué periodo y qué bloques salen ya): §10.22.**
 > ⭐ **El plan de trabajo anual (PQ.3.11), a quién se le debe y qué acuerdos cuentan (DC53–DC54): §10.23.**
+> ⭐ **La liga de los acuerdos de Mercadotecnia con su MKTN001 (PQ.3.10.2, DC55–DC56) y lo que le toca a MKT: §10.24.**
 > ⭐ **Cómo se revisa (reglas por alcance: corporativo, zona o sucursal) y las visitas por WhatsApp: §10.**
 > ⭐ **El apartado se llama «Proveedores» (DC32, 2026-11-24): Calendario · Citas · Revisión · Acuerdos · Listas de
 > precios. Cómo quedó en el menú y qué apartado es cada item: §10.14.**
@@ -176,6 +177,8 @@ Ciclo de Pedido: una sola agenda.
 | DC52 | **El periodo de la venta en la ficha** (PQ.3.30): el trimestre de calendario que cerró (DC47) cuando Kepler lo cubre entero en las 9 sucursales; si no, el trimestre en curso a la fecha, y la ficha dice por qué | ✅ Francisco, 2026-11-30 |
 | DC53 | **El plan de trabajo anual se le debe al 80 % de la compra** (PQ.3.11, §10.23): los mismos que llevan la revisión trimestral por su peso (DC10); la pantalla dice cuántos no tienen plan del año y ofrece agendarlo. Los demás pueden tenerlo, pero no cuentan como faltantes | ✅ Francisco, 2026-11-30 |
 | DC54 | **El avance del plan cuenta sólo los acuerdos de sus reuniones de plan de trabajo de ese año** (PQ.3.11, DC12, §9.4): lo que sale de una revisión o de una cita sigue en Acuerdos, pero no mueve el avance del plan | ✅ Francisco, 2026-11-30 |
+| DC55 | **La liga Mercadotecnia → MKTN001 se construye desde Compras** (PQ.3.10.2, §10.24; segundo tramo de DC46 para MKT): vive en el acuerdo (`supplier_agreements.promo_agreement_id`), no en la tabla de Mercadotecnia; un acuerdo, a lo más un MKTN001, y un MKTN001, a lo más un acuerdo; se liga a mano desde el detalle del acuerdo. El módulo de Mercadotecnia no se toca: a su dev se le deja escrito cómo usarla | ✅ Francisco, 2026-12-01 |
+| DC56 | **El acuerdo de Mercadotecnia se cumple a mano, con nota** (PQ.3.10.2): la liga con su MKTN001 se ve, pero no se exige para cumplir ni cierra nada sola (no todo acuerdo de Mercadotecnia es una promoción) | ✅ Francisco, 2026-12-01 |
 | DC39 | **Se retira `import-supplier-params.js`**: el ciclo del motor y el pedido típico salen de una vista derivada de Kepler (regla 1, cero importers). Los valores que nadie sabe quién puso (172 ciclos y 255 mínimos «desconocido») no se promueven a «mínimo pactado»: se declaran y se le muestran a Compras para que capture los reales (PQ.3.25) | 🟡 Claude, 2026-11-25 (técnica, por regla 1) |
 
 ### 4.1 Quién entra (DC6), medido contra los roles de prod
@@ -233,6 +236,7 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | PQ.3.8 | **Agenda con el proveedor** (§9.1): reuniones (cita con ejecutivo · revisión de negocio · plan de trabajo) con participantes internos y del proveedor, temas y minuta; periodicidad de la revisión por proveedor (DC10). Pestaña **«Citas»** del apartado Proveedores (DC32; antes «Agenda con proveedores»). **C0–C3 en código** (§10.15, §10.19; DC41): la periodicidad (DC10) pasa a PQ.3.9 | C0→C3 |
 | PQ.3.9 | **Revisión de negocio: la lista «por programar» y la ficha del lado proveedor** (§9.2, §10.21; DC10, DC47, DC49): la periodicidad por proveedor (sin fila, el 80 % de la compra es trimestral), la situación del periodo de calendario y la ficha derivada sin capturar —compra, regla, reuniones y acuerdos, condición pactada, cartera, surtido con su fecha, acuerdos MKT—; lo que no se pueda medir, se declara. Pestaña **«Revisión»** del apartado Proveedores (DC32) | C0→C3 |
 | PQ.3.10 | **Acuerdos** con área, responsable y fecha (§9.3) sobre el contrato único de tareas (OR.4, sin quinta tabla); aparecen en «Mi trabajo»; la reunión siguiente abre con los pendientes. Pestaña **«Acuerdos»** del apartado Proveedores (DC32) | C0→C3 |
+| PQ.3.10.2 | **La liga de Mercadotecnia con su MKTN001** (§10.24; DC12, DC55, DC56): el acuerdo de Mercadotecnia dice con qué MKTN001 se cumple; se liga desde su detalle; la ficha de Revisión y el plan lo cuentan | C0→C3 |
 | PQ.3.11 | **Plan de trabajo anual** por proveedor (§9.4): sus acuerdos por área; los de Mercadotecnia ligados a MKTN001. Vive en «Acuerdos» (DC32) | C1→C3 |
 | PQ.3.12 | **Invitación de calendario** (§9.5): `.ics` por correo (Google Workspace / Outlook) con el puerto de correo existente. ⏸️ Al terminar el módulo Proveedores; la conexión con Gmail la afina Edgar (DC42) | C2 |
 | PQ.3.13 | **Visitas por WhatsApp** (§10.4): horario de visitas por persona, «Ofrecer horarios» y «Pedir visita» (con motivo); el mensaje sale por `wa.me` con el ayudante que ya existe, movido a `libs/`; el contacto del ejecutivo es dato propio | C0→C3 |
@@ -302,6 +306,7 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | 2026-11-29 | **PQ.3.10 ✅ · DC47–DC50 ✅ · PQ.3.9 🔨 · PQ.3.30 ⬜** (§10.21): Acuerdos en prod (#650, mig batch 1280). La Revisión, medida antes de diseñar: el 80 % de la compra son 48 proveedores y ninguno tiene revisión; la tendencia anual no se puede medir (OC en firme desde enero de 2026, sucursales escalonadas); el cumplimiento de surtido no se refresca desde el 2026-10-02. Francisco decidió el periodo de calendario, la venta por la línea del catálogo, la cartera (totales para todos, detalle para Tesorería) y el share dentro de la categoría. La ficha se parte: el lado proveedor (PQ.3.9) y el de venta (PQ.3.30) | Francisco + sesión Claude |
 | 2026-11-30 | **DC51–DC52 ✅ · PQ.3.30 🔨 · PQ.3.31 ⬜** (§10.22): el lado venta, medido antes de construir. Kepler cubre las 9 sucursales desde el 30 de septiembre; la re-factura vecinal infla la línea de 18 de los 45 proveedores con venta en más de 3 % (hasta 14.4 %) y sólo se separa renglón por renglón, igual que el cliente. Francisco eligió sacar ya venta, margen, share y pisos sin el `U-D-12`, con canal y clientes declarados (su base es PQ.3.31), y el trimestre cerrado si Kepler lo cubre entero o el en curso a la fecha | Francisco + sesión Claude |
 | 2026-11-30 | **DC53–DC54 ✅ · PQ.3.11 🔨** (§10.23): el plan de trabajo anual, medido antes de construir: 0 reuniones y 0 acuerdos guardados (Citas se abrió 9 veces en 2 días, Acuerdos 2), 0 acuerdos MKTN001. Francisco decidió que el plan se le debe al 80 % de la compra y que su avance cuenta sólo los acuerdos de sus reuniones de plan | Francisco + sesión Claude |
+| 2026-12-01 | **DC55–DC56 ✅ · PQ.3.10.2 🧪** (§10.24): Francisco pidió validar que los acuerdos de Mercadotecnia de Citas estuvieran ligados a los MKTN001 de MKT. Medido en prod: no lo estaban (DC46 lo había dejado para un segundo tramo), 0 MKTN001 y sin alta en pantalla en MKT. Se construyó la liga del lado de Compras, sin tocar el módulo de MKT | Francisco + sesión Claude |
 
 ---
 
@@ -2047,3 +2052,58 @@ que ya tienen plan). Sin tabla nueva: lee `supplier_meetings` (tipo y año), `su
   otro tenant, nada.
 - C3: la vista en Acuerdos con la respuesta arriba, «Agendar plan de trabajo» sólo con la llave de agendar; prueba visual
   en 3 perfiles y oscuro.
+
+### 10.24 La liga de Mercadotecnia con su MKTN001 (PQ.3.10.2 · DC55–DC56 · 2026-12-01)
+
+**El pedido.** Francisco, 2026-12-01, antes de seguir: validar que los acuerdos de Mercadotecnia que salen de una
+reunión (Citas › Acuerdos) estén ligados a los acuerdos con proveedor de Mercadotecnia (formato MKTN001, Promociones MKT
+› Acuerdos, `commercial.promo_agreements`, `[MKT.1]`).
+
+**Lo medido** (prod, sólo lectura, `system_identifier` verificado):
+
+| Hecho | Cifra |
+|---|---|
+| ¿Algo une las dos tablas? | **No**: ni `supplier_agreements` ni `promo_agreements` tienen una columna que apunte a la otra. DC46 dejó «Mercadotecnia → MKTN001» para un segundo tramo, y el plan (PQ.3.11) lo declaraba |
+| Acuerdos de Citas | 2 (1 de Mercadotecnia, de prueba; 1 de Dirección) |
+| MKTN001 en la Suite | **0**. MKT no tiene alta en pantalla: su alta (`[MKT.41]`) está en el plan de MKT del 2026-11-20, sin código |
+| El proveedor del MKTN001 | sólo texto: `supplier_id` existe sin llave y **ningún camino lo escribe** |
+| Las claves de proveedor de Citas | las 9 existen en `catalog.suppliers` |
+| La ficha de Revisión (PQ.3.9) | contaba los MKTN001 «del proveedor» sólo por `supplier_id`: con el alta de hoy habría dado 0 siempre |
+
+**Decisiones:** DC55 (la liga se construye desde Compras, en nuestra tabla) y DC56 (se cumple a mano, con nota).
+
+**Cómo quedó:**
+
+- **C0** — migración `20261201194218`: `promo_agreement_id`, `promo_linked_by` y `promo_linked_at` en
+  `commercial.supplier_agreements`; llave compuesta a `promo_agreements` con `ON DELETE SET NULL (promo_agreement_id)`
+  (no le pone candado al módulo de MKT, que borra con `deleted_at`); CHECK «sólo Mercadotecnia» y «una liga dice quién y
+  cuándo»; índice único parcial: un MKTN001 cumple a lo más un acuerdo. Columnas nulas: ningún camino de inserción cambia.
+- **C1** — `supplier-agreements.mktn.domain.ts`: qué acuerdo se liga (Mercadotecnia, no cancelado), qué MKTN001 se le liga
+  (no borrado, no cancelado, no de otro proveedor, no el que ya cumple otro acuerdo), ligar dos veces no reescribe, uno
+  ligado no cambia de área, el orden para elegir (mismo proveedor primero, después los que sólo traen el texto).
+- **C2** — `GET …/acuerdos/:id/mktn001` (su liga y a cuáles; los que no se ofrecen, contados por su razón; con 0 en la
+  Suite, se dice), `POST …/:id/mktn001` (`{ promo_agreement_id }`) y `POST …/:id/mktn001/quitar`. Las llaves de Citas,
+  sin llaves nuevas. Cada acuerdo trae `mktn001` en la lista, en la reunión y en el plan.
+- **C3** — en el detalle del acuerdo de Mercadotecnia, «Su MKTN001»: con liga, folio y estado, vigencia, mecánica, quién lo
+  ligó, «Quitar la liga» y «Abrir Promociones MKT» (sólo a quien tiene su llave; su pantalla no abre uno por id todavía);
+  sin liga, por qué no hay qué ligar o «Ligar su MKTN001» (lista con radios, buscador común, el único ya elegido). En
+  Citas, el renglón del acuerdo dice «MKTN001 …» o «Sin MKTN001». El plan dice cuántos de sus acuerdos de Mercadotecnia
+  ya tienen su MKTN001. La ficha de Revisión cuenta también el MKTN001 sin clave que cumple un acuerdo de ese proveedor,
+  y ya no cuenta los borrados.
+
+**Verificado:** dominio 14 ✔ · API contra Postgres 37 ✓ · 0 ✗ (con el payload de la pantalla; 10 negativas sin guardar; el
+CHECK y el índice único escribiendo directo) · 9 de 9 mutantes en rojo (dominio, repositorio, Revisión y migración) ·
+regresión: Acuerdos 47/0, Plan 21/0, Revisión 45/0 · vista 71 ✔ y 5 de 5 mutantes · `check:pantalla` 0 fallas en Acuerdos
+y Citas · plantillas tipadas · **prueba visual ✔ 76 ✓ · 0 ✗ (con permiso de Francisco, 2026-12-01, copia limpia de `origin/main` + los dos commits contra Docker: escritorio, Fold 7, celular y oscuro)**, con PQ.3.10.1: ligar y quitar por la pantalla, la lista para elegir, el renglón de Citas, Dirección (ve y va a Promociones MKT, no liga), 44 px al dedo, contraste, nada se sale de lado. La prueba encontró que la minuta decía el día de UTC («La escribió … el miércoles 2» a las 20:50 del martes 1): se corrigió con `fechaMx`. La migración se aplica antes de soltar.
+
+**Para Mercadotecnia** (`[MKT.32]`, `[MKT.41]`; dev de MKT) — la liga ya existe y es de lectura libre para su módulo:
+
+1. Su alta puede **nacer ligada**: si el MKTN001 sale de un acuerdo de Citas, escribir en ese acuerdo
+   `promo_agreement_id`, `promo_linked_by` y `promo_linked_at` (o dejar que Compras lo ligue desde el acuerdo).
+2. Guardar `supplier_id` (`[MKT.32]`) hace que «Mismo proveedor» funcione y que el de otro proveedor ya no se ofrezca.
+3. Su pantalla podría abrir un MKTN001 por id (p. ej. `/mkt/acuerdos?acuerdo=<id>`): hoy la liga desde Compras lleva a la
+   lista y se busca por folio.
+4. Su expediente puede decir «De la reunión con el proveedor del día …» leyendo la liga (índice `ux_supplier_agreements_promo`).
+
+**Lo que no resuelve:** el avance de sell-out de cada MKTN001 (`[MKT.33]`, de MKT) y que la liga se haga sola (nadie
+adivina qué MKTN001 cumple qué acuerdo: lo decide una persona).

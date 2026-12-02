@@ -55,10 +55,15 @@ export interface AcuerdoNormalizado {
  * Por qué esta reunión NO recibe acuerdos (o `null` si sí). Lo acordado sale de lo que pasó (DC45): sólo una reunión
  * REALIZADA, que en Citas exige su minuta. La misma regla arma el botón y frena la escritura.
  */
-export function porQueNoRecibe(reunion: Pick<ReunionDelAcuerdo, 'status'>): string | null {
+export function porQueNoRecibe(reunion: Pick<ReunionDelAcuerdo, 'status'> & { readonly starts_at?: string }, ahora?: string): string | null {
   if (reunion.status === 'held') return null;
   if (reunion.status === 'cancelled') return 'La reunión está cancelada: no tiene acuerdos.';
-  return 'Los acuerdos salen de una reunión realizada: escribe primero su minuta.';
+  // `[PQ.3.10.1]` El motivo dice lo que SÍ se puede hacer. Antes decía «escribe primero su minuta» también a una reunión
+  // de mañana, que no tiene botón de minuta (se escribe cuando ya empezó): Francisco lo encontró en prod el 2026-12-01.
+  if (ahora && reunion.starts_at && Date.parse(reunion.starts_at) > Date.parse(ahora)) {
+    return 'Esta reunión todavía no pasa. Cuando se reúnan, escribe su minuta: con eso queda realizada y aquí mismo capturas sus acuerdos.';
+  }
+  return 'Primero escribe su minuta («Escribir minuta», arriba): con eso la reunión queda realizada y aquí mismo capturas sus acuerdos.';
 }
 
 /**

@@ -314,11 +314,17 @@ export async function leerFicha(trx: Knex.Transaction, tenant: string, codigo: s
     };
   }
 
-  // Mercadotecnia: los MKTN001 ligados a la ficha, y cuántos hay en toda la Suite (hoy, ninguno).
+  // Mercadotecnia: los MKTN001 de este proveedor y cuántos hay en toda la Suite, sin los borrados. Suyo = su clave del
+  // catálogo es la del proveedor O cumple un acuerdo de una reunión con él (`[PQ.3.10.2]`: el alta de MKT.1 guarda el
+  // proveedor sólo como texto, así que sin la liga ninguno contaba).
   const mktR = await aparte(trx, 'Mercadotecnia', async (sp) => (await sp.raw(`
-    SELECT count(*) FILTER (WHERE supplier_id IN (SELECT id FROM catalog.suppliers WHERE tenant_id = ? AND code = ?))::int AS suyos,
+    SELECT count(*) FILTER (
+             WHERE p.supplier_id IN (SELECT id FROM catalog.suppliers WHERE tenant_id = :t AND code = :c)
+                OR p.id IN (SELECT a.promo_agreement_id FROM commercial.supplier_agreements a
+                              JOIN commercial.supplier_meetings m ON m.tenant_id = a.tenant_id AND m.id = a.meeting_id
+                             WHERE a.tenant_id = :t AND m.supplier_code = :c AND a.promo_agreement_id IS NOT NULL))::int AS suyos,
            count(*)::int AS todos
-      FROM commercial.promo_agreements WHERE tenant_id = ?`, [tenant, code, tenant])).rows[0] as { suyos: number; todos: number });
+      FROM commercial.promo_agreements p WHERE p.tenant_id = :t AND p.deleted_at IS NULL`, { t: tenant, c: code })).rows[0] as { suyos: number; todos: number });
   const mercadotecnia = mktR.ok
     ? { measured: true as const, acuerdos: Number(mktR.v.suyos), en_la_suite: Number(mktR.v.todos) }
     : NO_MEDIDO(`No se pudieron leer los acuerdos de Mercadotecnia: ${mktR.error}`);

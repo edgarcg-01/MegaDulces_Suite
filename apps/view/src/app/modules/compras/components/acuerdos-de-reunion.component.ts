@@ -6,7 +6,7 @@ import { TagModule } from 'primeng/tag';
 import { ETIQUETA_SITUACION_ACUERDO, type AcuerdoVista, type AcuerdosDeReunion, type SituacionAcuerdo } from '@megadulces/contracts';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { AcuerdosProveedoresService } from '../acuerdos-proveedores.service';
-import { areaAcuerdo, plazoAparte, responsableEnPalabras, SEVERIDAD_ACUERDO } from '../acuerdos-proveedores';
+import { areaAcuerdo, mktnEnLinea, plazoAparte, responsableEnPalabras, SEVERIDAD_ACUERDO } from '../acuerdos-proveedores';
 import { AcuerdoFormComponent } from './acuerdo-form.component';
 
 /**
@@ -14,6 +14,7 @@ import { AcuerdoFormComponent } from './acuerdo-form.component';
  * con el mismo proveedor de otras reuniones (con eso se abre la siguiente). Aquí se CAPTURA, porque un acuerdo siempre
  * sale de una reunión realizada (DC45); se trabaja (iniciar, cumplir, editar, cancelar) en la pestaña Acuerdos, a la
  * que lleva cada renglón. Si la reunión no recibe acuerdos, se dice por qué (la misma regla que frena la escritura).
+ * `[PQ.3.10.2]` El de Mercadotecnia dice en su renglón si ya tiene su MKTN001 (DC55); se liga en la pestaña Acuerdos.
  */
 @Component({
   selector: 'app-acuerdos-de-reunion',
@@ -120,8 +121,12 @@ export class AcuerdosDeReunionComponent {
   readonly error = signal<string | null>(null);
   readonly aviso = signal<string | null>(null);
 
-  /** Área · responsable · plazo (sólo si agrega algo a la etiqueta), en un renglón junto a la etiqueta. */
-  linea = (a: AcuerdoVista, hoy: string) => [areaAcuerdo(a.area), responsableEnPalabras(a).quien, plazoAparte(a, hoy)].filter(Boolean).join(' · ');
+  /**
+   * Área · responsable · plazo (sólo si agrega algo a la etiqueta) · `[PQ.3.10.2]` su MKTN001 si es de Mercadotecnia, en
+   * un renglón junto a la etiqueta. Se liga en la pestaña Acuerdos, a la que lleva el renglón.
+   */
+  linea = (a: AcuerdoVista, hoy: string) =>
+    [areaAcuerdo(a.area), responsableEnPalabras(a).quien, plazoAparte(a, hoy), mktnEnLinea(a)].filter(Boolean).join(' · ');
   etiqueta = (s: SituacionAcuerdo) => ETIQUETA_SITUACION_ACUERDO[s];
   sev = (s: SituacionAcuerdo) => SEVERIDAD_ACUERDO[s];
 

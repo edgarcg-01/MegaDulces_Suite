@@ -1,6 +1,6 @@
 import {
-  ETIQUETA_AREA_ACUERDO, ETIQUETA_SITUACION_ACUERDO, MAX_CONTACTO_PROVEEDOR, MAX_DESCRIPCION_ACUERDO,
-  type AcuerdoVista, type AreaAcuerdo, type CapturarAcuerdoDto, type ListaAcuerdos, type SituacionAcuerdo,
+  ETIQUETA_AREA_ACUERDO, ETIQUETA_ESTADO_MKTN, ETIQUETA_SITUACION_ACUERDO, MAX_CONTACTO_PROVEEDOR, MAX_DESCRIPCION_ACUERDO,
+  type AcuerdoVista, type AreaAcuerdo, type CapturarAcuerdoDto, type LigaMktn, type ListaAcuerdos, type MktnDelAcuerdo, type SituacionAcuerdo,
 } from '@megadulces/contracts';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import type { DialogPassThrough } from 'primeng/types/dialog';
@@ -146,6 +146,75 @@ export function dtoDeAcuerdo(a: AcuerdoVista): CapturarAcuerdoDto {
     assigned_to: a.area === 'supplier' ? null : a.assigned_to.user_id,
     supplier_contact: a.area === 'supplier' ? a.supplier_contact : null,
   };
+}
+
+// ── `[PQ.3.10.2]` La liga de un acuerdo de Mercadotecnia con su MKTN001 (anexo C §10.24; DC55, DC56) ─────────────────────
+
+/** El MKTN001 por su folio y su estado: «MKT-0001 · Vigente»; sin folio, «Borrador, todavía sin folio». */
+export function mktnTitulo(m: Pick<MktnDelAcuerdo, 'folio' | 'status'>): string {
+  return m.folio ? `${m.folio} · ${ETIQUETA_ESTADO_MKTN[m.status]}` : 'Borrador, todavía sin folio';
+}
+
+const conAnio = (f: string) => `${diaCorto(f)} de ${f.slice(0, 4)}`;
+
+/**
+ * Su vigencia: «Del mar 1 dic al jue 31 dic de 2026» · cruzando año, los dos años · «Desde el mar 1 dic de 2026, hasta
+ * agotar» (la vigencia termina en una fecha o en un texto, nunca en las dos).
+ */
+export function vigenciaMktn(m: Pick<MktnDelAcuerdo, 'vigencia_desde' | 'vigencia_hasta' | 'vigencia_hasta_texto'>): string {
+  if (!m.vigencia_desde) return 'Sin vigencia capturada';
+  if (m.vigencia_hasta) {
+    return m.vigencia_desde.slice(0, 4) === m.vigencia_hasta.slice(0, 4)
+      ? `Del ${diaCorto(m.vigencia_desde)} al ${conAnio(m.vigencia_hasta)}`
+      : `Del ${conAnio(m.vigencia_desde)} al ${conAnio(m.vigencia_hasta)}`;
+  }
+  const fin = (m.vigencia_hasta_texto ?? '').trim().toLowerCase();
+  return `Desde el ${conAnio(m.vigencia_desde)}, ${fin || 'sin fecha de fin'}`;
+}
+
+/** De quién es: por su clave («Mismo proveedor») o como lo escribió Mercadotecnia, para que la persona lo revise. */
+export function proveedorMktn(m: Pick<MktnDelAcuerdo, 'mismo_proveedor' | 'proveedor'>): string {
+  return m.mismo_proveedor ? 'Mismo proveedor' : `Mercadotecnia lo escribió como «${m.proveedor}»`;
+}
+
+/**
+ * El MKTN001 en el renglón de un acuerdo de Mercadotecnia (Citas): «MKTN001 MKT-0001» · «MKTN001 en borrador» · «Sin
+ * MKTN001». En las demás áreas no hay nada que decir (`null`).
+ */
+export function mktnEnLinea(a: Pick<AcuerdoVista, 'area' | 'mktn001'>): string | null {
+  if (a.area !== 'marketing') return null;
+  if (!a.mktn001) return 'Sin MKTN001';
+  if (a.mktn001.borrado) return 'Su MKTN001 se borró en Mercadotecnia';
+  return `MKTN001 ${a.mktn001.folio ?? 'en borrador'}`;
+}
+
+/** Une «a, b y c». */
+const yLista = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
+
+/** Los que no se ofrecen, por su razón: «2 de otro proveedor, 1 cancelado y 1 que ya cumple otro acuerdo» (o `null`). */
+export function fueraEnPalabras(f: LigaMktn['fuera']): string | null {
+  const xs: string[] = [];
+  if (f.otro_proveedor) xs.push(`${f.otro_proveedor} de otro proveedor`);
+  if (f.cancelados) xs.push(plural(f.cancelados, 'cancelado', 'cancelados'));
+  if (f.de_otro_acuerdo) xs.push(plural(f.de_otro_acuerdo, 'que ya cumple otro acuerdo', 'que ya cumplen otro acuerdo'));
+  return xs.length ? yLista(xs) : null;
+}
+
+/**
+ * Por qué no hay qué ligar, en una frase (o `null` si hay candidatos). Con 0 en toda la Suite se dice eso, no «ninguno
+ * coincide»: hoy Mercadotecnia no tiene alta de MKTN001 en la Suite (es de su módulo, `[MKT.41]`).
+ */
+export function sinCandidatosEnPalabras(l: LigaMktn): string | null {
+  if (l.no_se_liga) return l.no_se_liga;
+  if (l.candidatos.total) return null;
+  if (!l.en_la_suite) return 'Mercadotecnia todavía no ha dado de alta ningún MKTN001 en la Suite. Cuando lo haga, aquí lo ligas.';
+  const fuera = fueraEnPalabras(l.fuera);
+  return `Ningún MKTN001 se puede ligar${fuera ? `: hay ${fuera}` : ''}.`;
+}
+
+/** Los MKTN001 que coinciden con lo que se busca (buscador común `[BU]`: folio, proveedor, mecánica, estado). */
+export function filtrarMktn(xs: readonly MktnDelAcuerdo[], q: string): MktnDelAcuerdo[] {
+  return filtrarPorBusqueda([...xs], q, (m) => [m.folio, m.proveedor, m.mecanica, ETIQUETA_ESTADO_MKTN[m.status]]);
 }
 
 /**
