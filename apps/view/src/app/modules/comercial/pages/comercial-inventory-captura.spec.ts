@@ -164,8 +164,58 @@ describe('[IC.F22] la pantalla vacía no afirma lo que no sabe', () => {
   });
 });
 
-describe('[IC.F13] la pantalla del contador ya no pinta un código suelto', () => {
-  it('muestra el nombre de la categoría, no el 341', () => {
-    expect(CONTEO).toContain('resolved()?.category_name');
+/**
+ * Las líneas compactas del producto reconocido (`<span class="ic-prod-meta">…</span>`): la que
+ * viaja pegada junto al rack mientras se teclea la cantidad.
+ */
+function lineasCompactas(src: string): string[] {
+  return src.match(/<span class="ic-prod-meta">[\s\S]*?<\/span>/g) ?? [];
+}
+
+/** ¿La línea pinta ALGO de la categoría: su nombre, o el código crudo («341»)? */
+function pintaCategoria(linea: string): boolean {
+  return /categor/i.test(linea) || /\b341\b/.test(linea);
+}
+
+/**
+ * `[IC.F13]` → `[ICR.M12]` **La categoría se queda FUERA de la línea compacta del producto.**
+ *
+ * F13 había cambiado el «341» (el código crudo que el servidor mandaba como marca: es la
+ * categoría PROMOCIONES) por su nombre. Después `[ICR.M12]` sacó el nombre de esa línea para que
+ * nombre + SKU + ubicación quepan pegados junto al rack con el teclado abierto. Decisión del PM
+ * (2026-12-01): ese diseño se queda. La prueba anterior exigía el nombre y quedó roja contra el
+ * código vigente; ésta fija lo que se decidió: en la línea no va ni el nombre ni el código.
+ */
+describe('[IC.F13][ICR.M12] la línea compacta del producto no pinta la categoría', () => {
+  const lineas = lineasCompactas(CONTEO);
+
+  it('CONTROL — la línea compacta existe y es la del producto reconocido', () => {
+    // Sin esto, renombrar la clase dejaría la prueba de abajo en verde sin mirar nada.
+    expect(lineas.length, 'no se encontró ninguna <span class="ic-prod-meta">').toBeGreaterThan(0);
+    expect(lineas.some((l) => l.includes('resolved()?.sku')), 'la línea ya no es la del producto').toBe(true);
+  });
+
+  it('⛔ ni el nombre de la categoría ni el código crudo («341») van en la línea compacta', () => {
+    for (const linea of lineas) {
+      expect(pintaCategoria(linea), `la categoría volvió a la línea compacta: ${linea}`).toBe(false);
+    }
+  });
+
+  it('PRUEBA NEGATIVA — volver a pintar el nombre de la categoría pone el candado ROJO', () => {
+    const conNombre = CONTEO.replace(
+      '@if (resolved()?.location)',
+      '@if (resolved()?.category_name) { · {{ resolved()?.category_name }} }@if (resolved()?.location)',
+    );
+    expect(conNombre, 'la mutación no aplicó: el candado no probaría nada').not.toBe(CONTEO);
+    expect(lineasCompactas(conNombre).some(pintaCategoria)).toBe(true);
+  });
+
+  it('PRUEBA NEGATIVA — pintar el código crudo de la categoría también pone el candado ROJO', () => {
+    const conCodigo = CONTEO.replace(
+      '@if (resolved()?.location)',
+      '@if (resolved()?.categoria) { · {{ resolved()?.categoria }} }@if (resolved()?.location)',
+    );
+    expect(conCodigo, 'la mutación no aplicó').not.toBe(CONTEO);
+    expect(lineasCompactas(conCodigo).some(pintaCategoria)).toBe(true);
   });
 });
