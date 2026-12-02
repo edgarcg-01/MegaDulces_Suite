@@ -536,6 +536,50 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     expect(cola.some((r) => r.aisle_id === e.rack['V-02'])).toBe(false);
   });
 
+  it('⛔ NEGATIVA `[ICR.T1.D5]`: una asignación DADA DE BAJA no mete su rack a la cola ni cuenta como «falta del catálogo»', async () => {
+    const e = await escenario([['Y-01', 1]], { blind: false });
+    const s = sufijo();
+
+    /** Un producto del folio, asignado a esa ubicación y con la asignación dada de baja. */
+    async function asignadoYBorrado(binId: string, etiqueta: string): Promise<void> {
+      const [prod] = await knex('catalog.products')
+        .insert({ tenant_id: M, brand_id: marca, nombre: `ICR.T1 ${etiqueta} ${s}`, sku: `T1${s}${etiqueta}`.slice(0, 20) })
+        .returning('id');
+      productos.push(prod.id as string);
+      await knex('commercial.bin_assignments').insert({
+        tenant_id: M, warehouse_id: e.wh, product_id: prod.id, bin_id: binId, presentacion: 1,
+        papel: 'exhibicion_tienda', deleted_at: knex.fn.now(), deleted_by: p('gael'),
+      });
+      await knex('commercial.inventory_count_items').insert({
+        tenant_id: M, count_id: e.folio, product_id: prod.id, expected_qty: 10, status: 'pending',
+      });
+    }
+
+    // Y-02: un rack real cuya ÚNICA asignación (de un producto del folio) se dio de baja.
+    const [b] = await knex('commercial.warehouse_bins')
+      .insert({ tenant_id: M, warehouse_id: e.wh, code: 'BY021', familia: 'ubicacion', zona: 'B', pasillo: 'Y', rack: 2, nivel: 1, estado: 'activa', pick_sequence: 2 })
+      .returning('id');
+    const y02 = b.id as string;
+    ubicaciones.push(y02);
+    await asignadoYBorrado(y02, 'Y02');
+    // Y-01: además de su producto vivo, uno que ya no vive ahí.
+    await asignadoYBorrado(e.rack['Y-01'], 'Y01');
+
+    // CONTROL: Y-02 sí está en el catálogo vivo de racks; lo que lo deja fuera es la baja.
+    const enLaVista = await knex('commercial.v_warehouse_racks').where({ warehouse_id: e.wh }).pluck('id');
+    expect(enLaVista).toContain(y02);
+
+    const t = await svc(p('ana')).takeNext(e.folio);
+    const cola = await estado(e.folio);
+    expect(cola.map((r) => r.aisle_id ?? 'SIN').sort()).toEqual([e.rack['Y-01'], 'SIN'].sort());
+    expect(cola.some((r) => r.aisle_id === y02)).toBe(false);
+
+    // Cerrar Y-01 sin capturar nada: falta UNO (el vivo), no dos.
+    expect(t.rack!.aisle_id).toBe(e.rack['Y-01']);
+    const fin = await svc(p('ana')).finish(e.folio, { aisle_id: e.rack['Y-01'] });
+    expect(fin.cerrado.faltan_del_catalogo).toBe(1);
+  });
+
   it('el tablero del supervisor dice quién tiene qué, desde hace cuánto y qué falta', async () => {
     const e = await escenario([
       ['T-01', 1],

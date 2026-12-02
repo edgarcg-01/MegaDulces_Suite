@@ -293,6 +293,12 @@ export class InventoryRackQueueService {
     // `v_warehouse_racks`**, o la cola guardaría un `aisle_id` que la vista no reconoce y el
     // rack se quedaría sin rótulo. El control está en la prueba y se corrió contra prod: los 48
     // ids elegidos existen los 48 en la vista, cero huérfanos. Si tocás la vista, tocá esto.
+    //
+    // ⛔ `[ICR.T1.D5]` «Tiene producto» sale de `v_product_bin_location`, NO de
+    // `bin_assignments` crudo: la unión a mano no miraba `deleted_at`, y un rack cuya ÚNICA
+    // asignación se había dado de baja entraba a la cola — alguien se iba a parar frente a un
+    // anaquel que este folio no mira. Esa vista no es la de racks: es una unión simple sin
+    // ventanas, así que lo del párrafo anterior no aplica (los racks siguen saliendo de la tabla).
     const { rowCount: sembrados } = await trx.raw(
       `WITH bins AS (
          SELECT b.id, b.warehouse_id, b.zona, b.pasillo, b.rack, b.nivel, b.code
@@ -302,7 +308,7 @@ export class InventoryRackQueueService {
        con_producto AS (
          SELECT DISTINCT bb.zona, bb.pasillo, bb.rack
            FROM bins bb
-           JOIN commercial.bin_assignments asg ON asg.bin_id = bb.id
+           JOIN commercial.v_product_bin_location asg ON asg.bin_id = bb.id
            JOIN commercial.inventory_count_items it
              ON it.product_id = asg.product_id AND it.count_id = ?
        ),
@@ -535,16 +541,17 @@ export class InventoryRackQueueService {
         ⛔ Y **no bloquea**: «no negarlo, sólo advertirlo» (§4.4). El rack ya quedó cerrado
         cuando esto se calcula.
       */
+      // ⛔ `[ICR.T1.D5]` «Lo que el catálogo ubica en este rack» = las asignaciones VIVAS
+      // (`v_product_bin_location`). Con `bin_assignments` crudo, un producto desasignado seguía
+      // contando como «falta» y el aviso le pedía a la persona buscar algo que ya no vive ahí.
       let faltanDelCatalogo: number | null = null;
       if (fila.aisle_id) {
         const { rows } = await trx.raw(
           `SELECT count(*)::int AS n
              FROM (
-               SELECT DISTINCT asg.product_id
-                 FROM commercial.warehouse_bins b
-                 JOIN commercial.bin_assignments asg ON asg.bin_id = b.id
-                WHERE b.active
-                  AND (b.warehouse_id, b.zona, b.pasillo, b.rack) = (
+               SELECT DISTINCT v.product_id
+                 FROM commercial.v_product_bin_location v
+                WHERE (v.warehouse_id, v.zona, v.pasillo, v.rack) = (
                         SELECT r.warehouse_id, r.zona, r.pasillo, r.rack
                           FROM commercial.warehouse_bins r WHERE r.id = ?::uuid)
              ) esperados

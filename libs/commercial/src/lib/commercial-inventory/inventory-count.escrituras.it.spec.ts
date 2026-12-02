@@ -29,9 +29,12 @@
  * `// REGLA VIGENTE — cambia en T2 (cuadre a cero) sólo para folios full`. Esas aserciones se
  * reescriben A PROPÓSITO en T2; si se ponen rojas por otro motivo, es un accidente.
  *
- * Las que llevan `⚠️ DEFECTO VIGENTE` fijan un defecto que se encontró al escribir la suite y que
- * NO se arregla acá (no es el encargo): el día que se arregle, esa prueba se pone roja y se
- * reescribe como su negativa.
+ * Las que llevaban `⚠️ DEFECTO VIGENTE` fijaban cinco defectos encontrados al escribir la suite.
+ * `[ICR.T1]` los cerró y esas pruebas se reescribieron como su negativa, con la etiqueta del
+ * defecto (`D1`…`D5`): calcular diferencias reabría un folio reconciliado y se ajustaba dos veces
+ * (D1), el avance no veía `sin_equivalencia` (D2), «calcular» comparaba cajas contra piezas (D3),
+ * fijar a mano no destrababa la equivalencia (D4) y una asignación dada de baja sembraba el
+ * producto (D5). Cada una conserva su control.
  *
  * ## El arnés
  *
@@ -89,10 +92,14 @@ interface Esc {
   racks: string[];
 }
 
-/** Lo que devuelve una llamada rechazada: el status HTTP de Nest y su mensaje. */
+/** Lo que devuelve una llamada rechazada: el status HTTP de Nest, su mensaje y su `code` (si trae). */
 interface Rechazo {
   status: number;
   message: string;
+  /** `[ICR.T1]` El código estable del cuerpo del error (`FOLIO_NO_ADMITE_CONTEOS`…), o `null`. */
+  code: string | null;
+  /** El cuerpo tal como Nest lo manda a la pantalla. */
+  body: unknown;
 }
 
 suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (transacción revertida)', () => {
@@ -136,8 +143,12 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       err = e ?? new Error('rechazo sin error');
     }
     if (!err) throw new Error('Se esperaba un rechazo y la llamada PASÓ.');
-    const x = err as { getStatus?: () => number; message?: string };
-    return { status: typeof x.getStatus === 'function' ? x.getStatus() : -1, message: String(x.message ?? err) };
+    const x = err as { getStatus?: () => number; getResponse?: () => unknown; message?: string };
+    const body = typeof x.getResponse === 'function' ? x.getResponse() : null;
+    const code = body && typeof body === 'object' && typeof (body as { code?: unknown }).code === 'string'
+      ? (body as { code: string }).code
+      : null;
+    return { status: typeof x.getStatus === 'function' ? x.getStatus() : -1, message: String(x.message ?? err), code, body };
   }
 
   async function persona(corto: string): Promise<string> {
@@ -371,18 +382,23 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect(await trx('commercial.inventory_counts').whereIn('warehouse_id', [e.wh, vacio.wh]).select('id')).toHaveLength(0);
     });
 
-    it('⚠️ DEFECTO VIGENTE: una asignación DADA DE BAJA siembra el producto como si estuviera ubicado', async () => {
-      // `openCount` arma `ubicados` con `bin_assignments` SIN mirar `deleted_at`
-      // (inventory-count.service.ts, CTE `ubicados` de la siembra del ERP). El producto ya no está
-      // asignado a ninguna parte y el ERP lo da en cero: según la propia regla del comentario
-      // `[ICR.M26]` NO debería entrar —nadie sabe dónde buscarlo y el folio no cerraría—.
-      // Cuando se arregle, esta prueba se pone roja: reescribirla como su negativa.
-      const e = await escenario([{ key: 'conStock', erp: 2 }, { key: 'dadoDeBaja', erp: 0, ubicado: 'borrado' }]);
+    it('⛔ NEGATIVA `[ICR.T1.D5]`: una asignación DADA DE BAJA no siembra el producto (la viva sí: control)', async () => {
+      // La siembra lee «ubicado» de `v_product_bin_location`, que filtra `deleted_at`. Antes unía
+      // `bin_assignments` a mano sin mirarlo, y un producto desasignado y en cero en el ERP entraba
+      // al folio: un renglón que nadie sabría dónde buscar y que no dejaría cerrar el folio.
+      const e = await escenario([
+        { key: 'conStock', erp: 2 },
+        { key: 'dadoDeBaja', erp: 0, ubicado: 'borrado' },
+        { key: 'vivo', erp: 0, ubicado: 'vivo' },
+      ]);
       const r = await abrir(e);
       const it = await renglones(r.id);
+      expect(it[e.p['dadoDeBaja']]).toBeUndefined();
+      // CONTROL: el mismo caso con la asignación VIVA sí entra, con teórico 0 — lo que deja fuera
+      // al otro es el `deleted_at`, no que el ERP lo dé en cero.
+      expect(it[e.p['vivo']]).toBeDefined();
+      expect(num(it[e.p['vivo']].expected_qty)).toBe(0);
       expect(r.expected_items).toBe(2);
-      expect(it[e.p['dadoDeBaja']]).toBeDefined();
-      expect(num(it[e.p['dadoDeBaja']].expected_qty)).toBe(0);
     });
   });
 
@@ -484,9 +500,13 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       const propia = await rechazo(contar(folio, U.ana, P, 10));
       expect(propia.status).toBe(409);
       expect(propia.message).toMatch(/segundo conteo de un SKU que tú mismo contaste/);
+      // `[ICR.T1]` El código estable que la pantalla del contador lee en vez del texto.
+      expect(propia.code).toBe('SEGREGACION_POR_VUELTA');
+      expect(propia.body).toMatchObject({ statusCode: 409, error: 'Conflict', message: propia.message });
       // ⭐ El desplazado tampoco: lo atrapa la bitácora, no la columna.
       const desplazada = await rechazo(contar(folio, U.eli, Q, 9));
       expect(desplazada.status).toBe(409);
+      expect(desplazada.code).toBe('SEGREGACION_POR_VUELTA');
       // Y la negación no dejó rastro.
       const antes = await renglones(folio);
       expect(antes[P].count_2).toBeNull();
@@ -499,7 +519,9 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect(num((await renglones(folio))[P].count_2)).toBe(10);
 
       // El desempate (3.º) tampoco lo hace quien contó en la 1.ª o la 2.ª.
-      expect((await rechazo(contar(folio, U.ana, P, 10, { recount: true }))).message).toMatch(/tercer conteo/);
+      const terceroAna = await rechazo(contar(folio, U.ana, P, 10, { recount: true }));
+      expect(terceroAna.message).toMatch(/tercer conteo/);
+      expect(terceroAna.code).toBe('SEGREGACION_POR_VUELTA');
       expect((await rechazo(contar(folio, U.beto, P, 10, { recount: true }))).message).toMatch(/tercer conteo/);
       const c = await contar(folio, U.cata, P, 10, { recount: true });
       expect(c.slot).toBe('count_3');
@@ -521,13 +543,21 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       const rack = await rechazo(contar(folio, U.ana, P, 1, { aisle_id: ajeno.racks[0] }));
       expect(rack.status).toBe(404);
       expect(rack.message).toMatch(/Ese rack no existe en este almacén/);
+      // CONTROL del código: un 404 que NO es «código desconocido» no lo trae.
+      expect(rack.code).toBeNull();
+      // `[ICR.T1]` Un código que no casa con nada: el texto de siempre y el código estable.
+      const desconocido = await rechazo(svc(U.ana).submitCount(folio, { barcode: 'ZZ-NO-EXISTE-9', quantity: 1 }));
+      expect(desconocido.status).toBe(404);
+      expect(desconocido.message).toBe("Sin producto para el código 'ZZ-NO-EXISTE-9'");
+      expect(desconocido.code).toBe('CODIGO_DESCONOCIDO');
       const sinSesion = await rechazo(contar(folio, null as unknown as string, P, 1));
       expect(sinSesion.status).toBe(403);
 
       await trx('commercial.inventory_counts').where({ id: folio }).update({ status: 'cancelled' });
       const cerrado = await rechazo(contar(folio, U.ana, P, 1));
       expect(cerrado.status).toBe(409);
-      expect(cerrado.message).toMatch(/no admite conteos/);
+      expect(cerrado.message).toBe("El folio está en estado 'cancelled'; no admite conteos.");
+      expect(cerrado.code).toBe('FOLIO_NO_ADMITE_CONTEOS');
 
       expect(await trx('commercial.inventory_count_scan_log').where({ count_id: folio }).select('scan_uuid')).toHaveLength(0);
       expect((await renglones(folio))[P].count_1).toBeNull();
@@ -569,7 +599,7 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       await fija('fueraTol', { count_1: 5, count_2: 5 });
 
       const r = await svc(U.sup).computeDiscrepancies(folio);
-      expect(r).toEqual({ status: 'review', resolved: 2, discrepancies: 2 });
+      expect(r).toEqual({ status: 'review', resolved: 2, discrepancies: 2, sin_equivalencia: 0 });
       expect((await folioRow(folio)).status).toBe('review');
 
       const it = await renglones(folio);
@@ -601,7 +631,7 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect(num(it[e.p['ok']].final_qty)).toBe(10);
       expect(it[e.p['mal']].status).toBe('discrepancy');
 
-      expect(await svc(U.sup).computeDiscrepancies(folio)).toEqual({ status: 'review', resolved: 0, discrepancies: 1 });
+      expect(await svc(U.sup).computeDiscrepancies(folio)).toEqual({ status: 'review', resolved: 0, discrepancies: 1, sin_equivalencia: 0 });
 
       // En revisión, capturar ES el tercer conteo. Ana ya contó: no puede desempatar.
       expect((await rechazo(contar(folio, U.ana, e.p['mal'], 9))).status).toBe(409);
@@ -622,7 +652,7 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       await svc(U.sup).resolveItem(folio, String((await renglones(folio))[e.p['p']].id), { final_qty: 12, reason_code: 'encontrado' });
 
       const r = await svc(U.sup).computeDiscrepancies(folio);
-      expect(r).toEqual({ status: 'review', resolved: 0, discrepancies: 0 });
+      expect(r).toEqual({ status: 'review', resolved: 0, discrepancies: 0, sin_equivalencia: 0 });
       const row = (await renglones(folio))[e.p['p']];
       expect(row.status).toBe('resolved');
       expect(num(row.final_qty)).toBe(12);
@@ -635,7 +665,7 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       await contar(folio, U.ana, e.p['p'], 7);
       expect((await renglones(folio))[e.p['p']].status).toBe('counted');
 
-      expect(await svc(U.sup).computeDiscrepancies(folio)).toEqual({ status: 'review', resolved: 1, discrepancies: 0 });
+      expect(await svc(U.sup).computeDiscrepancies(folio)).toEqual({ status: 'review', resolved: 1, discrepancies: 0, sin_equivalencia: 0 });
       const row = (await renglones(folio))[e.p['p']];
       expect(num(row.final_qty)).toBe(7);
       expect(num(row.variance)).toBe(-3);
@@ -830,7 +860,10 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect(await trx('commercial.stock_movements').where({ reference_id: folio }).select('id')).toHaveLength(2);
     });
 
-    it('⚠️ DEFECTOS VIGENTES con una unidad sin equivalencia: compute la da por buena, el avance dice «se puede cerrar» y resolver a mano no la destraba', async () => {
+    /** Los códigos de los bloqueos que publica el avance. */
+    const codigos = (bs: { code: string }[]) => bs.map((b) => b.code);
+
+    it('⛔ NEGATIVA `[ICR.T1.D2][ICR.T1.D3][ICR.T1.D4]` unidad sin equivalencia: no se califica, el avance la nombra igual que el cierre, y fijarla a mano CON motivo la destraba', async () => {
       // Ana y Beto cuentan «10 CJA» de un producto cuyo catálogo no sabe cuántas piezas trae la caja.
       const e = await escenario([{ key: 'p', erp: 10 }]);
       const { id: folio } = await abrir(e);
@@ -838,51 +871,130 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect(a).toMatchObject({ unit: 'CJA', unit_factor: null, conversion_pendiente: true });
       await segundaVuelta(folio);
       await contar(folio, U.beto, e.p['p'], 10, { unit: 'CJA' });
-      // CONTROL (correcto): la calificación automática NO compara cajas contra piezas.
+      // CONTROL: la calificación automática NO compara cajas contra piezas.
       expect((await renglones(folio))[e.p['p']].status).toBe('counted');
 
-      // ⚠️ DEFECTO A — `computeDiscrepancies` NO revisa la equivalencia (la calificación automática
-      // sí): resuelve «10 CJA» como 10 contra un teórico en piezas, con varianza 0.
-      await svc(U.sup).computeDiscrepancies(folio);
+      // D3 — «calcular» tampoco: no la da por buena (10 CJA ≠ 10 piezas) ni la declara
+      // discrepancia; queda pendiente de equivalencia, y lo DICE.
+      expect(await svc(U.sup).computeDiscrepancies(folio)).toEqual({ status: 'review', resolved: 0, discrepancies: 0, sin_equivalencia: 1 });
       const row = (await renglones(folio))[e.p['p']];
-      expect(row.status).toBe('resolved');
-      expect(num(row.final_qty)).toBe(10);
+      expect(row.status).toBe('counted');
+      expect(row.final_qty).toBeNull();
+      expect(row.variance).toBeNull();
 
-      // ⚠️ DEFECTO B — `getProgress` arma los bloqueos con un SELECT que no trae `count_N_unit` ni
-      // `count_N_factor`, así que `sin_equivalencia` no aparece nunca: dice que se puede cerrar…
+      // D2 — el avance ve el MISMO bloqueo que el cierre, con el mismo texto.
       const prog = await svc(U.sup).getProgress(folio);
-      expect(prog.bloqueos).toEqual([]);
-      expect(prog.puede_reconciliar).toBe(true);
-      // …y `reconcile`, que sí lee el renglón entero, lo rechaza.
+      expect(codigos(prog.bloqueos)).toContain('sin_equivalencia');
+      expect(prog.puede_reconciliar).toBe(false);
       const r1 = await rechazo(svc(U.rec).reconcile(folio));
       expect(r1.status).toBe(409);
       expect(r1.message).toMatch(/sin saber cuántas piezas/);
+      const delAvance = prog.bloqueos.find((b: { code: string }) => b.code === 'sin_equivalencia')!.mensaje;
+      expect(r1.message).toBe(`No se puede reconciliar: ${delAvance}`);
+      // D4 — el mensaje ofrece las DOS salidas que existen, y ya no la que no destrababa nada.
+      expect(delAvance).toMatch(/vuelva a capturar/);
+      expect(delAvance).toMatch(/fija la cantidad final a mano con su motivo/);
+      expect(delAvance).not.toMatch(/Declara la equivalencia del producto/);
 
-      // ⚠️ DEFECTO C — el mensaje dice «o fija la cantidad final a mano», pero el bloqueo mira
-      // `count_N_factor`, que ningún camino de resolución toca: resolver a mano NO lo destraba.
-      await svc(U.sup).resolveItem(folio, String(row.id), { final_qty: 120, reason_code: 'error_conteo' });
-      const r2 = await rechazo(svc(U.rec).reconcile(folio));
-      expect(r2.message).toMatch(/sin saber cuántas piezas/);
-      expect(await trx('commercial.stock').where({ warehouse_id: e.wh }).select('id')).toHaveLength(0);
+      // D4 — fijarla a mano sin motivo no pasa (y no deja nada escrito)…
+      const sinMotivo = await rechazo(svc(U.sup).resolveItem(folio, String(row.id), { final_qty: 120 }));
+      expect(sinMotivo.status).toBe(400);
+      expect(sinMotivo.message).toMatch(/indica el motivo/);
+      expect((await renglones(folio))[e.p['p']].final_qty).toBeNull();
+      // …con motivo sí, y el renglón deja de bloquear: el valor final ES la decisión.
+      const res = await svc(U.sup).resolveItem(folio, String(row.id), { final_qty: 120, reason_code: 'error_conteo' });
+      expect(res).toMatchObject({ ok: true, final_qty: 120, variance: 110 });
+      const despues = await svc(U.sup).getProgress(folio);
+      expect(despues.bloqueos).toEqual([]);
+      expect(despues.puede_reconciliar).toBe(true);
+
+      // Y el avance no mintió: el cierre pasa y fija el físico decidido.
+      expect((await svc(U.rec).reconcile(folio)).status).toBe('reconciled');
+      const saldo = await trx('commercial.stock').where({ warehouse_id: e.wh, product_id: e.p['p'] }).first('quantity');
+      expect(Number(saldo.quantity)).toBe(120);
     });
 
-    it('⚠️ DEFECTO VIGENTE: calcular diferencias REABRE un folio reconciliado, y el segundo reconciliar ajusta OTRA VEZ', async () => {
-      // `computeDiscrepancies` no mira el estado del folio: sobre uno `reconciled` (o `cancelled`)
-      // lo regresa a `review`, y `reconcile` lo acepta de nuevo. En un folio NO congelado el ajuste
-      // es relativo (saldo + (final − libro al contar)), así que se aplica DOS veces.
+    it('⭐ `[ICR.T1.D3]` con la equivalencia DECLARADA compara la cantidad NORMALIZADA, no la tecleada', async () => {
+      // Folio no ciego: una vuelta, y «calcular» es quien califica. 10 cajas × 12 = 120 piezas.
+      const e = await escenario([{ key: 'p', erp: 120 }]);
+      const { id: folio } = await abrir(e, { blind_double_count: false });
+      const a = await contar(folio, U.ana, e.p['p'], 10, { unit: 'CJA', unit_factor: 12 });
+      expect(a).toMatchObject({ unit: 'CJA', unit_factor: 12, conversion_pendiente: false });
+      expect(num((await renglones(folio))[e.p['p']].count_1)).toBe(120);
+
+      expect(await svc(U.sup).computeDiscrepancies(folio)).toEqual({ status: 'review', resolved: 1, discrepancies: 0, sin_equivalencia: 0 });
+      const row = (await renglones(folio))[e.p['p']];
+      // ⛔ NEGATIVA: comparado crudo serían 10 contra 120 (varianza −110).
+      expect(num(row.final_qty)).toBe(120);
+      expect(num(row.variance)).toBe(0);
+    });
+
+    it('⛔ NEGATIVA `[ICR.T1.D2]` la bitácora manda: una captura VIVA sin equivalencia bloquea aunque la última del renglón sí la tenga; recapturar con la equivalencia lo destraba', async () => {
+      const e = await escenario([{ key: 'p', erp: 125 }], { racks: 2 });
+      const { id: folio } = await abrir(e);
+      const [r1, r2] = e.racks;
+      const P = e.p['p'];
+      // Cada quien: 10 CJA sin equivalencia en BA01 y 5 piezas en BA02 (ésta queda ÚLTIMA).
+      await contar(folio, U.ana, P, 10, { aisle_id: r1, unit: 'CJA' });
+      await contar(folio, U.ana, P, 5, { aisle_id: r2 });
+      await segundaVuelta(folio);
+      await contar(folio, U.beto, P, 10, { aisle_id: r1, unit: 'CJA' });
+      await contar(folio, U.beto, P, 5, { aisle_id: r2 });
+
+      // El renglón, por sí solo, dice «factor conocido» y c1 = c2 = 15: mirando sólo sus columnas
+      // se resolvería con 15, mezclando cajas con piezas.
+      let row = (await renglones(folio))[P];
+      expect(row.count_1_factor).not.toBeNull();
+      expect(num(row.count_1)).toBe(15);
+      expect(row.status).toBe('counted');
+      expect(codigos((await svc(U.sup).getProgress(folio)).bloqueos)).toContain('sin_equivalencia');
+
+      // Salida 1: cada quien recaptura SU rack declarando la caja. La captura nueva de la misma
+      // persona en el mismo rack REEMPLAZA a la anterior (no suma).
+      const corrAna = await contar(folio, U.ana, P, 10, { aisle_id: r1, unit: 'CJA', unit_factor: 12, capture_pass: 1 });
+      expect(corrAna.capture_mode).toBe('correction');
+      await contar(folio, U.beto, P, 10, { aisle_id: r1, unit: 'CJA', unit_factor: 12 });
+
+      row = (await renglones(folio))[P];
+      expect(num(row.count_1)).toBe(125);
+      expect(num(row.count_2)).toBe(125);
+      expect(row.status).toBe('resolved');
+      expect(num(row.final_qty)).toBe(125);
+      expect((await svc(U.sup).getProgress(folio)).bloqueos).toEqual([]);
+    });
+
+    it('⛔ NEGATIVA `[ICR.T1.D1]`: calcular diferencias NO reabre un folio reconciliado ni cancelado, y un folio se ajusta UNA sola vez', async () => {
+      // Folio NO congelado: el ajuste es relativo (saldo + (final − libro al contar)), así que un
+      // segundo reconciliar SUMARÍA otra vez — antes el saldo pasaba de 10 a 20.
       const { e, folio } = await folioListo([{ key: 'p', erp: 10 }], { p: 10 }, { freeze_movements: false });
-      await svc(U.rec).reconcile(folio);
+      // CONTROL: el primer reconciliar sí ajusta.
+      expect((await svc(U.rec).reconcile(folio)).status).toBe('reconciled');
       const saldo = async () => Number((await trx('commercial.stock').where({ warehouse_id: e.wh, product_id: e.p['p'] }).first('quantity')).quantity);
+      const movs = async () => (await trx('commercial.stock_movements').where({ reference_id: folio }).select('id')).length;
       expect(await saldo()).toBe(10);
+      expect(await movs()).toBe(1);
+      const antes = await renglones(folio);
 
-      const re = await svc(U.sup).computeDiscrepancies(folio);
-      expect(re.status).toBe('review');
-      expect((await folioRow(folio)).status).toBe('review');
+      const re = await rechazo(svc(U.sup).computeDiscrepancies(folio));
+      expect(re.status).toBe(409);
+      expect(re.message).toMatch(/estado 'reconciled'; ya no se calculan diferencias/);
+      expect((await folioRow(folio)).status).toBe('reconciled');
+      expect(await renglones(folio)).toEqual(antes);
 
-      const otra = await svc(U.rec).reconcile(folio);
-      expect(otra.status).toBe('reconciled');
-      expect(await saldo()).toBe(20); // ⚠️ el mismo conteo, ajustado dos veces
-      expect(await trx('commercial.stock_movements').where({ reference_id: folio }).select('id')).toHaveLength(2);
+      // Lo mismo para uno cancelado.
+      const otro = await folioListo([{ key: 'q', erp: 3 }], { q: 3 });
+      await trx('commercial.inventory_counts').where({ id: otro.folio }).update({ status: 'cancelled' });
+      expect((await rechazo(svc(U.sup).computeDiscrepancies(otro.folio))).status).toBe(409);
+      expect((await folioRow(otro.folio)).status).toBe('cancelled');
+
+      // ⭐ La segunda barrera: aunque OTRO camino regresara el estado a `review`, el ajuste ya
+      // aplicado (marca de reconciliación + sus movimientos) impide aplicarlo de nuevo.
+      await trx('commercial.inventory_counts').where({ id: folio }).update({ status: 'review' });
+      const dos = await rechazo(svc(U.rec).reconcile(folio));
+      expect(dos.status).toBe(409);
+      expect(dos.message).toMatch(/ya tiene su ajuste aplicado/);
+      expect(await saldo()).toBe(10);
+      expect(await movs()).toBe(1);
     });
   });
 });

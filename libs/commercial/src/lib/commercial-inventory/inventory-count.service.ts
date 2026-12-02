@@ -182,6 +182,46 @@ const UBICACION_DEL_PRODUCTO = `
 `;
 
 /**
+ * ⭐⭐ `[ICR.T1.D2][ICR.T1.D3]` **UNA sola definición de «contado en una unidad sin equivalencia»**
+ * (alias `i` = `commercial.inventory_count_items`). La leen el avance del supervisor, el cierre,
+ * «calcular diferencias» y la calificación al capturar: antes cada uno la armaba con lo que traía
+ * a mano, y el avance —que no traía las columnas— decía «se puede cerrar» sobre un folio que el
+ * cierre rechazaba con 409.
+ *
+ * Un renglón está sin equivalencia si alguna vuelta suya incluye una captura VIVA en una unidad
+ * declarada cuyo factor a piezas no se conoce. Ese número se guardó crudo (`[ICR.M55]`: 10 CJA
+ * quedan como 10), así que todavía no se puede comparar contra el teórico.
+ *
+ * Se mira el renglón **y** la bitácora, a propósito: `count_N_unit`/`count_N_factor` guardan sólo
+ * la ÚLTIMA captura de la vuelta, y `count_N` es la SUMA de todas las vivas (`[ICR.M3]`). Si Ana
+ * contó 10 CJA sin factor en un rack y Beto 5 PZA en otro, el renglón dice «PZA, factor 1» y su
+ * `count_1` = 15 mezcla cajas y piezas. La captura viva es la más reciente por
+ * (vuelta, rack, persona), la misma identidad que `capturasVivas()`.
+ */
+const SIN_EQUIVALENCIA = `(
+  (i.count_1 IS NOT NULL AND i.count_1_unit IS NOT NULL AND i.count_1_factor IS NULL)
+  OR (i.count_2 IS NOT NULL AND i.count_2_unit IS NOT NULL AND i.count_2_factor IS NULL)
+  OR (i.count_3 IS NOT NULL AND i.count_3_unit IS NOT NULL AND i.count_3_factor IS NULL)
+  OR EXISTS (
+    SELECT 1
+      FROM (SELECT DISTINCT ON (l.slot, l.aisle_id, l.applied_by) l.unit, l.unit_factor
+              FROM commercial.inventory_count_scan_log l
+             WHERE l.tenant_id = i.tenant_id AND l.count_id = i.count_id AND l.item_id = i.id
+               AND l.quantity_native IS NOT NULL
+             ORDER BY l.slot, l.aisle_id, l.applied_by, l.applied_at DESC, l.scan_uuid DESC) viva
+     WHERE viva.unit IS NOT NULL AND viva.unit_factor IS NULL)
+)`;
+
+/**
+ * `[ICR.T1]` Códigos estables en el cuerpo del error, para que la pantalla los reconozca sin leer
+ * el texto (que sigue siendo el mismo: se AGREGA `code`, no se cambia nada de lo que ya viajaba).
+ * El cuerpo conserva `statusCode`/`error`, como el que arma Nest con un mensaje de texto.
+ */
+function cuerpoConCodigo(statusCode: number, error: string, message: string, code: string) {
+  return { statusCode, error, message, code };
+}
+
+/**
  * Fase I — Inventario físico (conteo cíclico/total por almacén).
  *
  * Modela el proceso "hacer inventario" como sesión digital con conteo CIEGO,
@@ -960,12 +1000,17 @@ export class InventoryCountService {
         // legítimo», más abajo en este mismo archivo). O sea que el límite ya no existe donde
         // importa: en lo que la persona tiene enfrente. Lo que la lista define es la
         // EXPECTATIVA, no la frontera.
+        //
+        // ⛔ `[ICR.T1.D5]` «Ubicado» sale de `v_product_bin_location`, no de unir las dos tablas
+        // a mano: esa unión NO miraba `deleted_at`, así que un producto cuya asignación se dio
+        // de baja (y en cero en el ERP) entraba al folio como si tuviera anaquel — justo el
+        // renglón imposible de contar que el párrafo de arriba deja fuera. La vista ya filtra
+        // la asignación borrada y la ubicación en `baja` (`active = (estado <> 'baja')`).
         snapInserted = await trx.raw(
           `WITH ubicados AS (
-             SELECT DISTINCT asg.product_id
-               FROM commercial.warehouse_bins b
-               JOIN commercial.bin_assignments asg ON asg.bin_id = b.id
-              WHERE b.active = true AND b.warehouse_id = ?
+             SELECT DISTINCT v.product_id
+               FROM commercial.v_product_bin_location v
+              WHERE v.warehouse_id = ? AND v.tenant_id = public.current_tenant_id()
            ),
            universo AS (
              -- lo que el ERP conoce de este almacén: CON existencia, o con ubicación aunque
@@ -1239,7 +1284,12 @@ export class InventoryCountService {
 
       if (count.status !== 'counting' && count.status !== 'review')
         throw new ConflictException(
-          `El folio está en estado '${count.status}'; no admite conteos.`,
+          cuerpoConCodigo(
+            409,
+            'Conflict',
+            `El folio está en estado '${count.status}'; no admite conteos.`,
+            'FOLIO_NO_ADMITE_CONTEOS',
+          ),
         );
 
       // Opt-in (Fase I.4): si el folio tiene contadores asignados, solo ellos cuentan.
@@ -1275,7 +1325,10 @@ export class InventoryCountService {
         const code = String(dto.barcode || dto.product_id || '').trim();
         if (!code) throw new BadRequestException('Se requiere barcode o sku');
         const prod = await this.resolveInvByCode(trx, code);
-        if (!prod) throw new NotFoundException(`Sin producto para '${code}'`);
+        if (!prod)
+          throw new NotFoundException(
+            cuerpoConCodigo(404, 'Not Found', `Sin producto para '${code}'`, 'CODIGO_DESCONOCIDO'),
+          );
         productSku = prod.sku;
         prodName = prod.nombre;
       } else {
@@ -1313,7 +1366,10 @@ export class InventoryCountService {
           // el renglón equivocado y nadie lo notaba— y un UPC-A que el escáner emitió como
           // EAN-13 (con un cero adelante) ya no sale como «producto no encontrado».
           const hallado = await this.resolverProductoPorCodigo(trx, countId, dto.barcode);
-          if (!hallado) throw new NotFoundException(`Sin producto para el código '${dto.barcode}'`);
+          if (!hallado)
+            throw new NotFoundException(
+              cuerpoConCodigo(404, 'Not Found', `Sin producto para el código '${dto.barcode}'`, 'CODIGO_DESCONOCIDO'),
+            );
           productId = hallado.product_id;
           codigoResuelto = hallado;
         }
@@ -1659,7 +1715,12 @@ export class InventoryCountService {
             this.contribuyo(capturas, 'count_2', uid))
         )
           throw new ConflictException(
-            'No puedes hacer el tercer conteo (desempate) de un SKU que tú mismo contaste antes.',
+            cuerpoConCodigo(
+              409,
+              'Conflict',
+              'No puedes hacer el tercer conteo (desempate) de un SKU que tú mismo contaste antes.',
+              'SEGREGACION_POR_VUELTA',
+            ),
           );
         slot = 'count_3';
         patch.count_3_unit = unidadUsada;
@@ -1670,7 +1731,12 @@ export class InventoryCountService {
         // Segundo conteo ciego: lo hace alguien DISTINTO al de la 1ra pasada.
         if (uid && (item.counted_by_1 === uid || this.contribuyo(capturas, 'count_1', uid)))
           throw new ConflictException(
-            'No puedes hacer el segundo conteo de un SKU que tú mismo contaste en la primera pasada.',
+            cuerpoConCodigo(
+              409,
+              'Conflict',
+              'No puedes hacer el segundo conteo de un SKU que tú mismo contaste en la primera pasada.',
+              'SEGREGACION_POR_VUELTA',
+            ),
           );
         slot = 'count_2';
         patch.count_2_unit = unidadUsada;
@@ -1933,9 +1999,7 @@ export class InventoryCountService {
         const count = await trx('commercial.inventory_counts').where({ id: countId }).first();
         if (!count || !count.blind_double_count) return;
         if (count.status !== 'counting' && count.status !== 'review') return;
-        const it = await trx('commercial.inventory_count_items')
-          .where({ count_id: countId, product_id: productId })
-          .first();
+        const [it] = await this.renglonesConEquivalencia(trx, countId, { productId });
         if (!it || it.status === 'resolved') return;
         const c1 = it.count_1 != null ? Number(it.count_1) : null;
         const c2 = it.count_2 != null ? Number(it.count_2) : null;
@@ -1945,11 +2009,8 @@ export class InventoryCountService {
         // ⛔ `[ICR.M55]` Y si alguna vuelta se contó en una unidad sin equivalencia conocida,
         //    tampoco: comparar 10 CJA contra 10 PZA no es una discrepancia, es una resta mal
         //    planteada. Queda al supervisor, y el bloqueo `sin_equivalencia` lo nombra.
-        if (
-          (it.count_1_unit && it.count_1_factor == null) ||
-          (it.count_2_unit && it.count_2_factor == null) ||
-          (it.count_3 != null && it.count_3_unit && it.count_3_factor == null)
-        ) return;
+        //    `[ICR.T1.D2]` Con la MISMA definición que el avance y el cierre (`SIN_EQUIVALENCIA`).
+        if (it.sin_equivalencia) return;
 
         let finalQty: number | null = null;
         if (c1 === c2) finalQty = c1;
@@ -2003,14 +2064,27 @@ export class InventoryCountService {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
 
     return this.tk.run(async (trx) => {
-      const count = await this.getCountOrThrow(trx, countId);
+      // ⛔⛔ `[ICR.T1.D1]` **Calcular diferencias NO reabre un folio cerrado.** No miraba el estado:
+      // sobre un folio `reconciled` (o `cancelled`) lo regresaba a `review`, y `reconcile` —que
+      // sólo rechaza esos dos estados— lo aceptaba otra vez. En un folio no congelado el ajuste es
+      // relativo (saldo + (final − libro al contar)), así que el MISMO conteo se aplicaba dos
+      // veces (red de seguridad: saldo 10 → 20 y dos movimientos). Sólo se calcula mientras se
+      // cuenta o se revisa; lo demás es 409 y no se toca nada.
+      // `FOR UPDATE` por la misma razón que `submitCount`: serializa contra `reconcile`, que
+      // bloquea el folio igual. Sin él, un «calcular» que leyó `review` justo antes de que otro
+      // reconciliara escribiría `review` encima de `reconciled`.
+      const count = await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first();
+      if (!count) throw new NotFoundException('Folio no encontrado');
+      if (count.status !== 'counting' && count.status !== 'review')
+        throw new ConflictException(
+          `El folio está en estado '${count.status}'; ya no se calculan diferencias.`,
+        );
       const threshold = Number(count.recount_threshold_pct) || 0;
-      const items = await trx('commercial.inventory_count_items')
-        .where({ count_id: countId })
-        .select('*');
+      const items = await this.renglonesConEquivalencia(trx, countId);
 
       let discrepancies = 0;
       let resolved = 0;
+      let sinEquivalencia = 0;
       for (const it of items) {
         // No re-procesar lo ya resuelto: re-correr "calcular discrepancias" no
         // debe pisar la resolución manual del supervisor ni revertir un item
@@ -2020,6 +2094,14 @@ export class InventoryCountService {
         const c2 = it.count_2 != null ? Number(it.count_2) : null;
         const c3 = it.count_3 != null ? Number(it.count_3) : null;
         if (c1 == null) continue; // sin contar — lo atrapa el coverage guard
+        // ⛔ `[ICR.T1.D3]` Contado en una unidad sin equivalencia: el número está crudo (10 CJA
+        // guardadas como 10) y el teórico en piezas. NO se califica —ni resuelto ni discrepancia—:
+        // queda pendiente de equivalencia, el bloqueo `sin_equivalencia` lo nombra y se cuenta en
+        // la respuesta. Es la misma regla que la calificación al capturar.
+        if (it.sin_equivalencia) {
+          sinEquivalencia++;
+          continue;
+        }
 
         let finalQty: number | null = null;
         let status = 'counted';
@@ -2073,8 +2155,32 @@ export class InventoryCountService {
         .where({ id: countId })
         .update({ status: 'review', updated_at: trx.fn.now(), updated_by: this.userId() });
 
-      return { status: 'review', resolved, discrepancies };
+      /** `sin_equivalencia`: renglones que NO se calificaron por estar contados en una unidad sin
+       *  equivalencia conocida. Se declara: no son resueltos ni discrepancias (regla 11). */
+      return { status: 'review', resolved, discrepancies, sin_equivalencia: sinEquivalencia };
     });
+  }
+
+  /**
+   * `[ICR.T1.D2]` Los renglones del folio (enteros) con la bandera `sin_equivalencia` calculada
+   * por `SIN_EQUIVALENCIA`. La comparten el avance, el cierre, «calcular diferencias» y la
+   * calificación al capturar: un solo lugar que decide qué renglón no se puede comparar todavía.
+   */
+  private async renglonesConEquivalencia(
+    trx: Knex.Transaction,
+    countId: string,
+    uno: { productId?: string; itemId?: string } = {},
+  ) {
+    const filtro = uno.itemId ? ' AND i.id = ?' : uno.productId ? ' AND i.product_id = ?' : '';
+    const binds = uno.itemId ? [countId, uno.itemId] : uno.productId ? [countId, uno.productId] : [countId];
+    // Las filas son las de la tabla (`i.*`), como las de `select('*')` que reemplaza.
+    const { rows } = await trx.raw(
+      `SELECT i.*, ${SIN_EQUIVALENCIA} AS sin_equivalencia
+         FROM commercial.inventory_count_items i
+        WHERE i.count_id = ?${filtro}`,
+      binds,
+    );
+    return rows;
   }
 
   // Resolución manual de un item (supervisor decide el valor final). (SUPERVISAR)
@@ -2089,9 +2195,7 @@ export class InventoryCountService {
       );
 
     return this.tk.run(async (trx) => {
-      const item = await trx('commercial.inventory_count_items')
-        .where({ id: itemId, count_id: countId })
-        .first();
+      const [item] = await this.renglonesConEquivalencia(trx, countId, { itemId });
       if (!item) throw new NotFoundException('Item no encontrado');
       const count = await this.getCountOrThrow(trx, countId);
 
@@ -2125,7 +2229,18 @@ export class InventoryCountService {
       // Lo que coincide lo resuelve «calcular discrepancias» solo. Acá se tocan los que NO
       // coincidieron, y los ya resueltos — corregir una resolución equivocada tiene que poder
       // hacerse; lo que no puede es fijar la primera cifra sin pasar por el conteo.
-      if (item.status !== 'discrepancy' && item.status !== 'resolved')
+      //
+      // ⭐ `[ICR.T1.D4]` Y los contados en una unidad SIN equivalencia (decisión del PM): esos no
+      // se califican nunca solos —el número está crudo—, así que se quedan en `counted` y sin
+      // esta puerta la salida «fíjala a mano» que les ofrece el bloqueo sería falsa. El valor
+      // final ES la decisión, y por eso pide motivo: queda escrito por qué ese número.
+      const sinEquivalencia = item.sin_equivalencia === true && item.status === 'counted';
+      if (sinEquivalencia && !dto.reason_code)
+        throw new BadRequestException(
+          'Este artículo se contó en una unidad sin equivalencia: para fijar su cantidad final a '
+            + 'mano indica el motivo (reason_code).',
+        );
+      if (!sinEquivalencia && item.status !== 'discrepancy' && item.status !== 'resolved')
         throw new ConflictException(
           `Este artículo está en '${item.status}', no en discrepancia. Corre «calcular `
             + 'discrepancias»: lo que coincide se resuelve solo, y acá sólo se tocan los que no.',
@@ -2381,11 +2496,12 @@ export class InventoryCountService {
       // `reconcile()` para rechazar. Antes esto solo se sabia apretando el boton y recibiendo
       // un 409 -- despues de haber contado, o de haber abandonado. Los 6 folios de prod estan
       // cancelados justo por eso: 18,845 renglones y 9 contados.
-      const itemsGuard = await trx('commercial.inventory_count_items')
-        .where({ count_id: countId })
-        .select('count_1', 'status', 'final_qty', 'reason_code', 'expected_qty', 'book_at_count');
+      // ⛔ `[ICR.T1.D2]` Los renglones ENTEROS y con la bandera de equivalencia, por el mismo
+      // cargador que usa `reconcile()`. Antes este select traía seis columnas a mano y le
+      // faltaban las de la unidad: `sin_equivalencia` no aparecía nunca, el avance decía «se
+      // puede cerrar» y el botón devolvía 409.
       const bloqueos = ['reconciled', 'cancelled'].includes(count.status)
-        ? [] : this.bloqueosParaReconciliar(count, itemsGuard);
+        ? [] : this.bloqueosParaReconciliar(count, await this.renglonesConEquivalencia(trx, countId));
 
       return {
         folio: count.folio,
@@ -2520,7 +2636,10 @@ export class InventoryCountService {
         codigoResuelto = hallado;
         if (hallado) prod = await trx('public.products').where({ id: hallado.product_id }).first();
       }
-      if (!prod) throw new NotFoundException('Sin producto para ese código');
+      if (!prod)
+        throw new NotFoundException(
+          cuerpoConCodigo(404, 'Not Found', 'Sin producto para ese código', 'CODIGO_DESCONOCIDO'),
+        );
       const brand = prod.brand_id
         ? await trx('public.brands').where({ id: prod.brand_id }).first()
         : null;
@@ -3227,20 +3346,26 @@ export class InventoryCountService {
       *Medido en el folio vivo del 2026-12-01: de los 42 códigos de CAJA sólo 3 traen factor,
       y 62 de 250 productos tienen alguna unidad sin él.*
 
-      Se resuelve declarando la equivalencia del producto, o fijando a mano la cantidad final
-      del renglón — las dos son del supervisor, que es quien tiene el catálogo.
+      ⛔ `[ICR.T1.D2][ICR.T1.D4]` La bandera la calcula `SIN_EQUIVALENCIA` (renglón + bitácora),
+      no este filtro: `items` tiene que venir de `renglonesConEquivalencia()`. Antes se armaba acá
+      con `count_N_unit`/`count_N_factor`, y el avance —que no traía esas columnas— no lo veía
+      nunca. Y el mensaje ofrecía «declara la equivalencia del producto», que NO destrababa nada
+      (el bloqueo mira lo capturado, no el catálogo). Las salidas reales son DOS, y son las que
+      dice el mensaje: recapturar con la equivalencia (la captura nueva de la misma persona en el
+      mismo rack reemplaza la anterior), o fijar a mano la cantidad final con su motivo — el valor
+      final es la decisión, así que el renglón resuelto a mano ya no bloquea.
     */
     const sinConvertir = items.filter(
       (it) =>
-        (it.count_1 != null && it.count_1_unit && it.count_1_factor == null) ||
-        (it.count_2 != null && it.count_2_unit && it.count_2_factor == null) ||
-        (it.count_3 != null && it.count_3_unit && it.count_3_factor == null),
+        it.sin_equivalencia === true &&
+        !(it.status === 'resolved' && it.final_qty != null && it.resolved_by != null),
     );
     if (sinConvertir.length) b.push({
       code: 'sin_equivalencia', items: sinConvertir.length,
       mensaje: `${sinConvertir.length} artículo(s) contados en caja o paquete sin saber cuántas `
-        + 'piezas trae. Declara la equivalencia del producto o fija la cantidad final a mano: el '
-        + 'número está contado, pero todavía no se puede comparar con el teórico.',
+        + 'piezas trae. Que quien lo contó lo vuelva a capturar en piezas o declarando cuántas '
+        + 'piezas trae la caja (su captura nueva reemplaza la anterior), o fija la cantidad final '
+        + 'a mano con su motivo.',
     });
 
     // ⛔ `[ICR.M32]` **El mensaje recomendaba apretar una puerta de un solo sentido.**
@@ -3301,10 +3426,23 @@ export class InventoryCountService {
         throw new ConflictException('El folio ya fue reconciliado.');
       if (count.status === 'cancelled')
         throw new ConflictException('El folio fue cancelado.');
+      // ⛔⛔ `[ICR.T1.D1]` **Un folio se ajusta UNA vez, diga lo que diga su estado.** El estado es
+      // una columna que otro camino puede reescribir —así pasó: «calcular diferencias» regresaba
+      // un `reconciled` a `review` y este método ajustaba otra vez—. El testigo de que el ajuste
+      // ya se aplicó es lo que el ajuste deja: la marca de reconciliación y sus movimientos.
+      // Antes de conectar el escritor a Kepler esto no puede depender de un solo `if`.
+      const movsDelAjuste = await trx(
+        count.stock_source === 'inventory' ? 'inventory.warehouse_stock_movements' : 'commercial.stock_movements',
+      )
+        .whereRaw('tenant_id = public.current_tenant_id()')
+        .where({ reference_type: 'inventory_count', reference_id: countId })
+        .count<{ n: string }[]>('* as n');
+      if (count.reconciled_at != null || Number(movsDelAjuste[0]?.n || 0) > 0)
+        throw new ConflictException(
+          `El folio ${count.folio} ya tiene su ajuste aplicado; no se reconcilia dos veces.`,
+        );
 
-      const items = await trx('commercial.inventory_count_items')
-        .where({ count_id: countId })
-        .select('*');
+      const items = await this.renglonesConEquivalencia(trx, countId);
 
       // ── LOS GUARDS DE VALIDEZ ── Se evaluan con `bloqueosParaReconciliar`, el MISMO metodo
       // que consume `getProgress()` para avisar antes. Una sola definicion: si divergieran, el
