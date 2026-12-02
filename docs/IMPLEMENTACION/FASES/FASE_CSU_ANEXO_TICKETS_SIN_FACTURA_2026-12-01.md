@@ -1,0 +1,310 @@
+# Fase CSU · Anexo TF — Los tickets que ninguna factura cubrió
+
+> Anexo de [`FASE_CSU_CORTES_SUCURSALES.md`](FASE_CSU_CORTES_SUCURSALES.md), hermano del
+> [anexo FB](FASE_CSU_ANEXO_FACTURA_AL_BANCO_2026-11-26.md): FB sigue el **dinero** del corte al banco; TF cierra el
+> **documento**, que todo ticket de contado termine en una factura y su venta en la contabilidad de Kepler. Método:
+> [`docs/METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md). Pedido de Francisco, 2026-12-01, con capturas de Kepler ›
+> POS › Facturación No Fiscal › Alta de factura directa: *«MODULO DE CONVERSION MASIVA DE VENTAS DE CONTADO EN ALTA DE
+> FACTURA DIRECTA UD1201 ANALIZA ESTE PROCESO PARA HACERLO DESDE LA SUITE MASIVAMENTE»*.
+
+```
+OBJETIVO: Que ningún ticket de contado se quede sin factura: la Suite encuentra la venta de mostrador que ninguna
+          factura viva cubre y la convierte en Kepler a factura no fiscal (UD1201) con la fecha del ticket, igual que
+          hoy lo hace una persona ticket por ticket; lo que no se puede convertir se ve con su causa.
+MÉTRICA 1 (rezago): tickets CONTADO con más de 3 días que ninguna factura viva apunta (el mismo criterio con que
+          «Documentos previos» de Kepler los ofrece: 17 de 17 visibles y 6 de 6 ocultos)
+          HOY (2026-12-01, 14:00, la red): 2,332 convertibles por $513,458.21 — 2,317 en tres días de la 03
+          (13-mar, 25 y 26-abr); 5 que no cuadran ($2,988.54)
+          → META: 0 convertibles con más de 3 días; los que no cuadran, en pantalla con su causa
+MÉTRICA 2 (fidelidad con Kepler): facturas escritas por la Suite cuya huella (foto antes/después) es la de una
+          conversión hecha en Kepler, y que Kepler sabe dar de baja
+          HOY: la Suite no escribe UD1201; medida la huella de 3 conversiones y 1 baja hechas a mano (§3)
+          → META: 100 %, probado en el canario (CSU.40) antes de abrir el lote
+MÉTRICA 3 (trabajo a mano): HOY ticket por ticket, 1–5 por minuto (medido en ene–feb y el 1-dic) → los 2,332
+          convertibles son 8–39 horas de captura → META: un día-sucursal en una confirmación
+CAPA TOPE: C3
+ÁREA:      Finanzas (Ingresos) — Cortes / Sucursales
+DUEÑO:     Edgar (PM; dueño de CSU) · desarrollo: Francisco con Claude
+ESTADO:    🔨 — D1, D2, D3 y D5 elegidas por Francisco el 2026-12-01 («continuamos construyendo y dejamos a Edgar los
+           ajustes finales»); falta que Edgar las ratifique (D3 = escribir en Kepler un documento con póliza: ADR-129
+           ⏳ propuesto). CSU.35, 37, 38, 39, 41 y 42 🧪 (C0–C3 en código, probados contra base real local y con
+           prueba visual en 3 perfiles; nada encendido). La fila de CLAUDE.md y la tarjeta del Tablero PM las pone Edgar
+```
+
+Medido en `pg-prod` (`system_identifier` 7688376744939610156), un usuario de sólo lectura, `BEGIN READ ONLY`, el 2026-12-01.
+La huella de Kepler (§3) sale de fotos antes/después de las tablas replicadas alrededor de **3 conversiones**
+(`UD1201-0000435`, `-0000436`, `-0000437`) y **1 baja** (`-0000436`) que Francisco hizo a mano en 8 Esquinas (`03`),
+con **control nulo** (dos fotos seguidas: 0 cambios) y **control positivo** (10 cobros ajenos capturados en medio,
+$354,269.75, detectados al centavo en `kdc126`). El universo, con
+[`database/scripts/csu35-tickets-sin-factura-prod.js`](../../../database/scripts/csu35-tickets-sin-factura-prod.js)
+(8 controles); las fotos, con los scripts de `C:\DEV\_tmp\conversion-ud12\` (fuera del repo; pasan al canario CSU.40).
+
+## 1. En una pantalla
+
+Un ticket de mostrador (`U-D-10`) **no lleva póliza**: en el catálogo `kdmm` el ticket no tiene cuentas y la
+`U-D-12` sí (`115` clientes · `401-001` ventas POS · `205-001` IVA · `205-002` IEPS). La venta de mostrador entra a
+la contabilidad de Kepler **cuando se factura**. Lo normal es la global del día (`U-D-6`): en la 03, unas 30 al mes
+que cubren ~$4.4 M, casi toda la venta. Cuando la global de un día se cancela y no se vuelve a emitir, sus tickets se
+quedan sin factura y sin póliza. Hoy se arreglan a mano: Alta de factura directa → cliente CONTADO → «Docto previo» →
+un ticket → ✔ → `UD1201-nnnnnnn`, uno por uno.
+
+| Sucursal | Día | Qué pasó con la global | Tickets | Importe | Qué toca |
+|---|---|---|---:|---:|---|
+| 03 | 13-mar | 2 globales, las 2 canceladas, ninguna reemitida (tickets en `A`) | 765 | $163,883.49 | convertir |
+| 03 | 25-abr | 2 canceladas, ninguna viva | 957 | $206,561.93 | convertir |
+| 03 | 26-abr | 1 cancelada, ninguna viva | 595 | $141,895.37 | convertir |
+| 03 | 15-ago | globales vivas que apuntan sus renglones; Kepler no cerró los tickets | 657 | $125,319.88 | nada: ya facturados |
+| 03 | 26-ago | ídem | 99 | $21,429.84 | nada: ya facturados |
+| 07 | 2-oct | ídem (la global tiene otra fecha) | 280 | $61,756.76 | nada: ya facturados |
+| 08 | 2-oct | ídem | 524 | $295,275.66 | nada: ya facturados |
+
+Los otros 15 convertibles son sueltos (02: 10; 03: 3; 01 y 06: 1). Las globales se capturan el mismo día (1,589 en
+2026), al siguiente (83) o a los dos días (144); **ninguna después**: el módulo espera 3 días y nunca se adelanta.
+
+## 2. Cómo cambió el pedido
+
+| # | Lo que se pidió (cita) | Efecto |
+|---|---|---|
+| 1 | *«MODULO DE CONVERSION MASIVA … UD1201 ANALIZA ESTE PROCESO PARA HACERLO DESDE LA SUITE MASIVAMENTE»* | Análisis: qué escribe Kepler y cuánto hay |
+| 2 | *«d1, no toca factura global se concilia vs caja general el ingreso, d2, fecha del ticket para eso estamos implementado este modulo para evitar rezagos que hoy estamos detectando, d3, lo creamos»* | D1–D3 elegidas (§6) |
+| 3 | *«desde que se implemento la trazabilidad del ingreso desde los cortes dejo de generar cuentas por [cobrar] en las facturas ud12, perseguimos el cobro en el corte»* | Explica el cambio de `kdue` en octubre (§5, #3) |
+| 4 | *«docto previo desconozco, dime como y revisamos la prueba, y validamos a y n»* | Pruebas en Kepler (§3); `A` y `N` validados (§5, #2) |
+| 5 | *«adelante comienza»* | Este anexo, ADR-129 y CSU.35 |
+| 6 | *«prueba p6 … d5 copia los importes, continuamos construyendo y dejamos a edgar los ajustes finales»* | P6 tiró la hipótesis de «Docto previo» y dio el testigo verdadero (§5, #4–#5); D5 firmada |
+
+## 3. Lo que escribe Kepler — la huella medida
+
+**Alta** (3 de 3 conversiones, y la regla de columnas sobre 434 pares factura–ticket de la 03):
+
+| Tabla | Qué escribe | Regla medida |
+|---|---|---|
+| `sqliov` `KFUD1201.NN` | el contador avanza | `c4` = el siguiente folio (436 → 437 → 438). ⚠️ La pantalla muestra otro contador (`.02` = 526): el folio que se ve antes de guardar **no** es el que se guarda |
+| `kdm1` (nueva) | **clon del ticket** | 171 columnas iguales; cambian siempre las mismas 30: `c4`=12 · `c6` folio · `c9` fecha del documento (D2: la del ticket) · `c19`–`c21` `0` · `c31` `Fac` · `c33`–`c35` dirección del cliente · `c36`–`c39` = `D`, 10, caja, folio del ticket · `c41` 2000-01-01 · `c42` = total · `c43` `N` · `c44`, `c62` vacíos · `c63` `UD1201-` · `c67` usuario · `c68` fecha de captura real · `c69` hora · `c80`, `c83`–`c85`, `c87`, `c88`, `c97` vacíos. Importes `c14`/`c15`/`c16`: Kepler los recalcula; la Suite copia los del ticket (D5) |
+| `kdm2` (nuevas) | clon de cada renglón | 58 columnas iguales en 4,196 de 4,196; `c19`=`D` · `c20`=10 · `c21` caja · `c22` folio · `c23` renglón del ticket · `c24` = `c31` = cantidad · `c32` fecha del documento · `c50` = **costo estándar de la ficha (`kdii.c77`) vigente al escribir** (CSU.36) |
+| `kdm1` del ticket | lo cierra | `c42` → 0 · `c43` → `F` |
+| `kdm2` del ticket | baja lo pendiente | `c24` → 0 en cada renglón (sin la foto no se habría visto) |
+| `kdc2AAMM` del mes de `c9` | la póliza | tipo `D`, número = MAX+1 del mes y tipo (8 en diciembre; **272 en marzo** para la de fecha 13-mar): `115` C total · `205-001` A IVA · `205-002` A IEPS · `401-001` A subtotal; los renglones en cero no se escriben; `c23` = `0` |
+| `kdc126` | los acumulados | cada cuenta **y su mayor** (`401`, `205`), en el mes de `c9`, en los dos juegos de columnas — al centavo |
+| no toca | `kdue` · `kdij` · `kdm5` · `kdcn26` | `kdij`: el ticket ya descargó el inventario. `kdue`: hasta septiembre sí (264 de 264 en ene–feb), desde octubre no |
+
+**Baja** (`UD1201-0000436`):
+
+| Tabla | Qué hace |
+|---|---|
+| `kdm1` de la factura | `c43` → `C`, `c14`/`c16`/`c42` → 0, `c69` → hora de la baja |
+| `kdm2` de la factura | **borra** los renglones |
+| `kdc2AAMM` | **borra** la póliza (no hace póliza de reversa) |
+| `kdc126` | resta lo que había sumado |
+| el ticket | `c42` → total, `c43` → `A`, `kdm2.c24` → cantidad |
+| `sqliov` | el folio no se reutiliza |
+
+⛔ **NO MEDIDO:** lo que Kepler escriba en tablas que no se replican al ODS (bitácoras u otras). El canario (CSU.40)
+lo cubre leyendo el servidor de la sucursal antes y después.
+
+## 4. El universo y el trabajo
+
+| | Tickets | Importe | Qué es |
+|---|---:|---:|---|
+| **Universo**: CONTADO en `A`/`N` con saldo (14:00) | 5,707 | — | todo lo que Kepler tiene abierto |
+| Recientes (menos de 3 días) | 1,810 | ~$750 K | su global todavía puede salir: **no es trabajo** |
+| **Convertibles** (ninguna factura viva los apunta, cuadran) | **2,332** | **$513,458.21** | **el trabajo** |
+| Ya facturados (una global viva apunta todos sus renglones) | 1,560 | $503,782.14 de saldo fantasma | nada que convertir: **es una inconsistencia de Kepler** (§9) |
+| Parciales | 0 | — | hoy no hay; la clase existe por si aparece |
+| No cuadran | 5 | $2,988.54 | renglones ≠ total (falta un renglón de $15.77 o $31.55) |
+
+⛔ **No citar** las cifras de la mañana (3,898 por saldo, $1,020,375.65; 3,705 por `c24`, $937,979.24): las dos
+incluyen tickets que ya están en una global, y convertirlos los facturaría dos veces (§5, #5).
+
+## 5. Lo que creíamos y cayó
+
+| # | Lo que decía | Lo que midió prod |
+|---|---|---|
+| 1 | El saldo del ticket dice qué falta facturar | 1,560 tickets con saldo completo y estado `N` ya están en una global viva |
+| 2 | El estado del ticket no es señal (`ERP_KEPLER` §3.d) | `A` = estuvo en una factura que se canceló y no se reemitió (los 3 días `A` de la 03: 1–2 globales canceladas y 0 vivas; la baja de `0000436` dejó su ticket en `A`). `N` no basta: hay `N` sin factura y `N` ya facturados |
+| 3 | La `UD1201` lleva cartera (`kdue`) | Hasta septiembre (264 de 264); desde octubre no (1 de 79). Francisco: desde la trazabilidad por cortes, el cobro se persigue en el corte |
+| 4 | «Docto previo» oculta los días con global viva (hipótesis de la mañana) | **Cayó con P6**: 5 tickets de días con global sí aparecen. Lo que hace: **oculta el ticket que una factura viva apunta** — 17 de 17 visibles sin factura, 6 de 6 ocultos con factura |
+| 5 | `kdm2.c24` (pendiente de facturar) es el testigo del renglón | **No lo es**: `UD1002-0045164` tiene sus dos renglones en la global `0000374` y `c24` sigue pendiente. Clasificar por `c24` daba 3,705 convertibles; 1,373 ya estaban facturados (~$428,879). El testigo es la factura viva que apunta al renglón |
+| 6 | La global tiene la fecha de sus tickets | Las del 2-oct de la 07 y la 08 tienen otra fecha; por eso se buscan a ±5 días (medido −2…+1) y un control sin ventana verifica que no se pierda ninguna |
+| 7 | El folio de la pantalla es el que se guarda | Mostraba 526 y guardó 436 |
+| 8 | Una fecha de marzo choca con un periodo cerrado | Kepler aceptó `0000437` con fecha 13-mar: póliza 272 de marzo y `kdc126` de marzo |
+| 9 | La factura copia los importes del ticket | Kepler los recalcula: en ene–feb el total fue igual al del ticket en 36 de 269 (centavos); el 1-dic, 3 de 3. La mejor regla probada acierta IVA e IEPS a la vez en el 58 % de 8,742. D5: la Suite copia los del ticket |
+| 10 | La baja hace una póliza de reversa | Borra la póliza y resta de `kdc126` |
+| 11 | La cuenta de ventas de la póliza es la del catálogo `kdmm` (`401-001` en las 9) | Con vendedor de ruta vecinal Kepler usa casi siempre `401-004` (01, 07, 08; algunas `401-003`); con piso, `401-001`. No es determinista y no está descifrada. En la 03, 80 de 80 = `401-001`: la v1 se enciende sólo donde está medido |
+| 12 | `c27` (la apertura) siempre se copia del ticket | Se copia si el ticket es de un día pasado (396 de 397) y queda vacía el mismo día (4,517 de 4,580). El módulo sólo convierte días pasados: el clon hace lo mismo que Kepler |
+
+## 6. Decisiones
+
+| # | Decisión | Opciones | Elegida / recomendación |
+|---|---|---|---|
+| D1 | ¿Global o no fiscal? | a) global (CFDI) · b) `UD1201` no fiscal | ✅ **b** — Francisco, 2026-12-01: *«no toca factura global, se concilia vs Caja General el ingreso»*. Falta que Edgar la ratifique |
+| D2 | ¿Fecha de la factura? | a) hoy · b) la del ticket | ✅ **b** — Francisco, 2026-12-01. Consecuencia medida: la póliza nace en el mes del ticket (marzo y abril); Contabilidad necesita la lista de pólizas de meses pasados que escribió la Suite (CSU.41). Falta Edgar |
+| D3 | ¿La Suite escribe en Kepler? | a) sí, con ADR-129 · b) sólo detectar | ✅ **a** — Francisco: *«lo creamos»*. ADR-129 ⏳ propuesto: lo ratifica Edgar |
+| D4 | ¿Una factura por ticket o por día? | a) por ticket · b) por día («Partidas previas») | **a** (Claude, por medición): en 9,260 `U-D-12` de la red nunca hay más de un ticket, y la baja es por documento: 41 de 46 bajas fueron para darle CFDI a un cliente; con una por día, eso exigiría cancelar el día |
+| D5 | ¿Importes de la factura? | a) los del ticket (lo cobrado) · b) recalcular como Kepler | ✅ **a** — Francisco, 2026-12-01: *«d5 copia los importes»*. ADR-129 declara la diferencia de centavos contra Kepler |
+| D6 | ¿Convertir lo que «Docto previo» oculta? | — | **Retirada**: Kepler oculta justo lo que ya está facturado (§5, #4). La Suite convierte lo mismo que Kepler ofrece |
+| D7 | ¿Quién convierte? | clave nueva (ADR-054), repartida al puesto que lo hace hoy | Edgar. La clave ya existe en el código (`FINANCE_CORTES_CONVERTIR`, CSU.41) y **no está repartida a nadie**; ver y la lista de pólizas usan `FINANCE_CORTES_VER`, que ya tienen 14 roles, Contabilidad entre ellos. Sin la clave repartida en prod el módulo no está entregado (regla 20) |
+| D8 | Ya facturados y los que no cuadran | fuera de la v1, en pantalla con su causa | Claude: se ven y no se tocan; el saldo fantasma es de Kepler y una factura no lo arregla |
+
+## 7. Qué NO incluye
+
+- La factura global, el CFDI o el timbrado (D1).
+- Clientes distintos de CONTADO: fuera de la 03, los tickets abiertos son casi todos de clientes con nombre.
+- Tickets recientes (menos de 3 días): los cubre la global del día.
+- Ya facturados, parciales y los que no cuadran (D8), ni el arreglo del saldo fantasma en Kepler (§9).
+- Dar de baja desde la Suite: la baja sigue en Kepler; CSU.40 prueba que Kepler sabe dar de baja una factura de la Suite.
+- El cobro (`U-A-5`) y el depósito: los sigue el anexo FB en el corte.
+- Llevar las pólizas a ContPAQi (ADR-040): la Suite dice cuáles escribió y en qué mes.
+
+## 8. El orden y las capas
+
+| Orden | Item | Capa | Por qué ahí |
+|---|---|---|---|
+| 1 | **CSU.35** 🧪 los tickets que ninguna factura viva cubre, con su clase | C0 | sin universo medido no hay qué escribir |
+| 2 | **CSU.37** 🧪 qué muestra «Docto previo» | C0 | es el testigo de CSU.35 |
+| 3 | **CSU.36** `kdm2.c50` (D5 ya firmada) | C0 | el clon no lleva una columna adivinada |
+| 4 | **CSU.38** 🧪 el plan de una conversión reproduce lo que escribe Kepler | C1 | antes de escribir, el plan se compara contra lo medido |
+| 5 | **CSU.39** 🧪 el escritor: una transacción por ticket, sin carrera | C2 | ADR-129 |
+| 6 | **CSU.40** el canario: una factura de la Suite que Kepler sabe dar de baja | C2 | métrica 2, antes de abrir el lote |
+| 7 | **CSU.41** 🧪 la cola por día-sucursal y la lista de pólizas por mes | C2 | el lote no va en una petición (ADR-092 regla 6) |
+| 8 | **CSU.42** 🧪 la pestaña «Tickets sin factura» | C3 | con la skill `diseno` |
+
+El cuerpo de cada item, con sus criterios, está en el tracker (anexo TF de la fase CSU).
+
+**C2, el lote (CSU.41 🧪):** `finance/cortes-sucursales/tickets-sin-factura` — `GET` los días de una sucursal por clase y
+con lo que va de su conversión; `GET dia` simula un día (cada ticket con la póliza que escribiría el MISMO armador, y la
+póliza del día sumada por cuenta) sin escribir; `POST confirmar` (`{sucursal, fecha}`) vuelve a correr CSU.35 y la
+simulación y **encola** en la bitácora `finance.ticket_invoice_kepler_writes` (migración `20261201195541`, RLS, sin
+`DELETE`); `GET polizas?mes=` es la lista de Contabilidad: lo escrito por mes contable, marcado si se escribió después de
+ese mes. La escritura la hace **la pasada del worker** (`tickets-sin-factura.aviso.service.ts`, sin reloj: el aviso de
+confirmar, y el primer `caja_fuente` de cada día retoma lo que el tope dejó en cola), un ticket por transacción, con el
+interruptor `factura_no_fiscal` de la sucursal (nace sólo para la 03, **apagado y con tope 1**: el canario) y, tras
+cualquier rechazo, pregunta a Kepler si la Suite ya lo había escrito (un `COMMIT` en duda se resuelve con su folio y su
+póliza, sin escribir otra). Ver = `FINANCE_CORTES_VER` (Contabilidad ya la tiene); confirmar = **`FINANCE_CORTES_CONVERTIR`**,
+clave nueva sin repartir (D7). **Probado contra base real local**
+([`database/scripts/csu41-conversion-local.js`](../../../database/scripts/csu41-conversion-local.js), 40 de 40): el 26-abr
+real de la 03 (595 convertibles), la migración real (idempotente, `down` y otra vez `up`), el servicio como `app_runtime`
+bajo RLS y el escritor real contra un Kepler de prueba — apagado no reclama nada; tope 1 escribe uno (`UD1201-0000438`,
+póliza 494 = MAX 493 + 1); una persona convierte un ticket a media cola y la Suite lo rechaza sin escribirle otro; dos
+pasadas a la vez escriben 593 sin un solo ticket con dos facturas; el contador avanza 595; 594 pólizas con número
+distinto; `kdc126` sube, cuenta y mayor en los dos juegos de abril, exactamente lo que suman las pólizas; Contabilidad ve
+594 pólizas de abril marcadas de mes pasado. 8 mutantes, 8 en rojo.
+
+**C2, el escritor (CSU.39 🧪):** `kepler-factura-no-fiscal-sink.adapter.ts` escribe una conversión en una transacción del
+servidor de la sucursal, releyendo todo de Kepler con el ticket bloqueado. Probado contra una **base real local**
+(`database/scripts/csu39-ensayo-local.js`: el estado de la 03 antes de la `UD1201-0000437`, reconstruido desde el ODS): el
+escritor real escribe lo mismo que Kepler en cabecera, renglón, ticket, póliza 272, `kdc126` y contador; las pruebas
+negativas y un mutante pasan. Lo que falta y es de Edgar: el ensayo en `md` (`…ensayo.spec.ts`, ROLLBACK) y los permisos
+(`ops/prod/kepler-grants/csu39_factura_no_fiscal.sql`); después, el canario (CSU.40).
+
+**C1 hecho (CSU.38):** `factura-no-fiscal.armador.ts` — `planFacturaNoFiscal` devuelve las columnas que se pisan
+en el clon de la cabecera y de cada renglón, el cierre del ticket con lo esperado para el `WHERE`, la póliza y sus
+movimientos de `kdc126` (con `kepler-contable`), o se niega con su motivo si algo no es lo medido. 15 pruebas con
+`UD1201-0000437` real y 4 mutantes muertos. Contra prod (`database/scripts/csu38-plan-prod.js`): en **4,971
+conversiones simples de la red desde octubre**, 238 de 288 comparaciones al 100 %, y lo demás se explica (parciales,
+ediciones en pantalla, cambios posteriores, D5); en el universo de la v1 (`--v1`: CONTADO, ticket de 3 días o más,
+completa) **282 de 288 al 100 % y las 6 restantes son los importes de D5**.
+
+**C0 hecho (CSU.35 + CSU.37):** `libs/finance/src/lib/cortes-sucursales/tickets-sin-factura.ts` — dos consultas
+derivadas sin copia (sin vista ni migración, como las del anexo FB) y un cruce puro: `SQL_TICKETS_SIN_FACTURA` (los
+tickets con sus renglones), `SQL_FACTURAS_DE_LOS_TICKETS` (los renglones que apunta una global viva a ±5 días y los
+tickets de los que nace una `U-D-5`/`U-D-12` viva), `armarTicketsSinFactura`, `clasificarTicket`,
+`resumirTicketsSinFactura`. 21 pruebas, 5 mutantes muertos. En prod: 3.7 s la red (la pantalla pide por sucursal),
+8 controles en verde, entre ellos la pantalla de Kepler y un control **sin ventana** (ninguna global viva de 2026 apunta
+a los 2,332 convertibles). Lo que costó medirlo, para no repetirlo: en una sola consulta, buscar por llave en un mapa
+jsonb de 413 mil renglones lo descomprime en cada búsqueda (más de 120 s); como arreglo de parámetros, `= ANY` usa hash.
+
+## 8b. La pantalla (CSU.42) — los doce pasos, antes de la plantilla
+
+Skill `diseno` §0a. Superficie Operations; pestaña de **Cortes y arqueos**, junto a «Facturas de contado».
+
+| # | Paso | Lo decidido |
+|---|---|---|
+| 1 | **Propósito** | *¿Qué día de esta sucursal convierto ahora?* — una pregunta. El acto que cierra: **confirmar un día**. La lista de pólizas para Contabilidad contesta OTRA pregunta (*¿qué escribió la Suite en mi mes?*): va en su propia vista, no mezclada |
+| 2 | **Quién entra** | Ver: `FINANCE_CORTES_VER` (14 roles). Medido en `ui_usage` (30 días): Cortes / Sucursales 520 consultas en 28 días de auxiliar y encargado de tienda, Contabilidad, Dirección, Finanzas, Finanzas operativo y superadmin; las tiendas sólo su sucursal (CSU.6). Confirmar: `FINANCE_CORTES_CONVERTIR`, **hoy nadie** (D7). Hoy lo hace Francisco a mano en Kepler, 1–5 por minuto |
+| 3 | **El estado real** (prod, 2026-12-01) | 2,332 convertibles en la red ($513,458.21 con impuestos); **2,317 en tres días de la 03**: 13-mar 765 ($163,883.49), 25-abr 957 ($206,561.93), 26-abr 595 ($141,895.37). Fuera de la v1: 01 (1), 02 (10), 06 (1). Ya facturados con saldo que Kepler sigue mostrando: 1,560 ($503,782.14). No cuadran: 5. Escritura apagada, 0 escritas. ⭐ El cuello es **tres días de una sucursal**: es lo primero que se ve |
+| 4 | **Nivel 0, en orden** | 1) la sucursal (8 Esquinas por defecto si está en el alcance: es la v1); 2) la respuesta: *por convertir N tickets · $ con impuestos en K días* (primario), ya facturados con saldo, no cuadran, escritas por la Suite (secundario); 3) si la Suite puede escribir hoy en esa sucursal, en llano; 4) la tabla de días: lo que se puede convertir, lo que no y por qué, lo que va de la conversión. Un solo botón por día: abrirlo |
+| 5 | **Qué no ve** | los tickets uno por uno (cientos por día → en el día); la póliza ticket por ticket (se ve la del día, sumada); los motivos técnicos de por qué la escritura está apagada (terciario, en el detalle); los tickets de los últimos 3 días (esperan su global: una línea con su número) |
+| 6 | **Mapa de desglose** | *Por convertir* / *ya facturados* / *no cuadran* → filtran la tabla de días (`GET …/tickets-sin-factura`). Un día → side-peek con `GET …/dia`: la respuesta, el botón **Confirmar N tickets**, la póliza del día por cuenta, los tickets con su clase, su causa y su conversión (folio `UD1201`, nota), y los ya convertidos. *Escritas por la Suite* → vista «Pólizas escritas» (`GET …/polizas?mes=`) |
+| 7 | **Accesibilidad** | día: 1 clic; ticket: 2 (día → buscar por folio en el panel). Todo con teclado (fila con Enter, `/` busca, Esc cierra). Ningún estado sólo por color (`p-tag` con texto). **Documento fuente:** el ticket es un documento POS de Kepler sin archivo: se ubica por `UD10cc-folio` (como en «Docto previo»); la factura escrita, por `UD1201-folio` y su póliza por número y tabla `kdc2AAMM` |
+| 8 | **Ligas** | viene del ticket de caja (Kepler POS) y de su corte (anexo FB); va a la `UD1201` en Kepler y a la póliza del mes (Contabilidad, ContPAQi). En el día: «Ver las facturas de contado de ese mes» (pestaña hermana). La baja de una factura se hace en Kepler |
+| 9 | **¿Le toca?** | Sí: Cortes y arqueos es la caja de sucursal, y «Facturas de contado» es su complemento (lo facturado; esto, lo que falta). Contabilidad ya entra con `FINANCE_CORTES_VER`. El saldo fantasma se muestra, no se arregla aquí (Edgar · Contabilidad) |
+| 10 | **Maqueta** | abajo |
+| 11 | **Criterios** | escritorio 1440, Fold 7 750 y celular 390 sin desplazamiento lateral; objetivos de 44 px con el dedo; confirmar se deshabilita al primer clic y pide confirmación con el monto, el mes de la póliza y si es mes pasado; sin la clave, el botón no aparece y se dice qué falta; montos «con impuestos»; claro y oscuro |
+| 12 | **Lo que la interfaz NO resuelve** | la escritura apagada (Edgar: `GRANT`, ensayo, secreto, interruptor) y la clave sin repartir (D7) — hasta entonces la pantalla sirve para **ver**; la consulta tarda ~1 s por sucursal (CSU.35b); el ODS tarda minutos en ver lo escrito (la bitácora lo cubre); fuera de la 03 se ve y no se convierte |
+
+```
+┌ Tickets sin factura ─────────────────────────── [hace 1 min] [?] [Actualizar] ┐
+│ Cortes / Sucursales · Facturas de contado · [Tickets sin factura] · Cuadre      │
+│ Sucursal [8 Esquinas ▾]        Ver: (Días por convertir | Pólizas escritas)     │
+│ POR CONVERTIR      YA FACTURADOS*     NO CUADRAN     ESCRITAS POR LA SUITE      │
+│ 2,317 tickets      756                5              0                           │
+│ $512,340.79 c/imp  $146,749.72 saldo  revisar        en cola 0                   │
+│ ⓘ La Suite todavía no escribe en Kepler de 8 Esquinas: puedes revisar y        │
+│   confirmar; lo confirmado queda en cola.                                       │
+│ Día        Se pueden convertir          No se convierten          Conversión    │
+│ 13/03/26   765 · $163,883.49 c/imp      —                         —          ›  │
+│ 25/04/26   957 · $206,561.93 c/imp      2 no cuadran              —          ›  │
+│ 15/08/26   —                            657 ya facturados         —          ›  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+  side-peek del día: «957 tickets por $206,561.93 con impuestos · póliza en abril (mes pasado)»
+  [Confirmar 957 tickets] · póliza del día por cuenta · tickets (buscar) · ya convertidos
+```
+
+## 9. Riesgos y bloqueos
+
+| Bloqueo | Dueño | Causa | Qué lo destraba |
+|---|---|---|---|
+| ADR-129 sin ratificar | Edgar | escribir en Kepler un documento con póliza es decisión explícita (ADR-092, ADR-120) | leerlo y firmarlo |
+| Permisos en el servidor de la 03 (y la 02 para sus 10) | Edgar (contraseña de superusuario) | `INSERT` en `kdm1`/`kdm2` y `UPDATE` de `kdm1.c42`/`c43` ya existen por otros carriles (PQ.22, GP.12.0e): verificar por servidor; faltan `UPDATE (c24)` en `kdm2`, `INSERT` en las `kdc2AAMM` de los meses y `UPDATE` de las columnas de `kdc126` | `ops/prod/kepler-grants/csu39_factura_no_fiscal.sql` (CSU.39) |
+| **Saldo fantasma: 1,560 tickets / $503,782.14** | Edgar · Contabilidad | globales vivas apuntan sus renglones, pero Kepler dejó el ticket en `N`, con saldo y con `c24` pendiente (03: 15 y 26-ago; 07 y 08: 2-oct) | hallazgo, no trabajo de este anexo: decidir si se corrige en Kepler |
+| Pólizas de meses pasados | Contabilidad | D2 escribe en el mes del ticket (marzo, abril) | CSU.41 lista por mes lo escrito |
+| La consulta de la red tarda 3.7 s | Edgar (escritura pesada en prod, fuera de horario) | `kdm2` no tiene índice por el documento de origen | `[CSU.35b]`: índice parcial `CONCURRENTLY` sobre `kdm2` (`c19`–`c23`) |
+| Alguien convierte el mismo ticket en Kepler a la vez | — | dos capturas | el `UPDATE` del ticket repite en el `WHERE` estado, saldo y `c24` leídos; el folio choca en la llave (ADR-092 regla 2) |
+| Kepler cambia su configuración (como `kdue` en octubre) | — | `kdmm` puede cambiar | el escritor lee `kdmm` (`c7`, `c19`–`c22`) y no escribe si difiere de lo medido |
+
+## 10. DoD
+
+- [ ] Métrica 1 re-medida con la consulta del servicio y comparada con §4; métrica 2 = 100 % en el canario
+- [ ] Cada capa verificada o declarada NO MEDIDA; los controles de CSU.35 en el script de prod
+- [ ] El escritor ejercido contra una base real con el payload de la pantalla, y una baja desde Kepler sobre una factura de la Suite
+- [ ] Toda compuerta nueva rota a propósito una vez
+- [ ] Lo genérico en `libs/` (`kepler-contable`, `kepler-filas`, `reservarFolioKepler`), sin un escritor de pólizas propio
+- [ ] Tracker, log, CHANGELOG, roadmap de `CLAUDE.md` y ADR-129 al día; Edgar firma D1–D3, D5 y D7
+- [ ] En prod, o escrito por qué no
+
+## Bitácora
+
+- **2026-12-01, mañana** — Análisis del proceso con capturas de Francisco. Huella de Kepler medida con 3 conversiones
+  y 1 baja hechas a mano, y fotos antes/después con controles nulo y positivo. D1–D3 elegidas por Francisco. CSU.35 🧪
+  con el criterio de `c24`.
+- **2026-12-01, tarde** — P6 en Kepler: la hipótesis «oculta los días con global viva» cayó (5 de 5 aparecieron). La
+  regla real (oculta lo que una factura viva apunta) mostró que `c24` no es testigo: 1,373 de los 3,705 «convertibles»
+  ya estaban en una global. CSU.35 rehecho sobre la factura viva: 2,332 convertibles. D5 firmada (copiar importes).
+- **2026-12-01, noche** — CSU.38 🧪: el plan reproduce lo que escribe Kepler (v1: 282 de 288 comparaciones al 100 %, el
+  resto D5). Hallazgos: la cuenta de ventas depende del vendedor (rutas → `401-004`), no del catálogo; `c27` se copia en
+  tickets de días pasados. `c50` ≈ `kdik.c16` en 20 de 33 renglones de hoy (CSU.36 sigue abierto).
+- **2026-12-01, noche** — CSU.39 🧪: el escritor, probado contra una base real local con el caso `0000437`, escribe lo
+  mismo que Kepler. Permisos y ensayo en `md` listos para Edgar.
+- **2026-12-01, noche** — CSU.41 🧪: la API (ver, simular, confirmar, pólizas por mes), la bitácora, el interruptor y la
+  pasada del worker; probado de punta a punta contra base real local con el 26-abr (595 tickets). La primera corrida
+  falló por el arnés, no por el código: la factura «de una persona» llevaba un folio inventado (9999999), el siguiente
+  (MAX+1) ya no cabía en siete dígitos y la Suite rechazó lo que seguía con ese motivo — lo correcto; el arnés ahora
+  toma el folio del contador, como Kepler. Y la consulta de «¿ya lo escribió la Suite?» trae también la póliza: sin
+  ella, un `COMMIT` en duda dejaba a Contabilidad un renglón sin número. Para encender (Edgar): ADR-129 y D7, los `GRANT`, el ensayo en `md`, `KEPLER_FACTURA_NO_FISCAL_ESCRITURA`
+  en el secreto `kepler-push` del worker, la migración y el interruptor de la 03; con tope 1, el primer día es el canario.
+- **2026-12-01, noche** — CSU.42 🧪: la pestaña, con los doce pasos (§8b) escritos antes de la plantilla. Prueba visual
+  sin servidores en escritorio, Fold 7, celular, oscuro y sin la clave (93 comprobaciones; la negativa en rojo). La prueba
+  encontró lo que la compuerta no: a 390 px el panel del día recortaba la póliza y los tickets (`dt-stack` mide el
+  contenedor y el panel no tenía `.dt-scope`), y `check:templates-types` atribuyó a «otras sesiones» cinco errores que
+  eran de este archivo sin commitear (con `--all` salen). Hallazgos globales que no son de esta pantalla: el diálogo de
+  confirmación de la app se estira a todo el ancho en escritorio y la «×» de los avisos mide 24 px con el dedo.
+- **2026-12-02** — Revisión independiente del código antes del PR (sin bloqueadores). Se corrigió lo confirmado: el alcance de
+  escritura al confirmar, Kepler caído (la pasada se caía y dejaba renglones «escribiendo»; luego intentaba 500 tickets contra el
+  servidor caído), el costo `c50` en 0 sin avisar, la liga `c37`/`c38` comparada como texto (son numeric), el tope de `en_duda`,
+  la cola revisada cada hora en vez de una vez al día, la fecha imposible como 500 y dos frases de la pantalla que afirmaban de
+  más. Un control de CSU.35 caducó con el día (3 tickets del 1-dic ya están en su global) y quedó con los 14 de días viejos.
+- **2026-12-02** — **CSU.36 🧪: `kdm2.c50` descifrado.** Es el costo estándar de la ficha de la sucursal (`kdii.c77`, unidad
+  base) vigente al escribir la factura, no `kdik.c16`. Con el ticket del mismo día coincide con el `c63` que el POS congeló
+  en él (29,186 de 29,291 en la red desde el 1-oct); las capturadas el 2-dic, 156 de 156; `0000432`, 24 de 24 (con
+  `kdik.c16`, 11: ése era el «13 de 21 fallan»). El escritor lo lee del Kepler vivo y rechaza el ticket con un producto sin
+  costo estándar: el 26-abr real trae 4 con el `40216`, que ya no tiene ficha en la 03. Arneses 22/22 y 47/47, 3 mutantes.

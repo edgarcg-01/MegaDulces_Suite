@@ -1,0 +1,278 @@
+import type {
+  AsientoPolizaDto, ConfiguracionConversionDto, ConteoClaseDto, ConversionTicketDto, DiaSinFacturaDto, EstadoConversionTicket,
+} from '@megadulces/contracts';
+import { CAPTURISTA_SUITE } from '@megadulces/platform-core';
+
+import { planFacturaNoFiscal, type CatalogoUD12, type TicketParaConvertir } from './factura-no-fiscal.armador';
+import type { FacturaEncontrada, ResultadoFacturaNoFiscal } from './kepler-factura-no-fiscal-sink.adapter';
+import {
+  llaveTicket, type DiaSinFactura, type RenglonTicketCrudo, type TicketSinFactura, type TicketSinFacturaCrudo,
+} from './tickets-sin-factura';
+
+/**
+ * `[CSU.41]` — **Las reglas de la conversión en lote, puras.** Qué encola confirmar un día, qué toma la pasada del
+ * worker y en qué orden, cuánto le deja escribir el tope, qué estado deja cada resultado del escritor en la bitácora
+ * (`finance.ticket_invoice_kepler_writes`) y la simulación de la póliza. El servicio (`tickets-sin-factura.service.ts`)
+ * sólo lee, llama al escritor y guarda lo que esto decide. Modelo: `traspasos-kepler.pasada.ts` (CB.96).
+ *
+ * ── Qué se reintenta ─────────────────────────────────────────────────────────────────────────────────────────
+ *  · `pendiente` (confirmado, o un rechazo pasajero: un candado, una carrera), `apagado` y `en_duda`: siempre. El escritor
+ *    es idempotente por el ticket (su `UPDATE` exige lo leído), así que reintentar no escribe dos facturas;
+ *  · `escribiendo` que lleva más de `MINUTOS_ESCRIBIENDO` sin cambiar: el proceso murió a media escritura;
+ *  · `rechazado` NO se reintenta solo (sin permisos, otro año, una factura viva…): confirmar el día lo vuelve a encolar.
+ * `escrito` no se toca más.
+ *
+ * ── Después de un rechazo, se pregunta a Kepler ──────────────────────────────────────────────────────────────
+ * Si el `COMMIT` salió y la respuesta se perdió, el siguiente intento ve el ticket cerrado y «una factura viva ya lo
+ * apunta». Por eso, tras CUALQUIER rechazo, el servicio busca en Kepler la `UD1201` de la Suite para ese ticket
+ * (`facturaDeLaSuite`): si está, el ticket quedó `escrito`; si Kepler no contesta, `en_duda`.
+ */
+
+export const MAX_INTENTOS = 5;
+/**
+ * Revisión: `en_duda` se reintentaba para siempre si Kepler nunca contestaba la pregunta. Con la cola revisada cada hora,
+ * 10 intentos son ~10 horas de Kepler sin contestar; después queda «por confirmar en Kepler» a la vista, y volver a
+ * confirmar el día lo re-encola (el escritor es idempotente por el ticket).
+ */
+export const MAX_EN_DUDA = 10;
+export const MINUTOS_ESCRIBIENDO = 10;
+/** Cuántos tickets toma una pasada como máximo, además del tope diario de la sucursal. */
+export const TOPE_POR_PASADA = 500;
+/**
+ * Las sucursales que la v1 convierte. Fuera de la 03 la cuenta de ventas de la póliza depende del vendedor (las rutas
+ * vecinales van a `401-004`) y el armador no lo sabe: medido, en la 03 es `401-001` en 80 de 80 (anexo TF §5).
+ */
+export const SUCURSALES_V1: readonly string[] = ['03'];
+/** El canal por el que confirmar avisa al worker (`pg_notify` dentro de la transacción que encola). */
+export const CANAL_TICKETS_SIN_FACTURA = 'tickets_sin_factura';
+/** El tipo del interruptor por sucursal (`commercial.kepler_push_switch.tipo`). */
+export const TIPO_INTERRUPTOR = 'factura_no_fiscal';
+
+/** Un renglón de la bitácora, como lo lee el servicio. */
+export interface FilaConversion {
+  id: string;
+  sucursal: string;
+  caja: number;
+  ticket_folio: string;
+  /** `YYYY-MM-DD`: la fecha del ticket = la de la factura y su póliza (D2). */
+  ticket_date: string;
+  amount: string | number;
+  status: EstadoConversionTicket;
+  attempts: number;
+  /** ISO. */
+  updated_at: string;
+  kepler_folio: string | null;
+  kepler_poliza: number | null;
+  kepler_poliza_table: string | null;
+  note: string | null;
+  /** ISO. */
+  written_at: string | null;
+  confirmed_by_name: string | null;
+  /** ISO. */
+  confirmed_at: string | null;
+}
+
+/** Lo que el servicio escribe en la bitácora tras un intento. */
+export interface CamposDelResultado {
+  status: EstadoConversionTicket;
+  note: string;
+  kepler_folio?: string;
+  kepler_poliza?: number | null;
+  kepler_poliza_table?: string | null;
+  written_at?: string;
+}
+
+export const llaveFila = (f: Pick<FilaConversion, 'sucursal' | 'caja' | 'ticket_folio'>): string =>
+  llaveTicket({ sucursal: f.sucursal, caja: f.caja, folio: f.ticket_folio });
+
+const minutosEntre = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / 60_000;
+const centavos = (n: number): number => Math.round(n * 100);
+
+/** ¿La pasada puede (re)intentar este renglón ahora? */
+export function retomable(f: Pick<FilaConversion, 'status' | 'updated_at' | 'attempts'>, ahora: string): boolean {
+  switch (f.status) {
+    case 'pendiente': case 'apagado': return true;
+    case 'en_duda': return f.attempts < MAX_EN_DUDA;
+    case 'escribiendo': return minutosEntre(f.updated_at, ahora) > MINUTOS_ESCRIBIENDO;
+    default: return false;
+  }
+}
+
+/** Lo que toma la pasada, del ticket más viejo al más nuevo (así lo haría una persona en «Docto previo»). */
+export function candidatosDeLaPasada(filas: readonly FilaConversion[], ahora: string): FilaConversion[] {
+  return filas.filter((f) => retomable(f, ahora)).sort((a, b) =>
+    a.ticket_date.localeCompare(b.ticket_date) || a.sucursal.localeCompare(b.sucursal) || a.caja - b.caja
+    || a.ticket_folio.localeCompare(b.ticket_folio));
+}
+
+/**
+ * `[CSU.42]` La sucursal con que abre la pantalla: la primera de la v1 que esté en el alcance (es donde está el trabajo:
+ * 2,317 de 2,332 convertibles), y si no la primera del alcance. `null` = quien pregunta no tiene ninguna.
+ */
+export function sucursalPorDefecto(alcance: { todas: boolean; sucursales: readonly { codigo: string }[] }): string | null {
+  const puede = (c: string) => alcance.todas || alcance.sucursales.some((x) => x.codigo === c);
+  return SUCURSALES_V1.find(puede) ?? alcance.sucursales[0]?.codigo ?? null;
+}
+
+/** Cuántas facturas más puede escribir hoy la sucursal: `tope_dia` null = sin tope. */
+export function disponiblesHoy(tope: number | null, escritasHoy: number): number {
+  return tope === null ? Number.POSITIVE_INFINITY : Math.max(0, tope - escritasHoy);
+}
+
+/**
+ * El estado que deja un intento. `enKepler` es lo que se encontró al preguntar después de un rechazo: la `UD1201` de la
+ * Suite con su póliza (el intento anterior sí llegó), `undefined` (no hay) o `null` (Kepler no contestó).
+ */
+export function camposDelResultado(
+  res: ResultadoFacturaNoFiscal, intento: number, ahora: string, enKepler?: FacturaEncontrada | null,
+): CamposDelResultado {
+  if (res.estado === 'escrito') {
+    const k = res.kepler;
+    return {
+      status: 'escrito', kepler_folio: k.folio, kepler_poliza: k.poliza, kepler_poliza_table: k.tablaPoliza, written_at: ahora,
+      note: `Escrita: UD1201-${k.folio}, póliza de diario ${k.poliza} en ${k.tablaPoliza}`,
+    };
+  }
+  if (res.estado === 'apagado') return { status: 'apagado', note: res.motivo };
+  if (enKepler) {
+    return {
+      status: 'escrito', kepler_folio: enKepler.folio, kepler_poliza: enKepler.poliza, kepler_poliza_table: enKepler.tablaPoliza, written_at: ahora,
+      note: `Kepler ya tiene la UD1201-${enKepler.folio} que escribió la Suite para este ticket: un intento anterior llegó (${res.motivo})`,
+    };
+  }
+  if (enKepler === null) {
+    return { status: 'en_duda', note: `${res.motivo} — y Kepler no contestó si un intento anterior llegó: la siguiente pasada lo vuelve a preguntar` };
+  }
+  if (res.reintentable && intento < MAX_INTENTOS) {
+    return { status: 'pendiente', note: `${res.motivo} (intento ${intento} de ${MAX_INTENTOS}: se reintenta en la siguiente pasada)` };
+  }
+  return { status: 'rechazado', note: res.motivo };
+}
+
+/** Si la escritura de una sucursal está encendida: los candados de proceso, la v1 y el interruptor. */
+export function configuracionDe(
+  sucursal: string,
+  proceso: { encendida: boolean; motivos: string[] },
+  interruptor: { encendida: boolean; tope_dia: number | null } | null,
+  escritasHoy: number,
+): ConfiguracionConversionDto {
+  const motivos = [...proceso.motivos];
+  if (!SUCURSALES_V1.includes(sucursal)) {
+    motivos.push(`La v1 sólo convierte ${SUCURSALES_V1.join(', ')}: en ${sucursal} la cuenta de ventas depende del vendedor (anexo TF §5)`);
+  }
+  if (!interruptor) motivos.push(`La sucursal ${sucursal} no tiene interruptor «${TIPO_INTERRUPTOR}» (kepler_push_switch): apagada`);
+  else if (!interruptor.encendida) motivos.push(`El interruptor «${TIPO_INTERRUPTOR}» de la sucursal ${sucursal} está apagado (kepler_push_switch)`);
+  return {
+    encendida: !motivos.length, motivos, tope_dia: interruptor?.tope_dia ?? null, escritas_hoy: escritasHoy,
+    sucursales_v1: [...SUCURSALES_V1],
+  };
+}
+
+const DIRECCION_DE_SIMULACION = { calle: '', ciudad: '', estado: '', cp: '' };
+const FOLIO_DE_SIMULACION = '0000000';
+
+/**
+ * Lo que se escribiría para un ticket `convertible`, sin escribir: el MISMO armador que el escritor (CSU.38), con los
+ * importes del ODS y un folio de mentira (el real lo da el contador al escribir). Sin catálogo en el ODS, NO MEDIDO.
+ */
+export function simularTicket(
+  crudo: Pick<TicketSinFacturaCrudo, 'renglones'>, t: TicketSinFactura, cat: CatalogoUD12 | null, hoy: string,
+): { asientos: AsientoPolizaDto[]; motivo: string | null } {
+  if (!cat) return { asientos: [], motivo: 'NO MEDIDO: el ODS no trae el catálogo de la UD1201 de esta sucursal (kdmm)' };
+  const renglones: RenglonTicketCrudo[] = typeof crudo.renglones === 'string' ? JSON.parse(crudo.renglones) : (crudo.renglones ?? []);
+  const ticket: TicketParaConvertir = {
+    sucursal: t.sucursal, caja: t.caja, folio: t.folio, fecha: t.fecha, estado: t.estado,
+    total: t.total, iva: t.iva, ieps: t.ieps, saldo: t.saldo, cliente: 'CONTADO',
+    renglones: renglones.map((r) => ({ renglon: Number(r.r), sku: '', cantidad: Number(r.q), pendiente: Number(r.p), costo: 0 })),
+  };
+  const r = planFacturaNoFiscal(ticket, cat, DIRECCION_DE_SIMULACION, {
+    folio: FOLIO_DE_SIMULACION, usuario: CAPTURISTA_SUITE, fechaCaptura: hoy, hora: '00:00',
+  });
+  if (!r.ok) return { asientos: [], motivo: r.motivo };
+  return {
+    asientos: r.plan.poliza.renglones.map((x) => ({ cuenta: String(x['c3']), cargo_abono: x['c4'] === 'C' ? 'C' : 'A', importe: Number(x['c5']) })),
+    motivo: null,
+  };
+}
+
+/**
+ * La póliza de un día: los asientos sumados por cuenta y naturaleza; el cargo primero y los abonos por cuenta (como se lee
+ * una póliza: 115 · 205-001 · 205-002 · 401-001), no en el orden en que aparecieron en el primer ticket.
+ */
+export function sumarAsientos(polizas: readonly (readonly AsientoPolizaDto[])[]): AsientoPolizaDto[] {
+  const m = new Map<string, AsientoPolizaDto & { c: number }>();
+  for (const p of polizas) {
+    for (const a of p) {
+      const k = `${a.cuenta}|${a.cargo_abono}`;
+      const x = m.get(k) ?? { cuenta: a.cuenta, cargo_abono: a.cargo_abono, importe: 0, c: 0 };
+      x.c += centavos(a.importe);
+      m.set(k, x);
+    }
+  }
+  return [...m.values()]
+    .sort((a, b) => Number(a.cargo_abono === 'A') - Number(b.cargo_abono === 'A') || a.cuenta.localeCompare(b.cuenta))
+    .map(({ cuenta, cargo_abono, c }) => ({ cuenta, cargo_abono, importe: c / 100 }));
+}
+
+/** Lo que encontrar un ticket convertible en la bitácora significa al confirmar su día. */
+export interface PlanDeConfirmacion {
+  /** Nunca entraron a la bitácora. */
+  nuevos: TicketSinFactura[];
+  /** Rechazados (o en duda) antes y todavía convertibles: se vuelven a intentar. */
+  reencolar: FilaConversion[];
+  /** Ya en la bitácora (en cola, escribiendo, escritos o en duda): no se tocan. */
+  ya_estaban: number;
+}
+
+/**
+ * Qué encola confirmar un día: los `convertible` que la simulación no rechaza. ⚠️ Uno `escrito` que el ODS todavía ve
+ * convertible (la réplica tarda, o Kepler dio de baja la factura) NO se vuelve a escribir solo: queda en `ya_estaban`.
+ */
+export function planDeConfirmacion(
+  convertibles: readonly TicketSinFactura[], bitacora: ReadonlyMap<string, FilaConversion>,
+): PlanDeConfirmacion {
+  const p: PlanDeConfirmacion = { nuevos: [], reencolar: [], ya_estaban: 0 };
+  for (const t of convertibles) {
+    const f = bitacora.get(llaveTicket(t));
+    if (!f) p.nuevos.push(t);
+    else if (f.status === 'rechazado' || f.status === 'en_duda') p.reencolar.push(f);
+    else p.ya_estaban++;
+  }
+  return p;
+}
+
+export function conversionDto(f: FilaConversion): ConversionTicketDto {
+  return {
+    estado: f.status, folio: f.kepler_folio, poliza: f.kepler_poliza, tabla_poliza: f.kepler_poliza_table, nota: f.note,
+    intentos: f.attempts, escrito_en: f.written_at, confirmado_por: f.confirmed_by_name, confirmado_en: f.confirmed_at,
+  };
+}
+
+/**
+ * Los días de una sucursal: lo que ve CSU.35 por clase y lo que tiene la bitácora por estado. Un día que ya se convirtió
+ * entero no sale en CSU.35 (sus tickets están en `F`) y sí en la bitácora: aparece con sus conversiones.
+ */
+export function diasConConversion(dias: readonly DiaSinFactura[], filas: readonly FilaConversion[]): DiaSinFacturaDto[] {
+  const m = new Map<string, DiaSinFacturaDto>();
+  for (const d of dias) m.set(d.fecha, { fecha: d.fecha, por_clase: { ...d.por_clase }, conversion: {} });
+  for (const f of filas) {
+    const d = m.get(f.ticket_date) ?? { fecha: f.ticket_date, por_clase: {}, conversion: {} };
+    d.conversion[f.status] = (d.conversion[f.status] ?? 0) + 1;
+    m.set(f.ticket_date, d);
+  }
+  return [...m.values()].sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+/** `YYYY-MM` de un instante, en México. */
+export function mesEnMexico(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit' }).format(new Date(iso)).slice(0, 7);
+}
+
+/** La póliza quedó en un mes anterior al de su escritura (D2: la fecha del ticket). */
+export function deMesPasado(ticketDate: string, escritoEn: string): boolean {
+  return ticketDate.slice(0, 7) < mesEnMexico(escritoEn);
+}
+
+export function sumaConteo(xs: readonly { importe: number }[]): ConteoClaseDto {
+  return { tickets: xs.length, importe: xs.reduce((s, x) => s + centavos(x.importe), 0) / 100 };
+}

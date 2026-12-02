@@ -3434,6 +3434,32 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
 
+  // [CSU.42] Anexo TF: la pestaña «Tickets sin factura» y su conversión a factura no fiscal (UD1201, ADR-129).
+  'tickets-sin-factura': {
+    title: 'Tickets sin factura',
+    intro: 'Todo ticket de contado debe terminar en una factura. Aquí se ven, por día, los tickets de más de 3 días que ninguna factura viva cubre (lo mismo que Kepler ofrece en «Docto previo» de Alta de factura directa), y se pueden convertir en factura no fiscal sin capturarlos uno por uno.',
+    groups: [
+      {
+        heading: 'Qué es cada ticket',
+        entries: [
+          { term: 'Se puede convertir', def: 'Ninguna factura viva (global, TK Contado o Cont No Fiscal) apunta a ninguno de sus renglones, sus renglones suman su total y su saldo es su total. Es exactamente lo que Kepler ofrece en «Docto previo».' },
+          { term: 'Ya facturado', def: 'Una factura viva ya lo cubre. Kepler puede seguir mostrándole saldo y estado abierto: es un saldo que no es real, y facturarlo otra vez lo facturaría dos veces. No se toca.' },
+          { term: 'No cuadra', def: 'Sus renglones no suman su total, o Kepler dice que un renglón ya se facturó y ninguna factura lo cubre. Se revisa en Kepler, a mano.' },
+          { term: 'Espera su global', def: 'Tickets de los últimos 3 días: la factura global del día todavía puede salir (en 2026 siempre salió a más tardar 2 días después).' },
+        ],
+      },
+      {
+        heading: 'La conversión',
+        entries: [
+          { term: 'Confirmar un día', def: 'Pone en cola los tickets que se pueden convertir de ese día. La Suite escribe en Kepler una factura no fiscal (UD1201) por ticket, con la fecha del ticket y los importes del ticket, uno por uno y sin capturar nada. Pide el permiso «Convertir tickets sin factura».' },
+          { term: 'Póliza', def: 'Cada factura lleva su póliza de diario en el mes del ticket: cargo al total con impuestos, abono al IVA, al IEPS y a la venta sin impuestos. Si el mes ya pasó, Contabilidad lo ve en «Pólizas escritas».' },
+          { term: 'Estados', def: 'En cola: espera su turno. Escrita: Kepler ya la tiene (con su folio UD1201). No se escribió: Kepler la rechazó y dice por qué (por ejemplo, alguien la convirtió a mano antes). Espera el encendido: la escritura de esa sucursal está apagada.' },
+          { term: 'Dar de baja', def: 'Una factura que escribió la Suite se da de baja en Kepler, como cualquier otra: el ticket regresa a como estaba.' },
+        ],
+      },
+    ],
+  },
+
   // `[GP.A.5]` Crédito de clientes › Por autorizar. Lo lee Crédito y cobranza al decidir un pedido de
   // telemarketing. Cada cifra está medida en producción (anexo EA de GP, 19 al 23 de noviembre de 2026).
   'por-autorizar': {

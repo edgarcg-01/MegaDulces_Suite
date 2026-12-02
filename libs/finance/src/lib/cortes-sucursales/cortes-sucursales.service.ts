@@ -299,9 +299,10 @@ export class CortesSucursalesService {
 
   /**
    * Sucursales que puede ver quien consulta. Se resuelve FUERA de `tk.run` (ScopeService usa su
-   * propia conexión), igual que en goods-receipt-proofs.
+   * propia conexión), igual que en goods-receipt-proofs. `[CSU.41]` Pública: los tickets sin factura usan el mismo
+   * alcance, no una copia de la regla.
    */
-  private async alcance(): Promise<CortesAlcance> {
+  async alcance(): Promise<CortesAlcance> {
     const s = await this.scope.current('finanzas');
     const visibles = this.scope.intersect(s, 'warehouse', null);
     if (visibles === null) return { todas: true, sucursales: [] };

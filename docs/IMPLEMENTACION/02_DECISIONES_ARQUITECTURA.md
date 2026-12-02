@@ -1,140 +1,141 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 528 KB, 4962 líneas, 128 secciones.
+> **Índice navegable** — 534 KB, 5039 líneas, 129 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/02_DECISIONES_ARQUITECTURA.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 141 | 148 | 1 | Decisiones de Arquitectura (ADR Log) |
-| 149 | 167 | 1 | ADR-000 — Plantilla |
-| 168 | 192 | 1 | ADR-001 — Tracking via markdown en repo (no Linear/Jira) |
-| 193 | 214 | 1 | ADR-002 — Orden de fases (limitaciones primero) |
-| 215 | 224 | 1 | ADR-003 — Decisión: single-tenant vs multi-tenant (SUPERSEDED) |
-| 225 | 287 | 4 | ADR-010 — Multi-tenancy ACEPTADO con DB nueva limpia |
-| 288 | 297 | 1 | ADR-004 — Integración con ERP Kepler (SUPERSEDED) |
-| 298 | 337 | 3 | ADR-009 — Integración con ERP Kepler (Postgres) |
-| 338 | 368 | 2 | ADR-005 — Stack mobile (Ionic actual vs React Native nuevo) |
-| 369 | 390 | 2 | ADR-006 — WhatsApp BSP |
-| 391 | 407 | 1 | ADR-007 — Selección de LLM para bot conversacional |
-| 408 | 424 | 1 | ADR-008 — Partner financiero para YomWallet |
-| 425 | 453 | 2 | ADR-011 — Provider de embeddings: Voyage AI `voyage-3` |
-| 454 | 480 | 2 | ADR-012 — pgvector en DB legacy, portar con la tabla cuando se migre a multi-tenant |
-| 481 | 523 | 4 | ADR-013 — Estado intermedio `pending_approval` en state machine de orders (flujo B2B) |
-| 524 | 565 | 3 | ADR-014 — App del Portal B2B: Capacitor (Android primero), no Ionic; extraer a `apps/b2b-portal` |
-| 566 | 615 | 5 | ADR-016 — Motor de Inteligencia Comercial: el motor decide, el agente comunica, el LLM fuera del camino del di |
-| 616 | 652 | 4 | ADR-017 — Autodetección de llegada del vendedor: geo en customers + detección por lista + doble anti-traslape |
-| 653 | 709 | 6 | ADR-018 — **Thot**: motor de inteligencia comercial multi-señal (evoluciona ADR-016) |
-| 710 | 748 | 4 | ADR-020 — **Horus**: Supervisor AI de ejecución en campo (Trade) |
-| 749 | 783 | 4 | ADR-021 — **Aprendizaje de Horus**: motor que aprende, no LLM que decide (track Horus.L) |
-| 784 | 825 | 6 | ADR-022 — Caducidad / lote / FEFO: sub-ledger de lotes **aditivo**, FEFO en el consumo, rollout por fases |
-| 826 | 858 | 4 | ADR-023 — **Autonomía acotada de Thot** (L3): el motor auto-ejecuta dentro de límites, el LLM sigue fuera del  |
-| 859 | 896 | 4 | ADR-024 — Conteo zonificado: pasillos 2D + equipos (1 supervisor/pasillo, contadores proporcionales) |
-| 897 | 919 | 2 | ADR-025 — INEGI DENUE como fuente primaria de prospección de PdV |
-| 920 | 943 | 2 | ADR-026 — **Thot Chat**: analítica conversacional por tool-use, no RAG sobre la DB |
-| 944 | 967 | 3 | ADR-027 — **Última milla** (entrega a domicilio local): orquestación, no módulo nuevo |
-| 968 | 990 | 3 | ADR-028 — **Maat**: AI de Finanzas (conocimiento + chat + patrones), sin fine-tuning |
-| 991 | 1014 | 2 | ADR-029 — **Supervisor de Movimientos** (cuadre / reconciliación caja-inventario) |
-| 1015 | 1038 | 2 | ADR-030 — **Compras / Reabastecimiento** (punto de reorden · existencia crítica · sugerido de compra) |
-| 1039 | 1064 | 3 | ADR-031 — **Cadena de compra real** (RA.15): Requisición → Orden de Compra → Orden de Entrada (la OE mueve sto |
-| 1065 | 1098 | 4 | ADR-031 — Wincaja (POS Access 97): landing schema separado `wincaja.*` + crosswalk, NO merge |
-| 1099 | 1128 | 3 | ADR-033 — **Conciliación bancaria** (Fase CB): reemplazar el workbook Excel por interfaz + catálogo limpio |
-| 1129 | 1158 | 4 | ADR-034 — **Comercio conversacional por WhatsApp** (Fase F): el bot arma, el humano confirma, el pedido cae en |
-| 1159 | 1168 | 2 | ADR-035 — **Bot WhatsApp avanzado** (Fase FIQ): model-tiering + candados de canal público, el motor sigue poni |
-| 1169 | 1178 | 1 | ADR-036 — **Identidad del contacto por E.164 canónico** (Fase FIQ, raíz del 10x) |
-| 1179 | 1188 | 1 | ADR-037 — **Trust-score determinista + gate** (Fase FIQ): el motor decide, el LLM comunica y nunca acusa |
-| 1189 | 1198 | 1 | ADR-038 — **Apartado con TTL** (Fase FIQ): reserva temporal de stock, el motor reserva y un cron libera |
-| 1199 | 1210 | 1 | ADR-039 — **Geolocalización del pedido** (Fase FIQ): captura de pin en `delivery_address`, ETA/geocode diferid |
-| 1211 | 1222 | 2 | ADR-040 — **Conector ContPAQi** (Fase CP): ContPAQi = SoR contable externo, la plataforma = engagement |
-| 1223 | 1236 | 2 | ADR-041 — **Validación y Cuadre de Pólizas** (Fase PV): partida doble completa desde el SoR + detectores deter |
-| 1237 | 1250 | 3 | ADR-042 — **Captura bancaria por WhatsApp** (Fase CBW): la foto es comprobante en staging, nunca asiento direc |
-| 1251 | 1278 | 3 | ADR-043 — **Endurecimiento de infra + worker-tier** (Fase INFRA): activar/separar, no re-arquitecturar |
-| 1279 | 1287 | 1 | Cómo agregar un ADR nuevo |
-| 1288 | 1312 | 4 | ADR-046 — **Motor de Rentabilidad** (Fase MR): tres márgenes con dueño, no un margen con opinión |
-| 1313 | 1393 | 13 | ADR-045 — **Transportes de comunicación** (cliente↔servidor y in-process): REST + Socket.IO como columna, el r |
-| 1394 | 1423 | 3 | ADR-049 — **Anexo de venta** (Fase AX): el documento al cliente se DERIVA del ODS, no se copia |
-| 1424 | 1486 | 10 | ADR-044 — **Estación de recepción**: la app es dueña de lote/caducidad/evidencia, Kepler SoR de la cantidad; c |
-| 1487 | 1520 | 4 | ADR-050 — **Permiso ≠ alcance** (Fase ID): el rol dice qué acción, el scope dice sobre qué filas |
-| 1521 | 1563 | 5 | ADR-052 — **Contratos de tipos del boundary REST**: fuente única en `libs/contracts`, importada por los dos la |
-| 1564 | 1616 | 6 | ADR-051 — **Rentabilidad** (Fase MR): el margen se mide con el costo del hecho de venta, no con el de catálogo |
-| 1617 | 1651 | 4 | ADR-053 |
-| 1652 | 1688 | 6 | ADR-054 |
-| 1689 | 1751 | 7 | ADR-055 |
-| 1752 | 1813 | 8 | ADR-056 |
-| 1814 | 1868 | 8 | ADR-057 |
-| 1869 | 1905 | 6 | ADR-059 |
-| 1906 | 1937 | 6 | ADR-053 — **Reclamo de recepción** (WMS-REC.8): el faltante tiene responsable, no ajusta stock, y le pega al f |
-| 1938 | 1955 | 3 | ADR-060 |
-| 1956 | 1979 | 4 | ADR-061 |
-| 1980 | 2005 | 4 | ADR-062 |
-| 2006 | 2058 | 6 | ADR-063 |
-| 2059 | 2089 | 7 | ADR-064 |
-| 2090 | 2124 | 6 | ADR-065 |
-| 2125 | 2156 | 5 | ADR-066 |
-| 2157 | 2188 | 5 | ADR-067 |
-| 2189 | 2219 | 4 | ADR-068 |
-| 2220 | 2248 | 4 | ADR-069 |
-| 2249 | 2279 | 6 | ADR-070 |
-| 2280 | 2305 | 3 | ADR-071 |
-| 2306 | 2328 | 3 | ADR-072 |
-| 2329 | 2354 | 4 | ADR-073 |
-| 2355 | 2380 | 5 | ADR-074 |
-| 2381 | 2416 | 4 | ADR-075 |
-| 2417 | 2457 | 6 | ADR-076 |
-| 2458 | 2502 | 7 | ADR-077 |
-| 2503 | 2532 | 5 | ADR-078 |
-| 2533 | 2662 | 9 | ADR-080 — El sustrato: Compose hoy, K3s cuando haya un segundo nodo. Podman no. |
-| 2663 | 2684 | 5 | ADR-081 — Mesa de Servicio: el ticket ES la tarea, la prioridad se sugiere y se confirma, y el SLA primero mid |
-| 2685 | 2706 | 4 | ADR-082 — Un comprobante de pago a proveedor se valida SOLO cuando coinciden banco, fecha, monto y proveedor,  |
-| 2707 | 2724 | 3 | ADR-083 — La venta en firme del vendedor se cobra con el MISMO motor de precios que las cotizaciones |
-| 2725 | 2745 | 4 | ADR-084 — Mega Talento entra a la Suite como el espacio Recursos Humanos: una persona, un lector de relojes, u |
-| 2746 | 2777 | 8 | ADR-085 — La factura de compra pasa sola si cuadra; lo que se queda en manos del auxiliar enseña al motor, nun |
-| 2778 | 2798 | 2 | ADR-086 — El trabajo de piso del pedido se hace en la Suite; Kepler recibe UNA captura del resultado |
-| 2799 | 2818 | 2 | ADR-087 — Bodega y piso de venta son zonas de UN almacén; la ubicación se separa en tres capas y la cantidad p |
-| 2819 | 2838 | 3 | ADR-089 — El pedido de preventa cruza dos sistemas: la Suite lo surte y lo entrega, Kepler lo cobra, y la liga |
-| 2839 | 2859 | 3 | ADR-090 — Ubicaciones: código de 5 caracteres, módulo propio con permisos propios, cantidad sólo en reservas y |
-| 2860 | 2877 | 2 | ADR-091 — Comisiones y viáticos de logística se liberan por viaje cerrado con documentos de Kepler y se pagan  |
-| 2878 | 2901 | 5 | ADR-092 — La Suite escribe la requisición en Kepler clonando un documento del propio ERP, en la unidad que ya  |
-| 2902 | 2928 | 6 | ADR-093 — El movimiento de caja lo registra la máquina, y el humano pasa a revisar EXCEPCIONES; el par contabl |
-| 2929 | 2967 | 6 | ADR-094 — La obligación de pago se DERIVA de la deuda viva de Kepler, y la autorización es liberar el día, no  |
-| 2968 | 3005 | 5 | ADR-095 — Qué ES cada documento de venta de Kepler es un dato NUESTRO, con el universo tomado del ERP |
-| 3006 | 3076 | 4 | ADR-096 — Dos pantallas que hablan del mismo registro se unifican por el REGISTRO, no por la lista; y el mecan |
-| 3077 | 3126 | 3 | ADR-097 — Un papel del proveedor es duplicado por EMISOR + FOLIO; bloquear exige prueba fuerte, lo no probado  |
-| 3129 | 3157 | 2 | ADR-098 — Las aplicaciones de Kepler se leen VIGENTES desde una sola vista, y una compuerta impide leer `kdm5` |
-| 3158 | 3196 | 20 | ADRs vigentes (resumen) |
-| 3197 | 3244 | 3 | ADR-099 — Enlazar un papel a una entrada es ESCRIBIR: se busca con el alcance de captura, y el folio del prove |
-| 3245 | 3329 | 5 | ADR-100 — El pedido de traspaso de una sucursal lo decide Compras; la sucursal ve su mesa y marca excepciones  |
-| 3330 | 3379 | 3 | ADR-101 — Un retiro de CAOS que se lleva una persona es una CUSTODIA a su cargo, no efectivo del cajón; cada g |
-| 3380 | 3411 | 2 | ADR-102 — El efectivo de la Caja General se lleva en PARTIDA DOBLE: cada peso sale de una cuenta y entra a otr |
-| 3412 | 3446 | 2 | ADR-103 — El libro de efectivo vive en un esquema propio, se escribe por UNA función de la base, en centavos e |
-| 3447 | 3508 | 4 | ADR-104 — Los movimientos de tesorería se MANTIENEN por cambio en la base, no se recalculan con `REFRESH` |
-| 3511 | 3555 | 23 | ADRs vigentes (resumen) |
-| 3556 | 3609 | 4 | ADR-105 — Un pedido del vendedor puede surtirse en varias sucursales de su zona: «pedido agrupado» |
-| 3610 | 3638 | 2 | ADR-106 — La preventa llega al surtidor pedido por pedido; se apaga el surtido de ruta junto |
-| 3639 | 3673 | 3 | ADR-107 — La existencia que ve el vendedor sale de la vista canónica y declara sus cuatro casos; lo que no hay |
-| 3674 | 3784 | 6 | ADR-108 — Cuando Kepler y el CFDI se contradicen sobre la identidad de un acreedor, gana el CFDI |
-| 3785 | 3861 | 4 | ADR-109 — Una premisa escrita en un filtro también se mide: la caja SÍ es origen de un pago |
-| 3862 | 3897 | 3 | ADR-110 — La caja revisa la preventa surtida antes de cobrar, y el pedido queda con lo que se cobra |
-| 3898 | 4009 | 7 | ADR-111 — ContPAQi entero como crudo canónico (`contpaqi_ods`), sincronizado por huella y no por marca de agua |
-| 4010 | 4086 | 4 | ADR-112 — La Caja General opera como una ventanilla bancaria: los billetes en la bóveda, ninguna salida sin or |
-| 4087 | 4135 | 3 | ADR-113 — La Suite arma el «Pedido Telemarketing» (`U-D-40` TELEMARK) en Kepler desde la cotización aceptada |
-| 4136 | 4187 | 3 | ADR-114 — La pregunta de negocio vive en el sistema: con dueño, versionada, y lo dicho por chat es propuesta |
-| 4188 | 4263 | 5 | ADR-115 — El vendedor captura lo que el cliente pide aunque no haya; el aviso y el sustituto llegan al agendar |
-| 4264 | 4325 | 4 | ADR-116 — Toda entrada lleva caducidad: el servidor la exige al cerrar el vale, el catálogo dice qué no caduca |
-| 4326 | 4442 | 7 | ADR-117 — La Suite escribe en Kepler el estatus del pedido (Surtido, Checado, Embarque) actualizándolo en su l |
-| 4443 | 4502 | 4 | ADR-118 — El manual por puesto vive como dato sobre UN motor de checklist en `platform`, y la tarea del día se |
-| 4503 | 4589 | 7 | ADR-119 — La Suite escribe la solicitud de gasto (X-A-15) en Kepler al firmarla, ya autorizada, con el folio d |
-| 4590 | 4610 | 2 | ADR-120 |
-| 4611 | 4673 | 4 | ADR-121 — La Suite cancela en Kepler la solicitud de gasto que ella escribió, igual que la cancela Kepler, y s |
-| 4674 | 4744 | 5 | ADR-122 — La versión que ve una persona es «producto · fecha», el commit queda para las máquinas, y el estado  |
-| 4745 | 4785 | 2 | ADR-123 — JIT apagado para la app (`app_runtime`), no consulta por consulta |
-| 4786 | 4832 | 3 | ADR-124 — Mesa de Servicio: quién levanta, el dictamen y la orden de servicio se configuran POR COLA; la orden |
-| 4833 | 4886 | 4 | ADR-125 — Caducidades: FEFO se alimenta en la unidad BASE del producto con el factor de su presentación en la  |
-| 4887 | 4920 | 2 | ADR-126 — El catálogo de conceptos de Kepler se administra desde la Suite sin copiarlo (propuesto, 2026-11-22) |
-| 4921 | 5016 | 7 | ADR-127 — El pedido de sucursal lo decide la sucursal y la Suite lo ESCRIBE en Kepler como `U-D-40`; el pedido |
-| 5017 | 5061 | 3 | ADR-128 — El acuerdo con el proveedor es la novena fuente del contrato único de tareas (`[OR.4]`), no una tabl |
-| 5062 | 5102 | 3 | ADR-130 — «Descuento al pago» es una decisión de costo del renglón, no una tabla: lo declarado es su factor, y |
+| 142 | 149 | 1 | Decisiones de Arquitectura (ADR Log) |
+| 150 | 168 | 1 | ADR-000 — Plantilla |
+| 169 | 193 | 1 | ADR-001 — Tracking via markdown en repo (no Linear/Jira) |
+| 194 | 215 | 1 | ADR-002 — Orden de fases (limitaciones primero) |
+| 216 | 225 | 1 | ADR-003 — Decisión: single-tenant vs multi-tenant (SUPERSEDED) |
+| 226 | 288 | 4 | ADR-010 — Multi-tenancy ACEPTADO con DB nueva limpia |
+| 289 | 298 | 1 | ADR-004 — Integración con ERP Kepler (SUPERSEDED) |
+| 299 | 338 | 3 | ADR-009 — Integración con ERP Kepler (Postgres) |
+| 339 | 369 | 2 | ADR-005 — Stack mobile (Ionic actual vs React Native nuevo) |
+| 370 | 391 | 2 | ADR-006 — WhatsApp BSP |
+| 392 | 408 | 1 | ADR-007 — Selección de LLM para bot conversacional |
+| 409 | 425 | 1 | ADR-008 — Partner financiero para YomWallet |
+| 426 | 454 | 2 | ADR-011 — Provider de embeddings: Voyage AI `voyage-3` |
+| 455 | 481 | 2 | ADR-012 — pgvector en DB legacy, portar con la tabla cuando se migre a multi-tenant |
+| 482 | 524 | 4 | ADR-013 — Estado intermedio `pending_approval` en state machine de orders (flujo B2B) |
+| 525 | 566 | 3 | ADR-014 — App del Portal B2B: Capacitor (Android primero), no Ionic; extraer a `apps/b2b-portal` |
+| 567 | 616 | 5 | ADR-016 — Motor de Inteligencia Comercial: el motor decide, el agente comunica, el LLM fuera del camino del di |
+| 617 | 653 | 4 | ADR-017 — Autodetección de llegada del vendedor: geo en customers + detección por lista + doble anti-traslape |
+| 654 | 710 | 6 | ADR-018 — **Thot**: motor de inteligencia comercial multi-señal (evoluciona ADR-016) |
+| 711 | 749 | 4 | ADR-020 — **Horus**: Supervisor AI de ejecución en campo (Trade) |
+| 750 | 784 | 4 | ADR-021 — **Aprendizaje de Horus**: motor que aprende, no LLM que decide (track Horus.L) |
+| 785 | 826 | 6 | ADR-022 — Caducidad / lote / FEFO: sub-ledger de lotes **aditivo**, FEFO en el consumo, rollout por fases |
+| 827 | 859 | 4 | ADR-023 — **Autonomía acotada de Thot** (L3): el motor auto-ejecuta dentro de límites, el LLM sigue fuera del  |
+| 860 | 897 | 4 | ADR-024 — Conteo zonificado: pasillos 2D + equipos (1 supervisor/pasillo, contadores proporcionales) |
+| 898 | 920 | 2 | ADR-025 — INEGI DENUE como fuente primaria de prospección de PdV |
+| 921 | 944 | 2 | ADR-026 — **Thot Chat**: analítica conversacional por tool-use, no RAG sobre la DB |
+| 945 | 968 | 3 | ADR-027 — **Última milla** (entrega a domicilio local): orquestación, no módulo nuevo |
+| 969 | 991 | 3 | ADR-028 — **Maat**: AI de Finanzas (conocimiento + chat + patrones), sin fine-tuning |
+| 992 | 1015 | 2 | ADR-029 — **Supervisor de Movimientos** (cuadre / reconciliación caja-inventario) |
+| 1016 | 1039 | 2 | ADR-030 — **Compras / Reabastecimiento** (punto de reorden · existencia crítica · sugerido de compra) |
+| 1040 | 1065 | 3 | ADR-031 — **Cadena de compra real** (RA.15): Requisición → Orden de Compra → Orden de Entrada (la OE mueve sto |
+| 1066 | 1099 | 4 | ADR-031 — Wincaja (POS Access 97): landing schema separado `wincaja.*` + crosswalk, NO merge |
+| 1100 | 1129 | 3 | ADR-033 — **Conciliación bancaria** (Fase CB): reemplazar el workbook Excel por interfaz + catálogo limpio |
+| 1130 | 1159 | 4 | ADR-034 — **Comercio conversacional por WhatsApp** (Fase F): el bot arma, el humano confirma, el pedido cae en |
+| 1160 | 1169 | 2 | ADR-035 — **Bot WhatsApp avanzado** (Fase FIQ): model-tiering + candados de canal público, el motor sigue poni |
+| 1170 | 1179 | 1 | ADR-036 — **Identidad del contacto por E.164 canónico** (Fase FIQ, raíz del 10x) |
+| 1180 | 1189 | 1 | ADR-037 — **Trust-score determinista + gate** (Fase FIQ): el motor decide, el LLM comunica y nunca acusa |
+| 1190 | 1199 | 1 | ADR-038 — **Apartado con TTL** (Fase FIQ): reserva temporal de stock, el motor reserva y un cron libera |
+| 1200 | 1211 | 1 | ADR-039 — **Geolocalización del pedido** (Fase FIQ): captura de pin en `delivery_address`, ETA/geocode diferid |
+| 1212 | 1223 | 2 | ADR-040 — **Conector ContPAQi** (Fase CP): ContPAQi = SoR contable externo, la plataforma = engagement |
+| 1224 | 1237 | 2 | ADR-041 — **Validación y Cuadre de Pólizas** (Fase PV): partida doble completa desde el SoR + detectores deter |
+| 1238 | 1251 | 3 | ADR-042 — **Captura bancaria por WhatsApp** (Fase CBW): la foto es comprobante en staging, nunca asiento direc |
+| 1252 | 1279 | 3 | ADR-043 — **Endurecimiento de infra + worker-tier** (Fase INFRA): activar/separar, no re-arquitecturar |
+| 1280 | 1288 | 1 | Cómo agregar un ADR nuevo |
+| 1289 | 1313 | 4 | ADR-046 — **Motor de Rentabilidad** (Fase MR): tres márgenes con dueño, no un margen con opinión |
+| 1314 | 1394 | 13 | ADR-045 — **Transportes de comunicación** (cliente↔servidor y in-process): REST + Socket.IO como columna, el r |
+| 1395 | 1424 | 3 | ADR-049 — **Anexo de venta** (Fase AX): el documento al cliente se DERIVA del ODS, no se copia |
+| 1425 | 1487 | 10 | ADR-044 — **Estación de recepción**: la app es dueña de lote/caducidad/evidencia, Kepler SoR de la cantidad; c |
+| 1488 | 1521 | 4 | ADR-050 — **Permiso ≠ alcance** (Fase ID): el rol dice qué acción, el scope dice sobre qué filas |
+| 1522 | 1564 | 5 | ADR-052 — **Contratos de tipos del boundary REST**: fuente única en `libs/contracts`, importada por los dos la |
+| 1565 | 1617 | 6 | ADR-051 — **Rentabilidad** (Fase MR): el margen se mide con el costo del hecho de venta, no con el de catálogo |
+| 1618 | 1652 | 4 | ADR-053 |
+| 1653 | 1689 | 6 | ADR-054 |
+| 1690 | 1752 | 7 | ADR-055 |
+| 1753 | 1814 | 8 | ADR-056 |
+| 1815 | 1869 | 8 | ADR-057 |
+| 1870 | 1906 | 6 | ADR-059 |
+| 1907 | 1938 | 6 | ADR-053 — **Reclamo de recepción** (WMS-REC.8): el faltante tiene responsable, no ajusta stock, y le pega al f |
+| 1939 | 1956 | 3 | ADR-060 |
+| 1957 | 1980 | 4 | ADR-061 |
+| 1981 | 2006 | 4 | ADR-062 |
+| 2007 | 2059 | 6 | ADR-063 |
+| 2060 | 2090 | 7 | ADR-064 |
+| 2091 | 2125 | 6 | ADR-065 |
+| 2126 | 2157 | 5 | ADR-066 |
+| 2158 | 2189 | 5 | ADR-067 |
+| 2190 | 2220 | 4 | ADR-068 |
+| 2221 | 2249 | 4 | ADR-069 |
+| 2250 | 2280 | 6 | ADR-070 |
+| 2281 | 2306 | 3 | ADR-071 |
+| 2307 | 2329 | 3 | ADR-072 |
+| 2330 | 2355 | 4 | ADR-073 |
+| 2356 | 2381 | 5 | ADR-074 |
+| 2382 | 2417 | 4 | ADR-075 |
+| 2418 | 2458 | 6 | ADR-076 |
+| 2459 | 2503 | 7 | ADR-077 |
+| 2504 | 2533 | 5 | ADR-078 |
+| 2534 | 2663 | 9 | ADR-080 — El sustrato: Compose hoy, K3s cuando haya un segundo nodo. Podman no. |
+| 2664 | 2685 | 5 | ADR-081 — Mesa de Servicio: el ticket ES la tarea, la prioridad se sugiere y se confirma, y el SLA primero mid |
+| 2686 | 2707 | 4 | ADR-082 — Un comprobante de pago a proveedor se valida SOLO cuando coinciden banco, fecha, monto y proveedor,  |
+| 2708 | 2725 | 3 | ADR-083 — La venta en firme del vendedor se cobra con el MISMO motor de precios que las cotizaciones |
+| 2726 | 2746 | 4 | ADR-084 — Mega Talento entra a la Suite como el espacio Recursos Humanos: una persona, un lector de relojes, u |
+| 2747 | 2778 | 8 | ADR-085 — La factura de compra pasa sola si cuadra; lo que se queda en manos del auxiliar enseña al motor, nun |
+| 2779 | 2799 | 2 | ADR-086 — El trabajo de piso del pedido se hace en la Suite; Kepler recibe UNA captura del resultado |
+| 2800 | 2819 | 2 | ADR-087 — Bodega y piso de venta son zonas de UN almacén; la ubicación se separa en tres capas y la cantidad p |
+| 2820 | 2839 | 3 | ADR-089 — El pedido de preventa cruza dos sistemas: la Suite lo surte y lo entrega, Kepler lo cobra, y la liga |
+| 2840 | 2860 | 3 | ADR-090 — Ubicaciones: código de 5 caracteres, módulo propio con permisos propios, cantidad sólo en reservas y |
+| 2861 | 2878 | 2 | ADR-091 — Comisiones y viáticos de logística se liberan por viaje cerrado con documentos de Kepler y se pagan  |
+| 2879 | 2902 | 5 | ADR-092 — La Suite escribe la requisición en Kepler clonando un documento del propio ERP, en la unidad que ya  |
+| 2903 | 2929 | 6 | ADR-093 — El movimiento de caja lo registra la máquina, y el humano pasa a revisar EXCEPCIONES; el par contabl |
+| 2930 | 2968 | 6 | ADR-094 — La obligación de pago se DERIVA de la deuda viva de Kepler, y la autorización es liberar el día, no  |
+| 2969 | 3006 | 5 | ADR-095 — Qué ES cada documento de venta de Kepler es un dato NUESTRO, con el universo tomado del ERP |
+| 3007 | 3077 | 4 | ADR-096 — Dos pantallas que hablan del mismo registro se unifican por el REGISTRO, no por la lista; y el mecan |
+| 3078 | 3127 | 3 | ADR-097 — Un papel del proveedor es duplicado por EMISOR + FOLIO; bloquear exige prueba fuerte, lo no probado  |
+| 3130 | 3158 | 2 | ADR-098 — Las aplicaciones de Kepler se leen VIGENTES desde una sola vista, y una compuerta impide leer `kdm5` |
+| 3159 | 3197 | 20 | ADRs vigentes (resumen) |
+| 3198 | 3245 | 3 | ADR-099 — Enlazar un papel a una entrada es ESCRIBIR: se busca con el alcance de captura, y el folio del prove |
+| 3246 | 3330 | 5 | ADR-100 — El pedido de traspaso de una sucursal lo decide Compras; la sucursal ve su mesa y marca excepciones  |
+| 3331 | 3380 | 3 | ADR-101 — Un retiro de CAOS que se lleva una persona es una CUSTODIA a su cargo, no efectivo del cajón; cada g |
+| 3381 | 3412 | 2 | ADR-102 — El efectivo de la Caja General se lleva en PARTIDA DOBLE: cada peso sale de una cuenta y entra a otr |
+| 3413 | 3447 | 2 | ADR-103 — El libro de efectivo vive en un esquema propio, se escribe por UNA función de la base, en centavos e |
+| 3448 | 3509 | 4 | ADR-104 — Los movimientos de tesorería se MANTIENEN por cambio en la base, no se recalculan con `REFRESH` |
+| 3512 | 3556 | 23 | ADRs vigentes (resumen) |
+| 3557 | 3610 | 4 | ADR-105 — Un pedido del vendedor puede surtirse en varias sucursales de su zona: «pedido agrupado» |
+| 3611 | 3639 | 2 | ADR-106 — La preventa llega al surtidor pedido por pedido; se apaga el surtido de ruta junto |
+| 3640 | 3674 | 3 | ADR-107 — La existencia que ve el vendedor sale de la vista canónica y declara sus cuatro casos; lo que no hay |
+| 3675 | 3785 | 6 | ADR-108 — Cuando Kepler y el CFDI se contradicen sobre la identidad de un acreedor, gana el CFDI |
+| 3786 | 3862 | 4 | ADR-109 — Una premisa escrita en un filtro también se mide: la caja SÍ es origen de un pago |
+| 3863 | 3898 | 3 | ADR-110 — La caja revisa la preventa surtida antes de cobrar, y el pedido queda con lo que se cobra |
+| 3899 | 4010 | 7 | ADR-111 — ContPAQi entero como crudo canónico (`contpaqi_ods`), sincronizado por huella y no por marca de agua |
+| 4011 | 4087 | 4 | ADR-112 — La Caja General opera como una ventanilla bancaria: los billetes en la bóveda, ninguna salida sin or |
+| 4088 | 4136 | 3 | ADR-113 — La Suite arma el «Pedido Telemarketing» (`U-D-40` TELEMARK) en Kepler desde la cotización aceptada |
+| 4137 | 4188 | 3 | ADR-114 — La pregunta de negocio vive en el sistema: con dueño, versionada, y lo dicho por chat es propuesta |
+| 4189 | 4264 | 5 | ADR-115 — El vendedor captura lo que el cliente pide aunque no haya; el aviso y el sustituto llegan al agendar |
+| 4265 | 4326 | 4 | ADR-116 — Toda entrada lleva caducidad: el servidor la exige al cerrar el vale, el catálogo dice qué no caduca |
+| 4327 | 4443 | 7 | ADR-117 — La Suite escribe en Kepler el estatus del pedido (Surtido, Checado, Embarque) actualizándolo en su l |
+| 4444 | 4503 | 4 | ADR-118 — El manual por puesto vive como dato sobre UN motor de checklist en `platform`, y la tarea del día se |
+| 4504 | 4590 | 7 | ADR-119 — La Suite escribe la solicitud de gasto (X-A-15) en Kepler al firmarla, ya autorizada, con el folio d |
+| 4591 | 4611 | 2 | ADR-120 |
+| 4612 | 4674 | 4 | ADR-121 — La Suite cancela en Kepler la solicitud de gasto que ella escribió, igual que la cancela Kepler, y s |
+| 4675 | 4745 | 5 | ADR-122 — La versión que ve una persona es «producto · fecha», el commit queda para las máquinas, y el estado  |
+| 4746 | 4786 | 2 | ADR-123 — JIT apagado para la app (`app_runtime`), no consulta por consulta |
+| 4787 | 4833 | 3 | ADR-124 — Mesa de Servicio: quién levanta, el dictamen y la orden de servicio se configuran POR COLA; la orden |
+| 4834 | 4887 | 4 | ADR-125 — Caducidades: FEFO se alimenta en la unidad BASE del producto con el factor de su presentación en la  |
+| 4888 | 4921 | 2 | ADR-126 — El catálogo de conceptos de Kepler se administra desde la Suite sin copiarlo (propuesto, 2026-11-22) |
+| 4922 | 5017 | 7 | ADR-127 — El pedido de sucursal lo decide la sucursal y la Suite lo ESCRIBE en Kepler como `U-D-40`; el pedido |
+| 5018 | 5062 | 3 | ADR-128 — El acuerdo con el proveedor es la novena fuente del contrato único de tareas (`[OR.4]`), no una tabl |
+| 5063 | 5139 | 7 | ADR-129 — La Suite convierte en Kepler el ticket de contado que ninguna factura cubrió: una factura no fiscal  |
+| 5140 | 5180 | 3 | ADR-130 — «Descuento al pago» es una decisión de costo del renglón, no una tabla: lo declarado es su factor, y |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -5058,6 +5059,83 @@ justo lo que `[OR.4]` prohíbe; (c) un acuerdo del proveedor sin responsable int
 
 - 2026-11-26: Citas tiene **0 reuniones** en prod (salió ese día; sus llaves llegaron a 18 personas en 8 roles). Acuerdos
   se construye antes de que haya uso real de Citas: la primera medición de uso es la de Citas.
+
+## ADR-129 — La Suite convierte en Kepler el ticket de contado que ninguna factura cubrió: una factura no fiscal (`UD1201`) por ticket, clonada del ticket, con su fecha y su póliza
+
+**Fecha:** 2026-12-01 · **Estado:** ⏳ propuesto (D1, D2, D3 y D5 elegidas por Francisco el 2026-12-01; falta que Edgar lo
+ratifique) · **Fase:** CSU (anexo TF, `[CSU.35]`–`[CSU.42]`, plan en
+[`FASE_CSU_ANEXO_TICKETS_SIN_FACTURA`](FASES/FASE_CSU_ANEXO_TICKETS_SIN_FACTURA_2026-12-01.md)) · **Extiende:** ADR-092 y
+ADR-120 (un documento más, y el primero que la Suite escribe en el universo de clientes con póliza propia) ·
+**Hereda:** ADR-056 · ADR-040 · ADR-059 · **Mide:** prod, sid `7688376744939610156`, sólo lectura
+
+### Contexto
+
+Un ticket de mostrador (`U-D-10`) no lleva póliza: la venta entra a la contabilidad de Kepler cuando se factura,
+normalmente en la global del día (`U-D-6`). Cuando la global de un día no sale, o se cancela y no se reemite, sus
+tickets quedan sin factura. Medido el 2026-12-01: **2,332 tickets convertibles por $513,458.21**, 2,317 de ellos en
+tres días de la 03 cuyas globales se cancelaron (13-mar, 25 y 26-abr). Hoy se convierten a mano en Kepler (Alta de
+factura directa → «Docto previo»), uno por uno, a 1–5 por minuto: 8–39 horas de captura.
+
+ADR-092 y ADR-120 dijeron que cada documento que la Suite escriba en Kepler es una decisión explícita. Ésta es la de la
+factura no fiscal de contado. Lo nuevo frente a los anteriores: este documento **modifica otro documento** (cierra el
+ticket) y lleva **póliza con acumulados** en el mes del ticket.
+
+### Decisión (usuario: D1, D2, D3 y D5 de Francisco; medición y propuesta de Claude)
+
+1. **Factura no fiscal, nunca global** (D1). El ingreso se concilia contra Caja General; la Suite no timbra.
+2. **La fecha es la del ticket** (D2). Medido: Kepler acepta la fecha de marzo (`UD1201-0000437`), escribe la póliza
+   en la tabla de ese mes (`kdc22603`, número 272) y suma a los acumulados de ese mes. Consecuencia que se declara:
+   la Suite escribe pólizas en meses pasados, y Contabilidad recibe la lista por mes (`[CSU.41]`).
+3. **Una factura por ticket, clonada del ticket** (ADR-092 regla 1). La huella se midió con fotos antes/después de 3
+   conversiones y 1 baja hechas en Kepler: 171 columnas de la cabecera iguales al ticket y 30 que cambian siempre igual;
+   58 columnas del renglón iguales en 4,196 de 4,196. Por ticket y no por día porque la baja es por documento: 41 de las
+   46 bajas de la red fueron para darle CFDI a un cliente.
+4. **El testigo es la factura viva que apunta al renglón, no lo que el ticket dice de sí mismo.** Es el mismo criterio
+   con que «Documentos previos» de Kepler ofrece un ticket (17 de 17 visibles sin factura, 6 de 6 ocultos con factura,
+   probado con capturas de Francisco). Ni el saldo, ni el estado, ni `kdm2.c24` sirven: 1,560 tickets `N` con saldo
+   completo ($503,782.14) ya están en una global viva, y de ellos 1,373 tienen `c24` pendiente — clasificar por `c24`
+   los habría facturado dos veces. Se convierte sólo el ticket que ninguna factura viva apunta, que cuadra y que tiene
+   más de 3 días (la global se captura a lo más 2 días después, en 1,816 de 1,816 de 2026).
+5. **Se escribe lo mismo que Kepler, en una transacción por ticket:** el folio de `sqliov` (`reservarFolioKepler`), la
+   cabecera y los renglones nuevos, el cierre del ticket (`c42` → 0, `c43` → `F`, `kdm2.c24` → 0), la póliza `D` del mes
+   (`115` / `401-001` / `205-001` / `205-002`, número MAX+1 del mes y tipo) y los acumulados de `kdc126` con su mayor.
+   Con los primitivos de `libs/finance/src/lib/shared/kepler-contable.ts`, sin un escritor de pólizas propio (ADR-056).
+6. **Sin carrera con una persona en Kepler:** el `UPDATE` del ticket repite en el `WHERE` el estado, el saldo y `c24`
+   leídos; si no afecta lo esperado, la transacción se deshace. El folio choca en la llave si dos capturan a la vez.
+7. **Kepler la tiene que poder dar de baja.** La baja de Kepler borra los renglones y la póliza, resta de `kdc126` y
+   regresa el ticket a `A`. Antes de abrir el lote, un canario (`[CSU.40]`) escribe una factura, Kepler la da de baja y
+   la foto de después debe ser la de antes. *«Un documento que no se puede cancelar es peor que uno que no se puede
+   crear»* (ADR-092).
+8. **Los importes los copia del ticket** (D5, Francisco, 2026-12-01: *«d5 copia los importes»*). El recálculo de Kepler
+   no está descifrado (la mejor regla probada acierta IVA e IEPS a la vez en el 58 % de 8,742 facturas). Se declara: la
+   factura de la Suite puede diferir por centavos de la que habría hecho Kepler, y es igual a lo que se cobró.
+9. **Candados, todos abiertos para escribir** (como ADR-120 regla 6): `KEPLER_PUSH_URL_NN`, el renglón
+   `factura_no_fiscal` de `commercial.kepler_push_switch` con tope diario, una clave de permiso propia repartida, y los
+   `GRANT` por servidor. Antes de escribir, el escritor lee `kdmm` y no escribe si el catálogo de la `U-D-12` difiere
+   de lo medido (como `kdue`, que dejó de escribirse en octubre). El lote va en una cola, no en una petición HTTP
+   (ADR-092 regla 6). Construido en `[CSU.41]`: la clave es `FINANCE_CORTES_CONVERTIR` (sin repartir: D7); la cola es la
+   bitácora `finance.ticket_invoice_kepler_writes` (confirmar encola, la pasada del worker reclama y escribe, sin reloj);
+   el interruptor nace sólo para la 03, apagado y con tope 1 al día (el primer día encendido es el canario).
+
+### Rechazado
+
+- **Una factura por día** con «Partidas previas»: obliga a cancelar el día para darle CFDI a un cliente.
+- **Facturar por el saldo del ticket o por `c24`**: facturaría dos veces lo que ya está en una global
+  ($503,782.14 en 1,560 tickets).
+- **Recalcular los impuestos con una regla del 58 %**: es inventar un importe que se ve perfecto.
+- **Arreglar el saldo fantasma desde la Suite**: es otro documento, de Kepler, y no lo pidió nadie. Se reporta.
+
+### Abierto
+
+- **Lo que Kepler escribe fuera del ODS** (bitácoras u otras tablas no replicadas): NO MEDIDO hasta el canario.
+- ~~**`kdm2.c50`** sin descifrar~~ — **descifrado el 2026-12-02 (`[CSU.36]`)**: es el costo estándar de la ficha de la
+  sucursal (`kdii.c77`, unidad base) vigente al escribir — con el ticket del mismo día, el `c63` que el POS congeló en él
+  (29,186 de 29,291 en la red desde el 1-oct); las del 2-dic, 156 de 156. El escritor lo lee del Kepler vivo; un producto
+  sin costo estándar (vacío, cero o sin ficha) rechaza el ticket con su causa.
+- **La cuenta de ventas de la póliza** no sale del catálogo `kdmm` (`401-001` en las 9 sucursales): con vendedor de ruta
+  vecinal Kepler usa casi siempre `401-004`. No está descifrada; la Suite escribe `401-001` sólo donde lo medido es el
+  100 % (la 03: 80 de 80), y el interruptor por sucursal cierra las demás (`[CSU.38]`).
+- **El saldo fantasma** de 1,560 tickets ya facturados: si se corrige en Kepler, lo deciden Edgar y Contabilidad.
 
 ## ADR-130 — «Descuento al pago» es una decisión de costo del renglón, no una tabla: lo declarado es su factor, y explica los demás renglones y la factura del proveedor
 

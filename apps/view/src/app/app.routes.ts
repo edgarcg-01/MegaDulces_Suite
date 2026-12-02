@@ -591,6 +591,13 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
       },
       {
+        // [CSU.42] Anexo TF: los tickets de contado que ninguna factura cubrió y su conversión a UD1201. Ver = el permiso
+        // de Cortes; confirmar un día pide FINANCE_CORTES_CONVERTIR (lo revisa la API y la pantalla esconde el botón).
+        path: 'cortes-sucursales/tickets-sin-factura',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-tickets-sin-factura.component').then(m => m.FinanzasTicketsSinFacturaComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
+      },
+      {
         path: 'egresos/detalle',
         loadComponent: () => import('./modules/comercial/pages/comercial-egreso-detalle.component').then(m => m.ComercialEgresoDetalleComponent),
         canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER)]
