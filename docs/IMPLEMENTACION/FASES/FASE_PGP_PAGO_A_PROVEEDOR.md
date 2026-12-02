@@ -2978,3 +2978,9 @@ decisión de Edgar.
 ### Anexo CR — los cargos que el banco aplica solo, sustentados por contrato (2026-11-25)
 
 **[Anexo CR](FASE_PGP_ANEXO_CARGOS_DEL_BANCO.md)**: lo que el banco cobra por su cuenta y nadie programa (arrendamiento domiciliado, créditos, intereses, seguros, FONACOT y cuotas fijas de comisión). Son 32 cargos y ≈ $0.71 M en noviembre, ninguno en el Calendario. La Suite lleva el contrato; el sistema propone y Tesorería confirma. Cada mes el cargo entra programado como `cargo_automatico` y `[PGP.121]` lo cierra al llegar el banco. La nómina se provisiona cada viernes. Las cuotas fijas se escriben en Kepler con el armador de `[CB.62]`. Items `[PGP.209]`–`[PGP.219]`. Decisiones DCR1–DCR9 de Francisco; la DCR9 manda que el cargo se contemple **antes** de hacer el programa, para evitar moras (`[PGP.218]`). DCR10 (la tasa variable) también firmada. `[PGP.209]` (el detector) en código el 2026-11-25: 47 series vigentes, ≈ $512 mil al mes.
+
+---
+
+### Anexo EF — el pago en efectivo pasa por el Calendario (2026-12-01)
+
+**[Anexo EF](FASE_PGP_ANEXO_EFECTIVO_POR_EL_CALENDARIO.md)**: el Calendario nunca ha llevado un pago en efectivo, y en noviembre las sucursales pagaron ≈ 400 `X-D-26` desde su caja (≈ 250 compras de contado y ≈ 300 gastos). El dinero sale del cajón al recibir; el `X-D-26` lo captura Tesorería con una mediana de 6 días de atraso, junta compras, y la reposición va contra la venta del día del `X-D-26`, no la del día en que faltó el dinero. Decisiones DEF1–DEF9 de Francisco: la sucursal pasa por el Calendario con una **visita del día con tope**; el retiro del arqueo se liga a esa autorización (sin ella, firma al momento); foto de la nota firmada; `X-D-26` el mismo día, **apagado hasta el OK de Contabilidad**; reposición contra el día del retiro (toca LE). Piloto Morelia 07 + 08, compras primero. Items `[PGP.238]`–`[PGP.248]` **propuestos, ⬜: esperan la ratificación de Edgar**.
