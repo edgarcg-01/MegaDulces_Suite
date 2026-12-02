@@ -70,6 +70,30 @@
 .ac-form textarea { width: 100%; resize: vertical; }
 .ac-label { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--fg-1); }
 
+/* ── `[PQ.3.10.2]` Su MKTN001 ──────────────────────────────────────────────── */
+.ac-mktn-titulo { font-weight: var(--fw-medium); color: var(--fg-1); overflow-wrap: anywhere; }
+.ac-aviso-mktn {
+  padding: var(--sp-1) var(--sp-2); border: 1px solid var(--warn-border); border-radius: var(--r-md);
+  background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-size: var(--fs-xs);
+}
+.ac-buscar-mktn { width: 100%; }
+/* La lista para elegir: radios nativos (teclado y lector), el renglón entero es el objetivo. */
+.ac-mktn-lista { display: flex; flex-direction: column; gap: var(--sp-2); max-height: min(50vh, 26rem); overflow-y: auto; }
+.ac-mktn-op {
+  display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border-color); border-radius: var(--r-md); cursor: pointer;
+}
+.ac-mktn-op:hover { background: var(--hover-bg); }
+.ac-mktn-op-sel { border-color: var(--action); }
+.ac-mktn-op input { margin-top: 3px; accent-color: var(--action); flex: none; }
+.ac-mktn-op input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ac-mktn-op-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* La mecánica es texto libre: dos renglones bastan para reconocerla. */
+.ac-mktn-mecanica {
+  font-size: var(--fs-xs); color: var(--fg-1); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
 /* Angosto: los filtros ocupan el renglón entero. */
 @container (max-width: 34rem) {
   .ac-area, .ac-buscar { flex: 1 1 100%; max-width: none; }
@@ -79,5 +103,5 @@
 @media (pointer: coarse) {
   button[pButton], .ac-link, .ac-ir { min-height: var(--tap-min, 44px); }
   .ac-ir { display: inline-flex; align-items: center; }
-  .ac-area, .ac-buscar { min-height: var(--tap-min, 44px); }
+  .ac-area, .ac-buscar, .ac-buscar-mktn, .ac-mktn-op { min-height: var(--tap-min, 44px); }
 }

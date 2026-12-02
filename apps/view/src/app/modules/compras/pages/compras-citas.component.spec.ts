@@ -39,10 +39,10 @@ const agenda = (o: Partial<AgendaCitas> = {}): AgendaCitas => ({
   ...o,
 });
 
-function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; reunion?: string; query?: Record<string, string> } = {}) {
+function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; reunion?: string; query?: Record<string, string>; detalle?: Partial<ReunionVista> } = {}) {
   const api = {
     agenda: vi.fn(() => (o.error ? throwError(() => ({ status: 500 })) : of(o.agenda ?? agenda()))),
-    detalle: vi.fn((): ReturnType<CitasProveedoresService['detalle']> => of({ reunion: reunion(), anterior: null } as DetalleReunion)),
+    detalle: vi.fn((): ReturnType<CitasProveedoresService['detalle']> => of({ reunion: reunion(o.detalle), anterior: null } as DetalleReunion)),
     opciones: vi.fn(() => of({ personas: [{ user_id: 'U-YO', nombre: 'Compras Prueba', puesto: 'gerente_compras', area: 'compras' }] } as OpcionesCitas)),
     proveedores: vi.fn(() => of({ proveedores: [], tope: 20 })),
     agendar: vi.fn(() => of({ id: 'nueva', choques: [] })),
@@ -50,13 +50,13 @@ function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; r
   };
   // `[PQ.3.10]` Los acuerdos de la reunión que se abre (el detalle los pide a su propio servicio).
   const deReunion: AcuerdosDeReunion = {
-    hoy: HOY, meeting_id: 'r1', meeting_date: '2026-11-27', no_recibe: 'Los acuerdos salen de una reunión realizada: escribe primero su minuta.',
+    hoy: HOY, meeting_id: 'r1', meeting_date: '2026-11-27', no_recibe: 'Esta reunión todavía no pasa. Cuando se reúnan, escribe su minuta: con eso queda realizada y aquí mismo capturas sus acuerdos.',
     organizer: { user_id: 'U-YO', nombre: 'Compras Prueba' }, acuerdos: [],
     del_proveedor: { total: 1, tope: 50, acuerdos: [{
       id: 'a1', meeting_id: 'r0', supplier_code: 'PRV01', supplier_name: 'Dulcería de Prueba', meeting_date: '2026-11-20', area: 'supplier',
       description: 'Mandar la lista de precios 2027', supplier_contact: 'Ejecutivo', assigned_to: { user_id: 'U-YO', nombre: 'Compras Prueba' },
       due_date: '2026-11-25', status: 'pending', situacion: 'vencido', acciones: ['iniciar', 'cumplir', 'cancelar', 'editar'],
-      closed_by: null, closed_at: null, closing_note: null, assigned_by: 'Compras Prueba', assigned_at: '2026-11-20T18:00:00Z',
+      closed_by: null, closed_at: null, closing_note: null, assigned_by: 'Compras Prueba', assigned_at: '2026-11-20T18:00:00Z', mktn001: null,
     }] },
   };
   const acuerdos = { deReunion: vi.fn(() => of(deReunion)), capturar: vi.fn() };
@@ -169,7 +169,7 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
     expect(acuerdos.deReunion).toHaveBeenCalledWith('r1');
     const t = texto(el);
     expect(t).toContain('Acuerdos de esta reunión');
-    expect(t).toContain('Los acuerdos salen de una reunión realizada: escribe primero su minuta.');
+    expect(t).toContain('Esta reunión todavía no pasa. Cuando se reúnan, escribe su minuta');
     expect(t).toContain('Sigue abierto con este proveedor, de otras reuniones (1)');
     expect(t).toContain('Mandar la lista de precios 2027');
     // Agendada: no se ofrece capturar (la misma regla que frena la escritura).
@@ -197,6 +197,25 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
     TestBed.resetTestingModule();
     const sin = montar({ agendar: false, query: { agendar: 'PRV01', tipo: 'business_review' } });
     expect(sin.c.dlg()).toBe(false);
+  });
+
+  it('[PQ.3.10.2] el día en que se escribió la minuta es el de México: a las 20:50 del martes 1 no dice «miércoles 2»', () => {
+    const { f, el } = montar({ reunion: 'r1', detalle: { status: 'held', minutes: 'Se revisaron precios.', minutes_by: 'Compras Prueba', minutes_at: '2026-12-02T02:50:00Z' } });
+    f.detectChanges();
+    expect(texto(el)).toContain('La escribió Compras Prueba el martes 1 de diciembre.');
+  });
+
+  it('[PQ.3.10.1] guardar la minuta desde la LISTA abre el detalle de esa reunión: ahí se capturan sus acuerdos', () => {
+    const { c, api } = montar();
+    expect(c.abierta()).toBeNull();
+    const r3 = c.agenda()!.sin_minuta.reuniones[0];
+    c.abrirMinuta(r3);
+    c.fMinuta = 'Se revisó la lista de precios.';
+    c.guardarMinuta();
+    expect(api.minuta).toHaveBeenCalledWith('r3', 'Se revisó la lista de precios.');
+    expect(api.detalle).toHaveBeenCalledWith('r3');
+    expect(c.dlgMinuta()).toBe(false);
+    expect(c.aviso()).toBe('Minuta guardada: la reunión con Chocolates de Prueba quedó realizada. Ya puedes capturar sus acuerdos en su detalle.');
   });
 
   it('[PQ.3.11] ?tipo=work_plan&anio= (desde el plan de trabajo) pone el plan con su año; un año que Citas no ofrece se queda con el propuesto', () => {

@@ -1,8 +1,8 @@
 import type { Knex } from 'knex';
 import {
-  ESTADOS_ACUERDO_CERRADOS, LIMITES_ACUERDOS,
-  type AcuerdoGuardado, type AcuerdoVista, type AcuerdosDeReunion, type CapturarAcuerdoDto, type EstadoAcuerdo, type EstadoReunion,
-  type ListaAcuerdos, type PlanDeTrabajo, type PlanesDeTrabajo,
+  ESTADOS_ACUERDO_CERRADOS, LIMITES_ACUERDOS, TOPE_CANDIDATOS_MKTN,
+  type AcuerdoGuardado, type AcuerdoVista, type AcuerdosDeReunion, type CapturarAcuerdoDto, type EstadoAcuerdo, type EstadoMktn,
+  type EstadoReunion, type LigaMktn, type LigarMktnDto, type ListaAcuerdos, type MktnDelAcuerdo, type PlanDeTrabajo, type PlanesDeTrabajo,
 } from '@megadulces/contracts';
 import { isPlatformAdminRole, permisoEfectivoSql } from '@megadulces/platform-core';
 import { LLAVE_AGENDAR, relojMx, type Quien } from '../supplier-meetings/supplier-meetings.repo';
@@ -13,6 +13,10 @@ import {
   acciones, AcuerdosError, estadoTras, exigir, ordenar, porQueNoRecibe, situacion, validarAcuerdo, validarNota,
   type ReunionDelAcuerdo,
 } from './supplier-agreements.domain';
+import {
+  fueraPorque, ordenarCandidatos, porQueNoCambiaArea, porQueNoSeLiga, validarLiga, validarQuitar,
+  type FueraDeLaLista, type MktnParaLigar,
+} from './supplier-agreements.mktn.domain';
 
 /**
  * `[PQ.3.10]` Compras › Proveedores › Acuerdos — el acceso a la base (C2). Cada función recibe la transacción con el
@@ -25,6 +29,8 @@ import {
 
 const AGREEMENTS = 'commercial.supplier_agreements';
 const MEETINGS = 'commercial.supplier_meetings';
+/** `[PQ.3.10.2]` Los MKTN001 de Mercadotecnia (`[MKT.1]`, su módulo): aquí sólo se LEEN. */
+const PROMOS = 'commercial.promo_agreements';
 const TZ = 'America/Mexico_City';
 const ISO = (col: string) => `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,6 +41,18 @@ const ABIERTOS: readonly EstadoAcuerdo[] = ['pending', 'in_progress'];
  * quien es responsable, quien lo asignó y quien lo cerró. El `WHERE` y el `ORDER BY` los pone quien llama, siempre desde
  * código (nunca de la pantalla).
  */
+/**
+ * `[PQ.3.10.2]` Las columnas de un MKTN001 (`p`) como se ven desde Compras, sin montos. `mismo_proveedor` compara su clave
+ * del catálogo con la del proveedor de la reunión (`codigo`, una expresión SQL); `null` si el MKTN001 no guarda la clave.
+ */
+const COLUMNAS_MKTN = (codigo: string) => `
+  p.id::text AS mktn_id, p.folio AS mktn_folio, p.status AS mktn_status, p.proveedor AS mktn_proveedor,
+  CASE WHEN p.supplier_id IS NULL THEN NULL
+       ELSE p.supplier_id IN (SELECT y.id FROM catalog.suppliers y WHERE y.tenant_id = p.tenant_id AND y.code = ${codigo}) END AS mktn_mismo,
+  to_char(p.fecha_negociacion, 'YYYY-MM-DD') AS mktn_fecha_negociacion,
+  to_char(p.vigencia_desde, 'YYYY-MM-DD') AS mktn_vigencia_desde, to_char(p.vigencia_hasta, 'YYYY-MM-DD') AS mktn_vigencia_hasta,
+  p.vigencia_hasta_texto AS mktn_vigencia_hasta_texto, p.mecanica AS mktn_mecanica, (p.deleted_at IS NOT NULL) AS mktn_borrado`;
+
 const SELECT_ACUERDO = `
   SELECT a.id, a.meeting_id, m.supplier_code, s.name AS supplier_name,
          to_char(m.starts_at AT TIME ZONE '${TZ}', 'YYYY-MM-DD') AS meeting_date,
@@ -42,7 +60,8 @@ const SELECT_ACUERDO = `
          a.assigned_to::text AS assigned_to_id, rt.nombre AS assigned_to_nombre,
          to_char(a.due_date, 'YYYY-MM-DD') AS due_date, a.status,
          cb.nombre AS closed_by, ${ISO('a.closed_at')} AS closed_at, a.closing_note,
-         ab.nombre AS assigned_by, ${ISO('a.assigned_at')} AS assigned_at
+         ab.nombre AS assigned_by, ${ISO('a.assigned_at')} AS assigned_at,
+         ${COLUMNAS_MKTN('m.supplier_code')}, lb.nombre AS mktn_linked_by, ${ISO('a.promo_linked_at')} AS mktn_linked_at
     FROM ${AGREEMENTS} a
     JOIN ${MEETINGS} m ON m.tenant_id = a.tenant_id AND m.id = a.meeting_id
     LEFT JOIN LATERAL (
@@ -51,11 +70,41 @@ const SELECT_ACUERDO = `
        ORDER BY (x.deleted_at IS NULL) DESC, x.updated_at DESC LIMIT 1) s ON true
     LEFT JOIN identity.users rt ON rt.id = a.assigned_to
     LEFT JOIN identity.users ab ON ab.id = a.assigned_by
-    LEFT JOIN identity.users cb ON cb.id = a.closed_by`;
+    LEFT JOIN identity.users cb ON cb.id = a.closed_by
+    LEFT JOIN ${PROMOS} p ON p.tenant_id = a.tenant_id AND p.id = a.promo_agreement_id
+    LEFT JOIN identity.users lb ON lb.id = a.promo_linked_by`;
 
-type FilaAcuerdo = Omit<AcuerdoVista, 'situacion' | 'acciones' | 'assigned_to'> & {
+/** Las columnas `mktn_*` de una fila (con `p` del `LEFT JOIN`: todas nulas si no hay MKTN001). */
+interface FilaMktn {
+  mktn_id: string | null;
+  mktn_folio: string | null;
+  mktn_status: EstadoMktn | null;
+  mktn_proveedor: string | null;
+  mktn_mismo: boolean | null;
+  mktn_fecha_negociacion: string | null;
+  mktn_vigencia_desde: string | null;
+  mktn_vigencia_hasta: string | null;
+  mktn_vigencia_hasta_texto: string | null;
+  mktn_mecanica: string | null;
+  mktn_borrado: boolean | null;
+}
+
+/** El MKTN001 de una fila, o `null` si no hay. */
+function mktnDe(f: FilaMktn): MktnDelAcuerdo | null {
+  if (!f.mktn_id) return null;
+  return {
+    id: f.mktn_id, folio: f.mktn_folio, status: f.mktn_status as EstadoMktn, proveedor: f.mktn_proveedor ?? '',
+    mismo_proveedor: f.mktn_mismo, fecha_negociacion: f.mktn_fecha_negociacion ?? '',
+    vigencia_desde: f.mktn_vigencia_desde ?? '', vigencia_hasta: f.mktn_vigencia_hasta, vigencia_hasta_texto: f.mktn_vigencia_hasta_texto,
+    mecanica: f.mktn_mecanica ?? '', borrado: f.mktn_borrado === true,
+  };
+}
+
+type FilaAcuerdo = Omit<AcuerdoVista, 'situacion' | 'acciones' | 'assigned_to' | 'mktn001'> & FilaMktn & {
   assigned_to_id: string;
   assigned_to_nombre: string | null;
+  mktn_linked_by: string | null;
+  mktn_linked_at: string | null;
 };
 
 /** Los acuerdos que cumplen `where`, armados para la pantalla (situación y botones con la regla del dominio). */
@@ -67,12 +116,21 @@ async function leerAcuerdos(
     [tenant, ...binds],
   );
   return (rows as FilaAcuerdo[]).map((f): AcuerdoVista => {
-    const { assigned_to_id, assigned_to_nombre, ...resto } = f;
+    const {
+      assigned_to_id, assigned_to_nombre, mktn_id, mktn_folio, mktn_status, mktn_proveedor, mktn_mismo, mktn_fecha_negociacion,
+      mktn_vigencia_desde, mktn_vigencia_hasta, mktn_vigencia_hasta_texto, mktn_mecanica, mktn_borrado, mktn_linked_by, mktn_linked_at,
+      ...resto
+    } = f;
+    const mktn = mktnDe({
+      mktn_id, mktn_folio, mktn_status, mktn_proveedor, mktn_mismo, mktn_fecha_negociacion, mktn_vigencia_desde, mktn_vigencia_hasta,
+      mktn_vigencia_hasta_texto, mktn_mecanica, mktn_borrado,
+    });
     return {
       ...resto,
       assigned_to: { user_id: assigned_to_id, nombre: assigned_to_nombre ?? '(sin nombre)' },
       situacion: situacion(f, hoy),
       acciones: acciones(f.status),
+      mktn001: mktn ? { ...mktn, linked_by: mktn_linked_by, linked_at: mktn_linked_at ?? '' } : null,
     };
   });
 }
@@ -150,11 +208,22 @@ export async function leerPlanes(trx: Knex.Transaction, tenant: string, anioPedi
       con_vencidos: ordenados.filter((p) => p.avance.vencidos > 0).length,
     },
     planes: ordenados,
-    mercadotecnia: {
-      measured: false,
-      note: 'Los acuerdos de Mercadotecnia todavía no se ligan con su acuerdo MKTN001 (segundo tramo, DC46): su avance de sell-out no se mide aquí.',
-    },
+    mercadotecnia: { measured: false, note: notaMercadotecniaDelPlan(acuerdos, anio) },
   };
+}
+
+/**
+ * `[PQ.3.10.2]` Lo que se sabe de Mercadotecnia en los planes del año: cuántos de sus acuerdos ya tienen su MKTN001 (DC12,
+ * DC55). El avance de sell-out sigue sin medirse aquí: lo lleva el MKTN001 en el módulo de Mercadotecnia (`[MKT.33]`).
+ */
+export function notaMercadotecniaDelPlan(acuerdos: readonly Pick<AcuerdoVista, 'area' | 'status' | 'mktn001'>[], anio: number): string {
+  const mkt = acuerdos.filter((a) => a.area === 'marketing' && a.status !== 'cancelled');
+  if (!mkt.length) {
+    return `Los planes de ${anio} no tienen acuerdos de Mercadotecnia. Cuando los tengan, cada uno se liga a su MKTN001 desde su detalle; el avance de sell-out no se mide aquí.`;
+  }
+  const ligados = mkt.filter((a) => a.mktn001 && !a.mktn001.borrado).length;
+  const de = mkt.length === 1 ? '1 acuerdo de Mercadotecnia' : `${mkt.length} acuerdos de Mercadotecnia`;
+  return `De ${de} en los planes de ${anio}, ${ligados} ${ligados === 1 ? 'tiene' : 'tienen'} su MKTN001 ligado. El avance de sell-out no se mide aquí: lo lleva cada MKTN001 en Mercadotecnia.`;
 }
 
 /**
@@ -197,12 +266,12 @@ interface Reunion extends ReunionDelAcuerdo {
 async function leerReunion(trx: Knex.Transaction, tenant: string, meetingId: string): Promise<Reunion> {
   const { rows } = await trx.raw(`
     SELECT m.id, m.status, m.supplier_code, m.organizer_user_id::text AS organizer_user_id, org.nombre AS organizer_nombre,
-           to_char(m.starts_at AT TIME ZONE '${TZ}', 'YYYY-MM-DD') AS fecha
+           to_char(m.starts_at AT TIME ZONE '${TZ}', 'YYYY-MM-DD') AS fecha, ${ISO('m.starts_at')} AS starts_at
       FROM ${MEETINGS} m
       LEFT JOIN identity.users org ON org.id = m.organizer_user_id
      WHERE m.tenant_id = ? AND m.id = ?`, [tenant, meetingId]);
   if (!rows[0]) throw new AcuerdosError('no_encontrado', 'La reunión no existe.');
-  return rows[0] as Reunion & { status: EstadoReunion };
+  return rows[0] as Reunion & { status: EstadoReunion; starts_at: string };
 }
 
 /**
@@ -210,7 +279,7 @@ async function leerReunion(trx: Knex.Transaction, tenant: string, meetingId: str
  * abierto con el MISMO proveedor de otras reuniones.
  */
 export async function leerDeReunion(trx: Knex.Transaction, tenant: string, meetingId: string): Promise<AcuerdosDeReunion> {
-  const { hoy } = await relojMx(trx);
+  const { hoy, ahora } = await relojMx(trx);
   const r = await leerReunion(trx, tenant, meetingId);
   const acuerdos = ordenar(await leerAcuerdos(trx, tenant, hoy, 'a.meeting_id = ?', [meetingId], 'a.due_date, a.id'), hoy);
   const tope = LIMITES_ACUERDOS.del_proveedor;
@@ -224,7 +293,7 @@ export async function leerDeReunion(trx: Knex.Transaction, tenant: string, meeti
     hoy,
     meeting_id: r.id,
     meeting_date: r.fecha,
-    no_recibe: porQueNoRecibe(r),
+    no_recibe: porQueNoRecibe(r, ahora),
     organizer: { user_id: r.organizer_user_id, nombre: r.organizer_nombre ?? '(sin nombre)' },
     acuerdos,
     del_proveedor: { total: rows[0].n, tope, acuerdos: otros },
@@ -251,14 +320,22 @@ async function responsables(trx: Knex.Transaction, tenant: string, dto: Capturar
   return new Set();
 }
 
-/** Un CHECK o la llave a la reunión que la base rechazó: el dominio debió atajarlo; si llega aquí, se dice, no es un 500. */
+/**
+ * Un CHECK, una llave o un índice único que la base rechazó: el dominio debió atajarlo; si llega aquí, se dice, no es un
+ * 500. `[PQ.3.10.2]` La llave al MKTN001 y su índice único (dos personas ligando el mismo a la vez) dicen lo suyo.
+ */
 async function conLaBase<T>(f: () => Promise<T>): Promise<T> {
   try {
     return await f();
   } catch (e) {
-    const code = (e as { code?: string })?.code;
-    if (code === '23514') throw new AcuerdosError('invalido', `La base rechazó el acuerdo (${(e as { constraint?: string }).constraint ?? 'una regla'}).`);
-    if (code === '23503') throw new AcuerdosError('no_encontrado', 'La reunión no existe.');
+    const { code, constraint } = (e ?? {}) as { code?: string; constraint?: string };
+    if (code === '23514') throw new AcuerdosError('invalido', `La base rechazó el acuerdo (${constraint ?? 'una regla'}).`);
+    if (code === '23503') {
+      throw new AcuerdosError('no_encontrado', constraint === 'fk_supplier_agreements_promo' ? 'Ese MKTN001 no existe.' : 'La reunión no existe.');
+    }
+    if (code === '23505' && constraint === 'ux_supplier_agreements_promo') {
+      throw new AcuerdosError('conflicto', 'Ese MKTN001 ya cumple otro acuerdo: quítale esa liga primero.');
+    }
     throw e;
   }
 }
@@ -267,7 +344,7 @@ async function conLaBase<T>(f: () => Promise<T>): Promise<T> {
 export async function capturar(trx: Knex.Transaction, tenant: string, quien: Quien, meetingId: string, dto: CapturarAcuerdoDto): Promise<AcuerdoGuardado> {
   const reunion = await leerReunion(trx, tenant, meetingId);
   // Primero si la reunión recibe (409): antes que revisar al responsable, que daría un 400 que no es el motivo.
-  const motivo = porQueNoRecibe(reunion);
+  const motivo = porQueNoRecibe(reunion, (await relojMx(trx)).ahora);
   if (motivo) throw new AcuerdosError('conflicto', motivo);
   const a = validarAcuerdo(dto, reunion, await responsables(trx, tenant, dto, null));
   const id = await conLaBase(async () => {
@@ -283,10 +360,12 @@ export async function capturar(trx: Knex.Transaction, tenant: string, quien: Qui
 /** El acuerdo bloqueado para escribirle (dos personas a la vez: la segunda espera y ve lo que hizo la primera). */
 async function tomar(trx: Knex.Transaction, tenant: string, id: string) {
   const { rows } = await trx.raw(`
-    SELECT a.id, a.meeting_id, a.status, a.assigned_to::text AS assigned_to
+    SELECT a.id, a.meeting_id, a.status, a.area, a.assigned_to::text AS assigned_to, a.promo_agreement_id::text AS promo_agreement_id
       FROM ${AGREEMENTS} a WHERE a.tenant_id = ? AND a.id = ? FOR UPDATE`, [tenant, id]);
   if (!rows[0]) throw new AcuerdosError('no_encontrado', 'El acuerdo no existe.');
-  return rows[0] as { id: string; meeting_id: string; status: EstadoAcuerdo; assigned_to: string };
+  return rows[0] as {
+    id: string; meeting_id: string; status: EstadoAcuerdo; area: AcuerdoVista['area']; assigned_to: string; promo_agreement_id: string | null;
+  };
 }
 
 /**
@@ -298,6 +377,9 @@ export async function editar(trx: Knex.Transaction, tenant: string, quien: Quien
   exigir('editar', fila.status);
   const reunion = await leerReunion(trx, tenant, fila.meeting_id);
   const a = validarAcuerdo(dto, reunion, await responsables(trx, tenant, dto, fila.assigned_to));
+  // `[PQ.3.10.2]` El ligado a su MKTN001 se queda en Mercadotecnia (el CHECK de la base lo vuelve a exigir).
+  const area = porQueNoCambiaArea(fila.promo_agreement_id, a.area);
+  if (area) throw new AcuerdosError('invalido', area);
   const reasignado = a.assigned_to !== fila.assigned_to.toLowerCase();
   await conLaBase(() => trx(AGREEMENTS).where({ tenant_id: tenant, id }).update({
     area: a.area, description: a.description, supplier_contact: a.supplier_contact, assigned_to: a.assigned_to, due_date: a.due_date,
@@ -327,5 +409,97 @@ export async function cerrar(
     status: estadoTras(accion), closed_at: trx.fn.now(), closed_by: quien.userId, closing_note: note,
     updated_by: quien.userId, updated_at: trx.fn.now(),
   }));
+  return { id };
+}
+
+// ── `[PQ.3.10.2]` La liga de un acuerdo de Mercadotecnia con su MKTN001 (anexo C §10.24; DC55, DC56) ─────────────────────
+
+type FilaMktnLibre = FilaMktn & { ligado_a: string | null };
+
+/** El MKTN001 de una fila como lo pide la regla de la liga. */
+const paraLigar = (m: MktnDelAcuerdo, ligado_a: string | null): MktnParaLigar => ({
+  id: m.id, status: m.status, borrado: m.borrado, mismo_proveedor: m.mismo_proveedor, ligado_a,
+});
+
+/**
+ * Los MKTN001 con lo que la liga necesita: `mismo_proveedor` contra la clave del proveedor de la reunión y el acuerdo
+ * que ya cumple cada uno (el índice único garantiza a lo más uno). `soloId` lee uno; sin él, los no borrados.
+ */
+async function leerMktn(trx: Knex.Transaction, tenant: string, supplierCode: string, soloId?: string): Promise<FilaMktnLibre[]> {
+  const { rows } = await trx.raw(`
+    SELECT ${COLUMNAS_MKTN('?')}, x.id::text AS ligado_a
+      FROM ${PROMOS} p
+      LEFT JOIN ${AGREEMENTS} x ON x.tenant_id = p.tenant_id AND x.promo_agreement_id = p.id
+     WHERE p.tenant_id = ? AND ${soloId ? 'p.id = ?' : 'p.deleted_at IS NULL'}`,
+  [supplierCode, tenant, ...(soloId ? [soloId] : [])]);
+  return rows as FilaMktnLibre[];
+}
+
+/**
+ * `GET /compras/proveedores/acuerdos/:id/mktn001` — su liga y, si se puede ligar y no tiene una, a cuáles MKTN001: los
+ * del mismo proveedor primero, después los que no guardan la clave del proveedor (lo decide la persona leyendo el
+ * texto). Los que no se ofrecen se cuentan por su razón; con 0 en toda la Suite, la pantalla lo dice.
+ */
+export async function leerLiga(trx: Knex.Transaction, tenant: string, id: string): Promise<LigaMktn> {
+  const { hoy } = await relojMx(trx);
+  const [a] = await leerAcuerdos(trx, tenant, hoy, 'a.id = ?', [id], 'a.id');
+  if (!a) throw new AcuerdosError('no_encontrado', 'El acuerdo no existe.');
+  const no_se_liga = porQueNoSeLiga(a);
+  const filas = await leerMktn(trx, tenant, a.supplier_code);
+  const fuera: Record<FueraDeLaLista, number> = { otro_proveedor: 0, cancelados: 0, de_otro_acuerdo: 0 };
+  const libres: MktnDelAcuerdo[] = [];
+  if (!no_se_liga && !a.mktn001) {
+    for (const f of filas) {
+      const m = mktnDe(f) as MktnDelAcuerdo;
+      const razon = fueraPorque(a.id, paraLigar(m, f.ligado_a));
+      if (razon) fuera[razon] += 1;
+      else libres.push(m);
+    }
+  }
+  const ordenados = ordenarCandidatos(libres);
+  return {
+    acuerdo_id: a.id, supplier_code: a.supplier_code, supplier_name: a.supplier_name, no_se_liga,
+    ligado: a.mktn001,
+    en_la_suite: filas.length,
+    candidatos: { total: ordenados.length, tope: TOPE_CANDIDATOS_MKTN, mktn: ordenados.slice(0, TOPE_CANDIDATOS_MKTN) },
+    fuera,
+  };
+}
+
+/**
+ * `POST …/:id/mktn001` — liga el acuerdo de Mercadotecnia a su MKTN001; quedan quién y cuándo. Ligar dos veces al mismo
+ * no escribe nada; uno ligado a OTRO no se cambia en silencio (409: primero se quita). El MKTN001 no se toca: es de
+ * Mercadotecnia.
+ */
+export async function ligar(trx: Knex.Transaction, tenant: string, quien: Quien, id: string, dto: LigarMktnDto): Promise<AcuerdoGuardado> {
+  const pid = typeof dto?.promo_agreement_id === 'string' ? dto.promo_agreement_id.trim().toLowerCase() : '';
+  if (!UUID.test(pid)) throw new AcuerdosError('invalido', 'Elige el MKTN001 que cumple este acuerdo.');
+  const fila = await tomar(trx, tenant, id);
+  // El motivo del acuerdo manda sobre el del MKTN001 (uno de Compras no se liga, exista o no el MKTN001).
+  const delAcuerdo = porQueNoSeLiga(fila);
+  if (delAcuerdo) throw new AcuerdosError('conflicto', delAcuerdo);
+  const reunion = await leerReunion(trx, tenant, fila.meeting_id);
+  const [f] = await leerMktn(trx, tenant, reunion.supplier_code, pid);
+  if (!f) throw new AcuerdosError('no_encontrado', 'Ese MKTN001 no existe.');
+  const ya = validarLiga(
+    { id: fila.id, area: fila.area, status: fila.status, promo_agreement_id: fila.promo_agreement_id },
+    paraLigar(mktnDe(f) as MktnDelAcuerdo, f.ligado_a),
+  );
+  if (!ya) {
+    await conLaBase(() => trx(AGREEMENTS).where({ tenant_id: tenant, id }).update({
+      promo_agreement_id: pid, promo_linked_by: quien.userId, promo_linked_at: trx.fn.now(),
+      updated_by: quien.userId, updated_at: trx.fn.now(),
+    }));
+  }
+  return { id };
+}
+
+/** `POST …/:id/mktn001/quitar` — quita la liga (en cualquier estado: libera al MKTN001 para otro acuerdo). */
+export async function quitarLiga(trx: Knex.Transaction, tenant: string, quien: Quien, id: string): Promise<AcuerdoGuardado> {
+  const fila = await tomar(trx, tenant, id);
+  validarQuitar(fila);
+  await trx(AGREEMENTS).where({ tenant_id: tenant, id }).update({
+    promo_agreement_id: null, promo_linked_by: null, promo_linked_at: null, updated_by: quien.userId, updated_at: trx.fn.now(),
+  });
   return { id };
 }

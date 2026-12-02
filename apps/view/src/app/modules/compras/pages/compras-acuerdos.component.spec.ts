@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
-import type { AcuerdoVista, ListaAcuerdos, OpcionesCitas } from '@megadulces/contracts';
+import type { AcuerdoVista, LigaMktn, ListaAcuerdos, MktnDelAcuerdo, OpcionesCitas } from '@megadulces/contracts';
 import { ComprasAcuerdosComponent } from './compras-acuerdos.component';
 import { AcuerdosProveedoresService } from '../acuerdos-proveedores.service';
 import { CitasProveedoresService } from '../citas-proveedores.service';
@@ -21,7 +21,17 @@ const acuerdo = (o: Partial<AcuerdoVista> = {}): AcuerdoVista => ({
   id: 'a1', meeting_id: 'r1', supplier_code: 'PRV01', supplier_name: 'Dulcería de Prueba', meeting_date: '2026-11-24', area: 'supplier',
   description: 'Mandar la lista de precios 2027', supplier_contact: 'Ejecutivo', assigned_to: { user_id: 'U-YO', nombre: 'Compras Prueba' },
   due_date: '2026-11-25', status: 'pending', situacion: 'vencido', acciones: ['iniciar', 'cumplir', 'cancelar', 'editar'],
-  closed_by: null, closed_at: null, closing_note: null, assigned_by: 'Compras Prueba', assigned_at: '2026-11-24T17:00:00Z', ...o,
+  closed_by: null, closed_at: null, closing_note: null, assigned_by: 'Compras Prueba', assigned_at: '2026-11-24T17:00:00Z', mktn001: null, ...o,
+});
+
+/** `[PQ.3.10.2]` Un MKTN001 de prueba y la respuesta de «su liga». */
+const mktn = (o: Partial<MktnDelAcuerdo> = {}): MktnDelAcuerdo => ({
+  id: 'p1', folio: 'MKT-0001', status: 'vigente', proveedor: 'Dulcería de Prueba', mismo_proveedor: true, fecha_negociacion: '2026-11-20',
+  vigencia_desde: '2026-12-01', vigencia_hasta: '2026-12-31', vigencia_hasta_texto: null, mecanica: '3x2 en la línea navideña', borrado: false, ...o,
+});
+const ligaDe = (o: Partial<LigaMktn> = {}): LigaMktn => ({
+  acuerdo_id: 'a2', supplier_code: 'PRV01', supplier_name: 'Dulcería de Prueba', no_se_liga: null, ligado: null, en_la_suite: 0,
+  candidatos: { total: 0, tope: 200, mktn: [] }, fuera: { otro_proveedor: 0, cancelados: 0, de_otro_acuerdo: 0 }, ...o,
 });
 
 const lista = (): ListaAcuerdos => ({
@@ -38,9 +48,13 @@ const lista = (): ListaAcuerdos => ({
     closed_at: '2026-11-26T18:00:00Z', closing_note: 'Llegó el viernes.' })] },
 });
 
-function montar(o: { agendar?: boolean; error?: boolean; query?: Record<string, string> } = {}) {
+function montar(o: {
+  agendar?: boolean; error?: boolean; query?: Record<string, string>; liga?: LigaMktn; mkt?: boolean; lista?: () => ListaAcuerdos;
+} = {}) {
   const api = {
-    lista: vi.fn(() => (o.error ? throwError(() => ({ status: 500 })) : of(lista()))),
+    lista: vi.fn(() => (o.error ? throwError(() => ({ status: 500 })) : of((o.lista ?? lista)()))),
+    // [PQ.3.10.2] Su MKTN001.
+    liga: vi.fn(() => of(o.liga ?? ligaDe())), ligar: vi.fn(() => of({ id: 'a2' })), quitarLiga: vi.fn(() => of({ id: 'a2' })),
     deReunion: vi.fn(), capturar: vi.fn(), editar: vi.fn(() => of({ id: 'a2' })),
     iniciar: vi.fn(() => of({ id: 'a1' })), cumplir: vi.fn(() => of({ id: 'a1' })), cancelar: vi.fn(() => of({ id: 'a1' })),
     // [PQ.3.11] El plan de trabajo (vive en esta pestaña): un año sin planes.
@@ -49,7 +63,11 @@ function montar(o: { agendar?: boolean; error?: boolean; query?: Record<string, 
   };
   const citas = { opciones: vi.fn(() => of({ personas: [{ user_id: 'U-LUIS', nombre: 'Luis Mercadotecnia', puesto: 'mkt', area: 'marketing' }] } as OpcionesCitas)) };
   const agendar = o.agendar ?? true;
-  const perms = { has$: (p: string) => signal(p === Permission.COMPRAS_CITAS_AGENDAR ? agendar : true), has: () => true, isAdmin: () => false };
+  const perms = {
+    has$: (p: string) => signal(p === Permission.COMPRAS_CITAS_AGENDAR ? agendar : true), has: () => true, isAdmin: () => false,
+    // [PQ.3.10.2] Las llaves de Promociones MKT (para la liga a su pantalla).
+    hasAny$: () => signal(o.mkt ?? true),
+  };
   TestBed.configureTestingModule({
     imports: [ComprasAcuerdosComponent],
     providers: [
@@ -150,6 +168,89 @@ describe('[PQ.3.10] Acuerdos · la pestaña', () => {
     const nada = montar({ query: { acuerdo: 'no-existe' } });
     expect(nada.c.sel()).toBeNull();
     expect(nada.c.aviso()).toContain('no está entre los que se cargaron');
+  });
+});
+
+describe('[PQ.3.10.2] Acuerdos · el de Mercadotecnia y su MKTN001 (DC55, DC56)', () => {
+  /** La lista con el de Mercadotecnia (a2) ya ligado. */
+  const conLiga = (): ListaAcuerdos => {
+    const l = lista();
+    const [a1, a2] = l.abiertos.acuerdos;
+    return { ...l, abiertos: { ...l.abiertos, acuerdos: [a1, { ...a2, mktn001: { ...mktn(), linked_by: 'Compras Prueba', linked_at: '2026-11-27T18:00:00Z' } }] } };
+  };
+
+  it('sin MKTN001 en toda la Suite lo dice, sin botón que no lleve a nada', () => {
+    const { el, api } = montar({ query: { acuerdo: 'a2' } });
+    expect(api.liga).toHaveBeenCalledWith('a2');
+    expect(texto(el)).toContain('Su MKTN001 (Mercadotecnia)');
+    expect(texto(el)).toContain('Sin MKTN001 ligado.');
+    expect(texto(el)).toContain('Mercadotecnia todavía no ha dado de alta ningún MKTN001 en la Suite');
+    expect(botones(el, 'Ligar su MKTN001')).toHaveLength(0);
+  });
+
+  it('uno de otra área no pide ni muestra MKTN001', () => {
+    const { el, api } = montar({ query: { acuerdo: 'a1' } });
+    expect(api.liga).not.toHaveBeenCalled();
+    expect(texto(el)).not.toContain('Su MKTN001');
+  });
+
+  it('con candidatos: «Ligar su MKTN001»; ligar manda el MKTN001 elegido y recarga', () => {
+    const liga = ligaDe({ en_la_suite: 3, candidatos: { total: 2, tope: 200, mktn: [mktn(), mktn({ id: 'p2', folio: null, status: 'borrador', mismo_proveedor: null, proveedor: 'DULCERIA PRUEBA' })] },
+      fuera: { otro_proveedor: 1, cancelados: 0, de_otro_acuerdo: 0 } });
+    const { el, c, api } = montar({ query: { acuerdo: 'a2' }, liga });
+    expect(texto(el)).toContain('Hay 2 MKTN001 que se pueden ligar.');
+    expect(botones(el, 'Ligar su MKTN001')).toHaveLength(1);
+    c.abrirLiga();
+    expect(c.dlgLiga()).toBe(true);
+    expect(c.elegido()).toBeNull(); // con dos, nadie elige por la persona
+    expect(c.fuera(liga)).toBe('1 de otro proveedor');
+    c.qMktn.set('borrador');
+    expect(c.candidatos().map((m) => m.id)).toEqual(['p2']);
+    c.ligarElegido();
+    expect(api.ligar).not.toHaveBeenCalled(); // sin elegir no manda nada
+    c.elegido.set('p2');
+    c.ligarElegido();
+    expect(api.ligar).toHaveBeenCalledWith('a2', 'p2');
+    expect(api.lista).toHaveBeenCalledTimes(2);
+    expect(c.aviso()).toContain('Quedó ligado al MKTN001 en borrador');
+  });
+
+  it('con UNO solo, ya viene elegido (sigue pidiendo «Ligar»)', () => {
+    const { c, api } = montar({ query: { acuerdo: 'a2' }, liga: ligaDe({ en_la_suite: 1, candidatos: { total: 1, tope: 200, mktn: [mktn()] } }) });
+    c.abrirLiga();
+    expect(c.elegido()).toBe('p1');
+    expect(api.ligar).not.toHaveBeenCalled();
+  });
+
+  it('sin la llave de agendar no hay botón: dice quién lo liga', () => {
+    const { el } = montar({ agendar: false, query: { acuerdo: 'a2' }, liga: ligaDe({ en_la_suite: 1, candidatos: { total: 1, tope: 200, mktn: [mktn()] } }) });
+    expect(botones(el, 'Ligar su MKTN001')).toHaveLength(0);
+    expect(texto(el)).toContain('Lo liga quien agenda Citas.');
+  });
+
+  it('ligado: folio, vigencia, quién lo ligó y «Quitar la liga» (sin pedir su liga otra vez)', () => {
+    const { el, c, api } = montar({ query: { acuerdo: 'a2' }, lista: conLiga });
+    expect(api.liga).not.toHaveBeenCalled();
+    expect(texto(el)).toContain('MKT-0001 · Vigente');
+    expect(texto(el)).toContain('Del mar 1 dic al jue 31 dic de 2026 · Mismo proveedor');
+    expect(texto(el)).toContain('Lo ligó Compras Prueba el');
+    expect(el.querySelector('a[href="/mkt/acuerdos"]')).not.toBeNull();
+    const abierto = c.sel();
+    expect(abierto?.id).toBe('a2');
+    c.quitarLiga(abierto as AcuerdoVista);
+    expect(api.quitarLiga).toHaveBeenCalledWith('a2');
+    expect(c.aviso()).toBe('Se quitó la liga con el MKTN001 MKT-0001.');
+  });
+
+  it('sin las llaves de Promociones MKT no se ofrece ir a su pantalla (rebotaría)', () => {
+    const { el } = montar({ query: { acuerdo: 'a2' }, lista: conLiga, mkt: false });
+    expect(texto(el)).toContain('MKT-0001 · Vigente');
+    expect(el.querySelector('a[href="/mkt/acuerdos"]')).toBeNull();
+  });
+
+  it('la respuesta tardía de otro acuerdo no se pinta en el abierto', () => {
+    const { c } = montar({ query: { acuerdo: 'a2' }, liga: ligaDe({ acuerdo_id: 'otro' }) });
+    expect(c.liga()).toBeNull();
   });
 });
 

@@ -133,6 +133,7 @@ correr(async () => {
     const RB = (await reunion('PQ310B', sumar(hoy, -3), '12:00', '13:00')).id; // otro proveedor
     await citas.minuta(ana, RB, { minutes: 'Otro proveedor.' });
     const RAG = (await reunion('PQ310A', sumar(hoy, 5))).id;               // agendada: todavía no recibe
+    const RSM = (await reunion('PQ310A', sumar(hoy, -2), '08:00', '09:00')).id; // [PQ.3.10.1] ya pasó sin minuta: tampoco recibe, pero ya se puede escribir
     const RCA = (await reunion('PQ310A', sumar(hoy, 6))).id;               // cancelada: nunca recibe
     await citas.cancelar(ana, RCA, { reason: 'El ejecutivo no pudo' });
 
@@ -153,7 +154,9 @@ correr(async () => {
     const antes = await cuantos();
     const base = (o = {}) => ({ area: 'compras', description: 'Revisar el mínimo de compra', due_date: sumar(hoy, 3), assigned_to: MARI, supplier_contact: null, ...o });
     const n1 = await rechazo(() => svc.capturar(ana, RAG, base()));
-    check('reunión agendada (sin minuta): 409 y dice por qué', /^409 Los acuerdos salen de una reunión realizada/.test(n1), n1);
+    check('reunión agendada (todavía no pasa): 409 y dice lo que sí se puede hacer, sin pedir la minuta (PQ.3.10.1)', /^409 Esta reunión todavía no pasa\. Cuando se reúnan, escribe su minuta/.test(n1), n1);
+    const n1b = await rechazo(() => svc.capturar(ana, RSM, base()));
+    check('reunión que ya pasó sin minuta: 409 y manda a escribirla («Escribir minuta», arriba)', /^409 Primero escribe su minuta \(«Escribir minuta», arriba\)/.test(n1b), n1b);
     const n2 = await rechazo(() => svc.capturar(ana, RCA, base()));
     check('reunión cancelada: 409', /^409 La reunión está cancelada/.test(n2), n2);
     const n2b = await rechazo(() => svc.capturar(ana, RCA, base({ assigned_to: BAJA })));
@@ -271,7 +274,7 @@ correr(async () => {
     check('…y de otras reuniones con el mismo proveedor no hay abiertos (R0 no tiene)', D1.del_proveedor.total === 0, D1.del_proveedor);
     const DAG = await svc.deReunion(RAG);
     const abiertosR1 = D1.acuerdos.filter((x) => x.status === 'pending' || x.status === 'in_progress').map((x) => x.id).sort();
-    check('la agendada: no recibe y dice por qué; trae lo ABIERTO de R1 con el mismo proveedor (no lo cerrado)', /^Los acuerdos salen de una reunión realizada/.test(DAG.no_recibe)
+    check('la agendada: no recibe y dice por qué (todavía no pasa); trae lo ABIERTO de R1 con el mismo proveedor (no lo cerrado)', /^Esta reunión todavía no pasa/.test(DAG.no_recibe)
       && JSON.stringify(DAG.del_proveedor.acuerdos.map((x) => x.id).sort()) === JSON.stringify(abiertosR1) && DAG.del_proveedor.total === abiertosR1.length, [DAG.no_recibe, DAG.del_proveedor.total, abiertosR1.length]);
     const DB = await svc.deReunion(RB);
     check('otro proveedor: no ve los acuerdos de PQ310A', DB.del_proveedor.total === 0 && DB.acuerdos.length === 0, DB.del_proveedor);

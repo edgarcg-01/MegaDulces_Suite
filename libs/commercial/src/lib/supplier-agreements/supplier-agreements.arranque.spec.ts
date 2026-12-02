@@ -38,6 +38,8 @@ describe('[PQ.3.10] cada ruta con su método, su camino y su llave (DC44: las de
     ['deReunion', RequestMethod.GET, 'reunion/:meetingId'],
     // [PQ.3.11] El plan de trabajo del año: las mismas llaves de leer (sin llaves nuevas).
     ['planes', RequestMethod.GET, 'plan'],
+    // [PQ.3.10.2] La liga con su MKTN001 (DC55): leerla, con las mismas llaves.
+    ['liga', RequestMethod.GET, ':id/mktn001'],
   ];
   const AGENDAR: [string, RequestMethod, string][] = [
     ['capturar', RequestMethod.POST, 'reunion/:meetingId'],
@@ -45,6 +47,9 @@ describe('[PQ.3.10] cada ruta con su método, su camino y su llave (DC44: las de
     ['iniciar', RequestMethod.POST, ':id/iniciar'],
     ['cumplir', RequestMethod.POST, ':id/cumplir'],
     ['cancelar', RequestMethod.POST, ':id/cancelar'],
+    // [PQ.3.10.2] Ligar y quitar la liga escriben: sólo quien agenda.
+    ['ligar', RequestMethod.POST, ':id/mktn001'],
+    ['quitarLiga', RequestMethod.POST, ':id/mktn001/quitar'],
   ];
 
   it.each(LEER)('%s: %s %s, con ver o agendar', (h, metodo, camino) => {
@@ -63,7 +68,7 @@ describe('[PQ.3.10] cada ruta con su método, su camino y su llave (DC44: las de
     expect(v).not.toContain(Permission.COMPRAS_CITAS_VER);
   });
 
-  it('las ocho rutas, ni una más (una ruta nueva entra a esta lista con su llave)', () => {
+  it('las once rutas, ni una más (una ruta nueva entra a esta lista con su llave)', () => {
     const conRuta = Object.getOwnPropertyNames(SupplierAgreementsController.prototype)
       .filter((k) => k !== 'constructor' && Reflect.getMetadata(METHOD_METADATA, P[k]) !== undefined);
     expect(conRuta.sort()).toEqual([...LEER, ...AGENDAR].map(([h]) => h).sort());
@@ -87,11 +92,12 @@ describe('[PQ.3.10] los errores llegan a la pantalla con su código y su mensaje
   });
 
   it('sin usuario en la sesión, 400 y no llega al servicio (no se adivina quién escribe)', () => {
-    const service = { capturar: vi.fn(), editar: vi.fn(), iniciar: vi.fn(), cumplir: vi.fn(), cancelar: vi.fn() };
+    const service = { capturar: vi.fn(), editar: vi.fn(), iniciar: vi.fn(), cumplir: vi.fn(), cancelar: vi.fn(), ligar: vi.fn(), quitarLiga: vi.fn() };
     const c = new SupplierAgreementsController(service as never);
     const id = '11111111-1111-4111-8111-111111111111';
     for (const f of [() => c.capturar(id, {} as never, {}), () => c.editar(id, {} as never, { user: {} }), () => c.iniciar(id, {}),
-      () => c.cumplir(id, { note: 'x' }, {}), () => c.cancelar(id, { note: 'x' }, { user: { sub: '' } })]) {
+      () => c.cumplir(id, { note: 'x' }, {}), () => c.cancelar(id, { note: 'x' }, { user: { sub: '' } }),
+      () => c.ligar(id, { promo_agreement_id: id }, {}), () => c.quitarLiga(id, { user: {} })]) {
       expect(f).toThrow(/No sabemos quién eres/);
     }
     for (const m of Object.values(service)) expect(m).not.toHaveBeenCalled();

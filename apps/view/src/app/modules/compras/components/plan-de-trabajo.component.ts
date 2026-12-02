@@ -39,14 +39,16 @@ import {
  *  4. **Nivel 0.** La respuesta, cinco cifras que filtran (sin plan, sin minuta, con vencidos, agendados, hechos), el año y
  *     la lista: lo que falta primero (por peso), luego lo atrasado; proveedor, peso, plan del año y avance.
  *  5. **Qué no ve.** Los acuerdos de revisiones y citas (DC54: siguen en «Acuerdos», a un clic); el avance de sell-out de
- *     MKTN001 (DC46), declarado; la minuta de cada reunión (en Citas).
+ *     cada MKTN001, declarado (`[PQ.3.10.2]`: la nota dice cuántos de Mercadotecnia ya tienen su MKTN001); la minuta de
+ *     cada reunión (en Citas).
  *  6. **Desglose.** Fila → el plan en side-peek: sus reuniones (a Citas), el avance por área y cada acuerdo con
  *     responsable y fecha; «Ver sus acuerdos» lleva a la lista con el buscador puesto.
  *  7. **Accesibilidad.** Buscador común (`[BU]`), todo con teclado, la situación y el avance en palabras.
  *  8. **Ligas.** De Citas (la reunión de plan) a Citas (agendarla) y a Acuerdos (sus compromisos).
  *  9. **¿Le toca?** Sí (DC32): el plan vive en Acuerdos; capturar o cerrar un acuerdo sigue en la lista y en la reunión.
  * 10. **Maqueta.** La de Revisión. 11. **Aceptación.** 44 px al dedo; nada se sale a 390 px; ningún cero mientras carga.
- * 12. **Lo que no resuelve.** La liga con MKTN001 (DC46) y los avisos (PQ.3.12).
+ * 12. **Lo que no resuelve.** El avance de sell-out de cada MKTN001 (es de Mercadotecnia, `[MKT.33]`; la liga es
+ *     `[PQ.3.10.2]`, en el detalle del acuerdo) y los avisos (PQ.3.12).
  *
  * Jerarquía (§Q.5): primario = la respuesta y el proveedor; secundario = la situación del plan y el avance; terciario =
  * peso, clave y día de la reunión.

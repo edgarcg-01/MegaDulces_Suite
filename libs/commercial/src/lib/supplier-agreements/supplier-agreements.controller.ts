@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { AcuerdoGuardado, AcuerdosDeReunion, CapturarAcuerdoDto, CerrarAcuerdoDto, ListaAcuerdos, PlanesDeTrabajo } from '@megadulces/contracts';
+import type {
+  AcuerdoGuardado, AcuerdosDeReunion, CapturarAcuerdoDto, CerrarAcuerdoDto, LigaMktn, LigarMktnDto, ListaAcuerdos, PlanesDeTrabajo,
+} from '@megadulces/contracts';
 import { Permission, RequireAnyPermission, RequirePermissions } from '@megadulces/platform-core';
 import { quien, type Sesion } from '../supplier-meetings/supplier-meetings.controller';
 import { SupplierAgreementsService } from './supplier-agreements.service';
@@ -69,5 +71,28 @@ export class SupplierAgreementsController {
   @ApiOperation({ summary: 'PQ.3.10: el acuerdo ya no procede, con nota (final; nada se borra)' })
   cancelar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CerrarAcuerdoDto, @Req() req: Sesion): Promise<AcuerdoGuardado> {
     return this.service.cancelar(quien(req), id, dto);
+  }
+
+  // ── `[PQ.3.10.2]` La liga de un acuerdo de Mercadotecnia con su MKTN001 (DC55): las mismas llaves, sin llaves nuevas ──
+
+  @Get(':id/mktn001')
+  @RequireAnyPermission(Permission.COMPRAS_CITAS_VER, Permission.COMPRAS_CITAS_AGENDAR)
+  @ApiOperation({ summary: 'PQ.3.10.2: el MKTN001 ligado a un acuerdo de Mercadotecnia y, si se puede ligar, a cuáles' })
+  liga(@Param('id', ParseUUIDPipe) id: string): Promise<LigaMktn> {
+    return this.service.liga(id);
+  }
+
+  @Post(':id/mktn001')
+  @RequirePermissions(Permission.COMPRAS_CITAS_AGENDAR)
+  @ApiOperation({ summary: 'PQ.3.10.2: ligar un acuerdo de Mercadotecnia a su MKTN001 (quedan quién y cuándo)' })
+  ligar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: LigarMktnDto, @Req() req: Sesion): Promise<AcuerdoGuardado> {
+    return this.service.ligar(quien(req), id, dto);
+  }
+
+  @Post(':id/mktn001/quitar')
+  @RequirePermissions(Permission.COMPRAS_CITAS_AGENDAR)
+  @ApiOperation({ summary: 'PQ.3.10.2: quitar la liga de un acuerdo con su MKTN001' })
+  quitarLiga(@Param('id', ParseUUIDPipe) id: string, @Req() req: Sesion): Promise<AcuerdoGuardado> {
+    return this.service.quitarLiga(quien(req), id);
   }
 }

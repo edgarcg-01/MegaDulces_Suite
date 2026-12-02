@@ -35,6 +35,23 @@ describe('[PQ.3.10] la reunión de la que sale el acuerdo (DC45)', () => {
     expect(porQueNoRecibe({ status: 'cancelled' })).toMatch(/cancelada/);
   });
 
+  it('[PQ.3.10.1] el motivo dice lo que SÍ se puede hacer: a una reunión que todavía no pasa no le pide la minuta', () => {
+    const AHORA = '2026-12-01T18:00:00Z';
+    // Mañana: la minuta todavía no se puede escribir (Citas la permite cuando ya empezó).
+    const futura = porQueNoRecibe({ status: 'scheduled', starts_at: '2026-12-02T15:00:00Z' }, AHORA);
+    expect(futura).toMatch(/^Esta reunión todavía no pasa\. Cuando se reúnan, escribe su minuta/);
+    expect(futura).not.toMatch(/Primero escribe su minuta/);
+    expect(porQueNoRecibe({ status: 'to_confirm', starts_at: '2026-12-02T15:00:00Z' }, AHORA)).toMatch(/todavía no pasa/);
+    // Ya empezó (o ya pasó) sin minuta: ahora sí, el botón está arriba.
+    expect(porQueNoRecibe({ status: 'scheduled', starts_at: '2026-12-01T15:00:00Z' }, AHORA)).toMatch(/^Primero escribe su minuta \(«Escribir minuta», arriba\)/);
+    expect(porQueNoRecibe({ status: 'scheduled', starts_at: AHORA }, AHORA)).toMatch(/^Primero escribe su minuta/);
+    // Sin reloj (la regla de escritura), el que no promete el futuro.
+    expect(porQueNoRecibe({ status: 'scheduled', starts_at: '2026-12-02T15:00:00Z' })).toMatch(/^Primero escribe su minuta/);
+    // La realizada y la cancelada no cambian con la hora.
+    expect(porQueNoRecibe({ status: 'held', starts_at: '2026-12-02T15:00:00Z' }, AHORA)).toBeNull();
+    expect(porQueNoRecibe({ status: 'cancelled', starts_at: '2026-12-02T15:00:00Z' }, AHORA)).toMatch(/cancelada/);
+  });
+
   it('NEGATIVA: capturar en una reunión agendada o cancelada es conflicto, aunque el acuerdo venga completo', () => {
     expect(motivo(() => validarAcuerdo(dto(), { ...realizada, status: 'scheduled' }, RESPONSABLES))).toMatch(/^conflicto: .*minuta/);
     expect(motivo(() => validarAcuerdo(dto(), { ...realizada, status: 'cancelled' }, RESPONSABLES))).toMatch(/^conflicto: .*cancelada/);

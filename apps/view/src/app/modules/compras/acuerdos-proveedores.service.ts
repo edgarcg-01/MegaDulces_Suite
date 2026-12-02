@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
-import type { AcuerdoGuardado, AcuerdosDeReunion, CapturarAcuerdoDto, ListaAcuerdos, PlanesDeTrabajo } from '@megadulces/contracts';
+import type { AcuerdoGuardado, AcuerdosDeReunion, CapturarAcuerdoDto, LigaMktn, ListaAcuerdos, PlanesDeTrabajo } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /**
@@ -45,5 +45,19 @@ export class AcuerdosProveedoresService {
 
   cancelar(id: string, note: string): Observable<AcuerdoGuardado> {
     return this.http.post<AcuerdoGuardado>(`${this.base}/${encodeURIComponent(id)}/cancelar`, { note });
+  }
+
+  /** `[PQ.3.10.2]` La liga de un acuerdo de Mercadotecnia con su MKTN001 y, si se puede ligar, a cuáles. Llaves de leer. */
+  liga(id: string): Observable<LigaMktn> {
+    return this.http.get<LigaMktn>(`${this.base}/${encodeURIComponent(id)}/mktn001`);
+  }
+
+  /** Ligar y quitar la liga: sólo agendar. */
+  ligar(id: string, promoAgreementId: string): Observable<AcuerdoGuardado> {
+    return this.http.post<AcuerdoGuardado>(`${this.base}/${encodeURIComponent(id)}/mktn001`, { promo_agreement_id: promoAgreementId });
+  }
+
+  quitarLiga(id: string): Observable<AcuerdoGuardado> {
+    return this.http.post<AcuerdoGuardado>(`${this.base}/${encodeURIComponent(id)}/mktn001/quitar`, {});
   }
 }
