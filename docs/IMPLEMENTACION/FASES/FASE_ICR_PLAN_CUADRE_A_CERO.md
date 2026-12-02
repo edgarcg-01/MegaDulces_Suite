@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 61 KB, 685 líneas, 24 secciones.
+> **Índice navegable** — 63 KB, 687 líneas, 24 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -27,10 +27,10 @@
 | 421 | 483 | 8 | 14. Capa 2 · Desarrollo, etapa por etapa |
 | 484 | 514 | 3 | 15. Dos principios que atraviesan todo el trabajo |
 | 515 | 542 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
-| 543 | 575 | 3 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
-| 576 | 664 | 10 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
-| 665 | 713 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
-| 714 | 721 | 1 | Bitácora |
+| 543 | 577 | 5 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
+| 578 | 666 | 10 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
+| 667 | 715 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
+| 716 | 723 | 1 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa
@@ -569,6 +569,8 @@ humanas.
 **Además:**
 - **ICR.UI.5** 🟠 corrigió el orden de la lista de «pasan a cero» (etapa 5): primero lo que sí se vendió.
 - **ICR.UI.7** 🟠: **la muestra por zona aprobada pasa a ser la quinta condición del acta.** No ataba a nada.
+- ⭐⭐ **ICR.UI.8** 🔴 (Edgar, 2026-12-01: *«hacer notorio el rack que se está escribiendo; hacer aún más notorio el cambio de rack, [tu rack ahora es E…] con ventana emergente»*). En la pantalla de prod el rack es un chip chico junto a «Terminé», y al cambiar de rack el código cambia **en silencio**: el contador puede seguir capturando en el anaquel anterior y la captura queda en el rack equivocado. Resolución: (1) **el rack es el ancla de la pantalla**: arriba, en tipografía grande, siempre visible mientras se escanea, con la vuelta; (2) **el cambio de rack es una ventana que bloquea**: «Tu anaquel ahora es **TC061** (Tienda · pasillo C)», con «Ya estoy ahí» que, con `ICR.Z.P2`, se cumple **escaneando la etiqueta del anaquel** (un toque menos y sin poder confirmarlo de lejos); (3) **una captura que no corresponde al rack** (el mapa dice que el producto vive en otro) avisa en el momento (`ICR.Z1.13`). Criterio del auditor: *el contexto en el que se escribe (dónde estoy, qué vuelta) se lee de un vistazo, y todo cambio de contexto se anuncia y se confirma; nunca cambia en silencio.* | T1
+- ⭐ **Comida entre vueltas** (Edgar, 2026-12-01): la cuadrilla come entre fases para bajar la fatiga, pero no todos terminan la vuelta 1 al mismo tiempo. La cola ya suelta la vuelta 2 **por anaquel** (quien termina no espera), así que la comida va **en dos turnos** que decide el capitán cuando el tablero muestra la vuelta 1 sin anaqueles por empezar; antes de comer se termina el anaquel y se toca «Terminé». En T2 el tablero del supervisor separa vuelta 1 y vuelta 2 y avisa «la vuelta 1 terminó» (dato para el turno de comida y para la compuerta), sin botón de «iniciar vuelta 2» para los contadores.
 - **Contraste:** dos combinaciones de tokens fallan AA: `--fg-3` sobre fila seleccionada en oscuro (4.41) y `--border-color` como único borde de un campo (1.27 en claro, 1.19 en oscuro). Cambiar `tokens.css` necesita aprobación (`DESIGN.md`), así que va como **deuda con nombre** a resolver antes de T4: los campos de estas pantallas llevan un borde que sí pase 3:1.
 
 ---
