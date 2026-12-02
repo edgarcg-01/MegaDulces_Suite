@@ -43,7 +43,9 @@ if (!URL || !ADMIN) {
 }
 
 interface Concepto { cod: string | null; desc: string; q: number; v: number; un?: string }
-const xmlDe = (cs: Concepto[]) => `﻿<?xml version="1.0" encoding="UTF-8"?>
+// El XML empieza con BOM, como muchos CFDI reales: el repo lo quita (`ltrim(xml, chr(65279))`) antes de leerlo. Va
+// como escape y no literal: un U+FEFF a la vista es «espacio irregular» para el lint (lo marcó el CI de #677).
+const xmlDe = (cs: Concepto[]) => `\uFEFF<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Moneda="MXN"><cfdi:Conceptos>${cs.map((c) =>
   `<cfdi:Concepto${c.cod ? ` NoIdentificacion="${c.cod}"` : ''} Descripcion="${c.desc}" Cantidad="${c.q}" Unidad="${c.un ?? 'PIEZA'}" ValorUnitario="${c.v}" Importe="${(c.q * c.v).toFixed(2)}"/>`).join('')}</cfdi:Conceptos></cfdi:Comprobante>`;
 
