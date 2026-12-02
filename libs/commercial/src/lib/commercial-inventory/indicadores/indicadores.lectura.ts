@@ -18,10 +18,12 @@ import { RESUELTO_POR_PERSONA, SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from
 import { estadoDeFilas } from '../compuerta/compuerta.sql';
 import { mensajeDeError } from './rastro.lectura';
 import { CAUSAS_DE_DIFERENCIA } from '../cuadre-a-cero';
+import { joinCostoConfiable, vistaDeCostoLista } from '../costo-del-inventario';
 import {
   SQL_LIBERACIONES,
   SQL_LINEA_BASE_SUCURSAL,
-  SQL_PERSONAS,
+  HORA_DEL_TELEFONO,
+  sqlPersonas,
   SQL_RAFAGAS,
   SQL_RESUMEN_DEL_EVENTO,
   SQL_UBICACIONES_TERMINADAS,
@@ -142,7 +144,8 @@ export async function leerIndicadores(db: Knex, countId: string, reloj: () => Da
       const b = { count_id: countId };
 
       // ── Renglones ─────────────────────────────────────────────────────────────────────────
-      const conCosto = await existe(t, 'analytics.v_erp_unit_cost');
+      // `[ICR.Z0.5]` (integración) El costo CONFIABLE (sólo `usable`): lo demás sale «sin costo», nunca $0.
+      const conCosto = await vistaDeCostoLista(t);
       const conCausas = await existe(t, 'commercial.inventory_variance_causes');
       const renglones = await pieza<RenglonLeido[]>(t, async (sp) => {
         const { rows: rs } = (await sp.raw(
@@ -154,15 +157,16 @@ export async function leerIndicadores(db: Knex, countId: string, reloj: () => Da
                   ${RESUELTO_POR_PERSONA} AS fijado_a_mano,
                   COALESCE(p.sku, i.product_sku) AS sku, p.nombre,
                   NULLIF(btrim(i.reason_code), '') AS causa_code,
+                  (to_jsonb(i)->>'adjustment_qty')::float8 AS ajuste,
                   ${conCausas ? 'COALESCE(vc.label, NULLIF(btrim(i.reason_code), \'\'))' : "NULLIF(btrim(i.reason_code), '')"} AS causa
              FROM commercial.inventory_count_items i
              CROSS JOIN LATERAL (SELECT ${SIN_EQUIVALENCIA} AS sin_equivalencia) eq
              LEFT JOIN catalog.products p ON p.id = i.product_id
-             ${conCosto ? 'LEFT JOIN analytics.v_erp_unit_cost uc ON uc.tenant_id = i.tenant_id AND uc.product_id = i.product_id AND uc.warehouse_id = ?' : ''}
+             ${conCosto ? joinCostoConfiable('uc', 'i.tenant_id', 'i.product_id') : ''}
              ${conCausas ? 'LEFT JOIN commercial.inventory_variance_causes vc ON vc.tenant_id = i.tenant_id AND vc.code = i.reason_code' : ''}
             WHERE i.count_id = ?`,
           conCosto ? [fo.warehouse_id, countId] : [countId],
-        )) as { rows: { item_id: string; unidad: string | null; foto: number; contado: number | null; count_1: number | null; count_2: number | null; costo: number | null; no_comparable: boolean; fijado_a_mano: boolean; sku: string | null; nombre: string | null; causa_code: string | null; causa: string | null }[] };
+        )) as { rows: { item_id: string; unidad: string | null; foto: number; contado: number | null; count_1: number | null; count_2: number | null; costo: number | null; no_comparable: boolean; fijado_a_mano: boolean; sku: string | null; nombre: string | null; causa_code: string | null; causa: string | null; ajuste: number | null }[] };
         return rs.map((r) => ({
           item_id: r.item_id,
           unidad: r.unidad,
@@ -177,12 +181,17 @@ export async function leerIndicadores(db: Knex, countId: string, reloj: () => Da
           nombre: r.nombre,
           causa_code: r.causa_code,
           causa: conCausas ? r.causa : r.causa_code ? (ROTULO_DE_CAUSA.get(r.causa_code) ?? r.causa_code) : null,
+          ajuste: num(r.ajuste),
         }));
       });
 
       // ── Cuadrilla (las consultas del script) ──────────────────────────────────────────────
       const personas = await pieza<PersonaLeida[]>(t, async (sp) => {
-        const { rows: rs } = (await sp.raw(SQL_PERSONAS, b)) as { rows: { capturas: number; min_activos: number | null; min_presente: number | null }[] };
+        // `[ICR.Z1.3]` El ritmo con la hora del teléfono cuando la bitácora la trae (columna de H).
+        const conHoraTel = (await sp.raw(
+          `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.inventory_count_scan_log') AND attname = 'client_captured_at' AND NOT attisdropped) AS ok`,
+        )).rows[0]?.ok === true;
+        const { rows: rs } = (await sp.raw(sqlPersonas(conHoraTel ? HORA_DEL_TELEFONO : undefined), b)) as { rows: { capturas: number; min_activos: number | null; min_presente: number | null }[] };
         return rs.map((r) => ({ capturas: Number(r.capturas), min_activos: num(r.min_activos), min_presente: num(r.min_presente) }));
       });
       const ubicaciones_terminadas = await pieza<UbicacionTerminada[]>(t, async (sp) => {
@@ -229,7 +238,12 @@ export async function leerIndicadores(db: Knex, countId: string, reloj: () => Da
         }
         const estados: EstadoDeRack[] = racks.map((r) => estadoDeFilas(porRack.get(r.id) ?? []));
         const vuelta1_cerradas = racks.filter((r) => (porRack.get(r.id) ?? []).some((x) => x.pass === 1 && x.status === 'done')).length;
-        return { estados, vuelta1_cerradas };
+        // `[ICR.Z1.3]` Niveles declarados vacíos (por vuelta). Sin la tabla de H: no se dice nada (undefined).
+        const conNiveles = await existe(sp, 'commercial.inventory_count_level_state');
+        const niveles_vacios = conNiveles
+          ? Number((await sp('commercial.inventory_count_level_state').where({ count_id: countId, empty: true }).count<{ n: string }[]>('* as n'))[0]?.n ?? 0)
+          : undefined;
+        return { estados, vuelta1_cerradas, ...(niveles_vacios === undefined ? {} : { niveles_vacios }) };
       });
 
       // ── Línea base de Kepler ([A1] de esa sucursal), con su propio límite de tiempo ─────────

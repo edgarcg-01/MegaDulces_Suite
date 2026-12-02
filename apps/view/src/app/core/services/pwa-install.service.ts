@@ -14,6 +14,18 @@ const DISMISS_STORAGE_KEY = 'pwa-install-dismissed-at';
 const IOS_HINT_STORAGE_KEY = 'pwa-ios-hint-dismissed-at';
 const DISMISS_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 
+/**
+ * ⛔ `[ICR]` (auditoría visual de Edgar, 2-dic) **Las rutas de CONTEO no muestran «Instalar Mega Dulces».**
+ * El aviso tapaba la pantalla del contador y la del supervisor a media vuelta. Rutas: la pantalla del
+ * contador (`/almacen/inventory/count` y lo que cuelgue) y el detalle de un folio
+ * (`/almacen/inventory/sessions/:id`; no sus subpáginas). El detalle no sabe aquí si el folio está en
+ * conteo: se oculta en todo detalle de folio, a propósito (lado seguro). Pura.
+ */
+export function esRutaDeConteo(url: string | null | undefined): boolean {
+  const ruta = String(url ?? '').split(/[?#]/)[0].replace(/\/+$/, '');
+  return /^\/almacen\/inventory\/count(\/|$)/.test(ruta) || /^\/almacen\/inventory\/sessions\/[^/]+$/.test(ruta);
+}
+
 @Injectable({ providedIn: 'root' })
 export class PwaInstallService {
   private deferredPrompt: BeforeInstallPromptEvent | null = null;
@@ -68,6 +80,7 @@ export class PwaInstallService {
   }
 
   private showIosInstallHint(): void {
+    if (esRutaDeConteo(window.location.pathname)) return;
     const existing = document.querySelector('.pwa-install-prompt');
     if (existing) return;
     const el = document.createElement('div');
@@ -129,6 +142,12 @@ export class PwaInstallService {
       this.deferredPrompt = null;
       this.installPromptSource.next(false);
     }
+  }
+
+  /** `[ICR]` Quita el aviso si está en pantalla, SIN guardarlo como descartado (al salir del conteo puede volver). */
+  retirarAvisoEnRutaDeConteo(url: string): void {
+    if (!esRutaDeConteo(url)) return;
+    document.querySelector('.pwa-install-prompt')?.remove();
   }
 
   dismissInstallPrompt(): void {
@@ -194,6 +213,7 @@ export class PwaInstallService {
 
   // Métodos para mostrar notificaciones de instalación
   showInstallNotification(): void {
+    if (esRutaDeConteo(window.location.pathname)) return;
     if (this.canInstall() && !this.isInstalled()) {
       // Crear notificación personalizada
       this.createInstallPrompt();

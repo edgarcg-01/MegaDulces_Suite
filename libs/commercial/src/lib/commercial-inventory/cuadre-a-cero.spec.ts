@@ -69,6 +69,22 @@ describe('[ICR.Z1.8] calificar con libro ≤ 0 (decisión del PM)', () => {
     expect(esSobranteSobreLibroNoPositivo('cycle', -1, 1)).toBe(false);
     expect(esSobranteSobreLibroNoPositivo('full', 1, 5)).toBe(false);
   });
+
+  it('⭐ (integración) un total que se resuelve solo DENTRO de la tolerancia ya trae la causa `dentro_tolerancia`', () => {
+    // La simulación: P8 libro 100, contado 102, tolerancia 5 % → +2 se resuelve solo y con su causa.
+    expect(calificarRenglon({ type: 'full', libro: 100, contado: 102, umbralPct: 5 })).toMatchObject({
+      status: 'resolved', final_qty: 102, variance: 2, reason_code: 'dentro_tolerancia',
+    });
+    expect(calificarRenglon({ type: 'full', libro: 10, contado: 9, umbralPct: 10 })).toMatchObject({ reason_code: 'dentro_tolerancia' });
+  });
+
+  it('⛔ NEGATIVA: sin diferencia, con umbral 0 (no hay tolerancia que invocar) o en un cíclico, NO se inventa la causa', () => {
+    expect(calificarRenglon({ type: 'full', libro: 10, contado: 10, umbralPct: 5 })).toMatchObject({ status: 'resolved', reason_code: null });
+    expect(calificarRenglon({ type: 'full', libro: 10, contado: 3, umbralPct: 0 })).toMatchObject({ status: 'resolved', reason_code: null });
+    expect(calificarRenglon({ type: 'cycle', libro: 10, contado: 9, umbralPct: 10 })).toMatchObject({ status: 'resolved', reason_code: null });
+    // Fuera de tolerancia sigue en discrepancia (recuento), sin causa.
+    expect(calificarRenglon({ type: 'full', libro: 100, contado: 110, umbralPct: 5 })).toMatchObject({ status: 'discrepancy' });
+  });
 });
 
 describe('[ICR.Z1.10] la segunda firma', () => {

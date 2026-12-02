@@ -15,6 +15,7 @@ import { DrawerModule } from 'primeng/drawer';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { TableModule } from 'primeng/table';
 import { InventoryTrailComponent } from './inventory-trail.component'; // [ICR.Z.A3] rastro por renglón (G)
+import { InventorySinNombreAvisoComponent } from './inventory-sin-nombre-aviso.component'; // [ICR.Z1.17] productos sin nombre
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { ComercialService, type InventoryRackBoard } from '../comercial.service';
 import {
@@ -119,7 +120,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
   imports: [
     DatePipe, FormsModule, ButtonModule, TagModule, SelectModule, MultiSelectModule, InputTextModule, InputNumberModule, DialogModule,
     LoadStateComponent, SegmentedComponent, TableModule, DrawerModule, NgTemplateOutlet,
-    InventoryTrailComponent,
+    InventoryTrailComponent, InventorySinNombreAvisoComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -183,6 +184,8 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
           <!-- (3) Atiende ahora: máximo 5, por urgencia, un botón cada uno y el dato completo. -->
           <div class="sp-bloque">
             <h3 class="sp-h">Atiende ahora</h3>
+            <!-- [ICR.Z1.17] Lo anotado sin nombre pasaría a cero: primero, con su botón. -->
+            <app-inventory-sin-nombre-aviso [countId]="countId()" />
             @if (lecturaCola() !== 'ok') {
               <p class="sp-nada" [attr.aria-label]="lecturaCola() === 'error' ? 'Sin dato: no se pudo leer la cola' : 'Leyendo la cola'">—</p>
             } @else if (avisos().length) {

@@ -114,7 +114,33 @@ describe('[ICR.Z.A3] dinero: pasan a cero y diferencia (a costo, sin IVA)', () =
       bruta_pct_del_inventario: 62.22,
       renglones_con_diferencia: 3,
       renglones_sin_costo: 0,
+      base: 'estimado',
     });
+    expect(d.universo).toContain('ESTIMADO');
+  });
+  it('⭐ (integración) total RECONCILIADO: neta y bruta salen del ajuste del cierre; «capturar documento» va APARTE', () => {
+    // La simulación: P4 traspaso +8 a $40 → ajuste 0 (capturar documento). Antes entraba +$320 al neto.
+    const rs = [
+      R({ foto: 20, contado: 12, costo: 100, ajuste: -8 }),
+      R({ foto: 2, contado: 10, costo: 40, ajuste: 0, causa_code: 'transferencia' }),
+      R({ foto: -5, contado: 0, costo: 50, ajuste: 5 }),
+      R({ foto: 7, contado: 7, costo: 1, ajuste: 0 }),
+    ];
+    const d = calcularDiferencia(rs, true, true);
+    if (!d.medido) throw new Error(d.motivo);
+    expect(d.valor).toMatchObject({
+      neta_sin_iva: -550, bruta_sin_iva: 1050, base: 'ajuste_del_cierre', aparte_sin_iva: 320, renglones_aparte: 1, renglones_con_diferencia: 3,
+    });
+    expect(d.universo).toContain('adjustment_qty');
+    // ⛔ NEGATIVA: el mismo folio SIN cerrar es «estimado» y sí suma el traspaso (no hay causas aún).
+    const e = calcularDiferencia(rs, true, false);
+    if (!e.medido) throw new Error(e.motivo);
+    expect(e.valor).toMatchObject({ neta_sin_iva: -230, bruta_sin_iva: 1370, base: 'estimado' });
+    expect(e.valor).not.toHaveProperty('aparte_sin_iva');
+    // ⛔ NEGATIVA: un cíclico reconciliado no usa el ajuste del cuadre a cero.
+    const c = calcularDiferencia(rs, false, true);
+    if (!c.medido) throw new Error(c.motivo);
+    expect(c.valor.base).toBe('estimado');
   });
   it('folio cíclico: lo no contado queda fuera', () => {
     const d = calcularDiferencia(BASE, false);

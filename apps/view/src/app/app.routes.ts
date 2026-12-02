@@ -2192,6 +2192,25 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
       },
       {
+        // [ICR.Z1.9] [ICR.Z7] Ajuste y exportación a Kepler del inventario total (agente E). Leer
+        // pide SUPERVISAR; generar, exportar y acusar piden RECONCILIAR (lo valida el servidor).
+        path: 'inventory/sessions/:id/ajuste',
+        loadComponent: () => import('./modules/comercial/pages/comercial-inventory-ajuste-kepler.component').then(m => m.ComercialInventoryAjusteKeplerComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
+      },
+      {
+        // [ICR.Z.A3] Indicadores y reporte final del folio, con el rastro por producto (agente G).
+        path: 'inventory/sessions/:id/indicadores',
+        loadComponent: () => import('./modules/comercial/pages/comercial-inventory-indicadores.component').then(m => m.ComercialInventoryIndicadoresComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
+      },
+      {
+        // [ICR.Z.K] Informe final del inventario total (secciones 0-9, hallazgos, versión y firmas), agente K.
+        path: 'inventory/sessions/:id/informe',
+        loadComponent: () => import('./modules/comercial/pages/comercial-inventory-informe-final.component').then(m => m.ComercialInventoryInformeFinalComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
+      },
+      {
         // Fase I.5 — KPI de exactitud de inventario (IRA)
         path: 'inventory/ira',
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-ira.component').then(m => m.ComercialInventoryIraComponent),

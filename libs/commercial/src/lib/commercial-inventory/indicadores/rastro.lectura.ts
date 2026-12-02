@@ -157,6 +157,7 @@ export async function leerRastro(db: Knex, countId: string, itemId: string, relo
           `SELECT NULLIF(regexp_replace(coalesce(l.slot, ''), '[^0-9]', '', 'g'), '')::int AS vuelta,
                   l.quantity_native::float8 AS cantidad, l.unit AS unidad, l.unit_factor::float8 AS factor,
                   COALESCE(u.nombre, u.username) AS persona, COALESCE(r.code, b.code) AS ubicacion, l.applied_at AS en,
+                  nb.code AS nivel,
                   l.capture_kind AS clase,
                   (l.capture_kind IS DISTINCT FROM 'undo'
                    AND NOT EXISTS (
@@ -178,11 +179,13 @@ export async function leerRastro(db: Knex, countId: string, itemId: string, relo
              LEFT JOIN identity.users u ON u.id = l.applied_by
              LEFT JOIN commercial.v_warehouse_racks r ON r.id = l.aisle_id
              LEFT JOIN commercial.warehouse_bins b ON b.id = l.aisle_id
+             -- [ICR.Z1.3] El nivel de la captura; to_jsonb: funciona con y sin la columna de H.
+             LEFT JOIN commercial.warehouse_bins nb ON nb.id = (to_jsonb(l)->>'bin_id')::uuid
             WHERE l.count_id = ? AND l.item_id = ?
               AND (l.quantity_native IS NOT NULL OR l.capture_kind = 'undo')
             ORDER BY l.slot, l.applied_at, l.scan_uuid`,
           [countId, itemId],
-        )) as { rows: { vuelta: number | null; cantidad: number | null; unidad: string | null; factor: number | null; persona: string | null; ubicacion: string | null; en: Date | string; clase: string | null; viva: boolean }[] };
+        )) as { rows: { vuelta: number | null; cantidad: number | null; unidad: string | null; factor: number | null; persona: string | null; ubicacion: string | null; en: Date | string; clase: string | null; viva: boolean; nivel: string | null }[] };
         return rs.map((r) => ({
           vuelta: Number(r.vuelta ?? 0),
           cantidad: num(r.cantidad),
@@ -190,6 +193,7 @@ export async function leerRastro(db: Knex, countId: string, itemId: string, relo
           factor: num(r.factor),
           persona: r.persona,
           ubicacion: r.ubicacion,
+          nivel: r.nivel ?? null,
           en: iso(r.en) ?? '',
           clase: r.clase === 'add' || r.clase === 'undo' ? r.clase : 'replace',
           viva: r.viva === true,

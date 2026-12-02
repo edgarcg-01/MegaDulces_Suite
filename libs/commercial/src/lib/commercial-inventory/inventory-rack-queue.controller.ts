@@ -10,6 +10,9 @@ import type {
   SoltarRackRespuesta,
   TableroDeRacks,
 } from './inventory-rack-queue.service';
+import type { MapaDelConteo } from './mapa-del-conteo';
+import type { LoCuentaOtro } from './niveles-del-rack';
+import type { PersonaEnEspera } from './inventory-level-help.service';
 import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
 
@@ -117,5 +120,65 @@ export class InventoryRackQueueController {
   })
   board(@Param('id') id: string): Promise<TableroDeRacks> {
     return this.service.board(id);
+  }
+
+  /*
+    ⭐ `[ICR.Z0.8]` El conteo completa el mapa. Las tres son del SUPERVISOR (negadas al contador por
+    omisión, como el tablero): leer lo que se agrega y se propone quitar, agregarlo de un toque, y
+    aprobar lo que se quita de un toque por rack. Sólo en folio total y con el conteo terminado.
+  */
+  @Get(':id/rack/lo-cuenta-otro')
+  @UseGuards(RolesGuard)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Productos que la cola dio a contar (segundo conteo) a quien ya los contó en el primero: quedan para otra persona. contado_por_otro=false = pendiente — ICR.Z1.3' })
+  loCuentaOtro(@Param('id') id: string): Promise<LoCuentaOtro[]> {
+    return this.service.loCuentaOtro(id);
+  }
+
+  /*
+    ⭐ `[ICR.Z1.16]` Ayuda por niveles. `reparto` es del CONTADOR (sólo lee: mis niveles y quién me
+    ayuda, sin cantidades); `en-espera` es del SUPERVISOR («Atiende ahora»: quién pasó a recontador).
+  */
+  @ContadorPuede()
+  @Get(':id/rack/reparto')
+  @UseGuards(ContarOAsignadoGuard)
+  @ApiOperation({ summary: 'Mi anaquel y quién me ayuda (o la ayuda que estoy dando), sin tocar la cola — ICR.Z1.16' })
+  reparto(@Param('id') id: string): ReturnType<InventoryRackQueueService['reparto']> {
+    return this.service.reparto(id);
+  }
+
+  @Get(':id/rack/en-espera')
+  @UseGuards(RolesGuard)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Personas que ya no tenían anaquel ni niveles que repartir: pasan a recontador — ICR.Z1.16' })
+  enEspera(@Param('id') id: string): Promise<PersonaEnEspera[]> {
+    return this.service.enEspera(id);
+  }
+
+  @Get(':id/map')
+  @UseGuards(RolesGuard)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Mapa que deja el conteo: lo encontrado donde no estaba asignado (se agrega) y lo asignado que no apareció (se propone quitar, por rack) — ICR.Z0.8' })
+  mapa(@Param('id') id: string): Promise<MapaDelConteo> {
+    return this.service.mapa(id);
+  }
+
+  @Post(':id/map/apply')
+  @UseGuards(RolesGuard)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Agrega al mapa todo lo encontrado en el conteo donde no estaba (origen encontrado_en_conteo). Idempotente — ICR.Z0.8' })
+  aplicarMapa(@Param('id') id: string): Promise<{ agregadas: number; ya_estaban: number; no_agregables: number }> {
+    return this.service.aplicarMapa(id);
+  }
+
+  @Post(':id/map/remove')
+  @UseGuards(RolesGuard)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Aprueba quitar del mapa lo propuesto en UN rack (todo, o sólo assignment_ids). No borra: deleted_at + folio — ICR.Z0.8' })
+  quitarDelMapa(
+    @Param('id') id: string,
+    @Body() body: { aisle_id?: string | null; assignment_ids?: string[] | null },
+  ): Promise<{ quitadas: number; siguen_propuestas: number }> {
+    return this.service.quitarDelMapa(id, body ?? {});
   }
 }

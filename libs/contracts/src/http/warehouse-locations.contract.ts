@@ -54,6 +54,81 @@ export const LOCATION_KINDS: ReadonlyArray<{ key: LocationKind; label: string }>
 ];
 
 /**
+ * `[ICR.Z1.7]` **Qué es la mercancía de una ubicación PARA EL INVENTARIO** (columna
+ * `warehouse_bins.inventory_class`, migración `20261202072156`). Es otra pregunta que `tipo`
+ * (`LocationKind`, el uso para surtir): una cabecera es `tienda_cabecera` para surtir y `venta`
+ * para el inventario.
+ *
+ * El EFECTO de cada tipo (qué entra al ajuste, qué es merma conocida) vive en UN solo lugar del
+ * backend: `efectoDeUbicacion()` en `libs/commercial/.../commercial-inventory/efecto-de-ubicacion.ts`.
+ * Aquí sólo el nombre y la frase que lee la gente; una prueba allá exige que digan lo mismo.
+ */
+export type InventoryClass =
+  | 'venta'
+  | 'bodega'
+  | 'anden'
+  | 'devolucion'
+  | 'danado'
+  | 'no_vendible'
+  | 'ajeno'
+  | 'transito';
+
+export interface InventoryClassInfo {
+  key: InventoryClass;
+  /** Cómo se llama en el piso. */
+  label: string;
+  /** Qué le pasa a lo que se cuenta aquí, en una frase. */
+  que_pasa: string;
+}
+
+/** El orden es el de la pantalla: primero lo normal, luego la merma conocida, al final lo que no se ajusta. */
+export const INVENTORY_CLASSES: ReadonlyArray<InventoryClassInfo> = [
+  { key: 'venta', label: 'Piso de venta', que_pasa: 'Se cuenta y entra al inventario normal.' },
+  { key: 'bodega', label: 'Bodega', que_pasa: 'Se cuenta y entra al inventario normal.' },
+  { key: 'anden', label: 'Andén o recepción', que_pasa: 'Se cuenta y entra al inventario normal.' },
+  { key: 'devolucion', label: 'Devoluciones de cliente', que_pasa: 'Se cuenta y se reporta aparte como merma conocida (devolución), no como faltante.' },
+  { key: 'danado', label: 'Dañado', que_pasa: 'Se cuenta y se reporta aparte como merma conocida (dañado), no como faltante.' },
+  { key: 'no_vendible', label: 'No vendible o caducado', que_pasa: 'Se cuenta y se reporta aparte como merma conocida (caducado), no como faltante.' },
+  { key: 'ajeno', label: 'Ajeno (consignación o de terceros)', que_pasa: 'Se cuenta, pero no es nuestro: no entra al ajuste.' },
+  { key: 'transito', label: 'En tránsito', que_pasa: 'Se cuenta y se declara aparte: no se ajusta.' },
+];
+
+/** El tipo con que nace una ubicación de tienda (las de zona B nacen `bodega`: lo pone la base). */
+export const INVENTORY_CLASS_DEFAULT: InventoryClass = 'venta';
+
+export function esInventoryClass(x: unknown): x is InventoryClass {
+  return typeof x === 'string' && INVENTORY_CLASSES.some((k) => k.key === x);
+}
+
+export function inventoryClassLabel(x: InventoryClass | null | undefined): string {
+  if (x == null) return 'Sin dato';
+  return INVENTORY_CLASSES.find((k) => k.key === x)?.label ?? x;
+}
+
+/**
+ * `PATCH warehouse/locations/inventory-class` — cambia el tipo de una o muchas ubicaciones de UN
+ * almacén. `racks` son códigos de rack (`TA01`): cambia TODOS sus niveles vivos. `bin_ids` son
+ * niveles sueltos. Al menos uno de los dos. Tope: `INVENTORY_CLASS_BATCH_MAX` ubicaciones.
+ */
+export interface SetInventoryClassBody {
+  warehouse_id: string;
+  inventory_class: InventoryClass;
+  racks?: string[] | null;
+  bin_ids?: string[] | null;
+}
+
+export const INVENTORY_CLASS_BATCH_MAX = 2000;
+
+export interface SetInventoryClassResult {
+  inventory_class: InventoryClass;
+  /** Ubicaciones que cambiaron de tipo. */
+  cambiadas: number;
+  /** Ubicaciones que ya tenían ese tipo (no se tocan ni se re-firman). */
+  ya_estaban: number;
+  ubicaciones: Array<{ id: string; code: string; inventory_class: InventoryClass }>;
+}
+
+/**
  * `[UB.NV.1]` El nivel más alto que admite un rack. Subió de **6 a 9** el 2026-11-26, a pedido de
  * Edgar, porque la tienda tiene anaqueles más altos que el tope: **11 racks de Padre Hidalgo ya
  * estaban topados en el 6** y no había forma de dar de alta el séptimo entrepaño.
@@ -358,6 +433,11 @@ export interface WarehouseLocationRow {
   rack: number | null;
   nivel: number | null;
   tipo: LocationKind | null;
+  /**
+   * `[ICR.Z1.7]` Qué es su mercancía para el inventario. `null` = NO MEDIDO (la migración
+   * `20261202072156` no está aplicada); nunca se pinta como «venta» por omisión.
+   */
+  inventory_class?: InventoryClass | null;
   estado: LocationStatus;
   motivo_estado: string | null;
   pick_sequence: number | null;
@@ -811,4 +891,216 @@ export function resolvePresentation(
   const disponibles = validos.map((x) => `${x.peldano} = ${x.rotulo ?? 'sin rótulo'}`).join(', ');
   if (!hits.length) return { ok: false, motivo: `«${txt}» no es una presentación de este producto aquí. Tiene: ${disponibles}.` };
   return { ok: false, motivo: `«${txt}» aparece en más de un peldaño. Usa el número: ${disponibles}.` };
+}
+
+// ── [ICR.Z.P2] Etiquetas de nivel impresas ─────────────────────────────────────────────────────
+
+/** El papel en que salió la etiqueta de un nivel. Mismo vocabulario que el CHECK de la tabla. */
+export const LABEL_PAPERS = ['rollo_55x25', 'rollo_60x29', 'carta_30', 'carta_10', 'rollo_medida'] as const;
+export type LabelPaper = (typeof LABEL_PAPERS)[number];
+
+/** `POST /warehouse/label-prints`: los niveles que se acaban de mandar a imprimir. */
+export interface RegisterLabelPrintsBody {
+  warehouse_id: string;
+  bin_ids: string[];
+  paper: LabelPaper;
+}
+
+export interface RegisterLabelPrintsResult {
+  print_batch_id: string;
+  anotadas: number;
+  /** Los `bin_ids` que no son de ese almacén (o no existen): no se anotan y se dice. */
+  ignoradas: number;
+  printed_at: string;
+}
+
+/** Un nivel que ya salió impreso alguna vez. */
+export interface LabelPrintedBin {
+  bin_id: string;
+  veces: number;
+  ultima_at: string;
+  ultima_por: string;
+}
+
+/**
+ * `GET /warehouse/label-prints?warehouse_id=`. `medido: false` = no se puede saber qué ya se imprimió
+ * (falta la migración): la pantalla imprime igual pero NO ofrece el filtro «sólo las que faltan».
+ */
+export type LabelPrintsResponse =
+  | { medido: true; warehouse_id: string; impresas: LabelPrintedBin[] }
+  | { medido: false; warehouse_id: string; motivo: string };
+
+// ── `[ICR.Z1.7]` El tipo de ubicación, leído por el conteo ─────────────────────────────────────
+
+/** Qué hace un tipo con lo que se cuenta ahí (lo decide `efectoDeUbicacion()` del backend). */
+export type InventoryEffectClass = 'vendible' | 'merma_conocida' | 'ajeno' | 'transito';
+
+export interface InventoryClassLevel {
+  bin_id: string;
+  code: string;
+  nivel: number | null;
+  inventory_class: InventoryClass;
+  efecto: InventoryEffectClass;
+  /** Si el tipo se cambió DESPUÉS del corte del folio (`cut_at`, o `started_at` si no hay corte). */
+  cambiado_despues_del_corte: boolean;
+}
+
+export interface InventoryClassRack {
+  /** El id del rack en la cola (`v_warehouse_racks.id`, el `aisle_id` de la bitácora). */
+  aisle_id: string;
+  code: string;
+  /** El tipo de TODOS sus niveles vivos, o `mixto` si no es uno solo. */
+  inventory_class: InventoryClass | 'mixto';
+  niveles: InventoryClassLevel[];
+}
+
+/**
+ * `GET commercial/inventory/counts/:id/location-classes` — el tipo de cada rack y nivel del almacén
+ * del folio. Sin cantidades: lo puede leer quien cuenta. `medido: false` = sin la migración.
+ */
+export type InventoryLocationClasses =
+  | {
+      medido: true;
+      count_id: string;
+      warehouse_id: string;
+      racks: InventoryClassRack[];
+      /** Ubicaciones vivas por tipo (todas las familias, rack o no). */
+      resumen: Record<InventoryClass, number>;
+    }
+  | { medido: false; count_id: string; warehouse_id: string | null; motivo: string };
+
+/**
+ * De dónde sale el tipo de una captura:
+ *  · `nivel` — la captura trae su nivel (`scan_log.bin_id`, `[ICR.Z1.3]`).
+ *  · `rack` — sin nivel, pero todos los niveles del rack son del mismo tipo.
+ *  · `rack_mixto_sin_nivel` — sin nivel y el rack mezcla tipos: NO se sabe (`inventory_class: null`).
+ *  · `sin_ubicacion` — capturada sin rack (el montón): NO se sabe.
+ */
+export type InventoryClassOrigin = 'nivel' | 'rack' | 'rack_mixto_sin_nivel' | 'sin_ubicacion';
+
+export interface CountedByClassPart {
+  item_id: string;
+  product_id: string | null;
+  /** La vuelta: `count_1`, `count_2`, `count_3`. */
+  slot: string;
+  /** `null` = no se sabe de qué tipo vino (ver `origen`): entra al cuadre como vendible y se declara. */
+  inventory_class: InventoryClass | null;
+  efecto: InventoryEffectClass | null;
+  origen: InventoryClassOrigin;
+  /** Suma de `quantity_native` de las capturas VIVAS (pliegue de `[ICR.Z1.14]`): la unidad del teórico. */
+  cantidad: number;
+  capturas: number;
+}
+
+export interface CountedByClassTotals {
+  slot: string;
+  vendible: number;
+  merma_conocida: number;
+  ajeno: number;
+  transito: number;
+  /** Lo contado sin tipo sabido (montón, rack mixto sin nivel): entra al cuadre como vendible. */
+  sin_tipo: number;
+}
+
+/**
+ * `GET commercial/inventory/counts/:id/counted-by-class` — qué parte de lo contado vino de cada
+ * tipo, por renglón y vuelta. Lleva cantidades: SUPERVISAR, y negado a quien cuenta el folio.
+ */
+export type CountedByClass =
+  | {
+      medido: true;
+      count_id: string;
+      partes: CountedByClassPart[];
+      totales: CountedByClassTotals[];
+      /** Niveles cuyo tipo se cambió después del corte: el capitán lo revisa antes de firmar. */
+      cambiados_despues_del_corte: Array<{ bin_id: string; code: string; inventory_class: InventoryClass; set_at: string }>;
+    }
+  | { medido: false; count_id: string; motivo: string };
+
+// ── `[ICR.Z0.2]` La revisión del mapa contra el piso (cuenta física del capitán) ──────────────
+
+/** Lo que el capitán dice de un anaquel: existe con todas sus etiquetas · le faltan · no existe. */
+export type MapReviewVerdict = 'ok' | 'faltan_etiquetas' | 'no_existe';
+
+export const MAP_REVIEW_VERDICTS: ReadonlyArray<{ key: MapReviewVerdict; label: string }> = [
+  { key: 'ok', label: 'Existe y tiene etiqueta en cada nivel' },
+  { key: 'faltan_etiquetas', label: 'Faltan etiquetas' },
+  { key: 'no_existe', label: 'No existe' },
+];
+
+export interface MapReviewLevel {
+  bin_id: string;
+  code: string;
+  nivel: number | null;
+}
+
+export interface MapReviewRack {
+  /** `TA01`: zona, pasillo y rack. */
+  code: string;
+  zona: LocationZone;
+  pasillo: string;
+  rack: number;
+  /** Niveles vivos (vacío si ya se dio de baja). */
+  niveles: MapReviewLevel[];
+  veredicto: null | {
+    verdict: MapReviewVerdict;
+    niveles_sin_etiqueta: number[];
+    checked_by_name: string | null;
+    checked_at: string;
+    /** Se dio de baja desde esta revisión. */
+    dado_de_baja: boolean;
+  };
+}
+
+export interface MapReviewSummary {
+  racks_total: number;
+  racks_ok: number;
+  racks_faltan_etiquetas: number;
+  racks_no_existe: number;
+  racks_dados_de_baja: number;
+  fuera_del_mapa: number;
+  fuera_del_mapa_nota: string | null;
+}
+
+export interface MapReviewHeader {
+  id: string;
+  status: 'abierta' | 'terminada';
+  started_by_name: string | null;
+  started_at: string;
+  finished_by_name: string | null;
+  finished_at: string | null;
+  /** Sólo en una terminada: el resumen congelado al terminar. */
+  resumen: MapReviewSummary | null;
+}
+
+/**
+ * `GET warehouse/locations/map-review?warehouse_id=` — la revisión abierta (o la última terminada)
+ * y los anaqueles del mapa con su veredicto. `medido: false` = falta la migración `20261202080009`.
+ */
+export type MapReviewResponse =
+  | {
+      medido: true;
+      warehouse: { id: string; code: string; name: string };
+      revision: MapReviewHeader | null;
+      anaqueles: MapReviewRack[];
+    }
+  | { medido: false; warehouse: { id: string; code: string; name: string } | null; motivo: string };
+
+export interface MapReviewVerdictBody {
+  verdict: MapReviewVerdict;
+  /** Obligatorio (y sólo) con `faltan_etiquetas`: los niveles sin etiqueta. */
+  niveles_sin_etiqueta?: number[] | null;
+}
+
+export interface MapReviewFinishBody {
+  /** Anaqueles que hay en el piso y NO están en el mapa (0 si ninguno). */
+  fuera_del_mapa: number;
+  nota?: string | null;
+}
+
+export interface MapReviewDeactivateResult {
+  rack: string;
+  dadas_de_baja: number;
+  /** Asignaciones de productos SIN existencia que se quitaron junto con el anaquel. */
+  asignaciones_quitadas: number;
 }

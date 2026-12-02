@@ -8,6 +8,36 @@ import {
 } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
+import {
+  faltaParaCerrar,
+  leerLoCuentaOtro,
+  type LoCuentaOtro,
+  nivelesConEstado,
+  nivelesDeclaradosVacios,
+  nivelesDelRack,
+  nivelesVisitados,
+  NIVELES_SIN_DECLARAR,
+  NIVEL_VACIO_CON_CAPTURAS,
+  type NivelDelRack,
+} from './niveles-del-rack';
+import {
+  aplicarEncontrados,
+  leerMapaDelConteo,
+  quitarPropuestasDelRack,
+  type MapaDelConteo,
+} from './mapa-del-conteo';
+import {
+  asignarAyudaPorNiveles,
+  ayudaAbiertaDe,
+  ayudaPorNivelesLista,
+  cerrarMiParte,
+  personasEnEspera,
+  repartoDelAnaquel,
+  type AyudaPorNiveles,
+  type CierreDeMiParte,
+  type PersonaEnEspera,
+  type RepartoDelAnaquel,
+} from './inventory-level-help.service';
 
 /**
  * ⭐⭐ `[ICR.M8]` — **UN RACK TIENE UN SOLO DUEÑO A LA VEZ.**
@@ -82,10 +112,28 @@ export interface RackDeLaCola {
   taken_at: string | null;
   /** Qué productos ya se contaron en este rack en esta vuelta (sin cantidades: el conteo es ciego). */
   ya_contado?: { product_id: string | null; product_sku: string | null; name: string | null }[];
+  /**
+   * ⭐ `[ICR.Z1.3]` Los niveles del rack (sus `warehouse_bins` activos, en orden) y el estado de
+   * cada uno en ESTA vuelta: `contado` · `vacio` (declarado al cerrar) · `pendiente`. Vacío en el
+   * montón «sin rack». Es la tira «TC06 · nivel 2 de 5» de la pantalla. Sin cantidades.
+   */
+  niveles?: NivelDelRack[];
+  /**
+   * ⭐ `[ICR.Z1.16]` Si el anaquel se partió para dar ayuda: qué niveles son míos y quién más cuenta
+   * aquí (con los suyos). Es el aviso «Te ayuda Pedro con los niveles 4 y 5». Ausente = sin partir.
+   */
+  reparto?: RepartoDelAnaquel;
 }
 
 export interface TomarSiguienteRespuesta {
-  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado';
+  /**
+   * `ayuda` (`[ICR.Z1.16]`) = no había anaquel libre: la cola te dio niveles de un anaquel tomado
+   * (`ayuda`). `recontador` = tampoco había qué partir: ve con tu supervisor por la lista de recuento.
+   * `sin_libres`/`terminado` sólo salen sin la migración `20261202071719` (comportamiento anterior).
+   */
+  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador';
+  /** `[ICR.Z1.16]` Sólo en `ayuda`: el anaquel, mis niveles, de quién salieron y los que él sigue contando. */
+  ayuda?: AyudaPorNiveles;
   rack: RackDeLaCola | null;
   /** Racks libres que quedan en la cola para CUALQUIERA (no sólo para quien pregunta). */
   libres: number;
@@ -156,6 +204,17 @@ export interface CerrarRackRespuesta {
     faltan_del_catalogo: number | null;
     /** `[ICR.Z1.2]` `true` = se cerró declarándolo VACÍO a propósito (`closed_empty`). */
     vacio: boolean;
+    /**
+     * ⭐ `[ICR.Z1.3]` Los niveles del rack al cerrarlo: cuántos hay, cuántos se contaron y cuántos se
+     * declararon vacíos. `null` = el rack no tiene niveles en el mapa (o es el montón) o se cerró vacío entero.
+     */
+    niveles: { total: number; contados: number; vacios: number } | null;
+    /**
+     * ⭐ `[ICR.Z1.16]` El anaquel está partido y quedan niveles de otra persona: se cerraron sólo LOS
+     * MÍOS (`niveles` habla de ellos) y el anaquel sigue abierto. `paso_a` = a quién pasó, si yo lo
+     * tenía. Ausente = el anaquel se cerró entero, como siempre.
+     */
+    mi_parte?: CierreDeMiParte;
   };
   siguiente: TomarSiguienteRespuesta;
 }
@@ -169,6 +228,14 @@ export interface CerrarRackPedido {
    * `RACK_VACIO_CON_CAPTURAS` si el rack ya tiene capturas vivas en esa vuelta.
    */
   vacio?: boolean;
+  /**
+   * ⭐ `[ICR.Z1.3]` Los niveles (`warehouse_bins.id`) que la persona declaró VACÍOS en la ventana de
+   * «Terminé» («Nivel 4: ¿vacío?» → «Vacío»). Mandarlo —aunque sea `[]`— dice que la pantalla
+   * cuenta por nivel: entonces ⛔ el rack no se cierra con un nivel sin captura viva y sin declarar
+   * (409 `NIVELES_SIN_DECLARAR`, con la lista). También se exige si el rack ya tiene alguna captura
+   * con nivel en esta vuelta. Ausente y sin capturas con nivel = la pantalla vieja: cierra como hoy.
+   */
+  niveles_vacios?: string[];
 }
 
 /** `[ICR.Z1.2]` Llave estable del 409 de «cerrar vacío» con capturas: la pantalla la distingue de los demás 409. */
@@ -501,12 +568,26 @@ export class InventoryRackQueueService {
       await trx.raw(`SELECT pg_advisory_xact_lock(hashtext(?))`, [`icr-m8-rack:${countId}:${uid}`]);
 
       await this.ensureQueue(trx, folio, uid);
+      // `[ICR.Z1.16]` Sin la migración de la ayuda por niveles, la cola se comporta como antes.
+      const ayudaLista = await ayudaPorNivelesLista(trx);
+      if (!ayudaLista) this.logger.warn(`[ICR.Z1.16] NO MEDIDO: falta la migración 20261202071719; la ayuda por niveles no se reparte.`);
 
       const mio = await this.rackDe(trx, countId, uid);
       if (mio) {
         mio.ya_contado = await this.yaContadoEn(trx, countId, mio.aisle_id, mio.pass);
+        // ⭐ `[ICR.Z1.3]` La tira de niveles: el mapa del rack y el estado de cada nivel en esta vuelta.
+        mio.niveles = await nivelesConEstado(trx, countId, mio.aisle_id, mio.pass);
+        // ⭐ `[ICR.Z1.16]` Si alguien me ayuda en este anaquel, la pantalla lo anuncia con ventana.
+        const reparto = ayudaLista ? await repartoDelAnaquel(trx, countId, mio.aisle_id, mio.pass, uid) : null;
+        if (reparto?.partido) mio.reparto = reparto;
         return { estado: 'ya_era_tuyo', rack: mio, libres: await this.libres(trx, countId), puedes_unirte: [] };
       }
+
+      // ⭐ `[ICR.Z1.16]` Quien está ayudando con niveles de otro anaquel sigue ahí hasta cerrarlos:
+      // no se le entrega un anaquel libre encima (una persona, un trabajo).
+      const ayudaAbierta = ayudaLista ? await ayudaAbiertaDe(trx, countId, uid) : null;
+      if (ayudaAbierta)
+        return { estado: 'ayuda', ayuda: ayudaAbierta, rack: null, libres: await this.libres(trx, countId), puedes_unirte: [] };
 
       // ⭐⭐ LA CARRERA SE RESUELVE ACÁ, EN LA BASE.
       //
@@ -560,11 +641,30 @@ export class InventoryRackQueueService {
       if (tomado) {
         const rack = await this.decorar(trx, tomado.aisle_id, tomado.pass, tomado.taken_at);
         rack.ya_contado = await this.yaContadoEn(trx, countId, rack.aisle_id, rack.pass);
+        rack.niveles = await nivelesConEstado(trx, countId, rack.aisle_id, rack.pass);
         this.logger.log(`[ICR.M8] folio ${folio.folio}: rack ${rack.code} (vuelta ${rack.pass}) → ${uid}`);
         return { estado: 'asignado', rack, libres: await this.libres(trx, countId), puedes_unirte: [] };
       }
 
-      // No quedó nada libre PARA ESTA PERSONA. Dos casos muy distintos, y se distinguen.
+      /*
+        ⭐⭐ `[ICR.Z1.16]` No quedó nada libre PARA ESTA PERSONA (decisión 22). Antes se le ofrecía
+        «unirse» al anaquel entero —que la pantalla nunca mostró— y se quedaba parada. Ahora la cola
+        le asigna sola la mitad superior de los niveles pendientes del anaquel tomado con más niveles
+        por contar; si no hay qué partir, pasa a recontador y el supervisor la ve en «Atiende ahora».
+      */
+      if (ayudaLista) {
+        const r = await asignarAyudaPorNiveles(trx, countId, uid);
+        if (r.estado === 'ayuda') {
+          this.logger.log(
+            `[ICR.Z1.16] folio ${folio.folio}: ${uid} ayuda en ${r.ayuda.code} (vuelta ${r.ayuda.pass}) con ` +
+              `${r.ayuda.mis_niveles.map((n) => n.code).join(', ')} de ${r.ayuda.dueno.nombre}`,
+          );
+          return { estado: 'ayuda', ayuda: r.ayuda, rack: null, libres: await this.libres(trx, countId), puedes_unirte: [] };
+        }
+        return { estado: 'recontador', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: r.motivo };
+      }
+
+      // Sin la migración: el comportamiento anterior. Dos casos muy distintos, y se distinguen.
       const ocupados = await this.ocupadosParaUnirse(trx, countId, uid);
       if (ocupados.length) {
         return {
@@ -615,9 +715,41 @@ export class InventoryRackQueueService {
     if (dto?.vacio !== undefined && dto.vacio !== null && typeof dto.vacio !== 'boolean')
       throw new BadRequestException('vacio debe ser true o false');
     const vacio = dto?.vacio === true;
+    // ⭐ `[ICR.Z1.3]` La lista de niveles declarados vacíos: `undefined` = pantalla vieja.
+    let declaradosAhora: Set<string> | undefined;
+    if (dto?.niveles_vacios !== undefined && dto.niveles_vacios !== null) {
+      if (!Array.isArray(dto.niveles_vacios) || dto.niveles_vacios.some((b) => typeof b !== 'string' || !UUID.test(b)))
+        throw new BadRequestException('niveles_vacios debe ser una lista de bin_id');
+      declaradosAhora = new Set(dto.niveles_vacios.map((b) => b.toLowerCase()));
+    }
 
-    const cerrado = await this.tk.run(async (trx) => {
+    const cerrado = await this.tk.run(async (trx): Promise<CerrarRackRespuesta['cerrado']> => {
       const folio = await this.folioOrThrow(trx, countId);
+
+      // ⭐ `[ICR.Z1.16]` Anaquel partido: cada dueño cierra SUS niveles; el anaquel se cierra entero
+      // (abajo, por el camino de siempre) sólo cuando ya no quedan niveles de otra persona.
+      const parte = await cerrarMiParte(trx, {
+        countId,
+        uid,
+        aisleId: pedido,
+        declaradosAhora,
+        vacio,
+      });
+      if (!parte.sigue) {
+        this.logger.log(
+          `[ICR.Z1.16] folio ${countId}: ${uid} cerró sus niveles de ${parte.cerrado.aisle_id} (vuelta ${parte.cerrado.pass}); ` +
+            `siguen ${parte.cerrado.sigue_contando.map((s) => s.nombre).join(', ') || 'nadie'}` +
+            (parte.cerrado.paso_a ? `; el anaquel pasa a ${parte.cerrado.paso_a.nombre}` : ''),
+        );
+        return {
+          aisle_id: parte.cerrado.aisle_id,
+          pass: parte.cerrado.pass,
+          faltan_del_catalogo: null,
+          vacio: false,
+          niveles: parte.cerrado.niveles,
+          mi_parte: parte.cerrado,
+        };
+      }
 
       let q = trx('commercial.inventory_count_rack_state')
         .where({ count_id: countId, holder_id: uid, status: 'taken' });
@@ -673,6 +805,61 @@ export class InventoryRackQueueService {
             capturas,
             productos,
           });
+        }
+      }
+
+      /*
+        ⭐⭐ `[ICR.Z1.3]` **Un rack no se cierra con un nivel sin visitar y sin declarar.** Edgar,
+        2026-12-02: el contador lee la etiqueta de cada nivel y cuenta, «y así hasta terminar los
+        niveles del rack». Al tocar «Terminé», la pantalla pregunta por cada nivel sin captura
+        («Nivel 4: ¿vacío?») y manda los vacíos aquí. Un nivel queda cubierto si tiene una captura
+        VIVA en esta vuelta (el pliegue de `[ICR.Z1.14]`: deshacer la saca), si ya estaba declarado
+        vacío, o si viene declarado ahora. Lo que falte → 409 con la lista y, como la decisión va en
+        la misma transacción que el UPDATE, el rack sigue siendo tuyo.
+        Se exige cuando la pantalla cuenta por nivel (manda `niveles_vacios`) o el rack ya tiene
+        alguna captura con nivel. La pantalla vieja (sin la lista y sin niveles) cierra como hoy.
+      */
+      let resumenNiveles: CerrarRackRespuesta['cerrado']['niveles'] = null;
+      if (!vacio && fila.aisle_id) {
+        const niveles = await nivelesDelRack(trx, fila.aisle_id);
+        const pase = Number(fila.pass);
+        const visitados = await nivelesVisitados(trx, countId, fila.aisle_id, pase);
+        const exigir = declaradosAhora !== undefined || visitados.size > 0;
+        if (exigir && niveles.length) {
+          const yaVacios = await nivelesDeclaradosVacios(trx, countId, fila.aisle_id, pase);
+          const ahora = declaradosAhora ?? new Set<string>();
+          const { pendientes, contradicen, ajenos } = faltaParaCerrar(niveles, visitados, yaVacios, ahora);
+          if (ajenos.length) throw new BadRequestException('niveles_vacios trae ubicaciones que no son niveles de este rack.');
+          if (contradicen.length)
+            throw new ConflictException({
+              statusCode: 409, error: 'Conflict', code: NIVEL_VACIO_CON_CAPTURAS,
+              message: `${contradicen.map((n) => n.code).join(', ')} ya tiene capturas en esta vuelta: no está vacío.`,
+              aisle_id: fila.aisle_id, pass: pase, niveles: contradicen,
+            });
+          if (pendientes.length)
+            throw new ConflictException({
+              statusCode: 409, error: 'Conflict', code: NIVELES_SIN_DECLARAR,
+              message: `Faltan niveles por contar o declarar vacíos: ${pendientes.map((n) => n.code).join(', ')}.`,
+              aisle_id: fila.aisle_id, pass: pase, niveles: pendientes,
+            });
+          for (const binId of ahora) {
+            if (yaVacios.has(binId)) continue;
+            await trx.raw(
+              `INSERT INTO commercial.inventory_count_level_state
+                 (tenant_id, count_id, aisle_id, pass, bin_id, empty, declared_by, declared_at, created_by, updated_by)
+               VALUES (public.current_tenant_id(), ?, ?::uuid, ?, ?::uuid, true, ?::uuid, now(), ?::uuid, ?::uuid)
+               ON CONFLICT (tenant_id, count_id, bin_id, pass)
+               DO UPDATE SET empty = true, declared_by = EXCLUDED.declared_by, declared_at = now(),
+                             updated_at = now(), updated_by = EXCLUDED.updated_by`,
+              [countId, fila.aisle_id, pase, binId, uid, uid, uid],
+            );
+          }
+          const vaciosFinal = new Set([...yaVacios, ...ahora]);
+          resumenNiveles = {
+            total: niveles.length,
+            contados: niveles.filter((n) => visitados.has(n.bin_id)).length,
+            vacios: niveles.filter((n) => !visitados.has(n.bin_id) && vaciosFinal.has(n.bin_id)).length,
+          };
         }
       }
 
@@ -739,6 +926,7 @@ export class InventoryRackQueueService {
         pass: Number(fila.pass),
         faltan_del_catalogo: faltanDelCatalogo,
         vacio,
+        niveles: resumenNiveles,
       };
     });
     if (vacio) this.logger.log(`[ICR.Z1.2] folio ${countId}: rack ${cerrado.aisle_id ?? SIN_RACK} (vuelta ${cerrado.pass}) cerrado VACÍO por ${uid}`);
@@ -834,6 +1022,7 @@ export class InventoryRackQueueService {
 
       const rack = await this.decorar(trx, fila.aisle_id, fila.pass, fila.taken_at);
       rack.ya_contado = await this.yaContadoEn(trx, countId, rack.aisle_id, rack.pass);
+      rack.niveles = await nivelesConEstado(trx, countId, rack.aisle_id, rack.pass);
       const retomado = fila.holder_id === uid;
       this.logger.log(
         `[ICR.M8] folio ${countId}: ${uid} ${retomado ? 'RETOMÓ el' : 'se UNIÓ al'} rack ${rack.code} (vuelta ${rack.pass})`,
@@ -991,6 +1180,74 @@ export class InventoryRackQueueService {
         },
       };
     });
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+  // 6. `[ICR.Z0.8]` El conteo completa el mapa (supervisor)
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * ⭐ `[ICR.Z1.3]` `GET :id/rack/lo-cuenta-otro` — los pares (producto, anaquel, vuelta) que la cola le
+   * dio a quien ya los contó en el primer conteo y quedaron para otra persona. Pendiente =
+   * `contado_por_otro: false`. Lo leen la compuerta (C) y «Atiende ahora» del supervisor.
+   */
+  async loCuentaOtro(countId: string): Promise<LoCuentaOtro[]> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    return this.tk.run((trx) => leerLoCuentaOtro(trx, countId));
+  }
+
+  /**
+   * ⭐ `[ICR.Z1.16]` `GET :id/rack/reparto` — sólo lee. Lo que la pantalla del contador consulta cada
+   * tanto para enterarse, sin tocar la cola, de que alguien le ayuda («Te ayuda Pedro con los niveles
+   * 4 y 5») o de que ya no le queda nada en el anaquel. Sin la migración: `{ lista: false }`.
+   */
+  async reparto(countId: string): Promise<{ lista: boolean; rack: RackDeLaCola | null; reparto: RepartoDelAnaquel | null; ayuda: AyudaPorNiveles | null }> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    const uid = this.userId();
+    return this.tk.run(async (trx) => {
+      if (!(await ayudaPorNivelesLista(trx))) return { lista: false, rack: null, reparto: null, ayuda: null };
+      const mio = await this.rackDe(trx, countId, uid);
+      if (mio) {
+        const r = await repartoDelAnaquel(trx, countId, mio.aisle_id, mio.pass, uid);
+        return { lista: true, rack: mio, reparto: r.partido ? r : null, ayuda: null };
+      }
+      return { lista: true, rack: null, reparto: null, ayuda: await ayudaAbiertaDe(trx, countId, uid) };
+    });
+  }
+
+  /** `[ICR.Z1.16]` `GET :id/rack/en-espera` — quiénes pasaron a recontador y siguen sin trabajo (supervisor, «Atiende ahora»). */
+  async enEspera(countId: string): Promise<PersonaEnEspera[]> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    return this.tk.run(async (trx) => ((await ayudaPorNivelesLista(trx)) ? personasEnEspera(trx, countId) : []));
+  }
+
+  /** `GET :id/map` — lo que el conteo agrega al mapa y lo que propone quitar, por rack. Sólo lee. */
+  async mapa(countId: string): Promise<MapaDelConteo> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    return this.tk.run((trx) => leerMapaDelConteo(trx, countId));
+  }
+
+  /** `POST :id/map/apply` — agrega todo lo encontrado donde no estaba (idempotente). */
+  async aplicarMapa(countId: string): Promise<{ agregadas: number; ya_estaban: number; no_agregables: number }> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    const uid = this.userId();
+    const r = await this.tk.run((trx) => aplicarEncontrados(trx, countId, uid));
+    this.logger.log(`[ICR.Z0.8] folio ${countId}: ${r.agregadas} asignación(es) encontradas en el conteo agregadas al mapa por ${uid}`);
+    return r;
+  }
+
+  /** `POST :id/map/remove` — aprueba quitar lo propuesto en UN rack (todas, o sólo `assignment_ids`). */
+  async quitarDelMapa(countId: string, dto: { aisle_id?: string | null; assignment_ids?: string[] | null }): Promise<{ quitadas: number; siguen_propuestas: number }> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    const rack = String(dto?.aisle_id ?? '').trim();
+    if (!UUID.test(rack)) throw new BadRequestException('aisle_id inválido');
+    const ids = dto?.assignment_ids;
+    if (ids != null && (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string' || !UUID.test(x))))
+      throw new BadRequestException('assignment_ids debe ser una lista de ids');
+    const uid = this.userId();
+    const r = await this.tk.run((trx) => quitarPropuestasDelRack(trx, countId, uid, rack, ids ?? null));
+    this.logger.log(`[ICR.Z0.8] folio ${countId}: ${r.quitadas} asignación(es) del rack ${rack} quitadas del mapa por ${uid}`);
+    return r;
   }
 
   // ───────────────────────────────────────────────────────────────────────────────────────────

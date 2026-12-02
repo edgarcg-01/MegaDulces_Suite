@@ -110,7 +110,8 @@ describe('[IC.F24] el conteo se guarda en la unidad del teórico', () => {
     // piezas trae». Ahí NO se convierte: se guarda lo declarado («10 CJA») y el renglón queda
     // marcado como conversión pendiente (bloqueo `sin_equivalencia` al reconciliar). La única
     // multiplicación sigue siendo ésta, y la excepción tiene que quedar DICHA, no callada.
-    expect(SUBMIT).toContain('const cantidad = +(dto.quantity * (factorUsado ?? 1)).toFixed(3);');
+    // `[ICR.Z1.4]` La mixta completa ya llega en unidades base (suma de sus partes convertidas); si no, la misma multiplicación.
+    expect(SUBMIT).toContain('const cantidad = mixta?.completa ? mixta.base_total : +(dto.quantity * (factorUsado ?? 1)).toFixed(3);');
     expect(SUBMIT).toContain('const conversionPendiente = factorUsado === null;');
     expect(SUBMIT, 'la conversión pendiente no viaja en la respuesta').toContain(
       'conversion_pendiente: conversionPendiente,',

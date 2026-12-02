@@ -44,6 +44,9 @@
  * Función pura: no lee reloj ni base. La hora la da quien llama (`opciones.ahora`).
  */
 
+// `[ICR.Z1.17]` Los textos del bloqueo «productos sin nombre» (una sola redacción, puros).
+import { BLOQUEO_SIN_NOMBRE_NO_MEDIDO, bloqueoSinNombre } from '../sin-nombre/sin-nombre';
+
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // Entrada
 // ═══════════════════════════════════════════════════════════════════════════════════════════
@@ -89,6 +92,20 @@ export interface UbicacionDelMapa {
    * cerrada — ni por sus capturas ni por el «vacía» — y se dice. Ausente/`null` = sin contradicción.
    */
   contradiccion?: string | null;
+  /**
+   * ⭐ `[ICR.Z1.3]` (integración) Los niveles de esta ubicación que NO están cubiertos en la vuelta que
+   * se evalúa: cubierto = captura viva en ese nivel, o un «lo cuenta otro» en ese nivel, o declarado
+   * vacío (`inventory_count_level_state.empty`). Si la ubicación se cerró vacía a propósito, todos
+   * cuentan. `undefined` = el modelo no tiene niveles (sin la migración 20261202005143) o la ubicación
+   * no tiene niveles: rige la regla de siempre. `[]` = todos cubiertos.
+   */
+  niveles_sin_cubrir?: string[];
+  /**
+   * ⛔ `[ICR.Z1.3]` Productos que la cola dejó «para otra persona» en esta ubicación y vuelta, y que
+   * nadie ha contado todavía (`contado_por_otro = false`). Mientras haya uno, la ubicación no está
+   * cerrada: ese producto no tiene conteo en esta vuelta.
+   */
+  lo_cuenta_otro?: { item_id: string; product_id: string | null; producto: string; nivel: string | null; dejado_por: string | null }[];
 }
 
 /** El mapa: el universo de la condición 1. */
@@ -177,6 +194,12 @@ export interface EntradaCompuerta {
   revisiones_de_sobrante: Medicion<RevisionDeSobrante[]>;
   fuera_de_recorrido: Medicion<DeclaracionFueraDeRecorrido[]>;
   muestra_por_zona: Medicion<ResultadoDeMuestra[]>;
+  /**
+   * ⭐ `[ICR.Z1.17]` Escaneos con código desconocido que nadie ha identificado, en TODO el folio.
+   * Más de cero bloquea la firma; no medido también (lo que no se anota con su producto pasa a cero).
+   * Opcional sólo por los llamadores viejos: `leerCompuertaConDetalle` siempre lo trae.
+   */
+  sin_nombre?: Medicion<number>;
 }
 
 export interface OpcionesCompuerta {
@@ -214,6 +237,8 @@ export interface Pendiente {
   ubicacion_id?: string;
   vendio_desde_ultimo_conteo?: boolean | null;
   ubicaciones_posibles?: number;
+  /** `[ICR.Z1.3]` Sólo «lo cuenta otro»: el renglón, para asignarle quién lo cuenta. */
+  item_id?: string;
 }
 
 export interface ListaAcotada<T> {
@@ -349,10 +374,21 @@ export function compararPrioridad(a: ProductoDeLaFoto, b: ProductoDeLaFoto): num
 // Condición 1 · Ubicaciones cerradas
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 
-/** Una ubicación cuenta como cerrada sólo si se cerró CON capturas o vacía a propósito. */
-export function ubicacionCuentaComoCerrada(u: UbicacionDelMapa): boolean {
+/**
+ * Una ubicación cerrada POR SÍ MISMA: se cerró vacía a propósito, o con todos sus niveles cubiertos
+ * (`[ICR.Z1.3]`), o —sin niveles en el modelo— con capturas. Sin contar «lo cuenta otro».
+ */
+function cerradaPorSiMisma(u: UbicacionDelMapa): boolean {
   if (u.contradiccion) return false;
-  return u.estado === 'cerrada' && (u.productos_capturados > 0 || u.vacia_a_proposito === true);
+  if (u.estado !== 'cerrada') return false;
+  if (u.vacia_a_proposito === true) return true;
+  if (u.niveles_sin_cubrir !== undefined) return u.niveles_sin_cubrir.length === 0;
+  return u.productos_capturados > 0;
+}
+
+/** Una ubicación cuenta como cerrada si lo está por sí misma y no le queda un «lo cuenta otro» sin contar. */
+export function ubicacionCuentaComoCerrada(u: UbicacionDelMapa): boolean {
+  return cerradaPorSiMisma(u) && !(u.lo_cuenta_otro?.length);
 }
 
 function condicionUbicaciones(mapa: Medicion<MapaDeLaCompuerta>, limite: number): CondicionEvaluada {
@@ -376,7 +412,7 @@ function condicionUbicaciones(mapa: Medicion<MapaDeLaCompuerta>, limite: number)
   const orden = (u: UbicacionDelMapa): number =>
     u.estado === 'nunca_entregada' ? 0 : u.estado === 'tomada' ? 1 : u.estado === 'libre' ? 2 : 3;
   const pendientes = m.ubicaciones
-    .filter((u) => !ubicacionCuentaComoCerrada(u))
+    .filter((u) => !cerradaPorSiMisma(u))
     .sort((a, b) => orden(a) - orden(b) || (a.orden ?? Number.MAX_SAFE_INTEGER) - (b.orden ?? Number.MAX_SAFE_INTEGER) || a.codigo.localeCompare(b.codigo))
     .map((u): Pendiente => {
       let estado: string;
@@ -393,6 +429,9 @@ function condicionUbicaciones(mapa: Medicion<MapaDeLaCompuerta>, limite: number)
       } else if (u.contradiccion) {
         estado = 'contradiccion';
         detalle = u.contradiccion;
+      } else if (u.niveles_sin_cubrir?.length) {
+        estado = 'niveles_sin_cubrir';
+        detalle = `Niveles sin contar ni declarar vacíos en esta vuelta: ${u.niveles_sin_cubrir.join(', ')}.`;
       } else if (u.vacia_a_proposito === false) {
         estado = 'cerrada_sin_capturas';
         detalle = 'Se cerró sin capturar nada y se declaró que no está vacía: hay que contarla.';
@@ -406,6 +445,19 @@ function condicionUbicaciones(mapa: Medicion<MapaDeLaCompuerta>, limite: number)
       return { clave: u.id, rotulo: u.codigo, detalle, estado, ubicacion_id: u.id };
     });
 
+  // ⛔ `[ICR.Z1.3]` «Lo cuenta otro» sin contar: un pendiente por producto, en su ubicación.
+  for (const u of m.ubicaciones)
+    for (const o of u.lo_cuenta_otro ?? [])
+      pendientes.push({
+        clave: `otro:${o.item_id}:${u.id}`,
+        rotulo: o.producto,
+        detalle: `En ${u.codigo}${o.nivel ? ` (nivel ${o.nivel})` : ''}: lo dejó ${o.dejado_por ?? 'un contador'} para otra persona y nadie lo ha contado en esta vuelta.`,
+        estado: 'lo_cuenta_otro',
+        ubicacion_id: u.id,
+        item_id: o.item_id,
+        ...(o.product_id ? { product_id: o.product_id } : {}),
+      });
+
   const sinRackAbierto = m.sin_rack && m.sin_rack.estado !== 'cerrada';
   if (sinRackAbierto && m.sin_rack) {
     pendientes.push({
@@ -416,13 +468,22 @@ function condicionUbicaciones(mapa: Medicion<MapaDeLaCompuerta>, limite: number)
     });
   }
 
-  const cerradas = total - pendientes.filter((p) => p.clave !== 'sin-rack').length;
+  // Las cerradas se cuentan por UBICACIÓN (una ubicación puede tener varios «lo cuenta otro»).
+  const cerradas = m.ubicaciones.filter(ubicacionCuentaComoCerrada).length;
   const cumplida = pendientes.length === 0;
-  const abiertas = pendientes.filter((p) => p.estado === 'abierta' || p.estado === 'nunca_entregada').length;
+  // ⛔ (integración, 2-dic) La cifra y el texto cuentan el MISMO universo: el montón «sin rack» no es
+  // del mapa (no cambia el «de N»), así que tampoco se suma a «N ubicaciones abiertas» — se nombra
+  // aparte. Antes el texto decía «8 abiertas» junto a la cifra «0 de 7».
+  const abiertas = pendientes.filter((p) => p.clave !== 'sin-rack' && (p.estado === 'abierta' || p.estado === 'nunca_entregada')).length;
   const sinCapturas = pendientes.filter((p) => p.estado === 'cerrada_sin_capturas').length;
   const contradichas = pendientes.filter((p) => p.estado === 'contradiccion').length;
+  const nivelesSinCubrir = pendientes.filter((p) => p.estado === 'niveles_sin_cubrir').length;
+  const otros = pendientes.filter((p) => p.estado === 'lo_cuenta_otro').length;
   const partes: string[] = [];
   if (abiertas) partes.push(plural(abiertas, 'ubicación abierta', 'ubicaciones abiertas'));
+  if (sinRackAbierto) partes.push('el montón «sin rack» abierto');
+  if (nivelesSinCubrir) partes.push(plural(nivelesSinCubrir, 'ubicación con niveles sin contar ni declarar vacíos', 'ubicaciones con niveles sin contar ni declarar vacíos'));
+  if (otros) partes.push(plural(otros, 'producto que dejaron para otra persona sin contar', 'productos que dejaron para otra persona sin contar'));
   if (sinCapturas) partes.push(plural(sinCapturas, 'ubicación cerrada sin capturas', 'ubicaciones cerradas sin capturas'));
   if (contradichas) partes.push(plural(contradichas, 'ubicación cerrada vacía con capturas', 'ubicaciones cerradas vacías con capturas'));
   const trabajo = cumplida ? null : partes.join(' y ');
@@ -818,6 +879,12 @@ export function evaluarCompuerta(entrada: EntradaCompuerta, opciones: OpcionesCo
     if (f.tipo !== 'full') bloqueos.push(`El folio ${f.folio} es cíclico: el cuadre a cero sólo aplica a folios totales.`);
     if (f.status === 'cancelled') bloqueos.push(`El folio ${f.folio} está cancelado.`);
     if (f.status === 'reconciled') bloqueos.push(`El folio ${f.folio} ya se reconcilió.`);
+  }
+
+  // ── `[ICR.Z1.17]` Lo anotado sin nombre pasaría a cero: no se firma mientras quede alguno. ─────
+  if (entrada.sin_nombre) {
+    if (!entrada.sin_nombre.medido) bloqueos.push(BLOQUEO_SIN_NOMBRE_NO_MEDIDO);
+    else if (entrada.sin_nombre.datos > 0) bloqueos.push(bloqueoSinNombre(entrada.sin_nombre.datos));
   }
 
   // ── Las condiciones. Con la lectura fallida NINGUNA se pinta: ni ✓ ni 0 (F4 «Falló»). ────

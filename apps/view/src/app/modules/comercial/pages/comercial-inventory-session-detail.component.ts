@@ -21,6 +21,11 @@ import { debounceTime } from 'rxjs/operators';
 import { ComercialService, InventoryCountItem, InventorySupervisorProgress, AssignableUser, InventoryInterruptions, InventoryCountSession, InventoryRackBoard } from '../comercial.service';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { CantidadFisicaDirective } from '../../../shared/directives/cantidad-fisica.directive';
+import { InventoryCutActComponent } from '../components/inventory-cut-act.component'; // [ICR.Z0.4] acta de corte
+import { InventorySupervisorPanelComponent } from '../components/inventory-supervisor-panel.component'; // [ICR.Z1.6] supervisor + compuerta
+import { InventoryGateApi } from '../components/inventory-gate.api';
+import { InventoryTrailComponent } from '../components/inventory-trail.component'; // [ICR.Z.A3] rastro por renglón (G)
+import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { InventoryMonitorSocketService } from '../inventory-monitor-socket.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
@@ -54,6 +59,29 @@ export function faseCambioConElPanelAbierto(
   return Number(faseDelPanel) !== Number(faseActual);
 }
 
+/** `[ICR.Z1.6]` ¿La pantalla va ciega? Mientras se cuenta, y mientras no se sabe el estado. Pura. */
+export function esCiego(status: string | null | undefined): boolean {
+  return status == null || status === 'open' || status === 'counting';
+}
+
+/**
+ * ⛔ `[ICR.Z1.6]` ¿El siguiente avance es a revisión de un total sin el acta de ESTA vuelta? Lo dice
+ * el SERVIDOR (el bloqueo `sin_acta_de_cobertura` de `getProgress`, la misma lectura que
+ * `advancePass`), no la pantalla. El paso 1→2 del doble conteo ciego no pide acta. Pura.
+ */
+export function actaDeVueltaPendiente(
+  p: Pick<InventorySupervisorProgress, 'status' | 'current_pass' | 'blind_double_count' | 'bloqueos'> | null | undefined,
+): boolean {
+  if (!p || p.status !== 'counting') return false;
+  const aRevision = !(Number(p.current_pass) === 1 && p.blind_double_count);
+  return aRevision && (p.bloqueos ?? []).some((b) => b.code === 'sin_acta_de_cobertura');
+}
+
+/** `[ICR.T0]` Las notas del folio, una por línea y sin renglones vacíos. */
+export function notasDelFolio(notas: string | null | undefined): string[] {
+  return String(notas ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+}
+
 /** Qué decisión pide motivo: saltarse la cobertura de una fase, o tirar el folio. */
 export type ModoMotivo = 'avanzar' | 'cancelar';
 
@@ -80,7 +108,8 @@ interface LiveCountEntry {
     CommonModule, FormsModule, RouterModule,
     ButtonModule, TableModule, TagModule, DialogModule, InputNumberModule, InputTextModule,
     ToastModule, ConfirmDialogModule, SelectButtonModule, MultiSelectModule, SelectModule,
-    MetricStripComponent, TooltipModule, CantidadFisicaDirective,
+    MetricStripComponent, TooltipModule, CantidadFisicaDirective, InventoryCutActComponent, InventorySupervisorPanelComponent,
+    SidePeekComponent, InventoryTrailComponent,
   ],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -100,13 +129,24 @@ interface LiveCountEntry {
           @if (live()) {
             <span class="in-live" title="Monitoreo en vivo activo"><span class="in-live-dot"></span> EN VIVO</span>
           }
+          <!-- [ICR.Z.A3] [ICR.Z7] El reporte final (G) desde que hay diferencias que revisar; el ajuste a
+               Kepler (E) sólo de un total ya reconciliado: antes no hay nada que generar. -->
+          @if (progress()?.status === 'review' || progress()?.status === 'reconciled') {
+            <a pButton [text]="true" severity="secondary" size="small" [routerLink]="['/almacen/inventory/sessions', countId, 'indicadores']"><span class="p-button-icon p-button-icon-left pi pi-chart-bar" aria-hidden="true"></span><span class="p-button-label">Reporte final</span></a>
+          }
+          @if (progress()?.status === 'reconciled' && progress()?.type === 'full') {
+            <a pButton [text]="true" severity="secondary" size="small" [routerLink]="['/almacen/inventory/sessions', countId, 'ajuste']"><span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span><span class="p-button-label">Ajuste a Kepler</span></a>
+          }
           <button pButton [text]="true" severity="secondary" size="small" routerLink="/almacen/inventory/sessions"><span class="p-button-icon p-button-icon-left pi pi-arrow-left" aria-hidden="true"></span><span class="p-button-label">Volver</span></button>
           <button pButton [text]="true" severity="secondary" size="small" (click)="load()" [loading]="loading()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span></button>
         </div>
       </header>
 
-      <div class="in-body" [class.in-body-live]="!isTerminal()">
-      @if (!isTerminal()) {
+      <!-- ⛔ [ICR.Z1.6] (Edgar, auditoría visual 2-dic) Mientras se cuenta, NADA va arriba del panel del
+           supervisor: ni el feed «En vivo», ni «Contados»/«Sin contar» (otras coberturas, por producto y
+           por pasada), ni la franja de fase. El panel —ancla y «qué hacer ahora»— va justo bajo el título. -->
+      <div class="in-body" [class.in-body-live]="!isTerminal() && !ciego()">
+      @if (!isTerminal() && !ciego()) {
         <aside class="in-live-rail">
           <div class="in-live-head">
             <span class="in-live-title"><i class="pi pi-bolt"></i> En vivo</span>
@@ -124,7 +164,8 @@ interface LiveCountEntry {
                       <span class="in-live-prod">{{ e.product_name }}</span>
                       <span class="in-live-meta">{{ e.username }} · {{ e.at | date:'HH:mm:ss' }}</span>
                     </div>
-                    <span class="in-live-qty">{{ e.qty | number: '1.0-3' }}</span>
+                    <!-- [ICR.Z1.6] Ciego mientras se cuenta: quién y dónde, nunca cuánto. -->
+                    @if (!ciego()) { <span class="in-live-qty">{{ e.qty | number: '1.0-3' }}</span> }
                     <p-tag [value]="slotLabel(e.slot)" [severity]="e.slot === 'count_2' ? 'success' : (e.slot === 'count_3' ? 'warn' : 'info')"></p-tag>
                   </div>
                 }
@@ -140,67 +181,45 @@ interface LiveCountEntry {
       }
       <div class="in-main">
 
-      <!-- KPIs -->
-      <app-metric-strip [items]="kpiItems()" ariaLabel="Avance del conteo" />
-
-
-      <!-- Fase actual + avance -->
-      @if (progress()?.status === 'counting') {
-        <div class="in-phase">
-          <div class="in-phase-info">
-            <span class="in-phase-badge">Fase {{ progress()?.current_pass }}</span>
-            <span class="in-phase-label">{{ progress()?.current_pass === 1 ? 'Primer conteo' : 'Segundo conteo (ciego)' }}</span>
-            <span class="in-phase-cov">{{ progress()?.pass_coverage_pct ?? 0 }}% cubierto</span>
-          </div>
-          @if (canAdvance()) {
-            <p-button [label]="advanceLabel()" icon="pi pi-arrow-right" severity="success" size="small" [loading]="advancing()" (click)="advancePass()"></p-button>
-          } @else {
-            <small class="in-phase-hint">Completa el 100% de la pasada para avanzar de fase.</small>
-          }
-        </div>
+      <!-- KPIs: sólo fuera del conteo (mientras se cuenta, la cobertura es la del panel: ubicaciones). -->
+      @if (!ciego()) {
+        <app-metric-strip [items]="kpiItems()" ariaLabel="Avance del conteo" />
       }
 
       <!--
-        ⭐⭐ [ICR.M54] EL TRABAJO: en que anaquel va cada quien y quien esta DETENIDO.
-
-        Edgar, 2026-12-01: «necesito que tu tambien me digas que debe ver el supervisor».
-        Esto es lo primero. El endpoint del tablero existia desde [ICR.M8b] y NINGUN
-        componente lo usaba: la cola repartia 56 anaqueles reales y quien supervisa no veia
-        ni uno. Mientras tanto la pantalla ofrecia «Equipos por pasillo», que lee un catalogo
-        con 0 filas en esta sucursal.
-
-        El orden de los anaqueles es el de RIESGO, no el del almacen: primero los que llevan
-        mas tiempo en silencio. Lo que decide a quien ir a ver no es quien tiene un anaquel
-        sino hace cuanto que no captura -- el tiempo tomado sube igual contando que parado.
+        ⭐⭐ [ICR.Z1.6] LA PANTALLA DEL SUPERVISOR mientras se cuenta: su zona, el avance en
+        UBICACIONES por vuelta, «Atiende ahora», sus personas, el mapa de anaqueles (cada uno se
+        abre a su detalle) y la compuerta con sus 5 condiciones y la firma del acta. Reemplaza la
+        lista de anaqueles en curso de [ICR.M54], que ahora vive dentro del mapa (con «detenido»).
+        En archivo propio: este detalle lo editan otros frentes.
       -->
-      @if (tablero(); as tb) {
-        <div class="in-racks">
-          <div class="in-racks-head">
-            <span class="in-racks-title"><i class="pi pi-th-large"></i> Anaqueles</span>
-            <span class="in-racks-resumen">{{ tb.resumen.terminados }} terminados &middot; {{ tb.resumen.tomados }} en curso &middot; {{ tb.resumen.libres }} sin empezar</span>
+      @if (progress()?.status === 'counting') {
+        <app-inventory-supervisor-panel [countId]=countId />
+        <!-- El siguiente paso de la fase, DESPUÉS del panel. [ICR.Z1.6] Un total no pasa a revisión sin el
+             acta de ESTA vuelta (409 ACTA_DE_COBERTURA_SIN_FIRMAR aunque se fuerce): el botón no se ofrece y se
+             dice por qué. Sin acta pendiente ni pasada completa, no hay nada que pintar aquí. -->
+        @if (actaPendiente()) {
+          <p class="in-phase-acta" role="status">
+            <i class="pi pi-lock" aria-hidden="true"></i>
+            Falta firmar el acta de la vuelta {{ progress()?.current_pass }}.
+            <a href="#compuerta-del-folio" (click)="irACompuerta($event)">Ir a la compuerta</a>
+          </p>
+        } @else if (canAdvance()) {
+          <div class="in-phase-next">
+            <p-button [label]="advanceLabel()" icon="pi pi-arrow-right" size="small" [loading]="advancing()" (click)="advancePass()"></p-button>
           </div>
-          @if (tb.sin_orden_de_recorrido) {
-            <p class="in-racks-aviso">El recorrido del almacen no esta capturado: la cola entrega en un orden estable, pero no es el orden fisico.</p>
-          }
-          @if (enCurso().length) {
-            <ul class="in-racks-list">
-              @for (r of enCurso(); track r.aisle_id) {
-                <li class="in-racks-row" [class.in-racks-detenido]="detenido(r)">
-                  <span class="in-racks-code">{{ r.code }}</span>
-                  <span class="in-racks-quien">{{ r.holder?.name || r.personas + ' persona(s)' }}</span>
-                  <span class="in-racks-prod">{{ r.productos_capturados }} prod.</span>
-                  <span class="in-racks-silencio">
-                    @if (r.minutos_sin_capturar === null) { sin capturar nada }
-                    @else if (detenido(r)) { detenido {{ r.minutos_sin_capturar }} min }
-                    @else { ultima hace {{ r.minutos_sin_capturar }} min }
-                  </span>
-                </li>
-              }
-            </ul>
-          } @else {
-            <p class="in-racks-aviso">Nadie tiene un anaquel tomado en este momento.</p>
-          }
-        </div>
+        }
+      }
+      <app-inventory-cut-act [countId]="countId" />
+
+      <!-- [ICR.T0] Las notas del folio, una por línea: el motivo de cada avance forzado y de la cancelación. -->
+      @if (notasDelFolio().length) {
+        <details class=in-notas>
+          <summary>Notas del folio: {{ notasDelFolio().length }}</summary>
+          <ul>
+            @for (n of notasDelFolio(); track $index) { <li>{{ n }}</li> }
+          </ul>
+        </details>
       }
 
       <!--
@@ -239,14 +258,29 @@ interface LiveCountEntry {
            Medido en prod: los 6 folios que existen estan CANCELADOS -- 18,845 renglones y 9
            contados. El coverage guard de reconcile() es correcto y de diseno (un no-contado no
            es un cero), pero solo se enteraba quien apretaba el boton al final. -->
-      @if (!isTerminal() && progress(); as pr) {
+      <!-- ⛔ [ICR.Z1.1] (auditoría visual, ronda 3) En un folio TOTAL mientras se cuenta, la compuerta del
+           panel ya dice qué falta; la lista y su «Van X de Y contados · lo no contado no se toma como cero»
+           eran otra cobertura (por producto) y además FALSO en un total: con el cuadre a cero lo que nadie
+           encontró SÍ pasa a cero, después del recuento y del acta. Se dice en una línea. -->
+      @if (esTotal() && progress()?.status === 'counting') {
+        <p class="in-bloqueos-pie in-total-cierre">Para cerrar: firma el acta de cada conteo; lo que nadie encontró pasa a cero después del recuento.</p>
+      } @else if (!isTerminal() && progress(); as pr) {
         @if (pr.bloqueos?.length) {
           <div class="in-bloqueos">
             <b>Falta para poder cerrar este folio:</b>
             <ul>
-              @for (b of pr.bloqueos; track b.code) { <li>{{ b.mensaje }}</li> }
+              @for (b of pr.bloqueos; track b.code) {
+                <li>{{ b.mensaje }}
+                  <!-- [ICR.Z1.1] Cada bloqueo nuevo de D, con UNA acción que lleva a resolverlo. -->
+                  @if (b.code === 'sin_causa') {
+                    <button pButton type="button" size="small" [text]="true" (click)="verDiferencias()"><span class="p-button-label">Ver diferencias</span></button>
+                  } @else if (b.code === 'sin_acta_de_cobertura') {
+                    <span class="in-bloqueos-pie">Se firma en la compuerta, mientras se cuenta.</span>
+                  }
+                </li>
+              }
             </ul>
-            @if (pr.total) {
+            @if (pr.total && !esTotal()) {
               <span class="in-bloqueos-pie">
                 Van {{ pr.counted_once | number }} de {{ pr.total | number }} contados
                 ({{ pr.coverage_pct }}%). Un folio se cierra completo o se cancela: lo no contado
@@ -257,6 +291,16 @@ interface LiveCountEntry {
         } @else if (pr.puede_reconciliar) {
           <p class="in-listo">Todo contado y resuelto: el folio se puede reconciliar.</p>
         }
+      }
+
+      <!-- [ICR.Z1.10] El cierre pidió la segunda firma: otra persona con la llave de reconciliar aprueba. -->
+      @if (aprobacionRequerida(); as ap) {
+        <div class="in-bloqueos" role="alert">
+          <b>Falta la segunda firma del ajuste.</b> {{ ap }}
+          <div class="in-faltantes-acciones">
+            <button pButton type="button" size="small" [disabled]="aprobando()" (click)="aprobarAjuste()"><span class="p-button-label">Aprobar ajuste</span></button>
+          </div>
+        </div>
       }
 
       <!-- Acciones -->
@@ -283,7 +327,7 @@ interface LiveCountEntry {
             repartidores para un reparto, y el que se ofrecia era el muerto (ADR-056).
           -->
           @if (canReconcile()) {
-            <button pButton size="small" severity="success" [loading]="reconciling()"
+            <button pButton size="small" [loading]="reconciling()"
                     [disabled]="bloqueado()" [pTooltip]="bloqueoResumen()"
                     (click)="confirmReconcile()"><span class="p-button-icon p-button-icon-left pi pi-check-circle" aria-hidden="true"></span><span class="p-button-label">Reconciliar</span></button>
           }
@@ -400,7 +444,7 @@ interface LiveCountEntry {
           -->
           <label class="sr-only" for="in-buscar">Buscar un articulo en todo el folio</label>
           <input id="in-buscar" pInputText type="search" class="in-buscar"
-                 placeholder="Buscar en todo el folio: nombre, SKU, codigo de barras o ubicacion"
+                 placeholder="Busca por nombre, código de barras o ubicación"
                  [ngModel]="busqueda()" (ngModelChange)="buscar($event)" />
           @if (busqueda()) {
             <!-- El COMPONENTE p-button, no la directiva: en PrimeNG 22 la directiva ignora label y el boton sale vacio. -->
@@ -444,8 +488,7 @@ interface LiveCountEntry {
             <i class="pi pi-map-marker" aria-hidden="true"></i>
             <span>
               <strong>{{ progress()?.located | number }}</strong> de
-              <strong>{{ totalDelFolio() | number }}</strong> articulos tienen ubicacion
-              asignada.
+              <strong>{{ totalDelFolio() | number }}</strong> productos tienen ubicación.
               @if (ubicacionesFaltantes()! > 0) {
                 <a routerLink="/almacen/ubicaciones/asignacion">Asignar las otras
                   {{ ubicacionesFaltantes() | number }}</a>.
@@ -459,9 +502,13 @@ interface LiveCountEntry {
       <p-table [value]="items()" [loading]="loading()" styleClass="p-datatable-sm surf-table" [scrollable]="true" scrollHeight="flex">
         <ng-template #header>
           <tr>
-            <th scope="col">SKU</th><th scope="col">Producto</th><th scope="col">Ubic.</th>
-            <th scope="col" class="in-num num">Teórico</th><th scope="col" class="in-num num">C1</th><th scope="col" class="in-num num">C2</th><th scope="col" class="in-num num">C3</th>
-            <th scope="col" class="in-num num">Final</th><th scope="col" class="in-num num">Var.</th><th scope="col">Estado</th><th scope="col"><span class="sr-only">Acciones</span></th>
+            <th scope="col">Código</th><th scope="col">Producto</th><th scope="col">Ubicación</th>
+            <!-- [ICR.Z1.6] Ciego mientras se cuenta: ni el teórico ni las vueltas (tampoco para el capitán). -->
+            @if (!ciego()) {
+              <th scope="col" class="in-num num">Teórico</th><th scope="col" class="in-num num">C1</th><th scope="col" class="in-num num">C2</th><th scope="col" class="in-num num">C3</th>
+              <th scope="col" class="in-num num">Final</th><th scope="col" class="in-num num">Var.</th>
+            }
+            <th scope="col">Estado</th><th scope="col"><span class="sr-only">Acciones</span></th>
           </tr>
         </ng-template>
         <ng-template #body let-it>
@@ -476,14 +523,16 @@ interface LiveCountEntry {
               tecleaba 5,000 abajo metía mil veces más. El pipe deja "5" y "999,999" en los dos
               lados, y conserva el decimal cuando de verdad lo hay (1.5 sigue siendo 1.5).
             -->
-            <td class="in-num num">{{ it.expected_qty | number: '1.0-3' }}</td>
-            <td class="in-num num">{{ (it.count_1 | number: '1.0-3') ?? '·' }}</td>
-            <td class="in-num num">{{ (it.count_2 | number: '1.0-3') ?? '·' }}</td>
-            <td class="in-num num">{{ (it.count_3 | number: '1.0-3') ?? '·' }}</td>
-            <td class="in-num num"><b>{{ (it.final_qty | number: '1.0-3') ?? '·' }}</b></td>
-            <td class="in-num num" [class.in-var-neg]="+(it.variance ?? 0) < 0" [class.in-var-pos]="+(it.variance ?? 0) > 0">
-              {{ it.variance != null ? (+it.variance > 0 ? '+' : '') + (it.variance | number: '1.0-3') : '·' }}
-            </td>
+            @if (!ciego()) {
+              <td class="in-num num">{{ it.expected_qty | number: '1.0-3' }}</td>
+              <td class="in-num num">{{ (it.count_1 | number: '1.0-3') ?? '·' }}</td>
+              <td class="in-num num">{{ (it.count_2 | number: '1.0-3') ?? '·' }}</td>
+              <td class="in-num num">{{ (it.count_3 | number: '1.0-3') ?? '·' }}</td>
+              <td class="in-num num"><b>{{ (it.final_qty | number: '1.0-3') ?? '·' }}</b></td>
+              <td class="in-num num" [class.in-var-neg]="it.variance != null && +it.variance < 0" [class.in-var-pos]="it.variance != null && +it.variance > 0">
+                {{ it.variance != null ? (+it.variance > 0 ? '+' : '') + (it.variance | number: '1.0-3') : '·' }}
+              </td>
+            }
             <td><p-tag [value]="itemStatusLabel(it.status)" [severity]="itemStatusSeverity(it.status)"></p-tag></td>
             <td>
               <!--
@@ -491,9 +540,14 @@ interface LiveCountEntry {
                 en lo ya resuelto para poder CORREGIRLO. Antes salía desde el minuto cero,
                 sobre artículos que nadie había contado, en un folio de conteo ciego.
               -->
-              @if (!isTerminal() && (it.status === 'discrepancy' || it.status === 'resolved')) {
+              @if (!ciego() && !isTerminal() && (it.status === 'discrepancy' || it.status === 'resolved')) {
                 <button pButton [text]="true" size="small" (click)="openResolve(it)"
                   [pTooltip]="it.status === 'resolved' ? 'Corregir' : 'Resolver'"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span></button>
+              }
+              <!-- [ICR.Z.A3] De dónde viene la diferencia (rastro de G), también con el folio cerrado. -->
+              @if (!ciego() && (it.status === 'discrepancy' || it.status === 'resolved')) {
+                <button pButton [text]="true" size="small" severity="secondary" (click)="abrirRastro(it)"
+                  pTooltip="De dónde viene" [attr.aria-label]="'De dónde viene ' + (it.product_name || it.sku || 'el renglón')"><span class="p-button-icon p-button-icon-left pi pi-history" aria-hidden="true"></span></button>
               }
             </td>
           </tr>
@@ -505,7 +559,7 @@ interface LiveCountEntry {
             vacío mientras el encabezado publicaba «Sin contar 3,363».
           -->
           <tr>
-            <td colspan="11" class="in-empty">
+            <td [attr.colspan]="ciego() ? 5 : 11" class="in-empty">
               @if (itemsFalla() === 'sin_permiso') {
                 <span class="in-empty-ttl">No puedes ver los artículos de este folio.</span>
                 <span class="in-empty-sub">Tu puesto no incluye el detalle del conteo. Pídeselo a quien lo supervisa.</span>
@@ -521,6 +575,11 @@ interface LiveCountEntry {
       </p-table>
       </div>
       </div>
+
+      <!-- [ICR.Z.A3] El rastro del renglón, sin perder la lista (side-peek). -->
+      <app-side-peek [(open)]="rastroAbierto" [width]="520" title="De dónde viene" [subtitle]="rastroDe()?.product_name || rastroDe()?.sku || null">
+        @if (rastroDe(); as r) { <app-inventory-trail [countId]="countId" [itemId]="r.id" /> }
+      </app-side-peek>
 
       <!-- Dialog resolver -->
       <p-dialog [(visible)]="resolveVisible" header="Resolver item" [modal]="true" [style]="{ width: '420px' }">
@@ -724,6 +783,9 @@ interface LiveCountEntry {
     .in-phase-label { font-weight: 600; }
     .in-phase-cov { color: var(--text-muted,#78716c); font-variant-numeric: tabular-nums; }
     .in-phase-hint { color: var(--text-muted,#78716c); }
+    .in-phase-acta { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--text-main); }
+    .in-phase-acta a { font-weight: 600; }
+    .in-phase-next { display: flex; justify-content: flex-end; margin: var(--sp-3) 0; }
     .in-sessions { margin-bottom: 1rem; }
     .in-sessions-head { font-weight: 600; margin-bottom: .5rem; display: flex; align-items: center; gap: .5rem; }
     .in-sessions-head i { color: var(--action,#ea580c); }
@@ -758,6 +820,7 @@ interface LiveCountEntry {
 })
 export class ComercialInventorySessionDetailComponent {
   private readonly svc = inject(ComercialService);
+  private readonly gateApi = inject(InventoryGateApi);
   private readonly toast = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
   private readonly route = inject(ActivatedRoute);
@@ -802,7 +865,7 @@ export class ComercialInventorySessionDetailComponent {
       const nota = falla === 'sin_permiso'
         ? 'No tienes permiso para ver el avance de este folio. Pídeselo a quien lo supervisa.'
         : 'No se pudo leer el avance. Vuelve a cargar.';
-      return ['Cobertura', 'Contados', 'Sin contar', 'Discrepancias', 'Valor en riesgo'].map(
+      return ['Contados', 'Sin contar', 'Discrepancias', 'Valor en riesgo a costo sin IVA'].map(
         (label): MetricStripItem => ({
           label, value: '—', format: 'text', state: 'no_medido', stateNote: nota,
         }),
@@ -829,22 +892,30 @@ export class ComercialInventorySessionDetailComponent {
     */
     const vueltas = p.blind_double_count ? 2 : 1;
     const vuelta = Number(p.current_pass) || 1;
-    const total = p.total ?? 0;
+    // ⛔ (integración, 2-dic) Sin dato es «—», nunca 0 (auditoría de diseño).
+    const sinDato = (label: string): MetricStripItem => ({ label, value: '—', format: 'text', state: 'no_medido', stateNote: 'El servidor no mandó este dato.' });
+    if (p.total == null || p.counted_once == null) return [sinDato('Contados'), sinDato('Sin contar')];
+    const total = p.total;
     const trabajoTotal = total * vueltas;
-    // Lo hecho = la primera vuelta entera + lo que lleve la segunda (si ya arrancó).
-    const hechoEstaVuelta = p.counted_pass ?? (vuelta >= 2 ? 0 : (p.counted_once ?? 0));
-    const trabajoHecho = (p.counted_once ?? 0) + (vuelta >= 2 ? hechoEstaVuelta : 0);
+    // Lo hecho = la primera vuelta entera + lo que lleve la segunda (si ya arrancó). Sin
+    // `counted_pass` (deploy viejo) en la vuelta 2, lo de esa vuelta no se sabe: se toma lo de la 1.
+    const hechoEstaVuelta = p.counted_pass != null ? p.counted_pass : vuelta >= 2 ? 0 : p.counted_once;
+    const trabajoHecho = p.counted_once + (vuelta >= 2 ? hechoEstaVuelta : 0);
     const faltanEstaVuelta = Math.max(0, total - hechoEstaVuelta);
     const sufijo = vueltas === 2 ? ` (vuelta ${vuelta} de 2)` : '';
 
-    return [
+    /*
+      ⛔ (integración, 2-dic; auditoría de diseño) UNA cobertura por página: la de «Ubicaciones
+      cerradas» del panel del supervisor (la que firma el acta). El «Cobertura %» de aquí y el
+      «N % cubierto» de la fase eran otras dos, de otro universo (productos), y se quitaron.
+    */
+    const items: MetricStripItem[] = [
       {
-        label: 'Cobertura',
-        value: trabajoTotal ? +((trabajoHecho / trabajoTotal) * 100).toFixed(1) : 0,
-        format: 'percent',
-        stateNote: vueltas === 2 ? 'Sobre las DOS vueltas del conteo ciego, no sobre una.' : undefined,
+        label: 'Contados',
+        value: `${trabajoHecho}/${trabajoTotal}`,
+        format: 'text',
+        stateNote: vueltas === 2 ? 'Productos, sobre las DOS vueltas del conteo ciego.' : 'Productos del folio.',
       },
-      { label: 'Contados', value: `${trabajoHecho}/${trabajoTotal}`, format: 'text' },
       {
         // ⛔ «Sin contar» es de la VUELTA EN CURSO: es lo que le falta a la gente hoy, no lo
         // que le faltó a la primera vuelta —que en la segunda es siempre cero y por eso mentía—.
@@ -852,10 +923,27 @@ export class ComercialInventorySessionDetailComponent {
         value: faltanEstaVuelta,
         tone: faltanEstaVuelta > 0 ? 'bad' : 'default',
       },
-      { label: 'Discrepancias', value: p.discrepancies ?? 0, tone: (p.discrepancies ?? 0) > 0 ? 'warn' : 'default' },
-      { label: 'Valor en riesgo', value: +(p.value_at_variance ?? 0), format: 'currency' },
     ];
+    // ⛔ [ICR.Z1.6] Ciego mientras se cuenta: ni discrepancias ni valor (delatan el teórico).
+    if (this.ciego()) return items;
+    items.push(
+      p.discrepancies == null
+        ? sinDato('Discrepancias')
+        : { label: 'Discrepancias', value: p.discrepancies, tone: p.discrepancies > 0 ? 'warn' : 'default' },
+      p.value_at_variance == null
+        ? sinDato('Valor en riesgo a costo sin IVA')
+        : { label: 'Valor en riesgo a costo sin IVA', value: +p.value_at_variance, format: 'currency' },
+    );
+    return items;
   });
+  /**
+   * ⛔ `[ICR.Z1.6]` **Ceguera del conteo** (auditoría de diseño, 2-dic): mientras se cuenta —o sin
+   * saber aún el estado— esta pantalla no muestra cantidades (teórico, vueltas, final, diferencia,
+   * discrepancias, valor ni la cantidad del feed), tampoco al capitán. Se ven en revisión.
+   */
+  readonly ciego = computed(() => esCiego(this.progress()?.status));
+  /** `[ICR.Z1.1]` Folio total: cierra con cuadre a cero (`type = 'full'`, lo dice el servidor en `getProgress`). */
+  readonly esTotal = computed(() => this.progress()?.type === 'full');
   items = signal<InventoryCountItem[]>([]);
 
   /**
@@ -900,6 +988,9 @@ export class ComercialInventorySessionDetailComponent {
   });
   loading = signal(false);
   computing = signal(false);
+  /** `[ICR.T0]` Las notas del folio (`getProgress().notes`), una entrada por línea. Sin notas, nada. */
+  readonly notasDelFolio = computed(() => notasDelFolio(this.progress()?.notes));
+
   /** `[ICR.M54]` El tablero de anaqueles: el trabajo del folio, que la pantalla no mostraba. */
   readonly tablero = signal<InventoryRackBoard | null>(null);
   /** Los anaqueles tomados AHORA, los que llevan mas tiempo callados primero. */
@@ -1041,8 +1132,26 @@ export class ComercialInventorySessionDetailComponent {
   // Botón de avance de fase: solo en 'counting' y con la pasada actual 100% cubierta.
   canAdvance = computed(() => {
     const p = this.progress();
-    return !!p && p.status === 'counting' && (p.pass_coverage_pct ?? 0) >= 100;
+    return !!p && p.status === 'counting' && p.pass_coverage_pct != null && p.pass_coverage_pct >= 100;
   });
+  /** `[ICR.Z.A3]` El renglón cuyo rastro está abierto en el side-peek. */
+  rastroDe = signal<InventoryCountItem | null>(null);
+  rastroAbierto = signal(false);
+  abrirRastro(it: InventoryCountItem): void {
+    this.rastroDe.set(it);
+    this.rastroAbierto.set(true);
+  }
+  /** ⛔ `[ICR.Z1.6]` Sin acta de esta vuelta, el botón de avanzar a revisión no se ofrece (`actaDeVueltaPendiente`). */
+  actaPendiente = computed(() => actaDeVueltaPendiente(this.progress()));
+  /** Lleva a la compuerta del panel del supervisor y le pasa el foco (teclado y lector de pantalla). */
+  async irACompuerta(ev: Event): Promise<void> {
+    ev.preventDefault();
+    const destino = document.getElementById('compuerta-del-folio');
+    if (!destino) return;
+    const quieto = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    await destino.scrollIntoView({ behavior: quieto ? 'auto' : 'smooth', block: 'start' });
+    destino.focus({ preventScroll: true });
+  }
   advanceLabel = computed(() => {
     const p = this.progress();
     if (p && p.current_pass === 1 && p.blind_double_count) return 'Avanzar a Fase 2 (conteo ciego)';
@@ -1368,8 +1477,41 @@ export class ComercialInventorySessionDetailComponent {
           this.toast.add({ severity: 'success', summary: `Folio ${r.folio} reconciliado`, detail: `${r.items_adjusted} ajustes · delta neto ${r.net_delta}` });
           this.load();
         },
-        error: (e) => { this.reconciling.set(false); this.toast.add({ severity: 'warn', summary: 'No se reconcilió', detail: e?.error?.message }); },
+        error: (e) => {
+          this.reconciling.set(false);
+          // [ICR.Z1.10] Por monto, el cierre pide una segunda persona: se dice y se ofrece la firma.
+          if (e?.error?.code === 'APROBACION_REQUERIDA') {
+            this.aprobacionRequerida.set(e?.error?.message || 'Otra persona con la llave de reconciliar tiene que aprobarlo.');
+            return;
+          }
+          this.toast.add({ severity: 'warn', summary: 'No se reconcilió', detail: e?.error?.message });
+        },
       });
+  }
+
+  /** `[ICR.Z1.10]` El mensaje del 409 `APROBACION_REQUERIDA`; `null` = no hace falta (o ya se aprobó). */
+  readonly aprobacionRequerida = signal<string | null>(null);
+  readonly aprobando = signal(false);
+
+  /** `[ICR.Z1.10]` La segunda firma (`POST :id/approve-adjustment`). La da OTRA persona: el servidor lo valida. */
+  aprobarAjuste(): void {
+    if (this.aprobando()) return;
+    this.aprobando.set(true);
+    this.gateApi.approveAdjustment(this.countId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.aprobando.set(false);
+        this.aprobacionRequerida.set(null);
+        this.toast.add({ severity: 'success', summary: 'Ajuste aprobado', detail: 'Quien reconcilia ya puede cerrar.' });
+        this.load();
+      },
+      error: (e) => { this.aprobando.set(false); this.toast.add({ severity: 'warn', summary: 'No se aprobó', detail: e?.error?.message }); },
+    });
+  }
+
+  /** `[ICR.Z1.8]` «Toda diferencia con causa»: la lista filtrada en las diferencias. */
+  verDiferencias(): void {
+    this.filter.set('discrepancy');
+    this.load();
   }
 
   /** `[ICR.T0]` Cancelar pide el motivo en el mismo diálogo (antes: sí/no sin porqué). */

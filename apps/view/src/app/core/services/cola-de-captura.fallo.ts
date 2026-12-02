@@ -113,6 +113,11 @@ export function clasificarFalloDeCaptura(e: unknown, captura?: CapturaQueFallo):
   if (status === 409 && msg && SEGREGACION.test(msg)) {
     return { destino: 'segregacion', motivo: MOTIVO_SEGREGACION };
   }
+  // `[ICR.Z1.16]` El nivel lo cuenta otra persona (anaquel partido): no se arregla reintentando, igual
+  // que la segregación. El servidor manda «Ese nivel lo cuenta Pedro.» con su código estable.
+  if (status === 409 && cuerpo['code'] === 'NIVEL_DE_OTRO') {
+    return { destino: 'segregacion', motivo: msg ?? 'Ese nivel lo cuenta otra persona.' };
+  }
   const ibaPorCodigo = !!captura?.barcode && !captura?.product_id;
   if (status === 404 && ibaPorCodigo && msg && SIN_PRODUCTO_PARA.test(msg)) {
     return { destino: 'sin-producto', motivo: msg };

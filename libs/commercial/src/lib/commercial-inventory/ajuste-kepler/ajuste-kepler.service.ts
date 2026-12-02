@@ -29,6 +29,7 @@ import {
 // Sólo se IMPORTAN las definiciones únicas del renglón sin equivalencia (regla 16 / ADR-056).
 import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
 import { esCuadreACero } from '../cuadre-a-cero';
+import { costosDelInventario, RESOLVEDOR_DEL_COSTO, SIN_COSTO_CONFIABLE } from '../costo-del-inventario';
 import {
   DOCUMENTO_NOMBRE,
   calcularAjusteContraFoto,
@@ -206,13 +207,12 @@ export class AjusteKeplerService {
   private async costos(trx: Knex.Transaction, warehouseId: string, productIds: string[]) {
     const m = new Map<string, { costo: number | null; fuente: string | null; veredicto: string | null }>();
     if (!productIds.length) return m;
-    const { rows: hay } = await trx.raw<{ rows: { ok: boolean }[] }>(`SELECT to_regclass('analytics.v_erp_unit_cost') IS NOT NULL AS ok`);
-    if (!hay[0]?.ok) return m;
-    const { rows } = await trx.raw<{ rows: { product_id: string; costo: string | null; fuente: string | null; veredicto: string | null }[] }>(
-      `SELECT uc.product_id, uc.costo_unitario AS costo, uc.costo_source AS fuente, uc.veredicto
-         FROM analytics.v_erp_unit_cost uc
-        WHERE uc.warehouse_id = ? AND uc.product_id = ANY(?::uuid[])`, [warehouseId, productIds]);
-    for (const r of rows) m.set(r.product_id, { costo: numOrNull(r.costo), fuente: r.fuente, veredicto: r.veredicto });
+    // ⭐ `[ICR.Z0.5]` (integración) El costo CONFIABLE de O (`v_inventory_unit_cost`, sólo `usable`). Lo no usable
+    // sale sin costo con su veredicto y motivo: «sin costo confiable», no se suma (nunca $0).
+    for (const [pid, c] of await costosDelInventario(trx, warehouseId, productIds))
+      m.set(pid, c.usable
+        ? { costo: c.costo, fuente: `${RESOLVEDOR_DEL_COSTO}${c.fuente ? ` · ${c.fuente}` : ''}`, veredicto: c.veredicto }
+        : { costo: null, fuente: null, veredicto: `${SIN_COSTO_CONFIABLE}: ${c.motivo}` });
     return m;
   }
 

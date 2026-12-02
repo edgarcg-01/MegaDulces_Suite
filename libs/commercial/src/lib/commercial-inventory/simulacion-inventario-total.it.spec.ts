@@ -141,8 +141,8 @@ suite('[ICR.SIM] Mini-simulación de un inventario total, de punta a punta (Post
   const renglon = async (p: Prod) => trx('commercial.inventory_count_items').where({ count_id: folio, product_id: P[p] }).first();
   const num = (v: unknown) => (v == null ? null : Number(v));
 
-  /** Quién tiene qué rack ahora: persona → { aisle, pass }. */
-  const tiene = new Map<Persona, { aisle: string | null; pass: number }>();
+  /** Quién tiene qué rack ahora: persona → { aisle, pass } (+ `niveles` si sólo AYUDA con algunos, `[ICR.Z1.16]`). */
+  const tiene = new Map<Persona, { aisle: string | null; pass: number; niveles?: string[] }>();
   /** Quién hizo la vuelta 1 de cada rack (código, o 'montón'). */
   const vuelta1De = new Map<string, Persona>();
   const vuelta2De = new Map<string, Persona>();
@@ -152,8 +152,14 @@ suite('[ICR.SIM] Mini-simulación de un inventario total, de punta a punta (Post
 
   function anotarSiguiente(p: Persona, r: any) {
     const rack = r?.rack ?? r?.siguiente?.rack;
+    // (integración) La cola puede dar AYUDA por niveles (`[ICR.Z1.16]`, agente L): sin anaquel libre, te
+    // toca la mitad de los niveles de uno tomado. El guion la trabaja: cuenta sólo esos niveles.
+    const ayuda = r?.estado === 'ayuda' ? r.ayuda : r?.siguiente?.estado === 'ayuda' ? r.siguiente.ayuda : null;
     if (rack) tiene.set(p, { aisle: rack.aisle_id ?? null, pass: Number(rack.pass) });
-    else tiene.delete(p);
+    else if (ayuda) {
+      tiene.set(p, { aisle: ayuda.aisle_id, pass: Number(ayuda.pass), niveles: (ayuda.mis_niveles ?? []).map((n: any) => String(n.bin_id)) });
+      nota(`${p} AYUDA en ${codigo(ayuda.aisle_id)} v${ayuda.pass} con ${(ayuda.mis_niveles ?? []).map((n: any) => n.code).join(', ')} de ${ayuda.dueno?.nombre}`);
+    } else tiene.delete(p);
   }
 
   async function tomar(p: Persona) {
@@ -191,9 +197,19 @@ suite('[ICR.SIM] Mini-simulación de un inventario total, de punta a punta (Post
       return r;
     }
     const visitados = new Set<number>();
+    /** Niveles que cuenta OTRA persona (ayuda por niveles): no son míos, no se declaran vacíos. */
+    const ajenos = new Set<number>();
     for (const c of f) {
+      // Quien ayuda cuenta sólo SUS niveles.
+      if (h.niveles && rack && !h.niveles.includes(NIVEL[`${rack}:${c.nivel}`])) { ajenos.add(c.nivel); continue; }
       for (const q of c.partes) {
         const r = await rechazo(capturar(p, h.aisle, h.pass, c, q));
+        if (r && r.code === 'NIVEL_DE_OTRO') {
+          // El nivel se lo dieron a quien ayuda: lo cuenta esa persona (no es un atasco).
+          nota(`vuelta ${h.pass} · ${p} en ${codigo(h.aisle)}: el nivel ${c.nivel} lo cuenta otra persona (${r.message.slice(0, 60)})`);
+          ajenos.add(c.nivel);
+          break;
+        }
         if (r) {
           discrepa(`vuelta ${h.pass} · ${p} en ${codigo(h.aisle)} no puede capturar ${c.p}: ${r.status} ${r.code} «${r.message.slice(0, 120)}» → el supervisor libera el rack y lo toma otra persona`);
           await cola('S1').release(folio, { aisle_id: h.aisle, pass: h.pass, reason: `${p} ya contó ${c.p} en la vuelta 1 en otro rack` });
@@ -202,9 +218,37 @@ suite('[ICR.SIM] Mini-simulación de un inventario total, de punta a punta (Post
           return null;
         }
       }
-      visitados.add(c.nivel);
+      if (!ajenos.has(c.nivel)) visitados.add(c.nivel);
     }
-    const vacios = nivelesDisponibles && rack ? [1, 2].filter((n) => !visitados.has(n)).map((n) => NIVEL[`${rack}:${n}`]) : undefined;
+    // ── (integración) «Lo cuenta otro» en ESTE anaquel y vuelta: mientras el anaquel sigue tomado, el
+    // supervisor manda al recontador R1 (que no contó ese producto) a unirse y contarlo ahí. Antes, la
+    // compuerta lo lista como pendiente. Después, deja de estarlo. ──
+    if (h.aisle && !h.niveles) {
+      const pend = (await cola('S1').loCuentaOtro(folio)).filter((o) => o.aisle_id === h.aisle && o.pass === h.pass && !o.contado_por_otro);
+      for (const o of pend) {
+        const prod = (Object.keys(P) as Prod[]).find((k) => P[k] === o.product_id);
+        const c = prod && f !== 'vacio' ? f.find((x) => x.p === prod) : undefined;
+        nota(`lo cuenta otro: ${prod} en ${codigo(h.aisle)} v${h.pass} (lo dejó ${NOMBRE[o.reported_by]}, nivel ${o.bin_code})`);
+        // La compuerta evalúa la vuelta DEL FOLIO; el folio sigue en la 1 mientras la cola ya reparte la 2.
+        // Se mira como la verá el acta de esta vuelta (savepoint: el folio vuelve a su vuelta).
+        await trx.raw('SAVEPOINT sim_otro');
+        await trx('commercial.inventory_counts').where({ id: folio }).update({ current_pass: h.pass });
+        const g: any = await compuerta('CAP').gate(folio);
+        await trx.raw('ROLLBACK TO SAVEPOINT sim_otro');
+        const c1g = g.condiciones.find((x: any) => x.numero === 1);
+        control(!!c1g?.faltan?.items?.some((x: any) => x.estado === 'lo_cuenta_otro' && x.item_id === o.item_id) && !g.puede_aplicar_cero,
+          `la compuerta lista ${prod} en ${codigo(h.aisle)} como «lo cuenta otro» y no está verde`,
+          `compuerta con lo cuenta otro de ${prod}: c1=${c1g?.estado} ${c1g?.texto} · lectura=${JSON.stringify(g.lectura ?? g.frescura ?? null).slice(0, 200)} · ${JSON.stringify(c1g?.faltan ?? null).slice(0, 300)}`);
+        if (!c) { discrepa(`lo cuenta otro de ${prod}: el guion no sabe cuánto hay en ${codigo(h.aisle)}`); continue; }
+        const j = await rechazo(cola('R1').join(folio, { aisle_id: h.aisle }));
+        const k = await rechazo(capturar('R1', h.aisle, h.pass, c, c.partes.reduce((a, b) => a + b, 0)));
+        control(!j && !k, `R1 se une a ${codigo(h.aisle)} y cuenta ${prod} (vuelta ${h.pass})`, `R1 contando ${prod} en ${codigo(h.aisle)}: unirse=${JSON.stringify(j)} capturar=${JSON.stringify(k)}`.slice(0, 400));
+        const despues = (await cola('S1').loCuentaOtro(folio)).find((x) => x.item_id === o.item_id && x.aisle_id === h.aisle && x.pass === h.pass);
+        control(!!despues?.contado_por_otro, `tras R1, ${prod} en ${codigo(h.aisle)} ya no está pendiente`, `lo cuenta otro después: ${JSON.stringify(despues)}`.slice(0, 300));
+      }
+    }
+    const mios = (n: number) => (h.niveles ? h.niveles.includes(NIVEL[`${rack}:${n}`]) : !ajenos.has(n));
+    const vacios = nivelesDisponibles && rack ? [1, 2].filter((n) => !visitados.has(n) && mios(n)).map((n) => NIVEL[`${rack}:${n}`]) : undefined;
     const r = await cola(p).finish(folio, { aisle_id: h.aisle, ...(vacios ? { niveles_vacios: vacios } : {}) } as never);
     anotarSiguiente(p, r);
     return r;
@@ -297,6 +341,12 @@ suite('[ICR.SIM] Mini-simulación de un inventario total, de punta a punta (Post
       if (LIBRO[p] != null)
         await trx('kepler_ods.kdil').insert({ sucursal: kc, c1: kc, c2: 0, c3: sku, c4: LIBRO[p], c8: 0, c9: 0, c6: trx.fn.now(), c7: trx.fn.now() });
       await trx('kepler_ods.kdik').insert({ sucursal: kc, c1: kc, c2: sku, c16: COSTO[p] });
+      // (integración, [ICR.Z0.5]) La FICHA (costo base en pieza) y lo PAGADO: los dos testigos con que la
+      // vista de costo de O decide si el costo de Kepler es confiable.
+      await trx('kepler_ods.kdii').insert({ sucursal: kc, c1: sku, c2: `SIM ${p}`, c11: 'PZA', c77: String(COSTO[p]) });
+      // Lo PAGADO: una compra X-A-40 al mismo costo, el testigo con que la vista
+      // de costo de O confirma que el costo de Kepler es confiable (sin él, todo sale «sin costo confiable»).
+      await trx('kepler_ods.kdij').insert({ sucursal: kc, c1: kc, c2: 0, c3: sku, c4: 'X', c5: 'A', c6: 40, c7: 1, c8: `SIMC${p}`, c9: 1, c10: trx.fn.now(), c11: 1, c12: 'PZA', c13: COSTO[p] });
     }
     for (const [p, rack, nivel] of MAPA)
       await trx('commercial.bin_assignments').insert({ tenant_id: M, warehouse_id: wh, product_id: P[p], bin_id: NIVEL[`${rack}:${nivel}`], presentacion: 1, papel: 'exhibicion_tienda' });
@@ -312,6 +362,11 @@ suite('[ICR.SIM] Mini-simulación de un inventario total, de punta a punta (Post
     nota(`libro al corte (vista del libro): ${libro.map((x: any) => `${x.sku.slice(-3)}=${Number(x.qty_stock_units)}`).join(' ')}`);
     const costos = await trx('analytics.v_erp_unit_cost').where({ warehouse_id: wh }).select('sku', 'costo_unitario', 'veredicto');
     nota(`costos (v_erp_unit_cost): ${costos.map((x: any) => `${x.sku.slice(-3)}=${x.costo_unitario}/${x.veredicto}`).join(' ')}`);
+    // (integración, [ICR.Z0.5]) El costo que de verdad valúa: el confiable de O (sólo `usable`).
+    if ((await trx.raw(`SELECT to_regclass('analytics.v_inventory_unit_cost') IS NOT NULL AS ok`)).rows[0].ok) {
+      const conf = (await trx.raw(`SELECT p.sku::text AS sku, c.costo_unitario, c.usable, c.veredicto FROM analytics.v_inventory_unit_cost c JOIN catalog.products p ON p.id = c.product_id WHERE c.warehouse_id = ?`, [wh])).rows;
+      nota(`costo confiable (v_inventory_unit_cost): ${conf.map((x: any) => `${x.sku.slice(-3)}=${x.costo_unitario}/${x.usable ? 'usable' : 'NO'}/${x.veredicto}`).join(' ')}`);
+    }
   }, 180_000);
 
   afterAll(async () => {
@@ -479,6 +534,12 @@ suite('[ICR.SIM] Mini-simulación de un inventario total, de punta a punta (Post
       if (!alguien) { discrepa('vuelta 2: quedan racks sin cerrar y nadie los puede tomar'); break; }
     }
     nota(`vuelta 2: ${[...vuelta2De.entries()].map(([r, p]) => `${r}:${p}`).join(' ')}`);
+
+    // ── (integración) «Lo cuenta otro» de P7 en BA01 (vuelta 2): quien recibió BA01 ya contó P7 en la 1. ──
+    const otrosFin = await cola('S1').loCuentaOtro(folio);
+    const p7ba01 = otrosFin.find((o) => o.product_id === P.P7 && o.aisle_id === RACK.BA01 && o.pass === 2);
+    control(!!p7ba01, 'P7 en BA01 (vuelta 2) quedó «lo cuenta otro» (quien lo recibió ya contó P7 en la 1)', `lo cuenta otro: ${JSON.stringify(otrosFin)}`.slice(0, 400));
+    control(!!p7ba01?.contado_por_otro, 'y lo contó otra persona (R1) en esa vuelta', `P7 en BA01: ${JSON.stringify(p7ba01)}`.slice(0, 300));
     const ba02 = await trx('commercial.inventory_count_rack_state').where({ count_id: folio, aisle_id: RACK.BA02 }).orderBy('pass').select('pass', 'closed_empty', 'closed_empty_by');
     control(ba02.length === 2 && ba02.every((x: any) => x.closed_empty === true) && ba02[0].closed_empty_by !== ba02[1].closed_empty_by,
       'BA02 vacío confirmado en las dos vueltas por personas distintas', `BA02: ${JSON.stringify(ba02.map((x: any) => ({ v: x.pass, vacio: x.closed_empty, por: NOMBRE[x.closed_empty_by] })))}`);
@@ -651,5 +712,14 @@ ${tot.join('\n')}
 ${rechazos.map((r) => `| ${r.esperado} | ${r.obtenido} |`).join('\n')}
 `);
     expect(filas).toHaveLength(10);
+    // ⛔ Dientes (regla 12, PM 2-dic): la simulación imprimía «Coinciden 2 de 10» y salía VERDE. Sin la
+    // migración de ICR.Z1.17 la compuerta no deja firmar (bien) y todo lo de abajo se cae en cadena; una
+    // prueba que no lo dice en rojo no es una compuerta. Lo que se afirma es el DINERO contra la hoja.
+    expect(coinciden, `la tabla esperado/obtenido no coincide:\n${filas.join('\n')}`).toBe(10);
+    expect(dif?.neta_sin_iva).toBe(-304);
+    expect(dif?.bruta_sin_iva).toBe(1748);
+    expect(Number(aj.neto_sin_iva)).toBe(-304);
+    expect([suma(na, 'renglones'), suma(na, 'cantidad_total'), suma(na, 'importe_sin_iva')]).toEqual([4, 18, 722]);
+    expect([suma(nd, 'renglones'), suma(nd, 'cantidad_total'), suma(nd, 'importe_sin_iva')]).toEqual([4, 34, 1026]);
   });
 });

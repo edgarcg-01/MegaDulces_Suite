@@ -198,10 +198,14 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
 
   // ═══════════════════════════════════════════════════════════════════════════════════════════
   describe('1 · la regla y el acta', () => {
-    it('⛔ NEGATIVA: total SIN acta firmada → no reconcilia, y NADA pasa a cero (ni al calcular)', async () => {
+    it('⛔ NEGATIVA: total SIN acta firmada → no reconcilia, NADA pasa a cero y «calcular» NO lo saca de conteo', async () => {
       const { e, folio } = await folioTotal({ p: 10, nadie: 4 }, { p: 10 });
-      const c = await svc(U.sup).computeDiscrepancies(folio);
-      expect(c.pasan_a_cero).toBe(0);
+      // `[ICR.Z1.6]` «Calcular» era la puerta lateral de `advancePass`: pasaba el total a revisión
+      // sin acta. Ahora el mismo 409 que `advancePass`, y el folio sigue contándose.
+      const calc = await rechazo(svc(U.sup).computeDiscrepancies(folio));
+      expect(calc.status).toBe(409);
+      expect(calc.code).toBe('ACTA_DE_COBERTURA_SIN_FIRMAR');
+      expect((await folioRow(folio)).status).toBe('counting');
       expect((await renglones(folio))[e.p['nadie']].final_qty).toBeNull();
 
       const r = await rechazo(svc(U.rec).reconcile(folio));
@@ -273,6 +277,163 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
       actas.add(folio);
       expect((await svc(U.sup).computeDiscrepancies(folio)).pasan_a_cero).toBe(1);
       expect((await renglones(folio))[e.p['nadie']]).toMatchObject({ reason_code: 'no_encontrado_recuento' });
+    });
+
+    it('⭐ (integración) lo que nadie contó y pasó a cero admite CORREGIR SU CAUSA, nunca su cantidad', async () => {
+      const { e, folio } = await folioTotal({ p: 10, nadie: 6 }, { p: 10 });
+      const iNadie = await itemId(folio, e.p['nadie']);
+      // ⛔ Antes del acta sigue sin cantidad: «nadie contó» (no se le fija nada, ni la causa).
+      const antes = await rechazo(svc(U.sup).resolveItem(folio, iNadie, { final_qty: 0, reason_code: 'merma' }));
+      expect(antes.status).toBe(409);
+      expect(antes.message).toMatch(/Nadie contó este artículo/);
+      actas.add(folio);
+      expect((await svc(U.sup).computeDiscrepancies(folio)).pasan_a_cero).toBe(1);
+      expect((await renglones(folio))[e.p['nadie']]).toMatchObject({ reason_code: 'no_encontrado_recuento' });
+      // ⛔ NEGATIVA: otra cantidad no — habría que contarlo.
+      const otra = await rechazo(svc(U.sup).resolveItem(folio, iNadie, { final_qty: 3, reason_code: 'merma' }));
+      expect(otra).toMatchObject({ status: 409, code: 'SOLO_CAUSA_EN_NO_CONTADO' });
+      // ⛔ NEGATIVA: sin causa tampoco (es lo único que se viene a cambiar).
+      expect((await rechazo(svc(U.sup).resolveItem(folio, iNadie, { final_qty: 0 }))).code).toBe('CAUSA_OBLIGATORIA');
+      // ⭐ La causa sí: la cantidad se queda en 0 y la diferencia no cambia.
+      const ok = await svc(U.sup).resolveItem(folio, iNadie, { final_qty: 0, reason_code: 'merma' });
+      expect(ok).toMatchObject({ ok: true, final_qty: 0, variance: -6, reason_code: 'merma' });
+      const fila = (await renglones(folio))[e.p['nadie']];
+      expect(fila).toMatchObject({ reason_code: 'merma', status: 'resolved' });
+      expect(num(fila.final_qty)).toBe(0);
+      expect(fila.count_1).toBeNull();
+    });
+
+    it('⭐ `[ICR.Z0.8]` (integración) el cierre completa el mapa con lo ENCONTRADO; lo que no se encontró no se quita solo', async () => {
+      const { e, folio } = await folioTotal({ p: 10, nadie: 4 }, { p: 10 });
+      const conOrigen = (await trx.raw(
+        `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.bin_assignments') AND attname = 'origin' AND NOT attisdropped) AS ok`)).rows[0].ok;
+      const conNivel = (await trx.raw(
+        `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.inventory_count_scan_log') AND attname = 'bin_id' AND NOT attisdropped) AS ok`)).rows[0].ok;
+      const ba991 = String((await trx('commercial.warehouse_bins').where({ warehouse_id: e.wh, code: 'BA991' }).first('id')).id);
+      if (conNivel) {
+        // «p» se encontró también en otro nivel del mismo rack (BA992), donde no estaba asignado.
+        const [b2] = await trx('commercial.warehouse_bins')
+          .insert({ tenant_id: M, warehouse_id: e.wh, code: 'BA992', familia: 'ubicacion', zona: 'B', pasillo: 'A', rack: 99, nivel: 2, estado: 'activa' })
+          .returning('id');
+        const it = await itemId(folio, e.p['p']);
+        await trx('commercial.inventory_count_scan_log').insert({
+          tenant_id: M, count_id: folio, scan_uuid: trx.raw('gen_random_uuid()'), item_id: it, slot: 'count_2', applied_by: U.beto,
+          applied_at: trx.raw(`now() + interval '1 hour'`), quantity: 3, quantity_native: 3, aisle_id: ba991, bin_id: b2.id, capture_kind: 'add',
+        });
+      }
+      actas.add(folio);
+      await svc(U.sup).computeDiscrepancies(folio);
+      await svc(U.apr).approveAdjustment(folio);
+      const r = (await svc(U.rec).reconcile(folio)) as CierreTotal;
+      if (conOrigen) {
+        expect(r.mapa).toMatchObject({ medido: true });
+        if (r.mapa.medido && conNivel) expect(r.mapa.agregadas + r.mapa.ya_estaban + r.mapa.no_agregables).toBeGreaterThanOrEqual(1);
+      } else {
+        expect(r.mapa).toMatchObject({ medido: false });
+      }
+      // ⛔ «nadie» no se encontró: su asignación se PROPONE quitar, pero el cierre no la toca.
+      const asig = await trx('commercial.bin_assignments').where({ warehouse_id: e.wh, product_id: e.p['nadie'] }).first('deleted_at');
+      expect(asig.deleted_at).toBeNull();
+    });
+
+    it('⭐ `[ICR.Z0.5]` (integración) el cierre valúa SÓLO con costo usable; el contradicho queda «sin costo confiable», nunca su $949.25', async () => {
+      const { e, folio } = await folioTotal({ bien: 10, caja: 10 }, { bien: 8, caja: 9 });
+      // La vista de O, sustituida DENTRO de la transacción por sus dos respuestas conocidas.
+      await trx.raw('SAVEPOINT costo_z05');
+      try {
+        if (await existe('analytics.v_inventory_unit_cost')) await trx.raw('ALTER VIEW analytics.v_inventory_unit_cost RENAME TO v_inventory_unit_cost_real_z05');
+        // ⛔ El renglón no usable trae su número crudo (949.25) a propósito: el candado es `usable`, no que venga NULL.
+        // DDL no admite parámetros: los uuid van como literales (validados).
+        const u = (x: string): string => { if (!/^[0-9a-f-]{36}$/i.test(x)) throw new Error('uuid'); return `'${x}'::uuid`; };
+        await trx.raw(
+          `CREATE VIEW analytics.v_inventory_unit_cost AS
+             SELECT ${u(M)} AS tenant_id, ${u(e.wh)} AS warehouse_id, ${u(e.p['bien'])} AS product_id, 12.49::numeric AS costo_unitario,
+                    true AS usable, 'confirmado_por_compra'::text AS veredicto, NULL::text AS motivo, 'kdik.c16'::text AS fuente
+             UNION ALL
+             SELECT ${u(M)}, ${u(e.wh)}, ${u(e.p['caja'])}, 949.25::numeric, false, 'kepler_incoherente',
+                    'Kepler guarda 949.25: no cae en ningún peldaño de la ficha (costo de caja puesto a la pieza).', NULL`);
+        const { costosDelInventario } = await import('./costo-del-inventario');
+        const c = await costosDelInventario(trx, e.wh, [e.p['bien'], e.p['caja']]);
+        expect(c.get(e.p['bien'])).toMatchObject({ usable: true, costo: 12.49 });
+        expect(c.get(e.p['caja'])).toMatchObject({ usable: false, costo: null, veredicto: 'kepler_incoherente' });
+        // Causas para cerrar (las dos son merma).
+        for (const k of ['bien', 'caja'])
+          await svc(U.sup).resolveItem(folio, await itemId(folio, e.p[k]), { final_qty: k === 'bien' ? 8 : 9, reason_code: 'merma' });
+        actas.add(folio);
+        const ap = await svc(U.apr).approveAdjustment(folio);
+        // ⛔ NEGATIVA: el contradicho NO suma (ni $949.25 ni $0): sólo 2 × 12.49 = 24.98, y queda 1 sin costo.
+        expect(ap.valor_abs).toBeCloseTo(24.98, 2);
+        expect(ap.sin_costo_con_ajuste).toBe(1);
+        const r = (await svc(U.rec).reconcile(folio)) as CierreTotal;
+        expect(r.items_sin_costo).toBe(1);
+        expect(r.costo_resolver).toContain('v_inventory_unit_cost');
+        const fin = await renglones(folio);
+        expect(num(fin[e.p['bien']].unit_cost)).toBeCloseTo(12.49, 4);
+        expect(fin[e.p['caja']].unit_cost).toBeNull();
+      } finally {
+        await trx.raw('ROLLBACK TO SAVEPOINT costo_z05');
+      }
+    });
+
+    it('⛔ (integración) un TOTAL no siembra los códigos de promoción (línea «PROMOCIONES MKT», 341): se corrigen en Kepler', async () => {
+      const e = await escenario([{ key: 'normal', erp: 7 }, { key: 'promo', erp: 30 }]);
+      if (!(await existe('analytics.v_erp_product_lines'))) {
+        await migUp(MIG('20261122232136_pq144_v_erp_product_lines.js'), trx);
+        await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
+      }
+      // La ficha de Kepler: «promo» es de la línea 341 (código virtual «2 TIPITIN = GRATIS 1 WAFER»).
+      await trx('kepler_ods.kdii').insert({ sucursal: e.kc, c1: e.sku['promo'], c2: '2 TIPITIN = GRATIS 1 WAFER', c3: 341 });
+      await trx('kepler_ods.kdii').insert({ sucursal: e.kc, c1: e.sku['normal'], c2: 'Normal', c3: 100 });
+      const { id: folio } = await abrir(e, { ritmo: 'adhoc' });
+      const filas = await renglones(folio);
+      expect(filas[e.p['normal']], 'CONTROL: lo normal sí se siembra').toBeDefined();
+      expect(filas[e.p['promo']], 'el código de promoción NO se siembra').toBeUndefined();
+      // ⛔ NEGATIVA: un CÍCLICO no se toca (la regla es del total). (Uno abierto por almacén: se cancela el total.)
+      await trx('commercial.inventory_counts').where({ id: folio }).update({ status: 'cancelled' });
+      const { id: ciclico } = await abrir(e, { type: 'cycle', ritmo: 'adhoc', product_ids: Object.values(e.p) });
+      expect((await renglones(ciclico))[e.p['promo']]).toBeDefined();
+    });
+
+    it('⭐ `[ICR.Z1.7]` (integración) lo contado en un anaquel AJENO no entra al cuadre: 8 contados, 5 ajenos → el ajuste (y E) usan 3', async () => {
+      if (!(await trx.raw(`SELECT 1 FROM information_schema.columns WHERE table_schema='commercial' AND table_name='warehouse_bins' AND column_name='inventory_class'`)).rows.length) {
+        await migUp(MIG('20261202072156_icr_z1_7_tipo_de_ubicacion_para_el_inventario.js'), trx);
+        await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
+      }
+      const { e, folio } = await folioTotal({ p: 0, otro: 4 }, { otro: 4 });
+      const venta = String((await trx('commercial.warehouse_bins').where({ warehouse_id: e.wh, code: 'BA991' }).first('id')).id);
+      const [aj] = await trx('commercial.warehouse_bins')
+        .insert({ tenant_id: M, warehouse_id: e.wh, code: 'BA981', familia: 'ubicacion', zona: 'B', pasillo: 'A', rack: 98, nivel: 1, estado: 'activa', inventory_class: 'ajeno' })
+        .returning('id');
+      const ajeno = String(aj.id);
+      const it = await itemId(folio, e.p['p']);
+      // Las dos vueltas: 3 en el anaquel de venta + 5 en el ajeno (consignación) = 8, por personas distintas.
+      const cap = async (slot: string, por: string, rack: string, q: number, h: number): Promise<void> => {
+        await trx('commercial.inventory_count_scan_log').insert({
+          tenant_id: M, count_id: folio, scan_uuid: trx.raw('gen_random_uuid()'), item_id: it, slot, applied_by: por,
+          applied_at: trx.raw(`now() + make_interval(hours => ?)`, [h]), quantity: q, quantity_native: q, aisle_id: rack, capture_kind: 'add',
+        });
+      };
+      await cap('count_1', U.ana, venta, 3, 1); await cap('count_1', U.ana, ajeno, 5, 1);
+      await cap('count_2', U.beto, venta, 3, 2); await cap('count_2', U.beto, ajeno, 5, 2);
+      await trx('commercial.inventory_count_items').where({ id: it })
+        .update({ count_1: 8, count_2: 8, counted_by_1: U.ana, counted_by_2: U.beto, final_qty: 8, status: 'resolved', reason_code: 'encontrado', resolved_by: U.sup });
+      actas.add(folio);
+      await svc(U.apr).approveAdjustment(folio);
+      const r = (await svc(U.rec).reconcile(folio)) as CierreTotal;
+      const fin = (await renglones(folio))[e.p['p']];
+      expect(num(fin.final_qty)).toBe(8); // lo contado se conserva…
+      expect(num(fin.variance)).toBe(3); // …pero el ajuste es lo que ENTRA al cuadre: 3 − 0
+      expect(num(fin.adjustment_qty)).toBe(3);
+      expect(r.tipo_de_ubicacion).toMatchObject({ medido: true });
+      if (r.tipo_de_ubicacion.medido) expect(r.tipo_de_ubicacion.fuera_del_ajuste).toEqual([{ item_id: it, product_id: e.p['p'], ajeno: 5, transito: 0 }]);
+      // ⭐ E toma adjustment_qty: su lote de entradas lleva 3, no 8.
+      const { AjusteKeplerService } = await import('./ajuste-kepler/ajuste-kepler.service');
+      const tk = { run: <T>(fn: (t: Knex.Transaction) => Promise<T>) => trx.transaction((sp) => fn(sp)) };
+      const ctx = { requireTenantId: () => M, get: () => ({ tenantId: M, userId: U.rec, username: 'icr-z17' }) };
+      const sink = { disponible: async () => false, entregar: async () => ({ estado: 'rechazada' as const, motivo: 'prueba' }) };
+      const resumen = await new AjusteKeplerService(tk as never, ctx as never, sink as never).resumen(folio);
+      const linea = resumen.lotes.flatMap((l) => (l.detalle ?? []).map((d) => ({ doc: l.documento, ...d }))).find((d) => d.product_id === e.p['p']);
+      expect(linea).toMatchObject({ doc: 'N-A-30', cantidad: 3 });
     });
 
     it('⛔ NEGATIVA: un CÍCLICO conserva «un no contado NO es cero» aunque haya acta', async () => {
@@ -356,7 +517,8 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
         expect(String(it[e.p[k]].notes)).toMatch(/Sobrante por verificar/);
       }
       expect(it[e.p['normal']].status).toBe('resolved');
-      // «Calcular» aplica la misma regla (no los resuelve por umbral).
+      // «Calcular» aplica la misma regla (no los resuelve por umbral). En un total pide el acta.
+      actas.add(folio);
       const c = await svc(U.sup).computeDiscrepancies(folio);
       expect(c.discrepancies).toBe(2);
       // ⛔ Quien lo contó no lo confirma (tampoco el de la 2.ª vuelta)…
@@ -615,8 +777,14 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
       expect(await leer()).toMatchObject({ firmada: false, medida: true });
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.code).toBe('ACTA_DE_COBERTURA_FALTA');
+      // `[ICR.Z1.6]` Tampoco «calcular» lo pasa a revisión con el acta de OTRA vuelta (lector real).
+      const calc = await rechazo(svc(U.sup).computeDiscrepancies(folio));
+      expect(calc).toMatchObject({ status: 409, code: 'ACTA_DE_COBERTURA_SIN_FIRMAR' });
+      expect((await folioRow(folio)).status).toBe('counting');
       await trx(TABLA_ACTA_DE_COBERTURA).insert({ tenant_id: M, count_id: folio, pass: 2, signed_by: U.sup, read_at: trx.fn.now(), gate: '{}' });
       expect(await leer()).toMatchObject({ firmada: true, firmada_por: U.sup });
+      // CONTROL: con el acta de la vuelta actual, «calcular» sí lo pasa a revisión.
+      expect((await svc(U.sup).computeDiscrepancies(folio)).status).toBe('review');
       // Y con el acta real, el cierre del total pasa (sin stub).
       expect((await svc(U.rec).reconcile(folio)).status).toBe('reconciled');
     });

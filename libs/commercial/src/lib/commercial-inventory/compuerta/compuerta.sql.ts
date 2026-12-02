@@ -14,7 +14,7 @@
  * | Dónde se capturó y quién | `inventory_count_scan_log`, captura VIVA por identidad `[ICR.M3]` |
  * | Dónde vive cada producto | `commercial.v_product_bin_location` |
  * | Vendió desde el último conteo | `kepler_ods.kdil.c7` (última venta) contra el último acta N-A-45 (`kdm1`), la misma regla que [A3] |
- * | Valor (sólo para ordenar) | `abs(expected_qty) × COALESCE(unit_cost, v_erp_unit_cost.costo_unitario)`, el resolvedor `[KE.3]` del servicio |
+ * | Valor (sólo para ordenar) | `abs(expected_qty) × COALESCE(unit_cost, v_inventory_unit_cost.costo_unitario)`, sólo el costo `usable` (`[ICR.Z0.5]`) |
  *
  * ── El grano de «ubicación», declarado ───────────────────────────────────────────────────────
  * Hoy lo que se CIERRA es el **rack** (`inventory_count_rack_state.aisle_id` = `v_warehouse_racks.id`)
@@ -22,10 +22,13 @@
  * rack. Cuando la identidad de la captura baje al nivel (`ICR.Z1.3`), este archivo cambia de grano y
  * el primitivo no.
  *
- * ── «Cerrada» con varias vueltas ─────────────────────────────────────────────────────────────
- * Una ubicación está cerrada si TODAS sus filas de la cola (todas las vueltas que existen) están
- * `done`. Una segunda vuelta libre o tomada es trabajo abierto en esa ubicación. Sin ninguna fila =
- * «nunca entregada» (no entró a la cola: el caso `[ICR.M24]`, 8 de 56 en Yurécuaro).
+ * ── «Cerrada» es POR VUELTA (integración, 2-dic) ──────────────────────────────────────────────
+ * El acta de la vuelta N evalúa las ubicaciones de la vuelta N: una ubicación está cerrada si sus
+ * filas de la cola de ESA vuelta están `done`, y «con capturas» cuenta las capturas de esa vuelta
+ * (`slot = count_N`). Antes miraba todas las vueltas, y como la fila de la vuelta 2 nace al cerrar la
+ * 1, el acta de la vuelta 1 no se podía firmar entre vueltas (lo encontró la simulación). Sin ninguna
+ * fila de la vuelta = «nunca entregada» (no entró a la cola: el caso `[ICR.M24]`, 8 de 56 en Yurécuaro).
+ * «Quién la tuvo» (para no recontar lo propio) sigue mirando TODAS las vueltas.
  *
  * ── «Quién lo contó» ─────────────────────────────────────────────────────────────────────────
  * Los autores de sus capturas vivas, `counted_by_N` del renglón, y quienes tuvieron (`held_by`) o
@@ -53,6 +56,11 @@ import type {
   UbicacionDelProducto,
 } from './compuerta';
 import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
+// `[ICR.Z1.3]` Una definición de «nivel del rack», de «viva» y de «lo cuenta otro»: las de H.
+import { joinCostoConfiable, vistaDeCostoLista } from '../costo-del-inventario';
+import { MISMO_RACK, NIVEL_ACTIVO, capturasVivasConNivel, leerLoCuentaOtro, type CapturaConNivel } from '../niveles-del-rack';
+// `[ICR.Z1.17]` Lo anotado sin nombre en todo el folio: bloquea la firma.
+import { contarSinNombre } from '../sin-nombre/sin-nombre.sql';
 
 /**
  * Las piezas del modelo que la compuerta necesita. Cada texto es el `motivo` que se publica como
@@ -104,6 +112,8 @@ interface FilaFolio {
   warehouse_id: string;
   created_at: Date | string;
   kepler_code: string | null;
+  /** La vuelta que evalúa la compuerta (y la que firma el acta): la actual del folio. */
+  vuelta: number | null;
 }
 
 interface FilaRack {
@@ -131,6 +141,8 @@ interface FilaCaptura {
   item_id: string;
   aisle_id: string | null;
   con_cantidad: boolean;
+  /** Con cantidad en la vuelta que se evalúa (`slot = count_N`). */
+  con_cantidad_vuelta: boolean;
   por: string[] | null;
 }
 
@@ -423,7 +435,8 @@ async function leerPiezas(
 async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Promise<DetalleCompuerta> {
   // ── El folio ─────────────────────────────────────────────────────────────────────────────
   const { rows: folios } = (await t.raw(
-    `SELECT c.id, c.folio, c.type AS tipo, c.status, c.warehouse_id, c.created_at, w.kepler_code
+    `SELECT c.id, c.folio, c.type AS tipo, c.status, c.warehouse_id, c.created_at, w.kepler_code,
+            c.current_pass::int AS vuelta
        FROM commercial.inventory_counts c
        LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id AND w.tenant_id = c.tenant_id
       WHERE c.id = ?`,
@@ -432,6 +445,7 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
   const fo = folios[0];
   if (!fo) return { entrada: entradaFallida('el folio no existe (o no es de este tenant)', iso(reloj()), null), productos: new Map() };
   const folio: FolioDeLaCompuerta = { id: fo.id, folio: fo.folio, tipo: fo.tipo, status: fo.status, warehouse_id: fo.warehouse_id };
+  const vuelta = Number(fo.vuelta) || 1;
 
   // ── El mapa: los racks de la sucursal, con su zona ───────────────────────────────────────
   // ⚠️ Rendimiento NO MEDIDO contra prod: la vista hace DISTINCT ON + ventanas sobre la tabla
@@ -477,7 +491,7 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
                 WHERE v.aisle_id = s.aisle_id AND v.slot = 'count_' || s.pass) > 0`,
       [countId, countId],
     )) as { rows: { aisle_id: string; pass: number }[] };
-    for (const r of rows) contradichas.set(r.aisle_id, [...(contradichas.get(r.aisle_id) ?? []), Number(r.pass)]);
+    for (const r of rows) if (Number(r.pass) === vuelta) contradichas.set(r.aisle_id, [...(contradichas.get(r.aisle_id) ?? []), Number(r.pass)]);
   }
 
   // ── Las capturas VIVAS por (renglón, rack): el pliegue de [ICR.Z1.14] (add suma, undo saca) ─
@@ -485,14 +499,16 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
     `WITH ${VIVA}
      SELECT item_id::text AS item_id, aisle_id::text AS aisle_id,
             (sum(quantity_native) > 0) AS con_cantidad,
+            COALESCE(sum(quantity_native) FILTER (WHERE slot = ?) > 0, false) AS con_cantidad_vuelta,
             array_remove(array_agg(DISTINCT applied_by::text), NULL) AS por
        FROM viva
       GROUP BY item_id, aisle_id`,
-    [countId],
+    [countId, `count_${vuelta}`],
   )) as { rows: FilaCaptura[] };
 
   // ── Los renglones: foto, contado y valor (sólo para ordenar) ─────────────────────────────
-  const conCosto = await existe(t, 'analytics.v_erp_unit_cost');
+  // `[ICR.Z0.5]` (integración) El valor con que se ordena usa el costo CONFIABLE (sólo `usable`).
+  const conCosto = await vistaDeCostoLista(t);
   const { rows: productos } = (await t.raw(
     `SELECT i.id::text AS item_id,
             COALESCE(i.product_id::text, 'item:' || i.id::text) AS product_id,
@@ -507,8 +523,7 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
        LEFT JOIN catalog.products p ON p.id = i.product_id
        ${
          conCosto
-           ? `LEFT JOIN analytics.v_erp_unit_cost uc
-                ON uc.tenant_id = i.tenant_id AND uc.product_id = i.product_id AND uc.warehouse_id = ?`
+           ? joinCostoConfiable('uc', 'i.tenant_id', 'i.product_id')
            : ''
        }
       WHERE i.count_id = ?`,
@@ -555,6 +570,7 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
   // ── Ensamblado ───────────────────────────────────────────────────────────────────────────
   const estadosPorRack = new Map<string | null, FilaEstado[]>();
   for (const e of estados) {
+    if (Number(e.pass) !== vuelta) continue; // la condición 1 es de ESTA vuelta
     const k = e.aisle_id ?? null;
     const l = estadosPorRack.get(k) ?? [];
     l.push(e);
@@ -572,9 +588,56 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
     autoresPorItem.set(c.item_id, autores);
     if (!c.con_cantidad || !c.aisle_id) continue;
     capturaPorItemRack.add(`${c.item_id}|${c.aisle_id}`);
+    if (!c.con_cantidad_vuelta) continue;
     const s = capturadosPorRack.get(c.aisle_id) ?? new Set<string>();
     s.add(c.item_id);
     capturadosPorRack.set(c.aisle_id, s);
+  }
+
+  // ── ⭐ `[ICR.Z1.3]` Los niveles de cada ubicación en ESTA vuelta, y «lo cuenta otro» sin contar ──
+  // Cubierto = captura viva (pliegue) en ese nivel, o un «lo cuenta otro» en ese nivel, o declarado
+  // vacío. ⛔ Sólo se exige nivel por nivel donde la vuelta trae información de nivel (alguna captura
+  // con nivel, un vacío declarado o un «lo cuenta otro» con nivel): una captura sin nivel (pantalla
+  // vieja) no se reinterpreta, la misma regla con que H cierra el rack. Sin la migración, nada cambia.
+  const conNiveles = (await existe(t, 'commercial.inventory_count_level_state'))
+    && (await existeColumna(t, 'commercial.inventory_count_scan_log', 'bin_id'));
+  const nivelesSinCubrir = new Map<string, string[]>();
+  const otrosPorRack = new Map<string, NonNullable<UbicacionDelMapa['lo_cuenta_otro']>>();
+  if (conNiveles && racks.length) {
+    const { rows: niveles } = (await t.raw(
+      `SELECT r.id::text AS aisle_id, b.id::text AS bin_id, b.code
+         FROM commercial.warehouse_bins r
+         JOIN commercial.warehouse_bins b ON ${MISMO_RACK}
+        WHERE r.id = ANY(?::uuid[]) AND r.rack IS NOT NULL AND ${NIVEL_ACTIVO}
+        ORDER BY b.nivel NULLS LAST, b.code`,
+      [racks.map((r) => r.id)],
+    )) as { rows: { aisle_id: string; bin_id: string; code: string }[] };
+    const filas: CapturaConNivel[] = await t('commercial.inventory_count_scan_log')
+      .where({ count_id: countId, slot: `count_${vuelta}` })
+      .orderBy('applied_at', 'asc')
+      .orderBy('scan_uuid', 'asc')
+      .select('scan_uuid', 'item_id', 'slot', 'aisle_id', 'applied_by', 'applied_at', 'quantity_native', 'capture_kind', 'undoes_scan_uuid', 'bin_id');
+    const cubiertos = new Set<string>();
+    const conInfo = new Set<string>();
+    for (const c of capturasVivasConNivel(filas))
+      if (c.aisle_id && c.bin_id) { cubiertos.add(`${c.aisle_id}|${c.bin_id}`); conInfo.add(c.aisle_id); }
+    const otrosNivel: { aisle_id: string; bin_id: string }[] = await t('commercial.inventory_count_needs_other_counter')
+      .where({ count_id: countId, pass: vuelta }).whereNotNull('bin_id').select('aisle_id', 'bin_id');
+    const vacios: { aisle_id: string; bin_id: string }[] = await t('commercial.inventory_count_level_state')
+      .where({ count_id: countId, pass: vuelta, empty: true }).select('aisle_id', 'bin_id');
+    for (const x of [...otrosNivel, ...vacios]) { cubiertos.add(`${x.aisle_id}|${x.bin_id}`); conInfo.add(x.aisle_id); }
+    for (const n of niveles) {
+      if (!conInfo.has(n.aisle_id)) continue;
+      const l = nivelesSinCubrir.get(n.aisle_id) ?? [];
+      if (!cubiertos.has(`${n.aisle_id}|${n.bin_id}`)) l.push(n.code);
+      nivelesSinCubrir.set(n.aisle_id, l);
+    }
+    for (const o of await leerLoCuentaOtro(t, countId)) {
+      if (o.pass !== vuelta || o.contado_por_otro) continue;
+      const l = otrosPorRack.get(o.aisle_id) ?? [];
+      l.push({ item_id: o.item_id, product_id: o.product_id, producto: o.nombre ?? o.sku ?? 'Producto sin ficha', nivel: o.bin_code, dejado_por: o.reported_by_name });
+      otrosPorRack.set(o.aisle_id, l);
+    }
   }
 
   const tomadaDe = (filas: FilaEstado[]): { por: string | null; desde: string | null } => {
@@ -595,6 +658,8 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
       tomada_por: estado === 'tomada' ? tomada.por : null,
       tomada_desde: estado === 'tomada' ? tomada.desde : null,
       productos_capturados: capturadosPorRack.get(r.id)?.size ?? 0,
+      ...(nivelesSinCubrir.has(r.id) ? { niveles_sin_cubrir: nivelesSinCubrir.get(r.id) } : {}),
+      ...(otrosPorRack.has(r.id) ? { lo_cuenta_otro: otrosPorRack.get(r.id) } : {}),
       // `[ICR.Z1.2]` Sólo un `true` explícito en una vuelta CERRADA dice «vacía a propósito». Un
       // `false` o NULL no se lee como «se declaró que no está vacía»: puede ser el valor por
       // defecto de la columna, y esa frase («hay que contarla») sería una afirmación inventada.
@@ -633,6 +698,23 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
     racksPorProducto.set(a.product_id, l);
   }
 
+  // ⛔ `[ICR.Z1.7]` (integración; decisión de M ratificada por el PM) Toda ubicación entra a la cobertura,
+  // pero lo capturado en un anaquel AJENO o en TRÁNSITO no cubre un producto con teórico: si SÓLO
+  // apareció ahí, para la compuerta sigue sin contar (va a la lista de recuento). Sin la pieza de M (o
+  // si su lectura falla, en un savepoint): no se cambia nada. Import diferido: M lee el pliegue de aquí.
+  const soloFuera = new Set<string>();
+  try {
+    const { leerLoContadoPorTipo } = await import('../tipo-de-ubicacion.lectura');
+    const leido = await t.transaction((sp) => leerLoContadoPorTipo(sp, countId));
+    if (leido.medido) {
+      const efectos = new Map<string, Set<string>>();
+      for (const p of leido.partes) efectos.set(p.item_id, (efectos.get(p.item_id) ?? new Set<string>()).add(p.efecto ?? 'sin_tipo'));
+      for (const [item, ef] of efectos) if ([...ef].every((x) => x === 'ajeno' || x === 'transito')) soloFuera.add(item);
+    }
+  } catch {
+    /* sin la pieza de M: lo contado cuenta como siempre */
+  }
+
   const lista: ProductoDeLaFoto[] = productos.map((p) => {
     const susRacks = racksPorProducto.get(p.product_id) ?? [];
     const contaron = new Set<string>([...(p.contadores ?? []), ...(autoresPorItem.get(p.item_id) ?? [])]);
@@ -648,7 +730,7 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
       sku: p.sku,
       nombre: p.nombre,
       foto: num(p.foto),
-      contado: num(p.contado),
+      contado: soloFuera.has(p.item_id) && (num(p.foto) ?? 0) > 0 ? null : num(p.contado),
       contaron: [...contaron],
       vendio_desde_ultimo_conteo: ventas.has(p.product_id) ? (ventas.get(p.product_id) ?? null) : null,
       valor: num(p.valor),
@@ -664,6 +746,8 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
       mapa: { medido: true, datos: mapa },
       productos: piezaDeProductos(productos, lista),
       ...piezas,
+      // `[ICR.Z1.17]` Lo anotado sin nombre en todo el folio (bloquea la firma).
+      sin_nombre: await contarSinNombre(t, countId),
     },
     productos: new Map(lista.map((p) => [p.item_id, p])),
   };

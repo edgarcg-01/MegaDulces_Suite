@@ -45,6 +45,8 @@ export interface CoberturaDeUbicaciones {
   readonly tomadas: number;
   readonly libres: number;
   readonly nunca_entregadas: number;
+  /** `[ICR.Z1.3]` Niveles declarados vacíos al cerrar un anaquel (todas las vueltas). Ausente = sin el modelo de niveles. */
+  readonly niveles_declarados_vacios?: number;
 }
 
 export interface PasanACero {
@@ -65,6 +67,17 @@ export interface DiferenciaSinIva {
   readonly bruta_pct_del_inventario: number | null;
   readonly renglones_con_diferencia: number;
   readonly renglones_sin_costo: number;
+  /**
+   * `[ICR.Z.A3]` (integración, 2-dic) De dónde salen neta y bruta:
+   *  · `ajuste_del_cierre` — total ya reconciliado: el ajuste que va a Kepler (`adjustment_qty`, la
+   *    ÚNICA fuente, decisión 16); lo que «se resuelve capturando el documento» va APARTE.
+   *  · `estimado` — antes de cerrar (o folio sin cuadre a cero): contado − foto, todavía sin causas.
+   * Ausente = un despliegue anterior (se lee como `estimado`).
+   */
+  readonly base?: 'ajuste_del_cierre' | 'estimado';
+  /** Sólo con `ajuste_del_cierre`: lo que NO ajusta (capturar documento, recuento), a costo sin IVA, con su signo. */
+  readonly aparte_sin_iva?: number;
+  readonly renglones_aparte?: number;
 }
 
 export interface CambioEntreVueltas {
@@ -259,6 +272,8 @@ export interface IndicadoresDelInventario {
 
 export interface CapturaDelRastro {
   readonly vuelta: number;
+  /** `[ICR.Z1.3]` El nivel (etiqueta) donde se capturó; `null` = sin nivel (pantalla vieja o el montón). */
+  readonly nivel?: string | null;
   /** Cantidad capturada, en la unidad nativa del producto (ya normalizada). */
   readonly cantidad: number | null;
   /** Unidad que declaró quien capturó (CJA, PZA…), y su factor; `factor = null` = sin equivalencia. */

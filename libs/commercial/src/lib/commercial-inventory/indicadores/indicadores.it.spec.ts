@@ -256,6 +256,51 @@ suite('[ICR.Z.A3] Indicadores y rastro del folio (Postgres real, transacción re
     }
   });
 
+  it('⭐ `[ICR.Z1.3]` (integración) la hora del TELÉFONO para el ritmo, el NIVEL en el rastro y los niveles vacíos en la cobertura', async () => {
+    const col = (await trx.raw(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='commercial' AND table_name='inventory_count_scan_log' AND column_name='client_captured_at') AS ok`)).rows[0].ok;
+    if (!col) { console.log('[ICR.Z1.3] NO MEDIDO: falta la migración 20261202005143.'); return; }
+    const ana = async () => {
+      const e = await leerIndicadores(trx, folio, () => new Date(CORTE));
+      if (!e.personas.ok) throw new Error('personas no leídas');
+      return e.personas.datos.find((p) => p.capturas === 12);
+    };
+    // CONTROL: sin hora del teléfono, el ritmo de ana es el de llegada (11 min activos); sin nivel; 0 vacíos.
+    expect((await ana())?.min_activos).toBeCloseTo(11, 6);
+    expect((await leerRastro(trx, folio, I.A)).vueltas).toMatchObject({ medido: true });
+    const r0 = await leerRastro(trx, folio, I.A);
+    if (r0.vueltas.medido) expect(r0.vueltas.valor[0].nivel).toBeNull();
+    let cob = (await leer()).cobertura;
+    if (cob.medido) expect(cob.valor.niveles_declarados_vacios).toBe(0);
+
+    const binDe = async (code: string): Promise<string> => String((await trx('commercial.warehouse_bins').where({ warehouse_id: wh, code }).first('id')).id);
+    const rack = { TA011: await binDe('TA011'), TA021: await binDe('TA021') };
+    await trx.raw('SAVEPOINT z13');
+    try {
+      // La cola sin red: las capturas llegaron cuando llegaron, pero en el teléfono iban cada 2 minutos.
+      await trx.raw(
+        `UPDATE commercial.inventory_count_scan_log l
+            SET client_captured_at = ?::timestamptz + make_interval(secs => 600 + 120 * (sub.n - 1))
+           FROM (SELECT scan_uuid, row_number() OVER (ORDER BY applied_at) AS n
+                   FROM commercial.inventory_count_scan_log WHERE count_id = ? AND applied_by = ?) sub
+          WHERE l.scan_uuid = sub.scan_uuid`,
+        [CORTE, folio, U.ana]);
+      expect((await ana())?.min_activos).toBeCloseTo(22, 6);
+      // El nivel de la captura de A (TA011) sale en su rastro.
+      await trx('commercial.inventory_count_scan_log').where({ count_id: folio, item_id: I.A }).update({ bin_id: rack.TA011 });
+      const r = await leerRastro(trx, folio, I.A);
+      if (!r.vueltas.medido) throw new Error(r.vueltas.motivo);
+      expect(r.vueltas.valor[0].nivel).toBe('TA011');
+      // Un nivel declarado vacío entra a la cobertura.
+      await trx('commercial.inventory_count_level_state').insert({ tenant_id: M, count_id: folio, aisle_id: rack.TA021, pass: 1, bin_id: rack.TA021, empty: true, declared_by: U.beto });
+      cob = (await leer()).cobertura;
+      if (!cob.medido) throw new Error(cob.motivo);
+      expect(cob.valor.niveles_declarados_vacios).toBe(1);
+      expect(cob.universo).toContain('Niveles declarados vacíos');
+    } finally {
+      await trx.raw('ROLLBACK TO SAVEPOINT z13');
+    }
+  });
+
   it('un renglón de otro folio no se lee: el rastro lo dice, no inventa', async () => {
     const r = await leerRastro(trx, folio, '00000000-0000-0000-0000-000000000000');
     expect(r.lectura.ok).toBe(false);

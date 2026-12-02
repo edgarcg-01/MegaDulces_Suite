@@ -97,13 +97,13 @@ export const NIVEL_FUERA_DEL_RACK = 'NIVEL_FUERA_DEL_RACK';
 /** `[ICR.Z1.3]` Código estable del 409: la persona no tiene (ni tuvo) ese rack en esa vuelta. */
 export const RACK_NO_ES_TUYO = 'RACK_NO_ES_TUYO';
 
-/** El `WHERE` de «las ubicaciones del mismo rack físico que `r`». */
-const MISMO_RACK = `b.warehouse_id = r.warehouse_id
+/** El `WHERE` de «las ubicaciones del mismo rack físico que `r`». Exportado: la compuerta (C) lo usa. */
+export const MISMO_RACK = `b.warehouse_id = r.warehouse_id
          AND b.zona IS NOT DISTINCT FROM r.zona
          AND b.pasillo IS NOT DISTINCT FROM r.pasillo
          AND b.rack = r.rack`;
 /** Un nivel cuenta si la ubicación está activa y no dada de baja (la misma regla que la cola). */
-const NIVEL_ACTIVO = `b.active = true AND COALESCE(b.estado, 'activa') <> 'baja'`;
+export const NIVEL_ACTIVO = `b.active = true AND COALESCE(b.estado, 'activa') <> 'baja'`;
 
 /**
  * Los niveles de un rack (`aisle_id` = el `id` que publica `v_warehouse_racks`, que es un

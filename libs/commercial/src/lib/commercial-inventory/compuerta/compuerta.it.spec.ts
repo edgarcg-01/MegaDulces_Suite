@@ -101,6 +101,8 @@ suite('[ICR.Z1.C] La compuerta lee la base (Postgres real, transacción revertid
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
 
     if (!(await existe('commercial.v_product_bin_location'))) await migUp(MIG('20261127150434_icr_c0_v_product_bin_location.js'), trx);
+    // `[ICR.Z1.17]` Sin la tabla de «sin nombre» la compuerta bloquea (no medido, nunca cero).
+    if (!(await existe('commercial.inventory_count_unidentified_scans'))) await migUp(MIG('20261202085730_icr_z1_17_productos_sin_nombre.js'), trx);
     const faltan: string[] = [];
     for (const rel of [
       'commercial.v_warehouse_racks', 'commercial.v_product_bin_location', 'commercial.inventory_count_rack_state',
@@ -197,21 +199,35 @@ suite('[ICR.Z1.C] La compuerta lee la base (Postgres real, transacción revertid
     return p;
   };
 
-  it('⭐ el mapa: 3 racks (los niveles se juntan en su rack), la carreta fuera, «cerrada» mira TODAS las vueltas', async () => {
+  it('⭐ el mapa: 3 racks (los niveles se juntan en su rack), la carreta fuera, «cerrada» es de la vuelta que se evalúa', async () => {
     const e = await leer();
     expect(e.lectura).toEqual({ ok: true, leida_en: RELOJ.toISOString() });
     if (!e.mapa.medido) throw new Error(e.mapa.motivo);
     const us = e.mapa.datos.ubicaciones;
     expect(us.map((u) => u.id).sort()).toEqual([R.TA01, R.TA02, R.BA01].sort());
     expect(e.mapa.datos.fuera_del_universo).toBe(1);
-    // TA01: vuelta 1 cerrada, vuelta 2 libre → abierta.
-    expect(ubicacion(us, R.TA01)).toMatchObject({ estado: 'libre', zona: 'T', orden: 10, productos_capturados: 2 });
+    // ⭐ (integración, 2-dic) TA01: vuelta 1 cerrada y su vuelta 2 ya nació LIBRE. El folio está en la
+    // vuelta 1: para SU acta, TA01 está cerrada (antes miraba todas las vueltas y el acta de la vuelta 1
+    // no se podía firmar entre vueltas — lo encontró la simulación).
+    expect(ubicacion(us, R.TA01)).toMatchObject({ estado: 'cerrada', zona: 'T', orden: 10, productos_capturados: 2 });
     // TA02: E se corrigió a 0 → sólo C cuenta como capturado.
     expect(ubicacion(us, R.TA02)).toMatchObject({ estado: 'cerrada', productos_capturados: 1 });
     // ⛔ BA01 cerrada sin capturas, y «vacía a propósito» no se puede saber: NULL, no false.
     expect(ubicacion(us, R.BA01)).toMatchObject({ estado: 'cerrada', productos_capturados: 0, vacia_a_proposito: null, zona: 'B' });
     expect(e.mapa.datos.sin_rack).toEqual({ estado: 'cerrada', tomada_por: null });
     expect(e.mapa.datos.congelado_en).toBeNull();
+
+    // ⛔ NEGATIVA: el mismo folio en la vuelta 2 mira las filas y capturas de la vuelta 2: TA01 abierta
+    // (su vuelta 2 libre, sin capturas de esa vuelta) y TA02 nunca entregada en esa vuelta.
+    await trx('commercial.inventory_counts').where({ id: folio }).update({ current_pass: 2 });
+    try {
+      const e2 = await leer();
+      if (!e2.mapa.medido) throw new Error(e2.mapa.motivo);
+      expect(ubicacion(e2.mapa.datos.ubicaciones, R.TA01)).toMatchObject({ estado: 'libre', productos_capturados: 0 });
+      expect(ubicacion(e2.mapa.datos.ubicaciones, R.TA02)).toMatchObject({ estado: 'nunca_entregada' });
+    } finally {
+      await trx('commercial.inventory_counts').where({ id: folio }).update({ current_pass: 1 });
+    }
   });
 
   it('⭐ los productos: foto, contado vivo, ubicación por rack, quién lo contó y la venta desde el último acta', async () => {
@@ -247,11 +263,11 @@ suite('[ICR.Z1.C] La compuerta lee la base (Postgres real, transacción revertid
     expect(r.puede_aplicar_cero).toBe(false);
     const [c1, c2, c3, c4, c5] = r.condiciones;
 
-    // 1: TA01 abierta (vuelta 2) y BA01 cerrada sin capturas (no capturar no es cero).
+    // 1: en la vuelta 1, sólo BA01 falta: cerrada sin capturas (no capturar no es cero). TA01 cerró
+    //    su vuelta 1; su vuelta 2 libre es trabajo del acta de la vuelta 2, no de ésta.
     expect(c1.estado).toBe('falta');
-    expect(c1.cifra).toMatchObject({ hechas: 1, de: 3 });
+    expect(c1.cifra).toMatchObject({ hechas: 2, de: 3 });
     expect(c1.faltan.items.map((x) => [x.clave, x.estado])).toEqual([
-      [R.TA01, 'abierta'],
       [R.BA01, 'cerrada_sin_capturas'],
     ]);
     expect(c1.universo).toContain('1 ubicación sin rack');
@@ -411,5 +427,89 @@ suite('[ICR.Z1.C] La compuerta lee la base (Postgres real, transacción revertid
     // El savepoint se fue: C vuelve a ser lo que era.
     const c = await trx('commercial.inventory_count_items').where({ id: I.C }).first('count_1_unit', 'final_qty');
     expect(c).toEqual({ count_1_unit: null, final_qty: null });
+  });
+
+  it('⭐ `[ICR.Z1.7]` (integración) lo capturado SÓLO en un anaquel ajeno no cubre un producto con teórico: sigue sin contar', async () => {
+    const col = (await trx.raw(`SELECT 1 FROM information_schema.columns WHERE table_schema='commercial' AND table_name='warehouse_bins' AND column_name='inventory_class'`)).rows.length > 0;
+    if (!col) { console.log('[ICR.Z1.7] NO MEDIDO: falta la migración 20261202072156.'); return; }
+    // CONTROL: A (foto 10) se capturó en TA01 (venta): cuenta 4.
+    const antes = await leer();
+    if (!antes.productos.medido) throw new Error(antes.productos.motivo);
+    expect(producto(antes.productos.datos, P.A).contado).toBe(4);
+    const sp = await trx.transaction();
+    try {
+      // TA01 resulta ser consignación (ajeno): lo de A sólo apareció ahí.
+      await sp('commercial.warehouse_bins').where({ warehouse_id: wh }).whereIn('code', ['TA011', 'TA012']).update({ inventory_class: 'ajeno' });
+      const e = await leerEntradaCompuerta(sp, folio, reloj);
+      if (!e.productos.medido) throw new Error(e.productos.motivo);
+      expect(producto(e.productos.datos, P.A).contado).toBeNull();
+      // C (foto 0, capturado en TA02, venta) no cambia.
+      expect(producto(e.productos.datos, P.C).contado).toBe(3);
+      // Y va a la lista de recuento («pasan a cero»).
+      const c2 = evaluarCompuerta(e, { ahora: RELOJ }).condiciones[1];
+      expect(c2.faltan.items.some((x) => x.product_id === P.A)).toBe(true);
+    } finally {
+      await sp.rollback();
+    }
+  });
+
+  it('⭐ `[ICR.Z1.3]` (integración) los NIVELES y «lo cuenta otro»: una ubicación sólo cierra con cada nivel cubierto y sin productos dejados para otra persona', async () => {
+    if (!(await existe('commercial.inventory_count_level_state'))) {
+      console.log('[ICR.Z1.3] NO MEDIDO: falta la migración 20261202005143 en la base local.');
+      return;
+    }
+    const sp = await trx.transaction();
+    try {
+      const nivel = async (code: string): Promise<string> => String((await sp('commercial.warehouse_bins').where({ warehouse_id: wh, code }).first('id')).id);
+      const ta012 = await nivel('TA012');
+      const ta021 = await nivel('TA021');
+      const leerSp = () => leerEntradaCompuerta(sp, folio, reloj);
+      const mapa = async () => { const e = await leerSp(); if (!e.mapa.medido) throw new Error(e.mapa.motivo); return e.mapa.datos.ubicaciones; };
+      const c1 = async () => evaluarCompuerta(await leerSp(), { ahora: RELOJ }).condiciones[0];
+
+      // CONTROL: sin información de nivel (capturas viejas, sin bin_id) rige la regla de siempre.
+      expect(ubicacion(await mapa(), R.TA01).niveles_sin_cubrir).toBeUndefined();
+      expect(ubicacion(await mapa(), R.TA01).estado).toBe('cerrada');
+
+      // ⛔ Una captura CON nivel en TA011: TA01 pasa a medirse por nivel y TA012 queda sin cubrir.
+      await sp('commercial.inventory_count_scan_log').insert({
+        tenant_id: M, count_id: folio, scan_uuid: sp.raw('gen_random_uuid()'), item_id: I.D, slot: 'count_1',
+        applied_by: U.ana, applied_at: sp.raw(`now() + interval '1 hour'`), quantity: 7, quantity_native: 7, aisle_id: R.TA01, bin_id: R.TA01,
+      });
+      expect(ubicacion(await mapa(), R.TA01).niveles_sin_cubrir).toEqual(['TA012']);
+      let k = await c1();
+      expect(k.faltan.items.find((x) => x.clave === R.TA01)).toMatchObject({ estado: 'niveles_sin_cubrir' });
+      expect(k.faltan.items.find((x) => x.clave === R.TA01)?.detalle).toContain('TA012');
+      expect(k.trabajo).toContain('niveles sin contar ni declarar vacíos');
+
+      // ⭐ Declarar TA012 vacío en esta vuelta lo cubre: TA01 vuelve a estar cerrada.
+      await sp('commercial.inventory_count_level_state').insert({ tenant_id: M, count_id: folio, aisle_id: R.TA01, pass: 1, bin_id: ta012, empty: true, declared_by: U.ana });
+      expect(ubicacion(await mapa(), R.TA01).niveles_sin_cubrir).toEqual([]);
+      k = await c1();
+      expect(k.faltan.items.find((x) => x.clave === R.TA01)).toBeUndefined();
+
+      // ⛔ «Lo cuenta otro» en TA02 (B, nivel TA021) sin contar: TA02 no está cerrada y B es un pendiente con su renglón.
+      await sp('commercial.inventory_count_needs_other_counter').insert({ tenant_id: M, count_id: folio, item_id: I.B, product_id: P.B, aisle_id: R.TA02, pass: 1, bin_id: ta021, reported_by: U.beto });
+      const ta02 = ubicacion(await mapa(), R.TA02);
+      expect(ta02.lo_cuenta_otro?.map((o) => o.item_id)).toEqual([I.B]);
+      expect(ta02.niveles_sin_cubrir).toEqual([]); // el nivel se visitó: lo dejó ahí
+      k = await c1();
+      const otro = k.faltan.items.find((x) => x.estado === 'lo_cuenta_otro');
+      expect(otro).toMatchObject({ item_id: I.B, ubicacion_id: R.TA02 });
+      expect(otro?.detalle).toContain('nadie lo ha contado');
+      const hechasConOtro = k.cifra.hechas;
+
+      // ⭐ Otra persona lo cuenta en TA02 en esta vuelta: deja de estar pendiente y TA02 cierra.
+      await sp('commercial.inventory_count_scan_log').insert({
+        tenant_id: M, count_id: folio, scan_uuid: sp.raw('gen_random_uuid()'), item_id: I.B, slot: 'count_1',
+        applied_by: U.eli, applied_at: sp.raw(`now() + interval '1 hour'`), quantity: 5, quantity_native: 5, aisle_id: R.TA02, bin_id: ta021,
+      });
+      expect(ubicacion(await mapa(), R.TA02).lo_cuenta_otro).toBeUndefined();
+      k = await c1();
+      expect(k.faltan.items.find((x) => x.estado === 'lo_cuenta_otro')).toBeUndefined();
+      expect(k.cifra.hechas).toBe((hechasConOtro ?? 0) + 1);
+    } finally {
+      await sp.rollback();
+    }
   });
 });

@@ -42,10 +42,17 @@ export async function codigoEscaneadoParaLaBitacora(
   const codigo = typeof crudo === 'string' ? crudo.trim().slice(0, 64) : '';
   if (!codigo) return null;
   if (!bitacoraConCodigo) {
-    const { rows } = (await trx.raw(
-      `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.inventory_count_scan_log') AND attname = 'scanned_barcode' AND NOT attisdropped) AS ok`,
-    )) as { rows: { ok: boolean }[] };
-    bitacoraConCodigo = !!rows[0]?.ok;
+    // Lectura tolerante: un trx de prueba (o un driver) puede no traer `rows`. Sin certeza de que la
+    // columna exista, no se escribe el código: nunca un 500 en la captura por guardar un dato extra.
+    let r: { rows?: { ok: boolean }[] } | null | undefined = null;
+    try {
+      r = (await trx.raw(
+        `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.inventory_count_scan_log') AND attname = 'scanned_barcode' AND NOT attisdropped) AS ok`,
+      )) as { rows?: { ok: boolean }[] } | null | undefined;
+    } catch {
+      r = null;
+    }
+    bitacoraConCodigo = !!r?.rows?.[0]?.ok;
     if (!bitacoraConCodigo) return null;
   }
   return { scanned_barcode: codigo };

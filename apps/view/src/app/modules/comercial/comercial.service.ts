@@ -5,7 +5,13 @@ import { environment } from '../../../environments/environment';
 // [VP.2.1] La forma de la procedencia la define el contrato, no cada consumidor.
 import type { Freshness, ExpenseFamilia, DefinicionVista, CaducidadUnidad, CaducidadUnidadesProducto, FefoMotivo } from '@megadulces/contracts';
 import type { PeriodCoverageWire, PeriodComparativoWire } from '@megadulces/contracts';
+import type { ActaDeCorteDelFolio } from '@megadulces/contracts';
+
+/** `[ICR.Z0.1]` Lo que devuelve abrir un folio (total o cíclico): un total trae sus negativos y su hora de corte. */
+export type FolioAbierto = InventoryCount & { expected_items: number; expected_negative_items?: number | null; cut_at?: string | null };
 import type { ViajesTlmkResponse } from '@megadulces/contracts';
+// `[ICR.Z1.16]` Ayuda por niveles: los tipos viven con sus reglas (sin Angular, probadas).
+import type { AyudaDeLaCola, MiParteCerrada, RepartoDeLaCola } from './pages/conteo-ayuda';
 import type { IncomeGroupBy as IncomeGroupByT, IncomeReport as IncomeReportT, IncomeTree as IncomeTreeT, IncomeTreeChildren as IncomeTreeChildrenT, IncomeDocumento as IncomeDocumentoT, IncomeSources as IncomeSourcesT, IncomeRecon as IncomeReconT, IncomeReconDetalle as IncomeReconDetalleT, IncomeGrain as IncomeGrainT } from '@megadulces/contracts';
 
 // ── Tipos compartidos ────────────────────────────────────────────────
@@ -1541,8 +1547,32 @@ export class ComercialService {
   rackNext(countId: string) {
     return this.http.post<TomarSiguienteRackRespuesta>(`${this.base}/inventory/counts/${countId}/rack/next`, {});
   }
-  rackFinish(countId: string, aisleId: string | null) {
-    return this.http.post<CerrarRackRespuesta>(`${this.base}/inventory/counts/${countId}/rack/finish`, { aisle_id: aisleId });
+  /**
+   * `[ICR.Z1.15]` `vacio: true` = «Está vacío»: se cierra como 0 a propósito. 409
+   * `RACK_VACIO_CON_CAPTURAS` si ya tiene capturas (el rack sigue siendo tuyo).
+   */
+  rackFinish(countId: string, aisleId: string | null, opciones: { vacio?: boolean; niveles_vacios?: string[] } = {}) {
+    // ⭐ `[ICR.Z1.3]` `niveles_vacios` (aunque sea []) dice que la pantalla cuenta por nivel: el servidor
+    //    exige cada nivel contado o declarado (409 NIVELES_SIN_DECLARAR con la lista).
+    return this.http.post<CerrarRackRespuesta>(`${this.base}/inventory/counts/${countId}/rack/finish`,
+      opciones.vacio ? { aisle_id: aisleId, vacio: true }
+        : opciones.niveles_vacios ? { aisle_id: aisleId, niveles_vacios: opciones.niveles_vacios }
+          : { aisle_id: aisleId });
+  }
+  /** `[ICR.Z0.8]` Lo que el conteo agrega al mapa y lo que propone quitar, por rack (supervisor). */
+  inventoryCountMap(countId: string) {
+    return this.http.get<MapaDelConteo>(`${this.base}/inventory/counts/${countId}/map`);
+  }
+  /** `[ICR.Z0.8]` Agrega al mapa todo lo encontrado donde no estaba (idempotente). */
+  inventoryCountMapApply(countId: string) {
+    return this.http.post<{ agregadas: number; ya_estaban: number; no_agregables: number }>(
+      `${this.base}/inventory/counts/${countId}/map/apply`, {});
+  }
+  /** `[ICR.Z0.8]` Aprueba quitar lo propuesto en UN rack (todo, o sólo `assignment_ids`). */
+  inventoryCountMapRemove(countId: string, aisleId: string, assignmentIds?: string[]) {
+    return this.http.post<{ quitadas: number; siguen_propuestas: number }>(
+      `${this.base}/inventory/counts/${countId}/map/remove`,
+      assignmentIds?.length ? { aisle_id: aisleId, assignment_ids: assignmentIds } : { aisle_id: aisleId });
   }
   rackJoin(countId: string, aisleId: string | null) {
     return this.http.post<{ ok: true; rack: RackDeLaCola; retomado: boolean; soy_el_dueno: boolean }>(
@@ -1554,6 +1584,24 @@ export class ComercialService {
   }
   rackBoard(countId: string) {
     return this.http.get<InventoryRackBoard>(`${this.base}/inventory/counts/${countId}/rack/board`);
+  }
+  /**
+   * ⭐ `[ICR.Z1.16]` Sólo lee: mi anaquel con su reparto (quién me ayuda) o la ayuda que estoy dando.
+   * La pantalla lo consulta cada tanto para avisar «Te ayuda Pedro con los niveles 4 y 5».
+   */
+  rackReparto(countId: string) {
+    return this.http.get<{ lista: boolean; rack: RackDeLaCola | null; reparto: RepartoDeLaCola | null; ayuda: AyudaDeLaCola | null }>(
+      `${this.base}/inventory/counts/${countId}/rack/reparto`);
+  }
+  /** `[ICR.Z1.16]` Supervisor («Atiende ahora»): quién pasó a recontador y sigue sin trabajo. */
+  rackEnEspera(countId: string) {
+    return this.http.get<{ user_id: string; nombre: string; desde: string; ultima_vez: string }[]>(
+      `${this.base}/inventory/counts/${countId}/rack/en-espera`);
+  }
+
+  /** `[ICR.Z0.4]` Acta de corte del folio TOTAL (409 en un cíclico: no tiene corte). */
+  inventoryCutAct(countId: string) {
+    return this.http.get<ActaDeCorteDelFolio>(`${this.base}/inventory/counts/${countId}/cut-act`);
   }
 
   // ── Tablero de equipos por folio (Fase PA.3) ────────────────────────
@@ -1720,8 +1768,9 @@ export class ComercialService {
    * backend** desde `[IC.13]`: sin `product_ids` el snapshot es el almacén entero, o sea
    * un folio total con la etiqueta equivocada. Para cíclico → `openCycleInventoryCount`.
    */
-  openInventoryCount(body: { warehouse_id: string; type?: 'full' | 'cycle'; freeze_movements?: boolean; blind_double_count?: boolean; recount_threshold_pct?: number; /** `[ICR.M7]` Obligatorio cuando el umbral es 0: declara que se eligió apagar las dos protecciones. */ recount_threshold_ack?: boolean; notes?: string }) {
-    return this.http.post<InventoryCount & { expected_items: number }>(`${this.base}/inventory/counts/open`, body);
+  openInventoryCount(body: { warehouse_id: string; type?: 'full' | 'cycle'; freeze_movements?: boolean; blind_double_count?: boolean; recount_threshold_pct?: number; /** `[ICR.M7]` Obligatorio cuando el umbral es 0: declara que se eligió apagar las dos protecciones. */ recount_threshold_ack?: boolean; notes?: string; /** `[ICR.Z0.4]` Capitán del inventario TOTAL (opcional). */ captain_user_id?: string | null }) {
+    // `[ICR.Z0.1]` Un folio total devuelve además cuántos renglones entraron con teórico NEGATIVO.
+    return this.http.post<FolioAbierto>(`${this.base}/inventory/counts/open`, body);
   }
 
   /**
@@ -1729,7 +1778,7 @@ export class ComercialService {
    * parcial: el backend resuelve el subconjunto y **no congela el almacén por default**.
    */
   openCycleInventoryCount(body: { warehouse_id: string; abc_class?: 'A' | 'B' | 'C'; product_ids?: string[]; max_items?: number; freeze_movements?: boolean; blind_double_count?: boolean; recount_threshold_pct?: number; /** `[ICR.M7]` Obligatorio cuando el umbral es 0: declara que se eligió apagar las dos protecciones. */ recount_threshold_ack?: boolean; notes?: string }) {
-    return this.http.post<InventoryCount & { expected_items: number }>(`${this.base}/inventory/counts/open-cycle`, body);
+    return this.http.post<FolioAbierto>(`${this.base}/inventory/counts/open-cycle`, body);
   }
 
   submitInventoryCount(countId: string, body: { product_id?: string; barcode?: string; quantity: number; recount?: boolean }) {
@@ -1747,6 +1796,16 @@ export class ComercialService {
   /** Catálogo blind-safe del folio (sku/barcode/nombre/ubic., sin existencia) para pre-cache offline. */
   inventoryCounterCatalog(countId: string) {
     return this.http.get<InventoryCatalogRow[]>(`${this.base}/inventory/counts/${countId}/catalog`);
+  }
+
+  /**
+   * `[ICR.Z1.18]` La hoja «Buscar producto» del contador: productos DEL FOLIO por nombre, SKU o código;
+   * con `aisleId`, los del anaquel primero, y sin texto los lista para hojear. Ciega: sin existencia.
+   */
+  buscarProductosDelFolio(countId: string, q: string, aisleId?: string | null, limit = 20) {
+    let params = new HttpParams().set('q', q).set('limit', String(limit));
+    if (aisleId) params = params.set('aisle_id', aisleId);
+    return this.http.get<BuscadorDelFolioRespuesta>(`${this.base}/inventory/counts/${countId}/products/search`, { params });
   }
 
   /**
@@ -4070,10 +4129,34 @@ export interface RackDeLaCola {
   taken_at: string | null;
   /** Qué productos ya se contaron acá en esta vuelta — sin cantidades: el conteo es ciego. */
   ya_contado?: { product_id: string | null; product_sku: string | null; name: string | null }[];
+  /**
+   * ⭐ `[ICR.Z1.3]` Los niveles del rack (del mapa) y el estado de cada uno en esta vuelta. Vacío o
+   * ausente = el rack no tiene niveles en el mapa (o es el montón): no se pregunta nivel.
+   */
+  niveles?: { bin_id: string; code: string; nivel: number | null; estado: 'contado' | 'vacio' | 'pendiente' }[];
+  /** ⭐ `[ICR.Z1.16]` El anaquel se partió para dar ayuda: mis niveles y quién más cuenta aquí. */
+  reparto?: RepartoDeLaCola;
+}
+
+/** `[ICR.Z0.8]` `GET counts/:id/map`: el mapa que deja el conteo. Sin cantidades. */
+export interface MapaDelConteo {
+  folio: string;
+  status: string;
+  puede_escribir: boolean;
+  motivo: string | null;
+  agregar: { product_id: string; sku: string | null; nombre: string | null; bin_id: string; bin_code: string; aisle_id: string; rack_code: string; papel: string; presentacion: number; presentacion_rotulo: string | null }[];
+  ya_estaban: number;
+  no_agregables: { product_id: string; sku: string | null; nombre: string | null; bin_id: string; bin_code: string; motivo: string; unidad?: string | null }[];
+  quitar: { aisle_id: string; rack_code: string; asignaciones: { assignment_id: string; product_id: string; sku: string | null; nombre: string | null; bin_id: string; bin_code: string; papel: string; presentacion: number; medido: 'nivel' | 'rack' }[] }[];
+  agregadas_por_este_folio: number;
+  quitadas_por_este_folio: number;
 }
 
 export interface TomarSiguienteRackRespuesta {
-  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado';
+  /** `[ICR.Z1.16]` `ayuda` = te tocaron niveles de un anaquel tomado · `recontador` = no había qué repartir. */
+  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador';
+  /** `[ICR.Z1.16]` Sólo en `ayuda`. */
+  ayuda?: AyudaDeLaCola;
   rack: RackDeLaCola | null;
   libres: number;
   puedes_unirte: { aisle_id: string | null; code: string; holder: string | null; desde: string | null }[];
@@ -4091,6 +4174,12 @@ export interface CerrarRackRespuesta {
      * pantalla **no afirma nada**. ⛔ Nunca trae cantidades: el conteo sigue ciego.
      */
     faltan_del_catalogo: number | null;
+    /** `[ICR.Z1.15]` Se cerró «vacío a propósito» (0 a propósito, no saltado). */
+    vacio?: boolean;
+    /** `[ICR.Z1.3]` Niveles del rack al cerrar: total, contados y declarados vacíos (`null` = sin niveles). */
+    niveles?: { total: number; contados: number; vacios: number } | null;
+    /** ⭐ `[ICR.Z1.16]` Anaquel compartido: se cerraron sólo MIS niveles y alguien sigue contando ahí. */
+    mi_parte?: MiParteCerrada;
   };
   siguiente: TomarSiguienteRackRespuesta;
 }
@@ -4122,13 +4211,17 @@ export interface InventoryRackBoard {
     ultima_captura: string | null;
     /** `[ICR.M54]` Minutos de silencio: lo que distingue «contando» de «detenido». */
     minutos_sin_capturar: number | null;
+    /** `[ICR.Z1.15]` Cerrado vacío a propósito; `null` = todavía no se cierra. */
+    closed_empty?: boolean | null;
   }[];
-  resumen: { libres: number; tomados: number; terminados: number };
+  resumen: { libres: number; tomados: number; terminados: number; vacios?: number };
 }
 
 export interface InventorySupervisorProgress {
   folio: string;
   status: string;
+  /** `[ICR.Z1.6]` `full` = inventario total (acta de cobertura, ajuste a Kepler). Ausente en un deploy viejo. */
+  type?: string;
   current_pass: number;
   blind_double_count: boolean;
   coverage_pct: number;
@@ -4152,6 +4245,8 @@ export interface InventorySupervisorProgress {
   bloqueos?: { code: string; items: number; mensaje: string }[];
   /** Vacío + folio abierto = se puede reconciliar. No es una opinión de la pantalla. */
   puede_reconciliar?: boolean;
+  /** `[ICR.T0]` Notas del folio, una por línea (`[Avance forzado]`, `[Cancelado]`). `null` = sin notas. */
+  notes?: string | null;
   by_counter: { user_id: string; counts: number; discrepancies: number }[];
 }
 
@@ -5527,4 +5622,36 @@ export interface RouteProfitFlota {
   huecos: RouteProfitHueco[];
   /** `[RD.UI.1]` Frescura del GPS: hasta cuando reporto el ultimo aparato, y cuantos siguen vivos. */
   procedencia: { gps_hasta: string | null; aparatos_reportando: number };
+}
+
+/** `[ICR.Z1.18]` Una presentación del producto en el buscador del folio (`factor` = piezas que trae; `null` = no se sabe). */
+export interface BuscadorPresentacion {
+  unidad: string;
+  factor: number | null;
+  es_nativa: boolean;
+}
+
+/** `[ICR.Z1.18]` Un producto del buscador del folio. ⛔ Ciego: sin existencia, teórico, conteos ni precio. */
+export interface BuscadorProducto {
+  product_id: string;
+  nombre: string;
+  marca: string | null;
+  sku: string | null;
+  barcode: string | null;
+  presentaciones: BuscadorPresentacion[];
+  en_este_anaquel: boolean;
+  por: 'codigo' | 'nombre' | 'anaquel';
+}
+
+/** `[ICR.Z1.18]` La respuesta de `GET inventory/counts/:id/products/search`. */
+export interface BuscadorDelFolioRespuesta {
+  q: string;
+  aisle_id: string | null;
+  modo: 'busqueda' | 'anaquel' | 'nada';
+  productos: BuscadorProducto[];
+  total: number;
+  total_es_minimo: boolean;
+  aproximado: boolean;
+  sugerencia: string | null;
+  en_el_anaquel: number | null;
 }

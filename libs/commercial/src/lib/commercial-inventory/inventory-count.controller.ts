@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Inject,
   Param,
   Post,
   Query,
@@ -11,6 +12,8 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { InventoryCountService } from './inventory-count.service';
+// `[ICR.Z1.17]` El código desconocido se anota para el supervisor (no cambia la respuesta).
+import { InventorySinNombreService } from './sin-nombre/sin-nombre.service';
 // `[ICR.M49]` El contrato de la identificacion (ADR-052: el borde se tipa, no se infiere).
 import type { ProductoIdentificado } from './inventory-count.service';
 import type {
@@ -18,6 +21,11 @@ import type {
   OpenCycleCountDto,
   SubmitCountDto,
   ResolveItemDto,
+  AprobacionDelAjuste,
+  ContraajusteDto,
+  ContraajustePropuesto,
+  ContraajusteAprobado,
+  SugerenciasDeCausa,
 } from './inventory-count.service';
 import {
   RolesGuard,
@@ -62,7 +70,10 @@ import type { InventoryCountItemRow } from './inventory-count.service';
 @UseGuards(RolesGuard, NoContadorDelFolioGuard)
 @Controller('commercial/inventory/counts')
 export class InventoryCountController {
-  constructor(private readonly service: InventoryCountService) {}
+  constructor(
+    private readonly service: InventoryCountService,
+    @Inject(InventorySinNombreService) private readonly sinNombre: InventorySinNombreService,
+  ) {}
 
   /*
     ⭐ `[ICR.M57]` La LISTA de folios la puede ver quien cuenta, y esto se midio, no se supuso.
@@ -180,7 +191,8 @@ export class InventoryCountController {
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Registrar conteo CIEGO (barcode o product_id)' })
   submit(@Param('id') id: string, @Body() body: SubmitCountDto) {
-    return this.service.submitCount(id, body);
+    // ⭐ `[ICR.Z1.17]` Un 404 `CODIGO_DESCONOCIDO` se guarda como «sin nombre» y se relanza igual.
+    return this.service.submitCount(id, body).catch((e: unknown) => this.sinNombre.anotarSiDesconocido(id, body, e));
   }
 
   @ContadorPuede()
@@ -197,6 +209,21 @@ export class InventoryCountController {
   @ApiOperation({ summary: 'Catálogo blind-safe del folio (sku/barcode/nombre/ubic., SIN existencia) para pre-cache offline' })
   catalog(@Param('id') id: string) {
     return this.service.counterCatalog(id);
+  }
+
+  // `[ICR.Z1.18]` La hoja «Buscar producto»: se teclea en vivo, así que lleva el mismo margen que `resolve`.
+  @Throttle({ short: { ttl: 1000, limit: 40 }, medium: { ttl: 10_000, limit: 300 }, long: { ttl: 60_000, limit: 1500 } })
+  @ContadorPuede()
+  @Get(':id/products/search')
+  @UseGuards(ContarOAsignadoGuard)
+  @ApiOperation({ summary: 'Buscar productos DEL FOLIO por nombre, SKU o código; con aisle_id, los del anaquel primero (ciego, sin existencia)' })
+  buscarProductos(
+    @Param('id') id: string,
+    @Query('q') q?: string,
+    @Query('aisle_id') aisleId?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.service.buscarProductosDelFolio(id, q ?? null, aisleId ?? null, limit ? Number(limit) : null);
   }
 
   @ContadorPuede()
@@ -394,7 +421,7 @@ export class InventoryCountController {
   @Post(':id/approve-adjustment')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
   @ApiOperation({ summary: 'Inventario total: segunda firma del ajuste (por monto)' })
-  approveAdjustment(@Param('id') id: string, @Body() body: { notes?: string }) {
+  approveAdjustment(@Param('id') id: string, @Body() body: { notes?: string }): Promise<AprobacionDelAjuste> {
     return this.service.approveAdjustment(id, body ?? {});
   }
 
@@ -405,8 +432,8 @@ export class InventoryCountController {
   counterAdjust(
     @Param('id') id: string,
     @Param('itemId') itemId: string,
-    @Body() body: { quantity_delta: number; reason_code: string; notes: string },
-  ) {
+    @Body() body: ContraajusteDto,
+  ): Promise<ContraajustePropuesto> {
     return this.service.counterAdjust(id, itemId, body);
   }
 
@@ -414,7 +441,7 @@ export class InventoryCountController {
   @Post(':id/counter-adjustments/:caId/approve')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
   @ApiOperation({ summary: 'Inventario total: aprobar un contraajuste (otra persona)' })
-  approveCounterAdjustment(@Param('id') id: string, @Param('caId') caId: string) {
+  approveCounterAdjustment(@Param('id') id: string, @Param('caId') caId: string): Promise<ContraajusteAprobado> {
     return this.service.approveCounterAdjustment(id, caId);
   }
 
@@ -422,7 +449,7 @@ export class InventoryCountController {
   @Get(':id/cause-suggestions')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Sospechas de causa por diferencia (sin venta desde el último inventario; familia NO MEDIDA)' })
-  causeSuggestions(@Param('id') id: string) {
+  causeSuggestions(@Param('id') id: string): Promise<SugerenciasDeCausa> {
     return this.service.causeSuggestions(id);
   }
 

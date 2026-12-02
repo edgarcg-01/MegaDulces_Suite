@@ -6,15 +6,21 @@ import { WarehouseLocationsAssignService } from './warehouse-locations-assign.se
 import { WarehouseCartsController } from './warehouse-carts.controller';
 import { WarehouseCartsService } from './warehouse-carts.service';
 import { WarehouseFixturesService } from './warehouse-fixtures.service';
+// `[ICR.Z0.2]` La revisión del mapa contra el piso (cuenta física del capitán).
+import { WarehouseMapReviewController } from './warehouse-map-review.controller';
+import { WarehouseMapReviewService } from './warehouse-map-review.service';
+import { WarehouseLabelPrintsController } from './warehouse-label-prints.controller';
+import { WarehouseLabelPrintsService } from './warehouse-label-prints.service';
 
 /**
  * `[UB.1]` Ubicaciones de mercancía (Fase UB, ADR-090).
  * `[GP.11.4]` + carretas y carritos: el mismo catálogo, familia `carreta` (FASE_UB D8).
+ * `[ICR.Z.P2]` + etiquetas de nivel impresas (qué ya salió, para reimprimir sólo lo que falta).
  * TenantKnexService, TenantContextService y ScopeService son globales.
  */
 @Module({
-  controllers: [WarehouseLocationsController, WarehouseCartsController],
-  providers: [WarehouseLocationsService, WarehouseLocationsBulkService, WarehouseLocationsAssignService, WarehouseCartsService, WarehouseFixturesService],
+  controllers: [WarehouseLocationsController, WarehouseCartsController, WarehouseLabelPrintsController, WarehouseMapReviewController],
+  providers: [WarehouseLocationsService, WarehouseLocationsBulkService, WarehouseLocationsAssignService, WarehouseCartsService, WarehouseFixturesService, WarehouseLabelPrintsService, WarehouseMapReviewService],
   exports: [WarehouseLocationsService, WarehouseLocationsBulkService, WarehouseLocationsAssignService, WarehouseFixturesService],
 })
 export class WarehouseLocationsModule {}

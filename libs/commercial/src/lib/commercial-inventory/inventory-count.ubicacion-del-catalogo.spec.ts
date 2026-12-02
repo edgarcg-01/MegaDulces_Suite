@@ -49,6 +49,14 @@ function metodo(src: string, nombre: string): string {
   return src.slice(desde, hasta > desde ? hasta : undefined);
 }
 
+/** El tramo de `src` entre la condición `desde` y la siguiente `hasta` (una rama del `if`). */
+function rama(src: string, desde: string, hasta: string): string {
+  const i = src.indexOf(desde);
+  if (i < 0) return '';
+  const j = src.indexOf(hasta, i + desde.length);
+  return src.slice(i, j > i ? j : undefined);
+}
+
 /** El fuente sin comentarios de bloque ni de línea: lo que de verdad corre. */
 const CODIGO = FUENTE.split('\n')
   .filter((l) => !l.trimStart().startsWith('*') && !l.trimStart().startsWith('//') && !l.trimStart().startsWith('/*'))
@@ -106,7 +114,18 @@ describe('[IC.UB1] la ubicación sale del catálogo de /almacen/ubicaciones', ()
     // `[ICR.M26]` (a827b231e) rearmó la rama del ERP sobre un CTE `universo` («jamás debemos
     // limitar los productos»): la cantidad pasó de `e.qty_stock_units` a `un.expected`, y la
     // ubicación sigue sembrándose NULL.
-    expect(seed.split('NULL::text, un.expected').length - 1).toBe(1);
+    // `[ICR.Z0.1]` (agente B) El folio TOTAL siembra en su propia rama (`erp_libro`) la FOTO DEL
+    // CORTE desde `analytics.v_inventory_count_book`, con el MISMO `universo un`: ahora son DOS
+    // ramas que siembran `un.expected`, y cada una tiene que sembrar la ubicación vacía. Se fija
+    // por rama, no por conteo global: un total que copiara la ubicación y un cíclico que dejara
+    // de sembrar sumarían «2» igual.
+    const libro = rama(seed, "stockSource === 'erp_libro'", "stockSource === 'erp'");
+    const erp = rama(seed, "stockSource === 'erp'", "stockSource === 'inventory'");
+    expect(libro, 'no se encontró la rama del folio total (erp_libro)').toContain('analytics.v_inventory_count_book');
+    expect(erp, 'no se encontró la rama del cíclico (erp)').toContain('analytics.v_erp_stock_on_hand');
+    expect(libro.split('NULL::text, un.expected').length - 1, 'el total no siembra la ubicación vacía').toBe(1);
+    expect(erp.split('NULL::text, un.expected').length - 1, 'el cíclico no siembra la ubicación vacía').toBe(1);
+    expect(seed.split('NULL::text, un.expected').length - 1).toBe(2);
     expect(seed.split('NULL::text, s.quantity').length - 1).toBe(1);
     // La rama de `inventory.warehouse_stock` tampoco siembra ubicación.
     expect(seed).toContain("ws.sku, NULL, ws.quantity");
@@ -118,6 +137,19 @@ describe('[IC.UB1] la ubicación sale del catálogo de /almacen/ubicaciones', ()
     expect(mutante, 'la mutación no aplicó').not.toBe(seed);
     expect(mutante.split('NULL::text, un.expected').length - 1).toBe(0);
     expect(mutante).toContain('p.location');
+  });
+
+  it('PRUEBA NEGATIVA — si SÓLO el folio total vuelve a copiar la ubicación, su rama lo ve', () => {
+    const seed = metodo(FUENTE, 'openCount');
+    // Muta la PRIMERA aparición: la de la rama `erp_libro` (va antes que la del cíclico).
+    const mutante = seed.replace('NULL::text, un.expected', 'p.location, un.expected');
+    expect(mutante, 'la mutación no aplicó').not.toBe(seed);
+    const libro = rama(mutante, "stockSource === 'erp_libro'", "stockSource === 'erp'");
+    const erp = rama(mutante, "stockSource === 'erp'", "stockSource === 'inventory'");
+    expect(libro.split('NULL::text, un.expected').length - 1).toBe(0);
+    expect(libro).toContain('p.location');
+    // CONTROL: la del cíclico sigue intacta (la negativa no la tocó).
+    expect(erp.split('NULL::text, un.expected').length - 1).toBe(1);
   });
 
   it('un producto en varias ubicaciones las devuelve todas, en orden de recorrido', () => {

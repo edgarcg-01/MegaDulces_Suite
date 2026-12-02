@@ -12,12 +12,59 @@ import {
   TenantKnexService,
   TenantContextService,
   applySmartSearch,
-  smartSearchRank,
 } from '@megadulces/platform-core';
-// `[ICR.M48]` El vocabulario del buscador de la suite: lo que la gente DICE contra como
-// Kepler lo ESCRIBE (paleta=PAL, chocolate=CHOC). No se duplica aca (regla 16 / ADR-056).
-import { PALABRAS_RELLENO, SINONIMOS_CATALOGO } from '../commercial-quotes/catalog-search-terms';
+// `[ICR.M48]` → `[ICR.Z1.18]` La consulta por nombre (applySmartSearch + smartSearchRank +
+// SINONIMOS_CATALOGO) vive en `buscador-del-folio.ts`: la comparten `resolveProduct` y el
+// buscador de la hoja «Buscar producto». No se duplica (regla 16 / ADR-056).
+import { buscarEnElFolio, consultaPorNombreEnElFolio, type ResultadoDelBuscador } from './buscador-del-folio';
 import { InventoryMonitorGateway } from './inventory-monitor.gateway';
+// `[ICR.Z1.3]` El nivel de la captura: se valida contra el rack de la persona (agente H).
+import { horaDelTelefono, laColaTeDioElAnaquel, LO_CUENTA_OTRO, registrarLoCuentaOtro, validarNivelDeLaCaptura } from './niveles-del-rack';
+// `[ICR.Z1.16]` Ayuda por niveles: en un anaquel partido, cada nivel tiene un solo dueño (agente L).
+import { ayudaPorNivelesLista, nivelEsDeOtro, rechazoNivelDeOtro } from './inventory-level-help.service';
+// `[ICR.UI.1]` El acta de cobertura (sin dependencias: la compuerta importa de este servicio).
+import { actaDeCoberturaFirmada } from './compuerta/acta';
+import { aplicarEncontrados } from './mapa-del-conteo';
+import { leerLoContadoPorTipo } from './tipo-de-ubicacion.lectura';
+import { separarLoContado } from './efecto-de-ubicacion';
+import type { CountedByClass, CountedByClassPart } from '@megadulces/contracts';
+import { costosDelInventario, RESOLVEDOR_DEL_COSTO } from './costo-del-inventario';
+// `[ICR.Z1]` Las reglas del cuadre a cero (a quién aplica, el ajuste contra la foto, el catálogo
+// único de causas y la segunda firma), puras y probadas aparte.
+import {
+  esCuadreACero,
+  LINEA_PROMOCIONES_MKT,
+  ajusteContraLaFoto,
+  CAUSAS_DE_DIFERENCIA,
+  CAUSA_NO_ENCONTRADO,
+  CAUSA_NEGATIVO_KEPLER,
+  calificarRenglon,
+  esSobranteSobreLibroNoPositivo,
+  ajusteAplicado,
+  type AccionDeCausa,
+  causaValida,
+  necesitaSegundaFirma,
+  firmaDelAjuste,
+  DEFINICION_UMBRAL_APROBACION,
+  TABLA_ACTA_DE_COBERTURA,
+  type CausaDeDiferencia,
+  type LecturaDelActa,
+  type UmbralDeAprobacion,
+} from './cuadre-a-cero';
+// `[ICR.Z1.10]` El umbral de la segunda firma es una definición de negocio (Fase DP): la regla de
+// cuál respuesta rige es la del contrato, la misma que leen su pantalla y los demás consumidores.
+import { resolverDefinicion, type RespuestaDefinicion } from '@megadulces/contracts';
+// `[ICR.Z1.8]` La causa que investiga abre su expediente con la MISMA función que `fromCount`.
+import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
+import { capturasVivasConNivel } from './niveles-del-rack';
+// `[ICR.Z1.17]` El código escaneado va a la bitácora (códigos cruzados).
+import { codigoEscaneadoParaLaBitacora } from './sin-nombre/sin-nombre.sql';
+import { derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVueltas, unidadCanonica, unidadesPendientes } from './presentaciones/presentaciones';
+import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type ResultadoDePresentacion } from './presentaciones/presentaciones.lectura';
+// `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
+import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
+import { hayColumnaDeDesglose, resolverFactorVerificado } from './presentaciones/presentaciones.lectura';
+import { todayMx } from '@megadulces/platform-core';
 
 /**
  * `[IC.15]` Los estados en los que un folio está VIVO, o sea que ocupa su lugar en la llave
@@ -70,6 +117,18 @@ export interface InventoryCountItemRow {
   count_1_unit: string | null;
   count_2_unit: string | null;
   count_3_unit: string | null;
+  /**
+   * `[ICR.T0]` Alguna captura viva de este renglón está en una unidad cuyo factor a piezas no se
+   * conoce: su `count_N` está crudo (10 CJA guardadas como 10) y no se compara contra el teórico.
+   * Misma definición que el bloqueo `sin_equivalencia` del cierre (`SIN_EQUIVALENCIA`).
+   */
+  sin_equivalencia: boolean;
+  /**
+   * `[ICR.T0]` `sin_equivalencia` y nadie fijó todavía su cantidad final a mano: es lo que bloquea
+   * el cierre y lo que la lista ordena ARRIBA. `false` en uno sin equivalencia = ya lo resolvió una
+   * persona (con motivo).
+   */
+  sin_equivalencia_pendiente: boolean;
 }
 
 /**
@@ -198,19 +257,59 @@ const UBICACION_DEL_PRODUCTO = `
  * `count_1` = 15 mezcla cajas y piezas. La captura viva es la más reciente por
  * (vuelta, rack, persona), la misma identidad que `capturasVivas()`.
  */
-const SIN_EQUIVALENCIA = `(
+export const SIN_EQUIVALENCIA = `(
   (i.count_1 IS NOT NULL AND i.count_1_unit IS NOT NULL AND i.count_1_factor IS NULL)
   OR (i.count_2 IS NOT NULL AND i.count_2_unit IS NOT NULL AND i.count_2_factor IS NULL)
   OR (i.count_3 IS NOT NULL AND i.count_3_unit IS NOT NULL AND i.count_3_factor IS NULL)
   OR EXISTS (
+    -- ⭐ [ICR.Z1.14] Las capturas VIVAS con el MISMO pliegue que capturasVivas(): un undo no
+    -- es captura y saca la que deshace (sólo si la deshizo la misma persona); add SUMA a las
+    -- vivas de su identidad (vuelta, rack, persona); replace/NULL REEMPLAZA a todo lo anterior de
+    -- esa identidad. Viva = no deshecha y sin un reemplazo posterior (no deshecho) de su identidad.
+    -- Antes era «la última fila por identidad» (DISTINCT ON): un undo de la última daba un falso
+    -- «sin equivalencia», y un add escondía la captura sin factor que tenía debajo.
     SELECT 1
-      FROM (SELECT DISTINCT ON (l.slot, l.aisle_id, l.applied_by) l.unit, l.unit_factor
-              FROM commercial.inventory_count_scan_log l
-             WHERE l.tenant_id = i.tenant_id AND l.count_id = i.count_id AND l.item_id = i.id
-               AND l.quantity_native IS NOT NULL
-             ORDER BY l.slot, l.aisle_id, l.applied_by, l.applied_at DESC, l.scan_uuid DESC) viva
-     WHERE viva.unit IS NOT NULL AND viva.unit_factor IS NULL)
+      FROM commercial.inventory_count_scan_log l
+     WHERE l.tenant_id = i.tenant_id AND l.count_id = i.count_id AND l.item_id = i.id
+       AND l.quantity_native IS NOT NULL
+       AND l.capture_kind IS DISTINCT FROM 'undo'
+       AND l.unit IS NOT NULL AND l.unit_factor IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM commercial.inventory_count_scan_log u
+          WHERE u.tenant_id = l.tenant_id AND u.count_id = l.count_id AND u.capture_kind = 'undo'
+            AND u.undoes_scan_uuid = l.scan_uuid AND u.applied_by IS NOT DISTINCT FROM l.applied_by)
+       AND NOT EXISTS (
+         SELECT 1 FROM commercial.inventory_count_scan_log r
+          WHERE r.tenant_id = l.tenant_id AND r.count_id = l.count_id AND r.item_id = l.item_id
+            AND r.slot = l.slot AND r.aisle_id IS NOT DISTINCT FROM l.aisle_id
+            AND r.applied_by IS NOT DISTINCT FROM l.applied_by
+            AND r.quantity_native IS NOT NULL
+            AND r.capture_kind IS DISTINCT FROM 'add' AND r.capture_kind IS DISTINCT FROM 'undo'
+            AND (r.applied_at, r.scan_uuid) > (l.applied_at, l.scan_uuid)
+            AND NOT EXISTS (
+              SELECT 1 FROM commercial.inventory_count_scan_log u2
+               WHERE u2.tenant_id = r.tenant_id AND u2.count_id = r.count_id AND u2.capture_kind = 'undo'
+                 AND u2.undoes_scan_uuid = r.scan_uuid AND u2.applied_by IS NOT DISTINCT FROM r.applied_by)))
 )`;
+
+/**
+ * ⭐ `[ICR.T1.D4]` Un renglón **resuelto por una persona** (alias `i`): su valor final ES la decisión
+ * —con su motivo—, así que aunque se haya contado sin equivalencia ya no está pendiente de nada.
+ * Uno resuelto sin `resolved_by` (lo resolvió el sistema) NO cuenta: ese número salió de comparar.
+ *
+ * `IS NOT DISTINCT FROM` y no `=`: con un `status` NULL, `=` daría NULL y el `NOT` de abajo dejaría
+ * al renglón fuera del bloqueo en silencio.
+ */
+export const RESUELTO_POR_PERSONA = `(i.status IS NOT DISTINCT FROM 'resolved' AND i.final_qty IS NOT NULL AND i.resolved_by IS NOT NULL)`;
+
+/**
+ * ⭐⭐ `[ICR.T0]` **Sin equivalencia y todavía pendiente**: lo que bloquea el cierre, lo que la lista
+ * del supervisor sube arriba y lo que la compuerta del cuadre a cero no puede comparar. Recibe la
+ * expresión que ya calculó `SIN_EQUIVALENCIA` (para no correr su subconsulta dos veces por renglón).
+ * UNA definición para los tres: antes el cierre la armaba en JavaScript y nadie más la tenía.
+ */
+export const sinEquivalenciaPendiente = (sinEquivalencia: string): string =>
+  `(${sinEquivalencia} AND NOT ${RESUELTO_POR_PERSONA})`;
 
 /**
  * `[ICR.T1]` Códigos estables en el cuerpo del error, para que la pantalla los reconozca sin leer
@@ -269,6 +368,11 @@ export interface OpenCountDto {
   notes?: string;
   /** ABC.2 — si se pasa, el folio cuenta SOLO estos productos (folio cíclico acotado). */
   product_ids?: string[];
+  /**
+   * `[ICR.Z0.4]` El capitán del evento (etapa 1 del plan): responsable único del inventario
+   * TOTAL y quien firma el acta de corte. Opcional. Sólo se acepta en folios `full`.
+   */
+  captain_user_id?: string | null;
 }
 
 export interface OpenCycleCountDto {
@@ -332,6 +436,56 @@ export interface SubmitCountDto {
    * más. Si no viene y la persona está acotada a UN pasillo, se usa ése.
    */
   aisle_id?: string;
+  /**
+   * ⭐⭐ `[ICR.Z1.14]` **Qué es esta captura dentro de su identidad (rack, persona, vuelta).**
+   * Edgar, 2026-12-01: *«en vez de reemplazar es mejor sumarlos»*.
+   *
+   *  · `add` — **suma** a lo que esta persona ya capturó de este producto en este rack. Es lo
+   *    que manda la pantalla por defecto: el producto en el frente y al fondo se suma sin
+   *    hacer la cuenta de cabeza, y la cola sin red deja de depender del orden.
+   *  · `replace` — «Corregir»: deja la identidad en ESTE número (lo anterior deja de contar).
+   *  · ausente — ⛔ el contrato de la pantalla VIEJA (PWA sin actualizar): reemplaza, como hasta
+   *    hoy. No se reinterpreta lo que un cliente viejo quiso decir: su «Sumar 12 + 6 = 18»
+   *    manda 18 esperando reemplazar, y sumarlo daría 36.
+   */
+  capture_kind?: 'add' | 'replace';
+  /**
+   * ⭐ `[ICR.Z1.14]` **Deshacer** la captura con ese `scan_uuid` (sólo una propia). Con esto la
+   * llamada no trae cantidad ni producto: escribe una fila `undo` en la bitácora (append-only) y
+   * recompone el renglón. Idempotente por su propio `scan_uuid` y por la captura que deshace.
+   */
+  undo_of?: string;
+  /**
+   * ⭐⭐ `[ICR.Z1.3]` **El NIVEL del rack donde se capturó** (`warehouse_bins.id`: la etiqueta `TC062`
+   * es el rack `TC06`, nivel 2). Edgar, 2026-12-02: *«que el contador nos diga en qué nivel está»*.
+   * Es un ATRIBUTO de la captura: ⛔ no entra en la identidad (renglón, rack, persona, vuelta), así
+   * que la suma, «Corregir» y «Deshacer» no cambian. Si viene, tiene que ser un nivel activo del rack
+   * de la captura (409 `NIVEL_FUERA_DEL_RACK`) y la persona tiene que tener o haber tenido ese rack
+   * en esa vuelta (409 `RACK_NO_ES_TUYO`). Sin `aisle_id`, el rack sale del nivel. Ausente = como
+   * hasta hoy (pantalla vieja).
+   */
+  bin_id?: string;
+  /**
+   * `[ICR.Z1.3]` La HORA DEL TELÉFONO en que se capturó (ISO). Se guarda en `client_captured_at`;
+   * `applied_at` sigue siendo la llegada al servidor. Inválida o fuera de [−30 días, +1 día]: no se guarda.
+   */
+  captured_at?: string;
+  /**
+   * ⭐⭐ `[ICR.Z1.4]` **La captura MIXTA**: «3 cajas + 2 paquetes + 7 piezas» del mismo producto en
+   * una sola anotación. Va con `capture_kind: 'add'` y `quantity` = la suma de las cantidades
+   * tecleadas. El servidor resuelve el factor VERIFICADO de cada parte (`resolverFactorVerificado`,
+   * agente N2) y guarda UNA fila: completa → en la unidad nativa con su desglose
+   * (`presentation_breakdown`); con alguna parte sin factor → unidad `MIXTA`, sin equivalencia (la fija
+   * el supervisor). Rechazos 400: `PARTES_VACIAS`, `UNIDAD_REPETIDA`, `CANTIDAD_INVALIDA`,
+   * `FRACCION_EN_UNIDAD_ENTERA` (sólo el kilo lleva decimales), `PARTES_NO_SUMAN`, `PARTES_SOLO_SUMAN`.
+   */
+  partes?: { unidad: string; cantidad: number }[];
+  /**
+   * `[ICR.Z1.17]` El código que se ESCANEÓ cuando la captura viaja con `product_id` («¿No es este
+   * producto?», o el supervisor que le puso nombre). Sólo se guarda (`scan_log.scanned_barcode`) para
+   * leer los códigos cruzados; no cambia cómo se resuelve el producto.
+   */
+  scanned_barcode?: string;
 }
 
 /**
@@ -348,7 +502,14 @@ export interface CapturaDeConteo {
   aisle_id: string | null;
   applied_by: string | null;
   applied_at: string | Date;
-  quantity_native: string | number;
+  quantity_native: string | number | null;
+  /** `[ICR.Z1.14]` `add` · `replace` · `undo`; `null` = anterior a Z1.14, reemplaza. */
+  capture_kind?: string | null;
+  /** `[ICR.Z1.14]` Con `undo`: la captura que se deshace. */
+  undoes_scan_uuid?: string | null;
+  /** La unidad declarada y su factor (para saber si la vuelta quedó sin equivalencia). */
+  unit?: string | null;
+  unit_factor?: string | number | null;
 }
 
 /** `[IC.F24]` Una unidad en que se puede contar un producto, con su factor contra la nativa. */
@@ -405,30 +566,110 @@ export interface UnidadDeConteo {
   es_nativa: boolean;
 }
 
+/** `[ICR.Z1]` Lo que devuelve `resolveItem`: la cantidad final decidida, su diferencia y su causa. */
+export interface ResolucionDeRenglon {
+  ok: true;
+  item_id: string;
+  final_qty: number;
+  variance: number;
+  reason_code: string | null;
+  /**
+   * ⭐ `[ICR.Z0.3]` Sólo en un renglón contado SIN equivalencia: qué pasó con el factor de esa unidad
+   * (se guardó como presentación verificada, ya estaba, quedó en conflicto, o por qué no aplica).
+   */
+  presentacion?: ResultadoDePresentacion;
+}
+
 export interface ResolveItemDto {
   final_qty: number;
   notes?: string;
   reason_code?: string;
+  /**
+   * ⭐ `[ICR.Z0.3]` **«La caja trae 24»**, dicho por el supervisor en un renglón sin equivalencia.
+   * Opcional: sin esto, con `reason_code = 'unidad_costo'` el factor se DERIVA del total fijado
+   * (sólo si es inequívoco: ver `derivarFactorDelTotal`). `unidad` tiene que ser una de las que
+   * quedaron sin equivalencia en el renglón (400 `PRESENTACION_NO_PENDIENTE`); `factor` > 0, ≠ 1,
+   * ≤ 10,000 (400 `PRESENTACION_INVALIDA`). Admite decimales (2.5 bolsas de 400 g por kilo).
+   */
+  presentacion?: { unidad: string; factor: number };
+}
+
+/** `[ICR.Z1.7]` Cómo se repartió lo contado por tipo de ubicación al cerrar un total. */
+export type ReparticionPorTipo =
+  | {
+      medido: true;
+      merma_conocida: { item_id: string; product_id: string | null; causa: string; tipo: string; cantidad: number }[];
+      fuera_del_ajuste: { item_id: string; product_id: string | null; ajeno: number; transito: number }[];
+      /** Contado sin tipo sabido: entró al cuadre como vendible. */
+      sin_tipo: number;
+      /** Renglones cuyo número final no salió de la bitácora: entraron completos al cuadre. */
+      no_separados: { item_id: string; motivo: string }[];
+    }
+  | { medido: false; motivo: string };
+
+/** `[ICR.Z1.10]` Lo que devuelve `approveAdjustment`: la huella aprobada y el valor del ajuste (a costo, sin IVA). */
+export interface AprobacionDelAjuste {
+  ok: true;
+  /** `true` si la misma persona ya había aprobado esta misma huella: no se escribió nada. */
+  ya_aprobado: boolean;
+  firma: string;
+  valor_abs: number;
+  sin_costo_con_ajuste: number;
+  umbral: UmbralDeAprobacion;
+  necesita_segunda_firma: boolean;
+}
+
+/** `[ICR.Z1.10]` El cuerpo de `counterAdjust`. */
+export interface ContraajusteDto {
+  quantity_delta: number;
+  reason_code: string;
+  notes: string;
+}
+
+/** `[ICR.Z1.10]` Lo que devuelve `counterAdjust`: el contraajuste nace `pendiente`. */
+export interface ContraajustePropuesto {
+  ok: true;
+  id: string;
+  status: string;
+  quantity_delta: number;
+}
+
+/** `[ICR.Z1.10]` Lo que devuelve `approveCounterAdjustment`: el renglón con su final y diferencia nuevos. */
+export interface ContraajusteAprobado {
+  ok: true;
+  id: string;
+  status: 'aprobado';
+  final_qty: number;
+  variance: number;
+}
+
+/** `[ICR.Z1.8]` Una sospecha de causa: medida (con si aplica) o declarada NO MEDIDA con su motivo. */
+export type SospechaDeCausa =
+  | { code: string; medido: false; motivo: string }
+  | { code: string; medido: true; aplica: boolean; ultima_venta: string | null; ultimo_inventario: string };
+
+/** `[ICR.Z1.8]` Lo que devuelve `causeSuggestions`. */
+export interface SugerenciasDeCausa {
+  folio: string;
+  regla: 'cuadre_a_cero' | 'no_contado_no_es_cero';
+  renglones: {
+    item_id: string;
+    product_id: string | null;
+    sku: string | null;
+    diferencia: number;
+    reason_code: string | null;
+    sospechas: SospechaDeCausa[];
+  }[];
 }
 
 /**
- * Taxonomía de motivos de varianza (clasificación de la diferencia físico vs
- * teórico). Validada a nivel servicio — el negocio puede extenderla sin migración.
- * `caducado` es clave para dulcería (producto vencido).
+ * ⭐ `[ICR.Z1.8]` **El catálogo de motivos de varianza ES el catálogo único de causas**
+ * (`CAUSAS_DE_DIFERENCIA`, espejo de `commercial.inventory_variance_causes`). Antes era una lista
+ * propia de 10 códigos y Prevención tenía otra (EC…PNI). Los 10 códigos de antes siguen: la pantalla
+ * ya los manda. La forma `{code,label}` se conserva y se AGREGAN campos.
  */
-export const VARIANCE_REASONS: { code: string; label: string }[] = [
-  { code: 'merma', label: 'Merma (pérdida no explicada)' },
-  { code: 'caducado', label: 'Caducado / vencido' },
-  { code: 'dañado', label: 'Dañado' },
-  { code: 'robo', label: 'Robo / hurto' },
-  { code: 'error_conteo', label: 'Error de conteo previo' },
-  { code: 'error_sistema', label: 'Error de sistema / captura (venta no registrada)' },
-  { code: 'devolucion', label: 'Devolución no registrada' },
-  { code: 'transferencia', label: 'Transferencia no registrada' },
-  { code: 'encontrado', label: 'Encontrado / sobrante' },
-  { code: 'otro', label: 'Otro (detallar en notas)' },
-];
-export const VARIANCE_REASON_CODES = VARIANCE_REASONS.map((r) => r.code);
+export const VARIANCE_REASONS: readonly CausaDeDiferencia[] = CAUSAS_DE_DIFERENCIA;
+export const VARIANCE_REASON_CODES: readonly string[] = VARIANCE_REASONS.map((r) => r.code);
 
 @Injectable()
 export class InventoryCountService {
@@ -538,7 +779,7 @@ export class InventoryCountService {
         ? `'${code}' coincide con ${filas.length} productos. Estos son los ${TOPE} más parecidos; `
           + 'si no está, escribe una palabra más (la marca o el tamaño).'
         : `El código '${code}' coincide con ${filas.length} productos distintos. `
-          + 'Elegí cuál contaste y reenvía con product_id.',
+          + 'Elige cuál contaste.',
       barcode: code,
       total_candidatos: filas.length,
       candidates: mostrados.map((p) => ({
@@ -705,34 +946,15 @@ export class InventoryCountService {
     */
     const texto = c.trim();
     if (countId && texto.length >= 3 && /\p{L}/u.test(texto)) {
-      const COLS = ['p.nombre', 'p.sku'];
-      const orden = smartSearchRank(texto, { columns: COLS, ignore: PALABRAS_RELLENO });
       // ⚠️ `trx` viene tipado estructuralmente (`TrxConsultable`, `[ICR.M10]`) con lo MÍNIMO
       //    que usan los niveles por código. `applySmartSearch` pide el builder de Knex entero,
       //    así que acá —y sólo acá— se recupera el tipo real: el objeto en ejecución ES la
       //    transacción que entrega `tk.run`, la misma que reciben los demás niveles.
       const knexTrx = trx as unknown as Knex.Transaction;
-      const porNombre = (aproximado: boolean) => async (): Promise<FilaDeProducto[]> => {
-        const qb = knexTrx('commercial.inventory_count_items as i')
-          .join('public.products as p', 'p.id', 'i.product_id')
-          .where('i.count_id', countId)
-          .distinct('p.id', 'p.sku', 'p.nombre', 'p.barcode');
-        applySmartSearch(qb, texto, {
-          columns: COLS,
-          // ⛔ `fuzzy` ES el escalón: en el estricto apaga el OR de trigramas, que es lo que
-          // metería ruido cuando la palabra SÍ está escrita bien.
-          fuzzy: aproximado,
-          stem: true,
-          synonyms: SINONIMOS_CATALOGO,
-          ignore: PALABRAS_RELLENO,
-        });
-        if (orden) {
-          // ⚠️ Con `DISTINCT` el orden tiene que estar en el SELECT: va como alias `coincidencia`
-          // y se ordena por el alias. Es función del nombre y el SKU, así que no cambia el dedup.
-          qb.select(knexTrx.raw(orden.sql + ' AS coincidencia', orden.bindings)).orderBy('coincidencia');
-        }
-        return (await qb) as unknown as FilaDeProducto[];
-      };
+      // ⭐ `[ICR.Z1.18]` La consulta vive en `buscador-del-folio.ts` (UNA definición): la usan este
+      // nivel y el buscador de la hoja «Buscar producto» (`GET :id/products/search`).
+      const porNombre = (aproximado: boolean) => async (): Promise<FilaDeProducto[]> =>
+        (await consultaPorNombreEnElFolio(knexTrx, countId, texto, aproximado)) as unknown as FilaDeProducto[];
       niveles.push(['folio-por-nombre', porNombre(false)]);
       niveles.push(['folio-por-nombre-aprox', porNombre(true)]);
     }
@@ -812,7 +1034,7 @@ export class InventoryCountService {
     if (crudo === undefined || crudo === null || (crudo as unknown) === '')
       throw new BadRequestException(
         `Falta decidir el umbral de tolerancia (recount_threshold_pct, 0-100). ${QUE_APAGA} `
-        + 'Si querés abrirlo igual con la red apagada, mandá recount_threshold_pct: 0 y '
+        + 'Si quieres abrirlo igual con la red apagada, manda recount_threshold_pct: 0 y '
         + 'recount_threshold_ack: true.',
       );
     const n = Number(crudo);
@@ -859,6 +1081,13 @@ export class InventoryCountService {
           + 'Usa POST /commercial/inventory/counts/open-cycle. Sin subconjunto el folio sería TOTAL.',
       );
 
+    // `[ICR.Z0.4]` El capitán es del evento TOTAL (etapa 1). En un cíclico no hay acta que firmar:
+    // se rechaza en vez de guardarlo donde nadie lo va a leer.
+    const captainId = dto.captain_user_id ? String(dto.captain_user_id) : null;
+    if (captainId && !UUID.test(captainId)) throw new BadRequestException('captain_user_id inválido');
+    if (captainId && type !== 'full')
+      throw new BadRequestException('El capitán es del inventario TOTAL; un conteo cíclico no lo lleva.');
+
     // `[ICR.M7]` Va DESPUÉS de los frenos estructurales (un folio mal formado se rechaza por lo
     // que tiene mal, no por el umbral) y ANTES de tocar la base: un folio abierto no se puede
     // «volver a decidir».
@@ -871,6 +1100,13 @@ export class InventoryCountService {
         .where({ id: dto.warehouse_id })
         .first();
       if (!wh) throw new NotFoundException('Almacén no encontrado');
+
+      // `[ICR.Z0.4]` El capitán tiene que ser una persona que existe (la llave lo exigiría igual,
+      // pero con un 500 que nadie sabe leer).
+      if (captainId) {
+        const cap = await trx('identity.users').where({ id: captainId }).first('id');
+        if (!cap) throw new BadRequestException('El capitán elegido no existe.');
+      }
 
       // ── [IC.15] La llave del folio vivo pasa de (almacén) a (almacén, RITMO) ─────────
       //
@@ -930,12 +1166,47 @@ export class InventoryCountService {
       //    timeout incluso acotada a un almacén (arbitra costo, que acá no hace falta — para
       //    contar se necesita la CANTIDAD). `v_erp_stock_on_hand` responde en ~312 ms para
       //    2,988 SKUs, que es aceptable en una operación puntual como abrir un folio.
-      let stockSource: 'erp' | 'inventory' | 'commercial';
-      const erpCnt = await trx('analytics.v_erp_stock_on_hand')
-        .where({ warehouse_id: dto.warehouse_id })
-        .andWhere('qty_stock_units', '>', 0)
-        .count<{ n: string }[]>('* as n');
-      if (Number(erpCnt[0]?.n || 0) > 0) {
+      //
+      // ⭐⭐ `[ICR.Z0.1]` **El folio TOTAL se siembra del LIBRO, con sus negativos** (plan de cuadre
+      // a cero, etapa 3 y conflicto K1; principio 3 del §14.1).
+      //
+      // `v_erp_stock_on_hand` aplasta los negativos a 0 (`GREATEST(…, 0)`): un −5 sin ubicación no
+      // entraba al folio y uno con ubicación entraba con teórico 0, falso. Y en el cuadre a cero un
+      // −5 que nadie encuentra en el anaquel pasa a 0: ese ajuste es tan real como un faltante.
+      // Medido en Yurécuaro el 2026-12-01 (mig 20261201213231): 2,246 renglones de libro, **217
+      // negativos**, 31 ms.
+      //
+      // ⛔ No se le quita el piso a la vista compartida (la leen Existencia, el pedido, el BI…): el
+      // folio total lee `analytics.v_inventory_count_book`, misma fuente y fórmula sin piso y sólo
+      // ≠ 0. Los cíclicos y el adhoc con subconjunto siguen leyendo la hermana, sin cambio.
+      // `stock_source = 'erp_libro'` lo DECLARA en el folio (ADR-056: el número dice con qué se
+      // calculó).
+      //
+      // ⛔ Sin la vista, un folio total NO se abre: sembrarlo de la hermana dejaría fuera los
+      // negativos en silencio — justo lo que esta pieza vino a cerrar (regla 11).
+      let stockSource: 'erp_libro' | 'erp' | 'inventory' | 'commercial';
+      let libroCnt = 0;
+      if (type === 'full') {
+        const reg = await trx.raw(`SELECT to_regclass('analytics.v_inventory_count_book') IS NOT NULL AS ok`);
+        if (!(reg as { rows: { ok: boolean }[] }).rows[0]?.ok)
+          throw new ConflictException(
+            'No se puede abrir un inventario TOTAL: falta el libro con negativos '
+              + '(analytics.v_inventory_count_book). Sin él la foto del corte dejaría fuera los negativos.',
+          );
+        const c = await trx('analytics.v_inventory_count_book')
+          .where({ warehouse_id: dto.warehouse_id })
+          .count<{ n: string }[]>('* as n');
+        libroCnt = Number(c[0]?.n || 0);
+      }
+      const erpCnt = libroCnt > 0
+        ? [{ n: '0' }]
+        : await trx('analytics.v_erp_stock_on_hand')
+          .where({ warehouse_id: dto.warehouse_id })
+          .andWhere('qty_stock_units', '>', 0)
+          .count<{ n: string }[]>('* as n');
+      if (libroCnt > 0) {
+        stockSource = 'erp_libro';
+      } else if (Number(erpCnt[0]?.n || 0) > 0) {
         stockSource = 'erp';
       } else {
         const invCnt = await trx('inventory.warehouse_stock')
@@ -960,6 +1231,13 @@ export class InventoryCountService {
           stock_source: stockSource,
           notes: dto.notes || null,
           started_at: trx.fn.now(),
+          // `[ICR.Z0.4]` La HORA DE CORTE del folio total: `now()` es el inicio de ESTA transacción,
+          // la misma que siembra la foto de abajo — foto y hora son el mismo instante por
+          // construcción. Se abre con la tienda cerrada (etapa 3); el acta sale de aquí.
+          // Sólo en `full` (y sólo se nombra la columna si se escribe: un cíclico no depende de
+          // la migración 20261202000453).
+          ...(type === 'full' ? { cut_at: trx.fn.now() } : {}),
+          ...(captainId ? { captain_user_id: captainId } : {}),
           created_by: uid,
           updated_by: uid,
         })
@@ -969,7 +1247,62 @@ export class InventoryCountService {
       // acotado, ABC.2), siembra SOLO ese subset; si no, todo el almacén (full).
       // `subset` se calcula arriba, junto al freno de `[IC.13]` que lo exige para `cycle`.
       let snapInserted: any;
-      if (stockSource === 'erp') {
+      // ⛔ (integración, decisión del PM 2-dic) Un total NO siembra los códigos de promoción (línea
+      // «PROMOCIONES MKT» de Kepler): no se pueden contar en un anaquel y el cuadre a cero los mandaría
+      // a 0. Se corrigen en Kepler; el informe (K) los lista aparte.
+      const promociones = stockSource === 'erp_libro' ? await this.productosDePromocion(trx, wh) : [];
+      if (stockSource === 'erp_libro') {
+        // ⭐⭐ `[ICR.Z0.1]` La FOTO DEL CORTE de un folio total: TODO lo que el libro dice distinto
+        // de cero —positivo o NEGATIVO, con su signo—, más lo ubicado que el libro da en cero o
+        // ni conoce (`[ICR.M26]`, mismo criterio que la rama de abajo: lo ubicado tiene anaquel al
+        // que mandar a alguien). Un producto en cero y sin ubicación sigue fuera: si aparece, lo
+        // da de alta `submitCount` como sobrante.
+        //
+        // Unidad y factor: los del libro (misma fila que la cantidad, ADR-057). Lo ubicado que el
+        // libro no trae toma el factor de la fila de la hermana si existe (allá sale en 0), o NULL:
+        // nunca un factor inventado.
+        snapInserted = await trx.raw(
+          `WITH ubicados AS (
+             SELECT DISTINCT v.product_id
+               FROM commercial.v_product_bin_location v
+              WHERE v.warehouse_id = ? AND v.tenant_id = public.current_tenant_id()
+           ),
+           libro AS (
+             SELECT b.tenant_id, b.product_id, b.qty_stock_units, b.display_box_factor, b.unit_source
+               FROM analytics.v_inventory_count_book b
+              WHERE b.warehouse_id = ? AND b.tenant_id = public.current_tenant_id()
+           ),
+           universo AS (
+             SELECT l.tenant_id, l.product_id,
+                    l.qty_stock_units               AS expected,
+                    NULLIF(l.display_box_factor, 0) AS factor,
+                    l.unit_source
+               FROM libro l
+             UNION ALL
+             SELECT public.current_tenant_id(), u.product_id, 0, NULLIF(h.display_box_factor, 0), h.unit_source
+               FROM ubicados u
+               LEFT JOIN LATERAL (
+                 SELECT e.display_box_factor, e.unit_source
+                   FROM analytics.v_erp_stock_on_hand e
+                  WHERE e.warehouse_id = ? AND e.product_id = u.product_id
+                    AND e.tenant_id = public.current_tenant_id()
+                  LIMIT 1
+               ) h ON true
+              WHERE NOT EXISTS (SELECT 1 FROM libro l2 WHERE l2.product_id = u.product_id)
+           )
+           INSERT INTO commercial.inventory_count_items
+             (tenant_id, count_id, product_id, aisle_id, location, expected_qty, status,
+              unit_label, unit_factor, unit_source)
+           SELECT un.tenant_id, ?, un.product_id, NULL::uuid, NULL::text, un.expected, 'pending',
+                  NULL, un.factor, un.unit_source
+             FROM universo un
+            WHERE NOT (un.product_id = ANY(?::uuid[]))
+            ${subset ? 'AND un.product_id = ANY(?::uuid[])' : ''}`,
+          subset
+            ? [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, promociones, dto.product_ids]
+            : [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, promociones],
+        );
+      } else if (stockSource === 'erp') {
         // [IC.1] El teórico sale del ERP (derivado del ODS, 100% contra el POS) y de paso
         // ESTAMPA la unidad: `display_box_factor` y `unit_source` vienen de la misma fila que
         // la cantidad, así que no hay que re-resolverlos después contra otra tabla y arriesgar
@@ -1079,11 +1412,28 @@ export class InventoryCountService {
         throw new BadRequestException(
           `El almacén no tiene productos con stock para contar${subset ? ' en el subconjunto indicado' : ''}; no se abrió folio.`,
         );
+      // `[ICR.Z0.1]` Cuántos entraron en NEGATIVO: se devuelve para que la pantalla lo diga al
+      // abrir (y para medirlo contra el libro). Sólo tiene sentido en la foto del libro.
+      let negativos: number | null = null;
+      if (stockSource === 'erp_libro') {
+        const [{ n }] = await trx('commercial.inventory_count_items')
+          .where({ count_id: count.id })
+          .andWhere('expected_qty', '<', 0)
+          .count<{ n: string }[]>('* as n');
+        negativos = Number(n || 0);
+      }
       this.logger.log(
-        `Folio ${folio} abierto para almacén ${wh.code} con ${expectedItems} SKUs snapshot (freeze=${freeze}, blind=${blind}, umbral=${recountThreshold}%).`,
+        `Folio ${folio} abierto para almacén ${wh.code} con ${expectedItems} SKUs snapshot (fuente=${stockSource}${negativos != null ? `, ${negativos} negativos` : ''}, freeze=${freeze}, blind=${blind}, umbral=${recountThreshold}%).`,
       );
 
       return {
+        /** `[ICR.Z0.1]` De dónde salió la foto: `erp_libro` = libro con negativos (folio total). */
+        stock_source: stockSource,
+        /** `[ICR.Z0.1]` Renglones sembrados con teórico NEGATIVO (null si la fuente no los admite). */
+        expected_negative_items: negativos,
+        /** `[ICR.Z0.4]` Hora de corte (ISO): null en un cíclico. */
+        cut_at: count.cut_at ? new Date(count.cut_at).toISOString() : null,
+        captain_user_id: captainId,
         id: count.id,
         folio,
         warehouse_id: dto.warehouse_id,
@@ -1166,6 +1516,12 @@ export class InventoryCountService {
    *  CONTEO (book_at_count) para no contar las ventas del período como merma;
    *  congelados (o sin snapshot) usan el teórico de apertura. */
   private varianceBaseline(count: any, item: any): number {
+    // ⭐ `[ICR.Z1.9]` En un folio TOTAL la diferencia es SIEMPRE contra la foto (`expected_qty`, que
+    // desde `[ICR.Z0.1]` siembra el libro con negativos), congelado o no: el ajuste se aplica como
+    // diferencia y lo vendido después del corte no entra. `book_at_count` lee `commercial.stock`,
+    // muerta desde el 25-nov (anexo de escritores, R3): con ella un total no congelado comparaba
+    // contra 0 y la regla del libro ≤ 0 lo volvía «sobrante por verificar». Cíclicos, sin cambio.
+    if (count.type === 'full') return Number(item.expected_qty);
     if (!count.freeze_movements && item.book_at_count != null) return Number(item.book_at_count);
     return Number(item.expected_qty);
   }
@@ -1186,19 +1542,38 @@ export class InventoryCountService {
   }
 
   /**
-   * Las capturas **vivas** de una vuelta: una por identidad, **la más reciente**.
+   * Las capturas **vivas** de una vuelta, **por identidad y en orden**.
    *
-   * ⚠️ `filas` tiene que venir ordenada ASC por `(applied_at, scan_uuid)`: el `set` posterior
-   * pisa al anterior, así que gana la última. Una captura sin `quantity_native` (las 11 filas
-   * de bitácora anteriores a `[ICR.M3]`) **no entra**: no se sabe cuánto fue, y un NULL no se
-   * rellena con cero.
+   * ⭐⭐ `[ICR.Z1.14]` Es un PLIEGUE de la bitácora, no «la más reciente»:
+   *   · `add` se agrega a lo que la identidad ya tenía (suma: no depende del orden de llegada);
+   *   · `replace` —y `null`, todo lo anterior a Z1.14 y lo que manda una pantalla vieja— deja la
+   *     identidad SÓLO con esa captura (corrige: es lo que siempre fue);
+   *   · `undo` no cuenta, y saca del pliegue la captura que deshace **si es de la misma persona**
+   *     (nadie deshace lo de otro). Sin importar en qué orden llegaron: la cola sin red puede
+   *     subir el deshacer antes que la captura y el resultado es el mismo.
+   *
+   * ⚠️ `filas` tiene que venir ordenada ASC por `(applied_at, scan_uuid)`: un `replace` borra lo
+   * anterior de su identidad, así que el orden decide qué es «anterior». Una captura sin
+   * `quantity_native` (las 11 filas de bitácora anteriores a `[ICR.M3]`) **no entra**: no se
+   * sabe cuánto fue, y un NULL no se rellena con cero.
    */
-  private capturasVivas(filas: CapturaDeConteo[], slot: string): Map<string, CapturaDeConteo> {
-    const vivas = new Map<string, CapturaDeConteo>();
+  private capturasVivas(filas: CapturaDeConteo[], slot: string): Map<string, CapturaDeConteo[]> {
+    const deshechas = new Map<string, Set<string | null>>();
+    for (const f of filas) {
+      if (f.capture_kind !== 'undo' || !f.undoes_scan_uuid) continue;
+      const quien = deshechas.get(f.undoes_scan_uuid) ?? new Set<string | null>();
+      quien.add(f.applied_by);
+      deshechas.set(f.undoes_scan_uuid, quien);
+    }
+    const vivas = new Map<string, CapturaDeConteo[]>();
     for (const f of filas) {
       if (f.slot !== slot) continue;
+      if (f.capture_kind === 'undo') continue;
       if (f.quantity_native == null) continue;
-      vivas.set(InventoryCountService.llaveDeCaptura(f), f);
+      if (deshechas.get(f.scan_uuid)?.has(f.applied_by)) continue;
+      const k = InventoryCountService.llaveDeCaptura(f);
+      if (f.capture_kind === 'add') vivas.set(k, [...(vivas.get(k) ?? []), f]);
+      else vivas.set(k, [f]);
     }
     return vivas;
   }
@@ -1209,10 +1584,53 @@ export class InventoryCountService {
    * `expected_qty` —varianza, cobertura, cierre— no se entera. Lo que cambia es que ya no se
    * teclea: se **deriva**.
    */
-  private sumaDeCapturas(vivas: Map<string, CapturaDeConteo>): number {
+  private sumaDeCapturas(vivas: Map<string, CapturaDeConteo[]>): number {
     let s = 0;
-    for (const c of vivas.values()) s += Number(c.quantity_native);
+    for (const lista of vivas.values()) for (const c of lista) s += Number(c.quantity_native);
     return +s.toFixed(3);
+  }
+
+  /** `[ICR.Z1.14]` Las columnas de la bitácora que lee el pliegue. */
+  private static readonly COLUMNAS_DE_CAPTURA = [
+    'scan_uuid', 'item_id', 'slot', 'aisle_id', 'applied_by', 'applied_at', 'quantity_native',
+    'capture_kind', 'undoes_scan_uuid', 'unit', 'unit_factor',
+  ] as const;
+
+  /**
+   * ⛔ `[ICR.Z1.14]` **Una captura sin equivalencia que la definición compartida no ve.**
+   *
+   * `SIN_EQUIVALENCIA` mira la ÚLTIMA fila de cada identidad (`DISTINCT ON`), que era la viva
+   * cuando la última reemplazaba. Con `add`, «10 CJA sin factor + 5 PZA» en el mismo rack suma 15
+   * y la última fila (las piezas) dice «factor conocido»: el renglón quedaría comparando cajas
+   * contra piezas sin que nada lo frene. Si pasa, el renglón lo dice en sus columnas
+   * (`count_N_unit` con `count_N_factor` en NULL), que es la otra mitad de esa misma definición.
+   * `null` = no hay nada escondido.
+   */
+  private static sinEquivalenciaEscondida(
+    filas: CapturaDeConteo[],
+    vivas: Map<string, CapturaDeConteo[]>,
+  ): string | null {
+    const ultimaPorIdentidad = new Map<string, string>();
+    for (const f of filas) {
+      if (f.quantity_native == null) continue;
+      ultimaPorIdentidad.set(`${f.slot}|${InventoryCountService.llaveDeCaptura(f)}`, f.scan_uuid);
+    }
+    for (const lista of vivas.values()) {
+      for (const c of lista) {
+        if (c.unit == null || c.unit_factor != null) continue;
+        if (ultimaPorIdentidad.get(`${c.slot}|${InventoryCountService.llaveDeCaptura(c)}`) !== c.scan_uuid) return c.unit;
+      }
+    }
+    return null;
+  }
+
+  /** `[ICR.Z1.14]` Lo propio en la identidad: «llevas 18 (12 + 6)». Es su número: no rompe la ceguera. */
+  private static loPropio(lista: CapturaDeConteo[] | undefined): { own_total: number | null; own_parts: number[] } {
+    const partes = (lista ?? []).map((c) => Number(c.quantity_native));
+    return {
+      own_total: partes.length ? +partes.reduce((a, b) => a + b, 0).toFixed(3) : null,
+      own_parts: partes,
+    };
   }
 
   /**
@@ -1233,6 +1651,11 @@ export class InventoryCountService {
   // ─────────────────────────────────────────────────────────────────────────
   async submitCount(countId: string, dto: SubmitCountDto) {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    // ⭐ `[ICR.Z1.14]` Deshacer no trae cantidad ni producto: es otra intención, por su propia puerta.
+    // El contrato de lo que devuelve deshacer está en `deshacerCaptura`; `never` deja intacto el de capturar.
+    if (dto.undo_of != null) return (await this.deshacerCaptura(countId, dto)) as never;
+    if (dto.capture_kind != null && dto.capture_kind !== 'add' && dto.capture_kind !== 'replace')
+      throw new BadRequestException("capture_kind debe ser 'add' o 'replace'");
     if (typeof dto.quantity !== 'number' || dto.quantity < 0)
       throw new BadRequestException('quantity debe ser número >= 0');
     /*
@@ -1255,6 +1678,8 @@ export class InventoryCountService {
       );
     if (!dto.product_id && !dto.barcode)
       throw new BadRequestException('Se requiere product_id o barcode');
+    // ⭐ `[ICR.Z1.4]` La forma de la captura mixta se valida antes de abrir la transacción.
+    if (dto.partes != null) InventoryCountService.validarFormaDeLasPartes(dto);
 
     const result = await this.tk.run(async (trx) => {
       const uid = this.userId();
@@ -1278,8 +1703,22 @@ export class InventoryCountService {
         const prior = await trx('commercial.inventory_count_scan_log')
           .where({ count_id: countId, scan_uuid: dto.scan_uuid })
           .first();
-        if (prior)
-          return { ok: true, duplicate: true, item_id: prior.item_id, slot: prior.slot, quantity: dto.quantity } as any;
+        if (prior) {
+          // ⭐ `[ICR.Z1.17]` El repetido dice A QUÉ producto entró: si el supervisor ya le puso nombre a
+          //    un escaneo sin nombre, el teléfono lo saca de su bandeja y lo dice («ya le puso nombre: …»).
+          // Es un dato de cortesía: si no se puede leer, el repetido sigue siendo repetido.
+          let it: { product_id: string | null; product_name: string | null } | undefined;
+          try {
+            it = (await trx('commercial.inventory_count_items as i')
+              .leftJoin('public.products as p', 'p.id', 'i.product_id')
+              .where('i.id', prior.item_id)
+              .first('i.product_id', 'p.nombre as product_name')) as typeof it;
+          } catch { it = undefined; }
+          return {
+            ok: true, duplicate: true, item_id: prior.item_id, slot: prior.slot, quantity: dto.quantity,
+            product_id: it?.product_id ?? null, product_name: it?.product_name ?? null,
+          } as any;
+        }
       }
 
       if (count.status !== 'counting' && count.status !== 'review')
@@ -1428,7 +1867,29 @@ export class InventoryCountService {
           fuentes que al abrir el folio: ERP primero, `commercial.stock` después.
         */
         let teorico = 0;
-        if (!isInv && productId) {
+        /*
+          ⭐⭐ `[ICR.Z0.1]` En un folio TOTAL el teórico de lo encontrado sale del LIBRO SIN PISO
+          (`analytics.v_inventory_count_book`), el mismo que sembró el folio: un −3 que aparece al
+          contar entra con −3, no con 0, para que el ajuste salga contra el libro real (4 contadas
+          sobre −3 son +7, no +4). La hermana `v_erp_stock_on_hand` aplasta los negativos a 0.
+          Sin fila en el libro el teórico ES 0 (el libro sólo publica lo ≠ 0). Cíclicos y adhoc
+          siguen como estaban.
+        */
+        const delLibro = !isInv && !!productId && count.type === 'full'
+          && !!(await trx.raw(`SELECT to_regclass('analytics.v_inventory_count_book') IS NOT NULL AS ok`)).rows?.[0]?.ok;
+        if (delLibro) {
+          const { rows: lb } = await trx.raw(
+            `SELECT COALESCE(sum(b.qty_stock_units), 0)::numeric AS teorico
+               FROM analytics.v_inventory_count_book b
+              WHERE b.product_id = ?::uuid AND b.warehouse_id = ?::uuid
+                AND b.tenant_id = public.current_tenant_id()`,
+            [productId, count.warehouse_id],
+          );
+          const v = Number(lb?.[0]?.teorico);
+          teorico = Number.isFinite(v) ? v : 0;
+          if (teorico !== 0)
+            this.logger.log(`[ICR.Z0.1] folio ${count.folio}: producto encontrado al contar, dado de alta con el libro (${teorico}).`);
+        } else if (!isInv && productId) {
           const { rows: tr } = await trx.raw(
             `SELECT COALESCE(
                       (SELECT e.qty_stock_units FROM analytics.v_erp_stock_on_hand e
@@ -1477,24 +1938,17 @@ export class InventoryCountService {
       // dulces, producto en anaquel **y** en bodega es lo normal.
       //
       // La identidad de una captura es **(renglón, rack, persona, vuelta)**:
-      //   · mismo rack, misma persona → **corrige** (gana la más reciente);
+      //   · mismo rack, misma persona → ⭐ `[ICR.Z1.14]` **suma** si la pantalla manda `add` (su
+      //     default), **corrige** con `replace` («Corregir») o sin `capture_kind` (pantalla vieja);
       //   · otro rack, u otra persona → **suma**.
       //
-      // Las filas vienen ASC por `(applied_at, scan_uuid)` porque `capturasVivas` se apoya en
-      // ese orden para quedarse con la última de cada identidad.
+      // Las filas vienen ASC por `(applied_at, scan_uuid)` porque `capturasVivas` pliega en ese
+      // orden: un `replace` deja fuera lo anterior de su identidad.
       const capturas: CapturaDeConteo[] = await trx('commercial.inventory_count_scan_log')
         .where({ count_id: countId, item_id: item.id })
         .orderBy('applied_at', 'asc')
         .orderBy('scan_uuid', 'asc')
-        .select(
-          'scan_uuid',
-          'item_id',
-          'slot',
-          'aisle_id',
-          'applied_by',
-          'applied_at',
-          'quantity_native',
-        );
+        .select(...InventoryCountService.COLUMNAS_DE_CAPTURA);
 
       // ⛔ El rack de la captura es **donde está parada la persona**, nunca `item.aisle_id`
       // —que es a dónde el CATÁLOGO dice que va el producto—. Si el mapa está mal, manda el
@@ -1526,6 +1980,9 @@ export class InventoryCountService {
       } else if (aisleScoped && myAisleSet.size === 1) {
         aisleDeLaCaptura = Array.from(myAisleSet)[0];
       }
+      // ⭐ `[ICR.Z1.3]` El nivel (si vino). Se valida contra el rack más abajo, ya con la vuelta.
+      const nivelPedido = String(dto.bin_id ?? '').trim() || null;
+      if (nivelPedido && !UUID.test(nivelPedido)) throw new BadRequestException('bin_id inválido');
 
       // Selección de slot. OFF.0: si el escaneo trae capture_pass (cola offline),
       // se coloca según la fase EN QUE SE CAPTURÓ, no la fase actual del folio →
@@ -1563,6 +2020,8 @@ export class InventoryCountService {
       // no encontró nada — o sea, exactamente sobre los escaneos que hoy devuelven 404.
       if (
         !pedida
+        // `[ICR.Z1.4]` La captura mixta YA dice sus unidades, parte por parte.
+        && !dto.partes?.length
         && codigoResuelto?.es_codigo_nativo === false
         && codigoResuelto.unidad_del_codigo
         && nativa?.unit
@@ -1574,7 +2033,7 @@ export class InventoryCountService {
           code: 'UNIDAD_NO_DECLARADA',
           message:
             `El código que escaneaste es el de ${codigoResuelto.unidad_del_codigo}, y el conteo `
-            + `de este producto se lleva en ${nativa.unit}. Decí en qué unidad contaste.`,
+            + `de este producto se lleva en ${nativa.unit}. Di en qué unidad contaste.`,
           barcode: dto.barcode ?? null,
           scanned_unit: codigoResuelto.unidad_del_codigo,
           /** ⚠️ Puede venir `null`: 248 de 254 códigos de caja no tienen factor declarado. */
@@ -1645,6 +2104,50 @@ export class InventoryCountService {
           factorUsado = null;
         }
       }
+      /*
+        ⭐⭐ `[ICR.Z0.3]` **El factor VERIFICADO va antes que cualquier relleno** (contrato de N2).
+        El factor de un código, del catálogo o el `display_box_factor` del ERP pueden ser rellenos
+        (78 códigos de caja traen un 1 del ERP, [A13]); el verificado sale de una persona que abrió la
+        caja o de la escalera de Kepler con testigo de costo. Si no hay verificado, la captura queda
+        SIN EQUIVALENCIA (`[ICR.M55]`), nunca con un número adivinado. Lo que declara quien cuenta con
+        la caja en la mano (`unit_factor`, `[ICR.M44]`) sigue mandando: no es relleno, es testigo.
+        Sin la vista de la escalera (base sin migrar) no se puede verificar y se queda como antes.
+      */
+      let origenDelFactor: string | null = null;
+      const esLaNativa = (u: string | null | undefined) =>
+        !!u && !!nativa?.unit && unidadCanonica(u) === unidadCanonica(nativa.unit);
+      if (pedida && !unidadDeclarada && !dto.partes?.length && !esLaNativa(pedida)) {
+        const r = await this.factorVerificadoSiSePuede(trx, productId, pedida);
+        if (r) {
+          factorUsado = r.verificado ? r.factor : null;
+          origenDelFactor = r.verificado && r.origen !== 'nativa' ? r.origen : null;
+        }
+      }
+      /*
+        ⭐⭐ `[ICR.Z1.4]` **La captura mixta**: cada parte con su factor verificado (la nativa vale 1);
+        completa → una fila en la unidad nativa con su desglose; con alguna parte sin factor → `MIXTA`
+        sin equivalencia (la fija el supervisor, y su factor queda verificado para la próxima).
+      */
+      let mixta: Extract<CapturaMixta, { ok: true }> | null = null;
+      if (dto.partes?.length) {
+        // Sin la columna del desglose, una mixta perdería sus partes: se rechaza y se dice por qué.
+        if (!(await hayColumnaDeDesglose(trx)))
+          throw new ConflictException(cuerpoConCodigo(409, 'Conflict', 'La captura en varias unidades todavía no está disponible (falta la migración 20261202072439). Anota cada unidad por separado.', 'MIGRACION_PENDIENTE'));
+        const factores = new Map<string, FactorVerificado | null>();
+        for (const parte of dto.partes) {
+          const u = unidadCanonica(parte.unidad);
+          if (!u || factores.has(u)) continue;
+          if (esLaNativa(u)) { factores.set(u, { factor: 1, origen: 'nativa', presentacion_id: null }); continue; }
+          const r = await this.factorVerificadoSiSePuede(trx, productId, u);
+          factores.set(u, r && r.verificado ? { factor: r.factor, origen: r.origen, presentacion_id: r.presentacion_id } : null);
+        }
+        const m = expresarCapturaMixta(dto.partes, factores);
+        if (!m.ok) throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', m.message, m.code));
+        mixta = m;
+        unidadUsada = m.completa ? nativa?.unit ?? m.desglose.find((d) => d.origen === 'nativa')?.unidad ?? null : 'MIXTA';
+        factorUsado = m.completa ? 1 : null;
+        origenDelFactor = 'captura_mixta';
+      }
       // ⛔ Un factor declarado absurdo multiplica el error, así que tiene su tope — el mismo
       // razonamiento que `[ICR.M14]` para la cantidad.
       if (unidadDeclarada && factorUsado !== null && factorUsado > 10_000)
@@ -1658,7 +2161,8 @@ export class InventoryCountService {
        * **afirma** que 10 cajas son 10 piezas.
        */
       const conversionPendiente = factorUsado === null;
-      const cantidad = +(dto.quantity * (factorUsado ?? 1)).toFixed(3);
+      // `[ICR.Z1.4]` La mixta completa ya viene en unidades base (la suma de sus partes convertidas).
+      const cantidad = mixta?.completa ? mixta.base_total : +(dto.quantity * (factorUsado ?? 1)).toFixed(3);
       /*
         ⛔⛔ `[ICR.M47]` **El tope miraba la cantidad TECLEADA, no la convertida.**
 
@@ -1729,7 +2233,27 @@ export class InventoryCountService {
         patch.counted_at_3 = trx.fn.now();
       } else if (effectivePass >= 2) {
         // Segundo conteo ciego: lo hace alguien DISTINTO al de la 1ra pasada.
-        if (uid && (item.counted_by_1 === uid || this.contribuyo(capturas, 'count_1', uid)))
+        const segregado = !!uid && (item.counted_by_1 === uid || this.contribuyo(capturas, 'count_1', uid));
+        /*
+          ⭐ `[ICR.Z1.3]` (simulación del 2-dic, decisión del PM) Si la COLA le dio este anaquel en el
+          segundo conteo, no se le bloquea: la captura no entra, el par (producto, anaquel, vuelta)
+          queda como «lo cuenta otro» (lo leen la compuerta y «Atiende ahora») y la pantalla le dice
+          «déjalo». Fuera de la cola, la segregación sigue siendo el 409 de siempre.
+        */
+        if (segregado && (await laColaTeDioElAnaquel(trx, countId, aisleDeLaCaptura, 2, uid))) {
+          if (nivelPedido)
+            await validarNivelDeLaCaptura(trx, { countId, warehouseId: count.warehouse_id, binId: nivelPedido, aisleId: aisleDeLaCaptura, slot: 'count_2', uid });
+          await registrarLoCuentaOtro(trx, {
+            countId, itemId: item.id, productId: productId ?? null, aisleId: aisleDeLaCaptura as string, pass: 2, binId: nivelPedido, uid,
+          });
+          const p = productId ? await trx('public.products').where({ id: productId }).first('sku', 'nombre') : null;
+          return {
+            ok: true, lo_cuenta_otro: true, message: LO_CUENTA_OTRO, item_id: item.id, slot: 'count_2',
+            scan_uuid: dto.scan_uuid ?? null, capture_uuid: null, aisle_id: aisleDeLaCaptura, bin_id: nivelPedido,
+            product_id: productId, sku: p?.sku ?? productSku, product_name: p?.nombre ?? prodName, quantity: dto.quantity,
+          } as never;
+        }
+        if (segregado)
           throw new ConflictException(
             cuerpoConCodigo(
               409,
@@ -1751,6 +2275,20 @@ export class InventoryCountService {
         patch.counted_at_1 = trx.fn.now();
       }
 
+      // ⛔ `[ICR.Z1.3]` La captura con nivel cae en el rack de la persona (o el rack sale del nivel).
+      if (nivelPedido) {
+        aisleDeLaCaptura = await validarNivelDeLaCaptura(trx, {
+          countId, warehouseId: count.warehouse_id, binId: nivelPedido, aisleId: aisleDeLaCaptura, slot, uid,
+        });
+        // ⛔ `[ICR.Z1.16]` En un anaquel partido cada nivel tiene UN dueño: el nivel de otra persona
+        // no se captura (409 `NIVEL_DE_OTRO`; la pantalla dice «Ese nivel lo cuenta Pedro»).
+        const vueltaDeCola = slot === 'count_1' ? 1 : slot === 'count_2' ? 2 : null;
+        if (vueltaDeCola && aisleDeLaCaptura && (await ayudaPorNivelesLista(trx))) {
+          const dueno = await nivelEsDeOtro(trx, { countId, aisleId: aisleDeLaCaptura, binId: nivelPedido, pass: vueltaDeCola, uid });
+          if (dueno) throw rechazoNivelDeOtro({ binId: nivelPedido, aisleId: aisleDeLaCaptura, pass: vueltaDeCola, dueno });
+        }
+      }
+
       // ── La captura, y el aviso que la acompaña ────────────────────────────────────────────
       //
       // Se decide ANTES de escribir, contra las capturas que ya estaban: después de insertar la
@@ -1760,12 +2298,21 @@ export class InventoryCountService {
         aisle_id: aisleDeLaCaptura,
         applied_by: uid,
       });
-      const miPrevia = vivasAntes.get(miLlave) ?? null;
+      /** `[ICR.Z1.14]` `null` = pantalla vieja: reemplaza, como hasta hoy (y se guarda NULL, no se inventa). */
+      const tipo: 'add' | 'replace' | null = dto.capture_kind ?? null;
+      const misPrevias = vivasAntes.get(miLlave) ?? [];
+      const miPrevia = misPrevias.length ? InventoryCountService.loPropio(misPrevias).own_total : null;
+      // Una por identidad ajena (su captura más reciente): con `add` una identidad tiene varias
+      // filas y el aviso diría el mismo rack dos veces.
       const ajenas = [...vivasAntes.entries()]
         .filter(([k]) => k !== miLlave)
-        .map(([, c]) => c);
-      const capturaModo: 'first' | 'correction' | 'added' = miPrevia
-        ? 'correction'
+        .map(([, lista]) => lista[lista.length - 1]);
+      /**
+       * `[ICR.Z1.14]` `summed` = se SUMÓ a lo tuyo en este mismo rack (no es un aviso: la pantalla
+       * muestra «llevas 18 (12 + 6)») · `correction` = reemplazó lo tuyo (lo pediste, o pantalla vieja).
+       */
+      const capturaModo: 'first' | 'correction' | 'summed' | 'added' = misPrevias.length
+        ? tipo === 'add' ? 'summed' : 'correction'
         : ajenas.length
           ? 'added'
           : 'first';
@@ -1817,8 +2364,21 @@ export class InventoryCountService {
           // `[ICR.M44]` De dónde salió ESE factor. Sin esto, una caja declarada por la persona
           // y una del catálogo se ven igual en la bitácora, y la diferencia es justo la que
           // alguien va a querer auditar si el número no cuadra.
-          unit_source: unidadDeclarada ? 'declarado_por_contador' : null,
+          // `[ICR.Z0.3]` Un factor verificado dice cuál (`erp_resuelto`, `verificado_en_conteo`…); la mixta, `captura_mixta`.
+          unit_source: unidadDeclarada ? 'declarado_por_contador' : origenDelFactor,
+          // ⭐ `[ICR.Z1.4]` El desglose de la mixta («3 CJA + 2 PAQ + 7 PZA» con el factor de cada una).
+          ...(mixta ? { presentation_breakdown: JSON.stringify(mixta.desglose) } : {}),
           aisle_id: aisleDeLaCaptura,
+          // ⭐ `[ICR.Z1.14]` Qué ES la captura: sin esto el pliegue no distingue «12 y 6 más» de
+          //    «12, corregido a 6». NULL = pantalla vieja = reemplaza (lo que siempre fue).
+          capture_kind: tipo,
+          // ⭐ `[ICR.Z1.3]` El nivel: atributo, no identidad. Sólo se escribe si vino (pantalla vieja: nada).
+          ...(nivelPedido ? { bin_id: nivelPedido } : {}),
+          // `[ICR.Z1.3]` La hora real del conteo (del teléfono), para medir «detenido» sin la demora de la red.
+          ...(horaDelTelefono(dto.captured_at) ? { client_captured_at: horaDelTelefono(dto.captured_at) } : {}),
+          // `[ICR.Z1.17]` El código escaneado SIEMPRE que llegue uno (también con `product_id`: la
+          // captura cruzada manda los dos). Sólo si la columna existe: sin la migración, se omite.
+          ...((await codigoEscaneadoParaLaBitacora(trx, dto)) ?? {}),
         })
         .onConflict(['tenant_id', 'count_id', 'scan_uuid'])
         .ignore();
@@ -1829,17 +2389,17 @@ export class InventoryCountService {
         .where({ count_id: countId, item_id: item.id })
         .orderBy('applied_at', 'asc')
         .orderBy('scan_uuid', 'asc')
-        .select(
-          'scan_uuid',
-          'item_id',
-          'slot',
-          'aisle_id',
-          'applied_by',
-          'applied_at',
-          'quantity_native',
-        );
+        .select(...InventoryCountService.COLUMNAS_DE_CAPTURA);
       const vivasDespues = this.capturasVivas(capturasAhora, slot);
       patch[slot] = this.sumaDeCapturas(vivasDespues);
+      // ⛔ `[ICR.Z1.14]` Una captura sin equivalencia que quedó SUMADA debajo de otra la nombra el
+      //    renglón: si no, `SIN_EQUIVALENCIA` (que mira la última fila) compararía cajas y piezas.
+      const escondida = InventoryCountService.sinEquivalenciaEscondida(capturasAhora, vivasDespues);
+      if (escondida) {
+        patch[`${slot}_unit`] = escondida;
+        patch[`${slot}_factor`] = null;
+      }
+      const propio = InventoryCountService.loPropio(vivasDespues.get(miLlave));
 
       patch.status = 'counted';
       await trx('commercial.inventory_count_items')
@@ -1904,14 +2464,30 @@ export class InventoryCountService {
         /** `[ICR.M3]` El rack donde quedó ESTA captura. `null` = el montón «sin rack». */
         aisle_id: aisleDeLaCaptura,
         aisle_code: rotuloRack(aisleDeLaCaptura),
+        /** ⭐ `[ICR.Z1.3]` El nivel donde quedó ESTA captura. `null` = sin nivel (como hasta hoy). */
+        bin_id: nivelPedido,
+        /**
+         * ⭐ `[ICR.Z1.4]` La captura mixta: cada parte con su factor (`null` = sin equivalencia) y si
+         * quedó completa. `null` = captura de una sola unidad. La tarjeta «Anotado» la dice igual.
+         */
+        partes: mixta ? { completa: mixta.completa, base_total: mixta.base_total, desglose: mixta.desglose, pendientes: mixta.pendientes } : null,
+        /** `[ICR.Z0.3]` De dónde salió el factor de esta captura (`erp_resuelto`, `verificado_en_conteo`…). */
+        factor_origen: unidadDeclarada ? 'declarado_por_contador' : origenDelFactor,
         /**
          * `[ICR.M3]` Qué fue esto: `first` nadie había contado este producto en esta vuelta ·
          * `correction` reemplaza TU captura anterior en ESTE mismo rack · `added` se SUMA a lo
-         * que ya había en otro rack o de otra persona.
+         * que ya había en otro rack o de otra persona · `[ICR.Z1.14]` `summed` se SUMÓ a lo
+         * tuyo en este mismo rack.
          */
         capture_mode: capturaModo,
-        /** `[ICR.M3]` Tu propio número anterior en este mismo rack, para confirmar antes de pisarlo. */
-        previous_own_qty: miPrevia ? Number(miPrevia.quantity_native) : null,
+        /** `[ICR.Z1.14]` Lo que quedó guardado: `add` · `replace` (`null` del cliente = `replace`). */
+        capture_kind: tipo ?? 'replace',
+        /** `[ICR.M3]` Tu propio número anterior en este mismo rack (la suma de lo tuyo vivo). */
+        previous_own_qty: miPrevia,
+        /** ⭐ `[ICR.Z1.14]` Lo tuyo en este rack y vuelta, ya con esta captura: «llevas 18». */
+        own_total: propio.own_total,
+        /** ⭐ `[ICR.Z1.14]` Sus partes, en orden: «(12 + 6)». */
+        own_parts: propio.own_parts,
         /** ⛔ `[ICR.M3]` Dónde y quién contó antes. **Sin la cantidad**: el conteo es ciego. */
         other_captures: ajenas.map((c) => ({
           aisle_id: c.aisle_id,
@@ -1949,7 +2525,9 @@ export class InventoryCountService {
       };
     });
     // OFF.0 — no re-emitimos en replays idempotentes (ya se emitió la 1ra vez).
-    if (!(result as any).duplicate) {
+    // `[ICR.Z1.3]` «Lo cuenta otro» no es una captura: no se anuncia como conteo.
+    const marcas = result as { duplicate?: boolean; lo_cuenta_otro?: boolean };
+    if (!marcas.duplicate && !marcas.lo_cuenta_otro) {
       this.emitMonitor(countId, {
         type: 'count',
         slot: result.slot,
@@ -1962,6 +2540,130 @@ export class InventoryCountService {
     // ⭐ `[ICR.M53]` Y se califica el renglón, si la captura lo dejó completo. Va DESPUÉS de
     //    la transacción y en best-effort: calificar nunca puede tirar una captura.
     await this.calificarRenglonSiQuedoCompleto(countId, (result as { product_id?: string | null }).product_id ?? null);
+    return result;
+  }
+
+  /**
+   * ⭐⭐ `[ICR.Z1.14]` **Deshacer una captura propia.** Sólo la llama `submitCount` (`undo_of`).
+   *
+   * Con la suma por defecto, «le di dos veces» o «tecleé 60 y eran 6» ya no se arregla
+   * recapturando (eso ahora suma): se DESHACE la captura equivocada. La bitácora es append-only,
+   * así que deshacer es una fila más (`capture_kind = 'undo'`, sin cantidad) y el renglón se
+   * recompone releyéndola, igual que al capturar. ⛔ Borrar no es contar cero: si no queda nada
+   * vivo en la vuelta, `count_N` vuelve a NULL (no contado), no a 0.
+   *
+   * ⛔ Sólo lo propio: deshacer lo de otra persona sería corregir su conteo sin que lo sepa.
+   */
+  private async deshacerCaptura(countId: string, dto: SubmitCountDto) {
+    const objetivo = String(dto.undo_of ?? '').trim();
+    if (!UUID.test(objetivo)) throw new BadRequestException('undo_of inválido');
+    if (dto.scan_uuid != null && !UUID.test(dto.scan_uuid)) throw new BadRequestException('scan_uuid inválido');
+
+    const result = await this.tk.run(async (trx) => {
+      const uid = this.userId();
+      if (!uid) throw new ForbiddenException('Sesión sin usuario; no se puede deshacer la captura.');
+      const count = await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first();
+      if (!count) throw new NotFoundException('Folio no encontrado');
+
+      // Idempotencia de la cola sin red: el mismo deshacer reenviado es un no-op.
+      if (dto.scan_uuid) {
+        const prior = await trx('commercial.inventory_count_scan_log')
+          .where({ count_id: countId, scan_uuid: dto.scan_uuid })
+          .first();
+        if (prior) return { ok: true as const, duplicate: true, undone: true, item_id: prior.item_id as string, slot: prior.slot as string, product_id: null as string | null };
+      }
+      if (count.status !== 'counting' && count.status !== 'review')
+        throw new ConflictException(
+          cuerpoConCodigo(409, 'Conflict', `El folio está en estado '${count.status}'; no admite conteos.`, 'FOLIO_NO_ADMITE_CONTEOS'),
+        );
+
+      const blanco = await trx('commercial.inventory_count_scan_log')
+        .where({ count_id: countId, scan_uuid: objetivo })
+        .first();
+      if (!blanco)
+        throw new NotFoundException(
+          cuerpoConCodigo(404, 'Not Found', 'Esa captura no está en el folio.', 'CAPTURA_NO_ENCONTRADA'),
+        );
+      if (blanco.applied_by !== uid)
+        throw new ForbiddenException(
+          cuerpoConCodigo(403, 'Forbidden', 'Sólo puedes deshacer tus propias capturas.', 'DESHACER_AJENA'),
+        );
+      if (blanco.capture_kind === 'undo' || blanco.quantity_native == null)
+        throw new BadRequestException('Eso no es una captura con cantidad: no hay nada que deshacer.');
+
+      const item = await trx('commercial.inventory_count_items').where({ id: blanco.item_id }).forUpdate().first();
+      if (!item) throw new NotFoundException('Renglón no encontrado');
+      const slot = String(blanco.slot);
+
+      const yaDeshecha = await trx('commercial.inventory_count_scan_log')
+        .where({ count_id: countId, capture_kind: 'undo', undoes_scan_uuid: objetivo, applied_by: uid })
+        .first();
+      const capturaUuid = dto.scan_uuid ?? randomUUID();
+      if (!yaDeshecha) {
+        await trx('commercial.inventory_count_scan_log')
+          .insert({
+            tenant_id: trx.raw('public.current_tenant_id()'),
+            count_id: countId,
+            scan_uuid: capturaUuid,
+            item_id: item.id,
+            slot,
+            applied_by: uid,
+            applied_at: trx.raw('clock_timestamp()'),
+            quantity: null,
+            quantity_native: null,
+            aisle_id: blanco.aisle_id ?? null,
+            capture_kind: 'undo',
+            undoes_scan_uuid: objetivo,
+            // `[ICR.Z1.3]` El deshacer queda en el nivel de lo que deshace (sólo para leer la bitácora).
+            ...(blanco.bin_id ? { bin_id: blanco.bin_id } : {}),
+          })
+          .onConflict(['tenant_id', 'count_id', 'scan_uuid'])
+          .ignore();
+      }
+
+      const capturasAhora: CapturaDeConteo[] = await trx('commercial.inventory_count_scan_log')
+        .where({ count_id: countId, item_id: item.id })
+        .orderBy('applied_at', 'asc')
+        .orderBy('scan_uuid', 'asc')
+        .select(...InventoryCountService.COLUMNAS_DE_CAPTURA);
+      const vivas = this.capturasVivas(capturasAhora, slot);
+      const patch: Record<string, unknown> = { updated_at: trx.fn.now(), updated_by: uid };
+      patch[slot] = vivas.size ? this.sumaDeCapturas(vivas) : null;
+      // La unidad de la vuelta: la de una captura viva sin equivalencia si la hay; si no, la de
+      // la viva más reciente; sin vivas, nada (no se deja una unidad de algo que ya no cuenta).
+      const todas = [...vivas.values()].flat();
+      const sinEq = todas.find((c) => c.unit != null && c.unit_factor == null);
+      const ultima = todas.reduce<CapturaDeConteo | null>(
+        (a, c) => (!a || new Date(c.applied_at).getTime() >= new Date(a.applied_at).getTime() ? c : a),
+        null,
+      );
+      patch[`${slot}_unit`] = sinEq ? sinEq.unit : ultima?.unit ?? null;
+      patch[`${slot}_factor`] = sinEq ? null : ultima ? (ultima.unit_factor == null ? null : Number(ultima.unit_factor)) : null;
+      const valor = (s: string) => (s === slot ? patch[slot] : item[s]);
+      const algoContado = ['count_1', 'count_2', 'count_3'].some((s) => valor(s) != null);
+      // Igual que al capturar: el renglón vuelve a «contado» y lo califica `[ICR.M53]` después.
+      // Si ya no queda nada contado, vuelve a «pendiente»: no contado no es cero.
+      patch.status = algoContado ? 'counted' : 'pending';
+      await trx('commercial.inventory_count_items').where({ id: item.id }).update(patch);
+
+      const llave = InventoryCountService.llaveDeCaptura({ aisle_id: blanco.aisle_id ?? null, applied_by: uid });
+      const propio = InventoryCountService.loPropio(vivas.get(llave));
+      return {
+        ok: true as const,
+        undone: true,
+        already_undone: !!yaDeshecha,
+        item_id: item.id as string,
+        slot,
+        capture_uuid: yaDeshecha ? String(yaDeshecha.scan_uuid) : capturaUuid,
+        undoes_scan_uuid: objetivo,
+        aisle_id: (blanco.aisle_id ?? null) as string | null,
+        product_id: (item.product_id ?? null) as string | null,
+        /** Lo tuyo que queda vivo en ese rack y vuelta (`null` = ya no queda nada). */
+        own_total: propio.own_total,
+        own_parts: propio.own_parts,
+      };
+    });
+    if (!('duplicate' in result)) await this.calificarRenglonSiQuedoCompleto(countId, result.product_id);
     return result;
   }
 
@@ -2025,27 +2727,23 @@ export class InventoryCountService {
           return;
         }
 
-        const baseline = this.varianceBaseline(count, it);
-        const variance = +(finalQty - baseline).toFixed(3);
-        const threshold = Number(count.recount_threshold_pct) || 0;
-        // Count-back: las dos vueltas coinciden pero la varianza se sale de tolerancia →
-        // NO se auto-resuelve. Misma regla que `computeDiscrepancies`.
-        if (threshold > 0 && Math.abs(variance) > (Math.abs(baseline) * threshold) / 100) {
-          await trx('commercial.inventory_count_items')
-            .where({ id: it.id })
-            .update({
-              status: 'discrepancy',
-              variance,
-              notes:
-                it.notes ||
-                `Fuera de tolerancia (±${threshold}%): requiere recuento o resolución manual.`,
-              updated_at: trx.fn.now(),
-            });
-          return;
-        }
+        // ⭐ `[ICR.Z1.8]` UNA regla con «calcular diferencias» (`calificarRenglon`): count-back por
+        // umbral y, en folios `full` con libro ≤ 0, sobrante por verificar o negativo a lo contado.
+        const cal = calificarRenglon({
+          type: count.type, libro: this.varianceBaseline(count, it), contado: finalQty,
+          umbralPct: Number(count.recount_threshold_pct) || 0,
+        });
         await trx('commercial.inventory_count_items')
           .where({ id: it.id })
-          .update({ final_qty: finalQty, variance, status: 'resolved', updated_at: trx.fn.now() });
+          .update(cal.status === 'discrepancy'
+            ? { status: 'discrepancy', variance: cal.variance, notes: it.notes || cal.nota, updated_at: trx.fn.now() }
+            : {
+              final_qty: cal.final_qty, variance: cal.variance, status: 'resolved',
+              ...(cal.reason_code ? { reason_code: cal.reason_code } : {}),
+              ...(cal.nota ? { notes: it.notes ? `${it.notes}
+${cal.nota}` : cal.nota } : {}),
+              updated_at: trx.fn.now(),
+            });
       });
     } catch (e) {
       // ⛔ Calificar es una conveniencia: la captura YA se guardó y el botón de recalcular
@@ -2080,6 +2778,22 @@ export class InventoryCountService {
           `El folio está en estado '${count.status}'; ya no se calculan diferencias.`,
         );
       const threshold = Number(count.recount_threshold_pct) || 0;
+      // ⭐⭐ `[ICR.Z1.1]` Inventario total con el acta de cobertura FIRMADA: lo no contado pasa a 0
+      // con su causa. Antes del acta no se toca (K4): sigue siendo «sin contar».
+      // ⛔⛔ `[ICR.Z1.6]` (integración) Y SIN acta de la vuelta actual, un total NO sale de `counting`:
+      // «calcular» era la puerta lateral de `advancePass` —pasaba el folio a revisión sin la prueba
+      // de que no se saltó nada—. Mismo 409 y mismo código que `advancePass`; la lectura es la del
+      // servicio (vuelta ACTUAL, fail-closed sin la tabla). Un folio YA en revisión se recalcula igual.
+      const acta = esCuadreACero(count) ? await this.actaDeCoberturaFirmada(trx, countId) : null;
+      if (acta && !acta.firmada && count.status === 'counting')
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          code: 'ACTA_DE_COBERTURA_SIN_FIRMAR',
+          fase: Number(count.current_pass) || 1,
+          message: `No se calculan diferencias de un inventario total sin el acta de cobertura: ${acta.motivo}`,
+        });
+      const pasanACero = acta?.firmada ? await this.cerrarNoContadosTrasActa(trx, count) : 0;
       const items = await this.renglonesConEquivalencia(trx, countId);
 
       let discrepancies = 0;
@@ -2123,26 +2837,28 @@ export class InventoryCountService {
         }
 
         if (finalQty != null) {
-          const baseline = this.varianceBaseline(count, it);
-          const variance = +(finalQty - baseline).toFixed(3);
-          // Count-back: conteos coincidentes pero |varianza| fuera de tolerancia
-          // → NO auto-resolver; queda en discrepancy para recuento/revisión.
-          if (threshold > 0 && Math.abs(variance) > Math.abs(baseline) * threshold / 100) {
+          // Count-back y, en `full` con libro ≤ 0, la regla del PM (`calificarRenglon`, la MISMA
+          // que la calificación al capturar).
+          const cal = calificarRenglon({
+            type: count.type, libro: this.varianceBaseline(count, it), contado: finalQty, umbralPct: threshold,
+          });
+          if (cal.status === 'discrepancy') {
             discrepancies++;
             await trx('commercial.inventory_count_items')
               .where({ id: it.id })
-              .update({
-                status: 'discrepancy',
-                variance,
-                notes: it.notes || `Fuera de tolerancia (±${threshold}%): requiere recuento o resolución manual.`,
-                updated_at: trx.fn.now(),
-              });
+              .update({ status: 'discrepancy', variance: cal.variance, notes: it.notes || cal.nota, updated_at: trx.fn.now() });
           } else {
             status = 'resolved';
             resolved++;
             await trx('commercial.inventory_count_items')
               .where({ id: it.id })
-              .update({ final_qty: finalQty, variance, status, updated_at: trx.fn.now() });
+              .update({
+                final_qty: cal.final_qty, variance: cal.variance, status,
+                ...(cal.reason_code ? { reason_code: cal.reason_code } : {}),
+                ...(cal.nota ? { notes: it.notes ? `${it.notes}
+${cal.nota}` : cal.nota } : {}),
+                updated_at: trx.fn.now(),
+              });
           }
         } else if (status === 'discrepancy') {
           await trx('commercial.inventory_count_items')
@@ -2157,7 +2873,11 @@ export class InventoryCountService {
 
       /** `sin_equivalencia`: renglones que NO se calificaron por estar contados en una unidad sin
        *  equivalencia conocida. Se declara: no son resueltos ni discrepancias (regla 11). */
-      return { status: 'review', resolved, discrepancies, sin_equivalencia: sinEquivalencia };
+      return {
+        status: 'review', resolved, discrepancies, sin_equivalencia: sinEquivalencia,
+        /** `[ICR.Z1.1]` Sólo en el inventario total: cuántos no contados pasaron a 0 tras el acta. */
+        ...(esCuadreACero(count) ? { pasan_a_cero: pasanACero } : {}),
+      };
     });
   }
 
@@ -2169,14 +2889,23 @@ export class InventoryCountService {
   private async renglonesConEquivalencia(
     trx: Knex.Transaction,
     countId: string,
-    uno: { productId?: string; itemId?: string } = {},
+    uno: { productId?: string | null; itemId?: string | null } = {},
   ) {
+    // ⛔ `[ICR.T0]` Pedir UN renglón con la llave vacía (`''`, `null`, `undefined`) devolvía el
+    // FOLIO ENTERO: el filtro se caía y quien esperaba una fila tomaba la primera de 3,600. Si se
+    // nombró la llave, tiene que traer valor; el folio entero se pide sin llave (`{}`).
+    const pideUno = 'itemId' in uno || 'productId' in uno;
+    if (pideUno && !uno.itemId && !uno.productId)
+      throw new Error('[ICR.T0] renglonesConEquivalencia: se pidió UN renglón con la llave vacía.');
     const filtro = uno.itemId ? ' AND i.id = ?' : uno.productId ? ' AND i.product_id = ?' : '';
     const binds = uno.itemId ? [countId, uno.itemId] : uno.productId ? [countId, uno.productId] : [countId];
-    // Las filas son las de la tabla (`i.*`), como las de `select('*')` que reemplaza.
+    // Las filas son las de la tabla (`i.*`), como las de `select('*')` que reemplaza. El LATERAL
+    // corre la subconsulta de `SIN_EQUIVALENCIA` UNA vez por renglón y la reusan las dos banderas.
     const { rows } = await trx.raw(
-      `SELECT i.*, ${SIN_EQUIVALENCIA} AS sin_equivalencia
+      `SELECT i.*, eq.sin_equivalencia,
+              ${sinEquivalenciaPendiente('eq.sin_equivalencia')} AS sin_equivalencia_pendiente
          FROM commercial.inventory_count_items i
+        CROSS JOIN LATERAL (SELECT ${SIN_EQUIVALENCIA} AS sin_equivalencia) eq
         WHERE i.count_id = ?${filtro}`,
       binds,
     );
@@ -2184,7 +2913,7 @@ export class InventoryCountService {
   }
 
   // Resolución manual de un item (supervisor decide el valor final). (SUPERVISAR)
-  async resolveItem(countId: string, itemId: string, dto: ResolveItemDto) {
+  async resolveItem(countId: string, itemId: string, dto: ResolveItemDto): Promise<ResolucionDeRenglon> {
     if (!UUID.test(countId) || !UUID.test(itemId))
       throw new BadRequestException('id inválido');
     if (typeof dto.final_qty !== 'number' || dto.final_qty < 0)
@@ -2193,6 +2922,11 @@ export class InventoryCountService {
       throw new BadRequestException(
         `reason_code inválido. Usar uno de: ${VARIANCE_REASON_CODES.join(', ')}`,
       );
+    // ⭐ `[ICR.Z0.3]` «La caja trae N», dicho por el supervisor: se valida la forma antes de tocar nada.
+    if (dto.presentacion != null && (!unidadCanonica(dto.presentacion.unidad) || !factorGuardable(dto.presentacion.factor)))
+      throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request',
+        'La presentación necesita su unidad y cuántas piezas trae (mayor que 0, distinto de 1 y hasta 10,000).',
+        'PRESENTACION_INVALIDA'));
 
     return this.tk.run(async (trx) => {
       const [item] = await this.renglonesConEquivalencia(trx, countId, { itemId });
@@ -2216,12 +2950,24 @@ export class InventoryCountService {
         );
       // El mismo compromiso que defiende `reconcile()`: un no-contado NO se trata como cero,
       // y tampoco se le pone un número a mano para esquivarlo.
-      if (item.count_1 == null)
+      // ⭐ (integración, 2-dic; lo encontró la simulación) En un TOTAL, lo que nadie contó y ya pasó
+      // a cero tras el acta (el sistema le puso `final_qty` = 0 y su causa) sí admite que una persona
+      // CORRIJA SU CAUSA (p. ej. merma en vez de `no_encontrado_recuento`): el recuento vive en
+      // `inventory_count_recounts`, no en `count_1`. Sólo la causa: la cantidad no se toca.
+      const soloCausa = esCuadreACero(count) && item.count_1 == null && item.final_qty != null;
+      if (item.count_1 == null && !soloCausa)
         throw new ConflictException(
           'Nadie contó este artículo. No se le puede fijar una cantidad final: cuéntalo '
             + '(un no-contado NO se trata como cero).',
         );
-      if (count.blind_double_count && item.count_2 == null)
+      if (soloCausa && Number(dto.final_qty) !== Number(item.final_qty))
+        throw new ConflictException(cuerpoConCodigo(409, 'Conflict',
+          `Nadie contó este artículo: pasó a ${Number(item.final_qty)} con el acta. Aquí sólo se cambia su causa, `
+            + 'no su cantidad (para otra cantidad, hay que contarlo).', 'SOLO_CAUSA_EN_NO_CONTADO'));
+      if (soloCausa && !dto.reason_code)
+        throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request',
+          'Para corregir lo que pasó a cero, indica la causa (reason_code).', 'CAUSA_OBLIGATORIA'));
+      if (!soloCausa && count.blind_double_count && item.count_2 == null)
         throw new ConflictException(
           'Falta el segundo conteo de este artículo. En un conteo ciego la cantidad final no '
             + 'se fija antes de C1 y C2.',
@@ -2234,19 +2980,47 @@ export class InventoryCountService {
       // se califican nunca solos —el número está crudo—, así que se quedan en `counted` y sin
       // esta puerta la salida «fíjala a mano» que les ofrece el bloqueo sería falsa. El valor
       // final ES la decisión, y por eso pide motivo: queda escrito por qué ese número.
-      const sinEquivalencia = item.sin_equivalencia === true && item.status === 'counted';
+      // ⛔ `[ICR.T0]` Y el motivo se pide en CUALQUIER estado (`discrepancy`, `resolved` por el
+      // sistema o por una persona), no sólo en `counted`.
+      const sinEquivalencia = item.sin_equivalencia === true;
       if (sinEquivalencia && !dto.reason_code)
         throw new BadRequestException(
           'Este artículo se contó en una unidad sin equivalencia: para fijar su cantidad final a '
             + 'mano indica el motivo (reason_code).',
         );
-      if (!sinEquivalencia && item.status !== 'discrepancy' && item.status !== 'resolved')
+      if (!(sinEquivalencia && item.status === 'counted') && item.status !== 'discrepancy' && item.status !== 'resolved')
         throw new ConflictException(
           `Este artículo está en '${item.status}', no en discrepancia. Corre «calcular `
             + 'discrepancias»: lo que coincide se resuelve solo, y acá sólo se tocan los que no.',
         );
 
       const variance = +(dto.final_qty - this.varianceBaseline(count, item)).toFixed(3);
+      // ⛔⛔ `[ICR.Z1.8]` Inventario total: TODA diferencia lleva su causa, de un catálogo cerrado
+      // (`otro` no vale). Se valida contra la tabla (o su espejo si aún no existe).
+      // ⛔ `[ICR.Z1.8]` Sobrante sobre libro ≤ 0 en un folio `full`: lo confirma alguien que NO lo
+      // contó (decisión del PM, 2-dic). La bitácora cuenta: también quien fue «desplazado».
+      if (esSobranteSobreLibroNoPositivo(count.type, this.varianceBaseline(count, item), dto.final_qty)) {
+        const uidR = this.userId();
+        const contaron = new Set<string>(
+          [item.counted_by_1, item.counted_by_2, item.counted_by_3].filter((x): x is string => typeof x === 'string'));
+        const bit = await trx('commercial.inventory_count_scan_log')
+          .where({ count_id: countId, item_id: itemId }).whereNotNull('applied_by')
+          .distinct<{ applied_by: string }[]>('applied_by');
+        for (const b of bit) contaron.add(b.applied_by);
+        if (!uidR || contaron.has(uidR))
+          throw new ForbiddenException(cuerpoConCodigo(403, 'Forbidden',
+            'Sobrante por verificar: el libro estaba en 0 o negativo y se contó mercancía. Lo confirma '
+              + 'otra persona que no lo contó.', 'SOBRANTE_LO_CONFIRMA_OTRA_PERSONA'));
+      }
+      if (esCuadreACero(count)) {
+        const causa = dto.reason_code || item.reason_code || null;
+        if (causa && !causaValida(causa, true, await this.catalogoDeCausas(trx)))
+          throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request',
+            `La causa '${causa}' no vale en un inventario total: elige una del catálogo cerrado.`, 'CAUSA_NO_VALE_EN_TOTAL'));
+        if (variance !== 0 && !causa)
+          throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request',
+            'En un inventario total toda diferencia lleva su causa (reason_code): elige una del catálogo.', 'CAUSA_OBLIGATORIA'));
+      }
       await trx('commercial.inventory_count_items')
         .where({ id: itemId })
         .update({
@@ -2259,7 +3033,71 @@ export class InventoryCountService {
           updated_at: trx.fn.now(),
           updated_by: this.userId(),
         });
-      return { ok: true, item_id: itemId, final_qty: dto.final_qty, variance, reason_code: dto.reason_code || item.reason_code || null };
+      // ⭐⭐ `[ICR.Z0.3]` Fijar a mano un renglón SIN equivalencia es verificar la caja: su factor queda
+      // guardado como presentación `verificado_en_conteo` (o en conflicto, sin pisar nada).
+      const presentacion = sinEquivalencia && !soloCausa
+        ? await this.presentacionDelFijadoAMano(trx, count, item, dto)
+        : dto.presentacion ? noAplica('renglon_con_equivalencia') : null;
+      return {
+        ok: true, item_id: itemId, final_qty: dto.final_qty, variance, reason_code: dto.reason_code || item.reason_code || null,
+        ...(presentacion ? { presentacion } : {}),
+      };
+    });
+  }
+
+  /**
+   * ⭐⭐ `[ICR.Z0.3]` **Automatizar la verificación de la caja**: cuando el supervisor fija a mano un
+   * renglón contado en una unidad sin equivalencia, el factor de esa unidad se guarda como
+   * presentación verificada del producto, para que el próximo conteo (de cualquier folio) ya lo sepa.
+   *
+   *  · Con `dto.presentacion` («la caja trae 24»): se guarda ESE factor (`declarado`), si su unidad es
+   *    una de las que quedaron sin equivalencia (si no, 400 `PRESENTACION_NO_PENDIENTE`: un factor para
+   *    una unidad que nadie contó no se verificó en este conteo).
+   *  · Sin él y con el motivo de unidad (`unidad_costo`, el que la pantalla pone por defecto): se
+   *    DERIVA del total (`derivado_del_total`), sólo si es inequívoco. Si no, `no_aplica` con su motivo.
+   *  · Con otro motivo: el total no es una conversión (recuento, merma…) → `no_aplica`.
+   *
+   * ⛔ Si ya había una vigente distinta (o Kepler resolvía otra con testigo), se marca CONFLICTO y no
+   * se pisa. Sin la migración, el renglón igual se resuelve y se declara `migracion_pendiente`.
+   */
+  private async presentacionDelFijadoAMano(
+    trx: Knex.Transaction,
+    count: { id: string; folio?: string | null },
+    item: { id: string; product_id: string | null },
+    dto: ResolveItemDto,
+  ): Promise<ResultadoDePresentacion> {
+    const uid = this.userId();
+    if (!item.product_id) return noAplica('renglon_sin_producto');
+    if (!uid) return noAplica('sin_usuario');
+    const vivas = capturasVivasConNivel(await capturasDelRenglon(trx, count.id, item.id));
+    const vueltas = resumirVueltas(vivas);
+    const evidencia = { folio: count.folio ?? null, countId: count.id, itemId: item.id };
+
+    if (dto.presentacion) {
+      const unidad = unidadCanonica(dto.presentacion.unidad) as string;
+      const pendientes = unidadesPendientes(vueltas);
+      if (!pendientes.includes(unidad))
+        throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request',
+          `En este renglón no quedó nada contado en ${unidad} sin equivalencia`
+            + (pendientes.length ? ` (quedó en ${pendientes.join(', ')}).` : '.'),
+          'PRESENTACION_NO_PENDIENTE'));
+      return registrarPresentacionVerificada(trx, {
+        productId: item.product_id, unidad, factor: dto.presentacion.factor,
+        origen: 'verificado_en_conteo', metodo: 'declarado', verificadoPor: uid,
+        evidencia: { ...evidencia, nota: dto.notes ?? null },
+      });
+    }
+    if (dto.reason_code !== MOTIVO_DE_UNIDAD) return noAplica('motivo_no_es_de_unidad');
+    const d = derivarFactorDelTotal(Number(dto.final_qty), vueltas);
+    if (!d.ok) return noAplica(d.motivo);
+    const detalle = vueltas
+      .filter((v) => d.vueltas.includes(v.slot))
+      .map((v) => `${v.slot}: (${Number(dto.final_qty)} − ${v.conocidas}) ÷ ${v.pendientes.find((p) => p.unidad === d.unidad)?.cantidad} ${d.unidad}`)
+      .join(' · ');
+    return registrarPresentacionVerificada(trx, {
+      productId: item.product_id, unidad: d.unidad, factor: d.factor,
+      origen: 'verificado_en_conteo', metodo: 'derivado_del_total', verificadoPor: uid,
+      evidencia: { ...evidencia, nota: `Derivado del total fijado a mano = ${d.factor} por ${d.unidad} [${detalle}]` },
     });
   }
 
@@ -2500,12 +3338,19 @@ export class InventoryCountService {
       // cargador que usa `reconcile()`. Antes este select traía seis columnas a mano y le
       // faltaban las de la unidad: `sin_equivalencia` no aparecía nunca, el avance decía «se
       // puede cerrar» y el botón devolvía 409.
+      // `[ICR.Z1.1]` El acta de cobertura, con la MISMA lectura que `reconcile()` (agente D): sin
+      // pasarla, un folio total mostraría siempre «sin acta» aunque esté firmada.
       const bloqueos = ['reconciled', 'cancelled'].includes(count.status)
-        ? [] : this.bloqueosParaReconciliar(count, await this.renglonesConEquivalencia(trx, countId));
+        ? []
+        : this.bloqueosParaReconciliar(count, await this.renglonesConEquivalencia(trx, countId), {
+            acta: (await this.actaDeCoberturaFirmada(trx, countId)).firmada,
+          });
 
       return {
         folio: count.folio,
         status: count.status,
+        /** `[ICR.Z1.6]` (integración) `full` = cierra con cuadre a cero (acta, ajuste a Kepler). */
+        type: count.type as string,
         current_pass: pass,
         blind_double_count: count.blind_double_count,
         coverage_pct: total ? +((counted / total) * 100).toFixed(1) : 0,
@@ -2515,6 +3360,11 @@ export class InventoryCountService {
         ...agg,
         /** Lo que impide cerrar, en el orden en que `reconcile()` los evalua. */
         bloqueos,
+        /**
+         * `[ICR.T0]` Las notas del folio: la descripción con que se abrió y, una por línea
+         * (`\n`), cada `[Avance forzado] …` y el `[Cancelado] …`. `null` = el folio no tiene notas.
+         */
+        notes: (count.notes as string | null) ?? null,
         /** Vacio + folio abierto = se puede reconciliar. No es una opinion de la pantalla. */
         puede_reconciliar: bloqueos.length === 0
           && !['reconciled', 'cancelled'].includes(count.status),
@@ -2745,6 +3595,66 @@ export class InventoryCountService {
   }
 
   /**
+   * ⭐ `[ICR.Z1.18]` La hoja «Buscar producto» del contador: busca en los productos DEL FOLIO por
+   * nombre (el motor de `[ICR.M48]`), SKU o código; con `aisle_id`, lo que el mapa pone en ese
+   * anaquel va primero, y sin texto lo lista para hojearlo. CIEGO: sin existencia, teórico,
+   * conteos ni precio (la lógica y la lista blanca viven en `buscador-del-folio.ts`). (CONTAR)
+   * ⚠️ Un folio sembrado de `inventory.products` (`stock_source = 'inventory'`, sin `product_id`)
+   * no tiene en qué buscar: devuelve vacío, igual que el nivel por nombre de `resolveProduct`.
+   */
+  async buscarProductosDelFolio(
+    countId: string,
+    q?: string | null,
+    aisleId?: string | null,
+    limit?: number | null,
+  ): Promise<ResultadoDelBuscador> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    return this.tk.run(async (trx) => {
+      await this.getCountOrThrow(trx, countId);
+      return buscarEnElFolio(trx, { countId, q, aisleId, limit });
+    });
+  }
+
+  /**
+   * ⭐ `[ICR.Z0.3]` El factor verificado de N2 (`resolverFactorVerificado`), o `null` si la base no
+   * puede contestarlo (sin la vista `analytics.v_kepler_unit_ladder`): entonces la captura sigue el
+   * camino de antes y se deja dicho en el log. Nunca devuelve un 1 que no sea la nativa.
+   */
+  private async factorVerificadoSiSePuede(
+    trx: Knex.Transaction,
+    productId: string | null | undefined,
+    unidad: string,
+  ): Promise<ResolucionDelFactor | null> {
+    if (!productId) return null;
+    const r = (await trx.raw(`SELECT to_regclass('analytics.v_kepler_unit_ladder') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] } | undefined;
+    if (r?.rows?.[0]?.hay !== true) {
+      this.logger.warn(`[ICR.Z0.3] NO MEDIDO: sin analytics.v_kepler_unit_ladder no se verifica el factor de ${unidad}; queda el de antes.`);
+      return null;
+    }
+    return resolverFactorVerificado(trx, productId, unidad);
+  }
+
+  /**
+   * ⭐ `[ICR.Z1.4]` La FORMA de la captura mixta (lo de cada parte lo decide `expresarCapturaMixta`):
+   * una lista de `{unidad, cantidad}`, con `capture_kind: 'add'` (una mixta se SUMA a lo anotado, no
+   * corrige) y `quantity` = la suma de lo tecleado.
+   */
+  static validarFormaDeLasPartes(dto: SubmitCountDto): void {
+    const partes = dto.partes;
+    if (!Array.isArray(partes) || !partes.length)
+      throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', 'La captura no trae ninguna cantidad.', 'PARTES_VACIAS'));
+    for (const p of partes) {
+      if (!p || typeof p !== 'object' || typeof p.unidad !== 'string' || typeof p.cantidad !== 'number' || !Number.isFinite(p.cantidad))
+        throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', 'Cada parte lleva su unidad y su cantidad.', 'CANTIDAD_INVALIDA'));
+    }
+    if (dto.capture_kind !== 'add')
+      throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', "La captura en varias unidades se suma: capture_kind debe ser 'add'.", 'PARTES_SOLO_SUMAN'));
+    const suma = partes.reduce((s, p) => s + p.cantidad, 0);
+    if (Math.abs(suma - dto.quantity) > 1e-6)
+      throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', `quantity (${dto.quantity}) no es la suma de las partes (${+suma.toFixed(3)}).`, 'PARTES_NO_SUMAN'));
+  }
+
+  /**
    * `[IC.F24]` **En qué unidades se puede contar este producto, y cuál es la de por defecto.**
    *
    * Sale de `catalog.product_barcodes`, que tiene una fila por código de barras con su unidad
@@ -2901,7 +3811,10 @@ export class InventoryCountService {
         [productId, warehouseId],
       );
       const caja = Number((er?.[0] as { caja?: number } | undefined)?.caja);
-      if (Number.isFinite(caja) && caja > 0) {
+      // ⛔ `[ICR.Z1.3]` (simulación 2-dic) `display_box_factor` vale 1 POR OMISIÓN cuando la vista no
+      //    resolvió el factor: «3 CJA» se guardaba como 3 piezas en silencio. Una caja de 1 no es un
+      //    factor resuelto: sólo > 1 rellena; si no, la unidad queda «sin equivalencia».
+      if (Number.isFinite(caja) && caja > 1) {
         // ⛔⛔ Y SOLO si hay UNA sola unidad sin factor que no sea la nativa.
         //    `display_box_factor` describe LA caja del producto, una sola. Si faltaran dos
         //    equivalencias (p. ej. CJA y PAQ), no hay forma de saber a cuál se refiere, y
@@ -2915,6 +3828,20 @@ export class InventoryCountService {
       }
     }
 
+    /*
+      ⛔⛔ `[ICR.Z1.3]` (encontrado por la simulación del 2-dic) **Una unidad que NO es la base con
+      factor ≤ 1 no tiene equivalencia: es «sin equivalencia», nunca 1.** Un código de caja o una
+      unidad de compra del catálogo con factor 1 (relleno, no medido) convertía «3 CJA» en 3 piezas
+      sin que nadie lo viera. Sin factor, la captura se guarda tal cual con la conversión pendiente
+      (`[ICR.M55]`) y la pantalla dice en el momento «No sé cuántas piezas trae: avisa al supervisor».
+      La nativa sigue en 1: es la base por definición.
+    */
+    for (const o of opciones) {
+      if (!o.es_nativa && o.factor != null && o.factor <= 1) {
+        o.factor = null;
+        o.factor_origen = null;
+      }
+    }
     return { nativa: opciones.find((o) => o.es_nativa) ?? null, opciones };
   }
 
@@ -2968,8 +3895,15 @@ export class InventoryCountService {
           `LEFT JOIN LATERAL (${UBICACION_DEL_PRODUCTO} AND v.product_id = i.product_id) ub ON TRUE`,
           [count.warehouse_id],
         )
+        // ⭐ `[ICR.T0]` La bandera de equivalencia, con la MISMA definición que el cierre
+        // (`SIN_EQUIVALENCIA`, alias `i`). En LATERAL para que su subconsulta corra una vez por
+        // renglón y la usen la columna, el filtro y el orden.
+        .joinRaw(`CROSS JOIN LATERAL (SELECT ${SIN_EQUIVALENCIA} AS sin_equivalencia) eq`)
         .where('i.count_id', countId);
-      if (status) q = q.where('i.status', status);
+      // `status=sin_equivalencia` no es un estado del renglón: es el filtro propio de los que
+      // bloquean el cierre por la unidad (los mismos que cuenta el bloqueo `sin_equivalencia`).
+      if (status === 'sin_equivalencia') q = q.whereRaw(sinEquivalenciaPendiente('eq.sin_equivalencia'));
+      else if (status) q = q.where('i.status', status);
       // Columnas simples a propósito: applySmartSearch valida cada una como identificador,
       // así que un COALESCE(...) se descartaría en silencio. Se listan los dos lados del
       // catálogo (public.products y inventory.products) porque la lista ya los mezcla.
@@ -3004,7 +3938,14 @@ export class InventoryCountService {
           'i.count_1_unit',
           'i.count_2_unit',
           'i.count_3_unit',
+          // `[ICR.T0]` Contado en una unidad sin equivalencia (su número está crudo) y, de ésos,
+          // los que todavía bloquean el cierre (nadie fijó a mano su cantidad final).
+          'eq.sin_equivalencia',
+          trx.raw(`${sinEquivalenciaPendiente('eq.sin_equivalencia')} AS sin_equivalencia_pendiente`),
         )
+        // ⭐ `[ICR.T0]` Los que bloquean por la unidad van ARRIBA: en un folio de 3,600 renglones
+        // y un tope de 2,000, el orden alfabético los podía dejar del otro lado del corte.
+        .orderByRaw(`${sinEquivalenciaPendiente('eq.sin_equivalencia')} DESC`)
         .orderByRaw(`CASE i.status WHEN 'discrepancy' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END`)
         .orderByRaw('COALESCE(p.nombre, ip.nombre) ASC')
         .limit(2000);
@@ -3317,10 +4258,40 @@ export class InventoryCountService {
    * divergen, es porque alguien tocó UNA línea, no dos.
    */
   private bloqueosParaReconciliar(
-    count: Record<string, any>,
-    items: Record<string, any>[],
+    count: Record<string, unknown>,
+    itemsDelFolio: readonly Record<string, unknown>[],
+    /**
+     * ⭐ `[ICR.Z1.1]` Sólo para el inventario total: si el acta de cobertura está firmada
+     * (`actaDeCoberturaFirmada(trx, id).firmada`). ⛔ Quien NO lo pasa (o pasa `false`) obtiene el
+     * bloqueo `sin_acta_de_cobertura`: sin acta, nada pasa a cero. Los demás folios lo ignoran.
+     */
+    ctx: { acta?: boolean } = {},
   ): { code: string; items: number; mensaje: string }[] {
     const b: { code: string; items: number; mensaje: string }[] = [];
+    const total = esCuadreACero(count);
+    // ⛔⛔ `[ICR.Z1.1]` Inventario total: sin el acta de cobertura firmada no se cierra, y con ella
+    // lo NO contado no bloquea — pasa a 0 con su causa al reconciliar (`cerrarNoContadosTrasActa`).
+    if (total && ctx.acta !== true) b.push({
+      code: 'sin_acta_de_cobertura', items: 0,
+      mensaje: 'Falta el acta de cobertura firmada. Sin ella, lo no contado no pasa a cero y el '
+        + 'inventario total no se cierra.',
+    });
+    const items = total && ctx.acta === true
+      ? itemsDelFolio.filter((it) => it.count_1 != null)
+      : itemsDelFolio;
+
+    // ⛔⛔ `[ICR.Z1.8]` Inventario total: TODA diferencia (contra la foto del corte) lleva causa del
+    // catálogo cerrado. Lo que pasará a cero ya trae la suya (la pone el sistema).
+    if (total) {
+      const sinCausa = items.filter((it) => it.final_qty != null
+        && ajusteContraLaFoto(Number(it.entra_al_cuadre ?? it.final_qty), Number(it.expected_qty)) !== 0
+        && !causaValida(typeof it.reason_code === 'string' ? it.reason_code : null, true));
+      if (sinCausa.length) b.push({
+        code: 'sin_causa', items: sinCausa.length,
+        mensaje: `${sinCausa.length} diferencia(s) sin causa. En un inventario total cada `
+          + 'diferencia lleva su causa del catálogo: clasifícala al resolverla.',
+      });
+    }
 
     const uncounted = items.filter((it) => it.count_1 == null);
     if (uncounted.length) b.push({
@@ -3355,11 +4326,10 @@ export class InventoryCountService {
       mismo rack reemplaza la anterior), o fijar a mano la cantidad final con su motivo — el valor
       final es la decisión, así que el renglón resuelto a mano ya no bloquea.
     */
-    const sinConvertir = items.filter(
-      (it) =>
-        it.sin_equivalencia === true &&
-        !(it.status === 'resolved' && it.final_qty != null && it.resolved_by != null),
-    );
+    // `[ICR.T0]` La bandera ya viene calculada en SQL (`sinEquivalenciaPendiente`): la misma que
+    // ordena la lista del supervisor y la que la compuerta no compara. Antes esta regla vivía sólo
+    // acá, en JavaScript.
+    const sinConvertir = items.filter((it) => it.sin_equivalencia_pendiente === true);
     if (sinConvertir.length) b.push({
       code: 'sin_equivalencia', items: sinConvertir.length,
       mensaje: `${sinConvertir.length} artículo(s) contados en caja o paquete sin saber cuántas `
@@ -3406,6 +4376,651 @@ export class InventoryCountService {
     return b;
   }
 
+  // ═════════════════════════════════════════════════════════════════════════════════════════════
+  // `[ICR.Z1.1]` `[ICR.Z1.8]` `[ICR.Z1.9]` `[ICR.Z1.10]` EL CIERRE DEL INVENTARIO TOTAL
+  // ═════════════════════════════════════════════════════════════════════════════════════════════
+
+  /**
+   * ⭐ **¿El acta de cobertura de este folio está firmada?** (contrato con la compuerta, agente C).
+   *
+   * UNA definición: la de C (`compuerta/acta.ts`, tabla `commercial.inventory_count_coverage_acts`
+   * de la migración `20261202000427`): firmada = hay acta de la vuelta ACTUAL del folio (la misma
+   * que `advancePass` exige para pasar a revisión). Esto sólo agrega quién y cuándo, para el cierre.
+   * ⛔ Fail-closed: tabla ausente ⇒ `firmada:false, medida:false` y el folio total no se reconcilia.
+   * Pública para que las pruebas la usen (y la stubeen) tal cual.
+   */
+  async actaDeCoberturaFirmada(trx: Knex.Transaction, countId: string): Promise<LecturaDelActa> {
+    const f = await trx('commercial.inventory_counts').where({ id: countId })
+      .first<{ current_pass: number | string | null } | undefined>('current_pass');
+    const vuelta = Number(f?.current_pass) || 1;
+    const firmada = await actaDeCoberturaFirmada(trx, countId, vuelta);
+    if (firmada === null)
+      return { firmada: false, medida: false, motivo: 'Falta la migración del acta de cobertura (20261202000427).' };
+    if (!firmada)
+      return { firmada: false, medida: true, motivo: `El acta de cobertura de la vuelta ${vuelta} no está firmada.` };
+    const fila = await trx(TABLA_ACTA_DE_COBERTURA).where({ count_id: countId, pass: vuelta })
+      .orderBy('signed_at', 'desc').first<{ signed_by: string; signed_at: Date | string }>('signed_by', 'signed_at');
+    return { firmada: true, firmada_por: String(fila.signed_by), firmada_en: new Date(fila.signed_at).toISOString() };
+  }
+
+  /**
+   * (integración) Los productos del catálogo que en Kepler son de la línea de **códigos de promoción**
+   * (`LINEA_PROMOCIONES_MKT`) en la sucursal del almacén. Sin la vista o sin clave de Kepler: ninguno
+   * (se avisa en el log; no se inventa).
+   */
+  private async productosDePromocion(trx: Knex.Transaction, wh: { kepler_code?: string | null }): Promise<string[]> {
+    if (!wh.kepler_code) return [];
+    const { rows: hay } = await trx.raw(`SELECT to_regclass('analytics.v_erp_product_lines') IS NOT NULL AS ok`);
+    if (!hay[0]?.ok) {
+      this.logger.warn('[ICR] NO MEDIDO: falta analytics.v_erp_product_lines; el folio total no puede apartar los códigos de promoción.');
+      return [];
+    }
+    const { rows } = await trx.raw(
+      `SELECT DISTINCT p.id::text AS id
+         FROM analytics.v_erp_product_lines pl
+         JOIN catalog.products p ON p.tenant_id = pl.tenant_id AND p.sku::text = pl.sku
+        WHERE pl.tenant_id = public.current_tenant_id() AND pl.suc_code = btrim(?) AND pl.linea_code = ?`,
+      [wh.kepler_code, LINEA_PROMOCIONES_MKT],
+    );
+    return (rows as { id: string }[]).map((r) => r.id);
+  }
+
+  /**
+   * `[ICR.Z1.8]` El catálogo cerrado de causas: la tabla, o su espejo (`CAUSAS_DE_DIFERENCIA`)
+   * mientras la migración `20261202000700` no esté aplicada. Sólo las activas.
+   */
+  private async catalogoDeCausas(trx: Knex.Transaction): Promise<readonly CausaDeDiferencia[]> {
+    const { rows } = await trx.raw(`SELECT to_regclass('commercial.inventory_variance_causes')::text AS t`);
+    if (!rows[0]?.t) return CAUSAS_DE_DIFERENCIA;
+    const filas = await trx('commercial.inventory_variance_causes')
+      .where({ active: true })
+      .orderBy([{ column: 'investigation_order' }, { column: 'code' }])
+      .select<CausaDeDiferencia[]>('code', 'label', 'investigation_order', 'root_cause_code', 'allowed_in_full', 'assigned_by_system', 'accion');
+    // Una tabla vacía (tenant sin sembrar) no es «ninguna causa vale»: es la migración a medias.
+    return filas.length ? filas : CAUSAS_DE_DIFERENCIA;
+  }
+
+  /**
+   * ⛔⛔ `[ICR.Z1.1]` **Lo no contado pasa a 0** —sólo en el inventario total, y sólo lo llama quien
+   * ya verificó el acta firmada—. `final = 0`, ajuste `0 − foto`, causa «no encontrado tras recuento»
+   * cuando la foto no era 0. `resolved_by` queda NULL: lo resolvió el sistema, no una persona.
+   * Idempotente: sólo toca renglones sin ningún conteo Y sin valor final. Devuelve cuántos tocó.
+   */
+  private async cerrarNoContadosTrasActa(trx: Knex.Transaction, count: { id: string }): Promise<number> {
+    const n = await trx('commercial.inventory_count_items')
+      .where({ count_id: count.id })
+      .whereNull('count_1')
+      .whereNull('final_qty')
+      .update({
+        final_qty: 0,
+        variance: trx.raw('round(0 - expected_qty, 3)'),
+        status: 'resolved',
+        // Foto negativa → «negativo de Kepler» (entrada: queda en lo contado, 0); positiva → «no
+        // encontrado tras recuento» (salida); foto 0 → sin diferencia, sin causa.
+        reason_code: trx.raw(
+          `CASE WHEN expected_qty < 0 THEN ?::text WHEN expected_qty > 0 THEN ?::text ELSE reason_code END`,
+          [CAUSA_NEGATIVO_KEPLER, CAUSA_NO_ENCONTRADO],
+        ),
+        notes: trx.raw(`concat_ws(chr(10), NULLIF(notes, ''), ?::text)`, [
+          '[Cuadre a cero] No encontrado tras recuento: pasa a 0 con el acta de cobertura firmada.',
+        ]),
+        updated_at: trx.fn.now(),
+        updated_by: this.userId(),
+      });
+    return Number(n) || 0;
+  }
+
+  /**
+   * `[ICR.M3]` `[ICR.Z1.10]` Todos los que contaron o resolvieron algo del folio: las columnas del
+   * renglón (`counted_by_N`, `resolved_by`) y la bitácora append-only (quien fue «desplazado» por una
+   * captura posterior sólo queda ahí). UNA definición para el cierre, la segunda firma y el
+   * contraajuste.
+   */
+  private async participantesDelFolio(
+    trx: Knex.Transaction,
+    countId: string,
+    items: readonly Record<string, unknown>[],
+  ): Promise<Set<string>> {
+    const participants = new Set<string>();
+    for (const it of items)
+      for (const c of [it['counted_by_1'], it['counted_by_2'], it['counted_by_3'], it['resolved_by']])
+        if (typeof c === 'string' && c) participants.add(c);
+    const capturadores = await trx('commercial.inventory_count_scan_log')
+      .where({ count_id: countId })
+      .whereNotNull('applied_by')
+      .distinct<{ applied_by: string | null }[]>('applied_by');
+    for (const c of capturadores) if (c.applied_by) participants.add(c.applied_by);
+    return participants;
+  }
+
+  /**
+   * `[ICR.Z1.10]` El umbral de la segunda firma, leído de la definición de negocio
+   * `DEFINICION_UMBRAL_APROBACION`. ⛔ Edgar NO lo ha decidido: mientras siga sin contestar (o la
+   * tabla no exista, o la respuesta no sea un monto), vale 0 y se DICE (`sin_definir`).
+   */
+  private async umbralDeAprobacion(trx: Knex.Transaction): Promise<UmbralDeAprobacion> {
+    const sinDefinir = (motivo: string): UmbralDeAprobacion => ({ estado: 'sin_definir', valor: 0, motivo });
+    const { rows } = await trx.raw(`SELECT to_regclass('platform.business_definitions')::text AS t`);
+    if (!rows[0]?.t) return sinDefinir('no existe platform.business_definitions');
+    const def = await trx('platform.business_definitions')
+      .where({ key: DEFINICION_UMBRAL_APROBACION })
+      .whereNull('deleted_at')
+      .first<{ id: string; status: 'pendiente' | 'respondida' | 'descartada' } | undefined>('id', 'status');
+    if (!def) return sinDefinir(`la pregunta ${DEFINICION_UMBRAL_APROBACION} no existe`);
+    const resp = await trx('platform.business_definition_answers')
+      .where({ definition_id: def.id })
+      .select<{ id: string; definition_id: string; value: unknown; valid_from: string | Date; note: string; answered_by: string; answered_at: string | Date }[]>(
+        'id', 'definition_id', 'value', trx.raw('valid_from::text AS valid_from'), 'note', 'answered_by', 'answered_at');
+    const respuestas: RespuestaDefinicion[] = resp.map((r) => ({
+      ...r,
+      valid_from: String(r.valid_from).slice(0, 10),
+      answered_at: new Date(r.answered_at).toISOString(),
+    }));
+    const v = resolverDefinicion(def, respuestas, todayMx());
+    if (v.estado !== 'definida') return sinDefinir(`Dirección no ha decidido el monto (${v.motivo})`);
+    const valor = Number(v.valor);
+    if (!Number.isFinite(valor) || valor < 0) return sinDefinir('la respuesta no es un monto válido');
+    return { estado: 'definida', valor };
+  }
+
+  /**
+   * `[ICR.Z1.9]` El ajuste del folio total: por renglón `final − foto`, valuado a costo SIN IVA con el
+   * costo CONFIABLE (`analytics.v_inventory_unit_cost`, sólo `usable`; almacén × producto). Lo que no tiene costo NO
+   * vale cero: se cuenta aparte (`sin_costo_con_ajuste`). Sólo lee.
+   */
+  private async calcularAjusteDelFolio(
+    trx: Knex.Transaction,
+    count: { warehouse_id: string },
+    items: readonly Record<string, unknown>[],
+    catalogo: readonly CausaDeDiferencia[],
+  ) {
+    const ids = items.map((it) => it['product_id']).filter((x): x is string => typeof x === 'string');
+    // ⭐ `[ICR.Z0.5]` (integración) El costo CONFIABLE de O (`v_inventory_unit_cost`, sólo `usable`): lo no
+    // usable queda sin costo (se cuenta en `sin_costo_con_ajuste` y pide segunda firma), nunca $0.
+    const costos = new Map<string, number | null>();
+    for (const [pid, c] of await costosDelInventario(trx, count.warehouse_id, ids)) costos.set(pid, c.costo);
+    // ⭐ `[ICR.Z1.8]` La ACCIÓN de la causa decide si la diferencia se aplica (decisión del PM).
+    const accionDe = new Map<string, AccionDeCausa>(catalogo.map((k) => [k.code, k.accion]));
+    const filas: { id: string; diferencia: number; ajuste: number; accion: AccionDeCausa | null; costo: number | null }[] = [];
+    let neto = 0, abs = 0, sinCosto = 0, ajustados = 0, deltaNeto = 0, noAjustan = 0;
+    for (const it of items) {
+      // Defensa en profundidad (IC.F20): sin valor final no hay ajuste, NUNCA un cero implícito.
+      if (it['final_qty'] == null) continue;
+      // `[ICR.Z1.7]` Lo de ajeno y tránsito no entra al cuadre (`separarPorTipoDeUbicacion`).
+      const diferencia = ajusteContraLaFoto(Number(it['entra_al_cuadre'] ?? it['final_qty']), Number(it['expected_qty']));
+      const causa = typeof it['reason_code'] === 'string' ? it['reason_code'] : null;
+      const accion = diferencia !== 0 && causa ? accionDe.get(causa) ?? null : null;
+      const ajuste = ajusteAplicado(diferencia, accion);
+      if (diferencia !== 0 && ajuste === 0) noAjustan++;
+      const pid = typeof it['product_id'] === 'string' ? it['product_id'] : '';
+      const costo = costos.get(pid) ?? null;
+      filas.push({ id: String(it['id']), diferencia, ajuste, accion, costo });
+      if (ajuste === 0) continue;
+      ajustados++;
+      deltaNeto = +(deltaNeto + ajuste).toFixed(3);
+      if (costo === null) { sinCosto++; continue; }
+      neto += ajuste * costo;
+      abs += Math.abs(ajuste) * costo;
+    }
+    return {
+      filas, ajustados, delta_neto: deltaNeto, no_ajustan: noAjustan,
+      valor_neto: +neto.toFixed(2), valor_abs: +abs.toFixed(2), sin_costo_con_ajuste: sinCosto,
+    };
+  }
+
+  /**
+   * Lo común a «aprobar» y «reconciliar» un folio total: acta firmada, no contados a cero,
+   * bloqueos (con el acta), y quiénes participaron. Escribe sólo el cero tras el acta (idempotente).
+   */
+  private async prepararCierreTotal(trx: Knex.Transaction, count: { id: string; folio: string }) {
+    // Sin la migración `20261202000700` (aprobaciones + columnas del ajuste) el cierre del total no
+    // corre: se dice con 409, no con un 500 de SQL a mitad del cierre.
+    const { rows: est } = await trx.raw(
+      `SELECT to_regclass('commercial.inventory_count_approvals') IS NOT NULL AS aprob,
+              EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'commercial'
+                        AND table_name = 'inventory_count_items' AND column_name = 'adjustment_qty') AS cols`);
+    if (!est[0]?.aprob || !est[0]?.cols)
+      throw new ConflictException(cuerpoConCodigo(409, 'Conflict',
+        'El cierre del inventario total necesita la migración 20261202000700 (aprobación y ajuste por causa), '
+          + 'que todavía no está aplicada en esta base.', 'MIGRACION_PENDIENTE'));
+    const acta = await this.actaDeCoberturaFirmada(trx, count.id);
+    if (!acta.firmada)
+      throw new ConflictException(cuerpoConCodigo(409, 'Conflict',
+        `No se puede cerrar el inventario total ${count.folio}: ${acta.motivo} Sin el acta de cobertura `
+          + 'firmada, lo no contado no pasa a cero.', 'ACTA_DE_COBERTURA_FALTA'));
+    const pasanACero = await this.cerrarNoContadosTrasActa(trx, count);
+    const items = (await this.renglonesConEquivalencia(trx, count.id)) as Record<string, unknown>[];
+    const tipos = await this.separarPorTipoDeUbicacion(trx, count.id, items);
+    return { acta, pasanACero, items, tipos };
+  }
+
+  /**
+   * ⭐⭐ `[ICR.Z1.7]` (integración; decisiones de M ratificadas por el PM, 2-dic) **De qué ubicaciones vino
+   * lo contado.** Por renglón (`separarLoContado` de M, sobre `leerLoContadoPorTipo` en ESTA transacción):
+   *  · lo de `ajeno` y `transito` NO entra al cuadre: el ajuste es `entra_al_cuadre − foto`;
+   *  · lo dañado / devuelto / caducado SÍ entra y sale aparte como merma conocida con su causa del
+   *    catálogo (`devolucion`, `dañado`, `caducado`);
+   *  · lo sin tipo entra como vendible y se declara.
+   * ⛔ Sin la migración (o si la lectura falla, en un savepoint) — o si el número final no salió de la
+   * bitácora — TODO entra al cuadre (la regla de antes) y se dice. Deja `entra_al_cuadre` en cada renglón.
+   */
+  private async separarPorTipoDeUbicacion(
+    trx: Knex.Transaction,
+    countId: string,
+    items: Record<string, unknown>[],
+  ): Promise<ReparticionPorTipo> {
+    let leido: CountedByClass;
+    try {
+      leido = await trx.transaction((sp) => leerLoContadoPorTipo(sp, countId));
+    } catch (e) {
+      leido = { medido: false, count_id: countId, motivo: `No se pudo leer de qué ubicaciones vino lo contado: ${(e as Error)?.message ?? e}` };
+    }
+    const r: ReparticionPorTipo = leido.medido
+      ? { medido: true, merma_conocida: [], fuera_del_ajuste: [], sin_tipo: 0, no_separados: [] }
+      : { medido: false, motivo: leido.motivo };
+    const partesDe = new Map<string, CountedByClassPart[]>();
+    if (leido.medido) for (const p of leido.partes) partesDe.set(p.item_id, [...(partesDe.get(p.item_id) ?? []), p]);
+    for (const it of items) {
+      if (it['final_qty'] == null) continue;
+      const finalQty = Number(it['final_qty']);
+      it['entra_al_cuadre'] = finalQty;
+      if (!r.medido) continue;
+      const id = String(it['id']);
+      const sep = separarLoContado(finalQty, partesDe.get(id) ?? []);
+      if (!sep.medido) { r.no_separados.push({ item_id: id, motivo: sep.motivo }); continue; }
+      it['entra_al_cuadre'] = sep.entra_al_cuadre;
+      for (const m of sep.merma_conocida) r.merma_conocida.push({ item_id: id, product_id: (it['product_id'] as string | null) ?? null, ...m });
+      if (sep.fuera_del_ajuste.ajeno || sep.fuera_del_ajuste.transito)
+        r.fuera_del_ajuste.push({ item_id: id, product_id: (it['product_id'] as string | null) ?? null, ...sep.fuera_del_ajuste });
+      r.sin_tipo = +(r.sin_tipo + sep.sin_tipo).toFixed(3);
+    }
+    return r;
+  }
+
+  /**
+   * ⭐⭐ `[ICR.Z1.1]` `[ICR.Z1.9]` `[ICR.Z1.10]` **El cierre del inventario total.**
+   *
+   *  1. Sin acta de cobertura firmada → 409 (`ACTA_DE_COBERTURA_FALTA`). Con ella, lo no contado pasa
+   *     a 0 con su causa.
+   *  2. Los bloqueos de siempre más `sin_causa` (toda diferencia con causa del catálogo).
+   *  3. Segregación: quien contó o resolvió no reconcilia (403).
+   *  4. Segunda firma por monto: si el valor pasa del umbral (o hay ajuste sin costo), hace falta una
+   *     aprobación VIVA, de otra persona que no participó y que no es quien reconcilia, y cuya huella
+   *     sea la del ajuste de hoy (409 `APROBACION_REQUERIDA` / `APROBACION_NO_CORRESPONDE`).
+   *  5. ⛔⛔ Principio 5: **NO escribe existencia** (ni `commercial.stock`, muerta desde el 25-nov, ni
+   *     `inventory.warehouse_stock`). El ajuste queda en el folio —`variance` = final − foto,
+   *     `unit_cost` congelado— y de ahí lo toma la exportación a Kepler.
+   *  6. Idempotente: la barrera D1 de `reconcile` (marca `reconciled_at`) frena el segundo cierre, y
+   *     `computeDiscrepancies` ya no toca un folio reconciliado.
+   */
+  private async reconciliarCuadreACero(
+    trx: Knex.Transaction,
+    count: { id: string; folio: string; warehouse_id: string },
+    uid: string,
+    t0: number,
+  ) {
+    const { acta, pasanACero, items, tipos } = await this.prepararCierreTotal(trx, count);
+    const bloqueos = this.bloqueosParaReconciliar(count, items, { acta: true });
+    if (bloqueos.length) throw new ConflictException(`No se puede reconciliar: ${bloqueos[0].mensaje}`);
+
+    const participants = await this.participantesDelFolio(trx, count.id, items);
+    if (participants.has(uid))
+      throw new ForbiddenException(
+        'Segregación de funciones: quien contó o resolvió ítems del folio no puede autorizar la reconciliación.',
+      );
+
+    const catalogo = await this.catalogoDeCausas(trx);
+    const aj = await this.calcularAjusteDelFolio(trx, count, items, catalogo);
+    const umbral = await this.umbralDeAprobacion(trx);
+    const firma = firmaDelAjuste(items.map((it) => ({
+      id: String(it['id']),
+      final_qty: it['final_qty'] as number | string | null,
+      expected_qty: it['expected_qty'] as number | string | null,
+      reason_code: (it['reason_code'] as string | null) ?? null,
+    })));
+    let aprobacion: { approved_by: string; approved_at: string } | null = null;
+    if (necesitaSegundaFirma(aj, umbral)) {
+      const ap = await trx('commercial.inventory_count_approvals')
+        .where({ count_id: count.id })
+        .whereNull('revoked_at')
+        .first<{ approved_by: string; approved_at: Date | string; adjustment_signature: string } | undefined>(
+          'approved_by', 'approved_at', 'adjustment_signature');
+      const umbralTxt = umbral.estado === 'definida'
+        ? `$${umbral.valor.toFixed(2)}`
+        : `sin definir por Dirección (${umbral.motivo}): toda diferencia con valor pide la segunda firma`;
+      if (!ap)
+        throw new ConflictException(cuerpoConCodigo(409, 'Conflict',
+          `El ajuste de ${count.folio} vale $${aj.valor_abs.toFixed(2)} a costo sin IVA`
+            + `${aj.sin_costo_con_ajuste ? ` más ${aj.sin_costo_con_ajuste} renglón(es) sin costo` : ''}; `
+            + `el umbral es ${umbralTxt}. Necesita la aprobación de una segunda persona que no contó ni resolvió.`,
+          'APROBACION_REQUERIDA'));
+      if (ap.adjustment_signature !== firma)
+        throw new ConflictException(cuerpoConCodigo(409, 'Conflict',
+          'El ajuste cambió después de aprobarse (otra cantidad o causa): lo aprobado no se edita. '
+            + 'Que se apruebe otra vez el ajuste de hoy.', 'APROBACION_NO_CORRESPONDE'));
+      if (ap.approved_by === uid || participants.has(ap.approved_by))
+        throw new ForbiddenException(
+          'Segregación de funciones: quien aprobó el ajuste no lo reconcilia, y nadie que contó o resolvió lo aprueba.',
+        );
+      aprobacion = { approved_by: ap.approved_by, approved_at: new Date(ap.approved_at).toISOString() };
+    }
+
+    // Una sola sentencia para los N renglones (3,600 en un total): el ajuste y el costo congelado.
+    if (aj.filas.length) {
+      await trx.raw(
+        `UPDATE commercial.inventory_count_items i
+            SET variance = v.diferencia, adjustment_qty = v.ajuste, adjustment_action = v.accion,
+                unit_cost = v.costo, updated_at = now(), updated_by = ?
+           FROM jsonb_to_recordset(?::jsonb) AS v(id uuid, diferencia numeric, ajuste numeric, accion text, costo numeric)
+          WHERE i.id = v.id AND i.count_id = ?`,
+        [uid, JSON.stringify(aj.filas), count.id],
+      );
+    }
+    // ⭐ `[ICR.Z1.8]` La causa con acción `ajusta_e_investiga` (merma desconocida, robo) ABRE su
+    // expediente de Prevención en el mismo cierre (principio 2: lo que el sistema puede, lo hace).
+    // Misma función que `fromCount`, idempotente por renglón.
+    const aInvestigar = new Set(aj.filas.filter((x) => x.accion === 'ajusta_e_investiga' && x.ajuste !== 0).map((x) => x.id));
+    const expedientes = aInvestigar.size
+      ? await abrirExpedientesDeRenglones(
+        trx, count,
+        (await trx('commercial.inventory_count_items').whereIn('id', [...aInvestigar])
+          .select('id', 'product_id', 'variance', 'unit_cost', 'expected_qty', 'reason_code')) as {
+          id: string; product_id: string | null; variance: unknown; unit_cost: unknown; expected_qty: unknown; reason_code: string | null }[],
+        uid)
+      : { created: 0, folios: [] as string[] };
+    const corregirFactor = aj.filas.filter((x) => x.accion === 'ajusta_y_corrige_factor').map((x) => x.id);
+    await trx('commercial.inventory_counts')
+      .where({ id: count.id })
+      .update({
+        status: 'reconciled',
+        reconciled_at: trx.fn.now(),
+        reconciled_by: uid,
+        closed_at: trx.fn.now(),
+        net_variance_value: aj.valor_neto,
+        variance_value_abs: aj.valor_abs,
+        updated_at: trx.fn.now(),
+        updated_by: uid,
+      });
+    // ⭐ `[ICR.Z0.8]` (integración) El conteo completa el mapa: lo ENCONTRADO donde no estaba asignado
+    // se agrega a `bin_assignments` (origen «encontrado en conteo», con el folio). Lo que se propone
+    // QUITAR no se toca: lo aprueba el supervisor por rack. En un savepoint: si el mapa no se puede
+    // escribir (falta la migración 20261202005143, o falla), el cierre NO se cae y se DECLARA.
+    const mapa = await this.completarMapaTrasCierre(trx, count.id, uid);
+    this.logger.log(
+      `Folio ${count.folio} (inventario total) reconciliado con cuadre a cero: ${aj.ajustados} ajustes contra la foto, `
+        + `${pasanACero} pasaron a 0 tras el acta, delta neto ${aj.delta_neto}, ${aj.sin_costo_con_ajuste} sin costo `
+        + `(${items.length} renglones, ${Date.now() - t0}ms). Sin escribir existencia: el ajuste va a Kepler.`,
+    );
+    return {
+      status: 'reconciled',
+      folio: count.folio,
+      /** `[ICR.Z1.9]` La regla con que se cerró: el ajuste es final − foto del corte. */
+      regla: 'cuadre_a_cero' as const,
+      items_adjusted: aj.ajustados,
+      net_delta: aj.delta_neto,
+      net_variance_value: aj.valor_neto,
+      variance_value_abs: aj.valor_abs,
+      items_sin_costo: aj.sin_costo_con_ajuste,
+      costo_resolver: RESOLVEDOR_DEL_COSTO,
+      pasan_a_cero: pasanACero,
+      /** `[ICR.Z1.8]` Renglones con diferencia cuya causa NO ajusta (se resuelven con documento en Kepler o por recuento). */
+      no_ajustan: aj.no_ajustan,
+      /** `[ICR.Z1.8]` Expedientes de Prevención abiertos por causas `ajusta_e_investiga`. */
+      expedientes_abiertos: expedientes.folios,
+      /** `[ICR.Z1.8]` Renglones cuya causa pide corregir el factor en el catálogo (`ajusta_y_corrige_factor`). */
+      corregir_factor_items: corregirFactor,
+      acta: acta.firmada ? { firmada_por: acta.firmada_por, firmada_en: acta.firmada_en } : null,
+      umbral_aprobacion: umbral,
+      aprobacion,
+      /** ⛔ Principio 5: el cierre NO escribe existencia; el ajuste vive en el folio y va a Kepler. */
+      escribe_existencia: false as const,
+      /** `[ICR.Z0.8]` Lo que el cierre agregó al mapa de ubicaciones, o por qué no se pudo (NO MEDIDO). */
+      mapa,
+      /** `[ICR.Z1.7]` Merma conocida (dañado, devuelto, caducado) y lo que quedó fuera del ajuste (ajeno, tránsito). */
+      tipo_de_ubicacion: tipos,
+    };
+  }
+
+  /** `[ICR.Z0.8]` `aplicarEncontrados` de H en un savepoint; un fallo se declara, no tumba el cierre. */
+  private async completarMapaTrasCierre(trx: Knex.Transaction, countId: string, uid: string): Promise<
+    { medido: true; agregadas: number; ya_estaban: number; no_agregables: number } | { medido: false; motivo: string }
+  > {
+    const { rows } = await trx.raw(
+      // La misma migración (20261202005143) crea la tabla de niveles y el origen de la asignación.
+      `SELECT to_regclass('commercial.inventory_count_level_state') IS NOT NULL AS ok`);
+    if (!rows[0]?.ok) return { medido: false, motivo: 'Falta la migración 20261202005143: el mapa no se completó.' };
+    try {
+      const r = await trx.transaction((sp) => aplicarEncontrados(sp, countId, uid));
+      return { medido: true, ...r };
+    } catch (e) {
+      this.logger.warn(`[ICR.Z0.8] El mapa del folio ${countId} no se completó al cerrar: ${(e as Error)?.message ?? e}`);
+      return { medido: false, motivo: `No se pudo completar el mapa: ${(e as Error)?.message ?? 'error'}` };
+    }
+  }
+
+  /**
+   * ⭐ `[ICR.Z1.10]` **La segunda firma del ajuste de un inventario total.** La da alguien que NO
+   * contó ni resolvió nada del folio; guarda la huella del ajuste de ese momento. Aprobar otra vez
+   * revoca la anterior (una viva por folio). Si la huella ya es la aprobada, no escribe nada.
+   * ⛔ Quien aprueba después no puede reconciliar ese folio (lo frena `reconcile`).
+   */
+  async approveAdjustment(countId: string, body: { notes?: string } = {}): Promise<AprobacionDelAjuste> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    const uid = this.userId();
+    if (!uid) throw new ForbiddenException('Sesión sin usuario; no se puede aprobar un ajuste.');
+    return this.tk.run(async (trx) => {
+      const count = await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first();
+      if (!count) throw new NotFoundException('Folio no encontrado');
+      if (!esCuadreACero(count))
+        throw new ConflictException('La segunda firma es del inventario total trimestral; este folio cierra con la regla de siempre.');
+      if (count.status === 'reconciled' || count.status === 'cancelled' || count.reconciled_at != null)
+        throw new ConflictException(`El folio está en estado '${count.status}': un ajuste aplicado no se aprueba, se contraajusta.`);
+      const { items } = await this.prepararCierreTotal(trx, count);
+      const bloqueos = this.bloqueosParaReconciliar(count, items, { acta: true });
+      if (bloqueos.length) throw new ConflictException(`No se puede aprobar: ${bloqueos[0].mensaje}`);
+      const participants = await this.participantesDelFolio(trx, countId, items);
+      if (participants.has(uid))
+        throw new ForbiddenException('Segregación de funciones: quien contó o resolvió ítems del folio no aprueba su ajuste.');
+      const aj = await this.calcularAjusteDelFolio(trx, count, items, await this.catalogoDeCausas(trx));
+      const umbral = await this.umbralDeAprobacion(trx);
+      const firma = firmaDelAjuste(items.map((it) => ({
+        id: String(it['id']),
+        final_qty: it['final_qty'] as number | string | null,
+        expected_qty: it['expected_qty'] as number | string | null,
+        reason_code: (it['reason_code'] as string | null) ?? null,
+      })));
+      const viva = await trx('commercial.inventory_count_approvals')
+        .where({ count_id: countId }).whereNull('revoked_at').forUpdate()
+        .first<{ id: string; adjustment_signature: string; approved_by: string } | undefined>('id', 'adjustment_signature', 'approved_by');
+      if (viva && viva.adjustment_signature === firma && viva.approved_by === uid)
+        return { ok: true, ya_aprobado: true, firma, valor_abs: aj.valor_abs, sin_costo_con_ajuste: aj.sin_costo_con_ajuste, umbral, necesita_segunda_firma: necesitaSegundaFirma(aj, umbral) };
+      if (viva)
+        await trx('commercial.inventory_count_approvals').where({ id: viva.id })
+          .update({ revoked_at: trx.fn.now(), revoked_by: uid, updated_at: trx.fn.now(), updated_by: uid });
+      await trx('commercial.inventory_count_approvals').insert({
+        tenant_id: trx.raw('public.current_tenant_id()'),
+        count_id: countId,
+        approved_by: uid,
+        adjustment_signature: firma,
+        variance_value_abs: aj.valor_abs,
+        items_without_cost: aj.sin_costo_con_ajuste,
+        threshold_value: umbral.estado === 'definida' ? umbral.valor : null,
+        threshold_state: umbral.estado,
+        notes: typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) || null : null,
+        created_by: uid,
+        updated_by: uid,
+      });
+      this.logger.log(`[ICR.Z1.10] Ajuste de ${count.folio} aprobado por ${uid}: $${aj.valor_abs} (${aj.sin_costo_con_ajuste} sin costo), umbral ${umbral.estado}.`);
+      return { ok: true, ya_aprobado: false, firma, valor_abs: aj.valor_abs, sin_costo_con_ajuste: aj.sin_costo_con_ajuste, umbral, necesita_segunda_firma: necesitaSegundaFirma(aj, umbral) };
+    });
+  }
+
+  /**
+   * ⭐ `[ICR.Z1.10]` **Contraajuste**: un folio total reconciliado NO se edita; se corrige con un
+   * renglón nuevo ligado al original (`quantity_delta` sobre lo ajustado), con causa del catálogo y
+   * motivo escrito. Nace `pendiente`; lo aprueba OTRA persona (`approveCounterAdjustment`).
+   * ⚠️ La exportación a Kepler tiene que sumar los contraajustes APROBADOS (contrato con E).
+   */
+  async counterAdjust(countId: string, itemId: string, dto: ContraajusteDto): Promise<ContraajustePropuesto> {
+    if (!UUID.test(countId) || !UUID.test(itemId)) throw new BadRequestException('id inválido');
+    const uid = this.userId();
+    if (!uid) throw new ForbiddenException('Sesión sin usuario; no se puede contraajustar.');
+    const delta = Number(dto?.quantity_delta);
+    if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > TOPE_CANTIDAD_CONTADA)
+      throw new BadRequestException('quantity_delta debe ser un número distinto de cero.');
+    const notes = InventoryCountService.motivoEscrito(dto?.notes, InventoryCountService.MOTIVO_MINIMO_AVANCE, 'contraajustar');
+    return this.tk.run(async (trx) => {
+      const count = await trx('commercial.inventory_counts').where({ id: countId }).first();
+      if (!count) throw new NotFoundException('Folio no encontrado');
+      if (!esCuadreACero(count) || count.status !== 'reconciled')
+        throw new ConflictException('Sólo un inventario total RECONCILIADO se contraajusta; antes del cierre se resuelve el renglón.');
+      if (!causaValida(dto?.reason_code, true, await this.catalogoDeCausas(trx)))
+        throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request',
+          'El contraajuste lleva su causa del catálogo cerrado (reason_code).', 'CAUSA_OBLIGATORIA'));
+      const item = await trx('commercial.inventory_count_items').where({ id: itemId, count_id: countId }).first('id', 'product_id');
+      if (!item) throw new NotFoundException('Item no encontrado');
+      await this.negarSiYaSalioAKepler(trx, countId, item.product_id ?? null);
+      const [fila] = await trx('commercial.inventory_count_counter_adjustments')
+        .insert({
+          tenant_id: trx.raw('public.current_tenant_id()'),
+          count_id: countId,
+          item_id: itemId,
+          product_id: item.product_id ?? null,
+          quantity_delta: +delta.toFixed(3),
+          reason_code: dto.reason_code,
+          notes,
+          created_by: uid,
+          updated_by: uid,
+        })
+        .returning(['id', 'status', 'quantity_delta']);
+      return { ok: true, id: fila.id as string, status: fila.status as string, quantity_delta: Number(fila.quantity_delta) };
+    });
+  }
+
+  /**
+   * ⛔ `[ICR.Z1.10]` × `[ICR.Z7]` **Un solo dueño de la corrección por momento** (decisión del PM, 2-dic):
+   * antes de exportar, corrige el contraajuste por renglón (éste); DESPUÉS de exportar un lote que
+   * contiene el renglón, la única corrección es el contraajuste de LOTE del agente E (el documento
+   * contrario en Kepler). 409 `RENGLON_YA_EXPORTADO` si el renglón está en un lote
+   * exportado/acusado/contraajustado. Sin la tabla de lotes (migración 20261202000601) no hay
+   * lote que mirar.
+   */
+  private async negarSiYaSalioAKepler(trx: Knex.Transaction, countId: string, productId: string | null): Promise<void> {
+    const { rows } = await trx.raw(`SELECT to_regclass('commercial.inventory_adjustment_batch_lines') IS NOT NULL AS ok`);
+    if (!rows[0]?.ok || !productId) return;
+    const lote = await trx('commercial.inventory_adjustment_batches as b')
+      .join('commercial.inventory_adjustment_batch_lines as l', 'l.batch_id', 'b.id')
+      .where({ 'b.count_id': countId, 'l.product_id': productId })
+      .whereIn('b.estado', ['exportado', 'acusado', 'contraajustado'])
+      .first<{ documento: string; estado: string } | undefined>('b.documento', 'b.estado');
+    if (lote)
+      throw new ConflictException(cuerpoConCodigo(409, 'Conflict',
+        `Este renglón ya salió a Kepler en el lote ${lote.documento} (${lote.estado}). Ya no se corrige por renglón: `
+          + 'la única corrección es el contraajuste del lote (el documento contrario en Kepler).', 'RENGLON_YA_EXPORTADO'));
+  }
+
+  /** `[ICR.Z1.10]` Aprueba un contraajuste. Ni quien lo propuso ni quien contó o resolvió el folio. */
+  async approveCounterAdjustment(countId: string, counterAdjustmentId: string): Promise<ContraajusteAprobado> {
+    if (!UUID.test(countId) || !UUID.test(counterAdjustmentId)) throw new BadRequestException('id inválido');
+    const uid = this.userId();
+    if (!uid) throw new ForbiddenException('Sesión sin usuario; no se puede aprobar.');
+    return this.tk.run(async (trx) => {
+      const ca = await trx('commercial.inventory_count_counter_adjustments')
+        .where({ id: counterAdjustmentId, count_id: countId }).forUpdate().first();
+      if (!ca) throw new NotFoundException('Contraajuste no encontrado');
+      if (ca.status === 'aprobado') throw new ConflictException('El contraajuste ya está aprobado; no se edita.');
+      if (ca.created_by === uid)
+        throw new ForbiddenException('Segregación de funciones: quien propone el contraajuste no lo aprueba.');
+      const items = (await this.renglonesConEquivalencia(trx, countId)) as Record<string, unknown>[];
+      if ((await this.participantesDelFolio(trx, countId, items)).has(uid))
+        throw new ForbiddenException('Segregación de funciones: quien contó o resolvió el folio no aprueba su contraajuste.');
+      // Entre proponer y aprobar pudo haberse exportado el lote: se vuelve a mirar.
+      await this.negarSiYaSalioAKepler(trx, countId, ca.product_id ?? null);
+      await trx('commercial.inventory_count_counter_adjustments').where({ id: counterAdjustmentId })
+        .update({ status: 'aprobado', approved_by: uid, approved_at: trx.fn.now(), updated_at: trx.fn.now(), updated_by: uid });
+      // ⭐ Decisión del PM (2-dic): ANTES de exportar, la corrección cambia la cantidad final del
+      // renglón (la exportación de E lo detecta por su huella). El contraajuste queda como registro de
+      // quién, cuánto y por qué; el renglón conserva su causa y recalcula diferencia y ajuste.
+      const it = await trx('commercial.inventory_count_items').where({ id: ca.item_id }).forUpdate()
+        .first<{ final_qty: string | number | null; expected_qty: string | number; reason_code: string | null; notes: string | null }>(
+          'final_qty', 'expected_qty', 'reason_code', 'notes');
+      const nuevoFinal = +(Number(it?.final_qty ?? 0) + Number(ca.quantity_delta)).toFixed(3);
+      if (nuevoFinal < 0)
+        throw new ConflictException('El contraajuste dejaría la cantidad final en negativo; no se aplica.');
+      const dif = ajusteContraLaFoto(nuevoFinal, Number(it?.expected_qty ?? 0));
+      const accion = (await this.catalogoDeCausas(trx)).find((k) => k.code === it?.reason_code)?.accion ?? null;
+      await trx('commercial.inventory_count_items').where({ id: ca.item_id }).update({
+        final_qty: nuevoFinal, variance: dif, adjustment_qty: ajusteAplicado(dif, dif !== 0 ? accion : null),
+        notes: trx.raw(`concat_ws(chr(10), NULLIF(notes, ''), ?::text)`, [
+          `[Contraajuste] ${Number(ca.quantity_delta) > 0 ? '+' : ''}${Number(ca.quantity_delta)} (${ca.reason_code}): ${ca.notes}`]),
+        updated_at: trx.fn.now(), updated_by: uid,
+      });
+      return { ok: true, id: counterAdjustmentId, status: 'aprobado', final_qty: nuevoFinal, variance: dif };
+    });
+  }
+
+  /**
+   * ⭐ `[ICR.Z1.8]` **Sospechas sugeridas por renglón con diferencia** (sólo lectura; la pantalla de
+   * investigación las muestra, la persona confirma o elige la causa).
+   *
+   *  · `sin_venta_desde_ultimo_inventario` [A3]: la última venta de Kepler (`kdil.c7`) es anterior
+   *    al último inventario físico de la sucursal (acta `N-A-45`) previo al folio. Medida si hay
+   *    acta previa y fila en `kdil`; si no, `medido:false` con el motivo.
+   *  · `par_en_familia`: ⛔ NO MEDIDO — no hay catálogo de familias (`ICR.Z0.6`).
+   *  · ⛔ Sin «múltiplo del factor»: no tiene señal en nuestros datos [A4].
+   */
+  async causeSuggestions(countId: string): Promise<SugerenciasDeCausa> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    return this.tk.run(async (trx) => {
+      const count = await this.getCountOrThrow(trx, countId);
+      const { rows } = await trx.raw(
+        `WITH f AS (
+           SELECT c.id, COALESCE(c.started_at, c.created_at)::date AS desde, w.kepler_code
+             FROM commercial.inventory_counts c JOIN commercial.warehouses w ON w.id = c.warehouse_id
+            WHERE c.id = ?),
+         ult AS (
+           SELECT max(m.c9::date) AS fecha FROM kepler_ods.kdm1 m, f
+            WHERE m.sucursal = f.kepler_code AND m.c1 = m.sucursal AND m.c2 = 'N' AND m.c3 = 'A'
+              AND m.c4 = 45 AND m.c43 = 'N' AND m.c9::date < f.desde),
+         k AS (
+           SELECT btrim(l.c3) AS sku, max(l.c7)::date::text AS ultima_venta FROM kepler_ods.kdil l, f
+            WHERE l.sucursal = f.kepler_code AND l.c1 = l.sucursal GROUP BY 1)
+         SELECT i.id AS item_id, i.product_id, p.sku, i.expected_qty, i.final_qty, i.reason_code,
+                ult.fecha::text AS ultimo_inventario, k.ultima_venta, (k.sku IS NOT NULL) AS en_kdil
+           FROM commercial.inventory_count_items i
+           CROSS JOIN ult
+           LEFT JOIN catalog.products p ON p.id = i.product_id
+           LEFT JOIN k ON k.sku = p.sku::text
+          WHERE i.count_id = ? AND i.final_qty IS NOT NULL AND i.final_qty <> i.expected_qty
+          ORDER BY abs(i.final_qty - i.expected_qty) DESC`,
+        [countId, countId],
+      );
+      type Fila = { item_id: string; product_id: string | null; sku: string | null; expected_qty: string; final_qty: string;
+        reason_code: string | null; ultimo_inventario: string | null; ultima_venta: string | null; en_kdil: boolean };
+      const renglones = (rows as Fila[]).map((r) => {
+        const diferencia = ajusteContraLaFoto(Number(r.final_qty), Number(r.expected_qty));
+        const sinVenta = !r.ultimo_inventario
+          ? { code: 'sin_venta_desde_ultimo_inventario', medido: false as const, motivo: 'La sucursal no tiene inventario físico previo en Kepler.' }
+          : !r.en_kdil
+            ? { code: 'sin_venta_desde_ultimo_inventario', medido: false as const, motivo: 'El producto no tiene fila en kdil.' }
+            : {
+                code: 'sin_venta_desde_ultimo_inventario', medido: true as const,
+                aplica: r.ultima_venta == null || r.ultima_venta < r.ultimo_inventario,
+                ultima_venta: r.ultima_venta,
+                ultimo_inventario: r.ultimo_inventario,
+              };
+        return {
+          item_id: r.item_id, product_id: r.product_id, sku: r.sku, diferencia, reason_code: r.reason_code,
+          sospechas: [
+            sinVenta,
+            { code: 'par_en_familia', medido: false as const, motivo: 'No hay catálogo de familias de productos (ICR.Z0.6).' },
+          ],
+        };
+      });
+      return { folio: count.folio, regla: esCuadreACero(count) ? 'cuadre_a_cero' : 'no_contado_no_es_cero', renglones };
+    });
+  }
+
   async reconcile(countId: string) {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
 
@@ -3441,6 +5056,10 @@ export class InventoryCountService {
         throw new ConflictException(
           `El folio ${count.folio} ya tiene su ajuste aplicado; no se reconcilia dos veces.`,
         );
+
+      // ⭐⭐ `[ICR.Z1.1]` `[ICR.Z1.9]` El inventario total tiene su propio cierre: cuadre a cero tras
+      // el acta, causa obligatoria, segunda firma por monto, y NO escribe existencia (principio 5).
+      if (esCuadreACero(count)) return this.reconciliarCuadreACero(trx, count, uid, t0);
 
       const items = await this.renglonesConEquivalencia(trx, countId);
 
@@ -3486,19 +5105,9 @@ export class InventoryCountService {
       // `counted_by_N` guarda sólo a quien capturó ÚLTIMO. Quien contó y fue «desplazado» por
       // una captura posterior desaparecería de la lista de participantes y podría autorizar su
       // propio conteo. La bitácora es append-only: ahí están todos.
-      const participants = new Set<string>();
-      items.forEach((it) => {
-        [it.counted_by_1, it.counted_by_2, it.counted_by_3, it.resolved_by].forEach(
-          (c) => c && participants.add(c),
-        );
-      });
-      const capturadores = await trx('commercial.inventory_count_scan_log')
-        .where({ count_id: countId })
-        .whereNotNull('applied_by')
-        .distinct('applied_by');
-      (capturadores as { applied_by: string | null }[]).forEach(
-        (c) => c.applied_by && participants.add(c.applied_by),
-      );
+      // `[ICR.Z1.10]` La lista vive en `participantesDelFolio`: la usan también la segunda firma
+      // y el contraajuste, y una sola definición es la que no se separa.
+      const participants = await this.participantesDelFolio(trx, countId, items);
       if (uid && participants.has(uid))
         throw new ForbiddenException(
           'Segregación de funciones: quien contó o resolvió ítems del folio no puede autorizar la reconciliación.',
@@ -3811,7 +5420,8 @@ export class InventoryCountService {
    *
    * ⭐ `[ICR.T0]` El motivo es OBLIGATORIO para todos, no sólo para la llave acotada: el flujo
    * documentado dice «con el motivo registrado» y el detalle del folio cancelaba sin mandar
-   * ninguno. Queda en `notes` del folio (`Cancelado: <motivo>.`), donde ya lo dejaba el Andén.
+   * ninguno. Queda en `notes` del folio, en su propia línea al final
+   * (`[Cancelado] <quién> · <fecha> · Motivo: <motivo>`).
    */
   async cancel(
     countId: string,
@@ -3855,12 +5465,19 @@ export class InventoryCountService {
           );
         }
       }
+      // ⭐ `[ICR.T0]` El motivo va AL FINAL, en su propia línea y con el mismo formato que el
+      // avance forzado (`[Etiqueta] … · quién · fecha · Motivo: …`). Antes se pegaba AL PRINCIPIO y
+      // sin salto, así que el historial quedaba al revés y no se podía leer por línea.
+      const quien = this.tenantCtx.get()?.username || this.userId() || 'sin usuario';
       await trx('commercial.inventory_counts')
         .where({ id: countId })
         .update({
           status: 'cancelled',
           closed_at: trx.fn.now(),
-          notes: `Cancelado: ${motivo}. ${count.notes || ''}`.trim(),
+          notes: trx.raw(
+            `concat_ws(chr(10), NULLIF(notes, ''), ?::text || to_char(now() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI') || ?::text)`,
+            [`[Cancelado] ${quien} · `, ` · Motivo: ${motivo}`],
+          ),
           updated_at: trx.fn.now(),
           updated_by: this.userId(),
         });
@@ -4233,6 +5850,30 @@ export class InventoryCountService {
           current_pass: pass,
           message: `El folio ya está en la fase ${pass}: alguien avanzó mientras tanto. Recarga antes de decidir.`,
         });
+
+      /*
+        ⛔⛔ `[ICR.UI.1]` + etapa 5 del plan: **sin acta de cobertura, un folio TOTAL no pasa a
+        revisión.** Va ANTES de mirar los faltantes a propósito: `forzar` (con su motivo) mueve la
+        fase por encima de lo no contado, pero NUNCA por encima del acta — el acta es la prueba de
+        que no se saltó nada, y sin ella el cero borraría mercancía que existe. Se firma en
+        `POST :id/gate/sign`, sólo con la compuerta verde en ese instante. Tabla ausente (falta la
+        migración) = no firmada: se dice, no se deja pasar. El paso 1→2 del doble conteo no la pide.
+      */
+      const aRevision = !(pass === 1 && count.blind_double_count);
+      if (aRevision && count.type === 'full') {
+        const firmada = await actaDeCoberturaFirmada(trx, countId, pass);
+        if (firmada !== true)
+          throw new ConflictException({
+            statusCode: 409,
+            error: 'Conflict',
+            code: 'ACTA_DE_COBERTURA_SIN_FIRMAR',
+            fase: pass,
+            message:
+              firmada === null
+                ? 'No se puede pasar a revisión: falta la migración del acta de cobertura (20261202000427).'
+                : `Falta firmar el acta de cobertura de la vuelta ${pass}: el folio total no pasa a revisión sin ella, ni forzando.`,
+          });
+      }
       const col = pass >= 2 ? 'count_2' : 'count_1';
 
       /*
@@ -4397,8 +6038,11 @@ export class InventoryCountService {
     if (result.next === 'review') {
       try {
         const cmp = await this.computeDiscrepancies(countId);
+        // ⛔ `[ICR.T0]` Un cero redondo no se publica: los que no se compararon por la unidad se
+        // DICEN, o «0 discrepancias» se leería como «todo cuadró».
         this.logger.log(
-          `[ICR.M15] folio ${countId} pasó a revisión: ${cmp.discrepancies} discrepancia(s), ${cmp.resolved} resuelta(s) sola(s)`,
+          `[ICR.M15] folio ${countId} pasó a revisión: ${cmp.discrepancies} discrepancia(s), ${cmp.resolved} resuelta(s) sola(s), ` +
+            `${cmp.sin_equivalencia} sin comparar por unidad sin equivalencia`,
         );
       } catch (e) {
         this.logger.error(

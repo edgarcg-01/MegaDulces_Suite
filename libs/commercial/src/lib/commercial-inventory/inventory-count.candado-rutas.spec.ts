@@ -97,7 +97,10 @@ describe('AJE-2a · ninguna ruta sin candado', () => {
     // No es un número mágico: es el testigo de que alguien agregó o quitó una puerta.
     // `[ICR.Z1.8]` `[ICR.Z1.10]` 29 → 33: segunda firma, contraajuste, su aprobación y las sospechas
     // de causa (las cuatro con `@RequirePermissions` y SIN `@ContadorPuede`: revelan el teórico).
-    expect(RUTAS.length).toBe(33);
+    // `[ICR.Z1.18]` 33 → 34: `GET :id/products/search` (hoja «Buscar producto»), revisada a mano por el
+    // PM el 2-dic: `@ContadorPuede` + `ContarOAsignadoGuard`, como `resolve`; devuelve una lista blanca
+    // sin existencia, teórico, conteos ni precio (prueba negativa en buscador-del-folio.it.spec.ts).
+    expect(RUTAS.length).toBe(34);
   });
 
   it.each(RUTAS.map((r) => [`${r.metodo} /${r.ruta}`, r] as const))(

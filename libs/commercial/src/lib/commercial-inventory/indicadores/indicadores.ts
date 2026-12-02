@@ -76,6 +76,8 @@ export interface RenglonLeido {
   readonly causa_code?: string | null;
   /** Rótulo de la causa (catálogo), o el código si el catálogo no existe. */
   readonly causa?: string | null;
+  /** `[ICR.Z1.9]` El ajuste que dejó el cierre (`adjustment_qty`, agente D). `null` = sin cerrar o sin la columna. */
+  readonly ajuste?: number | null;
 }
 
 export interface PersonaLeida {
@@ -98,6 +100,8 @@ export interface MapaLeido {
   readonly estados: readonly EstadoDeRack[];
   /** Ubicaciones del mapa con su vuelta 1 cerrada. */
   readonly vuelta1_cerradas: number;
+  /** `[ICR.Z1.3]` Niveles declarados vacíos al cerrar (todas las vueltas). Ausente = el modelo no tiene niveles. */
+  readonly niveles_vacios?: number;
 }
 
 export interface LineaBaseFila {
@@ -236,8 +240,9 @@ export function calcularCobertura(m: MapaLeido): IndicadorICR<CoberturaDeUbicaci
       tomadas: cuenta('tomada'),
       libres: cuenta('libre'),
       nunca_entregadas: cuenta('nunca_entregada'),
+      ...(m.niveles_vacios === undefined ? {} : { niveles_declarados_vacios: m.niveles_vacios }),
     },
-    universo,
+    universo + (m.niveles_vacios === undefined ? '' : ` Niveles declarados vacíos al cerrar (todas las vueltas): ${m.niveles_vacios}.`),
   );
 }
 
@@ -263,10 +268,23 @@ export function calcularPasanACero(rs: readonly RenglonLeido[], cuadreACero: boo
   return medido(v, universo);
 }
 
-export function calcularDiferencia(rs: readonly RenglonLeido[], cuadreACero: boolean): IndicadorICR<DiferenciaSinIva> {
+export function calcularDiferencia(
+  rs: readonly RenglonLeido[],
+  cuadreACero: boolean,
+  /**
+   * ⭐ (integración, 2-dic) `true` = total ya reconciliado: neta y bruta salen del AJUSTE del cierre
+   * (`adjustment_qty`, la única fuente — decisión 16), y lo que no ajusta (capturar el documento,
+   * error de conteo) va aparte. Antes sumaba contado − foto en todo y metía los +$320 de un traspaso
+   * por capturar en el neto (lo encontró la simulación). Sin cerrar, la cifra se rotula «estimado».
+   */
+  reconciliado = false,
+): IndicadorICR<DiferenciaSinIva> {
   const total = cuadreACero;
+  const delCierre = total && reconciliado;
   let neta = 0;
   let bruta = 0;
+  let aparte = 0;
+  let renglonesAparte = 0;
   let inventario = 0;
   let inventarioIncompleto = 0;
   let conDiferencia = 0;
@@ -286,11 +304,19 @@ export function calcularDiferencia(rs: readonly RenglonLeido[], cuadreACero: boo
       fueraPorSinContar++;
       continue;
     }
-    const d = (r.contado ?? 0) - r.foto;
-    if (d === 0) continue;
+    const dif = (r.contado ?? 0) - r.foto;
+    // Del cierre: el ajuste que va a Kepler. Un renglón cerrado sin `adjustment_qty` (columna ausente)
+    // cae a la diferencia: es lo que el cierre habría ajustado sin causa que lo impida.
+    const d = delCierre && r.ajuste != null ? r.ajuste : dif;
+    if (dif === 0) continue;
     conDiferencia++;
     if (r.costo == null) {
       sinCosto++;
+      continue;
+    }
+    if (delCierre && d === 0) {
+      aparte += dif * r.costo;
+      renglonesAparte++;
       continue;
     }
     neta += d * r.costo;
@@ -300,6 +326,9 @@ export function calcularDiferencia(rs: readonly RenglonLeido[], cuadreACero: boo
     (total
       ? 'Todos los renglones del folio; lo no contado entra como cero (cuadre a cero, si se cerrara ahora). '
       : `Renglones contados (el folio no lleva cuadre a cero); fuera: ${plural(fueraPorSinContar, 'sin contar', 'sin contar')}. `) +
+    (delCierre
+      ? 'Del cierre: el ajuste que va a Kepler (adjustment_qty); lo que se resuelve capturando el documento o no ajusta va aparte. '
+      : 'ESTIMADO: contado − foto, antes de cerrar (las causas todavía pueden sacar renglones del ajuste). ') +
     'A costo, sin IVA. Neta = sobrantes menos faltantes; bruta = cada diferencia en valor absoluto. ' +
     `% del inventario = bruta / (teórico × costo)${inventarioIncompleto ? `, que no se publica: ${plural(inventarioIncompleto, 'renglón con teórico no tiene', 'renglones con teórico no tienen')} costo` : ''}.`;
   if (!rs.length) return noMedido('el folio no tiene renglones', universo);
@@ -310,6 +339,8 @@ export function calcularDiferencia(rs: readonly RenglonLeido[], cuadreACero: boo
     bruta_pct_del_inventario: inventarioIncompleto === 0 && inventario > 0 ? redondear((100 * bruta) / inventario, 2) : null,
     renglones_con_diferencia: conDiferencia,
     renglones_sin_costo: sinCosto,
+    base: delCierre ? 'ajuste_del_cierre' : 'estimado',
+    ...(delCierre ? { aparte_sin_iva: redondear(aparte, 2), renglones_aparte: renglonesAparte } : {}),
   };
   const faltas: string[] = [];
   if (sinCosto) faltas.push(`${plural(sinCosto, 'renglón con diferencia no tiene', 'renglones con diferencia no tienen')} costo`);
@@ -731,7 +762,9 @@ export function calcularIndicadores(e: EntradaIndicadores, o: OpcionesIndicadore
       : noLeido(e.linea_base, 'Último inventario físico de esa sucursal en Kepler.'),
     cobertura: e.mapa.ok ? calcularCobertura(e.mapa.datos) : noLeido(e.mapa, 'Ubicaciones del mapa.'),
     pasan_a_cero: R.ok ? calcularPasanACero(R.datos, esCuadreACero({ type: f.tipo, ritmo: f.ritmo ?? null })) : noLeido(R, 'Renglones que pasan a cero.'),
-    diferencia: R.ok ? calcularDiferencia(R.datos, esCuadreACero({ type: f.tipo, ritmo: f.ritmo ?? null })) : noLeido(R, 'Diferencia a costo, sin IVA.'),
+    diferencia: R.ok
+      ? calcularDiferencia(R.datos, esCuadreACero({ type: f.tipo, ritmo: f.ritmo ?? null }), f.status === 'reconciled')
+      : noLeido(R, 'Diferencia a costo, sin IVA.'),
     cambio_entre_vueltas: R.ok ? calcularCambioEntreVueltas(R.datos) : noLeido(R, 'Renglones con dos vueltas.'),
     ritmo,
     tiempo_por_ubicacion: tiempo,

@@ -22,20 +22,35 @@ export const MIN_CAPTURAS_PARA_RITMO = 10;
 /** Una ráfaga = esta cantidad o más de capturas de una persona en el mismo segundo (cola sin red). */
 export const MIN_CAPTURAS_POR_RAFAGA = 3;
 
+/** La hora de llegada al servidor (siempre existe). */
+export const HORA_DEL_SERVIDOR = 's.applied_at';
+/**
+ * ⭐ `[ICR.Z1.3]` (integración) La hora del TELÉFONO (`client_captured_at`, migración 20261202005143)
+ * cuando llegó; si no, la del servidor. Sin señal, `applied_at` puede llegar una hora tarde y en
+ * ráfaga: el ritmo con ella mide la cola, no a la persona. ⛔ Sólo si la columna existe.
+ */
+export const HORA_DEL_TELEFONO = 'COALESCE(s.client_captured_at, s.applied_at)';
+
 /** El folio y su bitácora de capturas, con el hueco contra la captura anterior de cada persona. */
-export const CTE_CAPTURAS = `
+export function cteCapturas(hora: string = HORA_DEL_SERVIDOR): string {
+  return `
   folio AS (SELECT id, warehouse_id, folio, current_pass, status, created_at FROM commercial.inventory_counts WHERE id = :count_id),
   s AS (
-    SELECT s.applied_by, s.applied_at, s.slot, s.aisle_id,
-           extract(epoch FROM s.applied_at - lag(s.applied_at) OVER (PARTITION BY s.applied_by ORDER BY s.applied_at)) / 60.0 AS gap_min
+    SELECT s.applied_by, ${hora} AS applied_at, s.slot, s.aisle_id,
+           extract(epoch FROM ${hora} - lag(${hora}) OVER (PARTITION BY s.applied_by ORDER BY ${hora})) / 60.0 AS gap_min
       FROM commercial.inventory_count_scan_log s JOIN folio f ON f.id = s.count_id)`;
+}
+export const CTE_CAPTURAS = cteCapturas();
 
 /** Una fila por persona: capturas, minutos activos y minutos presente. */
-export const CTE_POR_PERSONA = `${CTE_CAPTURAS}, p AS (
+export function ctePorPersona(hora: string = HORA_DEL_SERVIDOR): string {
+  return `${cteCapturas(hora)}, p AS (
         SELECT applied_by, count(*) AS capturas,
                sum(gap_min) FILTER (WHERE gap_min <= ${HUECO_MAXIMO_MIN}) AS min_activos,
                extract(epoch FROM max(applied_at) - min(applied_at)) / 60.0 AS min_presente
           FROM s GROUP BY 1)`;
+}
+export const CTE_POR_PERSONA = ctePorPersona();
 
 /** Una fila por ubicación TERMINADA (tomada y cerrada), con su zona, vuelta y minutos. */
 export const CTE_UBICACIONES_TERMINADAS = `
@@ -49,10 +64,13 @@ export const CTE_UBICACIONES_TERMINADAS = `
      WHERE r.finished_at IS NOT NULL AND r.taken_at IS NOT NULL)`;
 
 /** Personas del folio, crudas (el endpoint calcula percentiles y utilización con `indicadores.ts`). */
-export const SQL_PERSONAS = `WITH ${CTE_POR_PERSONA}
+export function sqlPersonas(hora: string = HORA_DEL_SERVIDOR): string {
+  return `WITH ${ctePorPersona(hora)}
   SELECT applied_by::text AS persona, capturas::int AS capturas,
          min_activos::float8 AS min_activos, min_presente::float8 AS min_presente
     FROM p`;
+}
+export const SQL_PERSONAS = sqlPersonas();
 
 /** Ubicaciones terminadas, crudas. */
 export const SQL_UBICACIONES_TERMINADAS = `WITH ${CTE_UBICACIONES_TERMINADAS}

@@ -29,6 +29,8 @@ import type {
   CrearPiezaBody,
   MoverPiezaBody,
   DerivarPiezasResult,
+  SetInventoryClassBody,
+  SetInventoryClassResult,
 } from '@megadulces/contracts';
 import { WarehouseLocationsService } from './warehouse-locations.service';
 import { WarehouseLocationsBulkService } from './warehouse-locations-bulk.service';
@@ -70,6 +72,16 @@ export class WarehouseLocationsController {
   @ApiOperation({ summary: 'Dar de alta UNA ubicación con el código [T|B][pasillo][rack 01-99][nivel 1-9].' })
   create(@Body() body: CreateWarehouseLocationBody): Promise<WarehouseLocationRow> {
     return this.svc.create(body);
+  }
+
+  // ── `[ICR.Z0.2]`/`[ICR.Z1.7]` El tipo PARA EL INVENTARIO ────────────────────────────────────
+  // Es catálogo (GESTIONAR, ya repartido: sin clave nueva). Un rack entero, niveles sueltos o muchos
+  // racks a la vez; lo leen la cola, la compuerta, el cierre y el informe del conteo.
+  @Patch('inventory-class')
+  @RequirePermissions(Permission.ALMACEN_UBICACIONES_GESTIONAR)
+  @ApiOperation({ summary: 'Cambia el tipo para el inventario (venta, bodega, andén, devoluciones, dañado, no vendible, ajeno, en tránsito) de racks enteros o niveles sueltos.' })
+  setInventoryClass(@Body() body: SetInventoryClassBody): Promise<SetInventoryClassResult> {
+    return this.svc.setInventoryClass(body);
   }
 
   // ── `[UB.2]` Captura masiva. Todo GESTIONAR: es catálogo, no piso. ──────────────────────────

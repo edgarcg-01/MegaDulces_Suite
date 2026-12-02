@@ -61,6 +61,7 @@ export type Calificacion =
 export const NOTA_SOBRANTE_POR_VERIFICAR =
   '[Sobrante por verificar] El libro estaba en 0 o negativo y se contó mercancía: otra persona lo confirma antes de resolverlo.';
 export const NOTA_NEGATIVO_A_LO_CONTADO = '[Negativo de Kepler] Llevado a lo contado (0).';
+export const NOTA_DENTRO_TOLERANCIA = '[Dentro de tolerancia] La diferencia cabe en la tolerancia del folio: causa puesta por el sistema.';
 
 /**
  * ⭐⭐ `[ICR.Z1.8]` **Califica un renglón cuyo valor ya se decidió** (las vueltas coinciden o la
@@ -85,6 +86,12 @@ export function calificarRenglon(p: { type?: string | null; libro: number; conta
   }
   if (p.umbralPct > 0 && Math.abs(variance) > (Math.abs(p.libro) * p.umbralPct) / 100)
     return { status: 'discrepancy', variance, nota: `Fuera de tolerancia (±${p.umbralPct}%): requiere recuento o resolución manual.` };
+  // ⭐ (integración, 2-dic) Automatizar: en un total, la diferencia que se resolvió sola DENTRO de una
+  // tolerancia declarada (> 0) ya tiene su causa —`dentro_tolerancia`—, sin que nadie la teclee. Con
+  // umbral 0 no hay tolerancia que invocar: la diferencia sigue pidiendo su causa a una persona.
+  // Los cíclicos no usan el catálogo cerrado: no cambian.
+  if (p.type === 'full' && p.umbralPct > 0 && variance !== 0)
+    return { status: 'resolved', final_qty: p.contado, variance, reason_code: CAUSA_DENTRO_TOLERANCIA, nota: NOTA_DENTRO_TOLERANCIA };
   return { status: 'resolved', final_qty: p.contado, variance, reason_code: null, nota: null };
 }
 
@@ -181,6 +188,15 @@ export const CAUSAS_DE_DIFERENCIA: readonly CausaDeDiferencia[] = [
 export const CAUSA_NO_ENCONTRADO = 'no_encontrado_recuento';
 /** La causa que pone el sistema a un negativo de Kepler no contado (pasa a 0: es una entrada). */
 export const CAUSA_NEGATIVO_KEPLER = 'negativo_kepler';
+/**
+ * ⛔ (integración, decisión del PM 2-dic) La línea de Kepler de los **códigos de promoción** («PROMOCIONES
+ * MKT», `kdii.c3 = 341`, p. ej. «2 TIPITIN = GRATIS 1 WAFER»): son códigos virtuales que no están en un
+ * anaquel. Un folio total NO los siembra (el cuadre a cero los mandaría a 0) y la compuerta no los pide:
+ * van en la lista aparte del informe (K), «se corrigen en Kepler, no se cuentan».
+ */
+export const LINEA_PROMOCIONES_MKT = '341';
+/** `[ICR.Z1.8]` La causa que el sistema pone a una diferencia resuelta sola dentro de la tolerancia. */
+export const CAUSA_DENTRO_TOLERANCIA = 'dentro_tolerancia';
 
 export const CODIGOS_DE_CAUSA: readonly string[] = CAUSAS_DE_DIFERENCIA.map((x) => x.code);
 

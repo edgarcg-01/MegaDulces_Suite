@@ -24,6 +24,10 @@ export type CapturaEnCola = InventoryScanPending & {
   undo_of?: string | null;
   /** ⭐ `[ICR.Z1.3]` El NIVEL del rack (`warehouse_bins.id`) donde se capturó. Sin índice: Dexie no sube de versión. */
   bin_id?: string | null;
+  /** ⭐ `[ICR.Z1.4]` La captura MIXTA («3 cajas + 7 piezas»): sus partes. Sin índice: Dexie no sube de versión. */
+  partes?: { unidad: string; cantidad: number }[] | null;
+  /** ⭐ `[ICR.Z1.17]` La persona dijo «no es este producto»: el código escaneado viaja junto al producto elegido. */
+  codigo_cruzado?: boolean;
 };
 
 /** `[ICR.T0]` Quién pide el reintento: la persona (`manual`) o un disparador en que la causa pudo cambiar. */
@@ -76,6 +80,9 @@ export interface AvisoDeCaptura {
 
 /** Lo que contesta `POST :id/count`. Sólo los campos que este servicio mira. */
 interface RespuestaDeCaptura {
+  /** `[ICR.Z1.17]` El escaneo ya estaba en el folio (p. ej. el supervisor le puso nombre). */
+  duplicate?: boolean;
+  product_id?: string | null;
   /** `[ICR.Z1.3]` La captura no entró: queda para otra persona (segundo conteo). */
   lo_cuenta_otro?: boolean;
   message?: string;
@@ -198,6 +205,50 @@ export class InventoryOfflineService {
    * persona). La pantalla la quita de «llevas» y lo dice sin rojo.
    */
   readonly loCuentaOtro = signal<{ scan_uuid: string; nombre: string | null; mensaje: string }[]>([]);
+  /**
+   * ⭐ `[ICR.Z1.17]` Escaneos sin nombre (o ambiguos) a los que el SUPERVISOR ya les puso nombre: el
+   * servidor contesta «repetido» con el producto. Salen de la bandeja y la pantalla lo dice en una línea.
+   */
+  readonly nombradasPorElSupervisor = signal<{ scan_uuid: string; nombre: string | null }[]>([]);
+  /** Cuándo se preguntó por última vez por cada escaneo de la bandeja. */
+  private readonly ultimaConsultaPorEscaneo = new Map<string, number>();
+  quitarNombrada(scanUuid: string) {
+    this.nombradasPorElSupervisor.update((a) => a.filter((x) => x.scan_uuid !== scanUuid));
+  }
+
+  /**
+   * ⭐ `[ICR.Z1.17]` **¿El supervisor ya le puso nombre?** Se reenvía cada escaneo de la bandeja de
+   * ambiguos con su MISMO `scan_uuid` y su código (como al subirlo): si ya entró al folio, el servidor
+   * contesta «repetido» con el producto y el escaneo sale de la bandeja; si no, contesta como siempre y
+   * se queda. Idempotente por `scan_uuid`; a lo más una vez cada 30 s POR escaneo (un tope global lo
+   * gastaba la carga de la pantalla y el escaneo recién llegado no se consultaba).
+   */
+  async consultarNombradasPorElSupervisor(countId: string): Promise<number> {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
+    const ahora = Date.now();
+    const bandeja = (await this.db.inventoryScans.toArray())
+      .filter((x) => x.count_id === countId && x.estado === 'ambiguo' && !x.sincronizado && !!x.barcode && !!x.scan_uuid)
+      .filter((x) => ahora - (this.ultimaConsultaPorEscaneo.get(x.scan_uuid) ?? 0) >= 30_000);
+    for (const x of bandeja) this.ultimaConsultaPorEscaneo.set(x.scan_uuid, ahora);
+    let nombradas = 0;
+    for (const x of bandeja) {
+      try {
+        const res = await firstValueFrom(
+          this.http.post<RespuestaDeCaptura>(`${this.apiUrl}/commercial/inventory/counts/${countId}/count`, {
+            scan_uuid: x.scan_uuid, capture_pass: x.capture_pass, quantity: x.quantity, unit: x.unit ?? undefined,
+            barcode: x.barcode, ...(x.aisle_id ? { aisle_id: x.aisle_id } : {}),
+          }),
+        );
+        if (res?.duplicate) {
+          await this.db.inventoryScans.update(x.scan_uuid, { sincronizado: true, estado: 'pendiente', motivo_descarte: undefined, candidatos: undefined });
+          this.nombradasPorElSupervisor.update((a) => [...a.filter((y) => y.scan_uuid !== x.scan_uuid), { scan_uuid: x.scan_uuid, nombre: res.product_name ?? null }]);
+          nombradas++;
+        }
+      } catch { /* sigue sin nombre (o sin red): se queda en la bandeja */ }
+    }
+    if (nombradas) await this.refreshPending();
+    return nombradas;
+  }
   quitarLoCuentaOtro(scanUuid: string) {
     this.loCuentaOtro.update((a) => a.filter((x) => x.scan_uuid !== scanUuid));
   }
@@ -440,6 +491,10 @@ export class InventoryOfflineService {
     undo_of?: string | null;
     /** ⭐ `[ICR.Z1.3]` El nivel donde está contando (la etiqueta que escaneó). */
     bin_id?: string | null;
+    /** ⭐ `[ICR.Z1.4]` Las partes de una captura mixta (`quantity` = su suma; va con `capture_kind: 'add'`). */
+    partes?: { unidad: string; cantidad: number }[] | null;
+    /** ⭐ `[ICR.Z1.17]` El código escaneado marca OTRO producto: viaja con el elegido. */
+    codigo_cruzado?: boolean;
   }): Promise<void> {
     const ahora = new Date().toISOString();
     const fila: CapturaEnCola = {
@@ -463,6 +518,8 @@ export class InventoryOfflineService {
       ...(scan.capture_kind ? { capture_kind: scan.capture_kind } : {}),
       ...(scan.undo_of ? { undo_of: scan.undo_of } : {}),
       ...(scan.bin_id ? { bin_id: scan.bin_id } : {}),
+      ...(scan.partes?.length ? { partes: scan.partes } : {}),
+      ...(scan.codigo_cruzado ? { codigo_cruzado: true } : {}),
     };
     await this.db.inventoryScans.put(fila);
     await this.refreshPending();
@@ -807,13 +864,18 @@ export class InventoryOfflineService {
               // `[ICR.M3]` El rack donde estaba parada la persona. Se omite cuando no hay —el
               // servidor lo toma como «sin rack»—, y nunca se manda vacío.
               ...(s.aisle_id ? { aisle_id: s.aisle_id } : {}),
-              ...(s.product_id ? { product_id: s.product_id } : { barcode: s.barcode }),
+              // `[ICR.Z1.17]` «¿No es este producto?»: el código escaneado viaja como `scanned_barcode` (el
+              // servidor lo guarda en la bitácora como testigo del código cruzado). ⛔ NUNCA como `barcode`
+              // junto a `product_id`: en folios de inventory el servidor resuelve primero por `barcode`.
+              ...(s.product_id ? { product_id: s.product_id, ...((s as CapturaEnCola).codigo_cruzado && s.barcode ? { scanned_barcode: s.barcode } : {}) } : { barcode: s.barcode }),
               // ⭐ `[ICR.Z1.14]` Qué ES la captura. Una guardada por la versión anterior no lo trae y
               //    el servidor la trata como siempre (reemplaza).
               ...(s.capture_kind ? { capture_kind: s.capture_kind } : {}),
               ...(s.undo_of ? { undo_of: s.undo_of } : {}),
               // ⭐ `[ICR.Z1.3]` El nivel. Una guardada antes no lo trae: viaja sin nivel, como hasta hoy.
               ...((s as CapturaEnCola).bin_id ? { bin_id: (s as CapturaEnCola).bin_id } : {}),
+              // ⭐ `[ICR.Z1.4]` La captura mixta viaja con sus partes; el servidor resuelve cada factor.
+              ...((s as CapturaEnCola).partes?.length ? { partes: (s as CapturaEnCola).partes } : {}),
               // `[ICR.T0]` La hora del teléfono. El servidor todavía no la lee (T2): es opcional.
               captured_at: s.captured_at ?? s.client_ts,
             }),
@@ -827,6 +889,8 @@ export class InventoryOfflineService {
           });
           out.synced++;
           this.registrarAviso(s, res);
+          if (res?.duplicate && res.product_id && s.product_id && res.product_id !== s.product_id)
+            this.nombradasPorElSupervisor.update((a) => [...a.filter((y) => y.scan_uuid !== s.scan_uuid), { scan_uuid: s.scan_uuid, nombre: res.product_name ?? null }]);
         } catch (e: any) {
           // `[ICR.T0]` Una sola regla decide, escrita y probada en `cola-de-captura.fallo.ts`.
           const fallo = this.clasificar(e, s);

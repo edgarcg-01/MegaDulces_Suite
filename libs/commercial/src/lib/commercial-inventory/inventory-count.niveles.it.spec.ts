@@ -352,6 +352,11 @@ suite('[ICR.Z1.3][ICR.Z0.8] la captura lleva el nivel y el conteo completa el ma
     const e = await escenario(['a', 'b']);
     await trx('catalog.products').where({ id: e.p['a'] }).update({ unit_sale: 'PZA', unit_purchase: 'CJA', factor_purchase: null });
     await trx('catalog.products').where({ id: e.p['b'] }).update({ unit_sale: 'PZA', unit_purchase: 'CJA', factor_purchase: 12 });
+    // `[ICR.Z0.3]` (enganche de L sobre N2) Un factor sólo convierte si está VERIFICADO: la ficha de
+    // Kepler de «b» trae el testigo de costo (caja 120 = 12 × pieza 10). Sin él, el 12 del catálogo es
+    // relleno y la captura queda sin equivalencia (lo prueba `inventory-count.mixta.it.spec.ts`).
+    const { sku: skuB } = await trx('catalog.products').where({ id: e.p['b'] }).first('sku');
+    await trx('kepler_ods.kdii').where({ c1: skuB }).update({ c77: '10', c78: 120 });
     // La vista del ERP publica display_box_factor = 1 cuando no resolvió el factor: el defecto lo tomaba.
     const erp = await trx.raw('SELECT display_box_factor::float8 AS f FROM analytics.v_erp_stock_on_hand WHERE product_id = ?', [e.p['a']]);
     expect(Number(erp.rows[0]?.f)).toBe(1);

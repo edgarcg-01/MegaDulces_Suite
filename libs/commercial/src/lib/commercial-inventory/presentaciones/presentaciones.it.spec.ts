@@ -185,9 +185,12 @@ suite('[ICR.Z0.3] presentaciones verificadas al fijar a mano (Postgres real, tra
   it('2 · ⛔ CONFLICTO: una distinta no pisa a la vigente, y la unidad deja de estar verificada', async () => {
     const { wh, p } = await escenario();
     const a = await contado(wh, p, [{ quantity: 10, unit: 'CJA' }]);
-    await fijar(a.folio, a.item, 240);
-    // Otro folio en OTRO almacén, el MISMO producto: alguien fija 120 por 10 cajas → 12.
+    // Otro folio en OTRO almacén, el MISMO producto, contado ANTES de que se fijara la primera (si se
+    // contara después, `submitCount` ya convertiría con la caja verificada —enganche de L— y no
+    // quedaría nada sin equivalencia que fijar).
     const b = await contado(await otroAlmacen(p), p, [{ quantity: 10, unit: 'CJA' }]);
+    await fijar(a.folio, a.item, 240);
+    // Alguien fija 120 por 10 cajas → 12.
     const r = await fijar(b.folio, b.item, 120);
     expect(r.presentacion).toMatchObject({ guardada: true, estado: 'conflicto', factor: 12, factor_que_contradice: 24 });
     const filas = await presentaciones(p);

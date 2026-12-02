@@ -113,6 +113,8 @@ suite('[ICR.Z1.6] La compuerta en el sistema (Postgres real, transacción revert
     if (!tienePliegue) await migUp(MIG('20261202000639_icr_z1_14_la_captura_suma_y_se_deshace.js'), trx);
     if (!(await existe('commercial.inventory_count_coverage_acts'))) await migUp(MIG('20261202000427_icr_z1_6_compuerta_recuentos_muestras_fuera_y_acta.js'), trx);
     if (!(await existe('commercial.v_product_bin_location'))) await migUp(MIG('20261127150434_icr_c0_v_product_bin_location.js'), trx);
+    // `[ICR.Z1.17]` Sin la tabla de «sin nombre» la compuerta bloquea (no medido, nunca cero).
+    if (!(await existe('commercial.inventory_count_unidentified_scans'))) await migUp(MIG('20261202085730_icr_z1_17_productos_sin_nombre.js'), trx);
 
     for (const k of Object.keys(U) as (keyof typeof U)[]) U[k] = await persona(k);
     const [b] = await trx('catalog.brands').insert({ tenant_id: M, nombre: 'ICR.Z1.6 marca' }).returning('id');

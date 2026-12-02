@@ -163,6 +163,22 @@ describe('[ICR.Z1.C] compuerta del cuadre a cero', () => {
       expect(c.cumplida).toBe(false);
       expect(c.cifra).toMatchObject({ hechas: 2, de: 2 });
       expect(c.faltan.items[0]).toMatchObject({ clave: 'sin-rack' });
+      // ⛔ (integración, 2-dic) El texto cuenta el MISMO universo que la cifra: el montón se nombra
+      // aparte, no se suma a «N ubicaciones abiertas» (la simulación vio «8 abiertas» junto a «0 de 7»).
+      expect(c.trabajo).toBe('el montón «sin rack» abierto');
+      expect(c.trabajo).not.toMatch(/ubicaci(ón|ones) abiertas?/);
+    });
+
+    it('⛔ texto y cifra dicen lo mismo con ubicaciones abiertas Y el montón abierto', () => {
+      const e = base();
+      if (!e.mapa.medido) throw new Error();
+      e.mapa.datos.sin_rack = { estado: 'libre', tomada_por: null };
+      for (const u of e.mapa.datos.ubicaciones) u.estado = 'libre';
+      const c = cond(ev(e), 1);
+      const de = e.mapa.datos.ubicaciones.length;
+      expect(c.cifra).toMatchObject({ hechas: 0, de });
+      // Abiertas del texto = de − hechas de la cifra; el montón, aparte.
+      expect(c.trabajo).toBe(`${de} ubicaciones abiertas y el montón «sin rack» abierto`);
     });
 
     it('⛔ mapa vacío no es «todo cerrado»: NO MEDIDA (cero redondo)', () => {

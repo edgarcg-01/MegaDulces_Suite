@@ -274,6 +274,9 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     if (!yaTieneVista[0]?.v) await migUp(MIG('20261130122553_icr_m8_cola_sobre_ubicaciones_reales.js'), knex);
     // `[ICR.Z1.2]` closed_empty + autor. Idempotente: se corre siempre.
     await migUp(MIG('20261202000315_icr_z1_2_rack_cerrado_vacio.js'), knex);
+    // `[ICR.Z1.16]` La ayuda por niveles (decisión 22): sin anaquel libre, la cola reparte niveles o
+    // manda a recontador; ya no contesta `sin_libres`. Idempotente: se corre siempre.
+    await migUp(MIG('20261202071719_icr_z1_16_ayuda_por_niveles.js'), knex);
 
     const [b] = await knex('catalog.brands').insert({ tenant_id: M, nombre: `ICR.M8 marca ${sufijo()}` }).returning('id');
     marca = b.id as string;
@@ -429,10 +432,11 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     expect(r.rack!.code).toBe(SIN_RACK);
     expect(await estado(e.folio)).toHaveLength(1);
 
-    // Y el siguiente que llega no se queda sin respuesta: se le ofrece unirse (§4.6).
+    // Y el siguiente que llega no se queda sin respuesta. `[ICR.Z1.16]` (decisión 22): el montón no
+    // tiene niveles que partir, así que pasa a recontador; unirse sigue existiendo, explícito.
     const r2 = await svc(p('beto')).takeNext(e.folio);
-    expect(r2.estado).toBe('sin_libres');
-    expect(r2.puedes_unirte.map((x) => x.code)).toEqual([SIN_RACK]);
+    expect(r2.estado).toBe('recontador');
+    expect(r2.motivo).toBe('Ya no quedan anaqueles por repartir: ve con tu supervisor por la lista de recuento');
     const j = await svc(p('beto')).join(e.folio, { aisle_id: null });
     expect(j.rack.code).toBe(SIN_RACK);
     // Unirse NO cambia de dueño: el rack sigue siendo de quien lo tomó.
@@ -455,7 +459,8 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     await svc(beto).finish(e.folio, { aisle_id: null }); // y lo cierra: ya no le queda nada libre
 
     const sinLibres = await svc(beto).takeNext(e.folio);
-    expect(sinLibres.estado).toBe('sin_libres');
+    // `[ICR.Z1.16]` J-01 no tiene niveles en el mapa: nada que partir → recontador (antes `sin_libres`).
+    expect(sinLibres.estado).toBe('recontador');
     await svc(beto).join(e.folio, { aisle_id: e.rack['J-01'] }); // se une al de Ana
 
     const item = await renglon(e.folio, e.rack['J-01']);
