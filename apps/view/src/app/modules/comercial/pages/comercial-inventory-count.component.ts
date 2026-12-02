@@ -1,3 +1,4 @@
+import { guardarTecladoDeLaApp, leerTecladoDeLaApp } from './conteo-preferencias';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 /** `[ICR.M40]` `timeout` para que la descarga del catálogo no pueda quedarse colgada. */
@@ -3463,8 +3464,8 @@ export class ComercialInventoryCountComponent {
   readonly admiteDecimalesAhora = computed(() => admiteDecimales(this.unidadEnviada() ?? this.unidad()));
 
   // ── ⭐ `[ICR.Z1.21]` TECLADO DE LA APP (lector Eyoyo = teclado físico: Android esconde el suyo) ──
-  /** Se recuerda en ESTE teléfono: quien tiene lector lo activa una vez. */
-  readonly tecladoApp = signal<boolean>((() => { try { return localStorage.getItem('ic-teclado-app') === '1'; } catch { return false; } })());
+  /** Se recuerda en ESTE teléfono (conteo-preferencias.ts: sólo gustos del aparato, nunca la fase). */
+  readonly tecladoApp = signal<boolean>(leerTecladoDeLaApp());
   /** Lo tecleado en el teclado de la app (texto, para no perder «3.» mientras se escribe «3.5»). */
   readonly textoTeclado = signal('');
   /** 1-9 · punto (sólo si la unidad admite decimales, si no un hueco) · 0 · borrar. */
@@ -3483,7 +3484,7 @@ export class ComercialInventoryCountComponent {
   alternarTecladoApp(): void {
     const v = !this.tecladoApp();
     this.tecladoApp.set(v);
-    try { localStorage.setItem('ic-teclado-app', v ? '1' : '0'); } catch { /* sin almacenamiento: dura esta sesión */ }
+    guardarTecladoDeLaApp(v);
   }
   tecla(t: string): void {
     let s = this.textoTeclado();
