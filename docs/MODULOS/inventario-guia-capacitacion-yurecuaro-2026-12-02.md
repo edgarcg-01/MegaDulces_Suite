@@ -40,9 +40,8 @@ El método es **cuadre a cero**: al final, la existencia es exactamente lo conta
 |---|---|---|---|
 | 2 · Preparación | Apartar con letrero lo dañado, las devoluciones y lo ajeno; juntar cajas abiertas; teléfonos cargados y con catálogo descargado | Encargado y supervisores | Esta guía |
 | 3 · Corte | Cerrar la tienda; cancelar el folio de prueba; **abrir el folio total en ese momento** (la foto); generar el **acta de corte** | Capitán y Sistemas | `database/scripts/icr/acta-de-corte.js` + firmas |
-| 4 · Conteo, vuelta 1 | Conteo ciego por anaquel (§4) | Contadores | Pantalla de conteo |
-| 5 · Cobertura | **Hoja de recuento de «pasan a cero»**; otra persona busca cada producto: si está, lo captura; **si no está, captura 0 a propósito**. Muestra por zona. Acta de cobertura firmada. Recién entonces se avanza | Recuento, supervisores, capitán | `database/scripts/icr/pasan-a-cero.js` + §10 |
-| 4 y 5 · Vuelta 2 | Igual, con otras personas | Todos | Lo mismo |
+| 4 · Conteo, vueltas 1 y 2 | Conteo ciego por anaquel (§4). **La vuelta 2 de cada anaquel empieza sola** en cuanto se termina su vuelta 1, con otra persona; nadie espera. Comida en dos turnos | Contadores | Pantalla de conteo |
+| 5 · Cobertura | **Al acabarse los anaqueles de cada vuelta**: los recontadores (§4b) buscan lo que nadie encontró con la hoja de «pasan a cero»; si está, lo capturan; **si no, capturan 0 a propósito**, siempre alguien que no lo contó. Muestra por zona y acta de cobertura firmadas; entonces el supervisor avanza el folio | Recontadores, supervisores, capitán | `database/scripts/icr/pasan-a-cero.js` + filtros «Pendientes» / «Contados» + §10 |
 | 6 · Conciliación | Lo que no cuadra entre vueltas se recuenta por un tercero; lo que siga sin cuadrar se resuelve con cantidad final y **causa** | Supervisores | Pantalla del folio + §10 |
 | 7 · Ajuste | Reconciliar quien no contó ni resolvió; **no recalcular después**; Sistemas lleva a lo contado todo lo que Kepler traía en **negativo** (se haya contado o no) con una entrada N-A-30, **generada con la tienda todavía cerrada**, y genera el archivo para Kepler | Capitán, Contraloría, Sistemas | `database/scripts/icr/cierre-negativos-y-sobrantes.js` |
 | 8 · Indicadores | Ritmo, tiempo por anaquel y exactitud contra la línea base (61.1 % en septiembre) | Sistemas | `database/scripts/icr/medir-cuadrilla.js` |
@@ -64,6 +63,7 @@ El método es **cuadre a cero**: al final, la existencia es exactamente lo conta
 - [ ] **Tienda cerrada** y sin recibir ni enviar mercancía mientras se cuenta.
 - [ ] **Cada persona tiene su usuario** y puede entrar a la Suite desde su teléfono. Nadie comparte usuario: el sistema necesita saber quién contó qué.
 - [ ] ⛔ **Cancelar el folio de prueba `INV-2026-00017`** (cíclico, 259 productos, abierto el 1-dic). Mientras siga vivo, **el sistema no deja abrir el total**: un producto no puede estar en dos folios vivos a la vez. Lo decide el capitán con Sistemas, confirmando que nadie lo está usando.
+- [ ] **Ubicaciones sin etiqueta pegada: desactivadas** (Almacén → Ubicaciones). Si alguna se queda y tiene mercancía, **asígnale al menos un producto real**. ⛔ **Todo cambio de ubicaciones va ANTES de abrir el folio**: la cola de anaqueles se arma una sola vez (con el primer «Iniciar conteo» o al abrir el detalle del folio) y lo que cambie después ya no entra.
 - [ ] **El folio de inventario TOTAL está abierto** (ver §5, paso 1), ya con la tienda cerrada.
 - [ ] **El equipo está asignado al folio** (contadores y supervisores).
 - [ ] **Cada teléfono abrió la pantalla de conteo con señal al menos una vez** (para que descargue el catálogo).
@@ -94,10 +94,13 @@ El método es **cuadre a cero**: al final, la existencia es exactamente lo conta
    - Sin señal el botón no aparece hasta que vuelva: **anota en papel** lo que encontraste y súmalo al regresar la señal.
    - **Mismo producto en otro anaquel:** se **suma** solo (el producto está en dos lugares) y la pantalla te avisa dónde más se contó, sin decirte cuánto.
 8. **¿Te equivocaste?** En la lista de lo que acabas de contar tienes **«Corregir»** y **«Borrar»**. ⚠️ **Hazlo sólo con señal.**
-9. **Cuando el anaquel esté completo, toca «Terminé».** Te llega el siguiente.
-10. **Cuando ya no haya anaqueles, toca «Terminar»** para cerrar tu jornada. Antes, **mira que no te queden capturas sin subir**.
+9. **Cuando el anaquel esté completo, toca «Terminé» en ese momento.** Nunca te quedes con un anaquel ya contado. Te llega el siguiente: **puede ser de la segunda vuelta** (alguien más ya contó ahí la primera): no importa, cuéntalo igual, a ciegas. El sistema nunca te da la segunda vuelta de un anaquel que tú contaste.
+10. **Comida:** antes de ir, **termina tu anaquel y toca «Terminé»**. Al regresar, sigue con el que te tocó.
+11. **Si el supervisor anuncia «¡Fase 2!»:** toca la bandera **«Terminar»** y luego **«Volver a contar esta fase»**, hasta que tu pantalla diga **Fase 2**. Sigue contando.
+12. **Si la barra dice «No quedan racks libres»** o **«Sin rack»**, avisa al supervisor: te va a poner de recontador (§4b).
+13. **Al final del día, toca «Terminar»** para cerrar tu jornada. Antes, **mira que no te queden capturas sin subir**.
 
-**En la segunda vuelta** pasa lo mismo, con otros anaqueles. **El sistema no te deja contar un producto que tú ya contaste en la primera vuelta**: si te lo rechaza, es correcto. Sigue con lo demás y avisa al supervisor para que lo cuente otra persona.
+**El sistema no te deja contar en la segunda vuelta un producto que tú contaste en la primera**: si te lo rechaza, es correcto. Sigue con lo demás y avisa al supervisor para que lo cuente otra persona.
 
 ### Lo que puede pasarte y qué haces
 
@@ -111,6 +114,18 @@ El método es **cuadre a cero**: al final, la existencia es exactamente lo conta
 | Tienes que irte a media tarea | **Toca «Terminé» en tu anaquel antes de irte**, aunque te falte. Avisa al supervisor qué te faltó |
 
 ---
+
+## 4b. Si eres RECONTADOR — los productos que nadie encontró (el «cuadre a cero»)
+
+El folio **no avanza** hasta que **cada producto** tiene un conteo en esa vuelta. Lo que nadie encontró se busca y, si no está, **se captura 0 a propósito**. Eso es lo que hace que lo no contado no se quede en positivo. *(Procedimiento probado contra el sistema de hoy, 6 de 6 pruebas.)*
+
+**Vuelta 1** (cuando ya no quedan anaqueles de la vuelta 1 por repartir):
+1. Tu barra debe decir **«Sin rack»** o **«No quedan racks libres»**. ⛔ **Si tu barra muestra un código de anaquel (como BA03), NO captures ceros**: ese anaquel puede ser de la segunda vuelta y tu captura caería en la vuelta equivocada. Avisa al supervisor.
+2. El supervisor te da la **hoja de «pasan a cero»** (impresa por Sistemas) o te dicta la lista del filtro **«Pendientes»**. Empieza por arriba: primero lo que sí se vendió.
+3. **Busca cada producto** donde dice la hoja (o en toda la tienda si dice «sin ubicación»). Escanéalo y captura **la cantidad que encontraste**; **si no está, captura 0**. No recuentes un producto que diga que tú lo contaste.
+4. Marca en la hoja: cantidad, «No está» o «Recontó», y tu nombre. Al acabar la lista, **entonces sí** toca «Terminé».
+
+**Vuelta 2** (con la pantalla ya en **Fase 2**): igual, con la lista del filtro **«Contados»** que te da el supervisor (son los que no tienen segundo conteo). Puedes estar en cualquier anaquel o sin anaquel. **Lo hace una persona distinta de quien puso el primer conteo**: si el sistema te lo rechaza, pásaselo a otro recontador.
 
 ## 5. Si eres SUPERVISOR — paso a paso
 
@@ -129,14 +144,17 @@ El método es **cuadre a cero**: al final, la existencia es exactamente lo conta
    - **«En vivo»**: las capturas conforme entran, con quién y a qué hora. **No verás cantidades**: es a propósito.
    - **No toques «Calcular discrepancias» mientras se cuenta.** Manda el folio a revisión y no hay vuelta atrás.
 4. **Resuelve las dudas del piso**: códigos no reconocidos, cajas raras («× 1»), mercancía que no es de la tienda, dos productos que se parecen.
-5. **Avanzar a la segunda vuelta**: antes, la compuerta (§2b): la hoja de recuento de «pasan a cero» (si el producto está, se captura; si no, se captura 0 a propósito, siempre por otra persona), la muestra de tu zona y el acta de cobertura firmada. Recién entonces avanza de fase. **«Avanzar igual»** sólo con el OK del capitán, y **anota el motivo** en la bitácora de la mesa (hoy el sistema todavía no lo pide).
-6. **Segunda vuelta:** igual que la primera. El sistema reparte a otras personas.
-7. **Revisión de diferencias** (al terminar la segunda vuelta): el sistema compara las dos vueltas solo.
+5. **La segunda vuelta empieza sola, anaquel por anaquel**: cuando alguien toca «Terminé» en un anaquel de la vuelta 1, su vuelta 2 queda libre y la cola se la da a **otra persona**. No hay botón para iniciarla y **nadie espera** a que los demás terminen. Tú cuidas que cada quien toque «Terminé» al acabar.
+6. **La comida, en dos turnos**: el capitán la da cuando en «Anaqueles» ya no quedan de la vuelta 1 por empezar.
+7. **Los ceros de la vuelta 1** (cuando ya no quedan anaqueles de la vuelta 1 por repartir): quien vea «Sin rack» / «No quedan racks libres» pasa a **recontador** (§4b). Pide a Sistemas la hoja de «pasan a cero» o usa el filtro **«Pendientes»**. Cada producto: cantidad encontrada o **0 a propósito**, siempre por alguien que no lo contó.
+8. **Avanzar el folio a Fase 2**: cuando diga **«100 % cubierto»**, toca **«Avanzar a Fase 2 (conteo ciego)»**. Si sale la lista de faltantes, mándalos contar o, sólo con el OK del capitán y el motivo en la bitácora, **«Avanzar igual»**. Con 99.9 % o menos **no hay botón**: faltan productos; usa «Pendientes». Antes de avanzar: **muestra de tu zona** y **acta de cobertura** firmadas (§10). **Al avanzar, anuncia «¡Fase 2!»**: todos tocan «Terminar» y «Volver a contar esta fase» hasta ver **Fase 2**.
+9. **Los ceros de la vuelta 2**: filtro **«Contados»** (los que no tienen segundo conteo); un recontador **distinto** de quien puso el primero captura la cantidad o 0. Con 100 % toca **«Cerrar conteo y revisar»**.
+10. **Revisión de diferencias** (al terminar la segunda vuelta): el sistema compara las dos vueltas solo.
    - Donde coinciden, queda confirmado.
    - Donde no coinciden, o se alejan mucho de lo esperado, aparece como **diferencia**: mándala a **recontar con alguien que no contó ese producto**.
    - Si después de recontar sigue sin cuadrar, **resuélvela a mano** con el lápiz: **cantidad final y motivo**.
-8. **Reconciliar (cerrar)**: lo hace **una persona con la llave de cierre que NO contó ni resolvió diferencias**. Si el sistema no deja cerrar, te dice por qué (falta contar algo, hay diferencias abiertas, etc.). ⛔ **Después de reconciliar, nadie vuelve a tocar «Calcular discrepancias»**: hoy reabre el folio y el ajuste se aplicaría dos veces.
-9. **Después del cierre**: el archivo para Kepler lo genera Sistemas y alguien lo captura en Kepler. **Hasta que se capture, el inventario no está terminado.**
+11. **Reconciliar (cerrar)**: lo hace **una persona con la llave de cierre que NO contó ni resolvió diferencias**. Si el sistema no deja cerrar, te dice por qué (falta contar algo, hay diferencias abiertas, etc.). ⛔ **Después de reconciliar, nadie vuelve a tocar «Calcular discrepancias»**: hoy reabre el folio y el ajuste se aplicaría dos veces.
+12. **Después del cierre**: el archivo para Kepler lo genera Sistemas y alguien lo captura en Kepler. **Hasta que se capture, el inventario no está terminado.**
 
 ### Lo que NO hace el supervisor
 
