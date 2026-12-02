@@ -244,6 +244,23 @@ export interface ListMovementsQuery {
   sucursal_venta?: string;
   /** `[BFU.4.5.14]` 'true' → sin lo que se movió entre tus cuentas (el grupo `traspaso` de las dos direcciones). */
   de_fuera?: string;
+  /**
+   * `[CB.62.18]` Movimientos del libro por su `id`, separados por coma. Es el acceso directo: quien ya SABE cuáles
+   * son —porque la Suite los escribió y lo anotó— los abre en vez de buscarlos por importe entre 5,457 renglones.
+   *
+   * ⛔ Con este filtro **no se exige periodo**, y es a propósito: un id identifica el movimiento por sí solo, y
+   * exigir el periodo haría que el enlace muriera en silencio cuando el cargo es de otro mes que el seleccionado.
+   */
+  movement_ids?: string;
+}
+
+/** `[CB.62.18]` Cuántos movimientos puede pedir el acceso directo de una vez. Un día de comisiones trae 2–12. */
+export const TOPE_MOVIMIENTOS_POR_ID = 200;
+
+/** `[CB.62.18]` Los ids del acceso directo, ya validados: lo que no es un UUID no viaja a la consulta. */
+export function idsDeMovimiento(crudo: string | undefined | null, tope: number = TOPE_MOVIMIENTOS_POR_ID): string[] {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  return Array.from(new Set(String(crudo ?? '').split(',').map((s) => s.trim()).filter((s) => uuid.test(s)))).slice(0, tope);
 }
 
 @Injectable()
@@ -747,11 +764,16 @@ export class FinanceBankService {
    */
   async movements(q: ListMovementsQuery) {
     this.tenantCtx.requireTenantId();
-    if (!q.period && !q.account_id) throw new BadRequestException('period o account_id requerido');
+    // [CB.62.18] El acceso directo: ids concretos del libro. Se resuelve antes que nada porque cambia dos reglas
+    // —no pide periodo y no mezcla la descarga— y porque un id mal formado no debe llegar a la consulta.
+    const porId = idsDeMovimiento(q.movement_ids);
+    if (String(q.movement_ids ?? '').trim() && !porId.length) throw new BadRequestException('movement_ids no trae ningún id válido');
+    if (!porId.length && !q.period && !q.account_id) throw new BadRequestException('period o account_id requerido');
     const limit = Math.min(1000, Math.max(1, Number(q.limit) || 200));
     const offset = Math.max(0, Number(q.offset) || 0);
     return this.tk.run(async (trx) => {
-      const descarga = q.period ? await leerDescargaDelPeriodo(trx, q.period, q.account_id || undefined) : null;
+      // [CB.62.18] Con ids no hace falta leer la descarga entera: lo pedido son movimientos del LIBRO, por nombre.
+      const descarga = q.period && !porId.length ? await leerDescargaDelPeriodo(trx, q.period, q.account_id || undefined) : null;
       // [CB.65] Lo de la descarga trae su categoría (la del clasificador, la misma que se escribe al «usar el banco»):
       // los filtros de categoría y de grupo la alcanzan. «Sin clasificar» y conciliación siguen siendo del libro:
       // son trabajo sobre el libro, y un renglón de la descarga no se reclasifica ni se concilia aquí.
@@ -800,6 +822,8 @@ export class FinanceBankService {
           .leftJoin('finance.bank_statements as st', 'st.id', 'bm.statement_id');
         b.whereNull('bm.deleted_at'); // CB.23.3 — oculta filas barridas del Sheet
         b.whereRaw(`coalesce(ba.kind,'bank') <> 'cash'`); // CG — la caja general vive en su página, no en Bancos
+        // [CB.62.18] El id manda sobre el periodo: lo pedido es ESTE movimiento, no «éste si cae en el mes abierto».
+        if (porId.length) { b.whereIn('bm.id', porId); return b; }
         if (q.period) b.where('st.period', q.period);
         if (q.account_id) b.where('bm.bank_account_id', q.account_id);
         if (q.category_id) b.where('bm.category_id', q.category_id);

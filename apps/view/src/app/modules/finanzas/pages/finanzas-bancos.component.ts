@@ -231,7 +231,8 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
       <!-- ── COMISIONES: las comisiones de la terminal que faltan en Kepler (CB.62, sólo lee) ── -->
       @if (view() === 'comisiones') {
         <bancos-comisiones [data]="comisiones()" [loading]="comLoading()" [error]="comError()" (reintentar)="cargarComisiones()"
-                           [generando]="comGenerando()" [resultado]="comResultado()" (generar)="confirmarGenerarComisiones()" />
+                           [generando]="comGenerando()" [resultado]="comResultado()" (generar)="confirmarGenerarComisiones()"
+                           (verEnElLibro)="abrirMovimientos({ movIds: $event.ids, desde: $event.desde })" />
       }
 
 
@@ -282,7 +283,7 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
 
       <!-- [CB.64] MOVIMIENTOS: una ventana encima de la vista donde se pidió; cerrarla regresa a donde estabas. -->
       <app-side-peek mode="window" [width]="1240" [open]="movAbierta()" (openChange)="$event || cerrarMovimientos()"
-                     [title]="tituloMovimientos()" subtitle="Del más nuevo al más viejo, con lo que trajo la descarga del banco en la misma lista.">
+                     [title]="tituloMovimientos()" [subtitle]="subtituloMovimientos()">
         @if (movAbierta()) {
           @if (movError()) {
             <app-load-state [error]="movError()" (retry)="reloadMovements()"></app-load-state>
@@ -519,8 +520,18 @@ export class FinanzasBancosComponent implements OnInit {
   readonly fSucursal = signal('');
   /** [BFU.4.5.14] Sin lo que se movió entre tus cuentas: lo que suman «Total ingresos» y «Total egresos». */
   readonly fDeFuera = signal(false);
+  /**
+   * [CB.62.18] El acceso directo: movimientos pedidos por su `id`, no por un filtro. Lo usa Comisiones, que ya
+   * SABE cuáles son (la Suite anotó de qué cargo salió cada pago) y hasta ahora no tenía cómo enseñarlos.
+   *
+   * ⛔ Manda sobre el periodo: un cargo puede ser de otro mes que el abierto, y filtrarlo por periodo dejaría la
+   * ventana vacía sin decir por qué. También manda sobre los demás filtros, que se limpian al abrir.
+   */
+  readonly fMovIds = signal<readonly string[]>([]);
+  /** [CB.62.18] De dónde vino el acceso directo, para que la ventana no mienta diciendo «el libro». */
+  readonly fMovDesde = signal('');
   /** [BFU.4.5.12] Algún filtro que la descarga sin libro no tiene (área, dirección, origen, por ligar). */
-  readonly filtroDeGrupo = computed(() => !!(this.fArea() || this.fPorLigar() || this.fDireccion() || this.fOrigen() || this.fSucursal() || this.fDeFuera()));
+  readonly filtroDeGrupo = computed(() => !!(this.fArea() || this.fPorLigar() || this.fDireccion() || this.fOrigen() || this.fSucursal() || this.fDeFuera() || this.fMovIds().length));
   /**
    * [BFU.4.5.12] El selector de Movimientos: «Entradas» por origen (la venta de tienda, también por sucursal) y «Salidas»
    * por área, con cuántos movimientos tiene cada uno — los mismos grupos que la tabla de Cuentas. Valor: `dir|grupo|sucursal`.
@@ -551,6 +562,14 @@ export class FinanzasBancosComponent implements OnInit {
   readonly movAbierta = signal(false);
   readonly movCargando = signal(false);
   readonly tituloMovimientos = computed(() => {
+    // [CB.62.18] ⛔ El RECORTE es una afirmación: una ventana que dice «Movimientos · todas las cuentas · noviembre»
+    // y enseña 5 renglones afirma que el libro tiene 5. Cuando viene del acceso directo, el título dice QUÉ se
+    // pidió y de dónde, no un filtro que nadie puso.
+    const ids = this.fMovIds();
+    if (ids.length) {
+      const n = `${ids.length} ${ids.length === 1 ? 'movimiento' : 'movimientos'}`;
+      return this.fMovDesde() ? `${n} · ${this.fMovDesde()}` : `${n} del libro, pedidos por nombre`;
+    }
     const a = this.accounts().find((x) => x.id === this.fAccount());
     const cuenta = a ? (a.alias || `${a.bank} ${a.account_label}`) : 'todas las cuentas';
     const p = this.period();
@@ -567,6 +586,10 @@ export class FinanzasBancosComponent implements OnInit {
       : dir === 'entra' ? ' · entradas' : dir === 'sale' ? ' · salidas' : '';
     return `Movimientos · ${cuenta}${direccion}${origen ? ` · ${origen}` : ''}${sucursal ? ` · ${sucursal}` : ''}${area ? ` · ${area}` : ''}${porLigar ? ' · por ligar' : ''}${this.fUncat() ? ' · sin clasificar' : ''} · ${mes}`;
   });
+  /** [CB.62.18] Con el acceso directo la lista NO trae la descarga: se dice, porque el subtítulo fijo afirmaba que sí. */
+  readonly subtituloMovimientos = computed(() => this.fMovIds().length
+    ? 'Sólo estos renglones del libro. Para ver el mes completo, cambiá cualquier filtro.'
+    : 'Del más nuevo al más viejo, con lo que trajo la descarga del banco en la misma lista.');
   readonly uploading = signal(false);
   private searchTimer: any = null;
 
@@ -986,11 +1009,14 @@ export class FinanzasBancosComponent implements OnInit {
   reloadMovements(): void {
     if (!this.movAbierta()) return;
     const p = this.period();
-    if (!p) { this.loading.set(false); return; }
+    // [CB.62.18] Con ids no hace falta periodo: el id identifica el movimiento, caiga en el mes que caiga.
+    const ids = this.fMovIds();
+    if (!p && !ids.length) { this.loading.set(false); return; }
     this.movError.set(null);
     this.movCargando.set(true);
     this.api.movements({
-      period: p, account_id: this.fAccount() || undefined, group_key: this.fGroup() || undefined,
+      movement_ids: ids.length ? ids : undefined,
+      period: ids.length ? undefined : p, account_id: this.fAccount() || undefined, group_key: this.fGroup() || undefined,
       uncategorized: this.fUncat() || undefined, recon_status: this.fRecon() || undefined,
       search: this.fSearch() || undefined, limit: 500, contra_descarga: this.fDescarga() || undefined,
       area: this.fArea() || undefined, por_ligar: this.fPorLigar() || undefined,
@@ -1003,6 +1029,7 @@ export class FinanzasBancosComponent implements OnInit {
   }
 
   onSearch(v: string): void {
+    this.fMovIds.set([]); this.fMovDesde.set(''); // [CB.62.18] buscar es otra pregunta: suelta la selección
     this.fSearch.set(v);
     if (this.searchTimer) clearTimeout(this.searchTimer);
     this.searchTimer = setTimeout(() => this.reloadMovements(), 300);
@@ -1051,6 +1078,9 @@ export class FinanzasBancosComponent implements OnInit {
 
   /** Cambio de filtro emitido por <bancos-movimientos>: setea el signal y recarga. */
   onMovFilter(e: { field: string; value: any }): void {
+    // [CB.62.18] Tocar un filtro suelta el acceso directo: «estos cinco» y «todas las salidas del mes» son dos
+    // preguntas, y mantener las dos daría una lista que no es ninguna de las dos.
+    this.fMovIds.set([]); this.fMovDesde.set('');
     switch (e.field) {
       case 'account': this.fAccount.set(e.value || ''); break;
       case 'group': this.fGroup.set(e.value || ''); break;
@@ -1087,7 +1117,10 @@ export class FinanzasBancosComponent implements OnInit {
 
   /** [CB.64] Abre la ventana de Movimientos con estos filtros (lo que no se pasa, limpio). No cambia la vista de abajo. */
   abrirMovimientos(f: { account?: string; group?: string; uncat?: boolean; area?: string; porLigar?: boolean;
-    direccion?: '' | 'entra' | 'sale'; origen?: string; sucursal?: string; deFuera?: boolean }): void {
+    direccion?: '' | 'entra' | 'sale'; origen?: string; sucursal?: string; deFuera?: boolean;
+    movIds?: readonly string[]; desde?: string }): void {
+    // [CB.62.18] El acceso directo entra limpio: pedir «estos movimientos» y además un filtro sería pedir dos cosas.
+    this.fMovIds.set(f.movIds ?? []); this.fMovDesde.set(f.movIds?.length ? (f.desde || '') : '');
     this.fAccount.set(f.account || ''); this.fGroup.set(f.group || ''); this.fUncat.set(!!f.uncat);
     this.fRecon.set(''); this.fDescarga.set(''); this.fSearch.set('');
     this.fArea.set(f.area || ''); this.fPorLigar.set(!!f.porLigar); // [BFU.4.5.6]

@@ -727,6 +727,7 @@ ninguna en los cuatro archivos de este cambio (medido: 0 en cada uno). De esas 2
 | CB.62.10 | C2 | ✅ **El tope diario pasa de 5 a 20, APLICADO en prod el 2026-12-01** (`system_identifier 7688376744939610156`): los 8 renglones de 01–08 en 20, verificado con una lectura aparte. ⛔ Costó **dos** migraciones: la primera (`20261201103848`) se registró en el ledger (id 2207), imprimió `OK` en 0.1 s y **no movió ni una fila** — abría con `hasTable('commercial.kepler_push_switch')`, que no parte el esquema del nombre y da `false`. La buena es `20261201133631`, con `withSchema` y una guardia que **verifica el estado final y tira la transacción**. Entero en [GOTCHAS §101](../../GOTCHAS.md) | ✅ Los 8 renglones en 20 · ⬜ falta un día que antes se topaba, escrito |
 | CB.62.15 | C3 | 🧪 **El rediseño: la pantalla pregunta DÓNDE está atorada la comisión** (§9.10), aprobado por Edgar el 2026-12-01. Reemplaza el orden firmado el 2026-11-10: abría celebrando 32 cargos listos de 800 y dejaba los 492 atorados en tres acordeones que nacían cerrados (0 de 492 renglones visibles al entrar), con 222 de ellos que no son trabajo nuestro dibujados igual que los 270 que sí lo son. Ahora: titular = cuántos esperan por nosotros, reparto **a escala** de los cinco montones, y UNA lista filtrada por dueño. 35 pruebas, `check:pantalla` 0 fallas nuevas | Validación visual en prod |
 | CB.62.17 | C1 | 🧪 **Un HECHO no cede ante la conjetura de otra corrida.** Medido el 2026-12-01: 3 de 92 pagos escritos por la Suite quedaron **sin fijar** porque el candado entre periodos corre ANTES del pase de identidad y no sabe que existe la identidad — la corrida de diciembre ya se los había llevado por tolerancia (`motor-tes-cruzado`, confianza 0.5) contra cargos de **otro importe** ($30.51 vs $30.10, $31.09 vs $31.71, $59.63 vs $59.70). Esa corrida hizo **6 pareos, 0 exactos**: la mitad eran estos tres, falsos. Ahora un reclamo `inferred` no aparta un documento cuya identidad la Suite conoce (uno `exact` sí: medido, **0** reclamos `exact` cruzados en toda la tabla), y el pareo ajeno falso se **retira** al fijar la identidad | ✅ 43 verdes (6 nuevas, 5 negativas) · corrida en seco contra prod: **3 de 14,391** documentos cambian de veredicto —los 3 medidos— y los otros 8,229 bloqueados siguen bloqueados |
+| CB.62.18 | C1/C3 | 🧪 **El acceso directo al libro** (§9.11), pedido por Edgar el 2026-12-01. Su pregunta —«¿qué tan complicado es casar un movimiento que nosotros generamos?»— corrigió el alcance: **no es complicado y ya estaba hecho** (89 pareos `exact` de `suite-escritura` contra 55,173 inferidos), así que esto es enseñar una liga que existe, no conciliar. Cada cargo publica el `bank_movements.id` de su renglón; el libro aprende a filtrar por ids (sin exigir periodo: el id identifica) y el panel del día lo abre. ⛔ **Sin columna de banco por cargo**: medido con `leerPropuesta` contra prod, 0 de 227 días mezclan banco o cuenta — serían 1,170 repeticiones de una constante; lo que cambia es `cuenta 4885` → `BBVA 4885`. Y la ventana deja de afirmar que el libro tiene 5 renglones | ✅ 41 + 7 pruebas (6 negativas) · 13/13 archivos de `bancos` en verde (156) · `check:pantalla` 0 fallas · ⬜ pantalla viva |
 | CB.62.11–14 | — | 🔨 **El represamiento**, abierto por Edgar el 2026-12-01: [anexo](FASE_CB_ANEXO_REPRESAMIENTO_COMISIONES_2026-12-01.md). 492 de 800 cargos sin resolver; la Suite deja 0 gastos a medias y la captura manual 46 de 187. Cuatro decisiones (D1–D4) y cinco items. **Falta dueño y fecha de cierre** | Por item, en el anexo |
 
 Fuera de alcance por ahora: las cuotas fijas sin depósito (renta de terminal, cuota de afiliación de Santander y
@@ -874,6 +875,56 @@ bandeja de resultados que **se queda** después de escribir; los candados del es
 - `--text-faint`, el token del «sin medir» de la tabla: **5.28:1** en claro y **5.25:1** en oscuro, AA.
 - ⛔ **NO MEDIDO**: la pantalla viva. Alturas en px, el pliegue real, el recorrido con teclado, `forced-colors`
   y 390 px de ancho se declaran sin medir hasta verla en prod.
+
+### 9.11 `[CB.62.18]` 🧪 El acceso directo: ver cada comisión en el libro, sin buscarla (2026-12-01)
+
+Pedido por Edgar el 2026-12-01: *«necesito un acceso directo que me mande a ver cada movimiento de cada comisión
+para validar que ahí está; también agregar de qué banco salió»*. Y después, la pregunta que corrigió el alcance:
+*«si los movimientos salen del estado de cuenta y nosotros tomamos esa información para agregarla en Kepler, ¿qué
+tan complicado es casar un movimiento que nosotros generamos?»*
+
+⭐ **Tenía razón, y eso achicó el trabajo a la mitad.** Casar lo que la Suite genera **no es complicado y ya está
+hecho** desde `[CB.62.7]`: la bitácora anota de qué renglón del banco salió cada pago, y la liga es exacta
+(`bank_movements.client_uuid = 'banco:' || bank_statement_lines.line_key`). Medido en prod el 2026-12-01:
+**89 pareos `exact` marcados `suite-escritura`** contra **55,173 inferidos** que el greedy arma para todo lo demás.
+Lo difícil es sólo lo que **no** generamos nosotros. Así que esto no es un problema de conciliación: es enseñar
+una liga que ya existe.
+
+#### Las cinco preguntas, antes de tocar la plantilla
+
+| # | | |
+|---|---|---|
+| 1 | **Qué ve al entrar** | No cambia nada del nivel 0. Esto vive en el **panel de un día**, que es donde se hace la pregunta «¿este cargo está contabilizado?» |
+| 2 | **Qué NO ve** | ⛔ **No se agrega una columna de banco por cargo.** Medido corriendo `leerPropuesta` contra prod: **0 de 227 días** mezclan banco o cuenta entre sus cargos, así que una columna serían 1,170 repeticiones de una constante que ya está en la fila de la tabla y en el subtítulo del panel. Lo que sí cambia: `cuenta 4885` pasa a `BBVA 4885` — un código con su nombre, no una columna nueva |
+| 3 | **Accesibilidad** | Un clic desde el renglón del cargo al movimiento exacto; `aria-label` que nombra el importe y la fecha; alcanzable por teclado con anillo de foco propio |
+| 4 | **Ligas con otro proceso** | Sí: el libro de bancos. El renglón ya nombraba el documento de Kepler; **faltaba poder abrir el del banco** |
+| 5 | **¿Le toca a esta pantalla?** | El enlace sí; **la vista del movimiento no** — ésa es la ventana de `[CB.64]`, y duplicarla sería inventar un primitivo (ADR-056). Comisiones emite qué movimientos y de dónde vienen; el shell, que es dueño de la ventana, los abre |
+
+#### Lo que se construyó
+
+- **C1 · la liga, publicada.** `CargoPropuesta.movimiento_id`: el `bank_movements.id` del cargo, por la liga exacta
+  y **sin pasar por el pareo** (un cargo existe en el libro aunque todavía no esté casado, y ése es justo el que
+  hay que poder mirar). Va en su propia consulta y no como `LEFT JOIN` de `conciliadoDe`, donde el `JOIN` con el
+  pareo es lo que **define** «casado»: aflojarlo convertiría «sin casar» en «casado con null».
+- **C2 · el libro aprende a filtrar por nombre.** `GET /movements?movement_ids=…`. ⛔ Con ids **no se exige
+  periodo**: un id identifica el movimiento, y pedir el mes abierto mataría el enlace en silencio cuando el cargo
+  es de otro mes. El portero (`idsDeMovimiento`) tira lo que no es un UUID y topa la lista en 200.
+- **C3 · el enlace.** En el panel del día, un botón «Ver los N movimientos en el libro»; en cada cargo, «ver en el
+  libro». ⛔ Un cargo sin `movimiento_id` **no ofrece enlace**: dice «todavía no llega al libro» (medido: 0 de
+  1,170 hoy, pero publicarlo es la regla, no el caso).
+- ⭐ **Y la ventana deja de mentir.** Abierta así, su título decía `Movimientos · todas las cuentas · noviembre` y
+  enseñaba 5 renglones — o sea **afirmaba que el libro tiene 5**. Ahora dice cuántos son y de dónde vienen
+  («5 movimientos · comisiones de la sucursal 05, venta del 3 de noviembre de 2026»), el subtítulo advierte que no
+  trae la descarga, y **tocar cualquier filtro suelta la selección**: «estos cinco» y «todas las salidas del mes»
+  son dos preguntas, y mantener las dos daría una lista que no es ninguna.
+
+**Verificación.** 41 pruebas en `bancos-comisiones.spec.ts` (6 nuevas, con sus negativas: el cargo que no llegó al
+libro no viaja, ninguno llegó, un id repetido) + 7 en `movimientos-por-id.spec.ts` (la negativa del portero incluye
+una inyección y un UUID truncado) · 13 de 13 archivos de prueba de `bancos` en verde (156) ·
+`check:pantalla -- bancos-comisiones` **tipa y cumple las 10 reglas, 0 fallas**; el shell, 0 fallas nuevas ·
+`check:estilos`, `check:motion`, `check:teclado`, `check:cifra` y el boundary gate sin deuda nueva.
+⛔ **NO MEDIDO: la pantalla viva** — el recorrido con teclado, el foco y 390 px se declaran sin medir hasta verla
+en prod.
 
 ## 10. `[CB.74–CB.77]` Auditoría de `/finanzas/bancos` y sus vistas (2026-11-17)
 

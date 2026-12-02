@@ -298,3 +298,38 @@ export function vacioDelMonton(m: MontonComisiones): string {
     case 'revisar': return 'Nada que mirar: la Suite pudo clasificar todos los cargos.';
   }
 }
+
+/**
+ * `[CB.62.18]` **El acceso directo al libro de bancos.** Pedido por Edgar el 2026-12-01: «un acceso directo que
+ * me mande a ver cada movimiento de cada comisión, para validar que ahí está».
+ *
+ * ⛔ No se arma una búsqueda por importe ni por texto: cada cargo trae el `id` de su renglón en el libro, que sale
+ * de la liga exacta `client_uuid = 'banco:' || line_key`. Buscar por importe entre 1,499 comisiones de importes
+ * parecidos es justo lo que el motor hacía mal y `[CB.62.7]` dejó de hacer.
+ *
+ * Un cargo sin `movimiento_id` (el renglón de la descarga todavía no pasó al libro) **no viaja**: no hay a dónde
+ * llevar, y mandar a una ventana vacía es peor que no ofrecer el enlace. Medido el 2026-12-01: 0 de 1,170.
+ */
+export function movimientosDelDia(cargos: readonly CargoComision[]): string[] {
+  const vistos = new Set<string>();
+  for (const c of cargos) if (c.movimiento_id) vistos.add(c.movimiento_id);
+  return Array.from(vistos);
+}
+
+/** Cuántos de los cargos NO se pueden abrir, para decirlo en vez de dejar un enlace que miente. */
+export function cargosSinMovimiento(cargos: readonly CargoComision[]): number {
+  return cargos.filter((c) => !c.movimiento_id).length;
+}
+
+/** El rótulo del enlace del día: dice cuántos abre, porque pueden no ser todos los cargos. */
+export function textoDelEnlace(cargos: readonly CargoComision[]): string {
+  const n = movimientosDelDia(cargos).length;
+  const faltan = cargosSinMovimiento(cargos);
+  const base = `Ver ${n === 1 ? 'el movimiento' : `los ${n} movimientos`} en el libro`;
+  return faltan ? `${base} (${faltan} todavía no llega${faltan === 1 ? '' : 'n'} al libro)` : base;
+}
+
+/** De dónde viene el acceso directo, para que la ventana del libro no se lea como «el libro entero». */
+export function origenDelEnlace(sucursal: string, fecha: string): string {
+  return `comisiones de la sucursal ${sucursal}, venta del ${fecha}`;
+}
