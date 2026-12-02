@@ -157,7 +157,15 @@ describe('[ICR.M5] la cola se ve, y no se va con la persona', () => {
   it('CONTROL — los anclajes existen: hay plantilla, y hay un bloque de jornada activa', () => {
     expect(PLANTILLA.length, 'no se encontró el template').toBeGreaterThan(2000);
     expect(SOLO_CONTANDO, 'no se encontró el bloque de sessionActive()').not.toBe('');
-    expect(SOLO_CONTANDO).toContain('Conteo en curso');
+    // ⚠️ El testigo era el rótulo «Conteo en curso», que `[ICR.M12]` (19be218a1) quitó a
+    // propósito para que con el teclado abierto se vean las cinco piezas del conteo. El bloque
+    // de la jornada se reconoce ahora por lo que SÓLO existe mientras se cuenta: el rack que la
+    // cola entregó, el campo de cantidad y el botón de registrar.
+    expect(SOLO_CONTANDO).toContain('@if (rackActual(); as r) {');
+    expect(SOLO_CONTANDO).toContain('(onKeyDown)="onQtyKey($event)"');
+    expect(SOLO_CONTANDO).toContain('class="ic-submit');
+    // Y el ancla no se confundió con su negación (`@if (!sessionActive())`), que va antes.
+    expect(PLANTILLA.slice(0, PLANTILLA.indexOf('@if (sessionActive()) {'))).not.toContain('onQtyKey(');
   });
 
   it('⛔ el aviso de la cola NO cuelga de la jornada: se ve también al elegir folio y al terminar', () => {
@@ -283,26 +291,53 @@ describe('[ICR.M10] el cero de más del escáner no pierde el producto sin red',
   });
 
   it('y el catálogo se siembra con las DOS llaves, porque counterCatalog manda un solo código', () => {
-    expect(SERVICIO).toContain('if (norm && norm !== r.barcode) {');
+    // `[ICR.M39][ICR.M40]` (c97005454) reescribió la siembra en una línea; la regla es la misma:
+    // si el código normalizado difiere, se guarda TAMBIÉN bajo esa llave.
+    expect(SERVICIO).toMatch(
+      /if \(norm && norm !== r\.barcode\)\s*\{?\s*entries\.push\(\{ id: `\$\{countId\}:\$\{norm\}`/,
+    );
+    // Y la llave exacta sigue sembrándose (la normalizada es ADEMÁS, no EN VEZ).
+    expect(SERVICIO).toContain('id: `${countId}:${r.barcode}`');
   });
 });
 
 describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
   it('⛔ CODIGO_AMBIGUO NO se marca «descartado»: se marca «ambiguo» y guarda los candidatos', () => {
-    expect(SERVICIO).toContain("if (status === 409 && e?.error?.code === 'CODIGO_AMBIGUO') {");
+    // `[ICR.T0]` La decisión la toma `cola-de-captura.fallo.ts` (probada con su conducta en
+    // `core/services/inventory-offline.service.spec.ts`); `flush()` la aplica con un `switch`.
+    expect(SERVICIO).toContain("case 'ambiguo':");
     const rama = SERVICIO.slice(
-      SERVICIO.indexOf("if (status === 409 && e?.error?.code === 'CODIGO_AMBIGUO') {"),
-      SERVICIO.indexOf('} else if (status === 409) {'),
+      SERVICIO.indexOf("case 'ambiguo':"),
+      SERVICIO.indexOf("case 'sin-producto':"),
     );
     expect(rama).toContain("estado: 'ambiguo',");
     expect(rama, 'un código ambiguo vuelve a morir como descarte').not.toContain("estado: 'descartado',");
     expect(rama).toContain('candidatos:');
   });
 
-  it('el ambiguo cuenta como PENDIENTE: no llegó al folio y alguien tiene que actuar', () => {
+  /**
+   * `[ICR.M51]` (5783fc4e0) partió «sin subir» en DOS números: lo que sube solo (`pending`) y lo
+   * que espera a una persona (`esperandoEleccion`). El ambiguo ya NO va en `pending` —ahí
+   * prometía una subida que nunca iba a ocurrir y el cartel no bajaba de N—, pero tampoco se
+   * volvió invisible: tiene su propio contador y su propio aviso, y ensucia la cola al salir.
+   */
+  it('el ambiguo sigue CONTADO y a la vista: no llegó al folio y alguien tiene que actuar', () => {
     const metodo = SERVICIO.slice(SERVICIO.indexOf('private async refreshPending()'), SERVICIO.indexOf('// ───── Sync ─────'));
-    expect(metodo).toContain("s.estado !== 'descartado'");
-    expect(metodo, 'el ambiguo se volvió invisible en el contador').not.toContain("s.estado !== 'ambiguo'");
+    expect(metodo, 'no se encontró refreshPending()').not.toBe('');
+    expect(metodo).toContain("const vivas = all.filter((s) => !s.sincronizado && s.estado !== 'descartado');");
+    expect(metodo, 'el ambiguo se volvió invisible en el contador').toContain(
+      "this.esperandoEleccion.set(vivas.filter((s) => s.estado === 'ambiguo').length);",
+    );
+    // La pantalla lo dice y no deja salir como si nada.
+    expect(PLANTILLA).toContain('@if (ambiguos().length) {');
+    expect(CONTEO).toContain('this.offline.pending() > 0 || this.discarded().length > 0 || this.ambiguos().length > 0');
+  });
+
+  it('PRUEBA NEGATIVA — si el ambiguo deja de contarse en algún lado, el candado se pone ROJO', () => {
+    const metodo = SERVICIO.slice(SERVICIO.indexOf('private async refreshPending()'), SERVICIO.indexOf('// ───── Sync ─────'));
+    const mutante = metodo.replace(/\n[^\n]*this\.esperandoEleccion\.set\([^\n]*/, '');
+    expect(mutante, 'la mutación no aplicó').not.toBe(metodo);
+    expect(mutante).not.toContain("s.estado === 'ambiguo'");
   });
 
   it('⛔ pero NO se reintenta solo: chocaría con el mismo 409 para siempre', () => {
@@ -317,12 +352,49 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
     expect(metodo).toContain("estado: 'pendiente',");
   });
 
+  /**
+   * `[ICR.M13]` (dentro de 8b2e27334, `[ICR.M8b]`): el aviso «ya lo contaron en otro rack» se
+   * tiraba en la frontera y ahora SE PINTA, así que `other_captures` y `previous_own_qty` ya
+   * viven en la pantalla a propósito. Lo que no cambia es la ceguera: de lo ajeno viaja el DÓNDE
+   * y el QUIÉN, nunca el CUÁNTO. `previous_own_qty` es el número PROPIO (F33) y sí se muestra.
+   */
   it('⛔ la pantalla NUNCA muestra la cantidad ajena: el conteo es ciego', () => {
-    // `other_captures` del backend no la trae a propósito, y la pantalla tampoco la pide.
-    expect(CONTEO).not.toContain('other_captures');
-    expect(CONTEO).not.toContain('previous_own_qty');
+    // 1) El sincronizador copia de lo ajeno SÓLO dos campos, uno por uno (lista blanca).
+    const desde = SERVICIO.indexOf('other_captures: (res?.other_captures ?? []).map((c) => ({');
+    expect(desde, 'no se encontró el mapeo de other_captures').toBeGreaterThan(-1);
+    const mapeo = SERVICIO.slice(desde, SERVICIO.indexOf('})),', desde));
+    expect(mapeo).toContain('aisle_code: c?.aisle_code ?? null,');
+    expect(mapeo).toContain('counted_by_name: c?.counted_by_name ?? null,');
+    expect(mapeo, 'el aviso copia una cantidad ajena').not.toMatch(/quantity|qty|cantidad|\.\.\.c\b/i);
+    expect(SERVICIO).toContain('other_captures: { aisle_code: string | null; counted_by_name: string | null }[];');
+
+    // 2) La plantilla, dentro del recorrido de lo ajeno, sólo lee esos dos campos.
+    expect(camposAjenosQueLeeLaPlantilla(PLANTILLA)).toEqual(['aisle_code', 'counted_by_name']);
+  });
+
+  it('PRUEBA NEGATIVA — pintar la cantidad ajena pone el candado ROJO', () => {
+    const ancla = '{{ o.aisle_code || \'el montón\' }}';
+    expect(PLANTILLA, 'el ancla de la mutación no existe').toContain(ancla);
+    const mutante = PLANTILLA.split(ancla).join(`${ancla} {{ o.quantity }}`);
+    expect(camposAjenosQueLeeLaPlantilla(mutante)).toContain('quantity');
   });
 });
+
+/** Los campos de `o` que la plantilla lee dentro de `@for (o of v.other_captures …) { … }`. */
+function camposAjenosQueLeeLaPlantilla(plantilla: string): string[] {
+  const desde = plantilla.indexOf('@for (o of v.other_captures');
+  if (desde < 0) return [];
+  // El cuerpo del @for: se cuentan llaves desde la primera `{` después del encabezado.
+  let i = plantilla.indexOf('{', desde);
+  let nivel = 0;
+  const inicio = i;
+  for (; i < plantilla.length; i++) {
+    if (plantilla[i] === '{') nivel++;
+    else if (plantilla[i] === '}') { nivel--; if (nivel === 0) break; }
+  }
+  const cuerpo = plantilla.slice(inicio, i);
+  return [...new Set([...cuerpo.matchAll(/\bo\.(\w+)/g)].map((m) => m[1]))].sort();
+}
 
 describe('[ICR.M3] la captura dice en qué rack se hizo', () => {
   it('el rack viaja en la cola y en el POST, y se omite cuando no hay', () => {
@@ -336,14 +408,31 @@ describe('[ICR.M3] la captura dice en qué rack se hizo', () => {
       .not.toContain('aisle_id: this.resolved()');
   });
 
-  it('sin racks dados de alta no bloquea nada: el selector no se pinta y se cuenta igual', () => {
-    expect(PLANTILLA).toContain('@if (opcionesDeRack().length) {');
-    const carga = CONTEO.slice(CONTEO.indexOf('private loadRacks('), CONTEO.indexOf('/** `[ICR.M5]` Mide si'));
-    expect(carga).toContain('if (!warehouseId) { this.racks.set([]); return; }');
-    expect(carga).toContain('error: () => this.racks.set([]),');
+  /**
+   * `[ICR.M8b]` (8b2e27334): ya no hay desplegable de racks (`opcionesDeRack`, `loadRacks`) — la
+   * cola del servidor ENTREGA el rack y `rackElegido` pasó a ser un `computed` del rack
+   * entregado. La promesa es la misma: sin rack se cuenta igual (cae en el montón) y el hueco se
+   * DECLARA en vez de bloquear.
+   */
+  it('sin rack entregado no bloquea nada: se cuenta igual, en el montón, y el hueco se dice', () => {
+    expect(CONTEO).toContain('readonly rackElegido = computed(() => this.rackActual()?.aisle_id ?? null);');
+    expect(PLANTILLA).toContain('@if (rackActual(); as r) {');
+    const pedir = CONTEO.slice(CONTEO.indexOf('private pedirRack() {'), CONTEO.indexOf('private aplicarRespuestaDeLaCola('));
+    expect(pedir, 'no se encontró pedirRack()').not.toBe('');
+    expect(pedir).toContain('this.rackActual.set(null);');
+    expect(pedir).toContain("this.colaAgotada.set('No se pudo pedir tu rack · estás contando sin reparto');");
+    // Y registrar NO exige rack: `submit()` no sale por no tenerlo.
+    const registrar = CONTEO.slice(CONTEO.indexOf('async submit() {'));
+    const cuerpo = registrar.slice(0, registrar.indexOf('\n  }\n'));
+    expect(cuerpo, 'no se encontró submit()').toContain('aisle_id: this.rackElegido(),');
+    expect(cuerpo, 'registrar volvió a exigir rack').not.toMatch(/if \(!this\.(rackElegido|rackActual)\(\)\)/);
   });
 
   it('cambiar de folio suelta el rack: es de ESE almacén', () => {
-    expect(CONTEO).toContain('this.rackElegido.set(null);');
+    const cambio = CONTEO.slice(CONTEO.indexOf('onFolioChange() {'), CONTEO.indexOf('startCount() {'));
+    expect(cambio, 'no se encontró onFolioChange()').not.toBe('');
+    expect(cambio).toContain('this.rackActual.set(null);');
+    // PRUEBA NEGATIVA: sin esa línea, el candado lo ve.
+    expect(cambio.split('this.rackActual.set(null);').join('')).not.toContain('this.rackActual.set(null);');
   });
 });

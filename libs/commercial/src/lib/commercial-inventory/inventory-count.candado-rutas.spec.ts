@@ -76,9 +76,19 @@ describe('AJE-2a · el instrumento antes que la medición', () => {
     expect(open.bloque).not.toContain('openCycle(');
   });
 
+  /**
+   * `[ICR.M52]` (5783fc4e0): la ceguera pasó de ir ruta por ruta a ir en la CLASE, así que el
+   * decorador de clase es ahora `@UseGuards(RolesGuard, NoContadorDelFolioGuard)`. El control
+   * es el mismo: ese decorador vive ANTES del primer verbo y no puede contar como el candado
+   * de ninguna ruta.
+   */
   it('CONTROL — el @UseGuards de la clase no se cuela en ningún bloque', () => {
-    expect(CONTROLLER).toContain('@UseGuards(RolesGuard)');
-    expect(RUTAS.some((r) => r.bloque.includes('@UseGuards(RolesGuard)'))).toBe(false);
+    const DE_CLASE = '@UseGuards(RolesGuard, NoContadorDelFolioGuard)';
+    expect(CONTROLLER).toContain(DE_CLASE);
+    // Está antes de `@Controller(` — o sea, es de la clase, no de un método.
+    expect(CONTROLLER.indexOf(DE_CLASE)).toBeLessThan(CONTROLLER.indexOf('@Controller('));
+    // Ningún bloque de ruta lo contiene, ni en ninguna variante que empiece con RolesGuard.
+    expect(RUTAS.some((r) => r.bloque.includes('@UseGuards(RolesGuard'))).toBe(false);
   });
 });
 

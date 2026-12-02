@@ -46,12 +46,24 @@ const COLA = sinCR(
   ),
 );
 
-/** El cuerpo de un método del servicio. */
+/**
+ * Una firma de método a sangría de clase (dos espacios), con o sin modificadores.
+ *
+ * ⚠️ Antes el corte era «hasta el siguiente `\n  async `», y eso NO veía las firmas
+ * `private async …`: desde `[ICR.M53]` (80d2d51d6) `submitCount` va seguido de
+ * `private async calificarRenglonSiQuedoCompleto(`, y el bloque se comía ese método entero
+ * (~3,500 caracteres ajenos). Era justo el fallo que el CONTROL de abajo existe para atajar.
+ */
+const FIRMA_DE_METODO = /\n  (?:public |private |protected )?(?:static )?(?:async )?[A-Za-z_]\w*\s*[(<]/g;
+
+/** El cuerpo de un método del servicio: de su firma a la firma del método siguiente. */
 function metodo(src: string, nombre: string): string {
   const desde = src.indexOf(`async ${nombre}(`);
   if (desde < 0) return '';
-  const hasta = src.indexOf('\n  async ', desde + 10);
-  return src.slice(desde, hasta > desde ? hasta : undefined);
+  const re = new RegExp(FIRMA_DE_METODO.source, 'g');
+  re.lastIndex = desde + 1;
+  const sig = re.exec(src);
+  return src.slice(desde, sig ? sig.index : undefined);
 }
 
 const SUBMIT = metodo(SERVICIO, 'submitCount');
@@ -60,10 +72,21 @@ describe('[IC.F24] el conteo se guarda en la unidad del teórico', () => {
   it('CONTROL — el instrumento encuentra submitCount y el resolvedor, y no trae medio archivo', () => {
     expect(SUBMIT, 'no se encontró submitCount()').not.toBe('');
     expect(SUBMIT).toContain('patch.count_1_unit');
-    // `[ICR.M3]` El bloque creció al volverse la captura la unidad del conteo (la bitácora, el
-    // rack y la recomposición viven acá). El tope sigue siendo un ancla: si duplica esto, el
-    // `metodo()` se está trayendo medio archivo y las afirmaciones de abajo valdrían por azar.
-    expect(SUBMIT.length, 'el ancla falló: el bloque es sospechosamente grande').toBeLessThan(30000);
+    // El bloque termina donde empieza OTRO método, y no contiene ninguno.
+    const resto = SERVICIO.slice(SERVICIO.indexOf(SUBMIT) + SUBMIT.length);
+    expect(resto, 'el corte no cae en la firma del método siguiente').toMatch(
+      /^\n  (?:public |private |protected )?(?:static )?(?:async )?[A-Za-z_]\w*\s*[(<]/,
+    );
+    expect(SUBMIT, 'el bloque se trajo otro método').not.toMatch(/\n  (?:public|private|protected) /);
+    expect(SUBMIT, 'el bloque se trajo la calificación del renglón').not.toContain(
+      'async calificarRenglonSiQuedoCompleto(',
+    );
+    // ⚠️ El tope era 30,000. `[ICR.M44]`, `[ICR.M47]` y `[ICR.M55]` (e98a211bb) le agregaron
+    // la unidad declarada, el tope sobre la cantidad convertida y la equivalencia pendiente —
+    // con sus explicaciones—, y el método legítimo mide hoy ~39,000. Lo que vigila que el
+    // ancla no se traiga medio archivo son las tres líneas de arriba; esta cota es holgada y
+    // sólo ataja un ancla perdida del todo (el archivo mide más de 200,000).
+    expect(SUBMIT.length, 'el ancla falló: el bloque es sospechosamente grande').toBeLessThan(60000);
     expect(SERVICIO).toContain('async unidadesDeConteo(');
     expect(COLA, 'no se leyó la cola offline').toContain('queueScan');
   });
@@ -83,7 +106,17 @@ describe('[IC.F24] el conteo se guarda en la unidad del teórico', () => {
       'quantity_native: dto.quantity',
     );
     expect(SUBMIT).toContain('patch[slot] = this.sumaDeCapturas(vivasDespues);');
-    expect(SUBMIT).toContain('dto.quantity * factorUsado');
+    // `[ICR.M55]` (e98a211bb): el factor pasó a `number | null` — `null` = «no se sabe cuántas
+    // piezas trae». Ahí NO se convierte: se guarda lo declarado («10 CJA») y el renglón queda
+    // marcado como conversión pendiente (bloqueo `sin_equivalencia` al reconciliar). La única
+    // multiplicación sigue siendo ésta, y la excepción tiene que quedar DICHA, no callada.
+    expect(SUBMIT).toContain('const cantidad = +(dto.quantity * (factorUsado ?? 1)).toFixed(3);');
+    expect(SUBMIT).toContain('const conversionPendiente = factorUsado === null;');
+    expect(SUBMIT, 'la conversión pendiente no viaja en la respuesta').toContain(
+      'conversion_pendiente: conversionPendiente,',
+    );
+    // Y el testigo del slot guarda el factor TAL CUAL (null incluido), no un 1 de relleno.
+    expect(SUBMIT).not.toMatch(/patch\.count_\d_factor = factorUsado \?\? 1/);
   });
 
   it('cada slot deja el TESTIGO: en qué unidad se contó y con qué factor se convirtió', () => {
@@ -105,7 +138,21 @@ describe('[IC.F24] el conteo se guarda en la unidad del teórico', () => {
   it('sin unidad conocida NO se inventa una: factor 1 y unidad nula', () => {
     expect(SERVICIO).toContain("if (!productId && !sku) return { nativa: null, opciones: [] };");
     expect(SUBMIT).toContain('let unidadUsada: string | null = nativa?.unit ?? null;');
-    expect(SUBMIT).toContain('let factorUsado = 1;');
+    // `[ICR.M55]` (e98a211bb): el tipo se ensanchó a `number | null`; el valor de partida —la
+    // unidad nativa, factor 1 por definición— no cambió.
+    expect(SUBMIT).toContain('let factorUsado: number | null = 1;');
+    // ⛔ Y una unidad PEDIDA que el catálogo no conoce, sin factor declarado, queda con la
+    // equivalencia en null — nunca con un 1 que afirme que 10 cajas son 10 piezas.
+    expect(SUBMIT).toMatch(/unidadUsada = pedida;\s*\n\s*factorUsado = null;/);
+  });
+
+  it('PRUEBA NEGATIVA — si alguien vuelve a rellenar la equivalencia desconocida con 1, se pone ROJO', () => {
+    const mutante = SUBMIT.replace(
+      /(unidadUsada = pedida;\s*\n\s*)factorUsado = null;/,
+      '$1factorUsado = 1;',
+    );
+    expect(mutante, 'la mutación no aplicó: el candado no probaría nada').not.toBe(SUBMIT);
+    expect(mutante).not.toMatch(/unidadUsada = pedida;\s*\n\s*factorUsado = null;/);
   });
 
   it('una unidad que el producto NO tiene se rechaza, no se acepta en silencio', () => {

@@ -43,6 +43,8 @@ const ITEM = 'c3c3c3c3-0000-4000-8000-000000000001';
 const RACK_1 = 'd4d4d4d4-0000-4000-8000-000000000001';
 const RACK_2 = 'd4d4d4d4-0000-4000-8000-000000000002';
 const RACK_AJENO = 'd4d4d4d4-0000-4000-8000-000000000009';
+/** Un rack que sólo existe en el catálogo MUERTO (`warehouse_aisles`), del mismo almacén. */
+const RACK_MUERTO = 'd4d4d4d4-0000-4000-8000-00000000000d';
 const ANA = 'e5e5e5e5-0000-4000-8000-00000000000a';
 const BETO = 'e5e5e5e5-0000-4000-8000-00000000000b';
 
@@ -197,10 +199,17 @@ function montar(opts: { factor?: number; unidad?: string } = {}) {
     ],
     'commercial.inventory_count_scan_log': [],
     'commercial.inventory_count_assignments': [],
-    'commercial.warehouse_aisles': [
+    // ⭐ `[ICR.M25]` (a827b231e): el rack se valida y se rotula contra el catálogo VIVO
+    //    (`v_warehouse_racks`, derivada de `warehouse_bins`, migración 20261130122553), no
+    //    contra `warehouse_aisles`. El doble siembra la vista; el catálogo muerto se siembra
+    //    aparte con un rack que SÓLO vive ahí, para la prueba negativa de abajo.
+    'commercial.v_warehouse_racks': [
       { id: RACK_1, warehouse_id: WH, code: 'R-1', name: 'Anaquel 1', active: true },
       { id: RACK_2, warehouse_id: WH, code: 'R-2', name: 'Bodega', active: true },
       { id: RACK_AJENO, warehouse_id: 'otro-almacen', code: 'X-9', name: 'De otra sucursal' },
+    ],
+    'commercial.warehouse_aisles': [
+      { id: RACK_MUERTO, warehouse_id: WH, code: 'J-1', name: 'Pasillo de junio', active: true },
     ],
     'identity.users': [
       { id: ANA, username: 'ana', nombre: 'Ana' },
@@ -370,6 +379,23 @@ describe('[ICR.M3] la captura es la unidad del conteo', () => {
     await expect(contar(t.svc, { quantity: 1, aisle_id: 'no-soy-uuid' })).rejects.toThrow(
       /aisle_id/,
     );
+    // CONTROL de esta misma prueba: el rechazo de arriba no es «todo rack se rechaza» — un
+    // rack del catálogo vivo y de este almacén sí entra. Sin esto, un doble sin racks la
+    // dejaría verde por vacuidad (así pasó mientras el doble sembraba el catálogo muerto).
+    const ok: any = await contar(t.svc, { quantity: 1, aisle_id: RACK_1 });
+    expect(ok.ok).toBe(true);
+  });
+
+  it('⛔ `[ICR.M25]` un rack que sólo vive en el catálogo MUERTO (warehouse_aisles) se rechaza', async () => {
+    // La frontera que rompió el conteo: la cola entrega racks de `warehouse_bins` y la
+    // validación miraba `warehouse_aisles`. Si alguien la regresa al catálogo muerto, este
+    // rack —del mismo almacén, pero sólo de junio— volvería a entrar y los vivos a rebotar.
+    const t = montar();
+    await expect(
+      contar(t.svc, { quantity: 1, aisle_id: RACK_MUERTO }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(t.bitacora()).toHaveLength(0);
+    expect(t.renglon().count_1).toBeNull();
   });
 
   // ── Lo que ya estaba bien y no se rompe ────────────────────────────────────────────────

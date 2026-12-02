@@ -25,6 +25,21 @@
  *     Es lo que prueba que el verde de (1) lo produce el candado y no la suerte del reloj.
  *  8. ⛔ **ROTO A PROPÓSITO — el CHECK no deja escribir un rack tomado sin dueño.**
  *
+ * ## El catálogo que se siembra es el REAL (2026-12-01)
+ *
+ * `[ICR.M8b]` (8b2e27334, migración `20261130122553`) movió la cola de `warehouse_aisles` —el
+ * catálogo que nadie alimenta desde junio— a `commercial.v_warehouse_racks`, derivada de
+ * `warehouse_bins` (lo que la gente captura en `/almacen/ubicaciones`). Y `[ICR.M24]`
+ * (3b6076feb) dejó entrar a la cola **sólo los racks que tienen algo DE ESTE FOLIO** (vía
+ * `bin_assignments` ↔ renglones del folio). Esta suite sembraba racks en `warehouse_aisles` y
+ * daba 8 rojas de 11: no por un defecto de la cola, sino porque sembraba el catálogo muerto.
+ *
+ * Ahora cada rack es una ubicación real de `warehouse_bins` (familia `ubicacion`, zona `B`), con
+ * un producto del folio asignado. El rótulo que publica la vista es `zona||pasillo||rack`: el
+ * rack que el caso llama `Z-01` sale como `BZ01` (ver `C()`), y el orden de recorrido es el
+ * `pick_sequence` de la ubicación. Dos controles nuevos cuidan esa frontera: un rack sin
+ * producto del folio NO entra, y un pasillo del catálogo muerto tampoco.
+ *
  * ⛔ Sólo corre con `TP_IT_DB` apuntando a una base LOCAL que NO sea prod (se compara el
  * `system_identifier`). Sin la variable se salta y lo DICE.
  *
@@ -37,7 +52,6 @@ import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { InventoryRackQueueService, SIN_RACK } from './inventory-rack-queue.service';
-import { WarehouseAislesService } from './warehouse-aisles.service';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -57,14 +71,27 @@ if (!URL) console.log('[ICR.M8] NO MEDIDO: sin TP_IT_DB la cola de racks no se e
 interface Escenario {
   folio: string;
   wh: string;
+  /** Rótulo del caso (`Z-01`) → `warehouse_bins.id`, que es el `id` que publica la vista. */
   rack: Record<string, string>;
 }
+
+/**
+ * El rótulo que `v_warehouse_racks` publica para el rack que el caso llama `Z-01`:
+ * zona `B` + pasillo `Z` + rack `01` → `BZ01`. Los casos se escriben con rótulos legibles y se
+ * comparan contra lo que la cola de verdad entrega.
+ */
+const C = (rotulo: string) => `B${rotulo[0]}${rotulo.slice(2)}`;
 
 suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () => {
   let knex: Knex;
   const folios: string[] = [];
   const almacenes: string[] = [];
-  const pasillos: string[] = [];
+  /** Ubicaciones reales (`warehouse_bins`) que crea esta suite. */
+  const ubicaciones: string[] = [];
+  /** Pasillos del catálogo MUERTO (`warehouse_aisles`), sólo para los controles negativos. */
+  const pasillosMuertos: string[] = [];
+  const productos: string[] = [];
+  let marca = '';
   /** Las personas de la prueba, creadas acá y borradas al final. */
   const quien: Record<string, string> = {};
 
@@ -88,21 +115,15 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
    * propósito AL REVÉS del alfabético, porque si la cola entregara por código la prueba del orden
    * pasaría igual y no mediría nada.
    */
-  async function escenario(racks: [string, number | null][], opts: { blind?: boolean } = {}): Promise<Escenario> {
+  async function escenario(
+    racks: [string, number | null][],
+    opts: { blind?: boolean; sinProductoDelFolio?: string[] } = {},
+  ): Promise<Escenario> {
     const s = sufijo();
     const [w] = await knex('commercial.warehouses')
       .insert({ tenant_id: M, code: `IM8${s}`.slice(0, 10), name: `ICR.M8 ${s}` })
       .returning('id');
     almacenes.push(w.id as string);
-
-    const rack: Record<string, string> = {};
-    for (const [code, walk] of racks) {
-      const [a] = await knex('commercial.warehouse_aisles')
-        .insert({ tenant_id: M, warehouse_id: w.id, code, name: `Rack ${code}`, walk_sequence: walk })
-        .returning('id');
-      rack[code] = a.id as string;
-      pasillos.push(a.id as string);
-    }
 
     const [f] = await knex('commercial.inventory_counts')
       .insert({
@@ -115,7 +136,67 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
       })
       .returning('id');
     folios.push(f.id as string);
+
+    // Cada rack es UNA ubicación real (nivel 1): su id es el que `v_warehouse_racks` publica.
+    // `pick_sequence` es el orden de recorrido — lo que la vista expone como `walk_sequence`.
+    const rack: Record<string, string> = {};
+    const todos: [string, number | null, boolean][] = [
+      ...racks.map(([r, walk]) => [r, walk, true] as [string, number | null, boolean]),
+      ...(opts.sinProductoDelFolio ?? []).map((r) => [r, 99, false] as [string, number | null, boolean]),
+    ];
+    for (const [rotulo, walk, conProducto] of todos) {
+      const pasillo = rotulo[0];
+      const numero = Number(rotulo.slice(2));
+      const [b] = await knex('commercial.warehouse_bins')
+        .insert({
+          tenant_id: M,
+          warehouse_id: w.id,
+          code: `B${pasillo}${String(numero).padStart(2, '0')}1`,
+          familia: 'ubicacion',
+          zona: 'B',
+          pasillo,
+          rack: numero,
+          nivel: 1,
+          estado: 'activa',
+          pick_sequence: walk,
+        })
+        .returning('id');
+      rack[rotulo] = b.id as string;
+      ubicaciones.push(b.id as string);
+      if (!conProducto) continue;
+
+      // `[ICR.M24]` Sólo entra a la cola el rack que tiene algo DE ESTE FOLIO: un producto
+      // asignado a la ubicación y con renglón en el folio.
+      const [p] = await knex('catalog.products')
+        .insert({ tenant_id: M, brand_id: marca, nombre: `ICR.M8 ${rotulo} ${s}`, sku: `M8${s}${pasillo}${numero}`.slice(0, 20) })
+        .returning('id');
+      productos.push(p.id as string);
+      await knex('commercial.bin_assignments').insert({
+        tenant_id: M,
+        warehouse_id: w.id,
+        product_id: p.id,
+        bin_id: b.id,
+        presentacion: 1,
+        papel: 'exhibicion_tienda',
+      });
+      await knex('commercial.inventory_count_items').insert({
+        tenant_id: M,
+        count_id: f.id,
+        product_id: p.id,
+        expected_qty: 10,
+        status: 'pending',
+      });
+    }
     return { folio: f.id as string, wh: w.id as string, rack };
+  }
+
+  /** Un pasillo del catálogo MUERTO, en el mismo almacén. La cola no debe verlo nunca. */
+  async function pasilloMuerto(wh: string, code: string, walk: number): Promise<string> {
+    const [a] = await knex('commercial.warehouse_aisles')
+      .insert({ tenant_id: M, warehouse_id: wh, code, name: `Pasillo de junio ${code}`, walk_sequence: walk })
+      .returning('id');
+    pasillosMuertos.push(a.id as string);
+    return a.id as string;
   }
 
   async function persona(username: string): Promise<string> {
@@ -187,6 +268,13 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     if (!yaTieneUnidad.length) await migUp(MIG('20261127102512_ic_f24_unidad_del_conteo.js'), knex);
     await migUp(MIG('20261127171256_icr_m3_captura_por_rack_en_la_bitacora.js'), knex);
     await migUp(MIG('20261127181143_icr_m8_cola_de_racks.js'), knex);
+    // `[ICR.M8b]` La vista de racks reales. Sólo si falta: su `up` también mueve llaves y
+    // limpia huérfanas en la base entera, y eso no se repite en cada corrida.
+    const { rows: yaTieneVista } = await knex.raw(`SELECT to_regclass('commercial.v_warehouse_racks') AS v`);
+    if (!yaTieneVista[0]?.v) await migUp(MIG('20261130122553_icr_m8_cola_sobre_ubicaciones_reales.js'), knex);
+
+    const [b] = await knex('catalog.brands').insert({ tenant_id: M, nombre: `ICR.M8 marca ${sufijo()}` }).returning('id');
+    marca = b.id as string;
 
     for (const n of ['ana', 'beto', 'cata', 'dani', 'elsa', 'fredo', 'gael']) await persona(`icrm8_${n}_${sufijo()}`);
   });
@@ -199,7 +287,13 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
       await knex('commercial.inventory_count_items').whereIn('count_id', folios).del();
       await knex('commercial.inventory_counts').whereIn('id', folios).del();
     }
-    if (pasillos.length) await knex('commercial.warehouse_aisles').whereIn('id', pasillos).del();
+    if (ubicaciones.length) {
+      await knex('commercial.bin_assignments').whereIn('bin_id', ubicaciones).del();
+      await knex('commercial.warehouse_bins').whereIn('id', ubicaciones).del();
+    }
+    if (pasillosMuertos.length) await knex('commercial.warehouse_aisles').whereIn('id', pasillosMuertos).del();
+    if (productos.length) await knex('catalog.products').whereIn('id', productos).del();
+    if (marca) await knex('catalog.brands').where({ id: marca }).del();
     if (almacenes.length) await knex('commercial.warehouses').whereIn('id', almacenes).del();
     if (Object.keys(quien).length) await knex('identity.users').whereIn('id', Object.values(quien)).del();
     await knex.destroy();
@@ -245,7 +339,7 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
       const r = await svc(p(n)).takeNext(e.folio);
       orden.push(r.rack!.code);
     }
-    expect(orden).toEqual(['Z-01', 'M-02', 'A-03', SIN_RACK]);
+    expect(orden).toEqual([C('Z-01'), C('M-02'), C('A-03'), SIN_RACK]);
   });
 
   it('⛔ NEGATIVA: la segunda vuelta de un rack NUNCA se le da a quien hizo la primera', async () => {
@@ -253,7 +347,7 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     const ana = p('ana');
 
     const t = await svc(ana).takeNext(e.folio);
-    expect(t.rack!.code).toBe('U-01');
+    expect(t.rack!.code).toBe(C('U-01'));
     expect(t.rack!.pass).toBe(1);
 
     // Al terminarlo, la vuelta 2 de ESE rack nace libre…
@@ -321,8 +415,11 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     expect(mios).toHaveLength(1);
   });
 
-  it('con el catálogo VACÍO (Yurécuaro hoy) la cola tiene UN elemento: el montón «sin rack»', async () => {
+  it('con el catálogo VACÍO la cola tiene UN elemento: el montón «sin rack»', async () => {
     const e = await escenario([]);
+    // «Vacío» es el catálogo VIVO. Un pasillo del catálogo muerto en el mismo almacén no lo
+    // llena: es la frontera de `[ICR.M8b]` (Yurécuaro tenía 0 aquí y 56 en el vivo).
+    await pasilloMuerto(e.wh, 'P-01', 1);
 
     const r = await svc(p('ana')).takeNext(e.folio);
     expect(r.estado).toBe('asignado');
@@ -382,41 +479,61 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     await expect(svc(p('cata')).join(e.folio, { aisle_id: e.rack['J-01'] })).rejects.toThrow(/libre y no lo has contado/i);
   });
 
-  it('⭐ el orden se CAPTURA y la cola obedece: cambiarlo cambia lo que entrega', async () => {
-    // El lazo cerrado: sin esto la columna existiría y nadie podría llenarla desde la pantalla —
-    // un orden de recorrido que no se puede capturar es una columna muerta.
+  /**
+   * `[ICR.M8b]` El orden de recorrido ya NO se captura en `warehouse_aisles.walk_sequence` (la
+   * pantalla `/comercial/inventory/aisles` y su `WarehouseAislesService`, que esta prueba usaba):
+   * sale del `pick_sequence` de las ubicaciones reales, que escribe la captura de UB
+   * (`defaultPickSequence`, el croquis). Acá se escribe directo en `warehouse_bins` y se DECLARA:
+   * el camino de pantalla que lo llena es de UB y no se ejerce en esta suite. La negativa de
+   * «un orden no entero se rechaza» era una validación de aquel servicio muerto y se retiró con él.
+   */
+  it('⭐ el orden es el RECORRIDO de las ubicaciones y la cola obedece: cambiarlo cambia lo que entrega', async () => {
     const e = await escenario([
       ['W-01', null],
       ['W-02', null],
+      ['W-03', null],
     ]);
-    const tk = {
-      run: <T>(fn: (t: Knex.Transaction) => Promise<T>) =>
-        knex.transaction(async (trx) => {
-          await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
-          return fn(trx);
-        }),
-    };
-    const ctx = { requireTenantId: () => M, get: () => ({ tenantId: M, userId: p('gael') }) };
-    const aisles = new WarehouseAislesService(tk as never, ctx as never);
 
     // Sin orden capturado, el tablero lo DECLARA en vez de fingir que está bien.
     expect((await svc(p('gael')).board(e.folio)).sin_orden_de_recorrido).toBe(true);
 
-    // Se camina el almacén y se captura: W-02 primero.
-    await aisles.updateAisle(e.rack['W-02'], { walk_sequence: 1 });
-    await aisles.updateAisle(e.rack['W-01'], { walk_sequence: 2 });
+    // Se camina el almacén y se captura: W-02 primero (al revés del código, a propósito).
+    await knex('commercial.warehouse_bins').where({ id: e.rack['W-02'] }).update({ pick_sequence: 1 });
+    await knex('commercial.warehouse_bins').where({ id: e.rack['W-01'] }).update({ pick_sequence: 2 });
+    await knex('commercial.warehouse_bins').where({ id: e.rack['W-03'] }).update({ pick_sequence: 3 });
     expect((await svc(p('gael')).board(e.folio)).sin_orden_de_recorrido).toBe(false);
 
+    // ⛔ NEGATIVA: el catálogo MUERTO no manda. Un pasillo de junio en el mismo almacén, con el
+    // recorrido más bajo de todos, no se cuela ni en la cola ni en el tablero.
+    const muerto = await pasilloMuerto(e.wh, 'A-00', 0);
+
     const primero = await svc(p('ana')).takeNext(e.folio);
-    expect(primero.rack!.code).toBe('W-02'); // ⭐ la cola obedece al recorrido, no al código
+    expect(primero.rack!.code).toBe(C('W-02')); // ⭐ la cola obedece al recorrido, no al código
+    expect(primero.rack!.aisle_id).not.toBe(muerto);
 
-    // Y el listado de la pantalla de racks sale en ese mismo orden: si no, nadie ve si quedó bien.
-    const lista = await aisles.listAisles(e.wh);
-    expect(lista.aisles.map((a: { code: string }) => a.code)).toEqual(['W-02', 'W-01']);
+    // Y el tablero del supervisor sale en ese mismo orden: si no, nadie ve si quedó bien.
+    const tablero = await svc(p('gael')).board(e.folio);
+    expect(tablero.racks.filter((r) => r.aisle_id).map((r) => r.code)).toEqual([C('W-02'), C('W-01'), C('W-03')]);
+    expect(tablero.racks.some((r) => r.aisle_id === muerto)).toBe(false);
 
-    // ⛔ NEGATIVA: un orden que no es entero se RECHAZA, no se redondea.
-    await expect(aisles.updateAisle(e.rack['W-01'], { walk_sequence: 2.5 })).rejects.toThrow(/entero/i);
-    expect((await knex('commercial.warehouse_aisles').where({ id: e.rack['W-01'] }).first('walk_sequence'))!.walk_sequence).toBe(2);
+    // Cambiar el recorrido cambia lo que la cola entrega: con W-01 por delante de W-03, a la
+    // siguiente persona le tocaría W-01; se recaptura W-03 al principio y le toca W-03.
+    await knex('commercial.warehouse_bins').where({ id: e.rack['W-03'] }).update({ pick_sequence: 0 });
+    const segundo = await svc(p('beto')).takeNext(e.folio);
+    expect(segundo.rack!.code).toBe(C('W-03'));
+  });
+
+  it('⛔ NEGATIVA `[ICR.M24]`: un rack sin NADA de este folio no entra a la cola', async () => {
+    const e = await escenario([['V-01', 1]], { sinProductoDelFolio: ['V-02'] });
+
+    // CONTROL: el rack excluido SÍ existe en el catálogo vivo; lo que lo deja fuera es la regla.
+    const enLaVista = await knex('commercial.v_warehouse_racks').where({ warehouse_id: e.wh }).pluck('id');
+    expect(enLaVista.sort()).toEqual([e.rack['V-01'], e.rack['V-02']].sort());
+
+    await svc(p('ana')).takeNext(e.folio);
+    const cola = await estado(e.folio);
+    expect(cola.map((r) => r.aisle_id ?? 'SIN').sort()).toEqual([e.rack['V-01'], 'SIN'].sort());
+    expect(cola.some((r) => r.aisle_id === e.rack['V-02'])).toBe(false);
   });
 
   it('el tablero del supervisor dice quién tiene qué, desde hace cuánto y qué falta', async () => {
@@ -428,7 +545,7 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     const b = await svc(p('gael')).board(e.folio);
     expect(b.resumen).toEqual({ libres: 2, tomados: 1, terminados: 0 });
     const tomado = b.racks.find((r) => r.status === 'taken')!;
-    expect(tomado.code).toBe('T-01');
+    expect(tomado.code).toBe(C('T-01'));
     expect(tomado.holder!.user_id).toBe(p('ana'));
     expect(tomado.minutos_tomado).not.toBeNull();
     expect(b.sin_orden_de_recorrido).toBe(false);
@@ -460,8 +577,8 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
       );
       const [a, b] = await Promise.all([svc(ana).takeNext(e.folio), svc(beto).takeNext(e.folio)]);
       // El ROJO que se esperaba: los dos se llevan R-01. Sin el índice, no hay regla madre.
-      expect(a.rack!.code).toBe('R-01');
-      expect(b.rack!.code).toBe('R-01');
+      expect(a.rack!.code).toBe(C('R-01'));
+      expect(b.rack!.code).toBe(C('R-01'));
       expect(a.rack!.aisle_id).toBe(b.rack!.aisle_id);
     } finally {
       await knex('commercial.inventory_count_rack_state').where({ count_id: e.folio }).del();

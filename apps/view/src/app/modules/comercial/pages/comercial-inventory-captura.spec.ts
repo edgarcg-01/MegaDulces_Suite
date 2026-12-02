@@ -33,13 +33,22 @@ const leer = (archivo: string): string =>
 const CONTEO = leer('comercial-inventory-count.component.ts');
 const DETALLE = leer('comercial-inventory-session-detail.component.ts');
 
-/** El `error:` de `resolveCode()`, que es donde se decide qué pasa con un código no reconocido. */
+/**
+ * El cuerpo de `resolveCode()`: de su firma a la firma del método siguiente (dos espacios de
+ * sangría + identificador + `(`).
+ *
+ * ⚠️ El fin era «hasta `onQtyKey(`». `[ICR.M49]` (314d3f155) metió entre los dos
+ * `elegirProducto`, `saltarACantidad` y `hora`, y el bloque se comía esos tres métodos. Ahora
+ * corta en la siguiente firma, sea cual sea.
+ */
 function ramaNoReconocido(src: string): string {
   const desde = src.indexOf('private resolveCode()');
   if (desde < 0) return '';
-  const hasta = src.indexOf('onQtyKey(', desde);
-  if (hasta <= desde) return '';
-  return src.slice(desde, hasta);
+  const firma = /\n  (?:public |private |protected )?(?:async )?[A-Za-z_]\w*\s*\(/g;
+  firma.lastIndex = desde + 1;
+  const sig = firma.exec(src);
+  if (!sig) return '';
+  return src.slice(desde, sig.index);
 }
 
 describe('[IC.F7] tras un código no reconocido, el foco vuelve al código', () => {
@@ -48,15 +57,34 @@ describe('[IC.F7] tras un código no reconocido, el foco vuelve al código', () 
   it('CONTROL — el bloque existe, no viene vacío y es UN método, no medio archivo', () => {
     expect(rama, 'no se encontró resolveCode()').not.toBe('');
     expect(rama).toContain('this.notFound.set(true);');
-    expect(rama.length, 'el bloque es sospechosamente grande: el ancla falló').toBeLessThan(2500);
+    expect(rama, 'el bloque se trajo el método siguiente').not.toContain('elegirProducto(c: CandidatoDeBusqueda)');
+    expect(rama, 'el bloque se trajo otro método').not.toContain('onQtyKey(event');
+    expect(rama.length, 'el bloque es sospechosamente grande: el ancla falló').toBeLessThan(4000);
   });
 
+  /**
+   * `[ICR.M49]` (314d3f155) agregó una rama ANTES: cuando casan varios productos
+   * (`CODIGO_AMBIGUO`) se pregunta en la misma pantalla, y ahí también se devuelve el foco. Por
+   * eso ya no basta con «la primera devolución del foco»: lo que se exige es que la rama del
+   * no reconocido devuelva el foco JUSTO DESPUÉS de declararlo.
+   */
   it('⛔ el foco se devuelve DESPUÉS de declarar que no se reconoció', () => {
     const posDeclara = rama.indexOf('this.notFound.set(true);');
-    const posFoco = rama.indexOf('this.devolverFocoAlCodigo();');
     expect(posDeclara, 'falta la declaración').toBeGreaterThan(-1);
+    const posFoco = rama.indexOf('this.devolverFocoAlCodigo();', posDeclara);
     expect(posFoco, 'el código no reconocido deja el foco en Cantidad: vuelve F7').toBeGreaterThan(-1);
-    expect(posDeclara).toBeLessThan(posFoco);
+    expect(
+      rama,
+      'entre declarar «no reconocido» y devolver el foco se coló otra cosa',
+    ).toMatch(/this\.notFound\.set\(true\);\s*this\.devolverFocoAlCodigo\(\);/);
+  });
+
+  it('`[ICR.M49]` con varios candidatos también se devuelve el foco, después de mostrarlos', () => {
+    const posAmbiguo = rama.indexOf("cuerpo['code'] === 'CODIGO_AMBIGUO'");
+    expect(posAmbiguo, 'no se encontró la rama del código ambiguo').toBeGreaterThan(-1);
+    const tramo = rama.slice(posAmbiguo, rama.indexOf('return;', posAmbiguo));
+    expect(tramo).toContain('this.candidatos.set(lista);');
+    expect(tramo.indexOf('this.candidatos.set(lista);')).toBeLessThan(tramo.indexOf('this.devolverFocoAlCodigo();'));
   });
 
   it('⛔ SIN RED no se devuelve: ahí «no reconocido» significa «todavía no lo sé»', () => {
@@ -78,6 +106,18 @@ describe('[IC.F7] tras un código no reconocido, el foco vuelve al código', () 
     const mutante = rama.split('this.devolverFocoAlCodigo();').join('');
     expect(mutante, 'la mutación no aplicó: el candado no probaría nada').not.toBe(rama);
     expect(mutante).not.toContain('this.devolverFocoAlCodigo();');
+  });
+
+  it('PRUEBA NEGATIVA — quitarla SÓLO de la rama del no reconocido también pone el candado ROJO', () => {
+    // Con la rama del ambiguo conservando la suya, «hay una devolución en el método» seguiría
+    // en verde: por eso el candado de arriba pide la devolución pegada a la declaración.
+    const mutante = rama.replace(
+      /(this\.notFound\.set\(true\);)\s*this\.devolverFocoAlCodigo\(\);/,
+      '$1',
+    );
+    expect(mutante, 'la mutación no aplicó').not.toBe(rama);
+    expect(mutante).toContain('this.devolverFocoAlCodigo();'); // la del ambiguo sigue
+    expect(mutante).not.toMatch(/this\.notFound\.set\(true\);\s*this\.devolverFocoAlCodigo\(\);/);
   });
 });
 

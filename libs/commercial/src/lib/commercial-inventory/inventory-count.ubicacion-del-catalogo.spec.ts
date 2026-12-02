@@ -97,11 +97,27 @@ describe('[IC.UB1] la ubicación sale del catálogo de /almacen/ubicaciones', ()
   });
 
   it('el folio ya no SIEMBRA la constante al abrirse', () => {
-    const seed = metodo(FUENTE, 'createCount') || CODIGO;
+    // El método que abre el folio se llama `openCount` (`createCount` no existe: el `||`
+    // de antes caía siempre al archivo entero sin decirlo).
+    const seed = metodo(FUENTE, 'openCount');
+    expect(seed, 'no se encontró openCount()').not.toBe('');
     expect(seed).not.toContain('p.location');
     // Las dos ramas que sembraban desde public.products ahora siembran vacío.
-    expect(CODIGO.split('NULL::text, e.qty_stock_units').length - 1).toBe(1);
-    expect(CODIGO.split('NULL::text, s.quantity').length - 1).toBe(1);
+    // `[ICR.M26]` (a827b231e) rearmó la rama del ERP sobre un CTE `universo` («jamás debemos
+    // limitar los productos»): la cantidad pasó de `e.qty_stock_units` a `un.expected`, y la
+    // ubicación sigue sembrándose NULL.
+    expect(seed.split('NULL::text, un.expected').length - 1).toBe(1);
+    expect(seed.split('NULL::text, s.quantity').length - 1).toBe(1);
+    // La rama de `inventory.warehouse_stock` tampoco siembra ubicación.
+    expect(seed).toContain("ws.sku, NULL, ws.quantity");
+  });
+
+  it('PRUEBA NEGATIVA — si la siembra del ERP vuelve a copiar la ubicación, el conteo lo ve', () => {
+    const seed = metodo(FUENTE, 'openCount');
+    const mutante = seed.split('NULL::text, un.expected').join('p.location, un.expected');
+    expect(mutante, 'la mutación no aplicó').not.toBe(seed);
+    expect(mutante.split('NULL::text, un.expected').length - 1).toBe(0);
+    expect(mutante).toContain('p.location');
   });
 
   it('un producto en varias ubicaciones las devuelve todas, en orden de recorrido', () => {
