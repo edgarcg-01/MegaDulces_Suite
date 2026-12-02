@@ -454,4 +454,32 @@ describe('[ICR.Z1.C] compuerta del cuadre a cero', () => {
     expect(r.veredicto.titular).toBe('3 de 5');
     expect(r.veredicto.texto).toBe('Todavía no puedes aplicar el cero. Faltan 1 ubicación abierta y 1 producto por recontar.');
   });
+
+  it('⛔ [ICR.Z1.6] un NEGATIVO que nadie contó se recuenta antes del cero (al final y con su rótulo); un 0 capturado no', () => {
+    const e = conProductos(base(), [
+      prod('neg', { foto: -4, contado: null, contaron: ['ana'], vendio_desde_ultimo_conteo: true }),
+      prod('cero', { foto: 5, contado: null, contaron: ['ana'], vendio_desde_ultimo_conteo: false }),
+      prod('neg0', { foto: -2, contado: 0 }),
+    ]);
+    const c2 = cond(ev(e), 2);
+    // NEGATIVA: sin recuento del negativo, la condición NO es verde.
+    expect(c2.estado).toBe('falta');
+    expect(c2.faltan.items.map((x) => [x.lista, x.clave])).toEqual([
+      ['pasan_a_cero', 'cero'],
+      ['negativo_sin_contar', 'neg'],
+    ]);
+    expect(c2.cifra).toMatchObject({ hechas: 0, de: 2 });
+    expect(c2.universo).toContain('1 negativo no se contó');
+    // El recuento de quien lo contó no vale; el de otra persona sí.
+    const mal = conRecuentos(e, [
+      { product_id: 'cero', ubicacion_id: null, por: 'eli', resultado: 'no_esta', en: HACE(1) },
+      { product_id: 'neg', ubicacion_id: null, por: 'ana', resultado: 'no_esta', en: HACE(1) },
+    ]);
+    expect(cond(ev(mal), 2).estado).toBe('falta');
+    const bien = conRecuentos(e, [
+      { product_id: 'cero', ubicacion_id: null, por: 'eli', resultado: 'no_esta', en: HACE(1) },
+      { product_id: 'neg', ubicacion_id: null, por: 'eli', resultado: 'no_esta', en: HACE(1) },
+    ]);
+    expect(cond(ev(bien), 2)).toMatchObject({ estado: 'cumplida', cifra: { hechas: 2, de: 2 } });
+  });
 });

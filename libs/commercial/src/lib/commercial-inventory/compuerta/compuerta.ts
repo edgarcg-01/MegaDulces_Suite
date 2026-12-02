@@ -83,6 +83,12 @@ export interface UbicacionDelMapa {
    * no lo sabe (hoy, siempre: la pieza no existe). Sólo importa si se cerró sin capturas.
    */
   vacia_a_proposito: boolean | null;
+  /**
+   * `[ICR.Z1.2]` Se cerró «vacía» en una vuelta que SÍ tiene capturas vivas: el cierre contradice
+   * lo capturado (la cola no lo impide con candado). Mientras exista, la ubicación NO cuenta como
+   * cerrada — ni por sus capturas ni por el «vacía» — y se dice. Ausente/`null` = sin contradicción.
+   */
+  contradiccion?: string | null;
 }
 
 /** El mapa: el universo de la condición 1. */
@@ -203,7 +209,7 @@ export interface Pendiente {
   detalle: string;
   estado: string;
   /** Sólo condición 2: de qué lista sale. */
-  lista?: 'pasan_a_cero' | 'falto_en_una_ubicacion';
+  lista?: 'pasan_a_cero' | 'falto_en_una_ubicacion' | 'negativo_sin_contar';
   product_id?: string;
   ubicacion_id?: string;
   vendio_desde_ultimo_conteo?: boolean | null;
@@ -345,6 +351,7 @@ export function compararPrioridad(a: ProductoDeLaFoto, b: ProductoDeLaFoto): num
 
 /** Una ubicación cuenta como cerrada sólo si se cerró CON capturas o vacía a propósito. */
 export function ubicacionCuentaComoCerrada(u: UbicacionDelMapa): boolean {
+  if (u.contradiccion) return false;
   return u.estado === 'cerrada' && (u.productos_capturados > 0 || u.vacia_a_proposito === true);
 }
 
@@ -383,6 +390,9 @@ function condicionUbicaciones(mapa: Medicion<MapaDeLaCompuerta>, limite: number)
       } else if (u.estado === 'libre') {
         estado = 'abierta';
         detalle = 'Abierta · nadie la ha tomado.';
+      } else if (u.contradiccion) {
+        estado = 'contradiccion';
+        detalle = u.contradiccion;
       } else if (u.vacia_a_proposito === false) {
         estado = 'cerrada_sin_capturas';
         detalle = 'Se cerró sin capturar nada y se declaró que no está vacía: hay que contarla.';
@@ -410,9 +420,11 @@ function condicionUbicaciones(mapa: Medicion<MapaDeLaCompuerta>, limite: number)
   const cumplida = pendientes.length === 0;
   const abiertas = pendientes.filter((p) => p.estado === 'abierta' || p.estado === 'nunca_entregada').length;
   const sinCapturas = pendientes.filter((p) => p.estado === 'cerrada_sin_capturas').length;
+  const contradichas = pendientes.filter((p) => p.estado === 'contradiccion').length;
   const partes: string[] = [];
   if (abiertas) partes.push(plural(abiertas, 'ubicación abierta', 'ubicaciones abiertas'));
   if (sinCapturas) partes.push(plural(sinCapturas, 'ubicación cerrada sin capturas', 'ubicaciones cerradas sin capturas'));
+  if (contradichas) partes.push(plural(contradichas, 'ubicación cerrada vacía con capturas', 'ubicaciones cerradas vacías con capturas'));
   const trabajo = cumplida ? null : partes.join(' y ');
   return {
     numero: 1,
@@ -439,6 +451,16 @@ function condicionUbicaciones(mapa: Medicion<MapaDeLaCompuerta>, limite: number)
 /** Pasa a cero: existencia > 0 en la foto y sin captura, o capturado en 0. */
 export function pasaACero(p: ProductoDeLaFoto): boolean {
   return p.foto !== null && p.foto > 0 && (p.contado === null || p.contado <= 0);
+}
+
+/**
+ * ⛔ `[ICR.Z1.6]` Negativo sin contar: la foto lo tenía en NEGATIVO y nadie lo capturó. El cero lo
+ * subiría a 0 sin que nadie lo buscara — y subir es una ENTRADA de dinero. Se recuenta como un
+ * «pasa a cero» (si está, se captura; si no, 0 a propósito), con su propio rótulo y al final.
+ * Un 0 capturado SÍ es un conteo (alguien lo buscó): no entra.
+ */
+export function negativoSinContar(p: ProductoDeLaFoto): boolean {
+  return p.foto !== null && p.foto < 0 && p.contado === null;
 }
 
 /** Sobrante: la foto no lo tenía (≤ 0) y se capturó > 0. */
@@ -509,6 +531,7 @@ function condicionRecuentos(
 
   const rs = recuentos.medido ? recuentos.datos : [];
   const pendientes: Pendiente[] = [];
+  const pendientesNegativos: Pendiente[] = [];
   let hechas = 0;
   for (const p of aCero) {
     if (recuentos.medido && pasaACeroRecontado(p, rs)) {
@@ -523,6 +546,26 @@ function condicionRecuentos(
       }`,
       estado: recuentos.medido ? 'sin_recuento' : 'recuento_no_medido',
       lista: 'pasan_a_cero',
+      product_id: p.product_id,
+      vendio_desde_ultimo_conteo: p.vendio_desde_ultimo_conteo,
+      ubicaciones_posibles: p.ubicaciones.length,
+    });
+  }
+  // Los negativos sin contar, al final y con su rótulo (mismo orden interno: lo que vendió primero).
+  const negativos = ps.filter(negativoSinContar).sort(compararPrioridad);
+  for (const p of negativos) {
+    if (recuentos.medido && pasaACeroRecontado(p, rs)) {
+      hechas++;
+      continue;
+    }
+    pendientesNegativos.push({
+      clave: p.product_id,
+      rotulo: p.nombre ?? p.sku ?? p.product_id,
+      detalle: `Negativo sin contar: nadie lo capturó y el cero lo subiría a 0 sin buscarlo · ${ventaTexto(p.vendio_desde_ultimo_conteo)} · ${plural(p.ubicaciones.length, 'ubicación posible', 'ubicaciones posibles')} · ${
+        recuentos.medido ? 'Sin recuento de otra persona' : 'Recuento sin medir'
+      }`,
+      estado: recuentos.medido ? 'sin_recuento' : 'recuento_no_medido',
+      lista: 'negativo_sin_contar',
       product_id: p.product_id,
       vendio_desde_ultimo_conteo: p.vendio_desde_ultimo_conteo,
       ubicaciones_posibles: p.ubicaciones.length,
@@ -546,10 +589,12 @@ function condicionRecuentos(
     });
   }
 
-  const de = aCero.length + falto.length;
+  pendientes.push(...pendientesNegativos);
+  const de = aCero.length + falto.length + negativos.length;
   const universo =
     `${plural(aCero.length, 'producto pasa', 'productos pasan')} a cero (había existencia en la foto y nadie lo encontró)` +
-    ` y ${plural(falto.length, 'producto faltó', 'productos faltaron')} en una de sus ubicaciones.`;
+    `, ${plural(falto.length, 'producto faltó', 'productos faltaron')} en una de sus ubicaciones` +
+    ` y ${plural(negativos.length, 'negativo no se contó', 'negativos no se contaron')}.`;
 
   if (!recuentos.medido && de > 0) motivos.push(recuentos.motivo);
   const pendientesPorProducto = new Set(pendientes.map((x) => x.product_id)).size;

@@ -9,7 +9,8 @@
  * | El mapa (universo de la condición 1) | `commercial.v_warehouse_racks` (+ `warehouse_bins` para la zona) |
  * | Estado de cada ubicación | `commercial.inventory_count_rack_state` (todas las vueltas) |
  * | Foto del corte | `inventory_count_items.expected_qty` (hoy, el teórico al abrir) |
- * | Lo contado | `COALESCE(final_qty, count_3, count_2, count_1)` del renglón |
+ * | Lo contado | `COALESCE(final_qty, count_3, count_2, count_1)` del renglón, **salvo** que esté sin equivalencia (abajo) |
+ * | Comparable | `SIN_EQUIVALENCIA` + `sinEquivalenciaPendiente` del servicio: la MISMA definición que el bloqueo del cierre |
  * | Dónde se capturó y quién | `inventory_count_scan_log`, captura VIVA por identidad `[ICR.M3]` |
  * | Dónde vive cada producto | `commercial.v_product_bin_location` |
  * | Vendió desde el último conteo | `kepler_ods.kdil.c7` (última venta) contra el último acta N-A-45 (`kdm1`), la misma regla que [A3] |
@@ -51,10 +52,17 @@ import type {
   UbicacionDelMapa,
   UbicacionDelProducto,
 } from './compuerta';
+import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
 
 /**
- * Las piezas del modelo que la compuerta necesita y HOY no existen. Cada texto es el `motivo` que
- * se publica como NO MEDIDO, y la propuesta es para que el PM decida (no se crea nada aquí).
+ * Las piezas del modelo que la compuerta necesita. Cada texto es el `motivo` que se publica como
+ * NO MEDIDO **mientras la pieza no exista en la base**.
+ *
+ * `[ICR.Z1.6]` (2026-12-02) Cuatro ya existen —recuentos, revisiones de sobrante, fuera de
+ * recorrido y muestra por zona, migración `20261202000427`— y «vacía a propósito» la escribe la
+ * cola (`inventory_count_rack_state.closed_empty`, `[ICR.Z1.2]`). Se leen sólo si la tabla o la
+ * columna existe (`to_regclass` / `pg_attribute`): un despliegue sin la migración sigue diciendo
+ * NO MEDIDO con estos motivos, nunca cero ni verde. Sólo `mapa_congelado` sigue sin pieza.
  */
 export const PIEZAS_QUE_FALTAN = {
   vacia_a_proposito: {
@@ -111,6 +119,8 @@ interface FilaEstado {
   aisle_id: string | null;
   pass: number;
   status: string;
+  /** `[ICR.Z1.2]` Se cerró vacía a propósito. `null` = no se dijo (o la columna no existe). */
+  closed_empty: boolean | null;
   holder_nombre: string | null;
   taken_at: Date | string | null;
   held_by: string[] | null;
@@ -133,6 +143,8 @@ interface FilaProducto {
   contado: number | null;
   contadores: string[] | null;
   valor: number | null;
+  /** Contado en una unidad sin equivalencia y sin cantidad final fijada por una persona. */
+  no_comparable: boolean;
 }
 
 interface FilaVenta {
@@ -157,6 +169,31 @@ export function estadoDeFilas(filas: readonly Pick<FilaEstado, 'status'>[]): Est
   if (filas.some((f) => f.status === 'taken')) return 'tomada';
   if (filas.some((f) => f.status !== 'done')) return 'libre';
   return 'cerrada';
+}
+
+/**
+ * ⛔⛔ `[ICR.T0]` **Un renglón contado sin equivalencia NO entra con su cantidad cruda.**
+ *
+ * Su `count_N` guarda lo tecleado (10 CJA quedan como 10) y la foto está en piezas: compararlos
+ * diría que «faltan» o «sobran» piezas que nadie midió, y un `10 < 120` lo mandaría a la lista de
+ * «faltó en una ubicación» con un número inventado. Mientras haya UNO así (y nadie haya fijado su
+ * cantidad final a mano, con motivo), los productos de la foto salen **NO MEDIDOS** con el motivo
+ * dicho: las condiciones 2 y 3 quedan `no_medida` y la compuerta nunca da verde.
+ *
+ * Es el mismo criterio que la compuerta ya aplica a un producto sin foto (uno solo apaga la
+ * condición), pero con su propio motivo. ⚠️ Lo fino —sacar sólo ESE renglón como no comparable y
+ * seguir mostrando la lista del resto— necesita un campo nuevo en `ProductoDeLaFoto` (`compuerta.ts`).
+ */
+function piezaDeProductos(filas: readonly FilaProducto[], lista: ProductoDeLaFoto[]): EntradaCompuerta['productos'] {
+  const noComparables = filas.filter((f) => f.no_comparable === true).length;
+  if (noComparables === 0) return { medido: true, datos: lista };
+  return {
+    medido: false,
+    motivo:
+      `${noComparables === 1 ? '1 producto se contó' : `${noComparables} productos se contaron`} en caja o paquete sin ` +
+      'saber cuántas piezas trae: su cantidad no se puede comparar contra la foto del corte. Que se recapture con la ' +
+      'equivalencia o se fije a mano su cantidad final con motivo',
+  };
 }
 
 async function existe(t: Knex, rel: string): Promise<boolean> {
@@ -188,15 +225,202 @@ export async function leerEntradaCompuerta(
   countId: string,
   reloj: () => Date = () => new Date(),
 ): Promise<EntradaCompuerta> {
+  return (await leerCompuertaConDetalle(db, countId, reloj)).entrada;
+}
+
+/**
+ * `[ICR.Z1.6]` Lo mismo que `leerEntradaCompuerta`, más el detalle que la pantalla del supervisor
+ * necesita para ACTUAR sobre las listas y que la compuerta no publica: por producto, dónde buscarlo
+ * (sus ubicaciones) y quiénes lo contaron (quién NO debe recontarlo). Sale aunque los productos
+ * estén NO MEDIDOS (sin equivalencia): sirve para validar quién recuenta, no para juzgar.
+ * ⛔ Sin cantidades: `ProductoDeLaFoto` trae foto y contado, y quien publique este detalle los
+ * tiene que quitar (la lista del recontador es ciega).
+ */
+export interface DetalleCompuerta {
+  entrada: EntradaCompuerta;
+  /** Por `item_id`. Vacío si la lectura falló. */
+  productos: Map<string, ProductoDeLaFoto>;
+}
+
+export async function leerCompuertaConDetalle(
+  db: Knex,
+  countId: string,
+  reloj: () => Date = () => new Date(),
+): Promise<DetalleCompuerta> {
   try {
     return await db.transaction(async (t) => leer(t, countId, reloj));
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    return entradaFallida(msg, null, null);
+    return { entrada: entradaFallida(msg, null, null), productos: new Map() };
   }
 }
 
-async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Promise<EntradaCompuerta> {
+async function existeColumna(t: Knex, rel: string, col: string): Promise<boolean> {
+  const { rows } = (await t.raw(
+    `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass(?) AND attname = ? AND NOT attisdropped) AS ok`,
+    [rel, col],
+  )) as { rows: { ok: boolean }[] };
+  return !!rows[0]?.ok;
+}
+
+/**
+ * ⭐⭐ `[ICR.Z1.14]` **Las capturas VIVAS, en SQL, con el MISMO pliegue que `capturasVivas()`** del
+ * servicio (agente F): por identidad (renglón, vuelta, rack, persona) y en orden
+ * `(applied_at, scan_uuid)`, `add` SUMA a lo que había, `replace` —y `NULL`, lo anterior a Z1.14—
+ * deja sólo esa captura, y `undo` no cuenta y saca la captura que deshace si es de la misma persona.
+ * Antes esto era «la última fila por identidad» (`DISTINCT ON`): con `add` perdía lo sumado y una
+ * captura deshecha seguía viva.
+ *
+ * Devuelve el texto de UN CTE llamado `viva` (columnas de la bitácora), con un solo `?` = el folio.
+ * Sin las columnas de Z1.14 (migración `20261202000639` sin aplicar) todo es `replace`: el pliegue
+ * se reduce exactamente a la regla vieja.
+ */
+export async function cteCapturasVivas(t: Knex): Promise<string> {
+  const conPliegue =
+    (await existeColumna(t, 'commercial.inventory_count_scan_log', 'capture_kind')) &&
+    (await existeColumna(t, 'commercial.inventory_count_scan_log', 'undoes_scan_uuid'));
+  const kind = conPliegue ? 'l.capture_kind' : 'NULL::text';
+  const deshace = conPliegue ? 'l.undoes_scan_uuid' : 'NULL::uuid';
+  return `log_ AS (
+      SELECT l.scan_uuid, l.item_id, l.slot, l.aisle_id, l.applied_by, l.applied_at, l.quantity, l.quantity_native, l.unit,
+             ${kind} AS capture_kind, ${deshace} AS undoes_scan_uuid
+        FROM commercial.inventory_count_scan_log l
+       WHERE l.count_id = ? AND l.item_id IS NOT NULL
+    ),
+    deshechas_ AS (
+      SELECT undoes_scan_uuid, applied_by FROM log_ WHERE capture_kind = 'undo' AND undoes_scan_uuid IS NOT NULL
+    ),
+    base_ AS (
+      SELECT b.* FROM log_ b
+       WHERE b.capture_kind IS DISTINCT FROM 'undo' AND b.quantity_native IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM deshechas_ d WHERE d.undoes_scan_uuid = b.scan_uuid AND d.applied_by IS NOT DISTINCT FROM b.applied_by)
+    ),
+    reemplazo_ AS (
+      SELECT DISTINCT ON (item_id, slot, aisle_id, applied_by) item_id, slot, aisle_id, applied_by, applied_at AS r_at, scan_uuid AS r_uuid
+        FROM base_ WHERE capture_kind IS DISTINCT FROM 'add'
+       ORDER BY item_id, slot, aisle_id, applied_by, applied_at DESC, scan_uuid DESC
+    ),
+    viva AS (
+      SELECT b.* FROM base_ b
+        LEFT JOIN reemplazo_ r
+          ON r.item_id = b.item_id AND r.slot = b.slot AND r.aisle_id IS NOT DISTINCT FROM b.aisle_id
+         AND r.applied_by IS NOT DISTINCT FROM b.applied_by
+       WHERE r.item_id IS NULL
+          OR ((b.applied_at, b.scan_uuid) >= (r.r_at, r.r_uuid) AND (b.scan_uuid = r.r_uuid OR b.capture_kind = 'add'))
+    )`;
+}
+
+interface FilaRecuento {
+  product_id: string;
+  ubicacion_id: string | null;
+  por: string;
+  resultado: 'encontrado' | 'no_esta';
+  en: Date | string;
+  list: string;
+}
+
+interface FilaMuestra {
+  zona: string;
+  revisadas: number;
+  fallas: number;
+  de: number;
+}
+
+/** `[ICR.Z1.5]` Renglones por muestra y el máximo de diferencias con que una zona todavía se aprueba. */
+export const MUESTRA_RENGLONES = 20;
+export const MUESTRA_MAX_FALLAS = 2;
+
+/**
+ * `[ICR.Z1.5]` Más de 2 que no coinciden = falla (aunque no se hayan revisado todos); todos los
+ * renglones de la muestra (`de`: 20, o menos si la zona no da para más) sin eso = aprobada.
+ * ⛔ `de` < 1 nunca aprueba: una muestra vacía no es una muestra.
+ */
+export function resultadoDeMuestra(revisadas: number, fallas: number, de: number = MUESTRA_RENGLONES): 'aprobada' | 'fallo' | 'pendiente' {
+  if (fallas > MUESTRA_MAX_FALLAS) return 'fallo';
+  if (de >= 1 && revisadas >= Math.min(de, MUESTRA_RENGLONES)) return 'aprobada';
+  return 'pendiente';
+}
+
+/** Las cuatro piezas de `[ICR.Z1.6]`: cada una medida si su tabla existe, NO MEDIDA si no. */
+async function leerPiezas(
+  t: Knex.Transaction,
+  countId: string,
+): Promise<Pick<EntradaCompuerta, 'recuentos' | 'revisiones_de_sobrante' | 'fuera_de_recorrido' | 'muestra_por_zona'>> {
+  const [conRecuentos, conFuera, conMuestras] = await Promise.all([
+    existe(t, 'commercial.inventory_count_recounts'),
+    existe(t, 'commercial.inventory_count_out_of_route'),
+    existe(t, 'commercial.inventory_count_samples'),
+  ]);
+
+  let recuentos: EntradaCompuerta['recuentos'] = { medido: false, motivo: PIEZAS_QUE_FALTAN.recuentos.motivo };
+  let revisiones: EntradaCompuerta['revisiones_de_sobrante'] = { medido: false, motivo: PIEZAS_QUE_FALTAN.revisiones_de_sobrante.motivo };
+  if (conRecuentos) {
+    // La llave del producto es la MISMA que la de la foto: `item:<id>` cuando el renglón no tiene producto.
+    const { rows } = (await t.raw(
+      `SELECT COALESCE(i.product_id::text, 'item:' || i.id::text) AS product_id,
+              r.bin_id::text AS ubicacion_id, r.recounted_by::text AS por, r.result AS resultado,
+              r.recounted_at AS en, r.list
+         FROM commercial.inventory_count_recounts r
+         JOIN commercial.inventory_count_items i ON i.id = r.item_id
+        WHERE r.count_id = ?
+        ORDER BY r.recounted_at`,
+      [countId],
+    )) as { rows: FilaRecuento[] };
+    recuentos = {
+      medido: true,
+      datos: rows
+        .filter((r) => r.list !== 'sobrante')
+        .map((r) => ({ product_id: r.product_id, ubicacion_id: r.ubicacion_id, por: r.por, resultado: r.resultado, en: iso(r.en) ?? '' })),
+    };
+    revisiones = {
+      medido: true,
+      datos: rows.filter((r) => r.list === 'sobrante').map((r) => ({ product_id: r.product_id, por: r.por, en: iso(r.en) ?? '' })),
+    };
+  }
+
+  let fuera: EntradaCompuerta['fuera_de_recorrido'] = { medido: false, motivo: PIEZAS_QUE_FALTAN.fuera_de_recorrido.motivo };
+  if (conFuera) {
+    const { rows } = (await t.raw(
+      `SELECT o.kind AS tipo, COALESCE(u.nombre, u.username, o.declared_by::text) AS declarado_por,
+              o.declared_at AS en, o.note AS nota, o.evidence AS evidencia
+         FROM commercial.inventory_count_out_of_route o
+         LEFT JOIN identity.users u ON u.id = o.declared_by
+        WHERE o.count_id = ?`,
+      [countId],
+    )) as { rows: { tipo: 'transito' | 'camionetas' | 'terceros'; declarado_por: string; en: Date | string; nota: string; evidencia: string[] | null }[] };
+    fuera = { medido: true, datos: rows.map((r) => ({ ...r, en: iso(r.en) ?? '', evidencia: r.evidencia ?? [] })) };
+  }
+
+  let muestra: EntradaCompuerta['muestra_por_zona'] = { medido: false, motivo: PIEZAS_QUE_FALTAN.muestra_por_zona.motivo };
+  if (conMuestras) {
+    // Por zona, sólo su ÚLTIMA ronda: una zona que falló se recuenta entera y se vuelve a muestrear.
+    const { rows } = (await t.raw(
+      `WITH ult AS (
+         SELECT zona, max(sample_round) AS ronda FROM commercial.inventory_count_samples WHERE count_id = ? GROUP BY zona
+       )
+       SELECT s.zona, count(*)::int AS revisadas, count(*) FILTER (WHERE NOT s.matches)::int AS fallas,
+              max(s.sample_size)::int AS de
+         FROM commercial.inventory_count_samples s
+         JOIN ult ON ult.zona = s.zona AND ult.ronda = s.sample_round
+        WHERE s.count_id = ?
+        GROUP BY s.zona`,
+      [countId, countId],
+    )) as { rows: FilaMuestra[] };
+    muestra = {
+      medido: true,
+      datos: rows.map((r) => ({
+        zona: r.zona,
+        resultado: resultadoDeMuestra(Number(r.revisadas), Number(r.fallas), Number(r.de)),
+        revisadas: Number(r.revisadas),
+        de: Number(r.de),
+      })),
+    };
+  }
+
+  return { recuentos, revisiones_de_sobrante: revisiones, fuera_de_recorrido: fuera, muestra_por_zona: muestra };
+}
+
+async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Promise<DetalleCompuerta> {
   // ── El folio ─────────────────────────────────────────────────────────────────────────────
   const { rows: folios } = (await t.raw(
     `SELECT c.id, c.folio, c.type AS tipo, c.status, c.warehouse_id, c.created_at, w.kepler_code
@@ -206,7 +430,7 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
     [countId],
   )) as { rows: FilaFolio[] };
   const fo = folios[0];
-  if (!fo) return entradaFallida('el folio no existe (o no es de este tenant)', iso(reloj()), null);
+  if (!fo) return { entrada: entradaFallida('el folio no existe (o no es de este tenant)', iso(reloj()), null), productos: new Map() };
   const folio: FolioDeLaCompuerta = { id: fo.id, folio: fo.folio, tipo: fo.tipo, status: fo.status, warehouse_id: fo.warehouse_id };
 
   // ── El mapa: los racks de la sucursal, con su zona ───────────────────────────────────────
@@ -226,8 +450,11 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
   )) as { rows: { n: number }[] };
 
   // ── La cola: todas las filas de todas las vueltas ────────────────────────────────────────
+  // `[ICR.Z1.2]` `closed_empty` lo escribe «Cerrar vacía»; sin la columna, NULL (NO MEDIDO).
+  const conVacia = await existeColumna(t, 'commercial.inventory_count_rack_state', 'closed_empty');
   const { rows: estados } = (await t.raw(
     `SELECT s.aisle_id, s.pass::int AS pass, s.status,
+            ${conVacia ? 's.closed_empty' : 'NULL::boolean'} AS closed_empty,
             COALESCE(u.nombre, u.username) AS holder_nombre, s.taken_at,
             s.held_by::text[] AS held_by, s.finished_by::text AS finished_by
        FROM commercial.inventory_count_rack_state s
@@ -236,17 +463,28 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
     [countId],
   )) as { rows: FilaEstado[] };
 
-  // ── Las capturas VIVAS por (renglón, rack): la identidad de [ICR.M3], gana la más reciente ─
+  // ── `[ICR.Z1.2]` Contradicción: una vuelta cerrada «vacía» con capturas vivas > 0 en ESA vuelta ─
+  // La cola no lo impide con candado (carrera entre «Cerrar vacía» y una captura que llega tarde).
+  const contradichas = new Map<string, number[]>();
+  const VIVA = await cteCapturasVivas(t);
+  if (conVacia) {
+    const { rows } = (await t.raw(
+      `WITH ${VIVA}
+       SELECT s.aisle_id::text AS aisle_id, s.pass::int AS pass
+         FROM commercial.inventory_count_rack_state s
+        WHERE s.count_id = ? AND s.status = 'done' AND s.closed_empty IS TRUE AND s.aisle_id IS NOT NULL
+          AND (SELECT COALESCE(sum(v.quantity_native), 0) FROM viva v
+                WHERE v.aisle_id = s.aisle_id AND v.slot = 'count_' || s.pass) > 0`,
+      [countId, countId],
+    )) as { rows: { aisle_id: string; pass: number }[] };
+    for (const r of rows) contradichas.set(r.aisle_id, [...(contradichas.get(r.aisle_id) ?? []), Number(r.pass)]);
+  }
+
+  // ── Las capturas VIVAS por (renglón, rack): el pliegue de [ICR.Z1.14] (add suma, undo saca) ─
   const { rows: capturas } = (await t.raw(
-    `WITH viva AS (
-       SELECT DISTINCT ON (l.item_id, l.slot, l.aisle_id, l.applied_by)
-              l.item_id, l.aisle_id, l.applied_by, l.quantity_native
-         FROM commercial.inventory_count_scan_log l
-        WHERE l.count_id = ? AND l.item_id IS NOT NULL AND l.quantity_native IS NOT NULL
-        ORDER BY l.item_id, l.slot, l.aisle_id, l.applied_by, l.applied_at DESC, l.scan_uuid DESC
-     )
+    `WITH ${VIVA}
      SELECT item_id::text AS item_id, aisle_id::text AS aisle_id,
-            bool_or(quantity_native > 0) AS con_cantidad,
+            (sum(quantity_native) > 0) AS con_cantidad,
             array_remove(array_agg(DISTINCT applied_by::text), NULL) AS por
        FROM viva
       GROUP BY item_id, aisle_id`,
@@ -256,22 +494,24 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
   // ── Los renglones: foto, contado y valor (sólo para ordenar) ─────────────────────────────
   const conCosto = await existe(t, 'analytics.v_erp_unit_cost');
   const { rows: productos } = (await t.raw(
-    `SELECT it.id::text AS item_id,
-            COALESCE(it.product_id::text, 'item:' || it.id::text) AS product_id,
-            COALESCE(p.sku, it.product_sku) AS sku, p.nombre,
-            it.expected_qty::float8 AS foto,
-            COALESCE(it.final_qty, it.count_3, it.count_2, it.count_1)::float8 AS contado,
-            array_remove(ARRAY[it.counted_by_1::text, it.counted_by_2::text, it.counted_by_3::text], NULL) AS contadores,
-            ${conCosto ? `(abs(it.expected_qty) * COALESCE(it.unit_cost, uc.costo_unitario))::float8` : `abs(it.expected_qty * it.unit_cost)::float8`} AS valor
-       FROM commercial.inventory_count_items it
-       LEFT JOIN catalog.products p ON p.id = it.product_id
+    `SELECT i.id::text AS item_id,
+            COALESCE(i.product_id::text, 'item:' || i.id::text) AS product_id,
+            COALESCE(p.sku, i.product_sku) AS sku, p.nombre,
+            i.expected_qty::float8 AS foto,
+            COALESCE(i.final_qty, i.count_3, i.count_2, i.count_1)::float8 AS contado,
+            array_remove(ARRAY[i.counted_by_1::text, i.counted_by_2::text, i.counted_by_3::text], NULL) AS contadores,
+            ${sinEquivalenciaPendiente('eq.sin_equivalencia')} AS no_comparable,
+            ${conCosto ? `(abs(i.expected_qty) * COALESCE(i.unit_cost, uc.costo_unitario))::float8` : `abs(i.expected_qty * i.unit_cost)::float8`} AS valor
+       FROM commercial.inventory_count_items i
+       CROSS JOIN LATERAL (SELECT ${SIN_EQUIVALENCIA} AS sin_equivalencia) eq
+       LEFT JOIN catalog.products p ON p.id = i.product_id
        ${
          conCosto
            ? `LEFT JOIN analytics.v_erp_unit_cost uc
-                ON uc.tenant_id = it.tenant_id AND uc.product_id = it.product_id AND uc.warehouse_id = ?`
+                ON uc.tenant_id = i.tenant_id AND uc.product_id = i.product_id AND uc.warehouse_id = ?`
            : ''
        }
-      WHERE it.count_id = ?`,
+      WHERE i.count_id = ?`,
     conCosto ? [fo.warehouse_id, countId] : [countId],
   )) as { rows: FilaProducto[] };
 
@@ -355,8 +595,13 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
       tomada_por: estado === 'tomada' ? tomada.por : null,
       tomada_desde: estado === 'tomada' ? tomada.desde : null,
       productos_capturados: capturadosPorRack.get(r.id)?.size ?? 0,
-      // ⛔ NO MEDIDO: la pieza no existe (PIEZAS_QUE_FALTAN.vacia_a_proposito).
-      vacia_a_proposito: null,
+      // `[ICR.Z1.2]` Sólo un `true` explícito en una vuelta CERRADA dice «vacía a propósito». Un
+      // `false` o NULL no se lee como «se declaró que no está vacía»: puede ser el valor por
+      // defecto de la columna, y esa frase («hay que contarla») sería una afirmación inventada.
+      vacia_a_proposito: filas.some((f) => f.status === 'done' && f.closed_empty === true) ? true : null,
+      contradiccion: contradichas.has(r.id)
+        ? `Se cerró vacía en la vuelta ${(contradichas.get(r.id) ?? []).join(' y ')}, pero tiene capturas en esa vuelta: revisa con quien la cerró y reábrela o corrige las capturas.`
+        : null,
     };
   });
   const filasSinRack = estadosPorRack.get(null) ?? [];
@@ -411,14 +656,15 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
     };
   });
 
+  const piezas = await leerPiezas(t, countId);
   return {
-    lectura: { ok: true, leida_en: leidaEn },
-    folio,
-    mapa: { medido: true, datos: mapa },
-    productos: { medido: true, datos: lista },
-    recuentos: { medido: false, motivo: PIEZAS_QUE_FALTAN.recuentos.motivo },
-    revisiones_de_sobrante: { medido: false, motivo: PIEZAS_QUE_FALTAN.revisiones_de_sobrante.motivo },
-    fuera_de_recorrido: { medido: false, motivo: PIEZAS_QUE_FALTAN.fuera_de_recorrido.motivo },
-    muestra_por_zona: { medido: false, motivo: PIEZAS_QUE_FALTAN.muestra_por_zona.motivo },
+    entrada: {
+      lectura: { ok: true, leida_en: leidaEn },
+      folio,
+      mapa: { medido: true, datos: mapa },
+      productos: piezaDeProductos(productos, lista),
+      ...piezas,
+    },
+    productos: new Map(lista.map((p) => [p.item_id, p])),
   };
 }

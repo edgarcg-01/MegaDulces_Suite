@@ -257,22 +257,25 @@ suite('[ICR.Z1.C] La compuerta lee la base (Postgres real, transacción revertid
     expect(c1.universo).toContain('1 ubicación sin rack');
 
     // 2: B y E pasan a cero (A va antes que nada por vender, pero A no pasa a cero);
-    //    A faltó en BA01 (ICR.Z1.12). La pieza de recuentos no existe → sin medir, con la lista visible.
-    expect(c2.estado).toBe('no_medida');
-    expect(c2.no_medido).toContain(PIEZAS_QUE_FALTAN.recuentos.motivo);
+    //    A faltó en BA01 (ICR.Z1.12). `[ICR.Z1.6]` La pieza de recuentos YA existe (migración
+    //    20261202000427): medida y sin ningún recuento → «falta», con la lista visible. Sin la tabla
+    //    sería NO MEDIDO (lo prueba compuerta.service.it.spec.ts tirándola en un savepoint).
+    const conRecuentos = await existe('commercial.inventory_count_recounts');
+    expect(c2.estado).toBe(conRecuentos ? 'falta' : 'no_medida');
+    if (!conRecuentos) expect(c2.no_medido).toContain(PIEZAS_QUE_FALTAN.recuentos.motivo);
     expect(c2.faltan.items.map((x) => [x.lista, x.clave])).toEqual([
       ['pasan_a_cero', P.E], // venta sin medir: va antes que la que NO vendió
       ['pasan_a_cero', P.B],
       ['falto_en_una_ubicacion', `${P.A}:${R.BA01}`],
     ]);
 
-    // 3: C es sobrante; la revisión no existe en el modelo → sin medir.
-    expect(c3.estado).toBe('no_medida');
+    // 3: C es sobrante y nadie lo revisó (o la pieza no existe → sin medir).
+    expect(c3.estado).toBe(conRecuentos ? 'falta' : 'no_medida');
     expect(c3.faltan.items.map((x) => x.clave)).toEqual([P.C]);
 
-    // 4 y 5: las piezas no existen → sin medir, nunca «hecho».
-    expect(c4.estado).toBe('no_medida');
-    expect(c5.estado).toBe('no_medida');
+    // 4 y 5: nada declarado ni muestreado → «falta» (o sin medir sin la tabla); nunca «hecho».
+    expect(c4.estado).toBe((await existe('commercial.inventory_count_out_of_route')) ? 'falta' : 'no_medida');
+    expect(c5.estado).toBe((await existe('commercial.inventory_count_samples')) ? 'falta' : 'no_medida');
     expect(c5.universo).toBe('2 zonas del mapa: Bodega, Tienda.');
   });
 
@@ -329,5 +332,84 @@ suite('[ICR.Z1.C] La compuerta lee la base (Postgres real, transacción revertid
     const e = await leerEntradaCompuerta(trx, '00000000-0000-0000-0000-000000000000', reloj);
     expect(e.lectura.ok).toBe(false);
     expect(evaluarCompuerta(e, { ahora: RELOJ }).puede_aplicar_cero).toBe(false);
+  });
+
+  it('⛔ `[ICR.T0]` un renglón contado SIN equivalencia entra NO MEDIDO, nunca con su cantidad cruda; fijado a mano por una persona, vuelve a medirse', async () => {
+    // Todo en un savepoint propio que se revierte: las pruebas de arriba no ven este cambio.
+    const sp = await trx.transaction();
+    try {
+      // La lectura con las piezas que el modelo no tiene provistas (como en el CONTROL de arriba,
+      // que dejó la cola cerrada): así lo único que puede apagar la compuerta es este renglón.
+      const conPiezas = async () => {
+        const e = await leerEntradaCompuerta(sp, folio, reloj);
+        if (e.mapa.medido) for (const u of e.mapa.datos.ubicaciones) if (u.id === R.BA01) u.vacia_a_proposito = true;
+        const en = RELOJ.toISOString();
+        return {
+          e,
+          r: evaluarCompuerta(
+            {
+              ...e,
+              recuentos: {
+                medido: true as const,
+                datos: [
+                  { product_id: P.B, ubicacion_id: null, por: U.eli, resultado: 'no_esta' as const, en },
+                  { product_id: P.E, ubicacion_id: null, por: U.eli, resultado: 'no_esta' as const, en },
+                  { product_id: P.A, ubicacion_id: R.BA01, por: U.eli, resultado: 'no_esta' as const, en },
+                ],
+              },
+              revisiones_de_sobrante: { medido: true as const, datos: [{ product_id: P.C, por: U.eli, en }] },
+              fuera_de_recorrido: {
+                medido: true as const,
+                datos: (['transito', 'camionetas', 'terceros'] as const).map((tipo) => ({ tipo, declarado_por: U.eli, en, nota: 'no hay', evidencia: [] })),
+              },
+              muestra_por_zona: {
+                medido: true as const,
+                datos: [
+                  { zona: 'T', resultado: 'aprobada' as const, revisadas: 4, de: 4 },
+                  { zona: 'B', resultado: 'aprobada' as const, revisadas: 2, de: 2 },
+                ],
+              },
+            },
+            { ahora: RELOJ },
+          ),
+        };
+      };
+
+      // CONTROL: tal como está, la compuerta abre y C entra con lo contado (3).
+      const antes = await conPiezas();
+      expect(antes.r.puede_aplicar_cero).toBe(true);
+      if (!antes.e.productos.medido) throw new Error(antes.e.productos.motivo);
+      expect(producto(antes.e.productos.datos, P.C).contado).toBe(3);
+
+      // C se contó «3 CJA» y nadie sabe cuántas piezas trae la caja.
+      await sp('commercial.inventory_count_items').where({ id: I.C }).update({ count_1_unit: 'CJA', count_1_factor: null });
+      const sinEq = await conPiezas();
+      expect(sinEq.e.productos.medido).toBe(false);
+      const motivo = sinEq.e.productos.medido ? '' : sinEq.e.productos.motivo;
+      expect(motivo).toMatch(/^1 producto se contó en caja o paquete sin saber cuántas piezas trae/);
+      expect(sinEq.r.puede_aplicar_cero).toBe(false);
+      const [, c2, c3] = sinEq.r.condiciones;
+      expect([c2.estado, c3.estado]).toEqual(['no_medida', 'no_medida']);
+      expect(c2.no_medido).toEqual([motivo]);
+      expect(c3.no_medido).toEqual([motivo]);
+      // ⛔ Y nunca como cumplida: lo no medido no se pinta verde.
+      expect(c2.cumplida || c3.cumplida).toBe(false);
+
+      // Resuelto por el SISTEMA (sin `resolved_by`): el número sigue siendo el crudo → sigue sin medirse.
+      await sp('commercial.inventory_count_items').where({ id: I.C }).update({ status: 'resolved', final_qty: 3 });
+      expect((await leerEntradaCompuerta(sp, folio, reloj)).productos.medido).toBe(false);
+
+      // CONTROL: fijado a mano POR UNA PERSONA (36 piezas, con motivo): es la decisión, se compara esa.
+      await sp('commercial.inventory_count_items').where({ id: I.C }).update({ final_qty: 36, resolved_by: U.eli, reason_code: 'error_conteo' });
+      const fijado = await conPiezas();
+      if (!fijado.e.productos.medido) throw new Error(fijado.e.productos.motivo);
+      expect(producto(fijado.e.productos.datos, P.C).contado).toBe(36);
+      expect(fijado.r.puede_aplicar_cero).toBe(true);
+    } finally {
+      await sp.rollback();
+    }
+    // El savepoint se fue: C vuelve a ser lo que era.
+    const c = await trx('commercial.inventory_count_items').where({ id: I.C }).first('count_1_unit', 'final_qty');
+    expect(c).toEqual({ count_1_unit: null, final_qty: null });
   });
 });
