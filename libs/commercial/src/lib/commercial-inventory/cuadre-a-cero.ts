@@ -29,15 +29,16 @@ export interface FolioParaLaRegla {
 }
 
 /**
- * ⛔⛔ **¿Este folio cierra con cuadre a cero?** Sólo `type='full'` **y** `ritmo='trimestral'`.
- *
- * Por qué no basta `full`: hoy `openCount` abre `full` + `adhoc` por default (lo abre cualquiera a
- * mano, para probar). Con cuadre a cero, ese folio llevaría a 0 todo lo que no se contó; la regla se
- * restringe al evento que la definió (el inventario total trimestral, D-Z1 de Edgar). Un `NULL` en
- * cualquiera de las dos da `false`: el lado seguro es la regla vieja (no borra nada).
+ * ⛔⛔ **¿Este folio cierra con cuadre a cero?** Todo folio `type='full'`, sea cual sea su ritmo
+ * (decisión del PM, 2-dic). Un conteo total es de pared a pared aunque se abra como `adhoc`, y
+ * depender de que alguien elija «trimestral» es justo el error humano que no queremos. Medido: el
+ * diálogo de abrir folio (`comercial-inventory-sessions` → `openInventoryCount`) NO manda `ritmo`,
+ * así que con «full + trimestral» ningún folio abierto desde la pantalla habría cerrado a cero.
+ * El freno contra borrar mercancía no es el ritmo: es el acta de cobertura firmada.
+ * Un `NULL` da `false`: el lado seguro es la regla vieja (no borra nada).
  */
 export function esCuadreACero(f: FolioParaLaRegla | null | undefined): boolean {
-  return !!f && f.type === 'full' && f.ritmo === 'trimestral';
+  return !!f && f.type === 'full';
 }
 
 /**

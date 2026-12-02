@@ -251,7 +251,7 @@ export function calcularPasanACero(rs: readonly RenglonLeido[], cuadreACero: boo
   const valor = redondear(lista.reduce((s, r) => s + (r.costo == null ? 0 : r.foto * r.costo), 0), 2);
   const universo = total
     ? 'Renglones con teórico mayor a cero que siguen sin contar o se contaron en cero, si se cerrara ahora (cuadre a cero). Valor = teórico × costo, sin IVA.'
-    : 'Folio sin cuadre a cero (sólo lo lleva el total trimestral): sólo los renglones con teórico mayor a cero contados en cero (lo no contado no pasa a cero). Valor = teórico × costo, sin IVA.';
+    : 'Folio sin cuadre a cero (sólo lo lleva el inventario total): sólo los renglones con teórico mayor a cero contados en cero (lo no contado no pasa a cero). Valor = teórico × costo, sin IVA.';
   if (!rs.length) return noMedido('el folio no tiene renglones', universo);
   const v: PasanACero = { renglones: lista.length, valor_sin_iva: valor, sin_costo: sinCosto };
   if (sinCosto > 0)

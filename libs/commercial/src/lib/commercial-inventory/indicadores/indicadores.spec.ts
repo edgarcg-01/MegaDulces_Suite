@@ -285,7 +285,9 @@ describe('[ICR.Z.A3] qué se hace con cada diferencia (decisión del PM) y la li
     ]);
     expect(l.universo).toContain('espejo en código');
   });
-  it('⛔ un total abierto a mano (adhoc) NO lleva cuadre a cero: lo no contado no se vuelve faltante', () => {
+  // `[ICR.Z1.1]` Decisión del PM (2-dic): TODO folio `full` lleva cuadre a cero, sea cual sea su ritmo
+  // (el diálogo de abrir folio ni manda `ritmo`). Lo que NO lo lleva es el cíclico.
+  it('⛔ un total abierto a mano (adhoc) SÍ lleva cuadre a cero; un cíclico NO: lo no contado no se vuelve faltante', () => {
     const base: EntradaIndicadores = {
       lectura: { ok: true, leido_en: 'x' },
       folio: { id: 'f', folio: 'F', tipo: 'full', ritmo: 'adhoc', status: 'counting', sucursal: null, tolerancia_pct: 0, vuelta_actual: 1 },
@@ -299,8 +301,10 @@ describe('[ICR.Z.A3] qué se hace con cada diferencia (decisión del PM) y la li
       linea_base: { ok: true, datos: [] },
     };
     const adhoc = calcularIndicadores(base, { horas_objetivo: 8 });
-    expect(adhoc.diferencia).toMatchObject({ medido: true, valor: { neta_sin_iva: -4 } });
+    expect(adhoc.diferencia).toMatchObject({ medido: true, valor: { neta_sin_iva: -44 } });
     const trimestral = calcularIndicadores({ ...base, folio: { ...(base.folio as NonNullable<EntradaIndicadores['folio']>), ritmo: 'trimestral' } }, { horas_objetivo: 8 });
     expect(trimestral.diferencia).toMatchObject({ medido: true, valor: { neta_sin_iva: -44 } });
+    const ciclico = calcularIndicadores({ ...base, folio: { ...(base.folio as NonNullable<EntradaIndicadores['folio']>), tipo: 'cycle' } }, { horas_objetivo: 8 });
+    expect(ciclico.diferencia).toMatchObject({ medido: true, valor: { neta_sin_iva: -4 } });
   });
 });

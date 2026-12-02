@@ -8,12 +8,11 @@ import {
 } from './cuadre-a-cero';
 
 describe('[ICR.Z1.1] a quién aplica', () => {
-  it('sólo full + trimestral; lo demás (y lo nulo) conserva la regla vieja', () => {
-    expect(esCuadreACero({ type: 'full', ritmo: 'trimestral' })).toBe(true);
-    for (const f of [
-      { type: 'full', ritmo: 'adhoc' }, { type: 'cycle', ritmo: 'trimestral' }, { type: 'full', ritmo: null },
-      { type: null, ritmo: 'trimestral' }, null, undefined,
-    ]) expect(esCuadreACero(f)).toBe(false);
+  it('todo folio full, sea cual sea el ritmo (decisión del PM, 2-dic); cíclico y nulo conservan la regla vieja', () => {
+    for (const f of [{ type: 'full', ritmo: 'trimestral' }, { type: 'full', ritmo: 'adhoc' }, { type: 'full', ritmo: null }])
+      expect(esCuadreACero(f)).toBe(true);
+    for (const f of [{ type: 'cycle', ritmo: 'trimestral' }, { type: 'cycle', ritmo: 'adhoc' }, { type: null, ritmo: 'trimestral' }, null, undefined])
+      expect(esCuadreACero(f)).toBe(false);
   });
 });
 

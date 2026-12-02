@@ -5,7 +5,7 @@
  * `system_identifier`), un SAVEPOINT por llamada del servicio, todo se revierte en `afterAll`.
  *
  * Qué fija (plan `FASE_ICR_PLAN_CUADRE_A_CERO.md`, etapas 0, 6 y 7; decisión del PM del 2-dic):
- *  1. Sólo `full` + `trimestral`. Un `full` + `adhoc` conserva «un no contado NO es cero» (control).
+ *  1. Todo folio `full` (cualquier ritmo, decisión del PM del 2-dic). Un cíclico conserva «un no contado NO es cero».
  *  2. Sin acta de cobertura firmada → no se reconcilia y NADA pasa a cero.
  *  3. Con acta: lo no contado pasa a 0 con causa; el ajuste es `final − foto` (negativos incluidos:
  *     contado en 5 con foto −3 → +8).
@@ -264,9 +264,20 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
       await sinTocarExistencia(e, folio);
     });
 
-    it('CONTROL: un total ADHOC conserva «un no contado NO es cero» aunque haya acta', async () => {
+    it('⭐ un total ADHOC (como lo abre la pantalla, sin ritmo) también cierra con cuadre a cero', async () => {
+      const { e, folio } = await folioTotal({ p: 10, nadie: 4 }, { p: 10 }, { ritmo: 'adhoc' });
+      // Sin acta, no (y nada pasa a cero)…
+      expect((await rechazo(svc(U.rec).reconcile(folio))).code).toBe('ACTA_DE_COBERTURA_FALTA');
+      expect((await renglones(folio))[e.p['nadie']].final_qty).toBeNull();
+      // …con acta, lo no contado pasa a 0 con su causa.
+      actas.add(folio);
+      expect((await svc(U.sup).computeDiscrepancies(folio)).pasan_a_cero).toBe(1);
+      expect((await renglones(folio))[e.p['nadie']]).toMatchObject({ reason_code: 'no_encontrado_recuento' });
+    });
+
+    it('⛔ NEGATIVA: un CÍCLICO conserva «un no contado NO es cero» aunque haya acta', async () => {
       const e = await escenario([{ key: 'p', erp: 10, ubicado: true }, { key: 'nadie', erp: 4, ubicado: true }]);
-      const { id: folio } = await abrir(e, { ritmo: 'adhoc' });
+      const { id: folio } = await abrir(e, { type: 'cycle', ritmo: 'adhoc', product_ids: Object.values(e.p) });
       await contar(folio, U.ana, e.p['p'], 10);
       await segundaVuelta(folio);
       await contar(folio, U.beto, e.p['p'], 10);
