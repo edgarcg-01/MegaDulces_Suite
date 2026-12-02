@@ -327,7 +327,8 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     responder('/supervisor-zones', { medido: false, zonas_del_mapa: [], supervisores: [] });
     f.detectChanges();
     const t = texto(f);
-    expect(t).toContain('Las zonas aún no están activas: cada supervisor ve toda la tienda.');
+    // [ICR.UI.9] Todo se reparte solo: el supervisor no ve ni configura zonas.
+    expect(t).not.toContain('Las zonas aún no están activas');
     expect(t).not.toMatch(/migraci/i);
   });
 
@@ -345,8 +346,8 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     f.detectChanges();
     const t = texto(f);
     expect(t).toContain('Capitán · todas las zonas');
-    expect(t).toContain('Repartir zonas a los supervisores');
-    expect(t).toContain('Rocío');
+    // [ICR.UI.9] Todo se reparte solo (Edgar, 2-dic): sin «Repartir zonas» en la pantalla del supervisor.
+    expect(t).not.toContain('Repartir zonas a los supervisores');
     // Ve también la bodega.
     expect(t).toContain('BA01');
   });
@@ -497,9 +498,10 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     const fila = (f.nativeElement.querySelector('.sp-gente tbody tr')?.textContent ?? '').replace(/\s+/g, ' ');
     expect(fila).toContain('Laura');
     expect(fila).toContain('TA01 · nivel 2');
-    expect(fila).toContain('20');
+    // [ICR.UI.9] Sin la columna «Capturas por hora» ni la nota del reloj: el supervisor lee dónde está y hace cuánto.
+    expect(fila).not.toContain('20');
     expect(fila).toContain('hace 22 min');
-    expect(fila).toContain('cuando llegó');
+    expect(fila).not.toContain('cuando llegó');
     (f.nativeElement.querySelector('.sp-gente button') as HTMLButtonElement).click();
     f.detectChanges();
     const t = (document.body.textContent ?? '').replace(/\s+/g, ' ');

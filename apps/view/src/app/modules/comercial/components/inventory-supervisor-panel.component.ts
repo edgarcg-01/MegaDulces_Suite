@@ -157,20 +157,8 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
         </p>
       }
       @if (compuerta()?.alcance?.aviso; as aviso) { <p class="sp-aviso" role="note">{{ aviso }}</p> }
-      @if (compuerta()?.alcance?.rol === 'capitan' && zonas(); as zs) {
-        <details class="sp-det">
-          <summary>Repartir zonas a los supervisores</summary>
-          @if (!zs.medido) { <p class="sp-nomedido">Las zonas aún no están activas: cada supervisor ve toda la tienda.</p> }
-          @for (sup of zs.supervisores; track sup.user_id) {
-            <div class="sp-fuera">
-              <span class="sp-fuera-t">{{ sup.nombre }}</span>
-              <p-multiselect [options]="opcionesZonaMapa()" optionLabel="label" optionValue="value" [ngModel]="sup.zonas"
-                             (ngModelChange)="asignarZonas(sup.user_id, $event)" placeholder="Sin zona: ve toda la tienda" [attr.aria-label]="'Zonas de ' + sup.nombre" appendTo="body" />
-              @if (msg('zonas:' + sup.user_id); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
-            </div>
-          } @empty { <p class="sp-nada">Este folio no tiene supervisores asignados.</p> }
-        </details>
-      }
+      <!-- ⛔ [ICR.UI.9] Edgar, 2-dic: «todo se reparte automáticamente; el supervisor sólo visualiza y
+           resuelve discrepancias». Repartir zonas NO va en esta pantalla. -->
       @if (puedeElegirZona()) {
         <app-segmented [options]="opcionesZona()" [value]="zonaElegida()" (valueChange)="zonaElegida.set($event)" ariaLabel="Zona que se muestra" />
       }
@@ -206,7 +194,6 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             } @else {
               <p class="sp-nada" aria-label="Sin dato: no se pudo leer todo">—</p>
             }
-            <p class="sp-nomedido">{{ lecturaGente() === 'ok' ? 'Los minutos cuentan con la hora del teléfono de cada quien cuando la manda; lo que sigue en un teléfono sin señal llega después.' : 'Los minutos cuentan desde la última captura que llegó, no desde la hora del teléfono.' }}</p>
           </div>
 
           <!-- (7) La compuerta sube a principal cuando se acabaron los anaqueles del conteo. -->
@@ -254,7 +241,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             @if (lecturaGente() === 'ok' && piso(); as g) {
               @if (g.personas.length) {
                 <table class="sp-tabla sp-gente">
-                  <thead><tr><th scope="col">Quién</th><th scope="col">Dónde está</th><th scope="col" class="sp-num">Capturas por hora</th><th scope="col" class="sp-num">Última captura</th></tr></thead>
+                  <thead><tr><th scope="col">Quién</th><th scope="col">Dónde está</th><th scope="col" class="sp-num">Última captura</th></tr></thead>
                   <tbody>
                     @for (p of g.personas; track p.user_id) {
                       <tr>
@@ -264,16 +251,15 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
                             {{ a.codigo }}{{ a.nivel ? ' · nivel ' + (a.nivel.nivel ?? a.nivel.codigo) : '' }}{{ a.ayuda ? ' (ayuda)' : '' }}
                           } @else { <span class="sp-tenue">sin anaquel</span> }
                         </td>
-                        <td class="sp-num">{{ p.ritmo ?? '—' }}</td>
                         <td class="sp-num">
-                          @if (minutosDe(p); as m) { hace {{ m.minutos }} min<span class="sp-tenue sp-bloque-txt">{{ m.fuente === 'telefono' ? 'hora de su teléfono' : 'cuando llegó' }}</span> }
+                          @if (minutosDe(p); as m) { hace {{ m.minutos }} min }
                           @else { <span class="sp-tenue">ninguna todavía</span> }
                         </td>
                       </tr>
                     }
                   </tbody>
                 </table>
-                <p class="sp-nomedido">Toca un nombre para ver su recorrido de hoy. Lo que sigue en un teléfono sin señal no se ve hasta que sube.</p>
+                <p class="sp-nomedido">Toca un nombre para ver su recorrido.</p>
               } @else { <p class="sp-nada">Nadie de tu zona tiene capturas ni anaquel todavía.</p> }
             } @else if (lecturaGente() === 'error') {
               <p class="sp-falla" role="alert">No se pudo leer dónde está cada quien.
@@ -299,7 +285,14 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             }
           </div>
 
-          @if (!compuertaPrincipal()) { <ng-container *ngTemplateOutlet="compuertaTpl; context: { $implicit: c }" /> }
+          <!-- [ICR.UI.9] Mientras hay anaqueles abiertos la compuerta es UNA línea: sus cinco revisiones
+               no le piden nada al supervisor todavía. Completa, cuando ya se puede firmar (arriba). -->
+          @if (!compuertaPrincipal()) {
+            <details class="sp-det sp-compuerta-plegada">
+              <summary>Qué falta para firmar el acta (se revisa al cerrar todos los anaqueles)</summary>
+              <ng-container *ngTemplateOutlet="compuertaTpl; context: { $implicit: c }" />
+            </details>
+          }
         }
       </app-load-state>
     </section>
@@ -951,7 +944,8 @@ export class InventorySupervisorPanelComponent implements OnInit {
   readonly alcanceTexto = computed(() => (this.compuerta()?.alcance?.zonas ? 'tu zona' : this.zonaElegida() === 'todas' ? 'la tienda' : this.rotuloZona(this.zonaElegida())));
   /** `[ICR.UI.J]` Avance en dos renglones de texto (contrato §2.4). */
   readonly lineasAvance = computed(() =>
-    lineasDeAvance(this.cola(), new Set(this.anaqueles().map((a) => a.id)), this.anaqueles().length, this.dobleCiego()));
+    // [ICR.UI.9] Cuenta ANAQUELES reales: el montón «fuera de anaquel» no es uno («0 de 2», no «0 de 3»).
+    lineasDeAvance(this.cola(), new Set(this.anaqueles().filter((a) => a.id !== null).map((a) => a.id)), this.anaqueles().filter((a) => a.id !== null).length, this.dobleCiego()));
   readonly vueltaUnoLista = computed(() => vueltaUnoTermino(this.anaqueles(), this.cola()));
   /** `[ICR.UI.J]` Se acabaron los anaqueles de este conteo: la compuerta pasa a ser lo principal. */
   readonly compuertaPrincipal = computed(() => this.lecturaCola() === 'ok' && conteoTermino(this.anaqueles(), this.cola(), this.pase()));

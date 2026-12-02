@@ -215,6 +215,15 @@ interface LiveCountEntry {
           </div>
         }
       }
+      <!--
+        ⭐⭐ [ICR.UI.9] Edgar, prueba de campo 2-dic: «la interfaz del supervisor es bastante compleja y trae
+        muchas cosas repetitivas, innecesarias o complejas». MIENTRAS SE CUENTA el supervisor sólo necesita
+        el panel de arriba (qué atender, avance, mapa, su gente y la compuerta). El acta de corte, las
+        jornadas (repiten «Tu gente»), la lista de productos, las notas y las acciones del folio se pliegan
+        aquí; en revisión y al cerrar vuelven a estar abiertas como antes.
+      -->
+      <details class="in-mas-del-folio" [open]="progress()?.status !== 'counting'">
+      <summary class="in-mas-titulo">Más del folio: acta de corte, personal, productos y acciones</summary>
       <app-inventory-cut-act [countId]="countId" />
 
       <!-- [ICR.T0] Las notas del folio, una por línea: el motivo de cada avance forzado y de la cancelación. -->
@@ -578,6 +587,7 @@ interface LiveCountEntry {
           </tr>
         </ng-template>
       </p-table>
+      </details>
       </div>
       </div>
 
@@ -660,6 +670,11 @@ interface LiveCountEntry {
     </div>
   `,
   styles: [`
+    /* [ICR.UI.9] Lo que no es del supervisor mientras se cuenta, plegado: un toque para abrirlo. */
+    .in-mas-del-folio { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: .5rem; }
+    .in-mas-titulo { min-height: 48px; display: flex; align-items: center; gap: .5rem; cursor: pointer;
+      font-weight: 600; color: var(--text-muted); list-style: revert; }
+    .in-mas-del-folio[open] > .in-mas-titulo { color: var(--text); margin-bottom: .5rem; }
     /* [CNT.1] Lo que falta para cerrar va ARRIBA del boton y se ve: no es una nota al pie. */
     /*
       [ICR.M32] El texto que dice QUE FALTA PARA CERRAR era el menos legible de la pantalla:

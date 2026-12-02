@@ -247,7 +247,8 @@ export function anaquelesDelMapa(
     };
   };
   const out = mapa.map((m) => fila(m.id, m.codigo, m.zona));
-  if (porId.has(null)) out.push(fila(null, 'Sin rack', '-'));
+  // [ICR.UI.9] El montón dicho en palabras del piso: «Fuera de anaquel», no «Sin zona · Sin rack».
+  if (porId.has(null)) out.push(fila(null, 'Fuera de anaquel', '-'));
   return out;
 }
 
@@ -302,7 +303,7 @@ export function haceCuanto(iso: string | null, ahora: number): string {
   return s < 60 ? `hace ${s} s` : `hace ${Math.round(s / 60)} min`;
 }
 
-export const ROTULO_ZONA = (z: string): string => (z === 'T' ? 'Tienda' : z === 'B' ? 'Bodega' : z === '-' ? 'Sin zona' : z);
+export const ROTULO_ZONA = (z: string): string => (z === 'T' ? 'Tienda' : z === 'B' ? 'Bodega' : z === '-' ? 'Mercancía fuera de anaquel' : z);
 
 /** `[ICR.UI.S]` Las unidades de Kepler en palabras del piso (singular, plural). */
 const UNIDADES_EN_PALABRAS: Readonly<Record<string, readonly [string, string]>> = {
