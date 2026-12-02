@@ -58,6 +58,7 @@ El método es **cuadre a cero**: al final, la existencia es exactamente lo conta
 - [ ] **El folio de inventario TOTAL está abierto** (ver §5, paso 1), ya con la tienda cerrada.
 - [ ] **El equipo está asignado al folio** (contadores y supervisores).
 - [ ] **Cada teléfono abrió la pantalla de conteo con señal al menos una vez** (para que descargue el catálogo).
+- [ ] **Cada anaquel con su etiqueta de código de barras visible.**
 - [ ] **Cargadores y teléfonos de repuesto** a la mano; un responsable de ellos.
 - [ ] **Lista impresa** de personas con su papel, para la mesa.
 
@@ -69,7 +70,7 @@ El método es **cuadre a cero**: al final, la existencia es exactamente lo conta
 
 1. **Elige el folio.** Sólo te aparecen los folios en los que estás asignado. Si no aparece ninguno («No tienes folios para contar»), avisa al supervisor: no estás asignado.
 2. **Toca «Iniciar conteo».** Queda registrada tu hora de entrada.
-3. **El sistema te da un anaquel.** Tú no lo eliges. Ve a ese anaquel.
+3. **El sistema te da un anaquel.** Tú no lo eliges. Ve a ese anaquel y **confirma que el código de su etiqueta es el que dice la pantalla**. Si no coincide, no cuentes: avisa al supervisor. No escanees la etiqueta del anaquel en el campo del producto.
 4. **Escanea** el código de barras del producto (o tecléalo; también acepta el SKU o el nombre).
    - Si el sistema reconoce **un** producto, lo muestra: **confirma que es el que tienes en la mano**, con su sabor y su tamaño.
    - Si reconoce **varios**, te pregunta cuál: elige el que tienes en la mano.
