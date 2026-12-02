@@ -42,7 +42,7 @@ async function rechazo(p: Promise<unknown>): Promise<Rechazo> {
 }
 
 /** Un producto del folio. `foto` = expected_qty; `contado` = final_qty; `libro` = lo que dice kdil HOY. */
-interface P { key: string; foto?: number | null; contado?: number | null; libro?: number; costo?: number | null; fuera?: boolean; causa?: string; sinEquivalencia?: boolean }
+interface P { aq?: number | null; accion?: string; key: string; foto?: number | null; contado?: number | null; libro?: number; costo?: number | null; fuera?: boolean; causa?: string; sinEquivalencia?: boolean }
 
 suite('[ICR.Z7] Ajuste y exportación contra Postgres real', () => {
   let knex: Knex;
@@ -77,7 +77,7 @@ suite('[ICR.Z7] Ajuste y exportación contra Postgres real', () => {
   }
 
   /** Un folio TOTAL reconciliado con sus productos; devuelve ids y skus por clave. */
-  async function folio(prods: P[], opts: { type?: string; status?: string; stockSource?: string } = {}) {
+  async function folio(prods: P[], opts: { type?: string; status?: string; stockSource?: string; ritmo?: string } = {}) {
     const s = sufijo();
     const kc = `Z7${s}`;
     const [w] = await trx('commercial.warehouses').insert({ tenant_id: M, code: `ICRZ7-${s}`, name: `ICR.Z7 ${s}`, kepler_code: kc }).returning('id');
@@ -86,6 +86,8 @@ suite('[ICR.Z7] Ajuste y exportación contra Postgres real', () => {
       tenant_id: M, warehouse_id: w.id, folio: fol, type: opts.type ?? 'full', status: opts.status ?? 'reconciled',
       created_by: U.sup, reconciled_by: U.rec, reconciled_at: trx.fn.now(),
       ...(opts.stockSource ? { stock_source: opts.stockSource } : {}),
+      // Folio viejo por omisión (adhoc): la regla del cuadre a cero es sólo full + trimestral.
+      ritmo: opts.ritmo ?? 'adhoc',
     };
     if (tieneCutAt) fila.cut_at = '2026-12-02T13:00:00Z'; // 07:00 en México
     const [c] = await trx('commercial.inventory_counts').insert(fila).returning('id');
@@ -105,6 +107,7 @@ suite('[ICR.Z7] Ajuste y exportación contra Postgres real', () => {
         count_1: p.contado ?? null, counted_by_1: p.contado == null ? null : U.ana, final_qty: p.contado ?? null,
         unit_cost: p.costo ?? null, unit_label: 'PZA', status: p.contado == null ? 'pending' : 'counted',
         reason_code: p.causa ?? null,
+        ...(p.aq !== undefined ? { adjustment_qty: p.aq, adjustment_action: p.accion ?? 'ajusta' } : {}),
         ...(p.sinEquivalencia ? { count_1_unit: 'CJA', count_1_factor: null } : {}),
       });
     }
@@ -154,6 +157,11 @@ suite('[ICR.Z7] Ajuste y exportación contra Postgres real', () => {
     if (cols.includes('root_cause_code')) causa.root_cause_code = 'TR';
     await trx('commercial.inventory_variance_causes').insert(causa).onConflict(['tenant_id', 'code']).merge({ accion: 'capturar_documento' });
 
+    // Lo que el cierre del cuadre a cero deja en el renglón (agente D, mig 20261202000700): si la base
+    // local no lo trae, se agrega dentro de la transacción.
+    for (const [col, tipo] of [['adjustment_qty', 'numeric(14,3)'], ['adjustment_action', 'text']] as const) {
+      if (!(await columna('commercial', 'inventory_count_items', col))) await trx.raw(`ALTER TABLE commercial.inventory_count_items ADD COLUMN ${col} ${tipo}`);
+    }
     for (const k of Object.keys(U) as (keyof typeof U)[]) U[k] = await persona(k);
     const [b] = await trx('catalog.brands').insert({ tenant_id: M, nombre: 'ICR.Z7 marca' }).returning('id');
     marca = b.id as string;
@@ -206,6 +214,22 @@ suite('[ICR.Z7] Ajuste y exportación contra Postgres real', () => {
     expect(r.siembra_con_negativos).toBe(true);
     expect(porSku(r.lotes.find((l) => l.seccion === 'folio' && l.documento === 'N-A-30'))).toEqual({ [f.sku.N0]: 5, [f.sku.N4]: 9 });
     expect(r.lotes.find((l) => l.seccion === 'negativos_fuera_del_folio')).toBeUndefined();
+  });
+
+  it('⭐ cuadre a cero (full + trimestral): manda adjustment_qty; «no_ajusta_recuento» no se exporta; ⛔ un control distinto bloquea', async () => {
+    const f = await folio([
+      { key: 'F', foto: 10, contado: 7, libro: 10, costo: 2, aq: -3 },
+      { key: 'R', foto: 10, contado: 8, libro: 10, costo: 2, aq: 0, accion: 'no_ajusta_recuento' },
+      { key: 'S', foto: 1, contado: 4, libro: 1, costo: 1, aq: 3 },
+    ], { stockSource: 'erp_libro', ritmo: 'trimestral' });
+    const r = (await svc(U.rec).generar(f.countId)).resumen;
+    expect(r.fuente_del_ajuste).toBe('adjustment_qty');
+    expect(porSku(r.lotes.find((l) => l.documento === 'N-D-30'))).toEqual({ [f.sku.F]: 3 });
+    expect(porSku(r.lotes.find((l) => l.documento === 'N-A-30'))).toEqual({ [f.sku.S]: 3 });
+    // Romper el cierre a propósito: el control lo ve y no se genera.
+    const g = await folio([{ key: 'F', foto: 10, contado: 7, libro: 10, costo: 2, aq: -5 }], { stockSource: 'erp_libro', ritmo: 'trimestral' });
+    expect((await rechazo(svc(U.rec).generar(g.countId))).code).toBe('AJUSTE_CONTROL_DIFIERE');
+    expect((await svc(U.sup).resumen(g.countId)).control_difiere).toEqual([{ sku: g.sku.F, ajuste_del_cierre: -5, control: -3 }]);
   });
 
   it('⛔ sin costo coherente: null y declarado, nunca $0', async () => {

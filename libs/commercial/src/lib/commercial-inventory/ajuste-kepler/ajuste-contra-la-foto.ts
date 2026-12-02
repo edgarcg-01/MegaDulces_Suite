@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { ACCION_CAUSA_CAPTURAR_DOCUMENTO } from '@megadulces/contracts';
+import { ACCION_CAUSA_CAPTURAR_DOCUMENTO, type AjusteControlDifiere } from '@megadulces/contracts';
+// La regla de qué acción ajusta vive UNA vez (agente D, ADR-056): no se repite aquí.
+import { accionAjusta, type AccionDeCausa } from '../cuadre-a-cero';
 import type {
   AjusteCaso,
   AjusteDocumento,
@@ -66,6 +68,9 @@ export interface RenglonFolioEntrada {
   causa?: string | null;
   causa_nombre?: string | null;
   accion_causa?: string | null;
+  /** `[ICR.Z7]` Lo que dejó el cierre del cuadre a cero: `adjustment_qty` y `adjustment_action`. */
+  ajuste_del_cierre?: number | null;
+  accion_del_cierre?: string | null;
 }
 
 export interface NegativoFueraEntrada {
@@ -86,6 +91,11 @@ export interface OpcionesAjuste {
   libro_medido: boolean;
   /** `YYYY-MM-DD`, fecha del corte en hora de México: entra a la huella del lote. */
   fecha_documento: string;
+  /**
+   * `adjustment_qty`: folio cerrado con cuadre a cero — la cantidad es la del cierre y el cálculo
+   * propio queda como CONTROL. `calculo` (por omisión): folio viejo, manda `contado − foto`.
+   */
+  fuente?: 'adjustment_qty' | 'calculo';
 }
 
 export interface LoteCalculado {
@@ -114,6 +124,8 @@ export interface AjusteCalculado {
   /** Todo lo del folio (más a1), para el acta `N-A-45` del escritor directo. */
   acta: RenglonActa[];
   declarado: string[];
+  /** Renglones donde el cierre (`adjustment_qty`) y el control no coinciden: bloquean la generación. */
+  control_difiere: AjusteControlDifiere[];
 }
 
 export const DOCUMENTO_NOMBRE: Readonly<Record<AjusteDocumento, string>> = Object.freeze({
@@ -170,6 +182,9 @@ export function calcularAjusteContraFoto(
   const acta: RenglonActa[] = [];
   const declarado: string[] = [];
   const porCapturar: AjustePorCapturar[] = [];
+  const controlDifiere: AjusteControlDifiere[] = [];
+  const delCierre = op.fuente === 'adjustment_qty';
+  let noAjustan = 0;
   const corregirNegativos = !op.siembra_con_negativos && op.libro_medido;
 
   if (op.siembra_con_negativos) {
@@ -205,13 +220,25 @@ export function calcularAjusteContraFoto(
     } else {
       caso = base > 0 ? 'sobrante' : 'faltante';
     }
-    const total = r4(base + correccion);
-    if (total !== 0 && it.accion_causa === ACCION_CAUSA_CAPTURAR_DOCUMENTO) {
-      // No es un ajuste: la diferencia la cierra el documento que falta capturar en Kepler.
-      porCapturar.push({ sku, nombre: it.nombre, unidad: it.unidad || UNIDAD_BASE, diferencia: total,
-        causa: String(it.causa ?? ''), causa_nombre: it.causa_nombre ?? null });
-      acta.push({ sku, nombre: it.nombre ?? sku, contado, diferencia: 0 });
-      continue;
+    const diferencia = r4(base + correccion);
+    const accion = (delCierre ? it.accion_del_cierre : null) ?? it.accion_causa ?? null;
+    const ajusta = accionAjusta(accion as AccionDeCausa | null);
+    // El control: lo que debería ajustarse según la foto y la acción de la causa.
+    const control = ajusta ? diferencia : 0;
+    let total = control;
+    if (delCierre) {
+      const aq = it.ajuste_del_cierre == null ? null : r4(Number(it.ajuste_del_cierre));
+      if (aq == null || Math.abs(aq - control) > 0.0005) controlDifiere.push({ sku, ajuste_del_cierre: aq, control });
+      total = aq ?? 0;
+    }
+    if (diferencia !== 0 && !ajusta) {
+      // No es un ajuste: o la cierra el documento que falta capturar en Kepler, o la resolvió el recuento.
+      if (accion === ACCION_CAUSA_CAPTURAR_DOCUMENTO) {
+        porCapturar.push({ sku, nombre: it.nombre, unidad: it.unidad || UNIDAD_BASE, diferencia,
+          causa: String(it.causa ?? ''), causa_nombre: it.causa_nombre ?? null });
+      } else {
+        noAjustan++;
+      }
     }
     acta.push({ sku, nombre: it.nombre ?? sku, contado, diferencia: total });
     if (total === 0) continue;
@@ -272,8 +299,11 @@ export function calcularAjusteContraFoto(
   }
   const sinCosto = lotes.reduce((s, l) => s + l.renglones_sin_costo, 0);
   if (sinCosto) declarado.push(`${sinCosto} renglón(es) sin costo coherente: se ajusta su cantidad, pero su importe NO se suma (no vale $0).`);
+  if (delCierre) declarado.push('Folio cerrado con cuadre a cero: la cantidad es la del cierre (adjustment_qty); contado − foto sólo la verifica.');
+  if (noAjustan) declarado.push(`${noAjustan} renglón(es) con diferencia NO se ajustan por la acción de su causa (p. ej. error de conteo resuelto por recuento).`);
+  if (controlDifiere.length) declarado.push(`⛔ ${controlDifiere.length} renglón(es): el ajuste del cierre no coincide con el control. No se genera nada hasta resolverlo.`);
   if (porCapturar.length) declarado.push(`${porCapturar.length} renglón(es) NO se ajustan: su causa se resuelve capturando el documento en Kepler (traspaso o recepción sin capturar).`);
-  return { lotes, bloqueos, por_capturar: porCapturar, acta, declarado };
+  return { lotes, bloqueos, por_capturar: porCapturar, acta, declarado, control_difiere: controlDifiere };
 }
 
 /**

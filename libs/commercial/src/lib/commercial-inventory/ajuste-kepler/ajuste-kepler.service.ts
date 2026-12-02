@@ -28,6 +28,7 @@ import {
 } from '@megadulces/contracts';
 // Sólo se IMPORTAN las definiciones únicas del renglón sin equivalencia (regla 16 / ADR-056).
 import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
+import { esCuadreACero } from '../cuadre-a-cero';
 import {
   DOCUMENTO_NOMBRE,
   calcularAjusteContraFoto,
@@ -61,6 +62,10 @@ export interface FolioAjuste {
   fecha_corte_fuente: 'cut_at' | 'created_at';
   fecha_documento: string;
   siembra_con_negativos: boolean;
+  /** `full` + `trimestral` (regla del agente D): manda `adjustment_qty`. */
+  cuadre_a_cero: boolean;
+  /** Lo fija el cálculo: de dónde sale la cantidad de este folio. */
+  fuente_del_ajuste?: 'adjustment_qty' | 'calculo';
 }
 
 /** Un negativo del libro de Kepler (`analytics.v_inventory_count_book`). */
@@ -161,6 +166,7 @@ export class AjusteKeplerService {
   protected async leerFolio(trx: Knex.Transaction, countId: string): Promise<FolioAjuste> {
     const { rows } = await trx.raw<{ rows: FolioAjuste[] }>(
       `SELECT c.id, c.tenant_id, c.folio, c.type, c.status, c.warehouse_id, w.kepler_code, c.reconciled_by,
+              to_jsonb(c)->>'ritmo' AS ritmo,
               to_char(COALESCE((to_jsonb(c)->>'cut_at')::timestamptz, c.created_at) AT TIME ZONE 'UTC',
                       'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fecha_corte,
               CASE WHEN to_jsonb(c)->>'cut_at' IS NOT NULL THEN 'cut_at' ELSE 'created_at' END AS fecha_corte_fuente,
@@ -174,8 +180,9 @@ export class AjusteKeplerService {
          FROM commercial.inventory_counts c
          LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
         WHERE c.id = ?`, [countId]);
-    const f = rows[0];
+    const f = rows[0] as (FolioAjuste & { ritmo?: string | null }) | undefined;
     if (!f) throw new NotFoundException('Folio no encontrado');
+    f.cuadre_a_cero = esCuadreACero({ type: f.type, ritmo: f.ritmo });
     return f;
   }
 
@@ -270,11 +277,15 @@ export class AjusteKeplerService {
       product_id: string | null; sku: string; nombre: string | null; unidad: string | null; foto: string | null;
       contado: string | null; no_comparable: boolean; costo_folio: string | null;
       causa: string | null; causa_nombre: string | null; accion_causa: string | null;
+      ajuste_del_cierre: string | null; accion_del_cierre: string | null;
     }[] }>(
       `SELECT i.product_id, COALESCE(p.sku, i.product_sku) AS sku, p.nombre, i.unit_label AS unidad,
               i.expected_qty AS foto, COALESCE(i.final_qty, i.count_3, i.count_2, i.count_1) AS contado,
               ${sinEquivalenciaPendiente(SIN_EQUIVALENCIA)} AS no_comparable,
-              i.unit_cost AS costo_folio, ${causa}
+              i.unit_cost AS costo_folio, ${causa},
+              -- Lo que dejó el cierre del cuadre a cero (agente D). to_jsonb: funciona con y sin la columna.
+              (to_jsonb(i)->>'adjustment_qty')::numeric AS ajuste_del_cierre,
+              to_jsonb(i)->>'adjustment_action' AS accion_del_cierre
          FROM commercial.inventory_count_items i
          LEFT JOIN catalog.products p ON p.id = i.product_id
          ${joinCausa}
@@ -311,6 +322,7 @@ export class AjusteKeplerService {
         libro_al_generar: n ? n.libro : null, costo_folio: numOrNull(i.costo_folio),
         costo_resuelto: c?.costo ?? null, costo_fuente_resuelto: c?.fuente ?? null, costo_veredicto: c?.veredicto ?? null,
         causa: i.causa, causa_nombre: i.causa_nombre, accion_causa: i.accion_causa,
+        ajuste_del_cierre: numOrNull(i.ajuste_del_cierre), accion_del_cierre: i.accion_del_cierre,
       };
     });
     const enFolio = new Set(folio.map((x) => x.sku.trim()));
@@ -321,9 +333,15 @@ export class AjusteKeplerService {
         return { product_id: n.product_id || null, sku: n.sku, nombre: n.nombre, libro_al_generar: n.libro,
           costo_resuelto: c?.costo ?? null, costo_fuente_resuelto: c?.fuente ?? null, costo_veredicto: c?.veredicto ?? null };
       });
+    // Manda el cierre (adjustment_qty) si el folio se cerró con la regla del cuadre a cero: es total y
+    // el cierre dejó la columna en algún renglón. Un folio viejo (todo NULL) se calcula contra la foto.
+    const delCierre = f.cuadre_a_cero && folio.some((x) => x.ajuste_del_cierre != null);
+    f.fuente_del_ajuste = delCierre ? 'adjustment_qty' : 'calculo';
     const calc = calcularAjusteContraFoto(folio, fuera, {
       siembra_con_negativos: f.siembra_con_negativos, libro_medido: libroMedido, fecha_documento: f.fecha_documento,
+      fuente: delCierre ? 'adjustment_qty' : 'calculo',
     });
+    if (f.cuadre_a_cero && !delCierre) calc.declarado.push('Folio cerrado ANTES de la regla del cuadre a cero (ningún renglón trae adjustment_qty): la cantidad es contado − foto.');
     if (f.fecha_corte_fuente === 'created_at') {
       calc.declarado.unshift('El folio no tiene hora de corte propia (cut_at): los documentos se fechan con la APERTURA del folio.');
     }
@@ -425,6 +443,7 @@ export class AjusteKeplerService {
     if (f.type !== 'full') falta.push('El folio no es TOTAL (full): el ajuste de cuadre a cero sólo aplica a folios totales.');
     if (f.status !== 'reconciled') falta.push(`El folio está «${f.status}»: primero se reconcilia.`);
     if (calc?.bloqueos.length) falta.push(`${calc.bloqueos.length} renglón(es) bloqueados (ver la lista).`);
+    if (calc?.control_difiere.length) falta.push(`${calc.control_difiere.length} renglón(es): el ajuste del cierre no coincide con el control (contado − foto).`);
     if (calc?.por_capturar.length) falta.push(`${calc.por_capturar.length} renglón(es) se resuelven capturando su documento en Kepler (no se ajustan).`);
     if (apto && !libroMedido) falta.push('El libro de Kepler no se pudo leer: los negativos fuera del folio NO están medidos.');
     for (const l of conLote) {
@@ -449,6 +468,8 @@ export class AjusteKeplerService {
       bruto: { entradas_sin_iva: Math.round(entradas * 100) / 100, salidas_sin_iva: Math.round(salidas * 100) / 100 },
       neto_sin_iva: neto, renglones_sin_costo: sinCosto, lotes, bloqueos: calc?.bloqueos ?? [],
       se_resuelve_capturando: calc?.por_capturar ?? [],
+      fuente_del_ajuste: f.fuente_del_ajuste ?? 'calculo',
+      control_difiere: calc?.control_difiere ?? [],
       documentos_candidatos: calc?.por_capturar.length ? await this.documentosCandidatos(trx, f) : [],
       filtro_por_accion_medido: filtroPorAccion,
       declarado: calc?.declarado ?? [], escritor: escritorPublico,
@@ -488,6 +509,13 @@ export class AjusteKeplerService {
           statusCode: 409, error: 'Conflict', code: 'AJUSTE_BLOQUEADO',
           message: `${calc.bloqueos.length} renglón(es) no se pueden ajustar todavía: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
           bloqueos: calc.bloqueos,
+        });
+      }
+      if (calc.control_difiere.length) {
+        throw new ConflictException({
+          statusCode: 409, error: 'Conflict', code: 'AJUSTE_CONTROL_DIFIERE',
+          message: `${calc.control_difiere.length} renglón(es): el ajuste del cierre (adjustment_qty) no coincide con contado − foto: ${calc.control_difiere.slice(0, 5).map((x) => x.sku).join(', ')}`,
+          control_difiere: calc.control_difiere,
         });
       }
       let creados = 0, actualizados = 0, sinCambio = 0;
@@ -682,7 +710,7 @@ export class AjusteKeplerService {
       const guardados = (await this.lotesGuardados(trx, countId)).filter(vivo);
       if (guardados.some((g) => g.estado !== 'generado')) throw new ConflictException('Ya salió un lote de este folio: el escritor no escribe dos veces.');
       const { calc } = await this.calcular(trx, f);
-      if (calc.bloqueos.length) throw new ConflictException('Hay renglones bloqueados: resuélvelos antes de escribir.');
+      if (calc.bloqueos.length || calc.control_difiere.length) throw new ConflictException('Hay renglones bloqueados o con el control distinto: resuélvelos antes de escribir.');
       const alDia = calc.lotes.length > 0 && calc.lotes.every((c) => guardados.some((g) => g.seccion === c.seccion && g.documento === c.documento && g.huella === c.huella));
       if (!alDia) throw new ConflictException('Los lotes guardados no coinciden con el cálculo de hoy: genera de nuevo.');
       if (!f.kepler_code) throw new ConflictException('El almacén del folio no tiene sucursal de Kepler.');

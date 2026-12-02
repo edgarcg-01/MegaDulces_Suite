@@ -73,6 +73,31 @@ describe('[ICR.Z7] ajuste contra la foto del corte', () => {
     expect(lote(c, 'folio', 'N-D-30')).toBeUndefined();
   });
 
+  it('⭐ folio de cuadre a cero: la cantidad es adjustment_qty; «no_ajusta_recuento» NO se exporta', () => {
+    const c = calcularAjusteContraFoto([
+      r({ sku: 'F', foto: 10, contado: 7, ajuste_del_cierre: -3, accion_del_cierre: 'ajusta' }),
+      r({ sku: 'R', foto: 10, contado: 8, ajuste_del_cierre: 0, accion_del_cierre: 'no_ajusta_recuento' }),
+      r({ sku: 'T', foto: 5, contado: 1, ajuste_del_cierre: 0, accion_del_cierre: 'capturar_documento' }),
+    ], [], { ...OP, siembra_con_negativos: true, fuente: 'adjustment_qty' });
+    expect(c.control_difiere).toEqual([]);
+    expect(c.lotes.map((l) => [l.documento, l.renglones.map((x) => [x.sku, x.cantidad])])).toEqual([['N-D-30', [['F', 3]]]]);
+    expect(c.por_capturar.map((x) => x.sku)).toEqual(['T']);
+    expect(c.declarado.join(' ')).toMatch(/NO se ajustan por la acción/);
+  });
+
+  it('⛔ PRUEBA NEGATIVA: si adjustment_qty difiere del control (o falta), se reporta', () => {
+    const c = calcularAjusteContraFoto([
+      r({ sku: 'F', foto: 10, contado: 7, ajuste_del_cierre: -5, accion_del_cierre: 'ajusta' }),
+      r({ sku: 'N', foto: 10, contado: 7, ajuste_del_cierre: null }),
+      r({ sku: 'R', foto: 10, contado: 8, ajuste_del_cierre: -2, accion_del_cierre: 'no_ajusta_recuento' }),
+    ], [], { ...OP, siembra_con_negativos: true, fuente: 'adjustment_qty' });
+    expect(c.control_difiere).toEqual([
+      { sku: 'F', ajuste_del_cierre: -5, control: -3 },
+      { sku: 'N', ajuste_del_cierre: null, control: -3 },
+      { sku: 'R', ajuste_del_cierre: -2, control: 0 },
+    ]);
+  });
+
   it('libro NO medido: a1 no se inventa y se DECLARA', () => {
     const c = calcularAjusteContraFoto([r({ sku: 'X', foto: 0, contado: 1, libro_al_generar: -3 })], [neg('A1', -5)],
       { ...OP, libro_medido: false });

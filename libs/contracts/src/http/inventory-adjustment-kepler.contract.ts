@@ -114,6 +114,19 @@ export interface AjusteDocumentoCandidato {
   contraparte: string | null;
 }
 
+/**
+ * `[ICR.Z7]` El CONTROL: en un folio cerrado con cuadre a cero la cantidad sale de
+ * `inventory_count_items.adjustment_qty` (UNA sola fuente, la del cierre); el cálculo propio
+ * contra la foto sólo la verifica. Si difieren, el lote NO se genera (409 `AJUSTE_CONTROL_DIFIERE`).
+ */
+export interface AjusteControlDifiere {
+  sku: string;
+  /** `adjustment_qty` del renglón; `null` = el cierre no lo dejó. */
+  ajuste_del_cierre: number | null;
+  /** Lo que da `contado − foto` con la acción de su causa. */
+  control: number;
+}
+
 export interface AjusteBloqueo {
   sku: string;
   motivo: string;
@@ -146,6 +159,9 @@ export interface AjusteResumen {
   renglones_sin_costo: number;
   lotes: AjusteLote[];
   bloqueos: AjusteBloqueo[];
+  /** `adjustment_qty` = folio cerrado con cuadre a cero (manda el cierre); `calculo` = folio viejo. */
+  fuente_del_ajuste: 'adjustment_qty' | 'calculo';
+  control_difiere: AjusteControlDifiere[];
   /** Renglones cuya causa tiene la acción «capturar el documento»: fuera de los lotes. */
   se_resuelve_capturando: AjustePorCapturar[];
   /**
