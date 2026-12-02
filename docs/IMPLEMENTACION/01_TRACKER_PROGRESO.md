@@ -246,10 +246,10 @@ Y se actualiza el símbolo al avanzar:
 
 **Cuadre a cero · C0 dato**
 
-- [ ] **[ICR.Z0.1]** 🔨 2026-12-01 Vista `analytics.v_inventory_count_book` (libro sin piso, negativos incluidos) **aplicada en prod** y verificada (Yurécuaro 2,029 positivos / 217 negativos; puente contra [A2] 0/0/0). Falta conectar la siembra de `openCount` para folios `full`.
+- [ ] **[ICR.Z0.1]** 🧪 2026-12-02 Vista `analytics.v_inventory_count_book` aplicada en prod (2026-12-01) y **conectada**: un folio `full` se siembra del libro con negativos (`stock_source='erp_libro'`), los cíclicos quedan igual; sin la vista, el total no abre (409). Agente B, 6/6 IT + 70/70 conjuntas, 5 mutaciones en rojo. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
 - [ ] **[ICR.Z0.2]** ⬜ El mapa es el universo de cobertura, con tipo de ubicación; se verifica contra la **cuenta física del capitán** [A5].
 - [ ] **[ICR.Z0.3]** ⬜ Tabla de presentaciones con factor **verificado** al abrir la caja.
-- [ ] **[ICR.Z0.4]** 🔨 2026-12-01 Vista `analytics.v_inventory_cut_documents` **aplicada en prod** (60 de 61 embarques en camino coinciden con IC.26; el que sobra tiene su recepción cancelada). Falta usarla en el evento (hora de corte).
+- [ ] **[ICR.Z0.4]** 🧪 2026-12-02 Corte del folio total: `cut_at` y `captain_user_id` (migración `20261202000453`, sin aplicar en prod) y `GET counts/:id/cut-act` (acta de corte en el sistema; consulta en libs, idéntica al script contra prod). Agente B. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
 - [ ] **[ICR.Z0.5]** ⬜ ⛔ **Costo coherente con la unidad** (D3 [A1b]: $949.25 la pieza de un producto de 60 g). Primer paso: medir cuántos renglones fallan; lo incoherente se declara.
 - [ ] **[ICR.Z0.6]** ⬜ Familias de productos parecidos.
 - [x] **[ICR.Z0.7]** ✅ 2026-12-01 Mapa de datos del inventario ([anexo](FASES/FASE_ICR_ANEXO_MAPA_DE_DATOS_2026-12-01.md)): 18 objetos con grano, llaves, quién escribe y quién lee. Hallazgo: `commercial.stock`, declarada muerta, todavía la escriben `reconcile` y otros módulos (se investiga).
@@ -258,18 +258,20 @@ Y se actualiza el símbolo al avanzar:
 **Cuadre a cero · C1 dominio**
 
 - [ ] **[ICR.Z1.1]** ⬜ Regla del cuadre a cero: final = suma de capturas; sin captura = 0; diferencia contra la foto.
-- [ ] **[ICR.Z1.2]** ⬜ Ubicación con dueño único y cierre explícito, vacía con 0 capturado (extiende `[ICR.M8b]`).
+- [ ] **[ICR.Z1.2]** 🧪 2026-12-02 Rack cerrado **vacío a propósito** (`closed_empty` + autor + hora, migración `20261202000315`, sin aplicar en prod); 409 `RACK_VACIO_CON_CAPTURAS` si hay capturas de cualquiera. Backend del agente A (19/19 IT); falta la pantalla (agente F) ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
 - [ ] **[ICR.Z1.3]** ⬜ Identidad de captura con nivel (cierra `[ICR.M18]`).
 - [ ] **[ICR.Z1.4]** ⬜ Captura por presentación mixta y granel por peso.
 - [ ] **[ICR.Z1.5]** ⬜ Muestra por zona (mitad al azar, mitad dirigida: clase A [A9], familias, granel).
 - [ ] **[ICR.Z1.6]** 🧪 2026-12-01 ⛔ **La compuerta** como primitivo en `commercial-inventory/compuerta/` (cinco condiciones; lectura fallida o vieja nunca da verde; 43 unitarias + 6 de integración; tres roturas a propósito en rojo). Sin conectar al servicio; las piezas del modelo que faltan salen NO MEDIDAS (`PIEZAS_QUE_FALTAN`: cierre vacío a propósito, recuentos, fuera de recorrido, muestras).
 - [ ] **[ICR.Z1.7]** ⬜ Ubicaciones especiales con su efecto.
 - [ ] **[ICR.Z1.8]** ⬜ Catálogo cerrado de causas y sospechas sugeridas (par en la familia, sin venta desde el último conteo [A3], documento del lado equivocado del corte). ⛔ **Sin** «múltiplo del factor»: no tiene señal [A4].
-- [ ] **[ICR.Z1.9]** ⬜ Ajuste contra la foto del corte, aplicado como diferencia; documento previo al corte que aparece después no mueve existencia.
+- [ ] **[ICR.Z1.9]** 🧪 2026-12-02 Ajuste contra la foto del corte, aplicado como diferencia: lotes N-A-30/N-D-30 con fecha del corte, idempotentes, exportado no se edita (contraajuste de lote), acuse por un tercero, lo que se resuelve con documento sale de los lotes; escritor directo registrado y apagado. Agente E (`144d7ad5b`), 24 pruebas, 7 mutaciones en rojo; migración `20261202000601` sin aplicar. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
 - [ ] **[ICR.Z1.10]** ⬜ Aprobación escalonada y segregación; un aprobado se contraajusta, no se edita.
 - [ ] **[ICR.Z1.11]** ❌ 2026-12-01 *absorbido por `[ICR.Z.A2]`/`[ICR.Z.A3]`*: los indicadores salen del análisis, no de un cálculo aparte.
 - [ ] **[ICR.Z1.12]** 🧪 2026-12-01 «Faltó en una de sus ubicaciones» (22 % de los productos ubicados de Yurécuaro están en 2+ ubicaciones), dentro de la condición 2 de la compuerta.
 - [ ] **[ICR.Z1.13]** ⬜ Aviso (no negación) cuando se escanea un producto que el mapa pone en otra ubicación: dice dónde, nunca cuánto.
+- [ ] **[ICR.Z1.14]** 🔨 2026-12-02 Sumar por defecto en el mismo rack, con «Deshacer» y candado de doble toque (medido: 21 de 48 recapturas eran la misma cantidad). Agente F trabajando ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.15]** 🧪 2026-12-02 En folios `full` la cola reparte **todos** los racks activos del mapa y revisa en cada llamada (Yurécuaro: 56 de 56, antes 48; medido en prod en sólo lectura). Agente A, 19/19 IT, 6 mutaciones en rojo. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
 
 **Cuadre a cero · C2 API** — `[ICR.Z2.1]`…`[ICR.Z2.10]` ⬜ (abrir evento, ubicación, captura, preconteo, muestra, compuerta, investigación, aprobar y exportar, indicadores desde `ICR.Z.A3`, roll-forward). Todo lo que escribe, con prueba contra base real.
 

@@ -1,0 +1,85 @@
+# ICR · Anexo · Bitácora de agentes de la reconstrucción (2026-12-02)
+
+> **Para qué:** que el trabajo de cada agente sea **trazable** y que los agentes estén en
+> **sincronía**. Aquí vive, en un solo lugar: quién construye qué, qué archivos y migraciones son
+> suyos, qué **contratos** publicó para los demás, qué decisiones del PM recibió y qué le falta.
+> ⛔ Todo agente lee esta bitácora antes de entregar y la cita en su entrega. La actualiza el PM.
+> El estado por item vive en `01_TRACKER_PROGRESO.md` (bloque ICR.Z); el plan en
+> [`FASE_ICR_PLAN_CUADRE_A_CERO.md`](FASE_ICR_PLAN_CUADRE_A_CERO.md); la prueba de punta a punta en
+> [`FASE_ICR_ANEXO_SIMULACION_2026-12-02.md`](FASE_ICR_ANEXO_SIMULACION_2026-12-02.md).
+
+## 1. Quién hace qué
+
+| Agente | Etapas | Items | Estado | Commit |
+|---|---|---|---|---|
+| **N** · huecos del backend T0 | 4–7 | ICR.Z.T0 (sin equivalencia en listItems, notas, cancelar, compuerta NO MEDIDA) | ✅ entregado 2026-12-02 · 38/38 IT · 6 mutaciones en rojo | en integración |
+| **Flujo de vueltas** · verificación (no construye) | 4–5 | Procedimiento de ceros por vuelta sobre prod `c02e0ef60` | ✅ 6/6 en base local · pasó a la guía | `66b2fd8f7` (guía) |
+| **A** · la cola | 4–5 | ICR.Z1.15 (la cola reparte todo el mapa) · ICR.Z1.2 (rack cerrado vacío) | ✅ entregado · 19/19 IT · 6 mutaciones en rojo · 56 de 56 racks medidos en prod (sólo lectura) | `7cab8b8ed` |
+| **B** · corte y siembra | 1–3 | ICR.Z0.1 (siembra con negativos) · ICR.Z0.4 (corte, capitán, acta de corte) | ✅ entregado · 6/6 + 70/70 IT conjuntas · 5 mutaciones en rojo · acta idéntica a la del script contra prod | `c76954b01` (piezas propias; cableado en integración) |
+| **C** · compuerta y supervisor | 5 | ICR.Z1.6 conectada · Z1.5 muestras · Z1.12 · acta de cobertura · pantalla del supervisor (zona, desglose, tablero por vuelta) | 🔨 trabajando | — |
+| **D** · regla y conciliación | 0, 6, 7 | ICR.Z1.1 · Z1.8 causas con acción · Z1.9 ajuste contra la foto · Z1.10 segregación y aprobación | 🔨 trabajando | — |
+| **E** · Kepler y exportación | 7 | Lotes N-A-30/N-D-30 con fecha del corte, acuse, escritor registrado y apagado | ✅ entregado · 24 pruebas (11 puras, 9 IT, 4 de arranque) · 7 mutaciones en rojo | `144d7ad5b` (falta la ruta de la pantalla: integración) |
+| **F** · pantalla del contador | 4 | ICR.UI.8 (rack ancla + ventana) · Z1.14 (sumar + deshacer + doble toque) · «Está vacío» · Z1.13 | 🔨 trabajando | — |
+| **G** · indicadores y reporte final | 8 | ICR.Z.A3 · reporte final · rastro por producto | 🔨 trabajando | — |
+
+## 2. Contratos publicados (lo que un agente le da a otro)
+
+| De | Para | Contrato |
+|---|---|---|
+| A | F | `POST counts/:id/rack/finish` body `{ aisle_id, vacio?: boolean }` → 200 `{ ok, cerrado:{aisle_id,pass,faltan_del_catalogo,vacio}, siguiente }` · 409 `RACK_VACIO_CON_CAPTURAS` (el rack sigue siendo suyo) · 400 si `vacio` no es booleano |
+| A | C | `inventory_count_rack_state.closed_empty` (true vacío · false cierre normal · NULL no dicho), `closed_empty_by`, `closed_empty_at`; tablero `racks[].closed_empty` y `resumen.vacios` |
+| B | todos | Folio `full`: `stock_source='erp_libro'`, `expected_qty` **puede ser negativo**, `cut_at`, `captain_user_id`; `GET counts/:id/cut-act`; arnés de pruebas `libro-del-corte.arnes-it.ts` (crea las vistas del corte en la base local por suite) |
+| N | C | `GET :id/items` con `sin_equivalencia` y `sin_equivalencia_pendiente` (`?status=sin_equivalencia`) · `GET :id/progress` con `notes` · `resolve` exige `reason_code` en renglones sin equivalencia |
+| D | C, E, G | Catálogo cerrado de causas **con acción** (ajusta / no ajusta-se captura documento / ajusta + corregir factor / ajusta + investigación) · acta de cobertura firmada como requisito de `reconcile` en `full` *(pendiente de entrega)* |
+| C | D | Tabla del acta de cobertura y `GET counts/:id/gate` *(pendiente de entrega)* |
+| G | C | `GET counts/:id/items/:itemId/trail` (rastro de un producto, reutilizable en conciliación) *(pendiente de entrega)* |
+| E | G, D | `GET counts/:id/ajuste-kepler` (neto y bruto sin IVA, lotes, `se_resuelve_capturando`, `terminado`/`falta`) · `POST …/generar`, `…/lotes/:id/exportar`, `…/acuse` (tercero; 403 `ACUSE_NO_TERCERO`), `…/contraajuste` · constante `ACCION_CAUSA_CAPTURAR_DOCUMENTO` = `capturar_documento` |
+
+## 3. Decisiones del PM entregadas a los agentes
+
+| Hora (2-dic) | A quién | Decisión |
+|---|---|---|
+| 00:40 | C | Pantalla del supervisor: orden avance → atiende ahora → personas → mapa → compuerta; sin cantidades mientras la vuelta está abierta |
+| 00:40 | G | Formato del reporte final (resultado, 5 cifras, cascada por causa, conteo, Kepler, NO MEDIDO, controles, firmas) |
+| 01:05 | F, C | Contratos de A (vacío) |
+| 01:05 | B | La vista del libro faltaba en la base local y rompía suites ajenas → arnés |
+| 01:20 | C | Todo se desglosa: anaquel, persona, aviso; cantidades al cerrar la vuelta |
+| 01:20 | G, D, E | Lista de faltantes y sobrantes con rastro; **la causa decide la acción**; lo que «no ajusta» no va a N-A-30/N-D-30 |
+| 01:35 | C | El supervisor ve **sólo su zona**; el capitán ve todo; los dos casos de la compuerta (Kepler tiene y nadie contó · contado y Kepler no tiene) |
+| 01:55 | F | En `full`, el producto que se agrega al capturarlo toma el teórico del libro (puede ser negativo) |
+| 01:55 | D | En `full`, libro ≤ 0 y contado > 0 → siempre «sobrante por verificar», sin umbral; libro ≤ 0 y contado 0 → «negativo llevado a lo contado» |
+| 01:55 | C | Los negativos sin contar entran a la hoja de recuento en su propio grupo; la condición 2 no es verde sin ellos |
+| 01:55 | E | El ajuste a Kepler se calcula contra la foto con negativos (−5 contado en 0 = entrada de 5) |
+| 02:40 | D | **Un dueño por momento:** antes de exportar, la corrección es el contraajuste por renglón de D; después de exportar un lote, sólo el contraajuste de lote de E. El catálogo de causas lleva `accion`, con `capturar_documento` de E |
+
+## 4. Migraciones nuevas, en el orden en que se aplican en prod
+
+> ⛔ Una por una con `apply-one-migration-prod.js`, **antes** del despliegue del código que las usa.
+
+| # | Migración | De | Sin ella |
+|---|---|---|---|
+| 1 | `20261202000315_icr_z1_2_rack_cerrado_vacio` | A | cada «Terminé» da 500 |
+| 2 | `20261202000453_icr_z0_corte_y_capitan_del_folio_total` | B | abrir un folio total y el acta de corte dan 500 |
+| 3 | `20261202000601_icr_z7_lotes_de_ajuste_a_kepler` | E | generar/exportar el ajuste da 500 (el resto del folio funciona) |
+| … | *(las de C, D, F, G al entregar)* | | |
+
+## 5. Commits
+
+| Commit | Qué | Agente |
+|---|---|---|
+| `fb6e4e22c` | Hoja de respuestas de la simulación (escrita por el PM antes de correrla) | PM |
+| `7cab8b8ed` | La cola reparte todo el mapa; rack cerrado vacío | A |
+| `c76954b01` | Corte, capitán y acta de corte (piezas propias) | B |
+| `144d7ad5b` | Ajuste a Kepler contra la foto: lotes, acuse, contraajuste, escritor apagado | E |
+
+> Los archivos compartidos (`inventory-count.service.ts`, `commercial-inventory.module.ts`,
+> `libs/contracts/src/index.ts`, `comercial.service.ts`, las pantallas de sesiones y detalle) los
+> editan varios agentes a la vez: van en **un commit de integración** cuando todos entreguen y el
+> verificador independiente pase. Lo exclusivo de cada agente se commitea al entregar.
+
+## 6. Riesgos abiertos entre agentes
+
+- **Pruebas en paralelo sobre la misma base local:** una suite crea y borra vistas reales; dos agentes a la vez pueden chocar. Regla: ante un rojo raro, reintentar una vez antes de concluir.
+- **Carrera «cerrar vacío» contra una captura simultánea** (A): la compuerta (C) trata `closed_empty = true` con capturas como contradicción, nunca verde.
+- **Partes que asumían teórico ≥ 0** (B): `submitCount` (F), umbral de discrepancia (D), compuerta (C), escritor a Kepler (E). Todas con decisión entregada (§3).
+- **`book_at_count` en folios no congelados** se lee de `commercial.stock` (muerta): pendiente de dueño.
