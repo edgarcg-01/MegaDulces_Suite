@@ -132,6 +132,19 @@ export interface FirmaDeActaRespuesta {
   firmado_por: string;
   firmado_en: string;
   compuerta: CompuertaDelFolio;
+  /** La vuelta cuya acta se firmó. */
+  vuelta: number;
+  /**
+   * ⭐ `[ICR.Z1.26]` ¿Era la ÚLTIMA vuelta de un folio de cuadre a cero (la 2 en doble ciego, la 1 si
+   * no)? Entonces el controlador, en la misma acción, pasa el folio a revisión y compara los conteos.
+   */
+  es_ultima_vuelta: boolean;
+  /** `[ICR.Z1.26]` Lo llena el controlador: `true` si el folio quedó en revisión con esta firma. */
+  avanzo_a_revision?: boolean;
+  /** `[ICR.Z1.26]` Estado del folio después de firmar (`review` si avanzó). */
+  status?: string;
+  /** `[ICR.Z1.26]` Si era la última vuelta y NO avanzó: por qué (la firma queda hecha igual). */
+  motivo_sin_avanzar?: string | null;
 }
 
 export interface RegistrarRecuentoDto {
@@ -191,6 +204,7 @@ interface FolioDeLaCompuertaSrv {
   type: string;
   status: string;
   current_pass: number | null;
+  blind_double_count?: boolean | null;
 }
 
 interface FilaVueltaAnaquel {
@@ -339,7 +353,7 @@ export class InventoryGateService {
   /** El folio, o 404. Con `paraEscribir`, bloqueado (`FOR UPDATE`). */
   private async folio(trx: Knex.Transaction, countId: string, paraEscribir = false): Promise<FolioDeLaCompuertaSrv> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
-    const q = trx('commercial.inventory_counts').where({ id: countId }).first('id', 'folio', 'type', 'status', 'current_pass');
+    const q = trx('commercial.inventory_counts').where({ id: countId }).first('id', 'folio', 'type', 'status', 'current_pass', 'blind_double_count');
     const f = (await (paraEscribir ? q.forUpdate() : q)) as FolioDeLaCompuertaSrv | undefined;
     if (!f) throw new NotFoundException('Folio no encontrado');
     return f;
@@ -607,7 +621,10 @@ export class InventoryGateService {
         .returning(['signed_at'])) as { signed_at: Date | string }[];
       const nombre = (await this.nombres(trx, [uid])).get(uid) ?? uid;
       this.logger.log(`[ICR.UI.1] folio ${f.folio}: acta de cobertura firmada por ${nombre}`);
-      return { ok: true as const, firmado_por: nombre, firmado_en: iso(fila?.signed_at), compuerta: { ...c, acta: await this.acta(trx, countId) } };
+      const vuelta = Number(f.current_pass) || 1;
+      // `[ICR.Z1.26]` La vuelta 1 de un doble ciego NO es la última: después viene «Empezar el 2.º conteo».
+      const esUltimaVuelta = f.type === 'full' && !(vuelta === 1 && f.blind_double_count === true);
+      return { ok: true as const, firmado_por: nombre, firmado_en: iso(fila?.signed_at), compuerta: { ...c, acta: await this.acta(trx, countId) }, vuelta, es_ultima_vuelta: esUltimaVuelta };
     });
   }
 

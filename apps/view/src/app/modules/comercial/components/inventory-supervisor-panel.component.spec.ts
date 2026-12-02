@@ -66,6 +66,9 @@ const tablero = {
   resumen: { libres: 0, tomados: 1, terminados: 1, vacios: 1 },
 };
 
+/** ⭐ [ICR.UI.14] Último conteo (no ciego) con sus 2 anaqueles cerrados: modo «Firmar el acta». */
+const tableroFin = { ...tablero, blind_double_count: false, racks: [{ ...tablero.racks[1], aisle_id: 'r1', code: 'TA01', closed_empty: false }, tablero.racks[1]] };
+
 type SinEq = { id: string; sku: string; product_name: string; count_1_unit: string; count_2?: number | null; sin_equivalencia_pendiente: boolean };
 interface Opciones { tablero?: unknown; errorCola?: boolean; errorSinEq?: boolean; motivos?: { code: string; label: string }[]; gente?: GenteDelFolio; errorGente?: boolean }
 
@@ -126,12 +129,13 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
 
   const texto = (f: { nativeElement: HTMLElement }): string => f.nativeElement.textContent ?? '';
   const botonFirmar = (f: { nativeElement: HTMLElement }): HTMLButtonElement | undefined =>
-    [...f.nativeElement.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Firmar el acta del primer conteo'));
+    [...f.nativeElement.querySelectorAll('button')].find((b) => (b.textContent ?? '').trim() === 'Firmar el acta');
 
   it('⭐ el veredicto, la zona del supervisor, el avance en UBICACIONES y las cinco condiciones', async () => {
     const f = await montar(compuerta());
     const t = texto(f);
-    expect(t).toContain('3 de 5');
+    // ⭐ [ICR.UI.14] Una frase según la fase; la compuerta no se enseña mientras se cuenta.
+    expect(f.nativeElement.querySelector('.sp-estado')?.textContent).toContain('1.er conteo: 1 de 2 anaqueles cerrados');
     expect(t).toContain('Tu zona: Tienda');
     // Su zona tiene 2 anaqueles; uno cerrado (vacío confirmado).
     expect(t).toContain('Primer conteo: 1 de 2 anaqueles cerrados (1 vacío)');
@@ -141,7 +145,7 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     expect(t).toMatch(/Dato de hace \d+ s/);
     // [ICR.UI.11] La franja de estado cuenta TODO lo que hay por resolver.
     expect(f.nativeElement.querySelector('.sp-estado')?.textContent).toContain('1 cosa por resolver');
-    expect(f.nativeElement.querySelectorAll('.sp-cond')).toHaveLength(5);
+    expect(f.nativeElement.querySelectorAll('.sp-cond')).toHaveLength(0);
     // La bodega no es de su zona: ni en el mapa.
     expect(t).not.toContain('BA01');
     // Estados con texto, nunca sólo color.
@@ -157,21 +161,21 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
   });
 
   it('⛔ NEGATIVA: con la compuerta roja, «Firmar acta» está apagado', async () => {
-    const f = await montar(compuerta());
+    const f = await montar(compuerta(), [], { tablero: tableroFin });
     expect(botonFirmar(f)?.disabled).toBe(true);
   });
 
   it('CONTROL: verde y al día → se puede firmar; verde pero con la lectura vieja → apagado', async () => {
-    const f = await montar(compuerta({ puede_aplicar_cero: true }));
+    const f = await montar(compuerta({ puede_aplicar_cero: true }), [], { tablero: tableroFin });
     expect(botonFirmar(f)?.disabled).toBe(false);
     TestBed.resetTestingModule();
-    const g = await montar(compuerta({ puede_aplicar_cero: true, frescura: { estado: 'vieja', edad_seg: 300, texto: 'Sin actualizar desde hace 5 min.' } }));
+    const g = await montar(compuerta({ puede_aplicar_cero: true, frescura: { estado: 'vieja', edad_seg: 300, texto: 'Sin actualizar desde hace 5 min.' } }), [], { tablero: tableroFin });
     expect(botonFirmar(g)?.disabled).toBe(true);
     expect(texto(g)).toContain('Sin actualizar desde hace 5 min.');
   });
 
   it('⭐ la lista de pasan a cero: sólo su zona (y lo que no tiene zona), con dónde buscar, quién NO recuenta y el negativo con su rótulo', async () => {
-    const f = await montar(compuerta());
+    const f = await montar(compuerta(), [], { tablero: tableroFin });
     const c2 = f.nativeElement.querySelectorAll('.sp-cond')[1] as HTMLButtonElement;
     c2.click();
     f.detectChanges();
@@ -227,7 +231,8 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     const f = await montar(compuerta(), [], { tablero: tranquilo });
     // [ICR.UI.11] Nada que resolver: la franja lo dice en verde, sin un renglón aparte.
     expect(f.nativeElement.querySelector('.sp-estado--pendiente')).toBeNull();
-    expect(f.nativeElement.querySelector('.sp-estado')?.textContent).toContain('Todo en orden');
+    expect(f.nativeElement.querySelector('.sp-estado')?.textContent).toContain('1.er conteo: 1 de 2 anaqueles cerrados.');
+    expect(f.nativeElement.querySelector('.sp-estado')?.textContent).not.toContain('por resolver');
   });
 
   it('⛔ [ICR.UI.J] las cajas sin piezas por caja no se pudieron leer: «—», no «Nada pendiente»', async () => {
@@ -267,35 +272,49 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
   it('[ICR.UI.J] se acabó el conteo: la compuerta sube antes que el mapa y la línea pide el recuento', async () => {
     const cerrado = { ...tablero, racks: [{ ...tablero.racks[1], aisle_id: 'r1', code: 'TA01', closed_empty: false }, tablero.racks[1]] };
     const f = await montar(compuerta(), [], { tablero: cerrado });
-    const html = f.nativeElement.innerHTML as string;
-    expect(html.indexOf('sp-compuerta--principal')).toBeGreaterThan(-1);
-    expect(html.indexOf('Antes de firmar el acta')).toBeLessThan(html.indexOf('Anaqueles de'));
-    expect(f.nativeElement.querySelector('.sp-estado')?.textContent).toContain('cosa');
+    // ⭐ [ICR.UI.14] Ciego, 1.er conteo cerrado: UNA acción, «Empezar el 2.º conteo», que avanza desde la vuelta 1.
+    expect(f.nativeElement.querySelector('.sp-estado')?.textContent).toContain('Se cerraron los 2 anaqueles del 1.er conteo');
+    const boton = [...f.nativeElement.querySelectorAll('.sp-estado button')].find((b) => (b.textContent ?? '').includes('Empezar el 2.º conteo')) as HTMLButtonElement;
+    boton.click();
+    const req = http.expectOne((x) => x.url.includes('/advance-pass'));
+    expect(req.request.body.desde_fase).toBe(1);
+    req.flush({ current_pass: 2, status: 'counting', next: 'count_pass_2' });
+    responder(`/counts/${ID}/gate`, compuerta());
+    responder('/rack/board', cerrado);
+    responder('/items', []);
+  });
+
+  it('⭐ [ICR.UI.14] último conteo cerrado: «Firmar el acta» arriba, sin mapa, y lo que quedará escrito como no hecho', async () => {
+    const f = await montar(compuerta({ pendientes_informativos: ['Muestra por zona (sin medir)'] }), [], { tablero: tableroFin });
+    const t = texto(f);
+    expect(f.nativeElement.querySelector('.sp-estado')?.textContent).toContain('Firmar el acta');
+    expect(t).not.toContain('Anaqueles de');
+    expect(t).toContain('Quedará escrito que no se hizo: Muestra por zona (sin medir).');
   });
 
   it('[ICR.UI.J] el resultado va JUNTO al botón y se va a los 5 s', async () => {
-    const f = await montar(compuerta({ puede_aplicar_cero: true }));
+    const f = await montar(compuerta({ puede_aplicar_cero: true }), [], { tablero: tableroFin });
     vi.useFakeTimers();
     botonFirmar(f)!.click();
     responder('/gate/sign', { ok: true });
     responder(`/counts/${ID}/gate`, compuerta({ puede_aplicar_cero: true }));
-    responder('/rack/board', tablero);
+    responder('/rack/board', tableroFin);
     responder('/items', []);
     f.detectChanges();
-    const junto = f.nativeElement.querySelector('.sp-firma .sp-msg') as HTMLElement;
+    const junto = f.nativeElement.querySelector('p.sp-msg') as HTMLElement;
     expect(junto.textContent).toMatch(/^Firmaste el acta del primer conteo como Eli, \d{2}:\d{2}\.$/);
     vi.advanceTimersByTime(5_000);
     f.detectChanges();
-    expect(f.nativeElement.querySelector('.sp-firma .sp-msg')).toBeNull();
+    expect(f.nativeElement.querySelector('p.sp-msg')).toBeNull();
   });
 
   it('[ICR.UI.J] la firma dice a nombre de quién va, antes de firmar', async () => {
-    const f = await montar(compuerta());
+    const f = await montar(compuerta(), [], { tablero: tableroFin });
     expect(texto(f)).toContain('Firma: Eli');
   });
 
   it('⭐ [ICR.UI.J] recuento en UN toque: se elige una vez quién busca; el que lo contó no puede', async () => {
-    const f = await montar(compuerta());
+    const f = await montar(compuerta(), [], { tablero: tableroFin });
     (f.nativeElement.querySelectorAll('.sp-cond')[1] as HTMLButtonElement).click();
     f.detectChanges();
     expect(texto(f)).toContain('Quién va a buscar');
@@ -316,7 +335,7 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     expect(req.request.body.resultado).toBe('encontrado');
     req.flush({ ok: true });
     responder(`/counts/${ID}/gate`, compuerta());
-    responder('/rack/board', tablero);
+    responder('/rack/board', tableroFin);
     responder('/items', []);
   });
 
@@ -407,10 +426,9 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     expect(b?.className).toContain('sp-btn');
   });
 
-  it('🟡7 la tabla «Tu gente» no usa la letra monoespaciada de las cifras (comm-num)', async () => {
+  it('⭐ [ICR.UI.14] «Tu gente» ya no es un bloque del panel (quién tiene cada anaquel lo dice el mapa)', async () => {
     const f = await montar(compuerta());
-    const tabla = f.nativeElement.querySelector('.sp-gente, p-table');
-    expect(tabla?.querySelector('.comm-num')).toBeNull();
+    expect(f.nativeElement.querySelector('.sp-gente, .sp-gente-det')).toBeNull();
   });
 
   // ── [ICR.UI.S] Lo que el servidor ahora publica: la gente, nivel por nivel y en vivo ─────────
@@ -503,14 +521,8 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
 
   it('«Tu gente»: anaquel y nivel, capturas por hora, última captura con su reloj; toque → su recorrido de hoy', async () => {
     const f = await montar(compuerta());
-    const fila = (f.nativeElement.querySelector('.sp-gente tbody tr')?.textContent ?? '').replace(/\s+/g, ' ');
-    expect(fila).toContain('Laura');
-    expect(fila).toContain('TA01 · nivel 2');
-    // [ICR.UI.9] Sin la columna «Capturas por hora» ni la nota del reloj: el supervisor lee dónde está y hace cuánto.
-    expect(fila).not.toContain('20');
-    expect(fila).toContain('hace 22 min');
-    expect(fila).not.toContain('cuando llegó');
-    (f.nativeElement.querySelector('.sp-gente button') as HTMLButtonElement).click();
+    // [ICR.UI.14] Sin el bloque «Tu gente»: la ficha de la persona se sigue abriendo.
+    f.componentInstance.abrirPersona('u1');
     f.detectChanges();
     const t = (document.body.textContent ?? '').replace(/\s+/g, ' ');
     expect(t).toContain('Su recorrido de hoy');
@@ -523,9 +535,8 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
   it('⛔ si la gente no se pudo leer, lo dice con «Reintentar» y queda la lista de la cola', async () => {
     const f = await montar(compuerta(), [], { errorGente: true });
     const t = texto(f);
-    expect(t).toContain('No se pudo leer dónde está cada quien.');
     expect(f.nativeElement.querySelector('.sp-gente')).toBeNull();
-    expect(t).toContain('Su última captura llegó');
+    expect(t).toContain('TA01');
   });
 
   // ⛔ pm-34: un servidor sin estas rutas (o con la migración pendiente) contesta [] o {}: la pantalla NO truena.
@@ -533,7 +544,6 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     it(`⛔ la gente responde ${nombre}: la sección dice «No se pudo leer…» y el resto del panel sigue`, async () => {
       const f = await montar(compuerta(), [], { gente: cuerpo as GenteDelFolio });
       const t = texto(f);
-      expect(t).toContain('No se pudo leer dónde está cada quien.');
       expect(t).toContain('Por resolver');
       expect(t).toContain('TA01');
     });
@@ -541,11 +551,8 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
 
   it('⛔ la gente con campos faltantes: se pinta lo que hay, sin cifras inventadas', async () => {
     const f = await montar(compuerta(), [], { gente: { personas: [{ user_id: 'u1' }, { nombre: 'sin id' }, 7] } as unknown as GenteDelFolio });
-    const fila = (f.nativeElement.querySelector('.sp-gente tbody tr')?.textContent ?? '').replace(/\s+/g, ' ');
-    expect(fila).toContain('sin nombre');
-    expect(fila).toContain('sin anaquel');
-    expect(fila).toContain('ninguna todavía');
-    expect(f.nativeElement.querySelectorAll('.sp-gente tbody tr')).toHaveLength(1);
+    expect(texto(f)).toContain('TA01');
+    expect(texto(f)).not.toMatch(/NaN|undefined/);
   });
 
   it('⛔ nivel por nivel y en vivo responden [] / {}: se dice «No se pudo leer…», el detalle del anaquel sigue', async () => {

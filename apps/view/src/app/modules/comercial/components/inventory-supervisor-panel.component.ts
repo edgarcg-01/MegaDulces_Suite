@@ -36,6 +36,7 @@ import {
   TEXTO_CORTO,
   anaquelesDelMapa,
   avisosAfirmables,
+  faseDelSupervisor,
   enMisZonas,
   ICONO_ESTADO,
   conteoTermino,
@@ -175,15 +176,29 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             contando TODO (también lo anotado sin nombre). (2) Lo que resolver, un renglón y un botón
             cada uno. (3) El mapa con el avance en su título. Lo demás, plegado.
           -->
-          <p class="sp-estado" [class.sp-estado--pendiente]="porResolver() > 0" role="status">
-            @if (porResolver() > 0) {
-              <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
-              <span><b>{{ porResolver() }}</b> {{ porResolver() === 1 ? 'cosa por resolver' : 'cosas por resolver' }}</span>
-            } @else {
-              @if (lecturaCola() === 'ok' && afirmable()) { <i class="pi pi-check-circle" aria-hidden="true"></i> }
-              <span>{{ queHacer() }}</span>
+          <!-- ⭐⭐ [ICR.UI.14] Una frase según la fase y UNA acción principal (faseDelSupervisor). -->
+          <div class="sp-estado" [class.sp-estado--pendiente]="porResolver() > 0" role="status">
+            <span>{{ estado().frase }}</span>
+            @if (estado().accion; as a) {
+              <button pButton type="button" class="sp-btn sp-btn--primario" [disabled]="ocupado() || (a === 'firmar' && !puedeFirmar())" (click)="accionPrincipal()">
+                <span class="p-button-label">{{ estado().textoAccion }}</span>
+              </button>
             }
-          </p>
+          </div>
+          @if (msg('fase'); as m) { <p class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</p> }
+          @if (msg('firma'); as m) { <p class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</p> }
+          @if (estado().fase === 'antes_de_firmar' && !c.acta.firmada) {
+            <div class="sp-bloque sp-firmar">
+              @if (c.frescura.estado !== 'fresca') { <p class="sp-aviso" role="alert">{{ c.frescura.texto }}</p> }
+              @if (!c.puede_aplicar_cero) { <p class="sp-aviso">{{ c.veredicto.texto }}</p> }
+              @if ((c.pendientes_informativos ?? []).length) { <p class="sp-nomedido">Quedará escrito que no se hizo: {{ (c.pendientes_informativos ?? []).join(', ') }}.</p> }
+              <p class="sp-firmante">Firma: <b>{{ firmante() }}</b> (la sesión abierta en este aparato).</p>
+              <details class="sp-det">
+                <summary>Ver las revisiones</summary>
+                <ng-container *ngTemplateOutlet="compuertaTpl; context: { $implicit: c }" />
+              </details>
+            </div>
+          }
 
           <div class="sp-bloque sp-resolver">
             <h3 class="sr-only">Por resolver</h3>
@@ -211,11 +226,10 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             }
           </div>
 
-          <!-- (7) La compuerta sube a principal cuando se acabaron los anaqueles del conteo. -->
-          @if (compuertaPrincipal()) { <ng-container *ngTemplateOutlet="compuertaTpl; context: { $implicit: c }" /> }
 
           <!-- (4)+(5) [ICR.UI.11] El avance VA EN el título del mapa: dos números, no un bloque. Cada
                cuadro: anaquel, estado corto e ícono, y quién lo tiene (así la tabla de personas sobra). -->
+          @if (estado().fase !== 'antes_de_firmar') {
           <div class="sp-bloque">
             <h3 class="sp-h">Anaqueles de {{ alcanceTexto() }}</h3>
             @if (lecturaCola() !== 'ok') { <p class="sp-nada" aria-label="Sin dato">—</p> }
@@ -223,9 +237,6 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
               <p class="sp-avance">
                 @for (l of lineasAvance(); track $index) { <span class="sp-avance-l">{{ l.antes }}<b>{{ l.cifra }}</b>{{ l.despues }}</span> }
               </p>
-              @if (vueltaUnoLista()) {
-                <p class="sp-listo" role="status"><i class="pi pi-check-circle" aria-hidden="true"></i> Se acabó el primer conteo: ya pueden comer por turnos.</p>
-              }
               @for (z of zonasDelMapa(); track z) {
                 <h4 class="sp-h4">{{ rotuloZona(z) }}</h4>
                 <ul class="sp-mapa">
@@ -247,70 +258,6 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             }
           </div>
 
-          <!-- (6) Tu gente. [ICR.UI.S] Con GET …/supervisor/people: anaquel y nivel, ritmo, última
-               captura por la hora del TELÉFONO; toque en el nombre → su recorrido de hoy. Si esa
-               lectura falla, se dice y queda la lista de la cola (lo que sí se sabe). -->
-          <!-- [ICR.UI.11] Plegado: quién está en qué anaquel ya lo dicen los cuadros del mapa; quien se
-               detuvo sale arriba, en lo que resolver. Aquí, el detalle por persona a un toque. -->
-          <details class="sp-det sp-gente-det">
-          <summary>Personas contando y su recorrido</summary>
-          <div class="sp-bloque">
-            <h3 class="sp-h sr-only">Tu gente</h3>
-            @if (lecturaGente() === 'ok' && piso(); as g) {
-              @if (g.personas.length) {
-                <table class="sp-tabla sp-gente">
-                  <thead><tr><th scope="col">Quién</th><th scope="col">Dónde está</th><th scope="col" class="sp-num">Última captura</th></tr></thead>
-                  <tbody>
-                    @for (p of g.personas; track p.user_id) {
-                      <tr>
-                        <td><button type="button" class="sp-link sp-link-44" (click)="abrirPersona(p.user_id)" [attr.aria-label]="'Ver el recorrido de ' + p.nombre">{{ p.nombre }}</button></td>
-                        <td>
-                          @if (p.ahora; as a) {
-                            {{ a.codigo }}{{ a.nivel ? ' · nivel ' + (a.nivel.nivel ?? a.nivel.codigo) : '' }}{{ a.ayuda ? ' (ayuda)' : '' }}
-                          } @else { <span class="sp-tenue">sin anaquel</span> }
-                        </td>
-                        <td class="sp-num">
-                          @if (minutosDe(p); as m) { hace {{ m.minutos }} min }
-                          @else { <span class="sp-tenue">ninguna todavía</span> }
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-                <p class="sp-nomedido">Toca un nombre para ver su recorrido.</p>
-              } @else { <p class="sp-nada">Nadie de tu zona tiene capturas ni anaquel todavía.</p> }
-            } @else if (lecturaGente() === 'error') {
-              <p class="sp-falla" role="alert">No se pudo leer dónde está cada quien.
-                <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="sp-btn" (click)="cargarGente()"><span class="p-button-label">Reintentar</span></button>
-              </p>
-            }
-            @if (lecturaGente() === 'ok') {
-            } @else if (lecturaCola() !== 'ok') {
-              <p class="sp-nada" aria-label="Sin dato">—</p>
-            } @else if (personas().length) {
-              <p-table [value]="personas()" styleClass="surf-table surf-table--plain" [tableStyle]="{ width: '100%' }">
-                <ng-template #header><tr><th>Quién</th><th>Anaquel</th><th class="sp-num">Su última captura llegó</th></tr></ng-template>
-                <ng-template #body let-p>
-                  <tr>
-                    <td>{{ p.quien }}</td>
-                    <td><button type="button" class="sp-link" (click)="abrirAnaquel(p.id)" [attr.aria-label]="'Ver el anaquel ' + p.codigo + ' de ' + p.quien">{{ p.codigo }}</button></td>
-                    <td class="sp-num">{{ p.minutos === null ? 'ninguna todavía' : 'hace ' + p.minutos + ' min' }}</td>
-                  </tr>
-                </ng-template>
-              </p-table>
-            } @else {
-              <p class="sp-nada">Nadie tiene un anaquel tomado ahora.</p>
-            }
-          </div>
-          </details>
-
-          <!-- [ICR.UI.9] Mientras hay anaqueles abiertos la compuerta es UNA línea: sus cinco revisiones
-               no le piden nada al supervisor todavía. Completa, cuando ya se puede firmar (arriba). -->
-          @if (!compuertaPrincipal()) {
-            <details class="sp-det sp-compuerta-plegada">
-              <summary>Qué falta para firmar el acta (se revisa al cerrar todos los anaqueles)</summary>
-              <ng-container *ngTemplateOutlet="compuertaTpl; context: { $implicit: c }" />
-            </details>
           }
         }
       </app-load-state>
@@ -418,36 +365,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             </li>
           }
         </ul>
-        @if (recuentosVisibles().length) {
-          <details class="sp-det">
-            <summary>Recuentos registrados: {{ recuentosVisibles().length }} productos</summary>
-            <ul class="sp-items">
-              @for (r of recuentosVisibles(); track r.id) {
-                <li class="sp-item-det">
-                  {{ r.producto }} · {{ r.resultado === 'encontrado' ? 'sí está' : 'no está' }}{{ r.ubicacion ? ' en ' + r.ubicacion : ' (toda la tienda)' }}
-                  · recontó {{ r.recontado_por }} · {{ r.en | date: 'HH:mm' }}
-                  @if (!r.valido) { <b> · no cuenta: lo contó la misma persona</b> }
-                </li>
-              }
-            </ul>
-          </details>
-        }
-        <div class="sp-firma">
-          @if (c.acta.firmada) {
-            <p class="sp-listo"><i class="pi pi-verified" aria-hidden="true"></i>
-              @for (f of c.acta.firmas ?? []; track f.firmado_en) { Acta del {{ f.vuelta === 2 ? 'segundo' : 'primer' }} conteo firmada por {{ f.firmado_por }} · {{ f.firmado_en | date: 'dd-MMM HH:mm' }}. }
-            </p>
-          }
-          @if (c.acta.no_medido) { <p class="sp-aviso">{{ c.acta.no_medido }}</p> }
-          <!-- [ICR.UI.J] Deuda ICR.UI.1: la firma usa la sesión abierta en este aparato y no pide
-               contraseña otra vez. Mientras tanto, se dice a nombre de quién va. -->
-          <p class="sp-firmante" id="sp-firmante">Firma: <b>{{ firmante() }}</b> (la sesión abierta en este aparato). Si no eres tú, cierra la sesión antes de firmar.</p>
-          <button pButton type="button" class="sp-btn sp-btn--primario" [disabled]="!puedeFirmar() || ocupado()" (click)="firmar()" aria-describedby="sp-firmante">
-            <span class="p-button-label">Firmar el acta del {{ nombreConteo() }}</span>
-          </button>
-          @if (msg('firma'); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
-          @else if (!puedeFirmar()) { <span class="sp-porque">Se habilita con las cinco revisiones cumplidas y el dato de hace menos de 1 min.</span> }
-        </div>
+
       </div>
     </ng-template>
 
@@ -1011,6 +929,30 @@ export class InventorySupervisorPanelComponent implements OnInit {
     const c = this.compuerta();
     return !!c && c.puede_aplicar_cero && c.frescura.estado === 'fresca' && this.ahora() - Date.parse(c.leida_en ?? '') < 60_000;
   });
+  /** ⭐⭐ `[ICR.UI.14]` La fase del folio para el supervisor: una frase y UNA acción. */
+  readonly estado = computed(() => {
+    const ids = new Set(this.anaqueles().map((a) => a.id));
+    const cerradas = this.cola().filter((f) => f.pass === this.pase() && f.status === 'done' && ids.has(f.aisle_id)).length;
+    return faseDelSupervisor({
+      lectura: this.lecturaCola(),
+      status: this.tablero()?.status ?? this.compuerta()?.folio?.status ?? null,
+      pass: this.pase(),
+      dobleCiego: this.dobleCiego(),
+      termino: this.compuertaPrincipal(),
+      actaFirmada: !!this.compuerta()?.acta.firmas?.some((f) => f.vuelta === this.pase()),
+      porResolver: this.porResolver(),
+      cerradas,
+      de: this.anaqueles().length,
+    });
+  });
+  /** `[ICR.UI.14]` La acción principal: empezar el 2.º conteo, firmar el acta o pasar a revisión. */
+  accionPrincipal(): void {
+    const a = this.estado().accion;
+    if (a === 'firmar') { this.firmar(); return; }
+    if (a === 'segundo_conteo' || a === 'a_revision')
+      this.correr(this.svc.inventoryAdvancePass(this.countId(), false, undefined, this.pase()), 'fase',
+        a === 'segundo_conteo' ? 'Empezó el 2.º conteo: los anaqueles se reparten solos.' : 'El folio pasó a revisar diferencias.');
+  }
   readonly contestadas = computed(() => Object.keys(this.respuestas()).length);
 
   /**

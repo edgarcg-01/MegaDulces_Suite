@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/co
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequireAnyPermission, RequirePermissions, RolesGuard, SinGodMode } from '@megadulces/platform-core';
 import { NoContadorDelFolioGuard } from '../no-contador-del-folio.guard';
+import { InventoryCountService } from '../inventory-count.service';
 import {
   InventoryGateService,
   type CompuertaDelFolio,
@@ -27,7 +28,11 @@ import {
 @UseGuards(RolesGuard, NoContadorDelFolioGuard)
 @Controller('commercial/inventory/counts')
 export class InventoryGateController {
-  constructor(private readonly service: InventoryGateService) {}
+  constructor(
+    private readonly service: InventoryGateService,
+    /** `[ICR.Z1.26]` Para pasar a revisión al firmar la última vuelta (mismo módulo; no es circular). */
+    private readonly counts: InventoryCountService,
+  ) {}
 
   @Get(':id/gate')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
@@ -42,8 +47,25 @@ export class InventoryGateController {
   @Post(':id/gate/sign')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Firmar el acta de cobertura con la sesión de quien firma; sólo con la compuerta verde en ese instante (409 si no). ICR.UI.1' })
-  sign(@Param('id') id: string): Promise<FirmaDeActaRespuesta> {
-    return this.service.sign(id);
+  async sign(@Param('id') id: string): Promise<FirmaDeActaRespuesta> {
+    const firma = await this.service.sign(id);
+    /*
+      ⭐⭐ `[ICR.Z1.26]` Edgar, prueba de campo 2-dic: *«agilicemos el proceso»*. Firmar el acta de la
+      ÚLTIMA vuelta ya decide que se acabó de contar: en la misma acción el folio pasa a revisión
+      (`advancePass`, con todas sus reglas) y se comparan los conteos (`[ICR.M15]`, lo dispara
+      `advancePass`). Se quitan los clics «Avanzar fase» y «Calcular discrepancias».
+      ⛔ La firma ya quedó escrita (su transacción cerró): si el avance falla, NO se pierde; la
+      respuesta dice por qué no avanzó y el botón de avanzar sigue existiendo.
+    */
+    if (!firma.es_ultima_vuelta) return { ...firma, avanzo_a_revision: false, motivo_sin_avanzar: null };
+    try {
+      const r = await this.counts.advancePass(id, { desde_fase: firma.vuelta });
+      return { ...firma, avanzo_a_revision: r.status === 'review', status: r.status, motivo_sin_avanzar: null };
+    } catch (e) {
+      const cuerpo = (e as { getResponse?: () => unknown })?.getResponse?.();
+      const msg = (cuerpo && typeof cuerpo === 'object' && 'message' in cuerpo ? String((cuerpo as { message: unknown }).message) : null) ?? (e as Error)?.message ?? 'no se pudo avanzar';
+      return { ...firma, avanzo_a_revision: false, motivo_sin_avanzar: msg };
+    }
   }
 
   @Post(':id/gate/recounts')

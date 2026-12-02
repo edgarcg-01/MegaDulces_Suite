@@ -50,6 +50,8 @@ export interface CompuertaDelFolio {
   bloqueos: string[];
   condiciones: CondicionDeCompuerta[];
   no_medido: string[];
+  /** `[ICR.Z1.24]` Revisiones que NO frenan la firma y quedan escritas en el acta como no hechas. */
+  pendientes_informativos?: string[];
   recuentos: {
     id: string;
     item_id: string;
