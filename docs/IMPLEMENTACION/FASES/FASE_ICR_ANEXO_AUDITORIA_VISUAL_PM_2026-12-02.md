@@ -59,3 +59,23 @@ producto pasaba a cero; (b) un código dado de alta en otro producto en Kepler s
 producto, sin forma de decir «no es este». Las dos vueltas repiten el error, así que nadie lo veía.
 Contador → L («¿No es este producto?», «anótalo sin nombre»); supervisor, bloqueo del acta y lectura de
 códigos cruzados → S; lista «corregir en Kepler» en el informe final → K.
+
+## Hoja «Buscar producto» (ICR.Z1.18), ronda 1
+
+Arnés: `.playwright-mcp/arranque-buscador.js`, 14 productos simulados del folio, 4 en TC06.
+
+| Resultado | Qué | Capturas |
+|---|---|---|
+| ✅ | Abre con el foco en el campo (`inputmode=search`). Sin texto, hojea «Productos de TC06 según el mapa» | pm-80 |
+| ✅ | «kinder»: «En este anaquel (TC06)» y luego «En otros lugares»; la coincidencia va en negrita subrayada, no sólo en color | pm-81 |
+| ✅ | «kindr»: «No encontré…», «¿Quisiste decir kinder?» (44 px) y «No lo encuentro: anótalo sin nombre» (48 px). Código exacto y nombre largo completos | pm-82…84 |
+| ✅ | 390×490 con el teclado abierto: la lista se desplaza y el primer resultado queda activo, así que el Enter del lector lo elige | pm-85 |
+| ✅ | Elegir: la hoja se cierra, el producto pasa a la captura y el foco va a «¿Cuántas hay?» | pm-86 |
+| ✅ | Oscuro, «¿Qué producto es?» con «El código … marcó …»; tableta 560 px centrada; sin señal busca en lo guardado | pm-87, 88, 90 |
+| 🟠 | Servidor caído: «No pude buscar» sin [Reintentar] ni salida | pm-89 |
+| 🟠 | «Anótalo sin nombre» sólo con cero resultados; en el código equivocado casi siempre hay resultados | pm-81 |
+| 🟡 | El producto que el código marcó mal no se distingue; «↑↓ … Enter» en táctil; espacio antes de «?» | pm-87 |
+
+**Lección de instrumento:** la ventana abierta bajo el puntero dejó «activo» el renglón que quedó debajo
+(Ferrero, el producto equivocado). Repetido sólo con teclado no queda nada activo. En un teléfono no hay
+puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡: T.
