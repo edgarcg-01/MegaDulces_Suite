@@ -19,6 +19,7 @@
  * ⛔ Sólo con `TP_IT_DB` LOCAL (se compara el `system_identifier` contra el de prod). Sin la variable se salta y lo DICE.
  */
 import { createRequire } from 'node:module';
+import { randomUUID } from 'node:crypto';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import type { KeplerInventarioResultado, KeplerInventoryAdjustmentSinkPort } from '@megadulces/contracts';
@@ -156,6 +157,7 @@ suite('[ICR.Z.K] Informe final contra Postgres real', () => {
     await asegura(!(await existe('analytics.v_erp_product_lines')), '20261122232136_pq144_v_erp_product_lines.js');
     await asegura(!(await existe('analytics.v_product_family')), '20261202073241_icr_z0_6_familias_de_productos_parecidos.js');
     await asegura(!(await existe('analytics.v_inventory_unit_cost')), '20261202073239_icr_z0_5_costo_coherente_con_la_unidad_del_conteo.js');
+    await asegura(!(await existe('commercial.inventory_count_unidentified_scans')), '20261202085730_icr_z1_17_productos_sin_nombre.js');
     // ⭐ La migración de esta entrega, SIEMPRE (idempotente): es lo que se prueba.
     await migUp(MIG('20261202071306_icr_k_informe_final_hallazgos_versiones_y_clase_de_merma.js'), trx);
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
@@ -215,6 +217,42 @@ suite('[ICR.Z.K] Informe final contra Postgres real', () => {
     const i = await ctl(U.sup).informe(f.countId);
     expect(i.resumen.neta).toMatchObject({ medido: true, valor: { sin_iva: -304, aparte_sin_iva: 320 } });
     expect(i.registro.neto_sin_iva).toMatchObject({ medido: true, valor: -304 });
+  }, 60_000);
+
+  it('[ICR.Z1.17] códigos por corregir: el código de P1 marcó P3 en el catálogo, y uno que no existe; ninguno se omite', async () => {
+    const f = await folioDeLaHoja();
+    const prod = async (p: string) => (await trx('commercial.inventory_count_items').where({ id: f.item[p] }).first('product_id')) as { product_id: string };
+    // El catálogo dice que el código X es P3; quien contaba lo escaneó con P1 en la mano (cruzado). El código Y no existe.
+    const X = `75X${f.kc}`;
+    const Y = `75Y${f.kc}`;
+    await trx('catalog.products').where({ id: (await prod('P3')).product_id }).update({ barcode: X });
+    const log = (item: string, barcode: string) =>
+      trx('commercial.inventory_count_scan_log').insert({ tenant_id: M, count_id: f.countId, scan_uuid: randomUUID(), item_id: f.item[item], applied_by: U.sup, scanned_barcode: barcode });
+    await log('P1', X); await log('P1', X); await log('P5', Y);
+    const i = await ctl(U.sup).informe(f.countId);
+    const cod = i.merma.codigos_por_corregir;
+    expect(cod.medido).toBe(true);
+    if (cod.medido) {
+      expect(cod.valor.responsable).toContain('Compras');
+      const x = cod.valor.codigos.find((k) => k.barcode === X);
+      expect(x).toMatchObject({ tipo: 'cruzado', veces: 2, era: { sku: f.sku.P1 }, reconoce_como: [{ sku: f.sku.P3 }] });
+      expect(x?.quienes[0]?.veces).toBe(2);
+      expect(cod.valor.codigos.find((k) => k.barcode === Y)).toMatchObject({ tipo: 'sin_ficha', veces: 1, reconoce_como: [] });
+    }
+  }, 60_000);
+
+  it('[ICR.Z1.17] ⛔ renglón vacío: con códigos escaneados y ninguno cruzado → lista vacía MEDIDA; sin ningún código escaneado → NO MEDIDO', async () => {
+    const f = await folioDeLaHoja();
+    const sinCodigos = await ctl(U.sup).informe(f.countId);
+    expect(sinCodigos.merma.codigos_por_corregir.medido).toBe(false);
+    if (!sinCodigos.merma.codigos_por_corregir.medido) expect(sinCodigos.merma.codigos_por_corregir.motivo).toContain('ningún código de barras escaneado');
+    // Ahora un escaneo cuyo código el catálogo reconoce como ESE mismo producto: no es un cruce.
+    const { product_id } = (await trx('commercial.inventory_count_items').where({ id: f.item.P1 }).first('product_id')) as { product_id: string };
+    const B = `75B${f.kc}`;
+    await trx('catalog.products').where({ id: product_id }).update({ barcode: B });
+    await trx('commercial.inventory_count_scan_log').insert({ tenant_id: M, count_id: f.countId, scan_uuid: randomUUID(), item_id: f.item.P1, applied_by: U.sup, scanned_barcode: B });
+    const i = await ctl(U.sup).informe(f.countId);
+    expect(i.merma.codigos_por_corregir).toMatchObject({ medido: true, valor: { codigos: [] } });
   }, 60_000);
 
   it('hallazgos: crear, editar, cerrar sin dueño (400) y numerar en orden', async () => {

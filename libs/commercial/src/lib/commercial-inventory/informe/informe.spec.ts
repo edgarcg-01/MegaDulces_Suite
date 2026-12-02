@@ -88,6 +88,7 @@ const extras = (over: Partial<ExtrasDelInforme> = {}): ExtrasDelInforme => ({
   exclusiones: { ok: true, datos: [{ tipo: 'Tránsito', nota: 'Traspaso SIMTR1 en camino' }] },
   actas: { ok: true, datos: [{ vuelta: 1, firmo: 'S1', en: '2026-12-02T10:00:00.000Z' }] },
   otras_sucursales: { ok: true, datos: 0 },
+  codigos_cruzados: { ok: true, datos: { medido: true, codigos: [], sin_codigo_escaneado: false } },
   por_tipo: {
     ok: true,
     datos: {
@@ -196,6 +197,29 @@ describe('[ICR.Z.K] informe final · tipos de ubicación (agente M)', () => {
   it('sin la migración del tipo: NO MEDIDO con el motivo del agente M, no una lista vacía', () => {
     const j = armar(entrada(), extras({ por_tipo: { ok: true, datos: { medido: false, count_id: 'f', motivo: 'falta la migración del tipo de ubicación' } } }));
     expect(j.merma.merma_conocida_por_ubicacion).toMatchObject({ medido: false, motivo: 'falta la migración del tipo de ubicación' });
+  });
+});
+
+describe('[ICR.Z1.17] informe final · códigos de barras por corregir en Kepler', () => {
+  it('un renglón por código, con lo que reconoce el catálogo, lo que era, veces y quién; responsable Compras', () => {
+    const i = armar(entrada(), extras({ codigos_cruzados: { ok: true, datos: { medido: true, sin_codigo_escaneado: false, codigos: [
+      { barcode: '750', tipo: 'cruzado', el_catalogo_dice: [{ product_id: 'p1', sku: '0010', nombre: 'Kinder chico' }], era: { product_id: 'p2', sku: '0020', nombre: 'Kinder grande' }, quienes: [{ user_id: 'u', nombre: 'Laura', veces: 3 }], veces: 3 },
+    ] } } }));
+    expect(i.merma.codigos_por_corregir).toMatchObject({ medido: true, valor: { responsable: expect.stringContaining('Compras'), codigos: [
+      { barcode: '750', tipo: 'cruzado', reconoce_como: [{ sku: '0010', nombre: 'Kinder chico' }], era: { sku: '0020' }, veces: 3, quienes: [{ nombre: 'Laura', veces: 3 }] },
+    ] } });
+  });
+  it('ninguno: lista vacía MEDIDA (la pantalla dice «Ningún código de barras marcó otro producto.»)', () => {
+    expect(armar().merma.codigos_por_corregir).toMatchObject({ medido: true, valor: { codigos: [] } });
+  });
+  it('⛔ sin un solo código escaneado en el folio: NO MEDIDO, no «ninguno»', () => {
+    const i = armar(entrada(), extras({ codigos_cruzados: { ok: true, datos: { medido: true, codigos: [], sin_codigo_escaneado: true } } }));
+    expect(i.merma.codigos_por_corregir.medido).toBe(false);
+    expect(i.no_medido.some((m) => m.cifra === 'Códigos de barras por corregir en Kepler')).toBe(true);
+  });
+  it('sin la migración del agente S: NO MEDIDO con su motivo', () => {
+    const i = armar(entrada(), extras({ codigos_cruzados: { ok: true, datos: { medido: false, motivo: 'Falta la migración de productos sin nombre (ICR.Z1.17).' } } }));
+    expect(i.merma.codigos_por_corregir).toMatchObject({ medido: false, motivo: 'Falta la migración de productos sin nombre (ICR.Z1.17).' });
   });
 });
 

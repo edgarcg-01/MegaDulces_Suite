@@ -96,6 +96,27 @@ export interface FilaPorUbicacion {
   readonly productos_sin_costo: number;
 }
 
+/**
+ * `[ICR.Z1.17]` Un código de barras que, al escanearlo, marcó OTRO producto (o ninguno): quien contaba lo
+ * anotó como lo que era en la mano. Lo corrige Compras en el catálogo de Kepler después del conteo.
+ */
+export interface CodigoPorCorregir {
+  readonly barcode: string;
+  /** `cruzado` = el catálogo lo reconoce como otro producto · `sin_ficha` = no existe en el catálogo. */
+  readonly tipo: 'cruzado' | 'sin_ficha';
+  readonly reconoce_como: readonly { readonly sku: string | null; readonly nombre: string | null }[];
+  readonly era: { readonly sku: string | null; readonly nombre: string | null };
+  /** Veces que se escaneó en el folio: renglones de la bitácora con ese código, sin los renglones de deshacer. */
+  readonly veces: number;
+  readonly quienes: readonly { readonly nombre: string; readonly veces: number }[];
+}
+
+export interface CodigosPorCorregir {
+  /** Quién corrige y cuándo (texto fijo para el lector). */
+  readonly responsable: string;
+  readonly codigos: readonly CodigoPorCorregir[];
+}
+
 export interface PromocionConExistencia {
   readonly sku: string;
   readonly nombre: string | null;
@@ -253,6 +274,8 @@ export interface AnalisisDeMerma {
   readonly desconocida_por_familia: IndicadorICR<readonly FilaPorGrupo[]>;
   /** Códigos de promoción (línea «PROMOCIONES MKT») con existencia en Kepler: se corrigen en Kepler, no se cuentan. */
   readonly promociones_con_existencia: IndicadorICR<readonly PromocionConExistencia[]>;
+  /** `[ICR.Z1.17]` Códigos de barras por corregir en Kepler (de `leerCodigosCruzados`, agente S). Lista vacía = ninguno marcó otro producto. */
+  readonly codigos_por_corregir: IndicadorICR<CodigosPorCorregir>;
   readonly top_20: IndicadorICR<readonly DiferenciaDeProducto[]>;
   readonly riesgo_alto_costo: IndicadorICR<readonly ProductoDeRiesgo[]>;
   readonly riesgo_faltante_repetido: IndicadorICR<readonly ProductoDeRiesgo[]>;

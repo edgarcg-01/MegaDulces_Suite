@@ -22,7 +22,7 @@ const P1: DiferenciaDeProducto = {
   costo_unitario_sin_iva: 100, valor_sin_iva: -800, que_se_hace: { codigo: 'salida_e_investigacion', texto: 'Salida N-D-30 por 8 PZA. Investigación abierta.', documento: 'N-D-30', investigar: true },
 };
 
-function informe(over: { estado?: string; firmado?: boolean; editable?: boolean } = {}): InformeDelInventario {
+function informe(over: { estado?: string; firmado?: boolean; editable?: boolean; codigos?: InformeDelInventario['merma']['codigos_por_corregir'] } = {}): InformeDelInventario {
   const firmado = over.firmado ?? false;
   return {
     lectura: { ok: true, leido_en: '2026-12-02T21:00:00.000Z' },
@@ -69,6 +69,7 @@ function informe(over: { estado?: string; firmado?: boolean; editable?: boolean 
       conclusion: 'Merma desconocida −$784.00.', por_clase: m([]), merma_conocida_por_ubicacion: m([]), desconocida_por_categoria: nm('sin categoría'),
       desconocida_por_familia: nm('sin familia'), top_20: m([P1]), riesgo_alto_costo: m([]), riesgo_faltante_repetido: m([]), riesgo_sin_venta: m([]),
       riesgo_tamano_chico: nm('el sistema no tiene el tamaño'), administrativos: m([]), promociones_con_existencia: m([]),
+      codigos_por_corregir: over.codigos ?? m({ responsable: 'Compras: corrige el catálogo en Kepler después del conteo.', codigos: [] }),
     },
     hallazgos: { conclusion: 'Todavía no hay hallazgos registrados.', hallazgos: m([]), expedientes: m([]), editable: over.editable ?? !firmado },
     calidad: {
@@ -203,6 +204,32 @@ describe('[ICR.Z.K] ComercialInventoryInformeFinalComponent', () => {
     const g = await montar(informe({ estado: 'Abierto (counting): cifras estimadas' }));
     const acciones = (g.nativeElement as HTMLElement).querySelector('.inf-acciones') as HTMLElement;
     expect(acciones.textContent).not.toContain('Firmar');
+  });
+
+  it('[ICR.Z1.17] códigos de barras: un renglón por código con lo que dice el catálogo, lo que era, veces y quién', async () => {
+    const f = await montar(informe({ codigos: m({ responsable: 'Compras: corrige el catálogo en Kepler después del conteo.', codigos: [
+      { barcode: '7501000111222', tipo: 'cruzado', reconoce_como: [{ sku: '0010', nombre: 'Kinder chico' }], era: { sku: '0020', nombre: 'Kinder grande' }, veces: 3, quienes: [{ nombre: 'Laura', veces: 3 }] },
+      { barcode: '7509999', tipo: 'sin_ficha', reconoce_como: [], era: { sku: '0030', nombre: 'Paleta' }, veces: 1, quienes: [{ nombre: 'Ana', veces: 1 }] },
+    ] }) }));
+    const filas = [...(f.nativeElement as HTMLElement).querySelectorAll('.inf-codigos tbody tr')] as HTMLElement[];
+    expect(filas.length).toBe(2);
+    expect(filas[0].textContent).toContain('Kepler lo reconoce como Kinder chico (SKU 0010)');
+    expect(filas[0].textContent).toContain('Era Kinder grande');
+    expect(filas[0].textContent).toContain('3 veces');
+    expect(filas[0].textContent).toContain('Laura (3 veces)');
+    expect(filas[1].textContent).toContain('No existe en Kepler');
+    expect((f.nativeElement as HTMLElement).querySelector('#inf-merma')?.textContent).toContain('Responsable: Compras');
+  });
+
+  it('[ICR.Z1.17] ⛔ ninguno: lo DICE; sin códigos escaneados: NO MEDIDO (nunca se omite)', async () => {
+    const f = await montar(informe());
+    expect((f.nativeElement as HTMLElement).querySelector('.inf-codigos-vacio')?.textContent).toContain('Ningún código de barras marcó otro producto.');
+    TestBed.resetTestingModule();
+    const g = await montar(informe({ codigos: nm('el folio no guardó ningún código de barras escaneado') }));
+    const merma = (g.nativeElement as HTMLElement).querySelector('#inf-merma') as HTMLElement;
+    expect(merma.textContent).toContain('Códigos de barras por corregir en Kepler');
+    expect(merma.textContent).toContain('No medido: el folio no guardó ningún código de barras escaneado');
+    expect(merma.querySelector('.inf-codigos-vacio')).toBeNull();
   });
 
   it('⛔ versión firmada: no se registran hallazgos, lo dice y ofrece abrir la versión siguiente', async () => {

@@ -46,6 +46,7 @@ import type { Pieza } from '../indicadores/indicadores';
 import type { ExtrasDelInforme, VersionLeida } from './informe';
 import { leerLoContadoPorTipo } from '../tipo-de-ubicacion.lectura';
 import { LINEA_PROMOCIONES_MKT } from '../cuadre-a-cero';
+import { leerCodigosCruzados } from '../sin-nombre/sin-nombre.service';
 
 /**
  * El costo de lo vendido lee renglones de Kepler: más de esto, NO MEDIDO. Medido en prod (2026-12-02): 04 en un
@@ -359,6 +360,9 @@ export async function leerExtrasDelInforme(t: Knex.Transaction, p: ParametrosDeL
   // `[ICR.Z1.7]` Qué parte de lo contado vino de cada tipo de ubicación (agente M): la misma lectura del endpoint.
   const por_tipo = await pieza(t, (sp) => leerLoContadoPorTipo(sp, id));
 
+  // `[ICR.Z1.17]` Códigos de barras que marcaron otro producto (agente S): la misma lectura de `GET :id/codigos-cruzados`.
+  const codigos_cruzados = await pieza(t, (sp) => leerCodigosCruzados(sp, id));
+
   const otras_sucursales = await pieza(t, async (sp) => {
     const { rows } = (await sp.raw(
       `SELECT count(*)::int AS n FROM commercial.inventory_counts c
@@ -368,5 +372,5 @@ export async function leerExtrasDelInforme(t: Knex.Transaction, p: ParametrosDeL
     return Number(rows[0]?.n ?? 0);
   });
 
-  return { clases, categorias, promociones, anterior, faltantes_previos, venta, hallazgos, expedientes, versiones, aprobaciones, recuentos, exclusiones, actas, otras_sucursales, por_tipo };
+  return { clases, categorias, promociones, anterior, faltantes_previos, venta, hallazgos, expedientes, versiones, aprobaciones, recuentos, exclusiones, actas, otras_sucursales, por_tipo, codigos_cruzados };
 }

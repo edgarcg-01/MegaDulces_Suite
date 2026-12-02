@@ -228,6 +228,26 @@ import {
                       <tbody>@for (r of i.merma.promociones_con_existencia.valor; track r.sku) { <tr><td>{{ r.sku }}</td><td>{{ r.nombre }}</td><td class="comm-num">{{ numero(r.existencia) }} ({{ r.unidad }})</td></tr> }</tbody></table>
                   } @else { <p class="inf-nota">Ningún código de promoción tiene existencia en Kepler.</p> }
                 } @else { <p class="inf-nm-b">No medido: {{ i.merma.promociones_con_existencia.motivo }}.</p> }
+                <h4>Códigos de barras por corregir en Kepler</h4>
+                @if (i.merma.codigos_por_corregir.medido) {
+                  <p class="inf-nota">Responsable: {{ i.merma.codigos_por_corregir.valor.responsable }}</p>
+                  @if (i.merma.codigos_por_corregir.valor.codigos.length) {
+                    <table class="inf-tabla inf-codigos">
+                      <thead><tr><th scope="col">Código</th><th scope="col">Qué dice el catálogo</th><th scope="col">Lo que era</th><th scope="col" class="comm-num">Veces escaneado</th><th scope="col">Quién lo detectó</th></tr></thead>
+                      <tbody>
+                        @for (k of i.merma.codigos_por_corregir.valor.codigos; track k.barcode + (k.era.sku || '')) {
+                          <tr>
+                            <td class="comm-num">{{ k.barcode }}</td>
+                            <td>{{ k.tipo === 'sin_ficha' ? 'No existe en Kepler' : 'Kepler lo reconoce como ' + nombresDe(k.reconoce_como) }}</td>
+                            <td>Era {{ k.era.nombre || 'sin nombre' }}@if (k.era.sku) { <span class="inf-sub">SKU {{ k.era.sku }}</span> }</td>
+                            <td class="comm-num">{{ k.veces }} {{ k.veces === 1 ? 'vez' : 'veces' }}</td>
+                            <td>{{ quienesDe(k.quienes) }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  } @else { <p class="inf-nota inf-codigos-vacio">Ningún código de barras marcó otro producto.</p> }
+                } @else { <p class="inf-nm-b">No medido: {{ i.merma.codigos_por_corregir.motivo }}.</p> }
               </section>
 
               <!-- 5 · Hallazgos y plan de acción -->
@@ -748,6 +768,14 @@ export class ComercialInventoryInformeFinalComponent {
       sub: k.c.medido ? (k.sub ?? undefined) : `Por qué: ${k.c.motivo}${k.c.parcial ? ` · lo medido: ${k.c.parcial}` : ''}`,
     })),
   );
+
+  /** «Paleta X (SKU 123)» de cada producto que el catálogo asocia al código. */
+  nombresDe(ps: readonly { sku: string | null; nombre: string | null }[]): string {
+    return ps.map((p) => `${p.nombre || 'sin nombre'}${p.sku ? ` (SKU ${p.sku})` : ''}`).join(' o ') || 'otro producto';
+  }
+  quienesDe(qs: readonly { nombre: string; veces: number }[]): string {
+    return qs.map((q) => `${q.nombre} (${q.veces} ${q.veces === 1 ? 'vez' : 'veces'})`).join(', ');
+  }
 
   /** p-table pide un arreglo mutable: se le da una copia (el contrato es de sólo lectura). */
   arr(ps: readonly DiferenciaDeProducto[]): DiferenciaDeProducto[] { return [...ps]; }

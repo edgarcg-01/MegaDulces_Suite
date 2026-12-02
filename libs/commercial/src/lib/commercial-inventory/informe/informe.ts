@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import type {
   AjusteResumen,
   ClaseDeMerma,
+  CodigosPorCorregir,
   ControlDelSemaforo,
   CountedByClass,
   FilaPorUbicacion,
@@ -40,6 +41,7 @@ import { INVENTORY_CLASSES, PAPELES_DE_FIRMA, ROTULO_DE_PAPEL } from '@megadulce
 import { esCuadreACero } from '../cuadre-a-cero';
 import { percentil, redondear, type Pieza, type RenglonLeido } from '../indicadores/indicadores';
 import { CLASE_DE_MERMA_POR_CAUSA, ROTULO_DE_CLASE } from './clase-de-merma';
+import type { CodigosCruzados } from '../sin-nombre/sin-nombre';
 
 // ── Lo que entra ──────────────────────────────────────────────────────────────────────────────
 
@@ -62,6 +64,8 @@ export interface ExtrasDelInforme {
    */
   readonly categorias: Pieza<Readonly<Record<string, { readonly departamento: string | null; readonly categoria: string | null; readonly familia: string | null }>>>;
   readonly promociones: Pieza<readonly PromocionConExistencia[]>;
+  /** `[ICR.Z1.17]` `leerCodigosCruzados` (agente S). */
+  readonly codigos_cruzados: Pieza<CodigosCruzados>;
   /** `GET counts/:id/counted-by-class` (agente M). */
   readonly por_tipo: Pieza<CountedByClass>;
   /** `null` = Kepler no tiene inventario total anterior de la sucursal. */
@@ -202,7 +206,7 @@ const ROTULO: Readonly<Record<string, string>> = {
   libro_sin_iva: 'Valor en libros al corte', contado_sin_iva: 'Valor contado', neta: 'Diferencia neta', pct_de_la_venta: 'Diferencia como % de la venta',
   bruta: 'Diferencia bruta', bruta_explicada: '% de la diferencia bruta explicada', exactitud: 'Exactitud del conteo', linea_base: 'Exactitud del inventario anterior',
   acciones_principales: 'Acciones principales', cobertura: 'Cobertura de ubicaciones', renglones: 'Productos del folio', equipo: 'Equipo y horas',
-  exclusiones: 'Exclusiones declaradas', documentos_en_transito: 'Documentos en tránsito', puente: 'Del libro al conteo, por causa', por_departamento: 'Por departamento', promociones_con_existencia: 'Códigos de promoción con existencia en Kepler',
+  exclusiones: 'Exclusiones declaradas', documentos_en_transito: 'Documentos en tránsito', puente: 'Del libro al conteo, por causa', por_departamento: 'Por departamento', promociones_con_existencia: 'Códigos de promoción con existencia en Kepler', codigos_por_corregir: 'Códigos de barras por corregir en Kepler',
   por_area: 'Por área (tienda / bodega)', por_clase: 'Merma conocida, desconocida y administrativa', desconocida_por_categoria: 'Merma desconocida por categoría',
   desconocida_por_familia: 'Merma desconocida por familia', top_20: 'Los 20 productos con más diferencia', riesgo_alto_costo: 'Riesgo: faltantes de alto costo',
   riesgo_faltante_repetido: 'Riesgo: faltante repetido', riesgo_sin_venta: 'Riesgo: faltante sin venta desde el último conteo', riesgo_tamano_chico: 'Riesgo: alto valor y tamaño chico',
@@ -483,6 +487,31 @@ export function armarContenido(countId: string, ind: IndicadoresDelInventario, x
   else if (!x.por_tipo.datos.medido) cambiados = noMedido(x.por_tipo.datos.motivo, uCamb);
   else cambiados = medido(x.por_tipo.datos.cambiados_despues_del_corte.map((k) => ({ codigo: k.code, tipo: INVENTORY_CLASSES.find((i) => i.key === k.inventory_class)?.label ?? k.inventory_class, en: k.set_at })), uCamb);
 
+  // `[ICR.Z1.17]` Códigos de barras por corregir en Kepler. ⛔ Nunca se omite: lista vacía se dice, y un folio
+  // que no guardó ningún código escaneado es NO MEDIDO (no «ninguno»: no se sabe).
+  const uCod = 'Códigos de barras que al escanearlos marcaron OTRO producto (o ninguno) y quien contaba anotó como lo que tenía en la mano. Veces = renglones de la bitácora con ese código, sin los renglones de deshacer. Lo corrige Compras en el catálogo de Kepler después del conteo.';
+  const RESPONSABLE_CODIGOS = 'Compras: corrige el catálogo en Kepler después del conteo.';
+  let codigos: IndicadorICR<CodigosPorCorregir>;
+  if (!x.codigos_cruzados.ok) codigos = fallo(x.codigos_cruzados, uCod);
+  else if (!x.codigos_cruzados.datos.medido) codigos = noMedido(x.codigos_cruzados.datos.motivo, uCod);
+  else if (x.codigos_cruzados.datos.sin_codigo_escaneado)
+    codigos = noMedido('el folio no guardó ningún código de barras escaneado (capturas por búsqueda o anteriores a la migración): no se puede saber si alguno marcó otro producto', uCod);
+  else
+    codigos = medido(
+      {
+        responsable: RESPONSABLE_CODIGOS,
+        codigos: x.codigos_cruzados.datos.codigos.map((k) => ({
+          barcode: k.barcode,
+          tipo: k.tipo,
+          reconoce_como: k.el_catalogo_dice.map((p) => ({ sku: p.sku, nombre: p.nombre })),
+          era: { sku: k.era.sku, nombre: k.era.nombre },
+          veces: k.veces,
+          quienes: k.quienes.map((q) => ({ nombre: q.nombre, veces: q.veces })),
+        })),
+      },
+      uCod,
+    );
+
   // ── Sección 5: hallazgos ──
   const uHall = 'Hallazgos registrados por Prevención y el capitán: qué se encontró, evidencia, impacto a costo sin IVA, causa raíz, acción, dueño y fecha compromiso.';
   const hallazgos: IndicadorICR<readonly Hallazgo[]> = dePieza(x.hallazgos, uHall, (h) => medido(h, uHall));
@@ -692,6 +721,7 @@ export function armarContenido(countId: string, ind: IndicadoresDelInventario, x
       desconocida_por_categoria: descPorCat,
       desconocida_por_familia: descPorFam,
       promociones_con_existencia: promociones,
+      codigos_por_corregir: codigos,
       top_20: top20,
       riesgo_alto_costo: altoCosto,
       riesgo_faltante_repetido: repetido,
