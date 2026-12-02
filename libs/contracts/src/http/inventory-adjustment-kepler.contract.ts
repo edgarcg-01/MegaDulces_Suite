@@ -1,0 +1,192 @@
+/**
+ * `[ICR.Z1.9]` `[ICR.Z7]` — Contrato de **«Ajuste y exportación»** de un inventario físico TOTAL
+ * (etapa 7 del plan `FASE_ICR_PLAN_CUADRE_A_CERO.md`).
+ *
+ * Un folio `full` reconciliado produce hasta TRES lotes, cada uno un documento de Kepler:
+ *   · `folio` · `N-A-30` (entrada inventario físico): sobrantes y negativos que suben a lo contado.
+ *   · `folio` · `N-D-30` (salida inventario físico): faltantes y lo que «pasa a cero».
+ *   · `negativos_fuera_del_folio` · `N-A-30`: negativos del libro que el folio no tenía (a1).
+ * La cantidad se calcula contra la FOTO del corte (`conteo − foto`, K2), nunca contra el Kepler vivo.
+ *
+ * ⛔ Todo importe es a COSTO NETO de Kepler, **SIN IVA**. Un renglón sin costo coherente lleva
+ * `costo_unitario: null` y `importe_sin_iva: null`: se DECLARA, nunca vale $0 y no se suma.
+ * ⛔ Toda cantidad está en la **unidad base de Kepler** (`unidad` del renglón).
+ */
+
+export type AjusteSeccion = 'folio' | 'negativos_fuera_del_folio';
+export type AjusteDocumento = 'N-A-30' | 'N-D-30';
+export type AjusteLoteEstado = 'generado' | 'exportado' | 'acusado' | 'contraajustado';
+
+/**
+ * De dónde sale el renglón:
+ *  · `sobrante` / `faltante` — contado contra foto.
+ *  · `no_contado_pasa_a_cero` — en el folio, sin captura, foto > 0: sale todo lo de la foto.
+ *  · `negativo_no_contado` — en el folio, sin captura, foto < 0: sube a 0 (a2).
+ *  · `negativo_aplastado_no_contado` / `negativo_aplastado_contado` — foto 0 porque la siembra
+ *    aplastó un negativo (a3 / a5): se suma |libro al generar|.
+ *  · `negativo_fuera_del_folio` — el libro lo tiene negativo y el folio no lo tenía (a1).
+ */
+export type AjusteCaso =
+  | 'sobrante'
+  | 'faltante'
+  | 'no_contado_pasa_a_cero'
+  | 'negativo_no_contado'
+  | 'negativo_aplastado_no_contado'
+  | 'negativo_aplastado_contado'
+  | 'negativo_fuera_del_folio';
+
+/** `foto` = la del corte; `libro_al_generar` = el libro de Kepler cuando se generó el lote (NO es foto). */
+export type AjusteFuenteCantidad = 'foto' | 'foto_y_libro_al_generar' | 'libro_al_generar';
+
+export interface AjusteRenglon {
+  renglon: number;
+  product_id: string | null;
+  sku: string;
+  nombre: string | null;
+  /** Unidad base de Kepler en que está `cantidad`. */
+  unidad: string;
+  caso: AjusteCaso;
+  foto: number | null;
+  contado: number | null;
+  libro_al_generar: number | null;
+  fuente_cantidad: AjusteFuenteCantidad;
+  /** Siempre > 0; el signo lo da el documento. */
+  cantidad: number;
+  /** Costo neto unitario SIN IVA. `null` = sin costo coherente (declarado). */
+  costo_unitario: number | null;
+  costo_fuente: string | null;
+  costo_veredicto: string | null;
+  /** `cantidad × costo_unitario`, SIN IVA. `null` si no hay costo. */
+  importe_sin_iva: number | null;
+}
+
+export interface AjusteLote {
+  id: string | null;
+  seccion: AjusteSeccion;
+  documento: AjusteDocumento;
+  /** Nombre del documento como lo nombra `kepler_ods.kdmm`. */
+  documento_nombre: string;
+  estado: AjusteLoteEstado | 'sin_generar';
+  fecha_documento: string;
+  huella: string;
+  renglones: number;
+  cantidad_total: number;
+  importe_sin_iva: number;
+  renglones_sin_costo: number;
+  via: 'archivo' | 'escritor' | null;
+  exportado_at: string | null;
+  exportado_por: string | null;
+  kepler_folio: string | null;
+  acusado_at: string | null;
+  acusado_por: string | null;
+  contraajuste_de: string | null;
+  /** El lote guardado ya no coincide con lo que da el cálculo de hoy (sólo se dice; no se toca). */
+  difiere_del_calculo: boolean;
+  detalle?: AjusteRenglon[];
+}
+
+/**
+ * `[ICR.Z7]` La ACCIÓN de una causa del catálogo `commercial.inventory_variance_causes` (columna
+ * `accion`, agente D) que saca el renglón del ajuste: la diferencia se explica con un documento que
+ * falta CAPTURAR en Kepler (traspaso o recepción sin capturar), no con un ajuste de inventario.
+ */
+export const ACCION_CAUSA_CAPTURAR_DOCUMENTO = 'capturar_documento';
+
+/** Un renglón que NO va a la N-A-30/N-D-30: se resuelve capturando el documento en Kepler. */
+export interface AjustePorCapturar {
+  sku: string;
+  nombre: string | null;
+  unidad: string;
+  /** `contado − foto` con signo, en la unidad base de Kepler. */
+  diferencia: number;
+  causa: string;
+  causa_nombre: string | null;
+}
+
+/** Un documento del corte que puede explicar la diferencia (`analytics.v_inventory_cut_documents`). */
+export interface AjusteDocumentoCandidato {
+  tipo: string;
+  serie: string | null;
+  folio: string;
+  clase: string;
+  capturado: string | null;
+  fecha_documento: string | null;
+  contraparte: string | null;
+}
+
+export interface AjusteBloqueo {
+  sku: string;
+  motivo: string;
+}
+
+export interface AjusteEscritorEstado {
+  /** ⛔ Nace apagado. Encenderlo lo decide Edgar (fila en `kepler_push_switch` + variable). */
+  puede_escribir: boolean;
+  interruptor_sucursal: boolean | null;
+  variable_de_entorno: boolean;
+  motivos: string[];
+}
+
+export interface AjusteResumen {
+  count_id: string;
+  folio: string;
+  tipo: string;
+  estado_folio: string;
+  kepler_code: string | null;
+  fecha_corte: string;
+  /** `created_at` = el folio todavía no tiene hora de corte propia: se usa su apertura y se declara. */
+  fecha_corte_fuente: 'cut_at' | 'created_at';
+  fecha_documento: string;
+  /** La foto trae negativos (siembra sin piso): a1/a3/a5 no se calculan contra el libro. */
+  siembra_con_negativos: boolean;
+  /** ¿Se pudo leer el libro de Kepler (`analytics.v_inventory_count_book`)? Si no, a1 NO está medido. */
+  libro_medido: boolean;
+  bruto: { entradas_sin_iva: number; salidas_sin_iva: number };
+  neto_sin_iva: number;
+  renglones_sin_costo: number;
+  lotes: AjusteLote[];
+  bloqueos: AjusteBloqueo[];
+  /** Renglones cuya causa tiene la acción «capturar el documento»: fuera de los lotes. */
+  se_resuelve_capturando: AjustePorCapturar[];
+  /**
+   * Documentos de traspaso en camino al corte (hacia o desde la sucursal). ⚠️ Son CANDIDATOS del folio,
+   * no del SKU: la vista no lee los renglones (kdm2). `null` = la vista no existe en esta base.
+   */
+  documentos_candidatos: AjusteDocumentoCandidato[] | null;
+  /** ¿El catálogo de causas trae la columna `accion`? Si no, el filtro NO se aplicó (declarado). */
+  filtro_por_accion_medido: boolean;
+  declarado: string[];
+  escritor: AjusteEscritorEstado;
+  /** «Hasta el acuse el inventario no está terminado»: todos los lotes vivos acusados y nada pendiente. */
+  terminado: boolean;
+  falta: string[];
+}
+
+export interface AjusteGenerarRespuesta {
+  resumen: AjusteResumen;
+  creados: number;
+  actualizados: number;
+  sin_cambio: number;
+  /** Lotes ya exportados cuyo cálculo cambió: no se tocan; se corrigen con contraajuste. */
+  requieren_contraajuste: string[];
+}
+
+export interface AjusteArchivo {
+  nombre: string;
+  tipo: 'text/csv';
+  contenido: string;
+}
+
+export interface AjusteExportarRespuesta {
+  lote: AjusteLote;
+  archivo: AjusteArchivo;
+}
+
+export interface AjusteAcuseDto {
+  kepler_folio: string;
+  notas?: string;
+}
+
+export interface AjusteContraajusteDto {
+  motivo: string;
+}

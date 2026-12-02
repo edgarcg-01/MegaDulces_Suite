@@ -1,0 +1,706 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import type { Knex } from 'knex';
+import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
+import {
+  KEPLER_INVENTORY_ADJUSTMENT_SINK_PORT,
+  type AjusteAcuseDto,
+  type AjusteContraajusteDto,
+  type AjusteDocumentoCandidato,
+  type AjusteDocumento,
+  type AjusteEscritorEstado,
+  type AjusteExportarRespuesta,
+  type AjusteGenerarRespuesta,
+  type AjusteLote,
+  type AjusteRenglon,
+  type AjusteResumen,
+  type AjusteSeccion,
+  type KeplerInventoryAdjustmentSinkPort,
+  type KeplerInventarioResultado,
+} from '@megadulces/contracts';
+// Sólo se IMPORTAN las definiciones únicas del renglón sin equivalencia (regla 16 / ADR-056).
+import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
+import {
+  DOCUMENTO_NOMBRE,
+  calcularAjusteContraFoto,
+  csvDelLote,
+  entradaDelEscritor,
+  huellaDeLote,
+  type AjusteCalculado,
+  type LoteCalculado,
+  type NegativoFueraEntrada,
+  type RenglonFolioEntrada,
+} from './ajuste-contra-la-foto';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const L = 'commercial.inventory_adjustment_batches';
+const R = 'commercial.inventory_adjustment_batch_lines';
+/** Variable que, junto con la fila del interruptor, enciende el escritor directo. Nace sin definir. */
+export const ENV_ESCRITURA = 'KEPLER_INVENTARIO_ESCRITURA';
+export const TIPO_INTERRUPTOR = 'inventario_fisico';
+
+/** Cabecera del folio que el ajuste necesita. */
+export interface FolioAjuste {
+  id: string;
+  tenant_id: string;
+  folio: string;
+  type: string;
+  status: string;
+  warehouse_id: string;
+  kepler_code: string | null;
+  reconciled_by: string | null;
+  fecha_corte: string;
+  fecha_corte_fuente: 'cut_at' | 'created_at';
+  fecha_documento: string;
+  siembra_con_negativos: boolean;
+}
+
+/** Un negativo del libro de Kepler (`analytics.v_inventory_count_book`). */
+export interface LibroNegativo {
+  product_id: string;
+  sku: string;
+  nombre: string | null;
+  libro: number;
+}
+
+interface LoteRow {
+  id: string;
+  tenant_id: string;
+  count_id: string;
+  folio: string;
+  seccion: AjusteSeccion;
+  documento: AjusteDocumento;
+  estado: AjusteLote['estado'];
+  fecha_documento: string | Date;
+  huella: string;
+  renglones: number;
+  cantidad_total: string | number;
+  importe_sin_iva: string | number;
+  renglones_sin_costo: number;
+  via: 'archivo' | 'escritor' | null;
+  exportado_at: Date | string | null;
+  exportado_por: string | null;
+  kepler_folio: string | null;
+  acusado_at: Date | string | null;
+  acusado_por: string | null;
+  contraajuste_de: string | null;
+  contraajustado_por_lote: string | null;
+  fecha_corte_fuente: 'cut_at' | 'created_at';
+  fecha_corte: Date | string;
+  libro_fuente: LibroFuente;
+  kepler_code: string | null;
+  created_at: Date | string;
+}
+
+/** De dónde salieron los negativos de un lote: el libro vivo (se congela), el congelado, ninguno o la foto. */
+export type LibroFuente = 'vivo' | 'congelado' | 'no_medido' | 'foto';
+
+interface RenglonRow {
+  renglon: number;
+  product_id: string | null;
+  sku: string;
+  nombre: string | null;
+  unidad: string;
+  caso: AjusteRenglon['caso'];
+  foto: string | number | null;
+  contado: string | number | null;
+  libro_al_generar: string | number | null;
+  fuente_cantidad: AjusteRenglon['fuente_cantidad'];
+  cantidad: string | number;
+  costo_unitario: string | number | null;
+  costo_fuente: string | null;
+  costo_veredicto: string | null;
+  importe_sin_iva: string | number | null;
+}
+
+const numOrNull = (v: unknown): number | null => (v == null ? null : Number(v));
+const iso = (v: Date | string | null): string | null => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
+const fecha = (v: Date | string): string => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+const vivo = (l: Pick<LoteRow, 'contraajuste_de' | 'estado'>): boolean => l.contraajuste_de == null && l.estado !== 'contraajustado';
+
+/**
+ * `[ICR.Z1.9]` `[ICR.Z7]` — **Ajuste y exportación** de un inventario físico TOTAL hacia Kepler.
+ *
+ * Generar → exportar (archivo, o escritor directo si Edgar lo enciende) → acuse (folio de Kepler y
+ * quién lo capturó). «El inventario termina con el último ajuste, no con el último conteo»: hasta el
+ * acuse de TODOS los lotes vivos, `terminado` es `false` y la pantalla dice qué falta.
+ *
+ * ⛔ No toca `commercial.stock` ni `inventory-count.service.ts`; no escribe en Kepler salvo por el
+ * escritor directo, que nace APAGADO con dos llaves (fila del interruptor + variable de entorno).
+ */
+@Injectable()
+export class AjusteKeplerService {
+  private readonly logger = new Logger(AjusteKeplerService.name);
+
+  constructor(
+    private readonly tk: TenantKnexService,
+    private readonly tenantCtx: TenantContextService,
+    @Optional() @Inject(KEPLER_INVENTORY_ADJUSTMENT_SINK_PORT)
+    private readonly escritor?: KeplerInventoryAdjustmentSinkPort,
+  ) {}
+
+  private userId(): string | null {
+    return this.tenantCtx.get()?.userId || null;
+  }
+
+  // ── Lectura ───────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * La cabecera del folio con su FECHA DE CORTE. `cut_at` lo agrega otra pieza de la fase: se lee
+   * por `to_jsonb(c)` para que esta consulta funcione con y sin la columna, y si no está se usa la
+   * apertura del folio **y se declara** (`fecha_corte_fuente = 'created_at'`).
+   */
+  protected async leerFolio(trx: Knex.Transaction, countId: string): Promise<FolioAjuste> {
+    const { rows } = await trx.raw<{ rows: FolioAjuste[] }>(
+      `SELECT c.id, c.tenant_id, c.folio, c.type, c.status, c.warehouse_id, w.kepler_code, c.reconciled_by,
+              to_char(COALESCE((to_jsonb(c)->>'cut_at')::timestamptz, c.created_at) AT TIME ZONE 'UTC',
+                      'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fecha_corte,
+              CASE WHEN to_jsonb(c)->>'cut_at' IS NOT NULL THEN 'cut_at' ELSE 'created_at' END AS fecha_corte_fuente,
+              to_char((COALESCE((to_jsonb(c)->>'cut_at')::timestamptz, c.created_at) AT TIME ZONE 'America/Mexico_City')::date,
+                      'YYYY-MM-DD') AS fecha_documento,
+              -- La foto trae negativos si se sembró del libro sin piso (stock_source = 'erp_libro', agente B)
+              -- o si de hecho tiene alguno. Entonces manda la foto: un −5 contado en 0 es entrada de 5.
+              (c.stock_source = 'erp_libro'
+               OR EXISTS (SELECT 1 FROM commercial.inventory_count_items i
+                           WHERE i.count_id = c.id AND i.expected_qty < 0)) AS siembra_con_negativos
+         FROM commercial.inventory_counts c
+         LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
+        WHERE c.id = ?`, [countId]);
+    const f = rows[0];
+    if (!f) throw new NotFoundException('Folio no encontrado');
+    return f;
+  }
+
+  /**
+   * El libro de Kepler, sólo sus NEGATIVOS, del almacén del folio. `medido: false` si la vista no
+   * existe en esta base (se declara; nunca se lee como «no hay negativos»).
+   */
+  protected async leerLibroNegativo(trx: Knex.Transaction, warehouseId: string): Promise<{ medido: boolean; filas: LibroNegativo[] }> {
+    const { rows: hay } = await trx.raw<{ rows: { ok: boolean }[] }>(
+      `SELECT to_regclass('analytics.v_inventory_count_book') IS NOT NULL AS ok`);
+    if (!hay[0]?.ok) return { medido: false, filas: [] };
+    const { rows } = await trx.raw<{ rows: { product_id: string; sku: string; nombre: string | null; libro: string }[] }>(
+      `SELECT b.product_id, b.sku, p.nombre, b.qty_stock_units AS libro
+         FROM analytics.v_inventory_count_book b
+         LEFT JOIN catalog.products p ON p.id = b.product_id
+        WHERE b.warehouse_id = ? AND b.qty_stock_units < 0`, [warehouseId]);
+    return { medido: true, filas: rows.map((r) => ({ product_id: r.product_id, sku: r.sku, nombre: r.nombre, libro: Number(r.libro) })) };
+  }
+
+  /** Costos del resolvedor único (KE.3) para un conjunto de productos del almacén. */
+  private async costos(trx: Knex.Transaction, warehouseId: string, productIds: string[]) {
+    const m = new Map<string, { costo: number | null; fuente: string | null; veredicto: string | null }>();
+    if (!productIds.length) return m;
+    const { rows: hay } = await trx.raw<{ rows: { ok: boolean }[] }>(`SELECT to_regclass('analytics.v_erp_unit_cost') IS NOT NULL AS ok`);
+    if (!hay[0]?.ok) return m;
+    const { rows } = await trx.raw<{ rows: { product_id: string; costo: string | null; fuente: string | null; veredicto: string | null }[] }>(
+      `SELECT uc.product_id, uc.costo_unitario AS costo, uc.costo_source AS fuente, uc.veredicto
+         FROM analytics.v_erp_unit_cost uc
+        WHERE uc.warehouse_id = ? AND uc.product_id = ANY(?::uuid[])`, [warehouseId, productIds]);
+    for (const r of rows) m.set(r.product_id, { costo: numOrNull(r.costo), fuente: r.fuente, veredicto: r.veredicto });
+    return m;
+  }
+
+  /**
+   * ⭐ El libro de los negativos se CONGELA en la primera generación: después se reusa el que quedó en
+   * los renglones. Sin esto, capturar en Kepler la entrada de los negativos los lleva a 0 y el
+   * siguiente cálculo «ya no los ve»: generar dos veces no daría lo mismo.
+   */
+  private async libroCongelado(trx: Knex.Transaction, countId: string): Promise<{ desde: string | null; filas: LibroNegativo[] }> {
+    const { rows: lotes } = await trx.raw<{ rows: { desde: Date | string | null }[] }>(
+      `SELECT min(created_at) AS desde FROM ${L} WHERE count_id = ? AND libro_fuente IN ('vivo', 'congelado')`, [countId]);
+    const desde = iso(lotes[0]?.desde ?? null);
+    if (!desde) return { desde: null, filas: [] };
+    const { rows } = await trx.raw<{ rows: { product_id: string | null; sku: string; nombre: string | null; libro: string }[] }>(
+      `SELECT DISTINCT ON (r.sku) r.product_id, r.sku, r.nombre, r.libro_al_generar AS libro
+         FROM ${R} r JOIN ${L} l ON l.id = r.batch_id
+        WHERE l.count_id = ? AND l.contraajuste_de IS NULL AND r.libro_al_generar IS NOT NULL
+        ORDER BY r.sku, l.created_at`, [countId]);
+    return { desde, filas: rows.map((r) => ({ product_id: r.product_id ?? '', sku: r.sku, nombre: r.nombre, libro: Number(r.libro) })) };
+  }
+
+  /** Lee todo lo que el cálculo necesita y lo corre. Sólo lectura. */
+  /**
+   * `[ICR.Z7]` ¿El catálogo de causas (agente D, `commercial.inventory_variance_causes`) ya trae la
+   * columna `accion`? Sin ella el filtro «se resuelve capturando el documento» NO se aplica y se declara.
+   */
+  protected async catalogoConAccion(trx: Knex.Transaction): Promise<boolean> {
+    const { rows } = await trx.raw<{ rows: { ok: boolean }[] }>(
+      `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'commercial' AND table_name = 'inventory_variance_causes'
+                         AND column_name = 'accion') AS ok`);
+    return !!rows[0]?.ok;
+  }
+
+  /** Traspasos en camino al corte, hacia o desde la sucursal: candidatos a explicar «sin capturar». */
+  protected async documentosCandidatos(trx: Knex.Transaction, f: FolioAjuste): Promise<AjusteDocumentoCandidato[] | null> {
+    const { rows: hay } = await trx.raw<{ rows: { ok: boolean }[] }>(`SELECT to_regclass('analytics.v_inventory_cut_documents') IS NOT NULL AS ok`);
+    if (!hay[0]?.ok || !f.kepler_code) return null;
+    const { rows } = await trx.raw<{ rows: { tipo: string; serie: string | null; folio: string; clase: string; capturado: string | null; fecha_documento: string | null; contraparte: string | null }[] }>(
+      `WITH c AS (SELECT (?::timestamptz AT TIME ZONE 'America/Mexico_City') AS corte)
+       SELECT d.doc_type AS tipo, d.serie::text AS serie, d.folio::text AS folio, d.doc_class AS clase,
+              to_char(d.captured_at, 'YYYY-MM-DD HH24:MI') AS capturado, to_char(d.document_date, 'YYYY-MM-DD') AS fecha_documento,
+              CASE WHEN d.kepler_code = ? THEN d.counterpart_kepler_code ELSE d.kepler_code END AS contraparte
+         FROM analytics.v_inventory_cut_documents d, c
+        WHERE d.doc_genre = 'U' AND d.doc_nature = 'D' AND d.doc_group = 41 AND d.doc_class = 'traspaso_salida'
+          AND (d.counterpart_kepler_code = ? OR d.kepler_code = ?)
+          AND d.document_date >= c.corte::date - 90 AND d.captured_at < c.corte
+          AND (d.first_receipt_captured_at IS NULL OR d.first_receipt_captured_at >= c.corte)
+        ORDER BY d.captured_at DESC LIMIT 200`, [f.fecha_corte, f.kepler_code, f.kepler_code, f.kepler_code]);
+    return rows;
+  }
+
+  protected async calcular(trx: Knex.Transaction, f: FolioAjuste, releerLibro = false): Promise<{ calc: AjusteCalculado; libroMedido: boolean; libroFuente: LibroFuente; filtroPorAccion: boolean }> {
+    const filtroPorAccion = await this.catalogoConAccion(trx);
+    const causa = filtroPorAccion
+      ? `vc.code AS causa, vc.label AS causa_nombre, vc.accion AS accion_causa`
+      : `i.reason_code AS causa, NULL::text AS causa_nombre, NULL::text AS accion_causa`;
+    const joinCausa = filtroPorAccion
+      ? `LEFT JOIN commercial.inventory_variance_causes vc ON vc.tenant_id = i.tenant_id AND vc.code = i.reason_code`
+      : '';
+    const { rows: items } = await trx.raw<{ rows: {
+      product_id: string | null; sku: string; nombre: string | null; unidad: string | null; foto: string | null;
+      contado: string | null; no_comparable: boolean; costo_folio: string | null;
+      causa: string | null; causa_nombre: string | null; accion_causa: string | null;
+    }[] }>(
+      `SELECT i.product_id, COALESCE(p.sku, i.product_sku) AS sku, p.nombre, i.unit_label AS unidad,
+              i.expected_qty AS foto, COALESCE(i.final_qty, i.count_3, i.count_2, i.count_1) AS contado,
+              ${sinEquivalenciaPendiente(SIN_EQUIVALENCIA)} AS no_comparable,
+              i.unit_cost AS costo_folio, ${causa}
+         FROM commercial.inventory_count_items i
+         LEFT JOIN catalog.products p ON p.id = i.product_id
+         ${joinCausa}
+        WHERE i.count_id = ?`, [f.id]);
+
+    let libroMedido = true;
+    let libroFuente: LibroFuente = 'foto';
+    let libroTexto = 'no aplica: la foto trae los negativos';
+    let negativos: LibroNegativo[] = [];
+    if (!f.siembra_con_negativos) {
+      const congelado = releerLibro ? { desde: null, filas: [] } : await this.libroCongelado(trx, f.id);
+      if (congelado.desde) {
+        negativos = congelado.filas;
+        libroFuente = 'congelado';
+        libroTexto = `libro congelado en la primera generación (${congelado.desde})`;
+      } else {
+        const vivoLibro = await this.leerLibroNegativo(trx, f.warehouse_id);
+        libroMedido = vivoLibro.medido;
+        negativos = vivoLibro.filas;
+        libroFuente = vivoLibro.medido ? 'vivo' : 'no_medido';
+        libroTexto = vivoLibro.medido ? 'libro de Kepler al generar (analytics.v_inventory_count_book)' : 'NO MEDIDO';
+      }
+    }
+    const porSku = new Map(negativos.map((n) => [n.sku, n]));
+    const ids = [...new Set([...items.map((i) => i.product_id), ...negativos.map((n) => n.product_id)].filter((x): x is string => !!x))];
+    const cst = await this.costos(trx, f.warehouse_id, ids);
+
+    const folio: RenglonFolioEntrada[] = items.map((i) => {
+      const c = i.product_id ? cst.get(i.product_id) : undefined;
+      const n = porSku.get(String(i.sku ?? '').trim());
+      return {
+        product_id: i.product_id, sku: String(i.sku ?? ''), nombre: i.nombre, unidad: i.unidad,
+        foto: numOrNull(i.foto), contado: numOrNull(i.contado), no_comparable: !!i.no_comparable,
+        libro_al_generar: n ? n.libro : null, costo_folio: numOrNull(i.costo_folio),
+        costo_resuelto: c?.costo ?? null, costo_fuente_resuelto: c?.fuente ?? null, costo_veredicto: c?.veredicto ?? null,
+        causa: i.causa, causa_nombre: i.causa_nombre, accion_causa: i.accion_causa,
+      };
+    });
+    const enFolio = new Set(folio.map((x) => x.sku.trim()));
+    const fuera: NegativoFueraEntrada[] = negativos
+      .filter((n) => !enFolio.has(n.sku.trim()))
+      .map((n) => {
+        const c = cst.get(n.product_id);
+        return { product_id: n.product_id || null, sku: n.sku, nombre: n.nombre, libro_al_generar: n.libro,
+          costo_resuelto: c?.costo ?? null, costo_fuente_resuelto: c?.fuente ?? null, costo_veredicto: c?.veredicto ?? null };
+      });
+    const calc = calcularAjusteContraFoto(folio, fuera, {
+      siembra_con_negativos: f.siembra_con_negativos, libro_medido: libroMedido, fecha_documento: f.fecha_documento,
+    });
+    if (f.fecha_corte_fuente === 'created_at') {
+      calc.declarado.unshift('El folio no tiene hora de corte propia (cut_at): los documentos se fechan con la APERTURA del folio.');
+    }
+    calc.declarado.push(`Negativos: ${libroTexto}.`);
+    if (!filtroPorAccion) calc.declarado.push('NO MEDIDO: el catálogo de causas no trae la columna «accion»: los renglones de traspaso o recepción sin capturar NO se separaron del ajuste.');
+    return { calc, libroMedido, libroFuente, filtroPorAccion };
+  }
+
+  private async lotesGuardados(trx: Knex.Transaction, countId: string): Promise<LoteRow[]> {
+    return trx(L).where({ count_id: countId }).orderBy('created_at', 'asc') as unknown as Promise<LoteRow[]>;
+  }
+
+  private async renglonesDe(trx: Knex.Transaction, loteId: string): Promise<AjusteRenglon[]> {
+    const rows = (await trx(R).where({ batch_id: loteId }).orderBy('renglon', 'asc')) as RenglonRow[];
+    return rows.map((r) => ({
+      renglon: r.renglon, product_id: r.product_id, sku: r.sku, nombre: r.nombre, unidad: r.unidad, caso: r.caso,
+      foto: numOrNull(r.foto), contado: numOrNull(r.contado), libro_al_generar: numOrNull(r.libro_al_generar),
+      fuente_cantidad: r.fuente_cantidad, cantidad: Number(r.cantidad), costo_unitario: numOrNull(r.costo_unitario),
+      costo_fuente: r.costo_fuente, costo_veredicto: r.costo_veredicto, importe_sin_iva: numOrNull(r.importe_sin_iva),
+    }));
+  }
+
+  private aLote(l: LoteRow, calc: AjusteCalculado | null, detalle?: AjusteRenglon[]): AjusteLote {
+    const c = calc?.lotes.find((x) => x.seccion === l.seccion && x.documento === l.documento);
+    return {
+      id: l.id, seccion: l.seccion, documento: l.documento, documento_nombre: DOCUMENTO_NOMBRE[l.documento],
+      estado: l.estado, fecha_documento: fecha(l.fecha_documento), huella: l.huella, renglones: Number(l.renglones),
+      cantidad_total: Number(l.cantidad_total), importe_sin_iva: Number(l.importe_sin_iva),
+      renglones_sin_costo: Number(l.renglones_sin_costo), via: l.via, exportado_at: iso(l.exportado_at),
+      exportado_por: l.exportado_por, kepler_folio: l.kepler_folio, acusado_at: iso(l.acusado_at), acusado_por: l.acusado_por,
+      contraajuste_de: l.contraajuste_de,
+      difiere_del_calculo: calc != null && vivo(l) && (c ? c.huella !== l.huella : true),
+      ...(detalle ? { detalle } : {}),
+    };
+  }
+
+  private loteSinGenerar(c: LoteCalculado, f: FolioAjuste): AjusteLote {
+    return {
+      id: null, seccion: c.seccion, documento: c.documento, documento_nombre: DOCUMENTO_NOMBRE[c.documento],
+      estado: 'sin_generar', fecha_documento: f.fecha_documento, huella: c.huella, renglones: c.renglones.length,
+      cantidad_total: c.cantidad_total, importe_sin_iva: c.importe_sin_iva, renglones_sin_costo: c.renglones_sin_costo,
+      via: null, exportado_at: null, exportado_por: null, kepler_folio: null, acusado_at: null, acusado_por: null,
+      contraajuste_de: null, difiere_del_calculo: false, detalle: c.renglones,
+    };
+  }
+
+  protected async estadoEscritor(trx: Knex.Transaction, f: FolioAjuste): Promise<AjusteEscritorEstado & { tope_dia: number | null }> {
+    const motivos: string[] = [];
+    const variable = String(process.env[ENV_ESCRITURA] ?? '').trim().toLowerCase() === 'encendida';
+    if (!variable) motivos.push(`La variable ${ENV_ESCRITURA} no está en «encendida» (nace apagada; la enciende Edgar).`);
+    let fila: boolean | null = null;
+    let tope: number | null = 1;
+    const { rows: hay } = await trx.raw<{ rows: { ok: boolean }[] }>(`SELECT to_regclass('commercial.kepler_push_switch') IS NOT NULL AS ok`);
+    if (hay[0]?.ok && f.kepler_code) {
+      const r = await trx('commercial.kepler_push_switch')
+        .where({ sucursal: f.kepler_code, tipo: TIPO_INTERRUPTOR }).first<{ encendida: boolean; tope_dia: number | null } | undefined>('encendida', 'tope_dia');
+      fila = r ? !!r.encendida : null;
+      tope = r ? (r.tope_dia == null ? null : Number(r.tope_dia)) : 1;
+    }
+    if (fila !== true) motivos.push(`El interruptor «${TIPO_INTERRUPTOR}» de la sucursal ${f.kepler_code ?? '?'} está ${fila === null ? 'sin fila' : 'apagado'}.`);
+    if (!this.escritor) motivos.push('El escritor directo no está registrado en este proceso.');
+    motivos.push('El escritor NUNCA se ha ejercido contra Kepler: el primer uso es un ensayo desde md (BEGIN … ROLLBACK) y un canario.');
+    return { puede_escribir: variable && fila === true && !!this.escritor, interruptor_sucursal: fila, variable_de_entorno: variable, motivos, tope_dia: tope };
+  }
+
+  /** El resumen de «Ajuste y exportación». Sólo lectura: no genera ni guarda nada. */
+  async resumen(countId: string): Promise<AjusteResumen> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    return this.tk.run(async (trx) => {
+      await trx.raw(`SET LOCAL statement_timeout = '60s'`);
+      const f = await this.leerFolio(trx, countId);
+      return this.armarResumen(trx, f);
+    });
+  }
+
+  private async armarResumen(trx: Knex.Transaction, f: FolioAjuste): Promise<AjusteResumen> {
+    const apto = f.type === 'full' && f.status === 'reconciled';
+    const { calc, libroMedido, filtroPorAccion } = apto
+      ? await this.calcular(trx, f)
+      : { calc: null, libroMedido: false, filtroPorAccion: false };
+    const guardados = await this.lotesGuardados(trx, f.id);
+    const lotes: AjusteLote[] = [];
+    for (const l of guardados) lotes.push(this.aLote(l, calc, await this.renglonesDe(trx, l.id)));
+    if (calc) {
+      for (const c of calc.lotes) {
+        if (!guardados.some((g) => vivo(g) && g.seccion === c.seccion && g.documento === c.documento)) lotes.push(this.loteSinGenerar(c, f));
+      }
+    }
+    const vivos = lotes.filter((l) => l.estado !== 'contraajustado');
+    const conLote = vivos.filter((l) => l.contraajuste_de == null);
+    const contra = vivos.filter((l) => l.contraajuste_de != null);
+    // Bruto y neto con signo: un contraajuste cuenta al revés de su documento, y lo contraajustado ya no cuenta.
+    let entradas = 0, salidas = 0, sinCosto = 0;
+    for (const l of vivos) {
+      if (l.documento === 'N-A-30') entradas += l.importe_sin_iva; else salidas += l.importe_sin_iva;
+      sinCosto += l.renglones_sin_costo;
+    }
+    const falta: string[] = [];
+    if (f.type !== 'full') falta.push('El folio no es TOTAL (full): el ajuste de cuadre a cero sólo aplica a folios totales.');
+    if (f.status !== 'reconciled') falta.push(`El folio está «${f.status}»: primero se reconcilia.`);
+    if (calc?.bloqueos.length) falta.push(`${calc.bloqueos.length} renglón(es) bloqueados (ver la lista).`);
+    if (calc?.por_capturar.length) falta.push(`${calc.por_capturar.length} renglón(es) se resuelven capturando su documento en Kepler (no se ajustan).`);
+    if (apto && !libroMedido) falta.push('El libro de Kepler no se pudo leer: los negativos fuera del folio NO están medidos.');
+    for (const l of conLote) {
+      if (l.estado === 'sin_generar') falta.push(`${l.documento} (${l.seccion}): sin generar.`);
+      else if (l.estado === 'generado') falta.push(`${l.documento} (${l.seccion}): generado, falta exportarlo.`);
+      else if (l.estado === 'exportado') falta.push(`${l.documento} (${l.seccion}): exportado, falta el acuse (folio de Kepler y quién lo capturó).`);
+      if (l.difiere_del_calculo) falta.push(`${l.documento} (${l.seccion}): ya no coincide con el cálculo de hoy; ${l.estado === 'generado' ? 'generar de nuevo' : 'corregir con contraajuste'}.`);
+    }
+    for (const l of contra) if (l.estado !== 'acusado') falta.push(`Contraajuste ${l.documento}: ${l.estado}, falta exportarlo y acusarlo.`);
+    if (apto && calc && !calc.lotes.length && !guardados.length && !falta.length) {
+      // Un folio total sin una sola diferencia es posible, pero raro: se dice, no se celebra.
+      calc.declarado.push('El cálculo no dio ninguna diferencia: no hay nada que mandar a Kepler.');
+    }
+    const escritor = await this.estadoEscritor(trx, f);
+    const { tope_dia: _tope, ...escritorPublico } = escritor;
+    void _tope;
+    const neto = Math.round((entradas - salidas) * 100) / 100;
+    return {
+      count_id: f.id, folio: f.folio, tipo: f.type, estado_folio: f.status, kepler_code: f.kepler_code,
+      fecha_corte: f.fecha_corte, fecha_corte_fuente: f.fecha_corte_fuente, fecha_documento: f.fecha_documento,
+      siembra_con_negativos: f.siembra_con_negativos, libro_medido: libroMedido,
+      bruto: { entradas_sin_iva: Math.round(entradas * 100) / 100, salidas_sin_iva: Math.round(salidas * 100) / 100 },
+      neto_sin_iva: neto, renglones_sin_costo: sinCosto, lotes, bloqueos: calc?.bloqueos ?? [],
+      se_resuelve_capturando: calc?.por_capturar ?? [],
+      documentos_candidatos: calc?.por_capturar.length ? await this.documentosCandidatos(trx, f) : [],
+      filtro_por_accion_medido: filtroPorAccion,
+      declarado: calc?.declarado ?? [], escritor: escritorPublico,
+      terminado: apto && falta.length === 0, falta,
+    };
+  }
+
+  // ── Escritura (sólo en la Suite) ──────────────────────────────────────────────────────────
+
+  private exigirApto(f: FolioAjuste): void {
+    if (f.type !== 'full') throw new ConflictException('Sólo un folio TOTAL (full) se ajusta con cuadre a cero.');
+    if (f.status !== 'reconciled') throw new ConflictException(`El folio está «${f.status}»: primero se reconcilia.`);
+  }
+
+  /**
+   * Genera (o regenera) los lotes. Idempotente: con los mismos datos no cambia nada; un lote aún no
+   * exportado se reescribe si el cálculo cambió; uno exportado NUNCA se toca (se informa y se corrige
+   * con contraajuste).
+   */
+  async generar(countId: string, body: { releer_libro?: boolean } = {}): Promise<AjusteGenerarRespuesta> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    const uid = this.userId();
+    if (!uid) throw new ForbiddenException('Sesión sin usuario; el lote tiene que ir firmado.');
+    return this.tk.run(async (trx) => {
+      await trx.raw(`SET LOCAL statement_timeout = '60s'`);
+      const f = await this.leerFolio(trx, countId);
+      this.exigirApto(f);
+      // Serializa dos generaciones del mismo folio (dos pestañas): la segunda espera y ve la primera.
+      await trx.raw(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, [`icr-ajuste:${countId}`]);
+      const guardados = await this.lotesGuardados(trx, countId);
+      if (body.releer_libro && guardados.some((g) => g.estado !== 'generado')) {
+        throw new ConflictException('Ya se exportó un lote de este folio: el libro de los negativos quedó congelado y no se relee.');
+      }
+      const { calc, libroFuente } = await this.calcular(trx, f, !!body.releer_libro);
+      if (calc.bloqueos.length) {
+        throw new ConflictException({
+          statusCode: 409, error: 'Conflict', code: 'AJUSTE_BLOQUEADO',
+          message: `${calc.bloqueos.length} renglón(es) no se pueden ajustar todavía: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
+          bloqueos: calc.bloqueos,
+        });
+      }
+      let creados = 0, actualizados = 0, sinCambio = 0;
+      const requieren: string[] = [];
+      for (const c of calc.lotes) {
+        const g = guardados.find((x) => vivo(x) && x.seccion === c.seccion && x.documento === c.documento);
+        if (!g) {
+          await this.insertarLote(trx, f, c, uid, { libro_fuente: libroFuente });
+          creados++;
+        } else if (g.estado === 'generado') {
+          const antes = await this.renglonesDe(trx, g.id);
+          if (g.huella === c.huella && JSON.stringify(antes) === JSON.stringify(c.renglones)) { sinCambio++; continue; }
+          await trx(R).where({ batch_id: g.id }).delete();
+          await trx(L).where({ id: g.id }).update({
+            huella: c.huella, renglones: c.renglones.length, cantidad_total: c.cantidad_total,
+            importe_sin_iva: c.importe_sin_iva, renglones_sin_costo: c.renglones_sin_costo,
+            fecha_corte: f.fecha_corte, fecha_corte_fuente: f.fecha_corte_fuente, fecha_documento: f.fecha_documento,
+            libro_fuente: libroFuente, updated_at: trx.fn.now(), updated_by: uid,
+          });
+          await this.insertarRenglones(trx, f.tenant_id, g.id, c.renglones, uid);
+          actualizados++;
+        } else if (g.huella === c.huella) {
+          sinCambio++;
+        } else {
+          requieren.push(`${c.documento} (${c.seccion})`);
+        }
+      }
+      // Un lote vivo que el cálculo ya no produce: si no salió, se retira; si salió, pide contraajuste.
+      for (const g of guardados.filter(vivo)) {
+        if (calc.lotes.some((c) => c.seccion === g.seccion && c.documento === g.documento)) continue;
+        if (g.estado === 'generado') { await trx(L).where({ id: g.id }).delete(); actualizados++; }
+        else requieren.push(`${g.documento} (${g.seccion})`);
+      }
+      this.logger.log(`[ICR.Z7] ${f.folio}: ${creados} lote(s) nuevos, ${actualizados} actualizados, ${sinCambio} sin cambio, ${requieren.length} piden contraajuste.`);
+      return { resumen: await this.armarResumen(trx, f), creados, actualizados, sin_cambio: sinCambio, requieren_contraajuste: requieren };
+    });
+  }
+
+  private async insertarLote(trx: Knex.Transaction, f: FolioAjuste, c: LoteCalculado, uid: string, extra: { libro_fuente: LibroFuente } & Record<string, unknown>): Promise<string> {
+    const [row] = (await trx(L).insert({
+      tenant_id: f.tenant_id, count_id: f.id, folio: f.folio, warehouse_id: f.warehouse_id, kepler_code: f.kepler_code,
+      seccion: c.seccion, documento: c.documento, fecha_corte: f.fecha_corte, fecha_corte_fuente: f.fecha_corte_fuente,
+      fecha_documento: f.fecha_documento, huella: c.huella, renglones: c.renglones.length, cantidad_total: c.cantidad_total,
+      importe_sin_iva: c.importe_sin_iva, renglones_sin_costo: c.renglones_sin_costo, estado: 'generado',
+      created_by: uid, updated_by: uid, ...extra,
+    }).returning('id')) as { id: string }[];
+    await this.insertarRenglones(trx, f.tenant_id, row.id, c.renglones, uid);
+    return row.id;
+  }
+
+  private async insertarRenglones(trx: Knex.Transaction, tenantId: string, loteId: string, rs: readonly AjusteRenglon[], uid: string): Promise<void> {
+    if (!rs.length) return;
+    await trx(R).insert(rs.map((r) => ({
+      tenant_id: tenantId, batch_id: loteId, renglon: r.renglon, product_id: r.product_id, sku: r.sku, nombre: r.nombre,
+      unidad: r.unidad, caso: r.caso, foto: r.foto, contado: r.contado, libro_al_generar: r.libro_al_generar,
+      fuente_cantidad: r.fuente_cantidad, cantidad: r.cantidad, costo_unitario: r.costo_unitario, costo_fuente: r.costo_fuente,
+      costo_veredicto: r.costo_veredicto, importe_sin_iva: r.importe_sin_iva, created_by: uid, updated_by: uid,
+    })));
+  }
+
+  private async loteDelFolio(trx: Knex.Transaction, countId: string, loteId: string): Promise<LoteRow> {
+    if (!UUID.test(loteId)) throw new BadRequestException('lote inválido');
+    const l = (await trx(L).where({ id: loteId, count_id: countId }).forUpdate().first()) as LoteRow | undefined;
+    if (!l) throw new NotFoundException('Lote no encontrado en este folio');
+    return l;
+  }
+
+  /**
+   * Exporta un lote a archivo (CSV para captura manual: Kepler no tiene formato de importación
+   * documentado). Pasa a `exportado` con quién y cuándo. Un lote ya exportado NO se vuelve a
+   * exportar: `copia: true` devuelve el mismo archivo marcado COPIA, sin cambiar nada.
+   */
+  async exportar(countId: string, loteId: string, body: { copia?: boolean } = {}): Promise<AjusteExportarRespuesta> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    const uid = this.userId();
+    if (!uid) throw new ForbiddenException('Sesión sin usuario; la exportación tiene que ir firmada.');
+    return this.tk.run(async (trx) => {
+      const f = await this.leerFolio(trx, countId);
+      this.exigirApto(f);
+      const l = await this.loteDelFolio(trx, countId, loteId);
+      let copia: string | undefined;
+      if (l.estado !== 'generado') {
+        if (!body.copia) {
+          throw new ConflictException(`El lote ${l.documento} ya está «${l.estado}» (exportado ${iso(l.exportado_at)}): no se vuelve a exportar. Para corregirlo, contraajuste.`);
+        }
+        copia = `COPIA — este lote YA se exportó el ${iso(l.exportado_at)}${l.kepler_folio ? ` y se capturó en Kepler con el folio ${l.kepler_folio}` : ''}. NO lo captures de nuevo.`;
+      } else {
+        if (l.contraajuste_de == null) {
+          const { calc } = await this.calcular(trx, f);
+          const c = calc.lotes.find((x) => x.seccion === l.seccion && x.documento === l.documento);
+          if (!c || c.huella !== l.huella) throw new ConflictException('El lote ya no coincide con el cálculo de hoy: genera de nuevo antes de exportar.');
+        }
+        await trx(L).where({ id: l.id }).update({ estado: 'exportado', via: 'archivo', exportado_at: trx.fn.now(), exportado_por: uid, updated_at: trx.fn.now(), updated_by: uid });
+      }
+      const rs = await this.renglonesDe(trx, l.id);
+      const actual = (await trx(L).where({ id: l.id }).first()) as LoteRow;
+      const contenido = csvDelLote({ folio: f.folio, kepler_code: f.kepler_code, documento: l.documento, seccion: l.seccion,
+        fecha_documento: fecha(l.fecha_documento), fecha_corte_fuente: l.fecha_corte_fuente, copia }, rs);
+      return {
+        lote: this.aLote(actual, null, rs),
+        archivo: { nombre: `${f.folio}_${l.documento}_${l.seccion}${l.contraajuste_de ? '_contraajuste' : ''}${copia ? '_COPIA' : ''}.csv`, tipo: 'text/csv', contenido },
+      };
+    });
+  }
+
+  /**
+   * El ACUSE: el folio con que Kepler registró el documento y quién lo capturó. «Captura un
+   * tercero» (etapa 7): quien contó, resolvió o reconcilió el folio no acusa.
+   */
+  async acusar(countId: string, loteId: string, body: AjusteAcuseDto): Promise<AjusteLote> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    const uid = this.userId();
+    if (!uid) throw new ForbiddenException('Sesión sin usuario; el acuse tiene que ir firmado.');
+    const folioKepler = String(body?.kepler_folio ?? '').trim();
+    if (!folioKepler || folioKepler.length > 40) throw new BadRequestException('Falta el folio con que Kepler registró el documento (máximo 40 caracteres).');
+    return this.tk.run(async (trx) => {
+      const f = await this.leerFolio(trx, countId);
+      const l = await this.loteDelFolio(trx, countId, loteId);
+      if (l.estado === 'generado') throw new ConflictException('Primero se exporta el lote; después se acusa.');
+      if (l.estado !== 'exportado') throw new ConflictException(`El lote ya está «${l.estado}»${l.kepler_folio ? ` con el folio ${l.kepler_folio}` : ''}: el acuse no se reescribe.`);
+      const { rows } = await trx.raw<{ rows: { participo: boolean }[] }>(
+        `SELECT EXISTS (SELECT 1 FROM commercial.inventory_count_items i
+                         WHERE i.count_id = ? AND ? IN (i.counted_by_1, i.counted_by_2, i.counted_by_3, i.resolved_by)) AS participo`,
+        [countId, uid]);
+      if (rows[0]?.participo || f.reconciled_by === uid) {
+        throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: 'ACUSE_NO_TERCERO',
+          message: 'Quien contó, resolvió o reconcilió este folio no captura su ajuste en Kepler: lo acusa un tercero.' });
+      }
+      await trx(L).where({ id: l.id }).update({
+        estado: 'acusado', kepler_folio: folioKepler, acusado_at: trx.fn.now(), acusado_por: uid,
+        acuse_notas: body?.notas ? String(body.notas).slice(0, 500) : null, updated_at: trx.fn.now(), updated_by: uid,
+      });
+      this.logger.log(`[ICR.Z7] ${f.folio} ${l.documento} (${l.seccion}): acuse ${folioKepler} por ${uid}.`);
+      const actual = (await trx(L).where({ id: l.id }).first()) as LoteRow;
+      return this.aLote(actual, null);
+    });
+  }
+
+  /**
+   * Un lote que ya salió no se edita: se CONTRAAJUSTA con un lote ligado, mismos renglones y
+   * documento contrario. El original queda `contraajustado` y el folio puede generar uno nuevo.
+   */
+  async contraajustar(countId: string, loteId: string, body: AjusteContraajusteDto): Promise<AjusteLote> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    const uid = this.userId();
+    if (!uid) throw new ForbiddenException('Sesión sin usuario; el contraajuste tiene que ir firmado.');
+    const motivo = String(body?.motivo ?? '').trim();
+    if (motivo.length < 5) throw new BadRequestException('El contraajuste lleva motivo escrito.');
+    return this.tk.run(async (trx) => {
+      const f = await this.leerFolio(trx, countId);
+      const l = await this.loteDelFolio(trx, countId, loteId);
+      if (l.contraajuste_de) throw new ConflictException('Un contraajuste no se contraajusta: genera el lote de nuevo.');
+      if (l.estado === 'generado') throw new ConflictException('Un lote que no salió no se contraajusta: genera de nuevo.');
+      if (l.estado === 'contraajustado') throw new ConflictException('Este lote ya tiene su contraajuste.');
+      const rs = await this.renglonesDe(trx, l.id);
+      const documento: AjusteDocumento = l.documento === 'N-A-30' ? 'N-D-30' : 'N-A-30';
+      // Primero el original deja de estar vivo (libera la llave única); después nace el ligado.
+      await trx(L).where({ id: l.id }).update({ estado: 'contraajustado', updated_at: trx.fn.now(), updated_by: uid });
+      const lote: LoteCalculado = {
+        seccion: l.seccion, documento, renglones: rs,
+        huella: huellaDeLote(l.seccion, documento, fecha(l.fecha_documento), rs),
+        cantidad_total: Number(l.cantidad_total), importe_sin_iva: Number(l.importe_sin_iva), renglones_sin_costo: Number(l.renglones_sin_costo),
+      };
+      // El contraajuste lleva la MISMA fecha de corte que el lote que corrige.
+      const nuevo = await this.insertarLote(trx, { ...f, fecha_corte: iso(l.fecha_corte) ?? f.fecha_corte, fecha_documento: fecha(l.fecha_documento) }, lote, uid,
+        { contraajuste_de: l.id, motivo_contraajuste: motivo, fecha_corte_fuente: l.fecha_corte_fuente, libro_fuente: l.libro_fuente === 'vivo' ? 'congelado' : l.libro_fuente });
+      await trx(L).where({ id: l.id }).update({ contraajustado_por_lote: nuevo });
+      this.logger.log(`[ICR.Z7] ${f.folio}: contraajuste ${documento} del lote ${l.id} por ${uid}: ${motivo}`);
+      const actual = (await trx(L).where({ id: nuevo }).first()) as LoteRow;
+      return this.aLote(actual, null, rs);
+    });
+  }
+
+  /**
+   * El escritor directo (N-A-45 + N-A-30 + N-D-30 en una transacción). ⛔ APAGADO: exige la fila del
+   * interruptor encendida Y la variable de entorno. Usa la FECHA DEL CORTE y la diferencia contra la
+   * foto (K2). Nunca se ha ejercido: lo enciende Edgar y se ensaya desde `md`.
+   */
+  async escribirEnKepler(countId: string): Promise<{ resultado: KeplerInventarioResultado; resumen: AjusteResumen }> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    const uid = this.userId();
+    if (!uid) throw new ForbiddenException('Sesión sin usuario.');
+    return this.tk.run(async (trx) => {
+      const f = await this.leerFolio(trx, countId);
+      this.exigirApto(f);
+      const esc = await this.estadoEscritor(trx, f);
+      if (!esc.puede_escribir || !this.escritor) {
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: 'ESCRITOR_APAGADO',
+          message: 'La escritura directa a Kepler está apagada. Exporta el archivo y captura el acuse.', motivos: esc.motivos });
+      }
+      await trx.raw(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, [`icr-ajuste:${countId}`]);
+      const guardados = (await this.lotesGuardados(trx, countId)).filter(vivo);
+      if (guardados.some((g) => g.estado !== 'generado')) throw new ConflictException('Ya salió un lote de este folio: el escritor no escribe dos veces.');
+      const { calc } = await this.calcular(trx, f);
+      if (calc.bloqueos.length) throw new ConflictException('Hay renglones bloqueados: resuélvelos antes de escribir.');
+      const alDia = calc.lotes.length > 0 && calc.lotes.every((c) => guardados.some((g) => g.seccion === c.seccion && g.documento === c.documento && g.huella === c.huella));
+      if (!alDia) throw new ConflictException('Los lotes guardados no coinciden con el cálculo de hoy: genera de nuevo.');
+      if (!f.kepler_code) throw new ConflictException('El almacén del folio no tiene sucursal de Kepler.');
+      const entrada = { ...entradaDelEscritor(calc, { count_id: f.id, folio: f.folio, kepler_code: f.kepler_code, fecha_documento: f.fecha_documento }), tope_dia: esc.tope_dia };
+      const resultado = await this.escritor.entregar(entrada);
+      if (resultado.estado === 'entregada' && resultado.kepler) {
+        for (const g of guardados) {
+          const doc = g.documento === 'N-A-30' ? resultado.kepler.entrada : resultado.kepler.salida;
+          await trx(L).where({ id: g.id }).update({
+            estado: doc ? 'acusado' : 'exportado', via: 'escritor', exportado_at: trx.fn.now(), exportado_por: uid,
+            kepler_folio: doc ? `${resultado.kepler.sucursal}/${resultado.kepler.serie}/${doc.folio}` : null,
+            acusado_at: doc ? trx.fn.now() : null, acusado_por: doc ? uid : null,
+            acuse_notas: doc ? `Escrito por la Suite; acta N-A-45 ${resultado.kepler.acta.folio}` : null,
+            updated_at: trx.fn.now(), updated_by: uid,
+          });
+        }
+      }
+      return { resultado, resumen: await this.armarResumen(trx, f) };
+    });
+  }
+}

@@ -1,0 +1,470 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { ButtonModule } from 'primeng/button';
+import { TagModule } from 'primeng/tag';
+import { TableModule } from 'primeng/table';
+import { DialogModule } from 'primeng/dialog';
+import { InputTextModule } from 'primeng/inputtext';
+import type {
+  AjusteExportarRespuesta,
+  AjusteGenerarRespuesta,
+  AjusteLote,
+  AjusteResumen,
+} from '@megadulces/contracts';
+import { environment } from '../../../../environments/environment';
+import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
+
+type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
+
+/**
+ * ⭐ `[ICR.Z1.9]` `[ICR.Z7]` — **Ajuste y exportación** del inventario TOTAL (etapa 7 del plan de
+ * cuadre a cero): del folio reconciliado a Kepler, con acuse.
+ *
+ * Archivo propio (el detalle del folio lo editan otros frentes). Enrutable: lee `:id` de la ruta, o
+ * recibe `countId` si se incrusta. Ruta sugerida, a enlazar por el PM: `inventory/sessions/:id/ajuste`
+ * con `permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)`.
+ *
+ * ── Las cinco preguntas (skill `diseno` §0b), por escrito ───────────────────────────────────
+ *  1. **Qué ve y en qué orden**: el veredicto («terminado» o lo que falta, en una lista corta), el
+ *     neto a costo SIN IVA y su bruto (entradas, salidas, renglones sin costo); después una fila por
+ *     DOCUMENTO de Kepler con su estado y SU acción siguiente (generar → descargar → capturar acuse).
+ *     Al final lo que NO se ajusta (se resuelve capturando el documento), los bloqueos y lo declarado.
+ *  2. **Qué no ve**: el botón del escritor directo mientras está apagado (sólo una línea con el porqué);
+ *     los renglones de cada lote quedan a un clic (detalle de la fila).
+ *  3. **Accesibilidad**: la acción siguiente está en la fila, un clic; el acuse pide sólo el folio de
+ *     Kepler. Todo por teclado (botones y formularios nativos de PrimeNG). La sucursal por NOMBRE.
+ *  4. **Ligas**: folio de la Suite arriba, folio de Kepler en la fila; un contraajuste dice de qué lote es.
+ *  5. **¿Le toca?** Sí: es el último paso del inventario («termina con el último ajuste»). Leer pide
+ *     SUPERVISAR; generar, exportar y acusar, RECONCILIAR (lo valida el servidor).
+ *
+ * Primario = el veredicto y el neto · secundario = los documentos · terciario = renglones y declarado.
+ * ⛔ Todo importe a COSTO SIN IVA; toda cantidad en la unidad base de Kepler; sin costo = «sin costo», nunca $0.
+ */
+@Component({
+  selector: 'app-comercial-inventory-ajuste-kepler',
+  standalone: true,
+  imports: [FormsModule, RouterLink, ButtonModule, TagModule, TableModule, DialogModule, InputTextModule,
+    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SucursalPipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="surf-page">
+      <header class="surf-page-head aj-head">
+        <div>
+          <a [routerLink]="['..']" class="aj-volver"><i class="pi pi-arrow-left" aria-hidden="true"></i> Detalle del folio</a>
+          <h1 class="aj-titulo">Ajuste y exportación a Kepler</h1>
+          @if (resumen(); as r) {
+            <p class="aj-sub">
+              Folio <b>{{ r.folio }}</b> · {{ r.kepler_code | sucursal }} · documentos con fecha del corte
+              <b class="aj-num">{{ r.fecha_documento }}</b>
+              @if (r.fecha_corte_fuente === 'created_at') { <span class="aj-dim">(apertura del folio: no tiene hora de corte propia)</span> }
+            </p>
+          }
+        </div>
+        <app-freshness-pill measures="fetch" [since]="leidoEn()" label="Leído" />
+      </header>
+
+      <app-load-state [loading]="cargando() && !resumen()" [error]="error()" [skeletonRows]="4"
+                      errorTitle="No se pudo leer el ajuste" (retry)="cargar()">
+        @if (resumen(); as r) {
+          <section class="aj-veredicto" [class.aj-ok]="r.terminado" aria-live="polite">
+            @if (r.terminado) {
+              <p class="aj-veredicto-txt"><i class="pi pi-check-circle" aria-hidden="true"></i> Inventario terminado: todos los documentos tienen acuse de Kepler.</p>
+            } @else {
+              <p class="aj-veredicto-txt"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> El inventario no está terminado hasta el acuse de Kepler.</p>
+              <ul class="aj-falta">
+                @for (f of r.falta.slice(0, 6); track f) { <li>{{ f }}</li> }
+                @if (r.falta.length > 6) { <li class="aj-dim">y {{ r.falta.length - 6 }} más</li> }
+              </ul>
+            }
+          </section>
+
+          <app-metric-strip [items]="metricas()" ariaLabel="Importes del ajuste a costo sin IVA" />
+
+          @if (mensaje(); as m) {
+            <p class="aj-mensaje" [class.aj-mensaje-error]="m.error" role="status">{{ m.texto }}</p>
+          }
+
+          <section aria-labelledby="aj-docs">
+            <div class="aj-seccion-head">
+              <h2 id="aj-docs" class="aj-h2">Documentos para Kepler</h2>
+              @if (puedeGenerar()) {
+                <button pButton size="small" [disabled]="ocupado()" (click)="generar()">
+                  <span class="p-button-icon p-button-icon-left pi pi-cog" aria-hidden="true"></span>
+                  <span class="p-button-label">{{ hayGuardados() ? 'Generar de nuevo' : 'Generar ajuste' }}</span>
+                </button>
+              }
+            </div>
+            @if (!r.lotes.length) {
+              <p class="aj-dim">{{ r.estado_folio !== 'reconciled' ? 'El folio todavía no está reconciliado.' : 'Sin diferencias: no hay nada que mandar a Kepler.' }}</p>
+            } @else {
+              <p-table [value]="r.lotes" dataKey="huella" styleClass="surf-table surf-table--plain" [tableStyle]="{ width: '100%' }">
+                <ng-template #header>
+                  <tr>
+                    <th scope="col" class="aj-ancho-btn"><span class="sr-only">Detalle</span></th>
+                    <th scope="col">Documento</th>
+                    <th scope="col" class="comm-num">Renglones</th>
+                    <th scope="col" class="comm-num">Cantidad (unidad base)</th>
+                    <th scope="col" class="comm-num">Importe a costo sin IVA</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Folio en Kepler</th>
+                    <th scope="col"><span class="sr-only">Acción</span></th>
+                  </tr>
+                </ng-template>
+                <ng-template #body let-l let-expanded="expanded">
+                  <tr>
+                    <td>
+                      <button type="button" pButton [text]="true" size="small" severity="secondary" [pRowToggler]="l"
+                              [attr.aria-label]="(expanded ? 'Ocultar renglones de ' : 'Ver renglones de ') + l.documento"
+                              [attr.aria-expanded]="expanded">
+                        <span class="p-button-icon pi" [class.pi-chevron-right]="!expanded" [class.pi-chevron-down]="expanded" aria-hidden="true"></span>
+                      </button>
+                    </td>
+                    <td>
+                      <b>{{ l.documento }}</b> {{ l.documento_nombre }}
+                      <div class="aj-dim">{{ seccionNombre(l) }}</div>
+                    </td>
+                    <td class="comm-num">{{ l.renglones }}</td>
+                    <td class="comm-num">{{ num(l.cantidad_total) }}</td>
+                    <td class="comm-num">
+                      {{ pesos(l.importe_sin_iva) }}
+                      @if (l.renglones_sin_costo > 0) { <div class="aj-dim">{{ l.renglones_sin_costo }} sin costo, no sumados</div> }
+                    </td>
+                    <td>
+                      <p-tag [severity]="severidad(l)" [value]="estadoNombre(l)"></p-tag>
+                      @if (l.difiere_del_calculo) { <div class="aj-aviso">ya no coincide con el cálculo</div> }
+                    </td>
+                    <td class="aj-num">{{ l.kepler_folio || '—' }}</td>
+                    <td class="aj-acciones">
+                      @switch (l.estado) {
+                        @case ('generado') {
+                          <button pButton size="small" [disabled]="ocupado()" (click)="exportar(l, false)">
+                            <span class="p-button-icon p-button-icon-left pi pi-download" aria-hidden="true"></span><span class="p-button-label">Descargar</span>
+                          </button>
+                        }
+                        @case ('exportado') {
+                          <button pButton size="small" [disabled]="ocupado()" (click)="abrirAcuse(l)">
+                            <span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Capturar acuse</span>
+                          </button>
+                          <button pButton size="small" [text]="true" severity="secondary" [disabled]="ocupado()" (click)="exportar(l, true)">
+                            <span class="p-button-label">Copia</span>
+                          </button>
+                        }
+                        @case ('acusado') {
+                          @if (!l.contraajuste_de) {
+                            <button pButton size="small" [text]="true" severity="secondary" [disabled]="ocupado()" (click)="abrirContraajuste(l)">
+                              <span class="p-button-label">Contraajustar</span>
+                            </button>
+                          }
+                        }
+                      }
+                    </td>
+                  </tr>
+                </ng-template>
+                <ng-template #expandedrow let-l>
+                  <tr>
+                    <td colspan="8">
+                      <div class="aj-scroll">
+                        <table class="surf-table surf-table--plain aj-renglones">
+                          <thead><tr>
+                            <th scope="col">SKU</th><th scope="col">Producto</th><th scope="col">Caso</th>
+                            <th scope="col" class="comm-num">Foto del corte</th><th scope="col" class="comm-num">Contado</th>
+                            <th scope="col" class="comm-num">Libro al generar</th><th scope="col" class="comm-num">Cantidad</th>
+                            <th scope="col" class="comm-num">Costo unitario sin IVA</th><th scope="col" class="comm-num">Importe sin IVA</th>
+                          </tr></thead>
+                          <tbody>
+                            @for (x of l.detalle ?? []; track x.sku) {
+                              <tr>
+                                <td class="aj-num">{{ x.sku }}</td>
+                                <td>{{ x.nombre || '—' }}</td>
+                                <td>{{ casoNombre(x.caso) }}</td>
+                                <td class="comm-num">{{ num(x.foto) }}</td>
+                                <td class="comm-num">{{ x.contado === null ? 'no contado' : num(x.contado) }}</td>
+                                <td class="comm-num">{{ num(x.libro_al_generar) }}</td>
+                                <td class="comm-num">{{ num(x.cantidad) }} {{ x.unidad }}</td>
+                                <td class="comm-num" [title]="x.costo_fuente || ''">{{ x.costo_unitario === null ? 'sin costo' : pesos(x.costo_unitario, 4) }}</td>
+                                <td class="comm-num">{{ x.importe_sin_iva === null ? 'sin costo' : pesos(x.importe_sin_iva) }}</td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                    </td>
+                  </tr>
+                </ng-template>
+              </p-table>
+            }
+          </section>
+
+          @if (r.se_resuelve_capturando.length) {
+            <section aria-labelledby="aj-capturar" class="aj-bloque">
+              <h2 id="aj-capturar" class="aj-h2">No se ajustan: se resuelven capturando el documento en Kepler ({{ r.se_resuelve_capturando.length }})</h2>
+              <ul class="aj-lista">
+                @for (x of r.se_resuelve_capturando; track x.sku) {
+                  <li><span class="aj-num">{{ x.sku }}</span> {{ x.nombre }} · diferencia <b class="aj-num">{{ num(x.diferencia) }} {{ x.unidad }}</b> · {{ x.causa_nombre || x.causa }}</li>
+                }
+              </ul>
+              @if (r.documentos_candidatos === null) {
+                <p class="aj-dim">Documentos del corte: NO MEDIDO en esta base.</p>
+              } @else if (r.documentos_candidatos.length) {
+                <p class="aj-dim">Traspasos en camino al corte (candidatos del folio; el documento por producto no se conoce):</p>
+                <ul class="aj-lista">
+                  @for (d of r.documentos_candidatos; track d.tipo + d.serie + d.folio) {
+                    <li class="aj-num">{{ d.tipo }} {{ d.serie }}-{{ d.folio }} · {{ d.capturado }} · {{ d.contraparte | sucursal }}</li>
+                  }
+                </ul>
+              }
+            </section>
+          }
+
+          @if (r.bloqueos.length) {
+            <section aria-labelledby="aj-bloq" class="aj-bloque">
+              <h2 id="aj-bloq" class="aj-h2">Bloqueados ({{ r.bloqueos.length }}): se resuelven en el folio antes de generar</h2>
+              <ul class="aj-lista">
+                @for (b of r.bloqueos; track b.sku) { <li><span class="aj-num">{{ b.sku }}</span> · {{ b.motivo }}</li> }
+              </ul>
+            </section>
+          }
+
+          <section class="aj-bloque aj-declarado" aria-label="Lo que se declara">
+            <p class="aj-dim"><i class="pi pi-info-circle" aria-hidden="true"></i>
+              Escritura directa a Kepler: {{ r.escritor.puede_escribir ? 'encendida' : 'apagada' }}. {{ r.escritor.motivos[0] }}</p>
+            @for (d of r.declarado; track d) { <p class="aj-dim">{{ d }}</p> }
+          </section>
+        }
+      </app-load-state>
+    </div>
+
+    <p-dialog header="Acuse de Kepler" [(visible)]="acuseVisible" [modal]="true" [style]="{ width: '28rem' }" [breakpoints]="{ '640px': '95vw' }">
+      @if (loteActivo(); as l) {
+        <form (ngSubmit)="acusar()" class="aj-form">
+          <p class="aj-dim">{{ l.documento }} {{ l.documento_nombre }} · {{ seccionNombre(l) }}. Lo captura en Kepler quien no contó ni reconcilió.</p>
+          <label for="aj-folio">Folio con que Kepler registró el documento</label>
+          <input pInputText id="aj-folio" name="folio" [(ngModel)]="folioKepler" maxlength="40" autocomplete="off" required />
+          <label for="aj-notas">Notas (opcional)</label>
+          <input pInputText id="aj-notas" name="notas" [(ngModel)]="notas" maxlength="500" autocomplete="off" />
+          <div class="aj-form-pie">
+            <button pButton type="button" [text]="true" severity="secondary" (click)="acuseVisible = false"><span class="p-button-label">Cancelar</span></button>
+            <button pButton type="submit" [disabled]="ocupado() || !folioKepler.trim()"><span class="p-button-label">Guardar acuse</span></button>
+          </div>
+        </form>
+      }
+    </p-dialog>
+
+    <p-dialog header="Contraajuste" [(visible)]="contraVisible" [modal]="true" [style]="{ width: '28rem' }" [breakpoints]="{ '640px': '95vw' }">
+      @if (loteActivo(); as l) {
+        <form (ngSubmit)="contraajustar()" class="aj-form">
+          <p class="aj-dim">Crea un documento {{ l.documento === 'N-A-30' ? 'N-D-30' : 'N-A-30' }} con los mismos renglones, ligado a este. El original no se edita.</p>
+          <label for="aj-motivo">Motivo</label>
+          <input pInputText id="aj-motivo" name="motivo" [(ngModel)]="motivo" maxlength="300" autocomplete="off" required />
+          <div class="aj-form-pie">
+            <button pButton type="button" [text]="true" severity="secondary" (click)="contraVisible = false"><span class="p-button-label">Cancelar</span></button>
+            <button pButton type="submit" severity="danger" [disabled]="ocupado() || motivo.trim().length < 5"><span class="p-button-label">Crear contraajuste</span></button>
+          </div>
+        </form>
+      }
+    </p-dialog>
+  `,
+  styles: [`
+    :host { display: block; container-type: inline-size; }
+    @container (max-width: 40rem) { .aj-acciones { white-space: normal; } .aj-head { flex-direction: column; } }
+    .aj-head { display: flex; flex-wrap: wrap; gap: var(--sp-3); justify-content: space-between; align-items: flex-start; }
+    .aj-volver { color: var(--text-muted); font-size: var(--fs-sm); text-decoration: none; }
+    .aj-volver:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+    .aj-titulo { margin: var(--sp-1) 0 0; font-size: var(--fs-xl); font-weight: var(--fw-bold, 700); color: var(--text-main); }
+    .aj-sub { margin: var(--sp-1) 0 0; color: var(--text-main); }
+    .aj-num { font-variant-numeric: tabular-nums; }
+    .aj-dim { color: var(--text-muted); font-size: var(--fs-sm); margin: var(--sp-1) 0 0; }
+    .aj-veredicto { border: 1px solid var(--border-color); border-radius: var(--r-lg); padding: var(--sp-3) var(--sp-4); margin: var(--sp-3) 0; }
+    .aj-veredicto-txt { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-bold, 700); color: var(--text-main); }
+    .aj-ok .aj-veredicto-txt { color: var(--ok-fg); }
+    .aj-falta { margin: var(--sp-2) 0 0; padding-left: var(--sp-5); color: var(--text-main); }
+    .aj-mensaje { margin: var(--sp-2) 0; color: var(--text-main); }
+    .aj-mensaje-error { color: var(--bad-fg); }
+    .aj-seccion-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); margin-top: var(--sp-4); }
+    .aj-h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-bold, 700); color: var(--text-main); }
+    .aj-aviso { color: var(--warn-fg); font-size: var(--fs-sm); }
+    .aj-acciones { white-space: nowrap; }
+    .aj-ancho-btn { width: 3rem; }
+    .aj-scroll { overflow-x: auto; }
+    .aj-renglones { width: 100%; font-size: var(--fs-sm); }
+    .aj-bloque { margin-top: var(--sp-5); }
+    .aj-lista { margin: 0; padding-left: var(--sp-5); font-size: var(--fs-sm); color: var(--text-main); }
+    .aj-declarado { border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
+    .aj-form { display: flex; flex-direction: column; gap: var(--sp-2); }
+    .aj-form-pie { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-3); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  `],
+})
+export class ComercialInventoryAjusteKeplerComponent implements OnInit {
+  private readonly http = inject(HttpClient);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly base = `${environment.apiUrl}/commercial/inventory/counts`;
+
+  /** Si se incrusta en el detalle; si no, se lee `:id` de la ruta. */
+  readonly countId = input<string | null>(null);
+  private readonly idDeRuta = signal<string | null>(null);
+  readonly id = computed(() => this.countId() ?? this.idDeRuta());
+
+  readonly resumen = signal<AjusteResumen | null>(null);
+  readonly cargando = signal(false);
+  readonly ocupado = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly leidoEn = signal<Date | null>(null);
+  readonly mensaje = signal<{ texto: string; error: boolean } | null>(null);
+  readonly loteActivo = signal<AjusteLote | null>(null);
+  acuseVisible = false;
+  contraVisible = false;
+  folioKepler = '';
+  notas = '';
+  motivo = '';
+
+  readonly hayGuardados = computed(() => (this.resumen()?.lotes ?? []).some((l) => l.id !== null));
+  readonly puedeGenerar = computed(() => {
+    const r = this.resumen();
+    return !!r && r.tipo === 'full' && r.estado_folio === 'reconciled'
+      && r.lotes.some((l) => l.estado === 'sin_generar' || (l.estado === 'generado' && l.difiere_del_calculo));
+  });
+
+  readonly metricas = computed<MetricStripItem[]>(() => {
+    const r = this.resumen();
+    if (!r) return [];
+    return [
+      { label: 'Neto a costo sin IVA', value: r.neto_sin_iva, format: 'currency2', tone: r.neto_sin_iva < 0 ? 'bad' : 'default',
+        sub: 'entradas − salidas' },
+      { label: 'Entradas (N-A-30) sin IVA', value: r.bruto.entradas_sin_iva, format: 'currency2' },
+      { label: 'Salidas (N-D-30) sin IVA', value: r.bruto.salidas_sin_iva, format: 'currency2' },
+      { label: 'Renglones sin costo', value: r.renglones_sin_costo, format: 'number', tone: r.renglones_sin_costo ? 'warn' : 'muted',
+        sub: 'se ajustan, no se suman' },
+    ];
+  });
+
+  ngOnInit(): void {
+    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((p) => {
+      this.idDeRuta.set(p.get('id'));
+      this.cargar();
+    });
+  }
+
+  cargar(): void {
+    const id = this.id();
+    if (!id) return;
+    this.cargando.set(true);
+    this.error.set(null);
+    this.http.get<AjusteResumen>(`${this.base}/${id}/ajuste-kepler`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => { this.resumen.set(r); this.leidoEn.set(new Date()); this.cargando.set(false); },
+      error: (e: HttpErrorResponse) => { this.cargando.set(false); this.error.set(textoDeError(e, 'Error al leer el ajuste.')); },
+    });
+  }
+
+  generar(): void {
+    const id = this.id();
+    if (!id || this.ocupado()) return;
+    this.ocupado.set(true);
+    this.http.post<AjusteGenerarRespuesta>(`${this.base}/${id}/ajuste-kepler/generar`, {}).subscribe({
+      next: (g) => {
+        this.resumen.set(g.resumen);
+        this.leidoEn.set(new Date());
+        const extra = g.requieren_contraajuste.length ? ` · ${g.requieren_contraajuste.length} ya exportado(s) piden contraajuste` : '';
+        this.mensaje.set({ texto: `${g.creados} nuevo(s), ${g.actualizados} actualizado(s), ${g.sin_cambio} sin cambio${extra}.`, error: false });
+        this.ocupado.set(false);
+      },
+      error: (e: HttpErrorResponse) => { this.ocupado.set(false); this.mensaje.set({ texto: textoDeError(e, 'No se pudo generar.'), error: true }); },
+    });
+  }
+
+  exportar(l: AjusteLote, copia: boolean): void {
+    const id = this.id();
+    if (!id || !l.id || this.ocupado()) return;
+    this.ocupado.set(true);
+    this.http.post<AjusteExportarRespuesta>(`${this.base}/${id}/ajuste-kepler/lotes/${l.id}/exportar`, { copia }).subscribe({
+      next: (x) => {
+        descargar(x.archivo.nombre, x.archivo.contenido);
+        this.ocupado.set(false);
+        this.mensaje.set({ texto: copia ? 'Copia descargada: no la captures de nuevo.' : `Descargado ${x.archivo.nombre}. Captúralo en Kepler y registra el acuse.`, error: false });
+        this.cargar();
+      },
+      error: (e: HttpErrorResponse) => { this.ocupado.set(false); this.mensaje.set({ texto: textoDeError(e, 'No se pudo exportar.'), error: true }); },
+    });
+  }
+
+  abrirAcuse(l: AjusteLote): void { this.loteActivo.set(l); this.folioKepler = ''; this.notas = ''; this.acuseVisible = true; }
+  abrirContraajuste(l: AjusteLote): void { this.loteActivo.set(l); this.motivo = ''; this.contraVisible = true; }
+
+  acusar(): void {
+    const id = this.id();
+    const l = this.loteActivo();
+    if (!id || !l?.id || this.ocupado() || !this.folioKepler.trim()) return;
+    this.ocupado.set(true);
+    this.http.post<AjusteLote>(`${this.base}/${id}/ajuste-kepler/lotes/${l.id}/acuse`, { kepler_folio: this.folioKepler.trim(), notas: this.notas.trim() || undefined }).subscribe({
+      next: () => { this.ocupado.set(false); this.acuseVisible = false; this.mensaje.set({ texto: `Acuse guardado: ${this.folioKepler.trim()}.`, error: false }); this.cargar(); },
+      error: (e: HttpErrorResponse) => { this.ocupado.set(false); this.mensaje.set({ texto: textoDeError(e, 'No se pudo guardar el acuse.'), error: true }); },
+    });
+  }
+
+  contraajustar(): void {
+    const id = this.id();
+    const l = this.loteActivo();
+    if (!id || !l?.id || this.ocupado() || this.motivo.trim().length < 5) return;
+    this.ocupado.set(true);
+    this.http.post<AjusteLote>(`${this.base}/${id}/ajuste-kepler/lotes/${l.id}/contraajuste`, { motivo: this.motivo.trim() }).subscribe({
+      next: () => { this.ocupado.set(false); this.contraVisible = false; this.mensaje.set({ texto: 'Contraajuste creado: descárgalo y captúralo en Kepler.', error: false }); this.cargar(); },
+      error: (e: HttpErrorResponse) => { this.ocupado.set(false); this.mensaje.set({ texto: textoDeError(e, 'No se pudo crear el contraajuste.'), error: true }); },
+    });
+  }
+
+  seccionNombre(l: AjusteLote): string {
+    if (l.contraajuste_de) return 'Contraajuste de un documento ya capturado';
+    return l.seccion === 'folio' ? 'Del folio' : 'Negativos fuera del folio (suben a cero)';
+  }
+
+  estadoNombre(l: AjusteLote): string {
+    return ({ sin_generar: 'Sin generar', generado: 'Por descargar', exportado: 'Falta acuse', acusado: 'En Kepler', contraajustado: 'Contraajustado' } as const)[l.estado];
+  }
+
+  severidad(l: AjusteLote): Severidad {
+    return ({ sin_generar: 'secondary', generado: 'info', exportado: 'warn', acusado: 'success', contraajustado: 'secondary' } as const)[l.estado];
+  }
+
+  casoNombre(c: string): string {
+    const m: Record<string, string> = {
+      sobrante: 'Sobrante', faltante: 'Faltante', no_contado_pasa_a_cero: 'No contado: pasa a cero',
+      negativo_no_contado: 'Negativo no contado: sube a cero', negativo_aplastado_no_contado: 'Negativo (foto en 0) no contado',
+      negativo_aplastado_contado: 'Negativo (foto en 0) contado', negativo_fuera_del_folio: 'Negativo fuera del folio',
+    };
+    return m[c] ?? c;
+  }
+
+  num(v: number | string | null | undefined): string {
+    if (v === null || v === undefined) return '—';
+    return Number(v).toLocaleString('es-MX', { maximumFractionDigits: 4 });
+  }
+
+  pesos(v: number | string, dec = 2): string {
+    return Number(v).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+}
+
+function textoDeError(e: HttpErrorResponse, defecto: string): string {
+  const m = (e.error as { message?: unknown } | null)?.message;
+  return typeof m === 'string' ? m : defecto;
+}
+
+/** Descarga un texto como archivo, sin dependencias. */
+function descargar(nombre: string, contenido: string): void {
+  const blob = new Blob([contenido], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
