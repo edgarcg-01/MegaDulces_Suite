@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 59 KB, 674 líneas, 24 secciones.
+> **Índice navegable** — 61 KB, 685 líneas, 24 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -28,9 +28,9 @@
 | 484 | 514 | 3 | 15. Dos principios que atraviesan todo el trabajo |
 | 515 | 542 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
 | 543 | 575 | 3 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
-| 576 | 653 | 8 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
-| 654 | 702 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
-| 703 | 710 | 1 | Bitácora |
+| 576 | 664 | 10 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
+| 665 | 713 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
+| 714 | 721 | 1 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa
@@ -609,6 +609,17 @@ ningún producto asignado (55 de tienda, 16 de bodega) y 67 productos asignados 
 - Lo que sí depende: dirigir el recuento de «pasan a cero» y la lista de `ICR.Z1.12`. Para los 487 sin ubicación, el recuento tiene que **buscar**, no ir a un lugar.
 - ⭐ **Decisión del PM (principio 2): la captura completa el mapa sola** → nuevo item **`ICR.Z0.8`**. Cada producto contado en una ubicación donde no estaba asignado queda propuesto como asignación, con su origen «encontrado en el conteo». Después de la piloto, el mapa de productos de Yurécuaro sale casi completo sin que nadie lo capture.
 - **Lotes y caducidad (N4):** quedan **fuera de la piloto** y se evalúan con el ritmo ya medido; decisión del PM por defecto, Edgar la puede revertir.
+
+#### 18.3b El mismo producto, otra vez en el MISMO anaquel: ¿reemplaza o suma? (Edgar, 2026-12-01: *«en vez de reemplazar es mejor sumarlos»*)
+
+**Hoy (prod `c02e0ef60`):** la segunda captura de la misma persona, en el mismo rack y la misma vuelta, **reemplaza** a la primera; la pantalla dice «reemplazó tu captura de 12» y ofrece **«Sumar: 12 + 6 = 18»** en un toque (`ICR.M33`). Sin señal el aviso llega hasta que vuelve.
+
+**Medido el 2026-12-01** (folios 00016 y 00017, `inventory_count_scan_log`): **48 recapturas** de ese tipo; **21 traen la MISMA cantidad**, la mayoría a menos de 30 s de la anterior (doble toque o doble escaneo); el resto son correcciones (1,000,000 → 9; 130 → 0; 7 → 0) o casos ambiguos (60 → 8 a los 7 min). ⚠️ Universo chico y en parte de prueba: el 00016 se canceló.
+
+**Decisión del PM: Edgar tiene razón en el destino, no en sumar a ciegas.**
+- Sumar es lo que pasa en el piso (el producto está en el frente y al fondo, en dos repisas) y **le quita al contador la suma de cabeza**; además hace la cola sin red **independiente del orden** (sumar no depende de cuál sube primero), que es la clase de defecto que costó cuatro rechazos del verificador en T0.
+- Pero sumar a ciegas convierte en conteo de más las 21 repeticiones idénticas y cada corrección. Por eso → **nuevo item `ICR.Z1.14` (T1): sumar por defecto con dos candados**: (1) la pantalla muestra el acumulado del producto en ese anaquel, «llevas 18 (12 + 6)», con **«Deshacer»** de la última captura en un toque; (2) **misma cantidad, mismo producto y anaquel en menos de 60 s** → pregunta «¿otra vez 9?» con **«Sumar» / «Era el mismo»**. Corregir un número queda en **«Corregir»**, explícito. La ventana de 60 s se calibra con las recapturas del conteo del 2-dic.
+- **Mañana 2-dic no cambia** (nada se suelta antes del conteo, P5): la guía dice contar todo el producto del anaquel antes de capturarlo y tocar «Sumar» si aparece más.
 
 ### 18.4 ¿Cómo sabe el contador lo que ya contó y no se brinca a otro rack por accidente?
 
