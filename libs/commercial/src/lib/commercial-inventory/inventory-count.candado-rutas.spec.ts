@@ -95,7 +95,9 @@ describe('AJE-2a · el instrumento antes que la medición', () => {
 describe('AJE-2a · ninguna ruta sin candado', () => {
   it('el controlador declara las rutas que decimos (si cambia el número, se revisa a mano)', () => {
     // No es un número mágico: es el testigo de que alguien agregó o quitó una puerta.
-    expect(RUTAS.length).toBe(29);
+    // `[ICR.Z1.8]` `[ICR.Z1.10]` 29 → 33: segunda firma, contraajuste, su aprobación y las sospechas
+    // de causa (las cuatro con `@RequirePermissions` y SIN `@ContadorPuede`: revelan el teórico).
+    expect(RUTAS.length).toBe(33);
   });
 
   it.each(RUTAS.map((r) => [`${r.metodo} /${r.ruta}`, r] as const))(

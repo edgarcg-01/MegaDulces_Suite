@@ -387,6 +387,46 @@ export class InventoryCountController {
   }
 
   /**
+   * `[ICR.Z1.10]` La segunda firma del ajuste de un inventario total (por monto). La misma llave
+   * que reconciliar, pero OTRA persona: `reconcile` rechaza si quien aprobó es quien cierra.
+   * Ciega para el contador (no lleva `@ContadorPuede`): devuelve valores del ajuste.
+   */
+  @Post(':id/approve-adjustment')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
+  @ApiOperation({ summary: 'Inventario total: segunda firma del ajuste (por monto)' })
+  approveAdjustment(@Param('id') id: string, @Body() body: { notes?: string }) {
+    return this.service.approveAdjustment(id, body ?? {});
+  }
+
+  /** `[ICR.Z1.10]` Contraajuste de un inventario total reconciliado (no se edita: se corrige). */
+  @Post(':id/items/:itemId/counter-adjust')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
+  @ApiOperation({ summary: 'Inventario total: proponer un contraajuste ligado al renglón' })
+  counterAdjust(
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @Body() body: { quantity_delta: number; reason_code: string; notes: string },
+  ) {
+    return this.service.counterAdjust(id, itemId, body);
+  }
+
+  /** `[ICR.Z1.10]` Aprueba un contraajuste: ni quien lo propuso ni quien contó o resolvió. */
+  @Post(':id/counter-adjustments/:caId/approve')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
+  @ApiOperation({ summary: 'Inventario total: aprobar un contraajuste (otra persona)' })
+  approveCounterAdjustment(@Param('id') id: string, @Param('caId') caId: string) {
+    return this.service.approveCounterAdjustment(id, caId);
+  }
+
+  /** `[ICR.Z1.8]` Sospechas sugeridas por renglón con diferencia (sólo lectura; revela el teórico). */
+  @Get(':id/cause-suggestions')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Sospechas de causa por diferencia (sin venta desde el último inventario; familia NO MEDIDA)' })
+  causeSuggestions(@Param('id') id: string) {
+    return this.service.causeSuggestions(id);
+  }
+
+  /**
    * **Cancelar = ABANDONAR el folio. No toca stock** — eso es `reconcile`.
    *
    * Acepta CUALQUIERA de las dos llaves a propósito (WMS-REC.16). Hasta acá sólo
