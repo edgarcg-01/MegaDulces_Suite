@@ -33,6 +33,7 @@ import {
 import {
   ROTULO_ZONA,
   TEXTO_ESTADO,
+  TEXTO_CORTO,
   anaquelesDelMapa,
   avisosAfirmables,
   enMisZonas,
@@ -131,7 +132,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
            [Actualizar]. -->
       <div class="sp-ancla">
         <div class="sp-ancla-1">
-          <span class="sp-folio">{{ compuerta()?.folio?.folio || 'Folio' }} · {{ compuerta()?.folio?.tipo === 'full' ? 'Total' : 'Cíclico' }}</span>
+          <!-- [ICR.UI.11] Sin repetir el folio: el título de la página ya lo dice. -->
           <span class="sp-zona">
             @if (compuerta()?.alcance?.rol === 'capitan') { Capitán · todas las zonas }
             @else if (compuerta()?.alcance?.zonas; as zs) { Tu zona: {{ rotulosZonas(zs) }} }
@@ -167,14 +168,27 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
 
       <app-load-state [loading]="cargando() && !compuerta()" [error]="error()" [isEmpty]="false" (retry)="cargar()">
         @if (compuerta(); as c) {
-          <!-- (2) Qué hacer ahora: UNA línea, generada (contrato §2.2). -->
-          <p class="sp-ahora" role="status">{{ queHacer() }}</p>
+          <!--
+            ⭐⭐ [ICR.UI.11] JERARQUÍA (Edgar, prueba de campo 2-dic: «qué necesita ver, qué tamaño, qué
+            prioridad; la menor cantidad de scroll, nada de saturación»). El supervisor sólo MIRA y
+            RESUELVE. (1) Una franja grande con el estado: «N cosas por resolver» o «Todo en orden»,
+            contando TODO (también lo anotado sin nombre). (2) Lo que resolver, un renglón y un botón
+            cada uno. (3) El mapa con el avance en su título. Lo demás, plegado.
+          -->
+          <p class="sp-estado" [class.sp-estado--pendiente]="porResolver() > 0" role="status">
+            @if (porResolver() > 0) {
+              <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+              <span><b>{{ porResolver() }}</b> {{ porResolver() === 1 ? 'cosa por resolver' : 'cosas por resolver' }}</span>
+            } @else {
+              @if (lecturaCola() === 'ok' && afirmable()) { <i class="pi pi-check-circle" aria-hidden="true"></i> }
+              <span>{{ queHacer() }}</span>
+            }
+          </p>
 
-          <!-- (3) Atiende ahora: máximo 5, por urgencia, un botón cada uno y el dato completo. -->
-          <div class="sp-bloque">
-            <h3 class="sp-h">Atiende ahora</h3>
+          <div class="sp-bloque sp-resolver">
+            <h3 class="sr-only">Por resolver</h3>
             <!-- [ICR.Z1.17] Lo anotado sin nombre pasaría a cero: primero, con su botón. -->
-            <app-inventory-sin-nombre-aviso [countId]="countId()" />
+            <app-inventory-sin-nombre-aviso [countId]="countId()" (cuantos)="sinNombreN.set($event)" />
             @if (lecturaCola() !== 'ok') {
               <p class="sp-nada" [attr.aria-label]="lecturaCola() === 'error' ? 'Sin dato: no se pudo leer la cola' : 'Leyendo la cola'">—</p>
             } @else if (avisos().length) {
@@ -191,7 +205,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
               }
               @if (!afirmable()) { <p class="sp-nomedido">Puede faltar algo: no se pudo leer todo.</p> }
             } @else if (afirmable()) {
-              <p class="sp-nada">Nada pendiente en tu zona.</p>
+              <!-- [ICR.UI.11] La franja de arriba ya dice «Todo en orden». -->
             } @else {
               <p class="sp-nada" aria-label="Sin dato: no se pudo leer todo">—</p>
             }
@@ -200,22 +214,18 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
           <!-- (7) La compuerta sube a principal cuando se acabaron los anaqueles del conteo. -->
           @if (compuertaPrincipal()) { <ng-container *ngTemplateOutlet="compuertaTpl; context: { $implicit: c }" /> }
 
-          <!-- (4) Avance de la zona: dos renglones de texto, sin barra apilada (1.01:1 en oscuro). -->
-          <div class="sp-bloque">
-            <h3 class="sp-h">Avance de {{ alcanceTexto() }}</h3>
-            @if (lecturaCola() === 'ok') {
-              @for (l of lineasAvance(); track $index) { <p class="sp-linea">{{ l.antes }}<b>{{ l.cifra }}</b>{{ l.despues }}</p> }
-              @if (vueltaUnoLista()) {
-                <p class="sp-listo" role="status"><i class="pi pi-check-circle" aria-hidden="true"></i> Se acabó el primer conteo: ya pueden comer por turnos.</p>
-              }
-            } @else { <p class="sp-nada" aria-label="Sin dato">—</p> }
-          </div>
-
-          <!-- (5) Mapa: cada anaquel con su estado en texto + ícono + color; toque → detalle. -->
+          <!-- (4)+(5) [ICR.UI.11] El avance VA EN el título del mapa: dos números, no un bloque. Cada
+               cuadro: anaquel, estado corto e ícono, y quién lo tiene (así la tabla de personas sobra). -->
           <div class="sp-bloque">
             <h3 class="sp-h">Anaqueles de {{ alcanceTexto() }}</h3>
             @if (lecturaCola() !== 'ok') { <p class="sp-nada" aria-label="Sin dato">—</p> }
             @else {
+              <p class="sp-avance">
+                @for (l of lineasAvance(); track $index) { <span class="sp-avance-l">{{ l.antes }}<b>{{ l.cifra }}</b>{{ l.despues }}</span> }
+              </p>
+              @if (vueltaUnoLista()) {
+                <p class="sp-listo" role="status"><i class="pi pi-check-circle" aria-hidden="true"></i> Se acabó el primer conteo: ya pueden comer por turnos.</p>
+              }
               @for (z of zonasDelMapa(); track z) {
                 <h4 class="sp-h4">{{ rotuloZona(z) }}</h4>
                 <ul class="sp-mapa">
@@ -224,7 +234,10 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
                       <button type="button" class="sp-rack" [class]="'sp-rack sp-e-' + a.estado" (click)="abrirAnaquel(a.id)"
                               [attr.aria-label]="'Anaquel ' + a.codigo + ': ' + textoEstado(a.estado) + '. Ver el detalle'">
                         <span class="sp-rack-cod">{{ a.codigo }}</span>
-                        <span class="sp-rack-est"><i [class]="'pi ' + iconoEstado(a.estado)" aria-hidden="true"></i> {{ textoEstado(a.estado) }}</span>
+                        <span class="sp-rack-est"><i [class]="'pi ' + iconoEstado(a.estado)" aria-hidden="true"></i> {{ textoCorto(a.estado) }}</span>
+                        @if (a.quien && (a.estado === 'v1_en_curso' || a.estado === 'v2_en_curso' || a.estado === 'detenido')) {
+                          <span class="sp-rack-quien">{{ primerNombre(a.quien) }}</span>
+                        }
                       </button>
                     </li>
                   }
@@ -237,8 +250,12 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
           <!-- (6) Tu gente. [ICR.UI.S] Con GET …/supervisor/people: anaquel y nivel, ritmo, última
                captura por la hora del TELÉFONO; toque en el nombre → su recorrido de hoy. Si esa
                lectura falla, se dice y queda la lista de la cola (lo que sí se sabe). -->
+          <!-- [ICR.UI.11] Plegado: quién está en qué anaquel ya lo dicen los cuadros del mapa; quien se
+               detuvo sale arriba, en lo que resolver. Aquí, el detalle por persona a un toque. -->
+          <details class="sp-det sp-gente-det">
+          <summary>Personas contando y su recorrido</summary>
           <div class="sp-bloque">
-            <h3 class="sp-h">Tu gente</h3>
+            <h3 class="sp-h sr-only">Tu gente</h3>
             @if (lecturaGente() === 'ok' && piso(); as g) {
               @if (g.personas.length) {
                 <table class="sp-tabla sp-gente">
@@ -285,6 +302,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
               <p class="sp-nada">Nadie tiene un anaquel tomado ahora.</p>
             }
           </div>
+          </details>
 
           <!-- [ICR.UI.9] Mientras hay anaqueles abiertos la compuerta es UNA línea: sus cinco revisiones
                no le piden nada al supervisor todavía. Completa, cuando ya se puede firmar (arriba). -->
@@ -670,6 +688,14 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
     .sp-edad--vieja { color: var(--bad-soft-fg); background: var(--bad-soft-bg); font-weight: var(--fw-bold); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); }
     /* (2) La línea de qué hacer ahora: lo primario. */
     .sp-ahora { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-bold); color: var(--fg-1); }
+    /* [ICR.UI.11] La franja del estado: lo primero que se lee, grande; ámbar sólo si hay algo que resolver. */
+    .sp-estado { margin: 0; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4);
+      border-radius: var(--radius-md, 10px); font-size: var(--fs-lg); font-weight: var(--fw-bold);
+      background: var(--ok-soft-bg); color: var(--ok-soft-fg); }
+    .sp-estado--pendiente { background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
+    .sp-avance { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+    .sp-avance b { color: var(--fg-1); }
+    .sp-rack-quien { font-size: var(--fs-xs); color: var(--fg-2); }
     .sp-linea { margin: 0; font-size: var(--fs-body); color: var(--fg-1); font-variant-numeric: tabular-nums; }
     .sp-compuerta--principal { padding: var(--sp-3); border: 2px solid var(--focus-ring); border-radius: var(--r-lg); }
     .sp-folio { font-weight: var(--fw-bold); color: var(--fg-1); }
@@ -1027,6 +1053,14 @@ export class InventorySupervisorPanelComponent implements OnInit {
   readonly avisosVisibles = computed(() => (this.todosLosAvisos() ? this.avisos() : this.avisos().slice(0, this.maxAvisos)));
 
   /** `[ICR.UI.J]` La UNA línea de qué hacer ahora (contrato §2.2). */
+  /** `[ICR.UI.11]` Lo anotado sin nombre que ve este supervisor (lo emite su aviso al leer). */
+  readonly sinNombreN = signal(0);
+  /** `[ICR.UI.11]` TODO lo que hay por resolver: avisos de la cola + productos sin nombre. */
+  readonly porResolver = computed(() => (this.lecturaCola() === 'ok' ? this.avisos().length : 0) + this.sinNombreN());
+  /** `[ICR.UI.11]` El estado del cuadro en una o dos palabras (el largo va en su aria-label). */
+  textoCorto(e: EstadoAnaquel): string { return TEXTO_CORTO[e]; }
+  /** `[ICR.UI.11]` «Ana Villaseñor» → «Ana»: cabe en el cuadro y se reconoce en el piso. */
+  primerNombre(n: string | null | undefined): string { return String(n ?? '').trim().split(/\s+/)[0] ?? ''; }
   readonly queHacer = computed(() => {
     const c = this.compuerta();
     const ids = new Set(this.anaqueles().map((a) => a.id));

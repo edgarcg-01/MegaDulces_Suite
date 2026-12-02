@@ -139,13 +139,13 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     // [ICR.UI.J] Ancla: en qué conteo va y la edad del dato, siempre.
     expect(t).toContain('Primer conteo en curso');
     expect(t).toMatch(/Dato de hace \d+ s/);
-    // La UNA línea de qué hacer ahora.
-    expect(f.nativeElement.querySelector('.sp-ahora')?.textContent).toContain('1 cosa te espera');
+    // [ICR.UI.11] La franja de estado cuenta TODO lo que hay por resolver.
+    expect(f.nativeElement.querySelector('.sp-estado')?.textContent).toContain('1 cosa por resolver');
     expect(f.nativeElement.querySelectorAll('.sp-cond')).toHaveLength(5);
     // La bodega no es de su zona: ni en el mapa.
     expect(t).not.toContain('BA01');
     // Estados con texto, nunca sólo color.
-    expect(t).toContain('Vacío confirmado');
+    expect(t).toContain('Vacío'); // [ICR.UI.11] corto en el cuadro; el largo va en su aria-label
     // [ICR.UI.J] No «Detenido»: se sabe que no LLEGAN capturas, no que la persona pare.
     expect(t).toContain('Sin capturas recibidas');
     expect(t).not.toContain('Detenido');
@@ -219,7 +219,9 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
   it('CONTROL: con la cola leída y nada que atender, SÍ dice «Nada pendiente»', async () => {
     const tranquilo = { ...tablero, racks: [tablero.racks[1]] };
     const f = await montar(compuerta(), [], { tablero: tranquilo });
-    expect(texto(f)).toContain('Nada pendiente en tu zona.');
+    // [ICR.UI.11] Nada que resolver: la franja lo dice en verde, sin un renglón aparte.
+    expect(f.nativeElement.querySelector('.sp-estado--pendiente')).toBeNull();
+    expect(f.nativeElement.querySelector('.sp-estado')?.textContent).toContain('Todo en orden');
   });
 
   it('⛔ [ICR.UI.J] las cajas sin piezas por caja no se pudieron leer: «—», no «Nada pendiente»', async () => {
@@ -262,7 +264,7 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     const html = f.nativeElement.innerHTML as string;
     expect(html.indexOf('sp-compuerta--principal')).toBeGreaterThan(-1);
     expect(html.indexOf('Antes de firmar el acta')).toBeLessThan(html.indexOf('Anaqueles de'));
-    expect(f.nativeElement.querySelector('.sp-ahora')?.textContent).toContain('cosa');
+    expect(f.nativeElement.querySelector('.sp-estado')?.textContent).toContain('cosa');
   });
 
   it('[ICR.UI.J] el resultado va JUNTO al botón y se va a los 5 s', async () => {
@@ -526,7 +528,7 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
       const f = await montar(compuerta(), [], { gente: cuerpo as GenteDelFolio });
       const t = texto(f);
       expect(t).toContain('No se pudo leer dónde está cada quien.');
-      expect(t).toContain('Atiende ahora');
+      expect(t).toContain('Por resolver');
       expect(t).toContain('TA01');
     });
   }

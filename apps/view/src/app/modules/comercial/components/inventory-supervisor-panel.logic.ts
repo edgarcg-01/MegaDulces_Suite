@@ -49,6 +49,20 @@ export const TEXTO_ESTADO: Readonly<Record<EstadoAnaquel, string>> = {
   detenido: 'Sin capturas recibidas',
 };
 
+/**
+ * `[ICR.UI.11]` El estado en el CUADRO del mapa, en una o dos palabras (el largo va en el aria-label).
+ * El conteo se lee del título del mapa y del color; «2.º» sólo cuando ya es el segundo.
+ */
+export const TEXTO_CORTO: Readonly<Record<EstadoAnaquel, string>> = {
+  sin_empezar: 'Sin empezar',
+  v1_en_curso: 'Contando',
+  v1_cerrada: 'Cerrado',
+  v2_en_curso: 'Contando 2.º',
+  v2_cerrada: 'Cerrado 2.º',
+  vacio_confirmado: 'Vacío',
+  detenido: 'Sin capturas',
+};
+
 /** `[ICR.UI.J]` El ícono de cada estado (contrato §2.5: texto + ícono + color, nunca sólo color). */
 export const ICONO_ESTADO: Readonly<Record<EstadoAnaquel, string>> = {
   sin_empezar: 'pi-circle',

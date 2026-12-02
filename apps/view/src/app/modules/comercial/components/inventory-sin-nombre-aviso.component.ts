@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { HttpClient, type HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -133,6 +133,8 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
 })
 export class InventorySinNombreAvisoComponent {
   readonly countId = input.required<string>();
+  /** `[ICR.UI.11]` Cuántos pendientes ve este supervisor: el panel los suma a «N cosas por resolver». */
+  readonly cuantos = output<number>();
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
   private readonly base = `${environment.apiUrl}/commercial/inventory/counts`;
@@ -173,7 +175,7 @@ export class InventorySinNombreAvisoComponent {
   private leer() {
     return this.http.get<Lectura>(`${this.base}/${this.countId()}/sin-nombre`).pipe(
       switchMap((l) => {
-        if (l && (l.medido === false || Array.isArray((l as { pendientes?: unknown }).pendientes))) { this.lectura.set(l); this.error.set(false); }
+        if (l && (l.medido === false || Array.isArray((l as { pendientes?: unknown }).pendientes))) { this.lectura.set(l); this.error.set(false); this.cuantos.emit(l.medido ? l.pendientes.length : 0); }
         else { this.lectura.set(null); this.error.set(true); }
         return of(null);
       }),
