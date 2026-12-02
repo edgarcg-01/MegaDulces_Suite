@@ -40,10 +40,20 @@ import {
 } from './conteo-anaquel';
 import {
   decisionDeCierre, instruccionDelContador, leerEtiqueta, nivelInicial, nivelesSinVisitar, nombreDeVuelta,
-  botonesDeUnidad, lineasDeAnotado, palabraDeUnidad, pareceEscaneoEnCantidad, repartirSinVisitar, rotuloDelNivel, textoDelEstado, tiraDeNiveles,
+  botonesDeUnidad, lineasDeAnotado, palabraDeUnidad, pareceEscaneoEnCantidad, preguntaDelFactor, repartirSinVisitar, rotuloDelNivel, textoDelEstado, tiraDeNiveles,
   type Anotado, type NivelDeLaTira, type RespuestaDeNivel,
 } from './conteo-niveles';
 import { SENALES, type TipoDeSenal } from './conteo-senal';
+import { loContasteEnElPrimero, textoNoSeAnoto } from './conteo-no-anotado';
+// `[ICR.Z1.18]` La hoja «Buscar producto» (agente T): búsqueda en vivo, «En este anaquel» primero, sin señal.
+import { BuscadorDeProductoConteoComponent, type ProductoElegidoDelBuscador } from '../components/buscador-de-producto-conteo.component';
+// `[ICR.Z1.4]` La captura mixta («3 cajas + 7 piezas»), reglas y textos probados aparte.
+import { admiteDecimales, agregarParte, cuentaDeLaMixta, cuerpoDeLaMixta, siguienteUnidad, textoDePartes, type ParteDeLaMixta } from './conteo-mixta';
+// `[ICR.Z1.16]` Ayuda automática por niveles (agente L): textos y reglas probados aparte.
+import {
+  avisosNuevos, duenoAjenoDelNivel, primerPasoDeAyuda, repartoDeLaAyuda, textoDeAyuda, textoDeMiParte, textoNivelDeOtro,
+  type AyudaDeLaCola,
+} from './conteo-ayuda';
 import { HapticService } from '../../../core/services/haptic.service';
 
 /**
@@ -118,6 +128,7 @@ interface CandidatoDeBusqueda {
     ToastModule,
     TooltipModule,
     CantidadFisicaDirective,
+    BuscadorDeProductoConteoComponent,
 ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -140,7 +151,7 @@ interface CandidatoDeBusqueda {
         <header class="surf-page-head ic-head">
           <div class="surf-page-head-text">
             <h1>Conteo de inventario</h1>
-            <p class="surf-page-sub">Escanea el código y registra la cantidad física. No verás el teórico.</p>
+            <p class="surf-page-sub">Escanea el código y registra la cantidad física. Cuenta lo que hay; no verás cuánto dice el sistema.</p>
           </div>
           <!--
             [ICR.M22] LA UNICA salida mientras no se esta contando. La pantalla ya no lleva
@@ -473,7 +484,7 @@ interface CandidatoDeBusqueda {
             <i class="pi pi-stopwatch"></i>
             <!-- [ICR.T0] Sin lectura la fase es «—»: decir «Fase 1 · Primer conteo» sería inventarla. -->
             <h2>@if (currentPass() !== null) {{{ currentPass() === 1 ? 'Primer conteo' : 'Segundo conteo' }}} @else {Conteo}</h2>
-            <p>Al iniciar entras en modo conteo: la app queda fija en esta pantalla hasta que toques <b>Terminar</b>.</p>
+            <p>Al iniciar entras en modo conteo: la app queda fija en esta pantalla hasta que toques <b>Salir del conteo</b>.</p>
             <button pButton class="ic-start-btn" [loading]="starting()" (click)="startCount()"><span class="p-button-icon p-button-icon-left pi pi-play" aria-hidden="true"></span><span class="p-button-label">Iniciar conteo</span></button>
           </div>
         }
@@ -525,17 +536,39 @@ interface CandidatoDeBusqueda {
           <!-- [ICR.Z1.3] Auditoria: dialog NATIVO modal (showModal): pagina inerte, foco contenido; Esc no lo cierra (hay que confirmar). -->
           <dialog #cambioDialog class="ic-cambio ic-cambio-dlg" aria-labelledby="ic-cambio-titulo" aria-describedby="ic-cambio-donde" (cancel)="$event.preventDefault()">
             @if (anaquelPorConfirmar(); as nuevo) {
-                <p id="ic-cambio-titulo" class="ic-cambio-titulo">Tu anaquel ahora es</p>
+                <!-- [ICR.Z1.16] Sin anaquel libre la cola da AYUDA por niveles: la misma ventana dice a quien y con que niveles. -->
+                <p id="ic-cambio-titulo" class="ic-cambio-titulo">@if (textoAyuda()) {Vas a ayudar en} @else {Tu anaquel ahora es}</p>
                 <p class="ic-cambio-codigo">{{ nuevo.code }}</p>
+                @if (textoAyuda(); as ta) {<p class="ic-cambio-ayuda">{{ ta }}</p>}
                 <p id="ic-cambio-donde" class="ic-cambio-donde">@if (dondeEsta(nuevo); as donde) {<span>{{ donde }}</span><span aria-hidden="true"> · </span>}<span>{{ nombreDeVuelta(nuevo.pass) }}</span></p>
-                <label class="ic-label" for="ic-cambio-etiqueta">@if ((nuevo.niveles ?? []).length) {Escanea la etiqueta del nivel 1 de {{ nuevo.code }}} @else {Escanea la etiqueta del anaquel}</label>
+                <label class="ic-label" for="ic-cambio-etiqueta">@if (primerPasoAyuda(); as pp) { {{ pp }} } @else if ((nuevo.niveles ?? []).length) {Escanea la etiqueta del nivel 1 de {{ nuevo.code }}} @else {Escanea la etiqueta del anaquel}</label>
                 <input #etiquetaInput id="ic-cambio-etiqueta" pInputText type="text" class="ic-input ic-cambio-input"
                        inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"
                        [(ngModel)]="etiquetaEscaneada" (keydown.enter)="alEscanearEnLaVentana()" />
                 @if (etiquetaNoEs(); as otra) {
                   <p class="ic-cambio-no" role="alert">@if (esCodigoDeProducto(otra)) {Eso es un producto. Escanea la etiqueta del anaquel {{ nuevo.code }}.} @else {{{ otra }} no es una etiqueta de {{ nuevo.code }}.}</p>
                 }
+                @if (etiquetaDeOtro(); as quien) {
+                  <p class="ic-cambio-no" role="alert">Ese nivel lo cuenta {{ quien }}. @if (primerPasoAyuda(); as pp) { {{ pp }}. }</p>
+                }
                 <button pButton class="ic-cambio-ok" (click)="confirmarAnaquel()"><span class="p-button-icon p-button-icon-left pi pi-map-marker" aria-hidden="true"></span><span class="p-button-label">Ya estoy ahí</span></button>
+            }
+          </dialog>
+          <!--
+            ⭐⭐ [ICR.Z1.16] AVISO A LA DUEÑA: «Te ayuda Pedro con los niveles 4 y 5». Dialog nativo modal,
+            un boton. El lector sigue mandando: lo escaneado aqui cierra el aviso y se atiende como
+            siempre (no se pierde un escaneo por una ventana). Esc = Entendido.
+          -->
+          <dialog #ayudaDialog class="ic-ayuda-dlg" aria-labelledby="ic-ayuda-titulo" (cancel)="$event.preventDefault(); entendiAviso()">
+            @if (avisosAyuda().length) {
+              <p id="ic-ayuda-titulo" class="ic-ayuda-titulo"><i class="pi pi-users" aria-hidden="true"></i> {{ rackActual()?.code }}</p>
+              @for (a of avisosAyuda(); track a.llave) {<p class="ic-ayuda-texto">{{ a.texto }}</p>}
+              <p class="ic-ayuda-nota">Sigue con tus niveles; los suyos no los cuentes.</p>
+              <label class="ic-label" for="ic-ayuda-escaneo">O escanea y sigue contando</label>
+              <input #ayudaEscaneo id="ic-ayuda-escaneo" pInputText type="text" class="ic-input ic-cambio-input"
+                     inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"
+                     [(ngModel)]="escaneoEnAviso" (keydown.enter)="entendiAviso()" />
+              <button pButton type="button" class="ic-ayuda-ok" (click)="entendiAviso()"><span class="p-button-label">Entendido</span></button>
             }
           </dialog>
           <!--
@@ -610,23 +643,17 @@ interface CandidatoDeBusqueda {
                   se esta escribiendo». Era un chip chico junto a «Termine»: ahora es lo primero y lo
                   mas grande de la zona pegada, con la vuelta, y se ve mientras se teclea.
                 -->
-                <div class="ic-anaquel" [attr.aria-label]="'Estás contando en el anaquel ' + r.code + (rotuloNivel() ? ', ' + rotuloNivel() : '') + ', ' + nombreDeVuelta(r.pass)">
+                <div class="ic-anaquel" [class.ic-anaquel--compacto]="!!resolved()" [attr.aria-label]="'Estás contando en el anaquel ' + r.code + (rotuloNivel() ? ', ' + rotuloNivel() : '') + ', ' + nombreDeVuelta(r.pass)">
                   <!-- [ICR.Z1.3] «TC06 · nivel 2 de 5»: donde estoy parado, grande y de un vistazo. -->
                   <span class="ic-anaquel-codigo">{{ r.code }}</span>
                   @if (rotuloNivel(); as rn) {<span class="ic-anaquel-nivel">{{ rn }}</span>}
                   <span class="ic-anaquel-meta">@if (dondeEsta(r); as donde) {<span>{{ donde }}</span><span aria-hidden="true"> · </span>}<span>{{ nombreDeVuelta(r.pass) }}</span></span>
+                  <!-- [ICR.Z1.16] Quien ayuda ve a quien ayuda; la dueña ve quien le ayuda (sin cantidades). -->
+                  @if (ayudaActual(); as a) {<span class="ic-anaquel-ayuda"><i class="pi pi-users" aria-hidden="true"></i> Ayudas a {{ a.dueno.nombre }}</span>}
+                  @else if (conAyudaDe(); as quien) {<span class="ic-anaquel-ayuda"><i class="pi pi-users" aria-hidden="true"></i> Te ayuda {{ quien }}</span>}
                 </div>
                 @if (porSubir() > 0 || !offline.online()) {
                   <span class="ic-nube" role="status"><i class="pi" [class.pi-cloud-upload]="offline.online()" [class.pi-ban]="!offline.online()" aria-hidden="true"></i> @if (!offline.online()) {Sin señal · }{{ porSubir() }} por subir</span>
-                }
-                <!-- [ICR.Z1.3] Contrato §2 fila 10: «Terminé» sólo sin producto en curso (no se toca al teclear). -->
-                @if (!resolved() && !code().trim()) {
-                  <button pButton size="small" class="ic-rack-listo" [loading]="cerrandoRack()"
-                          (click)="terminarRack()"
-                          [attr.aria-label]="'Terminé el anaquel ' + r.code + ', dame el siguiente'">
-                    <span class="p-button-icon pi pi-check" aria-hidden="true"></span>
-                    <span class="ic-rack-listo-txt">Terminé el anaquel {{ r.code }}</span>
-                  </button>
                 }
               } @else if (pidiendoRack()) {
                 <span class="ic-rack-esperando"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando tu anaquel…</span>
@@ -663,15 +690,30 @@ interface CandidatoDeBusqueda {
             @if (tira().length && !resolved()) {
               <div class="ic-niveles" role="group" aria-label="Niveles del anaquel">
                 @for (n of tira(); track n.bin_id) {
+                  <!-- [ICR.Z1.16] El nivel de otra persona se ve (icono de persona + su nombre al leerlo), no se elige. -->
                   <button type="button" class="ic-nivel" [class.ic-nivel--actual]="n.actual"
                           [class.ic-nivel--contado]="n.estado === 'contado'" [class.ic-nivel--vacio]="n.estado === 'vacio'"
+                          [class.ic-nivel--otro]="!!deOtro(n)"
                           [attr.aria-pressed]="n.actual" [attr.aria-label]="textoNivel(n)" (click)="elegirNivel(n)">
-                    <i class="pi" [class.pi-check]="n.estado === 'contado'" [class.pi-minus]="n.estado === 'vacio'" [class.pi-circle]="n.estado === 'pendiente'" aria-hidden="true"></i>
+                    @if (deOtro(n)) {<i class="pi pi-user" aria-hidden="true"></i>}
+                    @else {<i class="pi" [class.pi-check]="n.estado === 'contado'" [class.pi-minus]="n.estado === 'vacio'" [class.pi-circle]="n.estado === 'pendiente'" aria-hidden="true"></i>}
                     <span class="ic-nivel-num">{{ n.nivel ?? n.code }}</span>
                   </button>
                 }
               </div>
             }
+                <!-- [ICR.Z1.3] Contrato §2 fila 10: «Terminé» sólo sin producto en curso. (auditoria visual, 4) Secundario con contorno neutro y DEBAJO de la tira: no es lo primero que se ve al llegar. -->
+                @if (rackActual(); as r) {
+                @if (!resolved() && !code().trim()) {
+                  <button pButton size="small" severity="secondary" [outlined]="true" class="ic-rack-listo" [loading]="cerrandoRack()"
+                          (click)="terminarRack()"
+                          [attr.aria-label]="(reparto()?.partido ? 'Terminé mis niveles de ' : 'Terminé el anaquel ') + r.code + ', dame el siguiente'">
+                    <span class="p-button-icon pi pi-check" aria-hidden="true"></span>
+                    <!-- [ICR.Z1.16] Anaquel compartido: cada quien cierra SUS niveles. -->
+                    <span class="ic-rack-listo-txt">@if (reparto()?.partido) {Terminé mis niveles de {{ r.code }}} @else {Terminé el anaquel {{ r.code }}}</span>
+                  </button>
+                }
+                }
             <!-- [ICR.Z1.3] Contrato §3: «Anotado» se queda hasta el siguiente escaneo, con Deshacer. -->
             @if (lineasAnotado(); as l) {
               <div class="ic-anotado" role="status" aria-live="polite">
@@ -682,19 +724,50 @@ interface CandidatoDeBusqueda {
                 <button pButton type="button" [text]="true" severity="secondary" class="ic-anotado-deshacer" (click)="deshacerAnotado()"><span class="p-button-label">Deshacer esta captura</span></button>
               </div>
             }
+            @if (buscadorAbierto() && selectedFolioId(); as folioId) {
+              <app-buscador-de-producto-conteo
+                [folioId]="folioId"
+                [aisleId]="rackActual()?.aisle_id ?? null"
+                [aisleCode]="rackActual()?.code ?? null"
+                [textoInicial]="buscadorTexto()"
+                [barcodeEscaneado]="codigoCruzado()"
+                [productoMarcado]="buscadorMarcado()"
+                (elegido)="alElegirEnElBuscador($event)"
+                (sinNombre)="anotarSinNombre()"
+                (cerrar)="cerrarBuscador()" />
+            }
+            <!-- [ICR.Z1.17] El supervisor ya le puso nombre a un escaneo sin nombre de este telefono: una linea, sin rojo. -->
+            @for (n of offline.nombradasPorElSupervisor(); track n.scan_uuid) {
+              <p class="ic-nombrada" role="status"><i class="pi pi-check" aria-hidden="true"></i> El supervisor ya le puso nombre: <b>{{ n.nombre || 'un producto' }}</b></p>
+            }
+            <!-- (auditoria visual pm-11) «Lo cuenta otro»: NO se anoto. Tarjeta neutral (informacion, no exito ni error), sin aviso efimero. -->
+            @if (noAnotado(); as na) {
+              <div class="ic-no-anotado" role="status" aria-live="polite">
+                <i class="pi pi-info-circle" aria-hidden="true"></i>
+                <p class="ic-no-anotado-texto">{{ na }}</p>
+              </div>
+            }
             <!-- Criterio (1): que hacer ahora, en una linea. -->
+            <!-- (auditoria visual, ronda 4) Con producto en curso la linea del producto SUSTITUYE a la instruccion (contrato §2 fila 2): son 24 px que «Anotar» necesita con el teclado abierto. -->
+            @if (!resolved()) {
             <p class="ic-instruccion" role="status" aria-live="polite">{{ instruccion() }}</p>
+            }
+            @if (codigoCruzado() && !resolved() && !notFound()) {
+              <p class="ic-no-es-este-aviso" role="status">Código <b>{{ codigoCruzado() }}</b>: escribe el nombre del producto que tienes en la mano.</p>
+            }
             @if (resolving()) {
               <div class="ic-prod ic-prod-loading"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando producto…</div>
             } @else if (resolved()) {
-              <div class="ic-prod ic-prod-ok" aria-live="polite">
+              <!--
+                (auditoria visual del PM, ronda 2, pm-41/42) UNA sola linea de producto mientras se anota:
+                «Ferrero Rocher 24P · Caja de 24 piezas · Cambiar». Con el teclado abierto (390 x 490) no
+                caben la tarjeta de 95 px y ademas la cantidad, la unidad, la cuenta y «Anotar». La marca
+                sale de esta linea (no decide nada al contar).
+              -->
+              <div class="ic-prod ic-prod-ok ic-prod-linea" aria-live="polite">
                 <i class="pi pi-check-circle" aria-hidden="true"></i>
-                <div class="ic-prod-info">
-                  <span class="ic-prod-name">{{ resolved()?.product_name }}</span>
-                  <!-- [ICR.Z1.3] Contrato §2 fila 3: la PRESENTACION («Caja de 24 piezas»), y la marca en la misma linea. -->
-                  @if (presentacion(); as pr) {<span class="ic-prod-presentacion">{{ pr }}</span>}
-                  @if (resolved()?.brand_name) {<span class="ic-prod-meta">{{ resolved()?.brand_name }}</span>}
-                </div>
+                <span class="ic-prod-linea-texto"><span class="ic-prod-name">{{ resolved()?.product_name }}</span>@if (presentacion(); as pr) {<span class="ic-prod-presentacion">{{ pr }}</span>}</span>
+                <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-codigo-cambiar" (click)="cambiarProducto()"><span class="p-button-label">Cambiar</span></button>
               </div>
             } @else if (candidatos().length) {
               <!--
@@ -714,9 +787,14 @@ interface CandidatoDeBusqueda {
               </div>
             } @else if (notFound()) {
               @if (!offline.online()) {
-                <div class="ic-prod ic-prod-warn"><i class="pi pi-cloud" aria-hidden="true"></i> Sin conexión — se registra y se identifica al subir.</div>
+                <div class="ic-prod ic-prod-warn"><i class="pi pi-cloud" aria-hidden="true"></i> <span class="ic-prod-texto">Sin conexión — se registra y se identifica al subir.</span></div>
               } @else {
-                <div class="ic-prod ic-prod-bad"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No conozco el código <b>{{ code() }}</b>. Escribe el nombre o apártalo y avisa al supervisor.</div>
+                <!-- [ICR.Z1.16] Auditoria visual del PM (pm-10): el texto va en UN span; suelto, el flex lo partia en tres columnas. -->
+                <div class="ic-prod ic-prod-bad" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <span class="ic-prod-texto">No conozco el código <b>{{ codigoCruzado() || code() }}</b>. Escribe el nombre arriba; si no lo encuentras, anótalo sin nombre.</span></div>
+                <!-- [ICR.Z1.17] Lo que no se anota pasa a cero en el cuadre (merma falsa): se anota POR CODIGO, en piezas, y cae en los pendientes por identificar (como sin senal). -->
+                @if (!sinNombre()) {
+                  <button pButton type="button" severity="secondary" [outlined]="true" class="ic-sin-nombre-btn" (click)="anotarSinNombre()"><span class="p-button-label">No lo encuentro: anótalo sin nombre</span></button>
+                }
               }
             }
             <!--
@@ -744,7 +822,7 @@ interface CandidatoDeBusqueda {
                     </div>
                   </div>
                 } @else {
-                  <button pButton size="small" severity="secondary" [outlined]="true" class="ic-vacio-btn" (click)="confirmandoVacio.set(true)"><span class="p-button-icon p-button-icon-left pi pi-inbox" aria-hidden="true"></span><span class="p-button-label">Está vacío</span></button>
+                  <button pButton size="small" severity="secondary" [outlined]="true" class="ic-vacio-btn" (click)="confirmandoVacio.set(true)"><span class="p-button-icon p-button-icon-left pi pi-inbox" aria-hidden="true"></span><span class="p-button-label">El anaquel {{ r.code }} está vacío</span></button>
                 }
               }
             }
@@ -763,8 +841,14 @@ interface CandidatoDeBusqueda {
               (Guía «forms» de modern-web-guidance.)
               ⛔ Sin acentos graves acá adentro: cierran el template literal (TS1010).
             -->
-            <label class="ic-label" for="ic-code">Escanea un producto</label>
-            <div class="ic-code-row">
+            <!--
+              (auditoria visual pm-05) CON EL PRODUCTO RECONOCIDO el escaneo se PLIEGA a una linea
+              («Ferrero Rocher 24P · Cambiar»): con el teclado abierto (390 x 490) la cantidad, la unidad
+              y «Anotar» tienen que caber sin desplazarse. El campo sigue en el DOM (oculto): el lector
+              y el foco no dependen de que se vea.
+            -->
+            <label class="ic-label" for="ic-code" [class.ic-plegado]="!!resolved()">Escanea un producto</label>
+            <div class="ic-code-row" [class.ic-plegado]="!!resolved()">
               <input
                 #codeInput
                 id="ic-code"
@@ -785,11 +869,11 @@ interface CandidatoDeBusqueda {
                 [ICR.Z1.3] Criterio (4): con lector el teclado en pantalla NO se abre sobre el escaneo
                 (inputmode none: el lector teclea igual). «Teclear» lo abre para buscar a mano.
               -->
-              <button pButton type="button" severity="secondary" [outlined]="!tecladoEnCodigo()" class="ic-teclado-btn"
-                      [attr.aria-pressed]="tecladoEnCodigo()" (click)="alternarTeclado()"
-                      [attr.aria-label]="tecladoEnCodigo() ? 'Ocultar el teclado: uso el lector' : 'Teclear un código, SKU o nombre'"><span class="p-button-icon pi pi-pencil" aria-hidden="true"></span></button>
+              <!-- [ICR.Z1.18] La lupa «Buscar» abre la hoja de busqueda (agente T) con lo tecleado; ya no se teclea a ciegas en el campo del lector. -->
+              <button pButton type="button" severity="secondary" [outlined]="true" class="ic-teclado-btn ic-buscar-btn"
+                      (click)="abrirBuscador(code())" aria-label="Buscar un producto por nombre"><span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar</span></button>
               @if (scanSupported()) {
-                <button pButton type="button" class="ic-scan-btn" aria-label="Escanear con la cámara" pTooltip="Escanear con la cámara" (click)="startScan()"><span class="p-button-icon p-button-icon-left pi pi-camera" aria-hidden="true"></span></button>
+                <button pButton type="button" severity="secondary" [outlined]="true" class="ic-scan-btn" aria-label="Escanear con la cámara" pTooltip="Escanear con la cámara" (click)="startScan()"><span class="p-button-icon p-button-icon-left pi pi-camera" aria-hidden="true"></span></button>
               }
             </div>
 
@@ -825,6 +909,9 @@ interface CandidatoDeBusqueda {
               ya esta al final del scroll y no queda recorrido que dar.
               Juntas tambien se leen mejor: «12 PAQ» es una frase, «12» y «PAQ» a 56px no.
             -->
+            <!-- (auditoria visual pm-04/05) La cantidad y «Anotar» sólo con un producto que anotar; nunca un 0 de antemano. -->
+            @if (puedeAnotar()) {
+            @if (sinNombre()) {<p class="ic-sin-nombre-unidad">Sin nombre: cuenta en <b>piezas</b>.</p>}
             <label class="ic-label" for="ic-qty">¿Cuántas hay?</label>
             <div class="ic-cantidad-fila">
               <!--
@@ -849,7 +936,7 @@ interface CandidatoDeBusqueda {
                 [(ngModel)]="qty"
                 mode="decimal"
                 [minFractionDigits]="0"
-                [maxFractionDigits]="3"
+                [maxFractionDigits]="admiteDecimalesAhora() ? 3 : 0"
                 [min]="0"
                 [showButtons]="true"
                 buttonLayout="horizontal"
@@ -857,7 +944,6 @@ interface CandidatoDeBusqueda {
                 decrementButtonIcon="pi pi-minus"
                 inputStyleClass="ic-input ic-input-qty"
                 (onKeyDown)="onQtyKey($event)"
-                placeholder="0"
               ></p-inputnumber>
               <!--
                 ⭐⭐ [ICR.M46] EL SELECTOR SALE SIEMPRE, no solo cuando el catalogo declara dos.
@@ -879,10 +965,10 @@ interface CandidatoDeBusqueda {
                 <div class="ic-unidades" role="radiogroup" aria-label="¿En qué contaste?">
                   @for (b of botonesUnidad().botones; track b.unit) {
                     <button type="button" role="radio" class="ic-unidad-btn" [class.ic-unidad-btn--on]="unidad() === b.unit && !otraUnidadAbierta()"
-                            [attr.aria-checked]="unidad() === b.unit && !otraUnidadAbierta()" (click)="tocarUnidad(b.unit)">{{ b.etiqueta }}</button>
+                            [attr.aria-checked]="unidad() === b.unit && !otraUnidadAbierta()" [attr.aria-label]="b.completa" (click)="tocarUnidad(b.unit)">{{ b.etiqueta }}</button>
                   }
-                  <button type="button" role="radio" class="ic-unidad-btn" [class.ic-unidad-btn--on]="otraUnidadAbierta()"
-                          [attr.aria-checked]="otraUnidadAbierta()" (click)="abrirOtraUnidad()">Otra</button>
+                  <button type="button" role="radio" class="ic-unidad-btn ic-unidad-btn--otra" [class.ic-unidad-btn--on]="otraUnidadAbierta()"
+                          [attr.aria-checked]="otraUnidadAbierta()" aria-label="Otra unidad" (click)="abrirOtraUnidad()"><i class="pi pi-ellipsis-h" aria-hidden="true"></i> Otra</button>
                 </div>
                 @if (otraUnidadAbierta()) {
                   <p-select
@@ -969,10 +1055,15 @@ interface CandidatoDeBusqueda {
               Sólo aparece cuando se cuenta en una unidad que NO es la nativa: en el caso
               común —un solo código, factor 1— la tarjeta queda exactamente como estaba.
             -->
-            @if (conversion(); as c) {
+            @if (cuentaMixta(); as cm) {
+              <div class="ic-conversion ic-conversion--mixta">
+                <span class="ic-conversion-cuenta"><b>{{ cm.texto }}</b></span>
+              </div>
+            } @else if (conversion(); as c) {
               <div class="ic-conversion">
                 <span class="ic-conversion-cuenta">{{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} × {{ c.factor | number: '1.0-3' }} = <b>{{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }}</b></span>
-                <span class="ic-conversion-verifica">Verifica que 1 {{ palabraDeUnidad(c.unidad, 1) }} traiga {{ c.factor | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.factor) }}. Si no, toca otra unidad y avisa al supervisor.</span>
+                <!-- (auditoria visual, ronda 3) Una sola linea: la pregunta que se contesta mirando la caja. -->
+                <span class="ic-conversion-verifica">{{ preguntaDelFactor(c.unidad, c.factor) }}</span>
               </div>
             }
 
@@ -982,7 +1073,25 @@ interface CandidatoDeBusqueda {
               ⛔ PrimeNG 22: la directiva pButton ignora el atributo label — el texto va en el span, como el resto
               de los botones de esta pantalla.
             -->
-            <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!code() || qty() === null || qty() === undefined" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (conversion(); as c) { Anotar {{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} = {{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }} } @else { Anotar@if (qty() !== null && qty() !== undefined) { {{ qty() }} {{ palabraDeUnidad(unidadEnviada(), qty()) }}} }</span></button>
+            <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!codigoParaAnotar() || (!partesAnteriores().length && (qty() === null || qty() === undefined))" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (partesConLaActual().length > 1) { Anotar {{ textoDePartes(partesConLaActual()) }} } @else if (conversion(); as c) { Anotar {{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} = {{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }} } @else { Anotar@if (qty() !== null && qty() !== undefined) { {{ qty() }} {{ palabraDeUnidad(unidadEnviada(), qty()) }}} }</span></button>
+            <!--
+              [ICR.Z1.4] CAPTURA MIXTA: «3 cajas + 2 paquetes + 7 piezas» en UNA anotacion. Lo ya puesto se lee en
+              la cuenta de arriba. Las acciones van DEBAJO de «Anotar» (auditoria visual, ronda 4: arriba lo
+              empujaban 32 px bajo el teclado).
+            -->
+            @if (resolved() && !corrigiendo()) {
+              <div class="ic-mixta-acciones">
+                <!-- [ICR.Z1.17] El codigo marca OTRO producto (Kepler lo tiene dado de alta en el que no es): se busca por nombre y se anota con el elegido y el codigo escaneado. -->
+                <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-no-es-este" (click)="noEsEste()"><span class="p-button-icon p-button-icon-left pi pi-question-circle" aria-hidden="true"></span><span class="p-button-label">¿No es este producto?</span></button>
+                @if ((qty() ?? 0) > 0 && !unidadOtra()) {
+                  <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-mixta-agregar" (click)="agregarOtraUnidad()"><span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Agregar otra unidad</span></button>
+                }
+                @if (partesAnteriores().length) {
+                  <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-mixta-quitar" (click)="quitarUltimaParte()"><span class="p-button-label">Quitar {{ textoDePartes(partesAnteriores().slice(-1)) }}</span></button>
+                }
+              </div>
+            }
+            }
             <!--
               ⛔ [ICR.T0] Sin la fase del folio (sin rack y sin lectura fresca del avance) la
               captura SE GUARDA igual, con sus datos congelados, y espera en la cola: sube sola en
@@ -1001,12 +1110,13 @@ interface CandidatoDeBusqueda {
             <dialog #dobleDialog class="ic-doble-dlg" aria-labelledby="ic-doble-pregunta" (cancel)="$event.preventDefault()">
               @if (preguntaDobleToque(); as q) {
                 <p id="ic-doble-pregunta" class="ic-doble-pregunta">¿Otra vez {{ q.cantidad }} {{ palabraDeUnidad(q.previa.unit, q.cantidad) }}@if (q.previa.nombre) { de {{ q.previa.nombre }}}?</p>
-                <p class="ic-doble-meta">Ya anotaste {{ q.cantidad }} aquí hace {{ q.segundos }} s</p>
+                <p class="ic-doble-meta">Ya anotaste {{ q.cantidad }} {{ palabraDeUnidad(q.previa.unit, q.cantidad) }} aquí hace {{ q.segundos }} s</p>
                 @if (dobleEscaneoNo()) {
                   <p class="ic-doble-no" role="alert">Primero contesta: ¿sumar o era el mismo?</p>
                 }
                 <div class="ic-doble-botones">
-                  <button pButton (click)="sumarDobleToque()"><span class="p-button-label">Sumar</span></button>
+                  <!-- (auditoria visual pm-09) Los dos con el MISMO peso: lo mas probable, medido, es un doble toque. -->
+                  <button pButton severity="secondary" [outlined]="true" (click)="sumarDobleToque()"><span class="p-button-label">Sumar</span></button>
                   <button pButton severity="secondary" [outlined]="true" (click)="eraElMismo()"><span class="p-button-label">Era el mismo</span></button>
                 </div>
                 <input #dobleEscaneo class="ic-escaneo-oculto" type="text" inputmode="none" autocomplete="off" aria-label="Lector (contesta primero la pregunta)"
@@ -1024,14 +1134,7 @@ interface CandidatoDeBusqueda {
               ⭐ [ICR.Z1.14] LO QUE LLEVAS, con «Deshacer» de la ultima. Es TU numero (no rompe la
               ceguera) y sale del mismo pliegue que el servidor: lo que se ve es lo que quedo.
             -->
-            @if (ultimaFila(); as f) {
-              @if (f.total !== null) {
-                <p class="ic-llevas" aria-live="polite">
-                  <span class="ic-llevas-txt">Llevas @if (f.mezcla) {<b>{{ partesTexto(f) }}</b>} @else {<b>{{ f.total | number: '1.0-3' }}</b>@if (f.unidad) { {{ f.unidad }}}@if (f.partes.length > 1) { ({{ partesTexto(f) }})}} de {{ f.base.nombre || f.base.sku || 'este producto' }}@if (f.base.aisle_id && f.base.aisle_id === rackElegido()) { aquí}</span>
-                  <button pButton [text]="true" size="small" severity="secondary" class="ic-llevas-deshacer" [disabled]="!!deshaciendo()" (click)="deshacerUltima(f)"><span class="p-button-icon p-button-icon-left pi pi-undo" aria-hidden="true"></span><span class="p-button-label">Deshacer</span></button>
-                </p>
-              }
-            }
+            <!-- (auditoria visual, 6) Sin la fila «Llevas 9 PZA de … · Deshacer»: repetia la tarjeta «Anotado» (que ya dice lo que llevas y tiene Deshacer) y usaba siglas. -->
             @if (offline.esperandoFase() > 0) {
               <p class="ic-avance-fallo" role="status">
                 <i class="pi pi-clock" aria-hidden="true"></i>
@@ -1044,7 +1147,7 @@ interface CandidatoDeBusqueda {
           <div class="ic-avance">
             <p class="ic-avance-meta">
               <!-- [ICR.Z1.3] Auditoria del PM: abajo, junto a lo anotado; la vuelta ya la dice el ancla. -->
-              <span>Hoy llevas <b>{{ avance().llevas }}</b> productos anotados</span>
+              <span>Hoy llevas <b>{{ avance().llevas }}</b> {{ avance().llevas === '1' ? 'producto anotado' : 'productos anotados' }}</span>
             </p>
             @if (avance().aviso; as aviso) {
               <p class="ic-avance-fallo" role="alert">
@@ -1153,7 +1256,7 @@ interface CandidatoDeBusqueda {
     .ic-done-sucia p b { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
     .ic-start h2, .ic-done h2 { font-size: 1.2rem; margin: 0 0 .4rem; color: var(--text-main, #09090B); }
     .ic-start p, .ic-done p { color: var(--text-muted, #52525B); margin: 0 auto 1.25rem; max-width: 34ch; line-height: 1.45; }
-    :host ::ng-deep .ic-start-btn { padding: .9rem 2rem; font-size: 1.05rem; min-height: 48px; }
+    .ic-start-btn { padding: .9rem 2rem; font-size: 1.05rem; min-height: 48px; }
 
     /* Banner "conteo en curso" */
     /*
@@ -1218,7 +1321,7 @@ interface CandidatoDeBusqueda {
     .ic-rack-code { font-size: var(--fs-md, 1rem); font-weight: 800; letter-spacing: .02em; white-space: nowrap; color: var(--text-main, #09090B); }
     .ic-rack-name { font-size: var(--fs-xs); color: var(--fg-2, #52525B); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* El boton que se usa a cada rack: area tactil completa y rotulo visible, no solo icono. */
-    .ic-rack-listo { flex: none; min-height: 48px; }
+    .ic-rack-listo { flex: none; min-height: 48px; margin-top: var(--sp-2, .5rem); }
     .ic-rack-listo-txt { margin-left: .3rem; }
     .ic-rack-esperando { flex: 1 1 auto; font-size: var(--fs-xs); color: var(--fg-2, #52525B); display: flex; align-items: center; gap: .35rem; }
     /*
@@ -1288,7 +1391,7 @@ interface CandidatoDeBusqueda {
     .ic-avance-meta b { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); font-weight: 700; }
     /* [ICR.T0] El avance que no se pudo leer se DICE, en el mismo renglon y con su reintento. */
     .ic-avance-fallo { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin: .3rem 0 0; font-size: var(--fs-xs); color: var(--warn-soft-fg); }
-    :host ::ng-deep .ic-avance-reintentar { min-height: 44px; }
+    .ic-avance-reintentar { min-height: 44px; }
     @media (prefers-reduced-motion: reduce) { .ic-avance-fill { transition: none; } }
 
     /* Banner de red (offline-first): conteos a salvo en la cola; cero pérdida. */
@@ -1310,7 +1413,7 @@ interface CandidatoDeBusqueda {
     /* [ICR.M5] El número de la cola, en mono tabular: se lee de reojo y no baila al cambiar. */
     .ic-net b { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
     .ic-net-discarded { flex-direction: column; align-items: flex-start; gap: .35rem; }
-    :host ::ng-deep .ic-net-retry { margin-left: auto; }
+    .ic-net-retry { margin-left: auto; }
     /*
       [ICR.M3] El rack vive en la barra de fase; en celular baja a su propio renglón.
       ⚠️ La clase va en el ELEMENTO p-select, no en styleClass: así alcanza al host con el
@@ -1330,8 +1433,8 @@ interface CandidatoDeBusqueda {
     .ic-ambiguo-busca { display: flex; gap: .4rem; align-items: center; width: 100%; }
     .ic-ambiguo-busca .ic-input { flex: 1; min-width: 0; min-height: 44px; }
     /* [ICR.T0] Reenviar una rechazada (icono, 44 px) o todas (boton con rotulo). */
-    :host ::ng-deep .ic-rechazo-uno { min-width: 44px; min-height: 44px; vertical-align: middle; }
-    :host ::ng-deep .ic-rechazo-todas { min-height: 44px; }
+    .ic-rechazo-uno { min-width: 44px; min-height: 44px; vertical-align: middle; }
+    .ic-rechazo-todas { min-height: 44px; }
     .ic-rechazo-ojo { display: block; color: var(--warn-soft-fg); }
     .ic-discarded-list small { opacity: .8; }
 
@@ -1362,15 +1465,15 @@ interface CandidatoDeBusqueda {
     .ic-code-row { display: flex; gap: .5rem; align-items: stretch; }
     .ic-code-row .ic-input-code { flex: 1; }
     :host ::ng-deep .ic-input { font-size: 1.25rem; padding: .8rem .85rem; width: 100%; border-color: var(--fg-2, #52525B); }
-    :host ::ng-deep .ic-input-code { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+    .ic-input-code { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
     :host ::ng-deep .ic-input-qty { text-align: center; font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.5rem; }
     :host ::ng-deep .ic-input:focus-visible { outline: 2px solid var(--action, #f05a28); outline-offset: 1px; }
     :host ::ng-deep .p-inputnumber { width: 100%; }
     /* Steppers neutros y grandes (Fitts) — el ÚNICO naranja es el CTA "Registrar". */
     :host ::ng-deep .p-inputnumber-buttons-horizontal .p-inputnumber-button { min-width: 54px; background: var(--card-bg, #fff); border-color: var(--border-color, #E4E4E7); color: var(--text-main, #09090B); }
     :host ::ng-deep .p-inputnumber-buttons-horizontal .p-inputnumber-button:hover { background: var(--hover-bg, #F4F4F5); color: var(--text-main, #09090B); }
-    :host ::ng-deep .ic-scan-btn { min-width: 56px; min-height: 56px; }
-    :host ::ng-deep .ic-scan-btn .p-button-icon { font-size: 1.4rem; }
+    .ic-scan-btn { min-width: 56px; min-height: 56px; }
+    .ic-scan-btn .p-button-icon { font-size: 1.4rem; }
 
     /* Overlay de cámara — PANTALLA COMPLETA solo mientras escaneás; al cerrar
        devuelve todo el espacio al loop. Es overlay → fixed + safe-area en cancelar. */
@@ -1388,8 +1491,8 @@ interface CandidatoDeBusqueda {
       El overlay es negro SIEMPRE (es video a pantalla completa), asi que sus colores no
       siguen al tema: van fijos. Medido: 17.77:1 en los dos modos.
     */
-    :host ::ng-deep .ic-scan-cancel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); min-height: 50px; min-width: 170px; background: rgba(255,255,255,.95); color: #09090B; border: none; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
-    :host ::ng-deep .ic-scan-cancel:hover { background: #fff; color: #09090B; }
+    .ic-scan-cancel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); min-height: 50px; min-width: 170px; background: rgba(255,255,255,.95); color: #09090B; border: none; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+    .ic-scan-cancel:hover { background: #fff; color: #09090B; }
 
     /* Producto reconocido — feedback semántico tokenizado (dark-safe). */
     .ic-prod { display: flex; align-items: center; gap: .6rem; padding: .7rem .85rem; border-radius: var(--r-md, 12px); margin-top: .5rem; }
@@ -1418,10 +1521,11 @@ interface CandidatoDeBusqueda {
 
     /* Submit — CTA grande, zona del pulgar. */
     .ic-submit { margin-top: 1rem; width: 100%; }
-    :host ::ng-deep .ic-submit { padding: .9rem; font-size: 1.05rem; min-height: 48px; }
+    .ic-submit { padding: .9rem; font-size: 1.05rem; min-height: 48px; }
 
     /* Feed de últimos conteos */
-    .ic-feed h3 { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted, #52525B); margin: 0 0 .5rem; }
+    /* (auditoria visual, 10) En oracion normal y legible, no en mayusculas chicas. */
+    .ic-feed h3 { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); margin: 0 0 .5rem; }
     .ic-feed-row { display: flex; align-items: center; gap: .75rem; padding: .6rem .25rem; border-bottom: 1px solid var(--border-color, #E4E4E7); flex-wrap: wrap; }
     /*
       [ICR.M37] Corregir y Borrar, a 44px de alto porque se aprietan de pie. La fila borrada
@@ -1471,9 +1575,9 @@ interface CandidatoDeBusqueda {
     .ic-doble-dlg::backdrop { background: rgba(0, 0, 0, 0.65); }
     .ic-doble-dlg p { margin: 0 0 var(--sp-2, .5rem); }
     .ic-doble-no { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--bad-fg, #dc2626); }
-    :host ::ng-deep .ic-doble-botones .p-button { flex: 1 1 0; min-height: 48px; justify-content: center; }
+    .ic-doble-botones .p-button { flex: 1 1 0; min-height: 48px; justify-content: center; }
     .ic-salir { margin-top: var(--sp-6, 1.5rem); display: flex; justify-content: center; }
-    :host ::ng-deep .ic-salir-btn { min-height: 48px; }
+    .ic-salir-btn { min-height: 48px; }
 
     /*
       [ICR.Z1.3] LA TIRA DE NIVELES: secundario de la zona pegada (Q.5), legible en claro y oscuro con
@@ -1490,13 +1594,61 @@ interface CandidatoDeBusqueda {
     .ic-anotado p { margin: 0; }
     .ic-anotado-titulo { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); }
     .ic-anotado-linea { font-size: var(--fs-body, 1rem); }
-    :host ::ng-deep .ic-anotado-deshacer { min-height: 48px; padding-left: 0; }
+    .ic-anotado-deshacer { min-height: 48px; padding-left: 0; }
+    /* (auditoria visual, 15, pm-08) En oscuro el gris del boton de texto no llegaba a 4.5:1 sobre el verde: usa el texto de la tarjeta (claro #166534 sobre #DCFCE7 = 6.5:1; oscuro #86EFAC sobre el verde al 15 % = 10:1) y se subraya para que se lea como accion. */
+    .ic-anotado-deshacer, .ic-anotado-deshacer .p-button-label { color: var(--ok-soft-fg, #166534); text-decoration: underline; }
     .ic-barra-fila { flex-wrap: wrap; }
     .ic-nube { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1, .25rem); font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--fg-2, #52525B); }
     .ic-falta-chip { display: inline-flex; align-items: center; gap: var(--sp-2, .5rem); min-height: 48px; margin-bottom: var(--sp-2, .5rem); padding: 0 var(--sp-4, 1rem); border-radius: var(--r-pill, 999px); border: 1px solid var(--warn-border, #f59e0b); background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); cursor: pointer; }
     .ic-falta-chip:focus-visible { outline: 2px solid var(--action, #f05a28); outline-offset: 2px; }
     .ic-prod-presentacion { display: block; font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); }
     .ic-unidades { display: flex; flex-wrap: wrap; gap: var(--sp-2, .5rem); }
+
+    /*
+      (auditoria visual del PM, pm-05) CON EL TECLADO ABIERTO (390 x 490) TIENE QUE CABER: el escaneo
+      plegado a una linea, la cantidad a todo lo ancho, la unidad en UNA fila debajo y «Anotar». Antes
+      la cantidad y la unidad iban lado a lado y la unidad (3 botones apilados) estiraba el campo a
+      160px: «Anotar» y las unidades quedaban debajo del teclado.
+    */
+    .ic-code-row.ic-plegado, .ic-label.ic-plegado { display: none; }
+    /* Ronda 2 (pm-41/42): el producto en UNA linea y el ancla en UNA linea mientras se anota. */
+    .ic-prod-linea { padding: .25rem .25rem .25rem .6rem; min-height: 44px; margin-top: .35rem; }
+    .ic-prod-linea i { font-size: 1.1rem; }
+    /* Ronda 3: el NOMBRE corta con «…»; la PRESENTACION («Caja de 24 piezas») se ve SIEMPRE completa, en su renglon. */
+    .ic-prod-linea-texto { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; font-size: var(--fs-body, 1rem); }
+    .ic-prod-linea .ic-prod-name { font-weight: var(--fw-bold, 700); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ic-prod-linea .ic-prod-presentacion { display: block; font-size: var(--fs-sm, .875rem); font-weight: var(--fw-medium, 500); white-space: normal; }
+    /* (auditoria visual, ronda 4) Con producto en curso, menos aire entre el ancla y la captura. */
+    .ic-barra:has(.ic-prod-linea) { margin-bottom: var(--sp-1, .25rem); }
+    .ic-no-es-este-aviso, .ic-sin-nombre-unidad { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-body, 1rem); color: var(--text-main, #09090B); }
+    .ic-sin-nombre-btn { width: 100%; min-height: 48px; justify-content: center; margin-top: var(--sp-2, .5rem); }
+    .ic-nombrada { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-body, 1rem); color: var(--text-main, #09090B); }
+    .ic-mixta-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2, .5rem); margin-top: var(--sp-1, .25rem); }
+    .ic-mixta-acciones .p-button { min-height: 44px; }
+    .ic-cantidad-fila .ic-unidades .ic-unidad-btn--otra { flex: 0 0 auto; padding: 0 var(--sp-2, .5rem); font-size: var(--fs-sm, .875rem); font-weight: var(--fw-medium, 500); white-space: nowrap; }
+    /* Ronda 3: la cuenta mas compacta (la pregunta ya es de un renglon): «Anotar» gana margen sobre el teclado. */
+    .ic-cantidad-fila ~ .ic-conversion, .ic-capture .ic-conversion { padding: .4rem .75rem; margin-top: .5rem; gap: 0; }
+    .ic-cantidad-fila .ic-unidad-btn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Con cuatro botones (tres unidades + «Otra») la letra baja a --fs-sm y el relleno a 4px: «Paquetes» entra entero en 390 px. */
+    .ic-cantidad-fila .ic-unidades:has(> :nth-child(4)) .ic-unidad-btn { padding: 0 var(--sp-1, .25rem); font-size: var(--fs-sm, .875rem); }
+    .ic-conversion-verifica { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ic-anaquel--compacto { flex-direction: row; align-items: baseline; gap: var(--sp-2, .5rem); }
+    .ic-anaquel--compacto .ic-anaquel-codigo { font-size: var(--fs-h2, 1.5rem); }
+    .ic-anaquel--compacto .ic-anaquel-meta, .ic-anaquel--compacto .ic-anaquel-ayuda { display: none; }
+    .ic-codigo-cambiar { flex: none; min-height: 44px; }
+    .ic-cantidad-fila { flex-direction: column; }
+    .ic-cantidad-fila .ic-unidades { flex-wrap: nowrap; }
+    .ic-cantidad-fila .ic-unidad-btn { flex: 1 1 0; min-width: 0; padding: 0 var(--sp-2, .5rem); line-height: 1.15; }
+    :host ::ng-deep .ic-cantidad-fila .p-inputnumber .p-inputnumber-input { min-height: 52px; }
+    .ic-submit { margin-top: var(--sp-3, .75rem); }
+    /* (auditoria visual pm-10) El texto del aviso va en un solo bloque: el flex ya no lo parte. */
+    .ic-prod-texto { flex: 1 1 auto; min-width: 0; }
+    /* (auditoria visual pm-11) «No se anotó»: informacion neutral (azul suave), no exito ni error. */
+    .ic-no-anotado { display: flex; align-items: flex-start; gap: var(--sp-2, .5rem); margin-top: var(--sp-2, .5rem); padding: var(--sp-2, .5rem) var(--sp-3, .75rem); border-radius: var(--r-md, 12px); background: var(--info-soft-bg, #dbeafe); color: var(--info-soft-fg, #1e3a8a); border: 1px solid var(--info-border, #93c5fd); }
+    .ic-no-anotado i { margin-top: .15rem; }
+    .ic-no-anotado-texto { margin: 0; font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); }
+    /* (auditoria visual, 10) Los rotulos en oracion normal y legibles, no en mayusculas chicas. */
+    .ic-label { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); text-transform: none; letter-spacing: normal; }
     .ic-unidad-btn { flex: 1 1 auto; min-height: 48px; padding: 0 var(--sp-3, .75rem); border-radius: var(--r-md, 12px); border: 1px solid var(--fg-2, #52525B); background: var(--card-bg, #fff); color: var(--text-main, #09090B); font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); cursor: pointer; }
     .ic-unidad-btn--on { border: 2px solid var(--action, #f05a28); background: var(--overlay-selected, rgba(0, 0, 0, .06)); }
     .ic-unidad-btn:focus-visible { outline: 2px solid var(--action, #f05a28); outline-offset: 2px; }
@@ -1505,15 +1657,31 @@ interface CandidatoDeBusqueda {
     /* [ICR.Z1.3] La ventana de niveles sin contar: dialog nativo, cabe en 390px, objetivos de 48px. */
     .ic-niveles-dlg { width: min(100% - 2rem, 26rem); max-height: calc(100dvh - 2rem); padding: var(--sp-5, 1.25rem); border-radius: var(--r-lg, 16px); border: 2px solid var(--action, #f05a28); background: var(--card-bg, #fff); color: var(--text-main, #09090B); overscroll-behavior: contain; }
     .ic-niveles-dlg::backdrop { background: rgba(0, 0, 0, 0.65); }
+
+    /*
+      [ICR.Z1.16] AYUDA POR NIVELES. El aviso a la duena: dialog nativo modal (sin role ni aria-modal:
+      los da el navegador), cabe en 390px, objetivos de 48px, el scroll no se escapa a la pagina. El
+      nivel de otra persona en la tira: borde punteado + icono de persona (nunca solo color).
+    */
+    .ic-ayuda-dlg { width: min(100% - 2rem, 24rem); max-height: calc(100dvh - 2rem); padding: var(--sp-5, 1.25rem); border-radius: var(--r-lg, 16px); border: 2px solid var(--action, #f05a28); background: var(--card-bg, #fff); color: var(--text-main, #09090B); overscroll-behavior: contain; }
+    .ic-ayuda-dlg::backdrop { background: rgba(0, 0, 0, 0.65); overflow: hidden; overscroll-behavior: contain; }
+    .ic-ayuda-dlg p { margin: 0 0 var(--sp-2, .5rem); }
+    .ic-ayuda-titulo { font-size: var(--fs-h2, 1.5rem); font-weight: var(--fw-bold, 700); }
+    .ic-ayuda-texto { font-size: var(--fs-lg, 1.125rem); font-weight: var(--fw-bold, 700); }
+    .ic-ayuda-nota { font-size: var(--fs-body, 1rem); color: var(--fg-2, #52525B); }
+    .ic-ayuda-ok { width: 100%; min-height: 48px; justify-content: center; margin-top: var(--sp-3, .75rem); }
+    .ic-cambio-ayuda { font-size: var(--fs-lg, 1.125rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); }
+    .ic-anaquel-ayuda { display: inline-flex; align-items: center; gap: var(--sp-1, .25rem); font-size: var(--fs-sm, .875rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); }
+    .ic-nivel--otro { border-style: dashed; background: transparent; color: var(--fg-2, #52525B); }
     .ic-niveles-titulo { margin: 0 0 var(--sp-3, .75rem); font-size: var(--fs-lg, 1.125rem); font-weight: var(--fw-bold, 700); }
     .ic-niveles-lista { list-style: none; margin: 0 0 var(--sp-3, .75rem); padding: 0; display: flex; flex-direction: column; gap: var(--sp-3, .75rem); }
     .ic-niveles-fila { display: flex; flex-direction: column; gap: var(--sp-2, .5rem); }
     .ic-niveles-pregunta { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); }
     .ic-niveles-botones { display: flex; gap: var(--sp-2, .5rem); }
-    :host ::ng-deep .ic-niveles-botones .p-button { flex: 1 1 0; min-height: 48px; justify-content: center; }
-    :host ::ng-deep .ic-niveles-todos { width: 100%; min-height: 48px; justify-content: center; margin-bottom: var(--sp-3, .75rem); }
-    :host ::ng-deep .ic-niveles-volver { width: 100%; min-height: 48px; justify-content: center; margin-top: var(--sp-2, .5rem); }
-    :host ::ng-deep .ic-teclado-btn { flex: none; min-width: 48px; min-height: 48px; }
+    .ic-niveles-botones .p-button { flex: 1 1 0; min-height: 48px; justify-content: center; }
+    .ic-niveles-todos { width: 100%; min-height: 48px; justify-content: center; margin-bottom: var(--sp-3, .75rem); }
+    .ic-niveles-volver { width: 100%; min-height: 48px; justify-content: center; margin-top: var(--sp-2, .5rem); }
+    .ic-teclado-btn { flex: none; min-width: 48px; min-height: 48px; }
 
     /*
       [ICR.UI.8] LA VENTANA DE CAMBIO: bloquea toda la pantalla y el codigo
@@ -1529,31 +1697,30 @@ interface CandidatoDeBusqueda {
     .ic-cambio .ic-label { margin-top: .4rem; text-align: left; }
     .ic-cambio-input { width: 100%; min-height: 48px; border: 1px solid var(--fg-2, #52525B); }
     .ic-cambio-no { font-size: var(--fs-sm, .875rem); font-weight: 600; color: var(--bad-fg, #dc2626); }
-    :host ::ng-deep .ic-cambio-ok { width: 100%; min-height: 48px; justify-content: center; }
+    .ic-cambio-ok { width: 100%; min-height: 48px; justify-content: center; }
 
     /* [ICR.Z1.13] Aviso, no negacion: ambar suave, sin boton (no hay nada que arreglar). */
     .ic-mapa { display: flex; align-items: center; gap: .45rem; margin-top: .4rem; padding: .45rem .7rem; border-radius: var(--r-md, 12px); font-size: var(--fs-sm, .875rem); background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
 
     /* [ICR.Z1.15] Esta vacio: secundario, y su confirmacion con 8px entre «Si» y «Volver». */
-    :host ::ng-deep .ic-vacio-btn { margin-top: .45rem; min-height: 44px; }
+    .ic-vacio-btn { margin-top: .45rem; min-height: 44px; }
     .ic-vacio { display: flex; flex-direction: column; gap: .45rem; margin-top: .45rem; padding: .55rem .7rem; border-radius: var(--r-md, 12px); background: var(--card-bg, #fff); border: 1px solid var(--fg-2, #52525B); }
     .ic-vacio-pregunta { font-size: var(--fs-sm, .875rem); font-weight: 600; color: var(--text-main, #09090B); }
     .ic-vacio-botones { display: flex; gap: .5rem; }
-    :host ::ng-deep .ic-vacio-botones .p-button { min-height: 44px; }
+    .ic-vacio-botones .p-button { min-height: 44px; }
 
     /* [ICR.Z1.14] El candado de doble toque: la pregunta es lo primario del bloque. */
     .ic-doble { display: flex; flex-direction: column; gap: .4rem; margin-top: .75rem; padding: .7rem .8rem; border-radius: var(--r-md, 12px); background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
     .ic-doble-pregunta { font-size: var(--fs-lg, 1.125rem); font-weight: var(--fw-bold, 700); }
     .ic-doble-meta { font-size: var(--fs-xs, .75rem); }
     .ic-doble-botones { display: flex; gap: .5rem; }
-    :host ::ng-deep .ic-doble-botones .p-button { flex: 1 1 0; min-height: 44px; justify-content: center; }
+    .ic-doble-botones .p-button { flex: 1 1 0; min-height: 44px; justify-content: center; }
     .ic-corrigiendo { display: flex; align-items: center; gap: .4rem; margin: .6rem 0 0; font-size: var(--fs-sm, .875rem); font-weight: 600; color: var(--info-soft-fg, #1e3a8a); }
 
     /* [ICR.Z1.14] «Llevas 18 (12 + 6)»: confirma sin ruido, con «Deshacer» al alcance del pulgar. */
     .ic-llevas { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin: .6rem 0 0; font-size: var(--fs-sm, .875rem); color: var(--fg-2, #52525B); }
     .ic-llevas-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ic-llevas-txt b { font-size: var(--fs-lg, 1.125rem); color: var(--text-main, #09090B); font-variant-numeric: tabular-nums; }
-    :host ::ng-deep .ic-llevas-deshacer { flex: none; min-height: 44px; }
   `],
 })
 export class ComercialInventoryCountComponent {
@@ -1907,6 +2074,90 @@ export class ComercialInventoryCountComponent {
   readonly colaAgotada = signal<string | null>(null);
   /** Racks ocupados a los que me puedo unir cuando la cola no tiene libres (§4.6). */
   readonly puedoUnirme = signal<{ aisle_id: string | null; code: string; holder: string | null }[]>([]);
+
+  // ── ⭐⭐ `[ICR.Z1.16]` AYUDA AUTOMÁTICA POR NIVELES (decisión 22) ─────────────────────────────────
+  //
+  // Sin anaquel libre, la cola le da sola a quien quedó libre la mitad superior de los niveles
+  // pendientes de un anaquel tomado. Quien ayuda cuenta con la misma pantalla: su «anaquel» es el de
+  // la ayuda, y la tira marca de quién es cada nivel. A la dueña se le avisa con una ventana.
+
+  /** La ayuda que estoy dando (`null` = cuento mi propio anaquel o no tengo nada). */
+  readonly ayudaActual = signal<AyudaDeLaCola | null>(null);
+  /** El reparto del anaquel actual: mis niveles y los de los demás. `null` = sin partir. */
+  readonly reparto = computed(() => this.rackActual()?.reparto ?? null);
+  /** La tira sin los niveles de otra persona: lo que YO cuento y lo que «Terminé» me pregunta. */
+  readonly tiraMia = computed(() => this.tira().filter((n) => !duenoAjenoDelNivel(n.bin_id, this.reparto())));
+  /** Quién(es) siguen contando en mi anaquel («Pedro», «Pedro y Ana»); `null` = nadie. */
+  readonly conAyudaDe = computed(() => {
+    const nombres = (this.reparto()?.otros ?? []).filter((o) => !o.cerrado).map((o) => o.nombre);
+    return nombres.length ? nombres.join(' y ') : null;
+  });
+  /** «Ayuda en TC06: niveles 4 y 5 (Laura cuenta del 1 al 3)», para la ventana y el ancla. */
+  readonly textoAyuda = computed(() => { const a = this.ayudaActual(); return a ? textoDeAyuda(a) : null; });
+  readonly primerPasoAyuda = computed(() => { const a = this.ayudaActual(); return a ? primerPasoDeAyuda(a) : null; });
+  /** De quién es el nivel que se acaba de escanear en la ventana, si no es mío. */
+  readonly etiquetaDeOtro = signal<string | null>(null);
+  /**
+   * Los avisos «Te ayuda Pedro con…» ya cerrados en esta sesión. En memoria a propósito: esta pantalla
+   * no guarda estado en el equipo (`[ICR.T0]`); al recargar, el aviso vigente se vuelve a mostrar una vez.
+   */
+  private readonly avisosVistos = signal<ReadonlySet<string>>(new Set());
+  /** Los avisos a la dueña que faltan por mostrar. */
+  readonly avisosAyuda = computed(() => (this.anaquelPorConfirmar() ? [] : avisosNuevos(this.rackActual(), this.avisosVistos())));
+  readonly escaneoEnAviso = signal('');
+
+  /** «Entendido» (o un escaneo) cierra el aviso; un escaneo además se atiende como siempre. */
+  entendiAviso() {
+    const llaves = this.avisosAyuda().map((a) => a.llave);
+    const vistos = new Set([...this.avisosVistos(), ...llaves]);
+    this.avisosVistos.set(vistos);
+    const leido = this.escaneoEnAviso().trim();
+    this.escaneoEnAviso.set('');
+    if (leido) { this.code.set(leido); void this.onCodeEnter(); return; }
+    this.focusCode();
+  }
+
+  @ViewChild('ayudaDialog') ayudaDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild('ayudaEscaneo') ayudaEscaneo?: ElementRef<HTMLInputElement>;
+  /** El aviso a la dueña como dialog nativo modal; el lector sigue mandando (su campo tiene el foco). */
+  private readonly abrirAvisoDeAyuda = effect(() => {
+    const abierta = this.avisosAyuda().length > 0;
+    untracked(() => setTimeout(() => {
+      const d = this.ayudaDialog?.nativeElement;
+      if (!d) return;
+      if (abierta && !d.open) { try { d.showModal(); } catch { /* sin soporte */ } this.ayudaEscaneo?.nativeElement?.focus(); }
+      if (!abierta && d.open) d.close();
+    }, 0));
+  });
+
+  /**
+   * Cada 20 s, sin tocar la cola, el teléfono pregunta si alguien le ayuda (dueña) o si el anaquel ya
+   * pasó a su nombre (quien ayuda, cuando la dueña terminó primero). Sólo con anaquel y con señal.
+   */
+  private readonly vigilarReparto = (() => {
+    const t = setInterval(() => {
+      const id = this.selectedFolioId();
+      const r = this.rackActual();
+      if (!id || !r?.aisle_id || !this.sessionActive() || !this.offline.online() || this.anaquelPorConfirmar()) return;
+      this.svc.rackReparto(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (x) => {
+          const ahora = this.rackActual();
+          if (!x.lista || !ahora || ahora.aisle_id !== r.aisle_id || ahora.pass !== r.pass) return;
+          if (x.rack && x.rack.aisle_id === ahora.aisle_id && x.rack.pass === ahora.pass) {
+            // Es mío (o pasó a mi nombre): conservo la tira que ya tenía, con el reparto nuevo.
+            this.ayudaActual.set(null);
+            this.rackActual.set({ ...ahora, reparto: x.reparto ?? undefined });
+          } else if (x.ayuda && x.ayuda.aisle_id === ahora.aisle_id && x.ayuda.pass === ahora.pass) {
+            this.ayudaActual.set(x.ayuda);
+            this.rackActual.set({ ...ahora, reparto: repartoDeLaAyuda(x.ayuda) });
+          }
+        },
+        error: () => { /* best-effort: el siguiente intento vuelve a preguntar */ },
+      });
+    }, 20_000);
+    this.destroyRef.onDestroy(() => clearInterval(t));
+    return t;
+  })();
 
   /** `[ICR.M13]` Los productos que alguien más ya había contado. Viene del sincronizador. */
   readonly avisos = this.offline.avisosDeCaptura;
@@ -2617,7 +2868,12 @@ export class ComercialInventoryCountComponent {
   private refreshAmbiguos() {
     const id = this.selectedFolioId();
     if (!id) { this.ambiguos.set([]); this.faltaUnidad.set([]); return; }
-    this.offline.ambiguousFor(id).then((a) => this.ambiguos.set(a)).catch(() => { /* best-effort */ });
+    // ⭐ `[ICR.Z1.17]` Antes de pintar la bandeja: ¿el supervisor ya les puso nombre? (sale de la bandeja y se dice).
+    this.offline.consultarNombradasPorElSupervisor(id)
+      .catch(() => 0)
+      .then(() => this.offline.ambiguousFor(id))
+      .then((a) => this.ambiguos.set(a))
+      .catch(() => { /* best-effort */ });
     // `[ICR.T0]` Las que esperan que se diga la unidad viven en la misma familia: esperan a una persona.
     this.offline.faltaUnidadFor(id).then((u) => {
       this.faltaUnidad.set(u);
@@ -2813,6 +3069,24 @@ export class ComercialInventoryCountComponent {
   /** Lo que la cola contestó, traducido a lo que la pantalla muestra. */
   private aplicarRespuestaDeLaCola(r: TomarSiguienteRackRespuesta) {
     this.puedoUnirme.set(r.puedes_unirte ?? []);
+    // ⭐⭐ `[ICR.Z1.16]` Ayuda por niveles: se cuenta con la misma pantalla. El «anaquel» es el de la
+    //    ayuda (con su tira completa) y el reparto dice cuáles niveles son míos; la ventana de cambio
+    //    de anaquel dice «Ayuda en TC06: niveles 4 y 5 (Laura cuenta del 1 al 3)».
+    if (r.estado === 'ayuda' && r.ayuda) {
+      const a = r.ayuda;
+      const previo = this.rackActual();
+      const mismo = previo?.aisle_id === a.aisle_id && previo?.pass === a.pass;
+      this.ayudaActual.set(a);
+      r = {
+        ...r,
+        rack: {
+          aisle_id: a.aisle_id, code: a.code, name: mismo ? previo?.name ?? null : null, pass: a.pass,
+          walk_sequence: null, taken_at: null, niveles: a.niveles, reparto: repartoDeLaAyuda(a),
+        },
+      };
+    } else {
+      this.ayudaActual.set(null);
+    }
     if (r.rack) {
       const otro = this.rackActual()?.aisle_id !== r.rack.aisle_id || this.rackActual()?.pass !== r.rack.pass;
       this.rackActual.set(r.rack);
@@ -2863,6 +3137,10 @@ export class ComercialInventoryCountComponent {
     // ⭐ `[ICR.Z1.3]` La etiqueta de un NIVEL (TC062) confirma el anaquel y fija ese nivel; la del
     //    anaquel solo (TC06) lo confirma y arranca en el primer nivel pendiente.
     const etiqueta = leerEtiqueta(leido, nuevo);
+    // ⛔ `[ICR.Z1.16]` El nivel de otra persona no confirma nada: «Ese nivel lo cuenta Laura».
+    const deOtro = etiqueta?.tipo === 'nivel' ? duenoAjenoDelNivel(etiqueta.nivel.bin_id, nuevo.reparto) : null;
+    if (deOtro) { this.senal('error'); this.etiquetaNoEs.set(null); this.etiquetaDeOtro.set(deOtro); this.etiquetaEscaneada.set(''); return; }
+    this.etiquetaDeOtro.set(null);
     if (etiqueta?.tipo === 'nivel') { this.confirmarAnaquel(etiqueta.nivel.bin_id); return; }
     // Un anaquel sin niveles en el mapa (o una cola vieja que no los manda) se confirma con cualquier etiqueta suya.
     if (etiqueta && (etiqueta.tipo === 'anaquel' || !(nuevo.niveles ?? []).length)) { this.confirmarAnaquel(); return; }
@@ -2879,7 +3157,9 @@ export class ComercialInventoryCountComponent {
     this.anaquelPorConfirmar.set(null);
     this.etiquetaEscaneada.set('');
     this.etiquetaNoEs.set(null);
-    this.nivelActual.set(binId ?? nivelInicial(this.tira())?.bin_id ?? null);
+    this.etiquetaDeOtro.set(null);
+    // `[ICR.Z1.16]` Con el anaquel compartido se arranca en el primer nivel MÍO.
+    this.nivelActual.set(binId ?? nivelInicial(this.tiraMia())?.bin_id ?? null);
     if (binId) this.marcarEscaneado(binId);
     this.focusCode();
   }
@@ -2909,11 +3189,26 @@ export class ComercialInventoryCountComponent {
   readonly respuestasNiveles = signal<Record<string, RespuestaDeNivel>>({});
 
   textoNivel(n: NivelDeLaTira): string {
+    const deOtro = this.deOtro(n);
+    if (deOtro) return 'Nivel ' + (n.nivel ?? n.code) + ', lo cuenta ' + deOtro;
     return 'Nivel ' + (n.nivel ?? n.code) + ', ' + textoDelEstado(n.estado) + (n.actual ? ', aquí estás' : '');
+  }
+
+  /** `[ICR.Z1.16]` «Ese nivel lo cuenta Pedro»: señal de error, el nivel actual no cambia. */
+  private avisarNivelDeOtro(nombre: string) {
+    this.senal('error');
+    this.toast.add({ severity: 'warn', life: 2500, summary: textoNivelDeOtro(nombre), detail: 'Escanea la etiqueta de uno de tus niveles.' });
+  }
+
+  /** `[ICR.Z1.16]` Quién cuenta ese nivel, si no soy yo (`null` = mío, o el anaquel no está partido). */
+  deOtro(n: { bin_id: string }): string | null {
+    return duenoAjenoDelNivel(n.bin_id, this.reparto());
   }
 
   /** Fallback de un toque: la etiqueta del nivel no se lee. */
   elegirNivel(n: NivelDeLaTira) {
+    const deOtro = this.deOtro(n);
+    if (deOtro) { this.avisarNivelDeOtro(deOtro); return; }
     this.nivelActual.set(n.bin_id);
     this.marcarEscaneado(n.bin_id);
     this.focusCode();
@@ -2933,7 +3228,11 @@ export class ComercialInventoryCountComponent {
     this.resolved.set(null);
     this.notFound.set(false);
     this.candidatos.set([]);
-    if (etiqueta.tipo === 'nivel') {
+    // ⛔ `[ICR.Z1.16]` Cada nivel tiene UN dueño: el de otra persona no se vuelve mi nivel actual.
+    const deOtro = etiqueta.tipo === 'nivel' ? this.deOtro(etiqueta.nivel) : null;
+    if (deOtro) {
+      this.avisarNivelDeOtro(deOtro);
+    } else if (etiqueta.tipo === 'nivel') {
       this.nivelActual.set(etiqueta.nivel.bin_id);
       this.marcarEscaneado(etiqueta.nivel.bin_id);
       this.senal('reconocido');
@@ -3021,7 +3320,8 @@ export class ComercialInventoryCountComponent {
   readonly instruccion = computed(() => instruccionDelContador({
     anaquel: this.rackActual()?.aisle_id ? this.rackActual()?.code ?? null : null,
     porConfirmar: !!this.anaquelPorConfirmar(),
-    tira: this.tira(),
+    // `[ICR.Z1.16]` «Escanea la etiqueta del nivel N» sugiere sólo niveles MÍOS.
+    tira: this.tiraMia(),
     nivelActual: this.nivelActual(),
     productoEnPantalla: this.resolved()?.product_name ?? null,
     preguntandoNiveles: !!this.preguntaNiveles(),
@@ -3037,11 +3337,13 @@ export class ComercialInventoryCountComponent {
     if (!lista.length) return;
     untracked(() => {
       const ids = new Set(lista.map((x) => x.scan_uuid));
-      this.capturasPropias.update((cs) => cs.map((c) => (ids.has(c.scan_uuid) ? { ...c, deshecha: true } : c)));
-      for (const x of lista) {
-        this.toast.add({ severity: 'info', life: 2500, summary: x.nombre ?? 'Este producto', detail: x.mensaje });
-        this.offline.quitarLoCuentaOtro(x.scan_uuid);
-      }
+      // ⛔ (auditoría visual del PM, pm-11) No se anotó: sale de «lo anotado» (no se tacha como
+      //    «deshecha») y la tarjeta dice «No se anotó…», neutral y sin aviso efímero.
+      this.capturasPropias.update((cs) => cs.filter((c) => !ids.has(c.scan_uuid)));
+      const a = this.anotado();
+      const mia = a ? lista.find((x) => x.scan_uuid === a.scan_uuid) : lista[lista.length - 1];
+      if (mia) { this.anotado.set(null); this.noAnotado.set(textoNoSeAnoto(mia.nombre ?? a?.nombre)); }
+      for (const x of lista) this.offline.quitarLoCuentaOtro(x.scan_uuid);
       try { if (navigator.vibrate) navigator.vibrate([40, 40, 40]); } catch { /* sin vibración */ }
       this.focusCode();
     });
@@ -3049,6 +3351,141 @@ export class ComercialInventoryCountComponent {
 
   /** [ICR.Z1.3] Contrato §3: la confirmación persistente de la última captura. `null` = nada que mostrar. */
   readonly anotado = signal<Anotado | null>(null);
+  /** (auditoría visual pm-11) «No se anotó: … lo cuenta otra persona». Se va con el siguiente escaneo, como «Anotado». */
+  readonly noAnotado = signal<string | null>(null);
+  private readonly unaTarjetaALaVez = effect(() => { if (this.anotado()) untracked(() => this.noAnotado.set(null)); });
+
+  /**
+   * (auditoría visual pm-04/05) La cantidad y «Anotar» aparecen con un producto que anotar: uno
+   * reconocido, o un código sin red (se identifica al subir). Antes salían desde el principio con un 0.
+   */
+  readonly puedeAnotar = computed(() => !!this.resolved() || this.sinNombre() || (this.notFound() && !this.offline.online()));
+  /** Al aparecer la cantidad, el foco va a ella (el campo no existe antes de reconocer el producto). */
+  private readonly focoALaCantidad = effect(() => {
+    if (!this.puedeAnotar()) return;
+    untracked(() => setTimeout(() => {
+      const el = this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null;
+      if (el && document.activeElement !== el) { el.focus(); el.select(); }
+    }, 0));
+  });
+  // ── ⭐⭐ `[ICR.Z1.4]` CAPTURA MIXTA ───────────────────────────────────────────────────────────
+  /** Lo ya puesto en esta anotación («3 cajas»), antes de la cantidad que se está tecleando. */
+  readonly partesAnteriores = signal<ParteDeLaMixta[]>([]);
+  /** Todas las partes, con la que se está tecleando (si tiene cantidad). */
+  readonly partesConLaActual = computed(() => agregarParte(this.partesAnteriores(), { unidad: this.unidadEnviada(), cantidad: this.qty() }));
+  /** La cuenta en palabras de la mixta; `null` si no hay mixta (una sola unidad). */
+  readonly cuentaMixta = computed(() => {
+    const prev = this.partesAnteriores();
+    const todas = this.partesConLaActual();
+    const unidades = this.resolved()?.units_available ?? [];
+    return prev.length && todas.length ? cuentaDeLaMixta(todas, unidades) : null;
+  });
+  /** Sólo el kilo lleva decimales (una caja abierta se cuenta como cajas + piezas). */
+  readonly admiteDecimalesAhora = computed(() => admiteDecimales(this.unidadEnviada() ?? this.unidad()));
+  textoDePartes(p: readonly ParteDeLaMixta[]): string { return textoDePartes(p); }
+  /** «Agregar otra unidad»: guarda lo tecleado y elige la unidad que sigue; el foco vuelve a la cantidad. */
+  agregarOtraUnidad() {
+    const prev = agregarParte(this.partesAnteriores(), { unidad: this.unidadEnviada(), cantidad: this.qty() });
+    this.partesAnteriores.set(prev);
+    this.qty.set(null);
+    const sig = siguienteUnidad(this.botonesUnidad().botones, prev);
+    if (sig) { this.unidad.set(sig); this.otraUnidadAbierta.set(false); }
+    this.saltarACantidad();
+  }
+  quitarUltimaParte() {
+    this.partesAnteriores.update((p) => p.slice(0, -1));
+    this.saltarACantidad();
+  }
+
+  // ── ⭐⭐ `[ICR.Z1.17]` CÓDIGO DESCONOCIDO O EQUIVOCADO ────────────────────────────────────────
+  /** El código escaneado cuando la persona dijo «no es este producto»: se anota con el producto que elija. */
+  readonly codigoCruzado = signal<string | null>(null);
+  /** «No lo encuentro: anótalo sin nombre»: se anota POR CÓDIGO, en piezas, y lo nombra el supervisor. */
+  readonly sinNombre = signal(false);
+  /** El código que viaja: el cruzado si lo hay; si no, lo del campo. */
+  codigoParaAnotar(): string {
+    return this.codigoCruzado() ?? this.code().trim();
+  }
+  // ── `[ICR.Z1.18]` La hoja «Buscar producto» (agente T) ────────────────────────────────────────
+  readonly buscadorAbierto = signal(false);
+  readonly buscadorTexto = signal('');
+  /** «El código 750… marcó Kinder Delice; elige el correcto» (sólo desde «¿No es este producto?»). */
+  readonly buscadorMarcado = signal<string | null>(null);
+  abrirBuscador(texto: string, marcado: string | null = null) {
+    this.buscadorTexto.set(String(texto ?? '').trim());
+    this.buscadorMarcado.set(marcado);
+    this.buscadorAbierto.set(true);
+  }
+  /** La hoja se cierra sola antes de emitir; `cerrar` llega siempre después (también con Esc o atrás). */
+  cerrarBuscador() {
+    this.buscadorAbierto.set(false);
+    if (!this.resolved() && !this.sinNombre()) this.focusCode();
+  }
+  /** Lo elegido en la hoja entra como un candidato elegido (`[ICR.M49]`): se pide su ficha por `product_id`. */
+  alElegirEnElBuscador(p: ProductoElegidoDelBuscador) {
+    if (!this.codigoCruzado()) this.code.set(p.barcode ?? p.sku ?? p.nombre);
+    this.elegirProducto({ product_id: p.product_id, sku: p.sku, product_name: p.nombre, barcode: p.barcode });
+  }
+
+  /**
+   * Lo que se va con el siguiente escaneo: las tarjetas «Anotado» / «No se anotó», la mixta a medias,
+   * el «sin nombre», un código cruzado viejo (si lo nuevo es un código) y los avisos de nombradas.
+   */
+  private limpiarAlEscanear() {
+    this.anotado.set(null);
+    this.noAnotado.set(null);
+    this.partesAnteriores.set([]);
+    this.sinNombre.set(false);
+    if (/^\d{6,14}$/.test(this.code().trim())) this.codigoCruzado.set(null);
+    for (const n of this.offline.nombradasPorElSupervisor()) this.offline.quitarNombrada(n.scan_uuid);
+  }
+  /**
+   * ⭐ `[ICR.Z1.17]` Con señal, el código desconocido abre la hoja de búsqueda con el texto puesto; si era un
+   * código de barras, queda como el ESCANEADO (viaja con el producto que se elija, o «sin nombre»).
+   */
+  private buscarTrasNoReconocido(texto: string) {
+    if (!this.offline.online() || this.buscadorAbierto()) return;
+    if (/^\d{6,14}$/.test(texto)) this.codigoCruzado.set(texto);
+    this.abrirBuscador(texto);
+  }
+
+  /** «¿No es este producto?»: se guarda el código escaneado y se abre la hoja de búsqueda («¿Qué producto es?»). */
+  noEsEste() {
+    const marcado = this.resolved()?.product_name ?? null;
+    const c = this.code().trim();
+    this.codigoCruzado.set(c || null);
+    this.partesAnteriores.set([]);
+    this.resolved.set(null);
+    this.unidad.set(null);
+    this.unidadConfirmada.set(false);
+    this.qty.set(null);
+    this.notFound.set(false);
+    this.candidatos.set([]);
+    this.code.set('');
+    this.abrirBuscador('', marcado);
+  }
+  /** «No lo encuentro: anótalo sin nombre». La cantidad en piezas; el servidor lo deja por identificar. */
+  anotarSinNombre() {
+    if (!this.codigoParaAnotar()) return;
+    this.sinNombre.set(true);
+    this.unidad.set('PZA');
+    this.otraUnidadAbierta.set(false);
+  }
+
+  /** «Cambiar»: suelta el producto reconocido y vuelve al escaneo (no anota nada). */
+  cambiarProducto() {
+    this.codigoCruzado.set(null);
+    this.sinNombre.set(false);
+    this.partesAnteriores.set([]);
+    this.code.set('');
+    this.qty.set(null);
+    this.resolved.set(null);
+    this.unidad.set(null);
+    this.unidadConfirmada.set(false);
+    this.notFound.set(false);
+    this.candidatos.set([]);
+    this.focusCode();
+  }
   /** [ICR.Z1.3] Contrato §2 fila 1: la nube del ancla (el aviso completo de la cola vive fuera de la jornada). */
   readonly porSubir = computed(() => this.offline.pending());
   readonly lineasAnotado = computed(() => { const a = this.anotado(); return a ? lineasDeAnotado(a) : null; });
@@ -3061,6 +3498,8 @@ export class ComercialInventoryCountComponent {
     void this.deshacerUltima(fila);
   }
   palabraDeUnidad(u: string | null | undefined, n: number | null | undefined): string { return palabraDeUnidad(u, n); }
+  /** (auditoría visual, ronda 3) «¿La caja trae 24? Si no, toca otra unidad.» */
+  preguntaDelFactor(u: string | null | undefined, factor: number): string { return preguntaDelFactor(u, factor); }
 
   /** (6) «primer conteo», «segundo conteo». */
   nombreDeVuelta(pass: number | null | undefined): string { return nombreDeVuelta(pass); }
@@ -3191,7 +3630,8 @@ export class ComercialInventoryCountComponent {
       this.cerrandoRack.set(true);
       try { await this.offline.flush(); } catch { /* lo que no subió lo cuenta el servidor como falta: lo dirá */ }
       this.cerrandoRack.set(false);
-      const sinVisitar = nivelesSinVisitar(this.tira());
+      // `[ICR.Z1.16]` Con el anaquel compartido sólo se preguntan MIS niveles (cada dueño cierra los suyos).
+      const sinVisitar = nivelesSinVisitar(this.tiraMia());
       // Lo que se escaneó (o se tocó) y no tiene captura se miró y estaba vacío: se declara solo.
       const { preguntar, vaciosSolos } = repartirSinVisitar(sinVisitar, this.nivelesEscaneados());
       if (preguntar.length) { this.vaciosYaSabidos = vaciosSolos; this.abrirPreguntaNiveles(preguntar); return; }
@@ -3230,7 +3670,16 @@ export class ComercialInventoryCountComponent {
             ahí no se afirma nada, ni que falte ni que esté completo.
           */
           const faltan = r.cerrado?.faltan_del_catalogo;
-          if (typeof faltan === 'number' && faltan > 0) {
+          // ⭐ `[ICR.Z1.16]` Anaquel compartido: se cerraron sólo mis niveles y alguien sigue ahí.
+          const miParte = r.cerrado?.mi_parte;
+          if (miParte) {
+            this.toast.add({
+              severity: 'success',
+              life: 3000,
+              summary: textoDeMiParte(miParte, actual?.code ?? ''),
+              detail: sig ? 'Sigue ' + sig.code : (r.siguiente?.ayuda ? undefined : r.siguiente?.motivo),
+            });
+          } else if (typeof faltan === 'number' && faltan > 0) {
             this.toast.add({
               severity: 'warn',
               life: 2500,
@@ -3403,7 +3852,7 @@ export class ComercialInventoryCountComponent {
    *  Offline / falla: cae al cache local. Si no hay nada, igual se puede
    *  registrar por barcode (se resuelve en el server al sincronizar). */
   private resolveCode() {
-    this.anotado.set(null); // [ICR.Z1.3] la tarjeta «Anotado» se va con el siguiente escaneo
+    this.limpiarAlEscanear(); // [ICR.Z1.3] la tarjeta «Anotado» se va con el siguiente escaneo
     const barcode = this.code().trim();
     const id = this.selectedFolioId();
     if (!barcode) { this.resolved.set(null); this.notFound.set(false); this.candidatos.set([]); return; }
@@ -3460,6 +3909,7 @@ export class ComercialInventoryCountComponent {
           this.notFound.set(true);
           this.devolverFocoAlCodigo();
           this.senal('error'); // [ICR.Z1.3] (5) escaneo no reconocido
+          this.buscarTrasNoReconocido(barcode);
         },
       });
   }
@@ -3561,8 +4011,14 @@ export class ComercialInventoryCountComponent {
     //    confirmó en qué anaquel está, y la captura caería en uno de los dos sin saber cuál.
     if (this.anaquelPorConfirmar() || this.preguntaNiveles()) return;
     const id = this.selectedFolioId();
-    const barcode = this.code().trim();
-    const quantity = this.qty();
+    // ⭐ `[ICR.Z1.17]` Con «¿No es este producto?» viaja el código ESCANEADO, no el nombre que se tecleó.
+    const barcode = this.codigoParaAnotar();
+    const sinNombre = this.sinNombre();
+    // ⭐ `[ICR.Z1.4]` Captura mixta: lo ya puesto + lo tecleado ahora; viaja la suma y sus partes.
+    const partesMixta = this.partesAnteriores().length && !this.corrigiendo() ? this.partesConLaActual() : null;
+    const cuerpoMixta = partesMixta && partesMixta.length ? cuerpoDeLaMixta(partesMixta) : null;
+    const cuentaMixta = cuerpoMixta ? this.cuentaMixta() : null;
+    const quantity = cuerpoMixta ? cuerpoMixta.quantity : this.qty();
     // ⛔ `[ICR.Z1.3]` La etiqueta de un nivel NUNCA se guarda como producto, ni con Enter en la cantidad.
     if (barcode && this.atenderEtiqueta(barcode)) return;
     if (!id || !barcode || quantity === null || quantity === undefined) return;
@@ -3584,7 +4040,7 @@ export class ComercialInventoryCountComponent {
     const codigoParaIdentidad = productoEnPantalla ? (/^\d{6,14}$/.test(barcode) ? barcode : null) : barcode;
     const sumarSinPreguntar = this.sumarSinPreguntar;
     this.sumarSinPreguntar = false;
-    if (tipo === 'add' && !sumarSinPreguntar) {
+    if (tipo === 'add' && !sumarSinPreguntar && !cuerpoMixta) {
       const ahora = Date.now();
       const previa = dobleToque(this.capturasPropias(), {
         count_id: id, product_id: productoEnPantalla, barcode: codigoParaIdentidad,
@@ -3610,7 +4066,7 @@ export class ComercialInventoryCountComponent {
     if (capturePass === null) this.refreshProgress();
 
     this.submitting.set(true);
-    const r = this.resolved();
+    const r = sinNombre ? null : this.resolved();
     const productId = r?.product_id ?? null;
     const scanUuid = this.offline.newScanUuid();
 
@@ -3632,7 +4088,11 @@ export class ComercialInventoryCountComponent {
       // la fase resulta otra, la captura no se manda sola y la persona elige.
       fase_vista: this.currentPass(),
       // `[IC.F24]` Viaja con el escaneo: un conteo hecho sin red llega con su unidad.
-      quantity, unit: this.unidadEnviada(), unit_factor: this.factorEnviado(),
+      quantity, unit: cuerpoMixta ? null : this.unidadEnviada(), unit_factor: cuerpoMixta ? null : this.factorEnviado(),
+      // ⭐ `[ICR.Z1.4]` La mixta viaja con sus partes; el servidor resuelve el factor verificado de cada una.
+      ...(cuerpoMixta ? { partes: cuerpoMixta.partes } : {}),
+      // ⭐ `[ICR.Z1.17]` «¿No es este producto?»: el código escaneado viaja con el producto elegido.
+      ...(this.codigoCruzado() && productId ? { codigo_cruzado: true } : {}),
       // `[ICR.M3]` Y con el rack donde está parada la persona, que no es donde el catálogo
       // dice que va el producto. Sin rack elegido va `null`: el montón «sin rack».
       aisle_id: this.rackElegido(),
@@ -3660,14 +4120,34 @@ export class ComercialInventoryCountComponent {
       (`inventory_count_scan_log`, una fila por escaneo). Lo que se quita es el renglón
       caduco de la PANTALLA, y en su lugar queda dicho que hubo corrección y a qué hora.
     */
+    // ⛔ (auditoría visual del PM, pm-11) «Lo cuenta otro» NUNCA dice «Anotado»: si este teléfono
+    //    tiene la captura del primer conteo de este producto, el segundo lo cuenta otra persona. La
+    //    captura ya viajó (el servidor registra el par para el supervisor); aquí no se anota.
+    if (loContasteEnElPrimero(this.capturasPropias(), { count_id: id, product_id: productId, barcode: productId ? codigoEscaneado : barcode, capture_pass: capturePass })) {
+      this.anotado.set(null);
+      this.noAnotado.set(textoNoSeAnoto(r?.product_name || r?.sku || barcode));
+      try { if (navigator.vibrate) navigator.vibrate([40, 40, 40]); } catch { /* sin vibración */ }
+      this.corrigiendo.set(null);
+      this.code.set('');
+      this.qty.set(null);
+      this.resolved.set(null);
+      this.unidad.set(null);
+      this.unidadConfirmada.set(false);
+      this.notFound.set(false);
+      this.candidatos.set([]);
+      this.submitting.set(false);
+      this.focusCode();
+      void this.offline.flush();
+      return;
+    }
     // ⭐ `[ICR.Z1.14]` El renglón ya no se colapsa a mano: se DERIVA de las capturas propias con el
     //    mismo pliegue que el servidor (una corrección deja UN renglón; lo sumado muestra sus partes).
     this.capturasPropias.update((cs) => [...cs, {
       scan_uuid: scanUuid, count_id: id,
       product_id: productId, barcode: productId ? codigoEscaneado : barcode,
-      sku: r?.sku ?? null, nombre: r?.product_name ?? barcode,
+      sku: r?.sku ?? null, nombre: sinNombre ? 'Sin nombre' : r?.product_name ?? barcode,
       aisle_id: this.rackElegido(), capture_pass: capturePass,
-      cantidad: quantity, unit: this.unidadEnviada(), tipo, deshecha: false, ts: Date.now(), bin_id: binId,
+      cantidad: cuentaMixta?.total ?? quantity, unit: cuerpoMixta ? (cuentaMixta?.total != null ? cuentaMixta.nativa : 'MIXTA') : this.unidadEnviada(), tipo, deshecha: false, ts: Date.now(), bin_id: binId,
     }].slice(-400));
     // ⭐ [ICR.Z1.3] Contrato §3: la tarjeta «Anotado» se queda hasta el siguiente escaneo (no es un toast).
     {
@@ -3682,7 +4162,15 @@ export class ComercialInventoryCountComponent {
         nivel: nivel ? 'nivel ' + (nivel.nivel ?? nivel.code) : null,
         llevas: acum && !acum.vivas.some((c) => (c.unit ?? null) !== (this.unidadEnviada() ?? null)) ? acum.total : null,
         sumo: (acum?.partes.length ?? 0) > 1, sinSenal: !this.offline.online(),
+        // ⭐ `[ICR.Z1.4]` La mixta se dice igual que se capturó: «3 cajas + 7 piezas (= 79 piezas)».
+        partesTexto: cuerpoMixta ? textoDePartes(cuerpoMixta.partes) : null,
+        // `[ICR.Z1.17]` «Anotado sin nombre: 12 piezas en TC06 · nivel 2. El supervisor le pone nombre.»
+        sinNombre,
+        ...(cuerpoMixta ? { piezas: cuentaMixta?.total ?? null, sinEquivalencia: cuentaMixta?.total == null } : {}),
       });
+      this.partesAnteriores.set([]);
+      this.codigoCruzado.set(null);
+      this.sinNombre.set(false);
     }
     this.corrigiendo.set(null);
     this.senal('anotado'); // [ICR.Z1.3] (5) distinto de «reconocido»: la captura quedó guardada

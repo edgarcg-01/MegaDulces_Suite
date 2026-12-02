@@ -131,8 +131,10 @@ describe('[ICR.M6] contar en cajas muestra la cuenta antes de aceptar', () => {
     });
 
     it('el factor se muestra SUELTO: es lo único que se puede cotejar contra la caja en la mano', () => {
-      // [ICR.Z1.3] Sin siglas: «Verifica que 1 caja traiga 24 piezas».
-      expect(PLANTILLA).toContain('Verifica que 1 {{ palabraDeUnidad(c.unidad, 1) }} traiga {{ c.factor');
+      // [ICR.Z1.3] Sin siglas. (Auditoría visual, ronda 3) En una línea, como pregunta: «¿La caja trae 24?
+      // Si no, toca otra unidad.» El factor sigue suelto en la cuenta («3 cajas × 24 = 72 piezas»).
+      expect(PLANTILLA).toContain('{{ preguntaDelFactor(c.unidad, c.factor) }}');
+      expect(PLANTILLA).toContain("× {{ c.factor | number: '1.0-3' }} =");
     });
 
     it('el botón dice la cifra que va a quedar escrita, en la unidad del teórico', () => {

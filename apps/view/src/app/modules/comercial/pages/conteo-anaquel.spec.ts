@@ -236,7 +236,8 @@ describe('[ICR.Z1.14] la pantalla: suma por defecto, «¿Otra vez 9?», «Deshac
   });
   it('«Está vacío» pide confirmación de un toque y manda `vacio: true`', () => {
     const p = plantillaDe(CONTEO);
-    expect(p).toContain('Está vacío');
+    // (auditoría visual del PM, 8) Dice QUÉ está vacío: el anaquel, no el nivel.
+    expect(p).toContain('El anaquel {{ r.code }} está vacío');
     expect(p).toContain('Sí, está vacío');
     const m = metodoDe(CONTEO, 'confirmarVacio() {', 'soltarRack() {');
     expect(m).toContain('{ vacio: true }');

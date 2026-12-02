@@ -66,7 +66,7 @@ describe('criterios de Edgar: qué hacer ahora, vocabulario y el Enter del lecto
     expect(instruccionDelContador({ ...base, tira: t2, nivelActual: 'b2' })).toBe('Escanea un producto del nivel 2');
     const t1 = tiraDeNiveles(rack, [{ count_id: 'F', aisle_id: 'R', capture_pass: 1, bin_id: 'b1', deshecha: false }], 'F', 'b1');
     expect(instruccionDelContador({ ...base, tira: t1, nivelActual: 'b1' })).toBe('¿Terminaste el nivel 1? Escanea la etiqueta del nivel 2');
-    expect(instruccionDelContador({ ...base, productoEnPantalla: 'ESCOBA' })).toBe('Teclea cuántas hay de ESCOBA y Enter');
+    expect(instruccionDelContador({ ...base, productoEnPantalla: 'ESCOBA' })).toBe('Escribe cuántas hay y toca Anotar');
     expect(instruccionDelContador({ ...base, anaquel: null })).toBe('Escanea un producto');
   });
   it('primer / segundo conteo, nunca «vuelta» ni «fase»', () => {
@@ -117,12 +117,24 @@ describe('[ICR.Z1.3] contrato §2 fila 5: la unidad como botones', async () => {
     { unit: 'CJA', factor: 24 }, { unit: 'PZA', factor: 1, es_nativa: true }, { unit: 'PAQ', factor: 6 }, { unit: 'DIS', factor: null },
   ];
   it('sin uso: la nativa primero, luego de menor a mayor; más de 3 → «Otra»', () => {
+    // (auditoría visual, ronda 3) Con tres unidades se ve sólo la unidad; la completa va al lector de pantalla.
     expect(botonesDeUnidad(us)).toEqual({ botones: [
-      { unit: 'PZA', etiqueta: 'Piezas' }, { unit: 'PAQ', etiqueta: 'Paquetes de 6' }, { unit: 'CJA', etiqueta: 'Cajas de 24' },
+      { unit: 'PZA', etiqueta: 'Piezas', completa: 'Piezas' }, { unit: 'PAQ', etiqueta: 'Paquetes', completa: 'Paquetes de 6' }, { unit: 'CJA', etiqueta: 'Cajas', completa: 'Cajas de 24' },
     ], hayMas: true });
+    // Con dos, cabe la completa.
+    expect(botonesDeUnidad(us.slice(0, 2)).botones.map((b) => b.etiqueta)).toEqual(['Piezas', 'Cajas de 24']);
   });
   it('las más usadas con este producto mandan; sin factor lo dice', () => {
     const r = botonesDeUnidad(us, ['DIS', 'DIS', 'CJA']);
-    expect(r.botones.map((b) => b.etiqueta)).toEqual(['Exhibidores (no sé cuántas piezas)', 'Cajas de 24', 'Piezas']);
+    expect(r.botones.map((b) => b.completa)).toEqual(['Exhibidores (no sé cuántas piezas)', 'Cajas de 24', 'Piezas']);
+  });
+});
+
+describe('(auditoría visual, ronda 3) la verificación del factor en una línea', async () => {
+  const { preguntaDelFactor } = await import('./conteo-niveles');
+  it('«¿La caja trae 24? Si no, toca otra unidad.» con su artículo', () => {
+    expect(preguntaDelFactor('CJA', 24)).toBe('¿La caja trae 24? Si no, toca otra unidad.');
+    expect(preguntaDelFactor('PAQ', 10)).toBe('¿El paquete trae 10? Si no, toca otra unidad.');
+    expect(preguntaDelFactor('KG', 2.5)).toBe('¿El kilo trae 2.5? Si no, toca otra unidad.');
   });
 });

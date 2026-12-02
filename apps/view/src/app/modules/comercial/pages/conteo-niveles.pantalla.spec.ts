@@ -71,7 +71,8 @@ describe('[ICR.Z1.3] la tira de niveles y «qué hacer ahora»', () => {
 function afirmarVentanaDeNiveles(fuente: string) {
   const terminar = metodoDe(fuente, '  async terminarRack() {', '  private abrirPreguntaNiveles(');
   expect(terminar, 'no se encontró terminarRack()').not.toBe('');
-  expect(terminar).toContain('nivelesSinVisitar(this.tira())');
+  // `[ICR.Z1.16]` Con el anaquel compartido se preguntan sólo MIS niveles (`tiraMia` = la tira sin los ajenos).
+  expect(terminar).toContain('nivelesSinVisitar(this.tiraMia())');
   expect(terminar).toContain('this.abrirPreguntaNiveles(preguntar)');
   expect(terminar, 'se cierra sin decirle al servidor que cuenta por nivel').toContain('this.enviarCierre(vaciosSolos)');
   expect(terminar, 'un nivel escaneado sin captura se vuelve a preguntar').toContain('repartirSinVisitar(sinVisitar, this.nivelesEscaneados())');

@@ -165,11 +165,13 @@ describe('[IC.F22] la pantalla vacía no afirma lo que no sabe', () => {
 });
 
 /**
- * Las líneas compactas del producto reconocido (`<span class="ic-prod-meta">…</span>`): la que
- * viaja pegada junto al rack mientras se teclea la cantidad.
+ * La línea compacta del producto reconocido: la que viaja pegada junto al rack mientras se teclea la
+ * cantidad. Desde la ronda 2 de la auditoría visual del PM (pm-41/42) es UNA sola línea
+ * («Ferrero Rocher 24P · Caja de 24 piezas · Cambiar», `ic-prod-linea-texto`), sin la marca.
+ * Se toma hasta el botón «Cambiar», que es lo que sigue en la misma fila.
  */
 function lineasCompactas(src: string): string[] {
-  return src.match(/<span class="ic-prod-meta">[\s\S]*?<\/span>/g) ?? [];
+  return src.match(/<span class="ic-prod-linea-texto">[\s\S]*?class="ic-codigo-cambiar"/g) ?? [];
 }
 
 /** ¿La línea pinta ALGO de la categoría: su nombre, o el código crudo («341»)? */
@@ -191,9 +193,9 @@ describe('[IC.F13][ICR.M12] la línea compacta del producto no pinta la categor�
 
   it('CONTROL — la línea compacta existe y es la del producto reconocido', () => {
     // Sin esto, renombrar la clase dejaría la prueba de abajo en verde sin mirar nada.
-    expect(lineas.length, 'no se encontró ninguna <span class="ic-prod-meta">').toBeGreaterThan(0);
-    // [ICR.Z1.3] Contrato de pantalla §2 fila 3: la línea es la MARCA (sin SKU ni «ubicación»).
-    expect(lineas.some((l) => l.includes('resolved()?.brand_name')), 'la línea ya no es la del producto').toBe(true);
+    expect(lineas.length, 'no se encontró la línea del producto (ic-prod-linea-texto)').toBeGreaterThan(0);
+    // [ICR.Z1.3] Contrato §2 fila 3 + auditoría visual ronda 2: nombre y presentación (sin SKU ni «ubicación»).
+    expect(lineas.some((l) => l.includes('resolved()?.product_name')), 'la línea ya no es la del producto').toBe(true);
     expect(lineas.some((l) => l.includes('resolved()?.sku') || l.includes('resolved()?.location')), 'volvió el SKU o la ubicación a la tarjeta').toBe(false);
   });
 
@@ -205,8 +207,8 @@ describe('[IC.F13][ICR.M12] la línea compacta del producto no pinta la categor�
 
   it('PRUEBA NEGATIVA — volver a pintar el nombre de la categoría pone el candado ROJO', () => {
     const conNombre = CONTEO.replace(
-      '<span class="ic-prod-meta">{{ resolved()?.brand_name }}</span>',
-      '<span class="ic-prod-meta">{{ resolved()?.brand_name }} · {{ resolved()?.category_name }}</span>',
+      '<span class="ic-prod-name">{{ resolved()?.product_name }}</span>',
+      '<span class="ic-prod-name">{{ resolved()?.product_name }} · {{ resolved()?.category_name }}</span>',
     );
     expect(conNombre, 'la mutación no aplicó: el candado no probaría nada').not.toBe(CONTEO);
     expect(lineasCompactas(conNombre).some(pintaCategoria)).toBe(true);
@@ -214,8 +216,8 @@ describe('[IC.F13][ICR.M12] la línea compacta del producto no pinta la categor�
 
   it('PRUEBA NEGATIVA — pintar el código crudo de la categoría también pone el candado ROJO', () => {
     const conCodigo = CONTEO.replace(
-      '<span class="ic-prod-meta">{{ resolved()?.brand_name }}</span>',
-      '<span class="ic-prod-meta">{{ resolved()?.brand_name }} · {{ resolved()?.categoria }}</span>',
+      '<span class="ic-prod-name">{{ resolved()?.product_name }}</span>',
+      '<span class="ic-prod-name">{{ resolved()?.product_name }} · {{ resolved()?.categoria }}</span>',
     );
     expect(conCodigo, 'la mutación no aplicó').not.toBe(CONTEO);
     expect(lineasCompactas(conCodigo).some(pintaCategoria)).toBe(true);

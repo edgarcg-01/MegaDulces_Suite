@@ -108,7 +108,8 @@ export function nivelInicial(tira: readonly NivelDeLaCola[]): NivelDeLaCola | nu
 export function rotuloDelNivel(tira: readonly NivelDeLaCola[], binId: string | null): string | null {
   if (!tira.length) return null;
   const i = tira.findIndex((n) => n.bin_id === binId);
-  if (i < 0) return `elige el nivel (${tira.length})`;
+  // (auditoría visual del PM, 11) Antes de la etiqueta se dice QUÉ hacer, no «elige el nivel (5)».
+  if (i < 0) return 'Escanea la etiqueta de un nivel';
   const n = tira[i];
   return `nivel ${n.nivel ?? i + 1} de ${tira.length}`;
 }
@@ -155,7 +156,8 @@ export function instruccionDelContador(e: {
   if (!e.anaquel) return 'Escanea un producto';
   if (e.porConfirmar) return `Ve al anaquel ${e.anaquel} y escanea la etiqueta de su nivel 1`;
   if (e.preguntandoNiveles) return `Contesta por cada nivel de ${e.anaquel} que no contaste`;
-  if (e.productoEnPantalla) return `Teclea cuántas hay de ${e.productoEnPantalla} y Enter`;
+  // (auditoría visual del PM, 14) En palabras del piso: «escribe» y el botón que se toca.
+  if (e.productoEnPantalla) return 'Escribe cuántas hay y toca Anotar';
   if (!e.tira.length) return `Escanea un producto del anaquel ${e.anaquel}`;
   const i = e.tira.findIndex((n) => n.bin_id === e.nivelActual);
   if (i < 0) return `Escanea la etiqueta del nivel ${e.tira[0].nivel ?? 1} de ${e.anaquel}`;
@@ -233,15 +235,27 @@ export interface Anotado {
   llevas: number | null;
   sumo: boolean;
   sinSenal: boolean;
+  /** ⭐ `[ICR.Z1.4]` Captura mixta: «3 cajas + 7 piezas» (manda sobre cantidad y unidad al decir cuánto). */
+  partesTexto?: string | null;
+  /** ⭐ `[ICR.Z1.17]` Anotado sin nombre (código que nadie conoce): lo nombra el supervisor. */
+  sinNombre?: boolean;
 }
 
 /** Las líneas de la tarjeta «Anotado», en palabras. Puro. */
 export function lineasDeAnotado(a: Anotado): { titulo: string; cuanto: string; llevas: string | null; senal: string | null } {
-  const cuanto = `${a.cantidad} ${palabraDeUnidad(a.unidad, a.cantidad)}`;
+  const cuanto = a.partesTexto ? a.partesTexto : `${a.cantidad} ${palabraDeUnidad(a.unidad, a.cantidad)}`;
   const extra = a.sinEquivalencia
     ? ' (falta saber cuántas piezas trae: avisa al supervisor)'
     : a.piezas != null ? ` (= ${a.piezas} ${palabraDeUnidad(null, a.piezas)})` : '';
   const donde = a.anaquel ? ` en ${a.anaquel}${a.nivel ? ` · ${a.nivel}` : ''}` : '';
+  // `[ICR.Z1.17]` «Anotado sin nombre: 12 piezas en TC06 · nivel 2. El supervisor le pone nombre.»
+  if (a.sinNombre)
+    return {
+      titulo: 'Anotado sin nombre',
+      cuanto: `${cuanto}${donde}. El supervisor le pone nombre.`,
+      llevas: null,
+      senal: a.sinSenal ? 'Se sube cuando vuelva la señal' : null,
+    };
   return {
     titulo: `Anotado: ${a.nombre}`,
     cuanto: (a.sumo ? `Sumaste ${cuanto}` : cuanto) + extra + donde,
@@ -251,7 +265,13 @@ export function lineasDeAnotado(a: Anotado): { titulo: string; cuanto: string; l
 }
 
 /** Un botón de unidad del segmentado. */
-export interface BotonDeUnidad { unit: string; etiqueta: string }
+/**
+ * Un botón de unidad. `etiqueta` es lo que se ve; `completa` lo que se lee (aria-label) y lo que se ve
+ * cuando cabe. (Auditoría visual del PM, ronda 3, pm-64) Con TRES unidades más «Otra», «Paquetes de 10»
+ * y «Cajas de 24» se partían en dos renglones a 390 px y empujaban «Anotar» bajo el teclado: entonces
+ * se ve sólo la unidad («Paquetes», «Cajas») y el factor lo dice la cuenta de abajo («¿La caja trae 24?»).
+ */
+export interface BotonDeUnidad { unit: string; etiqueta: string; completa: string }
 
 const mayuscula = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
@@ -271,12 +291,27 @@ export function botonesDeUnidad(
     (usos.get(b.unit.toUpperCase()) ?? 0) - (usos.get(a.unit.toUpperCase()) ?? 0)
     || Number(!!b.es_nativa) - Number(!!a.es_nativa)
     || (a.factor ?? Number.MAX_SAFE_INTEGER) - (b.factor ?? Number.MAX_SAFE_INTEGER));
-  const botones = orden.slice(0, 3).map((u) => {
+  const elegidas = orden.slice(0, 3);
+  const cabeLaLarga = elegidas.length < 3;
+  const botones = elegidas.map((u) => {
     const plural = mayuscula(palabraDeUnidad(u.unit, 2));
-    const etiqueta = u.es_nativa || u.factor === 1
+    const completa = u.es_nativa || u.factor === 1
       ? plural
       : u.factor != null ? `${plural} de ${u.factor}` : `${plural} (no sé cuántas piezas)`;
-    return { unit: u.unit, etiqueta };
+    return { unit: u.unit, etiqueta: cabeLaLarga ? completa : plural, completa };
   });
   return { botones, hayMas: unidades.length > 3 };
+}
+
+/**
+ * (Auditoría visual del PM, ronda 3) La verificación del factor en UNA línea, como pregunta que se
+ * contesta mirando la caja: «¿La caja trae 24? Si no, toca otra unidad.» Antes eran dos renglones
+ * («Verifica que 1 caja traiga 24 piezas. Si no, toca otra unidad y avisa al supervisor.»).
+ */
+export function preguntaDelFactor(unidad: string | null | undefined, factor: number): string {
+  const una = palabraDeUnidad(unidad, 1);
+  const femeninas = new Set(['caja', 'bolsa', 'pieza']);
+  const articulo = femeninas.has(una) ? 'La' : 'El';
+  const n = Number.isInteger(factor) ? String(factor) : String(+factor.toFixed(3));
+  return `¿${articulo} ${una} trae ${n}? Si no, toca otra unidad.`;
 }
