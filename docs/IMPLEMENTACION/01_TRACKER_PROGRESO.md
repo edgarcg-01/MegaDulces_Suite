@@ -1,6 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
 > **Índice navegable** — 3813 KB, 16682 líneas, 78 secciones.
+> **Índice navegable** — 3797 KB, 16595 líneas, 78 secciones.
+> **Índice navegable** — 3796 KB, 16602 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -85,6 +87,156 @@
 | 16528 | 16567 | 15 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
 | 16568 | 16619 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
 | 16620 | 16772 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 227 | 4745 | 1010 | 🎯 EN PROGRESO |
+| 4762 | 4799 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 4800 | 4833 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 4834 | 4918 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 4919 | 5022 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 5023 | 5089 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5090 | 5193 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5194 | 5277 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5278 | 5447 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5448 | 5510 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 5511 | 5583 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 5584 | 5635 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 5636 | 6638 | 306 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6639 | 6652 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6653 | 6677 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 6678 | 6700 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 6701 | 6739 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 6740 | 7541 | 78 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 7542 | 7726 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 7727 | 7769 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 7770 | 7847 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 7848 | 7941 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 7942 | 8077 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8078 | 8094 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8095 | 8149 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8150 | 8217 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8218 | 8470 | 20 | Fase CH — Checadores / Control de asistencia |
+| 8471 | 8536 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 8537 | 8564 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 8565 | 8731 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 8732 | 8760 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 8761 | 9163 | 201 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9164 | 9226 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9227 | 9356 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9357 | 9419 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9420 | 9580 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 9581 | 9651 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 9652 | 9700 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 9701 | 9733 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 9734 | 10802 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 10803 | 10934 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 10935 | 10988 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 10989 | 11028 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11029 | 11081 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11082 | 11148 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11149 | 11311 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11312 | 11595 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 11596 | 11763 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 11764 | 14194 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14195 | 14203 | 1 | Fase RR — Ventas por ruta |
+| 14204 | 14523 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 14524 | 14534 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 14535 | 14555 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 14556 | 14566 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 14567 | 14578 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 14579 | 14638 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 14639 | 15066 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15067 | 15081 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15082 | 15123 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15124 | 15291 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15292 | 15323 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15324 | 15626 | 83 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 15627 | 15699 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 15700 | 15708 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 15709 | 15830 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 15837 | 15846 | 1 | 📝 Convenciones |
+| 15847 | 15884 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 15885 | 15903 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 15904 | 15956 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 15957 | 16387 | 155 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16388 | 16418 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16419 | 16440 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 16441 | 16480 | 15 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 16481 | 16532 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 16533 | 16685 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 227 | 4752 | 1013 | 🎯 EN PROGRESO |
+| 4769 | 4806 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 4807 | 4840 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 4841 | 4925 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 4926 | 5029 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 5030 | 5096 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5097 | 5200 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5201 | 5284 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5285 | 5454 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5455 | 5517 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 5518 | 5590 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 5591 | 5642 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 5643 | 6645 | 302 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6646 | 6659 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6660 | 6684 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 6685 | 6707 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 6708 | 6746 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 6747 | 7548 | 78 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 7549 | 7733 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 7734 | 7776 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 7777 | 7854 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 7855 | 7948 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 7949 | 8084 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8085 | 8101 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8102 | 8156 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8157 | 8224 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8225 | 8477 | 20 | Fase CH — Checadores / Control de asistencia |
+| 8478 | 8543 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 8544 | 8571 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 8572 | 8738 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 8739 | 8767 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 8768 | 9170 | 201 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9171 | 9233 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9234 | 9363 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9364 | 9426 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9427 | 9587 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 9588 | 9658 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 9659 | 9707 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 9708 | 9740 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 9741 | 10809 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 10810 | 10941 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 10942 | 10995 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 10996 | 11035 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11036 | 11088 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11089 | 11155 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11156 | 11318 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11319 | 11602 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 11603 | 11770 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 11771 | 14201 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14202 | 14210 | 1 | Fase RR — Ventas por ruta |
+| 14211 | 14530 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 14531 | 14541 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 14542 | 14562 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 14563 | 14573 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 14574 | 14585 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 14586 | 14645 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 14646 | 15073 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15074 | 15088 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15089 | 15130 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15131 | 15298 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15299 | 15330 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15331 | 15633 | 83 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 15634 | 15706 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 15707 | 15715 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 15716 | 15837 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 15844 | 15853 | 1 | 📝 Convenciones |
+| 15854 | 15891 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 15892 | 15910 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 15911 | 15963 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 15964 | 16394 | 155 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16395 | 16425 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16426 | 16447 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 16448 | 16487 | 15 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 16488 | 16539 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 16540 | 16692 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -6300,7 +6452,7 @@ cerrados con `validated_by = 'Claude Vision'`.
   - [ ] **[PQ.159]** ⬜ (DR8 (a) firmada por Francisco el 2026-11-26: el peso se aprende en el Andén) (2026-11-26, pedido de Francisco, [anexo R §3e](FASES/FASE_PQ_ANEXO_RECEPCION_EN_KEPLER.md)) **C0–C3 — La orden de entrada valida piezas y peso**: el Andén pesa la presentación contra su peso estándar; lote y caducidad ya los captura (`[WMS-REC]`). C0: Kepler no guarda peso por producto (DR8: la fuente) y el Andén no se usa (0 sesiones en noviembre contra 875 aplicaciones; PQ.112.3 primero). Cierre: recepciones con piezas y peso validados, antes/después en la piloto (DR4).
 - [ ] **PQ.148–PQ.156** ⬜ (2026-11-24, pedido de Francisco, [anexo P](FASES/FASE_PQ_ANEXO_PROVEEDOR_AVISO_DE_ENTREGA.md)) **El proveedor empareja su factura con nuestra OC y el vale llega hecho; su catálogo se aprende de sus facturas.** Medido: 1,198 equivalencias (proveedor, código) aprendibles de 60 días, estables 98.5 % contra 3.7 % del placebo; la factura se timbra mediana 50.5 h antes del vale; 15.6 % de los renglones de OC no se surten; sólo 24 % de los vales lleva el folio de su factura. DP1–DP7 sin firma (DP1: abrir la Suite al proveedor, de Edgar; DP7: la cita).
   - [x] **[PQ.148]** ✅ **PROD · 2026-11-26** (PR #624 fusionado como `75c1bea71`; prod sirve `f54079d41`, medido en `/api/health`; migraciones `20261124210829` y `20261124231441` aplicadas, batches 1257 · 1258. **Falta:** medir en prod con Recepción usándolo; **sin validación visual en prod**) — historia: 🧪 **PROBADO · 2026-11-24** (local, sin push; **migs `20261124210829` y `20261124231441` antes de soltar**) — **Segundo tramo:** lo aprendido de la historia es la vista `commercial.v_supplier_item_code_history` (derivada, `security_invoker`; factura ↔ aplicación `X-A-20` y renglón ↔ renglón uno a uno), 1,494 equivalencias, 1,396 estables; el motor la usa al último (después de lo confirmado y del código de barras, sólo si su producto viene en la entrada), la pantalla la rotula «Historial» y al dar por buena la factura pasa a confirmado. **Cierre medido** con datos que no vio (aprende antes del 25-oct, prueba 30 días): acierta 1,054 de 1,058 (99.6 %) contra 0 de 1,025 del placebo; renglones con propuesta **654 → 1,899 de 2,797 (23.4 % → 67.9 %)**. Pruebas: motor 44/44 con 5 mutantes más en rojo; `test-newdb-pq148-code-history` 27/0/0 con 6 mutantes de la vista en rojo; la migración sube, se repite, baja y vuelve a subir contra Postgres real. **Primer tramo:** el motor de Recepción (`conciliar-renglones.ts`) busca primero por el código del proveedor y cae a la descripción si su producto no viene en la entrada; al dar por buena una factura se aprende CON su código (guardas medidas: 1–2 caracteres son número de renglón —«1» en 8 proveedores—; un código repetido en la factura no se aprende, 27 de 2,274); el servicio refuerza por código aunque cambie la descripción y no pisa un código distinto. Pruebas: 39/39 del motor con 4 mutantes en rojo; contra Postgres 18 local como `app_runtime`, 6/6 de `aprender-alias.servicio-real` con 3 negativas en rojo (índice, refuerzo, no pisar); la migración sube, baja y vuelve a subir. ⚠️ Esa suite fallaba en el CI desde el 29-oct sin que se viera (`AUD-CI.1`): el armador no traía la tabla; ahora la trae con el `USAGE` de `commercial` medido en prod. **Prueba visual ✔ · 2026-11-25** (local contra Docker; entrada real 01/0000739 de 29 renglones copiada de prod en sólo lectura): la API local da renglón por renglón lo mismo que el motor con los datos de prod (9 Aprendido · 17 Historial · 3 Cantidad e importe, 29 cuadran); «Historial» sin negrita (400 contra 600 de «Aprendido»), contraste 7.73:1 claro y 6.91:1 oscuro; escritorio, Fold 7 y celular sin nada fuera de la pantalla; sin la vista concilia como antes, sin error, y lo deja en el registro (65/0). La tabla de la conciliación pasa a **.dt-stack** ([UIM.1]): a 750 px la columna fija de la regla global tapaba «Origen» y en el celular quedaba fuera; ahora en el celular cada renglón se apila con sus rótulos. Hallazgos ajenos registrados: AUD-DAT.34 (sin la historia, dos productos con las mismas cajas se cruzan y dicen «Cuadra») y AUD-UI.2 (en PrimeNG 22 `styleClass` en p-table no hace nada: 302 de 524). **Falta:** PR, aplicar las dos migraciones, soltar y medir en prod con Recepción usándolo; los códigos que cambiaron de producto (98 de 949) esperan la revisión de PQ.151. **C0→C1 — Las equivalencias del proveedor, por su código** (`NoIdentificacion`) en `commercial.supplier_item_aliases` (extender, no otra tabla), con unidad y factor; cargar las aprendidas de la historia sin pisar las confirmadas. Cierre: renglones de factura que emparejan solos, antes/después (HOY 654 de 2,797, 23.4 %, 30 d sin CL005), con placebo.
-  - [ ] **[PQ.149]** ⬜ **C1–C2 — El aviso de entrega**: la factura validada (UUID, emisor, receptor, estado SAT) y sus renglones ligados a renglones de OC; compromete cantidades en la Suite, no toca Kepler. Prueba contra base real (regla 13).
+  - [ ] **[PQ.149]** 🔨 **EN CÓDIGO · 2026-12-01** (tramos 1–4: reglas, tablas y API; falta repartir la llave y la pantalla `[PQ.151]`) **C1–C2 — El aviso de entrega**: la factura validada (UUID, emisor, receptor, estado SAT) y sus renglones ligados a renglones de OC; compromete cantidades en la Suite, no toca Kepler. Prueba contra base real (regla 13). **Tramo 1 (C0→C1, local):** `libs/contracts/src/http/supplier-delivery-notice.contract.ts` lleva un concepto del CFDI a la unidad de su OC sin adivinar (código → SKU por PQ.148 → cantidad × `factor_kepler` → escala de PQ.157 portada a TypeScript → cantidad y precio en la unidad de la OC) y dice si la factura pasa sola (regla del 100 %). Testigos contra prod, sólo lectura, 60 días (anexo P §3.13): la escala TS = la vista SQL en **9,802 de 9,802**; factura × factor = cantidad aplicada en **94.8 %**; escala desde el precio facturado = desde el aplicado en **99.8 %**. 16 pruebas, 8 de 8 mutantes en rojo. Con DP8 cada aviso es una factura (un vale); la cita (PQ.156) los agrupa por camión. **Tramo 2 (C0, local):** `pendienteDeLaOc` — lo pendiente de cada renglón de OC **en la unidad de la OC** (lo pedido menos cada vale vivo convertido con su propia escala), porque el `c24` de Kepler resta crudo y el 29 % de los vales de la 08 se captura en otra escala. Testigos (anexo P §3.14, OC de 90 días): igual al `c24` donde no hubo cambio de escala en **11,887 de 11,895** (fuera de 1,199 renglones donde Kepler no descontó); en OC completas da cero en **9,757 de 9,757**; con cambio de escala no queda negativo en 88.8 % (el `c24` sí, 72.3 %) y el resto es mercancía recibida de más, comprobado por precio. 23 pruebas, 5 de 5 mutantes en rojo. **Tramo 3 (C1, local, mig `20261201194952`, anexo P §3 punto 15):** `commercial.supplier_delivery_notices` (el aviso = una factura; apunta a `fiscal.cfdis` con llave por tenant sin copiarla; un aviso vivo por factura; cancelar no borra y la libera), `commercial.supplier_delivery_notice_lines` (un renglón por concepto del XML con la decisión y su foto: producto, factor, renglón de OC, precio de la OC sin impuestos, escala, estado, lo comprometido en la unidad de la OC, propuesta o persona; inmutable; el estado coherente con lo guardado en los tres grupos del contrato) y la vista `commercial.v_supplier_delivery_in_transit` (lo en camino por renglón de OC; NULL si uno ligado no trae cantidad, nunca cero). Medido: las 2,333 facturas recibidas de 60 días traen XML. `database/tests/test-newdb-pq149-aviso.js` **63/0/0** contra la base vacía que arma el CI, como `app_runtime`; **14 de 14 mutantes en rojo**; la migración sube, se repite, baja y sube. Declarado: el doble conteo con un vale capturado a mano en Kepler hasta que el Andén reciba por factura (`[PQ.153]`). **Tramo 4 (C2, local, anexo P §3 punto 16):** `compras/avisos-entrega` — `GET propuesta` (no escribe), `POST` confirmar, `GET :id`, `POST :id/cancelar` — en `libs/commercial/src/lib/supplier-delivery-notice/`, con la llave nueva `COMPRAS_AVISO_ENTREGA` **sin repartir (Edgar, DP1)** y el alcance de Almacén por sucursal. El proveedor sale del RFC (`kdxd` + liga de PQ.150; medido: 578 de 1,232 facturas de 30 días llevan a uno solo con OC); OC abiertas = N, A o R de 120 días; lo pendiente = pedido − vales vivos con su escala − en camino; cada concepto al renglón de su producto con el mejor estado y, en empate, la OC más vieja; confirmar re-evalúa todo, de uno en uno por proveedor y sucursal. Reglas en el contrato (`proponerAviso`, `confirmarAviso`, `avisoPasaSolo`): 39 pruebas, 9 de 9 mutantes; arranque 14 pruebas; `supplier-delivery-notice.servicio-real.spec.ts` **11/11 contra Postgres real** con el payload de la pantalla (historia REAL aprendida de una compra sembrada, vale en piezas contra OC en cajas, lo en camino, cancelar, dos personas a la vez, RLS, negativas, base sin la historia calculada, concepto sin código ligado a mano) — corre sólo en local; 10 de 10 mutantes del repo en rojo. La tabla ganó `oc_pending_before` (prueba de base 65/0/0, 15 de 15 mutantes). **Humo contra prod (sólo lectura):** 20 facturas de 4 días de la 08, 0 errores, mediana 202 ms (máx. 522); proveedor resuelto en 19; de 173 conceptos 92 sin equivalencia aprendida, 9 cuadran, ninguna factura pasa sola (los «excede» de facturas ya con vale no son testigo). **Revisión independiente antes del PR:** nada que bloquee; cinco defectos chicos corregidos con prueba y mutante (5 de 5): el concepto sin código se liga a mano, el factor a mano va de 0.0001 a 100,000 (1e13 era un 500), sin la historia calculada el proveedor no se repite por sucursal ni la propuesta truena, y el motivo de cancelar se cuenta en caracteres como en la base.
   - [x] **[PQ.150]** ✅ **PROD · 2026-11-27** (los dos tramos: **C0** PR #632 fusionado como `68bb2f073`, migración `20261125090951` aplicada, batch 1260, en prod desde el 2026-11-26; **segundo tramo** `[PQ.150.2]`, PR #646 como `aa7ea4df7`, migración `20261126232411`, batch 1276, en prod desde el 2026-11-27 con `832ab46c5`) — historia: 🧪 **PROBADO · 2026-11-25** (local, sin push; **mig `20261125090951` antes de soltar**, fuera de horario pico: puebla la matvista en un pase de 8 s) **C0 — La factura ligada a su aplicación** ([anexo P §3.10](FASES/FASE_PQ_ANEXO_PROVEEDOR_AVISO_DE_ENTREGA.md)): vista derivada `commercial.v_supplier_invoice_application` (`security_invoker`) y su copia por costo `analytics.mv_supplier_invoice_application`, que `AnalyticsRefreshService` refresca cada hora (la vista entera cuesta 8.3 s y filtrarla por proveedor no es más barato). Tres llaves, uno a uno en los dos sentidos: RFC + folio del proveedor en la referencia (`kdm1.c11`, la factura entre 0.5× y 2× la aplicación), folio + total ±$1 (el acreedor sin RFC en Kepler: 59 % de las aplicaciones; `kdm1.c22` es copia de `kdxd.c10` y no lo suple) y RFC + total ±$1 (la regla de antes). **Cierre medido** (aplicaciones de 60 días, sin CL005): **553 → 962 de 1,938 (28.5 % → 49.6 %; dinero 41 % → 77 %)**; las llaves concuerdan 458 de 458; testigo por renglón 75–93 % contra 2–9 % del placebo; la vista = la medición que usa las funciones TS de Recepción, 962 de 962 pares. Pruebas: `test-newdb-pq150-invoice-application` (TS ≡ SQL en 33 mil valores reales, 18 casos armados, 7 mutantes en rojo, concordancia en prod; 29/0/1 en Postgres local sin ODS); migración up/up/refresh CONCURRENTLY/down/up contra Postgres real y su compuerta en rojo con 5,000 aplicaciones y cero pares; `analytics-refresh.service.spec` 12/12 con su mutante en rojo. **Hallazgos:** dos proveedores con la aplicación 3–9 % abajo de su factura (69 aplicaciones, ~$548 mil en 60 días) → `[PQ.157]`; la historia de PQ.148 **no** puede aprender de las ligas de total distinto (la cobertura bajaría de 60.0 % a 49.3 %); Recepción busca alias e historia sólo por el RFC de Kepler. **Falta (segundo tramo, después de fusionar #624):** la historia lee la matvista con total igual (simulado: 1,494 → 2,514 equivalencias, 99.5 % de acierto contra 0.1 % del placebo) y Recepción busca por el RFC de la factura (simulado: renglones con propuesta 39.2 % → 57.3 %); luego PR, migración, soltar y medir en prod.
     - [x] **[PQ.150.2]** ✅ **PROD · 2026-11-27** (PR #646 fusionado como `aa7ea4df7` y mig `20261126232411` aplicada ese día, batch 1276; en prod ese mismo día con `832ab46c5`, medido en `/api/health` a las 09:35 —entrada de `[PQ.162]` en la bitácora—; hoy sirve `fec20d4b0`. **En prod** la historia lee la matvista de la liga: **2,562 equivalencias de 133 proveedores** —2,539 y 133 medidas antes de soltar—, la vista entera en 7.0 s) **Segundo tramo de PQ.150 — la historia aprende de la liga, y Recepción busca con el RFC de quien factura** ([anexo P §7](FASES/FASE_PQ_ANEXO_PROVEEDOR_AVISO_DE_ENTREGA.md)). (a) `commercial.v_supplier_item_code_history` toma los pares factura ↔ aplicación de `analytics.mv_supplier_invoice_application` sólo con el total igual (`abs(diferencia) < 1`) en vez de emparejar por su cuenta con el RFC de Kepler; el resto de la vista, igual. (b) `reconcileLines` busca alias e historia con el RFC de la factura ligada primero y el de Kepler después (`rfcsDelProveedor`, `porPrecedencia`, `equivalenciasDe`), aprende bajo el de la factura y la respuesta dice de dónde salió (`proveedor_rfc_fuente`). **Por qué con los dos y no «sólo si Kepler no lo tiene»** (lo que decía el plan): en los 4,235 pares de total igual Kepler no tiene RFC en 947 y tiene OTRO en 814; de 1,077 entradas de 30 días, 453 (42.1 %) llegan sin RFC al espejo. **Cierre medido** (prod, sólo lectura; el SQL real de la migración contra el de PQ.148; aprende de lo anterior a hace 30 días y prueba los 30 siguientes): equivalencias **1,547 → 2,539** (estables 1,449 → 2,373; proveedores 61 → 133); acierto 1,173 de 1,176 → **1,644 de 1,649 (99.7 %)**, placebo 0 de 1,592; leer un proveedor 525–1,030 ms → **137–398 ms**; renglones de factura con propuesta **39.4 % → 57.1 %** (todos los ligados; con RFC en Kepler, 59.5 % → 60.2 %). **Pruebas:** `test-newdb-pq148-code-history` 32/0/0 (la cadena liga → historia sobre VALUES: el acreedor sin RFC enseña y, de control, con la definición de PQ.148 no; el par por folio con total distinto no enseña; 7 mutantes en rojo; contra prod 99.7 % y no menos estables que PQ.148); `fuente-renglones.spec` 18/18 y `conciliar-rfc-de-la-factura.spec` 5/5 (la cañería de punta a punta); `aprender-alias.servicio-real` 8/8 contra Postgres 18 local como `app_runtime` (los dos RFC, precedencia, control sin factura, savepoint sin la vista); 8 mutantes de (b) en rojo; la migración up/up/down/up contra Postgres real en una transacción revertida, y su compuerta en rojo con 5,000 aplicaciones y la matvista vacía. **No medido:** la lectura de la HISTORIA con dos RFC contra base real (la base local no tiene ODS: se midió en prod, por proveedor); sin validación visual (la pantalla no cambia). **Pendiente de medir:** cuántas conciliaciones buscan con el RFC de la factura (`proveedor_rfc_fuente` va en la respuesta y no se guarda; se verá en los alias que se aprendan bajo ese RFC).
   - [ ] **[PQ.151]** ⬜ **C3 — Emparejar la factura con la OC, escalón A (Compras)**: la Suite propone por código, descripción y cantidad × factor; la persona confirma. `diseno` §0b por escrito.

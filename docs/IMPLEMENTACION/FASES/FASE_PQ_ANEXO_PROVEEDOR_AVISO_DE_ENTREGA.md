@@ -259,6 +259,150 @@ proveedor declara en su aviso **quién lo trae**; las facturas de una misma flet
 de logística interna puede nacer sola del embarque; y el reclamo se separa: faltante contra la factura al
 proveedor, daño en el camino a la fletera, diferencia de traspaso a CEDIS (DP12–DP14).
 
+**13. El renglón de la factura en la unidad de su OC (C0 de `[PQ.149]`, medido el 2026-12-01).** El aviso compromete
+cantidades contra la OC antes del camión, así que primero hay que poder llevar la cantidad facturada (en la unidad
+del proveedor) a la unidad de la OC sin adivinar. Las reglas son puras y viven en
+`libs/contracts/src/http/supplier-delivery-notice.contract.ts`: código del proveedor → SKU por la equivalencia de
+PQ.148 → cantidad × `factor_kepler` → escala contra el precio de la OC (la regla de PQ.157, pasada a TypeScript) →
+cantidad y precio en la unidad de la OC. Tres testigos contra prod, sólo lectura, 60 días:
+
+| Testigo | Resultado |
+|---|---:|
+| (a) la escala en TypeScript contra la vista SQL de PQ.157, sobre la misma entrada | **9,802 de 9,802 (100.0 %)** |
+| (b) cantidad facturada × factor aprendido = cantidad que Kepler aplicó del mismo SKU | **5,043 de 5,319 (94.8 %)** |
+| (c) la escala que sale del precio facturado = la que sale del precio aplicado | **3,434 de 3,441 (99.8 %)** |
+| informativo: mismo igual/sube/baja con el precio facturado que con el aplicado | 3,166 de 3,441 (92.0 %) |
+
+(a) es la prueba de que la regla escrita dos veces dice lo mismo (si alguien cambia una, se nota). (b) es la cifra
+honesta de la cantidad: el 5.2 % restante son entregas parciales, cambios de unidad o capturas distintas, y por eso
+la cantidad del aviso se **propone** y el Andén la **coteja**. De 8,079 conceptos de factura, quedan en la unidad de su
+OC y cuadran **2,461 (30.5 %)**; el resto se detiene en: sin equivalencia 13.8 %, precio distinto 12.1 %, sin OC
+11.8 %, equivalencia aprendida después 10.9 %, equivalencia inestable 9.9 %, sin código 8.5 %, factor inestable 1.7 %,
+otra escala sin factor 0.7 %. 16 pruebas unitarias con casos de respuesta conocida; 8 de 8 mutantes en rojo (uno, la
+banda de 2× a 3×, pasaba en verde hasta que se agregó el caso del borde).
+
+**14. Lo pendiente de cada renglón de OC, en la unidad de la OC (C0 de `[PQ.149]`, medido el 2026-12-01).** El aviso
+no puede comprometer contra el `c24` de Kepler: resta lo recibido **crudo, sin convertir**. En la 08 (30 días), los
+2,025 renglones de vale ligados a su OC copian la etiqueta de la OC (100 %), pero **585 (29 %) se capturan en otra
+escala** (la OC en caja, el vale por pieza, con la etiqueta de caja). La regla nueva, `pendienteDeLaOc` (mismo
+contrato): lo pedido (`kdm2.c9`) menos cada vale vivo ligado (`c20..c23`), **cada uno llevado a la unidad de la OC con
+su propia escala** (`elegirEscala`: su precio contra el de la OC y la ficha). Prod, sólo lectura, OC de 90 días:
+
+| Testigo | Resultado |
+|---|---:|
+| Renglones de OC (sin canceladas) / con al menos un vale | 17,370 / 14,295 |
+| Escala sin decidir: pendiente **NO MEDIDO** | 10 |
+| (1) sin cambio de escala, igual al `c24` de Kepler | 11,887 de 13,094 (90.8 %) — **11,887 de 11,895 (99.9 %)** sin contar donde Kepler no descontó |
+| (2) con cambio de escala: el nuestro no queda negativo / el `c24` sí | 1,058 de 1,191 (88.8 %) / 861 (72.3 %) |
+| (3) OC que Kepler da por completas (`F`): el nuestro en cero | **9,757 de 9,757** |
+
+De las 1,207 diferencias de (1), **1,199 son de Kepler**: el renglón tiene un vale vivo y su `c24` sigue igual a lo
+pedido (829 en OC `N`, 286 en `R`, 87 en `F` y 5 en `A`). Es el «N con un vale vivo y el pendiente intacto» del anexo R,
+ya contado. Quedan 8 diferencias sin explicar. De los 133 negativos de (2), 43 se pasan hasta 10 % y 90 más: es
+**mercancía recibida de más**, comprobado por el precio (un caso: 5 cajas de 20 pedidas a $1,138.89; el vale trae 900
+piezas a $56.944425 = $1,138.89 por caja → 45 cajas). Se dice, no se recorta: para el aviso es «excede lo pendiente».
+23 pruebas unitarias; 5 de 5 mutantes en rojo (restar crudo, convertir al revés, escala sin decidir tratada como la
+misma, recortar a cero, no marcar el cambio de escala). La medición con la función del contrato da lo mismo que con
+el cálculo del guion.
+
+**15. Las tablas del aviso (C1 de `[PQ.149]`, 2026-12-01).** Migración `20261201194952`; no escribe en Kepler.
+
+| Pieza | Qué guarda | Qué NO guarda |
+|---|---|---|
+| `commercial.supplier_delivery_notices` | el aviso = **una factura** (DP6, DP8): sucursal, proveedor de Kepler y su factura en `fiscal.cfdis` (llave por tenant); estado y, si se cancela, motivo, quién y cuándo | lo del CFDI (emisor, receptor, folio, total, estatus SAT): se lee de `fiscal.cfdis` |
+| `commercial.supplier_delivery_notice_lines` | un renglón por concepto (su posición en el XML) con la **decisión y su foto**: producto, factor, renglón de OC, precio de la OC sin impuestos, escala, comparación, estado, cantidad que compromete en la unidad de la OC y si la liga fue la propuesta o la puso la persona | lo que trae el XML (código, descripción, cantidad, importe): un CFDI timbrado no cambia |
+| `commercial.v_supplier_delivery_in_transit` | lo **en camino** por renglón de OC: la suma de lo que comprometen los avisos confirmados | — es derivada; **NULL** si un renglón ligado no trae cantidad (y dice cuántos), nunca cero |
+
+Una factura, un aviso vivo (índice único parcial: el «UUID no usado en otro aviso» de §4); cancelar no borra y libera
+la factura. Los renglones son inmutables y el estado de cada uno tiene que ser coherente con lo que guarda, en los tres
+grupos del contrato: **ligado** (cuadra, precio distinto, excede lo pendiente: con cantidad), **sin cantidad** (los
+problemas de escala: con OC, sin cantidad) y **sin liga** (sin OC). Medido antes, sólo lectura: las 2,333 facturas
+recibidas de proveedor de 60 días en `fiscal.cfdis` traen su XML (de ahí salen los conceptos); `conceptos_count` sólo
+viene lleno en 718, así que no sirve para contarlos; estatus SAT 2,222 vigentes, 96 desconocidos y 14 cancelados (la
+API valida y declara el desconocido). Probado contra Postgres real —la base vacía que arma el CI, como `app_runtime`,
+en una transacción que se revierte—: 63 comprobaciones y **14 de 14 mutantes en rojo** (quitar el REVOKE, UPDATE por
+tabla, índice no único, único sin filtro, sumar sólo lo que se sabe, contar cancelados, coherencia sin la comparación,
+sin llave a la factura, llave del renglón sin tenant, RLS abierta, liga a medias, «misma» escala con cualquier factor,
+un estado de más en el CHECK, `sin_precio` en otro grupo). La migración sube, se repite, baja y vuelve a subir. La
+prueba con el payload de la pantalla (regla 13) es del endpoint, en el tramo siguiente.
+
+**Lo que estas tablas no resuelven:**
+- **(a) El doble conteo con un vale capturado a mano.** Un aviso deja de estar en camino sólo si se cancela. Mientras
+  la Suite no escriba el vale (`[PQ.112.4]`) ni el Andén reciba por factura (`[PQ.153]`), un vale capturado en Kepler
+  descuenta la OC (punto 14) y el aviso sigue en camino: lo «por surtir» saldría de menos. Ligar el aviso a su vale por
+  la referencia no es confiable (sólo 24 % de los vales lleva el folio de su factura). Falta el estado «recibido» y
+  quién lo pone: va con `[PQ.153]`.
+- **(b) Un concepto repartido en dos renglones de OC** (el mismo producto en dos OC) no cabe: un concepto, una liga.
+  Cuántas veces pasa: **NO MEDIDO**.
+- **(c) Conceptos que no son mercancía** (flete, maniobras) entran «sin liga»; cuántas facturas los traen: **NO MEDIDO**.
+- **(d) La cita** (el camión y quién lo trae, DP12) no vive aquí: `[PQ.156]`.
+
+**16. La API del aviso (C2 de `[PQ.149]`, 2026-12-01).** `compras/avisos-entrega`, con la llave nueva
+`COMPRAS_AVISO_ENTREGA` **sin repartir** (a qué puestos va lo decide Edgar: DP1 dice quién empareja) y el alcance por
+sucursal de Almacén (proponer y ver piden VER la sucursal; confirmar y cancelar, ESCRIBIR en ella). No escribe en Kepler.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET propuesta?uuid=&sucursal=[&proveedor=]` | lo que la Suite propone para una factura recibida; **no escribe** |
+| `POST /` | confirma: cada concepto con su renglón de OC o ninguno; el servidor vuelve a evaluar todo |
+| `GET :id` | el aviso, con cada concepto leído del XML |
+| `POST :id/cancelar` | con motivo; no borra, sale de lo en camino y libera la factura |
+
+Cómo decide (las reglas viven en el contrato y son las que se midieron en los puntos 13 y 14):
+- **El proveedor.** El RFC de la factura lleva a proveedores de Kepler por el RFC del acreedor (`kdxd`) y por la liga
+  ya aprendida de `[PQ.150]`. Si uno solo tiene OC abiertas en la sucursal, es ése; si no, la persona elige, y no se
+  acepta uno al que el RFC no lleva. Medido (prod, sólo lectura, 1,232 facturas recibidas de 30 días): **578 llevan a
+  un solo proveedor con OC** en 90 días, 27 a dos, y 611 a ninguno con OC (340 a uno sin OC y 271 a ninguno:
+  probablemente gasto, no mercancía).
+- **Las OC.** Las que esperan mercancía: N, A o R de los últimos 120 días (la ventana de `/compras/oc-abiertas`). No se
+  usa la `cerrada` de `analytics.erp_purchase_orders`: ahí una OC con un solo vale convertido ya cuenta como cerrada, y
+  una R todavía espera renglones.
+- **Lo pendiente** de cada renglón: lo pedido, menos los vales vivos llevados a la unidad de la OC (punto 14), menos lo
+  en camino de otros avisos. Si no se puede medir, se dice.
+- **Cada concepto** va al renglón de su producto con el mejor estado (cuadra, excede lo pendiente, precio distinto, sin
+  cantidad) y, entre iguales, al de la OC más vieja. Lo que toma un concepto ya no está para el siguiente de la misma
+  factura. **Pasa sola** si todo cuadra y lo pendiente se midió.
+- **Confirmar.** La persona puede dejar la propuesta (`propuesta`), cambiar el renglón o quitar la liga (`persona`), o
+  ligar a mano con su factor un código que la historia no conoce. Si liga sin factor algo que la historia no lleva a
+  ese producto, se le pide. Los avisos del mismo proveedor y sucursal se confirman de uno en uno, para que dos no
+  comprometan el mismo pendiente; la misma factura dos veces es un conflicto (409).
+- **La factura** tiene que ser de ingreso, recibida, en pesos y no cancelada en el SAT; si el SAT no la ha confirmado,
+  se dice. Las 2,333 facturas recibidas de 60 días vienen en pesos (MXN).
+- La tabla ganó `oc_pending_before`, lo pendiente al decidir: sin él, un aviso guardado no podría decir si su
+  «cuadra» comprobó la cantidad.
+
+Probado: reglas del contrato, 39 pruebas con 9 de 9 mutantes en rojo; arranque del módulo, 14 pruebas (rutas, llave,
+errores, la entrada basura y el alcance antes de la base); **contra Postgres real**, 11 pruebas con el payload de la
+pantalla. Esas 11 cubren la equivalencia que la vista REAL de `[PQ.148]` aprende de una compra sembrada, el vale en
+piezas contra la OC en cajas, lo en camino que le quita pendiente a la siguiente factura, cancelar, dos personas con la
+misma factura a la vez, la otra empresa (RLS), las negativas, la base sin la historia calculada y el concepto sin código
+ligado a mano. La prueba de la tabla da 65/0/0 con 15 mutantes y va en el job `pruebas-db` del CI (informativo). La de
+la API contra base real corre **sólo en local**, como la de `[PQ.157]`: el CI no la corre.
+
+**Revisión independiente antes del PR (2026-12-01).** Una revisión del diff con ojos frescos no encontró nada que
+bloquee y sí cuatro defectos chicos, confirmados; al escribir la prueba de uno salió un quinto. Los cinco se
+corrigieron, cada uno con su prueba y su mutante en rojo (5 de 5):
+- un concepto **sin código del proveedor** (el atributo es opcional en el CFDI 4.0; 17 de 173 en el humo) no se podía
+  ligar ni con el factor a mano: la regla cortaba en «sin código» antes de mirar la equivalencia de la persona. Ahora la
+  liga a mano no pide código; la propuesta sigue dejándolo sin liga;
+- el **factor escrito a mano** no tenía techo: 1e13 no cabe en `kepler_factor numeric(18,6)` y era un 500. Ahora va de
+  0.0001 a 100,000 en el contrato y en el servicio;
+- sin la historia de `[PQ.150]` calculada, el proveedor salía **una vez por sucursal** (`kdxd` trae un renglón por
+  sucursal) y nunca se elegía solo; y la propuesta **tronaba**, porque las equivalencias se leían igual de una vista que
+  depende de esa matvista. Hoy no pasa en prod (está calculada), pero la nota decía que se seguía sin ella y no era cierto;
+- el **motivo de cancelar** se contaba en unidades UTF-16 y el `CHECK` de la base en caracteres: cinco emojis pasaban
+  aquí y eran un 500 allá. Ahora se cuentan caracteres, y el repo convierte ese `CHECK` (y el número que no cabe) en 400.
+
+**Humo contra prod (sólo lectura, 2026-12-01).** La función real de la propuesta sobre las 20 facturas de 4 días de
+proveedores con OC abiertas en la 08 (las tablas del aviso todavía no existen en prod: se leyeron como vacías). **Corre:
+0 errores, mediana de 202 ms por factura y máximo de 522 ms**, leyendo 477 renglones de OC, todos con su pendiente
+medido. El proveedor se resolvió solo en 19 de 20; en la otra el RFC lleva a dos y la persona elige. De 173 conceptos,
+**92 (53 %) no tienen equivalencia aprendida**, 17 no traen código, 9 cuadran y ninguna factura pasa sola. Es el
+techo que ya midió la regla del 100 % en la 08 (6.8 %): la pantalla `[PQ.151]` va a vivir de la liga a mano, y cada
+una enseña a la historia. Los 21 «excede lo pendiente» **no son un testigo**: buena parte de esas facturas ya tiene su
+vale capturado, así que la OC ya descontó esa mercancía (el caso (a) del punto 15). En 19 de 20 el SAT todavía no
+confirma la vigencia: con facturas de días es lo normal, y se dice.
+
 ## 4. Cómo se lleva a la Suite
 
 **Un concepto nuevo, de la Suite: la cita.** Es lo que el sector ya le pide al proveedor (§1): una
@@ -421,6 +565,9 @@ recibido (hoy 24 %). **Esfuerzo:** C0 S; equivalencias M; aviso + pantalla M–L
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-01 | **`[PQ.149]` revisión independiente antes del PR** (punto 16): sin nada que bloquee; cinco defectos chicos corregidos con su prueba y su mutante (5 de 5 en rojo): el concepto sin código ya se puede ligar a mano, el factor a mano va de 0.0001 a 100,000 (1e13 era un 500), sin la historia calculada el proveedor ya no sale repetido por sucursal ni la propuesta truena, y el motivo de cancelar se cuenta en caracteres como en la base. Antes, la compuerta `spec-vivo` marcó el import de `vitest` del spec del contrato (con `globals: true` un spec así no carga; se quitó como en los specs vecinos) | Claude |
+| 2026-12-01 | **`[PQ.149]` 🔨 tramo 4, la API** (en local, punto 16): `compras/avisos-entrega` — proponer (no escribe), confirmar, ver y cancelar — con la llave `COMPRAS_AVISO_ENTREGA` sin repartir (Edgar, DP1). El proveedor sale del RFC (578 de 1,232 facturas de 30 días llevan a uno solo con OC); OC abiertas N·A·R de 120 días; cada concepto al renglón de su producto con el mejor estado. Contrato 37 pruebas y 9 mutantes, arranque 14, **contra Postgres real 9/9 con el payload de la pantalla** (sólo local) y 10 de 10 mutantes del repo; la tabla ganó `oc_pending_before`. Humo en prod (sólo lectura, 20 facturas de la 08): 0 errores, 202 ms de mediana, 53 % de conceptos sin equivalencia aprendida | Claude |
+| 2026-12-01 | **`[PQ.149]` 🔨 tramo 3, las tablas del aviso** (en local, mig `20261201194952`, punto 15): el aviso apunta a su factura en `fiscal.cfdis` sin copiarla (las 2,333 recibidas de 60 días traen XML), un aviso vivo por factura, renglones inmutables con la decisión y su foto, y la vista de lo en camino que dice NULL en vez de sumar lo que no se sabe. `test-newdb-pq149-aviso` 63/0/0 contra la base vacía del CI como `app_runtime`; 14 de 14 mutantes en rojo. Queda declarado el doble conteo con un vale capturado a mano hasta `[PQ.153]`. Antes, tramos 1 y 2: las reglas puras (puntos 13 y 14) | Claude |
 | 2026-12-01 | **DP8 ampliada (Francisco): la cita es el camión**, que puede traer varios proveedores (fleteras) o traspasos (logística interna). Medido (§3.12): el vale no guarda el transporte; en CEDIS hay grupos de proveedores que llegan juntos casi siempre (huella de fletera, probable), en la 07 y la 08 no; la logística interna trae 2+ traspasos en el 29.9 % de sus 1,601 llegadas (64.8 % de los traspasos) y Kepler sí guarda su unidad y chofer. De ahí DP12–DP14 (propuestas) | Claude |
 | 2026-12-01 | **DP8 decidida por Francisco:** la cita es la entrega del proveedor y cada factura de esa entrega es un vale (un camión con 4 facturas = 4 vales). Medido (§3.11): el 35.3 % de los vales y el 47.3 % del dinero llegan en camiones con varias facturas; en el 60 % de esos camiones vienen varias OC, en el 23 % alguna factura sin OC y en el 29.7 % el mismo producto en dos facturas. De ahí DP9–DP11 (propuestas) y la propuesta de interfaz: el proveedor arma la entrega (no la OC) y el Andén cuenta el camión por producto y reparte entre los vales. ⚠️ Una primera corrida dio 40 % por un error de la consulta (la comparación con el vale anterior se cruzaba entre umbrales); se corrigió antes de escribirla aquí | Claude |
 | 2026-11-24 | **`[PQ.148]` 🧪** (segundo tramo, en local): lo aprendido de la historia es una **vista**, no una copia (regla 1): `commercial.v_supplier_item_code_history` (mig `20261124231441`, `security_invoker`), con el método de §3.2 —factura ↔ aplicación `X-A-20` uno a uno en los dos sentidos, renglón ↔ renglón por importe ±0.5 % uno a uno— y las guardas del primer tramo. Hoy: 1,494 equivalencias de 60 proveedores (desde 2025-10-27), 1,396 estables; de las vistas en 2+ facturas, 851 de 949 siempre en el mismo SKU (en un año cambia más que en 60 días: las demás no proponen solas, van a revisión). El motor la usa **al último**: lo confirmado (código, descripción) y el código de barras van antes, y su producto tiene que venir en la entrada; la pantalla lo rotula «Historial», sin negrita, y al dar por buena la factura pasa a confirmado. **Cierre medido** (prod, sólo lectura, aprende de lo anterior al 25-oct y prueba los 30 días siguientes): acierta 1,054 de 1,058 (99.6 %) contra 0 de 1,025 del placebo; renglones de factura con propuesta (366 facturas, sin CL005) **654 → 1,899 de 2,797 (23.4 % → 67.9 %)**, 74.5 % con la vista de hoy. Costo: la vista entera 4 s y un proveedor 0.4–1 s; tardaba 16 s hasta que la condición de fecha dejó de llevar `AT TIME ZONE` (con RLS, una función no *leakproof* no entra al índice). Pruebas: motor 44/44 con 5 mutantes en rojo; `test-newdb-pq148-code-history` 27/0/0 (casos armados con `VALUES`, 6 mutantes de la vista en rojo, el control contra Kepler en prod); la migración sube, se repite, baja y vuelve a subir contra Postgres real | Claude |

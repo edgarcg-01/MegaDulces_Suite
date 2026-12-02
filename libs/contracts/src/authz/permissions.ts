@@ -762,6 +762,10 @@ export enum Permission {
   // de crédito o marcar promoción (anexo R §3d–§3e). Clave PROPIA: `COMPRAS_ENTRADAS_VALIDAR` la tienen también
   // los encargados de tienda, Finanzas y Tesorería, y el costo lo decide Compras (Francisco, 2026-11-26).
   COMPRAS_COSTO_DECIDIR = 'COMPRAS_COSTO_DECIDIR',
+  // `[PQ.149]` El aviso de entrega (anexo P §4): emparejar la factura del proveedor con sus OC antes del camión —la
+  // Suite propone, la persona confirma o corrige— y cancelarlo con motivo. Compromete cantidades en la Suite; no
+  // escribe en Kepler. Clave PROPIA y SIN REPARTIR: a qué puestos va lo decide Edgar (DP1 dice quién empareja).
+  COMPRAS_AVISO_ENTREGA = 'COMPRAS_AVISO_ENTREGA',
   // Descuentos y apoyos (ajustes X-D-40/55) + facturas duplicadas.
   COMPRAS_DESCUENTOS_VER = 'COMPRAS_DESCUENTOS_VER',
   COMPRAS_DESCUENTOS_GESTIONAR = 'COMPRAS_DESCUENTOS_GESTIONAR',
