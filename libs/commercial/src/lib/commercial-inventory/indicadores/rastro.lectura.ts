@@ -257,16 +257,35 @@ export async function leerRastro(db: Knex, countId: string, itemId: string, relo
             b,
           )) as { rows: Fila[] };
           // 2) Tránsito: traspasos HACIA esta sucursal enviados antes del corte y sin recibir al corte.
+          // ⭐ El filtro va ANTES de la vista: primero los embarques U-D-41 de otras sucursales en la
+          // ventana que traen ESTE producto (kdm1 por fecha → kdm2 por su llave), y sólo esos pasan por
+          // la vista, que sigue decidiendo clase, destino y recepción (no se copia su lógica).
+          // Medido en prod (sólo lectura, 2026-12-02, corte de INV-2026-00017, SKU 83803/60003/27031):
+          // ~0.9–1.0 s filtrando la vista entera → 129–182 ms así, con resultado idéntico.
           const { rows: transito } = (await sp.raw(
             `${cabeza},
-             docs AS (
+             lt AS (
+               SELECT DISTINCT ON (k.sucursal, k.c5, k.c6, k.c7) k.sucursal, k.c5, k.c6, k.c9::numeric AS qty, btrim(k.c11) AS uni
+                 FROM kepler_ods.kdm1 m
+                 JOIN kepler_ods.kdm2 k ON k.sucursal = m.sucursal AND k.c1 = m.c1 AND k.c2 = m.c2 AND k.c3 = m.c3
+                                       AND k.c4 = m.c4 AND k.c5 = m.c5 AND k.c6 = m.c6
+                WHERE m.c2 = 'U' AND m.c3 = 'D' AND m.c4 = 41 AND m.c1 = m.sucursal AND m.sucursal <> :suc
+                  AND m.c9 >= (SELECT t_local FROM corte)::date - ${DIAS_DE_TRANSITO} AND m.c9 < (SELECT t_local FROM corte)::date + 1
+                  AND btrim(k.c8) = :sku
+                ORDER BY k.sucursal, k.c5, k.c6, k.c7),
+             d AS (
                SELECT v.*, 'transito'::text AS lado
                  FROM analytics.v_inventory_cut_documents v
-                WHERE v.doc_class = 'traspaso_salida' AND v.counterpart_kepler_code = :suc
+                WHERE (v.kepler_code, v.serie, v.folio) IN (SELECT DISTINCT lt.sucursal, lt.c5::int, lt.c6 FROM lt)
+                  AND v.doc_genre = 'U' AND v.doc_nature = 'D' AND v.doc_group = 41
+                  AND v.doc_class = 'traspaso_salida' AND v.counterpart_kepler_code = :suc
                   AND v.document_date BETWEEN (SELECT t_local FROM corte)::date - ${DIAS_DE_TRANSITO} AND (SELECT t_local FROM corte)::date
                   AND (v.captured_at IS NULL OR v.captured_at <= (SELECT t_local FROM corte))
                   AND (v.first_receipt_captured_at IS NULL OR v.first_receipt_captured_at > (SELECT t_local FROM corte)))
-             ${cola}`,
+             SELECT d.doc_label, d.doc_class, d.direction AS direccion, to_char(d.document_date, 'YYYY-MM-DD') AS fecha,
+                    to_char(d.captured_at, 'YYYY-MM-DD HH24:MI') AS capturado_en, d.lado, sum(lt.qty)::float8 AS cantidad, min(lt.uni) AS unidad
+               FROM d JOIN lt ON lt.sucursal = d.kepler_code AND lt.c5 = d.serie AND lt.c6 = d.folio
+              GROUP BY 1, 2, 3, 4, 5, 6`,
             b,
           )) as { rows: Fila[] };
           return [...aqui, ...transito]
