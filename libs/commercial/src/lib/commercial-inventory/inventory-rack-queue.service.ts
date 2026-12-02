@@ -38,6 +38,7 @@ import {
   type PersonaEnEspera,
   type RepartoDelAnaquel,
 } from './inventory-level-help.service';
+import { catalogoDelTelefono, type FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
 
 /**
  * ⭐⭐ `[ICR.M8]` — **UN RACK TIENE UN SOLO DUEÑO A LA VEZ.**
@@ -152,6 +153,8 @@ interface FolioDeConteo {
   type: string | null;
   current_pass: number | string | null;
   blind_double_count: boolean | null;
+  /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles (`undefined` sin la migración 20261202105205). */
+  es_prueba?: boolean | null;
 }
 
 /** Lo que devuelve el `RETURNING` de tomar un rack, y lo que `rackDe` lee de la fila. */
@@ -336,7 +339,7 @@ export class InventoryRackQueueService {
    */
   private async ensureQueue(
     trx: Knex.Transaction,
-    folio: { id: string; warehouse_id: string; type?: string | null },
+    folio: { id: string; warehouse_id: string; type?: string | null; es_prueba?: boolean | null },
     uid: string,
   ): Promise<void> {
     // ⭐⭐ `[ICR.Z1.15]` En un folio TOTAL la cola reparte **todo el mapa**. Va por su propio camino.
@@ -477,14 +480,27 @@ export class InventoryRackQueueService {
    */
   private async ensureQueueTotal(
     trx: Knex.Transaction,
-    folio: { id: string; warehouse_id: string },
+    folio: { id: string; warehouse_id: string; es_prueba?: boolean | null },
     uid: string,
   ): Promise<void> {
+    // ⭐ `[ICR.Z.PRUEBA]` Un folio de prueba reparte SÓLO sus anaqueles (`test_aisle_ids`), con todos
+    // sus niveles: el rack físico (zona, pasillo, rack) de cada id elegido. Lo demás —el montón, el
+    // alta a media cuenta— es igual. El filtro sólo se escribe en un folio de prueba: un folio real
+    // no nombra la columna (no depende de la migración 20261202105205).
+    const soloPrueba = folio.es_prueba === true;
     const { rows: faltan } = (await trx.raw(
       `WITH elegidos AS (
          SELECT DISTINCT ON (b.warehouse_id, b.zona, b.pasillo, b.rack) b.id, b.zona, b.pasillo, b.rack
            FROM commercial.warehouse_bins b
           WHERE b.warehouse_id = ? AND b.active = true AND b.rack IS NOT NULL
+          ${soloPrueba
+            ? `AND EXISTS (SELECT 1 FROM commercial.inventory_counts c
+                             JOIN commercial.warehouse_bins t ON t.id = ANY(c.test_aisle_ids)
+                            WHERE c.id = ?
+                              AND t.zona    IS NOT DISTINCT FROM b.zona
+                              AND t.pasillo IS NOT DISTINCT FROM b.pasillo
+                              AND t.rack    IS NOT DISTINCT FROM b.rack)`
+            : ''}
           ORDER BY b.warehouse_id, b.zona, b.pasillo, b.rack, b.nivel NULLS LAST, b.code
        )
        SELECT e.id
@@ -497,7 +513,7 @@ export class InventoryRackQueueService {
                    AND q.zona    IS NOT DISTINCT FROM e.zona
                    AND q.pasillo IS NOT DISTINCT FROM e.pasillo
                    AND q.rack    IS NOT DISTINCT FROM e.rack)`,
-      [folio.warehouse_id, folio.id],
+      soloPrueba ? [folio.warehouse_id, folio.id, folio.id] : [folio.warehouse_id, folio.id],
     )) as { rows: { id: string }[] };
 
     const [{ hay_monton: hayMonton }] = (
@@ -520,7 +536,10 @@ export class InventoryRackQueueService {
       );
       this.logger.log(
         `[ICR.Z1.15] folio ${folio.id} (total): ${rowCount ?? 0} rack(s) del mapa entran a la cola ` +
-          `(${hayMonton ? 'alta a media cuenta' : 'siembra inicial'}); el folio total reparte TODO el mapa, tenga o no producto asignado`,
+          `(${hayMonton ? 'alta a media cuenta' : 'siembra inicial'}); ` +
+          (soloPrueba
+            ? 'folio de PRUEBA: sólo sus anaqueles elegidos ([ICR.Z.PRUEBA])'
+            : 'el folio total reparte TODO el mapa, tenga o no producto asignado'),
       );
     }
     if (!hayMonton)
@@ -1212,6 +1231,17 @@ export class InventoryRackQueueService {
         return { lista: true, rack: mio, reparto: r.partido ? r : null, ayuda: null };
       }
       return { lista: true, rack: null, reparto: null, ayuda: await ayudaAbiertaDe(trx, countId, uid) };
+    });
+  }
+
+  /**
+   * ⭐ `[ICR.Z1.19]` `GET :id/catalog/telefono` — el catálogo con el que el teléfono RECONOCE sin
+   * esperar al servidor (red lenta en las tiendas). CIEGO: ver `catalogo-del-telefono.ts`.
+   */
+  async catalogoDelTelefono(countId: string): Promise<FilaDelCatalogoDelTelefono[]> {
+    return this.tk.run(async (trx) => {
+      const folio = (await this.folioOrThrow(trx, countId)) as FolioDeConteo & { stock_source?: string | null };
+      return catalogoDelTelefono(trx, { id: folio.id, warehouse_id: folio.warehouse_id, stock_source: folio.stock_source ?? null });
     });
   }
 

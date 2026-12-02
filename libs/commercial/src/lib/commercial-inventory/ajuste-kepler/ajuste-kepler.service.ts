@@ -27,7 +27,7 @@ import {
   type KeplerInventarioResultado,
 } from '@megadulces/contracts';
 // Sólo se IMPORTAN las definiciones únicas del renglón sin equivalencia (regla 16 / ADR-056).
-import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
+import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente, cuerpoFolioDePrueba } from '../inventory-count.service';
 import { esCuadreACero } from '../cuadre-a-cero';
 import { costosDelInventario, RESOLVEDOR_DEL_COSTO, SIN_COSTO_CONFIABLE } from '../costo-del-inventario';
 import {
@@ -67,6 +67,8 @@ export interface FolioAjuste {
   cuadre_a_cero: boolean;
   /** Lo fija el cálculo: de dónde sale la cantidad de este folio. */
   fuente_del_ajuste?: 'adjustment_qty' | 'calculo';
+  /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: sus lotes se ven marcados y NO salen a Kepler. */
+  es_prueba: boolean;
 }
 
 /** Un negativo del libro de Kepler (`analytics.v_inventory_count_book`). */
@@ -168,6 +170,8 @@ export class AjusteKeplerService {
     const { rows } = await trx.raw<{ rows: FolioAjuste[] }>(
       `SELECT c.id, c.tenant_id, c.folio, c.type, c.status, c.warehouse_id, w.kepler_code, c.reconciled_by,
               to_jsonb(c)->>'ritmo' AS ritmo,
+              -- [ICR.Z.PRUEBA] por to_jsonb: funciona con y sin la migración 20261202105205.
+              COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS es_prueba,
               to_char(COALESCE((to_jsonb(c)->>'cut_at')::timestamptz, c.created_at) AT TIME ZONE 'UTC',
                       'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fecha_corte,
               CASE WHEN to_jsonb(c)->>'cut_at' IS NOT NULL THEN 'cut_at' ELSE 'created_at' END AS fecha_corte_fuente,
@@ -448,7 +452,8 @@ export class AjusteKeplerService {
     if (apto && !libroMedido) falta.push('El libro de Kepler no se pudo leer: los negativos fuera del folio NO están medidos.');
     for (const l of conLote) {
       if (l.estado === 'sin_generar') falta.push(`${l.documento} (${l.seccion}): sin generar.`);
-      else if (l.estado === 'generado') falta.push(`${l.documento} (${l.seccion}): generado, falta exportarlo.`);
+      // `[ICR.Z.PRUEBA]` En un folio de prueba el lote generado es el final del ensayo: no se exporta.
+      else if (l.estado === 'generado' && !f.es_prueba) falta.push(`${l.documento} (${l.seccion}): generado, falta exportarlo.`);
       else if (l.estado === 'exportado') falta.push(`${l.documento} (${l.seccion}): exportado, falta el acuse (folio de Kepler y quién lo capturó).`);
       if (l.difiere_del_calculo) falta.push(`${l.documento} (${l.seccion}): ya no coincide con el cálculo de hoy; ${l.estado === 'generado' ? 'generar de nuevo' : 'corregir con contraajuste'}.`);
     }
@@ -457,6 +462,10 @@ export class AjusteKeplerService {
       // Un folio total sin una sola diferencia es posible, pero raro: se dice, no se celebra.
       calc.declarado.push('El cálculo no dio ninguna diferencia: no hay nada que mandar a Kepler.');
     }
+    // `[ICR.Z.PRUEBA]` Se dice arriba de todo, en palabras: lo que se ve es un ensayo.
+    const declarado = calc?.declarado ?? [];
+    if (f.es_prueba)
+      declarado.unshift('Folio de PRUEBA: los lotes se generan para ensayar el proceso; no se exportan ni se capturan en Kepler.');
     const escritor = await this.estadoEscritor(trx, f);
     const { tope_dia: _tope, ...escritorPublico } = escritor;
     void _tope;
@@ -472,12 +481,23 @@ export class AjusteKeplerService {
       control_difiere: calc?.control_difiere ?? [],
       documentos_candidatos: calc?.por_capturar.length ? await this.documentosCandidatos(trx, f) : [],
       filtro_por_accion_medido: filtroPorAccion,
-      declarado: calc?.declarado ?? [], escritor: escritorPublico,
-      terminado: apto && falta.length === 0, falta,
+      declarado, escritor: escritorPublico,
+      // `[ICR.Z.PRUEBA]` Un folio de prueba nunca queda «terminado»: nada se acusó en Kepler, y decirlo
+      // haría que el informe afirmara un acuse que no existe.
+      terminado: apto && falta.length === 0 && !f.es_prueba, falta,
+      es_prueba: f.es_prueba === true,
     };
   }
 
   // ── Escritura (sólo en la Suite) ──────────────────────────────────────────────────────────
+
+  /**
+   * ⛔ `[ICR.Z.PRUEBA]` Un folio de prueba NO sale a Kepler: ni archivo, ni acuse, ni contraajuste,
+   * ni escritor directo. Generar los lotes sí (es lo que se ensaya y se ve, marcado PRUEBA).
+   */
+  private negarSiEsPrueba(f: FolioAjuste): void {
+    if (f.es_prueba) throw new ConflictException(cuerpoFolioDePrueba(f.folio));
+  }
 
   private exigirApto(f: FolioAjuste): void {
     if (f.type !== 'full') throw new ConflictException('Sólo un folio TOTAL (full) se ajusta con cuadre a cero.');
@@ -594,6 +614,7 @@ export class AjusteKeplerService {
     if (!uid) throw new ForbiddenException('Sesión sin usuario; la exportación tiene que ir firmada.');
     return this.tk.run(async (trx) => {
       const f = await this.leerFolio(trx, countId);
+      this.negarSiEsPrueba(f);
       this.exigirApto(f);
       const l = await this.loteDelFolio(trx, countId, loteId);
       let copia: string | undefined;
@@ -633,6 +654,7 @@ export class AjusteKeplerService {
     if (!folioKepler || folioKepler.length > 40) throw new BadRequestException('Falta el folio con que Kepler registró el documento (máximo 40 caracteres).');
     return this.tk.run(async (trx) => {
       const f = await this.leerFolio(trx, countId);
+      this.negarSiEsPrueba(f);
       const l = await this.loteDelFolio(trx, countId, loteId);
       if (l.estado === 'generado') throw new ConflictException('Primero se exporta el lote; después se acusa.');
       if (l.estado !== 'exportado') throw new ConflictException(`El lote ya está «${l.estado}»${l.kepler_folio ? ` con el folio ${l.kepler_folio}` : ''}: el acuse no se reescribe.`);
@@ -666,6 +688,7 @@ export class AjusteKeplerService {
     if (motivo.length < 5) throw new BadRequestException('El contraajuste lleva motivo escrito.');
     return this.tk.run(async (trx) => {
       const f = await this.leerFolio(trx, countId);
+      this.negarSiEsPrueba(f);
       const l = await this.loteDelFolio(trx, countId, loteId);
       if (l.contraajuste_de) throw new ConflictException('Un contraajuste no se contraajusta: genera el lote de nuevo.');
       if (l.estado === 'generado') throw new ConflictException('Un lote que no salió no se contraajusta: genera de nuevo.');
@@ -700,6 +723,7 @@ export class AjusteKeplerService {
     if (!uid) throw new ForbiddenException('Sesión sin usuario.');
     return this.tk.run(async (trx) => {
       const f = await this.leerFolio(trx, countId);
+      this.negarSiEsPrueba(f);
       this.exigirApto(f);
       const esc = await this.estadoEscritor(trx, f);
       if (!esc.puede_escribir || !this.escritor) {

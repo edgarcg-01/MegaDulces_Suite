@@ -117,6 +117,8 @@ export interface MapaDeLaCompuerta {
   congelado_en: string | null;
   /** Ubicaciones activas SIN rack (carretas, espera, legado): fuera del universo, se declaran. */
   fuera_del_universo: number;
+  /** `[ICR.Z.PRUEBA]` `true` = folio de prueba: el universo son sólo los anaqueles elegidos. */
+  solo_prueba?: boolean;
 }
 
 /** Una ubicación conocida de un producto (por su asignación) y si se le capturó ahí. */
@@ -395,9 +397,11 @@ function condicionUbicaciones(mapa: Medicion<MapaDeLaCompuerta>, limite: number)
   if (!mapa.medido) return noMedida(1, 'ubicaciones_cerradas', [mapa.motivo]);
   const m = mapa.datos;
   const total = m.ubicaciones.length;
-  const universoBase = m.congelado_en
-    ? `De las ${plural(total, 'ubicación', 'ubicaciones')} del mapa aprobado el ${m.congelado_en}.`
-    : `De las ${plural(total, 'ubicación', 'ubicaciones')} del mapa vigente (todavía no hay mapa aprobado).`;
+  const universoBase = m.solo_prueba
+    ? `De ${plural(total, 'anaquel elegido', 'anaqueles elegidos')} para este folio de PRUEBA (el resto del mapa no es de este folio).`
+    : m.congelado_en
+      ? `De las ${plural(total, 'ubicación', 'ubicaciones')} del mapa aprobado el ${m.congelado_en}.`
+      : `De las ${plural(total, 'ubicación', 'ubicaciones')} del mapa vigente (todavía no hay mapa aprobado).`;
   const vaciasAProposito = m.ubicaciones.filter((u) => u.estado === 'cerrada' && u.productos_capturados === 0 && u.vacia_a_proposito === true).length;
   const universo =
     universoBase +

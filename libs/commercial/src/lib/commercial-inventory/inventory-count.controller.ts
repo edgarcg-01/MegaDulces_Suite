@@ -39,6 +39,7 @@ import {
 import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
 import type { InventoryCountItemRow } from './inventory-count.service';
+import type { AnaquelParaPrueba } from './inventory-count.service';
 
 /**
  * Inventario físico (Fase I). Endpoints gateados por la jerarquía:
@@ -150,6 +151,14 @@ export class InventoryCountController {
       to,
       tolerance_pct: tolerancePct != null ? Number(tolerancePct) : undefined,
     });
+  }
+
+  /** `[ICR.Z.PRUEBA]` Los anaqueles del mapa para elegir en un folio de prueba (mismo permiso que abrir). */
+  @Get('test-aisles')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Anaqueles del mapa (racks activos) con sus niveles y productos asignados, para el folio de prueba (?warehouse_id=) — ICR.Z.PRUEBA' })
+  testAisles(@Query('warehouse_id') warehouseId: string): Promise<AnaquelParaPrueba[]> {
+    return this.service.anaquelesParaPrueba(warehouseId);
   }
 
   @Post('open')

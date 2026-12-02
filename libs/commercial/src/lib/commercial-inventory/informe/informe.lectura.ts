@@ -45,7 +45,7 @@ import { mensajeDeError } from '../indicadores/rastro.lectura';
 import type { Pieza } from '../indicadores/indicadores';
 import type { ExtrasDelInforme, VersionLeida } from './informe';
 import { leerLoContadoPorTipo } from '../tipo-de-ubicacion.lectura';
-import { LINEA_PROMOCIONES_MKT } from '../cuadre-a-cero';
+import { LINEA_PROMOCIONES_MKT, noEsFolioDePrueba } from '../cuadre-a-cero';
 import { leerCodigosCruzados } from '../sin-nombre/sin-nombre.service';
 
 /**
@@ -366,7 +366,8 @@ export async function leerExtrasDelInforme(t: Knex.Transaction, p: ParametrosDeL
   const otras_sucursales = await pieza(t, async (sp) => {
     const { rows } = (await sp.raw(
       `SELECT count(*)::int AS n FROM commercial.inventory_counts c
-        WHERE c.type = 'full' AND c.status = 'reconciled' AND c.id <> ? AND c.warehouse_id IS DISTINCT FROM ?`,
+        WHERE c.type = 'full' AND c.status = 'reconciled' AND c.id <> ? AND c.warehouse_id IS DISTINCT FROM ?
+          AND ${noEsFolioDePrueba('c')}`,
       [id, p.warehouseId],
     )) as { rows: { n: number }[] };
     return Number(rows[0]?.n ?? 0);

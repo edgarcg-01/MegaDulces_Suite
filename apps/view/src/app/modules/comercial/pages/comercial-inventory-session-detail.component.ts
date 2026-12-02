@@ -123,6 +123,11 @@ interface LiveCountEntry {
           <h1>{{ progress()?.folio || 'Folio' }}</h1>
           <p class="surf-page-sub">
             <p-tag [value]="statusLabel($safeNavigationMigration(progress()?.status))" [severity]="statusSeverity($safeNavigationMigration(progress()?.status))"></p-tag>
+            <!-- [ICR.Z.PRUEBA] El ensayo se dice en el encabezado: su ajuste no va a Kepler. -->
+            @if (progress()?.es_prueba) {
+              <p-tag value="PRUEBA" severity="warn"></p-tag>
+              <span class="in-prueba-nota">Folio de prueba: su ajuste no se captura en Kepler.</span>
+            }
           </p>
         </div>
         <div class="in-head-actions">
@@ -687,6 +692,7 @@ interface LiveCountEntry {
     .in-faltantes-rack { display: inline-block; min-width: 5.5rem; font-family: var(--font-mono, monospace); font-weight: 700; }
     .in-faltantes-tope { font-size: var(--fs-xs); }
     .in-fase-cambio { margin: 0 0 1rem; font-size: var(--fs-sm); color: var(--text-muted); }
+    .in-prueba-nota { margin-left: var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); }
     .in-faltantes-acciones { display: flex; gap: .5rem; margin-top: .5rem; }
     .in-bloqueos-pie { display: block; color: var(--fg-3); margin-top: .25rem; }
     .in-listo { font-size: var(--fs-xs); color: var(--ok-fg); margin: 0 0 1rem; }

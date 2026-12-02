@@ -45,6 +45,8 @@ interface FilaFolio {
   kepler_code: string | null;
   fecha_corte: string | null;
   captain_user_id: string | null;
+  /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: el informe lo rotula «Folio de prueba». */
+  es_prueba: boolean;
 }
 
 interface FilaVersion {
@@ -96,7 +98,8 @@ export class InventoryInformeService {
     const { rows } = (await t.raw(
       `SELECT c.id::text, c.status, c.warehouse_id::text, w.kepler_code,
               to_char((COALESCE(${conCorte ? 'c.cut_at, ' : ''}c.started_at, c.created_at) AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS fecha_corte,
-              ${conCapitan ? 'c.captain_user_id::text' : 'NULL::text'} AS captain_user_id
+              ${conCapitan ? 'c.captain_user_id::text' : 'NULL::text'} AS captain_user_id,
+              COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS es_prueba
          FROM commercial.inventory_counts c
          LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id AND w.tenant_id = c.tenant_id
         WHERE c.id = ?`,
@@ -137,6 +140,7 @@ export class InventoryInformeService {
       renglones: entrada.renglones,
       ajuste,
       folio_status: lectura.folio.status,
+      es_prueba: lectura.folio.es_prueba === true,
     });
   }
 

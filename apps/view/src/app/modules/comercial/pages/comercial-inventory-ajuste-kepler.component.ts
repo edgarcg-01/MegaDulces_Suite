@@ -14,6 +14,7 @@ import type {
   AjusteLote,
   AjusteResumen,
 } from '@megadulces/contracts';
+import { MARCA_FOLIO_DE_PRUEBA } from '@megadulces/contracts';
 import { environment } from '../../../../environments/environment';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
@@ -73,7 +74,10 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
                       errorTitle="No se pudo leer el ajuste" (retry)="cargar()">
         @if (resumen(); as r) {
           <section class="aj-veredicto" [class.aj-ok]="r.terminado" aria-live="polite">
-            @if (r.terminado) {
+            <!-- [ICR.Z.PRUEBA] Un folio de prueba no termina en Kepler: se dice primero y en palabras. -->
+            @if (r.es_prueba) {
+              <p class="aj-veredicto-txt"><i class="pi pi-flag" aria-hidden="true"></i> <b>Folio de PRUEBA.</b> Estos documentos son de ensayo: no se descargan ni se capturan en Kepler.</p>
+            } @else if (r.terminado) {
               <p class="aj-veredicto-txt"><i class="pi pi-check-circle" aria-hidden="true"></i> Inventario terminado: todos los documentos tienen acuse de Kepler.</p>
             } @else {
               <p class="aj-veredicto-txt"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> El inventario no está terminado hasta el acuse de Kepler.</p>
@@ -127,6 +131,7 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
                     </td>
                     <td>
                       <b>{{ l.documento }}</b> {{ l.documento_nombre }}
+                      @if (r.es_prueba) { <p-tag [value]="marcaPrueba" severity="warn"></p-tag> }
                       <div class="aj-dim">{{ seccionNombre(l) }}</div>
                     </td>
                     <td class="comm-num">{{ l.renglones }}</td>
@@ -143,9 +148,13 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
                     <td class="aj-acciones">
                       @switch (l.estado) {
                         @case ('generado') {
+                          @if (r.es_prueba) {
+                            <span class="aj-dim">No se descarga: es de prueba</span>
+                          } @else {
                           <button pButton size="small" [severity]="esPrimario(l) ? 'primary' : 'secondary'" [outlined]="!esPrimario(l)" [disabled]="ocupado()" (click)="exportar(l, false)">
                             <span class="p-button-icon p-button-icon-left pi pi-download" aria-hidden="true"></span><span class="p-button-label">Descargar</span>
                           </button>
+                          }
                         }
                         @case ('exportado') {
                           <button pButton size="small" [severity]="esPrimario(l) ? 'primary' : 'secondary'" [outlined]="!esPrimario(l)" [disabled]="ocupado()" (click)="abrirAcuse(l)">
@@ -316,6 +325,8 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
   readonly id = computed(() => this.countId() ?? this.idDeRuta());
 
   readonly resumen = signal<AjusteResumen | null>(null);
+  /** `[ICR.Z.PRUEBA]` La marca de los lotes de un folio de prueba (la misma del servidor). */
+  readonly marcaPrueba = MARCA_FOLIO_DE_PRUEBA;
   readonly cargando = signal(false);
   readonly ocupado = signal(false);
   readonly error = signal<string | null>(null);

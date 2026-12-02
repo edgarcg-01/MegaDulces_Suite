@@ -14,7 +14,7 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
-import { ComercialService, InventoryCount, Warehouse, AssignableUser, AbcSummary } from '../comercial.service';
+import { ComercialService, InventoryCount, Warehouse, AssignableUser, AbcSummary, AnaquelParaPrueba, MAX_ANAQUELES_PRUEBA } from '../comercial.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
 import { forkJoin, of } from 'rxjs';
@@ -137,6 +137,9 @@ export interface FormAbrir {
   abcCargando: boolean;
   abcTotal: number;
   abcClaseValida: boolean;
+  /** `[ICR.Z.PRUEBA]` Casilla «Folio de prueba» y cuántos anaqueles se eligieron. */
+  prueba?: boolean;
+  anaquelesPrueba?: number;
 }
 
 /**
@@ -145,7 +148,12 @@ export interface FormAbrir {
  */
 export function motivoParaNoAbrir(f: FormAbrir): string | null {
   if (!f.almacen) return 'Elige el almacén.';
-  if (f.tipo === 'full') return f.capitan ? null : 'Elige al capitán: firma las actas.';
+  if (f.tipo === 'full') {
+    if (!f.capitan) return 'Elige al capitán: firma las actas.';
+    const n = f.anaquelesPrueba ?? 0;
+    if (f.prueba && (n < 1 || n > MAX_ANAQUELES_PRUEBA)) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA} anaqueles para la prueba.`;
+    return null;
+  }
   if (f.abcCargando) return 'Leyendo la clasificación ABC…';
   if (f.abcTotal === 0 || !f.abcClaseValida) return 'Este almacén no tiene clase ABC que contar.';
   if (f.umbral == null) return 'Escribe el umbral de recuento.';
@@ -238,7 +246,10 @@ export function hayCambiosAlAsignar(
               }
             </td>
             <td role="cell" data-label="Almacén">{{ c.warehouse_code }} · {{ c.warehouse_name }}</td>
-            <td role="cell" data-label="Tipo">{{ c.type === 'full' ? 'Total' : 'Cíclico' }}</td>
+            <td role="cell" data-label="Tipo">{{ c.type === 'full' ? 'Total' : 'Cíclico' }}
+              <!-- [ICR.Z.PRUEBA] Un ensayo se ve como ensayo: su ajuste no va a Kepler. -->
+              @if (c.es_prueba) { <p-tag value="PRUEBA" severity="warn" styleClass="in-prueba-tag" [attr.title]="'Folio de prueba: su ajuste no se captura en Kepler'"></p-tag> }
+            </td>
 
             <!-- [IC.13] El avance es la única columna que responde "¿esto va?". -->
             <td role="cell" data-label="Avance" class="in-avance-cell">
@@ -398,6 +409,40 @@ export function hayCambiosAlAsignar(
               <p class="in-fijo">Tú: <b>{{ yo()?.username }}</b></p>
             }
             <small>Responde por el inventario y firma las actas.</small>
+
+            <!-- [ICR.Z.PRUEBA] El ensayo del proceso completo con 1 a 3 anaqueles. -->
+            <div class="in-toggle-row">
+              <p-toggleswitch inputId="in-prueba" [ngModel]="formPrueba()" (ngModelChange)="formPrueba.set($event); onPruebaChange()"></p-toggleswitch>
+              <div>
+                <label for="in-prueba" class="in-toggle-label">Folio de prueba (1 a 3 anaqueles)</label>
+                <small>Para ensayar todo el proceso con pocos anaqueles. <b>No congela la tienda</b> y su ajuste <b>no se captura en Kepler</b>.</small>
+              </div>
+            </div>
+            @if (formPrueba()) {
+              <label for="in-anaqueles">Anaqueles de la prueba</label>
+              @if (!formWarehouse()) {
+                <small class="in-dim">Elige primero el almacén.</small>
+              } @else if (anaquelesCargando()) {
+                <small class="in-dim">Leyendo los anaqueles del mapa…</small>
+              } @else if (anaquelesError()) {
+                <div class="in-aviso" role="alert">
+                  <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                  <span>No se pudieron leer los anaqueles. <button pButton type="button" [text]="true" size="small" (click)="cargarAnaqueles()"><span class="p-button-label">Reintentar</span></button></span>
+                </div>
+              } @else if (!anaquelesOpts().length) {
+                <div class="in-aviso" role="note">
+                  <i class="pi pi-map" aria-hidden="true"></i>
+                  <span>Este almacén <b>no tiene anaqueles en el mapa</b>. Captúralos primero en Ubicaciones.</span>
+                </div>
+              } @else {
+                <p-multiselect inputId="in-anaqueles" [options]="anaquelesOpts()" [ngModel]="formAnaqueles()" (ngModelChange)="formAnaqueles.set($event)"
+                               optionLabel="label" optionValue="value" optionDisabled="disabled" [selectionLimit]="maxAnaqueles"
+                               placeholder="Elige de 1 a 3 anaqueles" [filter]="true" filterPlaceHolder="Código o pasillo"
+                               display="chip" [showToggleAll]="false" styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
+                               [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
+                <small>{{ resumenAnaqueles() }}</small>
+              }
+            }
           }
 
           <!-- [IC.13] El cíclico de verdad: acotado por clase ABC. Antes esta opción
@@ -577,6 +622,28 @@ export class ComercialInventorySessionsComponent {
   /** `[IC.13]` Sólo aplican al folio cíclico. */
   formAbcClass = signal<'A' | 'B' | 'C'>('A');
   formMaxItems = signal(100);
+  /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles (sólo en Total). */
+  formPrueba = signal(false);
+  formAnaqueles = signal<string[]>([]);
+  anaquelesPrueba = signal<AnaquelParaPrueba[]>([]);
+  anaquelesCargando = signal(false);
+  anaquelesError = signal(false);
+  /** De qué almacén son los anaqueles cargados (para no recargar ni mezclar). */
+  private anaquelesDe: string | null = null;
+  readonly maxAnaqueles = MAX_ANAQUELES_PRUEBA;
+  /** Un anaquel sin productos asignados no prueba nada: se ve, pero no se puede elegir. */
+  anaquelesOpts = computed(() => this.anaquelesPrueba().map((a) => ({
+    label: `${a.code} · ${a.name} · ${a.productos === 1 ? '1 producto' : `${a.productos.toLocaleString('es-MX')} productos`}`,
+    value: a.id,
+    disabled: a.productos === 0,
+  })));
+  resumenAnaqueles = computed(() => {
+    const elegidos = new Set(this.formAnaqueles());
+    const sel = this.anaquelesPrueba().filter((a) => elegidos.has(a.id));
+    if (!sel.length) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA}. Se cuentan sólo los productos que el mapa pone en esos anaqueles.`;
+    const prods = sel.reduce((n, a) => n + a.productos, 0);
+    return `${sel.length} de ${MAX_ANAQUELES_PRUEBA} anaqueles · hasta ${prods.toLocaleString('es-MX')} productos a contar.`;
+  });
   abcResumen = signal<AbcSummary | null>(null);
   abcCargando = signal(false);
 
@@ -617,6 +684,8 @@ export class ComercialInventorySessionsComponent {
     abcCargando: this.abcCargando(),
     abcTotal: this.abcTotal(),
     abcClaseValida: this.abcOptions().some((o) => o.value === this.formAbcClass()),
+    prueba: this.formPrueba(),
+    anaquelesPrueba: this.formAnaqueles().length,
   }));
   puedeAbrir = computed(() => this.porQueNoAbre() === null);
 
@@ -854,6 +923,8 @@ export class ComercialInventorySessionsComponent {
     this.capitanPorDefecto.set(null);
     this.formThreshold.set(null);
     this.formThresholdAck.set(false);
+    this.formPrueba.set(false);
+    this.formAnaqueles.set([]);
     this.confirmarDescarte.set(false);
     this.precargarCapitan();
     this.dialogVisible.set(true);
@@ -890,6 +961,29 @@ export class ComercialInventorySessionsComponent {
   onAlmacenChange() {
     this.abcResumen.set(null);
     if (this.formType() === 'cycle') this.cargarAbc();
+    // `[ICR.Z.PRUEBA]` Los anaqueles son del almacén: otro almacén, otra lista y nada elegido.
+    this.formAnaqueles.set([]);
+    if (this.formPrueba()) this.cargarAnaqueles();
+  }
+
+  /** `[ICR.Z.PRUEBA]` Al prender la casilla se leen los anaqueles del mapa; al apagarla se olvida la elección. */
+  onPruebaChange(): void {
+    if (!this.formPrueba()) { this.formAnaqueles.set([]); return; }
+    this.cargarAnaqueles();
+  }
+
+  cargarAnaqueles(): void {
+    const wh = this.formWarehouse();
+    if (!wh) return;
+    if (this.anaquelesDe === wh && this.anaquelesPrueba().length && !this.anaquelesError()) return;
+    this.anaquelesCargando.set(true);
+    this.anaquelesError.set(false);
+    this.anaquelesPrueba.set([]);
+    this.svc.inventoryTestAisles(wh).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (as) => { this.anaquelesDe = wh; this.anaquelesPrueba.set(as); this.anaquelesCargando.set(false); },
+      // Un error NO se pinta como «no hay anaqueles»: se dice y se ofrece reintentar.
+      error: () => { this.anaquelesCargando.set(false); this.anaquelesError.set(true); },
+    });
   }
 
   onTipoChange() {
@@ -952,6 +1046,8 @@ export class ComercialInventorySessionsComponent {
           recount_threshold_pct: umbral,
           ...ack,
           ...(capitan ? { captain_user_id: capitan } : {}),
+          // `[ICR.Z.PRUEBA]` Con la casilla: el folio de prueba con sus anaqueles.
+          ...(this.formPrueba() ? { aisle_ids: this.formAnaqueles() } : {}),
         });
     peticion
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -970,13 +1066,14 @@ export class ComercialInventorySessionsComponent {
             if (!esCiclico && this.canAssign()) this.asignarAlCargar = r.id;
             const asg = counters.length || supervisors.length ? ` · ${counters.length} contadores, ${supervisors.length} supervisores` : '';
             // Se nombra el alcance real: era justo lo que el folio "cíclico" no decía.
-            const alcance = esCiclico ? `cíclico clase ${this.formAbcClass()}` : 'total del almacén';
+            const alcance = esCiclico ? `cíclico clase ${this.formAbcClass()}`
+              : r.es_prueba ? `PRUEBA en ${(r.test_aisles ?? []).join(', ')} (no va a Kepler)` : 'total del almacén';
             // `[ICR.Z0.1]` Los negativos entran a la foto del total: se dice cuántos.
             const neg = r.expected_negative_items ? ` · ${r.expected_negative_items} en negativo` : '';
             this.toast.add({
               severity: 'success',
               summary: `Folio ${r.folio} abierto`,
-              detail: `${r.expected_items} productos${neg} · ${alcance}${this.formFreeze() ? ' · almacén congelado' : ''}${asg}`,
+              detail: `${r.expected_items} productos${neg} · ${alcance}${(r.freeze_movements ?? this.formFreeze()) ? ' · almacén congelado' : ''}${asg}`,
             });
             this.formWarehouse.set(null);
             this.abcResumen.set(null);

@@ -8,7 +8,12 @@ import type { PeriodCoverageWire, PeriodComparativoWire } from '@megadulces/cont
 import type { ActaDeCorteDelFolio } from '@megadulces/contracts';
 
 /** `[ICR.Z0.1]` Lo que devuelve abrir un folio (total o cíclico): un total trae sus negativos y su hora de corte. */
-export type FolioAbierto = InventoryCount & { expected_items: number; expected_negative_items?: number | null; cut_at?: string | null };
+export type FolioAbierto = InventoryCount & { expected_items: number; expected_negative_items?: number | null; cut_at?: string | null; /** `[ICR.Z.PRUEBA]` Los anaqueles del folio de prueba, por su rótulo. */ test_aisles?: string[] };
+
+/** `[ICR.Z.PRUEBA]` Un anaquel del mapa que se puede elegir para un folio de prueba (`GET counts/test-aisles`). */
+export interface AnaquelParaPrueba { id: string; code: string; name: string; zona: string | null; walk_sequence: number | null; niveles: number; productos: number; }
+/** `[ICR.Z.PRUEBA]` Tope de anaqueles de un folio de prueba (el servidor y la tabla lo repiten). */
+export const MAX_ANAQUELES_PRUEBA = 3;
 import type { ViajesTlmkResponse } from '@megadulces/contracts';
 // `[ICR.Z1.16]` Ayuda por niveles: los tipos viven con sus reglas (sin Angular, probadas).
 import type { AyudaDeLaCola, MiParteCerrada, RepartoDeLaCola } from './pages/conteo-ayuda';
@@ -1768,9 +1773,14 @@ export class ComercialService {
    * backend** desde `[IC.13]`: sin `product_ids` el snapshot es el almacén entero, o sea
    * un folio total con la etiqueta equivocada. Para cíclico → `openCycleInventoryCount`.
    */
-  openInventoryCount(body: { warehouse_id: string; type?: 'full' | 'cycle'; freeze_movements?: boolean; blind_double_count?: boolean; recount_threshold_pct?: number; /** `[ICR.M7]` Obligatorio cuando el umbral es 0: declara que se eligió apagar las dos protecciones. */ recount_threshold_ack?: boolean; notes?: string; /** `[ICR.Z0.4]` Capitán del inventario TOTAL (opcional). */ captain_user_id?: string | null }) {
+  openInventoryCount(body: { warehouse_id: string; type?: 'full' | 'cycle'; freeze_movements?: boolean; blind_double_count?: boolean; recount_threshold_pct?: number; /** `[ICR.M7]` Obligatorio cuando el umbral es 0: declara que se eligió apagar las dos protecciones. */ recount_threshold_ack?: boolean; notes?: string; /** `[ICR.Z0.4]` Capitán del inventario TOTAL (opcional). */ captain_user_id?: string | null; /** `[ICR.Z.PRUEBA]` 1 a 3 anaqueles: folio de PRUEBA (sólo total). */ aisle_ids?: string[] }) {
     // `[ICR.Z0.1]` Un folio total devuelve además cuántos renglones entraron con teórico NEGATIVO.
     return this.http.post<FolioAbierto>(`${this.base}/inventory/counts/open`, body);
+  }
+
+  /** `[ICR.Z.PRUEBA]` Los anaqueles del mapa del almacén, para elegir los del folio de prueba. */
+  inventoryTestAisles(warehouseId: string) {
+    return this.http.get<AnaquelParaPrueba[]>(`${this.base}/inventory/counts/test-aisles`, { params: new HttpParams().set('warehouse_id', warehouseId) });
   }
 
   /**
@@ -3989,6 +3999,8 @@ export interface InventoryCount {
    * con `started_at`, que daría una "última actividad" inventada.
    */
   last_count_at?: string | null;
+  /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: se etiqueta PRUEBA y no va a Kepler. */
+  es_prueba?: boolean;
 }
 
 /**
@@ -4222,6 +4234,8 @@ export interface InventorySupervisorProgress {
   status: string;
   /** `[ICR.Z1.6]` `full` = inventario total (acta de cobertura, ajuste a Kepler). Ausente en un deploy viejo. */
   type?: string;
+  /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: el encabezado lo etiqueta PRUEBA. */
+  es_prueba?: boolean;
   current_pass: number;
   blind_double_count: boolean;
   coverage_pct: number;

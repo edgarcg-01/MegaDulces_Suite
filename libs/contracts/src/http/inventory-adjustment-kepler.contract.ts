@@ -92,6 +92,15 @@ export interface AjusteLote {
  */
 export const ACCION_CAUSA_CAPTURAR_DOCUMENTO = 'capturar_documento';
 
+/**
+ * ⛔ `[ICR.Z.PRUEBA]` La marca de los lotes de un **folio de prueba por anaqueles**: se muestran para
+ * ensayar el proceso, pero NO se exportan ni se capturan en Kepler (el servidor lo niega con
+ * `409 FOLIO_DE_PRUEBA`). UNA constante para la pantalla, el informe y el error.
+ */
+export const MARCA_FOLIO_DE_PRUEBA = 'PRUEBA — no capturar en Kepler';
+/** `[ICR.Z.PRUEBA]` El código del 409 con que se niega la salida a Kepler de un folio de prueba. */
+export const CODIGO_FOLIO_DE_PRUEBA = 'FOLIO_DE_PRUEBA';
+
 /** Un renglón que NO va a la N-A-30/N-D-30: se resuelve capturando el documento en Kepler. */
 export interface AjustePorCapturar {
   sku: string;
@@ -176,6 +185,11 @@ export interface AjusteResumen {
   /** «Hasta el acuse el inventario no está terminado»: todos los lotes vivos acusados y nada pendiente. */
   terminado: boolean;
   falta: string[];
+  /**
+   * `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: sus lotes llevan `MARCA_FOLIO_DE_PRUEBA` y no se
+   * exportan (409). Opcional: un servidor anterior no lo manda (se lee como «no es de prueba»).
+   */
+  es_prueba?: boolean;
 }
 
 export interface AjusteGenerarRespuesta {

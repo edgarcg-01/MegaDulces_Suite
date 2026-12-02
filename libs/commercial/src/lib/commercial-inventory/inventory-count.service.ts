@@ -33,6 +33,7 @@ import { costosDelInventario, RESOLVEDOR_DEL_COSTO } from './costo-del-inventari
 // único de causas y la segunda firma), puras y probadas aparte.
 import {
   esCuadreACero,
+  noEsFolioDePrueba,
   LINEA_PROMOCIONES_MKT,
   ajusteContraLaFoto,
   CAUSAS_DE_DIFERENCIA,
@@ -54,6 +55,7 @@ import {
 // `[ICR.Z1.10]` El umbral de la segunda firma es una definición de negocio (Fase DP): la regla de
 // cuál respuesta rige es la del contrato, la misma que leen su pantalla y los demás consumidores.
 import { resolverDefinicion, type RespuestaDefinicion } from '@megadulces/contracts';
+import { CODIGO_FOLIO_DE_PRUEBA } from '@megadulces/contracts';
 // `[ICR.Z1.8]` La causa que investiga abre su expediente con la MISMA función que `fromCount`.
 import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
 import { capturasVivasConNivel } from './niveles-del-rack';
@@ -335,6 +337,16 @@ function cuerpoConCodigo(statusCode: number, error: string, message: string, cod
 }
 
 /**
+ * ⛔ `[ICR.Z.PRUEBA]` El 409 con que se niega la salida a Kepler (exportar, acusar, escribir) de un
+ * folio de prueba. El código y la marca viven en el contrato (`CODIGO_FOLIO_DE_PRUEBA`).
+ */
+export function cuerpoFolioDePrueba(folio: string | null | undefined): { statusCode: number; error: string; message: string; code: string } {
+  return cuerpoConCodigo(409, 'Conflict',
+    `${folio ?? 'Este folio'} es un folio de PRUEBA: sus documentos de ajuste no se exportan ni se capturan en Kepler.`,
+    CODIGO_FOLIO_DE_PRUEBA);
+}
+
+/**
  * Fase I — Inventario físico (conteo cíclico/total por almacén).
  *
  * Modela el proceso "hacer inventario" como sesión digital con conteo CIEGO,
@@ -387,6 +399,32 @@ export interface OpenCountDto {
    * TOTAL y quien firma el acta de corte. Opcional. Sólo se acepta en folios `full`.
    */
   captain_user_id?: string | null;
+  /**
+   * ⭐ `[ICR.Z.PRUEBA]` **Folio de prueba por anaqueles**: 1 a 3 anaqueles del mapa (ids de
+   * `commercial.v_warehouse_racks`). Sólo con `type: 'full'`. El universo son los productos que el
+   * mapa asigna a esos anaqueles (con la foto REAL del libro), la cola reparte sólo esos anaqueles,
+   * la compuerta mide sólo ésos y sus lotes de ajuste NO se exportan a Kepler.
+   */
+  aisle_ids?: string[];
+}
+
+/** `[ICR.Z.PRUEBA]` Tope de anaqueles de un folio de prueba (y el CHECK de la tabla lo repite). */
+export const MAX_ANAQUELES_PRUEBA = 3;
+
+/** `[ICR.Z.PRUEBA]` Un anaquel del mapa que se puede elegir para un folio de prueba. */
+export interface AnaquelParaPrueba {
+  /** Id del rack en `v_warehouse_racks` (su ubicación de menor nivel): lo que se manda en `aisle_ids`. */
+  id: string;
+  /** Rótulo corto del rack (`TA01`), el mismo de la cola. */
+  code: string;
+  /** Nombre en palabras («Tienda - Pasillo A - Rack 1»), para quien no conoce los códigos. */
+  name: string;
+  zona: string | null;
+  walk_sequence: number | null;
+  /** Ubicaciones (niveles) activas del rack. */
+  niveles: number;
+  /** Productos distintos que el mapa asigna a este rack: el universo que entraría al folio. */
+  productos: number;
 }
 
 export interface OpenCycleCountDto {
@@ -1072,7 +1110,15 @@ export class InventoryCountService {
     if (!UUID.test(dto.warehouse_id))
       throw new BadRequestException('warehouse_id inválido');
     const type = dto.type || 'full';
-    const freeze = dto.freeze_movements !== false; // default true
+    // ⭐ `[ICR.Z.PRUEBA]` El folio de prueba por anaqueles: se valida ANTES que todo lo demás para
+    // que el 400 diga lo que está mal (un `cycle` con anaqueles no es «un cíclico sin subconjunto»).
+    const anaquelesPrueba = this.anaquelesDePrueba(dto, type);
+    const esPrueba = anaquelesPrueba !== null;
+    // ⛔ `[ICR.Z.PRUEBA]` Un folio de prueba NO congela el almacén: el congelamiento frena pedidos,
+    // ajustes y la captura de ubicaciones en TODA la sucursal (`assertNotFrozen`, `assertNoCount`),
+    // y una prueba de 1–3 anaqueles con la tienda abierta no puede parar la operación entera. El
+    // cuadre a cero no lo necesita: ajusta contra la FOTO del corte, no contra la existencia viva.
+    const freeze = esPrueba ? false : dto.freeze_movements !== false; // default true
     const blind = dto.blind_double_count !== false; // default true
 
     // ── [IC.13] Un folio `cycle` SIN subconjunto es un folio TOTAL con otra etiqueta ──────
@@ -1088,7 +1134,7 @@ export class InventoryCountService {
     // la pantalla porque la pantalla es un cliente entre varios: así ningún otro puede
     // volver a pedir lo imposible. El camino del cíclico es `openCycleCount`, que resuelve
     // el subconjunto (clase ABC o lista) ANTES de llamar acá.
-    const subset = Array.isArray(dto.product_ids) && dto.product_ids.length > 0;
+    const subset = (Array.isArray(dto.product_ids) && dto.product_ids.length > 0) || esPrueba;
     if (type === 'cycle' && !subset)
       throw new BadRequestException(
         'Un conteo cíclico necesita el subconjunto a contar (clase ABC o product_ids). '
@@ -1122,6 +1168,14 @@ export class InventoryCountService {
         if (!cap) throw new BadRequestException('El capitán elegido no existe.');
       }
 
+      // ⭐ `[ICR.Z.PRUEBA]` El universo del folio de prueba: los productos que el mapa asigna a los
+      // anaqueles elegidos. Pasan por el MISMO camino del subconjunto (`product_ids`): la foto sale
+      // del libro real del corte, sin un segundo snapshot.
+      const prueba = esPrueba && anaquelesPrueba
+        ? await this.productosDeLosAnaqueles(trx, dto.warehouse_id, anaquelesPrueba)
+        : null;
+      const subsetIds: string[] = prueba ? prueba.productIds : Array.isArray(dto.product_ids) ? dto.product_ids : [];
+
       // ── [IC.15] La llave del folio vivo pasa de (almacén) a (almacén, RITMO) ─────────
       //
       // Antes el índice parcial permitía UN folio vivo por almacén, punto — así que el
@@ -1150,7 +1204,7 @@ export class InventoryCountService {
         .join('commercial.inventory_counts as c', 'c.id', 'i.count_id')
         .where('c.warehouse_id', dto.warehouse_id)
         .whereIn('c.status', VIVOS)
-        .modify((qb) => { if (subset) qb.whereIn('i.product_id', dto.product_ids as string[]); })
+        .modify((qb) => { if (subset) qb.whereIn('i.product_id', subsetIds); })
         .select('c.folio')
         .count<{ folio: string; n: string }[]>('* as n')
         .groupBy('c.folio')
@@ -1243,8 +1297,15 @@ export class InventoryCountService {
           blind_double_count: blind,
           recount_threshold_pct: recountThreshold,
           stock_source: stockSource,
-          notes: dto.notes || null,
+          // `[ICR.Z.PRUEBA]` El folio de prueba lo dice también en sus notas (la lista y el detalle
+          // las muestran): qué anaqueles, por nombre.
+          notes: prueba
+            ? `[Folio de prueba] Anaqueles: ${prueba.codigos.join(', ')}.${dto.notes ? ` ${dto.notes}` : ''}`
+            : dto.notes || null,
           started_at: trx.fn.now(),
+          // `[ICR.Z.PRUEBA]` Sólo se nombran las columnas en un folio de prueba: un folio real no
+          // depende de la migración 20261202105205 (y su DEFAULT false lo deja como real).
+          ...(prueba ? { es_prueba: true, test_aisle_ids: trx.raw('?::uuid[]', [prueba.aisleIds]) } : {}),
           // `[ICR.Z0.4]` La HORA DE CORTE del folio total: `now()` es el inicio de ESTA transacción,
           // la misma que siembra la foto de abajo — foto y hora son el mismo instante por
           // construcción. Se abre con la tienda cerrada (etapa 3); el acta sale de aquí.
@@ -1313,7 +1374,7 @@ export class InventoryCountService {
             WHERE NOT (un.product_id = ANY(?::uuid[]))
             ${subset ? 'AND un.product_id = ANY(?::uuid[])' : ''}`,
           subset
-            ? [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, promociones, dto.product_ids]
+            ? [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, promociones, subsetIds]
             : [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, promociones],
         );
       } else if (stockSource === 'erp') {
@@ -1386,7 +1447,7 @@ export class InventoryCountService {
              FROM universo un
             ${subset ? 'WHERE un.product_id = ANY(?::uuid[])' : ''}`,
           subset
-            ? [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, dto.product_ids]
+            ? [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, subsetIds]
             : [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id],
         );
       } else if (stockSource === 'inventory') {
@@ -1398,7 +1459,7 @@ export class InventoryCountService {
              FROM inventory.warehouse_stock ws
             WHERE ws.warehouse_id = ? AND ws.tenant_id = public.current_tenant_id()
             ${subset ? 'AND ws.sku IN (SELECT cp.sku FROM catalog.products cp WHERE cp.id = ANY(?::uuid[]) AND cp.tenant_id = public.current_tenant_id())' : ''}`,
-          subset ? [count.id, dto.warehouse_id, dto.product_ids] : [count.id, dto.warehouse_id],
+          subset ? [count.id, dto.warehouse_id, subsetIds] : [count.id, dto.warehouse_id],
         );
       } else {
         // por product_id desde commercial.stock.
@@ -1417,7 +1478,7 @@ export class InventoryCountService {
              FROM commercial.stock s
             WHERE s.warehouse_id = ? AND s.tenant_id = public.current_tenant_id()
             ${subset ? 'AND s.product_id = ANY(?::uuid[])' : ''}`,
-          subset ? [count.id, dto.warehouse_id, dto.product_ids] : [count.id, dto.warehouse_id],
+          subset ? [count.id, dto.warehouse_id, subsetIds] : [count.id, dto.warehouse_id],
         );
       }
 
@@ -1461,7 +1522,121 @@ export class InventoryCountService {
         /** `[ICR.M7]` `true` = se abrió a propósito sin count-back y sin exigencia de motivo. */
         recount_threshold_off: recountThreshold === 0,
         expected_items: expectedItems,
+        /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: sus lotes NO se exportan a Kepler. */
+        es_prueba: esPrueba,
+        /** `[ICR.Z.PRUEBA]` Los anaqueles del folio de prueba, por su código. `[]` en un folio real. */
+        test_aisles: prueba ? prueba.codigos : [],
       };
+    });
+  }
+
+  /**
+   * `[ICR.Z.PRUEBA]` Valida `aisle_ids` (sin tocar la base). `null` = no es folio de prueba.
+   * Sólo con `type: 'full'`, de 1 a `MAX_ANAQUELES_PRUEBA` ids válidos, sin repetir, y sin
+   * `product_ids` (el universo lo pone el mapa, no una lista).
+   */
+  private anaquelesDePrueba(dto: OpenCountDto, type: 'full' | 'cycle'): string[] | null {
+    if (dto.aisle_ids === undefined || dto.aisle_ids === null) return null;
+    if (type !== 'full')
+      throw new BadRequestException(
+        'El folio de prueba por anaqueles es un inventario TOTAL (type: full): con un conteo cíclico no se eligen anaqueles.',
+      );
+    if (!Array.isArray(dto.aisle_ids))
+      throw new BadRequestException('aisle_ids debe ser una lista de anaqueles.');
+    const ids = [...new Set(dto.aisle_ids.map((x) => String(x)))];
+    if (ids.length < 1 || ids.length > MAX_ANAQUELES_PRUEBA)
+      throw new BadRequestException(`Un folio de prueba lleva de 1 a ${MAX_ANAQUELES_PRUEBA} anaqueles.`);
+    if (ids.some((x) => !UUID.test(x))) throw new BadRequestException('aisle_ids trae un id inválido.');
+    if (Array.isArray(dto.product_ids) && dto.product_ids.length)
+      throw new BadRequestException('Un folio de prueba toma sus productos de los anaqueles: no mandes product_ids.');
+    return ids;
+  }
+
+  /**
+   * `[ICR.Z.PRUEBA]` Los productos que el MAPA asigna a los anaqueles elegidos (todas sus
+   * ubicaciones activas: el rack físico es zona + pasillo + rack, cada nivel es una ubicación).
+   * «Asignado» sale de `v_product_bin_location` (la misma definición que la cola y la compuerta:
+   * sin asignaciones borradas ni ubicaciones dadas de baja).
+   *
+   * Cada id tiene que ser un rack ACTIVO de este almacén; si no, 400 (no se abre un folio sobre un
+   * anaquel que el mapa no conoce). Sin productos asignados, 400: un folio vacío no prueba nada.
+   */
+  private async productosDeLosAnaqueles(
+    trx: Knex.Transaction,
+    warehouseId: string,
+    aisleIds: string[],
+  ): Promise<{ aisleIds: string[]; codigos: string[]; productIds: string[] }> {
+    const { rows: racks } = (await trx.raw(
+      // El rótulo del rack es el de `v_warehouse_racks` (zona + pasillo + rack), no el código del nivel.
+      `SELECT b.id::text AS id, (COALESCE(b.zona, '') || COALESCE(b.pasillo, '') || lpad(COALESCE(b.rack::int, 0)::text, 2, '0')) AS code
+         FROM commercial.warehouse_bins b
+        WHERE b.id = ANY(?::uuid[]) AND b.warehouse_id = ? AND b.active = true AND b.rack IS NOT NULL
+        ORDER BY b.code`,
+      [aisleIds, warehouseId],
+    )) as { rows: { id: string; code: string }[] };
+    if (racks.length !== aisleIds.length)
+      throw new BadRequestException(
+        `${aisleIds.length - racks.length} de los anaqueles elegidos no son anaqueles activos del mapa de este almacén.`,
+      );
+    const { rows } = (await trx.raw(
+      `SELECT DISTINCT v.product_id::text AS product_id
+         FROM commercial.warehouse_bins r
+         JOIN commercial.v_product_bin_location v
+           ON v.warehouse_id = r.warehouse_id
+          AND v.zona    IS NOT DISTINCT FROM r.zona
+          AND v.pasillo IS NOT DISTINCT FROM r.pasillo
+          AND v.rack    IS NOT DISTINCT FROM r.rack
+        WHERE r.id = ANY(?::uuid[]) AND v.product_id IS NOT NULL`,
+      [aisleIds],
+    )) as { rows: { product_id: string }[] };
+    if (!rows.length)
+      throw new BadRequestException(
+        'Los anaqueles elegidos no tienen productos asignados en el mapa: elige anaqueles con mercancía ubicada.',
+      );
+    return { aisleIds: racks.map((r) => r.id), codigos: racks.map((r) => r.code), productIds: rows.map((r) => r.product_id) };
+  }
+
+  /**
+   * `[ICR.Z.PRUEBA]` Los anaqueles del mapa que se pueden elegir para un folio de prueba: los
+   * racks activos del almacén (misma elección de id que `v_warehouse_racks`: la ubicación de menor
+   * nivel) con cuántos niveles tienen y cuántos productos les asigna el mapa. En orden de recorrido.
+   *
+   * ⚠️ Va contra `warehouse_bins` y no contra la vista por lo mismo que la cola (`ensureQueue`):
+   * la vista calcula la tabla entera antes de filtrar la sucursal. El `DISTINCT ON … ORDER BY` es
+   * el de la vista: si tocás la vista, tocá esto.
+   */
+  async anaquelesParaPrueba(warehouseId: string): Promise<AnaquelParaPrueba[]> {
+    if (!UUID.test(warehouseId ?? '')) throw new BadRequestException('warehouse_id inválido');
+    return this.tk.run(async (trx) => {
+      const { rows } = (await trx.raw(
+        `WITH bins AS (
+           SELECT b.id, b.warehouse_id, b.zona, b.pasillo, b.rack, b.nivel, b.code, b.pick_sequence
+             FROM commercial.warehouse_bins b
+            WHERE b.warehouse_id = ? AND b.active = true AND b.rack IS NOT NULL
+         ),
+         racks AS (
+           SELECT DISTINCT ON (b.warehouse_id, b.zona, b.pasillo, b.rack) b.id, b.zona, b.pasillo, b.rack,
+                  -- rótulo y nombre: la MISMA expresión que v_warehouse_racks (si tocás la vista, tocá esto)
+                  (COALESCE(b.zona, '') || COALESCE(b.pasillo, '') || lpad(COALESCE(b.rack::int, 0)::text, 2, '0')) AS code,
+                  ((CASE b.zona WHEN 'T' THEN 'Tienda' WHEN 'B' THEN 'Bodega' ELSE COALESCE(b.zona, 'Sin zona') END) || ' - Pasillo ' || COALESCE(b.pasillo, '') || ' - Rack ' || COALESCE(b.rack::text, '')) AS name
+             FROM bins b
+            ORDER BY b.warehouse_id, b.zona, b.pasillo, b.rack, b.nivel NULLS LAST, b.code
+         )
+         SELECT r.id::text AS id, r.code, r.name, r.zona,
+                (SELECT min(x.pick_sequence) FROM bins x
+                  WHERE x.zona IS NOT DISTINCT FROM r.zona AND x.pasillo IS NOT DISTINCT FROM r.pasillo
+                    AND x.rack IS NOT DISTINCT FROM r.rack)::int AS walk_sequence,
+                (SELECT count(*) FROM bins x
+                  WHERE x.zona IS NOT DISTINCT FROM r.zona AND x.pasillo IS NOT DISTINCT FROM r.pasillo
+                    AND x.rack IS NOT DISTINCT FROM r.rack)::int AS niveles,
+                (SELECT count(DISTINCT v.product_id) FROM commercial.v_product_bin_location v
+                  WHERE v.warehouse_id = ? AND v.zona IS NOT DISTINCT FROM r.zona
+                    AND v.pasillo IS NOT DISTINCT FROM r.pasillo AND v.rack IS NOT DISTINCT FROM r.rack)::int AS productos
+           FROM racks r
+          ORDER BY walk_sequence NULLS LAST, r.code`,
+        [warehouseId, warehouseId],
+      )) as { rows: AnaquelParaPrueba[] };
+      return rows.map((r) => ({ ...r, niveles: Number(r.niveles), productos: Number(r.productos) }));
     });
   }
 
@@ -3161,7 +3336,8 @@ ${cal.nota}` : cal.nota } : {}),
     const tolPct = Number.isFinite(Number(q.tolerance_pct)) ? Math.max(0, Number(q.tolerance_pct)) : 0;
 
     return this.tk.run(async (trx) => {
-      const filters = [`c.status = 'reconciled'`];
+      // ⛔ `[ICR.Z.PRUEBA]` La exactitud es un reporte real: un folio de prueba no la mueve.
+      const filters = [`c.status = 'reconciled'`, noEsFolioDePrueba('c')];
       const binds: any[] = [];
       if (q.warehouse_id) { filters.push(`c.warehouse_id = ?`); binds.push(q.warehouse_id); }
       if (q.from) { filters.push(`c.reconciled_at >= ?`); binds.push(q.from); }
@@ -3366,6 +3542,8 @@ ${cal.nota}` : cal.nota } : {}),
         status: count.status,
         /** `[ICR.Z1.6]` (integración) `full` = cierra con cuadre a cero (acta, ajuste a Kepler). */
         type: count.type as string,
+        /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: sus lotes NO se exportan a Kepler. */
+        es_prueba: count.es_prueba === true,
         current_pass: pass,
         blind_double_count: count.blind_double_count,
         coverage_pct: total ? +((counted / total) * 100).toFixed(1) : 0,
@@ -3998,7 +4176,9 @@ ${cal.nota}` : cal.nota } : {}),
         `WITH f AS (
            SELECT c.id, c.folio, c.warehouse_id, c.type, c.status, c.freeze_movements,
                   c.blind_double_count, c.current_pass,
-                  c.started_at, c.closed_at, c.created_at, c.updated_at
+                  c.started_at, c.closed_at, c.created_at, c.updated_at,
+                  -- [ICR.Z.PRUEBA] por to_jsonb: la lista no depende de la migración 20261202105205.
+                  COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS es_prueba
              FROM commercial.inventory_counts c
             WHERE (?::uuid IS NULL OR c.warehouse_id = ?::uuid)
             ORDER BY c.created_at DESC
@@ -4008,7 +4188,7 @@ ${cal.nota}` : cal.nota } : {}),
                 w.code AS warehouse_code, w.name AS warehouse_name,
                 f.type, f.status, f.freeze_movements,
                 f.blind_double_count, f.current_pass,
-                f.started_at, f.closed_at, f.created_at, f.updated_at,
+                f.started_at, f.closed_at, f.created_at, f.updated_at, f.es_prueba,
                 COALESCE(prog.items_total, 0)     AS items_total,
                 COALESCE(prog.items_counted, 0)   AS items_counted,
                 COALESCE(prog.items_counted_2, 0) AS items_counted_2,
@@ -4670,7 +4850,7 @@ ${cal.nota}` : cal.nota } : {}),
    */
   private async reconciliarCuadreACero(
     trx: Knex.Transaction,
-    count: { id: string; folio: string; warehouse_id: string },
+    count: { id: string; folio: string; warehouse_id: string; es_prueba?: boolean | null },
     uid: string,
     t0: number,
   ) {
@@ -4734,7 +4914,9 @@ ${cal.nota}` : cal.nota } : {}),
     // ⭐ `[ICR.Z1.8]` La causa con acción `ajusta_e_investiga` (merma desconocida, robo) ABRE su
     // expediente de Prevención en el mismo cierre (principio 2: lo que el sistema puede, lo hace).
     // Misma función que `fromCount`, idempotente por renglón.
-    const aInvestigar = new Set(aj.filas.filter((x) => x.accion === 'ajusta_e_investiga' && x.ajuste !== 0).map((x) => x.id));
+    // ⛔ `[ICR.Z.PRUEBA]` Un folio de prueba NO abre expedientes de Prevención: son trabajo real y
+    // entrarían a sus reportes. La causa queda en el renglón; el expediente no nace.
+    const aInvestigar = new Set(count.es_prueba === true ? [] : aj.filas.filter((x) => x.accion === 'ajusta_e_investiga' && x.ajuste !== 0).map((x) => x.id));
     const expedientes = aInvestigar.size
       ? await abrirExpedientesDeRenglones(
         trx, count,
@@ -5526,6 +5708,7 @@ ${cal.nota}` : cal.nota } : {}),
     return this.tk.run(async (trx) => {
       const count = await trx('commercial.inventory_counts').where({ id: countId }).first();
       if (!count) throw new NotFoundException('Folio no encontrado');
+      if (count.es_prueba === true) throw new ConflictException(cuerpoFolioDePrueba(count.folio));
       if (count.status !== 'reconciled')
         throw new ConflictException('Sólo se acusa un folio reconciliado.');
 
@@ -5584,6 +5767,8 @@ ${cal.nota}` : cal.nota } : {}),
         .select('c.*', 'w.code as warehouse_code', 'w.kepler_code')
         .first();
       if (!count) throw new NotFoundException('Folio no encontrado');
+      // ⛔ `[ICR.Z.PRUEBA]` Un folio de prueba no sale a Kepler, por ningún camino.
+      if (count.es_prueba === true) throw new ConflictException(cuerpoFolioDePrueba(count.folio));
       if (count.status !== 'reconciled')
         throw new ConflictException('Solo se exporta un folio reconciliado.');
 

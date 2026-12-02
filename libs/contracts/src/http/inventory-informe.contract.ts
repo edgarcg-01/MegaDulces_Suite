@@ -223,6 +223,8 @@ export interface PortadaDelInforme {
   readonly version: number;
   readonly distribucion: readonly string[];
   readonly clasificacion: 'Confidencial';
+  /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: la pantalla pone el rótulo «Folio de prueba». Opcional: un servidor anterior no lo manda. */
+  readonly es_prueba?: boolean;
 }
 
 export interface ResumenEjecutivo {

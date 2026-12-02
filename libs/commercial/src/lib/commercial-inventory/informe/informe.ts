@@ -85,6 +85,8 @@ export interface ExtrasDelInforme {
   readonly ajuste: Pieza<AjusteResumen>;
   /** Hora del corte (ISO) y estado real del folio, de la lectura del folio. */
   readonly folio_status: string | null;
+  /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: la portada lo dice y no se pide capturar nada en Kepler. */
+  readonly es_prueba?: boolean;
 }
 
 // ── Utilidades de redacción ───────────────────────────────────────────────────────────────────
@@ -603,7 +605,8 @@ export function armarContenido(countId: string, ind: IndicadoresDelInventario, x
   const pedidos: string[] = [];
   if (!cerrado) pedidos.push('Nada todavía: el folio no está cerrado; este informe es un avance.');
   if (aprobaciones.medido === false && cerrado) pedidos.push('Aprobar (segunda firma) el ajuste de este inventario.');
-  if (ajusteV && !ajusteV.terminado && cerrado) pedidos.push(`Que Contraloría capture y acuse en Kepler lo pendiente: ${ajusteV.falta.join('; ') || 'los documentos de ajuste'}.`);
+  if (x.es_prueba) pedidos.unshift('Nada: es un FOLIO DE PRUEBA. Sus documentos de ajuste no se capturan en Kepler.');
+  else if (ajusteV && !ajusteV.terminado && cerrado) pedidos.push(`Que Contraloría capture y acuse en Kepler lo pendiente: ${ajusteV.falta.join('; ') || 'los documentos de ajuste'}.`);
   const hs = hallazgos.medido ? hallazgos.valor : [];
   const sinDueno = hs.filter((h) => h.estado !== 'cerrado' && !h.dueno && !h.dueno_user_id).length;
   if (sinDueno) pedidos.push(`Asignar dueño a ${plural(sinDueno, 'hallazgo abierto', 'hallazgos abiertos')}.`);
@@ -628,17 +631,20 @@ export function armarContenido(countId: string, ind: IndicadoresDelInventario, x
     `${ajusteV ? (ajusteV.terminado ? 'el ajuste ya está capturado en Kepler' : 'el ajuste todavía no está acusado en Kepler') : 'el estado del ajuste en Kepler no se pudo leer'}.`;
 
   const portada = {
-    titulo: `Informe de inventario físico total · ${sucursal} · ${fechaCorte ?? 'sin fecha de corte'}`,
+    // `[ICR.Z.PRUEBA]` El rótulo va en el título: es lo primero que se lee y lo que viaja al imprimir.
+    titulo: `${x.es_prueba ? 'FOLIO DE PRUEBA · ' : ''}Informe de inventario físico total · ${sucursal} · ${fechaCorte ?? 'sin fecha de corte'}`,
     sucursal: f?.sucursal ?? null,
     almacen: enc?.almacen ?? null,
     folio: f?.folio ?? null,
     corte_en: enc?.corte_en ?? null,
     corte_origen: enc?.corte_origen ?? 'sin_dato',
     metodo: 'Doble conteo ciego por ubicación; cuadre a cero con compuerta de cobertura (100 % de ubicaciones cerradas y acta firmada) antes de llevar a cero lo no encontrado.',
-    estado: cerrado ? (ajusteV?.terminado ? 'Cerrado · acusado en Kepler' : 'Cerrado · falta el acuse de Kepler') : `Abierto (${status ?? 'sin estado'}): cifras estimadas`,
+    estado: cerrado ? (x.es_prueba ? 'Cerrado · folio de prueba: no va a Kepler' : ajusteV?.terminado ? 'Cerrado · acusado en Kepler' : 'Cerrado · falta el acuse de Kepler') : `Abierto (${status ?? 'sin estado'}): cifras estimadas`,
     version: x.versiones.ok ? Math.max(1, ...x.versiones.datos.versiones.map((v) => v.version)) : 1,
     distribucion: PAPELES_DE_FIRMA.map((p) => ROTULO_DE_PAPEL[p]),
     clasificacion: 'Confidencial' as const,
+    // Sólo cuando es de prueba: un informe real conserva su huella (las firmas ya puestas no cambian).
+    ...(x.es_prueba ? { es_prueba: true } : {}),
   };
 
   const negPos = R.ok ? R.datos : [];

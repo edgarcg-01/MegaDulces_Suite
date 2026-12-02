@@ -114,6 +114,8 @@ interface FilaFolio {
   kepler_code: string | null;
   /** La vuelta que evalúa la compuerta (y la que firma el acta): la actual del folio. */
   vuelta: number | null;
+  /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: la condición 1 mide sólo sus anaqueles. */
+  es_prueba: boolean;
 }
 
 interface FilaRack {
@@ -436,7 +438,9 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
   // ── El folio ─────────────────────────────────────────────────────────────────────────────
   const { rows: folios } = (await t.raw(
     `SELECT c.id, c.folio, c.type AS tipo, c.status, c.warehouse_id, c.created_at, w.kepler_code,
-            c.current_pass::int AS vuelta
+            c.current_pass::int AS vuelta,
+            -- [ICR.Z.PRUEBA] por to_jsonb: la compuerta no depende de la migración 20261202105205.
+            COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS es_prueba
        FROM commercial.inventory_counts c
        LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id AND w.tenant_id = c.tenant_id
       WHERE c.id = ?`,
@@ -451,17 +455,33 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
   // ⚠️ Rendimiento NO MEDIDO contra prod: la vista hace DISTINCT ON + ventanas sobre la tabla
   // entera (la cola midió 463 ms con ella). Se usa igual para no hacer una tercera copia de la
   // definición de «rack» (ADR-056); el criterio < 500 ms queda para el item de C2.
+  // ⭐ `[ICR.Z.PRUEBA]` En un folio de prueba el universo de la condición 1 son SUS anaqueles
+  // (`test_aisle_ids`, por rack físico): el resto del mapa no es de este folio. Las demás
+  // condiciones ya miran sólo lo del folio (sus productos, sus zonas). Sólo se nombra la columna
+  // en un folio de prueba.
+  const soloPrueba = fo.es_prueba === true;
   const { rows: racks } = (await t.raw(
     `SELECT r.id, r.code, r.walk_sequence::int AS walk_sequence, b.zona, b.pasillo, b.rack::int AS rack
        FROM commercial.v_warehouse_racks r
        JOIN commercial.warehouse_bins b ON b.id = r.id AND b.tenant_id = r.tenant_id
-      WHERE r.warehouse_id = ? AND r.active`,
-    [fo.warehouse_id],
+      WHERE r.warehouse_id = ? AND r.active
+      ${soloPrueba
+        ? `AND EXISTS (SELECT 1 FROM commercial.inventory_counts c
+                         JOIN commercial.warehouse_bins tb ON tb.id = ANY(c.test_aisle_ids)
+                        WHERE c.id = ?
+                          AND tb.zona    IS NOT DISTINCT FROM b.zona
+                          AND tb.pasillo IS NOT DISTINCT FROM b.pasillo
+                          AND tb.rack    IS NOT DISTINCT FROM b.rack)`
+        : ''}`,
+    soloPrueba ? [fo.warehouse_id, countId] : [fo.warehouse_id],
   )) as { rows: FilaRack[] };
-  const { rows: fuera } = (await t.raw(
-    `SELECT count(*)::int AS n FROM commercial.warehouse_bins WHERE warehouse_id = ? AND active AND rack IS NULL`,
-    [fo.warehouse_id],
-  )) as { rows: { n: number }[] };
+  // `[ICR.Z.PRUEBA]` Las ubicaciones sin rack del almacén no son del folio de prueba: 0, no se declaran.
+  const { rows: fuera } = soloPrueba
+    ? { rows: [{ n: 0 }] }
+    : ((await t.raw(
+      `SELECT count(*)::int AS n FROM commercial.warehouse_bins WHERE warehouse_id = ? AND active AND rack IS NULL`,
+      [fo.warehouse_id],
+    )) as { rows: { n: number }[] });
 
   // ── La cola: todas las filas de todas las vueltas ────────────────────────────────────────
   // `[ICR.Z1.2]` `closed_empty` lo escribe «Cerrar vacía»; sin la columna, NULL (NO MEDIDO).
@@ -677,6 +697,7 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
       : null,
     congelado_en: null,
     fuera_del_universo: Number(fuera[0]?.n ?? 0),
+    ...(soloPrueba ? { solo_prueba: true } : {}),
   };
 
   // Quienes tuvieron o cerraron cada rack (todas las vueltas).

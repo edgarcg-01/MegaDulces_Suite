@@ -13,6 +13,7 @@ import type {
 import type { MapaDelConteo } from './mapa-del-conteo';
 import type { LoCuentaOtro } from './niveles-del-rack';
 import type { PersonaEnEspera } from './inventory-level-help.service';
+import type { FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
 import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
 
@@ -145,6 +146,18 @@ export class InventoryRackQueueController {
   @ApiOperation({ summary: 'Mi anaquel y quién me ayuda (o la ayuda que estoy dando), sin tocar la cola — ICR.Z1.16' })
   reparto(@Param('id') id: string): ReturnType<InventoryRackQueueService['reparto']> {
     return this.service.reparto(id);
+  }
+
+  /*
+    ⭐ `[ICR.Z1.19]` El catálogo del teléfono (red lenta): lo que la tarjeta necesita para reconocer un
+    escaneo sin esperar al servidor. Del CONTADOR, como `catalog`; ciego (sin existencia ni teórico).
+  */
+  @ContadorPuede()
+  @Get(':id/catalog/telefono')
+  @UseGuards(ContarOAsignadoGuard)
+  @ApiOperation({ summary: 'Catálogo del teléfono: productos del folio con códigos (también de caja), unidades con factor verificado y unidad por omisión; CIEGO — ICR.Z1.19' })
+  catalogoDelTelefono(@Param('id') id: string): Promise<FilaDelCatalogoDelTelefono[]> {
+    return this.service.catalogoDelTelefono(id);
   }
 
   @Get(':id/rack/en-espera')

@@ -29,6 +29,15 @@ export interface FolioParaLaRegla {
 }
 
 /**
+ * ⛔⛔ `[ICR.Z.PRUEBA]` **Un folio de prueba no entra a ningún reporte REAL** (exactitud, «cuándo se
+ * contó por última vez», ritmos ABC, comparativos entre sucursales). Toda lectura que agregue folios
+ * lleva este predicado sobre el alias del folio. Por `to_jsonb`: funciona con y sin la migración
+ * 20261202105205 (sin ella ningún folio es de prueba). Las pantallas del PROPIO folio no lo usan.
+ */
+export const noEsFolioDePrueba = (alias: string): string =>
+  `COALESCE((to_jsonb(${alias})->>'es_prueba')::boolean, false) = false`;
+
+/**
  * ⛔⛔ **¿Este folio cierra con cuadre a cero?** Todo folio `type='full'`, sea cual sea su ritmo
  * (decisión del PM, 2-dic). Un conteo total es de pared a pared aunque se abra como `adhoc`, y
  * depender de que alguien elija «trimestral» es justo el error humano que no queremos. Medido: el
