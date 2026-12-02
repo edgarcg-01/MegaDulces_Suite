@@ -23,13 +23,15 @@ describe('[CSU.30] Cortes / Sucursales arranca igual, con una ruta más', () => 
     expect(meta('controllers', FinanceCortesSucursalesModule)).toContain(CortesSucursalesController);
     expect(meta('providers', FinanceCortesSucursalesModule)).toContain(CortesSucursalesService);
   });
-  it('dos rutas GET: la lista y «facturas»', () => {
-    expect(metodos.sort()).toEqual(['facturas', 'list']);
+  it('[CSU.33] tres rutas GET: la lista, «facturas» y «llegada»', () => {
+    expect(metodos.sort()).toEqual(['facturas', 'list', 'llegada']);
+    expect(Reflect.getMetadata(PATH_METADATA, proto.llegada)).toBe('llegada');
+    expect(Reflect.getMetadata(METHOD_METADATA, proto.llegada)).toBe(RequestMethod.GET);
     expect(Reflect.getMetadata(PATH_METADATA, proto.facturas)).toBe('facturas');
     expect(Reflect.getMetadata(METHOD_METADATA, proto.facturas)).toBe(RequestMethod.GET);
     expect(Reflect.getMetadata(METHOD_METADATA, proto.list)).toBe(RequestMethod.GET);
   });
-  it('las dos piden FINANCE_CORTES_VER, y nada más', () => {
+  it('las tres piden FINANCE_CORTES_VER, y nada más', () => {
     for (const m of metodos) {
       expect(llaves(m)).toEqual([Permission.FINANCE_CORTES_VER]);
       expect(Reflect.getMetadata(ANY_PERMISSIONS_KEY, proto[m])).toBeUndefined();
@@ -38,7 +40,7 @@ describe('[CSU.30] Cortes / Sucursales arranca igual, con una ruta más', () => 
   it('❌ sin la llave no se entra a ninguna (lo que hace RolesGuard: todas las llaves de la ruta)', () => {
     const entra = (m: string, tiene: string[]) => llaves(m).every((k) => tiene.includes(k));
     expect(metodos.filter((m) => entra(m, []))).toEqual([]);
-    expect(metodos.filter((m) => entra(m, [Permission.FINANCE_CORTES_VER])).sort()).toEqual(['facturas', 'list']);
+    expect(metodos.filter((m) => entra(m, [Permission.FINANCE_CORTES_VER])).sort()).toEqual(['facturas', 'list', 'llegada']);
   });
 });
 

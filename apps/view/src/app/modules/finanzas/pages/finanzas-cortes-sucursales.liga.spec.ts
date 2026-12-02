@@ -29,7 +29,7 @@ function montar(query: Record<string, string>) {
   const fixture = TestBed.createComponent(FinanzasCortesSucursalesComponent);
   const http = TestBed.inject(HttpTestingController);
   fixture.detectChanges();
-  const req = http.expectOne((r) => r.url.includes('/finance/cortes-sucursales'));
+  const req = http.expectOne((r) => r.url.includes('/finance/cortes-sucursales?'));
   const url = req.request.urlWithParams;
   req.flush(RESPUESTA);
   http.match(() => true);
