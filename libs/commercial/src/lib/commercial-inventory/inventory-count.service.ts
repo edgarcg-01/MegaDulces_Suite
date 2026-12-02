@@ -1212,6 +1212,8 @@ export class InventoryCountService {
         .join('commercial.inventory_counts as c', 'c.id', 'i.count_id')
         .where('c.warehouse_id', dto.warehouse_id)
         .whereIn('c.status', VIVOS)
+        // `[ICR.Z.PRUEBA]` Los renglones de un folio de PRUEBA no chocan: ese folio nunca ajusta.
+        .whereRaw('c.es_prueba IS NOT TRUE')
         .modify((qb) => { if (subset) qb.whereIn('i.product_id', subsetIds); })
         .select('c.folio')
         .count<{ folio: string; n: string }[]>('* as n')
