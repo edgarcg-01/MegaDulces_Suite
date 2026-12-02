@@ -1092,6 +1092,22 @@ interface CandidatoDeBusqueda {
               ⛔ PrimeNG 22: la directiva pButton ignora el atributo label — el texto va en el span, como el resto
               de los botones de esta pantalla.
             -->
+            <!--
+              ⭐ [ICR.Z1.21] TECLADO DE LA APP. Edgar, prueba de campo 2-dic: «con el lector integrado Eyoyo no
+              permite abrir el teclado». El lector es un TECLADO FÍSICO para Android, y Android esconde el de la
+              pantalla. Este teclado no depende del sistema: 1-9, 0, Borrar (y el punto sólo en kilos).
+            -->
+            @if (tecladoApp() && resolved()) {
+              <div class="ic-teclado" role="group" aria-label="Teclado para escribir la cantidad">
+                @for (t of teclasDelTeclado(); track $index) {
+                  @if (t) {
+                    <button type="button" class="ic-tecla" [class.ic-tecla--borrar]="t === 'borrar'" (click)="tecla(t)" [attr.aria-label]="t === 'borrar' ? 'Borrar el último número' : t === '.' ? 'Punto decimal' : t">
+                      @if (t === 'borrar') { <i class="pi pi-delete-left" aria-hidden="true"></i> } @else { {{ t }} }
+                    </button>
+                  } @else { <span aria-hidden="true"></span> }
+                }
+              </div>
+            }
             <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!codigoParaAnotar() || (!partesAnteriores().length && (qty() === null || qty() === undefined))" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (partesConLaActual().length > 1) { Anotar {{ textoDePartes(partesConLaActual()) }} } @else if (conversion(); as c) { Anotar {{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} = {{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }} } @else { Anotar@if (qty() !== null && qty() !== undefined) { {{ qty() }} {{ palabraDeUnidad(unidadEnviada(), qty()) }}} }</span></button>
             <!--
               [ICR.Z1.4] CAPTURA MIXTA: «3 cajas + 2 paquetes + 7 piezas» en UNA anotacion. Lo ya puesto se lee en
@@ -1102,6 +1118,8 @@ interface CandidatoDeBusqueda {
               <div class="ic-mixta-acciones">
                 <!-- [ICR.Z1.17] El codigo marca OTRO producto (Kepler lo tiene dado de alta en el que no es): se busca por nombre y se anota con el elegido y el codigo escaneado. -->
                 <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-no-es-este" (click)="noEsEste()"><span class="p-button-icon p-button-icon-left pi pi-question-circle" aria-hidden="true"></span><span class="p-button-label">¿No es este producto?</span></button>
+                <!-- [ICR.Z1.21] Se recuerda en este teléfono: con lector, se activa una vez y ya. -->
+                <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-teclado-toggle" (click)="alternarTecladoApp()"><span class="p-button-icon p-button-icon-left pi pi-th-large" aria-hidden="true"></span><span class="p-button-label">{{ tecladoApp() ? 'Usar el teclado del teléfono' : '¿No sale el teclado? Usa el de la app' }}</span></button>
                 @if ((qty() ?? 0) > 0 && !unidadOtra()) {
                   <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-mixta-agregar" (click)="agregarOtraUnidad()"><span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Agregar otra unidad</span></button>
                 }
@@ -1540,6 +1558,13 @@ interface CandidatoDeBusqueda {
 
     /* Submit — CTA grande, zona del pulgar. */
     .ic-submit { margin-top: 1rem; width: 100%; }
+    /* [ICR.Z1.21] Teclado de la app: teclas de 56 px (dedo y guante), números grandes, sin depender de Android. */
+    .ic-teclado { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin-top: .75rem; }
+    .ic-tecla { min-height: 56px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-1, var(--bg));
+      color: var(--fg-1, var(--text)); font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
+    .ic-tecla:active { background: var(--surface-2, var(--border)); }
+    .ic-tecla:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .ic-tecla--borrar { font-size: 1.25rem; }
     .ic-submit { padding: .9rem; font-size: 1.05rem; min-height: 48px; }
 
     /* Feed de últimos conteos */
@@ -3436,6 +3461,38 @@ export class ComercialInventoryCountComponent {
   });
   /** Sólo el kilo lleva decimales (una caja abierta se cuenta como cajas + piezas). */
   readonly admiteDecimalesAhora = computed(() => admiteDecimales(this.unidadEnviada() ?? this.unidad()));
+
+  // ── ⭐ `[ICR.Z1.21]` TECLADO DE LA APP (lector Eyoyo = teclado físico: Android esconde el suyo) ──
+  /** Se recuerda en ESTE teléfono: quien tiene lector lo activa una vez. */
+  readonly tecladoApp = signal<boolean>((() => { try { return localStorage.getItem('ic-teclado-app') === '1'; } catch { return false; } })());
+  /** Lo tecleado en el teclado de la app (texto, para no perder «3.» mientras se escribe «3.5»). */
+  readonly textoTeclado = signal('');
+  /** 1-9 · punto (sólo si la unidad admite decimales, si no un hueco) · 0 · borrar. */
+  readonly teclasDelTeclado = computed(() => ['1', '2', '3', '4', '5', '6', '7', '8', '9', this.admiteDecimalesAhora() ? '.' : '', '0', 'borrar']);
+  /** La cantidad se limpió por fuera (otro escaneo, se anotó): el texto del teclado también. */
+  private readonly limpiarTeclado = effect(() => { if (this.qty() == null) untracked(() => this.textoTeclado.set('')); });
+  /** Con el teclado de la app, el campo no abre el del sistema; sin él, vuelve el numérico. */
+  private readonly modoDelCampo = effect(() => {
+    const app = this.tecladoApp();
+    this.resolved();
+    untracked(() => setTimeout(() => {
+      const el = document.getElementById('ic-qty');
+      if (el) el.setAttribute('inputmode', app ? 'none' : 'decimal');
+    }, 0));
+  });
+  alternarTecladoApp(): void {
+    const v = !this.tecladoApp();
+    this.tecladoApp.set(v);
+    try { localStorage.setItem('ic-teclado-app', v ? '1' : '0'); } catch { /* sin almacenamiento: dura esta sesión */ }
+  }
+  tecla(t: string): void {
+    let s = this.textoTeclado();
+    if (t === 'borrar') s = s.slice(0, -1);
+    else if (t === '.') { if (!this.admiteDecimalesAhora() || s.includes('.')) return; s = (s || '0') + '.'; }
+    else { if (s.replace('.', '').length >= 7) return; s = s === '0' ? t : s + t; }
+    this.textoTeclado.set(s);
+    this.qty.set(s === '' ? null : Number(s));
+  }
   textoDePartes(p: readonly ParteDeLaMixta[]): string { return textoDePartes(p); }
   /** «Agregar otra unidad»: guarda lo tecleado y elige la unidad que sigue; el foco vuelve a la cantidad. */
   agregarOtraUnidad() {
