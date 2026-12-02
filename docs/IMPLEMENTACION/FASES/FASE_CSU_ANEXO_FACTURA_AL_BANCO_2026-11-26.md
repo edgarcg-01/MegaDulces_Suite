@@ -1,28 +1,29 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 76 KB, 806 líneas, 16 secciones.
+> **Índice navegable** — 80 KB, 864 líneas, 17 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_CSU_ANEXO_FACTURA_AL_BANCO_2026-11-26.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 28 | 64 | 3 | Fase CSU · Anexo FB — De la factura al banco |
-| 65 | 93 | 2 | 1. En una pantalla |
-| 94 | 161 | 5 | 2. El universo medido (1 al 25-nov-2026) |
-| 162 | 171 | 1 | 3. Lo que creíamos y cayó |
-| 172 | 182 | 1 | 4. Decisiones a firmar |
-| 183 | 192 | 1 | 5. Qué NO incluye |
-| 193 | 202 | 1 | 6. El orden |
-| 203 | 517 | 30 | 7. Las capas y sus items |
-| 518 | 525 | 1 | 8. Riesgos y bloqueos |
-| 526 | 535 | 1 | 9. DoD |
-| 536 | 583 | 9 | 10. Prueba visual de la pantalla de hoy — criterios de CSU.31/32 (2026-11-27) |
-| 584 | 641 | 5 | 11. CSU.31 — el diseño, antes de la plantilla (2026-11-27) |
-| 642 | 708 | 6 | 12. CSU.32 — el diseño, antes de la plantilla (2026-11-29) |
-| 709 | 734 | 3 | 13. CSU.26–31 verificado en prod (2026-11-30) |
-| 735 | 787 | 4 | 14. CSU.34 — el trazo, antes de la plantilla (2026-11-30) |
-| 788 | 834 | 4 | Bitácora |
+| 29 | 65 | 3 | Fase CSU · Anexo FB — De la factura al banco |
+| 66 | 94 | 2 | 1. En una pantalla |
+| 95 | 162 | 5 | 2. El universo medido (1 al 25-nov-2026) |
+| 163 | 172 | 1 | 3. Lo que creíamos y cayó |
+| 173 | 183 | 1 | 4. Decisiones a firmar |
+| 184 | 193 | 1 | 5. Qué NO incluye |
+| 194 | 203 | 1 | 6. El orden |
+| 204 | 550 | 33 | 7. Las capas y sus items |
+| 551 | 558 | 1 | 8. Riesgos y bloqueos |
+| 559 | 568 | 1 | 9. DoD |
+| 569 | 616 | 9 | 10. Prueba visual de la pantalla de hoy — criterios de CSU.31/32 (2026-11-27) |
+| 617 | 674 | 5 | 11. CSU.31 — el diseño, antes de la plantilla (2026-11-27) |
+| 675 | 741 | 6 | 12. CSU.32 — el diseño, antes de la plantilla (2026-11-29) |
+| 742 | 767 | 3 | 13. CSU.26–31 verificado en prod (2026-11-30) |
+| 768 | 820 | 4 | 14. CSU.34 — el trazo, antes de la plantilla (2026-11-30) |
+| 821 | 842 | 1 | 15. CSU.33 — la lista no espera a la llegada (2026-12-01) |
+| 843 | 893 | 5 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase CSU · Anexo FB — De la factura al banco
@@ -438,7 +439,7 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   título a una palabra por renglón y la píldora encima), los espacios de «Además» y el indicador marcado sin filtro.
   **NO MEDIDO:** el `GET …/facturas` nuevo en la API real (la local es del 26-nov; la respuesta se sirvió desde las
   mismas funciones); el tiempo en prod; lector de pantalla. **Heredado:** filtros bajo 44 px al dedo (CSU.UI.13).
-- [ ] **[CSU.33]** ⬜ **La lista de cortes no espera a la llegada: un mes abre en menos de 1.5 s** — 2026-11-30.
+- [ ] **[CSU.33]** 🧪 **La lista de cortes no espera a la llegada: un mes abre en menos de 1.5 s** — 2026-11-30.
   **Capa:** C2+C3. **Depende de:** que #656 (CSU.32) entre a `main`, porque toca el mismo componente y el mismo
   servicio. **Por qué:** CSU.UI.11, medido en prod el 2026-11-30 (§13). La consulta de noviembre tarda **1.56–1.88 s**
   y la primera del día **5.87 s**. La pantalla tiene la cifra de «Llegó a la empresa» a los 2.05–2.35 s (7.49 s la
@@ -457,6 +458,38 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   aunque se pida una sucursal (lo que ya nombraba CSU.29b).
   **Criterio:** la lista con sus indicadores en menos de 1.5 s (mediana de 3 cargas en prod). La llegada se pinta
   después, con su «midiendo…» declarado y nunca como cero (ADR-056). Medición antes y después en prod (regla 15).
+  **Medido HOY, antes de tocar nada** (2026-12-01, `csu33-partes` en `C:DEV_tmp`: cada paso de `list()` con las consultas
+  sacadas del código, noviembre, 3 vueltas, tiempo en la base sin red): la lista son 6 consultas en serie, **368–387 ms**
+  (cortes 165 y cobros 170; el resto, menos de 40); el anexo, **441–522 ms** (la venta del turno; la llegada, 206–222).
+  En la API de prod la espera era de 1.34–1.68 s: el resto es armado, JSON y red.
+  **Hecho (2026-12-01, diseño en §15):**
+  - **API.** `GET …/cortes-sucursales?llegada=aparte` da la lista sin el anexo y con `llegada_aparte: true`.
+    `GET …/cortes-sucursales/llegada` da el anexo (`CortesLlegadaAnexo`) por el MISMO camino: `cortesDelPeriodo` +
+    `anexarFacturaAlBanco` + `anexoDeLaRespuesta`. Sin la opción, la lista de siempre, para las facturas y para
+    cualquier otro consumidor. Mismo permiso, mismo alcance.
+  - **Pantalla.** Pide los dos EN PARALELO y pinta la lista en cuanto llega.
+    - Hasta que llega el anexo dice «midiendo» en la cifra, la frase, «Mostrar», la celda «¿Llegó?» y el detalle;
+      la frase guarda el lugar de lo que va a decir.
+    - Si el anexo falla, dice «no medido» y quita el filtro de llegada.
+    - Una API que no conoce la opción manda la lista completa, y el anexo se cancela.
+    - El anexo de una carga anterior no se cuelga de la nueva.
+  **Verificado:**
+  - **Contra prod, con datos reales** (`database/scripts/csu33-anexo-prod.js`): lista + anexo = la respuesta de siempre,
+    **campo por campo** (849 cortes, 1,601 depósitos). Su control negativo sale rojo. El peso de la lista baja de
+    2,057 a **1,306 KB** (gzip de 174 a 124 KB; sin los conteos del cajero); el anexo pesa 877 KB (61 KB).
+  - **Pruebas:** en finance, `llegada-aparte` 6 y el arranque con la ruta nueva 6. En la vista,
+    `finanzas-cortes-sucursales.aparte.spec.ts` 14.
+  - **22 mutantes, los 22 mueren** (3 de ellos, de la reserva de la frase).
+  - **Prueba visual en nivel A, 3 perfiles.** La lista al instante y el anexo 2.5 s después; escrituras bloqueadas.
+    - El estado «midiendo» se ve completo, con contraste de 7.03 en claro y en oscuro, y el anexo se cuelga solo.
+    - **La prueba encontró un salto:** al llegar el anexo la frase crecía y bajaba la pantalla 21 px en escritorio,
+      86 en el Fold y 136 en el celular (DESIGN §V pide CLS 0).
+    - **Con la reserva:** 0 px, 0 px y 10 px. Los 10 px del celular son la letra de un valor de texto del
+      `MetricStrip` compartido (7 px, igual que su «No medido» de siempre) y 2 px de la frase.
+  **NO MEDIDO:**
+  - el tiempo en prod después de soltar (el antes: 1.56–1.88 s, y 5.87 la primera del día);
+  - por qué tarda la primera del día;
+  - la carga extra en la base: ~0.4 s más por visita, en paralelo, porque el anexo vuelve a armar la lista.
 - [ ] **[CSU.34]** 🧪 **El detalle del corte, en un trazo: corte → conteo → depósito → banco** — 2026-11-30.
   Pedido de Francisco al revisar en prod: *«más legible en un trazo: corte, conteo, depósito»*. **Capa:** C2+C3.
   **Por qué:** la liga con el banco vive en el paso 3, debajo de la venta y del arqueo. Para seguir el dinero de un
@@ -563,7 +596,7 @@ por día con su estado · terciario = folios, cajas y cuentas.
 | CSU.UI.8 | 🔴 | Con CSU.29 desplegado y sin CSU.31, el paso 3 diría «Todavía **no se mide**» con la llegada ya en la respuesta (medido en local: la respuesta trae `llegada`) | Ley 0 · ADR-056 | CSU.29 y CSU.31 se sueltan juntos. Si la medición falla (`llegada: null`) se dice «No se pudo medir la llegada», nunca «no llegó» |
 | CSU.UI.9 | 🟠 | Al dedo: el botón de desplegar mide 28×28 (20×28 en celular), «ver todas / limpiar / desplegar todos» 18 px de alto, «Actualizar» 28 px. Control: lo que ya usa `--tap-min` (el aviso «Cajero») sí llega a 44 | Fitts | Todo lo nuevo y lo que CSU.31 toque, ≥ 44 px con `pointer: coarse` vía `--tap-min` |
 | CSU.UI.10 | 🟠 | Marco contra trabajo: en escritorio el 62 % de lo visible es marco antes de la primera fila y la lista de cortes empieza bajo el pliegue; en celular el encabezado mide 240 px (subtítulo de 6 renglones, «CONTADO» en uno propio), el primer monto está a 626 de 694 px y el primer día a 4.4 pantallas (8 tarjetas de sucursal de 242 px). Con el detalle abierto, 59 montos a la vista; «$173,631.85» 5 veces | Carga · Hick · F | La respuesta del periodo va arriba en una frase y CSU.31 no agrega franjas: lo nuevo reemplaza (una cifra que ya no decide) o entra en lo que hay; el subtítulo en un renglón |
-| CSU.UI.11 | 🟠 | La respuesta de noviembre pesa **3.4 MB** de JSON (737 cortes; comprimida en el cable) y tarda 1.1–1.2 s con la API local (3.6 s la primera vez); la regla es < 500 ms. **En prod (2026-11-30, §13): 1.56–1.88 s, y 5.87 s la primera del día; 3.8 MB de JSON → no pasa: `[CSU.33]`** | Doherty · Rendimiento | Medir en prod antes y después de soltar CSU.29+31; si pasa de 1.5 s, la llegada se pide aparte (no bloquea la lista) |
+| CSU.UI.11 | 🟠 | La respuesta de noviembre pesa **3.4 MB** de JSON (737 cortes; comprimida en el cable) y tarda 1.1–1.2 s con la API local (3.6 s la primera vez); la regla es < 500 ms. **En prod (2026-11-30, §13): 1.56–1.88 s, y 5.87 s la primera del día; 3.8 MB de JSON → no pasa: `[CSU.33]`** (🧪 en código 2026-12-01: la llegada aparte; medir después de soltar) | Doherty · Rendimiento | Medir en prod antes y después de soltar CSU.29+31; si pasa de 1.5 s, la llegada se pide aparte (no bloquea la lista) |
 | CSU.UI.12 | 🟡 | La pestaña de facturas de la red pesa 197 KB comprimidos contra 33 KB por sucursal (CSU.30) | Rendimiento | CSU.32 pide por sucursal |
 | CSU.UI.13 | 🟠 | **Heredado, del sistema (2026-11-29, prueba de CSU.32):** en el Fold, con puntero táctil, los filtros miden menos de 44 px al dedo — buscador y calendario 38 px, selectores 35 px — **igual en Cortes / Sucursales** (ya en prod). Son los controles de PrimeNG sin regla táctil en `styles.css` (sólo existe la de 16 px contra el zoom de iOS) | Fitts · 44 px | No se arregla en CSU.32: es un cambio global de CSS que toca todas las pantallas. Item propio del sistema de diseño, con su prueba en varias pantallas |
 | CSU.UI.14 | 🟡 | **En prod (2026-11-30, lo vio Francisco):** «Mostrar» ofrece «Días con conteos fuera de corte · 414». Ese 414 son **cortes** (como en todas las opciones), pero se lee como 414 días, y noviembre no tiene más de 240 días-sucursal | Cruce 2 · Comprensión | La etiqueta nombra lo que cuenta su número: «En días con conteos fuera de corte», con una prueba de que ninguna opción nombra otra unidad (y su negativa). Arreglado en local; sale con el siguiente PR |
@@ -785,6 +818,28 @@ Saldo del corte                                                                 
 liga. **Criterios:** 0 frases «cubre este y otros depósitos» donde el depósito sólo se repartió (los 476 de
 noviembre); el otro corte se abre en 1 clic; los 3 perfiles sin desborde; contraste AA; 44 px al dedo en lo nuevo.
 
+## 15. CSU.33 — la lista no espera a la llegada (2026-12-01)
+
+**La frase:** «¿qué cortes hay en el periodo?» debe contestarse en menos de 1.5 s, aunque «¿llegó su dinero?» tarde más.
+
+1. **Qué ve primero.** Lo mismo que antes, en el mismo lugar. Lo que depende del anexo dice «midiendo»:
+   - la cifra «Llegó a la empresa» («Midiendo… · llega en un momento»);
+   - la frase (lo aplicado, y que se está midiendo si llegó);
+   - la celda «¿Llegó?» de cada corte;
+   - en el detalle, «Midiendo si llegó…» por depósito.
+2. **Qué no ve.** Ningún cero ni «no se pudo medir» mientras el anexo viene en camino (ADR-056). Los filtros que
+   dependen del anexo se apagan con «midiendo…», y no se quitan.
+3. **Accesibilidad.** «midiendo» con su palabra, en gris, no sólo color; `aria-busy` donde se mide. La reserva de
+   la frase es `aria-hidden`: un lector no la lee.
+4. **Ligas.** Ninguna nueva; el corte abierto se vuelve a tomar de la respuesta completa al llegar el anexo.
+5. **¿Le toca a esta pantalla?** Sí: es la misma pantalla, más rápida. Las facturas y cualquier otro consumidor siguen
+   pidiendo la lista completa.
+
+**El salto (CLS 0).** El anexo agrega a la frase lo por saber, lo sin conciliar y la venta sin forma de pago. Mientras
+se mide, la frase lleva un esqueleto de ese MISMO texto (`RESERVA_LLEGADA`, `RESERVA_VENTA`): se acomoda en
+renglones como el final a cualquier ancho. Si el final trae menos oraciones (una sucursal sin «por saber»), la
+pantalla sube un poco; no se adivina más.
+
 ## Bitácora
 
 - **2026-11-26** — Rastreo a mano de 623 facturas de contado de Morelia Abastos (10-sep → 26-nov) y cruce con el
@@ -831,3 +886,7 @@ noviembre); el otro corte se abre en 1 clic; los 3 perfiles sin desborde; contra
   depósito. Al responderle apareció CSU.UI.15: la nota «cubre este y otros depósitos» era falsa en 574 de 588 casos de
   noviembre. Ahora compara contra el total del depósito y nombra el otro corte; queda en 14, las ciertas. Sale después
   del #656, en su propio PR.
+- **2026-12-01** — CSU.34 en prod (#666). CSU.33 🧪: la lista se pide con `llegada=aparte` y el anexo a `…/llegada`,
+  en paralelo. Medido antes de tocar: la lista son 6 consultas en serie (~0.38 s en la base) y el anexo 0.44–0.52 s; lista
+  + anexo = la respuesta de siempre con datos reales. La prueba visual encontró que la frase, al crecer, bajaba la
+  pantalla hasta 136 px; con un esqueleto del mismo texto, 0 px en escritorio y Fold, 10 px en celular.

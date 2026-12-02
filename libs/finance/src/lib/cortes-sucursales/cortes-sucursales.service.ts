@@ -5,14 +5,14 @@ import {
   ligarPorCaptura, llaveTurnoFechado, type ConteoFechado, type TurnoFechado,
 } from '@megadulces/platform-core';
 import type {
-  CobroLlegada, CorteMedioCobro, CortesAlcance, CortesSucursalesResponse, FacturasContadoResponse,
+  CobroLlegada, CorteMedioCobro, CortesAlcance, CortesLlegadaAnexo, CortesSucursalesResponse, FacturasContadoResponse,
 } from '@megadulces/contracts';
 import { SQL_FACTURAS_CONTADO, armarFacturas, facturaDeContado, parametrosFacturas, type FacturaCruda } from './facturas-de-contado';
 import { armarRespuesta, type ConteoCajeroCrudo, type ConteoFueraCrudo, type CorteCrudo } from './cortes-sucursales.engine';
 import {
   SQL_LLEGADA, clasificarLlegada, llaveDeDocumento, llaveDeposito, parametrosLlegada, type EvidenciaCruda,
 } from './llegada-al-banco';
-import { SQL_VENTA_TURNO, anexarLlegadaYVenta, type VentaTurnoCruda } from './llegada-del-corte';
+import { SQL_VENTA_TURNO, anexarLlegadaYVenta, anexoDeLaRespuesta, type VentaTurnoCruda } from './llegada-del-corte';
 
 /**
  * `[CSU.1]` Cortes/Sucursales — lectura pura sobre el ODS, sin importer (derive-no-copy).
@@ -311,12 +311,40 @@ export class CortesSucursalesService {
     };
   }
 
-  async list(q: CortesQuery): Promise<CortesSucursalesResponse> {
+  /**
+   * La lista de cortes del periodo, con el anexo FB (llegada al banco y venta del turno, CSU.29). `[CSU.33]` Con
+   * `llegada: 'aparte'` sale SIN el anexo y con `llegada_aparte: true`: la pantalla lo pide a `llegada()` en paralelo
+   * y no lo espera (medido en prod el 2026-11-30: el anexo era 0.44–0.52 s de una consulta de 1.6–1.9 s). Sin la
+   * opción, la de siempre: las facturas (`facturas()`) y cualquier otro consumidor la siguen recibiendo completa.
+   */
+  async list(q: CortesQuery & { llegada?: string }): Promise<CortesSucursalesResponse> {
+    const { resp, tenantId, periodo, vacia } = await this.cortesDelPeriodo(q);
+    if (vacia) return resp;
+    if (q.llegada === 'aparte') return { ...resp, llegada_aparte: true };
+    await this.anexarFacturaAlBanco(tenantId, resp, periodo);
+    return resp;
+  }
+
+  /**
+   * `[CSU.33]` El anexo FB de la lista, solo: los MISMOS cortes (el mismo camino de `list()`, la misma regla) con
+   * `anexarLlegadaYVenta`, sin lo que la lista ya trae (`anexoDeLaRespuesta`). Repite la lista en la base (~0.4 s)
+   * para saber qué depósitos medir: es el precio de que la lista no espere, y corre en paralelo con ella.
+   */
+  async llegada(q: CortesQuery): Promise<CortesLlegadaAnexo> {
+    const { resp, tenantId, periodo, vacia } = await this.cortesDelPeriodo(q);
+    if (!vacia) await this.anexarFacturaAlBanco(tenantId, resp, periodo);
+    return anexoDeLaRespuesta(resp);
+  }
+
+  /** Los cortes del periodo con sus cobros y su arqueo, como los arma la lista (sin el anexo FB). */
+  private async cortesDelPeriodo(q: CortesQuery): Promise<{
+    resp: CortesSucursalesResponse; tenantId: string; periodo: { from: string; to: string }; vacia: boolean;
+  }> {
     const tenantId = this.tenantCtx.requireTenantId();
     const periodo = this.periodo(q);
     const alcance = await this.alcance();
     // Sin sucursal asignada: no hay nada que consultar. Se declara en `alcance`, no se pinta vacío a secas.
-    if (!alcance.todas && alcance.sucursales.length === 0) return armarRespuesta([], {}, periodo, alcance);
+    if (!alcance.todas && alcance.sucursales.length === 0) return { resp: armarRespuesta([], {}, periodo, alcance), tenantId, periodo, vacia: true };
     const codigos = alcance.sucursales.map((x) => x.codigo);
     const t0 = Date.now();
     const resp = await this.tk.run(async (trx) => {
@@ -351,8 +379,7 @@ export class CortesSucursalesService {
       this.logger.debug(`cortes ${periodo.from}..${periodo.to}: ${armada.totales.cortes} en ${Date.now() - t0} ms`);
       return armada;
     });
-    await this.anexarFacturaAlBanco(tenantId, resp, periodo);
-    return resp;
+    return { resp, tenantId, periodo, vacia: false };
   }
 
   /**

@@ -72,7 +72,7 @@ function montar() {
   const fixture = TestBed.createComponent(FinanzasCortesSucursalesComponent);
   const http = TestBed.inject(HttpTestingController);
   fixture.detectChanges();
-  http.expectOne((r) => r.url.includes('/finance/cortes-sucursales')).flush(RESPUESTA);
+  http.expectOne((r) => r.url.includes('/finance/cortes-sucursales?')).flush(RESPUESTA);
   http.match(() => true);   // lo que pinten las pestañas: no es de esta prueba
   fixture.detectChanges();
   const el = fixture.nativeElement as HTMLElement;

@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Changed — Cortes y arqueos › Cortes / Sucursales: la lista ya no espera a «¿llegó el dinero?» (CSU.33 · 2026-12-01 · en código, sin soltar)
+- La lista de cortes se pinta en cuanto llega; la llegada al banco y la venta del turno llegan después, en paralelo. Mientras tanto la pantalla dice «midiendo» (en la cifra, la frase, «Mostrar», la celda «¿Llegó?» y el detalle), nunca un cero ni «no se pudo medir».
+- La frase guarda el lugar de lo que va a decir: la pantalla no salta cuando llega la llegada.
+- Internal: `GET /finance/cortes-sucursales?llegada=aparte` (la lista sin el anexo, con `llegada_aparte: true`) y `GET /finance/cortes-sucursales/llegada` (`CortesLlegadaAnexo`, por el mismo camino de la lista). Sin la opción, la lista de siempre. Verificado contra prod: lista + anexo = la respuesta de siempre, campo por campo (`database/scripts/csu33-anexo-prod.js`). Sin migración ni permisos.
+
 ### Added — Comisiones: la Suite puede terminar el gasto que Finanzas dejó a medias (CB.62.11b · CB.62.16 · 2026-12-02 · en código, sin soltar)
 - Cuando Finanzas captura el gasto de las comisiones de la terminal y no alcanza a registrar los pagos, la cuenta por pagar queda abierta y el dinero sigue figurando como deuda con el banco. Ahora la Suite puede cerrar esos pagos, **sin tocar el gasto**: escribe únicamente los pagos que faltan y los aplica contra esa cuenta.
 - **Cuánto es:** de 42 gastos con la cuenta abierta, **25 se pueden terminar, por $14,792.66**. En los 25 la suma de los pagos cierra la cuenta exactamente, al centavo. Los otros 17 no se tocan: siete ya no deben nada, ocho traen un renglón que todavía no sabemos a qué cargo corresponde y dos tienen el impuesto descuadrado.
