@@ -17,7 +17,7 @@
 | **A** · la cola | 4–5 | ICR.Z1.15 (la cola reparte todo el mapa) · ICR.Z1.2 (rack cerrado vacío) | ✅ entregado · 19/19 IT · 6 mutaciones en rojo · 56 de 56 racks medidos en prod (sólo lectura) | `7cab8b8ed` |
 | **B** · corte y siembra | 1–3 | ICR.Z0.1 (siembra con negativos) · ICR.Z0.4 (corte, capitán, acta de corte) | ✅ entregado · 6/6 + 70/70 IT conjuntas · 5 mutaciones en rojo · acta idéntica a la del script contra prod | `c76954b01` (piezas propias; cableado en integración) |
 | **C** · compuerta y supervisor | 5 | ICR.Z1.6 conectada · Z1.5 muestras · Z1.12 · acta de cobertura · pantalla del supervisor (zona, desglose, tablero por vuelta) | 🔨 trabajando | — |
-| **D** · regla y conciliación | 0, 6, 7 | ICR.Z1.1 · Z1.8 causas con acción · Z1.9 ajuste contra la foto · Z1.10 segregación y aprobación | 🔨 trabajando | — |
+| **D** · regla y conciliación | 0, 6, 7 | ICR.Z1.1 · Z1.8 causas con acción · Z1.9 ajuste contra la foto · Z1.10 segregación y aprobación | ✅ entregado · 18/18 IT · 613/614 de la carpeta · 16 mutaciones en rojo · 🔨 ajustando: el cuadre a cero aplica a todo `full` | `1653f4f08` (servicio en integración) |
 | **E** · Kepler y exportación | 7 | Lotes N-A-30/N-D-30 con fecha del corte, acuse, escritor registrado y apagado | ✅ entregado · 24 pruebas (11 puras, 9 IT, 4 de arranque) · 7 mutaciones en rojo | `144d7ad5b` (falta la ruta de la pantalla: integración) |
 | **F** · pantalla del contador | 4 | ICR.UI.8 (rack ancla + ventana) · Z1.14 (sumar + deshacer + doble toque) · «Está vacío» · Z1.13 | ✅ entregado · 10/10 IT + 72/72 conjuntas · 133/133 front · mutaciones en rojo | `13e226022` (submitCount y comercial.service en integración) |
 | **H** · conteo por nivel | 4 | ICR.Z1.3 (la captura lleva el nivel: se escanea la etiqueta TC061, TC062… sin botón) · niveles sin visitar se declaran vacíos al cerrar el rack · ICR.Z0.8 (el conteo agrega al mapa lo encontrado y propone quitar lo no encontrado) | 🔨 trabajando (dueño de submitCount y la pantalla del contador desde que F entregó) | — |
@@ -32,7 +32,7 @@
 | B | todos | Folio `full`: `stock_source='erp_libro'`, `expected_qty` **puede ser negativo**, `cut_at`, `captain_user_id`; `GET counts/:id/cut-act`; arnés de pruebas `libro-del-corte.arnes-it.ts` (crea las vistas del corte en la base local por suite) |
 | N | C | `GET :id/items` con `sin_equivalencia` y `sin_equivalencia_pendiente` (`?status=sin_equivalencia`) · `GET :id/progress` con `notes` · `resolve` exige `reason_code` en renglones sin equivalencia |
 | F | C, D, todos | `POST counts/:id/count` con `capture_kind: 'add'|'replace'` (NULL = reemplaza, compatible con la pantalla vieja) y `undo_of: <scan_uuid>` (404 `CAPTURA_NO_ENCONTRADA` · 403 `DESHACER_AJENA`); respuesta con `capture_mode:'summed'`, `own_total`, `own_parts`; bitácora con `capture_kind` y `undoes_scan_uuid`. **La captura viva es un PLIEGUE** (add suma, replace/NULL reemplaza, undo saca): toda definición de «viva» debe usarlo |
-| D | C, E, G | Catálogo cerrado de causas **con acción** (ajusta / no ajusta-se captura documento / ajusta + corregir factor / ajusta + investigación) · acta de cobertura firmada como requisito de `reconcile` en `full` *(pendiente de entrega)* |
+| D | C, E, G | `commercial.inventory_variance_causes` (19 causas) con `accion` (`capturar_documento` y `no_ajusta_recuento` dejan `adjustment_qty`=0) · en cada renglón reconciliado: `variance`, **`adjustment_qty` (la ÚNICA fuente del ajuste)**, `adjustment_action`, costo congelado · rutas `POST :id/approve-adjustment`, `POST :id/items/:itemId/counter-adjust`, `POST :id/counter-adjustments/:caId/approve`, `GET :id/cause-suggestions` · bloqueos `sin_acta_de_cobertura`, `sin_causa` · códigos `CAUSA_OBLIGATORIA`, `CAUSA_NO_VALE_EN_TOTAL`, `APROBACION_REQUERIDA`, `APROBACION_NO_CORRESPONDE`, `RENGLON_YA_EXPORTADO`, `MIGRACION_PENDIENTE`, `SOBRANTE_LO_CONFIRMA_OTRA_PERSONA` · el cierre del total **no escribe existencia** |
 | C | D | Tabla del acta de cobertura y `GET counts/:id/gate` *(pendiente de entrega)* |
 | G | C, pantalla | `GET counts/:id/indicators?horas=N` → `IndicadoresDelInventario` (cada indicador `{medido:true,valor,universo}` o `{medido:false,motivo,universo,parcial}`; `reporte` con diferencias por producto y «qué se hace» desde `CAUSAS_DE_DIFERENCIA.accion` de D) · `GET counts/:id/items/:itemId/trail` → `RastroDelRenglon` (vueltas con clase add/replace/undo, recuentos, fijado a mano, documentos Kepler antes/después/tránsito, venta desde el último conteo, qué se hace) · los documentos y el acuse los lee de E, no los recalcula |
 | E | G, D | `GET counts/:id/ajuste-kepler` (neto y bruto sin IVA, lotes, `se_resuelve_capturando`, `terminado`/`falta`) · `POST …/generar`, `…/lotes/:id/exportar`, `…/acuse` (tercero; 403 `ACUSE_NO_TERCERO`), `…/contraajuste` · constante `ACCION_CAUSA_CAPTURAR_DOCUMENTO` = `capturar_documento` |
@@ -55,6 +55,9 @@
 | 10 | C | Los negativos sin contar entran a la hoja de recuento en su propio grupo; la condición 2 no es verde sin ellos |
 | 11 | E | El ajuste a Kepler se calcula contra la foto con negativos (−5 contado en 0 = entrada de 5) |
 | 12 | H | **Pedido de Edgar:** se cuenta por rack, pero el contador dice el nivel escaneando su etiqueta (TC061 → nivel 1, TC062 → nivel 2), sin botón; al cerrar, cada nivel sin visitar se declara vacío o se cuenta; el conteo completa el mapa (agrega solo, propone quitar). Supersede la nota «una etiqueta por anaquel basta» de ICR.Z1.3 |
+| 15 | D | El cuadre a cero aplica a **todo folio `full`**, no sólo `full`+`trimestral`: depender de elegir el ritmo en un diálogo es el error humano que se evita |
+| 16 | E | El exportador lee `adjustment_qty` de D (una sola fuente); su cálculo propio queda como control y, si difiere, no genera el lote |
+| 17 | C | `getProgress` pasa el acta a `bloqueosParaReconciliar`; la pantalla muestra `sin_acta_de_cobertura`, `sin_causa` y la segunda firma |
 | 13 | C, D | Llevar el pliegue add/undo a la «viva» de la compuerta (C) y a `SIN_EQUIVALENCIA` (D); hoy usan la última fila y un undo da falso «sin equivalencia» |
 | 14 | D | **Un dueño por momento:** antes de exportar, la corrección es el contraajuste por renglón de D; después de exportar un lote, sólo el contraajuste de lote de E. El catálogo de causas lleva `accion`, con `capturar_documento` de E |
 
@@ -68,6 +71,7 @@
 | 2 | `20261202000453_icr_z0_corte_y_capitan_del_folio_total` | B | abrir un folio total y el acta de corte dan 500 |
 | 3 | `20261202000601_icr_z7_lotes_de_ajuste_a_kepler` | E | generar/exportar el ajuste da 500 (el resto del folio funciona) |
 | 4 | `20261202000639_icr_z1_14_la_captura_suma_y_se_deshace` | F | **cada captura da 500** |
+| 5 | `20261202000700_icr_z1_causas_aprobacion_y_contraajuste` | D | reconciliar, causas y contraajuste dan 500 / `MIGRACION_PENDIENTE` |
 | … | *(las de C, D, G al entregar)* | | |
 
 ## 5. Commits
@@ -79,6 +83,7 @@
 | `c76954b01` | Corte, capitán y acta de corte (piezas propias) | B |
 | `144d7ad5b` | Ajuste a Kepler contra la foto: lotes, acuse, contraajuste, escritor apagado | E |
 | `d9745c9d6` | Indicadores, reporte final y rastro por producto | G |
+| `1653f4f08` | Regla del cuadre a cero, catálogo de causas con acción, segunda firma, contraajuste por renglón | D |
 | `13e226022` | Pantalla del contador: anaquel ancla, ventana al cambiar, suma con deshacer, doble toque, «Está vacío», aviso del mapa | F |
 
 > Los archivos compartidos (`inventory-count.service.ts`, `commercial-inventory.module.ts`,
@@ -94,4 +99,7 @@
 - **La cola cuenta como capturada una captura deshecha** (`productos_capturados`, `ya_contado`, `faltan_del_catalogo`): pendiente para la integración.
 - **Los indicadores dependen de la migración 4 (`capture_kind`)**: sin ella salen NO MEDIDO en dinero y exactitud (no fallan).
 - **Ventana de 60 s del doble toque sin calibrar**: se mide con las recapturas del conteo del 2-dic.
+- **Monto de la segunda firma: decisión de Edgar pendiente** (`platform.business_definitions`, `inventario.icr.umbral_aprobacion_ajuste`). Mientras tanto todo ajuste con valor, o sin costo, pide segunda firma.
+- **Custodio ≠ aprobador no implementado**: no hay dato de quién es el encargado de cada sucursal.
+- **`inventory-count.ubicacion-del-catalogo.spec.ts` en rojo** por el texto nuevo de la siembra de `openCount` (B): se arregla en la integración.
 - **`book_at_count` en folios no congelados** se lee de `commercial.stock` (muerta): pendiente de dueño.
