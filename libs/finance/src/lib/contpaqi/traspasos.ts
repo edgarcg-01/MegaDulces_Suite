@@ -24,6 +24,18 @@
  *    tiene (una línea de crédito, otra empresa) no es un traspaso entre SUS cuentas, y asentarlo sería inventar la
  *    contraparte.
  * ⛔ No serializa ni registra el lote: eso es del servicio y del transporte, como en el egreso.
+ *
+ * ── `[CB.92]` El mismo emparejador sirve al traspaso que se escribe en Kepler ──────────────────────────────────
+ * `emparejarTraspasos` es EL emparejador de traspasos de la Suite (ADR-056): lo usa esta póliza y lo usa el detector de
+ * `bank/traspasos-entre-cuentas` (la descarga del banco → el `N-A-26` de Kepler). La descarga trae más evidencia que el
+ * concepto del estado mensual, y entra por dos campos OPCIONALES de la pierna:
+ *   · `citadas` — las cuentas de la Suite que el renglón nombra por su CLABE o su número de cuenta (la «Cuenta
+ *     Ordenante» del SPEI recibido, el «A LA CUENTA …» de Banorte, el «CUENTA: …» de BBVA);
+ *   · `llaves` — lo que el banco repite en las DOS piernas de un mismo traspaso: la clave de rastreo del SPEI, el folio
+ *     de BBVA, la referencia de Santander Enlace.
+ * Medido en la descarga de noviembre de 2026: con esa evidencia el placebo (la entrada corrida 7 y 14 días) casa 1 y 0
+ * pares contra 73 reales; por importe y fecha solos, el placebo casa 23 y 14. ⛔ Sin esos campos el resultado es
+ * idéntico al de antes: la póliza de ContPAQi no cambia de número por esto (lo fija `traspasos.spec.ts`).
  */
 import { ABONO, Asiento, CARGO, MovimientoAsiento, asientoCuadra } from './poliza-egreso';
 
@@ -59,7 +71,30 @@ export interface PiernaTraspaso {
    * de octubre) y la pierna no se usa. Las del último día del mes anterior sí valen: así cortan algunos bancos.
    */
   periodo?: string | null;
+  /**
+   * `[CB.92]` Las cuentas de la Suite (`id`) que el renglón nombra por su CLABE o su número de cuenta, ya resueltas por
+   * quien lee el banco (`cuentasCitadas`). Se suman a lo que nombra el final del concepto. Ausente = sólo el concepto.
+   * Si trae la propia cuenta de la pierna, se ignora: nombrarse a sí misma no dice de dónde vino el dinero.
+   */
+  citadas?: readonly string[];
+  /**
+   * `[CB.92]` Las llaves que el banco repite en las dos piernas de un traspaso (clave de rastreo, folio, referencia),
+   * normalizadas por quien lee el banco (`llavesDelRenglon`). Compartir una suma evidencia; no compartirla no resta.
+   */
+  llaves?: readonly string[];
 }
+
+/** `[CB.92]` Dos llaves son la misma si son iguales o si una termina con la otra y la corta tiene 10 caracteres o más
+ * (BBVA manda «0031110002» y BanBajío la recibe como clave de rastreo «BNET01002611230031110002»). */
+export const LARGO_MINIMO_LLAVE = 10;
+export function mismaLlave(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [corta, larga] = a.length <= b.length ? [a, b] : [b, a];
+  return corta.length >= LARGO_MINIMO_LLAVE && larga.endsWith(corta);
+}
+const compartenLlave = (a?: readonly string[], b?: readonly string[]): boolean =>
+  !!a?.length && !!b?.length && a.some((x) => b.some((y) => mismaLlave(x, y)));
 
 /** `[CP.8.93]` Cuánto puede alejarse la fecha de un movimiento del mes de su estado de cuenta sin ser basura. */
 export const TOLERANCIA_DIAS_ESTADO = 7;
@@ -87,8 +122,13 @@ export interface Traspaso {
   salida: PiernaTraspaso;
   entrada: PiernaTraspaso;
   importe: number;
-  /** Cuántas de las dos piernas nombran a la otra en su concepto: 0, 1 o 2. */
+  /**
+   * Cuántas de las dos piernas nombran a la otra (concepto o `citadas`): 0, 1 o 2, más 1 si comparten una llave del
+   * banco (`[CB.92]`). Sin `citadas` ni `llaves`, como antes: 0 a 2.
+   */
   evidencia: number;
+  /** `[CB.92]` Las dos piernas comparten una llave del banco (rastreo, folio o referencia). */
+  llave: boolean;
 }
 
 export interface PolizaDeTraspasos {
@@ -145,7 +185,7 @@ export function cuentasQueNombra(token: string | null, cuentas: CuentaTraspaso[]
 }
 
 interface Lado { p: PiernaTraspaso; c: number; nombra: Set<string> }
-interface Arista { s: Lado; e: Lado; d: number; evidencia: number }
+interface Arista { s: Lado; e: Lado; d: number; evidencia: number; llave: boolean }
 
 /**
  * Empareja salidas con entradas, uno a uno. Las aristas se toman de la más fuerte a la más débil (más evidencia del
@@ -173,7 +213,9 @@ export function emparejarTraspasos(piernas: PiernaTraspaso[], cuentas: CuentaTra
         detalle: `fechada ${p.fecha} en el estado de cuenta de ${p.periodo}: la fecha se corrige en Bancos, no aquí` });
       continue;
     }
-    const lado = { p, c: cs || ce, nombra: cuentasQueNombra(contraparteDelConcepto(p.concepto), cuentas) };
+    const nombra = cuentasQueNombra(contraparteDelConcepto(p.concepto), cuentas);
+    for (const id of p.citadas ?? []) if (id !== p.cuenta_id) nombra.add(id);
+    const lado = { p, c: cs || ce, nombra };
     (cs > 0 ? salidas : entradas).push(lado);
   }
 
@@ -188,7 +230,9 @@ export function emparejarTraspasos(piernas: PiernaTraspaso[], cuentas: CuentaTra
       // ⛔ Un concepto que nombra OTRA cuenta conocida dice que el dinero fue (o vino) de otro lado.
       if (s.nombra.size && !s.nombra.has(e.p.cuenta_id)) continue;
       if (e.nombra.size && !e.nombra.has(s.p.cuenta_id)) continue;
-      aristas.push({ s, e, d, evidencia: Number(s.nombra.has(e.p.cuenta_id)) + Number(e.nombra.has(s.p.cuenta_id)) });
+      const llave = compartenLlave(s.p.llaves, e.p.llaves);
+      aristas.push({ s, e, d, llave,
+        evidencia: Number(s.nombra.has(e.p.cuenta_id)) + Number(e.nombra.has(s.p.cuenta_id)) + Number(llave) });
     }
   }
   aristas.sort((a, b) => b.evidencia - a.evidencia || a.d - b.d || cmp(a.s.p.fecha, b.s.p.fecha)
@@ -220,7 +264,7 @@ export function emparejarTraspasos(piernas: PiernaTraspaso[], cuentas: CuentaTra
     }
     usada.add(a.s.p.id);
     usada.add(a.e.p.id);
-    traspasos.push({ salida: a.s.p, entrada: a.e.p, importe: a.s.c / 100, evidencia: a.evidencia });
+    traspasos.push({ salida: a.s.p, entrada: a.e.p, importe: a.s.c / 100, evidencia: a.evidencia, llave: a.llave });
   }
 
   for (const l of [...salidas, ...entradas]) {

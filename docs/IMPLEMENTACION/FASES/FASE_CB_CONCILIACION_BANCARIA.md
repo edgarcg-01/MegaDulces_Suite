@@ -979,7 +979,7 @@ completo del libro), lo que no casó con Kepler es sobre todo lo que Kepler ya t
 | Tipo (octubre, sin casar) | Movs · monto | Qué sería «generar en Kepler» | Carril que ya existe | Lo que falta | Póliza ContPAQi |
 |---|---:|---|---|---|---|
 | Cobranza (venta cobrada) | 361 · $8.6 M | **No se genera**: Kepler la registra por corte de sucursal (`U-A-5`), no por depósito | — | Declararlo en la fila («Kepler la tiene agrupada por corte») | La de la venta |
-| Traspaso entre cuentas | 21 · $14.0 M | Traspaso de tesorería entre las dos cuentas propias | — | Medir primero cuántos son el otro lado en otra cuenta (CB.69) y cuántos faltan de verdad | — |
+| Traspaso entre cuentas | 21 · $14.0 M | El `N-A-26` «Transferencia bancaria» | **Anexo TR** ([`FASE_CB_ANEXO_TRASPASOS_ENTRE_CUENTAS.md`](FASE_CB_ANEXO_TRASPASOS_ENTRE_CUENTAS.md), CB.91–98): medido el 2026-12-01, el detector caza 108 en noviembre y 39 faltan en Kepler | Escritor (CB.95), que espera DTR1–4 | — |
 | Compra de mercancía (pago a proveedor) | 12 · $1.83 M | El pago `X-D-26` | **PGP.130** (escribe el `X-D-26` al casar el comprobante) | Desde el retiro: casar con el pago del Calendario y disparar ese carril | La del pago |
 | Comisión bancaria + IVA | 73 · $14 mil | Gasto + pago de la comisión de terminal | **CB.62** (armador y vista; botón apagado) | CB.62.3 (captura real de un alta) y CB.62.4 (escritor apagado, `GRANT` 01–08, ensayo desde `md`, 3 candados) | **CP.8.91** banco × mes; falta la firma de Contabilidad de 5200650000 |
 | Nómina, servicios | 10 · $0.20 M | La solicitud de gasto | **PGP.122** (se escribe en Kepler al firmar) | Crear la solicitud desde el retiro | La del gasto |

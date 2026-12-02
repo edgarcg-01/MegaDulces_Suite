@@ -1826,6 +1826,23 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
 
+  bancos_traspasos: {
+    title: 'Traspasos entre tus cuentas',
+    intro: 'Cuando el dinero pasa de una cuenta de la empresa a otra, el banco deja dos movimientos: la salida en una cuenta y la entrada en la otra. Kepler lo registra como una «Transferencia bancaria» (N-A-26) de la sucursal de oficinas. Esta vista junta las dos piernas, dice si Kepler ya lo tiene y, si no, la Suite lo escribe sola con un PDF de soporte.',
+    groups: [
+      {
+        heading: 'Cómo leerla',
+        entries: [
+          { term: 'Por qué es traspaso', def: 'Lo que une las dos piernas: la salida nombra la cuenta destino (por su CLABE o su número), la entrada nombra la de origen, o las dos traen la misma clave de rastreo o referencia. Con eso, en los meses que Kepler tiene completos, 98 de cada 100 coinciden con lo que se tecleó a mano.' },
+          { term: 'Por confirmar', def: 'Las dos piernas coinciden en importe y día, pero nada más las une (sólo dicen el banco, o sólo la marca de Tesorería en su libro). La Suite no lo escribe sola: una persona lo confirma con un clic.' },
+          { term: 'Kepler con otra cuenta', def: 'Kepler ya tiene un traspaso de ese importe y ese día, pero con una cuenta distinta a la que dice el banco. Casi siempre es un tecleo equivocado: se corrige en Kepler. La Suite no escribe otro para no mover el dinero dos veces.' },
+          { term: 'Piernas sin pareja', def: 'El banco movió una sola cuenta: la otra no tiene estado de cuenta en la Suite ese día, el banco regresó el SPEI, o el dinero fue a una cuenta que no es de la empresa. Cada una dice por qué.' },
+          { term: 'PDF de soporte', def: 'Las dos piernas tal como las entregó el banco, por qué la Suite sabe que es traspaso y lo que quedó en Kepler (folio y póliza). Sale de lo que se guardó al escribirlo: siempre el mismo.' },
+        ],
+      },
+    ],
+  },
+
   bancos_saldo_no_cuadra: {
     title: 'El saldo de una cuenta no cierra',
     intro: 'Saldo inicial + depósitos − retiros debería dar el saldo final del estado de cuenta. Si no da, falta capturar un movimiento o un saldo/monto está mal tecleado.',
