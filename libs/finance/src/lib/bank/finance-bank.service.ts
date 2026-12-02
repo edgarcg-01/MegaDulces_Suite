@@ -5,7 +5,7 @@ import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService, applySmartSearch, todayMx } from '@megadulces/platform-core';
 import { FINANCE_FINDINGS_SINK_PORT, FinanceFindingsSinkPort, FinanceFindingInput, FinanceRuleInput, warehouseName } from '@megadulces/contracts';
 import { BancosGateway } from './bancos.gateway';
-import { buildClaimIndex, claimFueraDeAlcance, claimVerdict, type ClaimRow } from './recon-claim-key';
+import { buildClaimIndex, claimFueraDeAlcance, claimKeyExacta, claimVerdict, type ClaimRow } from './recon-claim-key';
 import { elegirEnLaSemana } from './recon-pase-semana';
 import { PASE_GRUPO_ACREEDOR, paseDelGrupo } from './recon-pase-grupo';
 import { huellaPareos, planEscritura, type PareoFila } from './recon-escritura';
@@ -2049,12 +2049,34 @@ export class FinanceBankService {
       // octubre y borrado el 5-nov; corriendo el motor sobre la descarga del banco de noviembre, los
       // pareos exactos pasan de 78 a 135 ($284K → $2.34M) y el control con importes movidos casa 0
       // exactos. Sobre el libro real de ago-oct, +3/+2/+3 pareos y ninguno perdido.
+      // ── `[CB.62.17]` La bitácora de lo que la Suite ESCRIBIÓ, antes del candado ──────────────────
+      // Se carga acá, y no junto al pase 0, porque el candado de abajo la necesita: un documento cuya
+      // identidad conocemos no se deja apartar por la CONJETURA de otra corrida. Medido el 2026-12-01:
+      // tres pagos del 30-nov quedaron sin fijar porque la corrida de diciembre se los llevó por
+      // tolerancia (confianza 0.5, importes que ni siquiera coincidían).
+      const conocidas = ((await trx.raw(
+        `SELECT bm.id AS movimiento, d.sucursal, btrim(pg->>'folio') AS folio,
+                l.amount_out AS importe, d.dia_venta::text AS dia_venta
+           FROM finance.bank_commission_kepler_days d
+           CROSS JOIN LATERAL jsonb_array_elements(d.pagos) AS pg
+           JOIN finance.bank_statement_lines l ON l.id = (pg->>'cargo')::uuid
+           JOIN finance.bank_movements bm ON bm.client_uuid = 'banco:' || l.line_key AND bm.deleted_at IS NULL
+           JOIN finance.bank_statements st ON st.id = bm.statement_id
+          WHERE d.tenant_id = ? AND d.estado = 'escrito' AND st.period = ?`,
+        [tenantId, period])).rows as FilaConocida[])
+        .map((r) => ({ movimiento: r.movimiento, sucursal: r.sucursal, doc_tipo: 'X-D-26',
+          folio: String(r.folio ?? '').trim(), importe: n(r.importe), dia_venta: r.dia_venta })) as IdentidadConocida[];
+      /** Las llaves `sucursal|doc_tipo|folio` de los documentos que esta corrida sabe de dónde salieron. */
+      const llavesConocidas = new Set<string>(conocidas.map((c) => llaveDocumento(c)));
+
       const claimedRows = await trx('finance.bank_recon_matches as m')
         .join('finance.bank_movements as bm', 'bm.id', 'm.bank_movement_id')
         .join('finance.bank_statements as st', 'st.id', 'bm.statement_id')
         .where('m.tenant_id', tenantId).andWhereNot('st.period', period).whereNull('bm.deleted_at')
+        // [CB.62.17] `match_type` viaja con la reclamación: un `inferred` es una conjetura y no
+        // aparta un documento cuya identidad esta corrida conoce.
         .distinct('m.kepler_sucursal as suc', 'm.kepler_doc_tipo as dt', 'm.kepler_doc_folio as folio',
-          'm.kepler_cuenta as cuenta', 'st.period as period');
+          'm.kepler_cuenta as cuenta', 'st.period as period', 'm.match_type as tipo');
       // Llave exacta (sucursal conocida) y llave parcial (filas históricas sin sucursal). La
       // parcial se CONSERVA a propósito: tirarla abriría el doble-cobro que el candado existe
       // para cerrar. Lo que sí se hace es DECLARAR cuánto bloquea (ADR-056), para que el residuo
@@ -2064,8 +2086,17 @@ export class FinanceBankService {
       const claims = buildClaimIndex(claimedRows as ClaimRow[], OVERLAP_DAYS);
       let yaCasadosOtroPeriodo = 0, bloqueadosPorLlaveParcial = 0, montoLlaveParcial = 0;
       let liberadosPorAlcance = 0, montoLiberadoPorAlcance = 0;
+      // [CB.62.17] Los documentos que se liberaron porque la identidad le gana a la conjetura ajena.
+      // Se guardan con su llave completa: si el pase 0 los fija, hay que BORRAR el pareo falso del
+      // otro periodo — si no, el mismo documento quedaría reclamado dos veces y el dinero se contaría
+      // dos veces, que es justo lo que el candado existe para impedir.
+      const liberadosPorIdentidad: Array<{ suc: string | null; dt: string; folio: string; cuenta: string | null; importe: number }> = [];
       for (const p of kepAll) {
-        const via = claimVerdict(claims, p);
+        const identidadConocida = llavesConocidas.has(llaveDocumento(p));
+        const via = claimVerdict(claims, p, { identidadConocida });
+        if (identidadConocida && !via && claimVerdict(claims, p)) {
+          liberadosPorIdentidad.push({ suc: p.sucursal ?? null, dt: p.doc_tipo, folio: p.folio, cuenta: p.clave ?? null, importe: p.importe });
+        }
         if (!via) {
           if (claimFueraDeAlcance(claims, p)) { liberadosPorAlcance++; montoLiberadoPorAlcance += p.importe; }
           continue;
@@ -2126,18 +2157,8 @@ export class FinanceBankService {
       // Medido en prod el 2026-11-30, antes de este pase: de 78 pagos de comisión escritos por la Suite, 28
       // estaban casados con su renglón, 5 con un documento ajeno y 45 sin casar — pagados y contados como
       // pendientes. La liga es exacta (`client_uuid = 'banco:' || line_key`), no por importe.
-      const conocidas = ((await trx.raw(
-        `SELECT bm.id AS movimiento, d.sucursal, btrim(pg->>'folio') AS folio,
-                l.amount_out AS importe, d.dia_venta::text AS dia_venta
-           FROM finance.bank_commission_kepler_days d
-           CROSS JOIN LATERAL jsonb_array_elements(d.pagos) AS pg
-           JOIN finance.bank_statement_lines l ON l.id = (pg->>'cargo')::uuid
-           JOIN finance.bank_movements bm ON bm.client_uuid = 'banco:' || l.line_key AND bm.deleted_at IS NULL
-           JOIN finance.bank_statements st ON st.id = bm.statement_id
-          WHERE d.tenant_id = ? AND d.estado = 'escrito' AND st.period = ?`,
-        [tenantId, period])).rows as FilaConocida[])
-        .map((r) => ({ movimiento: r.movimiento, sucursal: r.sucursal, doc_tipo: 'X-D-26',
-          folio: String(r.folio ?? '').trim(), importe: n(r.importe), dia_venta: r.dia_venta })) as IdentidadConocida[];
+      // ⭐ `[CB.62.17]` `conocidas` se cargó ARRIBA, antes del candado entre periodos: el candado
+      // también la necesita, para no dejar que una conjetura ajena aparte un documento que sabemos.
       // Sólo hace falta saber que el movimiento sigue en la ventana: lo demás lo trae el pase.
       const idsDeMovimiento = new Set<string>(bankMovs.map((m: { id: string }) => m.id));
       const identidad = pareosPorIdentidad(
@@ -2150,6 +2171,16 @@ export class FinanceBankService {
       for (const par of identidad.fijar) {
         if (idsDeMovimiento.has(par.movimiento)) emitIdentidad(par.movimiento, par.documento);
       }
+      /**
+       * `[CB.62.17]` Los pareos AJENOS que hay que retirar: de los documentos que el candado liberó, sólo
+       * los que el pase 0 de verdad fijó. Si la identidad no se pudo fijar (el pago cambió en Kepler, el
+       * cargo no está en la ventana), el reclamo ajeno se queda donde estaba: liberar sin reemplazar sería
+       * dejar el documento suelto por nada.
+       */
+      const fijados = new Set<string>(matches.filter((m) => m.match_type === 'exact')
+        .map((m) => claimKeyExacta(m.kepler_sucursal, m.kepler_doc_tipo, m.kepler_doc_folio, m.kepler_cuenta)));
+      const pareosAjenosARetirar = liberadosPorIdentidad
+        .filter((d) => fijados.has(claimKeyExacta(d.suc, d.dt, d.folio, d.cuenta)));
 
       // Pase 1: monto exacto (o ±$1) + fecha ±7d, greedy, por (cuenta,dirección).
       // [BFU.7.5] La elección vive en `recon-pase-semana.ts`: con un exacto LEJOS ya no se pierde el documento del
@@ -2373,6 +2404,17 @@ export class FinanceBankService {
           conocidas: conocidas.length, fijados: identidad.fijar.length, no_fijados: identidad.no_fijadas.length,
           motivos: Array.from(identidad.no_fijadas.reduce((m, x) => m.set(x.motivo, (m.get(x.motivo) ?? 0) + 1), new Map<string, number>()).entries())
             .sort((a, b) => b[1] - a[1]).map(([motivo, n]) => ({ motivo, n })),
+          // [CB.62.17] Lo que el candado entre periodos le había quitado a la identidad, con nombre y monto.
+          liberados_del_candado: {
+            docs: liberadosPorIdentidad.length,
+            monto: Math.round(liberadosPorIdentidad.reduce((s, d) => s + d.importe, 0) * 100) / 100,
+            // Los que además hay que limpiar del otro periodo: el pareo ajeno afirmaba algo falso.
+            pareos_ajenos_a_retirar: pareosAjenosARetirar.length,
+            detalle: liberadosPorIdentidad.slice(0, 50).map((d) => ({
+              sucursal: d.suc, folio: d.folio, cuenta: d.cuenta, monto: Math.round(d.importe * 100) / 100,
+              fijado: pareosAjenosARetirar.some((x) => x.suc === d.suc && x.folio === d.folio && x.cuenta === d.cuenta),
+            })),
+          },
         },
       };
       if (dryRun) {
@@ -2382,6 +2424,25 @@ export class FinanceBankService {
         // movimiento × documento, y un pareo que cambió de importe o de pase ocupa la misma llave.
         for (let i = 0; i < plan.borrar.length; i += 500) {
           await trx('finance.bank_recon_matches').whereIn('id', plan.borrar.slice(i, i + 500)).del();
+        }
+        // [CB.62.17] Y los pareos FALSOS de otra corrida sobre un documento que ahora tiene identidad.
+        // ⛔ Acotado al extremo: `match_type='inferred'` (un `exact` ajeno nunca se toca), la llave
+        // completa del documento, y sólo fuera de esta corrida. Se borra porque afirma algo que se midió
+        // falso —el importe ni siquiera coincidía— y dejarlo haría contar el mismo documento dos veces.
+        let ajenosRetirados = 0;
+        for (const d of pareosAjenosARetirar) {
+          ajenosRetirados += await trx('finance.bank_recon_matches as m')
+            .where('m.tenant_id', tenantId).andWhere('m.match_type', 'inferred')
+            .andWhere('m.kepler_sucursal', d.suc).andWhere('m.kepler_doc_tipo', d.dt)
+            .andWhereRaw('btrim(m.kepler_doc_folio) = ?', [d.folio]).andWhere('m.kepler_cuenta', d.cuenta)
+            .whereNotIn('m.bank_movement_id', function () {
+              this.select('bm2.id').from('finance.bank_movements as bm2')
+                .join('finance.bank_statements as st2', 'st2.id', 'bm2.statement_id').where('st2.period', period);
+            })
+            .del();
+        }
+        if (ajenosRetirados) {
+          this.logger.warn(`[CB.62.17] ${period}: se retiraron ${ajenosRetirados} pareos INFERIDOS de otra corrida sobre ${pareosAjenosARetirar.length} documentos que la Suite escribió y sabe de dónde salieron`);
         }
         // collapseMatches garantiza unicidad → insert simple (sin onConflict, que en esta knex
         // genera "default values" → fila NULL → RLS).
