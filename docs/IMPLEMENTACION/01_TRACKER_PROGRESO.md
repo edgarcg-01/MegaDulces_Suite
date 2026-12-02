@@ -7443,11 +7443,26 @@ Detalle: `docs/MODULOS/finanzas-mis-gastos-v2.md`. Sale de una auditoría en pro
   la API dentro de k3s: **NO MEDIDO** (vive en el secreto del clúster); el único rol con `SELECT`
   sobre `finance.*` es `dev_ro`, y es al que se le da. **Falta: aplicarla en prod** (una por una,
   `apply-one-migration-prod.js`) — sin eso, NADA de lo de abajo existe para el usuario.
-- [ ] **[GZ.2]** ⬜ **Un solo alcance para Gastos** (`alcanceDeGastos(user)` → `todas | zonas[] |
-  sucursales[] | sólo lo mío`), que **reemplaza** el filtro por área hoy vacío. Se reparte **por
-  persona** (D2), no por rol: encargado = su tienda; supervisor y gerencia = sus sucursales.
-  ⛔ No cierra sin **prueba negativa corrida**: una persona de la 06 pide un folio de la 08 → 404,
-  y verificar el rojo rompiéndolo a propósito una vez.
+- [x] **[GZ.2]** 🧪 **Un solo alcance para Gastos** (`libs/finance/.../alcance-de-gastos.ts`:
+  `alcanceDeGastos` → `todas | algunas | ninguna`, `aplicarAlcanceDeGastos`, `puedeVerSucursal`).
+  ⭐ **No inventa un modelo de alcance (ADR-056): traduce el que ya existe.** `ScopeService`
+  (ADR-050, Fase ID) ya resuelve la dimensión `warehouse`, cuya llave canónica es el código de
+  2 dígitos — **exactamente** lo que guarda `expense_proofs.sucursal`. Medido en prod: en
+  `identity.role_scopes` `encargado_tienda` y `cajero` son **`own`** (y sus 10 y 28 activos
+  tienen `warehouse_code`: `own` resuelve), `finanzas`, `finanzas_operativo`, `contabilidad`,
+  `tesoreria` y `direccion` son **`all`**; en los 61 roles, 33 `own` · 24 `all` · 3 `none` ·
+  1 `listed`; y hay **58 overrides por persona** vivos en `identity.user_scopes` (48 `listed`,
+  10 `all`). **O sea que D2 ya está repartido por la Fase ID: una zona es una lista de
+  sucursales y así se guarda hoy.** Lo único que agrega esta pieza es la regla de Gastos: la
+  llave `FINANCE_EXPENSES_VER_ALL` gana sobre el alcance geográfico — sin eso, migrar a
+  `ScopeService` le QUITARÍA vista a quien hoy la tiene, y en silencio.
+  **Pruebas: 11 ✔** (`alcance-de-gastos.spec.ts`), puras, sin base. **Prueba negativa corrida,
+  3 mutantes:** (1) `scope` nulo → `todas` (fail-open) **2 rojos**; (2) `ninguna` no filtra el
+  query **1 rojo**; (3) `puedeVerSucursal` siempre `true` → **SOBREVIVIÓ**: la negativa usaba un
+  alcance `algunas` y nunca probaba `ninguna`. Se agregó ese caso (11º test) y el mutante
+  **cae en rojo**; verde restaurado en las tres. Typecheck limpio en los dos archivos (los
+  TS1272 del `tsc` de la lib son ajenos y preexistentes).
+  ⚠️ **Todavía no lo llama ningún endpoint**: hasta `[GZ.3]` el usuario no ve ningún cambio.
 - [ ] **[GZ.3]** ⬜ **El filtro vive en el servidor**, en los cuatro endpoints de Gastos
   (comprobaciones, historial, expediente, mis gastos). Nunca en la pantalla.
 - [ ] **[GZ.4]** ⬜ **Los conceptos de nómina y sueldos NO los ve el encargado** (D4), sólo
