@@ -120,7 +120,7 @@ interface FilaEscritura extends SucursalEscrituraAlta {
               <td role="cell" data-label="Tope por día" class="comm-num dt-num">
                 <!-- El ancho va por inputStyle, que PrimeNG aplica al input interno: perforar la
                      encapsulacion desde los estilos rompe la cascada (DESIGN.md §S). -->
-                <p-inputnumber [ngModel]="f.tope_dia" [min]="1" [useGrouping]="false" placeholder="Sin tope"
+                <p-inputnumber [ngModel]="f.tope_dia" [min]="1" [max]="999" [useGrouping]="false" placeholder="Sin tope"
                                [disabled]="!f.editable || !!guardando()"
                                [inputStyle]="TOPE_ESTILO"
                                [ariaLabel]="'Tope de altas por día en ' + nombre(f.sucursal)"

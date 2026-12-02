@@ -1703,8 +1703,10 @@ export class CustomerOnboardingService {
         // La zona con la que el armador decide la serie de la clave: se agrupa por lo que se escribe.
         const zonaKepler = ZONA_DE_SUCURSAL[sucursal] ?? null;
         const sinZona = sucursal !== '00' && !zonaKepler;
+        // ⛔ Lo que falta POR SUCURSAL, y nada más. Lo del concentrador es global y ya va en
+        // `concentrador`: repetirlo en los nueve renglones (medido en prod el 2026-12-01) es la
+        // misma frase nueve veces y deja a la fila sin decir nada propio suyo.
         const falta = !conexion_ok ? (srv?.motivo ?? `Sin conexión a Kepler en ${nombreSuc(sucursal)}`)
-          : !concentrador.configurado ? 'Falta la conexión al concentrador (SC): sin él no se escribe en ninguna'
           : !migrada ? 'El interruptor no está en esta base'
           : sinZona ? 'Esta sucursal no tiene zona de clientes en Kepler: la serie de la clave no se puede armar'
           : null;

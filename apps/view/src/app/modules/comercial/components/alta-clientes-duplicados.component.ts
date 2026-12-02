@@ -74,7 +74,7 @@ type Vista = 'pendientes' | 'probables' | 'todos';
             <tr>
               <th scope="col">Claves de Kepler</th>
               <th scope="col">Por qué</th>
-              <th scope="col" class="comm-num">Saldo abierto</th>
+              <th scope="col" class="comm-num">Saldo abierto<br><span class="ad-sub">con impuestos</span></th>
               <th scope="col">Decisión</th>
             </tr>
           </ng-template>
@@ -106,7 +106,7 @@ type Vista = 'pendientes' | 'probables' | 'todos';
                 @else { <p-tag severity="info" value="Mismo RFC, nombre distinto" /> }
                 @if (g.pareja_clave_vieja) { <div class="ad-sub">clave vieja y clave nueva</div> }
               </td>
-              <td role="cell" data-label="Saldo abierto" class="comm-num dt-num">
+              <td role="cell" data-label="Saldo abierto con impuestos" class="comm-num dt-num">
                 @if (saldoDe(g); as s) { <span class="ad-saldo">{{ s | number:'1.2-2' }}</span> }
                 @else { <span class="ad-faint">—</span> }
               </td>
@@ -114,8 +114,8 @@ type Vista = 'pendientes' | 'probables' | 'todos';
                 @if (g.estado === 'pendiente') {
                   @if (puedeDecidir()) {
                     <div class="ad-decidir">
-                      <button pButton type="button" size="small" class="p-button-sm"
-                              [disabled]="guardando()" (click)="abrirDecision(g)">Decidir</button>
+                      <button pButton type="button" size="small" severity="secondary" [outlined]="true"
+                              class="p-button-sm" [disabled]="guardando()" (click)="abrirDecision(g)">Decidir</button>
                       <button pButton type="button" size="small" class="p-button-text p-button-sm"
                               [disabled]="guardando()" (click)="noEsDuplicado(g)">No es duplicado</button>
                     </div>
