@@ -162,6 +162,18 @@ export function hayCapturaAlAbrir(f: { almacen: string | null; capitan: string |
 }
 
 /**
+ * `[ICR.UI.S]` ¿Cambió quién cuenta o quién supervisa desde que se abrió «Asignar»? (el orden no
+ * cuenta). Sin cambios, cerrar no pregunta nada.
+ */
+export function hayCambiosAlAsignar(
+  base: { contadores: readonly string[]; supervisores: readonly string[] },
+  actual: { contadores: readonly string[]; supervisores: readonly string[] },
+): boolean {
+  const igual = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
+  return !igual(base.contadores, actual.contadores) || !igual(base.supervisores, actual.supervisores);
+}
+
+/**
  * Lista de folios de inventario + apertura de uno nuevo (supervisor).
  */
 @Component({
@@ -300,12 +312,17 @@ export function hayCapturaAlAbrir(f: { almacen: string | null; capitan: string |
       </div>
 
       <!-- [IC.23] Dialog: quién cuenta este folio. Es el trabajo del encargado de sucursal. -->
-      <p-dialog [(visible)]="asignarVisible" [modal]="true" [draggable]="false" [dismissableMask]="true"
+      <!-- [ICR.UI.S] Igual que «Abrir folio» (J): no se cierra con un toque afuera ni con Esc sin
+           preguntar; con cambios sin guardar pide «¿Descartar los cambios?». X y Esc propios. -->
+      <p-dialog [visible]="asignarVisible()" [modal]="true" [closable]="false" [closeOnEscape]="false"
+                [draggable]="false" [dismissableMask]="false"
                 [style]="{ width: '92vw', maxWidth: '460px' }"
                 [contentStyle]="{ maxHeight: '72vh', overflow: 'auto' }"
-                [breakpoints]="{ '640px': '96vw' }">
+                [breakpoints]="{ '640px': '96vw' }"
+                (keydown.escape)="pedirCerrarAsignar()">
         <ng-template #header>
           <span class="in-dlg-head">Quién cuenta · <b class="in-mono">{{ asignarFolio()?.folio }}</b></span>
+          <button pButton type="button" [text]="true" severity="secondary" [rounded]="true" class="in-dlg-x" (click)="pedirCerrarAsignar()" aria-label="Cerrar"><span class="p-button-icon pi pi-times" aria-hidden="true"></span></button>
         </ng-template>
         @if (asignarCargando()) {
           <p class="in-dim">Leyendo quién está asignado…</p>
@@ -330,7 +347,11 @@ export function hayCapturaAlAbrir(f: { almacen: string | null; capitan: string |
           </div>
         }
         <ng-template #footer>
-          <button pButton [text]="true" severity="secondary" (click)="asignarVisible.set(false)"><span class="p-button-label">Cancelar</span></button>
+          <span class="in-confirma" [class.in-confirma--on]="confirmarDescarteAsignar()" [attr.aria-hidden]="!confirmarDescarteAsignar()">
+            <span id="in-confirma-asig-txt">¿Descartar los cambios?</span>
+            <button pButton type="button" severity="danger" [outlined]="true" [tabindex]="confirmarDescarteAsignar() ? 0 : -1" (click)="descartarAsignar()" aria-describedby="in-confirma-asig-txt"><span class="p-button-label">Descartar</span></button>
+          </span>
+          <button pButton [text]="true" severity="secondary" (click)="pedirCerrarAsignar()"><span class="p-button-label">{{ confirmarDescarteAsignar() ? 'Seguir editando' : 'Cancelar' }}</span></button>
           <button pButton [loading]="asignarGuardando()" [disabled]="asignarCargando()" (click)="guardarAsignacion()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Guardar</span></button>
         </ng-template>
       </p-dialog>
@@ -711,6 +732,8 @@ export class ComercialInventorySessionsComponent {
     this.asignarFolio.set(c);
     this.selCounters.set([]);
     this.selSupervisors.set([]);
+    this.asignarBase = { contadores: [], supervisores: [] };
+    this.confirmarDescarteAsignar.set(false);
     this.asignarCargando.set(true);
     this.asignarVisible.set(true);
 
@@ -734,6 +757,8 @@ export class ComercialInventorySessionsComponent {
           }
           this.selCounters.set(asignados.filter((a) => a.assignment_role === 'counter').map((a) => a.user_id));
           this.selSupervisors.set(asignados.filter((a) => a.assignment_role === 'supervisor').map((a) => a.user_id));
+          // [ICR.UI.S] Lo que había al abrir: contra eso se pregunta «¿Descartar los cambios?».
+          this.asignarBase = { contadores: [...this.selCounters()], supervisores: [...this.selSupervisors()] };
           this.asignarCargando.set(false);
         },
         // Fail-closed: si no se pudo leer lo asignado, se cierra el diálogo en vez de dejar
@@ -744,6 +769,26 @@ export class ComercialInventorySessionsComponent {
           this.toast.add({ severity: 'warn', summary: 'No se pudo leer quién está asignado', detail: 'Prueba de nuevo.' });
         },
       });
+  }
+
+  /** `[ICR.UI.S]` Lo asignado al abrir el diálogo (para saber si hay cambios sin guardar). */
+  private asignarBase: { contadores: string[]; supervisores: string[] } = { contadores: [], supervisores: [] };
+  /** `[ICR.UI.S]` «¿Descartar los cambios?» visible en «Asignar». */
+  confirmarDescarteAsignar = signal(false);
+
+  /** `[ICR.UI.S]` X, Esc o Cancelar en «Asignar»: con cambios sin guardar pregunta; con la pregunta a la vista, la retira. */
+  pedirCerrarAsignar(): void {
+    if (this.confirmarDescarteAsignar()) { this.confirmarDescarteAsignar.set(false); return; }
+    const cambios = !this.asignarCargando() && hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors() });
+    if (cambios) this.confirmarDescarteAsignar.set(true);
+    else this.asignarVisible.set(false);
+  }
+
+  descartarAsignar(): void {
+    this.confirmarDescarteAsignar.set(false);
+    this.selCounters.set([...this.asignarBase.contadores]);
+    this.selSupervisors.set([...this.asignarBase.supervisores]);
+    this.asignarVisible.set(false);
   }
 
   guardarAsignacion() {

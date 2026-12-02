@@ -44,6 +44,14 @@ import {
   porQueNoFijar,
   recontadorPara,
   textoSinCapturas,
+  unidadEnPalabras,
+  listaEnPalabras,
+  MINUTOS_DETENIDO,
+  minutosConHoraDelTelefono,
+  textoDelNivel,
+  textoDelTipo,
+  llegoTarde,
+  haceCuanto,
   vueltaUnoTermino,
   type AnaquelDelMapa,
   type EstadoAnaquel,
@@ -51,6 +59,17 @@ import {
   type Lectura,
 } from './inventory-supervisor-panel.logic';
 import { AuthService } from '../../../core/services/auth.service';
+import {
+  InventorySupervisorLecturaApi,
+  type CapturasEnVivo,
+  type DesgloseDelAnaquel,
+  type EstadoDelNivel,
+  type GenteDelFolio,
+  type PersonaDelPiso,
+  type ProductoDelMapa,
+  type TramoDelRecorrido,
+  type VueltaDelDesglose,
+} from './inventory-supervisor-lectura.api';
 
 /** `[ICR.UI.J]` Cuánto se queda a la vista el resultado de una acción que salió bien. */
 export const MS_MENSAJE = 5_000;
@@ -89,8 +108,10 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
  * el mapa · terciario = personas, listas y firmas.
  *
  * ── NO MEDIDO, dicho en pantalla ────────────────────────────────────────────────────────────
- * Capturas sin subir (viven en el teléfono), códigos no reconocidos y capturas por hora: el
- * servidor no los publica todavía.
+ * Capturas sin subir (viven en el teléfono) y códigos no reconocidos: el servidor no los ve.
+ * `[ICR.UI.S]` Ya se publican (`…/supervisor/people`, `…/supervisor/rack/:id[/live]`): nivel por
+ * nivel, capturas por hora, recorrido y minutos por la hora del TELÉFONO; cada lectura pasa por
+ * `inventory-supervisor-lectura.normalizar.ts` y, si falla o llega sin forma, se dice en su sección.
  */
 @Component({
   selector: 'app-inventory-supervisor-panel',
@@ -169,7 +190,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
                 @for (a of avisosVisibles(); track a.clave) {
                   <li class="sp-aviso-fila">
                     <span class="sp-aviso-txt"><b>{{ a.titulo }}</b> · {{ a.detalle }}</span>
-                    <button pButton type="button" size="small" severity="secondary" class="sp-btn" (click)="a.accion()"><span class="p-button-label">{{ a.boton }}</span></button>
+                    <button pButton type="button" severity="secondary" [outlined]="true" class="sp-btn" (click)="a.accion()"><span class="p-button-label">{{ a.boton }}</span></button>
                   </li>
                 }
               </ul>
@@ -182,7 +203,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             } @else {
               <p class="sp-nada" aria-label="Sin dato: no se pudo leer todo">—</p>
             }
-            <p class="sp-nomedido">Los minutos cuentan desde la última captura que llegó, no desde la hora del teléfono.</p>
+            <p class="sp-nomedido">{{ lecturaGente() === 'ok' ? 'Los minutos cuentan con la hora del teléfono de cada quien cuando la manda; lo que sigue en un teléfono sin señal llega después.' : 'Los minutos cuentan desde la última captura que llegó, no desde la hora del teléfono.' }}</p>
           </div>
 
           <!-- (7) La compuerta sube a principal cuando se acabaron los anaqueles del conteo. -->
@@ -222,26 +243,57 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             }
           </div>
 
-          <!-- (6) Tu gente -->
+          <!-- (6) Tu gente. [ICR.UI.S] Con GET …/supervisor/people: anaquel y nivel, ritmo, última
+               captura por la hora del TELÉFONO; toque en el nombre → su recorrido de hoy. Si esa
+               lectura falla, se dice y queda la lista de la cola (lo que sí se sabe). -->
           <div class="sp-bloque">
             <h3 class="sp-h">Tu gente</h3>
-            @if (lecturaCola() !== 'ok') {
+            @if (lecturaGente() === 'ok' && piso(); as g) {
+              @if (g.personas.length) {
+                <table class="sp-tabla sp-gente">
+                  <thead><tr><th scope="col">Quién</th><th scope="col">Dónde está</th><th scope="col" class="sp-num">Capturas por hora</th><th scope="col" class="sp-num">Última captura</th></tr></thead>
+                  <tbody>
+                    @for (p of g.personas; track p.user_id) {
+                      <tr>
+                        <td><button type="button" class="sp-link sp-link-44" (click)="abrirPersona(p.user_id)" [attr.aria-label]="'Ver el recorrido de ' + p.nombre">{{ p.nombre }}</button></td>
+                        <td>
+                          @if (p.ahora; as a) {
+                            {{ a.codigo }}{{ a.nivel ? ' · nivel ' + (a.nivel.nivel ?? a.nivel.codigo) : '' }}{{ a.ayuda ? ' (ayuda)' : '' }}
+                          } @else { <span class="sp-tenue">sin anaquel</span> }
+                        </td>
+                        <td class="sp-num">{{ p.ritmo ?? '—' }}</td>
+                        <td class="sp-num">
+                          @if (minutosDe(p); as m) { hace {{ m.minutos }} min<span class="sp-tenue sp-bloque-txt">{{ m.fuente === 'telefono' ? 'hora de su teléfono' : 'cuando llegó' }}</span> }
+                          @else { <span class="sp-tenue">ninguna todavía</span> }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+                <p class="sp-nomedido">Toca un nombre para ver su recorrido de hoy. Lo que sigue en un teléfono sin señal no se ve hasta que sube.</p>
+              } @else { <p class="sp-nada">Nadie de tu zona tiene capturas ni anaquel todavía.</p> }
+            } @else if (lecturaGente() === 'error') {
+              <p class="sp-falla" role="alert">No se pudo leer dónde está cada quien.
+                <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="sp-btn" (click)="cargarGente()"><span class="p-button-label">Reintentar</span></button>
+              </p>
+            }
+            @if (lecturaGente() === 'ok') {
+            } @else if (lecturaCola() !== 'ok') {
               <p class="sp-nada" aria-label="Sin dato">—</p>
             } @else if (personas().length) {
               <p-table [value]="personas()" styleClass="surf-table surf-table--plain" [tableStyle]="{ width: '100%' }">
-                <ng-template #header><tr><th>Quién</th><th>Anaquel</th><th class="comm-num">Su última captura llegó</th></tr></ng-template>
+                <ng-template #header><tr><th>Quién</th><th>Anaquel</th><th class="sp-num">Su última captura llegó</th></tr></ng-template>
                 <ng-template #body let-p>
                   <tr>
                     <td>{{ p.quien }}</td>
                     <td><button type="button" class="sp-link" (click)="abrirAnaquel(p.id)" [attr.aria-label]="'Ver el anaquel ' + p.codigo + ' de ' + p.quien">{{ p.codigo }}</button></td>
-                    <td class="comm-num">{{ p.minutos === null ? 'ninguna todavía' : 'hace ' + p.minutos + ' min' }}</td>
+                    <td class="sp-num">{{ p.minutos === null ? 'ninguna todavía' : 'hace ' + p.minutos + ' min' }}</td>
                   </tr>
                 </ng-template>
               </p-table>
             } @else {
               <p class="sp-nada">Nadie tiene un anaquel tomado ahora.</p>
             }
-            <p class="sp-nomedido">Sin medir todavía: el nivel donde está cada quien, sus capturas por hora y su recorrido del día (el servidor aún no los publica).</p>
           </div>
 
           @if (!compuertaPrincipal()) { <ng-container *ngTemplateOutlet="compuertaTpl; context: { $implicit: c }" /> }
@@ -402,41 +454,157 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
               @if (v.vacio) { <dt>Vacío confirmado</dt><dd>{{ v.vacio.por || 'sin nombre' }} a las {{ v.vacio.en | date: 'HH:mm' }}</dd> }
               @if (v.liberada) { <dt>Liberado</dt><dd>a las {{ v.liberada.en | date: 'HH:mm' }} · {{ v.liberada.motivo || 'sin motivo' }}</dd> }
               <dt>Capturas</dt><dd>{{ v.capturas }} {{ v.capturas === 1 ? 'captura' : 'capturas' }}{{ v.ultima_captura ? ' · la última llegó a las ' + (v.ultima_captura | date: 'HH:mm') : '' }}</dd>
-              @if (v.pasaron.length) { <dt>Pasaron</dt><dd>{{ v.pasaron.join(', ') }}</dd> }
+              @if (v.pasaron.length) { <dt>Quién estuvo</dt><dd>{{ v.pasaron.join(', ') }}</dd> }
             </dl>
             @if (v.ciega) { <p class="sp-nomedido">Este conteo sigue abierto: no se muestran cantidades.</p> }
-            <h5 class="sp-h5">Productos capturados aquí: {{ v.capturados.length }}</h5>
-            <ul class="sp-items">
-              @for (p of v.capturados; track p.item_id) {
-                <li class="sp-item-det">{{ p.producto }} ·
-                  @if (p.cantidades) { {{ cantidadesTexto(p.cantidades) }} } @else { en {{ p.unidades.join(', ') }} }
-                  · {{ p.por.join(', ') }}</li>
-              }
-            </ul>
-            @if (d.mapa_medido) {
-              <h5 class="sp-h5">Productos que el mapa pone aquí y nadie ha capturado: {{ v.sin_capturar.length }}</h5>
-              <ul class="sp-items">
-                @for (p of v.sin_capturar; track p.item_id) { <li class="sp-item-det">{{ p.producto }}{{ p.presentacion ? ' · ' + p.presentacion : '' }}</li> }
+            <!-- [ICR.UI.S] Nivel por nivel (GET …/supervisor/rack/:id). Si esa lectura falla, se dice y
+                 quedan las listas del anaquel entero de la compuerta (lo que sí se sabe). -->
+            @if (vueltaDelDesglose(v.vuelta); as dv) {
+              <h5 class="sp-h5">Nivel por nivel: {{ dv.resumen.contados + dv.resumen.vacios + dv.resumen.lo_cuenta_otro }} de {{ dv.resumen.de }} listos</h5>
+              <ul class="sp-niveles">
+                @for (n of dv.niveles; track n.bin_id) {
+                  <li class="sp-nivel" [class]="'sp-nivel sp-n-' + n.estado">
+                    <div class="sp-nivel-cab">
+                      <b>{{ n.nivel != null ? 'Nivel ' + n.nivel : n.codigo }}</b>
+                      <span class="sp-tenue">{{ n.codigo }}</span>
+                      <span class="sp-nivel-est"><i [class]="'pi ' + iconoNivel(n.estado)" aria-hidden="true"></i> {{ textoDelNivel(n.estado) }}</span>
+                    </div>
+                    @if (n.vacio) { <p class="sp-item-det">Vacío · lo dijo {{ n.vacio.por || 'sin nombre' }} a las {{ n.vacio.en | date: 'HH:mm' }}</p> }
+                    @if (n.dueno) { <p class="sp-item-det">Lo cuenta {{ n.dueno.nombre }}{{ n.dueno.es_ayuda ? ' (ayuda)' : '' }} desde las {{ n.dueno.desde | date: 'HH:mm' }}{{ n.dueno.cerrado_en ? ' · lo cerró a las ' + (n.dueno.cerrado_en | date: 'HH:mm') : '' }}</p> }
+                    @for (p of n.capturados; track p.item_id) {
+                      <p class="sp-item-det">{{ p.producto }} · @if (p.cantidades) { {{ cantidadesTexto(p.cantidades) }} } @else { en {{ unidadesTexto(p.unidades) }} } · {{ p.por.join(', ') }}</p>
+                    }
+                    @for (o of n.lo_cuenta_otro; track o.item_id) {
+                      <p class="sp-item-det">{{ o.producto }} · lo dejó {{ o.dejado_por || 'sin nombre' }} para otra persona{{ o.ya_lo_conto_otra_persona ? ' · ya lo contó otra persona' : '' }}</p>
+                    }
+                    @if (n.sin_capturar.length) {
+                      <p class="sp-item-det sp-falta">Falta capturar ({{ n.sin_capturar.length }}): {{ nombresDe(n.sin_capturar) }}</p>
+                    }
+                  </li>
+                } @empty { <li class="sp-item-det">Este anaquel no tiene niveles dados de alta: las capturas van sin nivel.</li> }
               </ul>
-            } @else { <p class="sp-nomedido">Este anaquel no tiene mapa: no se puede decir qué falta.</p> }
+              @if (dv.sin_nivel.length) {
+                <h5 class="sp-h5">Capturados sin decir el nivel: {{ dv.sin_nivel.length }}</h5>
+                @for (p of dv.sin_nivel; track p.item_id) {
+                  <p class="sp-item-det">{{ p.producto }} · @if (p.cantidades) { {{ cantidadesTexto(p.cantidades) }} } @else { en {{ unidadesTexto(p.unidades) }} } · {{ p.por.join(', ') }}</p>
+                }
+              }
+              @if (dv.sin_nivel_sin_capturar.length) {
+                <p class="sp-item-det sp-falta">Del mapa, sin nivel conocido y sin capturar ({{ dv.sin_nivel_sin_capturar.length }}): {{ nombresDe(dv.sin_nivel_sin_capturar) }}</p>
+              }
+              @if (!desglose()?.ayudantes_medidos) { <p class="sp-nomedido">Sin medir: quién ayuda en cada nivel (falta la ayuda por niveles en el servidor).</p> }
+            } @else {
+              @if (lecturaDesglose() === 'error') {
+                <p class="sp-falla" role="alert">No se pudo leer nivel por nivel.
+                  <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="sp-btn" (click)="cargarDesglose(d.anaquel.id)"><span class="p-button-label">Reintentar</span></button>
+                </p>
+              } @else if (lecturaDesglose() === 'cargando') { <p class="sp-nomedido">Leyendo nivel por nivel…</p> }
+              @if (lecturaDesglose() === 'ok') { <p class="sp-nada">Nadie ha capturado en este conteo todavía.</p> } @else {
+              <h5 class="sp-h5">Productos capturados aquí: {{ v.capturados.length }}</h5>
+              <ul class="sp-items">
+                @for (p of v.capturados; track p.item_id) {
+                  <li class="sp-item-det">{{ p.producto }} ·
+                    @if (p.cantidades) { {{ cantidadesTexto(p.cantidades) }} } @else { en {{ unidadesTexto(p.unidades) }} }
+                    · {{ p.por.join(', ') }}</li>
+                }
+              </ul>
+              @if (d.mapa_medido) {
+                <h5 class="sp-h5">Productos que el mapa pone aquí y nadie ha capturado: {{ v.sin_capturar.length }}</h5>
+                <ul class="sp-items">
+                  @for (p of v.sin_capturar; track p.item_id) { <li class="sp-item-det">{{ p.producto }}{{ p.presentacion ? ' · ' + p.presentacion : '' }}</li> }
+                </ul>
+              } @else { <p class="sp-nomedido">Este anaquel no tiene mapa: no se puede decir qué falta.</p> }
+              }
+            }
             @if (v.estado === 'tomada') {
-              <!-- [ICR.UI.J] Primero ir con la persona: puede estar contando sin señal. Liberar le quita
-                   el anaquel a quien quizá sí está contando, así que va después y plegado. -->
-              <p class="sp-paso"><b>Primero:</b> ve con {{ v.tiene || 'quien lo tiene' }} al anaquel {{ d.anaquel.codigo }} y pregúntale si sigue contando. Puede estar sin señal.</p>
-              <details class="sp-det">
-                <summary>Si ya no puede seguir: liberar el anaquel</summary>
+              <!-- [ICR.UI.J] Primero ir con la persona: puede estar contando sin señal. [ICR.UI.S] Sólo
+                   con más de 15 min sin capturas (auditoría del PM). Liberar es un botón con borde
+                   que se confirma con UN toque, eligiendo el motivo (ronda 2 de la auditoría). -->
+              @if (sinCapturasLargo(d.anaquel.id)) {
+                <p class="sp-paso"><b>Primero:</b> ve con {{ v.tiene || 'quien lo tiene' }} al anaquel {{ d.anaquel.codigo }} y pregúntale si sigue contando. Puede estar sin señal.</p>
+              }
+              @if (confirmarLiberar() !== v.vuelta) {
                 <div class="sp-firma">
-                  <input pInputText class="sp-input" [ngModel]="motivoLiberar()" (ngModelChange)="motivoLiberar.set($event)" placeholder="Por qué se libera" aria-label="Por qué se libera" />
-                  <button pButton type="button" size="small" severity="secondary" class="sp-btn" [disabled]="motivoLiberar().trim().length < 4 || ocupado()" (click)="liberar(d, v.vuelta)"><span class="p-button-label">Liberar {{ d.anaquel.codigo }} para otra persona</span></button>
+                  <button pButton type="button" severity="secondary" [outlined]="true" class="sp-btn" [disabled]="ocupado()" (click)="confirmarLiberar.set(v.vuelta)"><span class="p-button-label">Liberar el anaquel {{ d.anaquel.codigo }}</span></button>
                   @if (msg('liberar'); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
-                  @else if (motivoLiberar().trim().length < 4) { <span class="sp-porque">Escribe por qué se libera.</span> }
                 </div>
-              </details>
+              } @else {
+                <div class="sp-confirma-lib" role="group" [attr.aria-label]="'¿Por qué se libera ' + d.anaquel.codigo + '?'">
+                  <p class="sp-paso"><b>¿Liberar {{ d.anaquel.codigo }}?</b> Se le quita a {{ v.tiene || 'quien lo tiene' }} y lo toma el siguiente que pida anaquel. Toca el motivo:</p>
+                  <div class="sp-firma">
+                    @for (mo of motivosLiberar; track mo) {
+                      <button pButton type="button" severity="secondary" [outlined]="true" class="sp-btn" [disabled]="ocupado()" (click)="liberar(d, v.vuelta, mo)"><span class="p-button-label">{{ mo }}</span></button>
+                    }
+                    <button pButton type="button" [text]="true" severity="secondary" class="sp-btn" (click)="confirmarLiberar.set(null)"><span class="p-button-label">No, déjalo</span></button>
+                  </div>
+                  @if (msg('liberar'); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
+                </div>
+              }
             }
           </div>
         }
         @if (!d.vueltas.length) { <p class="sp-nada">Este anaquel todavía no entra a la cola: nadie lo ha tomado.</p> }
-        <p class="sp-nomedido">Sin medir todavía: nivel por nivel y las capturas en vivo (el servidor aún no los publica).</p>
+
+        <!-- [ICR.UI.S] Capturas en vivo: las últimas 20, sin cantidades mientras ese conteo esté abierto. -->
+        <div class="sp-vivo">
+          <div class="sp-firma">
+            <button pButton type="button" severity="secondary" [outlined]="true" class="sp-btn" (click)="cargarEnVivo(d.anaquel.id)" [disabled]="lecturaEnVivo() === 'cargando'">
+              <span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span>
+              <span class="p-button-label">{{ enVivo() ? 'Actualizar capturas en vivo' : 'Capturas en vivo' }}</span>
+            </button>
+            @if (enVivo(); as ev) { <span class="sp-tenue">{{ edadDe(ev.leida_en) }}</span> }
+          </div>
+          @if (lecturaEnVivo() === 'error') { <p class="sp-falla" role="alert">No se pudieron leer las capturas en vivo. Toca el botón otra vez.</p> }
+          @if (enVivo(); as ev) {
+            <h5 class="sp-h5">Últimas {{ ev.capturas.length }} de {{ ev.total }} capturas</h5>
+            @if (ev.vueltas_abiertas.length) { <p class="sp-nomedido">Conteo abierto: no se muestran cantidades.</p> }
+            <ol class="sp-items sp-vivo-lista">
+              @for (c of ev.capturas; track c.scan_uuid) {
+                <li class="sp-item-det" [class.sp-deshecha]="c.deshecha">
+                  <b>{{ c.hora | date: 'HH:mm' }}</b> · {{ c.persona }} · {{ textoDelTipo(c.tipo) }} {{ c.producto }}{{ c.nivel ? ' · ' + c.nivel : ' · sin nivel' }}{{ c.cantidad ? ' · ' + cantidadesTexto([c.cantidad]) : '' }}
+                  @if (c.deshecha) { <span class="sp-tenue">(la deshizo)</span> }
+                  <span class="sp-tenue">{{ c.fuente_hora === 'telefono' ? 'hora de su teléfono' : 'hora en que llegó' }}{{ llegoTarde(c.hora, c.llego) ? ' · ' + llegoTarde(c.hora, c.llego) : '' }}</span>
+                </li>
+              } @empty { <li class="sp-item-det">Nadie ha capturado en este anaquel.</li> }
+            </ol>
+          }
+        </div>
+      }
+    </p-drawer>
+
+    <!-- [ICR.UI.S] Una persona (contrato §3): su recorrido de hoy, horas, ritmo y avisos. -->
+    <p-drawer [visible]="!!personaAbierta()" (visibleChange)="!$event && personaAbierta.set(null)" [position]="ladoDelDesglose()" [style]="estiloDelDesglose()"
+              [header]="personaAbierta()?.nombre || ''" styleClass="sp-desglose">
+      @if (personaAbierta(); as p) {
+        <dl class="sp-dl">
+          <dt>Dónde está</dt>
+          <dd>@if (p.ahora; as a) { {{ a.codigo }}{{ a.nivel ? ' · nivel ' + (a.nivel.nivel ?? a.nivel.codigo) : ' · todavía no escanea un nivel' }}{{ a.ayuda ? ' (ayuda por niveles)' : '' }}{{ a.desde ? ' · desde las ' + (a.desde | date: 'HH:mm') : '' }} } @else { sin anaquel ahora }</dd>
+          <dt>Última captura</dt>
+          <dd>@if (minutosDe(p); as m) { hace {{ m.minutos }} min ({{ m.fuente === 'telefono' ? 'hora de su teléfono' : 'cuando llegó' }}) } @else { ninguna todavía }</dd>
+          <dt>Hoy</dt>
+          <dd>{{ p.capturas_hoy }} {{ p.capturas_hoy === 1 ? 'captura' : 'capturas' }}{{ p.ritmo != null ? ' · ' + p.ritmo + ' por hora' : '' }}</dd>
+        </dl>
+        @if (minutosDe(p); as m) {
+          @if (p.ahora && m.minutos > minutosDetenido) { <p class="sp-paso"><b>Aviso:</b> lleva {{ m.minutos }} min sin capturas en {{ p.ahora.codigo }}. Ve con {{ p.nombre }}: puede estar sin señal.</p> }
+        }
+        @if (p.por_hora.length) {
+          <h5 class="sp-h5">Capturas por hora</h5>
+          <ul class="sp-horas">
+            @for (h of p.por_hora; track h.hora) { <li>{{ horaDe(h.hora) }}: <b>{{ h.capturas }}</b></li> }
+          </ul>
+          @if (p.con_hora_del_telefono < p.capturas_hoy) { <p class="sp-nomedido">{{ p.capturas_hoy - p.con_hora_del_telefono }} de {{ p.capturas_hoy }} sin hora del teléfono: cuentan a la hora en que llegaron.</p> }
+        }
+        <h5 class="sp-h5">Su recorrido de hoy</h5>
+        <ol class="sp-items">
+          @for (t of p.recorrido; track t.codigo + t.vuelta) {
+            <li class="sp-item-det">
+              <button type="button" class="sp-link sp-link-44" (click)="abrirAnaquel(t.aisle_id)">{{ t.codigo }}</button>
+              · {{ t.vuelta === 2 ? 'segundo' : 'primer' }} conteo{{ t.ayuda ? ' (ayuda)' : '' }}
+              · {{ t.inicio ? (t.inicio | date: 'HH:mm') : '—' }} a {{ t.estado === 'contando' ? 'ahora' : (t.fin ? (t.fin | date: 'HH:mm') : '—') }}
+              · {{ textoDelTramo(t.estado) }} · {{ t.capturas }} {{ t.capturas === 1 ? 'captura' : 'capturas' }}{{ t.niveles.length ? ' · ' + t.niveles.join(', ') : '' }}
+            </li>
+          } @empty { <li class="sp-item-det">Todavía no ha pasado por ningún anaquel.</li> }
+        </ol>
       }
     </p-drawer>
 
@@ -533,9 +701,9 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
     .sp-e-vacio_confirmado { background: var(--surface-200); }
     .sp-e-detenido { background: var(--bad-soft-bg); }
     .sp-bloque { display: flex; flex-direction: column; gap: var(--sp-2); }
-    .sp-h { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-bold); color: var(--fg-1); }
-    .sp-h4 { margin: var(--sp-2) 0 0; font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--fg-1); }
-    .sp-h5 { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--fg-2); }
+    .sp-h { margin: var(--sp-4) 0 0; font-size: var(--fs-lg); font-weight: var(--fw-bold); color: var(--fg-1); }
+    .sp-h4 { margin: var(--sp-4) 0 0; font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--fg-1); }
+    .sp-h5 { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--fg-2); }
     .sp-avisos, .sp-items, .sp-conds, .sp-mapa { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
     .sp-aviso-fila, .sp-item { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); }
     .sp-item-txt { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
@@ -546,7 +714,8 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
     .sp-nomedido { margin: 0; font-size: var(--fs-xs); color: var(--fg-3); }
     .sp-tabla { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
     .sp-tabla th, .sp-tabla td { text-align: left; padding: var(--sp-2); border-bottom: 1px solid var(--border-color); }
-    .sp-tabla .comm-num { text-align: right; font-variant-numeric: tabular-nums; }
+    .sp-num, .sp-tabla .sp-num { font-family: inherit; }
+    .sp-tabla .sp-num, :host ::ng-deep td.sp-num, :host ::ng-deep th.sp-num { text-align: right; font-variant-numeric: tabular-nums; }
     .sp-link { background: none; border: 0; padding: 0; color: var(--action); cursor: pointer; font: inherit; text-decoration: underline; }
     .sp-mapa { flex-direction: row; flex-wrap: wrap; }
     .sp-rack { display: flex; flex-direction: column; align-items: flex-start; min-width: 6.5rem; min-height: 44px; padding: var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-md); color: var(--fg-1); cursor: pointer; font: inherit; }
@@ -565,7 +734,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
     .sp-fuera-d { color: var(--fg-2); font-size: var(--fs-sm); flex: 1 1 12rem; }
     .sp-input { min-width: 12rem; }
     .sp-firma { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); }
-    .sp-btn { min-height: 44px; }
+    .sp-btn { min-height: 44px; min-width: 44px; }
     .sp-det summary { cursor: pointer; font-size: var(--fs-sm); color: var(--fg-2); min-height: 44px; display: flex; align-items: center; }
     .sp-peek-v { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-4); border-bottom: 1px solid var(--border-color); }
     .sp-dl { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
@@ -574,6 +743,26 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
     .sp-msg { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--ok-soft-fg); }
     .sp-msg--mal { color: var(--bad-soft-fg); }
     .sp-recontador { padding-bottom: var(--sp-2); border-bottom: 1px solid var(--border-color); }
+    /* [ICR.UI.S] Nivel por nivel: estado en texto + ícono; el borde izquierdo acompaña, no informa solo. */
+    .sp-niveles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+    .sp-nivel { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-left-width: 4px; border-radius: var(--r-md); }
+    .sp-n-contado { border-left-color: var(--ok-fg); }
+    .sp-n-vacio { border-left-color: var(--border-color); }
+    .sp-n-lo_cuenta_otro { border-left-color: var(--info-fg); }
+    .sp-n-pendiente { border-left-color: var(--warn-soft-fg); }
+    .sp-nivel-cab { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); color: var(--fg-1); }
+    .sp-nivel-est { margin-left: auto; display: inline-flex; gap: var(--sp-1); align-items: center; font-size: var(--fs-sm); font-weight: var(--fw-bold); }
+    .sp-falta { color: var(--fg-1); }
+    .sp-tenue { color: var(--fg-2); font-size: var(--fs-sm); }
+    .sp-bloque-txt { display: block; }
+    .sp-link-44 { min-height: 44px; display: inline-flex; align-items: center; text-align: left; }
+    .sp-gente td, .sp-gente th { vertical-align: middle; }
+    .sp-vivo { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-3); }
+    .sp-vivo-lista { gap: var(--sp-1); }
+    .sp-deshecha { text-decoration: line-through; }
+    .sp-confirma-lib { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); }
+    .sp-horas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+    .sp-horas b { color: var(--fg-1); margin-left: var(--sp-2); }
   `],
 })
 export class InventorySupervisorPanelComponent implements OnInit {
@@ -656,7 +845,93 @@ export class InventorySupervisorPanelComponent implements OnInit {
     return [{ label: 'Todas', value: 'todas' }, ...zs.map((z) => ({ label: ROTULO_ZONA(z), value: z }))];
   });
 
-  private readonly cola = computed<FilaDeCola[]>(() => (this.tablero()?.racks ?? []) as FilaDeCola[]);
+  /** `[ICR.UI.S]` La cola, con los minutos sin capturar por la hora del TELÉFONO cuando se sabe. */
+  private readonly cola = computed<FilaDeCola[]>(() =>
+    minutosConHoraDelTelefono((this.tablero()?.racks ?? []) as FilaDeCola[], this.lecturaGente() === 'ok' ? (this.piso()?.personas ?? null) : null, this.pisoRecibido(), this.ahora()));
+
+  // ── [ICR.UI.S] Lecturas del supervisor: la gente, nivel por nivel y capturas en vivo ──────
+  private readonly lectura = inject(InventorySupervisorLecturaApi);
+  readonly piso = signal<GenteDelFolio | null>(null);
+  readonly lecturaGente = signal<Lectura>('cargando');
+  /** Cuándo llegó la lectura de la gente (los minutos avanzan con el reloj de esta pantalla). */
+  readonly pisoRecibido = signal(Date.now());
+  readonly desglose = signal<DesgloseDelAnaquel | null>(null);
+  readonly lecturaDesglose = signal<Lectura>('cargando');
+  readonly enVivo = signal<CapturasEnVivo | null>(null);
+  readonly lecturaEnVivo = signal<Lectura | null>(null);
+  readonly personaAbierta = signal<PersonaDelPiso | null>(null);
+  /** `[ICR.UI.S]` La vuelta cuyo «Liberar» espera el toque de confirmación. */
+  readonly confirmarLiberar = signal<number | null>(null);
+  readonly minutosDetenido = MINUTOS_DETENIDO;
+  /** Los motivos de liberar: un toque confirma y deja dicho por qué (auditoría del PM, ronda 2). */
+  readonly motivosLiberar: readonly string[] = ['Ya no puede seguir', 'Se fue a otra tarea', 'Terminó su turno'];
+  readonly textoDelNivel = textoDelNivel;
+  readonly textoDelTipo = textoDelTipo;
+  readonly llegoTarde = llegoTarde;
+
+  cargarGente(): void {
+    this.lectura.people(this.countId()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (g) => {
+        this.piso.set(g);
+        this.pisoRecibido.set(Date.now());
+        this.lecturaGente.set('ok');
+        const abierta = this.personaAbierta();
+        if (abierta) this.personaAbierta.set(g.personas.find((p) => p.user_id === abierta.user_id) ?? abierta);
+      },
+      // ⛔ Una lectura fallida se dice; nunca una lista vacía de gente.
+      error: () => this.lecturaGente.set('error'),
+    });
+  }
+
+  cargarDesglose(id: string | null): void {
+    this.lecturaDesglose.set('cargando');
+    this.lectura.rack(this.countId(), id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => { this.desglose.set(d); this.lecturaDesglose.set('ok'); },
+      error: () => { this.desglose.set(null); this.lecturaDesglose.set('error'); },
+    });
+  }
+
+  cargarEnVivo(id: string | null): void {
+    this.lecturaEnVivo.set('cargando');
+    this.lectura.live(this.countId(), id, 20).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (v) => { this.enVivo.set(v); this.lecturaEnVivo.set('ok'); },
+      error: () => this.lecturaEnVivo.set('error'),
+    });
+  }
+
+  /** El nivel por nivel de una vuelta del anaquel abierto (sólo si la lectura es de ESTE anaquel). */
+  vueltaDelDesglose(vuelta: number): VueltaDelDesglose | null {
+    const d = this.desglose();
+    if (!d || this.lecturaDesglose() !== 'ok' || d.anaquel.id !== (this.anaquel()?.anaquel.id ?? null)) return null;
+    return d.vueltas.find((v) => v.vuelta === vuelta) ?? null;
+  }
+
+  abrirPersona(userId: string): void {
+    this.personaAbierta.set(this.piso()?.personas.find((p) => p.user_id === userId) ?? null);
+  }
+
+  /** Los minutos desde su última captura, avanzando con el reloj de esta pantalla. */
+  minutosDe(p: PersonaDelPiso): { minutos: number; fuente: 'telefono' | 'llegada' } | null {
+    if (!p.ultima_captura) return null;
+    return { minutos: p.ultima_captura.minutos + Math.max(0, Math.floor((this.ahora() - this.pisoRecibido()) / 60_000)), fuente: p.ultima_captura.fuente };
+  }
+
+  iconoNivel(e: EstadoDelNivel): string {
+    return e === 'contado' ? 'pi-check' : e === 'vacio' ? 'pi-minus-circle' : e === 'lo_cuenta_otro' ? 'pi-user' : 'pi-circle';
+  }
+  textoDelTramo(e: TramoDelRecorrido['estado']): string {
+    return e === 'contando' ? 'contando' : e === 'cerrado' ? 'lo cerró' : 'lo dejó';
+  }
+  nombresDe(xs: readonly ProductoDelMapa[]): string {
+    const n = xs.slice(0, 4).map((x) => x.producto).join(', ');
+    return xs.length > 4 ? `${n} y ${xs.length - 4} más` : n;
+  }
+  /** `2026-12-02T09:00` → «9:00 a 10:00». */
+  horaDe(h: string): string {
+    const hh = Number(h.slice(11, 13));
+    return Number.isFinite(hh) ? `${hh}:00 a ${hh + 1}:00` : h;
+  }
+  edadDe(iso: string): string { return `Leído ${haceCuanto(iso, this.ahora())}`; }
   readonly anaqueles = computed<AnaquelDelMapa[]>(() => {
     const zs = this.zonasVisibles();
     return anaquelesDelMapa(this.compuerta()?.mapa ?? [], this.cola()).filter((a) => zs.includes(a.zona) || (a.id === null && this.zonaElegida() === 'todas' && !this.compuerta()?.alcance?.zonas));
@@ -719,7 +994,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
     // paso es ir con ella, y liberar queda dentro del anaquel, después.
     const sinSenal = this.anaqueles().filter((a) => a.estado === 'detenido').sort((x, y) => (y.minutos_sin_capturar ?? 0) - (x.minutos_sin_capturar ?? 0));
     for (const a of sinSenal)
-      out.push({ clave: `det:${a.codigo}`, titulo: a.quien ?? a.codigo, detalle: `${a.codigo} · ${textoSinCapturas(a.minutos_sin_capturar)}`, boton: a.quien ? `Ir con ${a.quien}` : 'Ver el anaquel', accion: () => this.abrirAnaquel(a.id) });
+      out.push({ clave: `det:${a.codigo}`, titulo: a.quien ?? a.codigo, detalle: `${a.codigo} · ${textoSinCapturas(a.minutos_sin_capturar, a.fuente_minutos)}`, boton: a.quien ? `Ir con ${a.quien}` : 'Ver el anaquel', accion: () => this.abrirAnaquel(a.id) });
     const se = this.sinEquivalencia();
     if (se.length) {
       const n = se.length;
@@ -811,6 +1086,10 @@ export class InventorySupervisorPanelComponent implements OnInit {
       },
       error: (e: HttpErrorResponse) => { this.error.set(this.textoError(e)); this.cargando.set(false); },
     });
+    // `[ICR.UI.S]` La gente (hora del teléfono, nivel, ritmo, recorrido) y, si hay un anaquel abierto, su nivel por nivel.
+    this.cargarGente();
+    const abierto = this.anaquel();
+    if (abierto) this.cargarDesglose(abierto.anaquel.id);
     // ⛔ `[ICR.UI.J]` Un error de lectura se DICE («No se pudo leer…» y «—»): antes dejaba el
     // tablero en null y la pantalla pintaba cero anaqueles cerrados y «Nada pendiente».
     this.svc.rackBoard(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -856,9 +1135,19 @@ export class InventorySupervisorPanelComponent implements OnInit {
   rotulosZonas(zs: readonly string[]): string { return zs.map(ROTULO_ZONA).join(', '); }
   anaquelesDeZona(z: string): AnaquelDelMapa[] { return this.anaqueles().filter((a) => a.zona === z); }
   codigos(it: PendienteDeCompuerta): string { return (it.donde_buscar ?? []).map((d) => d.codigo).join(', '); }
-  cantidadesTexto(cs: { cantidad: number; unidad: string }[]): string { return cs.map((c) => `${Number(c.cantidad).toLocaleString('es-MX')} ${c.unidad}`).join(' + '); }
+  cantidadesTexto(cs: { cantidad: number; unidad: string }[]): string { return cs.map((c) => `${Number(c.cantidad).toLocaleString('es-MX')} ${unidadEnPalabras(c.unidad, Number(c.cantidad))}`).join(' + '); }
+  /** `[ICR.UI.S]` «en cajas y piezas»: palabras, nunca siglas (auditoría visual del PM, 🟠3). */
+  unidadesTexto(us: readonly string[]): string { return listaEnPalabras(us.map((u) => unidadEnPalabras(u, 2))); }
+  /**
+   * `[ICR.UI.S]` ¿Lleva más de 15 min sin capturas quien tiene este anaquel? Sólo entonces el desglose
+   * dice «Primero: ve con …» (auditoría visual del PM, 🟠1). Con la hora del teléfono cuando la hay.
+   */
+  sinCapturasLargo(aisleId: string | null): boolean {
+    const a = this.anaqueles().find((x) => x.id === aisleId);
+    return !!a && a.minutos_sin_capturar != null && a.minutos_sin_capturar > MINUTOS_DETENIDO;
+  }
   textoVuelta(e: string): string {
-    return e === 'tomada' ? 'en curso' : e === 'cerrada' ? 'cerrada' : e === 'vacio_confirmado' ? 'vacío confirmado' : e === 'libre' ? 'sin tomar' : 'sin fila en la cola';
+    return e === 'tomada' ? 'en curso' : e === 'cerrada' ? 'cerrada' : e === 'vacio_confirmado' ? 'vacío confirmado' : e === 'libre' ? 'sin tomar' : 'todavía no empieza';
   }
   ayudaCondicion(k: CondicionDeCompuerta): string {
     if (k.clave === 'pasan_a_cero_recontados') return 'Kepler tiene existencia y nadie lo contó: otra persona lo busca antes del cero.';
@@ -900,15 +1189,26 @@ export class InventorySupervisorPanelComponent implements OnInit {
 
   abrirAnaquel(id: string | null): void {
     this.motivoLiberar.set('');
+    this.confirmarLiberar.set(null);
+    this.personaAbierta.set(null);
+    this.enVivo.set(null);
+    this.lecturaEnVivo.set(null);
     this.api.rack(this.countId(), id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (d) => this.anaquel.set(d),
+      // ⛔ `[ICR.UI.S]` Una forma inesperada (servidor sin la ruta) se dice; nunca truena la plantilla.
+      next: (d) => {
+        if (d && Array.isArray(d.vueltas) && d.anaquel) this.anaquel.set({ ...d, vueltas: d.vueltas.filter((v) => !!v).map((v) => ({ ...v, pasaron: v.pasaron ?? [], capturados: v.capturados ?? [], sin_capturar: v.sin_capturar ?? [] })) });
+        else this.avisar('general', 'No se pudo abrir el anaquel: el servidor no devolvió el detalle esperado.', true);
+      },
       error: (e: HttpErrorResponse) => this.avisar('general', `No se pudo abrir el anaquel: ${this.textoError(e)}`, true),
     });
+    // `[ICR.UI.S]` Nivel por nivel, en paralelo (si falla, el detalle de la compuerta queda y se dice).
+    this.cargarDesglose(id);
   }
 
-  liberar(d: DetalleDeAnaquel, vuelta: number): void {
+  liberar(d: DetalleDeAnaquel, vuelta: number, motivo?: string): void {
     // Al liberar se cierra el detalle: lo que salió bien se dice arriba; un error, junto al botón.
-    this.correr(this.api.release(this.countId(), d.anaquel.id, vuelta, this.motivoLiberar().trim()), 'liberar', `Liberaste ${d.anaquel.codigo}. Lo toma el siguiente que pida anaquel.`, () => {
+    this.confirmarLiberar.set(null);
+    this.correr(this.api.release(this.countId(), d.anaquel.id, vuelta, (motivo ?? this.motivoLiberar()).trim()), 'liberar', `Liberaste ${d.anaquel.codigo}. Lo toma el siguiente que pida anaquel.`, () => {
       this.anaquel.set(null);
     }, 'general');
   }

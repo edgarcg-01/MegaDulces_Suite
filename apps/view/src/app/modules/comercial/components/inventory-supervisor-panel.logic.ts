@@ -21,6 +21,8 @@ export interface FilaDeCola {
   minutos_sin_capturar: number | null;
   productos_capturados: number;
   closed_empty?: boolean | null;
+  /** `[ICR.UI.S]` De qué reloj salen los minutos: el del teléfono (lecturas del supervisor) o la llegada (la cola). */
+  fuente_minutos?: 'telefono' | 'llegada';
 }
 
 export type EstadoAnaquel =
@@ -135,7 +137,9 @@ export function lineasDeAvance(cola: readonly FilaDeCola[], ids: ReadonlySet<str
 }
 
 /** `[ICR.UI.J]` La línea del aviso: lo que se sabe (minutos sin RECIBIR) y la duda honesta. */
-export function textoSinCapturas(minutos: number | null): string {
+export function textoSinCapturas(minutos: number | null, fuente?: 'telefono' | 'llegada'): string {
+  // `[ICR.UI.S]` Con la hora del TELÉFONO se sabe cuándo capturó de verdad (aunque haya subido tarde).
+  if (fuente === 'telefono' && minutos != null) return `Sin capturas hace ${minutos} min (hora de su teléfono)`;
   return minutos == null
     ? 'Sin capturas recibidas (puede estar sin señal)'
     : `Sin capturas recibidas hace ${minutos} min (puede estar sin señal)`;
@@ -214,6 +218,8 @@ export interface AnaquelDelMapa {
   /** Quién lo tiene ahora (cualquier vuelta). */
   quien: string | null;
   minutos_sin_capturar: number | null;
+  /** `[ICR.UI.S]` De qué reloj salen los minutos. */
+  fuente_minutos: 'telefono' | 'llegada';
 }
 
 /**
@@ -237,6 +243,7 @@ export function anaquelesDelMapa(
       estado: estadoDelAnaquel(fs),
       quien: tomada?.holder?.name ?? null,
       minutos_sin_capturar: tomada ? (tomada.minutos_sin_capturar ?? tomada.minutos_tomado) : null,
+      fuente_minutos: tomada?.fuente_minutos ?? 'llegada',
     };
   };
   const out = mapa.map((m) => fila(m.id, m.codigo, m.zona));
@@ -296,3 +303,87 @@ export function haceCuanto(iso: string | null, ahora: number): string {
 }
 
 export const ROTULO_ZONA = (z: string): string => (z === 'T' ? 'Tienda' : z === 'B' ? 'Bodega' : z === '-' ? 'Sin zona' : z);
+
+/** `[ICR.UI.S]` Las unidades de Kepler en palabras del piso (singular, plural). */
+const UNIDADES_EN_PALABRAS: Readonly<Record<string, readonly [string, string]>> = {
+  CJA: ['caja', 'cajas'],
+  CAJ: ['caja', 'cajas'],
+  PZA: ['pieza', 'piezas'],
+  PZ: ['pieza', 'piezas'],
+  PAQ: ['paquete', 'paquetes'],
+  BTO: ['bulto', 'bultos'],
+  CUB: ['cubeta', 'cubetas'],
+  KG: ['kilo', 'kilos'],
+  DSP: ['exhibidor', 'exhibidores'],
+  EXH: ['exhibidor', 'exhibidores'],
+  BOL: ['bolsa', 'bolsas'],
+  FRA: ['frasco', 'frascos'],
+};
+
+/**
+ * `[ICR.UI.S]` «CJA» → «cajas» (auditoría visual del PM, 🟠3: palabras, nunca siglas). Una sigla que
+ * no se conoce se deja en minúsculas, tal cual: se dice lo que hay, no se inventa.
+ */
+export function unidadEnPalabras(unidad: string | null | undefined, cantidad = 2): string {
+  const u = (unidad ?? '').trim();
+  if (!u || u === 'sin unidad') return 'sin unidad';
+  const p = UNIDADES_EN_PALABRAS[u.toUpperCase()];
+  if (!p) return u.toLowerCase();
+  return Math.abs(cantidad) === 1 ? p[0] : p[1];
+}
+
+/** «cajas», «cajas y piezas», «cajas, piezas y paquetes» (sin repetir). */
+export function listaEnPalabras(xs: readonly string[]): string {
+  const u = [...new Set(xs)];
+  if (u.length <= 1) return u[0] ?? '';
+  return `${u.slice(0, -1).join(', ')} y ${u[u.length - 1]}`;
+}
+
+/** Lo mínimo de una persona de `GET …/supervisor/people` que usa la cola. */
+export interface UltimaDeLaPersona {
+  user_id: string;
+  ultima_captura: { hora: string; fuente: 'telefono' | 'llegada'; minutos: number } | null;
+}
+
+/**
+ * ⭐ `[ICR.UI.S]` **«Sin capturas hace N min» con la hora del TELÉFONO.** La cola (A) mide desde que
+ * la última captura LLEGÓ: una tanda que sube tarde parece recién capturada y un teléfono sin señal
+ * parece parado. Aquí, para cada anaquel tomado, se toman los minutos desde la última captura de quien
+ * lo tiene por la hora de su teléfono (lectura de la gente), sin pasar de los minutos desde que tomó
+ * el anaquel (antes de eso estaba en otro). Los minutos avanzan con el reloj de esta pantalla desde
+ * que se leyó el dato. Sin dato de la persona, o si su última hora es la de llegada, queda lo de la cola.
+ */
+export function minutosConHoraDelTelefono(
+  cola: readonly FilaDeCola[],
+  gente: readonly UltimaDeLaPersona[] | null,
+  recibidoEn: number,
+  ahora: number,
+): FilaDeCola[] {
+  if (!gente?.length) return [...cola];
+  const corre = Math.max(0, Math.floor((ahora - recibidoEn) / 60_000));
+  return cola.map((f) => {
+    if (f.status !== 'taken' || !f.holder) return f;
+    const u = gente.find((p) => p.user_id === f.holder?.user_id)?.ultima_captura;
+    if (!u || u.fuente !== 'telefono') return f;
+    const tel = u.minutos + corre;
+    const tomado = f.minutos_tomado;
+    return { ...f, minutos_sin_capturar: tomado != null ? Math.min(tel, tomado) : tel, fuente_minutos: 'telefono' };
+  });
+}
+
+/** `[ICR.UI.S]` El estado de un nivel en palabras del piso. */
+export function textoDelNivel(estado: 'contado' | 'vacio' | 'lo_cuenta_otro' | 'pendiente'): string {
+  return estado === 'contado' ? 'Contado' : estado === 'vacio' ? 'Vacío' : estado === 'lo_cuenta_otro' ? 'Lo cuenta otra persona' : 'Falta contar';
+}
+
+/** `[ICR.UI.S]` «Suma» / «Corrige» / «Deshizo» (la captura en vivo, en palabras). */
+export function textoDelTipo(tipo: 'suma' | 'reemplaza' | 'deshace'): string {
+  return tipo === 'suma' ? 'Sumó' : tipo === 'reemplaza' ? 'Capturó' : 'Deshizo una captura';
+}
+
+/** `[ICR.UI.S]` «llegó 25 min después»: sólo si subió más de 2 min tarde (sin señal en el piso). */
+export function llegoTarde(hora: string, llego: string): string | null {
+  const d = Date.parse(llego) - Date.parse(hora);
+  if (!Number.isFinite(d) || d <= 120_000) return null;
+  return `llegó ${Math.round(d / 60_000)} min después`;
+}

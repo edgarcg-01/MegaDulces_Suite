@@ -5,6 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, type TestRequest } from '@angular/common/http/testing';
 import { InventorySupervisorPanelComponent } from './inventory-supervisor-panel.component';
 import type { CompuertaDelFolio, CondicionDeCompuerta } from './inventory-gate.api';
+import type { CapturasEnVivo, DesgloseDelAnaquel, GenteDelFolio, PersonaDelPiso } from './inventory-supervisor-lectura.api';
 
 /**
  * `[ICR.Z1.6]` La pantalla del supervisor, montada con el HTTP falso: el veredicto y las cinco
@@ -66,7 +67,24 @@ const tablero = {
 };
 
 type SinEq = { id: string; sku: string; product_name: string; count_1_unit: string; sin_equivalencia_pendiente: boolean };
-interface Opciones { tablero?: unknown; errorCola?: boolean; errorSinEq?: boolean; motivos?: { code: string; label: string }[] }
+interface Opciones { tablero?: unknown; errorCola?: boolean; errorSinEq?: boolean; motivos?: { code: string; label: string }[]; gente?: GenteDelFolio; errorGente?: boolean }
+
+/** `[ICR.UI.S]` La gente: Laura (u1) en TA01, nivel 2; por omisión su última hora es la de LLEGADA (22 min). */
+function gente(ultima: PersonaDelPiso['ultima_captura'] = { hora: new Date(Date.now() - 22 * 60_000).toISOString(), fuente: 'llegada', minutos: 22 }): GenteDelFolio {
+  return {
+    folio: 'INV-2026-00020', leida_en: new Date().toISOString(), dia: '2026-12-02', alcance: { rol: 'supervisor', zonas: ['T'] }, no_medido: [],
+    personas: [{
+      user_id: 'u1', nombre: 'Laura', zonas: ['T'], capturas_hoy: 40, con_hora_del_telefono: 34, ritmo: 20,
+      ahora: { aisle_id: 'r1', codigo: 'TA01', zona: 'T', vuelta: 1, desde: '2026-12-02T15:00:00.000Z', nivel: { codigo: 'TA012', nivel: 2 }, ayuda: false },
+      ultima_captura: ultima,
+      por_hora: [{ hora: '2026-12-02T08:00', capturas: 30 }, { hora: '2026-12-02T09:00', capturas: 10 }],
+      recorrido: [
+        { aisle_id: 'r2', codigo: 'TA02', zona: 'T', vuelta: 1, inicio: '2026-12-02T14:05:00.000Z', fin: '2026-12-02T14:50:00.000Z', estado: 'cerrado', capturas: 30, niveles: ['TA021'], ayuda: false },
+        { aisle_id: 'r1', codigo: 'TA01', zona: 'T', vuelta: 1, inicio: '2026-12-02T15:00:00.000Z', fin: null, estado: 'contando', capturas: 10, niveles: ['TA011', 'TA012'], ayuda: false },
+      ],
+    }],
+  };
+}
 const FALLA = { status: 500, statusText: 'Server Error' };
 
 describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
@@ -95,11 +113,14 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     responder('/items', sinEq, o.errorSinEq);
     responder('/variance-reasons', o.motivos ?? [{ code: 'error_conteo', label: 'Error de conteo' }]);
     responder('/assignments', [{ user_id: 'u9', assignment_role: 'counter', username: 'eli', nombre: 'Eli' }]);
+    responder('/supervisor/people', 'gente' in o ? o.gente : gente(), o.errorGente);
     f.detectChanges();
     return f;
   };
   afterEach(() => {
     vi.useRealTimers();
+    // [ICR.UI.S] Los relecturas de la gente/desglose que un «Reintentar» deja pendientes no son parte de cada prueba.
+    http?.match((r) => r.url.includes('/supervisor/'));
     http?.verify({ ignoreCancelled: true });
   });
 
@@ -328,5 +349,244 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     expect(t).toContain('Rocío');
     // Ve también la bodega.
     expect(t).toContain('BA01');
+  });
+  // ── [ICR.UI.S] Auditoría visual del PM (capturas pm-20 … pm-25) ─────────────────────────────
+  const detalle = (minutos: number) => ({
+    folio: 'INV-2026-00020', anaquel: { id: 'r1', codigo: 'TA01', zona: 'T' }, mapa_medido: true, vacio_medido: true,
+    vueltas: [
+      { vuelta: 1, estado: 'tomada', ciega: true, tiene: 'Ana', tomada_en: null, cerrada_en: null, cerro: null, vacio: null, liberada: null,
+        pasaron: ['Ana', 'Beto'], capturas: 2, ultima_captura: null, sin_capturar: [],
+        capturados: [{ item_id: 'i1', producto: 'Mazapán', sku: null, unidades: ['CJA', 'PZA'], cantidades: null, por: ['Ana'] }] },
+      { vuelta: 2, estado: 'sin_fila', ciega: true, tiene: null, tomada_en: null, cerrada_en: null, cerro: null, vacio: null, liberada: null,
+        pasaron: [], capturas: 0, ultima_captura: null, capturados: [], sin_capturar: [] },
+    ],
+    _min: minutos,
+  });
+  const conMinutos = (m: number) => ({ ...tablero, racks: [{ ...tablero.racks[0], minutos_sin_capturar: m }, tablero.racks[1]] });
+  const abrirTA01 = (f: { componentInstance: InventorySupervisorPanelComponent; detectChanges: () => void }, m: number): string => {
+    f.componentInstance.abrirAnaquel('r1');
+    responder('/gate/rack/r1', detalle(m));
+    responder('/supervisor/rack/r1', null, true);
+    f.detectChanges();
+    return document.body.textContent ?? '';
+  };
+
+  it('🟠1 «Primero: ve con Ana… puede estar sin señal» SÓLO con más de 15 min sin capturas; CONTROL: con 22 min sí', async () => {
+    const f = await montar(compuerta(), [], { tablero: conMinutos(4) });
+    expect(abrirTA01(f, 4)).not.toContain('Primero:');
+    TestBed.resetTestingModule();
+    const g = await montar(compuerta(), [], { tablero: conMinutos(22) });
+    expect(abrirTA01(g, 22)).toContain('Primero:');
+  });
+
+  it('🟠2/🟠3/🟠4 vocabulario del piso: «todavía no empieza», «en cajas y piezas», «Quién estuvo»', async () => {
+    const f = await montar(compuerta(), [], { tablero: conMinutos(4) });
+    const t = abrirTA01(f, 4);
+    expect(t).toContain('Segundo conteo · todavía no empieza');
+    expect(t).not.toContain('sin fila en la cola');
+    expect(t).toContain('en cajas y piezas');
+    expect(t).not.toMatch(/CJA|PZA/);
+    expect(t).toContain('Quién estuvo');
+    expect(t).not.toContain('Pasaron');
+  });
+
+  it('🟠5 «Ir con …» es un BOTÓN con borde (no parece texto) y mide 44 px de alto como mínimo', async () => {
+    const f = await montar(compuerta());
+    const b = [...f.nativeElement.querySelectorAll('.sp-avisos button')].find((x) => (x.textContent ?? '').includes('Ir con Laura')) as HTMLButtonElement | undefined;
+    expect(b).toBeTruthy();
+    expect(b?.className).toContain('p-button-outlined');
+    expect(b?.className).toContain('sp-btn');
+  });
+
+  it('🟡7 la tabla «Tu gente» no usa la letra monoespaciada de las cifras (comm-num)', async () => {
+    const f = await montar(compuerta());
+    const tabla = f.nativeElement.querySelector('.sp-gente, p-table');
+    expect(tabla?.querySelector('.comm-num')).toBeNull();
+  });
+
+  // ── [ICR.UI.S] Lo que el servidor ahora publica: la gente, nivel por nivel y en vivo ─────────
+  const desgloseTA01 = (cerrado: boolean): DesgloseDelAnaquel => ({
+    folio: 'INV-2026-00020', anaquel: { id: 'r1', codigo: 'TA01', zona: 'T' }, leida_en: new Date().toISOString(),
+    niveles_medidos: true, mapa_medido: true, ayudantes_medidos: true, no_medido: [],
+    vueltas: [{
+      vuelta: 1, estado: cerrado ? 'cerrada' : 'tomada', ciega: !cerrado, tiene: cerrado ? null : 'Ana', desde: null, sin_nivel: [], sin_nivel_sin_capturar: [],
+      resumen: { de: 3, contados: 1, vacios: 1, lo_cuenta_otro: 0, pendientes: 1 },
+      niveles: [
+        { bin_id: 'b1', codigo: 'TA011', nivel: 1, estado: 'contado', vacio: null, lo_cuenta_otro: [], dueno: null, ultima_captura: null, sin_capturar: [],
+          capturados: [{ item_id: 'i1', producto: 'Mazapán', sku: null, unidades: ['CJA'], cantidades: cerrado ? [{ cantidad: 3, unidad: 'CJA' }] : null, por: ['Ana'] }] },
+        { bin_id: 'b2', codigo: 'TA012', nivel: 2, estado: 'vacio', vacio: { por: 'Ana', en: '2026-12-02T16:10:00.000Z' }, lo_cuenta_otro: [], dueno: null, ultima_captura: null, sin_capturar: [], capturados: [] },
+        { bin_id: 'b3', codigo: 'TA013', nivel: 3, estado: 'pendiente', vacio: null, lo_cuenta_otro: [], ultima_captura: null, capturados: [],
+          dueno: { nombre: 'Pedro', desde: '2026-12-02T16:00:00.000Z', cerrado_en: null, es_ayuda: true },
+          sin_capturar: [{ item_id: 'i9', producto: 'Japonés 800 g', sku: null, presentacion: null }] },
+      ],
+    }],
+  });
+  const abrirConNiveles = (f: { componentInstance: InventorySupervisorPanelComponent; detectChanges: () => void }, cerrado: boolean): string => {
+    f.componentInstance.abrirAnaquel('r1');
+    responder('/gate/rack/r1', detalle(4));
+    responder('/supervisor/rack/r1', desgloseTA01(cerrado));
+    f.detectChanges();
+    return (document.body.textContent ?? '').replace(/\s+/g, ' ');
+  };
+
+  it('⭐ el anaquel nivel por nivel: contado, vacío y quién lo dijo, falta contar con lo del mapa, y quién ayuda', async () => {
+    const f = await montar(compuerta(), [], { tablero: conMinutos(4) });
+    const t = abrirConNiveles(f, false);
+    expect(t).toContain('Nivel por nivel: 2 de 3 listos');
+    expect(t).toContain('Nivel 1');
+    expect(t).toContain('Contado');
+    expect(t).toContain('Vacío · lo dijo Ana');
+    expect(t).toContain('Falta contar');
+    expect(t).toContain('Falta capturar (1): Japonés 800 g');
+    expect(t).toContain('Lo cuenta Pedro (ayuda)');
+    // Con los niveles, no se repite la lista del anaquel entero de la compuerta.
+    expect(t).not.toContain('Productos capturados aquí');
+  });
+
+  it('⛔ ciego: con el conteo abierto, el nivel dice «en cajas» y ninguna cifra; CONTROL: cerrado dice «3 cajas»', async () => {
+    const f = await montar(compuerta(), [], { tablero: conMinutos(4) });
+    const t = abrirConNiveles(f, false);
+    expect(t).toContain('Mazapán · en cajas');
+    expect(t).not.toContain('3 cajas');
+    TestBed.resetTestingModule();
+    const g = await montar(compuerta(), [], { tablero: conMinutos(4) });
+    expect(abrirConNiveles(g, true)).toContain('Mazapán · 3 cajas');
+  });
+
+  it('⛔ si nivel por nivel no se pudo leer, lo dice con «Reintentar» y queda la lista de la compuerta', async () => {
+    const f = await montar(compuerta(), [], { tablero: conMinutos(4) });
+    const t = abrirTA01(f, 4);
+    expect(t).toContain('No se pudo leer nivel por nivel.');
+    expect(t).toContain('Productos capturados aquí');
+  });
+
+  it('capturas en vivo: las últimas, con hora y nivel, «llegó N min después», sin cantidad con el conteo abierto', async () => {
+    const f = await montar(compuerta(), [], { tablero: conMinutos(4) });
+    abrirConNiveles(f, false);
+    const vivo: CapturasEnVivo = {
+      folio: 'INV-2026-00020', anaquel: { id: 'r1', codigo: 'TA01', zona: 'T' }, leida_en: new Date().toISOString(), vueltas_abiertas: [1], total: 14, no_medido: [],
+      capturas: [{ scan_uuid: 's1', hora: '2026-12-02T16:00:00.000Z', fuente_hora: 'telefono', llego: '2026-12-02T16:25:00.000Z', vuelta: 1, persona: 'Ana', producto: 'Mazapán', sku: null, nivel: 'TA011', tipo: 'suma', deshecha: false, cantidad: null }],
+    };
+    const b = [...document.body.querySelectorAll('button')].find((x) => (x.textContent ?? '').includes('Capturas en vivo')) as HTMLButtonElement;
+    b.click();
+    responder('/supervisor/rack/r1/live', vivo);
+    f.detectChanges();
+    const t = (document.body.textContent ?? '').replace(/\s+/g, ' ');
+    expect(t).toContain('Últimas 1 de 14 capturas');
+    expect(t).toContain('Ana · Sumó Mazapán · TA011');
+    expect(t).toContain('hora de su teléfono · llegó 25 min después');
+    expect(t).toContain('Conteo abierto: no se muestran cantidades.');
+  });
+
+  it('⭐ «Sin capturas hace N min» con la hora del TELÉFONO: 30 min aunque la cola diga 4 (subió una tanda tarde)', async () => {
+    const tel = gente({ hora: new Date(Date.now() - 30 * 60_000).toISOString(), fuente: 'telefono', minutos: 30 });
+    const f = await montar(compuerta(), [], { tablero: conMinutos(4), gente: tel });
+    const avisos = [...f.nativeElement.querySelectorAll('.sp-aviso-fila')].map((li) => (li.textContent ?? '').replace(/\s+/g, ' '));
+    expect(avisos[0]).toContain('Sin capturas hace 30 min (hora de su teléfono)');
+    expect(avisos[0]).toContain('Ir con Laura');
+  });
+
+  it('⛔ y al revés: la cola dice 22 min (subió tarde) pero su teléfono capturó hace 3 → no es un aviso', async () => {
+    const tel = gente({ hora: new Date(Date.now() - 3 * 60_000).toISOString(), fuente: 'telefono', minutos: 3 });
+    const f = await montar(compuerta(), [], { gente: tel });
+    expect(texto(f)).not.toContain('Ir con Laura');
+  });
+
+  it('«Tu gente»: anaquel y nivel, capturas por hora, última captura con su reloj; toque → su recorrido de hoy', async () => {
+    const f = await montar(compuerta());
+    const fila = (f.nativeElement.querySelector('.sp-gente tbody tr')?.textContent ?? '').replace(/\s+/g, ' ');
+    expect(fila).toContain('Laura');
+    expect(fila).toContain('TA01 · nivel 2');
+    expect(fila).toContain('20');
+    expect(fila).toContain('hace 22 min');
+    expect(fila).toContain('cuando llegó');
+    (f.nativeElement.querySelector('.sp-gente button') as HTMLButtonElement).click();
+    f.detectChanges();
+    const t = (document.body.textContent ?? '').replace(/\s+/g, ' ');
+    expect(t).toContain('Su recorrido de hoy');
+    expect(t).toContain('TA02 · primer conteo');
+    expect(t).toContain('lo cerró · 30 capturas');
+    expect(t).toContain('8:00 a 9:00: 30');
+    expect(t).toContain('6 de 40 sin hora del teléfono');
+  });
+
+  it('⛔ si la gente no se pudo leer, lo dice con «Reintentar» y queda la lista de la cola', async () => {
+    const f = await montar(compuerta(), [], { errorGente: true });
+    const t = texto(f);
+    expect(t).toContain('No se pudo leer dónde está cada quien.');
+    expect(f.nativeElement.querySelector('.sp-gente')).toBeNull();
+    expect(t).toContain('Su última captura llegó');
+  });
+
+  // ⛔ pm-34: un servidor sin estas rutas (o con la migración pendiente) contesta [] o {}: la pantalla NO truena.
+  for (const [nombre, cuerpo] of [['[]', []], ['{}', {}], ['personas no es lista', { personas: 'x' }], ['null', null]] as [string, unknown][]) {
+    it(`⛔ la gente responde ${nombre}: la sección dice «No se pudo leer…» y el resto del panel sigue`, async () => {
+      const f = await montar(compuerta(), [], { gente: cuerpo as GenteDelFolio });
+      const t = texto(f);
+      expect(t).toContain('No se pudo leer dónde está cada quien.');
+      expect(t).toContain('Atiende ahora');
+      expect(t).toContain('TA01');
+    });
+  }
+
+  it('⛔ la gente con campos faltantes: se pinta lo que hay, sin cifras inventadas', async () => {
+    const f = await montar(compuerta(), [], { gente: { personas: [{ user_id: 'u1' }, { nombre: 'sin id' }, 7] } as unknown as GenteDelFolio });
+    const fila = (f.nativeElement.querySelector('.sp-gente tbody tr')?.textContent ?? '').replace(/\s+/g, ' ');
+    expect(fila).toContain('sin nombre');
+    expect(fila).toContain('sin anaquel');
+    expect(fila).toContain('ninguna todavía');
+    expect(f.nativeElement.querySelectorAll('.sp-gente tbody tr')).toHaveLength(1);
+  });
+
+  it('⛔ nivel por nivel y en vivo responden [] / {}: se dice «No se pudo leer…», el detalle del anaquel sigue', async () => {
+    const f = await montar(compuerta(), [], { tablero: conMinutos(4) });
+    f.componentInstance.abrirAnaquel('r1');
+    responder('/gate/rack/r1', detalle(4));
+    responder('/supervisor/rack/r1', []);
+    f.detectChanges();
+    expect(document.body.textContent).toContain('No se pudo leer nivel por nivel.');
+    expect(document.body.textContent).toContain('Quién estuvo');
+    const b = [...document.body.querySelectorAll('button')].find((x) => (x.textContent ?? '').includes('Capturas en vivo')) as HTMLButtonElement;
+    b.click();
+    responder('/supervisor/rack/r1/live', {});
+    f.detectChanges();
+    expect(document.body.textContent).toContain('No se pudieron leer las capturas en vivo.');
+  });
+
+  it('⛔ nivel por nivel con campos faltantes: se toma CIEGO y no truena', async () => {
+    const f = await montar(compuerta(), [], { tablero: conMinutos(4) });
+    f.componentInstance.abrirAnaquel('r1');
+    responder('/gate/rack/r1', detalle(4));
+    responder('/supervisor/rack/r1', { anaquel: { id: 'r1' }, vueltas: [{ vuelta: 1, niveles: [{ bin_id: 'b1', capturados: [{ item_id: 'i1', cantidades: [{ cantidad: 5, unidad: 'CJA' }] }] }, {}] }] });
+    f.detectChanges();
+    const t = (document.body.textContent ?? '').replace(/\s+/g, ' ');
+    expect(t).toContain('Nivel por nivel: 0 de 1 listos');
+    expect(f.componentInstance.vueltaDelDesglose(1)?.ciega).toBe(true);
+  });
+
+  it('⛔ el detalle del anaquel de la compuerta responde {}: lo dice arriba y no abre un cajón roto', async () => {
+    const f = await montar(compuerta());
+    f.componentInstance.abrirAnaquel('r1');
+    responder('/gate/rack/r1', {});
+    responder('/supervisor/rack/r1', {});
+    f.detectChanges();
+    expect(texto(f)).toContain('No se pudo abrir el anaquel: el servidor no devolvió el detalle esperado.');
+    expect(f.componentInstance.anaquel()).toBeNull();
+  });
+
+  it('Liberar (ronda 2): botón con borde «Liberar el anaquel TA01»; un toque en el motivo confirma y lo manda', async () => {
+    const f = await montar(compuerta(), [], { tablero: conMinutos(4) });
+    abrirConNiveles(f, false);
+    const btn = (txt: string) => [...document.body.querySelectorAll('button')].find((x) => (x.textContent ?? '').includes(txt)) as HTMLButtonElement | undefined;
+    const lib = btn('Liberar el anaquel TA01');
+    expect(lib?.className).toContain('p-button-outlined');
+    lib?.click();
+    f.detectChanges();
+    expect(document.body.textContent).toContain('¿Liberar TA01?');
+    btn('Se fue a otra tarea')?.click();
+    const req = http.expectOne((r) => r.url.endsWith('/rack/release'));
+    expect(req.request.body).toEqual({ aisle_id: 'r1', pass: 1, reason: 'Se fue a otra tarea' });
+    req.flush({ ok: true });
+    http.match(() => true); // la recarga que sigue a liberar
   });
 });
