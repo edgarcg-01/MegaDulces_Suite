@@ -127,3 +127,48 @@ describe('[ALC.2.7] KeplerClienteSinkAdapter — apagado por default', () => {
     }
   }, 120000);
 });
+
+/**
+ * `[ALC.2.9]` **El candado del que depende todo lo demás: que la clave sea ÚNICA en Kepler.**
+ *
+ * El sink no bloquea la tabla a propósito (Kepler está en uso): entre que lee el consecutivo de las
+ * 10 bases y escribe, alguien puede dar de alta allá con la misma clave. El diseño confía en que esa
+ * segunda escritura **rebote contra la llave primaria**. Si `md.kdud` no tiene esa llave, no rebota:
+ * quedan dos clientes con la misma clave, en silencio, y eso se arrastra a ventas y cartera.
+ *
+ * ⛔ Lo medido hasta hoy (2026-12-01) era la PK del **ODS**, y esa la construye NUESTRO pipeline
+ * (`kdud_pkey` sobre `(sucursal, c2)`), no Kepler: no dice nada del ERP. Cero claves repetidas en las
+ * nueve bases es consistente con que exista, pero también con que todavía no haya pasado.
+ *
+ * Esta prueba es de SÓLO LECTURA —`pg_index`, ningún INSERT— y corre con el mismo maestro que el
+ * ensayo. Si alguna base no tiene índice único sobre la clave, lo DICE con su nombre.
+ */
+(ACTIVO ? describe : describe.skip)('[ALC.2.9] la clave es única en las 10 bases (sólo lectura)', () => {
+  it('cada base tiene un índice ÚNICO que cubre la clave de kdud', async () => {
+    const env = envDeEnsayo();
+    const a = new KeplerClienteSinkAdapter();
+    Object.defineProperty(a, 'env', { get: () => env });
+    const sinCandado: string[] = [];
+    try {
+      for (const s of servidoresDeCliente(env)) {
+        expect(s.configurado, `falta la conexión de ${s.servidor}: ${s.motivo}`).toBe(true);
+        const c = await (a as unknown as { poolDe(u: string): { connect(): Promise<PoolClient> } })
+          .poolDe((env as Record<string, string>)[s.servidor === 'SC' ? 'KEPLER_PUSH_URL_SC' : `KEPLER_PUSH_URL_${s.servidor}`])
+          .connect();
+        try {
+          const { rows } = await c.query(`
+            SELECT i.relname AS indice, pg_get_indexdef(x.indexrelid) AS def
+              FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid
+             WHERE x.indrelid = 'md.kdud'::regclass AND x.indisunique`);
+          // El índice tiene que incluir la columna de la clave (c2). Un único sobre otra cosa no sirve.
+          if (!rows.some((r: { def: string }) => /\(.*\bc2\b.*\)/.test(r.def))) {
+            sinCandado.push(`${s.servidor} (índices únicos: ${rows.map((r: { indice: string }) => r.indice).join(', ') || 'ninguno'})`);
+          }
+        } finally { c.release(); }
+      }
+      expect(sinCandado, 'estas bases dejarían pasar una clave repetida sin error').toEqual([]);
+    } finally {
+      await a.onModuleDestroy();
+    }
+  }, 120000);
+});
