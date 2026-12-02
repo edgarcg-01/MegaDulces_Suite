@@ -2,7 +2,7 @@
 
 > **Anexo de la Fase ICR.** Investigación de sólo lectura (código + prod) del 2026-12-01: quién escribe y quién lee `commercial.stock` antes de retirarla. Hecha por un agente analista por encargo del PM.
 
-Medido en prod el 2026-12-01 (sólo lectura; host 192.168.0.222:5434, system_identifier 7688376744939610156). Código leído en `main` del árbol compartido. Rutas relativas a `libs/commercial/src/lib/` salvo que se indique.
+Medido en prod el 2026-12-01 (sólo lectura; system_identifier 7688376744939610156). Código leído en `main` del árbol compartido. Rutas relativas a `libs/commercial/src/lib/` salvo que se indique.
 
 ## 0. Hallazgo principal
 
