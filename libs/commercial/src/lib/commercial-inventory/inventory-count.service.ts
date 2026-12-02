@@ -989,16 +989,13 @@ export class InventoryCountService {
            INSERT INTO commercial.inventory_count_items
              (tenant_id, count_id, product_id, aisle_id, location, expected_qty, status,
               unit_label, unit_factor, unit_source)
-           SELECT un.tenant_id, ?, un.product_id, s.aisle_id, NULL::text, un.expected, 'pending',
+           SELECT un.tenant_id, ?, un.product_id, NULL::uuid, NULL::text, un.expected, 'pending',
                   NULL, un.factor, un.unit_source
              FROM universo un
-             LEFT JOIN commercial.stock s
-               ON s.warehouse_id = ? AND s.product_id = un.product_id
-              AND s.tenant_id = un.tenant_id
             ${subset ? 'WHERE un.product_id = ANY(?::uuid[])' : ''}`,
           subset
-            ? [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, dto.warehouse_id, dto.product_ids]
-            : [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, dto.warehouse_id],
+            ? [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id, dto.product_ids]
+            : [dto.warehouse_id, dto.warehouse_id, dto.warehouse_id, count.id],
         );
       } else if (stockSource === 'inventory') {
         // por sku desde inventory.warehouse_stock (catálogo del almacén)
@@ -1012,12 +1009,19 @@ export class InventoryCountService {
           subset ? [count.id, dto.warehouse_id, dto.product_ids] : [count.id, dto.warehouse_id],
         );
       } else {
-        // por product_id desde commercial.stock. PA.4: foto del pasillo (s.aisle_id)
-        // al abrir → particiona el conteo por pasillo.
+        // por product_id desde commercial.stock.
+        //
+        // ⛔ `[ICR.T0]` El renglón nace SIN rack (`aisle_id` NULL) en los dos caminos —éste y el
+        // del ERP, arriba—. Antes se copiaba `commercial.stock.aisle_id` (PA.4, «foto del
+        // pasillo»), que apunta a `warehouse_aisles`: el catálogo muerto. Desde `[ICR.M8b]` la
+        // llave de `inventory_count_items.aisle_id` va a `warehouse_bins`, así que un id viejo
+        // hacía fallar la apertura entera (23503 → 500), y si no fallaba era un rack que la cola
+        // no reconoce y que encendía el candado PA.4b contra quien sí estaba en su anaquel. El
+        // rack de una captura es donde la persona está parada (`dto.aisle_id`), no éste.
         snapInserted = await trx.raw(
           `INSERT INTO commercial.inventory_count_items
              (tenant_id, count_id, product_id, aisle_id, location, expected_qty, status)
-           SELECT s.tenant_id, ?, s.product_id, s.aisle_id, NULL::text, s.quantity, 'pending'
+           SELECT s.tenant_id, ?, s.product_id, NULL::uuid, NULL::text, s.quantity, 'pending'
              FROM commercial.stock s
             WHERE s.warehouse_id = ? AND s.tenant_id = public.current_tenant_id()
             ${subset ? 'AND s.product_id = ANY(?::uuid[])' : ''}`,
@@ -3626,6 +3630,39 @@ export class InventoryCountService {
   }
 
   /**
+   * `[ICR.T0]` Largo mínimo del motivo escrito de «avanzar igual» (fase con productos sin contar).
+   * Sólo lo manda el detalle del folio, que pide lo mismo.
+   */
+  static readonly MOTIVO_MINIMO_AVANCE = 10;
+  /**
+   * `[ICR.T0]` Largo mínimo del motivo de cancelar. ⚠️ Es 4 y no 10 a propósito: el Andén
+   * (`anden-congelado.component.ts`) ya cancela pidiendo **≥ 4** y está desplegado; exigir más acá
+   * le rechazaría motivos que hoy acepta. El detalle del folio pide 10 de su lado.
+   */
+  static readonly MOTIVO_MINIMO_CANCELAR = 4;
+  static readonly MOTIVO_MAXIMO = 500;
+
+  /**
+   * `[ICR.T0]` **El motivo de saltarse una regla se ESCRIBE, o no se salta.** Pura a propósito
+   * (se prueba sin base). Rechaza con 400 lo vacío, lo corto y lo desmedido.
+   *
+   * ⚠️ Se mide con `trim().length` SIN juntar los espacios de en medio: es exactamente como lo
+   * mide el Andén (`anden-congelado.component.ts`), así que lo que una pantalla deja pasar el
+   * servidor no lo rechaza. Los saltos de línea se cambian por un espacio, uno por uno (el largo
+   * no cambia): el motivo vive en UNA línea de `notes`.
+   */
+  static motivoEscrito(motivo: unknown, minimo: number, para: string): string {
+    const m = typeof motivo === 'string' ? motivo.trim().replace(/[\r\n\t]/g, ' ') : '';
+    if (m.length < minimo)
+      throw new BadRequestException(
+        `Escribe el motivo para ${para} (al menos ${minimo} caracteres): queda guardado en el folio.`,
+      );
+    if (m.length > InventoryCountService.MOTIVO_MAXIMO)
+      throw new BadRequestException(`El motivo pasa de ${InventoryCountService.MOTIVO_MAXIMO} caracteres.`);
+    return m;
+  }
+
+  /**
    * Cancelar = ABANDONAR el folio. No ajusta stock (eso es `reconcile`).
    *
    * `soloSiEstaAbandonado` lo manda el controller cuando quien llama tiene la llave
@@ -3633,6 +3670,10 @@ export class InventoryCountService {
    * llave: el del Anden puede destrabar un conteo que nadie toca hace una semana,
    * pero NO puede tirar el trabajo de un equipo que esta contando ahora mismo.
    * Quien tiene `RECONCILIAR` cancela sin restriccion, igual que siempre.
+   *
+   * ⭐ `[ICR.T0]` El motivo es OBLIGATORIO para todos, no sólo para la llave acotada: el flujo
+   * documentado dice «con el motivo registrado» y el detalle del folio cancelaba sin mandar
+   * ninguno. Queda en `notes` del folio (`Cancelado: <motivo>.`), donde ya lo dejaba el Andén.
    */
   async cancel(
     countId: string,
@@ -3641,8 +3682,11 @@ export class InventoryCountService {
   ): Promise<{ status: string; folio: string }> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     const acotado = opts?.soloSiEstaAbandonado === true;
-    if (acotado && !String(reason || '').trim())
-      throw new BadRequestException('Escribe el motivo: es lo único que explica por qué se descartó el conteo.');
+    const motivo = InventoryCountService.motivoEscrito(
+      reason,
+      InventoryCountService.MOTIVO_MINIMO_CANCELAR,
+      'cancelar el folio',
+    );
     return this.tk.run(async (trx) => {
       const count = await trx('commercial.inventory_counts')
         .where({ id: countId })
@@ -3651,6 +3695,10 @@ export class InventoryCountService {
       if (!count) throw new NotFoundException('Folio no encontrado');
       if (count.status === 'reconciled')
         throw new ConflictException('No se puede cancelar un folio reconciliado.');
+      // `[ICR.T0]` Cancelar dos veces no es un no-op: repetía «Cancelado: …» en las notas y movía
+      // `closed_at`, que es la fecha en que de verdad se abandonó.
+      if (count.status === 'cancelled')
+        throw new ConflictException(`El folio ${count.folio} ya está cancelado.`);
 
       if (acotado) {
         const { rows } = await trx.raw(
@@ -3674,7 +3722,7 @@ export class InventoryCountService {
         .update({
           status: 'cancelled',
           closed_at: trx.fn.now(),
-          notes: reason ? `Cancelado: ${reason}. ${count.notes || ''}`.trim() : count.notes,
+          notes: `Cancelado: ${motivo}. ${count.notes || ''}`.trim(),
           updated_at: trx.fn.now(),
           updated_by: this.userId(),
         });
@@ -4009,14 +4057,44 @@ export class InventoryCountService {
    */
   async advancePass(
     countId: string,
-    opciones?: { forzar?: boolean },
+    opciones?: { forzar?: boolean; motivo?: string; desde_fase?: number },
   ): Promise<{ current_pass: number; status: string; next: string }> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    // ⛔ `[ICR.T0]` Forzar sin motivo escrito se rechaza ANTES de tocar el folio: el body era sólo
+    // `{forzar}` y el salto quedaba en un `logger.warn` que nadie lee.
+    const motivoForzar = opciones?.forzar
+      ? InventoryCountService.motivoEscrito(
+          opciones.motivo,
+          InventoryCountService.MOTIVO_MINIMO_AVANCE,
+          'avanzar con productos sin contar',
+        )
+      : null;
+    const desdeFase = opciones?.desde_fase;
+    if (desdeFase != null && !(Number.isInteger(desdeFase) && desdeFase >= 1))
+      throw new BadRequestException('desde_fase inválida');
     const result = await this.tk.run(async (trx) => {
-      const count = await this.getCountOrThrow(trx, countId);
+      /*
+        ⛔ `[ICR.T0]` La fila del folio va con `FOR UPDATE`: dos supervisores que aprietan a la vez
+        se forman, en vez de leer los dos la misma fase y escribir los dos.
+
+        ⚠️ El candado SOLO no alcanza: el segundo, al soltarse, relee el folio YA en fase 2 y lo
+        avanzaría otra vez —a revisión, con otra línea «[Avance forzado]»—. Por eso la pantalla
+        manda `desde_fase` (la fase que estaba viendo) y si el folio ya no está ahí se responde 409
+        en vez de avanzar una fase que nadie decidió.
+      */
+      const count = await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first();
+      if (!count) throw new NotFoundException('Folio no encontrado');
       if (count.status !== 'counting')
         throw new ConflictException(`El folio está en '${count.status}'; no admite avanzar de fase.`);
       const pass = Number(count.current_pass) || 1;
+      if (desdeFase != null && desdeFase !== pass)
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          code: 'FASE_YA_AVANZO',
+          current_pass: pass,
+          message: `El folio ya está en la fase ${pass}: alguien avanzó mientras tanto. Recarga antes de decidir.`,
+        });
       const col = pass >= 2 ? 'count_2' : 'count_1';
 
       /*
@@ -4033,24 +4111,44 @@ export class InventoryCountService {
         para poder mandar a alguien a contarlos. Se topa en 25 y el error dice el total, porque
         un mensaje de error que crece sin límite deja de leerse.
       */
+      /*
+        ⛔ `[ICR.T0]` La ubicación sale del CATÁLOGO REAL (`v_product_bin_location`, la misma
+        `UBICACION_DEL_PRODUCTO` que usan `listItems` y `counterCatalog`), no de
+        `items.aisle_id`: ése nace NULL desde T0 (era del catálogo muerto) y la lista habría dicho
+        «sin anaquel» en TODOS los renglones. Si un producto está en varios pasillos se listan
+        todos sus códigos; si de verdad no tiene ubicación, se dice.
+      */
       const faltantes = await trx('commercial.inventory_count_items as i')
         .leftJoin('public.products as p', 'p.id', 'i.product_id')
-        .leftJoin('commercial.v_warehouse_racks as r', 'r.id', 'i.aisle_id')
+        .joinRaw(`LEFT JOIN LATERAL (${UBICACION_DEL_PRODUCTO} AND v.product_id = i.product_id) ub ON TRUE`, [
+          count.warehouse_id,
+        ])
         .where('i.count_id', countId)
         .whereNull(`i.${col}`)
         .select(
           trx.raw('COALESCE(p.sku, i.product_sku) AS sku'),
           trx.raw('p.nombre AS nombre'),
-          trx.raw('r.code AS rack'),
+          trx.raw('ub.codigos AS ubicacion'),
+          trx.raw('COALESCE(ub.tramos, 0) AS tramos'),
+          trx.raw('(i.product_id IS NULL) AS sin_producto'),
         )
-        .orderByRaw('r.walk_sequence ASC NULLS LAST, 1')
+        .orderByRaw('ub.tramo ASC NULLS LAST, 1')
         .limit(26);
       const uncounted = faltantes.length;
       if (uncounted > 0) {
         const TOPE = 25;
-        const muestra = (faltantes as { sku: string | null; nombre: string | null; rack: string | null }[])
+        const muestra = (
+          faltantes as { sku: string | null; nombre: string | null; ubicacion: string | null; tramos: number; sin_producto: boolean }[]
+        )
           .slice(0, TOPE)
-          .map((f) => ({ sku: f.sku, nombre: f.nombre, rack: f.rack ?? 'sin anaquel' }));
+          .map((f) => ({
+            sku: f.sku,
+            nombre: f.nombre,
+            // `rack` conserva el nombre del campo que la pantalla ya pinta; ahora trae los
+            // códigos reales de ubicación (varios si el producto está en varios lugares).
+            rack: f.ubicacion ?? (f.sin_producto ? 'sin ubicación (producto sin ficha)' : 'sin ubicación'),
+            tramos: Number(f.tramos) || 0,
+          }));
         const [{ n: totalReal }] = await trx('commercial.inventory_count_items')
           .where({ count_id: countId })
           .whereNull(col)
@@ -4065,11 +4163,14 @@ export class InventoryCountService {
           noche por tres productos que ya nadie va a ir a buscar; lo que no se pierde es que
           esos tres sigan declarados como no contados y haya que resolverlos uno por uno.
         */
-        if (!opciones?.forzar) {
+        if (!motivoForzar) {
           throw new ConflictException({
             statusCode: 409,
             error: 'Conflict',
             code: 'FASE_INCOMPLETA',
+            // `[ICR.T0]` La fase a la que se refiere ESTA lista: la pantalla la devuelve como
+            // `desde_fase` si decide avanzar igual, aunque mientras tanto se haya recargado.
+            fase: pass,
             total_sin_contar: total,
             faltantes: muestra,
             mostrados: muestra.length,
@@ -4080,9 +4181,54 @@ export class InventoryCountService {
               'que resolverlos uno por uno antes de reconciliar.',
           });
         }
+        /*
+          ⭐ `[ICR.T0]` El salto queda ESCRITO en el folio, con lo que el sistema ya sabe y nadie
+          tiene que teclear: quién, cuándo, de qué fase a cuál, cuántos faltaban y en qué pasillos
+          (del catálogo real de ubicaciones; «sin ubicación» cuando el producto no tiene ninguna).
+          La persona sólo escribe el porqué. Va en `notes` —donde `cancel` ya deja su motivo—,
+          una línea por salto que empieza con `[Avance forzado]`, así que se consulta con
+          `WHERE notes LIKE '%[Avance forzado]%'` sin migración.
+        */
+        // Por PASILLO (`tramo` = zona-pasillo, donde se encuentra primero al caminar). Un producto
+        // en varios pasillos se cuenta en el primero y se DICE cuántos son así (`en_varios`).
+        const porTramo: { tramo: string; n: number; en_varios: number }[] = (
+          await trx.raw(
+            `SELECT COALESCE(ub.tramo, 'sin ubicación') AS tramo,
+                    count(*)::int AS n,
+                    (sum(count(*) FILTER (WHERE ub.tramos > 1)) OVER ())::int AS en_varios
+               FROM commercial.inventory_count_items i
+               LEFT JOIN LATERAL (${UBICACION_DEL_PRODUCTO} AND v.product_id = i.product_id) ub ON TRUE
+              WHERE i.count_id = ? AND i.${col} IS NULL
+              GROUP BY 1
+              ORDER BY 2 DESC, 1
+              LIMIT 11`,
+            [count.warehouse_id, countId],
+          )
+        ).rows;
+        const TOPE_TRAMOS = 10;
+        const enVarios = Number(porTramo[0]?.en_varios) || 0;
+        const dondeFaltaban =
+          porTramo.slice(0, TOPE_TRAMOS).map((x) => `${x.tramo} ×${x.n}`).join(', ') +
+          (porTramo.length > TOPE_TRAMOS ? ', …' : '') +
+          (enVarios ? `; ${enVarios} están en más de un pasillo` : '');
+        const destino = pass === 1 && count.blind_double_count ? 'fase 2' : 'revisión';
+        const quien = this.tenantCtx.get()?.username || this.userId() || 'sin usuario';
+        const linea =
+          `[Avance forzado] Fase ${pass} → ${destino} con ${total} producto(s) sin contar` +
+          ` (faltaban por pasillo: ${dondeFaltaban}) · ${quien} · `;
+        await trx('commercial.inventory_counts')
+          .where({ id: countId })
+          .update({
+            notes: trx.raw(
+              `concat_ws(chr(10), NULLIF(notes, ''), ?::text || to_char(now() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI') || ?::text)`,
+              [linea, ` · Motivo: ${motivoForzar}`],
+            ),
+            updated_at: trx.fn.now(),
+            updated_by: this.userId(),
+          });
         this.logger.warn(
           `[ICR.M38] folio ${count.folio}: se avanzó de la fase ${pass} A PROPÓSITO con ` +
-            `${total} producto(s) sin contar.`,
+            `${total} producto(s) sin contar. Motivo: ${motivoForzar}`,
         );
       }
 

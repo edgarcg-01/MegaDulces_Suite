@@ -25,6 +25,38 @@ import { InventoryMonitorSocketService } from '../inventory-monitor-socket.servi
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
 
+/**
+ * `[ICR.T0]` Largo mínimo del motivo que pide esta pantalla para «avanzar igual» y para
+ * «cancelar». El servidor exige 10 al avanzar y 4 al cancelar (4 por el Andén, que ya pedía eso);
+ * acá se pide 10 en los dos para que la misma persona no vea dos reglas en la misma pantalla.
+ */
+export const MOTIVO_MINIMO_PANTALLA = 10;
+
+/**
+ * Cuántos caracteres le faltan al motivo (0 = ya alcanza). Cuenta con `trim().length`, sin juntar
+ * los espacios de en medio: igual que el servidor y que el Andén, para que lo que esta pantalla
+ * deja pasar nunca lo rechace el servidor.
+ */
+export function faltanAlMotivo(texto: string | null | undefined): number {
+  return Math.max(0, MOTIVO_MINIMO_PANTALLA - String(texto ?? '').trim().length);
+}
+
+/**
+ * `[ICR.T0]` ¿La fase del folio ya no es la del panel de faltantes abierto? Pura, para probarse
+ * sin montar el componente. Sin panel abierto, o sin saber alguna de las dos fases, no hay cambio.
+ */
+export function faseCambioConElPanelAbierto(
+  faseDelPanel: number | null | undefined,
+  faseActual: number | null | undefined,
+  panelAbierto: boolean,
+): boolean {
+  if (!panelAbierto || faseDelPanel == null || faseActual == null) return false;
+  return Number(faseDelPanel) !== Number(faseActual);
+}
+
+/** Qué decisión pide motivo: saltarse la cobertura de una fase, o tirar el folio. */
+export type ModoMotivo = 'avanzar' | 'cancelar';
+
 /** Entrada del feed en vivo del supervisor: un conteo individual recién hecho. */
 interface LiveCountEntry {
   seq: number;
@@ -176,9 +208,14 @@ interface LiveCountEntry {
         quien supervisa quedaba con el folio trabado y sin forma de saber cuales ni en que
         anaquel. Con 61 renglones se recorre a ojo; con los 2,143 de un conteo total, no.
       -->
+      <!-- [ICR.T0] Si la fase cambió con el panel abierto (otro supervisor avanzó, o llegó una
+           recarga), la lista ya no describe el folio: se cierra y se dice en una línea. -->
+      @if (avisoFase()) {
+        <p class="in-fase-cambio" role="status">{{ avisoFase() }}</p>
+      }
       @if (faltantes().length) {
         <div class="in-faltantes">
-          <b>Faltan {{ totalFaltantes() }} producto(s) por contar</b>
+          <b>Faltan {{ totalFaltantes() }} producto(s) por contar en la fase {{ faseDelPanel() }}</b>
           @if (totalFaltantes() > faltantes().length) {
             <span class="in-faltantes-tope"> — se listan los primeros {{ faltantes().length }}</span>
           }
@@ -187,6 +224,7 @@ interface LiveCountEntry {
               <li>
                 <span class="in-faltantes-rack">{{ f.rack }}</span>
                 <b>{{ f.sku }}</b> {{ f.nombre }}
+                @if ((f.tramos ?? 0) > 1) { <span class="in-faltantes-tope"> · en {{ f.tramos }} pasillos</span> }
               </li>
             }
           </ul>
@@ -514,6 +552,47 @@ interface LiveCountEntry {
           <button pButton [loading]="resolving()" [disabled]="resolveQty() === null" (click)="saveResolve()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Guardar</span></button>
         </ng-template>
       </p-dialog>
+
+      <!--
+        [ICR.T0] UN solo dialogo para las dos decisiones que saltan una regla: avanzar con
+        productos sin contar y cancelar el folio. Antes cada una era un confirm de si/no y el
+        servidor no recibia ningun porque. Lo unico que la persona escribe es el motivo; quien,
+        cuando y en que anaqueles faltaban lo anota el servidor solo. Foco en el campo al abrir,
+        Enter confirma, Esc cierra; el boton se apaga hasta que el motivo alcanza.
+        La destructiva (cancelar) va en rojo; avanzar no destruye nada y va como primaria.
+      -->
+      <p-dialog [visible]="motivoModo() !== null" (visibleChange)="$event || cerrarMotivo()"
+                [header]="motivoModo() === 'cancelar' ? 'Cancelar folio ' + (progress()?.folio || '') : 'Avanzar con productos sin contar'"
+                [modal]="true" [style]="{ width: '30rem' }" (onShow)="motivoInput.focus()">
+        <div class="in-form">
+          <p class="in-motivo-efecto">
+            @if (motivoModo() === 'cancelar') {
+              Se descarta el conteo de todo el equipo. No se ajusta ninguna existencia y no hay forma de reabrirlo.
+            } @else {
+              Quedan {{ totalFaltantes() | number }} producto(s) sin contar. Quedan declarados como NO CONTADOS
+              (no se toman como cero) y habrá que resolverlos uno por uno antes de reconciliar.
+            }
+          </p>
+          <label for="in-motivo">Motivo</label>
+          <input #motivoInput id="in-motivo" pInputText class="in-w-full" maxlength="500" autocomplete="off"
+                 enterkeyhint="done" aria-describedby="in-motivo-pie"
+                 [ngModel]="motivoTexto()" (ngModelChange)="motivoTexto.set($event)"
+                 (keydown.enter)="confirmarMotivo()" />
+          <small id="in-motivo-pie" class="in-motivo-pie">
+            @if (faltanMotivo() > 0) { Faltan {{ faltanMotivo() }} caracteres. }
+            Tu nombre, la hora{{ motivoModo() === 'avanzar' ? ' y los pasillos donde faltaban (de las ubicaciones capturadas)' : '' }} se anotan solos. Enter confirma.
+          </small>
+        </div>
+        <ng-template #footer>
+          <button pButton [text]="true" severity="secondary" (click)="cerrarMotivo()"><span class="p-button-label">{{ motivoModo() === 'cancelar' ? 'No cancelar' : 'Mejor los cuento' }}</span></button>
+          <button pButton [severity]="motivoModo() === 'cancelar' ? 'danger' : 'primary'"
+                  [loading]="advancing() || cancelling()" [disabled]="faltanMotivo() > 0 || advancing() || cancelling()"
+                  (click)="confirmarMotivo()">
+            <span class="p-button-icon p-button-icon-left pi" [class.pi-times]="motivoModo() === 'cancelar'" [class.pi-arrow-right]="motivoModo() !== 'cancelar'" aria-hidden="true"></span>
+            <span class="p-button-label">{{ motivoModo() === 'cancelar' ? 'Cancelar folio' : 'Avanzar igual' }}</span>
+          </button>
+        </ng-template>
+      </p-dialog>
     </div>
   `,
   styles: [`
@@ -548,6 +627,7 @@ interface LiveCountEntry {
     .in-faltantes li { padding: .15rem 0; }
     .in-faltantes-rack { display: inline-block; min-width: 5.5rem; font-family: var(--font-mono, monospace); font-weight: 700; }
     .in-faltantes-tope { font-size: var(--fs-xs); }
+    .in-fase-cambio { margin: 0 0 1rem; font-size: var(--fs-sm); color: var(--text-muted); }
     .in-faltantes-acciones { display: flex; gap: .5rem; margin-top: .5rem; }
     .in-bloqueos-pie { display: block; color: var(--fg-3); margin-top: .25rem; }
     .in-listo { font-size: var(--fs-xs); color: var(--ok-fg); margin: 0 0 1rem; }
@@ -616,6 +696,9 @@ interface LiveCountEntry {
     :host ::ng-deep .in-w-full { width: 100%; }
     .in-resolve-name { font-weight: 600; margin: 0; }
     .in-resolve-meta { color: var(--text-muted, #78716c); font-size: .85rem; margin: .25rem 0 0; }
+    /* [ICR.T0] Diálogo del motivo: la consecuencia es lo primario; el pie, terciario. */
+    .in-motivo-efecto { margin: 0; font-size: var(--fs-sm); color: var(--text-main); line-height: 1.5; }
+    .in-motivo-pie { font-size: var(--fs-xs); color: var(--text-muted); }
     /* [IC.F24] Es una aclaracion del dato, no una alarma: texto secundario con su icono. */
     .in-resolve-unidad {
       margin: var(--sp-1) 0 0; display: flex; gap: var(--sp-2); align-items: baseline;
@@ -1039,17 +1122,33 @@ export class ComercialInventorySessionDetailComponent {
    * un folio quede trabado toda la noche por tres productos que ya nadie va a ir a buscar; lo
    * que no se pierde es que esos tres sigan declarados como NO CONTADOS.
    */
-  readonly faltantes = signal<{ sku: string | null; nombre: string | null; rack: string | null }[]>([]);
+  readonly faltantes = signal<{ sku: string | null; nombre: string | null; rack: string | null; tramos?: number }[]>([]);
   readonly totalFaltantes = signal(0);
+  /**
+   * `[ICR.T0]` La fase a la que se refiere el panel de faltantes, guardada cuando el servidor lo
+   * ARMÓ (viene en el 409). «Avanzar igual» manda ésta, no la que haya en pantalla al hacer clic:
+   * una recarga por socket puede haber cambiado la fase con el panel viejo todavía abierto.
+   */
+  readonly faseDelPanel = signal<number | null>(null);
+  /** `[ICR.T0]` La línea que explica por qué se cerró el panel solo. */
+  readonly avisoFase = signal<string | null>(null);
 
-  advancePass(forzar = false) {
+  advancePass(forzar = false, motivo?: string) {
+    if (this.advancing()) return; // idempotencia visual: el doble clic no manda dos avances
+    // `[ICR.T0]` La fase que la persona DECIDIÓ avanzar: la del panel si es «avanzar igual», la
+    // de la pantalla si es el botón normal. Si el folio ya no está ahí, el servidor responde 409.
+    const desdeFase = forzar ? (this.faseDelPanel() ?? undefined) : (this.progress()?.current_pass ?? undefined);
+    if (forzar && desdeFase === undefined) return; // sin panel armado no hay nada que forzar
     this.advancing.set(true);
-    this.svc.inventoryAdvancePass(this.countId, forzar)
+    this.avisoFase.set(null);
+    this.svc.inventoryAdvancePass(this.countId, forzar, motivo, desdeFase)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
           this.advancing.set(false);
-          this.faltantes.set([]); this.totalFaltantes.set(0);
+          this.cerrarMotivo();
+          this.motivoTexto.set(''); // se mandó: lo escrito ya está guardado en el folio
+          this.faltantes.set([]); this.totalFaltantes.set(0); this.faseDelPanel.set(null);
           this.toast.add({
             severity: 'success',
             summary: r.next === 'review' ? 'Conteo cerrado — en revisión' : `Fase ${r.current_pass} habilitada`,
@@ -1061,25 +1160,61 @@ export class ComercialInventorySessionDetailComponent {
           if (e?.error?.code === 'FASE_INCOMPLETA') {
             this.faltantes.set(e.error.faltantes ?? []);
             this.totalFaltantes.set(Number(e.error.total_sin_contar) || 0);
+            this.faseDelPanel.set(Number(e.error.fase) || desdeFase || null);
             return; // el panel de abajo lo explica; un toast rojo no agrega nada
+          }
+          if (e?.error?.code === 'FASE_YA_AVANZO') {
+            // Otro supervisor avanzó primero: lo que se iba a decidir ya no aplica.
+            this.cerrarMotivo();
+            this.faltantes.set([]); this.totalFaltantes.set(0); this.faseDelPanel.set(null);
+            this.toast.add({ severity: 'info', summary: 'El folio ya avanzó', detail: e.error.message });
+            this.load();
+            return;
           }
           this.toast.add({ severity: 'warn', summary: 'No se pudo avanzar', detail: e?.error?.message });
         },
       });
   }
 
-  /** `[ICR.M38]` Avanzar sabiendo que quedan sin contar. Pide confirmación con el número. */
+  /**
+   * `[ICR.M38]` Avanzar sabiendo que quedan sin contar. `[ICR.T0]` Ya no es un sí/no: abre el
+   * diálogo del motivo, que el servidor exige y guarda en el folio.
+   */
   avanzarIgual() {
-    this.confirm.confirm({
-      header: 'Avanzar con productos sin contar',
-      message:
-        `Quedan ${this.totalFaltantes()} producto(s) sin contar. Si avanzas, quedan declarados `
-        + 'como NO CONTADOS: no se toman como cero, y habrá que resolverlos uno por uno antes '
-        + 'de poder reconciliar el folio.',
-      acceptLabel: 'Avanzar igual',
-      rejectLabel: 'Mejor los cuento',
-      accept: () => this.advancePass(true),
-    });
+    this.abrirMotivo('avanzar');
+  }
+
+  /** `[ICR.T0]` Qué decisión está pidiendo motivo ahora; `null` = diálogo cerrado. */
+  readonly motivoModo = signal<ModoMotivo | null>(null);
+  readonly motivoTexto = signal('');
+  readonly faltanMotivo = computed(() => faltanAlMotivo(this.motivoTexto()));
+  cancelling = signal(false);
+
+  /** La última decisión para la que se escribió un motivo. */
+  private ultimoModo: ModoMotivo | null = null;
+
+  /**
+   * Abre el diálogo. Lo escrito se CONSERVA si es la misma decisión: quien cerró con Esc (o tras
+   * un rechazo del servidor) y vuelve, no reescribe el motivo. Se limpia sólo al cambiar de
+   * decisión o cuando el servidor ya lo guardó.
+   */
+  private abrirMotivo(modo: ModoMotivo) {
+    if (this.ultimoModo !== modo) this.motivoTexto.set('');
+    this.ultimoModo = modo;
+    this.motivoModo.set(modo);
+  }
+
+  cerrarMotivo() {
+    this.motivoModo.set(null);
+  }
+
+  /** Enter o el botón: manda la decisión con su motivo. No hace nada mientras el motivo no alcanza. */
+  confirmarMotivo() {
+    const modo = this.motivoModo();
+    if (!modo || this.faltanMotivo() > 0 || this.advancing() || this.cancelling()) return;
+    const motivo = this.motivoTexto().trim();
+    if (modo === 'avanzar') this.advancePass(true, motivo);
+    else this.cancelar(motivo);
   }
 
   fmtDuration(s: number | null): string {
@@ -1126,7 +1261,18 @@ export class ComercialInventorySessionDetailComponent {
     this.svc.inventorySupervisorProgress(this.countId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (p) => { this.progress.set(p); this.avanceFalla.set(null); },
+        next: (p) => {
+          this.progress.set(p);
+          this.avanceFalla.set(null);
+          // `[ICR.T0]` Si la fase cambió con el panel de faltantes abierto, esa lista ya no es la
+          // del folio: se cierra (y el diálogo de «avanzar igual» con ella) y se dice por qué.
+          if (faseCambioConElPanelAbierto(this.faseDelPanel(), p?.current_pass, this.faltantes().length > 0)) {
+            this.faltantes.set([]); this.totalFaltantes.set(0);
+            this.faseDelPanel.set(null);
+            if (this.motivoModo() === 'avanzar') this.cerrarMotivo();
+            this.avisoFase.set('La fase cambió; revisa de nuevo.');
+          }
+        },
         // ⛔ [IC.F18] El progreso NO se queda en null en silencio: si queda, los KPIs
         // pintaban `?? 0` y la pantalla afirmaba un inventario cuadrado. Se declara.
         error: (e) => {
@@ -1226,20 +1372,30 @@ export class ComercialInventorySessionDetailComponent {
       });
   }
 
+  /** `[ICR.T0]` Cancelar pide el motivo en el mismo diálogo (antes: sí/no sin porqué). */
   confirmCancel() {
-    this.confirm.confirm({
-      header: 'Cancelar folio',
-      message: '¿Cancelar este folio de inventario? No se aplicará ningún ajuste.',
-      acceptLabel: 'Sí, cancelar', rejectLabel: 'No',
-      accept: () => {
-        this.svc.inventoryCancelCount(this.countId)
-          .pipe(takeUntilDestroyed(this.destroyRef))
-          .subscribe({
-            next: () => { this.toast.add({ severity: 'info', summary: 'Folio cancelado' }); this.load(); },
-            error: (e) => this.toast.add({ severity: 'warn', summary: 'Error', detail: e?.error?.message }),
-          });
-      },
-    });
+    this.abrirMotivo('cancelar');
+  }
+
+  private cancelar(motivo: string) {
+    this.cancelling.set(true);
+    this.svc.inventoryCancelCount(this.countId, motivo)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.cancelling.set(false);
+          this.cerrarMotivo();
+          this.motivoTexto.set('');
+          this.verRiesgo.set(false);
+          this.toast.add({ severity: 'info', summary: r?.folio ? `Folio ${r.folio} cancelado` : 'Folio cancelado' });
+          this.load();
+        },
+        // El diálogo se queda abierto con lo escrito: el motivo no se vuelve a teclear.
+        error: (e) => {
+          this.cancelling.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se canceló', detail: e?.error?.message });
+        },
+      });
   }
 
   openResolve(it: InventoryCountItem) {

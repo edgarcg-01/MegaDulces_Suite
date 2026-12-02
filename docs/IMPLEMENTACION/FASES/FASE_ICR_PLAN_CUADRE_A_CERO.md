@@ -1,34 +1,35 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 48 KB, 547 líneas, 22 secciones.
+> **Índice navegable** — 56 KB, 625 líneas, 23 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 34 | 66 | 2 | Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa |
-| 67 | 78 | 1 | Por qué, en cinco datos |
-| 79 | 94 | 1 | Las nueve etapas |
-| 95 | 111 | 1 | Etapa 0 · Reglas madre |
-| 112 | 132 | 2 | Etapa 1 · Planeación (4 a 2 semanas antes) |
-| 133 | 153 | 2 | Etapa 2 · Preparación física (2 semanas a 1 día antes) |
-| 154 | 171 | 1 | Etapa 3 · Corte (la hora cero) |
-| 172 | 192 | 2 | Etapa 4 · Conteo |
-| 193 | 211 | 2 | Etapa 5 · Cobertura y auditoría (antes de liberar a la cuadrilla) |
-| 212 | 238 | 2 | Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente) |
-| 239 | 260 | 2 | Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10) |
-| 261 | 285 | 2 | Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre) |
-| 286 | 301 | 1 | 9. Errores típicos y la etapa que los previene |
-| 302 | 315 | 1 | 10. Lo que no tiene evidencia (y cómo se va a medir) |
-| 316 | 326 | 1 | 11. Cómo se va a expandir este plan |
-| 327 | 368 | 3 | 12. Cómo se construye: Claude de PM, agentes de desarrollo |
-| 369 | 418 | 4 | 13. Cómo se evalúa una interfaz de esta fase |
-| 419 | 481 | 8 | 14. Capa 2 · Desarrollo, etapa por etapa |
-| 482 | 512 | 3 | 15. Dos principios que atraviesan todo el trabajo |
-| 513 | 540 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
-| 541 | 573 | 3 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
-| 574 | 581 | 1 | Bitácora |
+| 35 | 67 | 2 | Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa |
+| 68 | 79 | 1 | Por qué, en cinco datos |
+| 80 | 95 | 1 | Las nueve etapas |
+| 96 | 112 | 1 | Etapa 0 · Reglas madre |
+| 113 | 133 | 2 | Etapa 1 · Planeación (4 a 2 semanas antes) |
+| 134 | 154 | 2 | Etapa 2 · Preparación física (2 semanas a 1 día antes) |
+| 155 | 172 | 1 | Etapa 3 · Corte (la hora cero) |
+| 173 | 193 | 2 | Etapa 4 · Conteo |
+| 194 | 212 | 2 | Etapa 5 · Cobertura y auditoría (antes de liberar a la cuadrilla) |
+| 213 | 239 | 2 | Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente) |
+| 240 | 261 | 2 | Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10) |
+| 262 | 286 | 2 | Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre) |
+| 287 | 302 | 1 | 9. Errores típicos y la etapa que los previene |
+| 303 | 316 | 1 | 10. Lo que no tiene evidencia (y cómo se va a medir) |
+| 317 | 327 | 1 | 11. Cómo se va a expandir este plan |
+| 328 | 369 | 3 | 12. Cómo se construye: Claude de PM, agentes de desarrollo |
+| 370 | 419 | 4 | 13. Cómo se evalúa una interfaz de esta fase |
+| 420 | 482 | 8 | 14. Capa 2 · Desarrollo, etapa por etapa |
+| 483 | 513 | 3 | 15. Dos principios que atraviesan todo el trabajo |
+| 514 | 541 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
+| 542 | 574 | 3 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
+| 575 | 652 | 8 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
+| 653 | 660 | 1 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa
@@ -568,6 +569,84 @@ humanas.
 - **ICR.UI.5** 🟠 corrigió el orden de la lista de «pasan a cero» (etapa 5): primero lo que sí se vendió.
 - **ICR.UI.7** 🟠: **la muestra por zona aprobada pasa a ser la quinta condición del acta.** No ataba a nada.
 - **Contraste:** dos combinaciones de tokens fallan AA: `--fg-3` sobre fila seleccionada en oscuro (4.41) y `--border-color` como único borde de un campo (1.27 en claro, 1.19 en oscuro). Cambiar `tokens.css` necesita aprobación (`DESIGN.md`), así que va como **deuda con nombre** a resolver antes de T4: los campos de estas pantallas llevan un borde que sí pase 3:1.
+
+---
+
+## 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven
+
+> Medido ese día contra prod en sólo lectura (`system_identifier` verificado) para contestar con
+> números, no de memoria.
+
+### 18.1 ¿Todas las fuentes salen del ODS y están verificadas?
+
+**No todas salen del ODS, y es correcto que no.** Hay dos familias:
+
+| Familia | Qué es | Estado |
+|---|---|---|
+| **Del ERP, por el ODS** | Foto del libro (`v_inventory_count_book`), documentos del corte (`v_inventory_cut_documents`), costo, factor, historia de inventarios | ✅ Verificadas con testigo: puente producto por producto con 0 diferencias en 8 sucursales [A2]; existencia = kardex con traspasos 99.79–100 % [A12]; factor = ficha 770 de 771 [A13]; costo coherente ~98 % [A11]. **Las dos vistas ya están aplicadas en prod** (2026-12-01 21:49) y dan lo verificado (Yurécuaro: 2,029 positivos y 217 negativos) |
+| **Datos propios de la Suite** | El mapa (`warehouse_bins`), qué producto va en qué ubicación (`bin_assignments`), el folio, las capturas, la cola de racks | Son datos que el ERP no tiene; nacen aquí (regla del proyecto: tabla real sólo para datos propios). **Su calidad NO está verificada** contra lo físico: eso es la cuenta del capitán (etapa 1) |
+
+**Lo que NO está verificado y dónde se cierra:** el «Balance de inventario» de Kepler contra el ODS en tiendas [A12, NO MEDIDO] → T1; 69–394 productos por sucursal sin costo juzgable [A11] → se declaran en la valuación (etapa 7, T2); 78 códigos de caja con factor de relleno [A13] → tabla de presentaciones verificada (etapa 2); el mapa contra la realidad → cuenta física del capitán (etapa 1, F2).
+
+### 18.2 ¿Ya se planteó la relación de las tablas?
+
+**A medias.** Existen la anatomía de Kepler (acta, entrada y salida) y los tres anexos de brecha con `archivo:línea`, pero **no hay un mapa único del modelo de datos del inventario**: 18 objetos entre tablas y vistas (`inventory_counts`, `inventory_count_items` 24 mil renglones, `inventory_count_scan_log`, `inventory_count_rack_state`, `inventory_count_assignments`, `warehouse_bins` 800, `bin_assignments` 2 mil, las vistas de existencia y ubicación, y el catálogo muerto `warehouse_aisles`). → **Nuevo item `ICR.Z0.7` · Mapa de datos del inventario** (T1): cada tabla con su grano, sus llaves, quién escribe, quién lee y qué queda muerto.
+
+### 18.3 ¿Qué pasa cuando un producto está en varias ubicaciones?
+
+**Es la norma, no la excepción.** En Yurécuaro, de 1,644 productos ubicados, **358 (22 %) están en 2 o más ubicaciones**, 294 en 2 o más racks, **227 en tienda Y bodega**, y uno llega a 5 ubicaciones.
+
+- **Lo que ya está resuelto en el diseño:** se cuenta **por ubicación** y la existencia del producto es la **suma** de todas sus ubicaciones (`ICR.Z1.1`); cada ubicación tiene un solo dueño (`ICR.Z1.2`) y la identidad de la captura baja al nivel (`ICR.Z1.3`), así que dos repisas no se pisan.
+- ⛔ **El hueco que la pregunta destapa:** si el producto se cuenta en la tienda pero **se olvida en la bodega**, no llega a cero y **no aparece en la lista de «pasan a cero»**: se borra la parte de la bodega en silencio. → **Nuevo item `ICR.Z1.12` · «Faltó en una de sus ubicaciones»** (etapa 5, T2): la compuerta agrega una lista por (producto × ubicación conocida): un producto asignado a una ubicación que se cerró **sin capturarlo**, y con diferencia negativa, se recuenta **en esa ubicación** antes del cero. Con 227 productos en tienda y bodega en una sola sucursal, sin esta lista el cuadre a cero no es seguro.
+
+**Yurécuaro, la piloto, medido el 2026-12-01** (Edgar: *«Yurécuaro es el que está al 100 % con
+ubicaciones»*): el **mapa** está completo —324 ubicaciones, 286 de tienda y 38 de bodega—, pero la
+**asignación de productos a ubicaciones** no: de 2,029 productos con existencia, **1,542 (76 %)**
+tienen ubicación; 487 no. De los 217 negativos, sólo 35 tienen ubicación. Hay 71 ubicaciones sin
+ningún producto asignado (55 de tienda, 16 de bodega) y 67 productos asignados sin existencia.
+- Contar no depende de la asignación: se cuenta lo que hay en cada ubicación, esté asignado o no.
+- Lo que sí depende: dirigir el recuento de «pasan a cero» y la lista de `ICR.Z1.12`. Para los 487 sin ubicación, el recuento tiene que **buscar**, no ir a un lugar.
+- ⭐ **Decisión del PM (principio 2): la captura completa el mapa sola** → nuevo item **`ICR.Z0.8`**. Cada producto contado en una ubicación donde no estaba asignado queda propuesto como asignación, con su origen «encontrado en el conteo». Después de la piloto, el mapa de productos de Yurécuaro sale casi completo sin que nadie lo capture.
+- **Lotes y caducidad (N4):** quedan **fuera de la piloto** y se evalúan con el ritmo ya medido; decisión del PM por defecto, Edgar la puede revertir.
+
+### 18.4 ¿Cómo sabe el contador lo que ya contó y no se brinca a otro rack por accidente?
+
+| Riesgo | Control | Dónde |
+|---|---|---|
+| Contar en el rack equivocado | La ubicación **se abre y se cierra escaneando su cartel** (G4); las capturas quedan en la ubicación del cartel, no en la que el sistema creía | Etapa 4 · T2/T4 |
+| Escanear un producto que el mapa pone en otro lado | **Aviso, no negación** (regla de Edgar): «Este producto también está en B-03; ¿estás en T-12?» — dice **dónde**, nunca **cuánto** | Etapa 4 · nuevo `ICR.Z1.13` |
+| Cerrar un rack a medias | Al cerrar, **«faltan 3 del mapa en este rack»** antes de confirmar (ya existe, `[ICR.M20]`) | Etapa 4 · conservar |
+| No saber qué ya contó | La lista de **lo recién contado en ese rack**, con corregir o borrar (ya existe, `[ICR.M37]`) | Etapa 4 · conservar |
+| Que dos personas cuenten lo mismo | Dueño único por ubicación y nivel; unirse parte el rack por niveles (K5) | Etapa 4 · T2 |
+| Saltarse un rack entero | La compuerta: cobertura 100 % de ubicaciones | Etapa 5 · T2 |
+
+⛔ **Requisito físico que no estaba escrito:** para cerrar escaneando el cartel, **cada ubicación necesita una etiqueta con código de barras impresa por el sistema**. → **Nuevo item `ICR.Z.P2` · Impresión de carteles de ubicación** (etapa 2).
+
+### 18.5 ¿Cuánto control humano necesita el sistema?
+
+Lo midió la capa 3: **11 decisiones humanas por inventario**, más los **testigos**, que por definición no se automatizan: contar, recontar y la cuenta física del capitán. Todo lo demás lo hace el sistema (§15.1).
+
+| Tipo | Cuántas | Ejemplos |
+|---|---|---|
+| **Decisión** (se queda humana) | 11 | Fecha y nombres, firmar el acta de cobertura, causa de una diferencia sin evidencia, aprobar el ajuste, motivo de «avanzar igual» |
+| **Testigo** (humano por definición) | 3 | Contar, recontar, contar las ubicaciones del mapa |
+| **Excepción** | según el día | «Ubicación vacía», reenviar una captura rechazada, elegir un producto ambiguo |
+| **Automático** | todo lo demás | Corte, foto, folios, reparto de racks, listas de la compuerta, causa con documento, exportación, análisis |
+
+### 18.6 Lo que todavía no se había planteado
+
+| # | Hueco | Etapa · tanda |
+|---|---|---|
+| N1 | **Producto olvidado en una de sus ubicaciones** (18.3) | 5 · T2 · `ICR.Z1.12` |
+| N2 | **Carteles de ubicación con código de barras** para abrir y cerrar escaneando (18.4) | 2 · T3 · `ICR.Z.P2` |
+| N3 | **Mapa de datos del inventario** (18.2) | — · T1 · `ICR.Z0.7` |
+| N4 | **Lotes y caducidad**: el dulce caduca y ya existen lotes FEFO en la Suite; el conteo no los captura | 4 · decidir si entra al trimestral |
+| N5 | **Contingencia del día**: sin internet en toda la tienda, batería, teléfonos y escáneres de repuesto, a quién llamar | 1 · procedimiento |
+| N6 | **El portal B2B y los pedidos** que entran el domingo del conteo: congelarlos o declararlos como fuera del corte | 3 · T1 |
+| N7 | **Limpiar los datos de prueba en prod** (folio `INV-2026-00011` con teórico falso) antes de medir la piloto | — · T0 |
+| N8 | **La prueba contra Postgres real es informativa en el CI**: una red de seguridad que no bloquea se ignora | — · decisión del PM: obligatoria para los archivos de `commercial-inventory` |
+| N9 | **Retirar lo muerto**: catálogo `warehouse_aisles`, escritura en `commercial.stock`, la prueba HTTP del reparto por pasillo | — · T2 |
+| N10 | **Capacitación y aviso a las sucursales** antes de la piloto | 1 · procedimiento |
 
 ---
 

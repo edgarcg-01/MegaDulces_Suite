@@ -227,13 +227,18 @@ export class InventoryCountController {
   @ApiOperation({
     summary:
       'Avanzar de fase (1→2) o cerrar a revisión. Si faltan productos devuelve 409 con la LISTA; ' +
-      'con {forzar:true} avanza igual y los deja declarados como no contados — ICR.M38',
+      'con {forzar:true, motivo} avanza igual, los deja declarados como no contados y escribe el ' +
+      'motivo en el folio; forzar sin motivo (≥10 caracteres) es 400 — ICR.M38 / ICR.T0',
   })
   advancePass(
     @Param('id') id: string,
-    @Body() body?: { forzar?: boolean },
+    @Body() body?: { forzar?: boolean; motivo?: string; desde_fase?: number },
   ): Promise<{ current_pass: number; status: string; next: string }> {
-    return this.service.advancePass(id, { forzar: body?.forzar === true });
+    return this.service.advancePass(id, {
+      forzar: body?.forzar === true,
+      motivo: body?.motivo,
+      desde_fase: body?.desde_fase,
+    });
   }
 
   @ContadorPuede()
@@ -400,7 +405,9 @@ export class InventoryCountController {
     Permission.COMMERCIAL_INVENTORY_RECONCILIAR,
     Permission.COMMERCIAL_INVENTORY_CANCELAR_CONTEO,
   )
-  @ApiOperation({ summary: 'Cancelar folio (abandona el conteo; no ajusta stock)' })
+  @ApiOperation({
+    summary: 'Cancelar folio (abandona el conteo; no ajusta stock). `reason` obligatorio (≥4 caracteres) — ICR.T0',
+  })
   cancel(
     @Param('id') id: string,
     @Body() body: { reason?: string },

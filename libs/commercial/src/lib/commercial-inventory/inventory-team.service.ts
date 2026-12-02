@@ -1,31 +1,100 @@
 import {
   Injectable,
-  Logger,
   BadRequestException,
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
+import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
 
 /**
- * Fase PA.3 — Tablero de asignación de equipos POR FOLIO (staffing por pasillo).
+ * Fase PA.3 — Tablero de equipos POR FOLIO. **Retirado como repartidor (`[ICR.T0]`, 2026-12-01).**
  *
- * Sobre el LAYOUT de pasillos (PA.1, `warehouse_aisles`), para UN folio pone
- * 1 supervisor + un equipo de contadores en cada pasillo. Se persiste en
- * `inventory_count_assignments` con `aisle_id` (filas aisle-scoped). Regenerable.
+ * Nació para poner 1 supervisor + un equipo de contadores por pasillo sobre el catálogo de
+ * `warehouse_aisles`, guardando asignaciones ACOTADAS a pasillo en `inventory_count_assignments`.
  *
- * Generador "parejo" (decisión del usuario 2026-06-19, override del proporcional
- * de ADR-024): contadores ÷ pasillos, el resto de a 1 → equipos difieren máx. 1.
- * NO toca el flujo de conteo (eso es PA.4). Separado de warehouse-aisles.service
- * (ese es el layout permanente; esto es el tablero por folio).
+ * ⛔⛔ Por qué ya no escribe:
+ *
+ *  1. **El trabajo lo reparte la cola de anaqueles** (`[ICR.M8b]`, decisión de Edgar en el piloto):
+ *     cada persona recibe su anaquel al contar. Dos repartidores para un reparto es el defecto que
+ *     `[ICR.M53]` ya había retirado de la pantalla del folio.
+ *  2. **Revivirlo rompía la captura.** Una asignación acotada a rack ENCIENDE el candado PA.4b de
+ *     `submitCount` (sólo cuentas los renglones de «tu» pasillo), y ese candado compara contra
+ *     `inventory_count_items.aisle_id`, que nunca vino del catálogo real. Medido en la base local
+ *     al arreglar la llave (`[ICR.T0]`, primera entrega): con el tablero guardado, la contadora
+ *     capturando en SU propio rack recibía **403 «Este SKU no pertenece a tu pasillo asignado»**.
+ *  3. Y antes de eso, cada «generar»/«guardar» daba **500**: la migración `20261130122553` movió la
+ *     llave de `aisle_id` a `warehouse_bins` y este servicio insertaba ids del catálogo muerto.
+ *
+ * Lo que queda: `getBoard` lee los racks REALES (`v_warehouse_racks`) **sólo para mostrar**, y
+ * `generate`/`setTeams` responden **409** sin tocar la base. Las personas del folio (contador /
+ * supervisor, SIN rack) se siguen agregando por `POST counts/:id/assignments`.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** El mensaje del 409: lo lee la persona, así que dice qué pasa y a dónde ir. */
+export const REPARTO_LO_HACE_LA_COLA =
+  'El reparto por anaquel lo hace la cola: cada persona recibe su anaquel al contar. Aquí sólo se agregan personas al folio.';
+
+/** Un rack del tablero, con la forma que la pantalla de equipos pintaba. */
+export interface RackDelTablero {
+  id: string;
+  code: string;
+  name: string;
+  grid_row: number;
+  grid_col: number;
+  span_rows: number;
+  span_cols: number;
+}
+
+/**
+ * `[ICR.T0]` Acomoda los racks en una cuadrícula: **un renglón por pasillo** (zona + pasillo), en
+ * el orden en que el recorrido llega a cada uno, y dentro del pasillo en el orden de recorrido.
+ * Pura: la entrada ya viene ordenada por `walk_sequence`.
+ */
+export function croquisDeRacks(
+  racks: { id: string; code: string; name: string; zona: string | null; pasillo: string | null }[],
+): RackDelTablero[] {
+  const filas = new Map<string, number>();
+  const usados = new Map<string, number>();
+  return racks.map((r) => {
+    const llave = `${r.zona ?? '?'}|${r.pasillo ?? '?'}`;
+    if (!filas.has(llave)) filas.set(llave, filas.size);
+    const col = usados.get(llave) ?? 0;
+    usados.set(llave, col + 1);
+    return { id: r.id, code: r.code, name: r.name, grid_row: filas.get(llave)!, grid_col: col, span_rows: 1, span_cols: 1 };
+  });
+}
+
+/** Una persona en el tablero. */
+export interface PersonaDelTablero {
+  user_id: string;
+  name: string;
+}
+/** Un rack del tablero con quién quedó en él (sólo filas acotadas a rack que vengan de antes). */
+export interface EquipoDeRack {
+  aisle_id: string;
+  code: string;
+  name: string;
+  grid_row: number;
+  grid_col: number;
+  span_rows: number;
+  span_cols: number;
+  supervisor: PersonaDelTablero | null;
+  counters: PersonaDelTablero[];
+}
+/** Lo que devuelve `GET counts/:id/aisle-teams`. `reparto` dice quién reparte de verdad. */
+export interface TableroDeEquipos {
+  warehouse_id: string;
+  status: string;
+  reparto: 'cola_de_anaqueles';
+  aisles: EquipoDeRack[];
+}
+
 export interface GenerateTeamsDto {
   supervisor_ids?: string[];
   counter_ids?: string[];
-  /** Pasillos a cubrir; vacío = todos los activos del almacén del folio. */
   aisle_ids?: string[];
 }
 export interface SetTeamsDto {
@@ -34,16 +103,10 @@ export interface SetTeamsDto {
 
 @Injectable()
 export class InventoryTeamService {
-  private readonly logger = new Logger(InventoryTeamService.name);
-
   constructor(
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
   ) {}
-
-  private userId(): string | null {
-    return this.tenantCtx.get()?.userId || null;
-  }
 
   private async folioOrThrow(trx: any, countId: string) {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
@@ -52,146 +115,57 @@ export class InventoryTeamService {
     return folio;
   }
 
-  /** Tablero del folio: pasillos del almacén + su equipo (supervisor + contadores). */
-  async getBoard(countId: string) {
+  /**
+   * Los racks REALES del almacén (`v_warehouse_racks`, derivada de `warehouse_bins`), en orden de
+   * recorrido. Sólo para mostrar.
+   */
+  private async racksDelAlmacen(trx: Knex.Transaction, warehouseId: string): Promise<RackDelTablero[]> {
+    const filas: { id: string; code: string; name: string; zona: string | null; pasillo: string | null }[] = await trx('commercial.v_warehouse_racks as r')
+      .join('commercial.warehouse_bins as b', 'b.id', 'r.id')
+      .where('r.warehouse_id', warehouseId)
+      .orderByRaw('r.walk_sequence ASC NULLS LAST, r.code ASC, r.id ASC')
+      .select('r.id', 'r.code', 'r.name', 'b.zona', 'b.pasillo');
+    return croquisDeRacks(filas);
+  }
+
+  /**
+   * Los racks del almacén y, si quedaran asignaciones ACOTADAS a rack de antes, quién estaba en
+   * cada uno. Sólo lectura: `reparto` dice quién reparte de verdad.
+   */
+  async getBoard(countId: string): Promise<TableroDeEquipos> {
     return this.tk.run(async (trx) => {
       const folio = await this.folioOrThrow(trx, countId);
-      const aisles = await trx('commercial.warehouse_aisles')
-        .where('warehouse_id', folio.warehouse_id)
-        .andWhere('active', true)
-        .orderBy([
-          { column: 'grid_row', order: 'asc' },
-          { column: 'grid_col', order: 'asc' },
-        ])
-        .select('id', 'code', 'name', 'grid_row', 'grid_col', 'span_rows', 'span_cols');
-      const teams = await this.teamsFor(trx, countId, aisles);
-      return { warehouse_id: folio.warehouse_id, status: folio.status, aisles: teams };
+      const racks = await this.racksDelAlmacen(trx, folio.warehouse_id);
+      const aisles = await this.teamsFor(trx, countId, racks);
+      return { warehouse_id: String(folio.warehouse_id), status: String(folio.status), reparto: 'cola_de_anaqueles', aisles };
     });
   }
 
-  /** Genera equipos PAREJOS y los persiste (reescribe las filas aisle-scoped). */
-  async generate(countId: string, dto: GenerateTeamsDto) {
-    const supIds = Array.from(new Set((dto.supervisor_ids || []).filter((x) => UUID.test(x))));
-    const cntIds = Array.from(new Set((dto.counter_ids || []).filter((x) => UUID.test(x))));
-    return this.tk.run(async (trx) => {
-      const folio = await this.folioOrThrow(trx, countId);
-      if (folio.status === 'reconciled' || folio.status === 'cancelled')
-        throw new ConflictException('El folio ya está cerrado.');
-
-      const reqAisleIds = Array.from(new Set((dto.aisle_ids || []).filter((x) => UUID.test(x))));
-      let aislesQ = trx('commercial.warehouse_aisles')
-        .where('warehouse_id', folio.warehouse_id)
-        .andWhere('active', true)
-        .orderBy([
-          { column: 'grid_row', order: 'asc' },
-          { column: 'grid_col', order: 'asc' },
-        ]);
-      if (reqAisleIds.length) aislesQ = aislesQ.whereIn('id', reqAisleIds);
-      const aisles = await aislesQ.select('id', 'code', 'name', 'grid_row', 'grid_col', 'span_rows', 'span_cols');
-      if (!aisles.length)
-        throw new BadRequestException('No hay pasillos activos en este almacén. Define pasillos primero (Pasillos).');
-
-      const n = aisles.length;
-      const base = Math.floor(cntIds.length / n);
-      const rem = cntIds.length % n;
-      const uid = this.userId();
-
-      await trx('commercial.inventory_count_assignments')
-        .where('count_id', countId)
-        .whereNotNull('aisle_id')
-        .del();
-
-      const rows: any[] = [];
-      let ci = 0;
-      aisles.forEach((aisle, i) => {
-        const sup = supIds[i]; // 1 supervisor por pasillo (en orden)
-        if (sup) rows.push(this.row(trx, countId, sup, 'supervisor', aisle.id, uid));
-        const take = base + (i < rem ? 1 : 0); // contadores parejos
-        for (let k = 0; k < take; k++) {
-          const c = cntIds[ci++];
-          if (c) rows.push(this.row(trx, countId, c, 'counter', aisle.id, uid));
-        }
-      });
-      if (rows.length) await trx('commercial.inventory_count_assignments').insert(rows);
-
-      const teams = await this.teamsFor(trx, countId, aisles);
-      return {
-        ok: true,
-        aisles: n,
-        supervisors_used: Math.min(supIds.length, n),
-        counters_assigned: cntIds.length,
-        aisles_without_supervisor: Math.max(0, n - supIds.length),
-        teams,
-      };
-    });
+  /** ⛔ `[ICR.T0]` Retirado: el reparto por anaquel lo hace la cola. 409 sin tocar la base. */
+  async generate(_countId: string, _dto: GenerateTeamsDto): Promise<never> {
+    throw new ConflictException({ statusCode: 409, error: 'Conflict', code: 'REPARTO_POR_COLA', message: REPARTO_LO_HACE_LA_COLA });
   }
 
-  /** Set manual del tablero (ajuste fino tras auto-generar). */
-  async setTeams(countId: string, dto: SetTeamsDto) {
-    const teams = Array.isArray(dto?.teams) ? dto.teams : [];
-    return this.tk.run(async (trx) => {
-      const folio = await this.folioOrThrow(trx, countId);
-      if (folio.status === 'reconciled' || folio.status === 'cancelled')
-        throw new ConflictException('El folio ya está cerrado.');
-
-      const valid = await trx('commercial.warehouse_aisles')
-        .where('warehouse_id', folio.warehouse_id)
-        .andWhere('active', true)
-        .pluck('id');
-      const validSet = new Set<string>(valid);
-      const uid = this.userId();
-
-      await trx('commercial.inventory_count_assignments')
-        .where('count_id', countId)
-        .whereNotNull('aisle_id')
-        .del();
-
-      const rows: any[] = [];
-      for (const t of teams) {
-        if (!t?.aisle_id || !validSet.has(t.aisle_id)) continue;
-        if (t.supervisor_id && UUID.test(t.supervisor_id))
-          rows.push(this.row(trx, countId, t.supervisor_id, 'supervisor', t.aisle_id, uid));
-        const counters = Array.from(new Set((t.counter_ids || []).filter((x) => UUID.test(x))));
-        for (const c of counters) rows.push(this.row(trx, countId, c, 'counter', t.aisle_id, uid));
-      }
-      if (rows.length) await trx('commercial.inventory_count_assignments').insert(rows);
-
-      const aisles = await trx('commercial.warehouse_aisles')
-        .where('warehouse_id', folio.warehouse_id)
-        .andWhere('active', true)
-        .orderBy([
-          { column: 'grid_row', order: 'asc' },
-          { column: 'grid_col', order: 'asc' },
-        ])
-        .select('id', 'code', 'name', 'grid_row', 'grid_col', 'span_rows', 'span_cols');
-      return { ok: true, teams: await this.teamsFor(trx, countId, aisles) };
-    });
+  /** ⛔ `[ICR.T0]` Retirado: el reparto por anaquel lo hace la cola. 409 sin tocar la base. */
+  async setTeams(_countId: string, _dto: SetTeamsDto): Promise<never> {
+    throw new ConflictException({ statusCode: 409, error: 'Conflict', code: 'REPARTO_POR_COLA', message: REPARTO_LO_HACE_LA_COLA });
   }
 
-  private row(trx: any, countId: string, userId: string, role: 'counter' | 'supervisor', aisleId: string, by: string | null) {
-    return {
-      tenant_id: trx.raw('public.current_tenant_id()'),
-      count_id: countId,
-      user_id: userId,
-      assignment_role: role,
-      aisle_id: aisleId,
-      assigned_by: by,
-    };
-  }
-
-  private async teamsFor(
-    trx: any,
-    countId: string,
-    aisles: { id: string; code: string; name: string; grid_row: number; grid_col: number; span_rows: number; span_cols: number }[],
-  ) {
-    const assigns = await trx('commercial.inventory_count_assignments as a')
+  private async teamsFor(trx: Knex.Transaction, countId: string, racks: RackDelTablero[]): Promise<EquipoDeRack[]> {
+    const assigns: {
+      aisle_id: string;
+      assignment_role: string;
+      user_id: string;
+      username: string | null;
+      nombre: string | null;
+    }[] = await trx('commercial.inventory_count_assignments as a')
       .leftJoin('identity.users as u', 'u.id', 'a.user_id')
       .where('a.count_id', countId)
       .whereNotNull('a.aisle_id')
       .select('a.aisle_id', 'a.assignment_role', 'a.user_id', 'u.username', 'u.nombre');
 
-    const byAisle = new Map<string, any>();
-    for (const a of aisles)
+    const byAisle = new Map<string, EquipoDeRack>();
+    for (const a of racks)
       byAisle.set(a.id, {
         aisle_id: a.id,
         code: a.code,

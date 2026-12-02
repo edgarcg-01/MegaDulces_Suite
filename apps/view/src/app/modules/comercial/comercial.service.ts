@@ -1951,9 +1951,14 @@ export class ComercialService {
   /**
    * `[ICR.M38]` Con `forzar` avanza aunque falten productos por contar. No afloja el dinero:
    * `reconcile` sigue frenado mientras haya un renglón sin valor final.
+   * `[ICR.T0]` Forzar exige `motivo` (≥10 caracteres); el servidor lo guarda en el folio.
+   * `desdeFase` es la fase que la pantalla está viendo: si el folio ya avanzó, 409 `FASE_YA_AVANZO`.
    */
-  inventoryAdvancePass(countId: string, forzar = false) {
-    return this.http.post<{ current_pass: number; status: string; next: string }>(`${this.base}/inventory/counts/${countId}/advance-pass`, { forzar });
+  inventoryAdvancePass(countId: string, forzar = false, motivo?: string, desdeFase?: number) {
+    return this.http.post<{ current_pass: number; status: string; next: string }>(
+      `${this.base}/inventory/counts/${countId}/advance-pass`,
+      { forzar, ...(forzar ? { motivo } : {}), ...(desdeFase ? { desde_fase: desdeFase } : {}) },
+    );
   }
 
   // Stock muerto (analytics)
