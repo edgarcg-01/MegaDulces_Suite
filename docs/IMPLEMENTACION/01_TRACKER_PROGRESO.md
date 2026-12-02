@@ -259,7 +259,7 @@ Y se actualiza el símbolo al avanzar:
 
 - [ ] **[ICR.Z1.1]** ⬜ Regla del cuadre a cero: final = suma de capturas; sin captura = 0; diferencia contra la foto.
 - [ ] **[ICR.Z1.2]** 🧪 2026-12-02 Rack cerrado **vacío a propósito** (`closed_empty` + autor + hora, migración `20261202000315`, sin aplicar en prod); 409 `RACK_VACIO_CON_CAPTURAS` si hay capturas de cualquiera. Backend del agente A (19/19 IT); falta la pantalla (agente F) ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
-- [ ] **[ICR.Z1.3]** ⬜ Identidad de captura con nivel (cierra `[ICR.M18]`).
+- [ ] **[ICR.Z1.3]** ⬜ Identidad de captura con nivel (cierra `[ICR.M18]`). · **Decisión del PM (2026-12-02, pregunta de Edgar):** la etiqueta se escanea **una vez por anaquel**, al cambiar (ventana de ICR.UI.8; cualquier nivel la confirma), **nunca por producto ni por nivel como requisito**. Si después se quiere el nivel, será **opcional**: escanear la etiqueta de un nivel deja marcado ese nivel para las capturas que siguen, sin pedir un toque más.
 - [ ] **[ICR.Z1.4]** ⬜ Captura por presentación mixta y granel por peso.
 - [ ] **[ICR.Z1.5]** ⬜ Muestra por zona (mitad al azar, mitad dirigida: clase A [A9], familias, granel).
 - [ ] **[ICR.Z1.6]** 🧪 2026-12-01 ⛔ **La compuerta** como primitivo en `commercial-inventory/compuerta/` (cinco condiciones; lectura fallida o vieja nunca da verde; 43 unitarias + 6 de integración; tres roturas a propósito en rojo). Sin conectar al servicio; las piezas del modelo que faltan salen NO MEDIDAS (`PIEZAS_QUE_FALTAN`: cierre vacío a propósito, recuentos, fuera de recorrido, muestras).
