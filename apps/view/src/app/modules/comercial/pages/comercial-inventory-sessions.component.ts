@@ -355,6 +355,15 @@ export function hayCambiosAlAsignar(
                            styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
             <small>Acá sólo aparece quien puede abrir el folio y ver lo que dice Kepler.</small>
+
+            <!-- [ICR.Z1.29] El capitán (total): ve todas las zonas, las reparte y firma el acta. Se guarda al elegirlo. -->
+            @if (asignarFolio()?.type === 'full') {
+              <label for="in-capitan-asig">Capitán</label>
+              <p-select inputId="in-capitan-asig" [options]="supervisorOpts()" [ngModel]="capitanAsignar()" (ngModelChange)="cambiarCapitan($event)"
+                        optionLabel="label" optionValue="value" [filter]="true" placeholder="Sin capitán"
+                        styleClass="in-w-full" appendTo="body" [disabled]="capitanGuardando()"></p-select>
+              <small>Ve todas las zonas, las reparte y firma el acta. Se guarda al elegirlo.</small>
+            }
           </div>
         }
         <ng-template #footer>
@@ -799,6 +808,11 @@ export class ComercialInventorySessionsComponent {
   abrirAsignar(c: InventoryCount) {
     if (!this.canAssign() || this.esCerrado(c)) return;
     this.asignarFolio.set(c);
+    // `[ICR.Z1.29]` El capitán actual (best-effort: si no se lee, el selector queda vacío y no se guarda nada solo).
+    this.capitanAsignar.set(null);
+    if (c.type === 'full')
+      this.svc.inventoryCaptain(c.id).pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({ next: (r) => this.capitanAsignar.set(r?.captain_user_id ?? null), error: () => this.capitanAsignar.set(null) });
     this.selCounters.set([]);
     this.selSupervisors.set([]);
     this.asignarBase = { contadores: [], supervisores: [] };
@@ -838,6 +852,29 @@ export class ComercialInventorySessionsComponent {
           this.toast.add({ severity: 'warn', summary: 'No se pudo leer quién está asignado', detail: 'Prueba de nuevo.' });
         },
       });
+  }
+
+  /** `[ICR.Z1.29]` El capitán del folio en «Asignar». */
+  readonly capitanAsignar = signal<string | null>(null);
+  readonly capitanGuardando = signal(false);
+  cambiarCapitan(userId: string | null): void {
+    const c = this.asignarFolio();
+    if (!c || !userId || userId === this.capitanAsignar()) return;
+    const antes = this.capitanAsignar();
+    this.capitanAsignar.set(userId);
+    this.capitanGuardando.set(true);
+    this.svc.inventorySetCaptain(c.id, userId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.capitanGuardando.set(false);
+        this.capitanAsignar.set(r.captain_user_id);
+        this.toast.add({ severity: 'success', summary: `Capitán: ${r.nombre || r.username}` });
+      },
+      error: (e) => {
+        this.capitanGuardando.set(false);
+        this.capitanAsignar.set(antes);
+        this.toast.add({ severity: 'warn', summary: 'No se cambió el capitán', detail: e?.error?.message });
+      },
+    });
   }
 
   /** `[ICR.UI.S]` Lo asignado al abrir el diálogo (para saber si hay cambios sin guardar). */

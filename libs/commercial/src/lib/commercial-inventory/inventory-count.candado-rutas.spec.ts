@@ -102,7 +102,9 @@ describe('AJE-2a · ninguna ruta sin candado', () => {
     // sin existencia, teórico, conteos ni precio (prueba negativa en buscador-del-folio.it.spec.ts).
     // `[ICR.Z.PRUEBA]` 34 → 35: `GET test-aisles` (los anaqueles que se pueden elegir para un folio de
     // prueba), revisada a mano por el PM el 2-dic: `@RequirePermissions(SUPERVISAR)`, sólo lee el mapa.
-    expect(RUTAS.length).toBe(35);
+    // `[ICR.Z1.29]` 35 → 37: `GET` y `POST :id/captain` (capitán del folio desde la pantalla; antes, SQL
+    // directo en prod), los dos con `@RequirePermissions(ASIGNAR)` como `:id/assignments`.
+    expect(RUTAS.length).toBe(37);
   });
 
   it.each(RUTAS.map((r) => [`${r.metodo} /${r.ruta}`, r] as const))(
@@ -152,6 +154,8 @@ describe('AJE-2a · quién abre cada puerta, congelado', () => {
     ['Post', ':id/advance-pass', /COMMERCIAL_INVENTORY_SUPERVISAR/],
     ['Get', ':id/interruptions', /COMMERCIAL_INVENTORY_SUPERVISAR/],
     ['Post', ':id/assignments', /COMMERCIAL_INVENTORY_ASIGNAR/],
+    ['Get', ':id/captain', /COMMERCIAL_INVENTORY_ASIGNAR/],
+    ['Post', ':id/captain', /COMMERCIAL_INVENTORY_ASIGNAR/],
     ['Get', ':id/aisle-progress', /COMMERCIAL_INVENTORY_SUPERVISAR/],
     ['Get', ':id/items', /COMMERCIAL_INVENTORY_SUPERVISAR/],
     ['Post', ':id/compute', /COMMERCIAL_INVENTORY_SUPERVISAR/],

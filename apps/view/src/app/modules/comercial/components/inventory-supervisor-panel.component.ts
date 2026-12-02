@@ -40,6 +40,8 @@ import {
   enMisZonas,
   ICONO_ESTADO,
   conteoTermino,
+  abiertosDeVueltaAnterior,
+  textoCortoEnVuelta,
   edadDelDato,
   lineasDeAvance,
   nombreDelConteo,
@@ -261,9 +263,9 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
                   @for (a of anaquelesDeZona(z); track a.codigo) {
                     <li>
                       <button type="button" class="sp-rack" [class]="'sp-rack sp-e-' + a.estado" (click)="abrirAnaquel(a.id)"
-                              [attr.aria-label]="'Anaquel ' + a.codigo + ': ' + textoEstado(a.estado) + '. Ver el detalle'">
+                              [attr.aria-label]="'Anaquel ' + a.codigo + ': ' + textoEstado(a.estado) + (a.vuelta ? ' (' + a.vuelta + '.º conteo)' : '') + '. Ver el detalle'">
                         <span class="sp-rack-cod">{{ a.codigo }}</span>
-                        <span class="sp-rack-est"><i [class]="'pi ' + iconoEstado(a.estado)" aria-hidden="true"></i> {{ textoCorto(a.estado) }}</span>
+                        <span class="sp-rack-est"><i [class]="'pi ' + iconoEstado(a.estado)" aria-hidden="true"></i> {{ textoCortoEnVuelta(a.estado, pase()) }}</span>
                         @if (a.quien && (a.estado === 'v1_en_curso' || a.estado === 'v2_en_curso' || a.estado === 'detenido')) {
                           <span class="sp-rack-quien">{{ primerNombre(a.quien) }}</span>
                         }
@@ -961,6 +963,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
       porResolver: this.porResolver(),
       cerradas,
       de: this.anaqueles().length,
+      abiertosAnterior: abiertosDeVueltaAnterior(this.anaqueles(), this.cola(), this.pase()),
     });
   });
   /** `[ICR.UI.14]` La acción principal: empezar el 2.º conteo, firmar el acta o pasar a revisión. */
@@ -990,7 +993,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
     // paso es ir con ella, y liberar queda dentro del anaquel, después.
     const sinSenal = this.anaqueles().filter((a) => a.estado === 'detenido').sort((x, y) => (y.minutos_sin_capturar ?? 0) - (x.minutos_sin_capturar ?? 0));
     for (const a of sinSenal)
-      out.push({ clave: `det:${a.codigo}`, titulo: a.quien ?? a.codigo, detalle: `${a.codigo} · ${textoSinCapturas(a.minutos_sin_capturar, a.fuente_minutos)}`, boton: a.quien ? `Ir con ${this.primerNombre(a.quien)}` : 'Ver el anaquel', accion: () => this.abrirAnaquel(a.id) });
+      out.push({ clave: `det:${a.codigo}`, titulo: a.quien ?? a.codigo, detalle: `${a.codigo}${a.vuelta ? ` · ${a.vuelta}.º conteo` : ''} · ${textoSinCapturas(a.minutos_sin_capturar, a.fuente_minutos)}`, boton: a.quien ? `Ir con ${this.primerNombre(a.quien)}` : 'Ver el anaquel', accion: () => this.abrirAnaquel(a.id) });
     const se = this.sinEquivalenciaAtendible();
     if (se.length) {
       const n = se.length;
@@ -1026,6 +1029,8 @@ export class InventorySupervisorPanelComponent implements OnInit {
   readonly porResolver = computed(() => (this.lecturaCola() === 'ok' ? this.avisos().length : 0) + this.sinNombreN());
   /** `[ICR.UI.11]` El estado del cuadro en una o dos palabras (el largo va en su aria-label). */
   textoCorto(e: EstadoAnaquel): string { return TEXTO_CORTO[e]; }
+  /** `[ICR.UI.16]` El texto del cuadro diciendo la vuelta cuando no es la del folio. */
+  textoCortoEnVuelta(e: EstadoAnaquel, pass: number): string { return textoCortoEnVuelta(e, pass); }
   /** `[ICR.UI.11]` «Ana Villaseñor» → «Ana»: cabe en el cuadro y se reconoce en el piso. */
   primerNombre(n: string | null | undefined): string { return String(n ?? '').trim().split(/\s+/)[0] ?? ''; }
   readonly queHacer = computed(() => {

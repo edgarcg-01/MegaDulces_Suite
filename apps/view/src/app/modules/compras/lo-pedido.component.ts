@@ -143,7 +143,7 @@ const FECHA_HORA_MX = new Intl.DateTimeFormat('es-MX', { timeZone: MX_TZ, day: '
                     <td>{{ estado(r.estado) }}</td>
                     <!-- [PQ.85] El freno de duplicados en DOS piezas: el hecho y, abajo y tenue, qué hacer. Entero
                          era un párrafo de 12 renglones en rojo que partía la tabla (RQ-2026-02269, 2026-11-06). -->
-                    <td [class.lp-mal]="malEnKepler(r)" [class.lp-muted]="keplerApagado(r)">{{ enKepler(r) }}@if (accionKepler(r); as a) { <span class="lp-accion">{{ a }}</span> }</td>
+                    <td [class.lp-mal]="malEnKepler(r)" [class.lp-muted]="keplerApagado(r)"><div class="lp-kep">{{ enKepler(r) }}@if (accionKepler(r); as a) { <span class="lp-accion">{{ a }}</span> }</div></td>
                   </tr>
                   @if (detalleDe() === r.id) { <tr><td colspan="6"><ng-container *ngTemplateOutlet="detalleTpl; context: { $implicit: r }"></ng-container></td></tr> }
                 </ng-template>
@@ -214,6 +214,14 @@ const FECHA_HORA_MX = new Intl.DateTimeFormat('es-MX', { timeZone: MX_TZ, day: '
     .lp-motivo { width: 12rem; }
     .lp-muted { color: var(--fg-2); font-size: var(--fs-sm); margin: .25rem 0; }
     .lp-mal { color: var(--bad-fg); }
+    /* [PQ.112.8] En angosto la regla global de tablas pone nowrap con !important a toda celda y FIJA la
+       ultima columna a la derecha: el motivo de Kepler quedaba en UN renglon de ~2,200 px que tapaba la
+       tabla entera (prueba visual del 2026-12-02). No se pelea ese !important: el contenido va en un div
+       propio (como .rq-sub en la lista), partido en renglones y angosto, para que el folio se vea al lado.
+       Ancho, no tope: con max-width la columna fija cayo a su minimo (100 px) y el motivo medía 553 px de alto. */
+    @media (max-width: 48rem) {
+      .lp-kep { white-space: normal; width: min(15rem, 46vw); }
+    }
     .lp-accion { display: block; margin-top: .15rem; color: var(--fg-2); font-size: var(--fs-sm); }
     .lp-link { font-size: var(--fs-sm); }
     .lp-folio { all: unset; cursor: pointer; font-family: var(--font-mono, ui-monospace, monospace); font-weight: 600; color: var(--fg-1); text-decoration: underline; text-underline-offset: 2px; }

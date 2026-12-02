@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Fixed — Compras: la Suite ya no escribe en Kepler una orden en `CJA` para un producto que no tiene `CJA` (PQ.112.8 · 2026-12-02 · en código, sin soltar)
+- La orden 08-0000563 pidió 10 bultos de 17104 (bolsa por kilo, bulto de 20 KG) y llegó a Kepler como «10 CJA» a $931. Kepler no convierte la unidad en ningún paso, así que al recibirla habría sumado 10 KG a $931 el kilo. Desde el 28-oct pasó en 148 renglones de 24 órdenes, y en 55 de los 61 ya recibidos el costo promedio de Kepler quedó en el del bulto por kilo.
+- Ahora, si un renglón iría en `CJA` y la ficha de Kepler de esa sucursal no la tiene, la orden **no se escribe** y el aviso dice qué productos son y cuál es su caja real, para capturarla a mano en Kepler. La requisición se queda como «no salió a Kepler»: en una compra la Suite no tiene «Marcar como ordenada». La orden sale entera o no sale: de 473 requisiciones en ese tramo, 28 se habrían frenado, 22 de ellas con otros renglones que sí pasaban.
+- Es contención: el arreglo es PQ.112.7 (escribir como Kepler, en unidad base con la caja aparte), que espera la decisión DR6 de Edgar.
+- Un motivo largo de Kepler ya se lee completo: en el detalle de la requisición el botón «Reintentar» dejaba de verse («Reintent») y medía 28 px al dedo, y en la lista y en «Lo pedido», en celular y Fold 7, el motivo quedaba en un solo renglón cortado que tapaba la tabla. Vale para cualquier motivo largo, no sólo éste.
+
 ### Added — Compras › Proveedores › Citas: visitas por WhatsApp (PQ.3.13 · 2026-12-02 · en código, sin soltar)
 - **Citas gana una tercera vista, «Visitas por WhatsApp»**: arriba, cuántas visitas esperan respuesta del proveedor y cuántas se vencieron; abajo, la lista con quién la pidió, los tres horarios ofrecidos, a quién y cuándo se mandó.
 - **Tu horario de visitas:** cada quien que agenda declara los días y horas en que recibe (por ejemplo «martes y jueves de 10:00 a 14:00»). Sin horario, la Suite no inventa huecos y lo dice.

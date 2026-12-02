@@ -1846,6 +1846,16 @@ export class ComercialService {
     return this.http.get<InventoryAssignment[]>(`${this.base}/inventory/counts/${countId}/assignments`);
   }
 
+  /** `[ICR.Z1.29]` El capitán del folio (ve todas las zonas, reparte zonas y firma el acta). */
+  inventoryCaptain(countId: string) {
+    return this.http.get<CapitanDelFolio>(`${this.base}/inventory/counts/${countId}/captain`);
+  }
+
+  /** `[ICR.Z1.29]` Cambia el capitán del folio (sólo en conteo o revisión). */
+  inventorySetCaptain(countId: string, userId: string) {
+    return this.http.post<CapitanDelFolio>(`${this.base}/inventory/counts/${countId}/captain`, { user_id: userId });
+  }
+
   inventorySetAssignments(countId: string, role: 'counter' | 'supervisor', userIds: string[]) {
     return this.http.post<{ ok: boolean; role: string; count: number }>(`${this.base}/inventory/counts/${countId}/assignments`, { role, user_ids: userIds });
   }
@@ -3964,6 +3974,13 @@ export interface DeadStockReport {
   };
   by_warehouse: { warehouse_code: string; warehouse_name: string; skus: number; skus_con_testigo?: number; skus_sin_costo?: number; capital_parado: number | string }[];
   items: DeadStockItem[];
+}
+
+/** `[ICR.Z1.29]` El capitán de un folio. */
+export interface CapitanDelFolio {
+  captain_user_id: string | null;
+  username: string | null;
+  nombre: string | null;
 }
 
 export interface InventoryCount {

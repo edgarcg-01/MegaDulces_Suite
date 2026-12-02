@@ -152,6 +152,76 @@ export function frenoFichaSinCaja(
 }
 
 /**
+ * `[PQ.112.8]` La caja que declara la ficha, CON SU RÓTULO: el peldaño de mayor factor, con la MISMA
+ * elección que `factorFichaKepler` (que no exige rótulo). Un peldaño con factor y sin rótulo se dice
+ * «sin rótulo», no se cambia por otro. `null` si la ficha no tiene un peldaño mayor con factor.
+ * Ej. (08, 2026-12-02): 17104 → BTO ×20 sobre KG · 32008 → CJA ×14 sobre PZA.
+ */
+export function cajaFichaKepler(f: FilaFichaKepler): { unidad: string; factor: number } | null {
+  const c1 = numero(f.c77);
+  const f2 = efectivo(numero(f.c81), numero(f.c78), c1);
+  const f3 = efectivo(numero(f.c84), numero(f.c79), c1);
+  if (f3 !== null && f3 >= (f2 ?? 0)) return { unidad: rotulo(f.c83) ?? 'sin rótulo', factor: f3 };
+  if (f2 !== null) return { unidad: rotulo(f.c80) ?? 'sin rótulo', factor: f2 };
+  return null;
+}
+
+/**
+ * ⛔ `[PQ.112.8]` **La unidad que la Suite escribe tiene que existir en la ficha de la sucursal.**
+ *
+ * La compra en cajas enteras se escribe en `CJA` con `c58 = 1` (`[KR.6]`), y Kepler no convierte en
+ * ningún paso: OC → vale → orden de entrada → kardex, y la existencia suma crudo (`[PQ.112.2]`). En
+ * un producto cuya ficha no tiene `CJA` (17104: KG, con bulto BTO ×20) eso deja en el kardex cada
+ * bulto como 1 KG al costo del bulto. Medido en prod el 2026-12-02 (sólo lectura): desde el 28-oct,
+ * 148 renglones de 24 OC escritas por la Suite; de los 61 que ya se recibieron, 55 entraron sin
+ * convertir, y el costo promedio de Kepler del 17031 en oficinas quedó en $1,056.04 el KG contra
+ * $42.24 de la ficha. Quien recibe convierte a mano la `CJA` de una ficha que sí la tiene (954 de
+ * 1,143 renglones, anexo R §3b), y la de una que no la tiene, no.
+ *
+ * Contención, no el arreglo: escribir en la forma de Kepler (unidad base con la caja en `c55`/`c58`)
+ * es `[PQ.112.7]`, que espera DR6. Mientras, el renglón que iría en una unidad que su ficha no tiene
+ * se RECHAZA nombrando el SKU y su caja real. Un SKU sin ficha no se juzga aquí: lo rechaza el freno
+ * de impuestos (`[PQ.21]`) con su propio motivo.
+ *
+ * ⚠️ LÍMITE DECLARADO — compara el RÓTULO, no el factor (revisión independiente del 2026-12-02). Deja
+ * pasar una `CJA` que existe en la ficha pero no es la caja que pidió la Suite, y una `CJA` rotulada sin
+ * factor ni costo; en las dos, quien recibe no tiene con qué convertir bien. Medido sobre las 473
+ * requisiciones de la Suite desde el 28-oct: 7 renglones (3 SKU, fichas PZA / PZA ×20 / CJA ×12) y 15
+ * renglones, contra 143 que sí frena. `CJA` como base con una caja mayor: 0. Contrastar el factor de la
+ * Suite con el de la ficha es parte de `[PQ.112.7]`, que además deja de escribir en `CJA`.
+ */
+export function frenoUnidadFueraDeFicha(
+  lineas: ReadonlyArray<{ sku: string }>,
+  ficha: ReadonlyMap<string, FilaFichaKepler>,
+  sucursal: string,
+  unidad = 'CJA',
+): { motivo: string | null; lineas: Array<{ sku: string; motivo: string }> } {
+  const u = rotulo(unidad);
+  const fuera: Array<{ sku: string; como: string }> = [];
+  for (const l of lineas) {
+    const f = ficha.get(l.sku);
+    if (!f) continue;
+    if ([f.c11, f.c80, f.c83].some((r) => rotulo(r) === u)) continue;
+    const base = rotulo(f.c11) ?? 'sin unidad base';
+    const caja = cajaFichaKepler(f);
+    fuera.push({ sku: l.sku, como: caja ? `${base}, caja ${caja.unidad} ×${caja.factor}` : `${base}, sin caja` });
+  }
+  if (!fuera.length) return { motivo: null, lineas: [] };
+  return {
+    motivo: `${fuera.length} renglón(es) irían en ${u}, una unidad que su ficha de Kepler (sucursal ${sucursal}) no tiene: `
+      + `${fuera.slice(0, 5).map((x) => `${x.sku} (${x.como})`).join(', ')}${fuera.length > 5 ? ` y ${fuera.length - 5} más` : ''}. `
+      + `Kepler no convierte: la entrada sumaría cada caja como una unidad base, al costo de la caja. `
+      // ⛔ Sin «Marcar como ordenada»: en una COMPRA ese botón no existe (`[PQ.25]`, Edgar lo quitó el
+      // 2026-10-29) y la liga sola necesita el folio que este freno no deja escribir. La prueba visual
+      // del 2026-12-02 lo encontró: el texto mandaba a una acción que la pantalla no ofrece. Tampoco
+      // dice «reintentar da lo mismo»: la ficha ofrece «Reintentar» al lado, y cuando entre [PQ.112.7]
+      // reintentar SÍ va a escribir.
+      + `No se escribió nada en Kepler: captura esta orden allá a mano.`,
+    lineas: fuera.map((x) => ({ sku: x.sku, motivo: `en Kepler (sucursal ${sucursal}) se maneja en ${x.como}: no tiene ${u}` })),
+  };
+}
+
+/**
  * `[PQ.105]` La celda cuya caja la dice la FICHA de Kepler de la sucursal (su escalera de
  * unidades, fuente de `analytics.v_warehouse_box_factor`): ahí la caja de la demanda es la de la
  * ficha, no el override manual ni el factor_sale. Sólo con `suf = 1` (demanda en la unidad base de

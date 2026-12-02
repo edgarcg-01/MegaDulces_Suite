@@ -63,7 +63,9 @@ function afirmarLoCuentaOtro(f: string) {
 
 /** 🔴3 (pm-10) El código desconocido es UN texto corrido. */
 function afirmarCodigoDesconocido(f: string) {
-  expect(plantillaDe(f)).toContain('<span class="ic-prod-texto">No conozco el código <b>{{ codigoCruzado() || code() }}</b>. Escribe el nombre arriba; si no lo encuentras, anótalo sin nombre.</span>');
+  // [ICR.Z1.29] Sigue siendo UN span; el texto ahora manda primero a buscar por nombre.
+  expect(plantillaDe(f)).toContain('<span class="ic-prod-texto">{{ textoDesconocido().texto }} <small>({{ codigoCruzado() || code() }})</small></span>');
+  expect(plantillaDe(f)).toContain('Buscar el producto por nombre');
 }
 
 /** `[ICR.Z1.16]` La ayuda por niveles está conectada en la pantalla. */
@@ -97,7 +99,7 @@ describe('Auditoría visual del PM: la pantalla del contador', () => {
   });
   it('🔴3 el código desconocido es un texto corrido', () => afirmarCodigoDesconocido(CONTEO));
   it('🔴3 NEGATIVA — el texto suelto dentro del flex, truena', () => {
-    expect(() => afirmarCodigoDesconocido(CONTEO.replace('<span class="ic-prod-texto">No conozco', 'No conozco'))).toThrow();
+    expect(() => afirmarCodigoDesconocido(CONTEO.replace('<span class="ic-prod-texto">{{ textoDesconocido().texto }}', '{{ textoDesconocido().texto }}'))).toThrow();
   });
   it('[ICR.Z1.16] la ayuda por niveles está conectada', () => afirmarAyuda(CONTEO));
   it('[ICR.Z1.16] NEGATIVA — «Terminé» con la tira entera, truena', () => {

@@ -16,6 +16,7 @@ import { InventoryCountService } from './inventory-count.service';
 import { InventorySinNombreService } from './sin-nombre/sin-nombre.service';
 // `[ICR.M49]` El contrato de la identificacion (ADR-052: el borde se tipa, no se infiere).
 import type { ProductoIdentificado } from './inventory-count.service';
+import type { CapitanDelFolio } from './capitan-del-folio';
 import type { ResultadoDelBuscador } from './buscador-del-folio';
 import type {
   OpenCountDto,
@@ -120,6 +121,22 @@ export class InventoryCountController {
     @Query('count_id') countId?: string,
   ): Promise<ProductoIdentificado> {
     return this.service.resolveProduct(barcode, productId, countId);
+  }
+
+  /** `[ICR.Z1.29]` El capitán del folio (ve todas las zonas, reparte zonas y firma el acta). */
+  @Get(':id/captain')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
+  @ApiOperation({ summary: 'Capitán del folio — ICR.Z1.29' })
+  captain(@Param('id') id: string): Promise<CapitanDelFolio> {
+    return this.service.getCaptain(id);
+  }
+
+  /** `[ICR.Z1.29]` Cambiar el capitán del folio ({user_id}); sólo en conteo o revisión. */
+  @Post(':id/captain')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
+  @ApiOperation({ summary: 'Cambiar el capitán del folio (body: {user_id}) — ICR.Z1.29' })
+  setCaptain(@Param('id') id: string, @Body() body: { user_id: string }): Promise<CapitanDelFolio> {
+    return this.service.setCaptain(id, body?.user_id);
   }
 
   @Get('assignable-users')

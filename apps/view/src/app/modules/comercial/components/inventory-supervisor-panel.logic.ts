@@ -99,7 +99,37 @@ export function edadDelDato(iso: string | null, ahora: number, limiteSeg = 60): 
 /** ¿Se acabaron los anaqueles de ESTE conteo? (todos los que se ven, cerrados en ese pase). */
 export function conteoTermino(anaqueles: readonly AnaquelDelMapa[], cola: readonly FilaDeCola[], pass: number): boolean {
   if (anaqueles.length === 0) return false;
+  // ⭐ [ICR.UI.16] Tampoco termina mientras quede abierto un anaquel de una vuelta ANTERIOR (el folio se
+  // puede forzar a la 2.ª con anaqueles de la 1.ª todavía tomados: INV-2026-00023, 2-dic).
+  if (abiertosDeVueltaAnterior(anaqueles, cola, pass) > 0) return false;
   return anaqueles.every((a) => cola.some((f) => f.aisle_id === a.id && f.pass === pass && f.status === 'done'));
+}
+
+/**
+ * ⭐⭐ `[ICR.UI.16]` Anaqueles (del alcance) con trabajo SIN CERRAR en una vuelta anterior a la del folio.
+ * Edgar, 2-dic: «empezó la fase 2 sin supervisión de los supervisores» — la cola entrega la 2.ª vuelta de
+ * un anaquel en cuanto cierra su 1.ª, y el folio se puede forzar a la 2.ª con anaqueles de la 1.ª abiertos.
+ * El montón (`id === null`) no cuenta: no es un anaquel. Puro.
+ */
+export function abiertosDeVueltaAnterior(anaqueles: readonly AnaquelDelMapa[], cola: readonly FilaDeCola[], pass: number): number {
+  if (pass <= 1) return 0;
+  const ids = new Set(anaqueles.filter((a) => a.id !== null).map((a) => a.id));
+  return new Set(cola.filter((f) => f.pass < pass && f.status !== 'done' && ids.has(f.aisle_id)).map((f) => f.aisle_id)).size;
+}
+
+/**
+ * ⭐ `[ICR.UI.16]` El texto corto del cuadro diciendo la VUELTA cuando no es la del folio, para que el
+ * supervisor vea quién cuenta en otra vuelta: con el folio en la 1.ª, «Contando 2.º»; con el folio en la 2.ª,
+ * un anaquel de la 1.ª todavía abierto dice «Contando 1.º» y uno cerrado en la 1.ª sin empezar la 2.ª,
+ * «Sin empezar 2.º». Puro.
+ */
+export function textoCortoEnVuelta(estado: EstadoAnaquel, pass: number): string {
+  if (pass >= 2) {
+    if (estado === 'v1_en_curso') return 'Contando 1.º';
+    if (estado === 'v1_cerrada') return 'Sin empezar 2.º';
+    if (estado === 'sin_empezar') return 'Falta el 1.º';
+  }
+  return TEXTO_CORTO[estado];
 }
 
 /**
@@ -231,6 +261,8 @@ export interface AnaquelDelMapa {
   estado: EstadoAnaquel;
   /** Quién lo tiene ahora (cualquier vuelta). */
   quien: string | null;
+  /** `[ICR.UI.16]` En qué vuelta lo tiene (`null` = nadie lo tiene). */
+  vuelta: number | null;
   minutos_sin_capturar: number | null;
   /** `[ICR.UI.S]` De qué reloj salen los minutos. */
   fuente_minutos: 'telefono' | 'llegada';
@@ -256,6 +288,7 @@ export function anaquelesDelMapa(
       zona,
       estado: estadoDelAnaquel(fs),
       quien: tomada?.holder?.name ?? null,
+      vuelta: tomada ? tomada.pass : null,
       minutos_sin_capturar: tomada ? (tomada.minutos_sin_capturar ?? tomada.minutos_tomado) : null,
       fuente_minutos: tomada?.fuente_minutos ?? 'llegada',
     };
@@ -437,6 +470,8 @@ export function faseDelSupervisor(x: {
   porResolver: number;
   cerradas: number;
   de: number;
+  /** `[ICR.UI.16]` Anaqueles con trabajo sin cerrar de una vuelta anterior (folio forzado). */
+  abiertosAnterior?: number;
 }): { fase: FaseDelSupervisor; frase: string; accion: AccionDelSupervisor; textoAccion: string | null } {
   const nada = { accion: null, textoAccion: null } as const;
   if (x.status === 'cancelled') return { fase: 'cerrado', frase: 'Folio cancelado.', ...nada };
@@ -448,8 +483,10 @@ export function faseDelSupervisor(x: {
   const pendientes = x.porResolver > 0 ? ` · ${x.porResolver} ${x.porResolver === 1 ? 'cosa' : 'cosas'} por resolver` : '';
   const ultimo = !(x.pass === 1 && x.dobleCiego);
   const nombre = x.pass === 1 ? '1.er conteo' : '2.º conteo';
+  const ab = x.abiertosAnterior ?? 0;
+  const anterior = ab > 0 ? `Quedan ${ab} ${ab === 1 ? 'anaquel' : 'anaqueles'} del 1.er conteo · ` : '';
   if (!x.termino)
-    return { fase: x.pass === 1 ? 'vuelta1' : 'vuelta2', frase: `${nombre}: ${x.cerradas} de ${x.de} anaqueles cerrados${pendientes}.`, ...nada };
+    return { fase: x.pass === 1 ? 'vuelta1' : 'vuelta2', frase: `${anterior}${nombre}: ${x.cerradas} de ${x.de} anaqueles cerrados${pendientes}.`, ...nada };
   if (!ultimo)
     return { fase: 'vuelta1', frase: `Se cerraron los ${x.de} anaqueles del 1.er conteo${pendientes}.`, accion: 'segundo_conteo', textoAccion: 'Empezar el 2.º conteo' };
   if (x.actaFirmada)
