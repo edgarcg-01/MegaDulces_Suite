@@ -74,9 +74,11 @@ interface GrupoActa {
                   <span class="p-button-icon p-button-icon-left pi" [class.pi-chevron-down]="!abierto()" [class.pi-chevron-up]="abierto()" aria-hidden="true"></span>
                   <span class="p-button-label">{{ abierto() ? 'Ocultar' : 'Ver acta' }}</span>
                 </button>
-                <button pButton size="small" severity="secondary" [outlined]="true" (click)="imprimir()">
+                <button pButton size="small" severity="secondary" [outlined]="true" (click)="imprimir()" aria-describedby="ca-firma-papel">
                   <span class="p-button-icon p-button-icon-left pi pi-print" aria-hidden="true"></span><span class="p-button-label">Imprimir</span>
                 </button>
+                <!-- [ICR.UI.J] El acta se firma IMPRESA: se dice junto al botón, no se descubre en el papel. -->
+                <span id="ca-firma-papel" class="ca-firma-papel">Imprime y firma: capitán y encargado.</span>
               </div>
             </div>
             <!-- Lo que pide atencion, como veredicto (Q.1): cada cifra se desglosa al abrir el acta. -->
@@ -192,7 +194,8 @@ interface GrupoActa {
     .ca-titulo { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-bold, 700); color: var(--text-main); }
     .ca-corte { margin: var(--sp-1) 0 0; color: var(--text-main); }
     .ca-atencion { margin: var(--sp-1) 0 0; color: var(--text-muted); font-size: var(--fs-sm); display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
-    .ca-acciones { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+    .ca-acciones { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+    .ca-firma-papel { font-size: var(--fs-sm); font-weight: var(--fw-bold, 700); color: var(--text-main); }
     .ca-num { font-variant-numeric: tabular-nums; }
     .ca-dim { color: var(--text-muted); font-size: var(--fs-sm); }
     .ca-nomedido { color: var(--warn-soft-fg); background: var(--warn-soft-bg); padding: var(--sp-2); border-radius: var(--r-md); font-size: var(--fs-sm); }

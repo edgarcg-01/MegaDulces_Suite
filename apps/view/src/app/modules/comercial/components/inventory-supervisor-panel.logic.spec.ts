@@ -1,5 +1,17 @@
 import {
   MINUTOS_DETENIDO,
+  TEXTO_ESTADO,
+  avisosAfirmables,
+  ICONO_ESTADO,
+  conteoTermino,
+  edadDelDato,
+  lineasDeAvance,
+  nombreDelConteo,
+  queHacerAhora,
+  textoDeConteos,
+  porQueNoFijar,
+  recontadorPara,
+  textoSinCapturas,
   anaquelesDelMapa,
   avancePorVuelta,
   conteoPorEstado,
@@ -129,5 +141,91 @@ describe('[ICR.T0] notas del folio, una por línea', () => {
     ]);
     expect(notasDelFolio(null)).toEqual([]);
     expect(notasDelFolio('')).toEqual([]);
+  });
+});
+
+describe('[ICR.UI.J] panel del supervisor · lo que se dice cuando no se sabe', () => {
+  it('⛔ el estado «sin capturas» dice lo que se sabe (no llegan), no «Detenido»', () => {
+    expect(TEXTO_ESTADO.detenido).toBe('Sin capturas recibidas');
+    expect(textoSinCapturas(22)).toBe('Sin capturas recibidas hace 22 min (puede estar sin señal)');
+    expect(textoSinCapturas(null)).toBe('Sin capturas recibidas (puede estar sin señal)');
+  });
+
+  it('⛔ «Nada pendiente» sólo con la cola Y las cajas leídas; cargando o con error, no se afirma', () => {
+    expect(avisosAfirmables('ok', 'ok')).toBe(true);
+    expect(avisosAfirmables('error', 'ok')).toBe(false);
+    expect(avisosAfirmables('ok', 'error')).toBe(false);
+    expect(avisosAfirmables('cargando', 'ok')).toBe(false);
+    expect(avisosAfirmables('ok', 'cargando')).toBe(false);
+  });
+
+  it('la edad del dato se dice SIEMPRE; pasado 60 s es vieja; sin hora legible, también', () => {
+    const t = Date.parse('2026-12-02T10:00:00Z');
+    expect(edadDelDato('2026-12-02T09:59:48Z', t)).toEqual({ texto: 'Dato de hace 12 s', viejo: false });
+    expect(edadDelDato('2026-12-02T09:59:00Z', t).viejo).toBe(false); // justo 60 s
+    expect(edadDelDato('2026-12-02T09:55:00Z', t)).toEqual({ texto: 'Dato de hace 5 min', viejo: true });
+    expect(edadDelDato(null, t)).toEqual({ texto: 'Todavía sin dato leído', viejo: false });
+    expect(edadDelDato('no-es-fecha', t).viejo).toBe(true);
+  });
+
+  it('el ancla dice en qué conteo va, con palabras del piso', () => {
+    expect(textoDeConteos(1, true)).toBe('Primer conteo en curso');
+    expect(textoDeConteos(2, true)).toBe('Primer conteo → segundo en curso');
+    expect(textoDeConteos(1, false)).toBe('Un solo conteo');
+    expect(nombreDelConteo(2)).toBe('segundo conteo');
+  });
+
+  it('⭐ la UNA línea de qué hacer ahora, por prioridad', () => {
+    const base = { cola: 'ok' as const, afirmable: true, avisos: 0, pass: 1, termino: false, compuertaVerde: false, actaFirmada: false, cerradas: 31, de: 40 };
+    expect(queHacerAhora(base)).toBe('Todo en orden: 31 de 40 anaqueles cerrados en el primer conteo.');
+    expect(queHacerAhora({ ...base, avisos: 3 })).toBe('3 cosas te esperan: míralas en «Atiende ahora».');
+    expect(queHacerAhora({ ...base, avisos: 1 })).toMatch(/^1 cosa te espera/);
+    expect(queHacerAhora({ ...base, termino: true })).toBe('Se acabaron los anaqueles del primer conteo: reparte la hoja de recuento.');
+    expect(queHacerAhora({ ...base, termino: true, compuertaVerde: true })).toBe('Las cinco revisiones están cumplidas: firma el acta del primer conteo.');
+    // ⛔ Sin lectura no hay «Todo en orden».
+    expect(queHacerAhora({ ...base, cola: 'error' })).toMatch(/No se pudo leer la cola/);
+    expect(queHacerAhora({ ...base, afirmable: false })).toMatch(/No se pudo leer todo/);
+  });
+
+  it('el avance en dos renglones: anaqueles cerrados por conteo, con los vacíos dichos', () => {
+    const cola = [fila('a', 1, 'done', { closed_empty: true }), fila('b', 1, 'done'), fila('a', 2, 'done')];
+    const ls = lineasDeAvance(cola, new Set(['a', 'b', 'c']), 3, true);
+    expect(ls.map((l) => l.antes + l.cifra + l.despues)).toEqual([
+      'Primer conteo: 2 de 3 anaqueles cerrados (1 vacío)',
+      'Segundo conteo: 1 de 3 anaqueles cerrados',
+    ]);
+    expect(lineasDeAvance(cola, new Set(['a', 'b', 'c']), 3, false)).toHaveLength(1);
+  });
+
+  it('se acabó el conteo sólo con TODOS los anaqueles cerrados en ese conteo', () => {
+    const as = anaquelesDelMapa([{ id: 'a', codigo: 'TA01', zona: 'T' }, { id: 'b', codigo: 'TA02', zona: 'T' }], []);
+    expect(conteoTermino(as, [fila('a', 1, 'done')], 1)).toBe(false);
+    expect(conteoTermino(as, [fila('a', 1, 'done'), fila('b', 1, 'done')], 1)).toBe(true);
+    expect(conteoTermino(as, [fila('a', 1, 'done'), fila('b', 1, 'done')], 2)).toBe(false);
+    expect(conteoTermino([], [], 1)).toBe(false);
+  });
+
+  it('cada estado del mapa lleva texto e ícono', () => {
+    for (const e of Object.keys(TEXTO_ESTADO) as (keyof typeof TEXTO_ESTADO)[]) {
+      expect(TEXTO_ESTADO[e].length).toBeGreaterThan(3);
+      expect(ICONO_ESTADO[e]).toMatch(/^pi-/);
+    }
+  });
+
+  it('«Fijar» apagado dice por qué, en orden: guardando, piezas, motivo', () => {
+    expect(porQueNoFijar(12, 'unidad_costo', false)).toBeNull();
+    expect(porQueNoFijar(0, 'unidad_costo', false)).toBeNull(); // 0 piezas es un valor, no «vacío»
+    expect(porQueNoFijar(null, 'unidad_costo', false)).toBe('Escribe cuántas piezas trae.');
+    expect(porQueNoFijar(undefined, null, false)).toBe('Escribe cuántas piezas trae.');
+    expect(porQueNoFijar(12, null, false)).toBe('Elige el motivo arriba.');
+    expect(porQueNoFijar(12, 'x', true)).toBe('Guardando…');
+  });
+
+  it('⭐ recuento en un toque: lo elegido para el producto manda; si no, el último; nunca quien lo contó', () => {
+    const ana = { user_id: 'u1', nombre: 'Ana' };
+    expect(recontadorPara([], ana, undefined)).toBe('u1');
+    expect(recontadorPara(['Ana'], ana, undefined)).toBeNull();
+    expect(recontadorPara(['Ana'], ana, 'u9')).toBe('u9');
+    expect(recontadorPara(undefined, null, undefined)).toBeNull();
   });
 });

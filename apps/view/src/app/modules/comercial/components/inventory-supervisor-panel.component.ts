@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { interval, type Observable } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
@@ -11,11 +11,10 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { InputTextModule } from 'primeng/inputtext';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { DialogModule } from 'primeng/dialog';
+import { DrawerModule } from 'primeng/drawer';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
-import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
-import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { TableModule } from 'primeng/table';
-import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
+import { InventoryTrailComponent } from './inventory-trail.component'; // [ICR.Z.A3] rastro por renglón (G)
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { ComercialService, type InventoryRackBoard } from '../comercial.service';
 import {
@@ -33,15 +32,30 @@ import {
   ROTULO_ZONA,
   TEXTO_ESTADO,
   anaquelesDelMapa,
-  avancePorVuelta,
-  conteoPorEstado,
+  avisosAfirmables,
   enMisZonas,
-  haceCuanto,
+  ICONO_ESTADO,
+  conteoTermino,
+  edadDelDato,
+  lineasDeAvance,
+  nombreDelConteo,
+  queHacerAhora,
+  textoDeConteos,
+  porQueNoFijar,
+  recontadorPara,
+  textoSinCapturas,
   vueltaUnoTermino,
   type AnaquelDelMapa,
   type EstadoAnaquel,
   type FilaDeCola,
+  type Lectura,
 } from './inventory-supervisor-panel.logic';
+import { AuthService } from '../../../core/services/auth.service';
+
+/** `[ICR.UI.J]` Cuánto se queda a la vista el resultado de una acción que salió bien. */
+export const MS_MENSAJE = 5_000;
+/** `[ICR.UI.J]` El motivo con que se abre «Cuántas piezas trae la caja» (si el catálogo lo trae). */
+export const MOTIVO_CAJA_SIN_PIEZAS = 'unidad_costo';
 
 type Fuera = 'transito' | 'camionetas' | 'terceros';
 
@@ -62,7 +76,10 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
  *     con su vuelta cerrada (pedido de Edgar, 2026-12-02).
  *  3. **Accesibilidad**: todo se desglosa (anaquel → su detalle; condición → su lista; producto →
  *     dónde buscarlo y quién NO lo recuenta). Estados con texto, nunca sólo color. Botones de
- *     44 px en táctil (tableta de pie). Se refresca solo cada 30 s y dice «al día · hace N s».
+ *     44 px en táctil (tableta de pie). Se refresca solo cada 30 s; la píldora dice la edad y,
+ *     con el dato viejo, una línea «Dato de hace N min» con «Actualizar» (`[ICR.UI.J]`).
+ *     ⛔ Una lectura fallida (cola, cajas sin piezas) se dice y deja «—»: nunca ceros ni «nada
+ *     pendiente». El resultado de cada acción va junto a su botón.
  *  4. **Ligas**: la cola (agente A) da el tablero; la compuerta (este frente) da las condiciones;
  *     «Fijar a mano» usa el resolver del folio con su motivo; el rastro de un producto lo construye
  *     otro frente (`…/items/:id/trail`): aquí NO se pinta todavía (se declara).
@@ -80,38 +97,54 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
   standalone: true,
   imports: [
     DatePipe, FormsModule, ButtonModule, TagModule, SelectModule, MultiSelectModule, InputTextModule, InputNumberModule, DialogModule,
-    LoadStateComponent, SidePeekComponent, SegmentedComponent, MetricStripComponent, FreshnessPillComponent, TableModule,
+    LoadStateComponent, SegmentedComponent, TableModule, DrawerModule, NgTemplateOutlet,
+    InventoryTrailComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="sp" aria-label="Supervisión del conteo">
-      <!-- (1) La barra -->
-      <div class="sp-barra">
-        <span class="sp-folio">{{ compuerta()?.folio?.folio || 'Folio' }}</span>
-        <span class="sp-zona">
-          @if (compuerta()?.alcance?.rol === 'capitan') { Capitán · todas las zonas }
-          @else if (compuerta()?.alcance?.zonas; as zs) { Tu zona: {{ rotulosZonas(zs) }} }
-          @else { Sin zona asignada }
-        </span>
-        <span class="sp-vuelta">Vuelta {{ tablero()?.current_pass ?? '—' }}</span>
-        <span class="sp-aldia" [class.sp-aldia--vieja]="compuerta()?.frescura?.estado !== 'fresca'" role="status">
-          Al día · {{ compuerta()?.leida_en ? (compuerta()!.leida_en | date: 'HH:mm:ss') : 'sin dato' }}
-        </span>
-        <app-freshness-pill measures="data" [since]="compuerta()?.leida_en ?? null" [staleAfterSec]="60" />
-        <button pButton type="button" [text]="true" severity="secondary" size="small" class="sp-btn" (click)="cargar()" [loading]="cargando()" aria-label="Actualizar">
-          <span class="p-button-icon pi pi-refresh" aria-hidden="true"></span>
-        </button>
+      <!-- (1) Ancla, fija arriba (contrato §2.1): folio, zona, en qué conteo va y la edad del dato.
+           [ICR.UI.J] Sin «Al día · hh:mm:ss»: la edad se dice siempre, y pasado 60 s en rojo y con
+           [Actualizar]. -->
+      <div class="sp-ancla">
+        <div class="sp-ancla-1">
+          <span class="sp-folio">{{ compuerta()?.folio?.folio || 'Folio' }} · {{ compuerta()?.folio?.tipo === 'full' ? 'Total' : 'Cíclico' }}</span>
+          <span class="sp-zona">
+            @if (compuerta()?.alcance?.rol === 'capitan') { Capitán · todas las zonas }
+            @else if (compuerta()?.alcance?.zonas; as zs) { Tu zona: {{ rotulosZonas(zs) }} }
+            @else { Sin zona asignada · ves toda la tienda }
+          </span>
+          <span class="sp-vuelta">{{ lecturaCola() === 'ok' ? textoConteos() : 'Conteo: —' }}</span>
+        </div>
+        <p class="sp-edad" [class.sp-edad--vieja]="edad().viejo" role="status">
+          @if (edad().viejo) { <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> }
+          {{ edad().texto }}
+          @if (edad().viejo) {
+            <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="sp-btn" (click)="cargar()" [disabled]="cargando()"><span class="p-button-label">Actualizar</span></button>
+          }
+        </p>
       </div>
+      @if (lecturaCola() === 'error') {
+        <p class="sp-falla" role="alert">No se pudo leer la cola de anaqueles.
+          <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="sp-btn" (click)="cargar()" [disabled]="cargando()"><span class="p-button-label">Reintentar</span></button>
+        </p>
+      }
+      @if (lecturaSinEq() === 'error') {
+        <p class="sp-falla" role="alert">No se pudo leer qué productos se contaron en caja sin piezas por caja.
+          <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="sp-btn" (click)="cargar()" [disabled]="cargando()"><span class="p-button-label">Reintentar</span></button>
+        </p>
+      }
       @if (compuerta()?.alcance?.aviso; as aviso) { <p class="sp-aviso" role="note">{{ aviso }}</p> }
       @if (compuerta()?.alcance?.rol === 'capitan' && zonas(); as zs) {
         <details class="sp-det">
-          <summary>Zonas de los supervisores</summary>
-          @if (!zs.medido) { <p class="sp-nomedido">Sin la migración de zonas: cada supervisor ve todo.</p> }
+          <summary>Repartir zonas a los supervisores</summary>
+          @if (!zs.medido) { <p class="sp-nomedido">Las zonas aún no están activas: cada supervisor ve toda la tienda.</p> }
           @for (sup of zs.supervisores; track sup.user_id) {
             <div class="sp-fuera">
               <span class="sp-fuera-t">{{ sup.nombre }}</span>
               <p-multiselect [options]="opcionesZonaMapa()" optionLabel="label" optionValue="value" [ngModel]="sup.zonas"
-                             (ngModelChange)="asignarZonas(sup.user_id, $event)" placeholder="Sin zona: ve todo" [attr.aria-label]="'Zonas de ' + sup.nombre" appendTo="body" />
+                             (ngModelChange)="asignarZonas(sup.user_id, $event)" placeholder="Sin zona: ve toda la tienda" [attr.aria-label]="'Zonas de ' + sup.nombre" appendTo="body" />
+              @if (msg('zonas:' + sup.user_id); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
             </div>
           } @empty { <p class="sp-nada">Este folio no tiene supervisores asignados.</p> }
         </details>
@@ -119,206 +152,260 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
       @if (puedeElegirZona()) {
         <app-segmented [options]="opcionesZona()" [value]="zonaElegida()" (valueChange)="zonaElegida.set($event)" ariaLabel="Zona que se muestra" />
       }
+      @if (msg('general'); as m) { <p class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</p> }
 
       <app-load-state [loading]="cargando() && !compuerta()" [error]="error()" [isEmpty]="false" (retry)="cargar()">
         @if (compuerta(); as c) {
-          <!-- (2) Avance en UBICACIONES por vuelta -->
-          <div class="sp-avance">
-            <app-metric-strip [items]="metricas()" ariaLabel="Avance de la vuelta y de la compuerta" />
-            @if (vueltaUnoLista()) {
-              <p class="sp-listo" role="status"><i class="pi pi-check-circle" aria-hidden="true"></i> La vuelta 1 terminó: ya pueden comer por turnos.</p>
-            }
-            <div class="sp-barra-estados" role="img" [attr.aria-label]="leyendaTexto()">
-              @for (e of porEstado(); track e.estado) {
-                <span class="sp-seg" [class]="'sp-seg sp-e-' + e.estado" [style.flex-grow]="e.n"></span>
-              }
-            </div>
-            <ul class="sp-leyenda">
-              @for (e of porEstado(); track e.estado) {
-                <li><span class="sp-dot" [class]="'sp-dot sp-e-' + e.estado" aria-hidden="true"></span>{{ textoEstado(e.estado) }}: {{ e.n }}</li>
-              }
-            </ul>
-          </div>
+          <!-- (2) Qué hacer ahora: UNA línea, generada (contrato §2.2). -->
+          <p class="sp-ahora" role="status">{{ queHacer() }}</p>
 
-          <!-- (3) Atiende ahora: una acción por aviso -->
+          <!-- (3) Atiende ahora: máximo 5, por urgencia, un botón cada uno y el dato completo. -->
           <div class="sp-bloque">
             <h3 class="sp-h">Atiende ahora</h3>
-            @if (avisos().length) {
+            @if (lecturaCola() !== 'ok') {
+              <p class="sp-nada" [attr.aria-label]="lecturaCola() === 'error' ? 'Sin dato: no se pudo leer la cola' : 'Leyendo la cola'">—</p>
+            } @else if (avisos().length) {
               <ul class="sp-avisos">
-                @for (a of avisos(); track a.clave) {
+                @for (a of avisosVisibles(); track a.clave) {
                   <li class="sp-aviso-fila">
                     <span class="sp-aviso-txt"><b>{{ a.titulo }}</b> · {{ a.detalle }}</span>
                     <button pButton type="button" size="small" severity="secondary" class="sp-btn" (click)="a.accion()"><span class="p-button-label">{{ a.boton }}</span></button>
                   </li>
                 }
               </ul>
-            } @else {
+              @if (avisos().length > maxAvisos && !todosLosAvisos()) {
+                <button pButton type="button" size="small" [text]="true" class="sp-btn" (click)="todosLosAvisos.set(true)"><span class="p-button-label">Ver {{ avisos().length - maxAvisos }} {{ avisos().length - maxAvisos === 1 ? 'aviso más' : 'avisos más' }}</span></button>
+              }
+              @if (!afirmable()) { <p class="sp-nomedido">Puede faltar algo: no se pudo leer todo.</p> }
+            } @else if (afirmable()) {
               <p class="sp-nada">Nada pendiente en tu zona.</p>
+            } @else {
+              <p class="sp-nada" aria-label="Sin dato: no se pudo leer todo">—</p>
             }
-            <p class="sp-nomedido">Sin medir desde aquí: capturas sin subir y códigos no reconocidos.</p>
+            <p class="sp-nomedido">Los minutos cuentan desde la última captura que llegó, no desde la hora del teléfono.</p>
           </div>
 
-          <!-- (4) Personas de su zona -->
+          <!-- (7) La compuerta sube a principal cuando se acabaron los anaqueles del conteo. -->
+          @if (compuertaPrincipal()) { <ng-container *ngTemplateOutlet="compuertaTpl; context: { $implicit: c }" /> }
+
+          <!-- (4) Avance de la zona: dos renglones de texto, sin barra apilada (1.01:1 en oscuro). -->
           <div class="sp-bloque">
-            <h3 class="sp-h">Personas</h3>
-            @if (personas().length) {
+            <h3 class="sp-h">Avance de {{ alcanceTexto() }}</h3>
+            @if (lecturaCola() === 'ok') {
+              @for (l of lineasAvance(); track $index) { <p class="sp-linea">{{ l.antes }}<b>{{ l.cifra }}</b>{{ l.despues }}</p> }
+              @if (vueltaUnoLista()) {
+                <p class="sp-listo" role="status"><i class="pi pi-check-circle" aria-hidden="true"></i> Se acabó el primer conteo: ya pueden comer por turnos.</p>
+              }
+            } @else { <p class="sp-nada" aria-label="Sin dato">—</p> }
+          </div>
+
+          <!-- (5) Mapa: cada anaquel con su estado en texto + ícono + color; toque → detalle. -->
+          <div class="sp-bloque">
+            <h3 class="sp-h">Anaqueles de {{ alcanceTexto() }}</h3>
+            @if (lecturaCola() !== 'ok') { <p class="sp-nada" aria-label="Sin dato">—</p> }
+            @else {
+              @for (z of zonasDelMapa(); track z) {
+                <h4 class="sp-h4">{{ rotuloZona(z) }}</h4>
+                <ul class="sp-mapa">
+                  @for (a of anaquelesDeZona(z); track a.codigo) {
+                    <li>
+                      <button type="button" class="sp-rack" [class]="'sp-rack sp-e-' + a.estado" (click)="abrirAnaquel(a.id)"
+                              [attr.aria-label]="'Anaquel ' + a.codigo + ': ' + textoEstado(a.estado) + '. Ver el detalle'">
+                        <span class="sp-rack-cod">{{ a.codigo }}</span>
+                        <span class="sp-rack-est"><i [class]="'pi ' + iconoEstado(a.estado)" aria-hidden="true"></i> {{ textoEstado(a.estado) }}</span>
+                      </button>
+                    </li>
+                  }
+                </ul>
+              }
+              <p class="sp-nomedido">Toca un anaquel para ver quién lo tiene y qué falta.</p>
+            }
+          </div>
+
+          <!-- (6) Tu gente -->
+          <div class="sp-bloque">
+            <h3 class="sp-h">Tu gente</h3>
+            @if (lecturaCola() !== 'ok') {
+              <p class="sp-nada" aria-label="Sin dato">—</p>
+            } @else if (personas().length) {
               <p-table [value]="personas()" styleClass="surf-table surf-table--plain" [tableStyle]="{ width: '100%' }">
-                <ng-template #header><tr><th>Quién</th><th>Dónde</th><th class="comm-num">Sin capturar</th></tr></ng-template>
+                <ng-template #header><tr><th>Quién</th><th>Anaquel</th><th class="comm-num">Su última captura llegó</th></tr></ng-template>
                 <ng-template #body let-p>
                   <tr>
                     <td>{{ p.quien }}</td>
-                    <td><button type="button" class="sp-link" (click)="abrirAnaquel(p.id)">{{ p.codigo }}</button></td>
-                    <td class="comm-num">{{ p.minutos === null ? 'sin capturar nada' : p.minutos + ' min' }}</td>
+                    <td><button type="button" class="sp-link" (click)="abrirAnaquel(p.id)" [attr.aria-label]="'Ver el anaquel ' + p.codigo + ' de ' + p.quien">{{ p.codigo }}</button></td>
+                    <td class="comm-num">{{ p.minutos === null ? 'ninguna todavía' : 'hace ' + p.minutos + ' min' }}</td>
                   </tr>
                 </ng-template>
               </p-table>
             } @else {
               <p class="sp-nada">Nadie tiene un anaquel tomado ahora.</p>
             }
-            <p class="sp-nomedido">Capturas por hora: sin medir.</p>
+            <p class="sp-nomedido">Sin medir todavía: el nivel donde está cada quien, sus capturas por hora y su recorrido del día (el servidor aún no los publica).</p>
           </div>
 
-          <!-- (5) Mapa de anaqueles por zona -->
-          <div class="sp-bloque">
-            <h3 class="sp-h">Anaqueles</h3>
-            @for (z of zonasDelMapa(); track z) {
-              <h4 class="sp-h4">{{ rotuloZona(z) }}</h4>
-              <ul class="sp-mapa">
-                @for (a of anaquelesDeZona(z); track a.codigo) {
-                  <li>
-                    <button type="button" class="sp-rack" [class]="'sp-rack sp-e-' + a.estado" (click)="abrirAnaquel(a.id)"
-                            [attr.aria-label]="a.codigo + ': ' + textoEstado(a.estado)">
-                      <span class="sp-rack-cod">{{ a.codigo }}</span>
-                      <span class="sp-rack-est">{{ textoEstado(a.estado) }}</span>
-                    </button>
-                  </li>
-                }
-              </ul>
-            }
-          </div>
+          @if (!compuertaPrincipal()) { <ng-container *ngTemplateOutlet="compuertaTpl; context: { $implicit: c }" /> }
+        }
+      </app-load-state>
+    </section>
 
-          <!-- (6) La compuerta -->
-          <div class="sp-bloque sp-compuerta">
-            <h3 class="sp-h">Compuerta de cobertura</h3>
-            <p class="sp-veredicto"><span class="sp-veredicto-cifra">{{ c.veredicto.titular }}</span> {{ c.veredicto.texto }}</p>
-            @if (c.frescura.estado !== 'fresca') { <p class="sp-aviso" role="alert">{{ c.frescura.texto }}</p> }
-            <ul class="sp-conds">
-              @for (k of c.condiciones; track k.clave) {
-                <li>
-                  <button type="button" class="sp-cond" [class.sp-cond--abierta]="condAbierta() === k.clave" (click)="alternarCond(k.clave)" [attr.aria-expanded]="condAbierta() === k.clave">
-                    <span class="sp-cond-n">{{ k.numero }}</span>
-                    <span class="sp-cond-nombre">{{ k.nombre }}</span>
-                    <span class="sp-cond-cifra">{{ k.cifra.texto }}</span>
-                    <p-tag [value]="k.estado_texto" [severity]="k.estado === 'cumplida' ? 'success' : k.estado === 'no_medida' ? 'secondary' : 'warn'" />
-                  </button>
-                  @if (condAbierta() === k.clave) {
-                    <div class="sp-lista">
-                      <p class="sp-universo">{{ ayudaCondicion(k) }} {{ k.universo }}</p>
-                      @if (k.no_medido.length) { <p class="sp-aviso">{{ k.texto }}</p> }
-                      @if (k.clave === 'fuera_de_recorrido') {
-                        @for (t of tiposFuera; track t.tipo) {
-                          <div class="sp-fuera">
-                            <span class="sp-fuera-t">{{ t.rotulo }}</span>
-                            <span class="sp-fuera-d">{{ declaracion(t.tipo) || 'Sin declarar' }}</span>
-                            <input pInputText class="sp-input" [ngModel]="notaFuera()[t.tipo] || ''" (ngModelChange)="ponerNotaFuera(t.tipo, $event)"
-                                   [attr.aria-label]="'Qué hay de ' + t.rotulo" placeholder="Qué hay (o «no hay»)" (keydown.enter)="declarar(t.tipo)" />
-                            <button pButton type="button" size="small" class="sp-btn" [disabled]="(notaFuera()[t.tipo] || '').trim().length < 3 || ocupado()" (click)="declarar(t.tipo)"><span class="p-button-label">Declarar</span></button>
+    <!-- (7) La compuerta: las cinco revisiones antes de firmar el acta del conteo. -->
+    <ng-template #compuertaTpl let-c>
+      <div class="sp-bloque sp-compuerta" [class.sp-compuerta--principal]="compuertaPrincipal()">
+        <h3 class="sp-h" id="compuerta-del-folio" tabindex="-1">Antes de firmar el acta del {{ nombreConteo() }}</h3>
+        <p class="sp-veredicto"><span class="sp-veredicto-cifra">{{ c.veredicto.cumplidas }} de {{ c.veredicto.de }}</span> revisiones cumplidas. {{ c.veredicto.texto }}</p>
+        @if (c.frescura.estado !== 'fresca') { <p class="sp-aviso" role="alert">{{ c.frescura.texto }}</p> }
+        <ul class="sp-conds">
+          @for (k of c.condiciones; track k.clave) {
+            <li>
+              <button type="button" class="sp-cond" [class.sp-cond--abierta]="condAbierta() === k.clave" (click)="alternarCond(k.clave)" [attr.aria-expanded]="condAbierta() === k.clave">
+                <span class="sp-cond-n">{{ k.numero }}</span>
+                <span class="sp-cond-nombre">{{ k.nombre }}</span>
+                <span class="sp-cond-cifra">{{ k.cifra.texto }}</span>
+                <p-tag [value]="textoCondicion(k)" [icon]="'pi ' + (k.estado === 'cumplida' ? 'pi-check' : k.estado === 'no_medida' ? 'pi-minus' : 'pi-times')"
+                       [severity]="k.estado === 'cumplida' ? 'success' : k.estado === 'no_medida' ? 'secondary' : 'warn'" />
+              </button>
+              @if (condAbierta() === k.clave) {
+                <div class="sp-lista">
+                  <p class="sp-universo">{{ ayudaCondicion(k) }} {{ k.universo }}</p>
+                  @if (k.no_medido.length) { <p class="sp-aviso">{{ k.texto }}</p> }
+                  @if (k.clave === 'fuera_de_recorrido') {
+                    @for (t of tiposFuera; track t.tipo) {
+                      <div class="sp-fuera">
+                        <span class="sp-fuera-t">{{ t.rotulo }}</span>
+                        <span class="sp-fuera-d">{{ declaracion(t.tipo) || 'Sin declarar' }}</span>
+                        <input pInputText class="sp-input" [ngModel]="notaFuera()[t.tipo] || ''" (ngModelChange)="ponerNotaFuera(t.tipo, $event)"
+                               [attr.aria-label]="'Qué hay de ' + t.rotulo" placeholder="Qué hay (o «no hay»)" (keydown.enter)="declarar(t.tipo)" />
+                        <button pButton type="button" size="small" class="sp-btn" [disabled]="(notaFuera()[t.tipo] || '').trim().length < 3 || ocupado()" (click)="declarar(t.tipo)"><span class="p-button-label">Guardar lo que hay</span></button>
+                        @if (msg('fuera:' + t.tipo); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
+                        @else if ((notaFuera()[t.tipo] || '').trim().length < 3) { <span class="sp-porque">Escribe qué hay, o «no hay».</span> }
+                      </div>
+                    }
+                  } @else if (k.clave === 'muestra_por_zona') {
+                    @for (z of zonasVisibles(); track z) {
+                      <div class="sp-fuera">
+                        <span class="sp-fuera-t">{{ rotuloZona(z) }}</span>
+                        <span class="sp-fuera-d">{{ textoMuestra(z) }}</span>
+                        <button pButton type="button" size="small" class="sp-btn" (click)="abrirMuestra(z)"><span class="p-button-label">Revisar una muestra de {{ rotuloZona(z) }}</span></button>
+                        @if (msg('muestra:' + z); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
+                      </div>
+                    }
+                  } @else if (itemsDe(k).length) {
+                    <!-- [ICR.UI.J] Recuento en UN toque: se elige UNA vez quién va a buscar (se recuerda)
+                         y cada producto es «Sí está» / «No está». Si esa persona lo contó, ese producto
+                         pide a otra. -->
+                    @if (llevaRecuento(k)) {
+                      <div class="sp-fuera sp-recontador">
+                        <label class="sp-fuera-t" for="sp-recontador-{{ k.clave }}">Quién va a buscar</label>
+                        <p-select inputId="sp-recontador-{{ k.clave }}" [options]="gentePlana()" optionLabel="nombre" optionValue="user_id" [ngModel]="ultimoRecontador()?.user_id ?? null"
+                                  (ngModelChange)="elegirRecontador($event)" placeholder="Elige a la persona" appendTo="body" />
+                        <!-- El resultado va aquí, a la vista: el producto recontado sale de la lista al recargar. -->
+                        @if (msg('recuento:' + k.clave); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
+                        @else { <span class="sp-porque">Se queda elegida para los siguientes productos.</span> }
+                      </div>
+                    }
+                    <ul class="sp-items">
+                      @for (it of itemsDe(k); track it.clave) {
+                        <li class="sp-item">
+                          <div class="sp-item-txt">
+                            <b>{{ it.rotulo }}</b>
+                            @if (it.lista === 'falto_en_una_ubicacion') { <span class="sp-chip">Faltó en un anaquel</span> }
+                            @else if (it.lista === 'negativo_sin_contar') { <span class="sp-chip">Negativo en Kepler y nadie lo contó</span> }
+                            @else if (k.clave === 'pasan_a_cero_recontados') { <span class="sp-chip">Kepler lo tiene y nadie lo contó</span> }
+                            @else if (k.clave === 'sobrantes_revisados') { <span class="sp-chip">Contado y Kepler no lo tiene</span> }
+                            <span class="sp-item-det">{{ it.detalle }}</span>
+                            @if (it.donde_buscar?.length) { <span class="sp-item-det">Buscar en el anaquel: {{ codigos(it) }}</span> }
+                            @if (it.no_debe_recontar?.length) { <span class="sp-item-det">No lo recuenta: {{ it.no_debe_recontar!.join(', ') }} (ya lo contó)</span> }
                           </div>
-                        }
-                      } @else if (k.clave === 'muestra_por_zona') {
-                        @for (z of zonasVisibles(); track z) {
-                          <div class="sp-fuera">
-                            <span class="sp-fuera-t">{{ rotuloZona(z) }}</span>
-                            <span class="sp-fuera-d">{{ textoMuestra(z) }}</span>
-                            <button pButton type="button" size="small" class="sp-btn" (click)="abrirMuestra(z)"><span class="p-button-label">Hacer muestra</span></button>
-                          </div>
-                        }
-                      } @else if (itemsDe(k).length) {
-                        <ul class="sp-items">
-                          @for (it of itemsDe(k); track it.clave) {
-                            <li class="sp-item">
-                              <div class="sp-item-txt">
-                                <b>{{ it.rotulo }}</b>
-                                @if (it.lista === 'falto_en_una_ubicacion') { <span class="sp-chip">Faltó en una ubicación</span> }
-                                @else if (it.lista === 'negativo_sin_contar') { <span class="sp-chip">Negativo en Kepler y nadie lo contó</span> }
-                                @else if (k.clave === 'pasan_a_cero_recontados') { <span class="sp-chip">Kepler lo tiene y nadie lo contó</span> }
-                                @else if (k.clave === 'sobrantes_revisados') { <span class="sp-chip">Contado y Kepler no lo tiene</span> }
-                                <span class="sp-item-det">{{ it.detalle }}</span>
-                                @if (it.donde_buscar?.length) { <span class="sp-item-det">Buscar en: {{ codigos(it) }}</span> }
-                                @if (it.no_debe_recontar?.length) { <span class="sp-item-det">No lo recuenta: {{ it.no_debe_recontar!.join(', ') }}</span> }
-                              </div>
-                              @if (k.clave === 'ubicaciones_cerradas') {
-                                <button pButton type="button" size="small" severity="secondary" class="sp-btn" (click)="abrirAnaquel(it.ubicacion_id ?? null)"><span class="p-button-label">Ver</span></button>
-                              } @else if (it.item_id) {
-                                <div class="sp-item-acc">
-                                  <p-select [options]="recontadores(it)" optionLabel="nombre" optionValue="user_id" [ngModel]="recontador()[it.clave] || null"
-                                            (ngModelChange)="ponerRecontador(it.clave, $event)" placeholder="Quién fue" [attr.aria-label]="'Quién recontó ' + it.rotulo" appendTo="body" />
-                                  <button pButton type="button" size="small" class="sp-btn" [disabled]="!recontador()[it.clave] || ocupado()" (click)="recontar(k, it, 'encontrado')"><span class="p-button-label">Sí está</span></button>
-                                  <button pButton type="button" size="small" severity="secondary" class="sp-btn" [disabled]="!recontador()[it.clave] || ocupado()" (click)="recontar(k, it, 'no_esta')"><span class="p-button-label">No está</span></button>
-                                </div>
+                          @if (k.clave === 'ubicaciones_cerradas') {
+                            <button pButton type="button" size="small" severity="secondary" class="sp-btn" (click)="abrirAnaquel(it.ubicacion_id ?? null)"><span class="p-button-label">Ver el anaquel</span></button>
+                          } @else if (it.item_id) {
+                            @let quien = recontadorDe(it);
+                            <div class="sp-item-acc">
+                              @if (!quien) {
+                                <p-select [options]="recontadores(it)" optionLabel="nombre" optionValue="user_id" [ngModel]="null"
+                                          (ngModelChange)="ponerRecontador(it.clave, $event)" placeholder="Otra persona" [attr.aria-label]="'Quién recuenta ' + it.rotulo" appendTo="body" />
+                              } @else {
+                                <span class="sp-item-det">Recuenta {{ nombreDe(quien) }}</span>
                               }
-                            </li>
+                              <button pButton type="button" size="small" class="sp-btn" [disabled]="!quien || ocupado()" (click)="recontar(k, it, 'encontrado')"><span class="p-button-label">Sí está</span></button>
+                              <button pButton type="button" size="small" severity="secondary" class="sp-btn" [disabled]="!quien || ocupado()" (click)="recontar(k, it, 'no_esta')"><span class="p-button-label">No está</span></button>
+                              @if (!quien) { <span class="sp-porque">{{ ultimoRecontador() ? ultimoRecontador()!.nombre + ' lo contó: que lo busque otra persona.' : 'Elige arriba quién va a buscar.' }}</span> }
+                            </div>
                           }
-                        </ul>
-                        @if (k.faltan.total > itemsDe(k).length) { <p class="sp-nomedido">Se muestran {{ itemsDe(k).length }} de {{ k.faltan.total }}.</p> }
-                      } @else {
-                        <p class="sp-nada">{{ k.texto }}</p>
+                          <!-- [ICR.Z.A3] El rastro lleva cantidades: sólo con el acta del conteo firmada
+                               (sin cantidades mientras ese conteo está abierto, contrato §5). -->
+                          @if (it.item_id && c.acta.firmada) {
+                            <button pButton type="button" size="small" [text]="true" severity="secondary" class="sp-btn" (click)="abrirRastro(it.item_id, it.rotulo)"
+                                    [attr.aria-label]="'De dónde viene ' + it.rotulo"><span class="p-button-icon p-button-icon-left pi pi-history" aria-hidden="true"></span><span class="p-button-label">De dónde viene</span></button>
+                          }
+                        </li>
                       }
-                    </div>
+                    </ul>
+                    @if (k.faltan.total > itemsDe(k).length) { <p class="sp-nomedido">Se muestran {{ itemsDe(k).length }} de {{ k.faltan.total }} productos.</p> }
+                  } @else {
+                    <p class="sp-nada">{{ k.texto }}</p>
                   }
+                </div>
+              }
+            </li>
+          }
+        </ul>
+        @if (recuentosVisibles().length) {
+          <details class="sp-det">
+            <summary>Recuentos registrados: {{ recuentosVisibles().length }} productos</summary>
+            <ul class="sp-items">
+              @for (r of recuentosVisibles(); track r.id) {
+                <li class="sp-item-det">
+                  {{ r.producto }} · {{ r.resultado === 'encontrado' ? 'sí está' : 'no está' }}{{ r.ubicacion ? ' en ' + r.ubicacion : ' (toda la tienda)' }}
+                  · recontó {{ r.recontado_por }} · {{ r.en | date: 'HH:mm' }}
+                  @if (!r.valido) { <b> · no cuenta: lo contó la misma persona</b> }
                 </li>
               }
             </ul>
-            @if (recuentosVisibles().length) {
-              <details class="sp-det">
-                <summary>Recuentos registrados: {{ recuentosVisibles().length }}</summary>
-                <ul class="sp-items">
-                  @for (r of recuentosVisibles(); track r.id) {
-                    <li class="sp-item-det">
-                      {{ r.producto }} · {{ r.resultado === 'encontrado' ? 'sí está' : 'no está' }}{{ r.ubicacion ? ' en ' + r.ubicacion : ' (toda la tienda)' }}
-                      · recontó {{ r.recontado_por }} · {{ r.en | date: 'HH:mm' }}
-                      @if (!r.valido) { <b> · no cuenta: lo contó la misma persona</b> }
-                    </li>
-                  }
-                </ul>
-              </details>
-            }
-            <div class="sp-firma">
-              @if (c.acta.firmada) {
-                <p class="sp-listo"><i class="pi pi-verified" aria-hidden="true"></i>
-                  @for (f of c.acta.firmas ?? []; track f.firmado_en) { Acta de la vuelta {{ f.vuelta }} firmada por {{ f.firmado_por }} · {{ f.firmado_en | date: 'dd-MMM HH:mm' }}. }
-                </p>
-              }
-              @if (c.acta.no_medido) { <p class="sp-aviso">{{ c.acta.no_medido }}</p> }
-              <button pButton type="button" class="sp-btn sp-btn--primario" [disabled]="!puedeFirmar() || ocupado()" (click)="firmar()">
-                <span class="p-button-label">Firmar acta de cobertura</span>
-              </button>
-              @if (!puedeFirmar()) { <span class="sp-nomedido">Se habilita con las cinco en verde y el dato al día.</span> }
-            </div>
-          </div>
+          </details>
         }
-      </app-load-state>
+        <div class="sp-firma">
+          @if (c.acta.firmada) {
+            <p class="sp-listo"><i class="pi pi-verified" aria-hidden="true"></i>
+              @for (f of c.acta.firmas ?? []; track f.firmado_en) { Acta del {{ f.vuelta === 2 ? 'segundo' : 'primer' }} conteo firmada por {{ f.firmado_por }} · {{ f.firmado_en | date: 'dd-MMM HH:mm' }}. }
+            </p>
+          }
+          @if (c.acta.no_medido) { <p class="sp-aviso">{{ c.acta.no_medido }}</p> }
+          <!-- [ICR.UI.J] Deuda ICR.UI.1: la firma usa la sesión abierta en este aparato y no pide
+               contraseña otra vez. Mientras tanto, se dice a nombre de quién va. -->
+          <p class="sp-firmante" id="sp-firmante">Firma: <b>{{ firmante() }}</b> (la sesión abierta en este aparato). Si no eres tú, cierra la sesión antes de firmar.</p>
+          <button pButton type="button" class="sp-btn sp-btn--primario" [disabled]="!puedeFirmar() || ocupado()" (click)="firmar()" aria-describedby="sp-firmante">
+            <span class="p-button-label">Firmar el acta del {{ nombreConteo() }}</span>
+          </button>
+          @if (msg('firma'); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
+          @else if (!puedeFirmar()) { <span class="sp-porque">Se habilita con las cinco revisiones cumplidas y el dato de hace menos de 1 min.</span> }
+        </div>
+      </div>
+    </ng-template>
 
-      @if (mensaje(); as m) { <p class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</p> }
-    </section>
+    <!-- Desglose (contrato §3): panel lateral en horizontal, hoja inferior en vertical. -->
+    <p-drawer [visible]="rastroAbierto()" (visibleChange)="rastroAbierto.set($event)" [position]="ladoDelDesglose()" [style]="estiloDelDesglose()"
+              [header]="'De dónde viene' + (rastro()?.rotulo ? ' · ' + rastro()!.rotulo : '')" styleClass="sp-desglose">
+      @if (rastro(); as r) { <app-inventory-trail [countId]="countId()" [itemId]="r.itemId" /> }
+    </p-drawer>
 
-    <!-- Detalle de un anaquel -->
-    <app-side-peek [open]="!!anaquel()" (openChange)="!$event && anaquel.set(null)" [title]="anaquel()?.anaquel?.codigo || 'Anaquel'"
-                   [subtitle]="anaquel()?.anaquel?.zona ? rotuloZona(anaquel()!.anaquel.zona!) : null">
+    <p-drawer [visible]="!!anaquel()" (visibleChange)="!$event && anaquel.set(null)" [position]="ladoDelDesglose()" [style]="estiloDelDesglose()"
+              [header]="'Anaquel ' + (anaquel()?.anaquel?.codigo || '') + (anaquel()?.anaquel?.zona ? ' · ' + rotuloZona(anaquel()!.anaquel.zona!) : '')" styleClass="sp-desglose">
       @if (anaquel(); as d) {
         @for (v of d.vueltas; track v.vuelta) {
           <div class="sp-peek-v">
-            <h4 class="sp-h4">Vuelta {{ v.vuelta }} · {{ textoVuelta(v.estado) }}</h4>
+            <h4 class="sp-h4">{{ v.vuelta === 2 ? 'Segundo' : 'Primer' }} conteo · {{ textoVuelta(v.estado) }}</h4>
             <dl class="sp-dl">
-              @if (v.tiene) { <dt>La tiene</dt><dd>{{ v.tiene }} desde {{ v.tomada_en | date: 'HH:mm' }}</dd> }
-              @if (v.cerro) { <dt>La cerró</dt><dd>{{ v.cerro }} · {{ v.cerrada_en | date: 'HH:mm' }}</dd> }
-              @if (v.vacio) { <dt>Vacío confirmado</dt><dd>{{ v.vacio.por || 'sin nombre' }} · {{ v.vacio.en | date: 'HH:mm' }}</dd> }
-              @if (v.liberada) { <dt>Liberada</dt><dd>{{ v.liberada.en | date: 'HH:mm' }} · {{ v.liberada.motivo || 'sin motivo' }}</dd> }
-              <dt>Capturas</dt><dd>{{ v.capturas }}{{ v.ultima_captura ? ' · última ' + (v.ultima_captura | date: 'HH:mm') : '' }}</dd>
+              @if (v.tiene) { <dt>Lo tiene</dt><dd>{{ v.tiene }} desde las {{ v.tomada_en | date: 'HH:mm' }}</dd> }
+              @if (v.cerro) { <dt>Lo cerró</dt><dd>{{ v.cerro }} a las {{ v.cerrada_en | date: 'HH:mm' }}</dd> }
+              @if (v.vacio) { <dt>Vacío confirmado</dt><dd>{{ v.vacio.por || 'sin nombre' }} a las {{ v.vacio.en | date: 'HH:mm' }}</dd> }
+              @if (v.liberada) { <dt>Liberado</dt><dd>a las {{ v.liberada.en | date: 'HH:mm' }} · {{ v.liberada.motivo || 'sin motivo' }}</dd> }
+              <dt>Capturas</dt><dd>{{ v.capturas }} {{ v.capturas === 1 ? 'captura' : 'capturas' }}{{ v.ultima_captura ? ' · la última llegó a las ' + (v.ultima_captura | date: 'HH:mm') : '' }}</dd>
               @if (v.pasaron.length) { <dt>Pasaron</dt><dd>{{ v.pasaron.join(', ') }}</dd> }
             </dl>
-            @if (v.ciega) { <p class="sp-nomedido">Vuelta abierta: no se muestran cantidades (conteo ciego).</p> }
-            <h5 class="sp-h5">Capturados aquí: {{ v.capturados.length }}</h5>
+            @if (v.ciega) { <p class="sp-nomedido">Este conteo sigue abierto: no se muestran cantidades.</p> }
+            <h5 class="sp-h5">Productos capturados aquí: {{ v.capturados.length }}</h5>
             <ul class="sp-items">
               @for (p of v.capturados; track p.item_id) {
                 <li class="sp-item-det">{{ p.producto }} ·
@@ -327,27 +414,36 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
               }
             </ul>
             @if (d.mapa_medido) {
-              <h5 class="sp-h5">El mapa los pone aquí y no se han capturado: {{ v.sin_capturar.length }}</h5>
+              <h5 class="sp-h5">Productos que el mapa pone aquí y nadie ha capturado: {{ v.sin_capturar.length }}</h5>
               <ul class="sp-items">
                 @for (p of v.sin_capturar; track p.item_id) { <li class="sp-item-det">{{ p.producto }}{{ p.presentacion ? ' · ' + p.presentacion : '' }}</li> }
               </ul>
-            } @else { <p class="sp-nomedido">Sin rack: no hay mapa contra qué decir qué falta.</p> }
+            } @else { <p class="sp-nomedido">Este anaquel no tiene mapa: no se puede decir qué falta.</p> }
             @if (v.estado === 'tomada') {
-              <div class="sp-firma">
-                <input pInputText class="sp-input" [ngModel]="motivoLiberar()" (ngModelChange)="motivoLiberar.set($event)" placeholder="Por qué se libera" aria-label="Por qué se libera" />
-                <button pButton type="button" size="small" severity="secondary" class="sp-btn" [disabled]="motivoLiberar().trim().length < 4 || ocupado()" (click)="liberar(d, v.vuelta)"><span class="p-button-label">Liberar anaquel</span></button>
-              </div>
+              <!-- [ICR.UI.J] Primero ir con la persona: puede estar contando sin señal. Liberar le quita
+                   el anaquel a quien quizá sí está contando, así que va después y plegado. -->
+              <p class="sp-paso"><b>Primero:</b> ve con {{ v.tiene || 'quien lo tiene' }} al anaquel {{ d.anaquel.codigo }} y pregúntale si sigue contando. Puede estar sin señal.</p>
+              <details class="sp-det">
+                <summary>Si ya no puede seguir: liberar el anaquel</summary>
+                <div class="sp-firma">
+                  <input pInputText class="sp-input" [ngModel]="motivoLiberar()" (ngModelChange)="motivoLiberar.set($event)" placeholder="Por qué se libera" aria-label="Por qué se libera" />
+                  <button pButton type="button" size="small" severity="secondary" class="sp-btn" [disabled]="motivoLiberar().trim().length < 4 || ocupado()" (click)="liberar(d, v.vuelta)"><span class="p-button-label">Liberar {{ d.anaquel.codigo }} para otra persona</span></button>
+                  @if (msg('liberar'); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
+                  @else if (motivoLiberar().trim().length < 4) { <span class="sp-porque">Escribe por qué se libera.</span> }
+                </div>
+              </details>
             }
           </div>
         }
         @if (!d.vueltas.length) { <p class="sp-nada">Este anaquel todavía no entra a la cola: nadie lo ha tomado.</p> }
+        <p class="sp-nomedido">Sin medir todavía: nivel por nivel y las capturas en vivo (el servidor aún no los publica).</p>
       }
-    </app-side-peek>
+    </p-drawer>
 
     <!-- Muestra por zona -->
-    <p-dialog [visible]="!!muestra()" (visibleChange)="!$event && muestra.set(null)" [modal]="true" [header]="'Muestra · ' + (muestra() ? rotuloZona(muestra()!.zona) : '')" [style]="{ width: '40rem' }">
+    <p-dialog [visible]="!!muestra()" (visibleChange)="!$event && muestra.set(null)" [modal]="true" [header]="'Muestra de ' + (muestra() ? rotuloZona(muestra()!.zona) : '')" [style]="{ width: '40rem' }">
       @if (muestra(); as m) {
-        <p class="sp-universo">Ve al anaquel y contesta lo que ves. Falla con más de {{ m.max_fallas }} diferencias: la zona se recuenta entera, por otro equipo.</p>
+        <p class="sp-universo">Ve a cada anaquel y contesta lo que ves. Si hay más de {{ m.max_fallas }} diferencias, la zona se recuenta entera, con otro equipo.</p>
         @if (m.ronda_anterior_fallo) { <p class="sp-aviso">La muestra anterior falló. Ésta es la ronda {{ m.ronda }}.</p> }
         @if (m.nota) { <p class="sp-nomedido">{{ m.nota }}</p> }
         <ul class="sp-items">
@@ -361,52 +457,79 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             </li>
           }
         </ul>
-        <p class="sp-universo">Contestadas {{ contestadas() }} de {{ m.renglones.length }}.</p>
+        <p class="sp-universo">Contestados {{ contestadas() }} de {{ m.renglones.length }} productos.</p>
       }
       <ng-template #footer>
-        <button pButton type="button" class="sp-btn" [disabled]="!contestadas() || ocupado()" (click)="guardarMuestra()"><span class="p-button-label">Guardar muestra</span></button>
+        @if (msg('muestra-dialogo'); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
+        @else if (!contestadas()) { <span class="sp-porque">Contesta al menos un producto.</span> }
+        <button pButton type="button" class="sp-btn" [disabled]="!contestadas() || ocupado()" (click)="guardarMuestra()"><span class="p-button-label">Guardar la muestra</span></button>
       </ng-template>
     </p-dialog>
 
-    <!-- Fijar a mano: cajas sin piezas por caja -->
-    <p-dialog [visible]="fijarAbierto()" (visibleChange)="fijarAbierto.set($event)" [modal]="true" header="Fijar a mano" [style]="{ width: '36rem' }">
-      <p class="sp-universo">Contados en caja o paquete sin piezas por caja. Escribe cuántas piezas son y por qué.</p>
+    <!-- Fijar a mano: cajas sin piezas por caja. [ICR.UI.J] El título dice la pregunta, el motivo va
+         ARRIBA y ya elegido, y un «Fijar» apagado dice por qué. -->
+    <p-dialog [visible]="fijarAbierto()" (visibleChange)="fijarAbierto.set($event)" [modal]="true" header="Cuántas piezas trae la caja" [style]="{ width: '36rem' }">
+      <div class="sp-fijar-motivo">
+        <label for="sp-motivo-fijar" class="sp-fuera-t">Motivo</label>
+        <p-select inputId="sp-motivo-fijar" [options]="motivos()" optionLabel="label" optionValue="code" [ngModel]="motivoFijar()" (ngModelChange)="motivoFijar.set($event)" placeholder="Elige el motivo" appendTo="body" styleClass="sp-w-full" />
+        <span class="sp-porque">Contado en caja sin piezas por caja. Cámbialo sólo si la diferencia es por otra cosa.</span>
+        @if (lecturaMotivos() === 'error') { <span class="sp-msg sp-msg--mal" role="alert">No se pudo leer la lista de motivos: cierra y vuelve a abrir.</span> }
+      </div>
+      <p class="sp-universo">Estos productos se contaron en caja o paquete y Kepler no dice cuántas piezas trae cada caja. Ve a las cajas, cuenta sus piezas y escribe el total en piezas.</p>
       <ul class="sp-items">
         @for (r of sinEquivalencia(); track r.id) {
+          @let porque = porQueNoFijar(fijarPiezas()[r.id], motivoFijar(), ocupado());
           <li class="sp-item">
             <div class="sp-item-txt"><b>{{ r.product_name || r.sku }}</b><span class="sp-item-det">Se contó en {{ r.count_2_unit || r.count_1_unit || 'unidad sin dato' }}</span></div>
             <div class="sp-item-acc">
-              <p-inputnumber [ngModel]="fijarPiezas()[r.id] ?? null" (ngModelChange)="ponerPiezas(r.id, $event)" [min]="0" inputmode="decimal" placeholder="Piezas" [attr.aria-label]="'Piezas de ' + (r.product_name || r.sku)" />
-              <button pButton type="button" size="small" class="sp-btn" [disabled]="fijarPiezas()[r.id] == null || !motivoFijar() || ocupado()" (click)="fijar(r)"><span class="p-button-label">Fijar</span></button>
+              <p-inputnumber [ngModel]="fijarPiezas()[r.id] ?? null" (ngModelChange)="ponerPiezas(r.id, $event)" [min]="0" inputmode="decimal" placeholder="Total en piezas" [attr.aria-label]="'Total en piezas de ' + (r.product_name || r.sku)" />
+              <button pButton type="button" size="small" class="sp-btn" [disabled]="!!porque" (click)="fijar(r)"><span class="p-button-label">Fijar en piezas</span></button>
+              @if (msg('fijar:' + r.id); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
+              @else if (porque) { <span class="sp-porque">{{ porque }}</span> }
             </div>
           </li>
-        }
+        } @empty { <li class="sp-nada">No queda ninguno por fijar.</li> }
       </ul>
-      <p-select [options]="motivos()" optionLabel="label" optionValue="code" [ngModel]="motivoFijar()" (ngModelChange)="motivoFijar.set($event)" placeholder="Motivo" aria-label="Motivo" appendTo="body" />
     </p-dialog>
   `,
   styles: [`
     :host { display: block; }
     .sp { display: flex; flex-direction: column; gap: var(--sp-4); margin-bottom: var(--sp-4); }
-    .sp-barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); font-size: var(--fs-body); }
+    /* (1) Ancla fija arriba: se lee caminando, sin buscarla. */
+    .sp-ancla { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) 0; background: var(--surface-card); border-bottom: 1px solid var(--border-color); }
+    .sp-ancla-1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-body); }
+    .sp-edad { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+    .sp-edad--vieja { color: var(--bad-soft-fg); background: var(--bad-soft-bg); font-weight: var(--fw-bold); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); }
+    /* (2) La línea de qué hacer ahora: lo primario. */
+    .sp-ahora { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-bold); color: var(--fg-1); }
+    .sp-linea { margin: 0; font-size: var(--fs-body); color: var(--fg-1); font-variant-numeric: tabular-nums; }
+    .sp-compuerta--principal { padding: var(--sp-3); border: 2px solid var(--focus-ring); border-radius: var(--r-lg); }
     .sp-folio { font-weight: var(--fw-bold); color: var(--fg-1); }
-    .sp-zona, .sp-vuelta { color: var(--fg-2); }
-    .sp-aldia { margin-left: auto; color: var(--fg-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-    .sp-aldia--vieja { color: var(--bad-fg); font-weight: var(--fw-bold); }
-    .sp-aviso { margin: 0; color: var(--warn-fg); font-size: var(--fs-sm); }
+    .sp-zona, .sp-vuelta { color: var(--fg-1); }
+    /* [ICR.UI.J] Contraste: los *-soft-fg pasan AA en claro y oscuro; --warn-fg (2.15:1) no. */
+    .sp-aviso { margin: 0; color: var(--warn-soft-fg); font-size: var(--fs-sm); }
+    .sp-falla { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-sm); font-weight: var(--fw-bold); }
+    .sp-falla { color: var(--bad-soft-fg); background: var(--bad-soft-bg); }
+    .sp-porque { font-size: var(--fs-sm); color: var(--fg-2); }
+    .sp-paso { margin: 0; font-size: var(--fs-sm); color: var(--fg-1); }
+    .sp-firmante { margin: 0; flex-basis: 100%; font-size: var(--fs-sm); color: var(--fg-1); }
+    .sp-fijar-motivo { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-3); }
+    :host ::ng-deep .sp-w-full { width: 100%; }
     .sp-avance { display: flex; flex-direction: column; gap: var(--sp-2); }
     .sp-avance-v { display: flex; align-items: baseline; gap: var(--sp-2); }
     .sp-avance-cifra { font-size: var(--fs-h2); font-weight: var(--fw-black); color: var(--fg-1); font-variant-numeric: tabular-nums; }
     .sp-avance-txt { color: var(--fg-2); }
-    .sp-listo { margin: 0; color: var(--ok-fg); font-weight: var(--fw-bold); }
-    .sp-barra-estados { display: flex; height: var(--sp-3); border-radius: var(--r-pill); overflow: hidden; border: 1px solid var(--border-color); }
-    .sp-seg { min-width: 2px; }
-    .sp-leyenda { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--fg-2); }
-    .sp-dot { display: inline-block; width: var(--sp-3); height: var(--sp-3); border-radius: var(--r-sm); margin-right: var(--sp-1); vertical-align: middle; border: 1px solid var(--border-color); }
+    .sp-listo { margin: 0; color: var(--ok-soft-fg); font-weight: var(--fw-bold); }
+    .sp-leyenda { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--fg-2); }
+    .sp-leyenda b { color: var(--fg-1); font-variant-numeric: tabular-nums; }
+    /* Fondo del anaquel por estado: el TEXTO del estado va siempre dentro (el color no es el dato).
+       [ICR.UI.J] v2 cerrada ya no es --ok sólido: con texto claro en oscuro daba 2.2:1. Se
+       distingue de v1 cerrada por el borde, además del texto. */
     .sp-e-sin_empezar { background: var(--surface-2); }
     .sp-e-v1_en_curso, .sp-e-v2_en_curso { background: var(--info-soft-bg); }
     .sp-e-v1_cerrada { background: var(--ok-soft-bg); }
-    .sp-e-v2_cerrada { background: var(--ok); }
+    .sp-e-v2_cerrada { background: var(--ok-soft-bg); }
+    .sp-rack.sp-e-v2_cerrada { border: 2px solid var(--ok-fg); }
     .sp-e-vacio_confirmado { background: var(--surface-200); }
     .sp-e-detenido { background: var(--bad-soft-bg); }
     .sp-bloque { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -427,9 +550,9 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
     .sp-link { background: none; border: 0; padding: 0; color: var(--action); cursor: pointer; font: inherit; text-decoration: underline; }
     .sp-mapa { flex-direction: row; flex-wrap: wrap; }
     .sp-rack { display: flex; flex-direction: column; align-items: flex-start; min-width: 6.5rem; min-height: 44px; padding: var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-md); color: var(--fg-1); cursor: pointer; font: inherit; }
-    .sp-rack:focus-visible, .sp-cond:focus-visible, .sp-link:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
+    .sp-rack:focus-visible, .sp-cond:focus-visible, .sp-link:focus-visible, .sp-det summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .sp-rack-cod { font-weight: var(--fw-bold); }
-    .sp-rack-est { font-size: var(--fs-xs); }
+    .sp-rack-est { font-size: var(--fs-sm); display: inline-flex; gap: var(--sp-1); align-items: center; }
     .sp-veredicto { margin: 0; font-size: var(--fs-lg); color: var(--fg-1); }
     .sp-veredicto-cifra { font-weight: var(--fw-black); font-size: var(--fs-h2); margin-right: var(--sp-2); font-variant-numeric: tabular-nums; }
     .sp-cond { width: 100%; display: grid; grid-template-columns: 2rem 1fr auto auto; align-items: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-2); background: none; border: 1px solid var(--border-color); border-radius: var(--r-md); color: var(--fg-1); cursor: pointer; font: inherit; text-align: left; }
@@ -448,9 +571,9 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
     .sp-dl { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
     .sp-dl dt { color: var(--fg-2); }
     .sp-dl dd { margin: 0; color: var(--fg-1); }
-    .sp-msg { margin: 0; font-size: var(--fs-sm); color: var(--ok-fg); }
-    .sp-msg--mal { color: var(--bad-fg); }
-    @media (forced-colors: active) { .sp-seg, .sp-dot { forced-color-adjust: none; } }
+    .sp-msg { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--ok-soft-fg); }
+    .sp-msg--mal { color: var(--bad-soft-fg); }
+    .sp-recontador { padding-bottom: var(--sp-2); border-bottom: 1px solid var(--border-color); }
   `],
 })
 export class InventorySupervisorPanelComponent implements OnInit {
@@ -458,9 +581,25 @@ export class InventorySupervisorPanelComponent implements OnInit {
 
   private readonly api = inject(InventoryGateApi);
   private readonly svc = inject(ComercialService);
+  private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+
+  /** `[ICR.UI.J]` Cómo terminó cada lectura: un error NUNCA se pinta como lista vacía. */
+  readonly lecturaCola = signal<Lectura>('cargando');
+  readonly lecturaSinEq = signal<Lectura>('cargando');
+  readonly lecturaMotivos = signal<Lectura>('cargando');
+  readonly afirmable = computed(() => avisosAfirmables(this.lecturaCola(), this.lecturaSinEq()));
+  readonly porQueNoFijar = porQueNoFijar;
 
   readonly compuerta = signal<CompuertaDelFolio | null>(null);
+  /** `[ICR.Z.A3]` El renglón cuyo rastro está abierto (side-peek). */
+  readonly rastro = signal<{ itemId: string; rotulo: string } | null>(null);
+  readonly rastroAbierto = signal(false);
+  abrirRastro(itemId: string, rotulo: string): void {
+    this.rastro.set({ itemId, rotulo });
+    this.rastroAbierto.set(true);
+  }
   readonly tablero = signal<InventoryRackBoard | null>(null);
   readonly sinEquivalencia = signal<RenglonSinEquivalencia[]>([]);
   readonly gente = signal<PersonaDelFolio[]>([]);
@@ -471,7 +610,12 @@ export class InventorySupervisorPanelComponent implements OnInit {
   readonly cargando = signal(false);
   readonly error = signal<string | null>(null);
   readonly ocupado = signal(false);
-  readonly mensaje = signal<{ texto: string; mal: boolean } | null>(null);
+  /**
+   * `[ICR.UI.J]` El resultado de cada acción, junto a SU botón (la llave es el lugar). Lo que salió
+   * bien se va a los 5 s; un error se queda hasta la siguiente acción en ese lugar (que se pierda
+   * sin leerse es peor que que estorbe).
+   */
+  readonly mensajes = signal<Record<string, { texto: string; mal: boolean }>>({});
   readonly ahora = signal(Date.now());
 
   readonly zonaElegida = signal<string>('todas');
@@ -482,6 +626,8 @@ export class InventorySupervisorPanelComponent implements OnInit {
   readonly respuestas = signal<Record<string, boolean>>({});
   readonly notaFuera = signal<Partial<Record<Fuera, string>>>({});
   readonly recontador = signal<Record<string, string>>({});
+  /** `[ICR.UI.J]` El último recontador elegido: se recuerda (por folio, en este aparato). */
+  readonly ultimoRecontador = signal<{ user_id: string; nombre: string } | null>(null);
   readonly fijarAbierto = signal(false);
   readonly fijarPiezas = signal<Record<string, number | null>>({});
   readonly motivoFijar = signal<string | null>(null);
@@ -516,24 +662,33 @@ export class InventorySupervisorPanelComponent implements OnInit {
     return anaquelesDelMapa(this.compuerta()?.mapa ?? [], this.cola()).filter((a) => zs.includes(a.zona) || (a.id === null && this.zonaElegida() === 'todas' && !this.compuerta()?.alcance?.zonas));
   });
   readonly zonasDelMapa = computed(() => [...new Set(this.anaqueles().map((a) => a.zona))].sort());
-  readonly avance = computed(() => {
-    const ids = new Set(this.anaqueles().map((a) => a.id));
-    return avancePorVuelta(this.cola(), ids, this.anaqueles().length);
-  });
-  /** Lo primario: ubicaciones cerradas por vuelta (la cifra que firma el acta) y la compuerta. */
-  readonly metricas = computed<MetricStripItem[]>(() => {
-    const out: MetricStripItem[] = [];
-    for (const v of this.avance()) {
-      if (v.vuelta === 2 && v.de === 0) continue;
-      out.push({ label: `Ubicaciones cerradas · vuelta ${v.vuelta}`, value: `${v.cerradas} de ${v.de}`, format: 'text', tone: v.de > 0 && v.cerradas === v.de ? 'ok' : 'default' });
-    }
-    const c = this.compuerta();
-    if (c) out.push({ label: 'Compuerta', value: c.veredicto.titular, format: 'text', tone: c.puede_aplicar_cero ? 'ok' : 'warn' });
-    return out;
-  });
+  /** En qué conteo va el folio (1 o 2) y si se cuenta dos veces. */
+  readonly pase = computed(() => this.tablero()?.current_pass ?? 1);
+  readonly dobleCiego = computed(() => this.tablero()?.blind_double_count ?? true);
+  readonly nombreConteo = computed(() => nombreDelConteo(this.pase()));
+  readonly textoConteos = computed(() => textoDeConteos(this.pase(), this.dobleCiego()));
+  /** `[ICR.UI.J]` «Dato de hace N s», siempre; viejo pasado 60 s (rojo + Actualizar). */
+  readonly edad = computed(() => edadDelDato(this.compuerta()?.leida_en ?? null, this.ahora()));
+  /** «tu zona» / «la tienda»: de quién habla el avance y el mapa. */
+  readonly alcanceTexto = computed(() => (this.compuerta()?.alcance?.zonas ? 'tu zona' : this.zonaElegida() === 'todas' ? 'la tienda' : this.rotuloZona(this.zonaElegida())));
+  /** `[ICR.UI.J]` Avance en dos renglones de texto (contrato §2.4). */
+  readonly lineasAvance = computed(() =>
+    lineasDeAvance(this.cola(), new Set(this.anaqueles().map((a) => a.id)), this.anaqueles().length, this.dobleCiego()));
   readonly vueltaUnoLista = computed(() => vueltaUnoTermino(this.anaqueles(), this.cola()));
-  readonly porEstado = computed(() => conteoPorEstado(this.anaqueles()));
-  readonly leyendaTexto = computed(() => this.porEstado().map((e) => `${TEXTO_ESTADO[e.estado]}: ${e.n}`).join(', '));
+  /** `[ICR.UI.J]` Se acabaron los anaqueles de este conteo: la compuerta pasa a ser lo principal. */
+  readonly compuertaPrincipal = computed(() => this.lecturaCola() === 'ok' && conteoTermino(this.anaqueles(), this.cola(), this.pase()));
+  /** `[ICR.UI.J]` A nombre de quién va la firma del acta (la sesión abierta: deuda ICR.UI.1). */
+  readonly firmante = computed(() => {
+    const u = this.auth.user();
+    if (!u) return 'sin sesión';
+    return this.gente().find((p) => p.user_id === u.sub)?.nombre || u.username;
+  });
+  /** La gente del folio, una vez cada quien (la lista de asignaciones repite por papel). */
+  readonly gentePlana = computed(() =>
+    this.gente()
+      .map((p) => ({ user_id: p.user_id, nombre: p.nombre || p.username || p.user_id }))
+      .filter((p, i, a) => a.findIndex((x) => x.user_id === p.user_id) === i),
+  );
   readonly personas = computed(() =>
     this.anaqueles()
       .filter((a) => a.quien)
@@ -541,33 +696,103 @@ export class InventorySupervisorPanelComponent implements OnInit {
       .sort((x, y) => (y.minutos ?? 9999) - (x.minutos ?? 9999)),
   );
   readonly recuentosVisibles = computed(() => this.compuerta()?.recuentos ?? []);
-  readonly hace = computed(() => haceCuanto(this.compuerta()?.leida_en ?? null, this.ahora()));
   readonly puedeFirmar = computed(() => {
     const c = this.compuerta();
     return !!c && c.puede_aplicar_cero && c.frescura.estado === 'fresca' && this.ahora() - Date.parse(c.leida_en ?? '') < 60_000;
   });
   readonly contestadas = computed(() => Object.keys(this.respuestas()).length);
 
-  /** «Atiende ahora»: un aviso por cosa, con UNA acción; desaparece cuando se resuelve. */
+  /**
+   * «Atiende ahora» (contrato §2.3): por urgencia, un botón cada uno y el dato completo.
+   * Orden: un cierre «vacío» con capturas → sin capturas recibidas (más minutos primero) → cajas
+   * sin piezas por caja → productos que recuenta otra persona (sólo al acabarse el conteo: antes,
+   * esa lista es todo lo que aún no se cuenta).
+   */
   readonly avisos = computed(() => {
     const out: { clave: string; titulo: string; detalle: string; boton: string; accion: () => void }[] = [];
-    for (const a of this.anaqueles()) {
-      if (a.estado === 'detenido')
-        out.push({ clave: `det:${a.codigo}`, titulo: a.codigo, detalle: `${a.quien ?? 'alguien'} · ${a.minutos_sin_capturar ?? '—'} min sin capturar`, boton: 'Ver', accion: () => this.abrirAnaquel(a.id) });
-    }
     const c1 = this.compuerta()?.condiciones.find((k) => k.clave === 'ubicaciones_cerradas');
     for (const it of c1?.faltan.items ?? []) {
       if (it.estado === 'contradiccion' && enMisZonas(it.zonas, this.zonasVisibles()))
-        out.push({ clave: `con:${it.clave}`, titulo: it.rotulo, detalle: 'se cerró vacío y tiene capturas', boton: 'Ver', accion: () => this.abrirAnaquel(it.ubicacion_id ?? null) });
+        out.push({ clave: `con:${it.clave}`, titulo: it.rotulo, detalle: 'se cerró como vacío y tiene capturas: revisa qué hay', boton: 'Ver el anaquel', accion: () => this.abrirAnaquel(it.ubicacion_id ?? null) });
     }
-    const n = this.sinEquivalencia().length;
-    if (n) out.push({ clave: 'sineq', titulo: `${n} ${n === 1 ? 'producto' : 'productos'} en caja sin piezas por caja`, detalle: 'no se pueden comparar', boton: 'Fijar', accion: () => this.fijarAbierto.set(true) });
+    // `[ICR.UI.J]` Lo que se sabe es que no LLEGAN capturas (no que la persona pare): el primer
+    // paso es ir con ella, y liberar queda dentro del anaquel, después.
+    const sinSenal = this.anaqueles().filter((a) => a.estado === 'detenido').sort((x, y) => (y.minutos_sin_capturar ?? 0) - (x.minutos_sin_capturar ?? 0));
+    for (const a of sinSenal)
+      out.push({ clave: `det:${a.codigo}`, titulo: a.quien ?? a.codigo, detalle: `${a.codigo} · ${textoSinCapturas(a.minutos_sin_capturar)}`, boton: a.quien ? `Ir con ${a.quien}` : 'Ver el anaquel', accion: () => this.abrirAnaquel(a.id) });
+    const se = this.sinEquivalencia();
+    if (se.length) {
+      const n = se.length;
+      const primero = se[0].product_name || se[0].sku || 'un producto';
+      out.push({ clave: 'sineq', titulo: `${n} ${n === 1 ? 'producto' : 'productos'} en caja sin piezas por caja`, detalle: n > 1 ? `${primero} y ${n - 1} más` : primero, boton: 'Fijar piezas', accion: () => this.fijarAbierto.set(true) });
+    }
+    if (this.compuertaPrincipal()) {
+      for (const k of this.compuerta()?.condiciones ?? []) {
+        if (k.clave !== 'pasan_a_cero_recontados' && k.clave !== 'sobrantes_revisados') continue;
+        const its = this.itemsDe(k).filter((it) => !!it.item_id);
+        if (!its.length) continue;
+        const donde = its[0].donde_buscar?.length ? ` en ${this.codigos(its[0])}` : '';
+        out.push({
+          clave: `rec:${k.clave}`,
+          titulo: `${its.length} ${its.length === 1 ? 'producto lo cuenta' : 'productos los cuenta'} otra persona`,
+          detalle: `${its[0].rotulo}${donde}${its.length > 1 ? ` y ${its.length - 1} más` : ''}`,
+          boton: 'Mandar recontador',
+          accion: () => this.condAbierta.set(k.clave),
+        });
+      }
+    }
     return out;
   });
+  /** `[ICR.UI.J]` Máximo 5 a la vista; el resto, a un toque. */
+  readonly maxAvisos = 5;
+  readonly todosLosAvisos = signal(false);
+  readonly avisosVisibles = computed(() => (this.todosLosAvisos() ? this.avisos() : this.avisos().slice(0, this.maxAvisos)));
+
+  /** `[ICR.UI.J]` La UNA línea de qué hacer ahora (contrato §2.2). */
+  readonly queHacer = computed(() => {
+    const c = this.compuerta();
+    const ids = new Set(this.anaqueles().map((a) => a.id));
+    const cerradas = this.cola().filter((f) => f.pass === this.pase() && f.status === 'done' && ids.has(f.aisle_id)).length;
+    const de = this.anaqueles().length;
+    return queHacerAhora({
+      cola: this.lecturaCola(),
+      afirmable: this.afirmable(),
+      avisos: this.avisos().length,
+      pass: this.pase(),
+      termino: this.compuertaPrincipal(),
+      compuertaVerde: !!c?.puede_aplicar_cero,
+      actaFirmada: !!c?.acta.firmas?.some((f) => f.vuelta === this.pase()),
+      cerradas,
+      de,
+    });
+  });
+
+  /** `[ICR.UI.J]` Desglose: hoja inferior con la tableta en vertical, panel lateral en horizontal. */
+  readonly vertical = signal(false);
+  readonly ladoDelDesglose = computed<'bottom' | 'right'>(() => (this.vertical() ? 'bottom' : 'right'));
+  readonly estiloDelDesglose = computed(() => (this.vertical() ? { height: '75vh' } : { width: 'min(520px, 100vw)' }));
 
   ngOnInit(): void {
+    this.ultimoRecontador.set(leerRecontador(this.countId()));
+    // `[ICR.UI.J]` Tableta en vertical → hoja inferior; en horizontal → panel lateral.
+    try {
+      const mq = window.matchMedia('(orientation: portrait) and (max-width: 64rem)');
+      this.vertical.set(mq.matches);
+      const al = (e: MediaQueryListEvent): void => this.vertical.set(e.matches);
+      mq.addEventListener('change', al);
+      this.destroyRef.onDestroy(() => mq.removeEventListener('change', al));
+    } catch { /* sin matchMedia: panel lateral */ }
+    this.destroyRef.onDestroy(() => { for (const t of this.timers) clearTimeout(t); this.timers.clear(); });
     this.cargar();
-    this.api.reasons().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (r) => this.motivos.set(r ?? []), error: () => this.motivos.set([]) });
+    this.api.reasons().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.motivos.set(r ?? []);
+        this.lecturaMotivos.set('ok');
+        // `[ICR.UI.J]` Precargado: el motivo de una caja sin piezas por caja es el error de unidad.
+        if (!this.motivoFijar() && (r ?? []).some((m) => m.code === MOTIVO_CAJA_SIN_PIEZAS)) this.motivoFijar.set(MOTIVO_CAJA_SIN_PIEZAS);
+      },
+      error: () => { this.motivos.set([]); this.lecturaMotivos.set('error'); },
+    });
     this.api.people(this.countId()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (p) => this.gente.set(p ?? []), error: () => this.gente.set([]) });
     interval(30_000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.cargar());
     interval(5_000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.ahora.set(Date.now()));
@@ -576,6 +801,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
   cargar(): void {
     const id = this.countId();
     this.cargando.set(true);
+    this.ahora.set(Date.now());
     this.api.gate(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (c) => {
         this.compuerta.set(c);
@@ -585,15 +811,47 @@ export class InventorySupervisorPanelComponent implements OnInit {
       },
       error: (e: HttpErrorResponse) => { this.error.set(this.textoError(e)); this.cargando.set(false); },
     });
-    this.svc.rackBoard(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (t) => this.tablero.set(t), error: () => this.tablero.set(null) });
-    this.api.sinEquivalencia(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (r) => this.sinEquivalencia.set((r ?? []).filter((x) => x.sin_equivalencia_pendiente !== false)),
-      error: () => this.sinEquivalencia.set([]),
+    // ⛔ `[ICR.UI.J]` Un error de lectura se DICE («No se pudo leer…» y «—»): antes dejaba el
+    // tablero en null y la pantalla pintaba cero anaqueles cerrados y «Nada pendiente».
+    this.svc.rackBoard(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (t) => { this.tablero.set(t); this.lecturaCola.set('ok'); },
+      error: () => { this.tablero.set(null); this.lecturaCola.set('error'); },
     });
+    this.api.sinEquivalencia(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => { this.sinEquivalencia.set((r ?? []).filter((x) => x.sin_equivalencia_pendiente !== false)); this.lecturaSinEq.set('ok'); },
+      error: () => { this.sinEquivalencia.set([]); this.lecturaSinEq.set('error'); },
+    });
+  }
+
+  /** `[ICR.UI.J]` El mensaje de un lugar (junto a su botón). */
+  msg(donde: string): { texto: string; mal: boolean } | null {
+    return this.mensajes()[donde] ?? null;
+  }
+
+  // ── Recuento en un toque ──────────────────────────────────────────────────────────────────
+  /** ¿Esta lista se recuenta producto por producto? (pasan a cero y sobrantes, con renglón). */
+  llevaRecuento(k: CondicionDeCompuerta): boolean {
+    return k.clave !== 'ubicaciones_cerradas' && this.itemsDe(k).some((it) => !!it.item_id);
+  }
+  recontadorDe(it: PendienteDeCompuerta): string | null {
+    return recontadorPara(it.no_debe_recontar, this.ultimoRecontador(), this.recontador()[it.clave]);
+  }
+  nombreDe(userId: string): string {
+    return this.gentePlana().find((p) => p.user_id === userId)?.nombre ?? 'sin nombre';
+  }
+  elegirRecontador(userId: string | null): void {
+    const p = userId ? this.gentePlana().find((x) => x.user_id === userId) ?? null : null;
+    this.ultimoRecontador.set(p);
+    guardarRecontador(this.countId(), p);
   }
 
   // ── Textos ──────────────────────────────────────────────────────────────────────────────
   textoEstado(e: EstadoAnaquel): string { return TEXTO_ESTADO[e]; }
+  iconoEstado(e: EstadoAnaquel): string { return ICONO_ESTADO[e]; }
+  /** Cada revisión dice su estado en palabras (contrato §2.7), con ícono, nunca sólo color. */
+  textoCondicion(k: CondicionDeCompuerta): string {
+    return k.estado === 'cumplida' ? 'Cumplida' : k.estado === 'no_medida' ? 'No medida' : 'Falta';
+  }
   rotuloZona(z: string): string { return ROTULO_ZONA(z); }
   rotulosZonas(zs: readonly string[]): string { return zs.map(ROTULO_ZONA).join(', '); }
   anaquelesDeZona(z: string): AnaquelDelMapa[] { return this.anaqueles().filter((a) => a.zona === z); }
@@ -633,36 +891,44 @@ export class InventorySupervisorPanelComponent implements OnInit {
   // ── Acciones ────────────────────────────────────────────────────────────────────────────
   alternarCond(clave: string): void { this.condAbierta.set(this.condAbierta() === clave ? null : clave); }
   ponerNotaFuera(t: Fuera, v: string): void { this.notaFuera.set({ ...this.notaFuera(), [t]: v }); }
-  ponerRecontador(clave: string, v: string): void { this.recontador.set({ ...this.recontador(), [clave]: v }); }
+  ponerRecontador(clave: string, v: string): void {
+    this.recontador.set({ ...this.recontador(), [clave]: v });
+    // Sin nadie recordado, el que se elige aquí pasa a ser el de los siguientes.
+    if (!this.ultimoRecontador() && v) this.elegirRecontador(v);
+  }
   ponerPiezas(id: string, v: number | null): void { this.fijarPiezas.set({ ...this.fijarPiezas(), [id]: v }); }
 
   abrirAnaquel(id: string | null): void {
     this.motivoLiberar.set('');
     this.api.rack(this.countId(), id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => this.anaquel.set(d),
-      error: (e: HttpErrorResponse) => this.avisar(this.textoError(e), true),
+      error: (e: HttpErrorResponse) => this.avisar('general', `No se pudo abrir el anaquel: ${this.textoError(e)}`, true),
     });
   }
 
   liberar(d: DetalleDeAnaquel, vuelta: number): void {
-    this.correr(this.api.release(this.countId(), d.anaquel.id, vuelta, this.motivoLiberar().trim()), `${d.anaquel.codigo} liberado: vuelve a la cola.`, () => {
+    // Al liberar se cierra el detalle: lo que salió bien se dice arriba; un error, junto al botón.
+    this.correr(this.api.release(this.countId(), d.anaquel.id, vuelta, this.motivoLiberar().trim()), 'liberar', `Liberaste ${d.anaquel.codigo}. Lo toma el siguiente que pida anaquel.`, () => {
       this.anaquel.set(null);
-    });
+    }, 'general');
   }
 
   recontar(k: CondicionDeCompuerta, it: PendienteDeCompuerta, resultado: 'encontrado' | 'no_esta'): void {
+    const quien = this.recontadorDe(it);
+    if (!quien) return;
     const lista = k.clave === 'sobrantes_revisados' ? 'sobrante' : (it.lista ?? 'pasan_a_cero');
     const ubic = it.lista === 'falto_en_una_ubicacion' ? (it.ubicacion_id ?? null) : null;
     this.correr(
-      this.api.recount(this.countId(), { item_id: it.item_id as string, ubicacion_id: ubic, lista, resultado, recontado_por: this.recontador()[it.clave] }),
-      resultado === 'encontrado' ? `${it.rotulo}: sí está. Que se capture en el conteo.` : `${it.rotulo}: no está.`,
+      this.api.recount(this.countId(), { item_id: it.item_id as string, ubicacion_id: ubic, lista, resultado, recontado_por: quien }),
+      `recuento:${k.clave}`,
+      textoDelRecuento(this.nombreDe(quien), it.rotulo, lista, resultado),
     );
   }
 
   declarar(t: Fuera): void {
     const nota = (this.notaFuera()[t] ?? '').trim();
     if (nota.length < 3) return;
-    this.correr(this.api.outOfRoute(this.countId(), { tipo: t, nota }), 'Declarado.', () => this.ponerNotaFuera(t, ''));
+    this.correr(this.api.outOfRoute(this.countId(), { tipo: t, nota }), `fuera:${t}`, 'Guardado: queda en el acta.', () => this.ponerNotaFuera(t, ''));
   }
 
   abrirMuestra(z: string): void {
@@ -674,7 +940,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
         this.respuestas.set(r);
         this.muestra.set(m);
       },
-      error: (e: HttpErrorResponse) => this.avisar(this.textoError(e), true),
+      error: (e: HttpErrorResponse) => this.avisar(`muestra:${z}`, this.textoError(e), true),
     });
   }
   private llave(r: { direccion: string; item_id: string; ubicacion_id: string }): string { return `${r.direccion}|${r.item_id}|${r.ubicacion_id}`; }
@@ -683,7 +949,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
 
   guardarMuestra(): void {
     const m = this.muestra();
-    if (!m) return;
+    if (!m || this.ocupado()) return;
     const renglones = m.renglones
       .filter((x) => this.respuesta(x) !== null)
       .map((x) => ({ direccion: x.direccion, elegido: x.elegido, ubicacion_id: x.ubicacion_id, item_id: x.item_id, en_anaquel: this.respuesta(x) as boolean }));
@@ -691,19 +957,20 @@ export class InventorySupervisorPanelComponent implements OnInit {
     this.api.saveSample(this.countId(), { zona: m.zona, ronda: m.ronda, renglones }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.ocupado.set(false);
-        this.avisar(r.ronda_anterior_fallo && r.ronda > m.ronda ? 'La muestra falló: recuenten la zona entera con otro equipo y vuelvan a muestrear.' : `Muestra guardada: ${r.revisadas} de ${r.de}.`, r.ronda > m.ronda);
+        // El diálogo se cierra: el resultado va junto a «Hacer muestra» de esa zona.
+        this.avisar(`muestra:${m.zona}`, r.ronda_anterior_fallo && r.ronda > m.ronda ? 'La muestra falló: recuenten la zona entera con otro equipo y vuelvan a muestrear.' : `Muestra guardada: ${r.revisadas} de ${r.de}.`, r.ronda > m.ronda);
         this.muestra.set(null);
         this.cargar();
       },
-      error: (e: HttpErrorResponse) => { this.ocupado.set(false); this.avisar(this.textoError(e), true); },
+      error: (e: HttpErrorResponse) => { this.ocupado.set(false); this.avisar('muestra-dialogo', this.textoError(e), true); },
     });
   }
 
   fijar(r: RenglonSinEquivalencia): void {
     const q = this.fijarPiezas()[r.id];
     const motivo = this.motivoFijar();
-    if (q == null || !motivo) return;
-    this.correr(this.api.fijar(this.countId(), r.id, { final_qty: Number(q), reason_code: motivo, notes: 'Fijado a mano: contado en caja sin piezas por caja' }), 'Fijado.');
+    if (porQueNoFijar(q, motivo, this.ocupado())) return;
+    this.correr(this.api.fijar(this.countId(), r.id, { final_qty: Number(q), reason_code: motivo as string, notes: 'Fijado a mano: contado en caja sin piezas por caja' }), `fijar:${r.id}`, `Fijaste ${r.product_name || r.sku || 'el producto'}: ${Number(q).toLocaleString('es-MX')} piezas en total. Queda resuelto.`);
   }
 
   cargarZonas(): void {
@@ -711,29 +978,82 @@ export class InventorySupervisorPanelComponent implements OnInit {
   }
 
   asignarZonas(userId: string, zonas: string[] | null): void {
-    this.correr(this.api.setZones(this.countId(), userId, zonas ?? []), 'Zonas asignadas.', () => this.cargarZonas());
+    this.correr(this.api.setZones(this.countId(), userId, zonas ?? []), `zonas:${userId}`, 'Zonas guardadas: ya sólo ve las suyas.', () => this.cargarZonas());
   }
 
   firmar(): void {
     if (!this.puedeFirmar()) return;
-    this.correr(this.api.sign(this.countId()), 'Acta de cobertura firmada.');
+    const hora = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false });
+    this.correr(this.api.sign(this.countId()), 'firma', `Firmaste el acta del ${this.nombreConteo()} como ${this.firmante()}, ${hora}.`);
   }
 
-  /** Una escritura: botón apagado en el primer clic, mensaje corto y recarga. */
-  private correr<T>(obs: Observable<T>, ok: string, despues?: () => void): void {
+  /**
+   * Una escritura: botón apagado en el primer clic, resultado JUNTO al botón (`donde`) y recarga.
+   * `dondeOk` = dónde va lo que salió bien cuando el botón desaparece al terminar (un detalle que se cierra).
+   */
+  private correr<T>(obs: Observable<T>, donde: string, ok: string, despues?: () => void, dondeOk: string = donde): void {
     if (this.ocupado()) return;
     this.ocupado.set(true);
+    this.quitarMensaje(donde);
     obs.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => { this.ocupado.set(false); this.avisar(ok, false); despues?.(); this.cargar(); },
-      error: (e: HttpErrorResponse) => { this.ocupado.set(false); this.avisar(this.textoError(e), true); this.cargar(); },
+      next: () => { this.ocupado.set(false); this.avisar(dondeOk, ok, false); despues?.(); this.cargar(); },
+      error: (e: HttpErrorResponse) => { this.ocupado.set(false); this.avisar(donde, this.textoError(e), true); this.cargar(); },
     });
   }
 
-  private avisar(texto: string, mal: boolean): void { this.mensaje.set({ texto, mal }); }
+  /** `[ICR.UI.J]` Pone el resultado en su lugar; si salió bien, se quita solo a los 5 s. */
+  avisar(donde: string, texto: string, mal: boolean): void {
+    const m = { texto, mal };
+    this.mensajes.update((x) => ({ ...x, [donde]: m }));
+    if (mal) return;
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      if (this.mensajes()[donde] === m) this.quitarMensaje(donde);
+    }, MS_MENSAJE);
+    this.timers.add(t);
+  }
+
+  private quitarMensaje(donde: string): void {
+    if (!(donde in this.mensajes())) return;
+    this.mensajes.update((x) => {
+      const n = { ...x };
+      delete n[donde];
+      return n;
+    });
+  }
 
   private textoError(e: HttpErrorResponse): string {
     const b = e?.error as { message?: string | string[] } | null;
     const m = Array.isArray(b?.message) ? b?.message.join(' ') : b?.message;
     return m || (e?.status === 0 ? 'Sin conexión con el servidor.' : 'No se pudo completar.');
+  }
+}
+
+/** `[ICR.UI.J]` La confirmación de un recuento (contrato §4): quién, qué, y qué pasa después. */
+export function textoDelRecuento(quien: string, producto: string, lista: string, resultado: 'encontrado' | 'no_esta'): string {
+  if (resultado === 'encontrado') return `${quien} recontó ${producto}: sí está. Que se capture en el conteo.`;
+  return lista === 'sobrante'
+    ? `${quien} recontó ${producto}: no está. No se toma como sobrante.`
+    : `${quien} recontó ${producto}: no está. Pasa a cero al firmar el acta.`;
+}
+
+/** `[ICR.UI.J]` El último recontador, por folio, en este aparato. Sin almacenamiento, no se recuerda (no falla). */
+function llaveRecontador(countId: string): string {
+  return `icr.recontador.${countId}`;
+}
+export function leerRecontador(countId: string): { user_id: string; nombre: string } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(llaveRecontador(countId)) ?? 'null') as { user_id?: unknown; nombre?: unknown } | null;
+    return v && typeof v.user_id === 'string' && typeof v.nombre === 'string' ? { user_id: v.user_id, nombre: v.nombre } : null;
+  } catch {
+    return null;
+  }
+}
+function guardarRecontador(countId: string, p: { user_id: string; nombre: string } | null): void {
+  try {
+    if (p) localStorage.setItem(llaveRecontador(countId), JSON.stringify(p));
+    else localStorage.removeItem(llaveRecontador(countId));
+  } catch {
+    /* sin almacenamiento: sólo no se recuerda */
   }
 }

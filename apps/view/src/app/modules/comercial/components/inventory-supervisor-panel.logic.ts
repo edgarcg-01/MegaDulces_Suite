@@ -34,14 +34,147 @@ export type EstadoAnaquel =
 
 /** El texto de cada estado: el color nunca va solo. */
 export const TEXTO_ESTADO: Readonly<Record<EstadoAnaquel, string>> = {
+  // `[ICR.UI.J]` Vocabulario del piso: «primer / segundo conteo», no «vuelta».
   sin_empezar: 'Sin empezar',
-  v1_en_curso: 'Vuelta 1 en curso',
-  v1_cerrada: 'Vuelta 1 cerrada',
-  v2_en_curso: 'Vuelta 2 en curso',
-  v2_cerrada: 'Vuelta 2 cerrada',
+  v1_en_curso: 'Contando el primer conteo',
+  v1_cerrada: 'Cerrado en el primer conteo',
+  v2_en_curso: 'Contando el segundo conteo',
+  v2_cerrada: 'Cerrado en el segundo conteo',
   vacio_confirmado: 'Vacío confirmado',
-  detenido: 'Detenido',
+  // ⛔ `[ICR.UI.J]` NO «Detenido»: los minutos cuentan desde que la captura LLEGÓ al servidor, no
+  // desde que se tomó en el teléfono (esa hora la agrega otro frente). Un contador sin señal sigue
+  // contando y aquí se vería «detenido»: se dice lo que se sabe, no lo que se supone.
+  detenido: 'Sin capturas recibidas',
 };
+
+/** `[ICR.UI.J]` El ícono de cada estado (contrato §2.5: texto + ícono + color, nunca sólo color). */
+export const ICONO_ESTADO: Readonly<Record<EstadoAnaquel, string>> = {
+  sin_empezar: 'pi-circle',
+  v1_en_curso: 'pi-user',
+  v1_cerrada: 'pi-check',
+  v2_en_curso: 'pi-user',
+  v2_cerrada: 'pi-check-circle',
+  vacio_confirmado: 'pi-minus-circle',
+  detenido: 'pi-exclamation-triangle',
+};
+
+/** `[ICR.UI.J]` «primer conteo» / «segundo conteo». */
+export function nombreDelConteo(pass: number): string {
+  return pass >= 2 ? 'segundo conteo' : 'primer conteo';
+}
+
+/** `[ICR.UI.J]` En qué conteo va el folio, para el ancla (contrato §2.1). */
+export function textoDeConteos(pass: number | null | undefined, dobleCiego: boolean): string {
+  if (!dobleCiego) return 'Un solo conteo';
+  return (pass ?? 1) >= 2 ? 'Primer conteo → segundo en curso' : 'Primer conteo en curso';
+}
+
+/**
+ * `[ICR.UI.J]` La edad del dato, SIEMPRE dicha («Dato de hace 12 s»); pasado el límite, `viejo`
+ * (la pantalla la pinta en rojo y ofrece Actualizar). Sin hora legible también es viejo: no se sabe.
+ */
+export function edadDelDato(iso: string | null, ahora: number, limiteSeg = 60): { texto: string; viejo: boolean } {
+  if (!iso) return { texto: 'Todavía sin dato leído', viejo: false };
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return { texto: 'Dato sin hora de lectura', viejo: true };
+  return { texto: `Dato de ${haceCuanto(iso, ahora)}`, viejo: ahora - t > limiteSeg * 1000 };
+}
+
+/** ¿Se acabaron los anaqueles de ESTE conteo? (todos los que se ven, cerrados en ese pase). */
+export function conteoTermino(anaqueles: readonly AnaquelDelMapa[], cola: readonly FilaDeCola[], pass: number): boolean {
+  if (anaqueles.length === 0) return false;
+  return anaqueles.every((a) => cola.some((f) => f.aisle_id === a.id && f.pass === pass && f.status === 'done'));
+}
+
+/**
+ * `[ICR.UI.J]` La UNA línea de «qué hacer ahora» (contrato §2.2), en orden de prioridad: no se
+ * pudo leer → lo que espera → se acabó el conteo (recuento o firma) → todo en orden con su cifra.
+ */
+export function queHacerAhora(x: {
+  cola: Lectura;
+  afirmable: boolean;
+  avisos: number;
+  pass: number;
+  termino: boolean;
+  compuertaVerde: boolean;
+  actaFirmada: boolean;
+  cerradas: number;
+  de: number;
+}): string {
+  const conteo = nombreDelConteo(x.pass);
+  if (x.cola === 'error') return 'No se pudo leer la cola de anaqueles: toca «Reintentar».';
+  if (x.cola === 'cargando') return 'Leyendo la cola de anaqueles…';
+  if (x.avisos > 0) return x.avisos === 1 ? '1 cosa te espera: mírala en «Atiende ahora».' : `${x.avisos} cosas te esperan: míralas en «Atiende ahora».`;
+  if (!x.afirmable) return 'No se pudo leer todo: toca «Reintentar» antes de dar algo por terminado.';
+  if (x.termino && x.actaFirmada) return `El acta del ${conteo} ya está firmada.`;
+  if (x.termino && x.compuertaVerde) return `Las cinco revisiones están cumplidas: firma el acta del ${conteo}.`;
+  if (x.termino) return `Se acabaron los anaqueles del ${conteo}: reparte la hoja de recuento.`;
+  return `Todo en orden: ${x.cerradas} de ${x.de} ${x.de === 1 ? 'anaquel' : 'anaqueles'} cerrados en el ${conteo}.`;
+}
+
+/** Un renglón de avance: la cifra va aparte para ir en negritas. */
+export interface LineaDeAvance { antes: string; cifra: string; despues: string }
+
+/**
+ * `[ICR.UI.J]` El avance en DOS renglones de texto (contrato §2.4): «Primer conteo: 31 de 40
+ * anaqueles cerrados (2 vacíos)» · «Segundo conteo: 9 de 40 anaqueles cerrados». El segundo, sólo
+ * si el folio se cuenta dos veces; su universo es el mismo mapa (cada anaquel se cuenta dos veces).
+ */
+export function lineasDeAvance(cola: readonly FilaDeCola[], ids: ReadonlySet<string | null>, total: number, dobleCiego: boolean): LineaDeAvance[] {
+  const pase = (n: number) => cola.filter((f) => f.pass === n && ids.has(f.aisle_id) && f.status === 'done');
+  const p1 = pase(1);
+  const vacios = p1.filter((f) => f.closed_empty === true).length;
+  const anaq = (n: number) => (n === 1 ? 'anaquel cerrado' : 'anaqueles cerrados');
+  const out: LineaDeAvance[] = [{
+    antes: 'Primer conteo: ',
+    cifra: `${p1.length} de ${total}`,
+    despues: ` ${anaq(total)}${vacios ? ` (${vacios} ${vacios === 1 ? 'vacío' : 'vacíos'})` : ''}`,
+  }];
+  if (dobleCiego) out.push({ antes: 'Segundo conteo: ', cifra: `${pase(2).length} de ${total}`, despues: ` ${anaq(total)}` });
+  return out;
+}
+
+/** `[ICR.UI.J]` La línea del aviso: lo que se sabe (minutos sin RECIBIR) y la duda honesta. */
+export function textoSinCapturas(minutos: number | null): string {
+  return minutos == null
+    ? 'Sin capturas recibidas (puede estar sin señal)'
+    : `Sin capturas recibidas hace ${minutos} min (puede estar sin señal)`;
+}
+
+/** Cómo terminó la lectura de una fuente del panel. `cargando` = todavía no contesta. */
+export type Lectura = 'cargando' | 'ok' | 'error';
+
+/**
+ * ⛔ `[ICR.UI.J]` ¿Se puede afirmar «Nada pendiente»? Sólo si la cola Y las cajas sin piezas por
+ * caja se leyeron. Con una lectura fallida (o que no ha llegado), la lista vacía NO es «nada»: es
+ * «no sé» — y se dibuja «—», nunca un cero ni un «todo bien» (regla 11).
+ */
+export function avisosAfirmables(cola: Lectura, sinEquivalencia: Lectura): boolean {
+  return cola === 'ok' && sinEquivalencia === 'ok';
+}
+
+/** `[ICR.UI.J]` Por qué «Fijar» está apagado, en palabras. `null` = se puede. */
+export function porQueNoFijar(piezas: number | null | undefined, motivo: string | null, ocupado: boolean): string | null {
+  if (ocupado) return 'Guardando…';
+  if (piezas == null) return 'Escribe cuántas piezas trae.';
+  if (!motivo) return 'Elige el motivo arriba.';
+  return null;
+}
+
+/**
+ * `[ICR.UI.J]` Recuento en UN toque: quién recuenta este producto. Lo que se eligió para este
+ * producto manda; si no, el último recontador elegido (se recuerda), salvo que ÉL lo haya contado
+ * (`no_debe_recontar`, por nombre): entonces nadie, y la pantalla pide a otra persona.
+ */
+export function recontadorPara(
+  noDebeRecontar: readonly string[] | undefined,
+  ultimo: { user_id: string; nombre: string } | null,
+  elegido: string | undefined,
+): string | null {
+  if (elegido) return elegido;
+  if (!ultimo) return null;
+  return (noDebeRecontar ?? []).includes(ultimo.nombre) ? null : ultimo.user_id;
+}
 
 /** Orden de la leyenda y de la barra apilada. */
 export const ORDEN_ESTADOS: readonly EstadoAnaquel[] = [
@@ -145,7 +278,10 @@ export function vueltaUnoTermino(anaqueles: readonly AnaquelDelMapa[], cola: rea
   return anaqueles.every((a) => cola.some((f) => f.aisle_id === a.id && f.pass === 1 && f.status === 'done'));
 }
 
-/** Cuántos anaqueles hay por estado (para la barra apilada y su leyenda en texto). */
+/**
+ * Cuántos anaqueles hay por estado, para la leyenda en TEXTO. `[ICR.UI.J]` La barra apilada se
+ * quitó: sus tonos suaves daban 1.01:1 entre sí en oscuro y no se distinguían.
+ */
 export function conteoPorEstado(anaqueles: readonly AnaquelDelMapa[]): { estado: EstadoAnaquel; n: number }[] {
   return ORDEN_ESTADOS.map((estado) => ({ estado, n: anaqueles.filter((a) => a.estado === estado).length })).filter((x) => x.n > 0);
 }

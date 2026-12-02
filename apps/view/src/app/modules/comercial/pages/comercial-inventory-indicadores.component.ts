@@ -12,7 +12,6 @@ import type {
   DiferenciaDeProducto,
   IndicadorICR,
   IndicadoresDelInventario,
-  RastroDelRenglon,
 } from '@megadulces/contracts';
 import { environment } from '../../../../environments/environment';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -20,19 +19,21 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
+import { cantidadConUnidad, horaMx } from '../components/inventory-trail.logic';
+import { InventoryTrailComponent } from '../components/inventory-trail.component';
 
 /**
  * `[ICR.Z.A3]` **Reporte del inventario** — los indicadores y el reporte final de UN folio
  * (`GET commercial/inventory/counts/:id/indicators`), con el rastro de cada diferencia
  * (`GET …/items/:itemId/trail`). Ruta: `…/:id` (la enlaza el PM). Superficie Operations, imprimible
- * en una hoja (la lista por producto no se imprime: va en el reporte como «diferencias más grandes»).
+ * en una hoja (la lista por producto no se imprime: el impreso dice «ver en pantalla (N renglones)»).
  *
  * Las cinco preguntas (skill `diseno` §0b), por escrito:
  *  1. **Qué ve y en qué orden:** el resultado en una frase (neto y bruto a costo sin IVA, % del
  *     inventario) → cinco cifras → de dónde salió la diferencia, por causa → cada producto con su
  *     «qué se hace» → cómo fue el conteo → documentos para Kepler → lo NO MEDIDO → controles → firmas.
  *     Primario = la diferencia neta; secundario = la cascada y la lista; terciario = el conteo y los controles.
- *  2. **Qué no ve:** los universos completos de cada cifra (van en el `title`, a un paso), el detalle
+ *  2. **Qué no ve:** (los universos de cada cifra se leen en texto chico debajo, `[ICR.UI.J]`) el detalle
  *     de capturas (sólo al abrir un producto).
  *  3. **Accesibilidad:** la lista se filtra Todos / Faltantes / Sobrantes con su conteo, ordenada por
  *     valor; cada renglón se abre con clic o con su botón (teclado). ⚠️ Sin buscador todavía (deuda: `applySmartSearch`).
@@ -43,16 +44,60 @@ import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
  * ⛔ Lo que no se pudo medir se dice «No medido» con su motivo, nunca 0. Todo monto es a costo, sin IVA.
  */
 type Filtro = 'todos' | 'faltantes' | 'sobrantes';
-type Rastro = { estado: 'cargando' } | { estado: 'error'; error: string } | { estado: 'ok'; r: RastroDelRenglon };
 
 const MXN = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
 const MXN2 = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const NUM = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 });
+
+/**
+ * `[ICR.UI.J]` De dónde sale la diferencia, dicho (campos `base` y `aparte_sin_iva` de G):
+ *  · `estimado` (o ausente, despliegue anterior): contado contra la foto, sin causas todavía.
+ *  · `ajuste_del_cierre`: lo que se resuelve capturando el documento en Kepler NO entra al ajuste:
+ *    se dice aparte, con su monto. Un aparte en 0 o ausente no se dibuja (no hay nada que decir).
+ */
+export function notasDeLaDiferencia(
+  v: { base?: 'ajuste_del_cierre' | 'estimado'; aparte_sin_iva?: number } | null,
+  cerrado: boolean,
+  fmt: (n: number) => string,
+): string[] {
+  if (!v) return [];
+  if ((v.base ?? 'estimado') === 'estimado')
+    return [cerrado ? 'Estimado: contado contra la foto del corte, sin las causas del cierre.' : 'Estimado: el folio no está cerrado.'];
+  const aparte = v.aparte_sin_iva == null ? 0 : Number(v.aparte_sin_iva);
+  return aparte !== 0 ? [`Aparte, se resuelve capturando el documento en Kepler: ${fmt(aparte)} sin IVA.`] : [];
+}
+
+/** `[ICR.UI.J]` Una barra de la gráfica de diferencias por causa. */
+export interface BarraDeDiferencia {
+  clave: string;
+  rotulo: string;
+  /** % del ancho, contra la causa más grande. Arranca en 0: no hay desplazamiento. */
+  ancho: number;
+  tono: 'neg' | 'pos';
+  texto: string;
+}
+
+/**
+ * ⛔ `[ICR.UI.J]` Sólo las DIFERENCIAS por causa, cada una desde 0 y medida contra la más grande.
+ * La cascada anterior empezaba la escala cerca del menor entre libro y contado: la longitud de una
+ * barra no era su tamaño (una barra que no arranca en 0 miente). El libro y lo contado van como
+ * cifras, aparte.
+ */
+export function barrasDeDiferencias(v: CascadaDelLibroAlConteo, fmt: (n: number) => string): BarraDeDiferencia[] {
+  const pasos = v.pasos.filter((p) => Number(p.valor_sin_iva) !== 0);
+  const max = Math.max(0, ...pasos.map((p) => Math.abs(Number(p.valor_sin_iva))));
+  return pasos.map((p, i) => ({
+    clave: `p${i}`,
+    rotulo: `${p.tipo === 'faltante' ? 'Faltante' : 'Sobrante'} · ${p.causa ?? 'sin causa asignada'} (${p.renglones})`,
+    ancho: max > 0 ? (Math.abs(Number(p.valor_sin_iva)) / max) * 100 : 0,
+    tono: Number(p.valor_sin_iva) < 0 ? 'neg' : 'pos',
+    texto: fmt(Number(p.valor_sin_iva)),
+  }));
+}
 
 @Component({
   selector: 'app-comercial-inventory-indicadores',
   standalone: true,
-  imports: [RouterModule, TableModule, TagModule, ButtonModule, DatePipe, DecimalPipe, LoadStateComponent, FreshnessPillComponent, SegmentedComponent, MetricStripComponent, SucursalPipe],
+  imports: [RouterModule, TableModule, TagModule, ButtonModule, DatePipe, DecimalPipe, LoadStateComponent, FreshnessPillComponent, SegmentedComponent, MetricStripComponent, SucursalPipe, InventoryTrailComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="surf-page ri">
@@ -81,6 +126,8 @@ const NUM = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 });
           </header>
 
           <p class="ri-frase">{{ frase() }}</p>
+          <!-- [ICR.UI.J] De dónde sale la cifra (campos de G): estimado antes de cerrar; lo que se resuelve capturando, aparte. -->
+          @for (n of notasDiferencia(); track $index) { <p class="ri-estimado">{{ n }}</p> }
 
           <app-metric-strip [items]="cifras()" ariaLabel="Resultado del inventario" />
 
@@ -90,16 +137,30 @@ const NUM = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 });
             @if (cascada(); as c) {
               @if (!c.medido) { <p class="ri-nm"><b>No medido del todo:</b> {{ c.motivo }}. Lo de abajo es sólo lo que sí se pudo valuar.</p> }
               @if (c.valor; as v) {
-                <div class="ri-wf" role="list">
-                  @for (p of pasosCascada(v); track p.clave) {
-                    <div class="ri-wfr" role="listitem">
-                      <span class="ri-wfl">{{ p.rotulo }}</span>
-                      <span class="ri-wfb"><span [class]="'ri-wfbar ri-' + p.tono" [style.left.%]="p.desde" [style.width.%]="p.ancho"></span></span>
-                      <span class="ri-wfv comm-num" [class.ri-neg]="p.tono === 'neg'" [class.ri-pos]="p.tono === 'pos'">{{ p.texto }}</span>
-                    </div>
-                  }
-                </div>
-                <p class="ri-nota">A costo, sin IVA. La escala empieza cerca del menor de los dos para que se vean las diferencias.</p>
+                <!-- [ICR.UI.J] El libro y lo contado van como CIFRAS; las barras son sólo de las
+                     diferencias por causa y arrancan en 0 (antes la escala empezaba cerca del menor
+                     de los dos y la longitud de una barra no decía su tamaño real). -->
+                <table class="ri-mini ri-extremos">
+                  <tbody>
+                    <tr><td>Libro de Kepler al corte</td><td class="comm-num">{{ dinero(v.libro_sin_iva) }}</td></tr>
+                    <tr><td>Contado</td><td class="comm-num">{{ dinero(v.contado_sin_iva) }}</td></tr>
+                    <tr class="ri-neto"><td>Diferencia neta</td><td class="comm-num">{{ dinero(v.contado_sin_iva - v.libro_sin_iva, true) }}</td></tr>
+                  </tbody>
+                </table>
+                @let bs = barras(v);
+                @if (bs.length) {
+                  <h3>Las diferencias, por causa</h3>
+                  <div class="ri-wf" role="list">
+                    @for (p of bs; track p.clave) {
+                      <div class="ri-wfr" role="listitem">
+                        <span class="ri-wfl">{{ p.rotulo }}</span>
+                        <span class="ri-wfb" aria-hidden="true"><span [class]="'ri-wfbar ri-' + p.tono" [style.width.%]="p.ancho"></span></span>
+                        <span class="ri-wfv comm-num">{{ p.texto }}</span>
+                      </div>
+                    }
+                  </div>
+                } @else { <p class="ri-nota">Sin diferencias valuadas por causa.</p> }
+                <p class="ri-nota">A costo, sin IVA. Cada barra empieza en 0 y se mide contra la causa más grande.</p>
               }
             } @else { <p class="ri-nm"><b>No medido:</b> {{ motivo(d.reporte?.cascada) }}</p> }
           </section>
@@ -126,8 +187,9 @@ const NUM = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 });
             <section class="ri-sec">
               <h2>El conteo</h2>
               <table class="ri-mini"><tbody>
+                <!-- [ICR.UI.J] El universo de cada cifra se LEE (texto chico debajo), no vive en un title. -->
                 @for (f of filasDelConteo(); track f.k) {
-                  <tr [title]="f.universo"><td>{{ f.k }}</td><td class="comm-num" [class.ri-nmv]="f.nm">{{ f.v }}</td></tr>
+                  <tr><td>{{ f.k }}@if (f.universo) {<span class="ri-univ">{{ f.universo }}</span>}</td><td class="comm-num" [class.ri-nmv]="f.nm">{{ f.v }}</td></tr>
                 }
               </tbody></table>
             </section>
@@ -155,7 +217,9 @@ const NUM = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 });
             </section>
           </div>
 
-          <!-- Faltantes y sobrantes por producto -->
+          <!-- Faltantes y sobrantes por producto. [ICR.UI.J] En papel no cabe (cientos de renglones,
+               con su rastro): el impreso dice dónde está y cuántos son, en vez de callarlo. -->
+          <p class="ri-solo-impreso">Lista por producto: ver en pantalla ({{ renglonesTotales() | number }} renglones).</p>
           <section class="ri-sec no-print">
             <h2>Faltantes y sobrantes por producto</h2>
             <p class="ri-nota">Toca uno para ver de dónde viene. La misma lista sirve antes de cerrar, para investigar, y después, como constancia de qué se hizo.</p>
@@ -182,26 +246,9 @@ const NUM = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 });
                   </tr>
                 </ng-template>
                 <ng-template #expandedrow let-p>
-                  <tr><td colspan="7">
-                    @switch (rastroDe(p.item_id).estado) {
-                      @case ('cargando') { <p class="ri-nota" aria-busy="true">Leyendo el rastro…</p> }
-                      @case ('error') { <p class="ri-nm" role="alert">No se pudo leer el rastro: {{ errorDeRastro(p.item_id) }}</p> }
-                      @default {
-                        <div class="ri-trail">
-                          <div>
-                            <b>De dónde viene</b>
-                            <ul class="ri-steps">
-                              @for (s of pasosDelRastro(p.item_id); track $index) { <li [class.ri-key]="s.clave" [class.ri-nmv]="s.nm">{{ s.texto }}</li> }
-                            </ul>
-                          </div>
-                          <div class="ri-todo">
-                            <b>Causa: {{ p.causa || 'sin causa asignada' }}</b>
-                            {{ p.que_se_hace.texto }}
-                          </div>
-                        </div>
-                      }
-                    }
-                  </td></tr>
+                  <!-- [ICR.UI.J] El rastro es UNO, compartido con el detalle del folio y el panel del
+                       supervisor (app-inventory-trail): aquí no se vuelve a pedir ni a pintar. -->
+                  <tr><td colspan="7"><app-inventory-trail class="ri-trail" [countId]="countId()" [itemId]="p.item_id" /></td></tr>
                 </ng-template>
                 <ng-template #emptymessage><tr><td colspan="7" class="ri-nota">Sin diferencias en este filtro.</td></tr></ng-template>
               </p-table>
@@ -212,7 +259,7 @@ const NUM = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 });
             <h2>Controles</h2>
             <table class="ri-mini ri-ctl">
               <thead><tr><th scope="col">Control</th><th scope="col">Resultado</th></tr></thead>
-              <tbody>@for (c of controles(); track c.k) { <tr [title]="c.universo"><td>{{ c.k }}</td><td [class.ri-nmv]="c.nm">{{ c.v }}</td></tr> }</tbody>
+              <tbody>@for (c of controles(); track c.k) { <tr><td>{{ c.k }}@if (c.universo) {<span class="ri-univ">{{ c.universo }}</span>}</td><td [class.ri-nmv]="c.nm">{{ c.v }}</td></tr> }</tbody>
             </table>
           </section>
 
@@ -249,31 +296,31 @@ const NUM = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 });
     .ri-wf { display: flex; flex-direction: column; gap: var(--sp-1); }
     .ri-wfr { display: grid; grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr) 8rem; gap: var(--sp-3); align-items: center; font-size: var(--fs-sm); }
     .ri-wfb { position: relative; height: 0.9rem; background: var(--overlay-hover); border-radius: var(--r-sm); }
-    .ri-wfbar { position: absolute; top: 0; bottom: 0; border-radius: var(--r-sm); min-width: 2px; }
+    .ri-wfbar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--r-sm); min-width: 2px; }
+    .ri-extremos { max-width: 28rem; margin-bottom: var(--sp-3); }
+    .ri-neto td { font-weight: 700; color: var(--fg-1); }
+    .ri-univ { display: block; color: var(--fg-2); font-size: var(--fs-xs); margin-top: 2px; }
+    .ri-solo-impreso { display: none; }
+    .ri-estimado { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--fg-1); }
     .ri-base { background: var(--fg-2); }
     .ri-neg.ri-wfbar { background: var(--bad-fg); }
     .ri-pos.ri-wfbar { background: var(--ok-fg); }
     .ri-prod { cursor: pointer; }
     .ri-tg { width: 2.5rem; }
     .ri-tgb { background: none; border: 0; color: var(--fg-2); cursor: pointer; padding: var(--sp-1); border-radius: var(--r-sm); min-width: 2rem; min-height: 2rem; }
-    .ri-tgb:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+    .ri-tgb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
     @media (pointer: coarse) { .ri-tgb { min-width: 44px; min-height: 44px; } }
-    .ri-trail { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--sp-5); padding: var(--sp-2) var(--sp-1) var(--sp-3); }
-    .ri-steps { list-style: none; margin: var(--sp-2) 0 0; padding: 0; border-left: 2px solid var(--border-color); }
-    .ri-steps li { position: relative; padding: 0 0 var(--sp-2) var(--sp-4); font-size: var(--fs-sm); }
-    .ri-steps li::before { content: ''; position: absolute; left: -6px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--fg-2); }
-    .ri-steps li.ri-key::before { background: var(--action); }
-    .ri-todo { background: var(--overlay-hover); border-radius: var(--r-md); padding: var(--sp-3); font-size: var(--fs-sm); }
-    .ri-todo b { display: block; margin-bottom: var(--sp-1); }
+    .ri-trail { display: block; padding: var(--sp-2) var(--sp-1) var(--sp-3); }
     .ri-firmas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-6); margin-top: var(--sp-8); }
     .ri-firma { border-top: 1px solid var(--fg-1); padding-top: var(--sp-1); font-size: var(--fs-sm); color: var(--fg-2); min-height: 3rem; }
     @container (max-width: 40rem) {
-      .ri-trail, .ri-firmas { grid-template-columns: minmax(0, 1fr); }
+      .ri-firmas { grid-template-columns: minmax(0, 1fr); }
       .ri-wfr { grid-template-columns: minmax(0, 1fr) 7rem; }
       .ri-wfb { grid-column: 1 / -1; }
     }
     @media print {
       .no-print { display: none !important; }
+      .ri-solo-impreso { display: block; font-size: var(--fs-sm); margin: 0; }
       .ri { gap: var(--sp-2); }
       .ri-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
@@ -294,7 +341,6 @@ export class ComercialInventoryIndicadoresComponent {
   readonly errorAjuste = signal<string | null>(null);
   readonly filtro = signal<Filtro>('todos');
   readonly abiertos = signal<Record<string, boolean>>({});
-  readonly rastros = signal<Record<string, Rastro>>({});
 
   constructor() {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((pm) => {
@@ -319,7 +365,6 @@ export class ComercialInventoryIndicadoresComponent {
         next: (d) => {
           this.cargarAjuste(id);
           this.datos.set(d);
-          this.rastros.set({});
           this.abiertos.set({});
           if (!d.lectura.ok) this.error.set(d.lectura.error);
           this.cargando.set(false);
@@ -357,14 +402,13 @@ export class ComercialInventoryIndicadoresComponent {
     return `${v < 0 ? '−' : conSigno && v > 0 ? '+' : ''}${t}`;
   }
   cant(n: number, u: string | null): string {
-    return `${n < 0 ? '−' : ''}${NUM.format(Math.abs(Number(n)))}${u ? ` ${u.toLowerCase()}` : ''}`;
+    return cantidadConUnidad(n, u);
   }
   motivo<T>(x: IndicadorICR<T> | null | undefined): string {
     return !x ? 'no se leyó' : x.medido ? '' : x.motivo;
   }
   private hora(iso: string | null | undefined): string {
-    if (!iso) return '';
-    return new Date(iso).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return horaMx(iso);
   }
 
   // ── Encabezado y frase ────────────────────────────────────────────────────────────────────
@@ -391,6 +435,14 @@ export class ComercialInventoryIndicadoresComponent {
     return k.lotes.filter((l) => l.documento === doc && l.estado !== 'contraajustado').reduce((s, l) => s + l.renglones, 0);
   }
 
+  /** `[ICR.UI.J]` Estimado / aparte, en palabras (ver `notasDeLaDiferencia`). */
+  readonly notasDiferencia = computed(() => {
+    const d = this.datos();
+    if (!d) return [];
+    const v = d.diferencia.medido ? d.diferencia.valor : d.diferencia.parcial;
+    return notasDeLaDiferencia(v ?? null, d.folio?.status === 'reconciled', (n) => this.dinero(n, true));
+  });
+
   readonly frase = computed(() => {
     const d = this.datos();
     if (!d) return '';
@@ -416,7 +468,9 @@ export class ComercialInventoryIndicadoresComponent {
     const v = dif.medido ? dif.valor : dif.parcial;
     const items: MetricStripItem[] = [];
     if (v) {
-      items.push({ label: 'Diferencia neta, costo sin IVA', value: v.neta_sin_iva, format: 'currency', tone: v.neta_sin_iva < 0 ? 'bad' : v.neta_sin_iva > 0 ? 'ok' : 'default', state: dif.medido ? 'medido' : 'parcial', stateNote: dif.medido ? undefined : dif.motivo });
+      // `[ICR.UI.J]` El neto sin tono rojo/verde: el signo y la frase dicen el sentido; el color
+      // juzgaba como «malo» un neto que puede ser legítimo (y el rojo no es dato).
+      items.push({ label: 'Diferencia neta, costo sin IVA', value: v.neta_sin_iva, format: 'currency', tone: 'default', sub: (v.base ?? 'estimado') === 'estimado' ? 'Estimado' : undefined, state: dif.medido ? 'medido' : 'parcial', stateNote: dif.medido ? undefined : dif.motivo });
       items.push({ label: 'Diferencia bruta, costo sin IVA', value: v.bruta_sin_iva, format: 'currency', state: dif.medido ? 'medido' : 'parcial', stateNote: dif.medido ? undefined : dif.motivo, sub: v.bruta_pct_del_inventario != null ? `${v.bruta_pct_del_inventario} % del inventario` : undefined });
     } else {
       items.push(nm('Diferencia neta, costo sin IVA', this.motivo(dif)), nm('Diferencia bruta, costo sin IVA', this.motivo(dif)));
@@ -443,35 +497,13 @@ export class ComercialInventoryIndicadoresComponent {
     return c.parcial ? { medido: false, motivo: c.motivo, valor: c.parcial } : null;
   });
 
-  pasosCascada(v: CascadaDelLibroAlConteo): { clave: string; rotulo: string; desde: number; ancho: number; tono: 'base' | 'neg' | 'pos'; texto: string }[] {
-    const pasos = v.pasos;
-    let corrida = v.libro_sin_iva;
-    const puntos = [v.libro_sin_iva, v.contado_sin_iva];
-    for (const p of pasos) { corrida += p.valor_sin_iva; puntos.push(corrida); }
-    const max = Math.max(...puntos);
-    const minimo = Math.min(...puntos);
-    const piso = Math.max(0, minimo - (max - minimo) * 0.5);
-    const span = max - piso || 1;
-    const x = (n: number): number => ((n - piso) / span) * 100;
-    const out: { clave: string; rotulo: string; desde: number; ancho: number; tono: 'base' | 'neg' | 'pos'; texto: string }[] = [
-      { clave: 'libro', rotulo: 'Libro de Kepler al corte', desde: 0, ancho: x(v.libro_sin_iva), tono: 'base', texto: this.dinero(v.libro_sin_iva) },
-    ];
-    corrida = v.libro_sin_iva;
-    pasos.forEach((p, i) => {
-      const a = corrida;
-      corrida += p.valor_sin_iva;
-      out.push({
-        clave: `p${i}`,
-        rotulo: `${p.tipo === 'faltante' ? 'Faltante' : 'Sobrante'} · ${p.causa ?? 'sin causa asignada'} (${p.renglones})`,
-        desde: x(Math.min(a, corrida)),
-        ancho: Math.abs(x(corrida) - x(a)),
-        tono: p.valor_sin_iva < 0 ? 'neg' : 'pos',
-        texto: this.dinero(p.valor_sin_iva, true),
-      });
-    });
-    out.push({ clave: 'contado', rotulo: 'Contado', desde: 0, ancho: x(v.contado_sin_iva), tono: 'base', texto: this.dinero(v.contado_sin_iva) });
-    return out;
+  /** `[ICR.UI.J]` Las barras de las diferencias por causa (arrancan en 0), con el dinero formateado. */
+  barras(v: CascadaDelLibroAlConteo): BarraDeDiferencia[] {
+    return barrasDeDiferencias(v, (n) => this.dinero(n, true));
   }
+
+  /** `[ICR.UI.J]` Cuántos renglones tiene la lista por producto (lo dice el impreso). */
+  readonly renglonesTotales = computed(() => this.renglones().length);
 
   // ── El conteo, no medido y controles ──────────────────────────────────────────────────────
   readonly filasDelConteo = computed(() => {
@@ -569,65 +601,5 @@ export class ComercialInventoryIndicadoresComponent {
       else n[id] = true;
       return n;
     });
-    if (abierto || this.rastros()[id]?.estado === 'ok') return;
-    this.rastros.update((r) => ({ ...r, [id]: { estado: 'cargando' } }));
-    this.http
-      .get<RastroDelRenglon>(`${this.base}/${this.countId()}/items/${id}/trail`)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (r) => this.rastros.update((x) => ({ ...x, [id]: r.lectura.ok ? { estado: 'ok', r } : { estado: 'error', error: r.lectura.error } })),
-        error: (e: { error?: { message?: string }; message?: string }) =>
-          this.rastros.update((x) => ({ ...x, [id]: { estado: 'error', error: e?.error?.message ?? e?.message ?? 'error' } })),
-      });
-  }
-
-  rastroDe(id: string): Rastro {
-    return this.rastros()[id] ?? { estado: 'cargando' };
-  }
-  errorDeRastro(id: string): string {
-    const r = this.rastros()[id];
-    return r?.estado === 'error' ? r.error : '';
-  }
-
-  pasosDelRastro(id: string): { texto: string; clave: boolean; nm: boolean }[] {
-    const x = this.rastros()[id];
-    if (!x || x.estado !== 'ok') return [];
-    const r = x.r;
-    const u = r.item?.unidad ?? null;
-    const out: { texto: string; clave: boolean; nm: boolean }[] = [];
-    if (r.item) out.push({ texto: `Libro de Kepler al corte: ${this.cant(r.item.libro_al_corte, u)}${r.item.libro_al_corte < 0 ? ' (negativo)' : ''}`, clave: false, nm: false });
-    if (r.vueltas.medido) {
-      if (!r.vueltas.valor.length) out.push({ texto: 'Vueltas: nadie lo capturó', clave: false, nm: false });
-      for (const c of r.vueltas.valor)
-        out.push({
-          texto: `Vuelta ${c.vuelta}${c.clase === 'undo' ? ' · deshizo una captura' : c.clase === 'add' ? ' · sumó' : ''}${c.viva || c.clase === 'undo' ? '' : ' (ya no cuenta)'}: ${c.cantidad == null ? '—' : this.cant(c.cantidad, u)}${c.unidad && c.factor == null ? ` (en ${c.unidad} sin equivalencia)` : ''} · ${c.persona ?? 'sin nombre'} en ${c.ubicacion ?? 'sin ubicación'} · ${this.hora(c.en)}`,
-          clave: false,
-          nm: !c.viva && c.clase !== 'undo',
-        });
-    } else out.push({ texto: `Vueltas: no medido (${r.vueltas.motivo})`, clave: false, nm: true });
-    if (r.recuentos.medido) {
-      for (const c of r.recuentos.valor)
-        out.push({ texto: `Recuento (${c.lista.replace(/_/g, ' ')}): ${c.resultado === 'no_esta' ? 'no está' : 'encontrado'} · ${c.persona ?? ''} en ${c.ubicacion ?? 'toda la tienda'}`, clave: false, nm: false });
-    } else out.push({ texto: `Recuento: no medido (${r.recuentos.motivo})`, clave: false, nm: true });
-    if (r.fijado_a_mano.medido && r.fijado_a_mano.valor)
-      out.push({ texto: `Fijado a mano: ${this.cant(r.fijado_a_mano.valor.cantidad, u)} · ${r.fijado_a_mano.valor.persona ?? ''}${r.fijado_a_mano.valor.notas ? ` · «${r.fijado_a_mano.valor.notas}»` : ''}`, clave: false, nm: false });
-    if (r.documentos_kepler.medido) {
-      if (!r.documentos_kepler.valor.length) out.push({ texto: 'Kepler: sin documentos de este producto alrededor del corte, sin tránsito', clave: false, nm: false });
-      for (const doc of r.documentos_kepler.valor)
-        out.push({
-          texto: `Kepler ${doc.lado === 'transito' ? 'en tránsito' : doc.lado === 'antes' ? 'antes del corte' : doc.lado === 'despues' ? 'después del corte' : 'sin hora'}: ${doc.doc_label} (${doc.doc_class ?? doc.direccion}) ${NUM.format(doc.cantidad)}${doc.unidad ? ` ${doc.unidad.toLowerCase()}` : ''} · ${doc.capturado_en ?? doc.fecha}`,
-          clave: doc.lado === 'transito' || doc.lado === 'despues',
-          nm: false,
-        });
-    } else out.push({ texto: `Kepler alrededor del corte: no medido (${r.documentos_kepler.motivo})`, clave: false, nm: true });
-    const v = r.venta_desde_ultimo_conteo;
-    if (v.medido)
-      out.push({
-        texto: v.valor.vendio == null ? 'Venta desde el último conteo: no se sabe' : v.valor.vendio ? `Venta desde el último conteo (${v.valor.ultimo_acta}): sí, la última el ${v.valor.ultima_venta}` : `Venta desde el último conteo (${v.valor.ultimo_acta}): no`,
-        clave: true,
-        nm: v.valor.vendio == null,
-      });
-    else out.push({ texto: `Venta desde el último conteo: no medido (${v.motivo})`, clave: false, nm: true });
-    return out;
   }
 }
