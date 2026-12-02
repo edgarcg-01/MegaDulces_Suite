@@ -682,7 +682,8 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
     :host { display: block; }
     .sp { display: flex; flex-direction: column; gap: var(--sp-4); margin-bottom: var(--sp-4); }
     /* (1) Ancla fija arriba: se lee caminando, sin buscarla. */
-    .sp-ancla { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) 0; background: var(--surface-card); border-bottom: 1px solid var(--border-color); }
+    /* [ICR.UI.12] Un renglón: dónde y en qué conteo a la izquierda, la edad del dato a la derecha. */
+    .sp-ancla { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) 0; background: var(--surface-card); border-bottom: 1px solid var(--border-color); }
     .sp-ancla-1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-body); }
     .sp-edad { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--fg-2); font-variant-numeric: tabular-nums; }
     .sp-edad--vieja { color: var(--bad-soft-fg); background: var(--bad-soft-bg); font-weight: var(--fw-bold); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); }
@@ -1023,7 +1024,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
     // paso es ir con ella, y liberar queda dentro del anaquel, después.
     const sinSenal = this.anaqueles().filter((a) => a.estado === 'detenido').sort((x, y) => (y.minutos_sin_capturar ?? 0) - (x.minutos_sin_capturar ?? 0));
     for (const a of sinSenal)
-      out.push({ clave: `det:${a.codigo}`, titulo: a.quien ?? a.codigo, detalle: `${a.codigo} · ${textoSinCapturas(a.minutos_sin_capturar, a.fuente_minutos)}`, boton: a.quien ? `Ir con ${a.quien}` : 'Ver el anaquel', accion: () => this.abrirAnaquel(a.id) });
+      out.push({ clave: `det:${a.codigo}`, titulo: a.quien ?? a.codigo, detalle: `${a.codigo} · ${textoSinCapturas(a.minutos_sin_capturar, a.fuente_minutos)}`, boton: a.quien ? `Ir con ${this.primerNombre(a.quien)}` : 'Ver el anaquel', accion: () => this.abrirAnaquel(a.id) });
     const se = this.sinEquivalencia();
     if (se.length) {
       const n = se.length;

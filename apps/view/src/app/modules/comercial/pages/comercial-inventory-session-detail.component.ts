@@ -118,7 +118,8 @@ interface LiveCountEntry {
       <p-toast></p-toast>
       <p-confirmdialog></p-confirmdialog>
 
-      <header class="surf-page-head">
+      <!-- [ICR.UI.12] Mientras se cuenta, el encabezado es UN renglón: lo que importa es el panel de abajo. -->
+      <header class="surf-page-head" [class.in-head--compacto]="progress()?.status === 'counting'">
         <div class="surf-page-head-text">
           <h1>{{ progress()?.folio || 'Folio' }}</h1>
           <p class="surf-page-sub">
@@ -131,7 +132,7 @@ interface LiveCountEntry {
           </p>
         </div>
         <div class="in-head-actions">
-          @if (live()) {
+          @if (live() && progress()?.status !== 'counting') {
             <span class="in-live" title="Monitoreo en vivo activo"><span class="in-live-dot"></span> EN VIVO</span>
           }
           <!-- [ICR.Z.A3] [ICR.Z7] El reporte final (G) desde que hay diferencias que revisar; el ajuste a
@@ -670,6 +671,11 @@ interface LiveCountEntry {
     </div>
   `,
   styles: [`
+    /* [ICR.UI.12] Encabezado de UN renglón mientras se cuenta: folio, estado y acciones en la misma línea. */
+    .in-head--compacto { flex-direction: row; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; padding-bottom: .5rem; margin-bottom: .5rem; }
+    .in-head--compacto .surf-page-head-text { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+    .in-head--compacto h1 { font-size: var(--fs-xl, 1.4rem); margin: 0; line-height: 1.2; }
+    .in-head--compacto .surf-page-sub { margin: 0; display: inline-flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
     /* [ICR.UI.9] Lo que no es del supervisor mientras se cuenta, plegado: un toque para abrirlo. */
     .in-mas-del-folio { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: .5rem; }
     .in-mas-titulo { min-height: 48px; display: flex; align-items: center; gap: .5rem; cursor: pointer;
