@@ -9,6 +9,17 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Proveedores › Citas: visitas por WhatsApp (PQ.3.13 · 2026-12-02 · en código, sin soltar)
+- **Citas gana una tercera vista, «Visitas por WhatsApp»**: arriba, cuántas visitas esperan respuesta del proveedor y cuántas se vencieron; abajo, la lista con quién la pidió, los tres horarios ofrecidos, a quién y cuándo se mandó.
+- **Tu horario de visitas:** cada quien que agenda declara los días y horas en que recibe (por ejemplo «martes y jueves de 10:00 a 14:00»). Sin horario, la Suite no inventa huecos y lo dice.
+- **«Ofrecer horarios»** (el proveedor pidió visita) y **«Pedir visita»** (Mega Dulces la necesita; el motivo es obligatorio): se elige el proveedor, el tipo y quién recibe, y se ven los tres primeros huecos libres desde mañana. Al guardar, esos horarios quedan apartados y aparece el mensaje listo con «Abrir WhatsApp» y «Copiar mensaje».
+- **El ejecutivo del proveedor** (nombre y WhatsApp) se captura la primera vez y se recuerda; el teléfono de la ficha de Kepler se muestra para copiarlo, con la advertencia de que no se sabe de quién es.
+- **«Eligió este»** agenda la visita en Citas y abre su detalle; los otros dos horarios se liberan. **Cancelar** pide nota. La oferta cuyos horarios ya pasaron dice «Vencida».
+- **«Pedir visita por WhatsApp»** también desde la ficha de Revisión (revisión de negocio) y desde un acuerdo abierto (con lo acordado como motivo).
+- Quién entra: las llaves de Citas, sin llaves nuevas; Dirección consulta.
+- La Suite no lee la respuesta del proveedor: la persona marca el horario que eligió.
+- Internal: migración `20261201220849` — `commercial.supplier_visit_hours`, `supplier_executives`, `supplier_visit_offers` y `supplier_visit_offer_slots` (con `tenant_id`, auditoría y RLS forzado; sin DELETE para `app_runtime`). Rutas `compras/proveedores/visitas`: lista, horario, huecos, ejecutivo, ofrecer, elegir y cancelar.
+
 ### Added — Comisiones: la Suite puede terminar el gasto que Finanzas dejó a medias (CB.62.11b · CB.62.16 · 2026-12-02 · en código, sin soltar)
 - Cuando Finanzas captura el gasto de las comisiones de la terminal y no alcanza a registrar los pagos, la cuenta por pagar queda abierta y el dinero sigue figurando como deuda con el banco. Ahora la Suite puede cerrar esos pagos, **sin tocar el gasto**: escribe únicamente los pagos que faltan y los aplica contra esa cuenta.
 - **Cuánto es:** de 42 gastos con la cuenta abierta, **25 se pueden terminar, por $14,792.66**. En los 25 la suma de los pagos cierra la cuenta exactamente, al centavo. Los otros 17 no se tocan: siete ya no deben nada, ocho traen un renglón que todavía no sabemos a qué cargo corresponde y dos tienen el impuesto descuadrado.

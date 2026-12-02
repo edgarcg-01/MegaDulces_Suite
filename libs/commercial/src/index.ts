@@ -57,6 +57,8 @@ export * from './lib/application-cost/application-cost.module';
 export * from './lib/supplier-agreements/supplier-agreements.module';
 // `[PQ.3.9]` Compras › Proveedores › Revisión.
 export * from './lib/supplier-reviews/supplier-reviews.module';
+// `[PQ.3.13]` Compras › Proveedores › Citas › Visitas por WhatsApp.
+export * from './lib/supplier-visits/supplier-visits.module';
 export * from './lib/commercial-picking/picking.service';
 export * from './lib/warehouse-orders/warehouse-orders.module';
 export * from './lib/warehouse-locations/warehouse-locations.module';

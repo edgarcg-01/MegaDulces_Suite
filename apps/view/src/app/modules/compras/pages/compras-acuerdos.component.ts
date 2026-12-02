@@ -32,6 +32,7 @@ import {
   vigenciaMktn, type DeQuien, type VistaAcuerdos,
 } from '../acuerdos-proveedores';
 import { AcuerdoFormComponent } from '../components/acuerdo-form.component';
+import { enlacePedirVisita } from '../visitas-proveedores';
 import { PlanDeTrabajoComponent } from '../components/plan-de-trabajo.component';
 
 /**
@@ -256,6 +257,10 @@ import { PlanDeTrabajoComponent } from '../components/plan-de-trabajo.component'
               <h3>De la reunión</h3>
               <p>{{ proveedor(a) }} · {{ diaLargo(a.meeting_date) }}</p>
               <a class="ac-ir" [routerLink]="['/compras/citas']" [queryParams]="{ reunion: a.meeting_id }">Abrir la reunión en Citas (minuta y quién fue)</a>
+              <!-- [PQ.3.13] Si para cumplirlo hace falta que el proveedor venga: se le piden horarios por WhatsApp. -->
+              @if (puedeAgendar() && (a.status === 'pending' || a.status === 'in_progress')) {
+                <a class="ac-ir" [routerLink]="['/compras/citas']" [queryParams]="pedirVisita(a)">Pedir visita al proveedor por WhatsApp</a>
+              }
             </section>
 
             <!-- [PQ.3.10.2] El de Mercadotecnia, ligado a su MKTN001 (DC55). Se cumple a mano, con nota (DC56). -->
@@ -497,6 +502,8 @@ export class ComprasAcuerdosComponent implements OnInit {
   readonly proveedorMktn = proveedorMktn;
   readonly sinCandidatos = sinCandidatosEnPalabras;
   fuera = (l: LigaMktn) => fueraEnPalabras(l.fuera);
+  /** `[PQ.3.13]` Pedir visita por WhatsApp para este acuerdo: el proveedor, el acuerdo y lo acordado como motivo. */
+  pedirVisita = (a: AcuerdoVista) => enlacePedirVisita({ supplier_code: a.supplier_code, nombre: a.supplier_name, acuerdo: a.id, motivo: a.description });
 
   constructor() {
     // Otro acuerdo abierto (o el mismo, releído): su liga, no la del anterior.

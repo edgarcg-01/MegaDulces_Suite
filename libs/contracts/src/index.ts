@@ -126,6 +126,8 @@ export * from './http/supplier-meetings.contract';
 export * from './http/supplier-agreements.contract';
 // `[PQ.3.9]` Compras › Proveedores › Revisión: la periodicidad de la revisión de negocio (periodos de calendario, DC47).
 export * from './http/supplier-reviews.contract';
+// `[PQ.3.13]` Compras › Proveedores › Citas › Visitas por WhatsApp: horario de visitas, ejecutivo y ofertas de horarios.
+export * from './http/supplier-visits.contract';
 // [GX.9] Egresos: etiqueta/serie por familia contable (150 activo · 511 compras · 6xx gastos · 702-764 financieros e impuestos).
 // Dato chico (4 entradas): no pega al bundle inicial.
 export * from './http/expense-family.contract';

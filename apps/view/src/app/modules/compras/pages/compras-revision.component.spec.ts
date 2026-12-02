@@ -199,6 +199,15 @@ describe('[PQ.3.9] Revisión · la pestaña', () => {
     expect(texto(document.body)).toContain('No es acreedor en Kepler: no se le debe nada.');
   });
 
+  it('[PQ.3.13] la ficha de quien falta ofrece pedir visita por WhatsApp: a Citas › Visitas con el proveedor y la revisión', () => {
+    const { el, f } = montar({ query: { proveedor: 'PRV01' } });
+    f.detectChanges();
+    const a = enlaces(el, 'Pedir visita por WhatsApp');
+    expect(a).toHaveLength(1);
+    const href = a[0].getAttribute('href') ?? '';
+    for (const x of ['/compras/citas', 'vista=visitas', 'visita=pedir', 'proveedor=PRV01', 'tipo=business_review']) expect(href).toContain(x);
+  });
+
   it('?proveedor= abre su ficha al llegar la lista; uno a pedido cambia de vista', () => {
     const uno = montar({ query: { proveedor: 'PRV03' } });
     expect(uno.c.vista()).toBe('a_pedido');

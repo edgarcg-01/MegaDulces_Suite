@@ -27,6 +27,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { RevisionProveedoresService } from '../revision-proveedores.service';
 import { fechaMx, ptDialogoTactil } from '../acuerdos-proveedores';
 import { diaCorto, diaLargo } from '../citas-proveedores';
+import { enlacePedirVisita } from '../visitas-proveedores';
 import {
   agendarRevision, categoriaEnPalabras, categoriasDeEntrada, enLaVista, etiquetaSituacion, filtrarRevision, historiaEnPalabras,
   mesEnPalabras, OPCIONES_PERIODICIDAD, periodicidadEnPalabras, pesoEnPalabras, pesos, pesosConCentavos, pisoEnPalabras,
@@ -185,6 +186,10 @@ import {
               <div class="rv-acc">
                 @if (puedeAgendar() && f.situacion !== 'agendada' && f.situacion !== 'hecha') {
                   <a pButton class="p-button-sm" [routerLink]="['/compras/citas']" [queryParams]="agendar(f)"><span class="p-button-label">Agendar revisión</span></a>
+                  <!-- [PQ.3.13] O pedirle al ejecutivo que venga: se le ofrecen por WhatsApp los primeros horarios libres. -->
+                  <a pButton class="p-button-sm p-button-outlined" [routerLink]="['/compras/citas']" [queryParams]="pedirVisita(f)">
+                    <span class="p-button-label">Pedir visita por WhatsApp</span>
+                  </a>
                 }
                 @if (f.reunion; as r) {
                   <a pButton class="p-button-sm p-button-outlined" [routerLink]="['/compras/citas']" [queryParams]="{ reunion: r.id }">
@@ -474,6 +479,9 @@ export class ComprasRevisionComponent implements OnInit {
   readonly ultima = ultimaEnPalabras;
   readonly aparte = situacionAparte;
   readonly agendar = agendarRevision;
+  /** `[PQ.3.13]` Pedir visita por WhatsApp: a Citas › Visitas con el proveedor y la revisión de negocio puestos. */
+  pedirVisita = (f: { supplier_code: string; supplier_name: string | null }) =>
+    enlacePedirVisita({ supplier_code: f.supplier_code, nombre: f.supplier_name, tipo: 'business_review' });
   readonly pesos = pesos;
   readonly pesosC = pesosConCentavos;
   readonly saldo = saldoDeCartera;
