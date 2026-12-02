@@ -269,8 +269,8 @@ Y se actualiza el símbolo al avanzar:
 - [ ] **[ICR.Z1.10]** ⬜ Aprobación escalonada y segregación; un aprobado se contraajusta, no se edita.
 - [ ] **[ICR.Z1.11]** ❌ 2026-12-01 *absorbido por `[ICR.Z.A2]`/`[ICR.Z.A3]`*: los indicadores salen del análisis, no de un cálculo aparte.
 - [ ] **[ICR.Z1.12]** 🧪 2026-12-01 «Faltó en una de sus ubicaciones» (22 % de los productos ubicados de Yurécuaro están en 2+ ubicaciones), dentro de la condición 2 de la compuerta.
-- [ ] **[ICR.Z1.13]** ⬜ Aviso (no negación) cuando se escanea un producto que el mapa pone en otra ubicación: dice dónde, nunca cuánto.
-- [ ] **[ICR.Z1.14]** 🔨 2026-12-02 Sumar por defecto en el mismo rack, con «Deshacer» y candado de doble toque (medido: 21 de 48 recapturas eran la misma cantidad). Agente F trabajando ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.13]** 🧪 2026-12-02 Aviso (no negación) cuando el mapa pone el producto en otra ubicación: «También está en BA053. ¿Estás en TC06?». Agente F (`13e226022`). Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.14]** 🧪 2026-12-02 La captura del mismo producto en el mismo anaquel SUMA («Llevas 18 (12 + 6)»), con «Deshacer» y candado de doble toque (misma cantidad < 60 s pregunta); «Corregir» reemplaza; la cola sin red no depende del orden. Migración `20261202000639` sin aplicar. Agente F (`13e226022`), 10/10 IT, 133/133 front. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
 - [ ] **[ICR.Z1.15]** 🧪 2026-12-02 En folios `full` la cola reparte **todos** los racks activos del mapa y revisa en cada llamada (Yurécuaro: 56 de 56, antes 48; medido en prod en sólo lectura). Agente A, 19/19 IT, 6 mutaciones en rojo. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
 
 **Cuadre a cero · C2 API** — `[ICR.Z2.1]`…`[ICR.Z2.10]` ⬜ (abrir evento, ubicación, captura, preconteo, muestra, compuerta, investigación, aprobar y exportar, indicadores desde `ICR.Z.A3`, roll-forward). Todo lo que escribe, con prueba contra base real.
