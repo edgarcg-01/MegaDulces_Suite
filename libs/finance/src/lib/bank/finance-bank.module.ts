@@ -13,6 +13,10 @@ import { ComisionesKeplerController } from './comisiones-kepler/comisiones-keple
 import { ComisionesKeplerEscritorService } from './comisiones-kepler/comisiones-kepler.escritor.service';
 import { FinanceExpenseProofsModule } from '../expense-proofs/finance-expense-proofs.module';
 import { FinancePaymentCalendarModule } from '../payment-calendar/finance-payment-calendar.module';
+import { KeplerTraspasoSinkAdapter } from './traspasos-entre-cuentas/kepler-traspaso-sink.adapter';
+import { TraspasosKeplerService } from './traspasos-entre-cuentas/traspasos-kepler.service';
+import { TraspasosKeplerAvisoService } from './traspasos-entre-cuentas/traspasos-kepler.aviso.service';
+import { TraspasosKeplerController } from './traspasos-entre-cuentas/traspasos-kepler.controller';
 
 /**
  * CB.2 — Conciliación bancaria (ADR-033). Tablero de bancos sobre `finance.bank_*`:
@@ -44,6 +48,10 @@ import { FinancePaymentCalendarModule } from '../payment-calendar/finance-paymen
  * el mismo error de forma que el de `CajaRealtimeModule` de abajo. Ninguno de los dos importa a éste: no hay
  * ciclo (verificado el 2026-11-26; el único que importa `FinanceBankModule` es `FinanceMaatModule`).
  *
+ * CB.96 — Los traspasos entre cuentas propias (`traspasos-entre-cuentas/`): el escritor del `N-A-26` es de ESTE módulo
+ * (nadie más lo usa: una sola instancia, un solo pozo de conexiones a Kepler 00), su servicio, su controlador y el oyente
+ * del worker que lo escribe solo con cada carga del banco (`bancos_movimientos`, por el mismo `PgListenService`).
+ *
  * ⛔ **`CajaRealtimeModule` se importa por `PgListenService`, y NO se provee acá.** No es global:
  * lo exporta ese módulo a propósito —*«para que el autollenado se cuelgue del MISMO canal con la
  * MISMA conexión»* (`[CG.197]`)—. Declararlo en los `providers` de este módulo compila igual y
@@ -53,8 +61,11 @@ import { FinancePaymentCalendarModule } from '../payment-calendar/finance-paymen
  */
 @Module({
   imports: [BancosRealtimeModule, FinanceJobsModule, CajaRealtimeModule, FinanceExpenseProofsModule, FinancePaymentCalendarModule],
-  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController],
-  providers: [FinanceBankService, SheetSyncService, BankReconPorAvisoService, EstadoDeCuentaService, ComisionesKeplerService, ComisionesKeplerEscritorService],
+  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController],
+  providers: [
+    FinanceBankService, SheetSyncService, BankReconPorAvisoService, EstadoDeCuentaService, ComisionesKeplerService, ComisionesKeplerEscritorService,
+    KeplerTraspasoSinkAdapter, TraspasosKeplerService, TraspasosKeplerAvisoService,
+  ],
   exports: [FinanceBankService],
 })
 export class FinanceBankModule {}

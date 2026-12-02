@@ -5,7 +5,7 @@
  * funciones puras, así cada hijo importa lo que necesita sin acoplarse al shell.
  */
 
-export type BankView = 'cierre' | 'estados' | 'movimientos' | 'concentrado' | 'conciliacion' | 'contpaqi' | 'cuadre' | 'comisiones' | 'ingresos' | 'cuentas' | 'admin';
+export type BankView = 'cierre' | 'estados' | 'movimientos' | 'concentrado' | 'conciliacion' | 'contpaqi' | 'cuadre' | 'comisiones' | 'traspasos' | 'ingresos' | 'cuentas' | 'admin';
 export type BankAdminTab = 'catalogo' | 'cuentas';
 
 export const MONTHS_ES: Record<string, string> = {
@@ -77,6 +77,8 @@ export const WORK_VIEWS: { key: BankView; label: string; icon: string; grupo: Ba
   { key: 'cuadre', label: 'Cuadre 3 vías', icon: 'pi pi-check-square', grupo: 'kepler' },
   // [CB.62] Las comisiones de la terminal que faltan en Kepler (la descarga del banco → solicitud, gasto y pagos).
   { key: 'comisiones', label: 'Comisiones', icon: 'pi pi-percentage', grupo: 'kepler' },
+  // [CB.97] Los traspasos entre cuentas propias: el banco los movió, la Suite los escribe solos en Kepler (N-A-26).
+  { key: 'traspasos', label: 'Traspasos', icon: 'pi pi-arrow-right-arrow-left', grupo: 'kepler' },
   { key: 'concentrado', label: 'Concentrado', icon: 'pi pi-table', grupo: 'mas' },
   { key: 'contpaqi', label: 'Factoraje', icon: 'pi pi-credit-card', grupo: 'mas' },
   // [CB.78] «Capturas WhatsApp» (CBW) salió de la barra el 2026-11-17: 0 capturas en toda su vida y 1 consulta en 30

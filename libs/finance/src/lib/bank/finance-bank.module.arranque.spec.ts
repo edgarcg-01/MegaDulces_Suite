@@ -14,6 +14,10 @@ import { KeplerSolicitudGastoSinkAdapter } from '../expense-proofs/solicitud-kep
 import { KeplerGastoSinkAdapter } from '../expense-proofs/comprobacion-kepler/kepler-gasto-sink.adapter';
 import { KeplerPagoSinkAdapter } from '../payment-calendar/kepler-pago/kepler-pago-sink.adapter';
 import { BancosRealtimeModule } from './bancos-realtime.module';
+import { KeplerTraspasoSinkAdapter } from './traspasos-entre-cuentas/kepler-traspaso-sink.adapter';
+import { TraspasosKeplerService } from './traspasos-entre-cuentas/traspasos-kepler.service';
+import { TraspasosKeplerAvisoService } from './traspasos-entre-cuentas/traspasos-kepler.aviso.service';
+import { TraspasosKeplerController } from './traspasos-entre-cuentas/traspasos-kepler.controller';
 
 /**
  * `[CB.53.1]` — **Que compile no es que arranque.**
@@ -215,5 +219,58 @@ describe('[CB.62.4] el escritor de comisiones puede resolver sus tres escritores
     Reflect.defineMetadata('imports', [ExpenseProofsSinExports], ModuloConEseImport);
     Reflect.defineMetadata('providers', [ComisionesKeplerEscritorService], ModuloConEseImport);
     expect(alcanceDe(ModuloConEseImport).has(KeplerSolicitudGastoSinkAdapter)).toBe(false);
+  });
+});
+
+/**
+ * `[CB.96]` **Los traspasos a Kepler arrancan.** El escritor del `N-A-26`, su servicio, su controlador y el oyente del
+ * worker tienen que estar registrados y con sus dependencias al alcance: si falta uno, el typecheck sigue en verde y Nest
+ * tira la API al arrancar (#414) o la ruta da 404 (el controlador sin registrar).
+ */
+describe('[CB.96] los traspasos a Kepler están registrados y sus dependencias al alcance', () => {
+  it('escritor, servicio y oyente entre los providers; el controlador entre los controllers', () => {
+    const providers = meta<unknown>('providers', FinanceBankModule);
+    expect(providers).toContain(KeplerTraspasoSinkAdapter);
+    expect(providers).toContain(TraspasosKeplerService);
+    expect(providers).toContain(TraspasosKeplerAvisoService);
+    expect(meta<unknown>('controllers', FinanceBankModule)).toContain(TraspasosKeplerController);
+  });
+
+  it('cuántas dependencias pide cada uno (si cambian, revisar el arranque)', () => {
+    expect(KeplerTraspasoSinkAdapter.length).toBe(0);
+    expect(TraspasosKeplerService.length).toBe(3);
+    expect(TraspasosKeplerAvisoService.length).toBe(4);
+    expect(TraspasosKeplerController.length).toBe(1);
+  });
+
+  it('el oyente tiene PgListenService al alcance sin proveerlo (una sola conexión LISTEN)', () => {
+    expect(alcanceDe(FinanceBankModule).has(PgListenService)).toBe(true);
+    expect(meta<unknown>('providers', FinanceBankModule)).not.toContain(PgListenService);
+  });
+
+  it('sólo el worker se suscribe, a bancos_movimientos', () => {
+    const anterior = process.env.WORKER;
+    const disable = process.env.DISABLE_TRASPASOS_KEPLER;
+    delete process.env.DISABLE_TRASPASOS_KEPLER;
+    try {
+      for (const [valor, esperado] of [['false', []], ['true', [CANAL_BANCOS]]] as const) {
+        process.env.WORKER = valor;
+        const escuchar = vi.fn().mockReturnValue(() => undefined);
+        const svc = new TraspasosKeplerAvisoService({} as never, {} as never, {} as never, { escuchar } as never);
+        svc.onModuleInit();
+        expect(escuchar.mock.calls.map((c) => c[0])).toEqual(esperado);
+        svc.onModuleDestroy();
+      }
+    } finally {
+      if (anterior === undefined) delete process.env.WORKER; else process.env.WORKER = anterior;
+      if (disable !== undefined) process.env.DISABLE_TRASPASOS_KEPLER = disable;
+    }
+  });
+
+  it('PRUEBA NEGATIVA: un módulo sin el escritor no lo tiene al alcance', () => {
+    class SinEscritor {}
+    Reflect.defineMetadata('providers', [TraspasosKeplerService], SinEscritor);
+    Reflect.defineMetadata('imports', [], SinEscritor);
+    expect(alcanceDe(SinEscritor).has(KeplerTraspasoSinkAdapter)).toBe(false);
   });
 });
