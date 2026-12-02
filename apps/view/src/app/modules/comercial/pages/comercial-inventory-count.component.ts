@@ -1561,9 +1561,9 @@ interface CandidatoDeBusqueda {
     .ic-submit { margin-top: 1rem; width: 100%; }
     /* [ICR.Z1.21] Teclado de la app: teclas de 56 px (dedo y guante), números grandes, sin depender de Android. */
     .ic-teclado { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin-top: .75rem; }
-    .ic-tecla { min-height: 56px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-1, var(--bg));
-      color: var(--fg-1, var(--text)); font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
-    .ic-tecla:active { background: var(--surface-2, var(--border)); }
+    .ic-tecla { min-height: 56px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-card);
+      color: var(--fg-1); font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
+    .ic-tecla:active { background: var(--surface-hover-bg); }
     .ic-tecla:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .ic-tecla--borrar { font-size: 1.25rem; }
     .ic-submit { padding: .9rem; font-size: 1.05rem; min-height: 48px; }
