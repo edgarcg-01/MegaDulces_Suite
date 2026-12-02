@@ -83,6 +83,8 @@ export * from './finance/suficiencia-de-cuentas.contract';
 export * from './finance/contratos-de-cargo.contract';
 // `[PGP.213]` La API de esos contratos: los cuerpos que manda la pantalla y lo que devuelve cada ruta.
 export * from './http/charge-contracts.contract';
+export * from './finance/traspasos-entre-cuentas.contract';
+export * from './http/traspasos-kepler.contract';
 // `[PGP.219]` El interés del crédito, calculado: saldo × tasa implícita del último cargo × días (DCR8/DCR10).
 export * from './finance/interes-del-credito.contract';
 // [PGP.97] la guía «pagado en el banco, falta en Kepler».

@@ -1,6 +1,6 @@
 import { asientoCuadra } from './poliza-egreso';
 import {
-  armarTraspasosDelMes, contraparteDelConcepto, cuentasQueNombra, emparejarTraspasos, fechaDelEstado, ultimoDiaDelMes,
+  armarTraspasosDelMes, contraparteDelConcepto, cuentasQueNombra, emparejarTraspasos, fechaDelEstado, mismaLlave, ultimoDiaDelMes,
   type CuentaTraspaso, type PiernaTraspaso,
 } from './traspasos';
 
@@ -207,5 +207,86 @@ describe('traspasos — el armado (CP.8.92)', () => {
     expect(ultimoDiaDelMes('2026-02')).toBe('2026-02-28');
     expect(ultimoDiaDelMes('2024-02')).toBe('2024-02-29');
     expect(ultimoDiaDelMes('2026-12')).toBe('2026-12-31');
+  });
+});
+
+/**
+ * `[CB.92]` El mismo emparejador, con la evidencia de la descarga del banco (`citadas`, `llaves`). Lo que importa:
+ * sin esos campos NADA cambia para la póliza de ContPAQi, y con ellos el empate de dos cuentas se decide por evidencia.
+ */
+describe('traspasos — la evidencia de la descarga (CB.92)', () => {
+  const conCampos = (p: PiernaTraspaso, extra: Partial<PiernaTraspaso>): PiernaTraspaso => ({ ...p, ...extra });
+
+  it('CONTROL: sin `citadas` ni `llaves` el pareo es el de siempre y `llave` es falso', () => {
+    const r = emparejarTraspasos([sale('a', 7000, '2026-11-02', 'TRASPASO A BB 222'), entra('b', 7000, '2026-11-02', null)], CUENTAS);
+    expect(r.traspasos).toHaveLength(1);
+    expect(r.traspasos[0].evidencia).toBe(1);
+    expect(r.traspasos[0].llave).toBe(false);
+  });
+
+  it('⛔ la póliza de ContPAQi no cambia: el mismo lote con y sin campos vacíos da lo mismo', () => {
+    const lote = [
+      sale('a', 9100, '2026-11-03', 'TRASPASO A BB 222'), entra('b', 9100, '2026-11-03', 'TRASPASO DE 1111'),
+      sale('c', 400, '2026-11-03', null), entra('d', 400, '2026-11-04', null),
+      sale('a', 650, '2026-11-05', null),
+    ];
+    const antes = armarTraspasosDelMes('2026-11', lote, CUENTAS);
+    const despues = armarTraspasosDelMes('2026-11', lote.map((p) => conCampos(p, { citadas: [], llaves: [] })), CUENTAS);
+    // Lo que sale hacia ContPAQi: los asientos, qué pares y con cuánta evidencia, y lo que no se armó.
+    const huella = (a: typeof antes) => JSON.stringify({
+      asientos: a.polizas.map((p) => p.asiento),
+      pares: a.polizas.flatMap((p) => p.traspasos.map((t) => [t.salida.id, t.entrada.id, t.evidencia, t.llave])),
+      sinArmar: a.sinArmar,
+    });
+    expect(antes.polizas.length).toBeGreaterThan(0);
+    expect(huella(despues)).toBe(huella(antes));
+  });
+
+  it('el empate entre dos destinos que era `ambigua` lo decide la cuenta citada', () => {
+    const piernas = [
+      sale('a', 100000, '2026-11-19', 'SPEI ENVIADO'),
+      entra('b', 100000, '2026-11-19', 'SPEI RECIBIDO'),
+      entra('d', 100000, '2026-11-19', 'SPEI RECIBIDO'),
+    ];
+    expect(emparejarTraspasos(piernas, CUENTAS).traspasos).toEqual([]);
+    const r = emparejarTraspasos([piernas[0], conCampos(piernas[1], { citadas: ['a'] }), piernas[2]], CUENTAS);
+    expect(r.traspasos).toHaveLength(1);
+    expect(r.traspasos[0].entrada.cuenta_id).toBe('b');
+  });
+
+  it('una llave compartida suma evidencia y decide entre dos entradas iguales', () => {
+    const r = emparejarTraspasos([
+      conCampos(sale('a', 340000, '2026-11-20', null), { llaves: ['0031110001'] }),
+      conCampos(entra('b', 340000, '2026-11-20', null), { llaves: ['BNET01002611200099999999'] }),
+      conCampos(entra('d', 340000, '2026-11-20', null), { llaves: ['BNET01002611200031110001'] }),
+    ], CUENTAS);
+    expect(r.traspasos).toHaveLength(1);
+    expect(r.traspasos[0].entrada.cuenta_id).toBe('d');
+    expect(r.traspasos[0].llave).toBe(true);
+    expect(r.traspasos[0].evidencia).toBe(1);
+  });
+
+  it('⛔ una cuenta citada que no es la candidata la descarta, aunque compartan llave', () => {
+    const r = emparejarTraspasos([
+      conCampos(sale('a', 5000, '2026-11-21', null), { citadas: ['c'], llaves: ['RASTREO0000123456'] }),
+      conCampos(entra('b', 5000, '2026-11-21', null), { llaves: ['RASTREO0000123456'] }),
+    ], CUENTAS);
+    expect(r.traspasos).toEqual([]);
+  });
+
+  it('citarse a sí misma no cuenta: no descarta ni suma', () => {
+    const r = emparejarTraspasos([
+      conCampos(sale('a', 800, '2026-11-22', null), { citadas: ['a'] }), entra('b', 800, '2026-11-22', null),
+    ], CUENTAS);
+    expect(r.traspasos).toHaveLength(1);
+    expect(r.traspasos[0].evidencia).toBe(0);
+  });
+
+  it('mismaLlave: igual, o una termina con la otra y la corta tiene 10 o más', () => {
+    expect(mismaLlave('590000J101', '590000J101')).toBe(true);
+    expect(mismaLlave('0031110002', 'BNET01002611230031110002')).toBe(true);
+    expect(mismaLlave('BNET01002611230031110002', '0031110002')).toBe(true);
+    expect(mismaLlave('110002', 'BNET01002611230031110002')).toBe(false);
+    expect(mismaLlave('', '')).toBe(false);
   });
 });

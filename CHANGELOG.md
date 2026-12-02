@@ -25,6 +25,13 @@
 - El vacío de Acuerdos explica el camino completo.
 - Citas: «La escribió … el» decía el día de UTC después de las 18:00; ahora, el de la Ciudad de México.
 - Revisión: los MKTN001 «con este proveedor» cuentan también los ligados a un acuerdo suyo, y ya no los borrados.
+### Added — Finanzas › Bancos › Contra Kepler › Traspasos: los traspasos entre cuentas propias se escriben solos en Kepler (CB.91–CB.99 · 2026-12-01 · en código, sin soltar, escritura apagada)
+- La Suite junta las dos piernas de cada traspaso entre cuentas de la empresa (la salida en una y la entrada en la otra), en la descarga del banco y, antes de ella, en el libro de Tesorería, y dice si Kepler ya tiene su «Transferencia bancaria» (N-A-26).
+- Lo que falta lo escribe sola en Kepler, con cada carga del banco y sin reloj, sólo cuando el banco nombra la cuenta o las dos piernas comparten clave de rastreo (98.2 % contra lo que Kepler ya tenía). Lo que sólo coincide en importe y día pide que una persona lo confirme; lo que Kepler tiene con otra cuenta se corrige en Kepler y no se escribe.
+- Cada traspaso escrito lleva su PDF de soporte: las dos piernas tal como las dio el banco, por qué es traspaso y el folio y la póliza de Kepler.
+- Medido: de enero a noviembre de 2026, 223 traspasos ($48.3 M) estaban en el banco y no en Kepler; en mayo, 106 y 0.
+- Internal: el emparejador de traspasos es uno (el de la póliza de ContPAQi, con evidencia opcional). Escritor `KeplerTraspasoSinkAdapter` (kdm1 + póliza E + kdc126), bitácora `finance.bank_transfer_kepler_writes` (migración `20261201141144`, aplicar antes de soltar), ensayo para `md` y GRANT en `ops/prod`. Nace apagado: se enciende con `KEPLER_TRASPASO_ESCRITURA` y la plantilla (anexo TR §4b).
+
 ### Fixed — Pagos › Calendario: una nota cancelada en Kepler ya no deja una factura «por confirmar» (PGP.237 · 2026-12-01 · en código, sin soltar)
 - Una factura de sucursal de antes del corte del 1-oct que Kepler debe completa ya se puede agregar al Calendario aunque una nota de crédito o devolución que se le aplicó se haya cancelado después. Kepler conserva la aplicación cancelada; la regla de «por confirmar» la contaba como nota y la factura no tenía salida.
 - Medido en prod: se suelta una factura (Canindo, $30,682.64) y ninguna otra cambia; ninguna se vuelve a bloquear.
