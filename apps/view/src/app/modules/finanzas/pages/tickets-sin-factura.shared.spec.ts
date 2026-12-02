@@ -1,0 +1,138 @@
+import type { ConfiguracionConversionDto, DiaSinFacturaDto, TicketSinFacturaDto } from '@megadulces/contracts';
+import { filtrarPorBusqueda } from '@megadulces/ui-web';
+import {
+  camposBuscablesDeTicket, cumpleFiltro, estadoDeLaEscritura, mesLargo, ordenarDias, ordenarTickets, queEsLaCuenta, renglonDia, respuestaDelDia, resumenTickets,
+  textoDeConfirmar,
+} from './tickets-sin-factura.shared';
+import { dmy } from './finanzas-format';
+
+/**
+ * `[CSU.42]` Las reglas de la pestaña «Tickets sin factura», con los días reales de 8 Esquinas medidos en prod el
+ * 2026-12-01 (13-mar 765, 25-abr 957 + 2 que no cuadran, 26-abr 595 + 1, 15-ago 657 ya facturados).
+ */
+const DIAS: DiaSinFacturaDto[] = [
+  { fecha: '2026-08-15', por_clase: { ya_facturado: { tickets: 657, importe: 125319.88 } }, conversion: {} },
+  { fecha: '2026-04-26', por_clase: { convertible: { tickets: 595, importe: 141895.37 }, no_cuadra: { tickets: 1, importe: 615.53 } }, conversion: { escrito: 594, rechazado: 1 } },
+  { fecha: '2026-03-13', por_clase: { convertible: { tickets: 765, importe: 163883.49 } }, conversion: {} },
+  { fecha: '2026-04-25', por_clase: { convertible: { tickets: 957, importe: 206561.93 }, no_cuadra: { tickets: 2, importe: 1489.83 } }, conversion: { pendiente: 10 } },
+];
+const POR_CLASE = {
+  convertible: { tickets: 2317, importe: 512340.79 }, ya_facturado: { tickets: 657, importe: 125319.88 },
+  no_cuadra: { tickets: 3, importe: 2105.36 }, reciente: { tickets: 40, importe: 9000 },
+};
+
+describe('[CSU.42] la respuesta de arriba', () => {
+  it('por convertir, ya facturados, para revisar, lo de los últimos días y lo que escribió la Suite', () => {
+    const r = resumenTickets({ por_clase: POR_CLASE, dias: DIAS });
+    expect(r.convertible).toEqual({ tickets: 2317, importe: 512340.79 });
+    expect(r.diasConvertibles).toBe(3);
+    expect(r.yaFacturado.tickets).toBe(657);
+    expect(r.revisar).toEqual({ tickets: 3, importe: 2105.36 });
+    expect(r.reciente.tickets).toBe(40);
+    expect(r).toMatchObject({ escritas: 594, enCurso: 10, noSeEscribieron: 1 });
+  });
+  it('sin nada medido, ceros de conteo (no de dinero inventado): la pantalla vacía lo dice con su estado', () => {
+    expect(resumenTickets({ por_clase: {}, dias: [] })).toMatchObject({ convertible: { tickets: 0, importe: 0 }, escritas: 0 });
+  });
+});
+
+describe('[CSU.42] la tabla de días', () => {
+  const rs = ordenarDias(DIAS.map(renglonDia));
+  it('primero lo que se puede convertir, del día más viejo al más nuevo; después lo demás', () => {
+    expect(rs.map((r) => r.fecha)).toEqual(['2026-03-13', '2026-04-25', '2026-04-26', '2026-08-15']);
+  });
+  it('cada día dice lo que no se convierte con su causa y lo que va de la conversión', () => {
+    const d = rs.find((r) => r.fecha === '2026-04-26')!;
+    expect(d.noSe).toBe('1 no cuadra');
+    expect(d.conversion).toBe('594 escritas · 1 no se escribió');
+    expect(d.conRechazo).toBe(true);
+    expect(rs.find((r) => r.fecha === '2026-08-15')!.noSe).toBe('657 ya facturados');
+    expect(rs.find((r) => r.fecha === '2026-04-25')!).toMatchObject({ conversion: '10 en cola', enCurso: true });
+  });
+  it('los filtros de las cifras de arriba', () => {
+    expect(rs.filter((r) => cumpleFiltro(r, 'convertible')).length).toBe(3);
+    expect(rs.filter((r) => cumpleFiltro(r, 'ya_facturado')).map((r) => r.fecha)).toEqual(['2026-08-15']);
+    expect(rs.filter((r) => cumpleFiltro(r, 'revisar')).map((r) => r.fecha)).toEqual(['2026-04-25', '2026-04-26']);
+    expect(rs.filter((r) => cumpleFiltro(r, 'todos')).length).toBe(4);
+  });
+});
+
+describe('[CSU.42] lo que dice la escritura, en llano', () => {
+  const conf = (p: Partial<ConfiguracionConversionDto>): ConfiguracionConversionDto =>
+    ({ encendida: false, motivos: [], tope_dia: 1, escritas_hoy: 0, sucursales_v1: ['03'], ...p });
+  it('apagada en la 03: se puede confirmar y queda en cola; los motivos técnicos van aparte', () => {
+    const e = estadoDeLaEscritura(conf({ motivos: ['KEPLER_FACTURA_NO_FISCAL_ESCRITURA no está «encendida»'] }), '03', '8 Esquinas', '8 Esquinas');
+    expect(e.tono).toBe('aviso');
+    expect(e.texto).toMatch(/queda en cola/);
+    expect(e.tecnico).toEqual(['KEPLER_FACTURA_NO_FISCAL_ESCRITURA no está «encendida»']);
+  });
+  it('fuera de la v1: sólo se ve, y dice por qué', () => {
+    const e = estadoDeLaEscritura(conf({ motivos: ['La v1 sólo convierte 03: …'] }), '07', 'Morelia Madero', '8 Esquinas');
+    expect(e.texto).toMatch(/Morelia Madero.*no está disponible.*8 Esquinas/);
+    expect(e.tecnico).toEqual([]);
+  });
+  it('encendida con tope: lo dice con lo que va hoy', () => {
+    expect(estadoDeLaEscritura(conf({ encendida: true, tope_dia: 1, escritas_hoy: 1 }), '03', '8 Esquinas', '8 Esquinas').texto)
+      .toMatch(/Hasta 1 factura al día: hoy van 1/);
+  });
+});
+
+describe('[CSU.42] la póliza y la confirmación', () => {
+  it('cada cuenta dice la base de su importe', () => {
+    expect(queEsLaCuenta({ cuenta: '115', cargo_abono: 'C', importe: 1 })).toMatch(/con impuestos/);
+    expect(queEsLaCuenta({ cuenta: '205-001', cargo_abono: 'A', importe: 1 })).toBe('El IVA');
+    expect(queEsLaCuenta({ cuenta: '205-002', cargo_abono: 'A', importe: 1 })).toBe('El IEPS');
+    expect(queEsLaCuenta({ cuenta: '401-001', cargo_abono: 'A', importe: 1 })).toMatch(/sin impuestos/);
+  });
+  it('la pregunta de confirmar dice cuántos, cuánto con impuestos, el mes de la póliza y que ya pasó', () => {
+    const t = textoDeConfirmar({ fecha: '2026-04-26', nombre: '8 Esquinas', mes_contable: '2026-04', tabla_poliza: 'kdc22604', mes_pasado: true }, 595, 141895.37, dmy);
+    expect(t).toMatch(/595 tickets del 26\/04\/26 de 8 Esquinas/);
+    expect(t).toMatch(/\$141,895\.37 con impuestos/);
+    expect(t).toMatch(/abril de 2026 \(kdc22604\), un mes que ya pasó/);
+    expect(t).toMatch(/se da de baja en Kepler/);
+  });
+  it('mesLargo', () => {
+    expect(mesLargo('2026-03')).toBe('marzo de 2026');
+    expect(mesLargo('2026-12-01')).toBe('diciembre de 2026');
+  });
+});
+
+describe('[CSU.42] la respuesta del día no afirma de más (revisión)', () => {
+  const CONF = { encendida: false, motivos: [], tope_dia: 1, escritas_hoy: 0, sucursales_v1: ['03'] };
+  const tk = (folio: string, p: Partial<TicketSinFacturaDto>): TicketSinFacturaDto => ({ caja: 1, folio, documento: `UD1001-${folio}`, fecha: '2026-04-26', estado: 'A',
+    total: 100, iva: 0, ieps: 0, saldo: 100, renglones: 1, en_factura: 0, clase: 'convertible', importe_sin_factura: 100, simulacion: { asientos: [], motivo: null }, conversion: null, ...p });
+  const dia = (tickets: TicketSinFacturaDto[], por: number, sucursal = '03') => ({ tickets, por_encolar: { tickets: por, importe: por * 100 }, mes_contable: '2026-04', nombre: sucursal === '03' ? '8 Esquinas' : 'Morelia Madero', sucursal, configuracion: CONF });
+  const escrita = { estado: 'escrito' as const, folio: '0000438', poliza: 494, tabla_poliza: 'kdc22604', nota: null, intentos: 1, escrito_en: null, confirmado_por: null, confirmado_en: null };
+  it('lo que la simulación rechazó NO se dice «ya en la conversión»', () => {
+    const r = respuestaDelDia(dia([tk('1', { simulacion: { asientos: [], motivo: 'NO MEDIDO: el ODS no trae el catálogo' } })], 0));
+    expect(r).toBe('Nada por confirmar: 1 no se escribiría (cada uno dice por qué).');
+  });
+  it('lo escrito sí se dice en la conversión', () => {
+    expect(respuestaDelDia(dia([tk('1', { conversion: escrita })], 0))).toBe('Nada por confirmar: 1 ticket ya está en la conversión.');
+  });
+  it('fuera de la v1 no dice «se pueden convertir»', () => {
+    const r = respuestaDelDia(dia([tk('1', {}), tk('2', {})], 2, '07'));
+    expect(r).not.toMatch(/Se pueden convertir/);
+    expect(r).toMatch(/2 tickets no tienen factura \(\$200\.00 con impuestos\), pero en Morelia Madero la conversión todavía no está disponible/);
+  });
+});
+
+describe('[CSU.42] el buscador del día encuentra un ticket por lo que trae la persona', () => {
+  const t = (folio: string, p: Partial<TicketSinFacturaDto> = {}): TicketSinFacturaDto => ({
+    caja: 1, folio, documento: `UD1001-${folio}`, fecha: '2026-03-13', estado: 'A', total: 179.1, iva: 0, ieps: 0, saldo: 179.1, renglones: 2,
+    en_factura: 0, clase: 'convertible', importe_sin_factura: 179.1, simulacion: null, conversion: null, ...p,
+  });
+  const lista = [t('0020447'), t('0021459', { clase: 'no_cuadra', total: 478.21 }),
+    t('0020448', { conversion: { estado: 'escrito', folio: '0000437', poliza: 272, tabla_poliza: 'kdc22603', nota: null, intentos: 1, escrito_en: null, confirmado_por: null, confirmado_en: null } })];
+  const buscar = (q: string) => filtrarPorBusqueda(lista, q, camposBuscablesDeTicket).map((x) => x.folio);
+  it('el que no se convierte va primero (en un día de 596 quedaba enterrado); luego por caja y folio', () => {
+    expect(ordenarTickets(lista).map((x) => x.folio)).toEqual(['0021459', '0020447', '0020448']);
+  });
+  it('por folio sin ceros, por documento, por monto, por su clase y por la factura que se le escribió', () => {
+    expect(buscar('20447')).toEqual(['0020447']);
+    expect(buscar('UD1001-0021459')).toEqual(['0021459']);
+    expect(buscar('478.21')).toEqual(['0021459']);
+    expect(buscar('no cuadra')).toEqual(['0021459']);
+    expect(buscar('UD1201-0000437')).toEqual(['0020448']);
+  });
+});

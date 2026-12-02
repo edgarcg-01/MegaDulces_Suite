@@ -558,6 +558,10 @@ export enum Permission {
   // [CSU.1] Cortes/Sucursales: corte de caja POS → cobro → arqueo del turno, por sucursal.
   // Sólo lectura; se reparte a quien ya ve los ingresos contables.
   FINANCE_CORTES_VER = 'FINANCE_CORTES_VER',
+  // [CSU.41] Convertir en Kepler los tickets de contado que ninguna factura cubrió (UD1201, ADR-129): confirmar un
+  // día-sucursal y la Suite lo escribe. Propia y no VER: ver es leer; esto escribe un documento con póliza en el ERP.
+  // ⛔ D7 (anexo TF): a quién se reparte lo decide Edgar. Sin repartirla en prod, el módulo no está entregado (regla 20).
+  FINANCE_CORTES_CONVERTIR = 'FINANCE_CORTES_CONVERTIR',
   // MAAT (ADR-028) — chat AI de finanzas + gestión de hallazgos/conocimiento
   FINANCE_AI_CHAT = 'FINANCE_AI_CHAT',
   FINANCE_FINDINGS_GESTIONAR = 'FINANCE_FINDINGS_GESTIONAR',

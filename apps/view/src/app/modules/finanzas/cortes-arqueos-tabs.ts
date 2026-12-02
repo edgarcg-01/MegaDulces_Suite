@@ -7,6 +7,7 @@ import { Permission } from '../../core/constants/permissions';
  * - **Cortes / Sucursales** (`[CSU]`): el corte de caja POS (`U-D-23`) → el cobro que lo salda → el
  *   arqueo del turno.
  * - **Facturas de contado** (`[CSU.32]`): cada factura de contado → su ticket → el corte de su turno → el banco.
+ * - **Tickets sin factura** (`[CSU.42]`): lo que ninguna factura cubrió, por día, y su conversión a factura no fiscal.
  * - **Cuadre de movimientos** (`[SM.9]`): el arqueo ciego contra el corte de caja (ADR-029).
  *
  * Eran dos renglones del sidebar de Finanzas (uno en «Ingresos» y otro en «Egresos y bancos»); los dos
@@ -28,6 +29,13 @@ export const CORTES_ARQUEOS_TABS: PageTab[] = [
     label: 'Facturas de contado',
     route: '/finanzas/cortes-sucursales/facturas',
     icon: 'pi pi-file',
+    permission: Permission.FINANCE_CORTES_VER,
+  },
+  {
+    // [CSU.42] Anexo TF: lo que ninguna factura cubrió, y su conversión a factura no fiscal. Mismo permiso que Cortes.
+    label: 'Tickets sin factura',
+    route: '/finanzas/cortes-sucursales/tickets-sin-factura',
+    icon: 'pi pi-ticket',
     permission: Permission.FINANCE_CORTES_VER,
   },
   {

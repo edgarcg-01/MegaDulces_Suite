@@ -129,6 +129,8 @@ export * from './http/sales-channel.contract';
 export * from './http/income.contract';
 // [CSU.1] Cortes/Sucursales: corte de caja POS → cobro aplicado → arqueo del turno.
 export * from './http/cortes-sucursales.contract';
+// [CSU.41] Tickets de contado sin factura y su conversión a UD1201 escrita por la Suite en Kepler (ADR-129).
+export * from './http/tickets-sin-factura.contract';
 // [ECA.1] Estado de cuenta de acreedores: documento de Kepler con sus pagos casados (kdxe + kdxf).
 export * from './http/creditor-statements.contract';
 // [PGP.1] A quién le falta cuenta de pago — la llave que destraba el Calendario de Pagos.
