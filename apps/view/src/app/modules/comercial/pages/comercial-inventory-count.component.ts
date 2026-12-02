@@ -35,6 +35,10 @@ import { cuentaDeConversion, type CuentaDeConversion } from './conteo-cuenta-de-
 import { rotulosDeUnidad as decidirRotulosDeUnidad, type RotuloDeUnidad } from './conteo-rotulo-de-unidad';
 import { avancePublicado, type AvancePublicado } from './conteo-avance-publicado';
 import { faseDeLaCaptura } from './conteo-fase';
+import {
+  acumuladoPropio, dobleToque, dondeEstaElAnaquel, esEtiquetaDelAnaquel, mismaIdentidad, ubicadoEnOtroAnaquel,
+  type CapturaPropia,
+} from './conteo-anaquel';
 
 /**
  * `[IC.F13]` Lo que el servidor reconoce de un código, con el nombre de la CATEGORÍA.
@@ -52,38 +56,30 @@ interface OpcionDeUnidad {
   etiqueta: string;
 }
 
-interface FeedEntry {
-  sku: string | null;
-  name: string | null;
-  qty: number;
+/**
+ * ⭐⭐ `[ICR.Z1.14]` Un renglón de «Anotado aquí»: UN producto en UN anaquel y vuelta, con lo que
+ * esta persona lleva («18 = 12 + 6»). Se DERIVA de las capturas propias con el mismo pliegue que el
+ * servidor (`acumuladoPropio`), así que el número que se ve es el que queda en el folio.
+ * `[ICR.M37]`/`[ICR.M50]` Una corrección no deja dos renglones; lo deshecho no desaparece: se tacha.
+ */
+interface FilaDelFeed {
+  /** La captura más reciente de la identidad: de ahí salen nombre, rack y vuelta. */
+  base: CapturaPropia;
+  /** `null` = ya no queda nada vivo (todo deshecho): se tacha, no se pinta 0. */
+  total: number | null;
+  partes: number[];
+  /** La que deshace «Deshacer». */
+  ultima: CapturaPropia | null;
   slot: string;
   ts: Date;
+  /** Hubo un «Corregir» en esta identidad. */
+  corregida: boolean;
   /**
-   * `[ICR.M37]` Lo necesario para BORRAR o CORREGIR esta captura. Sin esto el feed era un
-   * recibo que no se podia deshacer: una cantidad mal tecleada se quedaba en el inventario.
+   * ⛔ La unidad en que se contó (todas las partes vivas en la MISMA). `null` con `mezcla` = hay
+   * partes en unidades distintas (cajas y piezas): entonces NO se suman en pantalla, se listan.
    */
-  count_id: string;
-  product_id: string | null;
-  barcode: string | null;
-  unit: string | null;
-  /**
-   * `[ICR.M46]` Las piezas por unidad con que se multiplico. Viajaba en el renglon del feed
-   * desde que existe el selector, pero el tipo no lo declaraba: el literal lo colaba sin que
-   * nadie lo viera. Lo saco `[ICR.M50]` al anotar el renglon.
-   */
-  unit_factor?: number | null;
-  aisle_id: string | null;
-  /** `[ICR.T0]` `null` = guardada sin fase: la toma al leerse el avance. */
-  capture_pass: number | null;
-  /** Queda en 0 cuando la persona la borro, para que se vea que se borro y no desaparezca. */
-  borrada?: boolean;
-  /**
-   * `[ICR.M50]` Esta captura REEMPLAZO a una anterior del mismo producto en el mismo anaquel.
-   * El renglon viejo no se queda al lado: confunde (Edgar, 2026-12-01). Queda la hora.
-   */
-  editada?: boolean;
-  /** Lo que decia antes de corregirse. Solo para el rotulo; la bitacora del servidor guarda todo. */
-  antes?: number | null;
+  unidad: string | null;
+  mezcla: boolean;
 }
 
 /** `[ICR.M49]` Un producto entre los que casaron con lo que se tecleo, para que la persona elija. */
@@ -501,6 +497,30 @@ interface CandidatoDeBusqueda {
 
         @if (sessionActive()) {
           <!--
+            ⭐⭐ [ICR.UI.8] EL CAMBIO DE ANAQUEL NUNCA ES EN SILENCIO. Edgar, 2026-12-01: «hacer aun mas
+            notorio el cambio de rack: [tu rack ahora es E...] con ventana emergente». La ventana
+            bloquea: mientras no se confirma no se registra nada (ni en el anaquel viejo ni en el
+            nuevo). Escanear la etiqueta del anaquel confirma sola (un toque menos, y no se puede
+            confirmar de lejos); «Ya estoy ahi» es la salida sin etiqueta.
+          -->
+          @if (anaquelPorConfirmar(); as nuevo) {
+            <div class="ic-cambio-fondo">
+              <div class="ic-cambio" role="dialog" aria-modal="true" aria-labelledby="ic-cambio-titulo" aria-describedby="ic-cambio-donde">
+                <p id="ic-cambio-titulo" class="ic-cambio-titulo">Tu anaquel ahora es</p>
+                <p class="ic-cambio-codigo">{{ nuevo.code }}</p>
+                <p id="ic-cambio-donde" class="ic-cambio-donde">@if (dondeEsta(nuevo); as donde) {<span>{{ donde }}</span><span aria-hidden="true"> · </span>}<span>Vuelta {{ nuevo.pass }}</span></p>
+                <label class="ic-label" for="ic-cambio-etiqueta">Escanea la etiqueta del anaquel</label>
+                <input #etiquetaInput id="ic-cambio-etiqueta" pInputText type="text" class="ic-input ic-cambio-input"
+                       autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"
+                       [(ngModel)]="etiquetaEscaneada" (keydown.enter)="alEscanearEnLaVentana()" />
+                @if (etiquetaNoEs(); as otra) {
+                  <p class="ic-cambio-no" role="alert">{{ otra }} no es {{ nuevo.code }}.</p>
+                }
+                <button pButton class="ic-cambio-ok" (click)="confirmarAnaquel()"><span class="p-button-icon p-button-icon-left pi pi-map-marker" aria-hidden="true"></span><span class="p-button-label">Ya estoy ahí</span></button>
+              </div>
+            </div>
+          }
+          <!--
             [ICR.M12] EL AVANCE va FUERA de lo pegado, a proposito.
 
             «Llevas N» no se consulta mientras se teclea: se mira al levantar la vista. Si
@@ -554,11 +574,15 @@ interface CandidatoDeBusqueda {
           <div class="ic-barra">
             <div class="ic-barra-fila">
               @if (rackActual(); as r) {
-                <span class="ic-rack-chip" [attr.aria-label]="'Estás contando en ' + (r.name || r.code)">
-                  <i class="pi pi-map-marker" aria-hidden="true"></i>
-                  <b class="ic-rack-code">{{ r.code }}</b>
-                  @if (r.name) { <span class="ic-rack-name">{{ r.name }}</span> }
-                </span>
+                <!--
+                  ⭐⭐ [ICR.UI.8] EL ANAQUEL ES EL ANCLA. Edgar, 2026-12-01: «hacer notorio el rack que
+                  se esta escribiendo». Era un chip chico junto a «Termine»: ahora es lo primero y lo
+                  mas grande de la zona pegada, con la vuelta, y se ve mientras se teclea.
+                -->
+                <div class="ic-anaquel" [attr.aria-label]="'Estás contando en el anaquel ' + r.code + ', vuelta ' + r.pass">
+                  <span class="ic-anaquel-codigo">{{ r.code }}</span>
+                  <span class="ic-anaquel-meta">@if (dondeEsta(r); as donde) {<span>{{ donde }}</span><span aria-hidden="true"> · </span>}<span>Vuelta {{ r.pass }}</span></span>
+                </div>
                 <button pButton size="small" class="ic-rack-listo" [loading]="cerrandoRack()"
                         (click)="terminarRack()"
                         [attr.aria-label]="'Terminé el rack ' + r.code + ', dame el siguiente'">
@@ -624,6 +648,35 @@ interface CandidatoDeBusqueda {
                 <div class="ic-prod ic-prod-warn"><i class="pi pi-cloud" aria-hidden="true"></i> Sin conexión — se registra y se identifica al subir.</div>
               } @else {
                 <div class="ic-prod ic-prod-bad"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Código no reconocido en el catálogo</div>
+              }
+            }
+            <!--
+              ⭐ [ICR.Z1.13] AVISO, NO NEGACION (regla de Edgar): el mapa pone este producto en otro
+              anaquel. Dice DONDE, nunca cuanto. Se cuenta igual donde la persona esta parada.
+            -->
+            @if (avisoDelMapa(); as otros) {
+              <div class="ic-mapa" role="status">
+                <i class="pi pi-map" aria-hidden="true"></i>
+                <span>También está en <b>{{ otros.join(', ') }}</b>. ¿Estás en {{ rackActual()?.code }}?</span>
+              </div>
+            }
+            <!--
+              ⭐ [ICR.Z1.15] «ESTA VACIO» = 0 A PROPOSITO, no saltado. Solo sin nada anotado aqui y
+              sin producto en pantalla. Un toque para preguntar, uno para confirmar.
+            -->
+            @if (rackActual(); as r) {
+              @if (puedeCerrarVacio()) {
+                @if (confirmandoVacio()) {
+                  <div class="ic-vacio" role="alertdialog" aria-labelledby="ic-vacio-pregunta">
+                    <span id="ic-vacio-pregunta" class="ic-vacio-pregunta">¿{{ r.code }} está vacío? Se guarda como 0 a propósito.</span>
+                    <div class="ic-vacio-botones">
+                      <button pButton size="small" class="ic-vacio-si" [loading]="cerrandoRack()" (click)="confirmarVacio()"><span class="p-button-label">Sí, está vacío</span></button>
+                      <button pButton size="small" severity="secondary" [text]="true" (click)="confirmandoVacio.set(false)"><span class="p-button-label">Volver</span></button>
+                    </div>
+                  </div>
+                } @else {
+                  <button pButton size="small" severity="secondary" [outlined]="true" class="ic-vacio-btn" (click)="confirmandoVacio.set(true)"><span class="p-button-icon p-button-icon-left pi pi-inbox" aria-hidden="true"></span><span class="p-button-label">Está vacío</span></button>
+                }
               }
             }
           </div>
@@ -848,6 +901,40 @@ interface CandidatoDeBusqueda {
               cuanto se lea la fase. No bloquea: la persona sigue escaneando. «Recargar» es para
               no esperar los 15 s del temporizador.
             -->
+            <!--
+              ⛔ [ICR.Z1.14] EL CANDADO DE DOBLE TOQUE. Medido en prod: de 48 recapturas del mismo
+              producto en el mismo anaquel, 21 traian la MISMA cantidad (casi todas a menos de 30 s).
+              Sumar a ciegas las volveria conteo de mas: se pregunta.
+            -->
+            @if (preguntaDobleToque(); as q) {
+              <div class="ic-doble" role="alertdialog" aria-labelledby="ic-doble-pregunta">
+                <span id="ic-doble-pregunta" class="ic-doble-pregunta">¿Otra vez {{ q.cantidad }}?</span>
+                <span class="ic-doble-meta">Ya anotaste {{ q.cantidad }} aquí hace {{ q.segundos }} s</span>
+                <div class="ic-doble-botones">
+                  <button pButton size="small" (click)="sumarDobleToque()"><span class="p-button-label">Sumar</span></button>
+                  <button pButton size="small" severity="secondary" [outlined]="true" (click)="eraElMismo()"><span class="p-button-label">Era el mismo</span></button>
+                </div>
+              </div>
+            }
+            @if (corrigiendo(); as c) {
+              <p class="ic-corrigiendo" role="status">
+                <i class="pi pi-pencil" aria-hidden="true"></i>
+                <span>Corrigiendo: reemplaza a {{ c.total }}</span>
+                <button pButton [text]="true" size="small" severity="secondary" (click)="corrigiendo.set(null)"><span class="p-button-label">Cancelar</span></button>
+              </p>
+            }
+            <!--
+              ⭐ [ICR.Z1.14] LO QUE LLEVAS, con «Deshacer» de la ultima. Es TU numero (no rompe la
+              ceguera) y sale del mismo pliegue que el servidor: lo que se ve es lo que quedo.
+            -->
+            @if (ultimaFila(); as f) {
+              @if (f.total !== null) {
+                <p class="ic-llevas" aria-live="polite">
+                  <span class="ic-llevas-txt">Llevas @if (f.mezcla) {<b>{{ partesTexto(f) }}</b>} @else {<b>{{ f.total | number: '1.0-3' }}</b>@if (f.unidad) { {{ f.unidad }}}@if (f.partes.length > 1) { ({{ partesTexto(f) }})}} de {{ f.base.nombre || f.base.sku || 'este producto' }}@if (f.base.aisle_id && f.base.aisle_id === rackElegido()) { aquí}</span>
+                  <button pButton [text]="true" size="small" severity="secondary" class="ic-llevas-deshacer" [disabled]="!!deshaciendo()" (click)="deshacerUltima(f)"><span class="p-button-icon p-button-icon-left pi pi-undo" aria-hidden="true"></span><span class="p-button-label">Deshacer</span></button>
+                </p>
+              }
+            }
             @if (offline.esperandoFase() > 0) {
               <p class="ic-avance-fallo" role="status">
                 <i class="pi pi-clock" aria-hidden="true"></i>
@@ -858,39 +945,43 @@ interface CandidatoDeBusqueda {
           </div>
 
           <!-- Feed de últimos conteos -->
+          <!--
+            ⭐⭐ [ICR.Z1.14] UN renglon por producto y anaquel, con lo que llevas y sus partes.
+            [ICR.M37] Corregir (reemplaza) y Deshacer (la ultima). Lo deshecho se TACHA, no se pinta 0:
+            borrar no es contar cero.
+          -->
           @if (feed().length) {
             <div class="ic-feed">
               <h3>Últimos conteos</h3>
-              @for (e of feed(); track e.ts) {
-                <div class="ic-feed-row" [class.ic-feed-borrada]="e.borrada">
+              @for (e of feed(); track e.base.scan_uuid) {
+                <div class="ic-feed-row" [class.ic-feed-borrada]="e.total === null">
                   <div class="ic-feed-main">
-                    <span class="ic-feed-name">{{ e.name || e.sku || '—' }}</span>
-                    @if (e.sku) { <span class="ic-feed-sku">{{ e.sku }}</span> }
+                    <span class="ic-feed-name">{{ e.base.nombre || e.base.sku || '—' }}</span>
+                    @if (e.base.sku) { <span class="ic-feed-sku">{{ e.base.sku }}</span> }
                   </div>
-                  <span class="ic-feed-qty">{{ e.qty }}</span>
-                  @if (e.editada && !e.borrada) {
-                    <!-- [ICR.M50] Un solo renglon por producto: el vigente, con la hora en que se corrigio. -->
-                    <span class="ic-feed-editada">corregido {{ hora(e.ts) }}</span>
+                  @if (e.total !== null) {
+                    @if (e.mezcla) {
+                      <span class="ic-feed-qty">{{ partesTexto(e) }}</span>
+                    } @else {
+                      <span class="ic-feed-qty">{{ e.total | number: '1.0-3' }}@if (e.unidad) { {{ e.unidad }}}</span>
+                      @if (e.partes.length > 1) { <span class="ic-feed-editada">{{ partesTexto(e) }}</span> }
+                    }
+                    @if (e.corregida) { <span class="ic-feed-editada">corregido {{ hora(e.ts) }}</span> }
                   }
                   <p-tag
                     [value]="slotLabel(e.slot)"
                     [severity]="e.slot === 'count_2' ? 'success' : (e.slot === 'count_3' ? 'warn' : 'info')"
                   ></p-tag>
-                  <!--
-                    [ICR.M37] Corregir y borrar lo recien contado. Hasta hoy el feed era un
-                    recibo que no se podia deshacer: una cantidad mal tecleada se quedaba en
-                    el inventario y la unica salida era volver a escanear de memoria.
-                  -->
-                  @if (!e.borrada) {
+                  @if (e.total !== null) {
                     <button pButton [text]="true" size="small" severity="secondary" class="ic-feed-accion"
-                            [attr.aria-label]="'Corregir ' + (e.name || e.sku || 'este conteo')"
+                            [attr.aria-label]="'Corregir ' + (e.base.nombre || e.base.sku || 'este conteo')"
                             (click)="corregirDelFeed(e)"><span class="p-button-label">Corregir</span></button>
                     <button pButton [text]="true" size="small" severity="danger" class="ic-feed-accion"
-                            [disabled]="borrando() === e.ts.toISOString()"
-                            [attr.aria-label]="'Borrar el conteo de ' + (e.name || e.sku || 'este producto')"
-                            (click)="borrarDelFeed(e)"><span class="p-button-label">Borrar</span></button>
+                            [disabled]="!!deshaciendo()"
+                            [attr.aria-label]="'Deshacer la última captura de ' + (e.base.nombre || e.base.sku || 'este producto')"
+                            (click)="deshacerUltima(e)"><span class="p-button-label">Deshacer</span></button>
                   } @else {
-                    <span class="ic-feed-borrada-txt">borrada</span>
+                    <span class="ic-feed-borrada-txt">deshecho</span>
                   }
                 </div>
               }
@@ -1233,6 +1324,54 @@ interface CandidatoDeBusqueda {
     .ic-feed-sku { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-family: var(--font-mono, monospace); }
     .ic-feed-qty { font-size: 1.15rem; font-weight: 700; font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); }
 
+    /*
+      [ICR.UI.8] EL ANAQUEL ES EL ANCLA: primario de la pantalla por tamano y peso (Q.5), no por
+      color. El codigo a --fs-h2 bold, la zona y la vuelta debajo en --fs-sm. Se come el ancho
+      sobrante de la fila; «Termine» y «Terminar» quedan al extremo.
+    */
+    .ic-anaquel { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.1; padding: .15rem .35rem; }
+    .ic-anaquel-codigo { font-size: var(--fs-h2, 1.5rem); font-weight: var(--fw-bold, 700); letter-spacing: .03em; font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); white-space: nowrap; }
+    .ic-anaquel-meta { font-size: var(--fs-sm, .875rem); color: var(--fg-2, #52525B); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /*
+      [ICR.UI.8] LA VENTANA DE CAMBIO: bloquea toda la pantalla y el codigo
+      nuevo es lo mas grande que hay. El velo es el mismo de los dialogos de la suite (tokens.css,
+      negro al 65 % en los dos temas). Cabe en 390 px y respeta el indicador del iPhone.
+    */
+    .ic-cambio-fondo { position: fixed; inset: 0; z-index: 1500; display: flex; align-items: center; justify-content: center; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); background: rgba(0, 0, 0, 0.65); overscroll-behavior: contain; }
+    .ic-cambio { width: 100%; max-width: 24rem; display: flex; flex-direction: column; gap: .6rem; padding: 1.25rem; border-radius: var(--r-lg, 16px); background: var(--card-bg, #fff); border: 2px solid var(--action, #f05a28); text-align: center; }
+    .ic-cambio p { margin: 0; }
+    .ic-cambio-titulo { font-size: var(--fs-body, 1rem); color: var(--fg-2, #52525B); }
+    .ic-cambio-codigo { font-size: var(--fs-display, 2.5rem); font-weight: var(--fw-black, 900); letter-spacing: .04em; line-height: 1; color: var(--text-main, #09090B); }
+    .ic-cambio-donde { font-size: var(--fs-lg, 1.125rem); font-weight: var(--fw-medium, 500); color: var(--text-main, #09090B); }
+    .ic-cambio .ic-label { margin-top: .4rem; text-align: left; }
+    .ic-cambio-input { width: 100%; min-height: 48px; border: 1px solid var(--fg-2, #52525B); }
+    .ic-cambio-no { font-size: var(--fs-sm, .875rem); font-weight: 600; color: var(--bad-fg, #dc2626); }
+    :host ::ng-deep .ic-cambio-ok { width: 100%; min-height: 48px; justify-content: center; }
+
+    /* [ICR.Z1.13] Aviso, no negacion: ambar suave, sin boton (no hay nada que arreglar). */
+    .ic-mapa { display: flex; align-items: center; gap: .45rem; margin-top: .4rem; padding: .45rem .7rem; border-radius: var(--r-md, 12px); font-size: var(--fs-sm, .875rem); background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
+
+    /* [ICR.Z1.15] Esta vacio: secundario, y su confirmacion con 8px entre «Si» y «Volver». */
+    :host ::ng-deep .ic-vacio-btn { margin-top: .45rem; min-height: 44px; }
+    .ic-vacio { display: flex; flex-direction: column; gap: .45rem; margin-top: .45rem; padding: .55rem .7rem; border-radius: var(--r-md, 12px); background: var(--card-bg, #fff); border: 1px solid var(--fg-2, #52525B); }
+    .ic-vacio-pregunta { font-size: var(--fs-sm, .875rem); font-weight: 600; color: var(--text-main, #09090B); }
+    .ic-vacio-botones { display: flex; gap: .5rem; }
+    :host ::ng-deep .ic-vacio-botones .p-button { min-height: 44px; }
+
+    /* [ICR.Z1.14] El candado de doble toque: la pregunta es lo primario del bloque. */
+    .ic-doble { display: flex; flex-direction: column; gap: .4rem; margin-top: .75rem; padding: .7rem .8rem; border-radius: var(--r-md, 12px); background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
+    .ic-doble-pregunta { font-size: var(--fs-lg, 1.125rem); font-weight: var(--fw-bold, 700); }
+    .ic-doble-meta { font-size: var(--fs-xs, .75rem); }
+    .ic-doble-botones { display: flex; gap: .5rem; }
+    :host ::ng-deep .ic-doble-botones .p-button { flex: 1 1 0; min-height: 44px; justify-content: center; }
+    .ic-corrigiendo { display: flex; align-items: center; gap: .4rem; margin: .6rem 0 0; font-size: var(--fs-sm, .875rem); font-weight: 600; color: var(--info-soft-fg, #1e3a8a); }
+
+    /* [ICR.Z1.14] «Llevas 18 (12 + 6)»: confirma sin ruido, con «Deshacer» al alcance del pulgar. */
+    .ic-llevas { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin: .6rem 0 0; font-size: var(--fs-sm, .875rem); color: var(--fg-2, #52525B); }
+    .ic-llevas-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ic-llevas-txt b { font-size: var(--fs-lg, 1.125rem); color: var(--text-main, #09090B); font-variant-numeric: tabular-nums; }
+    :host ::ng-deep .ic-llevas-deshacer { flex: none; min-height: 44px; }
   `],
 })
 export class ComercialInventoryCountComponent {
@@ -1258,6 +1397,8 @@ export class ComercialInventoryCountComponent {
   scanning = signal(false);
   private reader?: BrowserMultiFormatReader;
   private controls?: IScannerControls;
+  /** `[ICR.UI.8]` El campo de la ventana de cambio de anaquel (el escáner teclea ahí). */
+  @ViewChild('etiquetaInput') etiquetaInput?: ElementRef<HTMLInputElement>;
 
   folios = signal<{ id: string; folio: string; label: string; warehouse_id: string }[]>([]);
   selectedFolioId = signal<string | null>(null);
@@ -1266,7 +1407,49 @@ export class ComercialInventoryCountComponent {
   readonly progresoFallo = signal(false);
   /** `[ICR.T0]` Lo que se publica del avance: «—» sin lectura, nunca 0/0. */
   readonly avance = computed<AvancePublicado>(() => avancePublicado(this.progress(), this.progresoFallo()));
-  feed = signal<FeedEntry[]>([]);
+  /**
+   * ⭐⭐ `[ICR.Z1.14]` Lo que ESTA persona capturó en este teléfono (en memoria, como el feed de
+   * siempre). De aquí salen «llevas 18 (12 + 6)», el candado de doble toque y «Deshacer».
+   */
+  readonly capturasPropias = signal<CapturaPropia[]>([]);
+
+  /** `[ICR.Z1.14]` Un renglón por producto y anaquel, el más reciente arriba (15 como máximo). */
+  readonly feed = computed<FilaDelFeed[]>(() => {
+    const cs = this.capturasPropias();
+    const filas: FilaDelFeed[] = [];
+    const vistas: CapturaPropia[] = [];
+    for (const c of [...cs].sort((a, b) => b.ts - a.ts)) {
+      if (vistas.some((v) => mismaIdentidad(v, c))) continue;
+      vistas.push(c);
+      const ac = acumuladoPropio(cs, c);
+      filas.push({
+        base: c,
+        total: ac ? ac.total : null,
+        partes: ac ? ac.partes : [],
+        ultima: ac ? ac.vivas[ac.vivas.length - 1] : null,
+        slot: c.capture_pass === null ? 'sin_fase' : `count_${c.capture_pass}`,
+        ts: new Date(c.ts),
+        corregida: cs.some((x) => mismaIdentidad(x, c) && x.tipo === 'replace' && !x.deshecha),
+        unidad: ac && new Set(ac.vivas.map((v) => v.unit ?? '')).size === 1 ? ac.vivas[0].unit : null,
+        mezcla: !!ac && new Set(ac.vivas.map((v) => v.unit ?? '')).size > 1,
+      });
+      if (filas.length >= 15) break;
+    }
+    return filas;
+  });
+
+  /** `[ICR.Z1.14]` La identidad de la última captura: es la que se confirma bajo «Registrar». */
+  readonly ultimaFila = computed<FilaDelFeed | null>(() => this.feed()[0] ?? null);
+
+  /** «12 + 6». */
+  partesTexto(f: FilaDelFeed): string {
+    // Con unidades mezcladas cada parte dice la suya: «3 CJA + 7 PZA», nunca «10».
+    if (f.mezcla && f.ultima) {
+      const vivas = acumuladoPropio(this.capturasPropias(), f.ultima)?.vivas ?? [];
+      return vivas.map((v) => String(+v.cantidad.toFixed(3)) + (v.unit ? ' ' + v.unit : '')).join(' + ');
+    }
+    return f.partes.map((x) => String(+x.toFixed(3))).join(' + ');
+  }
   submitting = signal(false);
   // Escaneos que el server rechazó (409): visibles para que el contador no crea
   // que sincronizó algo que en realidad nunca llegó al folio.
@@ -1484,65 +1667,64 @@ export class ComercialInventoryCountComponent {
   /** `[ICR.M33]` Cuál aviso está sumando ahora (para no permitir dos toques). */
   readonly sumando = signal<string | null>(null);
 
-  /** `[ICR.M37]` Qué renglón del feed se está borrando (para no permitir dos toques). */
-  readonly borrando = signal<string | null>(null);
+  /** `[ICR.Z1.14]` Qué captura se está deshaciendo (para no permitir dos toques). */
+  readonly deshaciendo = signal<string | null>(null);
 
   /**
-   * ⭐⭐ `[ICR.M37]` **Borrar una captura equivocada.** Edgar, contando el 2026-12-01: *«dar la
-   * opción de borrar o editar un producto que ya se contó»*.
-   *
-   * Hasta hoy el feed «Últimos conteos» era un recibo que no se podía deshacer: si alguien
-   * tecleaba 300 en vez de 30, o escaneaba el producto de al lado, eso se quedaba en el
-   * inventario. La única salida era volver a escanear ese producto de memoria.
-   *
-   * ⭐ No hace falta un endpoint nuevo: el servidor ya acepta **cantidad 0**, y en la misma
-   * identidad `(rack, persona)` una captura **reemplaza** a la anterior. Borrar es capturar 0.
-   * Y como queda registrada, el borrado **deja rastro en la bitácora** en vez de evaporarse —
-   * que es lo que se quiere de una corrección en un inventario.
-   *
-   * El renglón NO desaparece de la lista: se marca «borrada». Si desapareciera, la persona no
-   * tendría forma de saber si borró el que quería.
+   * ⭐⭐ `[ICR.Z1.14]` **Deshacer la última captura de un renglón.** Reemplaza al «Borrar» de
+   * `[ICR.M37]`, que capturaba 0: con la suma por defecto, un 0 ya no borra nada, y además
+   * borrar no es contar cero. Si la captura no ha subido, se quita de la cola (nunca existió para
+   * el folio); si ya subió, se encola un `undo_of` y el servidor la saca de la suma (append-only).
    */
-  async borrarDelFeed(e: FeedEntry) {
-    const clave = e.ts.toISOString();
-    if (e.borrada || this.borrando()) return;
-    this.borrando.set(clave);
+  async deshacerUltima(f: FilaDelFeed) {
+    const ultima = f.ultima;
+    if (!ultima || this.deshaciendo()) return;
+    this.deshaciendo.set(ultima.scan_uuid);
     try {
-      await this.offline.queueScan({
-        scan_uuid: this.offline.newScanUuid(),
-        count_id: e.count_id,
-        product_id: e.product_id,
-        barcode: e.product_id ? null : e.barcode,
-        quantity: 0,
-        unit: e.unit,
-        aisle_id: e.aisle_id,
-        capture_pass: e.capture_pass,
-      });
-      this.feed.update((f) => f.map((x) => (x.ts === e.ts ? { ...x, qty: 0, borrada: true } : x)));
-      const res = await this.offline.flush();
-      if (res.synced) this.refreshProgress();
-        this.refrescarResumen();
-      this.toast.add({ severity: 'success', summary: 'Borrado', detail: e.name || e.sku || undefined });
+      const quitada = await this.offline.quitarSiNoSubio(ultima.scan_uuid);
+      if (!quitada) {
+        await this.offline.queueScan({
+          scan_uuid: this.offline.newScanUuid(),
+          count_id: ultima.count_id,
+          product_id: ultima.product_id,
+          barcode: ultima.product_id ? null : ultima.barcode,
+          quantity: ultima.cantidad,
+          unit: ultima.unit,
+          aisle_id: ultima.aisle_id,
+          capture_pass: ultima.capture_pass,
+          undo_of: ultima.scan_uuid,
+        });
+      }
+      this.capturasPropias.update((cs) => cs.map((c) => (c.scan_uuid === ultima.scan_uuid ? { ...c, deshecha: true } : c)));
+      this.toast.add({ severity: 'info', summary: 'Deshecho: ' + ultima.cantidad, detail: ultima.nombre || ultima.sku || undefined });
+      if (!quitada) {
+        const res = await this.offline.flush();
+        if (res.synced) this.refreshProgress();
+        if (res.discarded || res.rejected) this.refreshDiscarded();
+      }
+      this.refrescarResumen();
     } catch {
-      this.toast.add({ severity: 'warn', summary: 'No se pudo borrar', detail: 'Queda en la cola y se reintenta.' });
+      this.toast.add({ severity: 'warn', summary: 'No se pudo deshacer', detail: 'Inténtalo de nuevo.' });
     } finally {
-      this.borrando.set(null);
+      this.deshaciendo.set(null);
     }
   }
 
   /**
-   * `[ICR.M37]` **Corregir** = volver a dejar el producto en el campo, listo para teclear la
-   * cantidad buena. No se inventa un camino nuevo: re-capturar en el mismo rack ya reemplaza,
-   * que es exactamente lo que significa corregir. Lo que faltaba era no tener que acordarse
-   * del código.
+   * `[ICR.Z1.14]` La identidad que se está corrigiendo: la siguiente captura manda `replace` y
+   * deja el renglón en ESE número. `null` = lo normal: la captura suma.
    */
-  corregirDelFeed(e: FeedEntry) {
-    this.code.set(e.barcode || e.sku || '');
-    this.toast.add({
-      severity: 'info',
-      summary: 'Vuelve a contarlo',
-      detail: 'Escribe la cantidad correcta: reemplaza a la anterior.',
-    });
+  readonly corrigiendo = signal<FilaDelFeed | null>(null);
+
+  /**
+   * `[ICR.M37]` **Corregir** = volver a dejar el producto en el campo, listo para teclear la
+   * cantidad buena. ⭐ `[ICR.Z1.14]` Desde que la captura suma, corregir es EXPLÍCITO: la
+   * siguiente captura viaja como `replace` y reemplaza lo que llevabas en ese anaquel.
+   */
+  corregirDelFeed(e: FilaDelFeed) {
+    this.corrigiendo.set(e);
+    this.preguntaDobleToque.set(null);
+    this.code.set(e.base.barcode || e.base.sku || '');
     void this.onCodeEnter();
   }
 
@@ -1576,6 +1758,8 @@ export class ComercialInventoryCountComponent {
         unit: v.unit,
         aisle_id: v.aisle_id,
         capture_pass: v.capture_pass,
+        // `[ICR.Z1.14]` Manda el TOTAL: tiene que reemplazar, no sumarse (12 + 6 + 18 = 36).
+        capture_kind: 'replace',
       });
       // El aviso ya se atendió: se quita para que no se pueda sumar dos veces.
       this.offline.quitarAviso(v.scan_uuid);
@@ -1918,7 +2102,12 @@ export class ComercialInventoryCountComponent {
   }
 
   onFolioChange() {
-    this.feed.set([]);
+    this.capturasPropias.set([]);
+    // `[ICR.UI.8][ICR.Z1.14]` Lo pendiente de ESTE folio no se arrastra al siguiente.
+    this.anaquelPorConfirmar.set(null);
+    this.corrigiendo.set(null);
+    this.preguntaDobleToque.set(null);
+    this.confirmandoVacio.set(false);
     this.code.set(''); this.qty.set(null);
     this.resolved.set(null); this.notFound.set(false);
     this.sessionActive.set(false);
@@ -2067,8 +2256,8 @@ export class ComercialInventoryCountComponent {
 
   /** `[ICR.T0]` En el feed, las de ese folio que esperaban la fase dejan de decir «esperando la fase». */
   private feedTomaLaFase(countId: string, pass: number) {
-    this.feed.update((f) => f.map((x) =>
-      x.count_id === countId && x.capture_pass === null ? { ...x, capture_pass: pass, slot: `count_${pass}` } : x));
+    this.capturasPropias.update((cs) => cs.map((x) =>
+      x.count_id === countId && x.capture_pass === null ? { ...x, capture_pass: pass } : x));
   }
 
   /** `[ICR.T0]` ¿Las capturas que esperan fase son de ESTE folio? Si son de otro, no se pide éste. */
@@ -2371,13 +2560,102 @@ export class ComercialInventoryCountComponent {
       const otro = this.rackActual()?.aisle_id !== r.rack.aisle_id || this.rackActual()?.pass !== r.rack.pass;
       this.rackActual.set(r.rack);
       this.colaAgotada.set(null);
+      // ⭐⭐ `[ICR.UI.8]` Nunca cambia en silencio: un anaquel nuevo (o la otra vuelta del mismo)
+      //    abre la ventana que bloquea hasta que la persona confirma que está ahí.
+      if (otro) {
+        this.confirmandoVacio.set(false);
+        this.anaquelPorConfirmar.set(r.rack);
+        this.etiquetaEscaneada.set('');
+        this.etiquetaNoEs.set(null);
+        setTimeout(() => this.etiquetaInput?.nativeElement?.focus(), 50);
+      }
       // `[ICR.T0]` Tomar un rack puede quitarle la causa a una rechazada (rack, pasillo, vuelta):
       // se reintentan solas en ese momento.
       if (otro) void this.reintentarRechazadas('rack');
       return;
     }
     this.rackActual.set(null);
+    this.anaquelPorConfirmar.set(null);
     this.colaAgotada.set(r.motivo ?? 'No queda rack libre para ti');
+  }
+
+  /**
+   * ⭐⭐ `[ICR.UI.8]` El anaquel que la cola acaba de entregar y la persona todavía no confirma.
+   * Mientras no sea `null` la ventana bloquea y `submit()` no registra.
+   */
+  readonly anaquelPorConfirmar = signal<RackDeLaCola | null>(null);
+  readonly etiquetaEscaneada = signal('');
+  /** Lo escaneado en la ventana que NO es la etiqueta de este anaquel (se dice cuál fue). */
+  readonly etiquetaNoEs = signal<string | null>(null);
+
+  /** «Tienda · pasillo C», o nada si la cola no manda el nombre. */
+  dondeEsta(r: RackDeLaCola): string | null {
+    return dondeEstaElAnaquel(r.name);
+  }
+
+  /** `[ICR.UI.8]` El escáner teclea la etiqueta + Enter: si es la de este anaquel, confirma solo. */
+  alEscanearEnLaVentana() {
+    const nuevo = this.anaquelPorConfirmar();
+    const leido = this.etiquetaEscaneada().trim();
+    if (!nuevo || !leido) return;
+    if (esEtiquetaDelAnaquel(leido, nuevo.code)) { this.confirmarAnaquel(); return; }
+    this.etiquetaNoEs.set(leido);
+    this.etiquetaEscaneada.set('');
+  }
+
+  /** «Ya estoy ahí». */
+  confirmarAnaquel() {
+    this.anaquelPorConfirmar.set(null);
+    this.etiquetaEscaneada.set('');
+    this.etiquetaNoEs.set(null);
+    this.focusCode();
+  }
+
+  /** `[ICR.Z1.15]` Pidiendo confirmar «Está vacío». */
+  readonly confirmandoVacio = signal(false);
+
+  /**
+   * `[ICR.Z1.15]` «Está vacío» sólo se ofrece si en ESTE anaquel y vuelta nadie anotó nada que la
+   * pantalla sepa (lo de esta persona y lo que la cola dice que ya se contó ahí) y no hay un
+   * producto en pantalla. El servidor tiene la última palabra (409 si ya hay capturas).
+   */
+  readonly puedeCerrarVacio = computed(() => {
+    const r = this.rackActual();
+    const propias = this.capturasPropias();
+    const enPantalla = !!this.resolved() || this.resolving() || !!this.code().trim();
+    if (!r || enPantalla) return false;
+    if ((r.ya_contado ?? []).length) return false;
+    return !propias.some((c) => !c.deshecha && (c.aisle_id ?? null) === (r.aisle_id ?? null) && c.capture_pass === r.pass);
+  });
+
+  /** `[ICR.Z1.15]` Cierra el anaquel como vacío a propósito y trae el siguiente (mismo viaje que «Terminé»). */
+  confirmarVacio() {
+    const id = this.selectedFolioId();
+    const actual = this.rackActual();
+    if (!id || !actual || this.cerrandoRack()) return;
+    this.cerrandoRack.set(true);
+    this.svc.rackFinish(id, actual.aisle_id ?? null, { vacio: true })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.cerrandoRack.set(false);
+          this.confirmandoVacio.set(false);
+          this.toast.add({ severity: 'success', summary: actual.code + ' vacío', detail: r.siguiente?.rack ? 'Sigue ' + r.siguiente.rack.code : (r.siguiente?.motivo ?? 'No queda rack libre') });
+          this.aplicarRespuestaDeLaCola(r.siguiente);
+          this.refreshProgress();
+        },
+        error: (e) => {
+          this.cerrandoRack.set(false);
+          this.confirmandoVacio.set(false);
+          // ⛔ 409 RACK_VACIO_CON_CAPTURAS: ya hay algo anotado ahí. El anaquel sigue siendo tuyo.
+          const cuerpo = (e as { error?: { code?: string; message?: string } })?.error;
+          this.toast.add({
+            severity: 'warn',
+            summary: cuerpo?.code === 'RACK_VACIO_CON_CAPTURAS' ? actual.code + ' ya tiene capturas' : 'No se pudo cerrar',
+            detail: cuerpo?.code === 'RACK_VACIO_CON_CAPTURAS' ? 'Toca «Terminé».' : cuerpo?.message,
+          });
+        },
+      });
   }
 
   /**
@@ -2705,10 +2983,35 @@ export class ComercialInventoryCountComponent {
    *  optimista; luego se sincroniza best-effort. El motor reintenta al reconectar
    *  e idempotencia server-side (scan_uuid) evita duplicados en el replay. */
   async submit() {
+    // ⛔ `[ICR.UI.8]` Con la ventana de cambio abierta no se registra: la persona todavía no
+    //    confirmó en qué anaquel está, y la captura caería en uno de los dos sin saber cuál.
+    if (this.anaquelPorConfirmar()) return;
     const id = this.selectedFolioId();
     const barcode = this.code().trim();
     const quantity = this.qty();
     if (!id || !barcode || quantity === null || quantity === undefined) return;
+    if (this.submitting()) return;
+
+    // ⭐⭐ `[ICR.Z1.14]` Lo normal SUMA; «Corregir» reemplaza. Y antes de sumar, el candado de
+    //    doble toque: misma cantidad, producto y anaquel en menos de 60 s pregunta «¿Otra vez 9?».
+    const corrigiendo = this.corrigiendo();
+    const tipo: 'add' | 'replace' = corrigiendo ? 'replace' : 'add';
+    const productoEnPantalla = this.resolved()?.product_id ?? null;
+    const codigoParaIdentidad = productoEnPantalla ? (/^\d{6,14}$/.test(barcode) ? barcode : null) : barcode;
+    const sumarSinPreguntar = this.sumarSinPreguntar;
+    this.sumarSinPreguntar = false;
+    if (tipo === 'add' && !sumarSinPreguntar) {
+      const ahora = Date.now();
+      const previa = dobleToque(this.capturasPropias(), {
+        count_id: id, product_id: productoEnPantalla, barcode: codigoParaIdentidad,
+        aisle_id: this.rackElegido(), capture_pass: this.faseParaCapturar(), cantidad: quantity, unit: this.unidadEnviada(),
+      }, ahora);
+      if (previa) {
+        this.preguntaDobleToque.set({ cantidad: quantity, previa, segundos: Math.max(1, Math.round((ahora - previa.ts) / 1000)) });
+        return;
+      }
+    }
+    this.preguntaDobleToque.set(null);
 
     // ⛔⛔ `[ICR.M8b]` **La vuelta es la DEL RACK, no la del folio.** Un rack pasa a su segunda
     // vuelta en cuanto cierra la primera, sin esperar a que el folio entero avance (§4.6). Si acá
@@ -2745,6 +3048,8 @@ export class ComercialInventoryCountComponent {
       // dice que va el producto. Sin rack elegido va `null`: el montón «sin rack».
       aisle_id: this.rackElegido(),
       capture_pass: capturePass,
+      // ⭐ `[ICR.Z1.14]` Qué ES: suma (lo normal) o «Corregir».
+      capture_kind: tipo,
     });
     /*
       ⭐⭐ `[ICR.M50]` **Una corrección deja UN renglón, no dos.**
@@ -2765,23 +3070,16 @@ export class ComercialInventoryCountComponent {
       (`inventory_count_scan_log`, una fila por escaneo). Lo que se quita es el renglón
       caduco de la PANTALLA, y en su lugar queda dicho que hubo corrección y a qué hora.
     */
-    const mismaCaptura = (x: FeedEntry) =>
-      x.aisle_id === this.rackElegido() &&
-      x.capture_pass === capturePass &&
-      (productId ? x.product_id === productId : !x.product_id && x.barcode === barcode);
-    // 2) Feed optimista (el server confirma el slot real al sincronizar).
-    this.feed.update((f) => {
-      const previo = f.find(mismaCaptura);
-      const renglon: FeedEntry = {
-        sku: r?.sku ?? null, name: r?.product_name ?? barcode, qty: quantity,
-        slot: capturePass === null ? 'sin_fase' : `count_${capturePass}`, ts: new Date(),
-        count_id: id, product_id: productId, barcode: productId ? null : barcode,
-        unit: this.unidadEnviada(), unit_factor: this.factorEnviado(), aisle_id: this.rackElegido(), capture_pass: capturePass,
-        editada: !!previo,
-        antes: previo ? previo.qty : null,
-      };
-      return [renglon, ...f.filter((x) => !mismaCaptura(x))].slice(0, 15);
-    });
+    // ⭐ `[ICR.Z1.14]` El renglón ya no se colapsa a mano: se DERIVA de las capturas propias con el
+    //    mismo pliegue que el servidor (una corrección deja UN renglón; lo sumado muestra sus partes).
+    this.capturasPropias.update((cs) => [...cs, {
+      scan_uuid: scanUuid, count_id: id,
+      product_id: productId, barcode: productId ? codigoEscaneado : barcode,
+      sku: r?.sku ?? null, nombre: r?.product_name ?? barcode,
+      aisle_id: this.rackElegido(), capture_pass: capturePass,
+      cantidad: quantity, unit: this.unidadEnviada(), tipo, deshecha: false, ts: Date.now(),
+    }].slice(-400));
+    this.corrigiendo.set(null);
     // 3) Limpiar para el próximo escaneo — no esperamos a la red.
     this.code.set('');
     this.qty.set(null);
@@ -2800,6 +3098,45 @@ export class ComercialInventoryCountComponent {
       if (res.ambiguous) this.refreshAmbiguos();
     });
   }
+
+  /**
+   * ⛔ `[ICR.Z1.14]` La pregunta del doble toque: «¿Otra vez 9?». `previa` es la captura que se
+   * parece; `segundos`, hace cuánto se hizo.
+   */
+  /** `[ICR.Z1.14]` La persona ya contestó «Sumar»: la siguiente captura no vuelve a preguntar. */
+  private sumarSinPreguntar = false;
+  readonly preguntaDobleToque = signal<{ cantidad: number; previa: CapturaPropia; segundos: number } | null>(null);
+
+  /** «Sumar»: sí había más. Se registra igual que siempre, sin volver a preguntar. */
+  sumarDobleToque() {
+    this.preguntaDobleToque.set(null);
+    this.sumarSinPreguntar = true;
+    void this.submit();
+  }
+
+  /** «Era el mismo»: no se anota nada y se limpia para el siguiente escaneo. */
+  eraElMismo() {
+    this.preguntaDobleToque.set(null);
+    this.code.set('');
+    this.qty.set(null);
+    this.resolved.set(null);
+    this.unidad.set(null);
+    this.unidadConfirmada.set(false);
+    this.notFound.set(false);
+    this.candidatos.set([]);
+    this.toast.add({ severity: 'info', summary: 'No se anotó', detail: 'Era el mismo.' });
+    this.focusCode();
+  }
+
+  /**
+   * ⭐ `[ICR.Z1.13]` El mapa pone el producto en pantalla en OTRO anaquel: dónde (nunca cuánto).
+   * `null` = no hay nada que avisar o no se sabe.
+   */
+  readonly avisoDelMapa = computed<string[] | null>(() => {
+    const ubicacion = this.resolved()?.location ?? null;
+    const anaquel = this.rackActual()?.code ?? null;
+    return ubicadoEnOtroAnaquel(ubicacion, anaquel);
+  });
 
   private focusCode() {
     setTimeout(() => {

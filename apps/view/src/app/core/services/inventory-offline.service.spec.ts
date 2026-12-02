@@ -117,6 +117,7 @@ function dobleDeDexie(filas: InventoryScanPending[], catalogo: InventoryCatalogE
   const porLlave = () => [...tabla.values()].sort((a, b) => (a.scan_uuid < b.scan_uuid ? -1 : a.scan_uuid > b.scan_uuid ? 1 : 0));
   const inventoryScans = {
     toArray: async () => porLlave().map((f) => ({ ...f })),
+    get: async (k: string) => { const f = tabla.get(k); return f ? { ...f } : undefined; },
     update: async (k: string, cambios: Partial<InventoryScanPending>) => {
       const f = tabla.get(k);
       if (!f) return 0;
@@ -716,5 +717,98 @@ describe('[ICR.T0] 3) capturas sin fase de OTRO folio: su fase, o descartadas si
     expect(doble.tabla.get('d1')?.motivo_descarte).toContain('ya no está entre tus folios abiertos');
     expect(svc.esperandoFasePorFolio()).toEqual({ 'folio-1': 1 });
     expect(doble.borradas).toEqual([]);
+  });
+});
+
+// ─────────────── [ICR.Z1.14] la cola con SUMA: el orden deja de importar ───────────────
+
+describe('[ICR.Z1.14] una captura que SUMA (o un deshacer) no puede pisar a nadie: sale siempre, en cualquier orden', () => {
+  beforeEach(() => { vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true); });
+  afterEach(() => { TestBed.resetTestingModule(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  /** Como el escenario 3) de T0: la vieja rechazada, la nueva ya subió, se arregla la causa y se reintenta solo. */
+  async function escenario(tipo: 'add' | undefined) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T10:00:00Z'));
+    const doble = dobleDeDexie([]);
+    let rack404 = true;
+    const post = respondeCon((uuid) => (uuid === 'vieja' && rack404 ? errApi(404, { message: 'Ese rack no existe en este almacén.' }) : {}));
+    const svc = montarCon(doble, post);
+    await svc.queueScan({ scan_uuid: 'vieja', count_id: 'folio-1', barcode: '7501', quantity: 8, aisle_id: 'rack-3', capture_pass: 1, capture_kind: tipo });
+    await svc.flush();
+    vi.setSystemTime(new Date('2026-12-01T10:01:00Z'));
+    await svc.queueScan({ scan_uuid: 'nueva', count_id: 'folio-1', barcode: '7501', quantity: 5, aisle_id: 'rack-3', capture_pass: 1, capture_kind: tipo });
+    await svc.flush();
+    rack404 = false;
+    vi.setSystemTime(new Date('2026-12-01T10:10:00Z'));
+    post.mockClear();
+    await svc.flush();
+    return { automatico: enviados(post).map((m) => m['scan_uuid']), doble };
+  }
+
+  it('con `add` la vieja SALE sola al reintentar (suma: el orden no importa) y no queda «reemplazada»', async () => {
+    const e = await escenario('add');
+    expect(e.automatico).toEqual(['vieja']);
+    expect(e.doble.tabla.get('vieja')).toMatchObject({ sincronizado: true });
+    expect(e.doble.tabla.get('vieja')?.solo_manual).toBeUndefined();
+  });
+
+  it('CONTROL — sin `capture_kind` (captura guardada por la versión anterior) se sigue protegiendo como antes', async () => {
+    const e = await escenario(undefined);
+    expect(e.automatico).toEqual([]);
+    expect(e.doble.tabla.get('vieja')).toMatchObject({ estado: 'rechazado', solo_manual: 'reemplazada' });
+  });
+
+  it('el POST dice qué ES la captura; la de la versión anterior viaja SIN la llave (el servidor reemplaza)', async () => {
+    const doble = dobleDeDexie([]);
+    const post = respondeCon(() => ({}));
+    const svc = montarCon(doble, post);
+    await svc.queueScan({ scan_uuid: 's1', count_id: 'f', product_id: 'p', quantity: 12, capture_pass: 1, capture_kind: 'add' });
+    await svc.queueScan({ scan_uuid: 's2', count_id: 'f', product_id: 'p', quantity: 9, capture_pass: 1, capture_kind: 'replace' });
+    await svc.queueScan({ scan_uuid: 's3', count_id: 'f', product_id: 'p', quantity: 9, capture_pass: 1, undo_of: 's2' });
+    await svc.queueScan({ scan_uuid: 's4', count_id: 'f', product_id: 'p', quantity: 4, capture_pass: 1 });
+    await svc.flush();
+    const por = Object.fromEntries(enviados(post).map((b) => [String(b['scan_uuid']), b]));
+    expect(por['s1']).toMatchObject({ capture_kind: 'add' });
+    expect(por['s2']).toMatchObject({ capture_kind: 'replace' });
+    expect(por['s3']).toMatchObject({ undo_of: 's2' });
+    expect(Object.keys(por['s4'])).not.toContain('capture_kind');
+    expect(Object.keys(por['s4'])).not.toContain('undo_of');
+  });
+
+  it('«Deshacer» de lo que no subió lo QUITA de la cola; lo que ya subió no (ahí se manda un undo_of)', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const doble = dobleDeDexie([]);
+    const svc = montarCon(doble, respondeCon(() => ({})));
+    await svc.queueScan({ scan_uuid: 'local', count_id: 'f', product_id: 'p', quantity: 9, capture_pass: 1, capture_kind: 'add' });
+    expect(svc.pending()).toBe(1);
+    expect(await svc.quitarSiNoSubio('local')).toBe(true);
+    expect(doble.tabla.has('local')).toBe(false);
+    expect(svc.pending()).toBe(0);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    await svc.queueScan({ scan_uuid: 'subida', count_id: 'f', product_id: 'p', quantity: 9, capture_pass: 1, capture_kind: 'add' });
+    await svc.flush();
+    expect(await svc.quitarSiNoSubio('subida')).toBe(false);
+    expect(doble.tabla.get('subida')).toMatchObject({ sincronizado: true });
+    expect(await svc.quitarSiNoSubio('no-existe')).toBe(false);
+  });
+
+  it('no se avisa lo que la persona PIDIÓ («Corregir», deshacer, sumar a lo suyo); sí el reemplazo de una pantalla vieja', async () => {
+    const doble = dobleDeDexie([]);
+    const post = respondeCon((uuid) => ({
+      corr: { capture_mode: 'correction', previous_own_qty: 18 },
+      vieja: { capture_mode: 'correction', previous_own_qty: 4 },
+      suma: { capture_mode: 'summed', previous_own_qty: 12 },
+      otro: { capture_mode: 'added', other_captures: [{ aisle_code: 'BA05', counted_by_name: 'Beto' }] },
+      des: { capture_mode: 'correction' },
+    } as Record<string, unknown>)[uuid]);
+    const svc = montarCon(doble, post);
+    await svc.queueScan({ scan_uuid: 'corr', count_id: 'f', product_id: 'p', quantity: 9, capture_pass: 1, capture_kind: 'replace' });
+    await svc.queueScan({ scan_uuid: 'vieja', count_id: 'f', product_id: 'q', quantity: 6, capture_pass: 1 });
+    await svc.queueScan({ scan_uuid: 'suma', count_id: 'f', product_id: 'r', quantity: 6, capture_pass: 1, capture_kind: 'add' });
+    await svc.queueScan({ scan_uuid: 'otro', count_id: 'f', product_id: 's', quantity: 6, capture_pass: 1, capture_kind: 'add' });
+    await svc.queueScan({ scan_uuid: 'des', count_id: 'f', product_id: 't', quantity: 6, capture_pass: 1, undo_of: 'x' });
+    await svc.flush();
+    expect(svc.avisosDeCaptura().map((a) => a.scan_uuid).sort()).toEqual(['otro', 'vieja']);
   });
 });

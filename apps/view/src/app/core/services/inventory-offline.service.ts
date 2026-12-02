@@ -12,6 +12,15 @@ import {
 /** `[ICR.T0]` Una captura con el nombre del producto, para no mostrarle a nadie un UUID. */
 export type CapturaConNombre = InventoryScanPending & { nombre: string | null };
 
+/**
+ * ⭐⭐ `[ICR.Z1.14]` Una captura en la cola, con lo que ES. Los dos campos no van indexados (Dexie no
+ * sube de versión) y una captura guardada por la versión anterior no los trae: ésa viaja sin
+ * `capture_kind` y el servidor la trata como siempre (reemplaza), que es lo que quiso decir.
+ *  · `capture_kind`: `add` suma (lo normal desde Z1.14) · `replace` es «Corregir».
+ *  · `undo_of`: deshace la captura con ese `scan_uuid` (no trae cantidad que contar).
+ */
+export type CapturaEnCola = InventoryScanPending & { capture_kind?: 'add' | 'replace'; undo_of?: string | null };
+
 /** `[ICR.T0]` Quién pide el reintento: la persona (`manual`) o un disparador en que la causa pudo cambiar. */
 export type CausaDeReintento = 'sesion' | 'fase' | 'rack' | 'avance' | 'manual';
 
@@ -38,6 +47,7 @@ export interface AvisoDeCaptura {
   product_name: string | null;
   /** `correction` pisó tu número anterior en ESTE rack · `added` se sumó a lo de otro rack. */
   capture_mode: 'correction' | 'added';
+  // `[ICR.Z1.14]` `summed` (se sumó a lo TUYO en este rack) no es aviso: la pantalla ya dice «llevas 18 (12 + 6)».
   /** Tu número anterior, sólo en `correction`. */
   previous_own_qty: number | null;
   /** Dónde y quién contó antes. ⛔ Sin cantidad: el conteo es ciego. */
@@ -63,7 +73,7 @@ export interface AvisoDeCaptura {
 interface RespuestaDeCaptura {
   sku?: string | null;
   product_name?: string | null;
-  capture_mode?: 'first' | 'correction' | 'added';
+  capture_mode?: 'first' | 'correction' | 'summed' | 'added';
   previous_own_qty?: number | null;
   other_captures?: { aisle_code?: string | null; counted_by_name?: string | null }[];
 }
@@ -174,9 +184,12 @@ export class InventoryOfflineService {
    * `[ICR.M13]` Guarda el aviso sólo cuando hay algo que advertir. Un `first` —nadie lo había
    * contado— es el caso normal y **no genera ruido**: avisar de todo es no avisar de nada.
    */
-  private registrarAviso(s: InventoryScanPending & { capture_pass: number }, res: RespuestaDeCaptura | null | undefined) {
+  private registrarAviso(s: CapturaEnCola & { capture_pass: number }, res: RespuestaDeCaptura | null | undefined) {
     const modo = res?.capture_mode;
     if (modo !== 'correction' && modo !== 'added') return;
+    // ⭐ `[ICR.Z1.14]` Deshacer no se avisa, y una corrección PEDIDA («Corregir») tampoco: la
+    //    persona ya sabe que reemplazó. Sólo se avisa el reemplazo de una pantalla vieja.
+    if (s.undo_of || (modo === 'correction' && s.capture_kind === 'replace')) return;
     const aviso: AvisoDeCaptura = {
       scan_uuid: s.scan_uuid,
       sku: res?.sku ?? null,
@@ -395,9 +408,13 @@ export class InventoryOfflineService {
     capture_pass: number | null;
     /** `[ICR.T0]` La última vuelta que la pantalla conocía, aunque fuera vieja (`null` = nunca). */
     fase_vista?: number | null;
+    /** ⭐ `[ICR.Z1.14]` `add` suma (lo normal) · `replace` = «Corregir». Sin él: como antes (reemplaza). */
+    capture_kind?: 'add' | 'replace';
+    /** ⭐ `[ICR.Z1.14]` Deshacer la captura con este `scan_uuid`. */
+    undo_of?: string | null;
   }): Promise<void> {
     const ahora = new Date().toISOString();
-    await this.db.inventoryScans.put({
+    const fila: CapturaEnCola = {
       scan_uuid: scan.scan_uuid,
       count_id: scan.count_id,
       product_id: scan.product_id ?? null,
@@ -415,8 +432,25 @@ export class InventoryOfflineService {
       intentos_fallidos: 0,
       ultimo_intento: '',
       estado: 'pendiente',
-    });
+      ...(scan.capture_kind ? { capture_kind: scan.capture_kind } : {}),
+      ...(scan.undo_of ? { undo_of: scan.undo_of } : {}),
+    };
+    await this.db.inventoryScans.put(fila);
     await this.refreshPending();
+  }
+
+  /**
+   * ⭐ `[ICR.Z1.14]` **Deshacer lo que todavía no subió**: si la captura sigue en este teléfono y
+   * no se está mandando, se quita de la cola — nunca llegó al folio, así que deshacerla es que no
+   * exista. Devuelve `false` si ya subió (o se está subiendo): entonces se encola un `undo_of`.
+   */
+  async quitarSiNoSubio(scanUuid: string): Promise<boolean> {
+    if (this.flushing) return false;
+    const s = await this.db.inventoryScans.get(scanUuid);
+    if (!s || s.sincronizado) return false;
+    await this.db.inventoryScans.delete(scanUuid);
+    await this.refreshPending();
+    return true;
   }
 
   /**
@@ -690,7 +724,7 @@ export class InventoryOfflineService {
       const ahora = Date.now();
       const forzar = new Set(opts.forzar ?? []);
       const aunque = new Set(opts.aunqueHayaMasNueva ?? []);
-      const pend: (InventoryScanPending & { capture_pass: number })[] = [];
+      const pend: (CapturaEnCola & { capture_pass: number })[] = [];
       // ⛔⛔ `[ICR.T0]` EN ORDEN DE CAPTURA, uno por uno: el servidor se queda con la que llega al
       // último por (rack, persona). Dexie las devuelve por `scan_uuid`, que es aleatorio.
       for (const s of enOrdenDeCaptura(all)) {
@@ -714,7 +748,10 @@ export class InventoryOfflineService {
           sale con el «Reenviar» de SU fila (`aunqueHayaMasNueva`). Si las dos están pendientes
           no hace falta: salen las dos en orden de captura y la nueva gana sola.
         */
-        if (!aunque.has(s.scan_uuid) && hayCapturaMasNuevaSincronizada(s, all)) {
+        // ⭐ `[ICR.Z1.14]` Una que SUMA (o un deshacer) no puede pisar a nadie: el orden no importa y sale siempre.
+        const conTipo = s as CapturaEnCola;
+        const conmuta = conTipo.capture_kind === 'add' || !!conTipo.undo_of;
+        if (!conmuta && !aunque.has(s.scan_uuid) && hayCapturaMasNuevaSincronizada(s, all)) {
           if (s.solo_manual !== 'reemplazada') {
             await this.db.inventoryScans.update(s.scan_uuid, {
               estado: 'rechazado',
@@ -742,6 +779,10 @@ export class InventoryOfflineService {
               // servidor lo toma como «sin rack»—, y nunca se manda vacío.
               ...(s.aisle_id ? { aisle_id: s.aisle_id } : {}),
               ...(s.product_id ? { product_id: s.product_id } : { barcode: s.barcode }),
+              // ⭐ `[ICR.Z1.14]` Qué ES la captura. Una guardada por la versión anterior no lo trae y
+              //    el servidor la trata como siempre (reemplaza).
+              ...(s.capture_kind ? { capture_kind: s.capture_kind } : {}),
+              ...(s.undo_of ? { undo_of: s.undo_of } : {}),
               // `[ICR.T0]` La hora del teléfono. El servidor todavía no la lee (T2): es opcional.
               captured_at: s.captured_at ?? s.client_ts,
             }),
