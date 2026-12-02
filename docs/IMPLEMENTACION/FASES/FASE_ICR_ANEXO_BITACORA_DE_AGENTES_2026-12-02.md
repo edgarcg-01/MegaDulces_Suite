@@ -21,6 +21,10 @@
 | **E** · Kepler y exportación | 7 | Lotes N-A-30/N-D-30 con fecha del corte, acuse, escritor registrado y apagado | ✅ entregado · 24 pruebas (11 puras, 9 IT, 4 de arranque) · 7 mutaciones en rojo | `144d7ad5b` + `3116b6dfb` (fuente única `adjustment_qty`, 27 pruebas) · ruta de la pantalla en integración |
 | **F** · pantalla del contador | 4 | ICR.UI.8 (rack ancla + ventana) · Z1.14 (sumar + deshacer + doble toque) · «Está vacío» · Z1.13 | ✅ entregado · 10/10 IT + 72/72 conjuntas · 133/133 front · mutaciones en rojo | `13e226022` (submitCount y comercial.service en integración) |
 | **H** · conteo por nivel | 4 | ICR.Z1.3 (la captura lleva el nivel: se escanea la etiqueta TC061, TC062… sin botón) · niveles sin visitar se declaran vacíos al cerrar el rack · ICR.Z0.8 (el conteo agrega al mapa lo encontrado y propone quitar lo no encontrado) | 🔨 trabajando (dueño de submitCount y la pantalla del contador desde que F entregó) | — |
+| **Simulación** (tester, no construye) | 0–8 | Inventario de punta a punta contra la hoja del PM | ✅ corrida 1: 9 de 10 renglones, exportación exacta, 5 de 5 rechazos; 3 defectos con dueño | `c94b8a21a` |
+| **Auditoría de diseño** (sólo lectura) | 4–8 | Seis pantallas con `auditoria-diseno` + `modern-web-guidance`, claro y oscuro, usuario sin capacitación con lector | ✅ entregada: veracidad 🔴, alcance 🔴, respeto 🔴, comprensión 🟠, sencillez 🟠, contraste 🟠; 10 arreglos priorizados | (informe en el chat del PM; correcciones repartidas) |
+| **I** · integración | — | Pendientes de integración + defectos de la simulación + hallazgos de detalle y ajuste | 🔨 trabajando | — |
+| **J** · pantallas supervisor, abrir folio, acta, reporte | 4–8 | Hallazgos de la auditoría en esas pantallas | 🔨 trabajando | — |
 | **G** · indicadores y reporte final | 8 | ICR.Z.A3 · reporte final · rastro por producto | ✅ entregado · 34 pruebas (25 puras, 5 IT, 4 de cableado) · mutaciones en rojo · scripts idénticos contra prod | `d9745c9d6` (módulo, index y ruta en integración) · rastro bajado a 121–229 ms con resultado idéntico contra prod (`df00df125`) |
 
 ## 2. Contratos publicados (lo que un agente le da a otro)
@@ -55,6 +59,10 @@
 | 10 | C | Los negativos sin contar entran a la hoja de recuento en su propio grupo; la condición 2 no es verde sin ellos |
 | 11 | E | El ajuste a Kepler se calcula contra la foto con negativos (−5 contado en 0 = entrada de 5) |
 | 12 | H | **Pedido de Edgar:** se cuenta por rack, pero el contador dice el nivel escaneando su etiqueta (TC061 → nivel 1, TC062 → nivel 2), sin botón; al cerrar, cada nivel sin visitar se declara vacío o se cuenta; el conteo completa el mapa (agrega solo, propone quitar). Supersede la nota «una etiqueta por anaquel basta» de ICR.Z1.3 |
+| 18 | H, I, J | **Criterio de Edgar para toda pantalla:** usuario sin capacitación; contador en teléfono/tableta con lector; guía el siguiente paso; vocabulario del piso; skills `diseno` + `modern-web-guidance` + `auditoria-diseno`; validar claro y oscuro |
+| 19 | H | Simulación: caja con factor 1 por omisión = sin equivalencia (nunca 1); el producto que el contador ya contó en la vuelta 1 no lo atora: «déjalo, lo cuenta otra persona» y va a la lista del supervisor; hora del teléfono en la bitácora |
+| 20 | I | Simulación: el reporte lee `adjustment_qty`; cada acta evalúa su vuelta; el supervisor puede cambiar la causa de un pasado a cero; `dentro_tolerancia` automático |
+| 21 | H, I, J | Auditoría: doble captura como ventana bloqueante; el detalle del folio no muestra cantidades ni teórico mientras se cuenta; una lectura fallida nunca se pinta como 0; una sola cobertura (ubicaciones cerradas); abrir un total en 3 controles con capitán obligatorio y umbral 5 % por defecto |
 | 15 | D | El cuadre a cero aplica a **todo folio `full`**, no sólo `full`+`trimestral`: depender de elegir el ritmo en un diálogo es el error humano que se evita |
 | 16 | E | El exportador lee `adjustment_qty` de D (una sola fuente); su cálculo propio queda como control y, si difiere, no genera el lote |
 | 17 | C | `getProgress` pasa el acta a `bloqueosParaReconciliar`; la pantalla muestra `sin_acta_de_cobertura`, `sin_causa` y la segunda firma |
