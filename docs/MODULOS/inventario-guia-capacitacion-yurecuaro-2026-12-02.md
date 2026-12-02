@@ -30,6 +30,24 @@
 
 **Estimación del tiempo** (se medirá mañana para ajustar los siguientes inventarios): unas 2,500 capturas por vuelta; con unas 23 personas contando, **cada vuelta toma entre 2 y 3 horas**. Son dos vueltas.
 
+## 2b. El día, etapa por etapa (así lo manda el plan)
+
+El método es **cuadre a cero**: al final, la existencia es exactamente lo contado, y lo que nadie encontró queda en cero, pero sólo después de que **otra persona lo buscó y confirmó que no está**. Cada diferencia termina con su causa.
+
+**Reglas del método, para los líderes:** quien cuida la mercancía no la cuenta ni aprueba el ajuste · no se ajusta nada antes de recontar e investigar · cada diferencia lleva su causa; lo que no se explica se declara «merma desconocida» · se reporta la diferencia neta **y** la bruta.
+
+| Etapa | Qué se hace mañana | Quién | Con qué |
+|---|---|---|---|
+| 2 · Preparación | Apartar con letrero lo dañado, las devoluciones y lo ajeno; juntar cajas abiertas; teléfonos cargados y con catálogo descargado | Encargado y supervisores | Esta guía |
+| 3 · Corte | Cerrar la tienda; cancelar el folio de prueba; **abrir el folio total en ese momento** (la foto); generar el **acta de corte** | Capitán y Sistemas | `database/scripts/icr/acta-de-corte.js` + firmas |
+| 4 · Conteo, vuelta 1 | Conteo ciego por anaquel (§4) | Contadores | Pantalla de conteo |
+| 5 · Cobertura | **Hoja de recuento de «pasan a cero»**; otra persona busca cada producto: si está, lo captura; **si no está, captura 0 a propósito**. Muestra por zona. Acta de cobertura firmada. Recién entonces se avanza | Recuento, supervisores, capitán | `database/scripts/icr/pasan-a-cero.js` + §10 |
+| 4 y 5 · Vuelta 2 | Igual, con otras personas | Todos | Lo mismo |
+| 6 · Conciliación | Lo que no cuadra entre vueltas se recuenta por un tercero; lo que siga sin cuadrar se resuelve con cantidad final y **causa** | Supervisores | Pantalla del folio + §10 |
+| 7 · Ajuste | Reconciliar quien no contó ni resolvió; **no recalcular después**; Sistemas agrega los negativos que no aparecieron y genera el archivo para Kepler | Capitán, Contraloría, Sistemas | `database/scripts/icr/cierre-negativos-y-sobrantes.js` |
+| 8 · Indicadores | Ritmo, tiempo por anaquel y exactitud contra la línea base (61.1 % en septiembre) | Sistemas | `database/scripts/icr/medir-cuadrilla.js` |
+
+
 ---
 
 ## 3. Antes de empezar (lo hace el capitán con Sistemas, antes de las 6 am)
@@ -97,7 +115,7 @@
    - **«En vivo»**: las capturas conforme entran, con quién y a qué hora. **No verás cantidades**: es a propósito.
    - **No toques «Calcular discrepancias» mientras se cuenta.** Manda el folio a revisión y no hay vuelta atrás.
 4. **Resuelve las dudas del piso**: códigos no reconocidos, cajas raras («× 1»), mercancía que no es de la tienda, dos productos que se parecen.
-5. **Avanzar a la segunda vuelta**: cuando la primera esté completa, avanza de fase. Si faltan productos, el sistema te dice **cuáles y en qué anaquel**: mándalos a contar antes de avanzar. **«Avanzar igual»** sólo con el OK del capitán, y **anota el motivo** en la bitácora de la mesa (hoy el sistema todavía no lo pide).
+5. **Avanzar a la segunda vuelta**: antes, la compuerta (§2b): la hoja de recuento de «pasan a cero» (si el producto está, se captura; si no, se captura 0 a propósito, siempre por otra persona), la muestra de tu zona y el acta de cobertura firmada. Recién entonces avanza de fase. **«Avanzar igual»** sólo con el OK del capitán, y **anota el motivo** en la bitácora de la mesa (hoy el sistema todavía no lo pide).
 6. **Segunda vuelta:** igual que la primera. El sistema reparte a otras personas.
 7. **Revisión de diferencias** (al terminar la segunda vuelta): el sistema compara las dos vueltas solo.
    - Donde coinciden, queda confirmado.
@@ -150,3 +168,45 @@
 ## 9. Qué vamos a medir mañana
 
 Con el conteo de mañana se medirá, por primera vez con datos reales, **cuántas capturas hace una persona por hora, cuánto tarda cada anaquel y cuántas veces tuvo que intervenir un supervisor**. Con eso se calcula cuánta gente hace falta en las demás tiendas. Por eso importa **trabajar con señal**: el sistema registra la hora en que cada captura llega.
+
+---
+
+## 10. Formatos para imprimir
+
+### Acta de corte
+La genera Sistemas a la hora de corte: el último documento de cada tipo antes del corte, el primero después y lo que está en tránsito. Se imprime y la firman el capitán y el encargado, con la hora.
+
+### Acta de cobertura (al terminar cada vuelta)
+
+| Condición | Cifra | ¿Cumplida? |
+|---|---|---|
+| 1. Todos los anaqueles cerrados, incluidos los vacíos | __ de __ | |
+| 2. Cada producto de «pasan a cero» recontado por otra persona | __ de __ | |
+| 3. Sobrantes revisados | __ de __ | |
+| 4. Lo que está fuera del recorrido declarado: tránsito, camionetas, mercancía de terceros | sí / no | |
+| 5. Muestra por zona aprobada (tienda y bodega) | __ de 2 | |
+
+Sin las cinco cumplidas no se avanza. Firman: capitán y supervisores.
+
+### Muestra por zona (un supervisor por zona)
+Por zona, 20 productos: 10 al azar y 10 de los más caros o que se confunden. La mitad del anaquel a la pantalla (lo que ves está capturado) y la mitad de la pantalla al anaquel (lo capturado existe). **Si fallan más de 2 de 20, esa zona se recuenta entera con otro equipo.**
+
+| # | Producto | Sentido | Anaquel | ¿Coincide? |
+|---|---|---|---|---|
+| 1 | | | | |
+
+### Orden de investigación de una diferencia
+1. Recontar con otra persona.
+2. Documento del lado equivocado del corte (ver el acta de corte).
+3. Unidad o caja mal convertida.
+4. Producto parecido: faltante de uno y sobrante de otro del mismo tipo.
+5. Está en otro anaquel o en otra sucursal.
+6. Error de captura.
+7. Merma conocida no registrada: caducidad o daño.
+8. Lo que queda es **merma desconocida**, declarada con su monto.
+
+### Bitácora de excepciones (la lleva la mesa)
+
+| Hora | Qué pasó | Quién decidió | Motivo |
+|---|---|---|---|
+| | | | |
