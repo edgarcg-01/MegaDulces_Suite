@@ -1204,7 +1204,11 @@ export class InventoryCountService {
       //
       // No puede ser un índice: tendría que mirar la tabla de ítems Y el estado del folio
       // padre, y un índice parcial no cruza tablas. Va acá, antes de crear nada.
-      const choque = await trx('commercial.inventory_count_items as i')
+      // ⭐ `[ICR.Z.PRUEBA]` (Edgar, 2-dic: capacitar en Yurécuaro con el total real ya abierto) Un folio de
+      // PRUEBA no ajusta nada —no va a Kepler (409 FOLIO_DE_PRUEBA) y las vistas de existencia lo excluyen—,
+      // así que no hay segundo ajuste que pise al primero: el candado no aplica. Convive con el real por
+      // otro ritmo (el índice único es almacén+ritmo).
+      const choque = prueba ? null : await trx('commercial.inventory_count_items as i')
         .join('commercial.inventory_counts as c', 'c.id', 'i.count_id')
         .where('c.warehouse_id', dto.warehouse_id)
         .whereIn('c.status', VIVOS)
