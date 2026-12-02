@@ -250,8 +250,8 @@ suite('[ICR.Z1.6] La compuerta en el sistema (Postgres real, transacción revert
   });
 
   it('⭐ [ICR.Z1.5] la muestra: ciega y estable; coincide lo calcula el servidor; > 2 diferencias = falla y ronda nueva', async () => {
-    const m1 = await gateSvc(U.sup).proponerMuestra(folio, 'T');
-    const m1b = await gateSvc(U.sup).proponerMuestra(folio, 'T');
+    const m1 = await gateSvc(U.sup).proponerMuestra(folio, 'TA');
+    const m1b = await gateSvc(U.sup).proponerMuestra(folio, 'TA');
     expect(m1.renglones).toEqual(m1b.renglones); // estable al recargar
     expect(m1.ronda).toBe(1);
     expect(m1.renglones.length).toBeGreaterThan(0);
@@ -259,27 +259,27 @@ suite('[ICR.Z1.6] La compuerta en el sistema (Postgres real, transacción revert
 
     // Una persona dice que TODO falta del anaquel: captura→anaquel no coincide, anaquel→captura sí si no se capturó.
     const todoNo = await gateSvc(U.sup).guardarMuestra(folio, {
-      zona: 'T', ronda: 1, renglones: m1.renglones.map((x) => ({ direccion: x.direccion, elegido: x.elegido, ubicacion_id: x.ubicacion_id, item_id: x.item_id, en_anaquel: false })),
+      zona: 'TA', ronda: 1, renglones: m1.renglones.map((x) => ({ direccion: x.direccion, elegido: x.elegido, ubicacion_id: x.ubicacion_id, item_id: x.item_id, en_anaquel: false })),
     });
     const capturados = m1.renglones.filter((x) => x.direccion === 'captura_a_anaquel').length;
     expect(capturados).toBeGreaterThan(2);
     // La ronda 1 falló: lo que vuelve ya es la ronda 2, vacía, avisando que la anterior falló.
     expect(todoNo).toMatchObject({ ronda: 2, ronda_anterior_fallo: true, revisadas: 0, fallas: 0, resultado: 'pendiente' });
     let c = await gateSvc(U.sup).gate(folio);
-    expect(c.muestras.find((x) => x.zona === 'T')).toMatchObject({ ronda: 1, resultado: 'fallo', fallas: capturados });
-    expect(cond(c, 5).faltan.items.find((x) => x.clave === 'T')?.estado).toBe('fallo');
+    expect(c.muestras.find((x) => x.zona === 'TA')).toMatchObject({ ronda: 1, resultado: 'fallo', fallas: capturados });
+    expect(cond(c, 5).faltan.items.find((x) => x.clave === 'TA')?.estado).toBe('fallo');
 
     // Ronda 2: lo capturado está; B (no capturado) no está → todo coincide.
     const m2 = await gateSvc(U.sup).guardarMuestra(folio, {
-      zona: 'T', ronda: 2, renglones: todoNo.renglones.map((x) => ({ direccion: x.direccion, elegido: x.elegido, ubicacion_id: x.ubicacion_id, item_id: x.item_id, en_anaquel: x.direccion === 'captura_a_anaquel' })),
+      zona: 'TA', ronda: 2, renglones: todoNo.renglones.map((x) => ({ direccion: x.direccion, elegido: x.elegido, ubicacion_id: x.ubicacion_id, item_id: x.item_id, en_anaquel: x.direccion === 'captura_a_anaquel' })),
     });
     expect(m2).toMatchObject({ ronda: 2, fallas: 0, resultado: 'aprobada' });
     // Ronda vieja → 409.
-    expect((await rechazo(gateSvc(U.sup).guardarMuestra(folio, { zona: 'T', ronda: 1, renglones: [] }))).status).toBe(400);
+    expect((await rechazo(gateSvc(U.sup).guardarMuestra(folio, { zona: 'TA', ronda: 1, renglones: [] }))).status).toBe(400);
 
-    const mb = await gateSvc(U.sup).proponerMuestra(folio, 'B');
+    const mb = await gateSvc(U.sup).proponerMuestra(folio, 'BA');
     await gateSvc(U.sup).guardarMuestra(folio, {
-      zona: 'B', ronda: mb.ronda, renglones: mb.renglones.map((x) => ({ direccion: x.direccion, elegido: x.elegido, ubicacion_id: x.ubicacion_id, item_id: x.item_id, en_anaquel: false })),
+      zona: 'BA', ronda: mb.ronda, renglones: mb.renglones.map((x) => ({ direccion: x.direccion, elegido: x.elegido, ubicacion_id: x.ubicacion_id, item_id: x.item_id, en_anaquel: false })),
     });
     c = await gateSvc(U.sup).gate(folio);
     expect(cond(c, 5).estado).toBe('cumplida');
@@ -333,7 +333,7 @@ suite('[ICR.Z1.6] La compuerta en el sistema (Postgres real, transacción revert
       tenant_id: M, count_id: f4, aisle_id: R.TA01, pass: 1, status: 'taken', holder_id: U.ana, taken_at: trx.fn.now(), held_by: trx.raw('ARRAY[?]::uuid[]', [U.ana]),
     });
     const abierto = await gateSvc(U.sup).rackDetail(f4, R.TA01);
-    expect(abierto.anaquel).toMatchObject({ codigo: 'TA01', zona: 'T' });
+    expect(abierto.anaquel).toMatchObject({ codigo: 'TA01', zona: 'TA' });
     const v1 = abierto.vueltas[0];
     expect(v1).toMatchObject({ vuelta: 1, estado: 'tomada', ciega: true, tiene: 'Gate ana', capturas: 1 });
     expect(v1.capturados).toHaveLength(1);
@@ -355,16 +355,16 @@ suite('[ICR.Z1.6] La compuerta en el sistema (Postgres real, transacción revert
     const tieneCapitan = (await trx.raw(`SELECT 1 FROM information_schema.columns WHERE table_schema='commercial' AND table_name='inventory_counts' AND column_name='captain_user_id'`)).rows.length > 0;
     let c = await gateSvc(U.sup).gate(folio);
     expect(c.alcance).toEqual({ rol: 'supervisor', zonas: null, aviso: expect.stringContaining('Sin zona asignada') });
-    expect(c.mapa.map((x) => x.zona).sort()).toEqual(['B', 'T', 'T']);
+    expect(c.mapa.map((x) => x.zona).sort()).toEqual(['BA', 'TA', 'TA']);
 
     // Zona fuera del mapa → 400; quien no es supervisor del folio → 400.
     expect((await rechazo(gateSvc(U.sup).asignarZonas(folio, { user_id: U.sup, zonas: ['X'] }))).status).toBe(400);
-    expect((await rechazo(gateSvc(U.sup).asignarZonas(folio, { user_id: U.otro_sup, zonas: ['T'] }))).status).toBe(400);
-    const z = await gateSvc(U.sup).asignarZonas(folio, { user_id: U.sup, zonas: ['T'] });
-    expect(z.supervisores).toEqual([{ user_id: U.sup, nombre: 'Gate sup', zonas: ['T'] }]);
-    expect(z.zonas_del_mapa).toEqual(['B', 'T']);
+    expect((await rechazo(gateSvc(U.sup).asignarZonas(folio, { user_id: U.otro_sup, zonas: ['TA'] }))).status).toBe(400);
+    const z = await gateSvc(U.sup).asignarZonas(folio, { user_id: U.sup, zonas: ['TA'] });
+    expect(z.supervisores).toEqual([{ user_id: U.sup, nombre: 'Gate sup', zonas: ['TA'] }]);
+    expect(z.zonas_del_mapa).toEqual(['BA', 'TA']);
     c = await gateSvc(U.sup).gate(folio);
-    expect(c.alcance).toEqual({ rol: 'supervisor', zonas: ['T'], aviso: null });
+    expect(c.alcance).toEqual({ rol: 'supervisor', zonas: ['TA'], aviso: null });
 
     if (tieneCapitan) {
       await trx('commercial.inventory_counts').where({ id: folio }).update({ captain_user_id: U.otro_sup });

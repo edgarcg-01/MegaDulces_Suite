@@ -113,7 +113,7 @@ suite('[ICR.UI.S] lecturas del supervisor (Postgres real, transacción revertida
       ])
       .onConflict()
       .ignore();
-    await trx('commercial.inventory_count_supervisor_zones').insert({ tenant_id: M, count_id: id, user_id: U.zsup, zona: 'B', created_by: U.sup, updated_by: U.sup });
+    await trx('commercial.inventory_count_supervisor_zones').insert({ tenant_id: M, count_id: id, user_id: U.zsup, zona: 'BA', created_by: U.sup, updated_by: U.sup });
     return id;
   }
   const contar = (folio: string, uid: string, p: string, quantity: number, extra: Partial<SubmitCountDto> = {}) =>

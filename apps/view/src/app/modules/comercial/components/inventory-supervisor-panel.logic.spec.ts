@@ -22,6 +22,7 @@ import {
   vueltaUnoTermino,
   type FilaDeCola,
 } from './inventory-supervisor-panel.logic';
+import { ROTULO_ZONA } from './inventory-supervisor-panel.logic';
 import { notasDelFolio } from '../pages/comercial-inventory-session-detail.component';
 
 /**
@@ -254,5 +255,11 @@ describe('⭐⭐ [ICR.UI.14] faseDelSupervisor: una frase y UNA acción', async 
   it('revisión y cerrado: sólo la frase', () => {
     expect(faseDelSupervisor({ ...base, status: 'review' })).toMatchObject({ fase: 'revision', accion: null });
     expect(faseDelSupervisor({ ...base, status: 'cancelled' })).toMatchObject({ fase: 'cerrado', frase: 'Folio cancelado.' });
+  });
+});
+
+describe('[ICR.Z1.27] el rótulo de la zona del supervisor (zona + pasillo)', () => {
+  it('TA → Tienda · pasillo A; BA → Bodega · pasillo A; T/B solas; - fuera de anaquel', () => {
+    expect(['TA', 'TC', 'BA', 'T', 'B', '-'].map(ROTULO_ZONA)).toEqual(['Tienda · pasillo A', 'Tienda · pasillo C', 'Bodega · pasillo A', 'Tienda', 'Bodega', 'Mercancía fuera de anaquel']);
   });
 });

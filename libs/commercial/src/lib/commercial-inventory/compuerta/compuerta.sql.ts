@@ -61,6 +61,7 @@ import { joinCostoConfiable, vistaDeCostoLista } from '../costo-del-inventario';
 import { MISMO_RACK, NIVEL_ACTIVO, capturasVivasConNivel, leerLoCuentaOtro, type CapturaConNivel } from '../niveles-del-rack';
 // `[ICR.Z1.17]` Lo anotado sin nombre en todo el folio: bloquea la firma.
 import { contarSinNombre } from '../sin-nombre/sin-nombre.sql';
+import { zonaDelSupervisor } from '../supervisor/zona-del-supervisor';
 
 /**
  * Las piezas del modelo que la compuerta necesita. Cada texto es el `motivo` que se publica como
@@ -672,7 +673,8 @@ async function leer(t: Knex.Transaction, countId: string, reloj: () => Date): Pr
     return {
       id: r.id,
       codigo: r.code,
-      zona: r.zona,
+      // `[ICR.Z1.27]` La zona del supervisor es zona + pasillo (TA, TB, BA…).
+      zona: zonaDelSupervisor(r.zona, r.pasillo),
       orden: num(r.walk_sequence),
       estado,
       tomada_por: estado === 'tomada' ? tomada.por : null,

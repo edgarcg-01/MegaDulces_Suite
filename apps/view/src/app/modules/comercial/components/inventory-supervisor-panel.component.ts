@@ -148,6 +148,24 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
             <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="sp-btn" (click)="cargar()" [disabled]="cargando()"><span class="p-button-label">Actualizar</span></button>
           }
         </p>
+        <!-- ⭐ [ICR.Z1.27] Edgar, 2-dic: «4 supervisores: pasillo A, B, C, uno por supervisor, y uno en bodega».
+             Sólo el capitán reparte; cada supervisor puede tener VARIAS zonas (la bodega: BA + BB + BC). -->
+        @if (compuerta()?.alcance?.rol === 'capitan' && zonas(); as z) {
+          @if (z.medido && z.supervisores.length) {
+            <details class="sp-det sp-zonas-det">
+              <summary>Zonas de los supervisores</summary>
+              <ul class="sp-items">
+                @for (s of z.supervisores; track s.user_id) {
+                  <li class="sp-aviso-fila">
+                    <label class="sp-aviso-txt" [for]="'sp-zonas-' + s.user_id"><b>{{ s.nombre }}</b></label>
+                    <p-multiselect [inputId]="'sp-zonas-' + s.user_id" [options]="opcionesZonaMapa()" optionLabel="label" optionValue="value" [ngModel]="s.zonas" (ngModelChange)="asignarZonas(s.user_id, $event)" placeholder="Toda la tienda" appendTo="body" [disabled]="ocupado()" />
+                    @if (msg('zonas:' + s.user_id); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+        }
       </div>
       @if (lecturaCola() === 'error') {
         <p class="sp-falla" role="alert">No se pudo leer la cola de anaqueles.

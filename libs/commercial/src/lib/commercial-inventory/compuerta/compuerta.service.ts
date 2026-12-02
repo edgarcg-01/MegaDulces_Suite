@@ -37,6 +37,7 @@ import {
   type TipoFueraDeRecorrido,
 } from './compuerta';
 import { cteCapturasVivas, leerCompuertaConDetalle, MUESTRA_MAX_FALLAS, MUESTRA_RENGLONES, resultadoDeMuestra } from './compuerta.sql';
+import { zonaDelSupervisorSql } from '../supervisor/zona-del-supervisor';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -929,7 +930,7 @@ export class InventoryGateService {
         : ((await trx('commercial.v_warehouse_racks as r')
             .leftJoin('commercial.warehouse_bins as b', 'b.id', 'r.id')
             .where('r.id', aisleId)
-            .first('r.code', 'b.zona')) as { code: string; zona: string | null } | undefined);
+            .first('r.code', trx.raw(`${zonaDelSupervisorSql('b')} AS zona`))) as { code: string; zona: string | null } | undefined);
       if (!rack) throw new NotFoundException('Ese anaquel no es del mapa.');
 
       const conVacia = await this.hayColumnaVacia(trx);

@@ -46,6 +46,7 @@
 
 // `[ICR.Z1.17]` Los textos del bloqueo «productos sin nombre» (una sola redacción, puros).
 import { BLOQUEO_SIN_NOMBRE_NO_MEDIDO, bloqueoSinNombre } from '../sin-nombre/sin-nombre';
+import { rotuloDeZona } from '../supervisor/zona-del-supervisor';
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // Entrada
@@ -318,7 +319,7 @@ const ROTULO_FUERA: Readonly<Record<TipoFueraDeRecorrido, string>> = {
   terceros: 'Mercancía de terceros',
 };
 
-const ROTULO_ZONA = (z: string): string => (z === 'T' ? 'Tienda' : z === 'B' ? 'Bodega' : z === '-' ? 'Sin zona' : z);
+const ROTULO_ZONA = rotuloDeZona;
 
 /** «1 ubicación» / «2 ubicaciones». */
 function plural(n: number, uno: string, varios: string): string {

@@ -317,7 +317,17 @@ export function haceCuanto(iso: string | null, ahora: number): string {
   return s < 60 ? `hace ${s} s` : `hace ${Math.round(s / 60)} min`;
 }
 
-export const ROTULO_ZONA = (z: string): string => (z === 'T' ? 'Tienda' : z === 'B' ? 'Bodega' : z === '-' ? 'Mercancía fuera de anaquel' : z);
+/**
+ * `[ICR.Z1.27]` La zona del supervisor es zona + pasillo: 'TA' → «Tienda · pasillo A», 'BA' → «Bodega ·
+ * pasillo A»; 'T'/'B' solas → «Tienda»/«Bodega»; '-' → «Mercancía fuera de anaquel». Gemela del servidor:
+ * `rotuloDeZona` (libs/commercial/…/supervisor/zona-del-supervisor.ts), salvo el '-'.
+ */
+export const ROTULO_ZONA = (z: string): string => {
+  if (z === '-') return 'Mercancía fuera de anaquel';
+  const area = z.charAt(0) === 'T' ? 'Tienda' : z.charAt(0) === 'B' ? 'Bodega' : null;
+  if (!area) return z;
+  return z.length > 1 ? `${area} · pasillo ${z.slice(1)}` : area;
+};
 
 /** `[ICR.UI.S]` Las unidades de Kepler en palabras del piso (singular, plural). */
 const UNIDADES_EN_PALABRAS: Readonly<Record<string, readonly [string, string]>> = {
