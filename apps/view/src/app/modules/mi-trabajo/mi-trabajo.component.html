@@ -97,6 +97,15 @@
     -->
   </header>
 
+  <!-- [ICR.Z1.27] Quien tiene un conteo de inventario abierto entra directo a contar. -->
+  @if (folioDeConteo(); as f) {
+    <a class="mt-conteo" routerLink="/almacen/inventory/count">
+      <i class="pi pi-barcode" aria-hidden="true"></i>
+      <span class="mt-conteo-txt">Tienes el conteo <b>{{ f }}</b> abierto</span>
+      <span class="mt-conteo-btn">Contar</span>
+    </a>
+  }
+
   <!-- ══ Dos columnas: el trabajo manda a la izquierda, las puertas ruedan a la derecha ══════ -->
   <div class="mt-body">
 

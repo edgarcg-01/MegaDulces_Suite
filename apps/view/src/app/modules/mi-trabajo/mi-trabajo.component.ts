@@ -11,6 +11,8 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpClient } from '@angular/common/http';
+import { environment } from '../../../environments/environment';
 import { filter, throttleTime } from 'rxjs/operators';
 import { asyncScheduler } from 'rxjs';
 import { Router, RouterLink } from '@angular/router';
@@ -240,6 +242,13 @@ export class MiTrabajoComponent {
   private readonly uso = inject(UsoService);
   private readonly scope = inject(DataScopeService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly http = inject(HttpClient);
+  /**
+   * ⭐ `[ICR.Z1.27]` Edgar, inventario de Yurécuaro 2-dic: «a todos les sale eso» — quien sólo tiene la clave de
+   * CONTAR caía aquí sin ninguna puerta al conteo. Si la persona tiene un folio de conteo vivo asignado, el
+   * aviso de arriba la lleva directo. Sin la clave no se pregunta nada al servidor.
+   */
+  readonly folioDeConteo = signal<string | null>(null);
   /*
    * `[JZ.5]` ⚠️ **Deuda con nombre, no acoplamiento de módulo.** `StoreSocketService` es
    * `providedIn: 'root'` —un singleton de la app por declaración— pero vive físicamente en
@@ -969,6 +978,11 @@ export class MiTrabajoComponent {
   private autoEntrada = false;
 
   constructor() {
+    if (this.perms.has(Permission.COMMERCIAL_INVENTORY_CONTAR)) {
+      this.http.get<{ folio: string }[]>(`${environment.apiUrl}/commercial/inventory/counts/mine`)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({ next: (fs) => this.folioDeConteo.set(fs?.[0]?.folio ?? null), error: () => this.folioDeConteo.set(null) });
+    }
     this.cargarContexto();
     this.cargarTrabajo();
     this.escucharVentaEnVivo();
