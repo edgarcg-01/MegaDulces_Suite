@@ -263,3 +263,40 @@ describe('[ICR.Z1.27] el rótulo de la zona del supervisor (zona + pasillo)', ()
     expect(['TA', 'TC', 'BA', 'T', 'B', '-'].map(ROTULO_ZONA)).toEqual(['Tienda · pasillo A', 'Tienda · pasillo C', 'Bodega · pasillo A', 'Tienda', 'Bodega', 'Mercancía fuera de anaquel']);
   });
 });
+
+describe('⭐⭐ [ICR.UI.16] el supervisor ve lo que se cuenta en OTRA vuelta (INV-2026-00023, 2-dic)', async () => {
+  const { abiertosDeVueltaAnterior, textoCortoEnVuelta, faseDelSupervisor } = await import('./inventory-supervisor-panel.logic');
+  const mapa = [{ id: 'a', codigo: 'TA01', zona: 'TA' }, { id: 'b', codigo: 'TA02', zona: 'TA' }];
+
+  it('folio forzado a la 2.ª: cuenta los anaqueles de la 1.ª todavía abiertos (el montón no cuenta)', () => {
+    const cola = [fila('a', 1, 'taken'), fila('b', 1, 'done'), fila('b', 2, 'taken'), fila(null, 1, 'taken')];
+    const as = anaquelesDelMapa(mapa, cola);
+    expect(abiertosDeVueltaAnterior(as, cola, 2)).toBe(1);
+    expect(abiertosDeVueltaAnterior(as, cola, 1)).toBe(0);
+  });
+
+  it('⛔ la 2.ª no termina mientras quede uno abierto de la 1.ª, aunque los de la 2.ª estén cerrados', () => {
+    const as = anaquelesDelMapa(mapa, []);
+    expect(conteoTermino(as, [fila('a', 1, 'taken'), fila('a', 2, 'done'), fila('b', 1, 'done'), fila('b', 2, 'done')], 2)).toBe(false);
+    expect(conteoTermino(as, [fila('a', 1, 'done'), fila('a', 2, 'done'), fila('b', 1, 'done'), fila('b', 2, 'done')], 2)).toBe(true);
+  });
+
+  it('el cuadro dice la vuelta cuando no es la del folio; en la vuelta del folio, igual que antes', () => {
+    expect(textoCortoEnVuelta('v1_en_curso', 2)).toBe('Contando 1.º');
+    expect(textoCortoEnVuelta('v1_cerrada', 2)).toBe('Sin empezar 2.º');
+    expect(textoCortoEnVuelta('v2_en_curso', 1)).toBe('Contando 2.º');
+    expect(textoCortoEnVuelta('v1_en_curso', 1)).toBe('Contando');
+  });
+
+  it('el anaquel sabe en qué vuelta lo tiene la persona', () => {
+    const as = anaquelesDelMapa(mapa, [fila('a', 1, 'done'), fila('a', 2, 'taken')]);
+    expect(as.find((x) => x.id === 'a')?.vuelta).toBe(2);
+    expect(as.find((x) => x.id === 'b')?.vuelta).toBeNull();
+  });
+
+  it('la frase lo dice primero: «Quedan N anaqueles del 1.er conteo»', () => {
+    const base = { lectura: 'ok' as const, status: 'counting', pass: 2, dobleCiego: true, termino: false, actaFirmada: false, porResolver: 0, cerradas: 3, de: 56 };
+    expect(faseDelSupervisor({ ...base, abiertosAnterior: 9 }).frase).toBe('Quedan 9 anaqueles del 1.er conteo · 2.º conteo: 3 de 56 anaqueles cerrados.');
+    expect(faseDelSupervisor({ ...base, abiertosAnterior: 0 }).frase).toBe('2.º conteo: 3 de 56 anaqueles cerrados.');
+  });
+});

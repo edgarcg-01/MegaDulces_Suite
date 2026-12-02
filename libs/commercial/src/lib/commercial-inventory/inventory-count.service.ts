@@ -57,6 +57,7 @@ import {
 import { resolverDefinicion, type RespuestaDefinicion } from '@megadulces/contracts';
 import { CODIGO_FOLIO_DE_PRUEBA } from '@megadulces/contracts';
 import { anaquelesSinCerrar, leerAnaquelesParaPrueba, leerProductosDeLosRacks, leerRacksElegidos } from './folio-de-prueba.sql';
+import { MENSAJE_SIN_CAPITAN, motivoParaNoSerCapitan, type CapitanDelFolio } from './capitan-del-folio';
 // `[ICR.Z1.8]` La causa que investiga abre su expediente con la MISMA función que `fromCount`.
 import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
 import { capturasVivasConNivel } from './niveles-del-rack';
@@ -4325,6 +4326,11 @@ ${cal.nota}` : cal.nota } : {}),
       const { rows } = await trx.raw(
         `WITH clave AS (
            SELECT u.id,
+                  -- ⭐ [ICR.Z1.29] El permiso de la PERSONA (identity.user_permissions) gana sobre el rol en
+                  -- los dos sentidos, como en el JWT (permiso-efectivo.ts). Sin esto, quien recibió
+                  -- SUPERVISAR o CONTAR por persona no salía en «Asignar» y el folio se veía «sin supervisor».
+                  COALESCE((SELECT up.allow FROM identity.user_permissions up
+                             WHERE up.tenant_id = u.tenant_id AND up.user_id = u.id AND up.permission_key = ?),
                   EXISTS (
                     SELECT 1 FROM identity.role_permissions rp
                      WHERE rp.tenant_id = u.tenant_id
@@ -4333,7 +4339,7 @@ ${cal.nota}` : cal.nota } : {}),
                             OR rp.role_name IN (SELECT ur.role_name
                                                   FROM identity.user_roles ur
                                                  WHERE ur.user_id = u.id))
-                  ) AS tiene
+                  )) AS tiene
              FROM identity.users u
             WHERE u.activo = true
          )
@@ -4360,9 +4366,54 @@ ${cal.nota}` : cal.nota } : {}),
             -- El supervisor responsable abre el detalle (teórico): sólo quien tenga la clave.
             AND (?::boolean OR k.tiene)
           ORDER BY u.nombre NULLS LAST, u.username`,
-        [perm, role === 'counter'],
+        [perm, perm, role === 'counter'],
       );
       return rows;
+    });
+  }
+
+  /** `[ICR.Z1.29]` El capitán del folio: quién ve todas las zonas, reparte y firma el acta. (ASIGNAR) */
+  async getCaptain(countId: string): Promise<CapitanDelFolio> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    return this.tk.run(async (trx) => {
+      await this.getCountOrThrow(trx, countId);
+      const r = (await trx('commercial.inventory_counts as c')
+        .leftJoin('identity.users as u', 'u.id', 'c.captain_user_id')
+        .where('c.id', countId)
+        .first('c.captain_user_id', 'u.username', 'u.nombre')) as CapitanDelFolio | undefined;
+      return { captain_user_id: r?.captain_user_id ?? null, username: r?.username ?? null, nombre: r?.nombre ?? null };
+    });
+  }
+
+  /**
+   * `[ICR.Z1.29]` Cambia el capitán del folio (hasta el 2-dic sólo se podía con SQL directo). Sólo folio en
+   * conteo o revisión, y una persona que exista y esté activa. Deja la línea en `notes`. (ASIGNAR)
+   */
+  async setCaptain(countId: string, userId: string): Promise<CapitanDelFolio> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    if (!UUID.test(String(userId ?? ''))) throw new BadRequestException('Elige a la persona (user_id).');
+    return this.tk.run(async (trx) => {
+      const count = await this.getCountOrThrow(trx, countId);
+      const persona = (await trx('identity.users')
+        .where({ id: userId })
+        .whereNull('deleted_at')
+        .first('id', 'username', 'nombre', 'activo')) as { id: string; username: string; nombre: string | null; activo: boolean | null } | undefined;
+      const motivo = motivoParaNoSerCapitan({ status: String(count.status) }, persona ?? null);
+      if (motivo === 'folio_cerrado') throw new ConflictException(MENSAJE_SIN_CAPITAN[motivo]);
+      if (motivo || !persona) throw new NotFoundException(MENSAJE_SIN_CAPITAN[motivo ?? 'persona_no_existe']);
+      const quien = this.tenantCtx.get()?.username || this.userId() || 'sin usuario';
+      await trx('commercial.inventory_counts')
+        .where({ id: countId })
+        .update({
+          captain_user_id: persona.id,
+          notes: trx.raw(
+            `concat_ws(chr(10), NULLIF(notes, ''), ?::text || to_char(now() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI'))`,
+            [`[Capitán] ${persona.nombre || persona.username} pasa a capitán del folio · lo cambió ${quien} · `],
+          ),
+          updated_at: trx.fn.now(),
+          updated_by: this.userId(),
+        });
+      return { captain_user_id: persona.id, username: persona.username, nombre: persona.nombre ?? null };
     });
   }
 

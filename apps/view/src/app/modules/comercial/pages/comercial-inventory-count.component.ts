@@ -48,6 +48,7 @@ import {
 } from './conteo-niveles';
 import { SENALES, type TipoDeSenal } from './conteo-senal';
 import { guardarAnotadoDelTelefono, leerAnotadoDelTelefono } from './conteo-anotado-del-telefono';
+import { textoCodigoDesconocido } from './conteo-codigo-desconocido';
 import { loContasteEnElPrimero, textoNoSeAnoto } from './conteo-no-anotado';
 // `[ICR.Z1.18]` La hoja «Buscar producto» (agente T): búsqueda en vivo, «En este anaquel» primero, sin señal.
 import { BuscadorDeProductoConteoComponent, type ProductoElegidoDelBuscador } from '../components/buscador-de-producto-conteo.component';
@@ -811,10 +812,12 @@ interface CandidatoDeBusqueda {
                 <div class="ic-prod ic-prod-warn"><i class="pi pi-cloud" aria-hidden="true"></i> <span class="ic-prod-texto">Sin conexión — se registra y se identifica al subir.</span></div>
               } @else {
                 <!-- [ICR.Z1.16] Auditoria visual del PM (pm-10): el texto va en UN span; suelto, el flex lo partia en tres columnas. -->
-                <div class="ic-prod ic-prod-bad" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <span class="ic-prod-texto">No conozco el código <b>{{ codigoCruzado() || code() }}</b>. Escribe el nombre arriba; si no lo encuentras, anótalo sin nombre.</span></div>
-                <!-- [ICR.Z1.17] Lo que no se anota pasa a cero en el cuadre (merma falsa): se anota POR CODIGO, en piezas, y cae en los pendientes por identificar (como sin senal). -->
+                <!-- [ICR.Z1.29] Primero BUSCAR por nombre (28 «sin nombre» sin resolver el 2-dic, varios eran etiquetas de precio). -->
+                <div class="ic-prod ic-prod-bad" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <span class="ic-prod-texto">{{ textoDesconocido().texto }} <small>({{ codigoCruzado() || code() }})</small></span></div>
                 @if (!sinNombre()) {
-                  <button pButton type="button" severity="secondary" [outlined]="true" class="ic-sin-nombre-btn" (click)="anotarSinNombre()"><span class="p-button-label">No lo encuentro: anótalo sin nombre</span></button>
+                  <button pButton type="button" class="ic-buscar-nombre-btn" (click)="buscarPorNombre()"><span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar el producto por nombre</span></button>
+                  <!-- [ICR.Z1.17] Si de verdad no aparece: se anota POR CODIGO y lo nombra el supervisor (lo que no se anota pasaria a cero). -->
+                  <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-sin-nombre-btn" (click)="anotarSinNombre()"><span class="p-button-label">No aparece: anotar sin nombre</span></button>
                 }
               }
             }
@@ -1668,6 +1671,7 @@ interface CandidatoDeBusqueda {
     .ic-barra:has(.ic-prod-linea) { margin-bottom: var(--sp-1, .25rem); }
     .ic-no-es-este-aviso, .ic-sin-nombre-unidad { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-body, 1rem); color: var(--text-main, #09090B); }
     .ic-sin-nombre-btn { width: 100%; min-height: 48px; justify-content: center; margin-top: var(--sp-2, .5rem); }
+    .ic-buscar-nombre-btn { width: 100%; min-height: 56px; justify-content: center; margin-top: var(--sp-2, .5rem); font-weight: var(--fw-bold, 700); }
     .ic-nombrada { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-body, 1rem); color: var(--text-main, #09090B); }
     .ic-mixta-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2, .5rem); margin-top: var(--sp-1, .25rem); }
     .ic-mixta-acciones .p-button { min-height: 44px; }
@@ -3638,8 +3642,19 @@ export class ComercialInventoryCountComponent {
    */
   private buscarTrasNoReconocido(texto: string) {
     if (!this.offline.online() || this.buscadorAbierto() || this.servidorNoContesto()) return;
-    if (/^\d{6,14}$/.test(texto)) this.codigoCruzado.set(texto);
+    // `[ICR.Z1.29]` Un código numérico no se busca por sus dígitos (no aparece nada): la hoja abre VACÍA para
+    // escribir el nombre, y el código viaja como el escaneado.
+    if (/^\d{6,14}$/.test(texto)) { this.codigoCruzado.set(texto); this.abrirBuscador(''); return; }
     this.abrirBuscador(texto);
+  }
+
+  /** `[ICR.Z1.29]` El texto del código desconocido (etiqueta de precio si tiene menos de 12 dígitos). */
+  readonly textoDesconocido = computed(() => textoCodigoDesconocido(this.codigoCruzado() || this.code()));
+  /** `[ICR.Z1.29]` «Buscar el producto por nombre»: la hoja vacía; el código escaneado viaja con lo que se elija. */
+  buscarPorNombre() {
+    const c = (this.codigoCruzado() || this.code()).trim();
+    if (/^\d{6,14}$/.test(c)) this.codigoCruzado.set(c);
+    this.abrirBuscador('');
   }
 
   /** «¿No es este producto?»: se guarda el código escaneado y se abre la hoja de búsqueda («¿Qué producto es?»). */
