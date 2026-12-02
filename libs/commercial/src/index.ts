@@ -53,10 +53,14 @@ export * from './lib/purchase-calendar/purchase-calendar.module';
 export * from './lib/supplier-meetings/supplier-meetings.module';
 // [PQ.157] Compras › validar el costo al aplicar: cada renglón contra su OC y la decisión de Compras.
 export * from './lib/application-cost/application-cost.module';
+// [PQ.149] Compras › el aviso de entrega: la factura del proveedor emparejada con sus OC antes del camión.
+export * from './lib/supplier-delivery-notice/supplier-delivery-notice.module';
 // [PQ.3.10] Compras › Proveedores › Acuerdos: lo que se decide en una reunión, con dueño y fecha.
 export * from './lib/supplier-agreements/supplier-agreements.module';
 // `[PQ.3.9]` Compras › Proveedores › Revisión.
 export * from './lib/supplier-reviews/supplier-reviews.module';
+// `[PQ.3.13]` Compras › Proveedores › Citas › Visitas por WhatsApp.
+export * from './lib/supplier-visits/supplier-visits.module';
 export * from './lib/commercial-picking/picking.service';
 export * from './lib/warehouse-orders/warehouse-orders.module';
 export * from './lib/warehouse-locations/warehouse-locations.module';

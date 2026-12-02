@@ -6,6 +6,7 @@ import type { AcuerdosDeReunion, AgendaCitas, DetalleReunion, OpcionesCitas, Reu
 import { ComprasCitasComponent } from './compras-citas.component';
 import { CitasProveedoresService } from '../citas-proveedores.service';
 import { AcuerdosProveedoresService } from '../acuerdos-proveedores.service';
+import { VisitasProveedoresService } from '../visitas-proveedores.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
@@ -60,6 +61,13 @@ function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; r
     }] },
   };
   const acuerdos = { deReunion: vi.fn(() => of(deReunion)), capturar: vi.fn() };
+  // `[PQ.3.13]` La vista de visitas por WhatsApp (sólo se monta en `?vista=visitas`): nada espera respuesta.
+  const visitas = {
+    lista: vi.fn(() => of({ hoy: HOY, esperando: [], recientes: { total: 0, tope: 30, ofertas: [] },
+      mi_horario: { user_id: 'U-YO', nombre: 'Compras Prueba', rangos: [], actualizado_por: null, actualizado_at: null } })),
+    huecos: vi.fn(() => of({ host: { user_id: 'U-YO', nombre: 'Compras Prueba' }, kind: 'executive', duracion_min: 60, huecos: [], falta: 'Sin horario.' })),
+    contacto: vi.fn(() => of({ supplier_code: 'PRV01', supplier_name: null, ejecutivo: null, telefonos_kepler: [] })),
+  };
   const agendar = o.agendar ?? true;
   const perms = { has$: (p: string) => signal(p === Permission.COMPRAS_CITAS_AGENDAR ? agendar : true), has: () => true, isAdmin: () => false };
   TestBed.configureTestingModule({
@@ -68,6 +76,7 @@ function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; r
       provideRouter([]), { provide: CitasProveedoresService, useValue: api }, { provide: PermissionsService, useValue: perms },
       { provide: AuthService, useValue: { user: signal({ sub: 'U-YO' }) } },
       { provide: AcuerdosProveedoresService, useValue: acuerdos },
+      { provide: VisitasProveedoresService, useValue: visitas },
       ...(o.reunion || o.query
         ? [{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(o.query ?? { reunion: o.reunion as string }) } } }]
         : []),
@@ -75,7 +84,7 @@ function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; r
   });
   const f = TestBed.createComponent(ComprasCitasComponent);
   f.detectChanges();
-  return { f, c: f.componentInstance, el: f.nativeElement as HTMLElement, api, acuerdos };
+  return { f, c: f.componentInstance, el: f.nativeElement as HTMLElement, api, acuerdos, visitas };
 }
 
 const texto = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, ' ');
@@ -229,5 +238,45 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
     TestBed.resetTestingModule();
     const raro = montar({ query: { agendar: 'PRV01', tipo: 'work_plan', anio: '2099' } });
     expect(raro.c.fAnio).toBe(y1);
+  });
+});
+
+describe('[PQ.3.13] Citas · la vista «Visitas por WhatsApp»', () => {
+  it('abre en la semana; las visitas no se piden hasta elegirlas', () => {
+    const { el, visitas } = montar();
+    expect(el.querySelector('app-visitas-whatsapp')).toBeNull();
+    expect(visitas.lista).not.toHaveBeenCalled();
+  });
+
+  it('?vista=visitas la abre en lugar de la agenda (su respuesta es la suya) y dice cuántas esperan en el conteo', () => {
+    const { el, c, visitas } = montar({ query: { vista: 'visitas' } });
+    expect(c.vista()).toBe('visitas');
+    expect(el.querySelector('app-visitas-whatsapp')).not.toBeNull();
+    expect(el.querySelector('.ct-respuesta')).toBeNull();
+    expect(el.querySelector('.ct-table')).toBeNull();
+    expect(visitas.lista).toHaveBeenCalled();
+    expect(c.opcionesVista().find((o) => o.value === 'visitas')?.count).toBe(0);
+  });
+
+  it('el enlace de Revisión o de un acuerdo (&visita=pedir&proveedor=) abre las visitas con el pedido', () => {
+    const { c } = montar({ query: { visita: 'pedir', proveedor: 'PRV01', motivo: 'Revisar el surtido' } });
+    expect(c.vista()).toBe('visitas');
+    expect(c.pedidoVisita).toEqual({ origin: 'mega_dulces', proveedor: { code: 'PRV01', name: null }, tipo: null, acuerdo: null, motivo: 'Revisar el surtido' });
+  });
+
+  it('al agendar una visita, la agenda se vuelve a leer y la visita se abre en su detalle', () => {
+    const { c, api } = montar();
+    c.visitaAgendada('m9');
+    expect(api.agenda).toHaveBeenCalledTimes(2);
+    expect(api.detalle).toHaveBeenCalledWith('m9');
+  });
+
+  it('«Ver la visita» de una cerrada la abre en su detalle sin salir de la vista (prueba visual: el enlace no la abría)', () => {
+    const { f, c, api } = montar({ query: { vista: 'visitas' } });
+    const hijo = f.debugElement.query((d) => d.name === 'app-visitas-whatsapp');
+    expect(hijo).not.toBeNull();
+    hijo.componentInstance.verVisita.emit('m7');
+    expect(api.detalle).toHaveBeenCalledWith('m7');
+    expect(c.vista()).toBe('visitas');
   });
 });

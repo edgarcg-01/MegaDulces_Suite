@@ -31,6 +31,8 @@ import { Permission } from '../../../core/constants/permissions';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CitasProveedoresService } from '../citas-proveedores.service';
 import { AcuerdosDeReunionComponent } from '../components/acuerdos-de-reunion.component';
+import { VisitasWhatsappComponent } from '../components/visitas-whatsapp.component';
+import { pedidoDeEnlace, type PedidoDeVisita } from '../visitas-proveedores';
 // [PQ.3.10.2] El día de la Ciudad de México de un instante (cortar el ISO da el de UTC: desde las 18:00, el de mañana).
 import { fechaMx } from '../acuerdos-proveedores';
 import {
@@ -39,7 +41,8 @@ import {
   tipoEnPalabras,
 } from '../citas-proveedores';
 
-type Vista = 'semana' | 'sin_minuta';
+/** `[PQ.3.13]` La tercera vista: las visitas por WhatsApp (DC34: viven en Citas). */
+type Vista = 'semana' | 'sin_minuta' | 'visitas';
 type FiltroTipo = 'todos' | TipoReunion;
 
 /** Un renglón editable de gente: de Mega Dulces (persona + área) o del proveedor (nombre + puesto). */
@@ -62,7 +65,8 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
  *  4. **Ligas.** Cada reunión trae la anterior realizada con ese proveedor (lo que se dijo la vez pasada), sus acuerdos y
  *     lo que sigue abierto con el proveedor de otras reuniones (`[PQ.3.10]`); cada acuerdo lleva a la pestaña Acuerdos. NO liga todavía a la regla del Calendario ni a Pedido (declarado en §10.19).
  *  5. **¿Le toca a esta pantalla?** La agenda (semana + lo pendiente) vive aquí; las revisiones de negocio «por
- *     programar» y su ficha, en Revisión; las visitas por WhatsApp (PQ.3.13) entrarán aquí, sobre esta agenda.
+ *     programar» y su ficha, en Revisión; las visitas por WhatsApp (`[PQ.3.13]`) son la tercera vista de esta agenda
+ *     (`VisitasWhatsappComponent`, `?vista=visitas`; desde Revisión o un acuerdo, `&visita=pedir&proveedor=…`).
  *
  * Jerarquía (§Q.5): primario = la respuesta y el proveedor de cada renglón; secundario = cuándo, quién va y la situación;
  * terciario = tipo, lugar y clave. La situación y los botones de cada reunión los dice la API (la misma regla que frena
@@ -74,7 +78,7 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
   imports: [
     FormsModule, ButtonModule, TableModule, TagModule, DialogModule, DatePickerModule, InputTextModule, SelectModule, TextareaModule,
     CheckboxModule, AutoCompleteModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent,
-    SidePeekComponent, PageTabsComponent, AcuerdosDeReunionComponent,
+    SidePeekComponent, PageTabsComponent, AcuerdosDeReunionComponent, VisitasWhatsappComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -87,7 +91,8 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
           </p>
         </div>
         <div class="ct-head-acc">
-          <app-freshness-pill measures="fetch" [since]="cargadoEn()" />
+          <!-- [PQ.3.13] En Visitas, la edad la dice su propia lectura. -->
+          @if (vista() !== 'visitas') { <app-freshness-pill measures="fetch" [since]="cargadoEn()" /> }
           @if (puedeAgendar()) {
             <button pButton type="button" class="p-button-sm" (click)="abrirNueva()">
               <i class="pi pi-plus" aria-hidden="true"></i><span class="p-button-label">Agendar reunión</span>
@@ -101,8 +106,9 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
       @if (errorAccion()) { <p class="ct-error" role="alert">{{ errorAccion() }}</p> }
       @if (aviso()) { <p class="ct-aviso" role="status">{{ aviso() }}</p> }
 
-      <!-- La respuesta y las cifras SÓLO con la agenda leída: cargando o con error no se dibuja un cero. -->
-      @if (agenda() && !error()) {
+      <!-- La respuesta y las cifras SÓLO con la agenda leída: cargando o con error no se dibuja un cero. En Visitas, la
+           respuesta es la suya ([PQ.3.13]). -->
+      @if (agenda() && !error() && vista() !== 'visitas') {
         <p class="ct-respuesta" role="status">{{ respuestaTexto() }}</p>
         <app-metric-strip [items]="kpis()" density="compact" ariaLabel="Reuniones" (drill)="irAVista($event)" />
       }
@@ -124,9 +130,15 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
             }
           </div>
         }
-        <app-segmented [options]="opcionesTipo()" [value]="tipo()" (valueChange)="tipo.set($any($event))" ariaLabel="Tipo de reunión" />
+        @if (vista() !== 'visitas') {
+          <app-segmented [options]="opcionesTipo()" [value]="tipo()" (valueChange)="tipo.set($any($event))" ariaLabel="Tipo de reunión" />
+        }
       </div>
 
+      @if (vista() === 'visitas') {
+        <app-visitas-whatsapp [puedeAgendar]="puedeAgendar()" [pedido]="pedidoVisita" (agendada)="visitaAgendada($event)" (verVisita)="abrir($event)"
+                              (cuantas)="visitasEsperando.set($event)" />
+      } @else {
       <app-load-state class="dt-scope" [loading]="cargando()" [error]="error()" [isEmpty]="vacio()" [skeletonRows]="6"
                       emptyIcon="pi-calendar" [emptyTitle]="vacioTitulo()" [emptyHint]="vacioPista()"
                       [emptyCta]="puedeAgendar() && vista() === 'semana' ? 'Agendar reunión' : null" (cta)="abrirNueva()" (retry)="cargar()">
@@ -202,6 +214,7 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
           }
         }
       </app-load-state>
+      }
 
       <!-- ===== Detalle de una reunión ===== -->
       <app-side-peek [open]="!!abierta() || cargandoDetalle()" (openChange)="!$event && cerrar()" [width]="520"
@@ -469,6 +482,10 @@ export class ComprasCitasComponent implements OnInit {
   /** La semana que se pide (cualquier día de ella); `null` = la de hoy. */
   private readonly semana = signal<string | null>(null);
   readonly vista = signal<Vista>('semana');
+  /** `[PQ.3.13]` Cuántas visitas esperan respuesta (lo dice la vista de Visitas al leerse). */
+  readonly visitasEsperando = signal<number | null>(null);
+  /** `[PQ.3.13]` Lo que pidió el enlace (`?visita=pedir|ofrecer&proveedor=…`): la vista de Visitas abre su diálogo. */
+  pedidoVisita: PedidoDeVisita | null = null;
   readonly tipo = signal<FiltroTipo>('todos');
   readonly aviso = signal<string | null>(null);
   readonly errorAccion = signal<string | null>(null);
@@ -512,6 +529,7 @@ export class ComprasCitasComponent implements OnInit {
     return [
       { label: 'Semana', value: 'semana', count: a ? a.reuniones.length : undefined },
       { label: 'Sin minuta', value: 'sin_minuta', count: a ? a.sin_minuta.total : undefined },
+      { label: 'Visitas por WhatsApp', value: 'visitas', count: this.visitasEsperando() ?? undefined },
     ];
   });
   readonly opcionesTipo = computed<SegOption[]>(() => {
@@ -582,6 +600,11 @@ export class ComprasCitasComponent implements OnInit {
     // `[PQ.3.10]` Un acuerdo lleva a su reunión: `/compras/citas?reunion=<id>` la abre en el detalle.
     const reunion = this.route.snapshot.queryParamMap.get('reunion');
     if (reunion) this.abrir(reunion);
+    // `[PQ.3.13]` `?vista=visitas` abre las visitas por WhatsApp; `&visita=pedir|ofrecer&proveedor=…` (desde Revisión o un
+    // acuerdo) abre además su diálogo con lo puesto.
+    const q = this.route.snapshot.queryParamMap;
+    this.pedidoVisita = pedidoDeEnlace((k) => q.get(k));
+    if (q.get('vista') === 'visitas' || this.pedidoVisita) this.vista.set('visitas');
     // `[PQ.3.9]` Revisión lleva a agendar: `/compras/citas?agendar=<clave>&nombre=<nombre>&tipo=business_review` abre
     // «Agendar» con el proveedor y el tipo puestos. La clave la vuelve a validar la API al guardar (catálogo). `[PQ.3.11]`
     // El plan de trabajo agrega `&tipo=work_plan&anio=<año>`.
@@ -612,7 +635,13 @@ export class ComprasCitasComponent implements OnInit {
   }
 
   irAVista(v: string): void {
-    if (v === 'semana' || v === 'sin_minuta') this.vista.set(v);
+    if (v === 'semana' || v === 'sin_minuta' || v === 'visitas') this.vista.set(v);
+  }
+
+  /** `[PQ.3.13]` Se marcó el horario que eligió el ejecutivo: la agenda otra vez y la visita abierta en su detalle. */
+  visitaAgendada(meetingId: string): void {
+    this.cargar();
+    this.abrir(meetingId);
   }
 
   moverSemana(dias: number): void {

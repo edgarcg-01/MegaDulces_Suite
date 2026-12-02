@@ -3,11 +3,12 @@
 > Anexo de [`FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md`](FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md), frente **F2** (agenda de
 > proveedores). Reemplaza el alcance de **PQ.3** y lo parte en **PQ.3.1–PQ.3.14**; absorbe la pestaña Ciclo
 > de **PQ.4** y la fuente del aviso de **PQ.5**. Método: [`METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md).
-> Las decisiones de este anexo se numeran **DC1–DC56** para no confundirlas con las D del plan base.
+> Las decisiones de este anexo se numeran **DC1–DC60** para no confundirlas con las D del plan base.
 > ⭐ **Revisión (PQ.3.9 y PQ.3.30): a quién le debemos la revisión de negocio, con qué números, y DC47–DC50: §10.21.**
 > ⭐ **La ficha del lado venta (PQ.3.30), lo que se midió y DC51–DC52 (qué periodo y qué bloques salen ya): §10.22.**
 > ⭐ **El plan de trabajo anual (PQ.3.11), a quién se le debe y qué acuerdos cuentan (DC53–DC54): §10.23.**
 > ⭐ **La liga de los acuerdos de Mercadotecnia con su MKTN001 (PQ.3.10.2, DC55–DC56) y lo que le toca a MKT: §10.24.**
+> ⭐ **Las visitas por WhatsApp (PQ.3.13): horario de visitas, ofrecer horarios y pedir visita (DC57–DC60): §10.25.**
 > ⭐ **Cómo se revisa (reglas por alcance: corporativo, zona o sucursal) y las visitas por WhatsApp: §10.**
 > ⭐ **El apartado se llama «Proveedores» (DC32, 2026-11-24): Calendario · Citas · Revisión · Acuerdos · Listas de
 > precios. Cómo quedó en el menú y qué apartado es cada item: §10.14.**
@@ -179,6 +180,10 @@ Ciclo de Pedido: una sola agenda.
 | DC54 | **El avance del plan cuenta sólo los acuerdos de sus reuniones de plan de trabajo de ese año** (PQ.3.11, DC12, §9.4): lo que sale de una revisión o de una cita sigue en Acuerdos, pero no mueve el avance del plan | ✅ Francisco, 2026-11-30 |
 | DC55 | **La liga Mercadotecnia → MKTN001 se construye desde Compras** (PQ.3.10.2, §10.24; segundo tramo de DC46 para MKT): vive en el acuerdo (`supplier_agreements.promo_agreement_id`), no en la tabla de Mercadotecnia; un acuerdo, a lo más un MKTN001, y un MKTN001, a lo más un acuerdo; se liga a mano desde el detalle del acuerdo. El módulo de Mercadotecnia no se toca: a su dev se le deja escrito cómo usarla | ✅ Francisco, 2026-12-01 |
 | DC56 | **El acuerdo de Mercadotecnia se cumple a mano, con nota** (PQ.3.10.2): la liga con su MKTN001 se ve, pero no se exige para cumplir ni cierra nada sola (no todo acuerdo de Mercadotecnia es una promoción) | ✅ Francisco, 2026-12-01 |
+| DC57 | **Los horarios ofrecidos se apartan** mientras el proveedor contesta (PQ.3.13, §10.25): no se le ofrecen a otro proveedor. La oferta se vence sola cuando sus horarios ya pasaron (no se guarda «vencida»: se deriva) | ✅ Francisco, 2026-12-01 |
+| DC58 | **Un ejecutivo por proveedor** (nombre y WhatsApp), el que atiende a Compras: se captura la primera vez, se recuerda y se corrige en su lugar con quién y cuándo | ✅ Francisco, 2026-12-01 |
+| DC59 | **Lo que dura cada visita**, para calcular los huecos: cita con ejecutivo 1 h; revisión de negocio 1 h 30; plan de trabajo 2 h | ✅ Francisco, 2026-12-01 |
+| DC60 | **Se ofrecen los tres primeros huecos libres a partir de mañana**, aunque caigan el mismo día | ✅ Francisco, 2026-12-01 |
 | DC39 | **Se retira `import-supplier-params.js`**: el ciclo del motor y el pedido típico salen de una vista derivada de Kepler (regla 1, cero importers). Los valores que nadie sabe quién puso (172 ciclos y 255 mínimos «desconocido») no se promueven a «mínimo pactado»: se declaran y se le muestran a Compras para que capture los reales (PQ.3.25) | 🟡 Claude, 2026-11-25 (técnica, por regla 1) |
 
 ### 4.1 Quién entra (DC6), medido contra los roles de prod
@@ -239,7 +244,7 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | PQ.3.10.2 | **La liga de Mercadotecnia con su MKTN001** (§10.24; DC12, DC55, DC56): el acuerdo de Mercadotecnia dice con qué MKTN001 se cumple; se liga desde su detalle; la ficha de Revisión y el plan lo cuentan | C0→C3 |
 | PQ.3.11 | **Plan de trabajo anual** por proveedor (§9.4): sus acuerdos por área; los de Mercadotecnia ligados a MKTN001. Vive en «Acuerdos» (DC32) | C1→C3 |
 | PQ.3.12 | **Invitación de calendario** (§9.5): `.ics` por correo (Google Workspace / Outlook) con el puerto de correo existente. ⏸️ Al terminar el módulo Proveedores; la conexión con Gmail la afina Edgar (DC42) | C2 |
-| PQ.3.13 | **Visitas por WhatsApp** (§10.4): horario de visitas por persona, «Ofrecer horarios» y «Pedir visita» (con motivo); el mensaje sale por `wa.me` con el ayudante que ya existe, movido a `libs/`; el contacto del ejecutivo es dato propio | C0→C3 |
+| PQ.3.13 | **Visitas por WhatsApp** (§10.4, §10.25; DC20, DC21, DC57–DC60): horario de visitas por persona, «Ofrecer horarios» y «Pedir visita» (con motivo); el mensaje sale por `wa.me` con el ayudante que ya existe, movido a `libs/`; el contacto del ejecutivo es dato propio | C0→C3 |
 | PQ.3.14 | La vista propone **día fijo por sucursal** donde la entrega y la OC caen el mismo día de la semana (16 pares medidos, 84 %). En el CEDIS no lo propone: ahí es día de recepción (37 %, R7) | C0 |
 | PQ.3.15 | **La cadencia de «días de la semana»** (§10.9, §10.12, DC29): cada semana, cada 2, 3 o 6 semanas a partir de una fecha, o una vez al mes (1º–4º o último); «un lunes sí y otro no» no se mueve con la actividad de Kepler | C0→C3 |
 | PQ.3.16 | **La siguiente fecha la pone quien pide** (§10.9), como en la hoja; «cada N días» no cae en domingo; se decide de qué se cuenta «cada N» (OC u OC y entrada), con antes/después | C0→C3 |
@@ -307,6 +312,8 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | 2026-11-30 | **DC51–DC52 ✅ · PQ.3.30 🔨 · PQ.3.31 ⬜** (§10.22): el lado venta, medido antes de construir. Kepler cubre las 9 sucursales desde el 30 de septiembre; la re-factura vecinal infla la línea de 18 de los 45 proveedores con venta en más de 3 % (hasta 14.4 %) y sólo se separa renglón por renglón, igual que el cliente. Francisco eligió sacar ya venta, margen, share y pisos sin el `U-D-12`, con canal y clientes declarados (su base es PQ.3.31), y el trimestre cerrado si Kepler lo cubre entero o el en curso a la fecha | Francisco + sesión Claude |
 | 2026-11-30 | **DC53–DC54 ✅ · PQ.3.11 🔨** (§10.23): el plan de trabajo anual, medido antes de construir: 0 reuniones y 0 acuerdos guardados (Citas se abrió 9 veces en 2 días, Acuerdos 2), 0 acuerdos MKTN001. Francisco decidió que el plan se le debe al 80 % de la compra y que su avance cuenta sólo los acuerdos de sus reuniones de plan | Francisco + sesión Claude |
 | 2026-12-01 | **DC55–DC56 ✅ · PQ.3.10.2 🧪** (§10.24): Francisco pidió validar que los acuerdos de Mercadotecnia de Citas estuvieran ligados a los MKTN001 de MKT. Medido en prod: no lo estaban (DC46 lo había dejado para un segundo tramo), 0 MKTN001 y sin alta en pantalla en MKT. Se construyó la liga del lado de Compras, sin tocar el módulo de MKT | Francisco + sesión Claude |
+| 2026-12-01 | **DC57–DC60 ✅ · PQ.3.13 🧪** (§10.25): las visitas por WhatsApp, medido antes de construir: Citas con 4 días de uso y 9 reuniones (todas de una persona), 15 personas agendan, 0 horarios de visita y 0 ofertas; del ejecutivo no hay nada (Kepler trae un teléfono en 146 de 1,044 claves del catálogo, sin probar de quién es). Francisco decidió apartar lo ofrecido, un ejecutivo por proveedor, la duración por tipo y los tres primeros huecos | Francisco + sesión Claude |
+| 2026-12-02 | **PQ.3.13 · prueba visual 115 ✓ · 0 ✗** (§10.25): tres perfiles y oscuro; arregló «Ver la visita» (el enlace a la misma página no abría el detalle), el horario que veía Dirección, los 44 px y el centrado de los campos en táctil y «Se agendó el …» | sesión Claude |
 
 ---
 
@@ -2107,3 +2114,73 @@ y Citas · plantillas tipadas · **prueba visual ✔ 76 ✓ · 0 ✗ (con permis
 
 **Lo que no resuelve:** el avance de sell-out de cada MKTN001 (`[MKT.33]`, de MKT) y que la liga se haga sola (nadie
 adivina qué MKTN001 cumple qué acuerdo: lo decide una persona).
+
+### 10.25 Visitas por WhatsApp: horario, ofrecer horarios y pedir visita (PQ.3.13 · DC57–DC60 · 2026-12-01)
+
+**Lo medido antes de construir** (prod, sólo lectura, `system_identifier` verificado):
+
+| Hecho | Cifra |
+|---|---|
+| Uso de Citas (30 días) | 4 días; 9 reuniones agendadas, todas citas con ejecutivo, todas de Gerencia de compras |
+| Quién agenda Citas (y puede recibir visitas) | 15 personas activas en 7 puestos |
+| Visitas coordinadas desde la Suite | **0**: ningún horario de visita, ninguna oferta (la métrica con que abre) |
+| El ejecutivo del proveedor | nada guardado. `kepler_ods.kdxd.c7` tiene forma de teléfono (10 dígitos, con o sin guiones) en 146 de 1,044 claves del catálogo, una fila por sucursal; no se sabe si es del ejecutivo o del conmutador. `finance.supplier_collection_contacts` (13) es de COBRANZA, otra persona |
+| El enlace de WhatsApp | ya existe en `libs`: `ligaWhatsApp` y `normalizarWhatsApp` del aviso de pago (`[PGP.193]`); se reusan (ADR-056) |
+| `app_runtime` lee `kepler_ods.kdxd` en prod | sí |
+
+**Decisiones:** DC57 (lo ofrecido se aparta; la oferta se vence sola), DC58 (un ejecutivo por proveedor), DC59 (1 h ·
+1 h 30 · 2 h) y DC60 (los tres primeros huecos desde mañana).
+
+**Cómo quedó:**
+
+- **C0** — migración `20261201220849`, cuatro tablas de dato propio con `tenant_id`, auditoría y RLS forzado; a
+  `app_runtime` se le revoca el DELETE (nada se borra):
+  - `supplier_visit_hours`: el horario de quien recibe (día ISO y horas de México); guardar reemplaza y lo anterior se
+    quita con fecha;
+  - `supplier_executives`: uno por proveedor (índice único), WhatsApp normalizado (CHECK `^52[0-9]{10}$`);
+  - `supplier_visit_offers`: quién la pidió (el proveedor, o Mega Dulces con motivo: CHECK), quién recibe, a quién se le
+    mandó (como se mandó), el mensaje, el año si es plan de trabajo; espera → agendada (con su reunión de Citas) o
+    cancelada (con nota);
+  - `supplier_visit_offer_slots`: los tres horarios ofrecidos.
+- **C1** — `supplier-visits.domain.ts`: el horario (ordenado; los rangos del mismo día no se enciman; al menos una hora);
+  los huecos (horario menos lo ocupado, paso de 30 min, la duración del tipo, los tres primeros, lo recién propuesto
+  también ocupa); por qué faltan (sin horario no se inventan); validar la oferta (motivo, WhatsApp de México, año del
+  plan); la situación (vencida = todos sus horarios ya empezaron); elegir y cancelar. El mensaje (`mensajeVisita`) vive
+  en el contrato: lo arma el servidor y lo puede mostrar la pantalla.
+- **C2** — `compras/proveedores/visitas` con las llaves de Citas, sin llaves nuevas: `GET` lista, `GET/POST horario`,
+  `GET huecos`, `GET ejecutivo/:codigo` (con los teléfonos de Kepler; `null` si no se pudo leer), `POST` ofrecer,
+  `POST :id/elegir` y `POST :id/cancelar`. Los huecos se calculan en el servidor al ofrecer, con candado por quien recibe
+  (dos ofertas a la vez no se llevan el mismo horario). Lo ocupado: sus reuniones abiertas de Citas (organiza o va) y lo
+  que ofreció y espera (DC57). **Elegir agenda con el `agendar` de Citas** (sus mismas reglas y choques), no con un
+  INSERT propio.
+- **C3** — la tercera vista de Citas, «Visitas por WhatsApp» (`?vista=visitas`, `VisitasWhatsappComponent`):
+  - la respuesta (cuántas esperan, cuántas se vencieron) y «Tu horario de visitas» en una línea, con su botón;
+  - «Ofrecer horarios» y «Pedir visita»: el proveedor (con su ejecutivo guardado y los teléfonos de Kepler para copiar),
+    el tipo, quién recibe, el motivo y los horarios que se le ofrecerán; lo que falta se dice antes de mandar. Al
+    guardar, el mensaje listo con «Abrir WhatsApp» y «Copiar mensaje» (el enlace no se abre solo: los navegadores bloquean
+    una ventana que no sale de un clic);
+  - la lista: proveedor, quién la pidió, los tres horarios con «Eligió este» (lo que ya pasó se dice), a quién y cuándo
+    se mandó, «Abrir WhatsApp» y «Cancelar» con nota; las cerradas hace poco, con la liga a la visita en Citas;
+  - al marcar el elegido, la visita se abre en su detalle de Citas;
+  - «Pedir visita por WhatsApp» desde la ficha de Revisión (revisión de negocio) y desde un acuerdo abierto (con lo
+    acordado como motivo y la liga al acuerdo).
+
+**Verificado:** dominio 19 ✔ y arranque 13 ✔ · API contra Postgres **45 ✓ · 0 ✗** (con el payload de la pantalla; las
+negativas; el CHECK, el índice único y el DELETE negado escribiendo directo; RLS con otro tenant) · **11 de 11 mutantes**
+del servidor en rojo (dominio, repositorio y migración, el del REVOKE con los privilegios por omisión de prod) · vista
+**6 de 6** mutantes · `check:pantalla` 0 fallas en Citas, Acuerdos y Revisión · plantillas tipadas. La migración se aplica antes de soltar.
+
+**Prueba visual (2026-12-02): 115 ✓ · 0 ✗**, sobre origin/main + este cambio (API contra el Postgres local, horarios esperados
+calculados por un simulador propio, no por el dominio), en escritorio 1440, Fold 7 750 y celular 390 (táctiles) y oscuro:
+el horario, ofrecer, pedir, desde un acuerdo y desde Revisión, «Eligió este», cancelar y Dirección en consulta. Encontró
+cuatro cosas, arregladas con su prueba (las tres de la vista en rojo con el código anterior):
+
+- «Ver la visita en Citas» era un **enlace a la misma página**: cambiaba la dirección y no abría nada (Citas lee la
+  dirección sólo al entrar). Ahora es un botón que le pide a Citas abrir su detalle.
+- Dirección, que sólo consulta, leía «No tienes horario de visitas…»: la línea del horario es sólo para quien recibe.
+- En táctil, los campos de los diálogos medían 35–38 px: ahora 44; y el texto de los selectores, que al crecer se quedaba
+  arriba (5 px de desvío), va centrado (1 px; el instrumento se probó con el desvío de antes).
+- En «Cerradas hace poco», «Agendada el miércoles…» se leía como la fecha de la visita: dice «Se agendó el …».
+
+**Lo que no resuelve:** la Suite no lee la respuesta del proveedor (no hay BSP, ADR-006): la persona marca la que
+eligió. La invitación por correo es PQ.3.12 (en espera, DC42). El horario lo declara cada quien: nadie lo pone por otro.
