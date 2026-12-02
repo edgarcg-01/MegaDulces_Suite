@@ -1508,8 +1508,8 @@ interface CandidatoDeBusqueda {
     :host ::ng-deep .ic-input:focus-visible { outline: 2px solid var(--action, #f05a28); outline-offset: 1px; }
     :host ::ng-deep .p-inputnumber { width: 100%; }
     /* Steppers neutros y grandes (Fitts) — el ÚNICO naranja es el CTA "Registrar". */
-    :host ::ng-deep .p-inputnumber-buttons-horizontal .p-inputnumber-button { min-width: 54px; background: var(--card-bg, #fff); border-color: var(--border-color, #E4E4E7); color: var(--text-main, #09090B); }
-    :host ::ng-deep .p-inputnumber-buttons-horizontal .p-inputnumber-button:hover { background: var(--hover-bg, #F4F4F5); color: var(--text-main, #09090B); }
+    :host ::ng-deep .p-inputnumber-horizontal .p-inputnumber-button { /* [ICR.Z1.22] 44 px mínimo táctil: PrimeNG lo encogía a 36 en la fila */ flex: 0 0 54px; width: 54px; min-width: 54px; background: var(--card-bg, #fff); border-color: var(--border-color, #E4E4E7); color: var(--text-main, #09090B); }
+    :host ::ng-deep .p-inputnumber-horizontal .p-inputnumber-button:hover { background: var(--hover-bg, #F4F4F5); color: var(--text-main, #09090B); }
     .ic-scan-btn { min-width: 56px; min-height: 56px; }
     .ic-scan-btn .p-button-icon { font-size: 1.4rem; }
 
@@ -3478,7 +3478,11 @@ export class ComercialInventoryCountComponent {
     this.resolved();
     untracked(() => setTimeout(() => {
       const el = document.getElementById('ic-qty');
-      if (el) el.setAttribute('inputmode', app ? 'none' : 'decimal');
+      if (el) {
+        el.setAttribute('inputmode', app ? 'none' : 'decimal');
+        // [ICR.Z1.22] La tecla Enter del teclado del teléfono dice «Listo»: con ella se anota.
+        el.setAttribute('enterkeyhint', 'done');
+      }
     }, 0));
   });
   alternarTecladoApp(): void {
