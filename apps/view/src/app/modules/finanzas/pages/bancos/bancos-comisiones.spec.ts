@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CargoComision, DiaComision, PropuestaComisiones } from '../../bank.service';
 import {
-  filtrosDeComisiones, montonInicial, notaDeAccion, polizaDelGasto, repartoDeComisiones, segmentosDeComisiones,
+  cargosSinMovimiento, filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion, origenDelEnlace,
+  polizaDelGasto, repartoDeComisiones, segmentosDeComisiones, textoDelEnlace,
   tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
 } from './bancos-comisiones';
 
@@ -10,7 +11,9 @@ import {
  * arriba no casan, la pantalla miente), lo más reciente primero, y lo que ya está completo en Kepler no sale.
  */
 const c = (id: string, tipo: 'comision' | 'iva', importe: number, o: Partial<CargoComision> = {}): CargoComision =>
-  ({ id, cuenta: '4885', concepto: `${tipo === 'iva' ? 'IVA TASA' : 'APLI TASA'} DE DES CREDITO/175096865`, fecha: '2026-11-03', importe, tipo, kepler_pago: null, kepler_sucursal: null, kepler_ajuste_centavos: null, kepler_gasto: null, terminal: '5096865', clase: 'CREDITO', conciliado_con: null, conciliado_con_su_pago: null, ...o });
+  ({ id, cuenta: '4885', concepto: `${tipo === 'iva' ? 'IVA TASA' : 'APLI TASA'} DE DES CREDITO/175096865`, fecha: '2026-11-03', importe, tipo, kepler_pago: null, kepler_sucursal: null, kepler_ajuste_centavos: null, kepler_gasto: null, terminal: '5096865', clase: 'CREDITO', conciliado_con: null, conciliado_con_su_pago: null,
+    // `[CB.62.18]` Por omisión el cargo SÍ está en el libro: medido en prod, 1,170 de 1,170. El caso raro se pide.
+    movimiento_id: `m-${id}`, ...o });
 const dia = (sucursal: string, dia_venta: string, estado: DiaComision['estado'], cargos: CargoComision[], o: Partial<DiaComision> = {}): DiaComision =>
   ({ sucursal, dia_venta, acreedor: 'GB004', banco: 'BBVA', estado, motivos: [], total: cargos.reduce((s, x) => s + x.importe, 0), iva: 0, venta: null, cargos, plan: null, ...o });
 
@@ -296,5 +299,45 @@ describe('[CB.62.15] montonInicial', () => {
     expect(filtrosDeComisiones().map((f) => f.value)).toEqual(['suite', 'finanzas', 'sucursal', 'revisar']);
     const textos = (['suite', 'finanzas', 'sucursal', 'revisar'] as const).map(vacioDelMonton);
     expect(new Set(textos).size).toBe(4);
+  });
+});
+
+/**
+ * `[CB.62.18]` El acceso directo al libro de bancos (Edgar, 2026-12-01).
+ *
+ * La liga ya existía y es exacta: cada cargo trae el `id` de su renglón en el libro. Lo que se prueba acá es que
+ * el enlace **no inventa** — ni manda a buscar por importe, ni ofrece ir a donde no hay nada.
+ */
+describe('[CB.62.18] el acceso directo al libro', () => {
+  it('⭐ un día manda los ids de sus cargos, sin repetir', () => {
+    const d = dia('05', '2026-11-03', 'lista', [c('x1', 'comision', 10), c('x2', 'iva', 1.6)]);
+    expect(movimientosDelDia(d.cargos)).toEqual(['m-x1', 'm-x2']);
+    expect(textoDelEnlace(d.cargos)).toBe('Ver los 2 movimientos en el libro');
+  });
+
+  it('con un solo cargo el rótulo va en singular', () => {
+    expect(textoDelEnlace([c('x1', 'comision', 10)])).toBe('Ver el movimiento en el libro');
+  });
+
+  it('⛔ la prueba negativa: un cargo que no llegó al libro NO viaja, y el rótulo lo dice', () => {
+    const cargos = [c('x1', 'comision', 10), c('x2', 'iva', 1.6, { movimiento_id: null })];
+    expect(movimientosDelDia(cargos)).toEqual(['m-x1']);
+    expect(textoDelEnlace(cargos)).toBe('Ver el movimiento en el libro (1 todavía no llega al libro)');
+  });
+
+  it('⛔ y si NINGUNO llegó, no hay ids: el botón no puede mandar a una ventana vacía', () => {
+    const cargos = [c('x1', 'comision', 10, { movimiento_id: null }), c('x2', 'iva', 1.6, { movimiento_id: null })];
+    expect(movimientosDelDia(cargos)).toEqual([]);
+    expect(cargosSinMovimiento(cargos)).toBe(2);
+    expect(textoDelEnlace(cargos)).toBe('Ver los 0 movimientos en el libro (2 todavía no llegan al libro)');
+  });
+
+  it('un id repetido entre dos cargos se pide una sola vez', () => {
+    const cargos = [c('x1', 'comision', 10), c('x2', 'iva', 1.6, { movimiento_id: 'm-x1' })];
+    expect(movimientosDelDia(cargos)).toEqual(['m-x1']);
+  });
+
+  it('⛔ la ventana tiene que saber de dónde viene, o se lee como «el libro entero»', () => {
+    expect(origenDelEnlace('05', '3 de noviembre de 2026')).toBe('comisiones de la sucursal 05, venta del 3 de noviembre de 2026');
   });
 });

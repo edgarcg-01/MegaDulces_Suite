@@ -207,6 +207,7 @@ export class FinanceBankController {
     @Query('origen') origen?: string,
     @Query('sucursal_venta') sucursal_venta?: string,
     @Query('de_fuera') de_fuera?: string,
+    @Query('movement_ids') movement_ids?: string,
   ) {
     const q: ListMovementsQuery = {
       period, account_id, category_id, group_key, uncategorized, recon_status, search,
@@ -214,6 +215,7 @@ export class FinanceBankController {
       area, por_ligar, // [BFU.4.5.6] por área y lo que falta ligar
       direccion, origen, sucursal_venta, // [BFU.4.5.12] entradas/salidas, origen de la entrada, sucursal del corte
       de_fuera, // [BFU.4.5.14] sin lo que se movió entre tus cuentas
+      movement_ids, // [CB.62.18] el acceso directo: estos movimientos del libro, por su id
     };
     return this.svc.movements(q);
   }

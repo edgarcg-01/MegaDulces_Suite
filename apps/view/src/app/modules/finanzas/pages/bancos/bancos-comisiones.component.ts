@@ -11,7 +11,8 @@ import { SegmentedComponent } from '../../../../shared/components/segmented/segm
 import { SucursalPipe } from '../../../../shared/pipes/sucursal.pipe';
 import type { CargoComision, DiaComision, PropuestaComisiones, ResultadoGeneracionComisiones } from '../../bank.service';
 import {
-  filtrosDeComisiones, montonInicial, notaDeAccion, polizaDelGasto, repartoDeComisiones, segmentosDeComisiones,
+  filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion, origenDelEnlace, polizaDelGasto,
+  repartoDeComisiones, segmentosDeComisiones, textoDelEnlace,
   tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
   type MontonComisiones,
 } from './bancos-comisiones';
@@ -171,6 +172,14 @@ import { BANCOS_STYLES } from './bancos.styles';
             <i class="pi pi-info-circle" aria-hidden="true"></i> No se pudo medir la venta de ese día: sus cargos no traen el depósito de su terminal.
           }
         </p>
+        <!-- [CB.62.18] El acceso directo (Edgar, 2026-12-01): abrir en el libro los renglones de ESTE día, por su
+             id, para comprobar que están. No es una búsqueda por importe: la liga ya existe y es exacta. -->
+        <div class="cm-abrir">
+          <button pButton type="button" class="p-button-sm p-button-outlined" [disabled]="!movimientos(dia).length"
+                  (click)="verEnElLibro.emit({ ids: movimientos(dia), desde: origen(dia) })">
+            <i class="pi pi-external-link" aria-hidden="true"></i> {{ enlace(dia) }}
+          </button>
+        </div>
         <h5 class="fb-pnl-title">Los cargos del banco</h5>
         <table class="surf-table surf-table--plain is-dense cm-tabla">
           <thead><tr><th>Fecha</th><th>De qué terminal</th><th class="comm-num">Importe</th><th>En Kepler</th><th>En el banco</th></tr></thead>
@@ -182,7 +191,9 @@ import { BANCOS_STYLES } from './bancos.styles';
                   <!-- Q.5 primario del renglón: de qué terminal es. El texto crudo del banco baja a terciario:
                        es la evidencia, no la respuesta, y era lo único que se mostraba. -->
                   @if (terminal(c); as t) { {{ t }} } @else { <span class="muted">sin terminal en el texto del banco</span> }
-                  <span class="muted"> · {{ c.tipo === 'iva' ? 'IVA' : 'comisión' }} · cuenta {{ c.cuenta }}</span>
+                  <!-- [CB.62.18] La cuenta con su banco: «4885» es un código, «BBVA 4885» es una cuenta. El banco
+                       es uno por día (medido: 227 de 227), así que sale del día y no se vuelve a derivar. -->
+                  <span class="muted"> · {{ c.tipo === 'iva' ? 'IVA' : 'comisión' }} · {{ dia.banco }} {{ c.cuenta }}</span>
                   <span class="cm-crudo">{{ c.concepto }}</span>
                 </td>
                 <td class="comm-num">{{ c.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
@@ -194,6 +205,13 @@ import { BANCOS_STYLES } from './bancos.styles';
                   @if (c.conciliado_con_su_pago) { <span class="cm-recon-ok">casado con su pago</span> }
                   @else if (c.conciliado_con) { <span class="cm-recon-mal">casado con {{ c.conciliado_con }}, que no es su pago</span> }
                   @else { sin casar }
+                  <!-- [CB.62.18] Y el renglón, abierto en el libro: el estado de arriba es lo que dice la Suite;
+                       esto es ir a verlo. Sin movimiento_id no hay enlace, y se dice por qué. -->
+                  @if (c.movimiento_id) {
+                    <button type="button" class="cm-ir"
+                            [attr.aria-label]="'Ver en el libro el cargo de ' + (c.importe | currency:'MXN':'symbol-narrow':'1.2-2') + ' del ' + dm(c.fecha)"
+                            (click)="verEnElLibro.emit({ ids: [c.movimiento_id], desde: origen(dia) })">ver en el libro</button>
+                  } @else { <span class="cm-nd">todavía no llega al libro</span> }
                 </td>
               </tr>
             }
@@ -258,6 +276,13 @@ import { BANCOS_STYLES } from './bancos.styles';
     /* El texto crudo del banco: terciario, en su renglón, como evidencia de lo de arriba. */
     .cm-crudo { display: block; font-size: var(--fs-xs); color: var(--text-faint); word-break: break-word; }
     .cm-recon { font-size: var(--fs-xs); }
+    /* [CB.62.18] El acceso directo al libro: el del día arriba de la lista, el de cada cargo en su renglón.
+       El de cada cargo es texto —no un botón— porque un botón por fila compite con el de arriba (Von Restorff). */
+    .cm-abrir { margin: var(--sp-3) 0 var(--sp-2); }
+    .cm-ir { display: block; margin-top: var(--sp-1); padding: 0; border: 0; background: none;
+      font: inherit; font-size: var(--fs-xs); color: var(--action); cursor: pointer; text-decoration: underline; }
+    .cm-ir:hover { color: var(--action-hover, var(--action)); }
+    .cm-ir:focus-visible { outline: 2px solid var(--focus-ring, var(--action)); outline-offset: 2px; border-radius: var(--radius-xs, 3px); }
     .cm-recon-ok { color: var(--ok-soft-fg); }
     .cm-recon-mal { color: var(--warn-soft-fg); }
 
@@ -285,6 +310,16 @@ export class BancosComisionesComponent {
   /** Lo que pasó con cada día del último intento. Se queda en pantalla: no es un aviso que se va. */
   readonly resultado = input<ResultadoGeneracionComisiones | null>(null);
   readonly generar = output<void>();
+  /**
+   * `[CB.62.18]` El acceso directo al libro de bancos. La pantalla no abre nada: dice QUÉ movimientos y de dónde
+   * vienen, y el shell —que es quien tiene la ventana— los abre. Así el enlace no duplica la ventana (ADR-056).
+   */
+  readonly verEnElLibro = output<{ ids: string[]; desde: string }>();
+
+  /** `[CB.62.18]` Los renglones del libro de un día, su rótulo y de dónde vienen. Las reglas, en el archivo puro. */
+  movimientos(d: DiaComision): string[] { return movimientosDelDia(d.cargos); }
+  enlace(d: DiaComision): string { return textoDelEnlace(d.cargos); }
+  origen(d: DiaComision): string { return origenDelEnlace(d.sucursal, this.dmLargo(d.dia_venta)); }
 
   /** `[CB.62.4]` La línea bajo el botón; la regla vive en el archivo puro, con sus pruebas. */
   readonly notaDeAccion = computed(() => notaDeAccion(this.data(), this.generando()));

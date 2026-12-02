@@ -308,6 +308,11 @@ export interface MovementsQuery {
   sucursal_venta?: string;
   /** [BFU.4.5.14] Sin lo que se movió entre tus cuentas (lo que suman «Total ingresos» y «Total egresos»). */
   de_fuera?: boolean;
+  /**
+   * [CB.62.18] El acceso directo: estos movimientos del libro, por su id. Cuando va, el servidor **no pide
+   * periodo** — un id identifica el movimiento por sí solo, y exigir el mes abierto mataría el enlace en silencio.
+   */
+  movement_ids?: readonly string[];
 }
 
 /** CB.24 — Cuadre 3 vías (Workbook ↔ Kepler 102 ↔ ContPAQi). */
@@ -565,6 +570,11 @@ export interface CargoComision {
   conciliado_con: string | null;
   /** `true` = casado con SU pago · `false` = casado con otro documento · `null` = sin casar. */
   conciliado_con_su_pago: boolean | null;
+  /**
+   * `[CB.62.18]` El renglón de este cargo en el libro de bancos, para poder **abrirlo** en vez de buscarlo.
+   * `null` = la descarga lo trae y el libro todavía no: no hay a dónde ir, y el enlace no se ofrece.
+   */
+  movimiento_id: string | null;
 }
 /** Lo que se escribiría en Kepler: sólo lo que la pantalla muestra del plan (renglones del gasto y pólizas). */
 export interface PlanComision {
@@ -639,6 +649,7 @@ export class BankService {
     if (q.origen) p.set('origen', q.origen);
     if (q.sucursal_venta) p.set('sucursal_venta', q.sucursal_venta);
     if (q.de_fuera) p.set('de_fuera', 'true');
+    if (q.movement_ids?.length) p.set('movement_ids', q.movement_ids.join(','));
     return this.http.get<MovementsPage>(`${this.base}/movements?${p.toString()}`);
   }
 
