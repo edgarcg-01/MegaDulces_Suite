@@ -21,7 +21,7 @@
 | **E** · Kepler y exportación | 7 | Lotes N-A-30/N-D-30 con fecha del corte, acuse, escritor registrado y apagado | ✅ entregado · 24 pruebas (11 puras, 9 IT, 4 de arranque) · 7 mutaciones en rojo | `144d7ad5b` (falta la ruta de la pantalla: integración) |
 | **F** · pantalla del contador | 4 | ICR.UI.8 (rack ancla + ventana) · Z1.14 (sumar + deshacer + doble toque) · «Está vacío» · Z1.13 | ✅ entregado · 10/10 IT + 72/72 conjuntas · 133/133 front · mutaciones en rojo | `13e226022` (submitCount y comercial.service en integración) |
 | **H** · conteo por nivel | 4 | ICR.Z1.3 (la captura lleva el nivel: se escanea la etiqueta TC061, TC062… sin botón) · niveles sin visitar se declaran vacíos al cerrar el rack · ICR.Z0.8 (el conteo agrega al mapa lo encontrado y propone quitar lo no encontrado) | 🔨 trabajando (dueño de submitCount y la pantalla del contador desde que F entregó) | — |
-| **G** · indicadores y reporte final | 8 | ICR.Z.A3 · reporte final · rastro por producto | 🔨 trabajando | — |
+| **G** · indicadores y reporte final | 8 | ICR.Z.A3 · reporte final · rastro por producto | ✅ entregado · 34 pruebas (25 puras, 5 IT, 4 de cableado) · mutaciones en rojo · scripts idénticos contra prod | `d9745c9d6` (módulo, index y ruta en integración) · 🔨 bajando el rastro de 1.1 s a < 500 ms |
 
 ## 2. Contratos publicados (lo que un agente le da a otro)
 
@@ -34,7 +34,7 @@
 | F | C, D, todos | `POST counts/:id/count` con `capture_kind: 'add'|'replace'` (NULL = reemplaza, compatible con la pantalla vieja) y `undo_of: <scan_uuid>` (404 `CAPTURA_NO_ENCONTRADA` · 403 `DESHACER_AJENA`); respuesta con `capture_mode:'summed'`, `own_total`, `own_parts`; bitácora con `capture_kind` y `undoes_scan_uuid`. **La captura viva es un PLIEGUE** (add suma, replace/NULL reemplaza, undo saca): toda definición de «viva» debe usarlo |
 | D | C, E, G | Catálogo cerrado de causas **con acción** (ajusta / no ajusta-se captura documento / ajusta + corregir factor / ajusta + investigación) · acta de cobertura firmada como requisito de `reconcile` en `full` *(pendiente de entrega)* |
 | C | D | Tabla del acta de cobertura y `GET counts/:id/gate` *(pendiente de entrega)* |
-| G | C | `GET counts/:id/items/:itemId/trail` (rastro de un producto, reutilizable en conciliación) *(pendiente de entrega)* |
+| G | C, pantalla | `GET counts/:id/indicators?horas=N` → `IndicadoresDelInventario` (cada indicador `{medido:true,valor,universo}` o `{medido:false,motivo,universo,parcial}`; `reporte` con diferencias por producto y «qué se hace» desde `CAUSAS_DE_DIFERENCIA.accion` de D) · `GET counts/:id/items/:itemId/trail` → `RastroDelRenglon` (vueltas con clase add/replace/undo, recuentos, fijado a mano, documentos Kepler antes/después/tránsito, venta desde el último conteo, qué se hace) · los documentos y el acuse los lee de E, no los recalcula |
 | E | G, D | `GET counts/:id/ajuste-kepler` (neto y bruto sin IVA, lotes, `se_resuelve_capturando`, `terminado`/`falta`) · `POST …/generar`, `…/lotes/:id/exportar`, `…/acuse` (tercero; 403 `ACUSE_NO_TERCERO`), `…/contraajuste` · constante `ACCION_CAUSA_CAPTURAR_DOCUMENTO` = `capturar_documento` |
 
 ## 3. Decisiones del PM entregadas a los agentes
@@ -78,6 +78,7 @@
 | `7cab8b8ed` | La cola reparte todo el mapa; rack cerrado vacío | A |
 | `c76954b01` | Corte, capitán y acta de corte (piezas propias) | B |
 | `144d7ad5b` | Ajuste a Kepler contra la foto: lotes, acuse, contraajuste, escritor apagado | E |
+| `d9745c9d6` | Indicadores, reporte final y rastro por producto | G |
 | `13e226022` | Pantalla del contador: anaquel ancla, ventana al cambiar, suma con deshacer, doble toque, «Está vacío», aviso del mapa | F |
 
 > Los archivos compartidos (`inventory-count.service.ts`, `commercial-inventory.module.ts`,
@@ -91,5 +92,6 @@
 - **Carrera «cerrar vacío» contra una captura simultánea** (A): la compuerta (C) trata `closed_empty = true` con capturas como contradicción, nunca verde.
 - **Partes que asumían teórico ≥ 0** (B): `submitCount` (F), umbral de discrepancia (D), compuerta (C), escritor a Kepler (E). Todas con decisión entregada (§3).
 - **La cola cuenta como capturada una captura deshecha** (`productos_capturados`, `ya_contado`, `faltan_del_catalogo`): pendiente para la integración.
+- **Los indicadores dependen de la migración 4 (`capture_kind`)**: sin ella salen NO MEDIDO en dinero y exactitud (no fallan).
 - **Ventana de 60 s del doble toque sin calibrar**: se mide con las recapturas del conteo del 2-dic.
 - **`book_at_count` en folios no congelados** se lee de `commercial.stock` (muerta): pendiente de dueño.
