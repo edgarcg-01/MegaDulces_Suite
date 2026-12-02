@@ -17,7 +17,7 @@
 | **A** · la cola | 4–5 | ICR.Z1.15 (la cola reparte todo el mapa) · ICR.Z1.2 (rack cerrado vacío) | ✅ entregado · 19/19 IT · 6 mutaciones en rojo · 56 de 56 racks medidos en prod (sólo lectura) | `7cab8b8ed` |
 | **B** · corte y siembra | 1–3 | ICR.Z0.1 (siembra con negativos) · ICR.Z0.4 (corte, capitán, acta de corte) | ✅ entregado · 6/6 + 70/70 IT conjuntas · 5 mutaciones en rojo · acta idéntica a la del script contra prod | `c76954b01` (piezas propias; cableado en integración) |
 | **C** · compuerta y supervisor | 5 | ICR.Z1.6 conectada · Z1.5 muestras · Z1.12 · acta de cobertura · pantalla del supervisor (zona, desglose, tablero por vuelta) | 🔨 trabajando | — |
-| **D** · regla y conciliación | 0, 6, 7 | ICR.Z1.1 · Z1.8 causas con acción · Z1.9 ajuste contra la foto · Z1.10 segregación y aprobación | ✅ entregado · 18/18 IT · 613/614 de la carpeta · 16 mutaciones en rojo · 🔨 ajustando: el cuadre a cero aplica a todo `full` | `1653f4f08` (servicio en integración) |
+| **D** · regla y conciliación | 0, 6, 7 | ICR.Z1.1 · Z1.8 causas con acción · Z1.9 ajuste contra la foto · Z1.10 segregación y aprobación | ✅ entregado · 18/18 IT · 613/614 de la carpeta · 16 mutaciones en rojo · el cuadre a cero aplica a todo `full` (la pantalla no manda ritmo: con la regla anterior ningún total habría cerrado a cero) | `1653f4f08` + `95241a188` (servicio y `escrituras.it.spec` en integración) |
 | **E** · Kepler y exportación | 7 | Lotes N-A-30/N-D-30 con fecha del corte, acuse, escritor registrado y apagado | ✅ entregado · 24 pruebas (11 puras, 9 IT, 4 de arranque) · 7 mutaciones en rojo | `144d7ad5b` + `3116b6dfb` (fuente única `adjustment_qty`, 27 pruebas) · ruta de la pantalla en integración |
 | **F** · pantalla del contador | 4 | ICR.UI.8 (rack ancla + ventana) · Z1.14 (sumar + deshacer + doble toque) · «Está vacío» · Z1.13 | ✅ entregado · 10/10 IT + 72/72 conjuntas · 133/133 front · mutaciones en rojo | `13e226022` (submitCount y comercial.service en integración) |
 | **H** · conteo por nivel | 4 | ICR.Z1.3 (la captura lleva el nivel: se escanea la etiqueta TC061, TC062… sin botón) · niveles sin visitar se declaran vacíos al cerrar el rack · ICR.Z0.8 (el conteo agrega al mapa lo encontrado y propone quitar lo no encontrado) | 🔨 trabajando (dueño de submitCount y la pantalla del contador desde que F entregó) | — |
@@ -83,6 +83,7 @@
 | `c76954b01` | Corte, capitán y acta de corte (piezas propias) | B |
 | `144d7ad5b` | Ajuste a Kepler contra la foto: lotes, acuse, contraajuste, escritor apagado | E |
 | `d9745c9d6` | Indicadores, reporte final y rastro por producto | G |
+| `95241a188` | El cuadre a cero aplica a todo folio total | D |
 | `3116b6dfb` | La exportación toma `adjustment_qty` del cierre; su cálculo queda de control | E |
 | `df00df125` | El rastro: tránsito filtrado antes de la vista (0.9–1.0 s → 121–229 ms) | G |
 | `1653f4f08` | Regla del cuadre a cero, catálogo de causas con acción, segunda firma, contraajuste por renglón | D |
