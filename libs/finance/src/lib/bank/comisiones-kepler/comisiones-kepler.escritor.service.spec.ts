@@ -10,6 +10,25 @@ const diales = (m: Record<string, string | null>): Map<string, DialDeCuenta> =>
 
 const cargo = (cuenta: string, fecha: string): { cuenta: string; fecha: string } => ({ cuenta, fecha });
 
+/**
+ * ⛔ El `Date` que `pg` entrega para una columna `date`: **medianoche del día en la zona del PROCESO**.
+ *
+ * `dateDePg('2026-11-17')` no sirve acá, y durante cinco días nadie lo vio: es medianoche de **quien
+ * corre la prueba**. La API de prod corre con `TZ=America/Mexico_City` (medido dentro del pod el
+ * 2026-12-02), así que ahí coincide; el runner del CI corre en **UTC**, y esa misma medianoche, al
+ * pasar por `toMxDateKey`, cae en el día ANTERIOR: `expected '2026-11-16' to be '2026-11-17'`.
+ * La prueba fallaba por la zona de la máquina, no por el código.
+ *
+ * ⭐ El offset de MX se **mide** con `Intl` en vez de suponer −6, para que no haya que volver acá si
+ * México reinstala el horario de verano. Verificado en UTC, en MX y en Asia/Tokyo: mismo instante.
+ */
+const dateDePg = (dia: string): Date => {
+  const horaMx = Number(
+    new Date(dia + 'T12:00:00Z').toLocaleString('en-US', { timeZone: 'America/Mexico_City', hour12: false, hour: '2-digit' }),
+  );
+  return new Date(dia + 'T' + String(12 - horaMx).padStart(2, '0') + ':00:00Z');
+};
+
 describe('[CB.62.4] el dial de D3', () => {
   it('una cuenta SIN fecha la sigue capturando Finanzas: no se escribe', () => {
     const r = dialDeD3Cierra([cargo('4885', '2026-11-20')], diales({ '4885': null }));
@@ -70,8 +89,8 @@ describe('[CB.62.4] el freno global', () => {
  */
 describe('[CB.62.4] la fecha de D3 tal como la devuelve la base', () => {
   it('un Date de pg se vuelve YYYY-MM-DD, no «Tue Nov 1»', () => {
-    // Medianoche LOCAL, que es como pg construye un `date`.
-    expect(fechaDelDial(new Date(2026, 10, 17))).toBe('2026-11-17');
+    // Medianoche del día en la zona del proceso, que es como pg construye un `date`.
+    expect(fechaDelDial(dateDePg('2026-11-17'))).toBe('2026-11-17');
   });
 
   it('un string ya en YYYY-MM-DD no se toca', () => {
@@ -84,12 +103,12 @@ describe('[CB.62.4] la fecha de D3 tal como la devuelve la base', () => {
   });
 
   it('⭐ el caso del canario: un cargo DEL MISMO día del cambio de manos SÍ se escribe', () => {
-    const desde = fechaDelDial(new Date(2026, 10, 17));
+    const desde = fechaDelDial(dateDePg('2026-11-17'));
     expect(dialDeD3Cierra([cargo('4885', '2026-11-17')], diales({ '4885': desde }))).toBeNull();
   });
 
   it('y el del día ANTERIOR sigue siendo atraso de Finanzas', () => {
-    const desde = fechaDelDial(new Date(2026, 10, 17));
+    const desde = fechaDelDial(dateDePg('2026-11-17'));
     expect(dialDeD3Cierra([cargo('4885', '2026-11-16')], diales({ '4885': desde }))).toContain('atraso de Finanzas');
   });
 });
@@ -189,12 +208,12 @@ describe('[CB.62.4] terminar lo que la Suite dejó a medias', () => {
  */
 describe('[CB.62.4] el retome cuando la bitácora entrega Date, que es lo que hace pg', () => {
   it('⭐ un dia_venta que llega como Date encuentra su día igual', () => {
-    const r = diasARetomar([diaParcial()], [enBitacora({ dia_venta: new Date(2026, 10, 15) })]);
+    const r = diasARetomar([diaParcial()], [enBitacora({ dia_venta: dateDePg('2026-11-15') })]);
     expect(r).toHaveLength(1);
   });
 
   it('y un Date de OTRO día no lo encuentra: la normalización no puede volverse un comodín', () => {
-    const r = diasARetomar([diaParcial()], [enBitacora({ dia_venta: new Date(2026, 10, 16) })]);
+    const r = diasARetomar([diaParcial()], [enBitacora({ dia_venta: dateDePg('2026-11-16') })]);
     expect(r).toHaveLength(0);
   });
 });
