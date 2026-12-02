@@ -16,6 +16,7 @@ import { InventoryCountService } from './inventory-count.service';
 import { InventorySinNombreService } from './sin-nombre/sin-nombre.service';
 // `[ICR.M49]` El contrato de la identificacion (ADR-052: el borde se tipa, no se infiere).
 import type { ProductoIdentificado } from './inventory-count.service';
+import type { ResultadoDelBuscador } from './buscador-del-folio';
 import type {
   OpenCountDto,
   OpenCycleCountDto,
@@ -222,7 +223,7 @@ export class InventoryCountController {
     @Query('q') q?: string,
     @Query('aisle_id') aisleId?: string,
     @Query('limit') limit?: string,
-  ) {
+  ): Promise<ResultadoDelBuscador> {
     return this.service.buscarProductosDelFolio(id, q ?? null, aisleId ?? null, limit ? Number(limit) : null);
   }
 

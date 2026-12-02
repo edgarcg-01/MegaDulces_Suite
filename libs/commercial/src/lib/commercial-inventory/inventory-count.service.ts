@@ -1717,7 +1717,7 @@ export class InventoryCountService {
           return {
             ok: true, duplicate: true, item_id: prior.item_id, slot: prior.slot, quantity: dto.quantity,
             product_id: it?.product_id ?? null, product_name: it?.product_name ?? null,
-          } as any;
+          } as never;
         }
       }
 
