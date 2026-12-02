@@ -21,7 +21,7 @@ import { VENTANA_GLOBAL_DIAS } from './tickets-sin-factura';
  *
  * Lo vivo se lee de KEPLER, nunca del ODS, y con el ticket bloqueado (`FOR UPDATE`): su estado, su saldo, sus
  * renglones, las facturas vivas que lo apunten (las `U-D-5`/`U-D-12` por cabecera; las globales por renglón a
- * ±`VENTANA_GLOBAL_DIAS` días), el catálogo de la `U-D-12`, la dirección del cliente y el costo de cada producto.
+ * ±`VENTANA_GLOBAL_DIAS` días), el catálogo de la `U-D-12`, la dirección del cliente y el costo estándar de cada producto (`kdii.c77`).
  *
  * ⭐ **Idempotente por construcción.** El `UPDATE` que cierra el ticket exige el estado y el saldo que se leyeron: si una
  * persona lo convirtió en Kepler entretanto, o un `COMMIT` anterior llegó y su respuesta se perdió, el ticket ya está en
@@ -251,14 +251,20 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
         `SELECT coalesce(c4, '') calle, coalesce(c5, '') ciudad, coalesce(c6, '') estado, btrim(coalesce(c27::text, '')) cp
            FROM md.kdud WHERE btrim(c2) = 'CONTADO' LIMIT 1`)).rows[0] as DireccionCliente | undefined;
       if (!d) return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}) no tiene al cliente CONTADO (kdud)`));
+      // [CSU.36] `kdm2.c50` de la U-D-12 es el COSTO ESTÁNDAR de la ficha de esta sucursal (`kdii.c77`, por unidad base),
+      // el vigente al escribir. Medido en la red desde el 1-oct (32,748 renglones): con el ticket del mismo día es el `c63`
+      // que el POS congeló en él en 29,186 de 29,291; las capturadas el 2-dic, 156 de 156 contra el `c77` de ese día.
+      // No es `kdik.c16` (el promedio móvil del almacén): ése acertaba 113 de 156. Un `c77` vacío o en cero no se inventa.
       const costos = new Map<string, number>((await c.query(
-        `SELECT btrim(c2) sku, c16::float8 costo FROM md.kdik WHERE btrim(c1) = $1 AND btrim(c2) = ANY($2::text[])`,
-        [e.sucursal, lineas.map((l) => l.sku)])).rows.map((x) => [x.sku as string, Number(x.costo)]));
+        `SELECT btrim(c1) sku, nullif(btrim(c77::text), '')::numeric::float8 costo FROM md.kdii WHERE btrim(c1) = ANY($1::text[])`,
+        [lineas.map((l) => l.sku)])).rows
+        .filter((x) => x.costo !== null && Number(x.costo) > 0)
+        .map((x) => [x.sku as string, Number(x.costo)]));
 
-      // [CSU.41] Revisión: un producto sin costo en kdik se escribía con c50 = 0. No se inventa: se rechaza y se dice.
+      // [CSU.41] Revisión: un producto sin costo se escribía con c50 = 0. No se inventa: se rechaza y se dice.
       const sinCosto = [...new Set(lineas.map((l) => l.sku as string))].filter((sku) => !costos.has(sku));
       if (sinCosto.length) {
-        return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}) no tiene costo (kdik) de ${sinCosto.join(', ')}: no se escribe un costo inventado`));
+        return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}) no tiene costo estándar (kdii.c77) de ${sinCosto.join(', ')}: no se escribe un costo inventado`));
       }
 
       // ── El folio (contador de Kepler) y el plan ────────────────────────────────────────────

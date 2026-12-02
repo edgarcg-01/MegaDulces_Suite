@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 121 KB, 1775 líneas, 35 secciones.
+> **Índice navegable** — 121 KB, 1782 líneas, 35 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/ERP_KEPLER.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -32,16 +32,16 @@
 | 1280 | 1314 | 2 | 3.z.4 ⭐⭐ Qué facturas paga cada pago a proveedor — y por qué el RFC del acreedor no es de fiar (2026-10-21) |
 | 1315 | 1356 | 4 | 3.z.5 ⭐⭐ Qué ESCRIBE un pago a proveedor (`X-D-26` / `X-D-25`) — las 8 escrituras, deducidas (2026-11-04, `[PG |
 | 1357 | 1468 | 6 | 3.c ⭐⭐ El CRM de Kepler: prospectos y cotización `U-D-35` (decodificado 2026-09-22) |
-| 1469 | 1499 | 2 | 3.d ⭐ La NOTA DE CRÉDITO / DEVOLUCIÓN sobre un ticket: va a la FACTURA, no al ticket (decodificado 2026-10-10, |
-| 1500 | 1557 | 4 | 3.x El kardex (`kdij`) y el reparto entre sucursales — `[NP.16]`, medido 2026-10-09 |
-| 1558 | 1585 | 2 | 4. Cómo llega Kepler a la plataforma — el pipeline `kepler_ods` |
-| 1586 | 1642 | 4 | 4.1 ⛔⛔ ANTES DE MEDIR EL ODS: asegurate de estar mirando PRODUCCIÓN |
-| 1643 | 1693 | 3 | 4.2b ⛔⛔⛔ LA CAUSA RAÍZ: `ods_repl` no puede leer las tablas NUEVAS (2026-09-12) |
-| 1694 | 1719 | 2 | 4.2 ⏰ La bomba de calendario — fecha exacta: **2027-01-01** |
-| 1720 | 1784 | 5 | 5. Reglas de oro (te ahorran bugs de datos) |
-| 1785 | 1804 | 1 | 6. Importers / feeds relevantes |
-| 1805 | 1812 | 1 | 7. Conexiones y credenciales |
-| 1813 | 1822 | 1 | 8. Para profundizar |
+| 1469 | 1506 | 3 | 3.d ⭐ La NOTA DE CRÉDITO / DEVOLUCIÓN sobre un ticket: va a la FACTURA, no al ticket (decodificado 2026-10-10, |
+| 1507 | 1564 | 4 | 3.x El kardex (`kdij`) y el reparto entre sucursales — `[NP.16]`, medido 2026-10-09 |
+| 1565 | 1592 | 2 | 4. Cómo llega Kepler a la plataforma — el pipeline `kepler_ods` |
+| 1593 | 1649 | 4 | 4.1 ⛔⛔ ANTES DE MEDIR EL ODS: asegurate de estar mirando PRODUCCIÓN |
+| 1650 | 1700 | 3 | 4.2b ⛔⛔⛔ LA CAUSA RAÍZ: `ods_repl` no puede leer las tablas NUEVAS (2026-09-12) |
+| 1701 | 1726 | 2 | 4.2 ⏰ La bomba de calendario — fecha exacta: **2027-01-01** |
+| 1727 | 1791 | 5 | 5. Reglas de oro (te ahorran bugs de datos) |
+| 1792 | 1811 | 1 | 6. Importers / feeds relevantes |
+| 1812 | 1819 | 1 | 7. Conexiones y credenciales |
+| 1820 | 1829 | 1 | 8. Para profundizar |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -1484,6 +1484,13 @@ ticket U-D-10 (caja c5, folio c6)
   437/459; el resto, centavos). Nota cancelada: `c43='C'` y `c16=0`.
 - **`kdm2`** repite la liga por renglón (`c19`–`c22` documento origen, `c23` renglón): sirve para
   saber **qué productos** se devolvieron.
+- ⭐ **`kdm2.c50` de la `U-D-12` = el costo estándar de la ficha (`kdii.c77`) de esa sucursal, por unidad BASE, vigente
+  al CAPTURAR la factura** (`[CSU.36]`, medido el 2026-12-02 en la red desde el 1-oct, 32,748 renglones). No es
+  `kdik.c16` (promedio móvil: 113 de 156 el 2-dic, contra 156 de 156), ni el costo del ticket (`c62`/`c63`, que el clon
+  copia tal cual: coinciden sólo si el estándar no cambió entre la venta y la factura — 29,186 de 29,291 del mismo día),
+  ni va por el factor (`c58` ≠ 1: 32 de 45 = `c77`, 0 = `c77`×`c58`). Un producto sin costo trae `c77 = .01` y eso se copia.
+  ⚠️ Para medirlo en un día pasado, el testigo del `c77` de ese día es el `c63` de los tickets de ese SKU ese día
+  (el ODS sólo guarda el `c77` de HOY).
 - **⛔ No sirven para esta liga:** `kdm5` (en sucursales no hay aplicaciones de U-A-21/25),
   `kdue` (trae cargo y abono del cliente pero sin folio que los una) ni
   `analytics.erp_receivable_documents` (no incluye el tipo 10).

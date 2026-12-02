@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 534 KB, 5037 líneas, 129 secciones.
+> **Índice navegable** — 534 KB, 5039 líneas, 129 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/02_DECISIONES_ARQUITECTURA.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -134,8 +134,8 @@
 | 4888 | 4921 | 2 | ADR-126 — El catálogo de conceptos de Kepler se administra desde la Suite sin copiarlo (propuesto, 2026-11-22) |
 | 4922 | 5017 | 7 | ADR-127 — El pedido de sucursal lo decide la sucursal y la Suite lo ESCRIBE en Kepler como `U-D-40`; el pedido |
 | 5018 | 5062 | 3 | ADR-128 — El acuerdo con el proveedor es la novena fuente del contrato único de tareas (`[OR.4]`), no una tabl |
-| 5063 | 5137 | 6 | ADR-129 — La Suite convierte en Kepler el ticket de contado que ninguna factura cubrió: una factura no fiscal  |
-| 5138 | 5178 | 3 | ADR-130 — «Descuento al pago» es una decisión de costo del renglón, no una tabla: lo declarado es su factor, y |
+| 5063 | 5139 | 7 | ADR-129 — La Suite convierte en Kepler el ticket de contado que ninguna factura cubrió: una factura no fiscal  |
+| 5140 | 5180 | 3 | ADR-130 — «Descuento al pago» es una decisión de costo del renglón, no una tabla: lo declarado es su factor, y |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -5128,8 +5128,10 @@ ticket) y lleva **póliza con acumulados** en el mes del ticket.
 ### Abierto
 
 - **Lo que Kepler escribe fuera del ODS** (bitácoras u otras tablas no replicadas): NO MEDIDO hasta el canario.
-- **`kdm2.c50`**: sin descifrar (no es costo entre cantidad: 53 %); ≈ `kdik.c16` a 2 decimales en 20 de 33 renglones
-  del 1-dic en la 03 (`[CSU.36]`).
+- ~~**`kdm2.c50`** sin descifrar~~ — **descifrado el 2026-12-02 (`[CSU.36]`)**: es el costo estándar de la ficha de la
+  sucursal (`kdii.c77`, unidad base) vigente al escribir — con el ticket del mismo día, el `c63` que el POS congeló en él
+  (29,186 de 29,291 en la red desde el 1-oct); las del 2-dic, 156 de 156. El escritor lo lee del Kepler vivo; un producto
+  sin costo estándar (vacío, cero o sin ficha) rechaza el ticket con su causa.
 - **La cuenta de ventas de la póliza** no sale del catálogo `kdmm` (`401-001` en las 9 sucursales): con vendedor de ruta
   vecinal Kepler usa casi siempre `401-004`. No está descifrada; la Suite escribe `401-001` sólo donde lo medido es el
   100 % (la 03: 80 de 80), y el interruptor por sucursal cierra las demás (`[CSU.38]`).

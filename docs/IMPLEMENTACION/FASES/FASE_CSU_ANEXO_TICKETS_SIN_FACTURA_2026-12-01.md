@@ -80,7 +80,7 @@ Los otros 15 convertibles son sueltos (02: 10; 03: 3; 01 y 06: 1). Las globales 
 |---|---|---|
 | `sqliov` `KFUD1201.NN` | el contador avanza | `c4` = el siguiente folio (436 → 437 → 438). ⚠️ La pantalla muestra otro contador (`.02` = 526): el folio que se ve antes de guardar **no** es el que se guarda |
 | `kdm1` (nueva) | **clon del ticket** | 171 columnas iguales; cambian siempre las mismas 30: `c4`=12 · `c6` folio · `c9` fecha del documento (D2: la del ticket) · `c19`–`c21` `0` · `c31` `Fac` · `c33`–`c35` dirección del cliente · `c36`–`c39` = `D`, 10, caja, folio del ticket · `c41` 2000-01-01 · `c42` = total · `c43` `N` · `c44`, `c62` vacíos · `c63` `UD1201-` · `c67` usuario · `c68` fecha de captura real · `c69` hora · `c80`, `c83`–`c85`, `c87`, `c88`, `c97` vacíos. Importes `c14`/`c15`/`c16`: Kepler los recalcula; la Suite copia los del ticket (D5) |
-| `kdm2` (nuevas) | clon de cada renglón | 58 columnas iguales en 4,196 de 4,196; `c19`=`D` · `c20`=10 · `c21` caja · `c22` folio · `c23` renglón del ticket · `c24` = `c31` = cantidad · `c32` fecha del documento · `c50` sin descifrar (CSU.36) |
+| `kdm2` (nuevas) | clon de cada renglón | 58 columnas iguales en 4,196 de 4,196; `c19`=`D` · `c20`=10 · `c21` caja · `c22` folio · `c23` renglón del ticket · `c24` = `c31` = cantidad · `c32` fecha del documento · `c50` = **costo estándar de la ficha (`kdii.c77`) vigente al escribir** (CSU.36) |
 | `kdm1` del ticket | lo cierra | `c42` → 0 · `c43` → `F` |
 | `kdm2` del ticket | baja lo pendiente | `c24` → 0 en cada renglón (sin la foto no se habría visto) |
 | `kdc2AAMM` del mes de `c9` | la póliza | tipo `D`, número = MAX+1 del mes y tipo (8 en diciembre; **272 en marzo** para la de fecha 13-mar): `115` C total · `205-001` A IVA · `205-002` A IEPS · `401-001` A subtotal; los renglones en cero no se escriben; `c23` = `0` |
@@ -303,3 +303,8 @@ Skill `diseno` §0a. Superficie Operations; pestaña de **Cortes y arqueos**, ju
   servidor caído), el costo `c50` en 0 sin avisar, la liga `c37`/`c38` comparada como texto (son numeric), el tope de `en_duda`,
   la cola revisada cada hora en vez de una vez al día, la fecha imposible como 500 y dos frases de la pantalla que afirmaban de
   más. Un control de CSU.35 caducó con el día (3 tickets del 1-dic ya están en su global) y quedó con los 14 de días viejos.
+- **2026-12-02** — **CSU.36 🧪: `kdm2.c50` descifrado.** Es el costo estándar de la ficha de la sucursal (`kdii.c77`, unidad
+  base) vigente al escribir la factura, no `kdik.c16`. Con el ticket del mismo día coincide con el `c63` que el POS congeló
+  en él (29,186 de 29,291 en la red desde el 1-oct); las capturadas el 2-dic, 156 de 156; `0000432`, 24 de 24 (con
+  `kdik.c16`, 11: ése era el «13 de 21 fallan»). El escritor lo lee del Kepler vivo y rechaza el ticket con un producto sin
+  costo estándar: el 26-abr real trae 4 con el `40216`, que ya no tiene ficha en la 03. Arneses 22/22 y 47/47, 3 mutantes.

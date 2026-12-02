@@ -36,7 +36,7 @@ export interface RenglonParaConvertir {
   cantidad: number;
   /** `kdm2.c24`: lo que Kepler tiene pendiente de facturar. Tiene que ser la cantidad entera. */
   pendiente: number;
-  /** `kdm2.c50` de la factura: el costo unitario al facturar (CSU.36: ≈ `kdik.c16` a 2 decimales, NO descifrado). */
+  /** `kdm2.c50` de la factura: el costo estándar de la ficha (`kdii.c77`, unidad base) vigente al facturar (CSU.36). */
   costo: number;
 }
 

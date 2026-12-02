@@ -45,7 +45,7 @@ const SUC = '03';
 const TICKET = { caja: 1, folio: '0020448' };
 const FACTURA = '0000437';
 const CUENTAS = ['115', '205', '205-001', '205-002', '401', '401-001'];
-const TABLAS = ['kdm1', 'kdm2', 'kdmm', 'kdud', 'kdik', 'sqliov', 'kdc22603', 'kdc126'];
+const TABLAS = ['kdm1', 'kdm2', 'kdmm', 'kdud', 'kdii', 'sqliov', 'kdc22603', 'kdc126'];
 const LLAVES = { kdm1: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'], kdm2: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'], sqliov: ['c1', 'c2', 'c3'] };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -114,7 +114,7 @@ async function main() {
     await cargar('kdm2', lt, (f) => ({ c24: f.c9 }));
     await cargar('kdmm', await P(`SELECT * FROM kepler_ods.kdmm WHERE sucursal = $1 AND c1 = 'U' AND c2 = 'D' AND c3 = 12 AND c4 = 1`, [SUC]));
     await cargar('kdud', await P(`SELECT * FROM kepler_ods.kdud WHERE sucursal = $1 AND btrim(c2) = 'CONTADO'`, [SUC]));
-    await cargar('kdik', await P(`SELECT * FROM kepler_ods.kdik WHERE sucursal = $1 AND btrim(c1) = $1 AND btrim(c2) = ANY($2)`, [SUC, lt.map((l) => String(l.c8).trim())]));
+    await cargar('kdii', await P(`SELECT * FROM kepler_ods.kdii WHERE sucursal = $1 AND btrim(c1) = ANY($2)`, [SUC, lt.map((l) => String(l.c8).trim())]));
     await cargar('sqliov', await P(`SELECT * FROM kepler_ods.sqliov WHERE sucursal = $1 AND c1 = 'KFUD1201.03'`, [SUC]), () => ({ c4: '437' }));
     const marzo = await P(`SELECT * FROM kepler_ods.kdc22603 WHERE sucursal = $1 AND c14 = $1 AND NOT (c15 = 'U' AND c17 = 12 AND btrim(c19) = $2)`, [SUC, FACTURA]);
     await cargar('kdc22603', marzo);
@@ -184,13 +184,13 @@ async function main() {
     const r3 = await w.convertir({ sucursal: SUC, ...TICKET });
     ok(r3.estado === 'rechazado' && /factura viva/.test(r3.motivo) && await facturas() === antes,
       'con una factura viva que ya apunta al ticket (aunque el ticket diga A), no escribe', r3);
-    // Revisión: un producto sin costo en kdik se escribía con c50 = 0. Se quita la factura que lo apunta (cancelada) y su
-    // costo: el escritor tiene que rechazar sin escribir.
+    // Revisión: un producto sin costo se escribía con c50 = 0. Se quita la factura que lo apunta (cancelada) y se deja su
+    // costo estándar vacío (`kdii.c77`, como 53 SKUs de la 03 el 2026-12-02): el escritor tiene que rechazar sin escribir.
     await loc.query(`UPDATE md.kdm1 SET c43 = 'C' WHERE c1 = $1 AND c4 = 12 AND c6 = $2`, [SUC, FACTURA]);
-    await loc.query(`DELETE FROM md.kdik WHERE btrim(c2) = ANY($1)`, [lt.map((l) => String(l.c8).trim())]);
+    await loc.query(`UPDATE md.kdii SET c77 = '' WHERE btrim(c1) = ANY($1)`, [lt.map((l) => String(l.c8).trim())]);
     const r5 = await w.convertir({ sucursal: SUC, ...TICKET });
-    ok(r5.estado === 'rechazado' && /no tiene costo \(kdik\)/.test(r5.motivo) && await facturas() === antes,
-      'un producto sin costo en kdik: rechaza, no escribe un costo inventado', r5);
+    ok(r5.estado === 'rechazado' && /no tiene costo estándar \(kdii\.c77\)/.test(r5.motivo) && await facturas() === antes,
+      'un producto sin costo estándar (kdii.c77 vacío): rechaza, no escribe un costo inventado', r5);
     const apagado = new Ensayo({ KEPLER_PUSH_URL_03: urlLocal(BASE) });
     const r4 = await apagado.convertir({ sucursal: SUC, ...TICKET });
     ok(r4.estado === 'apagado', 'sin el interruptor encendido, no escribe', r4);

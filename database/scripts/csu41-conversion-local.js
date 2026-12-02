@@ -8,7 +8,7 @@
  *   · la Suite: `commercial.kepler_push_switch` (su migración real, PQ.20) y la migración REAL de CSU.41 (la bitácora
  *     y el interruptor `factura_no_fiscal`), aplicada dos veces, deshecha y vuelta a aplicar;
  *   · el ODS (`kepler_ods`) y un Kepler de 8 Esquinas (`md`) con los tickets de contado del 26-abr-2026 tal como están hoy
- *     en prod (595 convertibles y 1 que no cuadra), su catálogo, el cliente CONTADO, los costos, el contador y las
+ *     en prod (595 convertibles y 1 que no cuadra), su catálogo, el cliente CONTADO, el costo estándar (`kdii.c77`), el contador y las
  *     pólizas de abril, copiados de prod en SÓLO LECTURA.
  * Y corre el servicio REAL (`TicketsSinFacturaService`) como `app_runtime` bajo RLS, con el escritor REAL contra ese
  * Kepler: el día que ve la pantalla, la simulación, confirmar con el cuerpo de la pantalla (`{sucursal, fecha}`), la
@@ -48,7 +48,7 @@ const T = '00000000-0000-0000-0000-00000000d01c';
 const SUC = '03';
 const DIA = '2026-04-26';
 const CUENTAS = ['115', '205', '205-001', '205-002', '401', '401-001'];
-const MD = ['kdm1', 'kdm2', 'kdmm', 'kdud', 'kdik', 'sqliov', 'kdc22604', 'kdc126'];
+const MD = ['kdm1', 'kdm2', 'kdmm', 'kdud', 'kdii', 'sqliov', 'kdc22604', 'kdc126'];
 const ODS = ['kdm1', 'kdm2', 'kdmm'];
 const LLAVES = { kdm1: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'], kdm2: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'], sqliov: ['c1', 'c2', 'c3'] };
 const DEL_DIA = `sucursal = '${SUC}' AND c1 = '${SUC}' AND c2 = 'U' AND c3 = 'D' AND c4 = 10 AND c9::date = '${DIA}'
@@ -118,7 +118,7 @@ async function preparar(P) {
     await cargar(`${e}.kdmm`, kdmm);
   }
   await cargar('md.kdud', await P(`SELECT * FROM kepler_ods.kdud WHERE sucursal = $1 AND btrim(c2) = 'CONTADO'`, [SUC]));
-  await cargar('md.kdik', await P(`SELECT * FROM kepler_ods.kdik WHERE sucursal = $1 AND btrim(c1) = $1 AND btrim(c2) = ANY($2)`,
+  await cargar('md.kdii', await P(`SELECT * FROM kepler_ods.kdii WHERE sucursal = $1 AND btrim(c1) = ANY($2)`,
     [SUC, [...new Set(renglones.map((l) => String(l.c8).trim()))]]));
   await cargar('md.sqliov', await P(`SELECT * FROM kepler_ods.sqliov WHERE sucursal = $1 AND c1 = 'KFUD1201.03'`, [SUC]));
   const abril = await cargar('md.kdc22604', await P(`SELECT * FROM kepler_ods.kdc22604 WHERE sucursal = $1`, [SUC]));
@@ -213,6 +213,14 @@ async function casos({ tickets }) {
   ok(avisos.length === 1 && JSON.parse(avisos[0].payload).fecha === DIA, 'el worker recibe el aviso (pg_notify) al confirmar', avisos.map((a) => a.payload));
   const b1 = await bitacora();
   ok(b1.length === 1 && b1[0].status === 'pendiente' && b1[0].n === 595, 'la bitácora: 595 pendientes', b1);
+  // [CSU.36] Un ticket con un producto SIN costo estándar en Kepler (`kdii.c77` vacío, o el producto ya sin ficha) se
+  // rechaza con su causa: no se escribe un c50 inventado. El día real trae los suyos (medido el 2026-12-02: el 40216
+  // ya no tiene ficha en la 03 y está en 4 tickets). Se derivan de lo cargado, no se escriben a mano.
+  const sinCosto = (await A(`SELECT DISTINCT l.c5::int caja, btrim(l.c6) folio FROM md.kdm2 l WHERE l.c4 = 10
+      AND NOT EXISTS (SELECT 1 FROM md.kdii i WHERE btrim(i.c1) = btrim(l.c8) AND nullif(btrim(i.c77::text), '')::numeric > 0)
+      AND EXISTS (SELECT 1 FROM finance.ticket_invoice_kepler_writes w WHERE w.caja = l.c5::int AND w.ticket_folio = btrim(l.c6))`))
+    .map((x) => `${x.caja}-${x.folio}`);
+  ok(sinCosto.length > 0, `el día trae ${sinCosto.length} tickets con un producto sin costo estándar en Kepler: la negativa es real`, sinCosto);
   const quien = await A(`SELECT DISTINCT confirmed_by_name FROM finance.ticket_invoice_kepler_writes`);
   ok(quien.length === 1 && quien[0].confirmed_by_name === 'finanzas.prueba', 'cada uno dice quién confirmó');
   const c2b = await enTenant(() => svc.confirmar({ sucursal: SUC, fecha: DIA }, q));
@@ -282,6 +290,8 @@ async function casos({ tickets }) {
   await adm.query('INSERT INTO md.kdm1 SELECT * FROM _x');
   await adm.query(`UPDATE md.sqliov SET c4 = c4::int + 1 WHERE c1 = 'KFUD1201.03'`);
   console.log(`      (la persona convirtió ${victima.caja}-${victima.ticket_folio} con la UD1201-${deLaPersona})`);
+  const rechazar = new Set([...sinCosto, `${Number(victima.caja)}-${victima.ticket_folio}`]);
+  const ESCRIBE = 595 - rechazar.size; // lo que la Suite escribe en total, contando el canario
   await adm.query(`UPDATE commercial.kepler_push_switch SET tope_dia = NULL WHERE tipo = 'factura_no_fiscal'`);
 
   console.log('\n── 7. Sin tope, dos pasadas a la vez');
@@ -289,17 +299,30 @@ async function casos({ tickets }) {
   const [pa, pb] = await Promise.all([enTenant(() => svc.pasada()), enTenant(() => svc.pasada())]);
   const ms = Date.now() - t0;
   const w2 = await suite();
-  ok(pa.escritos + pb.escritos === 593 && w2.length === 594, `entre las dos escriben 593 (${pa.escritos} + ${pb.escritos}) en ${ms} ms; Kepler tiene 594 de la Suite`, { pa, pb });
+  ok(pa.escritos + pb.escritos === ESCRIBE - 1 && w2.length === ESCRIBE,
+    `entre las dos escriben ${ESCRIBE - 1} (${pa.escritos} + ${pb.escritos}) en ${ms} ms; Kepler tiene ${ESCRIBE} de la Suite`, { pa, pb });
   const dobles = await A(`SELECT c38, c39, count(*)::int n FROM md.kdm1 WHERE c4 = 12 AND c43 <> 'C' GROUP BY 1, 2 HAVING count(*) > 1`);
   ok(dobles.length === 0, 'ningún ticket tiene dos facturas', dobles);
   const rv = (await A(`SELECT status, note FROM finance.ticket_invoice_kepler_writes WHERE caja = $1 AND ticket_folio = $2`, [victima.caja, victima.ticket_folio]))[0];
   ok(rv.status === 'rechazado' && /factura viva/.test(rv.note), `el que convirtió la persona: rechazado («${rv.note}»)`, rv);
   ok(!w2.some((x) => x.ticket === victima.ticket_folio && Number(x.caja) === Number(victima.caja)), 'y la Suite no le escribió otra');
+  const rech = await A(`SELECT caja, ticket_folio, note FROM finance.ticket_invoice_kepler_writes WHERE status = 'rechazado'`);
+  const llaveR = (x) => `${Number(x.caja)}-${x.ticket_folio}`;
+  ok(rech.length === rechazar.size && rech.every((x) => rechazar.has(llaveR(x)))
+    && rech.filter((x) => sinCosto.includes(llaveR(x)) && llaveR(x) !== `${Number(victima.caja)}-${victima.ticket_folio}`)
+      .every((x) => /no tiene costo estándar \(kdii\.c77\)/.test(x.note)),
+    `los ${sinCosto.length} sin costo estándar: rechazados con su causa («${rech.find((x) => sinCosto.includes(llaveR(x)))?.note}») y sin factura`, rech);
+  ok(!w2.some((x) => sinCosto.includes(`${Number(x.caja)}-${x.ticket}`)), 'y a ninguno de ellos la Suite le escribió factura');
+  // [CSU.36] c50 de cada renglón escrito = el costo estándar de la ficha (kdii.c77), como lo escribe Kepler.
+  const c50 = await A(`SELECT count(*)::int n, count(*) FILTER (WHERE round(l.c50::numeric, 2) <> round(nullif(btrim(i.c77::text), '')::numeric, 2))::int distintos
+      FROM md.kdm2 l JOIN md.kdm1 f ON f.c1 = l.c1 AND f.c2 = l.c2 AND f.c3 = l.c3 AND f.c4 = l.c4 AND f.c5 = l.c5 AND f.c6 = l.c6
+      LEFT JOIN md.kdii i ON btrim(i.c1) = btrim(l.c8) WHERE f.c4 = 12 AND f.c67 = 'SUITE'`);
+  ok(c50[0].n > 0 && c50[0].distintos === 0, `c50 = kdii.c77 en los ${c50[0].n} renglones escritos (CSU.36)`, c50[0]);
   const sq1 = Number((await A(`SELECT c4 FROM md.sqliov WHERE c1 = 'KFUD1201.03'`))[0].c4);
-  ok(sq1 === sq0 + 595, `el contador avanzó 595 = 594 de la Suite + 1 de la persona (${sq0} → ${sq1})`);
+  ok(sq1 === sq0 + ESCRIBE + 1, `el contador avanzó ${ESCRIBE + 1} = ${ESCRIBE} de la Suite + 1 de la persona; los rechazados no toman folio (${sq0} → ${sq1})`);
   const pol = await A(`SELECT c1::int n, count(*)::int r FROM md.kdc22604 WHERE c15 = 'U' AND c17 = 12 AND btrim(c19) = ANY($1) GROUP BY 1`, [w2.map((x) => x.folio)]);
-  ok(pol.length === 594 && new Set(pol.map((x) => x.n)).size === 594 && Math.min(...pol.map((x) => x.n)) === 494,
-    `594 pólizas de abril con números distintos, de la 494 a la ${Math.max(...pol.map((x) => x.n))}`);
+  ok(pol.length === ESCRIBE && new Set(pol.map((x) => x.n)).size === ESCRIBE && Math.min(...pol.map((x) => x.n)) === 494,
+    `${ESCRIBE} pólizas de abril con números distintos, de la 494 a la ${Math.max(...pol.map((x) => x.n))}`);
   const mov = await A(`SELECT btrim(c3) c, c4, sum(c5::numeric) s FROM md.kdc22604 WHERE c15 = 'U' AND c17 = 12 AND btrim(c19) = ANY($1) GROUP BY 1, 2`, [w2.map((x) => x.folio)]);
   const cargo115 = mov.filter((m) => m.c === '115' && m.c4 === 'C').reduce((s, m) => s + c2(m.s), 0);
   const abonos = mov.filter((m) => m.c4 === 'A').reduce((s, m) => s + c2(m.s), 0);
@@ -319,7 +342,7 @@ async function casos({ tickets }) {
       d.abono[j] - a.abono[j] !== e.A ? `${cta} abono[${j}] subió ${(d.abono[j] - a.abono[j]) / 100} y las pólizas suman ${e.A / 100}` : null,
     ]).filter(Boolean);
   });
-  ok(difK.length === 0, `kdc126: las ${CUENTAS.length} cuentas (y sus mayores) subieron exactamente lo que suman las 594 pólizas, en los dos juegos de abril`, difK);
+  ok(difK.length === 0, `kdc126: las ${CUENTAS.length} cuentas (y sus mayores) subieron exactamente lo que suman las ${ESCRIBE} pólizas, en los dos juegos de abril`, difK);
 
   console.log('\n── 8. Un COMMIT en duda se resuelve preguntando a Kepler');
   const dudoso = (await A(`SELECT id, kepler_folio, kepler_poliza FROM finance.ticket_invoice_kepler_writes WHERE status = 'escrito' ORDER BY kepler_folio DESC LIMIT 1`))[0];
@@ -327,24 +350,24 @@ async function casos({ tickets }) {
   const p3 = await enTenant(() => svc.pasada());
   const rd = (await A(`SELECT status, kepler_folio, kepler_poliza, kepler_poliza_table, note FROM finance.ticket_invoice_kepler_writes WHERE id = $1`, [dudoso.id]))[0];
   ok(p3.escritos === 1 && rd.status === 'escrito' && rd.kepler_folio === dudoso.kepler_folio && rd.kepler_poliza === dudoso.kepler_poliza
-    && rd.kepler_poliza_table === 'kdc22604' && (await suite()).length === 594,
+    && rd.kepler_poliza_table === 'kdc22604' && (await suite()).length === ESCRIBE,
     `vuelve a «escrito» con su folio (${rd.kepler_folio}) y su póliza (${rd.kepler_poliza}) sin escribir otra factura`, { p3, rd });
 
   console.log('\n── 9. Lo que ve la pantalla después, y Contabilidad');
   const s2 = await enTenant(() => svc.dia({ sucursal: SUC, fecha: DIA }));
   const est = s2.tickets.filter((t) => t.conversion).reduce((m, t) => ({ ...m, [t.conversion.estado]: (m[t.conversion.estado] ?? 0) + 1 }), {});
-  // El ODS local no replica lo que se escribió: CSU.35 sigue viendo los 595 convertibles. Por encolar queda sólo el
-  // rechazado (en prod, la réplica traería la factura de la persona y CSU.35 lo vería ya facturado).
-  ok(s2.por_encolar.tickets === 1 && est.escrito === 594 && est.rechazado === 1,
-    `el día: 594 escritos, 1 rechazado y sólo ése por encolar`, { est, por_encolar: s2.por_encolar });
+  // El ODS local no replica lo que se escribió: CSU.35 sigue viendo los 595 convertibles. Por encolar quedan sólo los
+  // rechazados (en prod, la réplica traería la factura de la persona y CSU.35 lo vería ya facturado).
+  ok(s2.por_encolar.tickets === rechazar.size && est.escrito === ESCRIBE && est.rechazado === rechazar.size,
+    `el día: ${ESCRIBE} escritos, ${rechazar.size} rechazados y sólo ésos por encolar`, { est, por_encolar: s2.por_encolar });
   const e2 = await enTenant(() => svc.estado({ sucursal: SUC }));
-  ok(e2.dias.find((d) => d.fecha === DIA)?.conversion.escrito === 594, 'los días dicen lo que va de la conversión', e2.dias.find((d) => d.fecha === DIA));
+  ok(e2.dias.find((d) => d.fecha === DIA)?.conversion.escrito === ESCRIBE, 'los días dicen lo que va de la conversión', e2.dias.find((d) => d.fecha === DIA));
   const c4 = await enTenant(() => svc.confirmar({ sucursal: SUC, fecha: DIA }, { id: null, nombre: 'finanzas.otra' }));
-  ok(c4.ok && c4.encolados === 1 && c4.ya_estaban === 594, 'volver a confirmar el día re-encola sólo el rechazado', c4);
+  ok(c4.ok && c4.encolados === rechazar.size && c4.ya_estaban === ESCRIBE, 'volver a confirmar el día re-encola sólo los rechazados', c4);
   const pz = await enTenant(() => svc.polizas({ mes: '2026-04' }));
-  ok(pz.polizas.length === 594 && pz.polizas.every((p) => p.mes_pasado && p.tabla_poliza === 'kdc22604' && /^UD1201-\d{7}$/.test(p.documento)),
-    `Contabilidad: 594 pólizas de abril escritas en diciembre ($${pz.total}), cada una marcada de mes pasado`, pz.polizas.slice(0, 2));
-  ok(pz.meses.length === 1 && pz.meses[0].mes === '2026-04' && pz.meses[0].de_mes_pasado === 594, 'y el mes aparece en la lista de meses', pz.meses);
+  ok(pz.polizas.length === ESCRIBE && pz.polizas.every((p) => p.mes_pasado && p.tabla_poliza === 'kdc22604' && /^UD1201-\d{7}$/.test(p.documento)),
+    `Contabilidad: ${ESCRIBE} pólizas de abril escritas en diciembre ($${pz.total}), cada una marcada de mes pasado`, pz.polizas.slice(0, 2));
+  ok(pz.meses.length === 1 && pz.meses[0].mes === '2026-04' && pz.meses[0].de_mes_pasado === ESCRIBE, 'y el mes aparece en la lista de meses', pz.meses);
   ok(c2(pz.total) <= total, 'el total escrito no pasa del total de los tickets del día');
 
   await oyente.end(); await adm.end(); await kepler.onModuleDestroy(); await app.destroy();

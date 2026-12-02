@@ -4,7 +4,9 @@
 --   1 sqliov.c4 (el folio, ya dado por pgp1224_contador_sqliov.sql) · 2 INSERT kdm1 (la factura) · 3 INSERT kdm2 × N
 --   4 UPDATE kdm1 (c42, c43) del ticket — ya dado por gp120e_estatus_pedido.sql · 5 UPDATE kdm2.c24 del ticket
 --   6 INSERT kdc2AAMM (la póliza de diario del MES DEL TICKET, que puede ser un mes pasado del año) · 7 UPDATE kdc126
--- Más la lectura que necesita el escritor: catálogo (kdmm), cliente (kdud), costo (kdik).
+-- Más la lectura que necesita el escritor: catálogo (kdmm), cliente (kdud), costo estándar del producto (kdii.c77, CSU.36:
+-- es lo que Kepler escribe en kdm2.c50). kdii ya lo da pq22_orden_compra.sql, pero en la 03 se midió «permiso denegado a
+-- la tabla kdii» (RQ-2026-02443): se repite aquí para que este escritor no dependa de otro archivo.
 --
 -- ⛔ Dar el permiso NO enciende nada: la escritura sigue apagada por KEPLER_FACTURA_NO_FISCAL_ESCRITURA (≠ 'encendida'),
 --    por el renglón 'factura_no_fiscal' de commercial.kepler_push_switch y por la clave de permiso de la pantalla (D7).
@@ -15,13 +17,13 @@
 -- Primero en la 03 (la v1: 2,317 de los 2,332 convertibles; sus pólizas usan 401-001 en 80 de 80):
 --   node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/csu39_factura_no_fiscal.sql --servidores 03
 --   node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/csu39_factura_no_fiscal.sql --servidores 03 --aplicar
--- verificar: SELECT has_table_privilege('kepler_push', 'md.kdm1', 'INSERT') AND has_table_privilege('kepler_push', 'md.kdm2', 'INSERT') AND has_column_privilege('kepler_push', 'md.kdm1', 'c43', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdm2', 'c24', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdc126', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdik', 'SELECT') AND has_table_privilege('kepler_push', 'md.kdud', 'SELECT') AND has_column_privilege('kepler_push', 'md.kdm2', 'c13', 'UPDATE') = false
+-- verificar: SELECT has_table_privilege('kepler_push', 'md.kdm1', 'INSERT') AND has_table_privilege('kepler_push', 'md.kdm2', 'INSERT') AND has_column_privilege('kepler_push', 'md.kdm1', 'c43', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdm2', 'c24', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdc126', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdii', 'SELECT') AND has_table_privilege('kepler_push', 'md.kdud', 'SELECT') AND has_column_privilege('kepler_push', 'md.kdm2', 'c13', 'UPDATE') = false
 
 GRANT SELECT, INSERT ON md.kdm1, md.kdm2 TO kepler_push;                   -- 2 3: la factura y sus renglones
 GRANT UPDATE (c42, c43) ON md.kdm1 TO kepler_push;                         -- 4: cerrar el ticket (saldo y estado)
 GRANT UPDATE (c24) ON md.kdm2 TO kepler_push;                              -- 5: lo pendiente de facturar, y sólo esa columna
 GRANT SELECT, UPDATE ON md.kdc126 TO kepler_push;                          -- 7: acumulados de la cuenta por mes
-GRANT SELECT ON md.kdmm, md.kdud, md.kdik TO kepler_push;                  -- catálogo, cliente CONTADO, costo del producto
+GRANT SELECT ON md.kdmm, md.kdud, md.kdii TO kepler_push;                  -- catálogo, cliente CONTADO, costo estándar (c77)
 GRANT SELECT ON md.sqliov TO kepler_push;                                  -- 1: el contador (su UPDATE (c4) lo da pgp1224)
 GRANT UPDATE (c4) ON md.sqliov TO kepler_push;
 
