@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Inject,
   Param,
   Post,
   Query,
@@ -11,13 +12,21 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { InventoryCountService } from './inventory-count.service';
+// `[ICR.Z1.17]` El código desconocido se anota para el supervisor (no cambia la respuesta).
+import { InventorySinNombreService } from './sin-nombre/sin-nombre.service';
 // `[ICR.M49]` El contrato de la identificacion (ADR-052: el borde se tipa, no se infiere).
 import type { ProductoIdentificado } from './inventory-count.service';
+import type { ResultadoDelBuscador } from './buscador-del-folio';
 import type {
   OpenCountDto,
   OpenCycleCountDto,
   SubmitCountDto,
   ResolveItemDto,
+  AprobacionDelAjuste,
+  ContraajusteDto,
+  ContraajustePropuesto,
+  ContraajusteAprobado,
+  SugerenciasDeCausa,
 } from './inventory-count.service';
 import {
   RolesGuard,
@@ -30,6 +39,7 @@ import {
 import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
 import type { InventoryCountItemRow } from './inventory-count.service';
+import type { AnaquelParaPrueba } from './inventory-count.service';
 
 /**
  * Inventario físico (Fase I). Endpoints gateados por la jerarquía:
@@ -62,7 +72,10 @@ import type { InventoryCountItemRow } from './inventory-count.service';
 @UseGuards(RolesGuard, NoContadorDelFolioGuard)
 @Controller('commercial/inventory/counts')
 export class InventoryCountController {
-  constructor(private readonly service: InventoryCountService) {}
+  constructor(
+    private readonly service: InventoryCountService,
+    @Inject(InventorySinNombreService) private readonly sinNombre: InventorySinNombreService,
+  ) {}
 
   /*
     ⭐ `[ICR.M57]` La LISTA de folios la puede ver quien cuenta, y esto se midio, no se supuso.
@@ -140,6 +153,14 @@ export class InventoryCountController {
     });
   }
 
+  /** `[ICR.Z.PRUEBA]` Los anaqueles del mapa para elegir en un folio de prueba (mismo permiso que abrir). */
+  @Get('test-aisles')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Anaqueles del mapa (racks activos) con sus niveles y productos asignados, para el folio de prueba (?warehouse_id=) — ICR.Z.PRUEBA' })
+  testAisles(@Query('warehouse_id') warehouseId: string): Promise<AnaquelParaPrueba[]> {
+    return this.service.anaquelesParaPrueba(warehouseId);
+  }
+
   @Post('open')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Abrir folio + snapshot del teórico (por almacén)' })
@@ -180,7 +201,8 @@ export class InventoryCountController {
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Registrar conteo CIEGO (barcode o product_id)' })
   submit(@Param('id') id: string, @Body() body: SubmitCountDto) {
-    return this.service.submitCount(id, body);
+    // ⭐ `[ICR.Z1.17]` Un 404 `CODIGO_DESCONOCIDO` se guarda como «sin nombre» y se relanza igual.
+    return this.service.submitCount(id, body).catch((e: unknown) => this.sinNombre.anotarSiDesconocido(id, body, e));
   }
 
   @ContadorPuede()
@@ -197,6 +219,21 @@ export class InventoryCountController {
   @ApiOperation({ summary: 'Catálogo blind-safe del folio (sku/barcode/nombre/ubic., SIN existencia) para pre-cache offline' })
   catalog(@Param('id') id: string) {
     return this.service.counterCatalog(id);
+  }
+
+  // `[ICR.Z1.18]` La hoja «Buscar producto»: se teclea en vivo, así que lleva el mismo margen que `resolve`.
+  @Throttle({ short: { ttl: 1000, limit: 40 }, medium: { ttl: 10_000, limit: 300 }, long: { ttl: 60_000, limit: 1500 } })
+  @ContadorPuede()
+  @Get(':id/products/search')
+  @UseGuards(ContarOAsignadoGuard)
+  @ApiOperation({ summary: 'Buscar productos DEL FOLIO por nombre, SKU o código; con aisle_id, los del anaquel primero (ciego, sin existencia)' })
+  buscarProductos(
+    @Param('id') id: string,
+    @Query('q') q?: string,
+    @Query('aisle_id') aisleId?: string,
+    @Query('limit') limit?: string,
+  ): Promise<ResultadoDelBuscador> {
+    return this.service.buscarProductosDelFolio(id, q ?? null, aisleId ?? null, limit ? Number(limit) : null);
   }
 
   @ContadorPuede()
@@ -384,6 +421,46 @@ export class InventoryCountController {
   @ApiOperation({ summary: 'Reconciliar: ajustar stock al físico + cerrar folio' })
   reconcile(@Param('id') id: string) {
     return this.service.reconcile(id);
+  }
+
+  /**
+   * `[ICR.Z1.10]` La segunda firma del ajuste de un inventario total (por monto). La misma llave
+   * que reconciliar, pero OTRA persona: `reconcile` rechaza si quien aprobó es quien cierra.
+   * Ciega para el contador (no lleva `@ContadorPuede`): devuelve valores del ajuste.
+   */
+  @Post(':id/approve-adjustment')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
+  @ApiOperation({ summary: 'Inventario total: segunda firma del ajuste (por monto)' })
+  approveAdjustment(@Param('id') id: string, @Body() body: { notes?: string }): Promise<AprobacionDelAjuste> {
+    return this.service.approveAdjustment(id, body ?? {});
+  }
+
+  /** `[ICR.Z1.10]` Contraajuste de un inventario total reconciliado (no se edita: se corrige). */
+  @Post(':id/items/:itemId/counter-adjust')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
+  @ApiOperation({ summary: 'Inventario total: proponer un contraajuste ligado al renglón' })
+  counterAdjust(
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @Body() body: ContraajusteDto,
+  ): Promise<ContraajustePropuesto> {
+    return this.service.counterAdjust(id, itemId, body);
+  }
+
+  /** `[ICR.Z1.10]` Aprueba un contraajuste: ni quien lo propuso ni quien contó o resolvió. */
+  @Post(':id/counter-adjustments/:caId/approve')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
+  @ApiOperation({ summary: 'Inventario total: aprobar un contraajuste (otra persona)' })
+  approveCounterAdjustment(@Param('id') id: string, @Param('caId') caId: string): Promise<ContraajusteAprobado> {
+    return this.service.approveCounterAdjustment(id, caId);
+  }
+
+  /** `[ICR.Z1.8]` Sospechas sugeridas por renglón con diferencia (sólo lectura; revela el teórico). */
+  @Get(':id/cause-suggestions')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Sospechas de causa por diferencia (sin venta desde el último inventario; familia NO MEDIDA)' })
+  causeSuggestions(@Param('id') id: string): Promise<SugerenciasDeCausa> {
+    return this.service.causeSuggestions(id);
   }
 
   /**

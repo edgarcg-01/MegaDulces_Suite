@@ -53,7 +53,7 @@ function formaVacia(branch: string): SolicitudAltaBody {
 const RFC_GENERICO = 'XAXX010101000';
 const REGIMEN_SIN_RFC = '616';
 const DOMICILIO: CasillaKepler[] =['nombre', 'direccion_1', 'direccion_2', 'estado', 'codigo_postal'];
-const CONTACTO: CasillaKepler[] = ['telefono_1', 'telefono_2', 'telefono_3', 'email'];
+const TELEFONOS: CasillaKepler[] = ['telefono_1', 'telefono_2', 'telefono_3'];
 
 /**
  * `[ALC.3.1]` Alta de un cliente: desde la constancia del SAT o a mano.
@@ -247,8 +247,10 @@ const CONTACTO: CasillaKepler[] = ['telefono_1', 'telefono_2', 'telefono_3', 'em
               }
             }
           </div>
+          <!-- Medido en prod el 2026-12-02 sobre las 2,620 fichas del concentrador: Tel.1 en 377,
+               Tel.2 en 10 y Tel.3 en NINGUNA. Dos cajas que nadie llena se piden a mano. -->
           <div class="af-rejilla af-sep">
-            @for (c of contacto; track c) {
+            @for (c of contactoVisible(); track c) {
               <label class="af-campo">
                 <span>{{ rotulo(c) }}</span>
                 <input pInputText [name]="'k_' + c" [ngModel]="f().ficha[c]" (ngModelChange)="setFicha(c, $event)" [type]="c === 'email' ? 'email' : 'tel'" />
@@ -256,6 +258,11 @@ const CONTACTO: CasillaKepler[] = ['telefono_1', 'telefono_2', 'telefono_3', 'em
               </label>
             }
           </div>
+          @if (otroTelefono(); as c) {
+            <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="agregarTelefono()">
+              <span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span>{{ rotulo(c) }}
+            </button>
+          }
         </fieldset>
 
         <fieldset class="af-grupo">
@@ -439,7 +446,20 @@ export class AltaClienteFormComponent implements OnInit, OnDestroy {
   readonly REGIMEN_SIN_RFC = REGIMEN_SIN_RFC;
   readonly sinRfc = computed(() => this.f().rfc === RFC_GENERICO);
   readonly domicilio = DOMICILIO;
-  readonly contacto = CONTACTO;
+  /** Cuántos teléfonos se muestran. Arranca en 1 y crece a pedido; si la ficha ya trae más, se abren. */
+  readonly telefonos = signal(1);
+  /** Tel.1 y Email siempre; Tel.2 y Tel.3 sólo si se piden o si ya traen algo (una constancia leída). */
+  readonly contactoVisible = computed<CasillaKepler[]>(() => {
+    const f = this.f().ficha;
+    const abiertos = Math.max(this.telefonos(), f.telefono_3 ? 3 : f.telefono_2 ? 2 : 1);
+    return [...TELEFONOS.slice(0, abiertos), 'email'];
+  });
+  /** El siguiente teléfono por abrir, o `null` si ya están los tres. */
+  readonly otroTelefono = computed<CasillaKepler | null>(() => {
+    const abiertos = this.contactoVisible().filter((c) => c !== 'email').length;
+    return abiertos < TELEFONOS.length ? TELEFONOS[abiertos] : null;
+  });
+  agregarTelefono(): void { this.telefonos.set(this.contactoVisible().filter((c) => c !== 'email').length + 1); }
 
   readonly paso = signal<Paso>('elegir');
   readonly f = signal<SolicitudAltaBody>(formaVacia(''));
@@ -615,6 +635,7 @@ export class AltaClienteFormComponent implements OnInit, OnDestroy {
     this.buscandoUbicacion.set(null);
     this.avisoUbicacion.set(null);
     this.cpConsultado = '';
+    this.telefonos.set(1);
     this.soltarVistas();
     this.sucio = false;
     this.aplicarSugeridos();
@@ -747,9 +768,11 @@ export class AltaClienteFormComponent implements OnInit, OnDestroy {
   }
   /** Con RFC ↔ sin RFC: el genérico llena RFC, tipo y régimen; al volver, se vacían para capturarlos. */
   modoRfc(v: string): void {
-    this.sucio = true;
     const sin = v === 'sin';
+    // ⛔ La bandera va DESPUÉS del portón: marcada antes, un `valueChange` que no cambia nada deja
+    // la forma «sucia» y cancelar pregunta «¿Descartar lo capturado?» sin que se haya capturado nada.
     if (sin === this.sinRfc()) return;
+    this.sucio = true;
     this.f.update((x) => sin
       ? this.fijarSinRfc(x)
       : { ...x, rfc: '', regimen_fiscal: x.regimen_fiscal === REGIMEN_SIN_RFC ? '' : x.regimen_fiscal, ficha: { ...x.ficha, rfc: '' } });

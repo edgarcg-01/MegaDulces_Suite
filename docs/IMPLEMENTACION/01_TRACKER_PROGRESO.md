@@ -1,6 +1,7 @@
 <!-- INDICE-AUTO:INICIO -->
 
 > **Índice navegable** — 3797 KB, 16595 líneas, 78 secciones.
+> **Índice navegable** — 3796 KB, 16602 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -85,6 +86,81 @@
 | 16441 | 16480 | 15 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
 | 16481 | 16532 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
 | 16533 | 16685 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 227 | 4752 | 1013 | 🎯 EN PROGRESO |
+| 4769 | 4806 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 4807 | 4840 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 4841 | 4925 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 4926 | 5029 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 5030 | 5096 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5097 | 5200 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5201 | 5284 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5285 | 5454 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5455 | 5517 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 5518 | 5590 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 5591 | 5642 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 5643 | 6645 | 302 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6646 | 6659 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6660 | 6684 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 6685 | 6707 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 6708 | 6746 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 6747 | 7548 | 78 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 7549 | 7733 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 7734 | 7776 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 7777 | 7854 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 7855 | 7948 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 7949 | 8084 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8085 | 8101 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8102 | 8156 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8157 | 8224 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8225 | 8477 | 20 | Fase CH — Checadores / Control de asistencia |
+| 8478 | 8543 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 8544 | 8571 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 8572 | 8738 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 8739 | 8767 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 8768 | 9170 | 201 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9171 | 9233 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9234 | 9363 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9364 | 9426 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9427 | 9587 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 9588 | 9658 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 9659 | 9707 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 9708 | 9740 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 9741 | 10809 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 10810 | 10941 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 10942 | 10995 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 10996 | 11035 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11036 | 11088 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11089 | 11155 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11156 | 11318 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11319 | 11602 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 11603 | 11770 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 11771 | 14201 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14202 | 14210 | 1 | Fase RR — Ventas por ruta |
+| 14211 | 14530 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 14531 | 14541 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 14542 | 14562 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 14563 | 14573 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 14574 | 14585 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 14586 | 14645 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 14646 | 15073 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15074 | 15088 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15089 | 15130 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15131 | 15298 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15299 | 15330 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15331 | 15633 | 83 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 15634 | 15706 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 15707 | 15715 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 15716 | 15837 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 15844 | 15853 | 1 | 📝 Convenciones |
+| 15854 | 15891 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 15892 | 15910 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 15911 | 15963 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 15964 | 16394 | 155 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16395 | 16425 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16426 | 16447 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 16448 | 16487 | 15 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 16488 | 16539 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 16540 | 16692 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -235,34 +311,45 @@ Y se actualiza el símbolo al avanzar:
 **Cuadre a cero · análisis, decisiones y proceso**
 
 - [x] **[ICR.Z.A1]** ✅ 2026-12-01 Análisis de línea base A1–A9, sólo lectura con `system_identifier` y controles, corrido contra prod.
-- [ ] **[ICR.Z.A2]** ⬜ A10 · el evento: por folio de la Suite, exactitud, cobertura, pasos a cero confirmados, bruta y neta, % explicado, causas, horas, ritmo y **% de renglones que cambian entre vueltas** (decide D-Z2).
-- [ ] **[ICR.Z.A3]** ⬜ Una sola fuente: las consultas del análisis en `libs/`, usadas por el script y por la pantalla de indicadores (ADR-056).
+- [ ] **[ICR.Z.A2]** 🔨 2026-12-01 A10 · el evento. Primera pieza: `database/scripts/icr/medir-cuadrilla.js <FOLIO>` (ritmo por persona en horas activas, utilización, ritmo por hora, minutos por ubicación y liberaciones, ráfagas sin red), probado sobre INV-2026-00017; se corre sobre el folio total del conteo de Yurécuaro del 2-dic. Falta: exactitud, cobertura, pasos a cero, bruta/neta, % que cambia entre vueltas.
+- [ ] **[ICR.Z.A3]** 🧪 2026-12-02 Una sola fuente de los indicadores en libs (los scripts la importan; mismas filas contra prod), `GET :id/indicators` con el **reporte final** (resultado neto y bruto sin IVA, cascada por causa, diferencias por producto con «qué se hace», controles) y `GET :id/items/:itemId/trail` (rastro de un producto). Agente G (`d9745c9d6`), 34 pruebas. El rastro bajó de ~1.0 s a 121–229 ms con resultado idéntico contra prod. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
 - [x] **[ICR.Z.D1]** ✅ 2026-12-01 Se adopta el cuadre a cero (firmada por Edgar).
 - [ ] **[ICR.Z.D]** ⬜ Decisiones abiertas, cada una con su dato en la §7 del plan: D-Z2 (se decide con [A10] de la piloto), D-Z3 tolerancias (clase A investigar todo, [A9]), D-Z4 aprobación (después de `ICR.Z0.5`), D-Z5 **contar en domingo** [A8], D-Z7 donataria, D-Z8 piloto **Yurécuaro** [A1, A2, A5, A6], D-Z9 y D-Z10 fiscales. Dueño y fecha de la fase: Edgar.
 - [ ] **[ICR.Z.P]** ⬜ Procedimiento operativo (§5 del plan, no es software): instructivo (P0.1), mapa con cuenta física del capitán (P1.3), presentaciones verificadas (P1.4), saneamiento de negativos (P1.6), preconteo sellado (P1.9), actas de inicio y cobertura, expediente fiscal, y **correr el análisis después de cada evento** (P3.4).
+- [ ] **[ICR.Z.P2]** ⬜ Carteles de ubicación con código de barras impresos por el sistema (para abrir y cerrar la ubicación escaneándola).
+- [ ] **[ICR.Z.T0]** 🧪 2026-12-01 Tanda de higiene y defectos vivos, **en local, sin soltar** (se suelta después del conteo del 2-dic): pantalla del contador tras 4 verificaciones independientes (la captura nunca se pierde ni pisa una más nueva; sube en orden; rechazos que se resuelven solos o en un toque); motivo obligatorio al avanzar/cancelar y reparto sólo por la cola (2 verificaciones; ya en `main`); D1–D5 (el ajuste no se aplica dos veces; cajas normalizadas; lo dado de baja no entra) + códigos de error estables; red de 26 casos contra Postgres real; 33 pruebas rancias reparadas. Pendiente: `listItems`/`getProgress`/compuerta sin equivalencia (en curso), «Fijar a mano» y notas en la pantalla del supervisor, `--no-file-parallelism` para las integraciones de commercial en el CI.
+- [x] **[ICR.Z.G]** ✅ 2026-12-01 Guía de capacitación del conteo de Yurécuaro del 2-dic ([guía](../MODULOS/inventario-guia-capacitacion-yurecuaro-2026-12-02.md)), sobre la versión en prod `c02e0ef60`.
 
 **Cuadre a cero · C0 dato**
 
-- [ ] **[ICR.Z0.1]** ⬜ Foto de libros al corte con todo producto de existencia ≠ 0, **negativos incluidos** (191–794 por sucursal [A2]). ⚠️ Cambia un número: antes/después.
-- [ ] **[ICR.Z0.2]** ⬜ El mapa es el universo de cobertura, con tipo de ubicación; se verifica contra la **cuenta física del capitán** [A5].
-- [ ] **[ICR.Z0.3]** ⬜ Tabla de presentaciones con factor **verificado** al abrir la caja.
-- [ ] **[ICR.Z0.4]** ⬜ Documentos del corte: último y primer folio por tipo y tránsito al corte.
-- [ ] **[ICR.Z0.5]** ⬜ ⛔ **Costo coherente con la unidad** (D3 [A1b]: $949.25 la pieza de un producto de 60 g). Primer paso: medir cuántos renglones fallan; lo incoherente se declara.
-- [ ] **[ICR.Z0.6]** ⬜ Familias de productos parecidos.
+- [ ] **[ICR.Z0.1]** 🧪 2026-12-02 Vista `analytics.v_inventory_count_book` aplicada en prod (2026-12-01) y **conectada**: un folio `full` se siembra del libro con negativos (`stock_source='erp_libro'`), los cíclicos quedan igual; sin la vista, el total no abre (409). Agente B, 6/6 IT + 70/70 conjuntas, 5 mutaciones en rojo. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z0.2]** 🧪 2026-12-02 El mapa es el universo de cobertura, con tipo de ubicación, verificado contra la **cuenta física del capitán** [A5]. Tipo: `warehouse_bins.inventory_class` (migración `20261202072156`), ver `[ICR.Z1.7]`. Cuenta física: `/almacen/ubicaciones?vista=revision` — anaquel por anaquel «existe y tiene etiqueta en cada nivel» / «faltan etiquetas (cuáles)» / «no existe», quitar del mapa con confirmación y nunca con producto asignado con existencia, y resumen con quién y cuándo (`warehouse_map_reviews` + `_racks`, migración `20261202080009`). 13 IT + 8 front; 5 mutaciones en rojo. Ninguna migración aplicada en prod. Sin validación visual. Sin soltar.
+- [ ] **[ICR.Z0.3]** 🧪 2026-12-02 Tabla `commercial.product_presentations` (migración `20261202072439`, sin aplicar en prod): (producto, unidad) → factor en unidades base, con origen `verificado_en_conteo`/`verificado_por_compras`/`erp_resuelto`, quién, cuándo y evidencia; el 1 de relleno no entra (CHECK). «Fijar a mano» (`resolveItem`) de un renglón sin equivalencia guarda el factor (declarado, o derivado del total con motivo `unidad_costo`); una distinta queda en **conflicto** y no pisa. `factorVerificado()` (en `presentaciones/`) lee la tabla y, si no, la escalera de Kepler sólo con testigo de costo (8,308 de 8,397 cajas; los 77 SKU con caja de relleno: 0). Falta: enchufarlo en `submitCount` (otro agente) y que Compras resuelva conflictos. Agente Z0.3, 22 puras + 10 IT, 7 mutaciones en rojo ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z0.4]** 🧪 2026-12-02 Corte del folio total: `cut_at` y `captain_user_id` (migración `20261202000453`, sin aplicar en prod) y `GET counts/:id/cut-act` (acta de corte en el sistema; consulta en libs, idéntica al script contra prod). Agente B. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z0.5]** 🧪 ⛔ **Costo coherente con la unidad** (D3 [A1b]: $949.25 la pieza de un producto de 60 g). Vista `analytics.v_inventory_unit_cost` (mig `20261202073239`, sin aplicar en prod): kdik.c16 en la escalera de la ficha y contrastado contra lo PAGADO (mediana de las últimas 5 X-A-40, propias u oficinas 00); `usable` + `veredicto` + `motivo`, lo no usable sale con costo NULL. Libro de Yurécuaro: 2,096 de 2,246 usables (93.3 %), 150 no; el $949.25 sale `kepler_incoherente`. 14 casos + 4 mutaciones en rojo + 0 diferencias contra `v_kepler_standard_cost` en 72,577 renglones (`database/scripts/icr/verifica-costo-y-familias.js`, prod sólo lectura).
+- [ ] **[ICR.Z0.6]** 🧪 Familias de productos parecidos. Vista `analytics.v_product_family` (mig `20261202073241`, sin aplicar en prod): `familia_id` (mismo producto, otra presentación; 40/40 revisados a mano) y `variante_id` (misma presentación, otro sabor; 34/40 y 27/30), sobre la jerarquía de Kepler de `v_erp_product_lines`. En los libros 01–08, 40–45 % de los renglones tiene pariente; recall NO MEDIDA.
+- [x] **[ICR.Z0.7]** ✅ 2026-12-01 Mapa de datos del inventario ([anexo](FASES/FASE_ICR_ANEXO_MAPA_DE_DATOS_2026-12-01.md)): 18 objetos con grano, llaves, quién escribe y quién lee. Hallazgo: `commercial.stock`, declarada muerta, todavía la escriben `reconcile` y otros módulos (se investiga).
+- [ ] **[ICR.Z0.8]** 🧪 2026-12-02 (agente H, sin commit) `GET counts/:id/map` · `POST …/map/apply` (agrega lo encontrado por nivel con `origin=encontrado_en_conteo`, papel por zona, presentación de la escalera, sin duplicar) · `POST …/map/remove` (quita por rack sólo al aprobar). IT 7+3 y mutaciones en rojo. — La captura completa el mapa sola: producto contado donde no estaba asignado → asignación propuesta «encontrado en el conteo» (Yurécuaro: 76 % de los productos con existencia tiene ubicación).
 
 **Cuadre a cero · C1 dominio**
 
-- [ ] **[ICR.Z1.1]** ⬜ Regla del cuadre a cero: final = suma de capturas; sin captura = 0; diferencia contra la foto.
-- [ ] **[ICR.Z1.2]** ⬜ Ubicación con dueño único y cierre explícito, vacía con 0 capturado (extiende `[ICR.M8b]`).
-- [ ] **[ICR.Z1.3]** ⬜ Identidad de captura con nivel (cierra `[ICR.M18]`).
-- [ ] **[ICR.Z1.4]** ⬜ Captura por presentación mixta y granel por peso.
-- [ ] **[ICR.Z1.5]** ⬜ Muestra por zona (mitad al azar, mitad dirigida: clase A [A9], familias, granel).
-- [ ] **[ICR.Z1.6]** ⬜ ⛔ **La compuerta**: cobertura 100 %, recuento de «pasan a cero» (se espera del orden de 48–550 por sucursal [A3]) y de sobrantes, fuera de recorrido declarado. Prueba negativa obligatoria.
-- [ ] **[ICR.Z1.7]** ⬜ Ubicaciones especiales con su efecto.
-- [ ] **[ICR.Z1.8]** ⬜ Catálogo cerrado de causas y sospechas sugeridas (par en la familia, sin venta desde el último conteo [A3], documento del lado equivocado del corte). ⛔ **Sin** «múltiplo del factor»: no tiene señal [A4].
-- [ ] **[ICR.Z1.9]** ⬜ Ajuste contra la foto del corte, aplicado como diferencia; documento previo al corte que aparece después no mueve existencia.
-- [ ] **[ICR.Z1.10]** ⬜ Aprobación escalonada y segregación; un aprobado se contraajusta, no se edita.
+- [ ] **[ICR.Z1.1]** 🧪 2026-12-02 Regla del cuadre a cero en TODO folio `full`, cualquier ritmo (decisión del PM, 2-dic: el diálogo de abrir folio no manda `ritmo`): sin acta de cobertura firmada no se reconcilia (409 `ACTA_DE_COBERTURA_FALTA`, fail-closed si la tabla del acta no existe); con acta, lo no contado pasa a 0 con causa (`no_encontrado_recuento` / `negativo_kepler`); ajuste = final − foto (5 − (−3) = 8); `reconcile` del total NO escribe existencia. Agente D, `inventory-count.cuadre-a-cero.it.spec.ts` 18/18 IT, mutaciones en rojo; migración `20261202000700` sin aplicar. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.2]** 🧪 2026-12-02 Rack cerrado **vacío a propósito** (`closed_empty` + autor + hora, migración `20261202000315`, sin aplicar en prod); 409 `RACK_VACIO_CON_CAPTURAS` si hay capturas de cualquiera. Backend del agente A (19/19 IT); falta la pantalla (agente F) ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.3]** 🧪 2026-12-02 (agente H, sin commit; migración `20261202005143` ANTES del código) **La captura lleva el nivel** (pedido de Edgar, sustituye la nota anterior de «una etiqueta por anaquel»): se cuenta por rack, el contador escanea la etiqueta de cada nivel (TC061, TC062…) y la pantalla cambia de nivel sola; al cerrar el rack, cada nivel sin visitar se declara vacío o se cuenta. Con eso el conteo completa el mapa ([ICR.Z0.8]). Requiere **etiqueta en cada nivel**. Agente H trabajando ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.4]** 🧪 2026-12-02 **Enchufado por el agente L** (sin commit): `submitCount` usa `resolverFactorVerificado` antes de cualquier relleno (sin verificado → sin equivalencia; lo declarado por quien cuenta sigue mandando) y acepta `partes` (completa → nativa con desglose; incompleta → `MIXTA`; 400 `PARTES_VACIAS`/`UNIDAD_REPETIDA`/`CANTIDAD_INVALIDA`/`FRACCION_EN_UNIDAD_ENTERA`/`PARTES_NO_SUMAN`/`PARTES_SOLO_SUMAN`; 409 `MIGRACION_PENDIENTE` sin la columna); `inventory-count.mixta.it.spec.ts` 6/6 IT, 5 mutaciones en rojo. Pantalla: «Agregar otra unidad» (debajo de «Anotar»), la cuenta en palabras, decimales sólo en kilo (`conteo-mixta.ts`). Antes: reglas y contrato listos, **sin enchufar** (son de `submitCount` y la pantalla, de otros agentes): granel = unidad base de la ficha de Kepler (`kdii.c11`) `KG`, unánime (234 SKU; testigo: 17.6 % de sus renglones de venta con decimales contra 0.02–0.03 % en PZA/PAQ), se cuenta en kilos con decimales; base `500`/`250`/`400` = gramaje, el kilo no se convierte solo. Captura mixta («3 CJA + 2 PAQ + 7 PZA») con `expresarCapturaMixta` y desglose en `scan_log.presentation_breakdown` (misma migración que Z0.3).
+- [ ] **[ICR.Z1.5]** 🧪 2026-12-02 Muestra por zona: 20 renglones ciegos y estables; más de 2 que no coinciden = falla y nueva ronda. Agente C (`33a7febd2`) ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.6]** 🧪 2026-12-02 ⛔ **La compuerta conectada**: `GET :id/gate` calcula las cinco condiciones en el servidor (lectura vieja o fallida nunca verde; ninguna cantidad viaja), recuentos con segregación, fuera de recorrido, **acta de cobertura** que sólo se firma en verde y sin la cual un total no pasa a revisión ni se reconcilia. Migración `20261202000427` sin aplicar. Agente C (`33a7febd2`), 64/64 backend, 81/81 front, 10 mutaciones en rojo. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.7]** 🧪 2026-12-02 Ubicaciones especiales con su efecto: `efectoDeUbicacion()` (fuente única) — venta/bodega/andén vendible; devoluciones/dañado/no vendible entran al cuadre y van al reporte aparte como merma conocida con causa del catálogo de D; ajeno y tránsito se cuentan y NO entran al ajuste. Lecturas `GET counts/:id/location-classes` (sin cantidades) y `GET counts/:id/counted-by-class` (pliegue de Z1.14 + nivel de Z1.3), y `separarLoContado(final_qty, partes)` para el cierre. 24 unitarias + 11 IT + 9 front; 5 mutaciones en rojo. **No conectado** al `reconcile` (D), la compuerta (C) ni el informe: contrato entregado. Sin validación visual. Sin soltar.
+- [ ] **[ICR.Z1.8]** 🧪 2026-12-02 UN catálogo cerrado (`commercial.inventory_variance_causes`, 19 causas con `accion`; Prevención deriva sus causas raíz de él), obligatorio en el total (400 `CAUSA_OBLIGATORIA` / 409 `sin_causa`); la acción cambia el ajuste (`capturar_documento` y `no_ajusta_recuento` no ajustan, `ajusta_e_investiga` abre expediente, `ajusta_y_corrige_factor` lo marca); libro ≤ 0 en `full`: sobrante por verificar (lo confirma otra persona) o negativo a lo contado. Sospechas: «sin venta desde el último inventario» medida; «par en familia» NO MEDIDA (sin familias, Z0.6); «documento del corte» NO hecha. Agente D ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.9]** 🧪 2026-12-02 Ajuste contra la foto del corte, aplicado como diferencia: lotes N-A-30/N-D-30 con fecha del corte, idempotentes, exportado no se edita (contraajuste de lote), acuse por un tercero, lo que se resuelve con documento sale de los lotes; escritor directo registrado y apagado. Agente E (`144d7ad5b`), 24 pruebas, 7 mutaciones en rojo; migración `20261202000601` sin aplicar. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.10]** 🧪 2026-12-02 Segunda firma por monto (umbral = definición de negocio `inventario.icr.umbral_aprobacion_ajuste`, **sin contestar por Edgar**: mientras tanto todo ajuste con valor, o sin costo, pide la firma); quien contó/resolvió no aprueba ni reconcilia, quien aprobó no reconcilia; la aprobación guarda la huella del ajuste (si cambia, 409); contraajuste por renglón con dos personas, sólo antes de exportar (409 `RENGLON_YA_EXPORTADO` después). Falta: custodio ≠ aprobador (no hay dato del encargado). Agente D ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
 - [ ] **[ICR.Z1.11]** ❌ 2026-12-01 *absorbido por `[ICR.Z.A2]`/`[ICR.Z.A3]`*: los indicadores salen del análisis, no de un cálculo aparte.
+- [ ] **[ICR.Z1.12]** 🧪 2026-12-02 «Faltó en una de sus ubicaciones» y «negativo sin contar» como listas de la compuerta, con dónde buscar y quién no debe recontar. Agente C (`33a7febd2`) ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.13]** 🧪 2026-12-02 Aviso (no negación) cuando el mapa pone el producto en otra ubicación: «También está en BA053. ¿Estás en TC06?». Agente F (`13e226022`). Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.14]** 🧪 2026-12-02 La captura del mismo producto en el mismo anaquel SUMA («Llevas 18 (12 + 6)»), con «Deshacer» y candado de doble toque (misma cantidad < 60 s pregunta); «Corregir» reemplaza; la cola sin red no depende del orden. Migración `20261202000639` sin aplicar. Agente F (`13e226022`), 10/10 IT, 133/133 front. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.15]** 🧪 2026-12-02 En folios `full` la cola reparte **todos** los racks activos del mapa y revisa en cada llamada (Yurécuaro: 56 de 56, antes 48; medido en prod en sólo lectura). Agente A, 19/19 IT, 6 mutaciones en rojo. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
+- [ ] **[ICR.Z1.16]** 🧪 2026-12-02 **Ayuda automática por niveles** (pregunta de Edgar: gente libre y sólo anaqueles tomados): sin anaquel libre, la cola asigna la mitad superior de los niveles pendientes del anaquel más cargado; cada nivel con un solo dueño; se anuncia a los dos; sin nada que partir, la persona pasa a recontador. Después de [ICR.Z1.3] ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md), decisión 22). **Agente L, sin commit:** `inventory-level-help.service.ts` (reglas puras + SQL con `FOR UPDATE SKIP LOCKED`, idempotente) enganchado en `takeNext` (estados `ayuda`/`recontador`), `finish` (cada dueño cierra los suyos; si la dueña termina primero el anaquel pasa a quien sigue) y `submitCount` (409 `NIVEL_DE_OTRO`); rutas `GET rack/reparto` (contador) y `GET rack/en-espera` (supervisor); pantalla del contador con la ventana de ayuda, el aviso nativo a la dueña y la tira con el dueño de cada nivel (`conteo-ayuda.ts`). Migración `20261202071719` (2 tablas nuevas; sin ella la cola se comporta como antes, nunca 500). 6/6 IT + 11 puras + 13 front; 7 mutaciones en rojo. Falta: «Atiende ahora» del supervisor no lee aún `rack/en-espera` (pantalla de C/J) y validación visual en teléfono.
+- [ ] **[ICR.Z1.17]** 🔨 2026-12-02 **Código desconocido o que marca otro producto** — parte del CONTADOR (agente L, sin commit): «¿No es este producto?» (busca por nombre con la búsqueda de `[ICR.M49]` mientras llega el buscador del agente T; anota el producto ELEGIDO y, marcado `codigo_cruzado`, el código ESCANEADO) y «No lo encuentro: anótalo sin nombre» (POR CÓDIGO, en piezas → pendientes por identificar, como sin señal; tarjeta «Anotado sin nombre: … El supervisor le pone nombre.»). e2e `contador-codigo.e2e.ts` 4/4 con negativas. ⛔ Falta (agente S): el servidor no guarda el código cuando viene `product_id` (`scan_log` sin columna `barcode`), «Ponerle nombre» del supervisor, el bloqueo del acta con pendientes y la lectura de códigos cruzados; y engancharse al componente de búsqueda de T.
 
 **Cuadre a cero · C2 API** — `[ICR.Z2.1]`…`[ICR.Z2.10]` ⬜ (abrir evento, ubicación, captura, preconteo, muestra, compuerta, investigación, aprobar y exportar, indicadores desde `ICR.Z.A3`, roll-forward). Todo lo que escribe, con prueba contra base real.
 
@@ -1541,7 +1628,7 @@ Pedido de Edgar (2026-11-17): *«hagamos que nada se capture a mano»*. Firmó D
 - [x] **[CSU.30]** ✅ **en prod 2026-11-28 (#652), verificado en prod 2026-11-30** (anexo FB §13) · antes: 🧪 **Facturas de contado por tipo, con sus notas y su rastro, en la API** (C2). `GET /finance/cortes-sucursales/facturas` (`month`/`from+to`, `sucursal`, `corte`): resumen por tipo con el estado del corte de cada factura, las facturas con ticket, notas y corte, y los cortes una vez (el mismo `CorteRow` de la lista, con su llegada). Misma llave `FINANCE_CORTES_VER` (spec de arranque lee la metadata de `RolesGuard`); tienda que pide otra sucursal → 403 sin tocar la base. En prod (`database/scripts/csu30-facturas-prod.js`): Morelia Abastos 246 · $1,237,163.50 · 4 notas y 251 · $586,310.30; 376 → 0000161 llegó; 471 → otro periodo; 539 → antes del corte POS. gzip 197 KB la red, 33 KB una sucursal. 138/138; `lint:boundary` limpio. Corrige un error de tipos del commit de CSU.29. 🧪 2026-11-27
 - [ ] **[CSU.31]** 🚀 **en prod 2026-11-28 (#652), verificado en prod 2026-11-30 salvo el tiempo** (1.6–1.9 s la consulta del mes, 5.9 s la primera del día → `[CSU.33]`); falta para ✅: CSU.33 y que Edgar firme D1–D2 · CSU.UI.14 («Mostrar» decía «Días con conteos…» y contaba cortes) arreglado en local, sale con el siguiente PR · antes: 🧪 **Cortes / Sucursales responde «¿llegó el dinero?»** (C3, pantallas 1–2 de la maqueta). La frase del periodo arriba (cuánto llegó, lo por saber con su cuenta, sin conciliar, sin depósito, venta sin forma de pago) y cada número abre sus cortes; «Llegó a la empresa» entra a los indicadores y tres de ellos filtran; «Mostrar» (9 filtros con su número) reemplaza «Sólo con saldo», una sola regla (`cumpleFiltro`) para todo; «¿Llegó?» reemplaza a «Cobro» en la lista (8 columnas, rótulos para el celular); el detalle en 3 pasos (la venta del turno con sus facturas de contado, el arqueo, cada depósito con dónde llegó) y en panel lateral debajo de 68.75rem; el último cobro sin fechas futuras. Spec `finanzas-cortes-sucursales.llegada.spec.ts`. Prueba visual de después en los 3 perfiles (anexo CSU.31): los 3 indicadores y los 5 números de la frase dan en la lista su mismo número; detalle en panel lateral a la vista en Fold y celular; 0 objetivos bajo 44 px; Fold sin desplazamiento dentro de la tabla; contraste AA en claro y oscuro. Spec 29/29 (pantalla 79/79), 15 mutantes muertos, ngc aislado con negativa en rojo. Falta soltar CSU.29–31 juntos y medir en prod. 🧪 2026-11-27 Revisión independiente del diff (2026-11-27): 4 defectos y 4 casos de borde verificados en el código y medidos en prod; corregidos (saldado con devoluciones ≠ «Llegó», «sin conciliar» ≠ «no está», facturas sin turno no se afirman, filtro sin medición se quita, conteos fuera de corte), 8 mutantes en rojo (anexo, CSU.31).
 - [ ] **[CSU.32]** 🧪 **Pestaña «Facturas de contado» y el rastro de una factura; el buscador acepta factura y ticket** (C3, pantallas 3–4; diseño en el anexo §12). Tercera pestaña de «Cortes y arqueos» con el permiso de Cortes: 4 indicadores que filtran y «Además» con el resto, «Por tipo» de la API, la lista con «A dónde» (la cuenta del corte si es UNA, «N cuentas» si se repartió: nunca se atribuye) y el rastro en panel lateral (factura → ticket → corte → depósitos → banco). Buscador por folio con su tipo, ticket, nota, corte o cuenta; Excel de lo que se ve; ida y vuelta con el detalle del corte (`?factura=`, `?corte=`). API: `estado` por factura (la regla de `por_corte`) y `plazo_cobro_dias`. En prod (sólo lectura, 1–28 nov) el estado suma exactamente `por_corte`; spec 18/18, finance 141/141, ngc y tsgo con negativa; prueba visual en 3 perfiles: cada cifra iguala su lista, 1 búsqueda + 1 clic al rastro, AA claro y oscuro, sin desborde. NO MEDIDO: el endpoint nuevo en la API real y el tiempo en prod. Heredado: filtros bajo 44 px al dedo (CSU.UI.13). 🧪 2026-11-29
-- [ ] **[CSU.33]** ⬜ **La lista de cortes no espera a la llegada: un mes abre en menos de 1.5 s** (C2+C3; CSU.UI.11 medido en prod el 2026-11-30: la consulta de noviembre tarda 1.56–1.88 s y 5.87 s la primera del día, con 3.8 MB de JSON; de eso, 1,268 ms son la respuesta de siempre y 590 ms el anexo). Remedio de §10: la llegada se pide aparte, con su «midiendo…» declarado y nunca como cero. Deja la lista en ~1.3 s, lejos de los 500 ms: el resto es el motor de Edgar. Va después del #656 (mismo componente y servicio). Medir antes y después en prod.
+- [ ] **[CSU.33]** 🧪 **La lista de cortes no espera a la llegada: un mes abre en menos de 1.5 s** · 🧪 en código 2026-12-01 (anexo FB §15): `?llegada=aparte` + `GET …/llegada` en paralelo; lista + anexo = la de siempre con datos reales (849 cortes); la lista pesa 1,306 KB en vez de 2,057; «midiendo» declarado y la frase reserva su lugar (CLS: 0/0/10 px contra 21/86/136); 22 mutantes, los 22 mueren; falta medir en prod después de soltar · antes: ⬜ (C2+C3; CSU.UI.11 medido en prod el 2026-11-30: la consulta de noviembre tarda 1.56–1.88 s y 5.87 s la primera del día, con 3.8 MB de JSON; de eso, 1,268 ms son la respuesta de siempre y 590 ms el anexo). Remedio de §10: la llegada se pide aparte, con su «midiendo…» declarado y nunca como cero. Deja la lista en ~1.3 s, lejos de los 500 ms: el resto es el motor de Edgar. Va después del #656 (mismo componente y servicio). Medir antes y después en prod.
 - [ ] **[CSU.34]** 🧪 **El detalle del corte en un trazo: corte → conteo → depósito → banco** · 🧪 en código 2026-11-30 (anexo FB §14 y el item): en prod con la función nueva, «cubre otros depósitos» pasa de 588 a 14 (las ciertas), 638 repartidos nombran su corte; prueba visual 3 perfiles; 18 mutantes, los 18 mueren; sale en PR propio después del #656 · antes: ⬜ (C2+C3; pedido de Francisco el 2026-11-30 al revisar en prod). Cada depósito en una fila depósito → renglón del banco, con el total del depósito y cuándo lo ligó Bancos (dos datos que la respuesta no trae todavía). Arregla **CSU.UI.15 🔴**: «un abono que cubre este y otros depósitos» sale 588 veces en noviembre y es cierto en 14; en 476 el depósito se repartió entre cortes y en 98 son centavos de redondeo o comisión (anexo FB §10).
 
 ### Fase RA-DYN — Motor de pedido: unir lo que ya sabíamos · 2026-10-02 · ADR-056 / ADR-059
@@ -7387,6 +7474,82 @@ Detalle: `docs/MODULOS/finanzas-mis-gastos-v2.md`. Sale de una auditoría en pro
   Candado `importe-saldo-gasto.spec.ts` (5, rojo contra main).
 - [ ] **[GX.69.m]** ⚠️ Si una migración futura agrega columnas a `expense_proofs`, re-crear la vista.
 - [ ] **[GX.69.u]** Pantalla: decir de dónde sale el importe (`importe_fuente`: gasto / solicitud provisional).
+
+### 🔨 [GZ] · Gastos de MI sucursal y MI zona — 2026-12-02
+
+> **Pedido (Edgar, 2026-12-02, literal):** *«necesito un apartado en gastos para que las personas
+> correspondientes de cada zona o tienda vean los gastos de su sucursal o zona. el estado y todo»*.
+> Firmó D1–D4 el mismo día. **No abre fase**: entra como items sobre el frente de Gastos que ya
+> existe (el tablero creció +7 en 30 días y +14 en 90, con 0 cierres).
+>
+> **Lo que se midió en prod antes de escribir una línea** (sólo lectura, `system_identifier
+> 7688376744939610156`, 2026-12-02):
+>
+> · **El gasto sabe dónde ocurrió:** 2,743 de 2,743 vales de 90 días traen `sucursal`
+>   (00: 904 · 08: 534 · 06: 386 · 01: 223 · 07: 215 · 04: 124 · 03: 121 · 02: 119 · 05: 117).
+> · **La persona no sabía a qué sucursal pertenece su permiso:** `users.warehouse_code` lleno en
+>   125 de 290 activos, y `users.zona_id` **no sirve** — apunta a `public.zones`, que son zonas
+>   COMERCIALES de venta (LA PIEDAD RD, ZAMORA VECINAL, OFICINAS), no una agrupación de sucursales.
+> · **El alcance por área existe y está VACÍO:** `users.finance_expense_area_ids` en **0 de 290**.
+>   Sin `VER_ALL`, el filtro de `expense-comprobaciones.service.ts` devuelve lista vacía: hoy se ve
+>   todo o no se ve nada. Es la regla 20 otra vez (permiso declarado, nunca repartido).
+> · ⛔ **D1 (quitar `VER_ALL` a los roles de piso) se CANCELA: no había tal fuga.** La primera
+>   medición preguntó `permissions -> 'KEY' IS NOT NULL`, que sólo dice que la clave EXISTE, y
+>   reportó 10 roles y 59 personas viendo el gasto de toda la empresa. Medido por VALOR
+>   (`->> 'KEY' = true`), `FINANCE_EXPENSES_VER_ALL` está en **`false`** en `piso_tienda`,
+>   `surtidor`, `almacenista`, `auxiliar_tienda`, `promotor_ruta`, `auxiliar_compras` y
+>   `compras_operaciones`, y en `true` sólo en `superadmin` (7), `direccion` (3), `tesoreria` (1) y
+>   `auditor_externo` (0). Por las tres vías (rol · `identity.user_permissions` por persona ·
+>   god-mode): **33 personas ven algo de gastos, 13 de ellas ven todo**.
+> · **El problema real es el contrario del que se reportó:** `encargado_tienda` (10 personas, 10
+>   con sucursal) tiene `FINANCE_EXPENSES_CAPTURAR` = true y **`FINANCE_EXPENSES_VER` = false**:
+>   captura el gasto de su tienda y no puede ver en qué estado quedó.
+> · **Universo ≠ trabajo:** la Suite tiene 2,743 vales de 90 días, pero Kepler tiene **12,303
+>   `X-A-10` históricos** (81 % en la 00). Sin recorte de fecha: **NO MEDIDO** por periodo. Por D3
+>   la pantalla muestra todo el gasto de la sucursal, no sólo lo que nació en la Suite.
+
+- [x] **[GZ.1]** 🔨 **El mapa sucursal → zona, como VISTA derivada** (`finance.v_expense_scope`,
+  migración `20261202113111`). Sale de `commercial.warehouses` (`kepler_code` → `purchase_zone`):
+  **9 sucursales, 4 zonas** — Corporativo (00) · La Piedad (01–04) · Zamora (05–06) · Morelia
+  (07–08) — y **0** gastos de 90 días quedan huérfanos del mapa. No se copia ningún catálogo: si
+  Compras mueve una sucursal de zona, Gastos se entera solo. **Control negativo corrido:** sin la
+  poda `deleted_at IS NULL` la 07 aparece **dos veces** (`MD-32` también lleva `kepler_code` 07,
+  borrada el 2026-09-11) y cada gasto suyo se contaría doble; con la poda, 9 filas únicas. El
+  `SELECT` se ensayó en seco contra prod antes de escribir la migración. ⚠️ Con qué rol se conecta
+  la API dentro de k3s: **NO MEDIDO** (vive en el secreto del clúster); el único rol con `SELECT`
+  sobre `finance.*` es `dev_ro`, y es al que se le da. **Falta: aplicarla en prod** (una por una,
+  `apply-one-migration-prod.js`) — sin eso, NADA de lo de abajo existe para el usuario.
+- [x] **[GZ.2]** 🧪 **Un solo alcance para Gastos** (`libs/finance/.../alcance-de-gastos.ts`:
+  `alcanceDeGastos` → `todas | algunas | ninguna`, `aplicarAlcanceDeGastos`, `puedeVerSucursal`).
+  ⭐ **No inventa un modelo de alcance (ADR-056): traduce el que ya existe.** `ScopeService`
+  (ADR-050, Fase ID) ya resuelve la dimensión `warehouse`, cuya llave canónica es el código de
+  2 dígitos — **exactamente** lo que guarda `expense_proofs.sucursal`. Medido en prod: en
+  `identity.role_scopes` `encargado_tienda` y `cajero` son **`own`** (y sus 10 y 28 activos
+  tienen `warehouse_code`: `own` resuelve), `finanzas`, `finanzas_operativo`, `contabilidad`,
+  `tesoreria` y `direccion` son **`all`**; en los 61 roles, 33 `own` · 24 `all` · 3 `none` ·
+  1 `listed`; y hay **58 overrides por persona** vivos en `identity.user_scopes` (48 `listed`,
+  10 `all`). **O sea que D2 ya está repartido por la Fase ID: una zona es una lista de
+  sucursales y así se guarda hoy.** Lo único que agrega esta pieza es la regla de Gastos: la
+  llave `FINANCE_EXPENSES_VER_ALL` gana sobre el alcance geográfico — sin eso, migrar a
+  `ScopeService` le QUITARÍA vista a quien hoy la tiene, y en silencio.
+  **Pruebas: 11 ✔** (`alcance-de-gastos.spec.ts`), puras, sin base. **Prueba negativa corrida,
+  3 mutantes:** (1) `scope` nulo → `todas` (fail-open) **2 rojos**; (2) `ninguna` no filtra el
+  query **1 rojo**; (3) `puedeVerSucursal` siempre `true` → **SOBREVIVIÓ**: la negativa usaba un
+  alcance `algunas` y nunca probaba `ninguna`. Se agregó ese caso (11º test) y el mutante
+  **cae en rojo**; verde restaurado en las tres. Typecheck limpio en los dos archivos (los
+  TS1272 del `tsc` de la lib son ajenos y preexistentes).
+  ⚠️ **Todavía no lo llama ningún endpoint**: hasta `[GZ.3]` el usuario no ve ningún cambio.
+- [ ] **[GZ.3]** ⬜ **El filtro vive en el servidor**, en los cuatro endpoints de Gastos
+  (comprobaciones, historial, expediente, mis gastos). Nunca en la pantalla.
+- [ ] **[GZ.4]** ⬜ **Los conceptos de nómina y sueldos NO los ve el encargado** (D4), sólo
+  gerencia. Hoy nada los separa: hay que decidir contra qué columna se reconocen y medirlo.
+- [ ] **[GZ.5]** ⬜ **Pestaña «Gastos de mi sucursal»** en el shell de Gastos (`gastos-tabs.ts`):
+  estado (pedido → autorizado → aplicado en Kepler → comprobado, que ya vive en `expense_proofs` +
+  `kepler_*_status`), montos **con impuestos**, y selector de sucursal sólo si alcanza más de una.
+  Las 5 preguntas de `diseno` §0b, por escrito, antes de generar la interfaz.
+- [ ] **[GZ.6]** ⬜ **Repartir el permiso en prod** (regla 20): sin esto el módulo se despliega y no
+  le sirve a nadie. Los 10 `encargado_tienda` ya tienen `warehouse_code`; los de oficina que ven
+  todo no lo necesitan.
 
 ### 🔨 [GX.68] · el importe del vale lo dicta Kepler — 2026-10-05
 

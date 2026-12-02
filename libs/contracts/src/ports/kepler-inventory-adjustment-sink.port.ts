@@ -63,6 +63,13 @@ export interface KeplerInventarioLinea {
    * renglones (98.9 %), y el adapter contrasta la unidad contra la ficha antes de escribir.
    */
   contado: number;
+  /**
+   * ⭐ `[ICR.Z7]` (K2 del plan de cuadre a cero) **La diferencia ya calculada contra la FOTO del
+   * corte** (`contado − foto`, más la subida de los negativos). Cuando viene, el adapter la escribe
+   * tal cual y NO la recalcula contra la existencia viva: recalcular borraría lo vendido entre el
+   * corte y la escritura. Ausente = comportamiento anterior (contra Kepler vivo).
+   */
+  diferencia_contra_foto?: number;
 }
 
 export interface KeplerInventarioEntrada {

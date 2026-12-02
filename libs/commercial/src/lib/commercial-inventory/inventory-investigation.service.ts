@@ -6,6 +6,8 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
+import type { Knex } from 'knex';
+import { CAUSAS_RAIZ } from './cuadre-a-cero';
 
 /**
  * Fase PREV.1 — Expediente de investigación de diferencias de inventario (Apéndice B).
@@ -16,7 +18,71 @@ import { TenantKnexService, TenantContextService } from '@megadulces/platform-co
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ROOT_CAUSES = ['EC', 'ER', 'EA', 'DC', 'DP', 'TR', 'UB', 'MR', 'PNI'];
+/**
+ * ⭐ `[ICR.Z1.8]` Las causas raíz ya no son una lista aparte: se DERIVAN del catálogo único de causas
+ * (`CAUSAS_DE_DIFERENCIA.root_cause_code`), el mismo que valida el conteo. Son los mismos 9 códigos
+ * del CHECK `commercial_inv_investig_cause_chk`.
+ */
+const ROOT_CAUSES: readonly string[] = CAUSAS_RAIZ;
+
+/** El folio siguiente de expediente (`INV-DIF-AAAA-NNNNN`), con la secuencia por tenant y año. */
+export async function siguienteFolioDeExpediente(trx: Knex.Transaction): Promise<string> {
+  const year = new Date().getFullYear();
+  const res = await trx.raw(
+    `INSERT INTO commercial.inventory_investigation_sequences (tenant_id, year, last_seq)
+       VALUES (public.current_tenant_id(), ?, 1)
+     ON CONFLICT (tenant_id, year)
+       DO UPDATE SET last_seq = commercial.inventory_investigation_sequences.last_seq + 1
+     RETURNING last_seq`,
+    [year],
+  );
+  return `INV-DIF-${year}-${String(res.rows[0].last_seq).padStart(5, '0')}`;
+}
+
+/**
+ * ⭐ `[ICR.Z1.8]` Abre un expediente por renglón de conteo (con diferencia) que todavía no tenga uno.
+ * UNA implementación para `fromCount` (a mano, desde Prevención) y para el cierre del inventario
+ * total (`reconcile`: la causa con acción `ajusta_e_investiga` lo abre sola). Idempotente por
+ * `source_item_id`. `difference` = la diferencia firmada del renglón (`variance`).
+ * ⚠️ Deuda vigente (no de esta entrega): `unit_cost` NOT NULL en la tabla ⇒ sin costo entra 0.
+ */
+export async function abrirExpedientesDeRenglones(
+  trx: Knex.Transaction,
+  count: { id: string; warehouse_id: string },
+  items: readonly { id: string; product_id: string | null; variance: unknown; unit_cost: unknown; expected_qty: unknown; reason_code: string | null }[],
+  userId: string | null,
+  folioSiguiente: (t: Knex.Transaction) => Promise<string> = siguienteFolioDeExpediente,
+): Promise<{ created: number; folios: string[] }> {
+  let created = 0;
+  const folios: string[] = [];
+  for (const it of items) {
+    const exists = await trx('commercial.inventory_investigations').where({ source_item_id: it.id }).first('id');
+    if (exists) continue;
+    const diff = Number(it.variance);
+    const unitCost = Number(it.unit_cost) || 0;
+    const expected = Number(it.expected_qty) || 0;
+    const folio = await folioSiguiente(trx);
+    await trx('commercial.inventory_investigations').insert({
+      tenant_id: trx.raw('public.current_tenant_id()'),
+      folio,
+      warehouse_id: count.warehouse_id,
+      product_id: it.product_id,
+      source_count_id: count.id,
+      source_item_id: it.id,
+      expected_qty: expected,
+      physical_qty: expected + diff,
+      difference: diff,
+      unit_cost: unitCost,
+      value_at_cost: diff * unitCost,
+      reason_code: it.reason_code || null,
+      status: 'open',
+      opened_by: userId,
+    });
+    created++;
+    folios.push(folio);
+  }
+  return { created, folios };
+}
 
 export interface OpenInvestigationDto {
   warehouse_id: string;
@@ -41,17 +107,8 @@ export class InventoryInvestigationService {
     private readonly tenantCtx: TenantContextService,
   ) {}
 
-  private async nextFolio(trx: any): Promise<string> {
-    const year = new Date().getFullYear();
-    const res = await trx.raw(
-      `INSERT INTO commercial.inventory_investigation_sequences (tenant_id, year, last_seq)
-         VALUES (public.current_tenant_id(), ?, 1)
-       ON CONFLICT (tenant_id, year)
-         DO UPDATE SET last_seq = commercial.inventory_investigation_sequences.last_seq + 1
-       RETURNING last_seq`,
-      [year],
-    );
-    return `INV-DIF-${year}-${String(res.rows[0].last_seq).padStart(5, '0')}`;
+  private async nextFolio(trx: Knex.Transaction): Promise<string> {
+    return siguienteFolioDeExpediente(trx);
   }
 
   /** Abre un expediente manual sobre una diferencia. */
@@ -103,34 +160,7 @@ export class InventoryInvestigationService {
         .whereNotNull('variance')
         .whereRaw('variance <> 0');
 
-      let created = 0;
-      const folios: string[] = [];
-      for (const it of items) {
-        const exists = await trx('commercial.inventory_investigations').where({ source_item_id: it.id }).first('id');
-        if (exists) continue;
-        const diff = Number(it.variance);
-        const unitCost = Number(it.unit_cost) || 0;
-        const expected = Number(it.expected_qty) || 0;
-        const folio = await this.nextFolio(trx);
-        await trx('commercial.inventory_investigations').insert({
-          tenant_id: trx.raw('public.current_tenant_id()'),
-          folio,
-          warehouse_id: count.warehouse_id,
-          product_id: it.product_id,
-          source_count_id: count.id,
-          source_item_id: it.id,
-          expected_qty: expected,
-          physical_qty: expected + diff,
-          difference: diff,
-          unit_cost: unitCost,
-          value_at_cost: diff * unitCost,
-          reason_code: it.reason_code || null,
-          status: 'open',
-          opened_by: userId,
-        });
-        created++;
-        folios.push(folio);
-      }
+      const { created, folios } = await abrirExpedientesDeRenglones(trx, count, items, userId, (t) => this.nextFolio(t));
       return { count_folio: count.folio, created, folios };
     });
   }

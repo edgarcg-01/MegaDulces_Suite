@@ -676,4 +676,32 @@ export interface CortesSucursalesResponse {
    * cortes recibió su primer cobro en 3 días o menos. Lo de adentro del plazo no se pinta como alarma.
    */
   plazo_cobro_dias: number;
+  /**
+   * `[CSU.33]` `true` = esta respuesta se pidió con `llegada=aparte`: la llegada al banco y la venta del turno NO
+   * vienen aquí (sus campos quedan en `null`) y se piden a `GET …/cortes-sucursales/llegada` (`CortesLlegadaAnexo`),
+   * para que la lista no las espere. Medido en prod el 2026-11-30: la consulta del mes tardaba 1.6–1.9 s, y el anexo
+   * era 0.44–0.52 s de eso. ⛔ Con esta bandera, un `null` es «todavía no llega», no «no se pudo medir».
+   */
+  llegada_aparte?: true;
+}
+
+/** `[CSU.33]` Lo que el anexo FB le pone a UN corte, para colgarlo de una lista pedida con `llegada=aparte`. */
+export interface CorteAnexoLlegada {
+  llegada: CorteLlegada | null;
+  venta_turno: CorteVentaTurno | null;
+  venta_sin_forma_de_pago: number | null;
+  /** La llegada de cada depósito aplicado al corte, por `doc_prefix|folio`. */
+  cobros: Record<string, CobroLlegada | null>;
+}
+
+/**
+ * `[CSU.33]` `GET /finance/cortes-sucursales/llegada?month|from+to`: el anexo FB (CSU.29) de los MISMOS cortes que
+ * la lista, armado por el MISMO camino (la lista de siempre + `anexarLlegadaYVenta`), sin lo que la lista ya trae.
+ * `cortes` por `clave`. `llegada` / `venta_sin_forma_de_pago` en `null` = no se midió (ADR-056).
+ */
+export interface CortesLlegadaAnexo {
+  periodo: { from: string; to: string };
+  cortes: Record<string, CorteAnexoLlegada>;
+  llegada: CortesLlegadaResumen | null;
+  venta_sin_forma_de_pago: { cortes: number; monto: number } | null;
 }

@@ -135,7 +135,7 @@ describe('[CSU.24] en la pantalla', () => {
     const fixture = TestBed.createComponent(FinanzasCortesSucursalesComponent);
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
-    http.expectOne((r) => r.url.includes('/finance/cortes-sucursales')).flush(RESPUESTA);
+    http.expectOne((r) => r.url.includes('/finance/cortes-sucursales?')).flush(RESPUESTA);
     http.match(() => true);
     fixture.detectChanges();
     const c = fixture.componentInstance;

@@ -1,0 +1,53 @@
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Permission, RequirePermissions, RolesGuard, SinGodMode } from '@megadulces/platform-core';
+import { NoContadorDelFolioGuard } from '../no-contador-del-folio.guard';
+import { InventorySinNombreService } from './sin-nombre.service';
+import type { CandidatoDeNombre, CodigosCruzados, NombrePuesto, SinNombreDelFolio } from './sin-nombre';
+
+/**
+ * ⭐⭐ `[ICR.Z1.17]` Los productos sin nombre del folio (para el supervisor) y los códigos cruzados
+ * (para el informe final). `SUPERVISAR` + supervisor asignado o capitán (en el servicio); la zona
+ * del supervisor se respeta. Mismo guard de ceguera que las lecturas del supervisor: quien cuenta
+ * el folio no entra aquí.
+ */
+@SinGodMode()
+@ApiTags('commercial-inventory-supervisor')
+@ApiBearerAuth()
+@UseGuards(RolesGuard, NoContadorDelFolioGuard)
+@Controller('commercial/inventory/counts')
+export class InventorySinNombreController {
+  constructor(private readonly service: InventorySinNombreService) {}
+
+  @Get(':id/sin-nombre')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Escaneos con código desconocido que nadie ha identificado, de TODO el folio (filtrados a la zona de quien pide). ICR.Z1.17' })
+  pendientes(@Param('id') id: string): Promise<SinNombreDelFolio> {
+    return this.service.pendientes(id);
+  }
+
+  @Get(':id/sin-nombre/buscar')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Busca por nombre entre los productos del folio (la búsqueda de ICR.M49). ICR.Z1.17' })
+  buscar(@Param('id') id: string, @Query('q') q: string): Promise<CandidatoDeNombre[]> {
+    return this.service.buscar(id, q);
+  }
+
+  @Post(':id/sin-nombre/:pendienteId/nombre')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Ponerle nombre: el escaneo entra al folio a nombre de quien contó; queda quién le puso nombre. ICR.Z1.17' })
+  ponerNombre(
+    @Param('id') id: string,
+    @Param('pendienteId') pendienteId: string,
+    @Body() body: { product_id?: string; unit?: string },
+  ): Promise<NombrePuesto> {
+    return this.service.ponerNombre(id, pendienteId, body);
+  }
+
+  @Get(':id/codigos-cruzados')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Códigos escaneados que el catálogo reconoce como OTRO producto del anotado, y códigos sin ficha a los que se les puso nombre. Para el informe final. ICR.Z1.17' })
+  codigosCruzados(@Param('id') id: string): Promise<CodigosCruzados> {
+    return this.service.codigosCruzados(id);
+  }
+}

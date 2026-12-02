@@ -27,6 +27,12 @@ export * from './http/command-center.contract';
 // [VP.2.1] Procedencia (ADR-056): con qué se calculó el número que se publica.
 export * from './http/provenance.contract';
 export * from './http/caja-cobertura.contract';
+// `[ICR.Z0.4]` El acta de corte del inventario físico total (etapa 3 de ICR).
+export * from './http/acta-de-corte.contract';
+// `[ICR.Z.A3]` Los indicadores del inventario (etapa 8 de ICR): una sola fuente para script y pantalla.
+export * from './http/inventory-indicators.contract';
+// `[ICR.Z.K]` El informe final del inventario total (secciones 0–9 y anexos, versión y firmas).
+export * from './http/inventory-informe.contract';
 // [VU.0] La unidad viaja CON la cantidad al escribir. Censo 2026-09-12: 22 tablas con una
 // columna de cantidad y ninguna de unidad al lado. Leer el contrato antes de agregar otra.
 export * from './http/quantity-unit.contract';
@@ -355,3 +361,5 @@ export * from './http/quote-units.contract';
 export * from './finance/ajuste-abono.contract';
 // `[PGP.229]` La bandeja «Facturas fuera de norma»: la decisión de Administración o Contabilidad (la regla, en finance/norma-fiscal-cfdi).
 export * from './finance/facturas-fuera-de-norma.contract';
+// `[ICR.Z7]` «Ajuste y exportación» de un inventario total: lotes N-A-30/N-D-30 contra la foto del corte, con acuse.
+export * from './http/inventory-adjustment-kepler.contract';

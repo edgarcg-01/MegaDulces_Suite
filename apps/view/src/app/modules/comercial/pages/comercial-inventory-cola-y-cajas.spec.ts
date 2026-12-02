@@ -131,11 +131,15 @@ describe('[ICR.M6] contar en cajas muestra la cuenta antes de aceptar', () => {
     });
 
     it('el factor se muestra SUELTO: es lo único que se puede cotejar contra la caja en la mano', () => {
-      expect(PLANTILLA).toContain('Verifica que 1 {{ c.unidad }} traiga {{ c.factor');
+      // [ICR.Z1.3] Sin siglas. (Auditoría visual, ronda 3) En una línea, como pregunta: «¿La caja trae 24?
+      // Si no, toca otra unidad.» El factor sigue suelto en la cuenta («3 cajas × 24 = 72 piezas»).
+      expect(PLANTILLA).toContain('{{ preguntaDelFactor(c.unidad, c.factor) }}');
+      expect(PLANTILLA).toContain("× {{ c.factor | number: '1.0-3' }} =");
     });
 
     it('el botón dice la cifra que va a quedar escrita, en la unidad del teórico', () => {
-      expect(PLANTILLA).toContain('Registrar {{ c.total');
+      // [ICR.Z1.3] Contrato §2 fila 7: «Anotar 3 cajas = 72 piezas».
+      expect(PLANTILLA).toContain('= {{ c.total | number');
     });
 
     it('⛔ el pipe `number` está DECLARADO: sin eso el AOT de producción truena con el build local en verde', () => {
@@ -325,9 +329,12 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
     const metodo = SERVICIO.slice(SERVICIO.indexOf('private async refreshPending()'), SERVICIO.indexOf('// ───── Sync ─────'));
     expect(metodo, 'no se encontró refreshPending()').not.toBe('');
     expect(metodo).toContain("const vivas = all.filter((s) => !s.sincronizado && s.estado !== 'descartado');");
+    // `[ICR.T0]` «Espera a una persona» es el ambiguo y la unidad sin declarar; la regla vive en
+    // `esperaAUnaPersona` (su conducta la ejerce `core/services/inventory-offline.service.spec.ts`).
     expect(metodo, 'el ambiguo se volvió invisible en el contador').toContain(
-      "this.esperandoEleccion.set(vivas.filter((s) => s.estado === 'ambiguo').length);",
+      'this.esperandoEleccion.set(vivas.filter(esperaAUnaPersona).length);',
     );
+    expect(SERVICIO).toContain("return s.estado === 'ambiguo' || s.estado === 'falta_unidad' || s.solo_manual === 'fase_cambio';");
     // La pantalla lo dice y no deja salir como si nada.
     expect(PLANTILLA).toContain('@if (ambiguos().length) {');
     expect(CONTEO).toContain('this.offline.pending() > 0 || this.discarded().length > 0 || this.ambiguos().length > 0');
@@ -341,7 +348,8 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
   });
 
   it('⛔ pero NO se reintenta solo: chocaría con el mismo 409 para siempre', () => {
-    expect(SERVICIO).toContain("s.estado !== 'descartado' && s.estado !== 'ambiguo'");
+    // `[ICR.T0]` `flush()` salta lo que espera a una persona (ambiguo, falta de unidad) y lo descartado.
+    expect(SERVICIO).toContain("if (s.sincronizado || s.estado === 'descartado' || s.estado === 'ambiguo' || s.estado === 'falta_unidad') continue;");
   });
 
   it('al elegir candidato se reenvía con el MISMO scan_uuid, así que no puede duplicar', () => {
@@ -373,7 +381,7 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
   });
 
   it('PRUEBA NEGATIVA — pintar la cantidad ajena pone el candado ROJO', () => {
-    const ancla = '{{ o.aisle_code || \'el montón\' }}';
+    const ancla = '{{ o.aisle_code || \'sin anaquel\' }}';
     expect(PLANTILLA, 'el ancla de la mutación no existe').toContain(ancla);
     const mutante = PLANTILLA.split(ancla).join(`${ancla} {{ o.quantity }}`);
     expect(camposAjenosQueLeeLaPlantilla(mutante)).toContain('quantity');
@@ -420,7 +428,10 @@ describe('[ICR.M3] la captura dice en qué rack se hizo', () => {
     const pedir = CONTEO.slice(CONTEO.indexOf('private pedirRack() {'), CONTEO.indexOf('private aplicarRespuestaDeLaCola('));
     expect(pedir, 'no se encontró pedirRack()').not.toBe('');
     expect(pedir).toContain('this.rackActual.set(null);');
-    expect(pedir).toContain("this.colaAgotada.set('No se pudo pedir tu rack · estás contando sin reparto');");
+    // `[ICR.Z1.19]` Red lenta: si fue tiempo agotado, se dice y se ofrece «Reintentar»; si no, el aviso de siempre.
+    expect(pedir).toContain("'La red no contestó a tiempo. Toca «Reintentar»'");
+    expect(pedir).toContain("'No se pudo pedir tu anaquel: avisa al supervisor'");
+    expect(pedir).toContain('this.pedirRackFallo.set(true);');
     // Y registrar NO exige rack: `submit()` no sale por no tenerlo.
     const registrar = CONTEO.slice(CONTEO.indexOf('async submit() {'));
     const cuerpo = registrar.slice(0, registrar.indexOf('\n  }\n'));

@@ -195,8 +195,14 @@ export class KeplerInventarioSinkAdapter implements KeplerInventoryAdjustmentSin
           continue;
         }
         const contado = Number(l.contado);
-        const existencia = existencias.get(sku) ?? 0;
-        const diferencia = r2(contado - existencia);
+        // ⭐ `[ICR.Z7]` K2: si la diferencia viene calculada contra la FOTO del corte, se escribe
+        // ésa. La existencia publicada pasa a ser la foto equivalente (`contado − diferencia`), no
+        // la viva: recalcular contra Kepler vivo borraría lo vendido después del corte.
+        const contraFoto = l.diferencia_contra_foto;
+        const diferencia = contraFoto != null && Number.isFinite(Number(contraFoto))
+          ? r2(Number(contraFoto))
+          : r2(contado - (existencias.get(sku) ?? 0));
+        const existencia = contraFoto != null ? r2(contado - diferencia) : (existencias.get(sku) ?? 0);
         diferencias.push({ sku, contado, existencia, diferencia, costo: f.costo });
         filas.push({ sku, nombre: l.nombre, contado, existencia, diferencia });
       }

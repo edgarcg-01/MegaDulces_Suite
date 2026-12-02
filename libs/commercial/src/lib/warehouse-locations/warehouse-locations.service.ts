@@ -1,10 +1,18 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService, ScopeService } from '@megadulces/platform-core';
 import {
   defaultPickSequence,
+  esInventoryClass,
+  INVENTORY_CLASS_BATCH_MAX,
   LOCATION_KINDS,
+  LOCATION_RACK_RE,
+  normalizeLocationCode,
   parseLocationCode,
   type CreateWarehouseLocationBody,
+  type InventoryClass,
+  type SetInventoryClassBody,
+  type SetInventoryClassResult,
   type LocationKind,
   type WarehouseLocationRow,
   type WarehouseLocationsResponse,
@@ -90,9 +98,12 @@ export class WarehouseLocationsService {
       if (warehouseId && !warehouse) throw new NotFoundException('Almacén no encontrado.');
       if (!warehouse) return { alcance, warehouse: null, resumen: resumenVacio(), ubicaciones: [] };
 
+      // [ICR.Z1.7] Sin la migración del tipo de inventario la columna no existe: se publica NULL
+      // (NO MEDIDO) en vez de dar 500 a una pantalla que se usa todos los días.
+      const claseSql = (await tipoDeInventarioExiste(trx)) ? 'b.inventory_class' : 'NULL::text AS inventory_class';
       const r = await trx.raw(
         `SELECT b.id, b.warehouse_id, w.code AS warehouse_code, b.code, b.label, b.familia, b.zona,
-                b.pasillo, b.rack, b.nivel, b.tipo, b.estado, b.motivo_estado, b.pick_sequence, b.updated_at,
+                b.pasillo, b.rack, b.nivel, b.tipo, ${claseSql}, b.estado, b.motivo_estado, b.pick_sequence, b.updated_at,
                 (SELECT count(*) FROM commercial.stock_lot_locations l
                   WHERE l.tenant_id = b.tenant_id AND l.bin_id = b.id AND l.quantity > 0) AS renglones_con_cantidad,
                 -- [UB.RF.17] Sin filtrar cantidad: distingue "cero mercancía" de "el acomodo nunca escribió acá".
@@ -171,6 +182,95 @@ export class WarehouseLocationsService {
       return aFila({ ...row, warehouse_code: wh.code, renglones_con_cantidad: 0 });
     });
   }
+
+  /**
+   * ⭐ `[ICR.Z0.2]`/`[ICR.Z1.7]` Cambia el tipo PARA EL INVENTARIO de un rack entero (todos sus
+   * niveles vivos), de niveles sueltos, o de muchos a la vez. Lo que ya tenía ese tipo no se toca.
+   * Queda quién y cuándo (`inventory_class_set_by/at`): el tipo decide qué entra al ajuste.
+   *
+   * 409 `TIPO_DE_UBICACION_SIN_MIGRACION` si la base no tiene la columna (nunca un 500).
+   */
+  async setInventoryClass(body: SetInventoryClassBody): Promise<SetInventoryClassResult> {
+    this.tenantCtx.requireTenantId();
+    if (!body || !UUID.test(String(body.warehouse_id ?? ''))) throw new BadRequestException('warehouse_id inválido');
+    const warehouseId = String(body.warehouse_id).toLowerCase();
+    if (!esInventoryClass(body.inventory_class)) {
+      throw new BadRequestException(`Tipo de ubicación desconocido: ${String(body.inventory_class)}`);
+    }
+    const clase: InventoryClass = body.inventory_class;
+    if (body.racks != null && !Array.isArray(body.racks)) throw new BadRequestException('racks debe ser una lista de códigos de rack (TA01).');
+    if (body.bin_ids != null && !Array.isArray(body.bin_ids)) throw new BadRequestException('bin_ids debe ser una lista.');
+    const racks = [...new Set((body.racks ?? []).map((x) => normalizeLocationCode(x)))];
+    const malos = racks.filter((x) => !LOCATION_RACK_RE.test(x));
+    if (malos.length) throw new BadRequestException(`No son códigos de rack (zona, pasillo y 2 dígitos, como TA01): ${malos.slice(0, 5).join(', ')}`);
+    const binIds = [...new Set((body.bin_ids ?? []).map((x) => String(x).toLowerCase()))];
+    if (binIds.some((x) => !UUID.test(x))) throw new BadRequestException('bin_ids trae un id inválido.');
+    if (!racks.length && !binIds.length) throw new BadRequestException('Elige al menos un rack o una ubicación.');
+
+    const ctx = { visibles: await this.visibles(), resuelto: await this.scope.current('almacen') };
+    return this.tk.run(async (trx) => {
+      const wh = await almacenDeUbicaciones(trx, this.scope, ctx, warehouseId, true);
+      if (!(await tipoDeInventarioExiste(trx))) {
+        throw new ConflictException({
+          code: 'TIPO_DE_UBICACION_SIN_MIGRACION',
+          message: 'Todavía no se puede guardar el tipo de ubicación: falta aplicar la migración 20261202072156.',
+        });
+      }
+      const filas = (await trx.raw(
+        `SELECT b.id, b.code, b.inventory_class,
+                COALESCE(b.zona, chr(63)) || COALESCE(b.pasillo, chr(63)) || lpad(COALESCE(b.rack, 0)::text, 2, '0') AS rack_code
+           FROM commercial.warehouse_bins b
+          WHERE b.warehouse_id = ? AND b.estado <> 'baja'
+            AND (b.id = ANY(?::uuid[])
+                 OR (b.rack IS NOT NULL
+                     AND COALESCE(b.zona, chr(63)) || COALESCE(b.pasillo, chr(63)) || lpad(COALESCE(b.rack, 0)::text, 2, '0') = ANY(?::text[])))
+          ORDER BY b.pick_sequence NULLS LAST, b.code
+          FOR UPDATE`,
+        [wh.id, binIds, racks],
+      )).rows as Array<{ id: string; code: string; inventory_class: InventoryClass; rack_code: string }>;
+
+      const faltanBins = binIds.filter((id) => !filas.some((f) => f.id === id));
+      const faltanRacks = racks.filter((rc) => !filas.some((f) => f.rack_code === rc));
+      if (faltanBins.length || faltanRacks.length) {
+        const que = [
+          faltanRacks.length ? `rack${faltanRacks.length === 1 ? '' : 's'} ${faltanRacks.slice(0, 5).join(', ')}` : '',
+          faltanBins.length ? `${faltanBins.length} ubicaci${faltanBins.length === 1 ? 'ón' : 'ones'}` : '',
+        ].filter(Boolean).join(' y ');
+        throw new NotFoundException(`No están vivos en ${wh.name}: ${que}. Revisa el almacén o si se dieron de baja.`);
+      }
+      if (filas.length > INVENTORY_CLASS_BATCH_MAX) {
+        throw new BadRequestException(`Son ${filas.length} ubicaciones; el tope por cambio es ${INVENTORY_CLASS_BATCH_MAX}.`);
+      }
+      const porCambiar = filas.filter((f) => f.inventory_class !== clase).map((f) => f.id);
+      if (porCambiar.length) {
+        const userId = this.tenantCtx.get()?.userId || null;
+        await trx('commercial.warehouse_bins')
+          .whereIn('id', porCambiar)
+          .update({
+            inventory_class: clase,
+            inventory_class_set_by: userId,
+            inventory_class_set_at: trx.fn.now(),
+            updated_by: userId,
+            updated_at: trx.fn.now(),
+          });
+      }
+      this.logger.log(`[ICR.Z1.7] ${wh.code}: ${porCambiar.length} ubicacion(es) pasan a «${clase}», ${filas.length - porCambiar.length} ya lo eran.`);
+      return {
+        inventory_class: clase,
+        cambiadas: porCambiar.length,
+        ya_estaban: filas.length - porCambiar.length,
+        ubicaciones: filas.map((f) => ({ id: f.id, code: f.code, inventory_class: clase })),
+      };
+    });
+  }
+}
+
+/** `[ICR.Z1.7]` ¿La base ya tiene `warehouse_bins.inventory_class`? (migración `20261202072156`). */
+async function tipoDeInventarioExiste(t: Knex | Knex.Transaction): Promise<boolean> {
+  const { rows } = (await t.raw(
+    `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'commercial.warehouse_bins'::regclass AND attname = 'inventory_class' AND NOT attisdropped) AS ok`,
+  )) as { rows: { ok: boolean }[] };
+  return !!rows[0]?.ok;
 }
 
 function aFila(r: FilaCruda): WarehouseLocationRow {

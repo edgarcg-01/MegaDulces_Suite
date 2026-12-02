@@ -82,6 +82,9 @@ export {
 export type { TramoResaltado } from './search/buscar-en-cliente';
 /** `[MCP.26]` Lo dictado («bombón de la rosa de un kilo») convertido en la búsqueda que lo encuentra. */
 export { consultaDeDictado } from './search/consulta-de-dictado';
+/** `[ICR.Z1.18]` Buscar producto SIN SEÑAL en el catálogo guardado del folio (palabras, plural, código, anaquel). */
+export { buscarEnCatalogoLocal, formasSinPlural, ubicacionesDe } from './search/buscar-producto-del-folio';
+export type { FilaDelCatalogoLocal, ProductoEncontradoLocal, ResultadoLocal } from './search/buscar-producto-del-folio';
 
 /**
  * `[NP.7.L.8b]` ¿La foto salió borrosa, movida o con el lente sucio? Se mide en el teléfono antes de
