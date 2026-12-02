@@ -460,7 +460,7 @@ export function armarContenido(countId: string, ind: IndicadoresDelInventario, x
   const administrativos: IndicadorICR<readonly FilaPorGrupo[]> = !R.ok ? fallo(R, uAdm)
     : medido(agrupar(vs.filter((v) => claseDe(v) === 'administrativa'), (v) => v.r.causa ?? v.r.causa_code ?? null, 'Sin causa', true), uAdm);
 
-  const uPromo = 'Códigos de promoción (línea «PROMOCIONES MKT» de Kepler) que el libro tiene con existencia: no son mercancía que se cuente; se corrigen en Kepler. Existencia en la unidad base de Kepler.';
+  const uPromo = 'Códigos de promoción (línea 341 «PROMOCIONES MKT» de Kepler, LINEA_PROMOCIONES_MKT) que el libro tiene con existencia: no son mercancía que se cuente; se corrigen en Kepler. Existencia en la unidad base de Kepler.';
   const promociones: IndicadorICR<readonly PromocionConExistencia[]> = dePieza(x.promociones, uPromo, (p) => medido(p, uPromo));
 
   // ── Tipos de ubicación (agente M): merma conocida contada, lo que quedó fuera del ajuste, cambios tardíos ──

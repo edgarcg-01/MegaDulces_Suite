@@ -45,6 +45,7 @@ import { mensajeDeError } from '../indicadores/rastro.lectura';
 import type { Pieza } from '../indicadores/indicadores';
 import type { ExtrasDelInforme, VersionLeida } from './informe';
 import { leerLoContadoPorTipo } from '../tipo-de-ubicacion.lectura';
+import { LINEA_PROMOCIONES_MKT } from '../cuadre-a-cero';
 
 /**
  * El costo de lo vendido lee renglones de Kepler: más de esto, NO MEDIDO. Medido en prod (2026-12-02): 04 en un
@@ -133,7 +134,8 @@ export async function leerExtrasDelInforme(t: Knex.Transaction, p: ParametrosDeL
     return out;
   });
 
-  // Códigos de promoción con existencia en el libro de Kepler (línea «PROMOCIONES MKT»): se corrigen en Kepler.
+  // Códigos de promoción con existencia en el libro de Kepler: línea `LINEA_PROMOCIONES_MKT` (código 341, «PROMOCIONES MKT»),
+  // la MISMA constante con que la integración los saca del folio total. Se corrigen en Kepler, no se cuentan.
   // Medido en prod (2026-12-02): 222 fichas en la 01, la de más existencia con 434; 46 ms.
   const promociones = await pieza(t, async (sp) => {
     if (!p.sucursal) throw new Error('el almacén del folio no tiene clave de sucursal de Kepler');
@@ -141,9 +143,9 @@ export async function leerExtrasDelInforme(t: Knex.Transaction, p: ParametrosDeL
       `SELECT pl.sku, pl.nombre, (k.c4 + k.c8 - k.c9)::float8 AS existencia
          FROM analytics.v_erp_product_lines pl
          JOIN kepler_ods.kdil k ON k.sucursal = pl.suc_code AND k.c1 = pl.suc_code AND btrim(k.c3) = pl.sku
-        WHERE pl.suc_code = :suc AND pl.linea = 'PROMOCIONES MKT' AND (k.c4 + k.c8 - k.c9) <> 0
+        WHERE pl.suc_code = :suc AND pl.linea_code = :linea AND (k.c4 + k.c8 - k.c9) <> 0
         ORDER BY abs(k.c4 + k.c8 - k.c9) DESC`,
-      { suc: p.sucursal },
+      { suc: p.sucursal, linea: LINEA_PROMOCIONES_MKT },
     )) as { rows: { sku: string; nombre: string | null; existencia: number }[] };
     return rows.map((r) => ({ sku: r.sku, nombre: r.nombre, existencia: Number(r.existencia), unidad: 'unidad base de Kepler' }));
   });

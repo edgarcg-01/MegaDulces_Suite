@@ -405,7 +405,7 @@ import {
         @if (fs.length) {
           <p-table [value]="arrG(fs)" dataKey="grupo" styleClass="surf-table surf-table--plain" [tableStyle]="{ width: '100%' }">
             <ng-template #header>
-              <tr><th scope="col">Grupo</th><th scope="col" class="comm-num">Productos</th><th scope="col" class="comm-num">Libro a costo</th><th scope="col" class="comm-num">Contado a costo</th><th scope="col" class="comm-num">Neta a costo</th><th scope="col" class="comm-num">Bruta a costo</th><th scope="col" class="comm-num">Bruta / libro</th></tr>
+              <tr><th scope="col">Grupo</th><th scope="col" class="comm-num">Productos</th><th scope="col" class="comm-num">Libro a costo sin IVA</th><th scope="col" class="comm-num">Contado a costo sin IVA</th><th scope="col" class="comm-num">Neta a costo sin IVA</th><th scope="col" class="comm-num">Bruta a costo sin IVA</th><th scope="col" class="comm-num">Bruta / libro</th></tr>
             </ng-template>
             <ng-template #body let-f>
                 <tr><td>{{ f.grupo }}</td><td class="comm-num">{{ f.renglones }}</td><td class="comm-num">{{ pesos(f.libro_sin_iva) }}</td><td class="comm-num">{{ pesos(f.contado_sin_iva) }}</td>

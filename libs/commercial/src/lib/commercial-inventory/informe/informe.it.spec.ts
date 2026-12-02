@@ -93,7 +93,7 @@ suite('[ICR.Z.K] Informe final contra Postgres real', () => {
   }
 
   /** El folio de la hoja, CERRADO (o abierto con `status`), con Kepler sembrado para su sucursal. */
-  async function folioDeLaHoja(status = 'reconciled') {
+  async function folioDeLaHoja(status = 'reconciled', costoEnRenglon = true) {
     const s = sufijo();
     const kc = `K${s}`.slice(0, 10);
     const [w] = await trx('commercial.warehouses').insert({ tenant_id: M, code: `ICRK-${s}`, name: `ICR.K ${s}`, kepler_code: kc }).returning('id');
@@ -110,10 +110,10 @@ suite('[ICR.Z.K] Informe final contra Postgres real', () => {
       sku[p] = code;
       const [pr] = await trx('catalog.products').insert({ tenant_id: M, brand_id: b.id, nombre: `ICR.K ${p}`, sku: code, cost_base: costo }).returning('id');
       await trx('kepler_ods.kdik').insert({ sucursal: kc, c1: kc, c2: code, c16: costo });
-      await trx('kepler_ods.kdii').insert({ sucursal: kc, c1: code, c2: `ICR.K ${p}`, c4: p === 'P1' || p === 'P6' ? '002' : '003', c5: p === 'P1' ? '010' : '00001' });
+      await trx('kepler_ods.kdii').insert({ sucursal: kc, c1: code, c2: `ICR.K ${p}`, c11: 'PZA', c77: String(costo), c4: p === 'P1' || p === 'P6' ? '002' : '003', c5: p === 'P1' ? '010' : '00001' });
       const [it] = await trx('commercial.inventory_count_items').insert({
         tenant_id: M, count_id: c.id, product_id: pr.id, product_sku: code, expected_qty: libro, count_1: fin, count_2: fin, counted_by_1: U.sup,
-        final_qty: fin, unit_cost: costo, unit_label: 'PZA', status: 'resolved', reason_code: causa, variance: fin - libro,
+        final_qty: fin, unit_cost: costoEnRenglon ? costo : null, unit_label: 'PZA', status: 'resolved', reason_code: causa, variance: fin - libro,
         adjustment_qty: aj, adjustment_action: accion,
       }).returning('id');
       item[p] = it.id as string;
@@ -138,7 +138,7 @@ suite('[ICR.Z.K] Informe final contra Postgres real', () => {
     await trx('kepler_ods.kdm1').insert({ sucursal: kc, c1: kc, c2: 'U', c3: 'D', c4: 10, c5: 1, c6: 'T1', c9: '2026-10-10', c43: 'N', c16: 116, c14: 16, c15: 0 });
     await trx('kepler_ods.kdm2').insert({ sucursal: kc, c1: kc, c2: 'U', c3: 'D', c4: 10, c5: 1, c6: 'T1', c7: 1, c8: sku.P5, c9: 7, c11: 'PZA', c12: 16.57, c13: 116, c26: 70 });
     await trx('kepler_ods.kdm1').insert({ sucursal: kc, c1: kc, c2: 'U', c3: 'D', c4: 10, c5: 1, c6: 'T2', c9: '2026-10-11', c43: 'C', c16: 999, c14: 0, c15: 0 });
-    return { countId: c.id as string, kc, sku, item };
+    return { countId: c.id as string, wh: w.id as string, kc, sku, item };
   }
 
   beforeAll(async () => {
@@ -155,6 +155,7 @@ suite('[ICR.Z.K] Informe final contra Postgres real', () => {
     await asegura(!(await existe('commercial.inventory_variance_causes')), '20261202000700_icr_z1_causas_aprobacion_y_contraajuste.js');
     await asegura(!(await existe('analytics.v_erp_product_lines')), '20261122232136_pq144_v_erp_product_lines.js');
     await asegura(!(await existe('analytics.v_product_family')), '20261202073241_icr_z0_6_familias_de_productos_parecidos.js');
+    await asegura(!(await existe('analytics.v_inventory_unit_cost')), '20261202073239_icr_z0_5_costo_coherente_con_la_unidad_del_conteo.js');
     // ⭐ La migración de esta entrega, SIEMPRE (idempotente): es lo que se prueba.
     await migUp(MIG('20261202071306_icr_k_informe_final_hallazgos_versiones_y_clase_de_merma.js'), trx);
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
@@ -204,6 +205,16 @@ suite('[ICR.Z.K] Informe final contra Postgres real', () => {
     expect(pc.find((x) => x.grupo === ROTULO_DE_CLASE.desconocida)?.neta_sin_iva).toBe(-784);
     expect(pc.find((x) => x.grupo === ROTULO_DE_CLASE.administrativa)?.neta_sin_iva).toBe(800);
     expect(i.version).toMatchObject({ medido: true, valor: { version: 1, estado: 'sin_guardar' } });
+  }, 60_000);
+
+  it('⭐ CONTROL por la vista de costo de O (renglones SIN unit_cost): G y E toman el costo de v_inventory_unit_cost (sólo usable) y la neta sigue en −$304', async () => {
+    const f = await folioDeLaHoja('reconciled', false);
+    const uc = (await trx('analytics.v_inventory_unit_cost').where({ warehouse_id: f.wh }).whereIn('sku', Object.values(f.sku)).select('sku', 'costo_unitario', 'usable', 'motivo')) as { sku: string; costo_unitario: string | null; usable: boolean; motivo: string | null }[];
+    expect(uc.length).toBe(HOJA.length);
+    expect(uc.filter((x) => !x.usable).map((x) => `${x.sku}:${x.costo_unitario}:${x.motivo}`)).toEqual([]);
+    const i = await ctl(U.sup).informe(f.countId);
+    expect(i.resumen.neta).toMatchObject({ medido: true, valor: { sin_iva: -304, aparte_sin_iva: 320 } });
+    expect(i.registro.neto_sin_iva).toMatchObject({ medido: true, valor: -304 });
   }, 60_000);
 
   it('hallazgos: crear, editar, cerrar sin dueño (400) y numerar en orden', async () => {
