@@ -39,22 +39,24 @@
 
 ## 3. Decisiones del PM entregadas a los agentes
 
-| Hora (2-dic) | A quién | Decisión |
+> Todas entre las 00:00 y la 01:00 del 2-dic (hora del reloj de la máquina). Se numeran por orden de entrega, no por hora.
+
+| Orden | A quién | Decisión |
 |---|---|---|
-| 00:40 | C | Pantalla del supervisor: orden avance → atiende ahora → personas → mapa → compuerta; sin cantidades mientras la vuelta está abierta |
-| 00:40 | G | Formato del reporte final (resultado, 5 cifras, cascada por causa, conteo, Kepler, NO MEDIDO, controles, firmas) |
-| 01:05 | F, C | Contratos de A (vacío) |
-| 01:05 | B | La vista del libro faltaba en la base local y rompía suites ajenas → arnés |
-| 01:20 | C | Todo se desglosa: anaquel, persona, aviso; cantidades al cerrar la vuelta |
-| 01:20 | G, D, E | Lista de faltantes y sobrantes con rastro; **la causa decide la acción**; lo que «no ajusta» no va a N-A-30/N-D-30 |
-| 01:35 | C | El supervisor ve **sólo su zona**; el capitán ve todo; los dos casos de la compuerta (Kepler tiene y nadie contó · contado y Kepler no tiene) |
-| 01:55 | F | En `full`, el producto que se agrega al capturarlo toma el teórico del libro (puede ser negativo) |
-| 01:55 | D | En `full`, libro ≤ 0 y contado > 0 → siempre «sobrante por verificar», sin umbral; libro ≤ 0 y contado 0 → «negativo llevado a lo contado» |
-| 01:55 | C | Los negativos sin contar entran a la hoja de recuento en su propio grupo; la condición 2 no es verde sin ellos |
-| 01:55 | E | El ajuste a Kepler se calcula contra la foto con negativos (−5 contado en 0 = entrada de 5) |
-| 03:10 | H | **Pedido de Edgar:** se cuenta por rack, pero el contador dice el nivel escaneando su etiqueta (TC061 → nivel 1, TC062 → nivel 2), sin botón; al cerrar, cada nivel sin visitar se declara vacío o se cuenta; el conteo completa el mapa (agrega solo, propone quitar). Supersede la nota «una etiqueta por anaquel basta» de ICR.Z1.3 |
-| 02:55 | C, D | Llevar el pliegue add/undo a la «viva» de la compuerta (C) y a `SIN_EQUIVALENCIA` (D); hoy usan la última fila y un undo da falso «sin equivalencia» |
-| 02:40 | D | **Un dueño por momento:** antes de exportar, la corrección es el contraajuste por renglón de D; después de exportar un lote, sólo el contraajuste de lote de E. El catálogo de causas lleva `accion`, con `capturar_documento` de E |
+| 1 | C | Pantalla del supervisor: orden avance → atiende ahora → personas → mapa → compuerta; sin cantidades mientras la vuelta está abierta |
+| 2 | G | Formato del reporte final (resultado, 5 cifras, cascada por causa, conteo, Kepler, NO MEDIDO, controles, firmas) |
+| 3 | F, C | Contratos de A (vacío) |
+| 4 | B | La vista del libro faltaba en la base local y rompía suites ajenas → arnés |
+| 5 | C | Todo se desglosa: anaquel, persona, aviso; cantidades al cerrar la vuelta |
+| 6 | G, D, E | Lista de faltantes y sobrantes con rastro; **la causa decide la acción**; lo que «no ajusta» no va a N-A-30/N-D-30 |
+| 7 | C | El supervisor ve **sólo su zona**; el capitán ve todo; los dos casos de la compuerta (Kepler tiene y nadie contó · contado y Kepler no tiene) |
+| 8 | F | En `full`, el producto que se agrega al capturarlo toma el teórico del libro (puede ser negativo) |
+| 9 | D | En `full`, libro ≤ 0 y contado > 0 → siempre «sobrante por verificar», sin umbral; libro ≤ 0 y contado 0 → «negativo llevado a lo contado» |
+| 10 | C | Los negativos sin contar entran a la hoja de recuento en su propio grupo; la condición 2 no es verde sin ellos |
+| 11 | E | El ajuste a Kepler se calcula contra la foto con negativos (−5 contado en 0 = entrada de 5) |
+| 12 | H | **Pedido de Edgar:** se cuenta por rack, pero el contador dice el nivel escaneando su etiqueta (TC061 → nivel 1, TC062 → nivel 2), sin botón; al cerrar, cada nivel sin visitar se declara vacío o se cuenta; el conteo completa el mapa (agrega solo, propone quitar). Supersede la nota «una etiqueta por anaquel basta» de ICR.Z1.3 |
+| 13 | C, D | Llevar el pliegue add/undo a la «viva» de la compuerta (C) y a `SIN_EQUIVALENCIA` (D); hoy usan la última fila y un undo da falso «sin equivalencia» |
+| 14 | D | **Un dueño por momento:** antes de exportar, la corrección es el contraajuste por renglón de D; después de exportar un lote, sólo el contraajuste de lote de E. El catálogo de causas lleva `accion`, con `capturar_documento` de E |
 
 ## 4. Migraciones nuevas, en el orden en que se aplican en prod
 
