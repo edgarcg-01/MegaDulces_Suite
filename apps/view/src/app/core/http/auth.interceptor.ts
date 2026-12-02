@@ -2,8 +2,8 @@ import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { AuthService } from '../services/auth.service';
 import { Router } from '@angular/router';
-import { catchError } from 'rxjs/operators';
-import { throwError } from 'rxjs';
+import { catchError, retry } from 'rxjs/operators';
+import { throwError, timer } from 'rxjs';
 import { loginUrlTree } from '../auth/login-redirect';
 import { enRutaPublica } from '../auth/rutas-publicas';
 
@@ -63,6 +63,20 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   }
 
   return next(modifiedReq).pipe(
+    // ⭐ `[ICR.UI.9]` 429 = «espera un momento», no «falló». Medido en prod el 2-dic: el panel del
+    // supervisor dispara sus lecturas de golpe al abrir, una chocaba con el límite del servidor y la
+    // pantalla pintaba «No se pudo leer…» en rojo. Sólo LECTURAS (GET): reintentar una escritura
+    // podría duplicarla. Hasta 2 veces, respetando Retry-After (tope 4 s).
+    retry({
+      count: 2,
+      delay: (error: unknown, intento: number) => {
+        const e = error as HttpErrorResponse;
+        if (req.method !== 'GET' || e?.status !== 429) return throwError(() => error);
+        const pide = Number(e.headers?.get?.('Retry-After'));
+        const ms = Number.isFinite(pide) && pide > 0 ? Math.min(pide * 1000, 4000) : 800 * intento;
+        return timer(ms);
+      },
+    }),
     catchError((error: HttpErrorResponse) => {
       // 401 → se cayó la sesión. Antes esto era logout + /login MUDO: se veía
       // idéntico a cerrar sesión a propósito, sin decir que había expirado y

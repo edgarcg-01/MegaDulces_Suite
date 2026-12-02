@@ -1541,3 +1541,10 @@
   /* Quien pidió menos movimiento conserva el punto: lo que se apaga es el latido, no el estado. */
   .mt-vivo::before { animation: none; }
 }
+
+/* [ICR.Z1.27] Puerta directa al conteo de inventario abierto. */
+.mt-conteo { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--action); border-radius: var(--radius-md, 8px); color: var(--text-main); background: var(--card-bg); text-decoration: none; min-height: 48px; }
+.mt-conteo:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.mt-conteo .pi { color: var(--action); font-size: 1.25rem; }
+.mt-conteo-txt { flex: 1; min-width: 0; }
+.mt-conteo-btn { background: var(--action); color: var(--action-ink); font-weight: var(--fw-bold); padding: var(--sp-2) var(--sp-4); border-radius: var(--radius-md, 8px); }

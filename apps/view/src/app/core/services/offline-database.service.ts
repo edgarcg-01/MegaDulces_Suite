@@ -162,19 +162,68 @@ export interface InventoryScanPending {
    * No va indexada, así que Dexie no necesita subir de versión.
    */
   aisle_id?: string | null;
-  capture_pass: number;
+  /**
+   * La vuelta en que se capturó. ⛔ `[ICR.T0]` `null` = **fase sin resolver**: se capturó sin
+   * rack y sin una lectura fresca del avance. La captura se guarda igual (local primero) pero NO
+   * se envía hasta que llegue una lectura fresca de la fase de ESE folio; entonces viaja con ésa.
+   * Nunca con una fase supuesta: una vuelta atrasada pisa el primer conteo.
+   */
+  capture_pass: number | null;
+  /**
+   * `[ICR.T0]` La última vuelta del folio que la pantalla conocía al capturar, aunque fuera vieja
+   * (`null` = nunca se leyó). Si la lectura fresca trae OTRA vuelta, la captura no se manda sola:
+   * la persona elige la vuelta (`solo_manual: 'fase_cambio'`). No indexada.
+   */
+  fase_vista?: number | null;
+  /** `[ICR.T0]` La vuelta que trajo la lectura fresca cuando no coincidió con `fase_vista`. No indexada. */
+  fase_propuesta?: number;
   client_ts: string;
+  /**
+   * `[ICR.T0]` La hora del TELÉFONO en que se capturó. Viaja en el payload (opcional; el servidor
+   * todavía no la usa — es para T2) y la usa la cola para no reenviar sola una captura vieja si
+   * hay una más nueva del mismo producto. No indexada.
+   */
+  captured_at?: string;
   sincronizado: boolean;
   intentos_fallidos: number;
   ultimo_intento: string;
   /**
-   * `descartado` = el folio ya no admite conteos (409 terminal).
-   * `ambiguo` = `[ICR.M10]` el código casa con más de un producto y **hace falta que una
-   * persona diga cuál contó**. ⛔ No es un descarte: la captura sigue viva y se reenvía con
-   * `product_id` en cuanto se elige. Mezclarlos la mataba en silencio.
+   * `pendiente` = la red la va a subir sola (o, si `capture_pass` es `null`, en cuanto se lea la
+   * fase del folio).
+   * `descartado` = `[ICR.T0]` el folio ya no admite conteos (cerrado, cancelado, reconciliado):
+   * lo dijo el servidor (409 «no admite conteos») o lo sabe la pantalla (el folio dejó la lista de
+   * folios abiertos, o el avance dice otro estado). Es el único rechazo terminal. Antes de
+   * `[ICR.T0]` también caían aquí los 409 de segregación y de unidad: se pueden reenviar.
+   * `rechazado` = `[ICR.T0]` el servidor dijo que no por una causa que PUEDE CAMBIAR (permiso,
+   * asignación, pasillo, rack…). ⛔ No se borra y no es terminal: se reintenta sola cuando la causa
+   * pudo cambiar y con espera creciente (2, 5, 15, 30 min), salvo `solo_manual`.
+   * `ambiguo` = `[ICR.M10]` el código casa con más de un producto —o `[ICR.T0]` con ninguno
+   * (404 «Sin producto para el código»)— y **hace falta que una persona diga cuál contó**.
+   * ⛔ No es un descarte: la captura sigue viva y se reenvía con `product_id` en cuanto se
+   * elige. Mezclarlos la mataba en silencio.
+   * `falta_unidad` = `[ICR.T0]` 409 `UNIDAD_NO_DECLARADA`: el código es de otra unidad (caja) y
+   * hay que decir en cuál se contó. Se reenvía con el mismo `scan_uuid` y la unidad elegida.
    */
-  estado?: 'pendiente' | 'descartado' | 'ambiguo';
+  estado?: 'pendiente' | 'descartado' | 'ambiguo' | 'rechazado' | 'falta_unidad';
   motivo_descarte?: string;
+  /**
+   * `[ICR.T0]` Cuántas veces el servidor la rechazó (`estado === 'rechazado'`): fija la espera
+   * del siguiente intento automático. No va indexada: Dexie no sube de versión.
+   */
+  rechazos?: number;
+  /** `[ICR.T0]` ISO del siguiente intento automático de una `rechazado`. No indexada. */
+  proximo_intento?: string;
+  /**
+   * `[ICR.T0]` Una captura que NO sale sola, sólo por decisión de la persona:
+   * - `segregacion` (`rechazado`): otra persona tiene que contarla en esta vuelta;
+   * - `reemplazada` (`rechazado`): hay una más nueva del mismo producto en la misma vuelta (y, si
+   *   estaba pendiente, en el mismo rack); mandarla podría pisarla o sumarse;
+   * - `fase_cambio` (`pendiente` sin fase): el folio cambió de vuelta mientras esperaba.
+   * No indexada.
+   */
+  solo_manual?: 'segregacion' | 'reemplazada' | 'fase_cambio';
+  /** `[ICR.T0]` Las unidades entre las que se elige cuando `estado === 'falta_unidad'`. */
+  unidades_posibles?: { unit: string; factor: number | null }[];
   /** `[ICR.M10]` Los productos entre los que hay que elegir cuando `estado === 'ambiguo'`. */
   candidatos?: { product_id: string; sku: string | null; product_name: string | null; barcode: string | null }[];
 }
@@ -191,6 +240,16 @@ export interface InventoryCatalogEntry {
   sku: string | null;
   product_name: string | null;
   location: string | null;
+  /**
+   * ⭐ `[ICR.Z1.19]` Lo que necesita la tarjeta para reconocer SIN esperar al servidor (catálogo del
+   * teléfono). Sin índice: Dexie no sube de versión. Ausentes = entrada vieja (sólo nombre y código).
+   * ⛔ Nunca existencia, teórico, conteos ni precio: el conteo es ciego.
+   */
+  brand_name?: string | null;
+  /** La unidad de ESTE código (el de la caja dice CJA). */
+  unit?: string | null;
+  unit_default?: string | null;
+  units_available?: { unit: string; factor: number | null; factor_origen: string | null; es_nativa: boolean }[];
 }
 
 @Injectable({ providedIn: 'root' })

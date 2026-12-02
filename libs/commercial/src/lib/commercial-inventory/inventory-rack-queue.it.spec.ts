@@ -117,7 +117,7 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
    */
   async function escenario(
     racks: [string, number | null][],
-    opts: { blind?: boolean; sinProductoDelFolio?: string[] } = {},
+    opts: { blind?: boolean; sinProductoDelFolio?: string[]; type?: 'full' | 'cycle' } = {},
   ): Promise<Escenario> {
     const s = sufijo();
     const [w] = await knex('commercial.warehouses')
@@ -130,7 +130,7 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
         tenant_id: M,
         warehouse_id: w.id,
         folio: `ICRM8-${s}`,
-        type: 'full',
+        type: opts.type ?? 'full',
         status: 'counting',
         blind_double_count: opts.blind !== false,
       })
@@ -272,6 +272,11 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     // limpia huérfanas en la base entera, y eso no se repite en cada corrida.
     const { rows: yaTieneVista } = await knex.raw(`SELECT to_regclass('commercial.v_warehouse_racks') AS v`);
     if (!yaTieneVista[0]?.v) await migUp(MIG('20261130122553_icr_m8_cola_sobre_ubicaciones_reales.js'), knex);
+    // `[ICR.Z1.2]` closed_empty + autor. Idempotente: se corre siempre.
+    await migUp(MIG('20261202000315_icr_z1_2_rack_cerrado_vacio.js'), knex);
+    // `[ICR.Z1.16]` La ayuda por niveles (decisión 22): sin anaquel libre, la cola reparte niveles o
+    // manda a recontador; ya no contesta `sin_libres`. Idempotente: se corre siempre.
+    await migUp(MIG('20261202071719_icr_z1_16_ayuda_por_niveles.js'), knex);
 
     const [b] = await knex('catalog.brands').insert({ tenant_id: M, nombre: `ICR.M8 marca ${sufijo()}` }).returning('id');
     marca = b.id as string;
@@ -427,10 +432,11 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     expect(r.rack!.code).toBe(SIN_RACK);
     expect(await estado(e.folio)).toHaveLength(1);
 
-    // Y el siguiente que llega no se queda sin respuesta: se le ofrece unirse (§4.6).
+    // Y el siguiente que llega no se queda sin respuesta. `[ICR.Z1.16]` (decisión 22): el montón no
+    // tiene niveles que partir, así que pasa a recontador; unirse sigue existiendo, explícito.
     const r2 = await svc(p('beto')).takeNext(e.folio);
-    expect(r2.estado).toBe('sin_libres');
-    expect(r2.puedes_unirte.map((x) => x.code)).toEqual([SIN_RACK]);
+    expect(r2.estado).toBe('recontador');
+    expect(r2.motivo).toBe('Ya no quedan anaqueles por repartir: ve con tu supervisor por la lista de recuento');
     const j = await svc(p('beto')).join(e.folio, { aisle_id: null });
     expect(j.rack.code).toBe(SIN_RACK);
     // Unirse NO cambia de dueño: el rack sigue siendo de quien lo tomó.
@@ -453,7 +459,8 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     await svc(beto).finish(e.folio, { aisle_id: null }); // y lo cierra: ya no le queda nada libre
 
     const sinLibres = await svc(beto).takeNext(e.folio);
-    expect(sinLibres.estado).toBe('sin_libres');
+    // `[ICR.Z1.16]` J-01 no tiene niveles en el mapa: nada que partir → recontador (antes `sin_libres`).
+    expect(sinLibres.estado).toBe('recontador');
     await svc(beto).join(e.folio, { aisle_id: e.rack['J-01'] }); // se une al de Ana
 
     const item = await renglon(e.folio, e.rack['J-01']);
@@ -523,8 +530,9 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     expect(segundo.rack!.code).toBe(C('W-03'));
   });
 
-  it('⛔ NEGATIVA `[ICR.M24]`: un rack sin NADA de este folio no entra a la cola', async () => {
-    const e = await escenario([['V-01', 1]], { sinProductoDelFolio: ['V-02'] });
+  it('⛔ NEGATIVA `[ICR.M24]`: en un folio CÍCLICO, un rack sin NADA de este folio no entra a la cola', async () => {
+    // `[ICR.Z1.15]` La regla de M24 vale sólo para los folios por producto: el total reparte todo.
+    const e = await escenario([['V-01', 1]], { sinProductoDelFolio: ['V-02'], type: 'cycle' });
 
     // CONTROL: el rack excluido SÍ existe en el catálogo vivo; lo que lo deja fuera es la regla.
     const enLaVista = await knex('commercial.v_warehouse_racks').where({ warehouse_id: e.wh }).pluck('id');
@@ -536,6 +544,51 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     expect(cola.some((r) => r.aisle_id === e.rack['V-02'])).toBe(false);
   });
 
+  it('⛔ NEGATIVA `[ICR.T1.D5]`: una asignación DADA DE BAJA no mete su rack a la cola (cíclico) ni cuenta como «falta del catálogo»', async () => {
+    // Cíclico a propósito: en el total (`[ICR.Z1.15]`) Y-02 entra igual, por ser un rack del mapa.
+    const e = await escenario([['Y-01', 1]], { blind: false, type: 'cycle' });
+    const s = sufijo();
+
+    /** Un producto del folio, asignado a esa ubicación y con la asignación dada de baja. */
+    async function asignadoYBorrado(binId: string, etiqueta: string): Promise<void> {
+      const [prod] = await knex('catalog.products')
+        .insert({ tenant_id: M, brand_id: marca, nombre: `ICR.T1 ${etiqueta} ${s}`, sku: `T1${s}${etiqueta}`.slice(0, 20) })
+        .returning('id');
+      productos.push(prod.id as string);
+      await knex('commercial.bin_assignments').insert({
+        tenant_id: M, warehouse_id: e.wh, product_id: prod.id, bin_id: binId, presentacion: 1,
+        papel: 'exhibicion_tienda', deleted_at: knex.fn.now(), deleted_by: p('gael'),
+      });
+      await knex('commercial.inventory_count_items').insert({
+        tenant_id: M, count_id: e.folio, product_id: prod.id, expected_qty: 10, status: 'pending',
+      });
+    }
+
+    // Y-02: un rack real cuya ÚNICA asignación (de un producto del folio) se dio de baja.
+    const [b] = await knex('commercial.warehouse_bins')
+      .insert({ tenant_id: M, warehouse_id: e.wh, code: 'BY021', familia: 'ubicacion', zona: 'B', pasillo: 'Y', rack: 2, nivel: 1, estado: 'activa', pick_sequence: 2 })
+      .returning('id');
+    const y02 = b.id as string;
+    ubicaciones.push(y02);
+    await asignadoYBorrado(y02, 'Y02');
+    // Y-01: además de su producto vivo, uno que ya no vive ahí.
+    await asignadoYBorrado(e.rack['Y-01'], 'Y01');
+
+    // CONTROL: Y-02 sí está en el catálogo vivo de racks; lo que lo deja fuera es la baja.
+    const enLaVista = await knex('commercial.v_warehouse_racks').where({ warehouse_id: e.wh }).pluck('id');
+    expect(enLaVista).toContain(y02);
+
+    const t = await svc(p('ana')).takeNext(e.folio);
+    const cola = await estado(e.folio);
+    expect(cola.map((r) => r.aisle_id ?? 'SIN').sort()).toEqual([e.rack['Y-01'], 'SIN'].sort());
+    expect(cola.some((r) => r.aisle_id === y02)).toBe(false);
+
+    // Cerrar Y-01 sin capturar nada: falta UNO (el vivo), no dos.
+    expect(t.rack!.aisle_id).toBe(e.rack['Y-01']);
+    const fin = await svc(p('ana')).finish(e.folio, { aisle_id: e.rack['Y-01'] });
+    expect(fin.cerrado.faltan_del_catalogo).toBe(1);
+  });
+
   it('el tablero del supervisor dice quién tiene qué, desde hace cuánto y qué falta', async () => {
     const e = await escenario([
       ['T-01', 1],
@@ -543,12 +596,190 @@ suite('[ICR.M8] La cola de racks contra Postgres real: un rack, un dueño', () =
     ]);
     await svc(p('ana')).takeNext(e.folio);
     const b = await svc(p('gael')).board(e.folio);
-    expect(b.resumen).toEqual({ libres: 2, tomados: 1, terminados: 0 });
+    expect(b.resumen).toEqual({ libres: 2, tomados: 1, terminados: 0, vacios: 0 });
     const tomado = b.racks.find((r) => r.status === 'taken')!;
     expect(tomado.code).toBe(C('T-01'));
     expect(tomado.holder!.user_id).toBe(p('ana'));
     expect(tomado.minutos_tomado).not.toBeNull();
     expect(b.sin_orden_de_recorrido).toBe(false);
+  });
+
+  // ─────────────────────────────────────────────────────────────────────────────────────────
+  // ⭐⭐ `[ICR.Z1.15]` El folio TOTAL reparte TODO el mapa
+  // ─────────────────────────────────────────────────────────────────────────────────────────
+
+  /** Una ubicación más del mapa (sin producto asignado), como la da de alta `/almacen/ubicaciones`. */
+  async function ubicacion(wh: string, pasillo: string, rack: number, nivel: number, walk: number | null): Promise<string> {
+    const [b] = await knex('commercial.warehouse_bins')
+      .insert({
+        tenant_id: M, warehouse_id: wh, code: `B${pasillo}${String(rack).padStart(2, '0')}${nivel}`,
+        familia: 'ubicacion', zona: 'B', pasillo, rack, nivel, estado: 'activa', pick_sequence: walk,
+      })
+      .returning('id');
+    ubicaciones.push(b.id as string);
+    return b.id as string;
+  }
+
+  it('⭐⭐ `[ICR.Z1.15]` en un folio TOTAL la cola reparte TODOS los racks del mapa, tengan o no producto asignado', async () => {
+    // Q-02 y Q-03 no tienen ni un producto asignado (los 8 de 56 de Yurécuaro).
+    const e = await escenario([['Q-01', 1]], { sinProductoDelFolio: ['Q-02', 'Q-03'], type: 'full' });
+
+    // CONTROL: los tres están en el catálogo vivo de racks, y sólo uno tiene producto.
+    const enLaVista = await knex('commercial.v_warehouse_racks').where({ warehouse_id: e.wh }).pluck('id');
+    expect(enLaVista.sort()).toEqual([e.rack['Q-01'], e.rack['Q-02'], e.rack['Q-03']].sort());
+
+    await svc(p('ana')).takeNext(e.folio);
+    const cola = await estado(e.folio);
+    expect(cola.map((r) => r.aisle_id ?? 'SIN').sort()).toEqual(
+      [e.rack['Q-01'], e.rack['Q-02'], e.rack['Q-03'], 'SIN'].sort(),
+    );
+    // Y la cola los entrega como cualquier otro: alguien tiene que ir a mirarlos.
+    const deBeto = await svc(p('beto')).takeNext(e.folio);
+    expect([e.rack['Q-02'], e.rack['Q-03']]).toContain(deBeto.rack!.aisle_id);
+  });
+
+  it('⭐ `[ICR.Z1.15]` un rack dado de alta A MEDIA CUENTA entra a la cola del total; un nivel nuevo de un rack que ya está NO lo duplica', async () => {
+    const e = await escenario([['N-01', 5]], { type: 'full' });
+    await svc(p('ana')).takeNext(e.folio); // siembra: N-01 + montón
+    expect(await estado(e.folio)).toHaveLength(2);
+
+    // Alguien encuentra un anaquel que no estaba en el mapa y lo da de alta.
+    const nuevo = await ubicacion(e.wh, 'N', 2, 1, 6);
+    // ⛔ Y N-01 se recaptura: su ubicación pasa al nivel 2 y se da de alta un nivel 1 nuevo. El id
+    // que la vista elige para N-01 cambia, pero es el mismo rack físico. Comparar por id lo
+    // sembraría dos veces.
+    await knex('commercial.warehouse_bins').where({ id: e.rack['N-01'] }).update({ nivel: 2, code: 'BN012' });
+    const nivel1 = await ubicacion(e.wh, 'N', 1, 1, 5);
+    // CONTROL: de verdad cambió el id del rack en la vista (si no, la prueba no mediría nada).
+    expect(await knex('commercial.v_warehouse_racks').where({ warehouse_id: e.wh, code: 'BN01' }).pluck('id')).toEqual([nivel1]);
+
+    const b = await svc(p('gael')).board(e.folio);
+    const conRack = b.racks.filter((r) => r.aisle_id);
+    expect(conRack.map((r) => r.aisle_id)).toContain(nuevo);
+    expect(conRack).toHaveLength(2); // N-01 una sola vez + N-02
+    expect(await estado(e.folio)).toHaveLength(3);
+  });
+
+  it('⛔ NEGATIVA `[ICR.Z1.15]`: el folio CÍCLICO no siembra los racks vacíos ni los de alta a media cuenta', async () => {
+    const e = await escenario([['H-01', 1]], { sinProductoDelFolio: ['H-02'], type: 'cycle' });
+    await svc(p('ana')).takeNext(e.folio);
+    await ubicacion(e.wh, 'H', 3, 1, 3);
+    await svc(p('gael')).board(e.folio);
+    const cola = await estado(e.folio);
+    expect(cola.map((r) => r.aisle_id ?? 'SIN').sort()).toEqual([e.rack['H-01'], 'SIN'].sort());
+  });
+
+  // ─────────────────────────────────────────────────────────────────────────────────────────
+  // ⭐⭐ `[ICR.Z1.2]` Cerrar una ubicación VACÍA a propósito
+  // ─────────────────────────────────────────────────────────────────────────────────────────
+
+  const filaDe = (countId: string, aisleId: string, pass: number) =>
+    knex('commercial.inventory_count_rack_state')
+      .where({ count_id: countId, aisle_id: aisleId, pass })
+      .first('status', 'holder_id', 'closed_empty', 'closed_empty_by', 'closed_empty_at', 'finished_by');
+
+  it('⭐⭐ `[ICR.Z1.2]` cerrar VACÍO queda con autor y hora, la vuelta 2 nace igual y la hace OTRA persona, y el tablero lo dice', async () => {
+    const e = await escenario([['E-01', 1]], { sinProductoDelFolio: ['E-02'], type: 'full', blind: true });
+    const ana = p('ana');
+
+    const t = await svc(ana).takeNext(e.folio);
+    expect(t.rack!.aisle_id).toBe(e.rack['E-01']);
+    // E-01 se cierra NORMAL: closed_empty = false (se dijo), sin autor de vacío.
+    const n = await svc(ana).finish(e.folio, { aisle_id: e.rack['E-01'] });
+    expect(n.cerrado.vacio).toBe(false);
+    expect(await filaDe(e.folio, e.rack['E-01'], 1)).toMatchObject({ status: 'done', closed_empty: false, closed_empty_by: null });
+
+    // La cola le entrega E-02 (sin producto: el folio es total) y Ana lo cierra VACÍO.
+    expect(n.siguiente.rack!.aisle_id).toBe(e.rack['E-02']);
+    const v = await svc(ana).finish(e.folio, { aisle_id: e.rack['E-02'], vacio: true });
+    expect(v.cerrado).toMatchObject({ aisle_id: e.rack['E-02'], pass: 1, vacio: true });
+    const fila = await filaDe(e.folio, e.rack['E-02'], 1);
+    expect(fila).toMatchObject({ status: 'done', closed_empty: true, closed_empty_by: ana, finished_by: ana });
+    expect(fila!.closed_empty_at).not.toBeNull();
+
+    // La vuelta 2 del rack vacío NACE, libre…
+    expect(await filaDe(e.folio, e.rack['E-02'], 2)).toMatchObject({ status: 'free', closed_empty: null });
+
+    // …y el tablero publica el vacío por renglón y en el resumen.
+    const b = await svc(p('gael')).board(e.folio);
+    const r1 = b.racks.find((r) => r.aisle_id === e.rack['E-02'] && r.pass === 1)!;
+    const r2 = b.racks.find((r) => r.aisle_id === e.rack['E-02'] && r.pass === 2)!;
+    const e1 = b.racks.find((r) => r.aisle_id === e.rack['E-01'] && r.pass === 1)!;
+    expect(r1.closed_empty).toBe(true);
+    expect(r2.closed_empty).toBeNull();
+    expect(e1.closed_empty).toBe(false);
+    expect(b.resumen.vacios).toBe(1);
+
+    // ⛔ La vuelta 2 del vacío NO le toca a Ana (la cola le da el montón, luego nada suyo)…
+    await svc(ana).finish(e.folio, { aisle_id: null }); // cierra el montón
+    const otra = await svc(ana).takeNext(e.folio);
+    expect(otra.rack?.aisle_id ?? null).not.toBe(e.rack['E-02']);
+    // …y sí a Beto, que confirma el vacío a ciegas.
+    const ids: (string | null)[] = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await svc(p('beto')).takeNext(e.folio);
+      if (!r.rack) break;
+      ids.push(r.rack.aisle_id);
+      if (r.rack.aisle_id === e.rack['E-02']) {
+        expect(r.rack.pass).toBe(2);
+        await svc(p('beto')).finish(e.folio, { aisle_id: e.rack['E-02'], vacio: true });
+        break;
+      }
+      await svc(p('beto')).finish(e.folio, { aisle_id: r.rack.aisle_id });
+    }
+    expect(ids).toContain(e.rack['E-02']);
+    expect(await filaDe(e.folio, e.rack['E-02'], 2)).toMatchObject({ status: 'done', closed_empty: true, closed_empty_by: p('beto') });
+  });
+
+  it('⛔ NEGATIVA `[ICR.Z1.2]`: cerrar VACÍO un rack con capturas vivas → 409 RACK_VACIO_CON_CAPTURAS, y el rack sigue tomado', async () => {
+    const e = await escenario([['G-01', 1]], { type: 'full', blind: true });
+    const ana = p('ana');
+    const t = await svc(ana).takeNext(e.folio);
+    expect(t.rack!.aisle_id).toBe(e.rack['G-01']);
+    const item = await renglon(e.folio, e.rack['G-01']);
+    await captura(e.folio, item, e.rack['G-01'], ana, 1, 3);
+
+    let err: { getStatus?: () => number; getResponse?: () => unknown } | null = null;
+    try {
+      await svc(ana).finish(e.folio, { aisle_id: e.rack['G-01'], vacio: true });
+    } catch (x) {
+      err = x as typeof err;
+    }
+    expect(err).not.toBeNull();
+    expect(err!.getStatus!()).toBe(409);
+    expect(err!.getResponse!()).toMatchObject({ code: 'RACK_VACIO_CON_CAPTURAS', capturas: 1, productos: 1, pass: 1 });
+
+    // El rechazo NO dejó nada a medias: sigue tomado por Ana, sin vacío y sin vuelta 2.
+    expect(await filaDe(e.folio, e.rack['G-01'], 1)).toMatchObject({ status: 'taken', holder_id: ana, closed_empty: null });
+    expect(await filaDe(e.folio, e.rack['G-01'], 2)).toBeUndefined();
+
+    // ⛔ Y vale también si la captura es de OTRA persona (se unió): con mercancía no está vacío.
+    await knex('commercial.inventory_count_scan_log').where({ count_id: e.folio }).update({ applied_by: p('cata') });
+    await expect(svc(ana).finish(e.folio, { aisle_id: e.rack['G-01'], vacio: true })).rejects.toThrow(/No se puede cerrar vac/);
+
+    // CONTROL: cerrarlo NORMAL sí se puede.
+    const ok = await svc(ana).finish(e.folio, { aisle_id: e.rack['G-01'] });
+    expect(ok.cerrado.vacio).toBe(false);
+
+    // ⛔ Un `vacio` que no es booleano se rechaza, no se interpreta.
+    await expect(svc(ana).finish(e.folio, { vacio: 'si' as unknown as boolean })).rejects.toThrow(/vacio debe ser/);
+  });
+
+  it('⛔ ROTO A PROPÓSITO `[ICR.Z1.2]`: el CHECK no deja escribir un vacío sin autor ni en un rack que no está cerrado', async () => {
+    const e = await escenario([['X-01', 1]], { type: 'full' });
+    await svc(p('ana')).takeNext(e.folio);
+    // Un vacío en una fila TOMADA.
+    await expect(
+      knex('commercial.inventory_count_rack_state')
+        .where({ count_id: e.folio, aisle_id: e.rack['X-01'] })
+        .update({ closed_empty: true, closed_empty_by: p('ana'), closed_empty_at: knex.fn.now() }),
+    ).rejects.toThrow(/ck_rack_state_vacio_con_autor/);
+    // Un vacío cerrado SIN autor.
+    await expect(
+      knex('commercial.inventory_count_rack_state')
+        .where({ count_id: e.folio, aisle_id: e.rack['X-01'] })
+        .update({ status: 'done', holder_id: null, finished_at: knex.fn.now(), finished_by: p('ana'), closed_empty: true }),
+    ).rejects.toThrow(/ck_rack_state_vacio_con_autor/);
   });
 
   // ─────────────────────────────────────────────────────────────────────────────────────────

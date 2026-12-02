@@ -3507,4 +3507,36 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  // [ICR.Z.K] Informe final del inventario total (agente K).
+  'comercial-inventory-informe': {
+    title: 'Informe de inventario físico total — cómo leerlo',
+    intro: 'El informe dice cuánto cambió el valor del inventario al contarlo, de dónde salió cada diferencia y qué se hace con ella. Todo está a costo sin IVA; la venta, sin impuestos. Lo que el sistema no pudo medir dice «No medido» y por qué: nunca se pinta como cero.',
+    groups: [
+      {
+        heading: 'Las cifras',
+        entries: [
+          { term: 'Diferencia neta', def: 'Sobrantes menos faltantes, a costo sin IVA: cuánto subió o bajó el valor del inventario. Es lo que se ajusta en Kepler. Un faltante y un sobrante se compensan; por eso también está la bruta.' },
+          { term: 'Diferencia bruta', def: 'Faltantes más sobrantes sin compensar, a costo sin IVA: cuánto estaba mal el registro. Una neta chica con una bruta grande quiere decir mucho desorden que se cancela.' },
+          { term: '% de la venta', def: 'La diferencia neta contra el costo de lo que la sucursal vendió desde el inventario anterior. Si el costo no se pudo leer a tiempo, contra la venta sin impuestos, y lo dice: así sale más bajo.' },
+          { term: 'Bruta explicada', def: 'La parte de la diferencia bruta cuya causa es merma conocida o un error administrativo. Lo que nadie explicó es merma desconocida.' },
+          { term: 'Cobertura', def: 'Cuántas ubicaciones del mapa se recorrieron y cerraron. Sin el 100 % no se lleva a cero lo que no se encontró.' },
+        ],
+      },
+      {
+        heading: 'La merma',
+        entries: [
+          { term: 'Merma conocida', def: 'Pérdida con causa probada: caducado, dañado, robo comprobado, o lo contado en las ubicaciones de devoluciones, dañado y no vendible.' },
+          { term: 'Merma desconocida', def: 'Diferencia que nadie pudo explicar. Se declara con nombre y monto y no se reparte entre robo y error sin evidencia.' },
+          { term: 'Error administrativo', def: 'No es mercancía perdida: un documento sin capturar, una unidad o un costo equivocado, el negativo que traía Kepler. Se corrige en el papel.' },
+        ],
+      },
+      {
+        heading: 'Versión y firmas',
+        entries: [
+          { term: 'Versión firmada', def: 'La primera firma congela el informe. Si después cambia algo, se abre la versión siguiente diciendo qué cambió; la firmada queda como estaba.' },
+          { term: 'Papeles que firman', def: 'Capitán del inventario, encargado de la sucursal como testigo, Prevención, Contraloría y Dirección General de enterado. Una persona firma un solo papel.' },
+        ],
+      },
+    ],
+  },
 };

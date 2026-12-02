@@ -303,9 +303,10 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
       // [IC.0] El descuadre del trimestral de Kepler. Gate VER (lectura) y no SUPERVISAR:
       // el permiso ya esta repartido a 10 roles, incluida direccion y prevencion.
       { label: 'Diferencias', icon: 'pi pi-exclamation-triangle', route: '/almacen/inventory/diferencias', permission: Permission.COMMERCIAL_INVENTORY_VER, exact: true },
-      { label: 'Exactitud (IRA)', icon: 'pi pi-verified', route: '/almacen/inventory/ira', permission: Permission.COMMERCIAL_INVENTORY_SUPERVISAR, exact: true },
+      // [ICR] (auditoría visual de Edgar, 2-dic) «Exactitud», sin la sigla; «Pasillos» se quitó: lee el
+      // catálogo muerto (commercial.warehouse_aisles). Su ruta sigue para quien la tenga guardada.
+      { label: 'Exactitud', icon: 'pi pi-verified', route: '/almacen/inventory/ira', permission: Permission.COMMERCIAL_INVENTORY_SUPERVISAR, exact: true },
       // Configuración, no ciclo: el editor 2D de pasillos y el mapeo SKU→pasillo.
-      { label: 'Pasillos', icon: 'pi pi-th-large', route: '/almacen/inventory/aisles', permission: Permission.COMMERCIAL_INVENTORY_ASIGNAR, exact: true },
     ],
     /**
      * ⛔ **El aterrizaje NO sigue al orden de lectura, y la razón está medida.**
@@ -330,8 +331,7 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
     landing: [
       { label: 'Folios', icon: 'pi pi-clipboard', route: '/almacen/inventory/sessions', anyOf: [Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_ASIGNAR], exact: false },
       { label: 'Programa', icon: 'pi pi-sync', route: '/almacen/inventory/abc', permission: Permission.COMMERCIAL_INVENTORY_SUPERVISAR, exact: true },
-      { label: 'Pasillos', icon: 'pi pi-th-large', route: '/almacen/inventory/aisles', permission: Permission.COMMERCIAL_INVENTORY_ASIGNAR, exact: true },
-      { label: 'Exactitud (IRA)', icon: 'pi pi-verified', route: '/almacen/inventory/ira', permission: Permission.COMMERCIAL_INVENTORY_SUPERVISAR, exact: true },
+      { label: 'Exactitud', icon: 'pi pi-verified', route: '/almacen/inventory/ira', permission: Permission.COMMERCIAL_INVENTORY_SUPERVISAR, exact: true },
       { label: 'Diferencias', icon: 'pi pi-exclamation-triangle', route: '/almacen/inventory/diferencias', permission: Permission.COMMERCIAL_INVENTORY_VER, exact: true },
     ],
     focusEntries: [

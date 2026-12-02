@@ -29,6 +29,7 @@ import knexFactory, { type Knex } from 'knex';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InventoryCountService } from './inventory-count.service';
 import { InventoryTeamService } from './inventory-team.service';
+import { asegurarVistasDelCorte, quitarVistasDelCorte } from './libro-del-corte.arnes-it';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -46,6 +47,8 @@ if (!URL) console.log('[ICR.T0] NO MEDIDO: sin TP_IT_DB el motivo de avanzar/can
 
 suite('[ICR.T0] Motivo escrito y cadena reparto→captura, contra Postgres real', () => {
   let knex: Knex;
+  /** `[ICR.Z0.1]` Lo que el arnés del corte creó (para quitarlo al final). */
+  let vistasDelCorte: string[] = [];
   const folios: string[] = [];
   const almacenes: string[] = [];
   const ubicaciones: string[] = [];
@@ -196,6 +199,16 @@ suite('[ICR.T0] Motivo escrito y cadena reparto→captura, contra Postgres real'
     );
     if (!conProcedencia.length) await migUp(MIG('20261201134131_icr_m44_procedencia_del_factor_declarado.js'), knex);
 
+    // `[ICR.Z0.1]` Un folio TOTAL se siembra del libro con negativos y guarda su hora de corte: si la
+    // base no trae la columna ni las vistas (sus migraciones se omiten sin las vecinas de prod), se
+    // ponen aquí; las vistas se quitan en el afterAll (esta suite commitea y limpia a mano).
+    const { rows: conCorte } = await knex.raw(
+      `SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'commercial' AND table_name = 'inventory_counts' AND column_name = 'cut_at'`,
+    );
+    if (!conCorte.length) await knex.transaction((t) => migUp(MIG('20261202000453_icr_z0_corte_y_capitan_del_folio_total.js'), t));
+    vistasDelCorte = await asegurarVistasDelCorte(knex);
+
     for (const n of ['sup', 'sup2', 'ana', 'beto']) await persona(n);
   }, 120_000);
 
@@ -217,6 +230,7 @@ suite('[ICR.T0] Motivo escrito y cadena reparto→captura, contra Postgres real'
     if (pasillosViejos.length) await knex('commercial.warehouse_aisles').whereIn('id', pasillosViejos).del();
     if (almacenes.length) await knex('commercial.warehouses').whereIn('id', almacenes).del();
     if (Object.keys(quien).length) await knex('identity.users').whereIn('id', Object.values(quien)).del();
+    await quitarVistasDelCorte(knex, vistasDelCorte);
     await knex.destroy();
   });
 
@@ -358,7 +372,13 @@ suite('[ICR.T0] Motivo escrito y cadena reparto→captura, contra Postgres real'
     expect(r.status).toBe('cancelled');
     const fila = await leerFolio(f);
     expect(fila.status).toBe('cancelled');
-    expect(fila.notes).toBe('Cancelado: se abrió por error sobre el almacén equivocado. Conteo total de prueba');
+    // La línea de cancelar se AGREGA al final (como «[Avance forzado]»), con quién y cuándo.
+    const lineas = String(fila.notes).split('\n');
+    expect(lineas).toHaveLength(2);
+    expect(lineas[0]).toBe('Conteo total de prueba');
+    expect(lineas[1]).toMatch(
+      /^\[Cancelado\] .+ · \d{4}-\d{2}-\d{2} \d{2}:\d{2} · Motivo: se abrió por error sobre el almacén equivocado$/,
+    );
 
     await expect(conteo('sup2').cancel(f, 'otra vez por las dudas', { soloSiEstaAbandonado: false })).rejects.toThrow(
       ConflictException,

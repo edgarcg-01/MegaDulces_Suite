@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ButtonModule } from 'primeng/button';
+import { CheckboxModule } from 'primeng/checkbox';
 import { DialogModule } from 'primeng/dialog';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { TableModule } from 'primeng/table';
@@ -16,6 +17,12 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { AltaClientesService } from '../alta-clientes.service';
+
+/** «Padre Hidalgo, 8 Esquinas y Yurécuaro»: una lista que se lee, no códigos pegados. */
+function nombresDe(nombres: readonly string[]): string {
+  if (nombres.length <= 1) return nombres[0] ?? '';
+  return `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`;
+}
 
 /** Una sucursal con el nombre de su zona al lado: es lo que agrupa la rejilla. */
 interface FilaEscritura extends SucursalEscrituraAlta {
@@ -33,8 +40,9 @@ interface FilaEscritura extends SucursalEscrituraAlta {
  *     él no escribe NINGUNA—. Debajo, una zona por bloque: La Piedad, Zamora, Morelia.
  *  2. No se ve: las diez conexiones una por una (sólo se dice cuál falta), el historial de cambios,
  *     ni los otros tipos de escritura a Kepler (compras y traspasos viven en su pantalla, enlazada).
- *  3. Acceso: la sucursal por NOMBRE, nunca por clave; un interruptor por sucursal y uno por zona
- *     entera; el tope del día editable; todo alcanzable con teclado y sin depender del color.
+ *  3. Acceso: la sucursal por NOMBRE, nunca por clave; un interruptor por sucursal para la de a una
+ *     y una casilla —por sucursal o por zona entera— para cambiar VARIAS de un tiro; el tope del
+ *     día editable; todo alcanzable con teclado y sin depender del color.
  *  4. Ligada a: es el MISMO candado que frena «Dar de alta en Kepler» en el detalle de una
  *     solicitud; desde ahí se abre este panel, que es su lugar de arreglo.
  *  5. Le toca a esta pantalla: quien da de alta en Kepler es quien decide dónde se escribe. Ver, lo
@@ -50,7 +58,7 @@ interface FilaEscritura extends SucursalEscrituraAlta {
   selector: 'app-alta-clientes-escritura',
   standalone: true,
   imports: [
-    DatePipe, FormsModule, ButtonModule, DialogModule, InputNumberModule, TableModule, ToggleSwitchModule,
+    DatePipe, FormsModule, ButtonModule, CheckboxModule, DialogModule, InputNumberModule, TableModule, ToggleSwitchModule,
     ConfirmDialogModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SucursalPipe,
   ],
   providers: [ConfirmationService],
@@ -74,11 +82,28 @@ interface FilaEscritura extends SucursalEscrituraAlta {
           <p class="ae-alerta" role="status">El interruptor todavía no está en esta base: aquí no se puede cambiar nada.</p>
         }
 
+        <!-- Una o varias, en una sola petición: Edgar pidió «sucursales una o varias» y hasta hoy
+             sólo se podía de a una, con su confirmación cada vez. -->
+        @if (puedeEditar()) {
+          <div class="ae-lote" role="group" aria-label="Lo seleccionado" aria-live="polite">
+            @if (nSel()) {
+              <span class="ae-lote-n">{{ nSel() }} {{ nSel() === 1 ? 'sucursal seleccionada' : 'sucursales seleccionadas' }}</span>
+              <button pButton type="button" size="small" [disabled]="!!guardando()" (click)="aplicarSeleccion(true)">Encender</button>
+              <button pButton type="button" size="small" [outlined]="true" severity="secondary"
+                      [disabled]="!!guardando()" (click)="aplicarSeleccion(false)">Apagar</button>
+              <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="limpiarSeleccion()">Quitar la selección</button>
+            } @else {
+              <span class="ae-lote-ayuda">Marca una o varias sucursales —o una zona entera— para encenderlas de una vez.</span>
+            }
+          </div>
+        }
+
         <!-- v22 ignora styleClass en p-table: las clases van en class, o el CSS es letra muerta. -->
         <p-table [value]="filas()" dataKey="sucursal" rowGroupMode="subheader" groupRowsBy="zona"
                  size="small" class="surf-table surf-table--plain" [tableStyle]="{ 'min-width': '34rem' }">
           <ng-template #header>
             <tr>
+              @if (puedeEditar()) { <th scope="col" class="ae-chk"><span class="sr-only">Elegir</span></th> }
               <th scope="col">Sucursal</th>
               <th scope="col">Escritura</th>
               <th scope="col" class="comm-num">Tope por día</th>
@@ -89,17 +114,14 @@ interface FilaEscritura extends SucursalEscrituraAlta {
 
           <ng-template #groupheader let-f>
             <tr class="ae-zona">
-              <td colspan="5">
+              <td [attr.colspan]="puedeEditar() ? 6 : 5">
                 <div class="ae-zona-fila">
+                  @if (puedeEditar()) {
+                    <p-checkbox [binary]="true" [ngModel]="zonaMarcada(f.zona)" (ngModelChange)="marcarZona(f.zona, $event)"
+                                [ariaLabel]="'Seleccionar las sucursales de ' + f.zona_nombre" />
+                  }
                   <span class="ae-zona-nombre">{{ f.zona_nombre }}</span>
                   <span class="ae-zona-conteo">{{ encendidasDe(f.zona) }} de {{ deZona(f.zona).length }} encendidas</span>
-                  @if (puedeEditar()) {
-                    <button pButton type="button" size="small" class="p-button-text p-button-sm"
-                            [disabled]="!!guardando()"
-                            (click)="zonaEntera(f.zona, f.zona_nombre, encendidasDe(f.zona) < deZona(f.zona).length)">
-                      {{ encendidasDe(f.zona) < deZona(f.zona).length ? 'Encender la zona' : 'Apagar la zona' }}
-                    </button>
-                  }
                 </div>
               </td>
             </tr>
@@ -107,14 +129,23 @@ interface FilaEscritura extends SucursalEscrituraAlta {
 
           <ng-template #body let-f>
             <tr>
+              @if (puedeEditar()) {
+                <td role="cell" class="ae-chk">
+                  <p-checkbox [binary]="true" [ngModel]="marcada(f.sucursal)" (ngModelChange)="marcar(f.sucursal, $event)"
+                              [disabled]="!f.editable" [ariaLabel]="'Seleccionar ' + nombre(f.sucursal)" />
+                </td>
+              }
               <td role="cell" data-label="Sucursal" class="ae-suc">{{ f.sucursal | sucursal }}</td>
               <td role="cell" data-label="Escritura">
                 <div class="ae-sw">
                   <p-toggleswitch [ngModel]="f.encendida" [disabled]="!f.editable || !!guardando()"
                                   (ngModelChange)="unaSucursal(f, $event)"
                                   [ariaLabel]="'Alta de clientes en Kepler desde ' + nombre(f.sucursal)" />
-                  <span [class.ae-on]="f.encendida">{{ f.encendida ? 'Escribe' : 'Apagada' }}</span>
+                  <!-- ⛔ «Encendida» no es «escribe»: sin concentrador no escribe NINGUNA, y el
+                       renglón lo dice en vez de pintarse como si escribiera. -->
+                  <span [class.ae-on]="f.encendida && escribeHoy()">{{ f.encendida ? (escribeHoy() ? 'Escribe' : 'No escribe') : 'Apagada' }}</span>
                 </div>
+                @if (f.encendida && !escribeHoy()) { <div class="ae-falta">Encendida, pero falta el concentrador</div> }
                 @if (f.falta) { <div class="ae-falta">{{ f.encendida ? 'Rebota: ' : '' }}{{ f.falta }}</div> }
               </td>
               <td role="cell" data-label="Tope por día" class="comm-num dt-num">
@@ -150,6 +181,10 @@ interface FilaEscritura extends SucursalEscrituraAlta {
     :host { display: block; }
     .ae-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); margin: 0 0 var(--sp-4); }
     .ae-alerta { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--bad-fg); }
+    .ae-lote { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); min-height: 2.25rem; margin: 0 0 var(--sp-3); }
+    .ae-lote-n { font-weight: 600; color: var(--text-main); font-size: var(--fs-sm); }
+    .ae-lote-ayuda { font-size: var(--fs-sm); color: var(--text-muted); }
+    .ae-chk { width: 2.5rem; }
     .ae-zona-fila { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
     .ae-zona-nombre { font-weight: 600; color: var(--text-main); }
     .ae-zona-conteo { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -187,9 +222,20 @@ export class AltaClientesEscrituraComponent {
   readonly filas = computed<FilaEscritura[]>(() =>
     (this.tablero()?.zonas ?? []).flatMap((z) => z.sucursales.map((s) => ({ ...s, zona: z.zona, zona_nombre: z.nombre }))));
   readonly encendidas = computed(() => this.filas().filter((f) => f.encendida).length);
+  /**
+   * ⛔ Sin concentrador no escribe NINGUNA, esté encendida o no. Publicar «9 de 9 escriben» con el
+   * concentrador caído es afirmar lo que no es (estándar, capa Veracidad): medido en prod el
+   * 2026-12-02, el panel decía «9 de 9» mientras el concentrador no contestaba y cero altas salían.
+   */
+  readonly escribeHoy = computed(() => this.tablero()?.concentrador?.configurado === true);
   /** Q.1 — la respuesta primero: cuántas escriben, cuántas altas van hoy y si el concentrador contesta. */
   readonly metricas = computed<MetricStripItem[]>(() => [
-    { label: 'Sucursales que escriben', value: `${this.encendidas()} de ${this.filas().length}` },
+    {
+      label: 'Sucursales que escriben',
+      value: `${this.escribeHoy() ? this.encendidas() : 0} de ${this.filas().length}`,
+      tone: this.escribeHoy() ? 'default' : 'bad',
+      sub: this.escribeHoy() ? undefined : `${this.encendidas()} encendidas, pero el concentrador no contesta`,
+    },
     { label: 'Altas escritas hoy', value: this.filas().reduce((a, f) => a + f.altas_hoy, 0), format: 'number' },
     {
       label: 'Concentrador',
@@ -199,9 +245,44 @@ export class AltaClientesEscrituraComponent {
   ]);
   readonly puedeEditar = computed(() => this.tablero()?.puede_editar === true && this.tablero()?.migrada === true);
 
+  /** Las sucursales marcadas para cambiarlas de una vez: Edgar pidió «una o varias». */
+  readonly seleccion = signal<ReadonlySet<string>>(new Set<string>());
+  readonly nSel = computed(() => this.filas().filter((f) => this.seleccion().has(f.sucursal)).length);
+
   constructor() {
     // Se lee al abrir, no al construir: el estado tiene que ser el de este momento, no el del login.
-    effect(() => { if (this.abierto()) this.cargar(); });
+    effect(() => { if (this.abierto()) { this.seleccion.set(new Set()); this.cargar(); } });
+  }
+
+  marcada(sucursal: string): boolean { return this.seleccion().has(sucursal); }
+  marcar(sucursal: string, puesta: boolean): void {
+    const n = new Set(this.seleccion());
+    if (puesta) n.add(sucursal); else n.delete(sucursal);
+    this.seleccion.set(n);
+  }
+  /** La zona queda marcada sólo si TODAS las suyas que se pueden tocar lo están. */
+  zonaMarcada(zona: string): boolean {
+    const suyas = this.deZona(zona).filter((f) => f.editable);
+    return suyas.length > 0 && suyas.every((f) => this.seleccion().has(f.sucursal));
+  }
+  marcarZona(zona: string, puesta: boolean): void {
+    const n = new Set(this.seleccion());
+    for (const f of this.deZona(zona)) {
+      if (!f.editable) continue;
+      if (puesta) n.add(f.sucursal); else n.delete(f.sucursal);
+    }
+    this.seleccion.set(n);
+  }
+  limpiarSeleccion(): void { this.seleccion.set(new Set()); }
+
+  /** Lo marcado, en UNA petición: nueve interruptores eran nueve viajes y nueve confirmaciones. */
+  aplicarSeleccion(encendida: boolean): void {
+    const sucursales = this.filas().filter((f) => this.seleccion().has(f.sucursal)).map((f) => f.sucursal);
+    if (!sucursales.length) return;
+    const que = sucursales.length === 1
+      ? this.nombre(sucursales[0])
+      : `${sucursales.length} sucursales (${nombresDe(sucursales.map((s) => this.nombre(s)))})`;
+    this.aplicar({ sucursales, encendida }, que, encendida, 'seleccion', () => this.limpiarSeleccion());
   }
 
   /** El nombre, nunca la clave: «07» no le dice a nadie que es Morelia Madero. */
@@ -240,13 +321,14 @@ export class AltaClientesEscrituraComponent {
    * Encender escribe en el ERP vivo: se confirma. Apagar y topar, no — frenar nunca necesita
    * permiso, y una confirmación de más entrena a decir que sí.
    */
-  private aplicar(body: FijarEscrituraAltaBody, que: string, confirmar: boolean, llave: string): void {
+  private aplicar(body: FijarEscrituraAltaBody, que: string, confirmar: boolean, llave: string, alTerminar?: () => void): void {
     const enviar = () => {
       this.guardando.set(llave);
       this.api.fijarEscritura(body).subscribe({
         next: (t) => {
           this.tablero.set(t);
           this.guardando.set(null);
+          alTerminar?.();
           this.toast.add({ severity: 'success', summary: body.encendida ? `Escritura encendida en ${que}` : `Cambio guardado en ${que}` });
           this.cambio.emit();
         },

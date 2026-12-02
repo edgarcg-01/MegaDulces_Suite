@@ -14,7 +14,7 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
-import { ComercialService, InventoryCount, Warehouse, AssignableUser, AbcSummary } from '../comercial.service';
+import { ComercialService, InventoryCount, Warehouse, AssignableUser, AbcSummary, AnaquelParaPrueba, MAX_ANAQUELES_PRUEBA } from '../comercial.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
 import { forkJoin, of } from 'rxjs';
@@ -118,6 +118,70 @@ export function agruparContadores(
 const DIAS_ABANDONADO = 7;
 
 /**
+ * `[ICR.UI.J]` **Umbral de recuento de un inventario TOTAL: 5 %, sin pedirlo.** Decisión del PM
+ * (2-dic): el total se abre con 3 controles (almacén, tipo, capitán); Edgar lo puede cambiar aquí.
+ */
+export const UMBRAL_TOTAL_PCT = 5;
+
+/** `[ICR.UI.J]` Lo fijo del total, dicho en una línea (no se ofrece como opción). */
+export const LINEA_DEL_TOTAL =
+  `Un total congela los movimientos del almacén, se cuenta dos veces a ciegas por personas distintas, y lo que difiera de Kepler más de ${UMBRAL_TOTAL_PCT} % se recuenta.`;
+
+/** Lo que el diálogo «Abrir folio» necesita para decidir si se puede abrir. */
+export interface FormAbrir {
+  almacen: string | null;
+  tipo: 'full' | 'cycle';
+  capitan: string | null;
+  umbral: number | null;
+  umbralAck: boolean;
+  abcCargando: boolean;
+  abcTotal: number;
+  abcClaseValida: boolean;
+  /** `[ICR.Z.PRUEBA]` Casilla «Folio de prueba» y cuántos anaqueles se eligieron. */
+  prueba?: boolean;
+  anaquelesPrueba?: number;
+}
+
+/**
+ * `[ICR.UI.J]` Por qué «Abrir» está apagado, en palabras; `null` = se puede. En un total el
+ * capitán es OBLIGATORIO (firma las actas) y el umbral no se pide (es fijo).
+ */
+export function motivoParaNoAbrir(f: FormAbrir): string | null {
+  if (!f.almacen) return 'Elige el almacén.';
+  if (f.tipo === 'full') {
+    if (!f.capitan) return 'Elige al capitán: firma las actas.';
+    const n = f.anaquelesPrueba ?? 0;
+    if (f.prueba && (n < 1 || n > MAX_ANAQUELES_PRUEBA)) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA} anaqueles para la prueba.`;
+    return null;
+  }
+  if (f.abcCargando) return 'Leyendo la clasificación ABC…';
+  if (f.abcTotal === 0 || !f.abcClaseValida) return 'Este almacén no tiene clase ABC que contar.';
+  if (f.umbral == null) return 'Escribe el umbral de recuento.';
+  if (f.umbral === 0 && !f.umbralAck) return 'Con umbral 0, confirma «Abrir sin umbral, a sabiendas».';
+  return null;
+}
+
+/**
+ * `[ICR.UI.J]` ¿Cerrar el diálogo perdería algo que la persona eligió? Lo que el sistema puso solo
+ * (el capitán precargado) no cuenta como captura.
+ */
+export function hayCapturaAlAbrir(f: { almacen: string | null; capitan: string | null; capitanPorDefecto: string | null; contadores: number; supervisores: number; umbral: number | null }): boolean {
+  return !!f.almacen || (f.capitan !== null && f.capitan !== f.capitanPorDefecto) || f.contadores > 0 || f.supervisores > 0 || f.umbral !== null;
+}
+
+/**
+ * `[ICR.UI.S]` ¿Cambió quién cuenta o quién supervisa desde que se abrió «Asignar»? (el orden no
+ * cuenta). Sin cambios, cerrar no pregunta nada.
+ */
+export function hayCambiosAlAsignar(
+  base: { contadores: readonly string[]; supervisores: readonly string[] },
+  actual: { contadores: readonly string[]; supervisores: readonly string[] },
+): boolean {
+  const igual = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
+  return !igual(base.contadores, actual.contadores) || !igual(base.supervisores, actual.supervisores);
+}
+
+/**
  * Lista de folios de inventario + apertura de uno nuevo (supervisor).
  */
 @Component({
@@ -150,7 +214,7 @@ const DIAS_ABANDONADO = 7;
           @if (puedeSupervisar()) {
             <button pButton size="small" (click)="openDialog()"><span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Abrir folio</span></button>
           }
-          <button pButton [text]="true" severity="secondary" size="small" (click)="load()" [loading]="loading()" aria-label="Recargar"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span></button>
+          <button pButton [text]="true" severity="secondary" size="small" (click)="load()" [loading]="loading()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar la lista</span></button>
         </div>
       </header>
 
@@ -182,12 +246,15 @@ const DIAS_ABANDONADO = 7;
               }
             </td>
             <td role="cell" data-label="Almacén">{{ c.warehouse_code }} · {{ c.warehouse_name }}</td>
-            <td role="cell" data-label="Tipo">{{ c.type === 'full' ? 'Total' : 'Cíclico' }}</td>
+            <td role="cell" data-label="Tipo">{{ c.type === 'full' ? 'Total' : 'Cíclico' }}
+              <!-- [ICR.Z.PRUEBA] Un ensayo se ve como ensayo: su ajuste no va a Kepler. -->
+              @if (c.es_prueba) { <p-tag value="PRUEBA" severity="warn" styleClass="in-prueba-tag" [attr.title]="'Folio de prueba: su ajuste no se captura en Kepler'"></p-tag> }
+            </td>
 
             <!-- [IC.13] El avance es la única columna que responde "¿esto va?". -->
             <td role="cell" data-label="Avance" class="in-avance-cell">
               @if (!c.items_total) {
-                <span class="in-dim" title="El folio no tiene SKUs en el snapshot de apertura">Sin snapshot</span>
+                <span class="in-dim">Sin productos al abrir</span>
               } @else {
                 <div class="in-bar" [attr.aria-hidden]="true"><span [style.width.%]="pct(c)"></span></div>
                 <span class="in-avance-txt" [class.in-avance-cero]="!c.items_counted">
@@ -256,12 +323,17 @@ const DIAS_ABANDONADO = 7;
       </div>
 
       <!-- [IC.23] Dialog: quién cuenta este folio. Es el trabajo del encargado de sucursal. -->
-      <p-dialog [(visible)]="asignarVisible" [modal]="true" [draggable]="false" [dismissableMask]="true"
+      <!-- [ICR.UI.S] Igual que «Abrir folio» (J): no se cierra con un toque afuera ni con Esc sin
+           preguntar; con cambios sin guardar pide «¿Descartar los cambios?». X y Esc propios. -->
+      <p-dialog [visible]="asignarVisible()" [modal]="true" [closable]="false" [closeOnEscape]="false"
+                [draggable]="false" [dismissableMask]="false"
                 [style]="{ width: '92vw', maxWidth: '460px' }"
                 [contentStyle]="{ maxHeight: '72vh', overflow: 'auto' }"
-                [breakpoints]="{ '640px': '96vw' }">
+                [breakpoints]="{ '640px': '96vw' }"
+                (keydown.escape)="pedirCerrarAsignar()">
         <ng-template #header>
           <span class="in-dlg-head">Quién cuenta · <b class="in-mono">{{ asignarFolio()?.folio }}</b></span>
+          <button pButton type="button" [text]="true" severity="secondary" [rounded]="true" class="in-dlg-x" (click)="pedirCerrarAsignar()" aria-label="Cerrar"><span class="p-button-icon pi pi-times" aria-hidden="true"></span></button>
         </ng-template>
         @if (asignarCargando()) {
           <p class="in-dim">Leyendo quién está asignado…</p>
@@ -282,30 +354,96 @@ const DIAS_ABANDONADO = 7;
                            placeholder="Sin asignar" [filter]="true" display="chip"
                            styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
-            <small>Acá sólo aparece quien puede abrir el folio y ver el teórico.</small>
+            <small>Acá sólo aparece quien puede abrir el folio y ver lo que dice Kepler.</small>
           </div>
         }
         <ng-template #footer>
-          <button pButton [text]="true" severity="secondary" (click)="asignarVisible.set(false)"><span class="p-button-label">Cancelar</span></button>
+          <span class="in-confirma" [class.in-confirma--on]="confirmarDescarteAsignar()" [attr.aria-hidden]="!confirmarDescarteAsignar()">
+            <span id="in-confirma-asig-txt">¿Descartar los cambios?</span>
+            <button pButton type="button" severity="danger" [outlined]="true" [tabindex]="confirmarDescarteAsignar() ? 0 : -1" (click)="descartarAsignar()" aria-describedby="in-confirma-asig-txt"><span class="p-button-label">Descartar</span></button>
+          </span>
+          <button pButton [text]="true" severity="secondary" (click)="pedirCerrarAsignar()"><span class="p-button-label">{{ confirmarDescarteAsignar() ? 'Seguir editando' : 'Cancelar' }}</span></button>
           <button pButton [loading]="asignarGuardando()" [disabled]="asignarCargando()" (click)="guardarAsignacion()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Guardar</span></button>
         </ng-template>
       </p-dialog>
 
-      <!-- Dialog: abrir folio -->
-      <p-dialog [(visible)]="dialogVisible" header="Abrir folio de inventario" [modal]="true"
-                [draggable]="false" [dismissableMask]="true"
+      <!-- Dialog: abrir folio.
+           [ICR.UI.J] No se cierra al tocar fuera ni con Esc sin preguntar: si ya hay algo capturado,
+           pide «¿Descartar lo capturado?». El cierre lo maneja la pantalla (closable en falso),
+           con su propia X y su Esc. -->
+      <p-dialog [(visible)]="dialogVisible" [modal]="true" [closable]="false" [closeOnEscape]="false"
+                [draggable]="false" [dismissableMask]="false"
                 [style]="{ width: '92vw', maxWidth: '460px' }"
                 [contentStyle]="{ maxHeight: '72vh', overflow: 'auto' }"
-                [breakpoints]="{ '640px': '96vw' }">
+                [breakpoints]="{ '640px': '96vw' }"
+                (keydown.escape)="pedirCerrarAbrir()">
+        <ng-template #header>
+          <span class="in-dlg-head">Abrir folio de inventario</span>
+          <button pButton type="button" [text]="true" severity="secondary" [rounded]="true" class="in-dlg-x" (click)="pedirCerrarAbrir()" aria-label="Cerrar"><span class="p-button-icon pi pi-times" aria-hidden="true"></span></button>
+        </ng-template>
         <div class="in-form">
-          <label>Almacén</label>
+          <label for="in-almacen">Almacén</label>
           <!-- Forma explícita, NO banana-in-a-box + (ngModelChange): los dos handlers LEEN
                la señal que acaban de cambiar, y con el banana el orden dependería del orden
                de los atributos. Acá el .set() corre primero porque está escrito primero. -->
-          <p-select [options]="warehouses()" [ngModel]="formWarehouse()" (ngModelChange)="formWarehouse.set($event); onAlmacenChange()" optionLabel="label" optionValue="id" placeholder="Elige el almacén" styleClass="in-w-full" [filter]="true" appendTo="body"></p-select>
+          <p-select inputId="in-almacen" [options]="warehouses()" [ngModel]="formWarehouse()" (ngModelChange)="formWarehouse.set($event); onAlmacenChange()" optionLabel="label" optionValue="id" placeholder="Elige el almacén" styleClass="in-w-full" [filter]="true" appendTo="body"></p-select>
 
-          <label>Tipo de conteo</label>
-          <p-select [options]="typeOptions" [ngModel]="formType()" (ngModelChange)="formType.set($event); onTipoChange()" optionLabel="label" optionValue="value" styleClass="in-w-full" appendTo="body"></p-select>
+          <label for="in-tipo">Tipo de conteo</label>
+          <p-select inputId="in-tipo" [options]="typeOptions" [ngModel]="formType()" (ngModelChange)="formType.set($event); onTipoChange()" optionLabel="label" optionValue="value" styleClass="in-w-full" appendTo="body"></p-select>
+
+          <!-- [ICR.UI.J] Total = 3 controles (almacén, tipo, capitán). Congelar, contar dos veces a
+               ciegas y el umbral del 5 % son FIJOS en un total: se dicen en una línea, no se piden. -->
+          @if (formType() === 'full') {
+            <p class="in-fijo">{{ lineaDelTotal }}</p>
+            <div class="in-aviso" role="note">
+              <i class="pi pi-clock" aria-hidden="true"></i>
+              <span>Lo que dice Kepler se toma <b>al abrir</b>, y esa es la hora de corte.
+                Ábrelo <b>con la tienda cerrada</b> y sin documentos pendientes de capturar.</span>
+            </div>
+            <label for="in-capitan">Capitán del inventario</label>
+            @if (canAssign()) {
+              <p-select inputId="in-capitan" [options]="supervisorOpts()" [ngModel]="formCaptain()" (ngModelChange)="formCaptain.set($event)"
+                        optionLabel="label" optionValue="value" placeholder="Elige al capitán" [filter]="true"
+                        styleClass="in-w-full" appendTo="body"></p-select>
+            } @else {
+              <p class="in-fijo">Tú: <b>{{ yo()?.username }}</b></p>
+            }
+            <small>Responde por el inventario y firma las actas.</small>
+
+            <!-- [ICR.Z.PRUEBA] El ensayo del proceso completo con 1 a 3 anaqueles. -->
+            <div class="in-toggle-row">
+              <p-toggleswitch inputId="in-prueba" [ngModel]="formPrueba()" (ngModelChange)="formPrueba.set($event); onPruebaChange()"></p-toggleswitch>
+              <div>
+                <label for="in-prueba" class="in-toggle-label">Folio de prueba (1 a 3 anaqueles)</label>
+                <small>Para ensayar todo el proceso con pocos anaqueles. <b>No congela la tienda</b> y su ajuste <b>no se captura en Kepler</b>.</small>
+              </div>
+            </div>
+            @if (formPrueba()) {
+              <label for="in-anaqueles">Anaqueles de la prueba</label>
+              @if (!formWarehouse()) {
+                <small class="in-dim">Elige primero el almacén.</small>
+              } @else if (anaquelesCargando()) {
+                <small class="in-dim">Leyendo los anaqueles del mapa…</small>
+              } @else if (anaquelesError()) {
+                <div class="in-aviso" role="alert">
+                  <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                  <span>No se pudieron leer los anaqueles. <button pButton type="button" [text]="true" size="small" (click)="cargarAnaqueles()"><span class="p-button-label">Reintentar</span></button></span>
+                </div>
+              } @else if (!anaquelesOpts().length) {
+                <div class="in-aviso" role="note">
+                  <i class="pi pi-map" aria-hidden="true"></i>
+                  <span>Este almacén <b>no tiene anaqueles en el mapa</b>. Captúralos primero en Ubicaciones.</span>
+                </div>
+              } @else {
+                <p-multiselect inputId="in-anaqueles" [options]="anaquelesOpts()" [ngModel]="formAnaqueles()" (ngModelChange)="formAnaqueles.set($event)"
+                               optionLabel="label" optionValue="value" optionDisabled="disabled" [selectionLimit]="maxAnaqueles"
+                               placeholder="Elige de 1 a 3 anaqueles" [filter]="true" filterPlaceHolder="Código o pasillo"
+                               display="chip" [showToggleAll]="false" styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
+                               [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
+                <small>{{ resumenAnaqueles() }}</small>
+              }
+            }
+          }
 
           <!-- [IC.13] El cíclico de verdad: acotado por clase ABC. Antes esta opción
                mandaba un folio TOTAL con la etiqueta "parcial" y congelaba la sucursal. -->
@@ -324,83 +462,82 @@ const DIAS_ABANDONADO = 7;
             } @else {
               <p-select [options]="abcOptions()" [(ngModel)]="formAbcClass" optionLabel="label" optionValue="value"
                         styleClass="in-w-full" appendTo="body"></p-select>
-              <label>Tope de SKUs en el folio</label>
+              <label>Cuántos productos como máximo</label>
               <p-inputnumber [(ngModel)]="formMaxItems" [min]="1" [max]="2000" [showButtons]="true" styleClass="in-w-full"></p-inputnumber>
-              <small>Toma los de mayor valor anual de la clase elegida. El folio cuenta <b>sólo</b> esos SKUs.</small>
+              <small>Toma los de mayor valor del año en la clase elegida. El folio cuenta <b>sólo</b> esos productos.</small>
             }
-          }
 
-          <div class="in-toggle-row">
-            <p-toggleswitch [(ngModel)]="formFreeze"></p-toggleswitch>
-            <div>
-              <span class="in-toggle-label">Congelar movimientos</span>
-              @if (formType() === 'cycle') {
-                <small>Bloquea pedidos/ajustes en todo el almacén. <b>En un conteo cíclico normalmente va apagado</b> — se cuenta sin parar la operación.</small>
-              } @else {
-                <small>Bloquea pedidos/ajustes en este almacén durante el conteo (recomendado).</small>
-              }
-            </div>
-          </div>
-          <div class="in-toggle-row">
-            <p-toggleswitch [(ngModel)]="formBlind"></p-toggleswitch>
-            <div>
-              <span class="in-toggle-label">Doble conteo ciego</span>
-              <small>Cada SKU lo cuentan dos personas distintas; las diferencias escalan a reconteo.</small>
-            </div>
-          </div>
-
-          <!--
-            [ICR.M7] El umbral **nace vacío**, no en cero.
-
-            Medido el 2026-11-27: los 8 folios de toda la historia tienen 0.00, y este campo
-            arrancaba en signal(0). O sea que el cero nunca fue una decisión de nadie: era el
-            default de un formulario. Y con cero quedan apagadas DOS protecciones, no una.
-            Por eso elegir cero exige una declaración aparte, que es lo que el backend pide.
-
-            ⛔ Sin acentos graves acá dentro: la plantilla es un template literal de JS y un
-            acento grave en un comentario HTML lo CIERRA. Ya pasó al escribir esto.
-          -->
-          <label>Umbral de recuento (%)</label>
-          <p-inputnumber [(ngModel)]="formThreshold" [min]="0" [max]="100" [maxFractionDigits]="2"
-                         placeholder="Sin definir" styleClass="in-w-full"
-                         ariaLabel="Umbral de recuento en por ciento"></p-inputnumber>
-          <small>Si dos conteos coinciden pero difieren del teórico más que este %, el SKU queda como discrepancia (recuento/revisión) en vez de auto-resolverse.</small>
-
-          @if (formThreshold() === null) {
-            <small class="in-umbral-falta"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Hay que definirlo para abrir el folio.</small>
-          }
-          @if (formThreshold() === 0) {
             <div class="in-toggle-row">
-              <p-toggleswitch [(ngModel)]="formThresholdAck"></p-toggleswitch>
+              <p-toggleswitch [(ngModel)]="formFreeze"></p-toggleswitch>
               <div>
-                <span class="in-toggle-label">Abrir sin umbral, a sabiendas</span>
-                <small>
-                  Con 0 se apagan dos cosas: una diferencia grande contra el teórico
-                  <b>se auto-resuelve</b> aunque dos personas hayan contado lo mismo, y el folio
-                  <b>se puede cerrar sin que nadie escriba el motivo</b> de esa diferencia.
-                </small>
+                <span class="in-toggle-label">Congelar movimientos</span>
+                <small>Bloquea pedidos y ajustes en todo el almacén. <b>En un conteo cíclico normalmente va apagado</b>: se cuenta sin parar la operación.</small>
               </div>
             </div>
-          }
+            <div class="in-toggle-row">
+              <p-toggleswitch [(ngModel)]="formBlind"></p-toggleswitch>
+              <div>
+                <span class="in-toggle-label">Contar dos veces, a ciegas</span>
+                <small>Cada producto lo cuentan dos personas distintas sin ver lo que dice Kepler; si no coinciden, se recuenta.</small>
+              </div>
+            </div>
 
-          @if (canAssign()) {
-            <label>Contadores (quiénes van a contar)</label>
-            <p-multiselect [options]="counterGroups()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value"
-                           [group]="true" optionGroupLabel="label" optionGroupChildren="items"
-                           placeholder="Busca a cualquier persona activa" [filter]="true" display="chip"
-                           filterPlaceHolder="Nombre, puesto o sucursal"
-                           styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
-                           [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
-            <label>Supervisores responsables</label>
-            <p-multiselect [options]="supervisorOpts()" [(ngModel)]="selSupervisors" optionLabel="label" optionValue="value"
-                           placeholder="Sin asignar" [filter]="true" display="chip"
-                           styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
-                           [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
+            <!--
+              [ICR.M7] El umbral **nace vacío**, no en cero (en el cíclico; en el total es fijo).
+
+              Medido el 2026-11-27: los 8 folios de toda la historia tienen 0.00, y este campo
+              arrancaba en signal(0). O sea que el cero nunca fue una decisión de nadie: era el
+              default de un formulario. Y con cero quedan apagadas DOS protecciones, no una.
+              Por eso elegir cero exige una declaración aparte, que es lo que el backend pide.
+
+              ⛔ Sin acentos graves acá dentro: la plantilla es un template literal de JS y un
+              acento grave en un comentario HTML lo CIERRA. Ya pasó al escribir esto.
+            -->
+            <label for="in-umbral">Umbral de recuento (%)</label>
+            <p-inputnumber inputId="in-umbral" [(ngModel)]="formThreshold" [min]="0" [max]="100" [maxFractionDigits]="2"
+                           placeholder="Sin definir" styleClass="in-w-full"></p-inputnumber>
+            <small>Si los dos conteos coinciden pero difieren de lo que dice Kepler más que este %, el producto se recuenta en vez de darse por bueno.</small>
+
+            @if (formThreshold() === 0) {
+              <div class="in-toggle-row">
+                <p-toggleswitch [(ngModel)]="formThresholdAck"></p-toggleswitch>
+                <div>
+                  <span class="in-toggle-label">Abrir sin umbral, a sabiendas</span>
+                  <small>
+                    Con 0 se apagan dos cosas: una diferencia grande contra Kepler
+                    <b>se da por buena sola</b> aunque dos personas hayan contado lo mismo, y el folio
+                    <b>se puede cerrar sin que nadie escriba el motivo</b> de esa diferencia.
+                  </small>
+                </div>
+              </div>
+            }
+
+            @if (canAssign()) {
+              <label>Contadores (quiénes van a contar)</label>
+              <p-multiselect [options]="counterGroups()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value"
+                             [group]="true" optionGroupLabel="label" optionGroupChildren="items"
+                             placeholder="Busca a cualquier persona activa" [filter]="true" display="chip"
+                             filterPlaceHolder="Nombre, puesto o sucursal"
+                             styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
+                             [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
+              <label>Supervisores responsables</label>
+              <p-multiselect [options]="supervisorOpts()" [(ngModel)]="selSupervisors" optionLabel="label" optionValue="value"
+                             placeholder="Sin asignar" [filter]="true" display="chip"
+                             styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
+                             [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
+            }
           }
         </div>
         <ng-template #footer>
-          <button pButton [text]="true" severity="secondary" (click)="dialogVisible.set(false)"><span class="p-button-label">Cancelar</span></button>
-          <button pButton [loading]="opening()" [disabled]="!puedeAbrir()" (click)="open()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Abrir</span></button>
+          <!-- La confirmación se reserva con visibility (no aparece moviendo botones bajo el dedo):
+               «Descartar» entra a la IZQUIERDA de Cancelar/Abrir, que no se mueven. -->
+          <span class="in-confirma" [class.in-confirma--on]="confirmarDescarte()" [attr.aria-hidden]="!confirmarDescarte()">
+            <span id="in-confirma-txt">¿Descartar lo capturado?</span>
+            <button pButton type="button" severity="danger" [outlined]="true" [tabindex]="confirmarDescarte() ? 0 : -1" (click)="descartarAbrir()" aria-describedby="in-confirma-txt"><span class="p-button-label">Descartar</span></button>
+          </span>
+          <button pButton [text]="true" severity="secondary" (click)="pedirCerrarAbrir()"><span class="p-button-label">{{ confirmarDescarte() ? 'Seguir capturando' : 'Cancelar' }}</span></button>
+          <button pButton [loading]="opening()" [disabled]="!puedeAbrir()" (click)="open()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Abrir el folio</span></button>
+          @if (porQueNoAbre(); as pq) { <small class="in-porque" role="status">{{ pq }}</small> }
         </ng-template>
       </p-dialog>
     </div>
@@ -446,6 +583,14 @@ const DIAS_ABANDONADO = 7;
     .in-toggle-row small { color: var(--text-muted, #78716c); }
     /* [ICR.M7] Lleva icono y texto además del tono: el color no es el único portador. */
     .in-umbral-falta { color: var(--warn-soft-fg); font-weight: 600; }
+    /* [ICR.UI.J] Abrir folio: lo fijo del total en una línea; el porqué de un Abrir apagado; la
+       confirmación de descartar reserva su lugar (visibility) para no mover botones. */
+    .in-fijo { margin: 0; font-size: var(--fs-sm); color: var(--text-main); }
+    .in-dlg-x { margin-left: auto; }
+    .in-porque { flex-basis: 100%; text-align: right; color: var(--text-muted); font-size: var(--fs-sm); }
+    .in-confirma { visibility: hidden; display: inline-flex; align-items: center; gap: var(--sp-2); margin-right: auto; font-size: var(--fs-sm); font-weight: 600; color: var(--bad-soft-fg); }
+    .in-confirma--on { visibility: visible; }
+    :host ::ng-deep .p-dialog-footer { flex-wrap: wrap; }
   `],
 })
 export class ComercialInventorySessionsComponent {
@@ -466,6 +611,8 @@ export class ComercialInventorySessionsComponent {
 
   formWarehouse = signal<string | null>(null);
   formType = signal<'full' | 'cycle'>('full');
+  /** `[ICR.Z0.4]` Capitán del inventario total. `[ICR.UI.J]` Obligatorio: firma las actas. */
+  formCaptain = signal<string | null>(null);
   formFreeze = signal(true);
   formBlind = signal(true);
   /** `[ICR.M7]` `null` = nadie lo decidió todavía. **No** arranca en 0: ése era el defecto. */
@@ -475,6 +622,28 @@ export class ComercialInventorySessionsComponent {
   /** `[IC.13]` Sólo aplican al folio cíclico. */
   formAbcClass = signal<'A' | 'B' | 'C'>('A');
   formMaxItems = signal(100);
+  /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles (sólo en Total). */
+  formPrueba = signal(false);
+  formAnaqueles = signal<string[]>([]);
+  anaquelesPrueba = signal<AnaquelParaPrueba[]>([]);
+  anaquelesCargando = signal(false);
+  anaquelesError = signal(false);
+  /** De qué almacén son los anaqueles cargados (para no recargar ni mezclar). */
+  private anaquelesDe: string | null = null;
+  readonly maxAnaqueles = MAX_ANAQUELES_PRUEBA;
+  /** Un anaquel sin productos asignados no prueba nada: se ve, pero no se puede elegir. */
+  anaquelesOpts = computed(() => this.anaquelesPrueba().map((a) => ({
+    label: `${a.code} · ${a.name} · ${a.productos === 1 ? '1 producto' : `${a.productos.toLocaleString('es-MX')} productos`}`,
+    value: a.id,
+    disabled: a.productos === 0,
+  })));
+  resumenAnaqueles = computed(() => {
+    const elegidos = new Set(this.formAnaqueles());
+    const sel = this.anaquelesPrueba().filter((a) => elegidos.has(a.id));
+    if (!sel.length) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA}. Se cuentan sólo los productos que el mapa pone en esos anaqueles.`;
+    const prods = sel.reduce((n, a) => n + a.productos, 0);
+    return `${sel.length} de ${MAX_ANAQUELES_PRUEBA} anaqueles · hasta ${prods.toLocaleString('es-MX')} productos a contar.`;
+  });
   abcResumen = signal<AbcSummary | null>(null);
   abcCargando = signal(false);
 
@@ -494,7 +663,7 @@ export class ComercialInventorySessionsComponent {
     return (['A', 'B', 'C'] as const)
       .map((k) => ({ k, n: s?.by_class?.[k]?.count ?? 0 }))
       .filter((x) => x.n > 0)
-      .map((x) => ({ label: `Clase ${x.k} — ${x.n.toLocaleString('es-MX')} SKUs`, value: x.k }));
+      .map((x) => ({ label: `Clase ${x.k} — ${x.n.toLocaleString('es-MX')} productos`, value: x.k }));
   });
 
   /**
@@ -502,19 +671,35 @@ export class ComercialInventorySessionsComponent {
    * Sin esto el botón mandaba al backend un folio cíclico que `[IC.13]` ahora rechaza, y
    * la persona sólo veía un error.
    */
-  puedeAbrir = computed(() => {
-    if (!this.formWarehouse()) return false;
-    // `[ICR.M7]` Sin umbral decidido no se abre, y el 0 exige declararse. El backend lo
-    // rechaza igual con un 400: acá se frena antes para que la persona vea POR QUÉ.
-    const umbral = this.formThreshold();
-    if (umbral == null) return false;
-    if (umbral === 0 && !this.formThresholdAck()) return false;
-    if (this.formType() === 'cycle') {
-      if (this.abcCargando() || this.abcTotal() === 0) return false;
-      if (!this.abcOptions().some((o) => o.value === this.formAbcClass())) return false;
-    }
-    return true;
-  });
+  /**
+   * `[ICR.M7]` Sin umbral decidido no se abre un cíclico, y el 0 exige declararse. El backend lo
+   * rechaza igual con un 400: acá se frena antes y `[ICR.UI.J]` se DICE por qué, junto al botón.
+   */
+  porQueNoAbre = computed(() => motivoParaNoAbrir({
+    almacen: this.formWarehouse(),
+    tipo: this.formType(),
+    capitan: this.capitanElegido(),
+    umbral: this.formThreshold(),
+    umbralAck: this.formThresholdAck(),
+    abcCargando: this.abcCargando(),
+    abcTotal: this.abcTotal(),
+    abcClaseValida: this.abcOptions().some((o) => o.value === this.formAbcClass()),
+    prueba: this.formPrueba(),
+    anaquelesPrueba: this.formAnaqueles().length,
+  }));
+  puedeAbrir = computed(() => this.porQueNoAbre() === null);
+
+  /** `[ICR.UI.J]` Quien abre (para el capitán por defecto y para quien no reparte gente). */
+  yo = computed(() => this.auth.user());
+  /** El capitán que se manda: el elegido; sin permiso de asignar, quien abre (siempre hay uno). */
+  capitanElegido = computed(() => (this.canAssign() ? this.formCaptain() : this.yo()?.sub ?? null));
+  /** El capitán que puso el sistema al abrir el diálogo (quien abre, si está en la lista). */
+  private capitanPorDefecto = signal<string | null>(null);
+  readonly lineaDelTotal = LINEA_DEL_TOTAL;
+  /** `[ICR.UI.J]` «¿Descartar lo capturado?» visible. */
+  confirmarDescarte = signal(false);
+  /** `[ICR.UI.J]` Abierto un total, el siguiente paso es asignar quién cuenta: se abre solo. */
+  private asignarAlCargar: string | null = null;
 
   /**
    * `[IC.13]` Era un `signal(...)` evaluado **una sola vez en el constructor**. `AuthService`
@@ -616,6 +801,8 @@ export class ComercialInventorySessionsComponent {
     this.asignarFolio.set(c);
     this.selCounters.set([]);
     this.selSupervisors.set([]);
+    this.asignarBase = { contadores: [], supervisores: [] };
+    this.confirmarDescarteAsignar.set(false);
     this.asignarCargando.set(true);
     this.asignarVisible.set(true);
 
@@ -639,6 +826,8 @@ export class ComercialInventorySessionsComponent {
           }
           this.selCounters.set(asignados.filter((a) => a.assignment_role === 'counter').map((a) => a.user_id));
           this.selSupervisors.set(asignados.filter((a) => a.assignment_role === 'supervisor').map((a) => a.user_id));
+          // [ICR.UI.S] Lo que había al abrir: contra eso se pregunta «¿Descartar los cambios?».
+          this.asignarBase = { contadores: [...this.selCounters()], supervisores: [...this.selSupervisors()] };
           this.asignarCargando.set(false);
         },
         // Fail-closed: si no se pudo leer lo asignado, se cierra el diálogo en vez de dejar
@@ -649,6 +838,26 @@ export class ComercialInventorySessionsComponent {
           this.toast.add({ severity: 'warn', summary: 'No se pudo leer quién está asignado', detail: 'Prueba de nuevo.' });
         },
       });
+  }
+
+  /** `[ICR.UI.S]` Lo asignado al abrir el diálogo (para saber si hay cambios sin guardar). */
+  private asignarBase: { contadores: string[]; supervisores: string[] } = { contadores: [], supervisores: [] };
+  /** `[ICR.UI.S]` «¿Descartar los cambios?» visible en «Asignar». */
+  confirmarDescarteAsignar = signal(false);
+
+  /** `[ICR.UI.S]` X, Esc o Cancelar en «Asignar»: con cambios sin guardar pregunta; con la pregunta a la vista, la retira. */
+  pedirCerrarAsignar(): void {
+    if (this.confirmarDescarteAsignar()) { this.confirmarDescarteAsignar.set(false); return; }
+    const cambios = !this.asignarCargando() && hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors() });
+    if (cambios) this.confirmarDescarteAsignar.set(true);
+    else this.asignarVisible.set(false);
+  }
+
+  descartarAsignar(): void {
+    this.confirmarDescarteAsignar.set(false);
+    this.selCounters.set([...this.asignarBase.contadores]);
+    this.selSupervisors.set([...this.asignarBase.supervisores]);
+    this.asignarVisible.set(false);
   }
 
   guardarAsignacion() {
@@ -682,7 +891,14 @@ export class ComercialInventorySessionsComponent {
     this.svc.listInventoryCounts()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (c) => { this.counts.set(c); this.loading.set(false); },
+        next: (c) => {
+          this.counts.set(c);
+          this.loading.set(false);
+          const pendiente = this.asignarAlCargar;
+          this.asignarAlCargar = null;
+          const nuevo = pendiente ? c.find((x) => x.id === pendiente) : null;
+          if (nuevo) this.abrirAsignar(nuevo);
+        },
         error: () => { this.loading.set(false); this.toast.add({ severity: 'error', summary: 'Error al cargar folios' }); },
       });
   }
@@ -699,17 +915,75 @@ export class ComercialInventorySessionsComponent {
       this.svc.inventoryAssignableUsers('counter').pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({ next: (us) => this.counterUsers.set(us) });
       this.svc.inventoryAssignableUsers('supervisor').pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({ next: (us) => this.supervisorUsers.set(us) });
+        .subscribe({ next: (us) => { this.supervisorUsers.set(us); this.precargarCapitan(); } });
     }
     this.selCounters.set([]);
     this.selSupervisors.set([]);
+    this.formCaptain.set(null);
+    this.capitanPorDefecto.set(null);
+    this.formThreshold.set(null);
+    this.formThresholdAck.set(false);
+    this.formPrueba.set(false);
+    this.formAnaqueles.set([]);
+    this.confirmarDescarte.set(false);
+    this.precargarCapitan();
     this.dialogVisible.set(true);
+  }
+
+  /** `[ICR.UI.J]` Capitán precargado: quien abre, si puede serlo. Un toque menos; se puede cambiar. */
+  private precargarCapitan(): void {
+    const yo = this.yo()?.sub;
+    if (this.formCaptain() || !yo || !this.supervisorUsers().some((u) => u.id === yo)) return;
+    this.formCaptain.set(yo);
+    this.capitanPorDefecto.set(yo);
+  }
+
+  /** `[ICR.UI.J]` X, Esc o Cancelar: con algo capturado pregunta; con la pregunta a la vista, la retira. */
+  pedirCerrarAbrir(): void {
+    if (this.confirmarDescarte()) { this.confirmarDescarte.set(false); return; }
+    const hay = hayCapturaAlAbrir({
+      almacen: this.formWarehouse(), capitan: this.formCaptain(), capitanPorDefecto: this.capitanPorDefecto(),
+      contadores: this.selCounters().length, supervisores: this.selSupervisors().length,
+      umbral: this.formType() === 'cycle' ? this.formThreshold() : null,
+    });
+    if (hay) this.confirmarDescarte.set(true);
+    else this.dialogVisible.set(false);
+  }
+
+  descartarAbrir(): void {
+    this.confirmarDescarte.set(false);
+    this.formWarehouse.set(null);
+    this.abcResumen.set(null);
+    this.dialogVisible.set(false);
   }
 
   /** `[IC.13]` El cíclico se acota con la clasificación ABC del almacén elegido. */
   onAlmacenChange() {
     this.abcResumen.set(null);
     if (this.formType() === 'cycle') this.cargarAbc();
+    // `[ICR.Z.PRUEBA]` Los anaqueles son del almacén: otro almacén, otra lista y nada elegido.
+    this.formAnaqueles.set([]);
+    if (this.formPrueba()) this.cargarAnaqueles();
+  }
+
+  /** `[ICR.Z.PRUEBA]` Al prender la casilla se leen los anaqueles del mapa; al apagarla se olvida la elección. */
+  onPruebaChange(): void {
+    if (!this.formPrueba()) { this.formAnaqueles.set([]); return; }
+    this.cargarAnaqueles();
+  }
+
+  cargarAnaqueles(): void {
+    const wh = this.formWarehouse();
+    if (!wh) return;
+    if (this.anaquelesDe === wh && this.anaquelesPrueba().length && !this.anaquelesError()) return;
+    this.anaquelesCargando.set(true);
+    this.anaquelesError.set(false);
+    this.anaquelesPrueba.set([]);
+    this.svc.inventoryTestAisles(wh).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (as) => { this.anaquelesDe = wh; this.anaquelesPrueba.set(as); this.anaquelesCargando.set(false); },
+      // Un error NO se pinta como «no hay anaqueles»: se dice y se ofrece reintentar.
+      error: () => { this.anaquelesCargando.set(false); this.anaquelesError.set(true); },
+    });
   }
 
   onTipoChange() {
@@ -748,9 +1022,12 @@ export class ComercialInventorySessionsComponent {
     if (!warehouse_id || !this.puedeAbrir()) return;
     this.opening.set(true);
     const esCiclico = this.formType() === 'cycle';
-    // `[ICR.M7]` `puedeAbrir()` ya garantizó que no es null y que el 0 viene declarado.
-    const umbral = this.formThreshold() as number;
+    // `[ICR.M7]` En el cíclico, `puedeAbrir()` ya garantizó que no es null y que el 0 viene
+    // declarado. `[ICR.UI.J]` En el total el umbral es fijo (5 %) y congelar + doble ciego también.
+    const umbral = esCiclico ? (this.formThreshold() as number) : UMBRAL_TOTAL_PCT;
     const ack = umbral === 0 ? { recount_threshold_ack: true } : {};
+    if (!esCiclico) { this.formFreeze.set(true); this.formBlind.set(true); }
+    const capitan = this.capitanElegido();
     const peticion = esCiclico
       ? this.svc.openCycleInventoryCount({
           warehouse_id,
@@ -768,6 +1045,9 @@ export class ComercialInventorySessionsComponent {
           blind_double_count: this.formBlind(),
           recount_threshold_pct: umbral,
           ...ack,
+          ...(capitan ? { captain_user_id: capitan } : {}),
+          // `[ICR.Z.PRUEBA]` Con la casilla: el folio de prueba con sus anaqueles.
+          ...(this.formPrueba() ? { aisle_ids: this.formAnaqueles() } : {}),
         });
     peticion
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -781,13 +1061,19 @@ export class ComercialInventorySessionsComponent {
           const finish = () => {
             this.opening.set(false);
             this.dialogVisible.set(false);
+            // `[ICR.UI.J]` El total ya no pide gente al abrir: el siguiente paso, asignar quién
+            // cuenta, se abre solo cuando la lista trae el folio nuevo.
+            if (!esCiclico && this.canAssign()) this.asignarAlCargar = r.id;
             const asg = counters.length || supervisors.length ? ` · ${counters.length} contadores, ${supervisors.length} supervisores` : '';
             // Se nombra el alcance real: era justo lo que el folio "cíclico" no decía.
-            const alcance = esCiclico ? `cíclico clase ${this.formAbcClass()}` : 'total del almacén';
+            const alcance = esCiclico ? `cíclico clase ${this.formAbcClass()}`
+              : r.es_prueba ? `PRUEBA en ${(r.test_aisles ?? []).join(', ')} (no va a Kepler)` : 'total del almacén';
+            // `[ICR.Z0.1]` Los negativos entran a la foto del total: se dice cuántos.
+            const neg = r.expected_negative_items ? ` · ${r.expected_negative_items} en negativo` : '';
             this.toast.add({
               severity: 'success',
               summary: `Folio ${r.folio} abierto`,
-              detail: `${r.expected_items} SKUs · ${alcance}${this.formFreeze() ? ' · almacén congelado' : ''}${asg}`,
+              detail: `${r.expected_items} productos${neg} · ${alcance}${(r.freeze_movements ?? this.formFreeze()) ? ' · almacén congelado' : ''}${asg}`,
             });
             this.formWarehouse.set(null);
             this.abcResumen.set(null);
@@ -848,7 +1134,7 @@ export class ComercialInventorySessionsComponent {
       if (horas < HORAS_SIN_AVANZAR) return null;
       return {
         etiqueta: `Sin conteos ${this.hace(c.started_at!, false)}`,
-        detalle: `Abierto ${this.hace(c.started_at!)} y todavía sin un solo escaneo de los ${(c.items_total ?? 0).toLocaleString('es-MX')} SKUs.${frio}`,
+        detalle: `Abierto ${this.hace(c.started_at!)} y todavía sin un solo escaneo de los ${(c.items_total ?? 0).toLocaleString('es-MX')} productos.${frio}`,
         grave: horas / 24 >= DIAS_ABANDONADO,
       };
     }

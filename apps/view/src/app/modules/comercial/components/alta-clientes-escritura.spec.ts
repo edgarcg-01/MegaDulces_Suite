@@ -46,12 +46,8 @@ describe('[ALC.5] el panel de la escritura a Kepler', () => {
     expect(filas.reduce((a, f) => a + f.altas_hoy, 0)).toBe(3);
   });
 
-  it('la zona ofrece «encender» mientras le falte una sucursal, y «apagar» sólo cuando están todas', () => {
-    expect(encendidasDe('10000') < deZona('10000').length).toBe(true);
-    const todaLP = { ...tablero, zonas: [{ ...tablero.zonas[0], sucursales: tablero.zonas[0].sucursales.map((s) => ({ ...s, encendida: true })) }] };
-    const t = todaLP.zonas[0].sucursales;
-    expect(t.filter((s) => s.encendida).length < t.length).toBe(false);
-  });
+  // El botón «Encender / Apagar la zona» se retiró el 2026-12-02: la zona ahora se SELECCIONA y se
+  // aplica en lote, porque de a una no se podían cambiar varias. Lo prueba `*.seleccion.spec.ts`.
 
   it('⛔ la sucursal se NOMBRA, nunca «07»', () => {
     expect(warehouseName('07')).toBe('Morelia Madero');

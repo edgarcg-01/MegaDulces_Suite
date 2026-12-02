@@ -128,18 +128,21 @@ describe('almacen-tabs · [IC.22] el área Conteo en orden de proceso', () => {
     expect(rutas).not.toEqual(ORDEN_VIEJO.slice(0, 5).map((t) => t.route));
   });
 
-  it('la barra sigue el ciclo: programa → folios → diferencias → exactitud → pasillos', () => {
+  it('la barra sigue el ciclo: programa → folios → diferencias → exactitud', () => {
     expect(conteo.tabs.map((t) => t.route)).toEqual([
       '/almacen/inventory/abc',
       '/almacen/inventory/sessions',
       '/almacen/inventory/diferencias',
       '/almacen/inventory/ira',
-      '/almacen/inventory/aisles',
     ]);
   });
 
-  it('Pasillos va al final: es configuración del almacén, no un paso del ciclo', () => {
-    expect(conteo.tabs[conteo.tabs.length - 1].route).toBe('/almacen/inventory/aisles');
+  // [ICR] (auditoría visual de Edgar, 2-dic) «Pasillos» leía el catálogo muerto (warehouse_aisles):
+  // fuera de la barra. «Exactitud», sin la sigla.
+  it('⛔ Pasillos ya no está en la barra, y la exactitud se llama «Exactitud»', () => {
+    expect(conteo.tabs.some((t) => t.route === '/almacen/inventory/aisles')).toBe(false);
+    expect(conteo.tabs.find((t) => t.route === '/almacen/inventory/ira')?.label).toBe('Exactitud');
+    expect(conteo.tabs.some((t) => t.label.includes('IRA'))).toBe(false);
   });
 
   it('la etiqueta nombra la pregunta, no el método: «Programa», no «Cíclico (ABC)»', () => {
@@ -151,7 +154,8 @@ describe('almacen-tabs · [IC.22] el área Conteo en orden de proceso', () => {
   // La ruta NO cambia aunque cambie la etiqueta: los deep-links viejos siguen vivos.
   it('renombrar no movió ninguna ruta', () => {
     const rutas = new Set(conteo.tabs.map((t) => t.route));
-    for (const viejo of ORDEN_VIEJO.slice(0, 5)) expect(rutas.has(viejo.route)).toBe(true);
+    // Pasillos salió de la barra a propósito (arriba); las demás rutas siguen.
+    for (const viejo of ORDEN_VIEJO.slice(0, 5).filter((t) => t.route !== '/almacen/inventory/aisles')) expect(rutas.has(viejo.route)).toBe(true);
   });
 
   it('Contar sigue fuera de la barra: es el acto, no una pantalla de consulta', () => {

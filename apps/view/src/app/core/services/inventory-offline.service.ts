@@ -4,6 +4,49 @@ import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { OfflineDatabaseService, InventoryScanPending, InventoryCatalogEntry } from './offline-database.service';
 import { normalizarCodigoDeBarras } from './codigo-de-barras-normalizado';
+import {
+  CLASIFICADOR_DE_FALLOS, PISO_ENTRE_INTENTOS_MS, enOrdenDeCaptura, esperaTrasRechazoMs,
+  hayCapturaMasNuevaSincronizada, rechazoVencido,
+} from './cola-de-captura.fallo';
+
+/**
+ * ⭐ `[ICR.Z1.19]` Un renglón de `GET counts/:id/catalog/telefono` (red lenta): lo que la tarjeta
+ * necesita para reconocer un escaneo sin esperar al servidor. ⛔ Ciego: sin existencia ni teórico.
+ */
+export interface CatalogoDelTelefono {
+  product_id: string | null;
+  sku: string | null;
+  product_name: string | null;
+  brand_name: string | null;
+  location: string | null;
+  unit_default: string | null;
+  units_available: { unit: string; factor: number | null; factor_origen: string | null; es_nativa: boolean }[];
+  barcodes: { barcode: string; unit: string | null }[];
+}
+
+/** `[ICR.T0]` Una captura con el nombre del producto, para no mostrarle a nadie un UUID. */
+export type CapturaConNombre = InventoryScanPending & { nombre: string | null };
+
+/**
+ * ⭐⭐ `[ICR.Z1.14]` Una captura en la cola, con lo que ES. Los dos campos no van indexados (Dexie no
+ * sube de versión) y una captura guardada por la versión anterior no los trae: ésa viaja sin
+ * `capture_kind` y el servidor la trata como siempre (reemplaza), que es lo que quiso decir.
+ *  · `capture_kind`: `add` suma (lo normal desde Z1.14) · `replace` es «Corregir».
+ *  · `undo_of`: deshace la captura con ese `scan_uuid` (no trae cantidad que contar).
+ */
+export type CapturaEnCola = InventoryScanPending & {
+  capture_kind?: 'add' | 'replace';
+  undo_of?: string | null;
+  /** ⭐ `[ICR.Z1.3]` El NIVEL del rack (`warehouse_bins.id`) donde se capturó. Sin índice: Dexie no sube de versión. */
+  bin_id?: string | null;
+  /** ⭐ `[ICR.Z1.4]` La captura MIXTA («3 cajas + 7 piezas»): sus partes. Sin índice: Dexie no sube de versión. */
+  partes?: { unidad: string; cantidad: number }[] | null;
+  /** ⭐ `[ICR.Z1.17]` La persona dijo «no es este producto»: el código escaneado viaja junto al producto elegido. */
+  codigo_cruzado?: boolean;
+};
+
+/** `[ICR.T0]` Quién pide el reintento: la persona (`manual`) o un disparador en que la causa pudo cambiar. */
+export type CausaDeReintento = 'sesion' | 'fase' | 'rack' | 'avance' | 'manual';
 
 /**
  * Fase OFF — conteo de inventario offline-first (cliente).
@@ -13,8 +56,10 @@ import { normalizarCodigoDeBarras } from './codigo-de-barras-normalizado';
  *   con inventory_count_scan_log) y `capture_pass`.
  * - **Catálogo offline** (Dexie `inventoryCatalog`): resolve barcode→producto sin
  *   red. Se cachea el folio al iniciar la jornada + lazy en cada resolve online.
- * - **Sync** en reconexión (listener `online`) + manual. 409 (folio cerrado) →
- *   el escaneo se marca `descartado` (auditable), no se pierde silenciosamente.
+ * - **Sync** en reconexión (listener `online`) + manual. `[ICR.T0]` Lo que el servidor no
+ *   acepta se clasifica con `cola-de-captura.fallo.ts`: sólo «el folio no admite conteos» es
+ *   terminal (`descartado`); el resto de los rechazos queda `rechazado`, visible, sin borrarse,
+ *   y se reintenta solo cuando la causa pudo cambiar y con espera creciente.
  *
  * Auto-contenido (no toca offline-sync.service): su propio listener + flush.
  */
@@ -26,6 +71,7 @@ export interface AvisoDeCaptura {
   product_name: string | null;
   /** `correction` pisó tu número anterior en ESTE rack · `added` se sumó a lo de otro rack. */
   capture_mode: 'correction' | 'added';
+  // `[ICR.Z1.14]` `summed` (se sumó a lo TUYO en este rack) no es aviso: la pantalla ya dice «llevas 18 (12 + 6)».
   /** Tu número anterior, sólo en `correction`. */
   previous_own_qty: number | null;
   /** Dónde y quién contó antes. ⛔ Sin cantidad: el conteo es ciego. */
@@ -49,9 +95,15 @@ export interface AvisoDeCaptura {
 
 /** Lo que contesta `POST :id/count`. Sólo los campos que este servicio mira. */
 interface RespuestaDeCaptura {
+  /** `[ICR.Z1.17]` El escaneo ya estaba en el folio (p. ej. el supervisor le puso nombre). */
+  duplicate?: boolean;
+  product_id?: string | null;
+  /** `[ICR.Z1.3]` La captura no entró: queda para otra persona (segundo conteo). */
+  lo_cuenta_otro?: boolean;
+  message?: string;
   sku?: string | null;
   product_name?: string | null;
-  capture_mode?: 'first' | 'correction' | 'added';
+  capture_mode?: 'first' | 'correction' | 'summed' | 'added';
   previous_own_qty?: number | null;
   other_captures?: { aisle_code?: string | null; counted_by_name?: string | null }[];
 }
@@ -104,8 +156,40 @@ export class InventoryOfflineService {
   readonly pending = signal(0);
   /** `[ICR.M51]` Capturas detenidas esperando que una PERSONA elija el producto. No suben solas. */
   readonly esperandoEleccion = signal(0);
+  /**
+   * `[ICR.T0]` Capturas que el servidor RECHAZÓ por una causa que puede cambiar. No cuentan en
+   * `pending` (no suben con sólo tener señal) pero tampoco están perdidas: se reintentan solas
+   * cuando la causa pudo cambiar y con espera creciente, y la persona las ve y las reenvía.
+   */
+  readonly rechazadas = signal(0);
+  /** `[ICR.T0]` Epoch ms del próximo intento automático más cercano; `null` si no hay rechazadas. */
+  readonly proximoRechazo = signal<number | null>(null);
+  /**
+   * ⛔ `[ICR.T0]` Capturas guardadas SIN fase (sin rack y sin lectura fresca del avance). Cuentan
+   * en `pending` —suben solas— pero esperan a que la pantalla lea la fase del folio y la asigne
+   * con `asignarFase`. La pantalla pide esa lectura mientras este número no sea cero.
+   */
+  readonly esperandoFase = signal(0);
+  /** `[ICR.T0]` Las mismas, por folio (`count_id` → cuántas). */
+  readonly esperandoFasePorFolio = signal<Record<string, number>>({});
+  /** `[ICR.T0]` Capturas que no se mandan porque hay una más nueva del mismo producto. Visibles, no son rechazo. */
+  readonly reemplazadas = signal(0);
+  private readonly clasificar = inject(CLASIFICADOR_DE_FALLOS);
+  /**
+   * `[ICR.T0]` Lo que la PANTALLA sabe del estado de los folios: los abiertos de la persona (su
+   * lista, si se pudo leer) y los que el avance dijo que ya no están activos. Antes de un reintento
+   * AUTOMÁTICO, una rechazada de un folio inactivo pasa a `descartado` aunque el servidor haya
+   * contestado otra cosa (p. ej. 403: el guard no deja pasar a un folio cerrado).
+   */
+  private foliosAbiertos: Set<string> | null = null;
+  private readonly foliosInactivos = new Map<string, string>();
   readonly online = signal(typeof navigator !== 'undefined' ? navigator.onLine : true);
   readonly syncing = signal(false);
+  /**
+   * ⭐ `[ICR.Z1.19]` El último envío falló de verdad (red o servidor): sólo entonces la franja dice
+   * «sin subir: se reintenta solo» y ofrece «Reintentar». Mientras algo va en camino es «Subiendo…».
+   */
+  readonly ultimoEnvioFallo = signal(false);
   readonly hasPending = computed(() => this.pending() > 0);
 
   /**
@@ -135,9 +219,74 @@ export class InventoryOfflineService {
    * `[ICR.M13]` Guarda el aviso sólo cuando hay algo que advertir. Un `first` —nadie lo había
    * contado— es el caso normal y **no genera ruido**: avisar de todo es no avisar de nada.
    */
-  private registrarAviso(s: InventoryScanPending, res: RespuestaDeCaptura | null | undefined) {
+  /**
+   * ⭐ `[ICR.Z1.3]` «Lo cuenta otro»: la cola le dio el segundo conteo de un anaquel a quien contó el
+   * producto en el primero. La captura NO entró (no es error: el servidor lo registró para otra
+   * persona). La pantalla la quita de «llevas» y lo dice sin rojo.
+   */
+  readonly loCuentaOtro = signal<{ scan_uuid: string; nombre: string | null; mensaje: string }[]>([]);
+  /**
+   * ⭐ `[ICR.Z1.17]` Escaneos sin nombre (o ambiguos) a los que el SUPERVISOR ya les puso nombre: el
+   * servidor contesta «repetido» con el producto. Salen de la bandeja y la pantalla lo dice en una línea.
+   */
+  readonly nombradasPorElSupervisor = signal<{ scan_uuid: string; nombre: string | null }[]>([]);
+  /** Cuándo se preguntó por última vez por cada escaneo de la bandeja. */
+  private readonly ultimaConsultaPorEscaneo = new Map<string, number>();
+  quitarNombrada(scanUuid: string) {
+    this.nombradasPorElSupervisor.update((a) => a.filter((x) => x.scan_uuid !== scanUuid));
+  }
+
+  /**
+   * ⭐ `[ICR.Z1.17]` **¿El supervisor ya le puso nombre?** Se reenvía cada escaneo de la bandeja de
+   * ambiguos con su MISMO `scan_uuid` y su código (como al subirlo): si ya entró al folio, el servidor
+   * contesta «repetido» con el producto y el escaneo sale de la bandeja; si no, contesta como siempre y
+   * se queda. Idempotente por `scan_uuid`; a lo más una vez cada 30 s POR escaneo (un tope global lo
+   * gastaba la carga de la pantalla y el escaneo recién llegado no se consultaba).
+   */
+  async consultarNombradasPorElSupervisor(countId: string): Promise<number> {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
+    const ahora = Date.now();
+    const bandeja = (await this.db.inventoryScans.toArray())
+      .filter((x) => x.count_id === countId && x.estado === 'ambiguo' && !x.sincronizado && !!x.barcode && !!x.scan_uuid)
+      .filter((x) => ahora - (this.ultimaConsultaPorEscaneo.get(x.scan_uuid) ?? 0) >= 30_000);
+    for (const x of bandeja) this.ultimaConsultaPorEscaneo.set(x.scan_uuid, ahora);
+    let nombradas = 0;
+    for (const x of bandeja) {
+      try {
+        const res = await firstValueFrom(
+          this.http.post<RespuestaDeCaptura>(`${this.apiUrl}/commercial/inventory/counts/${countId}/count`, {
+            scan_uuid: x.scan_uuid, capture_pass: x.capture_pass, quantity: x.quantity, unit: x.unit ?? undefined,
+            barcode: x.barcode, ...(x.aisle_id ? { aisle_id: x.aisle_id } : {}),
+          }),
+        );
+        if (res?.duplicate) {
+          await this.db.inventoryScans.update(x.scan_uuid, { sincronizado: true, estado: 'pendiente', motivo_descarte: undefined, candidatos: undefined });
+          this.nombradasPorElSupervisor.update((a) => [...a.filter((y) => y.scan_uuid !== x.scan_uuid), { scan_uuid: x.scan_uuid, nombre: res.product_name ?? null }]);
+          nombradas++;
+        }
+      } catch { /* sigue sin nombre (o sin red): se queda en la bandeja */ }
+    }
+    if (nombradas) await this.refreshPending();
+    return nombradas;
+  }
+  quitarLoCuentaOtro(scanUuid: string) {
+    this.loCuentaOtro.update((a) => a.filter((x) => x.scan_uuid !== scanUuid));
+  }
+
+  private registrarAviso(s: CapturaEnCola & { capture_pass: number }, res: RespuestaDeCaptura | null | undefined) {
+    if (res?.lo_cuenta_otro) {
+      this.loCuentaOtro.update((a) => [...a, {
+        scan_uuid: s.scan_uuid,
+        nombre: res.product_name ?? res.sku ?? null,
+        mensaje: res.message ?? 'Este producto lo contaste en el primer conteo: déjalo, lo cuenta otra persona.',
+      }]);
+      return;
+    }
     const modo = res?.capture_mode;
     if (modo !== 'correction' && modo !== 'added') return;
+    // ⭐ `[ICR.Z1.14]` Deshacer no se avisa, y una corrección PEDIDA («Corregir») tampoco: la
+    //    persona ya sabe que reemplazó. Sólo se avisa el reemplazo de una pantalla vieja.
+    if (s.undo_of || (modo === 'correction' && s.capture_kind === 'replace')) return;
     const aviso: AvisoDeCaptura = {
       scan_uuid: s.scan_uuid,
       sku: res?.sku ?? null,
@@ -214,6 +363,30 @@ export class InventoryOfflineService {
       if (r.sku) entries.push({ id: `${countId}:sku:${String(r.sku).toUpperCase()}`, ...base });
     }
     if (entries.length) await this.db.inventoryCatalog.bulkPut(entries);
+  }
+
+  /**
+   * ⭐⭐ `[ICR.Z1.19]` Guarda el CATÁLOGO DEL TELÉFONO (red lenta): una entrada por cada código del
+   * producto —el de la caja con su unidad— más la de su SKU, con todo lo que la tarjeta necesita
+   * (marca, unidades con su factor verificado, unidad por omisión). Reusa `cacheFolioCatalog`, así que
+   * las llaves (exacta, normalizada y SKU) son las mismas de siempre. ⛔ Ciego: no trae existencia.
+   */
+  async cacheCatalogoDelTelefono(countId: string, filas: readonly CatalogoDelTelefono[]): Promise<void> {
+    const rows: Array<Omit<InventoryCatalogEntry, 'id' | 'count_id'>> = [];
+    for (const f of filas) {
+      const base = {
+        product_id: f.product_id, sku: f.sku, product_name: f.product_name, location: f.location,
+        brand_name: f.brand_name, unit_default: f.unit_default, units_available: f.units_available,
+      };
+      if (!f.barcodes.length) rows.push({ ...base, barcode: '', unit: null });
+      for (const b of f.barcodes) rows.push({ ...base, barcode: b.barcode, unit: b.unit });
+    }
+    await this.cacheFolioCatalog(countId, rows);
+  }
+
+  /** `[ICR.Z1.19]` Todo el catálogo guardado de un folio (para tenerlo en memoria y reconocer al instante). */
+  async catalogoDelFolio(countId: string): Promise<InventoryCatalogEntry[]> {
+    return this.db.inventoryCatalog.where('count_id').equals(countId).toArray();
   }
 
   /** Lazy-cache: guarda un producto resuelto online para futuros escaneos offline. */
@@ -310,19 +483,32 @@ export class InventoryOfflineService {
    */
   async resumenDelFolio(
     countId: string,
-  ): Promise<{ total: number; pendientes: number; esperando: number; subidas: number }> {
+  ): Promise<{ total: number; pendientes: number; sinFase: number; esperando: number; rechazadas: number; reemplazadas: number; subidas: number }> {
     const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
     const vivas = todas.filter((s) => s.estado !== 'descartado');
-    // `[ICR.M51]` «Pendiente» = lo que sube solo. Lo ambiguo espera a una persona y va aparte,
-    // o la línea de «guardado en este equipo» promete una subida que no va a ocurrir.
-    const pendientes = vivas.filter((s) => !s.sincronizado && s.estado !== 'ambiguo').length;
-    const esperando = vivas.filter((s) => !s.sincronizado && s.estado === 'ambiguo').length;
-    return { total: vivas.length, pendientes, esperando, subidas: vivas.length - pendientes - esperando };
+    const sinSubir = vivas.filter((s) => !s.sincronizado);
+    // `[ICR.M51]` «Pendiente» = lo que sube solo. Lo que espera a una persona va aparte (ambiguo,
+    // falta de unidad), o la línea promete una subida que no va a ocurrir.
+    // ⛔ `[ICR.T0]` Y lo RECHAZADO también va aparte: sin esto la línea decía «todo subido» en
+    // verde con capturas que el servidor no aceptó.
+    // `[ICR.T0]` Y lo REEMPLAZADO (hay una más nueva del mismo producto) no es ni rechazo ni pendiente.
+    const esperando = sinSubir.filter((s) => esperaAUnaPersona(s)).length;
+    const reemplazadas = sinSubir.filter(esReemplazada).length;
+    const rechazadas = sinSubir.filter((s) => s.estado === 'rechazado').length - reemplazadas;
+    const pendientes = sinSubir.length - esperando - rechazadas - reemplazadas;
+    const sinFase = sinSubir.filter((s) => subeSola(s) && !tieneFase(s)).length;
+    return { total: vivas.length, pendientes, sinFase, esperando, rechazadas, reemplazadas, subidas: vivas.length - sinSubir.length };
   }
 
   // ───── Outbox de escaneos ─────
 
-  /** Encola un escaneo (se persiste antes que la red → cero pérdida). */
+  /**
+   * Encola un escaneo (se persiste antes que la red → cero pérdida).
+   *
+   * ⛔⛔ `[ICR.T0]` **Se guarda SIEMPRE, con fase o sin ella.** `capture_pass: null` = no se sabe
+   * en qué vuelta va el folio (sin rack y sin lectura fresca): la captura queda en el equipo con
+   * sus datos congelados y espera a `asignarFase`. La persona sigue escaneando sin esperar.
+   */
   async queueScan(scan: {
     scan_uuid: string;
     count_id: string;
@@ -339,9 +525,23 @@ export class InventoryOfflineService {
     unit_factor?: number | null;
     /** `[ICR.M3]` El rack en el que está parada la persona. `null` = el montón «sin rack». */
     aisle_id?: string | null;
-    capture_pass: number;
+    /** `[ICR.T0]` `null` = fase sin resolver: se guarda y espera a `asignarFase`. */
+    capture_pass: number | null;
+    /** `[ICR.T0]` La última vuelta que la pantalla conocía, aunque fuera vieja (`null` = nunca). */
+    fase_vista?: number | null;
+    /** ⭐ `[ICR.Z1.14]` `add` suma (lo normal) · `replace` = «Corregir». Sin él: como antes (reemplaza). */
+    capture_kind?: 'add' | 'replace';
+    /** ⭐ `[ICR.Z1.14]` Deshacer la captura con este `scan_uuid`. */
+    undo_of?: string | null;
+    /** ⭐ `[ICR.Z1.3]` El nivel donde está contando (la etiqueta que escaneó). */
+    bin_id?: string | null;
+    /** ⭐ `[ICR.Z1.4]` Las partes de una captura mixta (`quantity` = su suma; va con `capture_kind: 'add'`). */
+    partes?: { unidad: string; cantidad: number }[] | null;
+    /** ⭐ `[ICR.Z1.17]` El código escaneado marca OTRO producto: viaja con el elegido. */
+    codigo_cruzado?: boolean;
   }): Promise<void> {
-    await this.db.inventoryScans.put({
+    const ahora = new Date().toISOString();
+    const fila: CapturaEnCola = {
       scan_uuid: scan.scan_uuid,
       count_id: scan.count_id,
       product_id: scan.product_id ?? null,
@@ -350,30 +550,175 @@ export class InventoryOfflineService {
       unit: scan.unit ?? null,
       unit_factor: scan.unit_factor ?? null,
       aisle_id: scan.aisle_id ?? null,
-      capture_pass: scan.capture_pass,
-      client_ts: new Date().toISOString(),
+      capture_pass: vueltaValida(scan.capture_pass),
+      fase_vista: vueltaValida(scan.fase_vista),
+      client_ts: ahora,
+      // `[ICR.T0]` La hora del teléfono en que se capturó (para T2 y para no pisar una más nueva).
+      captured_at: ahora,
       sincronizado: false,
       intentos_fallidos: 0,
       ultimo_intento: '',
       estado: 'pendiente',
-    });
-    this.refreshPending();
+      ...(scan.capture_kind ? { capture_kind: scan.capture_kind } : {}),
+      ...(scan.undo_of ? { undo_of: scan.undo_of } : {}),
+      ...(scan.bin_id ? { bin_id: scan.bin_id } : {}),
+      ...(scan.partes?.length ? { partes: scan.partes } : {}),
+      ...(scan.codigo_cruzado ? { codigo_cruzado: true } : {}),
+    };
+    await this.db.inventoryScans.put(fila);
+    await this.refreshPending();
   }
 
+  /**
+   * ⭐ `[ICR.Z1.14]` **Deshacer lo que todavía no subió**: si la captura sigue en este teléfono y
+   * no se está mandando, se quita de la cola — nunca llegó al folio, así que deshacerla es que no
+   * exista. Devuelve `false` si ya subió (o se está subiendo): entonces se encola un `undo_of`.
+   */
+  async quitarSiNoSubio(scanUuid: string): Promise<boolean> {
+    if (this.flushing) return false;
+    const s = await this.db.inventoryScans.get(scanUuid);
+    if (!s || s.sincronizado) return false;
+    await this.db.inventoryScans.delete(scanUuid);
+    await this.refreshPending();
+    return true;
+  }
+
+  /**
+   * ⭐ `[ICR.T0]` **Llegó una lectura fresca de la fase de ESTE folio** (o se sabe que ya no está
+   * activo). Para cada captura guardada sin fase:
+   * - folio inactivo (la pantalla lo sabe): `descartado`, visible, con el motivo;
+   * - la vuelta leída es la que la pantalla conocía al capturar (`fase_vista`), o nunca había
+   *   leído ninguna: la toma y queda lista para subir;
+   * - la vuelta CAMBIÓ mientras esperaba: NO se manda sola. Queda `solo_manual: 'fase_cambio'` con
+   *   `fase_propuesta`, y la persona elige en un toque a cuál vuelta va (`elegirVuelta`).
+   * Devuelve cuántas tocó de cada forma.
+   */
+  async asignarFase(
+    countId: string,
+    pass: number | null | undefined,
+  ): Promise<{ asignadas: number; cambio: number; descartadas: number }> {
+    const r = { asignadas: 0, cambio: 0, descartadas: 0 };
+    const sinFase = (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
+      .filter((s) => subeSola(s) && !tieneFase(s));
+    if (!sinFase.length) return r;
+    const inactivo = this.motivoDeFolioInactivo(countId);
+    const vuelta = vueltaValida(pass);
+    for (const s of sinFase) {
+      if (inactivo) {
+        await this.db.inventoryScans.update(s.scan_uuid, { estado: 'descartado', motivo_descarte: inactivo });
+        r.descartadas++;
+      } else if (vuelta === null) {
+        continue;
+      } else if (vueltaValida(s.fase_vista) === null || vueltaValida(s.fase_vista) === vuelta) {
+        await this.db.inventoryScans.update(s.scan_uuid, { capture_pass: vuelta });
+        r.asignadas++;
+      } else {
+        await this.db.inventoryScans.update(s.scan_uuid, { solo_manual: 'fase_cambio', fase_propuesta: vuelta });
+        r.cambio++;
+      }
+    }
+    await this.refreshPending();
+    return r;
+  }
+
+  /** `[ICR.T0]` Las que esperan que la persona diga a qué vuelta van (la fase cambió mientras esperaban). */
+  async faseCambioFor(countId: string): Promise<CapturaConNombre[]> {
+    const filas = (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
+      .filter((s) => !s.sincronizado && s.solo_manual === 'fase_cambio');
+    return this.conNombre(countId, filas);
+  }
+
+  /** `[ICR.T0]` La persona eligió la vuelta: las capturas la toman y quedan listas para subir. */
+  async elegirVuelta(scanUuids: string[], vuelta: number): Promise<number> {
+    const v = vueltaValida(vuelta);
+    if (v === null) return 0;
+    let n = 0;
+    for (const id of scanUuids) {
+      n += await this.db.inventoryScans.update(id, { capture_pass: v, solo_manual: undefined, fase_propuesta: undefined });
+    }
+    await this.refreshPending();
+    return n;
+  }
+
+  /** Lo que sube solo con señal: el desglose exacto de `resumenDelFolio().pendientes`. */
   async pendingFor(countId: string): Promise<InventoryScanPending[]> {
     return (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
-      .filter((s) => !s.sincronizado && s.estado !== 'descartado');
+      .filter((s) => !s.sincronizado && subeSola(s));
   }
 
-  async discardedFor(countId: string): Promise<InventoryScanPending[]> {
-    return (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
+  /** `[ICR.T0]` Las del folio cerrado (el único rechazo terminal), con el nombre del producto. */
+  async discardedFor(countId: string): Promise<CapturaConNombre[]> {
+    const filas = (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
       .filter((s) => s.estado === 'descartado');
+    return this.conNombre(countId, filas);
+  }
+
+  /** `[ICR.T0]` Las que el servidor rechazó por una causa que puede cambiar, con su nombre. */
+  async rechazadasFor(countId: string): Promise<CapturaConNombre[]> {
+    const filas = (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
+      .filter((s) => s.estado === 'rechazado' && !s.sincronizado);
+    return this.conNombre(countId, filas);
+  }
+
+  /** `[ICR.T0]` Las que esperan que una persona diga en qué unidad contó (409 `UNIDAD_NO_DECLARADA`). */
+  async faltaUnidadFor(countId: string): Promise<CapturaConNombre[]> {
+    const filas = (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
+      .filter((s) => s.estado === 'falta_unidad' && !s.sincronizado);
+    return this.conNombre(countId, filas);
   }
 
   /** `[ICR.M10]` Los escaneos detenidos esperando que una persona diga qué producto contó. */
   async ambiguousFor(countId: string): Promise<InventoryScanPending[]> {
     return (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
       .filter((s) => s.estado === 'ambiguo' && !s.sincronizado);
+  }
+
+  /**
+   * `[ICR.T0]` El nombre del producto sale del catálogo que ESTE equipo descargó del folio
+   * (por `product_id` o por código). Si no está, `null`: la pantalla dice el código, nunca un UUID.
+   */
+  private async conNombre(countId: string, filas: InventoryScanPending[]): Promise<CapturaConNombre[]> {
+    if (!filas.length) return [];
+    const porProducto = new Map<string, string>();
+    const porCodigo = new Map<string, string>();
+    try {
+      const catalogo = await this.db.inventoryCatalog.where('count_id').equals(countId).toArray();
+      for (const c of catalogo) {
+        if (!c.product_name) continue;
+        if (c.product_id && !porProducto.has(c.product_id)) porProducto.set(c.product_id, c.product_name);
+        if (c.barcode && !porCodigo.has(c.barcode)) porCodigo.set(c.barcode, c.product_name);
+      }
+    } catch { /* sin catálogo: se muestra el código */ }
+    return filas.map((s) => ({
+      ...s,
+      nombre: (s.product_id && porProducto.get(s.product_id))
+        || (s.barcode && (porCodigo.get(s.barcode) ?? porCodigo.get(normalizarCodigoDeBarras(s.barcode) ?? '')))
+        || null,
+    }));
+  }
+
+  /**
+   * `[ICR.T0]` Lo que la pantalla sabe de los folios. `abiertos` = la lista de folios abiertos de
+   * la persona, SÓLO si se pudo leer (`null` = no se sabe: no se descarta nada por su ausencia).
+   */
+  declararFoliosAbiertos(abiertos: string[] | null) {
+    this.foliosAbiertos = abiertos ? new Set(abiertos) : null;
+    for (const id of abiertos ?? []) this.foliosInactivos.delete(id);
+  }
+
+  /** `[ICR.T0]` El avance dijo que este folio está en un estado que ya no admite conteos. */
+  marcarFolioInactivo(countId: string, estado: string) {
+    this.foliosInactivos.set(countId, estado);
+  }
+
+  /** `[ICR.T0]` Por qué la pantalla sabe que un folio ya no está activo, o `null` si no lo sabe. */
+  private motivoDeFolioInactivo(countId: string): string | null {
+    const estado = this.foliosInactivos.get(countId);
+    if (estado) return `El folio está en estado '${estado}': ya no admite conteos.`;
+    if (this.foliosAbiertos && !this.foliosAbiertos.has(countId)) {
+      return 'El folio ya no está entre tus folios abiertos (se cerró o ya no eres contador). Avisa al supervisor.';
+    }
+    return null;
   }
 
   /**
@@ -394,29 +739,160 @@ export class InventoryOfflineService {
   }
 
   /**
-   * `[ICR.M51]` Dos números, porque son dos cosas: lo que la red va a resolver sola y lo que
-   * espera a una persona. Antes era uno solo y prometía por los dos.
+   * ⭐ `[ICR.T0]` La persona dijo en qué unidad contó (409 `UNIDAD_NO_DECLARADA`): la captura
+   * vuelve a la cola con esa unidad y el MISMO `scan_uuid`, así que no puede duplicar.
+   */
+  async declararUnidad(scanUuid: string, unit: string): Promise<void> {
+    await this.db.inventoryScans.update(scanUuid, {
+      unit,
+      estado: 'pendiente',
+      motivo_descarte: undefined,
+      unidades_posibles: undefined,
+      intentos_fallidos: 0,
+    });
+    await this.refreshPending();
+  }
+
+  /**
+   * ⭐ `[ICR.T0]` **Volver a intentar las rechazadas**, porque algo cambió que pudo quitarles la
+   * causa.
+   *
+   * - `manual` (la persona tocó «Reenviar»): sólo las `scanUuids` dadas, también las `descartado`
+   *   de antes de T0 y las `solo_manual`, y se mandan YA (`flush({ forzar })`).
+   * - Un disparador (`sesion`, `fase`, `rack`, `avance`): adelanta las rechazadas que se reintentan
+   *   solas y cuyo último intento tiene al menos `PISO_ENTRE_INTENTOS_MS`. Nunca las `solo_manual`
+   *   y nunca en bucle: la espera creciente manda.
+   */
+  async reintentarRechazadas(
+    causa: CausaDeReintento,
+    scanUuids?: string[],
+    /** `[ICR.T0]` `true` sólo para el «Reenviar» de la fila de una captura (con su aviso). */
+    opts: { desdeSuFila?: boolean } = {},
+  ): Promise<{ synced: number; failed: number; discarded: number; ambiguous: number; rejected: number }> {
+    const ahoraMs = Date.now();
+    const ahora = new Date(ahoraMs).toISOString();
+    const todas = await this.db.inventoryScans.toArray();
+    if (causa === 'manual') {
+      const elegidas = new Set(scanUuids ?? []);
+      const tocar = todas.filter((s) => !s.sincronizado && elegidas.has(s.scan_uuid)
+        && (s.estado === 'rechazado' || s.estado === 'descartado'));
+      for (const s of tocar) {
+        await this.db.inventoryScans.update(s.scan_uuid, { estado: 'rechazado', proximo_intento: ahora });
+      }
+      await this.refreshPending();
+      const ids = tocar.map((s) => s.scan_uuid);
+      return this.flush({ forzar: ids, aunqueHayaMasNueva: opts.desdeSuFila ? ids : [] });
+    }
+    const tocar = todas.filter((s) => !s.sincronizado && s.estado === 'rechazado' && !s.solo_manual
+      && (!s.ultimo_intento || ahoraMs - Date.parse(s.ultimo_intento) >= PISO_ENTRE_INTENTOS_MS));
+    for (const s of tocar) {
+      await this.db.inventoryScans.update(s.scan_uuid, { proximo_intento: ahora });
+    }
+    await this.refreshPending();
+    return this.flush();
+  }
+
+  /** `[ICR.T0]` ¿Hay una rechazada a la que ya le toca su intento automático? */
+  hayRechazoVencido(ahora = Date.now()): boolean {
+    const p = this.proximoRechazo();
+    return p !== null && p <= ahora;
+  }
+
+  /**
+   * `[ICR.M51]` Lo que la red va a resolver sola, lo que espera a una persona, lo rechazado y
+   * `[ICR.T0]` lo que espera la fase. Antes era un solo número y prometía por todos.
    */
   private async refreshPending(): Promise<void> {
     const all = await this.db.inventoryScans.toArray();
     const vivas = all.filter((s) => !s.sincronizado && s.estado !== 'descartado');
-    this.pending.set(vivas.filter((s) => s.estado !== 'ambiguo').length);
-    this.esperandoEleccion.set(vivas.filter((s) => s.estado === 'ambiguo').length);
+    const rechazadas = vivas.filter((s) => s.estado === 'rechazado' && !esReemplazada(s));
+    const solas = vivas.filter(subeSola);
+    const sinFase = solas.filter((s) => !tieneFase(s));
+    this.pending.set(solas.length);
+    this.esperandoFase.set(sinFase.length);
+    // `[ICR.T0]` Por folio: la pantalla pide el avance de CADA folio que tenga capturas esperando.
+    const porFolio: Record<string, number> = {};
+    for (const x of sinFase) porFolio[x.count_id] = (porFolio[x.count_id] ?? 0) + 1;
+    this.esperandoFasePorFolio.set(porFolio);
+    this.esperandoEleccion.set(vivas.filter(esperaAUnaPersona).length);
+    this.rechazadas.set(rechazadas.length);
+    this.reemplazadas.set(vivas.filter(esReemplazada).length);
+    const proximos = rechazadas
+      .filter((s) => !s.solo_manual)
+      .map((s) => (s.proximo_intento ? Date.parse(s.proximo_intento) : 0))
+      .map((t) => (Number.isFinite(t) ? t : 0));
+    this.proximoRechazo.set(proximos.length ? Math.min(...proximos) : null);
   }
 
   // ───── Sync ─────
 
-  /** Drena la cola: POST de cada escaneo pendiente. Idempotente server-side. */
-  async flush(): Promise<{ synced: number; failed: number; discarded: number; ambiguous: number }> {
-    const out = { synced: 0, failed: 0, discarded: 0, ambiguous: 0 };
+  /**
+   * Drena la cola: POST de cada escaneo pendiente. Idempotente server-side.
+   *
+   * ⛔⛔ `[ICR.T0]` Qué se manda:
+   * - lo `pendiente` **con fase** (lo que espera la fase no sale hasta `asignarFase`);
+   * - lo `rechazado` sólo si ya le toca (espera creciente) y no es `solo_manual`, o si está en
+   *   `forzar` («Reenviar» explícito);
+   * - antes de reintentar sola una rechazada: si la pantalla sabe que su folio ya no está activo
+   *   pasa a `descartado`; si en el equipo hay una captura MÁS NUEVA del mismo producto queda
+   *   `solo_manual: 'reemplazada'` (reenviarla sola podría pisarla o sumarse).
+   * Los `ambiguo` y `falta_unidad` esperan a una persona; los `descartado` no se mandan solos.
+   */
+  async flush(
+    opts: {
+      forzar?: string[];
+      /** `[ICR.T0]` Reenviadas desde SU fila: salen aunque ya haya subido una más nueva (la persona vio el aviso). */
+      aunqueHayaMasNueva?: string[];
+    } = {},
+  ): Promise<{ synced: number; failed: number; discarded: number; ambiguous: number; rejected: number }> {
+    const out = { synced: 0, failed: 0, discarded: 0, ambiguous: 0, rejected: 0 };
     if (this.flushing || (typeof navigator !== 'undefined' && !navigator.onLine)) return out;
     this.flushing = true;
     this.syncing.set(true);
     try {
       const all = await this.db.inventoryScans.toArray();
-      // ⛔ `[ICR.M10]` Los `ambiguo` NO se reintentan solos: volverían a chocar con el mismo
-      // 409 para siempre. Salen de la cola cuando una persona elige el producto.
-      const pend = all.filter((s) => !s.sincronizado && s.estado !== 'descartado' && s.estado !== 'ambiguo');
+      const ahora = Date.now();
+      const forzar = new Set(opts.forzar ?? []);
+      const aunque = new Set(opts.aunqueHayaMasNueva ?? []);
+      const pend: (CapturaEnCola & { capture_pass: number })[] = [];
+      // ⛔⛔ `[ICR.T0]` EN ORDEN DE CAPTURA, uno por uno: el servidor se queda con la que llega al
+      // último por (rack, persona). Dexie las devuelve por `scan_uuid`, que es aleatorio.
+      for (const s of enOrdenDeCaptura(all)) {
+        // ⛔ `[ICR.M10]` Los `ambiguo` NO se reintentan solos: volverían a chocar con el mismo
+        // 409 para siempre. Salen de la cola cuando una persona elige el producto.
+        if (s.sincronizado || s.estado === 'descartado' || s.estado === 'ambiguo' || s.estado === 'falta_unidad') continue;
+        if (!tieneFase(s)) continue; // `[ICR.T0]` espera la fase: no se manda con una supuesta
+        if (s.estado === 'rechazado' && !forzar.has(s.scan_uuid)) {
+          if (s.solo_manual || !rechazoVencido(s.proximo_intento, ahora)) continue;
+          const inactivo = this.motivoDeFolioInactivo(s.count_id);
+          if (inactivo) {
+            await this.db.inventoryScans.update(s.scan_uuid, { estado: 'descartado', motivo_descarte: inactivo });
+            out.discarded++;
+            continue;
+          }
+        }
+        /*
+          ⛔ `[ICR.T0]` Si una captura MÁS NUEVA del mismo producto, mismo rack y misma vuelta YA
+          LLEGÓ al servidor, mandar ésta la haría ganar (el servidor se queda con la última que
+          llega). No sale —ni sola ni con «Reenviar las N»—: queda `reemplazada`, visible, y sólo
+          sale con el «Reenviar» de SU fila (`aunqueHayaMasNueva`). Si las dos están pendientes
+          no hace falta: salen las dos en orden de captura y la nueva gana sola.
+        */
+        // ⭐ `[ICR.Z1.14]` Una que SUMA (o un deshacer) no puede pisar a nadie: el orden no importa y sale siempre.
+        const conTipo = s as CapturaEnCola;
+        const conmuta = conTipo.capture_kind === 'add' || !!conTipo.undo_of;
+        if (!conmuta && !aunque.has(s.scan_uuid) && hayCapturaMasNuevaSincronizada(s, all)) {
+          if (s.solo_manual !== 'reemplazada') {
+            await this.db.inventoryScans.update(s.scan_uuid, {
+              estado: 'rechazado',
+              solo_manual: 'reemplazada',
+              motivo_descarte: 'Una captura más nueva de este producto en el mismo rack ya subió: ésta no se manda sola.',
+            });
+          }
+          continue;
+        }
+        pend.push(s);
+      }
       for (const s of pend) {
         try {
           // ⭐ `[ICR.M13]` La respuesta se LEE. Antes se descartaba y con ella el aviso de que
@@ -432,53 +908,164 @@ export class InventoryOfflineService {
               // `[ICR.M3]` El rack donde estaba parada la persona. Se omite cuando no hay —el
               // servidor lo toma como «sin rack»—, y nunca se manda vacío.
               ...(s.aisle_id ? { aisle_id: s.aisle_id } : {}),
-              ...(s.product_id ? { product_id: s.product_id } : { barcode: s.barcode }),
+              // `[ICR.Z1.17]` «¿No es este producto?»: el código escaneado viaja como `scanned_barcode` (el
+              // servidor lo guarda en la bitácora como testigo del código cruzado). ⛔ NUNCA como `barcode`
+              // junto a `product_id`: en folios de inventory el servidor resuelve primero por `barcode`.
+              ...(s.product_id ? { product_id: s.product_id, ...((s as CapturaEnCola).codigo_cruzado && s.barcode ? { scanned_barcode: s.barcode } : {}) } : { barcode: s.barcode }),
+              // ⭐ `[ICR.Z1.14]` Qué ES la captura. Una guardada por la versión anterior no lo trae y
+              //    el servidor la trata como siempre (reemplaza).
+              ...(s.capture_kind ? { capture_kind: s.capture_kind } : {}),
+              ...(s.undo_of ? { undo_of: s.undo_of } : {}),
+              // ⭐ `[ICR.Z1.3]` El nivel. Una guardada antes no lo trae: viaja sin nivel, como hasta hoy.
+              ...((s as CapturaEnCola).bin_id ? { bin_id: (s as CapturaEnCola).bin_id } : {}),
+              // ⭐ `[ICR.Z1.4]` La captura mixta viaja con sus partes; el servidor resuelve cada factor.
+              ...((s as CapturaEnCola).partes?.length ? { partes: (s as CapturaEnCola).partes } : {}),
+              // `[ICR.T0]` La hora del teléfono. El servidor todavía no la lee (T2): es opcional.
+              captured_at: s.captured_at ?? s.client_ts,
             }),
           );
-          await this.db.inventoryScans.update(s.scan_uuid, { sincronizado: true });
+          await this.db.inventoryScans.update(s.scan_uuid, {
+            sincronizado: true,
+            // `[ICR.T0]` Una rechazada que por fin entró deja de estarlo.
+            ...(s.estado === 'rechazado'
+              ? { estado: 'pendiente' as const, motivo_descarte: undefined, proximo_intento: undefined, solo_manual: undefined }
+              : {}),
+          });
           out.synced++;
           this.registrarAviso(s, res);
+          if (res?.duplicate && res.product_id && s.product_id && res.product_id !== s.product_id)
+            this.nombradasPorElSupervisor.update((a) => [...a.filter((y) => y.scan_uuid !== s.scan_uuid), { scan_uuid: s.scan_uuid, nombre: res.product_name ?? null }]);
         } catch (e: any) {
-          const status = e?.status;
-          if (status === 409 && e?.error?.code === 'CODIGO_AMBIGUO') {
-            /*
-              ⛔⛔ `[ICR.M10]` **Esto NO es un descarte.** El código casa con más de un
-              producto —en el folio de Yurécuaro una CUCHARA y un TENEDOR de Reyher comparten
-              código, y dos sabores de gomitas Canel's también— y la captura sigue siendo
-              buena: lo único que falta es que alguien diga cuál de los dos contó.
-
-              Antes de esta rama caía en el `if (status === 409)` de abajo y se marcaba
-              `descartado`: la mercancía contada moría en silencio por un defecto del
-              catálogo, no del folio.
-            */
-            await this.db.inventoryScans.update(s.scan_uuid, {
-              estado: 'ambiguo',
-              motivo_descarte: e?.error?.message || 'El código coincide con más de un producto',
-              candidatos: Array.isArray(e?.error?.candidates) ? e.error.candidates : [],
-            });
-            out.ambiguous++;
-          } else if (status === 409) {
-            // Folio cerrado/no admite conteos → descartar (auditable), no reintentar.
-            await this.db.inventoryScans.update(s.scan_uuid, {
-              estado: 'descartado',
-              motivo_descarte: e?.error?.message || 'El folio ya no admite conteos',
-            });
-            out.discarded++;
-          } else {
-            // Transitorio (0/timeout/5xx) o 4xx → reintentar luego.
-            await this.db.inventoryScans.update(s.scan_uuid, {
-              intentos_fallidos: (s.intentos_fallidos || 0) + 1,
-              ultimo_intento: new Date().toISOString(),
-            });
-            out.failed++;
+          // `[ICR.T0]` Una sola regla decide, escrita y probada en `cola-de-captura.fallo.ts`.
+          const fallo = this.clasificar(e, s);
+          const marca = { intentos_fallidos: (s.intentos_fallidos || 0) + 1, ultimo_intento: new Date().toISOString() };
+          switch (fallo.destino) {
+            case 'ambiguo':
+              /*
+                ⛔⛔ `[ICR.M10]` **Esto NO es un descarte.** El código casa con más de un
+                producto —en el folio de Yurécuaro una CUCHARA y un TENEDOR de Reyher comparten
+                código, y dos sabores de gomitas Canel's también— y la captura sigue siendo
+                buena: lo único que falta es que alguien diga cuál de los dos contó.
+              */
+              await this.db.inventoryScans.update(s.scan_uuid, {
+                estado: 'ambiguo',
+                motivo_descarte: fallo.motivo ?? 'El código coincide con más de un producto',
+                candidatos: Array.isArray(e?.error?.candidates) ? e.error.candidates : [],
+              });
+              out.ambiguous++;
+              break;
+            case 'sin-producto':
+              /*
+                ⭐ `[ICR.T0]` **El código no casa con ningún producto** (404 «Sin producto para el
+                código»): va a la MISMA bandeja que el ambiguo, sin candidatos, y la persona lo
+                busca. Al elegir, `resolveAmbiguous` la reenvía con el mismo `scan_uuid`.
+              */
+              await this.db.inventoryScans.update(s.scan_uuid, {
+                estado: 'ambiguo',
+                motivo_descarte: fallo.motivo ?? 'El código no casa con ningún producto',
+                candidatos: [],
+              });
+              out.ambiguous++;
+              break;
+            case 'falta-unidad': {
+              // ⭐ `[ICR.T0]` El código es de otra unidad: la persona la elige en un toque.
+              const ops: unknown[] = Array.isArray(e?.error?.units_available) ? e.error.units_available : [];
+              const unidades_posibles = ops.flatMap((u) => {
+                const x = (u ?? {}) as { unit?: unknown; factor?: unknown };
+                if (typeof x.unit !== 'string' || !x.unit) return [];
+                const factor = Number(x.factor);
+                return [{ unit: x.unit, factor: factor > 0 ? factor : null }];
+              });
+              await this.db.inventoryScans.update(s.scan_uuid, {
+                estado: 'falta_unidad',
+                motivo_descarte: fallo.motivo ?? 'Di en qué unidad contaste.',
+                unidades_posibles,
+              });
+              out.ambiguous++;
+              break;
+            }
+            case 'descartado':
+              // El folio ya no admite conteos (cerrado, cancelado, reconciliado): el único terminal.
+              await this.db.inventoryScans.update(s.scan_uuid, {
+                estado: 'descartado',
+                motivo_descarte: fallo.motivo ?? 'El folio ya no admite conteos',
+                ...marca,
+              });
+              out.discarded++;
+              break;
+            case 'segregacion':
+              // ⛔ `[ICR.T0]` Otra persona tiene que contarla en esta vuelta: reintentarla sola no
+              // cambia nada. Queda visible y sólo sale con «Reenviar».
+              await this.db.inventoryScans.update(s.scan_uuid, {
+                estado: 'rechazado',
+                motivo_descarte: fallo.motivo ?? 'Este producto lo debe contar otra persona en esta vuelta.',
+                solo_manual: 'segregacion',
+                ...marca,
+              });
+              out.rejected++;
+              break;
+            case 'rechazado': {
+              /*
+                ⛔⛔ `[ICR.T0]` **Rechazada, no perdida ni terminal.** Antes un 4xx volvía cada
+                15 s para siempre; ahora espera 2, 5, 15 y 30 min (tope), o a que algo cambie
+                (sesión, permisos, fase, rack, una lectura buena del avance, «Reenviar»).
+              */
+              const rechazos = (s.rechazos || 0) + 1;
+              await this.db.inventoryScans.update(s.scan_uuid, {
+                estado: 'rechazado',
+                motivo_descarte: fallo.motivo ?? 'El servidor rechazó la captura',
+                rechazos,
+                proximo_intento: new Date(Date.now() + esperaTrasRechazoMs(rechazos)).toISOString(),
+                solo_manual: undefined,
+                ...marca,
+              });
+              out.rejected++;
+              break;
+            }
+            default:
+              // Transitorio (red, 5xx, 401/408/429, respuesta que no es de la API) → reintentar luego.
+              await this.db.inventoryScans.update(s.scan_uuid, marca);
+              out.failed++;
           }
         }
       }
     } finally {
       this.flushing = false;
       this.syncing.set(false);
+      // ⭐ `[ICR.Z1.19]` La franja dice la verdad: «sin subir: se reintenta solo» sólo tras un fallo REAL.
+      this.ultimoEnvioFallo.set(out.failed > 0);
       await this.refreshPending();
     }
     return out;
   }
+}
+
+// ───────────────────────── Reglas de la cola, sin estado ─────────────────────────
+
+/** `[ICR.T0]` Una vuelta es un entero ≥ 1; cualquier otra cosa es «no se sabe». */
+function vueltaValida(v: unknown): number | null {
+  const n = Number(v);
+  return v !== null && v !== undefined && Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+function tieneFase(s: InventoryScanPending): s is InventoryScanPending & { capture_pass: number } {
+  return vueltaValida(s.capture_pass) !== null;
+}
+
+/**
+ * Espera a que una PERSONA conteste algo: qué producto (ambiguo), en qué unidad, o
+ * `[ICR.T0]` a qué vuelta va (la fase cambió mientras esperaba).
+ */
+function esperaAUnaPersona(s: InventoryScanPending): boolean {
+  return s.estado === 'ambiguo' || s.estado === 'falta_unidad' || s.solo_manual === 'fase_cambio';
+}
+
+/** `[ICR.T0]` Hay una más nueva del mismo producto: no sale sola, y no es un rechazo del servidor. */
+function esReemplazada(s: InventoryScanPending): boolean {
+  return s.estado === 'rechazado' && s.solo_manual === 'reemplazada';
+}
+
+/** Lo que sube solo con señal (con fase ya, o en cuanto se lea): ni espera a nadie ni fue rechazado. */
+function subeSola(s: InventoryScanPending): boolean {
+  return !s.sincronizado && s.estado !== 'descartado' && s.estado !== 'rechazado' && !esperaAUnaPersona(s);
 }

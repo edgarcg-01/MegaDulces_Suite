@@ -51,17 +51,28 @@ describe('[IC.F3] resolveItem no acepta cualquier artículo en cualquier momento
   it('CONTROL — el método existe, no viene vacío y es UN método, no medio archivo', () => {
     expect(cuerpo, 'no se encontró resolveItem()').not.toBe('');
     expect(cuerpo).toContain("throw new NotFoundException('Item no encontrado')");
-    expect(cuerpo.length, 'el bloque es sospechosamente grande: el ancla falló').toBeLessThan(4000);
+    // (integración, 2-dic) El freno del no-contado ganó la excepción «sólo la causa» del total: ~1,000
+    // caracteres legítimos. La cota sigue vigilando que el ancla no se traiga medio archivo.
+    expect(cuerpo.length, 'el bloque es sospechosamente grande: el ancla falló').toBeLessThan(6000);
   });
 
   it('⛔ un artículo que NADIE contó no se puede resolver', () => {
-    expect(cuerpo).toMatch(/if\s*\(\s*item\.count_1\s*==\s*null\s*\)/);
+    expect(cuerpo).toMatch(/if\s*\(\s*item\.count_1\s*==\s*null\s*&&\s*!soloCausa\s*\)/);
     // `==` y no `===`: un `undefined` también es un no-contado.
     expect(cuerpo).not.toMatch(/item\.count_1\s*===\s*null/);
   });
 
+  it('⛔ (integración) la única excepción: en un TOTAL, lo que ya pasó a cero cambia su CAUSA, nunca su cantidad', () => {
+    // Sólo total, sólo no contado y sólo con valor final puesto por el acta (antes del acta no hay nada).
+    expect(cuerpo).toContain('const soloCausa = esCuadreACero(count) && item.count_1 == null && item.final_qty != null;');
+    // Otra cantidad → 409; sin causa → 400.
+    expect(cuerpo).toMatch(/soloCausa && Number\(dto\.final_qty\) !== Number\(item\.final_qty\)/);
+    expect(cuerpo).toContain("'SOLO_CAUSA_EN_NO_CONTADO'");
+    expect(cuerpo).toMatch(/soloCausa && !dto\.reason_code/);
+  });
+
   it('⛔ en conteo ciego, tampoco antes del segundo conteo', () => {
-    expect(cuerpo).toMatch(/count\.blind_double_count\s*&&\s*item\.count_2\s*==\s*null/);
+    expect(cuerpo).toMatch(/!soloCausa\s*&&\s*count\.blind_double_count\s*&&\s*item\.count_2\s*==\s*null/);
   });
 
   it('⛔ sólo discrepancias (y lo ya resuelto, para poder corregirlo)', () => {
@@ -87,8 +98,8 @@ describe('[IC.F3] resolveItem no acepta cualquier artículo en cualquier momento
   });
 
   it('PRUEBA NEGATIVA — sin el freno del no-contado, el candado se pone ROJO', () => {
-    const mutante = cuerpo.split('if (item.count_1 == null)').join('if (false)');
+    const mutante = cuerpo.split('if (item.count_1 == null && !soloCausa)').join('if (false)');
     expect(mutante, 'la mutación no aplicó: el candado no probaría nada').not.toBe(cuerpo);
-    expect(mutante).not.toMatch(/if\s*\(\s*item\.count_1\s*==\s*null\s*\)/);
+    expect(mutante).not.toMatch(/if\s*\(\s*item\.count_1\s*==\s*null\s*&&\s*!soloCausa\s*\)/);
   });
 });

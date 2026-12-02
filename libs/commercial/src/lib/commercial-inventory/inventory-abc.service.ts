@@ -1,5 +1,6 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { TenantKnexService } from '@megadulces/platform-core';
+import { noEsFolioDePrueba } from './cuadre-a-cero';
 
 /**
  * Fase ABC.0 — clasificación ABC por (almacén, producto). Ver FASE_ABC_CYCLE_COUNT.md.
@@ -263,6 +264,8 @@ export class InventoryAbcService {
             FROM commercial.inventory_counts c
             JOIN commercial.inventory_count_items i ON i.count_id = c.id AND i.tenant_id = c.tenant_id
            WHERE c.status = 'reconciled' AND i.product_id IS NOT NULL
+             -- [ICR.Z.PRUEBA] un folio de prueba no cuenta como «contado» para el ritmo ABC.
+             AND ${noEsFolioDePrueba('c')}
            GROUP BY c.warehouse_id, i.product_id
         ),
         ranked AS (
