@@ -1,3 +1,4 @@
+import { palabraDeUnidad } from '../pages/conteo-niveles';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -152,7 +153,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
         </p>
       }
       @if (lecturaSinEq() === 'error') {
-        <p class="sp-falla" role="alert">No se pudo leer qué productos se contaron en caja sin piezas por caja.
+        <p class="sp-falla" role="alert">No se pudo leer qué productos se contaron en otra unidad.
           <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="sp-btn" (click)="cargar()" [disabled]="cargando()"><span class="p-button-label">Reintentar</span></button>
         </p>
       }
@@ -632,22 +633,25 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
 
     <!-- Fijar a mano: cajas sin piezas por caja. [ICR.UI.J] El título dice la pregunta, el motivo va
          ARRIBA y ya elegido, y un «Fijar» apagado dice por qué. -->
-    <p-dialog [visible]="fijarAbierto()" (visibleChange)="fijarAbierto.set($event)" [modal]="true" header="Cuántas piezas trae la caja" [style]="{ width: '36rem' }">
+    <!-- ⭐ [ICR.UI.10] Edgar, prueba de campo 2-dic: pedía «total en piezas» aun para lo contado en KILOS.
+         La cantidad va en la UNIDAD BASE de Kepler de cada producto, dicha en palabras. -->
+    <p-dialog [visible]="fijarAbierto()" (visibleChange)="fijarAbierto.set($event)" [modal]="true" header="Pasar a la unidad de Kepler" [style]="{ width: '36rem' }">
       <div class="sp-fijar-motivo">
         <label for="sp-motivo-fijar" class="sp-fuera-t">Motivo</label>
         <p-select inputId="sp-motivo-fijar" [options]="motivos()" optionLabel="label" optionValue="code" [ngModel]="motivoFijar()" (ngModelChange)="motivoFijar.set($event)" placeholder="Elige el motivo" appendTo="body" styleClass="sp-w-full" />
-        <span class="sp-porque">Contado en caja sin piezas por caja. Cámbialo sólo si la diferencia es por otra cosa.</span>
+        <span class="sp-porque">Se contó en otra unidad. Cámbialo sólo si la diferencia es por otra cosa.</span>
         @if (lecturaMotivos() === 'error') { <span class="sp-msg sp-msg--mal" role="alert">No se pudo leer la lista de motivos: cierra y vuelve a abrir.</span> }
       </div>
-      <p class="sp-universo">Estos productos se contaron en caja o paquete y Kepler no dice cuántas piezas trae cada caja. Ve a las cajas, cuenta sus piezas y escribe el total en piezas.</p>
+      <p class="sp-universo">Se contaron en una unidad distinta a la que usa Kepler. Ve al producto y escribe cuánto hay en total en la unidad que pide cada uno.</p>
       <ul class="sp-items">
         @for (r of sinEquivalencia(); track r.id) {
           @let porque = porQueNoFijar(fijarPiezas()[r.id], motivoFijar(), ocupado());
+          @let base = palabraDeUnidad(r.unidad_base, 2);
           <li class="sp-item">
-            <div class="sp-item-txt"><b>{{ r.product_name || r.sku }}</b><span class="sp-item-det">Se contó en {{ r.count_2_unit || r.count_1_unit || 'unidad sin dato' }}</span></div>
+            <div class="sp-item-txt"><b>{{ r.product_name || r.sku }}</b><span class="sp-item-det">Se contó en {{ palabraDeUnidad(r.count_2_unit || r.count_1_unit, 2) }} · Kepler lo lleva en {{ base }}</span></div>
             <div class="sp-item-acc">
-              <p-inputnumber [ngModel]="fijarPiezas()[r.id] ?? null" (ngModelChange)="ponerPiezas(r.id, $event)" [min]="0" inputmode="decimal" placeholder="Total en piezas" [attr.aria-label]="'Total en piezas de ' + (r.product_name || r.sku)" />
-              <button pButton type="button" size="small" class="sp-btn" [disabled]="!!porque" (click)="fijar(r)"><span class="p-button-label">Fijar en piezas</span></button>
+              <p-inputnumber [ngModel]="fijarPiezas()[r.id] ?? null" (ngModelChange)="ponerPiezas(r.id, $event)" [min]="0" [maxFractionDigits]="3" inputmode="decimal" [placeholder]="'Total en ' + base" [attr.aria-label]="'Total en ' + base + ' de ' + (r.product_name || r.sku)" />
+              <button pButton type="button" size="small" class="sp-btn" [disabled]="!!porque" (click)="fijar(r)"><span class="p-button-label">Guardar</span></button>
               @if (msg('fijar:' + r.id); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
               @else if (porque) { <span class="sp-porque">{{ porque }}</span> }
             </div>
@@ -762,6 +766,8 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
   `],
 })
 export class InventorySupervisorPanelComponent implements OnInit {
+  /** `[ICR.UI.10]` La unidad en palabras del piso («bolsas», «kilos»), nunca la sigla sola. */
+  readonly palabraDeUnidad = palabraDeUnidad;
   readonly countId = input.required<string>();
 
   private readonly api = inject(InventoryGateApi);
@@ -996,7 +1002,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
     if (se.length) {
       const n = se.length;
       const primero = se[0].product_name || se[0].sku || 'un producto';
-      out.push({ clave: 'sineq', titulo: `${n} ${n === 1 ? 'producto' : 'productos'} en caja sin piezas por caja`, detalle: n > 1 ? `${primero} y ${n - 1} más` : primero, boton: 'Fijar piezas', accion: () => this.fijarAbierto.set(true) });
+      out.push({ clave: 'sineq', titulo: `${n} ${n === 1 ? 'producto contado' : 'productos contados'} en otra unidad`, detalle: n > 1 ? `${primero} y ${n - 1} más` : primero, boton: 'Pasar a la unidad de Kepler', accion: () => this.fijarAbierto.set(true) });
     }
     if (this.compuertaPrincipal()) {
       for (const k of this.compuerta()?.condiciones ?? []) {
@@ -1267,7 +1273,8 @@ export class InventorySupervisorPanelComponent implements OnInit {
     const q = this.fijarPiezas()[r.id];
     const motivo = this.motivoFijar();
     if (porQueNoFijar(q, motivo, this.ocupado())) return;
-    this.correr(this.api.fijar(this.countId(), r.id, { final_qty: Number(q), reason_code: motivo as string, notes: 'Fijado a mano: contado en caja sin piezas por caja' }), `fijar:${r.id}`, `Fijaste ${r.product_name || r.sku || 'el producto'}: ${Number(q).toLocaleString('es-MX')} piezas en total. Queda resuelto.`);
+    const base = palabraDeUnidad(r.unidad_base, Number(q));
+    this.correr(this.api.fijar(this.countId(), r.id, { final_qty: Number(q), reason_code: motivo as string, notes: `Fijado a mano en la unidad de Kepler (${r.unidad_base ?? 'sin dato'}): se contó en otra unidad` }), `fijar:${r.id}`, `Guardaste ${r.product_name || r.sku || 'el producto'}: ${Number(q).toLocaleString('es-MX')} ${base} en total. Queda resuelto.`);
   }
 
   cargarZonas(): void {

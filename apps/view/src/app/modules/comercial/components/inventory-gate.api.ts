@@ -137,6 +137,8 @@ export interface RenglonSinEquivalencia {
   count_2_unit?: string | null;
   sin_equivalencia?: boolean;
   sin_equivalencia_pendiente?: boolean;
+  /** `[ICR.UI.10]` La unidad base de Kepler: la cantidad que se fija va en ESTA unidad, no en «piezas». */
+  unidad_base?: string | null;
 }
 
 /** Las zonas de los supervisores del folio. `medido: false` = falta la migración. */

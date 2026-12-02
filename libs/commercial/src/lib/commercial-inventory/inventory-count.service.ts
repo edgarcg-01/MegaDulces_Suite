@@ -103,6 +103,8 @@ export interface InventoryCountItemRow {
   product_id: string | null;
   sku: string | null;
   product_name: string | null;
+  /** `[ICR.UI.10]` Sólo con `status=sin_equivalencia`: la unidad base de Kepler en que se fija la cantidad. */
+  unidad_base?: string | null;
   brand_name: string | null;
   /** `[IC.UB1]` Del catálogo de `/almacen/ubicaciones`, no de `public.products`. */
   location: string | null;
@@ -4101,6 +4103,20 @@ ${cal.nota}` : cal.nota } : {}),
         .orderByRaw(`CASE i.status WHEN 'discrepancy' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END`)
         .orderByRaw('COALESCE(p.nombre, ip.nombre) ASC')
         .limit(2000);
+      if (status !== 'sin_equivalencia') return q;
+      /*
+        ⭐ `[ICR.UI.10]` La cantidad que fija el supervisor va en la UNIDAD BASE de Kepler (la del
+        libro), no en «piezas». Edgar, prueba de campo 2-dic: la ventana pedía «total en piezas» para
+        un producto contado en KILOS. Cada renglón dice su unidad base, para que la pantalla pregunte
+        «¿cuántas bolsas / kilos / piezas hay en total?». Son pocos renglones (los que bloquean).
+      */
+      const filas = (await q) as unknown as InventoryCountItemRow[];
+      const out: InventoryCountItemRow[] = [];
+      for (const r of filas) {
+        const { nativa } = await this.unidadesDeConteo(trx, r.product_id, r.sku, count.warehouse_id).catch(() => ({ nativa: null }));
+        out.push({ ...r, unidad_base: nativa?.unit ?? null });
+      }
+      return out;
     });
   }
 

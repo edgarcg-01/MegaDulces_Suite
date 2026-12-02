@@ -193,8 +193,8 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     expect(avisos[0]).toContain('Sin capturas recibidas hace 22 min (puede estar sin señal)');
     expect(avisos[0]).toContain('Ir con Laura');
     expect(avisos[0]).not.toContain('Liberar');
-    expect(avisos[1]).toContain('1 producto en caja sin piezas por caja');
-    expect(avisos[1]).toContain('Fijar');
+    expect(avisos[1]).toContain('1 producto contado en otra unidad'); // [ICR.UI.10]
+    expect(avisos[1]).toContain('Pasar a la unidad de Kepler');
   });
 
   it('⛔ [ICR.UI.J] la cola no se pudo leer: lo dice, ofrece reintentar y pinta «—» (nunca ceros ni «nada pendiente»)', async () => {
@@ -226,7 +226,7 @@ describe('[ICR.Z1.6] InventorySupervisorPanelComponent', () => {
     const tranquilo = { ...tablero, racks: [tablero.racks[1]] };
     const f = await montar(compuerta(), [], { tablero: tranquilo, errorSinEq: true });
     const t = texto(f);
-    expect(t).toContain('No se pudo leer qué productos se contaron en caja sin piezas por caja.');
+    expect(t).toContain('No se pudo leer qué productos se contaron en otra unidad.'); // [ICR.UI.10]
     expect(t).not.toContain('Nada pendiente');
   });
 
