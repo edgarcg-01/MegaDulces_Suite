@@ -20,7 +20,6 @@ import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
-import type { MockInstance } from 'vitest';
 import { InventoryCountService, type OpenCountDto, type SubmitCountDto } from './inventory-count.service';
 import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
 import { CAUSAS_DE_DIFERENCIA, CAUSAS_RAIZ, TABLA_ACTA_DE_COBERTURA, type LecturaDelActa } from './cuadre-a-cero';
@@ -57,7 +56,8 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
 
   /** Los folios con acta de cobertura firmada (el stub del contrato con C). */
   const actas = new Set<string>();
-  let stubActa: MockInstance | null = null;
+  // Sin `import ... from 'vitest'` (check:spec-vivo): el tipo sale del `vi` global.
+  let stubActa: ReturnType<typeof vi.spyOn> | null = null;
 
   const svc = (uid: string | null) => {
     const tk = { run: <T>(fn: (t: Knex.Transaction) => Promise<T>) => trx.transaction((sp) => fn(sp)) };
