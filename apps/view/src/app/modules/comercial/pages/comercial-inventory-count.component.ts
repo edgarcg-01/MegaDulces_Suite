@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 /** `[ICR.M40]` `timeout` para que la descarga del catálogo no pueda quedarse colgada. */
 import { timeout } from 'rxjs';
@@ -26,9 +26,15 @@ import {
 import { CountFocusService } from '../../../core/services/count-focus.service';
 import { CantidadFisicaDirective } from '../../../shared/directives/cantidad-fisica.directive';
 import { InventoryOfflineService } from '../../../core/services/inventory-offline.service';
-import type { AvisoDeCaptura } from '../../../core/services/inventory-offline.service';
+import type { AvisoDeCaptura, CapturaConNombre, CausaDeReintento } from '../../../core/services/inventory-offline.service';
+import { AuthService } from '../../../core/services/auth.service';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { Permission } from '../../../core/constants/permissions';
 import type { InventoryScanPending } from '../../../core/services/offline-database.service';
 import { cuentaDeConversion, type CuentaDeConversion } from './conteo-cuenta-de-conversion';
+import { rotulosDeUnidad as decidirRotulosDeUnidad, type RotuloDeUnidad } from './conteo-rotulo-de-unidad';
+import { avancePublicado, type AvancePublicado } from './conteo-avance-publicado';
+import { faseDeLaCaptura } from './conteo-fase';
 
 /**
  * `[IC.F13]` Lo que el servidor reconoce de un código, con el nombre de la CATEGORÍA.
@@ -67,7 +73,8 @@ interface FeedEntry {
    */
   unit_factor?: number | null;
   aisle_id: string | null;
-  capture_pass: number;
+  /** `[ICR.T0]` `null` = guardada sin fase: la toma al leerse el avance. */
+  capture_pass: number | null;
   /** Queda en 0 cuando la persona la borro, para que se vea que se borro y no desaparezca. */
   borrada?: boolean;
   /**
@@ -207,16 +214,18 @@ interface CandidatoDeBusqueda {
         -->
         @if (resumen(); as r) {
           @if (r.total > 0) {
-            <div class="ic-guardado" [class.ic-guardado-falta]="r.pendientes > 0" role="status">
+            <div class="ic-guardado" [class.ic-guardado-falta]="r.pendientes > 0 || r.esperando > 0 || r.rechazadas > 0" role="status">
               <!--
                   [ICR.M51] Tres estados, no dos: subidas, esperando señal, y esperando que una
                   PERSONA diga cuál producto. El tercero NO sube solo (flush saltea los ambiguos
                   a proposito), y contarlo como "sin subir" prometia una espera que no terminaba.
+                  ⛔ [ICR.T0] Y un cuarto: RECHAZADAS por el servidor. Sin esto la linea decia
+                  «todo subido» en verde con capturas que no entraron al folio.
               -->
-              @if (r.pendientes === 0 && r.esperando === 0) {
-                <span><i class="pi pi-check-circle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) de este folio guardadas en este equipo y <b>subidas</b>.</span>
+              @if (r.pendientes === 0 && r.esperando === 0 && r.rechazadas === 0) {
+                <span><i class="pi pi-check-circle" aria-hidden="true"></i> <b>{{ r.total - r.reemplazadas }}</b> captura(s) de este folio guardadas en este equipo y <b>subidas</b>@if (r.reemplazadas > 0) {; {{ r.reemplazadas }} no se mandaron porque las reemplazó una más nueva}.</span>
               } @else {
-                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas cuál producto contaste: ésas NO suben solas }.</span>
+                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal@if (r.sinFase > 0) {; {{ r.sinFase }} esperan la fase del folio}) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas qué producto o en qué unidad contaste: ésas NO suben solas }@if (r.rechazadas > 0) { · <b>{{ r.rechazadas }}</b> rechazadas por el servidor (abajo, con su motivo) }@if (r.reemplazadas > 0) { · <b>{{ r.reemplazadas }}</b> reemplazadas por una más nueva (no se mandan) }.</span>
                 <!--
                   [ICR.M43] CRUCE 1 del protocolo de auditoria: toda cifra publicada se tiene
                   que poder RECORRER. Publicaba «3 sin subir» y no habia forma de llegar a
@@ -285,8 +294,51 @@ interface CandidatoDeBusqueda {
                 @for (c of a.candidatos ?? []; track c.product_id) {
                   <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn" (click)="elegirCandidato(a.scan_uuid, c.product_id)"><span class="p-button-label">{{ c.product_name || c.sku || 'Producto sin nombre' }}@if (c.sku) { · {{ c.sku }} }</span></button>
                 }
+                <!--
+                  ⭐ [ICR.T0] Sin candidatos = el codigo no casa con NINGUN producto (404 «Sin
+                  producto para el codigo»). Antes decia «avisa al supervisor y vuelve a
+                  contarlo»; ahora se busca aqui mismo y elegir reenvia ESTA captura (mismo
+                  scan_uuid): un toque para abrir, escribir, un toque para elegir.
+                -->
                 @if (!(a.candidatos ?? []).length) {
-                  <span class="ic-ambiguo-sin">El servidor no mandó entre cuáles elegir. Avisa al supervisor y vuelve a contarlo buscando el código del producto.</span>
+                  @if (buscandoPara() === a.scan_uuid) {
+                    <div class="ic-ambiguo-busca">
+                      <input id="ic-busca-ambiguo" pInputText class="ic-input" [ngModel]="busquedaTexto()" (ngModelChange)="busquedaTexto.set($event)"
+                             (keydown.enter)="buscarParaAmbiguo()" placeholder="Nombre o SKU" enterkeyhint="search"
+                             autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Buscar el producto por nombre o SKU" />
+                      <button pButton type="button" size="small" severity="secondary" [loading]="buscandoProducto()" (click)="buscarParaAmbiguo()"><span class="p-button-label">Buscar</span></button>
+                    </div>
+                    @for (c of busquedaResultados(); track c.product_id) {
+                      <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn" (click)="elegirParaAmbiguo(a.scan_uuid, c)"><span class="p-button-label">{{ c.product_name || c.sku || 'Producto sin nombre' }}@if (c.sku) { · {{ c.sku }} }</span></button>
+                    }
+                    @if (busquedaSinResultado()) {
+                      <span class="ic-ambiguo-sin">No encontré ese producto en el folio. Prueba con otra palabra o avisa al supervisor.</span>
+                    }
+                  } @else {
+                    <span class="ic-ambiguo-sin">Ese código no casa con ningún producto.</span>
+                    <button pButton type="button" size="small" class="ic-ambiguo-btn" (click)="abrirBusqueda(a.scan_uuid)"><span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar el producto</span></button>
+                  }
+                }
+              </div>
+            }
+          </div>
+        }
+        <!--
+          ⭐ [ICR.T0] EL CODIGO ES DE OTRA UNIDAD (409 UNIDAD_NO_DECLARADA): la captura sigue viva y
+          falta decir en que unidad se conto. Un toque por unidad; se reenvia con el mismo
+          scan_uuid. Antes se reintentaba sola contra el mismo 409, para siempre.
+        -->
+        @if (faltaUnidad().length) {
+          <div class="ic-net ic-net-off ic-net-discarded" role="alert">
+            <span><i class="pi pi-question-circle" aria-hidden="true"></i> {{ faltaUnidad().length }} escaneo(s) esperan que digas en qué unidad contaste.</span>
+            @for (u of faltaUnidad(); track u.scan_uuid) {
+              <div class="ic-ambiguo">
+                <span class="ic-ambiguo-cab">Contaste <b>{{ u.quantity }}</b> de {{ u.nombre || u.barcode || 'este producto' }}. ¿En qué unidad?</span>
+                @for (op of unidadesPara(u); track op.unit) {
+                  <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn" (click)="elegirUnidad(u.scan_uuid, op.unit)"><span class="p-button-label">{{ op.unit }}@if (op.factor && op.factor !== 1) { · trae {{ op.factor }} }</span></button>
+                }
+                @if (!unidadesPara(u).length) {
+                  <span class="ic-ambiguo-sin">@if (offline.online()) { Buscando las unidades de este producto… } @else { Sin conexión no se pueden leer sus unidades: se piden al volver la señal. }</span>
                 }
               </div>
             }
@@ -329,16 +381,74 @@ interface CandidatoDeBusqueda {
             <button pButton [text]="true" size="small" severity="secondary" class="ic-aviso-ok" (click)="limpiarAvisos()"><span class="p-button-label">Entendido</span></button>
           </div>
         }
-        <!-- Escaneos rechazados por el servidor (folio cerrado / segregación): no se
-             reintentan, pero NO desaparecen en silencio — el contador los ve y avisa. -->
-        @if (discarded().length) {
+        <!--
+          ⭐⭐ [ICR.T0] RECHAZADAS POR EL SERVIDOR, NO PERDIDAS. Permiso, asignacion, rack,
+          segregacion por vuelta, unidad sin declarar: causas que cambian. Se reintentan SOLAS
+          al recargar sesion o permisos, al cambiar la fase, al tomar un rack y con espera
+          creciente (2, 5, 15, 30 min); aqui se VEN con su motivo y se reenvian en un toque.
+          El nombre del producto, nunca un UUID.
+        -->
+        @if (rechazadasDelServidor().length) {
           <div class="ic-net ic-net-off ic-net-discarded" role="alert">
-            <span><i class="pi pi-exclamation-triangle"></i> {{ discarded().length }} escaneo(s) rechazado(s) — no llegaron al conteo. Avisa al supervisor.</span>
+            <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ rechazadasDelServidor().length }} captura(s) rechazada(s) por el servidor — todavía no entran al folio.@if (rechazadasAutomaticas() > 0) { Se reintentan solas; si el motivo no cambia, avisa al supervisor. }</span>
             <ul class="ic-discarded-list">
-              @for (d of discarded(); track d.scan_uuid) {
-                <li><b>{{ d.quantity }}</b> · {{ d.barcode || d.product_id }} <small>{{ d.motivo_descarte }}</small></li>
+              @for (d of rechazadasDelServidor(); track d.scan_uuid) {
+                <li>
+                  <b>{{ d.quantity }}</b> · {{ d.nombre || d.barcode || 'producto sin identificar en este equipo' }} <small>{{ d.motivo_descarte }}</small>
+                  <button pButton type="button" [text]="true" size="small" class="ic-rechazo-uno" [disabled]="reenviando() || !offline.online()" (click)="reenviar([d.scan_uuid], true)" [attr.aria-label]="'Reenviar la captura de ' + (d.nombre || d.barcode || 'este producto')"><span class="p-button-icon pi pi-send" aria-hidden="true"></span></button>
+                </li>
               }
             </ul>
+            @if (rechazadasAutomaticas() > 0) {
+              <button pButton type="button" size="small" class="ic-rechazo-todas" [loading]="reenviando()" [disabled]="!offline.online()" (click)="reenviar()"><span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span><span class="p-button-label">Reenviar {{ rechazadasAutomaticas() === 1 ? 'ahora' : 'las ' + rechazadasAutomaticas() }}</span></button>
+            }
+          </div>
+        }
+        <!--
+          [ICR.T0] REEMPLAZADAS: una captura mas nueva del mismo producto, mismo rack y misma vuelta
+          YA SUBIO, asi que esta no se manda sola ni con «Reenviar las N»: llegaria al ultimo y la
+          pisaria. No es un rechazo ni un error: no va en rojo. Sale sola con el «Reenviar» de su
+          fila, que dice el riesgo en una linea.
+        -->
+        @if (reemplazadasLista().length) {
+          <div class="ic-net" role="status">
+            <span><i class="pi pi-clone" aria-hidden="true"></i> {{ reemplazadasLista().length }} captura(s) no se mandan porque ya subió una más nueva del mismo producto en el mismo rack.</span>
+            <ul class="ic-discarded-list">
+              @for (d of reemplazadasLista(); track d.scan_uuid) {
+                <li>
+                  <b>{{ d.quantity }}</b> · {{ d.nombre || d.barcode || 'producto sin identificar en este equipo' }}
+                  <small class="ic-rechazo-ojo">Ya subió una más nueva en el mismo rack: reenviar ésta la reemplazaría.</small>
+                  <button pButton type="button" [text]="true" size="small" class="ic-rechazo-uno" [disabled]="reenviando() || !offline.online()" (click)="reenviar([d.scan_uuid], true)" [attr.aria-label]="'Reenviar de todos modos la captura de ' + (d.nombre || d.barcode || 'este producto')"><span class="p-button-icon pi pi-send" aria-hidden="true"></span></button>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+        <!--
+          ⭐ [ICR.T0] LA FASE CAMBIO MIENTRAS ESPERABAN. Se capturaron sin fase cuando la pantalla
+          sabia que el folio iba en la vuelta X; la lectura fresca dice Y. Mandarlas solas a
+          cualquiera de las dos podria pisar un conteo: decide la persona, en un toque.
+        -->
+        @for (g of gruposFaseCambio(); track g.vista + '>' + g.nueva) {
+          <div class="ic-net ic-net-off ic-net-discarded" role="alert">
+            <span><i class="pi pi-question-circle" aria-hidden="true"></i> <b>{{ g.scanUuids.length }}</b> captura(s) se hicieron cuando el folio iba en la vuelta {{ g.vista }}; ahora va en la {{ g.nueva }}.</span>
+            <button pButton type="button" size="small" severity="secondary" class="ic-ambiguo-btn" (click)="mandarAVuelta(g.scanUuids, g.vista)"><span class="p-button-label">Mandarlas a la vuelta {{ g.vista }}</span></button>
+            <button pButton type="button" size="small" severity="secondary" class="ic-ambiguo-btn" (click)="mandarAVuelta(g.scanUuids, g.nueva)"><span class="p-button-label">A la vuelta {{ g.nueva }}</span></button>
+          </div>
+        }
+        <!-- Escaneos que el servidor ya no puede aceptar: el folio no admite conteos (cerrado,
+             cancelado, reconciliado). [ICR.T0] Es el UNICO rechazo terminal. Las capturas
+             viejas de este bloque pueden ser de otras causas (antes de T0 aqui caia todo 409):
+             por eso tambien se pueden reenviar; si el folio sigue cerrado, el servidor lo repite. -->
+        @if (discarded().length) {
+          <div class="ic-net ic-net-off ic-net-discarded" role="alert">
+            <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ discarded().length }} escaneo(s) que el folio ya no acepta — no llegaron al conteo. Avisa al supervisor.</span>
+            <ul class="ic-discarded-list">
+              @for (d of discarded(); track d.scan_uuid) {
+                <li><b>{{ d.quantity }}</b> · {{ d.nombre || d.barcode || 'producto sin identificar en este equipo' }} <small>{{ d.motivo_descarte }}</small></li>
+              }
+            </ul>
+            <button pButton type="button" [text]="true" size="small" class="ic-rechazo-todas" [loading]="reenviando()" [disabled]="!offline.online()" (click)="reenviarDescartadas()"><span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span><span class="p-button-label">Reenviar</span></button>
           </div>
         }
 
@@ -346,7 +456,8 @@ interface CandidatoDeBusqueda {
           <!-- Pantalla de inicio: arrancar la jornada de conteo -->
           <div class="ic-start">
             <i class="pi pi-stopwatch"></i>
-            <h2>Fase {{ currentPass() }} · {{ currentPass() === 1 ? 'Primer conteo' : 'Segundo conteo (ciego)' }}</h2>
+            <!-- [ICR.T0] Sin lectura la fase es «—»: decir «Fase 1 · Primer conteo» sería inventarla. -->
+            <h2>Fase {{ currentPass() ?? '—' }}@if (currentPass() !== null) { · {{ currentPass() === 1 ? 'Primer conteo' : 'Segundo conteo (ciego)' }} }</h2>
             <p>Al iniciar entras en modo conteo: la app queda fija en esta pantalla hasta que toques <b>Terminar</b>.</p>
             <button pButton class="ic-start-btn" [loading]="starting()" (click)="startCount()"><span class="p-button-icon p-button-icon-left pi pi-play" aria-hidden="true"></span><span class="p-button-label">Iniciar conteo</span></button>
           </div>
@@ -365,13 +476,20 @@ interface CandidatoDeBusqueda {
           <div class="ic-done" [class.ic-done-sucia]="colaSucia()">
             <i class="pi" [class.pi-check-circle]="!colaSucia()" [class.pi-exclamation-triangle]="colaSucia()"></i>
             <h2>Fase {{ justFinishedPass() }} terminada</h2>
-            @if (ambiguos().length) {
+            @if (faseCambio().length) {
+              <p><b>{{ faseCambio().length }}</b> capturas esperan que digas a qué vuelta van. Resuélvelo arriba antes de irte.</p>
+            } @else if (faltaUnidad().length) {
+              <p><b>{{ faltaUnidad().length }}</b> escaneos esperan que digas en qué unidad contaste. Resuélvelos arriba antes de irte.</p>
+            } @else if (ambiguos().length) {
               <!-- Va primero: estos SI cuentan como pendientes, pero reintentar no los mueve
                    — lo que falta es que alguien diga qué producto contó, arriba. -->
               <p><b>{{ ambiguos().length }}</b> escaneos esperan que digas qué producto contaste. Resuélvelos arriba antes de irte: así como están, no entran al folio.</p>
             } @else if (offline.pending() > 0) {
               <!-- [ICR.M51] Lo que sube solo pide ESPERAR; lo ambiguo pide CONTESTAR. Son dos frases. -->
               <p>Faltan <b>{{ offline.pending() }}</b> escaneos por subir. No cierres la app ni te vayas hasta que llegue a cero.</p>
+            } @else if (rechazadas().length) {
+              <!-- [ICR.T0] Rechazadas: no estan perdidas, pero tampoco en el folio. Se dice cuantas y que hacer. -->
+              <p><b>{{ rechazadas().length }}</b> capturas fueron rechazadas por el servidor y todavía no entran al folio. Se reintentan solas; si no suben, toca «Reenviar» arriba o avisa al supervisor antes de irte.</p>
             } @else if (discarded().length) {
               <p>Tu conteo subió, pero <b>{{ discarded().length }}</b> escaneos quedaron rechazados y no entraron al folio. Avisa al supervisor antes de irte.</p>
             } @else {
@@ -391,16 +509,31 @@ interface CandidatoDeBusqueda {
             unidad y la mitad del campo de cantidad — y la captura de pantalla lo desmintio
             despues de que el rect dijera que «se veian».
           -->
+          <!--
+            ⛔⛔ [ICR.T0] UN FALLO DE LECTURA NO ES CERO. Pintaba «progress()?.mine ?? 0»: si la
+            consulta fallaba —o todavia no contestaba— la persona leia «llevas 0 · el folio 0/0»
+            (Estandar 1.3). Sin lectura sale «—», la barra no se dibuja, y si fallo se DICE con
+            un Reintentar. La regla vive en conteo-avance-publicado.ts, con su prueba.
+          -->
           <div class="ic-avance">
-            <div class="ic-avance-barra"><div class="ic-avance-fill" [style.width.%]="pct()"></div></div>
+            @if (!avance().sinLeer) {
+              <div class="ic-avance-barra"><div class="ic-avance-fill" [style.width.%]="pct()"></div></div>
+            }
             <p class="ic-avance-meta">
               <!-- [ICR.M12] La fase baja acá: ocupaba lugar en la fila pegada y el rack lo necesita. -->
-              <span class="ic-fase"><i class="pi pi-stopwatch" aria-hidden="true"></i> Fase {{ currentPass() }}</span>
+              <span class="ic-fase"><i class="pi pi-stopwatch" aria-hidden="true"></i> Fase {{ currentPass() ?? '—' }}</span>
               <span aria-hidden="true">·</span>
-              <span>llevas <b>{{ progress()?.mine ?? 0 }}</b></span>
+              <span>llevas <b>{{ avance().llevas }}</b></span>
               <span aria-hidden="true">·</span>
-              <span>el folio <b>{{ progress()?.counted ?? 0 }}</b>/<b>{{ progress()?.total ?? 0 }}</b></span>
+              <span>el folio <b>{{ avance().contados }}</b>/<b>{{ avance().total }}</b></span>
             </p>
+            @if (avance().aviso; as aviso) {
+              <p class="ic-avance-fallo" role="alert">
+                <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                <span>{{ aviso }}</span>
+                <button pButton [text]="true" size="small" severity="secondary" class="ic-avance-reintentar" (click)="reintentarAvance()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
+              </p>
+            }
           </div>
 
           <!--
@@ -639,23 +772,20 @@ interface CandidatoDeBusqueda {
                     <span class="ic-otra-ayuda">Cuenta en {{ otraUnidad() || 'esa unidad' }} y teclea cuántas hay. No necesitas saber cuántas piezas trae.</span>
                   </div>
                 }
-                @if (false) {
-                  <!--
-                    ⛔ Medido el 2026-11-28 en Yurecuaro: 1,420 de 2,016 articulos (70.5 %)
-                    declaran UNA sola unidad, asi que esto es lo que ve la persona en 7 de cada
-                    10 escaneos — y 345 de esos productos tienen caja. No se puede ofrecer
-                    «cajas» donde el catalogo no la declara sin inventar el factor (el del ERP
-                    coincide con el del catalogo en 21 de 511, 4.1 %). Queda como DEUDA con
-                    nombre en el anexo 3.2f: preguntarle a quien tiene la caja en la mano.
-                  -->
-                  <span class="ic-unidad-chip" [attr.aria-label]="'Se cuenta en ' + unidad()">{{ unidad() }}</span>
-                  @if (sinEquivalencia()) {
-                    <!-- [ICR.M55] Se DICE, no se esconde: la captura vale y la conversion falta. -->
-                    <span class="ic-unidad-chip ic-unidad-falta">falta equivalencia</span>
-                  }
-                } @else {
-                  <span class="ic-unidad-chip ic-unidad-falta" aria-label="Este producto no tiene unidad declarada en el catálogo">
-                    <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> sin unidad
+                <!--
+                  ⛔⛔ [ICR.T0] EL ROTULO SOLO CUANDO ES VERDAD. [ICR.M46] cambio la condicion
+                  de esta rama por un literal false y el else quedo sin condicion: «sin unidad»
+                  se pintaba en TODOS los productos reconocidos, al lado del selector que
+                  mostraba la unidad (Estandar 1.1). El chip que repetia la unidad ya no hace
+                  falta —el selector la muestra—; lo que queda son tres avisos, y la regla de
+                  cada uno vive en conteo-rotulo-de-unidad.ts, con su prueba:
+                  «sin unidad» (de verdad no trae), «unidad sin confirmar» (sin red no se
+                  sabe, [ICR.M33]) y «falta equivalencia» ([ICR.M55], que habia quedado muerto
+                  dentro de la rama falsa).
+                -->
+                @for (r of rotulosDeUnidad(); track r.clave) {
+                  <span class="ic-unidad-chip ic-unidad-falta" [attr.aria-label]="r.aria">
+                    @if (r.clave !== 'falta-equivalencia') {<i class="pi pi-exclamation-triangle" aria-hidden="true"></i>} {{ r.texto }}
                   </span>
                 }
               }
@@ -669,10 +799,13 @@ interface CandidatoDeBusqueda {
               algo, y encima acusa al catalogo de un hueco que es de la cache.
               Lo que no se pudo medir se DECLARA (regla 11): sin red decimos que no podemos
               confirmarla, no que no existe.
+              ⛔ [ICR.T0] Decide DE DONDE SALIO el producto, no si hay señal ahora: con red y la
+              consulta caida (5xx, tiempo agotado) tambien sale del catalogo descargado, y al
+              volver la señal no se vuelve «no tiene» sin una lectura nueva del servidor.
             -->
             @if (resolved() && !unidad()) {
-              @if (!offline.online()) {
-                <p class="ic-unidad-aviso">Sin conexión: no puedo confirmar la unidad de este producto. Cuenta como venga; al volver la señal se verifica.</p>
+              @if (!unidadConfirmada()) {
+                <p class="ic-unidad-aviso">No pude confirmar la unidad de este producto con el servidor. Cuenta como venga; al subir, el servidor usa la del código.</p>
               } @else {
                 <p class="ic-unidad-aviso">Este producto no tiene unidad en el catálogo. Cuenta como venga y avisa al supervisor.</p>
               }
@@ -709,6 +842,19 @@ interface CandidatoDeBusqueda {
               de los botones de esta pantalla.
             -->
             <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!code() || qty() === null || qty() === undefined" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (conversion(); as c) { Registrar {{ c.total | number: '1.0-3' }} {{ c.nativa }} } @else { Registrar conteo }</span></button>
+            <!--
+              ⛔ [ICR.T0] Sin la fase del folio (sin rack y sin lectura fresca del avance) la
+              captura SE GUARDA igual, con sus datos congelados, y espera en la cola: sube sola en
+              cuanto se lea la fase. No bloquea: la persona sigue escaneando. «Recargar» es para
+              no esperar los 15 s del temporizador.
+            -->
+            @if (offline.esperandoFase() > 0) {
+              <p class="ic-avance-fallo" role="status">
+                <i class="pi pi-clock" aria-hidden="true"></i>
+                <span>@for (a of avisosDeFase(); track a.id) {<b>{{ a.n }}</b> de {{ a.folio || 'otro folio' }}@if (!$last) {, }} esperan su fase: suben solas en cuanto se lea.</span>
+                <button pButton [text]="true" size="small" severity="secondary" class="ic-avance-reintentar" (click)="reintentarAvance()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Recargar la fase</span></button>
+              </p>
+            }
           </div>
 
           <!-- Feed de últimos conteos -->
@@ -923,6 +1069,9 @@ interface CandidatoDeBusqueda {
     /* «Llevas N» primero: es lo de la persona. El folio entero es del supervisor. */
     .ic-avance-meta { display: flex; gap: .4rem; margin: .3rem 0 0; font-size: var(--fs-xs); color: var(--text-muted, #52525B); }
     .ic-avance-meta b { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); font-weight: 700; }
+    /* [ICR.T0] El avance que no se pudo leer se DICE, en el mismo renglon y con su reintento. */
+    .ic-avance-fallo { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin: .3rem 0 0; font-size: var(--fs-xs); color: var(--warn-soft-fg); }
+    :host ::ng-deep .ic-avance-reintentar { min-height: 44px; }
     @media (prefers-reduced-motion: reduce) { .ic-avance-fill { transition: none; } }
 
     /* Banner de red (offline-first): conteos a salvo en la cola; cero pérdida. */
@@ -960,6 +1109,13 @@ interface CandidatoDeBusqueda {
     .ic-ambiguo-btn { width: 100%; min-height: 44px; justify-content: flex-start; text-align: left; }
     .ic-discarded-list { margin: 0; padding-left: 1.1rem; font-size: .78rem; font-weight: 500; }
     .ic-discarded-list li { margin: .1rem 0; }
+    /* [ICR.T0] Buscar el producto de una captura cuyo codigo no caso con ninguno. */
+    .ic-ambiguo-busca { display: flex; gap: .4rem; align-items: center; width: 100%; }
+    .ic-ambiguo-busca .ic-input { flex: 1; min-width: 0; min-height: 44px; }
+    /* [ICR.T0] Reenviar una rechazada (icono, 44 px) o todas (boton con rotulo). */
+    :host ::ng-deep .ic-rechazo-uno { min-width: 44px; min-height: 44px; vertical-align: middle; }
+    :host ::ng-deep .ic-rechazo-todas { min-height: 44px; }
+    .ic-rechazo-ojo { display: block; color: var(--warn-soft-fg); }
     .ic-discarded-list small { opacity: .8; }
 
     /* Progreso ciego — barra + cifras tabulares (Geist Mono). */
@@ -1088,6 +1244,9 @@ export class ComercialInventoryCountComponent {
   /** `[ICR.M22]` Para la única salida que queda cuando la pantalla no lleva marco. */
   private readonly router = inject(Router);
   readonly offline = inject(InventoryOfflineService);
+  /** `[ICR.T0]` Sólo para saber cuándo se recargó la sesión o los permisos (reintento de rechazadas). */
+  private readonly auth = inject(AuthService);
+  private readonly permisos = inject(PermissionsService);
 
   @ViewChild('codeInput') codeInput?: ElementRef<HTMLInputElement>;
   @ViewChild('qtyInput', { read: ElementRef }) qtyInput?: ElementRef<HTMLElement>;
@@ -1100,14 +1259,31 @@ export class ComercialInventoryCountComponent {
   private reader?: BrowserMultiFormatReader;
   private controls?: IScannerControls;
 
-  folios = signal<{ id: string; label: string; warehouse_id: string }[]>([]);
+  folios = signal<{ id: string; folio: string; label: string; warehouse_id: string }[]>([]);
   selectedFolioId = signal<string | null>(null);
   progress = signal<InventoryCounterProgress | null>(null);
+  /** `[ICR.T0]` La última lectura del avance falló. Un fallo no es cero: se dice y se reintenta. */
+  readonly progresoFallo = signal(false);
+  /** `[ICR.T0]` Lo que se publica del avance: «—» sin lectura, nunca 0/0. */
+  readonly avance = computed<AvancePublicado>(() => avancePublicado(this.progress(), this.progresoFallo()));
   feed = signal<FeedEntry[]>([]);
   submitting = signal(false);
   // Escaneos que el server rechazó (409): visibles para que el contador no crea
   // que sincronizó algo que en realidad nunca llegó al folio.
-  discarded = signal<InventoryScanPending[]>([]);
+  // `[ICR.T0]` Sólo el folio cerrado (terminal). Con el nombre del producto, no el UUID.
+  discarded = signal<CapturaConNombre[]>([]);
+  /**
+   * `[ICR.T0]` Las que el servidor rechazó por una causa que puede cambiar (permiso, asignación,
+   * rack, segregación…). Se reintentan solas; aquí se VEN, con su motivo, y se reenvían en un toque.
+   */
+  readonly rechazadas = signal<CapturaConNombre[]>([]);
+  readonly reenviando = signal(false);
+  /** `[ICR.T0]` Las rechazadas que se reintentan solas (las `solo_manual` sólo salen a mano). */
+  readonly rechazadasAutomaticas = computed(() => this.rechazadas().filter((r) => !r.solo_manual).length);
+  /** `[ICR.T0]` Lo que de verdad rechazó el servidor (sin las reemplazadas, que no son rechazo). */
+  readonly rechazadasDelServidor = computed(() => this.rechazadas().filter((r) => r.solo_manual !== 'reemplazada'));
+  /** `[ICR.T0]` Las que no se mandan porque hay una más nueva del mismo producto: visibles, no rojas. */
+  readonly reemplazadasLista = computed(() => this.rechazadas().filter((r) => r.solo_manual === 'reemplazada'));
   private flushTimer: ReturnType<typeof setInterval> | null = null;
 
   // Jornada de conteo: el contador la abre con "Iniciar" y la cierra con
@@ -1116,7 +1292,28 @@ export class ComercialInventoryCountComponent {
   starting = signal(false);
   finishing = signal(false);
   justFinishedPass = signal<number | null>(null);
-  currentPass = computed(() => this.progress()?.current_pass ?? 1);
+  /**
+   * ⛔ `[ICR.T0]` La fase LEÍDA del folio, o `null`. Era `?? 1`: sin lectura decía «Fase 1» y la
+   * captura viajaba en la vuelta 1 aunque el folio fuera en la 2 — pisando el primer conteo.
+   */
+  currentPass = computed<number | null>(() => this.progress()?.current_pass ?? null);
+  /** `[ICR.T0]` Cuándo llegó la última lectura buena del avance (epoch ms); `null` = nunca. */
+  private progresoLeidoEn: number | null = null;
+
+  /**
+   * ⛔ `[ICR.T0]` La vuelta con que se GUARDA la captura: la del rack, o la de una lectura FRESCA
+   * del avance. `null` = no se sabe: la captura se guarda igual y espera en la cola a que llegue
+   * una lectura fresca (`asignarFase`). Nunca una fase supuesta ni guardada (sólo podría estar
+   * atrasada). Es un método y no un `computed` porque la frescura depende del reloj.
+   */
+  faseParaCapturar(): number | null {
+    return faseDeLaCaptura({
+      delRack: this.rackActual()?.pass ?? null,
+      leida: this.currentPass(),
+      leidaHaceMs: this.progresoLeidoEn === null ? null : Date.now() - this.progresoLeidoEn,
+      falloLaUltima: this.progresoFallo(),
+    });
+  }
 
   code = signal<string>('');
   qty = signal<number | null>(null);
@@ -1177,6 +1374,25 @@ export class ComercialInventoryCountComponent {
     if (!this.unidadOtra()) this.otraUnidad.set('');
   }
 
+  /**
+   * `[ICR.T0]` Los avisos junto al selector de unidad. Se leen las tres señales SIEMPRE (sin
+   * cortocircuito antes de leerlas), para que el `computed` no quede sin dependencias.
+   */
+  readonly rotulosDeUnidad = computed<RotuloDeUnidad[]>(() => {
+    const unidad = this.unidad();
+    const sinEquivalencia = this.sinEquivalencia();
+    const confirmadaPorElServidor = this.unidadConfirmada();
+    return decidirRotulosDeUnidad({ unidad, sinEquivalencia, confirmadaPorElServidor });
+  });
+
+  /**
+   * ⛔ `[ICR.T0]` **De dónde salió el producto en pantalla**: `true` sólo si lo contestó el
+   * servidor en ESTA búsqueda. Si salió del catálogo descargado (sin red, o porque la consulta
+   * falló) la unidad no se sabe. No mira `online()`: al volver la señal, sin una lectura nueva,
+   * «no se pudo confirmar» no se vuelve «no tiene».
+   */
+  readonly unidadConfirmada = signal(false);
+
   readonly opcionesDeUnidad = computed<OpcionDeUnidad[]>(() => {
     const us = this.resolved()?.units_available ?? [];
     const nativa = us.find((u) => u.es_nativa)?.unit ?? null;
@@ -1230,7 +1446,8 @@ export class ComercialInventoryCountComponent {
 
   /** `[ICR.M5]` Queda algo que no llegó al folio: sin subir, o rechazado. */
   readonly colaSucia = computed(() =>
-    this.offline.pending() > 0 || this.discarded().length > 0 || this.ambiguos().length > 0);
+    this.offline.pending() > 0 || this.discarded().length > 0 || this.ambiguos().length > 0
+    || this.rechazadasDelServidor().length > 0 || this.faltaUnidad().length > 0 || this.faseCambio().length > 0);
 
   /**
    * ⭐⭐ `[ICR.M8b]` **El rack que el sistema me entregó.** `null` mientras no tengo ninguno.
@@ -1404,6 +1621,8 @@ export class ComercialInventoryCountComponent {
 
   /** `[ICR.M10]` Escaneos detenidos porque el código casa con más de un producto. */
   readonly ambiguos = signal<InventoryScanPending[]>([]);
+  /** `[ICR.T0]` Escaneos detenidos porque el código es de otra unidad (409 `UNIDAD_NO_DECLARADA`). */
+  readonly faltaUnidad = signal<CapturaConNombre[]>([]);
 
   /**
    * `[ICR.M5]` Productos del folio que este dispositivo tiene descargados. `null` mientras no
@@ -1420,6 +1639,12 @@ export class ComercialInventoryCountComponent {
     pendientes: number;
     /** `[ICR.M51]` Las que esperan que una PERSONA elija el producto. No suben solas. */
     esperando: number;
+    /** `[ICR.T0]` De las pendientes, las guardadas sin fase: suben en cuanto se lea la fase. */
+    sinFase: number;
+    /** `[ICR.T0]` Las que el servidor rechazó. Ni «subidas» ni «se suben solas». */
+    rechazadas: number;
+    /** `[ICR.T0]` No se mandan: hay una más nueva del mismo producto. */
+    reemplazadas: number;
     subidas: number;
   } | null>(null);
 
@@ -1468,6 +1693,22 @@ export class ComercialInventoryCountComponent {
   private appStateHandle?: PluginListenerHandle;
 
   constructor() {
+    /*
+      ⭐ `[ICR.T0]` **Al recargar la sesión o los permisos, las rechazadas se reintentan solas.**
+      Un 403 «no estás asignado» o «sesión sin usuario» se arregla del lado del servidor; cuando
+      el token o el mapa de permisos cambian es justo el momento en que la causa pudo irse. La
+      primera corrida sólo registra el estado de partida (no es un cambio).
+    */
+    let primera = true;
+    effect(() => {
+      this.auth.token();
+      this.permisos.estado();
+      this.permisos.hasExplicit(Permission.COMMERCIAL_INVENTORY_CONTAR);
+      untracked(() => {
+        if (primera) { primera = false; return; }
+        void this.reintentarRechazadas('sesion');
+      });
+    });
     this.loadFolios();
     // `[ICR.M5]` Arranca con la pantalla: lo que quedó sin subir de una jornada anterior se
     // drena solo al volver a entrar, sin que nadie tenga que tocar «Reintentar». El primer
@@ -1648,8 +1889,13 @@ export class ComercialInventoryCountComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (open: InventoryCount[]) => {
+          // `[ICR.T0]` La cola sabe qué folios siguen abiertos para la persona: una rechazada de un
+          // folio que salió de esta lista se descarta antes de reintentarse sola.
+          this.offline.declararFoliosAbiertos(open.map((c) => c.id));
           this.folios.set(open.map((c) => ({
             id: c.id,
+            // `[ICR.T0]` El folio por su nombre, para el aviso de capturas que esperan su fase.
+            folio: c.folio,
             // `[ICR.M3]` Hace falta para traer los racks de ESE almacén.
             warehouse_id: c.warehouse_id,
             label: `${c.folio} · ${c.warehouse_code ?? ''} ${c.warehouse_name ?? ''}`.trim(),
@@ -1680,6 +1926,12 @@ export class ComercialInventoryCountComponent {
     this.focus.stop();
     // `[ICR.M5]` El temporizador NO se apaga al cambiar de folio: la cola es de todos los
     // folios, y lo que quedó sin subir del anterior tiene que seguir subiendo.
+    // `[ICR.T0]` El avance del folio anterior no es el de éste: se suelta hasta que llegue
+    // la lectura nueva («—»), en vez de mostrar cifras ajenas.
+    this.progress.set(null);
+    this.progresoFallo.set(false);
+    // `[ICR.T0]` La fase leída del folio anterior no sirve para éste.
+    this.progresoLeidoEn = null;
     this.refreshProgress();
     this.refreshDiscarded();
     this.refreshCatalogoLocal();
@@ -1740,7 +1992,7 @@ export class ComercialInventoryCountComponent {
       const res = await this.offline.flush();
       if (res.synced) this.refreshProgress();
         this.refrescarResumen();
-      if (res.discarded) this.refreshDiscarded();
+      if (res.discarded || res.rejected) this.refreshDiscarded();
       if (res.ambiguous) this.refreshAmbiguos();
     }
     this.svc.inventoryFinishSession(id)
@@ -1762,31 +2014,317 @@ export class ComercialInventoryCountComponent {
       });
   }
 
+  /**
+   * ⛔ `[ICR.T0]` **El error se maneja.** Antes no había rama `error` y la plantilla caía al
+   * `?? 0`: un fallo de lectura se publicaba «0/0». Ahora el fallo se marca, la última lectura
+   * buena se conserva (el aviso dice que no está al día) y el temporizador de 15 s la vuelve a
+   * pedir sola mientras siga fallando — «Reintentar» queda sólo para quien no quiere esperar.
+   * ⚠️ Una respuesta de OTRO folio (la persona cambió mientras viajaba) no se publica.
+   */
   private refreshProgress() {
     const id = this.selectedFolioId();
     if (!id) return;
     this.svc.inventoryCountProgress(id)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (p) => this.progress.set(p) });
+      .subscribe({
+        next: (p) => {
+          if (this.selectedFolioId() !== id) return;
+          const antes = this.currentPass();
+          this.progress.set(p);
+          this.progresoFallo.set(false);
+          this.progresoLeidoEn = Date.now();
+          // `[ICR.T0]` Si el avance dice que el folio ya no admite conteos, la cola lo sabe: sus
+          // rechazadas se descartan antes de reintentarse (el servidor contesta 403, no 409).
+          const estado = String(p?.status ?? '');
+          if (estado && estado !== 'counting' && estado !== 'review') this.offline.marcarFolioInactivo(id, estado);
+          // ⭐ `[ICR.T0]` Lectura FRESCA: las capturas guardadas sin fase la toman ahora, y en el
+          // feed dejan de decir «esperando la fase».
+          const pass = p?.current_pass ?? null;
+          const cambio = antes !== null && pass !== null && pass !== antes;
+          void this.offline.asignarFase(id, pass).then((r) => {
+            if (r.asignadas && pass !== null) this.feedTomaLaFase(id, pass);
+            // `[ICR.T0]` La fase cambió mientras esperaban: la persona elige la vuelta (bandeja).
+            if (r.cambio) this.refreshAmbiguos();
+            if (r.descartadas) this.refreshDiscarded();
+            // `[ICR.T0]` Una lectura buena es un disparador: si te agregaron al folio (no cambia
+            // token ni permisos) el avance ya contesta. Cambió la fase: la segregación por vuelta
+            // pudo dejar de aplicar. La espera creciente se respeta en los dos casos.
+            return this.reintentarRechazadas(cambio ? 'fase' : 'avance');
+          }).catch(() => { /* best-effort: el temporizador lo vuelve a intentar */ });
+        },
+        error: () => {
+          if (this.selectedFolioId() !== id) return;
+          this.progresoFallo.set(true);
+        },
+      });
   }
 
+  /** `[ICR.T0]` Un toque: vuelve a pedir el avance (y con él la fase) sin esperar al temporizador. */
+  reintentarAvance() {
+    this.refreshProgress();
+    this.pedirFaseDeOtrosFolios();
+  }
+
+  /** `[ICR.T0]` En el feed, las de ese folio que esperaban la fase dejan de decir «esperando la fase». */
+  private feedTomaLaFase(countId: string, pass: number) {
+    this.feed.update((f) => f.map((x) =>
+      x.count_id === countId && x.capture_pass === null ? { ...x, capture_pass: pass, slot: `count_${pass}` } : x));
+  }
+
+  /** `[ICR.T0]` ¿Las capturas que esperan fase son de ESTE folio? Si son de otro, no se pide éste. */
+  private esperanFaseEnEsteFolio(): boolean {
+    const id = this.selectedFolioId();
+    return !!id && (this.offline.esperandoFasePorFolio()[id] ?? 0) > 0;
+  }
+
+  /** `[ICR.T0]` Folios cuyo avance ya se está pidiendo: una petición por folio a la vez. */
+  private readonly pidiendoFaseDe = new Set<string>();
+
+  /**
+   * ⭐ `[ICR.T0]` **Las capturas sin fase de OTRO folio** (no el que está en pantalla): se pide el
+   * avance de cada folio que tenga capturas esperando y se les asigna SU fase. Si el avance dice que
+   * el folio ya no está activo —o no contesta y el folio ya no está en la lista de folios abiertos—,
+   * pasan a `descartado`, visibles.
+   */
+  private pedirFaseDeOtrosFolios() {
+    if (!this.offline.online()) return;
+    const seleccionado = this.selectedFolioId();
+    for (const id of Object.keys(this.offline.esperandoFasePorFolio())) {
+      if (id === seleccionado || this.pidiendoFaseDe.has(id)) continue;
+      this.pidiendoFaseDe.add(id);
+      this.svc.inventoryCountProgress(id)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (p) => {
+            const estado = String(p?.status ?? '');
+            if (estado && estado !== 'counting' && estado !== 'review') this.offline.marcarFolioInactivo(id, estado);
+            void this.offline.asignarFase(id, p?.current_pass ?? null)
+              .then((r) => {
+                if (r.asignadas && p?.current_pass) this.feedTomaLaFase(id, p.current_pass);
+                if (r.asignadas) this.retrySync();
+              })
+              .catch(() => { /* best-effort */ })
+              .finally(() => this.pidiendoFaseDe.delete(id));
+          },
+          error: () => {
+            // Sin respuesta: sólo se descarta si la pantalla YA sabe que el folio no está activo.
+            void this.offline.asignarFase(id, null)
+              .catch(() => { /* best-effort */ })
+              .finally(() => this.pidiendoFaseDe.delete(id));
+          },
+        });
+    }
+  }
+
+  /** `[ICR.T0]` Para el aviso: cuántas esperan su fase, nombradas por folio (nunca un id). */
+  readonly avisosDeFase = computed(() =>
+    Object.entries(this.offline.esperandoFasePorFolio()).map(([id, n]) => ({
+      id, n, folio: this.folios().find((f) => f.id === id)?.folio ?? null,
+    })));
+
+  /**
+   * ⭐ `[ICR.T0]` **Reintentar las rechazadas cuando la causa pudo cambiar**, y refrescar lo que
+   * la pantalla muestra. Lo llaman los eventos (sesión, fase, rack) y el botón «Reenviar».
+   */
+  private reintentarRechazadas(causa: CausaDeReintento, scanUuids?: string[], desdeSuFila = false) {
+    if (!this.offline.online()) return Promise.resolve();
+    return this.offline.reintentarRechazadas(causa, scanUuids, { desdeSuFila })
+      .then((res) => {
+        if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
+        this.refreshDiscarded();
+        if (res.ambiguous) this.refreshAmbiguos();
+      })
+      .catch(() => { /* best-effort: el temporizador las vuelve a intentar */ });
+  }
+
+  /**
+   * `[ICR.T0]` «Reenviar» en UN toque: todas las rechazadas (o sólo una). El foco vuelve al
+   * código, que es el siguiente paso: seguir contando.
+   */
+  reenviar(scanUuids?: string[], desdeSuFila = false) {
+    if (this.reenviando()) return;
+    this.reenviando.set(true);
+    // «Reenviar las N» manda las que se reintentan solas; las `solo_manual` (segregación, o
+    // reemplazadas por una captura más nueva) sólo salen una por una, con su advertencia.
+    const lista = scanUuids ?? this.rechazadas().filter((r) => !r.solo_manual).map((r) => r.scan_uuid);
+    void this.reintentarRechazadas('manual', lista, desdeSuFila).finally(() => {
+      this.reenviando.set(false);
+      this.focusCode();
+    });
+  }
+
+  /** `[ICR.T0]` Las del folio cerrado también se pueden reenviar: antes de T0 aquí caían otras causas. */
+  reenviarDescartadas() {
+    this.reenviar(this.discarded().map((d) => d.scan_uuid));
+  }
+
+  /** Lo que el servidor no aceptó: el folio cerrado (`discarded`) y `[ICR.T0]` las rechazadas. */
   private refreshDiscarded() {
     const id = this.selectedFolioId();
-    if (!id) { this.discarded.set([]); return; }
+    if (!id) { this.discarded.set([]); this.rechazadas.set([]); return; }
     this.offline.discardedFor(id).then((d) => this.discarded.set(d)).catch(() => { /* best-effort */ });
+    this.offline.rechazadasFor(id).then((r) => this.rechazadas.set(r)).catch(() => { /* best-effort */ });
   }
 
   /** `[ICR.M10]` Refresca los escaneos que esperan que alguien elija el producto. */
   private refreshAmbiguos() {
     const id = this.selectedFolioId();
-    if (!id) { this.ambiguos.set([]); return; }
+    if (!id) { this.ambiguos.set([]); this.faltaUnidad.set([]); return; }
     this.offline.ambiguousFor(id).then((a) => this.ambiguos.set(a)).catch(() => { /* best-effort */ });
+    // `[ICR.T0]` Las que esperan que se diga la unidad viven en la misma familia: esperan a una persona.
+    this.offline.faltaUnidadFor(id).then((u) => {
+      this.faltaUnidad.set(u);
+      this.traerUnidadesQueFaltan(id, u);
+    }).catch(() => { /* best-effort */ });
+    // `[ICR.T0]` Las que esperan que se elija la vuelta (la fase cambió mientras esperaban).
+    this.offline.faseCambioFor(id).then((c) => this.faseCambio.set(c)).catch(() => { /* best-effort */ });
+  }
+
+  /**
+   * `[ICR.T0]` `falta_unidad` sin las unidades del servidor: se piden a la ficha del producto
+   * (`resolve`), que trae `units_available`. ⚠️ El catálogo descargado del folio NO guarda unidades
+   * (`[ICR.M33]`), así que sin red no hay de dónde sacarlas: la bandeja lo dice.
+   */
+  readonly unidadesDelServidor = signal<Record<string, { unit: string; factor: number | null }[]>>({});
+
+  private traerUnidadesQueFaltan(countId: string, filas: CapturaConNombre[]) {
+    if (!this.offline.online()) return;
+    for (const u of filas) {
+      if ((u.unidades_posibles ?? []).length || this.unidadesDelServidor()[u.scan_uuid]) continue;
+      const codigo = u.barcode ?? '';
+      if (!codigo && !u.product_id) continue;
+      this.svc.resolveInventoryProduct(codigo, { countId, productId: u.product_id })
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (p) => {
+            const ops = (p?.units_available ?? [])
+              .filter((x) => !!x?.unit)
+              .map((x) => ({ unit: x.unit, factor: typeof x.factor === 'number' && x.factor > 0 ? x.factor : null }));
+            this.unidadesDelServidor.update((m) => ({ ...m, [u.scan_uuid]: ops }));
+          },
+          error: () => { /* sin unidades: la bandeja dice que avise al supervisor */ },
+        });
+    }
+  }
+
+  /** `[ICR.T0]` Las unidades para elegir: las que mandó el 409, o las de la ficha del producto. */
+  unidadesPara(u: CapturaConNombre): { unit: string; factor: number | null }[] {
+    const delRechazo = u.unidades_posibles ?? [];
+    return delRechazo.length ? delRechazo : (this.unidadesDelServidor()[u.scan_uuid] ?? []);
+  }
+
+  /** `[ICR.T0]` Capturas que esperan que la persona elija la vuelta. */
+  readonly faseCambio = signal<CapturaConNombre[]>([]);
+
+  /** `[ICR.T0]` Agrupadas por «iba en X, ahora va en Y»: una decisión por grupo, no por captura. */
+  readonly gruposFaseCambio = computed(() => {
+    const grupos = new Map<string, { vista: number; nueva: number; scanUuids: string[] }>();
+    for (const c of this.faseCambio()) {
+      const vista = c.fase_vista ?? 0;
+      const nueva = c.fase_propuesta ?? 0;
+      if (!vista || !nueva) continue;
+      const llave = vista + '>' + nueva;
+      const g = grupos.get(llave) ?? { vista, nueva, scanUuids: [] };
+      g.scanUuids.push(c.scan_uuid);
+      grupos.set(llave, g);
+    }
+    return [...grupos.values()];
+  });
+
+  /** ⭐ `[ICR.T0]` Un toque: las capturas van a la vuelta elegida y suben. El foco vuelve al código. */
+  mandarAVuelta(scanUuids: string[], vuelta: number) {
+    this.offline.elegirVuelta(scanUuids, vuelta)
+      .then(() => { this.refreshAmbiguos(); return this.offline.flush(); })
+      .then((res) => {
+        if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
+        if (res.discarded || res.rejected) this.refreshDiscarded();
+        if (res.ambiguous) this.refreshAmbiguos();
+      })
+      .catch(() => { /* best-effort: quedan con su vuelta y el temporizador las sube */ })
+      .finally(() => this.focusCode());
+  }
+
+  /**
+   * ⭐ `[ICR.T0]` La persona dijo en qué unidad contó: un toque, y la captura vuelve a subir con el
+   * MISMO `scan_uuid` y esa unidad. El foco vuelve al código: lo siguiente es seguir contando.
+   */
+  elegirUnidad(scanUuid: string, unit: string) {
+    this.offline.declararUnidad(scanUuid, unit)
+      .then(() => { this.refreshAmbiguos(); return this.offline.flush(); })
+      .then((res) => {
+        if (res.synced) this.refreshProgress();
+        this.refrescarResumen();
+        this.refreshAmbiguos();
+        if (res.discarded || res.rejected) this.refreshDiscarded();
+      })
+      .catch(() => { /* best-effort: queda pendiente y el temporizador la sube */ })
+      .finally(() => this.focusCode());
   }
 
   /**
    * `[ICR.M10]` La persona dijo cuál de los candidatos contó: la captura vuelve a la cola con
    * ese `product_id` y se reenvía. Conserva su `scan_uuid`, así que no puede duplicar.
    */
+  /**
+   * ⭐ `[ICR.T0]` **El código no casó con ningún producto** (404 «Sin producto para el código»):
+   * la captura está en la bandeja de ambiguos SIN candidatos. Un toque abre la búsqueda (con el
+   * foco ya en el campo), se escribe nombre o SKU, y elegir reenvía la captura con su mismo
+   * `scan_uuid` por `resolveAmbiguous`. Antes decía «avisa al supervisor y vuelve a contarlo».
+   */
+  readonly buscandoPara = signal<string | null>(null);
+  readonly busquedaTexto = signal('');
+  readonly busquedaResultados = signal<CandidatoDeBusqueda[]>([]);
+  readonly buscandoProducto = signal(false);
+  readonly busquedaSinResultado = signal(false);
+
+  abrirBusqueda(scanUuid: string) {
+    this.buscandoPara.set(scanUuid);
+    this.busquedaTexto.set('');
+    this.busquedaResultados.set([]);
+    this.busquedaSinResultado.set(false);
+    setTimeout(() => {
+      const el = this.host.nativeElement.querySelector('#ic-busca-ambiguo') as HTMLInputElement | null;
+      el?.focus();
+    }, 50);
+  }
+
+  buscarParaAmbiguo() {
+    const texto = this.busquedaTexto().trim();
+    const id = this.selectedFolioId();
+    if (!texto || !id || this.buscandoProducto()) return;
+    this.buscandoProducto.set(true);
+    this.busquedaSinResultado.set(false);
+    this.busquedaResultados.set([]);
+    this.svc.resolveInventoryProduct(texto, { countId: id })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (p) => {
+          this.buscandoProducto.set(false);
+          const c: CandidatoDeBusqueda = { product_id: p.product_id ?? null, sku: p.sku ?? null, product_name: p.product_name ?? null, barcode: null };
+          this.busquedaResultados.set(c.product_id ? [c] : []);
+          this.busquedaSinResultado.set(!c.product_id);
+        },
+        error: (err: unknown) => {
+          this.buscandoProducto.set(false);
+          const cuerpo = (err as { error?: Record<string, unknown> })?.error ?? {};
+          const lista = Array.isArray(cuerpo['candidates']) ? (cuerpo['candidates'] as CandidatoDeBusqueda[]) : [];
+          const conId = lista.filter((x) => !!x.product_id);
+          this.busquedaResultados.set(conId);
+          this.busquedaSinResultado.set(!conId.length);
+        },
+      });
+  }
+
+  elegirParaAmbiguo(scanUuid: string, c: CandidatoDeBusqueda) {
+    if (!c.product_id) return;
+    this.buscandoPara.set(null);
+    this.busquedaResultados.set([]);
+    this.elegirCandidato(scanUuid, c.product_id);
+    this.focusCode();
+  }
+
   elegirCandidato(scanUuid: string, productId: string) {
     this.offline.resolveAmbiguous(scanUuid, productId)
       .then(() => { this.refreshAmbiguos(); return this.offline.flush(); })
@@ -1794,7 +2332,7 @@ export class ComercialInventoryCountComponent {
         if (res.synced) this.refreshProgress();
         this.refrescarResumen();
         this.refreshAmbiguos();
-        if (res.discarded) this.refreshDiscarded();
+        if (res.discarded || res.rejected) this.refreshDiscarded();
       })
       .catch(() => { /* best-effort: queda pendiente y el temporizador lo reintenta */ });
   }
@@ -1830,8 +2368,12 @@ export class ComercialInventoryCountComponent {
   private aplicarRespuestaDeLaCola(r: TomarSiguienteRackRespuesta) {
     this.puedoUnirme.set(r.puedes_unirte ?? []);
     if (r.rack) {
+      const otro = this.rackActual()?.aisle_id !== r.rack.aisle_id || this.rackActual()?.pass !== r.rack.pass;
       this.rackActual.set(r.rack);
       this.colaAgotada.set(null);
+      // `[ICR.T0]` Tomar un rack puede quitarle la causa a una rechazada (rack, pasillo, vuelta):
+      // se reintentan solas en ese momento.
+      if (otro) void this.reintentarRechazadas('rack');
       return;
     }
     this.rackActual.set(null);
@@ -1967,7 +2509,7 @@ export class ComercialInventoryCountComponent {
     this.offline.flush().then((res) => {
       if (res.synced) this.refreshProgress();
         this.refrescarResumen();
-      if (res.discarded) this.refreshDiscarded();
+      if (res.discarded || res.rejected) this.refreshDiscarded();
       if (res.ambiguous) this.refreshAmbiguos();
     });
   }
@@ -1989,10 +2531,19 @@ export class ComercialInventoryCountComponent {
         this.offline.flush().then((res) => {
           if (res.synced) this.refreshProgress();
         this.refrescarResumen();
-          if (res.discarded) this.refreshDiscarded();
+          if (res.discarded || res.rejected) this.refreshDiscarded();
           if (res.ambiguous) this.refreshAmbiguos();
         });
+      } else if (this.offline.online() && this.offline.hayRechazoVencido()) {
+        // `[ICR.T0]` A una rechazada le tocó su intento (espera de 2, 5, 15 o 30 min): sola.
+        this.retrySync();
       }
+      // `[ICR.T0]` Si la última lectura del avance falló, se vuelve a pedir sola: nadie tiene
+      // que tocar «Reintentar» para que el avance vuelva a ser verdad.
+      // `[ICR.T0]` Y también mientras haya capturas guardadas SIN fase: esperan esa lectura.
+      // ⛔ Sólo si las que esperan son de ESTE folio: si son de otro, se pide el de ese folio, no éste.
+      if ((this.progresoFallo() || this.esperanFaseEnEsteFolio()) && this.offline.online()) this.refreshProgress();
+      this.pedirFaseDeOtrosFolios();
       // `[ICR.M5]` Si la jornada arrancó sin red, el catálogo quedó en cero y nadie lo iba a
       // descargar nunca. En cuanto vuelve la señal se baja solo, sin pedirle nada a nadie.
       if (this.sessionActive() && this.offline.online() && this.catalogoLocal() === 0) {
@@ -2024,6 +2575,9 @@ export class ComercialInventoryCountComponent {
     this.resolving.set(true);
     this.notFound.set(false);
     this.resolved.set(null);
+    // ⛔ `[ICR.T0]` La unidad del producto ANTERIOR no puede quedarse pegada al nuevo.
+    this.unidad.set(null);
+    this.unidadConfirmada.set(false);
     this.candidatos.set([]);
     // `[ICR.M49]` El folio viaja: sin el, el servidor no puede buscar por NOMBRE (ese nivel
     // solo mira los productos del folio) y la pantalla contesta "no reconocido" por algo que
@@ -2035,6 +2589,7 @@ export class ComercialInventoryCountComponent {
           this.resolved.set(p);
           // `[IC.F24]` Por defecto, la del código que trae el SKU.
           this.unidad.set(p?.unit_default ?? null);
+          this.unidadConfirmada.set(true);
           this.resolving.set(false);
           if (id) this.offline.cacheProduct(id, {
             barcode, product_id: p.product_id ?? null, sku: p.sku ?? null,
@@ -2056,6 +2611,9 @@ export class ComercialInventoryCountComponent {
             const c = await this.offline.resolveLocal(id, barcode);
             if (c) {
               this.resolved.set({ product_id: c.product_id, sku: c.sku, product_name: c.product_name, location: c.location } as ResolvedProduct);
+              // `[ICR.T0]` Salió del catálogo descargado, que no guarda unidades: sin confirmar.
+              this.unidad.set(null);
+              this.unidadConfirmada.set(false);
               this.resolving.set(false);
               return;
             }
@@ -2077,6 +2635,9 @@ export class ComercialInventoryCountComponent {
     this.notFound.set(false);
     const id = this.selectedFolioId();
     const basico = { product_id: c.product_id, sku: c.sku, product_name: c.product_name } as ResolvedProduct;
+    // `[ICR.T0]` Hasta que el servidor conteste por ESTE producto, su unidad no se sabe.
+    this.unidad.set(null);
+    this.unidadConfirmada.set(false);
     if (!c.product_id) { this.resolved.set(basico); this.saltarACantidad(); return; }
     this.resolving.set(true);
     this.svc.resolveInventoryProduct(c.barcode ?? c.sku ?? '', { countId: id, productId: c.product_id })
@@ -2085,6 +2646,7 @@ export class ComercialInventoryCountComponent {
         next: (p) => {
           this.resolved.set(p);
           this.unidad.set(p?.unit_default ?? null);
+          this.unidadConfirmada.set(true);
           this.resolving.set(false);
           this.saltarACantidad();
         },
@@ -2148,21 +2710,35 @@ export class ComercialInventoryCountComponent {
     const quantity = this.qty();
     if (!id || !barcode || quantity === null || quantity === undefined) return;
 
-    this.submitting.set(true);
-    const r = this.resolved();
-    const productId = r?.product_id ?? null;
     // ⛔⛔ `[ICR.M8b]` **La vuelta es la DEL RACK, no la del folio.** Un rack pasa a su segunda
     // vuelta en cuanto cierra la primera, sin esperar a que el folio entero avance (§4.6). Si acá
     // se mandara `currentPass()` —la del folio—, las capturas de la segunda vuelta de un rack
     // caerían en `count_1` y **pisarían la primera**: el doble conteo ciego quedaría en uno solo
     // y nadie lo vería, porque el número resultante es perfectamente plausible.
-    const capturePass = this.rackActual()?.pass ?? this.currentPass();
+    // ⛔⛔ `[ICR.T0]` Sin rack, la de una lectura FRESCA del avance — nunca un 1 inventado ni una
+    // guardada (sólo podría estar atrasada). Sin ninguna, `null`: la captura SE GUARDA IGUAL con
+    // sus datos congelados y espera en la cola la fase (`asignarFase`). La persona sigue
+    // escaneando: la regla «local primero, el escaneo nunca se pierde» manda.
+    const capturePass = this.faseParaCapturar();
+    if (capturePass === null) this.refreshProgress();
+
+    this.submitting.set(true);
+    const r = this.resolved();
+    const productId = r?.product_id ?? null;
     const scanUuid = this.offline.newScanUuid();
+
+    // `[ICR.T0]` Con producto resuelto se guarda TAMBIÉN el código escaneado (si lo que se tecleó es
+    // un código y no un nombre): así «la misma captura» se reconoce por cualquiera de las dos llaves.
+    // El envío no cambia: si hay `product_id`, viaja ése.
+    const codigoEscaneado = /^\d{6,14}$/.test(barcode) ? barcode : null;
 
     // 1) Local primero — el escaneo nunca se pierde aunque no haya red.
     await this.offline.queueScan({
       scan_uuid: scanUuid, count_id: id,
-      product_id: productId, barcode: productId ? null : barcode,
+      product_id: productId, barcode: productId ? codigoEscaneado : barcode,
+      // `[ICR.T0]` La vuelta que la pantalla conocía al capturar (aunque fuera vieja): si al leer
+      // la fase resulta otra, la captura no se manda sola y la persona elige.
+      fase_vista: this.currentPass(),
       // `[IC.F24]` Viaja con el escaneo: un conteo hecho sin red llega con su unidad.
       quantity, unit: this.unidadEnviada(), unit_factor: this.factorEnviado(),
       // `[ICR.M3]` Y con el rack donde está parada la persona, que no es donde el catálogo
@@ -2198,7 +2774,7 @@ export class ComercialInventoryCountComponent {
       const previo = f.find(mismaCaptura);
       const renglon: FeedEntry = {
         sku: r?.sku ?? null, name: r?.product_name ?? barcode, qty: quantity,
-        slot: `count_${capturePass}`, ts: new Date(),
+        slot: capturePass === null ? 'sin_fase' : `count_${capturePass}`, ts: new Date(),
         count_id: id, product_id: productId, barcode: productId ? null : barcode,
         unit: this.unidadEnviada(), unit_factor: this.factorEnviado(), aisle_id: this.rackElegido(), capture_pass: capturePass,
         editada: !!previo,
@@ -2211,6 +2787,7 @@ export class ComercialInventoryCountComponent {
     this.qty.set(null);
     this.resolved.set(null);
     this.unidad.set(null);
+    this.unidadConfirmada.set(false);
     this.notFound.set(false);
     this.candidatos.set([]);
     this.submitting.set(false);
@@ -2219,7 +2796,7 @@ export class ComercialInventoryCountComponent {
     this.offline.flush().then((res) => {
       if (res.synced) this.refreshProgress();
         this.refrescarResumen();
-      if (res.discarded) this.refreshDiscarded();
+      if (res.discarded || res.rejected) this.refreshDiscarded();
       if (res.ambiguous) this.refreshAmbiguos();
     });
   }
@@ -2232,6 +2809,8 @@ export class ComercialInventoryCountComponent {
   }
 
   slotLabel(slot: string): string {
+    // `[ICR.T0]` Guardada sin fase: sube sola en cuanto se lea la fase del folio.
+    if (slot === 'sin_fase') return 'esperando la fase';
     if (slot === 'count_1') return '1er conteo';
     if (slot === 'count_2') return '2do conteo';
     return 'reconteo';

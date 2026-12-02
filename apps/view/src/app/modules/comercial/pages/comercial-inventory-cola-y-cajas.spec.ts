@@ -325,9 +325,12 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
     const metodo = SERVICIO.slice(SERVICIO.indexOf('private async refreshPending()'), SERVICIO.indexOf('// ───── Sync ─────'));
     expect(metodo, 'no se encontró refreshPending()').not.toBe('');
     expect(metodo).toContain("const vivas = all.filter((s) => !s.sincronizado && s.estado !== 'descartado');");
+    // `[ICR.T0]` «Espera a una persona» es el ambiguo y la unidad sin declarar; la regla vive en
+    // `esperaAUnaPersona` (su conducta la ejerce `core/services/inventory-offline.service.spec.ts`).
     expect(metodo, 'el ambiguo se volvió invisible en el contador').toContain(
-      "this.esperandoEleccion.set(vivas.filter((s) => s.estado === 'ambiguo').length);",
+      'this.esperandoEleccion.set(vivas.filter(esperaAUnaPersona).length);',
     );
+    expect(SERVICIO).toContain("return s.estado === 'ambiguo' || s.estado === 'falta_unidad' || s.solo_manual === 'fase_cambio';");
     // La pantalla lo dice y no deja salir como si nada.
     expect(PLANTILLA).toContain('@if (ambiguos().length) {');
     expect(CONTEO).toContain('this.offline.pending() > 0 || this.discarded().length > 0 || this.ambiguos().length > 0');
@@ -341,7 +344,8 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
   });
 
   it('⛔ pero NO se reintenta solo: chocaría con el mismo 409 para siempre', () => {
-    expect(SERVICIO).toContain("s.estado !== 'descartado' && s.estado !== 'ambiguo'");
+    // `[ICR.T0]` `flush()` salta lo que espera a una persona (ambiguo, falta de unidad) y lo descartado.
+    expect(SERVICIO).toContain("if (s.sincronizado || s.estado === 'descartado' || s.estado === 'ambiguo' || s.estado === 'falta_unidad') continue;");
   });
 
   it('al elegir candidato se reenvía con el MISMO scan_uuid, así que no puede duplicar', () => {
