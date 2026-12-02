@@ -135,6 +135,9 @@ require('./_lib/assert-safe-target').assertSafeTarget('test-newdb-pq157-decision
       await decidir({ renglon: 6, applied: 20, state: 'baja', decision: 'promotion', until: '2026-12-31', reason: 'Promoción de fin de año' }),
     ];
     if (ids.every(Boolean)) P('entran: aceptar lo que sube y lo que baja · reclamar completo, en parte y con el centavo de holgura · promoción con fecha de fin');
+    // `[RE.93]` (mig 20261201165800) El descuento al pago: sólo sobre lo que BAJA, sin monto ni fecha.
+    const dap = await decidir({ renglon: 7, applied: 20.532, oc: 21.6, state: 'baja', decision: 'payment_discount', reason: 'Descuentos tomados al pagar: 3 % y 2 %' });
+    if (dap) P('[RE.93] entra: descuento al pago sobre un renglón que baja');
 
     // 4. Negativas, una por regla.
     const R = (n) => ({ renglon: 100 + n });
@@ -162,6 +165,9 @@ require('./_lib/assert-safe-target').assertSafeTarget('test-newdb-pq157-decision
     await rebota('n19', '23514', () => decidir({ ...R(19), decision: 'promotion' }), 'promoción sin fecha de fin');
     await rebota('n20', '23514', () => decidir({ ...R(20), until: '2026-12-31' }), 'fecha de fin en una aceptación');
     await rebota('n21', '23514', () => decidir({ ...R(21), supAt: '2026-11-26T00:00:00Z' }), 'reemplazada sin quién');
+    await rebota('n25', '23514', () => decidir({ ...R(25), decision: 'payment_discount' }), '[RE.93] descuento al pago sobre un costo que SUBE');
+    await rebota('n26', '23514', () => decidir({ ...R(26), applied: 20, state: 'baja', decision: 'payment_discount', claim: 1 }), '[RE.93] descuento al pago con monto de nota');
+    await rebota('n27', '23514', () => decidir({ ...R(27), applied: 20, state: 'baja', decision: 'payment_discount', until: '2026-12-31' }), '[RE.93] descuento al pago con fecha de fin');
     await rebota('n22', '23502', () => decidir({ ...R(22), reason: null }), 'sin motivo (NULL)');
     await rebota('n23', '23502', () => decidir({ ...R(23), state: null }), 'sin estado (NULL)');
 

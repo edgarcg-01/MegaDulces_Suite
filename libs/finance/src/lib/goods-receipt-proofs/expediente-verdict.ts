@@ -33,6 +33,8 @@ import type {
   ExpedienteCfdi, ExpedienteCheck, ExpedienteCubo, ExpedienteDocTipo, ExpedienteLiga, ExpedienteLigaMetodo,
 } from '@megadulces/contracts';
 import { cuadraDentroDeTolerancia, TOLERANCIA_ABS, TOLERANCIA_PCT } from '@megadulces/contracts';
+// `[RE.93]` La regla del descuento al pago es UNA, la de «Costo contra la OC» (contrato compartido con la API y la pantalla).
+import { descuentoQueExplicaTotal, redondear2, type DescuentoAlPago } from '@megadulces/contracts/http/application-cost';
 import { folioNumero, parecidoNombre, rfcBienFormado, rfcComparable, UMBRAL_NOMBRE } from './receipt-match';
 
 /** La regla y su versión: sello de cada veredicto (ADR-085). Cambiar un umbral = subir la versión. */
@@ -529,6 +531,11 @@ export interface EntradaVeredicto {
   sello?: boolean | null;
   firma?: boolean | null;
   selloEvidencia?: string | null;
+  /**
+   * `[RE.93]` Los descuentos al pago declarados para el proveedor en «Costo contra la OC» (decisión `payment_discount`):
+   * si el documento viene MAYOR justo por ese factor (factura a lista, Kepler con el neto), el total cuadra.
+   */
+  descuentosAlPago?: readonly Pick<DescuentoAlPago, 'factor'>[];
   /** Hoy, `YYYY-MM-DD` (inyectado para que el test no dependa del reloj). */
   hoy: string;
 }
@@ -589,7 +596,8 @@ export function veredictoExpediente(v: EntradaVeredicto): Veredicto {
   // ESTA factura y a ninguna otra, y sólo si hace cuadrar. Las que relacionan varias facturas se dicen
   // (el CFDI no reparte su monto); la que casa por importe sin relación se sugiere. Ninguna de esas dos
   // puede hacer pasar el cuadre: eso es lo que hacía «pasar sola» a una factura con la nota de otra.
-  const mayor = via === 'factura' && diferencia != null && diferencia > 0 && !cuadra(diferencia, v.entrada.monto);
+  const mayorBruto = diferencia != null && diferencia > 0 && !cuadra(diferencia, v.entrada.monto);
+  const mayor = via === 'factura' && mayorBruto;
   const relacionadas = mayor ? (v.notasRelacionadas ?? []) : [];
   const exclusivas = relacionadas.filter((n) => n.facturas <= 1);
   const compartidas = relacionadas.filter((n) => n.facturas > 1);
@@ -600,11 +608,16 @@ export function veredictoExpediente(v: EntradaVeredicto): Veredicto {
     ? { uuid: exclusivas.map((n) => n.uuid).join(' + '), total: sumaExcl,
         fecha: exclusivas.map((n) => n.fecha).filter((f): f is string => !!f).sort().pop() ?? null }
     : null;
+  // `[RE.93]` Sin una nota que la cubra, la factura MAYOR puede ser el descuento al pago del proveedor: viene a precio
+  // de lista y Kepler registró el neto (CD015, 60 días: 51 de 139 entradas, al peso). Vale en las dos vías (el total
+  // del CFDI o el leído del papel). La nota que relaciona esta factura va primero: es un documento.
+  const dap = mayorBruto && !nota ? descuentoQueExplicaTotal(totalDoc, v.entrada.monto, v.descuentosAlPago ?? []) : null;
   // Se afirma «cobrar nota de crédito» sólo si lo que queda es a favor del proveedor y nada que esté a la
-  // vista (una nota compartida o una sugerida) podría ser la que lo cubre.
-  const porCobrar = mayor && !nota && !compartidas.length && !sugerida && (resto as number) > 0 && !cuadra(resto as number, v.entrada.monto)
+  // vista (una nota compartida o una sugerida) podría ser la que lo cubre. `[RE.93]` Ni el descuento al pago.
+  const porCobrar = mayor && !nota && !dap && !compartidas.length && !sugerida && (resto as number) > 0 && !cuadra(resto as number, v.entrada.monto)
     ? resto : null;
-  const notas: NotasDelCuadre = { exclusivas, compartidas, sugerida, porCobrar };
+  // `[RE.93]` Explicada por el descuento al pago, una nota que «casaría por importe» ya no se sugiere.
+  const notas: NotasDelCuadre = { exclusivas, compartidas, sugerida: dap ? null : sugerida, porCobrar };
   if (diferencia == null) {
     // Sin CFDI en la vía de factura, el motivo lo da I1 (no se repite acá).
     add({ clave: 'E1_cuadre', grupo: 'entrada', etiqueta: 'Total contra la entrada', valor: fmt(v.entrada.monto),
@@ -616,6 +629,12 @@ export function veredictoExpediente(v: EntradaVeredicto): Veredicto {
       esperado: `diferencia menor a ${(TOLERANCIA_PCT * 100).toFixed(2)}% y a ${fmt(TOLERANCIA_ABS)}`,
       estado: 'ok', bloquea: true,
       nota: `Cuadra descontando ${exclusivas.length === 1 ? 'la nota de crédito' : 'las notas de crédito'} ${nota.uuid} por ${fmt(nota.total)}: su CFDI relaciona esta factura.` });
+  } else if (dap) {
+    add({ clave: 'E1_cuadre', grupo: 'entrada', etiqueta: 'Total contra la entrada',
+      valor: `${fmt(totalDoc as number)} − descuento al pago ${redondear2((1 - dap.factor) * 100)}% = ${fmt(dap.neto)} contra ${fmt(v.entrada.monto)}`,
+      esperado: `diferencia menor a ${(TOLERANCIA_PCT * 100).toFixed(2)}% y a ${fmt(TOLERANCIA_ABS)}`,
+      estado: 'ok', bloquea: true,
+      nota: `Cuadra con el descuento que el proveedor toma al pagar (${redondear2((1 - dap.factor) * 100)}%): la ${via === 'factura' ? 'factura' : 'remisión'} viene a precio de lista y Kepler registró el neto. Se declaró en «Costo contra la OC».` });
   } else {
     const ok = cuadra(diferencia, v.entrada.monto);
     const partes = ok ? [] : [`La ${via === 'factura' ? 'factura' : 'remisión'} viene ${fmt(Math.abs(diferencia))} ${diferencia > 0 ? 'mayor' : 'menor'} (${(Math.abs(diferencia) / Math.max(1, Math.abs(v.entrada.monto)) * 100).toFixed(2)}%).`];
@@ -642,7 +661,8 @@ export function veredictoExpediente(v: EntradaVeredicto): Veredicto {
   //    · Kepler pagaría MENOS (descontó y el proveedor no ha timbrado su nota; 88) → no cambia: la factura está
   //      bien y lo que falta lo pide Compras («Nota sólo en Kepler»); detenerla no consigue el CFDI.
   //    Sin factura, con nota compartida o sin notas en ningún lado, no se toca.
-  if (via === 'factura' && diferencia != null) {
+  // `[RE.93]` Con el descuento al pago el cuadre ya está explicado: los netos de notas no lo reabren.
+  if (via === 'factura' && diferencia != null && !dap) {
     const lados = notasLados(v.notasKepler ?? [], v.notasRelacionadas ?? [], { factura: totalDoc, entrada: v.entrada.monto });
     const e1 = checks.find((c) => c.clave === 'E1_cuadre');
     const hayNotas = lados.kepler.length > 0 || (lados.cfdi?.length ?? 0) > 0;

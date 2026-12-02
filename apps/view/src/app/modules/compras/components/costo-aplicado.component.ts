@@ -11,8 +11,10 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import { DatePickerModule } from 'primeng/datepicker';
 import {
   ETIQUETA_DECISION_COSTO, MOTIVO_MINIMO, maximoReclamable, validarDecision,
-  type AplicacionCosto, type DecisionCosto, type DecisionCostoGuardada, type NuevaDecisionCosto, type RenglonCostoConDecision,
+  factorDeCosto,
+  type AplicacionCosto, type DecisionCosto, type DecisionCostoGuardada, type DescuentoAlPago, type NuevaDecisionCosto, type RenglonCostoConDecision,
 } from '@megadulces/contracts/http/application-cost';
+import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { AuthService } from '../../../core/services/auth.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -27,6 +29,11 @@ export interface LineaKeplerNombre {
 
 const llave = (r: Pick<RenglonCostoConDecision, 'subtipo' | 'renglon'>) => `${r.subtipo}|${r.renglon}`;
 const decidible = (r: RenglonCostoConDecision) => r.cost_state === 'sube' || r.cost_state === 'baja';
+/** `[RE.93]` Difiere de su OC, pero es el descuento al pago: declarado aquí, o explicado por lo declarado. */
+const porElDescuento = (r: RenglonCostoConDecision) =>
+  r.decision ? r.decision.decision === 'payment_discount' : !!r.por_descuento_al_pago;
+/** Lo que sigue pidiendo una decisión: difiere, nadie decidió y el descuento al pago no lo explica. */
+const pendiente = (r: RenglonCostoConDecision) => decidible(r) && !r.decision && !r.por_descuento_al_pago;
 
 /**
  * `[PQ.157]` C3 — **Costo contra la OC**, dentro del panel de Revisión de facturas (anexo R §3d–§3e).
@@ -40,7 +47,7 @@ const decidible = (r: RenglonCostoConDecision) => r.cost_state === 'sube' || r.c
   selector: 'app-compras-costo-aplicado',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, ButtonModule, TableModule, TextareaModule, InputNumberModule, DatePickerModule, SegmentedComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, TableModule, TextareaModule, InputNumberModule, DatePickerModule, SegmentedComponent, SucursalPipe],
   template: `
     <section class="ca" aria-labelledby="ca-t">
       <h3 id="ca-t" class="ca-h">Costo contra la OC</h3>
@@ -61,6 +68,11 @@ const decidible = (r: RenglonCostoConDecision) => r.cost_state === 'sube' || r.c
           <p class="ca-ver" data-tono="ok"><i class="pi pi-check-circle" aria-hidden="true"></i>
             <span>{{ resumen().comparables === 1 ? 'El renglón comparable se aplicó' : 'Los ' + resumen().comparables + ' renglones comparables se aplicaron' }} al costo de su OC.</span>
           </p>
+        } @else if (porDescuento().length === difieren().length) {
+          <!-- [RE.93] Todo lo que difiere es el descuento al pago del proveedor: no hay nada que decidir, y se dice por qué. -->
+          <p class="ca-ver" data-tono="ok"><i class="pi pi-check-circle" aria-hidden="true"></i>
+            <span>{{ difieren().length === 1 ? 'El renglón que difiere de su OC es' : 'Los ' + difieren().length + ' renglones que difieren de su OC son' }} el descuento que el proveedor toma al pagar: la OC está bien.</span>
+          </p>
         } @else {
           <div class="ca-ver" data-tono="warn">
             <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
@@ -70,10 +82,23 @@ const decidible = (r: RenglonCostoConDecision) => r.cost_state === 'sube' || r.c
                 @if (resumen().suben) { {{ resumen().suben }} {{ resumen().suben === 1 ? 'sube' : 'suben' }} · {{ pesos(resumen().pesosSube, true) }} }
                 @if (resumen().suben && resumen().bajan) { · }
                 @if (resumen().bajan) { {{ resumen().bajan }} {{ resumen().bajan === 1 ? 'baja' : 'bajan' }} · {{ pesos(resumen().pesosBaja, true) }} }
+                @if (porDescuento().length) { · {{ porDescuento().length }} por el descuento al pago }
                 · @if (a.por_decidir) { <strong>{{ a.por_decidir }} por decidir</strong> } @else { todos decididos }
               </p>
             </div>
           </div>
+        }
+        <!-- [RE.93] El descuento al pago se MENCIONA (Francisco: «son pocos los proveedores… es bueno mencionarlo»): qué es,
+             con las palabras de quien lo declaró, y dónde. Una vez dicho, no se vuelve a pedir renglón por renglón. -->
+        @if (a.descuentos_al_pago?.length) {
+          @let dp = a.descuentos_al_pago[0];
+          <p class="ca-dap">
+            <i class="pi pi-percentage" aria-hidden="true"></i>
+            <span><strong>Este proveedor descuenta al pagar ({{ pct(dp.pct) }})</strong>: «{{ dp.reason }}».
+              Lo dijo {{ dp.created_by }} el {{ fecha(dp.created_at) }} en {{ dp.sucursal | sucursal }} · aplicación <span class="mono">{{ dp.folio }}</span>.
+              @if (a.descuentos_al_pago.length > 1) { Tiene {{ a.descuentos_al_pago.length - 1 }} descuento{{ a.descuentos_al_pago.length > 2 ? 's' : '' }} más declarado{{ a.descuentos_al_pago.length > 2 ? 's' : '' }}. }
+              Los renglones que bajan eso mismo se dan por explicados.</span>
+          </p>
         }
         <!-- Lo que no se comparó, cada causa con su nombre (no todo es «sin OC» ni «sin factor»). -->
         @if (resumen().sinOc) {
@@ -145,6 +170,14 @@ const decidible = (r: RenglonCostoConDecision) => r.cost_state === 'sube' || r.c
                       <button type="button" class="ca-link" (click)="abrir(r)" [disabled]="ocupado()"
                               [attr.aria-label]="'Cambiar la decisión del renglón ' + r.renglon">Cambiar</button>
                     }
+                  } @else if (r.por_descuento_al_pago; as dp) {
+                    <!-- [RE.93] Explicado por el descuento al pago ya declarado: no se decide uno por uno; se puede decidir otra cosa. -->
+                    <span class="ca-dec-t">Descuento al pago</span>
+                    <span class="ca-sub">Baja lo mismo que declaró {{ dp.created_by }} el {{ fecha(dp.created_at) }}</span>
+                    @if (puedeDecidir() && abierto() !== key(r)) {
+                      <button type="button" class="ca-link" (click)="abrir(r)" [disabled]="ocupado()"
+                              [attr.aria-label]="'Decidir otra cosa en el renglón ' + r.renglon">Decidir otra cosa</button>
+                    }
                   } @else {
                     @if (r.antecedente; as p) {
                       <!-- Una promoción es temporal: se dice como promoción, no como «ya se aceptó» (revisión del PR). -->
@@ -179,7 +212,7 @@ const decidible = (r: RenglonCostoConDecision) => r.cost_state === 'sube' || r.c
                         <label class="ca-campo ca-motivo" [for]="'ca-motivo-' + r.renglon">
                           <span>¿Por qué?</span>
                           <textarea pTextarea [id]="'ca-motivo-' + r.renglon" name="motivo" rows="2" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"
-                                    placeholder="Por ejemplo: el proveedor subió su lista el 1 de noviembre"></textarea>
+                                    [placeholder]="decision() === 'payment_discount' ? 'Por ejemplo: 3 % de pronto pago y 2 % comercial, se descuentan al pagar' : 'Por ejemplo: el proveedor subió su lista el 1 de noviembre'"></textarea>
                           <span class="ca-ayuda">{{ motivoRestante() > 0 ? 'Faltan ' + motivoRestante() + ' letras' : 'Listo' }}</span>
                         </label>
                         @if (decision() === 'claim') {
@@ -265,6 +298,10 @@ const decidible = (r: RenglonCostoConDecision) => r.cost_state === 'sube' || r.c
     .ca-ayuda { font-size: var(--fs-micro); font-weight: 400; color: var(--text-muted); }
     .ca-error { margin: 0; font-size: var(--fs-xs); color: var(--bad-fg); font-weight: 600; }
     .ca-botones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); justify-content: flex-start; }
+    /* [RE.93] La mención del descuento al pago: contexto (secundario), no alarma. */
+    .ca-dap { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0; font-size: var(--fs-xs); color: var(--text-muted); }
+    .ca-dap > .pi { margin-top: .15rem; color: var(--ok-soft-fg); }
+    .ca-dap strong { color: var(--text-main); }
     .ca-skel { display: flex; flex-direction: column; gap: var(--sp-2); }
     .ca-skel span { height: 1.4rem; border-radius: var(--r-sm); background: var(--surface-2); }
   `],
@@ -281,6 +318,13 @@ export class ComprasCostoAplicadoComponent {
   readonly lineas = input<readonly LineaKeplerNombre[]>([]);
   /** Hay algo tecleado y sin guardar: el panel pregunta antes de cerrarse. */
   readonly capturando = output<boolean>();
+  /**
+   * `[RE.93]` Los descuentos al pago del proveedor (vacío mientras carga o si no hay): el panel los usa para leer el
+   * total del documento («la factura viene a lista y Kepler registró el neto»).
+   */
+  readonly descuentos = output<DescuentoAlPago[]>();
+  /** `[RE.93]` Se declaró o se retiró un descuento al pago: el expediente del panel tiene que volver a armarse. */
+  readonly descuentoCambio = output<void>();
 
   readonly data = signal<AplicacionCosto | null>(null);
   readonly loading = signal(false);
@@ -297,6 +341,9 @@ export class ComprasCostoAplicadoComponent {
 
   readonly puedeDecidir = computed(() =>
     this.perms.isAdmin() || this.auth.user()?.permissions?.[Permission.COMPRAS_COSTO_DECIDIR] === true);
+
+  /** `[RE.93]` Los que difieren y son el descuento al pago (declarado aquí o explicado por lo declarado). */
+  readonly porDescuento = computed(() => this.difieren().filter(porElDescuento));
 
   /** Lo que difiere de su OC, el que más pesos mueve primero. */
   readonly difieren = computed(() =>
@@ -352,9 +399,10 @@ export class ComprasCostoAplicadoComponent {
   cargar(s = this.sucursal(), f = this.folio()): void {
     this.loading.set(true);
     this.error.set(null);
+    this.descuentos.emit([]);
     this.pedido?.unsubscribe();
     this.pedido = this.svc.aplicacion(s, f).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (a) => { this.data.set(a); this.loading.set(false); },
+      next: (a) => { this.data.set(a); this.loading.set(false); this.descuentos.emit(a.descuentos_al_pago ?? []); },
       error: (e: HttpErrorResponse) => {
         this.data.set(null);
         this.loading.set(false);
@@ -379,6 +427,8 @@ export class ComprasCostoAplicadoComponent {
     const o: SegOption[] = [{ label: 'Aceptar el costo', value: 'accept' }];
     if (r.cost_state === 'sube') o.push({ label: 'Reclamar nota', value: 'claim' });
     o.push({ label: 'Promoción', value: 'promotion' });
+    // `[RE.93]` Sólo lo que BAJA puede ser un descuento (la misma regla que el contrato y el CHECK).
+    if (r.cost_state === 'baja') o.push({ label: 'Descuento al pago', value: 'payment_discount' });
     return o;
   }
 
@@ -386,6 +436,7 @@ export class ComprasCostoAplicadoComponent {
     switch (this.decision()) {
       case 'claim': return `Esperas una nota de crédito del proveedor por la diferencia contra la OC (hasta ${this.pesos(this.maximo(r), false)}).`;
       case 'promotion': return 'Es un precio temporal: vale hasta la fecha que digas y la siguiente OC no lo hereda.';
+      case 'payment_discount': return `El proveedor factura a precio de lista y descuenta al pagar: la OC está bien y no cambia. Desde ahora, los renglones de este proveedor que bajen lo mismo (${this.pct(r.variacion_pct)}) se dan por explicados, aquí y en sus próximas aplicaciones, y su factura a lista cuadra con lo que registró Kepler.`;
       default: return `La siguiente OC de este producto nace con ${this.costo(r.applied_price)}${r.unit ? ' por ' + r.unit : ''}.`;
     }
   }
@@ -461,10 +512,17 @@ export class ComprasCostoAplicadoComponent {
         next: (guardada: DecisionCostoGuardada) => {
           this.enviando.set(false);
           this.cerrar();
+          // `[RE.93]` Declarar (o retirar) el descuento al pago cambia OTROS renglones y el expediente: lo recalcula el
+          // servidor, no se adivina aquí.
+          if (guardada.decision === 'payment_discount' || r.decision?.decision === 'payment_discount') {
+            this.cargar();
+            this.descuentoCambio.emit();
+            return;
+          }
           const a = this.data();
           if (a) {
             const renglones = a.renglones.map((x) => (llave(x) === llave(r) ? { ...x, decision: guardada } : x));
-            this.data.set({ ...a, renglones, por_decidir: renglones.filter((x) => decidible(x) && !x.decision).length });
+            this.data.set({ ...a, renglones, por_decidir: renglones.filter(pendiente).length });
           }
         },
         error: (e: HttpErrorResponse) => {
@@ -482,6 +540,10 @@ export class ComprasCostoAplicadoComponent {
   etiqueta(d: DecisionCostoGuardada): string {
     if (d.decision === 'claim') return `${ETIQUETA_DECISION_COSTO.claim} · ${this.pesos(d.claim_amount ?? 0, false)}`;
     if (d.decision === 'promotion') return `${ETIQUETA_DECISION_COSTO.promotion} hasta ${this.fecha(`${d.valid_until}T12:00:00`)}`;
+    if (d.decision === 'payment_discount') {
+      const f = factorDeCosto(d.applied_price, d.oc_price);
+      return f == null ? ETIQUETA_DECISION_COSTO.payment_discount : `${ETIQUETA_DECISION_COSTO.payment_discount} · ${this.pct((1 - f) * 100)}`;
+    }
     return ETIQUETA_DECISION_COSTO.accept;
   }
 

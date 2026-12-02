@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Changed — Compras › Revisión de facturas: abre en 7 días, se liga el producto a mano y el descuento al pago se dice una vez (RE.91–RE.93 · 2026-12-01 · en código, sin soltar)
+- La pantalla abre en «Últimos 7 días» (228 entradas en vez de 4,506). «Desde el arranque» queda en el mismo menú y se recuerda en el enlace; los avisos de facturas devueltas y el «ver todo» de una sucursal siguen abriendo toda la historia. Si no hay nada en la ventana, la lista lo dice y ofrece buscar desde el arranque.
+- En «Productos · factura vs Kepler», lo que el sistema no pudo decidir pide a la persona: en «Revisar», **Es** (se aprende) o **No es** (se elige otro); en «Sin match», **Elegir** entre los renglones de Kepler que no ligaron. Lo elegido se aprende para las próximas facturas del proveedor, y lo aprendido mal se corrige con la misma «No es».
+- En «Costo contra la OC», la decisión nueva **«Descuento al pago»** (proveedor que factura a lista y descuenta al pagar): se declara en un renglón y desde ahí los renglones que bajan lo mismo y la factura a lista se dan por explicados; la pantalla lo menciona con las palabras de quien lo declaró. Antes había que escribirlo a mano en cada renglón como «Aceptar el costo».
+- Internal: `periodo-revision.ts` y `ligar-renglon.ts` (reglas puras); `payment_discount` en `application-cost.contract.ts` con `descuentoQueExplicaRenglon`/`descuentoQueExplicaTotal`, usados por la API de costo, el expediente (`E1_cuadre`) y el veredicto del panel; migración `20261201165800` (CHECK + índice). ADR-130 (propuesto).
+
 ### Fixed — Pagos › Calendario: una nota cancelada en Kepler ya no deja una factura «por confirmar» (PGP.237 · 2026-12-01 · en código, sin soltar)
 - Una factura de sucursal de antes del corte del 1-oct que Kepler debe completa ya se puede agregar al Calendario aunque una nota de crédito o devolución que se le aplicó se haya cancelado después. Kepler conserva la aplicación cancelada; la regla de «por confirmar» la contaba como nota y la factura no tenía salida.
 - Medido en prod: se suelta una factura (Canindo, $30,682.64) y ninguna otra cambia; ninguna se vuelve a bloquear.

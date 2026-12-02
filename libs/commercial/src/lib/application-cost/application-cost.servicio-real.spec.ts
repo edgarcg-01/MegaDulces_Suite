@@ -52,10 +52,10 @@ describe.skipIf(!URL || !ADMIN)('[PQ.157] la decisión de costo por renglón (Po
    * Una cadena OC (35) → vale (37) → orden de entrada (40) → aplicación (20), un renglón por producto.
    * `ocPrecio` en la unidad de la OC; con `caja`, la ficha de la sucursal dice cuántas piezas trae (kdii.c81).
    */
-  async function sembrar(folio: string, renglones: { r: number; sku: string; ocPrecio: number; aplicado: number; cant: number; caja?: number }[]) {
+  async function sembrar(folio: string, renglones: { r: number; sku: string; ocPrecio: number; aplicado: number; cant: number; caja?: number }[], prv = PRV) {
     const dia = '2026-11-20 10:00:00';
     const cab = (c4: number, c6: string, extra: Record<string, unknown> = {}) =>
-      ({ sucursal: SUC, c1: SUC, c2: 'X', c3: 'A', c4, c5: 1, c6, c9: dia, c10: PRV, c43: '', ...extra });
+      ({ sucursal: SUC, c1: SUC, c2: 'X', c3: 'A', c4, c5: 1, c6, c9: dia, c10: prv, c43: '', ...extra });
     // Folios propios de cada aplicación: si dos cadenas compartieran OC, vale u orden, la vista las cruzaría.
     const oc = `O${folio}`; const vale = `V${folio}`; const oe = `E${folio}`;
     await admin('kepler_ods.kdm1').insert([cab(35, oc, { c67: 'SUITE' }), cab(37, vale), cab(40, oe), cab(20, folio)]);
@@ -203,5 +203,75 @@ describe.skipIf(!URL || !ADMIN)('[PQ.157] la decisión de costo por renglón (Po
 
   it('otro tenant no ve la aplicación ni sus decisiones (RLS y el tenant de la vista)', async () => {
     await expect(svcOtroTenant.aplicacion(SUC, AP)).rejects.toMatchObject({ status: 404 });
+  });
+
+  // ── `[RE.93]` El descuento al pago: declarado una vez en un renglón, explica los demás del proveedor ──────────────
+  // Montos sintéticos. Factor 0.9506 = 3 % de pronto pago y 2 % comercial en cascada (el medido en prod el 2026-12-01).
+  const PRV_DAP = 'RE93PRV';
+  const AP3 = `C${sufijo}`;
+  const AP4 = `D${sufijo}`;
+  const AP5 = `F${sufijo}`;
+  /** El payload de la pantalla al guardar «Descuento al pago» (`nueva()` de costo-aplicado.component.ts). */
+  const descuento = (o: Partial<GuardarDecisionCostoDto> = {}): GuardarDecisionCostoDto => ({
+    sucursal: SUC, subtipo: '1', folio: AP3, renglon: 1, decision: 'payment_discount',
+    reason: 'Descuentos tomados al pagar: 3 % pronto pago, 2 % comercial', claim_amount: null, valid_until: null, ...o,
+  });
+
+  it('[RE.93] declararlo en un renglón explica los demás del proveedor con el mismo factor, aquí y en otra aplicación', async () => {
+    await sembrar(AP3, [
+      { r: 1, sku: 'RE93-A', ocPrecio: 40, aplicado: 38.024, cant: 10 },   // 0.9506: se declara aquí
+      { r: 2, sku: 'RE93-B', ocPrecio: 20, aplicado: 19.012, cant: 5 },    // 0.9506: se explica solo
+      { r: 3, sku: 'RE93-C', ocPrecio: 10, aplicado: 9, cant: 5 },         // CONTROL: baja 10 %, otro factor
+      { r: 4, sku: 'RE93-D', ocPrecio: 10, aplicado: 11, cant: 5 },        // CONTROL: sube
+    ], PRV_DAP);
+    await sembrar(AP4, [{ r: 1, sku: 'RE93-E', ocPrecio: 50, aplicado: 47.53, cant: 2 }], PRV_DAP);
+    await sembrar(AP5, [{ r: 1, sku: 'RE93-F', ocPrecio: 40, aplicado: 38.024, cant: 1 }], 'RE93OTRO');
+
+    const antes = await svc.aplicacion(SUC, AP3);
+    expect(antes.por_decidir).toBe(4);
+    expect(antes.descuentos_al_pago).toEqual([]);
+    expect(antes.renglones.every((r) => r.por_descuento_al_pago === null)).toBe(true);
+
+    const d = await svc.decidir(yo, descuento());
+    expect(d).toMatchObject({ decision: 'payment_discount', applied_price: 38.024, oc_price: 40, cost_state: 'baja', claim_amount: null, valid_until: null });
+
+    const a3 = await svc.aplicacion(SUC, AP3);
+    const [r1, r2, r3, r4] = a3.renglones;
+    expect(r1.decision?.decision).toBe('payment_discount');
+    expect(r1.por_descuento_al_pago).toBeNull();
+    expect(r2.decision).toBeNull();
+    expect(r2.por_descuento_al_pago).toMatchObject({ supplier_code: PRV_DAP, factor: 0.9506, pct: 4.94, sucursal: SUC, folio: AP3, created_by: 'prueba_costo' });
+    expect(r3.por_descuento_al_pago).toBeNull();
+    expect(r4.por_descuento_al_pago).toBeNull();
+    expect(a3.por_decidir).toBe(2);
+    expect(a3.descuentos_al_pago).toHaveLength(1);
+    expect(a3.descuentos_al_pago[0]).toMatchObject({ factor: 0.9506, reason: descuento().reason });
+
+    // En OTRA aplicación del mismo proveedor: explicado sin que nadie lo vuelva a decir.
+    const a4 = await svc.aplicacion(SUC, AP4);
+    expect(a4.renglones[0].por_descuento_al_pago?.factor).toBe(0.9506);
+    expect(a4.por_decidir).toBe(0);
+    // CONTROL: el mismo factor en OTRO proveedor no se explica.
+    const a5 = await svc.aplicacion(SUC, AP5);
+    expect(a5.renglones[0].por_descuento_al_pago).toBeNull();
+    expect(a5.por_decidir).toBe(1);
+    expect(a5.descuentos_al_pago).toEqual([]);
+  });
+
+  it('[RE.93] NEGATIVA: el descuento al pago sobre un costo que SUBE rebota con 400 y no se guarda', async () => {
+    const antes = (await decisiones(AP3, 4)).length;
+    await expect(svc.decidir(yo, descuento({ renglon: 4 }))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/BAJA/) });
+    expect((await decisiones(AP3, 4)).length).toBe(antes);
+  });
+
+  it('[RE.93] cambiar la decisión que lo declaró lo retira: los demás vuelven a «por decidir»', async () => {
+    await svc.decidir(yo, descuento({ decision: 'accept', reason: 'Me equivoqué: el proveedor bajó su lista' }));
+    const a4 = await svc.aplicacion(SUC, AP4);
+    expect(a4.renglones[0].por_descuento_al_pago).toBeNull();
+    expect(a4.por_decidir).toBe(1);
+    const a3 = await svc.aplicacion(SUC, AP3);
+    expect(a3.descuentos_al_pago).toEqual([]);
+    // La declaración queda como historia (nada se borra).
+    expect((await decisiones(AP3, 1)).map((x) => [x.decision, x.superseded_at == null])).toEqual([['payment_discount', false], ['accept', true]]);
   });
 });

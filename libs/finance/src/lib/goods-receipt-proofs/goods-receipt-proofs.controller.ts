@@ -364,9 +364,11 @@ export class GoodsReceiptProofsController {
 
   @Post('confirm-line')
   @RequirePermissions(Permission.COMPRAS_ENTRADAS_GESTIONAR)
-  @ApiOperation({ summary: 'RE.11.4 — Aprende un match: descripción del proveedor → SKU interno (UPSERT en supplier_item_aliases). La próxima remisión del mismo proveedor lo resuelve solo.' })
+  @ApiOperation({ summary: 'RE.11.4 / RE.92 — Aprende un match que señala la persona en Revisión de facturas (✓ «es éste», o ✗ y elegir de Kepler): descripción y código del proveedor → SKU interno (UPSERT en supplier_item_aliases). La próxima remisión del mismo proveedor lo resuelve solo.' })
   confirmLine(
-    @Body() body: { proveedor_rfc?: string; descripcion?: string; sku?: string; nombre_interno?: string; unidad_proveedor?: string; box_factor?: number },
+    // `[RE.92]` `codigo_proveedor` ya lo leía el servicio (`[PQ.148]`); aquí sólo faltaba declararlo. La pantalla
+    // lo manda sólo si es único en la factura (`codigoUnico`, la guarda de `aprendibles`).
+    @Body() body: { proveedor_rfc?: string; descripcion?: string; sku?: string; nombre_interno?: string | null; unidad_proveedor?: string | null; box_factor?: number | null; codigo_proveedor?: string | null },
     @Req() req: AuthedRequest,
   ) {
     return this.svc.confirmLineMatch(body, req?.user?.full_name || req?.user?.username);

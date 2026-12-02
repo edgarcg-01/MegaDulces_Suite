@@ -674,3 +674,66 @@ describe('[RE.65] R-v4: el cuadre mira las notas de los dos lados, en netos (asi
     expect(v.cubo).toBe('auto');
   });
 });
+
+describe('[RE.93] el descuento al pago explica la factura a precio de lista', () => {
+  // Montos sintéticos (el repo es público). La entrada de Kepler va neta: lista × 0.9506 (3 % + 2 % en cascada).
+  const sinAj = { operativo: 0, comercial: 0 };
+  const LISTA = 50000;
+  const NETO = 47530;
+  const dap = [{ factor: 0.9506 }];
+  const conEntrada = (p: Partial<EntradaVeredicto>) => base({ entrada: { ...base().entrada, monto: NETO }, ...p });
+
+  it('factura (CFDI) a lista y Kepler con el neto: el total cuadra, pasa y NO pide cobrar nota de crédito', () => {
+    const v = veredictoExpediente(conEntrada({ cfdi: cfdi({ total: LISTA }), descuentosAlPago: dap }));
+    expect(check(v, 'E1_cuadre')?.estado).toBe('ok');
+    expect(check(v, 'E1_cuadre')?.nota).toMatch(/descuento que el proveedor toma al pagar \(4\.94%\).*precio de lista/);
+    expect(check(v, 'E1_cuadre')?.valor).toMatch(/descuento al pago 4\.94%/);
+    expect(v.notas.porCobrar).toBeNull();
+    expect(hallazgosDe(v, sinAj)).toEqual([]);
+    // La diferencia cruda se sigue publicando: es un hecho, no un veredicto.
+    expect(v.diferencia).toBe(LISTA - NETO);
+  });
+
+  it('CONTROL: la misma factura sin descuento declarado sigue en «cobrar nota de crédito»', () => {
+    const v = veredictoExpediente(conEntrada({ cfdi: cfdi({ total: LISTA }) }));
+    expect(check(v, 'E1_cuadre')?.estado).toBe('falla');
+    expect(hallazgosDe(v, sinAj)).toEqual(['cobrar_nc']);
+  });
+
+  it('CONTROL: un descuento declarado que NO es el de esta diferencia no la explica', () => {
+    const v = veredictoExpediente(conEntrada({ cfdi: cfdi({ total: LISTA }), descuentosAlPago: [{ factor: 0.97 }] }));
+    expect(check(v, 'E1_cuadre')?.estado).toBe('falla');
+    expect(hallazgosDe(v, sinAj)).toEqual(['cobrar_nc']);
+  });
+
+  it('con varios declarados, el que cuadra explica', () => {
+    const v = veredictoExpediente(conEntrada({ cfdi: cfdi({ total: LISTA }), descuentosAlPago: [{ factor: 0.97 }, ...dap] }));
+    expect(check(v, 'E1_cuadre')?.estado).toBe('ok');
+  });
+
+  it('vía remisión (sin CFDI, proveedor fuera de ContPAQi): el total leído del papel también', () => {
+    const v = veredictoExpediente(conEntrada({ cfdi: null, docTipo: 'remision', totalLeido: LISTA, descuentosAlPago: dap }));
+    expect(v.via).toBe('remision');
+    expect(check(v, 'E1_cuadre')?.estado).toBe('ok');
+    expect(check(v, 'E1_cuadre')?.nota).toMatch(/la remisión viene a precio de lista/);
+  });
+
+  it('una nota de crédito que relaciona esta factura va PRIMERO (es un documento)', () => {
+    const v = veredictoExpediente(conEntrada({ cfdi: cfdi({ total: LISTA }), descuentosAlPago: dap,
+      notasRelacionadas: [{ uuid: 'NC-X', total: LISTA - NETO, fecha: '2026-10-01', facturas: 1 }] }));
+    expect(v.notaCredito?.uuid).toBe('NC-X');
+    expect(check(v, 'E1_cuadre')?.nota).toMatch(/nota de crédito NC-X/);
+  });
+
+  it('una factura MENOR no se explica con un descuento (el descuento baja, no sube)', () => {
+    const v = veredictoExpediente(conEntrada({ cfdi: cfdi({ total: NETO * 0.9506 }), descuentosAlPago: dap }));
+    expect(check(v, 'E1_cuadre')?.estado).toBe('falla');
+  });
+
+  it('explicada por el descuento, ya no sugiere una nota que «casaría por importe»', () => {
+    const v = veredictoExpediente(conEntrada({ cfdi: cfdi({ total: LISTA }), descuentosAlPago: dap,
+      notaSugerida: { uuid: 'NC-IMPORTE', total: LISTA - NETO, fecha: '2026-10-01' } }));
+    expect(v.notas.sugerida).toBeNull();
+    expect(check(v, 'E1_cuadre')?.estado).toBe('ok');
+  });
+});
