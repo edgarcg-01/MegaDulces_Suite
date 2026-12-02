@@ -16,7 +16,7 @@
 | **Flujo de vueltas** · verificación (no construye) | 4–5 | Procedimiento de ceros por vuelta sobre prod `c02e0ef60` | ✅ 6/6 en base local · pasó a la guía | `66b2fd8f7` (guía) |
 | **A** · la cola | 4–5 | ICR.Z1.15 (la cola reparte todo el mapa) · ICR.Z1.2 (rack cerrado vacío) | ✅ entregado · 19/19 IT · 6 mutaciones en rojo · 56 de 56 racks medidos en prod (sólo lectura) | `7cab8b8ed` |
 | **B** · corte y siembra | 1–3 | ICR.Z0.1 (siembra con negativos) · ICR.Z0.4 (corte, capitán, acta de corte) | ✅ entregado · 6/6 + 70/70 IT conjuntas · 5 mutaciones en rojo · acta idéntica a la del script contra prod | `c76954b01` (piezas propias; cableado en integración) |
-| **C** · compuerta y supervisor | 5 | ICR.Z1.6 conectada · Z1.5 muestras · Z1.12 · acta de cobertura · pantalla del supervisor (zona, desglose, tablero por vuelta) | 🔨 trabajando | — |
+| **C** · compuerta y supervisor | 5 | ICR.Z1.6 conectada · Z1.5 muestras · Z1.12 · acta de cobertura · pantalla del supervisor (zona, desglose, tablero por vuelta) | ✅ entregado · 64/64 backend · 81/81 front · 121/121 con escrituras, motivo y cuadre · 10 mutaciones en rojo | `33a7febd2` (advancePass, getProgress, módulo y detalle del folio en integración) |
 | **D** · regla y conciliación | 0, 6, 7 | ICR.Z1.1 · Z1.8 causas con acción · Z1.9 ajuste contra la foto · Z1.10 segregación y aprobación | ✅ entregado · 18/18 IT · 613/614 de la carpeta · 16 mutaciones en rojo · el cuadre a cero aplica a todo `full` (la pantalla no manda ritmo: con la regla anterior ningún total habría cerrado a cero) | `1653f4f08` + `95241a188` (servicio y `escrituras.it.spec` en integración) |
 | **E** · Kepler y exportación | 7 | Lotes N-A-30/N-D-30 con fecha del corte, acuse, escritor registrado y apagado | ✅ entregado · 24 pruebas (11 puras, 9 IT, 4 de arranque) · 7 mutaciones en rojo | `144d7ad5b` + `3116b6dfb` (fuente única `adjustment_qty`, 27 pruebas) · ruta de la pantalla en integración |
 | **F** · pantalla del contador | 4 | ICR.UI.8 (rack ancla + ventana) · Z1.14 (sumar + deshacer + doble toque) · «Está vacío» · Z1.13 | ✅ entregado · 10/10 IT + 72/72 conjuntas · 133/133 front · mutaciones en rojo | `13e226022` (submitCount y comercial.service en integración) |
@@ -33,7 +33,7 @@
 | N | C | `GET :id/items` con `sin_equivalencia` y `sin_equivalencia_pendiente` (`?status=sin_equivalencia`) · `GET :id/progress` con `notes` · `resolve` exige `reason_code` en renglones sin equivalencia |
 | F | C, D, todos | `POST counts/:id/count` con `capture_kind: 'add'|'replace'` (NULL = reemplaza, compatible con la pantalla vieja) y `undo_of: <scan_uuid>` (404 `CAPTURA_NO_ENCONTRADA` · 403 `DESHACER_AJENA`); respuesta con `capture_mode:'summed'`, `own_total`, `own_parts`; bitácora con `capture_kind` y `undoes_scan_uuid`. **La captura viva es un PLIEGUE** (add suma, replace/NULL reemplaza, undo saca): toda definición de «viva» debe usarlo |
 | D | C, E, G | `commercial.inventory_variance_causes` (19 causas) con `accion` (`capturar_documento` y `no_ajusta_recuento` dejan `adjustment_qty`=0) · en cada renglón reconciliado: `variance`, **`adjustment_qty` (la ÚNICA fuente del ajuste)**, `adjustment_action`, costo congelado · rutas `POST :id/approve-adjustment`, `POST :id/items/:itemId/counter-adjust`, `POST :id/counter-adjustments/:caId/approve`, `GET :id/cause-suggestions` · bloqueos `sin_acta_de_cobertura`, `sin_causa` · códigos `CAUSA_OBLIGATORIA`, `CAUSA_NO_VALE_EN_TOTAL`, `APROBACION_REQUERIDA`, `APROBACION_NO_CORRESPONDE`, `RENGLON_YA_EXPORTADO`, `MIGRACION_PENDIENTE`, `SOBRANTE_LO_CONFIRMA_OTRA_PERSONA` · el cierre del total **no escribe existencia** |
-| C | D | Tabla del acta de cobertura y `GET counts/:id/gate` *(pendiente de entrega)* |
+| C | D, G, pantalla | `commercial.inventory_count_coverage_acts` (un acta por vuelta; `actaDeCoberturaFirmada(trx,countId,vuelta)` → boolean|null) · `GET :id/gate` (condiciones, listas `pasan_a_cero`/`falto_en_una_ubicacion`/`negativo_sin_contar` con `donde_buscar` y `no_debe_recontar`, sin cantidades) · `POST :id/gate/sign` (409 `COMPUERTA_NO_VERDE`) · `POST :id/gate/recounts` (409 `RECONTADOR_YA_LO_CONTO`) · `POST :id/gate/out-of-route` · `GET/POST :id/gate/sample` · `GET :id/gate/rack/:aisleId` · `GET/POST :id/supervisor-zones` · `advancePass` full→revisión sin acta: 409 `ACTA_DE_COBERTURA_SIN_FIRMAR` aunque se fuerce |
 | G | C, pantalla | `GET counts/:id/indicators?horas=N` → `IndicadoresDelInventario` (cada indicador `{medido:true,valor,universo}` o `{medido:false,motivo,universo,parcial}`; `reporte` con diferencias por producto y «qué se hace» desde `CAUSAS_DE_DIFERENCIA.accion` de D) · `GET counts/:id/items/:itemId/trail` → `RastroDelRenglon` (vueltas con clase add/replace/undo, recuentos, fijado a mano, documentos Kepler antes/después/tránsito, venta desde el último conteo, qué se hace) · los documentos y el acuse los lee de E, no los recalcula |
 | E | G, D | `GET counts/:id/ajuste-kepler` (neto y bruto sin IVA, lotes, `se_resuelve_capturando`, `terminado`/`falta`) · `POST …/generar`, `…/lotes/:id/exportar`, `…/acuse` (tercero; 403 `ACUSE_NO_TERCERO`), `…/contraajuste` · constante `ACCION_CAUSA_CAPTURAR_DOCUMENTO` = `capturar_documento` · resumen con `fuente_del_ajuste` (`adjustment_qty`|`calculo`) y `control_difiere`; 409 `AJUSTE_CONTROL_DIFIERE` |
 
@@ -63,7 +63,7 @@
 
 ## 4. Migraciones nuevas, en el orden en que se aplican en prod
 
-> ⛔ Una por una con `apply-one-migration-prod.js`, **antes** del despliegue del código que las usa.
+> ⛔ Una por una con `apply-one-migration-prod.js`, **antes** del despliegue del código que las usa, **en orden de marca de tiempo**: 000315 (A) → 000427 (C) → 000453 (B) → 000601 (E) → 000639 (F) → 000700 (D) → las de H. La tabla de abajo es el orden en que se entregaron.
 
 | # | Migración | De | Sin ella |
 |---|---|---|---|
@@ -71,6 +71,7 @@
 | 2 | `20261202000453_icr_z0_corte_y_capitan_del_folio_total` | B | abrir un folio total y el acta de corte dan 500 |
 | 3 | `20261202000601_icr_z7_lotes_de_ajuste_a_kepler` | E | generar/exportar el ajuste da 500 (el resto del folio funciona) |
 | 4 | `20261202000639_icr_z1_14_la_captura_suma_y_se_deshace` | F | **cada captura da 500** |
+| 6 | `20261202000427_icr_z1_6_compuerta_recuentos_muestras_fuera_y_acta` | C | la compuerta, el acta y las zonas dan 500 / `COMPUERTA_SIN_MIGRACION`; D toma el acta como NO firmada (no cierra) |
 | 5 | `20261202000700_icr_z1_causas_aprobacion_y_contraajuste` | D | reconciliar, causas y contraajuste dan 500 / `MIGRACION_PENDIENTE` |
 | … | *(las de C, D, G al entregar)* | | |
 
@@ -83,6 +84,7 @@
 | `c76954b01` | Corte, capitán y acta de corte (piezas propias) | B |
 | `144d7ad5b` | Ajuste a Kepler contra la foto: lotes, acuse, contraajuste, escritor apagado | E |
 | `d9745c9d6` | Indicadores, reporte final y rastro por producto | G |
+| `33a7febd2` | La compuerta en el sistema, acta de cobertura, muestras, zonas, panel del supervisor | C |
 | `95241a188` | El cuadre a cero aplica a todo folio total | D |
 | `3116b6dfb` | La exportación toma `adjustment_qty` del cierre; su cálculo queda de control | E |
 | `df00df125` | El rastro: tránsito filtrado antes de la vista (0.9–1.0 s → 121–229 ms) | G |
@@ -103,6 +105,7 @@
 - **Los indicadores dependen de la migración 4 (`capture_kind`)**: sin ella salen NO MEDIDO en dinero y exactitud (no fallan).
 - **Ventana de 60 s del doble toque sin calibrar**: se mide con las recapturas del conteo del 2-dic.
 - **El ajuste de E nunca corrió contra un folio cerrado por el `reconcile` real de D** (la prueba arma las columnas a mano): lo cubre la simulación.
+- **Para la integración (de C):** `computeDiscrepancies` (D) pasa un folio de `counting` a `review` sin acta: en `full` debe exigirla igual que `advancePass` · el botón de avanzar sigue visible aunque el servidor lo bloquee: ocultarlo con su motivo · probar que el supervisor libera el anaquel de otro · el filtro por zona se hace en el cliente (el tablero de A no filtra) · la firma no pide contraseña otra vez (deuda) · 8 violaciones `any`/tipo de retorno en las rutas nuevas de D · **las mutaciones de C reescribieron `inventory-count.service.ts` ~20 s cada una**: verificado después que siguen los cambios de B, D, F, N y H.
 - **Monto de la segunda firma: decisión de Edgar pendiente** (`platform.business_definitions`, `inventario.icr.umbral_aprobacion_ajuste`). Mientras tanto todo ajuste con valor, o sin costo, pide segunda firma.
 - **Custodio ≠ aprobador no implementado**: no hay dato de quién es el encargado de cada sucursal.
 - **`inventory-count.ubicacion-del-catalogo.spec.ts` en rojo** por el texto nuevo de la siembra de `openCount` (B): se arregla en la integración.
