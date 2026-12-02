@@ -7399,6 +7399,67 @@ Detalle: `docs/MODULOS/finanzas-mis-gastos-v2.md`. Sale de una auditoría en pro
 - [ ] **[GX.69.m]** ⚠️ Si una migración futura agrega columnas a `expense_proofs`, re-crear la vista.
 - [ ] **[GX.69.u]** Pantalla: decir de dónde sale el importe (`importe_fuente`: gasto / solicitud provisional).
 
+### 🔨 [GZ] · Gastos de MI sucursal y MI zona — 2026-12-02
+
+> **Pedido (Edgar, 2026-12-02, literal):** *«necesito un apartado en gastos para que las personas
+> correspondientes de cada zona o tienda vean los gastos de su sucursal o zona. el estado y todo»*.
+> Firmó D1–D4 el mismo día. **No abre fase**: entra como items sobre el frente de Gastos que ya
+> existe (el tablero creció +7 en 30 días y +14 en 90, con 0 cierres).
+>
+> **Lo que se midió en prod antes de escribir una línea** (sólo lectura, `system_identifier
+> 7688376744939610156`, 2026-12-02):
+>
+> · **El gasto sabe dónde ocurrió:** 2,743 de 2,743 vales de 90 días traen `sucursal`
+>   (00: 904 · 08: 534 · 06: 386 · 01: 223 · 07: 215 · 04: 124 · 03: 121 · 02: 119 · 05: 117).
+> · **La persona no sabía a qué sucursal pertenece su permiso:** `users.warehouse_code` lleno en
+>   125 de 290 activos, y `users.zona_id` **no sirve** — apunta a `public.zones`, que son zonas
+>   COMERCIALES de venta (LA PIEDAD RD, ZAMORA VECINAL, OFICINAS), no una agrupación de sucursales.
+> · **El alcance por área existe y está VACÍO:** `users.finance_expense_area_ids` en **0 de 290**.
+>   Sin `VER_ALL`, el filtro de `expense-comprobaciones.service.ts` devuelve lista vacía: hoy se ve
+>   todo o no se ve nada. Es la regla 20 otra vez (permiso declarado, nunca repartido).
+> · ⛔ **D1 (quitar `VER_ALL` a los roles de piso) se CANCELA: no había tal fuga.** La primera
+>   medición preguntó `permissions -> 'KEY' IS NOT NULL`, que sólo dice que la clave EXISTE, y
+>   reportó 10 roles y 59 personas viendo el gasto de toda la empresa. Medido por VALOR
+>   (`->> 'KEY' = true`), `FINANCE_EXPENSES_VER_ALL` está en **`false`** en `piso_tienda`,
+>   `surtidor`, `almacenista`, `auxiliar_tienda`, `promotor_ruta`, `auxiliar_compras` y
+>   `compras_operaciones`, y en `true` sólo en `superadmin` (7), `direccion` (3), `tesoreria` (1) y
+>   `auditor_externo` (0). Por las tres vías (rol · `identity.user_permissions` por persona ·
+>   god-mode): **33 personas ven algo de gastos, 13 de ellas ven todo**.
+> · **El problema real es el contrario del que se reportó:** `encargado_tienda` (10 personas, 10
+>   con sucursal) tiene `FINANCE_EXPENSES_CAPTURAR` = true y **`FINANCE_EXPENSES_VER` = false**:
+>   captura el gasto de su tienda y no puede ver en qué estado quedó.
+> · **Universo ≠ trabajo:** la Suite tiene 2,743 vales de 90 días, pero Kepler tiene **12,303
+>   `X-A-10` históricos** (81 % en la 00). Sin recorte de fecha: **NO MEDIDO** por periodo. Por D3
+>   la pantalla muestra todo el gasto de la sucursal, no sólo lo que nació en la Suite.
+
+- [x] **[GZ.1]** 🔨 **El mapa sucursal → zona, como VISTA derivada** (`finance.v_expense_scope`,
+  migración `20261202113111`). Sale de `commercial.warehouses` (`kepler_code` → `purchase_zone`):
+  **9 sucursales, 4 zonas** — Corporativo (00) · La Piedad (01–04) · Zamora (05–06) · Morelia
+  (07–08) — y **0** gastos de 90 días quedan huérfanos del mapa. No se copia ningún catálogo: si
+  Compras mueve una sucursal de zona, Gastos se entera solo. **Control negativo corrido:** sin la
+  poda `deleted_at IS NULL` la 07 aparece **dos veces** (`MD-32` también lleva `kepler_code` 07,
+  borrada el 2026-09-11) y cada gasto suyo se contaría doble; con la poda, 9 filas únicas. El
+  `SELECT` se ensayó en seco contra prod antes de escribir la migración. ⚠️ Con qué rol se conecta
+  la API dentro de k3s: **NO MEDIDO** (vive en el secreto del clúster); el único rol con `SELECT`
+  sobre `finance.*` es `dev_ro`, y es al que se le da. **Falta: aplicarla en prod** (una por una,
+  `apply-one-migration-prod.js`) — sin eso, NADA de lo de abajo existe para el usuario.
+- [ ] **[GZ.2]** ⬜ **Un solo alcance para Gastos** (`alcanceDeGastos(user)` → `todas | zonas[] |
+  sucursales[] | sólo lo mío`), que **reemplaza** el filtro por área hoy vacío. Se reparte **por
+  persona** (D2), no por rol: encargado = su tienda; supervisor y gerencia = sus sucursales.
+  ⛔ No cierra sin **prueba negativa corrida**: una persona de la 06 pide un folio de la 08 → 404,
+  y verificar el rojo rompiéndolo a propósito una vez.
+- [ ] **[GZ.3]** ⬜ **El filtro vive en el servidor**, en los cuatro endpoints de Gastos
+  (comprobaciones, historial, expediente, mis gastos). Nunca en la pantalla.
+- [ ] **[GZ.4]** ⬜ **Los conceptos de nómina y sueldos NO los ve el encargado** (D4), sólo
+  gerencia. Hoy nada los separa: hay que decidir contra qué columna se reconocen y medirlo.
+- [ ] **[GZ.5]** ⬜ **Pestaña «Gastos de mi sucursal»** en el shell de Gastos (`gastos-tabs.ts`):
+  estado (pedido → autorizado → aplicado en Kepler → comprobado, que ya vive en `expense_proofs` +
+  `kepler_*_status`), montos **con impuestos**, y selector de sucursal sólo si alcanza más de una.
+  Las 5 preguntas de `diseno` §0b, por escrito, antes de generar la interfaz.
+- [ ] **[GZ.6]** ⬜ **Repartir el permiso en prod** (regla 20): sin esto el módulo se despliega y no
+  le sirve a nadie. Los 10 `encargado_tienda` ya tienen `warehouse_code`; los de oficina que ven
+  todo no lo necesitan.
+
 ### 🔨 [GX.68] · el importe del vale lo dicta Kepler — 2026-10-05
 
 - [x] **[GX.68]** 🧪 Reporte: *«Claude Vision sigue cambiando el monto total de los vales»*. Medido en el
