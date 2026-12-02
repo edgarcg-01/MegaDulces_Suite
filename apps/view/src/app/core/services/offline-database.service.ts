@@ -240,6 +240,16 @@ export interface InventoryCatalogEntry {
   sku: string | null;
   product_name: string | null;
   location: string | null;
+  /**
+   * ⭐ `[ICR.Z1.19]` Lo que necesita la tarjeta para reconocer SIN esperar al servidor (catálogo del
+   * teléfono). Sin índice: Dexie no sube de versión. Ausentes = entrada vieja (sólo nombre y código).
+   * ⛔ Nunca existencia, teórico, conteos ni precio: el conteo es ciego.
+   */
+  brand_name?: string | null;
+  /** La unidad de ESTE código (el de la caja dice CJA). */
+  unit?: string | null;
+  unit_default?: string | null;
+  units_available?: { unit: string; factor: number | null; factor_origen: string | null; es_nativa: boolean }[];
 }
 
 @Injectable({ providedIn: 'root' })

@@ -9,6 +9,21 @@ import {
   hayCapturaMasNuevaSincronizada, rechazoVencido,
 } from './cola-de-captura.fallo';
 
+/**
+ * ⭐ `[ICR.Z1.19]` Un renglón de `GET counts/:id/catalog/telefono` (red lenta): lo que la tarjeta
+ * necesita para reconocer un escaneo sin esperar al servidor. ⛔ Ciego: sin existencia ni teórico.
+ */
+export interface CatalogoDelTelefono {
+  product_id: string | null;
+  sku: string | null;
+  product_name: string | null;
+  brand_name: string | null;
+  location: string | null;
+  unit_default: string | null;
+  units_available: { unit: string; factor: number | null; factor_origen: string | null; es_nativa: boolean }[];
+  barcodes: { barcode: string; unit: string | null }[];
+}
+
 /** `[ICR.T0]` Una captura con el nombre del producto, para no mostrarle a nadie un UUID. */
 export type CapturaConNombre = InventoryScanPending & { nombre: string | null };
 
@@ -170,6 +185,11 @@ export class InventoryOfflineService {
   private readonly foliosInactivos = new Map<string, string>();
   readonly online = signal(typeof navigator !== 'undefined' ? navigator.onLine : true);
   readonly syncing = signal(false);
+  /**
+   * ⭐ `[ICR.Z1.19]` El último envío falló de verdad (red o servidor): sólo entonces la franja dice
+   * «sin subir: se reintenta solo» y ofrece «Reintentar». Mientras algo va en camino es «Subiendo…».
+   */
+  readonly ultimoEnvioFallo = signal(false);
   readonly hasPending = computed(() => this.pending() > 0);
 
   /**
@@ -343,6 +363,30 @@ export class InventoryOfflineService {
       if (r.sku) entries.push({ id: `${countId}:sku:${String(r.sku).toUpperCase()}`, ...base });
     }
     if (entries.length) await this.db.inventoryCatalog.bulkPut(entries);
+  }
+
+  /**
+   * ⭐⭐ `[ICR.Z1.19]` Guarda el CATÁLOGO DEL TELÉFONO (red lenta): una entrada por cada código del
+   * producto —el de la caja con su unidad— más la de su SKU, con todo lo que la tarjeta necesita
+   * (marca, unidades con su factor verificado, unidad por omisión). Reusa `cacheFolioCatalog`, así que
+   * las llaves (exacta, normalizada y SKU) son las mismas de siempre. ⛔ Ciego: no trae existencia.
+   */
+  async cacheCatalogoDelTelefono(countId: string, filas: readonly CatalogoDelTelefono[]): Promise<void> {
+    const rows: Array<Omit<InventoryCatalogEntry, 'id' | 'count_id'>> = [];
+    for (const f of filas) {
+      const base = {
+        product_id: f.product_id, sku: f.sku, product_name: f.product_name, location: f.location,
+        brand_name: f.brand_name, unit_default: f.unit_default, units_available: f.units_available,
+      };
+      if (!f.barcodes.length) rows.push({ ...base, barcode: '', unit: null });
+      for (const b of f.barcodes) rows.push({ ...base, barcode: b.barcode, unit: b.unit });
+    }
+    await this.cacheFolioCatalog(countId, rows);
+  }
+
+  /** `[ICR.Z1.19]` Todo el catálogo guardado de un folio (para tenerlo en memoria y reconocer al instante). */
+  async catalogoDelFolio(countId: string): Promise<InventoryCatalogEntry[]> {
+    return this.db.inventoryCatalog.where('count_id').equals(countId).toArray();
   }
 
   /** Lazy-cache: guarda un producto resuelto online para futuros escaneos offline. */
@@ -988,6 +1032,8 @@ export class InventoryOfflineService {
     } finally {
       this.flushing = false;
       this.syncing.set(false);
+      // ⭐ `[ICR.Z1.19]` La franja dice la verdad: «sin subir: se reintenta solo» sólo tras un fallo REAL.
+      this.ultimoEnvioFallo.set(out.failed > 0);
       await this.refreshPending();
     }
     return out;

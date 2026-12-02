@@ -35,9 +35,17 @@ export type CuerpoDeCaptura = Record<string, unknown>;
  * Instala el servidor falso. Búsqueda por NOMBRE: «kinder» casa con Kinder (409 `CODIGO_AMBIGUO` con
  * candidatos, como `[ICR.M49]`); cualquier otro texto no casa (404). Un código desconocido da 404.
  */
-export async function servidorDelContador(page: Page, opts: { nombradoPorElSupervisor?: string } = {}): Promise<{ capturas: CuerpoDeCaptura[] }> {
+/**
+ * Opciones: `nombradoPorElSupervisor` (Z1.17) · `lento` = ms de retraso en CADA respuesta de `/api` (red
+ * lenta de las tiendas, Z1.19; se cambia en caliente con `registro.lento`) · `sinCatalogoDelTelefono`
+ * = el catálogo del teléfono viene vacío (caché vacío) · `resolveLento` = ms extra sólo en `/resolve`.
+ */
+export async function servidorDelContador(
+  page: Page,
+  opts: { nombradoPorElSupervisor?: string; lento?: number; sinCatalogoDelTelefono?: boolean; resolveLento?: number } = {},
+): Promise<{ capturas: CuerpoDeCaptura[]; lento: number; catalogoServido: boolean }> {
   const vistos = new Set<string>();
-  const registro = { capturas: [] as CuerpoDeCaptura[] };
+  const registro = { capturas: [] as CuerpoDeCaptura[], lento: opts.lento ?? 0, catalogoServido: false };
   const origen = new URL(ORIGEN).host;
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await page.context().route('**/*', async (route) => {
@@ -46,6 +54,17 @@ export async function servidorDelContador(page: Page, opts: { nombradoPorElSuper
     if (!u.pathname.startsWith('/api/')) return route.continue();
     const p = u.pathname;
     const base = '/api/commercial/inventory/counts';
+    // `[ICR.Z1.19]` La red lenta: cada respuesta de la API tarda lo mismo.
+    if (registro.lento > 0) await new Promise((r) => setTimeout(r, registro.lento));
+    if (p === `${base}/${FOLIO}/catalog/telefono`) {
+      registro.catalogoServido = true;
+      if (opts.sinCatalogoDelTelefono) return json(route, []);
+      const fila = (prod: typeof FERRERO, codigos: { barcode: string; unit: string | null }[]) => ({
+        product_id: prod.product_id, sku: prod.sku, product_name: prod.product_name, brand_name: prod.brand_name, location: prod.location,
+        unit_default: prod.unit_default, units_available: prod.units_available, barcodes: codigos,
+      });
+      return json(route, [fila(FERRERO, [{ barcode: '8000500003787', unit: 'PZA' }]), fila(KINDER, [{ barcode: '8000500167106', unit: 'PZA' }])]);
+    }
     if (p === '/api/users/me/access') return json(route, { permissions: { COMMERCIAL_INVENTORY_CONTAR: true } });
     if (p === `${base}/mine`) return json(route, [{ id: FOLIO, folio: 'INV-0042', warehouse_id: 'w-1', warehouse_name: 'Yurécuaro', type: 'full', status: 'counting', current_pass: 1, blind_double_count: true }]);
     if (p === `${base}/${FOLIO}/count-progress`) return json(route, { folio: 'INV-0042', status: 'counting', current_pass: 1, total: 100, counted: 0, remaining: 100, mine: 0 });
@@ -60,6 +79,7 @@ export async function servidorDelContador(page: Page, opts: { nombradoPorElSuper
       return json(route, { q, aisle_id: u.searchParams.get('aisle_id'), modo: q ? 'busqueda' : 'nada', productos, total: productos.length, total_es_minimo: false, aproximado: false, sugerencia: null, en_el_anaquel: null });
     }
     if (p === `${base}/resolve`) {
+      if (opts.resolveLento) await new Promise((r) => setTimeout(r, opts.resolveLento));
       const porId = POR_ID[u.searchParams.get('product_id') ?? u.searchParams.get('productId') ?? ''];
       if (porId) return json(route, porId);
       const q = u.searchParams.get('barcode') ?? '';

@@ -29,7 +29,9 @@ import type { AvisoDeCaptura, CapturaConNombre, CausaDeReintento } from '../../.
 import { AuthService } from '../../../core/services/auth.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
-import type { InventoryScanPending } from '../../../core/services/offline-database.service';
+import type { InventoryCatalogEntry, InventoryScanPending } from '../../../core/services/offline-database.service';
+// `[ICR.Z1.19]` La misma normalización del código que el catálogo guardado (el cero que agrega el lector).
+import { normalizarCodigoDeBarras } from '../../../core/services/codigo-de-barras-normalizado';
 import { cuentaDeConversion, type CuentaDeConversion } from './conteo-cuenta-de-conversion';
 import { rotulosDeUnidad as decidirRotulosDeUnidad, type RotuloDeUnidad } from './conteo-rotulo-de-unidad';
 import { avancePublicado, type AvancePublicado } from './conteo-avance-publicado';
@@ -276,8 +278,13 @@ interface CandidatoDeBusqueda {
             @if (!offline.online()) {
               <span><i class="pi pi-wifi"></i> Sin conexión · <b>{{ offline.pending() }}</b> sin subir — se guardan aquí y se suben al reconectar.</span>
             } @else {
-              <span><i class="pi pi-sync pi-spin"></i> <b>{{ offline.pending() }}</b> sin subir…</span>
-              <button pButton [text]="true" size="small" class="ic-net-retry" (click)="retrySync()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
+              <!-- [ICR.Z1.19] Mientras va en camino es «Subiendo N…» (neutro); «sin subir» y [Reintentar] SOLO tras un fallo real. -->
+              @if (offline.ultimoEnvioFallo() && !offline.syncing()) {
+                <span><i class="pi pi-exclamation-circle" aria-hidden="true"></i> <b>{{ offline.pending() }}</b> sin subir: se reintenta solo</span>
+                <button pButton [text]="true" size="small" class="ic-net-retry" (click)="retrySync()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
+              } @else {
+                <span class="ic-net-subiendo"><i class="pi pi-cloud-upload" aria-hidden="true"></i> Subiendo <b>{{ offline.pending() }}</b>…</span>
+              }
             }
           </div>
         }
@@ -656,13 +663,17 @@ interface CandidatoDeBusqueda {
                   <span class="ic-nube" role="status"><i class="pi" [class.pi-cloud-upload]="offline.online()" [class.pi-ban]="!offline.online()" aria-hidden="true"></i> @if (!offline.online()) {Sin señal · }{{ porSubir() }} por subir</span>
                 }
               } @else if (pidiendoRack()) {
-                <span class="ic-rack-esperando"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando tu anaquel…</span>
+                <span class="ic-rack-esperando"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Pidiendo tu siguiente anaquel…</span>
               } @else if (colaAgotada()) {
                 <!--
                   [ICR.M8b] El hueco se DECLARA (regla 11): «no queda nada» y «no te toca nada»
                   son cosas distintas, y el servidor las distingue. El motivo viene de el.
                 -->
                 <span class="ic-sin-racks"><i class="pi pi-flag" aria-hidden="true"></i> {{ colaAgotada() }}</span>
+                <!-- [ICR.Z1.19] Si la red no contestó a tiempo, un toque para volver a pedir (nunca pantalla congelada). -->
+                @if (pedirRackFallo()) {
+                  <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="ic-rack-reintentar" (click)="reintentarPedirRack()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
+                }
               } @else {
                 <span class="ic-sin-racks"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Sin anaquel asignado: avisa al supervisor</span>
               }
@@ -787,7 +798,10 @@ interface CandidatoDeBusqueda {
                 }
               </div>
             } @else if (notFound()) {
-              @if (!offline.online()) {
+              @if (servidorNoContesto() && offline.online()) {
+                <!-- [ICR.Z1.19] La red no contesto en 3 s: se anota por codigo y se identifica al subir (igual que sin senal). -->
+                <div class="ic-prod ic-prod-warn"><i class="pi pi-clock" aria-hidden="true"></i> <span class="ic-prod-texto">La red está lenta: anótalo y se identifica al subir.</span></div>
+              } @else if (!offline.online()) {
                 <div class="ic-prod ic-prod-warn"><i class="pi pi-cloud" aria-hidden="true"></i> <span class="ic-prod-texto">Sin conexión — se registra y se identifica al subir.</span></div>
               } @else {
                 <!-- [ICR.Z1.16] Auditoria visual del PM (pm-10): el texto va en UN span; suelto, el flex lo partia en tres columnas. -->
@@ -3052,16 +3066,21 @@ export class ComercialInventoryCountComponent {
     const id = this.selectedFolioId();
     if (!id) return;
     this.pidiendoRack.set(true);
+    this.pedirRackFallo.set(false);
     this.svc.rackNext(id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      // ⭐ `[ICR.Z1.19]` Con red lenta, un tiempo límite: nunca «Pidiendo…» para siempre.
+      .pipe(timeout(10_000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => { this.pidiendoRack.set(false); this.aplicarRespuestaDeLaCola(r); },
         error: (e) => {
           this.pidiendoRack.set(false);
           this.rackActual.set(null);
+          this.pedirRackFallo.set(true);
           // ⚠️ El hueco se DECLARA: sin rack se puede contar igual (cae en el montón), pero la
           // persona tiene que saber que está contando sin reparto, no creer que es lo normal.
-          this.colaAgotada.set('No se pudo pedir tu anaquel: avisa al supervisor');
+          this.colaAgotada.set((e as { name?: string })?.name === 'TimeoutError'
+            ? 'La red no contestó a tiempo. Toca «Reintentar»'
+            : 'No se pudo pedir tu anaquel: avisa al supervisor');
           this.toast.add({ severity: 'warn', summary: 'Sin anaquel asignado', detail: e?.error?.message });
         },
       });
@@ -3360,7 +3379,7 @@ export class ComercialInventoryCountComponent {
    * (auditoría visual pm-04/05) La cantidad y «Anotar» aparecen con un producto que anotar: uno
    * reconocido, o un código sin red (se identifica al subir). Antes salían desde el principio con un 0.
    */
-  readonly puedeAnotar = computed(() => !!this.resolved() || this.sinNombre() || (this.notFound() && !this.offline.online()));
+  readonly puedeAnotar = computed(() => !!this.resolved() || this.sinNombre() || (this.notFound() && (!this.offline.online() || this.servidorNoContesto())));
   /** Al aparecer la cantidad, el foco va a ella (el campo no existe antes de reconocer el producto). */
   private readonly focoALaCantidad = effect(() => {
     if (!this.puedeAnotar()) return;
@@ -3407,6 +3426,46 @@ export class ComercialInventoryCountComponent {
   codigoParaAnotar(): string {
     return this.codigoCruzado() ?? this.code().trim();
   }
+  // ── ⭐⭐ `[ICR.Z1.19]` RED LENTA ─────────────────────────────────────────────────────────────────
+  /** El servidor no contestó en 3 s al reconocer: se anota POR CÓDIGO y se identifica al subir. */
+  readonly servidorNoContesto = signal(false);
+  /** «Dame el siguiente» no contestó (o falló): se ofrece «Reintentar». */
+  readonly pedirRackFallo = signal(false);
+  reintentarPedirRack() { this.pedirRack(); }
+  /** El catálogo del teléfono en MEMORIA (llaves: código exacto, normalizado y `sku:`), para reconocer sin esperar. */
+  private catalogoEnMemoria = new Map<string, InventoryCatalogEntry>();
+  /** Carga a memoria el catálogo guardado del folio (lo que haya, aunque sea de una jornada anterior). */
+  private cargarCatalogoEnMemoria(countId: string) {
+    this.offline.catalogoDelFolio(countId)
+      .then((filas) => {
+        const m = new Map<string, InventoryCatalogEntry>();
+        for (const e of filas) m.set(e.id.slice(countId.length + 1), e);
+        this.catalogoEnMemoria = m;
+      })
+      .catch(() => { /* sin catálogo: se pregunta al servidor */ });
+  }
+  /**
+   * Reconoce en el teléfono, SIN esperar a la red: sólo si la entrada trae las unidades (catálogo del
+   * teléfono). Con el código de la caja, la unidad es la caja. `true` = reconocido.
+   */
+  private reconocerEnElTelefono(codigo: string): boolean {
+    const c = codigo.trim();
+    const e = this.catalogoEnMemoria.get(c) ?? this.catalogoEnMemoria.get(normalizarCodigoDeBarras(c) ?? '') ?? this.catalogoEnMemoria.get('sku:' + c.toUpperCase());
+    if (!e?.product_id || !e.units_available?.length) return false;
+    const p = {
+      product_id: e.product_id, sku: e.sku, product_name: e.product_name, brand_name: e.brand_name ?? null,
+      location: e.location, unit_sale: e.unit_default ?? null, unit_default: e.unit_default ?? null,
+      units_available: e.units_available,
+    } as ResolvedProduct;
+    this.resolved.set(p);
+    this.resolving.set(false);
+    this.senal('reconocido');
+    this.otraUnidadAbierta.set(false);
+    this.unidad.set(e.unit || this.ultimaUnidadUsada(p.product_id, p.units_available ?? []) || p.unit_default || null);
+    this.unidadConfirmada.set(true);
+    return true;
+  }
+
   // ── `[ICR.Z1.18]` La hoja «Buscar producto» (agente T) ────────────────────────────────────────
   readonly buscadorAbierto = signal(false);
   readonly buscadorTexto = signal('');
@@ -3436,6 +3495,7 @@ export class ComercialInventoryCountComponent {
    * el «sin nombre», un código cruzado viejo (si lo nuevo es un código) y los avisos de nombradas.
    */
   private limpiarAlEscanear() {
+    this.servidorNoContesto.set(false);
     this.anotado.set(null);
     this.noAnotado.set(null);
     this.partesAnteriores.set([]);
@@ -3448,7 +3508,7 @@ export class ComercialInventoryCountComponent {
    * código de barras, queda como el ESCANEADO (viaja con el producto que se elija, o «sin nombre»).
    */
   private buscarTrasNoReconocido(texto: string) {
-    if (!this.offline.online() || this.buscadorAbierto()) return;
+    if (!this.offline.online() || this.buscadorAbierto() || this.servidorNoContesto()) return;
     if (/^\d{6,14}$/.test(texto)) this.codigoCruzado.set(texto);
     this.abrirBuscador(texto);
   }
@@ -3658,7 +3718,8 @@ export class ComercialInventoryCountComponent {
     if (!id || this.cerrandoRack()) return;
     this.cerrandoRack.set(true);
     this.svc.rackFinish(id, actual?.aisle_id ?? null, nivelesVacios ? { niveles_vacios: nivelesVacios } : {})
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      // ⭐ `[ICR.Z1.19]` Con red lenta, un tiempo límite: el anaquel sigue siendo tuyo y se puede volver a tocar.
+      .pipe(timeout(15_000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
           this.cerrandoRack.set(false);
@@ -3772,7 +3833,31 @@ export class ComercialInventoryCountComponent {
     // enteraba escaneando. No se fuerza la descarga —no hay cómo—: se declara.
     if (!id) { this.refreshCatalogoLocal(); return; }
     if (!this.offline.online()) { this.catalogoEstado.set('sin_red'); this.refreshCatalogoLocal(); return; }
-    this.catalogoEstado.set('bajando');
+    // ⭐ `[ICR.Z1.19]` Lo que ya estaba guardado sirve desde YA (reconocer sin esperar); la descarga lo refresca.
+    this.cargarCatalogoEnMemoria(id);
+    if (this.catalogoEstado() !== 'listo' || !this.catalogoEnMemoria.size) this.catalogoEstado.set('bajando');
+    this.svc.inventoryCatalogoDelTelefono(id)
+      .pipe(timeout(60_000), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (filas) => this.offline.cacheCatalogoDelTelefono(id, filas)
+          .then(() => { this.catalogoEstado.set('listo'); this.refreshCatalogoLocal(); this.cargarCatalogoEnMemoria(id); })
+          .catch(() => this.prefetchCatalogoDeSiempre(id)),
+        // Servidor sin la ruta nueva (o falló): el catálogo de siempre.
+        error: () => this.prefetchCatalogoDeSiempre(id),
+      });
+  }
+
+  /** ⭐ `[ICR.Z1.19]` Cada 10 min, de fondo y en silencio, se refresca el catálogo del teléfono. */
+  private readonly refrescoDelCatalogo = (() => {
+    const t = setInterval(() => {
+      if (this.sessionActive() && this.offline.online() && this.selectedFolioId()) this.prefetchCatalog();
+    }, 10 * 60_000);
+    this.destroyRef.onDestroy(() => clearInterval(t));
+    return t;
+  })();
+
+  /** El catálogo de siempre (sin unidades): respaldo cuando el del teléfono no se pudo bajar. */
+  private prefetchCatalogoDeSiempre(id: string) {
     this.svc.inventoryCounterCatalog(id)
       .pipe(timeout(25_000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -3868,11 +3953,13 @@ export class ComercialInventoryCountComponent {
     this.unidad.set(null);
     this.unidadConfirmada.set(false);
     this.candidatos.set([]);
+    // ⭐⭐ `[ICR.Z1.19]` Primero en el TELÉFONO, al instante; al servidor sólo si aquí no está.
+    if (this.reconocerEnElTelefono(barcode)) return;
     // `[ICR.M49]` El folio viaja: sin el, el servidor no puede buscar por NOMBRE (ese nivel
     // solo mira los productos del folio) y la pantalla contesta "no reconocido" por algo que
     // al capturar si resuelve.
     this.svc.resolveInventoryProduct(barcode, { countId: id })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(timeout(2_500), takeUntilDestroyed(this.destroyRef)) // [ICR.Z1.19] sin respuesta en 2.5 s (meta: no congelar más de 3): se anota y se identifica al subir
       .subscribe({
         next: (p) => {
           this.resolved.set(p);
@@ -3889,6 +3976,7 @@ export class ComercialInventoryCountComponent {
           });
         },
         error: async (err: unknown) => {
+          this.servidorNoContesto.set((err as { name?: string })?.name === 'TimeoutError');
           // `[ICR.M49]` Varios productos casaron: se pregunta aqui mismo, no despues.
           const cuerpo = (err as { error?: Record<string, unknown> })?.error ?? {};
           const lista = Array.isArray(cuerpo['candidates']) ? (cuerpo['candidates'] as CandidatoDeBusqueda[]) : [];

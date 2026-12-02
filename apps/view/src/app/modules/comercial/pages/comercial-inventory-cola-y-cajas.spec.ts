@@ -428,7 +428,10 @@ describe('[ICR.M3] la captura dice en qué rack se hizo', () => {
     const pedir = CONTEO.slice(CONTEO.indexOf('private pedirRack() {'), CONTEO.indexOf('private aplicarRespuestaDeLaCola('));
     expect(pedir, 'no se encontró pedirRack()').not.toBe('');
     expect(pedir).toContain('this.rackActual.set(null);');
-    expect(pedir).toContain("this.colaAgotada.set('No se pudo pedir tu anaquel: avisa al supervisor');");
+    // `[ICR.Z1.19]` Red lenta: si fue tiempo agotado, se dice y se ofrece «Reintentar»; si no, el aviso de siempre.
+    expect(pedir).toContain("'La red no contestó a tiempo. Toca «Reintentar»'");
+    expect(pedir).toContain("'No se pudo pedir tu anaquel: avisa al supervisor'");
+    expect(pedir).toContain('this.pedirRackFallo.set(true);');
     // Y registrar NO exige rack: `submit()` no sale por no tenerlo.
     const registrar = CONTEO.slice(CONTEO.indexOf('async submit() {'));
     const cuerpo = registrar.slice(0, registrar.indexOf('\n  }\n'));

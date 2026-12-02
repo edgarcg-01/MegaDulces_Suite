@@ -17,6 +17,7 @@ export const MAX_ANAQUELES_PRUEBA = 3;
 import type { ViajesTlmkResponse } from '@megadulces/contracts';
 // `[ICR.Z1.16]` Ayuda por niveles: los tipos viven con sus reglas (sin Angular, probadas).
 import type { AyudaDeLaCola, MiParteCerrada, RepartoDeLaCola } from './pages/conteo-ayuda';
+import type { CatalogoDelTelefono } from '../../core/services/inventory-offline.service';
 import type { IncomeGroupBy as IncomeGroupByT, IncomeReport as IncomeReportT, IncomeTree as IncomeTreeT, IncomeTreeChildren as IncomeTreeChildrenT, IncomeDocumento as IncomeDocumentoT, IncomeSources as IncomeSourcesT, IncomeRecon as IncomeReconT, IncomeReconDetalle as IncomeReconDetalleT, IncomeGrain as IncomeGrainT } from '@megadulces/contracts';
 
 // ── Tipos compartidos ────────────────────────────────────────────────
@@ -1806,6 +1807,13 @@ export class ComercialService {
   /** Catálogo blind-safe del folio (sku/barcode/nombre/ubic., sin existencia) para pre-cache offline. */
   inventoryCounterCatalog(countId: string) {
     return this.http.get<InventoryCatalogRow[]>(`${this.base}/inventory/counts/${countId}/catalog`);
+  }
+  /**
+   * ⭐ `[ICR.Z1.19]` El catálogo del TELÉFONO (red lenta): con códigos de caja, unidades con factor
+   * verificado y unidad por omisión, para reconocer un escaneo sin esperar al servidor. Ciego.
+   */
+  inventoryCatalogoDelTelefono(countId: string) {
+    return this.http.get<CatalogoDelTelefono[]>(`${this.base}/inventory/counts/${countId}/catalog/telefono`);
   }
 
   /**
