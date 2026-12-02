@@ -277,7 +277,21 @@ export interface ResultadoCompuerta {
   /** Lo que apaga la compuerta antes de mirar las condiciones (lectura, frescura, tipo de folio). */
   bloqueos: string[];
   condiciones: CondicionEvaluada[];
+  /**
+   * ⭐ `[ICR.Z1.25]` Las condiciones INFORMATIVAS que no se cumplieron (o no se midieron) al momento de
+   * leer: no impiden firmar, pero se DECLARAN (regla 11) y quedan escritas en el acta.
+   */
+  pendientes_informativos: string[];
 }
+
+/**
+ * ⭐⭐ `[ICR.Z1.25]` Edgar, prueba de campo 2-dic: *«agilicemos el proceso, hoy ni siquiera se puede
+ * cerrar un folio porque los pasos del supervisor o no se pueden completar o son complejos»*.
+ * Para firmar el acta BLOQUEAN sólo: los anaqueles cerrados (`ubicaciones`) y lo anotado sin nombre
+ * (en `bloqueos`). Recuentos, sobrantes, fuera de recorrido y muestra pasan a INFORMATIVAS: se
+ * calculan y se muestran con su estado, no frenan, y lo que quedó sin hacer se declara en el acta.
+ */
+export const CONDICIONES_QUE_BLOQUEAN: readonly ClaveDeCondicion[] = ['ubicaciones_cerradas'];
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // Textos (los literales de F4; un solo lugar)
@@ -905,14 +919,22 @@ export function evaluarCompuerta(entrada: EntradaCompuerta, opciones: OpcionesCo
       ];
 
   const cumplidas = condiciones.filter((c) => c.cumplida).length;
-  const puede = bloqueos.length === 0 && cumplidas === 5 && condiciones.every((c) => c.estado === 'cumplida');
+  const queBloquean = condiciones.filter((c) => CONDICIONES_QUE_BLOQUEAN.includes(c.clave));
+  const informativas = condiciones.filter((c) => !CONDICIONES_QUE_BLOQUEAN.includes(c.clave));
+  const pendientesInformativos = informativas
+    .filter((c) => c.estado !== 'cumplida')
+    .map((c) => (c.estado === 'no_medida' ? `${c.nombre} (sin medir)` : c.nombre));
+  const puede = bloqueos.length === 0 && queBloquean.length > 0 && queBloquean.every((c) => c.estado === 'cumplida');
 
   let texto: string;
-  if (puede) texto = 'Ya puedes generar el acta de cobertura.';
+  if (puede)
+    texto = pendientesInformativos.length
+      ? `Ya puedes generar el acta de cobertura. Quedará escrito que no se hizo: ${unir(pendientesInformativos)}.`
+      : 'Ya puedes generar el acta de cobertura.';
   else if (!entrada.lectura.ok) texto = frescura.texto;
   else {
-    const trabajo = condiciones.map((c) => c.trabajo).filter((t): t is string => !!t);
-    const sinMedir = condiciones.filter((c) => c.estado === 'no_medida').map((c) => c.nombre);
+    const trabajo = queBloquean.map((c) => c.trabajo).filter((t): t is string => !!t);
+    const sinMedir = queBloquean.filter((c) => c.estado === 'no_medida').map((c) => c.nombre);
     const partes = [
       'Todavía no puedes aplicar el cero.',
       trabajo.length ? `${faltan(unir(trabajo))}.` : '',
@@ -928,5 +950,6 @@ export function evaluarCompuerta(entrada: EntradaCompuerta, opciones: OpcionesCo
     frescura,
     bloqueos,
     condiciones,
+    pendientes_informativos: pendientesInformativos,
   };
 }

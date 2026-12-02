@@ -56,7 +56,7 @@ import {
 // cuál respuesta rige es la del contrato, la misma que leen su pantalla y los demás consumidores.
 import { resolverDefinicion, type RespuestaDefinicion } from '@megadulces/contracts';
 import { CODIGO_FOLIO_DE_PRUEBA } from '@megadulces/contracts';
-import { leerAnaquelesParaPrueba, leerProductosDeLosRacks, leerRacksElegidos } from './folio-de-prueba.sql';
+import { anaquelesSinCerrar, leerAnaquelesParaPrueba, leerProductosDeLosRacks, leerRacksElegidos } from './folio-de-prueba.sql';
 // `[ICR.Z1.8]` La causa que investiga abre su expediente con la MISMA función que `fromCount`.
 import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
 import { capturasVivasConNivel } from './niveles-del-rack';
@@ -6108,7 +6108,45 @@ ${cal.nota}` : cal.nota } : {}),
       const col = pass >= 2 ? 'count_2' : 'count_1';
 
       /*
-        ⭐⭐ `[ICR.M38]` **«Faltan 12» no sirve si no se puede llegar a esos 12.**
+        ⭐⭐ `[ICR.Z1.24]` **Cuadre a cero: la vuelta se termina por ANAQUELES cerrados.** Lo que nadie
+        encontró pasa a cero (y la compuerta pide su recuento antes del acta), así que «faltan N
+        productos por contar» no aplica: frenaba el paso a la vuelta 2 de un folio con todos sus
+        anaqueles cerrados (Edgar, prueba de campo 2-dic, INV-2026-00020: 3 de 3 cerrados, 34 de
+        143 productos sin encontrar). Lo que sí frena: un anaquel sin cerrar.
+      */
+      if (esCuadreACero(count)) {
+        const r = await anaquelesSinCerrar(trx, countId, pass);
+        if ((r.total === 0 || r.abiertos.length > 0) && !motivoForzar) {
+          const muestra = r.abiertos.slice(0, 25).map((codigo) => ({ sku: null, nombre: `Anaquel ${codigo} sin cerrar`, rack: codigo, tramos: 0 }));
+          throw new ConflictException({
+            statusCode: 409,
+            error: 'Conflict',
+            code: 'FASE_INCOMPLETA',
+            fase: pass,
+            total_sin_contar: r.abiertos.length,
+            faltantes: muestra,
+            mostrados: muestra.length,
+            message: r.total === 0
+              ? `Vuelta ${pass}: todavía no se ha repartido ningún anaquel.`
+              : `Vuelta ${pass}: faltan ${r.abiertos.length} anaquel(es) por cerrar: ${r.abiertos.slice(0, 10).join(', ')}${r.abiertos.length > 10 ? ', …' : ''}.`,
+          });
+        }
+        if (motivoForzar && r.abiertos.length > 0) {
+          const quien = this.tenantCtx.get()?.username || this.userId() || 'sin usuario';
+          await trx('commercial.inventory_counts').where({ id: countId }).update({
+            notes: trx.raw(
+              `concat_ws(chr(10), NULLIF(notes, ''), ?::text || to_char(now() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI') || ?::text)`,
+              [`[Avance forzado] Vuelta ${pass} con ${r.abiertos.length} anaquel(es) sin cerrar (${r.abiertos.slice(0, 10).join(', ')}) · ${quien} · `, ` · Motivo: ${motivoForzar}`],
+            ),
+            updated_at: trx.fn.now(),
+            updated_by: this.userId(),
+          });
+        }
+      }
+
+      /*
+        ⭐⭐ `[ICR.M38]`
+ **«Faltan 12» no sirve si no se puede llegar a esos 12.**
 
         Edgar, cerrando el ensayo: *«no deja cerrar porque marca que faltan productos, pero
         dejemos cerrar con advertencia, o que diga dónde están los productos o lo que falta»*.
@@ -6128,7 +6166,7 @@ ${cal.nota}` : cal.nota } : {}),
         «sin anaquel» en TODOS los renglones. Si un producto está en varios pasillos se listan
         todos sus códigos; si de verdad no tiene ubicación, se dice.
       */
-      const faltantes = await trx('commercial.inventory_count_items as i')
+      const faltantes = esCuadreACero(count) ? [] : await trx('commercial.inventory_count_items as i')
         .leftJoin('public.products as p', 'p.id', 'i.product_id')
         .joinRaw(`LEFT JOIN LATERAL (${UBICACION_DEL_PRODUCTO} AND v.product_id = i.product_id) ub ON TRUE`, [
           count.warehouse_id,

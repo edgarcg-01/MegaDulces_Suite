@@ -91,3 +91,35 @@ export async function leerAnaquelesParaPrueba(trx: Knex.Transaction, warehouseId
   )) as { rows: FilaAnaquelParaPrueba[] };
   return rows;
 }
+
+/**
+ * ⭐⭐ `[ICR.Z1.24]` **En cuadre a cero, la vuelta termina cuando se cierran los ANAQUELES, no cuando
+ * cada producto tiene número.** Edgar, prueba de campo 2-dic: *«no deja pasar al paso 2 … no podemos
+ * pedir que falta contar producto porque nuestro inventario se supone es a cuadre a cero»*. Lo que
+ * nadie encontró pasa a cero (con su recuento en la compuerta), así que «faltan N productos por
+ * contar» es un bloqueo falso; el universo es el mapa (las filas de la cola, sin el montón).
+ *
+ * Devuelve cuántos anaqueles tiene el folio y cuáles NO están cerrados (`done`) en `pass`.
+ */
+export async function anaquelesSinCerrar(
+  trx: Knex.Transaction,
+  countId: string,
+  pass: number,
+): Promise<{ total: number; abiertos: string[] }> {
+  const { rows } = (await trx.raw(
+    `WITH u AS (SELECT DISTINCT aisle_id FROM commercial.inventory_count_rack_state
+                 WHERE count_id = ? AND aisle_id IS NOT NULL)
+     SELECT u.aisle_id, ${ROTULO_DEL_RACK} AS codigo,
+            (s.status IS NOT DISTINCT FROM 'done') AS cerrado
+       FROM u
+       LEFT JOIN commercial.inventory_count_rack_state s
+              ON s.count_id = ? AND s.aisle_id = u.aisle_id AND s.pass = ?
+       LEFT JOIN commercial.warehouse_bins b ON b.id = u.aisle_id
+      ORDER BY 2`,
+    [countId, countId, pass],
+  )) as { rows: { aisle_id: string; codigo: string | null; cerrado: boolean }[] };
+  return {
+    total: rows.length,
+    abiertos: rows.filter((r) => !r.cerrado).map((r) => r.codigo || 'anaquel sin rótulo'),
+  };
+}

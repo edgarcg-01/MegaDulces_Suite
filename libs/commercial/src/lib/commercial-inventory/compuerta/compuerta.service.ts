@@ -111,6 +111,8 @@ export interface CompuertaDelFolio {
   frescura: ResultadoCompuerta['frescura'];
   bloqueos: string[];
   condiciones: CondicionDelSupervisor[];
+  /** `[ICR.Z1.25]` Lo informativo que no se cumplió: no frena la firma; queda escrito en el acta. */
+  pendientes_informativos: string[];
   /** Las piezas que dependen de una migración o de otra columna y no se pudieron leer. */
   no_medido: string[];
   recuentos: RecuentoRegistrado[];
@@ -466,6 +468,7 @@ export class InventoryGateService {
       frescura: r.frescura,
       bloqueos: r.bloqueos,
       condiciones,
+      pendientes_informativos: r.pendientes_informativos,
       no_medido: noMedido,
       recuentos: recuentos.map((x) => ({ ...x, recontado_por: nombre(x.recontado_por) })),
       fuera_de_recorrido: e.fuera_de_recorrido.medido ? e.fuera_de_recorrido.datos : [],
@@ -597,7 +600,7 @@ export class InventoryGateService {
           pass: Number(f.current_pass) || 1,
           signed_by: uid,
           read_at: c.leida_en,
-          gate: JSON.stringify({ veredicto: c.veredicto, frescura: c.frescura, condiciones: c.condiciones.map(({ faltan, ...resto }) => ({ ...resto, faltan_total: faltan.total })) }),
+          gate: JSON.stringify({ veredicto: c.veredicto, frescura: c.frescura, firmado_con_pendientes: c.pendientes_informativos, condiciones: c.condiciones.map(({ faltan, ...resto }) => ({ ...resto, faltan_total: faltan.total })) }),
           created_by: uid,
           updated_by: uid,
         })
