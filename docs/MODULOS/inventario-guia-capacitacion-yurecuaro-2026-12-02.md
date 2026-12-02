@@ -103,7 +103,7 @@
    - Donde coinciden, queda confirmado.
    - Donde no coinciden, o se alejan mucho de lo esperado, aparece como **diferencia**: mándala a **recontar con alguien que no contó ese producto**.
    - Si después de recontar sigue sin cuadrar, **resuélvela a mano** con el lápiz: **cantidad final y motivo**.
-8. **Reconciliar (cerrar)**: lo hace **una persona con la llave de cierre que NO contó ni resolvió diferencias**. Si el sistema no deja cerrar, te dice por qué (falta contar algo, hay diferencias abiertas, etc.).
+8. **Reconciliar (cerrar)**: lo hace **una persona con la llave de cierre que NO contó ni resolvió diferencias**. Si el sistema no deja cerrar, te dice por qué (falta contar algo, hay diferencias abiertas, etc.). ⛔ **Después de reconciliar, nadie vuelve a tocar «Calcular discrepancias»**: hoy reabre el folio y el ajuste se aplicaría dos veces.
 9. **Después del cierre**: el archivo para Kepler lo genera Sistemas y alguien lo captura en Kepler. **Hasta que se capture, el inventario no está terminado.**
 
 ### Lo que NO hace el supervisor
@@ -143,6 +143,7 @@
 | Sin señal, una corrección puede perder contra la captura vieja | **No corregir ni borrar sin señal** | En corrección |
 | Una captura que el servidor rechaza se queda «sin subir» para siempre | Avisar al supervisor si el número no baja | En corrección |
 | No hay botón para liberar un anaquel de alguien que se fue | **«Terminé» antes de irse** | En corrección |
+| «Calcular discrepancias» reabre un folio ya reconciliado y el ajuste se aplicaría dos veces | **Después de reconciliar, nadie lo vuelve a tocar** | Corregido; siguiente versión |
 
 ---
 
