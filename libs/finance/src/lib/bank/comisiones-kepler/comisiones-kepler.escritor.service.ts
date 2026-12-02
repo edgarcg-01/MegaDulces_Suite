@@ -5,9 +5,11 @@ import { TenantContextService, TenantKnexService, toMxDateKey, todayMx } from '@
 import { KeplerGastoSinkAdapter } from '../../expense-proofs/comprobacion-kepler/kepler-gasto-sink.adapter';
 import { KeplerSolicitudGastoSinkAdapter } from '../../expense-proofs/solicitud-kepler/kepler-solicitud-gasto-sink.adapter';
 import { KeplerPagoSinkAdapter } from '../../payment-calendar/kepler-pago/kepler-pago-sink.adapter';
-import { entregasDelDia, marcaDeComisiones, type EntregasDelDia } from './comisiones-kepler.escritor';
+import { entregasDelDia, marcaDeComisiones, type EntregasDelDia, type PagoDeCargo } from './comisiones-kepler.escritor';
 import { ComisionesKeplerService } from './comisiones-kepler.service';
-import type { DiaPropuesta, PropuestaComisiones } from './comisiones-kepler.query';
+import { leerGastoDeFinanzas, type DiaPropuesta, type PropuestaComisiones } from './comisiones-kepler.query';
+// `[CB.62.11b]` La decisión de qué pagos le faltan al gasto de Finanzas vive en su pieza pura, con sus pruebas.
+import { gastoDeFinanzasDelDia, pagosQueFaltan, type GastoDeFinanzas } from './terminar-gasto-de-finanzas';
 
 /**
  * `[CB.62.4]` C2 — **La Suite escribe en Kepler las comisiones de la terminal que nadie ha capturado.**
@@ -138,6 +140,29 @@ export interface ResultadoGeneracion {
   propuesta: PropuestaComisiones;
 }
 
+
+/**
+ * `[CB.62.11b]` El freno de terminar gastos de FINANZAS. ⛔ Nace apagado y es **distinto** del de `generar`:
+ * encender la escritura de comisiones no debe encender, de paso, escribir contra documentos de otra persona.
+ */
+export function terminarDeFinanzasEncendido(env: Readonly<Record<string, string | undefined>>): boolean {
+  return (env['KEPLER_COMISIONES_TERMINAR_FINANZAS'] ?? '').trim() === 'encendida';
+}
+
+/** Lo que pasó con un gasto de Finanzas. `en_seco` es la corrida del canario: decidió y no escribió. */
+export type ResultadoGastoDeFinanzas =
+  | { estado: 'escrito'; llave: string; sucursal: string; dia_venta: string; gasto: string; pagos: { cargo: string; folio: string }[]; total: number }
+  | { estado: 'en_seco'; llave: string; sucursal: string; dia_venta: string; gasto: string; pagos: number; total: number }
+  | { estado: 'apagado'; llave: string; sucursal: string; dia_venta: string; gasto: string; motivo: string }
+  | { estado: 'rechazado'; llave: string; sucursal: string; dia_venta: string; gasto: string; motivo: string };
+
+export interface ResultadoTerminarFinanzas {
+  candidatos: number;
+  escritos: number;
+  dry_run: boolean;
+  resultados: ResultadoGastoDeFinanzas[];
+}
+
 /** El dial de D3 de una cuenta: desde cuándo la escribe la Suite. */
 export interface DialDeCuenta { account_label: string; comisiones_kepler_desde: string | null }
 
@@ -240,6 +265,127 @@ export class ComisionesKeplerEscritorService {
       resultados.push(r);
     }
     return { candidatos: candidatos.length, escritos: resultados.filter((r) => r.estado === 'escrito').length, resultados, propuesta };
+  }
+
+
+  // ── `[CB.62.11b]` Terminar el gasto que Finanzas dejó a medias ───────────────────────────────────────────
+
+  /**
+   * ⭐ **Escribe los `X-D-26` que le faltan a un gasto de FINANZAS**, sin tocar el gasto.
+   *
+   * Pedido por Edgar el 2026-12-01 («hay que generar lo que le falta hacer a Finanzas») y autorizado el
+   * 2026-12-02. Medido en prod ese día: de **42** gastos `X-A-10` a acreedor banco con la CxP abierta,
+   * **25 se pueden terminar** y suman **$14,792.66**; en los 25 la suma de los pagos cierra la CxP **al
+   * centavo**.
+   *
+   * ⛔⛔ **Esto escribe contra un documento que capturó otra persona.** Tres cosas lo contienen:
+   *  1. un dial propio, `KEPLER_COMISIONES_TERMINAR_FINANZAS`, que nace apagado y es **distinto** del de
+   *     `generar`: encender la escritura de comisiones NO enciende ésta;
+   *  2. `pagosQueFaltan`, que es fail-closed y exige que la suma **cierre la CxP exactamente**;
+   *  3. `dryRun`, que corre todo y no escribe — es como se hace el canario.
+   *
+   * ⚠️ Lo que el software **no** puede impedir: que Finanzas capture el mismo pago a mano al mismo tiempo.
+   * Eso se avisa, no se programa.
+   */
+  async terminarDeFinanzas(opts: { dias?: number; dryRun?: boolean; solo?: readonly string[] } = {}): Promise<ResultadoTerminarFinanzas> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const dryRun = !!opts.dryRun;
+    // ⛔ La propuesta se vuelve a leer ACÁ, igual que en `generar`: lo que mandó el navegador puede tener
+    //    minutos, y en ese rato Finanzas pudo pagar el gasto.
+    const propuesta = await this.propuestaSvc.propuesta(opts.dias);
+    const resultados: ResultadoGastoDeFinanzas[] = [];
+    if (!propuesta.medido) return { candidatos: 0, escritos: 0, dry_run: dryRun, resultados };
+
+    const soloPedidos = new Set((opts.solo ?? []).map((s) => String(s).trim()).filter(Boolean));
+    const interruptores = await this.interruptores(tenantId);
+    const encendido = terminarDeFinanzasEncendido(this.env);
+
+    // Candidatos: días cuyos cargos son renglones de UN gasto de Finanzas y a los que todavía les falta pago.
+    for (const d of propuesta.dias) {
+      const g = gastoDeFinanzasDelDia(d.cargos);
+      if (!('folio' in g)) continue;
+      if (!d.cargos.some((c) => !c.kepler_pago)) continue;
+      const llave = `${d.sucursal}/${g.folio}`;
+      if (soloPedidos.size && !soloPedidos.has(llave) && !soloPedidos.has(g.folio)) continue;
+
+      const base = { llave, sucursal: d.sucursal, dia_venta: d.dia_venta, gasto: g.folio };
+      const gasto = await this.tk.run((trx: Trx) => leerGastoDeFinanzas(trx, d.sucursal, g.folio));
+      if (!gasto) { resultados.push({ ...base, estado: 'rechazado', motivo: `El gasto ${g.folio} no tiene una CxP viva en Kepler` }); continue; }
+
+      const decision = pagosQueFaltan(gasto, d.cargos, d.banco);
+      if (!decision.ok) { resultados.push({ ...base, estado: 'rechazado', motivo: decision.motivos.join(' · ') }); continue; }
+
+      if (dryRun) {
+        resultados.push({ ...base, estado: 'en_seco', pagos: decision.pagos.length, total: decision.total });
+        continue;
+      }
+      if (!encendido) {
+        resultados.push({ ...base, estado: 'apagado', motivo: 'Terminar gastos de Finanzas está apagado (KEPLER_COMISIONES_TERMINAR_FINANZAS)' });
+        continue;
+      }
+      const sw = interruptores.get(d.sucursal);
+      if (!sw?.encendida) {
+        resultados.push({ ...base, estado: 'apagado', motivo: `La escritura a Kepler de la sucursal ${d.sucursal} está apagada` });
+        continue;
+      }
+      resultados.push(await this.escribirPagosDeFinanzas(tenantId, d, gasto, decision.pagos, decision.total, base)
+        .catch((e: unknown) => ({ ...base, estado: 'rechazado' as const, motivo: `Falla inesperada: ${(e as Error)?.message ?? e}` })));
+    }
+    return {
+      candidatos: resultados.length,
+      escritos: resultados.filter((r) => r.estado === 'escrito').length,
+      dry_run: dryRun,
+      resultados,
+    };
+  }
+
+  /**
+   * Los pagos, uno por cargo, aplicados contra la CxP del gasto de Finanzas.
+   *
+   * ⛔ Cada pago escrito se anota ANTES de seguir con el siguiente: si el segundo falla, el primero ya está en
+   * Kepler y tiene que quedar registrado, o el reintento lo escribe dos veces y la CxP queda en negativo. Es la
+   * misma disciplina del retome de `[CB.62.4]`, que ya costó un gasto con la CxP abierta.
+   */
+  private async escribirPagosDeFinanzas(
+    tenantId: string,
+    d: DiaPropuesta,
+    gasto: GastoDeFinanzas,
+    pagos: readonly PagoDeCargo[],
+    total: number,
+    base: { llave: string; sucursal: string; dia_venta: string; gasto: string },
+  ): Promise<ResultadoGastoDeFinanzas> {
+    const llaveBitacora = { tenant_id: tenantId, sucursal: d.sucursal, dia_venta: d.dia_venta, acreedor: d.acreedor };
+    const escritos: { cargo: string; folio: string }[] = [];
+    const anotar = async (campos: Record<string, unknown>): Promise<void> => {
+      await this.tk.run(async (trx: Trx) => {
+        await trx('finance.bank_commission_kepler_days').insert({
+          ...llaveBitacora, cuenta: pagos[0]?.cuenta ?? null, estado: 'pendiente',
+          total, iva: gasto.iva, cargos: pagos.length,
+        }).onConflict(['tenant_id', 'sucursal', 'dia_venta', 'acreedor']).ignore();
+        await trx('finance.bank_commission_kepler_days').where(llaveBitacora)
+          .update({ ...campos, ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() });
+      });
+    };
+
+    await anotar({ estado: 'escribiendo', gasto_folio: gasto.folio, nota: `[CB.62.11b] terminando el gasto ${gasto.folio}, capturado por Finanzas` });
+    for (const p of pagos) {
+      const r = await this.pagos.entregar({
+        sucursal: d.sucursal, fecha: p.fecha, hora: horaMx(),
+        referencia: p.referencia, acreedor: gasto.acreedor, importe: p.importe,
+        origen: { bank: p.banco, account_label: p.cuenta }, destino: null,
+        facturas: [{ tipo: 10, subtipo: 1, folio: gasto.folio, aplicado: p.importe }],
+      });
+      if (r.estado === 'rechazado') {
+        const nota = `[CB.62.11b] gasto ${gasto.folio} de Finanzas: el pago del cargo ${p.cargoId} falló: ${r.motivo}`;
+        await anotar({ estado: 'reintento', gasto_folio: gasto.folio, pagos: escritos, nota });
+        return { ...base, estado: 'rechazado', motivo: nota };
+      }
+      escritos.push(...r.kepler.folios.map((f) => ({ cargo: p.cargoId, folio: f })));
+      await anotar({ estado: 'escribiendo', gasto_folio: gasto.folio, pagos: escritos, nota: null });
+    }
+    await anotar({ estado: 'escrito', gasto_folio: gasto.folio, pagos: escritos, nota: `[CB.62.11b] terminado el gasto ${gasto.folio}, que capturó Finanzas` });
+    this.logger.log(`[CB.62.11b] ${base.llave}: ${escritos.length} pagos por $${total.toFixed(2)} contra el gasto ${gasto.folio} de Finanzas`);
+    return { ...base, estado: 'escrito', pagos: escritos, total };
   }
 
   // ── Los diales ───────────────────────────────────────────────────────────────────────────────────────────

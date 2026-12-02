@@ -103,38 +103,76 @@ El placebo en 0–1 % es lo que vuelve creíble el 86 %: el cruce mide (ver
 
 | | gastos | saldo |
 |---|---:|---:|
-| **se pueden terminar** | **22** | **$9,227.83** |
-| se niegan: un renglón sin cargo que lo iguale | 14 | — |
-| se niegan: el IVA no cuadra con los cargos | 5 | — |
-| se niegan: ya no falta ningún pago | 1 | — |
-| | 20 | $15,559.06 |
+| **se pueden terminar** | **25** | **$14,792.66** |
+| se niegan: ya no falta ningún pago | 7 | — |
+| se niegan: un renglón sin cargo que lo iguale | 8 | — |
+| se niegan: el IVA no cuadra con los cargos | 2 | — |
+| | 17 | $9,994.23 |
 
-⭐ **El control cruzado funcionó, y corrige una afirmación.** La medición en SQL contó 28 gastos
-«enteramente cruzados» y la pieza acepta 22. **No se contradicen: contestan preguntas distintas.**
-El SQL sólo miró los renglones de comisión; la pieza además exige que el IVA cuadre y que la suma
-de los pagos **cierre la CxP exactamente**. Lo que sí coincide renglón por renglón es el número que
-importa: **14 gastos con un renglón sin cargo**, tanto en SQL como en la pieza.
+⭐ **El control que de verdad vale: en los 25, la suma de los pagos cierra la CxP al centavo, 25 de
+25.** No es que la corrida «acepte más»: es que cada gasto aceptado satisface tres condiciones
+independientes —cada renglón con su cargo exacto, el IVA cuadrado y el total igual al saldo— y la
+tercera no se puede satisfacer eligiendo cargos convenientes.
 
-⚠️ **NO MEDIDO:** de los 5 que se niegan por IVA no se sabe si el desajuste es real o es del banco
-de pruebas de la corrida en seco, que empareja cada IVA con el renglón consecutivo de su cuenta en
-vez de usar el agrupamiento por bloque de la propuesta. Se resuelve solo al correr C2 en seco.
+⭐⭐ **Y la estructura que apareció al medir, que es el hallazgo:** cada uno de los 25 se cubre con
+**exactamente UNO de los días que arma nuestro propio lector**. El gasto de Finanzas y nuestro día
+de venta son la misma cosa. Eso convierte la pregunta «¿qué cargos son de este gasto?» en una
+búsqueda de un día, no en un emparejamiento importe por importe.
 
-#### ⛔⛔ Por qué 14 gastos NO se tocan, y por qué eso no se arregla hoy
+#### ⛔⛔ Los «14 gastos con un renglón que no cruza» eran MI INSTRUMENTO, no Finanzas
 
-Catorce gastos traen un renglón `611-003` sin ningún cargo del banco que lo iguale —**12 de las 14
-veces el `r1`**— y **no sé por qué**. Las dos explicaciones que probé se cayeron:
+> Esta sección **reemplaza** lo que decía este anexo hasta el 2026-12-02, que afirmaba que 14
+> gastos traían un renglón `611-003` sin ningún cargo del banco —12 de las 14 veces el `r1`— y que
+> no se sabía por qué. **Era falso, y la causa estaba de nuestro lado.**
 
-1. *«Es la cuota fija de la terminal»* (renta, afiliación), que `[CB.62]` deja fuera de alcance.
-   **El texto del renglón no la sostiene**: los 101 renglones dicen exactamente lo mismo,
-   «COMISIONES BANCARIAS POR VENTA» — que es justo el defecto que `[CB.62.8]` arregló del lado
-   nuestro. El campo no distingue nada.
-2. *«Finanzas agrupa varios cargos en un renglón»*. Buscando subconjuntos de 2 y 3 cargos del mismo
-   día, 10 de 14 «se explican»… **pero el placebo (+$0.37) explica 8 de 14**. Una suma de tres sobre
-   el montón de un día encuentra casi cualquier número: el instrumento no distingue.
+El arnés de la corrida en seco armaba el juego de cargos con una expresión escrita a mano en SQL:
 
-Un renglón sin cargo es un peso que no sabemos a qué corresponde, y pagarlo es inventar la
-aplicación contra la CxP. Esos 14 van a «hay que mirarlos» con su motivo escrito. **Averiguar qué
-son es trabajo aparte** (`[CB.62.16]`), y la pista barata es preguntarle a Finanzas por uno.
+```
+upper(l.concept) ~ '(APLI TASA|IVA TASA|COMIS|COM VTAS|TASA DE DES)'
+```
+
+El banco escribe la comisión de American Express como **`COM. VTA. NAL. AMEX/175096838`** — en
+singular y **con puntos**. `COM VTAS` no la macha. El lector del producto
+(`comisiones-kepler.armador.ts`) **sí la entiende**, porque su patrón es
+`COM\.? VTA\.? (NAL|INTL)\.? AMEX`. O sea: el defecto vivía en la medición, no en el sistema ni en
+la captura de Finanzas.
+
+**Cómo se cazó, y por qué el método importa.** Se buscó cada importe huérfano en **toda** la
+descarga, sin filtrar por concepto, con su placebo:
+
+| | encontrados | placebo (+$0.37) |
+|---|---:|---:|
+| ventana ±15 días | **5 de 5** | 1 de 5 |
+| ventana ±40 días | **5 de 5** | 1 de 5 |
+
+Los cinco resultaron ser `COM. VTA. NAL. AMEX`, de la misma terminal, uno o dos días después del
+gasto. ⭐ Sin el placebo esto no habría sido concluyente: buscar un importe suelto en 5,457
+renglones encuentra casi cualquier cosa.
+
+**Las dos explicaciones anteriores quedan retiradas** —«es la cuota fija de la terminal» y
+«Finanzas agrupa varios cargos en un renglón»—: las dos trataban de explicar un hueco que no
+existía. La primera se había caído sola (los 101 renglones dicen el mismo texto); la segunda la
+había tumbado su placebo (8 de 14 contra 10 de 14).
+
+#### El arnés se corrigió tres veces, y cada corrección la encontró un control
+
+Vale dejarlo escrito porque es el patrón, no el caso:
+
+1. **El pool ciego al AMEX.** Lo delató buscar los importes sin filtrar concepto, con placebo.
+2. **El IVA mal emparejado.** Con el lector bueno, 19 gastos se negaban por IVA… y el **16 % de las
+   comisiones elegidas daba exactamente el IVA del gasto en 19 de 19**. O sea las comisiones
+   estaban bien y lo mal elegido era el renglón de IVA: el arnés lo buscaba por terminal y fecha y
+   agarraba el de otra comisión.
+3. **Dejar de emparejar.** La versión final no empareja nada a mano: toma **los días que ya arma el
+   lector**, que traen la comisión y su IVA juntos porque así los emite el banco.
+
+⛔ **Tres iteraciones del instrumento son tres oportunidades de ajustarlo al resultado que uno
+quiere.** Lo que lo impide acá es que cada corrección la delató un control independiente —el
+placebo, la identidad del 16 %, y el cierre exacto de la CxP— y no «dio más aceptados».
+
+**Lo que queda sin explicar, ahora sí:** 8 gastos con un renglón sin cargo y 2 con el IVA
+descuadrado (`[CB.62.16]`). Son otros gastos y otro universo que los 14 de antes; de ésos no hay
+hipótesis todavía.
 
 ---
 
@@ -155,8 +193,8 @@ son es trabajo aparte** (`[CB.62.16]`), y la pista barata es preguntarle a Finan
 |---|---|---|---|
 | CB.62.10 | C2 | ✅ **El tope sube de 5 a 20** (migración `20261201103848`). ⚠️ Sólo hace UPDATE: la compuerta del despliegue la clasifica NO_MEDIDO, hay que **aplicarla a mano antes de mergear** | Los 8 renglones en 20; un día que antes se topaba, escrito |
 | CB.62.11a | C1 | 🧪 **La decisión, hecha** (§2.4): `terminar-gasto-de-finanzas.ts` · `pagosQueFaltan` dice qué pagos faltan y por cuánto, o se niega con su motivo. Siete candados: CxP viva, sin pagos a medias, el cargo es de ESTE gasto, cada renglón con su cargo al centavo, ningún cargo sobrante, el IVA cuadra y **la suma cierra la CxP exactamente**. 13 pruebas, una negativa por candado | ✅ 13 verdes + corrida en seco sobre los 42 gastos reales de prod |
-| CB.62.11b | C2 | **Escribirlos.** El escritor encadena sólo `KeplerPagoSinkAdapter` (un `X-D-26` por cargo, con su `kdm5`, su `kdxf` contra la CxP del gasto de Finanzas y su póliza E). ⛔ No toca `kdm1`/`kdm6` del gasto: no se escribe nada encima de Finanzas | Canario de un día real revisado documento por documento; la CxP del gasto queda en 0.00 |
-| CB.62.16 | C0 | **Qué es el renglón que no cruza** (§2.4): 14 gastos traen uno, 12 de 14 veces el `r1`, y las dos hipótesis se cayeron con su placebo. Lo barato es preguntarle a Finanzas por uno | El renglón nombrado, con un caso verificado documento por documento |
+| CB.62.11b | C2 | 🧪 **Escribirlos — construido el 2026-12-02, autorizado por Edgar** («averigua, escribe y suelta»). `terminarDeFinanzas()` + `POST comisiones-kepler/terminar-finanzas`. Encadena **sólo** `KeplerPagoSinkAdapter` (un `X-D-26` por cargo, con su `kdm5`, su `kdxf` contra la CxP del gasto y su póliza E). ⛔ **No toca `kdm1`/`kdm6`**: no se escribe nada encima de Finanzas. Tres contenciones: **dial propio** `KEPLER_COMISIONES_TERMINAR_FINANZAS` (nace apagado y es DISTINTO del de `generar`, para que encender comisiones no encienda de paso pagar el documento de otra persona), `pagosQueFaltan` fail-closed, y `dry_run` para el canario. Cada pago se anota en la bitácora **antes** de seguir con el siguiente: si el segundo falla, el primero ya está en Kepler y el reintento no lo repite | ✅ 19 pruebas (6 nuevas de `gastoDeFinanzasDelDia`, 5 negativas) · 537 de `libs/finance/bank` en verde · ⬜ el canario contra prod, que pide el despliegue |
+| CB.62.16 | C0 | ✅ **RESUELTO el 2026-12-02, y la causa era nuestra**: los «14 gastos con un renglón que no cruza» eran el arnés de medición, que no veía `COM. VTA. NAL. AMEX` (con puntos); el lector del producto sí. Con el lector real quedan **8** gastos con un renglón sin cargo y **2** con el IVA descuadrado — otro universo, sin hipótesis todavía | ✅ 5 de 5 importes hallados, placebo 1 de 5 · ⬜ los 8 + 2 que quedan |
 | CB.62.12 | C0/C1 | **La espera se mide por sucursal** (D2): `DIAS_DE_ESPERA` deja de ser constante y sale de la p90 de cada una | El «por revisar» baja y ninguna espera normal entra ahí; la cifra se re-mide, no se fija a mano |
 | CB.62.13 | C2 | **El tope cuenta por tipo** (D3): comisiones y vales dejan de compartir cupo | Una sucursal en su tope de comisiones sigue pudiendo escribir vales |
 | CB.62.14 | C0 | **La descarga de octubre** (es `[CB.62.1]`) y volver a medir el represamiento con dos meses | Día de venta y sucursal ≥ 95 % de lo asignado |

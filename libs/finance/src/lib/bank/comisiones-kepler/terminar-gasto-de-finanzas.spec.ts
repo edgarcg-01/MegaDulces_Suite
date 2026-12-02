@@ -1,4 +1,4 @@
-import { pagosQueFaltan, type CargoParaPagar, type GastoDeFinanzas } from './terminar-gasto-de-finanzas';
+import { gastoDeFinanzasDelDia, pagosQueFaltan, type CargoParaPagar, type GastoDeFinanzas } from './terminar-gasto-de-finanzas';
 
 /**
  * `[CB.62.11]` Terminar el gasto que Finanzas dejó a medias.
@@ -129,5 +129,45 @@ describe('[CB.62.11] las pruebas negativas — cada candado, roto a propósito',
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.motivos.join(' · ')).toContain('no trae renglones de comisión en el ODS');
+  });
+});
+
+/**
+ * `[CB.62.11b]` **De qué gasto de Finanzas es el día.**
+ *
+ * ⭐ La correspondencia no se adivina: la propuesta ya publica, en cada cargo, de qué gasto es renglón. Y se
+ * midió que el gasto de Finanzas y nuestro día de venta son la MISMA cosa (25 de 25 cierran la CxP al centavo).
+ */
+const cg = (tipo: 'comision' | 'iva', kepler_gasto: string | null): Pick<CargoParaPagar, 'tipo' | 'kepler_gasto'> =>
+  ({ tipo, kepler_gasto });
+
+describe('[CB.62.11b] gastoDeFinanzasDelDia', () => {
+  it('⭐ un día cuyas comisiones son renglones de un gasto devuelve su folio', () => {
+    const r = gastoDeFinanzasDelDia([cg('comision', 'gasto 0000434'), cg('comision', 'gasto 0000434'), cg('iva', null)]);
+    expect(r).toEqual({ folio: '0000434' });
+  });
+
+  it('el IVA no decide: aunque no nombre gasto, el día sigue siendo del gasto de sus comisiones', () => {
+    expect(gastoDeFinanzasDelDia([cg('comision', 'gasto 0000434'), cg('iva', null)])).toEqual({ folio: '0000434' });
+  });
+
+  it('⛔ dos gastos distintos sobre el mismo día: no se escribe', () => {
+    const r = gastoDeFinanzasDelDia([cg('comision', 'gasto 0000434'), cg('comision', 'gasto 0000435')]);
+    expect(r).toEqual({ motivo: expect.stringContaining('2 gastos distintos') });
+  });
+
+  it('⛔ ningún cargo es renglón de un gasto: no hay nada que terminar', () => {
+    expect(gastoDeFinanzasDelDia([cg('comision', null), cg('iva', null)]))
+      .toEqual({ motivo: 'Ningún cargo del día es renglón de un gasto de Finanzas' });
+  });
+
+  it('⛔⛔ el gasto que escribió la SUITE no es de Finanzas: ésa es la otra ruta y no se mezcla', () => {
+    const r = gastoDeFinanzasDelDia([cg('comision', 'gasto 0000116')], '0000116');
+    expect(r).toEqual({ motivo: expect.stringContaining('lo escribió la Suite') });
+  });
+
+  it('⛔ un folio que no se entiende no se adivina', () => {
+    expect(gastoDeFinanzasDelDia([cg('comision', 'gasto SIN-FOLIO')]))
+      .toEqual({ motivo: expect.stringContaining('No se entiende el folio') });
   });
 });

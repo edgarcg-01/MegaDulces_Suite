@@ -1,4 +1,6 @@
 import type { Knex } from 'knex';
+// `[CB.62.11b]` Sólo el TIPO: `terminar-gasto-de-finanzas` importa de acá, y un import de valor haría ciclo.
+import type { GastoDeFinanzas } from './terminar-gasto-de-finanzas';
 import {
   armarComisionesKepler, bloquesDeTarjeta, cruzarConGastos, cruzarConKepler, gruposPorDiaDeVenta, resolverBloque, CUENTA_COMISION, MOTIVO_SIN_DEPOSITO,
   type CargoTarjeta, type DepositoKepler, type PagoKeplerCapturado, type PlanComisionesKepler, type PlantillaComisiones, type RenglonDescarga, type RenglonGastoCapturado,
@@ -449,5 +451,48 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
       por_revisar: todos.length - nListos - nKepler - nGastoSinPago - nEspera,
       monto_listo: listos.reduce((s, d) => s + cent(d.total), 0) / 100,
     },
+  };
+}
+
+/**
+ * `[CB.62.11b]` **El gasto que Finanzas capturó, tal como está vivo en Kepler**, para poder decidir qué pagos
+ * le faltan (`pagosQueFaltan`).
+ *
+ * ⛔ Tres fuentes y ninguna sustituye a la otra:
+ *  · `kdm1` — la cabecera: fecha y acreedor. `c43 <> 'C'`, un gasto cancelado no se paga.
+ *  · `kdxe` — la cuenta por pagar: `c11` el cargo original, **`c20` el saldo vivo**, `c13` el IVA.
+ *    ⭐ El IVA vive ACÁ, no en `kdm6`: medido, los gastos de comisión sólo traen renglones `611-003`.
+ *    Y el saldo es el hecho de «sigue sin pagarse»; **nunca** se deriva sumando `kdxf`.
+ *  · `kdm6` — los renglones de comisión (`c8 = '611-003'`), con su número y su importe.
+ *
+ * Devuelve `null` si no hay CxP viva para ese folio: no hay nada que terminar.
+ */
+export async function leerGastoDeFinanzas(
+  db: Db, sucursal: string, folio: string,
+): Promise<GastoDeFinanzas | null> {
+  const cab = (await db.raw(
+    `SELECT to_char(m.c9, 'YYYY-MM-DD') AS fecha, btrim(m.c10) AS acreedor,
+            e.c13::float AS iva, e.c11::float AS cargo, e.c20::float AS saldo
+       FROM kepler_ods.kdm1 m
+       JOIN kepler_ods.kdxe e ON e.sucursal = m.sucursal AND e.c2 = btrim(m.c10)
+                             AND e.c3 = 'A' AND e.c4 = 10 AND e.c6 = btrim(m.c6)
+      WHERE m.sucursal = ? AND m.c2 = 'X' AND m.c3 = 'A' AND m.c4 = 10
+        AND m.c43 <> 'C' AND btrim(m.c6) = ?
+      LIMIT 2`, [sucursal, folio])).rows as { fecha: string; acreedor: string; iva: number; cargo: number; saldo: number }[];
+  // ⛔ Dos filas para un folio significaría que la llave no identifica: no se adivina cuál.
+  if (cab.length !== 1) return null;
+
+  const renglones = ((await db.raw(
+    `SELECT d.c7::int AS numero, d.c11::float AS importe
+       FROM kepler_ods.kdm6 d
+      WHERE d.sucursal = ? AND d.c2 = 'X' AND d.c3 = 'A' AND d.c4 = 10
+        AND btrim(d.c6) = ? AND btrim(d.c8) = '611-003' AND d.c9 IS NOT NULL
+      ORDER BY d.c7`, [sucursal, folio])).rows as { numero: number; importe: number }[])
+    .map((r) => ({ numero: Number(r.numero), importe: Number(r.importe) }));
+
+  const c = cab[0];
+  return {
+    sucursal, folio, fecha: t(c.fecha), acreedor: t(c.acreedor),
+    renglones, iva: Number(c.iva), cargo: Number(c.cargo), saldo: Number(c.saldo),
   };
 }

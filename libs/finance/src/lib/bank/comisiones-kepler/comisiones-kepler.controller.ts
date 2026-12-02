@@ -41,4 +41,23 @@ export class ComisionesKeplerController {
   generar(@Body() body?: { dias?: number }): ReturnType<ComisionesKeplerEscritorService['generar']> {
     return this.escritor.generar(body?.dias ? Number(body.dias) : undefined);
   }
+
+  /**
+   * `[CB.62.11b]` ⛔⛔ **Escribe contra documentos que capturó Finanzas.** Endpoint APARTE de `generar` a
+   * propósito: encender la escritura de comisiones no debe encender, de paso, pagar el gasto de otra persona.
+   *
+   * `dry_run: true` corre todo y no escribe — así se hace el canario. `solo: ['08/0000434']` acota a un gasto.
+   */
+  @Post('terminar-finanzas')
+  @RequirePermissions(Permission.FINANCE_BANK_GESTIONAR)
+  @ApiOperation({ summary: '[CB.62.11b] Escribe los X-D-26 que le faltan a un gasto de comisiones capturado por FINANZAS, sin tocar el gasto. Dial propio, nace apagado; con dry_run decide y no escribe.' })
+  terminarFinanzas(
+    @Body() body?: { dias?: number; dry_run?: boolean; solo?: string[] },
+  ): ReturnType<ComisionesKeplerEscritorService['terminarDeFinanzas']> {
+    return this.escritor.terminarDeFinanzas({
+      dias: body?.dias ? Number(body.dias) : undefined,
+      dryRun: !!body?.dry_run,
+      solo: Array.isArray(body?.solo) ? body.solo : undefined,
+    });
+  }
 }

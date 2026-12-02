@@ -167,3 +167,36 @@ export function pagosQueFaltan(
     }));
   return { ok: true, pagos, total: totalCent / 100 };
 }
+
+/**
+ * `[CB.62.11b]` **De qué gasto de Finanzas es este día.**
+ *
+ * ⭐ Medido en prod el 2026-12-02 sobre los 42 gastos con la CxP abierta: **el gasto que captura Finanzas y el
+ * día de venta que arma nuestro lector son la MISMA cosa** — los 25 terminables se cubren con exactamente un
+ * día, y la suma cierra la CxP al centavo en 25 de 25. Por eso no hay que emparejar importe por importe: la
+ * propuesta ya publica, en cada cargo, de qué gasto es renglón (`kepler_gasto`).
+ *
+ * Fail-closed: si los cargos del día nombran dos gastos distintos, o ninguno, no se devuelve nada. Dos gastos
+ * sobre un día significa que la correspondencia de arriba no se cumple ahí, y ahí no se escribe.
+ */
+export function gastoDeFinanzasDelDia(
+  cargos: readonly Pick<CargoParaPagar, 'tipo' | 'kepler_gasto'>[],
+  /** El folio del gasto que escribió la SUITE para este día, si lo hay: ése no es de Finanzas. */
+  gastoPropio?: string | null,
+): { folio: string } | { motivo: string } {
+  const folios = new Set<string>();
+  for (const c of cargos) {
+    if (c.tipo !== 'comision') continue;
+    const g = String(c.kepler_gasto ?? '').trim();
+    if (!g) continue;
+    const propio = String(gastoPropio ?? '').trim();
+    if (propio && g.includes(propio)) return { motivo: `El gasto ${g} lo escribió la Suite, no Finanzas` };
+    // La propuesta publica «gasto 0000321»; el folio es lo que sigue a la palabra.
+    const m = /(\d{4,})\s*$/.exec(g);
+    if (!m) return { motivo: `No se entiende el folio del gasto «${g}»` };
+    folios.add(m[1]);
+  }
+  if (!folios.size) return { motivo: 'Ningún cargo del día es renglón de un gasto de Finanzas' };
+  if (folios.size > 1) return { motivo: `Los cargos del día son de ${folios.size} gastos distintos (${[...folios].join(', ')}): no se escribe` };
+  return { folio: [...folios][0] };
+}
