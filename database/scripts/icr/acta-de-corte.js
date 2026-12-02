@@ -15,7 +15,8 @@
  *   · qué tan fresco está el ODS (el documento más reciente que se ve de la sucursal).
  * Al final deja el espacio para las firmas (capitán y encargado).
  *
- * Fuente única: analytics.v_inventory_cut_documents (derive-no-copy sobre kepler_ods.kdm1, mig
+ * La consulta vive en libs/commercial/src/lib/commercial-inventory/acta-de-corte.ts (la misma del
+ * endpoint GET commercial/inventory/counts/:id/cut-act). Fuente única: analytics.v_inventory_cut_documents (derive-no-copy sobre kepler_ods.kdm1, mig
  * 20261201213233). No se lee ninguna otra tabla de Kepler.
  *
  * SÓLO LECTURA contra PROD_DB_URL (transacción READ ONLY, statement_timeout, app.tenant_id fijado
@@ -62,78 +63,12 @@ if (!/^[0-9]{2}$/.test(SUC || '') || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(COR
   process.exit(1);
 }
 
-/** Orden y nombre de cada clase en el acta (doc_class de la vista). */
-const CLASES = [
-  ['venta', 'Venta POS (por caja = serie)'],
-  ['recepcion_compra', 'Recepción de compra (orden de entrada)'],
-  ['traspaso_salida', 'Traspaso de salida (embarque a otra sucursal)'],
-  ['traspaso_entrada', 'Traspaso de entrada (recepción de traspaso)'],
-  ['devolucion_de_cliente', 'Devolución de cliente (nota de crédito)'],
-  ['devolucion_a_proveedor', 'Devolución a proveedor'],
-  ['ajuste', 'Ajuste de inventario (entrada / salida)'],
-  ['inventario_fisico', 'Inventario físico (sobrante / faltante)'],
-  ['carga_ruta', 'Carga a camioneta de ruta'],
-  ['embarque', 'Embarque a cliente u otro destino'],
-];
-
-// Filtrar SIEMPRE por sucursal y cota de fecha (la vista sin cota recorre toda la historia).
-const VENTANA = `d.document_date >= CAST(:corte AS timestamp)::date - 90`;
-
-const SQL_ANTES_DESPUES = `
-  WITH antes AS (
-    SELECT DISTINCT ON (doc_class, doc_type, serie) doc_class, doc_type, serie, doc_label, folio, document_date, captured_at
-      FROM analytics.v_inventory_cut_documents d
-     WHERE d.kepler_code = :suc AND ${VENTANA} AND d.captured_at < CAST(:corte AS timestamp)
-     ORDER BY doc_class, doc_type, serie, captured_at DESC, folio DESC),
-  despues AS (
-    SELECT DISTINCT ON (doc_class, doc_type, serie) doc_class, doc_type, serie, doc_label, folio, document_date, captured_at
-      FROM analytics.v_inventory_cut_documents d
-     WHERE d.kepler_code = :suc AND ${VENTANA} AND d.captured_at >= CAST(:corte AS timestamp)
-     ORDER BY doc_class, doc_type, serie, captured_at ASC, folio ASC),
-  mismo_minuto AS (
-    SELECT doc_class, doc_type, serie, count(*)::int AS n
-      FROM analytics.v_inventory_cut_documents d
-     WHERE d.kepler_code = :suc AND ${VENTANA}
-       AND d.captured_at = date_trunc('minute', CAST(:corte AS timestamp))
-     GROUP BY 1, 2, 3)
-  SELECT coalesce(a.doc_class, p.doc_class) AS doc_class, coalesce(a.doc_type, p.doc_type) AS doc_type,
-         coalesce(a.serie, p.serie) AS serie,
-         a.doc_label AS antes_doc, a.document_date AS antes_fecha, a.captured_at AS antes_captura,
-         p.doc_label AS despues_doc, p.document_date AS despues_fecha, p.captured_at AS despues_captura,
-         coalesce(mm.n, 0) AS en_el_minuto_del_corte
-    FROM antes a
-    FULL JOIN despues p ON p.doc_class = a.doc_class AND p.doc_type = a.doc_type AND p.serie = a.serie
-    LEFT JOIN mismo_minuto mm ON mm.doc_class = coalesce(a.doc_class, p.doc_class)
-                             AND mm.doc_type = coalesce(a.doc_type, p.doc_type) AND mm.serie = coalesce(a.serie, p.serie)
-   ORDER BY 2, 3`;
-
-// Copia del ejemplo de la cabecera de la migración 20261201213233 (los ejes crudos dejan usar el índice).
-const SQL_TRANSITO = `
-  SELECT CASE WHEN d.counterpart_kepler_code = :suc THEN 'entrante' ELSE 'saliente' END AS sentido,
-         d.kepler_code AS origen, d.counterpart_kepler_code AS destino, d.doc_label AS embarque,
-         d.document_date AS fecha_doc, d.captured_at AS capturado,
-         d.receipt_count AS recepciones_vivas, d.first_receipt_folio AS recepcion_folio,
-         d.first_receipt_captured_at AS recepcion_capturada
-    FROM analytics.v_inventory_cut_documents d
-   WHERE d.doc_genre = 'U' AND d.doc_nature = 'D' AND d.doc_group = 41
-     AND d.doc_class = 'traspaso_salida' AND (d.counterpart_kepler_code = :suc OR d.kepler_code = :suc)
-     AND ${VENTANA} AND d.captured_at < CAST(:corte AS timestamp)
-     AND (d.first_receipt_captured_at IS NULL OR d.first_receipt_captured_at >= CAST(:corte AS timestamp))
-   ORDER BY 1, d.captured_at`;
-
-const SQL_TARDIOS = `
-  SELECT d.doc_class, d.doc_label, d.document_date AS fecha_doc, d.captured_at AS capturado, d.direction
-    FROM analytics.v_inventory_cut_documents d
-   WHERE d.kepler_code = :suc AND ${VENTANA}
-     AND d.captured_at >= CAST(:corte AS timestamp) AND d.document_date < CAST(:corte AS timestamp)::date
-   ORDER BY d.captured_at, d.doc_label`;
-
-const SQL_FRESCURA = `
-  SELECT max(d.captured_at) AS ultima_captura_vista,
-         max(d.captured_at) FILTER (WHERE d.doc_class = 'venta') AS ultima_venta_vista,
-         count(*) FILTER (WHERE d.captured_at >= CAST(:corte AS timestamp))::int AS documentos_despues_del_corte
-    FROM analytics.v_inventory_cut_documents d
-   WHERE d.kepler_code = :suc AND d.document_date >= CAST(:corte AS timestamp)::date - 3`;
+// [ICR.Z0.4] La consulta del acta vive en libs (ADR-056): el endpoint GET counts/:id/cut-act y este
+// script leen el MISMO primitivo. Se carga el TypeScript con ts-node (sólo transpila, sin el tsconfig del
+// repo; `import type` se borra, así que no hace falta resolver los alias de Nx).
+require(path.join(R, 'node_modules/ts-node')).register({ transpileOnly: true, skipProject: true, compilerOptions: { module: 'commonjs', target: 'es2020', ignoreDeprecations: '6.0' } });
+const { leerActaDeCorte } = require(path.join(R, 'libs/commercial/src/lib/commercial-inventory/acta-de-corte.ts'));
+const { CLASES_ACTA_DE_CORTE: CLASES } = require(path.join(R, 'libs/contracts/src/http/acta-de-corte.contract.ts'));
 
 const hm = (v) => (v == null ? '—' : String(v).slice(0, 16));
 const md = (v) => (v == null ? '—' : String(v).replace(/\|/g, '\\|'));
@@ -145,7 +80,6 @@ const tabla = (cols, filas) => [
 
 (async () => {
   const out = [];
-  const p = { suc: SUC, corte: CORTE };
   await knex.transaction(async (trx) => {
     await trx.raw('SET TRANSACTION READ ONLY');
     await trx.raw("SET LOCAL statement_timeout = '120s'");
@@ -158,20 +92,13 @@ const tabla = (cols, filas) => [
     out.push(`Generada ${new Date().toISOString().slice(0, 16)}Z · base \`${sid[0].s}\` ${sid[0].s === SID_PROD ? '(prod viva)' : '⛔ NO es prod viva'} · fuente \`analytics.v_inventory_cut_documents\` (Kepler, almacén principal, documentos vivos).`, '');
     if (!alm.length) out.push(`⛔ **La sucursal ${SUC} no tiene almacén en commercial.warehouses**: la vista no la ve y el acta sale vacía.`, '');
 
-    const corre = async (sql) => {
-      await trx.raw('SAVEPOINT q');
-      try {
-        const { rows } = await trx.raw(sql, p);
-        return { ok: true, rows };
-      } catch (e) {
-        await trx.raw('ROLLBACK TO SAVEPOINT q');
-        return { ok: false, error: String(e.message).slice(-250) };
-      }
-    };
+    // Cada sección corre en su savepoint dentro del primitivo; una que falla vuelve como NO MEDIDO.
+    const acta = await leerActaDeCorte(trx, { kepler_code: SUC, corte: CORTE });
+    const sec = (x) => (x.medido ? { ok: true, rows: x.filas } : { ok: false, error: x.error });
 
     // 0 · Frescura
     out.push('## 0 · Qué tan fresco está el dato', '');
-    const fr = await corre(SQL_FRESCURA);
+    const fr = sec(acta.frescura);
     if (!fr.ok) out.push(`⛔ **NO MEDIDO**: ${fr.error}`, '');
     else {
       const f = fr.rows[0];
@@ -182,7 +109,7 @@ const tabla = (cols, filas) => [
     // 1 · Último antes / primero después
     out.push('## 1 · Último documento antes del corte y primero después, por tipo', '');
     out.push('> «Caja/serie» separa las cajas de la venta POS: cada caja lleva su propio consecutivo. Captura = fecha y hora en que se capturó en Kepler (minuto). «En el minuto» = documentos capturados justo en el minuto del corte: revisar a mano de qué lado quedaron.', '');
-    const ad = await corre(SQL_ANTES_DESPUES);
+    const ad = sec(acta.antes_despues);
     if (!ad.ok) out.push(`⛔ **NO MEDIDO**: ${ad.error}`, '');
     else {
       for (const [clase, titulo] of CLASES) {
@@ -202,7 +129,7 @@ const tabla = (cols, filas) => [
     // 2 · Tránsito
     out.push('## 2 · Tránsito al corte (embarques entre sucursales sin recepción)', '');
     out.push('> No cuentan en ninguna de las dos tiendas hasta que se reciben. Entrante = viene hacia esta sucursal; saliente = salió de aquí. «Recepción capturada» con fecha = se recibió DESPUÉS del corte.', '');
-    const tr = await corre(SQL_TRANSITO);
+    const tr = sec(acta.transito);
     if (!tr.ok) out.push(`⛔ **NO MEDIDO**: ${tr.error}`, '');
     else if (!tr.rows.length) out.push('_Ningún embarque en tránsito al corte (90 días)._', '');
     else {
@@ -215,7 +142,7 @@ const tabla = (cols, filas) => [
     // 3 · Fecha anterior, capturados después
     out.push('## 3 · Documentos con fecha ANTERIOR al día del corte capturados DESPUÉS', '');
     out.push('> Etapa 6: no mueven la existencia contada (la mercancía ya estaba o ya no estaba al contar); sólo explican una diferencia.', '');
-    const ta = await corre(SQL_TARDIOS);
+    const ta = sec(acta.tardios);
     if (!ta.ok) out.push(`⛔ **NO MEDIDO**: ${ta.error}`, '');
     else if (!ta.rows.length) out.push('_Ninguno (hasta donde llega el ODS)._', '');
     else out.push(...tabla(['Clase', 'Documento', 'Fecha doc.', 'Capturado', 'Dirección'],
