@@ -44,8 +44,17 @@ El método es **cuadre a cero**: al final, la existencia es exactamente lo conta
 | 5 · Cobertura | **Hoja de recuento de «pasan a cero»**; otra persona busca cada producto: si está, lo captura; **si no está, captura 0 a propósito**. Muestra por zona. Acta de cobertura firmada. Recién entonces se avanza | Recuento, supervisores, capitán | `database/scripts/icr/pasan-a-cero.js` + §10 |
 | 4 y 5 · Vuelta 2 | Igual, con otras personas | Todos | Lo mismo |
 | 6 · Conciliación | Lo que no cuadra entre vueltas se recuenta por un tercero; lo que siga sin cuadrar se resuelve con cantidad final y **causa** | Supervisores | Pantalla del folio + §10 |
-| 7 · Ajuste | Reconciliar quien no contó ni resolvió; **no recalcular después**; Sistemas agrega los negativos que no aparecieron y genera el archivo para Kepler | Capitán, Contraloría, Sistemas | `database/scripts/icr/cierre-negativos-y-sobrantes.js` |
+| 7 · Ajuste | Reconciliar quien no contó ni resolvió; **no recalcular después**; Sistemas lleva a lo contado todo lo que Kepler traía en **negativo** (se haya contado o no) con una entrada N-A-30, **generada con la tienda todavía cerrada**, y genera el archivo para Kepler | Capitán, Contraloría, Sistemas | `database/scripts/icr/cierre-negativos-y-sobrantes.js` |
 | 8 · Indicadores | Ritmo, tiempo por anaquel y exactitud contra la línea base (61.1 % en septiembre) | Sistemas | `database/scripts/icr/medir-cuadrilla.js` |
+
+**Para Sistemas: los cuatro comandos del día** (sólo lectura; cada uno tarda alrededor de un segundo; `<FOLIO>` es el del folio total):
+
+| Cuándo | Comando | Qué entrega |
+|---|---|---|
+| Al abrir el folio | `node database/scripts/icr/acta-de-corte.js 04 '2026-12-02 HH:MM' acta.md` | Último documento antes del corte por tipo (venta por caja, traspasos, compras, ajustes) y el tránsito |
+| Al terminar cada vuelta | `node database/scripts/icr/pasan-a-cero.js <FOLIO> hoja.md --vuelta=N` | Hoja ciega de recuento: primero lo que sí se vendió, con dónde buscar y quién NO debe recontarlo; resumen con valores sólo para el capitán |
+| Antes del ajuste, con la tienda cerrada | `node database/scripts/icr/cierre-negativos-y-sobrantes.js <FOLIO> cierre.md` | Renglones de la N-A-30 (negativos que pasan a lo contado) y sobrantes a revisar |
+| Al final | `node database/scripts/icr/medir-cuadrilla.js <FOLIO> cuadrilla.md` | Ritmo por persona, tiempo por anaquel e intervenciones |
 
 
 ---
@@ -79,7 +88,11 @@ El método es **cuadre a cero**: al final, la existencia es exactamente lo conta
    - Si cuentas en **cajas**, la pantalla te muestra la cuenta, por ejemplo «3 CJA × 24 = 72». **Revísala:** si dice «× 1» o un número que no te parece, **avisa al supervisor** antes de seguir.
    - Una **caja abierta** se cuenta por pieza.
 6. **Confirma.** La captura se guarda en tu teléfono y sube sola.
-7. **Mismo producto en el mismo anaquel otra vez:** lo que captures **reemplaza** lo anterior (es corregir). **Mismo producto en otro anaquel:** se **suma** (el producto está en dos lugares) y la pantalla te avisa dónde más se contó, sin decirte cuánto.
+7. **Cuenta TODO ese producto en el anaquel antes de capturarlo** (frente, fondo y todas las repisas), y captúralo una sola vez.
+   - **Si después encuentras más del mismo en el mismo anaquel:** captura **sólo lo que encontraste**. La pantalla dice «reemplazó tu captura de 12» y te ofrece el botón **«Sumar: 12 + 6 = 18»**: **tócalo**. Si no lo tocas, se pierden las 12.
+   - **Si te equivocaste de número:** captura el número bueno y **no** toques «Sumar» (o usa «Corregir»).
+   - Sin señal el botón no aparece hasta que vuelva: **anota en papel** lo que encontraste y súmalo al regresar la señal.
+   - **Mismo producto en otro anaquel:** se **suma** solo (el producto está en dos lugares) y la pantalla te avisa dónde más se contó, sin decirte cuánto.
 8. **¿Te equivocaste?** En la lista de lo que acabas de contar tienes **«Corregir»** y **«Borrar»**. ⚠️ **Hazlo sólo con señal.**
 9. **Cuando el anaquel esté completo, toca «Terminé».** Te llega el siguiente.
 10. **Cuando ya no haya anaqueles, toca «Terminar»** para cerrar tu jornada. Antes, **mira que no te queden capturas sin subir**.
