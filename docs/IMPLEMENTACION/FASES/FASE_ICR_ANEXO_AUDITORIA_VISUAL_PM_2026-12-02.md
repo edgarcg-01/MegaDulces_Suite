@@ -34,3 +34,14 @@
 
 **Dueños:** contador → agente L (dueño de la pantalla desde que H entregó); panel → agente R; detalle del
 folio y aviso de instalación → integración. **Ronda 2:** el PM vuelve a capturar cuando entreguen.
+
+## Rondas 2 a 4
+
+| Pantalla | Ronda | Resultado | Capturas |
+|---|---|---|---|
+| Supervisor | 2 | ✅ Pasan las 7 del desglose (unidades en palabras, «Quién estuvo», «todavía no empieza», «Ir con …» botón, aire) | pm-30…32 |
+| Supervisor | 3 | 🔴 → ✅ El panel tronaba («Algo falló») con lecturas vacías; R agregó un normalizador; ya no truena | pm-34, pm-50 |
+| Detalle del folio | 2 | ✅ Sin encabezado viejo, sin aviso de instalar, pestañas «Exactitud» sin «Pasillos» | pm-33/34 |
+| Detalle del folio | 3→4 | 🔴 → ✅ El texto «lo no contado no se toma como cero» (falso con cuadre a cero) se cambió por «Para cerrar: firma el acta de cada conteo; lo que nadie encontró pasa a cero después del recuento» | pm-50, pm-52 |
+| Contador | 2 | ✅ «No se anotó…» azul; código desconocido corrido; sin cantidad antes del producto · 🔴 «Anotar» seguía fuera con teclado | pm-40…44 |
+| Contador | 3 | ✅ «Anotar» dentro de la vista a 390×490 (termina en 487 px); todos los 🟠 y 🟡 resueltos · 🟠 pendientes: la presentación se corta en la línea del producto y el margen es de 3 px (con 4 unidades se parte en dos renglones) | pm-60…64 |
