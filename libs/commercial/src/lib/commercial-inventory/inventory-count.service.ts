@@ -67,6 +67,20 @@ import { hayColumnaDeDesglose, resolverFactorVerificado } from './presentaciones
 import { todayMx } from '@megadulces/platform-core';
 
 /**
+ * El mismo escaneo (mismo `scan_uuid`) llegó otra vez: no se aplica. `[ICR.Z1.17]` dice a qué producto
+ * entró, para que el teléfono lo saque de su bandeja si el supervisor ya le puso nombre.
+ */
+export interface CapturaRepetida {
+  ok: true;
+  duplicate: true;
+  item_id: string;
+  slot: string;
+  quantity: number;
+  product_id: string | null;
+  product_name: string | null;
+}
+
+/**
  * `[IC.15]` Los estados en los que un folio está VIVO, o sea que ocupa su lugar en la llave
  * `(almacén, ritmo)` y sus SKUs no pueden estar en otro folio. Es la MISMA lista que el índice
  * parcial `commercial_inv_counts_one_open_per_wh_ritmo`: si las dos se separan, el servicio
@@ -1714,10 +1728,11 @@ export class InventoryCountService {
               .where('i.id', prior.item_id)
               .first('i.product_id', 'p.nombre as product_name')) as typeof it;
           } catch { it = undefined; }
-          return {
+          const repetida: CapturaRepetida = {
             ok: true, duplicate: true, item_id: prior.item_id, slot: prior.slot, quantity: dto.quantity,
             product_id: it?.product_id ?? null, product_name: it?.product_name ?? null,
-          } as never;
+          };
+          return repetida;
         }
       }
 
