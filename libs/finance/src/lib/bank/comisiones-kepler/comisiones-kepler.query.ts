@@ -56,6 +56,11 @@ export interface CargoPropuesta {
   conciliado_con: string | null;
   /** `true` sólo si el cargo está casado con SU pago. `false` = casado con otro documento. `null` = sin casar. */
   conciliado_con_su_pago: boolean | null;
+  /**
+   * `[CB.62.18]` El `finance.bank_movements.id` de este renglón en el libro, para poder **abrirlo** sin buscarlo.
+   * ⛔ `null` = el renglón de la descarga todavía no pasó al libro: no hay a dónde ir, y se dice.
+   */
+  movimiento_id: string | null;
 }
 
 export interface DiaPropuesta {
@@ -287,6 +292,25 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
        WHERE l.id = ANY(?)`, [todos.map((c) => c.id)])).rows as { id: string; suc: string | null; doc: string; por: string }[])
       .map((r) => [r.id, { suc: r.suc, doc: t(r.doc), por: t(r.por) }]));
 
+  /**
+   * `[CB.62.18]` **El renglón del banco, en el libro.** Es la misma liga exacta de arriba, pero SIN pasar por el
+   * pareo: un cargo existe en el libro aunque todavía no esté casado, y es justo ése el que hay que poder mirar.
+   * Con esto la pantalla ofrece el acceso directo al movimiento en vez de pedir que alguien lo busque por importe.
+   *
+   * ⛔ Va aparte y no como `LEFT JOIN` de `conciliadoDe`: ahí el `JOIN` con el pareo es lo que define «casado», y
+   * aflojarlo convertiría «sin casar» en «casado con null». Son dos preguntas distintas y se preguntan distinto.
+   *
+   * Medido el 2026-12-01 en prod: de los **1,170** cargos que la pantalla publica, **1,170** tienen su movimiento
+   * en el libro. `null` se publica igual, porque un renglón que todavía no pasó al libro no tiene a dónde llevar.
+   */
+  const movimientoDe = new Map<string, string>(
+    ((await db.raw(`
+      SELECT l.id, bm.id AS movimiento
+        FROM finance.bank_statement_lines l
+        JOIN finance.bank_movements bm ON bm.client_uuid = 'banco:' || l.line_key AND bm.deleted_at IS NULL
+       WHERE l.id = ANY(?)`, [todos.map((c) => c.id)])).rows as { id: string; movimiento: string }[])
+      .map((r) => [r.id, r.movimiento]));
+
   // El banco como acreedor de cada cuenta de tesorería: voto de sus X-D-26 a bancos de los últimos 120 días.
   const acreedorDe = new Map<string, string>((await db.raw(`
     SELECT DISTINCT ON (cta) cta, acr FROM (
@@ -363,6 +387,7 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
     kepler_pago: enKepler.get(c.id)?.folio ?? null, kepler_sucursal: enKepler.get(c.id)?.sucursal ?? null, kepler_ajuste_centavos: enKepler.get(c.id)?.ajusteCentavos ?? null, kepler_gasto: enGasto.get(c.id)?.folio ?? null,
     terminal: origenDe.get(c.id)?.terminal ?? null, clase: origenDe.get(c.id)?.clase ?? null,
     ...conciliacionDe(c.id, enKepler.get(c.id)?.folio ?? null, enKepler.get(c.id)?.sucursal ?? null),
+    movimiento_id: movimientoDe.get(c.id) ?? null,
   });
 
 

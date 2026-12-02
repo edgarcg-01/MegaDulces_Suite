@@ -49,3 +49,56 @@ describe('[BFU.7.5] el candado sólo aparta dentro del alcance de la corrida que
     expect(claimFueraDeAlcance(buildClaimIndex([{ ...deEnero, cuenta: '4166' }]), cheque)).toBe(false);
   });
 });
+
+/**
+ * `[CB.62.17]` Un hecho no cede ante la conjetura de otra corrida.
+ *
+ * El caso real (prod, 2026-12-01): el pago `01 | X-D-26 | 0000788` de **$30.51** lo escribió la Suite el
+ * 30-nov desde un cargo conocido, y la corrida de DICIEMBRE se lo había llevado por tolerancia —contra un
+ * IVA de **$30.10**, confianza 0.5—. Al conciliar noviembre, el candado lo entregaba apartado y el pase de
+ * identidad se negaba con «ya quedó apartado por otra corrida».
+ */
+const pago = { sucursal: '01', doc_tipo: 'X-D-26', folio: '0000788', clave: '4885', fecha: '2026-11-30' };
+const deDiciembre = { suc: '01', dt: 'X-D-26', folio: '0000788', cuenta: '4885', period: '2026-12' };
+
+describe('[CB.62.17] la identidad le gana a la conjetura, nunca al hecho', () => {
+  it('⭐ un reclamo INFERIDO de otra corrida no aparta un documento cuya identidad conocemos', () => {
+    const idx = buildClaimIndex([{ ...deDiciembre, tipo: 'inferred' }]);
+    // Sin identidad —el 99.8 % del pool— el candado se comporta EXACTAMENTE como antes.
+    expect(claimVerdict(idx, pago)).toBe('exacta');
+    // Con identidad, la conjetura no alcanza.
+    expect(claimVerdict(idx, pago, { identidadConocida: true })).toBeNull();
+  });
+
+  it('⛔ la prueba negativa: un reclamo EXACTO ajeno SÍ sigue apartando, aunque conozcamos la identidad', () => {
+    const idx = buildClaimIndex([{ ...deDiciembre, tipo: 'exact' }]);
+    expect(claimVerdict(idx, pago, { identidadConocida: true })).toBe('exacta');
+  });
+
+  it('⛔ y sin `tipo` la fila se trata como firme: aflojar por omisión reabriría el doble-cobro', () => {
+    const idx = buildClaimIndex([deDiciembre]);
+    expect(claimVerdict(idx, pago, { identidadConocida: true })).toBe('exacta');
+    expect(claimVerdict(buildClaimIndex([{ ...deDiciembre, tipo: null }]), pago, { identidadConocida: true })).toBe('exacta');
+  });
+
+  it('⛔ basta UN reclamo firme entre varios inferidos para que el documento siga apartado', () => {
+    const idx = buildClaimIndex([
+      { ...deDiciembre, tipo: 'inferred' },
+      { ...deDiciembre, period: '2026-10', tipo: 'exact' },
+    ]);
+    expect(claimVerdict(idx, pago, { identidadConocida: true })).toBe('exacta');
+  });
+
+  it('la llave parcial sigue las mismas reglas: inferida cede, firme no', () => {
+    const sinSucursal = { ...deDiciembre, suc: null };
+    expect(claimVerdict(buildClaimIndex([{ ...sinSucursal, tipo: 'inferred' }]), pago, { identidadConocida: true })).toBeNull();
+    expect(claimVerdict(buildClaimIndex([{ ...sinSucursal, tipo: 'exact' }]), pago, { identidadConocida: true })).toBe('parcial');
+  });
+
+  it('⛔ el alcance manda igual: una conjetura FUERA de ventana ya no bloqueaba, y liberarla no la inventa', () => {
+    // agosto no alcanza a un documento del 30-nov (45 días llegan al 15-oct).
+    const lejos = buildClaimIndex([{ ...deDiciembre, period: '2026-08', tipo: 'inferred' }], 45);
+    expect(claimVerdict(lejos, pago)).toBeNull();
+    expect(claimVerdict(lejos, pago, { identidadConocida: true })).toBeNull();
+  });
+});
