@@ -1,0 +1,455 @@
+# Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa
+
+> **Qué es este documento.** El plan de **qué se busca en cada etapa** de un inventario físico total
+> con cuadre a cero, de las reglas madre a los indicadores. Es la **primera capa** de un plan que se
+> va a expandir tres veces (§11): (2) las capas de desarrollo de cada etapa, (3) los usuarios y las
+> interfaces que cada etapa necesita, y (4) el diseño de interfaz según el usuario.
+>
+> **De dónde sale cada cosa.**
+> - **[I]**: la [investigación](FASE_ICR_ANEXO_INVESTIGACION_CUADRE_A_CERO_2026-12-01.md), con fuentes públicas (GAO-02-447G, ISA/NIA 501, LISR/CFF/LIVA/RLISR, NIF C-4, estudios académicos, firmas de conteo).
+> - **[A1]…[A9]**: el [análisis de línea base](FASE_ICR_ANEXO_ANALISIS_LINEA_BASE_2026-12-01.md), generado contra prod en sólo lectura por [`analisis-cuadre-a-cero.js`](../../../database/scripts/icr/analisis-cuadre-a-cero.js).
+> - **[A10]**: la medición del evento, que todavía no existe.
+> - **[R]**: recomendación propia, sin fuente directa.
+> - Una cifra sin corchete **no existe**: se escribe **NO MEDIDO**.
+>
+> Reemplaza a [`FASE_ICR_INVENTARIO_POR_RECORRIDO`](FASE_ICR_INVENTARIO_POR_RECORRIDO.md), que queda
+> como historia. Pedido por Edgar el 2026-12-01: *«necesito primero un plan de lo que se busca etapa
+> por etapa»*.
+
+```
+OBJETIVO: que cada tienda cierre su inventario físico total trimestral con «cuadre a cero» —la
+          existencia queda en lo contado y nada no contado conserva saldo—, sin borrar mercancía
+          real y con cada peso de diferencia explicado o declarado.
+MÉTRICA:  Inventarios totales cerrados en la Suite con cuadre a cero — HOY: 0 de 14 folios
+          (12 cancelados, 2 abiertos, 0 reconciliados) [A6] → META: 1 en la piloto, luego las 8
+          tiendas. Fechas: <por fijar — Edgar>.
+ÁREA:      Comercial (Operaciones de tienda) + Contraloría/Fiscal
+DUEÑO:     Claude como PM, por delegación de Edgar (2026-12-01) · Edgar suelta a prod
+CIERRE:    piloto con cuadre a cero en Yurécuaro el domingo 28-feb-2027 (trimestral de febrero)
+ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
+```
+
+---
+
+## Por qué, en cinco datos
+
+| # | Dato | Medición |
+|---|---|---|
+| 1 | **Ya se hace un trimestral, pero en Kepler, y cuadra poco**: en septiembre, entre **23.3 % y 61.1 %** de los productos contados no llevaron ajuste. La referencia publicada es 95–98 % | [A1] · [I: GAO] |
+| 2 | ⭐ **Lo no contado conserva su saldo y casi todo es fantasma**: después del último inventario, **48–550 productos por tienda** no se contaron y siguen en positivo; **77–95 %** no se ha vendido desde entonces, contra **10–23 %** de lo que sí se contó (control) | [A3] |
+| 3 | **Hay 191–794 productos en negativo por tienda** | [A2] |
+| 4 | ⛔ **El valor de las diferencias de Kepler no es confiable**: un producto de 60 g quedó valuado a $949.25 la pieza (costo de caja) | [A1b] |
+| 5 | **La Suite nunca terminó un inventario**: 14 folios, 0 reconciliados | [A6] |
+
+---
+
+## Las nueve etapas
+
+| Etapa | Qué se busca | Cuándo |
+|---|---|---|
+| **0 · Reglas madre** | Que todos cuenten con las mismas reglas | Se fijan una vez |
+| **1 · Planeación** | Que el día del conteo no haya improvisación | T-4 a T-2 semanas |
+| **2 · Preparación física** | Que lo que se va a contar esté ordenado, separado y sin pendientes | T-2 semanas a T-1 día |
+| **3 · Corte** | Saber exactamente qué cifra se compara y qué movimientos quedan fuera | El día, hora cero |
+| **4 · Conteo** | Contar todo lo que existe, una sola vez, sin ver el teórico | El día |
+| **5 · Cobertura y auditoría** | **Probar que no se saltó nada** antes de aplicar el cero | El día, antes de liberar a la cuadrilla |
+| **6 · Conciliación** | Que cada diferencia tenga su causa | Mismo día o el siguiente |
+| **7 · Ajuste y cierre** | Que el resultado quede en el ERP, en la contabilidad y defendible ante el SAT | Día +1 a +10 |
+| **8 · Indicadores y lecciones** | Saber si mejoró, y por qué | Antes de 14 días, y cada trimestre |
+
+---
+
+## Etapa 0 · Reglas madre
+
+**Qué se busca:** que el método esté fijado **antes** de cualquier conteo, y que nadie lo reinterprete el día del evento.
+
+| Regla | Qué dice | Por qué |
+|---|---|---|
+| **Cuadre a cero** | La existencia final es exactamente lo contado. Lo no contado queda en **0**. Un negativo no encontrado pasa a **0**. El ajuste es absoluto | Definición de Edgar (2026-12-01). Dato 2 y dato 3 [A3, A2] |
+| **La cobertura es el control principal** | El cero no se aplica sin probar que se recorrieron **todas** las ubicaciones | Con cuadre a cero, un rack saltado **borra mercancía real** [R]; ante el SAT, un faltante se presume venta (LIVA arts. 8 y 11; CFF art. 59 fr. V) [I] |
+| **Separación de funciones** | Quien custodia la mercancía no cuenta, no captura el ajuste y no lo aprueba | El control más fuerte del GAO [I] |
+| **No se ajusta antes de investigar** | Primero recuentos e investigación, después el ajuste | GAO, textual [I] |
+| **Cero diferencias sin explicar** | Cada peso tiene una causa. Lo que no se explica se declara como **merma desconocida**; nunca se fuerza | Conciliación bancaria; un ajuste sin causa es señal de fraude [I] |
+| **Neta y bruta, juntas** | Se publican la diferencia neta y la bruta | Un faltante y un sobrante se cancelan y esconden errores [I] |
+
+**Terminada cuando:** las seis reglas están escritas en el instructivo y firmadas por Edgar. La primera ya la firmó (2026-12-01).
+
+---
+
+## Etapa 1 · Planeación (4 a 2 semanas antes)
+
+**Qué se busca:** que el día del conteo **no haya ninguna decisión pendiente**: quién, cuándo, dónde, cuántos y con qué reglas.
+
+| Qué se hace | Detalle | Fuente |
+|---|---|---|
+| **Un responsable único del evento** | Un coordinador para la red y un capitán por evento, de **otra** sucursal u oficina | [I: GAO] |
+| **Fecha con la tienda cerrada** | **Domingo**: en 90 días hubo 5 documentos de venta en domingo, contra 1,825–5,053 los otros días | [A8] |
+| **Instructivo escrito** | Método, corte, roles, unidades, tolerancias, causas, qué no se cuenta. Se revisa cada 1–2 años | [I: GAO, NIA 501 A4] |
+| **Mapa de la tienda** | Cada mueble, rack y nivel con número único: **tienda, bodega, andén, zonas de dañado, devolución y consignación, y camionetas de ruta**. Se corrigen ubicaciones duplicadas. El capitán **cuenta las ubicaciones físicas** para tener contra qué comparar el mapa | [I: Rally House, RGIS] · hoy sólo 2 de 8 tiendas tienen ubicaciones dadas de alta [A5] |
+| **Cuadrilla dimensionada con el ritmo propio** | No hay estándar público confiable: el ritmo se mide en la piloto | [I] · ritmo propio **NO MEDIDO** (27 capturas en el arranque [A7]) |
+| **Roles** | Coordinador, capitán, supervisor (**1 por cada 8 contadores**), contadores, recuento, mesa de control, encargado (sólo atestigua), Contraloría | [I: GAO] |
+| **Equipo de recuento dimensionado** | Por el tamaño esperado de la lista de «pasan a cero»: **48–550 productos por tienda** | [A3] |
+| **Tolerancias** | Clase A: investigar **todo** (281–811 productos por tienda). B y C: doble llave (%, pesos o unidades) | [A9] · [I: 4 de 6 sitios del GAO investigaban todo] |
+| **Varias tiendas: una tras otra** | Piloto primero; corregir el instructivo; luego las demás. Contadores de otras sucursales | [R] |
+| **Convenio con un banco de alimentos** | Para caduco y dañado: evita avisar al SAT caso por caso | RLISR art. 109 [I] |
+
+**Terminada cuando:** fecha, capitán, cuadrilla, mapa aprobado y tolerancias firmadas; instructivo entregado a la cuadrilla.
+
+---
+
+## Etapa 2 · Preparación física (2 semanas a 1 día antes)
+
+**Qué se busca:** que **lo que se va a contar esté ordenado, separado y sin pendientes**, para que el día del conteo sólo se cuente.
+
+| Qué se hace | Detalle | Fuente |
+|---|---|---|
+| **Etiquetas en cada ubicación** | Se ponen sólo con el mapa aprobado; después no se mueve ningún mueble | [I] |
+| **Orden** | Juntar cajas abiertas del mismo producto; frente uniforme | [I] |
+| **Separar lo que no es venta normal** | Dañado, caduco, devoluciones, consignación, mercancía de terceros y lo facturado sin entregar, cada uno en su ubicación del mapa y con letrero | [I: GAO, NIA 501] |
+| ⭐ **Pre-conteo de cajas cerradas** | Unos días antes se cuentan y se **sellan** con la cantidad escrita en la cinta. Si el sello está roto el día del conteo, se recuenta | [I: AccountingTools, SURA] |
+| **Lento movimiento y obsoleto** | Se pre-cuenta el día anterior | [I] |
+| **Tabla de presentaciones verificada** | Caja, display y pieza con su factor, **verificado abriendo una caja por familia** | [I] · ⚠️ La regla «diferencia múltiplo del empaque = error de unidad» **no tiene señal** en nuestros datos [A4]: la tabla se verifica en el anaquel, no se deduce |
+| **Dulce a granel** | Báscula; peso promedio con muestra de 50–100 piezas, sin el envase | [I: Mettler Toledo, proveedor] |
+| **Promociones armadas** | Se desarman antes, o se convierten en el sistema | [R] |
+| **Saneamiento de registros** | Revisar los negativos (191–794 por tienda) y capturar recepciones, traspasos y devoluciones pendientes **antes** del conteo | [A2] · [I: GAO] |
+| **Congelar traspasos** | Desde 1–2 días antes, desde y hacia la tienda | [R] |
+
+**Terminada cuando:** ubicaciones etiquetadas = mapa = cuenta física; preconteos firmados; zonas especiales separadas; negativos revisados; traspasos congelados.
+
+---
+
+## Etapa 3 · Corte (la hora cero)
+
+**Qué se busca:** saber **exactamente contra qué cifra** se compara lo contado y **qué movimientos quedan fuera**, para que ningún documento se cuente dos veces ni se pierda.
+
+| Qué se hace | Detalle | Fuente |
+|---|---|---|
+| **Hora de corte** | Fija, con la tienda cerrada | [I] |
+| **Último y primer folio** | Por tipo de documento (venta, recepción, traspaso de salida y de entrada, devolución): el último antes del corte y el primero después | [I: AccountingTools, NIA 501] |
+| **Recepciones** | Lo recibido antes, sellado «antes del inventario». Lo que llega después se aparta **sin abrir** como «después del inventario» | [I] |
+| **Embarques** | Lo que no salió sigue en inventario; lo surtido sin facturar se lista por documento | [I] |
+| **Tránsito entre tiendas** | No cuenta en ninguna de las dos hasta que se recibe; se lista por folio | [I: modelo retail] |
+| **Foto del teórico** | Se congela **en el corte**, con **todos** los productos con existencia distinta de cero, **negativos incluidos** | [I: SAP] · [A2] |
+| **Tienda y bodega** | Nada se mueve entre ellas hasta que las dos estén contadas | [I] |
+
+**Terminada cuando:** acta de inicio firmada con la hora, los folios de corte y la foto del teórico guardada.
+
+---
+
+## Etapa 4 · Conteo
+
+**Qué se busca:** **contar todo lo que existe, una sola vez, sin ver el teórico**, dejando dicho dónde estaba cada cosa y quién la contó.
+
+| Qué se hace | Detalle | Fuente |
+|---|---|---|
+| **Por ubicación, en recorrido** | Rack por rack siguiendo el mapa; cada ubicación tiene un solo dueño a la vez | [I: GAO, 9 de 12 sitios] |
+| **Ciego** | El contador nunca ve el teórico | [I: GAO, 10 de 12 sitios] |
+| **Cada ubicación se cierra, aunque esté vacía** | El vacío se captura como **0 a propósito**; no capturar no es lo mismo que cero | [I: PICS] |
+| **Se escanea el producto que se tiene en la mano** | Nunca se elige de una lista ni se toma de la etiqueta del anaquel | [I] |
+| **Se anota lo que se ve** | «3 cajas + 2 displays + 7 piezas», y el sistema convierte con el factor verificado | [R] |
+| **Caja abierta, por pieza** | Un exhibidor con varios productos se cuenta producto por producto | [I] |
+| **Productos parecidos** | Al anotar se confirma sabor y tamaño, no sólo la marca | [I: guía MX] |
+| **Bandera física** | Tarjeta de color en el rack: contado o auditado | [I] |
+| **Segundo conteo** | Por otra persona, ciego. ¿Todo, o sólo lo dirigido (lista de «pasan a cero», sobrantes y muestra)? **Se decide con el dato de la piloto** | [I] · **NO MEDIDO**: ningún folio tiene segunda vuelta [A6] |
+| **Supervisión** | 1 supervisor por cada 8 contadores; ve qué ubicación tiene cada quien y desde hace cuánto | [I: GAO] |
+
+**Terminada cuando:** todas las ubicaciones del mapa tienen captura o están cerradas como vacías, en cada vuelta que se haya decidido.
+
+---
+
+## Etapa 5 · Cobertura y auditoría (antes de liberar a la cuadrilla)
+
+**Qué se busca:** **probar que no se saltó nada** antes de aplicar el cero. Con cuadre a cero, ésta es la etapa que más importa.
+
+| Control | Detalle | Fuente |
+|---|---|---|
+| **100 % de ubicaciones cerradas** | Contra el mapa: ninguna abierta | [I: GAO, PICS] |
+| ⭐ **Lista de «pasan a cero»** | Todo producto con existencia en la foto y sin captura (o capturado en 0) se **recuenta por otro equipo en todas sus ubicaciones posibles** antes de borrarlo. Se espera del orden de **48–550 por tienda** | [I: PICS, «la bandera roja más útil»] · [A3] |
+| **Señal para priorizar esa lista** | Lo que no se vende desde el último conteo: entre lo no contado que sigue en positivo, 77–95 % no se ha vendido, contra 10–23 % de control | [A3] |
+| **Lista de sobrantes** | Lo encontrado que el sistema no tenía o tenía en negativo. Es el espejo de la anterior | [R] |
+| **Muestra en dos sentidos** | Del anaquel a la captura (lo físico quedó capturado) y de la captura al anaquel (lo capturado existe). Mitad al azar y mitad dirigida (clase A, familias parecidas, granel) | [I: NIA 501 A7] |
+| **La zona que falla la muestra se recuenta entera** | Por otro equipo | [I: práctica de firmas] |
+| **Reconteo rápido** | En menos de 8 horas; si la diferencia sigue grande, se cuenta el producto en **todas** sus ubicaciones | [I: GAO] |
+| **Lo que está fuera del recorrido** | Tránsito, mercancía en manos de terceros y camionetas de ruta, declarados antes del cero | [I] |
+
+**Terminada cuando:** las cuatro condiciones —cobertura 100 %, «pasan a cero» recontados, sobrantes revisados, fuera de recorrido declarado— están cumplidas y el **acta de cobertura** está firmada. **Sin acta, el cero no se aplica.**
+
+---
+
+## Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente)
+
+**Qué se busca:** que **cada diferencia tenga una causa**, y que lo que no la tenga quede declarado.
+
+**La ecuación, por producto:** inventario inicial + entradas − salidas = teórico, comparado contra lo físico [I].
+
+**Orden de investigación** (de lo barato a lo caro) [I: AccountingTools] [R]:
+
+1. **Recuento** por otra persona.
+2. **Corte**: un documento del lado equivocado de la hora.
+3. **Producto parecido**: faltante de uno y sobrante de otro de la misma familia → una reclasificación, no dos ajustes.
+4. **Mal ubicado**: otra ubicación u otra tienda → traspaso, no merma.
+5. **Unidad o costo**: contra la tabla verificada en la etapa 2. ⚠️ El múltiplo del empaque **no** sirve como pista en nuestros datos [A4].
+6. **Captura**: dígitos cambiados, renglón doble.
+7. **Merma conocida** no registrada (caducidad, daño).
+8. Lo que queda es **merma desconocida**, declarada con nombre y monto.
+
+| Regla | Detalle | Fuente |
+|---|---|---|
+| **Código de causa obligatorio** | De un catálogo cerrado (un sitio del GAO usaba 22) | [I: GAO] |
+| **Investigación en 24 horas** | El mismo día o al siguiente | [I: GAO] |
+| ⛔ **Documento previo al corte que aparece después** | **No mueve la existencia**: la mercancía ya está en lo contado. Sólo cambia la causa de la diferencia | [R] |
+
+**Terminada cuando:** cada renglón con diferencia tiene causa y evidencia, y la suma de las causas más la merma desconocida declarada es igual a la diferencia bruta.
+
+---
+
+## Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10)
+
+**Qué se busca:** que el resultado **quede en el ERP y en la contabilidad**, aprobado por quien no contó, y **defendible ante el SAT**.
+
+| Qué se hace | Detalle | Fuente |
+|---|---|---|
+| **Aprobación escalonada por monto** | Aprueba quien no contó; captura un tercero; actas de inicio y de cierre firmadas | [I: GAO] |
+| **El inventario termina con el último ajuste**, no con el último conteo | | [I: guía MX] |
+| **Ajuste contra la foto del corte** | Se calcula `conteo − foto` y se aplica como diferencia: el efecto es el cero al corte, sin borrar lo vendido después | [R] |
+| ⛔ **Valuación con costo coherente** | A costo, **sin IVA** y dicho; sólo con un costo cuya unidad coincide con la cantidad. Lo que no tenga costo coherente se declara | [I: NIF C-4] · [A1b] |
+| **Un ajuste aprobado no se edita** | Se corrige con un contraajuste ligado | [R] |
+| **Contabilidad** | Toda pérdida va a costo de ventas del periodo; valuación al menor entre costo y valor neto de realización | [I: NIF C-4] |
+| **Riesgo fiscal del faltante** | Se presume venta (LIVA arts. 8 y 11) e ingreso (CFF art. 59 fr. V); si lo omitido pasa del 3 % del costo del inventario, el SAT puede estimar la utilidad (CFF art. 55 fr. III c) | [I] |
+| **Robo** | Acta ante el Ministerio Público (LISR art. 25 fr. V y art. 37) | [I] |
+| **Caduco o dañado** | Donación primero, con aviso (RLISR art. 108); destrucción con aviso de 30 días (art. 107); o el convenio (art. 109) | [I] |
+| **Obligación legal** | Un inventario físico **total** al año, al cierre (LISR art. 76 fr. IV; RLISR art. 110). El trimestral del 4.º trimestre puede serlo, con roll-forward al 31-dic | [I] |
+| **Evidencia** | Instructivo, actas, capturas, bitácora del corte, reporte de diferencias, reconteos y aprobaciones. Se conservan 5 años (CFF art. 30) | [I] |
+
+**Terminada cuando:** ajuste aprobado y con **acuse de Kepler**; póliza entregada a Contabilidad; expediente fiscal completo.
+
+---
+
+## Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre)
+
+**Qué se busca:** saber **si el inventario mejoró el registro, y por qué**, con números generados por el sistema y comparados contra la línea base.
+
+| Indicador | Cómo se mide | Línea base hoy | Fuente de la medición |
+|---|---|---|---|
+| **Cobertura** | Ubicaciones cerradas / ubicaciones del mapa | Debe ser 100 %; sin mapa en 6 de 8 tiendas | [A5] → [A10] |
+| **Exactitud por renglón** | Productos sin diferencia / productos contados; también por clase ABC | **23.3–61.1 %** (sept.) | [A1] → [A10] |
+| **No contados con existencia después del inventario** | Productos con existencia que no se contaron | **48–550 por tienda**; debe ser **0** con cuadre a cero | [A3] |
+| **Negativos** | Productos con existencia negativa | **191–794 por tienda**; debe ser 0 al cerrar | [A2] |
+| **Pasan a cero y sobrantes** | Cuántos, cuánto valen y qué % confirmó el recuento | NO MEDIDO | [A10] |
+| **Diferencia bruta y neta** | A costo coherente, % del inventario | **No confiable hoy** | [A1b] → [A10] |
+| **% de la diferencia bruta explicada** | Explicada por causa / bruta | NO MEDIDO | [A10] |
+| **Merma conocida y desconocida** | Por separado | NO MEDIDO; referencia 1.6 % de la venta (ANTAD, NRF) | [I] → [A10] |
+| **Faltante sin explicar / costo del inventario** | Contra el 3 % del CFF art. 55 | NO MEDIDO | [A10] |
+| **Ritmo** | Renglones por hora-persona | NO MEDIDO (27 capturas) | [A7] → [A10] |
+| **Tiempo del corte al ajuste** | Horas | NO MEDIDO | [A10] |
+| **Renglones que cambian entre vueltas** | % — decide si el segundo conteo es total o dirigido | NO MEDIDO | [A10] |
+
+**Lecciones:** reunión con la lista de diferencias por causa y cambios al instructivo antes de la siguiente tienda [R].
+
+**Terminada cuando:** el análisis del evento está corrido y publicado contra la línea base, y las acciones de la reunión tienen dueño.
+
+---
+
+## 9. Errores típicos y la etapa que los previene
+
+| Error | Lo previene | Etapa |
+|---|---|---|
+| ⛔ **Rack saltado, que con cuadre a cero borra mercancía real** | Mapa + cuenta física + 100 % cerrado + lista de «pasan a cero» recontada | 1, 4, 5 |
+| Doble conteo | Ubicación con dueño único + nada se mueve entre tienda y bodega | 3, 4 |
+| Caja contada como pieza | Tabla de presentaciones **verificada** + se anota lo que se ve | 2, 4 |
+| Sabor o tamaño cruzado | Escanear lo que se tiene en la mano + reclasificar pares | 4, 6 |
+| Documento del otro lado del corte | Folios antes y después + lo recibido tarde se aparta sin abrir | 3 |
+| Contar lo que no es nuestro | Separado y con letrero antes del conteo | 2 |
+| Valor de la diferencia falso | Costo coherente con la unidad [A1b] | 7 |
+| Ajustar sin investigar | No se ajusta hasta terminar + código de causa obligatorio | 0, 6 |
+| Quien contó, aprueba | Separación de funciones | 0, 7 |
+
+---
+
+## 10. Lo que no tiene evidencia (y cómo se va a medir)
+
+| Hueco | Cómo se cierra |
+|---|---|
+| Ritmo de conteo propio | [A10] en la piloto |
+| Si el segundo conteo debe ser total | [A10]: % de renglones que cambian entre vueltas |
+| Cuántas ubicaciones físicas tiene cada tienda | Cuenta física del capitán (etapa 1) |
+| Cuántos costos vienen en otra unidad | Nueva consulta del análisis |
+| Umbrales de auditoría de las firmas de conteo | No los publican [I]; se fijan con el dato de la piloto |
+| Cómo cuentan las cadenas mexicanas | Información interna; no se encontró [I] |
+| Merma de ANTAD posterior a 2018 | No se encontró [I] |
+
+---
+
+## 11. Cómo se va a expandir este plan
+
+| Capa | Qué agrega a cada etapa | Estado |
+|---|---|---|
+| **1 · Qué se busca** | Este documento | ✅ 2026-12-01 |
+| **2 · Capas de desarrollo** | Por etapa: dato (C0), reglas (C1), servicios (C2) y pantallas (C3) que la sostienen, con lo que ya existe en la Suite y lo que falta | ✅ 2026-12-01 → **§14** |
+| **3 · Usuarios e interfaces** | Por etapa: qué persona actúa, qué tiene que ver y hacer, y en qué interfaz | ⬜ |
+| **4 · Diseño de interfaz por usuario** | Por usuario: las cinco preguntas de `diseno` §0b, densidad, dispositivo y orden de lectura | ⬜ |
+
+---
+
+## 12. Cómo se construye: Claude de PM, agentes de desarrollo
+
+> Propuesta del 2026-12-01 (Edgar: *«necesito que tú seas el PM y pongas agentes desarrolladores»*).
+> Se ejerce cuando Edgar firme P1–P4.
+
+### 12.1 Los papeles
+
+| Papel | Quién | Hace | No hace |
+|---|---|---|---|
+| **PM / integrador** | Claude (sesión principal) | Escribe la spec de cada item con sus criterios de aceptación; reparte; revisa cada diff; corre las compuertas; **commitea con pathspec**; actualiza tracker, log y ADR | Escribir el código que él mismo aprueba |
+| **Analista** | Agente de sólo lectura | Capas 2 y 3 del plan: qué existe en el código, qué falta, qué puesto actúa ([`MATRIZ_ACCESOS`](../../MATRIZ_ACCESOS.md)) | Editar |
+| **Desarrollador** | Un agente por item | Implementa **un** item dentro de una lista cerrada de archivos, con sus pruebas (incluida la negativa) | Commitear, empujar, tocar archivos fuera de su lista, levantar el backend, Python |
+| **Verificador** | Agente independiente | Recibe **el código, no la conclusión**, e intenta refutarlo: rompe la compuerta, recorre todos los caminos que insertan (regla 14), recorre los consumidores de `libs/contracts` | Arreglar lo que encuentra: lo reporta |
+| **Diseño** | Agente con la skill `diseno` | Capa 4; las cinco preguntas por escrito; revisión del plan con `auditoria-diseno` §9 antes de C3 | Construir pantallas sin las cinco preguntas |
+
+### 12.2 El ciclo de cada item
+
+1. **Spec** (PM): criterios verificables, archivos permitidos, compuertas que debe pasar.
+2. **Desarrollo** (agente): código + prueba que lo ejerce + prueba negativa.
+3. **Verificación** (otro agente): intenta refutar; sin hallazgos críticos, sigue.
+4. **Integración** (PM): diff revisado línea por línea (el árbol compartido trae versiones viejas), compuertas locales, `git commit -- <rutas>`, tracker.
+5. **Aterrizaje**: lo suelta Edgar (regla 6), carril de la skill `entrega`; testigo único `/api/health`.
+
+### 12.3 La compuerta de calidad, por capa
+
+| Capa | No sube sin |
+|---|---|
+| **Plan (capas 2–4)** | `plan-eng-review` del plan y `auditoria-diseno` §9 sobre las pantallas |
+| **C0 · dato** | Vista `derive-no-copy` sobre el ODS (sin importer, sin copia); cifra contrastada contra un testigo independiente del mismo grano; unidad probada; migración generada con `nueva-migracion.js`, idempotente, `check:mig-colisiones`; antes/después si cambia un número (regla 15) |
+| **C1 · reglas** | En `libs/`; prueba con control y con negativa; la compuerta **rota a propósito** una vez |
+| **C2 · servicios** | Todo endpoint que escribe, ejercido contra Postgres real (CI o stack de desarrollo, **nunca la laptop contra prod**) con el payload de la pantalla; `design:paramtypes` si se toca un decorador |
+| **C3 · pantallas** | Skill `diseno` + cinco preguntas; `check:pantalla` antes y después sin fallas nuevas; `check:montos` y `check:unidades`; <500 ms; lo no visto se declara «sin validación visual» |
+| **Fase** | Las 7 de la Definición de Terminado del método |
+
+### 12.4 Lo que el repo impone a los agentes
+
+- **Un solo árbol compartido, sin ramas ni worktrees** (regla 8): los agentes trabajan en paralelo **sólo sobre archivos que no se tocan entre sí**; dos items sobre el mismo archivo van en serie. Sólo el PM commitea.
+- **No se compila ni se levanta el backend** (regla 3): lo que no puede probarse sin levantarlo se declara y lo prueba el CI.
+- Las capas van **en orden** (C0 → C1 → C2 → C3): dentro de una capa hay paralelo; entre capas, no.
+
+---
+
+## 13. Cómo se evalúa una interfaz de esta fase
+
+> Propuesta del 2026-12-01 (Edgar: *«las interfaces son bastante importantes y muchas veces no se
+> les da el valor que necesitan; ¿cómo vamos a evaluar una buena interfaz?»*). La ley es
+> [`ESTANDAR_DE_INTERFACES.md`](../../ESTANDAR_DE_INTERFACES.md); los valores, [`VALORES.md`](../../../.claude/skills/auditoria-diseno/VALORES.md).
+> Lo que esta sección agrega es **el cuarto momento**, que hoy no existe: medir la interfaz **en uso**.
+
+**Una buena interfaz, en una frase:** *nada afirma lo que no es, todo lo que importa se alcanza, y
+la persona termina su tarea sin ayuda, sin repetir trabajo y sin dudar.*
+
+### 13.1 Los cuatro momentos
+
+| Momento | Qué se evalúa | Con qué | Quién | Si falla |
+|---|---|---|---|---|
+| **1 · Antes de construir** (capas 3 y 4) | Por usuario: las cinco preguntas de `diseno` §0b, la prueba de la frase, los 8 entregables del diseño (todos los estados, casos de borde, texto literal) y **la tarea con su criterio de éxito escrito antes** | `auditoria-diseno` §9 sobre el plan | Agente de diseño escribe; **otro** agente revisa | No se abre C3 |
+| **2 · Al construir** | Lo que una máquina puede comprobar | `check:pantalla`, `check:cifra`, `check:montos`, `check:unidades`, `check:teclado`, `check:estilos` | El desarrollador; el PM al integrar | No se commitea. ⚠️ Necesarias, no suficientes: miden **presencia**, no verdad |
+| **3 · Antes de soltar** | Las 5 capas del estándar en **pantalla viva** (nivel A) con la tabla de valores, más la ficha de carga, comprensión, accesibilidad y retrabajo | `auditoria-diseno` completa; veredicto **por capa, nunca promedio** | Agente auditor que **no** la construyó | 🔴 en Veracidad, Visibilidad o pérdida de trabajo: no sale a prod |
+| **4 · En uso** ⭐ nuevo | ¿La gente termina su tarea, rápido, sin repetir y sin ayuda? | **Métricas generadas por el sistema** (sección de interfaz en [A10]) + observación en la piloto | El análisis; Edgar lee | Se reabre la pantalla con el dato |
+
+### 13.2 Qué significa «buena» para cada usuario de esta fase
+
+| Usuario | Dónde | Su tarea | Buena es… | Se mide con |
+|---|---|---|---|---|
+| **Contador** | Teléfono y escáner, de pie, en el pasillo | Contar una ubicación y cerrarla | Toma su rack sin elegir, escanea y captura sin mirar dos veces, sabe siempre qué le falta subir, no pierde nada sin red | Segundos por captura y por ubicación; **% de capturas corregidas o pisadas** (11 de 24, 46 %, en la bitácora de capturas medida el 2026-11-30); rechazos del servidor; cola sin subir al terminar |
+| **Supervisor** | Tableta o laptop | Saber si va a tiempo y quién está detenido | Contesta «¿puedo cerrar, y si no qué falta?» **de un vistazo** | Tiempo desde que abre la pantalla hasta liberar o reasignar; ubicaciones tomadas > X min sin capturas |
+| **Mesa de control** | Laptop | Pasar la compuerta | Ve las 4 condiciones y cada lista sin buscar | Tiempo del fin del conteo al acta de cobertura |
+| **Contraloría** | Escritorio | Investigar y aprobar | Cada diferencia trae su sospecha; cada monto dice su base; nada se aprueba dos veces | Renglones investigados por hora; % aprobados sin causa (debe ser 0) |
+| **Capitán / Edgar** | Cualquiera | Saber si el inventario sirvió | Ve el antes y después contra la línea base | Que la pantalla y el análisis den la misma cifra |
+
+### 13.3 Las métricas de uso que hay que construir (no existen hoy)
+
+La suite **no mide** tiempo de tarea, éxito ni abandono (`VALORES.md` §16). Para esta fase se agregan
+a [A10], generadas de lo que el sistema ya registra (capturas, toma y liberación de racks, rechazos)
+y, donde falte, de eventos nuevos:
+
+- **Éxito de tarea**: ubicaciones cerradas / tomadas; liberadas por el supervisor = abandono.
+- **Tiempo de tarea**: por captura, por ubicación, del corte al acta, del acta al ajuste.
+- **Retrabajo**: capturas corregidas o pisadas, reenvíos, códigos ambiguos, unidad no declarada.
+- **Lo que no llegó**: capturas que quedaron en el teléfono al terminar.
+- ⛔ Cada métrica arranca con su **control** (una respuesta conocida por otro camino), como manda el estándar.
+
+### 13.4 En la piloto, además, con personas
+
+Tres a cinco contadores reales, una tarea cada uno, observados sin ayudarles. Se anota: si terminaron,
+cuánto tardaron, dónde dudaron. Al final, la facilidad de la tarea en escala 1–7 (referencia de la
+industria: **5.5**, `VALORES.md` §16). Con cinco personas aparecen la mayoría de los problemas de uso;
+con más se repiten.
+
+---
+
+## 14. Capa 2 · Desarrollo, etapa por etapa
+
+> **Base:** lo que corre en prod, `origin/main` `a60facf67` (verificado en `/api/health`), leído en
+> sólo lectura por tres analistas. El detalle con `archivo:línea` está en los anexos de brecha:
+> [backend](FASE_ICR_ANEXO_BRECHA_BACKEND_2026-12-01.md) ·
+> [pantallas](FASE_ICR_ANEXO_BRECHA_PANTALLAS_2026-12-01.md) ·
+> [decisiones del piloto](FASE_ICR_ANEXO_BRECHA_DECISIONES_2026-12-01.md).
+>
+> **Veredicto general:** de lo construido en el frente rápido (M1–M59), cerca de **40 piezas se
+> conservan, 15 se mejoran y 3 se reemplazan**. Lo que falta construir son las etapas **1 a 3 y 5 a 7**.
+> El conteo mismo (etapa 4) es lo más avanzado.
+
+### 14.1 Cinco principios de orden, y por qué
+
+| # | Principio | Por qué |
+|---|---|---|
+| 1 | **La red de seguridad va primero**: prueba contra base real para los 7 endpoints que escriben y no la tienen (`open`, `count`, `compute`, `resolve`, `reconcile`, `advance-pass`, `assignments`), **antes** de cambiar su lógica | Sólo los 4 de la cola de racks la tienen. Cambiar una regla sin red es adivinar si se rompió algo |
+| 2 | **La compuerta antes del cero**: la regla «un no contado no es cero» no se toca hasta que la compuerta exista y se haya roto a propósito | El código ya tiene `advance-pass {forzar:true}`, que avanza sin motivo. Hoy no mueve dinero porque `reconcile` frena; si se quita el freno primero, `forzar` borra lo no recorrido |
+| 3 | **La foto del corte va aparte**: la siembra lee una vista nueva, sin piso en 0, y **no se toca** `analytics.v_erp_stock_on_hand` | Esa vista alimenta otras pantallas; quitarle el `GREATEST(...,0)` cambiaría números ajenos |
+| 4 | **El cuadre a cero sólo aplica a folios totales** (`full`, trimestral) | Los cíclicos conservan su regla actual |
+| 5 | **Nada escribe en Kepler sin fecha del corte y sin ser idempotente**; `reconcile` deja de escribir en `commercial.stock` | El escritor actual calcula contra el Kepler vivo (borraría lo vendido después del corte), no está registrado en el módulo y escribe la diferencia contraria si corre dos veces. `commercial.stock` está muerta desde el 2026-11-25 |
+
+### 14.2 Por etapa: qué existe, veredicto y qué se construye
+
+| Etapa | Existe hoy | Veredicto | Se construye |
+|---|---|---|---|
+| **0 · Reglas** | «Un no contado no es cero»: bloqueos por `sin_contar` y `continue` en `reconcile`; el contrato del escritor a Kepler lo dice textual; specs que congelan la regla | **Reconstruir**, después de la compuerta | C1: regla del cuadre a cero para folios `full`; reescribir las specs que fijan la regla vieja |
+| **1 · Planeación** | No hay evento, calendario, capitán ni hora de corte. El reparto por pasillo valida contra el catálogo viejo y **probablemente da 500** (NO VERIFICADO) | **Falta** | C0: evento (fecha, hora de corte, capitán, tolerancias). C3: calendario y alta del evento |
+| **2 · Preparación** | El mapa son las ubicaciones del almacén (Yurécuaro: 286 de tienda y 38 de bodega [A5]); **faltan los tipos** devolución, consignación, terceros y ruta. Factor de caja declarado por quien cuenta (M44). No hay preconteo | **Mejorar** el mapa · **Falta** el preconteo | C0: tipos de ubicación; mapa contra cuenta física. C2/C3: preconteo sellado. Resolver la contradicción del factor (4.1 % según M44 contra 17 de 17 según M56) |
+| **3 · Corte** | La foto es el teórico al abrir; la siembra es `qty > 0` ∪ ubicados (M26), sobre una vista que aplasta negativos | **Reconstruir** la siembra · **Falta** el corte | C0: vista de existencia sin piso; documentos del corte (último y primer folio, tránsito). C2: abrir el evento |
+| **4 · Conteo** | Cola de racks con dueño (M8b), captura sin red, conteo ciego, unidad declarada (M44). **Lo más sólido** | **Conservar y mejorar** | C1: cerrar una ubicación **vacía como 0 a propósito**; en folios `full`, la cola recorre **todos** los racks del mapa (hoy deja fuera 8 de 56 en Yurécuaro); identidad de captura por **nivel**; captura con varias unidades. Medición: hora de la captura en el teléfono (hoy sólo la de subida); «borrar» deja de guardarse como «contado en 0» |
+| **5 · Cobertura** | La «cobertura» se cuenta por productos × vueltas, no por ubicaciones. `forzar:true` avanza sin motivo | **Reconstruir** | C1: la compuerta de 4 condiciones, las listas de «pasan a cero» y sobrantes, `forzar` no salta la compuerta y exige motivo. C2: acta de cobertura. C3: pantalla de la compuerta |
+| **6 · Conciliación** | Dos catálogos de causa distintos; la causa es opcional; la discrepancia se califica sola (M53) | **Mejorar** | C1: un solo catálogo, obligatorio en `full`; sospechas sugeridas; regla del documento previo al corte. C3: investigación por causa |
+| **7 · Ajuste** | `reconcile` escribe en `commercial.stock`; el escritor a Kepler existe pero no está registrado ni probado; exportación y acuse sin pantalla; valúa sin mirar el aviso de costo contradicho; costo faltante como $0 | **Reconstruir** | C1: ajuste contra la foto; separación custodio ≠ aprobador y por monto; costo coherente. C2: escritor con fecha del corte, idempotente y registrado. C3: aprobación y exportación con acuse |
+| **8 · Indicadores** | Cobertura por producto; el IRA toma $0 cuando falta el costo | **Reconstruir** | [A10] y `ICR.Z.A3`; eventos de uso (§13.3) |
+
+### 14.3 Las tandas de construcción
+
+| Tanda | Qué | Cambia el método | Requisito para empezar |
+|---|---|---|---|
+| **T0 · Higiene y defectos vivos** | El rótulo «sin unidad» que se pinta siempre (un `@if (false)` del commit de M46); el avance que publica «0/0» cuando la consulta falla; los errores 4xx que se reintentan para siempre mientras la pantalla promete que «se sube solo»; «avanzar igual» y «cancelar» sin motivo; el posible 500 del reparto por pasillo; la pestaña «Pasillos» que lee un catálogo muerto; las filas M13–M59 que faltan en el tracker y el `ICR.M12` duplicado; **la red de seguridad** del principio 1 | No | Árbol al día con `origin` |
+| **T1 · Dato (C0)** | Vista sin piso para la siembra; tipos de ubicación; documentos del corte; costo coherente (consulta A11); familias; evento | No | T0 |
+| **T2 · Reglas (C1)** | Cierre explícito de ubicación; identidad por nivel y varias unidades; unirse partiendo por niveles; **compuerta**, listas y `forzar`; un solo catálogo de causas; separación de funciones ampliada; **y al final** la regla del cuadre a cero, el ajuste contra la foto y las specs nuevas | **Sí, al final** | T1; compuerta rota a propósito antes de la regla |
+| **T3 · Servicios (C2)** | Endpoints nuevos; escritor a Kepler con fecha del corte, idempotente y registrado; exportación; [A10] | — | T2 |
+| **T4 · Pantallas (C3)** | Contador y supervisor (mejorar); compuerta, investigación, aprobación y exportación, mapa contra cuenta física, evento y calendario, indicadores (nuevas) | — | T3 **y las capas 3 y 4 del plan escritas** |
+
+Entre tandas manda la compuerta de calidad de §12.3.
+
+### 14.4 Conflictos con lo que se decidió en el piloto, resueltos por el PM
+
+| # | Decisión del piloto | Choca con | Resolución |
+|---|---|---|---|
+| K1 | Los negativos no entran al folio | Cuadre a cero (D-Z1) | **Entran**, por la vista nueva sin piso (principio 3) |
+| K2 | El escritor a Kepler calcula contra el Kepler vivo | Ajuste contra la foto | Se calcula **contra la foto del corte** y se aplica como diferencia |
+| K3 | La cola deja fuera los racks sin productos asignados (M24) | Cobertura del 100 % | En folios `full` entran **todos** los racks del mapa; en los cíclicos se queda como está |
+| K4 | «Un no contado nunca es cero» | Cuadre a cero | Se conserva **hasta el acta de cobertura**; después, sólo en folios `full`, una acción lleva a 0 lo que ya se recontó |
+| K5 | El que queda libre puede unirse a un rack ocupado | Un dueño por ubicación | Se conserva **partiendo el rack por niveles**: cada nivel tiene un solo dueño |
+| K6 | Una captura en el mismo rack reemplaza a la anterior | «3 cajas + 2 displays + 7 piezas» y producto en dos repisas (3 de 61 se pierden) | La identidad baja al **nivel** y una captura acepta **varias unidades** |
+| K7 | Cuentan oficinas **y la propia sucursal** | Quien custodia no cuenta | Se conserva con los controles del GAO: **el encargado nunca cuenta**; la gente de la tienda cuenta sólo **en pareja con alguien de fuera**; el recuento de «pasan a cero» lo hace siempre personal ajeno a la tienda |
+| K8 | Excepción para probar desde la laptop contra prod | «Nunca la laptop contra prod» | **No se repite** en esta fase: las pruebas van al CI o al stack de desarrollo. El folio `INV-2026-00011` (68 renglones con teórico falso) se declara dato de prueba |
+
+---
+
+## Bitácora
+
+| Fecha | Qué pasó | Quién |
+|---|---|---|
+| 2026-12-01 | **Capa 2 escrita** (§14) sobre tres análisis de brecha contra `origin/main` `a60facf67`: ~40 piezas se conservan, 15 se mejoran, 3 se reemplazan; faltan las etapas 1–3 y 5–7. Cinco principios de orden (red de seguridad, compuerta antes del cero, foto aparte, sólo folios totales, Kepler con fecha del corte), cinco tandas T0–T4 y ocho conflictos con el piloto resueltos por el PM (K1–K8). Edgar delegó la conducción de la fase: *«tú eres el PM… sólo consúltame en caso de preguntas muy complejas»* | Claude (PM) |
+| 2026-12-01 | **Capa 1: qué se busca, etapa por etapa.** Edgar pidió partir del resumen de la investigación (etapas 0–8 del inventario) y expandir después con capas de desarrollo, usuarios e interfaces, y diseño por usuario. Cada etapa con su qué se busca, técnicas con fuente, cifras del análisis y criterio de terminado. La versión anterior, organizada por fases de construcción, se reutilizará en la capa 2 | Claude, pedido por Edgar |
+| 2026-12-01 | Análisis de línea base A1–A9 generado contra prod; D-Z1 (adoptar el cuadre a cero) firmada por Edgar | Claude, pedido por Edgar |

@@ -47,14 +47,75 @@ concurrency:
   group: imagenes-${{ github.sha }}
   cancel-in-progress: false
 
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+# ⛔⛔ `[OPS.CI.4]` LA CACHÉ DE CONSTRUCCIÓN SALE DE GitHub Actions Y SE VA AL REGISTRO (2026-12-01)
+#
+# ── El síntoma ───────────────────────────────────────────────────────────────────────────────
+# El 1-dic un despliegue tardó **29 minutos** contra los **2m30s** del 30-nov. Mismo servidor,
+# mismo enlace, cambios chicos. Lo que tardaba era la BAJADA de las imágenes, no la compilación.
+#
+# ── La causa, medida ─────────────────────────────────────────────────────────────────────────
+# `type=gha` tiene un tope de **10 GB por REPOSITORIO** y desaloja por uso (LRU). Medido ese día:
+# **11.32 GB activos en 329 entradas**, 6.20 GB de ellas capas de BuildKit. Un tope excedido no
+# avisa: los aciertos simplemente dejan de ocurrir, las etapas pesadas se rehacen, y al rehacerse
+# salen con **digest nuevo aunque su contenido sea idéntico**. El servidor entonces no puede
+# reconocerlas como las que ya tiene y las baja enteras.
+#
+# ⭐ La prueba, y es la medición que ordenó todo esto: entre `9079f8137` y `3b6076feb` —dos commits
+# SEGUIDOS— no cambió `package-lock.json`, ni `package.json`, ni el `Dockerfile`, y aun así
+# **cambiaron 7 de las 17 capas** de `api`. Entre ellas las dos más pesadas: Chromium (726 MB) y
+# las dependencias de producción (702 MB).
+#
+# El registro no tiene ese tope. `mode=max` guarda también las etapas INTERMEDIAS, que es
+# justamente lo que hace falta acá: `prod-deps` y `rt-chromium` son intermedias, y son las caras.
+#
+# ── Por qué esto ADEMÁS arregla la duplicación entre servicios ───────────────────────────────
+# El `Dockerfile` separa `rt-chromium` a propósito, con el comentario «chromium: lo comparten `api`
+# y `worker`» encima. Eso es cierto dentro de UN grafo de construcción, y acá hay cuatro trabajos
+# en paralelo: cuatro runners, cuatro BuildKit. Cada uno corría su propio `apt-get install
+# chromium` y producía **otra capa para el mismo contenido**.
+# ⭐ Medido sobre las imágenes que estaban en prod: `api` y `worker` compartían **5 capas de 17 y
+# 11** — exactamente las cinco de `node:22-bookworm-slim`. Todo lo NUESTRO estaba duplicado, o sea
+# ~1.4 GB de más en cada despliegue, a un servidor con 3.3 MB/s de bajada.
+#
+# Con la caché en el registro eso se cierra solo, **sin serializar nada**: en la corrida siguiente
+# los cuatro trabajos IMPORTAN `rt-chromium` de la misma caché en vez de rehacerlo, así que los
+# cuatro referencian el MISMO blob. La compartición se recupera por la caché, no por el orden.
+#
+# ⛔⛔ POR ESO SIGUEN SIENDO CUATRO TRABAJOS EN PARALELO, Y NO SE JUNTAN. La primera versión de este
+# arreglo los colapsaba en uno solo —ahí la compartición es inmediata, dentro del mismo grafo— y
+# estaba MAL para lo que importa. Medido: en paralelo manda el más lento (api 5.6 · worker 5.1 ·
+# portal 3.6 · vendor 1.3 ⇒ **5.6 min de reloj**); en serie se suman los cuatro, y además se
+# serializan las cuatro PUBLICACIONES (2.26 + 2.21 + 0.36 + 0.37 GB hacia GHCR). Habría sumado
+# minutos en el camino crítico para ahorrar una sola corrida de desventaja. **Juntar los trabajos
+# es la cura de la primera corrida; la caché es la cura de todas las demás.**
+#
+# ⚠️ La caché se publica como una etiqueta `:buildcache` del MISMO paquete. No la borres creyendo
+#    que es una imagen vieja: sin ella se vuelve a lo de arriba.
+# ⚠️ `cache-from` lista las CUATRO referencias en cada trabajo, a propósito: así el que compila
+#    `worker` puede tomar `rt-chromium` de donde lo dejó el que compiló `api`.
+# ═════════════════════════════════════════════════════════════════════════════════════════════
 jobs:
   construir:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # ⚠️ 60 y no 45 porque la corrida que ESTRENA este cambio compila en frío Y además publica su
+    # caché (~1 GB por servicio). Es una sola vez. ⛔ Si alguna vez una corrida EN CALIENTE se
+    # acerca a este tope, el problema no es el tope: es que la caché dejó de acertar, y eso se
+    # mira, no se sube.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         servicio: [api, worker, portal, vendor]
+    env:
+      # Las cuatro referencias en cada trabajo, a propósito: el que compila `worker` toma
+      # `rt-chromium` de donde lo dejó el que compiló `api`, y así los cuatro convergen al MISMO
+      # blob sin tener que correr uno detrás de otro.
+      CACHE_FROM: |
+        type=registry,ref=ghcr.io/edgarcg-01/trade-prod-api:buildcache
+        type=registry,ref=ghcr.io/edgarcg-01/trade-prod-worker:buildcache
+        type=registry,ref=ghcr.io/edgarcg-01/trade-prod-portal:buildcache
+        type=registry,ref=ghcr.io/edgarcg-01/trade-prod-vendor:buildcache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,9 +154,76 @@ jobs:
             ghcr.io/edgarcg-01/trade-prod-${{ matrix.servicio }}:${{ steps.sello.outputs.sha }}
             ghcr.io/edgarcg-01/trade-prod-${{ matrix.servicio }}:${{ steps.sello.outputs.sha9 }}
           push: true
-          # Caché por servicio en GitHub Actions: lo que en `md` costaba 80 GB de disco de prod.
-          cache-from: type=gha,scope=${{ matrix.servicio }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.servicio }}
+          cache-from: ${{ env.CACHE_FROM }}
+          cache-to: type=registry,ref=ghcr.io/edgarcg-01/trade-prod-${{ matrix.servicio }}:buildcache,mode=max,oci-mediatypes=true,image-manifest=true
+
+  # ═══ `[OPS.CI.5]` LA COMPUERTA QUE MIDE SI LAS CAPAS SE COMPARTEN DE VERDAD (2026-12-01) ═════
+  # Este defecto ya se arregló una vez y volvió **sin que nadie lo notara**, porque no duele acá:
+  # duele del otro lado del cable, en un despliegue que tarda 29 minutos en vez de 2. Un costo que
+  # sólo se ve en otro sistema es un costo que nadie mira. Por eso se mide donde se origina.
+  #
+  # ⛔ EL INSTRUMENTO COSTÓ DOS INTENTOS Y CONVIENE QUE QUEDE ESCRITO. La etiqueta de una imagen
+  # NO apunta a una imagen: apunta a un índice OCI con dos entradas (la de amd64 y la de
+  # atestación). Un `--raw` sobre la etiqueta devuelve los digests de esos MANIFIESTOS, no de las
+  # capas. La primera versión de esta compuerta hacía justo eso y daba `api=2 worker=2 comunes=0`:
+  # ROJO, y por el motivo equivocado. Hay que bajar al manifiesto de amd64 y recién ahí leer
+  # `layers`.
+  #
+  # ⭐ Los tres controles, corridos el 2026-12-01 contra las imágenes YA publicadas:
+  #      api vs worker = 5 de 17/11   ← el defecto de ese día: esta compuerta lo marca ROJO
+  #      api vs api    = 17 de 17     ← el instrumento SÍ ve cuando se comparte
+  #      api vs portal = 5            ← portal no lleva chromium: 5 es el piso de `node:22`
+  #    Por eso el umbral es «más de 5»: cinco son exactamente las capas que `node:22-bookworm-slim`
+  #    trae de fábrica. Todo lo que pase de ahí es una etapa NUESTRA compartida de verdad.
+  #
+  # ⚠️⚠️ SE ESPERA QUE LA PRIMERA CORRIDA DE ESTE CAMBIO DÉ ROJO, y no es un defecto: la caché del
+  # registro arranca vacía, así que en esa corrida los cuatro trabajos sí rehacen `rt-chromium` por
+  # su cuenta y la compartición es 5. A partir de la segunda, los cuatro lo importan de la caché y
+  # el número sube. ⛔ Si a la TERCERA sigue en 5, entonces sí hay algo roto en la caché: eso es lo
+  # que esta compuerta existe para avisar.
+  compartidas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: construir
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: api y worker comparten más que el piso de node
+        run: |
+          set -eu
+          SHA9=$(echo '${{ github.sha }}' | cut -c1-9)
+          capas() {
+            _r="ghcr.io/edgarcg-01/trade-prod-$1:$SHA9"
+            _m=$(docker buildx imagetools inspect "$_r" \
+                  --format '{{range .Manifest.Manifests}}{{if eq .Platform.Architecture "amd64"}}{{.Digest}}{{end}}{{end}}')
+            [ -n "$_m" ] || { echo "no se encontró el manifiesto amd64 de $_r"; exit 1; }
+            docker buildx imagetools inspect --raw "${_r%:*}@${_m}" \
+              | tr -d ' \n' | sed 's/.*"layers":\[//' | grep -oE 'sha256:[0-9a-f]{64}' | sort -u
+          }
+          capas api    > /tmp/api.txt
+          capas worker > /tmp/worker.txt
+          n_api=$(grep -c . /tmp/api.txt); n_wrk=$(grep -c . /tmp/worker.txt)
+          comunes=$(comm -12 /tmp/api.txt /tmp/worker.txt | grep -c . || true)
+          echo "api=$n_api worker=$n_wrk comunes=$comunes"
+          # Control del propio instrumento: si no sabe ver una imagen idéntica a sí misma, su
+          # respuesta sobre dos imágenes distintas no vale nada.
+          if [ "$(comm -12 /tmp/api.txt /tmp/api.txt | grep -c .)" -ne "$n_api" ]; then
+            echo "⛔ el instrumento no se reconoce a sí mismo: no mide lo que dice medir."; exit 1
+          fi
+          if [ "$comunes" -le 5 ]; then
+            echo "⛔ api y worker comparten $comunes capas, que es el piso de node:22 — o sea NADA"
+            echo "   de lo que construye nuestro Dockerfile. Chromium (726 MB) y prod-deps (702 MB)"
+            echo "   están duplicados y cada despliegue baja 1.4 GB de más."
+            echo "   Si es la PRIMERA corrida tras estrenar la caché del registro, es lo esperado."
+            echo "   Si no, la caché dejó de acertar: mirá si existen las etiquetas :buildcache."
+            exit 1
+          fi
+          echo "✓ comparten $comunes capas (sin caché compartida eran 5)"
+
 
   # ═══ `[OPS.ING.1]` LAS IMÁGENES DE LA INGESTA, POR LA MISMA VÍA (2026-11-12) ═══════════════════════════════════
   # Hasta hoy `trade-ingest` se construía EN `md` desde el árbol de una laptop (`ops/vl/deploy.sh --k3s`): era lo
@@ -144,5 +272,10 @@ jobs:
             ghcr.io/edgarcg-01/${{ matrix.imagen }}:${{ steps.sello.outputs.sha }}
             ghcr.io/edgarcg-01/${{ matrix.imagen }}:${{ steps.sello.outputs.sha9 }}
           push: true
-          cache-from: type=gha,scope=${{ matrix.imagen }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.imagen }}
+          # Al registro, por el mismo motivo que arriba: el tope de 10 GB de `type=gha` es del
+          # REPOSITORIO entero, así que estos dos competían con las capas de las cuatro apps y
+          # ayudaban a desalojarlas. Acá siguen siendo dos trabajos en paralelo a propósito: no
+          # comparten ninguna etapa entre sí (son Dockerfiles distintos), así que juntarlos no
+          # ahorraría nada.
+          cache-from: type=registry,ref=ghcr.io/edgarcg-01/${{ matrix.imagen }}:buildcache
+          cache-to: type=registry,ref=ghcr.io/edgarcg-01/${{ matrix.imagen }}:buildcache,mode=max,oci-mediatypes=true,image-manifest=true

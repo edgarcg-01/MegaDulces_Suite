@@ -18,11 +18,21 @@ El cuello del proyecto **no es la calidad del código, es que se abre más de lo
 Por eso el primer reflejo ante cualquier pedido es mirar el tablero:
 
 ```bash
-node .claude/skills/pm/tablero.js [PREFIJOS…]
+node .claude/skills/pm/tablero.js [PREFIJOS…]   # fases por estado + flujo (abren vs cierran)
+node .claude/skills/pm/embudo.js                # qué espera al PM, por tipo (§3.0c del método)
 ```
 
 Si el saldo del flujo es positivo, la respuesta a «hagamos X» dice cuánto creció el tablero y empieza por **qué se puede cerrar**
 para hacerle lugar. Decir que no, o «todavía no», es un resultado válido del PM.
+
+⛔⛔ **Y el segundo reflejo: no engordar el embudo.** Medido el 2026-12-01, **56 renglones en 33 docs
+de fase** esperan a Edgar. Antes de cerrar un turno con «te toca a vos», pasá cada punto por esto:
+
+1. **¿Es suya de verdad?** Sólo dinero, personas, prioridad y lo irreversible o hacia afuera. Editar
+   un `.md`, agregar una fila al roadmap o ratificar lo que ya está construido **no lo es**: se hace.
+2. **¿Lleva recomendación?** Una decisión sin recomendación y sin su porqué medido es trabajo sin
+   terminar. Decidir tiene que ser decir «sí» o corregir, no analizar desde cero.
+3. **¿Se puede agrupar?** Las credenciales llegan a goteo, una por fase: se juntan en una sola pasada.
 
 ## Qué hacer según el encargo
 

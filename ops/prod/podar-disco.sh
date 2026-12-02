@@ -96,14 +96,31 @@ TENANT="${CRON_TENANT_ID:-00000000-0000-0000-0000-00000000d01c}"
 # ~2.1 GB cada una sólo en `api`. La política estaba escrita y no se aplicaba a nada.
 #
 # ⚠️ Por eso NO hace falta bajar `RETENER_IMG`: no es cuántos puntos de regreso conservar, es que
-# no se estaba conservando 5 sino 44. Con los dos nombres acá, 5 vuelve a significar 5.
+# no se estaba conservando 5 sino 44.
 #
-# ⚠️ El blob del REGISTRO es otra cosa y sigue aparte (`prod_registry-data`, 20.33 GB): esto borra
-# la etiqueta local, no lo que el registro guarda. Eso pide su propio `registry garbage-collect`,
-# y queda DECLARADO, no resuelto acá.
+# ⛔⛔ Y ESO VOLVIÓ A PASAR, por el MISMO motivo y un namespace más abajo — medido el 2026-12-01,
+# con el disco al 88 % y el latido de esta poda diciendo `imágenes 92→92GB · libre 58→58GB` en
+# estado `error`. El arreglo de octubre agregó el segundo nombre y dio el asunto por cerrado; pero
+# `auto-deploy.sh` etiqueta **tres** veces el mismo ID, y la tercera no estaba en esta lista:
+#
+#     trade-prod-api:9079f8137                      → a13a8183c3dd
+#     localhost:5000/trade-prod-api:9079f8137       → a13a8183c3dd
+#     ghcr.io/edgarcg-01/trade-prod-api:9079f81…    → a13a8183c3dd   ← TAMPOCO estaba
+#
+# Medido ese día: **256 etiquetas para 204 IDs**, y de las 256, **195 eran de `ghcr.io/`** contra 34
+# peladas y 27 del registro. O sea que esta poda borraba dos alias de tres y el ID seguía colgado
+# del que faltaba: otra vez cero bytes, otra vez sin error. La retención de 5 seguía sin existir —
+# había **55 versiones vivas de `api`** solas.
+#
+# ⭐ Por eso la lista ya NO enumera namespaces: enumerar es lo que falló dos veces. Acá van sólo los
+# NOMBRES, y el barrido de abajo machea `(^|/)<nombre>:` contra **cualquier** repositorio. Un cuarto
+# destino de publicación —otro registro, un espejo— queda cubierto el día que aparezca, sin que
+# nadie se acuerde de volver a este renglón.
+#
+# ⚠️ El blob del REGISTRO es otra cosa y sigue aparte (`prod_registry-data`, 6.19 GB al 2026-12-01):
+# esto borra la etiqueta local, no lo que el registro guarda. Eso lo hace `poda_registro` con su
+# propio `registry garbage-collect`, y está midiéndose aparte.
 IMAGENES="trade-prod-pg trade-prod-api trade-prod-worker trade-prod-portal trade-prod-vendor trade-prod-backup trade-prod-caddy"
-IMAGENES="$IMAGENES localhost:5000/trade-prod-pg localhost:5000/trade-prod-api localhost:5000/trade-prod-worker"
-IMAGENES="$IMAGENES localhost:5000/trade-prod-portal localhost:5000/trade-prod-vendor localhost:5000/trade-prod-caddy"
 
 di() { echo "[$(date '+%F %T')] $*"; }
 
@@ -148,10 +165,30 @@ di "antes: caché ${c0}GB · imágenes ${i0}GB · libre ${l0}GB"
 # ⛔ Se ordena por fecha de creación, NO por nombre: las etiquetas son hashes de commit y
 # ordenarlas alfabéticamente borraría versiones al azar — incluida, con mala suerte, justo
 # aquella a la que uno querría volver.
+#
+# ⭐⭐ Se cuentan IDs, NO etiquetas. Es la tercera vuelta del mismo defecto y la más difícil de ver:
+# el mismo commit no sólo vive bajo tres repositorios, también lleva **el sha corto y el largo**
+# (`:9079f8137` y `:9079f81375e6817e690eaa84f00279666edf21fb`). Son cadenas distintas y el mismo
+# ID. Contando etiquetas, el presupuesto de 5 se gasta en 2.5 versiones.
+#
+# Medido el 2026-12-01: una poda escrita así —contando etiquetas— dejó `api` con 3 puntos de
+# regreso y `worker`, `portal` y `vendor` con **2**, cuando la política pedía 5. No rompió nada
+# (el que sirve los regresos es el REGISTRO, que conserva 18 commits y esta poda no toca), pero
+# «conservar 5» volvió a no significar 5. Contar por ID es inmune a cómo se llame la etiqueta.
+#
+# ⛔ `:base-*` queda afuera a propósito: no son versiones del producto sino las imágenes base
+# (Postgres con pgbackrest, el volcador), su etiqueta es el hash de sus entradas y el manifiesto de
+# k3s las nombra. Borrar una de ésas deja al clúster pidiendo una imagen que ya no existe.
 for i in $IMAGENES; do
-  docker images --format '{{.Tag}} {{.CreatedAt}}' "$i" 2>/dev/null \
-    | grep -v '^latest ' | sort -k2,3 -r | tail -n +$((RETENER + 1)) | awk '{print $1}' \
-    | while read -r t; do docker rmi "$i:$t" >/dev/null 2>&1 || true; done
+  _ids=$(docker images --format '{{.Repository}}:{{.Tag}}|{{.ID}}|{{.CreatedAt}}' 2>/dev/null \
+    | grep -E "(^|/)${i}:" | grep -v ':latest|' | grep -v ':base-' \
+    | sort -t'|' -k3,3r | awk -F'|' '!visto[$2]++{print $2}' | head -n "$RETENER")
+  docker images --format '{{.Repository}}:{{.Tag}}|{{.ID}}' 2>/dev/null \
+    | grep -E "(^|/)${i}:" | grep -v ':latest|' | grep -v ':base-' \
+    | while IFS='|' read -r _ref _id; do
+        printf '%s\n' $_ids | grep -qxF "$_id" && continue
+        docker rmi "$_ref" >/dev/null 2>&1 || true
+      done
 done
 
 # Capas sueltas de imágenes que ya no tienen ninguna etiqueta (las deja el `-t …:latest` al

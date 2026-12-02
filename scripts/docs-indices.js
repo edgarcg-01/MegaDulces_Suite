@@ -52,6 +52,10 @@ const DOCS = [
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_CHEQUES.md', niveles: 2, omitir: [] },
   // `[CSU.31]` El anexo FB pasó de 40 KB con la prueba visual (§10), el diseño de CSU.31 (§11) y lo verificado.
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_CSU_ANEXO_FACTURA_AL_BANCO_2026-11-26.md', niveles: 2, omitir: [] },
+  // `[ICR.Z]` La investigación del cuadre a cero nace con 65 KB (2026-12-01).
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_INVESTIGACION_CUADRE_A_CERO_2026-12-01.md', niveles: 2, omitir: [] },
+  // `[ICR.Z]` La brecha de decisiones del frente rápido nace con 40 KB (2026-12-01).
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_BRECHA_DECISIONES_2026-12-01.md', niveles: 2, omitir: [] },
 ];
 
 const INICIO = '<!-- INDICE-AUTO:INICIO -->';

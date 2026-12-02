@@ -1,5 +1,11 @@
 # Fase ICR — Inventario por recorrido
 
+> ⛔⛔ **REEMPLAZADO el 2026-12-01** por [`FASE_ICR_PLAN_CUADRE_A_CERO`](FASE_ICR_PLAN_CUADRE_A_CERO.md),
+> a pedido de Edgar: el inventario total pasa a **cuadre a cero** (lo no contado queda en 0, el
+> universo es el mapa de ubicaciones y una compuerta de cobertura reemplaza a «ni un SKU sin contar»).
+> Este documento se conserva **como historia**. Lo que construyó y sigue sirviendo está listado, con
+> su código, en la §14 del plan nuevo. Los items `ICR.1.x`, `ICR.2.x` e `ICR.3.x` de aquí quedan ❌.
+
 ```
 OBJETIVO: que el conteo físico se organice por el RECORRIDO del almacén y no por una lista de
           SKUs, para que el trabajo se pueda repartir entre personas y el folio se pueda cerrar.

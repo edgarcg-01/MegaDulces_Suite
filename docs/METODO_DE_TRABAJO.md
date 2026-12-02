@@ -131,6 +131,56 @@ después muerde.
 items 🧪 son exactamente lo que pasa cuando «probado» cuenta como terminado, y es la razón por la
 que el flujo de §3.0 cuenta 🧪 del lado de lo abierto.
 
+### 3.0c El embudo — lo que espera al PM se MIDE (Edgar, 2026-12-01: «quitemos el embudo»)
+
+> ⭐ **El cuello no desapareció al quitar el tope: se movió.** El 2026-11-27 se retiró el cupo porque
+> se abría más de lo que se cerraba. Cuatro días después, cuatro sesiones distintas terminaban su
+> turno con una lista de cosas que esperaban a Edgar — y una de ellas era **agregar una fila a un
+> `.md`**, que no es una decisión de nadie. El tablero dejó de ser el cuello y lo pasó a ser el PM.
+
+```bash
+node .claude/skills/pm/embudo.js          # lo pendiente, por tipo
+node .claude/skills/pm/embudo.js --todo   # el detalle, renglón por renglón
+node .claude/skills/pm/embudo.js --self   # prueba negativa: 12 controles
+```
+
+⛔ **Y la primera lección es sobre el instrumento, no sobre el embudo.** Medir esto con `grep` falla
+en las dos direcciones, y las dos pasaron el mismo día: el primer intento contó **69** porque tomó
+el vocabulario del negocio («el vale espera firma», «pólizas sin firmar») por decisiones pendientes;
+el segundo contó **228** porque no separó el tiempo verbal y sumó la historia («Edgar firmó D9 el
+2026-11-22»). Por eso el informe publica un **PISO** y lo dice: *un piso honesto vale más que un
+total inventado*.
+
+**Lo medido el 2026-12-01: 56 renglones en 33 docs de fase.** Repartidos así:
+
+| | Tipo | Qué se hace |
+|---:|---|---|
+| **37** | **Negocio** — dinero, personas, prioridad, lo irreversible | **Se queda.** Es suya |
+| **6** | **Credencial** — cuentas, API keys, qué rotar (regla 7) | Suya, pero **se junta en UNA pasada**: hoy llega a goteo, una por fase |
+| **9** | **Ratificación** de trabajo **ya construido y probado** | **Se elimina como categoría** (abajo) |
+| **4** | **Cupo** — «¿abro ahora o espero a liberar cupo?» | **Se cierran sin el PM**: esa regla murió el 2026-11-27 |
+
+⭐⭐ **El dato incómodo, y es el que manda: 43 de 56 SÍ son suyas.** La hipótesis cómoda —«le llegan
+cosas que no le tocan»— explica sólo **13 de 56 (23 %)**. Quitarlas ayuda y hay que hacerlo, pero
+**no resuelve el embudo**: lo que lo produce es el VOLUMEN de decisiones legítimas. Por eso las tres
+reglas de abajo no van sobre *quién* decide sino sobre *cuánto cuesta* decidir.
+
+**1 · Ninguna decisión llega en blanco.** Toda pregunta al PM se presenta con **la recomendación y su
+porqué medido**. Decidir pasa a ser decir «sí» o corregir, no analizar desde cero. Una decisión sin
+recomendación es trabajo sin terminar: se devuelve a quien la hizo.
+
+**2 · ⛔ La ratificación retroactiva se elimina.** Si el trabajo **ya está construido y probado**, no se
+pide firma después: esa firma no protege ninguna decisión, porque el código ya existe y nadie lo va a
+tirar. Lo que se protege es la decisión **antes** de construir. *Cifra: 9 de los 56 renglones son
+exactamente eso — ALC y MKT llevan semanas en 🧪 esperando que alguien ratifique lo que ya corre.*
+
+**3 · Silencio con plazo.** Una decisión presentada con recomendación queda **firme a los 3 días
+hábiles** si el PM no la objeta, y se registra quién la tomó y cuándo. ⛔ **Esperan firma explícita,
+sin plazo:** dinero arriba del umbral, personas, y lo irreversible o hacia afuera (clientes,
+proveedores, SAT, bancos, escritura en Kepler vivo). Es la misma lista de siempre, ahora escrita.
+
+> ⚠️ **Falta que Edgar fije el umbral de dinero** del punto 3 — y esa sí es suya.
+
 ### 3.1 Qué entra primero — dinero en juego × esfuerzo (Edgar, 2026-10-21)
 
 **Mucho dinero y poco esfuerzo va primero; mucho esfuerzo y poco dinero, al final.** Cada fase o
