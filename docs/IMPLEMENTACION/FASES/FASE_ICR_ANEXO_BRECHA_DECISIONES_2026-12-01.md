@@ -1,28 +1,25 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 39 KB, 334 líneas, 8 secciones.
+> **Índice navegable** — 39 KB, 331 líneas, 8 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_BRECHA_DECISIONES_2026-12-01.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 20 | 47 | 2 | ICR — Decisiones del frente rápido (M1–M59, 27-nov → 1-dic-2026) contra el plan de «cuadre a cero» |
-| 48 | 61 | 2 | 0. Lo esencial en diez líneas |
-| 62 | 133 | 10 | 1. Tabla de decisiones |
-| 134 | 198 | 6 | 2. Veredicto de cada decisión contra el plan de cuadre a cero |
-| 199 | 221 | 6 | 3. Los conflictos, en detalle, con recomendación |
-| 222 | 275 | 6 | 4. El piloto de Yurécuaro según las fuentes |
-| 276 | 345 | 6 | 5. Items M1–M59: estado y qué hace el plan nuevo con cada uno |
-| 346 | 354 | 1 | 6. Higiene documental pendiente (para quien integre) |
+| 20 | 44 | 2 | ICR — Decisiones del frente rápido (M1–M59, 27-nov → 1-dic-2026) contra el plan de «cuadre a cero» |
+| 45 | 58 | 2 | 0. Lo esencial en diez líneas |
+| 59 | 130 | 10 | 1. Tabla de decisiones |
+| 131 | 195 | 6 | 2. Veredicto de cada decisión contra el plan de cuadre a cero |
+| 196 | 218 | 6 | 3. Los conflictos, en detalle, con recomendación |
+| 219 | 272 | 6 | 4. El piloto de Yurécuaro según las fuentes |
+| 273 | 342 | 6 | 5. Items M1–M59: estado y qué hace el plan nuevo con cada uno |
+| 343 | 351 | 1 | 6. Higiene documental pendiente (para quien integre) |
 
 <!-- INDICE-AUTO:FIN -->
 # ICR — Decisiones del frente rápido (M1–M59, 27-nov → 1-dic-2026) contra el plan de «cuadre a cero»
 
 > **Anexo de la Fase ICR · brecha contra el plan de cuadre a cero.** Análisis de sólo lectura sobre `origin/main` (commit `a60facf67`, el que corre en prod según `/api/health`), hecho por un agente analista el 2026-12-01 por encargo del PM. Insumo de la **capa 2** del [plan](FASE_ICR_PLAN_CUADRE_A_CERO.md). Lo marcado NO VERIFICADO es inferencia.
-
-<!-- INDICE-AUTO:INICIO -->
-<!-- INDICE-AUTO:FIN -->
 
 > **Qué es.** Análisis de sólo lectura. Extrae las decisiones que Edgar (PM) y Claude tomaron en el frente
 > que construyó ICR durante el piloto de Yurécuaro, y las compara con

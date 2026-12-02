@@ -1,3 +1,35 @@
+<!-- INDICE-AUTO:INICIO -->
+
+> **Índice navegable** — 45 KB, 514 líneas, 21 secciones.
+> ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
+> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md`.
+> Lo genera `npm run docs:indices` — no lo edites a mano.
+
+| Desde | Hasta | KB | Sección |
+|---:|---:|---:|---|
+| 33 | 65 | 2 | Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa |
+| 66 | 77 | 1 | Por qué, en cinco datos |
+| 78 | 93 | 1 | Las nueve etapas |
+| 94 | 110 | 1 | Etapa 0 · Reglas madre |
+| 111 | 131 | 2 | Etapa 1 · Planeación (4 a 2 semanas antes) |
+| 132 | 152 | 2 | Etapa 2 · Preparación física (2 semanas a 1 día antes) |
+| 153 | 170 | 1 | Etapa 3 · Corte (la hora cero) |
+| 171 | 191 | 2 | Etapa 4 · Conteo |
+| 192 | 210 | 2 | Etapa 5 · Cobertura y auditoría (antes de liberar a la cuadrilla) |
+| 211 | 237 | 2 | Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente) |
+| 238 | 259 | 2 | Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10) |
+| 260 | 284 | 2 | Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre) |
+| 285 | 300 | 1 | 9. Errores típicos y la etapa que los previene |
+| 301 | 314 | 1 | 10. Lo que no tiene evidencia (y cómo se va a medir) |
+| 315 | 325 | 1 | 11. Cómo se va a expandir este plan |
+| 326 | 367 | 3 | 12. Cómo se construye: Claude de PM, agentes de desarrollo |
+| 368 | 417 | 4 | 13. Cómo se evalúa una interfaz de esta fase |
+| 418 | 480 | 8 | 14. Capa 2 · Desarrollo, etapa por etapa |
+| 481 | 511 | 3 | 15. Dos principios que atraviesan todo el trabajo |
+| 512 | 539 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
+| 540 | 547 | 1 | Bitácora |
+
+<!-- INDICE-AUTO:FIN -->
 # Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa
 
 > **Qué es este documento.** El plan de **qué se busca en cada etapa** de un inventario físico total
@@ -286,7 +318,7 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 |---|---|---|
 | **1 · Qué se busca** | Este documento | ✅ 2026-12-01 |
 | **2 · Capas de desarrollo** | Por etapa: dato (C0), reglas (C1), servicios (C2) y pantallas (C3) que la sostienen, con lo que ya existe en la Suite y lo que falta | ✅ 2026-12-01 → **§14** |
-| **3 · Usuarios e interfaces** | Por etapa: qué persona actúa, qué tiene que ver y hacer, y en qué interfaz | ⬜ |
+| **3 · Usuarios e interfaces** | Por etapa: qué persona actúa, qué tiene que ver y hacer, y en qué interfaz | ✅ 2026-12-01 → **§16** y su [anexo](FASE_ICR_ANEXO_CAPA3_USUARIOS_E_INTERFACES_2026-12-01.md) |
 | **4 · Diseño de interfaz por usuario** | Por usuario: las cinco preguntas de `diseno` §0b, densidad, dispositivo y orden de lectura | ⬜ |
 
 ---
@@ -443,6 +475,65 @@ Entre tandas manda la compuerta de calidad de §12.3.
 | K6 | Una captura en el mismo rack reemplaza a la anterior | «3 cajas + 2 displays + 7 piezas» y producto en dos repisas (3 de 61 se pierden) | La identidad baja al **nivel** y una captura acepta **varias unidades** |
 | K7 | Cuentan oficinas **y la propia sucursal** | Quien custodia no cuenta | Se conserva con los controles del GAO: **el encargado nunca cuenta**; la gente de la tienda cuenta sólo **en pareja con alguien de fuera**; el recuento de «pasan a cero» lo hace siempre personal ajeno a la tienda |
 | K8 | Excepción para probar desde la laptop contra prod | «Nunca la laptop contra prod» | **No se repite** en esta fase: las pruebas van al CI o al stack de desarrollo. El folio `INV-2026-00011` (68 renglones con teórico falso) se declara dato de prueba |
+
+---
+
+## 15. Dos principios que atraviesan todo el trabajo
+
+> Edgar, 2026-12-01: *«todo trabajo debe involucrar 2 cosas importantes: 1. la menor cantidad de
+> clics, tratar de optimizar el siguiente paso del usuario. 2. automatizar todo proceso que se pueda
+> generar en automático para dejar lo menos posible al error humano»*. Aplica a cada item, cada
+> pantalla y cada brief a un agente. Una entrega que no los cumple no pasa la integración.
+
+| Principio | Qué exige | Cómo se comprueba |
+|---|---|---|
+| **1 · Menos clics y el siguiente paso listo** | Cada pantalla deja **preparado** lo siguiente: el próximo rack, la próxima diferencia, la acción por defecto con el foco puesto. Ningún clic sólo para confirmar lo que el sistema ya sabe | Clics o toques de la tarea **con N registros**, antes → después, en cada entrega (anexo de valores §11) |
+| **2 · Lo que el sistema puede hacer, lo hace** | Antes de diseñar un paso humano: *¿lo puede hacer el sistema solo?* Si sí, se automatiza y la persona sólo decide la **excepción** | Cada tarea humana se marca **DECISIÓN** (se queda) o **CAPTURA/CONFIRMACIÓN** (se automatiza o se justifica) |
+
+⚠️ **El límite**: se automatiza el acto, no un control que frena dinero. La aprobación del ajuste,
+el motivo de «avanzar igual» y la causa de una diferencia sin evidencia **son decisiones** y se quedan
+humanas.
+
+### 15.1 Lo que el sistema hace solo, etapa por etapa
+
+| Etapa | Lo hace el sistema | Lo decide una persona |
+|---|---|---|
+| **1 · Planeación** | Propone fecha (domingo [A8]), cuadrilla con el ritmo medido y tamaño del equipo de recuento con [A3] | Confirmar fecha y nombres |
+| **2 · Preparación** | Lista de negativos a sanear [A2], de cajas a preconteo y de ubicaciones sin etiqueta; congela traspasos al acercarse el corte | Corregir lo que tiene documento |
+| **3 · Corte** | Al llegar la hora: **toma la foto, registra el último y primer folio de cada tipo y la lista de tránsito**, sin que nadie los capture | — |
+| **4 · Conteo** | Asigna la ubicación, entrega la siguiente al cerrar, preselecciona la unidad del código escaneado, manda la segunda vuelta a otra persona | Contar, y decir «vacía» |
+| **5 · Cobertura** | Calcula la compuerta en vivo, arma las listas de «pasan a cero» y sobrantes, **reparte los recuentos** a personal ajeno, genera la muestra por zona | Firmar el acta |
+| **6 · Conciliación** | Calcula las diferencias, **propone la causa** (documento del corte, par en la familia, sin venta desde el último conteo) y la aplica sola cuando la evidencia es un documento | Confirmar o elegir la causa sin evidencia |
+| **7 · Ajuste** | Arma el ajuste contra la foto, lo valúa, y **al aprobarse lo exporta a Kepler, arma la póliza y el expediente** | Aprobar |
+| **8 · Indicadores** | **Corre el análisis al cerrar** y lo compara con la línea base | Las lecciones |
+
+---
+
+## 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM)
+
+> El detalle —diez papeles, matriz etapa × usuario, 23 interfaces con sus cinco preguntas, clics y
+> siguiente paso, y la separación de funciones— está en el
+> [anexo de la capa 3](FASE_ICR_ANEXO_CAPA3_USUARIOS_E_INTERFACES_2026-12-01.md).
+
+**Lo que encontró:**
+- **El sistema sólo conoce 3 de los 10 papeles**: hay llave para contar, supervisar y reconciliar. Coordinador, capitán, mesa de control, recuento, encargado como testigo, aprobador por monto y Fiscal no tienen llave.
+- **Dos llaves juntan oficios que el plan separa**: «supervisar» abre, vigila, ve el teórico, resuelve y fuerza; «reconciliar» aprueba, exporta y acusa.
+- **12 puntos donde hoy no se cumple la separación de funciones**. Los más caros: el encargado de la tienda arma el equipo que cuenta su propia tienda y puede dar de baja ubicaciones del mapa (con cuadre a cero, eso es el universo de lo que se borra).
+- **23 interfaces**: 5 se conservan, 4 se mejoran, el folio actual se parte en cuatro, 1 se retira («Pasillos»), 1 por decidir (expedientes de Prevención) y **11 son nuevas**. La más importante es la **compuerta de cobertura**, de la mesa de control.
+- **11 decisiones humanas por evento**; todo lo demás lo hace el sistema (§15) o es testigo (contar, recontar, la cuenta física del capitán), que por definición no se automatiza.
+
+**Decisiones del PM (se agregan a la capa 2):**
+
+| # | Decisión | Por qué |
+|---|---|---|
+| U1 | **Las llaves se parten por papel**: se crean las que faltan (coordinar, mesa de control, recontar, aprobar ajuste por monto, exportar a Kepler) y «supervisar» y «reconciliar» dejan de juntar oficios | Sin llaves separadas, la separación de funciones no se puede expresar (ADR-054: el permiso es una clave). Va a T2, con la regla 20: no está entregado hasta que la llave está **repartida** en prod |
+| U2 | **El equipo de una tienda no lo arma su encargado**: asignar se acota por sucursal y el custodio no puede asignarse ni asignar a su gente como contadores sin pareja externa (K7) | Hoy lo puede hacer; es el punto más caro de los 12 |
+| U3 | **Dar de baja una ubicación del mapa durante un evento abierto queda bloqueado**, y fuera de él lo hace quien no custodia la tienda | Con cuadre a cero, borrar una ubicación borra lo que había en ella |
+| U4 | **El folio admite el papel «recuento»** además de contador y supervisor | El recuento dirigido tiene que ir a personal ajeno, y hoy no hay cómo nombrarlo |
+| U5 | **Dirección ve los indicadores sin la llave de supervisar** | Hoy sólo entra por superadmin |
+| U6 | **Los expedientes de Prevención se integran a la investigación por causa** como su catálogo de causa raíz, en vez de convivir como tercer catálogo | Un solo catálogo (§14, etapa 6); la integración se detalla en T2 |
+
+**Lo que sigue siendo de Edgar**, y no bloquea nada hasta la piloto: los **nombres** de coordinador, capitán, mesa, investigación y aprobación; los **montos** de la aprobación escalonada (después de medir los costos, D-Z4); quién atiende lo Fiscal; y quién captura el acuse en Kepler.
 
 ---
 
