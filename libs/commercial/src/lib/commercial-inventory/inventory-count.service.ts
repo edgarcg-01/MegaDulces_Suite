@@ -56,6 +56,7 @@ import {
 // cuál respuesta rige es la del contrato, la misma que leen su pantalla y los demás consumidores.
 import { resolverDefinicion, type RespuestaDefinicion } from '@megadulces/contracts';
 import { CODIGO_FOLIO_DE_PRUEBA } from '@megadulces/contracts';
+import { leerAnaquelesParaPrueba, leerProductosDeLosRacks, leerRacksElegidos } from './folio-de-prueba.sql';
 // `[ICR.Z1.8]` La causa que investiga abre su expediente con la MISMA función que `fromCount`.
 import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
 import { capturasVivasConNivel } from './niveles-del-rack';
@@ -1566,34 +1567,19 @@ export class InventoryCountService {
     warehouseId: string,
     aisleIds: string[],
   ): Promise<{ aisleIds: string[]; codigos: string[]; productIds: string[] }> {
-    const { rows: racks } = (await trx.raw(
-      // El rótulo del rack es el de `v_warehouse_racks` (zona + pasillo + rack), no el código del nivel.
-      `SELECT b.id::text AS id, (COALESCE(b.zona, '') || COALESCE(b.pasillo, '') || lpad(COALESCE(b.rack::int, 0)::text, 2, '0')) AS code
-         FROM commercial.warehouse_bins b
-        WHERE b.id = ANY(?::uuid[]) AND b.warehouse_id = ? AND b.active = true AND b.rack IS NOT NULL
-        ORDER BY b.code`,
-      [aisleIds, warehouseId],
-    )) as { rows: { id: string; code: string }[] };
+    // Las lecturas del mapa físico viven en `folio-de-prueba.sql.ts` (identidad del rack contra
+    // `warehouse_bins`, como la cola; la ubicación del producto, de `v_product_bin_location`).
+    const racks = await leerRacksElegidos(trx, warehouseId, aisleIds);
     if (racks.length !== aisleIds.length)
       throw new BadRequestException(
         `${aisleIds.length - racks.length} de los anaqueles elegidos no son anaqueles activos del mapa de este almacén.`,
       );
-    const { rows } = (await trx.raw(
-      `SELECT DISTINCT v.product_id::text AS product_id
-         FROM commercial.warehouse_bins r
-         JOIN commercial.v_product_bin_location v
-           ON v.warehouse_id = r.warehouse_id
-          AND v.zona    IS NOT DISTINCT FROM r.zona
-          AND v.pasillo IS NOT DISTINCT FROM r.pasillo
-          AND v.rack    IS NOT DISTINCT FROM r.rack
-        WHERE r.id = ANY(?::uuid[]) AND v.product_id IS NOT NULL`,
-      [aisleIds],
-    )) as { rows: { product_id: string }[] };
-    if (!rows.length)
+    const productIds = await leerProductosDeLosRacks(trx, aisleIds);
+    if (!productIds.length)
       throw new BadRequestException(
         'Los anaqueles elegidos no tienen productos asignados en el mapa: elige anaqueles con mercancía ubicada.',
       );
-    return { aisleIds: racks.map((r) => r.id), codigos: racks.map((r) => r.code), productIds: rows.map((r) => r.product_id) };
+    return { aisleIds: racks.map((r) => r.id), codigos: racks.map((r) => r.code), productIds };
   }
 
   /**
@@ -1608,35 +1594,8 @@ export class InventoryCountService {
   async anaquelesParaPrueba(warehouseId: string): Promise<AnaquelParaPrueba[]> {
     if (!UUID.test(warehouseId ?? '')) throw new BadRequestException('warehouse_id inválido');
     return this.tk.run(async (trx) => {
-      const { rows } = (await trx.raw(
-        `WITH bins AS (
-           SELECT b.id, b.warehouse_id, b.zona, b.pasillo, b.rack, b.nivel, b.code, b.pick_sequence
-             FROM commercial.warehouse_bins b
-            WHERE b.warehouse_id = ? AND b.active = true AND b.rack IS NOT NULL
-         ),
-         racks AS (
-           SELECT DISTINCT ON (b.warehouse_id, b.zona, b.pasillo, b.rack) b.id, b.zona, b.pasillo, b.rack,
-                  -- rótulo y nombre: la MISMA expresión que v_warehouse_racks (si tocás la vista, tocá esto)
-                  (COALESCE(b.zona, '') || COALESCE(b.pasillo, '') || lpad(COALESCE(b.rack::int, 0)::text, 2, '0')) AS code,
-                  ((CASE b.zona WHEN 'T' THEN 'Tienda' WHEN 'B' THEN 'Bodega' ELSE COALESCE(b.zona, 'Sin zona') END) || ' - Pasillo ' || COALESCE(b.pasillo, '') || ' - Rack ' || COALESCE(b.rack::text, '')) AS name
-             FROM bins b
-            ORDER BY b.warehouse_id, b.zona, b.pasillo, b.rack, b.nivel NULLS LAST, b.code
-         )
-         SELECT r.id::text AS id, r.code, r.name, r.zona,
-                (SELECT min(x.pick_sequence) FROM bins x
-                  WHERE x.zona IS NOT DISTINCT FROM r.zona AND x.pasillo IS NOT DISTINCT FROM r.pasillo
-                    AND x.rack IS NOT DISTINCT FROM r.rack)::int AS walk_sequence,
-                (SELECT count(*) FROM bins x
-                  WHERE x.zona IS NOT DISTINCT FROM r.zona AND x.pasillo IS NOT DISTINCT FROM r.pasillo
-                    AND x.rack IS NOT DISTINCT FROM r.rack)::int AS niveles,
-                (SELECT count(DISTINCT v.product_id) FROM commercial.v_product_bin_location v
-                  WHERE v.warehouse_id = ? AND v.zona IS NOT DISTINCT FROM r.zona
-                    AND v.pasillo IS NOT DISTINCT FROM r.pasillo AND v.rack IS NOT DISTINCT FROM r.rack)::int AS productos
-           FROM racks r
-          ORDER BY walk_sequence NULLS LAST, r.code`,
-        [warehouseId, warehouseId],
-      )) as { rows: AnaquelParaPrueba[] };
-      return rows.map((r) => ({ ...r, niveles: Number(r.niveles), productos: Number(r.productos) }));
+      const rows = await leerAnaquelesParaPrueba(trx, warehouseId);
+      return rows.map((r) => ({ ...r, niveles: Number(r.niveles), productos: Number(r.productos) }) as AnaquelParaPrueba);
     });
   }
 

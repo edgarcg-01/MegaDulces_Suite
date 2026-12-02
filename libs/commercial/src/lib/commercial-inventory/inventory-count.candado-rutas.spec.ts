@@ -100,7 +100,9 @@ describe('AJE-2a · ninguna ruta sin candado', () => {
     // `[ICR.Z1.18]` 33 → 34: `GET :id/products/search` (hoja «Buscar producto»), revisada a mano por el
     // PM el 2-dic: `@ContadorPuede` + `ContarOAsignadoGuard`, como `resolve`; devuelve una lista blanca
     // sin existencia, teórico, conteos ni precio (prueba negativa en buscador-del-folio.it.spec.ts).
-    expect(RUTAS.length).toBe(34);
+    // `[ICR.Z.PRUEBA]` 34 → 35: `GET test-aisles` (los anaqueles que se pueden elegir para un folio de
+    // prueba), revisada a mano por el PM el 2-dic: `@RequirePermissions(SUPERVISAR)`, sólo lee el mapa.
+    expect(RUTAS.length).toBe(35);
   });
 
   it.each(RUTAS.map((r) => [`${r.metodo} /${r.ruta}`, r] as const))(
