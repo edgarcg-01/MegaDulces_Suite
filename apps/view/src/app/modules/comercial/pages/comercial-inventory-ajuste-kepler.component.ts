@@ -143,12 +143,12 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
                     <td class="aj-acciones">
                       @switch (l.estado) {
                         @case ('generado') {
-                          <button pButton size="small" [disabled]="ocupado()" (click)="exportar(l, false)">
+                          <button pButton size="small" [severity]="esPrimario(l) ? 'primary' : 'secondary'" [outlined]="!esPrimario(l)" [disabled]="ocupado()" (click)="exportar(l, false)">
                             <span class="p-button-icon p-button-icon-left pi pi-download" aria-hidden="true"></span><span class="p-button-label">Descargar</span>
                           </button>
                         }
                         @case ('exportado') {
-                          <button pButton size="small" [disabled]="ocupado()" (click)="abrirAcuse(l)">
+                          <button pButton size="small" [severity]="esPrimario(l) ? 'primary' : 'secondary'" [outlined]="!esPrimario(l)" [disabled]="ocupado()" (click)="abrirAcuse(l)">
                             <span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Capturar acuse</span>
                           </button>
                           <button pButton size="small" [text]="true" severity="secondary" [disabled]="ocupado()" (click)="exportar(l, true)">
@@ -169,26 +169,29 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
                 <ng-template #expandedrow let-l>
                   <tr>
                     <td colspan="8">
-                      <div class="aj-scroll">
-                        <table class="surf-table surf-table--plain aj-renglones">
+                      <!-- Cada renglón es un REGISTRO (un producto del lote): en angosto se apila con su rótulo (.dt-stack). -->
+                      <div class="aj-scroll dt-scope">
+                        <table class="surf-table surf-table--plain aj-renglones dt-stack">
                           <thead><tr>
                             <th scope="col">SKU</th><th scope="col">Producto</th><th scope="col">Caso</th>
-                            <th scope="col" class="comm-num">Foto del corte</th><th scope="col" class="comm-num">Contado</th>
-                            <th scope="col" class="comm-num">Libro al generar</th><th scope="col" class="comm-num">Cantidad</th>
+                            <!-- [ICR.Z7] Las cuatro cantidades van en la MISMA unidad: la base de Kepler del renglón
+                                 (unit_label, la del teórico; lo contado ya viene convertido a ella). -->
+                            <th scope="col" class="comm-num">Foto del corte, en su unidad</th><th scope="col" class="comm-num">Contado, en su unidad</th>
+                            <th scope="col" class="comm-num">Libro al generar, en su unidad</th><th scope="col" class="comm-num">Cantidad a ajustar, en su unidad</th>
                             <th scope="col" class="comm-num">Costo unitario sin IVA</th><th scope="col" class="comm-num">Importe sin IVA</th>
                           </tr></thead>
                           <tbody>
                             @for (x of l.detalle ?? []; track x.sku) {
                               <tr>
-                                <td class="aj-num">{{ x.sku }}</td>
-                                <td>{{ x.nombre || '—' }}</td>
-                                <td>{{ casoNombre(x.caso) }}</td>
-                                <td class="comm-num">{{ num(x.foto) }}</td>
-                                <td class="comm-num">{{ x.contado === null ? 'no contado' : num(x.contado) }}</td>
-                                <td class="comm-num">{{ num(x.libro_al_generar) }}</td>
-                                <td class="comm-num">{{ num(x.cantidad) }} {{ x.unidad }}</td>
-                                <td class="comm-num" [title]="x.costo_fuente || ''">{{ x.costo_unitario === null ? 'sin costo' : pesos(x.costo_unitario, 4) }}</td>
-                                <td class="comm-num">{{ x.importe_sin_iva === null ? 'sin costo' : pesos(x.importe_sin_iva) }}</td>
+                                <td role="cell" data-label="SKU" class="aj-num">{{ x.sku }}</td>
+                                <td role="cell" data-label="Producto">{{ x.nombre || '—' }}</td>
+                                <td role="cell" data-label="Caso">{{ casoNombre(x.caso) }}</td>
+                                <td role="cell" data-label="Foto del corte" class="comm-num">{{ x.foto === null ? num(x.foto) : num(x.foto) + ' ' + (x.unidad || '') }}</td>
+                                <td role="cell" data-label="Contado" class="comm-num">{{ x.contado === null ? 'no contado' : num(x.contado) + ' ' + (x.unidad || '') }}</td>
+                                <td role="cell" data-label="Libro al generar" class="comm-num">{{ x.libro_al_generar === null ? num(x.libro_al_generar) : num(x.libro_al_generar) + ' ' + (x.unidad || '') }}</td>
+                                <td role="cell" data-label="Cantidad a ajustar" class="comm-num">{{ num(x.cantidad) }} {{ x.unidad }}</td>
+                                <td role="cell" data-label="Costo unitario sin IVA" class="comm-num" [title]="x.costo_fuente || ''">{{ x.costo_unitario === null ? 'sin costo' : pesos(x.costo_unitario, 4) }}</td>
+                                <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ x.importe_sin_iva === null ? 'sin costo' : pesos(x.importe_sin_iva) }}</td>
                               </tr>
                             }
                           </tbody>
@@ -326,6 +329,19 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
   motivo = '';
 
   readonly hayGuardados = computed(() => (this.resumen()?.lotes ?? []).some((l) => l.id !== null));
+  /**
+   * (auditoría de diseño, 2-dic) UN solo botón principal en la pantalla: el siguiente paso del lote
+   * más atrasado. Generar va primero (botón de la sección); si no, el primer lote por descargar, y si
+   * no, el primero que espera su acuse. Los demás pasos quedan como secundarios.
+   */
+  readonly lotePrimario = computed<string | null>(() => {
+    if (this.puedeGenerar()) return null;
+    const ls = this.resumen()?.lotes ?? [];
+    return (ls.find((l) => l.estado === 'generado') ?? ls.find((l) => l.estado === 'exportado'))?.huella ?? null;
+  });
+  esPrimario(l: AjusteLote): boolean {
+    return l.huella === this.lotePrimario();
+  }
   readonly puedeGenerar = computed(() => {
     const r = this.resumen();
     return !!r && r.tipo === 'full' && r.estado_folio === 'reconciled'
@@ -336,7 +352,8 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
     const r = this.resumen();
     if (!r) return [];
     return [
-      { label: 'Neto a costo sin IVA', value: r.neto_sin_iva, format: 'currency2', tone: r.neto_sin_iva < 0 ? 'bad' : 'default',
+      // (auditoría de diseño, 2-dic) Sin tono rojo: un neto negativo es merma, no un error de la pantalla.
+      { label: 'Neto a costo sin IVA', value: r.neto_sin_iva, format: 'currency2', tone: 'default',
         sub: 'entradas − salidas' },
       { label: 'Entradas (N-A-30) sin IVA', value: r.bruto.entradas_sin_iva, format: 'currency2' },
       { label: 'Salidas (N-D-30) sin IVA', value: r.bruto.salidas_sin_iva, format: 'currency2' },

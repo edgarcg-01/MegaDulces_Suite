@@ -234,7 +234,7 @@ export function barrasDeDiferencias(v: CascadaDelLibroAlConteo, fmt: (n: number)
                     <th scope="col" class="comm-num">Diferencia, en su unidad</th><th scope="col" class="comm-num">Costo sin IVA</th><th scope="col">Qué se hace</th></tr>
                 </ng-template>
                 <ng-template #body let-p let-expanded="expanded">
-                  <tr class="ri-prod" (click)="abrir(p)">
+                  <tr class="ri-prod" [pSelectableRow]="p" (click)="abrir(p)" (keydown.enter)="$event.target === $event.currentTarget && abrir(p)">
                     <td class="ri-tg"><button type="button" class="ri-tgb" [attr.aria-expanded]="expanded" [attr.aria-label]="(expanded ? 'Cerrar' : 'Ver') + ' de dónde viene ' + (p.nombre || p.sku)"
                       (click)="$event.stopPropagation(); abrir(p)"><i [class]="expanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'" aria-hidden="true"></i></button></td>
                     <td><b>{{ p.nombre || p.sku }}</b><br><span class="ri-sub">SKU {{ p.sku }} · {{ p.causa || 'Sin causa' }}</span></td>
