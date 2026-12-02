@@ -1,33 +1,34 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 45 KB, 514 líneas, 21 secciones.
+> **Índice navegable** — 48 KB, 547 líneas, 22 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 33 | 65 | 2 | Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa |
-| 66 | 77 | 1 | Por qué, en cinco datos |
-| 78 | 93 | 1 | Las nueve etapas |
-| 94 | 110 | 1 | Etapa 0 · Reglas madre |
-| 111 | 131 | 2 | Etapa 1 · Planeación (4 a 2 semanas antes) |
-| 132 | 152 | 2 | Etapa 2 · Preparación física (2 semanas a 1 día antes) |
-| 153 | 170 | 1 | Etapa 3 · Corte (la hora cero) |
-| 171 | 191 | 2 | Etapa 4 · Conteo |
-| 192 | 210 | 2 | Etapa 5 · Cobertura y auditoría (antes de liberar a la cuadrilla) |
-| 211 | 237 | 2 | Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente) |
-| 238 | 259 | 2 | Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10) |
-| 260 | 284 | 2 | Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre) |
-| 285 | 300 | 1 | 9. Errores típicos y la etapa que los previene |
-| 301 | 314 | 1 | 10. Lo que no tiene evidencia (y cómo se va a medir) |
-| 315 | 325 | 1 | 11. Cómo se va a expandir este plan |
-| 326 | 367 | 3 | 12. Cómo se construye: Claude de PM, agentes de desarrollo |
-| 368 | 417 | 4 | 13. Cómo se evalúa una interfaz de esta fase |
-| 418 | 480 | 8 | 14. Capa 2 · Desarrollo, etapa por etapa |
-| 481 | 511 | 3 | 15. Dos principios que atraviesan todo el trabajo |
-| 512 | 539 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
-| 540 | 547 | 1 | Bitácora |
+| 34 | 66 | 2 | Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa |
+| 67 | 78 | 1 | Por qué, en cinco datos |
+| 79 | 94 | 1 | Las nueve etapas |
+| 95 | 111 | 1 | Etapa 0 · Reglas madre |
+| 112 | 132 | 2 | Etapa 1 · Planeación (4 a 2 semanas antes) |
+| 133 | 153 | 2 | Etapa 2 · Preparación física (2 semanas a 1 día antes) |
+| 154 | 171 | 1 | Etapa 3 · Corte (la hora cero) |
+| 172 | 192 | 2 | Etapa 4 · Conteo |
+| 193 | 211 | 2 | Etapa 5 · Cobertura y auditoría (antes de liberar a la cuadrilla) |
+| 212 | 238 | 2 | Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente) |
+| 239 | 260 | 2 | Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10) |
+| 261 | 285 | 2 | Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre) |
+| 286 | 301 | 1 | 9. Errores típicos y la etapa que los previene |
+| 302 | 315 | 1 | 10. Lo que no tiene evidencia (y cómo se va a medir) |
+| 316 | 326 | 1 | 11. Cómo se va a expandir este plan |
+| 327 | 368 | 3 | 12. Cómo se construye: Claude de PM, agentes de desarrollo |
+| 369 | 418 | 4 | 13. Cómo se evalúa una interfaz de esta fase |
+| 419 | 481 | 8 | 14. Capa 2 · Desarrollo, etapa por etapa |
+| 482 | 512 | 3 | 15. Dos principios que atraviesan todo el trabajo |
+| 513 | 540 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
+| 541 | 573 | 3 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
+| 574 | 581 | 1 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa
@@ -197,14 +198,14 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 |---|---|---|
 | **100 % de ubicaciones cerradas** | Contra el mapa: ninguna abierta | [I: GAO, PICS] |
 | ⭐ **Lista de «pasan a cero»** | Todo producto con existencia en la foto y sin captura (o capturado en 0) se **recuenta por otro equipo en todas sus ubicaciones posibles** antes de borrarlo. Se espera del orden de **48–550 por tienda** | [I: PICS, «la bandera roja más útil»] · [A3] |
-| **Señal para priorizar esa lista** | Lo que no se vende desde el último conteo: entre lo no contado que sigue en positivo, 77–95 % no se ha vendido, contra 10–23 % de control | [A3] |
+| **Cómo se prioriza esa lista** | **Primero lo que SÍ se vendió** desde el último conteo, y después por valor: haberse vendido prueba que la mercancía existía, así que es lo que más probablemente estaba en un lugar saltado. Lo que no se vende desde entonces (77–95 % de lo no contado, contra 10–23 % de control) es lo más probablemente fantasma y va al final. *Corregido el 2026-12-01 por la observación ICR.UI.5 de la capa 4: el orden anterior era el inverso de lo que protege* | [A3] · capa 4 |
 | **Lista de sobrantes** | Lo encontrado que el sistema no tenía o tenía en negativo. Es el espejo de la anterior | [R] |
 | **Muestra en dos sentidos** | Del anaquel a la captura (lo físico quedó capturado) y de la captura al anaquel (lo capturado existe). Mitad al azar y mitad dirigida (clase A, familias parecidas, granel) | [I: NIA 501 A7] |
 | **La zona que falla la muestra se recuenta entera** | Por otro equipo | [I: práctica de firmas] |
 | **Reconteo rápido** | En menos de 8 horas; si la diferencia sigue grande, se cuenta el producto en **todas** sus ubicaciones | [I: GAO] |
 | **Lo que está fuera del recorrido** | Tránsito, mercancía en manos de terceros y camionetas de ruta, declarados antes del cero | [I] |
 
-**Terminada cuando:** las cuatro condiciones —cobertura 100 %, «pasan a cero» recontados, sobrantes revisados, fuera de recorrido declarado— están cumplidas y el **acta de cobertura** está firmada. **Sin acta, el cero no se aplica.**
+**Terminada cuando:** las cinco condiciones —cobertura 100 %, «pasan a cero» recontados, sobrantes revisados, fuera de recorrido declarado y la muestra por zona aprobada (§17)— están cumplidas y el **acta de cobertura** está firmada. **Sin acta, el cero no se aplica.**
 
 ---
 
@@ -319,7 +320,7 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 | **1 · Qué se busca** | Este documento | ✅ 2026-12-01 |
 | **2 · Capas de desarrollo** | Por etapa: dato (C0), reglas (C1), servicios (C2) y pantallas (C3) que la sostienen, con lo que ya existe en la Suite y lo que falta | ✅ 2026-12-01 → **§14** |
 | **3 · Usuarios e interfaces** | Por etapa: qué persona actúa, qué tiene que ver y hacer, y en qué interfaz | ✅ 2026-12-01 → **§16** y su [anexo](FASE_ICR_ANEXO_CAPA3_USUARIOS_E_INTERFACES_2026-12-01.md) |
-| **4 · Diseño de interfaz por usuario** | Por usuario: las cinco preguntas de `diseno` §0b, densidad, dispositivo y orden de lectura | ⬜ |
+| **4 · Diseño de interfaz por usuario** | Por usuario: las cinco preguntas de `diseno` §0b, densidad, dispositivo y orden de lectura | ✅ 2026-12-01 → **§17** y su [anexo](FASE_ICR_ANEXO_CAPA4_DISENO_POR_USUARIO_2026-12-01.md) |
 
 ---
 
@@ -534,6 +535,39 @@ humanas.
 | U6 | **Los expedientes de Prevención se integran a la investigación por causa** como su catálogo de causa raíz, en vez de convivir como tercer catálogo | Un solo catálogo (§14, etapa 6); la integración se detalla en T2 |
 
 **Lo que sigue siendo de Edgar**, y no bloquea nada hasta la piloto: los **nombres** de coordinador, capitán, mesa, investigación y aprobación; los **montos** de la aprobación escalonada (después de medir los costos, D-Z4); quién atiende lo Fiscal; y quién captura el acuse en Kepler.
+
+---
+
+## 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM)
+
+> Las 11 interfaces prioritarias, cada una con su frase, las cinco preguntas, orden de lectura con
+> tokens, esqueleto para el dispositivo de su usuario, todos los estados, clics hoy → meta, lo que hace
+> el sistema solo y el texto literal: [anexo de la capa 4](FASE_ICR_ANEXO_CAPA4_DISENO_POR_USUARIO_2026-12-01.md).
+> Nivel C: lo visual queda NO MEDIDO hasta construir.
+
+**Decisiones del diseño que el PM adopta:**
+
+| # | Decisión | Por qué |
+|---|---|---|
+| G1 | **El supervisor nunca ve el teórico ni las diferencias durante el conteo**; las diferencias aparecen en la etapa 6, para quien investiga | El supervisor habla con los contadores: si ve el teórico, la ceguera se rompe por voz. Contradice el «nivel 2» del [anexo del supervisor](FASE_ICR_ANEXO_SUPERVISOR_2026-12-01.md); gana este plan, que es más nuevo |
+| G2 | **«Sin señal» se distingue de «detenido»** en la supervisión | Un teléfono sin red no está detenido; reasignar su ubicación duplicaría el conteo |
+| G3 | **La cuenta física del capitán es ciega**: el número del mapa aparece después de que cuenta la zona | Si ve el número antes, la cuenta deja de ser testigo |
+| G4 | **La ubicación se cierra escaneando su cartel**, con «Cerrar sin cartel» y «Reabrir» como excepción | Cero clics extra en el caso normal, y el cierre prueba que la persona estaba ahí |
+| G5 | **Una captura admite varias presentaciones del mismo producto** | Es lo que se ve en el anaquel («3 cajas + 2 displays + 7 piezas») |
+
+**Sus 4 observaciones 🔴 entran como items obligatorios antes de que una pantalla salga a prod:**
+
+| # | Observación | Resolución del PM | Tanda |
+|---|---|---|---|
+| ICR.UI.1 | La firma del acta podía quedar hecha con la sesión de la mesa y no la del capitán | El acta la firma **la persona** con su propia autenticación en ese momento, no la sesión abierta | T3 |
+| ICR.UI.2 | «Detenido» es falso sin red: el servidor guarda la hora de subida, no la de captura | **La captura viaja con su hora de captura** del teléfono, y la supervisión se calcula con ella | T2 |
+| ICR.UI.3 | La compuerta podría habilitar el acta con datos viejos o con una lectura fallida | La compuerta se calcula **en el servidor, en el momento de firmar**; con una lectura vieja o fallida el botón se apaga y lo dice | T2 |
+| ICR.UI.4 | «Cobertura» cuenta dos universos distintos | **Cobertura = ubicaciones del mapa cerradas.** La cifra vieja (productos × vueltas) se renombra o se retira | T2 |
+
+**Además:**
+- **ICR.UI.5** 🟠 corrigió el orden de la lista de «pasan a cero» (etapa 5): primero lo que sí se vendió.
+- **ICR.UI.7** 🟠: **la muestra por zona aprobada pasa a ser la quinta condición del acta.** No ataba a nada.
+- **Contraste:** dos combinaciones de tokens fallan AA: `--fg-3` sobre fila seleccionada en oscuro (4.41) y `--border-color` como único borde de un campo (1.27 en claro, 1.19 en oscuro). Cambiar `tokens.css` necesita aprobación (`DESIGN.md`), así que va como **deuda con nombre** a resolver antes de T4: los campos de estas pantallas llevan un borde que sí pase 3:1.
 
 ---
 

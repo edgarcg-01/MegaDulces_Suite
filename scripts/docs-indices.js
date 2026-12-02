@@ -56,6 +56,8 @@ const DOCS = [
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_INVESTIGACION_CUADRE_A_CERO_2026-12-01.md', niveles: 2, omitir: [] },
   // `[ICR.Z]` El plan del cuadre a cero pasó de 40 KB con los dos principios de Edgar (§15).
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md', niveles: 2, omitir: [] },
+  // `[ICR.Z]` La capa 4 (diseño por usuario) nace con 106 KB (2026-12-01).
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_CAPA4_DISENO_POR_USUARIO_2026-12-01.md', niveles: 2, omitir: [] },
   // `[ICR.Z]` La capa 3 (usuarios e interfaces) nace con 65 KB (2026-12-01).
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_CAPA3_USUARIOS_E_INTERFACES_2026-12-01.md', niveles: 2, omitir: [] },
   // `[ICR.Z]` La brecha de decisiones del frente rápido nace con 40 KB (2026-12-01).
