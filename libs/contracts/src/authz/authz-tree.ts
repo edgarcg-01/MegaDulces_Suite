@@ -492,7 +492,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `/finanzas/gastos` es la pantalla de capturar un folio, a la que se llega con «Subir
           // evidencia». Desde «Mi trabajo» la gente caía ahí en vez de en sus vales. `gastos-inicio`
           // manda a la primera pestaña que la persona ve (`gastosAreaEntryGuard`).
-          { id: 'gastos', label: 'Gastos (solicitudes, captura y evidencia)', route: '/finanzas/gastos-inicio', view: [Permission.FINANCE_EXPENSES_VER, Permission.FINANCE_EXPENSES_VER_ALL, Permission.FINANCE_EXPENSES_CAPTURAR], manage: [Permission.FINANCE_EXPENSES_COMPROBAR, Permission.FINANCE_FINDINGS_GESTIONAR, Permission.FINANCE_EXPENSES_HISTORIAL_TODOS] },
+          { id: 'gastos', label: 'Gastos (solicitudes, captura y evidencia)', route: '/finanzas/gastos-inicio', view: [Permission.FINANCE_EXPENSES_VER, Permission.FINANCE_EXPENSES_VER_ALL, Permission.FINANCE_EXPENSES_CAPTURAR], manage: [Permission.FINANCE_EXPENSES_COMPROBAR, Permission.FINANCE_FINDINGS_GESTIONAR, Permission.FINANCE_EXPENSES_HISTORIAL_TODOS, Permission.FINANCE_EXPENSES_IMPUESTOS] },
           { id: 'hallazgos', label: 'Hallazgos', route: '/finanzas/hallazgos', view: [Permission.FINANCE_AI_CHAT], manage: [Permission.FINANCE_FINDINGS_GESTIONAR] },
           { id: 'maat', label: 'Pregúntale a Maat', route: '/finanzas/maat', view: [Permission.FINANCE_AI_CHAT], manage: [Permission.FINANCE_FINDINGS_GESTIONAR] },
         ],

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
@@ -18,10 +19,14 @@ import {
   DIAS_MAXIMOS_COMPROBANTE, LARGO_DESCRIPCION_ACTIVO, MAX_CANTIDAD_ACTIVO, UMBRAL_ACTIVO_POR_UNIDAD, esCuentaDeActivo, importePorUnidad,
   FORMAS_PAGO, MAX_ARCHIVO_GASTO_BYTES, MAX_ARCHIVO_GASTO_MB, MAX_RENGLONES, PLAZOS_DE_PAGO, avisoDeFechas, cfdiCuadra, correoValido, cuentaDePago,
   detallePagoOpcional, exigeDetalle, faltaParaPedir, fechaDePago, hayInformacionDePago, lecturaParaGuardar, motivoParaNoOfrecer, totalesDeLaSolicitud,
+  esCuentaDeImpuesto, ponderacionDe, repartirPorPonderacion, LARGO_REFERENCIA_PAGO, LARGO_FOLIO_IMPUESTO,
   type AcreedorDeGasto, type AlcanceDeLaBase, type CatalogoDeLaSolicitud, type DuplicadoProbable, type FacturaPorRegistrar, type FuenteDelDato,
   type InformacionDePago, type LecturaDelComprobante, type SolicitudGastoCreada, type TipoComprobante, type FaltanteSolicitud,
+  type DatosDelImpuesto, type LecturaDelFormatoDePago, type PrecargaDeLaSolicitud,
 } from '@megadulces/contracts';
 
+import { Permission } from '../../../core/constants/permissions';
+import { PermissionsService } from '../../../core/services/permissions.service';
 import { STORE_BRANCHES, branchLabel } from '../../../core/constants/store-branches';
 import { ComprobacionesService, type ProofFile, type ProofFileRole } from '../comprobaciones.service';
 import { SolicitudGastoService } from '../solicitud-gasto.service';
@@ -37,6 +42,9 @@ import { ACTIVO_VACIO, FUENTE_TEXTO, campoQueFalta, type ActivoEnCaptura, enList
 const iso = (d: Date | null | undefined): string | null =>
   d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : null;
 const deIso = (s: string | null | undefined): Date | null => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T12:00:00`) : null);
+/** `[PGP.122.19]` El mes de un Date como `YYYY-MM` (el periodo de un impuesto), y al revés (día 1, a mediodía). */
+const mesIso = (d: Date | null | undefined): string | null => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : null);
+const deMes = (s: string | null | undefined): Date | null => (s && /^\d{4}-\d{2}$/.test(s) ? new Date(`${s}-01T12:00:00`) : null);
 
 /** UUID v4 para la solicitud (idempotencia del envío): `crypto.randomUUID` donde exista. */
 function nuevoId(): string {
@@ -77,7 +85,7 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
   selector: 'app-finanzas-pedir-gasto',
   standalone: true,
   imports: [
-    FormsModule, RouterLink, AutoCompleteModule, ButtonModule, DatePickerModule, InputNumberModule, InputTextModule, SelectModule,
+    FormsModule, NgTemplateOutlet, RouterLink, AutoCompleteModule, ButtonModule, DatePickerModule, InputNumberModule, InputTextModule, SelectModule,
     SelectButtonModule, TagModule, TextareaModule, ToastModule, CapturaEnVivoComponent, LoadStateComponent, SegmentedComponent,
     MetricStripComponent, FreshnessPillComponent, FacturasSatBandejaComponent,
   ],
@@ -85,6 +93,24 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p-toast />
+    <!-- El acreedor: el MISMO campo en un gasto (bloque 2, «Proveedor») y en un impuesto (dentro del documento de la
+         autoridad, que lo propone). Sólo se pinta uno a la vez, así que su id no se repite. -->
+    <ng-template #campoAcreedor>
+      <div class="pg-campo">
+        <label for="pg-acreedor">{{ esImpuesto() ? 'Autoridad (acreedor de Kepler)' : 'Proveedor (acreedor de Kepler)' }} <span class="pg-req" aria-hidden="true">*</span></label>
+        <p-autocomplete inputId="pg-acreedor" [required]="true" [invalid]="mal('pg-acreedor')" [ngModel]="acreedorSel()" (ngModelChange)="acreedorTecleado($event)" [suggestions]="acreedoresSug()"
+          (completeMethod)="buscarAcreedor($event.query)" (onSelect)="elegirAcreedor($event.value)" optionLabel="nombre"
+          [forceSelection]="true" [dropdown]="true" [showClear]="true" appendTo="body" [fluid]="true"
+          placeholder="Nombre, clave o RFC" [emptyMessage]="buscarFallo() ? 'No se pudo buscar: intenta otra vez' : 'Sin acreedores de gasto con eso en esta base'">
+          <ng-template let-a #item>
+            <div class="pg-ac-op"><span class="pg-ac-n">{{ a.nombre }}</span><span class="pg-ac-c">{{ a.clave }}@if (a.usos) { · {{ a.usos }} en 6 meses }</span></div>
+          </ng-template>
+        </p-autocomplete>
+        @if (fuente('acreedor'); as f) { <small class="pg-fuente">{{ f }}</small> }
+        @if (buscarFallo()) { <small class="pg-nota-aviso" role="status">No se pudo buscar acreedores: revisa tu conexión e intenta otra vez.</small> }
+        @if (avisoAcreedor(); as aa) { <small class="pg-nota-aviso" role="status">{{ aa }}</small> }
+      </div>
+    </ng-template>
     <section class="pg" aria-labelledby="pg-titulo">
       <header class="pg-head">
         <h2 id="pg-titulo" class="pg-titulo">Registrar o pedir un gasto</h2>
@@ -132,23 +158,130 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
           <!-- S.17: la cifra nace con su valor (contaba desde 0: la franja decía «7 FALTA» con la barra en «Faltan 8», como S.13 H2). -->
           <app-metric-strip [items]="resumen()" density="compact" [instant]="true" ariaLabel="Cómo va la solicitud" />
 
+          <!-- [PGP.122.19] Sólo Contabilidad (DS60): un impuesto se pide desde el documento de la autoridad, no desde un
+               proveedor ni una factura. Quien no tiene la clave no ve la pregunta (y el servidor se lo niega igual). -->
+          @if (puedeImpuestos()) {
+            <div class="pg-modo">
+              <span class="pg-label" id="pg-modo-t">Qué vas a pedir</span>
+              <app-segmented [options]="modosSeg" [value]="modo()" (valueChange)="cambiarModo($event)" ariaLabel="Qué vas a pedir" />
+            </div>
+          }
+
+          @if (esImpuesto()) {
+            <!-- [PGP.122.19] 2 · El documento de la autoridad (DS65): se sube y la Suite lo LEE. Cada dato dice de dónde
+                 salió y se corrige aquí; lo que no se leyó se teclea. -->
+            <fieldset class="pg-bloque" id="pg-imp-doc">
+              <legend class="pg-legend" id="pg-imp-doc-t" tabindex="-1"><span class="pg-num">2</span> El documento de la autoridad</legend>
+              <div class="pg-arch">
+                <label class="pg-subir" [class.pg-subir-mal]="mal('pg-imp-doc-t')">
+                  <i class="pi pi-upload" aria-hidden="true"></i>
+                  <span>{{ archivo() ? 'Cambiar el documento' : 'Subir el formato, acuse o línea de captura' }}</span>
+                  <input type="file" accept="image/*,application/pdf" (change)="alElegirArchivo($event)" aria-describedby="pg-arch-estado" />
+                </label>
+              </div>
+              <p class="pg-leido">
+                @if (archivo(); as a) { <a [href]="a.url" target="_blank" rel="noopener"><i class="pi pi-file" aria-hidden="true"></i> Ver el documento</a> }
+                <span id="pg-arch-estado" class="pg-leido-t" role="status">{{ estadoArchivo() }}</span>
+              </p>
+              @if (errorArchivo(); as ea) { <p class="pg-error" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ ea }}</p> }
+              @if (avisosFormato().length) {
+                <ul class="pg-avisos" aria-label="Revisa antes de mandarlo">
+                  @for (a of avisosFormato(); track a) { <li><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ a }}</li> }
+                </ul>
+              }
+              <ng-container [ngTemplateOutlet]="campoAcreedor" />
+              <div class="pg-grid">
+                <div class="pg-campo">
+                  <label for="pg-imp-total">Total a pagar (un impuesto no lleva IVA) <span class="pg-req" aria-hidden="true">*</span></label>
+                  <p-inputnumber inputId="pg-imp-total" mode="currency" currency="MXN" locale="es-MX" [minFractionDigits]="2" [maxFractionDigits]="2" [min]="0"
+                    [ariaRequired]="true" [invalid]="mal('pg-imp-total')" [ngModel]="impTotal()" (ngModelChange)="impTotal.set($event); marcar('imp_total')" [fluid]="true" />
+                  @if (fuente('imp_total'); as f) { <small class="pg-fuente">{{ f }}</small> }
+                </div>
+                <div class="pg-campo">
+                  <label for="pg-imp-periodo">Periodo que se paga <span class="pg-req" aria-hidden="true">*</span></label>
+                  <p-datepicker inputId="pg-imp-periodo" view="month" dateFormat="mm/yy" [ngModel]="impPeriodo()" (ngModelChange)="impPeriodo.set($event); marcar('imp_periodo')"
+                    [showIcon]="true" appendTo="body" [fluid]="true" [required]="true" [invalid]="mal('pg-imp-periodo')" placeholder="mm/aaaa" ariaLabelledBy="pg-imp-periodo-l" />
+                  <small id="pg-imp-periodo-l" class="sr-only">Periodo que se paga, mes/año</small>
+                  @if (fuente('imp_periodo'); as f) { <small class="pg-fuente">{{ f }}@if (lecturaFormato()?.leido?.periodo_impreso; as t) {: «{{ t }}»}</small> }
+                  @else if (periodoSinUsar(); as t) { <small class="pg-fuente">Se leyó «{{ t }}», pero no es un mes claro: elígelo viendo el documento.</small> }
+                </div>
+                <div class="pg-campo">
+                  <label for="pg-imp-limite">Fecha límite de pago <span class="pg-req" aria-hidden="true">*</span></label>
+                  <p-datepicker inputId="pg-imp-limite" [ngModel]="impLimite()" (ngModelChange)="impLimite.set($event); marcar('imp_limite')" dateFormat="dd/mm/yy"
+                    [showIcon]="true" appendTo="body" [fluid]="true" [required]="true" [invalid]="mal('pg-imp-limite')" placeholder="dd/mm/aaaa" ariaLabelledBy="pg-imp-limite-l" />
+                  <small id="pg-imp-limite-l" class="sr-only">Fecha límite de pago, día/mes/año</small>
+                  @if (fuente('imp_limite'); as f) { <small class="pg-fuente">{{ f }}@if (lecturaFormato()?.leido?.fecha_limite_impresa; as t) {: «{{ t }}»}</small> }
+                  @else if (limiteSinUsar(); as t) { <small class="pg-fuente">Se leyó «{{ t }}», pero no es una fecha completa: escríbela viendo el documento.</small> }
+                  <small class="pg-fuente">Es la fecha de pago en el programa de pagos.</small>
+                </div>
+                <div class="pg-campo">
+                  <label for="pg-imp-ref">Línea de captura o referencia <span class="pg-req" aria-hidden="true">*</span></label>
+                  <input pInputText id="pg-imp-ref" class="pg-mono" [maxlength]="largoReferencia" autocomplete="off" spellcheck="false" [class.ng-invalid]="mal('pg-imp-ref')" [class.ng-dirty]="mal('pg-imp-ref')"
+                    [ngModel]="impReferencia()" (ngModelChange)="impReferencia.set($event); marcar('imp_ref')" />
+                  @if (fuente('imp_ref'); as f) { <small class="pg-fuente">{{ f }}</small> }
+                </div>
+                <div class="pg-campo">
+                  <label for="pg-imp-folio">Folio, registro o establecimiento (opcional)</label>
+                  <input pInputText id="pg-imp-folio" [maxlength]="largoFolio" autocomplete="off" [ngModel]="impFolio()" (ngModelChange)="impFolio.set($event); marcar('imp_folio')" aria-describedby="pg-imp-folio-a" />
+                  <small id="pg-imp-folio-a" class="pg-fuente">{{ fuente('imp_folio') ?? 'Va a Kepler junto al periodo.' }}</small>
+                </div>
+              </div>
+            </fieldset>
+
+            <!-- [PGP.122.19] 3 · El reparto (DS66): el contador sólo pondera; el importe lo reparte la Suite al centavo y la
+                 suma da el total. Se propone el de la última solicitud a esa autoridad (del mismo registro, si lo hay). -->
+            <fieldset class="pg-bloque">
+              <legend class="pg-legend" id="pg-que" tabindex="-1"><span class="pg-num">3</span> Reparto por departamento</legend>
+              <p class="pg-fuente">{{ textoReparto() }}</p>
+              @for (r of renglones(); track $index; let i = $index) {
+                <div class="pg-renglon pg-renglon-imp" role="group" [attr.aria-label]="'Renglón ' + (i + 1)">
+                  <div class="pg-campo pg-ren-concepto">
+                    <label [for]="'pg-con-' + i" [id]="'pg-con-l-' + i">Concepto <span class="pg-req" aria-hidden="true">*</span></label>
+                    <p-select [inputId]="'pg-con-' + i" [ariaLabelledBy]="'pg-con-l-' + i" [required]="true" [invalid]="mal('pg-con-' + i)" appendTo="body" [options]="opcionesConcepto()" optionLabel="etiqueta" optionValue="codigo"
+                      optionDisabled="bloqueado" [filter]="true" filterBy="etiqueta" [ngModel]="r.concepto" (ngModelChange)="cambiarRenglon(i, 'concepto', $event)" [fluid]="true" placeholder="Elige el concepto">
+                      <ng-template #item let-c>
+                        <span class="pg-opcion">{{ c.etiqueta }}@if (c.motivo) {<small class="pg-opcion-motivo"><span class="sr-only">No se puede elegir: </span>{{ c.motivo }}</small>}</span>
+                      </ng-template>
+                    </p-select>
+                  </div>
+                  <div class="pg-campo">
+                    <label [for]="'pg-pro-' + i" [id]="'pg-pro-l-' + i">Proyecto <span class="pg-req" aria-hidden="true">*</span></label>
+                    <p-select [inputId]="'pg-pro-' + i" [ariaLabelledBy]="'pg-pro-l-' + i" [required]="true" [invalid]="mal('pg-pro-' + i)" appendTo="body" [options]="proyectos()" optionLabel="etiqueta" optionValue="codigo" [filter]="true"
+                      filterBy="etiqueta" [ngModel]="r.proyecto" (ngModelChange)="cambiarRenglon(i, 'proyecto', $event)" [fluid]="true" placeholder="Proyecto" />
+                  </div>
+                  <div class="pg-campo">
+                    <label [for]="'pg-dep-' + i" [id]="'pg-dep-l-' + i">Departamento <span class="pg-req" aria-hidden="true">*</span></label>
+                    <p-select [inputId]="'pg-dep-' + i" [ariaLabelledBy]="'pg-dep-l-' + i" [required]="true" [invalid]="mal('pg-dep-' + i)" appendTo="body" [options]="departamentos()" optionLabel="etiqueta" optionValue="codigo" [filter]="true"
+                      filterBy="etiqueta" [ngModel]="r.departamento" (ngModelChange)="cambiarRenglon(i, 'departamento', $event)" [fluid]="true" placeholder="Departamento" />
+                  </div>
+                  <div class="pg-campo pg-ren-pct">
+                    <label [for]="'pg-pct-' + i">Porcentaje <span class="pg-req" aria-hidden="true">*</span></label>
+                    <p-inputnumber [inputId]="'pg-pct-' + i" suffix=" %" locale="es-MX" [min]="0" [max]="100" [minFractionDigits]="0" [maxFractionDigits]="2"
+                      [ariaRequired]="true" [invalid]="mal('pg-pct-' + i)" [ngModel]="r.porcentaje ?? null" (ngModelChange)="cambiarRenglon(i, 'porcentaje', $event)" [fluid]="true" />
+                  </div>
+                  <div class="pg-campo pg-ren-calc">
+                    <span class="pg-label">Importe</span>
+                    <span class="comm-num">{{ importeDe(i) === null ? '—' : dinero(importeDe(i)) }}</span>
+                  </div>
+                  @if (renglones().length > 1) {
+                    <!-- comm-actions: con el dedo, 44 px (la regla global de toque; medía 28). -->
+                    <span class="pg-quitar comm-actions">
+                      <p-button type="button" icon="pi pi-times" [text]="true" size="small" [ariaLabel]="'Quitar el renglón ' + (i + 1)" (onClick)="quitarRenglon(i)" />
+                    </span>
+                  }
+                </div>
+                @if (origenRenglonImp(i); as o) { <small class="pg-fuente">{{ o }}</small> }
+              }
+              @if (renglones().length < maxRenglones) {
+                <p-button type="button" icon="pi pi-plus" label="Agregar renglón" [text]="true" size="small" (onClick)="agregarRenglon()" />
+              }
+              <p class="pg-suma" role="status" [class.pg-mal]="!sumaCompleta()">Suma {{ pct(sumaPesos()) }} de 100 %@if (impTotal()) { · reparte {{ dinero(totales().total) }} de {{ dinero(impTotal()) }} }</p>
+            </fieldset>
+          } @else {
           <!-- 2 · El proveedor, y debajo SUS facturas del SAT sin gasto (DS28) -->
           <fieldset class="pg-bloque">
             <legend class="pg-legend" id="pg-prov-t"><span class="pg-num">2</span> Proveedor</legend>
-            <div class="pg-campo">
-              <label for="pg-acreedor">Proveedor (acreedor de Kepler) <span class="pg-req" aria-hidden="true">*</span></label>
-              <p-autocomplete inputId="pg-acreedor" [required]="true" [invalid]="mal('pg-acreedor')" [ngModel]="acreedorSel()" (ngModelChange)="acreedorTecleado($event)" [suggestions]="acreedoresSug()"
-                (completeMethod)="buscarAcreedor($event.query)" (onSelect)="elegirAcreedor($event.value)" optionLabel="nombre"
-                [forceSelection]="true" [dropdown]="true" [showClear]="true" appendTo="body" [fluid]="true"
-                placeholder="Nombre, clave o RFC" [emptyMessage]="buscarFallo() ? 'No se pudo buscar: intenta otra vez' : 'Sin acreedores de gasto con eso en esta base'">
-                <ng-template let-a #item>
-                  <div class="pg-ac-op"><span class="pg-ac-n">{{ a.nombre }}</span><span class="pg-ac-c">{{ a.clave }}@if (a.usos) { · {{ a.usos }} en 6 meses }</span></div>
-                </ng-template>
-              </p-autocomplete>
-              @if (fuente('acreedor'); as f) { <small class="pg-fuente">{{ f }}</small> }
-              @if (buscarFallo()) { <small class="pg-nota-aviso" role="status">No se pudo buscar acreedores: revisa tu conexión e intenta otra vez.</small> }
-              @if (avisoAcreedor(); as aa) { <small class="pg-nota-aviso" role="status">{{ aa }}</small> }
-            </div>
+            <ng-container [ngTemplateOutlet]="campoAcreedor" />
             <!-- S.13 + S.17: sin proveedor, los que tienen facturas sin gasto; con proveedor, SUS facturas. -->
             <app-facturas-sat-bandeja [sucursal]="sucursal()" [acreedor]="proveedorDeLaBandeja()" [enUso]="cfdiUuid()" [refrescar]="bandejaVersion()"
               [bloqueado]="enviando()" (registrar)="usarFactura($event)" (elegirProveedor)="elegirDesdeFactura($event)" />
@@ -329,10 +462,11 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
               </div>
             </div>
           </fieldset>
+          }
 
           <!-- 5 · Cómo se paga: la forma, el plazo (DS30) y, si hace falta, la información de pago (DS31) -->
           <fieldset class="pg-bloque">
-            <legend class="pg-legend" id="pg-como" tabindex="-1"><span class="pg-num">5</span> {{ tipo() === 'cotizacion' ? 'Cómo se va a pagar' : 'Cómo se paga' }}</legend>
+            <legend class="pg-legend" id="pg-como" tabindex="-1"><span class="pg-num">{{ esImpuesto() ? 4 : 5 }}</span> {{ tipo() === 'cotizacion' || esImpuesto() ? 'Cómo se va a pagar' : 'Cómo se paga' }}</legend>
             <div class="pg-campo">
               <span class="pg-label" id="pg-forma-t">Forma de pago <span class="pg-req" aria-hidden="true">*</span></span>
               <!-- [PGP.122.9] Una sola opción de seis: radiogroup con flechas («1 de 6»), no seis botones con aria-pressed. -->
@@ -351,6 +485,10 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
                 }
               </div>
             }
+            @if (esImpuesto()) {
+              <!-- [PGP.122.19] En un impuesto no hay plazo que elegir: se paga a más tardar en la fecha límite del documento. -->
+              <p class="pg-fuente" aria-live="polite">{{ textoPagoImpuesto() }}</p>
+            } @else {
             <div class="pg-campo">
               <span class="pg-label" id="pg-plazo-t">Plazo</span>
               <app-segmented [options]="plazosSeg" [value]="plazoSel()" (valueChange)="elegirPlazo($event)" ariaLabel="Plazo" />
@@ -363,6 +501,7 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
               }
               <small class="pg-fuente" aria-live="polite">{{ textoPlazo() }}@if (fuente('plazo'); as f) { · {{ f }} }</small>
             </div>
+            }
             @if (!pagoAbierto()) {
               <span class="pg-mas-pago comm-actions">
                 <p-button type="button" icon="pi pi-plus" label="Agregar información de pago" [text]="true" size="small" (onClick)="abrirPago()" />
@@ -398,6 +537,8 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
             }
           </fieldset>
 
+          <!-- [PGP.122.19] En un impuesto el periodo ya va arriba y la nota de Kepler la arma la Suite («PERIODO …»). -->
+          @if (!esImpuesto()) {
           <details class="pg-mas">
             <summary>Más datos (opcional): periodo, unidad, nota</summary>
             <div class="pg-grid">
@@ -412,6 +553,7 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
               <input pInputText id="pg-nota" [ngModel]="nota()" (ngModelChange)="nota.set($event)" maxlength="60" autocomplete="off" aria-describedby="pg-nota-ayuda" />
               <small id="pg-nota-ayuda" class="pg-fuente">Si no la escribes, se arma del concepto, el periodo y la unidad.</small></div>
           </details>
+          }
 
           @if (duplicados().length) {
             <div class="pg-aviso" role="status">
@@ -465,8 +607,12 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
           </div>
           <!-- [PGP.122.9] Habilitado aunque falte algo: al tocarlo dice qué falta y lleva al campo. Sólo se bloquea mientras
                se manda, para no mandar dos veces («DON'T disable submit buttons to block validation»). -->
-          <p-button type="button" styleClass="pg-enviar" icon="pi pi-send" [label]="tipo() === 'cotizacion' ? 'Pedir firma' : 'Mandar a firma'"
-            [disabled]="enviando()" [loading]="enviando()" (onClick)="enviar()" />
+          <!-- [PGP.122.19] comm-actions: con el dedo, 44 px (la regla global de toque). La clase pg-enviar no alcanzaba al
+               botón de PrimeNG (medía 35 en Fold 7 y celular). -->
+          <span class="comm-actions">
+            <p-button type="button" styleClass="pg-enviar" icon="pi pi-send" [label]="tipo() === 'cotizacion' ? 'Pedir firma' : 'Mandar a firma'"
+              [disabled]="enviando()" [loading]="enviando()" (onClick)="enviar()" />
+          </span>
         </div>
         @if (errorEnvio(); as ee) {
           <!-- Se queda hasta que se corrige o se vuelve a mandar: un toast se cerraba solo y el motivo no quedaba escrito. -->
@@ -526,6 +672,17 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
     .pg-ac-c { color: var(--text-faint); font-size: var(--fs-xs); }
     .pg-renglon { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1.2fr) auto; gap: var(--sp-3); align-items: end; }
     .pg-quitar { align-self: end; }
+    /* [PGP.122.19] Un impuesto: la pregunta del modo, los avisos de la lectura y el reparto por porcentaje. */
+    .pg-modo { display: flex; flex-direction: column; gap: var(--sp-1); }
+    .pg-avisos { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+    .pg-avisos li { display: flex; gap: var(--sp-2); align-items: flex-start; color: var(--text-main); font-size: var(--fs-sm); }
+    .pg-avisos .pi { color: var(--warn-soft-fg); margin-top: 0.15rem; }
+    .pg-renglon-imp { grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 0.9fr) minmax(0, 1fr) auto; }
+    .pg-ren-calc { align-self: end; min-height: 2.5rem; justify-content: center; }
+    .pg-ren-calc .comm-num { color: var(--text-main); font-variant-numeric: tabular-nums; }
+    .pg-suma { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .pg-suma.pg-mal { color: var(--bad-soft-fg); }
+    .pg-mono { font-family: var(--font-mono); letter-spacing: 0.02em; }
     .pg-total { font-size: var(--fs-lg); color: var(--text-main); font-variant-numeric: tabular-nums; }
     .pg-mas summary { cursor: pointer; color: var(--text-muted); font-size: var(--fs-sm); min-height: 2.75rem; display: flex; align-items: center; }
     .pg-mas[open] { display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -555,6 +712,15 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
     .pg-barra-total { font-size: var(--fs-lg); font-weight: 700; color: var(--text-main); font-variant-numeric: tabular-nums; }
     .pg-barra-falta { font-size: var(--fs-xs); color: var(--text-muted); }
     .pg-enviar { min-height: 2.75rem; }
+    /* [PGP.122.19] Los campos del impuesto, al dedo (medido en Fold 7 y celular: 35–38 px). Sin perforar el encapsulado
+       (DESIGN §S): la altura va en el ANFITRIÓN de PrimeNG, que está en esta plantilla y es flex, así que su campo se estira (como en
+       PQ.3.13); el selector se centra al crecer. Los botones (la × y «Mandar a firma») van en .comm-actions, la regla
+       global de toque. */
+    @media (pointer: coarse) {
+      #pg-imp-doc input[pInputText], #pg-imp-doc p-inputnumber, #pg-imp-doc p-datepicker, #pg-imp-doc p-autocomplete,
+      .pg-renglon-imp p-select, .pg-renglon-imp p-inputnumber { min-height: var(--tap-min); }
+      .pg-renglon-imp p-select { align-items: center; }
+    }
     /* [PGP.122.17] La compra de un activo, bajo su renglón: se agrupa por sangría y espacio, no con una caja. */
     .pg-activo { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0 0 var(--sp-2) var(--sp-4); }
     .pg-activo-titulo { font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
@@ -607,6 +773,77 @@ export class FinanzasPedirGastoComponent {
     { label: 'Cotización (antes de gastar)', value: 'cotizacion' },
   ];
 
+  // ── `[PGP.122.19]` Los impuestos y el SUA, sólo Contabilidad (anexo S §22) ──────────────────────
+  private readonly perms = inject(PermissionsService);
+  /** DS60: la clave, o el modo dios (el servidor aplica la misma regla y lo vuelve a exigir). */
+  readonly puedeImpuestos = computed(() => this.perms.has(Permission.FINANCE_EXPENSES_IMPUESTOS));
+  readonly modosSeg: SegOption[] = [{ label: 'Un gasto', value: 'gasto' }, { label: 'Un impuesto o el SUA', value: 'impuesto' }];
+  readonly modo = signal<'gasto' | 'impuesto'>('gasto');
+  readonly esImpuesto = computed(() => this.modo() === 'impuesto' && this.puedeImpuestos());
+  readonly largoReferencia = LARGO_REFERENCIA_PAGO;
+  readonly largoFolio = LARGO_FOLIO_IMPUESTO;
+  /** Lo que se lee del documento (DS65) y se corrige aquí: el total, el mes, la fecha límite, la línea y el folio. */
+  readonly lecturaFormato = signal<LecturaDelFormatoDePago | null>(null);
+  readonly impTotal = signal<number | null>(null);
+  readonly impPeriodo = signal<Date | null>(null);
+  readonly impLimite = signal<Date | null>(null);
+  readonly impReferencia = signal('');
+  readonly impFolio = signal('');
+  /** El registro o establecimiento leído: con él se busca el reparto del periodo anterior (DS66). No viaja aparte. */
+  private readonly impRegistro = signal<string | null>(null);
+  /** El reparto propuesto vino de la última solicitud a esa autoridad (para decirlo). */
+  readonly repartoPropuesto = signal(false);
+  readonly avisosFormato = computed(() => this.lecturaFormato()?.avisos ?? []);
+  /** Lo que el servidor exige del impuesto (`faltaDelImpuesto`): el periodo, la línea, la fecha límite y el folio. */
+  readonly impuestoDto = computed((): DatosDelImpuesto => ({
+    periodo: mesIso(this.impPeriodo()), referencia: this.impReferencia().trim().replace(/\s+/g, ' ') || null,
+    fecha_limite: iso(this.impLimite()), folio: this.impFolio().trim() || null,
+  }));
+  /** DS66: el importe de cada renglón sale del total y los porcentajes, al centavo; `null` si no se puede repartir. */
+  readonly repartoImpuesto = computed(() => (this.esImpuesto()
+    ? repartirPorPonderacion(Number(this.impTotal() ?? 0), this.renglones().map((r) => Number(r.porcentaje ?? 0))) : null));
+  readonly sumaPesos = computed(() => Math.round(this.renglones().reduce((a, r) => a + Number(r.porcentaje ?? 0), 0) * 100) / 100);
+  readonly sumaCompleta = computed(() => Math.abs(this.sumaPesos() - 100) < 0.005);
+  /** Los renglones como viajan: en un impuesto, con el importe repartido. */
+  readonly renglonesEfectivos = computed((): RenglonEnCaptura[] => {
+    if (!this.esImpuesto()) return this.renglones();
+    const rep = this.repartoImpuesto();
+    return this.renglones().map((r, i) => ({ ...r, importe: rep?.[i] ?? 0 }));
+  });
+  importeDe(i: number): number | null { return this.repartoImpuesto()?.[i] ?? null; }
+  pct(n: number): string { return `${n.toLocaleString('es-MX', { maximumFractionDigits: 2 })} %`; }
+  /** De qué solicitud de Kepler salió el reparto propuesto (`reparto_origen`): su folio, su fecha y si fue por el registro. */
+  readonly repartoOrigen = signal<PrecargaDeLaSolicitud['reparto_origen']>(null);
+  /**
+   * Lo que se dice del reparto, tal cual pasó. La prueba visual lo cazó: decía «la última solicitud a esta autoridad»
+   * cuando venía de una MÁS VIEJA del mismo registro patronal (la última era de otro). Ahora nombra el folio y su fecha,
+   * y si el registro leído no tenía historia, lo dice antes de proponer la de otro.
+   */
+  readonly textoReparto = computed(() => {
+    if (!this.repartoPropuesto()) return 'Pon el porcentaje de cada concepto, proyecto y departamento: la Suite reparte el total al centavo y la suma tiene que dar 100 %.';
+    const cola = 'revisa los porcentajes. La Suite reparte el total al centavo.';
+    const o = this.repartoOrigen();
+    if (!o) return `Como la última solicitud a esta autoridad en Kepler: ${cola}`;
+    const de = `folio ${o.folio}${o.fecha ? ` del ${this.fechaLarga(o.fecha)}` : ''}`;
+    const reg = this.impRegistro();
+    if (o.por_registro && reg) return `Como la última solicitud de este registro (${reg}) en Kepler, ${de}: ${cola}`;
+    if (reg) return `No hay una solicitud anterior de este registro (${reg}): se propone la última a esta autoridad en Kepler, ${de}. Revisa los porcentajes; la Suite reparte el total al centavo.`;
+    return `Como la última solicitud a esta autoridad en Kepler, ${de}: ${cola}`;
+  });
+  readonly textoPagoImpuesto = computed(() => {
+    const d = iso(this.impLimite());
+    return d ? `Se paga a más tardar el ${this.fechaLarga(d)}: la fecha límite del documento.` : 'Se paga a más tardar en la fecha límite del documento.';
+  });
+  /** Lo leído que no se propuso (no era un mes o una fecha completa): se dice qué se leyó, para escribirlo viendo el papel. */
+  readonly periodoSinUsar = computed(() => {
+    const l = this.lecturaFormato()?.leido;
+    return l && !l.periodo && l.periodo_impreso && !this.impPeriodo() ? l.periodo_impreso : null;
+  });
+  readonly limiteSinUsar = computed(() => {
+    const l = this.lecturaFormato()?.leido;
+    return l && !l.fecha_limite && l.fecha_limite_impresa && !this.impLimite() ? l.fecha_limite_impresa : null;
+  });
+
   /**
    * S.17 (DS27): las bases donde ESTA persona puede pedir hoy — las abiertas que son de sus almacenes. Las decide el
    * servidor (el mismo alcance de la bandeja del SAT, ADR-050), no la sesión: `null` = todavía no contesta.
@@ -645,8 +882,18 @@ export class FinanzasPedirGastoComponent {
    * se buscaba el 364 «PC VERIFICADOR DE PRECIO» y no salía nada.
    */
   readonly opcionesConcepto = computed(() => {
+    // [PGP.122.19] Con la clave, cada modo ofrece lo suyo y dice dónde está lo otro (sin ella, el servidor ya los marca).
+    const conClave = this.puedeImpuestos();
+    const imp = this.esImpuesto();
+    const delOtroModo = (cuenta: string | null | undefined): string | null => {
+      if (!conClave) return null;
+      const deImpuesto = esCuentaDeImpuesto(cuenta);
+      if (imp && !deImpuesto) return 'No es un impuesto: elige «Un gasto» arriba';
+      if (!imp && deImpuesto) return 'Es un impuesto: elige «Un impuesto o el SUA» arriba';
+      return null;
+    };
     const todas = (this.catalogo()?.conceptos ?? []).map((c) => {
-      const motivo = motivoParaNoOfrecer(c);
+      const motivo = motivoParaNoOfrecer(c) ?? delOtroModo(c.cuenta);
       return { ...c, etiqueta: `${c.nombre} · ${c.codigo}`, motivo, bloqueado: !!motivo };
     });
     return [...todas.filter((c) => !c.bloqueado), ...todas.filter((c) => c.bloqueado)];
@@ -711,7 +958,7 @@ export class FinanzasPedirGastoComponent {
   /** Una vez por solicitud: si el envío se repite (la respuesta se perdió), el servidor devuelve la misma. */
   private idCliente = nuevoId();
 
-  readonly totales = computed(() => totalesDeLaSolicitud(this.renglones().map((r) => ({ importe: Number(r.importe ?? 0) })), this.iva()));
+  readonly totales = computed(() => totalesDeLaSolicitud(this.renglonesEfectivos().map((r) => ({ importe: Number(r.importe ?? 0) })), this.esImpuesto() ? 0 : this.iva()));
 
   // ── S.17 · El plazo (DS30) ─────────────────────────────────────────────────────────────────
   /** Copia mutable para `p-selectbutton` (el catálogo del contrato es `readonly`, TS4104). */
@@ -726,7 +973,7 @@ export class FinanzasPedirGastoComponent {
     return { ...r, dias: Number(p) as number | null };
   });
   /** Lo que viaja como fecha de pago (`c18`): de contado no manda nada (Kepler pone la de solicitud, como hoy). */
-  readonly necesitaParaIso = computed(() => (this.plazoSel() === '0' ? null : this.pagoCalculado().fecha));
+  readonly necesitaParaIso = computed(() => (this.esImpuesto() ? iso(this.impLimite()) : this.plazoSel() === '0' ? null : this.pagoCalculado().fecha));
   readonly textoPlazo = computed(() => {
     const c = this.pagoCalculado();
     return textoDelPlazo({ dias: c.dias, fecha: c.fecha, vencio: c.vencio, desde: c.desde, fechaLarga: (d) => this.fechaLarga(d) });
@@ -759,7 +1006,9 @@ export class FinanzasPedirGastoComponent {
   /** DS17: al pedir, la referencia o el cheque llegan al pagar (la misma regla que lee `faltaParaPedir`). */
   readonly detalleOpcional = computed(() => detallePagoOpcional({ forma_pago: this.formaPago(), se_paga_despues: true }));
   /** El archivo viaja con el rol del TIPO de documento elegido al mandar, no con el del momento de subirlo. */
-  private readonly rolDelArchivo = computed((): ProofFileRole => (this.tipo() === 'cotizacion' ? 'cotizacion' : 'comprobante_1'));
+  // [PGP.122.19] El formato de la autoridad viaja como documento PREVIO (como una cotización): no comprueba el pago; el
+  // vale nace provisional y se comprueba con el recibo del banco (el servidor lo hace cumplir igual).
+  private readonly rolDelArchivo = computed((): ProofFileRole => (this.tipo() === 'cotizacion' || this.tipo() === 'formato_pago' ? 'cotizacion' : 'comprobante_1'));
   readonly avisoFecha = computed(() => {
     const d = iso(this.fechaDoc());
     if (!d) return null;
@@ -767,6 +1016,12 @@ export class FinanzasPedirGastoComponent {
     return !a.ok && !a.bloquea ? a.motivo : null;
   });
   readonly estadoLectura = computed(() => {
+    if (this.esImpuesto()) {
+      if (this.leyendo()) return 'Leyendo el documento…';
+      const f = this.lecturaFormato();
+      if (!f) return '';
+      return f.legible ? 'Leído: revisa lo que llenó' : f.motivo ?? 'No se pudo leer: captura los datos a mano';
+    }
     if (this.leyendo()) return 'Leyendo el comprobante…';
     const l = this.lectura();
     if (!l) return '';
@@ -776,10 +1031,11 @@ export class FinanzasPedirGastoComponent {
   });
   /** El acreedor de la factura (por su RFC) no es el elegido: se dice, no se cambia solo. */
   readonly avisoAcreedor = computed(() => {
-    const l = this.lectura();
     const sel = this.acreedorSel();
-    return l?.acreedor && sel && l.acreedor.clave !== sel.clave
-      ? `El comprobante es de ${l.acreedor.nombre} (${l.acreedor.clave}) y elegiste a ${sel.nombre}: revisa que sea el acreedor correcto.`
+    // [PGP.122.19] En un impuesto, la autoridad leída del documento.
+    const leido = this.esImpuesto() ? this.lecturaFormato()?.acreedor : this.lectura()?.acreedor;
+    return leido && sel && leido.clave !== sel.clave
+      ? `El ${this.esImpuesto() ? 'documento' : 'comprobante'} es de ${leido.nombre} (${leido.clave}) y elegiste a ${sel.nombre}: revisa que sea el acreedor correcto.`
       : null;
   });
 
@@ -791,19 +1047,30 @@ export class FinanzasPedirGastoComponent {
   /** Archivo muy grande o que no se subió: junto al botón de subir, no en un aviso que se cierra solo. */
   readonly errorArchivo = signal<string | null>(null);
   /** El texto de la región de estado del archivo (siempre presente; sólo cambia de texto). */
-  readonly estadoArchivo = computed(() => this.leyendo() ? 'Subiendo y leyendo el comprobante…' : this.archivo() ? this.estadoLectura() : '');
+  readonly estadoArchivo = computed(() => this.leyendo() ? `Subiendo y leyendo el ${this.esImpuesto() ? 'documento' : 'comprobante'}…` : this.archivo() ? this.estadoLectura() : '');
   /** Los ids de los campos que faltan, sólo después de intentar mandarlo. */
   private readonly marcados = computed((): ReadonlySet<string> => {
     if (!this.intento()) return new Set();
     const rs = this.renglones();
     const ids = new Set<string>();
     for (const f of this.faltan()) { const id = campoQueFalta([f], rs); if (id) ids.add(id); }
+    const imp = this.esImpuesto();
     rs.forEach((r, i) => {
       if (!r.concepto) ids.add(`pg-con-${i}`);
       if (!r.proyecto) ids.add(`pg-pro-${i}`);
       if (!r.departamento) ids.add(`pg-dep-${i}`);
-      if (!(Number(r.importe ?? 0) > 0)) ids.add(`pg-imp-${i}`);
+      // [PGP.122.19] En un impuesto se captura el porcentaje; el importe lo calcula la Suite.
+      if (imp) { if (!(Number(r.porcentaje ?? 0) > 0)) ids.add(`pg-pct-${i}`); }
+      else if (!(Number(r.importe ?? 0) > 0)) ids.add(`pg-imp-${i}`);
     });
+    if (imp) {
+      const d = this.impuestoDto();
+      if (!this.archivo()) ids.add('pg-imp-doc-t');
+      if (!(Number(this.impTotal() ?? 0) > 0)) ids.add('pg-imp-total');
+      if (!d.periodo) ids.add('pg-imp-periodo');
+      if (!d.fecha_limite || d.fecha_limite < this.hoy()) ids.add('pg-imp-limite');
+      if (!d.referencia) ids.add('pg-imp-ref');
+    }
     return ids;
   });
   mal(id: string): boolean { return this.marcados().has(id); }
@@ -821,30 +1088,59 @@ export class FinanzasPedirGastoComponent {
     }, 0);
   }
 
+  /** `[PGP.122.19]` El comprobante como viaja: en un impuesto, el formato de la autoridad con su periodo (va a `c25`). */
+  private readonly comprobanteDto = computed(() => (this.esImpuesto()
+    ? { tipo: 'formato_pago' as TipoComprobante, folio: this.impFolio().trim() || null, fecha: null, uuid: null, periodo: mesIso(this.impPeriodo()) }
+    : { tipo: this.tipo(), folio: this.folioDoc() || null, fecha: iso(this.fechaDoc()), uuid: this.cfdiUuid() }));
+
   /** La MISMA compuerta que el 400 del servidor (`faltaParaPedir`, del contrato). */
-  readonly faltan = computed(() => faltaParaPedir({
-    sucursal: this.sucursal(), acreedor: this.acreedorSel()?.clave ?? '',
-    renglones: this.renglones().map((r) => ({ concepto: r.concepto ?? '', proyecto: r.proyecto ?? '', departamento: r.departamento ?? '', importe: Number(r.importe ?? 0),
-      cuenta: this.catalogo()?.conceptos.find((c) => c.codigo === r.concepto)?.cuenta ?? null,
-      activo: r.activo ? { tipo: r.activo.tipo, descripcion: r.activo.descripcion, cantidad: r.activo.cantidad, lugar: r.activo.lugar || null } : null })),
-    iva: this.iva(), fecha_solicitud: this.hoy(),
-    comprobante: { tipo: this.tipo(), folio: this.folioDoc() || null, fecha: iso(this.fechaDoc()), uuid: this.cfdiUuid() },
-    forma_pago: this.formaPago(), forma_pago_detalle: this.detalle(),
-    archivos: this.archivo() ? [{ role: this.rolDelArchivo(), live: this.archivo()!.live ?? null }] : [],
-    motivo_fecha: this.motivoFecha(),
-    pago: this.pagoDto(),
-  }));
+  readonly faltan = computed((): FaltanteSolicitud[] => {
+    const imp = this.esImpuesto();
+    const crudo = faltaParaPedir({
+      sucursal: this.sucursal(), acreedor: this.acreedorSel()?.clave ?? '',
+      renglones: this.renglonesEfectivos().map((r) => ({ concepto: r.concepto ?? '', proyecto: r.proyecto ?? '', departamento: r.departamento ?? '', importe: Number(r.importe ?? 0),
+        cuenta: this.catalogo()?.conceptos.find((c) => c.codigo === r.concepto)?.cuenta ?? null,
+        activo: r.activo ? { tipo: r.activo.tipo, descripcion: r.activo.descripcion, cantidad: r.activo.cantidad, lugar: r.activo.lugar || null } : null })),
+      iva: imp ? 0 : this.iva(), fecha_solicitud: this.hoy(),
+      comprobante: this.comprobanteDto(),
+      forma_pago: this.formaPago(), forma_pago_detalle: this.detalle(),
+      archivos: this.archivo() ? [{ role: this.rolDelArchivo(), live: this.archivo()!.live ?? null }] : [],
+      motivo_fecha: this.motivoFecha(),
+      pago: this.pagoDto(),
+      // [PGP.122.19] DS60 y lo que pide un impuesto (la misma regla del servidor).
+      puede_impuestos: this.puedeImpuestos(), impuesto: imp ? this.impuestoDto() : null,
+    });
+    // [PGP.122.19] Un impuesto (o una cotización) todavía no se paga: el bloque se llama «Cómo se va a pagar» y lo que falta
+    // se dice igual (decía «falta declarar cómo se pagó el gasto», visto en la prueba visual). La regla es la misma.
+    const porPagar = imp || this.tipo() === 'cotizacion';
+    const base = porPagar
+      ? crudo.map((f) => (f.id === 'forma_pago' && /cómo se pagó/.test(f.motivo)
+        ? { ...f, label: 'Cómo se va a pagar', motivo: 'falta elegir cómo se va a pagar (transferencia, cheque, efectivo, tarjeta, vales u otro)' } : f))
+      : crudo;
+    if (!imp) return base;
+    // En un impuesto el importe no se teclea: lo que falta es el total o la ponderación, y eso es lo que se dice.
+    const out = base.filter((f) => f.id !== 'importe');
+    if (!(Number(this.impTotal() ?? 0) > 0)) out.push({ id: 'impuesto', label: 'El total', motivo: 'falta el total a pagar del documento' });
+    this.renglones().forEach((r, i) => {
+      if (!(Number(r.porcentaje ?? 0) > 0)) out.push({ id: 'renglones', label: 'El reparto', motivo: `al renglón ${i + 1} le falta su porcentaje (o quítalo)` });
+    });
+    if (!this.sumaCompleta()) out.push({ id: 'renglones', label: 'El reparto', motivo: `los porcentajes suman ${this.pct(this.sumaPesos())}: tienen que dar 100 %` });
+    return out;
+  });
 
   /** Los datos que cuentan para «la Suite llena» (la métrica de automatización del anexo). */
   private readonly camposClave = ['folio', 'fecha', 'acreedor', 'renglon_1', 'iva', 'forma_pago'] as const;
+  /** `[PGP.122.19]` En un impuesto, lo que sale del documento y del reparto anterior (DS65/DS66). */
+  private readonly camposClaveImpuesto = ['acreedor', 'imp_total', 'imp_periodo', 'imp_limite', 'imp_ref', 'renglon_1'] as const;
   /** Answer-first (Q.1): el total, cuánto llenó la Suite sola y qué falta, antes que el formulario. */
   readonly resumen = computed((): MetricStripItem[] => {
     const fu = this.fuentes();
-    const llenos = this.camposClave.filter((c) => fu[c] && fu[c] !== 'persona').length;
+    const claves: readonly string[] = this.esImpuesto() ? this.camposClaveImpuesto : this.camposClave;
+    const llenos = claves.filter((c) => fu[c] && fu[c] !== 'persona').length;
     const faltan = this.faltan().length;
     return [
       { label: 'Total', value: this.totales().total, format: 'currency2' },
-      { label: 'Llenó la Suite', value: llenos + ' de ' + this.camposClave.length, format: 'text', tone: llenos ? 'ok' : 'muted' },
+      { label: 'Llenó la Suite', value: llenos + ' de ' + claves.length, format: 'text', tone: llenos ? 'ok' : 'muted' },
       { label: 'Falta', value: faltan, format: 'number', tone: faltan ? 'warn' : 'ok' },
     ];
   });
@@ -922,6 +1218,17 @@ export class FinanzasPedirGastoComponent {
 
   origenRenglon(i: number): string | null {
     return origenDelRenglon(this.fuentes(), i + 1);
+  }
+
+  /**
+   * `[PGP.122.19]` En un impuesto con reparto propuesto el encabezado ya dice de qué solicitud salió: el renglón sólo habla
+   * si alguien lo cambió (decía «…como la última vez» en cada uno: el mismo hecho tres veces más, medido en la prueba visual).
+   */
+  origenRenglonImp(i: number): string | null {
+    const n = i + 1;
+    const f = this.fuentes();
+    if (this.repartoPropuesto() && ['concepto', 'proyecto', 'departamento', 'porcentaje'].every((k) => f[`${k}_${n}`] === 'habito')) return null;
+    return this.origenRenglon(i);
   }
 
   marcar(campo: string): void {
@@ -1020,6 +1327,21 @@ export class FinanzasPedirGastoComponent {
       next: (a) => {
         if (this.sucursal() !== s) { this.leyendo.set(false); return; }
         this.archivo.set(a);
+        if (this.esImpuesto()) {
+          // [PGP.122.19] (DS65) El documento de la autoridad se lee con su propio lector. Lo que llenó el ANTERIOR ya no
+          // tiene testigo: se va antes de leer el nuevo (lo que escribió la persona se queda).
+          this.olvidarLoDelDocumento();
+          this.lecturaFormato.set(null);
+          this.api.leerFormatoDePago(s, { public_id: a.public_id, url: a.url, kind: a.kind }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: (l) => { this.leyendo.set(false); if (this.sucursal() !== s || !this.esImpuesto()) return; this.lecturaFormato.set(l); this.aplicarLecturaFormato(l); },
+            error: (e) => {
+              this.leyendo.set(false);
+              this.lecturaFormato.set({ legible: false, leido: null, acreedor: null, avisos: [],
+                motivo: e?.status === 403 ? 'Los impuestos y el SUA los pide Contabilidad' : 'No se pudo leer el documento: captura los datos a mano' });
+            },
+          });
+          return;
+        }
         this.api.leerComprobante(s, { public_id: a.public_id, url: a.url, kind: a.kind }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
           next: (l) => { if (this.sucursal() !== s) return; this.lectura.set(l); this.leyendo.set(false); this.aplicarLectura(l); },
           error: () => { this.leyendo.set(false); this.lectura.set({ legible: false, motivo: 'No se pudo leer: captúralo a mano', leido: null, acreedor: null, cfdi: null }); },
@@ -1056,6 +1378,122 @@ export class FinanzasPedirGastoComponent {
       if (sub != null) this.llenarImporte(sub, 'ticket');
     }
     if (l.acreedor && !this.acreedorSel()) { this.elegirAcreedor(l.acreedor); this.poner('acreedor', l.cfdi ? 'cfdi' : 'ticket'); }
+  }
+
+  /**
+   * `[PGP.122.19]` (DS65) Lo leído del documento de la autoridad PROPONE: nada que la persona ya escribió se pisa. La
+   * autoridad elige al acreedor (y con él, el reparto anterior, del mismo registro si se leyó); la CLABE del convenio
+   * va a la información de pago, que es lo que llega al programa de pagos.
+   */
+  private aplicarLecturaFormato(l: LecturaDelFormatoDePago): void {
+    if (!l.legible || !l.leido) return;
+    const d = l.leido;
+    const libre = (campo: string) => this.fuentes()[campo] !== 'persona';
+    if (libre('imp_total') && d.importe != null) { this.impTotal.set(d.importe); this.poner('imp_total', 'formato'); }
+    if (libre('imp_periodo') && d.periodo) { this.impPeriodo.set(deMes(d.periodo)); this.poner('imp_periodo', 'formato'); }
+    if (libre('imp_limite') && d.fecha_limite) { this.impLimite.set(deIso(d.fecha_limite)); this.poner('imp_limite', 'formato'); }
+    if (libre('imp_ref') && d.referencia) { this.impReferencia.set(d.referencia); this.poner('imp_ref', 'formato'); }
+    // A Kepler va el registro o el establecimiento (es como Contabilidad distingue sus SUA y sus estatales); si no, el folio.
+    const folio = d.registro ?? d.folio;
+    if (libre('imp_folio') && folio) { this.impFolio.set(folio.slice(0, LARGO_FOLIO_IMPUESTO)); this.poner('imp_folio', 'formato'); }
+    this.impRegistro.set(d.registro);
+    if (d.clabe && libre('pago_cuenta')) { this.pagoCuenta.set(d.clabe); this.poner('pago_cuenta', 'formato'); this.pagoAbierto.set(true); }
+    if (l.acreedor && !this.acreedorSel()) {
+      this.elegirAcreedor(l.acreedor);
+      this.poner('acreedor', 'formato');
+    } else if (this.acreedorSel() && d.registro) {
+      // La autoridad ya estaba elegida: con el registro leído, el reparto de ESE registro.
+      this.proponerReparto();
+    }
+  }
+
+  /**
+   * `[PGP.122.19]` Cambiar el documento: lo que propuso el anterior (fuente `formato`) se borra, con su autoridad y el
+   * reparto que ésta trajo si nadie lo tocó. Lo cazó la prueba visual: tras subir uno que no se pudo leer, el total, la
+   * línea y la autoridad del ANTERIOR seguían diciendo «leído del documento de la autoridad» (y la franja, «5 de 6 llenó
+   * la Suite») mientras el documento adjunto era otro; y uno legible de otra autoridad dejaba la autoridad vieja con la
+   * línea nueva. Lo que escribió la persona (fuente `persona`) no se toca.
+   */
+  private olvidarLoDelDocumento(): void {
+    const yo = this.fuentes();
+    const delDocumento = (campo: string) => yo[campo] === 'formato';
+    if (delDocumento('imp_total')) this.impTotal.set(null);
+    if (delDocumento('imp_periodo')) this.impPeriodo.set(null);
+    if (delDocumento('imp_limite')) this.impLimite.set(null);
+    if (delDocumento('imp_ref')) this.impReferencia.set('');
+    if (delDocumento('imp_folio')) this.impFolio.set('');
+    if (delDocumento('pago_cuenta')) {
+      this.pagoCuenta.set('');
+      if (!this.pagoBanco() && !this.pagoCorreo()) this.pagoAbierto.set(false);
+    }
+    this.impRegistro.set(null);
+    this.fuentes.update((m) => Object.fromEntries(Object.entries(m).filter(([, f]) => f !== 'formato')) as Record<string, FuenteDelDato>);
+    // La autoridad que eligió el documento anterior se suelta (y con ella el reparto que trajo, si nadie lo tocó).
+    if (delDocumento('acreedor') && this.acreedorSel()) {
+      this.acreedorSel.set(null);
+      this.limpiarHabito();
+    }
+  }
+
+  /** ¿La persona ya tocó el reparto? Entonces nada lo reemplaza solo. */
+  private readonly repartoTocado = computed(() => Object.entries(this.fuentes())
+    .some(([k, f]) => f === 'persona' && /^(renglon|concepto|proyecto|departamento|porcentaje)_\d+$/.test(k)));
+
+  private proponerReparto(): void {
+    const a = this.acreedorSel();
+    if (!a || this.repartoTocado()) return;
+    this.api.precarga(this.sucursal(), a.clave, this.impRegistro()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (p) => { if (this.acreedorSel()?.clave === a.clave && this.esImpuesto()) this.aplicarReparto(p); },
+      error: () => undefined,
+    });
+  }
+
+  /**
+   * `[PGP.122.19]` (DS66) El reparto de la última solicitud a esa autoridad, como PORCENTAJES (suman 100 exacto): el
+   * contador sólo los revisa. Sin solicitud anterior, el concepto de siempre en un renglón al 100 %.
+   */
+  private aplicarReparto(p: PrecargaDeLaSolicitud): void {
+    if (this.repartoTocado()) return;
+    const ofrecido = (lista: Array<{ codigo: string }>, cod: string | null | undefined) => (cod && lista.some((x) => x.codigo === cod) ? cod : null);
+    const previo = (p.reparto ?? []).filter((x) => Number(x.importe) > 0).slice(0, MAX_RENGLONES);
+    const pesos = ponderacionDe(previo.map((x) => Number(x.importe)));
+    const filas: RenglonEnCaptura[] = previo.length
+      ? previo.map((x, i) => ({ concepto: ofrecido(this.conceptos(), x.concepto), proyecto: ofrecido(this.proyectos(), x.proyecto),
+          departamento: ofrecido(this.departamentos(), x.departamento), importe: null, porcentaje: pesos[i] }))
+      : [{ concepto: ofrecido(this.conceptos(), p.ultimo?.concepto ?? p.conceptos[0]?.codigo), proyecto: ofrecido(this.proyectos(), p.ultimo?.proyecto),
+          departamento: ofrecido(this.departamentos(), p.ultimo?.departamento), importe: null, porcentaje: 100 }];
+    this.renglones.set(filas);
+    this.fuentes.update((m) => {
+      const out: Record<string, FuenteDelDato> = Object.fromEntries(Object.entries(m).filter(([k]) => !/^(renglon|concepto|proyecto|departamento|importe|porcentaje)_\d+$/.test(k)));
+      filas.forEach((f, i) => {
+        const n = i + 1;
+        if (f.concepto) out[`concepto_${n}`] = 'habito';
+        if (f.proyecto) out[`proyecto_${n}`] = 'habito';
+        if (f.departamento) out[`departamento_${n}`] = 'habito';
+        if (previo.length) out[`porcentaje_${n}`] = 'habito';
+        if (f.concepto || f.proyecto || f.departamento) out[`renglon_${n}`] = 'habito';
+      });
+      return out;
+    });
+    this.repartoPropuesto.set(previo.length > 0);
+    this.repartoOrigen.set(previo.length ? p.reparto_origen ?? null : null);
+  }
+
+  /** `[PGP.122.19]` Un gasto o un impuesto: son formularios distintos, así que cambiar vacía lo capturado (se pregunta). */
+  cambiarModo(m: string): void {
+    const nuevo = m === 'impuesto' ? 'impuesto' : 'gasto';
+    if (nuevo === this.modo()) return;
+    const cambiar = () => { this.modo.set(nuevo); this.reiniciar(); };
+    const hay = !!this.archivo() || !!this.acreedorSel() || this.renglones().some((r) => r.concepto || r.importe || r.porcentaje);
+    if (!hay) { cambiar(); return; }
+    this.confirmar.confirm({
+      header: 'Cambiar lo que vas a pedir',
+      message: `Cambiar a ${nuevo === 'impuesto' ? '«un impuesto o el SUA»' : '«un gasto»'} borra lo que ya capturaste. ¿Sigues?`,
+      icon: 'pi pi-exclamation-triangle', acceptLabel: 'Sí, cambiar', rejectLabel: 'No, me quedo',
+      defaultFocus: 'reject',
+      acceptButtonStyleClass: 'p-button-sm p-button-secondary p-button-outlined', rejectButtonStyleClass: 'p-button-text p-button-sm',
+      accept: cambiar,
+    });
   }
 
   private aplicarCfdi(c: FacturaDelSat): void {
@@ -1190,7 +1628,8 @@ export class FinanzasPedirGastoComponent {
     this.marcar('acreedor');
     // Lo que puso el hábito del acreedor ANTERIOR ya no aplica.
     this.limpiarHabito();
-    this.api.precarga(this.sucursal(), a.clave).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    // [PGP.122.19] En un impuesto, con el registro leído del documento: el reparto se busca primero en ese (DS66).
+    this.api.precarga(this.sucursal(), a.clave, this.esImpuesto() ? this.impRegistro() : null).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       error: () => { if (this.acreedorSel()?.clave === a.clave) alLlegar?.(); },
       next: (p) => {
         if (this.acreedorSel()?.clave !== a.clave) return;
@@ -1198,7 +1637,9 @@ export class FinanzasPedirGastoComponent {
         const rs = this.renglones();
         // Sólo códigos que el catálogo ofrece: uno que ya no tiene cuenta dejaría un valor invisible en el select.
         const ofrecido = (lista: Array<{ codigo: string }>, cod: string | null | undefined) => (cod && lista.some((x) => x.codigo === cod) ? cod : null);
-        if (rs.length === 1) {
+        if (this.esImpuesto()) {
+          this.aplicarReparto(p);
+        } else if (rs.length === 1) {
           const r0 = { ...rs[0] };
           let puso = false;
           const propuesto = p.ultimo?.concepto ?? p.conceptos[0]?.codigo;
@@ -1246,7 +1687,12 @@ export class FinanzasPedirGastoComponent {
     const yo = this.fuentes();
     const delAnterior = (campo: string) => yo[campo] === 'habito' || yo[campo] === 'catalogo';
     const rs = this.renglones();
-    if (rs.length) {
+    if (this.esImpuesto()) {
+      // [PGP.122.19] El reparto propuesto era de la autoridad anterior: si nadie lo tocó, se va entero.
+      if (!this.repartoTocado()) this.renglones.set([{ concepto: null, proyecto: null, departamento: null, importe: null, porcentaje: null }]);
+      this.repartoPropuesto.set(false);
+      this.repartoOrigen.set(null);
+    } else if (rs.length) {
       const r0 = { ...rs[0] };
       for (const k of ['concepto', 'proyecto', 'departamento'] as const) if (yo[`${k}_1`] === 'habito') r0[k] = null;
       this.renglones.set([r0, ...rs.slice(1)]);
@@ -1333,7 +1779,7 @@ export class FinanzasPedirGastoComponent {
     this.fuentes.update((m) => {
       const out: Record<string, FuenteDelDato> = {};
       for (const [k, f] of Object.entries(m)) {
-        const r = /^(renglon|concepto|proyecto|departamento|importe)_(\d+)$/.exec(k);
+        const r = /^(renglon|concepto|proyecto|departamento|importe|porcentaje)_(\d+)$/.exec(k);
         if (!r) { out[k] = f; continue; }
         const n = Number(r[2]);
         if (n === quitado) continue;
@@ -1355,21 +1801,25 @@ export class FinanzasPedirGastoComponent {
     this.errorEnvio.set(null);
     this.enviando.set(true);
     const a = this.archivo();
+    // [PGP.122.19] En un impuesto: los importes repartidos, sin IVA, el formato de la autoridad y lo que dice (periodo,
+    // línea, fecha límite = fecha de pago). Las fuentes dicen qué dejó el contador tal cual lo leyó la IA (DS65).
+    const imp = this.esImpuesto();
     this.api.crear({
       id_cliente: this.idCliente,
       sucursal: this.sucursal(), acreedor: this.acreedorSel()!.clave,
-      renglones: this.renglones().map((r) => ({ concepto: r.concepto ?? '', proyecto: r.proyecto ?? '', departamento: r.departamento ?? '', importe: Number(r.importe ?? 0),
+      renglones: this.renglonesEfectivos().map((r) => ({ concepto: r.concepto ?? '', proyecto: r.proyecto ?? '', departamento: r.departamento ?? '', importe: Number(r.importe ?? 0),
         // [PGP.122.17] Sólo en el renglón de activo; el servidor lo vuelve a validar con la cuenta del catálogo.
         ...(esCuentaDeActivo(this.cuentaDe(r.concepto)) && r.activo
           ? { activo: { tipo: r.activo.tipo, descripcion: r.activo.descripcion, cantidad: r.activo.cantidad, lugar: r.activo.lugar || null } } : {}) })),
-      iva: this.iva(),
-      comprobante: { tipo: this.tipo(), folio: this.folioDoc() || null, fecha: iso(this.fechaDoc()), uuid: this.cfdiUuid() },
+      iva: imp ? 0 : this.iva(),
+      comprobante: this.comprobanteDto(),
       forma_pago: this.formaPago(), forma_pago_detalle: this.detalle() || null,
-      files: a ? [{ ...a, role: this.rolDelArchivo() }] : [], comentario: this.nota() || null,
-      periodo_del: iso(this.periodoDel()), periodo_al: iso(this.periodoAl()), unidad: this.unidad() || null,
-      necesita_para: this.necesitaParaIso(), motivo_fecha: this.motivoFecha() || null, pago: this.pagoDto(), fuentes: this.fuentes(),
+      files: a ? [{ ...a, role: this.rolDelArchivo() }] : [], comentario: imp ? null : this.nota() || null,
+      periodo_del: imp ? null : iso(this.periodoDel()), periodo_al: imp ? null : iso(this.periodoAl()), unidad: imp ? null : this.unidad() || null,
+      necesita_para: this.necesitaParaIso(), motivo_fecha: imp ? null : this.motivoFecha() || null, pago: this.pagoDto(), fuentes: this.fuentes(),
       // [PGP.122.13] Lo que propuso el lector, para medir cuánto lo corrige la gente (no decide nada).
-      lectura: lecturaParaGuardar(this.lectura()?.leido ?? null),
+      lectura: imp ? null : lecturaParaGuardar(this.lectura()?.leido ?? null),
+      ...(imp ? { impuesto: this.impuestoDto() } : {}),
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (c) => {
         this.enviando.set(false);
@@ -1398,7 +1848,11 @@ export class FinanzasPedirGastoComponent {
     this.formaPago.set(''); this.detalle.set(''); this.periodoDel.set(null); this.periodoAl.set(null); this.unidad.set(''); this.nota.set('');
     this.plazoSel.set('0'); this.fechaOtra.set(null);
     this.pagoAbierto.set(false); this.pagoCuenta.set(''); this.pagoBanco.set(''); this.pagoCorreo.set('');
-    this.duplicados.set([]); this.duplicadosFallo.set(false); this.fuentes.set({}); this.tipo.set('ticket');
+    this.duplicados.set([]); this.duplicadosFallo.set(false); this.fuentes.set({});
+    // [PGP.122.19] El modo se queda (Contabilidad pide varios impuestos seguidos); lo del documento de la autoridad se va.
+    this.tipo.set(this.esImpuesto() ? 'formato_pago' : 'ticket');
+    this.lecturaFormato.set(null); this.impTotal.set(null); this.impPeriodo.set(null); this.impLimite.set(null); this.impReferencia.set(''); this.impFolio.set('');
+    this.impRegistro.set(null); this.repartoPropuesto.set(false); this.repartoOrigen.set(null);
     this.intento.set(false); this.errorEnvio.set(null); this.errorArchivo.set(null);
     this.idCliente = nuevoId();
     if (borrarCreada) this.creada.set(null);

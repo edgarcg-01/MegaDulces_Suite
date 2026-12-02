@@ -37,10 +37,11 @@ export function textoDelPlazo(p: { dias: number | null; fecha: string | null; ve
 export interface ActivoEnCaptura { tipo: 'bien' | 'gasto' | null; descripcion: string; cantidad: number | null; lugar: string }
 export const ACTIVO_VACIO: ActivoEnCaptura = { tipo: null, descripcion: '', cantidad: 1, lugar: '' };
 
-export interface RenglonEnCaptura { concepto: string | null; proyecto: string | null; departamento: string | null; importe: number | null; activo?: ActivoEnCaptura | null }
+/** `porcentaje`: `[PGP.122.19]` sólo en un impuesto (DS66): el contador pondera y el importe lo reparte la Suite, al centavo. */
+export interface RenglonEnCaptura { concepto: string | null; proyecto: string | null; departamento: string | null; importe: number | null; activo?: ActivoEnCaptura | null; porcentaje?: number | null }
 
 export const FUENTE_TEXTO: Record<FuenteDelDato, string> = {
-  cfdi: 'de la factura del SAT', ticket: 'leído del comprobante', habito: 'como la última vez', catalogo: 'del catálogo de Kepler',
+  cfdi: 'de la factura del SAT', ticket: 'leído del comprobante', formato: 'leído del documento de la autoridad', habito: 'como la última vez', catalogo: 'del catálogo de Kepler',
   sesion: 'de tu sesión', persona: 'lo escribiste tú',
 };
 
@@ -52,7 +53,7 @@ export function enLista(xs: readonly string[]): string {
   return `${xs.slice(0, -1).join(', ')} ${y} ${ultimo}`;
 }
 
-const CAMPOS_DEL_RENGLON = ['concepto', 'proyecto', 'departamento', 'importe'] as const;
+const CAMPOS_DEL_RENGLON = ['concepto', 'proyecto', 'departamento', 'importe', 'porcentaje'] as const;
 
 /**
  * H1 — De dónde salió cada campo del renglón `n`, en una línea: «Concepto, proyecto y departamento: como la última
@@ -125,6 +126,8 @@ const LUGAR_DEL_FALTANTE: Record<FaltanteSolicitudId, { orden: number; id: strin
   pago_banco: { orden: 61, id: 'pg-banco' },
   pago_correo: { orden: 62, id: 'pg-correo' },
   activo: { orden: 42, id: 'pg-que' },
+  // [PGP.122.19] Lo que falta del impuesto se corrige en el documento de la autoridad (el bloque 2 en ese modo).
+  impuesto: { orden: 25, id: 'pg-imp-doc-t' },
 };
 
 /**

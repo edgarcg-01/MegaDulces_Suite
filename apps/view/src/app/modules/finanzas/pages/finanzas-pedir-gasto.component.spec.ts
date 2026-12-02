@@ -10,6 +10,7 @@ import { ConfirmationService, MessageService, type Confirmation } from 'primeng/
 import { Select } from 'primeng/select';
 import { sucursalPropuesta, type FacturaPorRegistrar, type FaltanteSolicitud, type LecturaDelComprobante, type PrecargaDeLaSolicitud } from '@megadulces/contracts';
 import { FinanzasPedirGastoComponent } from './finanzas-pedir-gasto.component';
+import { PermissionsService } from '../../../core/services/permissions.service';
 import { campoQueFalta, enLista, loQueReemplaza, origenDelRenglon, sinBaseTexto, textoDelPlazo, type RenglonEnCaptura } from './pedir-gasto.ayudas';
 
 /**
@@ -300,6 +301,194 @@ describe('[PGP.122] S.17 FinanzasPedirGastoComponent · base, proveedor y sus fa
       pide('/facturas-sat').flush(BANDEJA());
     });
   });
+  describe('[PGP.122.19] los impuestos y el SUA, sólo Contabilidad (anexo S §22)', () => {
+    // Datos sintéticos (repo público): ni registro patronal ni línea de captura reales.
+    const SUA = { codigo: '047', nombre: 'SUA', cuenta: '601-015', fuera_de_alcance: null };
+    const ISN = { codigo: '046', nombre: 'IMPUESTO 3% SOBRE SUELDO', cuenta: '763-001', fuera_de_alcance: null };
+    const AUTORIDAD = { clave: 'GS008', nombre: 'SISTEMA UNICO DE AUTODETERMINACION (SUA)', rfc: null, usos: 0 };
+    const LIMITE = dia(5);
+    const LECTURA = {
+      legible: true, motivo: null, avisos: [], acreedor: AUTORIDAD,
+      leido: { autoridad: 'IMSS', tipo: 'imss' as const, entidad: null, periodo: '2026-10', periodo_impreso: '10-2026', importe: 1000, desglose: [],
+        fecha_limite: LIMITE, fecha_limite_impresa: 'x', referencia: 'ABC-123', clabe: CLABE, folio: 'F-1', registro: 'X99' },
+    };
+    const conClave = () => TestBed.inject(PermissionsService).load({ FINANCE_EXPENSES_IMPUESTOS: true }, 'contabilidad');
+    const abrirComo = (clave: boolean) => {
+      if (clave) conClave();
+      montar();
+      pide('/abiertas').flush({ sucursales: ['06'], alcance: 'una' });
+      abrirBase('06', [], [SUA, ISN]);
+    };
+    /** Sube el documento: el archivo, su lectura y el reparto anterior de esa autoridad (del registro leído). */
+    const leerDocumento = (reparto: PrecargaDeLaSolicitud['reparto'], origen: PrecargaDeLaSolicitud['reparto_origen'] = undefined) => {
+      c.alCapturar({ dataUrl: 'data:application/pdf;base64,AAAA', capturedAt: '2026-12-02T10:00:00' });
+      const sube = http.expectOne((r) => r.url.endsWith('/upload'));
+      expect(sube.request.body.role).toBe('cotizacion');
+      sube.flush({ url: 'https://archivos.prueba.invalid/sua.pdf', public_id: 'p/sua', kind: 'pdf' });
+      pide('/leer-formato-de-pago').flush(LECTURA);
+      const pre = http.expectOne((r) => r.url.endsWith('/precarga'));
+      expect(pre.request.params.get('registro')).toBe('X99');
+      pre.flush(PRECARGA('transferencia', { conceptos: [{ ...SUA, usos: 2 }], ultimo: { concepto: '047', proyecto: 'P1', departamento: 'D1', fecha: '2026-11-01' }, reparto, reparto_origen: origen }));
+      fix.detectChanges();
+    };
+    /** Cambia el documento por otro y contesta su lectura (sin pedir el hábito: eso lo decide cada prueba). */
+    const cambiarDocumento = (lectura: object) => {
+      c.alCapturar({ dataUrl: 'data:application/pdf;base64,BBBB', capturedAt: '2026-12-02T10:05:00' });
+      http.expectOne((r) => r.url.endsWith('/upload')).flush({ url: 'https://archivos.prueba.invalid/otro.pdf', public_id: 'p/otro', kind: 'pdf' });
+      pide('/leer-formato-de-pago').flush(lectura);
+      fix.detectChanges();
+    };
+    const DOS = [{ concepto: '047', proyecto: 'P1', departamento: 'D1', importe: 600 }, { concepto: '047', proyecto: 'P1', departamento: 'D1', importe: 400 }];
+
+    it('⭐ prueba visual: cambiar el documento borra lo que llenó el ANTERIOR (y su autoridad y su reparto); lo escrito se queda', () => {
+      abrirComo(true);
+      c.cambiarModo('impuesto'); fix.detectChanges();
+      leerDocumento(DOS);
+      expect(c.renglones()).toHaveLength(2);
+      c.impReferencia.set('LA-QUE-TECLEE'); c.marcar('imp_ref');
+      // Una impresión de Kepler: no se pudo leer. Antes, el total, la autoridad y la línea del anterior seguían diciendo
+      // «leído del documento de la autoridad» con otro documento adjunto.
+      cambiarDocumento({ legible: false, motivo: 'No se pudo leer como documento de pago de la autoridad: captura los datos a mano', leido: null, acreedor: null, avisos: [] });
+      expect(c.impTotal()).toBeNull();
+      expect(c.impPeriodo()).toBeNull();
+      expect(c.impLimite()).toBeNull();
+      expect(c.impFolio()).toBe('');
+      expect(c.pagoCuenta()).toBe('');
+      expect(c.acreedorSel()).toBeNull();
+      expect(c.renglones()).toHaveLength(1);
+      expect(c.renglones()[0].porcentaje ?? null).toBeNull();
+      expect(c.fuente('imp_total')).toBeNull();
+      expect(txt()).not.toContain('leído del documento de la autoridad');
+      // Lo que tecleó la persona no se toca.
+      expect(c.impReferencia()).toBe('LA-QUE-TECLEE');
+    });
+
+    it('⭐ prueba visual: un documento legible de OTRA autoridad cambia la autoridad (no deja la vieja con la línea nueva)', () => {
+      abrirComo(true);
+      c.cambiarModo('impuesto'); fix.detectChanges();
+      leerDocumento(DOS);
+      const MICH = { clave: 'GS010', nombre: 'SECRETARIA DE FINANZAS DE MICHOACAN', rfc: null, usos: 0 };
+      cambiarDocumento({ ...LECTURA, acreedor: MICH, leido: { ...LECTURA.leido, autoridad: 'Michoacán', tipo: 'estatal', referencia: 'XYZ-9', registro: null, clabe: null, importe: 2500 } });
+      const pre = http.expectOne((r) => r.url.endsWith('/precarga'));
+      expect(pre.request.params.get('acreedor')).toBe('GS010');
+      pre.flush(PRECARGA(null, { conceptos: [{ ...ISN, usos: 1 }], ultimo: { concepto: '046', proyecto: 'P1', departamento: 'D1', fecha: '2026-11-01' } }));
+      fix.detectChanges();
+      expect(c.acreedorSel()?.clave).toBe('GS010');
+      expect(c.impReferencia()).toBe('XYZ-9');
+      expect(c.impTotal()).toBe(2500);
+      expect(c.renglones().map((r) => r.concepto)).toEqual(['046']);
+    });
+
+    it('⭐ prueba visual: el reparto dice de qué folio salió y si fue por el registro; sin historia del registro, lo dice', () => {
+      abrirComo(true);
+      c.cambiarModo('impuesto'); fix.detectChanges();
+      leerDocumento(DOS, { folio: '0000123', fecha: '2026-11-03', por_registro: true });
+      expect(txt()).toContain('Como la última solicitud de este registro (X99) en Kepler, folio 0000123 del');
+      // El encabezado ya lo dice: los renglones no lo repiten («…y porcentaje: como la última vez» salía en cada uno).
+      expect(txt()).not.toContain('porcentaje: como la última vez');
+      // Si alguien cambia un renglón, ése sí dice qué quedó como la última vez.
+      c.cambiarRenglon(1, 'porcentaje', 40); fix.detectChanges();
+      expect(c.origenRenglonImp(1)).toContain('como la última vez');
+      expect(c.origenRenglonImp(0)).toBeNull();
+    });
+
+    it('prueba visual: si el registro leído no tiene historia, se dice antes de proponer la última a la autoridad', () => {
+      abrirComo(true);
+      c.cambiarModo('impuesto'); fix.detectChanges();
+      leerDocumento(DOS, { folio: '0000456', fecha: '2026-11-20', por_registro: false });
+      expect(txt()).toContain('No hay una solicitud anterior de este registro (X99): se propone la última a esta autoridad en Kepler, folio 0000456 del');
+    });
+
+    it('prueba visual: en un impuesto lo que falta del pago se dice en futuro («cómo se va a pagar»); en un gasto, igual que siempre', () => {
+      abrirComo(true);
+      // Un gasto ya hecho: igual que siempre.
+      expect(c.faltan().find((f) => f.id === 'forma_pago')?.motivo).toBe('falta declarar cómo se pagó el gasto (efectivo, tarjeta, transferencia, cheque, vales u otro)');
+      c.cambiarModo('impuesto'); fix.detectChanges();
+      leerDocumento(DOS);
+      c.formaPago.set(''); fix.detectChanges();
+      expect(c.faltan().map((f) => f.motivo)).toEqual(['falta elegir cómo se va a pagar (transferencia, cheque, efectivo, tarjeta, vales u otro)']);
+      expect(c.faltan().map((f) => f.label)).toEqual(['Cómo se va a pagar']);
+    });
+
+    it('⭐ sin la clave no hay pregunta: el formulario de siempre (y el servidor bloquea los conceptos de impuesto)', () => {
+      abrirComo(false);
+      expect((fix.nativeElement as HTMLElement).querySelector('.pg-modo')).toBeNull();
+      expect(c.esImpuesto()).toBe(false);
+    });
+
+    it('con la clave: «Un impuesto o el SUA» ofrece sólo conceptos de impuesto y el de gasto dice dónde está', () => {
+      abrirComo(true);
+      expect((fix.nativeElement as HTMLElement).querySelector('.pg-modo')).not.toBeNull();
+      // En un gasto, el de impuesto se dice pero no se elige.
+      expect(c.opcionesConcepto().find((x) => x.codigo === '047')?.motivo).toBe('Es un impuesto: elige «Un impuesto o el SUA» arriba');
+      c.cambiarModo('impuesto'); fix.detectChanges();
+      expect(c.tipo()).toBe('formato_pago');
+      expect(c.conceptos().map((x) => x.codigo)).toEqual(['047', '046']);
+      expect(c.opcionesConcepto().find((x) => x.codigo === 'GAS')?.motivo).toBe('No es un impuesto: elige «Un gasto» arriba');
+      expect(txt()).toContain('El documento de la autoridad');
+      expect(txt()).not.toContain('Con facturas del SAT');
+    });
+
+    it('⭐ DS65/DS66: el documento llena la autoridad y lo de pagar; el reparto anterior llega como porcentajes que suman 100', () => {
+      abrirComo(true);
+      c.cambiarModo('impuesto'); fix.detectChanges();
+      leerDocumento([{ concepto: '047', proyecto: 'P1', departamento: 'D1', importe: 1 }, { concepto: '047', proyecto: 'P1', departamento: 'D1', importe: 1 }, { concepto: '047', proyecto: 'P1', departamento: 'D1', importe: 1 }]);
+      expect(c.acreedorSel()?.clave).toBe('GS008');
+      expect(c.impTotal()).toBe(1000);
+      expect(c.impuestoDto()).toEqual({ periodo: '2026-10', referencia: 'ABC-123', fecha_limite: LIMITE, folio: 'X99' });
+      expect(c.pagoCuenta()).toBe(CLABE);
+      expect(c.renglones().map((r) => r.porcentaje)).toEqual([33.34, 33.33, 33.33]);
+      // Al centavo y la suma da el total.
+      expect(c.repartoImpuesto()).toEqual([333.4, 333.3, 333.3]);
+      expect(c.totales().total).toBe(1000);
+      expect(txt()).toContain('Como la última solicitud a esta autoridad');
+      expect(txt()).toContain('leído del documento de la autoridad');
+    });
+
+    it('⭐ lo que falta se dice en términos del reparto (no «el importe»), y el envío lleva el impuesto', () => {
+      abrirComo(true);
+      c.cambiarModo('impuesto'); fix.detectChanges();
+      leerDocumento([{ concepto: '047', proyecto: 'P1', departamento: 'D1', importe: 600 }, { concepto: '047', proyecto: 'P1', departamento: 'D1', importe: 400 }]);
+      c.cambiarRenglon(1, 'porcentaje', 30); fix.detectChanges();
+      expect(c.faltan().map((f) => f.motivo)).toEqual(['los porcentajes suman 90 %: tienen que dar 100 %']);
+      c.cambiarRenglon(1, 'porcentaje', 40); fix.detectChanges();
+      expect(c.faltan()).toEqual([]);
+      c.enviar();
+      const req = http.expectOne((x) => x.method === 'POST' && x.url.endsWith('/finance/expenses/solicitudes'));
+      const b = req.request.body;
+      expect(b.iva).toBe(0);
+      expect(b.renglones.map((r: { importe: number }) => r.importe)).toEqual([600, 400]);
+      expect(b.comprobante).toEqual({ tipo: 'formato_pago', folio: 'X99', fecha: null, uuid: null, periodo: '2026-10' });
+      expect(b.impuesto).toEqual({ periodo: '2026-10', referencia: 'ABC-123', fecha_limite: LIMITE, folio: 'X99' });
+      expect(b.files[0].role).toBe('cotizacion');
+      expect(b.necesita_para).toBe(LIMITE);
+      expect(b.pago.cuenta).toBe(CLABE);
+      expect(b.fuentes.imp_total).toBe('formato');
+      expect(b.fuentes.porcentaje_2).toBe('persona');
+      req.flush({ id: 'x', status: 'recibida', kepler_request_status: 'pending', total: 1000, retroactiva: false, duplicados: [] });
+      fix.detectChanges();
+      // El modo se queda para el siguiente impuesto; lo del documento se va.
+      expect(c.esImpuesto()).toBe(true);
+      expect(c.impTotal()).toBeNull();
+    });
+
+    it('cambiar de modo con algo capturado pregunta, con el foco en «No»', () => {
+      abrirComo(true);
+      c.elegirAcreedor(PROVEEDOR);
+      pide('/precarga').flush(PRECARGA(null));
+      fix.detectChanges();
+      const spy = vi.spyOn(confirmar, 'confirm');
+      c.cambiarModo('impuesto');
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect((spy.mock.calls[0][0] as Confirmation).defaultFocus).toBe('reject');
+      expect(c.modo()).toBe('gasto');
+      (spy.mock.calls[0][0] as Confirmation).accept?.();
+      fix.detectChanges();
+      expect(c.modo()).toBe('impuesto');
+      expect(c.acreedorSel()).toBeNull();
+    });
+  });
+
   it('DS27 · con un solo almacén la base es fija y no se pregunta', () => {
     abrir();
     const base = (fix.nativeElement as HTMLElement).querySelector('#pg-base')!;

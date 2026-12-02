@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import type {
   AcreedorDeGasto, BandejaDeFacturasSat, CatalogoDeLaSolicitud, CrearSolicitudGastoDto, DescartarFacturaSatDto, DetalleDeFacturaSat,
-  DetalleDeLaSolicitud, DisponibilidadDeLaSolicitud, DuplicadoProbable, EstadoKeplerDeLaSolicitud, FacturaDescartada, LecturaDelComprobante,
+  DetalleDeLaSolicitud, DisponibilidadDeLaSolicitud, DuplicadoProbable, EstadoKeplerDeLaSolicitud, FacturaDescartada, LecturaDelComprobante, LecturaDelFormatoDePago,
   PrecargaDeLaSolicitud, SolicitudGastoCreada, SucursalesAbiertasDeLaSolicitud,
   CancelacionDeSolicitudDisponible, SolicitudKeplerCancelada,
 } from '@megadulces/contracts';
@@ -40,8 +40,11 @@ export class SolicitudGastoService {
     return this.http.get<AcreedorDeGasto[]>(`${this.base}/acreedores`, { params: new HttpParams().set('sucursal', sucursal).set('q', q).set('limit', String(limit)) });
   }
 
-  precarga(sucursal: string, acreedor: string): Observable<PrecargaDeLaSolicitud> {
-    return this.http.get<PrecargaDeLaSolicitud>(`${this.base}/precarga`, { params: new HttpParams().set('sucursal', sucursal).set('acreedor', acreedor) });
+  /** `registro`: `[PGP.122.19]` en un impuesto, el registro o establecimiento leído: el reparto se busca primero en ese (DS66). */
+  precarga(sucursal: string, acreedor: string, registro?: string | null): Observable<PrecargaDeLaSolicitud> {
+    let params = new HttpParams().set('sucursal', sucursal).set('acreedor', acreedor);
+    if (registro) params = params.set('registro', registro);
+    return this.http.get<PrecargaDeLaSolicitud>(`${this.base}/precarga`, { params });
   }
 
   duplicados(sucursal: string, acreedor: string, total: number, fecha: string): Observable<DuplicadoProbable[]> {
@@ -52,6 +55,11 @@ export class SolicitudGastoService {
 
   leerComprobante(sucursal: string, archivo: { public_id?: string; url?: string; kind?: string }): Observable<LecturaDelComprobante> {
     return this.http.post<LecturaDelComprobante>(`${this.base}/leer-comprobante`, { sucursal, archivo });
+  }
+
+  /** `[PGP.122.19]` (DS65) Lee el documento de pago de la autoridad ya subido. Sólo con `FINANCE_EXPENSES_IMPUESTOS`. */
+  leerFormatoDePago(sucursal: string, archivo: { public_id?: string; url?: string; kind?: string }): Observable<LecturaDelFormatoDePago> {
+    return this.http.post<LecturaDelFormatoDePago>(`${this.base}/leer-formato-de-pago`, { sucursal, archivo });
   }
 
   crear(dto: CrearSolicitudGastoDto): Observable<SolicitudGastoCreada> {
