@@ -53,19 +53,20 @@ export function rotulosDeUnidad(e: EstadoDeLaUnidad): RotuloDeUnidad[] {
     return e.confirmadaPorElServidor
       ? [{
           clave: 'sin-unidad',
-          texto: 'sin unidad',
-          aria: 'Este producto no tiene unidad declarada en el catálogo',
+          texto: 'Este producto no dice en qué viene: cuenta en piezas y avisa al supervisor',
+          aria: 'Este producto no dice en qué viene: cuenta en piezas y avisa al supervisor',
         }]
       : [{
           clave: 'sin-confirmar',
-          texto: 'unidad sin confirmar',
-          aria: 'No se pudo confirmar la unidad de este producto con el servidor',
+          texto: 'Sin señal no sé en qué viene: cuenta como venga y elige la unidad',
+          aria: 'Sin señal no sé en qué viene este producto: cuenta como venga y elige la unidad',
         }];
   }
   if (e.sinEquivalencia) {
     return [{
       clave: 'falta-equivalencia',
-      texto: 'falta equivalencia',
+      // [ICR.Z1.3] Texto del piso (criterio de Edgar, 2026-12-02): qué pasa y qué hacer, sin jerga.
+      texto: 'No sé cuántas piezas trae: avisa al supervisor',
       // Sin el nombre de la unidad: con «Otra unidad…» elegida, `unidad` es un valor interno.
       aria: 'No se sabe a cuántas piezas equivale esta unidad: la captura vale y la conversión la pone el supervisor',
     }];

@@ -131,11 +131,13 @@ describe('[ICR.M6] contar en cajas muestra la cuenta antes de aceptar', () => {
     });
 
     it('el factor se muestra SUELTO: es lo único que se puede cotejar contra la caja en la mano', () => {
-      expect(PLANTILLA).toContain('Verifica que 1 {{ c.unidad }} traiga {{ c.factor');
+      // [ICR.Z1.3] Sin siglas: «Verifica que 1 caja traiga 24 piezas».
+      expect(PLANTILLA).toContain('Verifica que 1 {{ palabraDeUnidad(c.unidad, 1) }} traiga {{ c.factor');
     });
 
     it('el botón dice la cifra que va a quedar escrita, en la unidad del teórico', () => {
-      expect(PLANTILLA).toContain('Registrar {{ c.total');
+      // [ICR.Z1.3] Contrato §2 fila 7: «Anotar 3 cajas = 72 piezas».
+      expect(PLANTILLA).toContain('= {{ c.total | number');
     });
 
     it('⛔ el pipe `number` está DECLARADO: sin eso el AOT de producción truena con el build local en verde', () => {
@@ -377,7 +379,7 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
   });
 
   it('PRUEBA NEGATIVA — pintar la cantidad ajena pone el candado ROJO', () => {
-    const ancla = '{{ o.aisle_code || \'el montón\' }}';
+    const ancla = '{{ o.aisle_code || \'sin anaquel\' }}';
     expect(PLANTILLA, 'el ancla de la mutación no existe').toContain(ancla);
     const mutante = PLANTILLA.split(ancla).join(`${ancla} {{ o.quantity }}`);
     expect(camposAjenosQueLeeLaPlantilla(mutante)).toContain('quantity');
@@ -424,7 +426,7 @@ describe('[ICR.M3] la captura dice en qué rack se hizo', () => {
     const pedir = CONTEO.slice(CONTEO.indexOf('private pedirRack() {'), CONTEO.indexOf('private aplicarRespuestaDeLaCola('));
     expect(pedir, 'no se encontró pedirRack()').not.toBe('');
     expect(pedir).toContain('this.rackActual.set(null);');
-    expect(pedir).toContain("this.colaAgotada.set('No se pudo pedir tu rack · estás contando sin reparto');");
+    expect(pedir).toContain("this.colaAgotada.set('No se pudo pedir tu anaquel: avisa al supervisor');");
     // Y registrar NO exige rack: `submit()` no sale por no tenerlo.
     const registrar = CONTEO.slice(CONTEO.indexOf('async submit() {'));
     const cuerpo = registrar.slice(0, registrar.indexOf('\n  }\n'));

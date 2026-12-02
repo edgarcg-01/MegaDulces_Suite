@@ -175,7 +175,9 @@ function afirmarCambioDeAnaquelConectado(fuente: string) {
   const p = plantillaDe(fuente);
   expect(p.length, 'no se encontró la plantilla').toBeGreaterThan(2000);
   expect(p).toContain('@if (anaquelPorConfirmar(); as nuevo) {');
-  expect(p).toContain('role="dialog" aria-modal="true"');
+  // [ICR.Z1.3] Ahora es un dialog NATIVO modal (showModal): la semántica la da el navegador.
+  expect(p).toContain('<dialog #cambioDialog');
+  expect(fuente).toContain('d.showModal()');
   expect(p).toContain('Tu anaquel ahora es');
   expect(p).toContain('Ya estoy ahí');
   const aplicar = metodoDe(fuente, 'private aplicarRespuestaDeLaCola(', 'terminarRack(');
@@ -183,9 +185,11 @@ function afirmarCambioDeAnaquelConectado(fuente: string) {
   expect(aplicar, 'el anaquel cambia sin pedir confirmación').toContain('this.anaquelPorConfirmar.set(r.rack);');
   // Mientras no confirma, no se captura en el anaquel viejo ni en el nuevo.
   const submit = metodoDe(fuente, '  async submit() {', 'private focusCode()');
-  expect(submit, 'se puede capturar con la ventana abierta').toContain('if (this.anaquelPorConfirmar()) return;');
-  const confirmar = metodoDe(fuente, 'alEscanearEnLaVentana() {', 'confirmarAnaquel() {');
-  expect(confirmar).toContain('esEtiquetaDelAnaquel(');
+  expect(submit, 'se puede capturar con la ventana abierta').toContain('if (this.anaquelPorConfirmar() || this.preguntaNiveles()) return;');
+  // [ICR.Z1.3] La etiqueta de un NIVEL también confirma el anaquel (y fija ese nivel).
+  const confirmar = metodoDe(fuente, 'alEscanearEnLaVentana() {', 'confirmarAnaquel(binId');
+  expect(confirmar).toContain('leerEtiqueta(leido, nuevo)');
+  expect(confirmar).toContain('this.confirmarAnaquel(etiqueta.nivel.bin_id)');
 }
 
 describe('[ICR.UI.8] la pantalla: el anaquel es el ancla y su cambio se anuncia y se confirma', () => {
@@ -199,7 +203,9 @@ describe('[ICR.UI.8] la pantalla: el anaquel es el ancla y su cambio se anuncia 
     const barra = p.slice(p.indexOf('<div class="ic-barra">'));
     expect(barra.indexOf('ic-anaquel-codigo')).toBeGreaterThan(-1);
     expect(barra.indexOf('ic-anaquel-codigo'), 'el anaquel no es lo primero de la barra pegada').toBeLessThan(barra.indexOf('ic-prod'));
-    expect(barra).toContain('Vuelta {{ r.pass }}');
+    // [ICR.Z1.3] La vuelta se dice con el vocabulario del piso («primer conteo») y el nivel va junto al código.
+    expect(barra).toContain('{{ nombreDeVuelta(r.pass) }}');
+    expect(barra).toContain('rotuloNivel()');
   });
 });
 
@@ -210,7 +216,7 @@ function afirmarSumaConectada(fuente: string) {
   expect(submit, 'el doble toque se suma sin preguntar').toContain('this.preguntaDobleToque.set(');
   expect(submit).toContain("capture_kind: tipo,");
   const p = plantillaDe(fuente);
-  expect(p).toContain('¿Otra vez {{ q.cantidad }}?');
+  expect(p).toContain('¿Otra vez {{ q.cantidad }} {{ palabraDeUnidad(q.previa.unit, q.cantidad) }}');
   expect(p).toContain('Era el mismo');
   expect(p).toContain('Deshacer');
   expect(p).toContain('llevas');

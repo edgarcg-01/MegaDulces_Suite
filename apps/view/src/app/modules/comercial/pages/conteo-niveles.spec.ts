@@ -110,3 +110,19 @@ describe('[ICR.Z1.3] contrato §3: la tarjeta «Anotado» y las unidades en pala
     expect([palabraDeUnidad('CJA', 1), palabraDeUnidad('CJA', 3), palabraDeUnidad('PAQ', 2), palabraDeUnidad(null, 1)]).toEqual(['caja', 'cajas', 'paquetes', 'pieza']);
   });
 });
+
+describe('[ICR.Z1.3] contrato §2 fila 5: la unidad como botones', async () => {
+  const { botonesDeUnidad } = await import('./conteo-niveles');
+  const us = [
+    { unit: 'CJA', factor: 24 }, { unit: 'PZA', factor: 1, es_nativa: true }, { unit: 'PAQ', factor: 6 }, { unit: 'DIS', factor: null },
+  ];
+  it('sin uso: la nativa primero, luego de menor a mayor; más de 3 → «Otra»', () => {
+    expect(botonesDeUnidad(us)).toEqual({ botones: [
+      { unit: 'PZA', etiqueta: 'Piezas' }, { unit: 'PAQ', etiqueta: 'Paquetes de 6' }, { unit: 'CJA', etiqueta: 'Cajas de 24' },
+    ], hayMas: true });
+  });
+  it('las más usadas con este producto mandan; sin factor lo dice', () => {
+    const r = botonesDeUnidad(us, ['DIS', 'DIS', 'CJA']);
+    expect(r.botones.map((b) => b.etiqueta)).toEqual(['Exhibidores (no sé cuántas piezas)', 'Cajas de 24', 'Piezas']);
+  });
+});

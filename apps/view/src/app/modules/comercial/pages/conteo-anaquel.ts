@@ -22,6 +22,11 @@ export interface CapturaPropia {
   nombre: string | null;
   aisle_id: string | null;
   capture_pass: number | null;
+  /**
+   * ⭐ `[ICR.Z1.3]` El nivel del rack donde se capturó (`warehouse_bins.id`). Atributo, no identidad:
+   * `mismaIdentidad` no lo mira (el servidor tampoco). `null`/ausente = sin nivel.
+   */
+  bin_id?: string | null;
   /** Lo que se tecleó, en `unit`. */
   cantidad: number;
   unit: string | null;

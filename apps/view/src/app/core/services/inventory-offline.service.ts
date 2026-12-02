@@ -19,7 +19,12 @@ export type CapturaConNombre = InventoryScanPending & { nombre: string | null };
  *  · `capture_kind`: `add` suma (lo normal desde Z1.14) · `replace` es «Corregir».
  *  · `undo_of`: deshace la captura con ese `scan_uuid` (no trae cantidad que contar).
  */
-export type CapturaEnCola = InventoryScanPending & { capture_kind?: 'add' | 'replace'; undo_of?: string | null };
+export type CapturaEnCola = InventoryScanPending & {
+  capture_kind?: 'add' | 'replace';
+  undo_of?: string | null;
+  /** ⭐ `[ICR.Z1.3]` El NIVEL del rack (`warehouse_bins.id`) donde se capturó. Sin índice: Dexie no sube de versión. */
+  bin_id?: string | null;
+};
 
 /** `[ICR.T0]` Quién pide el reintento: la persona (`manual`) o un disparador en que la causa pudo cambiar. */
 export type CausaDeReintento = 'sesion' | 'fase' | 'rack' | 'avance' | 'manual';
@@ -71,6 +76,9 @@ export interface AvisoDeCaptura {
 
 /** Lo que contesta `POST :id/count`. Sólo los campos que este servicio mira. */
 interface RespuestaDeCaptura {
+  /** `[ICR.Z1.3]` La captura no entró: queda para otra persona (segundo conteo). */
+  lo_cuenta_otro?: boolean;
+  message?: string;
   sku?: string | null;
   product_name?: string | null;
   capture_mode?: 'first' | 'correction' | 'summed' | 'added';
@@ -184,7 +192,25 @@ export class InventoryOfflineService {
    * `[ICR.M13]` Guarda el aviso sólo cuando hay algo que advertir. Un `first` —nadie lo había
    * contado— es el caso normal y **no genera ruido**: avisar de todo es no avisar de nada.
    */
+  /**
+   * ⭐ `[ICR.Z1.3]` «Lo cuenta otro»: la cola le dio el segundo conteo de un anaquel a quien contó el
+   * producto en el primero. La captura NO entró (no es error: el servidor lo registró para otra
+   * persona). La pantalla la quita de «llevas» y lo dice sin rojo.
+   */
+  readonly loCuentaOtro = signal<{ scan_uuid: string; nombre: string | null; mensaje: string }[]>([]);
+  quitarLoCuentaOtro(scanUuid: string) {
+    this.loCuentaOtro.update((a) => a.filter((x) => x.scan_uuid !== scanUuid));
+  }
+
   private registrarAviso(s: CapturaEnCola & { capture_pass: number }, res: RespuestaDeCaptura | null | undefined) {
+    if (res?.lo_cuenta_otro) {
+      this.loCuentaOtro.update((a) => [...a, {
+        scan_uuid: s.scan_uuid,
+        nombre: res.product_name ?? res.sku ?? null,
+        mensaje: res.message ?? 'Este producto lo contaste en el primer conteo: déjalo, lo cuenta otra persona.',
+      }]);
+      return;
+    }
     const modo = res?.capture_mode;
     if (modo !== 'correction' && modo !== 'added') return;
     // ⭐ `[ICR.Z1.14]` Deshacer no se avisa, y una corrección PEDIDA («Corregir») tampoco: la
@@ -412,6 +438,8 @@ export class InventoryOfflineService {
     capture_kind?: 'add' | 'replace';
     /** ⭐ `[ICR.Z1.14]` Deshacer la captura con este `scan_uuid`. */
     undo_of?: string | null;
+    /** ⭐ `[ICR.Z1.3]` El nivel donde está contando (la etiqueta que escaneó). */
+    bin_id?: string | null;
   }): Promise<void> {
     const ahora = new Date().toISOString();
     const fila: CapturaEnCola = {
@@ -434,6 +462,7 @@ export class InventoryOfflineService {
       estado: 'pendiente',
       ...(scan.capture_kind ? { capture_kind: scan.capture_kind } : {}),
       ...(scan.undo_of ? { undo_of: scan.undo_of } : {}),
+      ...(scan.bin_id ? { bin_id: scan.bin_id } : {}),
     };
     await this.db.inventoryScans.put(fila);
     await this.refreshPending();
@@ -783,6 +812,8 @@ export class InventoryOfflineService {
               //    el servidor la trata como siempre (reemplaza).
               ...(s.capture_kind ? { capture_kind: s.capture_kind } : {}),
               ...(s.undo_of ? { undo_of: s.undo_of } : {}),
+              // ⭐ `[ICR.Z1.3]` El nivel. Una guardada antes no lo trae: viaja sin nivel, como hasta hoy.
+              ...((s as CapturaEnCola).bin_id ? { bin_id: (s as CapturaEnCola).bin_id } : {}),
               // `[ICR.T0]` La hora del teléfono. El servidor todavía no la lee (T2): es opcional.
               captured_at: s.captured_at ?? s.client_ts,
             }),

@@ -125,3 +125,38 @@ describe('[ICR.Z1.3] el doble toque es modal y no se contesta escaneando', () =>
     expect(() => afirmarDobleToque(CONTEO.replace("this.senal('error');\n    this.dobleEscaneo", "this.sumarDobleToque();\n    this.dobleEscaneo"))).toThrow();
   });
 });
+
+/** Contrato §2 filas 5, 9, 11 y 12 y §1 (tableta), y la auditoría del PM. */
+function afirmarContrato(fuente: string) {
+  const p = plantillaDe(fuente);
+  // Fila 5: la unidad como botones (radiogroup), «Otra» abre el selector completo.
+  expect(p).toContain('role="radiogroup" aria-label="¿En qué contaste?"');
+  expect(p).toContain('(click)="tocarUnidad(b.unit)"');
+  expect(p).toContain('@if (otraUnidadAbierta()) {');
+  // Fila 9: la tira se oculta con producto en curso (el teclado abierto no la necesita).
+  expect(p).toContain('@if (tira().length && !resolved()) {');
+  // Fila 11: un solo chip; los avisos detrás de él.
+  expect(p).toContain('Falta que hagas algo ({{ faltaAlgo() }})');
+  expect(p.split('@if (verFalta()) {').length - 1, 'los avisos volvieron a apilarse fuera del chip').toBe(2);
+  // Fila 12: los últimos 5 de ESTE anaquel, sin etiquetas de color.
+  expect(p).toContain('@for (e of feedDelAnaquel(); track e.base.scan_uuid)');
+  expect(fuente).toContain('return filas.slice(0, 5);');
+  expect(p, 'volvieron las etiquetas de color de la vuelta').not.toContain('<p-tag');
+  // Fila 3: presentación, sin SKU.
+  expect(p).toContain('@if (presentacion(); as pr)');
+  // §1: en vertical una columna; el costado sólo en horizontal.
+  expect(fuente).toContain('@media (min-width: 56.25rem) and (orientation: landscape)');
+}
+
+describe('[ICR.Z1.3] contrato de pantalla: unidad en botones, un chip, lo anotado aquí y tableta', () => {
+  it('la pantalla real', () => afirmarContrato(CONTEO));
+  it('NEGATIVA — la tira con producto en curso truena', () => {
+    expect(() => afirmarContrato(CONTEO.replace('@if (tira().length && !resolved()) {', '@if (tira().length) {'))).toThrow();
+  });
+  it('NEGATIVA — volver a mostrar todo lo anotado truena', () => {
+    expect(() => afirmarContrato(CONTEO.replace('return filas.slice(0, 5);', 'return filas;'))).toThrow();
+  });
+  it('NEGATIVA — el costado en vertical truena', () => {
+    expect(() => afirmarContrato(CONTEO.replace(' and (orientation: landscape)', ''))).toThrow();
+  });
+});

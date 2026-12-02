@@ -192,7 +192,9 @@ describe('[IC.F13][ICR.M12] la línea compacta del producto no pinta la categor�
   it('CONTROL — la línea compacta existe y es la del producto reconocido', () => {
     // Sin esto, renombrar la clase dejaría la prueba de abajo en verde sin mirar nada.
     expect(lineas.length, 'no se encontró ninguna <span class="ic-prod-meta">').toBeGreaterThan(0);
-    expect(lineas.some((l) => l.includes('resolved()?.sku')), 'la línea ya no es la del producto').toBe(true);
+    // [ICR.Z1.3] Contrato de pantalla §2 fila 3: la línea es la MARCA (sin SKU ni «ubicación»).
+    expect(lineas.some((l) => l.includes('resolved()?.brand_name')), 'la línea ya no es la del producto').toBe(true);
+    expect(lineas.some((l) => l.includes('resolved()?.sku') || l.includes('resolved()?.location')), 'volvió el SKU o la ubicación a la tarjeta').toBe(false);
   });
 
   it('⛔ ni el nombre de la categoría ni el código crudo («341») van en la línea compacta', () => {
@@ -203,8 +205,8 @@ describe('[IC.F13][ICR.M12] la línea compacta del producto no pinta la categor�
 
   it('PRUEBA NEGATIVA — volver a pintar el nombre de la categoría pone el candado ROJO', () => {
     const conNombre = CONTEO.replace(
-      '@if (resolved()?.location)',
-      '@if (resolved()?.category_name) { · {{ resolved()?.category_name }} }@if (resolved()?.location)',
+      '<span class="ic-prod-meta">{{ resolved()?.brand_name }}</span>',
+      '<span class="ic-prod-meta">{{ resolved()?.brand_name }} · {{ resolved()?.category_name }}</span>',
     );
     expect(conNombre, 'la mutación no aplicó: el candado no probaría nada').not.toBe(CONTEO);
     expect(lineasCompactas(conNombre).some(pintaCategoria)).toBe(true);
@@ -212,8 +214,8 @@ describe('[IC.F13][ICR.M12] la línea compacta del producto no pinta la categor�
 
   it('PRUEBA NEGATIVA — pintar el código crudo de la categoría también pone el candado ROJO', () => {
     const conCodigo = CONTEO.replace(
-      '@if (resolved()?.location)',
-      '@if (resolved()?.categoria) { · {{ resolved()?.categoria }} }@if (resolved()?.location)',
+      '<span class="ic-prod-meta">{{ resolved()?.brand_name }}</span>',
+      '<span class="ic-prod-meta">{{ resolved()?.brand_name }} · {{ resolved()?.categoria }}</span>',
     );
     expect(conCodigo, 'la mutación no aplicó').not.toBe(CONTEO);
     expect(lineasCompactas(conCodigo).some(pintaCategoria)).toBe(true);

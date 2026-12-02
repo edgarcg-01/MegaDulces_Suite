@@ -249,3 +249,34 @@ export function lineasDeAnotado(a: Anotado): { titulo: string; cuanto: string; l
     senal: a.sinSenal ? 'Se sube cuando vuelva la señal' : null,
   };
 }
+
+/** Un botón de unidad del segmentado. */
+export interface BotonDeUnidad { unit: string; etiqueta: string }
+
+const mayuscula = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+/**
+ * ⭐ `[ICR.Z1.3]` Contrato de pantalla §2 fila 5: **la unidad como botones**, no como menú:
+ * `Piezas · Cajas de 24 · Paquetes de 6`. Más de 3 → las 3 más usadas con ESTE producto en este
+ * teléfono (`usadas`, la más reciente primero) y lo demás detrás de «Otra». Sin uso, la nativa
+ * primero y luego de menor a mayor. Una unidad sin factor conocido lo DICE: «Cajas (no sé cuántas piezas)».
+ */
+export function botonesDeUnidad(
+  unidades: readonly { unit: string; factor: number | null; es_nativa?: boolean }[],
+  usadas: readonly string[] = [],
+): { botones: BotonDeUnidad[]; hayMas: boolean } {
+  const usos = new Map<string, number>();
+  for (const u of usadas) usos.set(u.toUpperCase(), (usos.get(u.toUpperCase()) ?? 0) + 1);
+  const orden = [...unidades].sort((a, b) =>
+    (usos.get(b.unit.toUpperCase()) ?? 0) - (usos.get(a.unit.toUpperCase()) ?? 0)
+    || Number(!!b.es_nativa) - Number(!!a.es_nativa)
+    || (a.factor ?? Number.MAX_SAFE_INTEGER) - (b.factor ?? Number.MAX_SAFE_INTEGER));
+  const botones = orden.slice(0, 3).map((u) => {
+    const plural = mayuscula(palabraDeUnidad(u.unit, 2));
+    const etiqueta = u.es_nativa || u.factor === 1
+      ? plural
+      : u.factor != null ? `${plural} de ${u.factor}` : `${plural} (no sé cuántas piezas)`;
+    return { unit: u.unit, etiqueta };
+  });
+  return { botones, hayMas: unidades.length > 3 };
+}

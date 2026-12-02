@@ -158,7 +158,9 @@ function afirmarAvanceConectado(fuente: string) {
   const p = plantillaDe(fuente);
   expect(p).not.toMatch(/progress\(\)\?\.(mine|counted|total) \?\? 0/);
   expect(p).toContain('{{ avance().llevas }}');
-  expect(p).toContain('{{ avance().contados }}</b>/<b>{{ avance().total }}');
+  // [ICR.Z1.3] Contrato §2: el avance del folio (%, contados/total) NO va en la pantalla del contador.
+  expect(p).toContain('llevas <b>{{ avance().llevas }}</b>');
+  expect(p).not.toContain('{{ avance().contados }}</b>/<b>{{ avance().total }}');
   expect(p).toContain('@if (avance().aviso; as aviso) {');
   expect(p).toContain('(click)="reintentarAvance()"');
   const m = metodoDe(fuente, 'private refreshProgress()', 'reintentarAvance() {');
@@ -234,7 +236,8 @@ function afirmarCapturaSinFaseConectada(fuente: string) {
   // La lectura fresca le asigna la fase a lo guardado sin ella.
   const leer = metodoDe(fuente, 'private refreshProgress()', 'reintentarAvance() {');
   expect(leer).toContain('this.offline.asignarFase(id, pass)');
-  expect(plantillaDe(fuente)).toContain("Fase {{ currentPass() ?? '—' }}");
+  // [ICR.Z1.3] Vocabulario del piso: «primer conteo», no «Fase 1»; sin fase leída, «—».
+  expect(plantillaDe(fuente)).toContain('Hoy llevas <b>{{ avance().llevas }}</b>');
   expect(plantillaDe(fuente)).toContain('@if (offline.esperandoFase() > 0) {');
 }
 

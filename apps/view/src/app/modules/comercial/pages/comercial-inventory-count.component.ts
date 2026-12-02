@@ -10,7 +10,6 @@ import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
-import { TagModule } from 'primeng/tag';
 import { ToastModule } from 'primeng/toast';
 import { TooltipModule } from 'primeng/tooltip';
 import { MessageService } from 'primeng/api';
@@ -39,6 +38,13 @@ import {
   acumuladoPropio, dobleToque, dondeEstaElAnaquel, esEtiquetaDelAnaquel, mismaIdentidad, ubicadoEnOtroAnaquel,
   type CapturaPropia,
 } from './conteo-anaquel';
+import {
+  decisionDeCierre, instruccionDelContador, leerEtiqueta, nivelInicial, nivelesSinVisitar, nombreDeVuelta,
+  botonesDeUnidad, lineasDeAnotado, palabraDeUnidad, pareceEscaneoEnCantidad, repartirSinVisitar, rotuloDelNivel, textoDelEstado, tiraDeNiveles,
+  type Anotado, type NivelDeLaTira, type RespuestaDeNivel,
+} from './conteo-niveles';
+import { SENALES, type TipoDeSenal } from './conteo-senal';
+import { HapticService } from '../../../core/services/haptic.service';
 
 /**
  * `[IC.F13]` Lo que el servidor reconoce de un código, con el nombre de la CATEGORÍA.
@@ -109,7 +115,6 @@ interface CandidatoDeBusqueda {
     SelectModule,
     InputNumberModule,
     InputTextModule,
-    TagModule,
     ToastModule,
     TooltipModule,
     CantidadFisicaDirective,
@@ -118,7 +123,7 @@ interface CandidatoDeBusqueda {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="surf-page in ic-page" [class.is-counting]="sessionActive()">
-      <p-toast position="top-center"></p-toast>
+      <p-toast position="bottom-center" [life]="2500"></p-toast>
       <!--
         [ICR.M12] El encabezado SE VA mientras se cuenta, y esto no es cosmetica.
 
@@ -208,6 +213,17 @@ interface CandidatoDeBusqueda {
           Esta linea lee Dexie, asi que sobrevive a recargar, a cerrar la app y a que se muera
           la bateria. Es la cifra que deja a alguien irse tranquilo -- o quedarse.
         -->
+        <!--
+          [ICR.Z1.3] Contrato §2 fila 11: UN solo chip «Falta que hagas algo (N)» en vez de los avisos
+          apilados. Al tocarlo se abre la lista (codigos dudosos, unidades por elegir, capturas que el
+          sistema no acepto, avisos de suma). Sin nada pendiente no se ve.
+        -->
+        @if (faltaAlgo() > 0) {
+          <button type="button" class="ic-falta-chip" [attr.aria-expanded]="verFalta()" (click)="verFalta.set(!verFalta())">
+            <i class="pi pi-exclamation-circle" aria-hidden="true"></i> Falta que hagas algo ({{ faltaAlgo() }}) · {{ verFalta() ? 'Ocultar' : 'Ver qué' }}
+          </button>
+        }
+        @if (verFalta()) {
         @if (resumen(); as r) {
           @if (r.total > 0) {
             <div class="ic-guardado" [class.ic-guardado-falta]="r.pendientes > 0 || r.esperando > 0 || r.rechazadas > 0" role="status">
@@ -221,7 +237,7 @@ interface CandidatoDeBusqueda {
               @if (r.pendientes === 0 && r.esperando === 0 && r.rechazadas === 0) {
                 <span><i class="pi pi-check-circle" aria-hidden="true"></i> <b>{{ r.total - r.reemplazadas }}</b> captura(s) de este folio guardadas en este equipo y <b>subidas</b>@if (r.reemplazadas > 0) {; {{ r.reemplazadas }} no se mandaron porque las reemplazó una más nueva}.</span>
               } @else {
-                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal@if (r.sinFase > 0) {; {{ r.sinFase }} esperan la fase del folio}) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas qué producto o en qué unidad contaste: ésas NO suben solas }@if (r.rechazadas > 0) { · <b>{{ r.rechazadas }}</b> rechazadas por el servidor (abajo, con su motivo) }@if (r.reemplazadas > 0) { · <b>{{ r.reemplazadas }}</b> reemplazadas por una más nueva (no se mandan) }.</span>
+                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal@if (r.sinFase > 0) {; {{ r.sinFase }} esperan saber en qué conteo van}) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas qué producto o en qué unidad contaste: ésas NO suben solas }@if (r.rechazadas > 0) { · el sistema no aceptó <b>{{ r.rechazadas }}</b> (abajo, con su motivo) }@if (r.reemplazadas > 0) { · <b>{{ r.reemplazadas }}</b> reemplazadas por una más nueva (no se mandan) }.</span>
                 <!--
                   [ICR.M43] CRUCE 1 del protocolo de auditoria: toda cifra publicada se tiene
                   que poder RECORRER. Publicaba «3 sin subir» y no habia forma de llegar a
@@ -235,13 +251,14 @@ interface CandidatoDeBusqueda {
                 @if (pendientesVisibles().length) {
                   <ul class="ic-discarded-list">
                     @for (p of pendientesVisibles(); track p.scan_uuid) {
-                      <li><b>{{ p.quantity }}</b> · {{ p.barcode || p.product_id }}</li>
+                      <li><b>{{ p.quantity }}</b> · {{ p.nombre || p.barcode || 'producto sin identificar en este equipo' }}</li>
                     }
                   </ul>
                 }
               }
             </div>
           }
+        }
         }
         @if (!offline.online() || offline.pending() > 0) {
           <div class="ic-net" role="status" [class.ic-net-off]="!offline.online()">
@@ -266,7 +283,7 @@ interface CandidatoDeBusqueda {
           <div class="ic-net" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Descargando el catálogo para poder contar sin señal…</div>
         } @else if (catalogoEstado() === 'fallo') {
           <div class="ic-net ic-net-off" role="alert">
-            <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No se pudo descargar el catálogo. Con señal podés contar igual; sin señal no se van a reconocer los códigos.</span>
+            <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No se pudo descargar el catálogo. Con señal puedes contar igual; sin señal no se van a reconocer los códigos.</span>
             <button pButton size="small" severity="secondary" class="ic-cat-reintentar" (click)="reintentarCatalogo()"><span class="p-button-label">Reintentar</span></button>
           </div>
         }
@@ -275,6 +292,7 @@ interface CandidatoDeBusqueda {
             <span><i class="pi pi-database"></i> Este dispositivo no tiene descargado el catálogo del folio y no hay conexión: ningún código se va a reconocer. Conéctate una vez antes de empezar.</span>
           </div>
         }
+        @if (verFalta()) {
         <!--
           [ICR.M10] El código casa con más de un producto y la captura está DETENIDA, no
           perdida: en el folio de Yurécuaro una cuchara y un tenedor de Reyher comparten
@@ -331,7 +349,7 @@ interface CandidatoDeBusqueda {
               <div class="ic-ambiguo">
                 <span class="ic-ambiguo-cab">Contaste <b>{{ u.quantity }}</b> de {{ u.nombre || u.barcode || 'este producto' }}. ¿En qué unidad?</span>
                 @for (op of unidadesPara(u); track op.unit) {
-                  <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn" (click)="elegirUnidad(u.scan_uuid, op.unit)"><span class="p-button-label">{{ op.unit }}@if (op.factor && op.factor !== 1) { · trae {{ op.factor }} }</span></button>
+                  <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn" (click)="elegirUnidad(u.scan_uuid, op.unit)"><span class="p-button-label">{{ palabraDeUnidad(op.unit, 2) }}@if (op.factor && op.factor !== 1) { · traen {{ op.factor }} piezas }</span></button>
                 }
                 @if (!unidadesPara(u).length) {
                   <span class="ic-ambiguo-sin">@if (offline.online()) { Buscando las unidades de este producto… } @else { Sin conexión no se pueden leer sus unidades: se piden al volver la señal. }</span>
@@ -357,7 +375,7 @@ interface CandidatoDeBusqueda {
             <ul class="ic-aviso-list">
               @for (v of avisos(); track v.scan_uuid) {
                 <li>
-                  <b>{{ v.product_name || v.sku || 'Producto' }}</b>@if (v.capture_mode === 'added') {<span> — se <b>sumó</b> a lo de @for (o of v.other_captures; track $index) {<span class="ic-aviso-donde">{{ o.aisle_code || 'el montón' }}</span>@if (o.counted_by_name) {<span> ({{ o.counted_by_name }})</span>}@if (!$last) {<span>, </span>}}</span>} @else {<span> — <b>reemplazó</b> tu captura@if (v.previous_own_qty !== null) {<span> de {{ v.previous_own_qty }}</span>} en este rack</span>}
+                  <b>{{ v.product_name || v.sku || 'Producto' }}</b>@if (v.capture_mode === 'added') {<span> — se <b>sumó</b> a lo de @for (o of v.other_captures; track $index) {<span class="ic-aviso-donde">{{ o.aisle_code || 'sin anaquel' }}</span>@if (o.counted_by_name) {<span> ({{ o.counted_by_name }})</span>}@if (!$last) {<span>, </span>}}</span>} @else {<span> — <b>reemplazó</b> tu captura@if (v.previous_own_qty !== null) {<span> de {{ v.previous_own_qty }}</span>} en este anaquel</span>}
                   <!--
                     ⭐⭐ [ICR.M33] Si el producto esta en DOS repisas del mismo anaquel, la
                     segunda captura pisa a la primera y se pierden las piezas de la primera.
@@ -413,7 +431,7 @@ interface CandidatoDeBusqueda {
               @for (d of reemplazadasLista(); track d.scan_uuid) {
                 <li>
                   <b>{{ d.quantity }}</b> · {{ d.nombre || d.barcode || 'producto sin identificar en este equipo' }}
-                  <small class="ic-rechazo-ojo">Ya subió una más nueva en el mismo rack: reenviar ésta la reemplazaría.</small>
+                  <small class="ic-rechazo-ojo">Ya subió una más nueva en el mismo anaquel: reenviar ésta la reemplazaría.</small>
                   <button pButton type="button" [text]="true" size="small" class="ic-rechazo-uno" [disabled]="reenviando() || !offline.online()" (click)="reenviar([d.scan_uuid], true)" [attr.aria-label]="'Reenviar de todos modos la captura de ' + (d.nombre || d.barcode || 'este producto')"><span class="p-button-icon pi pi-send" aria-hidden="true"></span></button>
                 </li>
               }
@@ -447,13 +465,14 @@ interface CandidatoDeBusqueda {
             <button pButton type="button" [text]="true" size="small" class="ic-rechazo-todas" [loading]="reenviando()" [disabled]="!offline.online()" (click)="reenviarDescartadas()"><span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span><span class="p-button-label">Reenviar</span></button>
           </div>
         }
+        }
 
         @if (selectedFolioId() && !sessionActive() && justFinishedPass() === null) {
           <!-- Pantalla de inicio: arrancar la jornada de conteo -->
           <div class="ic-start">
             <i class="pi pi-stopwatch"></i>
             <!-- [ICR.T0] Sin lectura la fase es «—»: decir «Fase 1 · Primer conteo» sería inventarla. -->
-            <h2>Fase {{ currentPass() ?? '—' }}@if (currentPass() !== null) { · {{ currentPass() === 1 ? 'Primer conteo' : 'Segundo conteo (ciego)' }} }</h2>
+            <h2>@if (currentPass() !== null) {{{ currentPass() === 1 ? 'Primer conteo' : 'Segundo conteo' }}} @else {Conteo}</h2>
             <p>Al iniciar entras en modo conteo: la app queda fija en esta pantalla hasta que toques <b>Terminar</b>.</p>
             <button pButton class="ic-start-btn" [loading]="starting()" (click)="startCount()"><span class="p-button-icon p-button-icon-left pi pi-play" aria-hidden="true"></span><span class="p-button-label">Iniciar conteo</span></button>
           </div>
@@ -471,7 +490,7 @@ interface CandidatoDeBusqueda {
           -->
           <div class="ic-done" [class.ic-done-sucia]="colaSucia()">
             <i class="pi" [class.pi-check-circle]="!colaSucia()" [class.pi-exclamation-triangle]="colaSucia()"></i>
-            <h2>Fase {{ justFinishedPass() }} terminada</h2>
+            <h2>{{ justFinishedPass() === 1 ? 'Primer conteo' : 'Segundo conteo' }} terminado</h2>
             @if (faseCambio().length) {
               <p><b>{{ faseCambio().length }}</b> capturas esperan que digas a qué vuelta van. Resuélvelo arriba antes de irte.</p>
             } @else if (faltaUnidad().length) {
@@ -485,13 +504,13 @@ interface CandidatoDeBusqueda {
               <p>Faltan <b>{{ offline.pending() }}</b> escaneos por subir. No cierres la app ni te vayas hasta que llegue a cero.</p>
             } @else if (rechazadas().length) {
               <!-- [ICR.T0] Rechazadas: no estan perdidas, pero tampoco en el folio. Se dice cuantas y que hacer. -->
-              <p><b>{{ rechazadas().length }}</b> capturas fueron rechazadas por el servidor y todavía no entran al folio. Se reintentan solas; si no suben, toca «Reenviar» arriba o avisa al supervisor antes de irte.</p>
+              <p>El sistema no aceptó <b>{{ rechazadas().length }}</b> capturas y todavía no entran al folio. Se reintentan solas; si no suben, toca «Reenviar» arriba o avisa al supervisor antes de irte.</p>
             } @else if (discarded().length) {
               <p>Tu conteo subió, pero <b>{{ discarded().length }}</b> escaneos quedaron rechazados y no entraron al folio. Avisa al supervisor antes de irte.</p>
             } @else {
-              <p>Todo lo que contaste ya se subió. Espera a que el supervisor habilite la siguiente fase o cierre el folio.</p>
+              <p>Todo lo que contaste ya se subió. Espera a que el supervisor abra el siguiente conteo o cierre el folio.</p>
             }
-            <button pButton [text]="true" severity="secondary" (click)="startCount()"><span class="p-button-icon p-button-icon-left pi pi-replay" aria-hidden="true"></span><span class="p-button-label">Volver a contar esta fase</span></button>
+            <button pButton [text]="true" severity="secondary" (click)="startCount()"><span class="p-button-icon p-button-icon-left pi pi-replay" aria-hidden="true"></span><span class="p-button-label">Volver a este conteo</span></button>
           </div>
         }
 
@@ -503,23 +522,55 @@ interface CandidatoDeBusqueda {
             nuevo). Escanear la etiqueta del anaquel confirma sola (un toque menos, y no se puede
             confirmar de lejos); «Ya estoy ahi» es la salida sin etiqueta.
           -->
-          @if (anaquelPorConfirmar(); as nuevo) {
-            <div class="ic-cambio-fondo">
-              <div class="ic-cambio" role="dialog" aria-modal="true" aria-labelledby="ic-cambio-titulo" aria-describedby="ic-cambio-donde">
+          <!-- [ICR.Z1.3] Auditoria: dialog NATIVO modal (showModal): pagina inerte, foco contenido; Esc no lo cierra (hay que confirmar). -->
+          <dialog #cambioDialog class="ic-cambio ic-cambio-dlg" aria-labelledby="ic-cambio-titulo" aria-describedby="ic-cambio-donde" (cancel)="$event.preventDefault()">
+            @if (anaquelPorConfirmar(); as nuevo) {
                 <p id="ic-cambio-titulo" class="ic-cambio-titulo">Tu anaquel ahora es</p>
                 <p class="ic-cambio-codigo">{{ nuevo.code }}</p>
-                <p id="ic-cambio-donde" class="ic-cambio-donde">@if (dondeEsta(nuevo); as donde) {<span>{{ donde }}</span><span aria-hidden="true"> · </span>}<span>Vuelta {{ nuevo.pass }}</span></p>
-                <label class="ic-label" for="ic-cambio-etiqueta">Escanea la etiqueta del anaquel</label>
+                <p id="ic-cambio-donde" class="ic-cambio-donde">@if (dondeEsta(nuevo); as donde) {<span>{{ donde }}</span><span aria-hidden="true"> · </span>}<span>{{ nombreDeVuelta(nuevo.pass) }}</span></p>
+                <label class="ic-label" for="ic-cambio-etiqueta">@if ((nuevo.niveles ?? []).length) {Escanea la etiqueta del nivel 1 de {{ nuevo.code }}} @else {Escanea la etiqueta del anaquel}</label>
                 <input #etiquetaInput id="ic-cambio-etiqueta" pInputText type="text" class="ic-input ic-cambio-input"
-                       autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"
+                       inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"
                        [(ngModel)]="etiquetaEscaneada" (keydown.enter)="alEscanearEnLaVentana()" />
                 @if (etiquetaNoEs(); as otra) {
-                  <p class="ic-cambio-no" role="alert">{{ otra }} no es {{ nuevo.code }}.</p>
+                  <p class="ic-cambio-no" role="alert">@if (esCodigoDeProducto(otra)) {Eso es un producto. Escanea la etiqueta del anaquel {{ nuevo.code }}.} @else {{{ otra }} no es una etiqueta de {{ nuevo.code }}.}</p>
                 }
                 <button pButton class="ic-cambio-ok" (click)="confirmarAnaquel()"><span class="p-button-icon p-button-icon-left pi pi-map-marker" aria-hidden="true"></span><span class="p-button-label">Ya estoy ahí</span></button>
-              </div>
-            </div>
-          }
+            }
+          </dialog>
+          <!--
+            ⭐⭐ [ICR.Z1.3] «TERMINE» CON NIVELES SIN CONTAR: una sola ventana, una pregunta por nivel.
+            «Vacio» lo declara (con nombre y hora, en el servidor); «Me falta contarlo» te regresa a
+            ese nivel. Con todos «Vacio» el anaquel se cierra solo. Dialog nativo modal: la pagina
+            queda inerte y Esc es «Volver». El lector tambien manda: escanear la etiqueta de un nivel
+            preguntado es «Me falta contarlo».
+          -->
+          <dialog #nivelesDialog class="ic-niveles-dlg" aria-labelledby="ic-niveles-titulo" (close)="alCerrarVentanaDeNiveles()">
+            @if (preguntaNiveles(); as faltan) {
+              <p id="ic-niveles-titulo" class="ic-niveles-titulo">{{ rackActual()?.code }}: {{ faltan.length === 1 ? 'un nivel' : faltan.length + ' niveles' }} sin contar</p>
+              <!-- [ICR.Z1.3] Auditoria: el caso comun (todos vacios) en UN toque, arriba. -->
+              <button pButton type="button" class="ic-niveles-todos" (click)="responderTodosVacios()"><span class="p-button-label">Todos están vacíos</span></button>
+              <ul class="ic-niveles-lista">
+                @for (n of faltan; track n.bin_id) {
+                  <li class="ic-niveles-fila" [class.ic-niveles-fila--vacio]="respuestasNiveles()[n.bin_id] === 'vacio'">
+                    <span class="ic-niveles-pregunta">Nivel {{ n.nivel ?? n.code }}: ¿vacío?</span>
+                    <span class="ic-niveles-botones">
+                      <button pButton type="button" size="small" [outlined]="respuestasNiveles()[n.bin_id] !== 'vacio'"
+                              [attr.aria-pressed]="respuestasNiveles()[n.bin_id] === 'vacio'" (click)="responderNivel(n, 'vacio')">
+                        @if (respuestasNiveles()[n.bin_id] === 'vacio') {<span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span>}<span class="p-button-label">Vacío</span>
+                      </button>
+                      <button pButton type="button" size="small" severity="secondary" (click)="responderNivel(n, 'falta')"><span class="p-button-label">Me falta contarlo</span></button>
+                    </span>
+                  </li>
+                }
+              </ul>
+              <label class="ic-label" for="ic-niveles-escaneo">O escanea la etiqueta del nivel que te falta</label>
+              <input #nivelesEscaneo id="ic-niveles-escaneo" pInputText type="text" class="ic-input ic-cambio-input"
+                     inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"
+                     [(ngModel)]="escaneoEnNiveles" (keydown.enter)="alEscanearEnNiveles()" />
+              <button pButton type="button" [text]="true" severity="secondary" class="ic-niveles-volver" (click)="cancelarPreguntaNiveles()"><span class="p-button-label">Volver</span></button>
+            }
+          </dialog>
           <!--
             [ICR.M12] EL AVANCE va FUERA de lo pegado, a proposito.
 
@@ -535,26 +586,6 @@ interface CandidatoDeBusqueda {
             (Estandar 1.3). Sin lectura sale «—», la barra no se dibuja, y si fallo se DICE con
             un Reintentar. La regla vive en conteo-avance-publicado.ts, con su prueba.
           -->
-          <div class="ic-avance">
-            @if (!avance().sinLeer) {
-              <div class="ic-avance-barra"><div class="ic-avance-fill" [style.width.%]="pct()"></div></div>
-            }
-            <p class="ic-avance-meta">
-              <!-- [ICR.M12] La fase baja acá: ocupaba lugar en la fila pegada y el rack lo necesita. -->
-              <span class="ic-fase"><i class="pi pi-stopwatch" aria-hidden="true"></i> Fase {{ currentPass() ?? '—' }}</span>
-              <span aria-hidden="true">·</span>
-              <span>llevas <b>{{ avance().llevas }}</b></span>
-              <span aria-hidden="true">·</span>
-              <span>el folio <b>{{ avance().contados }}</b>/<b>{{ avance().total }}</b></span>
-            </p>
-            @if (avance().aviso; as aviso) {
-              <p class="ic-avance-fallo" role="alert">
-                <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-                <span>{{ aviso }}</span>
-                <button pButton [text]="true" size="small" severity="secondary" class="ic-avance-reintentar" (click)="reintentarAvance()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
-              </p>
-            }
-          </div>
 
           <!--
             [ICR.M12] LA ZONA PEGADA: las dos unicas cosas que no pueden perderse mientras se
@@ -579,18 +610,26 @@ interface CandidatoDeBusqueda {
                   se esta escribiendo». Era un chip chico junto a «Termine»: ahora es lo primero y lo
                   mas grande de la zona pegada, con la vuelta, y se ve mientras se teclea.
                 -->
-                <div class="ic-anaquel" [attr.aria-label]="'Estás contando en el anaquel ' + r.code + ', vuelta ' + r.pass">
+                <div class="ic-anaquel" [attr.aria-label]="'Estás contando en el anaquel ' + r.code + (rotuloNivel() ? ', ' + rotuloNivel() : '') + ', ' + nombreDeVuelta(r.pass)">
+                  <!-- [ICR.Z1.3] «TC06 · nivel 2 de 5»: donde estoy parado, grande y de un vistazo. -->
                   <span class="ic-anaquel-codigo">{{ r.code }}</span>
-                  <span class="ic-anaquel-meta">@if (dondeEsta(r); as donde) {<span>{{ donde }}</span><span aria-hidden="true"> · </span>}<span>Vuelta {{ r.pass }}</span></span>
+                  @if (rotuloNivel(); as rn) {<span class="ic-anaquel-nivel">{{ rn }}</span>}
+                  <span class="ic-anaquel-meta">@if (dondeEsta(r); as donde) {<span>{{ donde }}</span><span aria-hidden="true"> · </span>}<span>{{ nombreDeVuelta(r.pass) }}</span></span>
                 </div>
-                <button pButton size="small" class="ic-rack-listo" [loading]="cerrandoRack()"
-                        (click)="terminarRack()"
-                        [attr.aria-label]="'Terminé el rack ' + r.code + ', dame el siguiente'">
-                  <span class="p-button-icon pi pi-check" aria-hidden="true"></span>
-                  <span class="ic-rack-listo-txt">Terminé</span>
-                </button>
+                @if (porSubir() > 0 || !offline.online()) {
+                  <span class="ic-nube" role="status"><i class="pi" [class.pi-cloud-upload]="offline.online()" [class.pi-ban]="!offline.online()" aria-hidden="true"></i> @if (!offline.online()) {Sin señal · }{{ porSubir() }} por subir</span>
+                }
+                <!-- [ICR.Z1.3] Contrato §2 fila 10: «Terminé» sólo sin producto en curso (no se toca al teclear). -->
+                @if (!resolved() && !code().trim()) {
+                  <button pButton size="small" class="ic-rack-listo" [loading]="cerrandoRack()"
+                          (click)="terminarRack()"
+                          [attr.aria-label]="'Terminé el anaquel ' + r.code + ', dame el siguiente'">
+                    <span class="p-button-icon pi pi-check" aria-hidden="true"></span>
+                    <span class="ic-rack-listo-txt">Terminé el anaquel {{ r.code }}</span>
+                  </button>
+                }
               } @else if (pidiendoRack()) {
-                <span class="ic-rack-esperando"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando tu rack…</span>
+                <span class="ic-rack-esperando"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando tu anaquel…</span>
               } @else if (colaAgotada()) {
                 <!--
                   [ICR.M8b] El hueco se DECLARA (regla 11): «no queda nada» y «no te toca nada»
@@ -598,7 +637,7 @@ interface CandidatoDeBusqueda {
                 -->
                 <span class="ic-sin-racks"><i class="pi pi-flag" aria-hidden="true"></i> {{ colaAgotada() }}</span>
               } @else {
-                <span class="ic-sin-racks"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Sin rack asignado · todo cae en el montón</span>
+                <span class="ic-sin-racks"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Sin anaquel asignado: avisa al supervisor</span>
               }
               <!--
                 «Terminar» cierra la jornada y es lo unico irreversible de esta pantalla.
@@ -606,7 +645,6 @@ interface CandidatoDeBusqueda {
                 cien veces por hora, asi que queda al extremo y solo con su icono + rotulo
                 accesible (Von Restorff al reves: lo peligroso no se destaca, se aparta).
               -->
-              <button pButton severity="success" size="small" class="ic-terminar" [loading]="finishing()" (click)="finishCount()" aria-label="Terminar la jornada de conteo"><span class="p-button-icon pi pi-flag-fill" aria-hidden="true"></span></button>
             </div>
             <!--
               [ICR.M12] QUE ESTOY CONTANDO, pegado junto a DONDE ESTOY.
@@ -617,6 +655,35 @@ interface CandidatoDeBusqueda {
               pueden perderse mientras se teclea — donde estoy parada y que tengo en la mano —,
               asi que viajan juntas y no se van con el desplazamiento.
             -->
+            <!--
+              [ICR.Z1.3] LA TIRA DE NIVELES del anaquel (sale del mapa): contado, vacio o pendiente,
+              con icono y texto, nunca solo color. Cambiar de nivel es escanear su etiqueta; si no se
+              lee, un toque aqui.
+            -->
+            @if (tira().length && !resolved()) {
+              <div class="ic-niveles" role="group" aria-label="Niveles del anaquel">
+                @for (n of tira(); track n.bin_id) {
+                  <button type="button" class="ic-nivel" [class.ic-nivel--actual]="n.actual"
+                          [class.ic-nivel--contado]="n.estado === 'contado'" [class.ic-nivel--vacio]="n.estado === 'vacio'"
+                          [attr.aria-pressed]="n.actual" [attr.aria-label]="textoNivel(n)" (click)="elegirNivel(n)">
+                    <i class="pi" [class.pi-check]="n.estado === 'contado'" [class.pi-minus]="n.estado === 'vacio'" [class.pi-circle]="n.estado === 'pendiente'" aria-hidden="true"></i>
+                    <span class="ic-nivel-num">{{ n.nivel ?? n.code }}</span>
+                  </button>
+                }
+              </div>
+            }
+            <!-- [ICR.Z1.3] Contrato §3: «Anotado» se queda hasta el siguiente escaneo, con Deshacer. -->
+            @if (lineasAnotado(); as l) {
+              <div class="ic-anotado" role="status" aria-live="polite">
+                <p class="ic-anotado-titulo"><i class="pi pi-check-circle" aria-hidden="true"></i> {{ l.titulo }}</p>
+                <p class="ic-anotado-linea">{{ l.cuanto }}</p>
+                @if (l.llevas) {<p class="ic-anotado-linea">{{ l.llevas }}</p>}
+                @if (l.senal) {<p class="ic-anotado-linea"><i class="pi pi-cloud-upload" aria-hidden="true"></i> {{ l.senal }}</p>}
+                <button pButton type="button" [text]="true" severity="secondary" class="ic-anotado-deshacer" (click)="deshacerAnotado()"><span class="p-button-label">Deshacer esta captura</span></button>
+              </div>
+            }
+            <!-- Criterio (1): que hacer ahora, en una linea. -->
+            <p class="ic-instruccion" role="status" aria-live="polite">{{ instruccion() }}</p>
             @if (resolving()) {
               <div class="ic-prod ic-prod-loading"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando producto…</div>
             } @else if (resolved()) {
@@ -624,7 +691,9 @@ interface CandidatoDeBusqueda {
                 <i class="pi pi-check-circle" aria-hidden="true"></i>
                 <div class="ic-prod-info">
                   <span class="ic-prod-name">{{ resolved()?.product_name }}</span>
-                  <span class="ic-prod-meta">{{ resolved()?.sku }}@if (resolved()?.brand_name) { · {{ resolved()?.brand_name }} }@if (resolved()?.location) { · ubic. {{ resolved()?.location }} }</span>
+                  <!-- [ICR.Z1.3] Contrato §2 fila 3: la PRESENTACION («Caja de 24 piezas»), y la marca en la misma linea. -->
+                  @if (presentacion(); as pr) {<span class="ic-prod-presentacion">{{ pr }}</span>}
+                  @if (resolved()?.brand_name) {<span class="ic-prod-meta">{{ resolved()?.brand_name }}</span>}
                 </div>
               </div>
             } @else if (candidatos().length) {
@@ -637,17 +706,17 @@ interface CandidatoDeBusqueda {
                 <span class="ic-elegir-cab">{{ candidatosTotal() }} productos coinciden. Toca el que contaste:</span>
                 @for (c of candidatos(); track c.product_id) {
                   <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn"
-                          (click)="elegirProducto(c)"><span class="p-button-label">{{ c.product_name || c.sku || 'Producto sin nombre' }}@if (c.sku) { &middot; {{ c.sku }} }</span></button>
+                          (click)="elegirProducto(c)"><span class="p-button-label">{{ c.product_name || 'Producto sin nombre' }}</span></button>
                 }
                 @if (candidatosTotal() > candidatos().length) {
-                  <span class="ic-elegir-mas">Si no esta aqui, escribe una palabra mas (la marca o el tamano).</span>
+                  <span class="ic-elegir-mas">Si no está aquí, escribe una palabra más (la marca o el tamaño).</span>
                 }
               </div>
             } @else if (notFound()) {
               @if (!offline.online()) {
                 <div class="ic-prod ic-prod-warn"><i class="pi pi-cloud" aria-hidden="true"></i> Sin conexión — se registra y se identifica al subir.</div>
               } @else {
-                <div class="ic-prod ic-prod-bad"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Código no reconocido en el catálogo</div>
+                <div class="ic-prod ic-prod-bad"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No conozco el código <b>{{ code() }}</b>. Escribe el nombre o apártalo y avisa al supervisor.</div>
               }
             }
             <!--
@@ -694,14 +763,14 @@ interface CandidatoDeBusqueda {
               (Guía «forms» de modern-web-guidance.)
               ⛔ Sin acentos graves acá adentro: cierran el template literal (TS1010).
             -->
-            <label class="ic-label" for="ic-code">Código de barras</label>
+            <label class="ic-label" for="ic-code">Escanea un producto</label>
             <div class="ic-code-row">
               <input
                 #codeInput
                 id="ic-code"
                 pInputText
                 type="text"
-                inputmode="numeric"
+                [attr.inputmode]="tecladoEnCodigo() ? 'text' : 'none'"
                 autocomplete="off"
                 autocorrect="off"
                 autocapitalize="none"
@@ -709,9 +778,16 @@ interface CandidatoDeBusqueda {
                 enterkeyhint="send"
                 [(ngModel)]="code"
                 (keydown.enter)="onCodeEnter()"
-                placeholder="Escanea, o teclea código, SKU o nombre"
+                placeholder="o escribe su nombre o código"
                 class="ic-input ic-input-code"
               />
+              <!--
+                [ICR.Z1.3] Criterio (4): con lector el teclado en pantalla NO se abre sobre el escaneo
+                (inputmode none: el lector teclea igual). «Teclear» lo abre para buscar a mano.
+              -->
+              <button pButton type="button" severity="secondary" [outlined]="!tecladoEnCodigo()" class="ic-teclado-btn"
+                      [attr.aria-pressed]="tecladoEnCodigo()" (click)="alternarTeclado()"
+                      [attr.aria-label]="tecladoEnCodigo() ? 'Ocultar el teclado: uso el lector' : 'Teclear un código, SKU o nombre'"><span class="p-button-icon pi pi-pencil" aria-hidden="true"></span></button>
               @if (scanSupported()) {
                 <button pButton type="button" class="ic-scan-btn" aria-label="Escanear con la cámara" pTooltip="Escanear con la cámara" (click)="startScan()"><span class="p-button-icon p-button-icon-left pi pi-camera" aria-hidden="true"></span></button>
               }
@@ -749,7 +825,7 @@ interface CandidatoDeBusqueda {
               ya esta al final del scroll y no queda recorrido que dar.
               Juntas tambien se leen mejor: «12 PAQ» es una frase, «12» y «PAQ» a 56px no.
             -->
-            <label class="ic-label" for="ic-qty">Cantidad física</label>
+            <label class="ic-label" for="ic-qty">¿Cuántas hay?</label>
             <div class="ic-cantidad-fila">
               <!--
                 ⛔⛔ [ICR.M59] EL CAMPO ACEPTA DECIMALES, Y ANTES NO.
@@ -775,7 +851,6 @@ interface CandidatoDeBusqueda {
                 [minFractionDigits]="0"
                 [maxFractionDigits]="3"
                 [min]="0"
-                [max]="TOPE_CANTIDAD"
                 [showButtons]="true"
                 buttonLayout="horizontal"
                 incrementButtonIcon="pi pi-plus"
@@ -796,7 +871,20 @@ interface CandidatoDeBusqueda {
                 Lo declara quien tiene la caja en la mano y queda registrado con esa procedencia.
               -->
               @if (resolved()) {
-                @if (opcionesDeUnidad().length > 1 || unidad()) {
+                <!--
+                  [ICR.Z1.3] Contrato §2 fila 5: la unidad como BOTONES («Piezas · Cajas de 24 ·
+                  Paquetes de 6»), la ultima usada con este producto marcada. «Otra» abre el
+                  selector completo (mas de 3 unidades, o declarar una que el catalogo no tiene).
+                -->
+                <div class="ic-unidades" role="radiogroup" aria-label="¿En qué contaste?">
+                  @for (b of botonesUnidad().botones; track b.unit) {
+                    <button type="button" role="radio" class="ic-unidad-btn" [class.ic-unidad-btn--on]="unidad() === b.unit && !otraUnidadAbierta()"
+                            [attr.aria-checked]="unidad() === b.unit && !otraUnidadAbierta()" (click)="tocarUnidad(b.unit)">{{ b.etiqueta }}</button>
+                  }
+                  <button type="button" role="radio" class="ic-unidad-btn" [class.ic-unidad-btn--on]="otraUnidadAbierta()"
+                          [attr.aria-checked]="otraUnidadAbierta()" (click)="abrirOtraUnidad()">Otra</button>
+                </div>
+                @if (otraUnidadAbierta()) {
                   <p-select
                     inputId="ic-unidad"
                     [options]="opcionesDeUnidad()"
@@ -858,7 +946,7 @@ interface CandidatoDeBusqueda {
             -->
             @if (resolved() && !unidad()) {
               @if (!unidadConfirmada()) {
-                <p class="ic-unidad-aviso">No pude confirmar la unidad de este producto con el servidor. Cuenta como venga; al subir, el servidor usa la del código.</p>
+                <p class="ic-unidad-aviso">Sin señal no sé en qué viene este producto: cuenta como venga y elige la unidad.</p>
               } @else {
                 <p class="ic-unidad-aviso">Este producto no tiene unidad en el catálogo. Cuenta como venga y avisa al supervisor.</p>
               }
@@ -883,8 +971,8 @@ interface CandidatoDeBusqueda {
             -->
             @if (conversion(); as c) {
               <div class="ic-conversion">
-                <span class="ic-conversion-cuenta">{{ c.cantidad | number: '1.0-3' }} {{ c.unidad }} × {{ c.factor | number: '1.0-3' }} = <b>{{ c.total | number: '1.0-3' }} {{ c.nativa }}</b></span>
-                <span class="ic-conversion-verifica">Verifica que 1 {{ c.unidad }} traiga {{ c.factor | number: '1.0-3' }} {{ c.nativa }}. Si no, cambia la unidad y avisa al supervisor.</span>
+                <span class="ic-conversion-cuenta">{{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} × {{ c.factor | number: '1.0-3' }} = <b>{{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }}</b></span>
+                <span class="ic-conversion-verifica">Verifica que 1 {{ palabraDeUnidad(c.unidad, 1) }} traiga {{ c.factor | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.factor) }}. Si no, toca otra unidad y avisa al supervisor.</span>
               </div>
             }
 
@@ -894,7 +982,7 @@ interface CandidatoDeBusqueda {
               ⛔ PrimeNG 22: la directiva pButton ignora el atributo label — el texto va en el span, como el resto
               de los botones de esta pantalla.
             -->
-            <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!code() || qty() === null || qty() === undefined" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (conversion(); as c) { Registrar {{ c.total | number: '1.0-3' }} {{ c.nativa }} } @else { Registrar conteo }</span></button>
+            <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!code() || qty() === null || qty() === undefined" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (conversion(); as c) { Anotar {{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} = {{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }} } @else { Anotar@if (qty() !== null && qty() !== undefined) { {{ qty() }} {{ palabraDeUnidad(unidadEnviada(), qty()) }}} }</span></button>
             <!--
               ⛔ [ICR.T0] Sin la fase del folio (sin rack y sin lectura fresca del avance) la
               captura SE GUARDA igual, con sus datos congelados, y espera en la cola: sube sola en
@@ -906,16 +994,25 @@ interface CandidatoDeBusqueda {
               producto en el mismo anaquel, 21 traian la MISMA cantidad (casi todas a menos de 30 s).
               Sumar a ciegas las volveria conteo de mas: se pregunta.
             -->
-            @if (preguntaDobleToque(); as q) {
-              <div class="ic-doble" role="alertdialog" aria-labelledby="ic-doble-pregunta">
-                <span id="ic-doble-pregunta" class="ic-doble-pregunta">¿Otra vez {{ q.cantidad }}?</span>
-                <span class="ic-doble-meta">Ya anotaste {{ q.cantidad }} aquí hace {{ q.segundos }} s</span>
+            <!--
+              [ICR.Z1.3] Auditoria de diseno: la pregunta es un dialog MODAL arriba (pagina inerte), con
+              su propia senal; un escaneo mientras esta abierta NO la contesta: suena error y lo dice.
+            -->
+            <dialog #dobleDialog class="ic-doble-dlg" aria-labelledby="ic-doble-pregunta" (cancel)="$event.preventDefault()">
+              @if (preguntaDobleToque(); as q) {
+                <p id="ic-doble-pregunta" class="ic-doble-pregunta">¿Otra vez {{ q.cantidad }} {{ palabraDeUnidad(q.previa.unit, q.cantidad) }}@if (q.previa.nombre) { de {{ q.previa.nombre }}}?</p>
+                <p class="ic-doble-meta">Ya anotaste {{ q.cantidad }} aquí hace {{ q.segundos }} s</p>
+                @if (dobleEscaneoNo()) {
+                  <p class="ic-doble-no" role="alert">Primero contesta: ¿sumar o era el mismo?</p>
+                }
                 <div class="ic-doble-botones">
-                  <button pButton size="small" (click)="sumarDobleToque()"><span class="p-button-label">Sumar</span></button>
-                  <button pButton size="small" severity="secondary" [outlined]="true" (click)="eraElMismo()"><span class="p-button-label">Era el mismo</span></button>
+                  <button pButton (click)="sumarDobleToque()"><span class="p-button-label">Sumar</span></button>
+                  <button pButton severity="secondary" [outlined]="true" (click)="eraElMismo()"><span class="p-button-label">Era el mismo</span></button>
                 </div>
-              </div>
-            }
+                <input #dobleEscaneo class="ic-escaneo-oculto" type="text" inputmode="none" autocomplete="off" aria-label="Lector (contesta primero la pregunta)"
+                       [(ngModel)]="escaneoEnDoble" (keydown.enter)="alEscanearEnDoble()" />
+              }
+            </dialog>
             @if (corrigiendo(); as c) {
               <p class="ic-corrigiendo" role="status">
                 <i class="pi pi-pencil" aria-hidden="true"></i>
@@ -938,8 +1035,22 @@ interface CandidatoDeBusqueda {
             @if (offline.esperandoFase() > 0) {
               <p class="ic-avance-fallo" role="status">
                 <i class="pi pi-clock" aria-hidden="true"></i>
-                <span>@for (a of avisosDeFase(); track a.id) {<b>{{ a.n }}</b> de {{ a.folio || 'otro folio' }}@if (!$last) {, }} esperan su fase: suben solas en cuanto se lea.</span>
-                <button pButton [text]="true" size="small" severity="secondary" class="ic-avance-reintentar" (click)="reintentarAvance()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Recargar la fase</span></button>
+                <span>@for (a of avisosDeFase(); track a.id) {<b>{{ a.n }}</b> de {{ a.folio || 'otro folio' }}@if (!$last) {, }} esperan saber en qué conteo van: suben solas en cuanto se sepa.</span>
+                <button pButton [text]="true" size="small" severity="secondary" class="ic-avance-reintentar" (click)="reintentarAvance()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Recargar</span></button>
+              </p>
+            }
+          </div>
+
+          <div class="ic-avance">
+            <p class="ic-avance-meta">
+              <!-- [ICR.Z1.3] Auditoria del PM: abajo, junto a lo anotado; la vuelta ya la dice el ancla. -->
+              <span>Hoy llevas <b>{{ avance().llevas }}</b> productos anotados</span>
+            </p>
+            @if (avance().aviso; as aviso) {
+              <p class="ic-avance-fallo" role="alert">
+                <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                <span>{{ aviso }}</span>
+                <button pButton [text]="true" size="small" severity="secondary" class="ic-avance-reintentar" (click)="reintentarAvance()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
               </p>
             }
           </div>
@@ -950,28 +1061,24 @@ interface CandidatoDeBusqueda {
             [ICR.M37] Corregir (reemplaza) y Deshacer (la ultima). Lo deshecho se TACHA, no se pinta 0:
             borrar no es contar cero.
           -->
-          @if (feed().length) {
+          <!-- [ICR.Z1.3] Contrato §2 fila 12: sólo los últimos 5 de ESTE anaquel, sin etiquetas de color. -->
+          @if (feedDelAnaquel().length) {
             <div class="ic-feed">
-              <h3>Últimos conteos</h3>
-              @for (e of feed(); track e.base.scan_uuid) {
+              <h3>Lo anotado en este anaquel</h3>
+              @for (e of feedDelAnaquel(); track e.base.scan_uuid) {
                 <div class="ic-feed-row" [class.ic-feed-borrada]="e.total === null">
                   <div class="ic-feed-main">
                     <span class="ic-feed-name">{{ e.base.nombre || e.base.sku || '—' }}</span>
-                    @if (e.base.sku) { <span class="ic-feed-sku">{{ e.base.sku }}</span> }
                   </div>
                   @if (e.total !== null) {
                     @if (e.mezcla) {
                       <span class="ic-feed-qty">{{ partesTexto(e) }}</span>
                     } @else {
-                      <span class="ic-feed-qty">{{ e.total | number: '1.0-3' }}@if (e.unidad) { {{ e.unidad }}}</span>
+                      <span class="ic-feed-qty">{{ e.total | number: '1.0-3' }} {{ palabraDeUnidad(e.unidad, e.total) }}</span>
                       @if (e.partes.length > 1) { <span class="ic-feed-editada">{{ partesTexto(e) }}</span> }
                     }
                     @if (e.corregida) { <span class="ic-feed-editada">corregido {{ hora(e.ts) }}</span> }
                   }
-                  <p-tag
-                    [value]="slotLabel(e.slot)"
-                    [severity]="e.slot === 'count_2' ? 'success' : (e.slot === 'count_3' ? 'warn' : 'info')"
-                  ></p-tag>
                   @if (e.total !== null) {
                     <button pButton [text]="true" size="small" severity="secondary" class="ic-feed-accion"
                             [attr.aria-label]="'Corregir ' + (e.base.nombre || e.base.sku || 'este conteo')"
@@ -988,6 +1095,23 @@ interface CandidatoDeBusqueda {
             </div>
           }
           </div>
+          <!--
+            [ICR.Z1.3] Auditoria de diseno: salir del conteo es lo unico irreversible de la pantalla. Va
+            FUERA de la barra, con texto visible, sin verde y con confirmacion.
+          -->
+          <div class="ic-salir">
+            @if (confirmandoSalida()) {
+              <div class="ic-vacio" role="alertdialog" aria-labelledby="ic-salir-pregunta">
+                <span id="ic-salir-pregunta" class="ic-vacio-pregunta">¿Ya terminaste por hoy? Lo que no subió se sigue subiendo.</span>
+                <div class="ic-vacio-botones">
+                  <button pButton severity="secondary" [loading]="finishing()" (click)="confirmandoSalida.set(false); finishCount()"><span class="p-button-label">Sí, salir</span></button>
+                  <button pButton severity="secondary" [text]="true" (click)="confirmandoSalida.set(false)"><span class="p-button-label">Volver</span></button>
+                </div>
+              </div>
+            } @else {
+              <button pButton severity="secondary" [outlined]="true" class="ic-salir-btn" (click)="confirmandoSalida.set(true)"><span class="p-button-icon p-button-icon-left pi pi-sign-out" aria-hidden="true"></span><span class="p-button-label">Salir del conteo</span></button>
+            }
+          </div>
         }
       }
     </div>
@@ -999,9 +1123,11 @@ interface CandidatoDeBusqueda {
        antes quedaba muerto. La columna ancha solo aplica mientras se cuenta. */
     .ic-page { max-width: 560px; margin: 0 auto; }
     .ic-work { display: flex; flex-direction: column; }
-    @media (min-width: 56.25rem) {
-      .ic-page.is-counting { max-width: 1080px; }
-      .ic-page.is-counting .ic-work { display: grid; grid-template-columns: minmax(0, 520px) 1fr; gap: 1.5rem; align-items: start; }
+    /* [ICR.Z1.3] Contrato §1: tableta = la MISMA columna centrada de 560px; sólo en HORIZONTAL lo
+       secundario (lo anotado) se va al costado. En vertical, aunque mida 1024px, una columna. */
+    @media (min-width: 56.25rem) and (orientation: landscape) {
+      .ic-page.is-counting { max-width: 1120px; }
+      .ic-page.is-counting .ic-work { display: grid; grid-template-columns: minmax(0, 560px) 1fr; gap: 1.5rem; align-items: start; }
       .ic-page.is-counting .ic-capture { position: sticky; top: 1rem; margin-bottom: 0; }
     }
 
@@ -1092,7 +1218,7 @@ interface CandidatoDeBusqueda {
     .ic-rack-code { font-size: var(--fs-md, 1rem); font-weight: 800; letter-spacing: .02em; white-space: nowrap; color: var(--text-main, #09090B); }
     .ic-rack-name { font-size: var(--fs-xs); color: var(--fg-2, #52525B); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* El boton que se usa a cada rack: area tactil completa y rotulo visible, no solo icono. */
-    .ic-rack-listo { flex: none; min-height: 44px; }
+    .ic-rack-listo { flex: none; min-height: 48px; }
     .ic-rack-listo-txt { margin-left: .3rem; }
     .ic-rack-esperando { flex: 1 1 auto; font-size: var(--fs-xs); color: var(--fg-2, #52525B); display: flex; align-items: center; gap: .35rem; }
     /*
@@ -1235,7 +1361,7 @@ interface CandidatoDeBusqueda {
     .ic-label:first-child { margin-top: 0; }
     .ic-code-row { display: flex; gap: .5rem; align-items: stretch; }
     .ic-code-row .ic-input-code { flex: 1; }
-    :host ::ng-deep .ic-input { font-size: 1.25rem; padding: .8rem .85rem; width: 100%; }
+    :host ::ng-deep .ic-input { font-size: 1.25rem; padding: .8rem .85rem; width: 100%; border-color: var(--fg-2, #52525B); }
     :host ::ng-deep .ic-input-code { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
     :host ::ng-deep .ic-input-qty { text-align: center; font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.5rem; }
     :host ::ng-deep .ic-input:focus-visible { outline: 2px solid var(--action, #f05a28); outline-offset: 1px; }
@@ -1332,6 +1458,62 @@ interface CandidatoDeBusqueda {
     .ic-anaquel { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.1; padding: .15rem .35rem; }
     .ic-anaquel-codigo { font-size: var(--fs-h2, 1.5rem); font-weight: var(--fw-bold, 700); letter-spacing: .03em; font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); white-space: nowrap; }
     .ic-anaquel-meta { font-size: var(--fs-sm, .875rem); color: var(--fg-2, #52525B); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* [ICR.Z1.3] Auditoria: el anaquel a 30px en su linea, el nivel en la suya (--fs-lg), sin recortar. */
+    .ic-anaquel-codigo { font-size: 1.875rem; line-height: 1.1; white-space: normal; overflow-wrap: anywhere; }
+    .ic-anaquel-nivel { font-size: var(--fs-lg, 1.125rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); }
+    .ic-anaquel-meta { white-space: normal; }
+    .ic-cambio-dlg:not([open]) { display: none; }
+    .ic-cambio-dlg { width: min(100% - 2rem, 24rem); max-height: calc(100dvh - 2rem); }
+    .ic-cambio-dlg::backdrop { background: rgba(0, 0, 0, 0.65); }
+    .ic-doble-dlg .ic-doble-meta { font-size: var(--fs-body, 1rem); }
+    .ic-escaneo-oculto { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .ic-doble-dlg { width: min(100% - 2rem, 24rem); padding: var(--sp-5, 1.25rem); border-radius: var(--r-lg, 16px); border: 2px solid var(--warn-border, #f59e0b); background: var(--card-bg, #fff); color: var(--text-main, #09090B); }
+    .ic-doble-dlg::backdrop { background: rgba(0, 0, 0, 0.65); }
+    .ic-doble-dlg p { margin: 0 0 var(--sp-2, .5rem); }
+    .ic-doble-no { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--bad-fg, #dc2626); }
+    :host ::ng-deep .ic-doble-botones .p-button { flex: 1 1 0; min-height: 48px; justify-content: center; }
+    .ic-salir { margin-top: var(--sp-6, 1.5rem); display: flex; justify-content: center; }
+    :host ::ng-deep .ic-salir-btn { min-height: 48px; }
+
+    /*
+      [ICR.Z1.3] LA TIRA DE NIVELES: secundario de la zona pegada (Q.5), legible en claro y oscuro con
+      tokens que se voltean por tema. El estado va en icono + texto accesible, nunca solo en color; el
+      nivel actual se marca con borde de accion (2px) y aria-pressed. Objetivos de 48px (una mano).
+    */
+    .ic-niveles { display: flex; flex-wrap: wrap; gap: var(--sp-2, .5rem); margin-top: var(--sp-2, .5rem); }
+    .ic-nivel { min-width: 48px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1, .25rem); padding: 0 var(--sp-3, .75rem); border-radius: var(--r-md, 12px); border: 1px solid var(--border-color, #d4d4d8); background: var(--card-bg, #fff); color: var(--text-main, #09090B); font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); font-variant-numeric: tabular-nums; cursor: pointer; }
+    .ic-nivel:focus-visible { outline: 2px solid var(--action, #f05a28); outline-offset: 2px; }
+    .ic-nivel--contado { background: var(--ok-soft-bg, #dcfce7); color: var(--ok-soft-fg, #166534); border-color: var(--ok-border, #86efac); }
+    .ic-nivel--vacio { background: var(--overlay-selected, rgba(0, 0, 0, .06)); color: var(--fg-2, #52525B); }
+    .ic-nivel--actual { border: 2px solid var(--action, #f05a28); }
+    .ic-anotado { margin-top: var(--sp-2, .5rem); padding: var(--sp-2, .5rem) var(--sp-3, .75rem); border-radius: var(--r-md, 12px); background: var(--ok-soft-bg, #dcfce7); color: var(--ok-soft-fg, #166534); border: 1px solid var(--ok-border, #86efac); }
+    .ic-anotado p { margin: 0; }
+    .ic-anotado-titulo { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); }
+    .ic-anotado-linea { font-size: var(--fs-body, 1rem); }
+    :host ::ng-deep .ic-anotado-deshacer { min-height: 48px; padding-left: 0; }
+    .ic-barra-fila { flex-wrap: wrap; }
+    .ic-nube { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1, .25rem); font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--fg-2, #52525B); }
+    .ic-falta-chip { display: inline-flex; align-items: center; gap: var(--sp-2, .5rem); min-height: 48px; margin-bottom: var(--sp-2, .5rem); padding: 0 var(--sp-4, 1rem); border-radius: var(--r-pill, 999px); border: 1px solid var(--warn-border, #f59e0b); background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); cursor: pointer; }
+    .ic-falta-chip:focus-visible { outline: 2px solid var(--action, #f05a28); outline-offset: 2px; }
+    .ic-prod-presentacion { display: block; font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); }
+    .ic-unidades { display: flex; flex-wrap: wrap; gap: var(--sp-2, .5rem); }
+    .ic-unidad-btn { flex: 1 1 auto; min-height: 48px; padding: 0 var(--sp-3, .75rem); border-radius: var(--r-md, 12px); border: 1px solid var(--fg-2, #52525B); background: var(--card-bg, #fff); color: var(--text-main, #09090B); font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); cursor: pointer; }
+    .ic-unidad-btn--on { border: 2px solid var(--action, #f05a28); background: var(--overlay-selected, rgba(0, 0, 0, .06)); }
+    .ic-unidad-btn:focus-visible { outline: 2px solid var(--action, #f05a28); outline-offset: 2px; }
+    .ic-instruccion { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); }
+
+    /* [ICR.Z1.3] La ventana de niveles sin contar: dialog nativo, cabe en 390px, objetivos de 48px. */
+    .ic-niveles-dlg { width: min(100% - 2rem, 26rem); max-height: calc(100dvh - 2rem); padding: var(--sp-5, 1.25rem); border-radius: var(--r-lg, 16px); border: 2px solid var(--action, #f05a28); background: var(--card-bg, #fff); color: var(--text-main, #09090B); overscroll-behavior: contain; }
+    .ic-niveles-dlg::backdrop { background: rgba(0, 0, 0, 0.65); }
+    .ic-niveles-titulo { margin: 0 0 var(--sp-3, .75rem); font-size: var(--fs-lg, 1.125rem); font-weight: var(--fw-bold, 700); }
+    .ic-niveles-lista { list-style: none; margin: 0 0 var(--sp-3, .75rem); padding: 0; display: flex; flex-direction: column; gap: var(--sp-3, .75rem); }
+    .ic-niveles-fila { display: flex; flex-direction: column; gap: var(--sp-2, .5rem); }
+    .ic-niveles-pregunta { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); }
+    .ic-niveles-botones { display: flex; gap: var(--sp-2, .5rem); }
+    :host ::ng-deep .ic-niveles-botones .p-button { flex: 1 1 0; min-height: 48px; justify-content: center; }
+    :host ::ng-deep .ic-niveles-todos { width: 100%; min-height: 48px; justify-content: center; margin-bottom: var(--sp-3, .75rem); }
+    :host ::ng-deep .ic-niveles-volver { width: 100%; min-height: 48px; justify-content: center; margin-top: var(--sp-2, .5rem); }
+    :host ::ng-deep .ic-teclado-btn { flex: none; min-width: 48px; min-height: 48px; }
 
     /*
       [ICR.UI.8] LA VENTANA DE CAMBIO: bloquea toda la pantalla y el codigo
@@ -1399,6 +1581,19 @@ export class ComercialInventoryCountComponent {
   private controls?: IScannerControls;
   /** `[ICR.UI.8]` El campo de la ventana de cambio de anaquel (el escáner teclea ahí). */
   @ViewChild('etiquetaInput') etiquetaInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('cambioDialog') cambioDialog?: ElementRef<HTMLDialogElement>;
+  /** [ICR.Z1.3] La ventana de cambio de anaquel como dialog nativo modal; el foco va al campo del lector. */
+  private readonly abrirCambioDeAnaquel = effect(() => {
+    const abierta = !!this.anaquelPorConfirmar();
+    untracked(() => setTimeout(() => {
+      const d = this.cambioDialog?.nativeElement;
+      if (!d) return;
+      if (abierta && !d.open) { try { d.showModal(); } catch { /* sin soporte */ } this.etiquetaInput?.nativeElement?.focus(); }
+      if (!abierta && d.open) d.close();
+    }, 0));
+  });
+  /** [ICR.Z1.3] Un código de puros dígitos (6 a 14) es de un producto, no una etiqueta de anaquel. */
+  esCodigoDeProducto(codigo: string): boolean { return /^\d{6,14}$/.test(String(codigo ?? '').trim()); }
 
   folios = signal<{ id: string; folio: string; label: string; warehouse_id: string }[]>([]);
   selectedFolioId = signal<string | null>(null);
@@ -1552,6 +1747,59 @@ export class ComercialInventoryCountComponent {
   readonly otraUnidad = signal<string>('');
   readonly unidadOtra = computed(() => this.unidad() === ComercialInventoryCountComponent.OTRA);
 
+  /** [ICR.Z1.3] Contrato §2 fila 3: «Caja de 24 piezas» · «Pieza» · «Caja (no sé cuántas piezas trae)». */
+  readonly presentacion = computed<string | null>(() => {
+    const us = this.resolved()?.units_available ?? [];
+    const u = this.unidad();
+    const op = us.find((o) => o.unit === u);
+    if (!op) return null;
+    const nativa = us.find((o) => o.es_nativa)?.unit ?? null;
+    const una = palabraDeUnidad(op.unit, 1);
+    const Una = una.charAt(0).toUpperCase() + una.slice(1);
+    if (op.es_nativa || op.factor === 1) return Una;
+    return op.factor != null ? `${Una} de ${op.factor} ${palabraDeUnidad(nativa, op.factor)}` : `${Una} (no sé cuántas piezas trae)`;
+  });
+
+  /** [ICR.Z1.3] Contrato §2 fila 12: lo anotado en el anaquel y conteo actuales, los últimos 5 (sin anaquel: los últimos 5). */
+  readonly feedDelAnaquel = computed(() => {
+    const r = this.rackActual();
+    const filas = r ? this.feed().filter((e) => (e.base.aisle_id ?? null) === (r.aisle_id ?? null) && e.base.capture_pass === r.pass) : this.feed();
+    return filas.slice(0, 5);
+  });
+
+  /** [ICR.Z1.3] Contrato §2 fila 11: cuántas cosas esperan una acción de la persona, y si la lista está abierta. */
+  readonly faltaAlgo = computed(() =>
+    this.ambiguos().length + this.faltaUnidad().length + this.avisos().length + this.rechazadasDelServidor().length
+    + this.reemplazadasLista().length + this.gruposFaseCambio().length + this.discarded().length);
+  readonly verFalta = signal(false);
+
+  /** [ICR.Z1.3] «Otra» abre el selector completo. */
+  readonly otraUnidadAbierta = signal(false);
+  /** [ICR.Z1.3] Los botones de unidad del producto en pantalla, con las más usadas con él en este teléfono. */
+  readonly botonesUnidad = computed(() => {
+    const r = this.resolved();
+    const usadas = this.capturasPropias()
+      .filter((c) => !!r?.product_id && c.product_id === r.product_id && !!c.unit)
+      .sort((a, b) => b.ts - a.ts)
+      .map((c) => c.unit as string);
+    return botonesDeUnidad(r?.units_available ?? [], usadas);
+  });
+  tocarUnidad(u: string) {
+    this.unidad.set(u);
+    this.otraUnidadAbierta.set(false);
+    this.alCambiarUnidad();
+    this.saltarACantidad();
+  }
+  abrirOtraUnidad() {
+    this.otraUnidadAbierta.set(true);
+  }
+  /** [ICR.Z1.3] La última unidad usada con ESTE producto en este teléfono, si el producto la ofrece. */
+  private ultimaUnidadUsada(productId: string | null | undefined, ofrecidas: readonly { unit: string }[]): string | null {
+    if (!productId) return null;
+    const ultima = [...this.capturasPropias()].filter((c) => c.product_id === productId && !!c.unit).sort((a, b) => b.ts - a.ts)[0];
+    return ultima?.unit && ofrecidas.some((o) => o.unit === ultima.unit) ? ultima.unit : null;
+  }
+
   /** `[ICR.M46]` Al salir de «otra unidad» se limpia, para no mandar un factor viejo. */
   alCambiarUnidad() {
     if (!this.unidadOtra()) this.otraUnidad.set('');
@@ -1590,7 +1838,7 @@ export class ComercialInventoryCountComponent {
           //    etiqueta. Antes se publicaba 1 y la opción se veía igual de confiable que
           //    las demás — de ahí salían 10 cajas guardadas como 10 piezas.
           : u.factor === null
-            ? `${u.unit} · equivalencia sin declarar`
+            ? `${u.unit} · no sé cuántas piezas trae`
             : u.factor === 1
               ? u.unit
               : `${u.unit} · 1 = ${u.factor} ${nativa}`,
@@ -1837,7 +2085,7 @@ export class ComercialInventoryCountComponent {
    * una cifra publicada que no se puede recorrer deja a la persona sabiendo que algo falta y
    * sin saber qué — y con eso no puede decidir si espera la señal o va a buscarla.
    */
-  readonly pendientesVisibles = signal<{ scan_uuid: string; quantity: number; barcode: string | null; product_id: string | null }[]>([]);
+  readonly pendientesVisibles = signal<{ scan_uuid: string; quantity: number; barcode: string | null; product_id: string | null; nombre: string | null }[]>([]);
 
   verPendientes() {
     if (this.pendientesVisibles().length) { this.pendientesVisibles.set([]); return; }
@@ -1846,6 +2094,8 @@ export class ComercialInventoryCountComponent {
     this.offline.pendingFor(id)
       .then((ps) => this.pendientesVisibles.set(ps.map((p) => ({
         scan_uuid: p.scan_uuid, quantity: p.quantity, barcode: p.barcode ?? null, product_id: p.product_id ?? null,
+        // [ICR.Z1.3] Nunca un UUID en pantalla: el nombre que este teléfono conoce de esa captura.
+        nombre: this.capturasPropias().find((c) => c.scan_uuid === p.scan_uuid)?.nombre ?? null,
       }))))
       .catch(() => { /* best-effort: la cifra ya esta, la lista es el desglose */ });
   }
@@ -2050,8 +2300,9 @@ export class ComercialInventoryCountComponent {
 
   private onScanned(raw: string) {
     this.code.set(raw.trim());
-    if (navigator.vibrate) navigator.vibrate(80);
     this.stopScan();
+    // ⛔ [ICR.Z1.3] La etiqueta de un nivel cambia de nivel: nunca se busca como producto.
+    if (this.atenderEtiqueta(raw)) return;
     this.resolveCode();
     setTimeout(() => {
       const el = this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null;
@@ -2105,6 +2356,9 @@ export class ComercialInventoryCountComponent {
     this.capturasPropias.set([]);
     // `[ICR.UI.8][ICR.Z1.14]` Lo pendiente de ESTE folio no se arrastra al siguiente.
     this.anaquelPorConfirmar.set(null);
+    // `[ICR.Z1.3]` El nivel y la ventana de niveles son del anaquel de ESTE folio.
+    this.nivelActual.set(null);
+    this.preguntaNiveles.set(null);
     this.corrigiendo.set(null);
     this.preguntaDobleToque.set(null);
     this.confirmandoVacio.set(false);
@@ -2173,6 +2427,9 @@ export class ComercialInventoryCountComponent {
    * Si queda algo pendiente —sin red, o el servidor no contesta— **no se niega terminar**:
    * la tarjeta de «fase terminada» lo dice en rojo con su número.
    */
+  /** [ICR.Z1.3] Confirmación de «Salir del conteo». */
+  readonly confirmandoSalida = signal(false);
+
   async finishCount() {
     const id = this.selectedFolioId();
     if (!id) return;
@@ -2547,8 +2804,8 @@ export class ComercialInventoryCountComponent {
           this.rackActual.set(null);
           // ⚠️ El hueco se DECLARA: sin rack se puede contar igual (cae en el montón), pero la
           // persona tiene que saber que está contando sin reparto, no creer que es lo normal.
-          this.colaAgotada.set('No se pudo pedir tu rack · estás contando sin reparto');
-          this.toast.add({ severity: 'warn', summary: 'Sin rack asignado', detail: e?.error?.message });
+          this.colaAgotada.set('No se pudo pedir tu anaquel: avisa al supervisor');
+          this.toast.add({ severity: 'warn', summary: 'Sin anaquel asignado', detail: e?.error?.message });
         },
       });
   }
@@ -2560,6 +2817,11 @@ export class ComercialInventoryCountComponent {
       const otro = this.rackActual()?.aisle_id !== r.rack.aisle_id || this.rackActual()?.pass !== r.rack.pass;
       this.rackActual.set(r.rack);
       this.colaAgotada.set(null);
+      // ⭐ `[ICR.Z1.3]` Otro anaquel = otro nivel: se fija al confirmar (la etiqueta lo dice). El mismo
+      //    anaquel refrescado conserva el nivel si sigue en su mapa.
+      const nivel = this.nivelActual();
+      if (otro || !(r.rack.niveles ?? []).some((n) => n.bin_id === nivel)) this.nivelActual.set(null);
+      if (otro) { this.preguntaNiveles.set(null); this.nivelesEscaneados.set(new Set()); }
       // ⭐⭐ `[ICR.UI.8]` Nunca cambia en silencio: un anaquel nuevo (o la otra vuelta del mismo)
       //    abre la ventana que bloquea hasta que la persona confirma que está ahí.
       if (otro) {
@@ -2598,17 +2860,275 @@ export class ComercialInventoryCountComponent {
     const nuevo = this.anaquelPorConfirmar();
     const leido = this.etiquetaEscaneada().trim();
     if (!nuevo || !leido) return;
-    if (esEtiquetaDelAnaquel(leido, nuevo.code)) { this.confirmarAnaquel(); return; }
+    // ⭐ `[ICR.Z1.3]` La etiqueta de un NIVEL (TC062) confirma el anaquel y fija ese nivel; la del
+    //    anaquel solo (TC06) lo confirma y arranca en el primer nivel pendiente.
+    const etiqueta = leerEtiqueta(leido, nuevo);
+    if (etiqueta?.tipo === 'nivel') { this.confirmarAnaquel(etiqueta.nivel.bin_id); return; }
+    // Un anaquel sin niveles en el mapa (o una cola vieja que no los manda) se confirma con cualquier etiqueta suya.
+    if (etiqueta && (etiqueta.tipo === 'anaquel' || !(nuevo.niveles ?? []).length)) { this.confirmarAnaquel(); return; }
     this.etiquetaNoEs.set(leido);
     this.etiquetaEscaneada.set('');
   }
 
-  /** «Ya estoy ahí». */
-  confirmarAnaquel() {
+  /**
+   * «Ya estoy ahí». ⭐ `[ICR.Z1.3]` Con un nivel escaneado, ése; sin etiqueta, el primer nivel
+   * pendiente del mapa (el contador empieza por el nivel 1, como pidió Edgar) — se ve grande arriba
+   * y se cambia escaneando la etiqueta del nivel o tocando la tira.
+   */
+  confirmarAnaquel(binId?: string) {
     this.anaquelPorConfirmar.set(null);
     this.etiquetaEscaneada.set('');
     this.etiquetaNoEs.set(null);
+    this.nivelActual.set(binId ?? nivelInicial(this.tira())?.bin_id ?? null);
+    if (binId) this.marcarEscaneado(binId);
     this.focusCode();
+  }
+
+  // ── ⭐⭐ `[ICR.Z1.3]` EL NIVEL ─────────────────────────────────────────────────────────────────
+  //
+  // Edgar, 2026-12-02: «primero se lee la etiqueta del rack con nivel, cuenta, termina y lee la
+  // etiqueta del nivel 2, y cuenta». El nivel viaja con cada captura (`bin_id`); cambiar de nivel
+  // es escanear su etiqueta en el mismo campo del código (cero toques) o tocarlo en la tira.
+
+  /** El nivel donde está contando (`warehouse_bins.id`). `null` = el anaquel no tiene niveles, o falta elegirlo. */
+  readonly nivelActual = signal<string | null>(null);
+  /** Los niveles de ESTE anaquel y vuelta cuya etiqueta se escaneó (o se tocó en la tira): visitados. */
+  readonly nivelesEscaneados = signal<ReadonlySet<string>>(new Set());
+  /** Los vacíos que ya se sabían al abrir la ventana: viajan junto con lo que se conteste. */
+  private vaciosYaSabidos: string[] = [];
+  private marcarEscaneado(binId: string) {
+    this.nivelesEscaneados.update((s) => new Set([...s, binId]));
+  }
+  /** La tira de niveles del anaquel: lo que dijo la cola + lo que esta persona capturó después. */
+  readonly tira = computed<NivelDeLaTira[]>(() =>
+    tiraDeNiveles(this.rackActual(), this.capturasPropias(), this.selectedFolioId(), this.nivelActual()));
+  /** «nivel 2 de 5», junto al código del anaquel. */
+  readonly rotuloNivel = computed(() => rotuloDelNivel(this.tira(), this.nivelActual()));
+  /** La ventana de «Terminé» con los niveles sin contar. `null` = cerrada. */
+  readonly preguntaNiveles = signal<NivelDeLaTira[] | null>(null);
+  readonly respuestasNiveles = signal<Record<string, RespuestaDeNivel>>({});
+
+  textoNivel(n: NivelDeLaTira): string {
+    return 'Nivel ' + (n.nivel ?? n.code) + ', ' + textoDelEstado(n.estado) + (n.actual ? ', aquí estás' : '');
+  }
+
+  /** Fallback de un toque: la etiqueta del nivel no se lee. */
+  elegirNivel(n: NivelDeLaTira) {
+    this.nivelActual.set(n.bin_id);
+    this.marcarEscaneado(n.bin_id);
+    this.focusCode();
+  }
+
+  /**
+   * ⛔ `[ICR.Z1.3]` **La etiqueta de un nivel NUNCA se toma como producto.** Si lo que entró por el
+   * campo del código es una etiqueta de este anaquel, cambia de nivel (o lo dice) y no busca
+   * producto. Devuelve `true` si lo atendió.
+   */
+  private atenderEtiqueta(raw: string): boolean {
+    const etiqueta = leerEtiqueta(raw.trim(), this.rackActual());
+    if (!etiqueta) return false;
+    this.anotado.set(null);
+    const r = this.rackActual();
+    this.code.set('');
+    this.resolved.set(null);
+    this.notFound.set(false);
+    this.candidatos.set([]);
+    if (etiqueta.tipo === 'nivel') {
+      this.nivelActual.set(etiqueta.nivel.bin_id);
+      this.marcarEscaneado(etiqueta.nivel.bin_id);
+      this.senal('reconocido');
+      this.toast.add({ severity: 'success', life: 1800, summary: (r?.code ?? '') + ' · ' + (this.rotuloNivel() ?? etiqueta.nivel.code) });
+    } else if (etiqueta.tipo === 'anaquel' || !this.tira().length) {
+      this.toast.add({
+        severity: 'info', life: 2500, summary: 'Es la etiqueta del anaquel',
+        detail: this.tira().length ? 'Escanea la del nivel donde vas a contar.' : 'Escanea el producto.',
+      });
+    } else {
+      this.senal('error');
+      this.toast.add({ severity: 'warn', life: 2500, summary: etiqueta.codigo + ' no es un nivel de ' + (r?.code ?? 'este anaquel'), detail: 'Toca el nivel en la tira.' });
+    }
+    this.focusCode();
+    return true;
+  }
+
+  /** «Nivel 4: ¿vacío?» → «Vacío» o «Me falta contarlo». Con todos «Vacío», cierra el anaquel solo. */
+  responderNivel(n: NivelDeLaTira, r: RespuestaDeNivel) {
+    const preguntados = this.preguntaNiveles();
+    if (!preguntados) return;
+    const respuestas = { ...this.respuestasNiveles(), [n.bin_id]: r };
+    this.respuestasNiveles.set(respuestas);
+    const d = decisionDeCierre(preguntados, respuestas);
+    if (!d) return;
+    this.preguntaNiveles.set(null);
+    if (!d.cerrar) {
+      this.nivelActual.set(d.volver_a);
+      this.toast.add({ severity: 'info', life: 2500, summary: 'Cuenta ' + (this.rotuloNivel() ?? 'ese nivel') });
+      this.focusCode();
+      return;
+    }
+    this.enviarCierre([...new Set([...this.vaciosYaSabidos, ...d.niveles_vacios])]);
+  }
+
+  /** [ICR.Z1.3] «Todos están vacíos»: un toque declara los niveles preguntados y cierra el anaquel. */
+  responderTodosVacios() {
+    const preguntados = this.preguntaNiveles();
+    if (!preguntados) return;
+    this.preguntaNiveles.set(null);
+    this.enviarCierre([...new Set([...this.vaciosYaSabidos, ...preguntados.map((n) => n.bin_id)])]);
+  }
+
+  cancelarPreguntaNiveles() {
+    this.preguntaNiveles.set(null);
+    this.focusCode();
+  }
+
+  /** La ventana nativa (`<dialog>` modal: página inerte, foco contenido, Esc la cierra). */
+  @ViewChild('nivelesDialog') nivelesDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild('nivelesEscaneo') nivelesEscaneo?: ElementRef<HTMLInputElement>;
+  readonly escaneoEnNiveles = signal('');
+  private readonly abrirVentanaDeNiveles = effect(() => {
+    const abierta = !!this.preguntaNiveles();
+    untracked(() => setTimeout(() => {
+      const d = this.nivelesDialog?.nativeElement;
+      if (!d) return;
+      if (abierta && !d.open) { try { d.showModal(); } catch { /* sin soporte: queda como bloque */ } this.nivelesEscaneo?.nativeElement?.focus(); }
+      if (!abierta && d.open) d.close();
+    }, 0));
+  });
+
+  /** Esc o el gesto de «atrás» cierran la ventana: es «Volver», y el foco vuelve al escaneo. */
+  alCerrarVentanaDeNiveles() {
+    if (this.preguntaNiveles()) this.cancelarPreguntaNiveles();
+  }
+
+  /**
+   * En la ventana de niveles el lector también manda: escanear la etiqueta de un nivel preguntado es
+   * «Me falta contarlo» (la persona ya está ahí), sin tocar nada.
+   */
+  alEscanearEnNiveles() {
+    const leido = this.escaneoEnNiveles().trim();
+    this.escaneoEnNiveles.set('');
+    const etiqueta = leerEtiqueta(leido, this.rackActual());
+    const n = etiqueta?.tipo === 'nivel' ? (this.preguntaNiveles() ?? []).find((x) => x.bin_id === etiqueta.nivel.bin_id) : null;
+    if (n) { this.senal('reconocido'); this.responderNivel(n, 'falta'); return; }
+    this.senal('error');
+  }
+
+  // ── ⭐ Criterios de Edgar para la pantalla del contador (2026-12-02): gente sin capacitación,
+  //    teléfono o tableta con LECTOR (teclea como teclado y manda Enter).
+
+  /** (1) Qué hacer ahora, en una línea. */
+  readonly instruccion = computed(() => instruccionDelContador({
+    anaquel: this.rackActual()?.aisle_id ? this.rackActual()?.code ?? null : null,
+    porConfirmar: !!this.anaquelPorConfirmar(),
+    tira: this.tira(),
+    nivelActual: this.nivelActual(),
+    productoEnPantalla: this.resolved()?.product_name ?? null,
+    preguntandoNiveles: !!this.preguntaNiveles(),
+  }));
+
+  /**
+   * ⭐ `[ICR.Z1.3]` (simulación del 2-dic) «Lo cuenta otro»: esa captura no entró al folio. Se quita de
+   * «llevas» (para que lo que se ve sea lo que quedó) y se dice sin rojo; el foco vuelve al escaneo.
+   * El anaquel se puede terminar igual: el par queda pendiente para otra persona.
+   */
+  private readonly atenderLoCuentaOtro = effect(() => {
+    const lista = this.offline.loCuentaOtro();
+    if (!lista.length) return;
+    untracked(() => {
+      const ids = new Set(lista.map((x) => x.scan_uuid));
+      this.capturasPropias.update((cs) => cs.map((c) => (ids.has(c.scan_uuid) ? { ...c, deshecha: true } : c)));
+      for (const x of lista) {
+        this.toast.add({ severity: 'info', life: 2500, summary: x.nombre ?? 'Este producto', detail: x.mensaje });
+        this.offline.quitarLoCuentaOtro(x.scan_uuid);
+      }
+      try { if (navigator.vibrate) navigator.vibrate([40, 40, 40]); } catch { /* sin vibración */ }
+      this.focusCode();
+    });
+  });
+
+  /** [ICR.Z1.3] Contrato §3: la confirmación persistente de la última captura. `null` = nada que mostrar. */
+  readonly anotado = signal<Anotado | null>(null);
+  /** [ICR.Z1.3] Contrato §2 fila 1: la nube del ancla (el aviso completo de la cola vive fuera de la jornada). */
+  readonly porSubir = computed(() => this.offline.pending());
+  readonly lineasAnotado = computed(() => { const a = this.anotado(); return a ? lineasDeAnotado(a) : null; });
+  /** «Deshacer» desde la tarjeta: la misma regla que el renglón de «lo anotado». */
+  deshacerAnotado() {
+    const a = this.anotado();
+    const fila = a ? this.feed().find((f) => f.ultima?.scan_uuid === a.scan_uuid) : null;
+    if (!fila) return;
+    this.anotado.set(null);
+    void this.deshacerUltima(fila);
+  }
+  palabraDeUnidad(u: string | null | undefined, n: number | null | undefined): string { return palabraDeUnidad(u, n); }
+
+  /** (6) «primer conteo», «segundo conteo». */
+  nombreDeVuelta(pass: number | null | undefined): string { return nombreDeVuelta(pass); }
+
+  /**
+   * (4) Con lector, el teclado en pantalla NO se abre sobre el campo de escaneo (`inputmode="none"`):
+   * el lector teclea igual. «Teclear» lo enciende para buscar a mano por SKU o nombre (sólo esta
+   * sesión: la pantalla no guarda nada en el equipo, `[ICR.T0]`).
+   */
+  readonly tecladoEnCodigo = signal<boolean>(false);
+  alternarTeclado() {
+    const v = !this.tecladoEnCodigo();
+    this.tecladoEnCodigo.set(v);
+    // Se re-enfoca para que el teléfono abra (o cierre) el teclado con el modo nuevo.
+    const el = this.codeInput?.nativeElement;
+    el?.blur();
+    setTimeout(() => el?.focus(), 30);
+  }
+
+  /**
+   * (5) Cada señal suena y vibra distinto (`conteo-senal.ts`): reconocido · anotado · pregunta · error.
+   * En la app nativa vibra `@capacitor/haptics` (iOS no tiene `navigator.vibrate`).
+   */
+  private readonly haptic = inject(HapticService);
+  private audio: AudioContext | null = null;
+  senal(tipo: TipoDeSenal) {
+    const s = SENALES[tipo];
+    try { if (navigator.vibrate) navigator.vibrate(s.vibrar); } catch { /* sin vibración web */ }
+    if (s.haptic === 'light' || s.haptic === 'medium') void this.haptic.impact(s.haptic);
+    else void this.haptic.notification(s.haptic);
+    try {
+      const Ctx = window.AudioContext;
+      if (!Ctx) return;
+      this.audio ??= new Ctx();
+      const ctx = this.audio;
+      let t = ctx.currentTime;
+      for (const [hz, ms] of s.tonos) {
+        const osc = ctx.createOscillator();
+        const vol = ctx.createGain();
+        osc.frequency.value = hz;
+        vol.gain.setValueAtTime(0.08, t);
+        vol.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+        osc.connect(vol).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + ms / 1000 + 0.01);
+        t += ms / 1000 + 0.03;
+      }
+    } catch { /* sin audio: queda la vibración y lo visual */ }
+  }
+
+  /**
+   * (3) ⛔ El Enter del lector NUNCA confirma una cantidad. Los instantes de los dígitos tecleados en
+   * la cantidad desde la última pausa: a ritmo de lector es un código que cayó en el campo equivocado.
+   */
+  private teclasEnCantidad: number[] = [];
+  private codigoEnCantidad(): void {
+    this.qty.set(null);
+    this.teclasEnCantidad = [];
+    this.senal('error');
+    this.toast.add({
+      severity: 'warn', life: 2500,
+      summary: 'Eso parece un código, no una cantidad. ¿Cuántas hay?',
+      detail: 'No se guardó. Teclea cuántas hay' + (this.resolved()?.product_name ? ' de ' + this.resolved()?.product_name : '') + '.',
+    });
+    setTimeout(() => {
+      const el = this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null;
+      if (el) { el.value = ''; el.focus(); }
+    }, 30);
   }
 
   /** `[ICR.Z1.15]` Pidiendo confirmar «Está vacío». */
@@ -2662,12 +3182,37 @@ export class ComercialInventoryCountComponent {
    * ⭐ `[ICR.M8b]` **«Terminé» cierra y trae el siguiente en el mismo viaje.** Un toque por rack,
    * no tres. El servidor decide cuál sigue, en orden de recorrido.
    */
-  terminarRack() {
+  async terminarRack() {
+    const id = this.selectedFolioId();
+    if (!id || this.cerrandoRack()) return;
+    // ⭐⭐ `[ICR.Z1.3]` Con niveles en el mapa, «Terminé» pregunta por cada nivel sin contar en UNA
+    //    ventana («Nivel 4: ¿vacío?»). Antes se sube lo pendiente: el servidor decide con lo que ve.
+    if (this.tira().length) {
+      this.cerrandoRack.set(true);
+      try { await this.offline.flush(); } catch { /* lo que no subió lo cuenta el servidor como falta: lo dirá */ }
+      this.cerrandoRack.set(false);
+      const sinVisitar = nivelesSinVisitar(this.tira());
+      // Lo que se escaneó (o se tocó) y no tiene captura se miró y estaba vacío: se declara solo.
+      const { preguntar, vaciosSolos } = repartirSinVisitar(sinVisitar, this.nivelesEscaneados());
+      if (preguntar.length) { this.vaciosYaSabidos = vaciosSolos; this.abrirPreguntaNiveles(preguntar); return; }
+      this.enviarCierre(vaciosSolos);
+      return;
+    }
+    this.enviarCierre();
+  }
+
+  private abrirPreguntaNiveles(niveles: NivelDeLaTira[]) {
+    this.respuestasNiveles.set({});
+    this.preguntaNiveles.set(niveles);
+  }
+
+  /** Cierra el anaquel. `nivelesVacios` presente (aunque sea []) = esta pantalla cuenta por nivel. */
+  private enviarCierre(nivelesVacios?: string[]) {
     const id = this.selectedFolioId();
     const actual = this.rackActual();
     if (!id || this.cerrandoRack()) return;
     this.cerrandoRack.set(true);
-    this.svc.rackFinish(id, actual?.aisle_id ?? null)
+    this.svc.rackFinish(id, actual?.aisle_id ?? null, nivelesVacios ? { niveles_vacios: nivelesVacios } : {})
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
@@ -2688,14 +3233,14 @@ export class ComercialInventoryCountComponent {
           if (typeof faltan === 'number' && faltan > 0) {
             this.toast.add({
               severity: 'warn',
-              life: 8000,
+              life: 2500,
               summary: (actual ? actual.code + ': ' : '') + 'faltan ' + faltan + ' producto(s)',
-              detail: 'El catálogo los ubica en ese rack y no los contaste. Si ya no están ahí, sigue.',
+              detail: 'Según el mapa están en ese anaquel y no los contaste. Si ya no están ahí, sigue.',
             });
           } else {
             this.toast.add({
               severity: 'success',
-              summary: actual ? 'Listo ' + actual.code : 'Rack cerrado',
+              summary: actual ? 'Listo ' + actual.code : 'Anaquel cerrado',
               detail: sig ? 'Sigue ' + sig.code : (r.siguiente?.motivo ?? 'No queda rack libre'),
             });
           }
@@ -2703,7 +3248,16 @@ export class ComercialInventoryCountComponent {
         },
         error: (e) => {
           this.cerrandoRack.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se pudo cerrar el rack', detail: e?.error?.message });
+          // ⛔ `[ICR.Z1.3]` El servidor vio niveles sin contar (p. ej. una captura que no subió): se
+          //    preguntan esos mismos. El anaquel sigue siendo tuyo.
+          const cuerpo = (e as { error?: { code?: string; message?: string; niveles?: { bin_id: string }[] } })?.error;
+          if (cuerpo?.code === 'NIVELES_SIN_DECLARAR' && Array.isArray(cuerpo.niveles)) {
+            const ids = new Set(cuerpo.niveles.map((n) => n.bin_id));
+            const faltan = this.tira().filter((n) => ids.has(n.bin_id)).map((n) => ({ ...n, estado: 'pendiente' as const }));
+            if (faltan.length) { this.abrirPreguntaNiveles(faltan); return; }
+          }
+          if (cuerpo?.code === 'NIVEL_VACIO_CON_CAPTURAS') this.pedirRack(); // la tira se refresca
+          this.toast.add({ severity: 'warn', summary: 'No se pudo cerrar el anaquel', detail: cuerpo?.message ?? e?.error?.message });
         },
       });
   }
@@ -2836,6 +3390,8 @@ export class ComercialInventoryCountComponent {
 
   onCodeEnter() {
     if (!this.code()) return;
+    // ⛔ [ICR.Z1.3] La etiqueta de un nivel (TC062) cambia de nivel y NUNCA se toma como producto.
+    if (this.atenderEtiqueta(this.code())) return;
     this.resolveCode();
     // El lector mandó Enter tras el código → saltar a cantidad.
     const el = this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null;
@@ -2847,6 +3403,7 @@ export class ComercialInventoryCountComponent {
    *  Offline / falla: cae al cache local. Si no hay nada, igual se puede
    *  registrar por barcode (se resuelve en el server al sincronizar). */
   private resolveCode() {
+    this.anotado.set(null); // [ICR.Z1.3] la tarjeta «Anotado» se va con el siguiente escaneo
     const barcode = this.code().trim();
     const id = this.selectedFolioId();
     if (!barcode) { this.resolved.set(null); this.notFound.set(false); this.candidatos.set([]); return; }
@@ -2865,8 +3422,11 @@ export class ComercialInventoryCountComponent {
       .subscribe({
         next: (p) => {
           this.resolved.set(p);
-          // `[IC.F24]` Por defecto, la del código que trae el SKU.
-          this.unidad.set(p?.unit_default ?? null);
+          this.senal('reconocido'); // [ICR.Z1.3] (5) escaneo reconocido
+          // `[IC.F24]` Por defecto, la del código que trae el SKU. [ICR.Z1.3] Si este teléfono ya
+          //    contó este producto, la última unidad usada (el contrato: «la última usada viene marcada»).
+          this.otraUnidadAbierta.set(false);
+          this.unidad.set(this.ultimaUnidadUsada(p?.product_id, p?.units_available ?? []) ?? p?.unit_default ?? null);
           this.unidadConfirmada.set(true);
           this.resolving.set(false);
           if (id) this.offline.cacheProduct(id, {
@@ -2899,6 +3459,7 @@ export class ComercialInventoryCountComponent {
           this.resolving.set(false);
           this.notFound.set(true);
           this.devolverFocoAlCodigo();
+          this.senal('error'); // [ICR.Z1.3] (5) escaneo no reconocido
         },
       });
   }
@@ -2953,7 +3514,20 @@ export class ComercialInventoryCountComponent {
   }
 
   onQtyKey(event: KeyboardEvent) {
-    if (event.key === 'Enter') this.submit();
+    // ⛔ [ICR.Z1.3] (3) Un código tecleado por el lector en la cantidad no se confirma con su Enter.
+    if (/^[0-9]$/.test(event.key)) {
+      const ahora = performance.now();
+      const ultima = this.teclasEnCantidad[this.teclasEnCantidad.length - 1];
+      if (ultima != null && ahora - ultima > 400) this.teclasEnCantidad = [];
+      this.teclasEnCantidad.push(ahora);
+      return;
+    }
+    if (event.key === 'Enter') {
+      const sospecha = pareceEscaneoEnCantidad(this.teclasEnCantidad, this.qty());
+      this.teclasEnCantidad = [];
+      if (sospecha) { event.preventDefault(); this.codigoEnCantidad(); return; }
+      this.submit();
+    }
   }
 
   /**
@@ -2985,12 +3559,22 @@ export class ComercialInventoryCountComponent {
   async submit() {
     // ⛔ `[ICR.UI.8]` Con la ventana de cambio abierta no se registra: la persona todavía no
     //    confirmó en qué anaquel está, y la captura caería en uno de los dos sin saber cuál.
-    if (this.anaquelPorConfirmar()) return;
+    if (this.anaquelPorConfirmar() || this.preguntaNiveles()) return;
     const id = this.selectedFolioId();
     const barcode = this.code().trim();
     const quantity = this.qty();
+    // ⛔ `[ICR.Z1.3]` La etiqueta de un nivel NUNCA se guarda como producto, ni con Enter en la cantidad.
+    if (barcode && this.atenderEtiqueta(barcode)) return;
     if (!id || !barcode || quantity === null || quantity === undefined) return;
     if (this.submitting()) return;
+    // ⛔ (3) Un código de barras en la cantidad: el campo lo topa en 1,000,000 y ese número no se guarda.
+    if (pareceEscaneoEnCantidad([], quantity) || quantity >= this.TOPE_CANTIDAD) { this.codigoEnCantidad(); return; }
+    // ⭐ `[ICR.Z1.3]` Un anaquel con niveles necesita saber en cuál: no se adivina.
+    if (this.tira().length && !this.nivelActual()) {
+      this.senal('error');
+      this.toast.add({ severity: 'warn', life: 2500, summary: this.instruccion(), detail: 'O toca el nivel en la tira de arriba.' });
+      return;
+    }
 
     // ⭐⭐ `[ICR.Z1.14]` Lo normal SUMA; «Corregir» reemplaza. Y antes de sumar, el candado de
     //    doble toque: misma cantidad, producto y anaquel en menos de 60 s pregunta «¿Otra vez 9?».
@@ -3035,6 +3619,11 @@ export class ComercialInventoryCountComponent {
     // El envío no cambia: si hay `product_id`, viaja ése.
     const codigoEscaneado = /^\d{6,14}$/.test(barcode) ? barcode : null;
 
+    // ⭐ `[ICR.Z1.3]` El nivel: donde está contando; al «Corregir», el de la captura que se corrige
+    //    (si es de este anaquel). Atributo, no identidad: no cambia qué suma ni qué reemplaza.
+    const delCorregido = corrigiendo?.base.bin_id && this.tira().some((n) => n.bin_id === corrigiendo.base.bin_id) ? corrigiendo.base.bin_id : null;
+    const binId = delCorregido ?? this.nivelActual();
+
     // 1) Local primero — el escaneo nunca se pierde aunque no haya red.
     await this.offline.queueScan({
       scan_uuid: scanUuid, count_id: id,
@@ -3050,6 +3639,7 @@ export class ComercialInventoryCountComponent {
       capture_pass: capturePass,
       // ⭐ `[ICR.Z1.14]` Qué ES: suma (lo normal) o «Corregir».
       capture_kind: tipo,
+      bin_id: binId,
     });
     /*
       ⭐⭐ `[ICR.M50]` **Una corrección deja UN renglón, no dos.**
@@ -3077,9 +3667,25 @@ export class ComercialInventoryCountComponent {
       product_id: productId, barcode: productId ? codigoEscaneado : barcode,
       sku: r?.sku ?? null, nombre: r?.product_name ?? barcode,
       aisle_id: this.rackElegido(), capture_pass: capturePass,
-      cantidad: quantity, unit: this.unidadEnviada(), tipo, deshecha: false, ts: Date.now(),
+      cantidad: quantity, unit: this.unidadEnviada(), tipo, deshecha: false, ts: Date.now(), bin_id: binId,
     }].slice(-400));
+    // ⭐ [ICR.Z1.3] Contrato §3: la tarjeta «Anotado» se queda hasta el siguiente escaneo (no es un toast).
+    {
+      const nueva = this.capturasPropias().find((c) => c.scan_uuid === scanUuid);
+      const acum = nueva ? acumuladoPropio(this.capturasPropias(), nueva) : null;
+      const conv = this.conversion();
+      const nivel = this.tira().find((n) => n.bin_id === binId);
+      this.anotado.set({
+        scan_uuid: scanUuid, nombre: r?.product_name || r?.sku || barcode, cantidad: quantity, unidad: this.unidadEnviada(),
+        piezas: conv ? conv.total : null, sinEquivalencia: this.sinEquivalencia(),
+        anaquel: this.rackActual()?.aisle_id ? this.rackActual()?.code ?? null : null,
+        nivel: nivel ? 'nivel ' + (nivel.nivel ?? nivel.code) : null,
+        llevas: acum && !acum.vivas.some((c) => (c.unit ?? null) !== (this.unidadEnviada() ?? null)) ? acum.total : null,
+        sumo: (acum?.partes.length ?? 0) > 1, sinSenal: !this.offline.online(),
+      });
+    }
     this.corrigiendo.set(null);
+    this.senal('anotado'); // [ICR.Z1.3] (5) distinto de «reconocido»: la captura quedó guardada
     // 3) Limpiar para el próximo escaneo — no esperamos a la red.
     this.code.set('');
     this.qty.set(null);
@@ -3106,6 +3712,35 @@ export class ComercialInventoryCountComponent {
   /** `[ICR.Z1.14]` La persona ya contestó «Sumar»: la siguiente captura no vuelve a preguntar. */
   private sumarSinPreguntar = false;
   readonly preguntaDobleToque = signal<{ cantidad: number; previa: CapturaPropia; segundos: number } | null>(null);
+
+  @ViewChild('dobleDialog') dobleDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild('dobleEscaneo') dobleEscaneo?: ElementRef<HTMLInputElement>;
+  readonly escaneoEnDoble = signal('');
+  readonly dobleEscaneoNo = signal(false);
+  /**
+   * [ICR.Z1.3] La pregunta abre un dialog MODAL con su señal («pregunta»). El foco va a un campo del
+   * lector dentro del dialog: si fuera a «Sumar», el Enter del lector lo contestaría solo.
+   */
+  private readonly abrirPreguntaDoble = effect(() => {
+    const abierta = !!this.preguntaDobleToque();
+    untracked(() => {
+      this.dobleEscaneoNo.set(false);
+      if (abierta) this.senal('pregunta');
+      setTimeout(() => {
+        const d = this.dobleDialog?.nativeElement;
+        if (!d) return;
+        if (abierta && !d.open) { try { d.showModal(); } catch { /* sin soporte */ } this.dobleEscaneo?.nativeElement?.focus(); }
+        if (!abierta && d.open) d.close();
+      }, 0);
+    });
+  });
+  /** Un escaneo con la pregunta abierta NO la contesta. */
+  alEscanearEnDoble() {
+    this.escaneoEnDoble.set('');
+    this.dobleEscaneoNo.set(true);
+    this.senal('error');
+    this.dobleEscaneo?.nativeElement?.focus();
+  }
 
   /** «Sumar»: sí había más. Se registra igual que siempre, sin volver a preguntar. */
   sumarDobleToque() {
@@ -3147,9 +3782,9 @@ export class ComercialInventoryCountComponent {
 
   slotLabel(slot: string): string {
     // `[ICR.T0]` Guardada sin fase: sube sola en cuanto se lea la fase del folio.
-    if (slot === 'sin_fase') return 'esperando la fase';
-    if (slot === 'count_1') return '1er conteo';
-    if (slot === 'count_2') return '2do conteo';
+    if (slot === 'sin_fase') return 'esperando su conteo';
+    if (slot === 'count_1') return 'primer conteo';
+    if (slot === 'count_2') return 'segundo conteo';
     return 'reconteo';
   }
 }
