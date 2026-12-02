@@ -552,6 +552,10 @@ interface CandidatoDeBusqueda {
                 <input #etiquetaInput id="ic-cambio-etiqueta" pInputText type="text" class="ic-input ic-cambio-input"
                        inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"
                        [(ngModel)]="etiquetaEscaneada" (keydown.enter)="alEscanearEnLaVentana()" />
+                <!-- [ICR.Z1.20] Sin lector, la etiqueta se lee con la CÁMARA del teléfono (Edgar, 2-dic). -->
+                @if (scanSupported()) {
+                  <button pButton type="button" severity="secondary" [outlined]="true" class="ic-cambio-camara" (click)="etiquetaConCamara()"><span class="p-button-icon p-button-icon-left pi pi-camera" aria-hidden="true"></span><span class="p-button-label">Usar la cámara</span></button>
+                }
                 @if (etiquetaNoEs(); as otra) {
                   <p class="ic-cambio-no" role="alert">@if (esCodigoDeProducto(otra)) {Eso es un producto. Escanea la etiqueta del anaquel {{ nuevo.code }}.} @else {{{ otra }} no es una etiqueta de {{ nuevo.code }}.}</p>
                 }
@@ -1713,6 +1717,7 @@ interface CandidatoDeBusqueda {
     .ic-cambio-input { width: 100%; min-height: 48px; border: 1px solid var(--fg-2, #52525B); }
     .ic-cambio-no { font-size: var(--fs-sm, .875rem); font-weight: 600; color: var(--bad-fg, #dc2626); }
     .ic-cambio-ok { width: 100%; min-height: 48px; justify-content: center; }
+    .ic-cambio-camara { width: 100%; min-height: 44px; justify-content: center; }
 
     /* [ICR.Z1.13] Aviso, no negacion: ambar suave, sin boton (no hay nada que arreglar). */
     .ic-mapa { display: flex; align-items: center; gap: .45rem; margin-top: .4rem; padding: .45rem .7rem; border-radius: var(--r-md, 12px); font-size: var(--fs-sm, .875rem); background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); }
@@ -2564,7 +2569,34 @@ export class ComercialInventoryCountComponent {
     }, 80);
   }
 
+  /**
+   * ⭐ `[ICR.Z1.20]` La etiqueta del anaquel con la CÁMARA (sin lector). La ventana modal deja la
+   * página inerte, así que se cierra mientras la cámara lee; lo leído se valida como si lo hubiera
+   * tecleado el lector, y si no confirma (o se cancela) la ventana vuelve a abrirse con su aviso.
+   */
+  readonly camaraParaEtiqueta = signal(false);
+  etiquetaConCamara() {
+    this.camaraParaEtiqueta.set(true);
+    this.cambioDialog?.nativeElement?.close();
+    void this.startScan();
+  }
+  private reabrirVentanaDeAnaquel() {
+    const d = this.cambioDialog?.nativeElement;
+    if (this.anaquelPorConfirmar() && d && !d.open) {
+      try { d.showModal(); } catch { /* sin soporte */ }
+      this.etiquetaInput?.nativeElement?.focus();
+    }
+  }
+
   private onScanned(raw: string) {
+    if (this.camaraParaEtiqueta()) {
+      this.camaraParaEtiqueta.set(false);
+      this.stopScan();
+      this.etiquetaEscaneada.set(raw.trim());
+      this.reabrirVentanaDeAnaquel();
+      this.alEscanearEnLaVentana();
+      return;
+    }
     this.code.set(raw.trim());
     this.stopScan();
     // ⛔ [ICR.Z1.3] La etiqueta de un nivel cambia de nivel: nunca se busca como producto.
@@ -2581,6 +2613,8 @@ export class ComercialInventoryCountComponent {
     detenerLector(this.controls);
     this.controls = undefined;
     this.reader = undefined;
+    // `[ICR.Z1.20]` Cancelar la cámara de la etiqueta regresa a la ventana del anaquel.
+    if (this.camaraParaEtiqueta()) { this.camaraParaEtiqueta.set(false); this.reabrirVentanaDeAnaquel(); }
   }
 
   private loadFolios() {
