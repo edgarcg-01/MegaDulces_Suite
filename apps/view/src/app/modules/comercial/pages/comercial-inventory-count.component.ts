@@ -47,6 +47,7 @@ import {
   type Anotado, type NivelDeLaTira, type RespuestaDeNivel,
 } from './conteo-niveles';
 import { SENALES, type TipoDeSenal } from './conteo-senal';
+import { guardarAnotadoDelTelefono, leerAnotadoDelTelefono } from './conteo-anotado-del-telefono';
 import { loContasteEnElPrimero, textoNoSeAnoto } from './conteo-no-anotado';
 // `[ICR.Z1.18]` La hoja «Buscar producto» (agente T): búsqueda en vivo, «En este anaquel» primero, sin señal.
 import { BuscadorDeProductoConteoComponent, type ProductoElegidoDelBuscador } from '../components/buscador-de-producto-conteo.component';
@@ -2424,6 +2425,12 @@ export class ComercialInventoryCountComponent {
   private appStateHandle?: PluginListenerHandle;
 
   constructor() {
+    // `[ICR.Z1.25]` Cada cambio de lo anotado se guarda en el teléfono (sólo del folio ya cargado).
+    effect(() => {
+      const id = this.selectedFolioId();
+      const cs = this.capturasPropias();
+      if (id && this.anotadoCargadoDe === id) guardarAnotadoDelTelefono(id, untracked(() => this.auth.user()?.sub ?? null), cs);
+    });
     /*
       ⭐ `[ICR.T0]` **Al recargar la sesión o los permisos, las rechazadas se reintentan solas.**
       Un 403 «no estás asignado» o «sesión sin usuario» se arregla del lado del servidor; cuando
@@ -2669,6 +2676,8 @@ export class ComercialInventoryCountComponent {
             this.refreshDiscarded();
             this.refreshCatalogoLocal();
             this.refreshAmbiguos();
+            // `[ICR.Z1.25]` Lo anotado en este teléfono y, si la jornada seguía activa, retomarla.
+            this.retomarFolio(open[0].id);
             // `[ICR.M8b]` El rack NO se pide acá: entrar a la pantalla no es estar contando, y
             // pedirlo lo bloquearía a nombre de alguien que todavía no empezó — dejando al resto
             // del equipo sin ese rack. Se pide al iniciar la jornada (`startCount`).
@@ -2712,6 +2721,30 @@ export class ComercialInventoryCountComponent {
     this.rackActual.set(null);
     this.colaAgotada.set(null);
     this.puedoUnirme.set([]);
+    const id = this.selectedFolioId();
+    if (id) this.retomarFolio(id);
+  }
+
+  /**
+   * ⭐⭐ `[ICR.Z1.25]` Edgar, prueba de campo 2-dic: *«se cierra y muchas veces regresa a "iniciar
+   * conteo"»*. Al entrar a un folio: (1) se recarga la lista de lo anotado en ESTE teléfono por esta
+   * persona; (2) si el SERVIDOR dice que su jornada sigue activa en la vuelta actual, se retoma sola
+   * (`startCount` es idempotente y la cola le devuelve el anaquel que ya tenía). La fase y el
+   * anaquel siguen saliendo del servidor (`[ICR.T0]`); el teléfono sólo guarda la lista.
+   */
+  private anotadoCargadoDe: string | null = null;
+  private retomarFolio(id: string): void {
+    const uid = this.auth.user()?.sub ?? null;
+    this.capturasPropias.set(leerAnotadoDelTelefono(id, uid));
+    this.anotadoCargadoDe = id;
+    if (!uid || !this.offline.online()) return;
+    this.svc.inventorySessions(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (ss) => {
+        const activa = (ss ?? []).some((x) => x.user_id === uid && x.status === 'active');
+        if (activa && this.selectedFolioId() === id && !this.sessionActive() && !this.starting()) this.startCount();
+      },
+      error: () => { /* sin lectura: se queda en «Iniciar conteo», que también retoma */ },
+    });
   }
 
   startCount() {
