@@ -72,12 +72,13 @@ Cuando ya no quedan anaqueles del primer conteo por empezar, el supervisor te da
 
 ## Si eres CAPITÁN
 
-1. **Abrir el folio** (con la tienda cerrada): Almacén → Inventarios físicos → **«Abrir folio»** → almacén Yurécuaro, tipo **Total**, **capitán** (tú). El resto ya viene puesto.
-2. **Imprime el acta de corte** desde el folio y fírmala con el encargado.
-3. Asigna contadores, supervisores y **la zona de cada supervisor**.
-4. Decide la comida (dos turnos) y las excepciones; firma las actas de cobertura.
-5. **Cierre:** lo hace alguien con la llave de cierre que no contó ni resolvió diferencias. Si el sistema pide **segunda firma**, la da otra persona de Contraloría.
-6. **Reporte final:** en el folio, **«Reporte final»**. **Ajuste a Kepler:** en el folio, **«Ajuste a Kepler»** (Sistemas).
+1. **Antes de abrir, 5 minutos de vuelta por la tienda y la bodega:** busca mercancía fuera de un anaquel etiquetado (tarimas en pasillo, cajas arriba de los anaqueles, exhibidores, rincones). Acomódala en un anaquel con etiqueta; si no se puede, avisa a los contadores que la cuenten parados en el anaquel etiquetado más cercano. Lo que nadie escanea, el sistema lo pone en cero.
+2. **Abrir el folio** (con la tienda cerrada): Almacén → Inventarios físicos → **«Abrir folio»** → almacén Yurécuaro, tipo **Total**, **capitán** (tú). El resto ya viene puesto.
+3. **Imprime el acta de corte** desde el folio y fírmala con el encargado.
+4. Asigna contadores, supervisores y **la zona de cada supervisor**.
+5. Decide la comida (dos turnos) y las excepciones; firma las actas de cobertura.
+6. **Cierre:** lo hace alguien con la llave de cierre que no contó ni resolvió diferencias. Si el sistema pide **segunda firma**, la da otra persona de Contraloría.
+7. **Reporte final:** en el folio, **«Reporte final»**. **Ajuste a Kepler:** en el folio, **«Ajuste a Kepler»** (Sistemas).
 
 ## Si eres ENCARGADO DE LA TIENDA
 
