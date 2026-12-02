@@ -45,3 +45,17 @@ folio y aviso de instalación → integración. **Ronda 2:** el PM vuelve a capt
 | Detalle del folio | 3→4 | 🔴 → ✅ El texto «lo no contado no se toma como cero» (falso con cuadre a cero) se cambió por «Para cerrar: firma el acta de cada conteo; lo que nadie encontró pasa a cero después del recuento» | pm-50, pm-52 |
 | Contador | 2 | ✅ «No se anotó…» azul; código desconocido corrido; sin cantidad antes del producto · 🔴 «Anotar» seguía fuera con teclado | pm-40…44 |
 | Contador | 3 | ✅ «Anotar» dentro de la vista a 390×490 (termina en 487 px); todos los 🟠 y 🟡 resueltos · 🟠 pendientes: la presentación se corta en la línea del producto y el margen es de 3 px (con 4 unidades se parte en dos renglones) | pm-60…64 |
+| Contador | 4 | 🔴 → ✅ Con la captura mixta, «Agregar otra unidad» empujaba «Anotar» a 493.6 px (fuera de 490). L lo bajó debajo de «Anotar», la línea del producto sustituye a la instrucción y el aire bajó a 4 px. Medido con Kinder en cajas, cantidad 3 tecleada: «Anotar 3 cajas = 72 piezas» termina en 423 px, 66 px dentro; presentación «Caja de 24 piezas» completa en su renglón; cuatro unidades en un renglón; claro y oscuro | pm-72 (rojo), pm-73…75 |
+
+**Lección de instrumento (ronda 4):** `locator.fill()` de Playwright pone el valor sin las teclas, y la
+cantidad no se registra: la cuenta desaparece y «Anotar» se deshabilita. Parece una regresión y no lo
+es. El lector y el teclado escriben con teclas, así que la medida válida es con `keyboard.type`.
+
+## Pendiente: ICR.Z1.17 · código desconocido o equivocado
+
+Hueco encontrado el 2-dic por la pregunta de Edgar («¿y si no sé el SKU y el código de barras está mal?»):
+(a) con señal, un código desconocido no se podía anotar y el supervisor no se enteraba, así que el
+producto pasaba a cero; (b) un código dado de alta en otro producto en Kepler se anotaba como ese otro
+producto, sin forma de decir «no es este». Las dos vueltas repiten el error, así que nadie lo veía.
+Contador → L («¿No es este producto?», «anótalo sin nombre»); supervisor, bloqueo del acta y lectura de
+códigos cruzados → S; lista «corregir en Kepler» en el informe final → K.
