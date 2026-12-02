@@ -42,6 +42,11 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // ve en Pagos. Medido en prod el 2026-11-26: los 3 roles que la reciben (tesoreria, finanzas_operativo, finanzas) tienen
   // FINANCE_PAYMENTS_VER, así que NINGUNO rebota.
   { perm: Permission.FINANCE_CHARGE_CONTRACTS_GESTIONAR, url: '/finanzas/calendario-pagos', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_PAYMENTS_VER (los 3 roles con la llave la tienen)' },
+  // `[CSU.41]` Convertir los tickets sin factura (encolar la U-D-12 que la Suite escribe en Kepler) es una ACCIÓN sobre los
+  // días que la persona ya ve en Cortes: sin verlos no hay qué confirmar, y la API de la pestaña (días, simular, pólizas)
+  // exige FINANCE_CORTES_VER. Medido en prod el 2026-12-02: 0 de 45 roles activos tienen la llave (D7, sin repartir) y 13
+  // tienen VER; quien la reparta la da junto con VER, así que NINGUNO rebota.
+  { perm: Permission.FINANCE_CORTES_CONVERTIR, url: '/finanzas/cortes-sucursales', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_CORTES_VER (hoy ningún rol tiene la llave: D7)' },
   // `[ALC]` Escribir la ficha del cliente en Kepler es una ACCIÓN sobre una solicitud ya lista:
   // sin ver el alta no hay nada que escribir. Medido en prod el 2026-11-15: los 42 roles que
   // tienen la llave tienen además una de las tres de entrada, así que NINGUNO rebota.
