@@ -161,7 +161,10 @@ describe.skipIf(!ACTIVO)('ensayo contra los Kepler reales (ROLLBACK, no escribe)
       const muestra = (await k.query(
         `SELECT btrim(m.c10) prov, btrim(d.c8) sku, btrim(d.c10) nombre
            FROM md.kdm1 m JOIN md.kdm2 d ON d.c1=m.c1 AND d.c2=m.c2 AND d.c3=m.c3 AND d.c4=m.c4 AND d.c5=m.c5 AND d.c6=m.c6
+           JOIN md.kdii k ON btrim(k.c1) = btrim(d.c8)
           WHERE m.c1=$1 AND m.c2='X' AND m.c3='A' AND btrim(m.c4::text) IN ('30','35') AND btrim(m.c11) NOT LIKE 'RQ-%'
+            -- [PQ.112.8] un producto cuya ficha tiene CJA: sin ella el sink rechaza, y eso no es lo que mide este caso.
+            AND 'CJA' IN (upper(btrim(k.c11)), upper(btrim(k.c80)), upper(btrim(k.c83)))
           ORDER BY m.c9 DESC LIMIT 1`, [s])).rows[0];
       expect(muestra, `el servidor ${s} no tiene ninguna compra de la que tomar proveedor`).toBeTruthy();
       const antes = await contar(k, s, 'X', 'A', '30');
@@ -185,7 +188,10 @@ describe.skipIf(!ACTIVO)('ensayo contra los Kepler reales (ROLLBACK, no escribe)
       const muestra = (await k.query(
         `SELECT btrim(m.c10) prov, btrim(d.c8) sku, btrim(d.c10) nombre
            FROM md.kdm1 m JOIN md.kdm2 d ON d.c1=m.c1 AND d.c2=m.c2 AND d.c3=m.c3 AND d.c4=m.c4 AND d.c5=m.c5 AND d.c6=m.c6
+           JOIN md.kdii k ON btrim(k.c1) = btrim(d.c8)
           WHERE m.c1=$1 AND m.c2='X' AND m.c3='A' AND btrim(m.c4::text) IN ('30','35') AND btrim(m.c11) NOT LIKE 'RQ-%'
+            -- [PQ.112.8] un producto cuya ficha tiene CJA: sin ella el sink rechaza, y eso no es lo que mide este caso.
+            AND 'CJA' IN (upper(btrim(k.c11)), upper(btrim(k.c80)), upper(btrim(k.c83)))
           ORDER BY m.c9 DESC LIMIT 1`, [s])).rows[0];
       const antes = await contar(k, s, 'X', 'A', '35');
       const r = await adapter!.entregar({
@@ -206,7 +212,9 @@ describe.skipIf(!ACTIVO)('ensayo contra los Kepler reales (ROLLBACK, no escribe)
       if (!process.env[`KEPLER_REQ_TEMPLATE_FOLIO_${s}`] && s !== '00') ctx.skip();
       const k = new Client({ connectionString: process.env[`KEPLER_PUSH_URL_${s}`], statement_timeout: 20000 });
       await k.connect();
-      const sku = (await k.query(`SELECT btrim(c1) sku, btrim(c2) nombre FROM md.kdii WHERE c18 IS NOT NULL LIMIT 1`)).rows[0];
+      // [PQ.112.8] con CJA en la ficha: sin ella el sink rechaza por la unidad, no por el proveedor que mide este caso.
+      const sku = (await k.query(`SELECT btrim(c1) sku, btrim(c2) nombre FROM md.kdii
+        WHERE c18 IS NOT NULL AND 'CJA' IN (upper(btrim(c11)), upper(btrim(c80)), upper(btrim(c83))) LIMIT 1`)).rows[0];
       await k.end();
       const base = {
         requisition_id: '00000000-0000-0000-0000-000000000000', folio_suite: 'RQ-ENSAYO-PQ24', tipo: 'compra' as const,
