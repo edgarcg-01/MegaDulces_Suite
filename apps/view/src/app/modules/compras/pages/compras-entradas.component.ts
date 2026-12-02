@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -45,6 +45,9 @@ import { ComprasService, AdjustmentForEntradaRow, AdjustmentGrupoVista, Adjustme
 import { explainsResumen } from '../explains-resumen';
 import { receiptVerdict, cfdiQueCuadra, lineasTotal, plural, depForCuadre, EPS, MOTIVOS_DESCARTE, motivoDescarteLabel, MOTIVOS_RECHAZO } from '../receipt-verdict';
 import { ofrecerSelectorSucursal } from '../sucursal-selector';
+import { PERIODO_ARRANQUE, periodoEnUrl, periodoInicial } from '../periodo-revision';
+import type { DescuentoAlPago } from '@megadulces/contracts/http/application-cost';
+import { accionesDeRenglon, candidatosKepler, payloadLigar, type AccionRenglon, type CandidatoKepler } from '../ligar-renglon';
 import {
   FuenteRecepcion, REQUIRED_BY_SOURCE, receptionSource, roleOptsFor,
   coveredTypes, checklist, missingGroups, detectedDocs,
@@ -542,7 +545,14 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
               </tr>
             </ng-template>
           }
-          <ng-template #emptymessage><tr><td [attr.colspan]="dinero() ? 10 : 8" class="cb-empty">Sin entradas para el filtro.</td></tr></ng-template>
+          <!-- [RE.91] Con un periodo puesto (en Revisión, 7 días por defecto) «sin entradas» se dice con su
+               ventana y el arranque queda a un clic: buscar un folio de octubre no puede contestar «no existe». -->
+          <ng-template #emptymessage><tr><td [attr.colspan]="dinero() ? 10 : 8" class="cb-empty">
+            @if (rango()) {
+              Sin entradas {{ ventanaTexto() }} para el filtro.
+              <button type="button" class="cb-reflink" (click)="onPeriodo('arranque')">Buscar desde el arranque</button>
+            } @else { Sin entradas para el filtro. }
+          </td></tr></ng-template>
         </p-table>
 
         <!-- RE.17.5 — paginación de servidor. El p-table paginaba las 150 filas que ya tenía en
@@ -1058,8 +1068,11 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
              decisión; los renglones de Kepler siguen abajo como evidencia. -->
         @if (!(detailTarget()?.source_branch ?? '').startsWith('wincaja_')) {
           <!-- Wincaja no tiene aplicación de Kepler ni OC contra qué comparar: la sección no se pinta. -->
+          <!-- [RE.93] El descuento al pago del proveedor llega al veredicto de arriba (la factura a lista cuadra con el neto) y,
+               al declararlo o retirarlo, el expediente de abajo se vuelve a armar: su cuadre lo lee del servidor. -->
           <app-compras-costo-aplicado class="cb-expediente" [sucursal]="d.entrada.sucursal" [folio]="d.entrada.folio"
-            [lineas]="d.lineas" (capturando)="costoSucio.set($event)" />
+            [lineas]="d.lineas" (capturando)="costoSucio.set($event)"
+            (descuentos)="descuentosAlPago.set($event)" (descuentoCambio)="expedienteRef()?.cargar()" />
         }
 
         <!-- RE.11 — Conciliación por línea: remisión del proveedor ↔ líneas Kepler ↔ SKU resuelto. -->
@@ -1108,6 +1121,10 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
               @else if (r.base_precio === 'sin_medir') { No se pudo medir si los importes traen IVA. }
               @if (r.no_producto?.length) { No se concilia lo leído sin cantidad ni importe: @for (n of r.no_producto; track $index) {«{{ n.descripcion }}»{{ $last ? '.' : ', ' }}} }
               Lo que cuadra se aprende al darla por buena.
+              <!-- [RE.92] Sin RFC no hay bajo qué guardar lo aprendido: se dice una vez, no con botones que fallan. -->
+              @if (canManage() && !r.proveedor_rfc && (r.totals.revisar || r.totals.sin_match)) {
+                Sin el RFC del proveedor (Kepler no lo trae y no hay factura ligada) no se puede enseñar qué producto es cada renglón.
+              }
             </p>
             <!-- [RE.52] Cuatro columnas en vez de siete: el PAR (lo que dice la remisión → el producto
                  de Kepler con el que se emparejó) en una celda, para que un cruce se lea de un vistazo
@@ -1160,11 +1177,80 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
                       @if (!l.alias_hit && l.method === 'descripcion') { <span class="muted xs"> {{ (l.score * 100) | number:'1.0-0' }}%</span> }
                     } @else { <span class="muted">—</span> }
                   </div></td>
-                  <!-- [RE.52] Sin «Aprender»: aprender la equivalencia es trabajo del sistema, no un
-                       botón por renglón (14 botones naranjas, y uno sobre un par cruzado guardaba el
-                       error para siempre). Lo aprendido se ve en «Origen». -->
-                  <td data-label="Estado" role="cell"><p-tag [value]="reconStatusLabel(l.status)" [severity]="reconStatusSev(l.status)" /></td>
+                  <!-- [RE.52] Sin «Aprender» en cada renglón: aprender es trabajo del sistema (14 botones naranjas, y
+                       uno sobre un par cruzado guardaba el error para siempre). Lo aprendido se ve en «Origen».
+                       [RE.92] Pero lo que el motor NO pudo decidir —«Revisar», «Sin match»— sí pide a la persona: ✓ es
+                       éste, ✗ no es éste (y elegir), y lo aprendido mal se corrige con la misma ✗. «Cuadra» no lleva nada. -->
+                  <td data-label="Estado" role="cell"><div class="cb-est">
+                    <p-tag [value]="reconStatusLabel(l.status)" [severity]="reconStatusSev(l.status)" />
+                    @if (puedeLigarRenglones(r) && renglonAbierto() !== l.idx) {
+                      @let acc = accionesRenglon(l);
+                      @if (acc.length) {
+                        <span class="cb-lig-acc">
+                          @if (acc.includes('confirmar')) {
+                            <button type="button" class="cb-lig-btn is-si" (click)="confirmarRenglon(r, l)" [disabled]="renglonEnviando() !== null"
+                                    [attr.aria-label]="'Sí es: «' + (l.remision.descripcion || '') + '» es ' + (l.resolved_sku || '') + ' ' + (l.resolved_nombre || l.kepler?.nombre || '') + '. Aprenderlo'">
+                              <i class="pi" [ngClass]="renglonEnviando() === l.idx ? 'pi-spin pi-spinner' : 'pi-check'" aria-hidden="true"></i><span>Es</span></button>
+                          }
+                          @if (acc.includes('cambiar')) {
+                            <button type="button" class="cb-lig-btn" (click)="abrirElegir(l)" [disabled]="renglonEnviando() !== null"
+                                    [attr.aria-label]="'No es ' + (l.resolved_sku || '') + ': elegir otro producto de Kepler para «' + (l.remision.descripcion || '') + '»'">
+                              <i class="pi pi-times" aria-hidden="true"></i><span>No es</span></button>
+                          }
+                          @if (acc.includes('elegir')) {
+                            <button type="button" class="cb-lig-btn" (click)="abrirElegir(l)" [disabled]="renglonEnviando() !== null"
+                                    [attr.aria-label]="'Elegir el producto de Kepler para «' + (l.remision.descripcion || '') + '»'">
+                              <i class="pi pi-link" aria-hidden="true"></i><span>Elegir</span></button>
+                          }
+                        </span>
+                      }
+                    }
+                  </div></td>
                 </tr>
+                <!-- [RE.92] Elegir de Kepler: primero lo que no ligó con nada; lo ya ligado a otro renglón, a un clic. -->
+                @if (renglonAbierto() === l.idx) {
+                  @let cand = candidatosRenglon(r, l);
+                  <tr class="cb-lig-row"><td colspan="4">
+                    <div class="cb-lig" role="group" [attr.aria-label]="'Elegir el producto de Kepler para ' + (l.remision.descripcion || 'este renglón')">
+                      <p class="cb-lig-t">
+                        @if (l.kepler && l.resolved_sku) { No es <span class="mono">{{ l.resolved_sku }}</span> {{ l.resolved_nombre || l.kepler.nombre }}. }
+                        ¿Cuál de Kepler es «{{ l.remision.descripcion }}»?
+                      </p>
+                      @if (!cand.libres.length && !cand.ligados.length) {
+                        <p class="muted">Esta entrada no tiene otro renglón de Kepler con producto: lo que facturó el proveedor no se capturó en esta entrada.</p>
+                      }
+                      @if (cand.libres.length) {
+                        <p class="cb-lig-sub">Sin renglón en la factura</p>
+                        <ul class="cb-lig-list">
+                          @for (k of cand.libres; track k.linea) {
+                            <li><button type="button" class="cb-lig-opt" (click)="ligarCon(r, l, k)" [disabled]="renglonEnviando() !== null">
+                              <span class="mono strong">{{ k.sku }}</span><span>{{ k.nombre || '—' }}</span>
+                              <span class="muted num">{{ k.cantidad | number:'1.0-2' }} {{ k.unidad || '' }}</span></button></li>
+                          }
+                        </ul>
+                      }
+                      @if (cand.ligados.length) {
+                        @if (verLigados() || !cand.libres.length) {
+                          <p class="cb-lig-sub">Ya ligados a otro renglón de la factura</p>
+                          <ul class="cb-lig-list">
+                            @for (k of cand.ligados; track k.linea) {
+                              <li><button type="button" class="cb-lig-opt" (click)="ligarCon(r, l, k)" [disabled]="renglonEnviando() !== null">
+                                <span class="mono strong">{{ k.sku }}</span><span>{{ k.nombre || '—' }}</span>
+                                <span class="muted num">{{ k.cantidad | number:'1.0-2' }} {{ k.unidad || '' }}</span>
+                                <span class="muted xs">ligado a «{{ k.ligadoA }}»</span></button></li>
+                            }
+                          </ul>
+                        } @else {
+                          <button type="button" class="cb-reflink" (click)="verLigados.set(true)">Ver {{ cand.ligados.length === 1 ? 'el renglón' : 'los ' + cand.ligados.length + ' renglones' }} ya ligados a otro</button>
+                        }
+                      }
+                      <div class="cb-lig-pie">
+                        <span class="muted xs">Lo que elijas se aprende para las próximas facturas de {{ r.proveedor_nombre || 'este proveedor' }}.</span>
+                        <button type="button" class="cb-reflink" (click)="cerrarElegir()" [disabled]="renglonEnviando() !== null">Cancelar</button>
+                      </div>
+                    </div>
+                  </td></tr>
+                }
               </ng-template>
               <ng-template #emptymessage><tr><td colspan="4" class="cb-empty">La remisión no trae renglones legibles.</td></tr></ng-template>
             </p-table>
@@ -1874,6 +1960,30 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .xs { font-size: .7rem; }
     .cb-recon-orphans { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .78rem; padding-top: .3rem; }
     .cb-orphan { padding: .1rem .45rem; border: 1px dashed var(--border-color); border-radius: var(--r-sm, .4rem); color: var(--text-main); }
+    /* [RE.92] Ligar a mano: dos botones discretos bajo el estado (no el naranja de la acción: no es la primaria
+       del panel) y, abajo del renglón, la lista de Kepler para elegir. 44 px al dedo con --tap-min. */
+    .cb-est { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+    .cb-lig-acc { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+    .cb-lig-btn { display: inline-flex; align-items: center; gap: .25rem; min-height: var(--tap-min); padding: .1rem .45rem;
+      border: 1px solid var(--border-color); border-radius: var(--r-sm); background: transparent; color: var(--text-main);
+      font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+    .cb-lig-btn:hover:not(:disabled) { background: var(--overlay-hover); }
+    .cb-lig-btn:focus-visible, .cb-lig-opt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .cb-lig-btn:disabled, .cb-lig-opt:disabled { opacity: .55; cursor: default; }
+    .cb-lig-btn .pi { font-size: var(--fs-micro); }
+    .cb-lig-btn.is-si .pi { color: var(--ok-soft-fg); }
+    .cb-lig-row > td { background: var(--surface-2); }
+    .cb-lig { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-xs); }
+    .cb-lig p { margin: 0; }
+    .cb-lig-t { font-weight: 600; color: var(--text-main); }
+    .cb-lig-sub { font-size: var(--fs-micro); color: var(--text-muted); }
+    .cb-lig-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+    .cb-lig-opt { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: .15rem var(--sp-2);
+      width: 100%; min-height: var(--tap-min); padding: var(--sp-1) var(--sp-2); text-align: left; font: inherit; color: var(--text-main);
+      border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--surface-1, transparent); cursor: pointer; }
+    .cb-lig-opt:hover:not(:disabled) { background: var(--overlay-hover); }
+    .cb-lig-opt > .xs { grid-column: 1 / -1; }
+    .cb-lig-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
     /* remisión adjunta en el detalle */
     .cb-view-attachments { margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: .6rem; }
     .cb-view-att-head { font-size: .8rem; font-weight: 600; color: var(--text-main); }
@@ -2417,8 +2527,17 @@ export class ComprasEntradasComponent {
     // sale con el carril del proceso y la tabla salta de un universo al otro. `fromIso` devuelve
     // `null` ante basura, así que un `?from=ayer` se ignora en vez de convertirse en un filtro
     // vacío que parece "no hay datos".
-    this.dateFrom.set(this.fromIso(qp.get('from')));
-    this.dateTo.set(this.fromIso(qp.get('to')));
+    // `[RE.91]` La puerta de Revisión abre en los últimos 7 días; lo que manda la URL (y los links que
+    // cuentan toda la historia) en `periodoInicial`, con su prueba.
+    this.puertaRevision = deRuta === 'dinero';
+    const per = periodoInicial(qp, this.puertaRevision);
+    if (per.modo === 'rapido') {
+      const r = datePresetRange(per.clave);
+      if (r) { this.preset.set(per.clave); this.dateFrom.set(r.from); this.dateTo.set(r.to); }
+    } else if (per.modo === 'rango') {
+      this.dateFrom.set(this.fromIso(per.from));
+      this.dateTo.set(this.fromIso(per.to));
+    }
     this.load();
     // RE.10 — WS near-real-time: el watcher del backend avisa cuando llegan órdenes nuevas.
     this.grSocket.connect();
@@ -2693,17 +2812,23 @@ export class ComprasEntradasComponent {
   setSucursales(v: string[] | null) { this.sucursalesSel.set(v ?? []); this.page.set(1); this.syncUrl(); this.load(); }
 
   // ── [RE.35.4] Periodo: rápido, Rango y Rezago en UN control ──
+  // `[RE.91]` «Desde el arranque» es una opción con nombre, no sólo el placeholder: en Revisión dejó de ser
+  // el default (abre en 7 días) y hay que poder volver a él en un clic.
   readonly periodoOpts = [
     ...DATE_PRESET_OPTIONS,
+    { label: 'Desde el arranque', value: PERIODO_ARRANQUE },
     { label: 'Rango…', value: 'rango' },
     { label: 'Rezago (antes del arranque)', value: 'rezago' },
   ];
-  readonly periodoSel = computed(() => this.rezago() ? 'rezago' : (this.preset() || (this.rango() ? 'rango' : '')));
+  /** `[RE.91]` Esta pantalla entró por la puerta de Revisión (abre en 7 días); el Listado de Control no. */
+  private puertaRevision = false;
+  readonly periodoSel = computed(() => this.rezago() ? 'rezago' : (this.preset() || (this.rango() ? 'rango' : PERIODO_ARRANQUE)));
   readonly mostrarRango = computed(() => this.periodoSel() === 'rango');
   onPeriodo(v: string | null): void {
     if (v === 'rezago') { this.preset.set(''); this.setRezago(true); return; }
     if (this.rezago()) this.rezago.set(false);
     if (v === 'rango') { this.preset.set('rango'); return; } // se carga al elegir las fechas
+    if (v === PERIODO_ARRANQUE) { this.limpiarPeriodo(); return; }
     this.onPreset(v);
   }
 
@@ -2868,8 +2993,10 @@ export class ComprasEntradasComponent {
         // `[RE.29]` El periodo, en la URL. DESIGN.md §Ing.UI: en Operations el rango de fechas
         // vive en query params — sin eso, F5 pierde el mes que estabas mirando y "mandame agosto"
         // no es un link. Los nombres son los del endpoint (`from`/`to`), como en costo-neto.
-        from: this.toIso(this.dateFrom()) || null,
-        to: this.toIso(this.dateTo()) || null,
+        // `[RE.91]` Un rango rápido viaja como su clave (`periodo=d7`), no con fechas que caducan; y
+        // «desde el arranque» se escribe en Revisión, donde ya no es el default.
+        ...periodoEnUrl({ preset: this.preset(), from: this.toIso(this.dateFrom()), to: this.toIso(this.dateTo()),
+          rezago: this.rezago(), puertaRevision: this.puertaRevision }),
       },
       queryParamsHandling: 'merge',
       replaceUrl: true,
@@ -3504,6 +3631,7 @@ export class ComprasEntradasComponent {
     this.costoSucio.set(false);
     this.detailTarget.set(c);
     this.detailData.set(null);
+    this.descuentosAlPago.set([]);
     this.recon.set(null);
     this.verLineasKepler.set(false);
     this.hojaIdx.set(0);
@@ -3528,17 +3656,78 @@ export class ComprasEntradasComponent {
       });
   }
 
-  /** RE.11.2 — concilia los renglones de la remisión contra las líneas Kepler de la entrada. */
-  runReconcile(lines: RemisionLine[]) {
+  /**
+   * RE.11.2 — concilia los renglones de la remisión contra las líneas Kepler de la entrada.
+   * `[RE.92]` `recargar`: después de enseñar un renglón se vuelve a conciliar SIN esconder la tabla (el
+   * esqueleto de carga la hacía brincar); la respuesta nueva la reemplaza entera.
+   */
+  runReconcile(lines: RemisionLine[], recargar = false) {
     const c = this.detailTarget();
+    this.reconLineas = lines;
+    this.cerrarElegir();
     if (!c) { this.recon.set(null); return; }
-    this.reconLoading.set(true);
+    if (!recargar) this.reconLoading.set(true);
     this.svc.reconcile(c.sucursal, c.folio, lines).pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         // Sin CFDI y sin renglones leídos no hay nada que conciliar: la sección no se dibuja.
         next: (r) => { if (this.detailTarget() !== c) return; this.recon.set(r.lectura?.fuente === 'ocr' && !r.lectura.renglones_leidos ? null : r); this.reconLoading.set(false); },
         error: () => { if (this.detailTarget() !== c) return; this.reconLoading.set(false); this.toast.add({ severity: 'error', summary: 'No se pudo conciliar por línea' }); },
       });
+  }
+
+  // ── `[RE.92]` Ligar a mano un renglón de la factura con su producto de Kepler ──────────────────────
+  // Las reglas (qué renglón lleva qué botón, la lista para elegir y lo que se manda) viven en
+  // `ligar-renglon.ts`, con su prueba; aquí sólo el estado del panel y la llamada.
+  /** El renglón (por `idx`) con la lista de Kepler abierta. Uno a la vez. */
+  readonly renglonAbierto = signal<number | null>(null);
+  /** El renglón que se está enseñando: todos los botones de la tabla se apagan en el primer clic. */
+  readonly renglonEnviando = signal<number | null>(null);
+  readonly verLigados = signal(false);
+  /** Los renglones del papel con que se concilió la última vez (para volver a conciliar tras enseñar). */
+  private reconLineas: RemisionLine[] = [];
+
+  /** Enseñar escribe con `COMPRAS_ENTRADAS_GESTIONAR` (el permiso de `confirm-line`), y necesita el RFC. */
+  puedeLigarRenglones(r: ReconcileResult): boolean { return this.canManage() && !!r.proveedor_rfc; }
+  accionesRenglon(l: ReconciledLine): AccionRenglon[] { return accionesDeRenglon(l); }
+  candidatosRenglon(r: ReconcileResult, l: ReconciledLine) { return candidatosKepler(r, l); }
+  abrirElegir(l: ReconciledLine): void { this.renglonAbierto.set(l.idx); this.verLigados.set(false); }
+  cerrarElegir(): void { this.renglonAbierto.set(null); this.verLigados.set(false); }
+
+  /** ✓ «Sí es»: el producto que propuso el motor. */
+  confirmarRenglon(r: ReconcileResult, l: ReconciledLine): void {
+    const sku = l.resolved_sku || l.kepler?.sku;
+    if (!sku) return;
+    this.aprenderRenglon(r, l, { sku, nombre: l.resolved_nombre || l.kepler?.nombre || null });
+  }
+  /** ✗ y elegir, o «Elegir» en un sin match: el renglón de Kepler que la persona señala. */
+  ligarCon(r: ReconcileResult, l: ReconciledLine, k: CandidatoKepler): void {
+    this.aprenderRenglon(r, l, { sku: k.sku, nombre: k.nombre });
+  }
+
+  private aprenderRenglon(r: ReconcileResult, l: ReconciledLine, destino: { sku: string; nombre: string | null }): void {
+    // Idempotencia visual: el doble clic no manda dos veces (los botones ya se apagan con esta señal).
+    if (this.renglonEnviando() !== null) return;
+    const p = payloadLigar(r, l, destino);
+    if (!p.dto) { this.toast.add({ severity: 'warn', summary: 'No se puede aprender', detail: p.motivo }); return; }
+    const dto = p.dto;
+    const c = this.detailTarget();
+    this.renglonEnviando.set(l.idx);
+    this.svc.confirmLine(dto).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (a) => {
+        this.renglonEnviando.set(null);
+        this.cerrarElegir();
+        this.toast.add({ severity: 'success', summary: 'Aprendido',
+          detail: `«${dto.descripcion}» es ${dto.sku}${destino.nombre ? ' ' + destino.nombre : ''}. `
+            + (Number(a?.veces_confirmado) > 1 ? `Ya van ${a.veces_confirmado} confirmaciones.` : 'La próxima factura de este proveedor lo liga sola.') });
+        // Se vuelve a conciliar para que el renglón diga «Aprendido» y su estado con el producto bueno.
+        if (c && this.detailTarget() === c) this.runReconcile(this.reconLineas, true);
+      },
+      error: (e: { error?: { message?: string | string[] } }) => {
+        this.renglonEnviando.set(null);
+        const m = e?.error?.message;
+        this.toast.add({ severity: 'error', summary: 'No se pudo aprender', detail: (Array.isArray(m) ? m.join(' ') : m) || 'Intenta de nuevo.' });
+      },
+    });
   }
 
   reconStatusLabel(s: ReconciledLine['status']): string {
@@ -3612,10 +3801,14 @@ export class ComprasEntradasComponent {
     // `[RE.35.6]` Si el CFDI de ContPAQi de ESTA entrada ya cuadra con Kepler, manda sobre el OCR.
     const x = this.expedientePanel();
     const cfdi = x && x.sucursal === d.entrada.sucursal && x.folio === d.entrada.folio ? cfdiQueCuadra(x) : null;
-    return receiptVerdict(d, this.explains(), cfdi);
+    return receiptVerdict(d, this.explains(), cfdi, this.descuentosAlPago());
   }
   /** `[RE.35.6]` El expediente que cargó el panel lateral (lo emite `app-compras-entrada-expediente`). */
   readonly expedientePanel = signal<ReceiptExpediente | null>(null);
+  /** `[RE.93]` Los descuentos al pago del proveedor de la entrada abierta (los emite «Costo contra la OC»). */
+  readonly descuentosAlPago = signal<DescuentoAlPago[]>([]);
+  /** `[RE.93]` Para volver a armar el expediente cuando se declara o se retira un descuento al pago. */
+  readonly expedienteRef = viewChild(ComprasEntradaExpedienteComponent);
   /** `[RE.60]` Los renglones de Kepler, plegados cuando la conciliación ya muestra los productos. */
   readonly verLineasKepler = signal(false);
   /** `[RE.60]` La conciliación muestra los productos (o está por hacerlo): la tabla de Kepler se pliega. */

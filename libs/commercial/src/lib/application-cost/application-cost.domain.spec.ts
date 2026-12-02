@@ -1,5 +1,8 @@
 import type { DecisionCostoGuardada, RenglonCostoAplicado } from '@megadulces/contracts/http/application-cost';
-import { maximoReclamable, mismoCosto, redondear2, validarDecision, yaDecididoAntes } from './application-cost.domain';
+import {
+  descuentoQueExplicaRenglon, descuentoQueExplicaTotal, descuentosDeclarados, factorDeCosto, maximoReclamable, mismoCosto, redondear2,
+  TOL_FACTOR_DESCUENTO, validarDecision, yaDecididoAntes,
+} from './application-cost.domain';
 
 /** Un renglón que SUBE: la OC a $21.60, aplicado a $23.00, 24 piezas → $33.60 de diferencia. */
 const sube: RenglonCostoAplicado = {
@@ -168,5 +171,85 @@ describe('[PQ.157] yaDecididoAntes — «ya se aceptó antes»', () => {
 
   it('no distingue mayúsculas ni espacios en las claves', () => {
     expect(yaDecididoAntes([guardada({ supplier_code: ' prv1 ', unit: 'paq' })], sube)).not.toBeNull();
+  });
+});
+
+// ── `[RE.93]` El descuento al pago ──────────────────────────────────────────────────────────────────────────────────
+// Montos sintéticos (el repo es público). El factor es el medido en prod el 2026-12-01: 3 % de pronto pago y 2 %
+// comercial en cascada = 0.97 × 0.98 = 0.9506 (105 de 115 renglones que bajaban de ese proveedor, exactos).
+describe('[RE.93] descuento al pago', () => {
+  // OC a $40.00, aplicado a $38.024 (= 40 × 0.9506).
+  const rosa: RenglonCostoAplicado = {
+    sucursal: '06', subtipo: '1', folio: 'T-0001', renglon: 1, fecha_aplicacion: '2026-11-30',
+    supplier_code: 'PRV-DAP', sku: 'SKU-1', unit: 'CJA', quantity: 100, applied_price: 38.024, oc_price: 40, cost_state: 'baja',
+  };
+  const declarada = (o: Partial<DecisionCostoGuardada> = {}): DecisionCostoGuardada => ({
+    id: 'd1', sucursal: '06', subtipo: '1', folio: 'T-0001', renglon: 1, supplier_code: 'PRV-DAP', sku: 'SKU-1', unit: 'CJA',
+    quantity: 100, applied_price: 38.024, oc_price: 40, cost_state: 'baja', decision: 'payment_discount',
+    reason: 'Descuentos tomados al pagar: 3 % pronto pago, 2 % comercial', claim_amount: null, valid_until: null,
+    created_by: 'compras_prueba', created_at: '2026-12-01T17:00:00.000Z', superseded_by: null, superseded_at: null, ...o,
+  });
+
+  it('validarDecision: se declara sobre lo que BAJA, con motivo; nunca sobre lo que sube', () => {
+    expect(validarDecision(rosa, { decision: 'payment_discount', reason: 'Descuentos tomados al pagar' })).toEqual([]);
+    expect(validarDecision(sube, { decision: 'payment_discount', reason: 'Descuentos tomados al pagar' })[0]).toMatch(/BAJA/);
+    expect(validarDecision(rosa, { decision: 'payment_discount', reason: 'al pago' })).toEqual(['Escribe por qué, con al menos 10 letras.']);
+    // No lleva monto de nota ni fecha de fin.
+    expect(validarDecision(rosa, { decision: 'payment_discount', reason: 'Descuentos tomados al pagar', claim_amount: 5 })[0]).toMatch(/sólo va al reclamar/);
+    expect(validarDecision(rosa, { decision: 'payment_discount', reason: 'Descuentos tomados al pagar', valid_until: '2026-12-31' })[0]).toMatch(/sólo va en una promoción/);
+  });
+
+  it('factorDeCosto: aplicado ÷ OC a 6 decimales (0.97 × 0.98)', () => {
+    expect(factorDeCosto(38.024, 40)).toBe(0.9506);
+    // Un precio unitario con 6 decimales, como los guarda Kepler, da el mismo factor.
+    expect(factorDeCosto(39.269286, 41.31)).toBe(0.9506);
+    expect(factorDeCosto(0, 40)).toBeNull();
+    expect(factorDeCosto(39, null)).toBeNull();
+  });
+
+  it('descuentosDeclarados: uno por factor, el más nuevo; sólo decisiones vivas «payment_discount»', () => {
+    const vieja = declarada({ id: 'v', created_at: '2026-11-01T00:00:00.000Z', reason: 'la vieja' });
+    const nueva = declarada({ id: 'n', renglon: 2, applied_price: 19.012, oc_price: 20 });
+    const otra = declarada({ id: 'o', renglon: 3, applied_price: 97, oc_price: 100, reason: '3 % de pronto pago, otra línea' });
+    const ds = descuentosDeclarados([vieja, nueva, otra,
+      declarada({ id: 'acc', decision: 'accept', applied_price: 90, oc_price: 100 }),
+      declarada({ id: 'rep', superseded_at: '2026-12-01T18:00:00.000Z', superseded_by: 'x', applied_price: 80, oc_price: 100 })]);
+    expect(ds.map((d) => d.factor)).toEqual([0.9506, 0.97]);
+    expect(ds[0]).toMatchObject({ supplier_code: 'PRV-DAP', pct: 4.94, created_by: 'compras_prueba', sucursal: '06', folio: 'T-0001' });
+    expect(ds[0].reason).not.toBe('la vieja');
+  });
+
+  it('descuentoQueExplicaRenglon: a menos de 0.00013 (el redondeo medido en prod) entra; a 0.00115 no', () => {
+    const ds = descuentosDeclarados([declarada()]);
+    expect(descuentoQueExplicaRenglon({ ...rosa, applied_price: 47.0547, oc_price: 49.5 }, ds)?.factor).toBe(0.9506);
+    expect(descuentoQueExplicaRenglon({ ...rosa, applied_price: 0.95073 * 40, oc_price: 40 }, ds)).not.toBeNull();
+    // CONTROL: 0.00115 de distancia (el siguiente renglón medido) ya no lo es, y uno 6.6 % abajo tampoco.
+    expect(descuentoQueExplicaRenglon({ ...rosa, applied_price: (0.9506 - 0.00115) * 40, oc_price: 40 }, ds)).toBeNull();
+    expect(descuentoQueExplicaRenglon({ ...rosa, applied_price: (0.9506 - 0.066) * 40, oc_price: 40 }, ds)).toBeNull();
+    expect(TOL_FACTOR_DESCUENTO).toBe(0.0005);
+  });
+
+  it('descuentoQueExplicaRenglon: controles — otro proveedor, lo que sube, sin OC', () => {
+    const ds = descuentosDeclarados([declarada()]);
+    expect(descuentoQueExplicaRenglon({ ...rosa, supplier_code: 'OTRO' }, ds)).toBeNull();
+    expect(descuentoQueExplicaRenglon({ ...rosa, cost_state: 'sube' }, ds)).toBeNull();
+    expect(descuentoQueExplicaRenglon({ ...rosa, oc_price: null }, ds)).toBeNull();
+    expect(descuentoQueExplicaRenglon({ ...rosa, supplier_code: ' prv-dap ' }, ds)).not.toBeNull();
+  });
+
+  it('descuentoQueExplicaTotal: la factura a lista × 0.9506 es lo de Kepler', () => {
+    const ds = descuentosDeclarados([declarada()]);
+    expect(descuentoQueExplicaTotal(50000, 47530, ds)).toEqual({ factor: 0.9506, neto: 47530, diferencia: 0 });
+    // Con el centavo del redondeo de Kepler.
+    expect(descuentoQueExplicaTotal(10000, 9505.99, ds)?.diferencia).toBe(0.01);
+  });
+
+  it('descuentoQueExplicaTotal: controles — cuadra directo, factura menor, otra diferencia, sin declarar', () => {
+    const ds = descuentosDeclarados([declarada()]);
+    expect(descuentoQueExplicaTotal(47530, 47530, ds)).toBeNull();
+    expect(descuentoQueExplicaTotal(40000, 47530, ds)).toBeNull();
+    expect(descuentoQueExplicaTotal(49000, 47530, ds)).toBeNull();
+    expect(descuentoQueExplicaTotal(50000, 47530, [])).toBeNull();
+    expect(descuentoQueExplicaTotal(null, 47530, ds)).toBeNull();
   });
 });

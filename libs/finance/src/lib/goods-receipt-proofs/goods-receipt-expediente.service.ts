@@ -21,6 +21,11 @@ import { EntradaParaIdentificar, clasificarIdentificacion } from './identificar-
 // `[RE.43.1]` El mismo criterio que `matchByOcr`: el folio del proveedor va contra `referencia`.
 import { folioNucleo } from './documento-duplicado';
 import { llaveDelFolio, ordenarCandidatas, sqlNucleoReferencia, sqlSufijoReferencia } from './emparejar-papel';
+import { descuentosDeclarados, type DecisionCostoGuardada, type DescuentoAlPago } from '@megadulces/contracts/http/application-cost';
+
+/** `[RE.93]` Lo que se lee de una decisión «descuento al pago» para derivar su factor. */
+type DecisionDescuentoFila = Pick<DecisionCostoGuardada,
+  'decision' | 'superseded_at' | 'supplier_code' | 'applied_price' | 'oc_price' | 'reason' | 'created_by' | 'created_at' | 'sucursal' | 'folio'>;
 
 /** Filas tal como las devuelven las consultas (tipadas: el boundary no admite `any`). */
 interface EntradaFila {
@@ -499,6 +504,9 @@ export class GoodsReceiptExpedienteService {
       }
     }
 
+    // 10b. `[RE.93]` El descuento que cada proveedor toma al pagar, si alguien lo declaró en «Costo contra la OC».
+    const descuentos = await this.descuentosAlPago(trx, tenantId, preps.map((p) => p.e.proveedor_code));
+
     // 11. El veredicto de cada entrada (motor puro)
     for (const p of preps) {
       const l = ligas.get(p.k);
@@ -549,6 +557,7 @@ export class GoodsReceiptExpedienteService {
         notasKepler: notasKeplerCmp,
         proveedorEnContpaqi: l?.enContpaqi,
         sello: p.lectura?.sello ?? null, firma: p.lectura?.firma ?? null, selloEvidencia: p.lectura?.sello_evidencia ?? null,
+        descuentosAlPago: descuentos.get((p.e.proveedor_code ?? '').trim()) ?? [],
         hoy,
       });
       // `[RE.63]` Sin factura CFDI ligada el lado del SAT no se mide (`null`), no es «sin notas».
@@ -790,6 +799,29 @@ export class GoodsReceiptExpedienteService {
     const ieps = imp?.ieps_trasladado != null ? Number(imp.ieps_trasladado) : (traslados.length ? suma('003') : null);
     const porCuota = traslados.some((t) => String(t.impuesto) === '003' && /cuota/i.test(String(t.tipo_factor || '')));
     return { iva_trasladado: iva, ieps_trasladado: ieps, ieps_por_cuota: porCuota };
+  }
+
+  /**
+   * `[RE.93]` Los descuentos al pago declarados en «Costo contra la OC» (decisión viva `payment_discount`), por
+   * proveedor. La consulta es la de `leerDescuentosAlPago` (`libs/commercial`, que esta librería no importa) y la regla
+   * es la misma función del contrato (`descuentosDeclarados`). Sin la tabla (una base sin `[PQ.157]`), ninguno: el
+   * expediente sigue como antes.
+   */
+  private async descuentosAlPago(trx: Knex.Transaction, tenantId: string, codes: (string | null | undefined)[]): Promise<Map<string, DescuentoAlPago[]>> {
+    const out = new Map<string, DescuentoAlPago[]>();
+    const codigos = [...new Set(codes.map((c) => (c ?? '').trim()).filter(Boolean))];
+    if (!codigos.length || !(await this.existeTabla(trx, 'commercial', 'application_cost_decisions'))) return out;
+    const { rows } = await trx.raw(
+      `SELECT d.supplier_code, d.decision, d.superseded_at, d.applied_price::float8 AS applied_price, d.oc_price::float8 AS oc_price,
+              d.reason, d.created_by, to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
+              d.sucursal, d.folio
+         FROM commercial.application_cost_decisions d
+        WHERE d.tenant_id = ? AND d.superseded_at IS NULL AND d.decision = 'payment_discount' AND d.supplier_code = ANY(?)`,
+      [tenantId, codigos]);
+    for (const d of descuentosDeclarados(rows as DecisionDescuentoFila[])) {
+      (out.get(d.supplier_code) ?? out.set(d.supplier_code, []).get(d.supplier_code)!).push(d);
+    }
+    return out;
   }
 
   private async existeTabla(trx: Knex.Transaction, schema: string, table: string): Promise<boolean> {
