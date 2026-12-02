@@ -45,8 +45,19 @@ describe('[RE.35.6] el CFDI que cuadra manda sobre el OCR', () => {
     expect(v.ocrDesmentido).toBe(false);
   });
 
-  it('una liga sugerida (no exacta) no manda', () => {
-    expect(cfdiQueCuadra(expediente({ liga: { metodo: 'rfc_importe', exacta: false, candidatos: 2 } }))).toBeNull();
+  // `[RE.94]` Esto decía «una liga sugerida (no exacta) no manda». Cambió por decisión de Francisco (2026-12-02:
+  // «dar preferencia al documento CFDI timbrado»): manda sobre el OCR, pero en ámbar y diciendo que es sugerida.
+  it('[RE.94] una liga sugerida (no exacta) manda sobre el OCR, en ámbar', () => {
+    const c = cfdiQueCuadra(expediente({ liga: { metodo: 'rfc_importe', exacta: false, candidatos: 1 } }));
+    expect(c).toMatchObject({ exacta: false, total: 320584.53 });
+    const v = receiptVerdict(detalle(3320584.53), true, c);
+    expect(v.tone).toBe('warn');
+    expect(v.titulo).toBe('El total cuadra con el CFDI sugerido de ContPAQi');
+    expect(v.ocrDesmentido).toBe(true);
+  });
+
+  it('sin liga no hay CFDI que mande', () => {
+    expect(cfdiQueCuadra(expediente({ liga: null }))).toBeNull();
   });
 
   it('un CFDI que NO cuadra con Kepler no manda', () => {

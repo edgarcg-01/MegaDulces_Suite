@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import type { ConfirmarRenglonDto } from './ligar-renglon';
-import type { AvisoSucursal, DevueltasResumen, EntradasSinOcResumen, ExpedienteConteos, ExpedienteHallazgo, ExpedienteResumenFila, FacturaCompartidaLiga, IdentificacionEntrada, IdentificarLectura, LigaCompartidaCreada, LigaCompartidaDeshecha, MismaFactura, MismaFacturaDuplicado, ReceiptExpediente } from '@megadulces/contracts';
+import type { AvisoSucursal, DevueltasResumen, EntradasSinOcResumen, ExpedienteConteos, ExpedienteHallazgo, ExpedienteResumenFila, FacturaCompartidaLiga, IdentificacionEntrada, IdentificarLectura, LigaCompartidaCreada, LigaCompartidaDeshecha, MismaFactura, MismaFacturaDuplicado, ReceiptExpediente, SegundaLecturaResumen } from '@megadulces/contracts';
 
 /**
  * CC (extensión) — cliente de Comprobantes de Orden de Entrada (proyecto Compras).
@@ -561,6 +561,8 @@ export interface ReceiptDeposit {
   ocr_monto: number | null;
   ocr_status: string;
   ocr_lines?: RemisionLine[];        // RE.11.0 — renglones OCR persistidos (para conciliar)
+  /** `[RE.95]` La segunda lectura con IA, si la hubo (corre sola cuando el total leído no cuadra con Kepler). */
+  segunda_lectura?: SegundaLecturaResumen | null;
   monto_match: boolean | null;
   discrepancy_kind: string | null;   // RE.2 — cuadra/iva/typo/otro (clasificación del descuadre)
   discrepancy_amount: number | null; // RE.2 — |factura − entrada|

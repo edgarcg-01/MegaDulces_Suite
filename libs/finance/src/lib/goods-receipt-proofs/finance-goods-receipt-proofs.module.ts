@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { CloudinaryModule, AiProductMatcherModule, requireJwtSecret, jwtVerifyOptions } from '@megadulces/platform-core';
+import { CloudinaryModule, AiProductMatcherModule, AnthropicService, requireJwtSecret, jwtVerifyOptions } from '@megadulces/platform-core';
 import { GoodsReceiptProofsService } from './goods-receipt-proofs.service';
 import { GoodsReceiptProofsController } from './goods-receipt-proofs.controller';
 import { GoodsReceiptsGateway } from './goods-receipts.gateway';
@@ -9,6 +9,7 @@ import { GoodsReceiptTwinsService } from './goods-receipt-twins.service';
 import { ReceiptSlaService } from './receipt-sla.service';
 import { GoodsReceiptExpedienteService } from './goods-receipt-expediente.service';
 import { ReceiptDevueltasService } from './receipt-devueltas.service';
+import { SegundaLecturaFacturasService } from './segunda-lectura.service';
 import { CajaRealtimeModule } from '../caja/caja-realtime.module';
 
 /**
@@ -46,6 +47,10 @@ import { CajaRealtimeModule } from '../caja/caja-realtime.module';
     GoodsReceiptExpedienteService,
     // `[RE.83]` La devolución le llega a quien puede subir en la sucursal (campana + aviso manual).
     ReceiptDevueltasService,
+    // `[RE.95]` La segunda lectura con IA cuando el total leído no cuadra con Kepler (reloj en el worker).
+    // `AnthropicService` es infra hoja sin estado: cada módulo que lo usa lo provee (su encabezado lo dice);
+    // `AiProductMatcherModule` no lo exporta.
+    SegundaLecturaFacturasService, AnthropicService,
   ],
   exports: [GoodsReceiptProofsService, ReceiptSlaService],
 })
