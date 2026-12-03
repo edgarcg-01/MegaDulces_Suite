@@ -455,3 +455,7 @@ Hallazgos aparte: **14 SKUs** con la presentación más cara por unidad que la u
 **Error mío en el camino:** los códigos y el historial salían visualmente separados por el `gap`, pero el texto real quedaba pegado («Pieza0060017506174512248»): Angular quita los espacios entre elementos. Lo cazó la prueba que lee el texto, no la vista. Se separan con `&ngsp;`.
 
 **NO MEDIDO:** la pantalla en el monitor del mostrador (`[VAC.VISUAL]`), el arranque de la API (sin cambios de constructor ni decoradores) y el endpoint desplegado. **Se mide al desplegar:** `06001` escaneado como `06001` → `unidad_escaneada: PAQ`; un código de `c102` encontrado; `unidades[].codigos` presente.
+
+**Cierre (2026-12-03):** PR **#686**. Al re-probar sobre `main` salieron 5 `any` en renglones nuevos de `kp.service.ts` (compuerta de boundary, recaída de §8.0b 8 y 69): `FilaKdii` para las filas de `kdii`, y la búsqueda en `c102` pasa a `filasPorC102`, un método tipado, con lo que el renglón original de la búsqueda por índice queda igual que en `main`. Mismas pruebas, mismo comportamiento.
+
+**Protocolo:** las observaciones del PM de este ciclo están en `ONBOARDING.md` §8.0b **136–140**. Del PM: sólo Edgar fusiona; el dato maestro de otra área se entrega como lista a su dueño (el `89036`); un pedido que choca con una decisión vieja se cumple por su motivo (el historial). Mías: el decode de Kepler se importa del primitivo; la prueba de componente lee el `textContent`.
