@@ -275,6 +275,7 @@ export * from './finance/coincidencia-pago.contract';
 export * from './finance/cierre-kepler.contract';
 // [GP.A.1] La regla de autorización automática de pedidos TELEMARK y el «Monto por Cobrar» de Kepler (GP.A.0b).
 export * from './finance/autorizacion-pedido.contract';
+export * from './finance/autorizacion-por-evento.contract';
 // [PGP.97] Lo que salió del banco a un proveedor, contra Kepler y contra el programa de pagos.
 export * from './finance/salida-proveedor.contract';
 // `[PGP.113]` La factura de sucursal anterior al corte que Oficinas nunca registró se puede programar.
