@@ -4,6 +4,9 @@ import {
   basesDeQuienPide, correoValido, cuentaDePago, fechaDePago, hayInformacionDePago, PLAZOS_DE_PAGO,
   conceptoDistintoDeCedis, rubroDeCuenta, lecturaParaGuardar, fechaLeidaProponible, conceptoSinCuenta, motivoParaNoOfrecer,
   esCuentaDeActivo, vidaFiscalEnMeses, importePorUnidad, activoLimpio, faltaDelActivo, UMBRAL_ACTIVO_POR_UNIDAD, activoEnUnaLinea,
+  esCuentaDeImpuesto, impuestoNoPermitido, MOTIVO_SOLO_CONTABILIDAD, repartirPorPonderacion, ponderacionDe, faltaDelImpuesto,
+  periodoValido, periodoEnKepler, impuestoLimpio, periodoDeTexto, referenciaDePago, acreedorDeLaAutoridad, avisosDeLaLectura,
+  type LeidoDelFormatoDePago,
 } from './solicitud-gasto.contract';
 
 /** Una solicitud completa y válida: la base de cada caso, que después se rompe en UNA cosa. */
@@ -26,8 +29,9 @@ describe('[PGP.122] alcanceDelAcreedor — DS3, firmado por Francisco el 2026-11
 });
 
 describe('[PGP.122] cuentaFueraDeAlcance — lo que no es gasto aunque pase por la solicitud', () => {
-  it('SUA, impuestos y capital de créditos quedan fuera', () => {
-    for (const c of ['601-015', '761-001', '762-001', '763-001', '210-001']) expect(cuentaFueraDeAlcance(c), c).toMatch(/Kepler/);
+  it('capital de créditos queda fuera; SUA e impuestos ya no: los pide Contabilidad ([PGP.122.19], DS60)', () => {
+    expect(cuentaFueraDeAlcance('210-001')).toMatch(/Kepler/);
+    for (const c of ['601-015', '761-001', '762-001', '763-001']) expect(cuentaFueraDeAlcance(c), c).toBeNull();
   });
   it('[PGP.122.17] el activo fijo (150) ya entra (DS47): con su propio formulario, no fuera de alcance', () => {
     for (const c of ['150-002', '150-009', '150']) expect(cuentaFueraDeAlcance(c), c).toBeNull();
@@ -167,7 +171,8 @@ describe('[PGP.122] faltaParaPedir — la compuerta que leen el botón y el 400'
       ['proyecto que no cabe', { renglones: [{ concepto: '240', proyecto: '12345678901', departamento: '1-02-32-15', importe: 10 }] }, 'renglon'],
       ['importe con tres decimales', { renglones: [{ concepto: '240', proyecto: 'P', departamento: 'D', importe: 1037.875 }] }, 'importe'],
       ['importe cero', { renglones: [{ concepto: '240', proyecto: 'P', departamento: 'D', importe: 0 }] }, 'importe'],
-      ['cuenta de SUA', { renglones: [{ concepto: '047', proyecto: 'P', departamento: 'D', importe: 10, cuenta: '601-015' }] }, 'alcance'],
+      // [PGP.122.19] El SUA ya no está fuera para todos: sin la clave de Contabilidad, falta «impuesto».
+      ['cuenta de SUA sin la clave de Contabilidad', { renglones: [{ concepto: '047', proyecto: 'P', departamento: 'D', importe: 10, cuenta: '601-015' }] }, 'impuesto'],
       ['IVA mayor que el 16 %', { iva: 900 }, 'iva'],
       ['IVA negativo', { iva: -1 }, 'iva'],
       ['sin comprobante', { comprobante: null }, 'comprobante'],
@@ -371,6 +376,93 @@ describe('[PGP.122.14] lo que no se ofrece se dice, con su motivo', () => {
  * `[PGP.122.17]` La compra de un activo (anexo S §20). DS53: es activo lo que pasa de $5,000 por unidad y dura más de 12
  * meses; DS55: cada unidad es un activo; DS56: el resguardo no se pide aquí (lo asigna Control de Activos en el alta).
  */
+describe('[PGP.122.19] los impuestos y el SUA (anexo S §22)', () => {
+  it('esCuentaDeImpuesto: 760–763 y 601-015, con o sin subcuenta; nada más', () => {
+    for (const c of ['760', '760-001', '761-002', '761-003', '762-001', '763-001', '601-015', ' 601-015 ']) expect(esCuentaDeImpuesto(c), c).toBe(true);
+    for (const c of ['601-001', '7600-1', '150-002', '602-008', '210-001', '', null]) expect(esCuentaDeImpuesto(c), String(c)).toBe(false);
+  });
+
+  it('impuestoNoPermitido: sin la clave lo dice; con ella, o si no es impuesto, nada (DS60)', () => {
+    expect(impuestoNoPermitido('601-015', false)).toBe(MOTIVO_SOLO_CONTABILIDAD);
+    expect(impuestoNoPermitido('763-001', undefined)).toBe(MOTIVO_SOLO_CONTABILIDAD);
+    expect(impuestoNoPermitido('601-015', true)).toBeNull();
+    expect(impuestoNoPermitido('602-008', false)).toBeNull();
+  });
+
+  it('⭐ repartirPorPonderacion: al centavo, la suma da el total exacto (DS66)', () => {
+    expect(repartirPorPonderacion(100, [1, 1, 1])).toEqual([33.34, 33.33, 33.33]);
+    expect(repartirPorPonderacion(1000, [25, 75])).toEqual([250, 750]);
+    // El SUA de 10-2026 se repartió en 15 renglones: con cualquier ponderación la suma vuelve al total.
+    const pesos = [7, 11.4, 3, 4, 3, 3, 1, 4, 15.2, 8.2, 10, 2.8, 12.4, 5, 7];
+    const r = repartirPorPonderacion(500032.72, pesos) as number[];
+    expect(Math.round(r.reduce((a, x) => a + x, 0) * 100)).toBe(50003272);
+    expect(r.every((x) => Math.abs(x * 100 - Math.round(x * 100)) < 1e-6)).toBe(true); // centavos exactos (tolerancia de coma flotante)
+  });
+
+  it('⛔ repartirPorPonderacion: no inventa un reparto con pesos o total inválidos', () => {
+    expect(repartirPorPonderacion(100, [])).toBeNull();
+    expect(repartirPorPonderacion(100, [50, 0])).toBeNull();
+    expect(repartirPorPonderacion(100, [50, -1])).toBeNull();
+    expect(repartirPorPonderacion(0, [1])).toBeNull();
+  });
+
+  it('ponderacionDe: la proporción de un reparto anterior, en %', () => {
+    expect(ponderacionDe([250, 750])).toEqual([25, 75]);
+    // Suma exactamente 100: el centavo de porcentaje que sobra va al primero (antes daba 99.99).
+    expect(ponderacionDe([1, 1, 1])).toEqual([33.34, 33.33, 33.33]);
+    expect(ponderacionDe([0, 5, 5])).toEqual([0, 50, 50]);
+    expect(ponderacionDe([37042.36, 24694.9, 1, 1]).reduce((a, b) => a + b, 0)).toBeCloseTo(100, 10);
+    expect(ponderacionDe([0, 0])).toEqual([0, 0]);
+  });
+
+  it('periodo: YYYY-MM válido y en Kepler MM-AAAA; impuestoLimpio recorta', () => {
+    expect(periodoValido('2026-10')).toBe(true);
+    for (const p of ['2026-13', '10-2026', '2026-1', '', null]) expect(periodoValido(p), String(p)).toBe(false);
+    expect(periodoEnKepler('2026-10')).toBe('10-2026');
+    expect(impuestoLimpio({ periodo: ' 2026-10 ', referencia: '0426  88PK 8700 5162 1222', fecha_limite: '2026-11-17', folio: '', otro: 1 }))
+      .toEqual({ periodo: '2026-10', referencia: '0426 88PK 8700 5162 1222', fecha_limite: '2026-11-17', folio: null });
+    expect(impuestoLimpio(null)).toBeNull();
+  });
+
+  const SUA = { renglones: [{ cuenta: '601-015' }, { cuenta: '601-015' }] };
+  const DATOS = { periodo: '2026-10', referencia: 'M27KJ81A-4CC2-2-GKLQ', fecha_limite: '2026-11-17', folio: '773198' };
+  const DOC = { tipo: 'formato_pago' as const, periodo: '2026-10', folio: '773198' };
+  const motivos = (x: Parameters<typeof faltaDelImpuesto>[0]) => faltaDelImpuesto(x).map((f) => f.motivo);
+
+  it('faltaDelImpuesto: sin renglones de impuesto no pide nada; completo, tampoco', () => {
+    expect(faltaDelImpuesto({ renglones: [{ cuenta: '602-008' }] })).toEqual([]);
+    expect(faltaDelImpuesto({ ...SUA, comprobante: DOC, impuesto: DATOS, iva: 0, puede_impuestos: true })).toEqual([]);
+  });
+
+  it('⛔ faltaDelImpuesto: sin la clave sólo dice que es de Contabilidad (DS60)', () => {
+    expect(motivos({ ...SUA, comprobante: DOC, impuesto: DATOS, iva: 0, puede_impuestos: false })).toEqual([MOTIVO_SOLO_CONTABILIDAD]);
+  });
+
+  it('⛔ faltaDelImpuesto: cada hueco con su motivo', () => {
+    const m = motivos({ renglones: [{ cuenta: '601-015' }, { cuenta: '602-008' }], comprobante: { tipo: 'ticket' }, impuesto: { periodo: '10-2026', referencia: '', fecha_limite: null }, iva: 16, puede_impuestos: true }).join(' | ');
+    expect(m).toContain('el renglón 2 es de gasto');
+    expect(m).toContain('el documento de un impuesto es el de la autoridad');
+    expect(m).toContain('no lleva IVA');
+    expect(m).toContain('falta el periodo');
+    expect(m).toContain('falta la línea de captura');
+    expect(m).toContain('falta la fecha límite');
+    expect(motivos({ ...SUA, comprobante: DOC, impuesto: { ...DATOS, referencia: 'x'.repeat(81) }, iva: 0, puede_impuestos: true })[0]).toContain('no cabe (80');
+  });
+
+  it('⭐ lineaAmpara del formato de pago: «PERIODO: MM-AAAA · folio» (DS63), cabe en 60', () => {
+    expect(lineaAmpara(DOC)).toBe('PERIODO: 10-2026 · 773198');
+    expect(lineaAmpara({ tipo: 'formato_pago', periodo: '2026-10' })).toBe('PERIODO: 10-2026');
+    expect((lineaAmpara({ tipo: 'formato_pago', periodo: '2026-10', folio: 'x'.repeat(80) }) as string).length).toBeLessThanOrEqual(60);
+    expect(lineaAmpara({ tipo: 'formato_pago', periodo: null, fecha: '2026-11-13' })).toBeNull();
+  });
+
+  it('faltaParaPedir: un impuesto completo de Contabilidad pasa, sin fecha del papel y sin IVA', () => {
+    const imp = { ...buena(), acreedor: 'GS008', iva: 0, renglones: [{ concepto: '047', proyecto: '1-00-26-02', departamento: '1-08-00-00', importe: 500032.72, cuenta: '601-015' }],
+      comprobante: DOC, impuesto: DATOS, puede_impuestos: true, fecha_solicitud: '2026-11-13' };
+    expect(faltaParaPedir(imp)).toEqual([]);
+    expect(faltaParaPedir({ ...imp, puede_impuestos: false }).map((f) => f.id)).toEqual(['impuesto']);
+  });
+});
 describe('[PGP.122.17] el renglón de activo', () => {
   it('activoEnUnaLinea: qué es, cuántas unidades (con lo de cada una si son varias) y dónde, para quien firma', () => {
     expect(activoEnUnaLinea({ descripcion: 'PC verificador, marca X', cantidad: 1, lugar: 'Piso de venta' }, 9000)).toBe('Compra de activo: PC verificador, marca X · 1 unidad · Piso de venta');
@@ -426,5 +518,83 @@ describe('[PGP.122.17] el renglón de activo', () => {
     expect(ids({ activo: null })).toHaveLength(1);
     expect(ids({ activo: bien() })[0]).toContain('por $3,000.00 cada uno es gasto');
     expect(ids({ importe: 9000, activo: bien() })).toEqual([]);
+  });
+});
+
+describe('[PGP.122.19] el lector del documento de la autoridad (DS65): lo que convierte el código', () => {
+  it('⭐ el periodo impreso se vuelve YYYY-MM en sus formas de los documentos', () => {
+    expect(periodoDeTexto('10-2026').periodo).toBe('2026-10');
+    expect(periodoDeTexto('10/2026').periodo).toBe('2026-10');
+    expect(periodoDeTexto('2026/10').periodo).toBe('2026-10');
+    expect(periodoDeTexto('202610').periodo).toBe('2026-10');
+    expect(periodoDeTexto('PERIODO: 09-2026').periodo).toBe('2026-09');
+    expect(periodoDeTexto('OCTUBRE 2026').periodo).toBe('2026-10');
+    expect(periodoDeTexto('Septiembre de 2026').periodo).toBe('2026-09');
+    expect(periodoDeTexto('OCT-26').periodo).toBe('2026-10');
+  });
+  it('el bimestre se vuelve su ÚLTIMO mes y se marca para revisarlo', () => {
+    expect(periodoDeTexto('5o bimestre 2026')).toEqual({ periodo: '2026-10', bimestral: true });
+    expect(periodoDeTexto('Bimestre 03/2026')).toEqual({ periodo: '2026-06', bimestral: true });
+    expect(periodoDeTexto('quinto bimestre 2026')).toEqual({ periodo: null, bimestral: false });
+  });
+  it('no adivina: un mes que no existe, sin año o vacío da null', () => {
+    expect(periodoDeTexto('13-2026').periodo).toBeNull();
+    expect(periodoDeTexto('OCTUBRE').periodo).toBeNull();
+    expect(periodoDeTexto('').periodo).toBeNull();
+    expect(periodoDeTexto(null).periodo).toBeNull();
+  });
+  it('la línea de captura: mayúsculas y sin espacios; los guiones impresos se conservan', () => {
+    expect(referenciaDePago('0426 1a2b 3C4D-5E6F')).toBe('04261A2B3C4D-5E6F');
+    expect(referenciaDePago('0426.7')).toBeNull();
+    expect(referenciaDePago('REF#123')).toBeNull();
+    expect(referenciaDePago('9'.repeat(81))).toBeNull();
+    expect(referenciaDePago('  ')).toBeNull();
+  });
+
+  const cat = [
+    { clave: 'GS007', nombre: 'SERVICIO DE ADMINISTRACION TRIBUTARIA', rfc: null, usos: 0 },
+    { clave: 'GS008', nombre: 'SISTEMA UNICO DE AUTODETERMINACION (SUA)', rfc: null, usos: 0 },
+    { clave: 'GS009', nombre: 'SECRETARIA DE FINANZAS DEL ESTADO DE GUANAJUATO', rfc: null, usos: 0 },
+    { clave: 'GS010', nombre: 'SECRETARIA DE FINANZAS DE MICHOACAN', rfc: null, usos: 0 },
+    { clave: 'GF002', nombre: 'FONACOT INSTITUTO DEL FONDO NACIONAL PARA EL CONSUMO DE LOS', rfc: 'x', usos: 0 },
+    { clave: 'GM010', nombre: 'MUNICIPIO DE CELAYA GTO', rfc: 'x', usos: 0 },
+    { clave: 'GJ013', nombre: 'JUNTA MUNICIPAL DE AGUA POTABLE DE CELAYA GTO', rfc: null, usos: 0 },
+    { clave: 'GC001', nombre: 'COMITE DE AGUA POTABLE DEL MUNICIPIO DE YURECUARO', rfc: null, usos: 0 },
+  ];
+  const clave = (tipo: LeidoDelFormatoDePago['tipo'], entidad: string | null = null) => acreedorDeLaAutoridad({ tipo, entidad }, cat)?.clave ?? null;
+  it('⭐ el acreedor sale de la autoridad, como en el catálogo de la 00', () => {
+    expect(clave('sat')).toBe('GS007');
+    expect(clave('imss')).toBe('GS008');
+    expect(clave('fonacot')).toBe('GF002');
+    expect(clave('estatal', 'Michoacán de Ocampo')).toBe('GS010');
+    expect(clave('estatal', 'Guanajuato')).toBe('GS009');
+    expect(clave('municipal', 'Celaya')).toBe('GM010');
+  });
+  it('sin acreedor propio, sin entidad o con dos posibles no propone nada (se elige a mano)', () => {
+    expect(clave('infonavit')).toBeNull();
+    expect(clave('estatal')).toBeNull();
+    expect(clave('otro')).toBeNull();
+    expect(clave(null)).toBeNull();
+    expect(clave('municipal', 'Yurécuaro')).toBeNull();
+    expect(acreedorDeLaAutoridad({ tipo: 'sat', entidad: null }, [...cat, { clave: 'GS099', nombre: 'SAT RECARGOS', rfc: null, usos: 0 }])).toBeNull();
+  });
+
+  const leido = (o: Partial<LeidoDelFormatoDePago> = {}): LeidoDelFormatoDePago => ({
+    autoridad: 'IMSS', tipo: 'imss', entidad: null, periodo: '2026-10', periodo_impreso: '10-2026', importe: 1000,
+    desglose: [{ concepto: 'IMSS', importe: 600 }, { concepto: 'RCV', importe: 400 }], fecha_limite: '2026-11-17',
+    fecha_limite_impresa: '17/11/2026', referencia: 'ABC123', clabe: null, folio: null, registro: null, ...o,
+  });
+  it('una lectura completa y al día no tiene avisos', () => {
+    expect(avisosDeLaLectura(leido(), { hoy: '2026-11-10' })).toEqual([]);
+  });
+  it('⭐ avisa lo que hay que revisar: el desglose que no suma, la línea vencida, lo que no se leyó', () => {
+    expect(avisosDeLaLectura(leido({ importe: 1100 }), { hoy: '2026-11-10' })[0]).toContain('El desglose suma $1,000.00 y el total dice $1,100.00');
+    expect(avisosDeLaLectura(leido(), { hoy: '2026-11-18' })[0]).toContain('ya pasó');
+    const sin = avisosDeLaLectura(leido({ importe: null, periodo: null, referencia: null, fecha_limite: null, desglose: [] }), { hoy: '2026-11-10' });
+    expect(sin).toHaveLength(4);
+    expect(avisosDeLaLectura(leido(), { hoy: '2026-11-10', bimestral: true, clabe_rechazada: true, varios_formatos: true, es_recibo_de_pago: true })).toHaveLength(4);
+  });
+  it('un peso de diferencia por redondeo no es aviso', () => {
+    expect(avisosDeLaLectura(leido({ importe: 1000.9 }), { hoy: '2026-11-10' })).toEqual([]);
   });
 });

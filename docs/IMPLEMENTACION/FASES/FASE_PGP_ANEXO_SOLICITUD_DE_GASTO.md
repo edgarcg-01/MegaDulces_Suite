@@ -1,34 +1,35 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 158 KB, 1806 líneas, 22 secciones.
+> **Índice navegable** — 182 KB, 2093 líneas, 23 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_SOLICITUD_DE_GASTO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 34 | 69 | 3 | Fase PGP · Anexo S — La solicitud de gasto nace en la Suite y se escribe en Kepler |
-| 70 | 82 | 1 | 1. El pedido, literal |
-| 83 | 98 | 1 | 2. Lo que ya existe: falta sólo la primera pieza |
-| 99 | 180 | 6 | 3. Lo que dicen las solicitudes (12,744 desde dic-2025) |
-| 181 | 199 | 1 | 4. Qué es una X-A-15 dentro de Kepler (lo que hay que escribir) |
-| 200 | 342 | 9 | 5. El escritor (C1–C2) |
-| 343 | 356 | 1 | 6. Alcance v1 y lo que no entra, con su dueño (DS3) |
-| 357 | 436 | 6 | 7. El proceso propuesto: la Suite llena, la persona valida |
-| 437 | 498 | 4 | 8. Plan por capas y orden de entrega |
-| 499 | 526 | 2 | 9. Pruebas (cada compuerta con su prueba negativa) |
-| 527 | 554 | 4 | 10. Decisiones |
-| 555 | 570 | 1 | 11. Riesgos y NO MEDIDO |
-| 571 | 599 | 2 | 12. Hallazgos fuera de alcance, con su dueño |
-| 600 | 625 | 5 | 13. Construcción — lo que ya está y lo que es de Edgar |
-| 626 | 864 | 23 | 14. S.13 — La bandeja de facturas del SAT por registrar |
-| 865 | 1000 | 13 | 15. S.17 — El orden del formulario: base, proveedor y sus facturas, y al final cómo se paga |
-| 1001 | 1254 | 18 | 16. Revisión del plan antes de encender (2026-11-17) |
-| 1255 | 1444 | 17 | 17. «Que todo el gasto se pueda hacer desde la Suite» — alcance y orden (2026-11-17) |
-| 1445 | 1551 | 11 | 18. Observaciones de usuarios tras los primeros usos (2026-11-21) |
-| 1552 | 1696 | 12 | 19. Los cuatro tipos de egreso en «Mis gastos», empezando por el activo fijo (2026-11-21) ⬜ |
-| 1697 | 1775 | 12 | 20. El formulario de compra de activo: diseño antes de construir (2026-11-21) 🧪 |
-| 1776 | 1840 | 5 | 21. El catálogo de conceptos en la Suite (propuesta, 2026-11-21) ⬜ |
+| 35 | 70 | 3 | Fase PGP · Anexo S — La solicitud de gasto nace en la Suite y se escribe en Kepler |
+| 71 | 83 | 1 | 1. El pedido, literal |
+| 84 | 99 | 1 | 2. Lo que ya existe: falta sólo la primera pieza |
+| 100 | 181 | 6 | 3. Lo que dicen las solicitudes (12,744 desde dic-2025) |
+| 182 | 200 | 1 | 4. Qué es una X-A-15 dentro de Kepler (lo que hay que escribir) |
+| 201 | 343 | 9 | 5. El escritor (C1–C2) |
+| 344 | 357 | 1 | 6. Alcance v1 y lo que no entra, con su dueño (DS3) |
+| 358 | 437 | 6 | 7. El proceso propuesto: la Suite llena, la persona valida |
+| 438 | 499 | 4 | 8. Plan por capas y orden de entrega |
+| 500 | 527 | 2 | 9. Pruebas (cada compuerta con su prueba negativa) |
+| 528 | 555 | 4 | 10. Decisiones |
+| 556 | 571 | 1 | 11. Riesgos y NO MEDIDO |
+| 572 | 600 | 2 | 12. Hallazgos fuera de alcance, con su dueño |
+| 601 | 626 | 5 | 13. Construcción — lo que ya está y lo que es de Edgar |
+| 627 | 865 | 23 | 14. S.13 — La bandeja de facturas del SAT por registrar |
+| 866 | 1001 | 13 | 15. S.17 — El orden del formulario: base, proveedor y sus facturas, y al final cómo se paga |
+| 1002 | 1255 | 18 | 16. Revisión del plan antes de encender (2026-11-17) |
+| 1256 | 1445 | 17 | 17. «Que todo el gasto se pueda hacer desde la Suite» — alcance y orden (2026-11-17) |
+| 1446 | 1552 | 11 | 18. Observaciones de usuarios tras los primeros usos (2026-11-21) |
+| 1553 | 1697 | 12 | 19. Los cuatro tipos de egreso en «Mis gastos», empezando por el activo fijo (2026-11-21) ⬜ |
+| 1698 | 1776 | 12 | 20. El formulario de compra de activo: diseño antes de construir (2026-11-21) 🧪 |
+| 1777 | 1841 | 5 | 21. El catálogo de conceptos en la Suite (propuesta, 2026-11-21) ⬜ |
+| 1842 | 2128 | 24 | 22. Los impuestos y el SUA desde «Mis gastos», sólo para Contabilidad (2026-12-02) ⬜ |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase PGP · Anexo S — La solicitud de gasto nace en la Suite y se escribe en Kepler
@@ -1837,3 +1838,290 @@ importe por unidad (DS53). Dos claves de permiso: proponer (Contabilidad) y deci
 
 **Qué NO incluye:** los otros catálogos de Kepler (proyectos `kdcp`, departamentos `kdc3`, acreedores ya en DS42). No
 se abre fase: el tablero tiene 9 fases en curso contra un cupo de 4; lo decide Edgar.
+
+## 22. Los impuestos y el SUA desde «Mis gastos», sólo para Contabilidad (2026-12-02) ⬜
+
+> **El pedido (Francisco, 2026-12-02):** «para la captura de los impuestos, hacerlos desde el módulo de gastos», «con la
+> restricción de usuario sólo a perfiles de contabilidad». Hoy «Pedir un gasto» muestra el INFONAVIT (522, `601-015`)
+> deshabilitado: «La cuenta 601-015 es de SUA, no de gasto: ese renglón se captura en Kepler» (DS3). Es el tipo
+> «impuestos» de DS52 (`760`–`763` y `601-015`); va después del activo (§20, `[PGP.122.17]`, en prod desde el 22-nov).
+
+### 22.1 Cómo se piden hoy (medido en prod, sólo lectura, X-A-15 de dic-2025 a nov-2026)
+
+| Qué | Medido |
+|---|---|
+| Volumen | **151 solicitudes vivas, $7.23 M** (604 renglones: ~4 por solicitud, uno por centro de trabajo o registro); 2 canceladas |
+| Dónde | **135 de 151 en CEDIS (00)**; 4 cada una en 03, 04, 06 y 08 |
+| Quién | `c48` (quien solicita) = `CONTABILIDAD` en **120 de 151**; el resto, personas de Contabilidad y Dirección. En la Suite el rol `contabilidad` tiene 3 usuarios con ese rol principal y 5 con el rol asignado |
+| A quién se paga | la autoridad, no un proveedor: SUA (`GS008`, $4.33 M), SAT (`GS007`, $1.89 M), finanzas de Guanajuato (`GS009`) y de Michoacán (`GS010`), municipios (`GM003`, `GM010`, predial) y FONACOT (`GF002`) |
+| Qué | ISN 3 % (046 → `763-001`), SUA (047) e INFONAVIT (522) → `601-015`, ISR de salarios (366 → `761-001`), ISR propio (197, 291 → `761-002`), cedular de arrendamiento (344 → `760-001`), predial (183, 263 → `760`), recargos (368, 406 → `761-003`), no deducibles (369 → `761-004`) |
+| Cuándo | el **día 17** concentra 51 de 151 (la fecha límite del SAT y del IMSS) |
+| Cómo se paga | transferencia en **131**, sin forma en 17, efectivo en 3 |
+| IVA | **0 en 150 de 151** |
+| El documento | `c25` **no** es «AMPARA TICKET…» (DS15): es texto libre con el **periodo y los centros** («PERIODO: 10-2026», «BODEGAS DE CELAYA», «C89 (MORELIA ABASTOS, …)», «ISR POR SALARIOS»); 16 vacíos |
+| Lazo | **144 de 151** tienen su X-A-10 (el gasto) |
+| Mezcla | sólo 2 traen además un renglón que no es impuesto |
+
+### 22.2 El formulario (los pasos de `diseno` §0a, en corto)
+
+| # | Paso | Respuesta |
+|---|---|---|
+| 1 | Propósito | Que Contabilidad pida desde la Suite el pago de una obligación, con el periodo y la línea de captura que el banco necesita. La pregunta: **«¿qué pago, de qué periodo, con qué línea de captura y para cuándo?»** |
+| 2 | Quién entra | Sólo quien tenga la clave nueva `FINANCE_EXPENSES_IMPUESTOS` (DS60), repartida al rol `contabilidad`. Para los demás el concepto sigue a la vista, **deshabilitado**, con el motivo «Los impuestos y el SUA los pide Contabilidad» |
+| 3 | El estado real | §22.1: casi todo en CEDIS, por transferencia, al 17, sin IVA, con el periodo escrito a mano en `c25` |
+| 4 | Qué ve, en orden | Al elegir un concepto de impuesto, el renglón abre «Pago de impuesto»: (1) **periodo** (mes y año; el bimestre se deduce para INFONAVIT); (2) **línea de captura o referencia**; (3) **fecha límite** (propone el 17 del mes siguiente al periodo; se puede cambiar); (4) **centros de trabajo** que cubre, opcional. El documento del paso 3 es el **formato de pago o la línea de captura** (PDF o foto), no un ticket |
+| 5 | Qué no ve | el IVA (va en 0), «Facturas del SAT por registrar» (la autoridad no factura), «Ticket o nota / Factura» |
+| 6 | Desglose | Kepler: `c25` = «PERIODO: MM-AAAA · centros», `c11` = la línea de captura; un renglón por centro como hoy |
+| 7 | Accesibilidad | los mismos patrones del bloque de activo: etiquetas, error en texto, 44 px al dedo |
+| 8 | Ligas | solicitud (X-A-15, autorizada al firmar) → pago (Calendario de pagos con la **fecha límite** como fecha de pago) → comprobación (X-A-10) con el comprobante del banco o el acuse |
+| 9 | ¿Le toca a esta pantalla? | Sí: «Mis gastos › Pedir un gasto», el mismo lugar que los demás egresos (DS48) |
+| 12 | Lo que la interfaz no resuelve | el calendario de obligaciones (que la Suite avise antes del 17), cuadrar contra la declaración, y que el mismo código cambie de cuenta con el tiempo (046 llegó a ir a `601-015` y el 047 a `762-001`: DS57) |
+
+### 22.3 Decisiones
+
+| # | Decisión | Recomendación | Firma |
+|---|---|---|---|
+| **DS60** ✅ | ¿Quién puede pedir impuestos y SUA? | ✅ **Francisco, 2026-12-02: sólo perfiles de Contabilidad.** Clave nueva `FINANCE_EXPENSES_IMPUESTOS` (ADR-054), repartida en prod al rol `contabilidad`; el servidor la exige en `crear` (no basta con esconderlo) | Francisco |
+| **DS61** | ¿Qué cuentas son «impuestos»? | `760`–`763` y `601-015`, como DS52 (incluye recargos `761-003` y no deducibles `761-004`); capital `210` sigue fuera | Francisco |
+| **DS62** | ¿Qué es obligatorio? | periodo, línea de captura o referencia y el documento (formato de pago); fecha límite propuesta; centros opcional | Francisco |
+| **DS63** | ¿Qué se escribe en `c25`? | «PERIODO: MM-AAAA · centros» en lugar de «AMPARA …» (ya es la forma más usada) | Francisco |
+| **DS64** | ¿Quién firma? | el mismo flujo de hoy (quien aprueba gastos; nunca quien la pidió) | Francisco |
+
+### 22.4 Lo que traen los documentos que las ampararon: la autocaptura sale del PDF (leídos el 2026-12-02)
+
+De las 151 solicitudes, **25 tienen vale en la Suite con 51 archivos (49 PDF, 2 fotos)**; todos se subieron como
+«cotización», porque la pantalla no tenía dónde poner un formato de pago. Se leyeron uno por uno (bajados con la sesión
+de Francisco, sólo lectura, fuera del repo). En casi todos el primer PDF es **la impresión de la propia solicitud de
+Kepler** (X-A-15): en el flujo nuevo sobra, porque la solicitud la arma la Suite. El segundo es el documento de la
+autoridad:
+
+| Autoridad (acreedor) | Documento | Lo que trae y se puede leer | Texto o foto |
+|---|---|---|---|
+| SUA / IMSS (`GS008`) | formato de pago SIPARE | registro patronal, periodo IMSS (MM-AAAA), bimestre de RCV e INFONAVIT, folio SUA, **fecha límite**, **total a pagar**, **línea de captura SIPARE**, desglose IMSS / RCV / vivienda, número de cotizantes (sin nombres) | texto |
+| SAT (`GS007`) | acuse de recibo de la declaración | periodo y ejercicio, vencimiento, número de operación, **conceptos de pago 1…n con su importe** (p. ej. «ISR retenciones por salarios»), **línea de captura**, importe total, **vigente hasta** | texto |
+| Finanzas de Guanajuato (`GS009`) | declaración del ISN + «líneas de captura para la recepción de pagos» | periodo, trabajadores, base, tasa 3 %, impuesto con su redondeo, **fecha límite**, importe, orden de pago, **referencia de 27 posiciones**, CLABE del SPEI referenciado | texto |
+| Finanzas de Michoacán (`GS010`) | formato de impuestos, **uno por establecimiento** | número de declaración, periodo, establecimiento, base, importe total, **línea de captura**, **validez**, CLABE y referencia del SPEI | texto |
+| FONACOT (`GF002`) | ficha referenciada para pago bancario | clave del centro de trabajo, importe de la cédula, mora, total, **referencia bancaria**, fecha límite («inmediata») | **foto** |
+
+**Qué se deduce para el formulario:**
+
+1. **Casi todo se lee del documento**: la autoridad (y con ella el acreedor), el periodo, el importe, la fecha límite o
+   vigencia y la línea de captura. Quien pide sube el PDF y revisa; teclea sólo lo que no venga.
+2. **El pago es referenciado**: SPEI a una CLABE de convenio con la línea de captura como referencia, o el portal
+   bancario (SAT). Eso llena la información de pago (S.17, DS31) y lo que Tesorería necesita para pagar.
+3. **El reparto por departamento no viene en el documento**: el SUA de 10-2026 se repartió en 15 renglones (uno por
+   departamento y proyecto), en múltiplos casi exactos del importe por trabajador. La Suite lo puede proponer **como el
+   periodo anterior de la misma autoridad y el mismo registro**, en proporción, y la persona ajusta; la suma tiene que
+   dar el total.
+4. **Michoacán es por establecimiento**: por eso sus solicitudes van una por sucursal (03, 04, 06, 08).
+5. **Cuatro de cinco formatos son PDF con texto**: se pueden leer con una plantilla por autoridad, sin IA y sin costo.
+   La foto (FONACOT) necesita la lectura por imagen o captura a mano.
+
+| # | Decisión | Recomendación | Firma |
+|---|---|---|---|
+| **DS65** | ¿Cómo se lee el documento? | Plantilla por autoridad sobre el texto del PDF (SUA, SAT, Guanajuato, Michoacán): sin IA y sin costo, con sus pruebas sobre documentos de muestra que **no** entran al repo. La foto (FONACOT u otro escaneo) por la lectura de imagen que ya existe, o a mano | Francisco |
+| **DS66** | ¿Cómo se reparten los renglones? | Como el periodo anterior de la misma autoridad y registro, en proporción al total nuevo; la persona ajusta y la suma tiene que cuadrar | Francisco |
+
+### 22.5 Lo que decidió Francisco: un lector de IA, y el contador sólo pondera (2026-12-02)
+
+> «Si la autoridad te da un PDF, ya sea dependencia federal o estatal, si le ponemos un lector de IA, para que pueda
+> llegar al programa de pago con la info de pago, lo único que tendría que poner el contador que levante es la
+> ponderación por departamento del gasto.»
+
+Con dos muestras más que mandó: un SUA de **otro registro patronal** que en su mes **no trae RCV ni INFONAVIT** (sólo
+IMSS), y la **ficha de pago del INFONAVIT** (DEPOREF): línea de captura de 27 dígitos, fecha límite, monto, CLABE con
+referencia corta y el **detalle del adeudo por periodo** (aportación y recargos). Esa ficha dice textualmente que **no es
+comprobante de pago**: la comprobación (X-A-10) se hace con el recibo del banco, no con ella.
+
+**El flujo, entonces:**
+
+1. El contador elige la base y **sube el documento de la autoridad** (PDF o foto).
+2. **El lector de IA** devuelve: la autoridad, el tipo de obligación, el periodo, el importe total (y su desglose si lo
+   trae: conceptos del SAT, IMSS/RCV/vivienda del SUA, aportación y recargos del INFONAVIT), la fecha límite o vigencia,
+   la línea de captura o referencia, la CLABE del convenio si la trae, y el folio u operación.
+3. La Suite **llena sola**: el acreedor (por la autoridad), el concepto (por el tipo), el periodo, el importe, la **fecha
+   de pago = la fecha límite** y la **información de pago** (CLABE y referencia) que llega al programa de pagos.
+4. **El contador pone la ponderación por departamento** (porcentajes); la Suite reparte el importe en renglones, al
+   centavo, y la suma tiene que dar el total. Para no empezar en blanco se propone la ponderación del periodo anterior
+   de la misma autoridad y registro.
+5. Lo que el lector no pudo leer se teclea; nada leído se propone si no cuadra (p. ej. un importe que no suma su
+   desglose, una fecha límite vencida).
+
+| # | Decisión | Estado |
+|---|---|---|
+| **DS65** ✅ | ¿Cómo se lee el documento? | **Francisco, 2026-12-02: lector de IA** para cualquier documento de autoridad, federal o estatal (cambia la recomendación de plantillas por autoridad). Las muestras de §22.4 sirven para medirlo antes de encender: cuánto acierta en periodo, importe, fecha límite y línea de captura |
+| **DS66** ✅ | ¿Qué captura el contador? | **Francisco, 2026-12-02: sólo la ponderación por departamento**; lo demás viene del documento. La Suite propone la del periodo anterior |
+| DS61 | Cuentas de impuestos | Se toma DS52 tal cual (`760`–`763` y `601-015`, con recargos y no deducibles; `210` fuera) |
+| DS62 | Lo obligatorio | El documento de la autoridad, la ponderación (100 %) y, leído o tecleado: periodo, importe, fecha límite y línea de captura o referencia |
+| DS63 | `c25` en Kepler | «PERIODO: MM-AAAA · <registro o establecimiento> · <folio u operación>» en lugar de «AMPARA …» |
+| DS64 | Quién firma | El flujo de hoy: quien aprueba gastos, nunca quien la pidió |
+
+DS61–DS64 son de diseño y se toman como están; cualquiera se cambia antes de construir esa pieza.
+
+**Costo y medición del lector:** correr la IA sobre las 51 muestras para medir su acierto cuesta (poco, pero cuesta) y
+se pide el OK antes de correrlo. El modelo que se use es decisión de Edgar (hoy los tickets usan el que ya está).
+
+**Qué NO incluye:** el calendario de obligaciones fiscales, la conciliación contra la declaración y los gastos financieros
+(`702`, `210`). Ningún importer: todo sale del ODS.
+
+### 22.6 La construcción (2026-12-02) 🧪
+
+**A · la regla y el servidor** (commit local `a5e341250`): la clave `FINANCE_EXPENSES_IMPUESTOS` (DS60) y su reparto al
+rol `contabilidad` (migración `20261202092719`), el tipo de documento `formato_pago` y la columna `payee_reference`
+(migración `20261202092718`), `faltaDelImpuesto` (sólo Contabilidad, sólo renglones de impuesto, el documento de la
+autoridad, IVA 0, periodo, línea de captura, fecha límite no vencida), `c25` = «PERIODO: MM-AAAA · folio» (DS63) y la
+fecha de pago = la fecha límite.
+
+**B1 · el lector (DS65):** `POST /finance/expenses/solicitudes/leer-formato-de-pago`, sólo con la clave (el modo dios
+pasa). El modelo **copia** lo impreso y el código lo convierte, como en `[PGP.122.13]`:
+
+| Dato | Cómo se convierte | Si no se puede |
+|---|---|---|
+| Periodo | «10-2026», «2026/10», «202610», «OCTUBRE 2026», «OCT-26»; un **bimestre** se vuelve su último mes y se avisa | `null` y «tecléalo» |
+| Fecha límite | DÍA/MES de México (el mismo `parseTicketDate`); **puede ser futura** | se dice qué se leyó |
+| Línea de captura | mayúsculas y sin espacios; **los guiones se conservan** (el SIPARE los imprime y no se midió si el banco los pide) | `null` y «tecléala» |
+| CLABE | sólo si cuadra su dígito de control | no se propone y se avisa |
+| Acreedor | por el nombre de la autoridad en el catálogo `G*` de la sucursal: SAT `GS007`, SUA `GS008`, Guanajuato `GS009`, Michoacán `GS010`, FONACOT `GF002` (medidos en la 00); los locales además por el estado o el municipio, sin confundir la junta de agua del mismo municipio | sólo si queda **uno**; el INFONAVIT no tiene acreedor propio |
+
+Avisa (nunca bloquea; lo que bloquea es `faltaDelImpuesto` al pedir): el desglose que no suma el total (más de $1), la
+línea vencida, el bimestre, la CLABE que no cuadra, un documento con varios formatos (se lee el primero) y **el recibo
+del banco** (no es el formato: sirve para comprobar).
+
+**B2 · la pantalla:** «Registrar o pedir un gasto» pregunta **«Qué vas a pedir: Un gasto · Un impuesto o el SUA»** sólo
+a quien tiene la clave. Las cinco preguntas de `diseno` §0b, contestadas:
+
+1. **Qué ve y en qué orden:** la base → **el documento de la autoridad** (se sube y se lee; debajo, la autoridad y lo de
+   pagar: total, periodo, fecha límite, línea de captura, folio o registro, cada uno con su origen) → **el reparto por
+   departamento** (porcentajes; el importe lo calcula la Suite al centavo) → cómo se paga (la CLABE leída) → «Mandar a
+   firma».
+2. **Qué no ve:** la bandeja del SAT (un impuesto no tiene CFDI), los frecuentes, el tipo de comprobante, la fecha del
+   documento, el IVA (0), el plazo (manda la fecha límite) y «Más datos» (el periodo ya va arriba).
+3. **Accesibilidad:** cada dato leído dice «leído del documento de la autoridad» y se corrige en su campo; lo que se leyó
+   y no se propuso se dice («se leyó «…», pero no es un mes claro»); la suma de porcentajes está escrita («Suma 90 % de
+   100 %»), no sólo en color.
+4. **Ligas:** el reparto sale de la última solicitud a esa autoridad en Kepler (**del mismo registro**, si el documento
+   lo trae); quien firma ve en el panel el periodo, la fecha límite y la línea de captura.
+5. **¿A quién le toca?:** sólo a Contabilidad; en un gasto, los conceptos de impuesto salen deshabilitados con «Es un
+   impuesto: elige «Un impuesto o el SUA» arriba», y al revés.
+
+La ponderación propuesta (`ponderacionDe`) **suma exactamente 100**: con tres partes iguales daba 99.99 y la pantalla
+habría pedido «tiene que dar 100 %» sobre algo que nadie tocó.
+
+**DS67 (tomada al construir, se anuncia): el formato de la autoridad NO comprueba el pago.** La ficha del INFONAVIT lo
+dice textual. Viaja como documento previo (el rol de una cotización): el vale **nace provisional** y se comprueba con el
+recibo del banco, como cualquier gasto pedido antes de pagarse. El servidor lo hace cumplir aunque el archivo llegue con
+otro rol.
+
+**Pruebas** (Docker local para Postgres; nada contra prod):
+
+| Qué | Resultado |
+|---|---|
+| Contrato (`solicitud-gasto.spec`) | 90 ✓ (9 del lector) |
+| Servicio con el modelo simulado (`lectura-formato-de-pago.spec`) | 7 ✓ |
+| `expense-proofs` (backend) | 421 ✓ · 3 omitidas |
+| Postgres real (`test-newdb-solicitud-gasto-suite`) | 168 ✓ · 6 ✗ — los 6 son el bloque O heredado (permiso del Kepler 05); nuevos: nace provisional y sin evidencia, el detalle trae el impuesto |
+| Pantalla (`finanzas-pedir-gasto.component.spec`) | 38 ✓ (5 del impuesto) |
+| Panel del vale | 71 ✓ (1 del impuesto) |
+| Front de Finanzas completo | 2,367 ✓ · 2 ✗ ajenas: `[CG.145] diasDeEspera` arma la fecha en UTC y falla de noche en México (no se tocó ese archivo) |
+| `check:templates-types` (con prueba negativa), `check:montos`, `check:pantalla` | ✓ · rojo al romperla · sin montos nuevos sin base · 0 fallas |
+| Mutantes M1–M8 | cada uno lo caza una prueba (ver el commit) |
+
+**NO MEDIDO:**
+- **El lector de IA sobre documentos reales.** Francisco dio el OK del costo el 2026-12-02. Falta la llave de Anthropic,
+  que esta máquina no tiene (sólo vive en el secreto de prod) y **la pone Edgar**. Mientras, el lector propone y la persona
+  revisa. Lo que ya está listo, fuera del repo porque las muestras traen datos de la persona:
+  - el corredor usa el camino real del servidor (`leerFormatoDePago` y el extractor) y sólo simula el archivo y el
+    catálogo de acreedores, que se leyó de prod en sólo lectura;
+  - el calificador compara contra testigos que no son el modelo: lo impreso en el PDF y lo que pidió el vale;
+  - el control del calificador sale bien: una corrida perfecta da 100 % y una mutada sale en rojo en cada campo.
+
+  Las muestras son 49 archivos únicos (las 51 de §22.4 traían un vale repetido):
+  - **26 documentos de la autoridad:** 10 SUA, 3 SAT, 4 Guanajuato (2 líneas de captura y 2 declaraciones sin línea),
+    8 Michoacán y 1 FONACOT;
+  - **23 impresiones de la «Solicitud de Gasto» de Kepler:** son el control negativo y el lector las tiene que rechazar.
+
+  Antes de correrlo ya se midieron dos cosas:
+  - el periodo impreso coincide con el que tecleó la persona en los **21 de 21** vales que traen los dos;
+  - el importe del vale está impreso en los **24 de 24** PDF (las 2 fotos no tienen capa de texto).
+- ~~La prueba visual en los tres perfiles~~ y ~~el arranque de la API~~: medidos en §22.7.
+
+**Pendiente:**
+- **DS34 (Edgar):** que la línea de captura y la CLABE lleguen al Calendario de pagos. Hoy se ven en el detalle del vale
+  (quien firma y quien paga), como toda la información de pago (R2).
+- En «Mis gastos» el archivo de un impuesto se sigue llamando «Cotización»: la vista `finance.v_expense_proofs` no trae
+  `document_type` (en el panel de quien firma ya dice «Formato de pago de la autoridad»).
+
+### 22.7 La prueba visual, y lo que corrigió (2026-12-02) 🧪
+
+**Cómo se probó** (nivel A, en la pantalla viva):
+- **Dónde:** una copia limpia de HEAD, no el árbol compartido. La API local habló con la base de Docker, nunca con prod.
+- **Perfiles:** escritorio de 1,440 px con mouse, Fold 7 abierto de 750 px táctil, celular de 390 px táctil, y oscuro.
+- **Usuarios de prueba locales:**
+  - Contabilidad: su rol se copió de prod en sólo lectura y la clave se la dio el `up()` real de `092719`. Tocó 1 fila,
+    y la segunda vez 0, así que es idempotente.
+  - Un encargado, sin la clave.
+  - Quien firma.
+- **El lector:** se simuló con el código real del servidor (`extractTaxPaymentForm` → `leerFormatoDePago`); sólo la
+  respuesta del modelo es inventada. Se probaron cuatro casos:
+  - un SUA vigente;
+  - un estatal vencido, con varios formatos y un desglose que no suma;
+  - una impresión de Kepler;
+  - el recibo del banco.
+- **DS66:** se sembraron en el ODS local dos X-A-15 al SUA: una vieja del mismo registro, con 3 departamentos, y una más
+  nueva de otro registro.
+
+**Lo que salió bien:**
+- **Quién ve qué:**
+  - Contabilidad ve «Qué vas a pedir»; el encargado no.
+  - Al encargado el SUA le sale deshabilitado con «Los impuestos y el SUA los pide Contabilidad».
+  - El servidor le niega al encargado el lector (403) y el impuesto con el payload completo (400, sin dejar vale).
+- **Lo leído:** el SUA llena los 6 datos y cada uno dice de dónde salió.
+- **El reparto:** se propone el del mismo registro (50/30/20) y reparte $48,215.37 al centavo: 24,107.69 + 14,464.61 +
+  9,643.07.
+- **El vale real**, creado con el payload de la pantalla:
+  - nace provisional, con IVA 0;
+  - la fecha de pago es la fecha límite;
+  - la línea de captura queda en `payee_reference`.
+- **Firmado desde la pantalla**, la firma escribe en el Kepler de prueba local:
+  - c25 «PERIODO: 11-2026 · registro», IVA 0, el total y los 3 renglones al centavo;
+  - el vale sigue provisional después de firmar.
+- **Lectura y desborde:**
+  - Los avisos se leen a 18:1.
+  - Los textos de origen se leen a 4.8:1 en claro y 5.9:1 en oscuro, a 12 px.
+  - Ningún perfil gana desplazamiento lateral.
+- **Cambiar de modo:** pasar a «Un gasto» con algo capturado pregunta, con el foco en «No, me quedo».
+
+**Lo que encontró, y se corrigió** (commit C):
+
+| # | Hallazgo | Arreglo | Lo prueba |
+|---|---|---|---|
+| V1 | Al cambiar el documento por uno ilegible, el total, la autoridad y la línea del ANTERIOR seguían diciendo «leído del documento de la autoridad», y la franja «5 de 6 llenó la Suite», con otro documento adjunto. Uno legible de otra autoridad dejaba la autoridad vieja con la línea nueva | Otro documento borra lo que propuso el anterior, con su autoridad y el reparto que trajo si nadie lo tocó. Lo escrito por la persona se queda | 2 pruebas de pantalla + mutante; en la visual: «0 de 6» y la autoridad cambia a la nueva |
+| V2 | «Como la última solicitud a esta autoridad», cuando el reparto venía de una MÁS VIEJA del mismo registro (la última era de otro) | `precarga` devuelve `reparto_origen` (folio, fecha, si fue por el registro). La pantalla dice «de este registro (…), folio … del …» o «No hay una solicitud anterior de este registro…» | contrato, Postgres (2), pantalla (2) + mutante |
+| V3 | «…como la última vez» repetido en cada renglón | El encabezado lo dice una vez; un renglón sólo habla si alguien lo cambió | pantalla + mutante |
+| V4 | Con el lector sin respuesta (sin llave, caído o tiempo agotado) decía «No se pudo leer como documento de pago de la autoridad»: culpaba al documento | `sin_respuesta` en el extractor → «El lector no contestó: captura los datos viendo el documento» | servicio + mutante; en la visual, contra la API sin llave |
+| V5 | «falta declarar cómo se pagó el gasto» en un impuesto o una cotización, que todavía no se pagan | «falta elegir cómo se va a pagar (…)». En un gasto ya hecho no cambia | pantalla + mutante |
+| V6 | Al firmar un impuesto se preguntaba «¿prefactura o cotización?» con la casilla sin marcar, y la firma guardaba `provisional = false`. La deuda del recibo la sostenía sólo el rol del archivo (`debeComprobante`) | En un impuesto no se pregunta: se dice que el pago se comprueba con el recibo del banco, y la firma viaja como provisional | panel (2) + 2 mutantes; firmado desde la pantalla, sigue provisional |
+| V7 | La respuesta de crear decía `retroactiva: true` mientras el vale guardaba `false` | Dice lo que se guardó | Postgres |
+| V8 | Al dedo, en Fold 7 y celular: campos de 35–38 px, la × de quitar renglón de 28 px y «Mandar a firma» de 35 px (su regla de 44 no alcanzaba al botón de PrimeNG) | Con puntero grueso, los campos del impuesto miden 44 px: la altura va en el anfitrión de PrimeNG, sin perforar el encapsulado (la primera versión usaba `::ng-deep` y la frenó la compuerta `cascada`, DESIGN §S). La × y «Mandar a firma» van en `.comm-actions`, la regla global de toque. En escritorio no cambia | en la visual, repetida tras el cambio: 0 objetos táctiles bajo 44 px en Fold 7 y en celular |
+
+**Pruebas después de corregir:**
+
+| Qué | Resultado |
+|---|---|
+| Pantalla | 43 ✓ (5 nuevas) |
+| Panel | 73 ✓ (2 nuevas) |
+| Lector | 8 ✓ (1 nueva) |
+| `expense-proofs` | 422 ✓ · 3 omitidas |
+| Contrato | 90 ✓ |
+| Postgres real | 170 ✓ · 7 ✗. Los 7 son del bloque O y son idénticos en HEAD sin estos cambios: 167 ✓ · 7 ✗, medido el mismo día en una copia limpia |
+| Mutantes | 7, todos en rojo, y cada archivo restaurado igual (hash) |
+| `check:pantalla` | 0 fallas |
+| `check:montos` | sin montos nuevos sin base |
+| `check:templates-types` | ✓ en api, portal, vendor y view |
+| Compilación de la vista | completa |
+| Arranque de la API | con A, B y C: «Nest application successfully started» |
+
+**NO MEDIDO:**
+- El lector con documentos reales: espera la llave (§22.6).
+- Con un dedo real, lector de pantalla y `forced-colors`.
+- Los campos del modo «Un gasto» siguen en 35–38 px al dedo: es deuda con nombre desde PGP.122.17, fuera de este bloque.

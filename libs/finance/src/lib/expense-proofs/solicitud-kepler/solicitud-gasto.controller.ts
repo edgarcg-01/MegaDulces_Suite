@@ -1,14 +1,19 @@
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Permission, RequireAnyPermission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
+import { isPlatformAdminRole, Permission, RequireAnyPermission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
   AcreedorDeGasto, CatalogoDeLaSolicitud, CrearSolicitudGastoDto, DetalleDeLaSolicitud, DisponibilidadDeLaSolicitud, DuplicadoProbable,
-  EstadoKeplerDeLaSolicitud, SolicitudKeplerCancelada, CancelacionDeSolicitudDisponible, LecturaDelComprobante, PrecargaDeLaSolicitud, SolicitudGastoCreada, SucursalesAbiertasDeLaSolicitud,
+  EstadoKeplerDeLaSolicitud, SolicitudKeplerCancelada, CancelacionDeSolicitudDisponible, LecturaDelComprobante, LecturaDelFormatoDePago, PrecargaDeLaSolicitud, SolicitudGastoCreada, SucursalesAbiertasDeLaSolicitud,
 } from '@megadulces/contracts';
 
 import { SolicitudGastoService } from './solicitud-gasto.service';
 
-interface AuthedRequest { user?: { sub?: string; username?: string; full_name?: string } }
+interface AuthedRequest { user?: { sub?: string; username?: string; full_name?: string; role_name?: string | null; permissions?: Record<string, boolean> | null } }
+
+/** `[PGP.122.19]` DS60: ¿quien pide puede pedir impuestos y SUA? La clave, o el modo dios de la plataforma. */
+function puedeImpuestos(req?: AuthedRequest): boolean {
+  return isPlatformAdminRole(req?.user?.role_name) || req?.user?.permissions?.[Permission.FINANCE_EXPENSES_IMPUESTOS] === true;
+}
 
 /**
  * `[PGP.122]` **La solicitud de gasto nace en la Suite.** Ruta base propia (no `finance/expenses/proofs/...`:
@@ -53,11 +58,18 @@ export class SolicitudGastoController {
     return this.svc.leerComprobante(body?.sucursal, body?.archivo ?? {});
   }
 
+  @Post('leer-formato-de-pago')
+  @RequirePermissions(Permission.FINANCE_EXPENSES_IMPUESTOS)
+  @ApiOperation({ summary: '[PGP.122.19] Lee el documento de pago de la autoridad (SUA, SAT, estatal, INFONAVIT, FONACOT) y PROPONE: autoridad y acreedor, periodo, total, fecha límite, línea de captura y CLABE. Sólo Contabilidad (DS60).' })
+  leerFormatoDePago(@Body() body: { sucursal: string; archivo: { public_id?: string; url?: string; kind?: string } }, @Req() req?: AuthedRequest): Promise<LecturaDelFormatoDePago> {
+    return this.svc.leerFormatoDePago(body?.sucursal, body?.archivo ?? {}, puedeImpuestos(req));
+  }
+
   @Get('catalogo')
   @RequireAnyPermission(Permission.FINANCE_EXPENSES_VER, Permission.FINANCE_EXPENSES_CAPTURAR)
   @ApiOperation({ summary: '[PGP.122] Conceptos (con su cuenta y si entran en el alcance v1), proyectos y departamentos del catálogo de Kepler de esa sucursal.' })
-  catalogo(@Query('sucursal') sucursal: string): Promise<CatalogoDeLaSolicitud> {
-    return this.svc.catalogo(sucursal);
+  catalogo(@Query('sucursal') sucursal: string, @Req() req?: AuthedRequest): Promise<CatalogoDeLaSolicitud> {
+    return this.svc.catalogo(sucursal, puedeImpuestos(req));
   }
 
   @Get('acreedores')
@@ -70,8 +82,8 @@ export class SolicitudGastoController {
   @Get('precarga')
   @RequireAnyPermission(Permission.FINANCE_EXPENSES_VER, Permission.FINANCE_EXPENSES_CAPTURAR)
   @ApiOperation({ summary: '[PGP.122] «Como la última vez» con ese acreedor: sus conceptos frecuentes, último proyecto y departamento, y forma de pago.' })
-  precarga(@Query('sucursal') sucursal: string, @Query('acreedor') acreedor: string): Promise<PrecargaDeLaSolicitud> {
-    return this.svc.precarga(sucursal, acreedor);
+  precarga(@Query('sucursal') sucursal: string, @Query('acreedor') acreedor: string, @Query('registro') registro?: string, @Req() req?: AuthedRequest): Promise<PrecargaDeLaSolicitud> {
+    return this.svc.precarga(sucursal, acreedor, puedeImpuestos(req), registro);
   }
 
   @Get('duplicados')
@@ -85,7 +97,7 @@ export class SolicitudGastoController {
   @RequireAnyPermission(Permission.FINANCE_EXPENSES_VER, Permission.FINANCE_EXPENSES_CAPTURAR)
   @ApiOperation({ summary: '[PGP.122] Pide o registra un gasto. Nace sin folio de Kepler; al firmarse se escribe en Kepler ya autorizado.' })
   crear(@Body() dto: CrearSolicitudGastoDto, @Req() req: AuthedRequest): Promise<SolicitudGastoCreada> {
-    return this.svc.crear(dto, { nombre: req?.user?.full_name || req?.user?.username || '', usuario: req?.user?.username || '' });
+    return this.svc.crear(dto, { nombre: req?.user?.full_name || req?.user?.username || '', usuario: req?.user?.username || '', puede_impuestos: puedeImpuestos(req) });
   }
 
   @Post(':id/cancelar-en-kepler')

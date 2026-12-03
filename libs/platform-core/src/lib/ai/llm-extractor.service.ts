@@ -162,6 +162,37 @@ export interface ExpenseReceiptFields {
 }
 
 /**
+ * `[PGP.122.19]` (DS65) — Lo que trae el DOCUMENTO DE PAGO DE UNA AUTORIDAD: el formato SIPARE del SUA, el acuse del SAT
+ * con su línea de captura, la línea de captura de un impuesto estatal o municipal, la ficha del INFONAVIT o de FONACOT.
+ * El modelo COPIA lo impreso (periodo y fecha); lo convierte y lo valida el código de quien lo use. Todo null y
+ * `legible=false` si no se pudo leer, no es un documento de la autoridad o no hay ANTHROPIC_API_KEY.
+ */
+export interface TaxPaymentFormFields {
+  autoridad: string | null;
+  /** sat | imss | infonavit | fonacot | estatal | municipal | otro (lo valida quien lo usa). */
+  tipo: string | null;
+  /** El estado o el municipio, en un impuesto local. */
+  entidad: string | null;
+  periodo_impreso: string | null;
+  importe_total: number | null;
+  desglose: Array<{ concepto: string; importe: number }>;
+  /** ISO `YYYY-MM-DD`, DÍA/MES como en México. Puede ser futura: es la fecha límite. */
+  fecha_limite: string | null;
+  fecha_limite_impresa: string | null;
+  referencia: string | null;
+  clabe: string | null;
+  folio: string | null;
+  registro: string | null;
+  /** El documento trae más de un formato (p. ej. uno por establecimiento): se leyó el primero. */
+  varios_formatos: boolean;
+  /** Es el recibo o comprobante del banco (ya pagado), no el formato para pagar. */
+  es_recibo_de_pago: boolean;
+  legible: boolean;
+  /** `[PGP.122.19]` El modelo no contestó (sin llave, falló o tardó de más): el documento NO se juzgó. */
+  sin_respuesta?: boolean;
+}
+
+/**
  * Fase WMS-REC (auditor de recepción por caducidad, ADR-044) — Campos leídos de la
  * FOTO de la impresión de LOTE/CADUCIDAD en el empaque del producto. El OCR PROPONE;
  * el operador confirma y el motor de reglas decide el semáforo. Todos null si la
@@ -371,6 +402,30 @@ export class LlmExtractorService implements OnModuleInit {
       return await this.callClaudeVisionExpenseReceipt(fileBase64, mediaType);
     } catch (e: any) {
       this.logger.warn(`Claude expense-receipt extract failed: ${e.message}`);
+      return empty;
+    }
+  }
+
+  /**
+   * `[PGP.122.19]` (DS65) — Lee el documento de pago de una autoridad (SUA, SAT, impuesto estatal o municipal, INFONAVIT,
+   * FONACOT) para que Contabilidad pida el pago desde «Mis gastos» tecleando sólo la ponderación por departamento (DS66).
+   * Degrada a `legible=false` sin key, ilegible o si falla: la persona captura a mano.
+   */
+  async extractTaxPaymentForm(
+    fileBase64: string,
+    mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' | 'application/pdf',
+  ): Promise<TaxPaymentFormFields> {
+    const empty: TaxPaymentFormFields = {
+      autoridad: null, tipo: null, entidad: null, periodo_impreso: null, importe_total: null, desglose: [], fecha_limite: null,
+      fecha_limite_impresa: null, referencia: null, clabe: null, folio: null, registro: null, varios_formatos: false,
+      es_recibo_de_pago: false, legible: false, sin_respuesta: true,
+    };
+    if (!this.apiKey) { this.logger.warn('Lector de formatos de pago sin ANTHROPIC_API_KEY — devuelvo vacío'); return empty; }
+    if (!fileBase64) return empty;
+    try {
+      return await this.callClaudeTaxPaymentForm(fileBase64, mediaType);
+    } catch (e: unknown) {
+      this.logger.warn(`Claude tax-payment-form extract failed: ${e instanceof Error ? e.message : String(e)}`);
       return empty;
     }
   }
@@ -1197,6 +1252,115 @@ export class LlmExtractorService implements OnModuleInit {
       rfc: str(inp.rfc),
       folio: str(inp.folio),
       legible: inp.legible === true && (total != null || num(inp.subtotal) != null),
+    };
+  }
+
+  /**
+   * `[PGP.122.19]` Vision/document para el documento de pago de una autoridad. Como en `[PGP.122.13]`, el periodo y la
+   * fecha se COPIAN tal cual: convertirlos lo hace el código (DÍA/MES de México), no el modelo.
+   */
+  private async callClaudeTaxPaymentForm(fileBase64: string, mediaType: string): Promise<TaxPaymentFormFields> {
+    const fileBlock =
+      mediaType === 'application/pdf'
+        ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: fileBase64 } }
+        : { type: 'image', source: { type: 'base64', media_type: mediaType, data: fileBase64 } };
+    const TOOL = 'extract_tax_payment_form';
+    const json = (await this.anthropic.messages(
+      {
+        model: this.model,
+        maxTokens: 1024,
+        toolChoice: { type: 'tool', name: TOOL },
+        tools: [
+          {
+            name: TOOL,
+            description:
+              'Extrae los datos para PAGAR una obligación ante una autoridad de México: formato de pago del SUA (SIPARE), ' +
+              'acuse del SAT con línea de captura, línea de captura de un impuesto estatal (p. ej. impuesto sobre nómina) o ' +
+              'municipal (predial), ficha de pago del INFONAVIT o de FONACOT. Usa null para lo que no aparezca. NO inventes ' +
+              'cifras, fechas ni referencias: copia lo impreso.',
+            input_schema: {
+              type: 'object',
+              properties: {
+                es_documento_de_autoridad: { type: 'boolean', description: 'true si es un formato, acuse, ficha o línea de captura emitido por una autoridad para pagar una contribución; false si es otra cosa (un ticket, una factura de un proveedor, una solicitud interna).' },
+                es_recibo_de_pago: { type: 'boolean', description: 'true si es el RECIBO o comprobante del banco de un pago YA HECHO (dice «pagado», trae sello bancario o número de autorización del banco); false si es el formato para pagar.' },
+                varios_formatos: { type: 'boolean', description: 'true si el documento contiene más de un formato de pago independiente (p. ej. uno por establecimiento). En ese caso lee sólo el PRIMERO.' },
+                autoridad: { type: ['string', 'null'], description: 'Nombre de la autoridad que emite el documento, como viene impreso (ej. «Servicio de Administración Tributaria», «Instituto Mexicano del Seguro Social», «Secretaría de Finanzas del Estado de Guanajuato»).' },
+                tipo: { type: ['string', 'null'], enum: ['sat', 'imss', 'infonavit', 'fonacot', 'estatal', 'municipal', 'otro', null], description: 'sat = impuestos federales; imss = cuotas obrero-patronales del SUA/SIPARE (aunque incluya RCV e INFONAVIT); infonavit = ficha propia del INFONAVIT; fonacot = cédula de FONACOT; estatal = impuesto de un estado (nómina, cedular); municipal = predial u otro del municipio.' },
+                entidad: { type: ['string', 'null'], description: 'Sólo si es estatal o municipal: el nombre del estado o del municipio (ej. «Michoacán», «Celaya»). null en los federales.' },
+                periodo: { type: ['string', 'null'], description: 'El periodo MENSUAL que se paga, COPIADO TAL CUAL está impreso (ej. «10-2026», «2026/10», «OCTUBRE 2026»). En el SUA es el «periodo de pago IMSS». Si sólo hay bimestre, cópialo con la palabra bimestre (ej. «5o bimestre 2026»). null si no aparece.' },
+                importe_total: { type: ['number', 'null'], description: 'El TOTAL A PAGAR en pesos (sin símbolo ni comas). null si no aparece.' },
+                desglose: {
+                  type: 'array',
+                  description: 'Los conceptos que suman el total, si el documento los trae (ej. IMSS, RCV, vivienda; ISR retenciones por salarios; aportación y recargos). Máximo 20. Vacío si no hay desglose.',
+                  items: { type: 'object', properties: { concepto: { type: 'string' }, importe: { type: 'number' } }, required: ['concepto', 'importe'] },
+                },
+                fecha_limite: { type: ['string', 'null'], description: 'La FECHA LÍMITE de pago o la vigencia de la línea de captura («pagar antes de», «vigente hasta», «válido hasta»), COPIADA TAL CUAL está impresa, sin convertirla. En México la fecha numérica es DÍA/MES/AÑO. No es la fecha de emisión. null si no aparece.' },
+                referencia: { type: ['string', 'null'], description: 'La LÍNEA DE CAPTURA o la referencia con que el banco recibe el pago, copiada COMPLETA y exacta (con todos sus caracteres). Si hay una línea de captura larga y una referencia corta del SPEI, la línea de captura larga. null si no aparece.' },
+                clabe: { type: ['string', 'null'], description: 'La CLABE interbancaria (18 dígitos) del convenio de pago, si aparece. null si no.' },
+                folio: { type: ['string', 'null'], description: 'Folio SUA, número de operación o número de declaración, si aparece. null si no.' },
+                registro: { type: ['string', 'null'], description: 'Registro patronal, clave del centro de trabajo o nombre del establecimiento al que corresponde el pago, si aparece. null si no.' },
+              },
+              required: ['es_documento_de_autoridad', 'es_recibo_de_pago', 'varios_formatos', 'autoridad', 'tipo', 'entidad', 'periodo', 'importe_total', 'desglose', 'fecha_limite', 'referencia', 'clabe', 'folio', 'registro'],
+            },
+          },
+        ],
+        messages: [
+          {
+            role: 'user',
+            content: [
+              fileBlock,
+              { type: 'text', text: `Contabilidad va a pedir el pago de esta obligación. Extrae los datos para pagarla con la herramienta ${TOOL}.` },
+            ],
+          },
+        ],
+      },
+      { timeoutMs: 45_000 },
+    )) as {
+      content: Array<
+        | { type: 'text'; text: string }
+        | { type: 'tool_use'; name: string; input: Record<string, unknown> }
+      >;
+    };
+    const toolUse = json.content.find(
+      (c): c is Extract<typeof c, { type: 'tool_use' }> => c.type === 'tool_use' && c.name === TOOL,
+    );
+    if (!toolUse) throw new Error('Claude formato de pago no devolvió tool_use');
+    const inp = toolUse.input || {};
+    const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const PLACEHOLDERS = new Set(['<unknown>', 'unknown', 'n/a', 'na', 'null', 'none', '-', '--', '?', 'desconocido', 'sin dato']);
+    const str = (v: unknown): string | null => {
+      if (typeof v !== 'string') return null;
+      const t = v.trim();
+      return t && !PLACEHOLDERS.has(t.toLowerCase()) ? t : null;
+    };
+    const desglose = (Array.isArray(inp.desglose) ? inp.desglose : [])
+      .map((d: unknown) => {
+        const r = (d && typeof d === 'object' ? d : {}) as { concepto?: unknown; importe?: unknown };
+        return { concepto: str(r.concepto) ?? '', importe: num(r.importe) };
+      })
+      .filter((d): d is { concepto: string; importe: number } => !!d.concepto && d.importe != null)
+      .slice(0, 20);
+    const fechaImpresa = str(inp.fecha_limite);
+    const total = num(inp.importe_total);
+    const referencia = str(inp.referencia);
+    return {
+      autoridad: str(inp.autoridad),
+      tipo: str(inp.tipo),
+      entidad: str(inp.entidad),
+      periodo_impreso: str(inp.periodo),
+      importe_total: total,
+      desglose,
+      // Sin el tope de «no futura» de los tickets: la fecha límite casi siempre es futura.
+      fecha_limite: this.parseTicketDate(fechaImpresa),
+      fecha_limite_impresa: fechaImpresa,
+      referencia,
+      clabe: str(inp.clabe),
+      folio: str(inp.folio),
+      registro: str(inp.registro),
+      varios_formatos: inp.varios_formatos === true,
+      es_recibo_de_pago: inp.es_recibo_de_pago === true,
+      legible: inp.es_documento_de_autoridad === true && (total != null || referencia != null),
+      sin_respuesta: false,
     };
   }
 
