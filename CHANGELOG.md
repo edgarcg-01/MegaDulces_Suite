@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Comisiones: botón para terminar lo que Finanzas dejó a medias, con la medición antes del clic (CB.62.11b.UI · 2026-12-03 · en código, sin soltar)
+- Cuando Finanzas captura el gasto de las comisiones y no alcanza a registrar los pagos, la deuda con el banco queda abierta. Ahora eso se cierra desde la pantalla, en dos pasos: primero **«Ver cuáles se pueden terminar»**, que mide y **no escribe nada**, y sólo después aparece **«Escribir N en Kepler»** — con el número ya medido en el botón.
+- Esa es la parte importante del diseño: nadie aprieta un botón que promete «terminar los de Finanzas» sin saber cuántos documentos va a escribir en el ERP. Y el resultado se queda en pantalla, gasto por gasto, con el mismo formato antes y después, para que lo que se vio al medir sea lo que se lee al escribir.
+- El aviso de confirmación dice las dos cosas que no se deshacen solas: que queda escrito en el ERP, y que **si Finanzas captura los mismos pagos a mano al mismo tiempo se duplican** — hay que avisarles antes. Eso el software no lo puede impedir.
+- Cada montón tiene **una sola acción**, la suya: dos botones que escriben en el ERP uno al lado del otro se estorban, y cada acción vive donde está el trabajo que la explica.
+- Internal: se descartó a propósito el camino de ops (empaquetar y correr contra `md`, como los ensayos de pago): habría saltado el permiso y, peor, no habría dejado la anotación en la bitácora que el pase de identidad lee para fijar el pareo — los pagos habrían entrado a Kepler perdiendo justo lo que los vuelve exactos en la conciliación. `accionDelMonton()`, `resumenDelSeco()` y `cuantosSeTerminan()` puras; `terminarComisionesDeFinanzas()` en el cliente. 59 pruebas (10 nuevas, 6 negativas) y 182 en verde en bancos. **NO MEDIDO:** la pantalla viva y la escritura real, que pide encender el dial en producción.
 ### Fixed — Comisiones: ya se pueden ver todas, no sólo las que piden trabajo (CB.62.19 · 2026-12-03 · en código, sin soltar)
 - La pantalla de Comisiones mostraba cuatro montones de trabajo y **nada más**. La barra de arriba anunciaba cuántas comisiones ya estaban cerradas en Kepler, pero no había dónde abrirlas: de las 1,578 comisiones del periodo, **980 — el 62 % — no se podían ver desde ningún lado**. El número más grande de la pantalla era el único que no llevaba a ninguna parte.
 - Lo encontró el PM mirando la pantalla, no una compuerta. Y lo había causado el rediseño anterior, que al enfocarse en «dónde está atorado el trabajo» dejó al resto del universo como un número suelto.

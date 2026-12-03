@@ -21,7 +21,7 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
-import { ArchivosDelBanco, BankService, BankAccount, MovementCategory, BankStatement, BankMovement, DescargaEnMovimientos, Concentrado, Reconciliation, Differences, Balances, Diagnostico, KeplerAccount, ContpaqiBankAccount, FactorajeCompare, ThreeWay, SheetSyncConfig, ImportResult, SheetSyncRunResult, PropuestaComisiones, ResultadoGeneracionComisiones } from '../bank.service';
+import { ArchivosDelBanco, BankService, BankAccount, MovementCategory, BankStatement, BankMovement, DescargaEnMovimientos, Concentrado, Reconciliation, Differences, Balances, Diagnostico, KeplerAccount, ContpaqiBankAccount, FactorajeCompare, ThreeWay, SheetSyncConfig, ImportResult, SheetSyncRunResult, PropuestaComisiones, ResultadoGeneracionComisiones, ResultadoTerminarFinanzas } from '../bank.service';
 import { BancosSocketService, BancosEvent, FinanceJobEvent, JobAccepted } from '../bancos-socket.service';
 import { FinanceJobsClient } from '../finance-jobs.client';
 import { AuthService } from '../../../core/services/auth.service';
@@ -41,6 +41,8 @@ import { BancosAdminComponent } from './bancos/bancos-admin.component';
 import { BancosFactorajeComponent } from './bancos/bancos-factoraje.component';
 import { BancosThreeWayComponent } from './bancos/bancos-three-way.component';
 import { BancosComisionesComponent } from './bancos/bancos-comisiones.component';
+// `[CB.62.11b]` Cuántos aceptó la corrida en seco: la regla vive en el archivo puro, con sus pruebas.
+import { cuantosSeTerminan } from './bancos/bancos-comisiones';
 import { BancosTraspasosComponent } from './bancos/bancos-traspasos.component';
 import { BANCOS_STYLES } from './bancos/bancos.styles';
 import { FINANZAS_SHARED_STYLES } from './finanzas-shared.styles';
@@ -233,7 +235,9 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
       @if (view() === 'comisiones') {
         <bancos-comisiones [data]="comisiones()" [loading]="comLoading()" [error]="comError()" (reintentar)="cargarComisiones()"
                            [generando]="comGenerando()" [resultado]="comResultado()" (generar)="confirmarGenerarComisiones()"
-                           (verEnElLibro)="abrirMovimientos({ movIds: $event.ids, desde: $event.desde })" />
+                           (verEnElLibro)="abrirMovimientos({ movIds: $event.ids, desde: $event.desde })"
+                           [terminando]="comTerminando()" [resultadoFinanzas]="comFinanzas()"
+                           (terminarFinanzas)="terminarGastosDeFinanzas($event)" />
       }
 
       <!-- ── TRASPASOS: entre cuentas propias; la Suite los escribe solos en Kepler (CB.97). Carga sus propios datos. ── -->
@@ -405,6 +409,9 @@ export class FinanzasBancosComponent implements OnInit {
    */
   readonly comGenerando = signal(false);
   readonly comResultado = signal<ResultadoGeneracionComisiones | null>(null);
+  /** [CB.62.11b] Terminar los gastos que capturó Finanzas: su propio estado, separado del de generar. */
+  readonly comTerminando = signal(false);
+  readonly comFinanzas = signal<ResultadoTerminarFinanzas | null>(null);
 
   confirmarGenerarComisiones(): void {
     const d = this.comisiones();
@@ -417,6 +424,68 @@ export class FinanzasBancosComponent implements OnInit {
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Generar en Kepler', rejectLabel: 'Cancelar',
       accept: () => this.generarComisiones(),
+    });
+  }
+
+
+  /**
+   * `[CB.62.11b]` **Terminar en Kepler los gastos que capturó Finanzas.** Dos pasos, a propósito:
+   * primero en seco —mide y no escribe— y sólo después, con el número a la vista, el que escribe.
+   */
+  terminarGastosDeFinanzas(enSeco: boolean): void {
+    if (this.comTerminando()) return;
+    if (enSeco) { this.correrTerminarFinanzas(true); return; }
+    const n = cuantosSeTerminan(this.comFinanzas());
+    if (!n) return;
+    this.confirm.confirm({
+      key: 'subir-libro',
+      header: `Terminar ${n} ${n === 1 ? 'gasto' : 'gastos'} de Finanzas en Kepler`,
+      // ⛔ El aviso dice las dos cosas que no se pueden deshacer solas: que escribe en el ERP y que
+      //    Finanzas puede estar capturando lo mismo a mano en este momento.
+      message: `Se escriben en Kepler los pagos que le faltan a cada gasto, sin tocar el gasto. Queda escrito en el ERP: para deshacerlo hay que cancelar los pagos en Kepler. ⚠️ Si Finanzas captura los mismos pagos a mano al mismo tiempo, quedan duplicados — avísales antes.`,
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: `Escribir ${n} en Kepler`, rejectLabel: 'Cancelar',
+      accept: () => this.correrTerminarFinanzas(false),
+    });
+  }
+
+  private correrTerminarFinanzas(dryRun: boolean): void {
+    this.comTerminando.set(true);
+    if (!dryRun) this.comFinanzas.set(null);
+    this.api.terminarComisionesDeFinanzas({ dryRun }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.comTerminando.set(false);
+        this.comFinanzas.set(r);
+        if (r.dry_run) {
+          const n = cuantosSeTerminan(r);
+          this.toast.add({
+            severity: n ? 'info' : 'warn',
+            summary: n ? `${n} de ${r.candidatos} se pueden terminar` : 'Ninguno se puede terminar',
+            detail: 'No se escribió nada todavía. El motivo de cada gasto está en la lista.',
+            life: 6000,
+          });
+          return;
+        }
+        // ⛔ Nunca binario: un lote con escritos y frenados se dice así.
+        const no = r.candidatos - r.escritos;
+        this.toast.add({
+          severity: r.escritos ? (no ? 'warn' : 'success') : 'info',
+          summary: r.escritos ? `${r.escritos} de ${r.candidatos} terminados en Kepler` : 'No se escribió nada',
+          detail: no ? `${no} no se ${no === 1 ? 'escribió' : 'escribieron'}: el motivo está en la lista.` : 'El detalle está en la lista, gasto por gasto.',
+          life: 6000,
+        });
+        this.cargarComisiones();
+      },
+      error: () => {
+        this.comTerminando.set(false);
+        // ⚠️ Un error de red NO dice que no se escribió: la petición pudo llegar.
+        this.toast.add({
+          severity: 'error', summary: 'No se supo qué pasó',
+          detail: dryRun ? 'La medición no volvió. Volvé a intentar.' : 'La respuesta no volvió. Revisá la lista antes de reintentar: pudo haberse escrito.',
+          life: 9000,
+        });
+        if (!dryRun) this.cargarComisiones();
+      },
     });
   }
 

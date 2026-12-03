@@ -433,3 +433,71 @@ export function textoDelEnlace(cargos: readonly CargoComision[]): string {
 export function origenDelEnlace(sucursal: string, fecha: string): string {
   return `comisiones de la sucursal ${sucursal}, venta del ${fecha}`;
 }
+
+/**
+ * `[CB.62.11b]` **La acción del montón que estás viendo.** Una sola banda, una sola acción.
+ *
+ * ⛔ No se ponen los dos botones juntos: «escribir los días listos» y «terminar los gastos de Finanzas»
+ * escriben cosas distintas en Kepler, y dos acciones que escriben lado a lado es lo que Von Restorff
+ * prohíbe — la que importa deja de destacar. Cada una vive en su montón, que es donde está el trabajo
+ * que la explica.
+ */
+export interface AccionDelMonton {
+  /** `suite` escribe solicitud + gasto + pagos; `finanzas` sólo los pagos que faltan. */
+  tipo: 'suite' | 'finanzas';
+  /** La frase de la izquierda: cuánto y sobre qué. */
+  texto: string;
+  /** El rótulo del botón. Corto, sin explicar. */
+  boton: string;
+  /** `false` cuando no hay nada que hacer: el botón se ve y no se puede apretar. */
+  habilitado: boolean;
+}
+
+/** El importe en pesos para las frases de acción (el `currency` de Angular vive en la plantilla). */
+function pesos(n: number): string {
+  return `$${Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function accionDelMonton(p: PropuestaComisiones | null, monton: MontonComisiones): AccionDelMonton | null {
+  if (!p?.medido) return null;
+  if (monton === 'suite') {
+    const dias = vistaDeComisiones(p).listos.length;
+    return {
+      tipo: 'suite', habilitado: !!p.resumen.listos,
+      texto: `${pesos(p.resumen.monto_listo)} en ${dias} ${dias === 1 ? 'día de venta' : 'días de venta'}, listos para escribir.`,
+      boton: 'Generar en Kepler',
+    };
+  }
+  if (monton === 'finanzas') {
+    const dias = vistaDeComisiones(p).medias.length;
+    return {
+      tipo: 'finanzas', habilitado: !!dias,
+      texto: `${dias} ${dias === 1 ? 'gasto que Finanzas capturó' : 'gastos que Finanzas capturó'} y dejó sin pagar.`,
+      boton: 'Ver cuáles se pueden terminar',
+    };
+  }
+  return null;
+}
+
+/**
+ * `[CB.62.11b]` **El resumen de la corrida en seco, en una frase que no miente.**
+ *
+ * ⛔ Nunca binario: una corrida que acepta 27 y niega 29 no es «listo» ni «falló». Y el rótulo del botón
+ * que escribe lleva el número MEDIDO, no una promesa: quien lo aprieta ya sabe cuántos documentos van.
+ */
+export function resumenDelSeco(
+  r: { candidatos: number; resultados: readonly { estado: string; total?: number }[] } | null,
+): string {
+  if (!r) return '';
+  const ok = r.resultados.filter((x) => x.estado === 'en_seco');
+  const no = r.candidatos - ok.length;
+  const monto = ok.reduce((s, x) => s + cent(x.total ?? 0), 0) / 100;
+  if (!ok.length) return `Ninguno de los ${r.candidatos} se puede terminar: cada uno dice su motivo abajo.`;
+  return `${ok.length} de ${r.candidatos} se pueden terminar, por ${pesos(monto)}.` +
+    (no ? ` Los otros ${no} no, y dicen por qué.` : '');
+}
+
+/** Cuántos gastos aceptó la corrida en seco: es lo que va en el rótulo del botón que escribe. */
+export function cuantosSeTerminan(r: { resultados: readonly { estado: string }[] } | null): number {
+  return r ? r.resultados.filter((x) => x.estado === 'en_seco').length : 0;
+}

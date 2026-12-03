@@ -616,6 +616,25 @@ export interface ResultadoGeneracionComisiones {
   candidatos: number; escritos: number; resultados: ResultadoDiaComision[]; propuesta: PropuestaComisiones;
 }
 
+/**
+ * `[CB.62.11b]` Lo que pasó con cada gasto de **Finanzas** que la Suite puede terminar.
+ * `en_seco` es la corrida del canario: decidió y no escribió nada.
+ */
+export interface ResultadoGastoDeFinanzas {
+  estado: 'escrito' | 'en_seco' | 'apagado' | 'rechazado';
+  llave: string;
+  sucursal: string;
+  dia_venta: string;
+  gasto: string;
+  /** En `escrito`, un renglón por pago; en `en_seco`, cuántos serían. */
+  pagos?: number | { cargo: string; folio: string }[];
+  total?: number;
+  motivo?: string;
+}
+export interface ResultadoTerminarFinanzas {
+  candidatos: number; escritos: number; dry_run: boolean; resultados: ResultadoGastoDeFinanzas[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class BankService {
   private readonly http = inject(HttpClient);
@@ -714,6 +733,15 @@ export class BankService {
    */
   generarComisionesKepler(dias?: number): Observable<ResultadoGeneracionComisiones> {
     return this.http.post<ResultadoGeneracionComisiones>(`${this.base}/comisiones-kepler/generar`, dias ? { dias } : {});
+  }
+
+  /**
+   * `[CB.62.11b]` Termina en Kepler los gastos que capturó **Finanzas**: sólo los pagos que faltan, nunca el gasto.
+   * ⛔ Con `dryRun` decide y no escribe — es el canario, y no necesita el dial encendido.
+   */
+  terminarComisionesDeFinanzas(opts: { dryRun?: boolean; solo?: readonly string[] } = {}): Observable<ResultadoTerminarFinanzas> {
+    return this.http.post<ResultadoTerminarFinanzas>(`${this.base}/comisiones-kepler/terminar-finanzas`,
+      { ...(opts.dryRun ? { dry_run: true } : {}), ...(opts.solo?.length ? { solo: [...opts.solo] } : {}) });
   }
 
   // ── CB.58/CB.59 La descarga del banco ──

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CargoComision, DiaComision, PropuestaComisiones } from '../../bank.service';
 import {
-  cargosSinMovimiento, cerradosDeComisiones, filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion,
-  origenDelEnlace, todasLasComisiones,
+  accionDelMonton, cargosSinMovimiento, cerradosDeComisiones, cuantosSeTerminan, filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion,
+  origenDelEnlace, resumenDelSeco, todasLasComisiones,
   polizaDelGasto, repartoDeComisiones, segmentosDeComisiones, textoDelEnlace,
   tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
 } from './bancos-comisiones';
@@ -409,5 +409,79 @@ describe('[CB.62.19] todas las comisiones se pueden ver', () => {
     const p: PropuestaComisiones = { ...PROPUESTA, resumen: { ...PROPUESTA.resumen,
       listos: 0, gasto_capturado_sin_pago: 0, por_revisar: 0, esperando_sucursal: 0 } };
     expect(montonInicial(p)).toBe('todas');
+  });
+});
+
+/**
+ * `[CB.62.11b]` La acción de la banda y el canario dentro de la pantalla.
+ *
+ * ⛔ El botón que ESCRIBE no existe hasta que la corrida en seco dijo cuántos son, y lleva ese número
+ * medido en el rótulo. Un botón que promete «terminar los de Finanzas» sin decir cuántos documentos
+ * va a escribir en el ERP es exactamente lo que no queremos que alguien apriete.
+ */
+describe('[CB.62.11b] la acción del montón', () => {
+  it('⭐ en «La Suite los escribe» la acción es generar, con su importe', () => {
+    const a = accionDelMonton(PROPUESTA, 'suite');
+    expect(a?.tipo).toBe('suite');
+    expect(a?.boton).toBe('Generar en Kepler');
+    expect(a?.texto).toContain('listos para escribir');
+  });
+
+  it('⭐ en «Finanzas los termina» la acción es MEDIR, no escribir', () => {
+    const a = accionDelMonton(PROPUESTA, 'finanzas');
+    expect(a?.tipo).toBe('finanzas');
+    expect(a?.boton).toBe('Ver cuáles se pueden terminar');
+    expect(a?.texto).toContain('dejó sin pagar');
+  });
+
+  it('⛔ los demás montones no tienen acción: mirar no es escribir', () => {
+    for (const m of ['sucursal', 'revisar', 'cerrados', 'todas'] as const) {
+      expect(accionDelMonton(PROPUESTA, m)).toBeNull();
+    }
+  });
+
+  it('⛔ sin dato medido no hay acción, ni siquiera apagada', () => {
+    expect(accionDelMonton(null, 'suite')).toBeNull();
+    expect(accionDelMonton({ ...PROPUESTA, medido: false }, 'suite')).toBeNull();
+  });
+
+  it('⛔ con el montón vacío el botón existe pero NO se puede apretar', () => {
+    const p: PropuestaComisiones = { ...PROPUESTA, resumen: { ...PROPUESTA.resumen, listos: 0 }, dias: [] };
+    const a = accionDelMonton(p, 'suite');
+    expect(a).not.toBeNull();
+    expect(a?.habilitado).toBe(false);
+  });
+});
+
+describe('[CB.62.11b] el canario dentro de la pantalla', () => {
+  const seco = (n: number, candidatos: number) => ({
+    candidatos, escritos: 0, dry_run: true,
+    resultados: [
+      ...Array.from({ length: n }, (_, i) => ({ estado: 'en_seco', llave: `k${i}`, total: 100 })),
+      ...Array.from({ length: candidatos - n }, (_, i) => ({ estado: 'rechazado', llave: `r${i}` })),
+    ],
+  });
+
+  it('⭐ el resumen dice cuántos SÍ, por cuánto, y cuántos no — nunca binario', () => {
+    expect(resumenDelSeco(seco(27, 56)))
+      .toBe('27 de 56 se pueden terminar, por $2,700.00. Los otros 29 no, y dicen por qué.');
+  });
+
+  it('con todos aceptados no inventa un «los otros»', () => {
+    expect(resumenDelSeco(seco(3, 3))).toBe('3 de 3 se pueden terminar, por $300.00.');
+  });
+
+  it('⛔ con ninguno aceptado lo dice y no ofrece escribir', () => {
+    expect(resumenDelSeco(seco(0, 5))).toContain('Ninguno de los 5');
+    expect(cuantosSeTerminan(seco(0, 5))).toBe(0);
+  });
+
+  it('⛔ sin corrida todavía, el resumen está vacío y no hay número que ofrecer', () => {
+    expect(resumenDelSeco(null)).toBe('');
+    expect(cuantosSeTerminan(null)).toBe(0);
+  });
+
+  it('⛔⛔ el número del botón sale de los ACEPTADOS, no de los candidatos', () => {
+    expect(cuantosSeTerminan(seco(27, 56))).toBe(27);
   });
 });
