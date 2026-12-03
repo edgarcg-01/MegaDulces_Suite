@@ -688,6 +688,33 @@ misma de Railway — se cae el día que esa cuenta cambie de dueño). ⛔ El buz
 este repo es público y publicarlo es regalarlo al spam. Se lee de prod, que es donde manda:
 `sh ~/ops/prod/probar-correo.sh --seco` lo imprime en las dos secciones.
 
+#### Cómo se saca la contraseña de aplicación (validado contra la documentación de Google, 2026-12-03)
+
+⛔⛔ **EL ORDEN IMPORTA, y equivocarlo se diagnostica mal.** Google **revoca todas las contraseñas
+de aplicación cuando se cambia la contraseña de la cuenta**. Si se genera primero y se cambia la
+contraseña después, el correo arranca bien y se cae solo — con el **mismo** `534-5.7.9` de siempre,
+o sea que parece que la contraseña se puso mal. El orden es:
+
+1. cambiar la contraseña de la cuenta (si hacía falta rotarla), **después**
+2. activar la verificación en dos pasos en esa cuenta, **y recién entonces**
+3. generarla en `myaccount.google.com/apppasswords`. Salen **16 caracteres**; se pegan **sin los
+   espacios** (Google las muestra en 4 grupos de 4; con espacios quedan 19 y Gmail las rechaza).
+   ⚠️ Google **no la vuelve a mostrar**: si se pierde, se revoca y se genera otra.
+
+⛔ **No hay un interruptor en la consola de admin para «habilitar contraseñas de aplicación»** —esa
+instrucción circula y es falsa—. Lo único que el admin tiene sobre ellas es **verlas y revocarlas**
+(Directorio → el usuario → Seguridad). El control de «aplicaciones menos seguras» **ya no existe**:
+desde el **1-may-2025** Workspace no acepta usuario+contraseña comunes para apps de terceros.
+
+⚠️ **Lo que SÍ puede apagarlas desde la consola, indirectamente:** exigir **llave de seguridad**
+como único método de dos pasos. Son incompatibles por diseño. Si la opción no aparece en la cuenta,
+las causas que Google lista son esa, **Protección Avanzada** activa, o la cuenta sin 2FA.
+
+⚠️ **Deuda con fecha incierta:** Google empuja a **OAuth (SASL `XOAUTH2`)** y deja la contraseña de
+aplicación como el camino de lo que no habla OAuth. `SmtpMailerAdapter` autentica con usuario y
+contraseña, así que **el día que Google la retire, el correo se apaga**. El cambio sería en
+`apps/api/src/composition/mailer.binding.module.ts`, que para eso ya está detrás de `MAILER_PORT`.
+
 ```sh
 # 1. ¿cómo está hoy? (no manda nada)
 sh ~/ops/prod/probar-correo.sh --seco
