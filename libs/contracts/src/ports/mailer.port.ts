@@ -22,6 +22,23 @@ export interface MailMessage {
   text: string;
   /** Cuerpo HTML opcional. Si falta, se manda sólo el texto. */
   html?: string;
+
+  /**
+   * `[OBS.0.3]` — **El nombre que ve quien recibe** («Contabilidad · Mega Dulces»).
+   *
+   * ⛔ La DIRECCIÓN de salida no se puede cambiar por mensaje y por eso no está acá: Gmail la reescribe a
+   * la de la cuenta autenticada salvo que esté verificada una por una, y un `From` ajeno sin autorizar
+   * cae en spam por la política del dominio. El síntoma de intentarlo sería «a veces llega», que es el
+   * peor de todos. Lo que sí se puede, y es lo que la gente nota, es **quién firma** y **a dónde
+   * contesta**.
+   */
+  fromName?: string;
+
+  /**
+   * `[OBS.0.3]` — A dónde va la respuesta. Es lo que hace que contestarle a un aviso de Contabilidad le
+   * llegue a Contabilidad y no al buzón general, que nadie lee.
+   */
+  replyTo?: string;
 }
 
 export interface MailerPort {
