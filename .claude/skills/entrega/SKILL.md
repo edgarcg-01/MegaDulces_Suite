@@ -221,6 +221,44 @@ Dos veces en esta semana un tipado "obvio" tiró el build y dejó `main` roja (`
 lección: declarar un contrato exige recorrer a QUIÉN le pasás cada campo, no sólo quién lo
 lee.** No es `nx build` —eso está prohibido—, es un typecheck acotado que no emite nada.
 
+### ⛔⛔ El build de la api corre a 2 GB, no a los 4 que el Dockerfile pide (medido 2026-12-03)
+
+`Dockerfile` línea ~168 pone `NODE_OPTIONS="--max-old-space-size=4096 …"` antes de
+`npx nx run-many -t build -p view,api`. **Ese número no llega al proceso que construye la api.**
+Medido en el registro del job `construir (api)` de `f851b7fa7`:
+
+```
+> nx run api:build:production
+Mark-Compact 2044.0 (2085.9) -> 2040.9 (2085.7) MB
+FATAL ERROR: Ineffective mark-compacts near heap limit
+RpcExitError: Process 173 exited [SIGABRT]
+```
+
+Murió contra un techo de **~2,086 MB**, que es el *default* de Node, no contra 4,096. La construcción
+de la api ocurre en un **trabajador RPC que Nx lanza aparte**, y el flag se queda en el padre.
+
+⭐ **La consecuencia que importa: la api llevaba tiempo construyéndose al ~98 % de un techo que nadie
+eligió.** Cualquier commit podía tirarla. El 2026-12-03 le tocó a `baa568d7b` (OBS.0.3, que agregó
+`libs/platform-core/src/lib/mail/*` y 8 exports al barril) — pero ése es el último gramo, no la causa.
+
+**El control que lo aísla:** se relanzó el job del commit anterior (`68492787d`) en el mismo runner y
+**pasó**. O sea que no es el runner ni la imagen: es el código de los dos últimos commits, y el otro
+de los dos sólo **quita** dos imports.
+
+⛔ **Subir el `4096` NO arregla nada**, porque ese valor nunca se aplicó. El arreglo es hacer que el
+límite alcance al trabajador de Nx — y eso **sí sube** la memoria real de la construcción, en la
+máquina donde este mismo build ya mató a `pg-prod` **dos veces** (ver el comentario de `[OPS.MEM.1]`
+en el propio `Dockerfile`). Por eso no se toca de paso: va junto con la cuenta de memoria de `md`.
+
+**Cómo verificarlo la próxima vez, sin construir nada en local:**
+
+```bash
+gh run view --log <run-id> | grep "construir (api)" | grep -E "nx run api:build|Mark-Compact|FATAL"
+```
+
+Si el número antes de `(…)` ronda **2,0xx MB**, el límite del Dockerfile **no se está aplicando**; si
+ronda 4,0xx, sí se aplica y entonces el problema es de verdad el tamaño del bundle.
+
 ---
 
 ## 4 · Soltar
