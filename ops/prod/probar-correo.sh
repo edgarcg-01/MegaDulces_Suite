@@ -47,18 +47,33 @@ leer() { grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2- || true; }
 HOST=$(leer SMTP_HOST); PORT=$(leer SMTP_PORT); USER=$(leer SMTP_USER); PASS=$(leer SMTP_PASS)
 FROM=$(leer SMTP_FROM); [ -n "$FROM" ] || FROM="$USER"
 
+APAGADO='no'
+
 echo "== 1. El archivo del host ($ENV_FILE) =="
-if [ -z "$HOST" ] || [ -z "$USER" ] || [ -z "$PASS" ]; then
-  echo "   APAGADO: falta SMTP_HOST, SMTP_USER o SMTP_PASS. El correo es no-op, no crash."
-  exit 1
-fi
-echo "   servidor : $HOST:${PORT:-465}"
-echo "   cuenta   : $USER"
+# ⛔ 2026-12-03: acá había un `exit 1`, y con eso **el bloque 2 nunca se medía**. El primer uso
+#    real cayó justo en ese hueco: el host quedó sin contraseña y el script se calló sobre el
+#    secreto de k3s, que es el que usan `api` y `worker` — o sea el lado que importa. Medir uno y
+#    callar el otro es peor que no medir: deja creer que se revisó el correo entero.
+for v in SMTP_HOST:"$HOST" SMTP_USER:"$USER" SMTP_PASS:"$PASS"; do
+  case "$v" in
+    *:) echo "   ⚠️ ${v%:*} está VACIO o no existe — con eso el correo de este lado es no-op"
+        APAGADO='si' ;;
+  esac
+done
+echo "   servidor : ${HOST:-(vacío)}:${PORT:-465}"
+echo "   cuenta   : ${USER:-(vacío)}"
 # ⚠️ El largo NO es la prueba, es el primer síntoma: una contraseña de aplicación de Google son
 #    16 caracteres (Google las muestra en 4 grupos de 4). Si acá dice otra cosa, ya sabés el final.
 LARGO=$(printf '%s' "$PASS" | wc -c | tr -d ' ')
 if [ "$LARGO" -eq 16 ]; then
   echo "   contraseña: 16 caracteres — tiene forma de contraseña de aplicación"
+elif [ "$LARGO" -eq 0 ]; then
+  # ⚠️ Pasó de verdad el 2026-12-03: un `sed` corrió con la variable vacía (el `read -s` y el
+  #    `sed` quedaron en sesiones distintas) y dejó `SMTP_PASS=`. El correo pasó de «falla» a
+  #    «apagado», que se ve MENOS que un error.
+  echo "   contraseña: VACIA — alguien la escribió con la variable sin valor"
+elif [ "$LARGO" -eq 19 ]; then
+  echo "   contraseña: 19 caracteres — ⚠️ son los 16 CON los 3 espacios de Google: pegala sin ellos"
 else
   echo "   contraseña: $LARGO caracteres — ⚠️ NO tiene forma de contraseña de aplicación (son 16)"
 fi
@@ -66,12 +81,21 @@ fi
 echo "== 2. El secreto de k3s (lo que usan api y worker) =="
 # Se comparan HUELLAS, nunca valores. Si difieren, uno de los dos manda y el otro no, y el
 # síntoma es el peor posible: «a veces el correo sale».
-if command -v kubectl >/dev/null 2>&1 || [ -x /usr/local/bin/k3s ]; then
-  KC="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
+# ⛔ 2026-12-03: «no pude preguntar» NO es «no está». La primera versión de esto imprimía
+#    «el secreto NO trae SMTP_PASS» en una máquina que ni siquiera tenía kubectl: dibujaba una
+#    falta de medición como una ausencia medida, que es la forma de mentir que este repo persigue
+#    (ADR-056). Ahora se pregunta primero si la pregunta se pudo hacer.
+KC="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
+if ! command -v k3s >/dev/null 2>&1 && ! command -v kubectl >/dev/null 2>&1; then
+  echo "   NO MEDIDO: no hay k3s ni kubectl en esta máquina. Corré esto EN \`md\`."
+elif ! KUBECONFIG="$KC" k3s kubectl -n prod get secret prod-env -o name >/dev/null 2>&1; then
+  echo "   NO MEDIDO: kubectl no pudo leer el secreto prod-env (¿permisos? ¿KUBECONFIG?)."
+  echo "              No sé si la llave está: NO es lo mismo que no estar."
+else
   SEC=$(KUBECONFIG="$KC" k3s kubectl -n prod get secret prod-env \
           -o "jsonpath={.data.SMTP_PASS}" 2>/dev/null | base64 -d 2>/dev/null || true)
   if [ -z "$SEC" ]; then
-    echo "   ⚠️ el secreto prod-env NO trae SMTP_PASS — api y worker tienen el correo APAGADO"
+    echo "   ⚠️ el secreto prod-env NO trae SMTP_PASS (o está vacía) — api y worker, APAGADOS"
   else
     H1=$(printf '%s' "$PASS" | sha256sum | cut -c1-12)
     H2=$(printf '%s' "$SEC"  | sha256sum | cut -c1-12)
@@ -85,13 +109,17 @@ if command -v kubectl >/dev/null 2>&1 || [ -x /usr/local/bin/k3s ]; then
     fi
     [ "${SU:-}" = "$USER" ] || echo "   ⚠️ la cuenta del secreto y la del host NO son la misma"
   fi
-else
-  echo "   NO MEDIDO: no encontré kubectl en esta máquina"
 fi
 
 if [ "$SECO" = 'si' ]; then
   echo "== seco: no se mandó nada =="
+  [ "$APAGADO" = 'si' ] && exit 1
   exit 0
+fi
+
+if [ "$APAGADO" = 'si' ]; then
+  echo "== 3. El envío: NO SE INTENTA, este lado está apagado =="
+  exit 1
 fi
 
 echo "== 3. El envío de verdad, a $PARA =="
