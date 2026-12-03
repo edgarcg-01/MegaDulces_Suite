@@ -9,14 +9,18 @@ import { AutorizacionPorEventoService, CANAL_CARTERA, CANAL_KDM1, FIRMA_SQL } fr
 
 type Escucha = { canal: string; cb: () => void };
 
-const fakes = () => {
+const fakes = (opciones: { rows?: unknown[] } = {}) => {
   const escuchas: Escucha[] = [];
   const listen = {
     escuchar: (canal: string, cb: () => void) => { escuchas.push({ canal, cb }); return () => undefined; },
     alConectar: () => () => undefined,
   };
-  const knex = { raw: async () => ({ rows: [] }) };
-  const tk = { run: async (cb: (trx: unknown) => unknown) => cb({}) };
+  // ⛔ El pool CRUDO: si alguien lo vuelve a usar, estas pruebas lo ven. No trae `app.tenant_id`,
+  //   asi que contra prod devolveria CERO filas sin error (RLS forzado) — medido el 2026-12-03.
+  const crudas: string[] = [];
+  const porTenant: string[] = [];
+  const trx = { raw: async (sql: string) => { porTenant.push(sql); return { rows: opciones.rows ?? [] }; } };
+  const tk = { run: async (cb: (t: unknown) => unknown) => cb(trx) };
   const tenantCtx = { run: async (_ctx: unknown, cb: () => unknown) => cb() };
   const cartera = {};
   const autorizados: string[] = [];
@@ -29,9 +33,9 @@ const fakes = () => {
   const avisados: number[] = [];
   const aviso = { avisarPendientes: async () => { avisados.push(1); return 1; } };
   const svc = new AutorizacionPorEventoService(
-    knex as never, listen as never, tk as never, tenantCtx as never, cartera as never,
+    listen as never, tk as never, tenantCtx as never, cartera as never,
     decision as never, aviso as never);
-  return { svc, escuchas, autorizados, avisados, decision, aviso };
+  return { svc, escuchas, autorizados, avisados, decision, aviso, crudas, porTenant };
 };
 
 const conEntorno = (vars: Record<string, string | undefined>, fn: () => void): void => {
@@ -186,5 +190,35 @@ describe('[GP.A.3.b] ejecutar el plan', () => {
     await ejecutar(svc, plan({ autorizar: [ped('1'), ped('2'), ped('3')] }));
     expect(vistos).toEqual(['1', '2', '3']);
     expect(avisados).toHaveLength(1); // los dos que sí pasaron se avisan igual
+  });
+});
+
+/**
+ * ⛔⛔ El defecto que encontró la primera pasada en vivo (prod, 2026-12-03, a los 30 s de encender):
+ * «no hay ningún carril de autorización configurado» con **nueve** renglones en la tabla.
+ *
+ * Causa: las dos consultas salían por el pool crudo, que no trae `app.tenant_id`, y las dos tablas
+ * tienen **RLS forzado** (`tenant_id = current_tenant_id()`) — o sea **cero filas y ningún error**.
+ *
+ * ⭐ Y se habían ejercido contra prod antes de empujar, con `psql` como `postgres`: superusuario, que
+ * SALTA el RLS. Probar un SQL con una conexión de otros permisos que la que lo corre no lo prueba.
+ */
+describe('[GP.A.3.a] toda consulta pasa por el carril que pone el tenant (RLS)', () => {
+  it('⛔ los CARRILES se leen con el tenant puesto, no por el pool crudo', async () => {
+    const { svc, crudas, porTenant } = fakes();
+    await (svc as unknown as { carriles: () => Promise<unknown> }).carriles();
+    expect(crudas).toEqual([]);
+    expect(porTenant.join(' ')).toContain('kepler_push_switch');
+  });
+
+  it('⛔ la FIRMA también: si no, la pasada decide con una firma que mide cero', async () => {
+    const { svc, crudas, porTenant } = fakes();
+    await (svc as unknown as { firma: () => Promise<string> }).firma();
+    expect(crudas).toEqual([]);
+    expect(porTenant.join(' ')).toContain('finance.order_authorizations');
+  });
+
+  it('⛔ CONTROL: el servicio ya NO recibe la conexión cruda — lo que no está no se usa por error', () => {
+    expect(AutorizacionPorEventoService.length).toBe(6);
   });
 });

@@ -1003,6 +1003,31 @@ nombres de quienes no lo recibieron. Nunca como enviado.
 | SQL contra prod | `QUIEN_PUEDE_SQL` devolvió **14 personas** (una más que mirando sólo `users.role_name`: el permiso llega por tres vías) y `LEER_SQL` resolvió nombre, límite y comprometido sobre filas reales |
 | Typecheck | `libs/contracts`, `libs/finance` y `apps/view`: sin errores propios |
 
+#### ⛔⛔ Lo que encontró la primera pasada EN VIVO, a los 30 segundos
+
+El carril llegó a prod a las 15:39 del 2026-12-03 y su primer renglón de registro fue:
+
+> *«no hay ningún carril de autorización configurado: nada que recorrer»* — con **nueve** renglones
+> en `commercial.kepler_push_switch`.
+
+**Causa:** `CARRILES_SQL` y `FIRMA_SQL` salían por el pool crudo (`KNEX_NEW_DB`), que no lleva
+`app.tenant_id`. Las dos tablas que leen tienen **RLS forzado** (`relforcerowsecurity = true`,
+política `tenant_id = current_tenant_id()`), así que devolvían **cero filas y ningún error**.
+
+⭐⭐ **Y las dos se habían ejercido contra prod antes de empujar.** Por `pgprod.sh`, que entra como
+`postgres` — **superusuario, que SALTA el RLS**. De ahí la regla que deja este bloque: *ejercer un
+SQL con una conexión de otros permisos que la que lo va a correr no lo prueba, **lo absuelve***.
+
+**El arreglo no es acordarse: es quitarle la conexión cruda al servicio.** Lo que no está no se puede
+usar por error. Las dos consultas pasan ahora por `TenantKnexService`, y la prueba lleva un falso
+`knex` crudo que **anota** cada consulta y exige que esa lista quede vacía (mutante verificado en
+rojo).
+
+⭐ **Lo que este defecto dice a favor del diseño:** el carril midió cero **y lo declaró**. Si hubiera
+callado —como los dos carriles anteriores de esta fase— habría medido cero para siempre sin que nadie
+se enterara. Es §5f regla 5 cobrando su primera factura, en 30 segundos.
+
+
 #### ⛔ Lo que esto NO resuelve, y hay que decirlo
 
 1. **El saneo (`GP.R.4`) sigue sin engancharse.** La pasada lo **declara con su cifra** en cada vuelta

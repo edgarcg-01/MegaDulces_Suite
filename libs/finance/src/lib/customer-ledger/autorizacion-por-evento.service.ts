@@ -1,6 +1,5 @@
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Knex } from 'knex';
-import { KNEX_NEW_DB, MiradaAlAviso, PgListenService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { MiradaAlAviso, PgListenService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { PARAMETROS_PROPUESTOS, planearPasada } from '@megadulces/contracts';
 import type { CarrilDeSucursal, PlanDePasada } from '@megadulces/contracts';
 
@@ -34,6 +33,17 @@ import { AvisoAutorizacionAutomaticaService } from './aviso-autorizacion-automat
  *    pedido detenido por deuda no pasaría nunca aunque el cliente pague (Edgar, 2026-11-20).
  *  · la mirada al arrancar — `NOTIFY` no se persiste: lo emitido mientras nadie escucha se pierde.
  *
+ * ── ⛔⛔ Por que TODA consulta sale por `TenantKnexService` y no por la conexion cruda ────────────
+ * `commercial.kepler_push_switch` y `finance.order_authorizations` tienen **RLS forzado**
+ * (`tenant_id = current_tenant_id()`). Una consulta por el pool crudo no trae `app.tenant_id`, asi que
+ * **devuelve cero filas sin error**. Medido en prod el 2026-12-03, a los 30 s de encender: la primera
+ * pasada dijo «no hay ningun carril de autorizacion configurado» con **nueve** renglones en la tabla.
+ *
+ * ⭐ **Y las dos consultas se habian ejercido contra prod antes de empujar — con `psql` como
+ * `postgres`, que es superusuario y SALTA el RLS.** Probar un SQL con una conexion de otros permisos
+ * que la que lo va a correr no lo prueba: lo absuelve. Por eso aqui ya no se inyecta `KNEX_NEW_DB`:
+ * lo que no esta no se puede usar por error.
+ *
  * ⛔ **Nace APAGADO.** Sin `AUTORIZACION_POR_EVENTO=encendida` el carril no se engancha a nada. Un
  * carril que llega encendido a prod decide sobre dinero sin que nadie lo haya pedido.
  */
@@ -46,7 +56,6 @@ export class AutorizacionPorEventoService implements OnModuleInit, OnModuleDestr
   private corriendo = false;
 
   constructor(
-    @Inject(KNEX_NEW_DB) private readonly knex: Knex,
     private readonly listen: PgListenService,
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
@@ -96,8 +105,8 @@ export class AutorizacionPorEventoService implements OnModuleInit, OnModuleDestr
    * decidió la Suite hoy (el tope) y cómo están los interruptores.
    */
   private async firma(): Promise<string> {
-    const { rows } = await this.knex.raw(FIRMA_SQL);
-    const r = (rows as Array<Record<string, unknown>>)[0] ?? {};
+    const r = await this.tenantCtx.run({ tenantId: TENANT, roleName: 'system' },
+      () => this.tk.run(async (trx) => ((await trx.raw(FIRMA_SQL)).rows as Array<Record<string, unknown>>)[0] ?? {}));
     return `${r['pedidos'] ?? '?'}|${r['ultimo'] ?? '?'}|${r['decisiones'] ?? '?'}|${r['carril'] ?? '?'}`;
   }
 
@@ -162,7 +171,7 @@ export class AutorizacionPorEventoService implements OnModuleInit, OnModuleDestr
 
   /** Los renglones del interruptor, tal como los ve la regla (la misma tabla, la misma consulta). */
   private async carriles(): Promise<CarrilDeSucursal[]> {
-    const { rows } = await this.knex.raw(CARRILES_SQL, [TENANT]);
+    const rows = await this.tk.run(async (trx) => (await trx.raw(CARRILES_SQL, [TENANT])).rows);
     return (rows as Array<Record<string, unknown>>).map((r) => ({
       sucursal: String(r['sucursal']),
       encendida: r['encendida'] === true,
