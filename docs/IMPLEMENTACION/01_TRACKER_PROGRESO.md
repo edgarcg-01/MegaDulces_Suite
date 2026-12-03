@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 3883 KB, 16828 líneas, 78 secciones.
+> **Índice navegable** — 3887 KB, 16833 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -71,20 +71,20 @@
 | 15305 | 15346 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
 | 15347 | 15514 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
 | 15515 | 15546 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
-| 15547 | 15850 | 86 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 15851 | 15923 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 15924 | 15932 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 15933 | 16054 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 16061 | 16070 | 1 | 📝 Convenciones |
-| 16071 | 16108 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16109 | 16127 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16128 | 16180 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16181 | 16614 | 163 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 16615 | 16645 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 16646 | 16667 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 16668 | 16713 | 17 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 16714 | 16765 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 16766 | 16918 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 15547 | 15851 | 87 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 15852 | 15924 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 15925 | 15933 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 15934 | 16055 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16062 | 16071 | 1 | 📝 Convenciones |
+| 16072 | 16109 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16110 | 16128 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16129 | 16181 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16182 | 16615 | 163 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16616 | 16646 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16647 | 16668 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 16669 | 16718 | 19 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 16719 | 16770 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 16771 | 16923 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -16704,9 +16704,13 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
 - [ ] **[ALC.6.2]** 🧪 **Bandeja de clientes repetidos en Kepler** (Edgar, 2026-12-01: «limpia los 42 duplicados» → decidió **bandeja de revisión**, y **no tocar** los que siguen activos). ⛔⛔ **NO fusiona ni da de baja**: en **9 de los 21 grupos con mismo nombre las DOS claves siguen vendiendo** y **18 claves tienen saldo abierto**; además la Suite **no tiene camino para modificar `kdud`** (el sink sólo inserta, y está apagado). Se registra la decisión y la baja la ejecuta una persona en Kepler. Los grupos se **derivan del ODS** en cada consulta (sin copia): **39 grupos, 81 claves, 22 con mismo nombre**, de 2,615 clientes. Medido contra prod: la bandeja abre en **46 ms**; el movimiento de ventas va aparte porque cuesta **~1.1 s por grupo** y mientras no se pida dice «sin medir», nunca «sin ventas». Mig `20261201134114` (RLS FORCE, sin DELETE, CHECK «revisado ⇒ con clave conservada y quién»). 13 pruebas con la negativa **verificada en rojo**, entre ellas que ninguna escritura toque el maestro de Kepler. `ngc` cazó un `NG8004` que `check:pantalla` no ve. **Sin validación visual.**
 - [ ] **[ALC.6.3]** ⬜ Aplicar `20261201134114` en prod (una por una) y **medir las filas después**: sin la tabla la bandeja se ve pero no deja decidir. El dictamen caso por caso de los 21 grupos está fuera del repo (lleva datos de clientes y el repo es público).
 - [ ] **[ALC.7]** ⬜ **La Suite es el concentrador del maestro de clientes** (Edgar, 2026-12-03: «ahora nosotros seremos el concentrador») — anexo [`FASE_ALC_ANEXO_CONCENTRADOR_2026-12-03`](FASES/FASE_ALC_ANEXO_CONCENTRADOR_2026-12-03.md). ⛔ **El alta NO es el problema: ya propaga.** Medido en prod el 2026-12-03 (sólo lectura, 3,091 claves y 24,118 filas): las claves nuevas (tramo `21000`–`21150`) viven en **8.93 bases en promedio y 145 de 151 en las nueve**. Lo que NO propaga es el **cambio** de una ficha: de las 2,476 claves que viven en las nueve, **104 tienen nombre distinto**, **147 RFC distinto** y **74 de 1,116 con RFC propio son dos clientes DIFERENTES según la base** (6.6 %; control con valor fijo: 0 colisiones). Decisiones **D10–D13** en el anexo.
-- [ ] **[ALC.7.1]** ⬜ **C0 — `SC` entra a la ingesta como décima base.** Hoy el ODS trae **9 de 10**: `kepler_ods.pv_suc_ip` nombra al servidor (`c1=SC`, «Sistema Concentrador», `c6=SC`) y **cero filas** de `kdud`/`kduk` traen `sucursal='SC'`. No se puede ser el maestro de lo que no se lee. Bloquea a `[ALC.7.2]`. Pide réplica a Sistemas (D13).
-- [ ] **[ALC.7.2]** ⬜ **C1/C2 — el CAMBIO de una ficha ya existente** (D10): plan de `UPDATE` casilla por casilla (el sink de hoy sólo hace `INSERT`), detrás del mismo `commercial.kepler_push_switch` y su tope diario, con las 10 bases y el concentrador primero. ⛔ Criterio de cierre: una ficha con nombre divergente en dos bases queda **igual en las nueve**, verificado releyendo el ODS.
+- [ ] **[ALC.7.1]** ⬜ **Un solo primitivo de escritura de ficha** (ADR-056, §5.1 del anexo). Hoy el mismo acto está DOS veces: `kepler-cliente-sink.adapter.ts` **inserta** la ficha entera en 10 bases y **se niega sin el concentrador**; `kepler-telefono-cliente.adapter.ts` (`[CXC.48]`) **actualiza** una casilla en 9 y **omite el concentrador declarándolo**. Un tercero cierra mal la fase. Va a `libs/` como `KeplerFichaClienteSink`: «escribí estas casillas de esta clave en estas bases», casilla por casilla, cada una con su renglón en `kdlogmov` y su valor anterior. El alta es ese primitivo con todas las casillas; el cambio, con las que cambian.
+- [ ] **[ALC.7.1b]** ⬜ ⛔ **El concentrador pasa a OPCIONAL y declarado** (D13, §5.2). ⚠️ **Corrige lo que este item decía antes** («`SC` entra a la ingesta como décima base»): medido el 2026-12-03, `kepler_ods.pv_suc_ip` trae a `SC` **sin host, sin puerto, sin nada**, mientras las nueve sucursales traen los suyos — no hay dirección que configurar ni base que replicar. Que el sink se niegue sin `SC` es **la única razón por la que hoy no escribe**: las 9 filas del interruptor `cliente` están **encendidas** y aun así **0 de 50 solicitudes** llegaron a Kepler.
+- [ ] **[ALC.7.1c]** ⬜ **La clave en un bloque propio por zona** (D14, §5.3): es lo que vuelve **imposible** —no sólo detectable— que `SC` asigne después la misma clave a otro cliente y su propagación pise la ficha en silencio. Aire medido: zona 1 va en 10828 (**9,171 libres**), zona 2 en 21150 (**8,849**), zona 3 en 30252 (**9,747**), contra **~110 altas al mes** en la zona más activa (96 claves nuevas entre el 2026-11-07 y el 2026-12-03). ⚠️ **Cambia D2**: la clave deja de ser «la siguiente de Kepler»; sigue diciendo su zona.
+- [ ] **[ALC.7.1d]** ⬜ **Escribir es de tres tiempos y el tercero no se salta** (§5.4): preguntar a TODAS (si una no contesta no se escribe en ninguna) → escribir casilla por casilla, cada base en su transacción con `FOR UPDATE` → ⛔ **releer y declarar**. Una ficha a medias se ve **a medias, con el nombre de las bases que faltaron**, nunca como éxito ni como silencio. Cierra con el canario: una sucursal, tope 1/día, releída en dos bases (regla 13).
+- [ ] **[ALC.7.2]** ⬜ **C1/C2 — el CAMBIO de una ficha ya existente** (D10, descansa en `[ALC.7.1]` y `[ALC.7.4b]`): plan de `UPDATE` casilla por casilla (el sink de hoy sólo hace `INSERT`), detrás del mismo `commercial.kepler_push_switch` y su tope diario, con las 9 bases y el concentrador si tiene dirección (§5.2). ⛔ Criterio de cierre: una ficha con nombre divergente en dos bases queda **igual en las nueve**, verificado releyendo el ODS.
 - [ ] **[ALC.7.3]** ⬜ **C3 — pantalla para corregir una ficha**, que ANTES de escribir muestre en qué bases dice otra cosa. Es donde se vuelven visibles las 104 y las 147. Skill `diseno` obligatoria + `check:pantalla` antes y después.
+- [ ] **[ALC.7.4b]** ⬜ **La divergencia se PUBLICA** (§5.5): vista derivada del ODS —sin tabla nueva, sin cron— que dice, por clave y por casilla, en qué bases no coinciden y qué dice cada una. Es lo que convierte las 104, las 147 y las 74 en una cola con dueño en vez de una cifra en un doc, y lo que alimenta la pantalla de `[ALC.7.3]`.
 - [ ] **[ALC.7.4]** ⬜ **Las 74 claves que son dos clientes distintos** (D12): la Suite las **declara** en una lista para que Crédito y Cobranza dictamine una por una. ⛔ No se fusionan en automático: mezclar dos clientes mezcla sus saldos. El dictamen va fuera del repo (lleva datos de clientes y el repo es público).
 - [ ] **[ALC.7.5]** ⬜ **NO MEDIDO: por qué `kdlogmov` dejó de registrar la propagación en ene-2026.** Había 2,358 movimientos sobre `KDUD` repetidos en las nueve bases hasta dic-2025 y **cero** desde ene-2026, en bloque y en todas las tablas; el volumen total de la bitácora cayó de **20,268 renglones (oct-2025) a ~1,000 al mes**. La propagación **sigue viva** (ver `[ALC.7]`), así que lo que cambió es el registro. ⛔ Hasta saberlo, `kdlogmov` NO sirve de testigo de que algo se escribió en las nueve.
 - [ ] **[ALC.9]** ⬜ Deuda ADR-056: las 5 regex sueltas de RFC (`commercial-vendor-routes`, `logistics-fleet`, `fiscal/listas`, `hr/talent/registro`, `purchase-book`) pasan a `validarRfc` de `platform-core`.
