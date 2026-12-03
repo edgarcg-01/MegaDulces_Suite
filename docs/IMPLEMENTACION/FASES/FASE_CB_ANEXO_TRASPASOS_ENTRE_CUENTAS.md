@@ -191,8 +191,19 @@ la pasada del worker no reclama nada hasta que estén los tres candados. En orde
 
 1. **Mergear el PR** (CI verde) y, **antes de soltar**, aplicar la migración `20261201141144_cb96_bitacora_traspasos_kepler`
    con `apply-one-migration-prod.js` (crea una tabla; nada más). Soltar y verificar `/api/health`.
-2. **Permisos en Kepler 00** (no encienden nada): `node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/cb95_traspasos.sql --servidores 00`
-   y luego con `--aplicar`. Dan `kdm1`, `kdc126`, el contador `sqliov.c4` y las pólizas de los 12 meses de 2026.
+2. ✅ **Permisos en Kepler 00 — YA ESTÁN, medidos el 2026-12-03 y no hubo que aplicar nada.** Los cinco objetos
+   (`kdm1` INSERT, `kdc126` UPDATE de `c38`, `sqliov` UPDATE de `c4`, las pólizas) y **las doce tablas
+   `kdc22601`…`kdc22612`** devuelven `t` para `kepler_push`. ⛔ **Y el instrumento del README no sirve desde una
+   laptop:** `kepler-sql-todos.js` se conecta directo a `192.168.9.95` y el `pg_hba.conf` de esa base **no tiene
+   línea para `192.168.0.115`** — ni con `postgres` ni con `sa`, con cifrado («the server does not support SSL
+   connections») o sin él. Se mide **desde `md`**, que sí está autorizado:
+   ```bash
+   ssh superoot@192.168.0.222 'docker run --rm -i -e PGPASSWORD=… --network host \
+     mirror.gcr.io/library/postgres:16-alpine psql -h 192.168.9.95 -U sa -d md_00 -At \
+     -c "SELECT has_table_privilege('"'"'kepler_push'"'"','"'"'md.kdm1'"'"','"'"'INSERT'"'"')"'
+   ```
+   ⚠️ Volver a correr el `.sql` en enero, por las tablas de pólizas del año nuevo (el `DO $$` sólo alcanza
+   a las que existen).
 3. **Ensayo desde `md`** (termina en ROLLBACK): [`ops/prod/ensayo-traspaso-kepler/README.md`](../../../ops/prod/ensayo-traspaso-kepler/README.md),
    dos corridas (hoy y una fecha de mayo). Verde = `escrito`, `fallas: []`, control = 0.
 4. **Avisar a Contabilidad**: el barrido escribe en los meses pasados de 2026 (pólizas y `kdc126` de esos meses).
