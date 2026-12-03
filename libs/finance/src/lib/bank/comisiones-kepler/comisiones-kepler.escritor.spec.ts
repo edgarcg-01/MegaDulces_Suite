@@ -27,7 +27,8 @@ const CAPTURA = { fecha: '2026-11-26', hora: '09:30' };
 const cargo = (x: Partial<CargoPropuesta> = {}): CargoPropuesta => ({
   id: 'l1', cuenta: '4885', concepto: 'APLI TASA DE DES CREDITO/175096809', fecha: '2026-11-20',
   importe: 664.73, tipo: 'comision', kepler_pago: null, kepler_sucursal: null, kepler_ajuste_centavos: null,
-  kepler_gasto: null, ...x,
+  kepler_gasto: null, terminal: null, clase: null, conciliado_con: null, conciliado_con_su_pago: null,
+  movimiento_id: null, ...x,
 });
 
 const dia = (cargos: CargoPropuesta[]): Pick<DiaPropuesta, 'sucursal' | 'dia_venta' | 'acreedor' | 'banco' | 'cargos'> =>

@@ -11,7 +11,7 @@ describe('[CB.60b] el oyente de la conciliación: cuándo mira', () => {
   const montar = () => {
     const oyentes = new Map<string, () => void>();
     const listen = { escuchar: (canal: string, fn: () => void) => { oyentes.set(canal, fn); return () => { oyentes.delete(canal); }; } };
-    const svc = new BankReconPorAvisoService({} as never, {} as never, listen as never, {} as never);
+    const svc = new BankReconPorAvisoService({} as never, {} as never, listen as never, {} as never, {} as never);
     const correr = vi.spyOn(svc, 'correr').mockResolvedValue();
     return { svc, oyentes, correr };
   };
@@ -71,7 +71,7 @@ describe('[CB.79] el oyente mira también los periodos que nombra el aviso de Ba
   const montar = () => {
     const oyentes = new Map<string, (payload: string) => void>();
     const listen = { escuchar: (canal: string, fn: (p: string) => void) => { oyentes.set(canal, fn); return () => { oyentes.delete(canal); }; } };
-    const svc = new BankReconPorAvisoService({} as never, {} as never, listen as never, {} as never);
+    const svc = new BankReconPorAvisoService({} as never, {} as never, listen as never, {} as never, {} as never);
     // El arranque agenda una mirada con un temporizador real: se cancela para que no corra durante la prueba.
     vi.spyOn(svc as never as { programar: () => void }, 'programar').mockImplementation(() => undefined);
     const vistos: string[] = [];

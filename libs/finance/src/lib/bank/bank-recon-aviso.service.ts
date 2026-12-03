@@ -3,9 +3,10 @@ import { KNEX_NEW_DB, latirCron, PgListenService, TenantContextService } from '@
 import type { Knex } from 'knex';
 import { CANAL_FUENTE_KEPLER } from '../goods-receipt-proofs/entradas-por-aviso';
 import { CANAL_BANCOS } from './aviso-bancos';
+import { ComisionesKeplerEscritorService } from './comisiones-kepler/comisiones-kepler.escritor.service';
 import { FinanceBankService } from './finance-bank.service';
 import {
-  decidirCorrida, firmaVacia, periodosAEvaluar, periodosDelAviso, textoFirma,
+  decidirCorrida, decidirEscrituraDeComisiones, firmaVacia, periodosAEvaluar, periodosDelAviso, textoFirma,
   type FirmaPeriodo,
 } from './bank-recon-aviso.engine';
 
@@ -85,6 +86,12 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
     private readonly tenantCtx: TenantContextService,
     private readonly listen: PgListenService,
     private readonly bank: FinanceBankService,
+    /**
+     * `[CB.62.20]` Para escribir en Kepler las comisiones que ya están listas, al llegar el dato.
+     * ⚠️ Los dos servicios viven en `FinanceBankModule`, así que la inyección resuelve (#414: una
+     * firma inyectada que el módulo no provee tira la API en prod con el CI en verde).
+     */
+    private readonly comisiones: ComisionesKeplerEscritorService,
   ) {}
 
   /**
@@ -95,6 +102,15 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
    */
   private get habilitado(): boolean {
     return String(process.env.ENABLE_BANK_RECON_AVISO ?? '').trim() === 'true';
+  }
+
+  /**
+   * `[CB.62.20]` **El dial de escribir las comisiones solo.** Opt-in explícito y SEPARADO del de
+   * conciliar: conciliar escribe en tablas nuestras, esto escribe en el **ERP vivo**. Son dos
+   * permisos distintos y se piden aparte.
+   */
+  private get comisionesAuto(): boolean {
+    return String(process.env.ENABLE_COMISIONES_AUTO ?? '').trim() === 'true';
   }
 
   /** Segundos de silencio antes de correr: colapsa la ráfaga de avisos en una sola corrida. */
@@ -217,6 +233,53 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Devuelve `'corrio'` o el motivo por el que no corrió. */
+
+  /**
+   * `[CB.62.20]` **Escribe en Kepler las comisiones que ya están listas, al llegar el dato.**
+   *
+   * Pedido por Edgar el 2026-12-03, después de medir que de 622 cargos de la ventana sólo **20**
+   * estaban listos y nadie los había escrito: el goteo diario no necesita que alguien vigile.
+   *
+   * ⛔ **Alcanza sólo a los días `lista`** — documentos que la Suite arma de cero, con sus cinco
+   * diales, su interruptor por sucursal y su tope del día. **Terminar los gastos de FINANZAS sigue
+   * pidiendo que una persona apriete** (Edgar, el mismo día): ahí se paga el documento de otra área
+   * y el duplicado por captura simultánea no lo atrapa ningún candado.
+   *
+   * ⛔ **Nunca rompe la conciliación.** Si esto falla, el pareo ya quedó escrito y es lo que importa:
+   * el error se DECLARA en el log y en el latido, no se propaga.
+   */
+  private async escribirComisiones(corrioElMotor: boolean): Promise<void> {
+    const d = decidirEscrituraDeComisiones({ auto: this.comisionesAuto, corrioElMotor });
+    if (!d.correr) {
+      // ⭐ Se dice también cuando NO corre: un motor callado es indistinguible de uno roto ([CG.195]).
+      this.logger.log(`[CB.62.20] no escribo comisiones — ${d.motivo}: ${d.detalle}`);
+      return;
+    }
+    const t0 = Date.now();
+    try {
+      const r = await this.tenantCtx.run(
+        { tenantId: MEGA, userId: SVC_RECON.id, username: SVC_RECON.username },
+        () => this.comisiones.generar(),
+      );
+      const noEscritos = r.candidatos - r.escritos;
+      this.logger.log(`[CB.62.20] comisiones: ${r.escritos} de ${r.candidatos} escritos en Kepler` +
+        (noEscritos ? ` · ${noEscritos} no, con su motivo en el resultado` : ''));
+      await latirCron(this.knex, {
+        jobKey: 'comisiones_kepler_auto',
+        label: 'Comisiones: la Suite las escribe al llegar el dato, no por reloj',
+        tenantId: MEGA,
+        rowsAffected: r.escritos,
+        durationMs: Date.now() - t0,
+        note: `${r.escritos}/${r.candidatos} escritos`,
+        // Cero es legítimo: lo normal es que no haya ningún día listo, porque el depósito de la
+        // sucursal llega después que el cargo del banco (medido: de 0 a 5 días).
+        ceroEsOk: 'ningún día listo: el depósito de la sucursal se captura días después del cargo',
+      });
+    } catch (e: unknown) {
+      this.logger.error(`[CB.62.20] la escritura de comisiones falló (la conciliación YA quedó escrita): ${(e as Error)?.message ?? e}`);
+    }
+  }
+
   private async correrPeriodo(period: string): Promise<string> {
     const t0 = Date.now();
     const firma = await this.firmaDe(period);
@@ -263,6 +326,7 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
         ceroEsOk: 'dato nuevo sin pareja todavía: el lado Kepler se captura días después',
       });
       this.logger.log(`${period}: listo en ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+      await this.escribirComisiones(true);
       return 'corrio';
     } finally {
       this.corriendo = false;
