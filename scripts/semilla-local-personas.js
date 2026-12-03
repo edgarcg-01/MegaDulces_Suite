@@ -1,0 +1,176 @@
+#!/usr/bin/env node
+/**
+ * `[AU.40][AU.41][AU.42]` Datos de PRUEBA para comprobar Personas (/admin/users) en la base LOCAL.
+ *
+ *   node scripts/semilla-local-personas.js            → siembra (o vuelve a sembrar: borra lo suyo y lo crea de nuevo)
+ *   node scripts/semilla-local-personas.js --limpiar  → borra las cuentas, enrolamientos, fichas e incidencias que sembró
+ *       (la plaza, sus 2 relojes y sus checadas se quedan: la base no deja borrar checadas, RH.15.1)
+ *
+ * ⛔ Sólo corre contra 127.0.0.1/platform_local (lee DATABASE_URL_NEW del .env) y se niega si el
+ * system_identifier es el de producción. No imprime la URL. Todo va en UNA transacción.
+ *
+ * Qué siembra — 9 cuentas (nombres inventados, todos con «Prueba»; plaza «Plaza de Prueba AU42»):
+ *   1. «Se queda» con UNA cuenta que entró:  Jorge Tamariz Olmedo Prueba
+ *        · @prueba.au42.jtamariz   almacenista, activa, entró ayer, SIN reloj          → la sugerida
+ *        · @prueba.au42.reloj214   sin_acceso, invitada, nunca entró, reloj 214 (2 relojes), checó estos días
+ *   2. VARIAS entraron (decide una persona, «Ver huella»):  Laura Bracamontes Ibarra Prueba
+ *        · @prueba.au42.lbracamontes   supervisor_ventas, entró hoy, reloj 301
+ *        · @prueba.au42.lbracamontes2  vendedor_ruta, entró hace 100 días, sin reloj
+ *   3. NINGUNA entró (sólo se cuenta, no se lista):  Pedro Zubieta Gil Prueba ×2, sin_acceso
+ *   4. Pestaña Asistencia:  Ana Ledesma Quiroz Prueba (@prueba.au42.aledesma), cajero, reloj 405,
+ *        incidencias: vacaciones 5 días (cuenta), falta injustificada (cuenta), horario distinto (por
+ *        calificar), permiso con goce (rechazada), incapacidad 3 días (cuenta) y una anulada (no debe salir).
+ *   5. Sin reloj:  la cuenta @prueba.au42.jtamariz → la pestaña dice «No tiene reloj ligado».
+ *   6. Una cuenta suspendida (@prueba.au42.suspendida) y una dada de baja (@prueba.au42.baja): para el filtro de Estado.
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const REPO = path.resolve(__dirname, '..');
+const { Client } = require(path.join(REPO, 'node_modules/pg'));
+const TENANT = '00000000-0000-0000-0000-00000000d01c';
+const SID_PROD = '7688376744939610156';
+const PREFIJO = 'prueba.au42.';
+const SITIO = 'prueba-au42';
+const SERIE = 'PRUEBAAU42';
+
+function destinoLocal() {
+  const env = fs.readFileSync(path.join(REPO, '.env'), 'utf8');
+  const raw = (env.match(/^DATABASE_URL_NEW=(.+)$/m) || [])[1];
+  if (!raw) throw new Error('No hay DATABASE_URL_NEW en el .env.');
+  const u = new URL(raw.trim().replace(/^["']|["']$/g, ''));
+  if (u.hostname === 'localhost') u.hostname = '127.0.0.1';
+  if (u.hostname !== '127.0.0.1' || u.pathname !== '/platform_local') {
+    throw new Error(`Me niego: el destino no es 127.0.0.1/platform_local (host ${u.hostname}).`);
+  }
+  return u.toString();
+}
+
+/** Hora de México (UTC-6, sin horario de verano desde 2022) para `punched_local`. */
+const local = (d) => new Date(d.getTime() - 6 * 3600_000).toISOString().replace('T', ' ').slice(0, 19);
+const dia = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+
+async function limpiar(c) {
+  const ids = (await c.query(`SELECT id FROM identity.users WHERE tenant_id=$1 AND username LIKE $2`, [TENANT, PREFIJO + '%'])).rows.map((r) => r.id);
+  const devs = (await c.query(`SELECT id FROM hr.attendance_devices WHERE tenant_id=$1 AND serial_number LIKE $2`, [TENANT, SERIE + '%'])).rows.map((r) => r.id);
+  const n = {};
+  n.incidencias = (await c.query(`DELETE FROM hr.attendance_incident_log WHERE tenant_id=$1 AND incident_id IN (SELECT id FROM hr.attendance_incidents WHERE tenant_id=$1 AND site_code=$2)`, [TENANT, SITIO])).rowCount;
+  n.incidencias = (await c.query(`DELETE FROM hr.attendance_incidents WHERE tenant_id=$1 AND site_code=$2`, [TENANT, SITIO])).rowCount;
+  n.fichas = (await c.query(`DELETE FROM hr.person_site_profiles WHERE tenant_id=$1 AND site_code=$2`, [TENANT, SITIO])).rowCount;
+  // ⛔ Las checadas NO se borran (regla RH.15.1 de la base: son registro de asistencia). Por eso la plaza, sus
+  // dos relojes y sus checadas se QUEDAN y se reusan al volver a sembrar; sin enrolamientos no son de nadie.
+  if (devs.length) {
+    n.relojes = (await c.query(`DELETE FROM hr.device_enrollments WHERE tenant_id=$1 AND device_id = ANY($2::uuid[])`, [TENANT, devs])).rowCount;
+  }
+  if (ids.length) {
+    await c.query(`DELETE FROM identity.user_events WHERE user_id = ANY($1::uuid[])`, [ids]);
+    n.cuentas = (await c.query(`DELETE FROM identity.users WHERE tenant_id=$1 AND id = ANY($2::uuid[])`, [TENANT, ids])).rowCount;
+  }
+  return n;
+}
+
+async function sembrar(c) {
+  // La plaza y los relojes se reusan si ya existen (ver `limpiar`).
+  const sitio = await c.query(`SELECT 1 FROM hr.attendance_sites WHERE tenant_id=$1 AND code=$2`, [TENANT, SITIO]);
+  if (!sitio.rowCount) await c.query(`INSERT INTO hr.attendance_sites (tenant_id, code, name, warehouse_code) VALUES ($1, $2, 'Plaza de Prueba AU42', '03')`, [TENANT, SITIO]);
+  const reloj = async (s) => {
+    const ya = await c.query(`SELECT id FROM hr.attendance_devices WHERE tenant_id=$1 AND serial_number=$2`, [TENANT, SERIE + s]);
+    if (ya.rowCount) return ya.rows[0].id;
+    return (await c.query(`INSERT INTO hr.attendance_devices (tenant_id, serial_number, site_code, label) VALUES ($1,$2,$3,$4) RETURNING id`,
+      [TENANT, SERIE + s, SITIO, `Reloj de prueba ${s}`])).rows[0].id;
+  };
+  const A = await reloj('A');
+  const B = await reloj('B');
+
+  const cuenta = async (u, nombre, rol, status, entroHaceDias) => (await c.query(`
+      INSERT INTO identity.users (tenant_id, username, nombre, role_name, kind, status, warehouse_code, password_hash, last_login_at)
+      VALUES ($1, $2, $3, $4, 'interno', $5, '03', $7, $6) RETURNING id`,
+    [TENANT, PREFIJO + u, nombre, rol, status, entroHaceDias == null ? null : new Date(Date.now() - entroHaceDias * 864e5),
+      // No es un hash bcrypt: con estas cuentas NO se puede entrar (la base exige algo salvo a las invitadas).
+      status === 'invited' ? null : '!sin-acceso-cuenta-de-prueba'])).rows[0].id;
+
+  const ligar = async (userId, codigo, dispositivos = [A, B]) => {
+    for (const d of dispositivos) {
+      await c.query(`INSERT INTO hr.device_enrollments (tenant_id, device_id, device_user_id, device_name, user_id, match_status) VALUES ($1,$2,$3,$4,$5,'confirmado')`,
+        [TENANT, d, codigo, `PRUEBA ${codigo}`, userId]);
+    }
+    await c.query(`INSERT INTO hr.person_site_profiles (tenant_id, site_code, person_code, report_section) VALUES ($1,$2,$3,'PRUEBAS')`, [TENANT, SITIO, codigo]);
+  };
+  const checar = async (codigo, dias) => {
+    for (const n of dias) {
+      for (const h of [9, 18]) {
+        const t = new Date(); t.setDate(t.getDate() - n); t.setUTCHours(h + 6, n % 3 === 0 ? 12 : 0, 0, 0);
+        if (t > new Date()) continue;
+        await c.query(`INSERT INTO hr.attendance_logs (tenant_id, device_id, device_user_id, punched_at, punched_local) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+          [TENANT, A, codigo, t, local(t)]);
+      }
+    }
+  };
+
+  // 1. Una entró
+  const jt = await cuenta('jtamariz', 'Jorge Tamariz Olmedo Prueba', 'almacenista', 'active', 1);
+  const r214 = await cuenta('reloj214', 'Tamariz Olmedo Jorge Prueba', 'sin_acceso', 'invited', null);
+  await ligar(r214, '214');
+  await checar('214', [0, 1, 2, 3, 4]);
+
+  // 2. Varias entraron
+  const lb = await cuenta('lbracamontes', 'Laura Bracamontes Ibarra Prueba', 'supervisor_ventas', 'active', 0);
+  await cuenta('lbracamontes2', 'Bracamontes Ibarra Laura Prueba', 'vendedor_ruta', 'active', 100);
+  await ligar(lb, '301', [A]);
+  await checar('301', [0, 1, 2]);
+
+  // 3. Ninguna entró
+  await cuenta('pzubieta', 'Pedro Zubieta Gil Prueba', 'sin_acceso', 'invited', null);
+  await cuenta('pzubieta2', 'Zubieta Gil Pedro Prueba', 'sin_acceso', 'invited', null);
+
+  // 4. Asistencia con incidencias
+  const al = await cuenta('aledesma', 'Ana Ledesma Quiroz Prueba', 'cajero', 'active', 1);
+  await ligar(al, '405', [A]);
+  await checar('405', [0, 1, 3, 4, 7, 8]);
+  const inc = (tipo, desde, hasta, status, extra = {}) => c.query(`
+      INSERT INTO hr.attendance_incidents (tenant_id, site_code, person_code, incident_type, date_from, date_to, status, note,
+             created_by_name, rated_by_name, rated_at, rejection_reason, voided_by_name, voided_at, void_reason)
+      VALUES ($1,$2,'405',$3,$4,$5,$6,$7,'semilla de prueba',$8,$9,$10,$11,$12,$13)`,
+    [TENANT, SITIO, tipo, desde, hasta, status, extra.note ?? null,
+      ['calificada', 'rechazada'].includes(status) ? 'semilla de prueba' : null, ['calificada', 'rechazada'].includes(status) ? new Date() : null,
+      extra.motivo ?? null, status === 'anulada' ? 'semilla de prueba' : null, status === 'anulada' ? new Date() : null, status === 'anulada' ? 'prueba: no debe aparecer' : null]);
+  await inc('vacaciones', dia(16), dia(12), 'calificada');
+  await inc('falta_injustificada', dia(1), dia(1), 'calificada');
+  await inc('horario_distinto', dia(0), dia(0), 'capturada', { note: 'sale temprano' });
+  await inc('permiso_con_goce', dia(25), dia(25), 'rechazada', { motivo: 'sin autorización del jefe' });
+  await inc('incapacidad', dia(40), dia(38), 'calificada');
+  await inc('vacaciones', dia(30), dia(30), 'anulada');
+
+  // 6. Para el filtro de Estado
+  await cuenta('suspendida', 'Cuenta Suspendida Prueba', 'sin_acceso', 'suspended', null);
+  await cuenta('baja', 'Cuenta Baja Prueba', 'sin_acceso', 'terminated', null);
+
+  const cuentas = Number((await c.query(`SELECT count(*) n FROM identity.users WHERE tenant_id=$1 AND username LIKE $2`, [TENANT, PREFIJO + '%'])).rows[0].n);
+  const incidencias = Number((await c.query(`SELECT count(*) n FROM hr.attendance_incidents WHERE tenant_id=$1 AND site_code=$2`, [TENANT, SITIO])).rows[0].n);
+  return { cuentas, incidencias, plaza: SITIO };
+}
+
+(async () => {
+  const limpiarSolo = process.argv.includes('--limpiar');
+  const c = new Client({ connectionString: destinoLocal() });
+  await c.connect();
+  try {
+    const sid = (await c.query('SELECT system_identifier::text s FROM pg_control_system()')).rows[0].s;
+    if (sid === SID_PROD) throw new Error('Me niego: ésta es la base de PRODUCCIÓN.');
+    await c.query('BEGIN');
+    await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT]);
+    const borrado = await limpiar(c);
+    const hecho = limpiarSolo ? null : await sembrar(c);
+    await c.query('COMMIT');
+    console.log('destino: 127.0.0.1/platform_local');
+    console.log('borrado:', JSON.stringify(borrado));
+    if (hecho) console.log('sembrado:', JSON.stringify(hecho), '· busca «Prueba» en /admin/users');
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    console.error('ERROR', e.message);
+    process.exitCode = 1;
+  } finally {
+    await c.end();
+  }
+})();
