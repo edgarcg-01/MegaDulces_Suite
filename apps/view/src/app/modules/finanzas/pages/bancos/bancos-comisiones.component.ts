@@ -189,12 +189,12 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
               @if (opciones().sucursales.length > 1) {
                 <p-select [options]="opciones().sucursales" optionLabel="label" optionValue="value"
                           [ngModel]="fSucursal()" (ngModelChange)="fSucursal.set($event)" [showClear]="true"
-                          placeholder="Todas las sucursales" appendTo="body" styleClass="fb-sel sel-liquid" ariaLabel="Filtrar por sucursal" />
+                          placeholder="Todas las sucursales" appendTo="body" class="fb-sel sel-liquid" ariaLabel="Filtrar por sucursal" />
               }
               @if (opciones().cuentas.length > 1) {
                 <p-select [options]="opciones().cuentas" optionLabel="label" optionValue="value"
                           [ngModel]="fCuenta()" (ngModelChange)="fCuenta.set($event)" [showClear]="true"
-                          placeholder="Todas las cuentas" appendTo="body" styleClass="fb-sel sel-liquid" ariaLabel="Filtrar por cuenta de banco" />
+                          placeholder="Todas las cuentas" appendTo="body" class="fb-sel sel-liquid" ariaLabel="Filtrar por cuenta de banco" />
               }
               <!-- El «N de M» en vivo: sin él, un filtro puesto hace creer que la lista encogió sola. -->
               <span class="cm-cuenta-filas muted" role="status">
