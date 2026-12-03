@@ -19,9 +19,19 @@ const fakes = () => {
   const tk = { run: async (cb: (trx: unknown) => unknown) => cb({}) };
   const tenantCtx = { run: async (_ctx: unknown, cb: () => unknown) => cb() };
   const cartera = {};
+  const autorizados: string[] = [];
+  const decision = {
+    autorizarAutomatico: async (s: string, serie: number, folio: string) => {
+      autorizados.push(`${s}:${serie}-${folio}`);
+      return { escrito: true, motivo: 'Autorizado en Kepler.', corte: null };
+    },
+  };
+  const avisados: number[] = [];
+  const aviso = { avisarPendientes: async () => { avisados.push(1); return 1; } };
   const svc = new AutorizacionPorEventoService(
-    knex as never, listen as never, tk as never, tenantCtx as never, cartera as never);
-  return { svc, escuchas };
+    knex as never, listen as never, tk as never, tenantCtx as never, cartera as never,
+    decision as never, aviso as never);
+  return { svc, escuchas, autorizados, avisados, decision, aviso };
 };
 
 const conEntorno = (vars: Record<string, string | undefined>, fn: () => void): void => {
@@ -123,5 +133,58 @@ describe('[GP.A.3.a] la firma', () => {
 
   it('⛔ deja fuera los pedidos CANCELADOS: un cancelado no espera autorización', () => {
     expect(FIRMA_SQL).toContain("coalesce(k.c43, '') <> 'C'");
+  });
+});
+
+/** `[GP.A.3.b]` La ejecución del plan: lo que el carril hace con lo que decidió. */
+describe('[GP.A.3.b] ejecutar el plan', () => {
+  const ped = (folio: string, sucursal = '08') => ({ sucursal, serie: 1, folio, cliente: 'C' + folio, cliente_nombre: null });
+  const plan = (p: Record<string, unknown> = {}) => ({
+    sucursal: '08', puede_automatico: true, tope_dia: 5, autorizados_hoy: 0, cupo: 5,
+    sanear: [], autorizar: [], aplazados: 0, esperan_persona: 0, motivo: null, desacuerdo_carril: null, ...p,
+  });
+  const ejecutar = (svc: AutorizacionPorEventoService, p: unknown) =>
+    (svc as unknown as { ejecutar: (x: unknown) => Promise<void> }).ejecutar(p);
+
+  it('manda autorizar CADA pedido del plan, con su sucursal, serie y folio', async () => {
+    const { svc, autorizados } = fakes();
+    await ejecutar(svc, plan({ autorizar: [ped('1'), ped('2')] }));
+    expect(autorizados).toEqual(['08:1-1', '08:1-2']);
+  });
+
+  it('⛔ CONTROL NEGATIVO: un plan sin autorizaciones NO escribe nada', async () => {
+    const { svc, autorizados, avisados } = fakes();
+    await ejecutar(svc, plan({ sanear: [{ sucursal: '08', cliente: 'C1', cliente_nombre: null, pesos: 3.5, pedidos: 1 }] }));
+    expect(autorizados).toEqual([]);
+    expect(avisados).toEqual([]);
+  });
+
+  it('⭐ avisa a Crédito y cobranza DESPUÉS de escribir, una vez por pasada y no una por pedido', async () => {
+    const { svc, avisados } = fakes();
+    await ejecutar(svc, plan({ autorizar: [ped('1'), ped('2'), ped('3')] }));
+    expect(avisados).toHaveLength(1);
+  });
+
+  it('⛔ si NINGÚN pedido se escribió, NO se manda aviso (un aviso vacío enseña a ignorarlos)', async () => {
+    const { svc, decision, avisados, autorizados } = fakes();
+    decision.autorizarAutomatico = async () => ({ escrito: false, motivo: 'el interruptor está apagado', corte: 'apagado' as const });
+    await ejecutar(svc, plan({ autorizar: [ped('1')] }));
+    expect(autorizados).toEqual([]);
+    expect(avisados).toEqual([]);
+  });
+
+  it('⛔ un pedido que REVIENTA no se lleva a los demás', async () => {
+    const { svc, avisados } = fakes();
+    const vistos: string[] = [];
+    (svc as unknown as { decision: { autorizarAutomatico: (s: string, n: number, f: string) => Promise<unknown> } }).decision = {
+      autorizarAutomatico: async (_s: string, _n: number, f: string) => {
+        vistos.push(f);
+        if (f === '2') throw new Error('Kepler no contestó');
+        return { escrito: true, motivo: 'ok', corte: null };
+      },
+    };
+    await ejecutar(svc, plan({ autorizar: [ped('1'), ped('2'), ped('3')] }));
+    expect(vistos).toEqual(['1', '2', '3']);
+    expect(avisados).toHaveLength(1); // los dos que sí pasaron se avisan igual
   });
 });

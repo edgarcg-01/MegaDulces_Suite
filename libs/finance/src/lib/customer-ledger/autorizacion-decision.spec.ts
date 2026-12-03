@@ -170,12 +170,80 @@ describe('[GP.A.2] el cableado (vitest no emite design:paramtypes: se revisa el 
   });
   it('los constructores toman lo que el módulo provee (si cambia, revisar el arranque)', () => {
     expect(AutorizacionDecisionService.length).toBe(4);
-    expect(AutorizacionPedidosController.length).toBe(1);
+    expect(AutorizacionPedidosController.length).toBe(2); // [GP.A.3.c] decidir + los avisos automaticos
   });
   it('la ruta escribe con la llave de Crédito y cobranza, no con la de ver Cartera', () => {
     const decidir = AutorizacionPedidosController.prototype.decidir;
     expect(Reflect.getMetadata('path', AutorizacionPedidosController)).toBe('finance/autorizacion-pedidos');
     expect(Reflect.getMetadata('path', decidir)).toBe(':sucursal/:serie/:folio');
     expect(Reflect.getMetadata('permissions', decidir)).toEqual([Permission.FINANCE_PEDIDOS_AUTORIZAR]);
+  });
+});
+
+/**
+ * `[GP.A.3.b]` Autorizar sin una persona. Lo que se prueba es **cuándo NO escribe**: un automático que
+ * escribe de más no lo nota nadie hasta que el crédito ya se movió.
+ */
+describe('[GP.A.3.b] autorizarAutomatico', () => {
+  /** Un pedido que la regla SI manda autorizar (el de `pedido()` cae en bandeja por default). */
+  const limpio = (): PedidoPorAutorizar => pedido({ resultado: { decision: 'autorizar', bloqueado: false, motivos: [], numeros: pedido().resultado.numeros } });
+
+  it('cuando la regla dice autorizar, la fila nace con automatica = true y SIN usuario inventado', async () => {
+    const { svc, kepler, sql } = montar({ enBandeja: limpio() });
+    const r = await svc.autorizarAutomatico('08', 1, '0004706');
+    expect(r.escrito).toBe(true);
+    const ins = sql(INSERTAR_DECISION)[0].v;
+    expect(ins[6]).toBe(true);                  // automatica
+    expect(ins[10]).toBe('carril-automatico');  // created_by
+    expect(kepler.escribir).toHaveBeenCalledTimes(1);
+  });
+
+  it('⛔⛔ si al RELEER la regla ya no dice autorizar, NO escribe: se ejecuta la decisión, no su recuerdo', async () => {
+    const { svc, kepler, sql } = montar({
+      enBandeja: pedido({ resultado: { decision: 'bandeja', bloqueado: false, numeros: pedido().resultado.numeros,
+        motivos: [{ condicion: 2, texto: 'excede $500.00 su límite' }] } }),
+    });
+    const r = await svc.autorizarAutomatico('08', 1, '0004706');
+    expect(r.escrito).toBe(false);
+    expect(r.corte).toBe('la_regla_dijo_no');
+    expect(r.motivo).toContain('excede');
+    expect(sql(INSERTAR_DECISION)).toHaveLength(0);
+    expect(kepler.escribir).not.toHaveBeenCalled();
+  });
+
+  it('⛔ con el interruptor de la sucursal APAGADO no escribe ni deja fila', async () => {
+    const { svc, kepler, sql } = montar({ interruptor: false });
+    const r = await svc.autorizarAutomatico('08', 1, '0004706');
+    expect(r.corte).toBe('apagado');
+    expect(sql(INSERTAR_DECISION)).toHaveLength(0);
+    expect(kepler.escribir).not.toHaveBeenCalled();
+  });
+
+  it('⛔⛔ no autoriza DOS VECES el mismo pedido: el ODS tarda en reflejar el AUTORIZADO que acabamos de escribir', async () => {
+    const { svc, kepler, sql } = montar({ ultima: { id: 'ya', cliente_code: 'C1', importe: 100 } });
+    const r = await svc.autorizarAutomatico('08', 1, '0004706');
+    expect(r.corte).toBe('ya_estaba');
+    expect(sql(INSERTAR_DECISION)).toHaveLength(0);
+    expect(kepler.escribir).not.toHaveBeenCalled();
+  });
+
+  it('⛔ si el pedido ya no está CREADO en Kepler, no escribe', async () => {
+    const { svc, kepler } = montar({ enBandeja: null });
+    expect((await svc.autorizarAutomatico('08', 1, '0004706')).corte).toBe('se_movio');
+    expect(kepler.escribir).not.toHaveBeenCalled();
+  });
+
+  it('⛔ si otro proceso lo está escribiendo, se sale sin lanzar (no tumba la pasada)', async () => {
+    const choque = Object.assign(new Error('dup'), { code: '23505', constraint: 'ux_fin_oa_una_en_curso' });
+    const { svc, kepler } = montar({ insertFalla: choque, enBandeja: limpio() });
+    expect((await svc.autorizarAutomatico('08', 1, '0004706')).corte).toBe('en_curso');
+    expect(kepler.escribir).not.toHaveBeenCalled();
+  });
+
+  it('⛔ si Kepler RECHAZA, el resultado dice que no se escribió (y la fila se cierra igual)', async () => {
+    const { svc } = montar({ enBandeja: limpio(), kepler: { estado: 'rechazado', motivo: 'el pedido cambió de estatus', reintentable: false } });
+    const r = await svc.autorizarAutomatico('08', 1, '0004706');
+    expect(r.escrito).toBe(false);
+    expect(r.estado).toBe('rechazado');
   });
 });

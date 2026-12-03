@@ -939,6 +939,82 @@ DISPARO (tres orígenes, ninguno un reloj)
 
 ---
 
+### 5g. ⭐⭐ GP.A.3.b y GP.A.3.c — la ejecución y el aviso (construidos el 2026-12-03)
+
+> **El pedido, textual:** *«activemos y empujemos. generemos un sistema de alertas para crédito y
+> cobranza de los pedidos que pasan automáticamente».*
+
+Con `[GP.A.3.a]` el carril ya decidía al llegar el dato, pero su último paso era un registro que decía
+«esto NO se ejecuta todavía». Este bloque cierra los dos eslabones que faltaban: **escribir** y
+**avisar**.
+
+#### GP.A.3.b — autorizar sin una persona
+
+No es un escritor nuevo. Usa **el mismo camino que el panel**: la misma bitácora
+(`finance.order_authorizations`), el mismo adaptador a Kepler, la misma forma de cerrar la fila. Lo
+único distinto es quién lo pidió, y eso queda escrito donde ya existía la columna para decirlo:
+`automatica = true`, `created_by = 'carril-automatico'`. Es §5f regla 3 —una sola cola, un solo
+orden— aplicada en vez de enunciada.
+
+**Dos candados que no estaban en el plan y resultaron necesarios al construirlo:**
+
+| | Qué impide | Por qué hace falta |
+|---|---|---|
+| **Se vuelve a leer y a decidir antes de escribir** | ejecutar un recuerdo de una decisión | entre que el carril planeó y esta llamada escribe pueden pasar segundos en los que el cliente cargó otro pedido o venció una factura. Si al releer la regla ya no dice `autorizar`, **no se escribe nada** |
+| **No se autoriza dos veces el mismo pedido** | una fila y un aviso por pasada hasta que la ingesta alcance | ⭐ **el ODS tarda en reflejar el `c11 = 'AUTORIZADO'` que acabamos de escribir**, así que la pasada siguiente (30 s después) vuelve a ver el pedido CREADO. El candado es la **bitácora**, no el ODS |
+
+⛔ El segundo es el que no se ve en un diagrama y sí en producción: el adaptador es idempotente contra
+Kepler, pero esa idempotencia cuida al ERP, **no a la bitácora ni al aviso**. Son dos candados
+distintos y hacen falta los dos.
+
+#### GP.A.3.c — el aviso a Crédito y cobranza
+
+⭐⭐ **La cifra que decidió el canal, medida en prod el 2026-12-03:** de las **14 personas** que pueden
+autorizar pedidos, **12 no tienen correo capturado** — y **las dos de `credito_cobranza` (Gloria Vera
+y Paula Alanis) son dos de esas 12**.
+
+> Un sistema de alertas por correo se habría declarado construido, encendido, y habría entregado
+> **cero** justo a quien le toca. Y el tablero lo habría pintado como entregado. Es exactamente la
+> forma de falla de los dos carriles anteriores de esta fase, con otro disfraz.
+
+Por eso el aviso tiene **dos canales y el principal no es el correo**:
+
+| | Canal | Qué lo hace confiable |
+|---|---|---|
+| 1 | **La pantalla** — la banda de `/finanzas/por-autorizar` | La entrega **siempre ocurre**: la fila existe desde que se autorizó, no depende del correo de nadie ni de que el SMTP esté arriba, y no se evapora si en ese segundo nadie tenía la pantalla abierta (el defecto que fundó `[VEC.4]`) |
+| 2 | **El correo** | A quien sí lo tiene, más los de `AVISO_AUTORIZACION_CORREOS` — un **parámetro configurable**, que es lo que deja avisarle a Crédito y cobranza **hoy** sin esperar a que alguien capture 12 correos |
+
+⛔ **Y no hay tabla nueva.** El hecho ya vive en `finance.order_authorizations`; una segunda tabla de
+«avisos» sería una segunda verdad que envejece. La migración `20261203141732` agrega sólo lo que la
+bitácora todavía no sabía: **si el aviso salió** (`avisado_at`, `aviso_resultado`) y **si alguien lo
+vio** (`visto_at`, `visto_by`). Son dos hechos distintos y confundirlos es cómo un tablero empieza a
+decir que todo está atendido.
+
+⛔ **Lo que no se pudo entregar se escribe** (ADR-053): «sin correo capturado», «SMTP apagado» o el
+error del servidor quedan en `aviso_resultado` como `omitido` o `fallo`, con su motivo y con los
+nombres de quienes no lo recibieron. Nunca como enviado.
+
+#### Cómo se verificó
+
+| | Resultado |
+|---|---|
+| Pruebas | **73 verdes**: 16 del texto del aviso, 14 de la entrega, 28 de la decisión (7 nuevas de `autorizarAutomatico`), 15 del carril (5 nuevas de la ejecución) |
+| Mutantes | **10 rotos a propósito, 10 en rojo**: no revalida la regla · no mira si ya autorizó · ignora el interruptor · nace con `automatica = false` · avisa con el SMTP apagado · «sin correo» cuenta como enviado · avisa lo rechazado como autorizado · marca avisado dos veces · el aviso tira la pasada · un pedido que revienta mata la pasada |
+| SQL contra prod | `QUIEN_PUEDE_SQL` devolvió **14 personas** (una más que mirando sólo `users.role_name`: el permiso llega por tres vías) y `LEER_SQL` resolvió nombre, límite y comprometido sobre filas reales |
+| Typecheck | `libs/contracts`, `libs/finance` y `apps/view`: sin errores propios |
+
+#### ⛔ Lo que esto NO resuelve, y hay que decirlo
+
+1. **El saneo (`GP.R.4`) sigue sin engancharse.** La pasada lo **declara con su cifra** en cada vuelta
+   en vez de callarlo. Para *nuestra* decisión no cambia nada —la regla ya ignora los restos de hasta
+   $10 (D-R1)—, pero el otro lado sigue abierto: la pantalla de Kepler sigue frenando a esos 31
+   clientes por $160.
+2. **Los 12 correos sin capturar.** El parámetro `AVISO_AUTORIZACION_CORREOS` lo rodea, no lo arregla.
+3. **El `tope_dia` sigue en NULL en las 9 sucursales.** Mientras siga así, el carril corre, decide y
+   **no autoriza nada** (D-A14) — por diseño. Ponerle un número es de Edgar, y es el único paso que
+   falta para que el motor rinda.
+
+
 ## 6. Por qué va antes de E3
 
 1. **Es el primer uso del carril de escritura de E3, con lo mínimo:** una columna, sin cantidades, sin

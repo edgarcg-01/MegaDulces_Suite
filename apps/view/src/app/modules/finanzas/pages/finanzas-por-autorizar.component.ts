@@ -8,7 +8,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { ToastModule } from 'primeng/toast';
 import { RouterLink } from '@angular/router';
 import { MessageService } from 'primeng/api';
-import { MOTIVO_MAX, masNuevaPrimero, proximoVencimiento, type AccionDecisionPedido, type BandejaAutorizacion, type DecisionVigente, type PedidoPorAutorizar } from '@megadulces/contracts';
+import { MOTIVO_MAX, masNuevaPrimero, proximoVencimiento, type AccionDecisionPedido, type BandejaAutorizacion, type DecisionVigente, type PedidoAutorizadoSolo, type PedidoPorAutorizar } from '@megadulces/contracts';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
@@ -86,6 +86,14 @@ const ABONOS_EN_EL_PANEL = 6;
 
 const fmt = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2 });
 export const dinero = (n: number) => fmt.format(n);
+
+/** [GP.A.3.c] Fecha corta de un aviso: dia y hora en Mexico, sin anio (todos son de hoy o de ayer). */
+export const FECHA_CORTA = new Intl.DateTimeFormat('es-MX', {
+  timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+});
+
+/** Lo que el servidor devuelve como maximo en la banda de automaticos. Si llegan tantos, se dice que puede haber mas. */
+export const TOPE_AUTOMATICOS = 50;
 
 /** Lo que Kepler cuenta por cobrar de más contra la cartera de la Suite. null si no hay diferencia que decir. */
 export function diferenciaKepler(p: PedidoPorAutorizar): number | null {
@@ -185,6 +193,41 @@ export function esperaDe(p: PedidoPorAutorizar): string {
       </header>
 
       <app-cartera-segments />
+
+      <!-- [GP.A.3.c] Lo que pasó SOLO y nadie de Crédito y cobranza ha mirado. Va arriba de todo y fuera del
+           load-state a propósito: es lo único de esta pantalla donde el crédito ya se movió sin que nadie
+           decidiera, y si se pierde entre la lista deja de ser un aviso. ⭐ Es el canal PRINCIPAL, no el
+           respaldo del correo: 12 de las 14 personas con este permiso no tienen correo capturado (2026-12-03). -->
+      @if (automaticos().length) {
+        <section class="pa-auto" aria-labelledby="pa-auto-t">
+          <div class="pa-auto-head">
+            <h2 id="pa-auto-t">
+              {{ automaticos().length === 1 ? 'Un pedido pasó solo' : automaticos().length + ' pedidos pasaron solos' }}
+              · {{ dinero(totalAutomatico()) }} con IVA
+            </h2>
+            <button type="button" class="surf-btn" [disabled]="acusando()" (click)="acusarAutomaticos()">
+              {{ acusando() ? 'Marcando…' : 'Ya los vi' }}
+            </button>
+          </div>
+          <p class="pa-sub">Los autorizó la regla porque el cliente cumplía todas las condiciones. Si alguno no debió pasar, regrésalo desde «Decididos».</p>
+          <ul class="pa-auto-lista">
+            @for (a of automaticos(); track a.id) {
+              <li>
+                <span class="pa-auto-cliente">{{ a.cliente_nombre || a.cliente }}</span>
+                <span class="pa-auto-pedido">suc {{ a.sucursal }} · {{ a.serie }}-{{ a.folio.trim() }}</span>
+                <span class="pa-auto-importe">{{ dinero(a.importe_con_iva) }} con IVA</span>
+                <span class="pa-auto-limite">
+                  @if (a.limite === null) { límite sin dato } @else { límite {{ dinero(a.limite) }} }
+                </span>
+                <span class="pa-auto-hora">{{ cuando(a.cuando) }}</span>
+              </li>
+            }
+          </ul>
+          @if (automaticosTopados()) {
+            <p class="pa-sub"><span class="pa-aviso">Mostrando los {{ automaticos().length }} más recientes; puede haber más sin acusar.</span></p>
+          }
+        </section>
+      }
 
       <app-load-state [loading]="loading()" [error]="error()" [isEmpty]="!loading() && !error() && !lista().length"
                       emptyIcon="pi-check-circle" [emptyTitle]="tituloVacio()"
@@ -520,6 +563,20 @@ export function esperaDe(p: PedidoPorAutorizar): string {
     /* El aviso usa la variante SOFT: medido, 7.09:1 en claro y 13.80:1 en oscuro. El --warn-fg suelto da 2.15:1
        como color de texto sobre blanco y no pasa AA: es para rellenos, iconos y bordes. */
     .pa-aviso { color: var(--warn-soft-fg); font-weight: 600; }
+    /* [GP.A.3.c] La banda de lo que pasó solo. Un borde de acento y nada más: no es un error ni una alarma,
+       es un hecho que hay que mirar. Rojo o ámbar aquí competiría con los avisos que sí marcan un problema. */
+    .pa-auto { border: 1px solid var(--border); border-left: 3px solid var(--action);
+      border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); background: var(--surface-raised);
+      display: flex; flex-direction: column; gap: var(--sp-2); }
+    .pa-auto-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+    .pa-auto-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 700; }
+    .pa-auto-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1);
+      max-height: 11rem; overflow-y: auto; }
+    .pa-auto-lista li { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: baseline;
+      font-size: var(--fs-sm); padding-block: 2px; }
+    .pa-auto-cliente { font-weight: 600; }
+    .pa-auto-pedido, .pa-auto-limite, .pa-auto-hora { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .pa-auto-importe { font-variant-numeric: tabular-nums; font-weight: 600; }
     .pa-cliente { font-weight: 600; }
     .pa-check { width: 2.5rem; text-align: center; }
     .pa-check input { width: 1rem; height: 1rem; cursor: pointer; accent-color: var(--action); }
@@ -773,7 +830,44 @@ export class FinanzasPorAutorizarComponent implements OnInit {
     this.cargar();
   }
 
-  ngOnInit(): void { this.cargar(); }
+  // ── [GP.A.3.c] Lo que pasó solo y Crédito y cobranza todavía no acusó ──────────────────────────
+  readonly automaticos = signal<PedidoAutorizadoSolo[]>([]);
+  readonly acusando = signal(false);
+  readonly totalAutomatico = computed(() => this.automaticos().reduce((s, a) => s + (Number(a.importe_con_iva) || 0), 0));
+  /** El servidor devuelve a lo más 50. Si vinieron 50, puede haber más y **se dice** (cifra recorrible). */
+  readonly automaticosTopados = computed(() => this.automaticos().length >= TOPE_AUTOMATICOS);
+
+  protected cuando(iso: string): string { return FECHA_CORTA.format(new Date(iso)); }
+
+  /**
+   * ⛔ Falla en silencio a propósito: si esta lectura revienta, la pantalla principal —la de decidir—
+   * tiene que seguir sirviendo. Un aviso que no se pudo leer no puede tapar el trabajo del día.
+   */
+  private cargarAutomaticos(): void {
+    this.api.automaticos().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (xs) => this.automaticos.set(xs ?? []),
+      error: () => this.automaticos.set([]),
+    });
+  }
+
+  /** «Ya los vi»: acusa la tanda completa, no renglón por renglón. */
+  acusarAutomaticos(): void {
+    if (this.acusando()) return;
+    this.acusando.set(true);
+    this.api.acusarAutomaticos().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.acusando.set(false);
+        this.automaticos.set([]);
+        this.toast.add({ severity: 'success', summary: 'Listo', detail: `${r.vistos} aviso(s) marcados como vistos.`, life: 4000 });
+      },
+      error: () => {
+        this.acusando.set(false);
+        this.toast.add({ severity: 'error', summary: 'No se pudo marcar', detail: 'Vuelve a intentarlo; los avisos siguen aquí.', life: 6000 });
+      },
+    });
+  }
+
+  ngOnInit(): void { this.cargar(); this.cargarAutomaticos(); }
 
   cargar(): void {
     this.loading.set(true);

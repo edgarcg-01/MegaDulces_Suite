@@ -6,6 +6,8 @@ import type { CarrilDeSucursal, PlanDePasada } from '@megadulces/contracts';
 
 import { CustomerLedgerService } from './customer-ledger.service';
 import { armarBandeja, leerBandeja } from './autorizacion-pedidos.service';
+import { AutorizacionDecisionService } from './autorizacion-decision.service';
+import { AvisoAutorizacionAutomaticaService } from './aviso-autorizacion-automatica.service';
 
 /**
  * `[GP.A.3.a]` **El carril por evento de la autorización de pedidos TELEMARK.**
@@ -49,6 +51,8 @@ export class AutorizacionPorEventoService implements OnModuleInit, OnModuleDestr
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
     private readonly cartera: CustomerLedgerService,
+    private readonly decision: AutorizacionDecisionService,
+    private readonly aviso: AvisoAutorizacionAutomaticaService,
   ) {}
 
   onModuleInit(): void {
@@ -167,16 +171,50 @@ export class AutorizacionPorEventoService implements OnModuleInit, OnModuleDestr
   }
 
   /**
-   * ⬜ **Aquí entran las dos escrituras** (`GP.R.4` el saneo, `GP.A.3.b` la autorización). Mientras no
-   * estén, la pasada **decide y no escribe**, y eso se dice: un carril que no hace nada tiene que
-   * decirlo, no parecer que trabajó (ADR-056).
+   * `[GP.A.3.b]` **Ejecutar el plan.** La autorización ya se escribe; el saneo (`GP.R.4`) todavía no, y
+   * mientras no esté **se declara** en vez de callarse (ADR-056).
+   *
+   * ⛔ **Por qué autorizar sin el saneo NO es autorizar sobre cartera sucia.** El orden de §5f pone el
+   * saneo primero porque es lo que destraba a los clientes que **Kepler** frena por centavos. Para
+   * *nuestra* decisión no cambia nada: la regla ya ignora los restos de hasta $10 (D-R1), así que lo
+   * que manda autorizar lo manda con o sin saneo. Lo que falta sin `GP.R.4` es el otro lado — que la
+   * pantalla de Kepler deje de frenar a esos 31 clientes — y por eso el renglón del saneo sigue
+   * saliendo en el registro con su cifra, para que no se olvide que está pendiente.
+   *
+   * ⛔ **Nada de esto escribe si falta un candado.** Son cuatro, y los cuatro viven fuera de aquí:
+   * `AUTORIZACION_POR_EVENTO` (que el carril corra), `KEPLER_AUTORIZACION_PEDIDOS` (que el adaptador
+   * escriba en el ERP), el interruptor de la sucursal y su **tope del día** (D-A14). `planearPasada` ya
+   * dejó `p.autorizar` vacío si alguno falta; aquí no se vuelve a decidir, se ejecuta.
    */
   private async ejecutar(p: PlanDePasada): Promise<void> {
-    if (!p.sanear.length && !p.autorizar.length) return;
-    this.logger.warn(
-      `[GP.A.3.a] ${p.sucursal}: el plan NO se ejecuta todavía (faltan GP.R.4 y GP.A.3.b): `
-      + `${p.sanear.length} saneo(s) por $${p.sanear.reduce((s, c) => s + c.pesos, 0).toFixed(2)} y `
-      + `${p.autorizar.length} autorización(es) quedan sin escribir`);
+    if (p.sanear.length) {
+      // ⬜ `GP.R.4`. Se dice con su cifra: un pendiente que no se nombra se vuelve invisible.
+      this.logger.warn(
+        `[GP.A.3.a] ${p.sucursal}: ⬜ el saneo NO se ejecuta todavía (falta GP.R.4): `
+        + `${p.sanear.length} cliente(s) con $${p.sanear.reduce((s, c) => s + c.pesos, 0).toFixed(2)} que Kepler sigue cobrando`);
+    }
+    if (!p.autorizar.length) return;
+
+    let escritos = 0;
+    for (const ped of p.autorizar) {
+      try {
+        const r = await this.decision.autorizarAutomatico(ped.sucursal, ped.serie, ped.folio);
+        if (r.escrito) {
+          escritos++;
+          this.logger.log(`[GP.A.3.b] ${ped.sucursal}: autorizado solo ${ped.serie}-${ped.folio.trim()} · ${ped.cliente_nombre ?? ped.cliente} · ${r.motivo}`);
+        } else {
+          // No es una falla: casi siempre es un candado haciendo su trabajo. Se dice cuál.
+          this.logger.log(`[GP.A.3.b] ${ped.sucursal}: ${ped.serie}-${ped.folio.trim()} NO se autorizó (${r.corte ?? 'kepler'}): ${r.motivo}`);
+        }
+      } catch (e: unknown) {
+        // Un pedido que revienta no se lleva a los demás ni a la pasada.
+        this.logger.error(`[GP.A.3.b] ${ped.sucursal}: ${ped.serie}-${ped.folio.trim()} falló: ${(e as Error)?.message}`);
+      }
+    }
+
+    // `[GP.A.3.c]` El aviso va DESPUÉS de escribir y lee de la base lo que falta avisar, no lo que
+    // acabamos de hacer: si el correo se cae, la pasada siguiente lo recoge sin que nadie lo recuerde.
+    if (escritos) await this.aviso.avisarPendientes();
   }
 }
 
