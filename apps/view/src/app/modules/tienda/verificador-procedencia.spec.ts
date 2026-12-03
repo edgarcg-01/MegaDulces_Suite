@@ -105,7 +105,8 @@ describe('verificador · de qué plaza salió el precio', () => {
   // Pegada del producto anterior, la pantalla diría «varía entre plazas» sobre uno que no varía
   // — y eso es peor que no decir nada, porque suena a confirmación.
   it('la procedencia se resetea en cada resultado', () => {
-    const fn = /private aplicar\(r: ResultadoBusqueda\): void \{[\s\S]*?\n  \}/.exec(PAGE)![0];
+    // `[VAC.HIS.1]` `aplicar` recibe además de dónde salió la consulta: la firma admite más parámetros.
+    const fn = /private aplicar\(r: ResultadoBusqueda[^)]*\): void \{[\s\S]*?\n  \}/.exec(PAGE)![0];
     for (const s of ['precioAmbiguo.set', 'plazasDistintas.set', 'plazaSinDato.set']) {
       expect(fn).toContain(s);
     }
@@ -149,19 +150,28 @@ describe('verificador · el precio grande sigue al barcode escaneado', () => {
     }
   });
 
-  it('resuelve la unidad con el mapeo slot→unidad del decode verificado', () => {
+  // `[VAC.COD.1]` El mapa casilla → presentación ya no se copia acá: sale de
+  // `KDII_CASILLAS_POR_PRESENTACION` (platform-core), el decode de ERP_KEPLER §3.y.4. Lo que hace con
+  // casos reales (06001, 33252, 89036, c102) lo prueba `kp.service.spec.ts`; esto vigila que no vuelva
+  // una copia a mano.
+  it('resuelve la unidad con el decode compartido, exacto antes que sin ceros', () => {
     const fn = /private unidadDelCodigo\([\s\S]*?\n  \}/.exec(SVC)![0];
-    expect(fn).toMatch(/igual\(r\.bc1\) \|\| igual\(r\.bc3\)/); // c7 / c93  → base (c11)
-    expect(fn).toMatch(/igual\(r\.bc2\) \|\| igual\(r\.bc4\)/); // c82 / c95 → U2   (c80)
-    expect(fn).toMatch(/igual\(r\.bc6\)/);                      // c85       → U3   (c83)
+    expect(fn).toMatch(/this\.presentacionesDeFila\(r\)/);
+    expect(fn).toMatch(/\[exacto, porNucleo\]/);
+    expect(fn).not.toMatch(/r\.bc[0-9]/); // ninguna casilla cableada a mano
+    const fila = /private presentacionesDeFila\([\s\S]*?\n  \}/.exec(SVC)![0];
+    expect(fila).toMatch(/r\.u1\)[\s\S]*KDII_CASILLAS_POR_PRESENTACION\.base/);
+    expect(fila).toMatch(/r\.u2\)[\s\S]*KDII_CASILLAS_POR_PRESENTACION\.dos/);
+    expect(fila).toMatch(/r\.u3\)[\s\S]*KDII_CASILLAS_POR_PRESENTACION\.tres/);
   });
 
-  // `c96` trae códigos internos de Kepler, no barcodes: sirve para ENCONTRAR el producto (15 SKUs
-  // tienen ahí algo de 8-14 dígitos) pero no puede decir una unidad. Si alguien lo cablea como
-  // fuente de unidad, el mostrador afirmaría una unidad inventada.
-  it('c96 NO se usa para deducir unidad', () => {
-    const fn = /private unidadDelCodigo\([\s\S]*?\n  \}/.exec(SVC)![0];
-    expect(fn).not.toMatch(/bc5/);
+  // ⛔ Este candado decía lo CONTRARIO hasta el 2026-12-02: «c96 trae códigos internos, no puede decir una
+  // unidad». ERP_KEPLER §3.y.4 lo corrigió el 2026-10-06 contra la pantalla de Kepler: c96 es la tercera
+  // casilla de la presentación dos (`7502271917412` en el paquete del 06001). Lo «interno» que traía
+  // (`CB2383139`…) es el relleno que Kepler escribe solo, y ése ya no se muestra (`esRellenoDeKepler`).
+  it('c96 es de la presentación dos (ERP_KEPLER §3.y.4)', () => {
+    expect(SVC).toMatch(/c96: 'bc5'/);
+    expect(SVC).toMatch(/TRIM\(c96::text\) AS bc5/);
   });
 
   it('sólo afirma la unidad si además tiene precio', () => {
@@ -202,7 +212,7 @@ describe('verificador · el precio grande sigue al barcode escaneado', () => {
   });
 
   it('la unidad escaneada se resetea en cada resultado', () => {
-    const fn = /private aplicar\(r: ResultadoBusqueda\): void \{[\s\S]*?\n  \}/.exec(PAGE)![0];
+    const fn = /private aplicar\(r: ResultadoBusqueda[^)]*\): void \{[\s\S]*?\n  \}/.exec(PAGE)![0];
     expect(fn).toMatch(/unidadEscaneada\.set\(r\.unidadEscaneada \?\? null\)/);
   });
 

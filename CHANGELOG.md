@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Tienda › Verificador: los códigos de cada presentación y un historial discreto (VAC.COD.1 · VAC.COD.2 · VAC.HIS.1 · 2026-12-02 · en código, sin soltar)
+- Al pie de la tarjeta, chicos y tenues, **los códigos de la pieza, el paquete y la caja** como los tiene Kepler, con el código leído marcado. En kiosco también va la clave. Sin los rellenos `CB…` que Kepler escribe solo (129,980 en las tiendas 01–08, ninguno impreso).
+- **Historial a pedido** en el pie: arranca cerrado, sólo códigos (ni precio ni nombre), en memoria (recargar lo borra), los últimos 20. Tocar uno lo vuelve a consultar.
+- Fixed: escanear el código del paquete mostraba el precio de la pieza cuando los dos sólo difieren en ceros (`06001` / `006001`): **235 productos**. Ahora gana la igualdad exacta.
+- Fixed: un código de barras guardado sólo en la tercera casilla de la pieza (`c102`) salía «no encontrado»: **71 productos**.
+- Changed: «Productos escaneados» ya no cuenta el reconsultar del historial ni el refresco por un aviso de cambio de precio.
+- Internal: `KDII_CASILLAS_POR_PRESENTACION` (platform-core) reemplaza la copia del decode que tenía `kp.service.ts`; `esRellenoDeKepler` (contrato); `UnidadPrecioVerificador.codigos`; respaldo del verificador formato 5 (los kioscos y la app del vendedor lo re-descargan una vez).
+
 ### Changed — Compras: la orden que la Suite manda a Kepler nace en la unidad del ERP, con la caja aparte (PQ.112.7 · DR6 · 2026-12-02 · en código, sin soltar)
 - **Decisión de Edgar (DR6, 2026-12-02):** «si nuestras unidades en pedido son correctas, debemos llevarlas correctas a la orden de compra». Cambia `[KR.6]`/`[PQ.17]`, que escribían toda caja entera como `CJA`.
 - La orden 08-0000563 (10 bultos de 17104, bolsa por kilo en bulto de 20 KG) llegaba a Kepler como **«10 CJA» a $931**. Ahora llega como **200 KG a $46.55, en 10 bultos de 20**: la cantidad en la unidad del producto y la caja declarada aparte. Es la forma con que se captura a mano en Kepler el 93 % de los renglones con caja.

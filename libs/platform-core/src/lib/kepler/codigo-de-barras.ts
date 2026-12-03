@@ -27,6 +27,32 @@ export { formasEquivalentes };
  */
 export const KDII_CASILLAS_DE_CODIGO = ['c7', 'c93', 'c102', 'c82', 'c95', 'c96', 'c85'] as const;
 
+/** Una casilla de código de `kdii`. */
+export type KdiiCasillaDeCodigo = (typeof KDII_CASILLAS_DE_CODIGO)[number];
+
+/**
+ * `[VAC.COD.1]` Las MISMAS siete casillas, agrupadas por la presentación a la que pertenecen
+ * (ERP_KEPLER §3.y.4, verificado contra la pantalla «Estructura de Unidades para POS» de Kepler):
+ * base `c11` → `c7`, `c93`, `c102` · dos `c80` → `c82`, `c95`, `c96` · tres `c83` → `c85`.
+ *
+ * Es lo que necesita quien tiene que decir DE QUÉ presentación es un código (el verificador: «el
+ * código que escaneaste es del paquete», y la lista de códigos de cada presentación). Antes de esto
+ * el verificador llevaba su propia copia del decode viejo —sin `c102` y con `c96` como «código
+ * interno sin unidad»— un mes después de que el documento se corrigió (2026-10-06).
+ *
+ * ⚠️ Lo que NO dice, medido el 2026-12-02 (tiendas 01–08): `c97` y `c98` traen códigos en ~60
+ * productos (406 con forma de código de barras en `c97`, casi todos DUN-14 de caja), y en esos mismos
+ * productos los rellenos `CB…` de Kepler numeran `c96`/`c97`/`c98` como 32/23/33 en vez de 23/–/–.
+ * Las casillas 2 y 3 de la presentación tres siguen **sin decodificar** (§3.y.4): no se adivinan.
+ *
+ * `codigo-de-barras.spec.ts` comprueba que esta lista y la plana contengan exactamente lo mismo.
+ */
+export const KDII_CASILLAS_POR_PRESENTACION: Readonly<Record<'base' | 'dos' | 'tres', readonly KdiiCasillaDeCodigo[]>> = {
+  base: ['c7', 'c93', 'c102'],
+  dos: ['c82', 'c95', 'c96'],
+  tres: ['c85'],
+};
+
 /** La consulta de las CLAVES de un código (una columna `sku`), o `null` si no parece código. */
 export function sqlClavesDeCodigoDeBarras(
   termino: string | null | undefined,

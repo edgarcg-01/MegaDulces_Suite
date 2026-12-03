@@ -420,3 +420,38 @@ Hallazgos aparte: **14 SKUs** con la presentación más cara por unidad que la u
 **Protocolo:** observaciones del PM al protocolo previo al PR, `ONBOARDING.md` §8.0b 131–135 (134–135 salieron del cierre de #627: el PR seguía abierto cuando se dio por fusionado, y quedó `DIRTY` dos veces antes de fusionarse).
 
 **Pendiente:** `[VAC.D1.1]` (los demás lectores de la tabla y el importer sin latido; la clave de 6 dígitos). **NO MEDIDO:** el arranque de la API (sin cambios de constructor ni decoradores); el endpoint desplegado.
+
+---
+
+## 17. `[VAC.COD.1]` `[VAC.COD.2]` `[VAC.HIS.1]` Los códigos de cada presentación y el historial (2026-12-02)
+
+**Pedido (0Sistemas, con captura del 10checador de PH, `LA ROSA MAZAPAN /30`):** «mostrar los códigos del producto interno del producto (pieza, paquete, caja) que pasa por el verificador y una opción del historial que muestre los códigos que se pasan, que los muestre en pequeño y en forma discreta».
+
+**Las cinco preguntas (`diseno` §0b), por escrito antes de la plantilla:**
+
+| # | Pregunta | Respuesta |
+|---|---|---|
+| 1 | Qué ve y en qué orden | El precio sigue primero, sin cambio. Al pie de la tarjeta, chicos y tenues (nivel terciario), la clave (en kiosco) y los códigos de cada presentación en el orden de Kepler —pieza, paquete, caja—, con el leído marcado. «Historial» a un toque, en el pie. |
+| 2 | Qué NO ve | Los rellenos `CB…` que Kepler escribe solo. En el historial, ni precio ni nombre (lo que hizo retirar el feed el 2026-09-14). El historial arranca cerrado y no se guarda en el equipo. |
+| 3 | Accesibilidad de la información | Un clic selecciona el código entero para copiarlo (`user-select: all`); cada renglón del historial vuelve a consultar su código; botones nativos con teclado y 44 px en táctil; el leído se marca por peso y subrayado, no sólo por color; los códigos llevan espacios reales entre sí (`&ngsp;`) para el lector de pantalla y el copiado. |
+| 4 | Ligado a otro proceso | Los códigos son los de la ficha de Kepler: se corrigen allá (Compras/Catálogo). El «no encontrado» sigue llevando a la Lista de faltantes (`[FLT.16]`). |
+| 5 | ¿Le toca a esta pantalla? | Sí: es donde se escanea y donde Sistemas ve, por VNC, qué pasó con un código. La ficha del catálogo no está en el mostrador. |
+
+**Lo que había que arreglar antes de poder mostrarlos (medido el 2026-12-02, prod, sólo lectura, tiendas 01–08):**
+
+- El verificador llevaba **su propia copia del decode de agosto**: sin `c102` (tercera casilla de la pieza) y con `c96` como «código interno sin unidad». `ERP_KEPLER.md` §3.y.4 lo corrigió el 2026-10-06 contra la pantalla de Kepler, y el buscador de producto del servidor ya lo usa (`KDII_CASILLAS_DE_CODIGO`, `[BU.4.2]`). Ahora el verificador lee `KDII_CASILLAS_POR_PRESENTACION` (la misma lista, agrupada; una prueba exige que las dos contengan lo mismo).
+- **235 productos** tienen pieza y paquete con el mismo código salvo ceros (`06001`: pieza `006001`, paquete `06001`). La unidad se buscaba sin ceros desde el principio, así que escanear el del paquete daba en grande el precio de la pieza. Ahora: exacto primero, sin ceros sólo si nada casa.
+- **71 productos** (568 pares producto × tienda) tienen un código de barras real sólo en `c102`, que no está en el índice GIN: salían «no encontrado». Ahora hay una segunda búsqueda, sólo cuando la primera falla y el código tiene forma de código de barras (`[VAC.COD.2]`).
+- **Los rellenos de Kepler:** 129,980 valores empiezan con `CB` y **todos** terminan en la clave de su propio producto (cero con la de otro); la posición que declaran coincide con la casilla en el 99.4 %. Son `CB` + presentación + casilla + clave (`CB1233252`), no están impresos y no se muestran (`esRellenoDeKepler`, en el contrato para que el servidor y el respaldo sin red apliquen la misma regla). Se siguen pudiendo buscar.
+
+**Lo que NO se decodificó, dicho:** `c97` y `c98` traen códigos en ~60 productos (406 con forma de código de barras en `c97`, casi todos DUN-14 de caja), y en esos productos los rellenos numeran `c96`/`c97`/`c98` como 32/23/33. El orden de las casillas **no depende de la sucursal** (las 9 dan las mismas firmas), depende del producto. Ni se muestran ni se buscan hasta tener una captura de Kepler: `[VAC.COD.3]`.
+
+**Respaldo sin red:** `VERIFICADOR_SNAPSHOT_FORMATO` pasa a **5** (`b`/`bu` con las siete casillas y con el código que repite la clave, que antes se descartaba y dejaba al kiosco sin red diciendo «no sé» donde en línea decía «paquete»). Con un respaldo anterior a 5 la pantalla **no dibuja** códigos por presentación: diría «sin código» de una presentación que sí lo tiene. El kiosco y la app del vendedor (que usa el mismo respaldo) lo declaran como formato anterior y lo re-descargan en cuanto hay red.
+
+**El historial (`[VAC.HIS.1]`) y la decisión del 2026-09-14:** aquel feed se retiró porque cualquiera que pasaba por el mostrador leía qué escaneó el cliente anterior y a qué precio. Éste arranca cerrado, muestra sólo códigos (el leído, la clave y la presentación), vive en memoria (recargar lo borra) y guarda los últimos 20. La prueba negativa de 2026-09-14 sigue y ahora exige además que esté cerrado; otra exige que, abierto, no aparezcan precio ni nombre. De paso, «Productos escaneados» deja de contar el reconsultar y el refresco por aviso de cambio de precio (cada aviso sumaba uno).
+
+**Pruebas:** API 79 (`kp.service.spec`: casos reales `06001`, `33252`, `89036`, `c102`, y que cada casilla compartida tenga su alias en `COLS_PRECIO`), pantalla 512 (`tienda/`), contrato 17, platform-core 20, vendedor 35. Negativas vistas en rojo: invertir «exacto/sin ceros» en la API y quitar el «exacto primero» del marcado en la pantalla. `check:pantalla -- tienda-verificador`: 0 fallas nuevas (las 2 de deuda de siempre); estilos, tokens, motion, teclado, unidades, montos, reactividad y emojis en verde.
+
+**Error mío en el camino:** los códigos y el historial salían visualmente separados por el `gap`, pero el texto real quedaba pegado («Pieza0060017506174512248»): Angular quita los espacios entre elementos. Lo cazó la prueba que lee el texto, no la vista. Se separan con `&ngsp;`.
+
+**NO MEDIDO:** la pantalla en el monitor del mostrador (`[VAC.VISUAL]`), el arranque de la API (sin cambios de constructor ni decoradores) y el endpoint desplegado. **Se mide al desplegar:** `06001` escaneado como `06001` → `unidad_escaneada: PAQ`; un código de `c102` encontrado; `unidades[].codigos` presente.

@@ -1,5 +1,7 @@
 import knexFactory from 'knex';
-import { formasEquivalentes, orPorCodigoDeBarras, sqlSkuPorCodigoDeBarras } from './codigo-de-barras';
+import {
+  KDII_CASILLAS_DE_CODIGO, KDII_CASILLAS_POR_PRESENTACION, formasEquivalentes, orPorCodigoDeBarras, sqlSkuPorCodigoDeBarras,
+} from './codigo-de-barras';
 
 // `[BU.4.2]` La forma del SQL. Que ENCUENTRA se midió contra prod en sólo lectura (2026-11-14,
 // system_identifier 7688376744939610156): EAN en c7 → 00066 · sólo en c102 → 08090 · C00066 → 00066 ·
@@ -146,5 +148,23 @@ describe('sqlSkuPorCodigoDeBarras · ceros a la izquierda [BU.4.3]', () => {
   it('⛔ NEGATIVA: una clave de 5 dígitos sigue sin entrar acá (eso lo busca el SKU)', () => {
     expect(sqlSkuPorCodigoDeBarras('p.sku', '05115')).toBeNull();
     expect(sqlSkuPorCodigoDeBarras('p.sku', '87279')).toBeNull();
+  });
+});
+
+/**
+ * `[VAC.COD.1]` Las casillas por presentación son las MISMAS que la lista plana: si alguien agrega una
+ * casilla a una y no a la otra, el buscador encontraría un código cuya presentación nadie sabe decir.
+ */
+describe('KDII_CASILLAS_POR_PRESENTACION [VAC.COD.1]', () => {
+  it('contiene exactamente las casillas de la lista plana, sin repetir ninguna', () => {
+    const agrupadas = [...KDII_CASILLAS_POR_PRESENTACION.base, ...KDII_CASILLAS_POR_PRESENTACION.dos, ...KDII_CASILLAS_POR_PRESENTACION.tres];
+    expect(new Set(agrupadas).size).toBe(agrupadas.length);
+    expect([...agrupadas].sort()).toEqual([...KDII_CASILLAS_DE_CODIGO].sort());
+  });
+
+  it('respeta el decode verificado de ERP_KEPLER §3.y.4 (c102 es de la base, c96 de la dos)', () => {
+    expect(KDII_CASILLAS_POR_PRESENTACION.base).toContain('c102');
+    expect(KDII_CASILLAS_POR_PRESENTACION.dos).toContain('c96');
+    expect(KDII_CASILLAS_POR_PRESENTACION.tres).toEqual(['c85']);
   });
 });
