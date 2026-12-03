@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 3867 KB, 16751 líneas, 78 secciones.
+> **Índice navegable** — 3868 KB, 16752 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -22,69 +22,69 @@
 | 5475 | 5537 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
 | 5538 | 5610 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
 | 5611 | 5662 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
-| 5663 | 6680 | 317 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
-| 6681 | 6694 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
-| 6695 | 6719 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
-| 6720 | 6742 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
-| 6743 | 6781 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
-| 6782 | 7692 | 87 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
-| 7693 | 7877 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
-| 7878 | 7920 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
-| 7921 | 7998 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
-| 7999 | 8092 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
-| 8093 | 8228 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
-| 8229 | 8245 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
-| 8246 | 8300 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
-| 8301 | 8368 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
-| 8369 | 8621 | 20 | Fase CH — Checadores / Control de asistencia |
-| 8622 | 8687 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
-| 8688 | 8715 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
-| 8716 | 8882 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
-| 8883 | 8911 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
-| 8912 | 9317 | 209 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
-| 9318 | 9380 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
-| 9381 | 9510 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
-| 9511 | 9573 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
-| 9574 | 9734 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
-| 9735 | 9805 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
-| 9806 | 9854 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
-| 9855 | 9887 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
-| 9888 | 10956 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
-| 10957 | 11088 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
-| 11089 | 11142 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
-| 11143 | 11182 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
-| 11183 | 11235 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
-| 11236 | 11302 | 20 | Fase WMS-BI — Análisis BI de Almacén |
-| 11303 | 11465 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
-| 11466 | 11749 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
-| 11750 | 11917 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
-| 11918 | 14348 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
-| 14349 | 14357 | 1 | Fase RR — Ventas por ruta |
-| 14358 | 14677 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
-| 14678 | 14688 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
-| 14689 | 14709 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
-| 14710 | 14720 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
-| 14721 | 14732 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
-| 14733 | 14792 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
-| 14793 | 15220 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
-| 15221 | 15235 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
-| 15236 | 15277 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
-| 15278 | 15445 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
-| 15446 | 15477 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
-| 15478 | 15780 | 83 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 15781 | 15853 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 15854 | 15862 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 15863 | 15984 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 15991 | 16000 | 1 | 📝 Convenciones |
-| 16001 | 16038 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16039 | 16057 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16058 | 16110 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16111 | 16543 | 160 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 16544 | 16574 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 16575 | 16596 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 16597 | 16636 | 15 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 16637 | 16688 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 16689 | 16841 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 5663 | 6681 | 317 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6682 | 6695 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6696 | 6720 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 6721 | 6743 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 6744 | 6782 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 6783 | 7693 | 87 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 7694 | 7878 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 7879 | 7921 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 7922 | 7999 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 8000 | 8093 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 8094 | 8229 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8230 | 8246 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8247 | 8301 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8302 | 8369 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8370 | 8622 | 20 | Fase CH — Checadores / Control de asistencia |
+| 8623 | 8688 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 8689 | 8716 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 8717 | 8883 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 8884 | 8912 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 8913 | 9318 | 209 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9319 | 9381 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9382 | 9511 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9512 | 9574 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9575 | 9735 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 9736 | 9806 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 9807 | 9855 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 9856 | 9888 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 9889 | 10957 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 10958 | 11089 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 11090 | 11143 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 11144 | 11183 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11184 | 11236 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11237 | 11303 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11304 | 11466 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11467 | 11750 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 11751 | 11918 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 11919 | 14349 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14350 | 14358 | 1 | Fase RR — Ventas por ruta |
+| 14359 | 14678 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 14679 | 14689 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 14690 | 14710 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 14711 | 14721 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 14722 | 14733 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 14734 | 14793 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 14794 | 15221 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15222 | 15236 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15237 | 15278 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15279 | 15446 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15447 | 15478 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15479 | 15781 | 83 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 15782 | 15854 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 15855 | 15863 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 15864 | 15985 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 15992 | 16001 | 1 | 📝 Convenciones |
+| 16002 | 16039 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16040 | 16058 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16059 | 16111 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16112 | 16544 | 160 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16545 | 16575 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16576 | 16597 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 16598 | 16637 | 15 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 16638 | 16689 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 16690 | 16842 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -6291,6 +6291,7 @@ cerrados con `validated_by = 'Claude Vision'`.
 - [x] **[PQ.170]** ✅ (medición entregada, 2026-11-27) **¿La temporada por sucursal (D50 opción a) predice mejor que la de red?** — **Capa:** C0, sólo lectura. **No:** backtest feb–oct 2026 con el índice de 2025, grano SKU × sucursal, sell-out canónico: error ingenuo $206.7 M · red (hoy) $230.1 M · por sucursal **$243.6 M** (18 % peor que no usar factor, 6 % peor que la red, los nueve meses) y con más sesgo a pedir de más. Diciembre NO se puede probar (sin historia de 2024). La (a) no se construyó; D50 vuelve a Edgar con recomendación (b) + (d) (plan §21.2). Cualquier factor nuevo nace como vista del sell-out, no en `import-replenishment-plan.js` (regla 1).
 - [ ] **[PQ.171]** 🧪 **PROBADO · 2026-11-30** (sin push; sin migración; visto bueno de Edgar: *«sí, resolvámoslo así»*) **Los traspasos salen donde se piden, no en dos lugares** — **Capa:** C2–C3. Origen: Compras (aide_piceno) reportó que los traspasos aparecían en la lista principal y otra vez detrás de «Ver N traspasos más» (plan §21.3). **Causa:** el pedido se calculaba para las sucursales elegidas (`wbWarehouses`), pero `transferSuggestion` se pedía para toda la red, así que lo de las sucursales no elegidas se iba al botón. **Cambio:** `GET /transfer-suggestion` acepta `warehouse_ids`. Entra el traspaso si la sucursal que recibe **o** la que manda está en la selección, y el reparto se sigue calculando sobre toda la red, antes del filtro. La pantalla y la hoja «Traspasos» del Excel mandan la misma selección. El KPI «A traspasar» ya no dice «desde CEDIS», porque no es cierto. **Medido en prod (sólo lectura), con Morelia Madero + Morelia Abastos:** los traspasos detrás del botón pasan de 3,380 a 0. Si se elige sólo Padre Hidalgo, quedan 2,624 en el botón a propósito: son los que manda a sucursales no elegidas. **Pruebas:** `faltante.spec` 10/10 y pedido 155/155, cada una con prueba negativa (quitar el filtro la pone en rojo). `tsc` sin errores nuevos (los 102 TS1272 ya estaban), `check:pantalla` 0 fallas, `check:templates` ✅ y `check:montos` ✅. **No verificado:** arranque de la API (se agregó un `@Query` de tipo string; lo prueba el CI) y validación visual. **Pendiente:** «Sobrestock» se sigue pidiendo para toda la red.
 - [ ] **[PQ.172]** 🧪 **PROBADO · 2026-11-30** (sin push; sin migración; Edgar: *«sí, arregla de una vez»*) **El sobrestock, de las sucursales elegidas** — **Capa:** C2–C3. Pendiente que dejó `[PQ.171]` (plan §21.3): con sucursales elegidas en el pedido, «Sobrestock» (el KPI y los renglones del desglose) seguía sumando toda la red. **Cambio:** `GET /overstock` acepta `warehouse_ids`; el filtro por sucursal ya existía y pasa por el alcance (`whIds`). La pantalla manda la misma selección y el KPI dice «inmovilizado en tus sucursales» o «en toda la red». **Medido en prod (sólo lectura), con Morelia Madero + Morelia Abastos:** de 4,161 renglones de sobrestock (toda la red) a 879, los de esas dos sucursales. **Pruebas:** `faltante.spec` 11/11 y pedido 156/156, cada una con prueba negativa (quitar `warehouse_ids` del controlador o del componente las pone en rojo). **No verificado:** arranque de la API (otro `@Query` de tipo string; lo prueba el CI) y validación visual.
+- [ ] **[PQ.173]** 🧪 **PROBADO · 2026-12-03** (sin push; sin migración; Edgar: *«quítalas del desglose»*) **Las camionetas de ruta no son punto de compra** — **Capa:** C2. Origen: Edgar preguntó por qué el desglose mostraba «Ruta 21…504» (plan §21.4). **Causa:** `[EX.9]` metió la existencia de las camionetas; el desglose sin selección toma «almacenes con existencia» y las dejó entrar; su venta es cero siempre (se registra en la sucursal). **Cambio:** `workbook()` en modo por sucursal excluye `kind = 'truck'` de filas y columnas (GENERAL no cambia). **Medido en prod (sólo lectura):** salen 3,123 renglones en 1,002 productos, ninguno con venta ni tránsito: el pedido no cambia; «Valor existencia» deja de sumar la carga de las camionetas. **Pruebas:** `faltante.spec` 12/12 con prueba negativa. **No verificado:** validación visual.
 - [ ] **[PQ.143]** 🔨 **EN CÓDIGO · 2026-11-22** (sin push; sin migración; **pedido de Edgar**: *«operacionalmente suceden en momentos muy distintos el pedido a la sucursal principal y los pedidos a los proveedores; esos van más ligados al calendario de compras. Dividir el botón operacionalmente es necesario»*) **Dos actos, dos botones en `/almacen/autoabasto`** — **Capa:** C3. Primario «Pedir a «**nombre de la sucursal**»» (el acto diario, que desde `[PQ.138]` se escribe en el ERP al enviarlo) y secundario «Enviar a Compras» (la requisición, que va con el calendario de compras). Cada uno con su conteo **visible en el botón**, su diálogo y su motivo cuando está apagado; **ninguno se esconde** al quedarse sin renglones. **Probado:** `almacen-autoabasto.component.spec.ts` 58/58, `check:templates` verde y `ngc --noEmit` limpio sobre la plantilla.
 
   ⛔ **Deroga la parte de `[AB.29]` que exigía «un solo botón primario»**, que era una regla de **limpieza visual** nacida al unificar dos pantallas y **nunca medida contra la operación**. Von Restorff (`DESIGN.md` §10.5) **sigue**: una sola PRIMARIA —la diaria—, la otra secundaria (outlined). Y siguen sin existir acciones por grupo.
