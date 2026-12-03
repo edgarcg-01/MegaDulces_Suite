@@ -1,255 +1,197 @@
-# ICR · Anexo «Depurar la negligencia dentro del proceso, y lo que sobre va a Prevención»
+# ICR · Anexo «La cadena de fallas del levantamiento, y qué la habilitó en el sistema»
 
-> **Pedido de Edgar, 2026-12-03:** *«parte del inventario, depurar negligencias, diseña estructura
-> del proceso para pescarlo dentro del proceso; lo que difiere sistema vs 2.º conteo se va a área de
-> Prevención para estructurar controles internos y evitar mermas por faltante de inventario»*.
+> **Pedido de Edgar, 2026-12-03:** *«no nos basemos en el resultado, sino los procesos que se
+> llevaron mal, los errores en sistema que llevaron a generar ese resultado erróneo»* — sobre el
+> folio **INV-2026-00023** (Yurécuaro, 2-dic-2026), primer ensayo del inventario total con cuadre a
+> cero. Lo que sigue **no argumenta con el monto**: el monto es la consecuencia, no la causa.
 >
-> Nace de la auditoría forense del folio **INV-2026-00023** (Yurécuaro, 2-dic-2026), primer ensayo
-> del inventario total con cuadre a cero. Todas las cifras de acá se midieron en **prod viva**
-> (`pg-prod`, sólo lectura) el **2026-12-03**, sobre ese folio.
+> Todo lo de acá se midió en **prod viva** (`pg-prod`, sólo lectura) el **2026-12-03**.
 
 ---
 
-## 0. La frase que ordena el anexo
+## 0. La conclusión, antes de los detalles
 
-**La negligencia de levantamiento NO es merma, y mandarla a Prevención como si lo fuera destruye a
-Prevención.** Hoy el proceso no las distingue: publica las dos juntas como «faltante» y le pone
-precio. Este anexo pone las compuertas que separan una de la otra **mientras se cuenta**, y deja
-pasar a Prevención sólo lo que sobrevive.
+**El piso trabajó bien. Lo que falló es el sistema, y falló sabiendo.** El control que debía impedir
+exactamente esto —`[ICR.M20]`, pedido por Edgar el 2026-11-30 con estas palabras: *«el error más
+caro del conteo no es escanear mal: es cerrar un rack habiéndose saltado una repisa… se vuelve un
+faltante fantasma que en la reconciliación parece robo»*— **existe, se calculó 91 veces durante el
+folio, y las 91 veces salió como un aviso de 2.5 segundos después de que el anaquel ya estaba
+cerrado**, con el texto *«Si ya no están ahí, sigue»*.
+
+A partir de ahí, cada capa siguiente del sistema tomó el dato defectuoso y lo volvió más duro, hasta
+publicarlo como merma con precio.
+
+### 0.b Dos cosas que yo mismo había dicho y la medición desmiente
+
+| Lo que afirmé antes | Lo que mide prod | Qué cambia |
+|---|---|---|
+| «Las dos vueltas corrieron en paralelo y dejaron de ser ciegas» | **0 de 57 anaqueles** tuvieron la vuelta 2 abierta antes de cerrar su vuelta 1; **0** repitieron responsable; sólo 3 se cerraron en menos de 3 minutos | El solapamiento era **entre anaqueles distintos**, que es lo correcto. **La disciplina del piso no es la causa.** |
+| «La vuelta 2 no podía saber qué había encontrado la vuelta 1 porque el mapa estaba incompleto» | De **268 pares (producto, anaquel) omitidos**, **211 (79 %) estaban en el mapa de ese mismo anaquel** y 192 en el nivel exacto; sólo 18 productos no tienen ninguna ubicación | El sistema **tenía el dato en el momento del cierre**. No es un problema de datos faltantes: es **una compuerta que avisa en vez de negar**. |
+
+*(La primera medición de esto dio 32 de 256 y era mía y estaba mal: ligué `v_product_bin_location.bin_id`
+—el **nivel**— contra `aisle_id` —el **anaquel**—, y `warehouse_bins.aisle_id` viene NULL, así que
+el nivel no conoce a su anaquel por FK sino por el prefijo del código. El instrumento mal armado
+daba 12 % donde la realidad es 79 %.)*
 
 ---
 
-## 1. La métrica de hoy (INV-2026-00023, Yurécuaro, 2-dic-2026)
+## 1. La cadena, eslabón por eslabón
 
-| Qué | Cuánto | Cómo se midió |
-|---|---:|---|
-| Faltante que **publica la pantalla** | **$234,106** sin IVA | `COALESCE(final_qty, count_3, count_2, count_1)` contra `expected_qty`, costo de `analytics.v_inventory_unit_cost` sólo `usable` |
-| De eso, renglones donde **nunca se fijó cantidad** | **$147,125 (63 %)** | `status <> 'resolved'` o `final_qty IS NULL` |
-| Renglones con **las dos vueltas en desacuerdo y sin tercera** | **395** · faltante $106,251 · sobrante $83,197 | `count_1 IS NOT NULL AND count_2 IS NOT NULL AND count_1 <> count_2 AND final_qty IS NULL` |
-| Pares (producto, anaquel) **contados en la vuelta 1 y nunca en la 2** | **270** · 5,969 piezas · **$163,798** | bitácora `inventory_count_scan_log` por `slot` y `aisle_id` |
-| …de ellos, en anaqueles que la vuelta 2 **cerró como «terminado»** | **270 de 270 (100 %)**, 44 anaqueles | `inventory_count_rack_state.pass = 2 AND status = 'done'` |
-| Pares con **factor de unidad distinto entre vueltas** | **45** (34 con el *mismo número* tecleado) | `unit_factor` por `(item, aisle, slot)` |
-| **Capturas en cero** | **31** | `quantity_native = 0` |
-| Productos **pasados a cero** con la etiqueta «No encontrado tras recuento» | **415** · **$78,359** | `reason_code = 'no_encontrado_recuento'` |
-| **Recuentos registrados en el folio** | **0** | `commercial.inventory_count_recounts`, 0 filas |
-| Renglones que **sobreviven a todo**: dos vueltas que coinciden y cantidad fijada | **1,559** · **$86,982** | `status = 'resolved'` |
+Cada fila es **un momento del proceso**. La columna que importa es la última: qué pieza del software
+permitió que el error siguiera de largo.
 
-**Testigo independiente:** Kepler ya tiene su acta `N-A-45 04·1·0000004` del 2-dic con su ajuste
-`N-D-30`, capturado 19:06 — cuatro minutos antes del acta forzada de la Suite. Para el caso canónico
-(SKU 63004) Kepler dice **285** y la Suite publica **21**. Donde las dos vueltas discrepan, el acta
-de Kepler le da la razón a la **vuelta 1 en 279 de 430** casos decididos (65 %).
+### Eslabón 1 — Cerrar un anaquel sin haber contado lo que el mapa dice que está ahí
 
-### 1.b El caso canónico, en una línea
-
-Duvalin Trisabor (SKU 63004): vuelta 1 = 21 PAQ en TA10 **+ 11 CJA (264 pz) en BB02**; vuelta 2 =
-21 PAQ en TA10, **BB02 cerrado como «terminado» sin capturar el producto**. La pantalla publica
-−267 piezas y **−$6,990** de merma. El faltante real es **3 piezas, $78**.
-
-### 1.c Lo que ya existe y está vacío ⚠️
-
-**Prevención está construida y repartida, y nadie la alimenta.**
-
-| Pieza | Estado medido (2026-12-03, prod) |
+| | |
 |---|---|
-| `commercial.inventory_investigations` + secuencia `INV-DIF-AAAA-NNNNN` | existe |
-| Permisos `COMMERCIAL_PREVENTION_VER` / `_GESTIONAR` | repartidos: `prevencion`, `prevencion_auxiliar`, `direccion` |
-| Personas con esos roles | **3 activas** |
+| **Qué debía pasar** | Que no se pueda cerrar un anaquel con productos del mapa sin captura en esa vuelta. |
+| **Qué pasó** | Se cerraron **48 de 56** anaqueles de la vuelta 2 (y 43 de 56 en la vuelta 1) con productos del mapa sin contar: **403 productos-anaquel en la vuelta 2, 257 en la vuelta 1**. BB02 cerró avisando **12**; uno de ellos era el Duvalin con 11 cajas. |
+| **Qué lo habilitó** | `inventory-rack-queue.service.ts` ≈L905-950: el conteo `faltan_del_catalogo` se calcula **después** del `UPDATE … status='done'` —el comentario lo dice: *«el rack ya quedó cerrado cuando esto se calcula»*— y la decisión escrita es *«no bloquea: no negarlo, sólo advertirlo»*. |
+| **Y cómo se ve** | `comercial-inventory-count.component.ts` ≈L3894: un **toast `warn` de 2,500 ms** con un **número**, sin la lista de productos, y con el detalle *«Si ya no están ahí, sigue»*. Un aviso que no se puede accionar, sobre algo ya consumado, que además sugiere continuar. |
+
+⛔ **Éste es el eslabón raíz.** Los cinco que siguen sólo heredan su resultado.
+
+### Eslabón 2 — Avanzar de vuelta con anaqueles de la vuelta 1 abiertos
+
+| | |
+|---|---|
+| **Qué pasó** | 17:15 local: avance forzado de vuelta 1 a vuelta 2 con **9 anaqueles sin cerrar** (BB02, BB04, BC01, TB07, TB13, TB14, TC03, TC05, TE04). Motivo escrito: *«la vuelta 2 ya se estaba contando por anaquel y los supervisores no la veían»*. |
+| **Qué está BIEN** | El sistema exige motivo, lo escribe en `notes` con quién, cuándo, cuántos faltaban y en qué pasillos. Es trazable y la decisión fue consciente. |
+| **Qué lo habilitó mal** | El salto queda en el **folio**, no en el **renglón**. Después, ningún renglón sabe que su vuelta 1 quedó a medias: nada distingue «esto lo tocó una sola vuelta» de «lo tocaron dos y coincidieron». La causa del avance forzado —que los supervisores no veían la vuelta 2— es a su vez un defecto de la pantalla del supervisor. |
+
+### Eslabón 3 — Capturar en una unidad distinta a la de la otra vuelta, sin preguntar
+
+| | |
+|---|---|
+| **Qué pasó** | **45 pares** (producto, anaquel) con factor distinto entre vueltas, **34 de ellos con el mismo número tecleado**. Caso: SKU 42037 en BC01 — vuelta 1 `4 PAQ` (×8 = 32 pz), vuelta 2 `4 PZA` (×1 = 4 pz), y **la segunda sí escaneó** (`8000500143834`, el código de la pieza). |
+| **Qué lo habilitó** | El `unit_factor` se resuelve por captura (`unit_source = 'erp_resuelto'` cuando hay código, factor 1 cuando se teclea) y **nunca se compara contra lo que la otra vuelta usó en el mismo anaquel**. El mismo «4» vale 32 o 4 y el sistema acepta los dos sin decir nada. Choca de frente con la regla de `UNIDADES_DE_MEDIDA.md` (el catálogo discrepa 73.6 % con el ERP). |
+
+### Eslabón 4 — Aceptar un cero tecleado como si fuera un conteo
+
+| | |
+|---|---|
+| **Qué pasó** | **31 capturas** con `quantity_native = 0`. Caso: SKU 17084 en TB05, se escaneó el producto (`4500000200937`) y se registró `0.000 KG`. |
+| **Qué lo habilitó** | Un cero entra por el mismo camino que cualquier cantidad y deja el renglón «tocado». Para decir «aquí no hay» ya existe `closed_empty` a nivel de ubicación, **con firma y hora** (CHECK `ck_rack_state_vacio_con_autor`) — y el cero tecleado la esquiva. |
+
+### Eslabón 5 — Publicar la vuelta más reciente como «lo contado» ⭐⭐
+
+| | |
+|---|---|
+| **Qué está BIEN** | El motor compara las dos vueltas solo (`calificarRenglonSiQuedoCompleto`, `[ICR.M53]`), y cuando no coinciden deja el renglón en **`discrepancy` con `final_qty` en NULL**. Es decir: **el sistema sabe que no sabe.** |
+| **Qué pasó igual** | **395 renglones** quedaron con las dos vueltas en desacuerdo y sin tercera, y todo lo que lee después los publica con un «Contado» firme. En el caso canónico: vuelta 1 = 285, vuelta 2 = 21 → la pantalla dice **21** y dibuja −267 como faltante. |
+| **Qué lo habilitó** | `COALESCE(final_qty, count_3, count_2, count_1)` repetido en **cuatro** lugares —`indicadores.lectura.ts:153`, `rastro.lectura.ts:124`, `compuerta.sql.ts:538` y `ajuste-kepler.service.ts:287`— y **ninguno mira `status`**. La última vuelta gana por ser la última. El saber del motor se pierde en la lectura. |
+| **El peor de los cuatro** | El de `ajuste-kepler`: es el que **escribe al ERP**. Sin filtro por `status`, el lote de Yurécuaro le mandaría a Kepler −267 piezas de un renglón que el propio motor declaró sin resolver. (Hoy no hay lote generado: todavía es evitable.) |
+
+### Eslabón 6 — Firmar el acta con la compuerta en rojo, y que el rojo no incluya lo que importaba
+
+| | |
+|---|---|
+| **Qué pasó** | 19:10 local, acta forzada. La compuerta se quejó de **3 cosas**: 2 ubicaciones con niveles sin contar ni declarar vacíos, 11 productos «dejados para otra persona», 60 productos sin nombre. |
+| **Qué NO dijo** | Ni una palabra de los **395 renglones con las dos vueltas en desacuerdo**, ni de los **268 pares** que la vuelta 2 no volvió a ver. La compuerta verifica **presencia de piezas del proceso**, no **coherencia entre las vueltas**. |
+| **Qué lo habilitó** | No existe en `compuerta/` ninguna regla sobre desacuerdo entre vueltas ni sobre cobertura comparada. Es el mismo patrón ya documentado en `CLAUDE.md`: *«las compuertas verifican PRESENCIA de piezas, no que un rótulo mienta»*. |
+
+### Eslabón 7 — Pasar a cero 415 productos con la etiqueta de una verificación que no existió ⛔
+
+| | |
+|---|---|
+| **Qué pasó** | Al firmar el acta, **415 productos** sin ninguna captura pasaron a `final_qty = 0` con causa `no_encontrado_recuento`, cuyo rótulo en pantalla es **«No encontrado tras recuento: pasa a cero»**, y con su salida `N-D-30` armada. |
+| **El hecho** | El folio tiene **cero** filas en `commercial.inventory_count_recounts`. **No hubo ningún recuento.** |
+| **Qué lo habilitó** | `cerrarNoContadosTrasActa` (`inventory-count.service.ts` ≈L4731) sólo exige `count_1 IS NULL` + `final_qty IS NULL`, y confía en que el acta firmada es la evidencia — su propio comentario dice *«pasa a 0 con el acta de cobertura firmada»*. Pero **esa acta se firmó forzada, con la compuerta en rojo**. La premisa del rótulo se rompió un paso antes y el rótulo siguió afirmándola. |
+| **Bonus** | La condición mira `count_1` y **no** `count_2`: un producto contado sólo en la vuelta 2 y sin cantidad fijada caería a cero igual. En este folio hay **53 renglones** con sólo vuelta 2; no se activó por casualidad, no por diseño. |
+
+---
+
+## 2. El patrón que une a los siete
+
+Tres fallas de diseño, repetidas:
+
+1. **Avisar donde había que negar.** Eslabón 1 es el caso puro: el sistema calcula la señal correcta,
+   en el momento correcto, y la degrada a un toast posterior. Un aviso sobre un hecho consumado no es
+   un control, es una nota al pie.
+2. **El saber del motor se pierde al leer.** Eslabón 5: el renglón sabe que está en `discrepancy`, y
+   cuatro consultas lo ignoran con el mismo `COALESCE`. Un primitivo repetido cuatro veces sin dueño
+   —exactamente lo que ADR-056 nombra como deuda.
+3. **Un rótulo que afirma una premisa que ya se rompió.** Eslabones 6 y 7: el acta forzada deja de ser
+   evidencia de cobertura, pero la causa `no_encontrado_recuento` sigue diciendo «tras recuento».
+   Es la Ley 0 del estándar de interfaces al revés: *algo afirma lo que no es*.
+
+---
+
+## 3. Qué se corrige, en el orden de la cadena
+
+> El orden es el de la cadena, no el del monto: cortar un eslabón temprano apaga los de abajo.
+
+| # | Corrección | Dónde | Prueba negativa |
+|---|---|---|---|
+| **C1** ⭐⭐ | `faltan_del_catalogo` se calcula **antes** del `UPDATE` y **niega el cierre**, devolviendo **la lista** de productos, no un número. Cada uno se resuelve con **lo conté** o **ya no está** (declaración firmada, que nace como hallazgo). | `inventory-rack-queue.service.ts` | Reproducir BB02 de la vuelta 2: el cierre **se niega** y nombra los 12. |
+| **C2** | El avance forzado **marca cada renglón** cuya vuelta quedó incompleta, no sólo el folio. | `inventory-count.service.ts` (avance) | Un folio avanzado a la fuerza muestra la marca en el renglón y en el informe. |
+| **C3** | Un `unit_factor` distinto al de la otra vuelta en el mismo (producto, anaquel) **pregunta antes de guardar**, con las dos cantidades a la vista. | captura | Reproducir 42037/BC01: la vuelta 2 no guarda `4 PZA` sin confirmar. |
+| **C4** | `quantity_native = 0` deja de ser captura: es `closed_empty` con firma, o no entra. | captura | Un cero tecleado es rechazado y ofrece declarar vacío. |
+| **C5** ⭐⭐ | El `COALESCE` **mira `status`**. En `ajuste-kepler` es bloqueante (sin `final_qty` no se exporta); en pantalla e informe el renglón en desacuerdo dice *«las dos vueltas no coinciden: 285 y 21 — falta la tercera»* y su importe va **aparte**, nunca sumado a la merma. Una sola definición en `libs/`, no cuatro copias. | los 4 lugares | Generar el lote de Yurécuaro: **no incluye** ningún renglón en `discrepancy`. |
+| **C6** | La compuerta suma dos bloqueos: **desacuerdo entre vueltas sin tercera** y **cobertura comparada** (anaquel con productos de la vuelta 1 sin captura en la 2). | `compuerta/` | El acta de Yurécuaro **no se firma** ni forzada sin nombrar los 395. |
+| **C7** | `no_encontrado_recuento` exige una fila de recuento **de otra persona** por encima del umbral, y mira `count_1` **y** `count_2`. Sin recuento, el renglón queda `unknown` y **bloquea**. | `cuadre-a-cero.ts`, `inventory-count.service.ts` | Firmar un acta con un renglón sin recuento: **se niega** y lo nombra. |
+
+**Y recién después de C1–C7**, lo que siga difiriendo entre el sistema y las dos vueltas es una
+diferencia real: eso es lo que debe llegar a **Prevención** (ver §4).
+
+---
+
+## 4. A dónde va lo que sobrevive
+
+Prevención **ya está construida y repartida**, y nadie la alimenta — medido el 2026-12-03:
+
+| Pieza | Estado |
+|---|---|
+| `commercial.inventory_investigations` + folio `INV-DIF-AAAA-NNNNN` | existe |
+| Permisos `COMMERCIAL_PREVENTION_VER` / `_GESTIONAR` | repartidos (`prevencion`, `prevencion_auxiliar`, `direccion`) |
+| Personas activas con esos roles | **3** |
 | Pantalla `almacen-prevencion.component.ts` | existe |
-| Causa con acción `ajusta_e_investiga` (abre expediente sola) | existe (`robo`, `merma`) |
-| **Expedientes en toda la historia** | **1 · ninguno abierto** |
+| **Expedientes en toda su historia** | **1 · ninguno abierto** |
 
-⛔ **Universo ≠ trabajo.** No hay que crear el área: hay que **conectarle el flujo** y arreglar las
-compuertas que hoy dejan pasar la negligencia como si fuera merma.
-
----
-
-## 2. El diseño: cinco filtros en el orden en que ocurren
-
-> Regla de oro: **cada filtro corre en el momento en que el error se comete**, con la persona
-> todavía frente al anaquel. Un filtro que corre al cerrar el folio ya no previene: sólo reparte
-> culpas a las 19:10 con todos cansados.
-
-```
-CAPTURA ──▶ F1 unidad ──▶ F2 cero ──▶ CERRAR ANAQUEL ──▶ F3 cobertura entre vueltas
-                                                                  │
-                                       ┌──────────────────────────┘
-                                       ▼
-                        COMPARAR VUELTAS ──▶ F4 desacuerdo ⇒ 3.ª vuelta obligatoria
-                                       │
-                                       ▼
-                             FIRMAR ACTA ──▶ F5 el cero exige recuento
-                                       │
-                     ┌─────────────────┴─────────────────┐
-                     ▼                                   ▼
-        DIFERENCIA CONFIRMADA                  CALIDAD DEL LEVANTAMIENTO
-      (cobertura completa, vueltas            (anaquel omitido, unidad, cero,
-       que coinciden, 3.ª dirimida)            cierre administrativo)
-                     │                                   │
-                     ▼                                   ▼
-          ▶ PREVENCIÓN: expediente            ▶ TABLERO DE CALIDAD DEL CONTEO
-            con causa raíz y ajuste             por persona y anaquel — NO es merma,
-                                                no abre expediente, no vale dinero
-```
-
-### F1 · La unidad no cambia entre vueltas sin que alguien lo confirme
-
-**Qué atrapa:** 45 pares, 34 con el mismo número tecleado (el `4 PAQ` = 32 pz de la vuelta 1 contra
-el `4 PZA` = 4 pz de la vuelta 2 en BC01, SKU 42037 — y la segunda **sí escaneó**, el código de la
-pieza).
-
-**Cómo:** al aceptar una captura de la vuelta 2 cuyo `unit_factor` difiere del de la vuelta 1 en el
-**mismo (producto, anaquel)**, la pantalla no la guarda en silencio: pregunta *«la vuelta anterior
-contó cajas de 24 aquí; ¿estás contando cajas o piezas?»* con las dos cantidades resultantes a la
-vista. Lo que elija queda en la bitácora como respuesta, no como una captura más.
-
-**Por qué acá y no en el cierre:** la presentación sólo la puede ver quien tiene el producto en la mano.
-
-### F2 · Un cero no es un conteo
-
-**Qué atrapa:** 31 capturas en cero (SKU 17084 en TB05: se escaneó el producto y se registró `0.000 KG`).
-
-**Cómo:** `quantity_native = 0` deja de ser una captura válida. Para decir «aquí no hay» ya existe
-`closed_empty` a nivel de ubicación, que lleva firma y hora. Un cero tecleado se convierte en esa
-declaración, con su nombre, o no entra.
-
-### F3 · Un anaquel no se cierra en la vuelta 2 dejando atrás lo que la vuelta 1 encontró ahí ⭐⭐
-
-**Qué atrapa:** **270 pares, $163,798 — el defecto más caro y el del caso canónico.**
-
-**Cómo:** al pedir «terminar anaquel» en la vuelta 2, el servidor ya sabe qué productos tuvieron
-captura viva > 0 en ese anaquel en la vuelta 1. Si alguno no tiene captura en la vuelta 2, **no
-cierra**: devuelve la lista corta —*«la vuelta anterior encontró 11 cajas de Duvalin aquí»*— y cada
-renglón se resuelve con una de dos respuestas, las dos firmadas: **lo conté** (captura) o **ya no
-está** (cero declarado, que nace como hallazgo de Prevención, no como silencio).
-
-**Prueba negativa obligatoria:** reproducir BB02 del 2-dic y verificar que el cierre se **niega**.
-
-**⚠️ Y el cierre administrativo cuenta igual:** medido, quien más anaqueles cerró dejando producto
-atrás es el propio capitán (**79 productos en 5 anaqueles** bajo `Super Root`). La compuerta no
-tiene excepción por jerarquía; tiene un **forzar con motivo escrito**, que marca el anaquel y todos
-sus renglones.
-
-### F4 · Si las dos vueltas no coinciden, decide una tercera — nunca la más reciente ⭐⭐
-
-**Qué atrapa:** 395 renglones · $106,251 de faltante y $83,197 de sobrante publicados hoy por elegir
-la vuelta 2 sólo por ser la última.
-
-**Cómo:** el motor **ya hace bien la mitad**: compara y deja el renglón en `discrepancy` con
-`final_qty` en NULL. Lo que falla es todo lo que lee después:
-`COALESCE(final_qty, count_3, count_2, count_1)` aparece en cuatro lugares y ninguno mira `status`.
-
-- **Pantalla e informe:** un renglón en desacuerdo **no publica un «Contado»**. Publica *«las dos
-  vueltas no coinciden: 285 y 21 — falta la tercera»*, y su importe va en un total aparte, nunca
-  sumado a la merma.
-- **Tercera vuelta dirigida:** sale sola a la cola, con un tercero (la segregación ya existe). Si
-  coincide con una de las dos, ésa gana; si no coincide con ninguna, el renglón **no se ajusta** y
-  va a Prevención sin cantidad.
-- ⛔⛔ **Ajuste a Kepler:** hoy `ajuste-kepler.service.ts` toma el mismo COALESCE **sin filtrar por
-  `status`**. Es la línea que, si se genera el lote de Yurécuaro, escribe −267 piezas al ERP sobre un
-  renglón que el propio motor declaró sin resolver. **Es lo primero que se arregla.** (Hoy el folio
-  no tiene lote generado: el daño todavía es evitable.)
-
-### F5 · «No encontrado tras recuento» exige que el recuento exista ⛔
-
-**Qué atrapa:** **415 productos, $78,359**, rotulados con una verificación que nunca ocurrió —el
-folio tiene **cero** filas en `inventory_count_recounts`— y con su salida `N-D-30` ya armada.
-
-**Cómo:** la regla que los pasa a cero sólo pide `count_1 IS NULL` + un acta firmada, y **esa acta se
-firmó forzada con la compuerta en rojo**. Pasa a pedir, por renglón que supere el umbral de monto,
-una fila de recuento **de otra persona**, con su ubicación y hora. Sin ella el renglón no pasa a
-cero: queda `unknown` y bloquea la firma.
-
-**Y la causa cambia de acción:** por encima del umbral, `no_encontrado_recuento` deja de ser `ajusta`
-y pasa a `ajusta_e_investiga` (abre expediente solo). Debajo del umbral se queda como está —la nota
-del código es correcta: cientos de expedientes de un golpe son una bandeja que nadie vuelve a
-mirar—. **El umbral es decisión de Edgar (D2).**
-
----
-
-## 3. Qué recibe Prevención, y qué no
-
-| Llega a Prevención (expediente `INV-DIF-…`) | Se queda en el tablero de calidad del conteo |
+| Llega a Prevención (expediente) | Se queda como **calidad del levantamiento** |
 |---|---|
-| Dos vueltas que **coinciden** y difieren del sistema (cobertura completa) | Anaquel cerrado dejando producto de la vuelta 1 sin contar |
-| Tercera vuelta que **no coincide con ninguna** de las dos | Unidad distinta entre vueltas sobre el mismo anaquel |
-| «Ya no está» declarado en F3 por encima del umbral | Captura en cero |
-| Pasado a cero **con recuento** por encima del umbral | Cierre administrativo forzado, con su motivo |
+| Dos vueltas que coinciden y difieren del sistema, con cobertura completa | Anaquel que intentó cerrarse incompleto (C1) |
+| Tercera vuelta que no coincide con ninguna | Unidad distinta entre vueltas (C3) |
+| «Ya no está» declarado al cerrar anaquel, por encima del umbral | Cero tecleado (C4) |
+| Pasado a cero **con** recuento, por encima del umbral | Cierre o avance forzado, con su motivo |
 | Causas `robo` y `merma` (ya hoy) | Renglón resuelto dentro de la tolerancia |
 
-**En Yurécuaro, eso habría sido:** ~**1,559 renglones, $86,982** a Prevención (lo que sobrevive a los
-cinco filtros) en vez de los 2,319 renglones y $234,106 que la pantalla publica hoy. **El 63 % de lo
-que hoy se llama merma es el instrumento.**
+El expediente **no se teclea**: su línea de tiempo ya existe en `rastro.lectura.ts` (documentos de
+Kepler alrededor del corte, tránsito, última venta, rastro de capturas). Prevención llega a
+**clasificar la causa raíz y cerrar**.
 
-El expediente **no se teclea**: nace con su línea de tiempo ya armada (los documentos de Kepler
-alrededor del corte, el tránsito, la última venta y el rastro de capturas ya existen en
-`rastro.lectura.ts`). Prevención llega a **clasificar la causa raíz y cerrar**, no a investigar desde
-cero.
+⛔ **Sin C1–C7, mandar a Prevención «lo que difiere del 2.º conteo» le entrega cientos de expedientes
+que son defectos del instrumento.** Es la bandeja que nadie vuelve a mirar — riesgo que el propio
+código ya anotó al elegir `ajusta` y no `ajusta_e_investiga` para `no_encontrado_recuento`.
 
-### 3.b El tablero de calidad del conteo (lo nuevo que SÍ hace falta)
+### 4.b El tablero de calidad del levantamiento
 
-Una pantalla, por folio y por persona, con tres números que ya se derivan de la bitácora:
-**productos omitidos al cerrar anaquel · capturas en cero · unidades cambiadas sin confirmar**.
-Medido hoy en INV-2026-00023, los primeros renglones serían:
-
-| Persona | Productos omitidos | Anaqueles | Capturas en cero |
-|---|---:|---:|---:|
-| (capitán, `Super Root`) | 79 | 5 | 0 |
-| Gerardo Ramirez Castro | 52 | 2 | 0 |
-| Marina Isabel Duran Rios | 24 | 2 | 2 |
-| Veronica Magana Corona | 13 | 2 | 1 |
-| Ma del Carmen Sanchez Aguirre | 13 | 2 | 1 |
-| Mendez Zambrano Monica | 9 | 2 | 11 |
-
-⛔ **Es un tablero de proceso, no un expediente de personas**: mide el levantamiento para corregir
-capacitación y asignación de anaqueles. **Ninguna de estas filas vale dinero ni abre investigación.**
-Con F1–F3 encendidas, la mayoría deja de poder ocurrir.
+Por folio y por persona, tres cifras que ya se derivan de la bitácora: **cierres de anaquel
+incompletos · ceros tecleados · unidades cambiadas sin confirmar**. **No vale dinero y no abre
+investigación**: sirve para capacitación y asignación de anaqueles. Con C1, C3 y C4 encendidas, la
+mayoría de esas filas deja de poder existir.
 
 ---
 
-## 4. Por capas (método §C0→C3)
-
-| Capa | Qué | Dónde | Verificación |
-|---|---|---|---|
-| **C0 dato** | Nada nuevo que derivar: bitácora, estado de anaquel, recuentos y expedientes ya existen | `commercial.inventory_count_scan_log`, `_rack_state`, `_recounts`, `_investigations` | ✅ medido hoy |
-| **C1 dominio** | F1–F5 como reglas con prueba negativa cada una; el ruteo a Prevención por acción de causa | `libs/commercial/.../inventory-count.service.ts`, `cuadre-a-cero.ts`, `compuerta/` | cada compuerta se rompe a propósito una vez |
-| **C2 API** | El filtro por `status` en el ajuste a Kepler y en el informe; el endpoint del tablero de calidad | `ajuste-kepler.service.ts`, `indicadores/`, `informe/` | ejercida contra base real con el payload de la pantalla |
-| **C3 UI** | El renglón en desacuerdo que no finge un «Contado»; el diálogo de F1/F3; el tablero de calidad | `/comercial/inventory/*`, `/almacen/prevencion` | skill `diseno` + `check:pantalla` antes y después |
-
-**No sube de capa hasta que la de abajo está verificada.** El orden de valor es
-**F4-ajuste → F3 → F5 → F4-pantalla → F1 → F2 → tablero**: lo primero cuesta una línea y evita
-escribirle al ERP una merma inventada.
-
-## 5. DoD (los 7)
-
-1. Las cinco compuertas tienen **prueba negativa** y el rojo está verificado.
-2. El ajuste a Kepler **no puede** tomar un renglón sin `final_qty` (probado contra base real).
-3. Reproducir BB02 del 2-dic: el cierre de anaquel **se niega**, y con motivo escrito marca renglones.
-4. Un folio con desacuerdo **no publica** un «Contado» ni suma su importe a la merma.
-5. El expediente de Prevención **nace solo**, con línea de tiempo, en al menos un caso real.
-6. El tablero de calidad publica las tres cifras por persona y **declara** lo no medido.
-7. Tracker, `03_LOG_REVISIONES.md` y ADR actualizados; permiso de Prevención **ya repartido** (✅).
-
----
-
-## 6. Decisiones de Edgar (con recomendación)
+## 5. Decisiones de Edgar (con recomendación)
 
 | # | Decisión | Recomendación |
 |---|---|---|
-| **D1** | ¿El folio **INV-2026-00023 de Yurécuaro se cierra o se reabre**? Hoy está en `review`, con acta forzada y sin lote de ajuste. | **Reabrir la vuelta 2 sólo para los 44 anaqueles con producto sin recontar** (270 pares, $163,798) y dirigir tercera vuelta a los 395 en desacuerdo. Ajustar con lo que hay escribiría al ERP una merma que, en el caso medido, era 89× la real. |
-| **D2** | **Umbral de monto** por el que un renglón pasado a cero exige recuento de otra persona y abre expediente. | **$500 sin IVA por renglón**, sujeto a medir el corte exacto de los 415. Cubre la mayor parte de los $78,359 sin inundar la bandeja. |
-| **D3** | ¿El **cierre administrativo de anaquel** (capitán/supervisor) puede saltar F3? | **Sí, pero con motivo escrito y marca en cada renglón**, que viaja al informe y al tablero. Negarlo de plano paraliza el piso; dejarlo mudo es lo que pasó el 2-dic (79 productos). |
-| **D4** | ¿Prevención recibe también los **sobrantes** ($83,197 en los renglones en desacuerdo)? | **Sí, los confirmados.** Un sobrante grande suele ser el espejo de un faltante mal ubicado; separarlos rompe el par. |
-| **D5** | **Dueño y fecha de cierre** del anexo (la fase ICR hoy no tiene ninguno de los dos). | Sin esto la fase cae a ⏸️ sola por `caducidad.js`. **Es lo único de esta lista que no puedo decidir.** |
+| **D1** | ¿El folio **INV-2026-00023 se cierra o se reabre**? Está en `review`, acta forzada, sin lote de ajuste. | **Reabrir la vuelta 2 sólo en los 48 anaqueles que avisaron incompletos** y dirigir tercera vuelta a los 395 en desacuerdo. Ajustar con lo que hay escribe al ERP un faltante que el instrumento fabricó. |
+| **D2** | ¿C1 **niega** el cierre o sigue avisando? | **Niega**, con «ya no está» firmado como escape. El aviso se probó 91 veces en un folio y no evitó un solo caso. |
+| **D3** | ¿El **cierre o avance forzado** (capitán/supervisor) puede saltar C1/C6? | **Sí, con motivo escrito y marca en cada renglón**, que viaja al informe y al tablero. Negarlo de plano paraliza el piso; dejarlo mudo es lo que pasó el 2-dic. |
+| **D4** | **Umbral de monto** para exigir recuento y abrir expediente (C7). | **$500 sin IVA por renglón**, midiendo antes el corte real de los 415. |
+| **D5** | **Dueño y fecha de cierre** del anexo (la fase ICR no tiene ninguno de los dos). | Sin esto la fase cae a ⏸️ sola por `caducidad.js`. **Es lo único de esta lista que no puedo decidir.** |
 
 ---
 
-## 7. Lo NO MEDIDO
+## 6. Lo NO MEDIDO
 
-- No medí si los **otros folios** (INV-2026-00017 y los cancelados) tienen el mismo patrón: la
-  auditoría cubre **un** folio, Yurécuaro, 2-dic.
-- El **umbral de D2** está propuesto por orden de magnitud, no por el corte medido de la
-  distribución de los 415 renglones.
-- No está medido **cuánto tarda** una tercera vuelta dirigida sobre 395 renglones con la gente en
-  piso: es lo que decide si D1 es realista el mismo día o pide una segunda jornada.
-- El acta de Kepler como árbitro se midió **a nivel de folio** (279 de 430 a favor de la vuelta 1);
-  **no** verifiqué cómo se capturó esa acta ni quién la tecleó.
+- La auditoría cubre **un** folio (Yurécuaro, 2-dic). **No** medí si INV-2026-00017 y los cancelados
+  repiten la cadena.
+- **No** medí si el toast de `[ICR.M20]` llegó a verse en los teléfonos: la señal se emitió del lado
+  del servidor; si la pantalla la mostró y nadie reaccionó, o si pasó desapercibida, **no está medido**.
+- **No** medí por qué los supervisores no veían la vuelta 2 (la causa que motivó el avance forzado):
+  es un defecto de la pantalla del supervisor que queda sin diagnosticar.
+- El umbral de D4 está propuesto por orden de magnitud, no por el corte medido de los 415.
+- **No** verifiqué quién capturó el acta `N-A-45` de Kepler ni con qué papel, sólo que existe y qué dice.
