@@ -65,10 +65,15 @@ async function verificarBitacora(c, { P, F, NM }, { tenant, otro, usuario }) {
   else F(`autorizacion: ${sw.n} renglones, ${sw.on_} encendidos, ${sw.sin_tope} sin tope (se esperaban 9, 0 y 9)`);
   const llave = (await c.query(`SELECT role_name FROM identity.role_permissions
     WHERE permissions -> 'FINANCE_PEDIDOS_AUTORIZAR' = 'true'::jsonb AND role_name <> 'superadmin' AND deleted_at IS NULL ORDER BY 1`)).rows.map((x) => x.role_name);
-  const hayRol = (await c.query(`SELECT count(*)::int n FROM identity.role_permissions WHERE role_name = 'credito_cobranza' AND deleted_at IS NULL`)).rows[0].n;
-  if (!hayRol) NM('esta base no tiene el rol credito_cobranza: la llave sólo quedó en superadmin');
-  else if (llave.length === 1 && llave[0] === 'credito_cobranza') P('FINANCE_PEDIDOS_AUTORIZAR repartida a credito_cobranza y a nadie más (fuera de superadmin)');
-  else F(`FINANCE_PEDIDOS_AUTORIZAR en: ${llave.join(', ') || '(nadie)'}`);
+  // `[GP.A.6b]` Desde el 2026-12-03 son DOS: `credito_cobranza` decide, y `direccion` resuelve lo que le escalan
+  // («Pasar a Dirección»). Antes esto exigía exactamente uno, y con la llave repartida se habría puesto rojo por
+  // haber hecho lo correcto. La lista sigue cerrada a propósito: cualquier tercer rol es un hallazgo.
+  const ESPERADOS = ['credito_cobranza', 'direccion'];
+  const hayRol = (await c.query(`SELECT role_name FROM identity.role_permissions
+    WHERE role_name = ANY($1::text[]) AND deleted_at IS NULL ORDER BY 1`, [ESPERADOS])).rows.map((x) => x.role_name);
+  if (!hayRol.length) NM('esta base no tiene credito_cobranza ni direccion: la llave sólo quedó en superadmin');
+  else if (llave.join() === hayRol.join()) P(`FINANCE_PEDIDOS_AUTORIZAR repartida a ${hayRol.join(' y ')} y a nadie más (fuera de superadmin)`);
+  else F(`FINANCE_PEDIDOS_AUTORIZAR en: ${llave.join(', ') || '(nadie)'} — se esperaba ${hayRol.join(', ')}`);
 
   // 1. Autorizar: pendiente → escrito; cerrar otra vez no toca nada
   const id = (await c.query(INSERTAR, fila('T-0000001', 'autorizar', 'pendiente'))).rows[0].id;
