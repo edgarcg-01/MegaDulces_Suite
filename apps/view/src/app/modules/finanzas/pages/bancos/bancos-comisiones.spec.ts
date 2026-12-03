@@ -5,6 +5,8 @@ import {
   origenDelEnlace, resumenDelSeco, todasLasComisiones,
   polizaDelGasto, repartoDeComisiones, segmentosDeComisiones, textoDelEnlace,
   tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
+  bancoConCuenta, cargosEnDosMeses, cuentaDelCuadre, diaDelCuadre, filtrarComisiones, hayFiltroDeComisiones,
+  opcionesDeComisiones, periodoDelCuadre, vacioFiltradoDeComisiones, FILTRO_COMISIONES_VACIO,
 } from './bancos-comisiones';
 
 /**
@@ -483,5 +485,95 @@ describe('[CB.62.11b] el canario dentro de la pantalla', () => {
 
   it('⛔⛔ el número del botón sale de los ACEPTADOS, no de los candidatos', () => {
     expect(cuantosSeTerminan(seco(27, 56))).toBe(27);
+  });
+});
+
+/* ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+describe('[CB.62.23] el banco con su cuenta, los filtros y la liga al Cuadre de tres vías', () => {
+  const nombre = (c: string | null): string => (c === '08' ? 'Morelia Abastos' : c === '07' ? 'Morelia Madero' : c ?? '');
+  const coincide = (texto: string, q: string): boolean => {
+    const n = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[$,]/g, '');
+    const ks = n(q).trim().split(/\s+/).filter(Boolean);
+    return ks.every((k) => n(texto).includes(k));
+  };
+
+  it('⭐ «BBVA» es un banco; «BBVA 4885» es una cuenta — y con dos, las dice las dos', () => {
+    expect(bancoConCuenta('BBVA', ['4885'])).toBe('BBVA 4885');
+    expect(bancoConCuenta('BBVA', ['4176', '4885'])).toBe('BBVA 4176 y 4885');
+    expect(bancoConCuenta('BBVA', [])).toBe('BBVA');
+  });
+
+  it('cada fila lleva las cuentas de sus cargos, no una inventada', () => {
+    const todas = todasLasComisiones(PROPUESTA);
+    const banorte = todas.find((f) => f.banco === 'BANORTE');
+    expect(banorte?.cuentas).toEqual(['7744']);
+    expect(todas.every((f) => f.cuentas.every((x) => !!x))).toBe(true);
+  });
+
+  it('⭐ el buscador encuentra por NOMBRE de sucursal, aunque la fila guarde el código', () => {
+    const filas = trabajoDeComisiones(PROPUESTA, 'todas');
+    const r = filtrarComisiones(filas, { q: 'morelia abastos', sucursal: '', cuenta: '' }, nombre, coincide);
+    expect(r.length).toBe(1);
+    expect(r[0].sucursal).toBe('08');
+  });
+
+  it('⭐ y por la fecha en las dos escrituras: «31/10» y «2026-10-31» traen lo mismo', () => {
+    const filas = trabajoDeComisiones(PROPUESTA, 'todas');
+    const a = filtrarComisiones(filas, { q: '31/10', sucursal: '', cuenta: '' }, nombre, coincide);
+    const b = filtrarComisiones(filas, { q: '2026-10-31', sucursal: '', cuenta: '' }, nombre, coincide);
+    expect(a.length).toBeGreaterThan(0);
+    expect(a.map((f) => f.clave).sort()).toEqual(b.map((f) => f.clave).sort());
+  });
+
+  it('⛔ prueba negativa: un filtro que no coincide devuelve CERO, no la lista entera', () => {
+    const filas = trabajoDeComisiones(PROPUESTA, 'todas');
+    expect(filtrarComisiones(filas, { q: 'zacatecas', sucursal: '', cuenta: '' }, nombre, coincide).length).toBe(0);
+    expect(filtrarComisiones(filas, { q: '', sucursal: '99', cuenta: '' }, nombre, coincide).length).toBe(0);
+    expect(filtrarComisiones(filas, { q: '', sucursal: '', cuenta: '0000' }, nombre, coincide).length).toBe(0);
+  });
+
+  it('sin filtro, la lista pasa entera y en el mismo orden: filtrar no reordena', () => {
+    const filas = trabajoDeComisiones(PROPUESTA, 'todas');
+    const r = filtrarComisiones(filas, FILTRO_COMISIONES_VACIO, nombre, coincide);
+    expect(r.map((f) => f.clave)).toEqual(filas.map((f) => f.clave));
+    expect(hayFiltroDeComisiones(FILTRO_COMISIONES_VACIO)).toBe(false);
+    expect(hayFiltroDeComisiones({ q: '', sucursal: '04', cuenta: '' })).toBe(true);
+  });
+
+  it('los selectores ofrecen SÓLO lo que está en la lista: un filtro con opciones vacías miente', () => {
+    const o = opcionesDeComisiones(trabajoDeComisiones(PROPUESTA, 'todas'), nombre);
+    expect(o.sucursales.map((s) => s.value)).toEqual(['01', '04', '05', '06', '07', '08']);
+    expect(o.cuentas.map((c) => c.value).sort()).toEqual(['4176', '4885', '7744']);
+    expect(o.cuentas.find((c) => c.value === '7744')?.label).toBe('BANORTE 7744');
+  });
+
+  it('⛔⛔ un vacío POR FILTRO no se dice igual que un vacío por falta de trabajo', () => {
+    const base = vacioFiltradoDeComisiones(38, 'finanzas', vacioDelMonton);
+    expect(base).toContain('38');
+    expect(base).not.toBe(vacioDelMonton('finanzas'));
+    // Con el montón realmente vacío, vuelve a decir la verdad del negocio.
+    expect(vacioFiltradoDeComisiones(0, 'finanzas', vacioDelMonton)).toBe(vacioDelMonton('finanzas'));
+  });
+
+  it('⭐ el periodo del Cuadre sale del CARGO, no del día de venta: el banco cobra después', () => {
+    const d = dia('07', '2026-11-30', 'lista', [c('x1', 'comision', 10, { fecha: '2026-12-01' }), c('x2', 'iva', 1.6, { fecha: '2026-12-01' })]);
+    expect(periodoDelCuadre(d)).toBe('2026-12');
+    expect(diaDelCuadre(d)).toBe('2026-12-01');
+    expect(cuentaDelCuadre(d)).toBe('4885');
+    expect(cargosEnDosMeses(d)).toBe(false);
+  });
+
+  it('⛔ y si los cargos caen en dos meses, se sabe: el cuadre sólo muestra uno', () => {
+    const d = dia('07', '2026-11-30', 'lista', [c('x1', 'comision', 10, { fecha: '2026-11-30' }), c('x2', 'iva', 1.6, { fecha: '2026-12-01' })]);
+    expect(cargosEnDosMeses(d)).toBe(true);
+    expect(periodoDelCuadre(d)).toBe('2026-11');
+  });
+
+  it('⛔ un día sin cargos no tiene a dónde llevar a nadie: null, no un periodo inventado', () => {
+    const d = dia('07', '2026-11-30', 'lista', []);
+    expect(periodoDelCuadre(d)).toBeNull();
+    expect(diaDelCuadre(d)).toBeNull();
+    expect(cuentaDelCuadre(d)).toBeNull();
   });
 });

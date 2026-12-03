@@ -224,12 +224,35 @@ export interface FilaTrabajo {
   falta: string;
   /** El día, si lo hay, para abrir su detalle al lado. */
   dia: DiaComision | null;
+  /**
+   * `[CB.62.23]` **Las cuentas de sus cargos**, para rotularlas enteras y para poder filtrar por
+   * ellas. ⛔ Un día casi siempre tiene UNA, pero no se asume: si tiene dos, el rótulo las dice
+   * las dos en vez de elegir una y callar la otra.
+   */
+  cuentas: string[];
+}
+
+/** Las cuentas distintas de un puñado de cargos, en orden estable. */
+export function cuentasDeCargos(cs: readonly CargoComision[]): string[] {
+  return [...new Set(cs.map((c) => (c.cuenta ?? '').trim()).filter(Boolean))].sort();
+}
+
+/**
+ * `[CB.62.23]` **El banco con su cuenta: «BBVA» es un banco, «BBVA 4176» es una cuenta** (Edgar,
+ * 2026-12-03). El detalle del día decía sólo el banco, y con seis cuentas en la ventana eso no
+ * alcanza para saber de cuál se está hablando ni para ir a buscarla al Cuadre de tres vías.
+ */
+export function bancoConCuenta(banco: string, cuentas: readonly string[]): string {
+  const b = (banco ?? '').trim();
+  if (!cuentas.length) return b;
+  const cs = cuentas.length <= 2 ? cuentas.join(' y ') : `${cuentas.slice(0, 2).join(', ')} y ${cuentas.length - 2} más`;
+  return b ? `${b} ${cs}` : cs;
 }
 
 const filaDeDia = (d: DiaComision, falta: string, cs: readonly CargoComision[]): FilaTrabajo => ({
   clave: `d|${d.sucursal}|${d.dia_venta}|${d.acreedor}`, sucursal: d.sucursal, banco: d.banco, cuenta: null,
   fecha: d.dia_venta, cargos: cs.length, total: cs.reduce((s, c) => s + cent(c.importe), 0) / 100,
-  venta: d.venta ?? null, tasa: tasaDelDia(d), falta, dia: d,
+  venta: d.venta ?? null, tasa: tasaDelDia(d), falta, dia: d, cuentas: cuentasDeCargos(cs),
 });
 
 /**
@@ -249,12 +272,14 @@ export function trabajoDeComisiones(p: PropuestaComisiones, monton: MontonComisi
         clave: `e|${f.banco}|${f.cuenta}`, sucursal: null, banco: f.banco, cuenta: f.cuenta, fecha: f.desde,
         cargos: f.cargos, total: f.total, venta: null, tasa: null,
         falta: `${f.depositos} ${f.depositos === 1 ? 'depósito' : 'depósitos'} sin capturar en Kepler`, dia: null,
+        cuentas: f.cuenta ? [f.cuenta] : [],
       }));
     case 'revisar':
       return v.revisar.map((f) => ({
         clave: f.clave, sucursal: f.sucursal, banco: f.banco, cuenta: f.cuenta, fecha: f.fecha,
         cargos: f.cargos, total: f.total, venta: f.dia?.venta ?? null, tasa: f.dia ? tasaDelDia(f.dia) : null,
         falta: f.motivo, dia: f.dia,
+        cuentas: f.dia ? cuentasDeCargos(f.dia.cargos) : (f.cuenta ? [f.cuenta] : []),
       }));
     // `[CB.62.19]` Los dos que faltaban: lo ya cerrado y el universo entero.
     case 'cerrados':
@@ -294,6 +319,7 @@ const filaCerrada = (
   venta: x.dia?.venta ?? null, tasa: x.dia ? tasaDelDia(x.dia) : null,
   falta: `ya en Kepler (${[...new Set(cs.map((c) => c.kepler_pago).filter(Boolean))].slice(0, 3).join(', ') || 'con su pago'})`,
   dia: x.dia,
+  cuentas: cuentasDeCargos(cs).length ? cuentasDeCargos(cs) : (x.cuenta ? [x.cuenta] : []),
 });
 
 /**
@@ -340,12 +366,13 @@ export function todasLasComisiones(p: PropuestaComisiones): FilaTrabajo[] {
       fecha: b.deposito.fecha, cargos: b.cargos.length,
       total: b.cargos.reduce((s, c) => s + cent(c.importe), 0) / 100, venta: null, tasa: null,
       falta: b.espera ? 'esperando a que la sucursal capture el depósito' : b.motivo, dia: null,
+      cuentas: cuentasDeCargos(b.cargos).length ? cuentasDeCargos(b.cargos) : (b.deposito.cuenta ? [b.deposito.cuenta] : []),
     })),
     ...p.huerfanos.map((c) => ({
       clave: `h|${c.id}`, sucursal: null, banco: '', cuenta: c.cuenta, fecha: c.fecha, cargos: 1,
       total: c.importe, venta: null, tasa: null,
       falta: c.kepler_pago ? `ya en Kepler (${c.kepler_pago})` : 'cargo de tarjeta sin el depósito de su terminal antes en la descarga',
-      dia: null,
+      dia: null, cuentas: cuentasDeCargos([c]),
     })),
   ];
   return filas.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.total - a.total);
@@ -500,4 +527,126 @@ export function resumenDelSeco(
 /** Cuántos gastos aceptó la corrida en seco: es lo que va en el rótulo del botón que escribe. */
 export function cuantosSeTerminan(r: { resultados: readonly { estado: string }[] } | null): number {
   return r ? r.resultados.filter((x) => x.estado === 'en_seco').length : 0;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * `[CB.62.23]` Filtros de la lista de trabajo (Edgar, 2026-12-03: *«pongamos filtros para mejorar
+ * la accesibilidad a la información y la búsqueda»*).
+ *
+ * ⭐ **Lo que lo motivó, medido ese día contra prod** (ventana de 14 días, 672 cargos): la lista
+ * «Todas» trae **183 renglones** de **8 sucursales**, **6 cuentas** y **18 días**, y «Ya cerrados»
+ * otros 58. Encontrar un día concreto —el que alguien pregunta por teléfono— era recorrer la tabla
+ * con los ojos: el único control era el montón.
+ *
+ * ⛔ **Lo que NO se agregó, a propósito: un rango de fechas.** La ventana la fija la API (los
+ * últimos 14 días de la descarga) y un selector de fechas prometería traer lo que no está — un
+ * control que miente sobre su alcance es peor que no tenerlo. La fecha se busca como texto, en sus
+ * dos escrituras (`02/12` y `2026-12-02`), que es como la gente la dice.
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** Lo que el filtro tiene puesto. Las tres vacías = sin filtro, y eso no es un caso especial. */
+export interface FiltroComisiones { q: string; sucursal: string; cuenta: string }
+
+export const FILTRO_COMISIONES_VACIO: FiltroComisiones = { q: '', sucursal: '', cuenta: '' };
+
+/** ¿Hay algún filtro puesto? Decide si se ofrece el «quitar filtros» y cómo se explica un vacío. */
+export function hayFiltroDeComisiones(f: FiltroComisiones): boolean {
+  return !!(f.q.trim() || f.sucursal || f.cuenta);
+}
+
+/**
+ * El texto donde se busca una fila. ⛔ Lleva **todas las escrituras del mismo dato** —el código de
+ * la sucursal y su nombre, la fecha ISO y la de pantalla, el banco y su cuenta—, porque la gente
+ * teclea cualquiera de las dos y un buscador que sólo conoce una se lee como «no existe».
+ */
+export function textoBuscableDeFila(f: FilaTrabajo, nombreDeSucursal: (c: string | null) => string): string {
+  const [a, m, d] = f.fecha ? f.fecha.split('-') : ['', '', ''];
+  const fechas = f.fecha ? `${f.fecha} ${d}/${m}/${a} ${d}/${m} ${d}-${m}` : '';
+  return [
+    f.sucursal ?? '', f.sucursal ? nombreDeSucursal(f.sucursal) : '',
+    f.banco, f.cuentas.join(' '), f.cuenta ?? '',
+    fechas, f.falta, f.total.toFixed(2),
+  ].join(' ');
+}
+
+/** Las sucursales y las cuentas que ESTÁN en la lista. Un filtro que ofrece lo que no hay miente. */
+export function opcionesDeComisiones(
+  filas: readonly FilaTrabajo[], nombreDeSucursal: (c: string | null) => string,
+): { sucursales: { label: string; value: string }[]; cuentas: { label: string; value: string }[] } {
+  const sucs = [...new Set(filas.map((f) => f.sucursal).filter((s): s is string => !!s))].sort();
+  /**
+   * ⛔ La llave es la CUENTA sola, no «banco + cuenta». Un huérfano llega sin banco (`banco: ''`)
+   * y agrupando por el par salían DOS opciones para la misma cuenta —«BBVA 4885» y «4885»—, que
+   * en un selector se leen como dos cuentas distintas. El banco se toma del primer renglón que
+   * lo tenga; el rótulo nombra la cuenta, y la cuenta es una sola.
+   */
+  const bancoDe = new Map<string, string>();
+  for (const f of filas) for (const c of f.cuentas) if (!bancoDe.get(c) && f.banco) bancoDe.set(c, f.banco);
+  const ctas = [...new Set(filas.flatMap((f) => f.cuentas))].sort();
+  return {
+    sucursales: sucs.map((s) => ({ label: nombreDeSucursal(s), value: s })),
+    cuentas: ctas.map((c) => ({ label: bancoConCuenta(bancoDe.get(c) ?? '', [c]), value: c })),
+  };
+}
+
+/**
+ * La lista con el filtro puesto. ⛔ **No reordena**: el orden lo decide el montón, y que filtrar
+ * además reacomode obliga a volver a ubicarse cada vez que se teclea una letra.
+ */
+export function filtrarComisiones(
+  filas: readonly FilaTrabajo[], f: FiltroComisiones,
+  nombreDeSucursal: (c: string | null) => string,
+  coincide: (texto: string, consulta: string) => boolean,
+): FilaTrabajo[] {
+  return filas.filter((x) =>
+    (!f.sucursal || x.sucursal === f.sucursal) &&
+    (!f.cuenta || x.cuentas.includes(f.cuenta)) &&
+    coincide(textoBuscableDeFila(x, nombreDeSucursal), f.q));
+}
+
+/**
+ * ⛔⛔ **Un vacío por filtro NO se dice igual que un vacío por falta de trabajo.** «Finanzas no
+ * dejó ningún gasto a medias» con un filtro puesto es una afirmación falsa sobre el negocio: lo
+ * que no hay es con ESE filtro. Medido en esta misma pantalla el 2026-12-03: con 38 renglones en
+ * el montón de Finanzas, cualquier búsqueda sin coincidencias habría dicho que no hay trabajo.
+ */
+export function vacioFiltradoDeComisiones(total: number, m: MontonComisiones, vacioBase: (m: MontonComisiones) => string): string {
+  return total
+    ? `Ninguno de los ${total} renglones de este montón coincide con lo que buscas. Quita el filtro para verlos todos.`
+    : vacioBase(m);
+}
+
+/**
+ * `[CB.62.23]` **El periodo del Cuadre de tres vías para este día.**
+ *
+ * ⛔ Sale de la fecha de los CARGOS, no del día de venta: el cuadre compara lo que movió el banco,
+ * y el banco cobra la comisión uno o más días después de la venta (medido: de 0 a 5). Un día de
+ * venta del 30 de noviembre con sus cargos el 1 de diciembre se cuadra en **diciembre**; llevar al
+ * mes de la venta abriría un periodo donde esos renglones no están y se leería como que faltan.
+ * `null` = el día no tiene cargos con fecha, y entonces no hay a dónde llevar a nadie.
+ */
+export function periodoDelCuadre(d: DiaComision): string | null {
+  const fechas = d.cargos.map((c) => c.fecha).filter(Boolean).sort();
+  return fechas.length ? fechas[0].slice(0, 7) : null;
+}
+
+/** ¿Los cargos de este día caen en dos meses? Entonces el cuadre sólo muestra una parte, y se dice. */
+export function cargosEnDosMeses(d: DiaComision): boolean {
+  return new Set(d.cargos.map((c) => (c.fecha ?? '').slice(0, 7)).filter(Boolean)).size > 1;
+}
+
+/**
+ * `[CB.62.23]` A qué cuenta llevar en el Cuadre de tres vías. Una sola cuenta por día en lo medido
+ * (227 de 227 comparten banco); si un día tuviera dos, se lleva a la del primer cargo y el rótulo
+ * del botón ya dijo cuáles son, para que nadie crea que vio las dos.
+ */
+export function cuentaDelCuadre(d: DiaComision): string | null {
+  const cs = cuentasDeCargos(d.cargos);
+  return cs.length ? cs[0] : null;
+}
+
+/** El día del banco al que se filtra el detalle del cuadre: el del primer cargo. */
+export function diaDelCuadre(d: DiaComision): string | null {
+  const fechas = d.cargos.map((c) => c.fecha).filter(Boolean).sort();
+  return fechas.length ? fechas[0] : null;
 }

@@ -244,7 +244,11 @@ import { BANCOS_STYLES } from './bancos.styles';
     .tr-primary { margin: 0; font-size: var(--fs-xl); font-weight: 700; color: var(--text-main); font-variant-numeric: tabular-nums; }
     .tr-sub { font-size: var(--fs-body); font-weight: 400; color: var(--text-muted); }
     .tr-secondary { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
-    .tr-apagada { color: var(--warn-fg); }
+    /* [CB.97.1] ⛔ --warn-fg como TEXTO da 2.15:1 sobre blanco — por debajo del piso AA de 4.5, y era
+       lo menos legible de la pantalla justo en el renglón que avisa que la escritura está apagada.
+       --warn-soft-fg da 7.09. Los -fg sueltos son para rellenos, iconos y bordes (los de abajo siguen
+       bien); para texto van los -soft-fg. Medido el 2026-12-03 con la fórmula de WCAG. */
+    .tr-apagada { color: var(--warn-soft-fg); }
     .tr-decidir { border: 1px solid var(--border-color); border-radius: var(--r-md); padding: var(--sp-3); margin-bottom: var(--sp-3); }
     .tr-lista { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
     .tr-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-sm);
