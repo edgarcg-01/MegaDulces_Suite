@@ -566,10 +566,10 @@ export function esperaDe(p: PedidoPorAutorizar): string {
     /* [GP.A.3.c] La banda de lo que pasó solo. Un borde de acento y nada más: no es un error ni una alarma,
        es un hecho que hay que mirar. Rojo o ámbar aquí competiría con los avisos que sí marcan un problema. */
     .pa-auto { border: 1px solid var(--border); border-left: 3px solid var(--action);
-      border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); background: var(--surface-raised);
+      border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); background: var(--surface-card);
       display: flex; flex-direction: column; gap: var(--sp-2); }
     .pa-auto-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
-    .pa-auto-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 700; }
+    .pa-auto-head h2 { margin: 0; font-size: var(--fs-lg); font-weight: 700; }
     .pa-auto-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1);
       max-height: 11rem; overflow-y: auto; }
     .pa-auto-lista li { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: baseline;
