@@ -65,7 +65,19 @@ const sql = fs.readFileSync(archivo, 'utf8');
 const verificar = (sql.match(/^--\s*verificar:\s*(.+)$/m) || [])[1] || null;
 
 /** Pide una contraseña sin mostrarla (raw mode). */
+let lineasStdin = null;
 function pedirClave(pregunta) {
+  // [ICR.K8] Sin terminal (p. ej. en un contenedor de md), la clave llega por stdin, una por línea:
+  // así nunca va en la línea de comandos ni en una variable de entorno.
+  if (!process.stdin.isTTY) {
+    if (!lineasStdin) {
+      lineasStdin = new Promise((resolve) => {
+        const ls = []; const rl = readline.createInterface({ input: process.stdin });
+        rl.on('line', (l) => ls.push(l)); rl.on('close', () => resolve(ls));
+      });
+    }
+    return lineasStdin.then((ls) => (ls.length ? ls.shift() : ''));
+  }
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
     rl._writeToOutput = (s) => { if (s.includes(pregunta)) process.stdout.write(s); };
