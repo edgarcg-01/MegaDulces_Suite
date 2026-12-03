@@ -164,6 +164,11 @@ fi
 
 printf '%s' "{\"host\":\"$HOST\",\"port\":${PORT:-465},\"user\":\"$USER\",\"pass\":\"$PASS\",\"from\":\"$FROM\",\"para\":\"$PARA\"}" \
 | docker run --rm -i --network host node:22-alpine sh -c \
-    "npm i --silent --no-fund --no-audit nodemailer@6 >/dev/null 2>&1 && node -e '$CODIGO'"
+    "mkdir -p /app && cd /app && npm i --silent --no-fund --no-audit nodemailer@6 || { echo '   NO MEDIDO: npm no pudo instalar nodemailer en el contenedor (ver arriba)'; exit 1; }; node -e '$CODIGO'"
+# ⛔ 2026-12-03, las dos en el mismo renglón:
+#  · `npm i` SIN `cd` corre en `/`, y ahí truena con `Tracker "idealTree" already exists`;
+#  · su salida iba a `/dev/null`, así que el script salía en rojo **sin decir por qué** — el
+#    mismo pecado que este archivo arregló hace una hora en el bloque 2. Un instrumento que
+#    calla su propia falla se lee como «el correo no sale», y manda a buscar donde no es.
 
 echo "== listo: si dice SALIO, revisá la bandeja de $PARA =="
