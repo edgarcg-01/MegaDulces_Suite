@@ -106,7 +106,7 @@ describe('verificador · de qué plaza salió el precio', () => {
   // — y eso es peor que no decir nada, porque suena a confirmación.
   it('la procedencia se resetea en cada resultado', () => {
     // `[VAC.HIS.1]` `aplicar` recibe además de dónde salió la consulta: la firma admite más parámetros.
-    const fn = /private aplicar\(r: ResultadoBusqueda[^)]*\): void \{[\s\S]*?\n  \}/.exec(PAGE)![0];
+    const fn = /private aplicar\(r: ResultadoBusqueda[^)]*\): void \{[\s\S]*?\n {2}\}/.exec(PAGE)![0];
     for (const s of ['precioAmbiguo.set', 'plazasDistintas.set', 'plazaSinDato.set']) {
       expect(fn).toContain(s);
     }
@@ -159,7 +159,7 @@ describe('verificador · el precio grande sigue al barcode escaneado', () => {
     expect(fn).toMatch(/this\.presentacionesDeFila\(r\)/);
     expect(fn).toMatch(/\[exacto, porNucleo\]/);
     expect(fn).not.toMatch(/r\.bc[0-9]/); // ninguna casilla cableada a mano
-    const fila = /private presentacionesDeFila\([\s\S]*?\n  \}/.exec(SVC)![0];
+    const fila = /private presentacionesDeFila\([\s\S]*?\n {2}\}/.exec(SVC)![0];
     expect(fila).toMatch(/r\.u1\)[\s\S]*KDII_CASILLAS_POR_PRESENTACION\.base/);
     expect(fila).toMatch(/r\.u2\)[\s\S]*KDII_CASILLAS_POR_PRESENTACION\.dos/);
     expect(fila).toMatch(/r\.u3\)[\s\S]*KDII_CASILLAS_POR_PRESENTACION\.tres/);
@@ -212,7 +212,7 @@ describe('verificador · el precio grande sigue al barcode escaneado', () => {
   });
 
   it('la unidad escaneada se resetea en cada resultado', () => {
-    const fn = /private aplicar\(r: ResultadoBusqueda[^)]*\): void \{[\s\S]*?\n  \}/.exec(PAGE)![0];
+    const fn = /private aplicar\(r: ResultadoBusqueda[^)]*\): void \{[\s\S]*?\n {2}\}/.exec(PAGE)![0];
     expect(fn).toMatch(/unidadEscaneada\.set\(r\.unidadEscaneada \?\? null\)/);
   });
 
