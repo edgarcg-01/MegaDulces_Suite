@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 3878 KB, 16791 líneas, 78 secciones.
+> **Índice navegable** — 3881 KB, 16797 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -82,9 +82,9 @@
 | 16150 | 16583 | 163 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
 | 16584 | 16614 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
 | 16615 | 16636 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 16637 | 16676 | 15 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 16677 | 16728 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 16729 | 16881 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 16637 | 16682 | 17 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 16683 | 16734 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 16735 | 16887 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -16671,6 +16671,12 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
 - [ ] **[ALC.6.1]** 🧪 Dos defectos que salieron de ejercer la consulta real, no de leerla: (a) **`btrim()` NO quita ``** y 21 fichas traen `XAXX010101000` —el genérico con un retorno de carro— que en cualquier igualdad se comporta como RFC propio; con los demás mal escritos son **41 claves** que podían hermanar a desconocidos (medido en SQL: `btrim` reconoce 1,661 genéricos, normalizado 1,682). (b) El detector **tardaba 10.8 s y truncaba en 400 candidatos**: el costo no era el `LIKE` (38 ms) sino un subselect correlacionado de homónimos corriendo 400 veces, y el filtro usaba la PRIMERA palabra de 4 letras, que en un padrón de tienditas es «ABARROTES» (796 claves). Ahora: ventana en la misma pasada, palabra más larga y tope 2,000 → **27–95 ms medidos contra prod**, con control negativo (un RFC sintético devuelve 0 filas).
 - [ ] **[ALC.6.2]** 🧪 **Bandeja de clientes repetidos en Kepler** (Edgar, 2026-12-01: «limpia los 42 duplicados» → decidió **bandeja de revisión**, y **no tocar** los que siguen activos). ⛔⛔ **NO fusiona ni da de baja**: en **9 de los 21 grupos con mismo nombre las DOS claves siguen vendiendo** y **18 claves tienen saldo abierto**; además la Suite **no tiene camino para modificar `kdud`** (el sink sólo inserta, y está apagado). Se registra la decisión y la baja la ejecuta una persona en Kepler. Los grupos se **derivan del ODS** en cada consulta (sin copia): **39 grupos, 81 claves, 22 con mismo nombre**, de 2,615 clientes. Medido contra prod: la bandeja abre en **46 ms**; el movimiento de ventas va aparte porque cuesta **~1.1 s por grupo** y mientras no se pida dice «sin medir», nunca «sin ventas». Mig `20261201134114` (RLS FORCE, sin DELETE, CHECK «revisado ⇒ con clave conservada y quién»). 13 pruebas con la negativa **verificada en rojo**, entre ellas que ninguna escritura toque el maestro de Kepler. `ngc` cazó un `NG8004` que `check:pantalla` no ve. **Sin validación visual.**
 - [ ] **[ALC.6.3]** ⬜ Aplicar `20261201134114` en prod (una por una) y **medir las filas después**: sin la tabla la bandeja se ve pero no deja decidir. El dictamen caso por caso de los 21 grupos está fuera del repo (lleva datos de clientes y el repo es público).
+- [ ] **[ALC.7]** ⬜ **La Suite es el concentrador del maestro de clientes** (Edgar, 2026-12-03: «ahora nosotros seremos el concentrador») — anexo [`FASE_ALC_ANEXO_CONCENTRADOR_2026-12-03`](FASES/FASE_ALC_ANEXO_CONCENTRADOR_2026-12-03.md). ⛔ **El alta NO es el problema: ya propaga.** Medido en prod el 2026-12-03 (sólo lectura, 3,091 claves y 24,118 filas): las claves nuevas (tramo `21000`–`21150`) viven en **8.93 bases en promedio y 145 de 151 en las nueve**. Lo que NO propaga es el **cambio** de una ficha: de las 2,476 claves que viven en las nueve, **104 tienen nombre distinto**, **147 RFC distinto** y **74 de 1,116 con RFC propio son dos clientes DIFERENTES según la base** (6.6 %; control con valor fijo: 0 colisiones). Decisiones **D10–D13** en el anexo.
+- [ ] **[ALC.7.1]** ⬜ **C0 — `SC` entra a la ingesta como décima base.** Hoy el ODS trae **9 de 10**: `kepler_ods.pv_suc_ip` nombra al servidor (`c1=SC`, «Sistema Concentrador», `c6=SC`) y **cero filas** de `kdud`/`kduk` traen `sucursal='SC'`. No se puede ser el maestro de lo que no se lee. Bloquea a `[ALC.7.2]`. Pide réplica a Sistemas (D13).
+- [ ] **[ALC.7.2]** ⬜ **C1/C2 — el CAMBIO de una ficha ya existente** (D10): plan de `UPDATE` casilla por casilla (el sink de hoy sólo hace `INSERT`), detrás del mismo `commercial.kepler_push_switch` y su tope diario, con las 10 bases y el concentrador primero. ⛔ Criterio de cierre: una ficha con nombre divergente en dos bases queda **igual en las nueve**, verificado releyendo el ODS.
+- [ ] **[ALC.7.3]** ⬜ **C3 — pantalla para corregir una ficha**, que ANTES de escribir muestre en qué bases dice otra cosa. Es donde se vuelven visibles las 104 y las 147. Skill `diseno` obligatoria + `check:pantalla` antes y después.
+- [ ] **[ALC.7.4]** ⬜ **Las 74 claves que son dos clientes distintos** (D12): la Suite las **declara** en una lista para que Crédito y Cobranza dictamine una por una. ⛔ No se fusionan en automático: mezclar dos clientes mezcla sus saldos. El dictamen va fuera del repo (lleva datos de clientes y el repo es público).
+- [ ] **[ALC.7.5]** ⬜ **NO MEDIDO: por qué `kdlogmov` dejó de registrar la propagación en ene-2026.** Había 2,358 movimientos sobre `KDUD` repetidos en las nueve bases hasta dic-2025 y **cero** desde ene-2026, en bloque y en todas las tablas; el volumen total de la bitácora cayó de **20,268 renglones (oct-2025) a ~1,000 al mes**. La propagación **sigue viva** (ver `[ALC.7]`), así que lo que cambió es el registro. ⛔ Hasta saberlo, `kdlogmov` NO sirve de testigo de que algo se escribió en las nueve.
 - [ ] **[ALC.9]** ⬜ Deuda ADR-056: las 5 regex sueltas de RFC (`commercial-vendor-routes`, `logistics-fleet`, `fiscal/listas`, `hr/talent/registro`, `purchase-book`) pasan a `validarRfc` de `platform-core`.
 - [ ] **[ALC.9b]** ⬜ Deuda ADR-056: el compresor de fotos de `[ALC.4.4]` es el tercero del front (Compras `imagenes-a-pdf.ts`, Finanzas `camera-shot`): unificarlos en `shared/`.
 
