@@ -9,6 +9,9 @@
 ---
 
 ## [Unreleased]
+### Fixed — Traspasos: el aviso de «escritura apagada» era lo menos legible de la pantalla (CB.97.1 · 2026-12-03 · en código, sin soltar)
+- El renglón que dice si la escritura a Kepler está encendida o apagada se pintaba en ámbar sobre blanco: **2.15 a 1 de contraste**, por debajo del mínimo accesible de 4.5. Justo el dato que hay que poder leer de un vistazo. Ahora da **7.09**.
+- El mismo ámbar sigue en el borde y en los iconos, donde sí corresponde: lo que cambia es el color del **texto**.
 ### Added — Comisiones: el Cuadre de tres vías a un clic, la cuenta completa y filtros para encontrar un día entre 183 (CB.62.23 · 2026-12-03 · en código, sin soltar)
 - Desde el detalle de un día de comisiones ahora se pasa **al Cuadre de tres vías** sin buscar nada: abre la cuenta de ese día, en su mes, filtrada al día en que el banco cobró. La liga es exacta — la cuenta del cargo y la del Cuadre son el mismo dato, no un parecido.
 - **El mes lo decide el cargo, no la venta**, porque el banco cobra de cero a cinco días después: llevar al mes de la venta abriría un periodo donde esos renglones no están, y eso se leería como que faltan. Si los cargos de un día caen en dos meses, la pantalla lo dice.
