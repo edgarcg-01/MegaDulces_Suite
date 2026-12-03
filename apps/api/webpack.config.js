@@ -112,6 +112,30 @@ module.exports = {
       optimization: false,
       outputHashing: 'none',
       generatePackageJson: true, // Vital para que Render sepa qué instalar
+
+      // ⛔⛔ `[OPS.MEM.3]` EL QUE SE QUEDA SIN MEMORIA ES EL TYPE-CHECKER, NO EL BUNDLER
+      // (medido 2026-12-03). El build de la api murió en CI con:
+      //
+      //     Mark-Compact 2044.0 (2085.9) MB → FATAL ERROR: heap out of memory
+      //     RpcExitError: Process 173 exited [SIGABRT]
+      //
+      // Ese techo de ~2,086 MB NO es el `--max-old-space-size=4096` que el Dockerfile
+      // pide: es el 2048 que nx le fija al fork del type-checker, y que PISA
+      // NODE_OPTIONS. La cadena, en node_modules:
+      //
+      //   apply-base-config.js:49   options.memoryLimit ??= 2048
+      //   apply-base-config.js:270  ForkTsCheckerWebpackPlugin({ memoryLimit })
+      //   rpc-worker.js:38          execArgv = [--max-old-space-size=<memoryLimit>]
+      //
+      // De ahí sale el nombre `RpcExitError`. ⭐ O sea que la api se venía compilando
+      // al 98 % de un techo que nadie eligió: el primer commit que agregara tipos la
+      // tiraba, y le tocó a OBS.0.3 (8 exports nuevos en el barril de platform-core).
+      //
+      // ⚠️ 3072 y no 4096 a propósito: lo medido en uso es 2,044 MB, así que esto da
+      // 50 % de aire y deja el PEOR caso 1 GB más abajo. En `md` el build compite con
+      // producción por la misma RAM y ya mató a `pg-prod` dos veces (ver [OPS.MEM.1]
+      // en el Dockerfile): acá el número que importa es el techo, no lo holgado.
+      memoryLimit: 3072,
     }),
     // DESPUÉS de NxAppWebpackPlugin: le quita el `loose: true` que nx hardcodea
     // en el swc-loader. Ver el comentario de la clase.
