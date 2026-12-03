@@ -419,7 +419,7 @@ export function esperaDe(p: PedidoPorAutorizar): string {
               <summary>Sus otros pedidos sin facturar · {{ dinero(p.otros_pedidos ?? 0) }}</summary>
               <table class="pa-facturas">
                 <caption class="sr-only">Otros pedidos del cliente que todavía no se facturan</caption>
-                <thead><tr><th scope="col">Pedido</th><th scope="col">Fecha</th><th scope="col" class="comm-num">Importe</th></tr></thead>
+                <thead><tr><th scope="col">Folio</th><th scope="col">Fecha</th><th scope="col" class="comm-num">Importe</th></tr></thead>
                 <tbody>
                   @for (o of p.otros_pedidos_detalle; track o.folio) {
                     <tr><td>{{ o.folio }}</td><td>{{ o.fecha }}</td><td class="comm-num">{{ dinero(o.importe) }}</td></tr>
@@ -693,7 +693,7 @@ export class FinanzasPorAutorizarComponent implements OnInit {
     ];
     // `[GP.A.5e]` Contado es una LISTA que se abre, no una frase. Hasta el 2026-12-03 su conteo se publicaba en una
     // oración suelta y no había forma de llegar a esos pedidos (Cruce 1: toda cifra publicada se tiene que recorrer).
-    if (d.contado.length) c.push({ label: 'De contado', value: d.contado.length, format: 'number', drill: 'contado' });
+    if (d.contado.length) c.push({ label: 'Pedidos de contado', value: d.contado.length, format: 'number', drill: 'contado' });
     // «Ya decididos», no «Ya decidiste»: la lista también trae los que autorizó sola la regla.
     // Sólo cuando hay: una cifra en cero no es trabajo, es ruido.
     if (d.decididos.length) c.push({ label: 'Ya decididos', value: d.decididos.length, format: 'number', drill: 'decididos' });

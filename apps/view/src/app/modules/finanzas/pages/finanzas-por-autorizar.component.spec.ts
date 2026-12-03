@@ -142,8 +142,8 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
       contado: [ped('9', 'CONTADO', [], { es_contado: true, cliente: 'CONTADO' })],
     }));
     const c = f.componentInstance;
-    expect(c.cifras().map((x) => x.label)).toContain('De contado');
-    expect(c.cifras().find((x) => x.label === 'De contado')?.drill).toBe('contado');
+    expect(c.cifras().map((x) => x.label)).toContain('Pedidos de contado');
+    expect(c.cifras().find((x) => x.label === 'Pedidos de contado')?.drill).toBe('contado');
     c.verLista('contado');
     f.detectChanges();
     expect(c.lista().map((p) => p.folio)).toEqual(['9']);
@@ -152,7 +152,7 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
 
   it('sin pedidos de contado, la tarjeta no aparece: un cero no es trabajo', () => {
     const f = crear(bandeja([ped('1', 'A', [])]));
-    expect(f.componentInstance.cifras().map((x) => x.label)).not.toContain('De contado');
+    expect(f.componentInstance.cifras().map((x) => x.label)).not.toContain('Pedidos de contado');
   });
 
   /**

@@ -3496,7 +3496,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'NO TOCAR', def: 'La marca de un cliente bloqueado. En Kepler no hay un campo para eso: la marca vive al principio del nombre del cliente y es por sucursal. A un cliente marcado no se le autoriza; si la marca ya no aplica, se quita en Kepler.' },
           { term: 'Ruta vecinal', def: 'El pedido lo capturó una ruta vecinal con el canal de telemarketing. No es un pedido de telemarketing ni pasa por esta bandeja: se lista aparte.' },
           { term: 'Viejo', def: 'Lleva más de dos días sin autorizarse. Medido en producción: un pedido de telemarketing se autoriza el mismo día o al siguiente; lo que sigue sin autorizar después es un uno por ciento que ya nadie va a surtir. Esos se listan aparte y no se autorizan solos.' },
-          { term: 'Contado', def: 'Venta de contado: no usa crédito, así que las condiciones de límite y vencido no le aplican. Tiene su propia tarjeta arriba, «De contado», que abre su lista; si no aparece, es que no hay ninguno esperando.' },
+          { term: 'Contado', def: 'Venta de contado: no usa crédito, así que las condiciones de límite y vencido no le aplican. Tiene su propia tarjeta arriba, «Pedidos de contado», que abre su lista; si no aparece, es que no hay ninguno esperando.' },
         ],
       },
       {
