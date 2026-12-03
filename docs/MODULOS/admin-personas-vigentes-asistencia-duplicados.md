@@ -1,0 +1,79 @@
+# Administración › Personas › Vigentes, Asistencia y «Por revisar»
+
+> `[AU.40]` `[AU.41]` `[AU.42]` · 2026-12-03 · 🔨 en código y probado, sin PR
+
+## El problema
+
+Medido en producción el 2026-12-03, en sólo lectura:
+
+- **La lista mezclaba a las dadas de baja.** Arriba decía «1,258 en el padrón · 1,065 sin puesto · 996 nunca
+  entraron», y en la primera página 27 de 50 filas eran cuentas dadas de baja. Entre las cuentas vigentes,
+  «sin puesto» son 518 (88 con acceso a la Suite).
+- **Los encabezados de la tabla salían a 16 px** en lugar de 11 px en mayúsculas, y la tabla no se apilaba
+  en celular. Causa: PrimeNG 22 **ignora `styleClass`** en `p-table` y `p-tag`, así que esas clases nunca
+  llegaban a la página. Hay 236 tablas más en la app con el mismo patrón (hallazgo aparte).
+- **Para saber cómo va una persona había que ir a RH** y buscarla plaza por plaza. Además, sus
+  incidencias no se podían buscar por su cuenta: la captura no guarda `user_id` (sólo 101 de 411 lo traen).
+- **La misma persona tenía varias cuentas.** De 710 cuentas vigentes, 76 personas tenían 2 o más (171
+  cuentas): en 58 sólo una entró a la Suite, en 6 entraron varias y en 12 ninguna. Suspender la cuenta que
+  sobra antes de pasarle su reloj la saca de la asistencia: 59 de las 71 cuentas a suspender habían checado
+  ese mes.
+
+## La solución
+
+1. **Filtro de Estado** que abre en «Vigentes» (activas + invitadas). Las cifras de arriba cuentan lo mismo
+   que muestra el filtro, y lo dicen. Las dadas de baja siguen a un clic.
+2. **Lista compacta:** una persona por renglón (usuario junto al nombre, departamento junto al puesto) y
+   los encabezados como dice su CSS.
+3. **Pestaña «Asistencia» en la ficha** (sólo para quien ve incidencias): las incidencias de los últimos 6
+   meses en todas sus plazas, con lo que está por calificar, sus faltas y sus días de vacaciones; y sus firmas
+   semanales. Es sólo lectura: capturar y calificar siguen en RH.
+4. **«Por revisar»** (sólo para quien administra cuentas): la misma persona con más de una cuenta.
+   - Donde entró una, ésa viene marcada; donde entraron varias, se puede **ver la huella** de cada cuenta
+     (cuántas filas la mencionan en el sistema) antes de elegir.
+   - «Se queda» **primero pasa el reloj** de la otra cuenta (el mismo «ligar» de RH › Relojes) y **sólo si
+     pasó la suspende**. La confirmación dice exactamente qué va a pasar.
+   - No se puede suspender un superadmin, ni la propia cuenta, ni una cuenta con reloj sin el permiso de
+     relojes.
+
+## Cómo quedó implementado
+
+| Capa | Dónde | Qué |
+|---|---|---|
+| API | `libs/trade/src/lib/users/estados-filtro.ts` | `GET /users?status=` acepta varios estados separados por coma |
+| API | `libs/hr/.../attendance-incidents.service.ts` · `deLaPersona()` | `GET hr/attendance/incidents/person?user_id=`: resuelve por los relojes ligados, no por `user_id` |
+| API | `libs/trade/src/lib/users/duplicados.ts` + `users.service.ts` · `duplicados()`, `huella()` | `GET /users/padron/duplicados` y `GET /users/padron/huella?ids=` (sólo leen) |
+| API | `users.service.ts` · `update()` | Cambiar `status` deja `estado_cambiado` en la Historia; nadie se suspende a sí mismo por `status`; el último superadmin también se protege por `status` |
+| Pantalla | `admin-personas.component.ts` | Filtro de Estado, lista compacta, sección «Por revisar» |
+| Pantalla | `persona-asistencia.component.ts`, `personas-duplicados.component.ts`, `unificar-cuentas.ts` | La pestaña y la sección; el orden «pasar reloj → suspender» es una función pura |
+
+No hay migraciones. No hay endpoints nuevos que escriban: «Se queda» usa dos que ya existían.
+
+## Por qué así
+
+- **Las checadas pasadas siguen a la persona** al pasar el reloj: el lector de asistencia une las
+  checadas por el enrolamiento, no por la cuenta (`attendance-reader.ts`). Por eso pasar el reloj es
+  suficiente y no hay que mover historia.
+- **El parecido es por nombre, no por un identificador**: en la base no hay RFC, CURP ni NSS. Por eso es una
+  sospecha que una persona confirma, nunca una unión automática.
+- **Donde varias entraron decide una persona con la huella a la vista.** En la fusión de septiembre
+  (`[ID.36]`), la cuenta más vieja no era la que trabajaba.
+
+## Cómo se probó
+
+- Unitarias: filtro de estado 5/5, agrupado 10/10, orden de «Se queda» 8/8, pestaña 4/4; cada una con su
+  prueba negativa en rojo. Módulo admin 47/47, usuarios 15/15, asistencia de RH 321/321.
+- **Contra base real** (`unificar-cuentas.db.spec.ts`, Postgres local, todo en una transacción que se
+  revierte): agrupa, pasa el reloj, suspende con evento, el padrón y las checadas siguen a la persona,
+  la huella mide y rechaza lo que no debe, y nadie se suspende a sí mismo (prueba negativa en rojo).
+- Contra producción, sólo lectura: la regla de agrupado da lo mismo que el barrido (76 · 171 · 6/58/12);
+  la consulta de incidencias cuadra con la búsqueda por plaza.
+- `check:pantalla -- admin`: 0 fallas nuevas; Personas cumple las 10 reglas.
+
+## Lo que falta
+
+- Ver la pantalla en local y el PR.
+- **Usar «Se queda» en producción** es una escritura sobre personas: la autoriza Edgar.
+- «No son la misma persona» no se guarda (pide una tabla nueva y su migración).
+- Las pruebas `.db.spec` no corren en el CI (no define `HR_DB_TEST_URL`).
+- Expediente, nómina y sobres en la ficha: pendientes de decisión.

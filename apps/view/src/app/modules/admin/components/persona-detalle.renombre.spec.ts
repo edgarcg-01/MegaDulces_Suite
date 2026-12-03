@@ -40,7 +40,8 @@ const montar = async (opts: { permiso?: boolean; yo?: string } = {}): Promise<Co
     providers: [
       ConfirmationService,
       { provide: AdminService, useValue: api },
-      { provide: PermissionsService, useValue: { has: () => opts.permiso ?? true, has$: () => opts.permiso ?? true } },
+      // `[AU.41]` hasAny$ gatea la pestaña Asistencia; aquí no se prueba, así que no se ofrece.
+      { provide: PermissionsService, useValue: { has: () => opts.permiso ?? true, has$: () => opts.permiso ?? true, hasAny$: () => () => false } },
       { provide: AuthService, useValue: { user: signal({ sub: opts.yo ?? 'admin', username: 'admin' }) } },
     ],
   }).compileComponents();

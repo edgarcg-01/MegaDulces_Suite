@@ -18,6 +18,8 @@ import type {
   ResponsabilidadesDePersona,
   RenombreDeUsuario,
   UsoDelUsuario,
+  DuplicadosDelPadron,
+  HuellaDeCuentas,
 } from '@megadulces/contracts';
 
 export type { RenombreDeUsuario, UsoDelUsuario };
@@ -39,6 +41,8 @@ export interface PadronQuery {
   kind?: string;
   activo?: boolean;
   zona?: string;
+  /** `[AU.40]` Uno o varios estados separados por coma: «active,invited» = vigentes. */
+  status?: string;
 }
 
 /** Ruta del catálogo para el selector de Personas. `[VK.8]` + su vendedor de Kepler, si está ligada. */
@@ -117,7 +121,23 @@ export class AdminService {
     if (q.kind) p = p.set('kind', q.kind);
     if (q.zona) p = p.set('zona', q.zona);
     if (q.activo !== undefined) p = p.set('activo', String(q.activo));
+    if (q.status) p = p.set('status', q.status);
     return this.http.get<PadronPagina<PersonaFila>>(this.users, { params: p });
+  }
+
+  /** `[AU.42]` La misma persona con 2+ cuentas vigentes, con sus relojes (pide USUARIOS_GESTIONAR). */
+  duplicados(): Observable<DuplicadosDelPadron> {
+    return this.http.get<DuplicadosDelPadron>(`${this.users}/padron/duplicados`);
+  }
+
+  /** `[AU.42]` La huella de 1 a 6 cuentas (bajo demanda: recorre ~67 tablas). */
+  huella(ids: string[]): Observable<HuellaDeCuentas> {
+    return this.http.get<HuellaDeCuentas>(`${this.users}/padron/huella`, { params: new HttpParams().set('ids', ids.join(',')) });
+  }
+
+  /** `[AU.42]` Suspender una cuenta (vuelve; no es baja). Mismo `PUT` que la ficha. */
+  suspender(id: string): Observable<PersonaFila> {
+    return this.http.put<PersonaFila>(`${this.users}/${id}`, { status: 'suspended' });
   }
 
   persona(id: string): Observable<PersonaFila> {

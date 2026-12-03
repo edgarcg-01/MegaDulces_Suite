@@ -31,6 +31,10 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { AdminService, OpcionCatalogo, RenombreDeUsuario } from '../admin.service';
 import { PersonaDetalleComponent } from '../components/persona-detalle.component';
+import { PersonasDuplicadosComponent } from '../components/personas-duplicados.component';
+
+/** `[AU.40]` Las cuentas vigentes: activas + invitadas (las invitadas son quienes sólo checan reloj). */
+export const ESTADO_VIGENTES = 'active,invited';
 
 /**
  * `[AU.2]` — El padrón: personas con un puesto, no credenciales con permisos.
@@ -46,7 +50,7 @@ import { PersonaDetalleComponent } from '../components/persona-detalle.component
     CommonModule, FormsModule, ButtonModule, TableModule, TagModule, ToastModule,
     ConfirmDialogModule, SelectModule, InputTextModule,
     MetricStripComponent, SidePeekComponent, LoadStateComponent,
-    FreshnessPillComponent, ContextHelpComponent, PersonaDetalleComponent,
+    FreshnessPillComponent, ContextHelpComponent, PersonaDetalleComponent, PersonasDuplicadosComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService, ConfirmationService],
@@ -101,6 +105,11 @@ import { PersonaDetalleComponent } from '../components/persona-detalle.component
         <p-select [options]="kindOpts" [ngModel]="fKind()" (ngModelChange)="fKind.set($event)"
                   (onChange)="onFiltro()" optionLabel="label"
                   optionValue="value" styleClass="ap-sel" appendTo="body" ariaLabel="Tipo de cuenta"></p-select>
+        <!-- [AU.40] Abre en «Vigentes»: sin este filtro la lista y las cifras sumaban las
+             548 cuentas dadas de baja (medido 2026-12-03: 27 de 50 filas de la primera página). -->
+        <p-select [options]="estadoOpts" [ngModel]="fEstado()" (ngModelChange)="fEstado.set($event)"
+                  (onChange)="onFiltro()" optionLabel="label"
+                  optionValue="value" styleClass="ap-sel ap-sel-estado" appendTo="body" ariaLabel="Estado"></p-select>
         <span class="ap-search">
           <i class="pi pi-search" aria-hidden="true"></i>
           <input pInputText type="search" [ngModel]="fSearch()"
@@ -126,7 +135,9 @@ import { PersonaDetalleComponent } from '../components/persona-detalle.component
                       [emptyCta]="hayFiltro() ? 'Limpiar filtros' : null"
                       emptyCtaIcon="pi pi-filter-slash"
                       (retry)="recargar()" (cta)="limpiarFiltros()" class="dt-scope">
-        <p-table [value]="filas()" [scrollable]="true" scrollHeight="flex" styleClass="p-datatable-sm ap-table dt-stack"
+        <!-- [AU.40] class + size, no styleClass: PrimeNG 22 ignora styleClass en p-table (medido en prod
+             el 2026-12-03: ni ap-table, ni p-datatable-sm, ni dt-stack llegaban al DOM). -->
+        <p-table [value]="filas()" [scrollable]="true" scrollHeight="flex" size="small" class="ap-table dt-stack"
                  [rowHover]="true" dataKey="id" [tableStyle]="{ 'min-width': '58rem' }"
                  [lazy]="true" [paginator]="total() > pageSize()" [rows]="pageSize()" [totalRecords]="total()"
                  [first]="(page() - 1) * pageSize()" (onLazyLoad)="paginar($any($event))">
@@ -145,11 +156,11 @@ import { PersonaDetalleComponent } from '../components/persona-detalle.component
                 tabindex="0" (keydown.enter)="abrirFicha(u)"
                 [attr.aria-label]="'Ficha de ' + (u.nombre || u.username)">
               <!-- [UIM.2] Apilado por campos: las 6 columnas son campos de UNA persona. -->
+              <!-- [AU.40] Una línea por persona: el usuario va junto al nombre y el departamento
+                   junto al puesto. Caben ~10 personas por pantalla donde cabían 6. -->
               <td class="ap-sticky dt-id" role="cell">
-                <div class="ap-persona">
-                  <span class="ap-nombre">{{ u.nombre || u.username }}</span>
-                  <span class="ap-user mono">&#64;{{ u.username }}</span>
-                </div>
+                <span class="ap-nombre">{{ u.nombre || u.username }}</span>
+                <span class="ap-user mono">&#64;{{ u.username }}</span>
               </td>
               <td role="cell" data-label="Puesto · Departamento">
                 @if (u.position_name) {
@@ -157,7 +168,7 @@ import { PersonaDetalleComponent } from '../components/persona-detalle.component
                 } @else {
                   <span class="ap-falta">sin puesto</span>
                 }
-                <span class="ap-sub">{{ u.department_name || '—' }}</span>
+                @if (u.department_name) { <span class="ap-sub"> · {{ u.department_name }}</span> }
               </td>
               <td role="cell" data-label="Perfil de acceso">
                 <span class="comm-code">{{ u.role_name || '—' }}</span>
@@ -175,16 +186,21 @@ import { PersonaDetalleComponent } from '../components/persona-detalle.component
               </td>
               <td role="cell" data-label="Estado">
                 @if (u.kind !== 'interno') {
-                  <p-tag [value]="claseDeCuenta(u.kind)" severity="secondary" styleClass="ap-chip"></p-tag>
+                  <p-tag [value]="claseDeCuenta(u.kind)" severity="secondary" class="ap-chip"></p-tag>
                 }
                 <p-tag [value]="estadoLabel(u.status)" [severity]="estadoTono(u.status)"
-                       styleClass="ap-chip"></p-tag>
+                       class="ap-chip"></p-tag>
               </td>
               <td class="ap-r comm-num dt-num" role="cell" data-label="Última entrada">{{ u.last_login_at ? (u.last_login_at | date: 'dd/MM/yy') : 'nunca' }}</td>
             </tr>
           </ng-template>
         </p-table>
       </app-load-state>
+
+      <!-- [AU.42] La misma persona con más de una cuenta: sólo para quien administra cuentas. -->
+      @if (puedeEscribir()) {
+        <app-personas-duplicados (cambio)="onUnificado($event)"></app-personas-duplicados>
+      }
 
       <p class="ap-foot">
         La lista está acotada a tu alcance y la búsqueda corre en el servidor: tolera acentos,
@@ -244,8 +260,19 @@ export class AdminPersonasComponent implements OnInit {
   readonly fDept = signal<string | null>(null);
   readonly fPuesto = signal<string | null>(null);
   readonly fKind = signal<string | null>('interno');
+  /** `[AU.40]` Estado del ciclo de vida. Por defecto las VIGENTES (activas + invitadas). */
+  readonly fEstado = signal<string | null>(ESTADO_VIGENTES);
 
   readonly buscar$ = new Subject<string>();
+
+  readonly estadoOpts = [
+    { label: 'Vigentes', value: ESTADO_VIGENTES },
+    { label: 'Activas', value: 'active' },
+    { label: 'Invitadas', value: 'invited' },
+    { label: 'Suspendidas', value: 'suspended' },
+    { label: 'Dadas de baja', value: 'terminated' },
+    { label: 'Todos los estados', value: null },
+  ];
 
   readonly kindOpts = [
     { label: 'Personas', value: 'interno' },
@@ -265,7 +292,8 @@ export class AdminPersonasComponent implements OnInit {
   ]);
 
   readonly hayFiltro = computed(
-    () => !!this.fSearch() || !!this.fDept() || !!this.fPuesto() || this.fKind() !== 'interno',
+    () => !!this.fSearch() || !!this.fDept() || !!this.fPuesto() || this.fKind() !== 'interno'
+      || this.fEstado() !== ESTADO_VIGENTES,
   );
 
   /**
@@ -277,7 +305,13 @@ export class AdminPersonasComponent implements OnInit {
   readonly kpis = computed<MetricStripItem[]>(() => {
     const r = this.resumen();
     const items: MetricStripItem[] = [
-      { label: 'En el padrón', value: this.total(), format: 'number' },
+      {
+        label: 'En el padrón',
+        value: this.total(),
+        format: 'number',
+        // [AU.40] Las cifras cuentan lo que muestra el filtro de estado: se dice cuál.
+        sub: this.estadoOpts.find((o) => o.value === this.fEstado())?.label.toLowerCase(),
+      },
       {
         label: 'Sin puesto',
         value: r.sin_puesto,
@@ -323,6 +357,8 @@ export class AdminPersonasComponent implements OnInit {
     this.fDept.set(q.get('dept'));
     this.fPuesto.set(q.get('puesto'));
     if (q.get('kind') !== null) this.fKind.set(q.get('kind'));
+    // `estado=todos` es «sin filtro»; sin el parámetro, las vigentes.
+    if (q.get('estado') !== null) this.fEstado.set(q.get('estado') === 'todos' ? null : q.get('estado'));
 
     this.api.departamentos().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => this.departamentos.set(d),
@@ -347,6 +383,7 @@ export class AdminPersonasComponent implements OnInit {
         department_code: this.fDept() || undefined,
         position_code: this.fPuesto() || undefined,
         kind: this.fKind() || undefined,
+        status: this.fEstado() || undefined,
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -378,6 +415,7 @@ export class AdminPersonasComponent implements OnInit {
         dept: this.fDept() || null,
         puesto: this.fPuesto() || null,
         kind: this.fKind() === 'interno' ? null : this.fKind(),
+        estado: this.fEstado() === ESTADO_VIGENTES ? null : (this.fEstado() ?? 'todos'),
       },
       queryParamsHandling: 'merge',
       replaceUrl: true,
@@ -397,6 +435,7 @@ export class AdminPersonasComponent implements OnInit {
     this.fDept.set(null);
     this.fPuesto.set(null);
     this.fKind.set('interno');
+    this.fEstado.set(ESTADO_VIGENTES);
     this.onFiltro();
   }
 
@@ -458,6 +497,12 @@ export class AdminPersonasComponent implements OnInit {
     this.toast.add({ severity: 'success', summary: 'Guardado', detail: msg, life: 4000 });
     this.peek.set(false);
     this.sel.set(null);
+    this.cargar();
+  }
+
+  /** `[AU.42]` Se unificó una persona: avisa y recarga (las cifras y la lista cambian). */
+  onUnificado(msg: string): void {
+    this.toast.add({ severity: 'success', summary: 'Listo', detail: msg, life: 6000 });
     this.cargar();
   }
 

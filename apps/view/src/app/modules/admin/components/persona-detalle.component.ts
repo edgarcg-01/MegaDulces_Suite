@@ -31,6 +31,7 @@ import type {
 import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { PersonaAccesoComponent } from './persona-acceso.component';
 import { PersonaDatosComponent } from './persona-datos.component';
+import { PersonaAsistenciaComponent } from './persona-asistencia.component';
 // ⚠️ Vive todavía en el módulo viejo; se muda con él cuando `[AU.7]` lo retire.
 import {
   SESSION_PRESETS,
@@ -54,7 +55,7 @@ import { opcionesDeZona, zonaGuardadaQueNoEsZona } from './zona-opciones';
  * sigue abierto con lo tecleado.
  */
 
-type Pestana = 'persona' | 'acceso' | 'datos' | 'responde' | 'historia';
+type Pestana = 'persona' | 'acceso' | 'datos' | 'asistencia' | 'responde' | 'historia';
 
 /**
  * `[AU.34]` ¿Es la misma persona con OTRO usuario y nada más distinto? Es lo que manda la página
@@ -72,6 +73,7 @@ export function soloCambioElUsuario(antes: PersonaFila | null | undefined, ahora
   imports: [
     CommonModule, FormsModule, RouterLink, ButtonModule, TagModule, SelectModule, InputTextModule,
     TextareaModule, SegmentedComponent, PersonaAccesoComponent, PersonaDatosComponent,
+    PersonaAsistenciaComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -511,6 +513,15 @@ export function soloCambioElUsuario(antes: PersonaFila | null | undefined, ahora
         }
       }
 
+      <!-- ── [AU.41] ASISTENCIA: incidencias y firmas (sólo lectura; se captura en RH) ── -->
+      @if (pestana() === 'asistencia') {
+        @if (!persona) {
+          <p class="pd-vacio">La asistencia se ve una vez que la persona existe.</p>
+        } @else {
+          <app-persona-asistencia [userId]="persona.id"></app-persona-asistencia>
+        }
+      }
+
       <!-- ── 4. DE QUÉ RESPONDE ────────────────────────────────────────── -->
       @if (pestana() === 'responde') {
         @if (!persona) {
@@ -752,13 +763,27 @@ export class PersonaDetalleComponent implements OnChanges {
   /** Copia mutable: `p-select` no acepta un `ReadonlyArray` en `[options]`. */
   readonly sesionOpts = [...SESSION_PRESETS];
 
-  readonly pestanas = computed<SegOption[]>(() => [
-    { label: 'Persona', value: 'persona' },
-    { label: 'Acceso', value: 'acceso' },
-    { label: 'Datos', value: 'datos' },
-    { label: 'Responde de', value: 'responde' },
-    { label: 'Historia', value: 'historia' },
-  ]);
+  /**
+   * `[AU.41]` «Asistencia» sólo para quien puede ver incidencias: las MISMAS cinco llaves que exige
+   * `GET hr/attendance/incidents/person` (VER_INCIDENCIAS en attendance.controller.ts). Sin ellas la
+   * pestaña no se ofrece: un 403 dentro de la ficha se leería como «la pantalla está rota».
+   */
+  readonly puedeVerAsistencia = this.perms.hasAny$(
+    Permission.HR_ATTENDANCE_VER, Permission.HR_INCIDENTS_CAPTURAR, Permission.HR_INCIDENTS_CALIFICAR,
+    Permission.HR_INCIDENTS_AUDITAR, Permission.HR_PERIOD_CLOSE,
+  );
+
+  readonly pestanas = computed<SegOption[]>(() => {
+    const ver = this.puedeVerAsistencia();
+    return [
+      { label: 'Persona', value: 'persona' },
+      { label: 'Acceso', value: 'acceso' },
+      { label: 'Datos', value: 'datos' },
+      ...(ver ? [{ label: 'Asistencia', value: 'asistencia' }] : []),
+      { label: 'Responde de', value: 'responde' },
+      { label: 'Historia', value: 'historia' },
+    ];
+  });
 
   readonly puestoOpts = computed(() =>
     this.puestos().map((p) => ({ label: p.name, value: p.code })),

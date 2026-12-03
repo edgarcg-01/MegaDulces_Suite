@@ -237,6 +237,13 @@ export class HrAttendanceController {
     return this.incidents.listar(q);
   }
 
+  @Get('incidents/person')
+  @RequireAnyPermission(...VER_INCIDENCIAS)
+  @ApiOperation({ summary: 'RH — las incidencias de UNA persona de la Suite, en todas sus plazas (ficha de Personas). Sin anuladas.' })
+  incidenciasDePersona(@Query() q: { user_id?: string; date_from?: string; date_to?: string }) {
+    return this.incidents.deLaPersona(q);
+  }
+
   @Get('incidents/:id/log')
   @RequireAnyPermission(...VER_INCIDENCIAS)
   @ApiOperation({ summary: 'RH — cada paso de una incidencia.' })

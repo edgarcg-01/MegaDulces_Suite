@@ -3,7 +3,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Observable } from 'rxjs';
 import type {
   HrAccionIncidencia, HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrAsistenciaResponse, HrBancoHorasExtraDto, HrCapturaIncidenciaBody, HrCierreDto, HrEstadoDia, HrEstadoIncidencia, HrSinIdentificarDto,
-  HrHorarioPersonaBody, HrIncidenciaDto, HrLotePendienteDto, HrOrdenesResponse, HrPasoIncidenciaDto, HrPersonaDirectorioDto, HrRelojBody,
+  HrHorarioPersonaBody, HrIncidenciaDto, HrIncidenciasDePersonaDto, HrLotePendienteDto, HrOrdenesResponse, HrPasoIncidenciaDto, HrPersonaDirectorioDto, HrRelojBody,
   HrRelojDto, HrRelojEstadoDto, HrSemaforoReloj, HrSiteDto, HrTipoIncidenciaDto,
   HrAltaPersonaBody, HrBajaPlazaBody, HrBajaPlazaDto, HrCrucesDto, HrFichaPlazaBody, HrFichaPlazaDto, HrLigarBody, HrLigarResultadoDto, HrPersonaBuscadaDto, HrSinPersonaResponse,
   HrArchivarPersonaBody, HrBajaLoteBody, HrBajaLoteResultadoDto, HrBajaResultadoDto, HrCatalogosFichaDto, HrFichaPersonaDto,
@@ -49,6 +49,11 @@ export class RhService {
 
   incidencias(q: { site_code: string; date_from: string; date_to: string; statuses?: string; person_code?: string }): Observable<HrIncidenciaDto[]> {
     return this.http.get<HrIncidenciaDto[]>(`${this.base}/incidents`, { params: this.params(q) });
+  }
+
+  /** `[AU.41]` Las incidencias de una persona de la Suite, en todas sus plazas (ficha de Personas). */
+  incidenciasDePersona(q: { user_id: string; date_from: string; date_to: string }): Observable<HrIncidenciasDePersonaDto> {
+    return this.http.get<HrIncidenciasDePersonaDto>(`${this.base}/incidents/person`, { params: this.params(q) });
   }
 
   bitacora(id: string): Observable<HrPasoIncidenciaDto[]> {

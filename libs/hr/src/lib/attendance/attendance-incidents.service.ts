@@ -7,6 +7,15 @@ import {
   type Accion, type BanderaIncidencia, type CapturaIncidencia, type EstadoIncidencia,
 } from './logic/incidencias';
 import { RE_FECHA } from './logic/fechas';
+import { numerosDe } from './attendance-firma-digital.service';
+
+const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `[AU.41]` Las incidencias de una persona, y con qué plaza y número se buscaron (si no tiene reloj, `plazas` va vacío). */
+export interface HrIncidenciasDePersona {
+  plazas: Array<{ site_code: string; person_code: string }>;
+  incidencias: FilaIncidencia[];
+}
 
 /**
  * Fase RH · `[RH.1.6]` — INCIDENCIAS: captura, flujo de 6 estados, bitácora y el candado de la
@@ -141,6 +150,35 @@ export class HrAttendanceIncidentsService {
            AND i.status IN (${estados.map(() => '?').join(', ')})${filtro}
          ORDER BY i.date_from, i.created_at`, params);
       return rows.map((r) => ({ ...r, banderas: banderasDe(r) }));
+    });
+  }
+
+  /**
+   * `[AU.41]` Las incidencias de UNA persona de la Suite, en todas sus plazas, de la más nueva a la más vieja (la
+   * pestaña Asistencia de su ficha en Personas). Se resuelve por los relojes ligados a su usuario (`numerosDe`, lo
+   * mismo que usan sus firmas), NO por `attendance_incidents.user_id`: la captura no lo llena. Medido en prod el
+   * 2026-12-03: 101 de 411 incidencias traen `user_id`; por la liga del reloj ligan las 411.
+   * Sin anuladas. Tope de 200 renglones: la ficha es un resumen; lo completo vive en RH › Incidencias.
+   */
+  async deLaPersona(f: { user_id?: string; date_from?: string; date_to?: string }): Promise<HrIncidenciasDePersona> {
+    if (!f.user_id || !RE_UUID.test(f.user_id) || !RE_FECHA.test(String(f.date_from)) || !RE_FECHA.test(String(f.date_to))) {
+      throw new BadRequestException('Faltan user_id, date_from y date_to (yyyy-MM-dd).');
+    }
+    const userId = f.user_id;
+    return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
+      const plazas = await numerosDe(trx, userId);
+      if (!plazas.length) return { plazas, incidencias: [] };
+      const pares = plazas.map(() => '(?, ?)').join(', ');
+      const params: string[] = [String(f.date_to), String(f.date_from), ...plazas.flatMap((p) => [p.site_code, p.person_code])];
+      const { rows } = await trx.raw<{ rows: FilaIncidencia[] }>(`
+        SELECT ${await this.selectFila(trx)}, quien.nombre AS person_name
+          FROM hr.attendance_incidents i${NOMBRE_EN_LA_PLAZA}
+         WHERE i.date_from <= ?::date AND i.date_to >= ?::date
+           AND i.status <> 'anulada'
+           AND (i.site_code, i.person_code) IN (VALUES ${pares})
+         ORDER BY i.date_from DESC, i.created_at DESC
+         LIMIT 200`, params);
+      return { plazas, incidencias: rows.map((r) => ({ ...r, banderas: banderasDe(r) })) };
     });
   }
 

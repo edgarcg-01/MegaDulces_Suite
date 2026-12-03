@@ -324,6 +324,16 @@ export interface HrIncidenciaDto {
   person_name?: string | null;
 }
 
+/**
+ * `[AU.41]` `GET /hr/attendance/incidents/person?user_id=&date_from=&date_to=` — las incidencias de UNA persona
+ * de la Suite en todas sus plazas (por los relojes ligados a su usuario), de la más nueva a la más vieja, sin
+ * anuladas, máximo 200. `plazas` vacío = la persona no tiene reloj ligado (no es lo mismo que «sin incidencias»).
+ */
+export interface HrIncidenciasDePersonaDto {
+  plazas: Array<{ site_code: string; person_code: string }>;
+  incidencias: HrIncidenciaDto[];
+}
+
 /** `POST /hr/attendance/incidents`. */
 export interface HrCapturaIncidenciaBody {
   site_code: string;
