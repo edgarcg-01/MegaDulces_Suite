@@ -94,11 +94,11 @@ mes** en 2026. Lo que cambió es **qué registra Kepler**, no qué propaga.
 
 | # | Decisión | Recomendación de Claude | ✅ firma |
 |---|---|---|---|
-| **D10** | ¿La Suite sólo da de alta, o también **cambia** la ficha? | **También cambia.** El alta ya propaga sola; lo único que cierra la divergencia (104 nombres, 147 RFC) es que el cambio salga de un solo lugar. Sin esto, «ser el concentrador» no mejora nada medible | ⬜ |
-| **D11** | ¿Se cierra la forma `md_cat_cli.kpl` en Kepler para que no haya **dos** maestros? | **Todavía no.** Primero el canario de una sucursal con tope de 1/día; cerrarla recién cuando la Suite haya escrito en las 10 sin incidente. Cerrarla es trabajo de Sistemas, no nuestro | ⬜ |
-| **D12** | Las **74 claves que hoy son dos clientes distintos**, ¿qué se hace con ellas? | **No fusionar en automático.** La Suite las **declara** en una lista para que Crédito y Cobranza dictamine una por una. Un merge automático mezcla saldos de dos personas | ⬜ |
-| **D13** | ¿Qué se hace con el concentrador `SC`? | ⚠️ **Reemplazada el mismo día, al medir.** La primera versión decía «que entre a la ingesta como décima base». Medido después: `pv_suc_ip` trae a `SC` **sin host, sin puerto, sin nada**, mientras las nueve sucursales traen los suyos. No hay dirección que configurar ni base que replicar. Recomiendo: **el concentrador es OPCIONAL y se DECLARA**, igual que en `[CXC.48]`, y la colisión de clave se vuelve imposible por diseño (§5.3) en vez de evitarse escribiendo en él. Para Sistemas queda **una pregunta, no una tarea**: ¿dónde corre el Sistema Concentrador y tiene base propia? | ⬜ |
-| **D14** | ¿La Suite deja de tomar el consecutivo de Kepler y usa un **bloque propio** por zona? | **Sí** (§5.3). Es lo único que quita la dependencia de `SC` sin pedirle nada a nadie. Aire medido: **8,849 a 9,747 claves libres** en cada serie, contra ~110 altas al mes en la zona más activa | ⬜ |
+| **D10** | ¿La Suite sólo da de alta, o también **cambia** la ficha? | **También cambia.** El alta ya propaga sola; lo único que cierra la divergencia (104 nombres, 147 RFC) es que el cambio salga de un solo lugar. Sin esto, «ser el concentrador» no mejora nada medible | ✅ **Edgar, 2026-12-03: «aprobado, hazlo»** |
+| **D11** | ¿Se cierra la forma `md_cat_cli.kpl` en Kepler para que no haya **dos** maestros? | **Todavía no.** Primero el canario de una sucursal con tope de 1/día; cerrarla recién cuando la Suite haya escrito en las 10 sin incidente. Cerrarla es trabajo de Sistemas, no nuestro | ✅ **Edgar, 2026-12-03: «aprobado, hazlo»** |
+| **D12** | Las **74 claves que hoy son dos clientes distintos**, ¿qué se hace con ellas? | **No fusionar en automático.** La Suite las **declara** en una lista para que Crédito y Cobranza dictamine una por una. Un merge automático mezcla saldos de dos personas | ✅ **Edgar, 2026-12-03: «aprobado, hazlo»** |
+| **D13** | ¿Qué se hace con el concentrador `SC`? | ⚠️ **Reemplazada el mismo día, al medir.** La primera versión decía «que entre a la ingesta como décima base». Medido después: `pv_suc_ip` trae a `SC` **sin host, sin puerto, sin nada**, mientras las nueve sucursales traen los suyos. No hay dirección que configurar ni base que replicar. Recomiendo: **el concentrador es OPCIONAL y se DECLARA**, igual que en `[CXC.48]`, y la colisión de clave se vuelve imposible por diseño (§5.3) en vez de evitarse escribiendo en él. Para Sistemas queda **una pregunta, no una tarea**: ¿dónde corre el Sistema Concentrador y tiene base propia? | ✅ **Edgar, 2026-12-03: «aprobado, hazlo»** |
+| **D14** | ¿La Suite deja de tomar el consecutivo de Kepler y usa un **bloque propio** por zona? | **Sí** (§5.3). Es lo único que quita la dependencia de `SC` sin pedirle nada a nadie. Aire medido: **8,849 a 9,747 claves libres** en cada serie, contra ~110 altas al mes en la zona más activa | ✅ **Edgar, 2026-12-03: «aprobado, hazlo»** |
 
 ---
 
@@ -220,6 +220,20 @@ sin dirección. Mientras no se sepa, el diseño **no depende de él** — y por 
 
 ## 7. Bitácora
 
+- **2026-12-03** · Edgar: *«aprobado, hazlo»* sobre D10–D14. Construido en el mismo día:
+  **(a)** el concentrador pasó a opcional —y con eso se quitó el freno que tenía parada la escritura
+  entera: el `bloqueoDeEscritura` exigía las 10 conexiones, y `SC` no tiene dirección—;
+  **(b)** la clave toma el bloque propio (`PISO_SUITE`: 5000 de contado, 500 de crédito);
+  **(c)** `omitida` entró al contrato y no cuenta como escrita en ningún conteo;
+  **(d)** la vista de divergencia (§5.5), ejercida contra prod: **848 renglones en 312 claves, 472 ms**,
+  con sus dos controles.
+  ⚠️ **Lo que NO se hizo todavía**: unificar los dos adaptadores en un solo primitivo (§5.1) —se
+  alineó la regla, no se fusionó el código—, el canario, el cambio de ficha y su pantalla.
+  ⛔ **Las pruebas de frontend quedaron NO MEDIDAS**: el entorno de Angular está roto en todo el
+  árbol compartido (134 de 134 en rojo en un módulo que nadie tocó, `TestBed.initTestEnvironment`),
+  porque `node_modules` es del 2026-11-24 y le faltan **29 de 213** dependencias declaradas, entre
+  ellas `reflect-metadata`. Reinstalar es decisión de una persona: en el checkout compartido le
+  tumba las pruebas a las siete sesiones mientras corre.
 - **2026-12-03** · Edgar: *«ahora nosotros seremos el concentrador»*. Medido el estado del maestro en
   prod (sólo lectura) y escrito este anexo. Una medición intermedia (la bitácora `kdlogmov`) se
   **descartó por fallar su control** y queda registrada en §2 para que nadie la repita.

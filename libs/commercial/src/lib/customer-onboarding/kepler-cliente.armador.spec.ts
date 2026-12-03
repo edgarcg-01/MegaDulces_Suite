@@ -54,32 +54,56 @@ describe('[ALC.1.6] la clave: serie por zona y por crédito', () => {
     expect(serieDe('', true)).toBeNull();
   });
 
-  it('el siguiente consecutivo ignora lo que no es de la serie (6 dígitos, O, TI, otra zona)', () => {
+  /**
+   * ⚠️ `[ALC.7.1c]` **Estas pruebas fijaban el consecutivo de Kepler y cambiaron el 2026-12-03**
+   * (D14, Edgar): la Suite cuenta en su **bloque propio** (`PISO_SUITE`: 5000 de contado, 500 de
+   * crédito), porque el concentrador `SC` —al que no tenemos dirección— sigue dando altas y podría
+   * asignar después la misma clave a otro cliente, pisando nuestra ficha en silencio.
+   */
+  it('el siguiente consecutivo arranca en el BLOQUE de la Suite, no donde va Kepler', () => {
     const existentes = ['21053', ' 21054 ', '2105', '210540', 'C2120', 'CR2017', 'TI009', '30232', 'CR002'];
-    expect(siguienteClave(serieDe('20000', false)!, existentes)).toEqual({ ok: true, clave: '21055' });
-    expect(siguienteClave(serieDe('30000', true)!, existentes)).toEqual({ ok: true, clave: 'CR3001' });
-    expect(siguienteClave(serieDe('10000', false)!, [])).toEqual({ ok: true, clave: '10001' });
-    expect(siguienteClave(serieDe('10000', true)!, [])).toEqual({ ok: true, clave: 'CR1001' });
+    // ⛔ Kepler va en 21054 y la Suite NO toma 21055: toma el primero de su bloque.
+    expect(siguienteClave(serieDe('20000', false)!, existentes)).toEqual({ ok: true, clave: '25000' });
+    expect(siguienteClave(serieDe('30000', true)!, existentes)).toEqual({ ok: true, clave: 'CR3500' });
+    expect(siguienteClave(serieDe('10000', false)!, [])).toEqual({ ok: true, clave: '15000' });
+    expect(siguienteClave(serieDe('10000', true)!, [])).toEqual({ ok: true, clave: 'CR1500' });
   });
 
-  it('crédito: el consecutivo cuenta las C viejas y las CR (C1120 y CR1066 → CR1121); la clave nueva es CR', () => {
-    expect(siguienteClave(serieDe('10000', true)!, ['C1120', 'CR1066', 'C1119'])).toEqual({ ok: true, clave: 'CR1121' });
-    expect(siguienteClave(serieDe('20000', true)!, ['C2120', 'CR2017'])).toEqual({ ok: true, clave: 'CR2121' });
-    expect(siguienteClave(serieDe('30000', true)!, ['CR3105', 'C3111'])).toEqual({ ok: true, clave: 'CR3112' });
-    expect(enSerie(serieDe('10000', true)!, 'CR1121')).toBe(true);
-    expect(enSerie(serieDe('10000', true)!, 'C1121'), 'una clave nueva de crédito no es C').toBe(false);
+  it('dentro del bloque sí es consecutivo, y las claves de Kepler de abajo no lo mueven', () => {
+    expect(siguienteClave(serieDe('20000', false)!, ['25000', '25001', '21054'])).toEqual({ ok: true, clave: '25002' });
+    expect(siguienteClave(serieDe('10000', true)!, ['CR1500', 'C1120'])).toEqual({ ok: true, clave: 'CR1501' });
   });
 
-  it('NEGATIVA: contar sólo las CR repetiría el número de otro cliente (CR1067 con C1067 ya ocupada)', () => {
+  it('⛔ CONTROL: el bloque está VACÍO en Kepler, así que ninguna clave viva cae dentro', () => {
+    // Medido en prod el 2026-12-03: cero claves `[123][5-9]###` y cero `CR?[123][5-9]##`.
+    for (const viva of ['10828', '21150', '30252', 'C1120', 'CR1136', 'CR2123', 'CR3112']) {
+      const contado = /^[123][0-9]{4}$/.test(viva);
+      const piso = contado ? 5000 : 500;
+      const n = Number(viva.slice(contado ? 1 : -3));
+      expect(n < piso, `${viva} no debe caer en el bloque de la Suite`).toBe(true);
+    }
+  });
+
+  it('crédito: dentro del bloque, el consecutivo sigue contando las C viejas y las CR', () => {
+    expect(siguienteClave(serieDe('10000', true)!, ['C1520', 'CR1466', 'C1119'])).toEqual({ ok: true, clave: 'CR1521' });
+    expect(siguienteClave(serieDe('20000', true)!, ['C2520', 'CR2017'])).toEqual({ ok: true, clave: 'CR2521' });
+    expect(enSerie(serieDe('10000', true)!, 'CR1521')).toBe(true);
+    expect(enSerie(serieDe('10000', true)!, 'C1521'), 'una clave nueva de crédito no es C').toBe(false);
+  });
+
+  it('NEGATIVA: contar sólo las CR daría CR1520, que ya es de otro cliente como C1520', () => {
     const s = serieDe('10000', true)!;
     const soloCR = { ...s, cuenta: s.regex };
-    expect(siguienteClave(soloCR, ['C1120', 'CR1066'])).toEqual({ ok: true, clave: 'CR1067' });
-    expect(siguienteClave(s, ['C1120', 'CR1066'])).not.toEqual({ ok: true, clave: 'CR1067' });
+    // Con el instrumento roto a propósito (sólo `CR`), la última vista es CR1519 → propone CR1520…
+    expect(siguienteClave(soloCR, ['C1520', 'CR1519'])).toEqual({ ok: true, clave: 'CR1520' });
+    // …y ese número YA está ocupado por C1520. La serie buena cuenta las dos formas y salta a CR1521.
+    expect(siguienteClave(s, ['C1520', 'CR1519'])).toEqual({ ok: true, clave: 'CR1521' });
   });
 
-  it('NEGATIVA: la serie llena no se desborda a la de otra zona', () => {
+  it('NEGATIVA: el bloque lleno NO se desborda a la serie de otra zona', () => {
     const r = siguienteClave(serieDe('20000', false)!, ['29999']);
     expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.motivo, 'dice qué bloque se acabó, no «la serie»').toContain('25000');
     expect(enSerie(serieDe('20000', false)!, '30000')).toBe(false);
   });
 

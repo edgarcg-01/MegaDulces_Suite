@@ -36,8 +36,8 @@ interface FilaEscritura extends SucursalEscrituraAlta {
  * sucursales una o varias… y en un futuro poder editarlo»*).
  *
  * Las cinco preguntas (skill `diseno` §0b), contestadas antes de la plantilla:
- *  1. Al entrar: en una línea, cuántas sucursales escriben hoy y si el concentrador contesta —sin
- *     él no escribe NINGUNA—. Debajo, una zona por bloque: La Piedad, Zamora, Morelia.
+ *  1. Al entrar: en una línea, cuántas sucursales escriben hoy y dónde quedó el concentrador.
+ *     Debajo, una zona por bloque: La Piedad, Zamora, Morelia.
  *  2. No se ve: las diez conexiones una por una (sólo se dice cuál falta), el historial de cambios,
  *     ni los otros tipos de escritura a Kepler (compras y traspasos viven en su pantalla, enlazada).
  *  3. Acceso: la sucursal por NOMBRE, nunca por clave; un interruptor por sucursal para la de a una
@@ -48,7 +48,7 @@ interface FilaEscritura extends SucursalEscrituraAlta {
  *  5. Le toca a esta pantalla: quien da de alta en Kepler es quien decide dónde se escribe. Ver, lo
  *     puede quien ve la bandeja (para entender el freno); cambiar, sólo la llave que escribe.
  *
- * Jerarquía: primario = cuántas escriben y si el concentrador contesta · secundario = el renglón de
+ * Jerarquía: primario = cuántas escriben y dónde quedó el concentrador · secundario = el renglón de
  * cada sucursal · terciario = el tope, las altas de hoy y quién lo cambió.
  *
  * ⛔ «Encendida» no es «escribe»: cuando falta una conexión, el renglón lo DICE en vez de pintarse
@@ -73,11 +73,6 @@ interface FilaEscritura extends SucursalEscrituraAlta {
           <app-metric-strip [items]="metricas()" ariaLabel="Sucursales que dan de alta clientes en Kepler" />
           <app-freshness-pill measures="fetch" [since]="leidoEn()" label="estado leído" />
         </div>
-        @if (!tablero()?.concentrador?.configurado) {
-          <p class="ae-alerta" role="alert">
-            Sin conexión al concentrador no se escribe en ninguna sucursal, esté encendida o no.
-          </p>
-        }
         @if (tablero() && !tablero()!.migrada) {
           <p class="ae-alerta" role="status">El interruptor todavía no está en esta base: aquí no se puede cambiar nada.</p>
         }
@@ -141,11 +136,10 @@ interface FilaEscritura extends SucursalEscrituraAlta {
                   <p-toggleswitch [ngModel]="f.encendida" [disabled]="!f.editable || !!guardando()"
                                   (ngModelChange)="unaSucursal(f, $event)"
                                   [ariaLabel]="'Alta de clientes en Kepler desde ' + nombre(f.sucursal)" />
-                  <!-- ⛔ «Encendida» no es «escribe»: sin concentrador no escribe NINGUNA, y el
+                  <!-- ⛔ «Encendida» no es «escribe»: si la base de esa sucursal no contesta, el
                        renglón lo dice en vez de pintarse como si escribiera. -->
-                  <span [class.ae-on]="f.encendida && escribeHoy()">{{ f.encendida ? (escribeHoy() ? 'Escribe' : 'No escribe') : 'Apagada' }}</span>
+                  <span [class.ae-on]="escribe(f)">{{ f.encendida ? (escribe(f) ? 'Escribe' : 'No escribe') : 'Apagada' }}</span>
                 </div>
-                @if (f.encendida && !escribeHoy()) { <div class="ae-falta">Encendida, pero falta el concentrador</div> }
                 @if (f.falta) { <div class="ae-falta">{{ f.encendida ? 'Rebota: ' : '' }}{{ f.falta }}</div> }
               </td>
               <td role="cell" data-label="Tope por día" class="comm-num dt-num">
@@ -223,26 +217,46 @@ export class AltaClientesEscrituraComponent {
     (this.tablero()?.zonas ?? []).flatMap((z) => z.sucursales.map((s) => ({ ...s, zona: z.zona, zona_nombre: z.nombre }))));
   readonly encendidas = computed(() => this.filas().filter((f) => f.encendida).length);
   /**
-   * ⛔ Sin concentrador no escribe NINGUNA, esté encendida o no. Publicar «9 de 9 escriben» con el
-   * concentrador caído es afirmar lo que no es (estándar, capa Veracidad): medido en prod el
-   * 2026-12-02, el panel decía «9 de 9» mientras el concentrador no contestaba y cero altas salían.
+   * ⛔ «Encendida» no es «escribe»: una sucursal encendida cuya base no contesta **no escribe**, y
+   * el renglón lo dice en vez de pintarse verde.
+   *
+   * ⚠️ **Esto se midió al revés dos veces, y las dos veces el panel mintió.** El 2026-12-02 decía
+   * «9 de 9 escriben» con cero altas saliendo; el arreglo ató la cifra al concentrador, y el
+   * 2026-12-03 se midió que el concentrador **no tiene dirección en Kepler** y pasó a ser opcional
+   * (`[ALC.7.1b]`): atarla a él diría «0 de 9» justo cuando las nueve sí escriben. La cifra se ata
+   * ahora **a la conexión de cada sucursal**, que es lo que de verdad decide si esa fila escribe.
    */
-  readonly escribeHoy = computed(() => this.tablero()?.concentrador?.configurado === true);
-  /** Q.1 — la respuesta primero: cuántas escriben, cuántas altas van hoy y si el concentrador contesta. */
-  readonly metricas = computed<MetricStripItem[]>(() => [
-    {
-      label: 'Sucursales que escriben',
-      value: `${this.escribeHoy() ? this.encendidas() : 0} de ${this.filas().length}`,
-      tone: this.escribeHoy() ? 'default' : 'bad',
-      sub: this.escribeHoy() ? undefined : `${this.encendidas()} encendidas, pero el concentrador no contesta`,
-    },
-    { label: 'Altas escritas hoy', value: this.filas().reduce((a, f) => a + f.altas_hoy, 0), format: 'number' },
-    {
-      label: 'Concentrador',
-      value: this.tablero()?.concentrador?.configurado ? 'Conectado' : 'Sin conexión',
-      tone: this.tablero()?.concentrador?.configurado ? 'ok' : 'bad',
-    },
-  ]);
+  /**
+   * ⚠️ `conexion_ok` dice que la conexión está CONFIGURADA, no que la base haya contestado: el
+   * servidor lo deriva de que exista `KEPLER_PUSH_URL_NN`, sin conectarse. Por eso «Escribe» se
+   * ata además a `falta`, que recoge todo lo demás que impediría escribir (el interruptor sin
+   * migrar, la sucursal sin zona de clientes). Lo que no sabemos —si Kepler está arriba ahora
+   * mismo— no se afirma desde aquí: lo dice el resultado del alta, base por base.
+   */
+  escribe(f: FilaEscritura): boolean { return f.encendida && f.conexion_ok && !f.falta; }
+  readonly escriben = computed(() => this.filas().filter((f) => this.escribe(f)).length);
+  /** Q.1 — la respuesta primero: cuántas escriben, cuántas altas van hoy y dónde está el concentrador. */
+  readonly metricas = computed<MetricStripItem[]>(() => {
+    const sinConexion = this.encendidas() - this.escriben();
+    const sc = this.tablero()?.concentrador;
+    return [
+      {
+        label: 'Sucursales que escriben',
+        value: `${this.escriben()} de ${this.filas().length}`,
+        tone: this.escriben() === 0 ? 'bad' : sinConexion > 0 ? 'warn' : 'default',
+        sub: sinConexion > 0 ? `${sinConexion} encendida(s) cuya base no contesta` : undefined,
+      },
+      { label: 'Altas escritas hoy', value: this.filas().reduce((a, f) => a + f.altas_hoy, 0), format: 'number' },
+      {
+        // ⛔ No es una falla: Kepler no publica su dirección. Pintarlo rojo manda a buscar un
+        // problema que no existe; callarlo sería peor. Se dice, en gris, con su motivo.
+        label: 'Concentrador',
+        value: sc?.configurado ? 'Conectado' : 'No se escribe',
+        tone: sc?.configurado ? 'ok' : 'muted',
+        sub: sc?.configurado ? undefined : 'Kepler no publica su dirección; las sucursales no lo necesitan',
+      },
+    ];
+  });
   readonly puedeEditar = computed(() => this.tablero()?.puede_editar === true && this.tablero()?.migrada === true);
 
   /** Las sucursales marcadas para cambiarlas de una vez: Edgar pidió «una o varias». */
