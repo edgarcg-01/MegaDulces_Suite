@@ -70,7 +70,24 @@ No hay migraciones. No hay endpoints nuevos que escriban: «Se queda» usa dos q
   la consulta de incidencias cuadra con la búsqueda por plaza.
 - `check:pantalla -- admin`: 0 fallas nuevas; Personas cumple las 10 reglas.
 
+## Segunda ronda (mismo día): ficha compacta, Asistencia completa y Expediente
+
+`[AU.43]` `[AU.44]` `[AU.45]`
+
+- **Ficha compacta:** puesto, departamento y jefe arriba; la cuenta (usuario, contraseña, sesiones) en un bloque
+  plegable al final. No se quitó ningún campo.
+- **Asistencia:** el horario que RH asignó en cada plaza (labora, comida, descanso), los últimos 7 días con la hora
+  de entrada y salida, los cruces de 30 días, la jornada legal del año y un botón «Capturar» que abre el mismo
+  formulario de RH. Retardos y faltas no se recalculan: los califica RH con sus tolerancias.
+- **Expediente:** los 12 documentos de la persona (los mismos casilleros que Reclutamiento), cuáles faltan, verlos,
+  subirlos y retirarlos con motivo. Tabla nueva `hr.person_documents` (migración `20261203164127_au45_expediente_persona`)
+  y llaves propias `HR_EXPEDIENTE_VER` / `HR_EXPEDIENTE_GESTIONAR`, sin repartir.
+
+Para probarlo en local: `node scripts/semilla-local-personas.js` (Ana tiene horario; Laura cruza entre dos plazas).
+
 ## Lo que falta
+
+- **La migración del expediente en producción** y **a quién se reparten sus llaves**: los decide Edgar.
 
 - Ver la pantalla en local y el PR.
 - **Usar «Se queda» en producción** es una escritura sobre personas: la autoriza Edgar.

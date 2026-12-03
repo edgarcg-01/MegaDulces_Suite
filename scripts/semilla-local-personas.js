@@ -34,6 +34,8 @@ const SID_PROD = '7688376744939610156';
 const PREFIJO = 'prueba.au42.';
 const SITIO = 'prueba-au42';
 const SERIE = 'PRUEBAAU42';
+/** Una segunda plaza: para que Laura cheque en dos sedes el mismo día (cruces). */
+const SITIO2 = 'prueba-au42-b';
 
 function destinoLocal() {
   const env = fs.readFileSync(path.join(REPO, '.env'), 'utf8');
@@ -57,7 +59,8 @@ async function limpiar(c) {
   const n = {};
   n.incidencias = (await c.query(`DELETE FROM hr.attendance_incident_log WHERE tenant_id=$1 AND incident_id IN (SELECT id FROM hr.attendance_incidents WHERE tenant_id=$1 AND site_code=$2)`, [TENANT, SITIO])).rowCount;
   n.incidencias = (await c.query(`DELETE FROM hr.attendance_incidents WHERE tenant_id=$1 AND site_code=$2`, [TENANT, SITIO])).rowCount;
-  n.fichas = (await c.query(`DELETE FROM hr.person_site_profiles WHERE tenant_id=$1 AND site_code=$2`, [TENANT, SITIO])).rowCount;
+  n.horarios = (await c.query(`DELETE FROM hr.person_schedules WHERE tenant_id=$1 AND site_code IN ($2, $3)`, [TENANT, SITIO, SITIO2])).rowCount;
+  n.fichas = (await c.query(`DELETE FROM hr.person_site_profiles WHERE tenant_id=$1 AND site_code IN ($2, $3)`, [TENANT, SITIO, SITIO2])).rowCount;
   // ⛔ Las checadas NO se borran (regla RH.15.1 de la base: son registro de asistencia). Por eso la plaza, sus
   // dos relojes y sus checadas se QUEDAN y se reusan al volver a sembrar; sin enrolamientos no son de nadie.
   if (devs.length) {
@@ -119,6 +122,17 @@ async function sembrar(c) {
   await cuenta('lbracamontes2', 'Bracamontes Ibarra Laura Prueba', 'vendedor_ruta', 'active', 100);
   await ligar(lb, '301', [A]);
   await checar('301', [0, 1, 2]);
+  // Laura también checa en una SEGUNDA plaza hoy y ayer (a mediodía): son 2 días de cruce.
+  const s2 = await c.query(`SELECT 1 FROM hr.attendance_sites WHERE tenant_id=$1 AND code=$2`, [TENANT, SITIO2]);
+  if (!s2.rowCount) await c.query(`INSERT INTO hr.attendance_sites (tenant_id, code, name, warehouse_code) VALUES ($1, $2, 'Plaza de Prueba AU42 B', '04')`, [TENANT, SITIO2]);
+  const yaC = await c.query(`SELECT id FROM hr.attendance_devices WHERE tenant_id=$1 AND serial_number=$2`, [TENANT, SERIE + 'C']);
+  const C = yaC.rowCount ? yaC.rows[0].id : (await c.query(`INSERT INTO hr.attendance_devices (tenant_id, serial_number, site_code, label) VALUES ($1,$2,$3,'Reloj de prueba C') RETURNING id`, [TENANT, SERIE + 'C', SITIO2])).rows[0].id;
+  await c.query(`INSERT INTO hr.device_enrollments (tenant_id, device_id, device_user_id, device_name, user_id, match_status) VALUES ($1,$2,'77','PRUEBA 77',$3,'confirmado')`, [TENANT, C, lb]);
+  for (const n of [0, 1]) {
+    const t = new Date(); t.setDate(t.getDate() - n); t.setUTCHours(13 + 6, 30, 0, 0);
+    if (t > new Date()) continue;
+    await c.query(`INSERT INTO hr.attendance_logs (tenant_id, device_id, device_user_id, punched_at, punched_local) VALUES ($1,$2,'77',$3,$4) ON CONFLICT DO NOTHING`, [TENANT, C, t, local(t)]);
+  }
 
   // 3. Ninguna entró
   await cuenta('pzubieta', 'Pedro Zubieta Gil Prueba', 'sin_acceso', 'invited', null);
@@ -128,6 +142,10 @@ async function sembrar(c) {
   const al = await cuenta('aledesma', 'Ana Ledesma Quiroz Prueba', 'cajero', 'active', 1);
   await ligar(al, '405', [A]);
   await checar('405', [0, 1, 3, 4, 7, 8]);
+  // Su horario asignado por RH: lun–vie 9 a 18, comida 60 min, y sábado 9 a 14.
+  await c.query(`INSERT INTO hr.person_schedules (tenant_id, site_code, person_code, user_id, shift_starts, ends_at, lunch_minutes, works_saturday,
+                   saturday_starts_at, saturday_ends_at, confirmed_by_name, created_at, updated_at)
+                 VALUES ($1,$2,'405',$3,ARRAY['09:00']::time[],'18:00',60,true,'09:00','14:00','semilla de prueba',now(),now())`, [TENANT, SITIO, al]);
   const inc = (tipo, desde, hasta, status, extra = {}) => c.query(`
       INSERT INTO hr.attendance_incidents (tenant_id, site_code, person_code, incident_type, date_from, date_to, status, note,
              created_by_name, rated_by_name, rated_at, rejection_reason, voided_by_name, voided_at, void_reason)

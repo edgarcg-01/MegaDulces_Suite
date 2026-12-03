@@ -148,6 +148,11 @@ export enum Permission {
   // `[RH.2.3]`: hasta entonces gatean la API y están en `SIN_REPARTIR` del candado de reparto.
   HR_RECRUITMENT_VER = 'HR_RECRUITMENT_VER',
   HR_RECRUITMENT_GESTIONAR = 'HR_RECRUITMENT_GESTIONAR',
+  // `[AU.45]` El EXPEDIENTE de una persona (CV, INE, CURP, RFC, NSS, cuenta bancaria, contrato…): datos personales
+  // sensibles, por eso con llaves PROPIAS y no con las de Personas. Nacen SIN repartir: hasta que Edgar decida a quién,
+  // sólo los roles de plataforma las pasan.
+  HR_EXPEDIENTE_VER = 'HR_EXPEDIENTE_VER',
+  HR_EXPEDIENTE_GESTIONAR = 'HR_EXPEDIENTE_GESTIONAR',
 
   // Módulo: Tienda — verificador de precios de mostrador (kiosco con lector de barras).
   // Sólo lectura de precio de venta: nunca costo ni margen. Los endpoints que consume

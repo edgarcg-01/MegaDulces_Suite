@@ -171,6 +171,18 @@ export interface HrDocumentoNuevo {
   file_base64: string;
 }
 
+/**
+ * `[AU.45]` `GET /hr/people/:userId/expediente` — el expediente de una persona de la Suite: los 12 casilleros
+ * (los mismos de Reclutamiento), sus documentos (vigentes y retirados; la URL firmada dura 10 min) y qué obligatorios
+ * le faltan. Subir: `POST …/documents` con `HrDocumentoNuevo`. Retirar: `POST …/documents/retire` con llave y motivo.
+ */
+export interface HrExpedientePersonaDto {
+  user_id: string;
+  casilleros: HrCasilleroDto[];
+  documentos: HrDocumentoDto[];
+  faltantes: string[];
+}
+
 /** `[RH.3.3.4b]` Pedirle sus documentos por WhatsApp. Sin `slots`: los obligatorios que le faltan (el CV no). */
 export interface HrPedirDocumentos {
   slots?: string[] | null;

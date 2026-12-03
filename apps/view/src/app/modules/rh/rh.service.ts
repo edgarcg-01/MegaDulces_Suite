@@ -3,11 +3,11 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Observable } from 'rxjs';
 import type {
   HrAccionIncidencia, HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrAsistenciaResponse, HrBancoHorasExtraDto, HrCapturaIncidenciaBody, HrCierreDto, HrEstadoDia, HrEstadoIncidencia, HrSinIdentificarDto,
-  HrHorarioPersonaBody, HrIncidenciaDto, HrIncidenciasDePersonaDto, HrLotePendienteDto, HrOrdenesResponse, HrPasoIncidenciaDto, HrPersonaDirectorioDto, HrRelojBody,
+  HrHorarioPersonaBody, HrIncidenciaDto, HrIncidenciasDePersonaDto, HrLotePendienteDto, HrResumenDePersonaDto, HrOrdenesResponse, HrPasoIncidenciaDto, HrPersonaDirectorioDto, HrRelojBody,
   HrRelojDto, HrRelojEstadoDto, HrSemaforoReloj, HrSiteDto, HrTipoIncidenciaDto,
   HrAltaPersonaBody, HrBajaPlazaBody, HrBajaPlazaDto, HrCrucesDto, HrFichaPlazaBody, HrFichaPlazaDto, HrLigarBody, HrLigarResultadoDto, HrPersonaBuscadaDto, HrSinPersonaResponse,
   HrArchivarPersonaBody, HrBajaLoteBody, HrBajaLoteResultadoDto, HrBajaResultadoDto, HrCatalogosFichaDto, HrFichaPersonaDto,
-  HrNombresPorConfirmarResponse, HrPosiblesBajasResponse,
+  HrNombresPorConfirmarResponse, HrPosiblesBajasResponse, HrDocumentoNuevo, HrExpedientePersonaDto,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -19,6 +19,20 @@ import { environment } from '../../../environments/environment';
 export class RhService {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/hr/attendance`;
+  /** `[AU.45]` El expediente de una persona vive en `hr/people` (no es asistencia). */
+  private readonly personas = `${environment.apiUrl}/hr/people`;
+
+  expedienteDePersona(userId: string): Observable<HrExpedientePersonaDto> {
+    return this.http.get<HrExpedientePersonaDto>(`${this.personas}/${encodeURIComponent(userId)}/expediente`);
+  }
+
+  subirAlExpediente(userId: string, b: HrDocumentoNuevo): Observable<HrExpedientePersonaDto> {
+    return this.http.post<HrExpedientePersonaDto>(`${this.personas}/${encodeURIComponent(userId)}/expediente/documents`, b);
+  }
+
+  retirarDelExpediente(userId: string, llave: string, reason: string): Observable<HrExpedientePersonaDto> {
+    return this.http.post<HrExpedientePersonaDto>(`${this.personas}/${encodeURIComponent(userId)}/expediente/documents/retire`, { llave, reason });
+  }
 
   sitios(): Observable<HrSiteDto[]> {
     return this.http.get<HrSiteDto[]>(`${this.base}/sites`);
@@ -54,6 +68,11 @@ export class RhService {
   /** `[AU.41]` Las incidencias de una persona de la Suite, en todas sus plazas (ficha de Personas). */
   incidenciasDePersona(q: { user_id: string; date_from: string; date_to: string }): Observable<HrIncidenciasDePersonaDto> {
     return this.http.get<HrIncidenciasDePersonaDto>(`${this.base}/incidents/person`, { params: this.params(q) });
+  }
+
+  /** `[AU.44]` Horario, semana, cruces y límites legales de una persona (ficha de Personas). */
+  resumenDePersona(user_id: string): Observable<HrResumenDePersonaDto> {
+    return this.http.get<HrResumenDePersonaDto>(`${this.base}/person/summary`, { params: this.params({ user_id }) });
   }
 
   bitacora(id: string): Observable<HrPasoIncidenciaDto[]> {

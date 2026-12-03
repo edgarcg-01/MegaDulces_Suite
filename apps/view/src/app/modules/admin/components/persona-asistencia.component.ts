@@ -1,11 +1,18 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import type { HrEstadoIncidencia, HrIncidenciaDto, HrTipoIncidenciaDto } from '@megadulces/contracts';
+import { FormsModule } from '@angular/forms';
+import { ButtonModule } from 'primeng/button';
+import { SelectModule } from 'primeng/select';
+import type { HrEstadoIncidencia, HrHorarioAsignado, HrIncidenciaDto, HrResumenDePersonaDto, HrTipoIncidenciaDto } from '@megadulces/contracts';
 
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { RhService } from '../../rh/rh.service';
 import { RhExpedienteFirmasComponent } from '../../rh/components/rh-expediente-firmas.component';
+import { RhCapturaIncidenciaComponent } from '../../rh/components/rh-captura-incidencia.component';
+import { formNuevo, type FormCaptura } from '../../rh/incidencia-captura';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { Permission } from '../../../core/constants/permissions';
 
 /** Lo que se lee de la persona: seis meses hacia atrás. Lo completo vive en RH › Incidencias. */
 export const DIAS_DE_HISTORIA = 180;
@@ -52,14 +59,88 @@ function fechaLocal(d: Date): string {
 @Component({
   selector: 'app-persona-asistencia',
   standalone: true,
-  imports: [RouterLink, LoadStateComponent, RhExpedienteFirmasComponent],
+  imports: [RouterLink, FormsModule, ButtonModule, SelectModule, LoadStateComponent, RhExpedienteFirmasComponent, RhCapturaIncidenciaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="pa">
+      <!-- [AU.44] Horario y jornada: el que RH le asignó en cada plaza. Se EDITA en RH › Asistencia (una sola fuente). -->
+      @if (resumen(); as r) {
+        @if (r.plazas.length) {
+          @for (p of r.plazas; track p.site_code + p.person_code) {
+            <div class="pa-blk">
+              <header class="pa-h">
+                <h3>Horario <span class="pa-sub">· {{ p.site_name || p.site_code }} · reloj {{ p.person_code }}</span></h3>
+                <a class="pa-link" routerLink="/rh/asistencia">Editar en RH <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+              </header>
+              @if (p.horario; as h) {
+                <dl class="pa-dl">
+                  <dt>Labora</dt>
+                  <dd>Lun a vie {{ turnos(h) }}@if (h.sabado) { · sáb {{ h.sabadoEntrada || h.entrada }}–{{ h.sabadoSalida || h.salida }} }</dd>
+                  <dt>Comida</dt>
+                  <dd>{{ h.comidaMin ? h.comidaMin + ' min' : 'sin comida asignada' }}</dd>
+                  <dt>Descansa</dt>
+                  <dd>{{ h.sabado ? 'Domingo' : 'Sábado y domingo' }}</dd>
+                </dl>
+              } @else {
+                <p class="pa-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                  Le falta el horario en esta plaza: RH no se lo ha asignado. Sin él, sus retardos se miden contra el que se deduce de sus checadas.</p>
+              }
+            </div>
+          }
+          <p class="pa-sub">Jornada legal {{ r.jornada_legal.anio }}: {{ r.jornada_legal.horas_semana }} h a la semana y hasta {{ r.jornada_legal.extra_max_horas }} h extra.</p>
+
+          <div class="pa-blk">
+            <header class="pa-h"><h3>Últimos 7 días <span class="pa-sub">· {{ corta(r.semana.desde) }} a hoy</span></h3></header>
+            <div class="pa-sem" role="list" aria-label="Checadas de la semana">
+              @for (d of r.semana.dias; track d.fecha) {
+                <div class="pa-dia" role="listitem" [class.pa-dia-ok]="d.marcas > 0" [class.pa-dia-sin]="d.marcas === 0"
+                     [attr.aria-label]="nombreDia(d.fecha) + ': ' + (d.marcas ? d.primera + ' a ' + d.ultima : 'sin checada')">
+                  <span class="pa-dn">{{ nombreDia(d.fecha) }}</span>
+                  <span class="pa-dv">{{ d.marcas ? d.primera : 'sin' }}</span>
+                  <span class="pa-dv">{{ d.marcas ? (d.marcas > 1 ? d.ultima : '—') : 'checada' }}</span>
+                </div>
+              }
+            </div>
+            <p class="pa-sub">Retardos y faltas los califica RH con sus tolerancias: aquí sólo se ve a qué hora checó.</p>
+          </div>
+
+          <p class="pa-cruce">
+            <i class="pi pi-arrow-right-arrow-left" aria-hidden="true"></i>
+            @if (r.cruces.dias) {
+              Checó en otra plaza <b>{{ r.cruces.dias }} {{ r.cruces.dias === 1 ? 'día' : 'días' }}</b> en los últimos 30
+              @if (r.cruces.traslapes) { ({{ r.cruces.traslapes }} con horas encimadas) }.
+              <a class="pa-link" routerLink="/rh/asistencia/cruces">Ver cruces <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+            } @else {
+              Sin cruces de plaza en los últimos 30 días.
+            }
+          </p>
+        }
+      } @else if (errorResumen()) {
+        <p class="pa-aviso" role="alert">{{ errorResumen() }}</p>
+      }
+
       <header class="pa-h">
         <h3>Incidencias <span class="pa-sub">· últimos 6 meses</span></h3>
-        <a class="pa-link" routerLink="/rh/incidencias">Ver en RH <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+        <span class="pa-acc">
+          @if (puedeCapturar() && plazas().length && !form()) {
+            <button pButton type="button" class="p-button-sm p-button-text" (click)="capturar()">
+              <span class="pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Capturar</span>
+            </button>
+          }
+          <a class="pa-link" routerLink="/rh/incidencias">Ver en RH <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+        </span>
       </header>
+
+      <!-- [AU.44] El MISMO formulario de RH (no uno nuevo). Lo capturado no cuenta hasta que otra persona lo califica. -->
+      @if (form()) {
+        @if (plazas().length > 1) {
+          <label class="pa-sub" for="pa-plaza">Plaza</label>
+          <p-select inputId="pa-plaza" [options]="plazaOpts()" [ngModel]="plazaCaptura()" (ngModelChange)="cambiarPlaza($event)"
+                    optionLabel="label" optionValue="value" appendTo="body"></p-select>
+        }
+        <app-rh-captura-incidencia [(form)]="form" [site]="plazaCaptura()" [tipos]="tiposLista()" [puedeCalificar]="puedeCalificar()"
+                                   [persona]="nombre()" (guardada)="capturada()" (cancelada)="form.set(null)" />
+      }
 
       <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="!cargando() && !error() && !incidencias().length"
                       [skeletonRows]="3" emptyIcon="pi-calendar"
@@ -122,6 +203,22 @@ function fechaLocal(d: Date): string {
     .pa-st[data-tono='warn'] { color: var(--warn-soft-fg); }
     .pa-st[data-tono='bad'] { color: var(--bad-soft-fg); }
     .pa-st[data-tono='mut'] { color: var(--fg-2); }
+    .pa-blk { display: flex; flex-direction: column; gap: var(--sp-2); }
+    .pa-acc { display: inline-flex; align-items: center; gap: var(--sp-2); }
+    .pa-dl { display: grid; grid-template-columns: 6.5rem 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
+    .pa-dl dt { color: var(--fg-2); }
+    .pa-dl dd { margin: 0; font-variant-numeric: tabular-nums; }
+    .pa-aviso { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm);
+                background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-size: var(--fs-xs); }
+    .pa-sem { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-1); }
+    .pa-dia { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--sp-2) 0; border-radius: var(--r-sm);
+              border: 1px solid var(--border-color); font-size: var(--fs-xs); }
+    .pa-dia-ok { background: var(--ok-soft-bg); border-color: transparent; }
+    .pa-dia-sin { color: var(--fg-2); }
+    .pa-dn { font-weight: var(--fw-bold); text-transform: capitalize; }
+    .pa-dv { font-variant-numeric: tabular-nums; }
+    .pa-cruce { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); }
+    .pa-cruce .pi { color: var(--fg-2); font-size: var(--fs-xs); }
   `],
 })
 export class PersonaAsistenciaComponent {
@@ -129,6 +226,20 @@ export class PersonaAsistenciaComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly userId = input.required<string>();
+  /** El nombre de la persona: lo muestra el formulario de captura. */
+  readonly nombre = input<string | null>(null);
+
+  private readonly perms = inject(PermissionsService);
+  /** `[AU.44]` Capturar pide la MISMA llave que el POST (attendance.controller.ts · incidents). */
+  readonly puedeCapturar = this.perms.has$(Permission.HR_INCIDENTS_CAPTURAR);
+  readonly puedeCalificar = this.perms.has$(Permission.HR_INCIDENTS_CALIFICAR);
+
+  readonly resumen = signal<HrResumenDePersonaDto | null>(null);
+  readonly errorResumen = signal<string | null>(null);
+  readonly form = signal<FormCaptura | null>(null);
+  readonly plazaCaptura = signal<string | null>(null);
+  readonly tiposLista = signal<HrTipoIncidenciaDto[]>([]);
+  readonly plazaOpts = computed(() => (this.resumen()?.plazas ?? []).map((p) => ({ label: p.site_name || p.site_code, value: p.site_code })));
 
   readonly incidencias = signal<HrIncidenciaDto[]>([]);
   readonly plazas = signal<Array<{ site_code: string; person_code: string }>>([]);
@@ -151,14 +262,14 @@ export class PersonaAsistenciaComponent {
 
   constructor() {
     this.rh.tiposIncidencia().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (ts: HrTipoIncidenciaDto[]) => this.tipos.set(new Map(ts.map((t) => [t.tipo, t.etiqueta]))),
+      next: (ts: HrTipoIncidenciaDto[]) => { this.tipos.set(new Map(ts.map((t) => [t.tipo, t.etiqueta]))); this.tiposLista.set(ts); },
       // Sin catálogo se muestra el tipo crudo: se ve, no se inventa una etiqueta.
       error: () => this.tipos.set(new Map()),
     });
     effect(() => {
       // Leído incondicional: es la dependencia del effect.
       const id = this.userId();
-      if (id) this.cargar();
+      if (id) { this.cargar(); this.cargarResumen(id); }
     });
   }
 
@@ -180,6 +291,49 @@ export class PersonaAsistenciaComponent {
           this.cargando.set(false);
         },
       });
+  }
+
+  cargarResumen(id: string): void {
+    this.errorResumen.set(null);
+    this.rh.resumenDePersona(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => this.resumen.set(r),
+      // Sin el permiso de ver asistencia (403) o con la API caída: se dice, no se pinta un horario vacío.
+      error: (e) => this.errorResumen.set(e?.status === 403 ? 'Ver su horario y su semana pide el permiso de ver asistencia.' : (e?.error?.message ?? 'No se pudo leer su horario ni su semana.')),
+    });
+  }
+
+  /** «09:00–18:00» (o los varios turnos que RH le guardó). */
+  turnos(h: HrHorarioAsignado): string {
+    const ts = h.horarios?.length ? h.horarios : [h];
+    return ts.map((t) => `${t.entrada}–${t.salida}`).join(' y ');
+  }
+
+  /** «jue», «vie»… del yyyy-MM-dd (la semana de RH va de jueves a miércoles). */
+  nombreDia(f: string): string {
+    return ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][new Date(`${f}T12:00:00Z`).getUTCDay()];
+  }
+
+  corta(f: string): string {
+    return `${this.nombreDia(f)} ${f.slice(8, 10)}/${f.slice(5, 7)}`;
+  }
+
+  capturar(): void {
+    const p = this.resumen()?.plazas ?? [];
+    if (!p.length) return;
+    this.plazaCaptura.set(p[0].site_code);
+    this.form.set(formNuevo(p[0].person_code));
+  }
+
+  cambiarPlaza(site: string): void {
+    const p = (this.resumen()?.plazas ?? []).find((x) => x.site_code === site);
+    if (!p) return;
+    this.plazaCaptura.set(site);
+    this.form.update((f) => (f ? { ...f, person_code: p.person_code } : f));
+  }
+
+  capturada(): void {
+    this.form.set(null);
+    this.cargar();
   }
 
   etiqueta(tipo: string): string {

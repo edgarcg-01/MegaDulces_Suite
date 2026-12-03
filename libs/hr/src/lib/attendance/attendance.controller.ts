@@ -11,7 +11,7 @@ import { HrAttendanceClosuresService } from './attendance-closures.service';
 import { HrAttendanceSchedulesService, type HorarioPersonaDto, type HorarioSitioDto } from './attendance-schedules.service';
 import type { CapturaIncidencia } from './logic/incidencias';
 import type {
-  HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrBancoHorasExtraDto, HrCierreDto, HrCrucesDto, HrPersonaDirectorioDto,
+  HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrBancoHorasExtraDto, HrCierreDto, HrCrucesDto, HrPersonaDirectorioDto, HrResumenDePersonaDto,
 } from '@megadulces/contracts';
 import { RE_FECHA } from './logic/fechas';
 
@@ -94,6 +94,13 @@ export class HrAttendanceController {
   @ApiOperation({ summary: 'RH — cruces de plaza: la misma persona checando en dos sedes el mismo día, clasificados.' })
   cruces(@Query() q: { date_from?: string; date_to?: string }): Promise<HrCrucesDto> {
     return this.report.cruces(q);
+  }
+
+  @Get('person/summary')
+  @RequireAnyPermission(...VER_ASISTENCIA)
+  @ApiOperation({ summary: 'RH — [AU.44] resumen de UNA persona para su ficha: horario por plaza, su semana, cruces de 30 días y límites legales.' })
+  resumenDePersona(@Query() q: { user_id?: string }): Promise<HrResumenDePersonaDto> {
+    return this.report.resumenDePersona(q);
   }
 
   @Get('people')

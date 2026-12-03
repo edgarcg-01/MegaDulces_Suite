@@ -32,6 +32,7 @@ import { SegmentedComponent, SegOption } from '../../../shared/components/segmen
 import { PersonaAccesoComponent } from './persona-acceso.component';
 import { PersonaDatosComponent } from './persona-datos.component';
 import { PersonaAsistenciaComponent } from './persona-asistencia.component';
+import { PersonaExpedienteComponent } from './persona-expediente.component';
 // ⚠️ Vive todavía en el módulo viejo; se muda con él cuando `[AU.7]` lo retire.
 import {
   SESSION_PRESETS,
@@ -55,7 +56,7 @@ import { opcionesDeZona, zonaGuardadaQueNoEsZona } from './zona-opciones';
  * sigue abierto con lo tecleado.
  */
 
-type Pestana = 'persona' | 'acceso' | 'datos' | 'asistencia' | 'responde' | 'historia';
+type Pestana = 'persona' | 'acceso' | 'datos' | 'asistencia' | 'expediente' | 'responde' | 'historia';
 
 /**
  * `[AU.34]` ¿Es la misma persona con OTRO usuario y nada más distinto? Es lo que manda la página
@@ -73,7 +74,7 @@ export function soloCambioElUsuario(antes: PersonaFila | null | undefined, ahora
   imports: [
     CommonModule, FormsModule, RouterLink, ButtonModule, TagModule, SelectModule, InputTextModule,
     TextareaModule, SegmentedComponent, PersonaAccesoComponent, PersonaDatosComponent,
-    PersonaAsistenciaComponent,
+    PersonaAsistenciaComponent, PersonaExpedienteComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -95,6 +96,170 @@ export function soloCambioElUsuario(antes: PersonaFila | null | undefined, ahora
           <input pInputText id="pd-nombre" [ngModel]="fNombre()" (ngModelChange)="fNombre.set($event)"
                  [disabled]="!puedeEscribir" placeholder="Nombre completo" />
 
+          <label class="pd-lbl" for="pd-puesto">Puesto</label>
+          <p-select inputId="pd-puesto" [options]="puestoOpts()" [ngModel]="fPuesto()"
+                    (ngModelChange)="fPuesto.set($event)"
+                    (onChange)="cargarPropuesta()" optionLabel="label" optionValue="value"
+                    [filter]="true" filterBy="label" appendTo="body" [disabled]="!puedeEscribir"
+                    placeholder="¿Qué puesto ocupa?"></p-select>
+
+          <label class="pd-lbl pd-lbl-req" for="pd-depto">Departamento</label>
+          <p-select inputId="pd-depto" [options]="deptoOpts()" [ngModel]="fDepto()"
+                    (ngModelChange)="fDepto.set($event)" optionLabel="label" optionValue="value"
+                    [filter]="true" filterBy="label" appendTo="body" [disabled]="!puedeEscribir"
+                    placeholder="¿De qué área depende?"></p-select>
+
+          <label class="pd-lbl" for="pd-jefe">Jefe directo</label>
+          <p-select inputId="pd-jefe" [options]="jefeOpts()" [ngModel]="fJefe()"
+                    (ngModelChange)="fJefe.set($event)" optionLabel="label" optionValue="value"
+                    [filter]="true" filterBy="label" appendTo="body" [disabled]="!puedeEscribir"
+                    placeholder="Lo hereda del puesto"></p-select>
+          @if (!fJefe()) {
+            @if (jefeHeredado(); as h) {
+              <p class="pd-hint">
+                No necesita jefe a mano: su puesto reporta a <strong>{{ h.puesto }}</strong>@if (h.quienes.length) {,
+                hoy <strong>{{ h.quienes.join(', ') }}</strong>}. Declararlo acá sólo sirve para
+                apartarse de eso.
+                @if (!h.quienes.length) {
+                  <br /><span class="pd-aviso">
+                    <i class="pi pi-exclamation-triangle" aria-label="Advertencia"></i> Ese puesto está vacante, así que el escalamiento no llega a nadie.
+                  </span>
+                }
+              </p>
+            } @else if (!fPuesto()) {
+              <!-- [AU.31] Sin puesto no se puede afirmar nada sobre su jefe: el
+                   texto de abajo decia "su puesto no cuelga de ningun otro" a
+                   cuentas que no ocupan ninguno, como las 12 de dispositivo.
+                   SIN BACKTICKS: adentro de un template literal lo cierran. -->
+              <p class="pd-hint">
+                Sin puesto no hay jefe que heredar. {{ esPersona()
+                  ? 'Elige uno arriba y el organigrama propone el suyo.'
+                  : 'Es una cuenta de dispositivo o de sistema, así que no ocupa un puesto del organigrama.' }}
+              </p>
+            } @else {
+              <p class="pd-hint">
+                Su puesto no cuelga de ningún otro, así que <strong>de verdad no tiene jefe</strong>.
+                Si eso no es correcto, se arregla en
+                <a class="pd-link" routerLink="/admin/puestos">la cadena de mando del puesto</a>.
+              </p>
+            }
+          } @else {
+            <p class="pd-hint">
+              Jefe puesto a mano: gana sobre el que propone el puesto. Los de arriba de la lista son
+              los que el organigrama sugiere.
+            </p>
+          }
+        </section>
+
+        <!-- Lo que el puesto PROPONE: las cuatro cosas, del servidor. -->
+        @if (propuesta(); as p) {
+          <section class="pd-blk pd-prop">
+            <h3>Lo que propone el puesto</h3>
+
+            <dl class="pd-dl">
+              <dt>Perfil de acceso</dt>
+              <dd>
+                @if (p.sin_perfil) {
+                  <span class="pd-falta">este puesto todavía no propone un perfil</span>
+                } @else {
+                  <span class="comm-code">{{ p.role_name }}</span>
+                }
+              </dd>
+
+              @if (p.complementos.length) {
+                <dt>Complementos</dt>
+                <dd>
+                  @for (c of p.complementos; track c) {
+                    <span class="comm-code pd-chip">{{ c }}</span>
+                  }
+                </dd>
+              }
+
+              <dt>Jefe</dt>
+              <dd>
+                @if (!p.reports_to) {
+                  <span class="pd-falta">el puesto no cuelga de ninguno — es raíz del organigrama</span>
+                } @else {
+                  <span>{{ p.reports_to.name }}</span>
+                  @if (p.jefe_sin_ocupante) {
+                    <span class="pd-aviso">· vacante: el escalamiento no llega a nadie</span>
+                  } @else {
+                    <span class="pd-sub">· {{ nombresDe(p.reports_to.ocupantes) }}</span>
+                  }
+                }
+              </dd>
+
+              <dt>Responde de</dt>
+              <dd>
+                @if (p.sin_responsabilidades) {
+                  <span class="pd-falta">nada asignado a este puesto todavía</span>
+                } @else {
+                  @for (r of p.responsabilidades; track r.key) {
+                    <span class="pd-chip" [class.pd-chip-ppal]="r.es_principal">{{ r.label }}</span>
+                  }
+                }
+              </dd>
+
+              <dt>Eje de alcance</dt>
+              <dd>{{ p.scope_axis ?? '—' }} <span class="pd-sub">· {{ ejeExplica(p.scope_axis) }}</span></dd>
+            </dl>
+
+            <div class="pd-prop-acc">
+              <button pButton type="button" class="p-button-sm" severity="contrast"
+                      [disabled]="!puedeEscribir || p.sin_perfil" (click)="aceptarPropuesta()">
+                <span class="p-button-label">Aceptar lo propuesto</span>
+              </button>
+              <button pButton type="button" class="p-button-sm p-button-text"
+                      [disabled]="!puedeEscribir" (click)="ajustar.set(true)">
+                <span class="p-button-label">Ajustar</span>
+              </button>
+            </div>
+          </section>
+        }
+
+        @if (ajustar() || !propuesta() || sinPropuesta()) {
+          <section class="pd-blk">
+            <label class="pd-lbl" for="pd-rol">Perfil de acceso</label>
+            <p-select inputId="pd-rol" [options]="rolOpts()" [ngModel]="fRol()"
+                      (ngModelChange)="fRol.set($event)" optionLabel="label"
+                      optionValue="value" [filter]="true" filterBy="label" appendTo="body"
+                      [disabled]="!puedeEscribir" placeholder="Elige el perfil"></p-select>
+
+            @if (hayDesvio()) {
+              <label class="pd-lbl pd-lbl-req" for="pd-motivo">
+                {{ sinPropuesta() ? 'Motivo de este perfil' : 'Motivo de apartarse del puesto' }}
+              </label>
+              <textarea pTextarea id="pd-motivo" [ngModel]="fMotivo()" (ngModelChange)="fMotivo.set($event)"
+                        rows="2" maxlength="300" [disabled]="!puedeEscribir"
+                        [placeholder]="sinPropuesta()
+                          ? 'Por qué este perfil, si el puesto no propone ninguno'
+                          : 'Por qué este perfil y no el que propone el puesto'"></textarea>
+              @if (sinPropuesta()) {
+                <p class="pd-hint">
+                  Este puesto <strong>no propone ningún perfil</strong>, así que
+                  <strong>{{ fRol() }}</strong> es una elección a dedo y no hay contra qué
+                  contrastarla. El motivo queda en la bitácora. Lo que lo cierra de raíz es
+                  <a class="pd-link" routerLink="/admin/puestos">darle un perfil al puesto</a>.
+                </p>
+              } @else {
+                <p class="pd-hint">
+                  El puesto propone <strong>{{ propuesta()?.role_name }}</strong> y elegiste
+                  <strong>{{ fRol() }}</strong>. El motivo queda en la bitácora.
+                </p>
+              }
+            }
+          </section>
+        }
+        <!-- [AU.43] La CUENTA (usuario, contraseña, sesiones) va al final y plegada: se usa poco y ocupaba la mitad de
+             arriba de cada ficha. En un ALTA va abierta: ahí usuario y contraseña son obligatorios. No se quitó nada. -->
+        <details class="pd-blk pd-cuenta" [open]="!persona">
+          <summary class="pd-cuenta-h">
+            <span class="pd-cuenta-t">Cuenta: usuario, contraseña y sesiones</span>
+            @if (persona) {
+              <span class="pd-sub mono">&#64;{{ persona.username }}</span>
+              <span class="pd-sub">· {{ persona.last_login_at ? ('último acceso ' + (persona.last_login_at | date: 'dd/MM/yy HH:mm')) : 'nunca inició sesión' }}</span>
+            }
+          </summary>
           <label class="pd-lbl" for="pd-user">Usuario</label>
           <input pInputText id="pd-user" [ngModel]="fUsername()" (ngModelChange)="fUsername.set($event)"
                  [disabled]="!puedeEscribir || !!persona"
@@ -256,160 +421,7 @@ export function soloCambioElUsuario(antes: PersonaFila | null | undefined, ahora
             </div>
           }
 
-          <label class="pd-lbl" for="pd-puesto">Puesto</label>
-          <p-select inputId="pd-puesto" [options]="puestoOpts()" [ngModel]="fPuesto()"
-                    (ngModelChange)="fPuesto.set($event)"
-                    (onChange)="cargarPropuesta()" optionLabel="label" optionValue="value"
-                    [filter]="true" filterBy="label" appendTo="body" [disabled]="!puedeEscribir"
-                    placeholder="¿Qué puesto ocupa?"></p-select>
-
-          <label class="pd-lbl pd-lbl-req" for="pd-depto">Departamento</label>
-          <p-select inputId="pd-depto" [options]="deptoOpts()" [ngModel]="fDepto()"
-                    (ngModelChange)="fDepto.set($event)" optionLabel="label" optionValue="value"
-                    [filter]="true" filterBy="label" appendTo="body" [disabled]="!puedeEscribir"
-                    placeholder="¿De qué área depende?"></p-select>
-
-          <label class="pd-lbl" for="pd-jefe">Jefe directo</label>
-          <p-select inputId="pd-jefe" [options]="jefeOpts()" [ngModel]="fJefe()"
-                    (ngModelChange)="fJefe.set($event)" optionLabel="label" optionValue="value"
-                    [filter]="true" filterBy="label" appendTo="body" [disabled]="!puedeEscribir"
-                    placeholder="Lo hereda del puesto"></p-select>
-          @if (!fJefe()) {
-            @if (jefeHeredado(); as h) {
-              <p class="pd-hint">
-                No necesita jefe a mano: su puesto reporta a <strong>{{ h.puesto }}</strong>@if (h.quienes.length) {,
-                hoy <strong>{{ h.quienes.join(', ') }}</strong>}. Declararlo acá sólo sirve para
-                apartarse de eso.
-                @if (!h.quienes.length) {
-                  <br /><span class="pd-aviso">
-                    <i class="pi pi-exclamation-triangle" aria-label="Advertencia"></i> Ese puesto está vacante, así que el escalamiento no llega a nadie.
-                  </span>
-                }
-              </p>
-            } @else if (!fPuesto()) {
-              <!-- [AU.31] Sin puesto no se puede afirmar nada sobre su jefe: el
-                   texto de abajo decia "su puesto no cuelga de ningun otro" a
-                   cuentas que no ocupan ninguno, como las 12 de dispositivo.
-                   SIN BACKTICKS: adentro de un template literal lo cierran. -->
-              <p class="pd-hint">
-                Sin puesto no hay jefe que heredar. {{ esPersona()
-                  ? 'Elige uno arriba y el organigrama propone el suyo.'
-                  : 'Es una cuenta de dispositivo o de sistema, así que no ocupa un puesto del organigrama.' }}
-              </p>
-            } @else {
-              <p class="pd-hint">
-                Su puesto no cuelga de ningún otro, así que <strong>de verdad no tiene jefe</strong>.
-                Si eso no es correcto, se arregla en
-                <a class="pd-link" routerLink="/admin/puestos">la cadena de mando del puesto</a>.
-              </p>
-            }
-          } @else {
-            <p class="pd-hint">
-              Jefe puesto a mano: gana sobre el que propone el puesto. Los de arriba de la lista son
-              los que el organigrama sugiere.
-            </p>
-          }
-        </section>
-
-        <!-- Lo que el puesto PROPONE: las cuatro cosas, del servidor. -->
-        @if (propuesta(); as p) {
-          <section class="pd-blk pd-prop">
-            <h3>Lo que propone el puesto</h3>
-
-            <dl class="pd-dl">
-              <dt>Perfil de acceso</dt>
-              <dd>
-                @if (p.sin_perfil) {
-                  <span class="pd-falta">este puesto todavía no propone un perfil</span>
-                } @else {
-                  <span class="comm-code">{{ p.role_name }}</span>
-                }
-              </dd>
-
-              @if (p.complementos.length) {
-                <dt>Complementos</dt>
-                <dd>
-                  @for (c of p.complementos; track c) {
-                    <span class="comm-code pd-chip">{{ c }}</span>
-                  }
-                </dd>
-              }
-
-              <dt>Jefe</dt>
-              <dd>
-                @if (!p.reports_to) {
-                  <span class="pd-falta">el puesto no cuelga de ninguno — es raíz del organigrama</span>
-                } @else {
-                  <span>{{ p.reports_to.name }}</span>
-                  @if (p.jefe_sin_ocupante) {
-                    <span class="pd-aviso">· vacante: el escalamiento no llega a nadie</span>
-                  } @else {
-                    <span class="pd-sub">· {{ nombresDe(p.reports_to.ocupantes) }}</span>
-                  }
-                }
-              </dd>
-
-              <dt>Responde de</dt>
-              <dd>
-                @if (p.sin_responsabilidades) {
-                  <span class="pd-falta">nada asignado a este puesto todavía</span>
-                } @else {
-                  @for (r of p.responsabilidades; track r.key) {
-                    <span class="pd-chip" [class.pd-chip-ppal]="r.es_principal">{{ r.label }}</span>
-                  }
-                }
-              </dd>
-
-              <dt>Eje de alcance</dt>
-              <dd>{{ p.scope_axis ?? '—' }} <span class="pd-sub">· {{ ejeExplica(p.scope_axis) }}</span></dd>
-            </dl>
-
-            <div class="pd-prop-acc">
-              <button pButton type="button" class="p-button-sm" severity="contrast"
-                      [disabled]="!puedeEscribir || p.sin_perfil" (click)="aceptarPropuesta()">
-                <span class="p-button-label">Aceptar lo propuesto</span>
-              </button>
-              <button pButton type="button" class="p-button-sm p-button-text"
-                      [disabled]="!puedeEscribir" (click)="ajustar.set(true)">
-                <span class="p-button-label">Ajustar</span>
-              </button>
-            </div>
-          </section>
-        }
-
-        @if (ajustar() || !propuesta() || sinPropuesta()) {
-          <section class="pd-blk">
-            <label class="pd-lbl" for="pd-rol">Perfil de acceso</label>
-            <p-select inputId="pd-rol" [options]="rolOpts()" [ngModel]="fRol()"
-                      (ngModelChange)="fRol.set($event)" optionLabel="label"
-                      optionValue="value" [filter]="true" filterBy="label" appendTo="body"
-                      [disabled]="!puedeEscribir" placeholder="Elige el perfil"></p-select>
-
-            @if (hayDesvio()) {
-              <label class="pd-lbl pd-lbl-req" for="pd-motivo">
-                {{ sinPropuesta() ? 'Motivo de este perfil' : 'Motivo de apartarse del puesto' }}
-              </label>
-              <textarea pTextarea id="pd-motivo" [ngModel]="fMotivo()" (ngModelChange)="fMotivo.set($event)"
-                        rows="2" maxlength="300" [disabled]="!puedeEscribir"
-                        [placeholder]="sinPropuesta()
-                          ? 'Por qué este perfil, si el puesto no propone ninguno'
-                          : 'Por qué este perfil y no el que propone el puesto'"></textarea>
-              @if (sinPropuesta()) {
-                <p class="pd-hint">
-                  Este puesto <strong>no propone ningún perfil</strong>, así que
-                  <strong>{{ fRol() }}</strong> es una elección a dedo y no hay contra qué
-                  contrastarla. El motivo queda en la bitácora. Lo que lo cierra de raíz es
-                  <a class="pd-link" routerLink="/admin/puestos">darle un perfil al puesto</a>.
-                </p>
-              } @else {
-                <p class="pd-hint">
-                  El puesto propone <strong>{{ propuesta()?.role_name }}</strong> y elegiste
-                  <strong>{{ fRol() }}</strong>. El motivo queda en la bitácora.
-                </p>
-              }
-            }
-          </section>
-        }
+        </details>
       }
 
       <!-- ── 2. QUÉ ABRE ────────────────────────────────────────────────── -->
@@ -518,7 +530,16 @@ export function soloCambioElUsuario(antes: PersonaFila | null | undefined, ahora
         @if (!persona) {
           <p class="pd-vacio">La asistencia se ve una vez que la persona existe.</p>
         } @else {
-          <app-persona-asistencia [userId]="persona.id"></app-persona-asistencia>
+          <app-persona-asistencia [userId]="persona.id" [nombre]="persona.nombre"></app-persona-asistencia>
+        }
+      }
+
+      <!-- ── [AU.45] EXPEDIENTE: sus documentos (datos personales, llave propia) ── -->
+      @if (pestana() === 'expediente') {
+        @if (!persona) {
+          <p class="pd-vacio">El expediente se arma una vez que la persona existe.</p>
+        } @else {
+          <app-persona-expediente [userId]="persona.id"></app-persona-expediente>
         }
       }
 
@@ -773,13 +794,21 @@ export class PersonaDetalleComponent implements OnChanges {
     Permission.HR_INCIDENTS_AUDITAR, Permission.HR_PERIOD_CLOSE,
   );
 
+  /**
+   * `[AU.45]` «Expediente» (datos personales): sólo con su llave PROPIA, la misma que exige `GET hr/people/:id/expediente`.
+   * Ver o gestionar Personas NO la da.
+   */
+  readonly puedeVerExpediente = this.perms.hasAny$(Permission.HR_EXPEDIENTE_VER, Permission.HR_EXPEDIENTE_GESTIONAR);
+
   readonly pestanas = computed<SegOption[]>(() => {
     const ver = this.puedeVerAsistencia();
+    const expediente = this.puedeVerExpediente();
     return [
       { label: 'Persona', value: 'persona' },
       { label: 'Acceso', value: 'acceso' },
       { label: 'Datos', value: 'datos' },
       ...(ver ? [{ label: 'Asistencia', value: 'asistencia' }] : []),
+      ...(expediente ? [{ label: 'Expediente', value: 'expediente' }] : []),
       { label: 'Responde de', value: 'responde' },
       { label: 'Historia', value: 'historia' },
     ];

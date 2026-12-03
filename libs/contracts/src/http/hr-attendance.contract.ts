@@ -334,6 +334,23 @@ export interface HrIncidenciasDePersonaDto {
   incidencias: HrIncidenciaDto[];
 }
 
+/**
+ * `[AU.44]` `GET /hr/attendance/person/summary?user_id=` — lo que la ficha de Personas dice de su asistencia, sin
+ * recalcular la plaza entera: su horario por plaza (el que RH le asignó; null = no tiene), sus últimos 7 días
+ * (primera y última marca por día; un día sin marcas va con `marcas: 0`, NO como falta: retardo y falta
+ * los califica RH con sus tolerancias), los cruces de 30 días y los límites legales del año.
+ */
+export interface HrResumenDePersonaDto {
+  plazas: Array<{ site_code: string; site_name: string | null; person_code: string; horario: HrHorarioAsignado | null }>;
+  semana: {
+    desde: string;
+    hasta: string;
+    dias: Array<{ fecha: string; site_code: string | null; primera: string | null; ultima: string | null; marcas: number }>;
+  };
+  cruces: { dias: number; traslapes: number; ultimo: string | null; desde: string; hasta: string };
+  jornada_legal: { anio: number; horas_semana: number; extra_max_horas: number };
+}
+
 /** `POST /hr/attendance/incidents`. */
 export interface HrCapturaIncidenciaBody {
   site_code: string;
