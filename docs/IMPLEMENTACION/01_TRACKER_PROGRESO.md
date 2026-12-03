@@ -7493,8 +7493,41 @@ Detalle: `docs/MODULOS/finanzas-mis-gastos-v2.md`. Sale de una auditoría en pro
   **cae en rojo**; verde restaurado en las tres. Typecheck limpio en los dos archivos (los
   TS1272 del `tsc` de la lib son ajenos y preexistentes).
   ⚠️ **Todavía no lo llama ningún endpoint**: hasta `[GZ.3]` el usuario no ve ningún cambio.
-- [ ] **[GZ.3]** ⬜ **El filtro vive en el servidor**, en los cuatro endpoints de Gastos
-  (comprobaciones, historial, expediente, mis gastos). Nunca en la pantalla.
+- [x] **[GZ.3]** 🧪 **El filtro vive en el SERVIDOR**, en la bandeja de Comprobación de Gastos:
+  las tres lecturas (`list`, `listGastos`, `searchGastos`) y **los KPIs**, más el enforce en los
+  cuatro caminos de ESCRITURA (`create`, `validate`, `reject`, `requestCorrection`). Va **junto**
+  al filtro por área, no en su lugar: son dos ejes y se cumplen los dos.
+  **Probado contra Postgres real con el payload de la pantalla (regla 13)**
+  (`alcance-gastos.servicio-real.spec.ts`, **6 ✔**, base de prueba `system_identifier
+  7643983601831929032` ≠ prod): se siembran un vale de la 06 y uno de la 08, y alguien de la 06
+  **se sabe el id del vale de la 08** → `validate`, `reject` y `requestCorrection` dan **403** y
+  el vale sigue en `recibida` (el rechazo es ANTES de escribir); en su propia sucursal sí valida.
+  **Prueba negativa, 4 mutantes:** lista sin filtro → 2 rojos; KPIs sin filtro → 1 rojo (contaban
+  otro universo que la lista); escritura sin enforce → 4 rojos; y **el 4º sobrevivió** —el
+  `catch` del alcance devolviendo «todas»— porque ninguna prueba ejercía ese camino: se agregó
+  (6ª prueba) y ahora cae. Verde restaurado en las cuatro.
+  **Arranque verificado** (`finance-alcance-gastos.metadata.spec.ts`, 2 ✔): `design:paramtypes`
+  fija las 7 dependencias con `ScopeService` en la 6ª, **antes** del gateway `@Optional()` —
+  ponerla después arranca con `undefined` y falla en la primera consulta, no al arrancar (#414).
+  El spec real quedó registrado en `ci.yml` (paso «Servicio real del corte»); sin eso sólo
+  correría en la máquina de quien lo escribió. `expense-comprobaciones` + `expense-proofs`:
+  441 ✔. El TS1272 del controller es ajeno y preexistente (medido con y sin el cambio).
+  ⚠️ **NO MEDIDO**: el historial, el expediente y «mis gastos» siguen sin el eje sucursal —
+  `listMine` ya acota por `created_by` (uno ve lo suyo), los otros dos viven en
+  `expense-proofs.service.ts` (4,374 líneas) y van en `[GZ.3b]`.
+- [ ] **[GZ.3b]** ⬜ El mismo eje en el **historial** y el **expediente** (`expense-proofs.service.ts`,
+  `expediente-gasto.service.ts`), con su prueba contra base real.
+- [ ] **[GZ.3c]** ⛔ **DECISIÓN D5 — los dos ejes se exigen JUNTOS, y uno de ellos está vacío.**
+  Lo encontró la primera corrida del spec real: daba 403 en todo… por el eje ÁREA, no por el de
+  sucursal. `allowedAreaKeys` le devuelve lista vacía (= no ve nada) a quien no tenga
+  `users.finance_expense_area_ids`, y en prod eso son **290 de 290** usuarios. O sea que la
+  pantalla de `[GZ.5]`, con esto puesto, no le mostraría nada a nadie que no tenga
+  `FINANCE_EXPENSES_VER_ALL` — la trampa de «una sola clave para todo el módulo + regla 20».
+  ⭐ Esto **no es una regresión de `[GZ.3]`**: ya era así antes, y por eso el cambio es seguro de
+  soltar (quien tiene `VER_ALL` resuelve `todas` y no pierde nada; el resto ya veía cero).
+  **Recomendación: repartir el área, no debilitar el filtro** — que el área deje de acotar
+  cuando está vacía se vería como «ya funciona» y abriría el gasto de toda la empresa en
+  silencio. Firma Edgar.
 - [ ] **[GZ.4]** ⬜ **Los conceptos de nómina y sueldos NO los ve el encargado** (D4), sólo
   gerencia. Hoy nada los separa: hay que decidir contra qué columna se reconocen y medirlo.
 - [ ] **[GZ.5]** ⬜ **Pestaña «Gastos de mi sucursal»** en el shell de Gastos (`gastos-tabs.ts`):
