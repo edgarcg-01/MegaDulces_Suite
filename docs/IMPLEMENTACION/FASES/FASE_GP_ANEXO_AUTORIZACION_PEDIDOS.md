@@ -823,6 +823,122 @@ ella: lo que cabe pasa solo, y la persona se queda sólo con lo que de verdad pi
 
 ---
 
+### 5f. ⭐⭐ El motor completo: un solo carril que SANEA antes de decidir (Edgar, 2026-12-03)
+
+> **El pedido, textual:** *«necesito que estructures un motor adecuado a las necesidades; Kepler no deja
+> pasar algunos porque tienen facturas pendientes por centavos o pesos, y si seguimos así Kepler se verá
+> afectado. Necesito que analices la estructura resolviendo la necesidad de los dos sistemas y un sistema
+> completo.»*
+
+#### El defecto de fondo: la Suite TOLERA lo que Kepler EXIGE
+
+Hoy los dos sistemas miran la misma cartera y sacan veredictos distintos:
+
+| | La Suite | Kepler |
+|---|---|---|
+| Una factura viva por $0.37 que ya tuvo cobro | la ignora para decidir (`esRestoDeFactura`, D-R1 $10) | **sigue abierta**: el cliente debe, aparece vencido y su pedido se frena |
+
+Esa tolerancia era correcta como **primer auxilio** —sacó a 17 clientes de la lista de morosos sin escribir
+nada—, pero como estructura es un parche: **la Suite se perdona a sí misma un saldo que el ERP sigue
+cobrando.** El resultado es divergencia, y la divergencia crece.
+
+#### Lo medido el 2026-12-03
+
+| Qué | Resultado |
+|---|---|
+| Facturas vivas por ≤ $10 que ya tuvieron cobro | **273**, **$195.14**, 144 clientes |
+| Clientes **morosos sólo por el resto** | **40** — eran **17** el 24-nov: **+135 % en 9 días** |
+| Clientes activos de telemarketing (pedido en 30 días) con resto | **110 de 333 (33 %)**, $160.30 entre todos |
+| De los 214 con algún vencido, frenados **sólo por centavos** | **31** |
+| Ajustes Abono escritos por la Suite | **0**, con `KEPLER_AJUSTE_ABONO_ESCRITURA = encendida`, la 08 con el interruptor en `true` y la llave repartida desde el 25-nov |
+
+⭐ **Un tercio de la cartera activa de telemarketing arrastra centavos, y todo el problema son $195.** No
+es dinero: es **ruido que apaga la señal de crédito de los dos sistemas**.
+
+#### El motor, en un solo carril ordenado
+
+⛔ **No son dos motores en paralelo.** Si el que cierra restos y el que autoriza pedidos corren sueltos, el
+segundo decide sobre una cartera que el primero está por cambiar: autorizaría tolerando un resto que diez
+segundos después ya no existía, o lo mandaría a la bandeja por un centavo que ya se cerró. **Sanear es un
+paso del motor, no un vecino suyo.**
+
+```
+DISPARO (tres orígenes, ninguno un reloj)
+  · nace un pedido TELEMARK en CREADO
+  · cambia la cartera del cliente (el aviso `cartera_sucia` que CXC.21 ya emite: un cobro, una nota, un ajuste)
+  · aparece un resto nuevo
+        |
+1 · SANEAR - este cliente trae restos de hasta $10 con cobro previo?
+        si  -> Ajuste Abono U-A-30 en Kepler (GP.R.3, ya construido), bajo su interruptor y su tope,
+               y se espera a que el ODS lo refleje antes de seguir
+        no  -> sigue
+        |
+2 · DECIDIR - la regla (GP.A.1) sobre la cartera YA SANEADA
+        |
+3 · EJECUTAR - CREADO -> AUTORIZADO con automatica = true (GP.A.2), bajo tope del dia
+        |
+4 · AVISAR - a Credito y cobranza, con la liga para regresarlo (D-A7)
+        |
+    lo que no pasa queda en la bandeja CON SU MOTIVO - y ahora el motivo es real, no centavos
+```
+
+#### Las cinco reglas de estructura que esto fija
+
+1. ⭐⭐ **Sanear antes de decidir, siempre.** El motor no se perdona un saldo: lo **resuelve en Kepler** para
+   que los dos sistemas vean lo mismo. Después decide.
+2. ⭐ **La tolerancia deja de ser una política y pasa a ser un plan B declarado.** `esRestoDeFactura` sólo
+   actúa cuando el saneo **no se pudo hacer** (resto mayor al tope, interruptor apagado, escritura
+   rechazada), y entonces la bandeja lo dice con todas sus letras: «ignoré $0.37 porque no pude cerrarlos».
+   Nunca en silencio (ADR-056).
+3. **Una sola cola, un solo orden.** Dos escrituras a Kepler (`U-A-30` y `c11`) por el mismo adaptador, la
+   misma familia de interruptores y la misma forma de bitácora. Un pedido no se decide mientras su cliente
+   tenga un saneo en vuelo.
+4. **Cada paso es idempotente y reversible por separado.** El ajuste por su referencia propia y por «la
+   factura todavía debe exactamente ese resto»; la autorización por `WHERE c11 = 'CREADO'`. Si el paso 3
+   falla, el paso 1 **no se deshace**: cerrar un resto es correcto por sí mismo.
+5. ⛔ **Ningún paso del motor termina en un humano por defecto.** El humano es la excepción (lo que excede,
+   lo bloqueado, lo que pide juicio), no el eslabón que hace avanzar la cadena. *Cifra que lo justifica: los
+   dos carriles anteriores se declararon construidos, se encendieron, y midieron **cero** porque su último
+   paso era un clic que nadie dio: 550 decisiones sin una automática, y 0 ajustes en 8 días con los cuatro
+   candados abiertos.*
+
+#### Qué gana cada sistema
+
+| | Qué gana |
+|---|---|
+| **Kepler** | Deja de arrastrar 273 saldos sucios. Su propia pantalla de Autorización vuelve a dejar pasar a los 31 clientes que frena por $160. Su cartera, su estado de cuenta y su cola de cobranza dejan de llamar moroso a quien no lo es |
+| **La Suite** | Puede autorizar sola **sin perdonarse nada**: la condición 3 deja de necesitar excepción, porque ya no hay resto que excusar |
+| **Crédito y cobranza** | Se queda con lo que de verdad pide juicio. Hoy autoriza a mano ~60 pedidos por día hábil, y el 70 % del importe por encima del límite |
+| **Contabilidad** | Recibe la póliza mensual del redondeo que Kepler no hace (D-R2, §3.3 del anexo RC) |
+
+#### ⛔ Los tres riesgos que esto NO resuelve, y hay que decirlos antes de encender
+
+1. **El insoluto ante el SAT (D-F10).** El Ajuste Abono **no timbra**: la factura queda saldada en Kepler y
+   **sigue debiendo sus centavos ante el SAT**. Medido el 25-nov: **220 de 260 restos son facturas PPD con
+   CFDI**. El motor lo declara por ajuste (`cfdi_insoluto`, ya construido), pero cerrarlo es otro documento y
+   otra decisión. ⬜ **Contabilidad / Fiscal.** Si la respuesta es «con nota de crédito», el paso 1 del motor
+   cambia de documento, no de forma.
+2. **Nuestra escritura imita a la de Kepler, y nadie lo ha confirmado del otro lado.** Las cinco tablas no
+   tienen disparadores: lo que la aplicación de Kepler hace al postear un ajuste (acumulados, póliza) no se
+   ve escribiendo desde afuera. Lo único que distingue «es igual» de «se le parece» es mirar a alguien de
+   Crédito y cobranza capturar **un** Ajuste Abono a mano mientras se observa el antes/después por `xmin`.
+   Sigue pendiente desde el 25-nov.
+3. **Los límites que no existen.** **116 de 333 clientes con pedido en 30 días no tienen límite en Kepler**
+   (D-A5, abierta desde el 19-nov). Sanear centavos no los desbloquea: sin límite, la condición 1 falla
+   siempre. Son dos problemas distintos y el motor necesita los dos resueltos para rendir.
+
+#### Orden de construcción
+
+| | Qué | Por qué va aquí |
+|---|---|---|
+| 1 | **GP.A.3.a — el carril por evento**, con los tres disparos y los pasos 1→4 encadenados | Es la pieza que falta en los dos lados. Copia el patrón canónico (`MiradaAlAviso` + `PgListenService`), no inventa uno |
+| 2 | **GP.R.4 — el saneo como paso 1**, reusando `ajuste-abono.service` tal como está | Ya construido, encendido y sin usar: engancharlo cuesta poco y limpia 273 saldos |
+| 3 | **GP.A.3.b — la ejecución** con `automatica = true` y tope | Depende de que el paso 1 ya corra: autorizar sobre cartera sucia es el defecto que estamos quitando |
+| 4 | **GP.A.3.c — el aviso** por cada pedido autorizado solo | Edgar, 2026-11-20 |
+| 5 | **GP.A.3.d — encender**, una sucursal y un tope chico, con el reporte previo a Crédito y cobranza | El canario se mira, no se supone |
+
+---
+
 ## 6. Por qué va antes de E3
 
 1. **Es el primer uso del carril de escritura de E3, con lo mínimo:** una columna, sin cantidades, sin
