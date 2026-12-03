@@ -28,6 +28,7 @@ import { InventoryTrailComponent } from '../components/inventory-trail.component
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { InventoryMonitorSocketService } from '../inventory-monitor-socket.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { bloquearRecargaAutomatica } from '../../../core/services/recarga-segura';
 import { Permission } from '../../../core/constants/permissions';
 
 /**
@@ -1225,7 +1226,9 @@ export class ComercialInventorySessionDetailComponent {
           at: e.at,
         }, ...f].slice(0, 50));
       });
-    this.destroyRef.onDestroy(() => this.monitor.disconnect());
+    // `[ICR.Z1.33]` La pantalla del folio tampoco se recarga sola con el folio abierto (ver el conteo).
+    const soltarRecarga = bloquearRecargaAutomatica('folio-de-inventario');
+    this.destroyRef.onDestroy(() => { soltarRecarga(); this.monitor.disconnect(); });
   }
 
   private loadReasons() {
