@@ -682,6 +682,12 @@ de los dos servicios»*. Eso describía **Docker Compose**, que ya no es lo que 
 es el peor que hay: *«a veces el correo sale»*. `probar-correo.sh` compara las dos por **huella**,
 sin imprimir ninguna.
 
+⚠️ **La cuenta remitente la fijó Edgar el 2026-12-03: una del dominio, no la personal de Gmail que
+estaba puesta** (hasta ese día el correo de la Suite salía desde una cuenta de Gmail particular, la
+misma de Railway — se cae el día que esa cuenta cambie de dueño). ⛔ El buzón **no se escribe acá**:
+este repo es público y publicarlo es regalarlo al spam. Se lee de prod, que es donde manda:
+`sh ~/ops/prod/probar-correo.sh --seco` lo imprime en las dos secciones.
+
 ```sh
 # 1. ¿cómo está hoy? (no manda nada)
 sh ~/ops/prod/probar-correo.sh --seco
