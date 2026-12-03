@@ -1164,6 +1164,18 @@ jobs:
       DATABASE_URL_NEW_RUNTIME: postgresql://app_runtime:app_runtime@localhost:5432/postgres_platform
       ENABLE_MULTITENANT: 'true'
       NX_DAEMON: 'false'
+      # ⭐ `[OBS.0.4]` Sin esto, toda suite que cargue un servicio REAL con ts-node muere al
+      # instanciarlo: `requireJwtSecret()` **lanza a propósito** cuando falta (`[AUTHZ-HARD]`), que es
+      # la decisión correcta —el fallback viejo convertía "olvidé el secreto" en "sin autenticación"—
+      # pero acá no había ninguno. *Medido en la corrida del 2026-12-03:* **17 bloques** terminaban en
+      # `NO MEDIDO — no se pudo cargar el servicio real con ts-node`, o sea que el job informaba
+      # "no medido" sobre código que sí se podía medir, por una variable de una línea.
+      #
+      # ⛔ NO es una credencial y no va como secreto de GitHub: la base de este job es efímera y nadie
+      # firma nada que salga del runner. Escribirlo acá lo hace reproducible —quien corra el runner en
+      # su máquina usa el mismo— y deja a la vista que es de juguete. Lo único que NO puede ser es el
+      # default público del repo (`super_secret_dev_key_change_in_prod`), que la propia guarda rechaza.
+      JWT_SECRET: 'ci-only-no-firma-nada-fuera-del-runner-de-github-actions-64b'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
