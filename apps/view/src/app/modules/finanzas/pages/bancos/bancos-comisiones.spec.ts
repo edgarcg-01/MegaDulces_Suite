@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CargoComision, DiaComision, PropuestaComisiones } from '../../bank.service';
 import {
-  cargosSinMovimiento, filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion, origenDelEnlace,
+  cargosSinMovimiento, cerradosDeComisiones, filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion,
+  origenDelEnlace, todasLasComisiones,
   polizaDelGasto, repartoDeComisiones, segmentosDeComisiones, textoDelEnlace,
   tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
 } from './bancos-comisiones';
@@ -295,10 +296,12 @@ describe('[CB.62.15] montonInicial', () => {
     expect(montonInicial(soloEspera)).toBe('sucursal');
   });
 
-  it('los cuatro filtros existen siempre y cada vacío dice por qué está vacío', () => {
-    expect(filtrosDeComisiones().map((f) => f.value)).toEqual(['suite', 'finanzas', 'sucursal', 'revisar']);
-    const textos = (['suite', 'finanzas', 'sucursal', 'revisar'] as const).map(vacioDelMonton);
-    expect(new Set(textos).size).toBe(4);
+  it('los filtros existen siempre y cada vacío dice por qué está vacío', () => {
+    // `[CB.62.19]` Eran cuatro (sólo trabajo) y son SEIS: faltaban lo ya cerrado y el universo entero.
+    const todos = ['suite', 'finanzas', 'sucursal', 'revisar', 'cerrados', 'todas'] as const;
+    expect(filtrosDeComisiones().map((f) => f.value)).toEqual([...todos]);
+    const textos = todos.map(vacioDelMonton);
+    expect(new Set(textos).size).toBe(todos.length);
   });
 });
 
@@ -339,5 +342,72 @@ describe('[CB.62.18] el acceso directo al libro', () => {
 
   it('⛔ la ventana tiene que saber de dónde viene, o se lee como «el libro entero»', () => {
     expect(origenDelEnlace('05', '3 de noviembre de 2026')).toBe('comisiones de la sucursal 05, venta del 3 de noviembre de 2026');
+  });
+});
+
+/**
+ * `[CB.62.19]` **Lo que la barra cuenta, la lista lo abre.**
+ *
+ * El rediseño de `[CB.62.15]` dejó cuatro montones de trabajo y ninguno para lo ya cerrado: la barra
+ * decía 944 cargos cerrados y no había dónde verlos — el número más grande de la pantalla era el único
+ * inalcanzable. Lo encontró Edgar, no una compuerta.
+ */
+describe('[CB.62.19] todas las comisiones se pueden ver', () => {
+  it('⭐⭐ el ancla: los cargos de «Ya cerrados» SUMAN lo que la barra promete', () => {
+    const r = repartoDeComisiones(PROPUESTA);
+    const suma = cerradosDeComisiones(PROPUESTA).reduce((s, f) => s + f.cargos, 0);
+    expect(suma).toBe(r.cerrados);
+  });
+
+  it('⭐⭐ y «Todas» suma el universo entero, sin repetir ninguna fila', () => {
+    const filas = todasLasComisiones(PROPUESTA);
+    expect(filas.reduce((s, f) => s + f.cargos, 0)).toBe(PROPUESTA.resumen.cargos);
+    expect(new Set(filas.map((f) => f.clave)).size).toBe(filas.length);
+  });
+
+  it('⛔ «Todas» NO es la unión de los montones: un día a medias sale UNA vez, con todos sus cargos', () => {
+    const union = (['suite', 'finanzas', 'sucursal', 'revisar', 'cerrados'] as const)
+      .flatMap((m) => trabajoDeComisiones(PROPUESTA, m));
+    const todas = todasLasComisiones(PROPUESTA);
+    // La unión repite claves (el día parcial está en dos montones); «Todas» no.
+    expect(union.length).toBeGreaterThan(new Set(union.map((f) => f.clave)).size);
+    expect(todas.length).toBe(new Set(todas.map((f) => f.clave)).size);
+  });
+
+  it('⛔ los cerrados NO se buscan por el estado del día: se buscan por el cargo que tiene su pago', () => {
+    // Un día «parcial» con un cargo pagado y otro sin pagar aporta 1 a cerrados, aunque su estado no lo sea.
+    const d = dia('09', '2026-11-05', 'parcial', [
+      c('z1', 'comision', 10, { kepler_pago: '0000900' }), c('z2', 'iva', 1.6),
+    ]);
+    const p: PropuestaComisiones = { ...PROPUESTA, dias: [d], por_revisar: [], huerfanos: [],
+      resumen: { ...PROPUESTA.resumen, cargos: 2, ya_en_kepler: 1 } };
+    const filas = cerradosDeComisiones(p);
+    expect(filas).toHaveLength(1);
+    expect(filas[0].cargos).toBe(1);
+    expect(filas[0].falta).toContain('0000900');
+  });
+
+  it('la lista completa dice de cada día qué le pasa, no sólo lo que falta', () => {
+    const faltas = todasLasComisiones(PROPUESTA).map((f) => f.falta);
+    expect(faltas.some((x) => x.includes('cerrado'))).toBe(true);
+    expect(faltas.some((x) => x.includes('listo'))).toBe(true);
+  });
+
+  it('⭐ la barra es navegable: cada segmento lleva la llave de su montón', () => {
+    const segs = segmentosDeComisiones(repartoDeComisiones(PROPUESTA));
+    expect(segs.filter((s) => s.drill).map((s) => s.drill))
+      .toEqual(['suite', 'finanzas', 'sucursal', 'revisar', 'cerrados']);
+  });
+
+  it('⛔ y los seis filtros existen, incluidos los dos que faltaban', () => {
+    expect(filtrosDeComisiones().map((f) => f.value))
+      .toEqual(['suite', 'finanzas', 'sucursal', 'revisar', 'cerrados', 'todas']);
+    for (const f of filtrosDeComisiones()) expect(vacioDelMonton(f.value)).toBeTruthy();
+  });
+
+  it('⛔ sin trabajo en ningún montón abre en «Todas», no en un montón vacío', () => {
+    const p: PropuestaComisiones = { ...PROPUESTA, resumen: { ...PROPUESTA.resumen,
+      listos: 0, gasto_capturado_sin_pago: 0, por_revisar: 0, esperando_sucursal: 0 } };
+    expect(montonInicial(p)).toBe('todas');
   });
 });

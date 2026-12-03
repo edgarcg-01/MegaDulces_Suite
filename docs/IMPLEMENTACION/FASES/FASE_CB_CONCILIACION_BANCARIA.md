@@ -728,6 +728,7 @@ ninguna en los cuatro archivos de este cambio (medido: 0 en cada uno). De esas 2
 | CB.62.15 | C3 | 🧪 **El rediseño: la pantalla pregunta DÓNDE está atorada la comisión** (§9.10), aprobado por Edgar el 2026-12-01. Reemplaza el orden firmado el 2026-11-10: abría celebrando 32 cargos listos de 800 y dejaba los 492 atorados en tres acordeones que nacían cerrados (0 de 492 renglones visibles al entrar), con 222 de ellos que no son trabajo nuestro dibujados igual que los 270 que sí lo son. Ahora: titular = cuántos esperan por nosotros, reparto **a escala** de los cinco montones, y UNA lista filtrada por dueño. 35 pruebas, `check:pantalla` 0 fallas nuevas | Validación visual en prod |
 | CB.62.17 | C1 | 🧪 **Un HECHO no cede ante la conjetura de otra corrida.** Medido el 2026-12-01: 3 de 92 pagos escritos por la Suite quedaron **sin fijar** porque el candado entre periodos corre ANTES del pase de identidad y no sabe que existe la identidad — la corrida de diciembre ya se los había llevado por tolerancia (`motor-tes-cruzado`, confianza 0.5) contra cargos de **otro importe** ($30.51 vs $30.10, $31.09 vs $31.71, $59.63 vs $59.70). Esa corrida hizo **6 pareos, 0 exactos**: la mitad eran estos tres, falsos. Ahora un reclamo `inferred` no aparta un documento cuya identidad la Suite conoce (uno `exact` sí: medido, **0** reclamos `exact` cruzados en toda la tabla), y el pareo ajeno falso se **retira** al fijar la identidad | ✅ 43 verdes (6 nuevas, 5 negativas) · corrida en seco contra prod: **3 de 14,391** documentos cambian de veredicto —los 3 medidos— y los otros 8,229 bloqueados siguen bloqueados |
 | CB.62.18 | C1/C3 | 🧪 **El acceso directo al libro** (§9.11), pedido por Edgar el 2026-12-01. Su pregunta —«¿qué tan complicado es casar un movimiento que nosotros generamos?»— corrigió el alcance: **no es complicado y ya estaba hecho** (89 pareos `exact` de `suite-escritura` contra 55,173 inferidos), así que esto es enseñar una liga que existe, no conciliar. Cada cargo publica el `bank_movements.id` de su renglón; el libro aprende a filtrar por ids (sin exigir periodo: el id identifica) y el panel del día lo abre. ⛔ **Sin columna de banco por cargo**: medido con `leerPropuesta` contra prod, 0 de 227 días mezclan banco o cuenta — serían 1,170 repeticiones de una constante; lo que cambia es `cuenta 4885` → `BBVA 4885`. Y la ventana deja de afirmar que el libro tiene 5 renglones | ✅ 41 + 7 pruebas (6 negativas) · 13/13 archivos de `bancos` en verde (156) · `check:pantalla` 0 fallas · ⬜ pantalla viva |
+| CB.62.19 | C3 | 🧪 **Lo que la barra cuenta, la lista lo abre** (§9.12). Lo encontró Edgar, no una compuerta: el rediseño de §9.10 dejó cuatro montones de TRABAJO y ninguno para lo ya cerrado, así que de **1,578** cargos sólo **598** eran alcanzables y **980 (62 %) no se podían ver desde ningún lado** — y 980 es el segmento más grande de la tira. Dos montones nuevos («Ya cerrados», «Todas») y la barra navegable por . ⭐ «Cerrados» se arma por el CARGO con su pago, no por el estado del día: por estado serían 806 bajo un rótulo de 980, el mismo defecto un nivel más abajo | ✅ 49 pruebas (9 nuevas, 2 anclas que fallan si una lista deja de sumar lo que la barra publica) · contra prod REAL: 980 y 1,578 cuadran, 0 claves repetidas · ⬜ pantalla viva |
 | CB.62.11–14 | — | 🔨 **El represamiento**, abierto por Edgar el 2026-12-01: [anexo](FASE_CB_ANEXO_REPRESAMIENTO_COMISIONES_2026-12-01.md). 492 de 800 cargos sin resolver; la Suite deja 0 gastos a medias y la captura manual 46 de 187. Cuatro decisiones (D1–D4) y cinco items. **Falta dueño y fecha de cierre** | Por item, en el anexo |
 
 Fuera de alcance por ahora: las cuotas fijas sin depósito (renta de terminal, cuota de afiliación de Santander y
@@ -926,6 +927,48 @@ una inyección y un UUID truncado) · 13 de 13 archivos de prueba de `bancos` en
 ⛔ **NO MEDIDO: la pantalla viva** — el recorrido con teclado, el foco y 390 px se declaran sin medir hasta verla
 en prod.
 
+
+### 9.12 `[CB.62.19]` 🧪 Lo que la barra cuenta, la lista lo abre (2026-12-03)
+
+Lo encontró Edgar mirando la pantalla: *«no hay apartado para ver todas las comisiones»*. Tenía razón, y
+**el defecto lo metió §9.10**: el rediseño dejó cuatro montones de TRABAJO y ninguno para lo ya cerrado.
+
+⛔⛔ **La barra publicaba un número que no llevaba a ninguna parte.** Medido en prod ese día: de **1,578**
+cargos, los cuatro montones alcanzaban **598** y **980 (62 %) eran inalcanzables** — y 980 es justamente el
+segmento más grande de la tira de composición. Es la ley 0 del estándar rota **por el rediseño que la cita**.
+
+⭐ **La lección, que vale más que el arreglo:** optimizar una pantalla «para el trabajo» puede convertir el
+resto del universo en un número sin lista. Las compuertas no lo ven —`check:pantalla` verifica que exista un
+`MetricStrip`, no que sus segmentos se puedan abrir— y ninguna de las cinco preguntas de `diseno` pregunta
+«¿lo que cuentas, se puede abrir?». La pregunta 2 («qué NO debe ver») invita justo al error contrario.
+
+#### Lo entregado
+
+- **Dos montones nuevos:** «Ya cerrados» y «Todas». Seis filtros donde había cuatro.
+- **La barra se vuelve navegable:** cada segmento lleva su `drill`, así que tocar la cifra abre su lista
+  (Q.4: todo número que evidencia algo es navegable a su lugar).
+- ⭐ **`cerradosDeComisiones` NO busca por el estado del día.** Recorre las tres fuentes —días, bloques por
+  revisar y huérfanos— y toma el cargo que tiene su `kepler_pago`. Por estado del día serían **806** y la
+  barra promete **980**: un «Cerrados» hecho por estado habría mostrado 806 bajo un rótulo de 980, que es
+  **el mismo defecto otra vez, un nivel más abajo**.
+- ⭐ **`todasLasComisiones` no es la unión de los montones.** Un día `parcial` saldría dos veces (sus cargos
+  sin pago y los pagados), y dos renglones con la misma sucursal y fecha se leen como un dato duplicado. Cada
+  día, bloque y huérfano sale **una vez con todos sus cargos**.
+- `montonInicial` cae a «Todas» cuando no hay trabajo en ningún montón: antes abría en un `suite` vacío, o
+  sea una pantalla diciendo «no hay nada» cuando sí hay, sólo que todo está cerrado.
+
+#### Verificación
+
+49 pruebas (9 nuevas) con **dos anclas que impiden que el rótulo mienta**: la suma de «Ya cerrados» tiene que
+dar `reparto.cerrados`, y la de «Todas» tiene que dar `resumen.cargos`. Más la negativa: la unión de montones
+**sí** repite claves y «Todas» no.
+
+✅ **Y corrido contra la propuesta REAL de prod**, que es lo que de verdad lo prueba: «Ya cerrados» 226 filas
+y **980 cargos — cuadra**; «Todas» 410 filas y **1,578 cargos — cuadra**; **0 claves repetidas**.
+
+`check:pantalla -- bancos-comisiones` tipa y cumple las 10 reglas con 0 fallas; `check:estilos`,
+`check:teclado` y el boundary gate sin deuda nueva. ⛔ **NO MEDIDO: la pantalla viva** — teclado, foco y
+390 px se declaran sin medir hasta verla en prod.
 ## 10. `[CB.74–CB.77]` Auditoría de `/finanzas/bancos` y sus vistas (2026-11-17)
 
 Edgar: *«analiza todo /finanzas/bancos a profundidad»* → *«resolvamos estos problemas»*. Auditoría de código (backend

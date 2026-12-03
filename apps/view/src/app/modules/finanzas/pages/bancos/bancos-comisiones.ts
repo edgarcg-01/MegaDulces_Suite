@@ -156,7 +156,7 @@ export function polizaDelGasto(d: DiaComision): { cuenta: string; lado: 'Cargo' 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /** De quién depende el montón. ⛔ `sucursal` NO es trabajo nuestro: se espera, no se empuja. */
-export type MontonComisiones = 'suite' | 'finanzas' | 'sucursal' | 'revisar';
+export type MontonComisiones = 'suite' | 'finanzas' | 'sucursal' | 'revisar' | 'cerrados' | 'todas';
 
 export interface RepartoComisiones {
   /** El universo que declara la API para la ventana. */
@@ -187,11 +187,12 @@ export function repartoDeComisiones(p: PropuestaComisiones): RepartoComisiones {
  */
 export function segmentosDeComisiones(x: RepartoComisiones): MetricStripItem[] {
   const s: MetricStripItem[] = [
-    { label: 'La Suite los escribe', value: x.suite, format: 'number', tone: 'brand' },
-    { label: 'Finanzas los termina', value: x.finanzas, format: 'number', tone: 'warn' },
-    { label: 'Esperan a la sucursal', value: x.sucursal, format: 'number', tone: 'muted' },
-    { label: 'Hay que mirarlos', value: x.revisar, format: 'number', tone: 'bad' },
-    { label: 'Ya cerrados', value: x.cerrados, format: 'number', tone: 'ok' },
+    // `[CB.62.19]` Cada segmento lleva su `drill`: el número y su lista son el mismo objeto (Q.4).
+    { label: 'La Suite los escribe', value: x.suite, format: 'number', tone: 'brand', drill: 'suite' },
+    { label: 'Finanzas los termina', value: x.finanzas, format: 'number', tone: 'warn', drill: 'finanzas' },
+    { label: 'Esperan a la sucursal', value: x.sucursal, format: 'number', tone: 'muted', drill: 'sucursal' },
+    { label: 'Hay que mirarlos', value: x.revisar, format: 'number', tone: 'bad', drill: 'revisar' },
+    { label: 'Ya cerrados', value: x.cerrados, format: 'number', tone: 'ok', drill: 'cerrados' },
   ];
   if (x.sin_clasificar) s.push({ label: 'Sin clasificar', value: x.sin_clasificar, format: 'number', tone: 'default' });
   return s;
@@ -255,7 +256,99 @@ export function trabajoDeComisiones(p: PropuestaComisiones, monton: MontonComisi
         cargos: f.cargos, total: f.total, venta: f.dia?.venta ?? null, tasa: f.dia ? tasaDelDia(f.dia) : null,
         falta: f.motivo, dia: f.dia,
       }));
+    // `[CB.62.19]` Los dos que faltaban: lo ya cerrado y el universo entero.
+    case 'cerrados':
+      return cerradosDeComisiones(p);
+    case 'todas':
+      return todasLasComisiones(p);
   }
+}
+
+
+/**
+ * `[CB.62.19]` ⛔⛔ **Lo que la barra cuenta, la lista lo tiene que poder abrir.**
+ *
+ * El rediseño de `[CB.62.15]` dejó cuatro montones de TRABAJO y ninguno para los cargos ya cerrados en
+ * Kepler. La barra los contaba —944 de 1,234 el 2026-12-03— y **no había manera de verlos**: el número
+ * más grande de la pantalla era el único inalcanzable. Es la ley 0 del estándar («todo lo que importa se
+ * puede alcanzar») rota por el propio rediseño que la invocaba, y lo encontró Edgar, no una compuerta.
+ */
+
+/** Qué le pasa a este día, en una frase, para la lista completa. */
+function fraseDelDia(d: DiaComision): string {
+  const faltan = sinPago(d.cargos).length;
+  switch (d.estado) {
+    case 'lista': return 'listo: lo escribe la Suite';
+    case 'ya_en_kepler': return 'cerrado: todos sus cargos tienen su pago en Kepler';
+    case 'parcial': return d.motivos.join(' · ') || (faltan ? `${faltan} ${faltan === 1 ? 'cargo' : 'cargos'} sin su pago` : 'capturado en Kepler');
+    case 'rechazada': return d.motivos.join(' · ') || 'hay que mirarlo';
+  }
+}
+
+const filaCerrada = (
+  clave: string, x: { sucursal: string | null; banco: string; cuenta: string | null; fecha: string; dia: DiaComision | null },
+  cs: readonly CargoComision[],
+): FilaTrabajo => ({
+  clave, sucursal: x.sucursal, banco: x.banco, cuenta: x.cuenta, fecha: x.fecha,
+  cargos: cs.length, total: cs.reduce((s, c) => s + cent(c.importe), 0) / 100,
+  venta: x.dia?.venta ?? null, tasa: x.dia ? tasaDelDia(x.dia) : null,
+  falta: `ya en Kepler (${[...new Set(cs.map((c) => c.kepler_pago).filter(Boolean))].slice(0, 3).join(', ') || 'con su pago'})`,
+  dia: x.dia,
+});
+
+/**
+ * Los cargos que YA tienen su pago en Kepler, dondequiera que vivan.
+ *
+ * ⛔ Recorre las TRES fuentes —días, bloques por revisar y huérfanos—, no sólo los días con estado
+ * `ya_en_kepler`. Medido el 2026-12-03: por estado son **806** cargos y la barra dice **944**; un
+ * «Cerrados» construido por estado habría mostrado 806 bajo un rótulo que promete 944, que es
+ * exactamente el defecto que esta entrega repara. El spec lo ancla: la suma tiene que dar `cerrados`.
+ */
+export function cerradosDeComisiones(p: PropuestaComisiones): FilaTrabajo[] {
+  const conPago = (cs: readonly CargoComision[]): CargoComision[] => cs.filter((c) => !!c.kepler_pago);
+  const filas: FilaTrabajo[] = [];
+  for (const d of p.dias) {
+    const cs = conPago(d.cargos);
+    if (cs.length) filas.push(filaCerrada(`d|${d.sucursal}|${d.dia_venta}|${d.acreedor}`,
+      { sucursal: d.sucursal, banco: d.banco, cuenta: null, fecha: d.dia_venta, dia: d }, cs));
+  }
+  for (const b of p.por_revisar) {
+    const cs = conPago(b.cargos);
+    if (cs.length) filas.push(filaCerrada(`b|${b.deposito.id}`,
+      { sucursal: null, banco: b.deposito.banco, cuenta: b.deposito.cuenta, fecha: b.deposito.fecha, dia: null }, cs));
+  }
+  for (const c of p.huerfanos) {
+    if (c.kepler_pago) filas.push(filaCerrada(`h|${c.id}`,
+      { sucursal: null, banco: '', cuenta: c.cuenta, fecha: c.fecha, dia: null }, [c]));
+  }
+  return filas.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.total - a.total);
+}
+
+/**
+ * ⭐ **Todas las comisiones de la ventana, una fila por cosa y sin repetir.**
+ *
+ * ⛔ No es la unión de los montones: un día `parcial` aparecería dos veces —una por sus cargos sin pago
+ * y otra por los pagados— y dos renglones con la misma sucursal y la misma fecha se leen como un dato
+ * duplicado. Acá cada día, cada bloque y cada huérfano salen **una vez, con TODOS sus cargos**, así que
+ * la columna «Cargos» suma el universo entero.
+ */
+export function todasLasComisiones(p: PropuestaComisiones): FilaTrabajo[] {
+  const filas: FilaTrabajo[] = [
+    ...p.dias.map((d) => filaDeDia(d, fraseDelDia(d), d.cargos)),
+    ...p.por_revisar.map((b) => ({
+      clave: `b|${b.deposito.id}`, sucursal: null, banco: b.deposito.banco, cuenta: b.deposito.cuenta,
+      fecha: b.deposito.fecha, cargos: b.cargos.length,
+      total: b.cargos.reduce((s, c) => s + cent(c.importe), 0) / 100, venta: null, tasa: null,
+      falta: b.espera ? 'esperando a que la sucursal capture el depósito' : b.motivo, dia: null,
+    })),
+    ...p.huerfanos.map((c) => ({
+      clave: `h|${c.id}`, sucursal: null, banco: '', cuenta: c.cuenta, fecha: c.fecha, cargos: 1,
+      total: c.importe, venta: null, tasa: null,
+      falta: c.kepler_pago ? `ya en Kepler (${c.kepler_pago})` : 'cargo de tarjeta sin el depósito de su terminal antes en la descarga',
+      dia: null,
+    })),
+  ];
+  return filas.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.total - a.total);
 }
 
 /**
@@ -270,7 +363,9 @@ export function montonInicial(p: PropuestaComisiones): MontonComisiones {
   if (r.gasto_capturado_sin_pago) return 'finanzas';
   if (r.por_revisar) return 'revisar';
   if (r.esperando_sucursal) return 'sucursal';
-  return 'suite';
+  // `[CB.62.19]` Sin trabajo en ningún montón, abre en «Todas»: antes abría en un 'suite' vacío, que es
+  // una pantalla diciendo «no hay nada» cuando sí hay — sólo que todo está cerrado.
+  return 'todas';
 }
 
 /**
@@ -286,6 +381,9 @@ export function filtrosDeComisiones(): { label: string; value: MontonComisiones 
     { label: 'Finanzas los termina', value: 'finanzas' },
     { label: 'Esperan a la sucursal', value: 'sucursal' },
     { label: 'Hay que mirarlos', value: 'revisar' },
+    // `[CB.62.19]` Lo cerrado y el universo entero: antes la barra los contaba y no se podían abrir.
+    { label: 'Ya cerrados', value: 'cerrados' },
+    { label: 'Todas', value: 'todas' },
   ];
 }
 
@@ -296,6 +394,8 @@ export function vacioDelMonton(m: MontonComisiones): string {
     case 'finanzas': return 'Finanzas no dejó ningún gasto a medias.';
     case 'sucursal': return 'Ninguna sucursal debe capturar un depósito.';
     case 'revisar': return 'Nada que mirar: la Suite pudo clasificar todos los cargos.';
+    case 'cerrados': return 'Todavía ninguna comisión de esta ventana tiene su pago en Kepler.';
+    case 'todas': return 'La descarga del banco no trae comisiones de terminal en esta ventana.';
   }
 }
 

@@ -65,7 +65,8 @@ import { BANCOS_STYLES } from './bancos.styles';
 
           <!-- ⭐ A ESCALA, que era el hallazgo: los montones NO son iguales. 222 de los 492 atorados
                no son trabajo nuestro. El color no va solo: cada segmento lleva su nombre en la leyenda. -->
-          <app-metric-strip mode="composition" density="compact" [items]="segmentos()" [ariaLabel]="textoBarra()" />
+          <app-metric-strip mode="composition" density="compact" [items]="segmentos()" [ariaLabel]="textoBarra()"
+                                [selected]="monton()" (drill)="elegir($event)" />
 
           <div class="cm-act">
             <div class="cm-act-txt">

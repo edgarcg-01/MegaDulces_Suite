@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Fixed — Comisiones: ya se pueden ver todas, no sólo las que piden trabajo (CB.62.19 · 2026-12-03 · en código, sin soltar)
+- La pantalla de Comisiones mostraba cuatro montones de trabajo y **nada más**. La barra de arriba anunciaba cuántas comisiones ya estaban cerradas en Kepler, pero no había dónde abrirlas: de las 1,578 comisiones del periodo, **980 — el 62 % — no se podían ver desde ningún lado**. El número más grande de la pantalla era el único que no llevaba a ninguna parte.
+- Lo encontró el PM mirando la pantalla, no una compuerta. Y lo había causado el rediseño anterior, que al enfocarse en «dónde está atorado el trabajo» dejó al resto del universo como un número suelto.
+- Ahora hay dos vistas más: **«Ya cerrados»** y **«Todas»**. Además la barra se volvió navegable: tocar un tramo abre su lista, así que la cifra y lo que hay detrás son la misma cosa.
+- **Dos cuidados que evitan repetir el mismo error.** «Ya cerrados» no se arma por el estado del día sino por el cargo que ya tiene su pago: por estado serían 806 y la barra promete 980, o sea otro rótulo que miente. Y «Todas» no es la suma de las vistas: cada día aparece una sola vez con todos sus cargos, porque juntarlas mostraba el mismo día dos veces.
+- Si no hay trabajo pendiente en ninguna vista, la pantalla abre en «Todas» en vez de en una lista vacía que haría creer que no hay nada.
+- Internal: `cerradosDeComisiones()` y `todasLasComisiones()` puras, `MetricStripItem.drill` por segmento y `[selected]`/`(drill)` en la tira. 49 pruebas, con dos anclas que fallan si una lista deja de sumar lo que la barra publica. Verificado además contra la propuesta real de producción: las dos listas cuadran al cargo y sin claves repetidas. **NO MEDIDO:** la pantalla viva.
 ### Changed — Compras: la orden que la Suite manda a Kepler nace en la unidad del ERP, con la caja aparte (PQ.112.7 · DR6 · 2026-12-02 · en código, sin soltar)
 - **Decisión de Edgar (DR6, 2026-12-02):** «si nuestras unidades en pedido son correctas, debemos llevarlas correctas a la orden de compra». Cambia `[KR.6]`/`[PQ.17]`, que escribían toda caja entera como `CJA`.
 - La orden 08-0000563 (10 bultos de 17104, bolsa por kilo en bulto de 20 KG) llegaba a Kepler como **«10 CJA» a $931**. Ahora llega como **200 KG a $46.55, en 10 bultos de 20**: la cantidad en la unidad del producto y la caja declarada aparte. Es la forma con que se captura a mano en Kepler el 93 % de los renglones con caja.
