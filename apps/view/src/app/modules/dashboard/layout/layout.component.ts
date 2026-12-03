@@ -460,7 +460,12 @@ export class LayoutComponent implements OnInit, OnDestroy {
    * Las secciones se cambian desde la lista de la propia pantalla (`app-page-tabs` variante menú).
    */
   private mktNavItems: NavItem[] = [
-    { label: 'Promociones MKT', icon: 'pi pi-megaphone', route: '/mkt/promotions', tabs: PROMOS_TABS },
+    // `[MKT.57]` Entra por /mkt: el inicio manda a la primera pantalla que la persona ve (el Ranking para
+    // Mercadotecnia), no a /mkt/promotions, que está vacía.
+    { label: 'Promociones MKT', icon: 'pi pi-megaphone', route: '/mkt', tabs: PROMOS_TABS },
+    // `[MKT.60]` Opción B (2026-12-03, pendiente del PM, anexo FASE_G_ANEXO_REPORTES_UNIDADES_CLIENTES): el sell-out vive en Comercial › Reportes de
+    // venta; desde MKT sólo hay un acceso que manda allá. Quitar este renglón si el PM no lo aprueba.
+    { label: 'Sell-out', icon: 'pi pi-chart-bar', route: '/comercial/sell-out', permission: Permission.COMMERCIAL_SELLOUT_VER },
   ];
 
   private tradeMkAdminItems: NavItem[] = [
@@ -522,7 +527,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: PRECIOS_APARTADO_LABEL, icon: 'pi pi-tag', route: '/comercial/pricing', tabs: PRECIOS_APARTADO_TABS },
         // ⚠️ `/comercial/promotions` sólo redirige a `/mkt/promotions`, que pinta la barra de MKT:
         // no se puede plegar en un apartado de Comercial sin pintarle otra barra a una página ajena.
-        { label: 'Promociones',       icon: 'pi pi-gift',         route: '/comercial/promotions', permission: Permission.COMMERCIAL_PROMOTIONS_VER },
+        // `[MKT.60]` Opción B (2026-12-03, pendiente del PM): el regreso a MKT va a `/mkt` (su inicio manda a cada quien a lo
+        // que ve: el Ranking a Mercadotecnia), no a `/mkt/promotions`, la página vacía. Revertir si el PM no lo aprueba.
+        { label: 'Promociones',       icon: 'pi pi-gift',         route: '/mkt', permission: Permission.COMMERCIAL_PROMOTIONS_VER },
         // `[NAV.8.2]` «Empuje (Thot)» es ahora pestaña de Analítica comercial, con el resto de Thot.
       ],
     },

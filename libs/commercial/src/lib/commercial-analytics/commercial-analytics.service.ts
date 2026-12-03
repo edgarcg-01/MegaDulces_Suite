@@ -108,7 +108,44 @@ export interface SellOutQuery {
   promo?: SellOutPromo;
   /** RS.13 — layout de columnas: `plaza` = formato estándar (plaza × SUCURSAL/MAYOREO/RUTAS). Vacío = dinámico. */
   layout?: 'plaza';
+  /**
+   * `[MKT.66]` En «Por plaza», la venta VECINAL (canal `preventa`, rotulado «Vecinal» en
+   * `sellout_channel_map`) va a su propia columna «VECINAL <plaza>» en vez de sumarse a la SUCURSAL.
+   * Default apagado: el formato estándar no cambia.
+   */
+  vecinal_aparte?: boolean;
 }
+
+/** `[MKT.66]` Clientes distintos por producto y canal (hoja «Clientes» del sell-out). */
+export interface SellOutClientesRow {
+  sku: string;
+  nombre: string;
+  /** canal → clientes distintos identificados en ese canal. */
+  por_canal: Record<string, number>;
+  /** Clientes distintos del producto en todos los canales (NO es la suma: un cliente compra en varios). */
+  total: number;
+}
+export interface SellOutClientesReport {
+  brand: { id: string; nombre: string; code: string | null };
+  period: { from: string; to: string };
+  canales: { key: string; label: string }[];
+  rows: SellOutClientesRow[];
+  /** Clientes distintos de la marca en el periodo, en todos los canales. */
+  total_clientes: number;
+  /** Tickets de la marca sin cliente identificado (`CONTADO` o vacío): venta de mostrador anónima. */
+  tickets_sin_cliente: number;
+  tickets_con_cliente: number;
+  nota: string;
+}
+/** Etiqueta de cada canal de `analytics.v_kepler_sales_lines`, en el orden en que se muestran. */
+export const CANALES_CLIENTES: { key: string; label: string }[] = [
+  { key: 'mostrador', label: 'Mostrador' },
+  // `preventa` ES la venta vecinal: misma expresión que el sell-out ([VEC.7.1]), que la rotula «Vecinal».
+  { key: 'preventa', label: 'Vecinal' },
+  { key: 'ruta', label: 'Ruta' },
+  { key: 'mayoreo', label: 'Mayoreo' },
+  { key: 'credito', label: 'Crédito' },
+];
 
 export type SellOutPromo = 'sin' | 'solo' | 'todo';
 
@@ -1178,6 +1215,12 @@ export interface SellOutCell {
    * como `PZA`: Kepler a veces guarda ahí el GRAMAJE (`500`, `250`), no un nombre de unidad.
    */
   unit?: string | null;
+  /**
+   * `[MKT.65]` La celda JUNTA renglones en unidades distintas (p. ej. «Por plaza» suma varias
+   * sucursales en una columna: PAQ de una, PZA de otra). Su `units` no está en ninguna unidad y no se
+   * publica. Sin esta marca, `unit: null` no distingue «nadie la declara» de «se contradicen».
+   */
+  unit_mixta?: boolean;
 }
 
 export interface SellOutRow {
@@ -1437,6 +1480,13 @@ const SELLOUT_PLAZA_COLUMNS: PlazaCol[] = [
   { key: 'suc_zam_centro',     label: 'SUCURSAL ZAM CENTRO',       branches: ['05'],          channels: '*' },
 ];
 const PLAZA_OTROS_KEY = '__otros__';
+/** `[MKT.66]` Sufijo de la columna «VECINAL <plaza>» que se abre junto a su SUCURSAL. */
+export const PLAZA_VECINAL_SUFIJO = '__vecinal';
+/** La columna de plaza recibe venta vecinal (canal `preventa`): sucursales, no mayoreo ni rutas. */
+function plazaLlevaVecinal(col: PlazaCol): boolean {
+  return !col.routeParents && (col.channels === '*' || col.channels.includes('preventa'));
+}
+function plazaVecinalLabel(col: PlazaCol): string { return 'VECINAL ' + col.label.replace(/^SUCURSAL\s+/, ''); }
 /**
  * Resuelve (almacén, canal) → columna de plaza (primera que matchea) o null (→ OTROS).
  * `routePlaza` = mapa RUTA-NN → almacén de la sucursal PADRE (de `analytics.v_route_plaza`). Las
@@ -1507,11 +1557,11 @@ function marcarUnidadBase(row: SellOutRow, label: string | null | undefined): vo
  * sucursal, y una sucursal corre UN ERP. Si dos renglones de la misma celda (distintos canales)
  * trajeran rótulos distintos, la celda se queda sin rótulo en vez de elegir uno.
  */
-function marcarUnidadCelda(cell: SellOutCell, label: string | null | undefined): void {
+export function marcarUnidadCelda(cell: SellOutCell, label: string | null | undefined): void {
   const l = String(label ?? '').trim().toUpperCase();
   if (!l) return;
   if (cell.unit === undefined) { cell.unit = l; return; }
-  if (cell.unit !== l) cell.unit = null;
+  if (cell.unit !== l) { cell.unit = null; cell.unit_mixta = true; } // `[MKT.65]`
 }
 
 function cajasDe(
@@ -5326,6 +5376,12 @@ export class CommercialAnalyticsService {
       for (const col of SELLOUT_PLAZA_COLUMNS) {
         columns.set(col.key, { key: col.key, branch_code: col.key, branch_name: col.label });
         colTotals.set(col.key, { cajas: 0, monto: 0, monto_neto: 0, units: 0 });
+        // `[MKT.66]` «Vecinal en su propia columna»: se abre al lado de su sucursal.
+        if (q.vecinal_aparte && plazaLlevaVecinal(col)) {
+          const vk = col.key + PLAZA_VECINAL_SUFIJO;
+          columns.set(vk, { key: vk, branch_code: vk, branch_name: plazaVecinalLabel(col) });
+          colTotals.set(vk, { cajas: 0, monto: 0, monto_neto: 0, units: 0 });
+        }
       }
     }
 
@@ -5350,7 +5406,9 @@ export class CommercialAnalyticsService {
           const leafKey = `${canal}|${String(r.branch_code).toLowerCase()}`;
           if (!cellFilterCanon.has(leafKey) && !cellFilterCanon.has(`${canal}|*`)) continue;
         }
-        const colKey = plazaColKey(r.branch_code, canal, routePlaza) ?? PLAZA_OTROS_KEY;
+        let colKey = plazaColKey(r.branch_code, canal, routePlaza) ?? PLAZA_OTROS_KEY;
+        // `[MKT.66]` La venta vecinal a la columna «VECINAL <plaza>» de su sucursal, si se pidió aparte.
+        if (q.vecinal_aparte && canal === 'preventa' && columns.has(colKey + PLAZA_VECINAL_SUFIJO)) colKey += PLAZA_VECINAL_SUFIJO;
         if (!columns.has(colKey)) {
           columns.set(colKey, { key: colKey, branch_code: colKey, branch_name: 'OTROS' });
           colTotals.set(colKey, { cajas: 0, monto: 0, monto_neto: 0, units: 0 });
@@ -5609,7 +5667,7 @@ export class CommercialAnalyticsService {
       for (const k of Object.keys(row.cells)) {
         // ⚠️ Este redondeo RECONSTRUYE la celda: todo campo que no se copie acá se pierde en
         // silencio. `unit` es el rótulo, y sin él la cantidad vuelve a ser un número sin unidad.
-        row.cells[k] = { cajas: round(row.cells[k].cajas, 3), monto: round(row.cells[k].monto, 2), monto_neto: round(row.cells[k].monto_neto, 2), units: round(row.cells[k].units, 3), unit: row.cells[k].unit ?? null };
+        row.cells[k] = { cajas: round(row.cells[k].cajas, 3), monto: round(row.cells[k].monto, 2), monto_neto: round(row.cells[k].monto_neto, 2), units: round(row.cells[k].units, 3), unit: row.cells[k].unit ?? null, ...(row.cells[k].unit_mixta ? { unit_mixta: true } : {}) };
       }
       row.total = { cajas: round(row.total.cajas, 3), monto: round(row.total.monto, 2), monto_neto: round(row.total.monto_neto, 2), units: round(row.total.units, 3) };
     }
@@ -6681,6 +6739,77 @@ export class CommercialAnalyticsService {
    * `wincaja.v_sales_lines` con normalización de unidad por artículo + nombres de
    * `wincaja.vendedores`. Devuelve el mismo shape SellOutReport → reusa la tabla del front.
    */
+  /**
+   * `[MKT.66]` Hoja «Clientes» del sell-out: cuántos clientes DISTINTOS compraron cada producto de la
+   * marca, por canal, en el periodo. Fuente: `analytics.v_kepler_sales_lines` (venta de Kepler a grano de
+   * línea, con cliente). Sólo cubre Kepler: lo vendido por Wincaja no trae cliente aquí, y el mostrador
+   * casi no lo identifica (`CONTADO`). Eso se DECLARA en la hoja; nunca se cuenta como «0 clientes».
+   */
+  async sellOutClientes(q: SellOutQuery): Promise<SellOutClientesReport> {
+    const brandId = (q.brand_id || '').trim();
+    if (!RS_UUID.test(brandId)) throw new BadRequestException('Para contar clientes elige una empresa');
+    if (!q.from || !q.to || !this.isIsoDate(q.from) || !this.isIsoDate(q.to))
+      throw new BadRequestException('from/to requeridos (ISO 8601)');
+    const from = q.from.slice(0, 10);
+    const to = q.to.slice(0, 10);
+    if (from > to) throw new BadRequestException('from posterior a to');
+    const tenantId = this.tenantCtx.requireTenantId();
+    const search = (q.search || '').trim();
+    const whs = (q.warehouses ?? []).filter((w) => /^[A-Za-z0-9-]{1,12}$/.test(w));
+    const canalesFiltro = (q.channels ?? []).filter((c) => CANALES_CLIENTES.some((k) => k.key === c));
+    // El cliente identificado: ni vacío ni la cuenta genérica de mostrador.
+    const CON_CLIENTE = "NULLIF(btrim(l.cliente), '') IS NOT NULL AND upper(btrim(l.cliente)) <> 'CONTADO'";
+
+    return this.tk.run(async (trx) => {
+      await trx.raw(`SET LOCAL statement_timeout = '${SELLOUT_STMT_TIMEOUT}'`);
+      const b = await trx('catalog.brands as b').where('b.id', brandId).whereNull('b.deleted_at').select('b.id', 'b.nombre', 'b.code').first();
+      if (!b) throw new BadRequestException('Marca no encontrada');
+      const filtros: string[] = [];
+      const binds: Array<string | string[]> = [tenantId, from, to, tenantId, brandId];
+      if (whs.length) { filtros.push('AND l.warehouse_code = ANY(?)'); binds.push(whs); }
+      if (canalesFiltro.length) { filtros.push('AND l.canal = ANY(?)'); binds.push(canalesFiltro); }
+      if (search) { filtros.push('AND (l.sku ILIKE ? OR l.producto ILIKE ?)'); binds.push(`%${search}%`, `%${search}%`); }
+      const base = `FROM analytics.v_kepler_sales_lines l
+        WHERE l.tenant_id = ? AND l.business_date BETWEEN ? AND ?
+          AND l.sku IN (SELECT p.sku FROM catalog.products p WHERE p.tenant_id = ? AND p.brand_id = ? AND p.deleted_at IS NULL)
+          ${filtros.join(' ')}`;
+      const porCanal = (await trx.raw(
+        `SELECT l.sku, max(l.producto) AS nombre, l.canal,
+                count(DISTINCT l.cliente) FILTER (WHERE ${CON_CLIENTE})::int AS clientes
+           ${base} GROUP BY l.sku, l.canal`, binds)).rows as { sku: string; nombre: string; canal: string; clientes: number }[];
+      const porSku = (await trx.raw(
+        `SELECT l.sku, count(DISTINCT l.cliente) FILTER (WHERE ${CON_CLIENTE})::int AS clientes
+           ${base} GROUP BY l.sku`, binds)).rows as { sku: string; clientes: number }[];
+      const tot = (await trx.raw(
+        `SELECT count(DISTINCT l.cliente) FILTER (WHERE ${CON_CLIENTE})::int AS clientes,
+                count(DISTINCT l.ticket_id) FILTER (WHERE NOT (${CON_CLIENTE}))::int AS sin_cliente,
+                count(DISTINCT l.ticket_id) FILTER (WHERE ${CON_CLIENTE})::int AS con_cliente
+           ${base}`, binds)).rows[0] as { clientes: number; sin_cliente: number; con_cliente: number } | undefined;
+
+      const totalSku = new Map(porSku.map((r) => [r.sku, Number(r.clientes) || 0]));
+      const filas = new Map<string, SellOutClientesRow>();
+      for (const r of porCanal) {
+        const f = filas.get(r.sku) ?? { sku: r.sku, nombre: r.nombre, por_canal: {}, total: totalSku.get(r.sku) ?? 0 };
+        f.por_canal[r.canal] = Number(r.clientes) || 0;
+        filas.set(r.sku, f);
+      }
+      const presentes = new Set(porCanal.map((r) => r.canal));
+      return {
+        brand: { id: b.id, nombre: b.nombre, code: b.code ?? null },
+        period: { from, to },
+        canales: CANALES_CLIENTES.filter((c) => presentes.has(c.key)),
+        rows: [...filas.values()].sort((a, z) => z.total - a.total || a.sku.localeCompare(z.sku)),
+        total_clientes: Number(tot?.clientes) || 0,
+        tickets_sin_cliente: Number(tot?.sin_cliente) || 0,
+        tickets_con_cliente: Number(tot?.con_cliente) || 0,
+        nota: 'Clientes distintos = cuentas de cliente de Kepler que compraron el producto en el periodo. '
+          + 'El total del producto NO es la suma de los canales: un mismo cliente puede comprar en varios. '
+          + 'Sólo cubre la venta de Kepler (lo vendido por Wincaja no trae cliente en esta fuente) y no cuenta '
+          + 'los tickets sin cliente identificado (CONTADO), casi todos de mostrador.',
+      };
+    });
+  }
+
   async sellOutByVendor(q: SellOutQuery): Promise<SellOutReport> {
     const brandId = (q.brand_id || '').trim();
     if (brandId && !RS_UUID.test(brandId)) throw new BadRequestException('brand_id inválido');
@@ -6816,7 +6945,7 @@ export class CommercialAnalyticsService {
     const rows = Array.from(rowMap.values()).sort((a, b) => b.total.monto - a.total.monto || a.nombre.localeCompare(b.nombre, 'es'));
     for (const row of rows) {
       // ⚠️ Reconstruye la celda: `unit` se copia explícito o el rótulo se pierde.
-      for (const k of Object.keys(row.cells)) row.cells[k] = { cajas: round(row.cells[k].cajas, 3), monto: round(row.cells[k].monto, 2), monto_neto: round(row.cells[k].monto_neto, 2), units: round(row.cells[k].units, 3), unit: row.cells[k].unit ?? null };
+      for (const k of Object.keys(row.cells)) row.cells[k] = { cajas: round(row.cells[k].cajas, 3), monto: round(row.cells[k].monto, 2), monto_neto: round(row.cells[k].monto_neto, 2), units: round(row.cells[k].units, 3), unit: row.cells[k].unit ?? null, ...(row.cells[k].unit_mixta ? { unit_mixta: true } : {}) };
       row.total = { cajas: round(row.total.cajas, 3), monto: round(row.total.monto, 2), monto_neto: round(row.total.monto_neto, 2), units: round(row.total.units, 3) };
     }
     const orderedCols = Array.from(columns.values()).sort((a, b) =>

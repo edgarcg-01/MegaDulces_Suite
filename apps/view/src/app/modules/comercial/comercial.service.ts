@@ -2682,6 +2682,10 @@ export class ComercialService {
     if (opts.layout === 'plaza') params = params.set('layout', 'plaza');
     // Sin esto el XLSX ignoraba la Medida: 'plaza' salía siempre en cajas y la matriz siempre cajas+monto.
     if (opts.measure) params = params.set('measure', opts.measure);
+    // [MKT.61] Sin esto el archivo salía en cajas aunque la pantalla se leyera en la unidad del ERP.
+    if (opts.unidad === 'base') params = params.set('unidad', 'base');
+    // `[MKT.66]` Lo marcado en «Agregar al Excel». Sin nada marcado no viaja: el reporte de siempre.
+    if (opts.extras?.length) params = params.set('extras', opts.extras.join(','));
     return params;
   }
 
@@ -2916,6 +2920,10 @@ export interface SellOutParams {
   layout?: 'plaza';
   /** RS — medida elegida en pantalla. Solo aplica al EXPORT (la matriz filtra en cliente). */
   measure?: 'cajas' | 'monto' | 'ambas';
+  /** [MKT.61] Unidad elegida en pantalla (Cajas / Unidad del ERP). Solo aplica al EXPORT. */
+  unidad?: 'caja' | 'base';
+  /** `[MKT.66]` «Agregar al Excel»: lo que se suma al archivo (y `vecinal` también a «Por plaza» en pantalla). */
+  extras?: SellOutExtra[];
 }
 
 export interface SellOutWarehouseRow {
@@ -3736,6 +3744,9 @@ export interface SellOutColumn {
   month?: string;
 }
 
+/** `[MKT.66]` Lo que se puede sumar al sell-out desde «Agregar al Excel». */
+export type SellOutExtra = 'vecinal' | 'vendedores' | 'promociones' | 'clientes' | 'neto';
+
 export interface SellOutCell {
   cajas: number;
   monto: number;
@@ -3753,6 +3764,8 @@ export interface SellOutCell {
    *  (ago-2026): el 49% de los renglones y el **70% del dinero** mezclan dos unidades entre
    *  columnas, casi siempre `PAQ / PZA` (Kepler base vs Wincaja unidad de venta, ADR-055). */
   unit?: string | null;
+  /** `[MKT.65]` La celda junta renglones en unidades distintas: su `units` no se publica. */
+  unit_mixta?: boolean;
 }
 
 export interface SellOutRow {

@@ -17,6 +17,7 @@ import {
   ComercialService,
   SellOutBrandRow,
   SellOutCell,
+  SellOutExtra,
   SellOutParams,
   SellOutRow,
   SellOutReport,
@@ -251,7 +252,7 @@ const CHANNEL_SEL_OPTS = [
                   [attr.aria-expanded]="viewOpen()" (click)="viewOpen.set(!viewOpen())">
             <i class="pi" [class.pi-chevron-right]="!viewOpen()" [class.pi-chevron-down]="viewOpen()"></i>
             <span>Opciones de vista</span>
-            <span class="so-viewopts-sum">Medida · Formato · Promos · Concentrar</span>
+            <span class="so-viewopts-sum">Medida · Formato · Promos · Concentrar@if (extrasActivos().length) { · <b>{{ extrasActivos().length }} al Excel</b> }</span>
           </button>
           @if (viewOpen()) {
             <div class="so-viewopts-body">
@@ -299,6 +300,23 @@ const CHANNEL_SEL_OPTS = [
                   <p class="so-viewopts-note"><i class="pi pi-info-circle"></i> «Por plaza» fija la medida en <b>cajas</b> y muestra <b>todos los SKUs</b>.</p>
                 }
               }
+              <!-- [MKT.66] Lo que Mercadotecnia decide sumar a SU Excel. Todo apagado = el reporte de siempre
+                   (lo usan 13 puestos). Las hojas sólo van en el archivo; «Vecinal aparte» cambia también la tabla. -->
+              <fieldset class="so-extras">
+                <legend>Agregar al Excel</legend>
+                @for (o of extraOpts; track o.value) {
+                  @if (o.value !== 'vecinal' || esPlaza()) {
+                    <div class="so-extra">
+                      <p-checkbox [binary]="true" [ngModel]="tieneExtra(o.value)" (onChange)="toggleExtra(o.value)" [inputId]="'so-extra-' + o.value"
+                                  [disabled]="o.value === 'neto' && measure() === 'cajas'" />
+                      <label [for]="'so-extra-' + o.value"><span class="so-extra-t">{{ o.label }}</span><span class="so-extra-d">{{ o.value === 'neto' && measure() === 'cajas' ? 'Elige Medida «Monto» o «Ambas»: un neto sin su monto al lado no se puede leer.' : o.desc }}</span></label>
+                    </div>
+                  }
+                }
+                @if (tieneExtra('clientes') && !brandId()) {
+                  <p class="so-viewopts-note"><i class="pi pi-info-circle"></i> Para contar clientes elige una empresa; con «Todas las empresas» la hoja sale con ese aviso.</p>
+                }
+              </fieldset>
             </div>
           }
         </div>
@@ -671,6 +689,15 @@ const CHANNEL_SEL_OPTS = [
     .so-viewopts-sum { color:var(--text-faint); font-weight:400; font-size:.74rem; }
     .so-viewopts-body { display:flex; flex-wrap:wrap; gap:.75rem 1.25rem; align-items:flex-end; margin-top:.6rem;
       padding:.85rem 1rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--layout-bg); }
+    /* [MKT.66] «Agregar al Excel»: renglón propio dentro de Opciones de vista. */
+    .so-extras { flex-basis:100%; border:0; margin:0; padding:var(--sp-2) 0 0; border-top:1px solid var(--border-color);
+                 display:grid; grid-template-columns:repeat(auto-fill, minmax(15rem, 1fr)); gap:var(--sp-2) var(--sp-4); }
+    .so-extras legend { padding:0; margin-bottom:var(--sp-2); font-size:var(--fs-xs); font-weight:600; color:var(--text-muted);
+                        text-transform:uppercase; letter-spacing:.04em; }
+    .so-extra { display:flex; align-items:flex-start; gap:var(--sp-2); }
+    .so-extra label { display:flex; flex-direction:column; gap:2px; cursor:pointer; }
+    .so-extra-t { font-size:var(--fs-sm); font-weight:600; color:var(--text-main); }
+    .so-extra-d { font-size:var(--fs-xs); color:var(--text-muted); }
     .so-viewopts-note { flex-basis:100%; margin:0; font-size:.74rem; color:var(--text-muted); display:inline-flex; align-items:center; gap:.4rem; }
     /* vs Objetivo: tabla Meta/Real/Avance con barra. */
     .so-obj-card { padding:1.25rem; margin-top:0; }
@@ -971,6 +998,31 @@ export class ComercialSellOutComponent {
   // BASE es lo contrario: es `units` crudo, lo que el ERP registró, sin convertir nada. Cambiar de
   // unidad acá no recalcula — elige cuál de las dos cifras se muestra.
   readonly unidad = signal<'caja' | 'base'>('caja');
+
+  // `[MKT.66]` «Agregar al Excel». Todo apagado por default: el reporte de los 13 puestos no cambia.
+  readonly extras = signal<SellOutExtra[]>([]);
+  readonly extraOpts: { value: SellOutExtra; label: string; desc: string }[] = [
+    { value: 'vecinal', label: 'Vecinal en su propia columna', desc: 'En «Por plaza» separa la venta vecinal de la columna SUCURSAL, también en la tabla.' },
+    { value: 'vendedores', label: 'Hoja Vendedores', desc: 'Mayoreo por vendedor, vecinal por ruta y reparto por sucursal.' },
+    { value: 'promociones', label: 'Hoja Promociones', desc: 'Cada código de promoción. El monto es lo cobrado en esos renglones, no la venta del paquete.' },
+    { value: 'clientes', label: 'Hoja Clientes distintos', desc: 'Por producto y canal, de la venta de Kepler con cliente. El mostrador sin cliente no se cuenta.' },
+    { value: 'neto', label: 'Monto neto de descuentos', desc: 'Una columna más junto al monto. No es «sin IVA».' },
+  ];
+  readonly esPlaza = computed(() => this.reportMode() === 'canal' && this.layout() === 'plaza');
+  /** Lo marcado que aplica al formato actual («Vecinal aparte» sólo en «Por plaza»; el neto, sólo con monto). */
+  readonly extrasActivos = computed(() => {
+    const plaza = this.esPlaza();
+    const conMonto = this.measure() !== 'cajas';
+    return this.extras().filter((e) => (e !== 'vecinal' || plaza) && (e !== 'neto' || conMonto));
+  });
+  tieneExtra(v: SellOutExtra): boolean { return this.extras().includes(v); }
+  toggleExtra(v: SellOutExtra): void {
+    const cur = this.extras();
+    this.extras.set(cur.includes(v) ? cur.filter((e) => e !== v) : [...cur, v]);
+    this.saveFilters();
+    // Sólo «Vecinal aparte» cambia la tabla; las hojas y el neto son del archivo.
+    if (v === 'vecinal' && this.esPlaza() && this.report()) this.generate();
+  }
   readonly unidadOpts = [
     { label: 'Cajas', value: 'caja' },
     { label: 'Unidad del ERP', value: 'base' },
@@ -996,6 +1048,8 @@ export class ComercialSellOutComponent {
   qty(row: SellOutRow, key: string): string {
     const c = this.cell(row, key);
     if (!c) return '·';
+    // `[MKT.65]` La celda que junta unidades distintas (PAQ de una sucursal con PZA de otra) no tiene cifra.
+    if (this.unidad() === 'base' && c.unit_mixta) return '—';
     return this.unidad() === 'base'
       ? (c.units ?? 0).toLocaleString('es-MX', { maximumFractionDigits: 2 })
       : c.cajas.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1575,6 +1629,10 @@ export class ComercialSellOutComponent {
       // La matriz de pantalla filtra la medida en cliente, pero el XLSX/PDF se arma en el
       // server: sin mandarla, "Ambas" + "Por plaza" salía sin la columna de monto.
       measure: this.measure(),
+      // [MKT.61] La unidad también viaja: el archivo sale en la que se lee en pantalla.
+      unidad: this.unidad(),
+      // [MKT.66] Lo marcado en «Agregar al Excel» que aplica a este formato.
+      extras: this.extrasActivos().length ? this.extrasActivos() : undefined,
     };
   }
 
@@ -1583,7 +1641,7 @@ export class ComercialSellOutComponent {
     try {
       localStorage.setItem(ComercialSellOutComponent.FKEY, JSON.stringify({
         brandId: this.brandId(), periodMode: this.periodMode(), measure: this.measure(),
-        unidad: this.unidad(),
+        unidad: this.unidad(), extras: this.extras(),
         promo: this.promo(), concentrar: this.concentrar(), view: this.view(),
         reportMode: this.reportMode(), layout: this.layout(), search: this.search(),
         selectedCells: Array.from(this.selectedCells()),
@@ -1605,6 +1663,7 @@ export class ComercialSellOutComponent {
       if (s.measure === 'cajas' || s.measure === 'monto' || s.measure === 'ambas') this.measure.set(s.measure);
       // [SO.U] Sin nada guardado manda el default pedido: CAJAS.
       if (s.unidad === 'caja' || s.unidad === 'base') this.unidad.set(s.unidad);
+      if (Array.isArray(s.extras)) this.extras.set(this.extraOpts.map((o) => o.value).filter((v) => s.extras.includes(v)));
       if (s.promo === 'sin' || s.promo === 'solo' || s.promo === 'todo') this.promo.set(s.promo);
       if (['', 'ruta', 'canal', 'sucursal', 'empresa'].includes(s.concentrar)) this.concentrar.set(s.concentrar);
       if (s.view === 'product' || s.view === 'month_columns' || s.view === 'month_summary') this.view.set(s.view);
