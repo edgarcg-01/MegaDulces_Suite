@@ -661,12 +661,49 @@ pagándole a Railway sólo por el bucket. **Decisión abierta.**
 | 1 | ~~**El dominio en Railway**~~ ⭐ **SE CAE 2026-09-22 (tarde): no bloquea el corte on-prem** | El `Unauthorized` al crear dominio en Railway es real (restricción de **plan**, no de credenciales: los `railway variables --set` de la misma sesión funcionaron). Pero **ese dominio sólo hacía falta para la vía B**, que existe para que el dominio propio sirva *desde Railway* durante la convivencia. Con la vía **C** (§6.1) el dominio nuevo apunta al túnel **desde el día uno** y Railway nunca necesita un dominio propio. **Y lo que lo vuelve barato está medido:** las 3 apps web usan `apiUrl: '/api'` **relativo** — mismo origen — así que un dominio nuevo **no obliga a recompilar nada**. De las 564 ocurrencias de `up.railway.app` (37 archivos) sólo **13 archivos son código vivo**, y la única URL absoluta de la app es `NATIVE_API_URL`, del APK **que nadie usa** | — (decisión tomada: dominio nuevo en Cloudflare) |
 | 2 | ~~**Cloudflare Tunnel**~~ ✅ **RESUELTO 2026-09-22** — `megadulcessuite.com` sirve prod por HTTPS | `cloudflared` declarado en el compose tras el perfil `tunel`, por token. **Verificado en vivo 2026-09-22**: (a) un túnel efímero sirvió la app entera por HTTPS real desde `md` —login renderizado, 0 errores de consola, `/api/health` respondiendo `067eae72`— y se cerró; (b) desde la red `prod_default` el contenedor del túnel alcanza `http://api:10000`, `http://portal:10000` y `http://vendor:10000`, los tres **HTTP 200** — que es exactamente lo que se carga en el tablero. **No falta código** | Registrar el dominio en la cuenta de Cloudflare y cargar `CLOUDFLARE_TUNNEL_TOKEN` en `~/secrets/prod-compose.env` (§6.2) |
 | 3 | **VL.8 — aguante** | **Sin UPS gestionado** (`nut`/`apcupsd` ausentes), **sin respaldo fuera de sitio**, **un solo enlace** de 44 Mbit de subida compartido con la oficina y con los 14 carriles | Compra de UPS + destino de respaldo externo. Elegido como **precondición dura** |
-| 4 | **La alarma no avisa** | El worker manda el correo (verificado en vivo) pero Gmail lo rechaza: `534-5.7.9 Application-specific password required`. `SMTP_PASS` tiene 11 caracteres; una contraseña de aplicación son 16 | Generar la contraseña de aplicación en la cuenta de Google y ponerla en `SMTP_PASS` de **los dos** servicios |
+| 4 | **El correo no sale** — ⛔ **sigue abierto, re-medido 2026-12-03** | El worker manda el correo (verificado en vivo) pero Gmail lo rechaza: `534-5.7.9 Application-specific password required`. `SMTP_PASS` tiene **11** caracteres; una contraseña de aplicación son **16**. *Medido en prod el 2026-12-03:* `servicedesk.notification_log` lleva **155 intentos por correo y 155 fallas, cero envíos desde que existe el canal** (7-oct), todos con ese mismo error. No es sólo la alarma de Salud BD: con esto **no sale ninguna invitación de Citas (`[PQ.3.12]`) ni aviso de Mesa de Servicio** | Generar la contraseña de aplicación en la cuenta de Google y ponerla **en los DOS lugares de §4b**. Después: `sh ~/ops/prod/probar-correo.sh --para <alguien>` |
 | 5 | ~~**El volcado correcto**~~ ✅ **RESUELTO 2026-09-22** | Era que el respaldo diario usaba `--no-privileges`. Desde `[VL.6.4]` el carril de `md` lo toma **con** privilegios, y `restaurar.sh` **aborta** si el volcado trae menos de 100 entradas `ACL` — o sea que el defecto ya no puede volver en silencio | — |
 | 6 | **`JWT_SECRET` cambia** | El valor de Railway **contiene un salto de línea** y `env_file` de Compose no puede expresarlo. Recortarlo equivale a rotarlo | Decidirlo: rotar una sola vez y avisar que **todos re-loguean** |
 | 7 | **El bucket** | 597 MB de comprobantes (§5) | Decidir MinIO on-prem o seguir en Railway |
 | 9 | ~~**Los agentes en las cajas de sucursal**~~ ⭐ **SE DESARMA 2026-09-23: no hay cajas que tocar** | Esta fila decía *"están instalados en las máquinas de tienda"* y *"hay que tocar cada caja"*. **Falso hoy.** Wincaja **ya no existe** — sus POS migraron a Kepler (`MD-32`→`md_07` el 08-sep, `MD-30`→`md_08` el 18-sep, Canindo→`'06'`), y los datos lo confirman: los códigos `MD-*` **cortan exactamente en esas fechas** y llevan **0 tickets en 24 h**, mientras `01`–`08` entregan con **0–4 minutos** de rezago. Las 8 ramas las lee **`store-poller`, que corre EN `md`**. ⇒ El único cliente remoto del endpoint son **dos contenedores de `md`** (`store-poller`, `feeds-livefast`): **dos variables, no treinta máquinas**. ⛔ **Y no se tocan hoy**: Railway sigue siendo prod, repuntarlas mandaría la venta viva a la copia | — (pasa a ser un renglón del corte, no un bloqueo) |
 | 8 | ~~**El RPO**~~ ✅ **RESUELTO 2026-09-22** | ⭐ **No estaba en esta lista y era el peor**: prod corre pgBackRest con `archive_mode=on` y la copia estaba en `off` — el corte bajaba la recuperación de *minutos* a *24 horas*, en silencio. Cerrado en §9 | — |
+
+### 6.4b El correo vive en DOS lugares, y poner la contraseña en uno deja al otro mudo
+
+⛔⛔ **Esta sección corrige lo que decía la fila 4 hasta el 2026-12-03**: *«ponerla en `SMTP_PASS`
+de los dos servicios»*. Eso describía **Docker Compose**, que ya no es lo que corre. Hoy, con k3s:
+
+| Dónde | Quién lo lee | Qué deja de salir si falta ahí |
+|---|---|---|
+| El secreto **`prod-env`** del namespace `prod` (`envFrom.secretRef`, `41-redis-worker-api.yaml` y `42-worker.deployment.yaml`) | **`api` y `worker`** | las invitaciones de Citas, los avisos de Mesa de Servicio y las alarmas de Salud BD |
+| El archivo **`/home/superoot/secrets/prod.env`** del host | el servicio systemd **`verificar-arranque`** | el correo de «la máquina se reinició» |
+
+⭐ **Son dos copias de la misma credencial, y nada las mantiene iguales.** Si difieren, el síntoma
+es el peor que hay: *«a veces el correo sale»*. `probar-correo.sh` compara las dos por **huella**,
+sin imprimir ninguna.
+
+```sh
+# 1. ¿cómo está hoy? (no manda nada)
+sh ~/ops/prod/probar-correo.sh --seco
+
+# 2. ponerla en los dos lugares (⛔ el valor NUNCA en la línea de comandos: `ps` lo vería)
+#    k3s — con `patch`, nunca recrear el secreto: perdería las llaves que su maestro no tiene
+read -s P; export P
+KUBECONFIG=/etc/rancher/k3s/k3s.yaml k3s kubectl -n prod patch secret prod-env \
+  --type=merge -p "{\"stringData\":{\"SMTP_PASS\":\"$P\",\"SMTP_USER\":\"<la cuenta>\"}}"
+#    el host
+sed -i "s|^SMTP_PASS=.*|SMTP_PASS=$P|" /home/superoot/secrets/prod.env
+unset P
+
+# 3. que api y worker vuelvan a leer el secreto (si no, siguen con el valor viejo en memoria)
+KUBECONFIG=/etc/rancher/k3s/k3s.yaml k3s kubectl -n prod rollout restart deploy/api deploy/worker
+
+# 4. la prueba de verdad
+sh ~/ops/prod/probar-correo.sh --para <alguien@megadulces.com.mx>
+```
+
+⚠️ **Un reinicio de los deployments no es un despliegue** y no toca `prod-release`: sólo hace que
+los pods vuelvan a leer el secreto. Sin ese paso, la contraseña nueva está guardada y no se usa.
 
 ### 6.1 El dominio: por qué no alcanza con apuntar el DNS, y las tres vías
 
@@ -1099,7 +1136,7 @@ recuperó nada.
 | ⛔ | **Rotar las credenciales** que se pegaron en una conversación | Es lo único urgente |
 | ⛔ | **El dominio** en Railway (§6.1) | El CLI devuelve `Unauthorized` sólo al crear dominio → restricción de plan |
 | ⛔ | **Cuenta de Cloudflare** + token del túnel | No existe |
-| ⛔ | **Contraseña de aplicación de Google** para `SMTP_PASS` | Gmail rechaza una de 11 caracteres; son 16 |
+| ⛔ | **Contraseña de aplicación de Google** para `SMTP_PASS` | Gmail rechaza una de 11 caracteres; son 16. **Sigue abierto el 2026-12-03**: 155 intentos, 155 fallas, cero envíos. Va en **los dos lugares de §6.4b**, no en uno |
 | ⛔ | **VL.8**: UPS, respaldo fuera de sitio, segundo enlace | Precondición dura elegida por el usuario |
 | ❓ | **Decidir**: `DISABLE_CRONS=true` en `MegaDulces` de Railway · rotar `JWT_SECRET` · el bucket · parar Coolify | Son decisiones de producto, no técnicas |
 
