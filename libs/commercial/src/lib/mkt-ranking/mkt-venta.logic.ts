@@ -180,6 +180,38 @@ export function zonaDe(sucursales: Map<string, SucursalInfo>, w: string): string
   return sucursales.get(w)?.zona || SIN_ZONA;
 }
 
+/**
+ * `[MKT.64]` La venta TOTAL, en cajas, de los productos que activan una promoción: con o sin la promoción
+ * (D4-b del anexo de MKT). NO son «cajas de la promoción»: Kepler no dice qué trae cada paquete. Cada sucursal
+ * con el factor de caja de SU ficha; lo que no tiene factor no se convierte a ojo, se cuenta aparte.
+ */
+export interface CajasProducto {
+  cajas: number;
+  /** Unidades base vendidas de SKUs sin factor de caja en la ficha de esa sucursal (no entran en `cajas`). */
+  unidades_sin_factor: number;
+  skus_sin_factor: string[];
+}
+export function cajasDeProductos(
+  skus: string[],
+  ventas: Array<{ canal: Canal; warehouse_code: string; sku: string; qty: number }>,
+  factor: Map<string, number>,
+  f: FiltroVenta,
+  sucursales: Map<string, SucursalInfo>,
+): CajasProducto | null {
+  if (!skus.length) return null;
+  const quiero = new Set(skus);
+  let cajas = 0;
+  let sinFactor = 0;
+  const skusSin = new Set<string>();
+  for (const v of ventas) {
+    if (!quiero.has(v.sku) || !enFiltro(f, v.canal, v.warehouse_code, sucursales)) continue;
+    const fc = factor.get(`${v.warehouse_code}|${v.sku}`);
+    if (fc && fc > 0) cajas += v.qty / fc;
+    else if (v.qty) { sinFactor += v.qty; skusSin.add(v.sku); }
+  }
+  return { cajas: r2(cajas), unidades_sin_factor: r2(sinFactor), skus_sin_factor: [...skusSin].sort() };
+}
+
 /** ¿La sucursal (y su canal) entra en el filtro? */
 export function enFiltro(f: FiltroVenta, canal: Canal, w: string, sucursales: Map<string, SucursalInfo>): boolean {
   if (f.canal && f.canal !== canal) return false;

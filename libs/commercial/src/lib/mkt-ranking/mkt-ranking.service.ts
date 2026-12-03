@@ -12,6 +12,7 @@ import {
 import { leerQuienTrabajaLasRutas, QuienTrabajaLasRutas, FuenteQuien } from '../rutas/quien-trabaja-la-ruta';
 import {
   armarRankings, LineaVenta, ObjetivoParticipante, PromoVenta, RankingsVenta, SucursalInfo, VendedorVenta, FiltroVenta, SIN_ZONA,
+  cajasDeProductos, CajasProducto,
 } from './mkt-venta.logic';
 import { leerPromosKepler, PromoKepler } from './mkt-promos-kepler';
 
@@ -324,6 +325,8 @@ export interface VentaSemana {
     objetivo_sucursal: ObjetivoSucursal;
     /** `[MKT.56]` Compra y te regalan, combo, 1 en N… derivada del nombre (no confundir con `mecanica`, que aquí es el TEXTO de la promo); `sin_clasificar` nunca se adivina. */
     tipo_mecanica: MecanicaPromocion;
+    /** `[MKT.64]` Toda la venta, en cajas, del producto que la activa (no sólo con la promoción); NULL = sin producto identificado. */
+    productos_cajas: CajasProducto | null;
   }>;
   /** `[MKT.27]` Códigos de barras de los productos (`sku → códigos`); NULL = no se pudieron leer. */
   codigos_barras: Record<string, string[]> | null;
@@ -1250,6 +1253,38 @@ export class MktRankingService {
    * `[MKT.29]` La venta de la semana de las camionetas, con las mismas columnas que la consulta de la
    * línea de Kepler en el canal `ruta` (sucursal, `ruta:<número>`, sku, cantidad, descripciones).
    */
+  /**
+   * `[MKT.64]` TODA la venta del periodo de estos productos —con o sin promoción—, por canal y sucursal, con
+   * el factor de caja de la ficha de Kepler de cada sucursal. Misma fuente, canales y refacturas que el ranking;
+   * las camionetas con su sucursal madre (como en `venta()`).
+   */
+  private async ventaTotalProductos(desde: string, hasta: string, skus: string[]): Promise<{
+    ventas: Array<{ canal: Canal; warehouse_code: string; sku: string; qty: number }>; factor: Map<string, number>;
+  }> {
+    const factor = new Map<string, number>();
+    if (!skus.length) return { ventas: [], factor };
+    type Filas = { rows: Array<Record<string, unknown>> };
+    const [k, c, fx] = await Promise.all([
+      this.tk.run((t) => t.raw(
+        `SELECT canal, warehouse_code, sku, sum(qty) qty
+           FROM analytics.v_kepler_sales_lines
+          WHERE business_date BETWEEN ? AND ? AND canal = ANY(?::text[]) AND sku = ANY(?::text[]) AND ${SIN_REFACTURA}
+          GROUP BY 1, 2, 3`,
+        [desde, hasta, [...CANALES], skus]) as unknown as Promise<Filas>),
+      this.tk.run((t) => this.ventaCamionetas(t, desde, hasta, skus)),
+      this.tk.run((t) => t.raw(`SELECT sucursal, sku, factor_caja FROM analytics.v_kepler_unit_ladder WHERE sku = ANY(?::text[])`, [skus]) as unknown as Promise<Filas>),
+    ]);
+    for (const x of fx.rows) {
+      const v = nOrNull(x['factor_caja']);
+      if (v && v > 0) factor.set(`${String(x['sucursal']).trim()}|${String(x['sku']).trim()}`, v);
+    }
+    const ventas = [
+      ...k.rows.map((r) => ({ canal: String(r['canal']) as Canal, warehouse_code: String(r['warehouse_code']).trim(), sku: String(r['sku']).trim(), qty: n(r['qty']) })),
+      ...c.rows.map((r) => ({ canal: 'ruta' as Canal, warehouse_code: String(r['warehouse_code']).trim(), sku: String(r['sku']).trim(), qty: n(r['qty']) })),
+    ];
+    return { ventas, factor };
+  }
+
   private ventaCamionetas(trx: Knex.Transaction, desde: string, hasta: string, skus: string[]): Promise<{ rows: Array<Record<string, unknown>> }> {
     if (!skus.length) return Promise.resolve({ rows: [] });
     return trx.raw(
@@ -1618,6 +1653,8 @@ export class MktRankingService {
         [semana.lunes, semana.hasta, codes, semana.lunes, semana.hasta, skus]) as unknown as Promise<Filas>),
     ]);
     const [fijos, dinamicos, asignados, quienRuta, conProv, codigos_barras] = await Promise.all([fijosP, dinamicosP, asignadosP, quienP, conProvP, codigosP]);
+    // `[MKT.64]` La venta total de los productos (las líneas de arriba sólo traen los tickets con promoción).
+    const ventaProductos = await this.ventaTotalProductos(semana.lunes, semana.hasta, skusProducto);
     const proveedorDe = new Map(conProv.map((p) => [p.id, p.proveedor ? p.proveedor.name : null]));
 
     // Mostrador: el ticket se le carga a quien eligió la cajera.
@@ -1734,6 +1771,7 @@ export class MktRankingService {
           objetivo_sucursal: objetivoSucursal(p.promo_id),
           // `[MKT.56]` La mecánica, derivada del nombre de Kepler (regla única en libs/contracts).
           tipo_mecanica: mecanicaDePromocion(p.nombre),
+          productos_cajas: cajasDeProductos((x?.productos ?? []).map((y) => y.sku), ventaProductos.ventas, ventaProductos.factor, f, sucursales),
         };
       }),
       codigos_barras,
