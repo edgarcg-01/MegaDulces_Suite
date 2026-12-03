@@ -234,8 +234,14 @@ FATAL ERROR: Ineffective mark-compacts near heap limit
 RpcExitError: Process 173 exited [SIGABRT]
 ```
 
-Murió contra un techo de **~2,086 MB**, que es el *default* de Node, no contra 4,096. La construcción
-de la api ocurre en un **trabajador RPC que Nx lanza aparte**, y el flag se queda en el padre.
+⭐ **Lo MEDIDO** es esto: murió contra un techo de **~2,086 MB**, el *default* de Node, **no contra los
+4,096 que esa misma línea pide**. O sea que el flag no llegó al proceso que construye.
+
+⚠️ **Lo INFERIDO** —no medido— es el porqué: la tarea corre en un **proceso que Nx lanza aparte**
+(`RpcExitError: Process 173`) y Nx le arma el entorno, así que `NODE_OPTIONS` se queda en el padre.
+La alternativa (un demonio de Nx viejo, arrancado sin el flag) **está descartada**: el `Dockerfile`
+fija `NX_DAEMON=false` en la línea 123. Antes de arreglarlo, confirmá el mecanismo imprimiendo
+`process.env.NODE_OPTIONS` y `v8.getHeapStatistics().heap_size_limit` desde dentro de la tarea.
 
 ⭐ **La consecuencia que importa: la api llevaba tiempo construyéndose al ~98 % de un techo que nadie
 eligió.** Cualquier commit podía tirarla. El 2026-12-03 le tocó a `baa568d7b` (OBS.0.3, que agregó
