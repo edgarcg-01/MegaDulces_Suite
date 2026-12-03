@@ -366,7 +366,7 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
     .cm-buscar { flex: 1 1 18rem; min-width: 12rem; font-size: var(--fs-sm); }
     .cm-cuenta-filas { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
     .cm-quitar { background: none; border: 0; padding: 0; font: inherit; font-size: var(--fs-xs); color: var(--action); cursor: pointer; text-decoration: underline; }
-    .cm-quitar:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; border-radius: var(--radius-xs); }
+    .cm-quitar:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; border-radius: var(--r-sm); }
     .cm-nota-cuadre { margin: calc(var(--sp-1) * -1) 0 var(--sp-3); font-size: var(--fs-xs); }
     /* Lo que no se midió o no aplica: terciario y escrito, nunca un cero dibujado (ADR-056). */
     .cm-nd { color: var(--text-faint); font-size: var(--fs-xs); }
