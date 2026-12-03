@@ -11,13 +11,23 @@ import { SegmentedComponent } from '../../../../shared/components/segmented/segm
 import { SucursalPipe } from '../../../../shared/pipes/sucursal.pipe';
 import type { CargoComision, DiaComision, PropuestaComisiones, ResultadoGeneracionComisiones, ResultadoTerminarFinanzas } from '../../bank.service';
 import {
-  accionDelMonton, cuantosSeTerminan, filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion,
-  origenDelEnlace, polizaDelGasto, repartoDeComisiones, segmentosDeComisiones, textoDelEnlace,
-  resumenDelSeco, tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
-  type MontonComisiones,
+  accionDelMonton, bancoConCuenta, cargosEnDosMeses, cuantosSeTerminan, cuentaDelCuadre, cuentasDeCargos,
+  diaDelCuadre, filtrarComisiones, filtrosDeComisiones, hayFiltroDeComisiones, montonInicial, movimientosDelDia,
+  notaDeAccion, opcionesDeComisiones, origenDelEnlace, periodoDelCuadre, polizaDelGasto, repartoDeComisiones,
+  segmentosDeComisiones, textoDelEnlace, resumenDelSeco, tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal,
+  trabajoDeComisiones, vacioDelMonton, vacioFiltradoDeComisiones, vistaDeComisiones,
+  type FiltroComisiones, type MontonComisiones,
 } from './bancos-comisiones';
 import { dmShort, dmy } from './bancos-shared';
 import { BANCOS_STYLES } from './bancos.styles';
+import { FormsModule } from '@angular/forms';
+import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
+import { warehouseName } from '@megadulces/contracts';
+import { coincideMultiToken } from '../../../../shared/util';
+
+/** El nombre de la sucursal, como lo pinta `SucursalPipe`: el buscador tiene que conocer los dos. */
+const nombreSucursal = (c: string | null): string => warehouseName(c);
 
 /**
  * `[CB.62]` Bancos › Contra Kepler › **Comisiones**: ¿dónde está atorada la comisión de la terminal?
@@ -38,7 +48,7 @@ import { BANCOS_STYLES } from './bancos.styles';
 @Component({
   selector: 'bancos-comisiones',
   standalone: true,
-  imports: [CurrencyPipe, PercentPipe, ButtonModule, TableModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SegmentedComponent, SidePeekComponent, ContextHelpComponent, SucursalPipe],
+  imports: [CurrencyPipe, PercentPipe, ButtonModule, TableModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SegmentedComponent, SidePeekComponent, ContextHelpComponent, SucursalPipe, FormsModule, InputTextModule, SelectModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-load-state [loading]="loading()" [error]="error()" (retry)="reintentar.emit()"
@@ -169,6 +179,31 @@ import { BANCOS_STYLES } from './bancos.styles';
               <app-segmented [options]="filtros" [value]="monton()" (valueChange)="elegir($event)"
                              ariaLabel="De quién depende el trabajo que se lista" />
             </div>
+            <!-- [CB.62.23] Los filtros (Edgar, 2026-12-03). Medido ese día: «Todas» trae 183 renglones de 8
+                 sucursales, 6 cuentas y 18 días; el único control era el montón. ⛔ Sin rango de fechas: la
+                 ventana la fija la API y un selector prometería traer lo que no está. La fecha se teclea. -->
+            <div class="cm-filtros" role="search">
+              <input type="search" pInputText class="cm-buscar" [ngModel]="q()" (ngModelChange)="q.set($event)"
+                     placeholder="Buscar sucursal, banco, cuenta, fecha o importe…"
+                     aria-label="Buscar en la lista de trabajo: varias palabras, en cualquier orden" />
+              @if (opciones().sucursales.length > 1) {
+                <p-select [options]="opciones().sucursales" optionLabel="label" optionValue="value"
+                          [ngModel]="fSucursal()" (ngModelChange)="fSucursal.set($event)" [showClear]="true"
+                          placeholder="Todas las sucursales" appendTo="body" styleClass="fb-sel sel-liquid" ariaLabel="Filtrar por sucursal" />
+              }
+              @if (opciones().cuentas.length > 1) {
+                <p-select [options]="opciones().cuentas" optionLabel="label" optionValue="value"
+                          [ngModel]="fCuenta()" (ngModelChange)="fCuenta.set($event)" [showClear]="true"
+                          placeholder="Todas las cuentas" appendTo="body" styleClass="fb-sel sel-liquid" ariaLabel="Filtrar por cuenta de banco" />
+              }
+              <!-- El «N de M» en vivo: sin él, un filtro puesto hace creer que la lista encogió sola. -->
+              <span class="cm-cuenta-filas muted" role="status">
+                {{ trabajo().length }} de {{ trabajoTodo().length }} {{ trabajoTodo().length === 1 ? 'renglón' : 'renglones' }}
+              </span>
+              @if (hayFiltro()) {
+                <button type="button" class="cm-quitar" (click)="limpiarFiltro()">Quitar los filtros</button>
+              }
+            </div>
             <div class="card-premium card-flat fb-tablewrap">
               <p-table [value]="trabajo()" styleClass="p-datatable-sm surf-table surf-table--plain" [rowHover]="true" dataKey="clave">
                 <ng-template #header>
@@ -183,8 +218,9 @@ import { BANCOS_STYLES } from './bancos.styles';
                   <tr [class.fb-row-click]="!!f.dia" [attr.tabindex]="f.dia ? 0 : null" [attr.role]="f.dia ? 'button' : null"
                       [attr.aria-label]="f.dia ? 'Ver el detalle de ' + (f.sucursal | sucursal) + ' del ' + dm(f.fecha) : null"
                       (click)="f.dia && sel.set(f.dia)" (keyup.enter)="f.dia && sel.set(f.dia)">
-                    <td>@if (f.sucursal) { {{ f.sucursal | sucursal }} <span class="muted">· {{ f.banco }}</span> }
-                        @else { {{ f.banco }} {{ f.cuenta }} }</td>
+                    <!-- [CB.62.23] El banco CON su cuenta: con seis cuentas en la ventana, «BBVA» no dice cuál. -->
+                    <td>@if (f.sucursal) { {{ f.sucursal | sucursal }} <span class="muted">· {{ bancoCuentaFila(f) }}</span> }
+                        @else { {{ bancoCuentaFila(f) }} }</td>
                     <td class="mono">{{ dm(f.fecha) }}</td>
                     <td class="comm-num">{{ f.cargos }}</td>
                     <td class="comm-num">{{ f.total | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
@@ -209,7 +245,7 @@ import { BANCOS_STYLES } from './bancos.styles';
     <!-- El detalle de un día, al lado (O.1: no en un modal) -->
     <app-side-peek [open]="!!sel()" (openChange)="$event || sel.set(null)"
                    [title]="sel() ? (sel()!.sucursal | sucursal) + ' · venta del ' + dmLargo(sel()!.dia_venta) : 'Día de venta'"
-                   [subtitle]="sel() ? sel()!.banco + ' · ' + sel()!.cargos.length + ' cargos · ' + (sel()!.total | currency:'MXN':'symbol-narrow':'1.2-2') : ''">
+                   [subtitle]="sel() ? bancoCuenta(sel()!) + ' · ' + sel()!.cargos.length + ' cargos · ' + (sel()!.total | currency:'MXN':'symbol-narrow':'1.2-2') : ''">
       @if (sel(); as dia) {
         @if (dia.motivos.length) { <p class="cm-motivos" role="status"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ dia.motivos.join(' · ') }}</p> }
         <!-- [CB.62.9] Q.2 — el importe explicado: contra cuánta venta se cobró y a qué tasa. La tasa va acá y no
@@ -230,7 +266,21 @@ import { BANCOS_STYLES } from './bancos.styles';
                   (click)="verEnElLibro.emit({ ids: movimientos(dia), desde: origen(dia) })">
             <i class="pi pi-external-link" aria-hidden="true"></i> {{ enlace(dia) }}
           </button>
+          <!-- [CB.62.23] El tercer testigo (Edgar, 2026-12-03): el mismo día, enfrentado banco ↔ Kepler ↔
+               ContPAQi. El periodo sale de la fecha del CARGO, no de la venta: el banco cobra días después. -->
+          @if (cuadre(dia); as c) {
+            <button pButton type="button" class="p-button-sm p-button-outlined"
+                    [attr.aria-label]="'Ver ' + bancoCuenta(dia) + ' del ' + dm(c.dia) + ' en el Cuadre de tres vías'"
+                    (click)="verEnCuadre.emit(c)">
+              <i class="pi pi-sitemap" aria-hidden="true"></i> Ver en el Cuadre de tres vías
+            </button>
+          }
         </div>
+        <!-- ⛔ Sin párrafo que explique el botón (el botón ya dice qué hace). Lo único que se escribe
+             es lo que el botón NO puede cumplir: con cargos en dos meses, el cuadre muestra uno. -->
+        @if (cuadreParcial(dia) && cuadre(dia); as c) {
+          <p class="cm-nota-cuadre muted">Sus cargos caen en dos meses: el cuadre abre {{ c.periodo }}.</p>
+        }
         <h5 class="fb-pnl-title">Los cargos del banco</h5>
         <table class="surf-table surf-table--plain is-dense cm-tabla">
           <thead><tr><th>Fecha</th><th>De qué terminal</th><th class="comm-num">Importe</th><th>En Kepler</th><th>En el banco</th></tr></thead>
@@ -310,6 +360,14 @@ import { BANCOS_STYLES } from './bancos.styles';
     .cm-apagado { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); }
     .cm-sec { margin-top: var(--sp-4); }
     .cm-barra-filtro { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+    /* [CB.62.23] Los filtros son secundarios: una sola línea, antes de la tabla y sin caja propia,
+       para que el montón siga siendo lo primero que se lee. */
+    .cm-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+    .cm-buscar { flex: 1 1 18rem; min-width: 12rem; font-size: var(--fs-sm); }
+    .cm-cuenta-filas { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+    .cm-quitar { background: none; border: 0; padding: 0; font: inherit; font-size: var(--fs-xs); color: var(--action); cursor: pointer; text-decoration: underline; }
+    .cm-quitar:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; border-radius: var(--radius-xs); }
+    .cm-nota-cuadre { margin: calc(var(--sp-1) * -1) 0 var(--sp-3); font-size: var(--fs-xs); }
     /* Lo que no se midió o no aplica: terciario y escrito, nunca un cero dibujado (ADR-056). */
     .cm-nd { color: var(--text-faint); font-size: var(--fs-xs); }
     .cm-nota { font-size: var(--fs-xs); margin: var(--sp-2) 0; }
@@ -368,6 +426,13 @@ export class BancosComisionesComponent {
    * vienen, y el shell —que es quien tiene la ventana— los abre. Así el enlace no duplica la ventana (ADR-056).
    */
   readonly verEnElLibro = output<{ ids: string[]; desde: string }>();
+  /**
+   * `[CB.62.23]` **El mismo día, en el Cuadre de tres vías** (Edgar, 2026-12-03). Misma regla que el
+   * enlace al libro: la pantalla dice a dónde ir —cuenta, día del banco y periodo— y el shell abre.
+   * ⛔ La liga es EXACTA, no por parecido: la cuenta del cargo y la del cuadre son la misma columna
+   * (`finance.bank_accounts.account_label`), medido en la consulta de los dos.
+   */
+  readonly verEnCuadre = output<{ cuenta: string; dia: string; periodo: string }>();
 
   /** `[CB.62.11b]` Terminar los gastos de Finanzas. `true` = en seco (el canario), `false` = escribir. */
   readonly terminarFinanzas = output<boolean>();
@@ -419,11 +484,25 @@ export class BancosComisionesComponent {
     return d ? montonInicial(d) : 'suite';
   });
   readonly filtros = filtrosDeComisiones();
-  readonly trabajo = computed(() => {
+  /** El montón entero, SIN filtrar: es el denominador del «N de M» y lo que ofrecen los selectores. */
+  readonly trabajoTodo = computed(() => {
     const d = this.data();
     return d ? trabajoDeComisiones(d, this.monton()) : [];
   });
-  readonly vacio = computed(() => vacioDelMonton(this.monton()));
+
+  /** `[CB.62.23]` Lo que el filtro tiene puesto. Tres señales, una por control, para poder quitarlas sueltas. */
+  readonly q = signal('');
+  readonly fSucursal = signal('');
+  readonly fCuenta = signal('');
+  readonly filtro = computed<FiltroComisiones>(() => ({ q: this.q(), sucursal: this.fSucursal(), cuenta: this.fCuenta() }));
+  readonly hayFiltro = computed(() => hayFiltroDeComisiones(this.filtro()));
+  readonly opciones = computed(() => opcionesDeComisiones(this.trabajoTodo(), nombreSucursal));
+
+  readonly trabajo = computed(() => filtrarComisiones(this.trabajoTodo(), this.filtro(), nombreSucursal, coincideMultiToken));
+  /** ⛔ Un vacío por filtro no se dice igual que un vacío por falta de trabajo: la regla vive en el archivo puro. */
+  readonly vacio = computed(() => this.hayFiltro()
+    ? vacioFiltradoDeComisiones(this.trabajoTodo().length, this.monton(), vacioDelMonton)
+    : vacioDelMonton(this.monton()));
 
   readonly sel = signal<DiaComision | null>(null);
   readonly poliza = computed(() => {
@@ -431,8 +510,33 @@ export class BancosComisionesComponent {
     return d ? polizaDelGasto(d) : [];
   });
 
-  /** Cambiar de montón cierra el detalle: el día abierto casi nunca está en la lista nueva. */
-  elegir(v: string): void { this.elegido.set(v as MontonComisiones); this.sel.set(null); }
+  /**
+   * Cambiar de montón cierra el detalle: el día abierto casi nunca está en la lista nueva.
+   * ⛔ Y limpia el filtro: un filtro heredado de otro montón deja una lista vacía que se lee como
+   * «acá no hay trabajo» cuando lo que no hay es con ESE filtro.
+   */
+  elegir(v: string): void { this.elegido.set(v as MontonComisiones); this.sel.set(null); this.limpiarFiltro(); }
+  limpiarFiltro(): void { this.q.set(''); this.fSucursal.set(''); this.fCuenta.set(''); }
+
+  /** `[CB.62.23]` El banco CON su cuenta: «BBVA» es un banco, «BBVA 4176» es una cuenta. */
+  bancoCuenta(d: DiaComision): string { return bancoConCuenta(d.banco, cuentasDeCargos(d.cargos)); }
+  bancoCuentaFila(f: { banco: string; cuentas: string[]; cuenta: string | null }): string {
+    return bancoConCuenta(f.banco, f.cuentas.length ? f.cuentas : (f.cuenta ? [f.cuenta] : []));
+  }
+  cuentasDe(d: DiaComision): string[] { return cuentasDeCargos(d.cargos); }
+  nombreSuc(c: string | null): string { return nombreSucursal(c); }
+
+  /**
+   * `[CB.62.23]` **Llevar este día al Cuadre de tres vías** (Edgar, 2026-12-03). La pantalla no abre
+   * el cuadre: dice a qué cuenta, qué día del banco y qué periodo, y el shell —que es quien manda la
+   * pestaña— lo abre. Sin cuenta o sin fecha de cargo no hay a dónde llevar, y el botón no se ofrece.
+   */
+  cuadre(d: DiaComision): { cuenta: string; dia: string; periodo: string } | null {
+    const cuenta = cuentaDelCuadre(d), dia = diaDelCuadre(d), periodo = periodoDelCuadre(d);
+    return cuenta && dia && periodo ? { cuenta, dia, periodo } : null;
+  }
+  /** ⛔ Si los cargos caen en dos meses, el cuadre muestra sólo uno y eso se dice, no se calla. */
+  cuadreParcial(d: DiaComision): boolean { return cargosEnDosMeses(d); }
   ajuste(c: CargoComision): string | null { return textoDeAjuste(c); }
   /** `[CB.62.9]` De qué terminal es el cargo, y a qué tasa se cobró el día. Las reglas viven en el archivo puro. */
   terminal(c: CargoComision): string | null { return textoDeTerminal(c); }

@@ -227,7 +227,7 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
         } @else if (twLoading()) {
           <div class="fb-skeleton" aria-busy="true">@for (i of [1,2,3,4]; track i) { <div class="fb-skel-row"></div> }</div>
         } @else {
-          <bancos-three-way [data]="threeWay()" [period]="period()" />
+          <bancos-three-way [data]="threeWay()" [period]="period()" [foco]="focoCuadre()" />
         }
       }
 
@@ -236,6 +236,7 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
         <bancos-comisiones [data]="comisiones()" [loading]="comLoading()" [error]="comError()" (reintentar)="cargarComisiones()"
                            [generando]="comGenerando()" [resultado]="comResultado()" (generar)="confirmarGenerarComisiones()"
                            (verEnElLibro)="abrirMovimientos({ movIds: $event.ids, desde: $event.desde })"
+                           (verEnCuadre)="abrirEnCuadre($event)"
                            [terminando]="comTerminando()" [resultadoFinanzas]="comFinanzas()"
                            (terminarFinanzas)="terminarGastosDeFinanzas($event)" />
       }
@@ -925,6 +926,21 @@ export class FinanzasBancosComponent implements OnInit {
   }
 
   setPeriod(p: string): void { this.period.set(p); this.loadPeriod(); }
+
+  /**
+   * `[CB.62.23]` **De un día de comisiones al Cuadre de tres vías** (Edgar, 2026-12-03).
+   *
+   * El orden importa: primero el periodo —`loadPeriod` limpia el cuadre y no lo recarga porque la
+   * vista todavía no es ésa— y después la vista, cuya carga perezosa lo trae ya con el mes bueno.
+   * Al revés se vería un instante el cuadre del mes anterior con la cuenta resaltada, que es
+   * justo la confusión que este enlace viene a evitar.
+   */
+  readonly focoCuadre = signal<{ cuenta: string; dia: string } | null>(null);
+  abrirEnCuadre(e: { cuenta: string; dia: string; periodo: string }): void {
+    this.focoCuadre.set({ cuenta: e.cuenta, dia: e.dia });
+    if (e.periodo && e.periodo !== this.period()) this.setPeriod(e.periodo);
+    this.goView('cuadre');
+  }
 
   /** Cambio de vista; carga perezosa del comparador (payload grande) al abrirlo. */
   goView(v: View): void {

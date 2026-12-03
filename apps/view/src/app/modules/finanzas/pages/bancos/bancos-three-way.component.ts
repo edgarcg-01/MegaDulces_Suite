@@ -755,6 +755,11 @@ import { ExplainAccount, ExplainMovement, PAIR_META, TwPair, TwRow,
 export class BancosThreeWayComponent {
   readonly data = input.required<ThreeWay | null>();
   readonly period = input<string>('');
+  /**
+   * `[CB.62.23]` A qué cuenta y a qué día del banco llegó quien viene de otra pantalla (hoy,
+   * Comisiones). `null` = nadie apuntó a nada y el cuadre abre como siempre, en el control-total.
+   */
+  readonly foco = input<{ cuenta: string; dia: string } | null>(null);
 
   private readonly api = inject(BankService);
   private readonly destroyRef = inject(DestroyRef);
@@ -926,7 +931,30 @@ export class BancosThreeWayComponent {
           .subscribe({ next: (c) => this.cheques.set(c), error: () => this.cheques.set(null) });
       }
     });
+
+    /**
+     * `[CB.62.23]` **Alguien llegó apuntando a una cuenta y un día** (desde Comisiones, Edgar
+     * 2026-12-03). Se abre su detalle y se filtra a ese día, que es lo que el enlace prometió.
+     * ⛔ Espera a que el periodo esté cargado: pedirlo antes abriría el drill de la cuenta
+     * equivocada —la del periodo anterior— sin decirlo. Y sólo actúa una vez por foco: si no,
+     * cada recarga del periodo volvería a abrir la ventana encima de lo que la persona esté viendo.
+     */
+    effect(() => {
+      const f = this.foco(), d = this.data();
+      if (!f || !d) return;
+      const marca = `${d.period}|${f.cuenta}|${f.dia}`;
+      if (this.ultimoFoco === marca) return;
+      const acct = d.por_cuenta.find((a) => a.account_label === f.cuenta);
+      if (!acct) return;   // la cuenta no está en este periodo: no se finge que se llegó
+      this.ultimoFoco = marca;
+      this.goToAccount(f.cuenta);
+      // goToAccount abre el drill dentro de un timeout de 60 ms; el filtro del día va después.
+      setTimeout(() => this.focusDay(f.dia), 120);
+    });
   }
+
+  /** La última cuenta+día ya atendidos: un foco se cumple UNA vez, no en cada recarga. */
+  private ultimoFoco = '';
 
   // ── CB.38 — Qué explica un descuadre del control-total ────────────────────
   /** Cuántas cuentas se detallan. Más de seis deja de ser una explicación. */
