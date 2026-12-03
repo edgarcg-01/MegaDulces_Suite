@@ -33,6 +33,18 @@ export const GASTOS_TABS: readonly PageTab[] = [
     anyOf: [Permission.FINANCE_EXPENSES_VER, Permission.FINANCE_EXPENSES_CAPTURAR],
   },
   {
+    // `[GZ.5c]` El ciclo completo de TODA la empresa, por bandeja. ⛔ Existía desde `[GX.10]`
+    // y **no tenía pestaña**: la única forma de entrar era escribiendo la URL a mano (lo
+    // reportó Edgar el 2026-12-03). Una pantalla a la que sólo se llega de memoria es, para
+    // casi todos, una pantalla que no existe.
+    // Va DESPUÉS de «Mis gastos» a propósito: así no cambia a dónde entra nadie —quien sólo
+    // tiene `_VER` sigue aterrizando en lo suyo—, y queda el par natural «lo mío / lo de todos».
+    label: 'Todos los gastos',
+    route: '/finanzas/gastos-tablero',
+    icon: 'pi pi-table',
+    permission: Permission.FINANCE_EXPENSES_VER,
+  },
+  {
     // `[PGP.122.10]` Pedir (o registrar con folio de Kepler) un gasto. Antes no tenía pestaña: sólo se llegaba por un
     // botón de Mis gastos que decía «Capturar gasto» (4 clics para quien aprueba, medido en prod el 2026-11-20).
     // Va DESPUÉS de Mis gastos para no cambiar a dónde entra cada quien. La ruta sigue abierta a todos (GX.17);

@@ -26,18 +26,19 @@ describe('[GX.80] GastosAreaShellComponent', () => {
 
   afterEach(() => TestBed.resetTestingModule());
 
-  /** Las seis, en orden. `[LE.6.19]` quitó «Hoja de zona»: se paga en Caja General, sin aprobarla aparte.
-   *  `[PGP.122.10]` + «Pedir un gasto» (antes sólo un botón de Mis gastos: 4 clics para quien aprueba). */
-  const CINCO = ['Aprobación de gastos', 'Mis gastos', 'Pedir un gasto', 'Expediente', 'Historial', 'Comisiones de logística'];
+  /** Todas, en orden. `[LE.6.19]` quitó «Hoja de zona»: se paga en Caja General, sin aprobarla aparte.
+   *  `[PGP.122.10]` + «Pedir un gasto» (antes sólo un botón de Mis gastos: 4 clics para quien aprueba).
+   *  `[GZ.5c]` + «Todos los gastos»: el tablero del ciclo completo, que no tenía pestaña ninguna. */
+  const TODAS = ['Aprobación de gastos', 'Mis gastos', 'Todos los gastos', 'Pedir un gasto', 'Expediente', 'Historial', 'Comisiones de logística'];
 
-  it('quien firma ve la barra con las seis pantallas (EMB.29: + Comisiones de logística; PGP.122.10: + Pedir un gasto)', async () => {
+  it('quien firma ve la barra con todas las pantallas (EMB.29: + Comisiones de logística; PGP.122.10: + Pedir un gasto)', async () => {
     const el = await render({ FINANCE_EXPENSES_COMPROBAR: true, FINANCE_EXPENSES_VER: true });
-    expect(etiquetas(el)).toEqual(CINCO);
+    expect(etiquetas(el)).toEqual(TODAS);
   });
 
-  it('con VER (sin firmar) ve Mis gastos, Pedir un gasto e Historial', async () => {
+  it('con VER (sin firmar) ve Mis gastos, Todos los gastos, Pedir un gasto e Historial', async () => {
     const el = await render({ FINANCE_EXPENSES_VER: true });
-    expect(etiquetas(el)).toEqual(['Mis gastos', 'Pedir un gasto', 'Historial']);
+    expect(etiquetas(el)).toEqual(['Mis gastos', 'Todos los gastos', 'Pedir un gasto', 'Historial']);
   });
 
   /** `[PGP.122.10]` Quien sólo captura tiene DOS pantallas (sus gastos y pedir uno): ahora sí ve la barra. */
@@ -47,9 +48,9 @@ describe('[GX.80] GastosAreaShellComponent', () => {
     expect(el.querySelector('router-outlet')).not.toBeNull();
   });
 
-  it('el administrador de plataforma ve las seis', async () => {
+  it('el administrador de plataforma ve todas', async () => {
     const el = await render({}, true);
-    expect(etiquetas(el)).toEqual(CINCO);
+    expect(etiquetas(el)).toEqual(TODAS);
   });
 
   /** EMB.29: Logística arma los vales de comisiones, pero no ve el resto de Gastos. */
@@ -65,8 +66,8 @@ describe('[GX.80] GastosAreaShellComponent', () => {
   });
 
   /** `[LE.6.19]` La caja ya no suma una pestaña de Gastos: la hoja se paga en Caja General. */
-  it('con VER y la caja ve Mis gastos, Pedir un gasto e Historial (la hoja está en Caja)', async () => {
+  it('con VER y la caja ve Mis gastos, Todos los gastos, Pedir un gasto e Historial (la hoja está en Caja)', async () => {
     const el = await render({ FINANCE_EXPENSES_VER: true, FINANCE_CAJA_VER: true });
-    expect(etiquetas(el)).toEqual(['Mis gastos', 'Pedir un gasto', 'Historial']);
+    expect(etiquetas(el)).toEqual(['Mis gastos', 'Todos los gastos', 'Pedir un gasto', 'Historial']);
   });
 });

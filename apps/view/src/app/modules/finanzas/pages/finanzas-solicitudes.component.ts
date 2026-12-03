@@ -97,7 +97,9 @@ const BANDEJA_DE: Record<EtapaFila, Exclude<Bandeja, 'todas' | 'sin_folio'>> = {
            mid-page: es el control que gobierna TODA la pantalla, no un filtro más. -->
       <header class="surf-page-head">
         <div class="surf-page-head-text">
-          <div class="so-title"><h1>Gastos</h1><app-context-help topic="solicitudes" /></div>
+          <!-- [GZ.5c] «Todos los gastos», no «Gastos»: ya está DENTRO del área Gastos, y el
+               par con «Mis gastos» es lo que dice de un vistazo de quién es lo que se ve. -->
+          <div class="so-title"><h1>Todos los gastos</h1><app-context-help topic="solicitudes" /></div>
           <p class="surf-page-sub">El ciclo completo: solicitudes de Kepler (XA1501), su aplicación a gasto (XA1001) y lo capturado en campo que falta ligar</p>
           @if (mias() && !sinAnclas()) { <p class="so-scope"><i class="pi pi-user" aria-hidden="true"></i> Mías = <strong>{{ miScopeTexto() }}</strong></p> }
           @if (mias() && sinAnclas()) { <p class="so-scope is-warn"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No hay con qué saber cuáles son tuyas — pide que te asignen tus áreas de gasto en Usuarios.</p> }
