@@ -173,6 +173,40 @@ export interface ExpedienteLectura {
 }
 
 /**
+ * `[RE.95]` Qué dijo la SEGUNDA lectura del papel, la que corre sola cuando el total de la primera no cuadra con
+ * Kepler (pedido de Francisco, 2026-12-02: *«cuando da un dato erróneo, activar una segunda lectura con IA para
+ * validar el error»*). La primera es la de siempre (rápida, al subir); ésta la hace un modelo más capaz, A CIEGAS:
+ * no se le dice cuánto «debería» decir el papel, para que su acuerdo con Kepler sea un testigo y no un eco.
+ *
+ * · `corrige`   — su total (de la factura o remisión del PROVEEDOR) cuadra con Kepler: la primera leyó mal y la
+ *                 lectura guardada ya es la segunda (la primera queda en `primera_total`, como procedencia).
+ * · `confirma`  — leyó lo mismo que la primera: la diferencia contra Kepler está en el papel, no en la lectura.
+ * · `difiere`   — no coincide ni con la primera ni con Kepler: el total se verifica a ojo.
+ * · `sin_total` — no encontró el total del documento del proveedor (o sólo vio nuestras hojas).
+ */
+export type ResultadoSegundaLectura = 'corrige' | 'confirma' | 'difiere' | 'sin_total';
+
+/** `[RE.95]` Si la segunda lectura se pudo hacer. Todo lo que no es `leida` se declara con su motivo. */
+export type EstadoSegundaLectura = 'leida' | 'ilegible' | 'rechazada' | 'incompleta' | 'fallida' | 'sin_archivo';
+
+export interface SegundaLecturaResumen {
+  estado: EstadoSegundaLectura;
+  /** `null` cuando no hubo lectura (`estado` distinto de `leida`). */
+  resultado: ResultadoSegundaLectura | null;
+  /** El total que leyó la segunda lectura, con impuestos (el «Total» impreso). */
+  total: number | null;
+  /** El total que había leído la PRIMERA lectura (antes de corregir). */
+  primera_total: number | null;
+  uuid: string | null;
+  /** El renglón del papel donde leyó el total, tal cual (para verificarlo a ojo). */
+  evidencia: string | null;
+  modelo: string;
+  /** ISO del momento de la lectura. */
+  at: string;
+  motivo: string | null;
+}
+
+/**
  * `[RE.86]` La factura de esta entrada es COMPARTIDA: se ligó con motivo a una factura que ya citan otras entradas.
  * El expediente compara el GRUPO (todas sus entradas y sus notas de Kepler) contra el total del CFDI.
  */

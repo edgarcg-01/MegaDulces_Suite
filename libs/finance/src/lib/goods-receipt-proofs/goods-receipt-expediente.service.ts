@@ -319,7 +319,11 @@ export class GoodsReceiptExpedienteService {
       // `[RE.35.7]` Sello y firma viven en la lectura cruda (ocr_raw); las anteriores a RE.35.7 no los traen.
       const crudo = proof ? lecturaCruda(proof.ocr_raw) : null;
       const lectura = proof ? {
-        uuid: extraerUuid(proof.ocr_raw), folio: proof.ocr_folio ?? null, rfc: proof.ocr_rfc ?? null,
+        // `[RE.95]` El UUID es el campo `uuid` de la lectura, no el primer UUID del texto: tras una segunda lectura que
+        // corrige, el de la primera queda en `primera_lectura` y no debe volver a ser llave. Una lectura sin la clave
+        // `uuid` (anterior a RE.35.7, o texto viejo) se busca en el texto, como antes.
+        uuid: crudo && 'uuid' in crudo ? extraerUuid(typeof crudo['uuid'] === 'string' ? crudo['uuid'] : null) : extraerUuid(proof.ocr_raw),
+        folio: proof.ocr_folio ?? null, rfc: proof.ocr_rfc ?? null,
         total: proof.ocr_monto ?? null, fecha: proof.ocr_fecha ?? null, ocr_status: proof.ocr_status ?? null,
         sello: typeof crudo?.['sello_recibido'] === 'boolean' ? crudo['sello_recibido'] as boolean : null,
         firma: typeof crudo?.['firma_recibido'] === 'boolean' ? crudo['firma_recibido'] as boolean : null,

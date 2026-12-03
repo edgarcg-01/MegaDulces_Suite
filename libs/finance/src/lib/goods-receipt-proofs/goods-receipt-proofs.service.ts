@@ -11,6 +11,7 @@ import { LlmExtractorService, OcrReadingsService, RemisionFields, RemisionLine }
 import { GoodsReceiptExpedienteService, enPares } from './goods-receipt-expediente.service';
 import { REGLA_EXPEDIENTE } from './expediente-verdict';
 import { fechaDeCalendario } from './fecha-de-calendario';
+import { resumenSegundaLectura } from './segunda-lectura';
 import type { ExpedienteConteos, ExpedienteHallazgo, ExpedienteResumenFila, FacturaCompartidaLiga, LigaCompartidaCreada, LigaCompartidaDeshecha, MismaFactura, MismaFacturaDuplicado } from '@megadulces/contracts';
 import { armarMismaFactura, citaFactura } from './misma-factura';
 import { MOTIVO_LIGA_MIN, armarMismaFacturaDuplicado, hayLigaCompartida, tieneLigaCompartidaSql } from './liga-compartida';
@@ -2312,8 +2313,10 @@ export class GoodsReceiptProofsService {
           const raw = typeof d.ocr_raw === 'string' ? JSON.parse(d.ocr_raw || '{}') : (d.ocr_raw || {});
           if (Array.isArray(raw?.lines)) ocr_lines = raw.lines;
         } catch { /* ocr_raw no-JSON legacy → sin líneas */ }
+        // `[RE.95]` Lo que dijo la segunda lectura con IA (si la hubo), para que el panel lo diga junto al total.
+        const segunda_lectura = resumenSegundaLectura(d.ocr_raw);
         const { ocr_raw: _omit, ...rest } = d;
-        return { ...rest, ocr_lines, files: await this.storage.signFiles(files) };
+        return { ...rest, ocr_lines, segunda_lectura, files: await this.storage.signFiles(files) };
       }));
       // RE.12 — copia(s) CEDIS ('00') que son espejo de esta canónica: se muestran en su vista
       // (misma recepción, otra póliza) para que no se pida evidencia por separado.

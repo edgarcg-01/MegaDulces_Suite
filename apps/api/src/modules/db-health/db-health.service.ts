@@ -1155,6 +1155,10 @@ export const CRON_JOBS: CronCfg[] = [
   // -- que es lo que la Fase VP midio en las 3 matvistas del sell-out. El numero esta en DOS
   // lugares (aca y el @Cron de `pagos-autopilot.service.ts`): si alguien mueve uno, el otro miente.
   { key: 'pagos_relectura',     label: 'Comprobantes de pago: relectura y auto-validacion', cadence: 'cada 20 min', warnH: 3, critH: 12 },
+  // `[RE.95]` Facturas de compra: segunda lectura con IA cuando el total leido no cuadra con Kepler. Corre @15 min
+  // (`segunda-lectura.service.ts`) y late aunque la cola este vacia; apagada (`RE_SEGUNDA_LECTURA=apagada`) NO late,
+  // a proposito: un carril apagado no es un carril sano.
+  { key: 'facturas_segunda_lectura', label: 'Facturas de compra: segunda lectura con IA', cadence: 'cada 15 min', warnH: 2, critH: 8 },
   // ⛔ `[RD.22]` Aca estaba `rd_commission_runner`, el cron que calculaba la quincena de
   // comisiones a las 08:30. Se RETIRO el 2026-10-07 junto con el cron: una quincena cerrada es
   // un valor estatico que se calcula una vez, no un derivado que haya que refrescar, y dejar su
