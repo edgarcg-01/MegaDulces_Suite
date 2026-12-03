@@ -24,6 +24,7 @@ import {
   RackDeLaCola, TomarSiguienteRackRespuesta,
 } from '../comercial.service';
 import { CountFocusService } from '../../../core/services/count-focus.service';
+import { bloquearRecargaAutomatica } from '../../../core/services/recarga-segura';
 import { CantidadFisicaDirective } from '../../../shared/directives/cantidad-fisica.directive';
 import { InventoryOfflineService } from '../../../core/services/inventory-offline.service';
 import type { AvisoDeCaptura, CapturaConNombre, CausaDeReintento } from '../../../core/services/inventory-offline.service';
@@ -2466,9 +2467,13 @@ export class ComercialInventoryCountComponent {
       ignorar los diálogos.
     */
     this.focus.entrar();
+    // `[ICR.Z1.33]` Mientras esta pantalla está abierta, la app NO se recarga sola para tomar una versión
+    // nueva: en el teléfono «oculta» es bloquear la pantalla o abrir la cámara, y el 2-dic en Yurécuaro
+    // cada despliegue recargaba a todos los contadores a media cuenta. La versión llega al salir del conteo.
+    const soltarRecarga = bloquearRecargaAutomatica('conteo-de-inventario');
     // ⛔ `salir()` va SIEMPRE: si el marco no vuelve, la persona se queda sin navegación en
     // cualquier pantalla a la que vaya después.
-    this.destroyRef.onDestroy(() => { this.stopScan(); this.focus.stop(); this.focus.salir(); this.stopPeriodicFlush(); });
+    this.destroyRef.onDestroy(() => { soltarRecarga(); this.stopScan(); this.focus.stop(); this.focus.salir(); this.stopPeriodicFlush(); });
     this.setupIntegrityMonitor();
     this.vigilarAltoDeLaZonaPegada();
   }
@@ -2741,14 +2746,11 @@ export class ComercialInventoryCountComponent {
     const uid = this.auth.user()?.sub ?? null;
     this.capturasPropias.set(leerAnotadoDelTelefono(id, uid));
     this.anotadoCargadoDe = id;
+    // ⛔ `[ICR.Z1.31]` `GET :id/sessions` exige SUPERVISAR: al contador le daba 403 (Yurécuaro 2-dic) y nunca
+    //    retomaba. La señal es del teléfono: si ESTA persona ya anotó en este folio aquí, estaba contando.
+    //    `startCount` es idempotente (el servidor reabre su jornada y la cola le devuelve su anaquel).
     if (!uid || !this.offline.online()) return;
-    this.svc.inventorySessions(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (ss) => {
-        const activa = (ss ?? []).some((x) => x.user_id === uid && x.status === 'active');
-        if (activa && this.selectedFolioId() === id && !this.sessionActive() && !this.starting()) this.startCount();
-      },
-      error: () => { /* sin lectura: se queda en «Iniciar conteo», que también retoma */ },
-    });
+    if (this.capturasPropias().length > 0 && this.selectedFolioId() === id && !this.sessionActive() && !this.starting()) this.startCount();
   }
 
   startCount() {

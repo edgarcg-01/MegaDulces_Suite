@@ -52,12 +52,286 @@ export function alcanceDelAcreedor(clave: string | null | undefined): Alcance {
  * Impuestos, SUA y capital esperan el suyo (DS52).
  */
 export const CUENTAS_FUERA_DE_ALCANCE: ReadonlyArray<{ prefijo: string; que: string }> = [
-  { prefijo: '601-015', que: 'SUA' },
-  { prefijo: '761', que: 'impuestos' },
-  { prefijo: '762', que: 'impuestos' },
-  { prefijo: '763', que: 'impuestos sobre nómina' },
+  // `[PGP.122.19]` SUA (601-015) e impuestos (761–763) salieron de aquí: ahora los pide Contabilidad (DS60, `esCuentaDeImpuesto`).
   { prefijo: '210', que: 'capital de créditos' },
 ];
+
+// ── `[PGP.122.19]` Los impuestos y el SUA (anexo S §22) ───────────────────────────────────────
+
+/**
+ * DS61 (DS52): las cuentas de impuestos y seguridad social — `760` (predial, cedular), `761` (ISR, recargos, no
+ * deducibles), `762`, `763` (impuesto sobre nómina) y `601-015` (SUA, INFONAVIT). Medido en 12 meses: 151 solicitudes y
+ * $7.23 M, 135 en CEDIS, 120 pedidas por «CONTABILIDAD». DS60: sólo Contabilidad las pide.
+ */
+export const CUENTAS_DE_IMPUESTO: readonly string[] = ['760', '761', '762', '763', '601-015'];
+export const MOTIVO_SOLO_CONTABILIDAD = 'Los impuestos y el SUA los pide Contabilidad';
+/** La línea de captura o la referencia del pago: la del SUA llega a ~55 caracteres. */
+export const LARGO_REFERENCIA_PAGO = 80;
+/** Registro patronal, establecimiento, folio u operación: lo que identifica el documento (va a `c11`, 20, y a `c25`). */
+export const LARGO_FOLIO_IMPUESTO = 30;
+
+/** ¿La cuenta del concepto es de impuestos o seguridad social? */
+export function esCuentaDeImpuesto(cuenta: string | null | undefined): boolean {
+  const c = String(cuenta ?? '').trim();
+  return !!c && CUENTAS_DE_IMPUESTO.some((p) => c === p || c.startsWith(`${p}-`));
+}
+
+/** Por qué esta persona no puede pedir ese concepto (es de impuestos y no tiene la clave), o `null`. */
+export function impuestoNoPermitido(cuenta: string | null | undefined, puedeImpuestos: boolean | null | undefined): string | null {
+  return esCuentaDeImpuesto(cuenta) && puedeImpuestos !== true ? MOTIVO_SOLO_CONTABILIDAD : null;
+}
+
+/**
+ * Lo que dice el documento de la autoridad (formato de pago SIPARE, acuse del SAT, línea de captura estatal, ficha del
+ * INFONAVIT o de FONACOT). Lo propone el lector (DS65) y lo revisa quien pide; el contador sólo pondera (DS66).
+ */
+export interface DatosDelImpuesto {
+  /** `YYYY-MM`: el mes que se paga (el bimestre del INFONAVIT sale de él). */
+  periodo: string | null;
+  /** La línea de captura o la referencia: lo que el banco necesita para pagar. */
+  referencia: string | null;
+  /** `YYYY-MM-DD`: la fecha límite o la vigencia de la línea. Es la fecha de pago. */
+  fecha_limite: string | null;
+  /** Registro patronal, establecimiento, folio SUA u operación (opcional). */
+  folio?: string | null;
+}
+
+const PERIODO_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
+/** ¿Es un periodo `YYYY-MM`? */
+export function periodoValido(p: string | null | undefined): boolean {
+  return PERIODO_RE.test(String(p ?? '').trim());
+}
+/** El periodo como lo escribe Contabilidad en Kepler: `YYYY-MM` → `MM-YYYY`. */
+export function periodoEnKepler(p: string): string {
+  const m = PERIODO_RE.exec(String(p).trim());
+  return m ? `${m[2]}-${m[1]}` : '';
+}
+
+/** Lo que llega de la pantalla, limpio; `null` si no trae nada. La referencia se guarda sin espacios de más. */
+export function impuestoLimpio(x: unknown): DatosDelImpuesto | null {
+  if (!x || typeof x !== 'object') return null;
+  const o = x as Record<string, unknown>;
+  const txt = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');
+  return {
+    periodo: txt(o['periodo']) || null,
+    referencia: txt(o['referencia']) || null,
+    fecha_limite: txt(o['fecha_limite']) || null,
+    folio: txt(o['folio']) || null,
+  };
+}
+
+/**
+ * DS66 — **El contador sólo pondera.** Reparte `total` según los pesos (porcentajes o cualquier proporción), al centavo:
+ * cada parte se redondea hacia abajo y los centavos que sobran van a las de mayor residuo. La suma da el total exacto.
+ * Un peso no positivo o un total no positivo da `null` (no se inventa un reparto).
+ */
+export function repartirPorPonderacion(total: number, pesos: readonly number[]): number[] | null {
+  const t = Math.round(Number(total) * 100);
+  if (!(t > 0) || !pesos.length || pesos.some((p) => !(Number(p) > 0))) return null;
+  const suma = pesos.reduce((a, p) => a + Number(p), 0);
+  const exactos = pesos.map((p) => (t * Number(p)) / suma);
+  const base = exactos.map((e) => Math.floor(e));
+  let resto = t - base.reduce((a, b) => a + b, 0);
+  const orden = exactos.map((e, i) => ({ i, r: e - Math.floor(e) })).sort((a, b) => b.r - a.r || a.i - b.i);
+  for (const { i } of orden) { if (resto <= 0) break; base[i] += 1; resto -= 1; }
+  return base.map((c) => c / 100);
+}
+
+/**
+ * La ponderación de un reparto anterior, en porcentaje con dos decimales (para proponerla en el siguiente periodo).
+ * Suma EXACTAMENTE 100: redondear cada parte por su lado daba 99.99 con tres partes iguales, y la pantalla habría pedido
+ * «tiene que dar 100 %» sobre una propuesta que la persona no tocó. Los renglones en cero se quedan en cero.
+ */
+export function ponderacionDe(importes: readonly number[]): number[] {
+  const limpios = importes.map((x) => Math.max(0, Number(x) || 0));
+  const positivos = limpios.map((x, i) => ({ x, i })).filter((p) => p.x > 0);
+  const partes = positivos.length ? repartirPorPonderacion(100, positivos.map((p) => p.x)) : null;
+  const out = limpios.map(() => 0);
+  positivos.forEach((p, k) => { out[p.i] = partes?.[k] ?? 0; });
+  return out;
+}
+
+/**
+ * Lo que falta en una solicitud de impuestos, o `[]` si no lleva renglones de impuestos. La usan la pantalla y el
+ * servidor (que la corre con la cuenta del catálogo de Kepler, no con la que mande la pantalla).
+ */
+export function faltaDelImpuesto(e: {
+  renglones: readonly Pick<RenglonDeLaSolicitud, 'cuenta'>[];
+  comprobante?: ComprobanteDeLaSolicitud | null;
+  impuesto?: DatosDelImpuesto | null;
+  iva?: number | null;
+  puede_impuestos?: boolean | null;
+  /** `YYYY-MM-DD` (hoy en México): una línea de captura vencida no sirve para pagar. */
+  fecha_solicitud?: string | null;
+}): FaltanteSolicitud[] {
+  const deImpuesto = e.renglones.map((r) => esCuentaDeImpuesto(r.cuenta));
+  if (!deImpuesto.some(Boolean)) return [];
+  const no = (motivo: string): FaltanteSolicitud => ({ id: 'impuesto', label: 'El impuesto', motivo });
+  if (e.puede_impuestos !== true) return [no(MOTIVO_SOLO_CONTABILIDAD)];
+  const out: FaltanteSolicitud[] = [];
+  const otro = deImpuesto.findIndex((x) => !x);
+  if (otro >= 0) out.push(no(`una solicitud de impuestos sólo lleva renglones de impuestos: el renglón ${otro + 1} es de gasto`));
+  if (e.comprobante?.tipo !== 'formato_pago') out.push(no('el documento de un impuesto es el de la autoridad (formato de pago, acuse o línea de captura)'));
+  if (Math.round(Number(e.iva ?? 0) * 100) !== 0) out.push(no('un impuesto no lleva IVA'));
+  const d = e.impuesto;
+  if (!periodoValido(d?.periodo)) out.push(no('falta el periodo que se paga (mes y año)'));
+  const ref = String(d?.referencia ?? '').trim();
+  if (!ref) out.push(no('falta la línea de captura o la referencia del pago'));
+  else if (ref.length > LARGO_REFERENCIA_PAGO) out.push(no(`la línea de captura no cabe (${LARGO_REFERENCIA_PAGO} caracteres)`));
+  if (!fechaReal(d?.fecha_limite)) out.push(no('falta la fecha límite de pago'));
+  else if (fechaReal(e.fecha_solicitud) && String(d?.fecha_limite) < String(e.fecha_solicitud)) {
+    out.push(no(`la línea de captura venció el ${fechaCorta(String(d?.fecha_limite))}: pide una nueva a la autoridad`));
+  }
+  if (String(d?.folio ?? '').trim().length > LARGO_FOLIO_IMPUESTO) out.push(no(`el folio o registro no cabe (${LARGO_FOLIO_IMPUESTO} caracteres)`));
+  return out;
+}
+
+// ── `[PGP.122.19]` El lector del documento de la autoridad (DS65) ─────────────────────────────
+
+/**
+ * Qué obligación paga el documento. Con ella (y con el estado o municipio, en las locales) se busca al acreedor en el
+ * catálogo de Kepler: en la 00, SAT = `GS007`, SUA = `GS008`, Guanajuato = `GS009`, Michoacán = `GS010`, FONACOT =
+ * `GF002` (medido el 2026-12-02). El INFONAVIT no tiene acreedor propio: se elige a mano.
+ */
+export type TipoDeObligacion = 'sat' | 'imss' | 'infonavit' | 'fonacot' | 'estatal' | 'municipal' | 'otro';
+export const TIPOS_DE_OBLIGACION: readonly TipoDeObligacion[] = ['sat', 'imss', 'infonavit', 'fonacot', 'estatal', 'municipal', 'otro'];
+
+/** Lo que el lector sacó del documento. El modelo COPIA lo impreso; el periodo y la fecha los convierte el código. */
+export interface LeidoDelFormatoDePago {
+  /** El nombre de la autoridad, como viene impreso. */
+  autoridad: string | null;
+  tipo: TipoDeObligacion | null;
+  /** El estado o el municipio, en un impuesto local. */
+  entidad: string | null;
+  /** `YYYY-MM`: el mes que se paga. */
+  periodo: string | null;
+  periodo_impreso: string | null;
+  /** El total a pagar, en pesos. */
+  importe: number | null;
+  /** Los conceptos con su importe, si el documento los trae (IMSS/RCV/vivienda, conceptos del SAT, aportación y recargos). */
+  desglose: Array<{ concepto: string; importe: number }>;
+  /** `YYYY-MM-DD`: la fecha límite o la vigencia de la línea. Puede ser futura: es la fecha de pago. */
+  fecha_limite: string | null;
+  fecha_limite_impresa: string | null;
+  /** La línea de captura o la referencia, sin espacios. */
+  referencia: string | null;
+  /** La CLABE del convenio, sólo si sus 18 dígitos cuadran con el dígito de control. */
+  clabe: string | null;
+  /** Folio SUA, número de operación o de declaración. */
+  folio: string | null;
+  /** Registro patronal, clave del centro de trabajo o establecimiento: con él se busca el reparto del periodo anterior. */
+  registro: string | null;
+}
+
+/** La respuesta del lector: todo PROPONE; la persona revisa y sólo pondera (DS66). */
+export interface LecturaDelFormatoDePago {
+  /** `false` = no se pudo leer o no es un documento de la autoridad: se captura a mano (no se inventa nada). */
+  legible: boolean;
+  motivo: string | null;
+  leido: LeidoDelFormatoDePago | null;
+  /** El acreedor de esa autoridad en el catálogo de esa sucursal, si es UNO. */
+  acreedor: AcreedorDeGasto | null;
+  /** Lo que hay que revisar antes de pedir: el desglose no suma, la línea venció, el periodo era un bimestre… */
+  avisos: string[];
+}
+
+const MESES_ES = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+const sinAcentos = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+
+/**
+ * El periodo impreso → `YYYY-MM`. Acepta «10-2026», «10/2026», «2026-10», «202610», «OCTUBRE 2026», «OCT-26» y el
+ * bimestre («5o bimestre 2026», «bimestre 05/2026»), que se vuelve su ÚLTIMO mes y se marca para que la persona lo revise.
+ * Un año fuera de 2000–2099 o un mes que no existe da `null`: no se adivina.
+ */
+export function periodoDeTexto(texto: string | null | undefined): { periodo: string | null; bimestral: boolean } {
+  const t = sinAcentos(String(texto ?? '')).trim();
+  const nada = { periodo: null, bimestral: false };
+  if (!t) return nada;
+  const anio = (a: string) => { const n = a.length === 2 ? 2000 + Number(a) : Number(a); return n >= 2000 && n <= 2099 ? n : null; };
+  const fmt = (a: number | null, m: number) => (a && m >= 1 && m <= 12 ? `${a}-${String(m).padStart(2, '0')}` : null);
+  if (/BIMESTRE/.test(t)) {
+    const m = /(?:^|\D)([1-6])\s*(?:O|º|°|ER|DO|TO|VO)?\.?\s*BIMESTRE|BIMESTRE\D{0,4}0?([1-6])(?:\D|$)/.exec(t);
+    const a = /(20\d{2})/.exec(t);
+    const n = Number(m?.[1] ?? m?.[2] ?? 0);
+    const p = n && a ? fmt(anio(a[1]), n * 2) : null;
+    return { periodo: p, bimestral: !!p };
+  }
+  const mesNombre = MESES_ES.findIndex((m) => new RegExp(`\\b${m}[A-Z]*\\b`).test(t));
+  if (mesNombre >= 0) {
+    const a = /\b(20\d{2}|\d{2})\b/.exec(t.replace(new RegExp(`\\b${MESES_ES[mesNombre]}[A-Z]*\\b`), ' '));
+    return { periodo: a ? fmt(anio(a[1]), mesNombre + 1) : null, bimestral: false };
+  }
+  // Puede venir con su rótulo («PERIODO: 10-2026»): se busca dentro del texto, sin pegarse a otros dígitos.
+  let m = /(?:^|\D)(\d{1,2})\s*[-/.]\s*(20\d{2})(?!\d)/.exec(t);
+  if (m) return { periodo: fmt(anio(m[2]), Number(m[1])), bimestral: false };
+  m = /(?:^|\D)(20\d{2})\s*[-/.]\s*(\d{1,2})(?!\d)/.exec(t) ?? /^(20\d{2})(\d{2})$/.exec(t);
+  if (m) return { periodo: fmt(anio(m[1]), Number(m[2])), bimestral: false };
+  return nada;
+}
+
+/**
+ * La línea de captura o la referencia: mayúsculas y sin espacios. Los guiones se CONSERVAN: el SIPARE la imprime con
+ * guiones y no se midió si el banco los pide o no (no se adivina; lo que se manda es lo impreso).
+ */
+export function referenciaDePago(texto: string | null | undefined): string | null {
+  const t = String(texto ?? '').toUpperCase().replace(/\s/g, '');
+  return t && /^[A-Z0-9][A-Z0-9-]*$/.test(t) && t.length <= LARGO_REFERENCIA_PAGO ? t : null;
+}
+
+/**
+ * El acreedor de la autoridad entre los del catálogo (`G*`), por su nombre: el SAT por «TRIBUTARIA», el SUA por
+ * «AUTODETERMINACION» o el IMSS, FONACOT e INFONAVIT por su nombre; uno estatal o municipal además por el estado o el
+ * municipio («MICHOACAN», «LA PIEDAD»), sin confundir la junta de agua del mismo municipio. Sólo si queda UNO.
+ */
+export function acreedorDeLaAutoridad(
+  leido: Pick<LeidoDelFormatoDePago, 'tipo' | 'entidad'> | null,
+  candidatos: readonly AcreedorDeGasto[],
+): AcreedorDeGasto | null {
+  if (!leido?.tipo) return null;
+  const REGLA: Record<TipoDeObligacion, RegExp | null> = {
+    sat: /TRIBUTARIA|\bSAT\b/,
+    imss: /AUTODETERMINACION|\(SUA\)|\bSUA\b|SEGURO SOCIAL|\bIMSS\b/,
+    infonavit: /INFONAVIT/,
+    fonacot: /FONACOT/,
+    estatal: /FINANZAS|TESORERIA|GOBIERNO DEL ESTADO/,
+    municipal: /\bMUNICIPIO\b|AYUNTAMIENTO|\bGOBIERNO DE\b|TESORERIA MUNICIPAL/,
+    otro: null,
+  };
+  const regla = REGLA[leido.tipo];
+  if (!regla) return null;
+  const local = leido.tipo === 'estatal' || leido.tipo === 'municipal';
+  const palabras = sinAcentos(String(leido.entidad ?? '')).split(/[^A-Z]+/).filter((p) => p.length >= 4 && !['ESTADO', 'MUNICIPIO', 'LIBRE', 'SOBERANO'].includes(p));
+  if (local && !palabras.length) return null;
+  const quedan = candidatos.filter((c) => {
+    const n = sinAcentos(String(c.nombre ?? ''));
+    if (!regla.test(n) || /AGUA/.test(n)) return false;
+    return !local || palabras.some((p) => new RegExp(`\\b${p}\\b`).test(n));
+  });
+  return quedan.length === 1 ? quedan[0] : null;
+}
+
+/** Lo que la persona tiene que revisar de una lectura (nunca bloquea: lo que bloquea es `faltaDelImpuesto` al pedir). */
+export function avisosDeLaLectura(
+  leido: LeidoDelFormatoDePago,
+  extra: { hoy: string; bimestral?: boolean; clabe_rechazada?: boolean; varios_formatos?: boolean; es_recibo_de_pago?: boolean },
+): string[] {
+  const out: string[] = [];
+  const pesos = (n: number) => `$${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (extra.es_recibo_de_pago) out.push('Parece el recibo del banco, no el formato de la autoridad: el recibo sirve para comprobar el pago, no para pedirlo');
+  if (extra.varios_formatos) out.push('El documento trae varios formatos: se leyó el primero. Pide uno por solicitud');
+  if (leido.importe != null && leido.desglose.length) {
+    const suma = Math.round(leido.desglose.reduce((a, d) => a + d.importe, 0) * 100) / 100;
+    if (Math.abs(suma - leido.importe) > 1) out.push(`El desglose suma ${pesos(suma)} y el total dice ${pesos(leido.importe)}: revisa el importe`);
+  }
+  if (leido.importe == null) out.push('No se leyó el total a pagar: tecléalo');
+  if (extra.bimestral) out.push('El documento trae un bimestre: se propuso su último mes como periodo, revísalo');
+  if (!leido.periodo) out.push('No se leyó el periodo: tecléalo');
+  if (!leido.referencia) out.push('No se leyó la línea de captura: tecléala');
+  if (!leido.fecha_limite) out.push('No se leyó la fecha límite: tecléala');
+  else if (fechaReal(extra.hoy) && leido.fecha_limite < extra.hoy) out.push(`La fecha límite (${fechaCorta(leido.fecha_limite)}) ya pasó: pide una línea nueva a la autoridad`);
+  if (extra.clabe_rechazada) out.push('La CLABE leída no cuadra con su dígito de control: no se propuso');
+  return out;
+}
 
 // ── `[PGP.122.17]` La compra de un activo (anexo S §20) ───────────────────────────────────────
 
@@ -232,11 +506,13 @@ export function conceptoDistintoDeCedis(
 // ── Lo que se captura ───────────────────────────────────────────────────────────────────────
 
 /** Qué papel ampara el gasto. La cotización ampara el «Pedir» (antes de gastar). */
-export type TipoComprobante = 'cfdi' | 'ticket' | 'cotizacion';
+export type TipoComprobante = 'cfdi' | 'ticket' | 'cotizacion' | 'formato_pago';
 export const TIPOS_COMPROBANTE: ReadonlyArray<{ id: TipoComprobante; label: string; en_kepler: string }> = [
   { id: 'cfdi', label: 'Factura (CFDI)', en_kepler: 'CFDI' },
   { id: 'ticket', label: 'Ticket o nota', en_kepler: 'TICKET' },
   { id: 'cotizacion', label: 'Cotización', en_kepler: 'COTIZACION' },
+  // `[PGP.122.19]` El documento de la autoridad (formato de pago, acuse, línea de captura). Sólo en impuestos.
+  { id: 'formato_pago', label: 'Formato de pago de la autoridad', en_kepler: 'FORMATO DE PAGO' },
 ];
 
 export interface ComprobanteDeLaSolicitud {
@@ -247,6 +523,8 @@ export interface ComprobanteDeLaSolicitud {
   fecha?: string | null;
   /** UUID del CFDI cuando se casó con el SAT (`fiscal.cfdis`). Con él, el SAT es la evidencia. */
   uuid?: string | null;
+  /** `[PGP.122.19]` `YYYY-MM`, sólo en `formato_pago`: el periodo que se paga (va a `c25`). */
+  periodo?: string | null;
 }
 
 /** Un renglón: lo que va a `kdm6`. La cuenta NO se captura: sale del concepto en el catálogo del servidor. */
@@ -282,6 +560,10 @@ export interface EstadoSolicitudGasto {
   motivo_fecha?: string | null;
   /** S.17 (DS31): opcional; si viene, se valida su forma (la CLABE con su dígito de control, el correo). */
   pago?: InformacionDePago | null;
+  /** `[PGP.122.19]` ¿Quien pide tiene `FINANCE_EXPENSES_IMPUESTOS`? (DS60). La pone el servidor; la pantalla la manda para avisar antes. */
+  puede_impuestos?: boolean | null;
+  /** `[PGP.122.19]` Sólo en impuestos: lo que dice el documento de la autoridad. */
+  impuesto?: DatosDelImpuesto | null;
 }
 
 // ── Montos ──────────────────────────────────────────────────────────────────────────────────
@@ -479,6 +761,12 @@ export const LARGO_C24 = 60;
  * se recorta el FOLIO, nunca la fecha. `null` si falta la fecha (sin fecha no hay qué escribir).
  */
 export function lineaAmpara(c: ComprobanteDeLaSolicitud | null | undefined): string | null {
+  // `[PGP.122.19]` DS63: el impuesto no «ampara» un papel, paga un periodo. Es la forma que ya usaba Contabilidad.
+  if (c?.tipo === 'formato_pago') {
+    if (!periodoValido(c.periodo)) return null;
+    const folio = String(c.folio ?? '').replace(/\s+/g, ' ').trim();
+    return `PERIODO: ${periodoEnKepler(String(c.periodo))}${folio ? ` · ${folio}` : ''}`.slice(0, LARGO_C25).trimEnd();
+  }
   if (!c || !fechaReal(c.fecha)) return null;
   const tipo = TIPOS_COMPROBANTE.find((t) => t.id === c.tipo)?.en_kepler ?? 'DOCUMENTO';
   const cola = ` DEL ${fechaCorta(String(c.fecha))}`;
@@ -514,7 +802,7 @@ export type FaltanteSolicitudId =
   | 'acreedor' | 'alcance' | 'renglones' | 'renglon' | 'importe' | 'iva'
   | 'comprobante' | 'fecha_documento' | 'motivo_fecha'
   | 'forma_pago' | 'forma_pago_detalle' | 'evidencia'
-  | 'pago_cuenta' | 'pago_banco' | 'pago_correo' | 'activo';
+  | 'pago_cuenta' | 'pago_banco' | 'pago_correo' | 'activo' | 'impuesto';
 
 export interface FaltanteSolicitud {
   id: FaltanteSolicitudId;
@@ -601,7 +889,8 @@ export function faltaParaPedir(e: EstadoSolicitudGasto): FaltanteSolicitud[] {
   if (!c || !TIPOS_COMPROBANTE.some((x) => x.id === c.tipo)) {
     no.push({ id: 'comprobante', label: 'Qué documento lo ampara', motivo: 'falta decir qué documento ampara el gasto (factura, ticket o cotización)' });
   } else {
-    const f = avisoDeFechas(c.fecha, e.fecha_solicitud);
+    // `[PGP.122.19]` En el formato de pago de la autoridad manda el periodo, no la fecha del papel (que puede no venir).
+    const f = c.tipo === 'formato_pago' && !c.fecha ? { ok: true as const, bloquea: false, motivo: '' } : avisoDeFechas(c.fecha, e.fecha_solicitud);
     if (!f.ok && f.bloquea) no.push({ id: 'fecha_documento', label: 'La fecha del documento', motivo: f.motivo });
     else if (!f.ok && !String(e.motivo_fecha ?? '').trim()) no.push({ id: 'motivo_fecha', label: 'Por qué hasta ahora', motivo: f.motivo });
   }
@@ -629,6 +918,8 @@ export function faltaParaPedir(e: EstadoSolicitudGasto): FaltanteSolicitud[] {
     const correo = String(p.correo ?? '').trim();
     if (correo && !correoValido(correo)) no.push({ id: 'pago_correo', label: 'El correo', motivo: `«${correo.slice(0, 60)}» no es un correo: escribe una sola dirección, con @ y su dominio` });
   }
+  // `[PGP.122.19]` Los impuestos: sólo Contabilidad, sólo renglones de impuesto, el documento de la autoridad, sin IVA, periodo, línea y fecha límite.
+  no.push(...faltaDelImpuesto({ renglones, comprobante: c, impuesto: e.impuesto, iva: e.iva, puede_impuestos: e.puede_impuestos, fecha_solicitud: e.fecha_solicitud }));
   return no;
 }
 
@@ -643,7 +934,8 @@ export function puedePedir(e: EstadoSolicitudGasto): boolean {
  * De dónde salió un dato prellenado. Se guarda para medir la automatización (anexo, métrica 2). `catalogo` = del
  * catálogo de acreedores de Kepler (`kdxd`: los días de crédito y el correo, S.17).
  */
-export type FuenteDelDato = 'cfdi' | 'ticket' | 'habito' | 'catalogo' | 'sesion' | 'persona';
+/** `formato` = `[PGP.122.19]` leído del documento de pago de la autoridad (DS65). */
+export type FuenteDelDato = 'cfdi' | 'ticket' | 'formato' | 'habito' | 'catalogo' | 'sesion' | 'persona';
 
 /** Un archivo ya subido (`POST /finance/expenses/proofs/upload`), como lo guarda el vale. */
 export interface ArchivoDeLaSolicitud {
@@ -679,6 +971,8 @@ export interface CrearSolicitudGastoDto {
   fuentes?: Record<string, FuenteDelDato>;
   /** `[PGP.122.13]` Lo que propuso el lector del comprobante, para medir cuánto lo corrige la persona (`lecturaParaGuardar`). */
   lectura?: LecturaGuardada | null;
+  /** `[PGP.122.19]` Sólo en impuestos: lo que dice el documento de la autoridad (periodo, línea de captura, fecha límite). */
+  impuesto?: DatosDelImpuesto | null;
 }
 
 /**
@@ -790,6 +1084,17 @@ export interface PrecargaDeLaSolicitud {
    * tiene la CLABE). `null` = nada que proponer.
    */
   pago?: { cuenta: string | null; banco: string | null; correo: string | null; fuente_cuenta: 'habito' | null; fuente_correo: 'catalogo' | 'habito' | null } | null;
+  /**
+   * `[PGP.122.19]` DS66: los renglones de la última solicitud a ese acreedor (del mismo registro, si se pidió y se
+   * encontró): de su proporción sale la ponderación que se propone. `null` = sin historia en 180 días.
+   */
+  reparto?: { concepto: string; proyecto: string; departamento: string; importe: number }[] | null;
+  /**
+   * `[PGP.122.19]` De qué solicitud de Kepler salió `reparto`: su folio, su fecha y si se encontró por el registro leído
+   * del documento (`false` = la última a esa autoridad, de otro registro o sin él). La pantalla lo dice tal cual: decir
+   * «la última a esta autoridad» cuando vino de una más vieja del mismo registro era afirmar de más (prueba visual).
+   */
+  reparto_origen?: { folio: string; fecha: string | null; por_registro: boolean } | null;
 }
 
 /**
@@ -895,4 +1200,9 @@ export interface DetalleDeLaSolicitud {
   necesita_para?: string | null;
   /** S.17 (DS31): a dónde se paga y a quién se manda el comprobante; `null` si no se capturó. */
   pago?: InformacionDePago | null;
+  /**
+   * `[PGP.122.19]` Sólo en un impuesto: el periodo, la línea de captura (`payee_reference`), la fecha límite y el folio o
+   * registro, para que quien firma y quien paga los vean. Antes de la migración, o en un gasto, no viene.
+   */
+  impuesto?: DatosDelImpuesto | null;
 }

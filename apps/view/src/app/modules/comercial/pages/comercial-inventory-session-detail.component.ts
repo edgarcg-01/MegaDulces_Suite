@@ -17,7 +17,7 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { SelectModule } from 'primeng/select';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { Subject } from 'rxjs';
-import { debounceTime } from 'rxjs/operators';
+import { auditTime, debounceTime } from 'rxjs/operators';
 import { ComercialService, InventoryCountItem, InventorySupervisorProgress, AssignableUser, InventoryInterruptions, InventoryCountSession, InventoryRackBoard } from '../comercial.service';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { CantidadFisicaDirective } from '../../../shared/directives/cantidad-fisica.directive';
@@ -28,6 +28,7 @@ import { InventoryTrailComponent } from '../components/inventory-trail.component
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { InventoryMonitorSocketService } from '../inventory-monitor-socket.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { bloquearRecargaAutomatica } from '../../../core/services/recarga-segura';
 import { Permission } from '../../../core/constants/permissions';
 
 /**
@@ -223,7 +224,7 @@ interface LiveCountEntry {
         jornadas (repiten «Tu gente»), la lista de productos, las notas y las acciones del folio se pliegan
         aquí; en revisión y al cerrar vuelven a estar abiertas como antes.
       -->
-      <details class="in-mas-del-folio" [open]="progress()?.status !== 'counting'">
+      <details class="in-mas-del-folio" [open]="progress()?.status !== 'counting'" (toggle)="alAbrirMas($event)">
       <summary class="in-mas-titulo">Más del folio: acta de corte, personal, productos y acciones</summary>
       <app-inventory-cut-act [countId]="countId" />
 
@@ -1198,8 +1199,11 @@ export class ComercialInventorySessionDetailComponent {
     // Monitoreo en vivo: cada evento del folio refresca el tablero (debounced
     // para no recargar en cada escaneo de una ráfaga).
     this.monitor.connect(this.countId);
+    // ⛔ `[ICR.Z1.31]` Yurécuaro 2-dic: con ~25 contadores escaneando, «recargar 800 ms después de cada
+    // evento» bajaba la lista entera (~1 MB) casi cada segundo por supervisor; con el internet de la tienda
+    // fallaba («Error al cargar avance / items») y la pantalla parecía reiniciarse. A lo más cada 10 s.
     this.monitor.event$
-      .pipe(debounceTime(800), takeUntilDestroyed(this.destroyRef))
+      .pipe(auditTime(10_000), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
         this.load();
         this.loadSessions();
@@ -1222,7 +1226,9 @@ export class ComercialInventorySessionDetailComponent {
           at: e.at,
         }, ...f].slice(0, 50));
       });
-    this.destroyRef.onDestroy(() => this.monitor.disconnect());
+    // `[ICR.Z1.33]` La pantalla del folio tampoco se recarga sola con el folio abierto (ver el conteo).
+    const soltarRecarga = bloquearRecargaAutomatica('folio-de-inventario');
+    this.destroyRef.onDestroy(() => { soltarRecarga(); this.monitor.disconnect(); });
   }
 
   private loadReasons() {
@@ -1443,7 +1449,16 @@ export class ComercialInventorySessionDetailComponent {
         },
       });
 
-    this.loadItems();
+    // `[ICR.Z1.31]` Mientras se cuenta, la tabla de productos está plegada: no se baja (≈1 MB) hasta abrirla.
+    if (this.progress()?.status !== 'counting' || this.tablaAbierta) this.loadItems();
+  }
+
+  /** `[ICR.Z1.31]` La tabla de productos se pidió (se abrió «Más del folio»). */
+  private tablaAbierta = false;
+  alAbrirMas(ev: Event): void {
+    const abierta = (ev.target as HTMLDetailsElement | null)?.open === true;
+    if (abierta && !this.tablaAbierta) { this.tablaAbierta = true; this.loadItems(); }
+    else if (!abierta) this.tablaAbierta = false;
   }
 
   /**

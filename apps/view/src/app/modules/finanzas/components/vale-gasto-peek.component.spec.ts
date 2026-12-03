@@ -796,6 +796,50 @@ describe('ValeGastoPeekComponent', () => {
         'Compra de activo: Silla ejecutiva · 3 unidades de $6,000.00',
       ]);
     });
+
+    it('[PGP.122.19] un impuesto: quien firma ve el periodo, la fecha límite y la línea de captura; el documento es el formato de la autoridad', () => {
+      // Datos sintéticos (repo público): ni registro patronal ni línea de captura reales.
+      montar(V({ status: 'recibida', files: [{ role: 'cotizacion', url: 'https://archivos.prueba.invalid/sua.pdf', kind: 'pdf' }] } as never));
+      fix.componentRef.setInput('kepler', K);
+      fix.componentRef.setInput('solicitudSuite', { ...(D([REN({ concepto: '047', nombre: 'SUA', cuenta: '601-015', importe: 1000 })]) as object),
+        iva: 0, total: 1000, documento: { tipo: 'formato_pago', folio: 'X99', fecha: null, uuid: null },
+        impuesto: { periodo: '2026-10', referencia: 'ABC-123', fecha_limite: '2026-11-17', folio: 'X99' } } as never);
+      fix.detectChanges();
+      const t = ((fix.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+      expect(t).toContain('Impuesto del periodo 10/2026 · fecha límite 17/11/26 · X99');
+      expect(t).toContain('Línea de captura ABC-123');
+      expect(t).not.toContain('ampara');
+      expect(c.docs().map((d) => d.label)).toEqual(['Formato de pago de la autoridad']);
+    });
+
+    it('⭐ [PGP.122.19] prueba visual: al firmar un impuesto no se pregunta «¿prefactura o cotización?»: se dice que debe el recibo, y la firma lo manda (DS67)', () => {
+      montar(V({ status: 'recibida', files: [{ role: 'cotizacion', url: 'https://archivos.prueba.invalid/sua.pdf', kind: 'pdf' }] } as never), ['aprobar', 'rechazar']);
+      fix.componentRef.setInput('kepler', K);
+      fix.componentRef.setInput('solicitudSuite', { ...(D([REN({ concepto: '047', nombre: 'SUA', cuenta: '601-015', importe: 1000 })]) as object),
+        iva: 0, total: 1000, documento: { tipo: 'formato_pago', folio: 'X99', fecha: null, uuid: null },
+        impuesto: { periodo: '2026-10', referencia: 'ABC-123', fecha_limite: '2026-11-17', folio: 'X99' } } as never);
+      fix.detectChanges();
+      const t = ((fix.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+      expect((fix.nativeElement as HTMLElement).querySelector('.vp-prov-chk')).toBeNull();
+      expect(t).not.toContain('prefactura o cotización');
+      expect(t).toContain('el pago se comprueba con el recibo del banco');
+      const emitidos: AprobacionVale[] = [];
+      c.aprobar.subscribe((a) => emitidos.push(a));
+      c.emitirAprobacion(c.vale()!);
+      expect(emitidos[0].provisional).toBe(true);
+    });
+
+    it('[PGP.122.19] un gasto con cotización sigue preguntando (y sin marcar no viaja como provisional)', () => {
+      montar(V({ status: 'recibida' }), ['aprobar', 'rechazar']);
+      fix.componentRef.setInput('kepler', K);
+      fix.componentRef.setInput('solicitudSuite', D([REN()]));
+      fix.detectChanges();
+      expect((fix.nativeElement as HTMLElement).querySelector('.vp-prov-chk')).not.toBeNull();
+      const emitidos: AprobacionVale[] = [];
+      c.aprobar.subscribe((a) => emitidos.push(a));
+      c.emitirAprobacion(c.vale()!);
+      expect(emitidos[0].provisional).toBe(false);
+    });
   });
 });
 

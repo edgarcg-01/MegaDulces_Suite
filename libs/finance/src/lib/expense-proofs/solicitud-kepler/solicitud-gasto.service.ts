@@ -9,6 +9,8 @@ import {
 import {
   activoLimpio, alcanceDelAcreedor, avisoDeFechas, basesDeQuienPide, comentarioDeLaSolicitud, conceptoDistintoDeCedis, conceptoSinCuenta, correoValido, cuentaDePago, cuentaFueraDeAlcance, detallesDePago,
   esCuentaDeActivo, faltaDelActivo, vidaFiscalEnMeses, type GrupoDeActivo,
+  esCuentaDeImpuesto, faltaDelImpuesto, impuestoLimpio, impuestoNoPermitido, acreedorDeLaAutoridad, avisosDeLaLectura,
+  periodoDeTexto, referenciaDePago, TIPOS_DE_OBLIGACION, type LecturaDelFormatoDePago, type LeidoDelFormatoDePago, type TipoDeObligacion,
   exigeDetalle, faltaParaPedir, fechaLeidaProponible, fechaReal, formaPago, hayInformacionDePago, lecturaParaGuardar, PLAZO_MAXIMO_DIAS, quedaDebiendoComprobante, rfcCompatible,
   totalesDeLaSolicitud, unirDetallesDePago, type AlmacenesDeQuienPide, type InformacionDePago,
   type AcreedorDeGasto, type CatalogoDeLaSolicitud, type ConceptoDeGasto, type CrearSolicitudGastoDto,
@@ -92,6 +94,13 @@ interface ValeParaKepler {
 type Disparo = 'firma' | 'cron' | 'reintento';
 
 /** El username para `c48` («Solicita»): el que se guardó al pedir; si no, el nombre del vale. */
+/** `[PGP.122.19]` El periodo del impuesto que se guardó al pedir (`capture_meta.impuesto.periodo`), para `c25`. */
+function periodoDelImpuesto(v: Pick<ValeParaKepler, 'capture_meta'>): string | null {
+  let meta: { impuesto?: { periodo?: string | null } | null } | null;
+  try { meta = typeof v.capture_meta === 'string' ? JSON.parse(v.capture_meta) : (v.capture_meta as typeof meta); } catch { meta = null; }
+  return meta?.impuesto?.periodo ?? null;
+}
+
 function usuarioQueSolicita(v: Pick<ValeParaKepler, 'capture_meta' | 'created_by'>): string {
   let meta: { solicita_usuario?: string | null } | null = null;
   try { meta = typeof v.capture_meta === 'string' ? JSON.parse(v.capture_meta) : v.capture_meta; } catch { meta = null; }
@@ -169,7 +178,8 @@ export class SolicitudGastoService {
    * conceptos, también los que no se pueden pedir (sin cuenta, fuera de alcance, R14), cada uno con su motivo: la pantalla
    * los muestra deshabilitados en vez de esconderlos. Pedir con ellos lo sigue rechazando `crear`.
    */
-  async catalogo(sucursal: string): Promise<CatalogoDeLaSolicitud> {
+  /** `puedeImpuestos`: ¿quien pide tiene `FINANCE_EXPENSES_IMPUESTOS`? (`[PGP.122.19]`, DS60). */
+  async catalogo(sucursal: string, puedeImpuestos = false): Promise<CatalogoDeLaSolicitud> {
     const s = await this.base(sucursal);
     return this.tk.run(async (trx) => {
       const conceptos = (await trx.raw(
@@ -182,7 +192,7 @@ export class SolicitudGastoService {
       return {
         sucursal: s,
         conceptos: conceptos.map((c): ConceptoDeGasto => ({
-          ...c, fuera_de_alcance: cuentaFueraDeAlcance(c.cuenta) ?? conceptoSinCuenta(c.cuenta, s), distinto_de_cedis: conceptoDistintoDeCedis(c, cedis.get(c.codigo), s),
+          ...c, fuera_de_alcance: cuentaFueraDeAlcance(c.cuenta) ?? impuestoNoPermitido(c.cuenta, puedeImpuestos) ?? conceptoSinCuenta(c.cuenta, s), distinto_de_cedis: conceptoDistintoDeCedis(c, cedis.get(c.codigo), s),
           // [PGP.122.17] Sólo en un concepto de activo: su grupo de Kepler y su vida fiscal (sin grupo = DS54 pendiente).
           ...(esCuentaDeActivo(c.cuenta) ? { activo: grupos.get(c.cuenta) ?? { grupo: null, nombre: null, tasa: null, vida_meses: null } } : {}),
         })),
@@ -240,7 +250,11 @@ export class SolicitudGastoService {
   }
 
   /** «Como la última vez»: los conceptos más usados con ese acreedor, su último proyecto y depto, y su forma de pago. */
-  async precarga(sucursal: string, acreedor: string): Promise<PrecargaDeLaSolicitud> {
+  /**
+   * `[PGP.122.19]` `puedeImpuestos` (DS60) y `registro`: el registro patronal o establecimiento que se leyó del documento;
+   * con él, el reparto propuesto es el de la última solicitud de ESE registro (el SUA tiene varios con el mismo acreedor).
+   */
+  async precarga(sucursal: string, acreedor: string, puedeImpuestos = false, registro?: string | null): Promise<PrecargaDeLaSolicitud> {
     const s = await this.base(sucursal);
     const a = String(acreedor ?? '').trim().toUpperCase();
     const alcance = alcanceDelAcreedor(a);
@@ -248,7 +262,7 @@ export class SolicitudGastoService {
       const d = (await trx.raw(
         `SELECT btrim(c2) AS clave, btrim(c3) AS nombre, nullif(btrim(c10), '') AS rfc, nullif(btrim(c11), '') AS correo, c16::text AS dias
            FROM kepler_ods.kdxd WHERE sucursal = ? AND btrim(c2) = ? ORDER BY c1 LIMIT 1`, [s, a])).rows[0];
-      if (!d) return { acreedor: null, alcance, conceptos: [], ultimo: null, forma_pago: null, plazo: null, pago: null };
+      if (!d) return { acreedor: null, alcance, conceptos: [], ultimo: null, forma_pago: null, plazo: null, pago: null, reparto: null };
       const renglones = `FROM kepler_ods.kdm6 l
           JOIN kepler_ods.kdm1 h ON h.sucursal = l.sucursal AND h.c1 = l.c1 AND h.c2 = l.c2 AND h.c3 = l.c3 AND h.c4 = l.c4 AND h.c5 = l.c5 AND h.c6 = l.c6
          WHERE l.sucursal = ? AND l.c1 = l.sucursal AND l.c2 = 'X' AND l.c3 = 'A' AND l.c4 = 15 AND l.c5 = 1
@@ -299,6 +313,20 @@ export class SolicitudGastoService {
         `SELECT payee_account AS cuenta, payee_bank AS banco, payee_email AS correo FROM finance.expense_proofs
           WHERE sucursal = ? AND creditor_code = ? AND status <> 'rechazada' AND (payee_account IS NOT NULL OR payee_email IS NOT NULL)
           ORDER BY created_at DESC LIMIT 1`, [s, a])).rows[0] as { cuenta: string | null; banco: string | null; correo: string | null } | undefined : undefined;
+      // [PGP.122.19] DS66: los renglones de la última solicitud (del mismo registro si se encuentra) para proponer la ponderación.
+      const reg = String(registro ?? '').trim().toUpperCase().replace(/[%_\\]/g, '').slice(0, 30);
+      const ultimaDe = async (conRegistro: boolean) => ((await trx.raw(
+        `SELECT h.c6 AS folio, to_char(h.c68, 'YYYY-MM-DD') AS fecha ${renglones}
+           ${conRegistro ? `AND (upper(h.c11) LIKE ? OR upper(h.c24) LIKE ? OR upper(h.c25) LIKE ?)` : ''}
+         ORDER BY h.c68 DESC, h.c69 DESC, h.c6 DESC LIMIT 1`, conRegistro ? [s, a, `%${reg}%`, `%${reg}%`, `%${reg}%`] : [s, a])).rows[0] as { folio: string; fecha: string | null } | undefined) ?? null;
+      // De cuál salió se dice (`reparto_origen`): por el registro, o la última a la autoridad.
+      const porRegistro = reg.length >= 3 ? await ultimaDe(true) : null;
+      const deReparto = porRegistro ?? await ultimaDe(false);
+      const reparto = deReparto ? ((await trx.raw(
+        `SELECT btrim(l.c12) AS concepto, btrim(l.c13) AS proyecto, btrim(l.c16) AS departamento, l.c11::float8 AS importe
+           FROM kepler_ods.kdm6 l
+          WHERE l.sucursal = ? AND l.c1 = l.sucursal AND l.c2 = 'X' AND l.c3 = 'A' AND l.c4 = 15 AND l.c5 = 1 AND l.c6 = ?
+          ORDER BY l.c7`, [s, deReparto.folio])).rows as NonNullable<PrecargaDeLaSolicitud['reparto']>) : null;
       const correoKepler = correoValido(d.correo) ? String(d.correo).trim() : null;
       const correo = previa?.correo ?? correoKepler;
       const pago: PrecargaDeLaSolicitud['pago'] = previa?.cuenta || correo ? {
@@ -310,12 +338,14 @@ export class SolicitudGastoService {
         alcance,
         conceptos: top.filter((t) => porCodigo.has(t.codigo)).map((t) => {
           const c = porCodigo.get(t.codigo)!;
-          return { ...c, usos: t.usos, fuera_de_alcance: cuentaFueraDeAlcance(c.cuenta), distinto_de_cedis: conceptoDistintoDeCedis(c, cedis.get(c.codigo), s) };
+          return { ...c, usos: t.usos, fuera_de_alcance: cuentaFueraDeAlcance(c.cuenta) ?? impuestoNoPermitido(c.cuenta, puedeImpuestos), distinto_de_cedis: conceptoDistintoDeCedis(c, cedis.get(c.codigo), s) };
         }),
         ultimo,
         forma_pago: formaPago(fp) ? fp : null,
         plazo,
         pago,
+        reparto: reparto?.length ? reparto : null,
+        reparto_origen: reparto?.length && deReparto ? { folio: String(deReparto.folio).trim(), fecha: deReparto.fecha ?? null, por_registro: !!porRegistro } : null,
       };
     });
   }
@@ -406,8 +436,12 @@ export class SolicitudGastoService {
         'id', 'sucursal', 'creditor_code', 'proveedor', 'document_type', 'document_folio', 'cfdi_uuid',
         trx.raw(`to_char(document_date, 'YYYY-MM-DD') AS document_date`), trx.raw(`to_char(requested_on, 'YYYY-MM-DD') AS requested_on`),
         trx.raw(`to_char(needed_by, 'YYYY-MM-DD') AS needed_by`), trx.raw('vat_amount::float8 AS iva'), trx.raw('importe::float8 AS total'),
-        ...(conPago ? ['payee_account', 'payee_bank', 'payee_email'] : []));
+        // [PGP.122.19] Lo del impuesto: el periodo y el folio viven en capture_meta; la línea, en su columna.
+        trx.raw(`capture_meta -> 'impuesto' AS impuesto`),
+        ...(conPago ? ['payee_account', 'payee_bank', 'payee_email'] : []),
+        ...((await trx.schema.withSchema('finance').hasColumn('expense_proofs', 'payee_reference')) ? ['payee_reference'] : []));
       if (!v) throw new NotFoundException('No es una solicitud nacida en la Suite');
+      const imp = v.document_type === 'formato_pago' ? impuestoLimpio(typeof v.impuesto === 'string' ? JSON.parse(v.impuesto) : v.impuesto) : null;
       // [PGP.122.17] El activo del renglón, para que quien firma vea qué se compra (antes de la migración, no se pide).
       const conActivo = await trx.schema.withSchema('finance').hasColumn('expense_proof_lines', 'asset_description');
       const lineas = await trx('finance.expense_proof_lines').where({ proof_id: limpio }).orderBy('line_no').select(
@@ -426,6 +460,9 @@ export class SolicitudGastoService {
         necesita_para: v.needed_by ?? null,
         pago: v.payee_account || v.payee_bank || v.payee_email
           ? { cuenta: v.payee_account ?? null, banco: v.payee_bank ?? null, correo: v.payee_email ?? null } : null,
+        ...(v.document_type === 'formato_pago'
+          ? { impuesto: { periodo: imp?.periodo ?? null, referencia: v.payee_reference ?? imp?.referencia ?? null, fecha_limite: imp?.fecha_limite ?? v.needed_by ?? null, folio: imp?.folio ?? null } }
+          : {}),
       };
     });
   }
@@ -480,6 +517,66 @@ export class SolicitudGastoService {
     });
   }
 
+  /**
+   * `[PGP.122.19]` (DS65) Lee el documento de pago de la autoridad ya subido (SIPARE, acuse del SAT, línea de captura
+   * estatal o municipal, ficha del INFONAVIT o FONACOT) y busca al acreedor de esa autoridad en el catálogo de la sucursal.
+   * Todo PROPONE: el contador revisa y sólo pondera por departamento (DS66). Sólo con `FINANCE_EXPENSES_IMPUESTOS` (DS60):
+   * cada lectura cuesta, y el documento es de Contabilidad.
+   */
+  async leerFormatoDePago(
+    sucursal: string,
+    archivo: { public_id?: string | null; url?: string | null; kind?: string | null },
+    puedeImpuestos: boolean,
+  ): Promise<LecturaDelFormatoDePago> {
+    if (puedeImpuestos !== true) throw new ForbiddenException('Los impuestos y el SUA los pide Contabilidad');
+    const s = await this.base(sucursal);
+    const vacio = (motivo: string): LecturaDelFormatoDePago => ({ legible: false, motivo, leido: null, acreedor: null, avisos: [] });
+    if (!this.ocr || !this.storage) return vacio('El lector de documentos no está disponible en este servidor');
+    if (archivo?.kind && archivo.kind !== 'image' && archivo.kind !== 'pdf') return vacio('Sólo se leen imágenes y PDF');
+    const llave = String(archivo?.public_id || archivo?.url || '').trim();
+    if (!llave) return vacio('Falta el archivo');
+    const dataUri = await this.storage.getDataUri(llave).catch(() => null);
+    if (!dataUri) return vacio('No se pudo abrir el archivo');
+    const tipoArchivo = (/^data:([^;,]+)[;,]/.exec(dataUri)?.[1] ?? 'image/jpeg').toLowerCase();
+    const f = await this.ocr.extractTaxPaymentForm(dataUri.replace(/^data:[^,]*,/, ''), tipoArchivo as 'image/jpeg');
+    if (!f.legible) {
+      // [PGP.122.19] Si el lector no contestó (sin llave, caído o tardó de más) no se culpa al documento: se dice eso.
+      return vacio(f.sin_respuesta
+        ? 'El lector no contestó: captura los datos viendo el documento'
+        : f.es_recibo_de_pago
+          ? 'Es el recibo del banco de un pago ya hecho: el recibo sirve para comprobar, no para pedir'
+          : 'No se pudo leer como documento de pago de la autoridad: captura los datos a mano');
+    }
+    const per = periodoDeTexto(f.periodo_impreso);
+    const clabe = f.clabe ? cuentaDePago(f.clabe) : null;
+    const tipo = (TIPOS_DE_OBLIGACION as readonly string[]).includes(String(f.tipo)) ? (f.tipo as TipoDeObligacion) : null;
+    const leido: LeidoDelFormatoDePago = {
+      autoridad: f.autoridad, tipo, entidad: f.entidad,
+      periodo: per.periodo, periodo_impreso: f.periodo_impreso,
+      importe: f.importe_total != null && f.importe_total > 0 ? Math.round(f.importe_total * 100) / 100 : null,
+      desglose: f.desglose,
+      fecha_limite: f.fecha_limite, fecha_limite_impresa: f.fecha_limite_impresa,
+      referencia: referenciaDePago(f.referencia),
+      clabe: clabe?.ok && clabe.tipo === 'clabe' ? clabe.cuenta : null,
+      folio: f.folio ? f.folio.slice(0, 30) : null,
+      registro: f.registro ? f.registro.slice(0, 30) : null,
+    };
+    const avisos = avisosDeLaLectura(leido, {
+      hoy: todayMx(), bimestral: per.bimestral, clabe_rechazada: !!f.clabe && !leido.clabe,
+      varios_formatos: f.varios_formatos, es_recibo_de_pago: f.es_recibo_de_pago,
+    });
+    const acreedor = await this.tk.run(async (trx) => {
+      const candidatos = (await trx.raw(
+        `SELECT btrim(c2) AS clave, max(btrim(c3)) AS nombre, max(nullif(btrim(c10), '')) AS rfc, 0 AS usos FROM kepler_ods.kdxd
+          WHERE sucursal = ? AND btrim(c2) ~ '^G' AND btrim(c2) !~ '^GB' AND btrim(c2) <> 'GN001'
+            AND upper(c3) ~ '(TRIBUTARIA|SAT|SUA|AUTODETERMINACI|SEGURO SOCIAL|IMSS|INFONAVIT|FONACOT|FINANZAS|TESORER|GOBIERNO|MUNICIPIO|AYUNTAMIENTO)'
+          GROUP BY btrim(c2) LIMIT 200`, [s])).rows as AcreedorDeGasto[];
+      return acreedorDeLaAutoridad(leido, candidatos);
+    });
+    this.logger.log(`[PGP.122.19] formato de pago leído en ${s}: tipo=${tipo ?? '—'} acreedor=${acreedor?.clave ?? '—'} avisos=${avisos.length}`);
+    return { legible: true, motivo: null, leido, acreedor, avisos };
+  }
+
   // ── Pedir / registrar ────────────────────────────────────────────────────────────────────────
 
   /**
@@ -487,7 +584,7 @@ export class SolicitudGastoService {
    * firme lo suyo, GX.65.4a); `quien.usuario` va a «Solicita» en Kepler (`c48`), que ya es el username de la Suite
    * en 2,151 de 2,327 solicitudes desde octubre.
    */
-  async crear(dto: CrearSolicitudGastoDto, quien: { nombre: string; usuario: string }): Promise<SolicitudGastoCreada> {
+  async crear(dto: CrearSolicitudGastoDto, quien: { nombre: string; usuario: string; puede_impuestos?: boolean }): Promise<SolicitudGastoCreada> {
     this.tenantCtx.requireTenantId();
     const actor = String(quien?.nombre ?? "").trim() || String(quien?.usuario ?? "").trim();
     if (!actor) throw new BadRequestException("No se sabe quién pide: la sesión no trae usuario");
@@ -508,10 +605,13 @@ export class SolicitudGastoService {
       activo: activoLimpio(r.activo),
     }));
     const formaPagoDetalle = unirDetallesDePago(detallesDePago(dto.forma_pago_detalle));
+    // [PGP.122.19] Lo que dice el documento de la autoridad (si es un impuesto) y si quien pide puede pedirlo (DS60).
+    const impuesto = impuestoLimpio(dto.impuesto);
+    const puedeImpuestos = quien?.puede_impuestos === true;
     const faltan = faltaParaPedir({
       sucursal: s, acreedor, renglones, iva: Number(dto.iva ?? 0), fecha_solicitud: hoy, comprobante: dto.comprobante,
       forma_pago: dto.forma_pago, forma_pago_detalle: formaPagoDetalle, archivos: files, motivo_fecha: dto.motivo_fecha,
-      pago: dto.pago ?? null,
+      pago: dto.pago ?? null, impuesto, puede_impuestos: puedeImpuestos,
     });
     if (faltan.length) throw new BadRequestException(faltan.map((f) => f.motivo).join('; '));
     // S.17 (DS31): lo que viene vacío no se guarda; lo que viene ya pasó la compuerta (la CLABE con su dígito de control).
@@ -519,6 +619,8 @@ export class SolicitudGastoService {
     const cuentaPago = pago ? cuentaDePago(pago.cuenta) : null;
     const fechas = avisoDeFechas(dto.comprobante?.fecha, hoy);
     const necesitaPara = fechaReal(dto.necesita_para) && String(dto.necesita_para) >= hoy ? String(dto.necesita_para) : null;
+    // [PGP.122.19] El formato de pago: manda el periodo, no la fecha del papel (puede no venir).
+    const esFormatoDePago = dto.comprobante?.tipo === 'formato_pago';
 
     // El id del vale: el que generó la pantalla (si reintenta tras «no sé si llegó», es el mismo) o uno nuevo.
     const idCliente = String(dto.id_cliente ?? '').trim().toLowerCase();
@@ -585,6 +687,11 @@ export class SolicitudGastoService {
           const distinto = conceptoDistintoDeCedis({ codigo: c, nombre: k.nombre, cuenta: k.cuenta }, cedis.get(c), s); if (distinto) no.push(distinto);
         }
       }
+      // [PGP.122.19] Los impuestos, con la cuenta de Kepler (no la de la pantalla): sólo Contabilidad (DS60), sólo renglones
+      // de impuesto, el documento de la autoridad, sin IVA, periodo, línea de captura y fecha límite vigente.
+      for (const f of faltaDelImpuesto({ renglones: renglones.map((r) => ({ cuenta: conceptos.get(r.concepto)?.cuenta ?? null })), comprobante: dto.comprobante,
+        impuesto, iva: Number(dto.iva ?? 0), puede_impuestos: puedeImpuestos, fecha_solicitud: hoy })) no.push(f.motivo);
+      const esImpuesto = renglones.some((r) => esCuentaDeImpuesto(conceptos.get(r.concepto)?.cuenta));
       // [PGP.122.17] Cada renglón de activo (por la cuenta de Kepler): bien o gasto, qué es, cuántos y más de $5,000 por unidad.
       renglones.forEach((r, i) => {
         const k = conceptos.get(r.concepto);
@@ -594,12 +701,16 @@ export class SolicitudGastoService {
         const hay = new Set(((await trx.raw(`SELECT DISTINCT btrim(c1) AS c FROM kepler_ods.${tabla} WHERE sucursal = ? AND btrim(c1) = ANY(?::text[])`, [s, codigos(k)])).rows as Array<{ c: string }>).map((r) => r.c));
         for (const c of codigos(k)) if (!hay.has(c)) no.push(`el ${que} ${c} no está en el catálogo de ${s}`);
       }
-      if (no.length) throw new BadRequestException(no.join('; '));
+      if (no.length) throw new BadRequestException([...new Set(no)].join('; '));
+      const conReferencia = esImpuesto && await trx.schema.withSchema('finance').hasColumn('expense_proofs', 'payee_reference');
 
       const primero = conceptos.get(renglones[0].concepto);
       const comentario = String(dto.comentario ?? '').trim()
         || comentarioDeLaSolicitud({ concepto: primero?.nombre, del: dto.periodo_del, al: dto.periodo_al, unidad: dto.unidad });
-      const tieneComprobante = files.some((f) => String(f.role).startsWith('comprobante'));
+      // [PGP.122.19] El formato de la autoridad NO es el comprobante del pago (la ficha del INFONAVIT lo dice textual): el
+      // vale nace provisional y se comprueba con el recibo del banco (X-A-10), como una cotización. Lo hace cumplir el
+      // servidor aunque el archivo llegue con otro rol.
+      const tieneComprobante = !esFormatoDePago && files.some((f) => String(f.role).startsWith('comprobante'));
       await trx('finance.expense_proofs').insert({
         id, tenant_id: trx.raw('public.current_tenant_id()'),
         solicitante: String(nombre ?? '').trim() || actor, departamento: `Sucursal ${s}`, sucursal: s,
@@ -610,15 +721,18 @@ export class SolicitudGastoService {
         forma_pago: dto.forma_pago, forma_pago_detalle: exigeDetalle(dto.forma_pago) && formaPagoDetalle ? formaPagoDetalle : null,
         files: JSON.stringify(files), comentarios: comentario, status: 'recibida', created_by: actor, origen: 'solicitud',
         // [PGP.122.13] `lectura`: lo que propuso el lector (limpio), para medir cuánto lo corrige la gente.
-        capture_meta: JSON.stringify({ pgp122: true, solicita_usuario: String(quien.usuario ?? '').trim() || null, fuentes: dto.fuentes ?? {}, lectura: lecturaParaGuardar(dto.lectura), periodo_del: dto.periodo_del ?? null, periodo_al: dto.periodo_al ?? null, unidad: dto.unidad ?? null }),
+        capture_meta: JSON.stringify({ pgp122: true, solicita_usuario: String(quien.usuario ?? '').trim() || null, fuentes: dto.fuentes ?? {}, lectura: lecturaParaGuardar(dto.lectura), ...(esImpuesto && impuesto ? { impuesto } : {}), periodo_del: dto.periodo_del ?? null, periodo_al: dto.periodo_al ?? null, unidad: dto.unidad ?? null }),
         ...(tieneComprobante ? { evidencia_por: actor, evidencia_at: trx.fn.now() } : {}),
-        ...(quedaDebiendoComprobante({ archivos: files, exige_evidencia: true, forma_pago: dto.forma_pago }) ? { provisional: true } : {}),
+        ...(esFormatoDePago || quedaDebiendoComprobante({ archivos: files, exige_evidencia: true, forma_pago: dto.forma_pago }) ? { provisional: true } : {}),
         creditor_code: acreedor, vat_amount: t.iva, document_type: dto.comprobante.tipo,
         document_folio: String(dto.comprobante.folio ?? '').trim() || null, document_date: dto.comprobante.fecha,
         // Sólo el UUID que se verificó arriba, y sólo si el documento es una factura.
-        cfdi_uuid: uuidPedido || null, requested_on: hoy, needed_by: necesitaPara,
-        is_retroactive: fechas.ok ? fechas.retroactiva : true, date_reason: String(dto.motivo_fecha ?? '').trim() || null,
+        // [PGP.122.19] En un impuesto la fecha de pago es la fecha límite (ya se revisó que no haya vencido).
+        cfdi_uuid: uuidPedido || null, requested_on: hoy, needed_by: esImpuesto ? impuesto?.fecha_limite ?? null : necesitaPara,
+        is_retroactive: fechas.ok ? fechas.retroactiva : !esFormatoDePago, date_reason: String(dto.motivo_fecha ?? '').trim() || null,
         kepler_request_status: 'pending', kepler_request_mark: marca, kepler_request_attempts: 0,
+        // [PGP.122.19] La línea de captura o referencia: lo que el banco necesita y el programa de pagos muestra.
+        ...(conReferencia ? { payee_reference: impuesto?.referencia ?? null } : {}),
         ...(pago ? {
           payee_account: cuentaPago?.ok ? cuentaPago.cuenta : null,
           payee_bank: String(pago.banco ?? '').trim() || null,
@@ -659,7 +773,8 @@ export class SolicitudGastoService {
       this.gateway?.emitChange(this.tenantCtx.requireTenantId(), { action: 'captured', folio_solicitud: '', status: 'recibida', solicitante: nombre || actor, importe: t.total, sucursal: s, actor });
     } catch { /* el aviso es cortesía: la solicitud ya se guardó */ }
     this.logger.log(`solicitud de gasto ${marca} (${s}, ${acreedor}, $${t.total.toFixed(2)}, ${renglones.length} renglones) pedida por ${actor}: espera firma («${creada.comentario}»)`);
-    return { id, status: 'recibida', kepler_request_status: 'pending', total: t.total, retroactiva: fechas.ok ? fechas.retroactiva : true, duplicados };
+    // [PGP.122.19] Lo mismo que se guardó en `is_retroactive`: un formato de pago no es un gasto ya hecho (decía `true`).
+    return { id, status: 'recibida', kepler_request_status: 'pending', total: t.total, retroactiva: fechas.ok ? fechas.retroactiva : !esFormatoDePago, duplicados };
   }
 
   // ── Escribir en Kepler ───────────────────────────────────────────────────────────────────────
@@ -916,7 +1031,8 @@ export class SolicitudGastoService {
       sucursal: String(v.sucursal), acreedor: String(v.creditor_code), fechaSolicitud: String(v.requested_on), fechaPago: v.needed_by,
       renglones: lineas.map((l) => ({ concepto: l.concept_code, proyecto: l.project_code, departamento: l.department_code, importe: Number(l.amount) })),
       iva: Number(v.vat_amount ?? 0),
-      comprobante: { tipo: (v.document_type ?? 'ticket') as 'cfdi' | 'ticket' | 'cotizacion', folio: v.document_folio, fecha: v.document_date, uuid: v.cfdi_uuid },
+      comprobante: { tipo: (v.document_type ?? 'ticket') as 'cfdi' | 'ticket' | 'cotizacion' | 'formato_pago', folio: v.document_folio, fecha: v.document_date, uuid: v.cfdi_uuid,
+        periodo: periodoDelImpuesto(v) },
       comentario: String(v.comentarios ?? ''), solicita: usuarioQueSolicita(v), formaPago: v.forma_pago,
       marca: String(v.kepler_request_mark), estado: 'A', capturadaEn: { fecha: todayMx(), hora: horaMx() }, tope_dia: sw?.tope_dia ?? null,
     };

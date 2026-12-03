@@ -213,6 +213,11 @@ type DocDelExpediente = DocEvidencia;
                 }
               </ul>
               <p class="vp-kep-t">IVA {{ money(d.iva) }} · total {{ money(d.total) }}@if (d.documento.fecha) { · ampara {{ d.documento.tipo === 'cfdi' ? 'factura' : d.documento.tipo }} {{ d.documento.folio || 's/f' }} del {{ diaLocal(d.documento.fecha) | date: 'dd/MM/yy' }} }</p>
+              @if (d.impuesto; as im) {
+                <!-- [PGP.122.19] Lo que paga el impuesto: quien firma y quien paga lo ven; la línea, tal cual va al banco. -->
+                <p class="vp-kep-t">Impuesto del periodo {{ periodoTexto(im.periodo) }} · fecha límite {{ im.fecha_limite ? (diaLocal(im.fecha_limite) | date: 'dd/MM/yy') : 'sin dato' }}@if (im.folio) { · {{ im.folio }} }</p>
+                <p class="vp-kep-t">Línea de captura <span class="vp-mono vp-linea">{{ im.referencia || 'sin dato' }}</span></p>
+              }
             }
             @if (puedeReintentar() && reintentable()) {
               <p-button type="button" label="Reintentar en Kepler" icon="pi pi-refresh" size="small" [outlined]="true"
@@ -370,7 +375,14 @@ type DocDelExpediente = DocEvidencia;
              botones se quedaban, o sea que quien firma veía «Aprobar» y no veía la marca
              — un control que no está a la vista en el momento de decidir no existe. -->
         <div class="vp-pie">
-        @if (acciones().includes('aprobar')) {
+        @if (acciones().includes('aprobar') && esFormatoDePago()) {
+          <!-- [PGP.122.19] Un impuesto: el formato de la autoridad NO comprueba el pago (DS67). La casilla de «prefactura o
+               cotización» sin marcar decía lo contrario a quien firma (prueba visual): aquí no se pregunta, se dice. -->
+          <p class="vp-prov-libre">
+            <i class="pi pi-info-circle" aria-hidden="true"></i>
+            Es el formato de la autoridad para pagar: el pago se comprueba con el recibo del banco cuando se pague.
+          </p>
+        } @else if (acciones().includes('aprobar')) {
           <label class="vp-prov-chk">
             <input type="checkbox" [checked]="provisional()" (change)="marcarProvisional($event)" />
             <span>Esto es una <strong>prefactura o cotización</strong>, todavía falta el comprobante</span>
@@ -462,6 +474,7 @@ type DocDelExpediente = DocEvidencia;
   .vp-ren-d { grid-column: 1; color: var(--fg-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
   .vp-ren-i { grid-column: 2; grid-row: 1; text-align: right; font-variant-numeric: tabular-nums; }
   .vp-ren-a { grid-column: 1 / -1; color: var(--fg-1); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+  .vp-linea { overflow-wrap: anywhere; color: var(--fg-1); }
   /* [GX.48] La constancia de autorizacion. Enmarcada: es un documento, no un dato suelto. */
   .vp-aut { border: 1px solid var(--border); border-radius: var(--r-md);
     padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -644,6 +657,8 @@ export class ValeGastoPeekComponent {
   readonly solicitudSuite = input<DetalleDeLaSolicitud | null>(null);
   /** `[PGP.122.17]` El activo de un renglón en una línea: qué es, cuántas unidades (y de cuánto cada una) y dónde. */
   readonly activoTexto = activoEnUnaLinea;
+  /** `[PGP.122.19]` El periodo de un impuesto como lo lee Contabilidad: `YYYY-MM` → «MM/AAAA». */
+  periodoTexto(p: string | null | undefined): string { const m = /^(\d{4})-(\d{2})$/.exec(String(p ?? '')); return m ? `${m[2]}/${m[1]}` : 'sin dato'; }
   /** `[PGP.122]` La página ofrece «Reintentar en Kepler» (sólo donde se puede: Aprobación exige COMPROBAR). */
   readonly puedeReintentar = input(false);
   /** Sólo una solicitud de la Suite YA firmada cuya escritura se atoró, espera o Kepler rechazó. */
@@ -861,10 +876,15 @@ export class ValeGastoPeekComponent {
     this.provisional.set((e.target as HTMLInputElement)?.checked === true);
   }
 
+  /** `[PGP.122.19]` La solicitud es un impuesto: su documento es el formato de la autoridad (DS67). */
+  readonly esFormatoDePago = computed(() => this.solicitudSuite()?.documento.tipo === 'formato_pago');
+
   emitirAprobacion(vale: ValeGasto): void {
     this.aprobar.emit({
       vale,
-      provisional: this.provisional(),
+      // [PGP.122.19] Un impuesto se firma debiendo el recibo del banco (DS67): la columna lo dice igual que nació, en vez
+      // de quedar en `false` porque nadie tocó una casilla que no aplica (la deuda ya la sostenía el rol del archivo).
+      provisional: this.provisional() || this.esFormatoDePago(),
       // `[GX.51]` Siempre `null`: ya no hay fecha limite que mandar. El campo se conserva en
       // el contrato porque hay expedientes viejos que la tienen, y borrarla del tipo los
       // volveria ilegibles.
@@ -910,7 +930,8 @@ export class ValeGastoPeekComponent {
       const esOtro = f.kind === 'otro';
       return {
         role,
-        label: ARCHIVO_LABEL[role] ?? role ?? 'Archivo',
+        // [PGP.122.19] En un impuesto el documento previo no es una cotización: es el formato de pago de la autoridad.
+        label: role === 'cotizacion' && this.solicitudSuite()?.documento.tipo === 'formato_pago' ? 'Formato de pago de la autoridad' : ARCHIVO_LABEL[role] ?? role ?? 'Archivo',
         url: f.url,
         isPdf,
         // `[GX.112]` En táctil el WebView no incrusta PDF: se abre en el visor nativo del equipo.

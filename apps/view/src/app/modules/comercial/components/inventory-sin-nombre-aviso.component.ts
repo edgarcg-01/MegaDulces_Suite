@@ -34,6 +34,15 @@ interface Pendiente {
   nivel: number | null;
   contado_por_nombre: string;
   cuando: string;
+  /** `[ICR.Z1.31]` Lo que el folio ya sabe de este código (alguien lo escaneó y eligió el producto). */
+  ya_se_sabe?: { product_id: string; sku: string | null; product_name: string | null; identificado_por: string[] } | null;
+}
+/** `[ICR.Z1.31]` Un producto sugerido en el diálogo, con por qué. */
+interface Sugerencia { product_id: string; sku: string | null; product_name: string | null; por: ('nivel' | 'marca')[] }
+export function porQueSugerido(por: readonly ('nivel' | 'marca')[]): string {
+  if (por.includes('nivel') && por.includes('marca')) return 'en este nivel · misma marca';
+  if (por.includes('nivel')) return 'en este nivel';
+  return por.includes('marca') ? 'misma marca' : '';
 }
 type Lectura =
   | { medido: true; total_folio: number; pendientes: Pendiente[] }
@@ -70,8 +79,13 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
           <ul class="sn-lista">
             @for (p of l.pendientes; track p.id) {
               <li class="sn-fila">
-                <span class="sn-txt"><b>{{ donde(p) }}</b> · código {{ p.barcode }} · {{ p.cantidad }} {{ unidad(p.unit, p.cantidad) }} · anotó {{ p.contado_por_nombre }}</span>
-                <button pButton type="button" severity="secondary" [outlined]="true" class="sn-btn" (click)="abrir(p)"><span class="p-button-label">Ponerle nombre</span></button>
+                <span class="sn-txt"><b>{{ donde(p) }}</b> · código {{ p.barcode }} · {{ p.cantidad }} {{ unidad(p.unit, p.cantidad) }} · anotó {{ p.contado_por_nombre }}
+                  @if (p.ya_se_sabe; as s) { <span class="sn-sabe">Ya se sabe: es <b>{{ s.product_name || s.sku }}</b> (lo identificó {{ s.identificado_por.join(', ') }})</span> }
+                </span>
+                @if (p.ya_se_sabe; as s) {
+                  <button pButton type="button" class="sn-btn" [disabled]="guardando()" (click)="confirmar(p, s)"><span class="p-button-label">Confirmar</span></button>
+                }
+                <button pButton type="button" severity="secondary" [outlined]="true" class="sn-btn" (click)="abrir(p)"><span class="p-button-label">{{ p.ya_se_sabe ? 'Es otro' : 'Ponerle nombre' }}</span></button>
               </li>
             }
           </ul>
@@ -92,6 +106,19 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
     <p-dialog [visible]="!!elegido()" (visibleChange)="!$event && cerrar()" [modal]="true" [style]="{ width: '34rem' }" [breakpoints]="{ '640px': '100vw' }" header="Ponerle nombre">
       @if (elegido(); as p) {
         <p class="sn-que"><b>{{ p.cantidad }} {{ unidad(p.unit, p.cantidad) }}</b> en {{ donde(p) }} · código {{ p.barcode }}</p>
+        @if (sugerencias(); as ss) {
+          @if (ss.length) {
+            <p class="sn-label">¿Es alguno de estos?</p>
+            <ul class="sn-lista sn-sugeridos">
+              @for (c of ss; track c.product_id) {
+                <li class="sn-fila">
+                  <span class="sn-txt">{{ c.product_name || 'Producto sin nombre en el catálogo' }}@if (c.sku) { · {{ c.sku }} } <span class="sn-por">· {{ porQue(c.por) }}</span></span>
+                  <button pButton type="button" class="sn-btn" [disabled]="guardando()" (click)="asignar(p, c)"><span class="p-button-label">Es este</span></button>
+                </li>
+              }
+            </ul>
+          }
+        }
         <label class="sn-label" for="sn-buscar">Escribe el nombre del producto</label>
         <div class="sn-buscar">
           <input pInputText id="sn-buscar" type="search" enterkeyhint="search" autocomplete="off" [ngModel]="texto()" (ngModelChange)="texto.set($event)" (keydown.enter)="buscar()" placeholder="Ej. kinder delice" />
@@ -129,6 +156,9 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
     .sn-label { display: block; margin-bottom: var(--sp-1); color: var(--text-muted); }
     .sn-buscar { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-3); }
     .sn-buscar input { flex: 1; min-height: 44px; min-width: 0; }
+    .sn-sabe { display: block; color: var(--text-main); }
+    .sn-por { color: var(--text-muted); }
+    .sn-sugeridos { margin-bottom: var(--sp-3); }
   `],
 })
 export class InventorySinNombreAvisoComponent {
@@ -144,6 +174,9 @@ export class InventorySinNombreAvisoComponent {
   readonly elegido = signal<Pendiente | null>(null);
   readonly texto = signal('');
   readonly candidatos = signal<Candidato[] | null>(null);
+  /** `[ICR.Z1.31]` Sugeridos para el pendiente abierto (en ese nivel · misma marca). `null` = no leídos. */
+  readonly sugerencias = signal<Sugerencia[] | null>(null);
+  porQue = porQueSugerido;
   readonly buscando = signal(false);
   readonly guardando = signal(false);
   readonly falla = signal<string | null>(null);
@@ -188,6 +221,19 @@ export class InventorySinNombreAvisoComponent {
     this.texto.set('');
     this.candidatos.set(null);
     this.falla.set(null);
+    this.sugerencias.set(null);
+    // `[ICR.Z1.31]` Sugeridos sin teclear: si falla la lectura, el buscador sigue ahí (no se dice «0»).
+    this.http.get<Sugerencia[]>(`${this.base}/${this.countId()}/sin-nombre/${p.id}/sugerencias`)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (ss) => { if (this.elegido()?.id === p.id) this.sugerencias.set(Array.isArray(ss) ? ss : []); },
+        error: () => { if (this.elegido()?.id === p.id) this.sugerencias.set(null); },
+      });
+  }
+
+  /** `[ICR.Z1.31]` Un toque: ya se sabe qué es (alguien lo identificó en este folio). */
+  confirmar(p: Pendiente, s: NonNullable<Pendiente['ya_se_sabe']>): void {
+    this.asignar(p, { product_id: s.product_id, sku: s.sku, product_name: s.product_name });
   }
 
   cerrar(): void {

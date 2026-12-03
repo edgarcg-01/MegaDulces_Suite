@@ -256,7 +256,7 @@ async function main() {
     const c240 = cat.conceptos.find((c) => c.codigo === C_GASTO);
     const c047 = cat.conceptos.find((c) => c.codigo === C_SUA);
     check(c240?.cuenta === '602-008' && !c240.fuera_de_alcance, 'catálogo: el concepto de gasto trae su cuenta (602-008) y entra', c240);
-    check(!!c047?.fuera_de_alcance, 'catálogo: el del SUA (601-015) viene marcado fuera de alcance', c047);
+    check(!!c047?.fuera_de_alcance, 'catálogo: el del SUA (601-015), para quien no es de Contabilidad, viene deshabilitado con su motivo ([PGP.122.19], DS60)', c047);
     // [PGP.122.17] El activo fijo ya entra (DS47) con su grupo de Kepler; la subcuenta sin grupo lo dice (DS54).
     const cAct = cat.conceptos.find((c) => c.codigo === C_ACTIVO);
     const cSinG = cat.conceptos.find((c) => c.codigo === C_ACTIVO_SIN_GRUPO);
@@ -340,7 +340,7 @@ async function main() {
       check(st === 400 && re.test(msg), label, { st, msg });
     };
     await no({ acreedor: 'GN001' }, /nómina/i, 'la nómina (GN001) → 400: tiene su propio flujo');
-    await no({ renglones: [{ concepto: C_SUA, proyecto: PROYECTO, departamento: DEPTO, importe: 100 }] }, /SUA|601-015/, 'el concepto del SUA (601-015) → 400: no es gasto de esta versión');
+    await no({ renglones: [{ concepto: C_SUA, proyecto: PROYECTO, departamento: DEPTO, importe: 100 }] }, /Contabilidad/, 'el concepto del SUA (601-015) sin la clave de Contabilidad → 400 ([PGP.122.19], DS60)');
     await no({ renglones: [{ concepto: C_GASTO, proyecto: '8-88-88-88', departamento: DEPTO, importe: 100 }] }, /proyecto 8-88-88-88 no está en el catálogo/, 'un proyecto que la sucursal no tiene → 400');
     await no({ files: [] }, /evidencia|comprobante|foto|archivo/i, 'sin archivo y sin factura del SAT → 400: falta la evidencia');
     await no({ acreedor: 'GZ404' }, /no tiene al acreedor GZ404/, 'un acreedor que la sucursal no tiene en Kepler → 400');
@@ -854,6 +854,114 @@ async function main() {
       const renA = (await k.query(`SELECT btrim(c12) c12, btrim(c8) c8 FROM md.kdm6 WHERE c1 = $1 AND btrim(c6) = $2`, [SUC, folioA || ''])).rows;
       check(renA.length === 2 && renA.some((x) => x.c12 === C_ACTIVO && x.c8 === SUB_ACTIVO) && renA.some((x) => x.c12 === C_GASTO),
         'Kepler: los dos renglones en kdm6; el de activo con su concepto y su cuenta 150 (c8, de kdco)', renA);
+    }
+
+    // ── Q · [PGP.122.19] Los impuestos y el SUA, sólo para Contabilidad (anexo S §22) ────────────────────────
+    console.log('\n— Q. [PGP.122.19] Impuestos: sólo Contabilidad, el documento de la autoridad, «PERIODO» en Kepler y el reparto');
+    if (!(await knex.schema.withSchema('finance').hasColumn('expense_proofs', 'payee_reference'))) {
+      sinMedir = (sinMedir ? sinMedir + '; ' : '') + 'falta la migración 20261202092718 (PGP.122.19) en esta base: el bloque Q no se mide';
+      console.log(`  ⓘ ${sinMedir}`);
+    } else {
+      alcance.dim = { mode: 'all', values: [], resolvable: true };
+      await interruptor(true, 100);
+      const CONTA = { ...PIDE, puede_impuestos: true };
+      const limite = diasDesde(hoy, 5);
+      const IMP = (extra = {}) => pantalla({
+        renglones: [{ concepto: C_SUA, proyecto: PROYECTO, departamento: DEPTO, importe: 37042.36 }, { concepto: C_SUA, proyecto: PROYECTO, departamento: DEPTO, importe: 24694.90 }],
+        iva: 0, forma_pago: 'transferencia', forma_pago_detalle: null, lectura: null,
+        comprobante: { tipo: 'formato_pago', periodo: '2026-10', folio: 'D08-PRUEBA', fecha: null, uuid: null },
+        impuesto: { periodo: '2026-10', referencia: 'D0DPBSPH-4CC1-2-DE6R-6621-0030B0E', fecha_limite: limite, folio: 'D08-PRUEBA' },
+        ...extra,
+      });
+      const pedirComo = async (quien, extra) => { const c = await svc.crear(IMP(extra), quien); ids.push(c.id); return c; };
+      const noComo = async (quien, extra, re, label) => {
+        let st = 200; let msg = '';
+        try { const c = await svc.crear(IMP(extra), quien); ids.push(c.id); } catch (e) { st = typeof e.getStatus === 'function' ? e.getStatus() : e.message; msg = String(e?.response?.message ?? e?.message ?? e); }
+        check(st === 400 && re.test(msg), label, { st, msg });
+      };
+
+      // El catálogo: con la clave el concepto del SUA se ofrece; sin ella, deshabilitado con su motivo (DS60).
+      const conClave = (await svc.catalogo(SUC, true)).conceptos.find((c) => c.codigo === C_SUA);
+      const sinClave = (await svc.catalogo(SUC, false)).conceptos.find((c) => c.codigo === C_SUA);
+      check(conClave && !conClave.fuera_de_alcance && /Contabilidad/.test(sinClave?.fuera_de_alcance || ''),
+        'catálogo: el SUA se ofrece a Contabilidad y se ve deshabilitado («los pide Contabilidad») para los demás', { conClave, sinClave });
+
+      // ⛔ Sin la clave, el payload completo de un impuesto → 400 y nada escrito.
+      const antesQ = await cuantas();
+      await noComo(PIDE, {}, /los pide Contabilidad/, '⛔ sin la clave de Contabilidad, pedir un impuesto → 400 (DS60)');
+
+      // Con la clave: lo que se guarda.
+      const cQ = await pedirComo(CONTA, {});
+      check(cQ.status === 'recibida' && cQ.total === 61737.26, 'Contabilidad pide el SUA: por firmar, total $61,737.26 sin IVA', cQ);
+      // Prueba visual: la respuesta decía `retroactiva: true` mientras el vale guardaba `is_retroactive = false`.
+      check(cQ.retroactiva === false, 'la respuesta dice lo mismo que se guardó: un formato de pago NO es un gasto ya hecho (retroactiva false)', { retroactiva: cQ.retroactiva });
+      const vQ = await knex('finance.expense_proofs').where({ id: cQ.id }).first('document_type', 'document_folio', 'payee_reference', 'is_retroactive',
+        knex.raw(`to_char(needed_by, 'YYYY-MM-DD') AS fecha_pago`), knex.raw('vat_amount::float8 AS iva'), 'document_date', 'capture_meta', 'provisional', 'evidencia_por');
+      const metaQ = typeof vQ.capture_meta === 'string' ? JSON.parse(vQ.capture_meta) : vQ.capture_meta;
+      check(vQ.document_type === 'formato_pago' && vQ.document_folio === 'D08-PRUEBA' && vQ.payee_reference === 'D0DPBSPH-4CC1-2-DE6R-6621-0030B0E' && vQ.iva === 0,
+        'se guarda el documento de la autoridad, su folio, la línea de captura (payee_reference) y IVA 0', vQ);
+      check(vQ.fecha_pago === limite && vQ.document_date === null && vQ.is_retroactive === false && metaQ?.impuesto?.periodo === '2026-10',
+        'la fecha de pago es la fecha límite; sin fecha del papel no es retroactiva; el periodo queda en capture_meta.impuesto', { fecha_pago: vQ.fecha_pago, document_date: vQ.document_date, retro: vQ.is_retroactive, imp: metaQ?.impuesto });
+      // El archivo de prueba llega con rol de comprobante: aun así el formato NO comprueba el pago (lo comprueba el recibo del banco).
+      check(vQ.provisional === true && vQ.evidencia_por === null, 'el formato de la autoridad no comprueba el pago: el vale nace provisional y sin evidencia', { provisional: vQ.provisional, evidencia_por: vQ.evidencia_por });
+      const dQ = await svc.detalle(cQ.id);
+      check(dQ.impuesto?.periodo === '2026-10' && dQ.impuesto?.referencia === 'D0DPBSPH-4CC1-2-DE6R-6621-0030B0E' && dQ.impuesto?.fecha_limite === limite && dQ.impuesto?.folio === 'D08-PRUEBA',
+        'quien firma ve lo del impuesto en el detalle: periodo, línea de captura, fecha límite y folio', dQ.impuesto);
+
+      // ⛔ Con la clave, lo que no se puede pedir: 400 con su motivo, y nada escrito.
+      const antesQ2 = await cuantas();
+      await noComo(CONTA, { impuesto: { periodo: '2026-10', referencia: 'X1', fecha_limite: ayer, folio: null } }, /venció/, '⛔ la línea de captura vencida → 400: pide una nueva');
+      await noComo(CONTA, { iva: 16 }, /no lleva IVA/, '⛔ un impuesto con IVA → 400');
+      await noComo(CONTA, { renglones: [{ concepto: C_SUA, proyecto: PROYECTO, departamento: DEPTO, importe: 100 }, { concepto: C_GASTO, proyecto: PROYECTO, departamento: DEPTO, importe: 50 }] },
+        /sólo lleva renglones de impuestos/, '⛔ mezclar un impuesto con un gasto → 400');
+      await noComo(CONTA, { comprobante: { tipo: 'ticket', folio: '1', fecha: ayer, uuid: null } }, /documento de un impuesto/, '⛔ un impuesto con ticket → 400: va el documento de la autoridad');
+      await noComo(CONTA, { impuesto: { periodo: '2026-10', referencia: '', fecha_limite: limite } }, /línea de captura/, '⛔ sin línea de captura → 400');
+      check(await cuantas() === antesQ2 && antesQ2 === antesQ + 1, 'ninguno de los rechazados dejó vale (sólo el de Contabilidad)', { antesQ, antesQ2, ahora: await cuantas() });
+
+      // Firmar lo escribe en Kepler con «PERIODO: MM-AAAA · folio» en c25 (DS63) y el folio en c11.
+      const rQ = await firmar(cQ.id);
+      const folioQ = rQ?.solicitud_kepler?.folio;
+      check(rQ?.solicitud_kepler?.status === 'written' && !!folioQ, 'otra persona la firma → escrita en Kepler', rQ?.solicitud_kepler);
+      const kQ = (await k.query(`SELECT btrim(c25) c25, btrim(c11) c11, c14::float8 c14, c16::float8 c16 FROM md.kdm1 WHERE c1 = $1 AND c4 = 15 AND btrim(c6) = $2`, [SUC, folioQ || ''])).rows[0] || {};
+      check(kQ.c25 === 'PERIODO: 10-2026 · D08-PRUEBA' && kQ.c11 === 'D08-PRUEBA' && kQ.c14 === 0 && kQ.c16 === 61737.26,
+        'Kepler: c25 «PERIODO: 10-2026 · D08-PRUEBA», c11 el folio, IVA 0 y el total', kQ);
+
+      // DS66: el reparto de la última solicitud de ese registro en el ODS (de donde sale la ponderación propuesta).
+      await sembrar('kdm1', [{ sucursal: SUC, c1: SUC, c2: 'X', c3: 'A', c4: 15, c5: 1, c6: '0989800', c9: hoy, c10: ACR, c11: 'SUA-D08-10', c16: 1000, c43: 'F', c68: hoy, c69: '08:00' }]);
+      await sembrar('kdm6', [
+        { sucursal: SUC, c1: SUC, c2: 'X', c3: 'A', c4: 15, c5: 1, c6: '0989800', c7: 1, c11: 600, c12: C_SUA, c13: PROYECTO, c16: DEPTO },
+        { sucursal: SUC, c1: SUC, c2: 'X', c3: 'A', c4: 15, c5: 1, c6: '0989800', c7: 2, c11: 400, c12: C_SUA, c13: PROYECTO, c16: DEPTO },
+      ]);
+      const pre = await svc.precarga(SUC, ACR, true, 'D08');
+      check(pre.reparto?.length === 2 && pre.reparto[0].importe === 600 && pre.reparto[1].importe === 400 && pre.reparto[0].concepto === C_SUA,
+        'precarga: el reparto de la última solicitud del registro D08 (600 / 400), para proponer la ponderación', pre.reparto);
+      // Prueba visual: la pantalla decía «la última a esta autoridad» aunque viniera de una más vieja del mismo registro.
+      check(pre.reparto_origen?.folio === '0989800' && pre.reparto_origen?.por_registro === true && pre.reparto_origen?.fecha === hoy,
+        'precarga: dice de qué solicitud salió el reparto (folio 0989800, de hoy) y que fue POR EL REGISTRO', pre.reparto_origen);
+      const preOtro = await svc.precarga(SUC, ACR, true, 'ZQX99');
+      check(preOtro.reparto?.length === 2 && preOtro.reparto_origen?.folio === '0989800' && preOtro.reparto_origen?.por_registro === false,
+        'precarga con un registro sin historia: la última a esa autoridad, y dice que NO fue por el registro', preOtro.reparto_origen);
+      const preSin = await svc.precarga(SUC, ACR, false, null);
+      check(/Contabilidad/.test(preSin.conceptos.find((c) => c.codigo === C_SUA)?.fuera_de_alcance || 'sin el SUA entre sus conceptos'),
+        'precarga sin la clave: el SUA entre sus conceptos viene con «los pide Contabilidad»', preSin.conceptos);
+
+      // La migración que reparte la clave (regla 20), con su up() real: al rol contabilidad, y el down la quita.
+      const MIG = require(path.join(RAIZ, 'database/migrations-newdb/20261202092719_pgp122_19_reparte_impuestos_a_contabilidad.js'));
+      const rol = await knex('identity.role_permissions').where({ tenant_id: T, role_name: 'contabilidad' }).whereNull('deleted_at').first('id', 'permissions');
+      let creadoRol = null;
+      try {
+        if (!rol) creadoRol = (await knex('identity.role_permissions').insert({ tenant_id: T, role_name: 'contabilidad', permissions: JSON.stringify({}) }).returning('id'))[0];
+        const clave = async () => (await knex('identity.role_permissions').where({ tenant_id: T, role_name: 'contabilidad' }).whereNull('deleted_at').first(knex.raw(`permissions->>'FINANCE_EXPENSES_IMPUESTOS' AS v`)))?.v;
+        await knex.transaction((trx) => MIG.up(trx));
+        const tras = await clave();
+        await knex.transaction((trx) => MIG.down(trx));
+        const quitada = await clave();
+        await knex.transaction((trx) => MIG.up(trx));
+        check(tras === 'true' && quitada == null && (await clave()) === 'true', 'la migración reparte FINANCE_EXPENSES_IMPUESTOS al rol contabilidad; el down la quita y el up la regresa', { tras, quitada });
+      } finally {
+        if (creadoRol) await knex('identity.role_permissions').where({ id: creadoRol.id ?? creadoRol }).del().catch((e) => console.log(`  ! limpieza Q: ${e.message}`));
+        else if (rol) await knex('identity.role_permissions').where({ id: rol.id }).update({ permissions: typeof rol.permissions === 'string' ? rol.permissions : JSON.stringify(rol.permissions) }).catch((e) => console.log(`  ! limpieza Q: ${e.message}`));
+      }
     }
   } finally {
     // ── Limpieza: exactamente lo que se creó ─────────────────────────────────────────────────────

@@ -52,19 +52,31 @@ export interface CfdiQueCuadra {
   uuid: string; total: number; /** La nota de crédito con que cuadra, si fue así. */ nota: number | null;
   /** `[RE.93]` Por qué cuadra cuando los dos totales no son iguales (la nota del check E1: p. ej. el descuento al pago). */
   explicacion?: string | null;
+  /**
+   * `[RE.94]` ¿La liga es EXACTA (UUID, RFC + folio, asignada…) o una SUGERENCIA que falta confirmar? Ausente = exacta
+   * (el contrato de antes de RE.94, cuando sólo la exacta llegaba hasta acá).
+   */
+  exacta?: boolean;
 }
 
 /**
- * `[RE.35.6]` — **¿el CFDI de ContPAQi ya cuadra con Kepler?** Sólo cuando las tres cosas son
- * ciertas: la liga es EXACTA (no una sugerencia), se evaluó por la vía de factura y el check
- * `E1_cuadre` (CFDI contra la entrada, tolerancia R-v1) pasó. Decisión de Francisco
- * (2026-10-06): CFDI + entrada de Kepler que coinciden van para adelante; el OCR es una
- * herramienta adicional, no el árbitro.
+ * `[RE.35.6]` — **¿el CFDI de ContPAQi ya cuadra con Kepler?** Cuando se evaluó por la vía de factura y el check
+ * `E1_cuadre` (CFDI contra la entrada, tolerancia R-v1) pasó. Decisión de Francisco (2026-10-06): CFDI + entrada de
+ * Kepler que coinciden van para adelante; el OCR es una herramienta adicional, no el árbitro.
+ *
+ * `[RE.94]` **También con la liga SUGERIDA** (Francisco, 2026-12-02: *«dar preferencia al documento CFDI timbrado»*).
+ * Antes sólo contaba la exacta, y con una sugerida el OCR volvía a ser el árbitro: la entrada 00/0010370 (Mondelez,
+ * factura escaneada de lado) decía arriba «El documento cobra de MÁS $5,338,904.57» porque el OCR leyó $6,060,640.40,
+ * mientras el expediente, justo abajo, decía «Total contra la entrada $721,735.83 contra $721,735.83 · Coincide» con el
+ * CFDI timbrado del mismo emisor. Lo que la sugerida deja pendiente es la IDENTIDAD (¿es el CFDI de esta entrada?), no
+ * el dinero: eso lo dice el motivo del expediente («Liga sugerida… confírmala») y el banner queda en ámbar, nunca verde.
  */
 export function cfdiQueCuadra(x: ReceiptExpediente | null | undefined): CfdiQueCuadra | null {
-  if (!x?.cfdi || x.via !== 'factura' || !x.liga?.exacta) return null;
+  if (!x?.cfdi || x.via !== 'factura' || !x.liga) return null;
   const e1 = x.checks.find((c) => c.clave === 'E1_cuadre');
-  return e1?.estado === 'ok' ? { uuid: x.cfdi.uuid, total: Number(x.cfdi.total), nota: x.nota_credito ? Number(x.nota_credito.total) : null, explicacion: e1.nota ?? null } : null;
+  return e1?.estado === 'ok'
+    ? { uuid: x.cfdi.uuid, total: Number(x.cfdi.total), nota: x.nota_credito ? Number(x.nota_credito.total) : null, explicacion: e1.nota ?? null, exacta: !!x.liga.exacta }
+    : null;
 }
 
 /**
@@ -134,8 +146,16 @@ export function receiptVerdict(d: EntradaDetail, hayAjustes: boolean | readonly 
   // Cómo se compone el total de Kepler: lo dice una vez, acá, y no se repite abajo.
   // `[RE.35.6]` El OCR leyó otra cifra que el CFDI que sí cuadra: se dice, sin alarma.
   const ocrDesmentido = !!dep && !!cfdi && ocr != null && Math.abs(ocr - cfdi.total) > EPS;
+  const cfdiExacto = cfdi?.exacta !== false;
+  // `[RE.95]` La segunda lectura con IA (sólo si se pudo hacer): corrige, confirma o contradice a la primera.
+  const seg = dep?.segunda_lectura?.estado === 'leida' ? dep.segunda_lectura : null;
+  const primera = seg?.primera_total != null ? money(seg.primera_total) : null;
   const ocrMeta = !dep ? 'sin remisión adjunta'
-    : ocrDesmentido ? 'lectura del OCR descartada: manda el CFDI de ContPAQi'
+    : ocrDesmentido ? (cfdiExacto ? 'lectura del OCR descartada: manda el CFDI de ContPAQi' : 'lectura del OCR en duda: manda el CFDI timbrado')
+    : seg?.resultado === 'corrige' ? `corregido por una segunda lectura con IA (la primera leyó ${primera ?? 'otro total'})`
+    : seg?.resultado === 'confirma' ? 'confirmado por una segunda lectura con IA'
+    : seg?.resultado === 'difiere' ? `una segunda lectura con IA leyó ${seg.total != null ? money(seg.total) : 'otro total'}`
+    : seg?.resultado === 'sin_total' ? 'una segunda lectura con IA no encontró el total'
     : ocr == null ? 'el OCR no leyó el total'
     : `leído de ${dep.files?.[0]?.name || 'la hoja adjunta'}`;
   // Los renglones son el SUBTOTAL (cantidad × costo, kdm2) y el total de Kepler (c16) va con
@@ -165,17 +185,22 @@ export function receiptVerdict(d: EntradaDetail, hayAjustes: boolean | readonly 
       titulo: 'Falta la remisión del proveedor',
       lectura: `Kepler registró ${money(kepler)}. Sin el documento adjunto no hay contra qué compararlo — adjúntalo para cerrar la recepción.` };
   }
-  // `[RE.35.6]` El CFDI ligado de forma exacta cuadra con Kepler: va para adelante, diga lo que
-  // diga el OCR (que puede no haber leído el total, o haberlo leído mal).
+  // `[RE.35.6]` El CFDI ligado cuadra con Kepler: va para adelante, diga lo que diga el OCR (que puede no haber leído
+  // el total, o haberlo leído mal). `[RE.94]` Con la liga SUGERIDA también manda sobre el OCR, pero en ámbar: el
+  // dinero cuadra y lo que falta es confirmar que ese CFDI es el de esta entrada (lo pide el expediente de abajo).
   if (cfdi) {
-    return { ...base, tone: 'ok', icon: 'pi-check-circle',
+    return { ...base, tone: cfdiExacto ? 'ok' : 'warn', icon: cfdiExacto ? 'pi-check-circle' : 'pi-link',
       // Habla del TOTAL: el resto (OC, fiscal, sello, firma) lo dice el expediente de abajo.
-      titulo: 'El total cuadra con el CFDI de ContPAQi',
+      titulo: cfdiExacto ? 'El total cuadra con el CFDI de ContPAQi' : 'El total cuadra con el CFDI sugerido de ContPAQi',
       lectura: (cfdi.nota != null
         ? `El CFDI dice ${money(cfdi.total)} menos su nota de crédito de ${money(cfdi.nota)}, y Kepler registró ${money(kepler)}.`
         // `[RE.93]` Dos totales distintos que «cuadran» se explican (el descuento al pago, en palabras del expediente).
         : `El CFDI dice ${money(cfdi.total)} y Kepler registró ${money(kepler)}.${!cuadraDentroDeTolerancia(cfdi.total - kepler, kepler) && cfdi.explicacion ? ` ${cfdi.explicacion}` : ''}`)
-        + (ocrDesmentido ? ` El OCR leyó ${money(ocr as number)} del papel: es un error de lectura y no cuenta.` : '') };
+        + (ocrDesmentido
+          ? (cfdiExacto
+            ? ` El OCR leyó ${money(ocr as number)} del papel: es un error de lectura y no cuenta.`
+            : ` El OCR leyó ${money(ocr as number)} del papel; manda el CFDI timbrado. Confirma abajo que ese CFDI es el de esta entrada.`)
+          : '') };
   }
   if (ocr == null) {
     return { ...base, tone: 'warn', icon: 'pi-eye-slash',
@@ -186,15 +211,18 @@ export function receiptVerdict(d: EntradaDetail, hayAjustes: boolean | readonly 
   // entradas el panel decía «cobra de más» mientras el expediente decía «cuadra». Y «al centavo» se
   // dice sólo si lo es: lo decía con hasta $1 de diferencia (317 entradas).
   const dif = Math.abs(delta as number);
+  // `[RE.95]` Si el total cuadra porque una segunda lectura corrigió a la primera, se dice: la cifra no es la que se leyó al subir.
+  const corregida = seg?.resultado === 'corrige'
+    ? ` Lo leyó una segunda lectura con IA; la primera había leído ${primera ?? 'otro total'}.` : '';
   if (dif < CENTAVO) {
     return { ...base, tone: 'ok', icon: 'pi-check-circle',
       titulo: 'El documento cuadra con Kepler',
-      lectura: `La remisión dice ${money(ocr)} y Kepler registró ${money(kepler)}: coinciden al centavo.` };
+      lectura: `La remisión dice ${money(ocr)} y Kepler registró ${money(kepler)}: coinciden al centavo.${corregida}` };
   }
   if (cuadraDentroDeTolerancia(dif, kepler)) {
     return { ...base, tone: 'ok', icon: 'pi-check-circle',
       titulo: 'El documento cuadra con Kepler',
-      lectura: `La remisión dice ${money(ocr)} y Kepler registró ${money(kepler)}: difieren ${money(dif)}, dentro de la tolerancia (${TOLERANCIA_TEXTO}).` };
+      lectura: `La remisión dice ${money(ocr)} y Kepler registró ${money(kepler)}: difieren ${money(dif)}, dentro de la tolerancia (${TOLERANCIA_TEXTO}).${corregida}` };
   }
   // RE.14.4 — la MISMA recepción está capturada dos veces y los dos importes no siempre casan al
   // centavo. Si la factura coincide con la captura de oficinas, el papel del proveedor está bien:
@@ -225,6 +253,20 @@ export function receiptVerdict(d: EntradaDetail, hayAjustes: boolean | readonly 
       titulo: 'Cuadra con el descuento al pago',
       lectura: `La remisión dice ${money(ocr)}, a precio de lista; con el descuento que el proveedor toma al pagar (${pct.toLocaleString('es-MX')} %) queda en ${money(dap.neto)}, y Kepler registró ${money(kepler)}.` };
   }
+  // `[RE.95]` Antes de decir «cobra de más/menos»: si una segunda lectura con IA no repitió el total, la cifra del
+  // papel no está confirmada y el descuadre puede ser de la LECTURA. Se dice eso, en ámbar, y se verifica a ojo.
+  if (seg?.resultado === 'difiere') {
+    return { ...base, tone: 'warn', icon: 'pi-search',
+      titulo: 'Las dos lecturas del total no coinciden',
+      lectura: `La primera lectura dice ${money(ocr)}, una segunda lectura con IA dice ${seg.total != null ? money(seg.total) : 'otro total'} y Kepler registró ${money(kepler)}.`
+        + ' Verifica el total a ojo en el documento de la derecha.' };
+  }
+  if (seg?.resultado === 'sin_total') {
+    return { ...base, tone: 'warn', icon: 'pi-search',
+      titulo: 'El total leído no se pudo confirmar',
+      lectura: `La primera lectura dice ${money(ocr)} y Kepler registró ${money(kepler)}; una segunda lectura con IA no encontró el total en la factura del proveedor.`
+        + ' Verifícalo a ojo en el documento de la derecha.' };
+  }
   const sentido = (delta as number) > 0 ? 'El documento cobra de MÁS' : 'El documento cobra de MENOS';
   // Explicaciones frecuentes, en orden de probabilidad. Son pistas, no conclusiones.
   const pista = Math.abs(dif - lineas * IVA) <= EPS
@@ -232,9 +274,11 @@ export function receiptVerdict(d: EntradaDetail, hayAjustes: boolean | readonly 
     : ajustesQueExplican(hayAjustes, dif)
       ? ' Hay devoluciones o notas de crédito de este proveedor cerca de la fecha; mira "¿Por qué no cuadra?" más abajo.'
       : '';
+  // `[RE.95]` Dos lecturas independientes leyeron la misma cifra: la diferencia está en el papel, no en la lectura.
+  const confirmada = seg?.resultado === 'confirma' ? ' Una segunda lectura con IA leyó lo mismo: la diferencia está en el papel.' : '';
   return { ...base, tone: 'bad', icon: 'pi-exclamation-triangle',
     titulo: `${sentido} ${money(dif)}`,
-    lectura: `La remisión dice ${money(ocr)} y Kepler registró ${money(kepler)}.${pista}` };
+    lectura: `La remisión dice ${money(ocr)} y Kepler registró ${money(kepler)}.${confirmada}${pista}` };
 }
 
 /** Catálogo de motivos de rechazo (RE.13.2). Sin esto el motivo es texto libre y no se puede medir. */

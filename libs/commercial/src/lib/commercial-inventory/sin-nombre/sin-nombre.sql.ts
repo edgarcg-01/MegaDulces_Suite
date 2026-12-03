@@ -57,3 +57,68 @@ export async function codigoEscaneadoParaLaBitacora(
   }
   return { scanned_barcode: codigo };
 }
+
+/**
+ * ⭐ `[ICR.Z1.31]` Las capturas de ESTE folio que escanearon alguno de `barcodes` y eligieron producto
+ * (`scan_log.scanned_barcode` + el producto del renglón). Es la evidencia de «ya se sabe qué es». Sólo
+ * este folio, sin deshacer. Sin la columna (migración pendiente) no hay evidencia: lista vacía.
+ */
+export async function leerCapturasDeCodigos(
+  trx: Knex | Knex.Transaction,
+  countId: string,
+  barcodes: readonly string[],
+): Promise<{ barcode: string; product_id: string; sku: string | null; product_name: string | null; quien: string }[]> {
+  if (!barcodes.length) return [];
+  const { rows: c } = (await trx.raw(
+    `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.inventory_count_scan_log') AND attname = 'scanned_barcode' AND NOT attisdropped) AS ok,
+            EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.inventory_count_scan_log') AND attname = 'capture_kind' AND NOT attisdropped) AS tipo`,
+  )) as { rows: { ok: boolean; tipo: boolean }[] };
+  if (!c[0]?.ok) return [];
+  const { rows } = (await trx.raw(
+    `SELECT l.scanned_barcode AS barcode, i.product_id, p.sku, p.nombre AS product_name,
+            COALESCE(us.nombre, us.username, l.applied_by::text) AS quien
+       FROM commercial.inventory_count_scan_log l
+       JOIN commercial.inventory_count_items i ON i.id = l.item_id
+       JOIN public.products p ON p.id = i.product_id
+       LEFT JOIN identity.users us ON us.id = l.applied_by
+      WHERE l.count_id = ?::uuid AND l.scanned_barcode = ANY(?::text[]) AND i.product_id IS NOT NULL
+        ${c[0]?.tipo ? `AND COALESCE(l.capture_kind, '') <> 'undo'` : ''}`,
+    [countId, [...barcodes]],
+  )) as { rows: { barcode: string; product_id: string; sku: string | null; product_name: string | null; quien: string }[] };
+  return rows;
+}
+
+/**
+ * ⭐ `[ICR.Z1.31]` Candidatos para «Ponerle nombre» (sólo lectura): productos del FOLIO que el mapa asigna
+ * a ese nivel y todavía no tienen captura (`nivel`), y productos del folio cuyo código comparte el prefijo
+ * de fabricante GS1 con el escaneado (`marca`). Sugerencias: la persona confirma con un toque.
+ */
+export async function leerSugerencias(
+  trx: Knex | Knex.Transaction,
+  p: { countId: string; warehouseId: string; binId: string | null; prefijo: string | null },
+): Promise<{ product_id: string; sku: string | null; product_name: string | null; por_nivel: boolean; por_marca: boolean }[]> {
+  const { rows } = (await trx.raw(
+    `WITH folio AS (SELECT DISTINCT i.product_id FROM commercial.inventory_count_items i WHERE i.count_id = ?::uuid AND i.product_id IS NOT NULL),
+     nivel AS (
+       SELECT DISTINCT v.product_id FROM commercial.v_product_bin_location v
+        WHERE ?::uuid IS NOT NULL AND v.warehouse_id = ?::uuid AND v.bin_id = ?::uuid
+          AND v.product_id IN (SELECT product_id FROM folio)
+          AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log l JOIN commercial.inventory_count_items i2 ON i2.id = l.item_id
+                           WHERE l.count_id = ?::uuid AND i2.product_id = v.product_id)
+     ),
+     marca AS (
+       SELECT DISTINCT x.product_id FROM (
+         SELECT p.id AS product_id, p.barcode FROM public.products p JOIN folio f ON f.product_id = p.id
+         UNION ALL
+         SELECT b.product_id, b.barcode FROM catalog.product_barcodes b JOIN folio f ON f.product_id = b.product_id WHERE b.deleted_at IS NULL
+       ) x WHERE ?::text IS NOT NULL AND left(x.barcode, 7) = ?::text
+     )
+     SELECT p.id AS product_id, p.sku, p.nombre AS product_name,
+            (p.id IN (SELECT product_id FROM nivel)) AS por_nivel, (p.id IN (SELECT product_id FROM marca)) AS por_marca
+       FROM public.products p
+      WHERE p.id IN (SELECT product_id FROM nivel UNION SELECT product_id FROM marca)
+      LIMIT 40`,
+    [p.countId, p.binId, p.warehouseId, p.binId, p.countId, p.prefijo, p.prefijo],
+  )) as { rows: { product_id: string; sku: string | null; product_name: string | null; por_nivel: boolean; por_marca: boolean }[] };
+  return rows;
+}

@@ -642,6 +642,9 @@ export enum Permission {
   FINANCE_EXPENSES_COMPROBAR = 'FINANCE_EXPENSES_COMPROBAR',
   // Capturar: subir folio + comprobante SIN acceso a la bandeja de revisión (rol capturista).
   FINANCE_EXPENSES_CAPTURAR = 'FINANCE_EXPENSES_CAPTURAR',
+  // `[PGP.122.19]` Pedir el pago de impuestos y del SUA desde «Mis gastos» (cuentas 760–763 y 601-015). DS60 (Francisco,
+  // 2026-12-02): sólo los perfiles de Contabilidad. El servidor la exige al pedir; sin ella el concepto se ve deshabilitado.
+  FINANCE_EXPENSES_IMPUESTOS = 'FINANCE_EXPENSES_IMPUESTOS',
   // [GX.71] Ver el HISTORIAL de gastos de toda la empresa (pestaña «Todos» de
   // /finanzas/gastos-historial). Desde [GX.26] era sólo god-mode; esta llave lo abre a una
   // PERSONA sin hacerla superadmin. FUERA de todo MODULE_GROUP y de todo rol — se reparte por

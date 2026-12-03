@@ -69,10 +69,40 @@ const REGIMEN_FISICA = new Set(['605', '606', '607', '608', '611', '612', '614',
 
 const UUID_RE = /[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}/i;
 
-/** El primer UUID con forma de UUID dentro de un texto (la lectura cruda del OCR). */
+/**
+ * El primer UUID con forma de UUID dentro de un texto (la lectura cruda del OCR). `[RE.95]` Uno de relleno
+ * (`uuidDeRelleno`) no cuenta: es lo que el modelo escribe cuando no lee el del papel.
+ */
 export function extraerUuid(texto?: string | null): string | null {
   const m = (texto || '').match(UUID_RE);
-  return m ? m[0].toUpperCase() : null;
+  const u = m ? m[0].toUpperCase() : null;
+  return u && !uuidDeRelleno(u) ? u : null;
+}
+
+/** `[RE.95]` Cuántos caracteres seguidos en escalera (`0123…9ABC…F`, con el 9→0 de vuelta) delatan un UUID inventado. */
+export const RELLENO_ESCALERA = 6;
+const ESCALERA = '0123456789ABCDEF';
+
+/**
+ * `[RE.95]` ¿Es un UUID de RELLENO? El modelo de la primera lectura, cuando no lee el folio fiscal de una hoja girada,
+ * escribe uno «con forma» que es una escalera: medido en prod el 2026-12-02, `3C123456-7890-ABCD-EF01-234567890ABC`
+ * (la entrada 00/0010370, una factura de Mondelez escaneada de lado) y `45678901-2345-6789-0123-456789012345`
+ * (00/0010266); ninguno existe en `fiscal.cfdis`. Se reconoce por una racha de `RELLENO_ESCALERA` caracteres
+ * consecutivos en escalera (sin guiones). En un UUID real (32 hexadecimales al azar) eso pasa con probabilidad
+ * ≈ 27 × (1/16)^5 ≈ 3 en 100,000. Medido el 2026-12-02 sobre los 673 UUID leídos en 60 días: la racha más larga es
+ * de 4 o menos en 671, y sólo esos dos llegan a 6 (11 y 32 caracteres).
+ */
+export function uuidDeRelleno(uuid: string): boolean {
+  const s = uuid.toUpperCase().replace(/-/g, '');
+  let racha = 1;
+  for (let i = 1; i < s.length; i++) {
+    const a = ESCALERA.indexOf(s[i - 1]);
+    const b = ESCALERA.indexOf(s[i]);
+    const sigue = a >= 0 && b >= 0 && (b === a + 1 || (a === 9 && b === 0));
+    racha = sigue ? racha + 1 : 1;
+    if (racha >= RELLENO_ESCALERA) return true;
+  }
+  return false;
 }
 
 /** Caracteres distintos entre dos UUID de 36. Mayor a 36 si no son comparables. */
