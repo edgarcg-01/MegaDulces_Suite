@@ -1274,7 +1274,13 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
             Ver {{ d.lineas.length === 1 ? 'el renglón' : 'los ' + d.lineas.length + ' renglones' }} de Kepler · Σ {{ money(lineasTotal(d.lineas)) }}
           </button>
         } @else {
-        <p-table [value]="d.lineas" class="cb-table" size="small"
+        <!-- [RE.96] En el teléfono los renglones se APILAN (.dt-stack, como la conciliación de arriba): la regla global
+             de tablas en pantallas angostas (styles.css, ≤ 48rem) desplazaba esta tabla a lo ancho con la última columna
+             fija y su encabezado transparente, y en el Fold 7 y el celular «Importe» se encimaba con «Costo u.» y con
+             «Producto». Con .dt-stack esa regla no aplica: en el Fold 7 (el panel pasa de 34rem) queda la tabla de
+             siempre y en el celular cada renglón baja con su rótulo. -->
+        <div class="dt-scope cb-lineas">
+        <p-table [value]="d.lineas" class="cb-table dt-stack" size="small"
                  [paginator]="d.lineas.length > 200" [rows]="200">
           <ng-template #header>
             <tr>
@@ -1289,25 +1295,26 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
           </ng-template>
           <ng-template #body let-l>
             <tr>
-              <td class="muted">
+              <td class="muted" data-label="Renglón" role="cell">
                 <button type="button" class="cb-reflink" (click)="inspect.set(refLin(d.entrada.sucursal, d.entrada.folio, l.linea))"
                         [attr.aria-label]="'Abrir el renglón ' + l.linea">{{ l.linea }}</button>
               </td>
-              <td class="mono">
+              <td class="mono" data-label="SKU" role="cell">
                 @if (l.sku) {
                   <button type="button" class="cb-reflink mono" (click)="inspect.set(refSku(l.sku))"
                           [attr.aria-label]="'Abrir el producto ' + l.sku">{{ l.sku }}</button>
                 } @else { <span class="muted">—</span> }
               </td>
-              <td>{{ l.nombre || '—' }}</td>
-              <td class="ta-r">{{ l.cantidad | number:'1.0-2' }}</td>
-              <td class="muted">{{ l.unidad || '' }}</td>
-              <td class="ta-r">{{ money(l.costo_unitario) }}</td>
-              <td class="ta-r strong">{{ money(l.importe) }}</td>
+              <td class="dt-id" role="cell">{{ l.nombre || '—' }}</td>
+              <td class="ta-r dt-num" data-label="Cantidad" role="cell">{{ l.cantidad | number:'1.0-2' }}</td>
+              <td class="muted" data-label="Unidad" role="cell">{{ l.unidad || '' }}</td>
+              <td class="ta-r dt-num" data-label="Costo unitario, sin impuestos" role="cell">{{ money(l.costo_unitario) }}</td>
+              <td class="ta-r strong dt-num" data-label="Importe, sin impuestos" role="cell">{{ money(l.importe) }}</td>
             </tr>
           </ng-template>
           <ng-template #emptymessage><tr><td colspan="7" class="cb-empty">Sin líneas de detalle para esta entrada.</td></tr></ng-template>
         </p-table>
+        </div>
         <!-- Los totales ya se leyeron arriba, en las dos cifras. Repetirlos acá
              obligaba a comparar de memoria entre dos puntos de la misma pantalla. -->
         <div class="cb-detail-total">
@@ -1575,6 +1582,14 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     .cb-reflink { border:0; background:transparent; color:inherit; cursor:pointer; padding:0; font:inherit; text-align:left; }
     .cb-reflink:hover { color:var(--action); text-decoration:underline; }
     .cb-reflink:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:var(--r-sm); }
+    /* [RE.96] Al dedo manda Fitts: el número de renglón y el SKU abren su ficha, y medían 14 a 16 px de alto en el
+       Fold 7 y el celular. --tap-min vale 0 con mouse y 44px con puntero grueso: en escritorio no cambia nada. */
+    @media (pointer: coarse) {
+      .cb-lineas .cb-reflink { min-height: var(--tap-min); min-width: var(--tap-min); display: inline-flex; align-items: center; }
+    }
+    /* [RE.96] Apilada, el rótulo de una celda de cifras (o de SKU) no hereda la letra monoespaciada ni la alineación a
+       la derecha de su columna: todos los rótulos se leen iguales. En la rejilla el rótulo no existe (content: none). */
+    .cb-lineas td::before { font-family: var(--font-body); text-align: left; }
     .cb-filters { display: flex; flex-wrap: wrap; gap: .9rem; align-items: flex-end; margin-bottom: 1rem; padding: 1rem; }
     .cb-field { display: flex; flex-direction: column; gap: .3rem; }
     .cb-field > label { font-size: var(--fs-micro, .72rem); text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
