@@ -171,7 +171,11 @@ describe('[RQ.15] la pantalla, que era lo que de verdad faltaba', () => {
   it('⛔ [PQ.70] el PRIMER envío también pasa por el freno, y el freno mira productos y saldo abierto', () => {
     const p = SVC.indexOf('private async pushKeplerTrasAprobar(');
     expect(p).toBeGreaterThan(0);
-    const cuerpo = SVC.slice(p, SVC.indexOf('const r = await this.pushToKepler(id);', p));
+    const corte = SVC.indexOf('const r = await this.pushToKepler(id, { duplicadoYaRevisado: true });', p);
+    // ⛔ Si el ancla deja de existir, `indexOf` da -1 y `slice(p, -1)` se lleva CASI TODO el archivo:
+    // la prueba seguiría verde midiendo otra cosa. Ya pasó el 2026-12-02 al mover el freno.
+    expect(corte).toBeGreaterThan(p);
+    const cuerpo = SVC.slice(p, corte);
     expect(cuerpo).toContain('this.yaEnKeplerSql()');
     expect(cuerpo).toContain("estado: 'no_salio'");
     const f = SVC.indexOf('private yaEnKeplerSql(');
@@ -181,6 +185,23 @@ describe('[RQ.15] la pantalla, que era lo que de verdad faltaba', () => {
     // y con algún producto de la requisición: un mismo proveedor con otros productos no frena
     expect(freno).toContain('btrim(kl.c8) = btrim(p.sku)');
     expect(SVC.slice(SVC.indexOf('private async reintentarKepler('), SVC.indexOf('private async reintentarKepler(') + 600)).toContain('${this.yaEnKeplerSql()} AS ya_en_kepler');
+  });
+
+  it('⛔⛔ [PQ.70]+[PQ.112.7] «Reintentar» pasa por el freno: el freno vive en pushToKepler', () => {
+    // El botón (`POST requisitions/:id/push-kepler`) llama a `pushToKepler` SIN pasar por
+    // `pushKeplerTrasAprobar`, así que hasta el 2026-12-02 era idempotente sólo por `kepler_folio`.
+    // Con `[PQ.112.7]` escribiendo de verdad, eso hacía nacer la OC dos veces en Kepler.
+    const p = SVC.indexOf('async pushToKepler(');
+    expect(p).toBeGreaterThan(0);
+    const corte = SVC.indexOf('// 1. Leer. La transacción se cierra ANTES de hablarle al ERP.', p);
+    expect(corte).toBeGreaterThan(p);
+    const cabeza = SVC.slice(p, corte);
+    // El freno, ANTES de leer nada para escribir.
+    expect(cabeza).toContain('this.yaEnKeplerSql()');
+    expect(cabeza).toContain('duplicadoYaRevisado');
+    expect(cabeza).toContain('throw new BadRequestException(ya)');
+    // …y se puede saltar SÓLO diciéndolo, para no pagar la consulta dos veces en el primer envío.
+    expect(cabeza).toMatch(/if \(!opts\?\.duplicadoYaRevisado\) \{/);
   });
 
   it('⛔ [PQ.50] la lectura de la bandeja cierra el traspaso que no salió, en su PROPIA transacción', () => {

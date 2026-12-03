@@ -33,6 +33,11 @@ esbuild.build({
   external: ['pg-native'],
   alias: {
     '@megadulces/platform-core': path.join(RAIZ, 'libs/platform-core/src/lib/kepler/kepler-servidor.ts'),
+    // ⛔ 2026-12-02: `kepler-servidor.ts` importa esto desde el 7a9b2acf3 (ALC, 2026-12-01), y sin el
+    // alias esbuild no lo resuelve: el empaquetado falla y CON EL EL ENSAYO CONTRA KEPLER VIVO, que es
+    // la unica forma de probar una escritura. Un cambio ajeno dejo ciega la compuerta sin que nadie
+    // lo notara, porque el ensayo solo se corre a mano.
+    '@megadulces/contracts/http/warehouse-order': path.join(RAIZ, 'libs/contracts/src/http/warehouse-order.contract.ts'),
   },
   plugins: [{
     name: 'nest-minimo',

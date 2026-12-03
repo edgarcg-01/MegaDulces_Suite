@@ -34,6 +34,7 @@ esbuild.build({
   external: ['pg-native'],
   alias: {
     '@megadulces/platform-core': path.join(RAIZ, 'libs/platform-core/src/lib/kepler/kepler-servidor.ts'),
+    '@megadulces/contracts/http/warehouse-order': path.join(RAIZ, 'libs/contracts/src/http/warehouse-order.contract.ts'),
     '@megadulces/contracts': path.join(__dirname, 'contracts-minimo.ts'),
   },
   plugins: [{

@@ -32,6 +32,7 @@ esbuild.build({
   external: ['pg-native'],
   alias: {
     '@megadulces/platform-core': path.join(RAIZ, 'libs/platform-core/src/lib/kepler/kepler-servidor.ts'),
+    '@megadulces/contracts/http/warehouse-order': path.join(RAIZ, 'libs/contracts/src/http/warehouse-order.contract.ts'),
     // La regla importa `OC_CANCELAR_MOTIVO_MIN` (2026-11-13) y, desde PQ.160, `OC_EDITAR_MOTIVO_MIN`: a los dos
     // archivos del contrato (contracts-oc.ts), no al barril.
     '@megadulces/contracts': path.join(__dirname, 'contracts-oc.ts'),

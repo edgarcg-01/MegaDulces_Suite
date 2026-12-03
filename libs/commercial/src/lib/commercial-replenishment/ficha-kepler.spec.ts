@@ -156,6 +156,16 @@ describe('[PQ.19] factorCoincideConFicha y cajasDeBase', () => {
     expect(factorCoincideConFicha('30.0005', { factor: 30 })).toBe(true);
     expect(factorCoincideConFicha(30.002, { factor: 30 })).toBe(false);
   });
+  it('⛔⛔ la SUITE que no da factor tampoco coincide: NaN decia que SI', () => {
+    // 2026-12-02: Number(undefined) es NaN y toda comparacion con NaN es falsa, asi que
+    // !(Math.abs(f - NaN) > TOL) devolvia true. «No poder desmentirlo» no es «coincide».
+    expect(factorCoincideConFicha(undefined, { factor: 20 })).toBe(false);
+    expect(factorCoincideConFicha(NaN, { factor: 20 })).toBe(false);
+    expect(factorCoincideConFicha('ocho', { factor: 20 })).toBe(false);
+    expect(factorCoincideConFicha(0, { factor: 20 })).toBe(false);
+    expect(factorCoincideConFicha(-20, { factor: 20 })).toBe(false);
+    expect(factorCoincideConFicha(Infinity, { factor: 20 })).toBe(false);
+  });
   it('⛔ la ficha que no da factor nunca coincide', () => {
     expect(factorCoincideConFicha(30, { factor: null })).toBe(false);
     expect(factorCoincideConFicha(30, undefined)).toBe(false);

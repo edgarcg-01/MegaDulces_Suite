@@ -33,6 +33,7 @@ esbuild.build({
   external: ['pg-native'],
   alias: {
     '@megadulces/platform-core': path.join(__dirname, 'platform-core-minimo.ts'),
+    '@megadulces/contracts/http/warehouse-order': path.join(RAIZ, 'libs/contracts/src/http/warehouse-order.contract.ts'),
   },
   plugins: [{
     name: 'nest-minimo',

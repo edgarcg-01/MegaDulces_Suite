@@ -6072,7 +6072,8 @@ export class CommercialReplenishmentService {
     if (!this.keplerSink) return { estado: 'apagado' };
     try {
       // `[PQ.70]` El primer envío no tenía freno: sólo el reintento. Si Kepler ya tiene esta compra
-      // hecha a mano, no se escribe y se deja dicho (la ficha conserva «Reintentar», que no pasa por aquí).
+      // hecha a mano, no se escribe y se deja dicho. ⭐ 2026-12-02: el botón «Reintentar» TAMBIÉN pasa
+      // por el freno — ahora vive dentro de `pushToKepler`, que es por donde pasan los tres caminos.
       const ya = await this.tk.run(async (trx) => {
         const tenantId = this.tenantCtx.requireTenantId();
         const fila = (await trx.raw(
@@ -6088,7 +6089,7 @@ export class CommercialReplenishmentService {
         return motivo;
       });
       if (ya) return { estado: 'no_salio', motivo: ya };
-      const r = await this.pushToKepler(id);
+      const r = await this.pushToKepler(id, { duplicadoYaRevisado: true });
       return { estado: r.ya_estaba ? 'ya_estaba' : 'entregada', folio: r.kepler?.folio ?? undefined };
     } catch (e: unknown) {
       const motivo = (e as { message?: string })?.message || 'no se pudo';
@@ -6256,7 +6257,7 @@ export class CommercialReplenishmentService {
    */
   async pushToKepler(
     id: string,
-    opts?: { consolidar?: boolean },
+    opts?: { consolidar?: boolean; duplicadoYaRevisado?: boolean },
   ): Promise<{
     ya_estaba: boolean;
     kepler?: { sucursal: string | null; folio: string; renglones?: number };
@@ -6269,6 +6270,37 @@ export class CommercialReplenishmentService {
     if (!UUID_RX.test(id)) throw new BadRequestException('id inválido');
     if (!this.keplerSink) throw new BadRequestException('La escritura a Kepler no está habilitada en este despliegue (KEPLER_REQUISITION_SINK_PORT sin ligar).');
     const consolidar = opts?.consolidar !== false;
+
+    // ⛔⛔ `[PQ.70]` + `[PQ.112.7]` **El freno contra el duplicado, acá y no sólo en el primer envío.**
+    //
+    // Hasta el 2026-12-02 esto vivía sólo en `pushKeplerTrasAprobar` y en `reintentarKepler`, y el
+    // comentario de `[PQ.70]` lo decía: «la ficha conserva "Reintentar", que no pasa por aquí». El
+    // botón es idempotente **sólo por `kepler_folio`** —lo que la Suite escribió—, no por la OC que
+    // una persona tecleó en Kepler mientras tanto.
+    //
+    // No cobraba mientras `[PQ.112.8]` rechazaba la compra antes de escribir. Con `[PQ.112.7]`
+    // escribiendo, reintentar una requisición ya capturada a mano la hace **nacer dos veces**: es
+    // exactamente el caso medido el 2026-10-29 (3 de 4 compras en cola ya tenían su OC hecha a mano).
+    //
+    // Va en `pushToKepler` porque es el único punto por el que pasan los TRES caminos (primer envío,
+    // reintento automático y botón). Quien ya lo revisó pasa `duplicadoYaRevisado` para no pagar la
+    // consulta dos veces.
+    if (!opts?.duplicadoYaRevisado) {
+      const ya = await this.tk.run(async (trx) => {
+        const fila = (await trx.raw(
+          `SELECT ${this.yaEnKeplerSql()} AS ya_en_kepler
+             FROM commercial.purchase_requisitions r
+             JOIN commercial.warehouses w ON w.tenant_id = r.tenant_id AND w.id = r.warehouse_id
+             LEFT JOIN catalog.suppliers s ON s.tenant_id = r.tenant_id AND s.id = r.supplier_id
+            WHERE r.tenant_id = ? AND r.id = ? AND r.source_type = 'supplier' AND r.kepler_folio IS NULL`,
+          [tenantId, id])).rows[0] as { ya_en_kepler: string | null } | undefined;
+        if (!fila?.ya_en_kepler) return null;
+        const motivo = this.motivoYaEnKepler(fila.ya_en_kepler);
+        await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id }).update({ kepler_error: motivo });
+        return motivo;
+      });
+      if (ya) throw new BadRequestException(ya);
+    }
 
     // 1. Leer. La transacción se cierra ANTES de hablarle al ERP.
     const datos = await this.tk.run(async (trx) => {

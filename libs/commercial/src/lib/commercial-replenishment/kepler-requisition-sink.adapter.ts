@@ -11,7 +11,10 @@ import { reservarFolioKepler } from '@megadulces/platform-core';
 import { DOCTIPOS, coordenada } from './kepler-doctipo';
 import { MARCA_SUITE, plantillaDe, servidoresEncendidos, topeDiario, urlDeServidor } from './kepler-servidores';
 import { piezasEnteras } from './fraccion-caja';
-import { factorCoincideConFicha, factorFichaKepler, frenoFichaSinCaja, frenoUnidadFueraDeFicha } from './ficha-kepler';
+import { cajaFichaKepler, factorCoincideConFicha, factorFichaKepler, frenoFichaSinCaja } from './ficha-kepler';
+// `[PQ.112.7]` La FORMA del renglón (qué va en c9/c11/c12/c55/c56/c57/c58) vive aparte, para poder
+// probarla sin un Postgres. Acá se decide QUÉ caja aplica; allá, CÓMO se escribe.
+import { renglonKepler } from './renglon-kepler';
 // `[KR.16]` `textoKepler` vive en `kepler-texto.ts` (`[PQ.160]`); se reexporta para no mover a quien ya lo importa de aquí.
 import { textoKepler } from './kepler-texto';
 export { textoKepler };
@@ -358,6 +361,8 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
       }
       // ⛔ `[PQ.87]` La ficha de ESTA sucursal manda sobre la caja de la Suite: ver `frenoFichaSinCaja`.
       const sinCajaEnKepler = new Set<string>();
+      // `[PQ.112.7]` La caja con que se escribe cada renglón de compra en cajas enteras (`c55`/`c58`).
+      const cajaDeCompra = new Map<string, { unidad: string; factor: number }>();
       if (!esTraspaso) {
         const fk = await c.query(
           `SELECT btrim(c1) AS sku, c11, c77, c78, c79, c80, c81, c83, c84 FROM md.kdii WHERE btrim(c1) = ANY($1::text[])`,
@@ -369,24 +374,104 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
           sinCajaEnKepler.add(sku);
           if (!unidadBase.has(sku)) unidadBase.set(sku, u);
         }
-        // ⛔ `[PQ.112.8]` Los renglones que irían en `CJA` (cajas enteras, con caja en la ficha), sólo
-        // si esa ficha tiene `CJA`. Si no, Kepler sumaría cada caja como una unidad base: ver
-        // `frenoUnidadFueraDeFicha`. Mismo criterio que arma `resueltas` abajo.
-        const filas = new Map(fk.rows.map((r) => [String(r.sku), r]));
-        const enCja = e.lineas.filter((l) => l.cajas === Math.round(l.cajas) && !sinCajaEnKepler.has(l.sku));
-        const fuera = frenoUnidadFueraDeFicha(enCja, filas, e.sucursal);
-        if (fuera.motivo) return { estado: 'rechazada', motivo: fuera.motivo, lineas: fuera.lineas };
+        // ⭐⭐ `[PQ.112.7]` DR6 (Edgar, 2026-12-02: «si nuestras unidades en pedido son correctas,
+        // debemos llevarlas correctas a la orden de compra»). **La compra nace en unidad base, con la
+        // caja aparte** — la forma en que Kepler la captura a mano: `c11` unidad base · `c9` cajas ×
+        // factor · `c12` costo por unidad base · `c55` la caja de la ficha · `c56` cajas · `c57` costo
+        // de la caja · `c58` factor. Así van 1,475 de 1,585 renglones con bulto y 6,966 de 7,779 con
+        // caja CJA (120 días, capturados a mano); en `CJA` con `c58 = 1`, como escribía la Suite, 70.
+        //
+        // Reemplaza al freno de `[PQ.112.8]`, que rechazaba la compra entera cuando la ficha no tenía
+        // `CJA`: ya no hace falta, porque nada sale en `CJA`. Aquél comparaba el RÓTULO; esto contrasta
+        // el FACTOR, que es lo que de verdad cambia la cantidad escrita.
+        //
+        // ⛔ Dos rechazos, los dos fail-closed, porque convertir con un factor que no se pudo fijar es
+        // el error de 50× de `[KR.6]`:
+        //   · la ficha rotula una caja pero no dice cuántas piezas trae (`factor` nulo) → no se escribe;
+        //   · el factor de la Suite no es el de la ficha → no se escribe (misma regla que el traspaso).
+        //
+        // Medido el 2026-12-02 sobre 8,924 renglones de cajas enteras (30 días): el factor de la Suite
+        // coincide con el de la ficha en 8,922. ⚠️ Ese 99.98 % es TAUTOLÓGICO —`mv_warehouse_box_factor`
+        // saca el factor de esta misma ficha en 8,922 de 8,924—, así que NO prueba que el factor sea el
+        // físico: eso lo atestigua la mano de quien recibe, que convierte con él en el 83.5 % (anexo R
+        // §3b.5). Lo que sí dice es que escribir en unidad base no reconcilia dos verdades: hay una sola.
+        const enCajas = e.lineas.filter((l) => l.cajas === Math.round(l.cajas) && !sinCajaEnKepler.has(l.sku));
+        const sinFactor: string[] = [];
+        const sinFactorSuite: string[] = [];
+        const noCoincide: string[] = [];
+        for (const l of enCajas) {
+          const fila = fk.rows.find((r) => String(r.sku) === l.sku);
+          const caja = fila ? cajaFichaKepler(fila) : null;
+          const base = fila ? factorFichaKepler(fila) : null;
+          if (!caja || !base?.unidad_base) { sinFactor.push(l.sku); continue; }
+          // ⛔ Y si la que no sabe es la SUITE, tampoco se convierte: sin su factor no hay con qué
+          // contrastar el de la ficha, y «no poder desmentirlo» no es «coincide». Medido el 2026-12-02:
+          // 0 de 8,924 renglones de cajas enteras (30 días) llegan sin factor, así que no frena nada vivo.
+          if (!Number.isFinite(Number(l.piezas_por_caja)) || Number(l.piezas_por_caja) <= 0) {
+            sinFactorSuite.push(l.sku);
+            continue;
+          }
+          if (!factorCoincideConFicha(l.piezas_por_caja, { factor: caja.factor })) {
+            noCoincide.push(l.sku + ' Suite ' + (l.piezas_por_caja ?? '?') + ' / ficha ' + caja.unidad + ' ×' + caja.factor);
+            continue;
+          }
+          unidadBase.set(l.sku, base.unidad_base);
+          cajaDeCompra.set(l.sku, caja);
+        }
+        if (sinFactor.length) {
+          return {
+            estado: 'rechazada',
+            motivo: sinFactor.length + ' renglón(es) no se pueden escribir: la ficha de Kepler (sucursal '
+              + e.sucursal + ') no dice cuántas piezas trae la caja de ' + sinFactor.slice(0, 5).join(', ')
+              + (sinFactor.length > 5 ? ' y ' + (sinFactor.length - 5) + ' más' : '')
+              + '. No se escribió nada en Kepler: completa la caja en esa ficha, o captura la orden a mano allá.',
+            lineas: sinFactor.map((sku) => ({ sku, motivo: 'la ficha de Kepler no declara el factor de su caja' })),
+          };
+        }
+        if (sinFactorSuite.length) {
+          return {
+            estado: 'rechazada',
+            motivo: sinFactorSuite.length + ' renglón(es) no se pueden escribir: la Suite no sabe cuántas piezas '
+              + 'trae la caja de ' + sinFactorSuite.slice(0, 5).join(', ')
+              + (sinFactorSuite.length > 5 ? ' y ' + (sinFactorSuite.length - 5) + ' más' : '')
+              + ', y sin ese dato no hay con qué contrastar el de la ficha de Kepler. No se escribió nada.',
+            lineas: sinFactorSuite.map((sku) => ({ sku, motivo: 'la Suite no declara el factor de caja de este renglón' })),
+          };
+        }
+        if (noCoincide.length) {
+          return {
+            estado: 'rechazada',
+            motivo: 'El factor de caja de la Suite no coincide con la ficha de Kepler (sucursal ' + e.sucursal
+              + '): ' + noCoincide.slice(0, 5).join(', ')
+              + (noCoincide.length > 5 ? ' y ' + (noCoincide.length - 5) + ' más' : '')
+              + '. No se escribe: la cantidad en unidad base saldría distinta.',
+            lineas: noCoincide.map((m) => ({ sku: m.split(' ')[0], motivo: m })),
+          };
+        }
       }
 
+      // `[PQ.112.7]` Tres formas, y las tres escriben `c11` en UNIDAD BASE — ya ninguna en `CJA`:
+      //   · cajas enteras con caja en la ficha → `c9` = cajas × factor, y la caja va en `c55`/`c58`;
+      //   · ficha sin caja (`[PQ.87]`) → la unidad base ES la presentación, factor 1;
+      //   · fracción que da piezas enteras (`[PQ.17]`) y todo traspaso (`[PQ.19]` D24) → piezas, factor 1.
+      // `presentacion` es lo que va en `c56` (cuántas cajas se pidieron), que Kepler guarda aparte de
+      // `c9`: medido en 12,980 renglones capturados a mano con caja (120 días), `c56 × c58 = c9` en
+      // 12,980 de 12,980.
       const resueltas = e.lineas.map((l) => {
         const pz = esTraspaso || l.cajas !== Math.round(l.cajas) ? piezasEnterasDe(l) : null;
         if (pz === null && sinCajaEnKepler.has(l.sku)) {
           const u = unidadBase.get(l.sku)!;
-          return { sku: l.sku, unidad: u, unidad_caja: u, por_caja: 1, cantidad: l.cajas };
+          return { sku: l.sku, unidad: u, unidad_caja: u, por_caja: 1, cantidad: l.cajas, presentacion: l.cajas, divisor: 1 };
         }
-        return pz === null
-          ? { sku: l.sku, unidad: 'CJA', unidad_caja: 'CJA', por_caja: 1, cantidad: l.cajas }
-          : { sku: l.sku, unidad: unidadBase.get(l.sku)!, unidad_caja: unidadBase.get(l.sku)!, por_caja: 1, cantidad: pz };
+        if (pz === null) {
+          const u = unidadBase.get(l.sku)!;
+          const caja = cajaDeCompra.get(l.sku)!;
+          return { sku: l.sku, unidad: u, unidad_caja: caja.unidad, por_caja: caja.factor,
+            cantidad: l.cajas * caja.factor, presentacion: l.cajas, divisor: caja.factor };
+        }
+        const u = unidadBase.get(l.sku)!;
+        return { sku: l.sku, unidad: u, unidad_caja: u, por_caja: 1, cantidad: pz, presentacion: pz,
+          divisor: Number(l.piezas_por_caja) > 0 ? Number(l.piezas_por_caja) : 1 };
       });
 
       // ⛔ `[PQ.21]` **Las tasas de impuesto del renglón salen de la ficha del producto, no de la
@@ -541,16 +626,26 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         //   `c32` fecha del renglón = fecha del documento (96-100 %).
         // `[PQ.17]` Cajas enteras → `CJA` con el costo de la caja; piezas enteras → unidad base
         // con el costo por pieza. En los dos casos `c9×c12 = c13` y `c12×c58 = c57` (c58 = 1).
-        const rs = resueltas[i];
-        const enBase = rs.unidad !== 'CJA';
-        const cantidad = enBase ? rs.cantidad : ln.cajas;
-        const costoUnit = enBase ? Number((ln.costo_caja / (ln.piezas_por_caja as number)).toFixed(4)) : ln.costo_caja;
+        // ⭐ `[PQ.112.7]` DR6: `c11`/`c9`/`c12` van en UNIDAD BASE y la caja va aparte en
+        // `c55` (rótulo) · `c56` (cuántas) · `c57` (lo que cuesta una) · `c58` (cuántas unidades trae).
+        // Antes `c55` repetía `c11` y `c58` era el literal `'1'`: con `c11 = CJA` eso dejaba cada caja
+        // valiendo una unidad base en el kardex, al costo de la caja (el defecto de `[PQ.112.8]`).
+        //
+        // Medido el 2026-12-02 en 12,980 renglones con caja capturados A MANO (120 días, sin los de la
+        // Suite), que es el control independiente de esta forma:
+        //   · `c56 × c58 = c9` en 12,980 de 12,980 — exacta siempre, y por eso se escribe así;
+        //   · `c12 × c58 = c57` en 12,881;
+        //   · `c9 × c12 = c13` en 12,950, con un desvío máximo de $0.0394. ⛔ Kepler NO cuadra esa
+        //     invariante al centavo, así que `c13` sigue siendo el importe verdadero del renglón y no
+        //     se recalcula desde `c12`: forzarla movería el total del documento.
+        //   · `c12` lleva más de dos decimales en los 12,980, por eso van 4 y no `textoKepler`.
+        const k = renglonKepler(resueltas[i], ln);
         await c.query(
           `UPDATE _l SET c6=$1, c8=$2, c9=$3, c10=$4, c11=$12, c12=$5, c13=$6,
-                         c55=$12, c57=$8, c58='1', c24=$3, c56=$9, c25=$10, c32=$11
+                         c55=$13, c57=$8, c58=$14, c24=$3, c56=$9, c25=$10, c32=$11
             WHERE c7=$7`,
-          [folio, ln.sku, cantidad, ln.nombre, costoUnit, ln.importe, i + 1, textoKepler(costoUnit),
-            textoKepler(cantidad), c10, e.fecha, rs.unidad]);
+          [folio, ln.sku, k.c9, ln.nombre, k.c12, k.c13, i + 1, k.c57,
+            k.c56, c10, e.fecha, k.c11, k.c55, k.c58]);
         // ⛔ `[PQ.135]` Cantidad PEDIDA (`c51`) y ESTADO del renglón (`c28`). Sin esto los hereda
         // del renglón molde: el `c51` de la plantilla (otra cantidad) y su `c28` (otro estado).
         // Medido el 2026-11-22 sobre 85,436 renglones de pedido de sucursal (90 días): `c51` = `c56`,
@@ -561,8 +656,12 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         // Los dos van como TEXTO, con el mismo formato y en su propio UPDATE — la misma forma que
         // usa el sink de telemarketing, que escribe este MISMO documento (`[KR.16]`: mezclar texto
         // y numérico en un parámetro compartido rechaza la sentencia entera).
+        // ⛔ `[PQ.112.7]` `c51` sigue a `c56` (la PRESENTACIÓN), no a `c9`. Antes eran el mismo número
+        // porque `c9` traía cajas; ahora `c9` trae piezas, y copiarlo cambiaría en silencio lo que el
+        // renglón declara haber pedido. La medición de `[PQ.135]` ya decía `c51 = c56` (35,533 de
+        // 38,372 con `c58 > 1`, contra UNO solo con `c51 = c9`): esto la respeta en vez de romperla.
         if (d.renglonPedidaYEstado) {
-          await c.query('UPDATE _l SET c51=$1, c28=$2 WHERE c7=$3', [textoKepler(cantidad), estadoDoc, i + 1]);
+          await c.query('UPDATE _l SET c51=$1, c28=$2 WHERE c7=$3', [k.c51, estadoDoc, i + 1]);
         }
         const tx = tasas.get(ln.sku);
         // `c17` es texto y `c18` numérico: cada uno con su propio parámetro (`[KR.16]`).

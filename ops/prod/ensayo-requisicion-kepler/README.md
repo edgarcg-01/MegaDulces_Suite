@@ -29,4 +29,5 @@ la ficha o no hay plantilla de traspaso — es un límite de datos, no del arreg
 
 | Fecha | Resultado |
 |---|---|
+| 2026-12-02 | 00 **verde con `[PQ.112.7]`**: el renglón sale en unidad base — sku 00056, ficha `PAQ` / `CJA ×24`, 3 cajas → `c9=72 PAQ`, `c12=15.5733`, `c13=1121.28` (el importe de Compras, no `c9×c12`), `c55=CJA`, `c56=3`, `c58=24`. Compra `0003261`, OC `0007573`, contadores avanzados, control 0. **Control negativo:** la misma compra con factor 25 contra una ficha de 24 **rebotó**, que es lo que hace que los verdes de arriba signifiquen algo. Traspaso NO MEDIDO (la 00 no tiene plantilla de traspaso). |
 | 2026-11-17 | 00 **verde**: compra `KFXA3001` (cazó 28 de atraso del contador, lo corrigió), OC `KFXA3501`. Control 0. Traspaso `KFUD4001` NO MEDIDO (sin SKU con caja sana en 00). |

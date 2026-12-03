@@ -29,6 +29,7 @@ esbuild.build({
   external: ['pg-native'],
   alias: {
     '@megadulces/platform-core': path.join(RAIZ, 'libs/platform-core/src/lib/kepler/kepler-servidor.ts'),
+    '@megadulces/contracts/http/warehouse-order': path.join(RAIZ, 'libs/contracts/src/http/warehouse-order.contract.ts'),
     // Sólo `redondear2` y `totalesCotizacion` (valores) salen del barril; su archivo no arrastra nada más.
     '@megadulces/contracts': path.join(RAIZ, 'libs/contracts/src/money/quote-totals.ts'),
   },

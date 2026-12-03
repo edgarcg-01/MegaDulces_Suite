@@ -77,7 +77,15 @@ export const TOLERANCIA_FACTOR_FICHA = 0.001;
  */
 export function factorCoincideConFicha(piezasPorCaja: unknown, ficha: { factor: number | null } | null | undefined): boolean {
   const f = ficha?.factor;
-  return f != null && !(Math.abs(f - Number(piezasPorCaja)) > TOLERANCIA_FACTOR_FICHA);
+  // ⛔ `[PQ.112.7]` (2026-12-02) **`NaN` decía que SÍ coincide.** `Number(undefined)` es `NaN`, y toda
+  // comparación con `NaN` es falsa: `!(Math.abs(f - NaN) > TOL)` daba `true`. O sea que un renglón sin
+  // factor en la Suite «coincidía» con cualquier ficha. En el traspaso no cobraba porque
+  // `piezasEnterasDe` ya lo había descartado antes; al abrir este camino para la compra, sí.
+  // Es la misma familia que `[GOTCHAS §…]` el NULL que hace pasar el CHECK: la ignorancia se cuela por
+  // una comparación que sólo sabe decir «no es mayor».
+  const p = Number(piezasPorCaja);
+  if (!Number.isFinite(p) || p <= 0) return false;
+  return f != null && !(Math.abs(f - p) > TOLERANCIA_FACTOR_FICHA);
 }
 
 /**
