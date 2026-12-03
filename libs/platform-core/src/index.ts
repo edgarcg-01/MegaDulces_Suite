@@ -94,6 +94,8 @@ export * from './lib/constants/permissions';
 export * from './lib/constants/branches';
 export * from './lib/schemas/jsonb-schemas';
 export * from './lib/date/mx-date';
+// [PQ.3.12] Un evento de calendario (iCalendar, RFC 5545): invitaciones y «agregar a mi calendario».
+export * from './lib/calendar/ics';
 export * from './lib/http/request-origin';
 // [PGP.71] Qué conexión abre qué servidor Kepler: requisición (commercial) y pago (finance).
 export * from './lib/kepler/kepler-servidor';

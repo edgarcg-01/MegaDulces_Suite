@@ -122,6 +122,8 @@ export * from './http/temporadas.contract';
 export * from './http/purchase-calendar.contract';
 // `[PQ.3.8]` Compras › Proveedores › Citas: tipos, estados y participantes de una reunión con el proveedor.
 export * from './http/supplier-meetings.contract';
+// [PQ.3.12] La invitación de Citas por correo (.ics) y su registro.
+export * from './http/supplier-meeting-invitations.contract';
 // `[PQ.3.10]` Compras › Proveedores › Acuerdos: áreas y estados (el canónico del contrato de tareas, ADR-128).
 export * from './http/supplier-agreements.contract';
 // `[PQ.3.9]` Compras › Proveedores › Revisión: la periodicidad de la revisión de negocio (periodos de calendario, DC47).

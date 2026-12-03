@@ -9,6 +9,17 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Proveedores › Citas: la invitación por correo y «agregar a mi calendario» (PQ.3.12 · 2026-12-02 · en código, sin soltar)
+- **En el detalle de cada reunión, «Invitación por correo»:** si la invitación llegó (a cuántas personas, cuándo y por qué cambio) o por qué no salió, y a quién no le llega por no tener correo.
+- **«Agregar a mi calendario»** descarga la reunión y Google, Outlook o el teléfono la agregan. Funciona hoy, sin correo.
+- **«Mandar la invitación»** (quien agenda) la manda otra vez, por ejemplo después de que alguien registró su correo.
+- **Si vas a la reunión y no tienes correo, la Suite te lo pide ahí mismo**, una vez. Se guarda en tu usuario (la misma fuente que los avisos de Mesa de Servicio).
+- **En «Agendar», el correo (opcional) de quien va por el proveedor.** Al guardar, el aviso dice qué pasó con la invitación.
+- **Cuando el correo funcione:** la invitación llega con «Sí / No / Quizás»; reprogramar mueve la cita en el calendario (no la duplica), confirmar la confirma, cancelar la quita y a quien se quitó de la reunión le llega su cancelación. Una reunión nunca se frena por la invitación.
+- **Hoy el correo de la Suite no sale** (falta la contraseña de aplicación de Google; la pone Sistemas): cada invitación lo dice.
+- Quién entra: las llaves de Citas, sin llaves nuevas.
+- Internal: migración `20261202160634` — `commercial.supplier_meeting_participants.email` (nula, sólo del proveedor) y `commercial.supplier_meeting_invitations` (cada intento; `tenant_id`, auditoría, RLS forzado, `app_runtime` sólo agrega). `armarIcs` (RFC 5545) en `platform-core`; `MailerPort.calendario` y `remitente()` (aditivos). Rutas `GET compras/proveedores/citas/:id/calendario` y `POST …/:id/invitacion`.
+
 ### Changed — Compras: la orden que la Suite manda a Kepler nace en la unidad del ERP, con la caja aparte (PQ.112.7 · DR6 · 2026-12-02 · en código, sin soltar)
 - **Decisión de Edgar (DR6, 2026-12-02):** «si nuestras unidades en pedido son correctas, debemos llevarlas correctas a la orden de compra». Cambia `[KR.6]`/`[PQ.17]`, que escribían toda caja entera como `CJA`.
 - La orden 08-0000563 (10 bultos de 17104, bolsa por kilo en bulto de 20 KG) llegaba a Kepler como **«10 CJA» a $931**. Ahora llega como **200 KG a $46.55, en 10 bultos de 20**: la cantidad en la unidad del producto y la caja declarada aparte. Es la forma con que se captura a mano en Kepler el 93 % de los renglones con caja.

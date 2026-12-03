@@ -22,6 +22,11 @@ export interface MailMessage {
   text: string;
   /** Cuerpo HTML opcional. Si falta, se manda sólo el texto. */
   html?: string;
+  /**
+   * `[PQ.3.12]` Una invitación de calendario (`.ics`, RFC 5546): Google Calendar y Outlook la muestran como cita, con
+   * «Sí / No / Quizás». Aditivo: quien no la manda no cambia.
+   */
+  calendario?: { metodo: 'REQUEST' | 'CANCEL'; ics: string };
 }
 
 export interface MailerPort {
@@ -34,4 +39,10 @@ export interface MailerPort {
 
   /** Envía. Best-effort: no lanza — un fallo de correo no puede tumbar el proceso que avisa. */
   send(msg: MailMessage): Promise<{ ok: boolean; error?: string }>;
+
+  /**
+   * `[PQ.3.12]` La dirección desde la que sale el correo (`null` si no hay). Una invitación necesita organizador: si
+   * quien agenda no tiene correo, el organizador es este buzón. Opcional: un adapter viejo no la tiene.
+   */
+  remitente?(): string | null;
 }

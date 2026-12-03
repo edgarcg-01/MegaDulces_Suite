@@ -9,6 +9,7 @@ import {
   acciones, areaDelPuesto, cambiosDeParticipantes, choquesDe, CitasError, exigir, semanaDe, situacion, validarMinuta, validarMotivo,
   validarReunion, type ParticipanteGuardado, type ParticipanteNormalizado, type ReunionParaChoque,
 } from './supplier-meetings.domain';
+import { estadoDeInvitacion } from './supplier-meetings.invitacion.repo';
 
 /**
  * `[PQ.3.8]` Compras › Proveedores › Citas — el acceso a la base (C2). Cada función recibe la transacción con el tenant
@@ -76,8 +77,11 @@ type FilaParticipante = ParticipanteVista & { meeting_id: string };
  */
 async function leerParticipantes(trx: Knex.Transaction, tenant: string, ids: readonly string[]): Promise<FilaParticipante[]> {
   if (!ids.length) return [];
+  // `[PQ.3.12]` El correo del proveedor se publica (lo capturó Compras); el de Mega Dulces no: sólo si lo tiene.
   const { rows } = await trx.raw(`
-    SELECT p.id, p.meeting_id, p.side, p.user_id, p.area, COALESCE(u.nombre, p.name, '(sin nombre)') AS nombre, p.job_title
+    SELECT p.id, p.meeting_id, p.side, p.user_id, p.area, COALESCE(u.nombre, p.name, '(sin nombre)') AS nombre, p.job_title,
+           CASE WHEN p.side = 'supplier' THEN p.email END AS email,
+           (btrim(COALESCE(CASE WHEN p.side = 'internal' THEN u.email ELSE p.email END, '')) <> '') AS con_correo
       FROM ${PARTS} p
       LEFT JOIN identity.users u ON u.id = p.user_id
      WHERE p.tenant_id = ? AND p.meeting_id = ANY(?::uuid[]) AND p.removed_at IS NULL
@@ -149,15 +153,24 @@ async function delMismoDia(trx: Knex.Transaction, tenant: string, ahora: string,
     [id], 'm.starts_at, m.id');
 }
 
-/** `GET /compras/proveedores/citas/:id` — la reunión (con sus choques del día) y la anterior REALIZADA con el proveedor. */
-export async function leerDetalle(trx: Knex.Transaction, tenant: string, id: string): Promise<DetalleReunion> {
+/** `[PQ.3.12]` Una reunión armada (con sus choques del día) y el instante de ahora; no existe, `no_encontrada`. */
+export async function leerUna(trx: Knex.Transaction, tenant: string, id: string): Promise<{ reunion: ReunionVista; ahora: string }> {
   const { ahora } = await relojMx(trx);
   const reunion = (await delMismoDia(trx, tenant, ahora, id)).find((r) => r.id === id);
   if (!reunion) throw new CitasError('no_encontrada', 'La reunión no existe.');
+  return { reunion, ahora };
+}
+
+/**
+ * `GET /compras/proveedores/citas/:id` — la reunión (con sus choques del día), la anterior REALIZADA con el proveedor y
+ * `[PQ.3.12]` su invitación por correo.
+ */
+export async function leerDetalle(trx: Knex.Transaction, tenant: string, id: string): Promise<DetalleReunion> {
+  const { reunion, ahora } = await leerUna(trx, tenant, id);
   const [anterior] = await leerReuniones(trx, tenant, ahora,
     `m.supplier_code = ? AND m.status = 'held' AND m.id <> ? AND m.starts_at < ?::timestamptz`,
     [reunion.supplier_code, id, reunion.starts_at], 'm.starts_at DESC, m.id', 1);
-  return { reunion, anterior: anterior ?? null };
+  return { reunion, anterior: anterior ?? null, invitacion: await estadoDeInvitacion(trx, tenant, reunion, ahora) };
 }
 
 /** Quien ve la agenda (llave efectiva: rol o permiso por persona). Sin los roles de plataforma, como en el Calendario. */
@@ -245,7 +258,7 @@ async function conLaBase<T>(f: () => Promise<T>): Promise<T> {
 
 const filaParticipante = (tenant: string, meetingId: string, quien: Quien, p: ParticipanteNormalizado) => ({
   tenant_id: tenant, meeting_id: meetingId, side: p.side, user_id: p.user_id, area: p.area, name: p.name, job_title: p.job_title,
-  created_by: quien.userId,
+  email: p.email, created_by: quien.userId,
 });
 
 async function choquesDeLaReunion(trx: Knex.Transaction, tenant: string, id: string): Promise<readonly ChoqueReunion[]> {
@@ -298,7 +311,7 @@ export async function editar(trx: Knex.Transaction, tenant: string, quien: Quien
   const r = validarReunion(dto, hoy, true);
   await exigirProveedor(trx, tenant, r.supplier_code);
   const guardados: ParticipanteGuardado[] = await trx(PARTS).where({ tenant_id: tenant, meeting_id: id }).whereNull('removed_at')
-    .select('id', 'side', 'user_id', 'area', 'name', 'job_title');
+    .select('id', 'side', 'user_id', 'area', 'name', 'job_title', 'email');
   const { quitar, agregar } = cambiosDeParticipantes(guardados, r.participants);
   await exigirPersonas(trx, tenant, agregar);
   await conLaBase(async () => {

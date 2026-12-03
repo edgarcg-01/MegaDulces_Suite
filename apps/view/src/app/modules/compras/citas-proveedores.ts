@@ -153,7 +153,8 @@ export function dtoDeReunion(r: ReunionVista): AgendarReunionDto {
     location: r.location, topics: [...r.topics], work_plan_year: r.work_plan_year,
     participants: r.participants.map((p): ParticipanteDto => (p.side === 'internal'
       ? { id: p.id, side: 'internal', user_id: p.user_id, area: p.area }
-      : { id: p.id, side: 'supplier', name: p.nombre, job_title: p.job_title })),
+      // `[PQ.3.12]` Con su correo: sin él, editar lo borraría en silencio (el dominio lo vería como un cambio).
+      : { id: p.id, side: 'supplier', name: p.nombre, job_title: p.job_title, email: p.email })),
   };
 }
 
@@ -161,6 +162,9 @@ export function dtoDeReunion(r: ReunionVista): AgendarReunionDto {
  * Lo que falta para poder guardar, en una frase (o `null`). Es un aviso ANTES de mandar: la API vuelve a revisar todo
  * y su mensaje es el que manda.
  */
+/** `[PQ.3.12]` La misma forma que exige la base (`supplier_meeting_participants_email_chk`). */
+export const CORREO_FORMA = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
 export function faltaParaGuardar(dto: AgendarReunionDto): string | null {
   if (!dto.supplier_code) return 'Elige el proveedor.';
   if (!dto.date) return 'Elige la fecha.';
@@ -171,6 +175,9 @@ export function faltaParaGuardar(dto: AgendarReunionDto): string | null {
   if (!casa.some((p) => p.user_id)) return 'Agrega al menos a una persona de Mega Dulces.';
   if (casa.some((p) => !p.user_id || !p.area)) return 'Completa la persona y el área de cada quien va por Mega Dulces (o quita el renglón).';
   if (dto.participants.some((p) => p.side === 'supplier' && !(p.name ?? '').trim())) return 'Escribe el nombre de cada quien va por el proveedor (o quita el renglón).';
+  // `[PQ.3.12]` El correo del proveedor es opcional; si se escribe, con su forma (la API lo vuelve a revisar).
+  const malCorreo = dto.participants.find((p) => p.side === 'supplier' && (p.email ?? '').trim() && !CORREO_FORMA.test((p.email ?? '').trim()));
+  if (malCorreo) return `El correo de ${(malCorreo.name ?? '').trim() || 'quien va por el proveedor'} no tiene la forma nombre@dominio.mx.`;
   if ((dto.topics ?? []).filter((t) => t.trim()).length > LIMITES_REUNION.temas) return `Máximo ${LIMITES_REUNION.temas} temas.`;
   return null;
 }
