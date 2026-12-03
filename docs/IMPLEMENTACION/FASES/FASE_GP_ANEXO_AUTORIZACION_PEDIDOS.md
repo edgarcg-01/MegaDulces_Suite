@@ -760,6 +760,69 @@ se ven morosos sólo por centavos.
 
 ---
 
+### 5e. ⭐⭐ GP.A.3 — el motor automático: el plan, con lo medido el 2026-12-03
+
+> **Lo abrió Edgar el 2026-12-03** («primero generemos el sistema o motor de pedidos automáticos»), al
+> revisar la auditoría de la pantalla (`[GP.A.5e]`).
+
+#### Por qué no pasa nada solo hoy, medido
+
+| Qué se midió | Resultado | Cómo |
+|---|---|---|
+| ¿Alguien ejecuta el veredicto? | **No.** `decidirAutorizacion` se llama **sólo** desde `armarBandeja`, que es una lectura. El único camino que escribe es el `POST` del panel: exige usuario con sesión y graba `automatica = false` **fijo**. No hay evento ni carril que tome un `decision: 'autorizar'` y lo escriba | lectura del código |
+| Decisiones de la Suite, 24-nov a 3-dic | **550, ninguna automática** (527 de `perla_garcia`, 23 de `superoot`) | `finance.order_authorizations` |
+| `tope_dia` por sucursal | **NULL en las nueve.** Sin tope, la condición 6 falla siempre (D-A14) | `commercial.kepler_push_switch` |
+| Parámetros de la regla | `origen: 'propuesta'`: **sin firmar** por Crédito y cobranza (D-A6 abierta desde el 19-nov) | contrato |
+
+⛔ **Y una cifra que hay que leer bien.** Con el carril encendido y sin tope, de los **826 pedidos
+TELEMARK que hoy están en CREADO pasarían 0**. Eso **no es el rendimiento del motor**: la bandeja es el
+**residuo**, no el flujo. 807 de esos 826 son pedidos muertos de Zamora Centro, de meses atrás.
+
+#### El flujo real (TELEMARK, últimos 30 días, medido el 2026-12-03)
+
+| | |
+|---|--:|
+| Pedidos, sin cancelados | **1,557** · $24,288,513 |
+| Ya salieron de CREADO | **1,543 (99.1 %)** |
+| Siguen en CREADO | 14 |
+| Ritmo | **~60 por día hábil** (95 el 2-dic, 81 el 1-dic, 78 el 30-nov) |
+| Sucursales | sólo **01** (652), **06** (482) y **08** (423) |
+| Clientes distintos con pedido | 333, de los cuales **116 (34.8 %) sin límite en Kepler** |
+
+**Eso es el trabajo que el motor quita: 60 autorizaciones a mano por día hábil, ~1,300 al mes.** Hoy las
+hace una persona, pedido por pedido, y el 99.1 % termina autorizado igual.
+
+#### Lo que el motor cambia, y lo que no
+
+La simulación de §2.3 (2,746 pedidos, 60 días) dice que **19.8 % estaban dentro del límite** — ése es el
+techo de lo que pasaría solo, y es un techo porque esa simulación no sumaba los otros pedidos abiertos ni
+miraba lo vencido. Sobre 60 al día, **~12 pedidos diarios dejarían de pedir un clic**.
+
+⭐ Pero el valor mayor no es la velocidad, es el **control**: hoy se autoriza a mano **el 70 % del importe
+por encima del límite** ($24.7 M en 60 días), y **$10.9 M de eso a clientes con algo vencido de más de 45
+días**. El motor no cambia esa decisión —la sigue tomando Crédito y cobranza— pero deja de competir con
+ella: lo que cabe pasa solo, y la persona se queda sólo con lo que de verdad pide juicio.
+
+#### Los bloques
+
+| # | Resultado | Capa | Depende | ¿Escribe? |
+|---|---|---|---|---|
+| **GP.A.3.a** | **El carril por evento**, copiando el patrón canónico (`MiradaAlAviso` + `PgListenService`, como `CarteraPorEventoService` y `ExistenciaPorEventoService`): cola propia, persistente, sólo en el worker, apagable por variable. **Dos disparos:** (1) un pedido TELEMARK nace `CREADO`; (2) la cartera del cliente cambia —el mismo aviso `cartera_sucia` que ya existe—, que **re-evalúa los pedidos suyos que esperan**. Sin el segundo, un pedido detenido por deuda no pasa nunca aunque el cliente pague (Edgar, 2026-11-20) | C2 | GP.A.2 | no (sólo decide) |
+| **GP.A.3.b** | **La ejecución**: lo que la regla manda `autorizar` se escribe con el adaptador de GP.A.2, con `automatica = true` y la foto de la regla en la bitácora. Respeta el tope del día y el interruptor por sucursal. Idempotente y con candado: un pedido nunca se escribe dos veces | C2 | GP.A.3.a | ⛔ sí: contra base real con el payload real |
+| **GP.A.3.c** | **El aviso a Crédito y cobranza** por cada pedido autorizado solo (Edgar, 2026-11-20), con la liga para regresarlo (D-A7, ya construido en GP.A.5e) | C2/C3 | GP.A.3.b | no |
+| **GP.A.3.d** | **Encender con tope**, una sucursal primero, con el reporte previo (`ops/prod/reporte-autorizacion-automatica`) mandado a Crédito y cobranza antes de cada empuje | C0 | GP.A.3.b en prod | sí (interruptor) |
+
+#### Las compuertas, y cuál es la que de verdad frena
+
+1. El código de GP.A.3.a/b — **se construye** (es este plan).
+2. **`tope_dia` por sucursal** — hoy NULL en las nueve. Es un número, no código: lo decide quién acepta el riesgo.
+3. **Los parámetros firmados** (D-A6) — Crédito y cobranza, abierta desde el 19-nov.
+4. ⭐ **Los límites de crédito en Kepler** (D-A5, abierta desde el 19-nov). **116 de 333 clientes con pedido
+   en 30 días no tienen límite capturado**: sin límite la condición 1 falla siempre y ese cliente no puede
+   pasar solo, por bien que pague. Es la compuerta que más rendimiento devuelve y **no es de desarrollo**.
+
+---
+
 ## 6. Por qué va antes de E3
 
 1. **Es el primer uso del carril de escritura de E3, con lo mínimo:** una columna, sin cantidades, sin
