@@ -32,6 +32,8 @@ import { ComprobacionGastosService } from '../comprobacion-gastos.service';
 import { CapturasSinFolioService } from '../capturas-sin-folio.service';
 import { warehouseName } from '@megadulces/contracts';
 import { FinanzasCapturasSinFolioComponent } from './finanzas-capturas-sin-folio.component';
+import { RutaMiniComponent } from '../components/ruta-mini.component';
+import type { EstadoDelSegmento } from '../components/ruta-del-vale';
 import { datePresetRange, money, moneyShort } from '../../../shared/util';
 import { dmy } from './finanzas-format';
 
@@ -74,6 +76,40 @@ const BANDEJA_DE: Record<EtapaFila, Exclude<Bandeja, 'todas' | 'sin_folio'>> = {
 };
 
 /**
+ * `[GZ.5d]` **La ETAPA de la fila, como en `/finanzas/mis-gastos`** (pedido de Edgar, 2026-12-03:
+ * «cambiar la card y la columna por etapa como en mis gastos»).
+ *
+ * La columna decía A QUIÉN LE TOCA, en una pastilla de color, y sólo aparecía en «Todas». Las dos
+ * pantallas del área mostraban el mismo hecho con dos vocabularios distintos: quien venía de Mis
+ * gastos tenía que traducir. Ahora las dos dicen la etapa, con la misma barrita.
+ *
+ * ⭐ Y la columna deja de ser constante dentro de una bandeja: «Esperan a Kepler» mezcla *por
+ * autorizar* con *por ejercer*, y «Cerrados» mezcla cerrado con cancelado. Eso es justamente lo
+ * que la bandeja agrupaba y la fila no podía desglosar.
+ *
+ * ⛔ **Son los pasos de la SOLICITUD en Kepler, no la ruta del vale de la Suite.** Mis gastos
+ * dibuja los seis pasos de `rutaDelVale`, que necesita el vale completo; acá el universo son las
+ * solicitudes de Kepler —la mayoría sin vale— y lo único que se sabe con certeza es la etapa. No
+ * se inventa el resto: cinco pasos, y el que toca.
+ */
+const PASOS_DE_LA_SOLICITUD = ['Autorización', 'Ejercicio', 'Captura', 'Validación', 'Cierre'];
+
+/** En qué paso de los cinco va cada etapa. `canceladas` no tiene paso: se cortó, y Kepler no guarda dónde. */
+const PASO_DE_ETAPA: Record<EtapaFila, number> = {
+  autorizar: 1, ejercer: 2, capturar: 3, validar: 4, completo: 5, canceladas: 0,
+};
+
+/** El nombre que la gente ya usa para cada etapa (el mismo de la nota de cada bandeja). */
+const NOMBRE_DE_ETAPA: Record<EtapaFila, string> = {
+  autorizar: 'Por autorizar',
+  ejercer: 'Por ejercer',
+  capturar: 'Por capturar',
+  validar: 'Por validar',
+  completo: 'Cerrado',
+  canceladas: 'Cancelada',
+};
+
+/**
  * GX.6 — "Solicitudes de gasto": lista de solicitudes (Kepler XA1501) con su estado
  * y si ya se aplicaron a un gasto (XA1001). Foco de control: las pendientes (pedidas/
  * aprobadas y no ejecutadas). Fuente analytics.expense_requests (hoy vista viva sobre ODS).
@@ -86,7 +122,7 @@ const BANDEJA_DE: Record<EtapaFila, Exclude<Bandeja, 'todas' | 'sin_folio'>> = {
 @Component({
   selector: 'app-finanzas-solicitudes',
   standalone: true,
-  imports: [RouterLink, CommonModule, FormsModule, TableModule, MultiSelectModule, SelectModule, DatePickerModule, InputTextModule, InputNumberModule, SkeletonModule, ButtonModule, ToastModule, SegmentedComponent, FreshnessPillComponent, ContextHelpComponent, LoadStateComponent, ExpenseEvidencePeekComponent, ExpenseEvidenceDialogComponent, FinanzasCapturasSinFolioComponent],
+  imports: [RouterLink, CommonModule, FormsModule, TableModule, MultiSelectModule, SelectModule, DatePickerModule, InputTextModule, InputNumberModule, SkeletonModule, ButtonModule, ToastModule, SegmentedComponent, FreshnessPillComponent, ContextHelpComponent, LoadStateComponent, ExpenseEvidencePeekComponent, ExpenseEvidenceDialogComponent, FinanzasCapturasSinFolioComponent, RutaMiniComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -251,9 +287,10 @@ const BANDEJA_DE: Record<EtapaFila, Exclude<Bandeja, 'todas' | 'sin_folio'>> = {
                      importe que se paga, impuestos incluidos. -->
                 <th scope="col" class="ta-r" pSortableColumn="importe" style="width:11rem">Importe con impuestos <p-sorticon field="importe" /></th>
                 <th scope="col" class="ta-r" style="width:4.5rem" title="Días desde la fecha del documento en Kepler">Días</th>
-                <!-- Sólo en «Todas»: dentro de una bandeja la columna diría lo mismo en
-                     cada fila, y una columna constante es ruido que se paga en ancho. -->
-                @if (etapa() === 'todas') { <th scope="col" style="width:8.5rem">Le toca a</th> }
+                <!-- [GZ.5d] La etapa, con el mismo nombre y la misma barrita que «Mis gastos».
+                     Va en todas las bandejas: dentro de una, la etapa NO es constante («Esperan
+                     a Kepler» son por autorizar y por ejercer; «Cerrados», cerrados y cancelados). -->
+                <th scope="col" style="width:9rem">Etapa</th>
                 <th scope="col" style="width:7.5rem">Gasto</th>
                 <th scope="col" class="ta-r" style="width:3.5rem"><span class="sr-only">Acciones</span></th>
               </tr>
@@ -280,11 +317,13 @@ const BANDEJA_DE: Record<EtapaFila, Exclude<Bandeja, 'todas' | 'sin_folio'>> = {
                      de etapa, sólo la fecha del documento. Se marca lo añejo. -->
                 <td class="ta-r num" [class.is-viejo]="esViejo(r)" [attr.title]="esViejo(r) ? 'Lleva ' + edad(r) + ' días — más de 90' : null">{{ edad(r) ?? '—' }}</td>
 
-                <!-- A quién le toca el siguiente paso. El color NUNCA va solo: la palabra
-                     está siempre, así que la fila se entiende en blanco y negro. -->
-                @if (etapa() === 'todas') {
-                  <td><span class="so-toca" [ngClass]="'is-' + tocaA(r).tono">{{ tocaA(r).label }}</span></td>
-                }
+                <!-- [GZ.5d] La etapa: la barrita para el ojo y el nombre en palabras, como en
+                     «Mis gastos». El color NUNCA va solo — la barra es aria-hidden y el lector
+                     oye el paso, a quién le toca y en qué quedó. -->
+                <td>
+                  <app-ruta-mini class="so-mini" [segmentos]="rutaDeFila(r)" [resumen]="resumenDeFila(r)" />
+                  <div class="so-etapa-n">{{ nombreDeEtapa(r) }}</div>
+                </td>
 
                 <!-- El gasto que ejerció la solicitud es un DATO (y su liga al detalle de
                      egresos), no una acción. Antes se disfrazaba de botón en la columna de
@@ -468,13 +507,9 @@ const BANDEJA_DE: Record<EtapaFila, Exclude<Bandeja, 'todas' | 'sin_folio'>> = {
        CLARIDAD además de por tono (ámbar claro, gris oscuro, gris tenue, verde claro),
        así que sobreviven a una impresión en blanco y negro y a daltonismo. Nada de
        rojo/verde como único par. */
-    .so-toca { display: inline-flex; align-items: center; white-space: nowrap;
-      padding: 1px var(--sp-2); border-radius: var(--r-pill); font-size: var(--fs-xs);
-      font-weight: var(--fw-medium); border: 1px solid transparent; }
-    .so-toca.is-warn { background: var(--warn-soft-bg); border-color: var(--warn-border); color: var(--warn-soft-fg); }
-    .so-toca.is-mio { background: var(--overlay-selected); border-color: var(--border-color); color: var(--fg-1); font-weight: var(--fw-bold); }
-    .so-toca.is-neutro { border-color: var(--border-color); color: var(--fg-2); }
-    .so-toca.is-ok { background: var(--ok-soft-bg); border-color: var(--ok-border); color: var(--ok-soft-fg); }
+    /* [GZ.5d] La barrita mide lo mismo que en Mis gastos; el dibujo vive en <app-ruta-mini>. */
+    .so-mini { width: 6.5rem; margin-bottom: 4px; }
+    .so-etapa-n { font-size: var(--fs-xs); color: var(--fg-2); white-space: nowrap; }
 
     /* Añejo: color + peso + el title de la celda, nunca sólo color. */
     .so-table td.is-viejo { color: var(--warn-soft-fg); font-weight: var(--fw-bold); }
@@ -630,10 +665,37 @@ export class FinanzasSolicitudesComponent {
   /** La etapa de una fila, para la plantilla. */
   etapaDeFila(r: ExpenseRequestRow): string { return this.etapaDe(r); }
 
+  /** `[GZ.5d]` El nombre de la etapa de la fila, el mismo que usa la nota de cada bandeja. */
+  nombreDeEtapa(r: ExpenseRequestRow): string { return NOMBRE_DE_ETAPA[this.etapaDe(r)]; }
+
   /**
-   * `[GZ.5]` A quién le toca el siguiente paso de ESTA fila, en palabras. Es lo que hace
-   * legible la vista «Todas»: sin esto, 1,270 gastos de cuatro bandejas distintas se ven
-   * iguales. El tono es decoración del dato, nunca su único portador.
+   * `[GZ.5d]` Los cinco pasos de la solicitud, con el que toca. Cancelada **no** se dibuja como
+   * avanzada ni como pendiente: Kepler no guarda en qué paso se canceló, así que se marca con
+   * problema y se corta — el mismo trato que un rechazo en Mis gastos. No se adivina.
+   */
+  rutaDeFila(r: ExpenseRequestRow): EstadoDelSegmento[] {
+    const paso = PASO_DE_ETAPA[this.etapaDe(r)];
+    if (!paso) return ['mal', 'cortado', 'cortado', 'cortado', 'cortado'];
+    return PASOS_DE_LA_SOLICITUD.map((_, i) => (i + 1 < paso ? 'hecho' : i + 1 === paso ? 'actual' : 'pendiente'));
+  }
+
+  /**
+   * `[GZ.5d]` La barrita en palabras, para quien no la ve. Lleva además **a quién le toca**: eso
+   * lo decía la columna anterior y no se pierde al cambiarla — se mueve al lugar donde el lector
+   * de pantalla ya está oyendo la etapa.
+   */
+  resumenDeFila(r: ExpenseRequestRow): string {
+    const e = this.etapaDe(r);
+    const paso = PASO_DE_ETAPA[e];
+    if (!paso) return 'Cancelada en Kepler: la ruta termina.';
+    if (e === 'completo') return 'Los cinco pasos, hechos: cerrado.';
+    return `Paso ${paso} de ${PASOS_DE_LA_SOLICITUD.length}, ${PASOS_DE_LA_SOLICITUD[paso - 1]}: toca ahora. Le toca a ${this.tocaA(r).label}.`;
+  }
+
+  /**
+   * `[GZ.5]` A quién le toca el siguiente paso de ESTA fila, en palabras. `[GZ.5d]` Ya no se pinta
+   * como columna —la columna dice la ETAPA, como Mis gastos—, pero sigue siendo lo que la fila le
+   * dice al lector de pantalla y lo que nombra cada bandeja.
    */
   tocaA(r: ExpenseRequestRow): { label: string; tono: string } {
     const e = this.etapaDe(r);
@@ -715,7 +777,7 @@ export class FinanzasSolicitudesComponent {
         Ojo: este conteo NO depende del periodo de arriba — es una cola de pendientes, y esconder
         una captura de anteayer porque estás mirando «Hoy» sería perderla.`,
       cerrados: `Ya no deben nada: ${e.completo.n} con su expediente cerrado —validado o declarado no comprobable con motivo— y ${e.canceladas.n} canceladas en Kepler, que quedan en cero al cancelarse.`,
-      todas: `Todos los gastos del periodo, el más nuevo primero. La columna «Le toca a» dice de quién es el siguiente paso de cada uno.`,
+      todas: `Todos los gastos del periodo, el más nuevo primero. La columna «Etapa» dice en qué paso de los cinco va cada uno, con los mismos nombres que «Mis gastos».`,
     };
     const cola = this.soloAnejas() ? ' Mostrando sólo lo que lleva más de 90 días — la antigüedad se cuenta desde la fecha del documento, que es lo único que Kepler guarda.' : '';
     return base[this.etapa()] + cola;

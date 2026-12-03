@@ -126,6 +126,66 @@ describe('[GZ.5] Gastos: las bandejas ordenan por a quién le toca', () => {
     expect(c.tocaA(FILA({ estado: 'C', aplicada: true })).label).toBe('Cancelada');
   });
 
+  /**
+   * ⛔ `[GZ.5d]` **La columna es la ETAPA, como en Mis gastos** (Edgar, 2026-12-03). Lo que se
+   * cuida: que el nombre y la barrita digan el MISMO paso, que una cancelada no se dibuje como
+   * avanzada (Kepler no guarda dónde se canceló) y que a quién le toca —lo que decía la columna
+   * anterior— siga llegando al lector de pantalla.
+   */
+  describe('[GZ.5d] la columna Etapa', () => {
+    const fix = () => montar(REPORTE([FILA()])).componentInstance;
+
+    it('nombra la etapa y marca el paso que toca, con la barrita del mismo largo siempre', () => {
+      const c = fix();
+      const casos: [Partial<ExpenseRequestRow>, string, number][] = [
+        [{ estado: 'N', aplicada: false }, 'Por autorizar', 1],
+        [{ estado: 'A', aplicada: false }, 'Por ejercer', 2],
+        [{ estado: 'A', aplicada: true }, 'Por capturar', 3],
+      ];
+      for (const [patch, nombre, paso] of casos) {
+        const f = FILA(patch);
+        expect(c.nombreDeEtapa(f)).toBe(nombre);
+        const ruta = c.rutaDeFila(f);
+        expect(ruta.length).toBe(5);
+        expect(ruta[paso - 1]).toBe('actual');
+        expect(ruta.filter((s: string) => s === 'hecho').length).toBe(paso - 1);
+        expect(c.resumenDeFila(f)).toContain(`Paso ${paso} de 5`);
+      }
+    });
+
+    it('⛔ una cancelada NO se dibuja como avanzada: se corta, y lo dice', () => {
+      const c = fix();
+      const f = FILA({ estado: 'C', aplicada: true });
+      expect(c.nombreDeEtapa(f)).toBe('Cancelada');
+      expect(c.rutaDeFila(f)).toEqual(['mal', 'cortado', 'cortado', 'cortado', 'cortado']);
+      expect(c.resumenDeFila(f)).toContain('la ruta termina');
+      // Y una cerrada sí tiene sus cinco pasos hechos: cerrado y cancelado no son lo mismo.
+      expect(c.resumenDeFila(FILA({ estado: 'A', aplicada: true, folio: 'Z9' }))).not.toContain('termina');
+    });
+
+    it('⛔ a quién le toca no se pierde al quitar la pastilla: viaja en el texto del lector', () => {
+      const c = fix();
+      expect(c.resumenDeFila(FILA({ estado: 'N', aplicada: false }))).toContain('Le toca a Kepler');
+      expect(c.resumenDeFila(FILA({ estado: 'A', aplicada: true }))).toContain('Le toca a Quien gastó');
+    });
+
+    /**
+     * ⛔ Los métodos pueden estar bien y la columna no pintarse: la anterior sólo existía en la
+     * bandeja «Todas». Esto mira la PANTALLA — el encabezado, los cinco tramos de la barrita y
+     * que la barra sea decoración del texto (aria-hidden), estando en una bandeja cualquiera.
+     */
+    it('⛔ la columna se PINTA, también dentro de una bandeja', () => {
+      const f = montar(REPORTE([FILA({ folio: 'B1', estado: 'N', aplicada: false })]), { etapa: 'kepler' });
+      const el = f.nativeElement as HTMLElement;
+      const ths = [...el.querySelectorAll('th')].map((t) => (t as HTMLElement).textContent?.trim());
+      expect(ths).toContain('Etapa');
+      expect(ths).not.toContain('Le toca a');
+      expect(el.querySelectorAll('app-ruta-mini .rm-seg').length).toBe(5);
+      expect(el.querySelector('app-ruta-mini .rm-barra')?.getAttribute('aria-hidden')).toBe('true');
+      expect(el.textContent).toContain('Por autorizar');
+    });
+  });
+
   it('⛔ declara el tope cuando faltan filas, y NO lo declara cuando no faltan', () => {
     // Negativo primero: sin truncamiento, ningún aviso. Un aviso permanente no se lee.
     const sano = montar(REPORTE([FILA(), FILA()])).componentInstance;
