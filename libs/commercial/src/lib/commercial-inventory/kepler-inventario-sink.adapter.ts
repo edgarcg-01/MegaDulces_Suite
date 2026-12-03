@@ -45,6 +45,8 @@ export interface SaldoKepler {
 
 /** Redondeo a dos decimales, el de Kepler. */
 const r2 = (v: number): number => Math.round(v * 100) / 100;
+/** Cantidades: Kepler guarda 3 decimales en kdil/kdm2 (p. ej. 8.092 kg); redondear a 2 movía 0.002–0.005 de más o de menos. */
+const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 
 /** Número de Kepler (texto con formato) → number. */
 const num = (v: unknown): number => Number(String(v ?? '').replace(/[^0-9.-]/g, '') || 0);
@@ -246,9 +248,9 @@ export class KeplerInventarioSinkAdapter implements KeplerInventoryAdjustmentSin
         // la viva: recalcular contra Kepler vivo borraría lo vendido después del corte.
         const contraFoto = l.diferencia_contra_foto;
         const diferencia = contraFoto != null && Number.isFinite(Number(contraFoto))
-          ? r2(Number(contraFoto))
-          : r2(contado - (existencias.get(sku) ?? 0));
-        const existencia = contraFoto != null ? r2(contado - diferencia) : (existencias.get(sku) ?? 0);
+          ? r3(Number(contraFoto))
+          : r3(contado - (existencias.get(sku) ?? 0));
+        const existencia = contraFoto != null ? r3(contado - diferencia) : (existencias.get(sku) ?? 0);
         diferencias.push({ sku, contado, existencia, diferencia, costo: f.costo });
         filas.push({ sku, nombre: l.nombre, contado, existencia, diferencia });
       }
