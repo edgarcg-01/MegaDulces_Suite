@@ -16,6 +16,7 @@ import {
 } from './period-coverage';
 import { TenantKnexService, KNEX_NEW_DB_ADMIN } from '@megadulces/platform-core';
 import { TenantContextService } from '@megadulces/platform-core';
+import { todayMx } from '@megadulces/platform-core';
 import type { Knex } from 'knex';
 import type {
   NetworkOverview,
@@ -135,6 +136,31 @@ export interface SellOutClientesReport {
   /** Tickets de la marca sin cliente identificado (`CONTADO` o vacío): venta de mostrador anónima. */
   tickets_sin_cliente: number;
   tickets_con_cliente: number;
+  nota: string;
+}
+/** `[MKT.63]` Un cliente que compró la marca en el periodo anterior y no en éste. */
+export interface SellOutPerdidoRow {
+  cliente: string;
+  /** De `v_customer_master`; `null` = el código no está en la maestra (se muestra el código, no se inventa). */
+  nombre: string | null;
+  /** Almacén de su última compra (el exportador lo NOMBRA). */
+  sucursal: string;
+  canal: string;
+  vendedor: string | null;
+  tickets_antes: number;
+  productos_antes: number;
+  ultima_compra: string;
+}
+export interface SellOutPerdidosReport {
+  brand: { id: string; nombre: string; code: string | null };
+  period: { from: string; to: string };
+  /** El periodo inmediato anterior, del mismo largo (D3-a del anexo de MKT). */
+  anterior: { from: string; to: string };
+  clientes_antes: number;
+  volvieron: number;
+  rows: SellOutPerdidoRow[];
+  /** El periodo actual no ha terminado: «no ha vuelto» todavía no es «dejó de comprar». */
+  periodo_en_curso: boolean;
   nota: string;
 }
 /** Etiqueta de cada canal de `analytics.v_kepler_sales_lines`, en el orden en que se muestran. */
@@ -1480,6 +1506,20 @@ const SELLOUT_PLAZA_COLUMNS: PlazaCol[] = [
   { key: 'suc_zam_centro',     label: 'SUCURSAL ZAM CENTRO',       branches: ['05'],          channels: '*' },
 ];
 const PLAZA_OTROS_KEY = '__otros__';
+/**
+ * `[MKT.63]` El periodo inmediato anterior, del mismo largo en días (D3-a): nov-2026 → 2-oct…31-oct
+ * (30 días). Fechas ISO, aritmética en UTC para no cruzar el cambio de horario.
+ */
+export function periodoAnterior(from: string, to: string): { from: string; to: string } {
+  const dia = 86_400_000;
+  const f = Date.parse(`${from}T00:00:00Z`);
+  const t = Date.parse(`${to}T00:00:00Z`);
+  const largo = Math.round((t - f) / dia) + 1;
+  const antesTo = f - dia;
+  const antesFrom = antesTo - (largo - 1) * dia;
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return { from: iso(antesFrom), to: iso(antesTo) };
+}
 /** `[MKT.66]` Sufijo de la columna «VECINAL <plaza>» que se abre junto a su SUCURSAL. */
 export const PLAZA_VECINAL_SUFIJO = '__vecinal';
 /** La columna de plaza recibe venta vecinal (canal `preventa`): sucursales, no mayoreo ni rutas. */
@@ -6805,7 +6845,91 @@ export class CommercialAnalyticsService {
         nota: 'Clientes distintos = cuentas de cliente de Kepler que compraron el producto en el periodo. '
           + 'El total del producto NO es la suma de los canales: un mismo cliente puede comprar en varios. '
           + 'Sólo cubre la venta de Kepler (lo vendido por Wincaja no trae cliente en esta fuente) y no cuenta '
-          + 'los tickets sin cliente identificado (CONTADO), casi todos de mostrador.',
+          + 'los tickets sin cliente identificado (CONTADO), casi todos de mostrador. El código de cliente se toma '
+          + 'como el mismo cliente en todas las sucursales (medido en prod el 2026-12-03: el 94 % de los códigos que '
+          + 'aparecen en varias sucursales tienen el mismo nombre en todas).',
+      };
+    });
+  }
+
+  /**
+   * `[MKT.63]` Hoja «Dejaron de comprar»: clientes que compraron algún producto de la marca en el
+   * periodo inmediato ANTERIOR (mismo largo, D3-a) y ninguno en el actual, con el vendedor y el canal de su
+   * última compra. Misma fuente y misma identidad de cliente que la hoja «Clientes». Sin montos: el importe
+   * de esta fuente no declara si lleva IVA.
+   */
+  async sellOutPerdidos(q: SellOutQuery): Promise<SellOutPerdidosReport> {
+    const brandId = (q.brand_id || '').trim();
+    if (!RS_UUID.test(brandId)) throw new BadRequestException('Para ver quién dejó de comprar elige una empresa');
+    if (!q.from || !q.to || !this.isIsoDate(q.from) || !this.isIsoDate(q.to))
+      throw new BadRequestException('from/to requeridos (ISO 8601)');
+    const from = q.from.slice(0, 10);
+    const to = q.to.slice(0, 10);
+    if (from > to) throw new BadRequestException('from posterior a to');
+    const anterior = periodoAnterior(from, to);
+    const tenantId = this.tenantCtx.requireTenantId();
+    const search = (q.search || '').trim();
+    const whs = (q.warehouses ?? []).filter((w) => /^[A-Za-z0-9-]{1,12}$/.test(w));
+    const canalesFiltro = (q.channels ?? []).filter((c) => CANALES_CLIENTES.some((k) => k.key === c));
+
+    return this.tk.run(async (trx) => {
+      await trx.raw(`SET LOCAL statement_timeout = '${SELLOUT_STMT_TIMEOUT}'`);
+      const b = await trx('catalog.brands as b').where('b.id', brandId).whereNull('b.deleted_at').select('b.id', 'b.nombre', 'b.code').first();
+      if (!b) throw new BadRequestException('Marca no encontrada');
+      const filtros: string[] = [];
+      const binds: Array<string | string[]> = [tenantId, anterior.from, to, tenantId, brandId];
+      if (whs.length) { filtros.push('AND l.warehouse_code = ANY(?)'); binds.push(whs); }
+      if (canalesFiltro.length) { filtros.push('AND l.canal = ANY(?)'); binds.push(canalesFiltro); }
+      if (search) { filtros.push('AND (l.sku ILIKE ? OR l.producto ILIKE ?)'); binds.push(`%${search}%`, `%${search}%`); }
+      const rows = (await trx.raw(
+        `WITH base AS (
+           SELECT btrim(l.cliente) AS cliente, l.warehouse_code, l.canal, NULLIF(btrim(l.vendor_name), '') AS vendedor,
+                  l.business_date, l.sku, l.ticket_id
+             FROM analytics.v_kepler_sales_lines l
+            WHERE l.tenant_id = ? AND l.business_date BETWEEN ? AND ?
+              AND l.sku IN (SELECT p.sku FROM catalog.products p WHERE p.tenant_id = ? AND p.brand_id = ? AND p.deleted_at IS NULL)
+              AND NULLIF(btrim(l.cliente), '') IS NOT NULL AND upper(btrim(l.cliente)) <> 'CONTADO'
+              ${filtros.join(' ')}
+         ),
+         antes AS (
+           SELECT cliente, count(DISTINCT ticket_id)::int AS tickets, count(DISTINCT sku)::int AS productos,
+                  max(business_date)::text AS ultima
+             FROM base WHERE business_date < ? GROUP BY cliente
+         ),
+         ahora AS (SELECT DISTINCT cliente FROM base WHERE business_date >= ?),
+         ult AS (
+           SELECT DISTINCT ON (cliente) cliente, warehouse_code, canal, vendedor
+             FROM base WHERE business_date < ? ORDER BY cliente, business_date DESC, ticket_id DESC
+         )
+         SELECT a.cliente, u.warehouse_code AS sucursal, u.canal, u.vendedor, a.tickets, a.productos, a.ultima,
+                (n.cliente IS NOT NULL) AS volvio,
+                (SELECT cm.nombre FROM analytics.v_customer_master cm
+                  WHERE cm.cliente_code = a.cliente
+                  ORDER BY (cm.fuente_sucursal = u.warehouse_code) DESC, cm.fuente_sucursal LIMIT 1) AS nombre
+           FROM antes a
+           JOIN ult u ON u.cliente = a.cliente
+           LEFT JOIN ahora n ON n.cliente = a.cliente
+          ORDER BY a.tickets DESC, a.cliente`,
+        [...binds, from, from, from],
+      )).rows as { cliente: string; sucursal: string; canal: string; vendedor: string | null; tickets: number; productos: number; ultima: string; volvio: boolean; nombre: string | null }[];
+
+      const perdidos = rows.filter((r) => !r.volvio);
+      const enCurso = to >= todayMx();
+      return {
+        brand: { id: b.id, nombre: b.nombre, code: b.code ?? null },
+        period: { from, to },
+        anterior,
+        clientes_antes: rows.length,
+        volvieron: rows.length - perdidos.length,
+        rows: perdidos.map((r) => ({
+          cliente: r.cliente, nombre: r.nombre ?? null, sucursal: r.sucursal, canal: r.canal, vendedor: r.vendedor,
+          tickets_antes: Number(r.tickets) || 0, productos_antes: Number(r.productos) || 0, ultima_compra: r.ultima,
+        })),
+        periodo_en_curso: enCurso,
+        nota: 'Compraron algún producto de la marca en el periodo anterior (mismo largo, inmediato antes) y ninguno en '
+          + 'éste. Sólo venta de Kepler con cliente identificado: el mostrador sin cliente (CONTADO) y lo vendido por '
+          + 'Wincaja no entran. Sucursal, canal y vendedor son los de su última compra.'
+          + (enCurso ? ' ⚠ El periodo actual no ha terminado: parte de esta lista todavía puede volver a comprar.' : ''),
       };
     });
   }

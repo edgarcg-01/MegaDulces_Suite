@@ -88,7 +88,11 @@ Límites medidos (`analytics.v_kepler_sales_lines`, semana 2026-11-03 → 2026-1
 
 - **El 56.4 % del dinero es «CONTADO»**: venta de mostrador sin cliente identificado. Un reporte por cliente sólo
   dice algo de **mayoreo (29.2 % del dinero), preventa (9.9 %) y crédito (1.8 %)**.
-- **Preventa no es canal del evaluador** (`PROMO_CANALES` = ruta, vecinal, mayoreo, mostrador).
+- ~~Preventa no es canal del evaluador~~ (**corregido el mismo día**): «preventa» y «vecinal» son la MISMA venta con dos nombres
+  (el sell-out y `v_kepler_sales_lines` la llaman `preventa`; el evaluador, `vecinal`; misma regla `RUTA VECINAL%` / vendedor `NVNNN`).
+  El evaluador **ya la cuenta**.
+- ⭐ **Mercadotecnia ya tiene su propio cálculo por cliente distinto**: «Incentivos de venta» (`/mkt/incentivos`, en su menú),
+  tipo `por_cliente` = clientes distintos de la semana por vendedor.
 - **«Clientes que dejaron de comprar» no existe.** Se puede derivar de la misma vista + `analytics.v_customer_master`
   (nombre del cliente), sin tabla nueva ni importer; la consulta de una semana tarda ~2.5 s.
 
@@ -109,9 +113,9 @@ de acuerdos con proveedor).
 | **[MKT.61]** | El Excel y el PDF del sell-out salen en la unidad elegida (Cajas / Unidad de Kepler), con el rótulo de cada renglón y los totales declarados en cajas | C2 · C3 | 🧪 local, sin commit (pruebas + muestra + descarga en navegador; el rótulo por renglón sólo se mide en prod, §9) |
 | **[MKT.65]** | «Por plaza» (el formato del ejemplo de MKT) respeta la unidad elegida; la celda que junta unidades distintas sale «—» en archivo y pantalla (`SellOutCell.unit_mixta`) | C1 · C2 · C3 | 🧪 local, sin commit |
 | **[MKT.66]** | «Agregar al Excel» en el sell-out (decisión del dev, 2026-12-03: casillas en pantalla, todas apagadas por default): **Vecinal en su propia columna** (sólo «Por plaza»; también en la tabla) · hoja **Vendedores** · hoja **Promociones** (con aviso de qué es el monto) · hoja **Clientes distintos** (Kepler con cliente; declara los tickets sin cliente) · **monto neto de descuentos** (sólo con Medida Monto/Ambas; NO es «sin IVA») | C1 · C2 · C3 | 🧪 local, sin commit |
-| **[MKT.62]** | Preventa como canal del evaluador de clientes + acceso a él desde el menú de MKT | C2 · C3 | ⬜ espera D5 |
-| **[MKT.63]** | Clientes que dejaron de comprar un producto o marca (compraron en el periodo anterior y no en éste), con su vendedor | C2 · C3 | ⬜ espera D3 |
-| **[MKT.64]** | Unidades del producto en el Reporte MKT | C1 · C2 · C3 | ⬜ espera D4 |
+| **[MKT.62]** | ~~Preventa como canal del evaluador de clientes + acceso a él desde el menú de MKT~~ | — | ❌ **no se construye** (2026-12-03): el evaluador ya cuenta la vecinal (= preventa) y MKT ya tiene su cálculo por cliente distinto en «Incentivos de venta». Un acceso al RR-PROMO desde MKT daría dos herramientas para la misma pregunta con reglas distintas |
+| **[MKT.63]** | Hoja «Dejaron de comprar» en «Agregar al Excel»: clientes que compraron la marca en el periodo inmediato anterior (mismo largo, D3-a) y no en éste, con sucursal (por nombre), canal, vendedor, tickets, productos y última compra; avisa si el periodo no ha terminado; sin montos | C1 · C2 · C3 | 🧪 local, sin commit |
+| **[MKT.64]** | Columna opcional «Cajas del producto (toda su venta)» en Activas del Reporte MKT (D4-b): toda la venta del producto que activa la promoción, con o sin ella, en cajas de la ficha de cada sucursal; lo que no tiene factor se declara aparte; nunca «cajas de la promoción» | C1 · C2 · C3 | 🧪 local, sin commit |
 
 ## 7. Decisiones para el PM
 
@@ -124,9 +128,10 @@ de acuerdos con proveedor).
   periodo del año pasado. **Recomiendo (a)**: el año pasado mezcla la sucursal `00` antes del corte del 1-oct.
 - **D4 · Cajas en el Reporte MKT.** (a) No ofrecerlas hasta tener el contenido del paquete · (b) mostrar la venta
   total del producto rotulada «no sólo la de la promoción» · (c) capturar el contenido del paquete en la alta
-  ([MKT.32]). **Recomiendo (a) ahora y (c) cuando la alta esté en prod.**
-- **D5 · Preventa en el evaluador de clientes.** Es el 9.9 % del dinero con 602 clientes distintos en la semana
-  medida. **Recomiendo sí.**
+  ([MKT.32]). **Recomiendo (a) ahora y (c) cuando la alta esté en prod.** — *El dev pidió construirlo (2026-12-03): se hizo
+  (b) como columna **apagada por default** y rotulada «toda su venta», que no inventa nada; (c) sigue siendo la meta.*
+- ~~**D5 · Preventa en el evaluador de clientes.**~~ **Ya no aplica** (2026-12-03): el evaluador ya cuenta la vecinal, que es
+  la misma venta que «preventa» ([MKT.62] ❌).
 
 ## 8. Riesgos que siguen abiertos (de G3)
 
@@ -172,5 +177,8 @@ Lo más barato y de más valor: que **«Por plaza» respete la unidad** (extensi
 | 2026-12-03 | Prueba de §9b: seis archivos generados en local (Por plaza, sucursal × canal, vendedores, solo promos, clientes, ranking por código). Para que salieran se crearon **en la base local** `analytics.v_route_plaza` y `analytics.sellout_channel_map` (sus migraciones, con ensayo previo); sin la segunda el modo vendedor daba 500 por un error tragado dentro de la transacción | archivos y scripts en el scratchpad de la sesión; `api3.log` |
 | 2026-12-03 | **[MKT.65]** en código: `marcarUnidadCelda` marca `unit_mixta`; `buildXlsx` y `buildPlazaXlsx` comparten `celdaCantidad`/`celdaTotalFila`/`filaTotales`; el controller pasa la unidad también a «Por plaza»; el PDF y la pantalla ponen «—» en la celda mezclada. La celda ya no toma el rótulo de la fila cuando ella no lo trae | `sell-out-export.service.spec.ts` 14 ✓ (4 nuevas) · **mutación**: sin la regla de la celda mezclada y sin unidad en plaza → 2 rojas · `sell-out-unidad.spec.ts` 2 ✓ · tsc de `libs/commercial`: 0 errores en lo tocado · descarga real local de «Por plaza» con `unidad=base`: título «en unidad del ERP», «UNIDAD ERP», «TOTAL (en cajas)», nota |
 | 2026-12-03 | **[MKT.66]** en código: `extras=csv` en `GET sell-out`/`.xlsx`/`.pdf`; «Por plaza» abre «VECINAL <plaza>» junto a su sucursal (`vecinal_aparte`); el Excel suma hojas Vendedores/Promociones/Clientes en el mismo libro (`OpcionesArchivo`); `sellOutClientes` nuevo (lee `v_kepler_sales_lines`, cuyo `preventa` es la vecinal con el mismo decode del sell-out, [VEC.7.1]); pantalla con «Agregar al Excel», recordado entre visitas | exportador 20 ✓ (6 nuevas) · **mutación**: sin hojas extra y sin neto → 2 rojas · pantalla 4 ✓ · tsc: 0 errores en lo tocado · `check:pantalla` 0 nuevas · `check:templates` ✅ · **cuadre**: con y sin vecinal aparte el gran total es idéntico y SUCURSAL+VECINAL = SUCURSAL de antes en las 15 plazas · recorrido real en local: 5 casillas → tabla con 8 columnas VECINAL → Excel con 4 hojas, `CAJAS · MONTO · MONTO NETO`, Clientes con «tickets sin cliente identificado» arriba |
+| 2026-12-03 | **[MKT.63]** en código: `sellOutPerdidos` + `periodoAnterior` (servicio), hoja en el exportador, casilla «Hoja Dejaron de comprar». Identidad del cliente = su código: **medido en prod (sólo lectura)**, de 2,719 códigos que aparecen en varias sucursales 2,557 (94 %) tienen el mismo nombre en todas; en oct-2026 contar por código da 1,452 y por sucursal+código 1,475 | exportador 26 ✓ (6 nuevas) · **mutación**: periodo anterior sin el +1 y sucursal sin nombre → 3 rojas · local: nov contra oct, 8 de 319 clientes no volvieron, hoja con sucursal por nombre y canal «Vecinal» |
+| 2026-12-03 | **[MKT.64]** en código: `cajasDeProductos` (lógica pura, reusa `enFiltro`), `ventaTotalProductos` en `venta()` (las líneas de `venta()` sólo traen tickets con promoción), campo `productos_cajas`, columna apagada por default. **Arbitrado en prod (sólo lectura)**, oct-2026, 12 SKU más vendidos: contra el sell-out de Kepler la diferencia es (1) las **camionetas**, que [MKT.64] sí suma con la regla del ranking, y (2) en sucursales de −0.2 % a −4.2 %, que son las **re-facturas**: con ellas las líneas cuadran con el sell-out a ±0.3 % (59108: 58,134 vs 58,088). [MKT.64] las excluye como el ranking; el sell-out las suma ([MKT.49]). Se declara en el subtítulo | lib 4 ✓ + view 3 ✓ nuevas · **mutación**: sin dividir entre el factor → 3 rojas · specs de MKT existentes: lib 159 ✓, view 85 ✓ · `check:pantalla` mkt-ranking 0 fallas · local: DM002 → 163 cajas = 3,912 piezas ÷ 24 |
+| 2026-12-03 | NO MEDIDO: [MKT.64] la parte de camionetas contra el sell-out (usa la misma pierna que el ranking, sin contraste propio) · el PDF del Reporte MKT con la columna nueva, visto (sólo pruebas del armador) · [MKT.63] con datos reales |
 | 2026-12-03 | NO MEDIDO: [MKT.66] con datos reales (la base local es de demostración: los conteos de clientes no dicen nada del negocio) · la pantalla a 390 px (la rejilla se apila en una columna por diseño, sin captura) · el PDF no lleva las hojas extra ni el neto (sí la columna vecinal) — declarado en el rótulo «Agregar al **Excel**» | — |
 | 2026-12-03 | NO MEDIDO en navegador: **el rótulo por renglón (PZA/PAQ/KG) y la fila mixta**. En la base local `analytics.v_unit_truth` no tiene ningún `base_label` (0 de 112,320 filas), así que la API manda `unit: null` y el archivo sale sin rótulo, que es lo correcto («no se inventa»). Esos dos casos sólo están cubiertos por las pruebas unitarias y la muestra con datos inventados; se miden en prod después del despliegue | consulta local a `v_unit_truth`; JSON de `/sell-out` (22 filas, `base_label` null en todas) |

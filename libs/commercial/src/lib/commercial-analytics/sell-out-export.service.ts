@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import * as puppeteer from 'puppeteer';
+import { warehouseName } from '@megadulces/contracts';
+import { CANALES_CLIENTES } from './commercial-analytics.service';
+import type { SellOutPerdidosReport } from './commercial-analytics.service';
 import type { SellOutReport, SellOutClientesReport, SellOutColumn, SellOutCell, SellOutRow, SalidasReport, SalesByRouteReport, TransfersReport } from './commercial-analytics.service';
 import type { PromoResult } from './route-promo.service';
 
@@ -42,6 +45,8 @@ export interface OpcionesArchivo {
   neto?: boolean;
   hojas?: { nombre: string; report: SellOutReport; aviso?: string }[];
   clientes?: SellOutClientesReport | string;
+  /** `[MKT.63]` Hoja «Dejaron de comprar»; texto = el motivo por el que no se armó. */
+  perdidos?: SellOutPerdidosReport | string;
 }
 
 export const NOTA_UNIDAD_ERP = 'Cantidades en la unidad del ERP, sin convertir (PZA, PAQ, KG…). Una fila que mezcla '
@@ -207,6 +212,7 @@ export class SellOutExportService {
   private async cerrarLibro(wb: ExcelJS.Workbook, measure: SellOutMeasure, unidad: SellOutUnidad, o: OpcionesArchivo): Promise<Buffer> {
     for (const h of o.hojas ?? []) this.hojaMatriz(wb, h.nombre, h.report, measure, unidad, o.neto, h.aviso);
     if (o.clientes) this.hojaClientes(wb, o.clientes);
+    if (o.perdidos) this.hojaPerdidos(wb, o.perdidos);
     const buf = await wb.xlsx.writeBuffer();
     return Buffer.from(buf as ArrayBuffer);
   }
@@ -270,6 +276,67 @@ export class SellOutExportService {
     ws.getColumn(1).width = 10;
     ws.getColumn(2).width = 42;
     for (let i = 3; i <= ncol; i++) ws.getColumn(i).width = 13;
+  }
+
+  /**
+   * `[MKT.63]` Hoja «Dejaron de comprar»: quién compró la marca en el periodo anterior y no en éste, con
+   * su vendedor. La sucursal se NOMBRA (nunca «01»), el cliente sin nombre en la maestra muestra su código, y
+   * si el periodo no ha terminado se dice arriba: «no ha vuelto» todavía no es «dejó de comprar».
+   */
+  private hojaPerdidos(wb: ExcelJS.Workbook, p: SellOutPerdidosReport | string): void {
+    const ws = wb.addWorksheet('Dejaron de comprar', { views: [{ state: 'frozen', xSplit: 2, ySplit: 3 }] });
+    if (typeof p === 'string') {
+      ws.getCell(1, 1).value = p;
+      ws.getCell(1, 1).font = { bold: true };
+      ws.getColumn(1).width = 90;
+      return;
+    }
+    const head = ['CLIENTE', 'NOMBRE', 'SUCURSAL', 'CANAL', 'VENDEDOR', 'TICKETS EN EL PERIODO ANTERIOR', 'PRODUCTOS QUE COMPRABA', 'ÚLTIMA COMPRA'];
+    const ncol = head.length;
+    ws.mergeCells(1, 1, 1, ncol);
+    const t = ws.getCell(1, 1);
+    t.value = `DEJARON DE COMPRAR  ${p.brand.nombre}  ·  ${this.periodLabel(p.period.from, p.period.to)}`;
+    t.font = { bold: true, size: 14 };
+    t.alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(1).height = 24;
+    ws.mergeCells(2, 1, 2, ncol);
+    const resumen = ws.getCell(2, 1);
+    resumen.value = `${p.rows.length.toLocaleString('es-MX')} de ${p.clientes_antes.toLocaleString('es-MX')} clientes que compraron entre `
+      + `${this.periodLabel(p.anterior.from, p.anterior.to)} no volvieron a comprar en este periodo`
+      + (p.periodo_en_curso ? '  ·  ⚠ el periodo no ha terminado' : '');
+    resumen.font = { size: 9, bold: p.periodo_en_curso, color: { argb: p.periodo_en_curso ? 'FF9A3412' : 'FF52525B' } };
+    const r3 = ws.getRow(3);
+    head.forEach((h, i) => {
+      const cell = r3.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true, size: 9 };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F0EC' } };
+      cell.border = this.thin();
+    });
+    const canal = new Map(CANALES_CLIENTES.map((c) => [c.key, c.label]));
+    let rowIdx = 4;
+    if (!p.rows.length) {
+      ws.mergeCells(rowIdx, 1, rowIdx, ncol);
+      ws.getCell(rowIdx, 1).value = p.clientes_antes
+        ? 'Todos los clientes del periodo anterior volvieron a comprar.'
+        : 'Sin venta de Kepler con cliente identificado en el periodo anterior: no hay contra qué comparar.';
+      rowIdx++;
+    }
+    for (const f of p.rows) {
+      const row = ws.getRow(rowIdx++);
+      row.values = [f.cliente, f.nombre ?? '(no está en la maestra de clientes)', warehouseName(f.sucursal) || f.sucursal,
+        canal.get(f.canal) ?? f.canal, f.vendedor ?? '(sin vendedor)', f.tickets_antes, f.productos_antes, f.ultima_compra];
+      row.eachCell((cell) => (cell.border = this.thin()));
+    }
+    const notaIdx = rowIdx + 1;
+    ws.mergeCells(notaIdx, 1, notaIdx, ncol);
+    const nota = ws.getCell(notaIdx, 1);
+    nota.value = p.nota;
+    nota.font = { italic: true, size: 9, color: { argb: 'FF52525B' } };
+    nota.alignment = { wrapText: true, vertical: 'top' };
+    ws.getRow(notaIdx).height = 42;
+    [12, 36, 22, 12, 28, 14, 14, 14].forEach((w, i) => (ws.getColumn(i + 1).width = w));
   }
 
   // ─────────── XLSX ───────────

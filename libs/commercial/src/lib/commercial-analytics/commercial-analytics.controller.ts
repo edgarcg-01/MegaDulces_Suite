@@ -22,7 +22,7 @@ import type { OpcionesArchivo } from './sell-out-export.service';
  * `[MKT.66]` «¿Qué agregar a tu reporte?»: lo que se puede pedir de más en el sell-out. Todo apagado = el
  * reporte de siempre. Un valor desconocido se ignora (no rompe una descarga vieja).
  */
-const SELLOUT_EXTRAS = ['vecinal', 'vendedores', 'promociones', 'clientes', 'neto'] as const;
+const SELLOUT_EXTRAS = ['vecinal', 'vendedores', 'promociones', 'clientes', 'perdidos', 'neto'] as const;
 function parseSellOutExtras(s?: string): Set<string> {
   return new Set((s ?? '').split(',').map((v) => v.trim()).filter((v) => (SELLOUT_EXTRAS as readonly string[]).includes(v)));
 }
@@ -982,6 +982,11 @@ export class CommercialAnalyticsController {
       opciones.clientes = /^[0-9a-f-]{36}$/i.test(q.brand_id || '')
         ? await this.service.sellOutClientes(q)
         : 'Clientes distintos: elige una empresa para contarlos (con «Todas las empresas» no se arma esta hoja).';
+    }
+    if (ex.has('perdidos')) { // `[MKT.63]`
+      opciones.perdidos = /^[0-9a-f-]{36}$/i.test(q.brand_id || '')
+        ? await this.service.sellOutPerdidos(q)
+        : 'Dejaron de comprar: elige una empresa (con «Todas las empresas» no se arma esta hoja).';
     }
     // RS — la Medida elegida en pantalla manda sobre las subcolumnas del XLSX. Si el
     // param no viene (llamada vieja/externa) se conservan los defaults históricos:

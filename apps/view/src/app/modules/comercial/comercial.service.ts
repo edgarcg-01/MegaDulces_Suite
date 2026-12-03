@@ -3745,7 +3745,7 @@ export interface SellOutColumn {
 }
 
 /** `[MKT.66]` Lo que se puede sumar al sell-out desde «Agregar al Excel». */
-export type SellOutExtra = 'vecinal' | 'vendedores' | 'promociones' | 'clientes' | 'neto';
+export type SellOutExtra = 'vecinal' | 'vendedores' | 'promociones' | 'clientes' | 'perdidos' | 'neto';
 
 export interface SellOutCell {
   cajas: number;

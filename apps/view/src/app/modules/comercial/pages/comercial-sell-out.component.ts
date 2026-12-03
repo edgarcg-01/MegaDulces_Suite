@@ -313,8 +313,8 @@ const CHANNEL_SEL_OPTS = [
                     </div>
                   }
                 }
-                @if (tieneExtra('clientes') && !brandId()) {
-                  <p class="so-viewopts-note"><i class="pi pi-info-circle"></i> Para contar clientes elige una empresa; con «Todas las empresas» la hoja sale con ese aviso.</p>
+                @if ((tieneExtra('clientes') || tieneExtra('perdidos')) && !brandId()) {
+                  <p class="so-viewopts-note"><i class="pi pi-info-circle"></i> Las hojas de clientes necesitan una empresa; con «Todas las empresas» salen con ese aviso.</p>
                 }
               </fieldset>
             </div>
@@ -1006,6 +1006,7 @@ export class ComercialSellOutComponent {
     { value: 'vendedores', label: 'Hoja Vendedores', desc: 'Mayoreo por vendedor, vecinal por ruta y reparto por sucursal.' },
     { value: 'promociones', label: 'Hoja Promociones', desc: 'Cada código de promoción. El monto es lo cobrado en esos renglones, no la venta del paquete.' },
     { value: 'clientes', label: 'Hoja Clientes distintos', desc: 'Por producto y canal, de la venta de Kepler con cliente. El mostrador sin cliente no se cuenta.' },
+    { value: 'perdidos', label: 'Hoja Dejaron de comprar', desc: 'Clientes que compraron en el periodo anterior (mismo largo) y no en éste, con su vendedor.' },
     { value: 'neto', label: 'Monto neto de descuentos', desc: 'Una columna más junto al monto. No es «sin IVA».' },
   ];
   readonly esPlaza = computed(() => this.reportMode() === 'canal' && this.layout() === 'plaza');

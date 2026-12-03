@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as ExcelJS from 'exceljs';
 import { SellOutExportService, fmtUnidad, rotuloFila, NOTA_UNIDAD_ERP, NOTA_CELDA_MIXTA } from './sell-out-export.service';
-import { marcarUnidadCelda } from './commercial-analytics.service';
-import type { SellOutCell, SellOutClientesReport, SellOutReport, SellOutRow } from './commercial-analytics.service';
+import { marcarUnidadCelda, periodoAnterior } from './commercial-analytics.service';
+import type { SellOutCell, SellOutClientesReport, SellOutPerdidosReport, SellOutReport, SellOutRow } from './commercial-analytics.service';
 
 /**
  * `[MKT.61]` El archivo del sell-out sale en la unidad elegida en pantalla (Cajas / Unidad del ERP).
@@ -236,6 +236,61 @@ describe('[MKT.66] opciones del archivo', () => {
   it('hoja Clientes sin empresa: va con el motivo, no vacía ni en cero', async () => {
     const wb = await libro(await svc.buildXlsx(reporte, 'cajas', 'caja', { clientes: 'elige una empresa' }));
     expect(wb.getWorksheet('Clientes')?.getCell(1, 1).value).toBe('elige una empresa');
+  });
+});
+
+/** `[MKT.63]` Quién dejó de comprar: contra el periodo inmediato anterior del mismo largo (D3-a). */
+describe('[MKT.63] periodoAnterior', () => {
+  it('un mes de 30 días compara contra los 30 días previos', () => {
+    expect(periodoAnterior('2026-11-01', '2026-11-30')).toEqual({ from: '2026-10-02', to: '2026-10-31' });
+  });
+  it('cruza el año y respeta un rango de un solo día', () => {
+    expect(periodoAnterior('2026-01-01', '2026-01-07')).toEqual({ from: '2025-12-25', to: '2025-12-31' });
+    expect(periodoAnterior('2026-03-01', '2026-03-01')).toEqual({ from: '2026-02-28', to: '2026-02-28' });
+  });
+});
+
+describe('[MKT.63] hoja «Dejaron de comprar»', () => {
+  const svc = new SellOutExportService();
+  const base: SellOutPerdidosReport = {
+    brand: { id: 'b', nombre: 'MARCA', code: 'M' },
+    period: { from: '2026-11-01', to: '2026-11-30' },
+    anterior: { from: '2026-10-02', to: '2026-10-31' },
+    clientes_antes: 10, volvieron: 8, periodo_en_curso: false, nota: 'nota de perdidos',
+    rows: [
+      { cliente: 'C1', nombre: 'TIENDA UNO', sucursal: '01', canal: 'preventa', vendedor: 'V1', tickets_antes: 5, productos_antes: 3, ultima_compra: '2026-10-28' },
+      { cliente: 'C2', nombre: null, sucursal: '07', canal: 'mayoreo', vendedor: null, tickets_antes: 1, productos_antes: 1, ultima_compra: '2026-10-03' },
+    ],
+  };
+  const hoja = async (p: SellOutPerdidosReport | string) => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await svc.buildXlsx(reporte, 'cajas', 'caja', { perdidos: p }));
+    const ws = wb.getWorksheet('Dejaron de comprar');
+    if (!ws) throw new Error('falta la hoja');
+    return ws;
+  };
+
+  it('nombra la sucursal y el canal, y lo que no hay se dice en vez de quedar vacío', async () => {
+    const ws = await hoja(base);
+    expect(String(ws.getCell(2, 1).value)).toContain('2 de 10 clientes');
+    expect(ws.getRow(4).values).toEqual([undefined, 'C1', 'TIENDA UNO', 'Padre Hidalgo', 'Vecinal', 'V1', 5, 3, '2026-10-28']);
+    expect(ws.getCell(5, 2).value).toBe('(no está en la maestra de clientes)');
+    expect(ws.getCell(5, 3).value).toBe('Morelia Madero');
+    expect(ws.getCell(5, 5).value).toBe('(sin vendedor)');
+  });
+
+  it('periodo en curso: lo avisa arriba', async () => {
+    const ws = await hoja({ ...base, periodo_en_curso: true });
+    expect(String(ws.getCell(2, 1).value)).toContain('el periodo no ha terminado');
+  });
+
+  it('sin nadie perdido y sin venta anterior se distinguen', async () => {
+    expect((await hoja({ ...base, rows: [] })).getCell(4, 1).value).toBe('Todos los clientes del periodo anterior volvieron a comprar.');
+    expect(String((await hoja({ ...base, rows: [], clientes_antes: 0 })).getCell(4, 1).value)).toContain('no hay contra qué comparar');
+  });
+
+  it('sin empresa: la hoja va con el motivo', async () => {
+    expect((await hoja('elige una empresa')).getCell(1, 1).value).toBe('elige una empresa');
   });
 });
 
