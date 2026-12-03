@@ -9,11 +9,11 @@ import { SidePeekComponent } from '../../../../shared/components/side-peek/side-
 import { ContextHelpComponent } from '../../../../shared/context-help/context-help.component';
 import { SegmentedComponent } from '../../../../shared/components/segmented/segmented.component';
 import { SucursalPipe } from '../../../../shared/pipes/sucursal.pipe';
-import type { CargoComision, DiaComision, PropuestaComisiones, ResultadoGeneracionComisiones } from '../../bank.service';
+import type { CargoComision, DiaComision, PropuestaComisiones, ResultadoGeneracionComisiones, ResultadoTerminarFinanzas } from '../../bank.service';
 import {
-  filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion, origenDelEnlace, polizaDelGasto,
-  repartoDeComisiones, segmentosDeComisiones, textoDelEnlace,
-  tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
+  accionDelMonton, cuantosSeTerminan, filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion,
+  origenDelEnlace, polizaDelGasto, repartoDeComisiones, segmentosDeComisiones, textoDelEnlace,
+  resumenDelSeco, tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
   type MontonComisiones,
 } from './bancos-comisiones';
 import { dmShort, dmy } from './bancos-shared';
@@ -68,19 +68,69 @@ import { BANCOS_STYLES } from './bancos.styles';
           <app-metric-strip mode="composition" density="compact" [items]="segmentos()" [ariaLabel]="textoBarra()"
                                 [selected]="monton()" (drill)="elegir($event)" />
 
-          <div class="cm-act">
-            <div class="cm-act-txt">
-              <p class="cm-act-p"><b class="mono">{{ d.resumen.monto_listo | currency:'MXN':'symbol-narrow':'1.2-2' }}</b>
-                en {{ v().listos.length }} {{ v().listos.length === 1 ? 'día de venta' : 'días de venta' }}, listos para escribir.</p>
-              <p id="cm-nota-accion" class="cm-apagado muted">{{ notaDeAccion() }}</p>
+          <!-- [CB.62.11b] La banda es del MONTÓN que estás viendo: una sola acción a la vez. Dos botones que
+               escriben en Kepler, lado a lado, se estorban. -->
+          @if (accion(); as a) {
+            <div class="cm-act">
+              <div class="cm-act-txt">
+                <p class="cm-act-p">{{ a.texto }}</p>
+                <p id="cm-nota-accion" class="cm-apagado muted">{{ a.tipo === 'suite' ? notaDeAccion() : notaDeFinanzas() }}</p>
+              </div>
+              @if (a.tipo === 'suite') {
+                <button pButton type="button" class="p-button-sm" [disabled]="generando() || !a.habilitado"
+                        (click)="generar.emit()" aria-describedby="cm-nota-accion">
+                  <span class="p-button-icon p-button-icon-left" aria-hidden="true"
+                        [class]="generando() ? 'pi pi-spinner pi-spin' : 'pi pi-send'"></span>
+                  <span class="p-button-label">{{ generando() ? 'Generando…' : a.boton }}</span>
+                </button>
+              } @else {
+                <div class="cm-act-botones">
+                  <button pButton type="button" class="p-button-sm p-button-outlined"
+                          [disabled]="terminando() || !a.habilitado" (click)="terminarFinanzas.emit(true)"
+                          aria-describedby="cm-nota-accion">
+                    <span class="p-button-icon p-button-icon-left" aria-hidden="true"
+                          [class]="terminando() ? 'pi pi-spinner pi-spin' : 'pi pi-search'"></span>
+                    <span class="p-button-label">{{ terminando() ? 'Midiendo…' : a.boton }}</span>
+                  </button>
+                  <!-- ⛔ El botón que ESCRIBE no existe hasta que la corrida en seco dijo cuántos son, y
+                       lleva ese número medido en el rótulo: quien lo aprieta ya sabe qué va a pasar. -->
+                  @if (cuantosEnSeco() > 0) {
+                    <button pButton type="button" class="p-button-sm" [disabled]="terminando()"
+                            (click)="terminarFinanzas.emit(false)">
+                      <span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span>
+                      <span class="p-button-label">Escribir {{ cuantosEnSeco() }} en Kepler</span>
+                    </button>
+                  }
+                </div>
+              }
             </div>
-            <button pButton type="button" class="p-button-sm" [disabled]="generando() || !d.resumen.listos"
-                    (click)="generar.emit()" aria-describedby="cm-nota-accion">
-              <span class="p-button-icon p-button-icon-left" aria-hidden="true"
-                    [class]="generando() ? 'pi pi-spinner pi-spin' : 'pi pi-send'"></span>
-              <span class="p-button-label">{{ generando() ? 'Generando…' : 'Generar en Kepler' }}</span>
-            </button>
-          </div>
+          }
+
+          <!-- [CB.62.11b] Lo que dijo la corrida de Finanzas, gasto por gasto. En seco o escrito: la misma
+               lista, para que lo que se vio antes de apretar sea lo que se lee después. -->
+          @if (resultadoFinanzas(); as rf) {
+            <section class="cm-res" aria-labelledby="cm-fin-t" role="status">
+              <h4 id="cm-fin-t" class="cm-res-t">
+                {{ rf.dry_run ? 'Qué se puede terminar de lo que capturó Finanzas' : 'Lo que se escribió en Kepler' }}
+              </h4>
+              <ul class="cm-res-l">
+                @for (x of rf.resultados; track x.llave) {
+                  <li class="cm-res-i">
+                    <span class="mono">{{ x.sucursal | sucursal }} · gasto {{ x.gasto }}</span>
+                    @if (x.estado === 'en_seco') {
+                      <span class="cm-recon-ok"> se puede terminar</span>
+                      <span class="muted"> · {{ x.pagos }} pagos · {{ x.total | currency:'MXN':'symbol-narrow':'1.2-2' }}</span>
+                    } @else if (x.estado === 'escrito') {
+                      <span class="cm-recon-ok"> escrito</span>
+                      <span class="muted"> · {{ x.total | currency:'MXN':'symbol-narrow':'1.2-2' }}</span>
+                    } @else {
+                      <span class="cm-recon-mal"> no: {{ x.motivo }}</span>
+                    }
+                  </li>
+                }
+              </ul>
+            </section>
+          }
 
           <!-- ⛔ El resultado se QUEDA: un lote nunca es «listo» o «falló», y el motivo de cada día
                no cabe en un aviso que se va solo. -->
@@ -254,6 +304,8 @@ import { BANCOS_STYLES } from './bancos.styles';
     .cm-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3);
               margin-top: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); }
     .cm-act-txt { min-width: 0; flex: 1 1 22rem; }
+    /* [CB.62.11b] Medir y escribir, en ese orden de lectura. El que escribe es el sólido y aparece después. */
+    .cm-act-botones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
     .cm-act-p { margin: 0; font-size: var(--fs-sm); color: var(--text-main); }
     .cm-apagado { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); }
     .cm-sec { margin-top: var(--sp-4); }
@@ -316,6 +368,27 @@ export class BancosComisionesComponent {
    * vienen, y el shell —que es quien tiene la ventana— los abre. Así el enlace no duplica la ventana (ADR-056).
    */
   readonly verEnElLibro = output<{ ids: string[]; desde: string }>();
+
+  /** `[CB.62.11b]` Terminar los gastos de Finanzas. `true` = en seco (el canario), `false` = escribir. */
+  readonly terminarFinanzas = output<boolean>();
+  readonly terminando = input(false);
+  /** Lo que devolvió la última corrida, en seco o de verdad. Se queda: el motivo de cada gasto no cabe en un aviso. */
+  readonly resultadoFinanzas = input<ResultadoTerminarFinanzas | null>(null);
+
+  /** La acción de la banda, según el montón que se está viendo. La regla vive en el archivo puro. */
+  readonly accion = computed(() => accionDelMonton(this.data(), this.monton()));
+  /** Cuántos aceptó la corrida EN SECO; con cero no se ofrece escribir. */
+  readonly cuantosEnSeco = computed(() => {
+    const r = this.resultadoFinanzas();
+    return r?.dry_run ? cuantosSeTerminan(r) : 0;
+  });
+  /** La línea bajo el botón de Finanzas: el resumen medido, o qué hace el botón si todavía no se midió. */
+  readonly notaDeFinanzas = computed(() => {
+    const r = this.resultadoFinanzas();
+    if (r?.dry_run) return resumenDelSeco(r);
+    if (r) return `${r.escritos} de ${r.candidatos} escritos en Kepler. El detalle está abajo, gasto por gasto.`;
+    return 'Primero mide y no escribe nada: dice cuáles se pueden terminar y cuáles no, con su motivo.';
+  });
 
   /** `[CB.62.18]` Los renglones del libro de un día, su rótulo y de dónde vienen. Las reglas, en el archivo puro. */
   movimientos(d: DiaComision): string[] { return movimientosDelDia(d.cargos); }
