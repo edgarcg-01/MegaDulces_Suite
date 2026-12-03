@@ -64,6 +64,32 @@ Por hora del commit que los corrigió. «Pedido en piso» es lo que Edgar report
 - **La prueba de campo de la mañana sirvió**: siete de los catorce arreglos salieron de ella, antes de
   abrir el folio real.
 
+## 1b · Errores que reportó la operación (Edgar, 3-dic)
+
+Lo que vivió el piso y no quedó en ningún commit. Cada renglón dice qué se pudo **medir** en prod (sólo
+lectura, folio INV-2026-00023) y qué no. ⚠️ La causa de varios es **probable, no confirmada**: se marca así.
+
+| # | Error reportado | Lo medido | Causa | Estado |
+|---|---|---|---|---|
+| 1 | **Roles: se les dio acceso pero no podían entrar si no se escribía la dirección a mano** | El acceso se dio **por persona** y temporal (`82935c1a2`, `6cc6e1dee`, `742c74931`, `93a58ae2e`), no por rol. A las 15:24 «Mi trabajo» empezó a llevar al conteo a quien tiene un folio vivo (`e9be31cbe`) | Probable: el menú se arma con los permisos del **rol** y no ve el permiso por persona; la ruta sí lo acepta, por eso entraban escribiendo la dirección. El permiso llega por tres vías y el menú mira una | ⬜ Verificar que el menú lea las tres vías; probarlo con una persona con permiso sólo por persona |
+| 2 | **Sin red, no reconocía el producto** | **NO MEDIDO**: el escaneo que no se reconoce en el teléfono no deja rastro en el servidor | Probable: el catálogo del folio no estaba descargado en ese teléfono (se descarga al entrar con red) o el código no estaba en el catálogo (53 «sin nombre» a las 18:20; ninguno en Kepler) | ⬜ El teléfono debe decir «sin catálogo descargado» antes de empezar, y bloquear el inicio sin él |
+| 3 | **Se borraban productos automáticamente** | **284 «deshacer» llegaron al servidor** (6 % de 4,687 capturas), todos de la misma persona que capturó; 186 de ellos un minuto o más después de la captura (23, más de 10 minutos). Hay ráfagas de 3–4 en el mismo segundo | Tres caminos borran en el teléfono y **sólo el primero deja rastro**: (a) el botón «Deshacer» de la lista; (b) «Deshacer» de algo que todavía no subía lo **quita de la cola sin avisar al servidor**; (c) una captura que el servidor rechaza (p. ej. por cambio de vuelta, renglón 5) se **descarta en el teléfono**. Lo de (b) y (c) es invisible para auditar. Las ráfagas son la cola al reconectar, no toques | ⬜ Registrar en el servidor **todo** lo que el teléfono descarta o quita, con su motivo; «Deshacer» con confirmación de qué renglón se borra |
+| 4 | **No apareció el historial general de lecturas** | El rastro por producto existe (`inventory-trail`); el avance por recorrido (`GET :id/aisle-progress`) **no lo llama ninguna pantalla** (ya anotado en `[ICR.M19]`) | Se construyó la lectura y no se conectó a la pantalla | ⬜ Historial general (quién leyó qué, dónde, cuándo) visible para el supervisor |
+| 5 | **Falla de sincronización cuando el contador pasa a la segunda vuelta sin que el supervisor autorice** | La 2.ª vuelta empezó a las 16:46 mientras la 1.ª seguía abierta; quedaron 9 anaqueles de la 1.ª abiertos (`49704adaf`) | La vuelta avanza **por anaquel** en el teléfono, sin la autorización del supervisor; lo capturado en una vuelta que el servidor ya no acepta se rechaza y se descarta (renglón 3, camino c) | ⬜ El paso a la 2.ª vuelta lo autoriza el supervisor y el teléfono no lo adelanta; lo rechazado se avisa al contador |
+| 6 | **Errores de diseño en teléfonos** | Corregidos el mismo día: teclado que tapaba «Anotar», botones de 36 px, teclado oculto con el lector, colores rotos en oscuro, cambio de anaquel sin lector (sección 1) | El diseño se probó en navegador, no en los teléfonos reales con lector | ⬜ Prueba en los teléfonos reales del equipo antes del siguiente inventario; ⚠️ lo que Edgar vio y no esté en la sección 1 falta listarlo |
+| 7 | **Unidades de medida** | En las capturas quedaron unidades **no normalizadas**: «500» (36), «250» (10), «400» (2) como si fueran unidades, y «CAJA» (15), «PAQUETE» (3), «KGS» (4) junto a CJA, PAQ y KG. Además: 38 productos caja contra paquete, 13 sin equivalencia, 17 de 143 con unidad equivocada en la prueba | La unidad se tomaba del texto de la ficha sin normalizar; la escalera de presentaciones del producto no siempre está completa | ⬜ Unidad sólo de una lista cerrada; sin equivalencia no se deja capturar en esa unidad |
+| 8 | **Consumo de batería** | **NO MEDIDO** (no hay telemetría de batería) | Probable: la pantalla del folio recargaba ~1 MB casi cada segundo hasta las 18:20 (`76710e8d7`), más la cámara para las etiquetas y el reintento de la cola | ⬜ Medir en un teléfono real una hora de conteo; bajar sondeos cuando la pantalla no está visible |
+| 9 | **El modo sin red falló** | 174 capturas subieron **más de 1 minuto tarde**: 8 más de 5 minutos y 3 hasta **1 h 53 min** después (hora del teléfono contra hora del servidor) | Probable: la cola sólo se vacía con la app abierta; con el teléfono bloqueado o la app en segundo plano, lo capturado espera | ⬜ La franja «Faltan N por subir» siempre visible; no dejar terminar la vuelta con cola sucia (`[ICR.M5]`) |
+
+**Otros que aparecieron al revisar:**
+
+- **Lo descartado en el teléfono no existe para el servidor** (renglón 3): hoy no se puede saber cuántas capturas se
+  perdieron así. Es el mismo patrón que «cero filas por defecto es indistinguible de cero por desuso».
+- **El reemplazo de una captura vieja por una más nueva** (`replace`, 92 capturas) se resuelve en el teléfono por el
+  orden de sincronización: dos teléfonos sin red pueden decidir distinto.
+- **La barra de avance del supervisor** cuenta sólo la 1.ª vuelta (`[ICR.M19]`): llega a 100 % con la mitad del
+  trabajo.
+
 ## 2 · Errores de captura
 
 Se compararon las dos vueltas anaquel por anaquel y se corrigieron unos 400 productos con errores
@@ -158,3 +184,10 @@ Quedaron fuera, declarados:
 | 7 | El ajuste se aplica con fecha del corte y antes de abrir la sucursal | Sección 4.3 | ⬜ en el escritor: hoy la fecha la pone quien lo corre |
 | 8 | Que la Suite registre los folios de Kepler en el folio del inventario | El ajuste se aplicó desde `md`, no por la pantalla | ⬜ |
 | 9 | Rotar la contraseña del superusuario `sa` de Kepler | Se usó para los permisos y quedó escrita en una conversación | ⬜ Edgar |
+| 10 | El menú muestra el conteo a quien tiene el permiso por persona | Sección 1b, renglón 1 | ⬜ |
+| 11 | Sin catálogo descargado no se empieza a contar | Sección 1b, renglón 2 | ⬜ |
+| 12 | Todo lo que el teléfono quita o descarta queda registrado en el servidor con su motivo | Sección 1b, renglón 3: hoy es invisible | ⬜ |
+| 13 | Historial general de lecturas en la pantalla del supervisor | Sección 1b, renglón 4 | ⬜ |
+| 14 | La 2.ª vuelta la autoriza el supervisor; el teléfono no la adelanta | Sección 1b, renglón 5 | ⬜ |
+| 15 | Unidad de una lista cerrada | 70 capturas con unidades no normalizadas | ⬜ |
+| 16 | Prueba en los teléfonos reales del equipo, con lector, una hora de conteo (batería incluida) | Sección 1b, renglones 6 y 8 | ⬜ proceso |
