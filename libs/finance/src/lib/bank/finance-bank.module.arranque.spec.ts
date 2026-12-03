@@ -70,12 +70,23 @@ describe('[CB.53.1] el grafo de FinanceBankModule cierra', () => {
    * la configuración del runner, no por el código. Medido al escribir este candado: el primer
    * intento falló con `expected [] to include [Function PgListenService]`.
    *
-   * Lo que sí se puede afirmar sin esa metadata: que el constructor sigue tomando cuatro
-   * dependencias, y que la tercera es la que escucha (lo ejerce el bloque de abajo, que
-   * construye el servicio y comprueba quién recibe `escuchar`).
+   * Lo que sí se puede afirmar sin esa metadata: cuántas dependencias toma el constructor, y que
+   * la tercera es la que escucha (lo ejerce el bloque de abajo, que construye el servicio y
+   * comprueba quién recibe `escuchar`).
+   *
+   * ⭐ **Pasó de 4 a 5 el 2026-12-03** (`[CB.62.20]`: el oyente también escribe las comisiones
+   * listas en Kepler al llegar el dato). El candado hizo su trabajo —falló y obligó a mirar—, que
+   * es para lo que existe: no prohíbe cambiar la firma, exige que el cambio sea consciente. La
+   * quinta es `ComisionesKeplerEscritorService`, que **el mismo `FinanceBankModule` provee** (la
+   * prueba de abajo recorre su alcance); si no lo hiciera, la API arrancaría rota con el CI en
+   * verde, que es exactamente el #414.
    */
-  it('el constructor del oyente sigue tomando sus cuatro dependencias', () => {
-    expect(BankReconPorAvisoService.length).toBe(4);
+  it('el constructor del oyente sigue tomando sus CINCO dependencias', () => {
+    expect(BankReconPorAvisoService.length).toBe(5);
+  });
+
+  it('⛔ y la quinta, el escritor de comisiones, la provee este mismo módulo (#414)', () => {
+    expect(meta<unknown>('providers', FinanceBankModule)).toContain(ComisionesKeplerEscritorService);
   });
 
   it('⛔ y el módulo tiene PgListenService al alcance: lo exporta uno de sus imports', () => {
@@ -106,7 +117,7 @@ describe('[CB.53.1] sólo el worker se suscribe', () => {
     process.env.WORKER = valor;
     try {
       const escuchar = vi.fn().mockReturnValue(() => undefined);
-      const svc = new BankReconPorAvisoService({} as never, {} as never, { escuchar } as never, {} as never);
+      const svc = new BankReconPorAvisoService({} as never, {} as never, { escuchar } as never, {} as never, {} as never);
       svc.onModuleInit();
       fn(escuchar);
       svc.onModuleDestroy();
