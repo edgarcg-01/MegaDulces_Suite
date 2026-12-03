@@ -89,6 +89,11 @@ async function verificarBitacora(c, { P, F, NM }, { tenant, otro, usuario }) {
   if (rech) P('rechazar nace registrado');
   await rechaza('rechazar que nace pendiente', INSERTAR, fila('T-0000003', 'rechazar', 'pendiente'), '23514');
   await rechaza('autorizar que nace registrado', INSERTAR, fila('T-0000003', 'autorizar', 'registrado'), '23514');
+  // `[GP.A.5e]` `escalar` se nombraba en el encabezado de la prueba y NO se ejercía: la única acción de las cuatro
+  // sin una escritura contra base real. Desde el 2026-12-03 el panel la ofrece («Pasar a Dirección»), así que se mide.
+  const esc = (await c.query(INSERTAR, fila('T-0000006', 'escalar', 'registrado', { motivo: 'pasa de mi tope: lo ve Dirección' }))).rows[0].id;
+  if (esc) P('escalar nace registrado'); else F('escalar no insertó fila');
+  await rechaza('escalar que nace pendiente', INSERTAR, fila('T-0000006', 'escalar', 'pendiente'), '23514');
 
   // 4. La que se quedó a medias
   const a1 = await c.query(VENCER, ['97', 1, 'T-0000002', 2]);

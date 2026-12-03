@@ -11,7 +11,8 @@
  *  1. **Autorizar**: la fila nace `pendiente` y se cierra `escrito` con lo que contestó Kepler; cerrarla otra vez no
  *     toca nada (el `WHERE estado = 'pendiente'`).
  *  2. **Dos escrituras a la vez** del mismo pedido: la segunda choca con el índice único (23505).
- *  3. **Rechazar / escalar** nacen `registrado` y no pueden nacer `pendiente`.
+ *  3. **Rechazar y escalar** nacen `registrado` y no pueden nacer `pendiente`. (`escalar` se nombraba acá desde el
+ *     principio y NO se ejercía: se agregó el 2026-12-03, cuando el panel empezó a ofrecer «Pasar a Dirección».)
  *  4. **La que se quedó a medias** (`VENCER_PENDIENTES`): con el plazo vencido se cierra `rechazado`; dentro del
  *     plazo, no (control).
  *  5. **Regresar (D-A7)**: `ULTIMA_AUTORIZACION` encuentra la autorización vigente y deja de encontrarla cuando hay un
