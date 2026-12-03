@@ -30,7 +30,7 @@ const bandeja = (pendientes: PedidoPorAutorizar[], aparte: PedidoPorAutorizar[] 
   hoy: '2026-11-20',
   freshness: { data_as_of: '2026-11-20T18:00:00Z', status: 'fresh', stale: false, age_human: '2 min', inputs: [] },
   parametros: { graciaDias: 15, pedidoViejoDias: 2, abiertosHorizonteDias: 30, frescuraMaxMin: 15, origen: 'propuesta' },
-  pendientes, aparte, contado: [], decididos: [], sucursales_encendidas: [], autorizados_hoy: 0,
+  pendientes, aparte, contado: [], decididos: [], sucursales_encendidas: [], sucursales_automaticas: [], autorizados_hoy: 0,
   ...o,
 });
 
@@ -97,13 +97,148 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
     const t = el(f).textContent ?? '';
     expect(t).toContain('Esperan tu decisión');
     expect(f.componentInstance.cifras().map((c) => c.value)).toEqual([2, 1]);
-    expect(t).toContain('La autorización automática está apagada');
+    expect(t).toContain('Nada se autoriza solo: la autorización automática está apagada en todas las sucursales');
     expect(t).toContain('Viejos, aparte');
     expect(t).toContain('Excede');
     expect(t).toContain('excede $6,181.40 su límite');
     expect(t).toContain('Sin límite');
     // la condición del sistema (6) NO se repite en cada fila
     expect(t.match(/está apagada en esta sucursal/g)).toBeNull();
+  });
+
+  // ── `[GP.A.5e]` Lo que la auditoría del 2026-12-03 encontró y acá queda sellado ───────────────
+  /**
+   * ⛔ El caso que costaba: en prod las 9 sucursales tenían `tope_dia` NULL y 8 estaban `encendida`,
+   * así que la regla no autorizaba **nada** sola (0 automáticas de 550 decisiones en 10 días) y el aviso
+   * que lo habría dicho sólo se pintaba cuando NINGUNA estaba encendida. Nadie lo veía nunca.
+   */
+  it('⛔ encendidas pero sin tope del día: la pantalla DICE que hoy nada se autoriza solo', () => {
+    const f = crear(bandeja([ped('1', 'A', [{ condicion: 6, texto: 'en esta sucursal la Suite sólo autoriza a mano (sin tope del día)' }])], [],
+      { sucursales_encendidas: ['01', '08'], sucursales_automaticas: [] }));
+    const t = el(f).textContent ?? '';
+    expect(t).toContain('Nada se autoriza solo');
+    expect(t).toContain('ninguna sucursal tiene tope del día');
+    expect(t).not.toContain('La regla autoriza sola en');
+  });
+
+  it('con al menos una sucursal con tope, dice en cuántas autoriza sola y cuántas lleva hoy', () => {
+    const f = crear(bandeja([ped('1', 'A', [])], [], { sucursales_encendidas: ['01', '08'], sucursales_automaticas: ['08'], autorizados_hoy: 4 }));
+    const t = el(f).textContent ?? '';
+    expect(t).toContain('La regla autoriza sola en 1 de 2 sucursales');
+    expect(t).toContain('lleva 4 hoy');
+    expect(t).not.toContain('Nada se autoriza solo');
+  });
+
+  it('la regla sin firmar se declara: dice que es propuesta y con qué números', () => {
+    const f = crear(bandeja([ped('1', 'A', [])]));
+    const t = el(f).textContent ?? '';
+    expect(t).toContain('Regla propuesta, sin firmar');
+    expect(t).toContain('gracia de 15 días');
+  });
+
+  /** ⛔ Cruce 1: el conteo de contado se publicaba en una frase suelta y no había forma de llegar a esos pedidos. */
+  it('⛔ «De contado» es una lista que se abre, no una frase: la cifra se puede recorrer', () => {
+    const f = crear(bandeja([ped('1', 'A', [])], [], {
+      contado: [ped('9', 'CONTADO', [], { es_contado: true, cliente: 'CONTADO' })],
+    }));
+    const c = f.componentInstance;
+    expect(c.cifras().map((x) => x.label)).toContain('De contado');
+    expect(c.cifras().find((x) => x.label === 'De contado')?.drill).toBe('contado');
+    c.verLista('contado');
+    f.detectChanges();
+    expect(c.lista().map((p) => p.folio)).toEqual(['9']);
+    expect(el(f).textContent).toContain('no necesitan tu autorización');
+  });
+
+  it('sin pedidos de contado, la tarjeta no aparece: un cero no es trabajo', () => {
+    const f = crear(bandeja([ped('1', 'A', [])]));
+    expect(f.componentInstance.cifras().map((x) => x.label)).not.toContain('De contado');
+  });
+
+  /**
+   * ⛔ 807 de 809 pedidos vivían en «aparte» ($1,734,359.85, el más viejo de 253 días) y sacarlos de uno en
+   * uno costaba ~2,400 interacciones. Rechazar en bloque usa el mismo endpoint, uno por uno y en orden.
+   */
+  it('⭐ rechaza en bloque con un solo motivo, y manda uno por pedido marcado', async () => {
+    const f = crear(bandeja([], [ped('1', 'A', []), ped('2', 'B', []), ped('3', 'C', [])]));
+    const c = f.componentInstance;
+    c.verLista('aparte');
+    c.marcarTodos(true);
+    f.detectChanges();
+    expect(c.marcados().length).toBe(3);
+    expect(el(f).textContent).toContain('3 seleccionados');
+    c.motivoLote.set('Pedidos muertos de más de 90 días');
+    await c.rechazarLote();
+    expect(enviado.map((e) => e.folio)).toEqual(['1', '2', '3']);
+    expect(enviado.every((e) => e.accion === 'rechazar' && e.motivo === 'Pedidos muertos de más de 90 días')).toBe(true);
+    expect(c.resultadoLote()).toBe('3 de 3 rechazados.');
+    expect(c.marcados().length).toBe(0);
+  });
+
+  it('⛔ sin motivo el bloque no manda nada y marca el campo', async () => {
+    const f = crear(bandeja([], [ped('1', 'A', [])]));
+    const c = f.componentInstance;
+    c.verLista('aparte');
+    c.marcarTodos(true);
+    f.detectChanges();
+    await c.rechazarLote();
+    expect(enviado).toEqual([]);
+    expect(c.loteInvalido()).toBe(true);
+  });
+
+  it('⛔ un lote PARCIAL no se reporta como falla total: lo que falló sigue seleccionado', async () => {
+    const f = crear(bandeja([], [ped('1', 'A', []), ped('2', 'B', [])]));
+    const c = f.componentInstance;
+    // El segundo pedido falla; el primero pasa.
+    const api = TestBed.inject(AutorizacionPedidosService) as unknown as { decidir: (p: PedidoPorAutorizar, a: string, m: string) => Observable<ResultadoDecisionPedido> };
+    const real = api.decidir.bind(api);
+    api.decidir = (p, a, m) => (p.folio === '2' ? throwError(() => ({ error: { message: 'no' } })) : real(p, a, m));
+    c.verLista('aparte');
+    c.marcarTodos(true);
+    c.motivoLote.set('limpieza');
+    await c.rechazarLote();
+    expect(c.resultadoLote()).toContain('1 de 2 rechazados');
+    expect(c.resultadoLote()).toContain('1 no se pudieron y siguen seleccionados');
+    expect(c.marcados().map((p) => p.folio)).toEqual(['2']);
+  });
+
+  /** ⛔ El servidor aceptaba 4 acciones y la pantalla ofrecía 2: el proceso no se podía terminar desde aquí. */
+  it('⭐ «Pasar a Dirección» manda la acción escalar', () => {
+    const f = crear(bandeja([ped('1', 'A', [])], [], { sucursales_encendidas: ['08'] }));
+    const c = f.componentInstance;
+    c.abrir(c.lista()[0]);
+    c.motivo.set('No me toca a mí: pasa de mi tope');
+    f.detectChanges();
+    boton(f, 'Pasar a Dirección').click();
+    expect(enviado[0].accion).toBe('escalar');
+  });
+
+  it('⭐ [D-A7] «Regresar a CREADO» sólo en lo que autorizó la SUITE, y manda regresar', () => {
+    const decision: DecisionVigente = { accion: 'autorizar', estado: 'escrito', motivo: 'ok', automatica: false, quien: 'perla_garcia', cuando: '2026-12-03T10:00:00Z' };
+    const f = crear(bandeja([], [], { decididos: [ped('1', 'A', [], { decision })], sucursales_encendidas: ['08'] }));
+    const c = f.componentInstance;
+    c.verLista('decididos');
+    c.abrir(c.lista()[0]);
+    c.motivo.set('Se canceló con el cliente');
+    f.detectChanges();
+    expect(boton(f, 'Pasar a Dirección')).toBeUndefined();
+    boton(f, 'Regresar a CREADO').click();
+    expect(enviado[0].accion).toBe('regresar');
+  });
+
+  it('un pedido sin decisión de la Suite NO ofrece «Regresar a CREADO»', () => {
+    const f = crear(bandeja([ped('1', 'A', [])], [], { sucursales_encendidas: ['08'] }));
+    f.componentInstance.abrir(f.componentInstance.lista()[0]);
+    f.detectChanges();
+    expect(boton(f, 'Regresar a CREADO')).toBeUndefined();
+    expect(boton(f, 'Pasar a Dirección')).toBeDefined();
+  });
+
+  it('sin el permiso de decidir no hay casillas de selección', () => {
+    const f = crear(bandeja([], [ped('1', 'A', [])]), { puede: false });
+    f.componentInstance.verLista('aparte');
+    f.detectChanges();
+    expect(el(f).querySelectorAll('.pa-check input').length).toBe(0);
   });
 
   it('tocar un pedido abre el panel con el veredicto y los 3 números; con la escritura apagada, Autorizar dice dónde se hace hoy', () => {
@@ -401,14 +536,35 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
 });
 
 describe('[GP.A.4] las frases de cada caso', () => {
-  it('cada condición tiene su palabra; con sólo condiciones del sistema dice «Pasaría solo»', () => {
+  /**
+   * `[GP.A.5e]` ⛔ La prueba que ANTES sellaba el defecto. Decía que con sólo condiciones del sistema la fila
+   * rotula «Pasaría solo», en verde — y medido en prod el 2026-12-03 eso era falso en las nueve sucursales:
+   * `tope_dia` estaba en NULL en todas, la condición 6 fallaba siempre y la regla nunca autorizó nada sola
+   * (0 automáticas de 550 decisiones en 10 días). Verde es una afirmación, y afirmaba algo que no iba a pasar.
+   */
+  it('⛔ si lo detiene el SISTEMA, la fila no dice «Pasaría solo» ni se pinta en verde: dice qué lo detiene', () => {
+    const p = ped('1', 'x', [apagado]);
+    expect(etiquetaDe(p).texto).toBe('Cumple todo');
+    expect(etiquetaDe(p).tono).not.toBe('success');
+    expect(fraseDe(p)).toContain('la autorización automática está apagada en esta sucursal');
+    // Sin tope del día: la condición 6 falla con otro texto y también se dice.
+    const sinTope = ped('2', 'y', [{ condicion: 6 as const, texto: 'en esta sucursal la Suite sólo autoriza a mano (sin tope del día)' }]);
+    expect(fraseDe(sinTope)).toContain('sin tope del día');
+    // La frescura (condición 5) también es del sistema y también se dice.
+    const anejo = ped('3', 'z', [{ condicion: 5 as const, texto: 'no pude verificar el saldo: la lectura es de hace 40 min' }]);
+    expect(fraseDe(anejo)).toContain('hace 40 min');
+    // Y cuando de verdad no falla NADA, ahí sí es verde.
+    expect(etiquetaDe(ped('4', 'w', [])).texto).toBe('Pasaría solo');
+    expect(etiquetaDe(ped('4', 'w', [])).tono).toBe('success');
+  });
+
+  it('cada condición tiene su palabra', () => {
     // La etiqueta dice «Bloqueado» y no una marca concreta: Kepler escribe «NO TOCAR» y también
     // «NO USAR» (63 filas medidas el 2026-11-23), y nombrar sólo una dejaba la otra sin etiqueta.
     expect(etiquetaDe(ped('1', 'x', [{ condicion: 4, texto: 'el cliente está marcado «NO USAR» en Kepler' }])).texto).toBe('Bloqueado');
     expect(etiquetaDe(ped('1', 'x', [{ condicion: 4, texto: 'el cliente está marcado «NO TOCAR» en Kepler' }])).texto).toBe('Bloqueado');
     expect(etiquetaDe(ped('1', 'x', [{ condicion: 3, texto: 'vencido' }])).texto).toBe('Vencido');
-    expect(etiquetaDe(ped('1', 'x', [apagado])).texto).toBe('Pasaría solo');
-    expect(fraseDe(ped('1', 'x', [apagado]))).toContain('se autorizaría solo');
+    expect(etiquetaDe(ped('1', 'x', [{ condicion: 1, texto: 'sin límite en Kepler' }])).texto).toBe('Sin límite');
   });
 
   it('[D-A13] en «aparte», la ruta vecinal se nombra y su motivo va primero', () => {
