@@ -37,6 +37,56 @@ export interface PendienteSinNombre {
   contado_por_nombre: string;
   /** Hora del teléfono si vino; si no, la de llegada al servidor (ISO). */
   cuando: string;
+  /**
+   * ⭐ `[ICR.Z1.31]` **Ya se sabe qué es**: en ESTE folio alguien escaneó este mismo código y eligió el
+   * producto (código cruzado o un «Ponerle nombre» anterior). Evidencia, no adivinanza: se ofrece con UN
+   * botón «Confirmar». `null` = no hay evidencia (o hay dos productos distintos para el mismo código).
+   */
+  ya_se_sabe?: EvidenciaDeCodigo | null;
+}
+
+/** `[ICR.Z1.31]` Lo que el folio ya sabe de un código: un solo producto, y quiénes lo identificaron. */
+export interface EvidenciaDeCodigo {
+  product_id: string;
+  sku: string | null;
+  product_name: string | null;
+  /** Nombres de las personas DISTINTAS que lo identificaron (contadores o supervisores). */
+  identificado_por: string[];
+}
+
+/** `[ICR.Z1.31]` Un producto sugerido en el diálogo «Ponerle nombre», con por qué se sugiere. */
+export interface SugerenciaDeNombre {
+  product_id: string;
+  sku: string | null;
+  product_name: string | null;
+  /** `nivel` = el mapa lo asigna a ese nivel y no tiene captura · `marca` = mismo prefijo de fabricante (GS1). */
+  por: ('nivel' | 'marca')[];
+}
+
+/** `[ICR.Z1.31]` Prefijo de fabricante GS1 (los primeros 7 dígitos) de un código EAN/UPC; `null` si no aplica. */
+export function prefijoDeFabricante(barcode: string | null | undefined): string | null {
+  const c = String(barcode ?? '').trim();
+  return /^[0-9]{12,14}$/.test(c) ? c.slice(0, 7) : null;
+}
+
+/** `[ICR.Z1.31]` Orden de las sugerencias: las dos razones primero, luego nivel, luego marca; máximo 5. Puro. */
+export function ordenarSugerencias(cs: readonly SugerenciaDeNombre[], max = 5): SugerenciaDeNombre[] {
+  const peso = (c: SugerenciaDeNombre) => (c.por.includes('nivel') ? 2 : 0) + (c.por.includes('marca') ? 1 : 0);
+  return [...cs].sort((a, b) => peso(b) - peso(a) || String(a.product_name ?? '').localeCompare(String(b.product_name ?? ''))).slice(0, max);
+}
+
+/**
+ * `[ICR.Z1.31]` La evidencia de UN código a partir de las capturas del folio que lo escanearon y eligieron
+ * producto: un solo producto ⇒ evidencia; dos o más productos distintos ⇒ `null` (el código no dice cuál). Puro.
+ */
+export function evidenciaDeCapturas(
+  filas: readonly { product_id: string; sku: string | null; product_name: string | null; quien: string }[],
+): EvidenciaDeCodigo | null {
+  if (!filas.length) return null;
+  const productos = new Set(filas.map((f) => f.product_id));
+  if (productos.size !== 1) return null;
+  const f = filas[0];
+  return { product_id: f.product_id, sku: f.sku, product_name: f.product_name, identificado_por: [...new Set(filas.map((x) => x.quien))] };
 }
 
 export type SinNombreDelFolio =
@@ -62,6 +112,8 @@ export interface NombrePuesto {
   nivel: number | null;
   /** «Le pusiste nombre: 12 piezas de Kinder Delice en TC06 · nivel 2.» */
   mensaje: string;
+  /** `[ICR.Z1.31]` Cuántos OTROS pendientes del folio con el MISMO código entraron con el mismo producto. */
+  tambien?: number;
 }
 
 /** Un producto propuesto en la búsqueda por nombre (ICR.M49), ciego. */
@@ -121,6 +173,12 @@ export function dondeEnPalabras(anaquel: string, nivel: number | null): string {
 export function mensajeNombrePuesto(p: { cantidad: number; unit: string | null; product_name: string | null; anaquel: string; nivel: number | null }): string {
   const que = p.product_name?.trim() || 'el producto elegido';
   return `Le pusiste nombre: ${numero(p.cantidad)} ${unidadEnPalabras(p.unit, p.cantidad)} de ${que} en ${dondeEnPalabras(p.anaquel, p.nivel)}.`;
+}
+
+/** `[ICR.Z1.31]` «… y 2 más con el mismo código.» (vacío si no hubo otros). Puro. */
+export function textoTambien(n: number | null | undefined): string {
+  const k = Number(n) || 0;
+  return k <= 0 ? '' : k === 1 ? ' Y 1 más con el mismo código.' : ` Y ${k} más con el mismo código.`;
 }
 
 /** El texto del bloqueo de la compuerta (`evaluarCompuerta`). */

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard, SinGodMode } from '@megadulces/platform-core';
 import { NoContadorDelFolioGuard } from '../no-contador-del-folio.guard';
 import { InventorySinNombreService } from './sin-nombre.service';
-import type { CandidatoDeNombre, CodigosCruzados, NombrePuesto, SinNombreDelFolio } from './sin-nombre';
+import type { CandidatoDeNombre, CodigosCruzados, NombrePuesto, SinNombreDelFolio, SugerenciaDeNombre } from './sin-nombre';
 
 /**
  * ⭐⭐ `[ICR.Z1.17]` Los productos sin nombre del folio (para el supervisor) y los códigos cruzados
@@ -31,6 +31,13 @@ export class InventorySinNombreController {
   @ApiOperation({ summary: 'Busca por nombre entre los productos del folio (la búsqueda de ICR.M49). ICR.Z1.17' })
   buscar(@Param('id') id: string, @Query('q') q: string): Promise<CandidatoDeNombre[]> {
     return this.service.buscar(id, q);
+  }
+
+  @Get(':id/sin-nombre/:pendienteId/sugerencias')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Hasta 5 productos sugeridos para un escaneo sin nombre: los del mapa en ese nivel sin captura y los de la misma marca (prefijo GS1). Sólo lectura. ICR.Z1.31' })
+  sugerencias(@Param('id') id: string, @Param('pendienteId') pendienteId: string): Promise<SugerenciaDeNombre[]> {
+    return this.service.sugerencias(id, pendienteId);
   }
 
   @Post(':id/sin-nombre/:pendienteId/nombre')

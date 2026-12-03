@@ -2741,14 +2741,11 @@ export class ComercialInventoryCountComponent {
     const uid = this.auth.user()?.sub ?? null;
     this.capturasPropias.set(leerAnotadoDelTelefono(id, uid));
     this.anotadoCargadoDe = id;
+    // ⛔ `[ICR.Z1.31]` `GET :id/sessions` exige SUPERVISAR: al contador le daba 403 (Yurécuaro 2-dic) y nunca
+    //    retomaba. La señal es del teléfono: si ESTA persona ya anotó en este folio aquí, estaba contando.
+    //    `startCount` es idempotente (el servidor reabre su jornada y la cola le devuelve su anaquel).
     if (!uid || !this.offline.online()) return;
-    this.svc.inventorySessions(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (ss) => {
-        const activa = (ss ?? []).some((x) => x.user_id === uid && x.status === 'active');
-        if (activa && this.selectedFolioId() === id && !this.sessionActive() && !this.starting()) this.startCount();
-      },
-      error: () => { /* sin lectura: se queda en «Iniciar conteo», que también retoma */ },
-    });
+    if (this.capturasPropias().length > 0 && this.selectedFolioId() === id && !this.sessionActive() && !this.starting()) this.startCount();
   }
 
   startCount() {

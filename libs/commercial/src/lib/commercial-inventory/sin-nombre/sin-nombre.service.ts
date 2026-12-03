@@ -15,15 +15,20 @@ import {
   CODIGO_DESCONOCIDO,
   SIN_NOMBRE_SIN_MIGRACION,
   YA_TIENE_NOMBRE,
+  evidenciaDeCapturas,
   mensajeNombrePuesto,
+  ordenarSugerencias,
+  prefijoDeFabricante,
+  textoTambien,
   type CandidatoDeNombre,
+  type SugerenciaDeNombre,
   type CodigoCruzado,
   type CodigosCruzados,
   type NombrePuesto,
   type PendienteSinNombre,
   type SinNombreDelFolio,
 } from './sin-nombre';
-import { SQL_PENDIENTE_SIN_NOMBRE, TABLA_SIN_NOMBRE } from './sin-nombre.sql';
+import { SQL_PENDIENTE_SIN_NOMBRE, TABLA_SIN_NOMBRE, leerCapturasDeCodigos, leerSugerencias } from './sin-nombre.sql';
 import { zonaDelSupervisorSql } from '../supervisor/zona-del-supervisor';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -140,7 +145,10 @@ export class InventorySinNombreService {
       const visibles = alcance.zonas
         ? todos.filter((p) => p.aisle_id == null || alcance.zonas!.includes(p.zona ?? '-'))
         : todos;
-      return { medido: true, total_folio: todos.length, pendientes: visibles, alcance };
+      // ⭐ `[ICR.Z1.31]` Lo que el folio ya sabe de cada código (evidencia de capturas, nunca adivinanza).
+      const capturas = await leerCapturasDeCodigos(trx, countId, [...new Set(visibles.map((p) => p.barcode))]);
+      const conEvidencia = visibles.map((p) => ({ ...p, ya_se_sabe: evidenciaDeCapturas(capturas.filter((c) => c.barcode === p.barcode)) }));
+      return { medido: true, total_folio: todos.length, pendientes: conEvidencia, alcance };
     });
   }
 
@@ -208,30 +216,30 @@ export class InventorySinNombreService {
     });
 
     const unidad = String(body?.unit ?? '').trim().toUpperCase() || p.fila.unit || undefined;
-    const dto: SubmitCountDto = {
-      product_id: productId,
-      quantity: Number(p.fila.quantity),
-      scan_uuid: p.fila.scan_uuid,
-      ...(unidad ? { unit: unidad } : {}),
-      ...(p.fila.unit_factor != null && unidad === p.fila.unit ? { unit_factor: Number(p.fila.unit_factor) } : {}),
-      ...(p.fila.capture_kind === 'add' || p.fila.capture_kind === 'replace' ? { capture_kind: p.fila.capture_kind } : {}),
-      ...(p.fila.capture_pass ? { capture_pass: Number(p.fila.capture_pass) } : {}),
-      ...(p.fila.aisle_id ? { aisle_id: p.fila.aisle_id } : {}),
-      ...(p.fila.bin_id ? { bin_id: p.fila.bin_id } : {}),
-      ...(p.fila.client_captured_at ? { captured_at: new Date(p.fila.client_captured_at).toISOString() } : {}),
-      scanned_barcode: p.fila.barcode,
-    } as SubmitCountDto;
+    await this.entrarAlFolio(countId, p.fila, productId, unidad, sup);
 
-    // La captura es de quien contó: se registra a su nombre, con todas las reglas de siempre.
-    const ctx = this.tenantCtx.get()!;
-    await this.tenantCtx.run({ ...ctx, userId: p.fila.counted_by }, () => this.conteo.submitCount(countId, dto));
-
-    await this.tk.run(async (trx) => {
-      await trx(TABLA)
-        .where({ id: p.fila.id })
-        .whereNull('resolved_at')
-        .update({ resolved_product_id: productId, resolved_by: sup, resolved_at: trx.fn.now(), updated_at: trx.fn.now(), updated_by: sup });
+    /*
+      ⭐⭐ `[ICR.Z1.31]` Edgar, inventario de Yurécuaro 2-dic: «hay que tratar de automatizar esa tarea».
+      **Nombrar uno nombra a todos los iguales**: los otros pendientes de ESTE folio con el MISMO código
+      entran con el mismo producto (cada uno con SU cantidad, SU unidad y a nombre de quien lo contó). Sólo
+      los de la zona de quien nombra (el capitán: todos). Si alguno falla (vuelta cerrada, segregación) se
+      queda pendiente y se dice en el log; no tumba el que se pidió.
+    */
+    const iguales = await this.tk.run(async (trx) => {
+      const alcance = await this.alcance(trx, countId, sup);
+      return (await this.leer(trx, countId, null))
+        .filter((o) => o.id !== p.fila.id && o.barcode === p.fila.barcode)
+        .filter((o) => !alcance.zonas || o.aisle_id == null || alcance.zonas.includes(o.zona ?? '-'));
     });
+    let tambien = 0;
+    for (const o of iguales) {
+      try {
+        await this.entrarAlFolio(countId, o, productId, o.unit ?? undefined, sup);
+        tambien++;
+      } catch (e) {
+        this.logger.warn(`[ICR.Z1.31] ${o.scan_uuid} (código ${o.barcode}) no entró con el producto elegido: ${(e as Error)?.message}`);
+      }
+    }
 
     const r = {
       cantidad: p.pend.cantidad,
@@ -246,8 +254,65 @@ export class InventorySinNombreService {
       scan_uuid: p.fila.scan_uuid,
       product_id: productId,
       ...r,
-      mensaje: mensajeNombrePuesto(r),
+      mensaje: mensajeNombrePuesto(r) + textoTambien(tambien),
+      tambien,
     };
+  }
+
+  /** Un pendiente entra al folio como la captura de siempre, a nombre de quien contó, y queda resuelto. */
+  private async entrarAlFolio(countId: string, fila: FilaPendiente, productId: string, unidad: string | undefined, sup: string): Promise<void> {
+    const dto: SubmitCountDto = {
+      product_id: productId,
+      quantity: Number(fila.quantity),
+      scan_uuid: fila.scan_uuid,
+      ...(unidad ? { unit: unidad } : {}),
+      ...(fila.unit_factor != null && unidad === fila.unit ? { unit_factor: Number(fila.unit_factor) } : {}),
+      ...(fila.capture_kind === 'add' || fila.capture_kind === 'replace' ? { capture_kind: fila.capture_kind } : {}),
+      ...(fila.capture_pass ? { capture_pass: Number(fila.capture_pass) } : {}),
+      ...(fila.aisle_id ? { aisle_id: fila.aisle_id } : {}),
+      ...(fila.bin_id ? { bin_id: fila.bin_id } : {}),
+      ...(fila.client_captured_at ? { captured_at: new Date(fila.client_captured_at).toISOString() } : {}),
+      scanned_barcode: fila.barcode,
+    } as SubmitCountDto;
+    // La captura es de quien contó: se registra a su nombre, con todas las reglas de siempre.
+    const ctx = this.tenantCtx.get()!;
+    await this.tenantCtx.run({ ...ctx, userId: fila.counted_by }, () => this.conteo.submitCount(countId, dto));
+    await this.tk.run(async (trx) => {
+      await trx(TABLA)
+        .where({ id: fila.id })
+        .whereNull('resolved_at')
+        .update({ resolved_product_id: productId, resolved_by: sup, resolved_at: trx.fn.now(), updated_at: trx.fn.now(), updated_by: sup });
+    });
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════════════════════
+  // GET counts/:id/sin-nombre/:pendienteId/sugerencias  (`[ICR.Z1.31]`)
+  // ═════════════════════════════════════════════════════════════════════════════════════════
+
+  /** Hasta 5 candidatos para un pendiente: en ese nivel sin captura, y de la misma marca (GS1). Sólo lectura. */
+  async sugerencias(countId: string, pendienteId: string): Promise<SugerenciaDeNombre[]> {
+    const sup = this.uid();
+    if (!UUID.test(String(pendienteId ?? ''))) throw new BadRequestException('pendiente inválido');
+    return this.tk.run(async (trx) => {
+      await this.folio(trx, countId);
+      const alcance = await this.alcance(trx, countId, sup);
+      if (!(await this.existe(trx, TABLA))) return [];
+      const f = (await this.leer(trx, countId, pendienteId, true))[0];
+      if (!f) throw new NotFoundException('Ese escaneo sin nombre no es de este folio.');
+      if (alcance.zonas && f.aisle_id != null && !alcance.zonas.includes(f.zona ?? '-'))
+        throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: 'FUERA_DE_TU_ZONA', message: 'Ese anaquel no es de tu zona.' });
+      const w = (await trx('commercial.inventory_counts').where({ id: countId }).first('warehouse_id')) as { warehouse_id: string } | undefined;
+      if (!w) return [];
+      const filas = await leerSugerencias(trx, { countId, warehouseId: w.warehouse_id, binId: f.bin_id, prefijo: prefijoDeFabricante(f.barcode) });
+      return ordenarSugerencias(
+        filas.map((x): SugerenciaDeNombre => {
+          const por: SugerenciaDeNombre['por'] = [];
+          if (x.por_nivel) por.push('nivel');
+          if (x.por_marca) por.push('marca');
+          return { product_id: x.product_id, sku: x.sku, product_name: x.product_name, por };
+        }),
+      );
+    });
   }
 
   // ═════════════════════════════════════════════════════════════════════════════════════════
