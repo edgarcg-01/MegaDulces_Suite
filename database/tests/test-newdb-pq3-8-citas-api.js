@@ -63,7 +63,8 @@ correr(async () => {
 
   // 8. Lo que Nest inyecta: el `design:paramtypes` que emite TypeScript, no el que uno supone.
   const tipos = (Reflect.getMetadata('design:paramtypes', S.SupplierMeetingsService) || []).map((t) => t && t.name);
-  check('design:paramtypes del servicio = [TenantKnexService, TenantContextService]', JSON.stringify(tipos) === JSON.stringify(['TenantKnexService', 'TenantContextService']), tipos);
+  // [PQ.3.12] Más la invitación por correo (opcional: armado a mano, como aquí, la reunión se guarda sin invitación).
+  check('design:paramtypes del servicio = [TenantKnexService, TenantContextService, SupplierMeetingInvitationsService]', JSON.stringify(tipos) === JSON.stringify(['TenantKnexService', 'TenantContextService', 'SupplierMeetingInvitationsService']), tipos);
 
   const trx = await knex.transaction();
   try {

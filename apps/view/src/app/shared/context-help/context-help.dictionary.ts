@@ -3445,6 +3445,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'Se puede convertir', def: 'Ninguna factura viva (global, TK Contado o Cont No Fiscal) apunta a ninguno de sus renglones, sus renglones suman su total y su saldo es su total. Es exactamente lo que Kepler ofrece en «Docto previo».' },
           { term: 'Ya facturado', def: 'Una factura viva ya lo cubre. Kepler puede seguir mostrándole saldo y estado abierto: es un saldo que no es real, y facturarlo otra vez lo facturaría dos veces. No se toca.' },
           { term: 'No cuadra', def: 'Sus renglones no suman su total, o Kepler dice que un renglón ya se facturó y ninguna factura lo cubre. Se revisa en Kepler, a mano.' },
+          { term: 'Sin costo estándar', def: 'Se podría convertir, pero un producto no tiene costo estándar en la ficha de la sucursal en Kepler (o la sucursal no tiene su ficha). La factura no fiscal lleva el costo de cada producto, y la Suite no escribe uno inventado. El ticket dice qué producto es; se convierte en cuanto la ficha tenga su costo.' },
           { term: 'Espera su global', def: 'Tickets de los últimos 3 días: la factura global del día todavía puede salir (en 2026 siempre salió a más tardar 2 días después).' },
         ],
       },

@@ -13,10 +13,11 @@ MÉTRICA:  Servicios de búsqueda sobre el motor canónico `applySmartSearch` �
 CAPA TOPE: C3
 ÁREA:      Plataforma
 DUEÑO:     a definir (sugerido: David Cisneros)
-ESTADO:    ⬜  (lista; arranca al liberarse cupo — hoy 6 🔨 contra tope 4)
+ESTADO:    ⬜  (lista; ya NO espera cupo — el tope murió el 2026-11-27. Espera dueño y fecha)
 ```
 
-⛔ Antes de pasar a 🔨: fila en el roadmap de `CLAUDE.md` **y** cupo (máximo 4 🔨).
+⛔ Antes de pasar a 🔨: fila en el roadmap de `CLAUDE.md` **y** dueño con fecha de cierre comprometida.
+**El cupo dejó de existir el 2026-11-27** (Edgar): el tope de 4 fases 🔨 se retiró porque no limitaba — medido ese día, en 90 días entraron 12 fases a 🔨 y salieron CERO, con el tope saltado ocho veces. Ya no hay permiso que pedir.
 
 ---
 
@@ -171,7 +172,7 @@ Lo que «todo tipo de necesidad» quiere decir, y dónde está cada cosa:
 | # | Decisión | ADR | Fecha |
 |---|---|---|---|
 | D1 | Arreglo chico de calendario-pagos: ¿ya o a la agenda de David? | — | pendiente Edgar |
-| D2 | Fase BU completa: ¿abrir ahora (qué 🔨 se cierra/pausa) o ⬜ hasta liberar cupo? | — | pendiente Edgar |
+| ~~D2~~ **CERRADA 2026-12-04, sin Edgar** | Ya no hay cupo que liberar (murió el 2026-11-27), así que la pregunta no tiene objeto. Abrir BU depende de dueño y fecha, no de permiso | — | Cerrada por el PM |
 | D3 | Valor extra priorizado: resaltar token · sinónimos por dominio · monto±tolerancia | — | pendiente Edgar |
 | D4 | El motor único es `applySmartSearch` (platform-core); `contpaqi/busqueda.ts` se retira (ADR-056) | candidato | 2026-11-06 |
 

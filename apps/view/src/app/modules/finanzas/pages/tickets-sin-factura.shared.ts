@@ -20,7 +20,20 @@ export const CLASE: Record<ClaseTicketSinFactura, { label: string; causa: string
   parcial: { label: 'Facturado en parte', causa: 'Una factura cubre unos renglones y otros no: se revisa en Kepler', sev: 'warn' },
   no_cuadra: { label: 'No cuadra', causa: 'Sus renglones no suman su total, o Kepler dice que ya se facturó y ninguna factura lo cubre: se revisa en Kepler', sev: 'warn' },
   sin_renglones: { label: 'Sin renglones', causa: 'La réplica no trae sus renglones: no se puede saber si se facturó (no medido)', sev: 'warn' },
+  // [CSU.35c] Antes salía «Se puede convertir» y, ya confirmado, «No se escribió» por el escritor.
+  sin_costo: { label: 'Sin costo estándar', causa: 'Un producto no tiene costo estándar en la ficha de la sucursal en Kepler: la factura llevaría un costo inventado. Se convierte cuando la ficha lo tenga', sev: 'warn' },
 };
+
+/**
+ * `[CSU.35c]` La causa de UN ticket: la de su clase y, si le falta un costo, qué producto (Q.3: señalar dónde está, no
+ * sólo que algo falta — es lo que alguien tiene que ir a corregir en la ficha de Kepler).
+ */
+export function causaDeTicket(t: Pick<TicketSinFacturaDto, 'clase' | 'sin_costo'>): string {
+  if (t.clase !== 'sin_costo' || !t.sin_costo?.length) return CLASE[t.clase].causa;
+  const n = t.sin_costo.length;
+  return `Kepler no tiene costo estándar ${n === 1 ? 'del producto' : 'de los productos'} ${t.sin_costo.join(', ')} en la ficha de esta sucursal: `
+    + 'la factura llevaría un costo inventado. Se convierte cuando la ficha lo tenga';
+}
 
 /** El estado de un ticket en la conversión, para la gente. */
 export const ESTADO: Record<EstadoConversionTicket, { label: string; sev: Severidad }> = {
@@ -36,7 +49,24 @@ export const ESTADO: Record<EstadoConversionTicket, { label: string; sev: Severi
 export const EN_CURSO: readonly EstadoConversionTicket[] = ['pendiente', 'escribiendo', 'en_duda', 'apagado'];
 
 /** Lo que no se puede convertir y se revisa en Kepler (la cifra «Para revisar»). */
-export const PARA_REVISAR: readonly ClaseTicketSinFactura[] = ['no_cuadra', 'parcial', 'sin_renglones'];
+export const PARA_REVISAR: readonly ClaseTicketSinFactura[] = ['no_cuadra', 'sin_costo', 'parcial', 'sin_renglones'];
+
+/** Cómo se dice cada clase de «Para revisar» al contarla: «2 no cuadran», «6 sin costo estándar». */
+const DICHO_REVISAR: Record<string, [string, string]> = {
+  no_cuadra: ['no cuadra', 'no cuadran'],
+  sin_costo: ['sin costo estándar', 'sin costo estándar'],
+  parcial: ['facturado en parte', 'facturados en parte'],
+  sin_renglones: ['sin renglones', 'sin renglones'],
+};
+
+/**
+ * `[CSU.35c]` De qué se compone «Para revisar», en el orden de `PARA_REVISAR`: «5 no cuadran · 6 sin costo estándar».
+ * Antes la cifra decía siempre «no cuadran», aunque juntara clases con remedios distintos (Q.2: explicar el número).
+ */
+export function desgloseRevisar(por: Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>>): string {
+  return PARA_REVISAR.filter((c) => (por[c]?.tickets ?? 0) > 0)
+    .map((c) => plural(por[c]?.tickets ?? 0, DICHO_REVISAR[c][0], DICHO_REVISAR[c][1])).join(' · ');
+}
 
 export type FiltroDias = 'todos' | 'convertible' | 'ya_facturado' | 'revisar';
 
@@ -100,9 +130,8 @@ export function renglonDia(d: DiaSinFacturaDto): RenglonDia {
   const n = (c: ClaseTicketSinFactura) => d.por_clase[c]?.tickets ?? 0;
   const noSe: string[] = [];
   if (n('ya_facturado')) noSe.push(plural(n('ya_facturado'), 'ya facturado', 'ya facturados'));
-  if (n('parcial')) noSe.push(plural(n('parcial'), 'facturado en parte', 'facturados en parte'));
-  if (n('no_cuadra')) noSe.push(plural(n('no_cuadra'), 'no cuadra', 'no cuadran'));
-  if (n('sin_renglones')) noSe.push(plural(n('sin_renglones'), 'sin renglones', 'sin renglones'));
+  const revisar = desgloseRevisar(d.por_clase);
+  if (revisar) noSe.push(revisar);
   const c = (e: EstadoConversionTicket) => d.conversion[e] ?? 0;
   const conv: string[] = [];
   if (c('escrito')) conv.push(plural(c('escrito'), 'escrita', 'escritas'));
@@ -212,5 +241,7 @@ export function camposBuscablesDeTicket(t: TicketSinFacturaDto): string[] {
   return [
     t.documento, t.folio, String(Number(t.folio)), `${t.caja}-${Number(t.folio)}`, money(t.total), String(t.total),
     CLASE[t.clase].label, t.conversion ? ESTADO[t.conversion.estado].label : '', t.conversion?.folio ? `UD1201-${t.conversion.folio}` : '',
+    // [CSU.35c] Quien corrige la ficha llega con la clave del producto.
+    ...(t.sin_costo ?? []),
   ];
 }

@@ -32,6 +32,8 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CitasProveedoresService } from '../citas-proveedores.service';
 import { AcuerdosDeReunionComponent } from '../components/acuerdos-de-reunion.component';
 import { VisitasWhatsappComponent } from '../components/visitas-whatsapp.component';
+import { InvitacionReunionComponent } from '../components/invitacion-reunion.component';
+import { avisoDeInvitacion } from '../invitacion-reunion';
 import { pedidoDeEnlace, type PedidoDeVisita } from '../visitas-proveedores';
 // [PQ.3.10.2] El día de la Ciudad de México de un instante (cortar el ISO da el de UTC: desde las 18:00, el de mañana).
 import { fechaMx } from '../acuerdos-proveedores';
@@ -47,7 +49,7 @@ type FiltroTipo = 'todos' | TipoReunion;
 
 /** Un renglón editable de gente: de Mega Dulces (persona + área) o del proveedor (nombre + puesto). */
 interface FilaInterna { id: string | null; user_id: string | null; area: AreaParticipante | null }
-interface FilaProveedor { id: string | null; name: string; job_title: string }
+interface FilaProveedor { id: string | null; name: string; job_title: string; email: string }
 
 /**
  * `[PQ.3.8]` Compras › Proveedores › **Citas** (anexo C §9.1, §10.15, §10.19; DC9, DC34, DC41).
@@ -78,7 +80,7 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
   imports: [
     FormsModule, ButtonModule, TableModule, TagModule, DialogModule, DatePickerModule, InputTextModule, SelectModule, TextareaModule,
     CheckboxModule, AutoCompleteModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent,
-    SidePeekComponent, PageTabsComponent, AcuerdosDeReunionComponent, VisitasWhatsappComponent,
+    SidePeekComponent, PageTabsComponent, AcuerdosDeReunionComponent, VisitasWhatsappComponent, InvitacionReunionComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -280,6 +282,9 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
               <p class="ct-sub">La agendó {{ d.reunion.organizer.nombre }}.</p>
             </section>
 
+            <!-- [PQ.3.12] La invitación por correo y «agregar a mi calendario». -->
+            <app-invitacion-reunion [detalle]="d" [puedeAgendar]="puedeAgendar()" (cambio)="refrescarDetalle(d.reunion.id)" />
+
             @if (d.reunion.minutes) {
               <section>
                 <h3>Minuta</h3>
@@ -403,13 +408,17 @@ interface FilaProveedor { id: string | null; name: string; job_title: string }
               <div class="ct-fila-rengl">
                 <input pInputText [(ngModel)]="p.name" placeholder="Nombre" [maxlength]="limites.nombre" [attr.aria-label]="'Nombre de quien va por el proveedor ' + (k + 1)" autocomplete="off" />
                 <input pInputText [(ngModel)]="p.job_title" placeholder="Puesto (opcional)" [maxlength]="limites.puesto" [attr.aria-label]="'Puesto ' + (k + 1)" autocomplete="off" />
+                <!-- [PQ.3.12] A ese correo le llega la invitación (DC62). -->
+                <input pInputText [(ngModel)]="p.email" type="email" inputmode="email" placeholder="Correo (opcional)" [maxlength]="limites.correo"
+                       [attr.aria-label]="'Correo de quien va por el proveedor ' + (k + 1) + ', para su invitación'" autocomplete="off" />
                 <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ct-ico" [iconOnly]="true" (click)="fProveedorGente.splice(k, 1)"
                         [attr.aria-label]="'Quitar a quien va por el proveedor ' + (k + 1)"><i class="pi pi-times" aria-hidden="true"></i></button>
               </div>
             }
-            <button pButton type="button" class="p-button-sm p-button-text ct-agregar" (click)="fProveedorGente.push({ id: null, name: '', job_title: '' })">
+            <button pButton type="button" class="p-button-sm p-button-text ct-agregar" (click)="fProveedorGente.push({ id: null, name: '', job_title: '', email: '' })">
               <span class="p-button-label">+ Agregar del proveedor</span>
             </button>
+            <p class="ct-sub">A quien tenga correo le llega la invitación de calendario (la tuya sale del correo de tu usuario).</p>
           </fieldset>
 
           @if (falta(); as f) { <p class="ct-nota" role="status">{{ f }}</p> }
@@ -656,6 +665,14 @@ export class ComprasCitasComponent implements OnInit {
     this.cargar();
   }
 
+  /** `[PQ.3.12]` Vuelve a leer la reunión abierta SIN cerrarla: lo que dijo la invitación se queda a la vista. */
+  refrescarDetalle(id: string): void {
+    this.api.detalle(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => { if (this.abierta()?.reunion.id === id) this.abierta.set(d); },
+      error: (e) => this.errorDetalle.set(motivoHttp(e, 'abrir la reunión')),
+    });
+  }
+
   abrir(id: string): void {
     this.abierta.set(null);
     this.errorDetalle.set(null);
@@ -710,7 +727,7 @@ export class ComprasCitasComponent implements OnInit {
     this.fPorConfirmar = false;
     this.fTemas = [''];
     this.fInternos = [{ id: null, user_id: null, area: null }];
-    this.fProveedorGente = [{ id: null, name: '', job_title: '' }];
+    this.fProveedorGente = [{ id: null, name: '', job_title: '', email: '' }];
     const yo = this.auth.user()?.sub;
     const mia = this.personas().find((p) => p.user_id === yo);
     if (mia) this.fInternos = [{ id: null, user_id: mia.user_id, area: mia.area }];
@@ -734,7 +751,7 @@ export class ComprasCitasComponent implements OnInit {
     this.fInternos = dto.participants.filter((p) => p.side === 'internal')
       .map((p) => ({ id: p.id ?? null, user_id: p.user_id ?? null, area: (p.area ?? null) as AreaParticipante | null }));
     this.fProveedorGente = dto.participants.filter((p) => p.side === 'supplier')
-      .map((p) => ({ id: p.id ?? null, name: p.name ?? '', job_title: p.job_title ?? '' }));
+      .map((p) => ({ id: p.id ?? null, name: p.name ?? '', job_title: p.job_title ?? '', email: p.email ?? '' }));
     this.cargarPersonas();
     this.dlg.set(true);
   }
@@ -786,8 +803,8 @@ export class ComprasCitasComponent implements OnInit {
       participants: [
         ...this.fInternos.filter((p) => p.id || p.user_id || p.area)
           .map((p) => ({ id: p.id, side: 'internal' as const, user_id: p.user_id, area: p.area })),
-        ...this.fProveedorGente.filter((p) => p.id || p.name.trim() || p.job_title.trim())
-          .map((p) => ({ id: p.id, side: 'supplier' as const, name: p.name, job_title: p.job_title.trim() || null })),
+        ...this.fProveedorGente.filter((p) => p.id || p.name.trim() || p.job_title.trim() || p.email.trim())
+          .map((p) => ({ id: p.id, side: 'supplier' as const, name: p.name, job_title: p.job_title.trim() || null, email: p.email.trim() || null })),
       ],
     };
   }
@@ -807,7 +824,8 @@ export class ComprasCitasComponent implements OnInit {
         this.guardando.set(false);
         this.dlg.set(false);
         const base = id ? 'Cambios guardados.' : 'Reunión agendada.';
-        this.recargar(g.choques.length ? `${base} Ojo: ${g.choques.map(choqueEnPalabras).join(' ')}` : base);
+        const conChoques = g.choques.length ? `${base} Ojo: ${g.choques.map(choqueEnPalabras).join(' ')}` : base;
+        this.recargar(`${conChoques}${avisoDeInvitacion(g.invitacion)}`);
       },
       error: (e) => { this.guardando.set(false); this.errorDlg.set(motivoHttp(e, id ? 'guardar los cambios' : 'agendar la reunión')); },
     });
@@ -818,7 +836,7 @@ export class ComprasCitasComponent implements OnInit {
     this.guardando.set(true);
     this.errorAccion.set(null);
     this.api.confirmar(r.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => { this.guardando.set(false); this.recargar(`La reunión con ${proveedorEnPalabras(r)} quedó agendada.`); },
+      next: (x) => { this.guardando.set(false); this.recargar(`La reunión con ${proveedorEnPalabras(r)} quedó agendada.${avisoDeInvitacion(x.invitacion)}`); },
       error: (e) => { this.guardando.set(false); this.errorAccion.set(motivoHttp(e, 'confirmar la reunión')); },
     });
   }
@@ -862,7 +880,7 @@ export class ComprasCitasComponent implements OnInit {
     this.guardando.set(true);
     this.errorDlg.set(null);
     this.api.cancelar(r.id, this.fMotivo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => { this.guardando.set(false); this.dlgCancelar.set(false); this.recargar(`La reunión con ${proveedorEnPalabras(r)} quedó cancelada.`); },
+      next: (x) => { this.guardando.set(false); this.dlgCancelar.set(false); this.recargar(`La reunión con ${proveedorEnPalabras(r)} quedó cancelada.${avisoDeInvitacion(x.invitacion)}`); },
       error: (e) => { this.guardando.set(false); this.errorDlg.set(motivoHttp(e, 'cancelar la reunión')); },
     });
   }

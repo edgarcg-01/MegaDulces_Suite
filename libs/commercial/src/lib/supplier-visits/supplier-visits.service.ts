@@ -1,10 +1,11 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import type {
   ContactoVisita, CrearOfertaVisitaDto, HorarioVisitas, HuecosVisita, ListaVisitas, OfertaVisita, ReunionGuardada,
 } from '@megadulces/contracts';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CitasError } from '../supplier-meetings/supplier-meetings.domain';
+import { SupplierMeetingInvitationsService } from '../supplier-meetings/supplier-meetings.invitacion.service';
 import type { Quien } from '../supplier-meetings/supplier-meetings.repo';
 import { VisitasError } from './supplier-visits.domain';
 import { cancelar, crearOferta, elegir, guardarHorario, leerContacto, leerHorario, leerHuecos, leerLista } from './supplier-visits.repo';
@@ -27,12 +28,19 @@ export function traducir(e: unknown): never {
 /**
  * `[PQ.3.13]` Compras › Proveedores › Citas › Visitas por WhatsApp (anexo C §10.25; DC20, DC21, DC57–DC60). Sin caché:
  * las ofertas y los horarios cambian a mano.
+ *
+ * `[PQ.3.12.1]` «Eligió este» agenda con el `agendar` del repositorio de Citas (en la misma transacción que cierra la
+ * oferta), así que la invitación por correo no salía: ahora sale igual que al agendar en Citas, después de guardar y sin
+ * frenar la visita (DC64).
  */
 @Injectable()
 export class SupplierVisitsService {
   constructor(
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
+    // Opcional, como en Citas: Nest siempre la inyecta (la exporta el módulo de Citas). Un servicio armado a mano (las
+    // pruebas contra Postgres) agenda la visita sin invitación.
+    @Optional() private readonly invitaciones?: SupplierMeetingInvitationsService,
   ) {}
 
   lista(quien: Quien): Promise<ListaVisitas> {
@@ -65,9 +73,12 @@ export class SupplierVisitsService {
     return this.tk.run((trx: Knex.Transaction) => crearOferta(trx, tenant, quien, dto)).catch(traducir);
   }
 
-  elegir(quien: Quien, id: string, dto: unknown): Promise<ReunionGuardada & { oferta: OfertaVisita }> {
+  async elegir(quien: Quien, id: string, dto: unknown): Promise<ReunionGuardada & { oferta: OfertaVisita }> {
     const tenant = this.tenantCtx.requireTenantId();
-    return this.tk.run((trx: Knex.Transaction) => elegir(trx, tenant, quien, id, dto)).catch(traducir);
+    const r = await this.tk.run((trx: Knex.Transaction) => elegir(trx, tenant, quien, id, dto)).catch(traducir);
+    // Después de guardar (otra transacción): `despues` nunca lanza, la visita ya quedó agendada.
+    const invitacion = this.invitaciones ? await this.invitaciones.despues(quien, r.id, 'agendada') : null;
+    return { ...r, invitacion };
   }
 
   cancelar(quien: Quien, id: string, dto: unknown): Promise<OfertaVisita> {
