@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import { normalizarSucursal, reservarFolioKepler, urlDeServidor, valorDeEnv, type Env, type FolioReservado, type Resolucion } from '@megadulces/platform-core';
 
-import { TIPO_CHEQUE, TIPO_TRANSFERENCIA, armarPagosKepler, escrituraDePagoEncendida, type FacturaAPagar, type PlanPagoKepler, type ProveedorKepler } from './pago-kepler.armador';
+import { C45_CAJA_GENERAL, TIPO_CHEQUE, TIPO_TRANSFERENCIA, armarPagosKepler, escrituraDePagoEncendida, sucursalesConPagoEnEfectivo, type FacturaAPagar, type PlanPagoKepler, type ProveedorKepler } from './pago-kepler.armador';
 import { columnaAbonoKdxg, columnasKdc126, tablaPolizaDelMes } from '../../shared/kepler-contable';
 import { sumarAcumuladoAcreedor } from '../../shared/kepler-filas';
 
@@ -26,6 +26,17 @@ export interface EntregaPagoKepler {
   importe: number;
   /** La cuenta de origen de la Suite, para resolver su código de tesorería en `kdb1`. */
   origen: { bank: string; account_label: string };
+  /**
+   * ⭐ `[PGP.254]` **El pago sale del efectivo de la sucursal** (`c45 = '0011'`, CAJA GENERAL), no de un banco:
+   * entonces `origen` no se usa y la cuenta de tesorería no se deriva de `kdb1` por nombre.
+   *
+   * ⛔ No basta con mandarlo: el adapter exige además que ESA sucursal esté en el dial
+   * `KEPLER_PAGO_EFECTIVO_SUCURSALES`, que nace vacío. Medido el 2026-12-04: `0011` existe como
+   * CAJA GENERAL en los 9 servidores, es la cuenta más usada del `X-D-26` (3,457 pagos en 120 días)
+   * y su póliza es **la misma** que la del pago por banco (cargo `201`, abono `102`: 557 de 557
+   * documentos de noviembre), así que no hay un asiento distinto que inventar.
+   */
+  efectivo?: boolean;
   destino: string | null;
   facturas: FacturaDelPago[];
   /** `[PGP.171]` El número del cheque cobrado: presente = `X-D-25` (cheque), ausente = `X-D-26` (transferencia). */
@@ -244,6 +255,15 @@ export class KeplerPagoSinkAdapter implements OnModuleDestroy {
 
   async entregar(e: EntregaPagoKepler): Promise<ResultadoPagoKepler> {
     if (!escrituraDePagoEncendida(this.env)) return { estado: 'rechazado', motivo: 'La escritura de pagos a Kepler está apagada (KEPLER_PAGO_ESCRITURA)' };
+    // [PGP.254] El quinto candado: el efectivo es un dial APARTE y por sucursal. Se mide acá, donde se
+    // escribe, y no sólo en quien llama: un permiso que se verifica en un solo lugar se salta con un camino nuevo.
+    if (e.efectivo) {
+      const n = normalizarSucursal(e.sucursal);
+      if (!n.ok) return { estado: 'rechazado', motivo: n.motivo };
+      if (!sucursalesConPagoEnEfectivo(this.env).includes(n.valor)) {
+        return { estado: 'rechazado', motivo: `La escritura del pago en efectivo está apagada para la sucursal ${n.valor} (KEPLER_PAGO_EFECTIVO_SUCURSALES)` };
+      }
+    }
     const srv = urlDeServidor(e.sucursal, this.env);
     if (!srv.ok) return { estado: 'rechazado', motivo: srv.motivo };
     const tipo = e.cheque ? TIPO_CHEQUE : TIPO_TRANSFERENCIA;
@@ -276,15 +296,22 @@ export class KeplerPagoSinkAdapter implements OnModuleDestroy {
         : { codigo: d.c2, rfc: d.rfc, nombre: d.c3, domicilio: [d.dom, '', ''], dias: Number.isFinite(dias) ? dias : null, conceptoUltimoPago: null };
 
       // ── La cuenta de tesorería: UN código de kdb1 (18 de 18 cuentas resuelven, medido) ─────
-      const digitos = (e.origen.account_label || '').replace(/\D/g, '');
-      const banco = (e.origen.bank || '').toUpperCase().replace(/[^A-Z]/g, '');
-      const cuentas = (await c.query(
+      // [PGP.254] El efectivo no se busca por banco ni por dígitos: es la cuenta `0011` CAJA GENERAL, y
+      // aun así se LEE del kdb1 de ese servidor antes de usarla (no se da por hecho que exista).
+      const digitos = e.efectivo ? '' : (e.origen.account_label || '').replace(/\D/g, '');
+      const banco = e.efectivo ? '' : (e.origen.bank || '').toUpperCase().replace(/[^A-Z]/g, '');
+      const cuentas = e.efectivo
+        ? (await c.query(`SELECT btrim(c1) code FROM md.kdb1 WHERE btrim(c1) = $1`, [C45_CAJA_GENERAL])).rows
+        : (await c.query(
         `SELECT btrim(c1) code FROM md.kdb1
           WHERE $1 <> '' AND (regexp_match(c2, '([0-9]{3,})'))[1] LIKE '%' || $1
             AND (regexp_replace(upper(c2),'[^A-Z]','','g') LIKE $2 || '%' OR $2 LIKE regexp_replace(upper(c2),'[^A-Z]','','g') || '%'
                  OR ($2 = 'BBAJIO' AND regexp_replace(upper(c2),'[^A-Z]','','g') = 'BAJIO'))`,
         [digitos, banco])).rows;
-      if (cuentas.length !== 1) return { estado: 'rechazado', motivo: `La cuenta ${e.origen.bank} ${e.origen.account_label} corresponde a ${cuentas.length} cuentas de tesorería en Kepler (kdb1): se necesita exactamente una` };
+      if (cuentas.length !== 1) {
+        const cual = e.efectivo ? `La cuenta ${C45_CAJA_GENERAL} (CAJA GENERAL)` : `La cuenta ${e.origen.bank} ${e.origen.account_label}`;
+        return { estado: 'rechazado', motivo: `${cual} corresponde a ${cuentas.length} cuentas de tesorería en Kepler (kdb1): se necesita exactamente una` };
+      }
 
       // ── Las facturas, con su saldo de HOY en Kepler ─────────────────────────────────────────
       const facturas: FacturaAPagar[] = [];
@@ -304,6 +331,7 @@ export class KeplerPagoSinkAdapter implements OnModuleDestroy {
       const armado = armarPagosKepler({
         sucursal: e.sucursal, fecha: e.fecha, hora: e.hora, referencia: e.referencia, importe: e.importe,
         cuentaTesoreria: cuentas[0].code, destino: e.destino, proveedor, facturas, cheque: e.cheque ?? null, observaciones: e.observaciones ?? null,
+        permiteEfectivo: e.efectivo === true,
       });
       if (!armado.ok) return { estado: 'rechazado', motivo: armado.motivos.join(' · ') };
 
