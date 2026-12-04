@@ -37,8 +37,12 @@ export const VENTANA_GLOBAL_DIAS = 5;
 
 /**
  * Consulta 1 (`?` = sucursales): los tickets `U-D-10` del cliente CONTADO en `A`/`N` con saldo, sin réplicas
- * (`c1 = sucursal`), cada uno con sus renglones (`r` renglón, `q` cantidad, `p` pendiente `c24`, `i` importe).
+ * (`c1 = sucursal`), cada uno con sus renglones (`r` renglón, `q` cantidad, `p` pendiente `c24`, `i` importe, `s` el
+ * producto `c8` y `k` su costo estándar `kdii.c77` en la ficha de ESA sucursal: `null` si la sucursal no tiene ficha).
  * Filtros sin `btrim`: mismas filas (hash igual) en ~1.1 s contra 5.2 s con él (medido el 2026-12-01).
+ * `[CSU.35c]` El costo viaja crudo (`kdii.c77` es texto en el ODS) y se lee en el cruce: un valor que no es número no
+ * tumba la consulta, cuenta como «sin costo». La liga va por la llave primaria de `kdii` (`sucursal`, `c1`): ni `c8`
+ * ni `c1` traen espacios (medido el 2026-12-04: 0 de 86,713 fichas y 0 de 6,277 renglones).
  */
 export const SQL_TICKETS_SIN_FACTURA = `
 WITH t AS MATERIALIZED (
@@ -52,9 +56,11 @@ WITH t AS MATERIALIZED (
 )
 SELECT t.sucursal, t.caja, t.folio, to_char(t.fecha, 'YYYY-MM-DD') AS fecha, t.estado, t.total, t.saldo, t.iva, t.ieps,
        coalesce((
-         SELECT json_agg(json_build_object('r', (l.c7)::integer, 'q', l.c9, 'p', l.c24, 'i', round(l.c13::numeric, 2))
+         SELECT json_agg(json_build_object('r', (l.c7)::integer, 'q', l.c9, 'p', l.c24, 'i', round(l.c13::numeric, 2),
+                                           's', btrim(l.c8), 'k', i.c77)
                          ORDER BY l.c7)
            FROM kepler_ods.kdm2 l
+           LEFT JOIN kepler_ods.kdii i ON i.sucursal = l.sucursal AND i.c1 = btrim(l.c8)
           WHERE l.sucursal = t.sucursal AND l.c1 = t.sucursal AND l.c2 = 'U' AND l.c3 = 'D' AND l.c4 = 10
             AND l.c5 = t.c5 AND l.c6 = t.c6
        ), '[]'::json) AS renglones
@@ -87,7 +93,13 @@ SELECT 'c', f.sucursal || '|' || (f.c38)::integer || '|' || btrim(f.c39), NULL
 `;
 
 /** Un renglón del ticket como lo trae la consulta 1 (pg devuelve `numeric` dentro del json como número). */
-export interface RenglonTicketCrudo { r: number; q: number | string; p: number | string; i: number | string }
+export interface RenglonTicketCrudo {
+  r: number; q: number | string; p: number | string; i: number | string;
+  /** `[CSU.35c]` El producto (`kdm2.c8`). */
+  s?: string;
+  /** `[CSU.35c]` Su costo estándar en la ficha de la sucursal (`kdii.c77`, texto). `null` o ausente = sin ficha o sin medir. */
+  k?: number | string | null;
+}
 
 /** Un ticket crudo de la consulta 1. */
 export interface TicketSinFacturaCrudo {
@@ -150,8 +162,13 @@ export function indexarFacturas(filas: readonly ReferenciaCruda[]): FacturasDeLo
  *  · `no_cuadra`      los renglones no suman el total, el saldo no es el total, o Kepler dice que un renglón ya se facturó
  *                     (`c24` en cero o a medias) y ninguna factura viva lo apunta: se aparta para revisarlo a mano.
  *  · `sin_renglones`  el ticket no trae renglones en la réplica: NO MEDIDO, nunca convertible.
+ *  · `sin_costo`      `[CSU.35c]` sería convertible, pero un producto no tiene costo estándar en la ficha de la sucursal
+ *                     (`kdii.c77` vacío, en cero, o el producto sin ficha): la factura llevaría en `kdm2.c50` un costo
+ *                     inventado (CSU.36), así que el escritor lo rechaza. Se dice aquí, con el producto, antes de
+ *                     confirmar — y no como «se puede convertir» que luego «no se escribió». Medido el 2026-12-04: 6
+ *                     tickets de la 03 (el `40216` sin ficha en ninguna sucursal, el `17178` sólo con ficha en la 07).
  */
-export type ClaseTicket = 'convertible' | 'reciente' | 'ya_facturado' | 'parcial' | 'no_cuadra' | 'sin_renglones';
+export type ClaseTicket = 'convertible' | 'reciente' | 'ya_facturado' | 'parcial' | 'no_cuadra' | 'sin_renglones' | 'sin_costo';
 
 export interface TicketSinFactura {
   sucursal: string; caja: number; folio: string; documento: string; fecha: string; estado: 'A' | 'N';
@@ -159,6 +176,8 @@ export interface TicketSinFactura {
   /** Renglones que apunta una factura viva (global por renglón; `U-D-5`/`U-D-12` por cabecera = todos). */
   en_factura: number; c24_cero: number; a_medias: number;
   importe_renglones: number; importe_sin_factura: number;
+  /** `[CSU.35c]` Los productos del ticket sin costo estándar en la ficha de la sucursal, sin repetir y ordenados. */
+  sin_costo: string[];
   dias: number; clase: ClaseTicket;
 }
 
@@ -179,7 +198,7 @@ export function documentoDelTicket(caja: number, folio: string): string {
 }
 
 export function clasificarTicket(
-  t: Pick<TicketSinFactura, 'fecha' | 'total' | 'saldo' | 'renglones' | 'en_factura' | 'c24_cero' | 'a_medias' | 'importe_renglones'>,
+  t: Pick<TicketSinFactura, 'fecha' | 'total' | 'saldo' | 'renglones' | 'en_factura' | 'c24_cero' | 'a_medias' | 'importe_renglones' | 'sin_costo'>,
   hoy: string,
   gracia = DIAS_DE_GRACIA,
 ): ClaseTicket {
@@ -189,7 +208,17 @@ export function clasificarTicket(
   if (t.en_factura > 0) return 'parcial';
   if (t.c24_cero > 0 || t.a_medias > 0) return 'no_cuadra';
   if (centavos(t.importe_renglones) !== centavos(t.total) || centavos(t.saldo) !== centavos(t.total)) return 'no_cuadra';
+  // [CSU.35c] Al final: sólo aparta lo que de otro modo se convertiría. Un ticket ya facturado o que no cuadra se queda
+  // en su clase (su remedio es otro) aunque también le falte un costo.
+  if (t.sin_costo.length > 0) return 'sin_costo';
   return 'convertible';
+}
+
+/** `[CSU.35c]` Un costo estándar que sirve: un número mayor que cero. Vacío, cero, texto o sin ficha (`null`) no sirven. */
+export function costoUtil(k: unknown): boolean {
+  if (k === null || k === undefined || String(k).trim() === '') return false;
+  const n = Number(String(k).trim());
+  return Number.isFinite(n) && n > 0;
 }
 
 const SIN_FACTURAS: FacturasDeLosTickets = { renglones: new Set(), tickets: new Set() };
@@ -206,6 +235,7 @@ export function ticketSinFactura(
   const renglones: RenglonTicketCrudo[] = typeof x.renglones === 'string' ? JSON.parse(x.renglones) : (x.renglones ?? []);
   const cabecera = facturas.tickets.has(llave);
   let enFactura = 0, c24Cero = 0, aMedias = 0, importe = 0, sinFactura = 0;
+  const sinCosto = new Set<string>();
   for (const l of renglones) {
     const q = num(l.q), p = num(l.p), i = centavos(num(l.i));
     const apuntado = cabecera || facturas.renglones.has(`${llave}|${num(l.r)}`);
@@ -213,6 +243,8 @@ export function ticketSinFactura(
     if (p === 0) c24Cero++;
     else if (p < q) aMedias++;
     importe += i;
+    // Un renglón sin producto no se puede buscar en la ficha: se nombra por su número, nunca se da por bueno.
+    if (!costoUtil(l.k)) sinCosto.add(String(l.s ?? '').trim() || `renglón ${num(l.r)}`);
   }
   const base = {
     sucursal: String(x.sucursal).trim(), caja, folio, documento: documentoDelTicket(caja, folio),
@@ -220,6 +252,7 @@ export function ticketSinFactura(
     total: num(x.total), iva: num(x.iva), ieps: num(x.ieps), saldo: num(x.saldo), renglones: renglones.length,
     en_factura: enFactura, c24_cero: c24Cero, a_medias: aMedias,
     importe_renglones: importe / 100, importe_sin_factura: sinFactura / 100,
+    sin_costo: [...sinCosto].sort(),
   };
   return { ...base, dias: diasEntre(base.fecha, hoy), clase: clasificarTicket(base, hoy, gracia) };
 }
