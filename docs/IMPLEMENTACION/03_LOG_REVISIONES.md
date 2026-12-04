@@ -900,6 +900,26 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-03 — `[NP.7.F.3]` `[NP.7.L.11e]` Lo que faltaba para poder encender la IA de NP.7 (menos D6)
+
+Francisco pidió encender sólo la lectura con IA de NP.7. **No se encendió**: el plan exige cuatro condiciones y no
+había ninguna, y el interruptor vive en el secreto de prod. Se construyeron las tres que son código:
+
+- **La foto con un rostro se borra el mismo día** (`ia/rostros.ts`), por el lector o por «Tiene un rostro» en la
+  bandeja; vuelve a captura (también si estaba publicada) y se borra **sólo bajo `levantamiento/`**.
+- **El latido** `np7_lector_fotos`, en cada corrida (encendida o apagada), con su fila en `CRON_JOBS`.
+- **El costo por ficha** (DoD L4) en la nota del latido.
+
+**Medido:** pruebas unitarias del lector 50/50 y del borrado 20/20 (product-sheets entero: 328 en verde); contra Postgres real local en una transacción revertida, `levantamiento.it.spec` 37/37 y `lector-worker.it.spec` 9/9 (el SQL del barrido, de la marca manual y del costo); 9 mutantes del servidor y 3 de la pantalla, todos en rojo; pantalla 36/36 y prueba visual 100/0 en escritorio, Fold 7, celular y oscuro (su negativa: 8 rojos); tipos de plantilla de las 4 apps en verde.
+
+**NO MEDIDO:** el borrado contra el almacén real (en el CI no hay almacén: en prod se verifica a mano con el primer rostro); la capa HTTP y el arranque del endpoint nuevo (`design:paramtypes`); el lector con fotos reales (la IA sigue apagada hasta D6).
+
+**Lecciones:**
+- ⭐ **El doble en memoria no ve lo que la base hace con un NULL.** `jsonb_set(x, ruta, NULL)` devuelve NULL y
+  `sheet` es NOT NULL: las pruebas unitarias pasaban y la de Postgres real tronó (GOTCHAS §102).
+- **Una ayuda en pantalla también puede mentir**: «vuelve al celular con tu nota» era falso desde NP.7.L.3b.
+- `check:templates-types` sin `--all` atribuyó a «otras sesiones» un error de tipo de este mismo cambio (sólo mira
+  lo commiteado): con `--all` se vio que era propio.
 ## 2026-12-04 — `[PQ.3.12.1]` La visita elegida en «Visitas por WhatsApp» también manda la invitación
 
 **Qué pasó.**

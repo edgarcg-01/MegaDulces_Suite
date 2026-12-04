@@ -8,7 +8,8 @@ import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { InputTextModule } from 'primeng/inputtext';
 import type {
-  CoberturaLevantamiento, FichaPublicada, FichasPublicadas, RevisionBandeja, RevisionDecision, RevisionFicha, RevisionFoto, RevisionMotivo,
+  CoberturaLevantamiento, FichaPublicada, FichasPublicadas, LevantamientoFotoCara, RevisionBandeja, RevisionDecision, RevisionFicha, RevisionFoto,
+  RevisionMotivo, RevisionRostroRespuesta,
 } from '@megadulces/contracts';
 import { REVISION_MOTIVO_TEXTO, warehouseName } from '@megadulces/contracts';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
@@ -27,6 +28,20 @@ const CARA: Record<string, string> = {
 /** Qué muestra un detalle (`detalle_n`), como lo eligió quien lo tomó. */
 const DETALLE: Record<string, string> = { lados: 'Lados o base', caducidad: 'Caducidad o lote', sellos: 'Sellos o advertencias', promocion: 'Promoción impresa', otro: 'Otra cosa' };
 const ACERCAMIENTOS: readonly string[] = ['tabla_nutricional', 'informacion', 'codigo_barras'];
+
+/**
+ * `[NP.7.F.3]` Lo que se le dice a quien marcó un rostro: qué se borró, si salió de más fichas y si el almacén
+ * todavía no la borra (se reintenta sola). Exportada para probarla sin la pantalla.
+ */
+export function avisoDeRostro(foto: string, producto: string, r: Pick<RevisionRostroRespuesta, 'sheets_changed' | 'deleted' | 'pending'>): string {
+  const partes = [`Se borró la foto «${foto}» de ${producto} y el producto vuelve a levantarse.`];
+  const otras = r.sheets_changed - 1;
+  if (otras > 0) partes.push(`La misma foto estaba en ${otras} ficha${otras === 1 ? '' : 's'} más: también salió de ahí.`);
+  if (r.pending > 0) {
+    partes.push(`${r.pending === 1 ? 'Una copia no se pudo' : `${r.pending} copias no se pudieron`} borrar del almacén todavía; se vuelve a intentar sola cada 5 minutos.`);
+  }
+  return partes.join(' ');
+}
 const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'caja', BTO: 'bulto', CUB: 'cubeta', KG: 'kilo' };
 const MOTIVOS: RevisionMotivo[] = ['sin_analizar', 'caras_saltadas', 'entro_por_busqueda', 'foto_repetida'];
 
@@ -244,7 +259,23 @@ export function lineaIa(ai: FichaPublicada['ai_reading']): string {
                 <ng-container *ngTemplateOutlet="fotosTpl; context: { $implicit: f }" />
                 <ng-container *ngTemplateOutlet="keplerTpl; context: { $implicit: f }" />
 
-                @if (pidiendoNota(); as d) {
+                @if (pidiendoRostro()) {
+                  <!-- [NP.7.F.3] La persona elige LA foto; nada se borra hasta confirmar. -->
+                  <fieldset class="cd-rostro">
+                    <legend>¿En qué foto sale la cara de una persona?</legend>
+                    <div class="cd-filtros" role="group" aria-label="Foto con un rostro">
+                      @for (p of fotosConArchivo(f); track p.face) {
+                        <button type="button" class="cd-chip" [attr.aria-pressed]="rostroCara() === p.face" (click)="rostroCara.set(p.face)">{{ fotoTexto(p) }}</button>
+                      }
+                    </div>
+                    <p class="cd-ayuda">La foto se borra hoy y no se puede recuperar; también se borra de cualquier otra ficha que tenga la misma foto. La ficha vuelve a levantarse. Una mano, la ropa o un personaje impreso en el empaque no cuentan.</p>
+                    <div class="cd-acciones">
+                      <button type="button" class="cd-btn cd-borrar" [disabled]="ocupado() || !rostroCara()" (click)="marcarRostro()">
+                        <i class="pi pi-trash" aria-hidden="true"></i>{{ rostroCara() ? 'Borrar la foto «' + textoCara(f, rostroCara()!) + '» y pedir otra' : 'Elige la foto' }}</button>
+                      <button type="button" class="cd-btn" (click)="cancelarRostro()">Cancelar <kbd>Esc</kbd></button>
+                    </div>
+                  </fieldset>
+                } @else if (pidiendoNota(); as d) {
                   <label class="cd-nota">{{ d === 'recapturar' ? 'Qué hay que volver a fotografiar' : 'Por qué se descarta' }}
                     <input type="text" id="cd-nota-input" [value]="nota()" (input)="nota.set($any($event.target).value)" (keydown.enter)="confirmar()"
                            maxlength="500" autocomplete="off" /></label>
@@ -257,11 +288,16 @@ export function lineaIa(ai: FichaPublicada['ai_reading']): string {
                     <button type="button" class="cd-btn cd-pri" [disabled]="ocupado()" (click)="decidir('publicar')">Publicar <kbd>P</kbd></button>
                     <button type="button" class="cd-btn" [disabled]="ocupado()" (click)="pedirNota('recapturar')">Pedir otra foto <kbd>R</kbd></button>
                     <span class="cd-sp"></span>
+                    @if (fotosConArchivo(f).length) {
+                      <button type="button" class="cd-btn cd-ghost cd-peligro" [disabled]="ocupado()" (click)="pedirRostro()">
+                        <i class="pi pi-user-minus" aria-hidden="true"></i>Tiene un rostro</button>
+                    }
                     <button type="button" class="cd-btn cd-ghost" [disabled]="ocupado()" (click)="pedirNota('descartar')">Descartar <kbd>D</kbd></button>
                   </div>
                 }
                 @if (aviso()) { <p class="cd-aviso" role="status">{{ aviso() }}</p> }
-                <p class="cd-ayuda">Publicar = la ficha queda en el catálogo digital y suma a quien la levantó · Pedir otra foto = vuelve al celular con tu nota · Descartar = la captura no sirve; ni suma ni resta. «Confirmar hallazgo» llega con Incidencias.</p>
+                <!-- La nota de «Pedir otra foto» queda en el historial de la ficha; el celular todavía no la muestra (NP.7.F.3, hallazgo del 2026-12-03). -->
+                <p class="cd-ayuda">Publicar = la ficha queda en el catálogo digital y suma a quien la levantó · Pedir otra foto = el producto vuelve a levantarse; tu nota queda en su historial (el celular todavía no la muestra) · Tiene un rostro = esa foto se borra hoy y el producto vuelve a levantarse · Descartar = la captura no sirve; ni suma ni resta. «Confirmar hallazgo» llega con Incidencias.</p>
               </section>
             }
           </div>
@@ -418,6 +454,12 @@ export function lineaIa(ai: FichaPublicada['ai_reading']): string {
     .cd-nota { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--fg-2); }
     .cd-nota input { min-height: 36px; padding: 0 var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--surface-ground); color: var(--fg-1); font-size: var(--fs-sm); }
     .cd-aviso { margin: 0; font-size: var(--fs-sm); }
+    /* [NP.7.F.3] «Tiene un rostro»: borra, así que va en el color de peligro y nunca en el de acción (Von Restorff). */
+    .cd-peligro { color: var(--bad-fg); }
+    .cd-rostro { margin: 0; padding: var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); display: flex; flex-direction: column; gap: var(--sp-2); }
+    .cd-rostro legend { padding: 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 600; color: var(--fg-1); }
+    .cd-rostro .cd-filtros { margin: 0; }
+    .cd-borrar { background: var(--bad-fg); border-color: var(--bad-fg); color: var(--card-bg); }
     .cd-ia { margin: 0; font-size: var(--fs-sm); color: var(--fg-2); }
     .cd-ayuda { margin: 0; font-size: var(--fs-xs); color: var(--fg-3); }
     .cd-visor { height: min(75vh, 52rem); }
@@ -425,6 +467,7 @@ export function lineaIa(ai: FichaPublicada['ai_reading']): string {
     @media (pointer: coarse) {
       .cd-fila { min-height: var(--tap-min, 44px); }
       .cd-link { min-height: var(--tap-min, 44px); padding: 0 var(--sp-2); }
+      .cd-btn, .cd-rostro .cd-chip { min-height: var(--tap-min, 44px); }
     }
   `],
 })
@@ -450,6 +493,9 @@ export class ComprasCatalogoDigitalComponent implements OnInit {
   protected readonly aviso = signal<string | null>(null);
   protected readonly pidiendoNota = signal<'recapturar' | 'descartar' | null>(null);
   protected readonly nota = signal('');
+  /** `[NP.7.F.3]` «Tiene un rostro»: abierto, y la foto elegida (por su cara). Nada se borra hasta confirmar. */
+  protected readonly pidiendoRostro = signal(false);
+  protected readonly rostroCara = signal<string | null>(null);
 
   protected readonly actual = computed<RevisionFicha | null>(() => this.datos()?.rows?.[this.sel()] ?? null);
   /** «Todas» = la suma sin filtro: con un motivo puesto, `total` es el del filtro. */
@@ -554,6 +600,7 @@ export class ComprasCatalogoDigitalComponent implements OnInit {
     if (s === this.seccion()) return;
     this.seccion.set(s);
     this.pidiendoNota.set(null);
+    this.cancelarRostro();
     this.aviso.set(null);
     void this.router.navigate([], {
       relativeTo: this.route, queryParams: { seccion: s === 'publicadas' ? 'publicadas' : null },
@@ -677,6 +724,7 @@ export class ComprasCatalogoDigitalComponent implements OnInit {
   protected elegir(i: number): void {
     this.sel.set(i);
     this.pidiendoNota.set(null);
+    this.cancelarRostro();
     this.aviso.set(null);
   }
 
@@ -696,6 +744,7 @@ export class ComprasCatalogoDigitalComponent implements OnInit {
   protected cerrarVisor(): void { this.visor.set(null); }
 
   protected pedirNota(d: 'recapturar' | 'descartar'): void {
+    this.cancelarRostro();
     this.nota.set('');
     this.pidiendoNota.set(d);
     // El cursor entra solo: el atajo R o D es para escribir la nota de inmediato, sin otro clic.
@@ -709,6 +758,53 @@ export class ComprasCatalogoDigitalComponent implements OnInit {
   protected confirmar(): void {
     const d = this.pidiendoNota();
     if (d && this.nota().trim()) void this.decidir(d);
+  }
+
+  // ── `[NP.7.F.3]` «Tiene un rostro» ─────────────────────────────────────────────────────────────────
+
+  /** Las fotos que existen (con archivo): las únicas que se pueden marcar. Una cara saltada no tiene qué borrar. */
+  protected fotosConArchivo(f: RevisionFicha): RevisionFoto[] { return f.photos.filter((p) => !!p.url); }
+  protected textoCara(f: RevisionFicha, cara: string): string {
+    const p = f.photos.find((x) => x.face === cara);
+    return p ? this.fotoTexto(p) : cara;
+  }
+
+  protected pedirRostro(): void {
+    this.pidiendoNota.set(null);
+    this.aviso.set(null);
+    this.rostroCara.set(null);
+    this.pidiendoRostro.set(true);
+    // El foco entra en la primera foto: se elige con Tab y Enter, sin mouse.
+    setTimeout(() => (this.host.nativeElement as HTMLElement).querySelector<HTMLElement>('.cd-rostro .cd-chip')?.focus(), 0);
+  }
+
+  protected cancelarRostro(): void {
+    this.pidiendoRostro.set(false);
+    this.rostroCara.set(null);
+  }
+
+  /**
+   * Borra la foto elegida y manda la ficha a captura. El botón se apaga al primer clic. Como la ficha sale de la
+   * lista, lo que pasó se dice en el aviso (es irreversible: quien lo hizo tiene que poder leerlo).
+   */
+  async marcarRostro(): Promise<void> {
+    const f = this.actual();
+    const cara = this.rostroCara();
+    if (!f || !cara || this.ocupado() || this.seccion() !== 'revision') return;
+    this.ocupado.set(true);
+    this.aviso.set(null);
+    try {
+      // `RevisionFoto.face` llega como texto; el servidor valida que esa cara exista en la ficha (404 si no).
+      const r = await firstValueFrom(this.api.marcarRostro(f.id, { face: cara as LevantamientoFotoCara }));
+      const texto = avisoDeRostro(this.textoCara(f, cara), f.name ?? f.sku, r);
+      this.cancelarRostro();
+      await this.cargar();
+      this.aviso.set(texto);
+    } catch (e) {
+      this.aviso.set(this.mensajeDe(e, 'No se pudo borrar la foto. No cambió nada; intenta de nuevo.'));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   /** Una decisión: el botón se apaga al primer clic (sin dobles envíos) y la ficha sale de la lista. */
@@ -749,6 +845,11 @@ export class ComprasCatalogoDigitalComponent implements OnInit {
       return;
     }
     const n = this.datos()?.rows?.length ?? 0;
+    // `[NP.7.F.3]` Eligiendo la foto con rostro, Esc cancela y ninguna letra decide nada (una P publicaría la ficha).
+    if (this.pidiendoRostro()) {
+      if (e.key === 'Escape') { this.cancelarRostro(); e.preventDefault(); }
+      return;
+    }
     if (e.key === 'ArrowDown' && n) { this.elegir(Math.min(n - 1, this.sel() + 1)); this.verFila(); e.preventDefault(); }
     else if (e.key === 'ArrowUp' && n) { this.elegir(Math.max(0, this.sel() - 1)); this.verFila(); e.preventDefault(); }
     else if ((e.key === 'p' || e.key === 'P') && this.actual() && !this.pidiendoNota()) { void this.decidir('publicar'); }
