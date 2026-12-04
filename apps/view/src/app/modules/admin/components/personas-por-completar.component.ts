@@ -48,7 +48,7 @@ import { AdminService } from '../admin.service';
               </ng-template>
               <ng-template #body let-f>
                 <tr>
-                  <td><span class="ppc-nom">{{ f.nombre || '(sin nombre)' }}</span> <span class="ppc-u mono">&#64;{{ f.username }}</span></td>
+                  <td><span class="ppc-nom">{{ f.nombre || '(sin nombre)' }}</span><span class="ppc-u mono">&#64;{{ f.username }}</span></td>
                   <td>{{ f.warehouse_code || '—' }}</td>
                   <td>{{ f.position_name || 'sin puesto' }}</td>
                   <td>{{ f.registrado_por || '—' }} <span class="ppc-u">· {{ f.desde | date: 'dd/MM/yy' }}</span></td>
@@ -82,6 +82,7 @@ import { AdminService } from '../admin.service';
     .ppc-bar { display: flex; justify-content: flex-end; padding: var(--sp-2) var(--sp-4); }
     .ppc-nom { font-weight: var(--fw-bold); }
     .ppc-u { color: var(--fg-2); font-size: var(--fs-xs); }
+    .ppc-nom + .ppc-u { margin-left: var(--sp-2); }
     .ppc-falta { color: var(--warn-soft-fg); }
     .ppc-r { text-align: right; }
   `],
