@@ -1031,6 +1031,18 @@ export interface AcreedorDeGasto {
   rfc: string | null;
   /** Solicitudes de ese acreedor en la sucursal, 180 días: los frecuentes van primero. */
   usos: number;
+  /**
+   * `[PGP.122.21]` **Por qué este acreedor EXISTE en la base pero no se puede pedir acá.** Presente sólo
+   * cuando la búsqueda no encontró nada dentro del alcance y sí fuera.
+   *
+   * ⛔ Nace de un caso real (Edgar, 2026-12-04): buscó `GN001` y después «nomina», y las dos veces la
+   * pantalla contestó «Sin acreedores de gasto con eso en esta base». Es falso —`GN001` está en el
+   * catálogo de las NUEVE bases— y lo mandó a revisar Kepler, que estaba bien. El primer arreglo sólo
+   * miró la CLAVE tecleada, así que seguía mintiendo al buscar por nombre: una excusa que cubre un caso
+   * y no el de al lado es una premisa falsa. Por eso la respuesta la da ahora el SERVIDOR, que es quien
+   * sabe lo que filtró, y vale para clave, nombre y RFC por igual.
+   */
+  fuera_de_alcance?: string;
 }
 
 export interface ConceptoDeGasto {

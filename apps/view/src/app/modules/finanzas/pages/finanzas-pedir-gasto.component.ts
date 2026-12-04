@@ -103,10 +103,20 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
         <label for="pg-acreedor">{{ esImpuesto() ? 'Autoridad (acreedor de Kepler)' : 'Proveedor (acreedor de Kepler)' }} <span class="pg-req" aria-hidden="true">*</span></label>
         <p-autocomplete inputId="pg-acreedor" [required]="true" [invalid]="mal('pg-acreedor')" [ngModel]="acreedorSel()" (ngModelChange)="acreedorTecleado($event)" [suggestions]="acreedoresSug()"
           (completeMethod)="buscarAcreedor($event.query)" (onSelect)="elegirAcreedor($event.value)" optionLabel="nombre"
+          optionDisabled="fuera_de_alcance"
           [forceSelection]="true" [dropdown]="true" [showClear]="true" appendTo="body" [fluid]="true"
           placeholder="Nombre, clave o RFC" [emptyMessage]="mensajeSinAcreedores()">
           <ng-template let-a #item>
-            <div class="pg-ac-op"><span class="pg-ac-n">{{ a.nombre }}</span><span class="pg-ac-c">{{ a.clave }}@if (a.usos) { · {{ a.usos }} en 6 meses }</span></div>
+            <!--
+              [PGP.122.21] El que esta FUERA DEL ALCANCE se ve, en gris y sin poder elegirse, con el
+              motivo al lado. Esconderlo es lo que hacia que la pantalla dijera «no existe» de algo que
+              esta en el catalogo de las nueve bases, y mando a revisar Kepler, que estaba bien.
+            -->
+            <div class="pg-ac-op" [class.pg-ac-fuera]="!!a.fuera_de_alcance">
+              <span class="pg-ac-n">{{ a.nombre }}</span>
+              <span class="pg-ac-c">{{ a.clave }}@if (a.usos) { · {{ a.usos }} en 6 meses }</span>
+              @if (a.fuera_de_alcance) { <span class="pg-ac-motivo">{{ a.fuera_de_alcance }}</span> }
+            </div>
           </ng-template>
         </p-autocomplete>
         @if (fuente('acreedor'); as f) { <small class="pg-fuente">{{ f }}</small> }
@@ -673,6 +683,11 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
     .pg-ac-op { display: flex; flex-direction: column; }
     .pg-ac-n { color: var(--text-main); }
     .pg-ac-c { color: var(--text-faint); font-size: var(--fs-xs); }
+    /* [PGP.122.21] El que existe pero no se puede pedir aca: se ve, atenuado, y dice por que.
+       El motivo NO depende del color para entenderse (va escrito), por Alto Contraste y daltonismo.
+       Sin acentos graves aca dentro: cierran el template literal (ya costo seis veces). */
+    .pg-ac-fuera .pg-ac-n, .pg-ac-fuera .pg-ac-c { color: var(--text-faint); }
+    .pg-ac-motivo { display: block; color: var(--warn-fg, var(--text-muted)); font-size: var(--fs-xs); }
     .pg-renglon { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1.2fr) auto; gap: var(--sp-3); align-items: end; }
     .pg-quitar { align-self: end; }
     /* [PGP.122.19] Un impuesto: la pregunta del modo, los avisos de la lectura y el reparto por porcentaje. */

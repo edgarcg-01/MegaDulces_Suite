@@ -236,16 +236,42 @@ export class SolicitudGastoService {
       const usos = trx('kepler_ods.kdm1')
         .where({ sucursal: s }).whereRaw(`c1 = sucursal AND c2 = 'X' AND c3 = 'A' AND c4 = 15 AND c5 = 1 AND c43 <> 'C' AND c68 >= now() - interval '180 days'`)
         .groupByRaw('btrim(c10)').select(trx.raw('btrim(c10) AS clave'), trx.raw('count(*)::int AS usos')).as('u');
+      /*
+       * `[PGP.122.21]` **El alcance dejó de ser un `WHERE` y pasó a ser una COLUMNA.**
+       *
+       * ⛔ El caso (Edgar, 2026-12-04): buscó `GN001` y después «nomina», y las dos veces la pantalla
+       * contestó «Sin acreedores de gasto con eso en esta base». Es falso — `GN001` está en el catálogo
+       * de las NUEVE bases, medido ese día — y lo mandó a revisar Kepler, que estaba bien.
+       *
+       * ⭐ Por qué así y no filtrando: **un `WHERE` no puede explicar lo que se llevó.** Mientras la
+       * regla viva en el filtro, lo excluido es indistinguible de lo inexistente, y cualquier arreglo
+       * encima es un parche que tapa un caso y deja el de al lado (lo comprobé: un primer intento miró
+       * sólo la clave tecleada y seguía mintiendo al buscar por nombre). Como columna, **lo de fuera
+       * sale SIEMPRE** —no sólo cuando no hay nada más—, va al final, y la pantalla puede decir por qué.
+       *
+       * El predicado es EL MISMO que estaba en el `WHERE`, movido de lugar: no hay una segunda copia de
+       * la regla. El MOTIVO en llano sigue saliendo de `alcanceDelAcreedor`, el único juez (ADR-056).
+       * Y es UNA consulta, no dos: lo de fuera no cuesta un viaje extra a la base.
+       */
+      const DENTRO = `(btrim(d.c2) ~ '^G' AND btrim(d.c2) !~ '^GB' AND btrim(d.c2) <> 'GN001')`;
       const qb = trx('kepler_ods.kdxd as d')
         .leftJoin(usos, 'u.clave', trx.raw('btrim(d.c2)'))
         .where('d.sucursal', s)
-        .whereRaw(`btrim(d.c2) ~ '^G' AND btrim(d.c2) !~ '^GB' AND btrim(d.c2) <> 'GN001'`)
-        .select(trx.raw('btrim(d.c2) AS clave'), trx.raw('max(btrim(d.c3)) AS nombre'), trx.raw(`max(nullif(btrim(d.c10), '')) AS rfc`), trx.raw('coalesce(max(u.usos), 0)::int AS usos'))
+        .select(trx.raw('btrim(d.c2) AS clave'), trx.raw('max(btrim(d.c3)) AS nombre'), trx.raw(`max(nullif(btrim(d.c10), '')) AS rfc`), trx.raw('coalesce(max(u.usos), 0)::int AS usos'), trx.raw(`bool_or(${DENTRO}) AS dentro`))
         .groupByRaw('btrim(d.c2)')
-        .orderByRaw('coalesce(max(u.usos), 0) DESC, max(btrim(d.c3))')
+        // Los que se pueden pedir primero y por uso; los de fuera al final, por nombre. Quien busca
+        // «nomina» ve la nómina; quien busca un proveedor normal no ve ruido antes que su resultado.
+        .orderByRaw(`bool_or(${DENTRO}) DESC, coalesce(max(u.usos), 0) DESC, max(btrim(d.c3))`)
         .limit(lim);
       applySmartSearch(qb, texto, { columns: ['d.c2', 'd.c3', 'd.c10'] });
-      return (await qb) as AcreedorDeGasto[];
+      const filas = (await qb) as Array<AcreedorDeGasto & { dentro: boolean }>;
+      return filas.map(({ dentro, ...a }) => {
+        if (dentro) return a;
+        const al = alcanceDelAcreedor(a.clave);
+        // `dentro` es false y el juez dice que sí entra: no pasa hoy, y si pasara sería un desacuerdo
+        // entre el SQL y el contrato. Se devuelve sin marca en vez de inventarle un motivo.
+        return al.dentro ? a : { ...a, fuera_de_alcance: al.motivo };
+      });
     });
   }
 
