@@ -346,6 +346,7 @@ export * from './finance/caos-vinculos.contract';
 export * from './finance/caja-lote-retiro.contract';
 // `[CGA-A.61]` Reposicion por sucursal: documentos de Kepler, egresos, retiros y la propuesta de vinculos.
 export * from './finance/caja-reposicion.contract';
+export * from './finance/gastos-por-pagar.contract';
 // `[CGA-A.65]` La hoja de gastos de zona (el Excel «Formato de autorizacion de gastos», armado de Kepler).
 export * from './finance/hoja-gastos.contract';
 // `[PGP.122]` La solicitud de gasto nace en la Suite: alcance, fechas, AMPARA y la compuerta de «Pedir».

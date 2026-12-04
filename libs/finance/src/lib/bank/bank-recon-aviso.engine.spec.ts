@@ -1,4 +1,4 @@
-import { COMISIONES_AUTO_DIAS_DEFAULT, COMISIONES_AUTO_DIAS_TOPE, decidirCorrida, decidirEscrituraDeComisiones, decidirTerminarDeFinanzas, diasDelAutomatismo, firmaVacia, periodosAEvaluar, periodosDelAviso, textoFirma, type FirmaPeriodo } from './bank-recon-aviso.engine';
+import { COMISIONES_AUTO_DIAS_DEFAULT, COMISIONES_AUTO_DIAS_TOPE, decidirCorrida, decidirEscrituraDeComisiones, decidirTerminarDeFinanzas, diasDelAutomatismo, firmaVacia, huellaNoMedida, periodosAEvaluar, periodosDelAviso, textoFirma, type FirmaPeriodo } from './bank-recon-aviso.engine';
 
 /**
  * `[CB.53]` — Candado del disparador por aviso.
@@ -263,5 +263,30 @@ describe('[CB.62.30] la firma incluye la configuración de escritura', () => {
 
   it('la firma vacía trae la huella vacía, y no finge que la configuración no cambió', () => {
     expect(firmaVacia.cfgHuella).toBe('');
+  });
+});
+
+/**
+ * `[CB.62.32]` **Una huella de cero filas es una medición fallida, no un estado.**
+ *
+ * Medido en prod el 2026-12-04, media hora después de desplegar `[CB.62.30]`: la firma traía
+ * `…|d41d8cd98f00b204e9800998ecf8427e`, que es md5 de la cadena vacía. El agregado corría sin tenant y RLS
+ * le devolvía CERO filas (como `postgres`, 144; como `app_runtime` sin tenant, 0). La huella era constante,
+ * así que el arreglo estaba **inerte y en silencio**. Se vio en el log, no en una prueba: RLS no se simula acá.
+ */
+describe('[CB.62.32] una huella que no se pudo medir se declara', () => {
+  it('md5 de la cadena vacía NO cuenta como huella', () => {
+    expect(huellaNoMedida('d41d8cd98f00b204e9800998ecf8427e')).toBe(true);
+  });
+
+  it('nula o vacía tampoco', () => {
+    expect(huellaNoMedida(null)).toBe(true);
+    expect(huellaNoMedida(undefined)).toBe(true);
+    expect(huellaNoMedida('   ')).toBe(true);
+  });
+
+  it('⛔ PRUEBA NEGATIVA: una huella de verdad SÍ cuenta (si no, avisaría siempre y nadie la leería)', () => {
+    expect(huellaNoMedida('9e107d9d372bb6826bd81d3542a419d6')).toBe(false);
+    expect(huellaNoMedida('tope20')).toBe(false);
   });
 });
