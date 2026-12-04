@@ -106,6 +106,25 @@ export function esNuestro(keplerGasto: string | null | undefined, gastoPropio?: 
   return String(keplerGasto ?? '').includes(propio);
 }
 
+/**
+ * `[CB.62.25b]` ¿Este cargo es renglón de **la solicitud que el día está continuando**?
+ *
+ * ⛔⛔ **El defecto que esto cierra vivía en la FRONTERA entre dos piezas.** `[CB.62.25]` levantó el candado de
+ * la propuesta (`candadosDelDia`) para que un día con solicitud abierta pudiera escribirse, y `entregasDelDia`
+ * tiene **otro candado propio e independiente** —«la comisión X ya es renglón del gasto Y»— que seguía
+ * rechazándolo. Medido en prod el 2026-12-04: el motor vio los 16 días, los dio por `lista` y escribió
+ * **`0 de 16`**, porque los 16 morían acá, **antes** de llegar al código que sabe adoptarlos.
+ *
+ * ⭐ Levantar un candado en una pieza no lo levanta en la de al lado, y desde afuera las dos fallas se ven
+ * idénticas: «no escribió». Por eso la exención es **explícita y acotada al folio que se continúa**, igual
+ * que `esNuestro` lo es al gasto propio: cualquier OTRO documento sigue frenando el día entero.
+ */
+export function esLaQueSeContinua(keplerGasto: string | null | undefined, continuar?: { folio: string } | null): boolean {
+  const folio = String(continuar?.folio ?? '').trim();
+  if (!folio) return false;
+  return String(keplerGasto ?? '').trim() === `solicitud ${folio}`;
+}
+
 export const referenciaDelCargo = (tipo: CargoPropuesta['tipo']): string => (tipo === 'iva' ? 'IVA' : 'COMISIONES');
 
 /**
@@ -158,7 +177,7 @@ export function textoDelRenglon(clase: string | null | undefined, terminal: stri
  * tenga con qué escribirse.
  */
 export function entregasDelDia(
-  d: Pick<DiaPropuesta, 'sucursal' | 'dia_venta' | 'acreedor' | 'banco' | 'cargos'>,
+  d: Pick<DiaPropuesta, 'sucursal' | 'dia_venta' | 'acreedor' | 'banco' | 'cargos'> & Partial<Pick<DiaPropuesta, 'continuar'>>,
   p: PlantillaComisiones,
   capturadaEn: { fecha: string; hora: string },
   /**
@@ -184,7 +203,11 @@ export function entregasDelDia(
     if (!(Number(c.importe) > 0)) motivos.push(`El cargo ${c.id} no tiene importe positivo`);
     if (!String(c.cuenta ?? '').trim()) motivos.push(`El cargo ${c.id} no trae cuenta de tesorería`);
     if (c.kepler_pago) motivos.push(`El cargo ${c.id} ya tiene su pago ${c.kepler_pago} en Kepler`);
-    if (c.tipo === 'comision' && c.kepler_gasto && !esNuestro(c.kepler_gasto, gastoPropio)) {
+    // `[CB.62.25b]` Dos exenciones, las dos acotadas a UN folio: el gasto que escribimos nosotros en un retome,
+    // y la solicitud que este día está continuando. Cualquier otro documento sigue frenando el día entero.
+    if (c.tipo === 'comision' && c.kepler_gasto
+        && !esNuestro(c.kepler_gasto, gastoPropio)
+        && !esLaQueSeContinua(c.kepler_gasto, d.continuar)) {
       motivos.push(`La comisión ${c.id} ya es renglón del gasto ${c.kepler_gasto}`);
     }
   }
