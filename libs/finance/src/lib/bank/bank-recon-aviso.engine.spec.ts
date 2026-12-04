@@ -224,3 +224,44 @@ describe('[CB.62.24] decidirTerminarDeFinanzas', () => {
     }
   });
 });
+
+/**
+ * `[CB.62.30]` **La configuración de escritura es parte de la firma.**
+ *
+ * El 2026-12-04, con los dos lados del dato quietos, se abrió el tope diario de las 8 sucursales de 1 a 20
+ * y el motor contestó `sin_cambios` durante 11 minutos seguidos: 140 cargos listos ($20,077.34) esperando
+ * un permiso que ya tenían. Sólo entraron al reiniciar el pod, que borra la firma de memoria.
+ */
+describe('[CB.62.30] la firma incluye la configuración de escritura', () => {
+  const firma30 = (p: Partial<FirmaPeriodo> = {}): FirmaPeriodo =>
+    ({ ...firmaVacia, kepFilas: 10, bancoFilas: 5, cfgHuella: 'aaa', ...p });
+
+  it('cambiar SÓLO el tope (la huella) hace correr al motor, con el dato quieto', () => {
+    const antes = textoFirma(firma30({ cfgHuella: 'tope1' }));
+    const d = decidirCorrida({
+      habilitado: true, corriendo: false,
+      firma: firma30({ cfgHuella: 'tope20' }),   // el dato NO se movió: sólo la configuración
+      ultimaFirma: antes,
+    });
+    expect(d.correr).toBe(true);
+    expect(d.motivo).toBe('cambio');
+  });
+
+  it('⛔ PRUEBA NEGATIVA: con la configuración IGUAL y el dato quieto, sigue sin correr', () => {
+    const misma = firma30({ cfgHuella: 'tope20' });
+    const d = decidirCorrida({
+      habilitado: true, corriendo: false, firma: misma, ultimaFirma: textoFirma(misma),
+    });
+    expect(d.correr).toBe(false);
+    expect(d.motivo).toBe('sin_cambios');
+  });
+
+  it('⛔ la huella viaja en el texto de la firma (si no, el campo no sirve de nada)', () => {
+    expect(textoFirma(firma30({ cfgHuella: 'HUELLA-X' }))).toContain('HUELLA-X');
+    expect(textoFirma(firma30({ cfgHuella: 'a' }))).not.toBe(textoFirma(firma30({ cfgHuella: 'b' })));
+  });
+
+  it('la firma vacía trae la huella vacía, y no finge que la configuración no cambió', () => {
+    expect(firmaVacia.cfgHuella).toBe('');
+  });
+});

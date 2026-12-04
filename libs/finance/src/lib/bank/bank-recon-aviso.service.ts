@@ -421,6 +421,24 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
             trx.raw(`count(*)::text AS filas, max(bm.updated_at) AS ultimo`),
           );
       });
+      /**
+       * `[CB.62.30]` El tercer lado de la firma: **la configuración de escritura**.
+       *
+       * ⛔ Medido en prod el 2026-12-04: con los dos lados del dato quietos, abrir el tope diario de las 8
+       * sucursales de 1 a 20 no despertó al motor ni una vez en 11 minutos — el oyente evaluaba cada minuto
+       * y contestaba siempre `sin_cambios`. Los 140 cargos listos ($20,077.34) se quedaron esperando a que
+       * alguien subiera un estado de cuenta, y sólo entraron al reiniciar el pod, que borra la firma de
+       * memoria. ⭐ **Un motor que sólo mira el dato ignora que acaban de darle permiso para escribirlo.**
+       *
+       * Se firma el CONTENIDO, no `updated_at`: un cambio que no toque esa columna movería igual la huella.
+       * Son ~90 filas de configuración, así que el costo es el de los otros dos agregados.
+       */
+      const cfg = await this.knex('commercial.kepler_push_switch').first<{ huella: string | null }>(
+        this.knex.raw(`md5(coalesce(string_agg(
+             sucursal || ':' || tipo || ':' || encendida::text || ':' || coalesce(tope_dia, -1)::text,
+             '|' ORDER BY tipo, sucursal), '')) AS huella`),
+      );
+
       const iso = (v: Date | null | undefined): string => (v ? new Date(v).toISOString() : '');
       return {
         kepFilas: Number(kep?.filas ?? 0),
@@ -428,6 +446,7 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
         kepCentavos: Number(kep?.centavos ?? 0),
         bancoFilas: Number(banco?.filas ?? 0),
         bancoUltimo: iso(banco?.ultimo),
+        cfgHuella: String(cfg?.huella ?? ''),
       };
     } catch (e: unknown) {
       // Una firma que no se pudo medir NO se finge igual a la anterior: eso dejaría al motor

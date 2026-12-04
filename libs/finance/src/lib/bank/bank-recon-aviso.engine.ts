@@ -14,6 +14,12 @@ export interface FirmaPeriodo {
   kepUltima: string;
   /** Suma de importes del lado Kepler, en centavos: cambia aunque el conteo no. */
   kepCentavos: number;
+  /**
+   * `[CB.62.30]` **Huella de la configuración de escritura** (`commercial.kepler_push_switch`): qué
+   * sucursales están encendidas y con qué tope. ⛔ Sin esto, abrir un tope o encender una sucursal NO
+   * despertaba al motor: la firma sólo miraba el DATO, y el dato no se había movido.
+   */
+  cfgHuella: string;
   /** Movimientos del estado de cuenta cargados para ese periodo. */
   bancoFilas: number;
   /** Último `updated_at` visto del lado banco (`''` si no hay ninguno). */
@@ -21,12 +27,12 @@ export interface FirmaPeriodo {
 }
 
 export const firmaVacia: FirmaPeriodo = {
-  kepFilas: 0, kepUltima: '', kepCentavos: 0, bancoFilas: 0, bancoUltimo: '',
+  kepFilas: 0, kepUltima: '', kepCentavos: 0, bancoFilas: 0, bancoUltimo: '', cfgHuella: '',
 };
 
 /** Texto comparable de una firma. Dos firmas iguales = el periodo no se movió. */
 export function textoFirma(f: FirmaPeriodo): string {
-  return [f.kepFilas, f.kepUltima, f.kepCentavos, f.bancoFilas, f.bancoUltimo].join('|');
+  return [f.kepFilas, f.kepUltima, f.kepCentavos, f.bancoFilas, f.bancoUltimo, f.cfgHuella].join('|');
 }
 
 /**
