@@ -9,7 +9,22 @@
 ---
 
 ## [Unreleased]
-### Fixed — Comisiones: el automatismo corría bien sobre una ventana que no alcanzaba al trabajo (CB.62.24 · 2026-12-04 · en código, sin soltar)
+
+### Added — Comisiones: la solicitud que Finanzas dejó abierta se continúa, no se borra (CB.62.25 · 2026-12-04 · en prod, apagado)
+
+- Hasta hoy, un día cuyas comisiones Finanzas ya había provisionado se quedaba frenado para siempre: el
+  sistema veía «ya hay un documento de otra área» y, con razón, se negaba a escribir encima. Medido el
+  2026-12-04, eso eran **16 días y $7,926.53** — y en ninguno había nada mal: sólo faltaba el paso que
+  convierte la provisión en gasto.
+- Ahora la Suite **continúa esa solicitud** en vez de frenarse: le escribe el gasto que la cierra y sus
+  pagos, sin crear un documento paralelo. Es la diferencia entre **incompleto** y **equivocado**, y queda
+  dicha en la pantalla para que nadie ofrezca borrar lo que está bien.
+- Sólo ocurre cuando el día está intacto: ni un pago capturado, ningún gasto previo, y una sola solicitud
+  que cubra todas las comisiones del día. Ante cualquier otra cosa no hace nada y lo dice.
+- **Nace apagado.** Escribirle un gasto a un documento de otra área se enciende después de revisar un
+  primer caso renglón por renglón, no por desplegar.
+
+### Fixed — Comisiones: el automatismo corría bien sobre una ventana que no alcanzaba al trabajo (CB.62.24 · 2026-12-04 · en prod)
 - La Suite ya escribía las comisiones **al llegar el dato, sin reloj ni botón** (CB.62.20). Medido el 4-dic, llevaba semanas escribiendo **«0 de 0» en cada aviso**: miraba los **catorce** días por omisión de la propuesta, y en esos catorce no quedaba ni un día listo. El trabajo estaba más atrás. Un motor que corre sobre una ventana demasiado corta **se lee como un motor sin nada que hacer**, y el log lo decía con esas mismas palabras.
 - Ahora la ventana es **75 días**, configurable con `COMISIONES_AUTO_DIAS` y topada a 180 para que una variable mal escrita no mande a leer un año de descarga en cada aviso. El log dice de cuántos días habla.
 - **Terminar los gastos que capturó Finanzas también es automático** (`ENABLE_COMISIONES_TERMINAR_AUTO`, dial propio y separado). Hasta ayer pedía que una persona apretara un botón y, medido, **nadie lo apretó nunca**: diez gastos sanos por $10,229.91 llevaban semanas esperando sólo su pago.
