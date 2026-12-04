@@ -270,7 +270,15 @@ async function main() {
     const acr = await svc.buscarAcreedores(SUC, 'acreedor prueba');
     check(acr.length === 1 && acr[0].clave === ACR && acr[0].rfc === 'XAXX010101000', 'acreedores: «acreedor prueba» encuentra al acreedor de prueba con su RFC', acr);
     const claves = (await svc.buscarAcreedores(SUC, 'pgp122')).map((a) => a.clave);
-    check(claves.includes(ACR) && !claves.includes('GN001') && !claves.includes('GB010'), 'acreedores: la nómina (GN001) y las comisiones (GB…) no se ofrecen', claves);
+    /*
+     * `[PGP.122.22]` La nómina (GN001) SÍ se ofrece desde el 2026-12-04 (Edgar: «que puedan subir las
+     * nóminas»); las comisiones bancarias (GB…) siguen fuera. Y `[PGP.122.21]`: lo que queda fuera YA
+     * NO desaparece — sale marcado con su motivo, porque un filtro no puede explicar lo que se llevó.
+     */
+    check(claves.includes(ACR) && claves.includes('GN001'), 'acreedores: la nómina (GN001) se ofrece', claves);
+    const gb = (await svc.buscarAcreedores(SUC, 'GB010')).find((a) => a.clave === 'GB010');
+    check(!!gb && !!gb.fuera_de_alcance && /estado de cuenta/i.test(gb.fuera_de_alcance),
+      'acreedores: una comisión bancaria sale VISIBLE y con su motivo, no desaparece', gb);
     // Una solicitud anterior al mismo acreedor, ya en Kepler (ODS): de ahí sale «como la última vez».
     const hace10 = diasDesde(hoy, -10);
     await sembrar('kdm1', [{ sucursal: SUC, c1: SUC, c2: 'X', c3: 'A', c4: 15, c5: 1, c6: '0989999', c9: hace10, c10: ACR, c16: 58, c43: 'A', c48: 'ANA', c67: '01ANA', c68: hace10, c69: '09:30' }]);
@@ -339,7 +347,9 @@ async function main() {
       }
       check(st === 400 && re.test(msg), label, { st, msg });
     };
-    await no({ acreedor: 'GN001' }, /nómina/i, 'la nómina (GN001) → 400: tiene su propio flujo');
+    // `[PGP.122.22]` La nómina ya NO rebota: entra como cualquier acreedor de gasto. La negativa del
+    // alcance la sostiene ahora una comisión bancaria, que sigue fuera.
+    await no({ acreedor: 'GB010' }, /comisiones bancarias|estado de cuenta/i, 'una comisión bancaria (GB…) → 400: la arma el estado de cuenta');
     await no({ renglones: [{ concepto: C_SUA, proyecto: PROYECTO, departamento: DEPTO, importe: 100 }] }, /Contabilidad/, 'el concepto del SUA (601-015) sin la clave de Contabilidad → 400 ([PGP.122.19], DS60)');
     await no({ renglones: [{ concepto: C_GASTO, proyecto: '8-88-88-88', departamento: DEPTO, importe: 100 }] }, /proyecto 8-88-88-88 no está en el catálogo/, 'un proyecto que la sucursal no tiene → 400');
     await no({ files: [] }, /evidencia|comprobante|foto|archivo/i, 'sin archivo y sin factura del SAT → 400: falta la evidencia');
