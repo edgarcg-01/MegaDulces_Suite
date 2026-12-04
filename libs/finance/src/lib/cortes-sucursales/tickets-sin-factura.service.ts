@@ -207,7 +207,7 @@ export class TicketsSinFacturaService {
     const ticketsDto: TicketSinFacturaDto[] = delDia.map(({ t, simulacion, fila }) => ({
       caja: t.caja, folio: t.folio, documento: t.documento, fecha: t.fecha, estado: t.estado, total: t.total, iva: t.iva, ieps: t.ieps,
       saldo: t.saldo, renglones: t.renglones, en_factura: t.en_factura, clase: t.clase, importe_sin_factura: t.importe_sin_factura,
-      simulacion, conversion: fila ? conversionDto(fila) : null,
+      sin_costo: t.sin_costo, simulacion, conversion: fila ? conversionDto(fila) : null,
     }));
     // Lo que ya convirtió la Suite y el ODS ya no ve sin factura (está en F): aparte, con lo que guarda la bitácora.
     const yaConvertidos = filas.filter((f) => !vistos.has(llaveFila(f))).map((f) => ({

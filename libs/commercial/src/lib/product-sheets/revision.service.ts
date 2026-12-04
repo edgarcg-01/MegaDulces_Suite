@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import type { Knex } from 'knex';
 import type {
   CoberturaLevantamiento, FichaPublicada, FichasPublicadas, LevantamientoPeldano, RevisionBandeja, RevisionDecisionDto,
-  RevisionDecisionRespuesta, RevisionFicha, RevisionMotivo, LevantamientoDetalleTipo,
+  RevisionDecisionRespuesta, RevisionFicha, RevisionMotivo, LevantamientoDetalleTipo, RevisionRostroDto, RevisionRostroRespuesta,
 } from '@megadulces/contracts';
 import { ObjectStorageService, TenantContextService, TenantKnexService, orPorCodigoDeBarras } from '@megadulces/platform-core';
 import { kdiiPorSku } from '../shared/kdii-lectura';
@@ -10,6 +10,7 @@ import type { KdiiFila, Peldano } from '../shared/kdii-codigo';
 import { leerConfigLector } from './ia/lector.config';
 import type { LecturaGuardada } from './ia/lectura-foto.contract';
 import { fichaLista } from './ia/lector-worker.service';
+import { PurgaRostros, RepoRostros } from './ia/rostros';
 import { decidirRevision, ESTADOS_CON_FICHA, ESTADOS_EN_REVISION, motivosDeRevision, ordenDeFoto, sinFotoReal, type FotoFicha } from './levantamiento.rules';
 import { COBERTURA_LEVANTAMIENTO_SQL, NO_FISICO_REGEX } from './levantamiento.sql';
 import type { Quien } from './levantamiento.service';
@@ -371,5 +372,52 @@ export class RevisionService {
       );
       return { id, status: r.borrar ? 'descartada' : String(r.status) };
     });
+  }
+
+  /** Costura: la prueba sustituye la purga (bucket y repo en memoria). */
+  protected purgaRostros(): PurgaRostros {
+    return new PurgaRostros((fn) => this.tk.run(fn), this.storage);
+  }
+  protected repoRostros = new RepoRostros();
+
+  /**
+   * `[NP.7.F.3]` «Tiene un rostro»: quita esa foto de la ficha (y de toda ficha del tenant con los mismos bytes), la
+   * manda a `recapturar` con la nota para quien la levantó y la borra del almacén (sólo bajo `levantamiento/`). Lo que
+   * el almacén no borre ahora lo reintenta el lector cada 5 min (`rostros.ts`). Cualquiera con la clave de la bandeja
+   * puede marcarla, también quien la levantó: quitar una cara nunca suma a nadie.
+   */
+  async marcarRostro(quien: Quien, id: string, dto: RevisionRostroDto): Promise<RevisionRostroRespuesta> {
+    const cara = String(dto?.face ?? '').trim();
+    if (!cara) throw new BadRequestException('Elige la foto en la que sale la persona.');
+    const tenant = this.tenantCtx.requireTenantId();
+    const foto = await this.tk.run(async (trx: Knex.Transaction) => {
+      const f = await trx('catalog.product_sheets').where({ id, tenant_id: tenant, origin: 'levantamiento' }).whereNull('deleted_at')
+        .first('status', 'photos', trx.raw(`sheet ->> 'principal' AS principal`));
+      if (!f) throw new NotFoundException('No encontramos esa ficha.');
+      if (!ESTADOS_EN_REVISION.includes(f.status)) throw new ConflictException('Esta ficha ya no está en revisión.');
+      const principal = (f.principal ?? 'base') as string;
+      const p = ((f.photos ?? []) as FotoFicha[]).find((x) => x.peldano === principal && x.cara === cara && !!x.storage_key);
+      if (!p) throw new NotFoundException('Esa foto ya no está en la ficha.');
+      return p;
+    });
+    const esLaFoto = (x: FotoFicha): boolean => (foto.sha256 ? x.sha256 === foto.sha256 : x.storage_key === foto.storage_key);
+    const otras = foto.sha256
+      ? (await this.tk.run((trx: Knex.Transaction) => this.repoRostros.fichasConShas(trx, tenant, [foto.sha256!]))).filter((x) => x !== id)
+      : [];
+    const purga = this.purgaRostros();
+    // La marcada primero: si las demás fallan, la que la persona está viendo ya salió de la bandeja.
+    const r = await purga.purgar(tenant, [id, ...otras], esLaFoto, 'manual', { userId: quien.userId, username: quien.username });
+    if (!r.fichas) throw new ConflictException('Esa foto ya no está en la ficha.');
+    const b = await purga.borrarPendientes(tenant);
+    const borradas = new Set(b.llaves_borradas);
+    const status = await this.tk.run(async (trx: Knex.Transaction) =>
+      String((await trx('catalog.product_sheets').where({ id, tenant_id: tenant }).first('status'))?.status ?? 'recapturar'));
+    // Sólo las de ESTA marca (el barrido también reintenta las de antes, y ésas no son de esta respuesta).
+    const mias = r.borrados.filter((x) => !!x.storage_key);
+    return {
+      id, status, sheets_changed: r.fichas,
+      deleted: mias.filter((x) => borradas.has(x.storage_key!)).length,
+      pending: mias.filter((x) => !borradas.has(x.storage_key!)).length,
+    };
   }
 }

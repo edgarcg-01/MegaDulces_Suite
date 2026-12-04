@@ -443,6 +443,121 @@ Sacar la cita ES emparejar: no hay cita sin facturas emparejadas.
 **Qué NO incluye:** la aplicación ni la cuenta por pagar (`[PQ.114]`, ⏸️); la lista de precios del
 proveedor (DP4, después); pagos y estado de cuenta en el portal (eso es PGP); devoluciones `X-D-40`.
 
+### 4b. La pantalla de `[PQ.151]`, por escrito antes de construirla (`diseno` §0a, 2026-12-02)
+
+Medido en prod en sólo lectura el 2026-12-02, una consulta a la vez (scripts en el scratch de la sesión, fuera del repo).
+
+**1. Propósito.** Cerrar UN acto: que una factura del proveedor quede emparejada con sus OC (el aviso confirmado)
+antes de que llegue el camión. La frase: *«¿qué trae esta factura de mis órdenes?»*.
+
+**2. Quién entra.** Compras (escalón A). En 30 días el detalle de una OC abierta se abrió **1,006 veces en 25 días**
+(compras, compras_operaciones, gerente_compras, auxiliar_compras, encargado y auxiliar de tienda, facturación,
+finanzas, dirección), y el seguimiento lo registran compras_operaciones y gerente_compras (262 veces en 17 días). La
+llave `COMPRAS_AVISO_ENTREGA` está sin repartir: a quién va es de Edgar (regla 20). Propuesta: los dos puestos que dan
+seguimiento.
+
+**3. El estado real.**
+- **La sucursal no sale de la factura.** De 1,931 pares (factura, sucursal posible) de 30 días, **1,777** son de
+  facturas cuyo proveedor tiene OC abiertas en más de una sucursal. Contra la verdad (502 facturas ya aplicadas, la
+  sucursal de su `X-A-20`): con dos o más candidatas (320), la regla «sus productos están en las OC de esa sucursal»
+  decide en 122 y acierta en 101; «la sucursal de la última OC» acierta en 130 de 320; el azar, en 87. Ninguna alcanza
+  para decidir sola. **Por eso se entra desde una OC**, donde la sucursal y el proveedor ya están dichos.
+- **El margen.** De 982 facturas aplicadas (60 días), **181 (18 %) ya estaban aplicadas en Kepler cuando llegaron a la
+  Suite** y 349 (36 %) se aplicaron el mismo día; mediana 0 días, p90 4.9. Con nuestra descarga del SAT, el escalón A
+  llega a tiempo a cerca de la mitad de las facturas; la otra mitad es del escalón B (punto 12).
+- **Cuánto lista una OC.** De 338 pares (sucursal, proveedor con OC abierta), 94 tienen alguna factura de 15 días sin
+  aplicar: mediana 2, p90 7, máximo 18. La lista cabe en el panel de la OC.
+- **Qué propone.** En el humo del 2026-12-01 (punto 16), el 53 % de los conceptos no tiene equivalencia aprendida, 17
+  de 173 no traen código y ninguna factura pasa sola. La pantalla vive de la liga a mano (renglón + factor), así que
+  **el factor se comprueba con el precio antes de confirmar**.
+- **El documento.** De las 1,278 facturas recibidas de 30 días, la Suite tiene el XML de las 1,278 y el PDF de
+  ninguna: «Ver la factura» baja el XML y lo dice.
+
+**4. Qué ve, en qué orden.** (a) En el detalle de la OC (el panel que ya existe en Órdenes abiertas), «Facturas del
+proveedor, 15 días»: las que faltan por emparejar, la más nueva primero (folio, fecha, total con IVA, «Emparejar»);
+las emparejadas, con su aviso; las que Kepler ya aplicó, en una línea con su conteo. (b) La página de emparejar:
+arriba la factura y contra qué proveedor y sucursal se compara; el veredicto en una línea («4 de 12 van solos a su
+OC · 8 piden tu decisión»); los conceptos en el orden del XML, cada uno con su renglón de OC, la cantidad en la unidad
+de la OC, el precio facturado contra el de la OC (sin impuestos) y el estado en palabras; un solo botón,
+«Confirmar aviso». Abajo, lo que queda por surtir de cada renglón de OC después de esta factura.
+
+**5. Qué no ve.**
+
+| Pieza | Decisión | Por qué |
+|---|---|---|
+| Facturas de otros proveedores | fuera | la página es de UNA factura contra las OC de su proveedor |
+| La escala y la ficha (`c81`/`c84`) | sólo si fallan | el estado lo dice en palabras («la OC y la factura no están en la misma unidad y la ficha no lo resuelve») |
+| La equivalencia aprendida en detalle | fuera | se ve su efecto: el renglón propuesto y el factor |
+| Las facturas ya aplicadas en Kepler | una línea con su conteo | no hay nada que emparejar; listarlas sería ruido |
+
+**6. El mapa de desglose.**
+
+| Cifra | Se abre en | Qué contiene | Endpoint |
+|---|---|---|---|
+| «N por emparejar» (panel de la OC) | la lista, en el mismo panel | folio, fecha, total con IVA, aviso | `GET compras/avisos-entrega/facturas` (nuevo) |
+| El total de la factura | «Ver la factura» | el XML | `GET compras/avisos-entrega/facturas/:uuid/xml` (nuevo) |
+| La cantidad y el precio de un concepto | su fila | la cantidad facturada × factor, en la unidad de la OC; el precio de la factura contra el de la OC | `GET …/propuesta`, `POST …/evaluar` (nuevo) |
+| Lo pendiente de un renglón de OC | «Lo que queda por surtir» | pedido − recibido en vales vivos − en camino − lo que toma esta factura | `GET …/propuesta` |
+| Un aviso confirmado | su página | la factura y cada concepto con lo que se confirmó; cancelar | `GET …/:id` |
+
+**7. Accesibilidad.** Todo se hace con el teclado: el renglón se elige en un selector con búsqueda por SKU, producto o
+folio de OC; el factor es un campo numérico que acepta coma de miles; Enter no confirma. El estado va en palabras,
+nunca sólo en color. Al ligar a mano, la pregunta del factor dice las dos unidades («¿cuántas PZA de la OC trae cada
+CJ facturada?») y el resultado se ve antes de confirmar.
+
+**8. Ligas.** Viene de la OC (Órdenes abiertas) y de la factura del SAT (`fiscal.cfdis`). Va al aviso guardado, a lo
+«en camino» de la OC (`[PQ.152]`) y al Andén (`[PQ.153]`). En cada concepto se ve el folio y el renglón de la OC; arriba,
+el folio y el UUID de la factura.
+
+**9. ¿Le toca a esta pantalla?** Emparejar sí (Compras). Recibir es del Andén (`[PQ.153]`); cancelar el saldo de la OC
+ya vive en su detalle (`[PQ.110]`); la lista de precios es `[PQ.155]`.
+
+**10. La maqueta.**
+
+```
+Compras › Órdenes abiertas › Emparejar factura                                     [Volver a la orden]
+Factura A-1234 · 28/11/26 · $48,210.55 con IVA · SAT sin confirmar · Ver la factura (XML)
+Contra las OC abiertas de <proveedor> en <sucursal>. No escribe en Kepler.
+──────────────────────────────────────────────────────────────────────────────────────────────────────
+4 de 12 conceptos van solos a su orden · 8 piden tu decisión
+──────────────────────────────────────────────────────────────────────────────────────────────────────
+# Concepto (del proveedor)      Facturado  Renglón de la OC                       En la OC     Precio sin imp.     Estado
+1 GP1K Gomita panda 1 kg         5 CJ      [08-234 · r3 · 12345 Gomita panda ▾]   60 PZA        20.00 · OC 20.00   Va sola
+2 —    Bolsa regalo              10 PZA    [Sin liga ▾]                            —             —                  Sin código: elige su renglón
+3 X77  Paleta mango               2 CJ     [08-234 · r5 · 4567 Paleta mango ▾]    ¿Cuántas PZA trae cada CJ? [ 24 ]  48 PZA · 3.10 · OC 3.10  Ligado a mano
+…                                                                                              [Confirmar aviso]
+Lo que queda por surtir (renglones de las OC de este proveedor en la sucursal)
+```
+
+**11. Criterios de aceptación.** Carga con datos reales en menos de 1 s (humo: mediana 202 ms); cada concepto se liga,
+se cambia y se deja sin liga con el teclado; un factor mal escrito se ve como «precio distinto» **antes** de
+confirmar; salir con cambios sin guardar pregunta; un doble clic en Confirmar manda uno; 44 px al dedo; contraste AA;
+prueba visual en los tres perfiles.
+
+**12. Lo que la interfaz NO puede resolver.** (a) La sucursal de una factura que no se abre desde una OC (medido en el
+punto 3). (b) La factura que llega tarde: el 18 % ya está aplicada al llegar; es del escalón B (`[PQ.154]`, DP1). (c) La
+llave sin repartir (Edgar). (d) El vale ya capturado y todavía sin aplicar: la OC ya descontó esa mercancía y el concepto
+sale «excede lo pendiente»; sin la liga vale ↔ factura (24 %) no se distingue. (e) El factor escrito a mano se guarda
+contra la unidad de la OC (la escala sale «misma»); aprender de él es §4.7, después.
+
+**Revisión independiente antes del PR (2026-12-03).** Una revisión del diff con ojos frescos encontró cinco cosas; se
+verificaron una por una y se corrigieron, cada una con su prueba y su mutante en rojo (7 de 7):
+- **El campo del factor perdía el cursor entre tecla y tecla** («24» llegaba como «2»): la tabla rehacía todas sus filas
+  en cada cambio. Ahora sigue a cada concepto (`rowTrackBy`). La prueba visual lo midió tecleando de verdad, letra por
+  letra: con el código de antes, `{"valor":"2","foco":false}`.
+- **Una fila cambiada mostraba el resultado de la propuesta mientras se revisaba**, y si la revisión fallaba se quedaba
+  así: «Cuadra con su orden» para un renglón de otro producto. Ahora dice «Revisando…» (y «Sin revisar» si falla), no
+  cuenta en la tira ni le resta a lo que queda por surtir.
+- **El XML se bajaba de cualquier factura recibida del tenant** con la llave de avisos (lo de `FISCAL_CFDI_VER`). Ahora
+  sólo de las facturas del proveedor con que se empareja.
+- **La lista del proveedor junta los RFC que la Suite aprendió de la liga «folio + total» de `[PQ.150]`**, que no usa
+  RFC. Medido en prod: de 192 proveedores con OC abierta, 16 tienen aprendido un RFC distinto al de Kepler y por ahí
+  entran **33 de 295** facturas de 15 días; puede ser otra razón social del proveedor o una liga equivocada. Quitar esa
+  fuente dejaría sin lista a los 47 proveedores sin RFC en Kepler, así que la fila **lo dice**: «emitida con el RFC …,
+  que no es el de Kepler».
+- El 404 del XML llegaba como Blob y se leía «estado 404» en vez de su porqué; volver a lo propuesto dejaba el error de
+  una revisión anterior con «Reintentar».
+
 ## 5. Decisiones a firmar
 
 > **Respondidas por Francisco (Compras) el 2026-11-24; falta que Edgar las ratifique:**
@@ -565,6 +680,8 @@ recibido (hoy 24 %). **Esfuerzo:** C0 S; equivalencias M; aviso + pantalla M–L
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-03 | **`[PQ.151]` revisión independiente antes del PR** (§4b): cinco hallazgos verificados y corregidos con su prueba y su mutante (7 de 7): el factor perdía el cursor entre teclas, una fila cambiada mostraba un resultado ajeno, el XML de cualquier factura, el RFC aprendido por «folio + total» se dice en la fila (33 de 295 facturas), y dos mensajes. Antes, la copia limpia del PR destapó una prueba que fallaba de las 18:00 a la medianoche (días en UTC contra días de México) | Claude |
+| 2026-12-02 | **`[PQ.151]` 🧪 la pantalla** (en local, §4b): el diseño por escrito con lo medido (la sucursal no sale de la factura → se entra desde la OC; 18 % ya aplicadas al llegar), lo que la API no tenía (la lista de facturas del proveedor, evaluar sin guardar, el XML) y las dos vistas: «Facturas del proveedor» en el detalle de la OC y «Emparejar factura» / el aviso guardado. Probado: contrato 44, arranque 17, contra Postgres real 14/14, vista 18, mutantes 10/10 del servidor y 8/8 de la vista, visual en 3 perfiles + oscuro sin fallas. Espera a que se fusione #677; la llave sigue sin repartir | Claude |
 | 2026-12-01 | **`[PQ.149]` revisión independiente antes del PR** (punto 16): sin nada que bloquee; cinco defectos chicos corregidos con su prueba y su mutante (5 de 5 en rojo): el concepto sin código ya se puede ligar a mano, el factor a mano va de 0.0001 a 100,000 (1e13 era un 500), sin la historia calculada el proveedor ya no sale repetido por sucursal ni la propuesta truena, y el motivo de cancelar se cuenta en caracteres como en la base. Antes, la compuerta `spec-vivo` marcó el import de `vitest` del spec del contrato (con `globals: true` un spec así no carga; se quitó como en los specs vecinos) | Claude |
 | 2026-12-01 | **`[PQ.149]` 🔨 tramo 4, la API** (en local, punto 16): `compras/avisos-entrega` — proponer (no escribe), confirmar, ver y cancelar — con la llave `COMPRAS_AVISO_ENTREGA` sin repartir (Edgar, DP1). El proveedor sale del RFC (578 de 1,232 facturas de 30 días llevan a uno solo con OC); OC abiertas N·A·R de 120 días; cada concepto al renglón de su producto con el mejor estado. Contrato 37 pruebas y 9 mutantes, arranque 14, **contra Postgres real 9/9 con el payload de la pantalla** (sólo local) y 10 de 10 mutantes del repo; la tabla ganó `oc_pending_before`. Humo en prod (sólo lectura, 20 facturas de la 08): 0 errores, 202 ms de mediana, 53 % de conceptos sin equivalencia aprendida | Claude |
 | 2026-12-01 | **`[PQ.149]` 🔨 tramo 3, las tablas del aviso** (en local, mig `20261201194952`, punto 15): el aviso apunta a su factura en `fiscal.cfdis` sin copiarla (las 2,333 recibidas de 60 días traen XML), un aviso vivo por factura, renglones inmutables con la decisión y su foto, y la vista de lo en camino que dice NULL en vez de sumar lo que no se sabe. `test-newdb-pq149-aviso` 63/0/0 contra la base vacía del CI como `app_runtime`; 14 de 14 mutantes en rojo. Queda declarado el doble conteo con un vale capturado a mano hasta `[PQ.153]`. Antes, tramos 1 y 2: las reglas puras (puntos 13 y 14) | Claude |

@@ -56,6 +56,22 @@ export interface ParticipanteNormalizado {
   readonly area: AreaParticipante | null;
   readonly name: string | null;
   readonly job_title: string | null;
+  /** `[PQ.3.12]` Sólo del proveedor: su correo para la invitación, en minúsculas. */
+  readonly email: string | null;
+}
+
+/** `[PQ.3.12]` El mismo patrón que `users_email_fmt_ck` y `supplier_meeting_participants_email_chk`. */
+export const CORREO_VALIDO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** Un correo opcional: vacío = `null`; en minúsculas; con su formato y su tope, o rechazado con el nombre de quién es. */
+export function correoOpcional(v: unknown, de: string): string | null {
+  if (v == null) return null;
+  if (typeof v !== 'string') throw invalida(`El correo de ${de} debe ser texto.`);
+  const c = v.trim().toLowerCase();
+  if (!c) return null;
+  if (c.length > LIMITES_REUNION.correo) throw invalida(`El correo de ${de}: máximo ${LIMITES_REUNION.correo} caracteres.`);
+  if (!CORREO_VALIDO.test(c)) throw invalida(`El correo de ${de} no tiene la forma nombre@dominio.mx.`);
+  return c;
 }
 
 export interface ReunionNormalizada {
@@ -96,13 +112,15 @@ export function validarParticipantes(xs: unknown): ParticipanteNormalizado[] {
       if (!AREAS_PARTICIPANTE.includes(p.area as AreaParticipante)) throw invalida('Elige el área de cada persona de Mega Dulces.');
       if (usuarios.has(user_id)) throw invalida('Una persona está dos veces en la reunión.');
       usuarios.add(user_id);
-      return { id, side: 'internal', user_id, area: p.area as AreaParticipante, name: null, job_title: null };
+      // `[PQ.3.12]` El correo de Mega Dulces es el de su usuario (DC63): no se captura en la reunión.
+      if (typeof p.email === 'string' && p.email.trim()) throw invalida('El correo de una persona de Mega Dulces es el de su usuario: no se captura en la reunión.');
+      return { id, side: 'internal', user_id, area: p.area as AreaParticipante, name: null, job_title: null, email: null };
     }
     if (p.side === 'supplier') {
       const name = opcional(p.name, LIMITES_REUNION.nombre, 'El nombre de quien va por el proveedor');
       if (!name) throw invalida('Escribe el nombre de quien va por el proveedor.');
       const job_title = opcional(p.job_title, LIMITES_REUNION.puesto, 'El puesto');
-      return { id, side: 'supplier', user_id: null, area: null, name, job_title };
+      return { id, side: 'supplier', user_id: null, area: null, name, job_title, email: correoOpcional(p.email, name) };
     }
     throw invalida('Cada participante es de Mega Dulces o del proveedor.');
   });
@@ -240,11 +258,13 @@ export interface ParticipanteGuardado {
   readonly area: AreaParticipante | null;
   readonly name: string | null;
   readonly job_title: string | null;
+  /** `[PQ.3.12]` */
+  readonly email?: string | null;
 }
 
 const mismo = (g: ParticipanteGuardado, p: ParticipanteNormalizado) =>
   g.side === p.side && (g.user_id ?? null) === p.user_id && (g.area ?? null) === p.area
-  && (g.name ?? null) === p.name && (g.job_title ?? null) === p.job_title;
+  && (g.name ?? null) === p.name && (g.job_title ?? null) === p.job_title && (g.email ?? null) === p.email;
 
 /**
  * Al editar, la lista que llega es la COMPLETA. Un renglón de participante no se cambia: el que falta se quita (con

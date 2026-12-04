@@ -30,6 +30,9 @@ import type { KdiiFila } from '../../shared/kdii-codigo';
 import { AnthropicService } from '@megadulces/platform-core';
 import { ProductSheetsModule } from '../product-sheets.module';
 import { LectorFotoService, TIMEOUT_MS } from './lector-foto.service';
+import { AlmacenFalso, RepoRostrosMem, type FichaRostroMem } from './rostros.mem';
+import type { CostoIa } from './costo-ia';
+import type { latirCron } from '@megadulces/platform-core';
 
 // ── Datos de prueba ─────────────────────────────────────────────────────────────────────────────
 
@@ -58,6 +61,8 @@ const fechaMx = (d: Date | string) => new Intl.DateTimeFormat('en-CA', { timeZon
 interface FichaMem {
   id: string; sku: string; branch_code: string; status: string; deleted: boolean; principal: string;
   photos: FotoDeFicha[]; ai_raw: AiRawV1 | null;
+  /** `[NP.7.F.3]` Lo que la purga de rostros escribe (`fotos_anteriores`, `rostros_borrados`, `revisiones`). */
+  sheet?: Record<string, unknown>;
 }
 
 function ficha(id: string, shas: string[], o: Partial<FichaMem> = {}): FichaMem {
@@ -150,6 +155,9 @@ function knexFalso(candadoLibre = true) {
 let JPEG_URI = '';
 class StorageFalso {
   pedidas: string[] = [];
+  /** `[NP.7.F.3]` El borrado: lo que se pidió borrar y lo que falla. */
+  readonly almacen = new AlmacenFalso();
+  removeChecked(key: string) { return this.almacen.removeChecked(key); }
   respuestas = new Map<string, string | null>();
   /** Se corre en cada descarga (la prueba del reloj lo usa para «gastar» tiempo al bajar la foto). */
   alPedir: (() => void) | null = null;
@@ -242,9 +250,22 @@ class WorkerPrueba extends LectorFotosWorker {
   llave: boolean | null = null;
   /** `null` = reloj real; un número = reloj simulado en ms, que `esperar` adelanta. */
   relojMs: number | null = null;
+  /** `[NP.7.F.3]` Los latidos que escribiría la corrida (sin base). */
+  latidos: Array<Parameters<typeof latirCron>[1]> = [];
   constructor(knex: unknown, storage: StorageFalso, lector: LectorFalso | LectorFotoService, repo: RepoMem) {
     super(knex as never, storage as never, lector as never);
     this.repo = repo;
+    this.repoRostros = new RepoRostrosMem(() => repo.fichas as unknown as FichaRostroMem[]);
+  }
+  protected override latir(l: Parameters<typeof latirCron>[1]): Promise<boolean> { this.latidos.push(l); return Promise.resolve(true); }
+  /** El costo, con la misma definición que `COSTO_IA_SQL`, sobre las fichas en memoria. */
+  protected override costoIa(): Promise<CostoIa> {
+    const fichas = (this.repo as RepoMem).fichas;
+    const pagadas = fichas.flatMap((f) => Object.values(f.ai_raw?.lecturas ?? {})).filter((l) => !!l.uso);
+    return Promise.resolve({
+      llamadas: pagadas.length, sin_precio: pagadas.filter((l) => l.uso!.costo_usd == null).length,
+      gastado_usd: pagadas.reduce((a, l) => a + (l.uso!.costo_usd ?? 0), 0), fichas_analizadas: fichas.filter((f) => !!f.ai_raw?.propuesta).length,
+    });
   }
   protected override config(): ConfigLector { return this.cfg; }
   protected override esperar(ms: number): Promise<void> {
@@ -307,16 +328,22 @@ describe('[NP.7.L.11d] arranque (lección de #414)', () => {
 // ── Apagada ─────────────────────────────────────────────────────────────────────────────────────
 
 describe('[NP.7.L.11d] apagada (D6 sin firmar)', () => {
-  it('cero consultas a la base, cero llamadas al lector, cero descargas del bucket', async () => {
-    const { w, k, repo, storage, lector } = armar({ cfg: { habilitada: false }, fichas: [ficha('A', ['a1', 'a2'])] });
+  it('cero llamadas al lector, cero descargas del bucket, ninguna lectura; pero barre rostros y LATE (NP.7.F.3)', async () => {
+    const { w, repo, storage, lector } = armar({ cfg: { habilitada: false }, fichas: [ficha('A', ['a1', 'a2'])] });
     const r = await w.procesar('cron');
     expect(r.estado).toBe('apagada');
     expect(r.pendientes_restantes).toBeNull();
-    expect(k.transacciones).toBe(0);
-    expect(k.consultas).toHaveLength(0);
+    // La parte de la IA no toca nada: ni pendientes, ni tope, ni lecturas.
     expect(repo.consultas).toBe(0);
     expect(storage.pedidas).toHaveLength(0);
     expect(lector.llamadas).toBe(0);
+    expect(repo.fichas[0].ai_raw).toBeNull();
+    // El barrido sí corre (una persona marca rostros con la IA apagada) y el latido dice por qué cero es normal.
+    expect(r.rostros).toMatchObject({ fichas: 0, borrados: 0, pendientes: 0 });
+    expect(w.latidos).toHaveLength(1);
+    expect(w.latidos[0]).toMatchObject({ jobKey: 'np7_lector_fotos', rowsAffected: 0, fallas: [] });
+    expect(w.latidos[0].ceroEsOk).toContain('IA apagada');
+    expect(w.latidos[0].note).toContain('costo de IA: ninguna llamada pagada todavía');
   });
 
   it('el cron nunca relanza (registra y sigue)', async () => {
@@ -337,13 +364,21 @@ describe('[NP.7.L.11d] una sola corrida', () => {
     expect(k.candadosSoltados).toBe(1);
   });
 
-  it('sin sharp no hay recorte y no sale ninguna foto', async () => {
-    const { w, lector, k } = armar({ fichas: [ficha('A', ['a1'])] });
+  it('sin sharp no hay recorte y no sale ninguna foto; con la IA encendida el latido sale en ROJO', async () => {
+    const { w, lector, repo, storage } = armar({ fichas: [ficha('A', ['a1'])] });
     w.conSharp = false;
     const r = await w.procesar();
     expect(r.estado).toBe('sin_preparacion');
     expect(lector.llamadas).toBe(0);
-    expect(k.transacciones).toBe(0);
+    expect(repo.consultas).toBe(0);
+    expect(storage.pedidas).toHaveLength(0);
+    expect(w.latidos[0].fallas).toEqual(['IA encendida y sharp no está disponible: no se lee ninguna foto']);
+  });
+
+  it('control: si otra instancia tiene el candado no se late (el que lo tiene late por los dos)', async () => {
+    const { w } = armar({ candadoLibre: false });
+    await w.procesar();
+    expect(w.latidos).toHaveLength(0);
   });
 
   it('dos corridas a la vez en el mismo proceso: la segunda sale «ocupado»', async () => {
@@ -552,11 +587,11 @@ describe('[NP.7.L.11d] revisión: error de configuración con el LectorFotoServi
   it('sin llave: «sin_llave» sin tocar la base; y si esa compuerta se saltara, el lector lanza y no se guarda nada', async () => {
     const { t, real } = lectorReal();
     t.hasApiKey = false;
-    const { w, repo, k } = armar({ lectorReal: real, fichas: [ficha('A', ['a1', 'a2'])] });
+    const { w, repo } = armar({ lectorReal: real, fichas: [ficha('A', ['a1', 'a2'])] });
     const r = await w.procesar();
     expect(r.estado).toBe('sin_llave');
-    expect(k.transacciones).toBe(0);
     expect(repo.consultas).toBe(0);
+    expect(w.latidos[0].fallas).toEqual(['IA encendida y falta ANTHROPIC_API_KEY: no se lee ninguna foto']);
     // Defensa en profundidad: la compuerta de arriba forzada a «sí hay llave».
     w.llave = true;
     const r2 = await w.procesar();
@@ -631,8 +666,8 @@ function asignaSoloAiRaw(sql: string): boolean {
   return /^\s*ai_raw\s*=/.test(set) && !/\b(sheet|status|photos|updated_at|updated_by|deleted_at|superseded_at)\s*=/i.test(set);
 }
 
-describe('[NP.7.L.11d] nunca escribe sheet, status ni photos', () => {
-  it('las únicas escrituras del worker son dos UPDATE que asignan sólo ai_raw; ningún INSERT ni DELETE', () => {
+describe('[NP.7.L.11d] la LECTURA nunca escribe sheet, status ni photos (la purga de rostros sí: rostros.spec.ts)', () => {
+  it('las únicas escrituras de la lectura son dos UPDATE que asignan sólo ai_raw; ningún INSERT ni DELETE', () => {
     const sqls = Object.values(SQL_LECTOR);
     expect(sqls.filter((s) => /\b(INSERT\s+INTO|DELETE\s+FROM)\b/i.test(s))).toHaveLength(0);
     const updates = sqls.filter((s) => /^\s*UPDATE\b/i.test(s));
@@ -681,20 +716,52 @@ describe('[NP.7.L.11d] propuesta y auditoría', () => {
     expect(lector.llamadas).toBe(3);
   });
 
-  it('⭐ rostro visible: queda en la lectura, en el resumen, en el log y como hallazgo rostro_visible de la auditoría', async () => {
-    const { w, repo, lector } = armar({ cfg: { concurrencia: 1 }, fichas: [ficha('A', ['a1', 'a2'])] });
+  it('el latido cuenta lo ENTREGADO (lecturas + propuestas) y dice el costo por ficha (DoD L4)', async () => {
+    const { w } = armar({ fichas: [ficha('A', ['a1', 'a2', 'a3', 'a4', 'a5'])] });
+    await w.procesar();
+    expect(w.latidos[0]).toMatchObject({ rowsAffected: 6, fallas: [], ceroEsOk: undefined });
+    // 5 llamadas de 0.01 USD, 1 ficha con propuesta → 0.05 USD por ficha.
+    expect(w.latidos[0].note).toContain('5 llamadas, 0.0500 USD, 1 fichas analizadas, 0.0500 USD por ficha (faltan 99 para las 100 de la DoD L4)');
+  });
+
+  it('⭐ NP.7.F.3: un rostro leído se quita de la ficha, la ficha vuelve a captura y la foto se borra EN LA MISMA corrida', async () => {
+    const { w, repo, lector, storage } = armar({ cfg: { concurrencia: 1 }, fichas: [ficha('A', ['a1', 'a2'])] });
     const avisos = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     try {
       lector.respuesta = (n) => ({ estado: 'ok', lectura: lecturaOk({ rostro: n === 1 }), uso: { ...USO }, error: null });
       const r = await w.procesar();
       expect(r.rostros_visibles).toBe(1);
-      const ai = repo.fichas[0].ai_raw!;
-      expect(Object.values(ai.lecturas).filter((l) => l.lectura?.rostro_visible).length).toBe(1);
-      expect(ai.auditoria!.hallazgos.map((h) => h.tipo)).toContain('rostro_visible');
+      const f = repo.fichas[0];
+      // La lectura (texto) se queda: es el registro de que se vio, y evita volver a pagarla.
+      expect(Object.values(f.ai_raw!.lecturas).filter((l) => l.lectura?.rostro_visible).length).toBe(1);
+      // La foto sale, la ficha vuelve a captura, la propuesta (armada con esa foto) se vacía.
+      expect(f.photos.map((p) => p.sha256)).toEqual(['a2']);
+      expect(f.status).toBe('recapturar');
+      expect(f.ai_raw!.propuesta).toBeNull();
+      expect(storage.almacen.borradas).toEqual(['levantamiento/01/A/0.jpg']);
+      expect(r.rostros).toMatchObject({ fichas: 1, a_captura: 1, borrados: 1, pendientes: 0 });
+      expect(w.latidos[0].fallas).toEqual([]);
+      expect(w.latidos[0].note).toContain('1 ficha(s) con foto quitada, 1 a recaptura, 1 borrada(s) del almacén, 0 sin borrar');
       expect(avisos.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ROSTRO visible'))).toHaveLength(1);
     } finally {
       avisos.mockRestore();
     }
+  });
+
+  it('⭐ NEGATIVA NP.7.F.3: si el almacén no borra, el latido NO miente — pendiente ahora, ROJO pasada la hora', async () => {
+    const { w, lector, storage } = armar({ cfg: { concurrencia: 1 }, fichas: [ficha('A', ['a1'])] });
+    lector.respuesta = () => ({ estado: 'ok', lectura: lecturaOk({ rostro: true }), uso: { ...USO }, error: null });
+    storage.almacen.fallas.set('levantamiento/01/A/0.jpg', 'el almacén no contesta');
+    const r = await w.procesar();
+    expect(storage.almacen.borradas).toEqual([]);
+    expect(r.rostros).toMatchObject({ borrados: 0, pendientes: 1, vencidos: 0 });
+    expect(w.latidos[0].note).toContain('1 sin borrar');
+    // Una hora y media después, todavía sin borrar: rojo, con la causa.
+    const ahora = new Date(Date.now() + 90 * 60_000);
+    (w as unknown as { ahora: () => Date }).ahora = () => ahora;
+    await w.procesar();
+    expect(w.latidos[1].fallas?.[0]).toContain('1 foto(s) con rostro siguen en el almacén más de una hora');
+    expect(w.latidos[1].fallas?.[0]).toContain('el almacén no contesta');
   });
 
   it('⭐ revisión 2026-11-05: una lectura que no quedó ok deja el rostro NO MEDIDO — cuenta y avisa, no pasa como limpia', async () => {
@@ -709,8 +776,8 @@ describe('[NP.7.L.11d] propuesta y auditoría', () => {
       const avisosRostro = avisos.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ROSTRO NO MEDIDO'));
       expect(avisosRostro).toHaveLength(1);
       expect(avisosRostro[0]).toContain('rostro_visible no es booleano');
-      expect(avisosRostro[0]).toContain('«tiene rostro»');
-      // Queda guardada SIN el booleano: quien borre (deuda (a)) no puede leer un `false` de ella.
+      expect(avisosRostro[0]).toContain('«Tiene un rostro»');
+      // Queda guardada SIN el booleano: el barrido no puede leer un `false` de ella (ni la borra: la ve Catálogo).
       expect(Object.values(repo.fichas[0].ai_raw!.lecturas).filter((l) => l.lectura == null)).toHaveLength(1);
     } finally {
       avisos.mockRestore();

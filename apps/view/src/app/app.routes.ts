@@ -1587,6 +1587,21 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.COMPRAS_PEDIDO_VER)]
       },
       {
+        // `[PQ.151]` Emparejar una factura del proveedor con sus OC (anexo P §4b). Se abre desde el detalle de una OC
+        // abierta, porque la factura no dice a qué sucursal va. Llave propia, sin repartir (Edgar); salir con cambios
+        // sin guardar pregunta. Antes de `:id` para que «emparejar» no se lea como un id.
+        path: 'avisos-entrega/emparejar',
+        loadComponent: () => import('./modules/compras/pages/compras-aviso-entrega.component').then(m => m.ComprasAvisoEntregaComponent),
+        canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)],
+        canDeactivate: [unsavedChangesGuard]
+      },
+      {
+        // `[PQ.151]` Un aviso de entrega ya confirmado (o cancelado), con lo que se decidió de cada concepto.
+        path: 'avisos-entrega/:id',
+        loadComponent: () => import('./modules/compras/pages/compras-aviso-entrega.component').then(m => m.ComprasAvisoEntregaComponent),
+        canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)]
+      },
+      {
         // [PQ.20] Interruptor de la escritura a Kepler, sin desplegar. Cambiarlo pide COMPRAS_KEPLER_ESCRITURA.
         path: 'kepler-escritura',
         loadComponent: () => import('./modules/compras/pages/compras-kepler-escritura.component').then(m => m.ComprasKeplerEscrituraComponent),

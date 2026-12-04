@@ -393,16 +393,48 @@ export function confirmarAviso(
   fechaFactura: string,
   elecciones: readonly EleccionConcepto[],
 ): { renglones: RenglonConfirmado[] } | { errores: string[] } {
+  const r = evaluarElecciones(conceptos, equivalencias, renglones, fechaFactura, elecciones);
+  return r.errores.length ? { errores: r.errores.map((e) => e.mensaje) } : { renglones: r.renglones };
+}
+
+/**
+ * `[PQ.151]` Por qué una elección no se puede confirmar, con su concepto: la pantalla lo pone en la fila de ese concepto
+ * y, si es `pide_factor`, pregunta el factor ahí mismo. `concepto` es `null` en lo que no es de un concepto de la factura.
+ */
+export const TIPOS_ERROR_ELECCION = [
+  'concepto_ajeno', 'concepto_repetido', 'concepto_faltante', 'factor_invalido', 'factor_sin_liga', 'renglon_ajeno', 'pide_factor',
+] as const;
+export type TipoErrorEleccion = (typeof TIPOS_ERROR_ELECCION)[number];
+export interface ErrorEleccion {
+  concepto: number;
+  tipo: TipoErrorEleccion;
+  mensaje: string;
+}
+
+/**
+ * Evaluar las decisiones de la persona SIN guardar (`[PQ.151]`, `POST compras/avisos-entrega/evaluar`) — y lo mismo que
+ * confirmar evalúa antes de guardar: `confirmarAviso` es esta función con los errores en palabras. Con un error de forma
+ * (falta un concepto, sobra o se repite) no se evalúa nada; con errores de un concepto, los demás sí se evalúan, para
+ * que la pantalla muestre el resultado de cada fila mientras la persona corrige la que falla.
+ */
+export function evaluarElecciones(
+  conceptos: readonly ConceptoXml[],
+  equivalencias: ReadonlyMap<string, EquivalenciaAprendida>,
+  renglones: readonly RenglonOcAbierto[],
+  fechaFactura: string,
+  elecciones: readonly EleccionConcepto[],
+): { renglones: RenglonConfirmado[]; errores: ErrorEleccion[] } {
   const propuesta = new Map(proponerAviso(conceptos, equivalencias, renglones, fechaFactura).map((p) => [p.concepto, p] as const));
-  const errores: string[] = [];
+  const errores: ErrorEleccion[] = [];
+  const error = (concepto: number, tipo: TipoErrorEleccion, mensaje: string) => errores.push({ concepto, tipo, mensaje });
   const porConcepto = new Map<number, EleccionConcepto>();
   for (const e of elecciones) {
-    if (!propuesta.has(e.concepto)) errores.push(`El concepto ${e.concepto} no está en la factura.`);
-    else if (porConcepto.has(e.concepto)) errores.push(`El concepto ${e.concepto} viene dos veces.`);
+    if (!propuesta.has(e.concepto)) error(e.concepto, 'concepto_ajeno', `El concepto ${e.concepto} no está en la factura.`);
+    else if (porConcepto.has(e.concepto)) error(e.concepto, 'concepto_repetido', `El concepto ${e.concepto} viene dos veces.`);
     else porConcepto.set(e.concepto, e);
   }
-  for (const c of conceptos) if (!porConcepto.has(c.concepto)) errores.push(`Falta decir qué pasa con el concepto ${c.concepto}.`);
-  if (errores.length) return { errores };
+  for (const c of conceptos) if (!porConcepto.has(c.concepto)) error(c.concepto, 'concepto_faltante', `Falta decir qué pasa con el concepto ${c.concepto}.`);
+  if (errores.length) return { renglones: [], errores };
 
   const abiertos = new Map(renglones.map((r) => [claveRenglonOc(r), r] as const));
   const restante = new Map(renglones.map((r) => [claveRenglonOc(r), r.pendiente] as const));
@@ -414,18 +446,18 @@ export function confirmarAviso(
     const aprendida = codigo ? equivalencias.get(codigo) ?? null : null;
     const manual = e.factor != null;
     if (manual && !factorManualValido(Number(e.factor))) {
-      errores.push(`Concepto ${c.concepto}: el factor tiene que ser un número mayor que cero, de ${FACTOR_MANUAL_MIN} a ${FACTOR_MANUAL_MAX.toLocaleString('en-US')} unidades de Kepler por unidad facturada.`);
+      error(c.concepto, 'factor_invalido', `Concepto ${c.concepto}: el factor tiene que ser un número mayor que cero, de ${FACTOR_MANUAL_MIN} a ${FACTOR_MANUAL_MAX.toLocaleString('en-US')} unidades de Kepler por unidad facturada.`);
       continue;
     }
     if (!e.liga) {
-      if (manual) { errores.push(`Concepto ${c.concepto}: el factor sólo sirve para ligarlo a un renglón de OC.`); continue; }
+      if (manual) { error(c.concepto, 'factor_sin_liga', `Concepto ${c.concepto}: el factor sólo sirve para ligarlo a un renglón de OC.`); continue; }
       salida.push({ ...llevarALaOc(c, aprendida, null, fechaFactura), concepto: c.concepto, liga: null, pendienteOc: null,
         factor: null, precioOc: null, ligadoPor: p.liga ? 'persona' : 'propuesta' });
       continue;
     }
     const r = abiertos.get(claveRenglonOc(e.liga));
     if (!r) {
-      errores.push(`Concepto ${c.concepto}: el renglón ${e.liga.renglon} de la OC ${e.liga.folio} no es de las OC abiertas de este proveedor en esta sucursal.`);
+      error(c.concepto, 'renglon_ajeno', `Concepto ${c.concepto}: el renglón ${e.liga.renglon} de la OC ${e.liga.folio} no es de las OC abiertas de este proveedor en esta sucursal.`);
       continue;
     }
     const eq: EquivalenciaAprendida | null = manual
@@ -434,7 +466,7 @@ export function confirmarAviso(
     const pendiente = restante.get(claveRenglonOc(r)) ?? null;
     const res = eq && eq.sku === r.sku ? evaluarContra(c, eq, r, pendiente, fechaFactura, manual) : null;
     if (!res || !liga(res.estado)) {
-      errores.push(`Concepto ${c.concepto}: lo aprendido de su código no lo lleva solo al producto ${r.sku}; di cuántas unidades de Kepler trae cada unidad facturada.`);
+      error(c.concepto, 'pide_factor', `Concepto ${c.concepto}: lo aprendido de su código no lo lleva solo al producto ${r.sku}; di cuántas unidades de Kepler trae cada unidad facturada.`);
       continue;
     }
     descontar(restante, r, res.cantidadOc);
@@ -442,7 +474,7 @@ export function confirmarAviso(
     salida.push({ ...res, concepto: c.concepto, liga: refDe(r), pendienteOc: pendiente, factor: (eq as EquivalenciaAprendida).factorKepler,
       precioOc: r.precio > 0 ? r.precio : null, ligadoPor: igualALaPropuesta ? 'propuesta' : 'persona' });
   }
-  return errores.length ? { errores } : { renglones: salida };
+  return { renglones: salida, errores };
 }
 
 // ── Las formas de la API (`compras/avisos-entrega`) ─────────────────────────────────────────────────────────────
@@ -512,6 +544,9 @@ export interface RenglonDelAviso {
   pending_before: number | null;
   /** Sólo en un aviso confirmado. */
   linked_by?: LigadoPor;
+  /** `[PQ.151]` Sólo en un aviso guardado: el producto y la unidad del renglón de OC (en la propuesta van en `oc_lines`). */
+  oc_name?: string | null;
+  oc_unit?: string | null;
 }
 
 /** `GET compras/avisos-entrega/propuesta?uuid=&sucursal=[&proveedor=]` */
@@ -557,4 +592,73 @@ export interface AvisoEntrega {
   cancel_reason: string | null;
   cancelled_by: string | null;
   cancelled_at: string | null;
+}
+
+// ── `[PQ.151]` La pantalla: las facturas de la OC y evaluar sin guardar ──────────────────────────────────────────
+
+/**
+ * Hasta cuántos días atrás (por fecha de emisión) lista las facturas del proveedor el detalle de una OC. Medido el
+ * 2026-12-02 (anexo P §4b): de la llegada a la Suite a su aplicación en Kepler pasan 0 días de mediana y 4.9 de p90, y
+ * de 982 facturas aplicadas sólo 5 tardaron más de 15.
+ */
+export const DIAS_FACTURAS_DEL_PROVEEDOR = 15;
+/** Tope de la lista. El máximo medido (15 días, con las ya aplicadas) fue 44; si se alcanza, se dice (`truncated`). */
+export const MAX_FACTURAS_DEL_PROVEEDOR = 200;
+
+/** Una factura recibida del proveedor (`GET compras/avisos-entrega/facturas`). Montos CON impuestos. */
+export interface FacturaDelProveedor {
+  uuid: string;
+  serie: string | null;
+  folio: string | null;
+  /** Fecha de emisión en México (ISO). */
+  invoice_date: string;
+  /** Total del CFDI, CON impuestos. */
+  total_with_tax: number | null;
+  sat_status: string;
+  /** El RFC con que se emitió. */
+  issuer_rfc: string;
+  /**
+   * ¿Es el RFC que Kepler tiene para este proveedor (`kdxd.c10`)? `false` = entró por un RFC que la Suite aprendió de la
+   * liga «folio + total» de `[PQ.150]` (otra razón social del proveedor, o una liga equivocada: no se sabe); medido el
+   * 2026-12-02, 33 de 295 facturas de 15 días. `null` = Kepler no tiene RFC de este proveedor.
+   */
+  issuer_rfc_in_kepler: boolean | null;
+  /** Cuántos conceptos trae (del timbre; `null` si la Suite no lo guardó). */
+  concept_count: number | null;
+  /** El aviso vivo de esta factura (en la sucursal que sea): ya está emparejada. */
+  notice: { id: string; sucursal: string; created_by: string; created_at: string } | null;
+  /** Kepler ya la aplicó (`X-A-20`, la liga de `[PQ.150]`): no hay nada que emparejar. `null` también si no se midió. */
+  applied: { sucursal: string; folio: string; date: string } | null;
+}
+
+/** `GET compras/avisos-entrega/facturas?sucursal=&proveedor=` — las facturas del proveedor de una OC, la más nueva primero. */
+export interface FacturasDelProveedor {
+  sucursal: string;
+  supplier_code: string;
+  window_days: number;
+  invoices: FacturaDelProveedor[];
+  /** La lista llegó al tope (`MAX_FACTURAS_DEL_PROVEEDOR`): hay más que no vinieron. */
+  truncated: boolean;
+  /** Si la liga factura ↔ aplicación de `[PQ.150]` está calculada; si no, `applied` no se sabe y se dice en `notes`. */
+  applied_measured: boolean;
+  notes: string[];
+}
+
+/** Un error de una elección, con su concepto (`ErrorEleccion` en inglés, para la API). */
+export interface ErrorDeEleccion {
+  concepto: number;
+  kind: TipoErrorEleccion;
+  message: string;
+}
+
+/**
+ * `POST compras/avisos-entrega/evaluar` (mismo cuerpo que confirmar) — lo que daría confirmar, sin guardar nada: cada
+ * concepto que se pudo evaluar con su estado, su cantidad en la unidad de la OC y su precio contra el de la OC; y por
+ * qué no los demás. Es lo que deja ver, ANTES de confirmar, que un factor escrito a mano da un precio que no es el de la OC.
+ */
+export interface EvaluacionAvisoEntrega {
+  lines: RenglonDelAviso[];
+  errors: ErrorDeEleccion[];
+  /** Pasaría solo con estas decisiones (todo cuadra y lo pendiente se midió). `false` si hay errores. */
+  passes_alone: boolean;
 }

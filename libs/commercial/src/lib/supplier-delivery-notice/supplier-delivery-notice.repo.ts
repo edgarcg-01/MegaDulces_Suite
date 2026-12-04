@@ -1,10 +1,11 @@
 import type { Knex } from 'knex';
 import {
-  avisoPasaSolo, claveRenglonOc, confirmarAviso, normalizarCodigoProveedor, pendienteDeLaOc, precioOcEquivalente,
-  proponerAviso,
+  avisoPasaSolo, claveRenglonOc, confirmarAviso, DIAS_FACTURAS_DEL_PROVEEDOR, evaluarElecciones, MAX_FACTURAS_DEL_PROVEEDOR,
+  normalizarCodigoProveedor, pendienteDeLaOc, precioOcEquivalente, proponerAviso,
   type AvisoEntrega, type ConceptoXml, type ConfirmarAvisoEntregaDto, type EquivalenciaAprendida, type EstadoAviso,
-  type EstadoRenglonAviso, type FacturaDelAviso, type LadoEscala, type LigadoPor, type OcLineRef, type PropuestaAvisoEntrega,
-  type ProveedorPosible, type RenglonDelAviso, type RenglonOcAbierto, type RenglonOcDelAviso, type RenglonPropuesto,
+  type EstadoRenglonAviso, type EvaluacionAvisoEntrega, type FacturaDelAviso, type FacturaDelProveedor, type FacturasDelProveedor,
+  type LadoEscala, type LigadoPor, type OcLineRef, type PropuestaAvisoEntrega,
+  type ProveedorPosible, type RenglonConfirmado, type RenglonDelAviso, type RenglonOcAbierto, type RenglonOcDelAviso, type RenglonPropuesto,
   type ValeRecibido,
 } from '@megadulces/contracts/http/supplier-delivery-notice';
 
@@ -343,6 +344,146 @@ export async function armarPropuesta(trx: Knex.Transaction, tenant: string, uuid
   };
 }
 
+/** Un concepto evaluado (por `evaluar`), en la forma de la API: lo que guardaría confirmar, sin guardarlo. */
+const renglonEvaluado = (c: ConceptoFila, x: RenglonConfirmado): RenglonDelAviso => ({
+  ...delConcepto(c), state: x.estado, sku: x.sku, kepler_factor: x.liga ? x.factor : null, oc_line: x.liga, oc_quantity: x.cantidadOc,
+  invoiced_price_before_tax: x.precioKepler, oc_price_equivalent_before_tax: x.precioOcEquivalente,
+  scale: x.escala ? { side: x.escala.lado, factor: x.escala.factor } : null, comparison: x.comparacion,
+  pending_before: x.liga ? x.pendienteOc : null, linked_by: x.ligadoPor,
+});
+
+/**
+ * `[PQ.151]` `POST compras/avisos-entrega/evaluar` — lo que daría confirmar con estas decisiones, SIN guardar ni tomar el
+ * candado: la misma lectura y la misma regla (`evaluarElecciones`) que confirmar. Sirve para que la pantalla muestre,
+ * antes de confirmar, la cantidad y el precio que salen de un factor escrito a mano.
+ */
+export async function evaluar(trx: Knex.Transaction, tenant: string, dto: ConfirmarAvisoEntregaDto): Promise<EvaluacionAvisoEntrega> {
+  const ctx = await contexto(trx, tenant, dto.uuid, dto.sucursal, dto.supplier_code);
+  if (ctx.avisoVivo) throw new AvisoEntregaError('conflicto', 'Esa factura ya tiene un aviso confirmado: cancélalo antes de armar otro.');
+  const r = evaluarElecciones(ctx.conceptos, ctx.equivalencias, ctx.renglones, ctx.factura.invoice_date,
+    dto.lines.map((l) => ({ concepto: l.concepto, liga: l.oc_line, factor: l.kepler_factor ?? null })));
+  const porConcepto = new Map(ctx.conceptos.map((c) => [c.concepto, c] as const));
+  return {
+    lines: r.renglones.map((x) => renglonEvaluado(porConcepto.get(x.concepto) as ConceptoFila, x)),
+    errors: r.errores.map((e) => ({ concepto: e.concepto, kind: e.tipo, message: e.mensaje })),
+    passes_alone: !r.errores.length && avisoPasaSolo(r.renglones),
+  };
+}
+
+interface FacturaDelProveedorFila {
+  uuid: string;
+  issuer_rfc: string;
+  rfc_norm: string | null;
+  serie: string | null;
+  folio: string | null;
+  invoice_date: string;
+  total_with_tax: number | null;
+  sat_status: string;
+  concept_count: number | null;
+  notice_id: string | null;
+  notice_sucursal: string | null;
+  notice_by: string | null;
+  notice_at: string | null;
+  ap_sucursal: string | null;
+  ap_folio: string | null;
+  ap_fecha: string | null;
+}
+
+/**
+ * `[PQ.151]` `GET compras/avisos-entrega/facturas` — las facturas recibidas del proveedor de una OC, de los últimos
+ * `DIAS_FACTURAS_DEL_PROVEEDOR` días por fecha de emisión, la más nueva primero: con su aviso vivo (si ya se emparejó,
+ * en la sucursal que sea) y con su aplicación en Kepler (si ya la aplicó, liga de `[PQ.150]`).
+ *
+ * Por qué no se filtra por sucursal: la factura no dice a qué sucursal va, y su proveedor casi siempre tiene OC en
+ * varias (anexo P §4b punto 3: 1,777 de 1,931 pares de 30 días). Quien la abre desde la OC sabe de cuál es.
+ * El RFC del proveedor sale de Kepler (`kdxd.c10`, en cualquier sucursal) y de la liga aprendida de `[PQ.150]`.
+ */
+export async function facturasDelProveedor(trx: Knex.Transaction, tenant: string, sucursal: string, proveedor: string): Promise<FacturasDelProveedor> {
+  const conHistoria = await historiaLista(trx);
+  const notas: string[] = [];
+  if (!conHistoria) {
+    notas.push('La liga factura ↔ aplicación no está calculada en esta base: no se sabe cuáles ya aplicó Kepler, y el RFC del proveedor sólo se tomó de Kepler.');
+  }
+  const { rfcs, deKepler } = await rfcsDelProveedor(trx, tenant, proveedor, conHistoria);
+  if (!(await tieneOcAbiertas(trx, sucursal, proveedor))) {
+    notas.push(`El proveedor ${proveedor} no tiene OC abiertas en la sucursal ${sucursal} (de ${DIAS_OC} días): no hay contra qué emparejar.`);
+  }
+  const base = { sucursal, supplier_code: proveedor, window_days: DIAS_FACTURAS_DEL_PROVEEDOR, applied_measured: conHistoria };
+  if (!rfcs.length) {
+    notas.push(`Kepler no tiene el RFC del proveedor ${proveedor} y la Suite no lo ha aprendido de sus facturas: no se pueden buscar sus facturas.`);
+    return { ...base, invoices: [], truncated: false, notes: notas };
+  }
+  const { rows } = await trx.raw(
+    `SELECT c.uuid, NULLIF(btrim(c.serie), '') AS serie, NULLIF(btrim(c.folio), '') AS folio,
+            to_char((c.fecha AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS invoice_date,
+            upper(btrim(c.emisor_rfc)) AS issuer_rfc, ${RFC_NORMAL('c.emisor_rfc')} AS rfc_norm,
+            c.total::float8 AS total_with_tax, coalesce(c.estatus_sat, 'desconocido') AS sat_status, c.conceptos_count AS concept_count,
+            n.id::text AS notice_id, n.sucursal AS notice_sucursal, n.created_by AS notice_by, ${ISO('n.created_at')} AS notice_at,
+            ${conHistoria ? `ap.sucursal AS ap_sucursal, ap.folio AS ap_folio, to_char(ap.fecha_aplicacion, 'YYYY-MM-DD') AS ap_fecha`
+                          : `NULL::text AS ap_sucursal, NULL::text AS ap_folio, NULL::text AS ap_fecha`}
+       FROM fiscal.cfdis c
+       LEFT JOIN ${N} n ON n.tenant_id = c.tenant_id AND n.cfdi_id = c.id AND n.status = 'confirmado'
+       ${conHistoria ? `LEFT JOIN LATERAL (
+          SELECT m.sucursal, m.folio, m.fecha_aplicacion FROM analytics.mv_supplier_invoice_application m
+           WHERE m.tenant_id = c.tenant_id AND m.cfdi_id = c.id ORDER BY m.fecha_aplicacion, m.folio LIMIT 1) ap ON true` : ''}
+      WHERE c.tenant_id = ? AND c.rol = 'recibidas' AND c.tipo_comprobante = 'I'
+        AND upper(coalesce(NULLIF(btrim(c.moneda), ''), 'MXN')) = 'MXN' AND coalesce(c.estatus_sat, '') NOT ILIKE 'cancel%'
+        AND (c.fecha AT TIME ZONE 'America/Mexico_City')::date >= (now() AT TIME ZONE 'America/Mexico_City')::date - ?::int
+        AND ${RFC_NORMAL('c.emisor_rfc')} IN (SELECT jsonb_array_elements_text(?::jsonb))
+      ORDER BY c.fecha DESC, c.uuid
+      LIMIT ?`,
+    [tenant, DIAS_FACTURAS_DEL_PROVEEDOR, lista(rfcs), MAX_FACTURAS_DEL_PROVEEDOR + 1],
+  );
+  const filas = rows as FacturaDelProveedorFila[];
+  const truncated = filas.length > MAX_FACTURAS_DEL_PROVEEDOR;
+  if (truncated) notas.push(`Hay más de ${MAX_FACTURAS_DEL_PROVEEDOR} facturas de ${DIAS_FACTURAS_DEL_PROVEEDOR} días: se muestran las ${MAX_FACTURAS_DEL_PROVEEDOR} más nuevas.`);
+  const invoices: FacturaDelProveedor[] = filas.slice(0, MAX_FACTURAS_DEL_PROVEEDOR).map((f) => ({
+    uuid: f.uuid, serie: f.serie, folio: f.folio, invoice_date: f.invoice_date, total_with_tax: f.total_with_tax,
+    sat_status: f.sat_status, issuer_rfc: f.issuer_rfc, issuer_rfc_in_kepler: deKepler.size ? deKepler.has(String(f.rfc_norm)) : null,
+    concept_count: f.concept_count == null ? null : Number(f.concept_count),
+    notice: f.notice_id ? { id: f.notice_id, sucursal: String(f.notice_sucursal), created_by: String(f.notice_by), created_at: String(f.notice_at) } : null,
+    applied: f.ap_folio ? { sucursal: String(f.ap_sucursal), folio: f.ap_folio, date: String(f.ap_fecha) } : null,
+  }));
+  return { ...base, invoices, truncated, notes: notas };
+}
+
+/**
+ * Los RFC del proveedor, comparables: el de Kepler (`kdxd.c10`, en cualquier sucursal) y los que aprendió la liga de
+ * `[PQ.150]`. `deKepler` son sólo los primeros: una factura emitida con otro se DICE en la lista (revisión del PR).
+ */
+async function rfcsDelProveedor(trx: Knex.Transaction, tenant: string, proveedor: string, conHistoria: boolean): Promise<{ rfcs: string[]; deKepler: Set<string> }> {
+  const { rows } = await trx.raw(
+    `SELECT rfc, bool_or(de_kepler) AS de_kepler FROM (
+       SELECT ${RFC_NORMAL('d.c10')} AS rfc, true AS de_kepler FROM kepler_ods.kdxd d WHERE btrim(d.c2) = ?
+       ${conHistoria ? `UNION ALL SELECT ${RFC_NORMAL('m.proveedor_rfc')}, false FROM analytics.mv_supplier_invoice_application m
+                         WHERE m.tenant_id = ? AND btrim(coalesce(m.proveedor_code, '')) = ?` : ''}
+     ) x WHERE rfc IS NOT NULL GROUP BY rfc`,
+    conHistoria ? [proveedor, tenant, proveedor] : [proveedor],
+  );
+  const filas = rows as Array<{ rfc: string; de_kepler: boolean }>;
+  return { rfcs: filas.map((r) => r.rfc), deKepler: new Set(filas.filter((r) => r.de_kepler).map((r) => r.rfc)) };
+}
+
+/**
+ * `[PQ.151]` El XML de una factura recibida de ingreso (la Suite no tiene su PDF: de 1,278 de 30 días, ninguno). Sólo de
+ * las facturas DEL PROVEEDOR con que se empareja (las que lista `facturasDelProveedor`): con la llave de avisos no se baja
+ * el XML de cualquier factura del tenant, que es lo que pide `FISCAL_CFDI_VER` (revisión independiente del PR).
+ */
+export async function xmlDeFactura(trx: Knex.Transaction, tenant: string, uuid: string, proveedor: string): Promise<{ nombre: string; xml: string }> {
+  const { rfcs } = await rfcsDelProveedor(trx, tenant, proveedor, await historiaLista(trx));
+  const { rows: [f] } = rfcs.length ? await trx.raw(
+    `SELECT c.uuid, c.xml, NULLIF(btrim(c.serie), '') AS serie, NULLIF(btrim(c.folio), '') AS folio, upper(btrim(c.emisor_rfc)) AS rfc
+       FROM fiscal.cfdis c
+      WHERE c.tenant_id = ? AND c.uuid IN (?, ?) AND c.rol = 'recibidas' AND c.tipo_comprobante = 'I'
+        AND ${RFC_NORMAL('c.emisor_rfc')} IN (SELECT jsonb_array_elements_text(?::jsonb))`,
+    [tenant, uuid.toLowerCase(), uuid.toUpperCase(), lista(rfcs)],
+  ) : { rows: [] };
+  if (!f) throw new AvisoEntregaError('no_encontrado', `No encontré la factura ${uuid} entre las recibidas del proveedor ${proveedor}.`);
+  if (!f.xml) throw new AvisoEntregaError('no_encontrado', 'La Suite tiene esa factura pero no su XML.');
+  const nombre = [f.rfc, `${f.serie ?? ''}${f.folio ?? ''}`, f.uuid].filter(Boolean).join('_').replace(/[^0-9A-Za-z_-]/g, '') + '.xml';
+  return { nombre, xml: String(f.xml) };
+}
+
 /**
  * `POST compras/avisos-entrega` — confirma el aviso. Se serializa por proveedor y sucursal (dos avisos a la vez no
  * comprometen el mismo pendiente dos veces) y todo se vuelve a leer dentro del candado. Dos personas con la MISMA
@@ -421,6 +562,16 @@ export async function leerAviso(trx: Knex.Transaction, tenant: string, id: strin
   const factura = await leerFacturaPorId(trx, tenant, a.cfdi_id);
   const conceptos = new Map((await leerConceptos(trx, tenant, a.cfdi_id)).map((c) => [c.concepto, c] as const));
   const guardados = rows as RenglonGuardado[];
+  // [PQ.151] El producto y la unidad de cada renglón de OC ligado, de Kepler (no se copian al aviso: se leen).
+  const folios = guardados.map((g) => g.oc_folio).filter((x): x is string => !!x);
+  const { rows: ocRows } = folios.length ? await trx.raw(
+    `SELECT o.c5::text AS subtipo, btrim(o.c6) AS folio, o.c7::int AS renglon, NULLIF(btrim(o.c10), '') AS name, NULLIF(btrim(o.c11), '') AS unit
+       FROM kepler_ods.kdm2 o
+      WHERE o.sucursal = ? AND btrim(o.c1) = o.sucursal AND o.c2 = 'X' AND o.c3 = 'A' AND o.c4 = 35
+        AND btrim(o.c6) IN (SELECT jsonb_array_elements_text(?::jsonb))`,
+    [a.sucursal, lista(folios)],
+  ) : { rows: [] };
+  const delRenglon = new Map((ocRows as Array<OcLineRef & { name: string | null; unit: string | null }>).map((o) => [claveRenglonOc(o), o] as const));
   const lines: RenglonDelAviso[] = guardados.map((g) => {
     const c = conceptos.get(g.concept_index);
     const neto = c ? c.importe - Number(c.descuento ?? 0) : null;
@@ -436,6 +587,10 @@ export async function leerAviso(trx: Knex.Transaction, tenant: string, id: strin
       oc_price_equivalent_before_tax: g.oc_price && escala ? precioOcEquivalente(g.oc_price, escala) : null,
       scale: escala ? { side: escala.lado, factor: escala.factor } : null, comparison: g.price_comparison,
       pending_before: g.oc_pending_before, linked_by: g.linked_by,
+      ...(g.oc_folio ? (() => {
+        const o = delRenglon.get(claveRenglonOc({ subtipo: String(g.oc_subtipo), folio: g.oc_folio, renglon: Number(g.oc_renglon) }));
+        return { oc_name: o?.name ?? null, oc_unit: o?.unit ?? null };
+      })() : {}),
     };
   });
   return {

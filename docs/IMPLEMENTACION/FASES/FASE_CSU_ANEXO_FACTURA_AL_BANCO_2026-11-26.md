@@ -1,29 +1,31 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 80 KB, 864 líneas, 17 secciones.
+> **Índice navegable** — 90 KB, 975 líneas, 19 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_CSU_ANEXO_FACTURA_AL_BANCO_2026-11-26.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 29 | 65 | 3 | Fase CSU · Anexo FB — De la factura al banco |
-| 66 | 94 | 2 | 1. En una pantalla |
-| 95 | 162 | 5 | 2. El universo medido (1 al 25-nov-2026) |
-| 163 | 172 | 1 | 3. Lo que creíamos y cayó |
-| 173 | 183 | 1 | 4. Decisiones a firmar |
-| 184 | 193 | 1 | 5. Qué NO incluye |
-| 194 | 203 | 1 | 6. El orden |
-| 204 | 550 | 33 | 7. Las capas y sus items |
-| 551 | 558 | 1 | 8. Riesgos y bloqueos |
-| 559 | 568 | 1 | 9. DoD |
-| 569 | 616 | 9 | 10. Prueba visual de la pantalla de hoy — criterios de CSU.31/32 (2026-11-27) |
-| 617 | 674 | 5 | 11. CSU.31 — el diseño, antes de la plantilla (2026-11-27) |
-| 675 | 741 | 6 | 12. CSU.32 — el diseño, antes de la plantilla (2026-11-29) |
-| 742 | 767 | 3 | 13. CSU.26–31 verificado en prod (2026-11-30) |
-| 768 | 820 | 4 | 14. CSU.34 — el trazo, antes de la plantilla (2026-11-30) |
-| 821 | 842 | 1 | 15. CSU.33 — la lista no espera a la llegada (2026-12-01) |
-| 843 | 893 | 5 | Bitácora |
+| 31 | 67 | 3 | Fase CSU · Anexo FB — De la factura al banco |
+| 68 | 96 | 2 | 1. En una pantalla |
+| 97 | 164 | 5 | 2. El universo medido (1 al 25-nov-2026) |
+| 165 | 174 | 1 | 3. Lo que creíamos y cayó |
+| 175 | 185 | 1 | 4. Decisiones a firmar |
+| 186 | 195 | 1 | 5. Qué NO incluye |
+| 196 | 205 | 1 | 6. El orden |
+| 206 | 574 | 35 | 7. Las capas y sus items |
+| 575 | 582 | 1 | 8. Riesgos y bloqueos |
+| 583 | 592 | 1 | 9. DoD |
+| 593 | 642 | 10 | 10. Prueba visual de la pantalla de hoy — criterios de CSU.31/32 (2026-11-27) |
+| 643 | 700 | 5 | 11. CSU.31 — el diseño, antes de la plantilla (2026-11-27) |
+| 701 | 767 | 6 | 12. CSU.32 — el diseño, antes de la plantilla (2026-11-29) |
+| 768 | 793 | 3 | 13. CSU.26–31 verificado en prod (2026-11-30) |
+| 794 | 846 | 4 | 14. CSU.34 — el trazo, antes de la plantilla (2026-11-30) |
+| 847 | 868 | 1 | 15. CSU.33 — la lista no espera a la llegada (2026-12-01) |
+| 869 | 903 | 3 | 15b. CSU.33 medido en prod (2026-12-04) |
+| 904 | 948 | 3 | 15c. CSU.33b — que la tabla no se mueva (2026-12-04) |
+| 949 | 1006 | 6 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase CSU · Anexo FB — De la factura al banco
@@ -439,7 +441,11 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   título a una palabra por renglón y la píldora encima), los espacios de «Además» y el indicador marcado sin filtro.
   **NO MEDIDO:** el `GET …/facturas` nuevo en la API real (la local es del 26-nov; la respuesta se sirvió desde las
   mismas funciones); el tiempo en prod; lector de pantalla. **Heredado:** filtros bajo 44 px al dedo (CSU.UI.13).
-- [ ] **[CSU.33]** 🧪 **La lista de cortes no espera a la llegada: un mes abre en menos de 1.5 s** — 2026-11-30.
+- [ ] **[CSU.33]** 🚀 **La lista de cortes no espera a la llegada: un mes abre en menos de 1.5 s** — 2026-11-30.
+  **🚀 en prod desde el 2026-12-02 (#679); medido en prod el 2026-12-04 (§15b).** La consulta de la lista, 1.04–1.18 s
+  (antes 1.56–1.88); la lista en pantalla, 1.66–1.86 s desde entrar (antes 2.05–2.35). **Falta para ✅:** la mediana en
+  pantalla es 1.86 s y el criterio pide menos de 1.5 s; y en toda la red la pantalla salta al llegar el anexo
+  (CLS 0.275 → `[CSU.33b]`).
   **Capa:** C2+C3. **Depende de:** que #656 (CSU.32) entre a `main`, porque toca el mismo componente y el mismo
   servicio. **Por qué:** CSU.UI.11, medido en prod el 2026-11-30 (§13). La consulta de noviembre tarda **1.56–1.88 s**
   y la primera del día **5.87 s**. La pantalla tiene la cifra de «Llegó a la empresa» a los 2.05–2.35 s (7.49 s la
@@ -477,6 +483,8 @@ siguiente regla a probar. **NO MEDIDA** hoy.
   - **Contra prod, con datos reales** (`database/scripts/csu33-anexo-prod.js`): lista + anexo = la respuesta de siempre,
     **campo por campo** (849 cortes, 1,601 depósitos). Su control negativo sale rojo. El peso de la lista baja de
     2,057 a **1,306 KB** (gzip de 174 a 124 KB; sin los conteos del cajero); el anexo pesa 877 KB (61 KB).
+    ⚠️ **Corregido el 2026-12-04 (§15b):** con la API real la lista aparte pesa **3,430 KB** contra 4,247 de la
+    completa (−19 %), y el anexo 947 KB. Los 1,306 KB no traían los conteos del cajero, que son la mayor parte.
   - **Pruebas:** en finance, `llegada-aparte` 6 y el arranque con la ruta nueva 6. En la vista,
     `finanzas-cortes-sucursales.aparte.spec.ts` 14.
   - **22 mutantes, los 22 mueren** (3 de ellos, de la reserva de la frase).
@@ -487,9 +495,25 @@ siguiente regla a probar. **NO MEDIDA** hoy.
     - **Con la reserva:** 0 px, 0 px y 10 px. Los 10 px del celular son la letra de un valor de texto del
       `MetricStrip` compartido (7 px, igual que su «No medido» de siempre) y 2 px de la frase.
   **NO MEDIDO:**
-  - el tiempo en prod después de soltar (el antes: 1.56–1.88 s, y 5.87 la primera del día);
-  - por qué tarda la primera del día;
-  - la carga extra en la base: ~0.4 s más por visita, en paralelo, porque el anexo vuelve a armar la lista.
+  - ~~el tiempo en prod después de soltar~~ → medido el 2026-12-04 (§15b);
+  - por qué tarda la primera del día (ahora 2.98 s la lista, antes 5.87 s la completa);
+  - la carga extra en la base: el anexo vuelve a armar la lista. En prod, la petición del anexo tarda 1.47–1.83 s
+    (5.96 s la primera), en paralelo; cuánto de eso es la lista armada otra vez: NO MEDIDO.
+- [ ] **[CSU.33b]** 🧪 **La frase guarda lugar para todo lo que va a decir: CLS 0 en toda la red** — 2026-12-04.
+  **🧪 en código 2026-12-04 (diseño y medición en §15c):** la tabla no se mueve al llegar la llegada en los 12 casos
+  de la prueba visual (3 perfiles × 4 casos); en el caso de prod el CLS baja de 0.275 a 0.050 en escritorio.
+  **Queda:** en el Fold, con nada pendiente, CLS 0.11 por las tarjetas del `MetricStrip` (CSU.UI.17); falta PR,
+  soltar y medir en prod.
+  **Capa:** C3. **Por qué:** CSU.UI.16, medido en prod (§15b). En noviembre, sin sucursal, al llegar el anexo la tabla
+  de sucursales baja **21 px** y el CLS es **0.275** (malo: pasa de 0.25). **Causa probable** (NO verificada renglón por
+  renglón): la frase final nombra **dos** cuentas sin estado de cuenta (STDR 1604 llega al 10/11/26; BBVA 2182 llega
+  al 03/12/26) y `RESERVA_LLEGADA` guarda lugar para una. Con la sucursal 08 (una cuenta), la tabla no se mueve.
+  ⚠️ **Corregido al medirlo (§15c):** la segunda cuenta era la causa menor. De los 92 caracteres que faltaban, 59 eran
+  la primera oración (lo que llegó con su % y las devoluciones), 28 la segunda cuenta y 5 cifras más anchas. Y en el
+  Fold y el celular había dos causas más: cada número-enlace es una caja de 44 px al dedo, y la tira de cifras se
+  reacomodaba cuando la nota de «Llegó» crecía.
+  **Criterio:** en prod, la tabla no se mueve al llegar el anexo, en toda la red y por sucursal, con una y con dos
+  cuentas por saber; prueba visual en los 3 perfiles.
 - [ ] **[CSU.34]** 🧪 **El detalle del corte, en un trazo: corte → conteo → depósito → banco** — 2026-11-30.
   Pedido de Francisco al revisar en prod: *«más legible en un trazo: corte, conteo, depósito»*. **Capa:** C2+C3.
   **Por qué:** la liga con el banco vive en el paso 3, debajo de la venta y del arqueo. Para seguir el dinero de un
@@ -601,6 +625,8 @@ por día con su estado · terciario = folios, cajas y cuentas.
 | CSU.UI.13 | 🟠 | **Heredado, del sistema (2026-11-29, prueba de CSU.32):** en el Fold, con puntero táctil, los filtros miden menos de 44 px al dedo — buscador y calendario 38 px, selectores 35 px — **igual en Cortes / Sucursales** (ya en prod). Son los controles de PrimeNG sin regla táctil en `styles.css` (sólo existe la de 16 px contra el zoom de iOS) | Fitts · 44 px | No se arregla en CSU.32: es un cambio global de CSS que toca todas las pantallas. Item propio del sistema de diseño, con su prueba en varias pantallas |
 | CSU.UI.14 | 🟡 | **En prod (2026-11-30, lo vio Francisco):** «Mostrar» ofrece «Días con conteos fuera de corte · 414». Ese 414 son **cortes** (como en todas las opciones), pero se lee como 414 días, y noviembre no tiene más de 240 días-sucursal | Cruce 2 · Comprensión | La etiqueta nombra lo que cuenta su número: «En días con conteos fuera de corte», con una prueba de que ninguna opción nombra otra unidad (y su negativa). Arreglado en local; sale con el siguiente PR |
 | CSU.UI.15 | 🔴 | **En prod (2026-11-30, medido en noviembre completo):** el paso 3 dice «un abono que cubre este y otros depósitos» cuando el renglón del banco ≠ lo **aplicado a este corte**. Sale **588 veces y es cierto en 14**: los abonos que Bancos casó por lote o agrupados, todos de Zamora Centro. **En 476 el depósito se repartió entre varios cortes**: el banco es igual al total del depósito (`0000204`: banco $90,000.00 = `UA0501-0000401`, que dio $68,323.62 a este corte y $21,676.38 al `0000205`). **En 98 el banco difiere del depósito por centavos** (redondeo o comisión, casado con tolerancia) | Cruce 2 · Ley 0 | La frase sale de comparar contra el **total del depósito** y el tipo de pareo. Repartido → «el depósito es de $X; $Y fueron al corte Z». Con tolerancia → «el banco registró $X ($d de diferencia)». Sólo lote o grupo → «un abono que cubre este y otros depósitos». Con prueba por caso y su negativa. **Arreglado en CSU.34 (local, 2026-11-30): 588 → 14, las 14 ciertas** |
+| CSU.UI.16 | 🟠 | **En prod (2026-12-04, medido en noviembre sin sucursal):** al llegar la llegada (CSU.33), la tabla de sucursales baja **21 px** y el CLS es **0.275**. La frase final nombra dos cuentas sin estado de cuenta (STDR 1604 y BBVA 2182) y la reserva guarda lugar para una (causa probable). Con la sucursal 08 la tabla no se mueve (CLS 0.0325) | DESIGN §V · Respeto | `[CSU.33b]` 🧪 (2026-12-04): la tabla ya no se mueve en ningún perfil (§15c) |
+| CSU.UI.17 | 🟡 | **Heredado, del sistema (2026-12-04, prueba de CSU.33b):** la tira de cifras (`MetricStrip`) acomoda sus tarjetas por lo ancho de su texto. Cuando una nota cambia de largo, las tarjetas se reacomodan dentro de la tira aunque la tira no cambie de alto. En el Fold, en un mes sin nada pendiente, eso es un CLS de 0.11 con la tabla quieta | DESIGN §V · Respeto | Columnas estables en `MetricStrip` (componente compartido, todas las pantallas): item del sistema de diseño, no de esta pantalla |
 
 **Lo que pasa (✓):** contraste AA sin fallas en claro y oscuro, en los 3 perfiles (lo más justo: pastillas ámbar
 4.52 y verde 4.57); cargando, falla con «Reintentar» que funciona y el aviso de septiembre; `/` lleva al buscador y
@@ -840,6 +866,86 @@ se mide, la frase lleva un esqueleto de ese MISMO texto (`RESERVA_LLEGADA`, `RES
 renglones como el final a cualquier ancho. Si el final trae menos oraciones (una sucursal sin «por saber»), la
 pantalla sube un poco; no se adivina más.
 
+## 15b. CSU.33 medido en prod (2026-12-04)
+
+**Cómo se midió:** igual que el antes (§13). Francisco inició sesión en una ventana aparte, con un perfil propio que se
+borró al terminar. Una prueba recorrió la pantalla **sin escribir nada**: 12 envíos de telemetría, todos bloqueados
+antes de salir. `/api/health` sirve `160f6f568`, que contiene el #679. Un reloj dentro de la página anota cuándo
+aparece la lista (la cifra de «Vendido en cortes» y la tabla de sucursales) y cuándo se cuelga la llegada (la cifra
+de «Llegó a la empresa»); el navegador da el tiempo de cada petición. Guion y capturas fuera del repo (datos de prod).
+
+| Carga (noviembre, sucursal 08: la misma liga del antes) | Lista: consulta | Lista en pantalla | Llegada colgada | Antes: consulta · cifra en pantalla |
+|---|---:|---:|---:|---|
+| 1, la primera | 2.98 s | 5.16 s | 8.04 s | 5.87 s · 7.49 s |
+| 2 | 1.18 s | 1.86 s | 2.50 s | 1.88 s · 2.35 s |
+| 3 | 1.04 s | 1.66 s | 2.06 s | 1.56 s · 2.05 s |
+
+- **Diciembre, el mes que abre la gente:** la consulta 0.55–0.70 s y la lista en pantalla a los 1.18–1.21 s; la
+  llegada, 64–95 ms después.
+- **Noviembre, toda la red:** la lista a los 1.99 s y la llegada 0.46 s después.
+- **«Midiendo»** se vio en las 7 cargas, y la frase final no lo conserva en ninguna.
+- **Exactitud, con la API real:** la lista aparte y el anexo, colgados como los cuelga la vista, dan la lista
+  completa **campo por campo** (noviembre: 849 cortes, 2,276 cobros). Las tres se pidieron en paralelo para que el
+  ODS no se moviera entre una y otra. El control (quitar un cobro del anexo) sale distinto.
+- **Peso:** la lista aparte **3,430 KB** contra 4,247 KB de la completa (−19 %); el anexo, 947 KB. ⚠️ Esto corrige
+  lo que se dijo al enviar el PR (1,306 contra 2,057 KB): aquella medición no traía los conteos del cajero.
+- **El salto (CLS):** con la sucursal 08 la tabla no se mueve (CLS 0.0325, bueno); diciembre 0.028; a 390 px de
+  ancho, 0. **En noviembre sin sucursal la tabla baja 21 px y el CLS es 0.275** (CSU.UI.16 → `[CSU.33b]`).
+
+**Veredicto.** La lista ya no espera a la llegada: la consulta bajó de 1.56–1.88 s a 1.04–1.18 s, y la primera del
+día de 5.87 a 2.98 s. **CSU.33 no cierra todavía:** su criterio es la lista **en pantalla** en menos de 1.5 s, y la
+mediana es 1.86 s; de eso, 0.5–0.6 s son el arranque de la app antes de pedir nada (se midió recargando la página,
+como el antes). Lo que sobra es la respuesta de siempre (el motor) y CSU.33b.
+
+**De paso, para el siguiente frente:** «Pendiente de cobro» de noviembre (saldo sin depósito en Kepler) era
+**$7,338,889.01 en 225 cortes** el 30-nov y hoy es **$1,238,422.88 en 96 cortes**, todos con más de 3 días. La mayor
+parte se aplicó después. Cuántos días tardó cada uno: NO MEDIDO (es la pregunta de D5).
+
+## 15c. CSU.33b — que la tabla no se mueva (2026-12-04)
+
+**La frase:** al llegar «¿llegó el dinero?», lo que ya se estaba leyendo no se mueve.
+
+1. **Qué ve primero.** Lo mismo que con CSU.33: la lista, y «midiendo» donde va la llegada. Las notas de dos cifras
+   ahora lo dicen: «Llegó a la empresa» dice «midiendo cuánto llegó y cuánto queda por saber» (antes «llega en un
+   momento»), y «Sin cuadrar» dice «midiendo la venta sin forma de pago» (antes «corte, cajero o desglose», que
+   mientras se medía se leía como la causa).
+2. **Qué no ve.** Ningún salto. Si la frase final sale más corta que su reserva, el espacio que sobra queda en
+   blanco hasta el primer clic, toque o tecla, y ahí se cierra.
+3. **Accesibilidad.** La reserva sigue `aria-hidden`; nada nuevo que leer en voz alta.
+4. **Ligas.** Ninguna nueva.
+5. **¿Le toca a esta pantalla?** Sí. La tira de cifras (`MetricStrip`) es compartida: no se tocó (CSU.UI.17).
+
+**Por qué ninguna reserva de texto fija acierta.** La frase final depende de lo que trae la llegada: si hay
+devoluciones, cuántas cuentas faltan, si hay algo sin conciliar. Puede salir más larga o más corta que cualquier
+esqueleto. Por eso son dos piezas:
+- **No crecer:** la reserva cubre lo MÁS que la frase medida puede decir (devoluciones, dos cuentas «y otras», sin
+  conciliar, venta sin forma de pago, cifras tan anchas como lo vendido). Cada número que será enlace se reserva con
+  la caja del enlace: con puntero táctil es de 44 px y no se parte (CSU.UI.9).
+- **No encoger sola:** al colgar la llegada, la frase y las cifras guardan el alto que tenían. Se suelta con el
+  siguiente clic, toque o tecla, porque el navegador no cuenta como salto lo que se mueve justo después de uno.
+
+**Prueba visual, sin servidores.** La vista compilada de una copia limpia se sirvió desde disco, y la API se simuló
+con la respuesta de noviembre guardada el 30-nov, partida con la misma función del servidor: la lista al instante y
+la llegada 2.5 s después. Escrituras bloqueadas. Cuatro casos: **A** toda la red tal cual (devoluciones y dos cuentas
+por saber, el caso de prod), **B** nada por saber ni sin conciliar (la frase final es más corta), **C** la sucursal
+08 y **D** tres cuentas («y otras»).
+
+| Perfil | La tabla al llegar la llegada (A · B · C · D) | CLS (A · B · C · D) |
+|---|---|---|
+| Escritorio 1440×900 | 0 · 0 · 0 · 0 px | 0.050 · 0.004 · 0.025 · 0.050 |
+| Fold 7 750×832, táctil | 0 · 0 · 0 · 0 px | 0.017 · **0.111** · 0.082 · 0.017 |
+| Celular 390×844, táctil | 0 · 0 · 0 · 0 px | 0.002 · 0.001 · 0.001 · 0.001 |
+
+- **El antes**, en prod (§15b): escritorio, caso A, la tabla bajaba 21 px y el CLS era 0.275. Con la primera versión
+  de este arreglo (sólo la reserva de texto), la prueba midió en el Fold +97 px (+23 de la frase por las cajas de
+  44 px y +74 porque la tira de cifras ganó una fila) y en el celular +30.
+- **Controles:** sin la reserva (N1) la tabla baja 42 px; sin el candado (N2) sube 42 px. El instrumento ve el salto.
+- En los 12 casos el primer clic suelta el alto, y lo que la tabla sube con ese clic no cuenta como salto.
+- **Lo que no pasa:** Fold, caso B, CLS 0.111. La tabla no se mueve; se reacomodan las tarjetas dentro de la tira
+  (CSU.UI.17). Y el hueco que queda hasta el primer toque llega a 165 px en el celular en el caso B.
+
+**NO MEDIDO:** en prod (va después de soltar); lector de pantalla.
+
 ## Bitácora
 
 - **2026-11-26** — Rastreo a mano de 623 facturas de contado de Morelia Abastos (10-sep → 26-nov) y cruce con el
@@ -890,3 +996,10 @@ pantalla sube un poco; no se adivina más.
   en paralelo. Medido antes de tocar: la lista son 6 consultas en serie (~0.38 s en la base) y el anexo 0.44–0.52 s; lista
   + anexo = la respuesta de siempre con datos reales. La prueba visual encontró que la frase, al crecer, bajaba la
   pantalla hasta 136 px; con un esqueleto del mismo texto, 0 px en escritorio y Fold, 10 px en celular.
+- **2026-12-04** — CSU.33 medido en prod (§15b): la consulta de la lista 1.04–1.18 s (antes 1.56–1.88), la primera
+  del día 2.98 s (antes 5.87); lista + anexo = la completa con la API real. Queda 🚀: la lista en pantalla tarda
+  1.66–1.86 s y en toda la red la pantalla salta 21 px (CLS 0.275) → CSU.UI.16 y `[CSU.33b]`. Se corrige el peso
+  dicho en el PR: 3,430 KB contra 4,247, no 1,306 contra 2,057.
+- **2026-12-04 (tarde)** — CSU.33b 🧪 (§15c): la tabla ya no se mueve al llegar la llegada en los 3 perfiles. Al
+  medirlo se corrigió la causa que se había anotado: la segunda cuenta era la menor; pesaban más la primera oración,
+  las cajas de 44 px de los enlaces al dedo y la tira de cifras. Queda CSU.UI.17, del `MetricStrip` compartido.
