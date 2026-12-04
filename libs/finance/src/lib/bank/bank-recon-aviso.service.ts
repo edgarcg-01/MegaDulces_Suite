@@ -7,7 +7,7 @@ import { ComisionesKeplerEscritorService } from './comisiones-kepler/comisiones-
 import { FinanceBankService } from './finance-bank.service';
 import {
   decidirCorrida, decidirEscrituraDeComisiones, decidirTerminarDeFinanzas, diasDelAutomatismo, firmaVacia,
-  periodosAEvaluar, periodosDelAviso, textoFirma,
+  huellaNoMedida, periodosAEvaluar, periodosDelAviso, textoFirma,
   type FirmaPeriodo,
 } from './bank-recon-aviso.engine';
 
@@ -433,12 +433,32 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
        * Se firma el CONTENIDO, no `updated_at`: un cambio que no toque esa columna movería igual la huella.
        * Son ~90 filas de configuración, así que el costo es el de los otros dos agregados.
        */
-      const cfg = await this.knex('commercial.kepler_push_switch').first<{ huella: string | null }>(
-        this.knex.raw(`md5(coalesce(string_agg(
-             sucursal || ':' || tipo || ':' || encendida::text || ':' || coalesce(tope_dia, -1)::text,
-             '|' ORDER BY tipo, sucursal), '')) AS huella`),
-      );
+      /**
+       * ⛔⛔ `[CB.62.32]` **CON el tenant fijado**, igual que el lado banco y por la misma razón — que estaba
+       * escrita doce líneas más arriba y no se aplicó acá. `commercial.kepler_push_switch` tiene RLS, esto
+       * corre por un aviso (sin request, o sea sin tenant) y la app es `app_runtime`: medido en prod el
+       * 2026-12-04, como `postgres` da **144 filas**, como `app_runtime` sin tenant da **0**, y con tenant
+       * vuelve a dar 144. Sin el `set_config`, `string_agg` devolvía NULL y la huella era siempre
+       * `md5('') = d41d8cd98f00b204e9800998ecf8427e` — una constante, o sea CB.62.30 sin efecto: el motor
+       * seguía sin despertar y el log lo decía a la vista, en el sexto campo de la firma.
+       * ⭐ Probar la consulta como `postgres` la ABSUELVE en vez de probarla: salta el RLS.
+       */
+      const cfg = await this.knex.transaction(async (trx) => {
+        await trx.raw("select set_config('app.tenant_id', ?, true)", [MEGA]);
+        return trx('commercial.kepler_push_switch').first<{ huella: string | null }>(
+          trx.raw(`md5(coalesce(string_agg(
+               sucursal || ':' || tipo || ':' || encendida::text || ':' || coalesce(tope_dia, -1)::text,
+               '|' ORDER BY tipo, sucursal), '')) AS huella`),
+        );
+      });
 
+      const huella = String(cfg?.huella ?? '');
+      if (huellaNoMedida(huella)) {
+        // ⛔ Se DICE. Una huella de cero filas es constante, y una firma con un campo constante deja al
+        //    motor exactamente como estaba antes de [CB.62.30]: dormido, sin error y sin que se note.
+        this.logger.warn(`${period}: la huella de la configuración no se pudo medir (cero filas: ¿RLS sin tenant?); ` +
+          'el motor vuelve a depender sólo del dato — [CB.62.30] queda sin efecto');
+      }
       const iso = (v: Date | null | undefined): string => (v ? new Date(v).toISOString() : '');
       return {
         kepFilas: Number(kep?.filas ?? 0),
@@ -446,7 +466,7 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
         kepCentavos: Number(kep?.centavos ?? 0),
         bancoFilas: Number(banco?.filas ?? 0),
         bancoUltimo: iso(banco?.ultimo),
-        cfgHuella: String(cfg?.huella ?? ''),
+        cfgHuella: huella,
       };
     } catch (e: unknown) {
       // Una firma que no se pudo medir NO se finge igual a la anterior: eso dejaría al motor

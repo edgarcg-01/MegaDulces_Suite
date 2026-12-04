@@ -30,6 +30,19 @@ export const firmaVacia: FirmaPeriodo = {
   kepFilas: 0, kepUltima: '', kepCentavos: 0, bancoFilas: 0, bancoUltimo: '', cfgHuella: '',
 };
 
+/**
+ * `[CB.62.32]` md5 de la cadena vacía. Es lo que devuelve la huella de la configuración cuando el agregado
+ * **no vio ni una fila** — en prod, porque RLS la filtró por correr sin tenant. No es un estado: es una
+ * medición fallida, y pasarla por una huella estable deja a `[CB.62.30]` sin efecto y en silencio.
+ */
+export const HUELLA_DE_CERO_FILAS = 'd41d8cd98f00b204e9800998ecf8427e';
+
+/** `true` si la huella de la configuración no se pudo medir (nula, vacía, o md5 de cero filas). */
+export function huellaNoMedida(huella: string | null | undefined): boolean {
+  const h = String(huella ?? '').trim();
+  return h === '' || h === HUELLA_DE_CERO_FILAS;
+}
+
 /** Texto comparable de una firma. Dos firmas iguales = el periodo no se movió. */
 export function textoFirma(f: FirmaPeriodo): string {
   return [f.kepFilas, f.kepUltima, f.kepCentavos, f.bancoFilas, f.bancoUltimo, f.cfgHuella].join('|');
