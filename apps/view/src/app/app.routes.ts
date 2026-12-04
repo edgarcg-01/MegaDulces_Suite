@@ -1236,7 +1236,14 @@ export const routes: Routes = [
     canActivate: [authGuard],
     component: LayoutComponent,
     children: [
-      { path: '', pathMatch: 'full', redirectTo: 'pendientes' },
+      // `[AU.47]` A la primera pantalla que la persona PUEDE abrir: quien sólo registra personal rebotaba en Pendientes.
+      {
+        path: '', pathMatch: 'full',
+        redirectTo: () => {
+          const p = inject(PermissionsService);
+          return !p.has(Permission.SUCURSAL_PENDIENTES_VER) && p.has(Permission.HR_PREREGISTRO_CAPTURAR) ? 'personal' : 'pendientes';
+        },
+      },
       {
         path: 'pendientes',
         loadComponent: () => import('./modules/sucursal/pages/sucursal-pendientes.component').then(m => m.SucursalPendientesComponent),

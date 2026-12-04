@@ -185,7 +185,10 @@ async function sembrar(c) {
       INSERT INTO identity.users (tenant_id, username, nombre, role_name, kind, status, warehouse_code, password_hash, must_change_password)
       VALUES ($1, $2, 'Encargada Sucursal Prueba', 'encargado_tienda', 'interno', 'active', '03', $3, false) RETURNING id`,
     [TENANT, PREFIJO + 'encargada', bcrypt.hashSync(clave, 10)])).rows[0].id;
-  await c.query(`INSERT INTO identity.user_permissions (tenant_id, user_id, permission_key, allow, nota) VALUES ($1,$2,'HR_PREREGISTRO_CAPTURAR',true,'semilla de prueba AU.46')`, [TENANT, enc]);
+  // SUCURSAL_PENDIENTES_VER: el rol ya la tiene en prod (medido 2026-12-04) y la base local va atrasada.
+  for (const k of ['HR_PREREGISTRO_CAPTURAR', 'SUCURSAL_PENDIENTES_VER']) {
+    await c.query(`INSERT INTO identity.user_permissions (tenant_id, user_id, permission_key, allow, nota) VALUES ($1,$2,$3,true,'semilla de prueba AU.46')`, [TENANT, enc, k]);
+  }
   // Los que le toca completar (checan en SU plaza en 14 días) y dos que NO le deben salir:
   //   501/502 nombre corto del reloj · 503 nombre ya completo · 504 «ANA LEDESMA» = Ana Ledesma Quiroz Prueba, que YA
   //   existe (la pantalla debe proponerla, no duplicarla) · 506 checó hace 20 días (fuera de los 14).
