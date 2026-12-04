@@ -594,7 +594,17 @@ export class ComisionesKeplerEscritorService {
       escritos.push(...rp.kepler.folios.map((f) => ({ cargo: p.cargoId, folio: f })));
     }
 
-    await this.anotar(tenantId, e, { estado: 'escrito', solicitud_folio: solicitud, gasto_folio: gasto, pagos: escritos, nota: null });
+    // ⛔ `[CB.62.36b]` **La nota de lo ajeno sobrevive al ÉXITO.** Acá decía `nota: null`, y eso borraba el
+    // aviso de la solicitud de Finanzas justo en el caso que más importa: el día cerró, el documento ajeno
+    // quedó **abierto en Kepler** y su renglón no lo nombraba. Medido en prod el 2026-12-04, a los 5 minutos
+    // del despliegue: los 3 días de `[CB.62.36]` se escribieron con solicitud propia (`0000278`, `0000236`,
+    // `0000178`, las tres con marca `SUITE SG-`) y los tres quedaron **«sin nota»** — las de Finanzas
+    // (`0000233`, `0000208`, `0000156`) abiertas y en silencio. Un documento que nadie nombra es exactamente
+    // lo que la Ley 0 prohíbe, y lo encontró la verificación contra prod, no una prueba.
+    await this.anotar(tenantId, e, {
+      estado: 'escrito', solicitud_folio: solicitud, gasto_folio: gasto, pagos: escritos,
+      nota: loAjenoDelDia(d.continuar, d.ajenos_del_dia, d.sucursal, d.dia_venta),
+    });
     this.logger.log(`[CB.62.4] ${e.llave}: solicitud ${solicitud}, gasto ${gasto}, ${escritos.length} pagos, $${e.total.toFixed(2)}`);
     return { ...base, estado: 'escrito', solicitud, gasto, pagos: escritos, total: e.total };
   }

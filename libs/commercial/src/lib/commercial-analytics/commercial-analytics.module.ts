@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { AnthropicService, PgListenService } from '@megadulces/platform-core';
+import { AnthropicService, PgListenService, ScopeModule } from '@megadulces/platform-core';
 import { CommercialAnalyticsService } from './commercial-analytics.service';
 import { CommercialAnalyticsController } from './commercial-analytics.controller';
 import { AnalyticsRefreshService } from './analytics-refresh.service';
@@ -20,6 +20,10 @@ import { ExistenciaPorEventoService } from './existencia-por-evento.service';
  * escucha — y el que drena sólo escucha en el worker.
  */
 @Module({
+  // `[GZ.3b]` `ScopeModule` es `@Global()` y ya vive en `app.module`: esto no cambia el
+  // arranque de la app. Va explícito para que un spec que monte SÓLO este módulo tenga el
+  // proveedor y no falle por un global ausente.
+  imports: [ScopeModule],
   controllers: [CommercialAnalyticsController, StoreAnalyticsController, WincajaController],
   providers: [CommercialAnalyticsService, AnalyticsRefreshService, PeriodCloseCheckService, SellOutExportService, WeeklyAnalyticsService, RoutePromoService, AnthropicService, WincajaService, SelloutChatService, SelloutChatToolsService,
     PgListenService, ExistenciaPorEventoService],

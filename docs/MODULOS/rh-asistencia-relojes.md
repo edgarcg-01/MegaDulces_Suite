@@ -1,5 +1,30 @@
 # Recursos Humanos › Asistencia — relojes y personas
 
+## RH.26.1 · El aviso de la fecha del reloj corrida · RH.26.2 · El desfase que ya no miente (2026-12-04)
+
+**El problema.** En Zamora Catedral aparecía gente trabajando el domingo 29-nov que no trabajó. No se mezclaron las
+checadas: el reloj **no cambió de fecha a medianoche** dos veces (noches del 23 y del 26 de noviembre) y desde el 27-nov
+marca **dos días antes** del real. La Suite guarda cada checada con la fecha que dice el reloj, así que el martes 1-dic
+salió como domingo 29-nov, y el domingo real como viernes 27. Medido en prod: 318 checadas en el día equivocado. Nadie
+se enteró porque el «desfase del reloj» que ya se guardaba marcaba días en **los 12 relojes**: repetía una hora del
+equipo leída días antes y la comparaba contra «ahora».
+
+**La solución.**
+
+| Item | Antes | Ahora |
+|---|---|---|
+| `RH.26.1` | Nada avisaba que la fecha del reloj no era la real | Asistencia muestra una línea: «La fecha del reloj está corrida — Zamora Catedral: 1 día atrás del 24 al 26 nov y 2 días atrás desde el 27 nov…». En Relojes, un chip en ese reloj. Sólo aparece si pasa |
+| `RH.26.2` | Cada lote en vivo guardaba un desfase calculado con una hora vieja (hasta −6 días) | Sólo cuenta la hora del lote de una lectura completa; en vivo queda «no medido» |
+
+**Implementada.** La regla, `periodosFechaCorrida` en `libs/hr/src/lib/attendance/logic/relojes.ts`; la consulta, en
+`attendance-devices.service.ts` (`fechaCorrida` en `GET /hr/attendance/devices/status`); el texto, en
+`apps/view/src/app/modules/rh/relojes-formato.ts`; RH.26.2, `horaRelojFresca` en `ingest-batch.ts`. Sin migración.
+
+**Por qué así.** Las checadas son evidencia y no se cambian (`RH.15.1`); David decidió no agregar una tabla de
+correcciones: basta con que RH **sepa** qué días no son ciertos y que corrijan el reloj en la tienda. El testigo es la
+hora de **llegada**: desde que el reloj avisa cada checada al instante, llegada menos hora del reloj es su atraso. Sólo
+un número entero de días cuenta, porque un día en que todo llegó tarde (reloj sin red) da horas sueltas, no días.
+
 ## RH.18.1 · La incidencia se levanta desde el día · RH.18.2 · Por qué un campo está bloqueado (2026-11-23)
 
 **El problema.** RH extrañaba de Mega Talento tres cosas (lo dijeron a David, 2026-11-23): levantar la incidencia

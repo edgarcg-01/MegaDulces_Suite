@@ -757,6 +757,13 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.FINANCE_PAYMENTS_VER)]
       },
       {
+        // `[ECA.10.3]` Notas de crédito del SAT que Kepler no descontó. Se ven con el permiso del resto de Deuda con
+        // proveedores; se marcan con FINANCE_PAYMENTS_GESTIONAR (D-NS2: las dos ya repartidas, no cambia el acceso de nadie).
+        path: 'notas-sat',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-notas-sat.component').then(m => m.FinanzasNotasSatComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_PAYMENTS_VER)]
+      },
+      {
         // `[PGP.144]` Anticipos solicitados: el embudo de lo que pide Compras (D17: vive en Pagos). Mismo
         // permiso que el Calendario de pagos (ya repartido: no cambia el acceso de nadie).
         path: 'anticipos-solicitados',

@@ -6,6 +6,9 @@ import { unitTruth } from '../shared/unit-truth';
 import { loadSelloutChannelMap, type SelloutChannelMap } from './sellout-channel-map';
 import { EXISTENCIA_ODS_SQL, existenciaOds } from '../commercial-inventory/stock-state';
 import type { MaterializedProvenance } from '@megadulces/platform-core';
+// `[GZ.3b]` El alcance por sucursal de Gastos. Vive en `platform-core` y no acá porque lo
+// comparten este servicio y `libs/finance`, y los dominios no se pueden importar entre sí (ADR-056).
+import { aplicarAlcanceDeGastos, type AlcanceDeGastos } from '@megadulces/platform-core';
 // [GX.19]/[IG.1] Cobertura por período: lógica pura y probada (period-coverage.spec.ts), fuera del
 // god service. Se llama `period-*` y no `expense-*` porque el mismo motor sirve a egresos (grupo =
 // sucursal) y a ingresos (grupo = plaza) — ver el encabezado del módulo.
@@ -40,6 +43,8 @@ import type { IncomeBridgeItem, IncomeCuenta, IncomeGrain, IncomeRecon, IncomeRe
   IncomeReconDetalle, IncomeReconDoc,
   IncomeDocumento, IncomeReconTotals, IncomeReport, IncomeSources, IncomeTree,
   IncomeTreeChildren, IncomeTreeNode } from '@megadulces/contracts';
+// `[GZ.3b]` El tipo del selector de sucursales de egresos: fuente única del boundary (ADR-052).
+import type { ExpenseSucursalRow } from '@megadulces/contracts';
 /** Nodos del árbol de ingresos mientras se arma (los hijos viven en un Map por clave). */
 interface TreePlaza { key: string; label: string; level: string; total: number; movs: number }
 /** Un agregado de una sola columna `v`; knex devuelve el numérico de Postgres como texto. */
@@ -4707,7 +4712,7 @@ export class CommercialAnalyticsService {
     from?: string; to?: string; sucursal?: string[]; estado?: string;
     solicitante?: string; aplicada?: boolean; search?: string;
     grupo?: string[]; min_importe?: number; mias?: boolean; userId?: string; limit?: number;
-  }) {
+  }, alcance: AlcanceDeGastos) {
     const tenantId = this.tenantCtx.requireTenantId();
     const limit = Math.min(5000, Math.max(1, Number(q.limit) || 2000));
     return this.tk.run(async (trx) => {
@@ -4717,6 +4722,10 @@ export class CommercialAnalyticsService {
         b.where('r.tenant_id', tenantId);
         if (q.from) b.andWhere('r.fecha', '>=', q.from);
         if (q.to) b.andWhere('r.fecha', '<=', q.to);
+        // `[GZ.3b]` El ALCANCE va primero y no es negociable: `q.sucursal` es lo que la
+        // persona ELIGE ver dentro de lo que YA alcanza. Los dos ejes se cumplen juntos, y
+        // el de alcance no se puede ensanchar mandando mas codigos en la query.
+        aplicarAlcanceDeGastos(b, alcance, 'r.sucursal');
         if (q.sucursal?.length) b.whereIn('r.sucursal', q.sucursal);
         if (q.estado) b.where('r.estado', q.estado);
         if (q.solicitante?.trim()) b.whereRaw('r.solicitante ILIKE ?', [`%${q.solicitante.trim()}%`]);
@@ -4767,6 +4776,9 @@ export class CommercialAnalyticsService {
         // El alcance viaja SIEMPRE: la pantalla tiene que poder decir contra qué está
         // resolviendo "mío", y avisar cuando no hay nada con qué resolverlo.
         mi_scope: { keys: mi.keys, areas: mi.areas, nombre: mi.nombre },
+        // `[GZ.3b]` Y el alcance por sucursal, por el mismo motivo: una lista acotada que no
+        // dice que lo esta es indistinguible de «no hubo gastos» (ADR-056).
+        mi_alcance: { modo: alcance.modo, sucursales: alcance.sucursales, porque: alcance.porque },
         kpis: {
           total: Number(k?.total || 0),
           importe: Number(k?.importe || 0),
@@ -4944,10 +4956,10 @@ export class CommercialAnalyticsService {
   }
 
   /** GX — Sucursales presentes en egresos (para el selector del reporte). */
-  async expensesSucursales() {
+  async expensesSucursales(alcance: AlcanceDeGastos): Promise<ExpenseSucursalRow[]> {
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) =>
-      trx('analytics.expense_entries as e')
+      aplicarAlcanceDeGastos(trx('analytics.expense_entries as e'), alcance, 'e.sucursal')
         .leftJoin('commercial.warehouses as w', function () {
           this.on('w.tenant_id', 'e.tenant_id').andOn('w.code', 'e.sucursal');
         })

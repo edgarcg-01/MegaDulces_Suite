@@ -2625,7 +2625,8 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
               <b>{{ ef.total }} gasto(s) · {{ money(ef.monto) }}</b> con impuestos
               — de {{ ef.universo }} autorizados en efectivo en los últimos {{ ef.dias }} días
               @if (efectivoMedido(); as m) {
-                · {{ m.porPagar }} esperan pago · {{ m.enElLibro }} ya capturados
+                · {{ m.porPagar }} esperan pago · {{ m.enElLibro + m.porSuPago }} ya capturados
+                @if (!m.ligaMedida) { · <span class="fin-hint-warn">sin medir si su pago ya está aquí: el faltante puede estar de más</span> }
               }
             </small>
             <p-button size="small" severity="secondary" [text]="true"
@@ -5285,11 +5286,14 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
    * `[CG.147]` El universo se publica junto al faltante: sin él, «187 gastos» no se puede recorrer
    * ni poner en escala. Los dos salen de la MISMA consulta (`por_estado` suma el universo entero).
    */
-  readonly efectivoMedido = computed<{ enElLibro: number; porPagar: number } | null>(() => {
+  readonly efectivoMedido = computed<{ enElLibro: number; porPagar: number; porSuPago: number; ligaMedida: boolean } | null>(() => {
     const e = this.efectivoFuera();
     if (!e) return null;
     return {
       enElLibro: e.por_estado?.['en_el_libro']?.n ?? 0,
+      // `[CG.148]` La puerta por la que de verdad entran: su pago ya está en el libro.
+      porSuPago: e.por_estado?.['en_el_libro_por_su_pago']?.n ?? 0,
+      ligaMedida: e.liga_medida !== false,
       porPagar: e.por_estado?.['por_pagar']?.n ?? 0,
     };
   });

@@ -601,7 +601,75 @@ describe('FinanzasCajaGeneralComponent · CG.22', () => {
     expect(txt).toContain('Efectivo autorizado que no está en este libro');
     // El universo va al lado del faltante: «187» solo no se puede poner en escala ni recorrer.
     expect(txt).toContain('257');
-    expect(comp.efectivoMedido()).toEqual({ enElLibro: 0, porPagar: 70 });
+    expect(comp.efectivoMedido()).toEqual({ enElLibro: 0, porPagar: 70, porSuPago: 0, ligaMedida: true });
+  });
+
+  /**
+   * ⭐⭐ `[CG.148]` **El control que faltaba: estar en el libro POR SU PAGO es estar en el libro.**
+   *
+   * Medido el 2026-12-04 contra `pg-prod`: de los **193 renglones / $611,822.93** que este aviso
+   * declaraba ausentes, **125 ($504,026.55 — el 82 % del dinero) ya estaban en el libro**, entrados
+   * por su `X-D-26` en vez de por su `XA1001`. Por la puerta del gasto entraron **0 de 1,122** en
+   * 90 días: esa puerta nunca se usó.
+   *
+   * La prueba fija las dos mitades, porque una sola no alcanza: el estado **no se pinta** (no es un
+   * faltante) y **sí se cuenta** (el universo no encoge). Un filtro que borrara la fila del universo
+   * pasaría la primera mitad y mentiría igual.
+   */
+  it('[CG.148] el gasto cuyo PAGO ya esta en el libro no se pinta como ausente, pero sigue contado', () => {
+    const fx3 = montar({
+      movimientosPendientes: vi.fn(() => of({
+        ...VACIA,
+        efectivo_fuera_del_libro: {
+          dias: 14, universo: 193, universo_monto: 611822.93, liga_medida: true,
+          por_estado: {
+            en_el_libro_por_su_pago: { n: 125, monto: 504026.55 },
+            pagado_en_kepler: { n: 68, monto: 107796.38 },
+          },
+          filas: [{
+            sucursal: '04', solicitud: '0000154', folio: '0000121', fecha: '2026-11-28',
+            beneficiario: 'SUPER SERVICIOS GARBRI SA DE CV', concepto: 'COMBUSTIBLE',
+            departamento: 'Logística', monto: 960, estado: 'pagado_en_kepler' as const,
+          }],
+          total: 68, monto: 107796.38,
+        },
+      })),
+    });
+    fx3.detectChanges();
+    const txt = (fx3.nativeElement as HTMLElement).textContent ?? '';
+    // 1) No se pinta como faltante: el aviso declara 68, no 193.
+    expect(comp.efectivoFuera()?.total).toBe(68);
+    // 2) Pero sigue contado: los 125 se suman a lo «ya capturado», y el universo sigue siendo 193.
+    expect(comp.efectivoMedido()).toEqual({ enElLibro: 0, porPagar: 0, porSuPago: 125, ligaMedida: true });
+    expect(txt).toContain('125 ya capturados');
+    expect(txt).toContain('193');
+  });
+
+  /**
+   * ⛔ `[CG.148]` **Prueba negativa del declarador.** Si la vista que liga pago con gasto no existe
+   * en esa base, la segunda puerta no se pudo mirar y el faltante está SOBREESTIMADO. Eso se DICE;
+   * dibujarlo como si estuviera medido es exactamente lo que la regla 11 prohíbe.
+   */
+  it('[CG.148] si la liga no se pudo medir, la pantalla lo DICE en vez de dar el faltante por bueno', () => {
+    const fx4 = montar({
+      movimientosPendientes: vi.fn(() => of({
+        ...VACIA,
+        efectivo_fuera_del_libro: {
+          dias: 14, universo: 193, universo_monto: 611822.93, liga_medida: false,
+          por_estado: { pagado_en_kepler: { n: 193, monto: 611822.93 } },
+          filas: [{
+            sucursal: '04', solicitud: '0000154', folio: '0000121', fecha: '2026-11-28',
+            beneficiario: 'SUPER SERVICIOS GARBRI SA DE CV', concepto: 'COMBUSTIBLE',
+            departamento: 'Logística', monto: 960, estado: 'pagado_en_kepler' as const,
+          }],
+          total: 193, monto: 611822.93,
+        },
+      })),
+    });
+    fx4.detectChanges();
+    const txt = (fx4.nativeElement as HTMLElement).textContent ?? '';
+    expect(comp.efectivoMedido()?.ligaMedida).toBe(false);
+    expect(txt).toContain('el faltante puede estar de mas');
   });
 
   it('[CG.147] la tabla arranca cerrada y la cifra NO: lo que se esconde es el detalle', () => {

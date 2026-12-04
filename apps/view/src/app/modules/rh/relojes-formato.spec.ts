@@ -1,5 +1,7 @@
 import type { HrRelojEstadoDto } from '@megadulces/contracts';
-import { chipEnVivo, desdeCuando, desfaseTexto, faltantesTexto, motivoReloj, peorSemaforo, resumenRelojes } from './relojes-formato';
+import {
+  avisoFechaCorrida, chipEnVivo, desdeCuando, desfaseTexto, faltantesTexto, fechaCorridaTexto, motivoReloj, peorSemaforo, resumenRelojes,
+} from './relojes-formato';
 
 /**
  * `[RH.1.7b]` El formato de la franja de relojes, el mismo que RH ya leía en Mega Talento. Lo que se defiende: la
@@ -89,5 +91,35 @@ describe('[RH.1.7b] motivo, resumen y peor estado', () => {
     expect(chipEnVivo('atrasado').texto).toBe('Con retraso');
     expect(chipEnVivo('mudo').texto).toBe('Sin señal');
     expect(chipEnVivo('vacio').texto).toBe('Sin reloj');
+  });
+});
+
+describe('[RH.26.1] la fecha del reloj corrida', () => {
+  // Zamora Catedral tal como la midió la API el 2026-12-04.
+  const zamora = r({ alias: 'Zamora Catedral', fechaCorrida: { medido: true, periodos: [
+    { dias: 1, desde: '2026-11-24', hasta: '2026-11-26', vigente: false },
+    { dias: 2, desde: '2026-11-27', hasta: '2026-12-04', vigente: true },
+  ] } });
+
+  it('el chip de la franja dice el tramo que sigue vivo', () => {
+    expect(fechaCorridaTexto(zamora)).toBe('fecha 2 días atrás desde el 27 nov');
+  });
+  it('ya corregido, dice los tramos que pasaron', () => {
+    const corregido = r({ fechaCorrida: { medido: true, periodos: [{ dias: 1, desde: '2026-11-24', hasta: '2026-11-24', vigente: false }] } });
+    expect(fechaCorridaTexto(corregido)).toBe('fecha corrida: 1 día atrás el 24 nov');
+  });
+  it('el día no se corre por zona horaria (no pasa por Date)', () => {
+    const uno = r({ fechaCorrida: { medido: true, periodos: [{ dias: -1, desde: '2026-12-01', hasta: '2026-12-01', vigente: true }] } });
+    expect(fechaCorridaTexto(uno)).toBe('fecha 1 día adelante desde el 1 dic');
+  });
+  it('el aviso de Asistencia nombra el reloj y los dos tramos, y pide corregirlo mientras siga', () => {
+    const a = avisoFechaCorrida([r({ alias: 'Otro' }), zamora]);
+    expect(a?.vigente).toBe(true);
+    expect(a?.texto).toBe('La fecha del reloj está corrida — Zamora Catedral: 1 día atrás del 24 al 26 nov y 2 días atrás desde el 27 nov. '
+      + 'Las checadas de esos días aparecen en otro día: no las califiques como ciertas y que corrijan la fecha en el reloj.');
+  });
+  it('⛔ NEGATIVA — sin tramos, o sin medir (API anterior), no hay aviso ni chip', () => {
+    expect(avisoFechaCorrida([r({}), r({ fechaCorrida: { medido: true, periodos: [] } }), r({ fechaCorrida: { medido: false, periodos: [] } })])).toBeNull();
+    expect(fechaCorridaTexto(r({}))).toBe('');
   });
 });

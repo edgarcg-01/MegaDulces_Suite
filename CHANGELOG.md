@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Deuda con proveedores › Notas del SAT: las notas de crédito timbradas que Kepler no descontó (ECA.10 · 2026-12-04 · en código, sin soltar)
+- Pedido de Francisco: el proveedor timbra una nota de crédito, ContPAQi ya la tiene, pero si nadie la captura en Kepler la factura sigue debiendo el total y se paga completa.
+- La Suite sigue cada nota hasta SU factura (el CFDI de la nota dice qué factura rebaja), busca esa factura en Kepler y compara lo que el SAT rebajó contra lo que Kepler rebajó. Medido en 2026: **Kepler no tiene $1.41 M en 250 casos**; $101 mil siguen en facturas abiertas (todavía se pueden descontar antes de pagar).
+- Cada caso dice qué pasó (sigue debiendo la nota · se pagó completa · anula la factura y se pagó), con la factura de Kepler, lo que debe hoy y una liga a su estado de cuenta. Lo que no se pudo seguir hasta Kepler (29 % del dinero) se lista con su porqué.
+- Quien prepara pagos marca cada nota: capturada en Kepler, reclamada al proveedor o no aplica (con motivo). La marca anterior queda como historia.
+- El Estado de cuenta de acreedores abre un acreedor desde la URL (`?acreedor=<clave>`).
+- Internal: `GET /finance/sat-credit-notes`, `PUT|DELETE /finance/sat-credit-notes/:uuid/review`; migración `20261204140337` (`finance.sat_credit_note_reviews`, aplicar antes de soltar); sin permisos nuevos (`FINANCE_PAYMENTS_VER` ve, `FINANCE_PAYMENTS_GESTIONAR` marca).
 ### Changed — Finanzas › Cartera › Por autorizar: el tope de cuántos pedidos al día deja de frenar el automático (GP.A.1d · D-A16 · 2026-12-04 · en código, sin soltar)
 - Lo pedido por Edgar, preguntado qué número ponerle al tope de dos sucursales: **«no hay tope mientras haya saldo disponible»**. El tope de pedidos por día deja de ser requisito para que la regla autorice sola; si alguien configura un número, se sigue respetando.
 - **Por qué importaba:** el tope estaba sin poner en ocho de las nueve sucursales, y sin él la regla no autorizaba **nada** en ninguna parte. De seiscientas sesenta decisiones de los últimos treinta días, **ninguna** fue automática, y las seiscientas treinta y ocho veces que la regla se frenó por el carril fueron todas por la misma razón: no había tope.

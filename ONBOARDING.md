@@ -25,8 +25,8 @@ Monorepo **Nx** con el backend (NestJS) y varios frontends (Angular) de la plata
 
 | Herramienta | Versión | Nota |
 |---|---|---|
-| **Node.js** | `>=20 <21` | El repo fija Node 20 (ver `engines` en `package.json`). Usá `nvm`. |
-| **npm** | 10+ | Viene con Node 20. |
+| **Node.js** | **22 LTS** — `.node-version` = `22.23.4` | Es el Node del CI (`node-version: 22` en los 3 workflows) y el de la imagen de prod (`node:22-bookworm-slim`). `engines` acepta también 24 porque hay laptops en 24, pero **lo único que se verifica corre en 22**. |
+| **npm** | 10+ | Viene con Node 22. |
 | **Docker Desktop** | reciente | Para el stack de DBs local (Postgres + pgvector + Redis). |
 | **Git** | 2.40+ | |
 | **VSCode + extensión Claude Code** | — | El flujo de trabajo del equipo es con Claude Code (ver §7). |
@@ -88,6 +88,31 @@ Si el build pasa, tu entorno está sano. La regression completa necesita la API 
 ---
 
 ## 4. Arrancar las apps
+
+### Todo junto — `npm run dev` (recomendado)
+
+```bash
+npm run dev        # candado de destino + API (watch) + frontend `view`, atados
+```
+
+Levanta las dos piezas con `concurrently -k`: **si una muere, la otra también**. Eso cierra un
+defecto medido el 2026-12-04 en la máquina del lead — el `nx serve view` llevaba **7½ horas**
+sirviendo mientras la API local ya estaba caída, así que toda pantalla con datos respondía **502**
+y nada lo avisaba.
+
+⛔ **Antes de arrancar mira a dónde apunta tu `.env`, y se niega si no es local**
+([`scripts/dev-destino.js`](scripts/dev-destino.js)). Imprime el **host** de cada URL de base o de
+cola, nunca la URL — lleva usuario y contraseña. *Cifra: ese mismo día la API local sostuvo
+**7 conexiones** a `192.168.0.222:5434` —prod VIVA— durante 80 minutos, con cuatro variables del
+`.env` apuntando ahí.* No lee una lista fija de nombres: mira **todo** el `.env`, así que la
+variable que se agregue mañana también queda cubierta. Su prueba negativa, con cinco casos:
+`npm run check:dev-destino:self`.
+
+Si de verdad necesitás arrancar contra un destino remoto, la salida existe y es ruidosa:
+`PERMITIR_DEV_CONTRA_PROD=si npm run dev`. Está ahí para que nadie borre el candado del
+`package.json` — usarla deja rastro en la terminal; borrarlo, no.
+
+Cada pieza por separado, cuando necesitás sólo una:
 
 ### Backend (API NestJS)
 

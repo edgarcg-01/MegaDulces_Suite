@@ -14,7 +14,7 @@ import { PageTabsComponent, type PageTab } from '../../../shared/components/page
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { RhAvisosSemanaComponent, RhFiltrosComponent } from './rh-semana-barra.component';
-import { chipEnVivo, peorSemaforo } from '../relojes-formato';
+import { avisoFechaCorrida, chipEnVivo, peorSemaforo } from '../relojes-formato';
 import { RhAsistenciaEstado } from '../rh-asistencia.estado';
 import { juevesDeLaSemana, sumarDias } from '../rh.service';
 import { VER_ASISTENCIA } from '../rh-una-pantalla.guard';
@@ -153,6 +153,17 @@ const aFechaLocal = (iso: string): Date => { const [y, m, d] = iso.split('-').ma
     @if (barra() && !est.sinPlazas()) {
       <!-- [RH.18.14] (David, 24-nov: «quita esto») Sin franja de relojes: el chip «Sin señal» lo dice y abre Relojes, donde
            está el detalle de cada equipo (también la hora corrida). -->
+      <!-- [RH.26.1] La fecha del reloj corrida: los días de esa semana NO son ciertos. Sólo aparece si pasa (Zamora
+           Catedral, nov-2026); no es la franja que se quitó en RH.18.14. -->
+      @if (fechaCorrida(); as fc) {
+        <div class="mc-cierre" data-t="warn" role="note">
+          <i class="pi pi-calendar-times" aria-hidden="true"></i>
+          <p>{{ fc.texto }}</p>
+          @if (veRelojes()) {
+            <button type="button" class="mc-cierre-link" (click)="abrir({ panel: 'relojes' })">Ver relojes</button>
+          }
+        </div>
+      }
       <!-- El aviso que pide algo (terminó y no se cerró) o lo cerrado. La semana en curso se dice en una línea. -->
       @if (cierre(); as c) {
         <div class="mc-cierre" [attr.data-t]="c.tono" role="note">
@@ -250,6 +261,8 @@ export class RhMarcoComponent implements OnInit {
   readonly abierta = signal(false);
 
   readonly vivo = computed(() => chipEnVivo(peorSemaforo(this.est.relojesSitio())));
+  /** `[RH.26.1]` La fecha de algún reloj del sitio corrida días enteros (la mide la API por la llegada). */
+  readonly fechaCorrida = computed(() => avisoFechaCorrida(this.est.relojesSitio()));
 
   /**
    * `[RH.13.5]` Sólo lo que contesta OTRA pregunta es pestaña. Faltas y Tolerancia son modos de Checadas (`?ver=`);

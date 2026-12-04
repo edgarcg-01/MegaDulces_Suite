@@ -30,6 +30,10 @@ Dockerfile*     text eol=lf
 *.ini           text eol=lf
 ops/**/*.yml    text eol=lf
 *.env text eol=lf
+# Y el pin de Node, por lo mismo: con core.autocrlf=true el working copy de Windows queda en
+# CRLF, y fnm/nvm leen el archivo ENTERO: una version con el retorno de carro pegado atras no
+# existe, y el error que dan no menciona ni CRLF ni git.
+.node-version text eol=lf
 # ⛔ [VL.11.C] Y `.dockerignore`, que llevaba roto desde siempre sin que nadie lo notara.
 # MEDIDO el 2026-09-23 sobre lo que `git archive HEAD` entrega al servidor:
 #     .dockerignore  → 81 bytes CR      ⇒ CRLF

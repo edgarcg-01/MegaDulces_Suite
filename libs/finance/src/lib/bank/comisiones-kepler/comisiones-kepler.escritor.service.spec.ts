@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { conLaAjena, dialDeD3Cierra, diasARetomar, escrituraDeComisionesEncendida, ESTADOS_RETOMABLES, fechaDelDial, loAjenoDelDia, motivoDeNoReclamar, notaDeDocumentosAjenos, notaDeSolicitudAjena, TIPO_INTERRUPTOR_COMISIONES, type DialDeCuenta } from './comisiones-kepler.escritor.service';
 
 /**
@@ -321,5 +323,44 @@ describe('[CB.62.38] el candado se mueve, no se quita: lo anterior al corte sigu
 
   it('y el mismo día POSTERIOR al corte pasa: es lo que [CB.62.38] habilita', () => {
     expect(dialDeD3Cierra([cargo('4885', '2026-11-27')], diales({ '4885': '2026-11-26' }))).toBeNull();
+  });
+});
+
+/**
+ * ⛔⛔ `[CB.62.36b]` **La nota de lo ajeno tiene que sobrevivir al ÉXITO, que es el caso que más importa.**
+ *
+ * El camino de éxito escribía `nota: null`, así que borraba el aviso justo cuando el día cerraba — y la
+ * solicitud de Finanzas quedaba **abierta en Kepler, en silencio**. Medido en prod el 2026-12-04, cinco
+ * minutos después del despliegue: los 3 días de `[CB.62.36]` se escribieron con solicitud **propia**
+ * (`0000278`, `0000236`, `0000178`, las tres con marca `SUITE SG-` en `kdm1.c26`) y los tres quedaron
+ * **«sin nota»**, con las de Finanzas (`0000233`, `0000208`, `0000156`) abiertas y sin que nadie las nombrara.
+ *
+ * ⭐ Lo encontró la verificación contra prod, **no una prueba**: las 191 seguían verdes. Por eso ésta no
+ * prueba la nota otra vez, sino **que el día que cierra la conserva** — que es donde se perdía.
+ */
+describe('[CB.62.36b] el día que SE ESCRIBE no pierde el aviso del documento ajeno', () => {
+  it('⛔ un día que cerró bien, pero con solicitud ajena abierta, sigue nombrándola', () => {
+    const n = loAjenoDelDia({ folio: '0000208' }, null, '07', '2026-11-23');
+    expect(n).not.toBeNull();
+    expect(n).toContain('0000208');
+  });
+
+  it('⭐ y un día que cerró sin nada ajeno NO inventa una nota: el renglón limpio queda limpio', () => {
+    expect(loAjenoDelDia(null, null, '08', '2026-12-02')).toBeNull();
+  });
+
+  /**
+   * ⛔⛔ **Las dos de arriba NO cazan el defecto, y lo comprobé**: volví a poner `nota: null` en el cierre y
+   * siguieron en verde, porque prueban `loAjenoDelDia`, que ya estaba bien. Lo que fallaba era el CABLEADO —
+   * que el cierre la llamara— y eso no se puede probar sin base: `desdeLaSolicitud` habla con Kepler.
+   *
+   * ⭐ Así que esta mira el ARCHIVO. Es fea y es honesta: es la única forma, sin una base real, de que romper
+   * esa línea dé rojo. El día que el módulo tenga una prueba contra base, ésta se tira.
+   */
+  it('⛔ el anotar del día ESCRITO del camino propio no puede volver a llevar nota: null', () => {
+    const src = readFileSync(join(__dirname, 'comisiones-kepler.escritor.service.ts'), 'utf8');
+    const cierre = src.slice(src.indexOf("estado: 'escrito', solicitud_folio: solicitud"));
+    expect(cierre.slice(0, 400)).toContain('loAjenoDelDia');
+    expect(cierre.slice(0, 400)).not.toContain('nota: null');
   });
 });
