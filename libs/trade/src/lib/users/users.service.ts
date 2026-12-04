@@ -2031,8 +2031,10 @@ export class UsersService {
     const { rows } = await this.knex.raw<{ rows: Array<{
       id: string; nombre: string | null; username: string; warehouse_code: string | null; position_code: string | null; position_name: string | null;
       registrado_por: string | null; desde: string | null; con_checador: boolean; ultima_checada: string | null;
+      perfil_propuesto: string | null;
     }> }>(`
       SELECT u.id, u.nombre, u.username, u.warehouse_code, u.position_code, p.name AS position_name,
+             p.default_role AS perfil_propuesto,
              (SELECT ev.actor_username FROM identity.user_events ev WHERE ev.tenant_id = u.tenant_id AND ev.user_id = u.id
                  AND ev.event = 'preregistro_sucursal' ORDER BY ev.created_at LIMIT 1) AS registrado_por,
              (SELECT min(ev.created_at) FROM identity.user_events ev WHERE ev.tenant_id = u.tenant_id AND ev.user_id = u.id

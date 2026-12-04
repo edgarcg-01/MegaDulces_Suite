@@ -314,6 +314,11 @@ export interface PorCompletarDelPadron {
     con_checador: boolean;
     /** `[AU.50]` Su última checada en cualquiera de sus relojes (ISO); `null` = nunca checó. */
     ultima_checada: string | null;
+    /**
+     * `[AU.50]` El perfil que propone su puesto (`positions.default_role`, la MISMA columna que usa
+     * `GET positions/:code/propuesta`). `null` = el puesto no propone perfil (o no tiene puesto).
+     */
+    perfil_propuesto: string | null;
   }>;
 }
 

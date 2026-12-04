@@ -120,9 +120,9 @@ type Fila = PorCompletarDelPadron['filas'][number];
             <p-select [options]="perfiles()" [ngModel]="form().perfil" (ngModelChange)="poner('perfil', $event)" name="perfil"
                       [filter]="true" appendTo="body" placeholder="Elige su perfil" inputId="ppc-perfil"></p-select>
             <span class="ppc-u">
-              @if (cargandoPropuesta()) { Leyendo lo que propone su puesto… }
-              @else if (propuesto()) { Su puesto propone <strong>{{ propuesto() }}</strong>. }
-              @else { Su puesto no propone perfil: elígelo tú. }
+              @if (propuesto()) { Su puesto propone <strong>{{ propuesto() }}</strong>. }
+              @else if (f.position_code) { Su puesto no propone perfil: elígelo tú. }
+              @else { No tiene puesto: elige su perfil tú. }
             </span>
           </label>
           @if (desvio()) {
@@ -218,7 +218,6 @@ export class PersonasPorCompletarComponent implements OnInit {
   readonly sel = signal<Fila | null>(null);
   readonly form = signal<FormDarUsuario>({ perfil: null, usuario: '', clave: '', motivo: '' });
   readonly propuesto = signal<string | null>(null);
-  readonly cargandoPropuesta = signal(false);
   readonly perfiles = signal<string[]>([]);
   readonly guardando = signal(false);
   readonly problema = signal<string | null>(null);
@@ -259,18 +258,11 @@ export class PersonasPorCompletarComponent implements OnInit {
         error: () => this.perfiles.set([]),
       });
     }
-    if (f.position_code) {
-      this.cargandoPropuesta.set(true);
-      this.admin.propuesta(f.position_code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: (p) => {
-          this.cargandoPropuesta.set(false);
-          this.propuesto.set(p.role_name ?? null);
-          // El perfil del puesto ya elegido: lo normal es aceptarlo.
-          if (p.role_name && !this.form().perfil) this.poner('perfil', p.role_name);
-        },
-        error: () => this.cargandoPropuesta.set(false),
-      });
-    }
+    // `[AU.50]` El perfil del puesto viene en la fila (`positions.default_role`): ya elegido, lo normal es aceptarlo.
+    // Antes se pedía a `positions/:code/propuesta`, que además lee responsabilidades; si esa lectura fallaba, la
+    // pantalla decía «Su puesto no propone perfil», que era falso.
+    this.propuesto.set(f.perfil_propuesto ?? null);
+    if (f.perfil_propuesto) this.poner('perfil', f.perfil_propuesto);
   }
 
   cerrar(): void {

@@ -168,6 +168,9 @@ suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
         const pc2 = await users.porCompletar();
         const solo = pc2.filas.find((x) => x.id === SOLO);
         r['soloChecador'] = [!!solo, solo?.registrado_por ?? null, !!solo?.ultima_checada, pc2.filas.some((x) => x.id === ENCARGADO), pc2.truncado];
+        // El perfil que propone el puesto viaja en la fila: el mismo default_role del puesto.
+        const prop = (await trx('identity.positions').where({ tenant_id: TENANT, code: puesto.code }).first('default_role'))?.default_role ?? null;
+        r['perfilPropuesto'] = pc2.filas.find((x) => x.id === nueva.user_id)?.perfil_propuesto === prop;
         // Aparece en el checador: se elige «es alguien que ya diste de alta» con su sección y su horario.
         const e25 = await enr(A, '25', 'MARIA M');
         await checo(A, '25', 1);
@@ -236,6 +239,7 @@ suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
     expect(r['porCompletar']).toEqual([true, false, true, 'encargada.prueba', true]);
     expect(r['ahoraConChecador']).toBe(true);
     expect(r['soloChecador']).toEqual([true, null, true, false, false]);
+    expect(r['perfilPropuesto']).toBe(true);
     expect(r['saleConRol']).toBe(false);
     expect(r['puedeEntrar']).toEqual(['active', true, true, true]);
     expect(r['manoLigada']).toEqual([false, 1, 'BODEGA', '17:00']);
