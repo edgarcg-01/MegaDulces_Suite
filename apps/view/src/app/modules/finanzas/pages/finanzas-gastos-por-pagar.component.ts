@@ -74,7 +74,7 @@ const PAGABLE: Record<GastoPorPagar['pagable'], { texto: string; severity: 'succ
                       emptyIcon="pi-check-circle"
                       emptyTitle="Ningún gasto espera su pago"
                       emptyHint="Todos los gastos aplicados en Kepler en la ventana ya tienen un documento que los salda."
-                      (retry)="cargar()">
+                      (retry)="cargar()" class="dt-scope">
         <app-metric-strip [items]="cifras()" [instant]="true" ariaLabel="Gastos aplicados sin pago" />
 
         <div class="gpp-veredicto">
@@ -109,27 +109,27 @@ const PAGABLE: Record<GastoPorPagar['pagable'], { texto: string; severity: 'succ
           </ng-template>
           <ng-template #body let-g>
             <tr [pSelectableRow]="g">
-              <td>
+              <td role="cell" data-label="Acreedor">
                 <span class="gpp-nombre">{{ g.acreedor ?? 'Sin nombre en el documento' }}</span>
                 <span class="gpp-sub">{{ g.acreedor_clave ?? 'sin clave' }} ·
                   {{ g.origen === 'vale_de_la_suite' ? 'vale ' + g.solicitud_folio : 'capturado en Kepler' }}</span>
               </td>
-              <td>{{ sucursal(g.sucursal) }}</td>
-              <td>
+              <td role="cell" data-label="Sucursal">{{ sucursal(g.sucursal) }}</td>
+              <td role="cell" data-label="Gasto">
                 <span class="gpp-folio">{{ g.folio }}</span>
                 <span class="gpp-sub">{{ cuando(g.fecha) }}</span>
               </td>
-              <td class="comm-num">
+              <td class="comm-num" role="cell" data-label="Esperando">
                 <span [class.gpp-tarde]="g.tarde">{{ g.dias }} d</span>
               </td>
-              <td class="comm-num">{{ pesos(g.importe) }}</td>
-              <td>
+              <td class="comm-num" role="cell" data-label="Importe con impuestos">{{ pesos(g.importe) }}</td>
+              <td role="cell" data-label="Quien lo puede pagar">
                 <p-tag [value]="etiqueta(g).texto" [severity]="etiqueta(g).severity" />
                 @if (g.pagable === 'apagada' || g.pagable === 'si') {
                   <span class="gpp-sub">{{ g.historial.efectivo }} de {{ g.historial.pagos }} pagos, de caja</span>
                 }
               </td>
-              <td>
+              <td role="cell" data-label="Accion">
                 @if (g.pagable === 'si') {
                   <p-button label="Pagar de caja" size="small" [text]="true"
                             [loading]="pagando() === g.ref" [disabled]="pagando() !== null"
