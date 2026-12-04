@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
-import { RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
+import { RolesGuard, RequirePermissions, RequireAnyPermission, Permission } from '@megadulces/platform-core';
 import { MktRankingService, esIdPromo, SIN_PROVEEDOR } from './mkt-ranking.service';
 import type { PromoDto, ObjetivoDto, IncentivoDto, Quien } from './mkt-ranking.service';
 import { esCanal, type Canal } from './mkt-ranking.logic';
@@ -96,11 +96,28 @@ export class MktRankingController {
     return this.service.listarPromos({ todas: todas === '1' || todas === 'true' });
   }
 
+  /**
+   * `[MKT.68]` Los códigos de promoción de Kepler, libres u ocupados para las fechas de una promoción
+   * (`desde`/`hasta`, AAAA-MM-DD; sin `hasta` = hasta agotar). `excluir`: la promoción misma. Sólo lectura.
+   */
   @Get('codigos-kepler')
-  @RequirePermissions(Permission.MKT_AGREEMENTS_VER)
-  @ApiOperation({ summary: 'Códigos de promoción de Kepler (simbólicos: «= GRATIS» o $0.01) para dar de alta' })
-  codigos(@Query('q') q?: string): ReturnType<MktRankingService['codigosKepler']> {
-    return this.service.codigosKepler(q);
+  @RequireAnyPermission(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'Códigos de promoción de Kepler: libres u ocupados (venta de 28 días en todo canal, ruta incluida, u otra promoción en esas fechas)' })
+  codigos(
+    @Query('desde') desde?: string,
+    @Query('hasta') hasta?: string,
+    @Query('excluir') excluir?: string,
+  ): ReturnType<MktRankingService['codigosKepler']> {
+    const fecha = (v: string | undefined, nombre: string): string | undefined => {
+      if (v === undefined || v === '') return undefined;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v + 'T00:00:00Z'))) throw new BadRequestException(`La fecha «${nombre}» no es válida, usa AAAA-MM-DD`);
+      return v;
+    };
+    const d = fecha(desde, 'desde');
+    const h = fecha(hasta, 'hasta');
+    if (d && h && h < d) throw new BadRequestException('«hasta» no puede ser antes de «desde»');
+    if (excluir && !UUID.test(excluir)) throw new BadRequestException('La promoción a excluir no es válida');
+    return this.service.codigosKepler({ desde: d, hasta: h ?? null, excluir: excluir || null });
   }
 
   @Post('promos')

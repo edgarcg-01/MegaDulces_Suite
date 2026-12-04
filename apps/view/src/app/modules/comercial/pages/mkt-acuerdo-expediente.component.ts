@@ -12,6 +12,16 @@ import { TextareaModule } from 'primeng/textarea';
 import { DatePickerModule } from 'primeng/datepicker';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService, MessageService } from 'primeng/api';
+import { TableModule } from 'primeng/table';
+import { filtrarPorBusqueda } from '@megadulces/ui-web';
+import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
+import {
+  motivoOcupadoTexto,
+  rangoTexto,
+  ultimaVentaTexto,
+  type CodigoLibreOcupado,
+  type CodigosLibres,
+} from '../mkt-codigos-libres';
 
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
@@ -70,6 +80,7 @@ type Desenlace = 'no_cumplio' | 'cancelar';
   imports: [
     CommonModule, FormsModule, RouterLink, ButtonModule, TagModule, ToastModule, DialogModule, InputTextModule,
     TextareaModule, DatePickerModule, ConfirmDialogModule, LoadStateComponent, DocViewerComponent, MetricStripComponent, FreshnessPillComponent, SucursalPipe,
+    TableModule, SegmentedComponent,
   ],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -227,6 +238,9 @@ type Desenlace = 'no_cumplio' | 'cancelar';
                   <button pButton type="submit" size="small" [disabled]="!codNuevo.trim() || ocupado()">Agregar</button>
                 </form>
                 <p class="ex-ayuda">Las fechas vienen de la vigencia; cámbialas si el código se dio de alta en Kepler después.</p>
+                <!-- [MKT.68] Para elegir un código que no esté en uso: libres y ocupados para estas fechas. -->
+                <p class="ex-ayuda"><button type="button" class="ex-link" (click)="abrirLibres()">
+                  <i class="pi pi-list" aria-hidden="true"></i> ¿Qué código está libre? Ver libres y ocupados</button></p>
                 <!-- [MKT.55] Qué es el código en Kepler y qué ha sido, antes de anotarlo. Sólo avisa. -->
                 <div id="ex-kepler" aria-live="polite">
                   @if (revisando()) {
@@ -347,6 +361,61 @@ type Desenlace = 'no_cumplio' | 'cancelar';
         </ng-template>
       </p-dialog>
 
+      <!-- [MKT.68] Códigos libres y ocupados para las fechas del formulario -->
+      <p-dialog [(visible)]="libresAbierto" [modal]="true" [style]="{ width: 'min(60rem, 96vw)' }" header="Códigos de promoción: libres y ocupados"
+                [maximizable]="true">
+        <app-load-state [loading]="cargandoLibres()" [error]="errorLibres()" (retry)="cargarLibres()">
+          @if (libres(); as L) {
+            <div class="cl-cab">
+              <p class="ex-ayuda">Para {{ rangoL(L) }} · <app-freshness-pill measures="fetch" [since]="libresAt()" [staleAfterSec]="600" /></p>
+              <div class="cl-controles">
+                <app-segmented [options]="opcionesLibres()" [value]="vistaLibres()" (valueChange)="vistaLibres.set($any($event))" ariaLabel="Libres u ocupados" />
+                <input pInputText type="search" class="cl-buscar" [ngModel]="buscaLibres()" (ngModelChange)="buscaLibres.set($event)"
+                       placeholder="Código o nombre" aria-label="Buscar por código o nombre" />
+              </div>
+            </div>
+            <p-table [value]="filasLibres()" [scrollable]="true" scrollHeight="55vh" styleClass="p-datatable-sm" dataKey="code">
+              <ng-template #header>
+                <tr>
+                  <th scope="col">Código</th>
+                  <th scope="col">En Kepler hoy</th>
+                  <th scope="col">{{ vistaLibres() === 'libre' ? 'Última venta' : 'Por qué está ocupado' }}</th>
+                  @if (vistaLibres() === 'libre') { <th scope="col"><span class="ex-sr">Acción</span></th> }
+                </tr>
+              </ng-template>
+              <ng-template #body let-c>
+                <tr>
+                  <td><code>{{ c.code }}</code></td>
+                  <td>{{ c.nombre }}@if (!c.parece_promocion) { <span class="ex-kepler-tipo ex-kepler-tipo--no">No parece promoción</span> }</td>
+                  @if (vistaLibres() === 'libre') {
+                    <td class="cl-num">{{ ultimaVenta(c, L) }}</td>
+                    <td><button pButton type="button" size="small" [outlined]="true" (click)="usarCodigo(c.code)" [attr.aria-label]="'Usar el código ' + c.code">Usar</button></td>
+                  } @else {
+                    <td>
+                      @for (m of motivos(c, L); track m) { <span class="cl-motivo">{{ m }}</span> }
+                      @for (p of c.promociones; track p.agreement_id + p.vigencia_desde) {
+                        <span class="cl-motivo"><a [href]="'/mkt/acuerdos/' + p.agreement_id" target="_blank" rel="noopener">{{ p.folio || 'borrador' }}</a> · {{ rango2(p.vigencia_desde, p.vigencia_hasta) }}</span>
+                      }
+                      <span class="ex-meta">Última venta: {{ ultimaVenta(c, L) }}</span>
+                    </td>
+                  }
+                </tr>
+              </ng-template>
+              <ng-template #emptymessage>
+                <tr><td [attr.colspan]="vistaLibres() === 'libre' ? 4 : 3">
+                  @if (buscaLibres().trim()) { Ningún código {{ vistaLibres() === 'libre' ? 'libre' : 'ocupado' }} coincide con «{{ buscaLibres() }}». }
+                  @else if (vistaLibres() === 'libre') { No hay códigos libres para estas fechas. }
+                  @else { Ningún código está ocupado en estas fechas. }
+                </td></tr>
+              </ng-template>
+            </p-table>
+            <p class="ex-ayuda cl-pie"><strong>Libre</strong> = sin venta desde el {{ fecha(L.desde_venta) }} en ningún canal (mostrador, vecinal,
+              mayoreo ni la ruta de las camionetas) y sin otra promoción de la Suite en estas fechas. Kepler no guarda cuándo vence una promoción:
+              al usar un código se revisa con qué nombres se ha vendido.</p>
+          }
+        </app-load-state>
+      </p-dialog>
+
       <!-- Visor -->
       <p-dialog [(visible)]="visorAbierto" [modal]="true" [style]="{ width: 'min(64rem, 96vw)' }" [header]="visorTitulo()" [maximizable]="true">
         <app-doc-viewer [files]="visor()" />
@@ -398,6 +467,15 @@ type Desenlace = 'no_cumplio' | 'cancelar';
     .ex-falta { color: var(--warn-fg); font-weight: 600; }
     .ex-arch-nom { display: grid; min-width: 0; }
     .ex-arch-nom > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ex-link { background: none; border: 0; padding: 0; color: var(--action); cursor: pointer; font: inherit; display: inline-flex; gap: .375rem; align-items: center; }
+    .ex-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .ex-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .cl-cab { display: grid; gap: .5rem; margin-bottom: .75rem; }
+    .cl-controles { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    .cl-buscar { flex: 1 1 12rem; min-width: 0; }
+    .cl-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .cl-motivo { display: block; }
+    .cl-pie { margin-top: .75rem; }
     .ex-cod-form { display: grid; grid-template-columns: minmax(6rem, 1fr) minmax(8rem, 1fr) minmax(8rem, 1fr) auto; gap: .5rem; align-items: end; }
     @container (max-width: 36rem) { .ex-cod-form { grid-template-columns: 1fr; } }
     .ex-campo { display: grid; gap: .25rem; }
@@ -648,6 +726,56 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
       error: (e) => { if (this.revisado === code) { this.errorRevision.set(motivoDelError(e, 'sin conexión')); this.revisando.set(false); } },
     });
   }
+
+  // ── `[MKT.68]` Libres y ocupados ──────────────────────────────────────────
+  libresAbierto = false;
+  readonly libres = signal<CodigosLibres | null>(null);
+  readonly libresAt = signal<Date | null>(null);
+  readonly cargandoLibres = signal(false);
+  readonly errorLibres = signal<string | null>(null);
+  readonly vistaLibres = signal<'libre' | 'ocupado'>('libre');
+  readonly buscaLibres = signal('');
+  readonly opcionesLibres = computed<SegOption[]>(() => {
+    const L = this.libres();
+    return [
+      { label: 'Libres', value: 'libre', count: L?.libres },
+      { label: 'Ocupados', value: 'ocupado', count: L?.ocupados },
+    ];
+  });
+  readonly filasLibres = computed<CodigoLibreOcupado[]>(() => {
+    const vista = this.vistaLibres();
+    const filas = (this.libres()?.codigos ?? []).filter((c) => c.estado === vista);
+    return filtrarPorBusqueda(filas, this.buscaLibres(), (c) => [c.code, c.nombre]);
+  });
+
+  /** Se piden para las fechas del formulario (las que se van a guardar con el código). */
+  abrirLibres(): void {
+    this.libresAbierto = true;
+    this.buscaLibres.set('');
+    this.cargarLibres();
+  }
+
+  cargarLibres(): void {
+    this.cargandoLibres.set(true);
+    this.errorLibres.set(null);
+    this.svc.codigosLibres({ desde: this.deFecha(this.codDesde), hasta: this.deFecha(this.codHasta), excluir: this.id }).subscribe({
+      next: (r) => { this.libres.set(r); this.libresAt.set(new Date()); this.cargandoLibres.set(false); },
+      error: (e) => { this.errorLibres.set(motivoDelError(e, 'No se pudieron leer los códigos de Kepler.')); this.cargandoLibres.set(false); },
+    });
+  }
+
+  /** Lleva el código al formulario y lo revisa en Kepler ([MKT.55]); no lo anota: eso sigue siendo «Agregar». */
+  usarCodigo(code: string): void {
+    this.codNuevo = code;
+    this.libresAbierto = false;
+    this.cruces.set([]);
+    this.revisarCodigo();
+  }
+
+  ultimaVenta(c: CodigoLibreOcupado, L: CodigosLibres): string { return ultimaVentaTexto(c, L.historia_desde); }
+  motivos(c: CodigoLibreOcupado, L: CodigosLibres): string[] { return motivoOcupadoTexto(c, L.ventana_dias); }
+  rangoL(L: CodigosLibres): string { return rangoTexto(L.ventana.desde, L.ventana.hasta); }
+  rango2(desde: string, hasta: string | null): string { return rangoTexto(desde, hasta); }
 
   agregarCodigo(aceptarCruce: boolean): void {
     const code = this.codNuevo.trim();

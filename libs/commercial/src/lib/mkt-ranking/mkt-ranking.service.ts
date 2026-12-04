@@ -15,6 +15,8 @@ import {
   cajasDeProductos, CajasProducto,
 } from './mkt-venta.logic';
 import { leerPromosKepler, PromoKepler } from './mkt-promos-kepler';
+import { clasificarCodigos, restarDias, VENTANA_LIBRE_DIAS, type CodigoLibreOcupado, type VentaReciente } from './mkt-codigos-libres.logic';
+import { HISTORIA_DESDE as HISTORIA_KEPLER_DESDE } from '../commercial-promo-agreements/promo-agreements.codigo-kepler';
 
 /**
  * `[MKT.46]` La venta VECINAL se registra dos veces en Kepler: el ticket (U-D-10) y su re-factura
@@ -356,12 +358,20 @@ const CRITERIO_VENTA =
   + 'Ruta vecinal y Telemarketing: la ruta o clave del documento en Kepler y quien la tiene asignada; Ruta directa: la camioneta y su chofer. '
   + 'Precio = lo que pagó el cliente por un paquete, en promedio.';
 
-export interface CodigoKepler {
-  code: string;
-  descripcion: string;
-  sucursales: string[];
-  ultima_venta: string | null;
-  ya_registrada: boolean;
+/** `[MKT.68]` Códigos de promoción de Kepler, libres u ocupados para unas fechas. */
+export interface CodigosLibres {
+  hoy: string;
+  /** Las fechas de la promoción que se arma; `hasta` nulo = hasta agotar. */
+  ventana: { desde: string; hasta: string | null };
+  ventana_dias: number;
+  /** Desde qué día cuenta la venta reciente (línea de Kepler + camionetas). */
+  desde_venta: string;
+  /** Desde dónde llega la última venta histórica de Kepler. */
+  historia_desde: string;
+  libres: number;
+  ocupados: number;
+  codigos: CodigoLibreOcupado[];
+  consultado_at: string;
 }
 
 export interface IncentivoDto {
@@ -423,6 +433,8 @@ export interface IncentivoConResultado extends Incentivo {
 const TIPOS: readonly TipoIncentivo[] = ['por_caja', 'por_unidad', 'por_monto', 'por_cliente', 'por_captura'];
 /** `[MKT.26]` Cuánto vive en caché el producto identificado de cada promo. */
 const PRODUCTOS_TTL_MS = 10 * 60_000;
+/** `[MKT.58]` La última venta histórica cambia despacio: 30 min. */
+const ULTIMAS_VENTAS_TTL_MS = 30 * 60_000;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const CODIGO = /^[0-9A-Za-z]{1,20}$/;
 /** `[MKT.22]` Una promo de Kepler sin renglón propio todavía: su id es el código con prefijo. */
@@ -742,47 +754,103 @@ export class MktRankingService {
   }
 
   /**
-   * Los códigos de promoción de Kepler para elegir al dar de alta: los SIMBÓLICOS de `kdii`
-   * (nombre con «GRATIS» o precio de $0.01, ERP_KEPLER §2.9), con la fecha de su última venta.
+   * `[MKT.68]` Los códigos de promoción de Kepler, LIBRES u OCUPADOS para la promoción que se está armando
+   * (reemplaza al listado de la alta vieja del ranking, sin consumidor ni uso en prod el 2026-12-04).
+   * La regla vive en `clasificarCodigos` (`mkt-codigos-libres.logic.ts`); aquí sólo se leen los hechos:
+   *  · el universo canónico (`leerPromosKepler`, `[MKT.45]`), en caché;
+   *  · la venta de los últimos `VENTA_LIBRE_DIAS` días en la LÍNEA (todos los canales) y en las CAMIONETAS,
+   *    porque la historia de Kepler no trae la ruta. Medido en prod (sólo lectura, 2026-12-04): 225 códigos,
+   *    105 con venta en la línea (1.4 s), 33 en camionetas (0.2 s), 1 (`83775`) SÓLO en camioneta;
+   *  · la última venta histórica de Kepler (`ultimasVentas`, `[MKT.58]`, en caché 30 min);
+   *  · los códigos anotados en promociones de la Suite (no canceladas), para el cruce de fechas.
    */
-  async codigosKepler(q: string | undefined): Promise<CodigoKepler[]> {
-    const texto = String(q ?? '').trim();
-    return this.tk.run(async (trx) => {
-      const r = await trx.raw(
-        `WITH c AS (
-           SELECT btrim(k.c1) code, btrim(k.c2) descr, k.sucursal
-             FROM kepler_ods.kdii k
-            WHERE (k.c2 ILIKE '%GRAT%' OR k.c90 = 0.01)
-              AND (? = '' OR btrim(k.c1) ILIKE ? OR k.c2 ILIKE ?)
-         ),
-         d AS (
-           SELECT code, (array_agg(descr ORDER BY cnt DESC))[1] descr
-             FROM (SELECT code, descr, count(*) cnt FROM c GROUP BY 1, 2) x GROUP BY code
-         ),
-         s AS (SELECT code, array_agg(DISTINCT sucursal ORDER BY sucursal) sucursales FROM c GROUP BY code),
-         v AS (
-           SELECT sku code, max(business_date) ultima
+  async codigosKepler(opts: { desde?: string; hasta?: string | null; excluir?: string | null } = {}): Promise<CodigosLibres> {
+    const hoy = todayMx();
+    const ventana = { desde: opts.desde ?? hoy, hasta: opts.hasta ?? null };
+    const inicio = restarDias(hoy, VENTANA_LIBRE_DIAS);
+    const kepler = await this.tk.run((t) => this.promosKepler(t));
+    const codes = [...kepler.keys()].sort();
+    type Filas = { rows: Array<Record<string, unknown>> };
+    const leerRecientes = async (): Promise<Array<[string, string, string[]]>> => {
+      if (!codes.length) return [];
+      const [lin, cam] = await Promise.all([
+        this.tk.run((t) => t.raw(
+          `/* mkt:codigos-libres:linea */
+           SELECT sku, max(business_date)::text ultima, array_agg(DISTINCT canal) canales
              FROM analytics.v_kepler_sales_lines
-            WHERE business_date >= current_date - 60 AND sku IN (SELECT code FROM d)
-            GROUP BY 1
-         )
-         SELECT d.code, d.descr, s.sucursales, v.ultima,
-                EXISTS (SELECT 1 FROM commercial.mkt_ranking_promos p
-                         WHERE p.code = d.code AND p.deleted_at IS NULL AND p.activo
-                           AND (p.vigencia_hasta IS NULL OR p.vigencia_hasta >= current_date)) ya
-           FROM d JOIN s USING (code) LEFT JOIN v USING (code)
-          ORDER BY v.ultima DESC NULLS LAST, d.code
-          LIMIT 80`,
-        [texto, `${texto}%`, `%${texto}%`],
-      );
-      return r.rows.map((x: Record<string, unknown>) => ({
-        code: String(x['code']),
-        descripcion: String(x['descr'] ?? ''),
-        sucursales: (x['sucursales'] as string[]) ?? [],
-        ultima_venta: ymdOrNull(x['ultima']),
-        ya_registrada: x['ya'] === true,
-      }));
+            WHERE business_date BETWEEN ? AND ? AND sku = ANY(?::text[])
+            GROUP BY 1`, [inicio, hoy, codes]) as unknown as Promise<Filas>),
+        this.tk.run((t) => t.raw(
+          `/* mkt:codigos-libres:camionetas */
+           SELECT btrim(sl.sku) sku, max(sl.business_date)::text ultima
+             FROM ${CAMIONETAS_FROM}
+            WHERE ${CAMIONETAS_WHERE} AND sl.business_date BETWEEN ? AND ? AND btrim(sl.sku) = ANY(?::text[])
+            GROUP BY 1`, [inicio, hoy, codes]) as unknown as Promise<Filas>),
+      ]);
+      return [
+        ...lin.rows.map((r): [string, string, string[]] => [String(r['sku']).trim(), String(r['ultima']), (r['canales'] as string[]) ?? []]),
+        ...cam.rows.map((r): [string, string, string[]] => [String(r['sku']).trim(), String(r['ultima']), ['ruta']]),
+      ];
+    };
+    const firma = createHash('sha1').update(codes.join(',')).digest('hex');
+    const [filasRecientes, historicas, ligadosFilas] = await Promise.all([
+      this.cache ? this.cache.getOrSet(`mkt-ranking:codigos-libres:${hoy}|${firma}`, PRODUCTOS_TTL_MS, leerRecientes) : leerRecientes(),
+      codes.length ? this.tk.run((t) => this.ultimasVentas(t, codes, hoy)) : Promise.resolve(new Map<string, string>()),
+      this.tk.run((t) => t.raw(
+        `/* mkt:codigos-libres:suite */
+         SELECT btrim(c.code) code, c.agreement_id::text agreement_id, a.folio,
+                coalesce(c.vigencia_desde, a.vigencia_desde)::date::text vigencia_desde,
+                coalesce(c.vigencia_hasta, a.vigencia_hasta)::date::text vigencia_hasta
+           FROM commercial.promo_agreement_codes c
+           JOIN commercial.promo_agreements a ON a.id = c.agreement_id AND a.tenant_id = c.tenant_id
+          WHERE a.deleted_at IS NULL AND a.status <> 'cancelado'
+            AND coalesce(c.vigencia_desde, a.vigencia_desde) IS NOT NULL`) as unknown as Promise<Filas>),
+    ]);
+    const recientes = new Map<string, VentaReciente>();
+    for (const [code, ultima, canales] of filasRecientes) {
+      const a = recientes.get(code);
+      recientes.set(code, a
+        ? { ultima: a.ultima > ultima ? a.ultima : ultima, canales: [...new Set([...a.canales, ...canales])] }
+        : { ultima, canales: [...canales] });
+    }
+    const codigos = clasificarCodigos({
+      universo: [...kepler.values()].map((p) => ({ code: p.code, nombre: p.nombre })),
+      recientes, historicas,
+      ligados: ligadosFilas.rows.map((r) => ({
+        code: String(r['code']), agreement_id: String(r['agreement_id']), folio: r['folio'] == null ? null : String(r['folio']),
+        vigencia_desde: String(r['vigencia_desde']), vigencia_hasta: r['vigencia_hasta'] == null ? null : String(r['vigencia_hasta']),
+      })),
+      ventana, excluir: opts.excluir ?? null, hoy,
     });
+    return {
+      hoy, ventana, ventana_dias: VENTANA_LIBRE_DIAS, desde_venta: inicio, historia_desde: HISTORIA_KEPLER_DESDE,
+      libres: codigos.filter((c) => c.estado === 'libre').length,
+      ocupados: codigos.filter((c) => c.estado === 'ocupado').length,
+      codigos, consultado_at: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * `[MKT.58]` La última venta (U-D-8/10/12, sin cancelados) de cada código HASTA el fin del periodo (viendo una
+   * semana pasada no se cuela lo de después). Primero las líneas por el índice de SKU (`[MKT.55]`).
+   */
+  private async ultimasVentas(trx: Knex.Transaction, codes: string[], hasta: string): Promise<Map<string, string>> {
+    const ordenados = [...new Set(codes)].sort();
+    const leer = async (): Promise<Array<[string, string]>> => ((await trx.raw(
+      `/* mkt:ultimas-ventas */
+       WITH l AS MATERIALIZED (
+         SELECT d.sucursal, d.c1, d.c2, d.c3, d.c4, d.c5, d.c6, btrim(d.c8) code
+           FROM kepler_ods.kdm2 d
+          WHERE btrim(d.c8) = ANY(?::text[]) AND d.c2 = 'U' AND d.c3 = 'D')
+       SELECT l.code, max(h.c9::date)::text ultima
+         FROM l
+         JOIN kepler_ods.kdm1 h ON h.sucursal = l.sucursal AND h.c1 = l.c1 AND h.c2 = l.c2 AND h.c3 = l.c3
+                               AND h.c4 = l.c4 AND h.c5 = l.c5 AND h.c6 = l.c6
+        WHERE (h.c4)::integer IN (8, 10, 12) AND coalesce(nullif(btrim(h.c43), ''), '') <> 'C' AND h.c9::date <= ?::date
+        GROUP BY 1`, [ordenados, hasta])).rows as Array<Record<string, unknown>>).map((r) => [String(r['code']), String(r['ultima'])]);
+    if (!this.cache) return new Map(await leer());
+    const firma = createHash('sha1').update(ordenados.join(',')).digest('hex');
+    return new Map(await this.cache.getOrSet(`mkt-ranking:ultimas-ventas:${hasta}|${firma}`, ULTIMAS_VENTAS_TTL_MS, leer));
   }
 
   // ═════════════════════════════════ proveedor (`[MKT.24]`) ═════════════════════════════════

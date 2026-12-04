@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import type { CodigosLibres } from './mkt-codigos-libres';
 
 /**
  * `[MKT.1]` — Acuerdos con proveedor (formato MKTN001) · `[MKT.40]`–`[MKT.42]` su ciclo.
@@ -322,6 +323,18 @@ export class PromoAgreementsService {
   /** `[MKT.55]` Qué es un código en Kepler hoy y con qué nombres se ha vendido (sólo avisa, no bloquea). */
   codigoKepler(code: string) {
     return this.http.get<CodigoKepler>(`${this.base}/codigo-kepler/${encodeURIComponent(code)}`);
+  }
+
+  /**
+   * `[MKT.68]` Los códigos de promoción de Kepler, libres u ocupados para estas fechas. Vive en el endpoint del
+   * Ranking (ahí están el universo de códigos, la venta de la línea y la de las camionetas, en caché).
+   */
+  codigosLibres(p: { desde: string | null; hasta: string | null; excluir: string }): Observable<CodigosLibres> {
+    const q = new URLSearchParams();
+    if (p.desde) q.set('desde', p.desde);
+    if (p.hasta) q.set('hasta', p.hasta);
+    q.set('excluir', p.excluir);
+    return this.http.get<CodigosLibres>(`${environment.apiUrl}/commercial/mkt-ranking/codigos-kepler?${q.toString()}`);
   }
 
   /** 409 `cruce` (con `cruces`) si el código está en otra promoción en fechas que se pisan. */
