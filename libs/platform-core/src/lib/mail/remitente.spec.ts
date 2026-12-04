@@ -1,4 +1,4 @@
-import { nombreVisible, remitenteDe, type BuzonRemitente } from './remitente';
+import { motivoParaRechazar, nombreVisible, remitenteDe, type BuzonRemitente } from './remitente';
 
 /**
  * `[OBS.0.3]` — Las pruebas del buzón de salida.
@@ -68,5 +68,31 @@ describe('[OBS.0.3] de qué buzón sale un correo', () => {
 
   it('sin buzón, el nombre visible es el general', () => {
     expect(nombreVisible(null, 'Mega Dulces')).toBe('Mega Dulces');
+  });
+});
+
+describe('[OBS.0.5] qué asignación de buzón se rechaza antes de tocar la base', () => {
+  const buena = { scope: 'department', scope_key: 'contabilidad', email: 'conta@ejemplo.mx', display_name: 'Contabilidad' };
+
+  it('una asignación completa pasa', () => {
+    expect(motivoParaRechazar(buena)).toBeNull();
+  });
+
+  it('NEGATIVA: un alcance inventado no se escribe — la tabla tiene un CHECK, pero el aviso llega antes', () => {
+    expect(motivoParaRechazar({ ...buena, scope: 'sucursales' })).toContain('Alcance');
+  });
+
+  it('⛔ NEGATIVA: un correo sin arroba o sin dominio se rechaza acá y no horas después', () => {
+    for (const malo of ['conta', 'conta@', '@ejemplo.mx', 'conta@ejemplo', 'con ta@ejemplo.mx', '']) {
+      expect(motivoParaRechazar({ ...buena, email: malo }), `debía rechazar «${malo}»`).toContain('correo');
+    }
+  });
+
+  it('NEGATIVA: sin nombre visible se rechaza — si no, el correo llega firmado por una dirección', () => {
+    expect(motivoParaRechazar({ ...buena, display_name: '   ' })).toContain('nombre');
+  });
+
+  it('NEGATIVA: sin a quién, tampoco', () => {
+    expect(motivoParaRechazar({ ...buena, scope_key: '' })).toContain('quién');
   });
 });

@@ -391,7 +391,7 @@ export class FacturasSatService {
     const filas = (await trx.raw(`
       SELECT sucursal, btrim(c2) AS clave, max(btrim(c3)) AS nombre, max(nullif(btrim(c10), '')) AS rfc
         FROM kepler_ods.kdxd
-       WHERE btrim(c2) ~ '^G' AND btrim(c2) !~ '^GB' AND btrim(c2) <> 'GN001'
+       WHERE btrim(c2) ~ '^G' AND btrim(c2) !~ '^GB'
        GROUP BY sucursal, btrim(c2)`)).rows as Array<{ sucursal: string; clave: string; nombre: string | null; rfc: string | null }>;
     // 2. Los RFC de los proveedores de compras: una factura suya no es gasto aunque también sea acreedor G.
     const compras = new Set(((await trx.raw(`

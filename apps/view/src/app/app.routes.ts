@@ -655,6 +655,22 @@ export const routes: Routes = [
         canActivate: [carteraEntryGuard]
       },
       {
+        // `[GP.A.3.e]` Los clientes de credito sin limite capturado. Lente propia de Cartera, mismo guard:
+        //   contesta otra pregunta que «Por autorizar» y juntarlas seria conflacion.
+        path: 'cartera/limites',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-limites-sin-capturar.component').then(m => m.FinanzasLimitesSinCapturarComponent),
+        canActivate: [carteraEntryGuard]
+      },
+      {
+        // `[PGP.253]` La cola del gasto que Kepler ya aplicó y nadie pagó. Entre «Mis gastos» —que cierra
+        // el vale cuando Kepler aplica el gasto— y la reposición de Caja General —que empieza cuando existe
+        // el pago `X-D-26`— no había pantalla: 380 gastos vivos sin pago, medidos el 2026-12-04.
+        // El permiso es el de ver los gastos de TODOS: la cola es de toda la empresa, no de quien captura.
+        path: 'gastos-por-pagar',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-gastos-por-pagar.component').then(m => m.FinanzasGastosPorPagarComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER_ALL)]
+      },
+      {
         // `[GP.A.4]` Los pedidos de telemarketing por autorizar: otra lente de Cartera, con su mismo guard (ver arriba).
         path: 'cartera/por-autorizar',
         loadComponent: () => import('./modules/finanzas/pages/finanzas-por-autorizar.component').then(m => m.FinanzasPorAutorizarComponent),
@@ -2868,6 +2884,23 @@ export const routes: Routes = [
         path: 'areas-gasto',
         loadComponent: () => import('./modules/dashboard/admin-users/areas-gasto.component').then(m => m.AreasGastoComponent),
         canActivate: [permissionGuard(Permission.FINANCE_EXPENSE_AREAS_GESTIONAR)]
+      },
+      {
+        /*
+         * `[OBS.0.5]` Buzones de correo: desde que buzon sale el correo que manda la Suite.
+         *
+         * Nace porque el correo de la empresa esta organizado por PUESTO y por PLAZA, no por
+         * persona (37 de sus 50 cuentas son buzones de funcion), y cinco areas tienen MAS DE UN
+         * buzon: Compras son 10 personas y 3 buzones; RH, 4 personas y 6. Ninguna maquina puede
+         * elegir cual, y sin pantalla esa decision se toma por mensaje y se pierde.
+         *
+         * `USUARIOS_GESTIONAR` y no una clave nueva, por la misma razon que `[GX.16]`: quien ya
+         * administra personas puede cambiarle el rol a alguien, que es mas que cambiarle el buzon.
+         * Una clave nueva pediria migracion y re-login sin dar nada que no se tuviera.
+         */
+        path: 'buzones',
+        loadComponent: () => import('./modules/admin/pages/admin-buzones.component').then(m => m.AdminBuzonesComponent),
+        canActivate: [permissionGuard(Permission.USUARIOS_GESTIONAR)]
       },
       {
         // `[AU.3]` El catálogo de puestos y la cadena de mando. Hasta ahora sólo

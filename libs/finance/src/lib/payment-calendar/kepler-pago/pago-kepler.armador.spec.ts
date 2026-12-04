@@ -1,5 +1,5 @@
 import {
-  MOTIVO_SIN_AUTORIZAR_SOLO_COMPROBANTE, armarPagoKepler, armarPagosKepler, conceptoDeFactura, escrituraDePagoEncendida, ivaProporcional, motivosParaNoEscribir,
+  MOTIVO_SIN_AUTORIZAR_SOLO_COMPROBANTE, armarPagoKepler, armarPagosKepler, conceptoDeFactura, escrituraDePagoEncendida, ivaProporcional, motivosParaNoEscribir, sucursalesConPagoEnEfectivo,
   type FacturaAPagar, type PagoKeplerEntrada, type PagoSuite,
 } from './pago-kepler.armador';
 
@@ -80,6 +80,16 @@ describe('[PGP.71] armarPagoKepler', () => {
   });
   it('rechaza el efectivo de Caja General (D1)', () => {
     rechaza(entrada({ cuentaTesoreria: '0011' }), /Caja General/);
+  });
+  it('[PGP.254] el efectivo pasa SÓLO con permiso explícito de quien llama', () => {
+    const r = armarPagoKepler(entrada({ cuentaTesoreria: '0011', permiteEfectivo: true }));
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.plan.kdm1['c45']).toBe('0011');
+    // ⛔ control negativo: el MISMO pago sin el permiso —y con el permiso en false— sigue rechazado.
+    rechaza(entrada({ cuentaTesoreria: '0011' }), /Caja General/);
+    rechaza(entrada({ cuentaTesoreria: '0011', permiteEfectivo: false }), /Caja General/);
+    // ⛔ y el permiso NO afloja ninguna otra regla: con él puesto, un importe que no cuadra se rechaza igual.
+    rechaza(entrada({ cuentaTesoreria: '0011', permiteEfectivo: true, importe: 1200 }), /no es la suma/);
   });
   it('rechaza un acreedor que no es de compra (C…) ni de gasto (G…)', () => {
     rechaza(entrada({ proveedor: { ...entrada().proveedor, codigo: 'AB003' } }), /no es un proveedor de compra \(C…\) ni un acreedor de gasto/);
@@ -312,5 +322,27 @@ describe('[PGP.180] el pago a un acreedor de gasto (G…)', () => {
   it('⛔ control: el gasto de un proveedor de COMPRA sigue con el 007 de P8, aunque su último pago traiga otro concepto', () => {
     expect(conceptoDeFactura({ tipo: 10, concepto: '' }, { codigo: 'CA041', conceptoUltimoPago: 'C-010' })).toBe('007');
     expect(conceptoDeFactura({ tipo: 10, concepto: '' })).toBe('007');
+  });
+});
+
+describe('[PGP.254] el dial del efectivo, por sucursal', () => {
+  it('nace vacío: sin la variable, NINGUNA sucursal puede pagar en efectivo', () => {
+    expect(sucursalesConPagoEnEfectivo({})).toEqual([]);
+    expect(sucursalesConPagoEnEfectivo({ KEPLER_PAGO_EFECTIVO_SUCURSALES: '' })).toEqual([]);
+    expect(sucursalesConPagoEnEfectivo({ KEPLER_PAGO_EFECTIVO_SUCURSALES: '   ' })).toEqual([]);
+  });
+
+  it('enciende SÓLO las sucursales que nombra, con dos dígitos', () => {
+    expect(sucursalesConPagoEnEfectivo({ KEPLER_PAGO_EFECTIVO_SUCURSALES: '04, 05' })).toEqual(['04', '05']);
+    // ⛔ Controles: nada de comodines, ni sucursales de un dígito, ni palabras.
+    expect(sucursalesConPagoEnEfectivo({ KEPLER_PAGO_EFECTIVO_SUCURSALES: '*' })).toEqual([]);
+    expect(sucursalesConPagoEnEfectivo({ KEPLER_PAGO_EFECTIVO_SUCURSALES: 'todas' })).toEqual([]);
+    expect(sucursalesConPagoEnEfectivo({ KEPLER_PAGO_EFECTIVO_SUCURSALES: '4,005' })).toEqual([]);
+  });
+
+  it('⛔ es un candado APARTE: encender la escritura de pagos no enciende el efectivo', () => {
+    const env = { KEPLER_PAGO_ESCRITURA: 'encendida' };
+    expect(escrituraDePagoEncendida(env)).toBe(true);
+    expect(sucursalesConPagoEnEfectivo(env)).toEqual([]);
   });
 });

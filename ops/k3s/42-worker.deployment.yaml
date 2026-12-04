@@ -202,6 +202,27 @@ spec:
             #   Cada corrida late en analytics.cron_runs (`comisiones_kepler_auto`), y cero es un
             #   resultado legítimo: lo normal es que ningún día esté listo.
             - { name: ENABLE_COMISIONES_AUTO, value: "true" }
+            # `[CB.62.24]` CUANTOS DIAS HACIA ATRAS MIRA EL AUTOMATISMO.
+            #   ⛔⛔ El default de la propuesta son 14 dias, y ESE era el defecto: medido el
+            #   2026-12-04, el oyente llevaba semanas corriendo con cada aviso y escribiendo
+            #   `0 de 0` SIEMPRE, porque en los ultimos 14 dias no quedaba ni un dia listo --
+            #   los 12 cargos listos ($611.97) estaban mas atras. Un motor que corre sobre una
+            #   ventana que no alcanza al trabajo es indistinguible de uno apagado.
+            #   El codigo topa a 180 aunque aca se escriba de mas.
+            - { name: COMISIONES_AUTO_DIAS, value: "75" }
+            # `[CB.62.24]` TERMINAR SOLOS LOS GASTOS QUE CAPTURO FINANZAS Y DEJO SIN PAGAR.
+            #   ⛔⛔ Dial SEPARADO del de arriba, y a proposito: `generar` arma documentos
+            #   NUESTROS de cero; esto escribe pagos `X-D-26` contra un documento que capturo
+            #   OTRA AREA. Apagar uno no apaga el otro.
+            #   Pedido por Edgar el 2026-12-04 (*«ya nada de botones»*), revirtiendo su propia
+            #   decision del 12-03. Hasta entonces exigia que una persona apretara, y nadie lo
+            #   apreto nunca: 10 gastos sanos por $10,229.91 esperaban solo su pago.
+            #   ⛔ El riesgo que justificaba el boton NO desaparecio: si Finanzas captura el
+            #   mismo pago a mano mientras el ODS va atrasado, ningun candado atrapa el
+            #   duplicado. Se cierra avisandole a Finanzas, no con este interruptor.
+            #   Late en analytics.cron_runs como `comisiones_terminar_finanzas_auto`; cero es
+            #   el resultado DESEABLE (ningun gasto de Finanzas pendiente de pago).
+            - { name: ENABLE_COMISIONES_TERMINAR_AUTO, value: "true" }
             # `[GP.A.3]` ⛔⛔ EL MOTOR DE AUTORIZACION AUTOMATICA DE PEDIDOS TELEMARK.
             #   Enciende el OYENTE: al nacer un pedido CREADO (`caja_fuente`) o al cambiar la cartera
             #   del cliente (`cartera_sucia`), la regla se evalua y lo que manda autorizar SE ESCRIBE
