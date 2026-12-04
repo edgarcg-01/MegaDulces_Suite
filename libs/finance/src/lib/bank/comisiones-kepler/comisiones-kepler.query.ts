@@ -85,6 +85,15 @@ export interface DiaPropuesta {
   /** Lo que se escribiría: sólo cuando está `lista` (o, para medir, con `armarTodo`). */
   plan: PlanComisionesKepler | null;
   /**
+   * `[CB.62.25]` **La solicitud de Finanzas que este día CONTINÚA**, cuando la hay (`solicitudQueSeContinua`).
+   * `null` es el caso normal: el día nace entero y su solicitud la escribe la Suite.
+   *
+   * ⛔ Cuando NO es `null`, el escritor **debe saltarse el paso 1** y adoptar este folio: su escritor de
+   * solicitudes es idempotente por la **marca de la Suite**, que las de Finanzas no traen, así que escribiría
+   * una **segunda** solicitud para el mismo día. Por eso el folio viaja con el día y no se vuelve a deducir.
+   */
+  continuar: { folio: string } | null;
+  /**
    * `[CB.62.4]` La plantilla que se copió del último gasto real de esa sucursal con ese banco (acreedor,
    * proyecto, departamento, referencia…). Se PUBLICA porque el escritor la necesita entera.
    *
@@ -458,14 +467,19 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
     const capturados = cargos.filter((c) => c.kepler_pago).length;
     const suma = (tipo?: 'iva') => cargos.filter((c) => !tipo || c.tipo === tipo).reduce((s, c) => s + cent(c.importe), 0) / 100;
     const p = pl.get(`${g.sucursal}|${g.acreedor}`);
-    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null };
+    // `[CB.62.25]` ⛔ Se calcula ANTES del candado y se publica siempre, aunque el día termine frenado: es lo
+    // que distingue «incompleto» de «equivocado», y la pantalla lo necesita para no ofrecer borrar lo que está bien.
+    const continuar = solicitudQueSeContinua(cargos);
+    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio } : null };
     const paraMedir = (): PlanComisionesKepler | null => {
       if (!opciones.armarTodo || !p) return null;
       const r = armarComisionesKepler(g, p);
       return r.ok ? r.plan : null;
     };
     const candado = candadosDelDia(cargos, [...(delDia.get(`${g.sucursal}|${g.diaVenta}`) ?? [])]);
-    if (candado) return { ...base, ...candado, plan: paraMedir() };
+    // `[CB.62.25]` El único candado que se levanta: una solicitud de Finanzas abierta, sin un solo pago y sin
+    // gasto. No se escribe ENCIMA de ella — se escribe el gasto que la CIERRA, que es el paso que le falta.
+    if (candado && !continuar) return { ...base, ...candado, plan: paraMedir() };
     if (!p) return { ...base, estado: 'rechazada', motivos: ['Sin un gasto de comisiones anterior de esta sucursal y banco del cual copiar la plantilla'], plan: null };
     const r = armarComisionesKepler(g, p);
     return r.ok ? { ...base, estado: 'lista', motivos: [], plan: r.plan } : { ...base, estado: 'rechazada', motivos: r.motivos, plan: null };
