@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import * as ExcelJS from 'exceljs';
 import { SellOutExportService, fmtUnidad, rotuloFila, NOTA_UNIDAD_ERP, NOTA_CELDA_MIXTA } from './sell-out-export.service';
 import { marcarUnidadCelda, periodoAnterior } from './commercial-analytics.service';

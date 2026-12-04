@@ -1,4 +1,3 @@
-import { describe, it, expect } from 'vitest';
 import { revisarArchivoMkt, MAX_ARCHIVO_MKT_BYTES } from './promo-agreements.archivo';
 
 /** `[MKT.38]` D3: entra lo que manda un proveedor; ejecutables, HTML, SVG y scripts no. */

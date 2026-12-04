@@ -122,12 +122,12 @@ interface FilaCanal {
               <div class="al-rej4">
                 <div class="al-campo">
                   <label for="al-neg">Fecha de negociación</label>
-                  <p-datepicker inputId="al-neg" name="neg" [(ngModel)]="fechas.neg" (ngModelChange)="f.fecha_negociacion = deFecha($event)" placeholder="dd/mm/aaaa"
+                  <p-datepicker [fluid]="true" inputId="al-neg" name="neg" [(ngModel)]="fechas.neg" (ngModelChange)="f.fecha_negociacion = deFecha($event)" placeholder="dd/mm/aaaa"
                                 dateFormat="dd/mm/yy" appendTo="body" />
                 </div>
                 <div class="al-campo al-s2">
                   <label for="al-prov">Proveedor / marca</label>
-                  <p-autocomplete inputId="al-prov" [(ngModel)]="proveedorModelo" name="proveedor" [suggestions]="sugerencias()"
+                  <p-autocomplete [fluid]="true" inputId="al-prov" [(ngModel)]="proveedorModelo" name="proveedor" [suggestions]="sugerencias()"
                                   (completeMethod)="buscar($event)" (onSelect)="elegirProveedor($event)" (ngModelChange)="teclearProveedor($event)"
                                   optionLabel="name" [delay]="250" [minQueryLength]="2" [forceSelection]="false" appendTo="body"
                                   placeholder="Escribe la marca o el proveedor">
@@ -152,12 +152,12 @@ interface FilaCanal {
                 </div>
                 <div class="al-campo">
                   <label for="al-desde">Del</label>
-                  <p-datepicker inputId="al-desde" name="desde" [(ngModel)]="fechas.desde" (ngModelChange)="f.vigencia_desde = deFecha($event)" placeholder="dd/mm/aaaa"
+                  <p-datepicker [fluid]="true" inputId="al-desde" name="desde" [(ngModel)]="fechas.desde" (ngModelChange)="f.vigencia_desde = deFecha($event)" placeholder="dd/mm/aaaa"
                                 dateFormat="dd/mm/yy" appendTo="body" />
                 </div>
                 <div class="al-campo">
                   <label for="al-hasta">Al</label>
-                  <p-datepicker inputId="al-hasta" name="hasta" [(ngModel)]="fechas.hasta" (ngModelChange)="f.vigencia_hasta = deFecha($event)" placeholder="dd/mm/aaaa"
+                  <p-datepicker [fluid]="true" inputId="al-hasta" name="hasta" [(ngModel)]="fechas.hasta" (ngModelChange)="f.vigencia_hasta = deFecha($event)" placeholder="dd/mm/aaaa"
                                 dateFormat="dd/mm/yy" appendTo="body" [disabled]="f.hasta_agotar" />
                 </div>
                 <div class="al-agotar">
@@ -290,7 +290,7 @@ interface FilaCanal {
                 </div>
                 <div class="al-campo">
                   <label for="al-pfecha">Fecha <span class="al-opc">opcional</span></label>
-                  <p-datepicker inputId="al-pfecha" name="pfecha" [(ngModel)]="fechas.pfecha" (ngModelChange)="f.presupuesto_fecha = deFecha($event)" placeholder="dd/mm/aaaa"
+                  <p-datepicker [fluid]="true" inputId="al-pfecha" name="pfecha" [(ngModel)]="fechas.pfecha" (ngModelChange)="f.presupuesto_fecha = deFecha($event)" placeholder="dd/mm/aaaa"
                                 dateFormat="dd/mm/yy" appendTo="body" [showClear]="true" />
                 </div>
                 <div class="al-campo al-s2">
@@ -435,8 +435,7 @@ interface FilaCanal {
     .al-campo { display: grid; gap: .3125rem; align-content: start; min-width: 0; }
     .al-campo label, .al-etq { font-size: var(--fs-sm); font-weight: 500; }
     .al-campo input, .al-campo textarea { width: 100%; box-sizing: border-box; }
-    :host ::ng-deep .al-campo .p-datepicker, :host ::ng-deep .al-campo .p-autocomplete { width: 100%; }
-    :host ::ng-deep .al-campo .p-datepicker input, :host ::ng-deep .al-campo .p-autocomplete input { width: 100%; }
+    /* [MKT.41] El ancho completo de calendarios y autocompletar va con [fluid]="true" (PrimeNG), sin perforar sus estilos. */
     .al-agotar { display: flex; gap: .5rem; align-items: center; font-size: var(--fs-sm); padding-top: 1.375rem; }
     .al-opc { font-size: var(--fs-xs); font-weight: 400; color: var(--text-muted); }
     .al-ayuda { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }

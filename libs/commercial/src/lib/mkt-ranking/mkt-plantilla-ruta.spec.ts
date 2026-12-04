@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { armarPlantilla, CLAVE_CAMIONETA, puestosSinVenta, type VentaDeClave } from './mkt-plantilla-ruta.logic';
 import { PREFIJO_CAMIONETA } from './mkt-ranking.service';
 import type { FiltroVenta, SucursalInfo } from './mkt-venta.logic';

@@ -100,7 +100,9 @@ import {
         <app-load-state [loading]="cargando() && !cargado()" [error]="errorCarga()" [isEmpty]="cargado() && !filas().length"
                         [emptyTitle]="vacioTitulo()" [emptyHint]="vacioPista()" emptyIcon="pi-file-edit"
                         (retry)="recargar()">
-          <p-table [value]="filas()" styleClass="p-datatable-sm surf-table" [rowHover]="true"
+          <!-- Hasta 8 columnas: en un contenedor angosto cada promoción se apila como ficha (dt-stack + dt-scope, dense-table.css). -->
+          <div class="dt-scope">
+          <p-table [value]="filas()" class="dt-stack" styleClass="p-datatable-sm surf-table" [rowHover]="true"
                    [scrollable]="true" scrollHeight="flex" [paginator]="filas().length > 25" [rows]="25">
             <ng-template #header>
               <tr>
@@ -117,31 +119,32 @@ import {
             <ng-template #body let-a>
               <tr class="ac-fila" tabindex="0" (click)="abrir(a)" (keydown.enter)="abrir(a)"
                   [attr.aria-label]="'Abrir ' + (a.folio || 'borrador') + ' de ' + a.proveedor">
-                <td class="ac-mono">
+                <td class="ac-mono" data-label="Folio" role="cell">
                   @if (a.folio) { {{ a.folio }} } @else { <span class="ac-sin-dato">Sin folio · continuar</span> }
                 </td>
-                <td class="ac-prov">{{ a.proveedor }}</td>
-                <td class="ac-mec">{{ primeraMecanica(a.mecanica) }}</td>
-                <td class="ac-vig">{{ vigencia(a) }}</td>
+                <td class="ac-prov" data-label="Proveedor" role="cell">{{ a.proveedor }}</td>
+                <td class="ac-mec" data-label="Mecánica" role="cell">{{ primeraMecanica(a.mecanica) }}</td>
+                <td class="ac-vig" data-label="Vigencia" role="cell">{{ vigencia(a) }}</td>
                 @if (pestana() === 'esperando') {
-                  <td class="ac-num ac-dias">{{ a.dias_esperando ?? '—' }}</td>
+                  <td class="ac-num ac-dias" data-label="Días esperando" role="cell">{{ a.dias_esperando ?? '—' }}</td>
                 }
-                <td class="ac-num">
+                <td class="ac-num" data-label="Plazas con evidencia" role="cell">
                   @if (a.canales_total) {
                     <span [class.ac-falta]="enRiesgo(a)">{{ a.canales_con_evidencia }} / {{ a.canales_total }}</span>
                   } @else { <span class="ac-sin-dato">sin canales</span> }
                 </td>
                 @if (veDinero()) {
-                  <td class="ac-num">
+                  <td class="ac-num" data-label="Monto pactado" role="cell">
                     <!-- «null» = te toca verlo y NO se pactó monto. Nunca $0 (ADR-056). -->
                     @if (a.monto === null || a.monto === undefined) { <span class="ac-sin-dato">sin monto</span> }
                     @else { {{ a.monto | currency:'MXN':'symbol-narrow':'1.2-2' }} }
                   </td>
                 }
-                <td><p-tag [value]="etiqueta(a)" [severity]="tono(a)"></p-tag></td>
+                <td data-label="Etapa" role="cell"><p-tag [value]="etiqueta(a)" [severity]="tono(a)"></p-tag></td>
               </tr>
             </ng-template>
           </p-table>
+          </div>
         </app-load-state>
       }
 

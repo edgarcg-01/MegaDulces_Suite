@@ -8,7 +8,6 @@
  */
 import path from 'path';
 import knexLib, { Knex } from 'knex';
-import { describe, expect, it } from 'vitest';
 
 const URL = process.env['MKT_DB_TEST_URL'];
 const TENANT = '00000000-0000-0000-0000-00000000d01c';

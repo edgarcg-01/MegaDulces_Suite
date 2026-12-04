@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { clasificarCodigos, type CodigoLigado, type VentaReciente } from './mkt-codigos-libres.logic';
 
 /** `[MKT.68]` Libre / ocupado: venta reciente en CUALQUIER canal (ruta incluida) u otra promoción con fechas que se pisan. */

@@ -266,7 +266,9 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
                 <h2>Vendieron promociones <span class="vt-tenue">· {{ textoFiltro() }}</span></h2>
                 <span class="vt-tenue">{{ V.con.length }} vendedores · de más a menos paquetes</span>
               </div>
-              <p-table [value]="V.con" dataKey="clave" styleClass="p-datatable-sm vt-tabla" [tableStyle]="{ 'min-width': '860px' }">
+              <!-- [MKT.58] 8 columnas: en un contenedor angosto cada vendedor se apila como ficha (dt-stack + dt-scope, dense-table.css). -->
+              <div class="dt-scope">
+              <p-table [value]="V.con" dataKey="clave" class="dt-stack" styleClass="p-datatable-sm vt-tabla" [tableStyle]="{ 'min-width': '860px' }">
                 <ng-template #header>
                   <tr>
                     <th class="vt-num" style="width:3rem">#</th>
@@ -281,20 +283,21 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
                 </ng-template>
                 <ng-template #body let-f let-i="rowIndex">
                   <tr class="vt-fila" tabindex="0" (click)="abrirFilaVendedor(f)" (keydown.enter)="abrirFilaVendedor(f)" [attr.aria-label]="'Ver lo que vendió ' + f.nombre">
-                    <td class="vt-num vt-tenue">{{ lugarFila(f) }}</td>
-                    <td><span class="vt-nombre">{{ f.nombre }}</span><span class="vt-sub">{{ f.detalle }}</span></td>
-                    <td class="vt-tenue">{{ canalTexto(f.canal) }}</td>
-                    <td class="vt-num vt-fuerte">{{ f.promos }}</td>
-                    <td class="vt-num">{{ n0(f.paquetes) }}</td>
-                    <td class="vt-num">{{ n0(f.tickets_promo) }}@if (f.tickets_total !== null) {<span class="vt-tenue"> de {{ n0(f.tickets_total) }}</span>}</td>
-                    <td>@if (f.pct !== null) {<div class="vt-avance"><span class="vt-barra" aria-hidden="true"><span [style.width.%]="barra(f.pct)"></span></span><span class="vt-pct">{{ pct(f.pct) }}</span></div>} @else {<span class="vt-tenue" [attr.title]="f.fuente === 'cajera' ? 'Kepler no registra a la vendedora: su total de tickets no se sabe' : null">{{ estadoComp() === 'cargando' ? '…' : 'sin dato' }}</span>}</td>
-                    <td class="vt-num">{{ dinero(f.venta?.total ?? null) }}</td>
+                    <td class="vt-num vt-tenue" data-label="#" role="cell">{{ lugarFila(f) }}</td>
+                    <td data-label="Vendedor" role="cell"><span class="vt-nombre">{{ f.nombre }}</span><span class="vt-sub">{{ f.detalle }}</span></td>
+                    <td class="vt-tenue" data-label="Canal" role="cell">{{ canalTexto(f.canal) }}</td>
+                    <td class="vt-num vt-fuerte" data-label="Promos vendidas" role="cell">{{ f.promos }}</td>
+                    <td class="vt-num" data-label="Paquetes" role="cell">{{ n0(f.paquetes) }}</td>
+                    <td class="vt-num" data-label="Tickets con promo" role="cell">{{ n0(f.tickets_promo) }}@if (f.tickets_total !== null) {<span class="vt-tenue"> de {{ n0(f.tickets_total) }}</span>}</td>
+                    <td data-label="% de sus tickets" role="cell">@if (f.pct !== null) {<div class="vt-avance"><span class="vt-barra" aria-hidden="true"><span [style.width.%]="barra(f.pct)"></span></span><span class="vt-pct">{{ pct(f.pct) }}</span></div>} @else {<span class="vt-tenue" [attr.title]="f.fuente === 'cajera' ? 'Kepler no registra a la vendedora: su total de tickets no se sabe' : null">{{ estadoComp() === 'cargando' ? '…' : 'sin dato' }}</span>}</td>
+                    <td class="vt-num" data-label="Total con impuestos" role="cell">{{ dinero(f.venta?.total ?? null) }}</td>
                   </tr>
                 </ng-template>
                 <ng-template #emptymessage>
                   <tr><td colspan="8" class="vt-tenue">{{ busqueda() ? 'Ningún vendedor coincide con «' + busqueda() + '».' : 'Nadie vendió promociones con estos filtros.' }}</td></tr>
                 </ng-template>
               </p-table>
+              </div>
               @if (!complemento() && !compRes.error()) {
                 <p class="vt-tenue" role="status">Buscando a quienes vendieron sin promociones…</p>
               } @else if (complemento()) {
@@ -728,7 +731,7 @@ const n0 = (v: number) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 }
     .vt-rep-prev { border: 1px solid var(--border, #E4E4E7); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
     .vt-rep-lista { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
     @media (pointer: coarse) { .vt-rep-colsec > summary { min-height: 44px; } }
-    @media (max-width: 480px) { .vt-rep-plantillas { grid-template-columns: 1fr; } }
+    @media (max-width: 30rem) { .vt-rep-plantillas { grid-template-columns: 1fr; } }
     .vt-link { all: unset; cursor: pointer; color: var(--action); font-weight: 500; margin-left: 8px; }
     .vt-link:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
     .vt-rango-pie { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }

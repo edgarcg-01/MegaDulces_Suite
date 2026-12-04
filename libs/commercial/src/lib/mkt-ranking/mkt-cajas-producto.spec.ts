@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { cajasDeProductos, type FiltroVenta, type SucursalInfo } from './mkt-venta.logic';
 
 /**
