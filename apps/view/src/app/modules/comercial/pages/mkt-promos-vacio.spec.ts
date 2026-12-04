@@ -32,7 +32,7 @@ const texto = (el: HTMLElement) => (el.textContent || '').replace(/\s+/g, ' ');
 describe('[MKT.7] Promociones (motor de la Suite) · estado vacío', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  it('vacía: NO dice «Crea tu primera», dice qué lista es y lleva a Promos ERP', () => {
+  it('vacía: NO dice «Crea tu primera», dice qué lista es y lleva al Ranking y a Descuentos de caja ([MKT.57])', () => {
     const { fixture, http } = montar(ComercialPromotionsComponent);
     fixture.detectChanges();
     http.match((r) => r.url.includes('/promotions')).forEach((r) => r.flush({ data: [], pagination: { page: 1, pageSize: 25, total: 0, pageCount: 0 } }));
@@ -42,7 +42,8 @@ describe('[MKT.7] Promociones (motor de la Suite) · estado vacío', () => {
     expect(texto(el)).not.toContain('Crea tu primera');
     expect(texto(el)).toContain('Sin promociones');
     const liga = el.querySelector('a[href="/mkt/erp-promos"]');
-    expect(liga?.textContent?.trim()).toBe('Promos ERP');
+    expect(liga?.textContent?.trim()).toBe('Descuentos de caja');
+    expect(el.querySelector('a[href="/mkt/ranking"]')?.textContent?.trim()).toBe('Ranking');
     expect(texto(el)).toContain('0 en total');
   });
 

@@ -226,7 +226,7 @@ interface ProductOption {
                       <!-- [MKT.7] Esta lista es el motor de promociones de la Suite (portal y pedidos). Las de
                            Kepler no viven aquí: decir «crea tu primera» a quien busca las del ERP lo manda a
                            duplicarlas a mano. -->
-                      <p>Aquí van las promociones que se crean en la Suite para el portal y los pedidos{{ onlyActiveValue ? ' y que están vigentes hoy' : '' }}. Las que están dadas de alta en Kepler se consultan en <a routerLink="/mkt/erp-promos">Promos ERP</a>.</p>
+                      <p>Aquí van las promociones que se crean en la Suite para el portal y los pedidos{{ onlyActiveValue ? ' y que están vigentes hoy' : '' }}. Las de Kepler no viven aquí: las promociones de Mercadotecnia, en el <a routerLink="/mkt/ranking">Ranking</a>; los descuentos que aplica la caja, en <a routerLink="/mkt/erp-promos">Descuentos de caja</a>.</p>
                     }
                     <button type="button" pButton severity="contrast" size="small" (click)="openCreate()"><span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Nueva promoción</span></button>
                   </div>
