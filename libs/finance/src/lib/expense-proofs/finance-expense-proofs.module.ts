@@ -19,6 +19,10 @@ import { FacturasSatService } from './solicitud-kepler/facturas-sat.service';
 import { FacturasSatController } from './solicitud-kepler/facturas-sat.controller';
 import { KeplerGastoSinkAdapter } from './comprobacion-kepler/kepler-gasto-sink.adapter';
 import { ComprobacionGastoService } from './comprobacion-kepler/comprobacion-gasto.service';
+import { GastosPorPagarService } from './gastos-por-pagar.service';
+import { GastosPorPagarController } from './gastos-por-pagar.controller';
+import { PagoDeGastoEnEfectivoService } from './pago-de-gasto.service';
+import { FinancePaymentCalendarModule } from '../payment-calendar/finance-payment-calendar.module';
 
 /**
  * GX.7 — Comprobación de gasto (captura del comprobante fiscal en plataforma,
@@ -28,6 +32,10 @@ import { ComprobacionGastoService } from './comprobacion-kepler/comprobacion-gas
   imports: [
     CloudinaryModule,
     AiProductMatcherModule,
+    // `[PGP.254]` Por `KeplerPagoSinkAdapter`: el pago del gasto de caja chica se escribe con EL MISMO
+    // escritor del pago a proveedor, no con una copia (una segunda instancia abriría su propio pozo de
+    // conexiones a cada Kepler de sucursal). El calendario no importa este módulo: no hay ciclo.
+    FinancePaymentCalendarModule,
     // JwtModule local para el handshake del gateway (mismo default que las otras gateways de Finanzas).
     JwtModule.register({
       secret: requireJwtSecret(),
@@ -38,7 +46,7 @@ import { ComprobacionGastoService } from './comprobacion-kepler/comprobacion-gas
   // `[PGP.79]` AutorizacionKeplerController: la solicitud de Kepler de los vales que la pantalla ya tiene.
   // `[PGP.122]` SolicitudGastoController: la solicitud de gasto nace en la Suite (ruta propia).
   // `[PGP.122]` S.13 FacturasSatController: la bandeja de facturas del SAT por registrar (debajo de la de la solicitud).
-  controllers: [ExpenseProofsController, ExpenseCaptureLinksController, ExpenseCapturePublicController, AutorizacionKeplerController, SolicitudGastoController, FacturasSatController],
+  controllers: [ExpenseProofsController, ExpenseCaptureLinksController, ExpenseCapturePublicController, AutorizacionKeplerController, SolicitudGastoController, FacturasSatController, GastosPorPagarController],
   // `[GX.85]` CierreKeplerService: cierra el vale cuando Kepler lo aplica (F).
   // `[PGP.79]` KeplerAutorizacionGastoAdapter: firmar autoriza la solicitud en Kepler (apagado por default).
   // `[PGP.122]` KeplerSolicitudGastoSinkAdapter + SolicitudGastoService: firmar ESCRIBE en Kepler la solicitud
@@ -49,7 +57,7 @@ import { ComprobacionGastoService } from './comprobacion-kepler/comprobacion-gas
   // PgListenService NO es global: cada módulo que escucha lo provee (como CarteraPorEventoService).
   providers: [ExpenseProofsService, ExpenseProofsGateway, ExpenseCaptureLinksService, CierreKeplerService, KeplerAutorizacionGastoAdapter, AutorizacionKeplerLecturaService,
     KeplerSolicitudGastoSinkAdapter, SolicitudGastoService, FacturasSatService, KeplerGastoSinkAdapter, ComprobacionGastoService,
-    PgListenService, SolicitudPorEventoService],
+    PgListenService, SolicitudPorEventoService, GastosPorPagarService, PagoDeGastoEnEfectivoService],
   // `[CB.62.4]` Los dos escritores de Kepler se EXPORTAN para que las comisiones de la terminal (Bancos) los
   // encadenen en vez de inventar un tercero: una segunda instancia abriría su propio pozo de conexiones a cada
   // Kepler de sucursal.

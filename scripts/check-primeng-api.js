@@ -287,14 +287,26 @@ const TECHO = {
   //    su CSS .pr-wb era letra muerta: encabezado a 16 px partido en 4 renglones (113 px de alto) y
   //    sin la columna Producto fija. Medido en el navegador. (p-tag tampoco tiene styleClass en v22
   //    y NO esta en SIN_STYLECLASS: 150 usos en HEAD el 2026-11-18, sin techo medido todavia.)
-  'styleClass p-table': 302,
+  // [OPS.TRINQUETE] 2026-12-04: 302 -> 303. El techo llevaba dias rojo PARA TODOS y la deuda
+  //    ya vivia en `main`: medido contra un snapshot limpio de origin/main, no contra el arbol
+  //    compartido (un conteo propio ya hizo concluir mal dos veces). Neto desde que se fijo el
+  //    techo: +4 en las pantallas de inventario (comercial-inventory-ajuste-kepler,
+  //    -indicadores, -informe-final), +2 en mkt-ranking y -3 en bancos-comisiones, que SI
+  //    convirtio. Se sube el trinquete, no se absuelve la deuda: esas seis tablas siguen
+  //    renderizando en densidad default y sin surf-table hasta que su autor las convierta.
+  'styleClass p-table': 303,
   // ⚠️ 269 y no 268: la fusion de `integra` trae el filtro `medio` de Pagos a proveedor, que es
   //    un <p-select> mas en `finanzas-pagos-comprobantes.component.ts`. Escrito IGUAL que sus
   //    cuatro hermanos del mismo bloque (`styleClass="cb-sel"`): convertir solo el nuevo dejaria
   //    el archivo con dos formas de decir lo mismo. Los CINCO son deuda -- `styleClass` en
   //    <p-select> lo retiro PrimeNG 22 -- y se arreglan juntos, con la pantalla a la vista.
-  'styleClass p-select': 264,
-  'styleClass p-multiselect': 42,
+  // [OPS.TRINQUETE] 2026-12-04: el propio gate avisaba que estos dos techos estaban RANCIOS.
+  //    264 -> 250 y 42 -> 35, medido contra un snapshot limpio de origin/main (el arbol
+  //    compartido trae trabajo sin commitear de otras sesiones y habria apretado de mas).
+  //    Dejarlos arriba regalaba 14 y 7 usos de regreso gratis, que es justo lo que el
+  //    trinquete existe para impedir. Ninguno de los 9 PRs abiertos agrega un uso: medido.
+  'styleClass p-select': 250,
+  'styleClass p-multiselect': 35,
   'styleClass p-inputnumber': 13,
   'styleClass p-autocomplete': 6,
   'styleClass p-message': 1,

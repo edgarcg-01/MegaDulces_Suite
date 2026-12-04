@@ -662,6 +662,15 @@ export const routes: Routes = [
         canActivate: [carteraEntryGuard]
       },
       {
+        // `[PGP.253]` La cola del gasto que Kepler ya aplicó y nadie pagó. Entre «Mis gastos» —que cierra
+        // el vale cuando Kepler aplica el gasto— y la reposición de Caja General —que empieza cuando existe
+        // el pago `X-D-26`— no había pantalla: 380 gastos vivos sin pago, medidos el 2026-12-04.
+        // El permiso es el de ver los gastos de TODOS: la cola es de toda la empresa, no de quien captura.
+        path: 'gastos-por-pagar',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-gastos-por-pagar.component').then(m => m.FinanzasGastosPorPagarComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER_ALL)]
+      },
+      {
         // `[GP.A.4]` Los pedidos de telemarketing por autorizar: otra lente de Cartera, con su mismo guard (ver arriba).
         path: 'cartera/por-autorizar',
         loadComponent: () => import('./modules/finanzas/pages/finanzas-por-autorizar.component').then(m => m.FinanzasPorAutorizarComponent),
