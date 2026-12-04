@@ -762,6 +762,120 @@ describe('TiendaVerificadorComponent · lo que ve el mostrador', () => {
     expect(fix.nativeElement.querySelector('.vf-feed')).toBeNull();
     // El producto ANTERIOR (ya resuelto) no debe seguir asomando en ningún lado de la pantalla.
     expect(html()).not.toContain(PRODUCTO.nombre);
+    // `[VAC.HIS.1]` El historial existe, pero CERRADO: hay que pedirlo.
+    expect(fix.nativeElement.querySelector('.vf-hist')).toBeNull();
+  });
+
+  /**
+   * `[VAC.HIS.1]` El historial a pedido (0Sistemas, 2026-12-02): sólo CÓDIGOS, ni precio ni nombre —
+   * lo que hizo retirar el feed el 2026-09-14— y sólo lo que se ESCANEÓ.
+   */
+  describe('[VAC.HIS.1] historial a pedido', () => {
+    const escanear = (codigo: string, r: ResultadoBusqueda) => {
+      svc.proximo = r;
+      fix.componentInstance.consultar(codigo);
+      fix.detectChanges();
+    };
+    const renglones = () => Array.from((fix.nativeElement as HTMLElement).querySelectorAll('.vf-hist-item'))
+      .map((b) => (b.textContent ?? '').replace(/\s+/g, ' ').trim());
+    const abrir = () => {
+      (fix.nativeElement.querySelector('.vf-hist-btn') as HTMLButtonElement).click();
+      fix.detectChanges();
+    };
+
+    it('⭐ abierto muestra los códigos, el más reciente primero, y NUNCA el precio ni el nombre', () => {
+      escanear('17083', { estado: 'encontrado', origen: 'live', snapshotAl: null, producto: PRODUCTO });
+      escanear('7501000000012', { estado: 'encontrado', origen: 'live', snapshotAl: null, producto: CON_MAYOREO, unidadEscaneada: 'PAQ' });
+      escanear('99999', { estado: 'no_encontrado', origen: 'live', codigo: '99999', snapshotAl: null });
+      const btn = fix.nativeElement.querySelector('.vf-hist-btn') as HTMLButtonElement;
+      expect(btn.getAttribute('aria-expanded')).toBe('false');
+      abrir();
+      expect(btn.getAttribute('aria-expanded')).toBe('true');
+      const r = renglones();
+      expect(r).toHaveLength(3);
+      expect(r[0]).toMatch(/99999 no encontrado$/);
+      expect(r[1]).toMatch(/7501000000012 70001 Paquete$/);
+      expect(r[2]).toMatch(/17083$/);  // el código ES la clave: no se repite
+      const lista = (fix.nativeElement.querySelector('.vf-hist') as HTMLElement).textContent ?? '';
+      for (const prohibido of ['62.99', '9.37', '70.12', PRODUCTO.nombre, CON_MAYOREO.nombre]) {
+        expect(lista).not.toContain(prohibido);
+      }
+    });
+
+    it('volver a consultar desde el historial NO cuenta como escaneo ni se vuelve a anotar', () => {
+      escanear('17083', { estado: 'encontrado', origen: 'live', snapshotAl: null, producto: PRODUCTO });
+      const c = fix.componentInstance;
+      const antes = c.contador();
+      abrir();
+      (fix.nativeElement.querySelector('.vf-hist-item') as HTMLButtonElement).click();
+      fix.detectChanges();
+      expect(c.ultimoCodigo()).toBe('17083');
+      expect(c.estado()).toBe('encontrado');
+      expect(c.contador()).toBe(antes);
+      expect(c.historial()).toHaveLength(1);
+    });
+
+    it('⛔ el refresco por un aviso de cambio de precio no suma al contador ni al historial', () => {
+      escanear('17083', { estado: 'encontrado', origen: 'live', snapshotAl: null, producto: PRODUCTO });
+      const c = fix.componentInstance;
+      const antes = c.contador();
+      sock.labelPricesChanged$.next({ truncated: true } as LabelPricesChanged);
+      fix.detectChanges();
+      expect(c.contador()).toBe(antes);
+      expect(c.historial()).toHaveLength(1);
+    });
+
+    it('guarda los últimos 20, no más', () => {
+      for (let i = 0; i < 25; i++) {
+        escanear(String(10000 + i), { estado: 'no_encontrado', origen: 'live', codigo: String(10000 + i), snapshotAl: null });
+      }
+      const h = fix.componentInstance.historial();
+      expect(h).toHaveLength(20);
+      expect(h[0].codigo).toBe('10024');
+    });
+  });
+
+  /**
+   * `[VAC.COD.1]` Los códigos de cada presentación (0Sistemas, 2026-12-02), chicos, en el orden de
+   * Kepler, con el leído marcado. Caso real: 06001 CHOC SNICKERS /6, sucursal 01.
+   */
+  describe('[VAC.COD.1] códigos de cada presentación', () => {
+    const SNICKERS = {
+      codigo: '06001', nombre: 'CHOC SNICKERS /6', iva_pct: 16, ieps_pct: 8, mayoreo: [], contenido: null, product_id: null,
+      unidades: [
+        { u: 'PZA', precio_con_iva: 18.5, precio_sin_iva: 14.77, factor: 1, codigos: ['006001', '7506174512248'] },
+        { u: 'PAQ', precio_con_iva: 105, precio_sin_iva: 83.82, factor: 6, codigos: ['06001', '7506174512255'] },
+        { u: 'CJA', precio_con_iva: 2400, precio_sin_iva: 1915.71, factor: 144, codigos: [] },
+      ],
+    };
+    const ver = (codigo: string, producto: any) => {
+      svc.proximo = { estado: 'encontrado', origen: 'live', snapshotAl: null, producto };
+      fix.componentInstance.consultar(codigo);
+      fix.detectChanges();
+      return fix.nativeElement.querySelector('.vf-codigos') as HTMLElement | null;
+    };
+
+    it('⭐ cada presentación con sus códigos, en el orden de Kepler', () => {
+      const el = ver('7506174512248', SNICKERS)!;
+      const grupos = Array.from(el.querySelectorAll('.vf-cg')).map((g) => (g.textContent ?? '').replace(/\s+/g, ' ').trim());
+      expect(grupos).toEqual(['Pieza 006001 7506174512248', 'Paquete 06001 7506174512255', 'Caja sin código']);
+    });
+
+    it('⭐ marca SÓLO el código leído: 06001 es el paquete, no también la pieza 006001', () => {
+      const el = ver('06001', SNICKERS)!;
+      expect(Array.from(el.querySelectorAll('.vf-cg-c.is-leido')).map((x) => x.textContent?.trim())).toEqual(['06001']);
+    });
+
+    it('⛔ sin el campo (servidor o respaldo anteriores) NO dibuja «sin código»', () => {
+      expect(ver('17083', PRODUCTO)).toBeNull();
+    });
+
+    it('en kiosco lleva también la clave, que ahí no se ve en otro lado', () => {
+      fix.componentInstance.kiosco.set(true);
+      const el = ver('7506174512248', SNICKERS)!;
+      expect((el.querySelector('.vf-cg') as HTMLElement).textContent?.replace(/\s+/g, ' ').trim()).toBe('Clave 06001');
+      fix.componentInstance.kiosco.set(false);
+    });
   });
 
   /**

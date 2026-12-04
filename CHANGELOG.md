@@ -139,6 +139,13 @@
 - **Dos cuidados que evitan repetir el mismo error.** «Ya cerrados» no se arma por el estado del día sino por el cargo que ya tiene su pago: por estado serían 806 y la barra promete 980, o sea otro rótulo que miente. Y «Todas» no es la suma de las vistas: cada día aparece una sola vez con todos sus cargos, porque juntarlas mostraba el mismo día dos veces.
 - Si no hay trabajo pendiente en ninguna vista, la pantalla abre en «Todas» en vez de en una lista vacía que haría creer que no hay nada.
 - Internal: `cerradosDeComisiones()` y `todasLasComisiones()` puras, `MetricStripItem.drill` por segmento y `[selected]`/`(drill)` en la tira. 49 pruebas, con dos anclas que fallan si una lista deja de sumar lo que la barra publica. Verificado además contra la propuesta real de producción: las dos listas cuadran al cargo y sin claves repetidas. **NO MEDIDO:** la pantalla viva.
+### Added — Tienda › Verificador: los códigos de cada presentación y un historial discreto (VAC.COD.1 · VAC.COD.2 · VAC.HIS.1 · 2026-12-02 · en código, sin soltar)
+- Al pie de la tarjeta, chicos y tenues, **los códigos de la pieza, el paquete y la caja** como los tiene Kepler, con el código leído marcado. En kiosco también va la clave. Sin los rellenos `CB…` que Kepler escribe solo (129,980 en las tiendas 01–08, ninguno impreso).
+- **Historial a pedido** en el pie: arranca cerrado, sólo códigos (ni precio ni nombre), en memoria (recargar lo borra), los últimos 20. Tocar uno lo vuelve a consultar.
+- Fixed: escanear el código del paquete mostraba el precio de la pieza cuando los dos sólo difieren en ceros (`06001` / `006001`): **235 productos**. Ahora gana la igualdad exacta.
+- Fixed: un código de barras guardado sólo en la tercera casilla de la pieza (`c102`) salía «no encontrado»: **71 productos**.
+- Changed: «Productos escaneados» ya no cuenta el reconsultar del historial ni el refresco por un aviso de cambio de precio.
+- Internal: `KDII_CASILLAS_POR_PRESENTACION` (platform-core) reemplaza la copia del decode que tenía `kp.service.ts`; `esRellenoDeKepler` (contrato); `UnidadPrecioVerificador.codigos`; respaldo del verificador formato 5 (los kioscos y la app del vendedor lo re-descargan una vez).
 ### Added — Compras › Proveedores › Citas: la invitación por correo y «agregar a mi calendario» (PQ.3.12 · 2026-12-02 · en código, sin soltar)
 - **En el detalle de cada reunión, «Invitación por correo»:** si la invitación llegó (a cuántas personas, cuándo y por qué cambio) o por qué no salió, y a quién no le llega por no tener correo.
 - **«Agregar a mi calendario»** descarga la reunión y Google, Outlook o el teléfono la agregan. Funciona hoy, sin correo.

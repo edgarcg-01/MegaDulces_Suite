@@ -1,5 +1,6 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { expandirTier, compactarTier, VERIFICADOR_SNAPSHOT_FORMATO } from '@megadulces/contracts';
+import { KDII_CASILLAS_DE_CODIGO } from '@megadulces/platform-core';
 import { KpService } from './kp.service';
 
 /**
@@ -19,7 +20,7 @@ type Fila = Record<string, unknown>;
 
 /** Una fila de `kdii` con los campos que `COLS_PRECIO` entrega, y valores neutros. */
 const kdii = (o: Fila = {}): Fila => ({
-  codigo: '00610', bc1: '7501000000001', bc2: '', bc3: '', bc4: '', bc5: '', bc6: '',
+  codigo: '00610', clave: '00610', bc1: '7501000000001', bc2: '', bc3: '', bc4: '', bc5: '', bc6: '', bc7: '',
   nombre: 'GEL EGO GRANDE',
   u1: 'PZA', pv1: 85.49, u2: '', pv2: null, f2: null, u3: '', pv3: null, f3: null,
   costo: 60, margen: 40, iva_raw: 16, ieps_raw: 0, sucursal: '03',
@@ -46,6 +47,8 @@ interface Opciones {
   proveedores?: Fila[];
   /** `[ETQ-PROMO.2]` La lectura del $0.01 en todas las plazas (una fila por código). */
   centavo?: Fila[];
+  /** `[VAC.COD.2]` La segunda búsqueda, la de la casilla c102 (sólo corre si la primera no encontró). */
+  kdiiC102?: Fila[];
 }
 
 const MENSAJE_PG = 'relation "kepler_ods.kdii" does not exist (host 10.20.30.40:5434)';
@@ -58,6 +61,8 @@ function dbFalso(o: Opciones = {}) {
     if (sql.includes('SET LOCAL')) return { rows: [] };
     // `[ETQ-PROMO.2]` El agregado del $0.01 va ANTES que la lectura de fichas: comparten tabla.
     if (sql.includes('bool_and')) return { rows: o.centavo ?? [] };
+    // pgRaw cambia $1 por ?: se reconoce la segunda búsqueda por su WHERE, no por el placeholder.
+    if (sql.includes('WHERE btrim(c102::text) =')) return { rows: o.kdiiC102 ?? [] };
     if (sql.includes('FROM kepler_ods.kdii')) return { rows: o.kdii ?? [] };
     if (sql.includes('catalog.suppliers') && !sql.includes('v_label_prices')) {
       return { rows: o.proveedores ?? [] };
@@ -174,6 +179,116 @@ describe('[VAC.L7] KpService.getPrecio', () => {
       const { svc } = servicio({ kdii: [fila] });
       const r: any = await svc.getPrecio('7501000000001', '03');
       expect(r.unidades.map((u: any) => [u.u, u.factor])).toEqual([['PZA', 1], ['PAQ', 12]]);
+    });
+  });
+
+  /**
+   * `[VAC.COD.1]` El decode corregido de ERP_KEPLER §3.y.4 (el de `KDII_CASILLAS_POR_PRESENTACION`) y los
+   * códigos de cada presentación. Los casos son filas reales de prod (sucursal 01, 2026-12-02).
+   */
+  describe('[VAC.COD.1] los códigos de cada presentación', () => {
+    // 06001 CHOC SNICKERS /6: pieza 006001 · paquete 06001 · caja C06001, con sus EAN y sin rellenos.
+    const snickers = kdii({
+      codigo: '06001', clave: '06001', nombre: 'CHOC SNICKERS /6',
+      u1: 'PZA', pv1: 18.5, bc1: '006001', bc3: '7506174512248', bc7: '7502271917405',
+      u2: 'PAQ', pv2: 105, f2: 6, bc2: '06001', bc4: '7506174512255', bc5: '7502271917412',
+      u3: 'CJA', pv3: 2400, f3: 144, bc6: 'C06001',
+    });
+
+    it('cada presentación trae sus códigos en el orden de Kepler', async () => {
+      const { svc } = servicio({ kdii: [snickers] });
+      const r: any = await svc.getPrecio('7506174512248', '01');
+      expect(r.unidades.map((u: any) => [u.u, u.codigos])).toEqual([
+        ['PZA', ['006001', '7506174512248', '7502271917405']],
+        ['PAQ', ['06001', '7506174512255', '7502271917412']],
+        ['CJA', ['C06001']],
+      ]);
+    });
+
+    it('c102 es de la pieza y c96 del paquete (antes: c102 no existía y c96 «no sé»)', async () => {
+      const { svc } = servicio({ kdii: [snickers] });
+      expect(((await svc.getPrecio('7502271917405', '01')) as any).unidad_escaneada).toBe('PZA');
+      expect(((await svc.getPrecio('7502271917412', '01')) as any).unidad_escaneada).toBe('PAQ');
+    });
+
+    it('⭐ la igualdad EXACTA gana a la de ceros: 06001 es el paquete, 006001 la pieza', async () => {
+      // Antes se comparaba sin ceros desde el principio: «06001» casaba primero con la pieza
+      // (006001) y la pantalla daba en grande el precio de la pieza. 235 productos en prod.
+      const { svc } = servicio({ kdii: [snickers] });
+      expect(((await svc.getPrecio('06001', '01')) as any).unidad_escaneada).toBe('PAQ');
+      expect(((await svc.getPrecio('006001', '01')) as any).unidad_escaneada).toBe('PZA');
+    });
+
+    it('la tolerancia a ceros se conserva cuando ninguna casilla casa exacto', async () => {
+      const { svc } = servicio({ kdii: [kdii({ bc1: '', bc3: '07501000000001' })] });
+      expect(((await svc.getPrecio('7501000000001', '03')) as any).unidad_escaneada).toBe('PZA');
+    });
+
+    it('⛔ sin los rellenos CB de Kepler: un paquete que sólo tiene rellenos queda sin código', async () => {
+      // 33252 MERENGUES FANY / 20: base PAQ sin código real; la caja trae su etiqueta C33252.
+      const { svc } = servicio({
+        kdii: [kdii({
+          codigo: '33252', clave: '33252', u1: 'PAQ', pv1: 28.36, bc1: '', bc3: 'CB1233252', bc7: 'CB1333252',
+          u2: 'CJA', pv2: 540, f2: 20, bc2: 'C33252', bc4: 'CB2233252', bc5: 'CB2333252',
+        })],
+      });
+      const r: any = await svc.getPrecio('C33252', '01');
+      expect(r.unidades.map((u: any) => [u.u, u.codigos])).toEqual([['PAQ', []], ['CJA', ['C33252']]]);
+    });
+
+    it('⛔ [negativa] un CB que termina en OTRA clave no es relleno y se muestra', async () => {
+      const { svc } = servicio({ kdii: [kdii({ codigo: '83140', clave: '83140', bc3: 'CB2383139' })] });
+      const r: any = await svc.getPrecio('7501000000001', '03');
+      expect(r.unidades[0].codigos).toEqual(['7501000000001', 'CB2383139']);
+    });
+
+    it('la clave se muestra en la presentación cuya casilla la tiene (89036: el paquete)', async () => {
+      const { svc } = servicio({
+        kdii: [kdii({
+          codigo: '89036', clave: '89036', u1: 'PAQ', pv1: 19.2, bc1: '89036', bc3: '4500000180406',
+          u3: 'CJA', pv3: 858.41, f3: 48, bc6: 'C89036',
+        })],
+      });
+      const r: any = await svc.getPrecio('89036', '01');
+      expect(r.unidad_escaneada).toBe('PAQ');
+      expect(r.unidades.map((u: any) => [u.u, u.codigos])).toEqual([['PAQ', ['89036', '4500000180406']], ['CJA', ['C89036']]]);
+    });
+
+    it('cada casilla de la lista compartida tiene su alias y COLS_PRECIO la selecciona', () => {
+      const alias = (KpService as any).ALIAS_CASILLA as Record<string, string>;
+      const cols = (KpService as any).COLS_PRECIO as string;
+      expect(Object.keys(alias).sort()).toEqual([...KDII_CASILLAS_DE_CODIGO].sort());
+      for (const [casilla, a] of Object.entries(alias)) {
+        expect(cols).toMatch(new RegExp(`TRIM\\(${casilla}::text\\)\\s+AS ${a},`));
+      }
+    });
+  });
+
+  /** `[VAC.COD.2]` La casilla c102 no está en el índice: segunda búsqueda, sólo cuando hace falta. */
+  describe('[VAC.COD.2] un código que sólo vive en c102', () => {
+    const enC102 = kdii({ codigo: '08090', clave: '08090', bc1: '', bc7: '7501055377213' });
+    const deC102 = (llamadas: { sql: string }[]) => llamadas.filter((c) => c.sql.includes('WHERE btrim(c102::text) ='));
+
+    it('⭐ se encuentra con la segunda búsqueda, y dice que es de la pieza', async () => {
+      const { svc, llamadas } = servicio({ kdii: [], kdiiC102: [enC102] });
+      const r: any = await svc.getPrecio('7501055377213', '01');
+      expect(r.ok).toBe(true);
+      expect(r.codigo).toBe('08090');
+      expect(r.unidad_escaneada).toBe('PZA');
+      expect(deC102(llamadas)).toHaveLength(1);
+      expect(deC102(llamadas)[0]).toMatchObject({ bindings: ['7501055377213'] });
+    });
+
+    it('⛔ [negativa] si la primera búsqueda encuentra, la segunda no corre (el escaneo normal no paga)', async () => {
+      const { svc, llamadas } = servicio({ kdii: [kdii()], kdiiC102: [enC102] });
+      await svc.getPrecio('7501000000001', '03');
+      expect(deC102(llamadas)).toHaveLength(0);
+    });
+
+    it('⛔ [negativa] una clave de 5 dígitos no tiene forma de código de barras: no corre', async () => {
+      const { svc, llamadas } = servicio({ kdii: [], kdiiC102: [enC102] });
+      expect((await svc.getPrecio('99999')).ok).toBe(false);
+      expect(deC102(llamadas)).toHaveLength(0);
     });
   });
 
@@ -359,10 +474,25 @@ describe('[VAC.L7] KpService.getPreciosTodos', () => {
     expect(r.sucursal).toBe('03');
     const it0 = r.productos[0];
     expect(it0.c).toBe('00610');
-    // Los códigos son los de las casillas, sin repetir la clave, y la unidad va en paralelo.
+    // Los códigos son los de las casillas, sin repetir ninguno, y la unidad va en paralelo.
     expect(it0.b).toEqual(['7501000000001', '7501000000012']);
     expect(it0.bu).toEqual(['PZA', 'PAQ']);
     expect(it0.u.map((x: any) => x.u)).toEqual(['PZA', 'PAQ']);
+  });
+
+  it('[VAC.COD.1] el snapshot lleva las siete casillas, con c96 en el paquete y la clave cuando está en una casilla', async () => {
+    // Sin red tiene que contestar lo mismo que en línea: el 89036 tecleado es el paquete, y el
+    // código de c102 existe. Los rellenos CB siguen en `b` (la búsqueda en vivo también los encuentra).
+    const { svc } = servicio({
+      kdii: [kdii({
+        codigo: '89036', clave: '89036', u1: 'PAQ', pv1: 19.2, bc1: '89036', bc3: 'CB1289036', bc7: '7501055377213',
+        u2: 'CJA', pv2: 858.41, f2: 48, bc2: 'C89036', bc5: '7502271917412',
+      })],
+      etiqueta: [],
+    });
+    const it0: any = (await svc.getPreciosTodos('01') as any).productos[0];
+    expect(it0.b).toEqual(['89036', 'CB1289036', '7501055377213', 'C89036', '7502271917412']);
+    expect(it0.bu).toEqual(['PAQ', 'PAQ', 'PAQ', 'CJA', 'CJA']);
   });
 
   it('[VAC.L11] el snapshot declara la versión de su formato', async () => {

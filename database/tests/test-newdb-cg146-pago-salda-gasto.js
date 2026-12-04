@@ -63,6 +63,20 @@ function dondeApunta(u) {
  */
 async function controles(trx, fuente) {
   const [{ n }] = (await trx.raw(`SELECT count(*)::int AS n FROM ${fuente} v`)).rows;
+  /**
+   * ⛔ **Cero filas tiene DOS causas y sólo una es una falla.** Medido el 2026-12-04 en el CI: la
+   * base de `pruebas-db` se levanta desde cero, así que `kepler_ods.kdxf` EXISTE y está VACÍA — la
+   * vista no puede traer nada y el control daba ✖ como si el predicado estuviera mal. La guarda de
+   * arriba sólo miraba que la tabla existiera, y ése es un tercer caso que no contemplaba.
+   * Con la fuente vacía no hay nada que medir: se DECLARA (regla 11), no se pinta rojo ni verde.
+   */
+  if (n === 0) {
+    const [{ filas }] = (await trx.raw(`SELECT count(*)::int AS filas FROM kepler_ods.kdxf`)).rows;
+    if (Number(filas) === 0) {
+      noMedido('`kepler_ods.kdxf` está vacía (base levantada desde cero, sin ODS): la vista no puede traer filas y ningún control de abajo distingue nada.');
+      return false;
+    }
+  }
   if (!ok(n > 0, `no nace vacía (${n} aplicaciones pago→gasto)`)) return false;
 
   const [{ tenants }] = (await trx.raw(`SELECT count(DISTINCT tenant_id)::int AS tenants FROM ${fuente} v`)).rows;
@@ -185,6 +199,15 @@ async function main() {
       }
     }
 
+    /**
+     * ⛔ **«Como estaba» es un estado MEDIDO, no la constante «no existe».** Medido el 2026-12-04:
+     * en el CI la base se levanta aplicando TODAS las migraciones, así que la vista ya existe
+     * cuando esta prueba arranca; el control de abajo afirmaba que tras el ROLLBACK no debía
+     * existir y daba ✖ cuando la base había quedado, correctamente, idéntica. Un control que
+     * compara contra una constante mide el entorno, no el cambio.
+     */
+    const antes = !!(await knex.raw(`SELECT to_regclass('analytics.v_pago_salda_gasto') AS t`)).rows[0]?.t;
+
     await knex.transaction(async (trx) => {
       if (escribible) {
         await migracion.up(trx);
@@ -209,8 +232,8 @@ async function main() {
     }).catch((e) => { if (e?.message !== 'rollback') throw e; });
 
     if (escribible) {
-      const despues = await knex.raw(`SELECT to_regclass('analytics.v_pago_salda_gasto') AS t`);
-      ok(!despues.rows[0]?.t, 'tras el ROLLBACK la base quedó como estaba');
+      const despues = !!(await knex.raw(`SELECT to_regclass('analytics.v_pago_salda_gasto') AS t`)).rows[0]?.t;
+      ok(despues === antes, `tras el ROLLBACK la base quedó como estaba (la vista ${antes ? 'ya existía y sigue' : 'no existía y no'} existiendo${despues === antes ? '' : `, pero ahora ${despues ? 'existe' : 'no existe'}`})`);
     }
   } finally {
     await knex.destroy();

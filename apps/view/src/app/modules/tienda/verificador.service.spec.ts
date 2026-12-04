@@ -131,6 +131,38 @@ describe('VerificadorService · en vivo primero, respaldo después, y se dice cu
     expect(r!.esPromocion).toBe(true);
   });
 
+  /** `[VAC.COD.1]` Sin red se ven los mismos códigos que en línea: misma regla de relleno, mismo orden. */
+  describe('[VAC.COD.1] los códigos de cada presentación desde el respaldo', () => {
+    const SNICKERS = {
+      c: '06001', n: 'CHOC SNICKERS /6',
+      b: ['006001', '7506174512248', 'CB1306001', '06001', 'C06001'],
+      bu: ['PZA', 'PZA', 'PZA', 'PAQ', 'CJA'],
+      u: [{ u: 'PZA', p: 18.5, s: 14.77, f: 1 }, { u: 'PAQ', p: 105, s: 83.82, f: 6 }, { u: 'CJA', p: 2400, s: 1915.71, f: 144 }],
+    };
+    const sinRed = async (v: number) => {
+      await offline.guardarSnapshotPrecios('03', { ...SNAPSHOT, v, productos: [SNICKERS] }, SNAPSHOT.generado);
+      let r: ResultadoBusqueda | undefined;
+      svc.buscar('06001', '03').subscribe((x) => (r = x));
+      http.expectOne((rq) => rq.url.endsWith('/kp/precio')).error(new ProgressEvent('offline'));
+      await Promise.resolve();
+      await Promise.resolve();
+      if (r!.estado !== 'encontrado') throw new Error('debía estar en el respaldo');
+      return r!;
+    };
+
+    it('⭐ formato 5: cada presentación con sus códigos, sin el relleno CB de Kepler', async () => {
+      const r = await sinRed(5);
+      expect(r.producto.unidades.map((u) => [u.u, u.codigos])).toEqual([
+        ['PZA', ['006001', '7506174512248']], ['PAQ', ['06001']], ['CJA', ['C06001']],
+      ]);
+    });
+
+    it('⛔ [negativa] formato 4: no trae todos los códigos, así que NO se afirma ninguno', async () => {
+      const r = await sinRed(4);
+      expect(r.producto.unidades.every((u) => u.codigos === undefined)).toBe(true);
+    });
+  });
+
   it('cae al respaldo cuando la red falla, y lo declara como respaldo', async () => {
     await sembrarRespaldo();
 
