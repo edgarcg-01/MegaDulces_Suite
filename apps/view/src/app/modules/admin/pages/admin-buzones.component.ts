@@ -62,7 +62,7 @@ interface Estado { resumen: Resumen; pendientes: Pendiente[]; buzones: Buzon[]; 
   providers: [MessageService, ConfirmationService],
   template: `
     <p-toast />
-    <p-confirmDialog />
+    <p-confirmdialog />
 
     <div class="surf-page">
       <header class="surf-page-head">
@@ -70,11 +70,11 @@ interface Estado { resumen: Resumen; pendientes: Pendiente[]; buzones: Buzon[]; 
           <h1>Buzones de correo</h1>
           <p class="sub">Desde qué buzón sale el correo que manda la Suite, y a quién le falta uno.</p>
           @if (estado(); as e) {
-            <app-freshness-pill [since]="e.medido_el" label="Leído de la base" />
+            <app-freshness-pill measures="data" [since]="e.medido_el" label="Leído de la base" />
           }
         </div>
-        <button pButton type="button" label="Asignar un buzón" icon="pi pi-plus"
-                (click)="abrirAlta()" [disabled]="cargando()"></button>
+        <p-button type="button" label="Asignar un buzón" icon="pi pi-plus"
+                   (click)="abrirAlta()" [disabled]="cargando()"></p-button>
       </header>
 
       <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="false" (retry)="cargar()">
@@ -91,16 +91,16 @@ interface Estado { resumen: Resumen; pendientes: Pendiente[]; buzones: Buzon[]; 
               </p>
               <p-table [value]="e.pendientes" dataKey="clave" [rowHover]="true"
                        class="surf-table surf-table--plain dt-stack">
-                <ng-template pTemplate="header">
+                <ng-template #header>
                   <tr><th>Área</th><th class="num">Personas</th><th class="acc">Decisión</th></tr>
                 </ng-template>
-                <ng-template pTemplate="body" let-p>
+                <ng-template #body let-p>
                   <tr>
                     <td>{{ p.nombre }}</td>
                     <td class="num">{{ p.personas }}</td>
                     <td class="acc">
-                      <button pButton type="button" label="Asignar" class="p-button-sm p-button-text"
-                              (click)="abrirAlta('department', p.clave, p.nombre)"></button>
+                      <p-button type="button" label="Asignar" styleClass="p-button-sm p-button-text"
+                                 (click)="abrirAlta('department', p.clave, p.nombre)"></p-button>
                     </td>
                   </tr>
                 </ng-template>
@@ -115,13 +115,13 @@ interface Estado { resumen: Resumen; pendientes: Pendiente[]; buzones: Buzon[]; 
             <h2>Buzones puestos</h2>
             <p-table [value]="e.buzones" dataKey="id" [rowHover]="true"
                      class="surf-table surf-table--plain surf-table--sticky dt-stack">
-              <ng-template pTemplate="header">
+              <ng-template #header>
                 <tr>
                   <th>Aplica a</th><th>Alcance</th><th>Firma como</th>
                   <th class="num">Personas</th><th class="acc"></th>
                 </tr>
               </ng-template>
-              <ng-template pTemplate="body" let-b>
+              <ng-template #body let-b>
                 <tr>
                   <td>{{ b.scope === 'warehouse' ? (b.scope_key | sucursal) : b.aplica_a }}</td>
                   <td><p-tag [value]="rotulo(b.scope)" [severity]="severidad(b.scope)" /></td>
@@ -169,31 +169,31 @@ interface Estado { resumen: Resumen; pendientes: Pendiente[]; buzones: Buzon[]; 
                placeholder="Contabilidad · Mega Dulces" />
         <small>Es lo que ve quien recibe el correo.</small>
       </div>
-      <ng-template pTemplate="footer">
-        <button pButton type="button" label="Cancelar" class="p-button-text" (click)="alta = false"></button>
-        <button pButton type="button" label="Asignar" [disabled]="!puedeGuardar() || guardando()"
-                (click)="guardar()"></button>
+      <ng-template #footer>
+        <p-button type="button" label="Cancelar" styleClass="p-button-text" (click)="alta = false"></p-button>
+        <p-button type="button" label="Asignar" [disabled]="!puedeGuardar() || guardando()"
+                   (click)="guardar()"></p-button>
       </ng-template>
     </p-dialog>
   `,
   styles: [`
     :host { display: block; }
     .surf-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); }
-    .surf-page-head h1 { margin: 0; font-size: var(--fs-5); font-weight: 700; }
-    .sub { margin: var(--sp-1) 0 0; color: var(--text-muted); font-size: var(--fs-2); }
-    .bloque { margin-top: var(--sp-7); }
-    .bloque h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-3); font-weight: 600; }
-    .ayuda, .nota { color: var(--text-muted); font-size: var(--fs-2); margin: 0 0 var(--sp-3); }
+    .surf-page-head h1 { margin: 0; font-size: var(--fs-h1); font-weight: 700; }
+    .sub { margin: var(--sp-1) 0 0; color: var(--text-muted); font-size: var(--fs-sm); }
+    .bloque { margin-top: var(--sp-6); }
+    .bloque h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-h2); font-weight: 600; }
+    .ayuda, .nota { color: var(--text-muted); font-size: var(--fs-sm); margin: 0 0 var(--sp-3); }
     .nota { margin-top: var(--sp-6); }
-    .ok { color: var(--text-muted); font-size: var(--fs-2); margin: 0; }
+    .ok { color: var(--text-muted); font-size: var(--fs-sm); margin: 0; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .acc { text-align: right; width: 1%; white-space: nowrap; }
     .firma { display: block; }
-    .dir { display: block; color: var(--text-faint); font-size: var(--fs-1); }
+    .dir { display: block; color: var(--text-faint); font-size: var(--fs-xs); }
     .quitar { color: var(--bad-fg); }
     .form { display: grid; gap: var(--sp-2); }
-    .form label { font-size: var(--fs-2); font-weight: 600; margin-top: var(--sp-2); }
-    .form small { color: var(--text-muted); font-size: var(--fs-1); }
+    .form label { font-size: var(--fs-sm); font-weight: 600; margin-top: var(--sp-2); }
+    .form small { color: var(--text-muted); font-size: var(--fs-xs); }
   `],
 })
 export class AdminBuzonesComponent {

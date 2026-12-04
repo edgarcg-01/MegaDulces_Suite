@@ -655,6 +655,13 @@ export const routes: Routes = [
         canActivate: [carteraEntryGuard]
       },
       {
+        // `[GP.A.3.e]` Los clientes de credito sin limite capturado. Lente propia de Cartera, mismo guard:
+        //   contesta otra pregunta que «Por autorizar» y juntarlas seria conflacion.
+        path: 'cartera/limites',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-limites-sin-capturar.component').then(m => m.FinanzasLimitesSinCapturarComponent),
+        canActivate: [carteraEntryGuard]
+      },
+      {
         // `[PGP.253]` La cola del gasto que Kepler ya aplicó y nadie pagó. Entre «Mis gastos» —que cierra
         // el vale cuando Kepler aplica el gasto— y la reposición de Caja General —que empieza cuando existe
         // el pago `X-D-26`— no había pantalla: 380 gastos vivos sin pago, medidos el 2026-12-04.

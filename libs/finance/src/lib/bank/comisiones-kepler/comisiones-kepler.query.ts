@@ -396,9 +396,10 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   // sucursal fechado ese día de venta, aunque sus importes no casen (Yurécuaro 4-nov: la Suite suma $17.83 y
   // Finanzas tiene un gasto de ese día por $17.32) o el ODS no traiga sus renglones (`kdm6`): se revisa, no se escribe.
   const diasVenta = grupos.map((g) => g.diaVenta).sort();
-  const capturas: { sucursal: string; folio: string; fecha: string; total: number; cuenta: string | null; importe: number | null }[] = !grupos.length ? [] : (await db.raw(`
+  const capturas: { sucursal: string; folio: string; fecha: string; total: number; cuenta: string | null; importe: number | null; acreedor: string }[] = !grupos.length ? [] : (await db.raw(`
     SELECT m.sucursal, (CASE m.c4 WHEN 10 THEN 'gasto ' ELSE 'solicitud ' END) || btrim(m.c6) AS folio,
-           to_char(m.c9, 'YYYY-MM-DD') AS fecha, m.c16::float AS total, btrim(d.c8) AS cuenta, d.c11::float AS importe
+           to_char(m.c9, 'YYYY-MM-DD') AS fecha, m.c16::float AS total, btrim(d.c8) AS cuenta, d.c11::float AS importe,
+           btrim(m.c10) AS acreedor
       FROM kepler_ods.kdm1 m
       LEFT JOIN kepler_ods.kdm6 d ON d.sucursal = m.sucursal AND d.c2 = m.c2 AND d.c3 = m.c3 AND d.c4 = m.c4 AND d.c5 = m.c5 AND d.c6 = m.c6
      WHERE m.c2 = 'X' AND m.c3 = 'A' AND m.c4 IN (10, 15) AND m.c43 <> 'C' AND btrim(m.c10) LIKE 'GB%'
@@ -406,9 +407,15 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   [[...new Set(grupos.map((g) => g.sucursal))], diasVenta[0], diasVenta[diasVenta.length - 1]])).rows;
   const renglones: RenglonGastoCapturado[] = capturas.filter((r) => r.cuenta === CUENTA_COMISION)
     .map((r) => ({ sucursal: r.sucursal, folio: r.folio, fecha: r.fecha, importe: Number(r.importe) }));
+  // `[CB.62.26]` ⛔⛔ La llave lleva el ACREEDOR, no sólo sucursal y fecha. Sin él, el documento de un banco
+  // frenaba los cargos de OTRO: medido el 2026-12-04, los 6 días de la 08 cuyos cargos de la cuenta 4176
+  // (`GB004`) estaban bloqueados por las solicitudes 0000543/0000545/0000546/0000547/0000549/0000550 — que son
+  // de la cuenta 7744, acreedor `GB001`, y cuyo propio día ya estaba `lista`. **$12,150.81 frenados por
+  // documentos que no podían ser su duplicado**: la cuenta por pagar es POR ACREEDOR, así que un gasto a
+  // `GB001` no puede duplicar uno a `GB004`. La consulta ya filtraba `c10 LIKE 'GB%'`; sólo no lo proyectaba.
   const delDia = new Map<string, Set<string>>();
   for (const r of capturas) {
-    const k = `${r.sucursal}|${r.fecha}`;
+    const k = `${r.sucursal}|${r.fecha}|${r.acreedor}`;
     (delDia.get(k) ?? delDia.set(k, new Set()).get(k)!).add(`${r.folio} ($${Number(r.total).toFixed(2)})`);
   }
   // Primero los gastos y luego las solicitudes: que una comisión quede ligada al gasto si existe.
@@ -476,7 +483,7 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
       const r = armarComisionesKepler(g, p);
       return r.ok ? r.plan : null;
     };
-    const candado = candadosDelDia(cargos, [...(delDia.get(`${g.sucursal}|${g.diaVenta}`) ?? [])]);
+    const candado = candadosDelDia(cargos, [...(delDia.get(`${g.sucursal}|${g.diaVenta}|${g.acreedor}`) ?? [])]);
     // `[CB.62.25]` El único candado que se levanta: una solicitud de Finanzas abierta, sin un solo pago y sin
     // gasto. No se escribe ENCIMA de ella — se escribe el gasto que la CIERRA, que es el paso que le falta.
     if (candado && !continuar) return { ...base, ...candado, plan: paraMedir() };
