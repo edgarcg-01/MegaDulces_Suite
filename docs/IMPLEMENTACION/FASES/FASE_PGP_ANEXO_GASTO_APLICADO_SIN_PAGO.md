@@ -127,8 +127,39 @@ el encendido sí (`pago-de-gasto.service.spec.ts`, `kepler-pago-sink.efectivo.sp
 apagado manda primero; un pago que no es en efectivo nunca mira ese dial; un «rechazado» que en realidad
 escribió se resuelve preguntando de nuevo, y si no se puede confirmar se declara **incierto**, no «no se escribió».
 
-⛔ **Lo NO medido de `[PGP.254]`:** ninguna de estas escrituras se ha ejercido contra un Kepler real, ni con
-`ROLLBACK`. Hasta `[PGP.255]`, el escritor es código probado, no un pago que ocurrió.
+### 4c. El ensayo contra el Kepler VIVO, con ROLLBACK (2026-12-04) — **verde**
+
+Corrido desde `md` con `ops/prod/ensayo-pago-kepler` (el adaptador REAL, con `confirmar` cambiado por revisar
+las temporales y deshacer). Sucursal **04**, gasto `X-A-10` real **GG004 / 0000138 / $151.60**, plantilla el
+`X-D-26` 0000219 de esa caja:
+
+| Qué se verificó | Resultado |
+|---|---|
+| La cuenta de tesorería | `kdm1.c45 = 0011` y `kdxe.c22 = 0011` — iguales, como en los 471 pagos medidos |
+| El concepto | `c12 = 007`, el del último pago a ese acreedor (no se adivinó) |
+| Quién capturó | `c67 = SUITE` |
+| La factura | `kdxe.c20` baja de 151.60 a **0.00**: el gasto queda saldado |
+| Las aplicaciones | un `kdxf` y un `kdm5` |
+| La contabilidad | póliza E número 12 en `kdc22612`, **cargo 201 / abono 102 por 151.60**, con fecha **2026-12-03, la del gasto** |
+| Los permisos | los **15** que pide escribir, todos en `true` |
+| El control | **0 documentos** con la referencia `ENSAYO-PGP254` en Kepler después del ensayo |
+
+**Y las dos negativas, el mismo día, contra la misma base:**
+
+1. **El dial.** La misma corrida con el dial apagado: `rechazado`, «La escritura del pago en efectivo está
+   apagada para la sucursal 04 (KEPLER_PAGO_EFECTIVO_SUCURSALES)». Control: 0 documentos.
+2. ⭐ **No paga dos veces, probado por accidente y de la mejor manera.** El primer intento fue sobre el gasto
+   0000142 de Edgar ($30). Kepler lo rechazó: «La factura 10-1-0000142 debe 0.00 y el pago le aplica 30.00»
+   — alguien de la 04 lo había pagado a mano esa misma mañana (`X-D-26` 0000221). **El ODS iba atrás y el
+   candado del saldo vivo lo cazó igual**, que es exactamente lo que se afirmaba de él.
+
+⛔ **Lo que sigue NO medido:** ninguna escritura ha quedado (todo fue `ROLLBACK`), y el dial sigue vacío en
+las nueve sucursales. El `[PGP.255]` —un pago real que llegue solo a la reposición de Caja General— espera
+el dictamen de Contabilidad (GP4/DEF5).
+
+⚠️ **Y un hallazgo del ensayo, para la cola:** el importe que la pantalla muestra sale del ODS, que puede ir
+atrás; el que se aplica se lee de Kepler al escribir. Si no coinciden, el armador **rechaza** (nunca aplica de
+más). Un gasto que desaparece de la cola al día siguiente no es un error: es que lo pagaron.
 
 ## 5. Lo que NO se midió
 
