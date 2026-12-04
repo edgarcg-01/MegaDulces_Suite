@@ -34,8 +34,10 @@ const RFC_OTRO = 'BBB010101BBB';
 const FUENTE = 'prueba_pq149';
 const sufijo = Date.now().toString(36).toUpperCase().slice(-5);
 const OC1 = `C${sufijo}`;            // la OC buena (parcial, R)
-const hoy = new Date();
-const haceDias = (n: number) => new Date(hoy.getTime() - n * 86400000).toISOString().slice(0, 10);
+// Días de MÉXICO, como los cuenta el servidor (`(now() AT TIME ZONE 'America/Mexico_City')::date`). En UTC, de las 18:00 a la
+// medianoche de México ya es el día siguiente: la factura «de 16 días» caía dentro de la ventana de 15 (lo vio la copia limpia del PR).
+const hoyMx = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+const haceDias = (n: number) => { const d = new Date(`${hoyMx}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
 const uuidNuevo = () => crypto.randomUUID();
 
 if (!URL || !ADMIN) {
@@ -208,6 +210,10 @@ describe.skipIf(!URL || !ADMIN)('[PQ.149] el aviso de entrega (Postgres real)', 
       [1, 'cuadra', 'propuesta', 5], [2, 'precio_distinto', 'propuesta', 12], [3, 'cuadra', 'persona', 3], [4, 'sin_codigo', 'propuesta', null],
     ]);
     expect(a.lines[0]).toMatchObject({ description: 'GOMITA ENCHILADA 24/100G', pending_before: 8, kepler_factor: 24, oc_line: { subtipo: '1', folio: OC1, renglon: 1 } });
+    // [PQ.151] el producto y la unidad del renglón de OC, leídos de Kepler; sin liga, no vienen.
+    expect(a.lines.map((l) => [l.oc_name ?? null, l.oc_unit ?? null])).toEqual([
+      ['PRODUCTO PQ149-A', 'PZA'], ['PRODUCTO PQ149-B', 'PZA'], ['PRODUCTO PQ149-C', 'PZA'], [null, null],
+    ]);
     expect(a.lines[0].oc_price_equivalent_before_tax).toBeCloseTo(10, 6);
     const camino = await admin('commercial.v_supplier_delivery_in_transit').where({ sucursal: SUC }).orderBy('oc_renglon')
       .select('oc_renglon', admin.raw('in_transit_quantity::float8 AS q'));
@@ -298,5 +304,91 @@ describe.skipIf(!URL || !ADMIN)('[PQ.149] el aviso de entrega (Postgres real)', 
     await expect(new TenantKnexService(knex, ctxDe(T)).run((trx: Knex.Transaction) => cancelarEnLaBase(trx, T, yo, a.id, '👍👍👍👍👍')))
       .rejects.toMatchObject({ tipo: 'invalida' });
     expect((await svc.cancelar(yo, a.id, { reason: 'Prueba: el proveedor la mandó por error' })).status).toBe('cancelado');
+  });
+
+  // ── `[PQ.151]` la pantalla: las facturas de la OC, evaluar sin guardar y el XML ──
+
+  it('[PQ.151] las facturas del proveedor: 15 días, la más nueva primero, con su aviso vivo y si Kepler ya la aplicó', async () => {
+    // Una factura que Kepler YA aplicó (su X-A-20 con el mismo total, liga rfc_total de PQ.150), otra de otro RFC y una vieja.
+    const APLICADA = uuidNuevo();
+    const fAp = haceDias(3);
+    const totalAp = await factura(APLICADA, fAp, [{ cod: 'APL-1', desc: 'CARAMELO', q: 7, v: 13 }]);
+    await admin('kepler_ods.kdm1').insert(cab(20, `A${sufijo}`, fAp, { c16: totalAp }));
+    await admin('kepler_ods.kdm2').insert(ren(20, `A${sufijo}`, 1, 'PQ149-D', 7, 13));
+    await factura(uuidNuevo(), haceDias(1), [{ cod: 'PE-2', desc: 'PALETA', q: 1, v: 50 }], { emisor_rfc: RFC_OTRO });
+    await factura(uuidNuevo(), haceDias(16), [{ cod: 'PE-2', desc: 'PALETA', q: 1, v: 50 }]);
+    await admin.raw('REFRESH MATERIALIZED VIEW analytics.mv_supplier_invoice_application');
+
+    const r = await svc.facturas(SUC, PRV);
+    expect(r).toMatchObject({ sucursal: SUC, supplier_code: PRV, window_days: 15, truncated: false, applied_measured: true, notes: [] });
+    const porUuid = new Map(r.invoices.map((f) => [f.uuid, f] as const));
+    // Ni la cancelada en el SAT, ni la de egreso, ni la de otro RFC, ni la de 16 días, ni la de hace 60.
+    expect(r.invoices).toHaveLength(4);
+    expect([NUEVA, SEGUNDA, APLICADA].every((u) => porUuid.has(u))).toBe(true);
+    expect(r.invoices.map((f) => f.invoice_date)).toEqual([...r.invoices.map((f) => f.invoice_date)].sort().reverse());
+    expect(porUuid.get(NUEVA)?.notice).toMatchObject({ sucursal: SUC });
+    // Sólo NUEVA tiene aviso VIVO: el de la tercera se canceló en la prueba anterior y ya no la cuenta como emparejada.
+    expect(r.invoices.filter((f) => f.notice).map((f) => f.uuid)).toEqual([NUEVA]);
+    expect(porUuid.get(NUEVA)?.applied).toBeNull();
+    expect(porUuid.get(SEGUNDA)).toMatchObject({ notice: null, applied: null, concept_count: null, sat_status: 'vigente', issuer_rfc: RFC, issuer_rfc_in_kepler: true });
+    expect(porUuid.get(APLICADA)?.applied).toEqual({ sucursal: SUC, folio: `A${sufijo}`, date: fAp });
+    expect(porUuid.get(APLICADA)?.total_with_tax).toBeCloseTo(totalAp, 2);
+
+    // Un proveedor sin RFC en Kepler ni aprendido: se dice por qué no hay lista, no se pinta vacía como si no tuviera.
+    const nada = await svc.facturas(SUC, 'PQ149NADA');
+    expect(nada.invoices).toEqual([]);
+    expect(nada.notes.join(' ')).toMatch(/no tiene OC abiertas.*Kepler no tiene el RFC/);
+    // Otro tenant no ve las facturas; otra sucursal, fuera de alcance.
+    expect((await svcOtroTenant.facturas(SUC, PRV)).invoices).toEqual([]);
+    await expect(svc.facturas('85', PRV)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('[PQ.151] evaluar: lo que daría confirmar, sin escribir — y un factor mal escrito se ve antes', async () => {
+    const antes = Number((await admin('commercial.supplier_delivery_notices').count('* as n'))[0].n);
+    const conLiga = (renglon: number, kepler_factor?: number) =>
+      ({ uuid: SEGUNDA, sucursal: SUC, supplier_code: PRV, lines: [{ concepto: 1, oc_line: { subtipo: '1', folio: OC1, renglon }, kepler_factor }] });
+    // La propuesta tal cual: 5 cajas contra las 3 que dejó el aviso vivo de NUEVA.
+    const e = await svc.evaluar(conLiga(1));
+    expect(e).toMatchObject({ errors: [], passes_alone: false });
+    expect(e.lines.map((l) => [l.state, l.linked_by, l.oc_quantity, l.pending_before])).toEqual([['excede_pendiente', 'propuesta', 5, 3]]);
+    // A otro producto sin factor: pide el factor, en SU concepto.
+    expect((await svc.evaluar(conLiga(3))).errors).toEqual([{ concepto: 1, kind: 'pide_factor', message: expect.stringMatching(/di cuántas unidades/) }]);
+    // Con un factor que no casa con el precio de la OC ($240 la caja contra $30): no cuadra, y se ve ANTES de confirmar.
+    expect((await svc.evaluar(conLiga(3, 1))).lines[0]).toMatchObject({ state: 'otra_escala_sin_factor', linked_by: 'persona', oc_quantity: null });
+    // Nada se escribió; con la factura que ya tiene aviso, 409 como al confirmar; fuera de alcance, 403.
+    expect(Number((await admin('commercial.supplier_delivery_notices').count('* as n'))[0].n)).toBe(antes);
+    await expect(svc.evaluar(pedido())).rejects.toMatchObject({ status: 409 });
+    await expect(svc.evaluar({ ...conLiga(1), sucursal: '85' })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('[PQ.151] el XML de la factura, tal como lo guarda la Suite; sólo de las del proveedor, y de una que no es recibida de ingreso, 404', async () => {
+    const x = await svc.xml(NUEVA, SUC, PRV);
+    expect(x.xml).toContain('NoIdentificacion="pe-1101"');
+    expect(x.nombre).toMatch(new RegExp(`^${RFC}_.*${NUEVA}\\.xml$`));
+    // Con la llave de avisos no se baja el XML de cualquier factura: la de PRV no es del otro proveedor (revisión del PR).
+    await expect(svc.xml(NUEVA, SUC, OTRO_PRV)).rejects.toMatchObject({ status: 404 });
+    await expect(svc.xml(EGRESO, SUC, PRV)).rejects.toMatchObject({ status: 404 });
+    await expect(svc.xml(uuidNuevo(), SUC, PRV)).rejects.toMatchObject({ status: 404 });
+    await expect(svcOtroTenant.xml(NUEVA, SUC, PRV)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('[PQ.151] una factura que entra por un RFC que la Suite aprendió (liga «folio + total») dice que no es el RFC de Kepler', async () => {
+    // Otra razón social: el proveedor factura con RFC_Y, que Kepler no tiene. La liga de PQ.150 la une a su aplicación por
+    // folio y total (sin RFC), y con eso RFC_Y entra a la lista del proveedor. Medido en prod: 33 de 295 facturas de 15 días.
+    const RFC_Y = 'CCC010101CCC';
+    const LIGADA = uuidNuevo(); const OTRA = uuidNuevo();
+    const f = haceDias(2);
+    const total = await factura(LIGADA, f, [{ cod: 'Y-1', desc: 'DULCE', q: 3, v: 41 }], { emisor_rfc: RFC_Y, folio: '987654' });
+    await factura(OTRA, haceDias(1), [{ cod: 'Y-2', desc: 'DULCE', q: 1, v: 17 }], { emisor_rfc: RFC_Y });
+    await admin('kepler_ods.kdm1').insert(cab(20, `Y${sufijo}`, f, { c16: total, c11: '987654' }));
+    await admin('kepler_ods.kdm2').insert(ren(20, `Y${sufijo}`, 1, 'PQ149-Y', 3, 41));
+    await admin.raw('REFRESH MATERIALIZED VIEW analytics.mv_supplier_invoice_application');
+    const liga = await admin('analytics.mv_supplier_invoice_application').where({ cfdi_uuid: LIGADA }).first('metodo', 'proveedor_code');
+    expect(liga).toEqual({ metodo: 'folio_total', proveedor_code: PRV });   // control: la liga existe y es la que se quería
+    const r = await svc.facturas(SUC, PRV);
+    const de = (u: string) => r.invoices.find((x) => x.uuid === u);
+    expect(de(OTRA)).toMatchObject({ issuer_rfc: RFC_Y, issuer_rfc_in_kepler: false, applied: null });
+    expect(de(LIGADA)).toMatchObject({ issuer_rfc: RFC_Y, issuer_rfc_in_kepler: false, applied: { folio: `Y${sufijo}` } });
+    expect(de(SEGUNDA)?.issuer_rfc_in_kepler).toBe(true);
   });
 });

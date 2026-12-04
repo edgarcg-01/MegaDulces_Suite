@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { FichasPublicadas, RevisionBandeja, RevisionDecisionDto, RevisionDecisionRespuesta } from '@megadulces/contracts';
+import type {
+  FichasPublicadas, RevisionBandeja, RevisionDecisionDto, RevisionDecisionRespuesta, RevisionRostroDto, RevisionRostroRespuesta,
+} from '@megadulces/contracts';
 import { Permission, RequirePermissions } from '@megadulces/platform-core';
 import { RevisionService } from './revision.service';
 
@@ -49,5 +51,13 @@ export class RevisionController {
   @ApiOperation({ summary: 'NP.7: publicar, pedir otra foto o descartar (estas dos con nota)' })
   decidir(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RevisionDecisionDto, @Req() req: Sesion): Promise<RevisionDecisionRespuesta> {
     return this.service.decidir({ userId: String(req?.user?.sub ?? ''), username: req?.user?.username ?? null }, id, dto);
+  }
+
+  /** `[NP.7.F.3]` «Tiene un rostro»: la foto se quita, se borra del almacén y la ficha vuelve a captura. */
+  @Post(':id/rostro')
+  @RequirePermissions(Permission.CATALOGO_FICHAS_REVISAR)
+  @ApiOperation({ summary: 'NP.7.F.3: marcar la foto en la que sale la cara de una persona (se borra hoy y se pide otra)' })
+  marcarRostro(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RevisionRostroDto, @Req() req: Sesion): Promise<RevisionRostroRespuesta> {
+    return this.service.marcarRostro({ userId: String(req?.user?.sub ?? ''), username: req?.user?.username ?? null }, id, dto);
   }
 }
