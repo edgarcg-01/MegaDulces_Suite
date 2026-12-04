@@ -458,11 +458,19 @@ export class LayoutComponent implements OnInit, OnDestroy {
   /**
    * `[MKT.20]` El menú de MKT: una sola entrada (antes vivía en el de Auditoría en ruta, `[NAV.1]`).
    * Las secciones se cambian desde la lista de la propia pantalla (`app-page-tabs` variante menú).
+   * `[MKT.67]` (2026-12-03, pendiente del PM): ahora son Ranking · Acuerdos · Sell-out, cada una con su entrada.
    */
   private mktNavItems: NavItem[] = [
     // `[MKT.57]` Entra por /mkt: el inicio manda a la primera pantalla que la persona ve (el Ranking para
     // Mercadotecnia), no a /mkt/promotions, que está vacía.
-    { label: 'Promociones MKT', icon: 'pi pi-megaphone', route: '/mkt', tabs: PROMOS_TABS },
+    // `[MKT.67]` (2026-12-03, pendiente del PM): de «Promociones MKT» sólo queda el Ranking, y la entrada dice eso.
+    { label: 'Ranking', icon: 'pi pi-trophy', route: '/mkt/ranking', tabs: PROMOS_TABS },
+    // `[MKT.67]` «Acuerdos» (MKTN001 + expediente, donde está «Nueva promoción») con entrada propia. Las tres
+    // audiencias de su ruta (`app.routes.ts`): Mercadotecnia ve/gestiona y la plaza sube su evidencia.
+    {
+      label: 'Acuerdos', icon: 'pi pi-file-edit', route: '/mkt/acuerdos',
+      anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR],
+    },
     // `[MKT.60]` Opción B (2026-12-03, pendiente del PM, anexo FASE_G_ANEXO_REPORTES_UNIDADES_CLIENTES): el sell-out vive en Comercial › Reportes de
     // venta; desde MKT sólo hay un acceso que manda allá. Quitar este renglón si el PM no lo aprueba.
     { label: 'Sell-out', icon: 'pi pi-chart-bar', route: '/comercial/sell-out', permission: Permission.COMMERCIAL_SELLOUT_VER },
