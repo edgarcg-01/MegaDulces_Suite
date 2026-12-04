@@ -14,7 +14,9 @@ const AHORA = '2026-12-01T18:00:00.000Z';
 
 const C20448: TicketSinFacturaCrudo = {
   sucursal: '03', caja: '1', folio: '0020448', fecha: '2026-03-13', estado: 'A', total: '52.13', saldo: '52.13', iva: '7.19', ieps: '0',
-  renglones: [{ r: 1, q: 1, p: 1, i: 52.13 }],
+  // [CSU.35c] Su producto y el costo estándar de la ficha de la 03 (medidos en prod el 2026-12-04): sin ellos, CSU.35 ya
+  // no lo da por convertible.
+  renglones: [{ r: 1, q: 1, p: 1, i: 52.13, s: '17086', k: '41.38' }],
 };
 const [T20448] = armarTicketsSinFactura([C20448], [], HOY);
 

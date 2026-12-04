@@ -124,6 +124,27 @@ describe('[PQ.3.13] Visitas por WhatsApp · la vista', () => {
     expect(api.lista).toHaveBeenCalledTimes(2);
   });
 
+  it('[PQ.3.12.1] la visita elegida dice qué pasó con la invitación por correo, con la frase de Citas', () => {
+    const inv = (estado: 'sent' | 'off' | 'failed', por_que: string | null) => ({
+      motivo: 'agendada' as const, estado, a: [{ nombre: 'Ana Compras', lado: 'internal' as const }, { nombre: 'Beto Compras', lado: 'internal' as const }],
+      faltan: [{ nombre: 'Luis Ejecutivo', lado: 'supplier' as const }], por_que, cuando: '2026-12-03T18:00:00Z', por: 'Ana Compras',
+    });
+    const casos: [ReturnType<typeof inv> | null, string][] = [
+      [inv('sent', null), ' La invitación salió a 2 personas.'],
+      [inv('off', 'el correo de la Suite está apagado (sin configurar): no se intentó'),
+        ' La invitación no salió: el correo de la Suite está apagado (sin configurar): no se intentó.'],
+      [null, ''],
+    ];
+    for (const [invitacion, cola] of casos) {
+      const { c, api } = montar();
+      api.elegir.mockReturnValueOnce(of({ id: 'm9', choques: [], invitacion, oferta: oferta({ status: 'scheduled', situacion: 'agendada' }) }) as never);
+      const o = c.esperando()[0];
+      c.elegir(o, o.horarios[1]);
+      expect(c.aviso()).toBe(`Visita agendada con Dulcería de Prueba el martes 8 de diciembre, de 10:00 a 11:00.${cola}`);
+      TestBed.resetTestingModule();
+    }
+  });
+
   it('las cerradas hace poco: «Ver la visita» le pide a Citas abrir su detalle (un enlace a la misma página no la abría)', () => {
     const { f, el } = montar();
     const vistas: string[] = [];

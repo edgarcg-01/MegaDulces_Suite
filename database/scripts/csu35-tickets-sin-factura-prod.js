@@ -15,6 +15,9 @@
  *  · `03 UD1001-0020448` ausente (se convirtió con la fecha del ticket: `UD1201-0000437`).
  *  · Sin ventana: ninguna global viva de 2026, de cualquier fecha, apunta a un ticket `convertible` (la ventana de ±5
  *    días de la consulta del servicio no pierde nada).
+ *  · `[CSU.35c]` (2026-12-04) `03 UD1001-0033139` y `03 UD1003-0013874` sin costo estándar (`40216` y `17178`: sin ficha en
+ *    la 03), y un testigo en SQL —sin el cruce de JS— de qué tickets tienen un producto sin `kdii.c77` mayor que cero:
+ *    ninguno sale convertible y todos los `sin_costo` están en él.
  * Candados: clúster de prod por `system_identifier`, READ ONLY, statement_timeout, ROLLBACK. Lee `PROD_DB_URL` (o
  * `DATABASE_URL_NEW` si aquella no trae contraseña). Imprime el host, nunca la URL.
  */
@@ -39,6 +42,20 @@ const KEPLER_MUESTRA = ['UD1001-0020687', 'UD1003-0013793', 'UD1002-0022251', 'U
   'UD1003-0014530', 'UD1002-0021471', 'UD1002-0021459'];
 const KEPLER_OCULTA = ['UD1002-0045164', 'UD1002-0047172', 'UD1002-0045380', 'UD1004-0017940', 'UD1004-0017929',
   'UD1004-0018037'];
+
+/**
+ * `[CSU.35c]` Testigo en SQL: los tickets con un renglón cuyo producto no tiene costo estándar mayor que cero en la ficha
+ * de la sucursal (sin ficha, vacío o cero). El número se lee en SQL, no con `costoUtil`.
+ */
+const SQL_SIN_COSTO = `
+SELECT DISTINCT l.sucursal || '|' || (l.c5)::integer || '|' || btrim(l.c6) AS llave
+  FROM kepler_ods.kdm1 k
+  JOIN kepler_ods.kdm2 l ON l.sucursal = k.sucursal AND l.c1 = k.c1 AND l.c2 = 'U' AND l.c3 = 'D' AND l.c4 = 10
+   AND l.c5 = k.c5 AND l.c6 = k.c6
+ WHERE k.c2 = 'U' AND k.c3 = 'D' AND k.c4 = 10 AND k.c1 = k.sucursal AND k.sucursal = ANY($1::text[])
+   AND k.c43 IN ('A', 'N') AND k.c42 > 0 AND k.c10 = 'CONTADO'
+   AND NOT EXISTS (SELECT 1 FROM kepler_ods.kdii i WHERE i.sucursal = l.sucursal AND btrim(i.c1) = btrim(l.c8)
+                     AND btrim(i.c77) ~ '^[0-9]*[.]?[0-9]+$' AND btrim(i.c77)::numeric > 0)`;
 
 /** Sin ventana de fechas: qué tickets apunta CUALQUIER global viva de 2026 de esas sucursales (lento; sólo control). */
 const SQL_GLOBALES_SIN_VENTANA = `
@@ -81,7 +98,7 @@ function url() {
     const r = T.resumirTicketsSinFactura(tickets, hoy);
     console.log(`\n${tickets.length} tickets CONTADO en A/N con saldo · ${refs.length} referencias de facturas vivas · ${ms1} + ${ms - ms1} ms\n`);
 
-    const clases = ['convertible', 'parcial', 'ya_facturado', 'no_cuadra', 'sin_renglones', 'reciente'];
+    const clases = ['convertible', 'sin_costo', 'parcial', 'ya_facturado', 'no_cuadra', 'sin_renglones', 'reciente'];
     console.log('clase'.padEnd(14), 'red'.padStart(22), ...Object.keys(r.por_sucursal).map((s) => s.padStart(20)));
     for (const k of clases) {
       const celda = (m) => (m && m[k] ? `${m[k].tickets} · $${fmt(m[k].importe)}` : '—');
@@ -110,6 +127,21 @@ function url() {
     ok(p && p.clase === 'ya_facturado' && p.en_factura === 3 && p.renglones === 3,
       '03 UD1002-0047172 ya facturado: las globales apuntan sus 3 renglones (c24 sólo decía el 3)', p && [p.clase, p.en_factura, p.renglones]);
     ok(!de('03', 'UD1001-0020448'), '03 UD1001-0020448 ya no está (UD1201-0000437)');
+    // [CSU.35c] Los que tienen un producto sin costo estándar en la ficha de la sucursal.
+    const sc = (doc, sku) => {
+      const t = de('03', doc);
+      ok(t && t.clase === 'sin_costo' && t.sin_costo.join() === sku, `03 ${doc} sin costo estándar: el ${sku} no tiene ficha en la 03 (CSU.35c)`,
+        t && [t.clase, t.sin_costo]);
+    };
+    sc('UD1001-0033139', '40216');
+    sc('UD1003-0013874', '17178');
+    const llave = (t) => `${t.sucursal}|${t.caja}|${t.folio}`;
+    const testigo = new Set((await c.query(SQL_SIN_COSTO, [SUCURSALES])).rows.map((x) => x.llave));
+    const convSinCosto = tickets.filter((t) => t.clase === 'convertible' && testigo.has(llave(t)));
+    const sinCostoFuera = tickets.filter((t) => t.clase === 'sin_costo' && !testigo.has(llave(t)));
+    ok(convSinCosto.length === 0 && sinCostoFuera.length === 0,
+      `testigo en SQL: ${testigo.size} tickets con un producto sin costo estándar; ninguno convertible, y los ${tickets.filter((t) => t.clase === 'sin_costo').length} sin_costo están en él`,
+      { convertibles: convSinCosto.map((t) => t.documento), fuera: sinCostoFuera.map((t) => t.documento) });
     ok(ms < 8000, `las dos consultas de la red en menos de 8 s (${ms} ms; la pantalla pide por sucursal; deuda CSU.35b)`);
 
     const conv = tickets.filter((t) => t.clase === 'convertible');

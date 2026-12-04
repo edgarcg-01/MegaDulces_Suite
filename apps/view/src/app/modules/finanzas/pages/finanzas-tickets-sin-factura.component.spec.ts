@@ -28,10 +28,10 @@ const DIA: DiaTicketsSinFacturaDto = {
   poliza_del_dia: [{ cuenta: '115', cargo_abono: 'C', importe: 52.13 }, { cuenta: '205-001', cargo_abono: 'A', importe: 7.19 }, { cuenta: '401-001', cargo_abono: 'A', importe: 44.94 }],
   tickets: [
     { caja: 1, folio: '0033112', documento: 'UD1001-0033112', fecha: '2026-04-26', estado: 'A', total: 52.13, iva: 7.19, ieps: 0, saldo: 52.13, renglones: 1,
-      en_factura: 0, clase: 'convertible', importe_sin_factura: 52.13, conversion: null,
+      en_factura: 0, clase: 'convertible', importe_sin_factura: 52.13, sin_costo: [], conversion: null,
       simulacion: { motivo: null, asientos: [{ cuenta: '115', cargo_abono: 'C', importe: 52.13 }, { cuenta: '205-001', cargo_abono: 'A', importe: 7.19 }, { cuenta: '401-001', cargo_abono: 'A', importe: 44.94 }] } },
     { caja: 2, folio: '0021459', documento: 'UD1002-0021459', fecha: '2026-04-26', estado: 'A', total: 615.53, iva: 0, ieps: 0, saldo: 615.53, renglones: 3,
-      en_factura: 0, clase: 'no_cuadra', importe_sin_factura: 615.53, conversion: null, simulacion: null },
+      en_factura: 0, clase: 'no_cuadra', importe_sin_factura: 615.53, sin_costo: [], conversion: null, simulacion: null },
   ],
   ya_convertidos: [],
 };

@@ -3,12 +3,14 @@
 > Anexo de [`FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md`](FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md), frente **F2** (agenda de
 > proveedores). Reemplaza el alcance de **PQ.3** y lo parte en **PQ.3.1–PQ.3.14**; absorbe la pestaña Ciclo
 > de **PQ.4** y la fuente del aviso de **PQ.5**. Método: [`METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md).
-> Las decisiones de este anexo se numeran **DC1–DC60** para no confundirlas con las D del plan base.
+> Las decisiones de este anexo se numeran **DC1–DC64** para no confundirlas con las D del plan base.
 > ⭐ **Revisión (PQ.3.9 y PQ.3.30): a quién le debemos la revisión de negocio, con qué números, y DC47–DC50: §10.21.**
 > ⭐ **La ficha del lado venta (PQ.3.30), lo que se midió y DC51–DC52 (qué periodo y qué bloques salen ya): §10.22.**
 > ⭐ **El plan de trabajo anual (PQ.3.11), a quién se le debe y qué acuerdos cuentan (DC53–DC54): §10.23.**
 > ⭐ **La liga de los acuerdos de Mercadotecnia con su MKTN001 (PQ.3.10.2, DC55–DC56) y lo que le toca a MKT: §10.24.**
 > ⭐ **Las visitas por WhatsApp (PQ.3.13): horario de visitas, ofrecer horarios y pedir visita (DC57–DC60): §10.25.**
+> ⭐ **La invitación de Citas por correo y «agregar a mi calendario» (PQ.3.12, DC61–DC64), y la visita elegida por
+> WhatsApp que también invita (PQ.3.12.1): §10.26.**
 > ⭐ **Cómo se revisa (reglas por alcance: corporativo, zona o sucursal) y las visitas por WhatsApp: §10.**
 > ⭐ **El apartado se llama «Proveedores» (DC32, 2026-11-24): Calendario · Citas · Revisión · Acuerdos · Listas de
 > precios. Cómo quedó en el menú y qué apartado es cada item: §10.14.**
@@ -184,6 +186,10 @@ Ciclo de Pedido: una sola agenda.
 | DC58 | **Un ejecutivo por proveedor** (nombre y WhatsApp), el que atiende a Compras: se captura la primera vez, se recuerda y se corrige en su lugar con quién y cuándo | ✅ Francisco, 2026-12-01 |
 | DC59 | **Lo que dura cada visita**, para calcular los huecos: cita con ejecutivo 1 h; revisión de negocio 1 h 30; plan de trabajo 2 h | ✅ Francisco, 2026-12-01 |
 | DC60 | **Se ofrecen los tres primeros huecos libres a partir de mañana**, aunque caigan el mismo día | ✅ Francisco, 2026-12-01 |
+| DC61 | **PQ.3.12 se retoma (deja la espera de DC42) con dos piezas**: «Agregar a mi calendario» (el `.ics` se descarga y sirve HOY, sin correo) y el envío por correo armado, que mientras el correo de la Suite no salga dice «no salió» con su porqué y se enciende solo cuando Sistemas ponga la contraseña de aplicación | ✅ Francisco, 2026-12-02 |
+| DC62 | **A quién le llega**: a la gente de Mega Dulces de la reunión con correo, a quien la organiza y a la gente del proveedor con correo. El correo del proveedor se captura en su renglón de la reunión (opcional) | ✅ Francisco, 2026-12-02 |
+| DC63 | **El correo de cada persona de Mega Dulces lo escribe ella, la primera vez**: si va a la reunión y no tiene, la Suite se lo pide en el detalle y lo guarda en su usuario (la misma fuente que los avisos de Mesa de Servicio). A quien no tiene correo se le dice que no le llegó; nunca se adivina a partir del usuario | ✅ Francisco, 2026-12-02 |
+| DC64 | **La invitación se actualiza sola**: reprogramar manda la nueva hora (el calendario la mueve, no la duplica), confirmar la confirma, cancelar la quita del calendario de cada quien, y a quien se quitó de la reunión y ya la tenía le llega su cancelación | ✅ Francisco, 2026-12-02 |
 | DC39 | **Se retira `import-supplier-params.js`**: el ciclo del motor y el pedido típico salen de una vista derivada de Kepler (regla 1, cero importers). Los valores que nadie sabe quién puso (172 ciclos y 255 mínimos «desconocido») no se promueven a «mínimo pactado»: se declaran y se le muestran a Compras para que capture los reales (PQ.3.25) | 🟡 Claude, 2026-11-25 (técnica, por regla 1) |
 
 ### 4.1 Quién entra (DC6), medido contra los roles de prod
@@ -243,7 +249,8 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | PQ.3.10 | **Acuerdos** con área, responsable y fecha (§9.3) sobre el contrato único de tareas (OR.4, sin quinta tabla); aparecen en «Mi trabajo»; la reunión siguiente abre con los pendientes. Pestaña **«Acuerdos»** del apartado Proveedores (DC32) | C0→C3 |
 | PQ.3.10.2 | **La liga de Mercadotecnia con su MKTN001** (§10.24; DC12, DC55, DC56): el acuerdo de Mercadotecnia dice con qué MKTN001 se cumple; se liga desde su detalle; la ficha de Revisión y el plan lo cuentan | C0→C3 |
 | PQ.3.11 | **Plan de trabajo anual** por proveedor (§9.4): sus acuerdos por área; los de Mercadotecnia ligados a MKTN001. Vive en «Acuerdos» (DC32) | C1→C3 |
-| PQ.3.12 | **Invitación de calendario** (§9.5): `.ics` por correo (Google Workspace / Outlook) con el puerto de correo existente. ⏸️ Al terminar el módulo Proveedores; la conexión con Gmail la afina Edgar (DC42) | C2 |
+| PQ.3.12 | **Invitación de calendario** (§9.5, §10.26; DC13, DC42, DC61–DC64): `.ics` por correo (Google Workspace / Outlook) con el puerto de correo existente y «agregar a mi calendario». La contraseña de aplicación del correo la pone Sistemas (regla 7) | C2 |
+| PQ.3.12.1 | **La visita elegida en «Visitas por WhatsApp» también invita** (§10.26; DC62, DC64): «Eligió este» manda la invitación de Citas, después de guardar y sin frenar la visita; el aviso dice qué pasó con el correo | C2→C3 |
 | PQ.3.13 | **Visitas por WhatsApp** (§10.4, §10.25; DC20, DC21, DC57–DC60): horario de visitas por persona, «Ofrecer horarios» y «Pedir visita» (con motivo); el mensaje sale por `wa.me` con el ayudante que ya existe, movido a `libs/`; el contacto del ejecutivo es dato propio | C0→C3 |
 | PQ.3.14 | La vista propone **día fijo por sucursal** donde la entrega y la OC caen el mismo día de la semana (16 pares medidos, 84 %). En el CEDIS no lo propone: ahí es día de recepción (37 %, R7) | C0 |
 | PQ.3.15 | **La cadencia de «días de la semana»** (§10.9, §10.12, DC29): cada semana, cada 2, 3 o 6 semanas a partir de una fecha, o una vez al mes (1º–4º o último); «un lunes sí y otro no» no se mueve con la actividad de Kepler | C0→C3 |
@@ -314,6 +321,10 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | 2026-12-01 | **DC55–DC56 ✅ · PQ.3.10.2 🧪** (§10.24): Francisco pidió validar que los acuerdos de Mercadotecnia de Citas estuvieran ligados a los MKTN001 de MKT. Medido en prod: no lo estaban (DC46 lo había dejado para un segundo tramo), 0 MKTN001 y sin alta en pantalla en MKT. Se construyó la liga del lado de Compras, sin tocar el módulo de MKT | Francisco + sesión Claude |
 | 2026-12-01 | **DC57–DC60 ✅ · PQ.3.13 🧪** (§10.25): las visitas por WhatsApp, medido antes de construir: Citas con 4 días de uso y 9 reuniones (todas de una persona), 15 personas agendan, 0 horarios de visita y 0 ofertas; del ejecutivo no hay nada (Kepler trae un teléfono en 146 de 1,044 claves del catálogo, sin probar de quién es). Francisco decidió apartar lo ofrecido, un ejecutivo por proveedor, la duración por tipo y los tres primeros huecos | Francisco + sesión Claude |
 | 2026-12-02 | **PQ.3.13 · prueba visual 115 ✓ · 0 ✗** (§10.25): tres perfiles y oscuro; arregló «Ver la visita» (el enlace a la misma página no abría el detalle), el horario que veía Dirección, los 44 px y el centrado de los campos en táctil y «Se agendó el …» | sesión Claude |
+| 2026-12-02 | **DC61–DC64 ✅ · PQ.3.12 🧪** (§10.26): la invitación de Citas por correo, medido antes de construir: el correo de la Suite nunca ha salido (143 intentos, 143 fallas, hoy igual), 1 de las 18 personas de Citas tiene correo (2 de 302 activos) y las 18 pueden registrarlo en Mesa de Servicio. Francisco decidió las dos piezas (calendario hoy, correo cuando Sistemas lo encienda), a quién le llega, que cada quien escribe su correo y que la invitación se actualiza sola | Francisco + sesión Claude |
+| 2026-12-02 | **PQ.3.12 · prueba visual 121/0** (§10.26): escritorio, Fold 7, celular y oscuro, con un servidor de correo falso y local (primero como Google sin contraseña de aplicación, después aceptando). Encontró y se arregló: la secuencia no subía en una reunión de antes de PQ.3.12 (las 10 de prod), quien la recibió por «mandarla otra vez» y se quitó no recibía su cancelación, el título distinto al de las otras secciones, lo que pasó dicho dos veces y «No le llega» en una cancelada | Francisco + sesión Claude |
+| 2026-12-04 | **PQ.3.12.1 🧪** (§10.26): Francisco pidió conectar la invitación a las visitas por WhatsApp. «Eligió este» agendaba sin invitación (usa el repositorio de Citas); ahora manda la de Citas después de guardar, a quien recibe y a quien la marcó, y el aviso dice qué pasó con el correo. Del ejecutivo, que sólo tiene WhatsApp, se dice que no le llega | Francisco + sesión Claude |
+| 2026-12-04 | **§10.26 corregido: el correo de la Suite ya sale** (`OBS.0.2`, desde el 3-dic). Medido en prod, sólo lectura: falló hasta las 12:53 del 3-dic y desde las 16:55 salió 4 de 4. Lo que decía «sale cuando Sistemas ponga la contraseña» quedó tachado; al soltar PQ.3.12, las invitaciones llegan de verdad | sesión Claude |
 
 ---
 
@@ -400,6 +411,9 @@ correo**, que abren Google Calendar y Outlook. Hace falta:
 
 ⏸️ **En espera (DC42, 2026-11-26):** se retoma al terminar el módulo Proveedores, y la conexión con Gmail
 la afina Edgar.
+
+▶️ **Retomada el 2026-12-02 (DC61–DC64): §10.26.** El correo sigue sin salir; mientras tanto la invitación lo dice y
+«Agregar a mi calendario» funciona sin correo.
 
 Sin correo configurado, la reunión se guarda igual y lo dice («invitación no enviada: correo apagado»),
 nunca finge que avisó.
@@ -2184,3 +2198,107 @@ cuatro cosas, arregladas con su prueba (las tres de la vista en rojo con el cód
 
 **Lo que no resuelve:** la Suite no lee la respuesta del proveedor (no hay BSP, ADR-006): la persona marca la que
 eligió. La invitación por correo es PQ.3.12 (en espera, DC42). El horario lo declara cada quien: nadie lo pone por otro.
+
+### 10.26 La invitación de Citas por correo y «agregar a mi calendario» (PQ.3.12 · DC61–DC64 · 2026-12-02)
+
+**Lo medido antes de construir** (prod, sólo lectura, `system_identifier` verificado):
+
+| Hecho | Cifra |
+|---|---|
+| El correo de la Suite (`servicedesk.notification_log`) | **nunca ha salido**: 143 intentos, 143 fallas, también hoy (`534-5.7.9 Application-specific password required`). La contraseña de aplicación es credencial: la pone Sistemas (regla 7) |
+| Quién tiene correo | 1 de las 18 personas que entran a Citas; 2 de 302 usuarios activos. Sólo `identity.users.email`: no hay otra fuente |
+| Dónde se registra el correo hoy | la pantalla de avisos de Mesa de Servicio (`/service-desk/me/preferences`); las 18 personas de Citas tienen su llave (`SERVICIO_REPORTAR`) |
+| Del proveedor | Citas guarda nombre y puesto, sin correo |
+| Reuniones en Citas | 10 |
+
+**Decisiones:** DC61 (las dos piezas: el calendario sirve hoy, el correo se enciende solo), DC62 (a quién le llega), DC63
+(cada quien escribe su correo; nunca se adivina), DC64 (la invitación se actualiza sola).
+
+**Cómo quedó:**
+
+- **C0** — migración `20261202160634`:
+  - `supplier_meeting_participants.email`: nula y sin valor por omisión (regla 14); un CHECK la permite sólo del lado
+    del proveedor y con forma de correo;
+  - `supplier_meeting_invitations`: cada intento (motivo, método, secuencia, a quién —con su correo, para poder
+    cancelarle después—, a quién no le llegó, qué contestó el correo). Orden por identidad (`orden`), no por hora: en
+    una transacción `now()` no cambia (lo encontró la prueba contra Postgres). RLS forzado; `app_runtime` sólo agrega
+    (se revoca UPDATE y DELETE).
+- **Plataforma** — `armarIcs` (`libs/platform-core/src/lib/calendar/ics.ts`, ADR-056): iCalendar RFC 5545/5546 con
+  CRLF, renglones doblados a 75 bytes, texto escapado e instantes en UTC. El puerto de correo gana `calendario` y
+  `remitente()` (aditivos); el adaptador SMTP la manda como `icalEvent` (Gmail y Outlook la muestran con «Sí / No / Quizás»).
+- **C1** — `supplier-meetings.invitacion.ts`: a quién (la gente con correo, sin repetir, y quien organiza), la
+  secuencia (sube con cada versión: agendar, cambiar, confirmar, cancelar; mandarla otra vez usa la vigente), a quién se
+  le cancela (estaba en la última versión que pudo llegar y ya no va), el estado en el calendario (por confirmar =
+  tentativa), el texto y el porqué en palabras (el error crudo del servidor se queda en la base).
+- **C2** — después de agendar, cambiar, confirmar o cancelar, la invitación sale en OTRA transacción y nunca frena la
+  reunión (espera al correo 15 s; si no contesta, «puede que haya salido»). Sin correo de quien organiza, el organizador
+  es el buzón de la Suite. Rutas nuevas con las llaves de Citas: `GET :id/calendario` (ver o agendar; el `.ics` sin
+  correos) y `POST :id/invitacion` (agendar; mandarla otra vez). El detalle trae `invitacion`.
+- **C3** — en el detalle de la reunión, «Invitación por correo»: si llegó (a cuántas personas, cuándo, por qué cambio)
+  o por qué no; a quién no le llega por no tener correo; «Agregar a mi calendario» y «Mandar la invitación»; si yo voy
+  y no tengo correo, aquí mismo lo escribo. En «Agendar», el correo (opcional) de quien va por el proveedor; al
+  guardar, el aviso dice qué pasó con la invitación. Ningún correo se publica en el detalle.
+
+**Verificado:** dominio y `.ics` (vitest) · API contra Postgres **43 ✓ · 0 ✗** con un doble del correo (apagado,
+Google sin contraseña, funcionando, sin contestar) · **17 de 17 mutantes** del servidor en rojo y **10 de 10** de la
+vista · regresión de Citas, Acuerdos, Revisión, plan y visitas sin rojos. La migración va antes de soltar.
+
+**Prueba visual (2026-12-02): 121 ✓ · 0 ✗** en escritorio, Fold 7 (750, táctil), celular (390, táctil) y oscuro, contra
+la API y la vista de una copia limpia de `origin/main` + este cambio, con la base local. El correo fue a un servidor
+**falso y local** que primero contesta como Google sin contraseña de aplicación (lo que pasa hoy en prod) y después
+acepta, para leer cada `.ics` que habría salido. Recorrido por la pantalla: la reunión sin invitación, «Agregar a mi
+calendario» (el archivo: CRLF, 75 bytes por renglón, la hora en UTC, sin un solo correo), mi correo mal y bien escrito,
+mandarla (no salió → salió), cambiar la hora y el correo del proveedor, quitar a quien la tenía, confirmar, descargarla
+otra vez y cancelar; Dirección (la agrega, no la manda); Compras sin correo en los perfiles (44 px, sin desbordes,
+contraste ≥ 4.5:1, teclado de correo). Lo que encontró:
+- **La secuencia no subía en una reunión de antes de PQ.3.12.** Su primera invitación es «mandarla otra vez» (secuencia
+  0) y el cambio que le seguía salía con 0 otra vez: el calendario puede darlo por visto y quedarse con la hora vieja. Las
+  10 reuniones de prod son de antes. Ahora una versión nueva supera a toda secuencia ya mandada.
+- **Quien la recibió por «mandarla otra vez» y luego se quitó no recibía su cancelación** (la regla miraba sólo la última
+  versión; también fallaba si esa versión no salió). Ahora la tiene quien estuvo en un envío que pudo llegar y no recibió
+  después su cancelación. Las dos reglas, con prueba unitaria, contra Postgres y su mutante en rojo.
+- **El título «Invitación por correo» no se parecía a los de las otras secciones** del detalle (el estilo del padre no
+  entra al componente): ahora mide igual, comprobado con el estilo calculado y su negativa.
+- **Después de «Mandar la invitación» lo mismo se decía dos veces** (el estado y un aviso). Queda el estado, que se
+  anuncia al lector de pantalla.
+- **En una reunión cancelada seguía «No le llega a … no tienen correo»**, que ya no le sirve a nadie: sólo se dice
+  mientras está abierta.
+
+**Lo que no resuelve:**
+- ~~El correo sale cuando Sistemas ponga la contraseña de aplicación~~ → **desde el 2026-12-03 el correo de la Suite
+  sale** (`OBS.0.2`, fuera de este anexo). Medido en prod el 2026-12-04, sólo lectura: el 3-dic falló 8 veces hasta las
+  12:53 y desde las 16:55 salió 4 de 4, sin fallas después. **Al soltar, las invitaciones llegan de verdad** a quien
+  tenga correo registrado (2 de 302 usuarios activos, medido por `OBS.0.2`) y al proveedor al que se le escriba el suyo.
+  Si un día vuelve a fallar, cada invitación lo dice con su porqué.
+- Las respuestas («Sí / No») llegan al correo de quien organiza; la Suite no las lee.
+- ~~Una visita agendada desde «Visitas por WhatsApp» (PQ.3.13, ya en `main`) todavía no manda invitación~~ →
+  **resuelto en PQ.3.12.1**, abajo.
+
+**PQ.3.12.1 — la visita elegida en «Visitas por WhatsApp» también invita (2026-12-04, pedido de Francisco).**
+
+- **El hueco:** «Eligió este» agenda con el `agendar` del repositorio de Citas, en la misma transacción que cierra la
+  oferta (§10.25: así la visita sigue las reglas de Citas sin un INSERT propio). La invitación vive en el servicio de
+  Citas, no en el repositorio: la visita quedaba en la agenda y a nadie le llegaba al calendario.
+- **Cómo quedó (C2):** el servicio de Visitas, después de guardar la visita (otra transacción), pide la misma invitación
+  que «Agendar» en Citas (motivo «agendada», `REQUEST`, secuencia 0) y nunca la frena. Le llega a quien recibe la visita y
+  a quien marcó «Eligió este» (organiza), con su correo (DC62/DC63). **El ejecutivo sólo tiene WhatsApp:** la invitación
+  dice que a él no le llega; si se le escribe su correo en la reunión de Citas, el cambio se la manda (DC64). El módulo de
+  Citas exporta su servicio de invitación y el de Visitas lo importa: una sola instancia, sin copiar nada (ADR-056).
+- **C3:** el aviso de «Eligió este» agrega lo que pasó con el correo, con la misma frase que al agendar en Citas («La
+  invitación salió a 2 personas.» / «… no salió: …»). El detalle de la reunión, que Citas abre enseguida, ya dice a quién
+  no le llega. Sin piezas nuevas en la pantalla.
+- **Verificado:** arranque y unitarias (guarda y DESPUÉS invita; si no se agenda, no se invita; armado a mano, sin
+  invitación) · API contra Postgres **53 ✓ · 0 ✗**, con el contenedor REAL de Nest: la invitación es `@Optional`, y si el
+  módulo de Citas no la exportara Nest inyectaría nada sin avisar y el correo dejaría de salir en silencio — la prueba
+  exige la misma instancia · correo funcionando, rechazado como Google y apagado (la visita queda agendada en los tres) ·
+  vista 19/19 · **7 de 7 mutantes** en rojo (11 de 11 cruces con la prueba que cuida cada pieza). Sin migración nueva (usa la de PQ.3.12).
+- **Prueba visual (2026-12-04): 74 ✓ · 0 ✗**, sobre una copia limpia del árbol de #685 + este cambio, con la base local
+  y el correo a un servidor falso local. Gerencia ofrece y marca, Compras recibe (los dos con correo; el ejecutivo sólo
+  WhatsApp). Escritorio: «salió a 2 personas», el detalle lo repite y dice que al ejecutivo no le llega, y el `.ics` que
+  llegó trae el UID de esa reunión, la hora en UTC, quien organiza y a los dos invitados (no al ejecutivo). Fold 7 con
+  Google rechazando: la visita queda agendada y el aviso dice por qué no salió. Celular: Compras marca la suya («salió a
+  1 persona»: recibe y organiza). Oscuro: contraste del aviso 19:1. Dirección no marca nada. «Eligió este» mide 44 px
+  en táctil, nada se desborda y el aviso se anuncia al lector de pantalla. No encontró defectos.
+- **Lo que no resuelve:** la invitación llega sólo a quien tiene correo registrado (2 de 302 usuarios activos); a los
+  demás, el detalle de la reunión les dice que no les llega. Pedirle el correo al ejecutivo al ofrecer los horarios sería
+  otra decisión (DC58 guarda nombre y WhatsApp).

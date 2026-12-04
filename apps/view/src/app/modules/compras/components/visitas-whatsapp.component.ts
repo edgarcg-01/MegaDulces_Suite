@@ -23,6 +23,7 @@ import { CitasProveedoresService } from '../citas-proveedores.service';
 import { VisitasProveedoresService } from '../visitas-proveedores.service';
 import { diaLargo, fechaIso, HORAS, relativo } from '../citas-proveedores';
 import { fechaMx, ptDialogoTactil } from '../acuerdos-proveedores';
+import { avisoDeInvitacion } from '../invitacion-reunion';
 import {
   etiquetaOferta, faltaParaOfrecer, horarioCorto, horarioEnPalabras, respuestaVisitas, SEVERIDAD_OFERTA, type PedidoDeVisita,
 } from '../visitas-proveedores';
@@ -543,7 +544,9 @@ export class VisitasWhatsappComponent implements OnInit {
     this.api.elegir(o.id, h.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.guardando.set(false);
-        this.aviso.set(`Visita agendada con ${this.proveedor(o)} el ${huecoEnPalabras(h)}.${r.choques.length ? ' Ojo: choca con otra reunión de quien recibe.' : ''}`);
+        // [PQ.3.12.1] Lo que pasó con la invitación por correo, con la misma frase que al agendar en Citas.
+        this.aviso.set(`Visita agendada con ${this.proveedor(o)} el ${huecoEnPalabras(h)}.${r.choques.length ? ' Ojo: choca con otra reunión de quien recibe.' : ''}`
+          + avisoDeInvitacion(r.invitacion));
         this.cargar();
         this.agendada.emit(r.id);
       },

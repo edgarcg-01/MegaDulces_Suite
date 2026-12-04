@@ -920,6 +920,24 @@ había ninguna, y el interruptor vive en el secreto de prod. Se construyeron las
 - **Una ayuda en pantalla también puede mentir**: «vuelve al celular con tu nota» era falso desde NP.7.L.3b.
 - `check:templates-types` sin `--all` atribuyó a «otras sesiones» un error de tipo de este mismo cambio (sólo mira
   lo commiteado): con `--all` se vio que era propio.
+## 2026-12-04 — `[PQ.3.12.1]` La visita elegida en «Visitas por WhatsApp» también manda la invitación
+
+**Qué pasó.**
+- **El hueco** (lo dejó dicho PQ.3.12): «Eligió este» agenda con la función del repositorio de Citas, en la misma
+  transacción que cierra la oferta, y la invitación vive en el servicio de Citas. La visita quedaba en la agenda y a
+  nadie le llegaba al calendario.
+- **Cómo quedó:** después de guardar la visita, el servicio de Visitas pide la misma invitación que «Agendar» (una sola
+  instancia: el módulo de Citas la exporta). Le llega a quien recibe y a quien marcó; del ejecutivo, que sólo tiene
+  WhatsApp, se dice que no le llega. El aviso de «Eligió este» dice qué pasó con el correo.
+- **Pruebas:** arranque y unitarias; API 53/0 contra Postgres con el contenedor real de Nest; 7 de 7 mutantes en rojo; vista
+  19/19; **prueba visual 74/0** (escritorio, Fold 7, celular, oscuro y Dirección; correo a un servidor falso local que
+  acepta y que rechaza como Google). No encontró defectos.
+
+**Lecciones:**
+- **Una dependencia `@Optional` falla en silencio.** Si el módulo de Citas no exportara la invitación, Nest inyectaría
+  `undefined` sin error y las visitas dejarían de invitar sin que nada se pusiera rojo. La prueba de arranque mira los
+  decoradores, pero la que lo cierra arma el contenedor real de Nest (ts-node emite los tipos que vitest no) y exige la
+  misma instancia que usa Citas; quitar el `exports` la pone en rojo.
 
 ## 2026-12-03 — `[GP.A.5e]` Auditoría de `/finanzas/cartera/por-autorizar`: la etiqueta verde que no podía cumplirse
 
@@ -951,6 +969,31 @@ había ninguna, y el interruptor vive en el secreto de prod. Se construyeron las
 - ⭐ El primer ensayo dio 4 descuadres de 0.002–0.005: redondear cantidades a 2 decimales en una base que guarda 3. El control por SKU los encontró; un total no los habría visto.
 
 **Pendiente.** 13 productos sin unidad (a recontar), 10 sin ficha y 7 sin existencia histórica en la 04; registrar el acuse en la Suite; empujar `57a6b159b` + `d4b223cd1`; rotar la contraseña del superusuario de Kepler que se usó para los permisos.
+
+## 2026-12-02 — `[PQ.3.12]` La invitación de Citas por correo y «agregar a mi calendario»
+
+**Qué pasó.**
+- **Lo medido antes de construir** (prod, sólo lectura): el correo de la Suite **nunca ha salido** (143 intentos, 143
+  fallas: falta la contraseña de aplicación de Google, regla 7); 1 de las 18 personas que entran a Citas tiene correo, y
+  las 18 lo pueden registrar en Mesa de Servicio; del proveedor, Citas guardaba nombre y puesto, sin correo.
+- **Las decisiones de Francisco:** las dos piezas, el calendario hoy y el correo cuando Sistemas lo encienda (DC61); a
+  quién le llega (DC62); cada quien escribe su correo, nunca se adivina (DC63); la invitación se actualiza sola (DC64).
+- **Cómo quedó:** la sección «Invitación por correo» en el detalle de la reunión, «Agregar a mi calendario», «Mandar la
+  invitación», el correo de quien va por el proveedor en «Agendar». La invitación sale después de guardar y nunca frena
+  la reunión; cada intento queda registrado y lo que no salió dice por qué.
+- **Pruebas:** dominio y `.ics`; API 43/0 contra Postgres con un doble del correo; 17 mutantes del servidor y 10 de la
+  vista en rojo; **prueba visual 121/0** en tres perfiles y oscuro, con un servidor de correo falso y local.
+
+**Lecciones:**
+- **Sembrar el estado que ya existe en prod, no sólo el que crea el código nuevo.** Las pruebas armaban cada reunión con
+  «agendar», que ya registra su primera invitación. Las 10 reuniones de prod son de antes: su primera invitación es
+  «mandarla otra vez», y con ella la secuencia no subía en el cambio siguiente (el calendario puede quedarse con la hora
+  vieja) y quien se quitaba no recibía su cancelación. Lo encontró la prueba visual, que sembró reuniones «de antes».
+- **Una copia limpia no se compila limpia si `NX_WORKSPACE_ROOT_PATH` apunta al checkout compartido.** La sesión traía
+  esa variable y Nx compiló el árbol compartido (con trabajo de otras sesiones) y escribió su `dist`. Se vio con un texto
+  que sólo existe en el árbol compartido; el arranque de la API de prueba ahora se niega si lo encuentra.
+- **El estilo del padre no entra al componente hijo.** El título de la sección nueva se veía distinto al de sus vecinas;
+  ninguna compuerta lo mide. Se compara el estilo calculado contra el de una vecina, con su negativa.
 
 ## 2026-12-02 — `[RE.96]` La tabla de renglones de Kepler, en el Fold 7 y el celular
 
