@@ -1024,6 +1024,11 @@ jobs:
         env:
           CAJA_TEST_DB_URL: postgresql://app_runtime:app_runtime@127.0.0.1:5432/postgres_platform
         run: |
+          # ⛔ Sin pipefail, `if ! npx vitest ... | tee` mira el código de `tee` (siempre 0). Mismo
+          # defecto que ya se arregló arriba en «Base de caja desde cero» el 23-oct, y que acá seguía:
+          # el 4-dic este paso salió VERDE con 26 de 122 pruebas en rojo (requireTenantId undefined),
+          # y ese run es el que selló `ci-green` y llegó a producción.
+          set -o pipefail
           # --no-file-parallelism: los dos archivos escriben en la MISMA caja (la 00). En paralelo uno
           # absorbía los movimientos sembrados por el otro y dejaba un corte abierto (medido en local).
           if ! npx vitest run --config libs/finance/vitest.config.ts --no-file-parallelism \
