@@ -5,6 +5,23 @@ La pantalla donde la cajera revisa cada pedido de preventa que terminó el surti
 
 ---
 
+## La nota del vendedor vuelve a la revisión, en una línea (MCP.38, 2026-12-04)
+
+- **Problema:** la nota que el vendedor escribe al agendar (`orders.notes`) le llega al surtidor, pero la cajera no la
+  veía: MCP.10.3 la había quitado de esta pantalla («a quien revisa no le dice qué revisar»). El servidor sí la mandaba
+  (`instructions`), la pantalla no la pintaba. Medido en prod (sólo lectura), últimos 30 días: **435 de 2,498** pedidos
+  de ruta la traen (17 %), y **413** de ellos ya pasaron por caja sin que se leyera. La mitad mide 24 caracteres o
+  menos; la más larga, 197.
+- **Solución (opción A, de David):** en la lista, la etiqueta «Con nota del vendedor» en el pedido que la trae; al
+  abrirlo, una línea «Nota del vendedor: …» arriba de los productos, **sin recuadro llamativo**: se lee, pero no le
+  gana al escaneo, que es el trabajo de la caja. Se descartó el recuadro grande de Surtir por eso.
+- **Cómo:** sólo la pantalla (`almacen-revision-preventa.component.ts`); el dato ya venía en la bandeja y en el detalle.
+  Sin servidor, sin migración. Revierte la parte de MCP.10.3 que la quitaba (la entrada de abajo).
+- **Pruebas:** 3 nuevas en el spec de la pantalla (la línea al abrir; sin nota no hay línea ni etiqueta; en la lista
+  sólo la marca el que la trae), con un sabotaje en rojo. Sin validación visual en navegador.
+
+---
+
 ## Revisar escaneando, la etiqueta del pedido y abrirlo leyendo su etiqueta (MCP.31–33, 2026-11-24 — en código, sin desplegar)
 
 - **Problema:** lo normal era tocar «Está bien» producto por producto: un toque que no prueba que el producto esté en

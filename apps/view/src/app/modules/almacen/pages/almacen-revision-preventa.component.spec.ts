@@ -364,10 +364,32 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     expect(el().querySelector('#rv-scan-in')).not.toBeNull(); // se sigue buscando por SKU o nombre
   });
 
-  it('[MCP.10.3] la nota del vendedor ya no se pinta en la revisión (decisión de David, 2026-11-09)', async () => {
-    await montar(() => ({ ...DETALLE(), order: fila({ instructions: 'Dejar en la bodega de atrás' }) }));
+  it('[MCP.38] la nota del vendedor se lee al abrir el pedido, en una línea arriba de los productos', async () => {
+    await montar(() => ({ ...DETALLE(), order: fila({ instructions: 'Paga con transferencia' }) }));
     await abrir();
+    const nota = el().querySelector('.rv-nota');
+    expect(nota?.textContent?.replace(/\s+/g, ' ')).toContain('Nota del vendedor: Paga con transferencia');
+    expect(nota?.getAttribute('role')).toBe('note');
     expect(texto()).toContain('PALETA PAYASO GRANDE');
+  });
+
+  it('[MCP.38] NEGATIVA: un pedido sin nota no pinta la línea ni la etiqueta', async () => {
+    await montar();
+    expect(texto()).not.toContain('Con nota del vendedor');
+    await abrir();
+    expect(el().querySelector('.rv-nota')).toBeNull();
+    expect(texto()).not.toContain('Nota del vendedor');
+  });
+
+  it('[MCP.38] en la lista, sólo el pedido que trae nota dice «Con nota del vendedor» (el texto, al abrirlo)', async () => {
+    await montar();
+    fix.componentInstance.bandeja.set({
+      ...BANDEJA(),
+      data: [fila(), fila({ order_id: 'o-nota', code: 'PD-2026-00141', customer_name: 'TIENDA CON NOTA', instructions: 'Dejar en la bodega de atrás' })],
+    });
+    fix.detectChanges();
+    expect(boton('TIENDA CON NOTA')?.textContent).toContain('Con nota del vendedor');
+    expect(boton('ABARROTES CARMELITA')?.textContent).not.toContain('Con nota del vendedor');
     expect(texto()).not.toContain('Dejar en la bodega de atrás');
   });
 
