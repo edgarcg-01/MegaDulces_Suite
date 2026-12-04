@@ -4,6 +4,7 @@ import { TenantContextService, TenantKnexService } from '@megadulces/platform-co
 import type { HrHoyCandidatoDto, HrHoyDto } from '@megadulces/contracts';
 import { SQL_ES_POSTULACION, etapaDe } from './logic/etapas';
 import { faltantes, type EntradaDocumento } from './logic/expediente';
+import { revisarAvance } from './logic/avance';
 import {
   CUOTA_DIA, DIAS_APARTADO, DIAS_LIGA_VIGENTE, NOTA_LIGA_APTITUDES, NOTA_NO_CONTESTO, armarHoy, type FilaHoy,
 } from './logic/hoy';
@@ -14,6 +15,8 @@ interface FilaBase extends FilaHoy {
   availability: string | null; commute_time: string | null; desired_salary: string | null; rehire_note: string | null;
   intentos: number;
   faltan: string[];
+  /** [RH.27.1] Lo mínimo que le falta para avanzar (la regla que frena el cambio de etapa). */
+  sinMinimos: string[];
 }
 
 const iso = (x: Date | string | null): string | null => (x == null ? null : x instanceof Date ? x.toISOString() : new Date(x).toISOString());
@@ -47,7 +50,9 @@ export class HrTalentHoyService {
 
       const crudas = await activos().whereRaw(`${desde} > now() - make_interval(days => ?)`, [DIAS_APARTADO]).select(
         'c.id', 'c.full_name', 'c.phone', 'c.position_interest', 'c.city_branch', 'c.stage', 'c.created_at', 'c.last_activity_at',
-        'c.origin', 'c.availability', 'c.commute_time', 'c.desired_salary', 'c.rehire_note', 'c.cv_url', 'c.documents',
+        'c.origin', 'c.availability', 'c.commute_time', 'c.desired_salary', 'c.rehire_note', 'c.cv_url', 'c.documents', 'c.bot_state',
+        // [RH.27.1] Sólo el dictamen del bot (sus banderas graves), no todo portal_data.
+        trx.raw("c.portal_data -> 'dictamen' AS dictamen"),
         trx.raw('(c.aptitude_eval IS NOT NULL) AS tiene_eval'),
         // «Le habló alguien de RH»: un contacto o una entrevista con usuario. Las notas del bot y del sistema no cuentan.
         trx.raw(`EXISTS (SELECT 1 FROM talent.candidate_events e WHERE e.candidate_id = c.id AND e.actor_id IS NOT NULL
@@ -70,6 +75,8 @@ export class HrTalentHoyService {
           origin: (r['origin'] as string | null) ?? null, availability: (r['availability'] as string | null) ?? null,
           commute_time: (r['commute_time'] as string | null) ?? null, desired_salary: (r['desired_salary'] as string | null) ?? null,
           rehire_note: (r['rehire_note'] as string | null) ?? null, intentos: Number(r['intentos']) || 0,
+          sinMinimos: revisarAvance({ stage: (r['stage'] as string | null) ?? null, cv_url: r['cv_url'] as string | null, documents: r['documents'],
+            bot_state: (r['bot_state'] as string | null) ?? null, portal_data: r['dictamen'] ? { dictamen: r['dictamen'] } : null }).motivos,
         };
       });
 
@@ -87,7 +94,7 @@ export class HrTalentHoyService {
             id: f.id, full_name: f.full_name, phone: f.phone, position_interest: f.position_interest, city_branch: f.city_branch,
             stage: etapaDe(f.stage), created_at: iso(f.created_at) as string, last_activity_at: iso(f.last_activity_at), origin: f.origin,
             availability: f.availability, commute_time: f.commute_time, desired_salary: f.desired_salary, rehire_note: f.rehire_note,
-            intentos_sin_respuesta: f.intentos, documentos_faltantes: f.faltan, ultimos: ultimos.get(f.id) ?? [],
+            intentos_sin_respuesta: f.intentos, documentos_faltantes: f.faltan, faltan_para_avanzar: f.sinMinimos, ultimos: ultimos.get(f.id) ?? [],
           })),
         })),
       };

@@ -1,11 +1,11 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequireAnyPermission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
   HrCandidatoEdicion, HrCandidatoEventoDto, HrCasilleroDto, HrDocumentoNuevo, HrLigaCreadaDto, HrCandidatoEventoNuevo, HrCandidatoFichaDto, HrCandidatosListaDto,
   HrResumenReclutamientoDto,
   HrDuplicadoGrupoDto, HrFusionResultadoDto, HrReingresoAlertaDto, HrTiempoPorEtapaDto, HrVacanteDto, HrVacanteEdicion,
-  HrPedirDocumentos, HrPedirDocumentosResultadoDto, HrHoyDto,
+  HrPedirDocumentos, HrPedirDocumentosResultadoDto, HrHoyDto, HrConversacionBotDto, HrNoAptoBody, HrPsicometricasBody,
 } from '@megadulces/contracts';
 import { HrTalentCandidatesService } from './talent-candidates.service';
 import { HrTalentJobsService } from './talent-jobs.service';
@@ -53,7 +53,7 @@ export class HrTalentController {
   @Get('candidates')
   @RequireAnyPermission(...VER)
   @ApiOperation({ summary: 'RH — candidatos de un apartado (postulados, en_proceso, spam, no_recontratables, papelera).' })
-  listar(@Query() q: { view?: string; stage?: string; branch?: string; city?: string; q?: string; limit?: string; offset?: string }): Promise<HrCandidatosListaDto> {
+  listar(@Query() q: { view?: string; stage?: string; branch?: string; city?: string; q?: string; aviso?: string; limit?: string; offset?: string }): Promise<HrCandidatosListaDto> {
     return this.candidates.listar({ ...q, limit: Number(q.limit) || undefined, offset: Number(q.offset) || undefined });
   }
 
@@ -99,6 +99,14 @@ export class HrTalentController {
     return this.candidates.ficha(id);
   }
 
+  /** `[RH.28.1]` Datos personales (lo que contestó: familiares, sueldo, documentos): sólo quien GESTIONA (David, 2026-11-24). */
+  @Get('candidates/:id/conversation')
+  @RequirePermissions(Permission.HR_RECRUITMENT_GESTIONAR)
+  @ApiOperation({ summary: 'RH — la conversación del postulante con el bot de reclutamiento (los últimos mensajes).' })
+  conversacion(@Param('id') id: string): Promise<HrConversacionBotDto> {
+    return this.candidates.conversacion(id);
+  }
+
   // ── Candidatos: escritura ────────────────────────────────────────────────────────────────
 
   @Patch('candidates/:id')
@@ -110,9 +118,13 @@ export class HrTalentController {
 
   @Post('candidates/:id/stage')
   @RequirePermissions(Permission.HR_RECRUITMENT_GESTIONAR)
-  @ApiOperation({ summary: 'RH — mover de etapa (deja el paso con las horas en la etapa anterior).' })
-  moverEtapa(@Param('id') id: string, @Body() b: { stage?: string }): Promise<HrCandidatoFichaDto> {
-    return this.candidates.moverEtapa(id, b?.stage);
+  @ApiOperation({
+    summary: 'RH — mover de etapa (deja el paso con las horas en la etapa anterior).',
+    description: '[RH.27.1] Si AVANZA y le falta lo mínimo (CV, registro completo, sin banderas graves) devuelve 409 '
+      + '`AVANCE_SIN_MINIMOS` con `motivos`; se repite con `confirm: true` y queda una nota con quién lo decidió.',
+  })
+  moverEtapa(@Param('id') id: string, @Body() b: { stage?: string; confirm?: boolean }): Promise<HrCandidatoFichaDto> {
+    return this.candidates.moverEtapa(id, b?.stage, b?.confirm === true);
   }
 
   @Post('candidates/:id/events')
@@ -127,6 +139,20 @@ export class HrTalentController {
   @ApiOperation({ summary: 'RH — marcar (motivo obligatorio) o desmarcar como no recontratable.' })
   noRecontratable(@Param('id') id: string, @Body() b: { mark?: boolean; reason?: string }): Promise<HrCandidatoFichaDto> {
     return this.candidates.marcarNoRecontratable(id, b);
+  }
+
+  @Post('candidates/:id/not-fit')
+  @RequirePermissions(Permission.HR_RECRUITMENT_GESTIONAR)
+  @ApiOperation({ summary: 'RH — «No apto para el puesto»: lo pasa a Rechazado y no vuelve a entrar (motivo obligatorio).' })
+  noApto(@Param('id') id: string, @Body() b: HrNoAptoBody): Promise<HrCandidatoFichaDto> {
+    return this.candidates.noApto(id, b);
+  }
+
+  @Put('candidates/:id/psychometrics')
+  @RequirePermissions(Permission.HR_RECRUITMENT_GESTIONAR)
+  @ApiOperation({ summary: 'RH — capturar IntegriTEST, StabiliTEST y HR Avatar (lo que no viene no cambia; null lo borra).' })
+  psicometricas(@Param('id') id: string, @Body() b: HrPsicometricasBody): Promise<HrCandidatoFichaDto> {
+    return this.candidates.guardarPsicometricas(id, b);
   }
 
   @Post('candidates/:id/spam')

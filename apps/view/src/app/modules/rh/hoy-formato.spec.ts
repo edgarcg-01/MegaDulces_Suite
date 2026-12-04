@@ -1,5 +1,23 @@
-import { HR_HOY_NOTA_NO_CONTESTO } from '@megadulces/contracts';
-import { diasParaAgendar, planDe, respuestasDe, resultadoDe } from './hoy-formato';
+import { HR_HOY_NOTA_NO_CONTESTO, type HrHoyCandidatoDto } from '@megadulces/contracts';
+import { conConfirmacion, diasParaAgendar, etapaQueAvanza, faltanParaAvanzar, planDe, respuestasDe, resultadoDe, sinAvanzar } from './hoy-formato';
+
+describe('[RH.27.1] avanzar sin lo mínimo, en la tarjeta', () => {
+  const interesa = planDe('interesa', { stage: 'filtro_inicial' });
+  it('sabe cuándo una respuesta pasa de etapa (rechazar no cuenta)', () => {
+    expect(etapaQueAvanza(interesa)).toBe('entrevista_rh');
+    expect(etapaQueAvanza(planDe('agendo', { stage: 'filtro_inicial' }, { cuando: 'x' }))).toBe('entrevista_rh');
+    expect(etapaQueAvanza(planDe('exp_bien', { stage: 'entrevista_rh' }))).toBe('aptitudes');
+    expect(etapaQueAvanza(planDe('cerrar', { stage: 'filtro_inicial' }, { motivo: 'Sueldo' }))).toBeNull();
+    expect(etapaQueAvanza(planDe('no_contesto', { stage: 'filtro_inicial' }))).toBeNull();
+  });
+  it('«Pasarlo de todos modos» manda confirm sólo en el paso de etapa; «Sólo anotar» guarda lo demás sin moverlo', () => {
+    expect(conConfirmacion(interesa)).toEqual([interesa[0], { tipo: 'etapa', stage: 'entrevista_rh', confirm: true }]);
+    expect(sinAvanzar(interesa)).toEqual([interesa[0]]);
+    const cerrar = planDe('cerrar', { stage: 'filtro_inicial' }, { motivo: 'Sueldo' });
+    expect(conConfirmacion(cerrar)).toEqual(cerrar);   // ⛔ rechazar no se confirma ni se quita
+    expect(sinAvanzar(cerrar)).toEqual(cerrar);
+  });
+});
 
 /**
  * `[RH.17.1]` Lo que guarda cada respuesta de la tarjeta «uno por uno». Lo que se defiende: cada botón llama a los
@@ -72,5 +90,13 @@ describe('[RH.17.1] resultadoDe y diasParaAgendar', () => {
     const d = diasParaAgendar(sabado, 3);
     expect(d.map((x) => x.value)).toEqual(['lunes 23 nov', 'martes 24 nov', 'miércoles 25 nov']);
     expect(d.every((x) => !x.value.startsWith('domingo'))).toBe(true);
+  });
+});
+
+describe('[RH.27.1] faltanParaAvanzar', () => {
+  it('sin el campo (API anterior) es [], nunca truena', () => {
+    expect(faltanParaAvanzar({} as Pick<HrHoyCandidatoDto, 'faltan_para_avanzar'>)).toEqual([]);
+    expect(faltanParaAvanzar({ faltan_para_avanzar: null as unknown as string[] })).toEqual([]);
+    expect(faltanParaAvanzar({ faltan_para_avanzar: ['No tiene CV en el expediente.'] })).toEqual(['No tiene CV en el expediente.']);
   });
 });

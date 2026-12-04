@@ -15,7 +15,7 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { RhReclutamientoMarcoComponent } from '../components/rh-reclutamiento-marco.component';
 import { RhCandidatoFichaComponent } from '../components/rh-candidato-ficha.component';
-import { ReclutamientoService } from '../reclutamiento.service';
+import { ReclutamientoService, type HrFiltroAviso } from '../reclutamiento.service';
 import { rhError } from '../rh.service';
 import { APARTADOS, ETAPAS, esperando, fechaCortaMx, rebasaSla, telefonoPartes } from '../reclutamiento-formato';
 
@@ -53,6 +53,12 @@ const sinAcentos = (t: string): string => t.normalize('NFD').replace(/[\u0300-\u
             <ng-template #group let-g><span class="rc-ver-grupo">{{ g.label }}</span></ng-template>
             <ng-template #item let-o><span class="rc-ver-op"><b>{{ o.label }}</b><small>{{ o.ayuda }}</small></span></ng-template>
           </p-select>
+        </div>
+        <!-- [RH.28.2] y [RH.28.4] (RH, 24-nov: «deja filtrar sin CV»; reingreso y familiar como en Mega Talento). -->
+        <div class="rc-grupo">
+          <label class="rc-cap" for="rc-aviso">Solo</label>
+          <p-select inputId="rc-aviso" [options]="opcionesAviso" optionLabel="label" optionValue="value" [ngModel]="aviso()" (ngModelChange)="setAviso($event)"
+                    [showClear]="true" placeholder="Todos" appendTo="body" class="rc-aviso" ariaLabel="Filtrar por aviso" />
         </div>
         <div class="rc-buscar">
           <i class="pi pi-search" aria-hidden="true"></i>
@@ -119,8 +125,10 @@ const sinAcentos = (t: string): string => t.normalize('NFD').replace(/[\u0300-\u
                       <!-- Un solo bloque: apilada en el teléfono, cada hijo de la celda se vuelve una columna. -->
                       <div>
                         <b class="rc-nom">{{ c.full_name || 'Sin nombre' }}</b>
-                        @if (c.no_rehire) { <span class="pill" data-t="mal">No recontratable</span> }
+                        @if (c.no_apto) { <span class="pill" data-t="mal">No apto</span> } @else if (c.no_rehire) { <span class="pill" data-t="mal">No recontratable</span> }
                         @if (!c.has_cv) { <span class="pill" data-t="aviso">Sin CV</span> }
+                        @if (c.reingreso) { <span class="pill" data-t="aviso">Ya trabajó aquí</span> }
+                        @if (c.familiar) { <span class="pill" data-t="aviso">Familiar aquí</span> }
                         @if (detalle(c, g.zona); as d) { <span class="rc-meta">{{ d }}</span> }
                       </div>
                     </td>
@@ -176,6 +184,7 @@ const sinAcentos = (t: string): string => t.normalize('NFD').replace(/[\u0300-\u
     .rc-grupo { display: inline-flex; align-items: center; gap: var(--sp-2); }
     .rc-cap { font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); white-space: nowrap; }
     .rc-ver { min-width: 13rem; }
+    .rc-aviso { min-width: 11rem; }
     :host ::ng-deep .rc-ver, .rc-buscar input { min-height: var(--tap-min); }
     .rc-ver-grupo { font-size: var(--fs-micro); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
     .rc-ver-op { display: flex; flex-direction: column; gap: 1px; max-width: 22rem; white-space: normal; }
@@ -266,8 +275,15 @@ export class RhCandidatosComponent implements OnInit {
   readonly fechaCorta = fechaCortaMx;
   readonly telefonoPartes = telefonoPartes;
 
+  /** `[RH.28.2]` y `[RH.28.4]` Los avisos por los que se puede filtrar. */
+  readonly opcionesAviso: Array<{ label: string; value: HrFiltroAviso }> = [
+    { label: 'Sin CV', value: 'sin_cv' },
+    { label: 'Ya trabajó aquí', value: 'reingreso' },
+    { label: 'Familiar en la empresa', value: 'familiar' },
+  ];
   readonly apartado = signal<HrTalentApartado>('postulados');
   readonly etapa = signal<HrTalentEtapa | null>(null);
+  readonly aviso = signal<HrFiltroAviso | null>(null);
   /** `[RH.8.1]` Ciudad del catálogo (o `sin_ciudad`), cuando se llega desde una celda del Resumen. */
   readonly ciudad = signal<string | null>(null);
   readonly busqueda = signal('');
@@ -290,6 +306,7 @@ export class RhCandidatosComponent implements OnInit {
   });
   readonly vacio = computed(() => {
     if (this.busqueda().trim()) return 'Nadie coincide con la búsqueda';
+    if (this.aviso()) return `Nadie con «${this.opcionesAviso.find((o) => o.value === this.aviso())?.label}» en esta lista`;
     if (this.etapa()) return 'Nadie en esta etapa';
     return this.apartado() === 'papelera' ? 'La papelera está vacía' : 'Sin candidatos en este apartado';
   });
@@ -302,6 +319,8 @@ export class RhCandidatosComponent implements OnInit {
     if (ETAPAS.some((e) => e.id === et)) this.etapa.set(et as HrTalentEtapa);
     this.busqueda.set(q.get('q') ?? '');
     this.ciudad.set(q.get('city') || null);
+    const av = q.get('aviso');
+    if (this.opcionesAviso.some((o) => o.value === av)) this.aviso.set(av as HrFiltroAviso);
     this.busqueda$.pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef)).subscribe(() => { this.syncUrl(); this.cargar(); });
     this.api.casilleros().subscribe({ next: (c) => this.casilleros.set(c), error: () => this.casilleros.set([]) });
     this.cargar();
@@ -363,6 +382,17 @@ export class RhCandidatosComponent implements OnInit {
     this.cargar();
   }
 
+  /**
+   * `[RH.28.2]` «Postulados» deja fuera a quien no mandó CV: filtrar «Sin CV» ahí daría casi nada. Por eso «Sin CV»
+   * pasa a «Todos en proceso», donde sí están.
+   */
+  setAviso(a: HrFiltroAviso | null): void {
+    this.aviso.set(a);
+    if (a === 'sin_cv' && this.apartado() === 'postulados') this.apartado.set('en_proceso');
+    this.syncUrl();
+    this.cargar();
+  }
+
   setCiudad(c: string | null): void {
     this.ciudad.set(c);
     this.syncUrl();
@@ -380,7 +410,7 @@ export class RhCandidatosComponent implements OnInit {
     this.loading.set(true);
     this.error.set(null);
     this.api.candidatos({
-      view: this.apartado(), stage: this.etapa(), city: this.ciudad(), q: this.busqueda().trim() || undefined, limit: POR_PAGINA, offset: masDe,
+      view: this.apartado(), stage: this.etapa(), city: this.ciudad(), q: this.busqueda().trim() || undefined, aviso: this.aviso(), limit: POR_PAGINA, offset: masDe,
     }).subscribe({
       next: (r) => {
         this.filas.set(masDe ? [...this.filas(), ...r.filas] : r.filas);
@@ -434,7 +464,7 @@ export class RhCandidatosComponent implements OnInit {
       relativeTo: this.route, replaceUrl: true,
       queryParams: {
         view: this.apartado() === 'postulados' ? null : this.apartado(), stage: this.etapa(), city: this.ciudad(),
-        q: this.busqueda().trim() || null, id,
+        aviso: this.aviso(), q: this.busqueda().trim() || null, id,
       },
     });
   }

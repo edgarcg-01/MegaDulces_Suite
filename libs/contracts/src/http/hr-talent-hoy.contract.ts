@@ -36,6 +36,11 @@ export interface HrHoyCandidatoDto {
   intentos_sin_respuesta: number;
   /** Casilleros obligatorios del expediente que le faltan (vacío = completo). */
   documentos_faltantes: string[];
+  /**
+   * `[RH.27.1]` Lo mínimo que le falta para pasar de etapa (p. ej. «No tiene CV en el expediente.»); vacío = cumple.
+   * Lo calcula el servidor con la misma regla que frena el cambio de etapa: la pantalla sólo lo enseña y pide confirmar.
+   */
+  faltan_para_avanzar: string[];
   /** Lo último que pasó con esta persona (hasta 3), del más reciente al más viejo. */
   ultimos: Array<{ cuando: string; texto: string; quien: string | null }>;
 }
