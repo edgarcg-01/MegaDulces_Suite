@@ -126,6 +126,11 @@ export function hechosDe(p: PedidoPorAutorizar): string[] {
   if (venc != null && venc > 0) {
     h.push(`Debe ${dinero(venc)} vencidos${dias ? `, lo más viejo de hace ${dias} días` : ''}.`);
   }
+  // `[D-A15]` Por qué este pedido no necesita límite: el dinero ya está con nosotros. Va arriba del historial
+  // de pago porque es LO que cambia la decisión; debajo de lo vencido, que sigue pesando más (GP.A.5c).
+  if (p.resultado.cubierto_por_saldo_a_favor && p.por_cobrar_kepler != null) {
+    h.push(`Tiene ${dinero(-p.por_cobrar_kepler)} a favor: cubren este pedido, no usa crédito.`);
+  }
   if (pg.facturas_pagadas > 0) {
     let t = `Pagó ${pg.facturas_pagadas} ${pg.facturas_pagadas === 1 ? 'factura' : 'facturas'}`;
     if (pg.mediana_dias != null) t += `; suele pagar a ${pg.mediana_dias} días` + (p.plazo_dias ? ` con plazo de ${p.plazo_dias}` : '');
@@ -352,7 +357,9 @@ export function esperaDe(p: PedidoPorAutorizar): string {
           <section class="pa-bloque">
             <p class="pa-veredicto">{{ veredicto(p) }}</p>
             <dl class="pa-numeros">
-              <dt>Límite</dt><dd>{{ p.limite && p.limite > 0 ? dinero(p.limite) : 'sin límite' }}</dd>
+              <dt>Límite</dt>
+              <!-- [D-A15] Sin límite y aun así pasa: el panel dice POR QUÉ, o se lee como un defecto. -->
+              <dd>{{ p.limite && p.limite > 0 ? dinero(p.limite) : (p.resultado.cubierto_por_saldo_a_favor ? 'sin límite: no hace falta, su saldo a favor cubre el pedido' : 'sin límite') }}</dd>
               <dt>Por cobrar en Kepler</dt>
               <dd>{{ p.es_contado ? 'no aplica: contado' : (p.por_cobrar_kepler == null ? 'no se pudo leer' : dinero(p.por_cobrar_kepler)) }}</dd>
               @if ((p.otros_pedidos ?? 0) > 0) { <dt>Otros pedidos sin facturar</dt><dd>{{ dinero(p.otros_pedidos ?? 0) }}</dd> }
