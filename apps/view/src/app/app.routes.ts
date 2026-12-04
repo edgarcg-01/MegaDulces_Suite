@@ -50,6 +50,619 @@ const esArea = (r: Route) =>
   r.component === LayoutComponent && !!r.children?.length && !!r.path && r.path !== '**';
 
 export const routes: Routes = [
+  {
+    // `[BND.3]` ⚠️ LAZY a propósito, aunque sea la primera pantalla. Era la ÚNICA ruta eager
+    // aparte del shell, y con ella viajaba `@angular/forms` entero al arranque: 57.7 KB medidos
+    // dentro del `main` de producción, para TODO el mundo — incluida la mayoría, que llega con
+    // sesión abierta y nunca ve este formulario. Ningún otro archivo del grafo eager importa
+    // forms (verificado), así que sale del `main` con la ruta.
+    // El costo es una petición de ~70 KB antes de pintar el login; el beneficio es que el resto
+    // de la app arranca 70 KB más liviana siempre.
+    path: 'login',
+    loadComponent: () => import('./modules/auth/login/login.component').then((m) => m.LoginComponent),
+    // `[BND.4]` ⛔ Sin esto, hacer el login lazy ABRE UNA REGRESIÓN OFFLINE, y es sutil: el
+    // service worker precachea `/main-*.js` (grupo `app`, prefetch) pero los chunks caen en el
+    // grupo `chunks`, que es **lazy** — se guardan recién después de pedirlos una vez. Mientras
+    // el login vivía dentro de `main` viajaba precacheado siempre; ahora un equipo con la sesión
+    // vencida y sin red se quedaba sin la pantalla donde escribirla. Falla igual con o sin esto
+    // (autenticar necesita API), pero la diferencia es ver el formulario o ver un error de carga.
+    // La precarga es opt-in y llega 8 s después del arranque, así que NO toca el bundle inicial:
+    // baja en segundo plano y el service worker la guarda. Es el único `preload: true` del repo.
+    data: { preload: true }
+  },
+  // `[SN.3]` "Mi trabajo": la landing por espacios de responsabilidad (ADR-061). Conserva la URL
+  // `/projects` a propósito: renombrarla es cosmético y toca 7 archivos + la PWA. Lazy como el
+  // resto: quien tiene una sola puerta ni la ve (auto-entrada), así que no va en el chunk inicial.
+  // `[MT.5]` ⚠️ Mi trabajo NO entra al layout, y no hace falta que entre: el panel ahora
+  // cuelga de la RAÍZ (ver `rutasDeLaApp` al final), así que la pantalla partida sobrevive
+  // al venir acá sin que esta ruta cambie en nada. Meterla dentro de `LayoutComponent` sería
+  // la otra forma y es peor: le pondría encima una segunda barra superior con los controles
+  // que ya tiene, y al costado el sidebar de un área — en la pantalla que existe para
+  // ELEGIR área (y el layout cae a 'trademk' cuando la URL no resuelve a proyecto, así que
+  // saldría con una de las opciones ya abierta al lado).
+  {
+    path: 'projects',
+    canActivate: [authGuard],
+    loadComponent: () => import('./modules/mi-trabajo/mi-trabajo.component').then(m => m.MiTrabajoComponent),
+  },
+  // GX.9 — captura de gasto por link, desde el celular y SIN cuenta. Va al tope del árbol,
+  // fuera del LayoutComponent y sin ningún guard: quien la abre no tiene sesión (y no debe
+  // necesitarla). Se autoriza con el token de la URL, que el backend revalida contra la fila
+  // del link en cada uso. `authInterceptor` tiene exceptuada esta ruta de API.
+  {
+    path: 'captura/:token',
+    loadComponent: () => import('./modules/finanzas/pages/captura-gasto-link.component').then(m => m.CapturaGastoLinkComponent),
+  },
+  // `[CC.20]` El CLIENTE sube su ficha de depósito desde su enlace personal (WhatsApp o el QR del estado de cuenta).
+  // Mismo molde que `captura/:token`: al tope, fuera del layout y sin guard; la autoridad es el token, que el backend
+  // revalida contra la versión vigente del enlace de esa cuenta en cada uso.
+  {
+    path: 'deposito/:token',
+    loadComponent: () => import('./modules/finanzas/pages/deposito-cliente.component').then(m => m.DepositoClienteComponent),
+  },
+  // `[MCP.36]` El pedido desde el QR de su etiqueta (`/pedido/PD-2026-00039?k=…`), en el celular de QUIEN SEA: almacén,
+  // caja, vendedor, chofer o el cliente (David, 2026-11-25, aprobado por Edgar). Mismo molde que `deposito/:token`: al
+  // tope, fuera del layout y sin guard; la autoridad es la firma `k`, que el backend revalida y que vence.
+  {
+    path: 'pedido/:folio',
+    loadComponent: () => import('./modules/almacen/pages/pedido-publico.component').then(m => m.PedidoPublicoComponent),
+  },
+  // ⭐⭐ `[CG.84]` **FIRMAR SIN INICIAR SESIÓN.** Edgar, 2026-10-13: *"el no password para
+  // firmar"*.
+  //
+  // La misma pantalla vivía SÓLO en `/finanzas/caja-general/firma`, que cuelga de un padre con
+  // `authGuard` y `LayoutComponent`. O sea que el teléfono tenía que (1) tener sesión, que dura
+  // 12 h y se vence, y (2) cargarse el shell entero —sidebar y navegación de toda la Suite— en
+  // un teléfono que se le pasa a quien viene a firmar un recibo. Las dos cosas estaban mal.
+  //
+  // Mismo molde que `captura/:token` de arriba: al tope del árbol, fuera del layout y sin guard.
+  // ⛔ Y "sin guard" NO es "sin autorización": el QR trae un **token** firmado por el servidor con
+  // el id de UN pedido de firma, y la autoridad es la fila de ese pedido (estado y vencimiento),
+  // releída en cada uso (`[CG.201]`, `caja-firma.service.ts`). La puerta no se quitó: se cambió por
+  // una llave que la caja entrega en el momento, en vez de pedir que la persona sea empleada de finanzas.
+  //
+  // ⚠️ `[CG.207]` La ruta vieja (`/finanzas/caja-general/firma`, con sesión y código tecleado) ya
+  // NO es respaldo: redirige acá. Se firma sólo por QR.
+  {
+    path: 'firmar',
+    loadComponent: () => import('./modules/finanzas/pages/caja-general/finanzas-caja-firma.component').then(m => m.FinanzasCajaFirmaComponent),
+  },
+  // `[RH.2.4]` La bolsa de trabajo: PÚBLICA, desde el celular de quien se postula. Mismo régimen que la captura de
+  // arriba: al tope del árbol, fuera del LayoutComponent y sin guard. La API (`/hr/talent/public`) está exceptuada
+  // en `authInterceptor` y se protege sola (rate limit, campo trampa, reglas de postulación).
+  {
+    path: 'empleo',
+    loadComponent: () => import('./modules/rh/empleo/empleo.component').then(m => m.EmpleoComponent),
+  },
+  // `[RH.2.4]` La liga personal que RH le manda a un candidato (hoy: subir su CV). Se autoriza con el token de la URL.
+  {
+    path: 'empleo/liga/:token',
+    loadComponent: () => import('./modules/rh/empleo/empleo-liga.component').then(m => m.EmpleoLigaComponent),
+  },
+  // `[RH.15.11]` La persona firma SU semana desde su celular, con el QR que le entregó su jefe. PÚBLICA: la autoriza el
+  // token de la URL (la API, `/hr/attendance/firma/:token`). Mismo régimen que `empleo/liga`.
+  {
+    path: 'mi-semana/:token',
+    loadComponent: () => import('./modules/rh/firma/mi-semana.component').then(m => m.MiSemanaComponent),
+  },
+  // Diagnostico de un cuelgue en un clic. Sin permiso propio a proposito: cuando algo se
+  // traba hay que poder pedirselo a quien lo esta sufriendo, sea quien sea.
+  {
+    path: 'diagnostico',
+    canActivate: [authGuard],
+    loadComponent: () => import('./core/errors/diagnostico.component').then(m => m.DiagnosticoComponent),
+  },
+  // ── Proyecto Trade Marketing / Exhibidores ──────────────────────────
+  // Captura PdV, scoring, reportes, seguimiento, planograma, catálogos.
+  {
+    path: 'dashboard',
+    canActivate: [authGuard, colaboradorGuard],
+    component: LayoutComponent,
+    children: [
+      { path: '', loadComponent: () => import('./modules/dashboard/home/home.component').then(m => m.HomeComponent) },
+      { path: 'ventas-detalle', loadComponent: () => import('./modules/dashboard/ventas-detalle/ventas-detalle.component').then(m => m.VentasDetalleComponent), canActivate: [permissionGuard(Permission.STORE_ANALYTICS_VER)] },
+      { path: 'dashboard', loadComponent: () => import('./modules/dashboard/reports/graphics/dashboard.component').then(m => m.DashboardComponent) },
+      { path: 'captures', loadComponent: () => import('./modules/dashboard/captures/captures.component').then(m => m.CapturesComponent) },
+      { path: 'reports', loadComponent: () => import('./modules/dashboard/reports/reports.component').then(m => m.ReportsComponent) },
+      { path: 'seguimiento', loadComponent: () => import('./modules/dashboard/seguimiento/seguimiento.component').then(m => m.SeguimientoComponent), canActivate: [permissionGuard(Permission.VER_SEGUIMIENTO)] },
+      { path: 'routes', loadComponent: () => import('./modules/dashboard/routes-analysis/routes-analysis.component').then(m => m.RoutesAnalysisComponent), canActivate: [permissionGuard(Permission.RUTAS_VER)] },
+      { path: 'live-map', loadComponent: () => import('./modules/dashboard/live-map/live-map.component').then(m => m.LiveMapComponent), canActivate: [permissionGuard(Permission.RUTAS_VER)] },
+      // LTV — Flota de RUTA (camionetas R-NN + vendedor). Dominio Venta al detalle, separado de Logística.
+      { path: 'route-tracking', data: { fleet: 'route' }, loadComponent: () => import('../app/modules/logistica/pages/logistica-rastreo.component').then(m => m.LogisticaRastreoComponent), canActivate: [permissionGuard(Permission.RUTAS_VER)] },
+      { path: 'route-activity', data: { fleet: 'route' }, loadComponent: () => import('../app/modules/logistica/pages/logistica-actividad.component').then(m => m.LogisticaActividadComponent), canActivate: [permissionGuard(Permission.RUTAS_VER)] },
+      { path: 'route-compliance', loadComponent: () => import('../app/modules/logistica/pages/logistica-auditoria-ruta.component').then(m => m.LogisticaAuditoriaRutaComponent), canActivate: [permissionGuard(Permission.RUTAS_VER)] },
+      // Hub "Auditoría de ruta" (camionetas de ruta): Cumplimiento + Rastreo + Actividad en tabs ruteadas.
+      {
+        path: 'route-audit',
+        loadComponent: () => import('./shared/components/tab-shell/tab-shell.component').then(m => m.TabShellComponent),
+        canActivate: [permissionGuard(Permission.RUTAS_VER)],
+        data: { tabs: [
+          { label: 'Cumplimiento', path: 'cumplimiento', icon: 'pi-check-circle' },
+          { label: 'Rastreo en vivo', path: 'rastreo', icon: 'pi-map-marker' },
+          { label: 'Actividad', path: 'actividad', icon: 'pi-chart-bar' },
+        ] },
+        children: [
+          { path: '', pathMatch: 'full', redirectTo: 'cumplimiento' },
+          { path: 'cumplimiento', loadComponent: () => import('../app/modules/logistica/pages/logistica-auditoria-ruta.component').then(m => m.LogisticaAuditoriaRutaComponent) },
+          { path: 'rastreo', data: { fleet: 'route' }, loadComponent: () => import('../app/modules/logistica/pages/logistica-rastreo.component').then(m => m.LogisticaRastreoComponent) },
+          { path: 'actividad', data: { fleet: 'route' }, loadComponent: () => import('../app/modules/logistica/pages/logistica-actividad.component').then(m => m.LogisticaActividadComponent) },
+        ],
+      },
+      { path: 'field-map', loadComponent: () => import('./modules/dashboard/field-map/field-map.component').then(m => m.FieldMapComponent), canActivate: [permissionGuard(Permission.RUTAS_VER)] },
+      { path: 'vendor-history', loadComponent: () => import('./modules/dashboard/vendor-history/vendor-history.component').then(m => m.VendorHistoryComponent), canActivate: [permissionGuard(Permission.RUTAS_VER)] },
+      { path: 'commercial-map', loadComponent: () => import('./modules/dashboard/commercial-map/commercial-map.component').then(m => m.CommercialMapComponent), canActivate: [permissionGuard(Permission.COMMERCIAL_MAP_VER)] },
+      { path: 'supervisor-ai', loadComponent: () => import('./modules/dashboard/supervisor-ai/supervisor-ai.component').then(m => m.SupervisorAiComponent), canActivate: [permissionGuard(Permission.SUPERVISOR_AI_VER)] },
+      { path: 'supervisor-ai/chat', loadComponent: () => import('./modules/dashboard/supervisor-ai/supervisor-ai-chat.component').then(m => m.SupervisorAiChatComponent), canActivate: [permissionGuard(Permission.SUPERVISOR_AI_VER)] },
+      { path: 'supervisor-ai/route-optimization', loadComponent: () => import('./modules/dashboard/supervisor-ai/route-optimization.component').then(m => m.RouteOptimizationComponent), canActivate: [permissionGuard(Permission.SUPERVISOR_AI_VER)] },
+      { path: 'supervisor-ai/route-balance', loadComponent: () => import('./modules/dashboard/supervisor-ai/route-balance.component').then(m => m.RouteBalanceComponent), canActivate: [permissionGuard(Permission.SUPERVISOR_AI_VER)] },
+      { path: 'stores', loadComponent: () => import('./modules/dashboard/stores/stores.component').then(m => m.StoresComponent), canActivate: [permissionGuard(Permission.TIENDAS_VER)] },
+      { path: 'visits', loadComponent: () => import('./modules/dashboard/visits/visits.component').then(m => m.VisitsComponent) },
+      { path: 'exhibitions', loadComponent: () => import('./modules/dashboard/exhibitions/exhibitions.component').then(m => m.ExhibitionsComponent) },
+      {
+        // Catálogos de captura (conceptos, ubicaciones, niveles, zonas) — siguen en Trade Marketing.
+        path: 'admin/catalogs/:type',
+        loadComponent: () => import('./modules/dashboard/admin-catalogs/admin-catalogs.component').then(m => m.AdminCatalogsComponent),
+        canActivate: [permissionGuard(Permission.CATALOGO_GESTIONAR)]
+      },
+      {
+        path: 'admin/scoring',
+        loadComponent: () => import('./modules/dashboard/admin-scoring/admin-scoring.component').then(m => m.AdminScoringComponent),
+        canActivate: [permissionGuard(Permission.SCORING_CONFIG_VER)]
+      },
+      {
+        path: 'admin/planograma',
+        loadComponent: () => import('./modules/dashboard/admin-planograma/admin-planograma.component').then(m => m.AdminPlanogramaComponent),
+        canActivate: [permissionGuard(Permission.PLANOGRAMAS_GESTIONAR)]
+      },
+      {
+        path: 'daily-assignments',
+        loadComponent: () => import('./modules/dashboard/daily-assignments/daily-assignments.component').then(m => m.DailyAssignmentsComponent),
+        canActivate: [permissionGuard(Permission.TRADE_ROUTE_PLAN_VER)]
+      },
+    ]
+  },
+  // ── Proyecto Comercial / Venta ──────────────────────────────────────
+  // B2B, pedidos, clientes, almacenes, pricing, inventario, analytics commercial.
+  // Reusa LayoutComponent (mismo shell) — el nav se ajusta vía URL prefix.
+  {
+    path: 'comercial',
+    canActivate: [authGuard],
+    component: LayoutComponent,
+    children: [
+      // Landing dinámico: comercialHomeGuard devuelve un UrlTree a la primera
+      // superficie accesible del rol (command-center, orders, …, sell-out). El
+      // loadComponent nunca corre porque el guard siempre redirige.
+      {
+        path: '',
+        pathMatch: 'full',
+        canActivate: [comercialHomeGuard],
+        loadComponent: () => import('./modules/dashboard/command-center/command-center.component').then(m => m.CommandCenterComponent),
+      },
+      {
+        path: 'command-center',
+        loadComponent: () => import('./modules/dashboard/command-center/command-center.component').then(m => m.CommandCenterComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ANALYTICS_VER)]
+      },
+      {
+        path: 'customers',
+        loadComponent: () => import('./modules/comercial/pages/comercial-customers.component').then(m => m.ComercialCustomersComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_CUSTOMERS_VER)]
+      },
+      {
+        // V.0 — cartera de ventas: supervisor asigna rutas a vendedores + orden de visita.
+        path: 'cartera',
+        loadComponent: () => import('./modules/comercial/pages/comercial-cartera.component').then(m => m.ComercialCarteraComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_CARTERA_VER)]
+      },
+      {
+        // [MCP.3.7] Visitas del día: el supervisor ve qué clientes abrió cada vendedor de su equipo y
+        // dónde faltó. Mismo permiso que Cartera (es su lente); el equipo lo acota el servidor.
+        // Ahora es la pestaña de Cartera de ventas (abre ahí por default); la URL se conserva.
+        path: 'cartera/visitas',
+        redirectTo: 'cartera',
+        pathMatch: 'full'
+      },
+      {
+        path: 'orders',
+        loadComponent: () => import('./modules/comercial/pages/comercial-orders.component').then(m => m.ComercialOrdersComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ORDERS_VER)],
+        data: { mode: 'pending' }
+      },
+      {
+        path: 'orders/history',
+        loadComponent: () => import('./modules/comercial/pages/comercial-orders.component').then(m => m.ComercialOrdersComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ORDERS_VER)],
+        data: { mode: 'history' }
+      },
+      {
+        path: 'orders/:id',
+        loadComponent: () => import('./modules/comercial/pages/comercial-order-detail.component').then(m => m.ComercialOrderDetailComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ORDERS_VER)]
+      },
+      // Inventario/almacén vive ahora en el proyecto Almacén (/almacen/*).
+      // Redirects prefix: /comercial/inventory/** → /almacen/inventory/** (deep-links viejos siguen).
+      { path: 'inventory', redirectTo: '/almacen/inventory' },
+      { path: 'warehouses', redirectTo: '/almacen/warehouses' },
+      { path: 'dead-stock', redirectTo: '/almacen/dead-stock' },
+      { path: 'inventory-health', redirectTo: '/almacen/inventory-health' },
+      {
+        path: 'customers-360',
+        loadComponent: () => import('./modules/comercial/pages/comercial-customers-360.component').then(m => m.ComercialCustomers360Component),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_CUSTOMERS360_VER)]
+      },
+      {
+        /**
+         * `[ALC]` **Alta de clientes**: desde la constancia del SAT o a mano → la ficha en el orden de
+         * Kepler → crédito (Crédito y Cobranza) → liga con la clave de Kepler. Capturar = `_ALTA_CLIENTES`;
+         * decidir crédito = `_ALTA_CLIENTES_CREDITO` (también ve la bandeja); sólo consultar =
+         * `_ALTA_CLIENTES_VER` `[ALC.0.6]`. Lo exige el servidor.
+         */
+        path: 'alta-clientes',
+        loadComponent: () => import('./modules/comercial/pages/comercial-alta-clientes.component').then(m => m.ComercialAltaClientesComponent),
+        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_ALTA_CLIENTES, Permission.COMMERCIAL_ALTA_CLIENTES_CREDITO, Permission.COMMERCIAL_ALTA_CLIENTES_VER)]
+      },
+      // `[MKT.0]` Promos del ERP se mudó al proyecto MKT. Enlaces y marcadores viejos redirigen.
+      { path: 'erp-promos', redirectTo: '/mkt/erp-promos', pathMatch: 'full' },
+      {
+        path: 'sell-out',
+        loadComponent: () => import('./modules/comercial/pages/comercial-sell-out.component').then(m => m.ComercialSellOutComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_SELLOUT_VER)]
+      },
+      {
+        // BI.0 — sub-modulo Analisis (Sell-Out BI). Reusa el SellOutReport; permiso propio.
+        path: 'analisis',
+        loadComponent: () => import('./modules/comercial/pages/comercial-analisis.component').then(m => m.ComercialAnalisisComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_SELLOUT_ANALYSIS_VER)]
+      },
+      {
+        path: 'salidas',
+        loadComponent: () => import('./modules/comercial/pages/comercial-salidas.component').then(m => m.ComercialSalidasComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_SALIDAS_VER)]
+      },
+      {
+        // Fase VG — Ventas Generales: tablero de venta global por (métrica × dimensión × rango).
+        path: 'ventas-generales',
+        loadComponent: () => import('./modules/comercial/pages/ventas-generales.component').then(m => m.VentasGeneralesComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ANALYTICS_VER)]
+      },
+      {
+        path: 'wincaja',
+        loadComponent: () => import('./modules/comercial/pages/comercial-wincaja.component').then(m => m.ComercialWincajaComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ANALYTICS_VER)]
+      },
+      {
+        path: 'ventas-por-ruta',
+        loadComponent: () => import('./modules/comercial/pages/comercial-ventas-por-ruta.component').then(m => m.ComercialVentasPorRutaComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ROUTE_SALES_VER)]
+      },
+      {
+        // RD.13 — el inventario de los camiones. Mismo permiso que Ventas por ruta: es la misma
+        // operacion mirada del otro lado (lo que se le cargo contra lo que vendio), no nomina.
+        path: 'inventario-ruta',
+        loadComponent: () => import('./modules/comercial/pages/comercial-inventario-ruta.component').then(m => m.ComercialInventarioRutaComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ROUTE_SALES_VER)]
+      },
+      {
+        // RD.6 — comisiones quincenales de Ruta Directa. Permiso PROPIO: es nomina, no el
+        // reporte de ventas por ruta.
+        path: 'comisiones',
+        loadComponent: () => import('./modules/comercial/pages/comercial-comisiones.component').then(m => m.ComercialComisionesComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_COMMISSIONS_VER)]
+      },
+      {
+        // [RD.59] El bono por objetivo mensual: configurable, y dos de sus tres criterios
+        // se miden en vez de marcarse.
+        //
+        // ⭐ [AUD-A6] Dejo de ser una pagina HERMANA: hoy carga la MISMA pantalla de comisiones,
+        // que la muestra en su vista «Bono por objetivo». Pedido de Edgar: todo lo que es
+        // comision de Ruta Directa en una sola interfaz. El bono no es otro trabajo -- es el
+        // mismo numero mirado por el otro lado: lo que entra a la quincena.
+        //
+        // ⚠️ La ruta SE CONSERVA a proposito en vez de borrarse: los enlaces y favoritos que
+        // ya existen siguen funcionando, y ademas llegan a la vista correcta, no al inicio.
+        // Mismo permiso, asi que no necesita re-login.
+        path: 'comisiones/objetivo',
+        loadComponent: () => import('./modules/comercial/pages/comercial-comisiones.component').then(m => m.ComercialComisionesComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_COMMISSIONS_VER)]
+      },
+      {
+        // TK.2 — Tickets de venta: buscar CUALQUIER folio (mostrador U/D/10, telemarketing y
+        // crédito U/D/8-12, y pedidos propios PD-) y reimprimirlo en ticket térmico o carta.
+        // Permiso PROPIO: alcanza más canales que COMMERCIAL_SALES_DOCS_VER, que es sólo TM.
+        path: 'tickets',
+        loadComponent: () => import('./modules/comercial/pages/comercial-tickets.component').then(m => m.ComercialTicketsComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_TICKETS_VER)]
+      },
+      {
+        // TK.8 — Reporte por cliente: SU PROPIA sección, no una pestaña de la de arriba. La
+        // pantalla de buscar folio responde "dame ESTE documento"; ésta responde "dame TODO lo
+        // de este cliente", con filtros que a la otra le estorbarían. Mismo permiso: es la
+        // misma superficie de lectura sobre los mismos documentos.
+        path: 'tickets/reporte',
+        loadComponent: () => import('./modules/comercial/pages/comercial-reporte-cliente.component').then(m => m.ComercialReporteClienteComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_TICKETS_VER)]
+      },
+      // `[AX.16]` Facturación TM y Expedientes se mudaron a `/telemarketing/documentos` (son
+      // la salida del canal, no un reporte de Comercial). Los enlaces y favoritos viejos no se
+      // dejan rotos: el `redirectTo` estático conserva los query params (`?doc=` de Cartera).
+      { path: 'documentos', redirectTo: '/telemarketing/documentos', pathMatch: 'full' },
+      { path: 'documentos/expedientes', redirectTo: '/telemarketing/documentos/expedientes' },
+      { path: 'documentos/reportes', redirectTo: '/telemarketing/documentos/expedientes' },
+      // Egresos vive ahora en el proyecto Finanzas (deep-links viejos siguen funcionando).
+      { path: 'egresos', redirectTo: '/finanzas/egresos' },
+      { path: 'egresos/detalle', redirectTo: '/finanzas/egresos/detalle' },
+      {
+        path: 'thot-chat',
+        loadComponent: () => import('./modules/comercial/pages/comercial-thot-chat.component').then(m => m.ComercialThotChatComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_THOT_VER)]
+      },
+      {
+        path: 'thot-curation',
+        loadComponent: () => import('./modules/comercial/pages/comercial-thot-curation.component').then(m => m.ComercialThotCurationComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_THOT_GESTIONAR)]
+      },
+      {
+        path: 'razonamiento',
+        loadComponent: () => import('./modules/comercial/pages/comercial-razonamiento.component').then(m => m.ComercialRazonamientoComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_THOT_VER)]
+      },
+      {
+        // `[RD.57]` — ¿la ruta GANA dinero? Utilidad bruta + kilómetros del GPS + gasto del
+        // departamento. Ruta propia y no `rentabilidad`, que ya es de la Fase MR (margen por
+        // producto). Permiso PROPIO: publica nómina y comisiones del área, así que no puede
+        // colgar de COMMERCIAL_ROUTE_SALES_VER, que lo tienen los supervisores de ruta.
+        path: 'ruta-directa/rentabilidad',
+        loadComponent: () => import('./modules/comercial/pages/comercial-ruta-directa-rentabilidad.component').then(m => m.ComercialRutaDirectaRentabilidadComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ROUTE_PROFIT_VER)]
+      },
+      {
+        // [RD.60] El gasto RENGLON por renglon -- la pestana Por plaza lo muestra agregado.
+        path: 'ruta-directa/gastos',
+        loadComponent: () => import('./modules/comercial/pages/comercial-ruta-directa-gastos.component').then(m => m.ComercialRutaDirectaGastosComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ROUTE_PROFIT_VER)]
+      },
+      {
+        // [RD.60] La ficha de cada camioneta, con lo que falta capturar DECLARADO.
+        path: 'ruta-directa/flota',
+        loadComponent: () => import('./modules/comercial/pages/comercial-ruta-directa-flota.component').then(m => m.ComercialRutaDirectaFlotaComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ROUTE_PROFIT_VER)]
+      },
+      {
+        // [FCT.3.1] Viajes de Telemarketing: venta de Kepler + costo capturado en Logistica (la hoja
+        // RENTABILIDAD TLMKT). Mismo permiso que la rentabilidad RD: medido en prod, lo tienen los
+        // mismos 4 puestos que Comisiones. Ruta propia y no bajo /telemarketing: esa puerta
+        // (televentaGuard) dejaria fuera a finanzas y contabilidad.
+        path: 'viajes-tm',
+        loadComponent: () => import('./modules/comercial/pages/comercial-viajes-tlmk.component').then(m => m.ComercialViajesTlmkComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ROUTE_PROFIT_VER)]
+      },
+      {
+        // Fase MR — Motor de Rentabilidad: cascada de margen sobre venta real.
+        path: 'rentabilidad',
+        loadComponent: () => import('./modules/comercial/pages/comercial-rentabilidad.component').then(m => m.ComercialRentabilidadComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_PROFITABILITY_VER)]
+      },
+      {
+        path: 'pricing',
+        loadComponent: () => import('./modules/comercial/pages/comercial-pricing.component').then(m => m.ComercialPricingComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_PRICING_VER)]
+      },
+      {
+        // `[PR.V2]` **Control de margen** — la puerta única del sidebar. No tiene pantalla
+        // propia: `preciosHomeGuard` manda a la primera pestaña que esa persona SÍ puede abrir.
+        //
+        // ⛔ Un `redirectTo` fijo NO sirve. Medido en prod: 5 roles ven las dos pestañas, pero
+        //    `compras`/`finanzas` ven **sólo el motor** y `telemarketing` **sólo los
+        //    experimentos** — mandarlo a `motor` lo rebota contra su propio guard, que es
+        //    exactamente `[AUTHZ.6]`, lo que `landing-guards.spec` existe para impedir.
+        path: 'precios',
+        pathMatch: 'full',
+        canActivate: [preciosHomeGuard],
+        // El loadComponent nunca corre: el guard siempre devuelve un UrlTree. Mismo patrón que
+        // el landing de `/comercial`.
+        loadComponent: () => import('./modules/comercial/pages/comercial-motor-margen.component').then(m => m.ComercialMotorMargenComponent),
+      },
+      {
+        // [PR.V1] El motor de margen: el triage de precio por SKU y plaza, con lo que el motor
+        // NO puede ver declarado al lado. Un solo permiso y de lectura — no hay GESTIONAR
+        // porque Kepler es read-only (ADR-040) y el precio lo captura una persona allá.
+        //
+        // ⚠️ Ruta PLANA con el prefijo adentro (`precios/motor`), no una hija anidada. El parser
+        //    de `landing-guards.spec` sólo lee hijas a 8 espacios y con un padre anidado
+        //    reconstruye mal la URL: todo candidato de esta pantalla saldría como «la ruta no
+        //    existe». Es la misma convención que Almacén, que tampoco indenta las hijas del shell.
+        path: 'precios/motor',
+        loadComponent: () => import('./modules/comercial/pages/comercial-motor-margen.component').then(m => m.ComercialMotorMargenComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_MARGIN_ENGINE_VER)]
+      },
+      {
+        // `[PR.M3]`+`[PR.M6]` La competencia: cuánto vende por marca y a qué precio, desde la
+        // medición mensual de ISCAM.
+        //
+        // ⛔ Mismo permiso que el motor y SIN uno propio: es la misma lectura del mismo módulo,
+        //    no un dominio aparte. Un permiso nuevo habría que repartirlo, y repartir uno para
+        //    una pestaña de la pantalla que ya se puede abrir es pedir una llave para una
+        //    puerta interior de un cuarto en el que ya estás.
+        path: 'precios/competencia',
+        loadComponent: () => import('./modules/comercial/pages/comercial-competencia.component').then(m => m.ComercialCompetenciaComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_MARGIN_ENGINE_VER)]
+      },
+      {
+        // [PR.D2] El experimento de aterrizaje psicológico del precio: la lista para capturar
+        // en Kepler (que es read-only por decisión, ADR-040) y el veredicto de no-inferioridad.
+        //
+        // ⭐ anyPermissionGuard, no permissionGuard: `landing-guards.spec` lo atrapó. Un rol con
+        // sólo GESTIONAR y sin VER rebotaría en el índice del proyecto. La migración de reparto
+        // garantiza que GESTIONAR ⊆ VER, pero el guard NO debe depender de que los datos se
+        // mantengan así — la puerta se defiende sola.
+        path: 'precios/experimentos',
+        loadComponent: () => import('./modules/comercial/pages/comercial-experimentos-precio.component').then(m => m.ComercialExperimentosPrecioComponent),
+        canActivate: [anyPermissionGuard(
+          Permission.COMMERCIAL_PRICE_EXPERIMENT_VER,
+          Permission.COMMERCIAL_PRICE_EXPERIMENT_GESTIONAR,
+        )]
+      },
+      // `[PR.V2]` Las dos URLs viejas siguen valiendo: hay marcadores del equipo y enlaces en los
+      // docs de fase apuntando ahí. Mismo criterio que `[CAT.1]` cuando el catálogo se mudó.
+      { path: 'motor-margen', redirectTo: 'precios/motor', pathMatch: 'full' },
+      { path: 'experimentos-precio', redirectTo: 'precios/experimentos', pathMatch: 'full' },
+      {
+        // [CAT.1] El catálogo se mudó a Compras (/compras/catalogo). Se deja el redirect porque hay
+        // enlaces internos y marcadores del equipo apuntando a esta ruta.
+        path: 'products',
+        redirectTo: '/compras/catalogo',
+        pathMatch: 'full'
+      },
+      // `[MKT.0]` Promociones se mudó al proyecto MKT. Enlaces y marcadores viejos redirigen.
+      { path: 'promotions', redirectTo: '/mkt/promotions', pathMatch: 'full' },
+      {
+        // Thot T.2 — empuje dirigido (marca foco): el negocio decide qué empujar.
+        path: 'empuje',
+        loadComponent: () => import('./modules/comercial/pages/comercial-thot-directives.component').then(m => m.ComercialThotDirectivesComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_PROMOTIONS_GESTIONAR)]
+      },
+      {
+        // Sprint M.3: ventas históricas del ERP Mega_Dulces vía FDW (read-only).
+        path: 'historical',
+        loadComponent: () => import('./modules/dashboard/historical-analytics/historical-analytics.component').then(m => m.HistoricalAnalyticsComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_HISTORICAL_VER)]
+      },
+      {
+        // [MV.3] Monitoreo vecinal: lo que hace cada vendedor, surtidor y cajera de la preventa.
+        path: 'monitoreo-vecinal',
+        loadComponent: () => import('./modules/comercial/pages/comercial-monitoreo-vecinal.component').then(m => m.ComercialMonitoreoVecinalComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_MONITOREO_VECINAL_VER)]
+      },
+      {
+        // Cierre de ruta: control de tickets venta/carga/combustible de vendedores.
+        path: 'route-tickets',
+        loadComponent: () => import('./modules/comercial/pages/comercial-route-tickets.component').then(m => m.ComercialRouteTicketsComponent),
+        canActivate: [permissionGuard(Permission.ROUTE_CONTROL_VER)]
+      },
+      {
+        // Ventas de vendedor: parte comercial del ticket OCR de la captura.
+        path: 'vendor-sales',
+        loadComponent: () => import('./modules/comercial/pages/comercial-vendor-sales.component').then(m => m.ComercialVendorSalesComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_VENDOR_SALES_VER)]
+      },
+    ]
+  },
+  // ── Proyecto Logística (Fase J) ─────────────────────────────────────
+  // Embarques, flotilla, costos, liquidaciones. Reusa LayoutComponent.
+  // ── Proyecto Finanzas ───────────────────────────────────────────────
+  // Egresos contables (pólizas 5xx/6xx), documentos y CxP. Separado de Ventas:
+  // un rol contable no arrastra permisos comerciales. Reusa LayoutComponent.
+  {
+    path: 'finanzas',
+    canActivate: [authGuard],
+    component: LayoutComponent,
+    children: [
+      // `[SN.4]` Landing dinámico (antes `redirectTo: 'egresos'` fijo): la primera superficie
+      // accesible del rol. El loadComponent nunca corre porque el guard siempre redirige.
+      {
+        path: '',
+        pathMatch: 'full',
+        canActivate: [finanzasHomeGuard],
+        loadComponent: () => import('./modules/comercial/pages/comercial-egresos.component').then(m => m.ComercialEgresosComponent),
+      },
+      // Compat: Presupuesto se movió a su módulo propio /presupuesto (Fase PU). El viejo enlace redirige.
+      { path: 'presupuesto', redirectTo: '/presupuesto', pathMatch: 'full' },
+      {
+        path: 'egresos',
+        loadComponent: () => import('./modules/comercial/pages/comercial-egresos.component').then(m => m.ComercialEgresosComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER)]
+      },
+      {
+        // [IG.2] El otro lado del libro. Permiso PROPIO: hay roles que ven la venta y no el gasto.
+        path: 'ingresos',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-ingresos.component').then(m => m.FinanzasIngresosComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_INCOME_VER)]
+      },
+      {
+        // [CSU.2] Corte de caja POS (cliente CONTADO) → cobro aplicado → arqueo del turno.
+        path: 'cortes-sucursales',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-cortes-sucursales.component').then(m => m.FinanzasCortesSucursalesComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
+      },
+      {
+        // [CSU.32] Facturas de contado por tipo y el rastro de una factura hasta el banco. Mismo permiso que Cortes.
+        path: 'cortes-sucursales/facturas',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-facturas-contado.component').then(m => m.FinanzasFacturasContadoComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
+      },
+      {
+        // [CSU.42] Anexo TF: los tickets de contado que ninguna factura cubrió y su conversión a UD1201. Ver = el permiso
+        // de Cortes; confirmar un día pide FINANCE_CORTES_CONVERTIR (lo revisa la API y la pantalla esconde el botón).
+        path: 'cortes-sucursales/tickets-sin-factura',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-tickets-sin-factura.component').then(m => m.FinanzasTicketsSinFacturaComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
+      },
+      {
+        path: 'egresos/detalle',
+        loadComponent: () => import('./modules/comercial/pages/comercial-egreso-detalle.component').then(m => m.ComercialEgresoDetalleComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER)]
+      },
+      {
+        path: 'bancos',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-bancos.component').then(m => m.FinanzasBancosComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_BANK_VER)]
+      },
+      // `[GZ.5c]` `gastos-tablero` se movió ABAJO, a los hijos del shell de Gastos: estaba
+      // suelta acá, así que la pantalla salía sin la barra de pestañas y sin entrada en
+      // ella — a la única manera de llegar era escribir la URL. La URL no cambia (el shell
+      // tiene `path: ''`), así que los marcadores siguen valiendo.
+      // Las tres rutas viejas quedan como redirect: hay enlaces internos, marcadores del
+      // equipo y links compartidos apuntando ahí. `solicitudes` conserva sus query params
+      // (periodo/etapa/mias/anejas viajan en la URL), y `capturas-sin-folio` aterriza con
+      // su bandeja ya elegida — ahora es una bandeja más del tablero, no una pantalla aparte.
+      //
+      // ⛔ `[GZ.5c]` Los dos apuntaban a `/finanzas/gastos`, que desde `[GX.17]` es la
+      // pantalla de CAPTURA y no entiende ninguno de esos parámetros: un marcador de
+      // `solicitudes?etapa=…` aterrizaba en otra pantalla y los perdía en silencio. El
+      // destino correcto es el tablero, que es lo que esas rutas eran.
+      {
+        path: 'solicitudes',
+        redirectTo: ({ queryParams, fragment }) =>
+          inject(Router).createUrlTree(['/finanzas/gastos-tablero'], { queryParams, fragment: fragment ?? undefined }),
+      },
+      { path: 'capturar-gasto', pathMatch: 'full', redirectTo: 'gastos' },
+      {
+        path: 'capturas-sin-folio',
+        redirectTo: () =>
+          inject(Router).createUrlTree(['/finanzas/gastos-tablero'], { queryParams: { etapa: 'sin_folio' } }),
+      },
+      {
+        path: 'cobranza',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-cobranza.component').then(m => m.FinanzasCobranzaComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_COLLECTIONS_VER)]
+      },
+      {
+        /**
+         * `[CXC.26]` La misma cartera con el DÍA como eje. Va ANTES de `cartera` a secas: con el
+         * matcher de Angular el orden no cambia nada porque los paths son distintos, pero dejarlo
+         * pegado deja ver de un vistazo que son dos vistas del mismo dato.
+         *
+         * ⛔ **Mismo guard, no uno nuevo.** `carteraEntryGuard` exige `FINANCE_RECEIVABLES_VER` y
+         * redirige a Cobranza a quien sólo tenga el permiso de ésa — exactamente lo que hace falta
+         * acá. Un `permissionGuard` propio dejaría a ese usuario con un 403 seco en vez del rebote.
+         *
+         * NO se registra como nodo de `AUTHZ_TREE`: no es un módulo, es una lente de `cartera`
+         * bajo su mismo permiso. Un nodo propio la haría aparecer como proyecto aparte en
+         * «Mi trabajo» y como candidato duplicado del landing de Finanzas (ADR-061).
+         */
+        path: 'cartera/dia',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-cartera-dia.component').then(m => m.FinanzasCarteraDiaComponent),
+        canActivate: [carteraEntryGuard]
+      },
+      {
+        // `[PGP.253]` La cola del gasto que Kepler ya aplicó y nadie pagó. Entre «Mis gastos» —que cierra
+        // el vale cuando Kepler aplica el gasto— y la reposición de Caja General —que empieza cuando existe
+        // el pago `X-D-26`— no había pantalla: 380 gastos vivos sin pago, medidos el 2026-12-04.
+        // El permiso es el de ver los gastos de TODOS: la cola es de toda la empresa, no de quien captura.
+        path: 'gastos-por-pagar',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-gastos-por-pagar.component').then(m => m.FinanzasGastosPorPagarComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER_ALL)]
+      },
       {
         // `[GP.A.4]` Los pedidos de telemarketing por autorizar: otra lente de Cartera, con su mismo guard (ver arriba).
         path: 'cartera/por-autorizar',
@@ -346,15 +959,6 @@ export const routes: Routes = [
         path: 'gastos-tablero',
         loadComponent: () => import('./modules/finanzas/pages/finanzas-solicitudes.component').then(m => m.FinanzasSolicitudesComponent),
         canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER)]
-      },
-      {
-        // `[PGP.253]` La cola del gasto que Kepler ya aplicó y nadie pagó. Entre «Mis gastos» —que cierra
-        // el vale cuando Kepler aplica el gasto— y la reposición de Caja General —que empieza cuando existe
-        // el pago `X-D-26`— no había pantalla: 380 gastos vivos sin pago, medidos el 2026-12-04.
-        // El permiso es el de ver los gastos de TODOS: la cola es de toda la empresa, no de quien captura.
-        path: 'gastos-por-pagar',
-        loadComponent: () => import('./modules/finanzas/pages/finanzas-gastos-por-pagar.component').then(m => m.FinanzasGastosPorPagarComponent),
-        canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER_ALL)]
       },
       {
         // `[PGP.122.10]` Dentro del área de Gastos (antes, hermana suelta): «Registrar o pedir» tiene su pestaña
