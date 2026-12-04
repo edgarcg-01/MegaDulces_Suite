@@ -305,6 +305,18 @@ export const SUITE_SPACES: readonly SuiteSpace[] = [
         source: { status: 'propuesta', cite: 'Edgar 2026-11-03: «un módulo donde le mostremos a las sucursales qué tienen pendiente»' },
       },
       {
+        // `[AU.47]` Su propia tarjeta: dentro del proyecto `sucursal` sólo se llegaba por el menú lateral de Pendientes,
+        // y la encargada no la encontraba desde «Tus espacios».
+        id: 'personal-de-sucursal',
+        kind: 'module',
+        icon: 'pi pi-users',
+        project: 'sucursal',
+        module: 'sucursal-personal',
+        label: 'Personal de la sucursal',
+        group: ['Sucursales'],
+        source: { status: 'propuesta', cite: 'David 2026-12-03: «a las encargadas les aparezcan los de su sucursal para que completen los datos»' },
+      },
+      {
         id: 'transporte-y-embarques',
         kind: 'project',
         project: 'logistica',

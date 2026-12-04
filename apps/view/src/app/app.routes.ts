@@ -5,6 +5,7 @@ import { authGuard } from './core/guards/auth.guard';
 import { aFilaDeSurtido, aSurtirPreventa, mesaSoloConPedido } from './modules/almacen/almacen-pedidos.redirecciones';
 import { permissionGuard, anyPermissionGuard, carteraEntryGuard, gastosAreaEntryGuard, colaboradorGuard, comercialHomeGuard, mktHomeGuard, almacenHomeGuard, logisticaHomeGuard, comprasHomeGuard, finanzasHomeGuard, contabilidadHomeGuard, adminHomeGuard, repartoHomeGuard, telemarketingHomeGuard, preciosHomeGuard, desarrolladoresHomeGuard, servicioHomeGuard, rhHomeGuard, tareasHomeGuard, valesHomeGuard } from './core/guards/permission.guard';
 import { aLaPantallaUnica } from './modules/rh/rh-una-pantalla.guard';
+import { destinoDeSucursal } from './modules/sucursal/sucursal-personal.util';
 import { Permission } from './core/constants/permissions';
 import { PermissionsService } from './core/services/permissions.service';
 
@@ -1236,11 +1237,25 @@ export const routes: Routes = [
     canActivate: [authGuard],
     component: LayoutComponent,
     children: [
-      { path: '', pathMatch: 'full', redirectTo: 'pendientes' },
+      // `[AU.47]` A la primera pantalla que la persona PUEDE abrir: quien sólo registra personal rebotaba en Pendientes.
+      {
+        path: '', pathMatch: 'full',
+        redirectTo: () => {
+          const p = inject(PermissionsService);
+          return destinoDeSucursal((k) => p.has(k));
+        },
+      },
       {
         path: 'pendientes',
         loadComponent: () => import('./modules/sucursal/pages/sucursal-pendientes.component').then(m => m.SucursalPendientesComponent),
         canActivate: [permissionGuard(Permission.SUCURSAL_PENDIENTES_VER)]
+      },
+      // `[AU.46]` Personal de la sucursal: encargados y auxiliares completan a quien checa sin registro y dan de alta a
+      // quien acaba de entrar. La misma llave que exigen los endpoints de `[RH.23]`.
+      {
+        path: 'personal',
+        loadComponent: () => import('./modules/sucursal/pages/sucursal-personal.component').then(m => m.SucursalPersonalComponent),
+        canActivate: [permissionGuard(Permission.HR_PREREGISTRO_CAPTURAR)]
       },
     ]
   },

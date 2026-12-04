@@ -341,3 +341,11 @@ describe('visibleSuiteMap · lo que ve cada persona', () => {
     expect(apc.entries.every((e) => e.entry.crossLink)).toBe(true);
   });
 });
+
+describe('[AU.47] Personal de la sucursal tiene su tarjeta', () => {
+  it('la encargada con la llave del pre-registro la ve; sin ella, no', () => {
+    expect(ids(visibleSuiteMap(con(Permission.HR_PREREGISTRO_CAPTURAR, Permission.SUCURSAL_PENDIENTES_VER), false, 'encargado_tienda')))
+      .toEqual(expect.arrayContaining(['personal-de-sucursal', 'pendientes-de-sucursal']));
+    expect(ids(visibleSuiteMap(con(Permission.SUCURSAL_PENDIENTES_VER), false, 'encargado_tienda'))).not.toContain('personal-de-sucursal');
+  });
+});
