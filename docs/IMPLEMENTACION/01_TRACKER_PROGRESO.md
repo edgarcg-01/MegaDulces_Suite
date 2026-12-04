@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 3904 KB, 16893 líneas, 78 secciones.
+> **Índice navegable** — 3908 KB, 16894 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -22,69 +22,69 @@
 | 5476 | 5538 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
 | 5539 | 5611 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
 | 5612 | 5663 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
-| 5664 | 6682 | 317 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
-| 6683 | 6696 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
-| 6697 | 6721 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
-| 6722 | 6744 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
-| 6745 | 6783 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
-| 6784 | 7817 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
-| 7818 | 8002 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
-| 8003 | 8045 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
-| 8046 | 8123 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
-| 8124 | 8217 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
-| 8218 | 8353 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
-| 8354 | 8370 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
-| 8371 | 8425 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
-| 8426 | 8493 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
-| 8494 | 8746 | 20 | Fase CH — Checadores / Control de asistencia |
-| 8747 | 8812 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
-| 8813 | 8840 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
-| 8841 | 9007 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
-| 9008 | 9036 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
-| 9037 | 9442 | 209 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
-| 9443 | 9505 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
-| 9506 | 9635 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
-| 9636 | 9698 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
-| 9699 | 9859 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
-| 9860 | 9930 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
-| 9931 | 9979 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
-| 9980 | 10012 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
-| 10013 | 11081 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
-| 11082 | 11213 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
-| 11214 | 11267 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
-| 11268 | 11307 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
-| 11308 | 11360 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
-| 11361 | 11427 | 20 | Fase WMS-BI — Análisis BI de Almacén |
-| 11428 | 11590 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
-| 11591 | 11874 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
-| 11875 | 12042 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
-| 12043 | 14473 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
-| 14474 | 14482 | 1 | Fase RR — Ventas por ruta |
-| 14483 | 14802 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
-| 14803 | 14813 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
-| 14814 | 14834 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
-| 14835 | 14845 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
-| 14846 | 14857 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
-| 14858 | 14917 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
-| 14918 | 15345 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
-| 15346 | 15360 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
-| 15361 | 15402 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
-| 15403 | 15570 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
-| 15571 | 15602 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
-| 15603 | 15907 | 90 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 15908 | 15980 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 15981 | 15989 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 15990 | 16111 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 16118 | 16127 | 1 | 📝 Convenciones |
-| 16128 | 16165 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16166 | 16184 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16185 | 16237 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16238 | 16675 | 171 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 16676 | 16706 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 16707 | 16728 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 16729 | 16778 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 16779 | 16830 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 16831 | 16983 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 5664 | 6683 | 320 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6684 | 6697 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6698 | 6722 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 6723 | 6745 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 6746 | 6784 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 6785 | 7818 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 7819 | 8003 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 8004 | 8046 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 8047 | 8124 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 8125 | 8218 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 8219 | 8354 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8355 | 8371 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8372 | 8426 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8427 | 8494 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8495 | 8747 | 20 | Fase CH — Checadores / Control de asistencia |
+| 8748 | 8813 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 8814 | 8841 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 8842 | 9008 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 9009 | 9037 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 9038 | 9443 | 209 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9444 | 9506 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9507 | 9636 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9637 | 9699 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9700 | 9860 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 9861 | 9931 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 9932 | 9980 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 9981 | 10013 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 10014 | 11082 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 11083 | 11214 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 11215 | 11268 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 11269 | 11308 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11309 | 11361 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11362 | 11428 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11429 | 11591 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11592 | 11875 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 11876 | 12043 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 12044 | 14474 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14475 | 14483 | 1 | Fase RR — Ventas por ruta |
+| 14484 | 14803 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 14804 | 14814 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 14815 | 14835 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 14836 | 14846 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 14847 | 14858 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 14859 | 14918 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 14919 | 15346 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15347 | 15361 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15362 | 15403 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15404 | 15571 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15572 | 15603 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15604 | 15908 | 93 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 15909 | 15981 | 101 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 15982 | 15990 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 15991 | 16112 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16119 | 16128 | 1 | 📝 Convenciones |
+| 16129 | 16166 | 16 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16167 | 16185 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16186 | 16238 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16239 | 16676 | 171 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16677 | 16707 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16708 | 16729 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 16730 | 16779 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 16780 | 16831 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 16832 | 16984 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -6115,6 +6115,7 @@ cerrados con `validated_by = 'Claude Vision'`.
   - [ ] **[PQ.3.10.2]** 🧪 (2026-12-01, anexo C §10.24, DC55–DC56) **El acuerdo de Mercadotecnia, ligado a su MKTN001**: Francisco pidió validar que los acuerdos de Mercadotecnia de Citas estuvieran ligados a los MKTN001 de Promociones MKT; medido en prod: no lo estaban (ninguna columna une `supplier_agreements` con `promo_agreements`; DC46 lo dejó para un segundo tramo), 0 MKTN001 y sin alta en pantalla en MKT (`[MKT.41]` sin código), y el alta de `[MKT.1]` no escribe `supplier_id`. Se construyó del lado de Compras, sin tocar el módulo de MKT: mig `20261201194218` (`promo_agreement_id` + quién y cuándo, llave con `ON DELETE SET NULL`, CHECK sólo Mercadotecnia, índice único: un MKTN001 cumple a lo más un acuerdo); dominio de la liga; `GET/POST …/acuerdos/:id/mktn001` y `…/mktn001/quitar` con las llaves de Citas; el detalle del acuerdo dice su MKTN001 o por qué no hay qué ligar y deja ligarlo; Citas lo dice en el renglón; el plan cuenta los ligados; la ficha de Revisión cuenta el MKTN001 sin clave que cumple un acuerdo del proveedor (y ya no los borrados). DC56: se cumple a mano, con nota. Dominio 14 ✔ · API 37/0 contra Postgres · 9/9 mutantes · regresión Acuerdos 47/0, Plan 21/0, Revisión 45/0 · vista 71 ✔ y 5/5 mutantes · `check:pantalla` 0. **Prueba visual ✔ 76 ✓ · 0 ✗ (con permiso de Francisco, 2026-12-01, copia limpia de `origin/main` + los dos commits contra Docker: escritorio, Fold 7, celular y oscuro)**: ligar y quitar por la pantalla, la lista para elegir (mismo proveedor primero, el único ya elegido, el buscador), el renglón de Citas, Dirección sin ligar y con su liga a Promociones MKT, 44 px al dedo, contraste ≥ 4.5:1, nada se sale de lado. Migración antes de soltar. Para MKT: §10.24 (nacer ligada, guardar `supplier_id`, abrir por id).
   - [ ] **[PQ.3.11]** 🧪 (2026-11-30, **prueba visual ✔ 85 ✓ · 0 ✗** con permiso de Francisco, desde una copia limpia de HEAD contra Docker: escritorio, Fold 7, celular y oscuro; la respuesta, las cifras, el orden (falta primero), «Fuera del 80 %», el plan abierto (reuniones, avance por área, sus 4 acuerdos sin el de la revisión), el año 2027 en la dirección, «Ver sus acuerdos en la lista» con la clave en el buscador, y **agendar el plan por la pantalla**: Citas abre con proveedor, «Plan de trabajo» y el año, se guarda y el plan queda «Agendado» (API: faltan uno menos); Dirección ve sin agendar. Encontró: en el plan abierto lo acordado salía al final, debajo de su estado y su responsable → lo acordado primero) — antes: 🔨 (2026-11-30, **C1–C3 en commits locales**: C1 dominio 10 pruebas y 6 mutantes en rojo; C2 `GET …/acuerdos/plan?anio=` 21/0 contra Postgres como `app_runtime` (el 80 % sale del MISMO cálculo de la Revisión, `universoConPeso`, extraído de su repositorio; Revisión 45/0, Acuerdos 46/0 y Venta 20/0 siguen en verde), 7 mutantes del repositorio en rojo (uno sobrevivió —la reunión cancelada— y la prueba se cerró); C3 la vista «Plan de trabajo» en Acuerdos (`?modo=plan&anio=`) y Citas acepta `&anio=`, 1,248 pruebas del módulo, check:pantalla 0 fallas, plantillas tipadas con su negativa. **Sin validación visual**; el PR va después de #658) — (2026-11-30, anexo C §10.23, DC53 y DC54: medido 0 reuniones, 0 acuerdos y 0 MKTN001 en prod; el plan se le debe al 80 % de la compra (la misma regla de la Revisión) y su avance cuenta sólo los acuerdos de sus reuniones de plan de ese año; vista «Plan de trabajo» en Acuerdos con `GET compras/proveedores/acuerdos/plan?anio=`; la liga con MKTN001 se declara (DC46)) — antes: ⬜ (2026-11-20, anexo C §9.4, DC12) Plan de trabajo anual por proveedor con acuerdos por área; MKT ligado a MKTN001 (0 acuerdos capturados hoy) — C1→C3. Vive en «Acuerdos» (DC32).
   - [ ] **[PQ.3.12]** 🧪 (2026-12-02, anexo C §9.5 y §10.26, DC13, DC42 y DC61–DC64) **La invitación de Citas por correo y «agregar a mi calendario»**: medido antes: el correo de la Suite nunca ha salido (143 intentos, 143 fallas, falta la contraseña de aplicación de Google: regla 7, Sistemas), 1 de las 18 personas de Citas tiene correo y las 18 lo pueden registrar en Mesa de Servicio. Francisco decidió: el calendario sirve hoy y el correo se enciende solo (DC61), a quién le llega (DC62), cada quien escribe su correo (DC63), la invitación se actualiza sola (DC64). Mig `20261202160634` (el correo del proveedor en su renglón y el registro de invitaciones, que sólo crece); `armarIcs` en `platform-core` (RFC 5545); el puerto de correo con `calendario` (aditivo); la invitación sale después de guardar y nunca frena la reunión; `GET :id/calendario` y `POST :id/invitacion`; la sección «Invitación por correo» en el detalle. Dominio y .ics ✔ · API 43/0 contra Postgres · 17/17 mutantes · vista 10/10. **Prueba visual 121/0** (escritorio, Fold 7, celular, oscuro; correo a un servidor falso local, primero como Google sin contraseña de aplicación y después aceptando): encontró y se arregló que la secuencia no subía en una reunión de antes de PQ.3.12, que quien la recibió por «mandarla otra vez» y se quitó no recibía su cancelación, el título distinto, lo que pasó dicho dos veces y «No le llega» en una cancelada. Migración antes de soltar.
+- [ ] **[PQ.3.12.1]** 🧪 (2026-12-04, anexo C §10.26, DC62 y DC64) **La visita elegida en «Visitas por WhatsApp» también manda la invitación por correo**: pedido de Francisco. «Eligió este» agendaba con el `agendar` del repositorio de Citas (en la transacción que cierra la oferta) y la invitación vive en el servicio de Citas: la visita quedaba en la agenda sin invitación. Ahora, después de guardar y sin frenar la visita, sale la de Citas («agendada», `REQUEST`) a quien recibe y a quien la marcó; del ejecutivo, que sólo tiene WhatsApp, se dice que no le llega (si se le escribe su correo en Citas, el cambio se la manda). El módulo de Citas exporta su invitación y el de Visitas lo importa (una sola instancia, ADR-056); el aviso de «Eligió este» dice qué pasó con el correo, con la frase de Citas. Arranque y unitarias ✔ · API **53/0** contra Postgres, con el contenedor REAL de Nest (la invitación es `@Optional`: sin exportarla, Nest inyectaría nada sin avisar) · **7 de 7 mutantes** en rojo (11 cruces) · vista 19/19 · **prueba visual 74/0** (2026-12-04; escritorio, Fold 7, celular, oscuro y Dirección, sobre el árbol de #685 + este cambio; correo a un servidor falso local que acepta y que rechaza como Google: el aviso, el detalle, la base y cada `.ics`). Sin migración nueva (usa la de PQ.3.12): va con #685 o después de él.
   - [ ] **[PQ.3.13]** 🧪 (2026-12-01, anexo C §10.4 y §10.25, DC20–DC21 y DC57–DC60) **Visitas por WhatsApp**: medido antes: Citas con 4 días de uso, 15 personas agendan, 0 horarios de visita y 0 ofertas; del ejecutivo nada (Kepler `kdxd.c7`, forma de teléfono en 146 de 1,044 claves, sin probar de quién es). Francisco decidió: lo ofrecido se aparta y la oferta se vence sola (DC57), un ejecutivo por proveedor (DC58), 1 h · 1 h 30 · 2 h (DC59), los tres primeros huecos desde mañana (DC60). Mig `20261201220849` (horario, ejecutivo, oferta y sus horarios; RLS, sin DELETE); dominio puro (horario, huecos, oferta, vencida); `compras/proveedores/visitas` con las llaves de Citas (huecos en el servidor con candado por quien recibe; elegir agenda con el `agendar` de Citas); la tercera vista de Citas con «Ofrecer horarios», «Pedir visita», mi horario, «Eligió este» y cancelar con nota; «Pedir visita por WhatsApp» desde Revisión y desde un acuerdo; `ligaWhatsApp`/`normalizarWhatsApp` reusados de `libs`. Dominio 19 + arranque 13 ✔ · API 45/0 contra Postgres · 11/11 mutantes · vista 6/6 · `check:pantalla` 0. **Prueba visual 115/0** (2026-12-02; escritorio, Fold 7, celular y oscuro, sobre origin/main): arregló «Ver la visita» (el enlace a la misma página no abría el detalle), el horario que veía Dirección, 44 px y texto centrado en los campos táctiles y «Se agendó el …». Migración antes de soltar.
   - [x] **[PQ.3.14]** ✅ (en prod 2026-11-21: #591, merge `eaabd6767`; prod sirve `d7cf82d08`, que lo contiene — medido 2026-11-22) (2026-11-21, anexo C §10.8: sin vista nueva ni migración — la MISMA consulta de actividad del calendario leída 12 meses, 1.2 s en prod con 340 claves, y una función pura; dominio 29 ✔ con 5 mutantes en rojo; vista 21 ✔ y componente 8 ✔ con 3 mutantes; `test-newdb-pq3-4` 41 ✓ contra Postgres real; negativa: la consulta rota a propósito se DECLARA no medida y la transacción sigue viva; `nx build view` ✓; prueba visual de punta a punta en 3 perfiles contra Docker local, 0 fallas: encontró y se corrigió la celda «Kepler propone» en columnas en el celular y el detalle que se abría encima tras aceptar cada propuesta) «Sin regla» propone la regla **de sucursal** donde el proveedor pasa, se le pide y entrega el mismo día: ≥ 8 días en 12 meses, ≥ 70 % el mismo día, periodo = mediana 7/14/21/28 (cada 14 = «un viernes sí y otro no») y **sigue con ese ritmo** (≥ la mitad en las últimas 13 semanas: el control con `estadoDeRegla` tumbó un par con racha de abril que habría amanecido rezagado 97 de 100 días). Fuera del CEDIS (R7). En prod hoy: **12 reglas para 10 proveedores**. Un clic abre el formulario lleno (sucursal, patrón, fecha base de ESA sucursal, evidencia en una frase). Definir antes la corporativa NO borra la propuesta de sucursal (lista `dia_fijo_pendiente`, no cuenta como «sin regla») — C1→C3.
   - [x] **[PQ.3.15]** ✅ (en prod 2026-11-24: #617, squash `b995d6a2a`; `/api/health` sirve `b995d6a2a` y la migración `20261124133043` está aplicada (batch 1248) con sus 3 columnas — medido en sólo lectura; todavía ninguna de las 16 reglas vivas usa «cada N semanas» ni «una vez al mes») (2026-11-24, anexo C §10.9 y §10.12, DC29) **La cadencia de «días de la semana»**: cada semana, cada 2, 3 o 6 semanas a partir de una fecha («A partir del»; antes de ella no hay revisiones y no se mueve con la actividad de Kepler) o una vez al mes (el 1º, 2º, 3º, 4º o último de ese día). Migración `20261124133043` (3 columnas + CHECK con las listas del contrato). El día fijo «un viernes sí y otro no» abre como viernes cada 2 semanas desde la última actividad de esa sucursal. Contrato 20 ✔ nuevas (negativa: una regla de cada semana no cambia ni una fecha), CHECK probado contra Postgres real (6 rechazos 23514), mutante en rojo. Criterio cumplido: las 3 quincenales de día fijo de la hoja dan **7 de 7** (antes 0 de 7), como prueba del contrato. Prueba visual ✔ (anexo C §10.12: 3 perfiles y oscuro, 0 errores de consola). **Falta:** el PR y aplicar la migración ANTES de soltar — C0→C3.

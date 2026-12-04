@@ -9,5 +9,7 @@ import { SupplierMeetingInvitationsService } from './supplier-meetings.invitacio
   controllers: [SupplierMeetingsController],
   // [PQ.3.12] La invitación por correo: MAILER_PORT viene del módulo global de correo (apagado sin credenciales).
   providers: [SupplierMeetingsService, SupplierMeetingInvitationsService],
+  // [PQ.3.12.1] Visitas por WhatsApp la usa al agendar la visita elegida.
+  exports: [SupplierMeetingInvitationsService],
 })
 export class SupplierMeetingsModule {}

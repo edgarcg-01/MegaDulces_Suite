@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Proveedores › Citas › Visitas por WhatsApp: la visita elegida también manda la invitación por correo (PQ.3.12.1 · 2026-12-04 · en código, sin soltar)
+- **«Eligió este» manda la invitación de Citas** a quien recibe la visita y a quien la marcó, igual que «Agendar» en Citas. La visita nunca se frena por el correo.
+- **El aviso de «Eligió este» dice qué pasó con el correo** («La invitación salió a 2 personas.» o por qué no salió). Llega a quien tenga correo registrado.
+- **Al ejecutivo del proveedor no le llega** (sólo tenemos su WhatsApp) y así se dice; si se le escribe su correo en la reunión de Citas, el cambio se la manda.
+- Internal: el módulo de Citas exporta `SupplierMeetingInvitationsService` y el de Visitas lo importa (una sola instancia); `SupplierVisitsService.elegir` invita después de guardar. Sin migración nueva (usa la de PQ.3.12).
+
 ### Fixed — Traspasos: el aviso de «escritura apagada» era lo menos legible de la pantalla (CB.97.1 · 2026-12-03 · en prod)
 - El renglón que dice si la escritura a Kepler está encendida o apagada se pintaba en ámbar sobre blanco: **2.15 a 1 de contraste**, por debajo del mínimo accesible de 4.5. Justo el dato que hay que poder leer de un vistazo. Ahora da **7.09**.
 - El mismo ámbar sigue en el borde y en los iconos, donde sí corresponde: lo que cambia es el color del **texto**.
@@ -52,7 +58,7 @@
 - **Si vas a la reunión y no tienes correo, la Suite te lo pide ahí mismo**, una vez. Se guarda en tu usuario (la misma fuente que los avisos de Mesa de Servicio).
 - **En «Agendar», el correo (opcional) de quien va por el proveedor.** Al guardar, el aviso dice qué pasó con la invitación.
 - **Cuando el correo funcione:** la invitación llega con «Sí / No / Quizás»; reprogramar mueve la cita en el calendario (no la duplica), confirmar la confirma, cancelar la quita y a quien se quitó de la reunión le llega su cancelación. Una reunión nunca se frena por la invitación.
-- **Hoy el correo de la Suite no sale** (falta la contraseña de aplicación de Google; la pone Sistemas): cada invitación lo dice.
+- **El correo de la Suite ya sale** (desde el 3-dic, `OBS.0.2`): al soltar, la invitación llega de verdad a quien tenga correo registrado. Si un día falla, cada invitación dice por qué.
 - Quién entra: las llaves de Citas, sin llaves nuevas.
 - Internal: migración `20261202160634` — `commercial.supplier_meeting_participants.email` (nula, sólo del proveedor) y `commercial.supplier_meeting_invitations` (cada intento; `tenant_id`, auditoría, RLS forzado, `app_runtime` sólo agrega). `armarIcs` (RFC 5545) en `platform-core`; `MailerPort.calendario` y `remitente()` (aditivos). Rutas `GET compras/proveedores/citas/:id/calendario` y `POST …/:id/invitacion`.
 

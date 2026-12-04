@@ -18,9 +18,13 @@
  *  5. Cancelar con nota libera sus horarios; sin nota (400); otra vez (409).
  *  6. La lista; el contacto con los teléfonos de Kepler (`kdxd.c7`); la base como última palabra (CHECK, índice único y
  *     sin DELETE para app_runtime); RLS con otro tenant; `design:paramtypes` del servicio.
+ *  7. `[PQ.3.12.1]` «Eligió este» manda la invitación de Citas por correo (anexo C §10.26, DC62/DC64): a quien recibe y a
+ *     quien marcó, con el `.ics` de esa visita; del ejecutivo (sólo WhatsApp) se dice que no le llega; si Google la
+ *     rechaza o el correo está apagado, la visita queda agendada igual y se dice por qué. Y el contenedor REAL de Nest
+ *     le da a Visitas la misma invitación de Citas (es `@Optional`: si faltara, el correo dejaría de salir sin avisar).
  *
  * Todo dentro de una transacción que se REVIERTE: no deja filas. ⚠️ Sin las tablas (migraciones 20261125203927,
- * 20261126232231 y 20261201220849 sin aplicar) sale con 2 = NO MEDIDO.
+ * 20261126232231, 20261201220849 y 20261202160634 sin aplicar) sale con 2 = NO MEDIDO.
  * ⛔ Escribe (aunque revierta): exige `assert-safe-target`, nunca contra producción.
  */
 const path = require('path');
@@ -31,6 +35,8 @@ const { noMedido, correr } = require('./_lib/no-medido');
 const RAIZ = path.resolve(__dirname, '..', '..');
 let SV;
 let SC;
+let SI;
+let SM;
 try {
   require('reflect-metadata');
   require('ts-node').register({ transpileOnly: true, skipProject: true,
@@ -40,6 +46,8 @@ try {
   require('tsconfig-paths').register({ baseUrl: RAIZ, paths: base.compilerOptions.paths });
   SV = require(path.join(RAIZ, 'libs/commercial/src/lib/supplier-visits/supplier-visits.service.ts'));
   SC = require(path.join(RAIZ, 'libs/commercial/src/lib/supplier-meetings/supplier-meetings.service.ts'));
+  SI = require(path.join(RAIZ, 'libs/commercial/src/lib/supplier-meetings/supplier-meetings.invitacion.service.ts'));
+  SM = require(path.join(RAIZ, 'libs/commercial/src/lib/supplier-visits/supplier-visits.module.ts'));
 } catch (e) {
   noMedido(`no se pudo cargar el repositorio con ts-node: ${e.message}`);
 }
@@ -54,14 +62,51 @@ const check = (desc, cond, detalle) => {
   else { ko += 1; console.log(`  ✗ ${desc}${detalle !== undefined ? `  → ${JSON.stringify(detalle)}` : ''}`); }
 };
 
+/** [PQ.3.12.1] El doble del correo (como en la prueba de PQ.3.12): `modo` = 'bien' | 'google'. Guarda lo que se le pidió. */
+function correoDoble() {
+  const c = {
+    modo: 'bien', mandados: [],
+    isConfigured: () => true,
+    remitente: () => 'suite@prueba.mx',
+    send: async (msg) => {
+      c.mandados.push(msg);
+      if (c.modo === 'google') return { ok: false, error: 'Invalid login: 534-5.7.9 Application-specific password required.' };
+      return { ok: true };
+    },
+  };
+  return c;
+}
+
 correr(async () => {
   console.log('\n[PQ.3.13] Visitas por WhatsApp · la API — Postgres real\n');
   const hay = (await knex.raw(`SELECT to_regclass('commercial.supplier_meetings') IS NOT NULL AND to_regclass('commercial.supplier_agreements') IS NOT NULL
-                                    AND to_regclass('commercial.supplier_visit_offers') IS NOT NULL AS ok`)).rows[0].ok;
-  if (!hay) { await knex.destroy(); noMedido('faltan supplier_meetings / supplier_agreements / supplier_visit_offers (migración 20261201220849 sin aplicar)'); return; }
+                                    AND to_regclass('commercial.supplier_visit_offers') IS NOT NULL
+                                    AND to_regclass('commercial.supplier_meeting_invitations') IS NOT NULL AS ok`)).rows[0].ok;
+  if (!hay) { await knex.destroy(); noMedido('faltan supplier_meetings / supplier_agreements / supplier_visit_offers / supplier_meeting_invitations (migraciones 20261201220849 o 20261202160634 sin aplicar)'); return; }
 
   const tipos = (Reflect.getMetadata('design:paramtypes', SV.SupplierVisitsService) || []).map((t) => t && t.name);
-  check('design:paramtypes del servicio = [TenantKnexService, TenantContextService]', JSON.stringify(tipos) === JSON.stringify(['TenantKnexService', 'TenantContextService']), tipos);
+  check('design:paramtypes del servicio = [TenantKnexService, TenantContextService, SupplierMeetingInvitationsService]',
+    JSON.stringify(tipos) === JSON.stringify(['TenantKnexService', 'TenantContextService', 'SupplierMeetingInvitationsService']), tipos);
+
+  // [PQ.3.12.1] El contenedor REAL de Nest (sin HTTP ni base: la plataforma son dobles). La invitación es `@Optional`: si
+  // el módulo de Citas no la exportara, Nest inyectaría nada SIN avisar y el correo de las visitas dejaría de salir.
+  {
+    const { Test } = require('@nestjs/testing');
+    const { Global, Module } = require('@nestjs/common');
+    const PC = require('@megadulces/platform-core');
+    const { MAILER_PORT } = require('@megadulces/contracts');
+    const cartero = { isConfigured: () => false };
+    class PlataformaDoble {}
+    const dobles = [{ provide: PC.TenantKnexService, useValue: {} }, { provide: PC.TenantContextService, useValue: {} }, { provide: MAILER_PORT, useValue: cartero }];
+    Module({ providers: dobles, exports: dobles.map((d) => d.provide) })(PlataformaDoble);
+    Global()(PlataformaDoble);
+    const ref = await Test.createTestingModule({ imports: [PlataformaDoble, SM.SupplierVisitsModule] }).compile();
+    const inv = ref.get(SV.SupplierVisitsService).invitaciones;
+    const deCitas = ref.get(SC.SupplierMeetingsService, { strict: false }).invitaciones;
+    check('Nest arma Visitas con la invitación de Citas (la MISMA instancia, con el correo de la plataforma)',
+      inv instanceof SI.SupplierMeetingInvitationsService && inv === deCitas && inv.mailer === cartero, { inv: inv && inv.constructor.name, misma: inv === deCitas });
+    await ref.close();
+  }
 
   const trx = await knex.transaction();
   try {
@@ -74,11 +119,13 @@ correr(async () => {
     const rol = async (role_name, permissions) => trx('identity.role_permissions').insert({ tenant_id: TENANT, role_name, permissions });
     await rol('pq313_agenda', { COMPRAS_CITAS_AGENDAR: true });
     await rol('pq313_ver', { COMPRAS_CITAS_VER: true });
-    const persona = async (username, nombre, role_name, activo = true) => {
-      const [u] = await trx('identity.users').insert({ tenant_id: TENANT, username, nombre, role_name, activo, password_hash: '!sin-acceso-prueba' }).returning('id');
+    const persona = async (username, nombre, role_name, activo = true, email = null) => {
+      const [u] = await trx('identity.users').insert({ tenant_id: TENANT, username, nombre, role_name, activo, email, password_hash: '!sin-acceso-prueba' }).returning('id');
       return u.id ?? u;
     };
-    const ANA = await persona('pq313_ana', 'Prueba Ana Compras', 'pq313_agenda');
+    // [PQ.3.12.1] Ana (recibe las visitas) y Carla (marca «Eligió este», organiza) con correo: la invitación les llega.
+    const ANA = await persona('pq313_ana', 'Prueba Ana Compras', 'pq313_agenda', true, 'ana.pq313@megadulces.test');
+    const CARLA = await persona('pq313_carla', 'Prueba Carla Compras', 'pq313_agenda', true, 'carla.pq313@megadulces.test');
     const LUIS = await persona('pq313_luis', 'Prueba Luis Sin Horario', 'pq313_agenda');
     const DIRE = await persona('pq313_dire', 'Prueba Dirección', 'pq313_ver');
     await trx('catalog.suppliers').insert({ tenant_id: TENANT, code: 'PQ313A', name: 'PRUEBA VISITAS DULCERIA ALFA' });
@@ -205,6 +252,53 @@ correr(async () => {
     } else {
       check('teléfonos de Kepler: la base local no trae kdxd (NO MEDIDO aquí)', true);
     }
+
+    // 7. [PQ.3.12.1] «Eligió este» manda la invitación de Citas. Antes no salía: agenda con el `agendar` del repositorio,
+    //    no con el servicio. El servicio armado a mano SIN invitación (el de arriba) no registra nada.
+    const registro = async (id) => (await trx.raw(`SELECT reason, method, sequence, status, recipients, missing, error, created_by
+      FROM commercial.supplier_meeting_invitations WHERE meeting_id = ? ORDER BY orden`, [id])).rows;
+    check('sin el servicio de invitación (armado a mano), «Eligió este» agenda y no registra invitación', E.invitacion === null && (await registro(E.id)).length === 0, E.invitacion);
+    const correo = correoDoble();
+    const conCorreo = new SV.SupplierVisitsService(run, ctx, new SI.SupplierMeetingInvitationsService(run, ctx, correo));
+    const carla = { userId: CARLA, username: 'pq313_carla' };
+    const ofrecerA = (code, name) => svc.ofrecer(ana, { supplier_code: code, kind: 'executive', origin: 'supplier', executive: { name } });
+    const sinArroba = (x) => !JSON.stringify(x).includes('@');
+
+    correo.modo = 'bien';
+    const O4 = await ofrecerA('PQ313A', 'Ejecutivo PQ313 Nuevo');
+    const E4 = await conCorreo.elegir(carla, O4.id, { slot_id: O4.horarios[0].id });
+    const R4 = await registro(E4.id);
+    const m4 = correo.mandados[0];
+    const ics4 = (m4?.calendario?.ics ?? '').replace(/\r\n /g, '');
+    const para4 = R4[0] ? R4[0].recipients.map((x) => x.correo).sort() : [];
+    check('elegir con el correo funcionando: UNA invitación (agendada, REQUEST, secuencia 0) a quien recibe y a quien organiza',
+      R4.length === 1 && R4[0].reason === 'agendada' && R4[0].method === 'REQUEST' && Number(R4[0].sequence) === 0 && R4[0].status === 'sent'
+        && JSON.stringify(para4) === JSON.stringify(['ana.pq313@megadulces.test', 'carla.pq313@megadulces.test']) && R4[0].created_by === CARLA, R4);
+    const falta4 = (R4[0]?.missing ?? []).map((x) => `${x.lado}:${x.nombre}`); // jsonb no guarda el orden de las llaves
+    check('del ejecutivo (sólo tiene WhatsApp) queda dicho que no le llega', JSON.stringify(falta4) === JSON.stringify(['supplier:Ejecutivo PQ313 Nuevo']), R4[0]?.missing);
+    check('el correo: a los dos, con el .ics de ESTA visita (su UID, confirmada, organiza quien la marcó)',
+      correo.mandados.length === 1 && JSON.stringify([...m4.to].sort()) === JSON.stringify(para4) && m4.subject.startsWith('Invitación: ')
+        && m4.calendario.metodo === 'REQUEST' && ics4.includes(`UID:cita-${E4.id}@megadulcessuite.com`) && ics4.includes('STATUS:CONFIRMED')
+        && ics4.includes('ORGANIZER;CN="Prueba Carla Compras":mailto:carla.pq313@megadulces.test'), { to: m4?.to, subject: m4?.subject });
+    check('la respuesta de «Eligió este» dice lo que pasó, sin publicar un correo; la oferta quedó agendada',
+      E4.invitacion?.estado === 'sent' && E4.invitacion.motivo === 'agendada' && E4.invitacion.a.length === 2 && sinArroba(E4.invitacion)
+        && E4.oferta.status === 'scheduled' && E4.oferta.meeting_id === E4.id, E4.invitacion);
+
+    correo.modo = 'google';
+    const O5 = await ofrecerA('PQ313B', 'Ejecutivo Beta');
+    const E5 = await conCorreo.elegir(carla, O5.id, { slot_id: O5.horarios[0].id });
+    const m5 = (await trx.raw(`SELECT status FROM commercial.supplier_meetings WHERE id = ?`, [E5.id])).rows[0];
+    check('Google rechaza el correo: la visita queda agendada igual y la invitación dice por qué, en palabras',
+      E5.oferta.status === 'scheduled' && m5?.status === 'scheduled' && E5.invitacion?.estado === 'failed'
+        && E5.invitacion.por_que === 'el correo de la Suite no tiene su contraseña de aplicación de Google (lo arregla Sistemas)' && sinArroba(E5.invitacion), { m5, inv: E5.invitacion });
+
+    const apagado = new SV.SupplierVisitsService(run, ctx, new SI.SupplierMeetingInvitationsService(run, ctx, undefined));
+    const antes = correo.mandados.length;
+    const O6 = await ofrecerA('PQ313B', 'Ejecutivo Beta');
+    const E6 = await apagado.elegir(carla, O6.id, { slot_id: O6.horarios[0].id });
+    const R6 = await registro(E6.id);
+    check('con el correo apagado (como hoy en prod): se registra «apagado» a quién se le iba a mandar, y no se manda nada',
+      E6.invitacion?.estado === 'off' && R6.length === 1 && R6[0].status === 'off' && R6[0].recipients.length === 2 && correo.mandados.length === antes, { inv: E6.invitacion, R6 });
 
     // La base, última palabra.
     const directo = async (desc, sql, b, codigo) => { const r = await rechazo(() => trx.raw(sql, b)); check(`base · ${desc} (${codigo})`, r.startsWith(codigo), r); };
