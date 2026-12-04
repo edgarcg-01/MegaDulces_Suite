@@ -4,6 +4,7 @@ import { isPlatformAdminRole, Permission, RequireAnyPermission, RequirePermissio
 import type {
   AcreedorDeGasto, CatalogoDeLaSolicitud, CrearSolicitudGastoDto, DetalleDeLaSolicitud, DisponibilidadDeLaSolicitud, DuplicadoProbable,
   EstadoKeplerDeLaSolicitud, SolicitudKeplerCancelada, CancelacionDeSolicitudDisponible, LecturaDelComprobante, LecturaDelFormatoDePago, PrecargaDeLaSolicitud, SolicitudGastoCreada, SucursalesAbiertasDeLaSolicitud,
+  ReciboDeLaFactura,
 } from '@megadulces/contracts';
 
 import { SolicitudGastoService } from './solicitud-gasto.service';
@@ -56,6 +57,13 @@ export class SolicitudGastoController {
   @ApiOperation({ summary: '[PGP.122] Lee el comprobante ya subido y PROPONE: importe, IVA, fecha, folio, el acreedor por RFC y la factura del SAT. Nunca decide.' })
   leerComprobante(@Body() body: { sucursal: string; archivo: { public_id?: string; url?: string; kind?: string } }): Promise<LecturaDelComprobante> {
     return this.svc.leerComprobante(body?.sucursal, body?.archivo ?? {});
+  }
+
+  @Get('recibo-de-impuesto')
+  @RequireAnyPermission(Permission.FINANCE_EXPENSES_VER, Permission.FINANCE_EXPENSES_CAPTURAR)
+  @ApiOperation({ summary: '[PGP.122.20] ¿La factura del SAT (por su UUID) es el recibo de un impuesto ya pagado? Si lo es, su solicitud en Kepler (con su gasto). La misma regla con la que crear la rechaza (DS69).' })
+  reciboDeImpuesto(@Query('sucursal') sucursal: string, @Query('uuid') uuid: string): Promise<ReciboDeLaFactura> {
+    return this.svc.reciboDeFactura(sucursal, uuid);
   }
 
   @Post('leer-formato-de-pago')

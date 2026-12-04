@@ -128,6 +128,8 @@ const LUGAR_DEL_FALTANTE: Record<FaltanteSolicitudId, { orden: number; id: strin
   activo: { orden: 42, id: 'pg-que' },
   // [PGP.122.19] Lo que falta del impuesto se corrige en el documento de la autoridad (el bloque 2 en ese modo).
   impuesto: { orden: 25, id: 'pg-imp-doc-t' },
+  // [PGP.122.20] Al aviso del recibo, no al título del bloque: con el bloque centrado, el aviso quedaba bajo la barra (prueba visual).
+  recibo: { orden: 29, id: 'pg-recibo' },
 };
 
 /**
