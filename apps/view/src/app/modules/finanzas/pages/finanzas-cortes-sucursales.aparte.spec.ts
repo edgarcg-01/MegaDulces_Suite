@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting, type TestRequest } fro
 import { provideRouter } from '@angular/router';
 import type { CobroLlegada, CorteCobro, CorteLlegada, CorteRow, CortesLlegadaAnexo, CortesSucursalesResponse } from '@megadulces/contracts';
 import { PermissionsService } from '../../../core/services/permissions.service';
-import { FinanzasCortesSucursalesComponent } from './finanzas-cortes-sucursales.component';
+import { FinanzasCortesSucursalesComponent, fraseDelPeriodo, type TrozoFrase } from './finanzas-cortes-sucursales.component';
 import { aplicarAnexo } from './cortes-sucursales.shared';
 
 /**
@@ -109,6 +109,9 @@ describe('[CSU.33] la pantalla pide la lista y su anexo en paralelo', () => {
     expect(c.anexo()).toBe('midiendo');
     expect(c.cortes()).toHaveLength(2);
     expect(kpi('Llegó a la empresa')).toContain('Midiendo…');
+    expect(kpi('Llegó a la empresa')).toContain('midiendo cuánto llegó y cuánto queda por saber');
+    expect(kpi('Sin cuadrar')).toContain('midiendo la venta sin forma de pago');
+    expect(kpi('Sin cuadrar')).not.toContain('corte, cajero o desglose');
     expect(texto()).toContain('Midiendo si ese dinero ya llegó al banco o a Caja General');
     expect(texto()).not.toContain('No se pudo medir');
     expect(texto()).not.toContain('no se pudo medir');
@@ -122,8 +125,10 @@ describe('[CSU.33] la pantalla pide la lista y su anexo en paralelo', () => {
     const { lista, anexo, el, render } = montar();
     lista().flush(LISTA()); render();
     const reservas = [...el.querySelectorAll('.cs-respuesta .cs-reserva')];
-    expect(reservas).toHaveLength(2); // la llegada (por saber y sin conciliar) y la venta sin forma de pago
+    expect(reservas.length).toBeGreaterThanOrEqual(2); // la llegada (por saber y sin conciliar) y la venta sin forma de pago
     for (const r of reservas) expect(r.getAttribute('aria-hidden')).toBe('true');
+    // [CSU.33b] cada número que la frase medida vuelve enlace se reserva con la caja del enlace (44 px al dedo)
+    expect(el.querySelectorAll('.cs-respuesta .cs-reserva.cs-reserva-cifra')).toHaveLength(3);
     anexo().flush(ANEXO()); render();
     expect(el.querySelectorAll('.cs-reserva')).toHaveLength(0);
   });
@@ -209,5 +214,115 @@ describe('[CSU.33] la pantalla pide la lista y su anexo en paralelo', () => {
     expect(c.selCorte()?.llegada?.estado).toBe('llego');
     expect(texto()).toContain('En el banco');
     expect(texto()).not.toContain('Midiendo si llegó…');
+  });
+});
+
+/**
+ * `[CSU.33b]` Medido en prod el 2026-12-04 (noviembre, toda la red): la reserva fija de CSU.33 se quedaba corta por
+ * 92 caracteres. Faltaban la cifra que llegó con su %, las devoluciones, una segunda cuenta por saber y cifras más
+ * anchas, y la tabla bajaba 21 px (CLS 0.275). La reserva tiene que cubrir la frase MÁS larga que puede salir; si la
+ * final resulta más corta, la pantalla no la deja encogerse sola. Lo que se compara son caracteres, no píxeles: el ancho
+ * de cada letra lo mide la prueba visual.
+ */
+describe('[CSU.33b] la reserva de la frase cubre lo más que la frase medida puede decir', () => {
+  const ctx = (midiendo: boolean, donde: string | null) => ({
+    hoy: '2026-12-04', plazo: 3, llegadaMedida: !midiendo, ventaMedida: !midiendo, donde, diasConFuera: new Set<string>(), midiendo,
+  });
+  const texto = (t: TrozoFrase[]) => t.map((x) => x.texto).join('');
+  /** Cortes con TODO lo que alarga la frase: por saber en varias cuentas, sin conciliar, devoluciones, saldo y venta sin forma de pago. */
+  const red = (cuentas: string[]): CorteRow[] =>
+    Array.from({ length: 12 }, (_, i) => corte(String(1000 + i).padStart(7, '0'), {
+      monto: 3_150_000.55, cobrado: 3_100_000.25, saldo: 50_000.3,
+      cobros: [{ ...cobro(String(500 + i).padStart(7, '0'), 3_100_000.25), llegada: lleg({ estado: 'banco_sin_libro', renglones: [], cuenta_bancos: cuentas[i % cuentas.length], libro_hasta: '2026-11-10' }) }],
+      llegada: llegaCorte({ estado: 'por_saber', llego: 2_000_000.11, por_saber: 900_000.12, sin_conciliar: 150_000.01, puente: 50_000.01 }),
+      venta_sin_forma_de_pago: 49_999.99,
+    }));
+  /** Lo que llega con la lista aparte: sin nada del anexo. */
+  const sinAnexo = (cs: CorteRow[]): CorteRow[] => cs.map((c) => ({ ...c, llegada: null, venta_sin_forma_de_pago: null, cobros: c.cobros.map((b) => ({ ...b, llegada: null })) }));
+
+  const CASOS: [string, string[], string | null][] = [
+    ['dos cuentas por saber, toda la red (lo que vio prod)', ['STDR 1604', 'BBVA 2182'], null],
+    ['tres cuentas («y otras»)', ['STDR 1604', 'BBVA 2182', 'BTE 7133'], null],
+    ['una sucursal elegida', ['STDR 1604', 'BBVA 2182'], 'Morelia Abastos'],
+  ];
+  for (const [nombre, cuentas, donde] of CASOS) {
+    it(`⭐ ${nombre}: «midiendo» + su reserva ocupa al menos lo que la frase medida`, () => {
+      const cs = red(cuentas);
+      const final = texto(fraseDelPeriodo(cs, ctx(false, donde)));
+      const midiendo = fraseDelPeriodo(sinAnexo(cs), ctx(true, donde));
+      expect(midiendo.filter((t) => t.reserva).length).toBeGreaterThanOrEqual(2);
+      // tantas cifras reservadas como enlaces agrega la frase medida (por saber, sin conciliar, venta sin forma de pago)
+      const enlaces = (x: TrozoFrase[]) => x.filter((t) => t.filtro).length;
+      expect(midiendo.filter((t) => t.cifra).length).toBeGreaterThanOrEqual(enlaces(fraseDelPeriodo(cs, ctx(false, donde))) - enlaces(midiendo));
+      expect(texto(midiendo).length).toBeGreaterThanOrEqual(final.length);
+    });
+  }
+
+  it('los casos sí tocan lo que alarga la frase (si no, la comparación de arriba no probaría nada)', () => {
+    const final = texto(fraseDelPeriodo(red(['STDR 1604', 'BBVA 2182', 'BTE 7133']), ctx(false, null)));
+    expect(final).toContain('son devoluciones o ajustes');
+    expect(final).toContain('; y otras)');
+    expect(final).toContain('sin conciliar');
+    expect(final).toContain('venta sin forma de pago');
+  });
+
+  it('CONTROL: con la reserva fija de CSU.33, el caso de prod queda corto (la comparación ve el defecto)', () => {
+    const RESERVA_FIJA = ' $0,000,000.00 no se pueden saber todavía: Bancos no tiene el estado de cuenta de esa fecha (XXXX 0000 llega al 00/00/00), en 00 cortes. 00 cortes tienen $000,000.00 sin conciliar: sin renglón del banco ni entrada de Caja General que los respalde.';
+    const VENTA_FIJA = ' 00 cortes tienen venta sin forma de pago por $000,000.00.';
+    const cs = red(['STDR 1604', 'BBVA 2182']);
+    const final = texto(fraseDelPeriodo(cs, ctx(false, null)));
+    const antes = texto(fraseDelPeriodo(sinAnexo(cs), ctx(true, null)).filter((t) => !t.reserva)) + RESERVA_FIJA + VENTA_FIJA;
+    expect(antes.length).toBeLessThan(final.length);
+  });
+});
+
+describe('[CSU.33b] al colgar el anexo, la frase y las cifras no encogen la pantalla solas', () => {
+  /** jsdom no mide: el alto de la frase y las cifras se finge como lo daría el navegador. */
+  const fingirAlto = (el: HTMLElement, h: number) => {
+    const p = el.querySelector('.cs-respuesta-y-cifras') as HTMLElement;
+    p.getBoundingClientRect = () => ({ height: h, width: 800, top: 0, left: 0, right: 800, bottom: h, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    return p;
+  };
+
+  it('⭐ conserva el alto que tenía midiendo; el siguiente clic lo suelta', () => {
+    const { lista, anexo, el, render, c } = montar();
+    lista().flush(LISTA()); render();
+    const p = fingirAlto(el, 84.5);
+    expect(p.style.minHeight).toBe('');
+    anexo().flush(ANEXO()); render();
+    expect(c.anexo()).toBe('medido');
+    expect(el.querySelector('.cs-respuesta-y-cifras')).toBe(p); // el mismo contenedor: no se vuelve a crear
+    expect(p.style.minHeight).toBe('84.5px');
+    document.dispatchEvent(new Event('pointerdown')); render();
+    expect(p.style.minHeight).toBe('');
+  });
+
+  it('una tecla también lo suelta', () => {
+    const { lista, anexo, el, render } = montar();
+    lista().flush(LISTA()); render();
+    const p = fingirAlto(el, 63);
+    anexo().flush(ANEXO()); render();
+    expect(p.style.minHeight).toBe('63px');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' })); render();
+    expect(p.style.minHeight).toBe('');
+  });
+
+  it('si el anexo falla, «no se pudo medir» tampoco encoge la pantalla sola', () => {
+    const { lista, anexo, el, render } = montar();
+    lista().flush(LISTA()); render();
+    const p = fingirAlto(el, 63);
+    anexo().flush('falló', { status: 500, statusText: 'Error' }); render();
+    expect(el.textContent).toContain('No se pudo medir');
+    expect(p.style.minHeight).toBe('63px');
+  });
+
+  it('una carga nueva suelta el alto de la anterior', () => {
+    const { lista, anexo, el, render, c } = montar();
+    lista().flush(LISTA()); render();
+    fingirAlto(el, 63);
+    anexo().flush(ANEXO()); render();
+    expect(c.altoDeLaRespuesta()).toBe(63);
+    c.reload();
+    expect(c.altoDeLaRespuesta()).toBeNull();
   });
 });
