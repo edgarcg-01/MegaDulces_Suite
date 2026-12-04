@@ -17,6 +17,8 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { AdminService } from '../admin.service';
 import { generarClave, hayDesvio, problemaDarUsuario, sugerirUsuario, type FormDarUsuario } from './dar-usuario';
+import { filtrarPorBusqueda } from '@megadulces/ui-web';
+import { haceCuanto } from '../../sucursal/sucursal-personal.util';
 
 type Fila = PorCompletarDelPadron['filas'][number];
 
@@ -47,8 +49,8 @@ type Fila = PorCompletarDelPadron['filas'][number];
     <section class="ppc">
       <button type="button" class="ppc-h" (click)="abierto.set(!abierto())" [attr.aria-expanded]="abierto()" aria-controls="ppc-cuerpo">
         <i class="pi" [class.pi-chevron-right]="!abierto()" [class.pi-chevron-down]="abierto()" aria-hidden="true"></i>
-        <span class="ppc-t">Completar usuarios: los registró su sucursal</span>
-        @if (datos(); as d) { <span class="ppc-n" [class.ppc-n-cero]="!d.filas.length">{{ d.filas.length }}</span> }
+        <span class="ppc-t">Completar usuarios: ya están en el checador o los registró su sucursal, y no tienen usuario</span>
+        @if (datos(); as d) { <span class="ppc-n" [class.ppc-n-cero]="!d.filas.length">{{ d.filas.length | number }}{{ d.truncado ? '+' : '' }}</span> }
         <span class="ppc-sub">Dale perfil, usuario y contraseña; al tener perfil sale de aquí.</span>
       </button>
 
@@ -59,19 +61,39 @@ type Fila = PorCompletarDelPadron['filas'][number];
                           emptyHint="Cuando una sucursal registre a alguien en Sucursal › Personal, aparece aquí."
                           (retry)="cargar()">
             <div class="ppc-bar">
+              <span class="ppc-u">{{ resumen() }}</span>
+              <input pInputText type="search" class="ppc-buscar" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)"
+                     placeholder="Buscar nombre, puesto o sucursal" aria-label="Buscar en Completar usuarios" />
               <app-freshness-pill measures="data" [since]="datos()?.medido_at ?? null" label="Medido"></app-freshness-pill>
             </div>
-            <p-table [value]="datos()?.filas ?? []" size="small" class="surf-table" dataKey="id" [tableStyle]="{ 'min-width': '44rem' }">
+            @if (datos()?.truncado) {
+              <p class="ppc-aviso" role="status">Hay más de {{ datos()?.filas?.length | number }}: se muestran las que checaron más recientemente.</p>
+            }
+            <p-table [value]="filtradas()" size="small" class="surf-table" dataKey="id" [tableStyle]="{ 'min-width': '52rem' }"
+                     [paginator]="filtradas().length > 25" [rows]="25">
               <ng-template #header>
-                <tr><th>Persona</th><th>Sucursal</th><th>Puesto</th><th>La registró</th><th>Checador</th><th class="ppc-r"></th></tr>
+                <tr><th pSortableColumn="nombre">Persona <p-sorticon field="nombre" /></th>
+                    <th pSortableColumn="warehouse_code">Sucursal <p-sorticon field="warehouse_code" /></th><th>Puesto</th>
+                    <th>Cómo llegó</th><th pSortableColumn="ultima_checada">Última checada <p-sorticon field="ultima_checada" /></th>
+                    <th class="ppc-r"></th></tr>
+              </ng-template>
+              <ng-template #emptymessage>
+                <tr><td colspan="6">Nadie coincide con «{{ busqueda() }}».</td></tr>
               </ng-template>
               <ng-template #body let-f>
                 <tr>
                   <td><span class="ppc-nom">{{ f.nombre || '(sin nombre)' }}</span><span class="ppc-u mono">&#64;{{ f.username }}</span></td>
                   <td>{{ f.warehouse_code || '—' }}</td>
                   <td>{{ f.position_name || 'sin puesto' }}</td>
-                  <td>{{ f.registrado_por || '—' }} <span class="ppc-u">· {{ f.desde | date: 'dd/MM/yy' }}</span></td>
-                  <td>@if (f.con_checador) { ya checa } @else { <span class="ppc-falta">todavía no</span> }</td>
+                  <td>
+                    @if (f.registrado_por) { la registró {{ f.registrado_por }} <span class="ppc-u">· {{ f.desde | date: 'dd/MM/yy' }}</span> }
+                    @else { está en el checador }
+                  </td>
+                  <td>
+                    @if (f.ultima_checada) { {{ hace(f.ultima_checada) }} }
+                    @else if (f.con_checador) { <span class="ppc-falta">nunca checó</span> }
+                    @else { <span class="ppc-falta">todavía sin checador</span> }
+                  </td>
                   <td class="ppc-r ppc-acc">
                     <button pButton type="button" class="p-button-sm p-button-text" (click)="abrir.emit(f.id)">
                       <span class="p-button-label">Ver ficha</span>
@@ -146,7 +168,10 @@ type Fila = PorCompletarDelPadron['filas'][number];
     .ppc-n-cero { background: var(--surface-2); color: var(--fg-2); }
     .ppc-sub { margin-left: auto; font-size: var(--fs-xs); color: var(--fg-2); }
     .ppc-b { border-top: 1px solid var(--border-color); }
-    .ppc-bar { display: flex; justify-content: flex-end; padding: var(--sp-2) var(--sp-4); }
+    .ppc-bar { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-2) var(--sp-4); }
+    .ppc-bar > .ppc-u { margin-right: auto; }
+    .ppc-buscar { width: min(300px, 100%); }
+    .ppc-aviso { margin: 0 var(--sp-4) var(--sp-2); font-size: var(--fs-xs); color: var(--warn-soft-fg); }
     .ppc-nom { font-weight: var(--fw-bold); }
     .ppc-u { color: var(--fg-2); font-size: var(--fs-xs); }
     .ppc-nom + .ppc-u { margin-left: var(--sp-2); }
@@ -176,6 +201,19 @@ export class PersonasPorCompletarComponent implements OnInit {
   readonly datos = signal<PorCompletarDelPadron | null>(null);
   readonly cargando = signal(false);
   readonly error = signal<string | null>(null);
+
+  /** `[AU.50]` 440 en prod: buscador compartido (sin acentos, varias palabras, cualquier orden) y un resumen. */
+  readonly busqueda = signal('');
+  readonly filtradas = computed(() =>
+    filtrarPorBusqueda(this.datos()?.filas ?? [], this.busqueda(), (f) => [f.nombre, f.username, f.position_name, f.warehouse_code]));
+  readonly resumen = computed(() => {
+    const fs = this.datos()?.filas ?? [];
+    const hace14 = Date.now() - 14 * 86_400_000;
+    const activos = fs.filter((f) => f.ultima_checada && new Date(f.ultima_checada).getTime() >= hace14).length;
+    const sucursal = fs.filter((f) => f.registrado_por).length;
+    return `${activos} checaron en los últimos 14 días · ${sucursal} los registró su sucursal`;
+  });
+  readonly hace = haceCuanto;
 
   readonly sel = signal<Fila | null>(null);
   readonly form = signal<FormDarUsuario>({ perfil: null, usuario: '', clave: '', motivo: '' });

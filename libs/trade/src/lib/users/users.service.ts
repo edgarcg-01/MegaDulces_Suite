@@ -2018,31 +2018,49 @@ export class UsersService {
   }
 
   /**
-   * `[AU.46]` «Completar usuarios»: lo que las sucursales pre-registraron (`preregistro_sucursal`, `[RH.23]`) y sigue
-   * sin rol. Sale de la lista cuando Administración le pone un rol en su ficha. Sólo lee.
+   * `[AU.46]` → `[AU.50]` «Completar usuarios»: la gente que YA existe para la Suite como persona y sigue sin usuario
+   * (`sin_acceso`), por cualquiera de las dos puertas: la registró su sucursal (`preregistro_sucursal`, `[RH.23]`) o
+   * está ligada a un reloj checador. Decisión de David (2026-12-04): todos los ligados a un reloj, y todos terminan
+   * con usuario. Sale de la lista al tener perfil. Sólo lee. Primero los que checaron más recientemente.
+   * Medido en prod (2026-12-04, sólo lectura): 440 personas en 106 ms.
    * ⛔ `tenant_id` explícito en cada tabla: esta conexión se salta RLS (ver `tenantId`).
    */
   async porCompletar() {
     const t = this.tenantId;
+    const TOPE = 1000;
     const { rows } = await this.knex.raw<{ rows: Array<{
       id: string; nombre: string | null; username: string; warehouse_code: string | null; position_code: string | null; position_name: string | null;
-      registrado_por: string | null; desde: string; con_checador: boolean;
+      registrado_por: string | null; desde: string | null; con_checador: boolean; ultima_checada: string | null;
     }> }>(`
       SELECT u.id, u.nombre, u.username, u.warehouse_code, u.position_code, p.name AS position_name,
-             (array_agg(ev.actor_username ORDER BY ev.created_at))[1] AS registrado_por,
-             min(ev.created_at) AS desde,
-             EXISTS (SELECT 1 FROM hr.device_enrollments x WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id) AS con_checador
+             (SELECT ev.actor_username FROM identity.user_events ev WHERE ev.tenant_id = u.tenant_id AND ev.user_id = u.id
+                 AND ev.event = 'preregistro_sucursal' ORDER BY ev.created_at LIMIT 1) AS registrado_por,
+             (SELECT min(ev.created_at) FROM identity.user_events ev WHERE ev.tenant_id = u.tenant_id AND ev.user_id = u.id
+                 AND ev.event = 'preregistro_sucursal') AS desde,
+             EXISTS (SELECT 1 FROM hr.device_enrollments x WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id) AS con_checador,
+             (SELECT max(l.punched_at) FROM hr.device_enrollments x JOIN hr.attendance_logs l
+                 ON l.tenant_id = x.tenant_id AND l.device_id = x.device_id AND l.device_user_id = x.device_user_id
+               WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id) AS ultima_checada
         FROM identity.users u
-        JOIN identity.user_events ev ON ev.tenant_id = u.tenant_id AND ev.user_id = u.id AND ev.event = 'preregistro_sucursal'
         LEFT JOIN identity.positions p ON p.tenant_id = u.tenant_id AND p.code = u.position_code
        WHERE u.tenant_id = ? AND u.deleted_at IS NULL AND u.role_name = 'sin_acceso'
          AND u.status IN ('active', 'invited') AND u.kind IN ('interno', 'externo')
-       GROUP BY u.id, u.nombre, u.username, u.warehouse_code, u.position_code, p.name
-       ORDER BY min(ev.created_at) DESC
-       LIMIT 500`, [t]);
+         AND (EXISTS (SELECT 1 FROM hr.device_enrollments x WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id)
+              OR EXISTS (SELECT 1 FROM identity.user_events ev WHERE ev.tenant_id = u.tenant_id AND ev.user_id = u.id
+                          AND ev.event = 'preregistro_sucursal'))
+       ORDER BY ultima_checada DESC NULLS LAST, u.nombre
+       LIMIT ?`, [t, TOPE + 1]);
+    const filas = rows.slice(0, TOPE);
     return {
       medido_at: new Date().toISOString(),
-      filas: rows.map((r) => ({ ...r, desde: new Date(r.desde).toISOString(), con_checador: r.con_checador === true })),
+      // ADR-056: si hay más de las que viajan se dice, no se deja creer que son todas.
+      truncado: rows.length > TOPE,
+      filas: filas.map((r) => ({
+        ...r,
+        desde: r.desde ? new Date(r.desde).toISOString() : null,
+        ultima_checada: r.ultima_checada ? new Date(r.ultima_checada).toISOString() : null,
+        con_checador: r.con_checador === true,
+      })),
     };
   }
 

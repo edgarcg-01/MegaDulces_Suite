@@ -160,6 +160,14 @@ suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
         const fila = (id: string) => pc.filas.find((f) => f.id === id);
         r['porCompletar'] = [fila(res.user_id)?.con_checador, fila(nueva.user_id)?.con_checador, fila(nueva.user_id)?.warehouse_code === SUC,
           fila(nueva.user_id)?.registrado_por, fila(ANA) !== undefined];
+        // `[AU.50]` También quien sólo está en el checador (ligado a un reloj, sin usuario, sin registro de sucursal); y
+        // NO quien no tiene reloj ni registro (la encargada de prueba es sin_acceso pero no checa ni la registraron).
+        const SOLO = await usuario('Reloj Solo Prueba', SUC);
+        await trx('hr.device_enrollments').insert({ tenant_id: TENANT, device_id: B, device_user_id: '77', device_name: 'RELOJ SOLO', user_id: SOLO, match_status: 'confirmado' });
+        await checo(B, '77', 3);
+        const pc2 = await users.porCompletar();
+        const solo = pc2.filas.find((x) => x.id === SOLO);
+        r['soloChecador'] = [!!solo, solo?.registrado_por ?? null, !!solo?.ultima_checada, pc2.filas.some((x) => x.id === ENCARGADO), pc2.truncado];
         // Aparece en el checador: se elige «es alguien que ya diste de alta» con su sección y su horario.
         const e25 = await enr(A, '25', 'MARIA M');
         await checo(A, '25', 1);
@@ -227,6 +235,7 @@ suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
     expect(r['enSinChecador']).toBe(true);
     expect(r['porCompletar']).toEqual([true, false, true, 'encargada.prueba', true]);
     expect(r['ahoraConChecador']).toBe(true);
+    expect(r['soloChecador']).toEqual([true, null, true, false, false]);
     expect(r['saleConRol']).toBe(false);
     expect(r['puedeEntrar']).toEqual(['active', true, true, true]);
     expect(r['manoLigada']).toEqual([false, 1, 'BODEGA', '17:00']);

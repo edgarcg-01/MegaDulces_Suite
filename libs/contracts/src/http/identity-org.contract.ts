@@ -297,6 +297,8 @@ export interface DuplicadosDelPadron {
  */
 export interface PorCompletarDelPadron {
   medido_at: string;
+  /** `[AU.50]` `true` = había más de las que viajan (tope 1,000): la lista no es completa. */
+  truncado: boolean;
   filas: Array<{
     id: string;
     nombre: string | null;
@@ -305,11 +307,13 @@ export interface PorCompletarDelPadron {
     /** `[AU.49]` Para pedir lo que el puesto propone (perfil) al darle usuario. */
     position_code: string | null;
     position_name: string | null;
-    /** Quién la registró en la sucursal y cuándo (el primer asiento). */
+    /** Quién la registró en la sucursal y cuándo (el primer asiento). `null` = no vino de una sucursal: está en el checador. */
     registrado_por: string | null;
-    desde: string;
+    desde: string | null;
     /** `false` = la dieron de alta a mano y todavía no checa: su horario se pone cuando tenga código. */
     con_checador: boolean;
+    /** `[AU.50]` Su última checada en cualquiera de sus relojes (ISO); `null` = nunca checó. */
+    ultima_checada: string | null;
   }>;
 }
 
