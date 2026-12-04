@@ -11,7 +11,8 @@
  * no sólo el primero. La decisión:
  *  - `aparte`    el pedido es viejo (7) o de la ruta vecinal (8, D-A13): ni automático ni bandeja del día.
  *  - `bandeja`   falló alguna otra: decide Crédito y cobranza (y si no, Dirección General).
- *  - `autorizar` pasaron todas. A CONTADO no le aplican las de crédito (1, 2 y 3; D-A12).
+ *  - `autorizar` pasaron todas. A CONTADO no le aplican las de crédito (1, 2 y 3; D-A12), y al pedido que el
+ *                saldo a favor del cliente YA CUBRE no se le pide límite (1; D-A15).
  *
  * ⛔ Lo que no se pudo leer NO se da por bueno (ADR-056): un saldo, una cartera, un nombre o una frescura
  * desconocidos mandan el pedido a la bandeja con «no pude verificar…», nunca lo autorizan.
@@ -145,7 +146,7 @@ export interface EntradaAutorizacion {
     /** El interruptor de la sucursal (`kepler_push_switch`). */
     encendido: boolean;
     autorizados_hoy: number;
-    /** Tope del día. null = sin tope configurado. */
+    /** `[D-A16]` Tope del día, freno OPCIONAL. `null` = SIN tope (el automático corre igual), no «no corras». */
     tope_dia: number | null;
   };
 }
@@ -175,6 +176,12 @@ export interface ResultadoAutorizacion {
     resto_ignorado: number;
     dias_sin_movimiento: number | null;
   };
+  /**
+   * `[D-A15]` El saldo a favor del cliente **cubre este pedido** (y sus otros pedidos abiertos): el dinero ya está
+   * con nosotros, el pedido no usa crédito y por eso no se le pide límite. Se publica para que la bandeja lo diga
+   * —un cliente sin límite autorizado solo, sin explicación, se lee como un defecto.
+   */
+  cubierto_por_saldo_a_favor: boolean;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -206,9 +213,33 @@ export function decidirAutorizacion(e: EntradaAutorizacion, p: ParametrosAutoriz
   // [D-A12] Contado no usa crédito: las condiciones 1, 2 y 3 no le aplican.
   const credito = !e.cliente.es_contado;
 
+  /**
+   * `[D-A15]` **El saldo a favor que CUBRE el pedido** (Edgar, 2026-12-04: «los clientes de telemarketing que
+   * tengan saldo a favor, sus pedidos que se autoricen en automático»).
+   *
+   * Cubrir se mide con la MISMA suma de la condición 2 —saldo a favor + sus otros pedidos abiertos + este
+   * pedido— y tiene que quedar en cero o a favor: entonces el dinero ya está con nosotros, el pedido no consume
+   * crédito y pedirle un límite al cliente no protege nada. Sólo quita la condición 1; la 2 pasa sola (lo
+   * comprometido es ≤ 0) y las demás —vencido, bloqueado, frescura, carril, viejo, vecinal— siguen aplicando.
+   *
+   * ⛔ **No basta con que el saldo sea negativo.** Medido en prod el 2026-12-04 sobre 60 días de TELEMARK
+   * (2,904 pedidos, saldo reconstruido A LA FECHA de cada pedido): 19 pedidos de 13 clientes traían el saldo en
+   * negativo, y **7 de esos 13 lo tenían en centavos** (−$0.01, −$0.08, −$0.22, −$0.49) con pedidos de hasta
+   * $52,041.15. Autorizar por «tiene saldo a favor» sería autorizar $52 mil por ocho centavos.
+   *
+   * ⛔ Lo que no se pudo leer no cubre nada (ADR-056): con el saldo o los otros pedidos en `null` la condición 1
+   * sigue de pie.
+   */
+  const cubiertoPorSaldoAFavor =
+    credito &&
+    e.por_cobrar_kepler != null &&
+    e.por_cobrar_kepler < 0 &&
+    e.pedidos_abiertos != null &&
+    r2(e.por_cobrar_kepler + Math.max(e.pedidos_abiertos, 0) + e.pedido.importe) <= SALDO_CERO;
+
   // 1 · tiene límite
   const limite = e.cliente.limite != null && e.cliente.limite > 0 ? e.cliente.limite : null;
-  if (credito && limite == null) falla(1, 'sin límite en Kepler');
+  if (credito && !cubiertoPorSaldoAFavor && limite == null) falla(1, 'sin límite en Kepler');
 
   // 2 · por cobrar (fórmula de Kepler) + otros pedidos + este pedido ≤ límite
   let comprometido: number | null = null;
@@ -261,10 +292,24 @@ export function decidirAutorizacion(e: EntradaAutorizacion, p: ParametrosAutoriz
   else if (e.edad_datos_min > p.frescuraMaxMin) falla(5, `no pude verificar el saldo: la lectura es de hace ${Math.round(e.edad_datos_min)} min`);
 
   // 6 · el carril de la sucursal
+  //
+  // `[D-A16]` **Sin tope configurado ya NO frena el automático**, y eso REEMPLAZA a D-A14. Lo decidió Edgar el
+  // 2026-12-04, preguntado por el número que había que poner en la 06 y la 08: «no hay tope mientras haya saldo
+  // disponible». El freno de verdad no es una cuenta de pedidos al día: son las condiciones 1-3 (límite, lo
+  // comprometido y lo vencido), que ya no dejan pasar un pedido al que al cliente no le alcanza — y a CONTADO
+  // (D-A12) y al cubierto por su saldo a favor (D-A15) no les hace falta crédito. Un tope de pedidos frena
+  // además por el LADO EQUIVOCADO: corta pedidos sanos por llegar cuartos en el día, y no corta ninguno malo.
+  //
+  // El tope sigue existiendo como freno OPCIONAL: si alguien configura un número, se respeta. `null` pasa de
+  // significar «no corras» a significar «sin tope».
+  //
+  // Lo medido en prod ANTES del cambio (sólo lectura, 30 días, 2026-12-04): 660 decisiones con motivos y **0
+  // automáticas**; **17 pedidos fallaron SÓLO la condición 6** y pasan a autorizarse solos — 10 de la 01 (que sí
+  // tenía tope: 3 al día), 5 de la 06 y 2 de la 08; $291,501.45 con impuestos en 7 días, y **5 como máximo en un
+  // mismo día**. Ése es el alcance medido, no una estimación.
   if (!e.carril.encendido) falla(6, 'la autorización automática está apagada en esta sucursal');
-  // [D-A14] Sin tope = el interruptor encendido sólo para autorizar a mano desde la Suite; el automático no corre.
-  else if (e.carril.tope_dia == null) falla(6, 'en esta sucursal la Suite sólo autoriza a mano (sin tope del día)');
-  else if (e.carril.autorizados_hoy >= e.carril.tope_dia) falla(6, `ya se autorizaron ${e.carril.autorizados_hoy} hoy: es el tope del día`);
+  else if (e.carril.tope_dia != null && e.carril.autorizados_hoy >= e.carril.tope_dia)
+    falla(6, `ya se autorizaron ${e.carril.autorizados_hoy} hoy: es el tope del día`);
 
   // 7 · el pedido no es viejo
   const diasSinMov = dias(e.pedido.ultimo_movimiento ?? e.pedido.fecha, e.hoy);
@@ -290,6 +335,7 @@ export function decidirAutorizacion(e: EntradaAutorizacion, p: ParametrosAutoriz
       resto_ignorado: r2(resto),
       dias_sin_movimiento: diasSinMov,
     },
+    cubierto_por_saldo_a_favor: cubiertoPorSaldoAFavor,
   };
 }
 
@@ -373,14 +419,16 @@ export interface BandejaAutorizacion {
   /** Sucursales con la autorización automática encendida (`kepler_push_switch`, tipo `autorizacion`). */
   sucursales_encendidas: string[];
   /**
-   * `[GP.A.5e]` Las sucursales donde la regla **puede autorizar sola**: encendida **y** con tope del día (D-A14).
+   * `[GP.A.5e]` Las sucursales donde la regla **puede autorizar sola**. Desde `[D-A16]` (2026-12-04) es lo mismo
+   * que estar encendida: el tope del día dejó de ser requisito, así que se mantiene como campo propio sólo porque
+   * un freno futuro podría volver a separarlos, y la pantalla ya lo lee.
    *
-   * No es lo mismo que `sucursales_encendidas`, y confundirlas hacía que la pantalla afirmara algo falso. Medido en
-   * prod el 2026-12-03: 8 de 9 sucursales encendidas y **`tope_dia` NULL en las 9**, así que ninguna autoriza sola
-   * —0 automáticas de 550 decisiones en 10 días— y la bandeja igual rotulaba los pedidos «Pasaría solo».
+   * Historia, para que no se vuelva a atar al tope: hasta D-A14 autorizaba sola la que estuviera encendida **y**
+   * tuviera tope. Medido el 2026-12-03, 8 de 9 encendidas y `tope_dia` NULL en las 9: ninguna autorizaba sola —0
+   * automáticas de 550 decisiones en 10 días— y la bandeja igual rotulaba los pedidos «Pasaría solo».
    */
   sucursales_automaticas: string[];
-  /** `[GP.A.4b]` Cuántas autorizó SOLA la Suite hoy (bitácora `finance.order_authorizations`). Las de una persona no cuentan: el tope del día es del automático. */
+  /** `[GP.A.4b]` Cuántas autorizó SOLA la Suite hoy (bitácora `finance.order_authorizations`). Las de una persona no cuentan. Se sigue publicando aunque ya no haya tope (D-A16): es cómo se ve cuánto está haciendo sola. */
   autorizados_hoy: number;
 }
 

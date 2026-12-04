@@ -20,6 +20,7 @@ const res = (motivos: MotivoAutorizacion[], resto = 0): ResultadoAutorizacion =>
     limite: 50_000, comprometido: 10_000, excedente: null, vencido_fuera_de_gracia: 0,
     dias_vencido_max: null, resto_ignorado: resto, dias_sin_movimiento: 0,
   },
+  cubierto_por_saldo_a_favor: false,
 });
 
 const ped = (
@@ -82,12 +83,30 @@ describe('[GP.A.3.a] planearPasada — el plan de una pasada del carril', () => 
     expect(p.motivo).toContain('tope del día');
   });
 
-  it('⛔ CONTROL NEGATIVO de D-A14: encendida SIN tope no autoriza nada', () => {
-    const b = bandeja({ pendientes: [ped('1')], sucursales_automaticas: [] });
+  it('[D-A16] encendida SIN tope autoriza: el cupo es «todos los que mandan autorizar»', () => {
+    const b = bandeja({ pendientes: [ped('1'), ped('2')] });
     const p = planearPasada(b, carril({ tope_dia: null }));
-    expect(p.puede_automatico).toBe(false);
-    expect(p.autorizar).toEqual([]);
-    expect(p.motivo).toContain('tope del día');
+    expect(p.puede_automatico).toBe(true);
+    expect(p.cupo).toBe(2);
+    expect(p.autorizar.length).toBe(2);
+    expect(p.aplazados).toBe(0);
+    expect(p.motivo).toBeNull();
+  });
+
+  it('[D-A16] sin tope, lo ya autorizado hoy no recorta nada', () => {
+    const b = bandeja({ pendientes: [ped('1')], autorizados_hoy: 999 });
+    const p = planearPasada(b, carril({ tope_dia: null }));
+    expect(p.autorizar.length).toBe(1);
+  });
+
+
+  it('⛔ CONTROL NEGATIVO de D-A16: sin tope y sin ninguno que mande autorizar, el motivo NO es el del tope', () => {
+    // `cupo === 0` sin tope significa «no había ninguno», no «se agotó el cupo»: confundirlos haría que la
+    // pantalla culpara a un tope que no existe.
+    const b = bandeja({ pendientes: [] });
+    const p = planearPasada(b, carril({ tope_dia: null }));
+    expect(p.cupo).toBe(0);
+    expect(p.motivo).not.toContain('tope del día');
   });
 
   it('⛔ CONTROL NEGATIVO: con el carril apagado no autoriza nada', () => {

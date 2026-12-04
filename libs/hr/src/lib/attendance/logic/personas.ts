@@ -124,14 +124,35 @@ export function candidatosPara(a: {
 
 /** `[RH.1.12]` Lo que RH tiene que escribir para dar de alta a alguien: nombre de 2+ palabras y su sección. */
 export function validarAlta(b: { nombre?: unknown; seccion?: unknown }): { nombre: string; seccion: string } | { error: string } {
-  const nombre = String(b?.nombre ?? '').replace(/\s+/g, ' ').trim();
-  if (palabras(normalizarNombre(nombre)) < 2) return { error: 'Escribe el nombre completo (nombre y apellido).' };
-  if (nombre.length > 120) return { error: 'El nombre es demasiado largo.' };
+  const n = validarNombre(b?.nombre);
+  if ('error' in n) return n;
+  const nombre = n.nombre;
   const seccion = seccionDe(b?.seccion);
   if (!seccion) return { error: 'Elige la sección del reporte de RH (sin ella no puede entrar al cierre semanal).' };
   if (seccion.length > 80) return { error: 'La sección es demasiado larga.' };
+  return { nombre, seccion };
+}
+
+/**
+ * `[AU.46]` El nombre completo de un alta, con las MISMAS reglas que `validarAlta` (2+ palabras, ≤120, nombre propio).
+ * Aparte porque el alta a mano desde la sucursal todavía no tiene plaza ni, por lo tanto, sección.
+ */
+export function validarNombre(v: unknown): { nombre: string } | { error: string } {
+  const nombre = String(v ?? '').replace(/\s+/g, ' ').trim();
+  if (palabras(normalizarNombre(nombre)) < 2) return { error: 'Escribe el nombre completo (nombre y apellido).' };
+  if (nombre.length > 120) return { error: 'El nombre es demasiado largo.' };
   // `[RH.14.9]` Una sola forma de escribir el nombre (Edgar, 18-nov).
-  return { nombre: nombrePropio(nombre), seccion };
+  return { nombre: nombrePropio(nombre) };
+}
+
+/**
+ * `[AU.46]` Usuario PROVISIONAL de quien la sucursal da de alta a mano: `suc.<sucursal>.<nombre>.<apellido>`. No entra
+ * con él (queda `sin_acceso`, sin contraseña): Administración le pone el definitivo en «Completar usuarios».
+ */
+export function usernamePreregistro(sucursal: string, nombre: string): string {
+  const limpio = (s: string) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const p = normalizarNombre(nombre).split(' ').filter(Boolean);
+  return `suc.${limpio(sucursal)}.${limpio(p.slice(0, 2).join(' ')).slice(0, 40)}`;
 }
 
 /**

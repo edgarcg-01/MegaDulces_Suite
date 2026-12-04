@@ -37,7 +37,7 @@ function fakeTrx(f: Fake) {
       if (/array_agg\(DISTINCT sl\.producto\)/.test(sql)) return Promise.resolve({ rows: f.camionetasVenta ?? [] });
       return Promise.resolve({ rows: [] });
     }
-    if (/FROM catalog\.products/.test(sql) && /GROUP BY 1/.test(sql)) {
+    if (/mkt:promos-kepler/.test(sql)) {
       return Promise.resolve({ rows: [{ code: '09003', nombre: '5 EXH CANELS = GRATIS 1' }] });
     }
     if (/v_kepler_sales_lines/.test(sql) && /min\(business_date\)/.test(sql)) {

@@ -1,5 +1,5 @@
 import {
-  armarComisionesKepler, bloquesDeTarjeta, cargoDeTarjeta, cruzarConGastos, cruzarConKepler, depositoDeTarjeta, diaDeVentaDelTexto, gruposPorDiaDeVenta, resolverBloque, revisarBloque,
+  armarComisionesKepler, bloquesDeTarjeta, cargoDeTarjeta, cruzarConGastos, cruzarConKepler, depositoDeTarjeta, diaDeVentaDelTexto, gruposPorDiaDeVenta, resolverBloque, revisarBloque, terminalesConocidas,
   type CargoTarjeta, type DepositoKepler, type GrupoComisiones, type PagoKeplerCapturado, type PlantillaComisiones, type RenglonDescarga, type RenglonGastoCapturado,
 } from './comisiones-kepler.armador';
 
@@ -17,7 +17,7 @@ const MADERO: CargoTarjeta[] = [
   cargo('c1', 22.13, 'comision'), cargo('c2', 3.54, 'iva'), cargo('c3', 40.9, 'comision'), cargo('c4', 6.54, 'iva'),
   cargo('c5', 63.03, 'comision'), cargo('c6', 10.08, 'iva'), cargo('c7', 538.68, 'comision'), cargo('c8', 86.19, 'iva'),
 ];
-const grupo = (o: Partial<GrupoComisiones> = {}): GrupoComisiones => ({ sucursal: '07', diaVenta: '2026-10-01', acreedor: 'GB004', cargos: MADERO, ...o });
+const grupo = (o: Partial<GrupoComisiones> = {}): GrupoComisiones => ({ sucursal: '07', diaVenta: '2026-10-01', acreedor: 'GB004', origen: 'deposito', cargos: MADERO, ...o });
 const plantilla = (o: Partial<PlantillaComisiones> = {}): PlantillaComisiones => ({
   acreedor: 'GB004', nombre: 'BBVA MEXICO SA', domicilio: ['PASEO DE LA REFORMA 510', 'COL JUAREZ ALCANDIA CUAHUTEMOC', 'CIUDAD DE MEXICO MEXICO'],
   referenciaGasto: 'M.M.', areaGasto: 'FINANZAS', proyecto: '9-04-26-10', departamento: '1-02-32-00', conceptoPago: '012',
@@ -99,6 +99,38 @@ describe('[CB.62] armarComisionesKepler — lo que Finanzas captura a mano', () 
     expect(armarComisionesKepler(grupo({ diaVenta: '2026-10-03' }), plantilla()).ok).toBe(false);
     expect(armarComisionesKepler(grupo({ cargos: MADERO.map((c, i) => (i === 0 ? { ...c, cuenta: '' } : c)) }), plantilla()).ok).toBe(false);
   });
+
+  // `[CB.62.33]` ⭐ El comentario del gasto afirma SÓLO lo que se supo: el día de venta cuando lo dijo el
+  // depósito de la sucursal, y el día del cargo cuando lo decidió la terminal.
+  const c24 = (g: Parameters<typeof grupo>[0]): string => {
+    const r = armarComisionesKepler(grupo(g), plantilla());
+    return r.ok ? String(r.plan.gasto.kdm1['c24']) : `NO ARMÓ: ${r.motivos.join('; ')}`;
+  };
+  it('el día que salió del depósito se comenta «VTA»', () => {
+    expect(c24({ origen: 'deposito' })).toBe('COMISIONES MORELIA MADERO VTA 01/10/2026');
+  });
+  it('⛔ el día derivado de la terminal se comenta «CARGO»: no dice que sea un día de venta', () => {
+    expect(c24({ origen: 'terminal' })).toBe('COMISIONES MORELIA MADERO CARGO 01/10/2026');
+  });
+  it('⛔ PRUEBA NEGATIVA: el comentario del día derivado NO contiene «VTA», y el otro sí', () => {
+    expect(c24({ origen: 'terminal' })).not.toMatch(/\bVTA\b/);
+    expect(c24({ origen: 'deposito' })).toMatch(/\bVTA\b/);
+  });
+  it('la solicitud comenta lo MISMO que su gasto: los dos documentos afirman igual', () => {
+    for (const origen of ['deposito', 'terminal'] as const) {
+      const r = armarComisionesKepler(grupo({ origen }), plantilla());
+      expect(r.ok && r.plan.solicitud.kdm1['c24']).toBe(r.ok && r.plan.gasto.kdm1['c24']);
+    }
+  });
+  it('y fuera del comentario los dos documentos son idénticos: lo que cambia es lo que AFIRMA', () => {
+    const sinC24 = (o: Parameters<typeof grupo>[0]): string => {
+      const r = armarComisionesKepler(grupo(o), plantilla());
+      if (!r.ok) throw new Error(r.motivos.join('; '));
+      const borrar = (d: { kdm1: Record<string, unknown> }): unknown => ({ ...d, kdm1: { ...d.kdm1, c24: null } });
+      return JSON.stringify({ ...r.plan, solicitud: borrar(r.plan.solicitud), gasto: borrar(r.plan.gasto) });
+    };
+    expect(sinC24({ origen: 'terminal' })).toBe(sinC24({ origen: 'deposito' }));
+  });
 });
 
 describe('[CB.62] reconocer la tarjeta en el texto del banco', () => {
@@ -157,7 +189,7 @@ describe('[CB.62] bloques y día de venta — el lunes 3-nov de BBVA 4885', () =
     const { bloques } = bloquesDeTarjeta(DESCARGA);
     const { grupos, sinResolver } = gruposPorDiaDeVenta(bloques, (b) => {
       const dia = diaDeVentaDelTexto(UA5[b.deposito.id], b.deposito.fecha);
-      return dia ? { sucursal: '06', diaVenta: dia, acreedor: 'GB004' } : { motivo: 'sin depósito en Kepler' };
+      return dia ? { sucursal: '06', diaVenta: dia, acreedor: 'GB004', origen: 'deposito' as const } : { motivo: 'sin depósito en Kepler' };
     });
     expect(sinResolver).toEqual([]);
     expect(grupos.map((g) => [g.diaVenta, g.cargos.map((c) => c.importe)])).toEqual([
@@ -167,7 +199,7 @@ describe('[CB.62] bloques y día de venta — el lunes 3-nov de BBVA 4885', () =
 
   it('⛔ un bloque sin su depósito en Kepler no cae en ningún día', () => {
     const { bloques } = bloquesDeTarjeta(DESCARGA);
-    const { grupos, sinResolver } = gruposPorDiaDeVenta(bloques, (b) => (b.deposito.id === 's57' ? { motivo: 'sin depósito en Kepler' } : { sucursal: '06', diaVenta: '2026-11-02', acreedor: 'GB004' }));
+    const { grupos, sinResolver } = gruposPorDiaDeVenta(bloques, (b) => (b.deposito.id === 's57' ? { motivo: 'sin depósito en Kepler' } : { sucursal: '06', diaVenta: '2026-11-02', acreedor: 'GB004', origen: 'deposito' as const }));
     expect(sinResolver.map((x) => x.bloque.deposito.id)).toEqual(['s57']);
     expect(grupos.flatMap((g) => g.cargos.map((c) => c.id))).not.toContain('s58');
   });
@@ -208,7 +240,7 @@ describe('[CB.62] revisarBloque — una comisión y su IVA al 16 %', () => {
     expect(revisarBloque(bloque(367.88, 58.80))).toMatch(/no es el 16 %/);
   });
   it('⛔ y ese bloque no entra a ningún día: va a revisión con su motivo', () => {
-    const { grupos, sinResolver } = gruposPorDiaDeVenta([bloque(0.85, null)], () => ({ sucursal: '08', diaVenta: '2026-11-02', acreedor: 'GB001' }));
+    const { grupos, sinResolver } = gruposPorDiaDeVenta([bloque(0.85, null)], () => ({ sucursal: '08', diaVenta: '2026-11-02', acreedor: 'GB001', origen: 'deposito' as const }));
     expect(grupos).toEqual([]);
     expect(sinResolver[0].motivo).toMatch(/0 IVA/);
   });
@@ -223,7 +255,7 @@ describe('[CB.62] resolverBloque — el depósito en Kepler dice sucursal y día
   const acreedor = new Map([['4885', 'GB004']]);
 
   it('misma cuenta, importe exacto, ±3 días → sucursal, día de venta y banco', () => {
-    expect(resolverBloque(bloque, [ua5()], acreedor)).toEqual({ sucursal: '06', diaVenta: '2026-11-02', acreedor: 'GB004' });
+    expect(resolverBloque(bloque, [ua5()], acreedor)).toEqual({ sucursal: '06', diaVenta: '2026-11-02', acreedor: 'GB004', origen: 'deposito' });
   });
   it('⛔ otro importe, otra cuenta o a más de 3 días: no hay depósito', () => {
     for (const u of [ua5({ importe: 465.63 }), ua5({ cuenta: '4176' }), ua5({ fecha: '2026-10-30' })]) {
@@ -233,9 +265,60 @@ describe('[CB.62] resolverBloque — el depósito en Kepler dice sucursal y día
   it('⛔ dos U-A-5 distintos con el mismo importe: no se elige uno', () => {
     expect(resolverBloque(bloque, [ua5(), ua5({ sucursal: '02', concepto: 'VENTAS 2/11/2026 LPA' })], acreedor)).toEqual({ motivo: 'dos U-A-5 con el mismo importe' });
   });
-  it('⛔ la cuenta sin banco acreedor en Kepler, o el texto sin día', () => {
+  it('⛔ la cuenta sin banco acreedor en Kepler: no se resuelve ni con terminal', () => {
     expect('motivo' in resolverBloque(bloque, [ua5()], new Map())).toBe(true);
-    expect('motivo' in resolverBloque(bloque, [ua5({ concepto: 'VENTAS TARJETA' })], acreedor)).toBe(true);
+    expect('motivo' in resolverBloque(bloque, [], new Map(), terminales)).toBe(true);
+  });
+
+  // ── `[CB.62.33]` Lo que antes esperaba a que alguien capturara el depósito ─────────────────────
+  const terminales = new Map([['4885|5096809', { sucursal: '06', evidencia: 66 }]]);
+
+  it('el U-A-5 existe pero su texto no dice el día: la sucursal la dice ÉL, y la fecha es la del cargo', () => {
+    expect(resolverBloque(bloque, [ua5({ concepto: 'VENTAS TARJETA' })], acreedor, terminales))
+      .toEqual({ sucursal: '06', diaVenta: '2026-11-03', acreedor: 'GB004', origen: 'terminal' });
+  });
+  it('sin depósito en Kepler: la sucursal la dice la terminal, y la fecha es la del cargo', () => {
+    expect(resolverBloque(bloque, [], acreedor, terminales))
+      .toEqual({ sucursal: '06', diaVenta: '2026-11-03', acreedor: 'GB004', origen: 'terminal' });
+  });
+  it('⛔ PRUEBA NEGATIVA: sin depósito y con una terminal que no es la suya, sigue sin resolverse', () => {
+    expect(resolverBloque(bloque, [], acreedor, new Map([['4885|5096852', { sucursal: '01', evidencia: 88 }]])))
+      .toEqual({ motivo: 'el depósito no está en Kepler (U-A-5)' });
+  });
+  it('⛔ PRUEBA NEGATIVA: sin depósito y sin mapa de terminales, el motivo de siempre', () => {
+    expect(resolverBloque(bloque, [], acreedor)).toEqual({ motivo: 'el depósito no está en Kepler (U-A-5)' });
+  });
+  it('el U-A-5 ilegible NO necesita el mapa: la sucursal la dice él mismo, que es un hecho suyo', () => {
+    expect(resolverBloque(bloque, [ua5({ concepto: 'VENTAS TARJETA' })], acreedor))
+      .toEqual({ sucursal: '06', diaVenta: '2026-11-03', acreedor: 'GB004', origen: 'terminal' });
+  });
+  it('⛔ el día derivado NUNCA se marca como medido: su origen es `terminal`, no `deposito`', () => {
+    const r = resolverBloque(bloque, [], acreedor, terminales);
+    expect('motivo' in r ? null : r.origen).toBe('terminal');
+    expect('motivo' in r ? null : r.origen).not.toBe('deposito');
+  });
+});
+
+describe('[CB.62.33] terminalesConocidas — qué sucursal es cada terminal', () => {
+  const voto = (terminal: string, sucursal: string, n: number): { cuenta: string; terminal: string; sucursal: string }[] =>
+    Array.from({ length: n }, () => ({ cuenta: '4885', terminal, sucursal }));
+
+  it('una terminal con una sola sucursal y evidencia suficiente decide', () => {
+    expect(terminalesConocidas(voto('5096809', '06', 12))).toEqual(new Map([['4885|5096809', { sucursal: '06', evidencia: 12 }]]));
+  });
+  it('⛔ PRUEBA NEGATIVA: con DOS sucursales no decide, aunque una gane por mucho — el empate es la señal', () => {
+    expect(terminalesConocidas([...voto('5096809', '06', 50), ...voto('5096809', '02', 1)])).toEqual(new Map());
+  });
+  it('⛔ PRUEBA NEGATIVA: por debajo del mínimo de evidencia no decide', () => {
+    expect(terminalesConocidas(voto('5096809', '06', 9))).toEqual(new Map());
+    expect(terminalesConocidas(voto('5096809', '06', 9), 9).size).toBe(1);
+  });
+  it('la misma terminal en otra cuenta es otra terminal (la llave lleva las dos)', () => {
+    const mezcla = [...voto('5096809', '06', 12), ...Array.from({ length: 12 }, () => ({ cuenta: '4176', terminal: '5096809', sucursal: '07' }))];
+    expect([...terminalesConocidas(mezcla).keys()].sort()).toEqual(['4176|5096809', '4885|5096809']);
+  });
+  it('sin votos, un mapa vacío: no se inventa una sucursal por defecto', () => {
+    expect(terminalesConocidas([])).toEqual(new Map());
   });
 });
 
@@ -313,6 +396,25 @@ describe('[CB.62] diaDeVentaDelTexto', () => {
   });
   it('⛔ el mismo día que el banco abonó: dedazo (la terminal liquida al día siguiente)', () => {
     expect(diaDeVentaDelTexto('VENTAS 3/11/2026 8E', '2026-11-03')).toBeNull();
+  });
+  // `[CB.62.33]` Los dos accidentes de FORMATO medidos entre los 35 depósitos que no se leían.
+  it('el año tecleado de tres dígitos («3/11/026») es 2026', () => {
+    expect(diaDeVentaDelTexto('VENTAS 3/11/026 8E TARJETA', '2026-11-04')).toBe('2026-11-03');
+  });
+  it('el concepto que el ODS corta a la mitad del año («… VTA 11/11/202»)', () => {
+    expect(diaDeVentaDelTexto('DEPOSITO TARJETAS BBVA 4176 M.A VTA 11/11/202', '2026-11-12')).toBe('2026-11-11');
+  });
+  it('la fecha sin año («BAUCHER 06/11») toma el año del depósito', () => {
+    expect(diaDeVentaDelTexto('BAUCHER 06/11', '2026-11-09')).toBe('2026-11-06');
+  });
+  it('y en el cruce de enero toma el anterior', () => {
+    expect(diaDeVentaDelTexto('BAUCHER 30/12', '2027-01-02')).toBe('2026-12-30');
+  });
+  it('⛔ PRUEBA NEGATIVA: aflojar el formato NO afloja la ventana — un número cualquiera sigue sin ser fecha', () => {
+    expect(diaDeVentaDelTexto('TERMINALES PUNTO DE VENTA 145096809', '2026-11-03')).toBeNull();
+    expect(diaDeVentaDelTexto('BAUCHER 20/10', '2026-11-03')).toBeNull();
+    expect(diaDeVentaDelTexto('VENTAS 3/11/026', '2026-11-03')).toBeNull();
+    expect(diaDeVentaDelTexto('VTA 99/99/26', '2026-11-03')).toBeNull();
   });
   it('⛔ sin fecha, fecha imposible, posterior al banco o a más de 7 días: null', () => {
     expect(diaDeVentaDelTexto('VENTAS TARJETA', '2026-11-03')).toBeNull();

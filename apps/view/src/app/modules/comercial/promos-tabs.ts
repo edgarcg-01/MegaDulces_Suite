@@ -13,20 +13,17 @@ import { Permission } from '../../core/constants/permissions';
 export const PROMOS_TABS: PageTab[] = [
   // [MKT.11] Lo que Mercadotecnia hace cada semana (antes el Excel «RANKING SEMANA NN»): va primero.
   { label: 'Ranking', route: '/mkt/ranking', icon: 'pi pi-trophy', anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR] },
-  { label: 'Objetivos', route: '/mkt/ranking/promociones', icon: 'pi pi-sliders-h', anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR] },
-  { label: 'Incentivos', route: '/mkt/incentivos', icon: 'pi pi-wallet', anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR] },
-  { label: 'Promociones', route: '/mkt/promotions', icon: 'pi pi-gift', permission: Permission.COMMERCIAL_PROMOTIONS_VER },
-  { label: 'Promos ERP', route: '/mkt/erp-promos', icon: 'pi pi-percentage', permission: Permission.COMMERCIAL_ERP_PROMOS_VER },
-  // `[MKT.1]` La pestaña la ven las DOS audiencias: Mercadotecnia (ver/gestionar) y la gente de
-  // plaza que sube su evidencia. El recorte de QUÉ plazas ve lo hace el alcance en el servidor.
-  {
-    label: 'Acuerdos', route: '/mkt/acuerdos', icon: 'pi pi-file-edit',
-    anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR],
-  },
-  // `[MKT.6]` El resultado. Mismas dos audiencias: la plaza que sube la evidencia tiene derecho a
-  // ver si su exhibición vendió.
-  {
-    label: 'Resultado', route: '/mkt/resultado', icon: 'pi pi-chart-line',
-    anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR],
-  },
+  // `[MKT.67]` (2026-12-03, pendiente del PM, anexo FASE_G_ANEXO_REPORTES_UNIDADES_CLIENTES): Mercadotecnia
+  // pidió que de esta lista quede SÓLO el Ranking; «Acuerdos» pasa al menú lateral (`layout.component.ts`).
+  // Con una sola pestaña, `app-page-tabs` ya no pinta la lista. Las pantallas NO se borran: siguen vivas
+  // por su URL (y Objetivos por su vínculo dentro del Ranking). Medido en prod el 2026-12-03 (ui_usage,
+  // 30 días): jefe_marketing abrió Objetivos 6 días, Incentivos 5, Descuentos de caja 2 y Resultado 2. Para volver a
+  // mostrar una: descomentar su renglón.
+  // { label: 'Objetivos', route: '/mkt/ranking/promociones', icon: 'pi pi-sliders-h', anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR] },
+  // { label: 'Incentivos', route: '/mkt/incentivos', icon: 'pi pi-wallet', anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR] },
+  // `[MKT.57]` «Promociones» (el motor de la Suite para portal y pedidos, /mkt/promotions) sale de la barra
+  // mientras no tenga promociones: 0 filas en toda su historia (prod, 2026-12-01).
+  // { label: 'Promociones del portal', route: '/mkt/promotions', icon: 'pi pi-gift', permission: Permission.COMMERCIAL_PROMOTIONS_VER },
+  // { label: 'Descuentos de caja', route: '/mkt/erp-promos', icon: 'pi pi-percentage', permission: Permission.COMMERCIAL_ERP_PROMOS_VER },
+  // { label: 'Resultado', route: '/mkt/resultado', icon: 'pi pi-chart-line', anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR] },
 ];

@@ -10,12 +10,15 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Knex } from 'knex';
-import { adaptadorDe, businessMinutesBetween, ORDEN_VEREDICTO, veredictoDe, type MeCiclo, type MeContext, type MePendiente, type MeTarea, type MeWork, type MeWorkZona, type MeZonaPeriodo, type RenombreDeUsuario } from '@megadulces/contracts';
+import { adaptadorDe, businessMinutesBetween, ORDEN_VEREDICTO, veredictoDe, type MeCiclo, type MeContext, type MePendiente, type MeTarea, type MeWork, type MeWorkZona, type MeZonaPeriodo, type RenombreDeUsuario, type DuplicadosDelPadron, type HuellaDeCuentas, type PorCompletarDelPadron } from '@megadulces/contracts';
 import { BANDEJAS, TOPE_DESGLOSE, puedeVerBandeja, type MedirCtx } from './me-work';
 import { medirZona } from './me-zona';
 import { FUENTES_VISIBLES, puedeAbrirTarea } from './me-tasks';
 import { CICLOS, puedeVerCiclo } from './me-cycles';
 import { buscarHistoriaDeUsuario, type HistoriaDeUsuario } from './username-history';
+import { estadosDelFiltro } from './estados-filtro';
+import { estadoAlPonerClave } from './estado-al-poner-clave';
+import { agruparDuplicados } from './duplicados';
 import { KNEX_CONNECTION } from '@megadulces/platform-core';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -1085,7 +1088,11 @@ export class UsersService {
     if (params.department_code) query.where('u.department_code', params.department_code);
     if (params.position_code) query.where('u.position_code', params.position_code);
     if (params.kind) query.where('u.kind', params.kind);
-    if (params.status) query.where('u.status', params.status);
+    // `[AU.40]` Uno o varios estados separados por coma («active,invited» = las vigentes). Lo que
+    // no es un estado conocido se descarta; si no queda ninguno, no se filtra (como antes).
+    const estados = estadosDelFiltro(params.status);
+    if (estados.length === 1) query.where('u.status', estados[0]);
+    else if (estados.length > 1) query.whereIn('u.status', estados);
 
     // Insensible a acentos, multi-palabra en cualquier orden y tolerante a
     // typos. `position_name`/`department_name` entran a propósito: buscar
@@ -1301,6 +1308,24 @@ export class UsersService {
         'No puedes desactivar tu propio usuario.',
       );
     }
+    // `[AU.42]` Lo mismo por `status` (el campo que manda desde `[ID.8]`): sólo se miraba `activo`, así que un
+    // `PUT { status: 'suspended' }` sobre la propia cuenta pasaba.
+    // `[AU.46]` Ponerle contraseña a una cuenta `invited` es darle acceso: pasa a `active`. Sin esto la contraseña quedaba
+    // guardada y la persona NO podía entrar (el login filtra `activo`, y `invited` lo deja en false por el trigger
+    // `sync_user_status_activo`), sin que nadie lo viera: así nacían las personas de «Completar usuarios».
+    if (password && rest.status === undefined && activo === undefined) {
+      const actual = await this.knex('users').where({ id, tenant_id: this.tenantId }).first('status');
+      const nuevo = estadoAlPonerClave({ password, status: rest.status, activo, actual: actual?.status });
+      if (nuevo) (rest as { status?: string }).status = nuevo;
+    }
+    const cambiaEstado = rest.status !== undefined;
+    const quedaVigente = !cambiaEstado || rest.status === 'active' || rest.status === 'invited';
+    if (isSelf && !quedaVigente) {
+      throw new ForbiddenException('No puedes suspender ni dar de baja tu propio usuario.');
+    }
+    const estadoAntes = cambiaEstado
+      ? ((await this.knex('users').where({ id, tenant_id: this.tenantId }).first('status'))?.status ?? null)
+      : null;
 
     if (role_name !== undefined) {
       await this.assertCanAssignRole(role_name, requester);
@@ -1361,9 +1386,9 @@ export class UsersService {
       }
     }
 
-    // Defensa contra dejar al sistema sin superadmins activos.
-    if (role_name !== undefined || activo !== undefined) {
-      await this.assertNotLastSuperadmin(id, activo !== false, role_name);
+    // Defensa contra dejar al sistema sin superadmins activos. `[AU.42]` También al cambiar `status`.
+    if (role_name !== undefined || activo !== undefined || cambiaEstado) {
+      await this.assertNotLastSuperadmin(id, activo !== false && quedaVigente, role_name);
     }
 
     const updateData: Record<string, unknown> = { ...rest };
@@ -1501,6 +1526,12 @@ export class UsersService {
         },
         requester,
       );
+    }
+
+    // `[AU.42]` Suspender, reactivar o dar de baja queda en la Historia de la cuenta (antes no dejaba rastro:
+    // la ficha decía el estado nuevo sin quién ni cuándo).
+    if (cambiaEstado && estadoAntes !== rest.status) {
+      await this.recordEvent(this.knex, id, 'estado_cambiado', { antes: estadoAntes, despues: rest.status }, requester);
     }
 
     // `[OR.2]` Quien se apartó del puesto, cuándo y por qué.
@@ -1929,6 +1960,180 @@ export class UsersService {
       ficha: { measured: true, ...ficha[0] },
       clases: { measured: true, estimado: clases, personas_con_varias_cuentas: dobles },
       roles_inertes: { measured: true, roles: inertes },
+    };
+  }
+
+  /**
+   * `[AU.42]` «Por revisar»: la misma persona con 2+ cuentas VIGENTES (activas o invitadas), por nombre.
+   * Cada cuenta trae sus relojes (un renglón por plaza + número, con el enrolamiento que se le pasa a
+   * `POST hr/attendance/enrollments/:id/link` y su última checada) para que la pantalla pueda pasar el
+   * reloj a la cuenta que se queda ANTES de suspender la otra. Sólo lee. La regla vive en `duplicados.ts`.
+   * ⛔ `tenant_id` explícito en CADA tabla, incluidas las `hr.*`: esta conexión se salta RLS (ver `tenantId`).
+   */
+  async duplicados(): Promise<DuplicadosDelPadron> {
+    const t = this.tenantId;
+    const cuentas: Array<{
+      id: string; username: string; nombre: string | null; role_name: string | null; status: string;
+      last_login_at: string | null; position_name: string | null; warehouse_code: string | null;
+    }> = await this.knex('identity.users as u')
+      .leftJoin('identity.positions as p', function () {
+        this.on('p.tenant_id', '=', 'u.tenant_id').andOn('p.code', '=', 'u.position_code');
+      })
+      .where('u.tenant_id', t)
+      .whereNull('u.deleted_at')
+      .whereIn('u.kind', ['interno', 'externo'])
+      .whereIn('u.status', ['active', 'invited'])
+      .select('u.id', 'u.username', 'u.nombre', 'u.role_name', 'u.status', 'u.last_login_at',
+        'p.name as position_name', 'u.warehouse_code');
+
+    const grupos = agruparDuplicados(cuentas);
+    const ids = grupos.flatMap((g) => g.cuentas.map((c) => c.id));
+    const relojes = new Map<string, Array<{ enrollment_id: string; site_code: string; site_name: string | null; person_code: string; ultima_checada: string | null }>>();
+    if (ids.length) {
+      const { rows } = await this.knex.raw<{ rows: Array<{ user_id: string; enrollment_id: string; site_code: string; site_name: string | null; person_code: string; ultima_checada: string | null }> }>(`
+        SELECT x.user_id, (array_agg(x.id ORDER BY x.id))[1] AS enrollment_id, d.site_code, s.name AS site_name,
+               COALESCE(x.person_code, x.device_user_id) AS person_code,
+               max(l.ultima) AS ultima_checada
+          FROM hr.device_enrollments x
+          JOIN hr.attendance_devices d ON d.tenant_id = x.tenant_id AND d.id = x.device_id
+          LEFT JOIN hr.attendance_sites s ON s.tenant_id = x.tenant_id AND s.code = d.site_code
+          LEFT JOIN LATERAL (
+            SELECT max(a.punched_at) AS ultima FROM hr.attendance_logs a
+             WHERE a.tenant_id = x.tenant_id AND a.device_id = x.device_id AND a.device_user_id = x.device_user_id
+          ) l ON true
+         WHERE x.tenant_id = ? AND x.user_id = ANY(?::uuid[]) AND COALESCE(x.match_status, '') <> 'ignorado'
+         GROUP BY x.user_id, d.site_code, s.name, COALESCE(x.person_code, x.device_user_id)
+         ORDER BY d.site_code`, [t, ids]);
+      for (const r of rows) {
+        if (!relojes.has(r.user_id)) relojes.set(r.user_id, []);
+        relojes.get(r.user_id)!.push({ enrollment_id: r.enrollment_id, site_code: r.site_code, site_name: r.site_name, person_code: r.person_code, ultima_checada: r.ultima_checada });
+      }
+    }
+    const conRelojes = grupos.map((g) => ({ ...g, cuentas: g.cuentas.map((c) => ({ ...c, relojes: relojes.get(c.id) ?? [] })) }));
+    return {
+      medido_at: new Date().toISOString(),
+      // Lo que pide acción: varias entraron (decidir) o una entró (pasar reloj y suspender las otras).
+      grupos: conRelojes.filter((g): g is typeof g & { tipo: 'una_entro' | 'varias_entraron' } => g.tipo !== 'ninguna_entro'),
+      // Ninguna entró a la Suite: se cuentan, no se tocan (quien sólo checa tiene otro plan).
+      sin_entrar: conRelojes.filter((g) => g.tipo === 'ninguna_entro').length,
+    };
+  }
+
+  /**
+   * `[AU.46]` → `[AU.50]` «Completar usuarios»: la gente que YA existe para la Suite como persona y sigue sin usuario
+   * (`sin_acceso`), por cualquiera de las dos puertas: la registró su sucursal (`preregistro_sucursal`, `[RH.23]`) o
+   * está ligada a un reloj checador. Decisión de David (2026-12-04): todos los ligados a un reloj, y todos terminan
+   * con usuario. Sale de la lista al tener perfil. Sólo lee. Primero los que checaron más recientemente.
+   * Medido en prod (2026-12-04, sólo lectura): 440 personas en 106 ms.
+   * ⛔ `tenant_id` explícito en cada tabla: esta conexión se salta RLS (ver `tenantId`).
+   */
+  async porCompletar(): Promise<PorCompletarDelPadron> {
+    const t = this.tenantId;
+    const TOPE = 1000;
+    const { rows } = await this.knex.raw<{ rows: Array<{
+      id: string; nombre: string | null; username: string; warehouse_code: string | null; position_code: string | null; position_name: string | null;
+      registrado_por: string | null; desde: string | null; con_checador: boolean; ultima_checada: string | null;
+      perfil_propuesto: string | null;
+    }> }>(`
+      SELECT u.id, u.nombre, u.username, u.warehouse_code, u.position_code, p.name AS position_name,
+             p.default_role AS perfil_propuesto,
+             (SELECT ev.actor_username FROM identity.user_events ev WHERE ev.tenant_id = u.tenant_id AND ev.user_id = u.id
+                 AND ev.event = 'preregistro_sucursal' ORDER BY ev.created_at LIMIT 1) AS registrado_por,
+             (SELECT min(ev.created_at) FROM identity.user_events ev WHERE ev.tenant_id = u.tenant_id AND ev.user_id = u.id
+                 AND ev.event = 'preregistro_sucursal') AS desde,
+             EXISTS (SELECT 1 FROM hr.device_enrollments x WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id) AS con_checador,
+             (SELECT max(l.punched_at) FROM hr.device_enrollments x JOIN hr.attendance_logs l
+                 ON l.tenant_id = x.tenant_id AND l.device_id = x.device_id AND l.device_user_id = x.device_user_id
+               WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id) AS ultima_checada
+        FROM identity.users u
+        LEFT JOIN identity.positions p ON p.tenant_id = u.tenant_id AND p.code = u.position_code
+       WHERE u.tenant_id = ? AND u.deleted_at IS NULL AND u.role_name = 'sin_acceso'
+         AND u.status IN ('active', 'invited') AND u.kind IN ('interno', 'externo')
+         AND (EXISTS (SELECT 1 FROM hr.device_enrollments x WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id)
+              OR EXISTS (SELECT 1 FROM identity.user_events ev WHERE ev.tenant_id = u.tenant_id AND ev.user_id = u.id
+                          AND ev.event = 'preregistro_sucursal'))
+       ORDER BY ultima_checada DESC NULLS LAST, u.nombre
+       LIMIT ?`, [t, TOPE + 1]);
+    const filas = rows.slice(0, TOPE);
+    return {
+      medido_at: new Date().toISOString(),
+      // ADR-056: si hay más de las que viajan se dice, no se deja creer que son todas.
+      truncado: rows.length > TOPE,
+      filas: filas.map((r) => ({
+        ...r,
+        desde: r.desde ? new Date(r.desde).toISOString() : null,
+        ultima_checada: r.ultima_checada ? new Date(r.ultima_checada).toISOString() : null,
+        con_checador: r.con_checador === true,
+      })),
+    };
+  }
+
+  /**
+   * `[AU.42]` La HUELLA de unas cuentas: cuántas filas las mencionan en cada tabla con FK a `identity.users`.
+   * Es lo que decidió la fusión de `[ID.36]` (sep-2026): la cuenta más vieja no era la que trabajaba. Sirve
+   * para los grupos donde VARIAS entraron a la Suite, donde una persona elige cuál se queda.
+   *
+   * Bajo demanda y acotado: máx. 6 cuentas, todas vigentes de ESTE tenant (se validan antes de contar), y
+   * 3 s por tabla. Medido en prod el 2026-12-03: 67 tablas con FK (66 sin índice en esa columna); las 17
+   * cuentas de los 6 grupos en 2.6 s, ninguna tabla arriba de 500 ms. Una tabla que no responde se declara
+   * en `sin_medir`, no se cuenta como cero (ADR-056).
+   */
+  async huella(idsRaw: string | undefined): Promise<HuellaDeCuentas> {
+    const ids = [...new Set(String(idsRaw ?? '').split(',').map((s) => s.trim()).filter(Boolean))];
+    if (!ids.length || ids.length > 6 || ids.some((x) => !/^[0-9a-f-]{36}$/i.test(x))) {
+      throw new BadRequestException('Pide la huella de 1 a 6 cuentas (ids separados por coma).');
+    }
+    const t = this.tenantId;
+    const validas: Array<{ id: string }> = await this.knex('identity.users')
+      .where('tenant_id', t).whereNull('deleted_at').whereIn('id', ids).select('id');
+    if (validas.length !== ids.length) throw new BadRequestException('Alguna de esas cuentas no es de este padrón.');
+
+    const { rows: fks } = await this.knex.raw<{ rows: Array<{ sch: string; tbl: string; col: string }> }>(`
+      SELECT n.nspname AS sch, c.relname AS tbl, a.attname AS col
+        FROM pg_constraint k
+        JOIN pg_class c ON c.oid = k.conrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.conkey[1]
+       WHERE k.contype = 'f' AND k.confrelid = 'identity.users'::regclass AND array_length(k.conkey, 1) = 1
+       ORDER BY 1, 2, 3`);
+    const porCuenta = new Map<string, Map<string, number>>(ids.map((id) => [id, new Map()]));
+    const sinMedir: string[] = [];
+    const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
+    await this.knex.transaction(async (trx) => {
+      await trx.raw(`SET LOCAL statement_timeout = '3s'`);
+      for (const f of fks) {
+        const tabla = `${f.sch}.${f.tbl}`;
+        await trx.raw('SAVEPOINT huella');
+        try {
+          const { rows } = await trx.raw<{ rows: Array<{ id: string; n: number }> }>(
+            `SELECT ${q(f.col)}::text AS id, count(*)::int AS n FROM ${q(f.sch)}.${q(f.tbl)} WHERE ${q(f.col)} = ANY(?::uuid[]) GROUP BY 1`, [ids]);
+          await trx.raw('RELEASE SAVEPOINT huella');
+          for (const r of rows) {
+            const m = porCuenta.get(r.id);
+            if (m) m.set(tabla, (m.get(tabla) ?? 0) + r.n);
+          }
+        } catch {
+          await trx.raw('ROLLBACK TO SAVEPOINT huella');
+          sinMedir.push(tabla);
+        }
+      }
+    });
+    // La bitácora de la propia cuenta no es huella de trabajo: se reporta aparte.
+    const PROPIAS = new Set(['identity.user_events', 'identity.user_roles']);
+    return {
+      medido_at: new Date().toISOString(),
+      tablas_revisadas: fks.length,
+      sin_medir: [...new Set(sinMedir)],
+      cuentas: ids.map((id) => {
+        const m = porCuenta.get(id) ?? new Map<string, number>();
+        const trabajo = [...m.entries()].filter(([tb]) => !PROPIAS.has(tb)).sort((a, b) => b[1] - a[1]);
+        return {
+          id,
+          total: trabajo.reduce((s, [, n]) => s + n, 0),
+          tablas: trabajo.slice(0, 5).map(([tabla, n]) => ({ tabla, n })),
+          tablas_con_filas: trabajo.length,
+        };
+      }),
     };
   }
 

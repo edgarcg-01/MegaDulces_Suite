@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nueva promoción: HOY vs PULIDO</title>
+<link rel="stylesheet" href="../../libs/design-tokens/tokens.css">
+<!--
+  [MKT.41] Maqueta HOY vs PULIDO de /mkt/acuerdos/nueva (skill pulido-de-pantalla).
+  HOY se reconstruye de mkt-acuerdo-alta.component.ts (estilos .al-*) tal como está el 2026-11-24.
+  PULIDO usa SÓLO tokens que existen en libs/design-tokens/tokens.css.
+  Datos de ejemplo inventados: el repo es público.
+-->
+<style>
+  body { margin: 0; padding: 24px; background: #e7e5e4; font-family: var(--font-body, system-ui); color: var(--text-main); }
+  h2.sec { font-size: 15px; margin: 0 0 6px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; }
+  section[id] { background: var(--layout-bg); border: 1px dashed var(--border-color); border-radius: 12px; padding: 18px 20px 22px; margin-bottom: 26px; width: 1440px; box-sizing: border-box; }
+  .cuenta { font-size: 13px; color: var(--text-muted); margin: 0 0 14px; max-width: 70rem; }
+  .cuenta b { color: var(--text-main); }
+  .roto { outline: 2px dashed #f59e0b; outline-offset: 2px; }
+
+  /* ── Comunes (imitan PrimeNG + el marco de la Suite) ───────────────────────── */
+  .migas { display: flex; gap: 6px; font-size: var(--fs-sm); color: var(--text-muted); margin-bottom: 8px; }
+  .head { border-bottom: 1px solid var(--border-color); padding: 16px 0 8px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+  .head h1 { margin: 0; font-size: var(--fs-h1); font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; }
+  .sub { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+  .ms { display: flex; margin: 8px 0 16px; }
+  .ms-item { display: flex; flex-direction: column; gap: 3px; padding: 2px 22px; position: relative; }
+  .ms-item:first-child { padding-left: 2px; }
+  .ms-item + .ms-item::before { content: ''; position: absolute; left: 0; top: 5px; bottom: 5px; width: 1px; background: var(--border-color); }
+  .ms-l { font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; }
+  .ms-v { font-size: var(--fs-h3); font-weight: 700; }
+  .ms-v.ok { color: var(--ok-fg); } .ms-v.warn { color: var(--warn-fg); }
+  .inp { height: 36px; box-sizing: border-box; width: 100%; padding: 0 10px; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--card-bg); font: inherit; font-size: var(--fs-body); color: var(--text-main); display: flex; align-items: center; }
+  .inp.ph { color: var(--text-faint); }
+  .inp.area { height: auto; min-height: 58px; align-items: flex-start; padding: 8px 10px; line-height: 1.4; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--card-bg); color: var(--text-main); font: inherit; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; box-sizing: border-box; }
+  .btn.prim { background: var(--action); border-color: var(--action); color: var(--action-ink); }
+  .btn.txt { border-color: transparent; background: transparent; color: var(--text-muted); }
+  .btn.txt.accion { color: var(--action); }
+  .btn.peligro { border-color: transparent; background: transparent; color: var(--bad-fg); }
+  .seg { display: inline-flex; background: var(--layout-bg); border: 1px solid var(--border-color); border-radius: var(--r-sm); padding: 2px; gap: 2px; }
+  .seg span { padding: 6px 11px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); border-radius: 6px; }
+  .seg span.on { background: var(--card-bg); color: var(--text-main); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .radio, .check { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--neutral-500, #71717a); background: var(--card-bg); flex: none; box-sizing: border-box; }
+  .radio { border-radius: 50%; }
+  .check { border-radius: 5px; }
+  .radio.on { border: 5px solid var(--action); }
+  .check.on { background: var(--action); border-color: var(--action); color: #fff; font-size: 12px; font-weight: 700; }
+  .check.on::after { content: '✓'; }
+  label.l, .etq { font-size: var(--fs-sm); font-weight: 500; }
+  .opc { font-size: var(--fs-xs); font-weight: 400; color: var(--text-muted); }
+  .ayuda { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
+
+  /* ── HOY · reconstruido de .al-* (mkt-acuerdo-alta.component.ts) ───────────── */
+  .hoy .al-pasos { display: grid; gap: 16px; max-width: 56rem; }
+  .hoy .al-paso { border: 1px solid var(--border-color); border-radius: var(--r-sm); padding: 16px; display: grid; gap: 10px; }
+  .hoy .al-paso h2 { margin: 0; font-size: var(--fs-body); font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+  .hoy .al-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; font-size: var(--fs-sm); } /* --surf-sunken / --bg-2 NO existen: sin fondo */
+  .hoy .al-obl, .hoy .al-opc { font-size: var(--fs-xs); font-weight: 400; color: var(--text-muted); }
+  .hoy .al-drop { border: 1px dashed var(--border-color); border-radius: var(--r-sm); padding: 16px; display: grid; gap: 6px; justify-items: start; }
+  .hoy .al-rejilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .hoy .al-campo { display: grid; gap: 4px; align-content: start; }
+  .hoy .al-dos { grid-column: span 2; }
+  .hoy .al-ancho { grid-column: 1 / -1; }
+  .hoy .al-check { display: flex; gap: 8px; align-items: center; font-size: var(--fs-sm); }
+  .hoy .al-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hoy .al-chip { border: 1px solid var(--border-color); border-radius: 999px; padding: 4px 12px; font-size: var(--fs-sm); min-height: 32px; box-sizing: border-box; display: inline-flex; align-items: center; }
+  .hoy .al-chip.on { border-color: var(--action); background: color-mix(in srgb, var(--action) 10%, transparent); font-weight: 600; }
+  .hoy .al-mecs { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+  .hoy .al-mecs li .inp { display: flex; }
+  .hoy .al-radios { display: grid; gap: 6px; }
+  .hoy .al-radio { display: flex; gap: 8px; align-items: center; font-size: var(--fs-sm); }
+  .hoy .al-nota { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); border-left: 2px solid var(--border-color); padding-left: 10px; }
+  .hoy .al-dist { display: grid; gap: 6px; }
+  .hoy .al-dist-head, .hoy .al-dist-fila { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); gap: 12px; align-items: center; font-size: var(--fs-sm); }
+  .hoy .al-dist-head { font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); text-transform: uppercase; }
+  .hoy .al-desglose { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
+  .hoy .al-desg { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 500; }
+  .hoy .al-acciones { display: grid; gap: 8px; justify-items: end; padding: 12px 0; } /* --surf-page / --bg-1 NO existen: fondo transparente */
+  .hoy .al-faltan { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
+  .hoy .al-botones { display: flex; gap: 8px; }
+
+  /* ── PULIDO ─────────────────────────────────────────────────────────────────── */
+  .pul .marco { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+  .pul .hoja { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-md); overflow: hidden; }
+  .pul .banda { display: flex; align-items: baseline; gap: 10px; padding: 9px 18px; background: var(--layout-bg); border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); }
+  .pul .hoja > .banda:first-child { border-top: 0; }
+  .pul .banda h2 { margin: 0; font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-main); }
+  .pul .banda .n { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-faint); }
+  .pul .banda .der { margin-left: auto; font-size: var(--fs-xs); color: var(--text-muted); }
+  .pul .cuerpo { padding: 16px 18px 18px; display: grid; gap: 14px; }
+  .pul .rej4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; }
+  .pul .campo { display: grid; gap: 5px; align-content: start; }
+  .pul .s2 { grid-column: span 2; }
+  .pul .s4 { grid-column: 1 / -1; }
+  .pul .agotar { display: flex; gap: 8px; align-items: center; font-size: var(--fs-sm); padding-top: 22px; }
+  /* canales + cajas en una sola rejilla, como el papel */
+  .pul .dist-cab { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 16px; align-items: end; }
+  /* Con cargo / Sin cargo: dos columnas, como en el papel */
+  .pul .cn-head, .pul .cn, .pul .cn-todos { grid-template-columns: 230px minmax(0, 1fr) 96px 96px !important; }
+  .pul .cn-head .cc { text-align: center; }
+  .pul .cn .cc, .pul .cn-todos .cc { display: grid; place-items: center; min-height: 44px; border-left: 1px solid var(--border-color); }
+  .pul .cn-todos { display: grid; align-items: center; background: var(--layout-bg); border-top: 1px solid var(--border-color); }
+  .pul .cn-todos .cn-nom { font-weight: 600; font-size: var(--fs-xs); color: var(--text-muted); }
+  .pul .cn-todos .cn-caj { font-size: var(--fs-xs); color: var(--text-muted); }
+  .pul .cn.off .cc { visibility: hidden; }
+  .pul .cargo { display: flex; gap: 16px; align-items: center; height: 36px; font-size: var(--fs-sm); }
+  .pul .cargo > span { display: inline-flex; gap: 7px; align-items: center; }
+  .pul .canales { border: 1px solid var(--border-color); border-radius: var(--r-sm); overflow: hidden; }
+  .pul .cn-head, .pul .cn { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: center; }
+  .pul .cn-head { background: var(--layout-bg); font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .pul .cn-head > span { padding: 7px 12px; }
+  .pul .cn + .cn, .pul .cn-head + .cn { border-top: 1px solid var(--border-color); }
+  .pul .cn-sep { border-top: 2px solid var(--border-color) !important; }
+  .pul .cn-nom { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; font-size: var(--fs-sm); }
+  .pul .cn.off .cn-nom { color: var(--text-muted); }
+  .pul .cn-caj { padding: 4px 12px 4px 0; }
+  .pul .cn-caj .inp { height: 34px; max-width: 320px; }
+  .pul .cn.off .cn-caj { color: var(--text-faint); font-size: var(--fs-xs); }
+  .pul .desg { display: flex; gap: 14px; }
+  .pul .desg label { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: 700; color: var(--text-muted); }
+  .pul .desg .inp { width: 84px; height: 34px; font-family: var(--font-mono); font-size: var(--fs-sm); }
+  .pul .pie-canal { display: flex; justify-content: space-between; font-size: var(--fs-xs); color: var(--text-muted); }
+  .pul .mecs { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; counter-reset: m; }
+  .pul .mecs li { display: grid; grid-template-columns: 26px minmax(0, 1fr) 32px; gap: 8px; align-items: center; counter-increment: m; }
+  .pul .mecs li::before { content: counter(m) '.'; font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--text-muted); text-align: right; }
+  .pul .mecs .x { color: var(--text-faint); text-align: center; }
+  .pul .nota { margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--layout-bg); font-size: var(--fs-sm); color: var(--text-muted); }
+  .pul .radios2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
+  .pul .radios2 > span { display: flex; gap: 9px; align-items: center; font-size: var(--fs-sm); min-height: 28px; }
+  /* columna de la derecha */
+  .pul .lado { position: sticky; top: 16px; display: grid; gap: 14px; }
+  .pul .caja { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-md); padding: 14px 16px; display: grid; gap: 10px; }
+  .pul .caja h3 { margin: 0; font-size: var(--fs-h3); font-weight: 700; display: flex; justify-content: space-between; align-items: baseline; }
+  .pul .caja h3 small { font-size: var(--fs-xs); font-weight: 600; }
+  .pul .drop { border: 1.5px dashed var(--border-color); border-radius: var(--r-sm); padding: 14px; text-align: center; font-size: var(--fs-sm); color: var(--text-muted); display: grid; gap: 8px; justify-items: center; }
+  .pul .arch { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); padding: 6px 8px; border: 1px solid var(--border-color); border-radius: var(--r-sm); }
+  .pul .arch b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .pul .arch .meta { color: var(--text-muted); font-size: var(--fs-xs); }
+  .pul .ok { color: var(--ok-fg); } .pul .warn { color: var(--warn-fg); } .pul .bad { color: var(--bad-fg); }
+  .pul .lista { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: var(--fs-sm); }
+  .pul .lista li { display: flex; gap: 8px; align-items: baseline; }
+  .pul .lista li.no { color: var(--text-main); }
+  .pul .lista li.si { color: var(--text-muted); }
+  .pul .acc { display: grid; gap: 8px; }
+  .pul .acc .btn { height: 40px; width: 100%; }
+  .pul .acc .fila { display: flex; justify-content: space-between; }
+  .pul .acc .fila .btn { width: auto; }
+
+  /* ── Qué cambia ─────────────────────────────────────────────────────────────── */
+  .cambios { width: 1440px; box-sizing: border-box; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 18px 22px; }
+  .cambios table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .cambios th, .cambios td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+  .cambios th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+  .cambios code { font-family: var(--font-mono); font-size: 12px; }
+  .cambios h3 { margin: 18px 0 6px; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════ HOY ═══════════════════════════════════════ -->
+<section id="hoy" class="hoy">
+  <h2 class="sec">Hoy · reconstruido de mkt-acuerdo-alta.component.ts (2026-11-24)</h2>
+  <p class="cuenta">Formulario de <b>896 px</b> pegado a la izquierda (deja ~38 % del ancho vacío) · <b>7 cajas iguales</b>, ninguna pesa más ·
+    los canales están <b>dos veces</b> (pastillas en el paso 3 y renglones en el 7) · «qué falta» y los botones, <b>al final de las 7</b> ·
+    pastillas de <b>32 px</b> · 4 tokens que no existen (<code>--surf-sunken</code>, <code>--surf-page</code>, <code>--tone-ok</code>, <code>--tone-bad</code>):
+    el número de paso sin fondo, la barra de botones transparente al hacer scroll y los errores sin rojo (marcados en ámbar).</p>
+
+  <div class="migas"><span>Acuerdos con proveedor</span><span>/</span><span>Nueva promoción</span></div>
+  <div class="head"><div><h1>Nueva promoción</h1><p class="sub">Queda como borrador, sin folio. El folio sale al autorizar, y para autorizar hace falta la evidencia del proveedor.</p></div></div>
+  <div class="ms">
+    <div class="ms-item"><span class="ms-l">Evidencia del proveedor</span><span class="ms-v ok">1 archivo</span></div>
+    <div class="ms-item"><span class="ms-l">Canales</span><span class="ms-v ok">11</span></div>
+    <div class="ms-item"><span class="ms-l">Para autorizar</span><span class="ms-v ok">lista</span></div>
+  </div>
+
+  <div class="al-pasos">
+    <div class="al-paso">
+      <h2><span class="al-n roto">1</span> Evidencia del proveedor <span class="al-obl">obligatoria para autorizar</span></h2>
+      <p class="ayuda">Lo que mandó el proveedor diciendo que aplica la promoción y qué dará a cambio: correo, captura de WhatsApp, PDF o foto del formato MKTN001 firmado. Esta aprobación sustituye a las firmas del papel.</p>
+      <div class="al-drop"><span>Arrastra los archivos aquí</span><span class="ayuda">Hasta 15 MB cada uno. Se acepta casi todo; no se aceptan programas ni páginas web.</span><span class="btn">Elegir archivo</span></div>
+      <div style="font-size:var(--fs-sm)"><span class="roto">✓</span> <b>aprobacion-proveedor.pdf</b> <span style="color:var(--text-muted)">807 B · guardado</span></div>
+    </div>
+
+    <div class="al-paso">
+      <h2><span class="al-n roto">2</span> Datos de la negociación</h2>
+      <div class="al-rejilla">
+        <div class="al-campo"><label class="l">Fecha de negociación</label><div class="inp">12/11/26</div></div>
+        <div class="al-campo al-dos"><label class="l">Proveedor / marca</label><div class="inp">Gelatinas Ejemplo</div><small class="ayuda">Escrito a mano: no está ligado al catálogo.</small></div>
+        <div class="al-campo al-dos"><label class="l">Agente de ventas <span class="opc">opcional</span></label><div class="inp">Agente de ejemplo</div></div>
+        <div class="al-campo"><label class="l">Periodo <span class="opc">opcional</span></label><div class="inp">11</div></div>
+        <div class="al-campo"><label class="l">Del</label><div class="inp">13/11/26</div></div>
+        <div class="al-campo"><label class="l">Al</label><div class="inp">18/11/26</div></div>
+        <div class="al-check"><span class="check"></span> Hasta agotar existencias</div>
+      </div>
+    </div>
+
+    <div class="al-paso">
+      <h2><span class="al-n roto">3</span> Canales de venta participantes <span class="al-obl">11 marcados</span></h2>
+      <div class="al-chips">
+        <span class="al-chip on">Padre Hidalgo</span><span class="al-chip on">Morelia Abastos</span><span class="al-chip on">Morelia Madero</span><span class="al-chip on">8 Esquinas</span>
+        <span class="al-chip on">La Piedad Abastos</span><span class="al-chip on">Yurécuaro</span><span class="al-chip on">Canindo</span><span class="al-chip on">Zamora Centro</span>
+        <span class="al-chip on">Mayoreo</span><span class="al-chip on">Ruta diaria</span><span class="al-chip on">Ruta vecinal</span>
+      </div>
+      <div><span class="btn txt accion">Quitar las 8 sucursales</span></div>
+    </div>
+
+    <div class="al-paso">
+      <h2><span class="al-n roto">4</span> Mecánica</h2>
+      <ol class="al-mecs">
+        <li><div class="inp">2x1 en gelatinas mini 800 g</div></li>
+        <li><div class="inp">2x1 en productos sin azúcar 20 g</div></li>
+        <li><div class="inp">8% de descuento en gelatinas 120 g</div></li>
+      </ol>
+      <div><span class="btn txt accion">+ Otra mecánica</span></div>
+      <div class="al-campo"><label class="l">Indicaciones para la sucursal <span class="opc">opcional</span></label><div class="inp area">Cobrar con el código de promoción; dar salida y entrada a la mercancía con el código.</div></div>
+      <p class="al-nota"><b>Códigos de promoción:</b> se anotan en el expediente después de autorizar, cuando ya existen en Kepler. Kepler reutiliza los códigos, así que cada uno se liga con su vigencia.</p>
+    </div>
+
+    <div class="al-paso">
+      <h2><span class="al-n roto">5</span> Presupuesto</h2>
+      <div class="al-rejilla">
+        <div class="al-campo"><span class="etq">Tipo</span><span class="seg"><span class="on">Topado</span><span>Abierto</span><span>Por volumen</span></span></div>
+        <div class="al-campo"><label class="l">Fecha <span class="opc">opcional</span></label><div class="inp">18/11/26</div></div>
+        <div class="al-campo"><label class="l">Monto pactado <span class="opc">opcional</span></label><div class="inp ph">$</div><small class="ayuda">Vacío si no se pactó un monto (no pongas 0).</small></div>
+        <div class="al-campo al-ancho"><label class="l">Detalle <span class="opc">opcional</span></label><div class="inp ph">El renglón bajo «Presupuesto» del formato</div></div>
+      </div>
+    </div>
+
+    <div class="al-paso">
+      <h2><span class="al-n roto">6</span> Recurso que se utiliza (manera de pago)</h2>
+      <div class="al-radios">
+        <span class="al-radio"><span class="radio on"></span>Se toma del inventario de CEDIS y se cobra con nota de crédito</span>
+        <span class="al-radio"><span class="radio"></span>El proveedor entrega el producto sin cargo</span>
+        <span class="al-radio"><span class="radio"></span>El proveedor entrega promocionales</span>
+        <span class="al-radio"><span class="radio"></span>Presupuesto a favor</span>
+        <span class="al-radio"><span class="radio"></span>Otro (especifica cuál)</span>
+      </div>
+      <div class="al-campo"><label class="l">Conceptos del presupuesto de Mercadotecnia <span class="opc">opcional</span></label><div class="inp area">Agendar reporte de lo vendido y regalado en esas fechas y canales. Lo pagará con nota de crédito.</div></div>
+    </div>
+
+    <div class="al-paso">
+      <h2><span class="al-n roto">7</span> Distribución de cajas <span class="al-opc">opcional</span></h2>
+      <div class="al-rejilla">
+        <div class="al-campo al-dos"><label class="l">Distribución de cajas de</label><div class="inp ph"></div></div>
+        <div class="al-campo"><label class="l">COD</label><div class="inp ph"></div></div>
+        <div class="al-ancho" style="display:flex;gap:16px;font-size:var(--fs-sm)"><span style="display:flex;gap:8px;align-items:center"><span class="radio on"></span>Con cargo</span><span style="display:flex;gap:8px;align-items:center"><span class="radio"></span>Sin cargo</span></div>
+      </div>
+      <div class="al-dist">
+        <div class="al-dist-head"><span>Canal de venta</span><span>Número de cajas o piezas</span></div>
+        <div class="al-dist-fila"><span>Padre Hidalgo</span><div class="inp"></div></div>
+        <div class="al-dist-fila"><span>Morelia Abastos</span><div class="inp"></div></div>
+        <div class="al-dist-fila"><span>Morelia Madero</span><div class="inp"></div></div>
+        <div class="al-dist-fila"><span>8 Esquinas</span><div class="inp"></div></div>
+        <div class="al-dist-fila"><span>La Piedad Abastos</span><div class="inp"></div></div>
+        <div class="al-dist-fila"><span>Yurécuaro</span><div class="inp"></div></div>
+        <div class="al-dist-fila"><span>Canindo</span><div class="inp"></div></div>
+        <div class="al-dist-fila"><span>Zamora Centro</span><div class="inp"></div></div>
+        <div class="al-dist-fila"><span class="etq">Mayoreo</span><div class="al-desglose"><span class="al-desg">LP <span class="inp"></span></span><span class="al-desg">CAN <span class="inp"></span></span><span class="al-desg">MOR <span class="inp"></span></span></div></div>
+        <div class="al-dist-fila"><span class="etq">Ruta diaria</span><div class="al-desglose"><span class="al-desg">LP <span class="inp"></span></span><span class="al-desg">CAN <span class="inp"></span></span><span class="al-desg">MOR <span class="inp"></span></span></div></div>
+        <div class="al-dist-fila"><span>Ruta vecinal</span><div class="inp"></div></div>
+        <p class="ayuda">LP = La Piedad Abastos · CAN = Canindo · MOR = Morelia (falta confirmar si es Madero, Abastos o las dos).</p>
+      </div>
+    </div>
+
+    <div class="al-acciones roto">
+      <div class="al-botones"><span class="btn txt">Salir</span><span class="btn">Guardar borrador</span><span class="btn prim">Autorizar y dar folio</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════ PULIDO ══════════════════════════════════════ -->
+<section id="pulido" class="pul">
+  <h2 class="sec">Pulido · mismos datos, mismos componentes, mismo orden del papel</h2>
+  <p class="cuenta">La hoja usa <b>todo el ancho</b> y a la derecha, fija, la columna de <b>evidencia + qué falta + botones</b>: se ve si se puede autorizar sin bajar ·
+    las 7 cajas pasan a <b>una hoja con bandas</b>, como el MKTN001 · canales y cajas en <b>una sola rejilla</b> (la casilla y su renglón juntos) ·
+    renglones de canal de <b>44 px</b> · sucursales en el <b>orden del papel</b> · sólo tokens que existen.</p>
+
+  <div class="migas"><span>Acuerdos con proveedor</span><span>/</span><span>Nueva promoción</span></div>
+  <div class="head"><div><h1>Nueva promoción</h1><p class="sub">Formato MKTN001 · queda como borrador; el folio <b>MKT-NNNN</b> sale al autorizar.</p></div></div>
+  <div class="ms">
+    <div class="ms-item"><span class="ms-l">Evidencia del proveedor</span><span class="ms-v ok">1 archivo</span></div>
+    <div class="ms-item"><span class="ms-l">Canales</span><span class="ms-v ok">11</span></div>
+    <div class="ms-item"><span class="ms-l">Para autorizar</span><span class="ms-v ok">lista</span></div>
+  </div>
+
+  <div class="marco">
+    <div class="hoja">
+      <div class="banda"><span class="n">1</span><h2>Datos de la negociación</h2></div>
+      <div class="cuerpo">
+        <div class="rej4">
+          <div class="campo"><label class="l">Fecha de negociación</label><div class="inp">12/11/2026</div></div>
+          <div class="campo s2"><label class="l">Proveedor / marca</label><div class="inp">Gelatinas Ejemplo</div><small class="ayuda">Escrito a mano: no está ligado al catálogo.</small></div>
+          <div class="campo"><label class="l">Agente de ventas <span class="opc">opcional</span></label><div class="inp">Agente de ejemplo</div></div>
+          <div class="campo"><label class="l">Periodo <span class="opc">opcional</span></label><div class="inp">11</div></div>
+          <div class="campo"><label class="l">Del</label><div class="inp">13/11/2026</div></div>
+          <div class="campo"><label class="l">Al</label><div class="inp">18/11/2026</div></div>
+          <div class="agotar"><span class="check"></span> Hasta agotar existencias</div>
+        </div>
+      </div>
+
+      <div class="banda"><span class="n">2</span><h2>Canales de venta participantes y distribución de cajas</h2><span class="der">11 marcados · <u>Marcar / quitar las 8 sucursales</u></span></div>
+      <div class="cuerpo">
+        <div class="dist-cab">
+          <div class="campo"><label class="l">Distribución de cajas de <span class="opc">opcional</span></label><div class="inp ph">Producto que se reparte</div></div>
+          <div class="campo"><label class="l">COD</label><div class="inp ph"></div></div>
+        </div>
+        <div class="canales">
+          <div class="cn-head"><span>Canal de venta</span><span>Número de cajas o piezas</span><span class="cc">Con cargo</span><span class="cc">Sin cargo</span></div>
+          <div class="cn-todos"><span class="cn-nom">Todos los canales marcados</span><span class="cn-caj">marca aquí y se copia a cada renglón; luego cambia el que sea distinto</span><span class="cc"><span class="radio on"></span></span><span class="cc"><span class="radio"></span></span></div>
+          <div class="cn"><span class="cn-nom"><span class="check on"></span>Padre Hidalgo</span><span class="cn-caj"><span class="inp">10 cajas</span></span><span class="cc"><span class="radio on"></span></span><span class="cc"><span class="radio"></span></span></div>
+          <div class="cn"><span class="cn-nom"><span class="check on"></span>8 Esquinas</span><span class="cn-caj"><span class="inp">6 cajas</span></span><span class="cc"><span class="radio on"></span></span><span class="cc"><span class="radio"></span></span></div>
+          <div class="cn"><span class="cn-nom"><span class="check on"></span>La Piedad Abastos</span><span class="cn-caj"><span class="inp ph"></span></span><span class="cc"><span class="radio on"></span></span><span class="cc"><span class="radio"></span></span></div>
+          <div class="cn"><span class="cn-nom"><span class="check on"></span>Yurécuaro</span><span class="cn-caj"><span class="inp ph"></span></span><span class="cc"><span class="radio on"></span></span><span class="cc"><span class="radio"></span></span></div>
+          <div class="cn"><span class="cn-nom"><span class="check on"></span>Morelia Abastos</span><span class="cn-caj"><span class="inp ph"></span></span><span class="cc"><span class="radio on"></span></span><span class="cc"><span class="radio"></span></span></div>
+          <div class="cn"><span class="cn-nom"><span class="check on"></span>Morelia Madero</span><span class="cn-caj"><span class="inp ph"></span></span><span class="cc"><span class="radio on"></span></span><span class="cc"><span class="radio"></span></span></div>
+          <div class="cn"><span class="cn-nom"><span class="check on"></span>Canindo</span><span class="cn-caj"><span class="inp ph"></span></span><span class="cc"><span class="radio on"></span></span><span class="cc"><span class="radio"></span></span></div>
+          <div class="cn off"><span class="cn-nom"><span class="check"></span>Zamora Centro</span><span class="cn-caj">no participa</span><span class="cc"><span class="radio"></span></span><span class="cc"><span class="radio"></span></span></div>
+          <div class="cn cn-sep"><span class="cn-nom"><span class="check on"></span>Mayoreo</span><span class="cn-caj"><span class="desg"><label>LP <span class="inp">5</span></label><label>CAN <span class="inp">3</span></label><label>MOR <span class="inp ph"></span></label></span></span><span class="cc"><span class="radio on"></span></span><span class="cc"><span class="radio"></span></span></div>
+          <div class="cn"><span class="cn-nom"><span class="check on"></span>Ruta diaria</span><span class="cn-caj"><span class="desg"><label>LP <span class="inp ph"></span></label><label>CAN <span class="inp ph"></span></label><label>MOR <span class="inp ph"></span></label></span></span><span class="cc"><span class="radio"></span></span><span class="cc"><span class="radio on"></span></span></div>
+          <div class="cn"><span class="cn-nom"><span class="check on"></span>Ruta vecinal</span><span class="cn-caj"><span class="inp ph"></span></span><span class="cc"><span class="radio on"></span></span><span class="cc"><span class="radio"></span></span></div>
+        </div>
+        <div class="pie-canal"><span>LP = La Piedad Abastos · CAN = Canindo · MOR = Morelia (por confirmar si Madero, Abastos o las dos)</span><span>Sin cajas anotadas, el canal participa igual. En el ejemplo, Ruta diaria va sin cargo.</span></div>
+      </div>
+
+      <div class="banda"><span class="n">3</span><h2>Mecánica</h2></div>
+      <div class="cuerpo">
+        <ol class="mecs">
+          <li><span class="inp">2x1 en gelatinas mini 800 g</span><span class="x">✕</span></li>
+          <li><span class="inp">2x1 en productos sin azúcar 20 g</span><span class="x">✕</span></li>
+          <li><span class="inp">8% de descuento en gelatinas 120 g</span><span class="x">✕</span></li>
+        </ol>
+        <div><span class="btn txt accion">+ Otra mecánica</span></div>
+        <div class="campo"><label class="l">Indicaciones para la sucursal <span class="opc">opcional</span></label><div class="inp area">Cobrar con el código de promoción; dar salida y entrada a la mercancía con el código.</div></div>
+        <p class="nota"><b>Códigos de promoción:</b> se anotan en el expediente al autorizar, cuando ya existen en Kepler (Kepler los reutiliza: cada uno se liga con su vigencia).</p>
+      </div>
+
+      <div class="banda"><span class="n">4</span><h2>Presupuesto</h2></div>
+      <div class="cuerpo">
+        <div class="rej4">
+          <div class="campo"><span class="etq">Tipo</span><span class="seg"><span class="on">Topado</span><span>Abierto</span><span>Por volumen</span></span></div>
+          <div class="campo"><label class="l">Fecha <span class="opc">opcional</span></label><div class="inp">18/11/2026</div></div>
+          <div class="campo s2"><label class="l">Monto pactado <span class="opc">opcional · vacío si no se pactó, nunca 0</span></label><div class="inp ph">$</div></div>
+          <div class="campo s4"><label class="l">Detalle <span class="opc">opcional</span></label><div class="inp ph">Lo que dice el renglón bajo «Presupuesto»</div></div>
+        </div>
+      </div>
+
+      <div class="banda"><span class="n">5</span><h2>Recurso que se utiliza (manera de pago)</h2></div>
+      <div class="cuerpo">
+        <div class="radios2">
+          <span><span class="radio on"></span>Se toma del inventario de CEDIS y se cobra con nota de crédito</span>
+          <span><span class="radio"></span>El proveedor entrega el producto sin cargo</span>
+          <span><span class="radio"></span>El proveedor entrega promocionales</span>
+          <span><span class="radio"></span>Presupuesto a favor</span>
+          <span><span class="radio"></span>Otro (especifica cuál)</span>
+        </div>
+        <div class="campo"><label class="l">Conceptos del presupuesto de Mercadotecnia <span class="opc">opcional</span></label><div class="inp area">Agendar reporte de lo vendido y regalado en esas fechas y canales. Lo pagará con nota de crédito.</div></div>
+      </div>
+    </div>
+
+    <aside class="lado">
+      <div class="caja">
+        <h3>Evidencia del proveedor <small class="ok">1 archivo</small></h3>
+        <p class="ayuda">Correo, WhatsApp, PDF o foto del formato firmado. Sustituye a las firmas del papel.</p>
+        <div class="arch"><span class="ok">✓</span><b>aprobacion-proveedor.pdf</b><span class="meta">807 B</span></div>
+        <div class="drop">Arrastra aquí otro archivo<span class="btn">Elegir archivo</span><span style="font-size:var(--fs-xs)">Hasta 15 MB · no programas ni páginas web</span></div>
+      </div>
+      <div class="caja">
+        <h3>Para autorizar <small class="ok">lista</small></h3>
+        <ul class="lista">
+          <li class="si"><span class="ok">✓</span>Evidencia del proveedor</li>
+          <li class="si"><span class="ok">✓</span>Proveedor, fechas y mecánica</li>
+          <li class="si"><span class="ok">✓</span>Al menos un canal (11)</li>
+          <li class="si"><span class="ok">✓</span>Recurso que se utiliza</li>
+        </ul>
+        <div class="acc">
+          <span class="btn prim">Autorizar y dar folio</span>
+          <span class="btn">Guardar borrador</span>
+          <div class="fila"><span class="btn txt">Salir</span><span class="btn peligro">Descartar borrador</span></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════ PULIDO · FALTA ALGO ═══════════════════════════════ -->
+<section id="pulido-falta" class="pul">
+  <h2 class="sec">Pulido · el mismo lado derecho cuando falta algo</h2>
+  <p class="cuenta">Lo que falta se lista <b>en rojo y primero</b>, cada uno con el número de su banda; el botón de autorizar se apaga y dice por qué. Hoy esto sólo aparece como una línea gris al pie de la página.</p>
+  <div class="marco" style="grid-template-columns: minmax(0,1fr) 340px">
+    <div class="hoja" style="opacity:.35"><div class="banda"><span class="n">1</span><h2>Datos de la negociación</h2></div><div class="cuerpo" style="height:120px"></div></div>
+    <aside class="lado">
+      <div class="caja">
+        <h3>Evidencia del proveedor <small class="warn">falta</small></h3>
+        <div class="drop">Arrastra aquí el archivo<span class="btn">Elegir archivo</span><span style="font-size:var(--fs-xs)">Hasta 15 MB · no programas ni páginas web</span></div>
+      </div>
+      <div class="caja">
+        <h3>Para autorizar <small class="warn">faltan 3</small></h3>
+        <ul class="lista">
+          <li class="no"><span class="bad">●</span>Evidencia del proveedor</li>
+          <li class="no"><span class="bad">●</span>El fin de la vigencia o «hasta agotar» <span class="opc">· banda 1</span></li>
+          <li class="no"><span class="bad">●</span>Recurso que se utiliza <span class="opc">· banda 5</span></li>
+          <li class="si"><span class="ok">✓</span>Al menos un canal (3)</li>
+        </ul>
+        <div class="acc">
+          <span class="btn prim" style="opacity:.45">Autorizar y dar folio</span>
+          <span class="btn" style="opacity:.45">Guardar borrador</span>
+          <div class="fila"><span class="btn txt">Salir</span></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<div class="cambios" id="cambios">
+  <h2 class="sec" style="margin-top:0">Qué cambia (todo en <code>mkt-acuerdo-alta.component.ts</code>)</h2>
+  <table>
+    <thead><tr><th>#</th><th>Cambio</th><th>Hoy → pulido</th><th>Selector</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>La hoja usa el ancho; columna fija a la derecha con evidencia, qué falta y botones</td><td>896 px a la izquierda, botones al final de 7 cajas → hoja flexible + columna de 340 px siempre a la vista</td><td><code>.al-pasos</code>, <code>.al-acciones</code> → <code>.al-marco</code>, <code>.al-lado</code></td></tr>
+      <tr><td>2</td><td>Las 7 cajas pasan a una hoja con bandas, como el formato</td><td>7 bordes iguales → 1 hoja, 5 bandas con título en mayúsculas</td><td><code>.al-paso</code> → <code>.al-hoja</code>, <code>.al-banda</code></td></tr>
+      <tr><td>3</td><td>Canales y cajas en una sola rejilla</td><td>11 pastillas + 11 renglones aparte → 11 renglones con su casilla y su campo</td><td><code>.al-chips</code> + <code>.al-dist</code> → <code>.al-canales</code></td></tr>
+      <tr><td>4</td><td>Renglón de canal tocable completo</td><td>pastilla de 32 px → renglón de 44 px, la casilla y el nombre hacen lo mismo</td><td><code>.al-chip</code> → <code>.al-cn-nom</code></td></tr>
+      <tr><td>5</td><td>«Qué falta» como lista, en rojo, con su banda</td><td>una línea gris al pie → lista arriba a la derecha, botón apagado con motivo</td><td><code>.al-faltan</code> → <code>.al-lista</code></td></tr>
+      <tr><td>6</td><td>Sólo tokens que existen</td><td>4 tokens inexistentes → <code>--layout-bg</code>, <code>--card-bg</code>, <code>--ok-fg</code>, <code>--bad-fg</code></td><td><code>.al-n</code>, <code>.al-acciones</code>, <code>.al-ok</code>, <code>.al-err</code></td></tr>
+      <tr><td>7</td><td>Mecánica con su número fijo a la izquierda y el ✕ alineado</td><td>número de la lista HTML pegado al campo → columna de 26 px con el número</td><td><code>.al-mecs</code></td></tr>
+      <tr><td>9</td><td><b>Con cargo / Sin cargo por canal</b>, como las dos columnas del papel, con un renglón «Todos» que se copia a cada canal</td><td>un solo par de radios para toda la promoción, separado de la tabla → 2 columnas por renglón (se guarda <code>con_cargo</code> de cada canal; si todos coinciden, también <code>distribucion_cargo</code>)</td><td><code>.al-canales</code> (columnas <code>.al-cc</code>)</td></tr>
+      <tr><td>8</td><td>Recurso en dos columnas</td><td>5 renglones apilados → rejilla de 2</td><td><code>.al-radios</code></td></tr>
+    </tbody>
+  </table>
+  <h3>Decisiones para ti (no son pulido: mueven o reordenan)</h3>
+  <table>
+    <thead><tr><th>D</th><th>Pregunta</th><th>Recomiendo</th></tr></thead>
+    <tbody>
+      <tr><td>P1</td><td>La evidencia del proveedor sale del paso 1 y va a la columna derecha, arriba. Sigue siendo lo primero en la vista (y en celular va antes de la hoja), pero ya no es una banda del formulario.</td><td><b>Sí</b>: queda junto a los botones que dependen de ella.</td></tr>
+      <tr><td>P2</td><td>Las 8 sucursales en el <b>orden del papel</b> (PH, 8 Esquinas, ALP, Yurécuaro, Morelia A., Morelia M., Canindo, Zamora C.) y no en el orden de la Suite (PH, Morelia A., Morelia M., 8 Esquinas, …).</td><td><b>Orden del papel</b>, sólo en esta captura: se transcribe más rápido mirando el formato.</td></tr>
+      <tr><td>P3</td><td>«Canales» y «Distribución de cajas» se juntan en una banda (en el papel son dos bloques).</td><td><b>Juntarlas</b>: hoy la misma lista de canales aparece dos veces.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+</body>
+</html>

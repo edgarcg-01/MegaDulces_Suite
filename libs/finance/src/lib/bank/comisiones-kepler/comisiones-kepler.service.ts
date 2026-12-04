@@ -15,10 +15,16 @@ export class ComisionesKeplerService {
     private readonly tenantCtx: TenantContextService,
   ) {}
 
-  /** Los últimos `dias` (1–45, 14 por defecto) de la descarga del banco. Medido en prod: 143 ms con oct–nov. */
+  /**
+   * Los últimos `dias` (1–180, 14 por defecto) de la descarga del banco. Medido en prod: 143 ms con oct–nov.
+   *
+   * ⛔ `[CB.62.29]` El techo era **45** mientras `diasDelAutomatismo` topaba a 180 y el worker pedía 75: la
+   * ventana real era un mes y medio y nada lo decía. Dos techos distintos para el mismo número es un número
+   * que miente; ahora los dos son 180 y la configuración significa lo que dice.
+   */
   async propuesta(dias = 14, hoy = todayMx()): Promise<PropuestaComisiones> {
     const tenantId = this.tenantCtx.requireTenantId();
-    const ventana = Math.min(Math.max(1, Math.trunc(dias) || 14), 45);
+    const ventana = Math.min(Math.max(1, Math.trunc(dias) || 14), 180);
     const d = new Date(`${hoy}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() - ventana);
     const desde = d.toISOString().slice(0, 10);

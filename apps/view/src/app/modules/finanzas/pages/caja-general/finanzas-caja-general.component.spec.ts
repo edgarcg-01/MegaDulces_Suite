@@ -554,6 +554,87 @@ describe('FinanzasCajaGeneralComponent · CG.22', () => {
     expect(comp.truncada()).toBe(true);
   });
 
+  /**
+   * ⭐⭐ `[CG.147]` La prueba NEGATIVA de la sección: sin medición no se dibuja nada.
+   *
+   * Una API que no manda el campo y una ventana sin faltantes son hechos distintos. Si la sección
+   * pintara «0» en el primer caso, estaría afirmando que todo el efectivo autorizado está medido
+   * — justo lo contrario de lo que se sabe (ADR-056).
+   */
+  it('[CG.147] sin el campo, la sección NO se dibuja: no se inventa un cero', () => {
+    const fx = montar({ movimientosPendientes: vi.fn(() => of({ ...VACIA })) });
+    expect(comp.efectivoFuera()).toBeNull();
+    expect(comp.efectivoMedido()).toBeNull();
+    expect((fx.nativeElement as HTMLElement).textContent)
+      .not.toContain('Efectivo autorizado que no está en este libro');
+  });
+
+  it('[CG.147] con faltantes, publica el monto Y su universo — una cifra sola no se puede recorrer', () => {
+    const fx2 = montar({
+      movimientosPendientes: vi.fn(() => of({
+        ...VACIA,
+        efectivo_fuera_del_libro: {
+          dias: 14, universo: 257, universo_monto: 1493907.09,
+          por_estado: {
+            pagado_en_kepler: { n: 152, monto: 472057.76 },
+            por_pagar: { n: 70, monto: 922695.91 },
+            sin_documento: { n: 27, monto: 88807.92 },
+          },
+          filas: [{
+            sucursal: '04', solicitud: '0000154', folio: '0000121', fecha: '2026-11-28',
+            beneficiario: 'SUPER SERVICIOS GARBRI SA DE CV', concepto: 'COMBUSTIBLE',
+            departamento: 'Logística', monto: 960, estado: 'pagado_en_kepler' as const,
+          }],
+          total: 187, monto: 571928.18,
+        },
+      })),
+    });
+    fx2.detectChanges();
+    const txt = (fx2.nativeElement as HTMLElement).textContent ?? '';
+    expect(comp.efectivoFuera()?.total).toBe(187);
+    /**
+     * ⛔⛔ Esta aserción es la que caza el defecto que de verdad ocurrió: la primera versión de
+     * esta sección quedó DENTRO del diálogo «Tu jornada» (que abre de la línea 1390 a la 2624) y
+     * nace cerrado, así que no se veía nunca. Por eso se mira el DOM de la página, no el signal:
+     * un signal con el dato y una sección que nadie puede ver se leen igual desde el código.
+     */
+    expect(txt).toContain('Efectivo autorizado que no está en este libro');
+    // El universo va al lado del faltante: «187» solo no se puede poner en escala ni recorrer.
+    expect(txt).toContain('257');
+    expect(comp.efectivoMedido()).toEqual({ enElLibro: 0, porPagar: 70 });
+  });
+
+  it('[CG.147] la tabla arranca cerrada y la cifra NO: lo que se esconde es el detalle', () => {
+    const fx3 = montar({
+      movimientosPendientes: vi.fn(() => of({
+        ...VACIA,
+        efectivo_fuera_del_libro: {
+          dias: 14, universo: 257, universo_monto: 1493907.09, por_estado: {},
+          filas: [{
+            sucursal: '04', solicitud: '0000154', folio: '0000121', fecha: '2026-11-28',
+            beneficiario: 'SUPER SERVICIOS GARBRI SA DE CV', concepto: 'COMBUSTIBLE',
+            departamento: 'Logística', monto: 960, estado: 'pagado_en_kepler' as const,
+          }],
+          total: 187, monto: 571928.18,
+        },
+      })),
+    });
+    fx3.detectChanges();
+    const el = fx3.nativeElement as HTMLElement;
+    const seccion = el.querySelector('[aria-labelledby="cg-ef-t"]');
+    expect(seccion).not.toBeNull();
+    // Cerrada: el renglón de detalle todavía no está en el DOM…
+    expect(comp.efAbierto()).toBe(false);
+    expect(seccion!.querySelector('p-table')).toBeNull();
+    // …pero el botón dice CUÁNTOS hay, así que se ve que existen sin abrir (Tesler).
+    expect(seccion!.textContent).toContain('Ver los 187');
+    comp.efAbierto.set(true);
+    fx3.detectChanges();
+    expect(seccion!.querySelector('p-table')).not.toBeNull();
+    // ⛔ Y la sucursal se NOMBRA: «04» no le dice a nadie que es Yurécuaro.
+    expect(seccion!.textContent).toContain('Yurécuaro');
+  });
+
   // ⭐ `[LE.6.22]` El repaso de 20 s armaba la cola entera cada vez: casi todo el servidor del módulo.
   it('[LE.6.22] el repaso pregunta con la firma; sin cambios no toca la lista, y cada 5 min pide la cola entera', () => {
     const fila = { origen_ref: '00|X-D-26|1|0011', monto: 10 } as unknown as PendientesResponse['rows'][number];
@@ -6775,5 +6856,36 @@ describe('[CG.145] diasDeEspera — cuánto lleva esperando un gasto', () => {
   it('lee la fecha con hora de mediodía: no se corre un día por la zona horaria', () => {
     // A las 00:00 UTC, México (-06) todavía está en el día anterior: parsear sin hora restaría uno.
     expect(comp.diasDeEspera(`${hace(3)}T00:00:00.000Z`)).toBe(3);
+  });
+});
+
+/**
+ * ⭐⭐ `[CG.147]` **El efectivo autorizado que no está en el libro.**
+ *
+ * Lo que estas pruebas protegen es la regla de ADR-056 aplicada a esta sección: la diferencia
+ * entre «no hay nada afuera» (un cero medido) y «no se midió» (la API no lo manda) tiene que
+ * sobrevivir, porque las dos se verían igual si la sección dibujara un cero.
+ */
+describe('[CG.147] efectivo autorizado fuera del libro', () => {
+  const comp = Object.create(FinanzasCajaGeneralComponent.prototype) as FinanzasCajaGeneralComponent;
+
+  it('cada estado se dice en PALABRA, no sólo con un color', () => {
+    // El color nunca es el único portador: el tag lleva texto y, debajo, el porqué.
+    for (const e of ['pagado_en_kepler', 'sin_documento', 'sin_solicitud', 'cancelado', 'sin_cargo']) {
+      const v = comp.estadoEfectivo(e);
+      expect(v.texto).toBeTruthy();
+      expect(v.texto).not.toBe(e);
+      expect(v.ayuda.length).toBeGreaterThan(10);
+    }
+  });
+
+  it('⛔ el que PAGÓ en Kepler sin pasar por el libro es el grave, y se pinta como tal', () => {
+    // Es el 86% del hueco medido el 2026-12-04: $472,057.76 en 14 días. No puede verse neutro.
+    expect(comp.estadoEfectivo('pagado_en_kepler').sev).toBe('danger');
+  });
+
+  it('un estado que el servidor agregue después se muestra tal cual, no se traga', () => {
+    // Postel: liberal al recibir. Un estado nuevo se ve crudo antes que desaparecer de la lista.
+    expect(comp.estadoEfectivo('inventado').texto).toBe('inventado');
   });
 });

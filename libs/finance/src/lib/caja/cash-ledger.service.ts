@@ -356,6 +356,23 @@ interface FilaGastoPorPagar {
   solicitud: string | null;
 }
 
+/**
+ * `[CG.147]` Una fila de `gastosEfectivoFueraDelLibro()`. ⛔ `numeric` llega como **string** por el
+ * driver y `date` como `Date`: por eso `importe` admite los dos y se normaliza con `Number()`.
+ */
+interface FilaGastoEfectivo {
+  sucursal: string;
+  solicitud: string | null;
+  folio: string | null;
+  importe: string | number;
+  fecha_gasto: Date | string | null;
+  proveedor: string | null;
+  departamento: string | null;
+  beneficiario: string | null;
+  concepto: string | null;
+  estado: 'sin_solicitud' | 'sin_documento' | 'cancelado' | 'en_el_libro' | 'sin_cargo' | 'por_pagar' | 'pagado_en_kepler';
+}
+
 /** `[CGA-A.18]` Una fila de `finance.caja_autofill_declarada`: lo que la empresa DECIDIÓ. */
 /** `[CGA-A.19]` Lo que la cobertura lee de cada fila ya resuelta por `resolverCuentas()`. */
 interface FilaConCuenta {
@@ -2016,6 +2033,9 @@ export class CashLedgerService {
       const pagables = colaGastos
         ? colaGastos.filas
         : await this.buscarPagables(trx, tenantId, String(q.search), Math.min(limit, 100));
+      // `[CG.147]` El efectivo autorizado de las últimas 2 semanas que NO está en este libro.
+      // Mismo criterio que la cola: sin término de búsqueda (con búsqueda la pregunta es otra).
+      const efectivoFuera = q.search ? null : await this.gastosEfectivoFueraDelLibro(trx, tenantId);
       return {
         rows: conLibro, pagables, limit, has_more: rows.length === limit,
         /**
@@ -2024,6 +2044,12 @@ export class CashLedgerService {
          * la red (cualquier documento, pagado o no), que es otra pregunta y no tiene este total.
          */
         pagables_cola: colaGastos ? { total: colaGastos.total, monto: colaGastos.monto, dias: colaGastos.dias } : null,
+        /**
+         * ⭐ `[CG.147]` El gasto en efectivo de las últimas 2 semanas que no está en este libro,
+         * con su porqué. `null` cuando hubo búsqueda: ahí la pregunta es otra y un total parcial
+         * se leería como el universo.
+         */
+        efectivo_fuera_del_libro: efectivoFuera,
         // `[CGA-A.71]` Cuántas de las DEVUELTAS ya están en el libro por otro camino (mismo alcance que `confirmables`).
         ya_en_libro: conLibro.filter((r) => r.ya_en_libro).length,
         // ⭐ CG.22.3 — DE CUÁNDO es este dato. La lista sale de `analytics.mv_caja_movimientos`,
@@ -2280,6 +2306,123 @@ export class CashLedgerService {
       motivo_texto: 'Gasto autorizado que sigue debiéndose: elige la cuenta contable y cuenta el efectivo que se entrega.',
     }));
     return { filas, total: Number(tot.rows[0]?.n ?? 0), monto: Number(tot.rows[0]?.monto ?? 0), dias };
+  }
+
+  /**
+   * ⭐⭐ `[CG.147]` **El efectivo que SALIÓ por un gasto autorizado y no está en este libro.**
+   *
+   * Edgar, 2026-12-04: *«necesito que en caja general salgan los XA de /finanzas/aprobacion-gastos:
+   * todo gasto autorizado y se paga en efectivo debe aparecer aquí… pero sólo de dos semanas para
+   * acá»*.
+   *
+   * ── Por qué NO alcanzaba `gastosPorPagar()` ─────────────────────────────────────────────────
+   *
+   * Aquélla pregunta **a Kepler** quién sigue debiendo (`kdxe.c20 > 0`), así que un gasto deja de
+   * verse en el instante en que alguien lo salda allá — se haya o no registrado la salida de
+   * efectivo acá. Medido el 2026-12-04 contra prod, gastos en efectivo autorizados de 14 días:
+   *
+   * | | gastos | importe |
+   * |---|---:|---:|
+   * | universo (`forma_pago='efectivo'`, `status='validada'`) | **257** | $1,493,907.09 |
+   * | ya saldados en Kepler — **se pagaron por fuera** | **152** | **$472,057.76** |
+   * | esperando pago (los que `gastosPorPagar` sí muestra) | 70 | $922,695.91 |
+   * | sin `XA1001` en Kepler | 27 | $88,807.92 |
+   * | sin folio de solicitud (sin llave con Kepler) | 6 | $7,062.00 |
+   * | el `XA` está cancelado en Kepler | 2 | $3,283.50 |
+   *
+   * O sea: **de cada cuatro gastos en efectivo, tres ya no se podían ver desde acá.** A 60 días la
+   * misma medición da 922 gastos por $3,555,680.54 saldados por fuera.
+   *
+   * ── Por qué sale de la SUITE y no de Kepler ─────────────────────────────────────────────────
+   *
+   * El universo es «lo que se autorizó pagar en efectivo», y eso sólo lo sabe
+   * `finance.expense_proofs`: **`forma_pago` no existe en Kepler**. Preguntándole a Kepler primero,
+   * los 27 sin documento y los 6 sin solicitud no tendrían por dónde aparecer. Acá Kepler es el
+   * TESTIGO del estado, no la fuente del universo.
+   *
+   * ⛔ **Esto NO es la cola de pagables y no se mezcla con ella.** Ninguna de estas filas se puede
+   * capturar hoy: la de `por_pagar` ya vive en `gastosPorPagar()` (y se excluye acá para no
+   * contarla dos veces), y las demás describen dinero que YA salió. Meter 187 renglones que no
+   * se pueden accionar dentro de una bandeja de trabajo es llenar la cola de ruido.
+   *
+   * ⚠️ Lo que este corte NO cubre, y la pantalla lo dice: un gasto en efectivo cuyo pago entró al
+   * libro **por su `X-D-26`** (la otra puerta) cuenta como «en el libro» sólo si ese pago quedó
+   * ligado al gasto en `analytics.v_pago_salda_gasto`. Medido a 60 días: 765 de 1,021 llegaron por
+   * ahí, así que la puerta funciona — pero no es la que esta lista mide.
+   */
+  private async gastosEfectivoFueraDelLibro(trx: Knex.Transaction, tenantId: string, dias = 14) {
+    const SQL = `
+      WITH ef AS (
+        SELECT p.id, btrim(p.sucursal) AS sucursal, NULLIF(btrim(p.folio_solicitud), '') AS solicitud,
+               p.importe, p.fecha_gasto, p.proveedor, p.departamento
+          FROM finance.expense_proofs p
+         WHERE p.tenant_id = ? AND p.forma_pago = 'efectivo' AND p.status = 'validada'
+           AND p.fecha_gasto > current_date - ?::int),
+      /**
+       * ⛔ DISTINCT ON y no un JOIN pelado: medido el 2026-12-04, **7 solicitudes de 1,073 tienen
+       * DOS documentos XA en su misma sucursal**. Sin esto el universo sale inflado y el control de
+       * conservación (suma de estados = total) lo caza, pero recién después de publicar el número.
+       */
+      xa AS (
+        SELECT DISTINCT ON (m.sucursal, btrim(m.c39))
+               m.sucursal, btrim(m.c39) AS solicitud, btrim(m.c6) AS folio,
+               m.c9::date AS fecha, btrim(m.c43) AS cancel,
+               NULLIF(btrim(m.c32), '') AS beneficiario, NULLIF(btrim(m.c24), '') AS concepto
+          FROM kepler_ods.kdm1 m
+         WHERE m.c2 = 'X' AND m.c3 = 'A' AND m.c4 = 10 AND m.c5 = 1 AND btrim(m.c39) <> ''
+         ORDER BY m.sucursal, btrim(m.c39), m.c9 DESC)
+      SELECT ef.sucursal, ef.solicitud, ef.importe, ef.fecha_gasto, ef.proveedor, ef.departamento,
+             xa.folio, xa.beneficiario, xa.concepto,
+             CASE
+               WHEN ef.solicitud IS NULL THEN 'sin_solicitud'
+               WHEN xa.folio IS NULL     THEN 'sin_documento'
+               WHEN xa.cancel = 'C'      THEN 'cancelado'
+               WHEN EXISTS (SELECT 1 FROM finance.cash_ledger l
+                             WHERE l.tenant_id = ? AND l.origen_tipo = 'gasto'
+                               AND l.origen_ref = ef.sucursal || '|XA1001|' || xa.folio
+                               AND l.deleted_at IS NULL AND l.estado <> 'cancelado')
+                                         THEN 'en_el_libro'
+               WHEN k.c20 IS NULL        THEN 'sin_cargo'
+               WHEN k.c20::numeric > 0   THEN 'por_pagar'
+               ELSE                           'pagado_en_kepler'
+             END AS estado
+        FROM ef
+        LEFT JOIN xa ON xa.sucursal = ef.sucursal AND xa.solicitud = ef.solicitud
+        LEFT JOIN kepler_ods.kdxe k ON k.sucursal = xa.sucursal AND btrim(k.c6) = xa.folio
+             AND k.c3 = 'A' AND k.c4 = 10 AND k.c5 = 1
+       ORDER BY ef.fecha_gasto ASC, ef.importe DESC`;
+    const res = await trx.raw(SQL, [tenantId, dias, tenantId]);
+    const todas = res.rows as FilaGastoEfectivo[];
+
+    // El universo entero se declara (es la cifra que contesta «¿cuánto del efectivo autorizado
+    // está medido?»); las filas que se PINTAN son sólo las que no están ya en otra lista.
+    const fuera = todas.filter((r) => r.estado !== 'por_pagar' && r.estado !== 'en_el_libro');
+    const porEstado: Record<string, { n: number; monto: number }> = {};
+    for (const r of todas) {
+      const e = String(r.estado);
+      porEstado[e] = porEstado[e] ?? { n: 0, monto: 0 };
+      porEstado[e].n += 1;
+      porEstado[e].monto = Number((porEstado[e].monto + Number(r.importe)).toFixed(2));
+    }
+    return {
+      dias,
+      universo: todas.length,
+      universo_monto: Number(todas.reduce((a, r) => a + Number(r.importe), 0).toFixed(2)),
+      por_estado: porEstado,
+      filas: fuera.map((r) => ({
+        sucursal: r.sucursal,
+        solicitud: r.solicitud,
+        folio: r.folio,
+        fecha: ymd(r.fecha_gasto) || '',
+        beneficiario: r.beneficiario ?? r.proveedor ?? null,
+        concepto: r.concepto ?? null,
+        departamento: r.departamento ?? null,
+        monto: Number(r.importe),
+        estado: r.estado,
+      })),
+      total: fuera.length,
+      monto: Number(fuera.reduce((a, r) => a + Number(r.importe), 0).toFixed(2)),
+    };
   }
 
   private async buscarPagables(trx: Knex.Transaction, tenantId: string, search: string, limit: number) {

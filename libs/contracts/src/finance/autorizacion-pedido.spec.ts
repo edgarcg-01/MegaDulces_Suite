@@ -139,14 +139,38 @@ describe('[GP.A.1] decidirAutorizacion', () => {
     expect(decidirAutorizacion(base({ edad_datos_min: null }), P).decision).toBe('bandeja');
   });
 
-  it('6 · carril apagado, sin tope o con el tope alcanzado → bandeja', () => {
+  it('6 · carril apagado o con el tope alcanzado → bandeja', () => {
     expect(decidirAutorizacion(base({ carril: { encendido: false, autorizados_hoy: 0, tope_dia: 50 } }), P).decision).toBe('bandeja');
-    expect(decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 0, tope_dia: null } }), P).decision).toBe('bandeja');
     const r = decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 50, tope_dia: 50 } }), P);
     expect(r.motivos[0]).toEqual({ condicion: 6, texto: 'ya se autorizaron 50 hoy: es el tope del día' });
-    // [D-A14] sin tope = sólo a mano: el automático no pasa, y el motivo lo dice así.
-    const sinTope = decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 0, tope_dia: null } }), P);
-    expect(sinTope.motivos[0]).toEqual({ condicion: 6, texto: 'en esta sucursal la Suite sólo autoriza a mano (sin tope del día)' });
+  });
+
+  it('[D-A16] encendida SIN tope autoriza igual: el tope dejó de ser requisito', () => {
+    const r = decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 0, tope_dia: null } }), P);
+    expect(r.decision).toBe('autorizar');
+    expect(r.motivos).toEqual([]);
+  });
+
+  it('[D-A16] sin tope NO hay cuenta que agotar: con 999 autorizados hoy sigue autorizando', () => {
+    const r = decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 999, tope_dia: null } }), P);
+    expect(r.decision).toBe('autorizar');
+  });
+
+  it('⛔ CONTROL NEGATIVO de D-A16: un tope CONFIGURADO sigue frenando, y el apagado también', () => {
+    // Si estos dos pasaran, «no hay tope» se habría convertido en «no hay freno», que es otra cosa.
+    const conTope = decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 3, tope_dia: 3 } }), P);
+    expect(conTope.decision).toBe('bandeja');
+    expect(conTope.motivos.map((m) => m.condicion)).toEqual([6]);
+    const apagada = decidirAutorizacion(base({ carril: { encendido: false, autorizados_hoy: 0, tope_dia: null } }), P);
+    expect(apagada.decision).toBe('bandeja');
+    expect(apagada.motivos[0]).toEqual({ condicion: 6, texto: 'la autorización automática está apagada en esta sucursal' });
+  });
+
+  it('⛔ CONTROL NEGATIVO de D-A16: sin tope NO se perdona ninguna otra condición', () => {
+    // «No hay tope mientras haya saldo disponible»: lo segundo lo sostienen las condiciones 1-3, y siguen vivas.
+    const sinLimite = decidirAutorizacion(base({ cliente: { nombre: 'X', limite: null }, carril: { encendido: true, autorizados_hoy: 0, tope_dia: null } }), P);
+    expect(sinLimite.decision).toBe('bandeja');
+    expect(sinLimite.motivos.map((m) => m.condicion)).toContain(1);
   });
 
   it('7 · pedido viejo → aparte (ni automático ni bandeja), aunque además falle otra', () => {
@@ -171,6 +195,74 @@ describe('[GP.A.1] decidirAutorizacion', () => {
     expect(r.motivos.map((m) => m.condicion)).toEqual([6]);
     const v = decidirAutorizacion(base({ cliente: { nombre: 'CONTADO', limite: null, es_contado: true }, pedido: { importe: 1, fecha: '2026-05-01' } }), P);
     expect(v.decision).toBe('aparte');
+  });
+
+  // ── [D-A15] El saldo a favor que CUBRE el pedido ────────────────────────────────────────────────
+  // Edgar, 2026-12-04. Sin límite en Kepler, un cliente que ya puso el dinero quedaba en la bandeja por la
+  // condición 1; cubierto el pedido, esa condición no protege nada. Los números salen del caso real medido
+  // en prod ese día (un cliente de telemarketing con el saldo a favor en decenas de miles).
+  it('[D-A15] el saldo a favor cubre el pedido y el cliente NO tiene límite → autorizar, y se dice por qué', () => {
+    const r = decidirAutorizacion(base({
+      cliente: { nombre: 'CLIENTE CON SALDO A FAVOR', limite: null },
+      por_cobrar_kepler: -41_332.57, pedidos_abiertos: 0, facturas: [],
+      pedido: { importe: 29_661.32, fecha: '2026-11-19' },
+    }), P);
+    expect(r.decision).toBe('autorizar');
+    expect(r.motivos).toEqual([]);
+    expect(r.cubierto_por_saldo_a_favor).toBe(true);
+    expect(r.numeros.comprometido).toBe(-11_671.25);
+  });
+
+  it('[D-A15] ⛔ negativo: saldo a favor de CENTAVOS que no cubre el pedido → sigue pidiendo límite', () => {
+    // Medido en prod el 2026-12-04: de los 13 clientes de telemarketing con el saldo en negativo en 60 días,
+    // 7 lo tenían en CENTAVOS (−$0.01 a −$0.49) con pedidos de hasta $52 mil. «Tiene saldo a favor» no basta.
+    const r = decidirAutorizacion(base({
+      cliente: { nombre: 'CLIENTE CON CENTAVOS A FAVOR', limite: null },
+      por_cobrar_kepler: -0.08, pedidos_abiertos: 0, facturas: [],
+      pedido: { importe: 52_041.15, fecha: '2026-11-19' },
+    }), P);
+    expect(r.decision).toBe('bandeja');
+    expect(r.cubierto_por_saldo_a_favor).toBe(false);
+    expect(r.motivos).toContainEqual({ condicion: 1, texto: 'sin límite en Kepler' });
+  });
+
+  it('[D-A15] ⛔ negativo: sus OTROS pedidos abiertos se comen el saldo a favor → ya no cubre', () => {
+    const r = decidirAutorizacion(base({
+      cliente: { nombre: 'CLIENTE CON SALDO A FAVOR', limite: null },
+      por_cobrar_kepler: -41_332.57, pedidos_abiertos: 30_000, facturas: [],
+      pedido: { importe: 29_661.32, fecha: '2026-11-19' },
+    }), P);
+    expect(r.cubierto_por_saldo_a_favor).toBe(false);
+    expect(r.motivos).toContainEqual({ condicion: 1, texto: 'sin límite en Kepler' });
+  });
+
+  it('[D-A15] ⛔ negativo: un saldo o unos pedidos abiertos que no se pudieron leer NO cubren nada', () => {
+    for (const o of [{ por_cobrar_kepler: null }, { pedidos_abiertos: null }]) {
+      const r = decidirAutorizacion(base({ cliente: { nombre: 'X', limite: null }, facturas: [], ...o }), P);
+      expect(r.cubierto_por_saldo_a_favor).toBe(false);
+      expect(r.motivos).toContainEqual({ condicion: 1, texto: 'sin límite en Kepler' });
+    }
+  });
+
+  it('[D-A15] ⛔ negativo: cubierto NO perdona lo vencido, ni el carril, ni la antigüedad', () => {
+    const cubre = {
+      cliente: { nombre: 'CLIENTE CON SALDO A FAVOR', limite: null },
+      por_cobrar_kepler: -41_332.57, pedidos_abiertos: 0,
+      pedido: { importe: 29_661.32, fecha: '2026-11-19' },
+    };
+    const v = decidirAutorizacion(base({ ...cubre, facturas: [{ saldo: 18_890.9, importe: 18_890.9, vencimiento: '2026-09-19' }] }), P);
+    expect(v.decision).toBe('bandeja');
+    expect(v.motivos.map((m) => m.condicion)).toEqual([3]);
+    const c = decidirAutorizacion(base({ ...cubre, facturas: [], carril: { encendido: true, autorizados_hoy: 3, tope_dia: 3 } }), P);
+    expect(c.motivos.map((m) => m.condicion)).toEqual([6]);
+    const a = decidirAutorizacion(base({ ...cubre, facturas: [], pedido: { importe: 29_661.32, fecha: '2026-05-01' } }), P);
+    expect(a.decision).toBe('aparte');
+  });
+
+  it('[D-A15] ⛔ negativo: con límite y saldo que NO cubre, la condición 2 manda igual que antes', () => {
+    const r = decidirAutorizacion(base({ por_cobrar_kepler: 9_000 }), P);
+    expect(r.cubierto_por_saldo_a_favor).toBe(false);
+    expect(r.motivos).toContainEqual({ condicion: 2, texto: 'excede $500.00 su límite' });
   });
 
   it('[D-A13] la ruta vecinal va aparte aunque cumpla todo lo demás', () => {

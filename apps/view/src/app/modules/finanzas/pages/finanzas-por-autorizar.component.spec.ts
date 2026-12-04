@@ -15,6 +15,7 @@ const res = (motivos: ResultadoAutorizacion['motivos'], o: Partial<ResultadoAuto
   bloqueado: motivos.some((m) => m.condicion === 4),
   motivos,
   numeros: { limite: 25_000, comprometido: null, excedente: null, vencido_fuera_de_gracia: 0, dias_vencido_max: null, resto_ignorado: 0, dias_sin_movimiento: 1, ...o },
+  cubierto_por_saldo_a_favor: false,
 });
 const ped = (folio: string, nombre: string, motivos: ResultadoAutorizacion['motivos'], o: Partial<PedidoPorAutorizar> = {}): PedidoPorAutorizar => ({
   sucursal: '08', sucursal_nombre: 'Morelia Abastos', serie: 1, folio, fecha: '2026-11-14', dias_esperando: 6,
@@ -58,6 +59,10 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
     detallePedido = [];
     const api = {
       bandeja: () => of(b),
+      // `[GP.A.3.c]` La banda de automáticos: el componente la pide al arrancar. Sin estos dos, `ngOnInit`
+      // reventaba y las 35 pruebas que montan el componente fallaban desde que se agregó la banda.
+      automaticos: () => of([]),
+      acusarAutomaticos: () => of({ vistos: 0 }),
       decidir: (p: PedidoPorAutorizar, accion: string, motivo: string) => {
         enviado.push({ sucursal: p.sucursal, serie: p.serie, folio: p.folio, accion, motivo });
         return of(opts.resultado ?? { id: 'x', accion, estado: 'escrito', mensaje: 'Autorizado en Kepler.', reintentable: false } as ResultadoDecisionPedido);
@@ -108,20 +113,20 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
 
   // ── `[GP.A.5e]` Lo que la auditoría del 2026-12-03 encontró y acá queda sellado ───────────────
   /**
-   * ⛔ El caso que costaba: en prod las 9 sucursales tenían `tope_dia` NULL y 8 estaban `encendida`,
-   * así que la regla no autorizaba **nada** sola (0 automáticas de 550 decisiones en 10 días) y el aviso
-   * que lo habría dicho sólo se pintaba cuando NINGUNA estaba encendida. Nadie lo veía nunca.
+   * ⛔ El caso que costaba: encendidas pero sin poder autorizar solas, y el aviso que lo habría dicho sólo se
+   * pintaba cuando NINGUNA estaba encendida. Nadie lo veía nunca. `[D-A16]` (2026-12-04) quitó la causa de
+   * entonces —el tope del día— pero el aviso sigue haciendo falta: una sucursal puede quedar fuera por otra razón.
    */
-  it('⛔ encendidas pero sin tope del día: la pantalla DICE que hoy nada se autoriza solo', () => {
-    const f = crear(bandeja([ped('1', 'A', [{ condicion: 6, texto: 'en esta sucursal la Suite sólo autoriza a mano (sin tope del día)' }])], [],
+  it('⛔ encendidas pero ninguna autoriza sola: la pantalla LO DICE', () => {
+    const f = crear(bandeja([ped('1', 'A', [{ condicion: 6, texto: 'la autorización automática está apagada en esta sucursal' }])], [],
       { sucursales_encendidas: ['01', '08'], sucursales_automaticas: [] }));
     const t = el(f).textContent ?? '';
     expect(t).toContain('Nada se autoriza solo');
-    expect(t).toContain('ninguna sucursal tiene tope del día');
+    expect(t).toContain('ninguna sucursal puede autorizar sola');
     expect(t).not.toContain('La regla autoriza sola en');
   });
 
-  it('con al menos una sucursal con tope, dice en cuántas autoriza sola y cuántas lleva hoy', () => {
+  it('con al menos una que autoriza sola, dice en cuántas y cuántas lleva hoy', () => {
     const f = crear(bandeja([ped('1', 'A', [])], [], { sucursales_encendidas: ['01', '08'], sucursales_automaticas: ['08'], autorizados_hoy: 4 }));
     const t = el(f).textContent ?? '';
     expect(t).toContain('La regla autoriza sola en 1 de 2 sucursales');
@@ -509,6 +514,17 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
     expect(hechosDe(p)[0]).toBe('Debe $83,552.80 vencidos, lo más viejo de hace 111 días.');
   });
 
+  it('[D-A15] el pedido que cubre su saldo a favor dice por qué no necesita límite', () => {
+    const p = ped('1', 'x', [], { limite: null, por_cobrar_kepler: -41_332.57 });
+    p.resultado.cubierto_por_saldo_a_favor = true;
+    expect(hechosDe(p)).toContain('Tiene $41,332.57 a favor: cubren este pedido, no usa crédito.');
+  });
+
+  it('[D-A15] ⛔ negativo: sin el saldo que cubre, el hecho no aparece', () => {
+    const p = ped('1', 'x', [], { limite: null, por_cobrar_kepler: -0.08 });
+    expect(hechosDe(p).some((h) => h.includes('a favor'))).toBe(false);
+  });
+
   it('negativo: sin vencido, «Para decidir» no inventa el hecho', () => {
     const p = ped('1', 'x', []);
     p.resultado.numeros.vencido_fuera_de_gracia = 0;
@@ -547,9 +563,9 @@ describe('[GP.A.4] las frases de cada caso', () => {
     expect(etiquetaDe(p).texto).toBe('Cumple todo');
     expect(etiquetaDe(p).tono).not.toBe('success');
     expect(fraseDe(p)).toContain('la autorización automática está apagada en esta sucursal');
-    // Sin tope del día: la condición 6 falla con otro texto y también se dice.
-    const sinTope = ped('2', 'y', [{ condicion: 6 as const, texto: 'en esta sucursal la Suite sólo autoriza a mano (sin tope del día)' }]);
-    expect(fraseDe(sinTope)).toContain('sin tope del día');
+    // `[D-A16]` El otro texto que todavía puede dar la condición 6: el tope CONFIGURADO y agotado.
+    const topeLleno = ped('2', 'y', [{ condicion: 6 as const, texto: 'ya se autorizaron 3 hoy: es el tope del día' }]);
+    expect(fraseDe(topeLleno)).toContain('es el tope del día');
     // La frescura (condición 5) también es del sistema y también se dice.
     const anejo = ped('3', 'z', [{ condicion: 5 as const, texto: 'no pude verificar el saldo: la lectura es de hace 40 min' }]);
     expect(fraseDe(anejo)).toContain('hace 40 min');

@@ -126,6 +126,11 @@ export function hechosDe(p: PedidoPorAutorizar): string[] {
   if (venc != null && venc > 0) {
     h.push(`Debe ${dinero(venc)} vencidos${dias ? `, lo más viejo de hace ${dias} días` : ''}.`);
   }
+  // `[D-A15]` Por qué este pedido no necesita límite: el dinero ya está con nosotros. Va arriba del historial
+  // de pago porque es LO que cambia la decisión; debajo de lo vencido, que sigue pesando más (GP.A.5c).
+  if (p.resultado.cubierto_por_saldo_a_favor && p.por_cobrar_kepler != null) {
+    h.push(`Tiene ${dinero(-p.por_cobrar_kepler)} a favor: cubren este pedido, no usa crédito.`);
+  }
   if (pg.facturas_pagadas > 0) {
     let t = `Pagó ${pg.facturas_pagadas} ${pg.facturas_pagadas === 1 ? 'factura' : 'facturas'}`;
     if (pg.mediana_dias != null) t += `; suele pagar a ${pg.mediana_dias} días` + (p.plazo_dias ? ` con plazo de ${p.plazo_dias}` : '');
@@ -243,13 +248,13 @@ export function esperaDe(p: PedidoPorAutorizar): string {
               @else if (vista() === 'decididos') { Decididos ya, por ti o por la regla: Kepler todavía los muestra sin autorizar. Si hay que reconsiderar uno, se decide de nuevo desde aquí. }
               @else if (vista() === 'contado') { Ventas de contado: no usan crédito, así que las condiciones de límite y vencido no les aplican y no necesitan tu autorización. }
             </p>
-            <!-- [GP.A.5e] El estado REAL del automático, una vez arriba y no por fila. Encendida no basta: sin tope
-                 del día la regla no autoriza ninguno (D-A14), y así estaban las 9 sucursales el 2026-12-03. -->
+            <!-- [GP.A.5e] El estado REAL del automático, una vez arriba y no por fila. [D-A16] El tope del día dejó
+                 de ser requisito el 2026-12-04: ya no se avisa «falta el tope», porque sin tope ahora SÍ autoriza. -->
             <p class="pa-sub">
               @if (!d.sucursales_encendidas.length) {
                 <span class="pa-aviso">Nada se autoriza solo: la autorización automática está apagada en todas las sucursales. Todos esperan tu decisión.</span>
               } @else if (!d.sucursales_automaticas.length) {
-                <span class="pa-aviso">Nada se autoriza solo: ninguna sucursal tiene tope del día configurado, y sin tope la regla no autoriza ninguno. Todos esperan tu decisión.</span>
+                <span class="pa-aviso">Nada se autoriza solo: ninguna sucursal puede autorizar sola. Todos esperan tu decisión.</span>
               } @else {
                 La regla autoriza sola en {{ d.sucursales_automaticas.length }} de {{ d.sucursales_encendidas.length }} sucursales encendidas; lleva {{ d.autorizados_hoy }} hoy.
               }
@@ -352,7 +357,9 @@ export function esperaDe(p: PedidoPorAutorizar): string {
           <section class="pa-bloque">
             <p class="pa-veredicto">{{ veredicto(p) }}</p>
             <dl class="pa-numeros">
-              <dt>Límite</dt><dd>{{ p.limite && p.limite > 0 ? dinero(p.limite) : 'sin límite' }}</dd>
+              <dt>Límite</dt>
+              <!-- [D-A15] Sin límite y aun así pasa: el panel dice POR QUÉ, o se lee como un defecto. -->
+              <dd>{{ p.limite && p.limite > 0 ? dinero(p.limite) : (p.resultado.cubierto_por_saldo_a_favor ? 'sin límite: no hace falta, su saldo a favor cubre el pedido' : 'sin límite') }}</dd>
               <dt>Por cobrar en Kepler</dt>
               <dd>{{ p.es_contado ? 'no aplica: contado' : (p.por_cobrar_kepler == null ? 'no se pudo leer' : dinero(p.por_cobrar_kepler)) }}</dd>
               @if ((p.otros_pedidos ?? 0) > 0) { <dt>Otros pedidos sin facturar</dt><dd>{{ dinero(p.otros_pedidos ?? 0) }}</dd> }

@@ -96,6 +96,12 @@ describe('[MKT.1] La fecha no se corre un día', () => {
     expect(soloFecha('2026-10-16')).toBe('2026-10-16');
   });
 
+  it('[MKT.35] un `date` de pg llega como objeto Date (sin setTypeParser) y no sale «Mon Oct 05»', () => {
+    // Lo que devuelve el driver para `2026-10-05` con el proceso en hora de México.
+    expect(soloFecha(new Date('2026-10-05T06:00:00.000Z'))).toBe('2026-10-05');
+    expect(soloFecha(new Date('invalido'))).toBeNull();
+  });
+
   it('sin fecha devuelve null, no la cadena "null" ni hoy', () => {
     expect(soloFecha(null)).toBeNull();
     expect(soloFecha(undefined)).toBeNull();

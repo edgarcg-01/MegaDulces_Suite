@@ -324,6 +324,33 @@ export interface HrIncidenciaDto {
   person_name?: string | null;
 }
 
+/**
+ * `[AU.41]` `GET /hr/attendance/incidents/person?user_id=&date_from=&date_to=` — las incidencias de UNA persona
+ * de la Suite en todas sus plazas (por los relojes ligados a su usuario), de la más nueva a la más vieja, sin
+ * anuladas, máximo 200. `plazas` vacío = la persona no tiene reloj ligado (no es lo mismo que «sin incidencias»).
+ */
+export interface HrIncidenciasDePersonaDto {
+  plazas: Array<{ site_code: string; person_code: string }>;
+  incidencias: HrIncidenciaDto[];
+}
+
+/**
+ * `[AU.44]` `GET /hr/attendance/person/summary?user_id=` — lo que la ficha de Personas dice de su asistencia, sin
+ * recalcular la plaza entera: su horario por plaza (el que RH le asignó; null = no tiene), sus últimos 7 días
+ * (primera y última marca por día; un día sin marcas va con `marcas: 0`, NO como falta: retardo y falta
+ * los califica RH con sus tolerancias), los cruces de 30 días y los límites legales del año.
+ */
+export interface HrResumenDePersonaDto {
+  plazas: Array<{ site_code: string; site_name: string | null; person_code: string; horario: HrHorarioAsignado | null }>;
+  semana: {
+    desde: string;
+    hasta: string;
+    dias: Array<{ fecha: string; site_code: string | null; primera: string | null; ultima: string | null; marcas: number }>;
+  };
+  cruces: { dias: number; traslapes: number; ultimo: string | null; desde: string; hasta: string };
+  jornada_legal: { anio: number; horas_semana: number; extra_max_horas: number };
+}
+
 /** `POST /hr/attendance/incidents`. */
 export interface HrCapturaIncidenciaBody {
   site_code: string;
@@ -676,6 +703,85 @@ export interface HrSinPersonaDto {
   seccion: string | null;
   promotora: boolean;
   candidatos: HrCandidatoPersonaDto[];
+}
+
+/**
+ * `[RH.23]` Pre-registro desde la sucursal. Un código que checó en los últimos 14 días en un reloj de la sucursal de
+ * quien pregunta y no está ligado a nadie. Sólo los que checan: hay cientos de códigos viejos sin persona en los relojes
+ * (medido en prod el 2026-11-27: 552 sin persona, 7 que checaron en 14 días) y ésos no son trabajo de la sucursal.
+ */
+export interface HrPreregistroFilaDto {
+  enrollment_id: string;
+  site_code: string;
+  site_name: string;
+  codigo: string;
+  nombre_reloj: string | null;
+  ultima_checada: string | null;
+  checadas_14d: number;
+  candidatos: HrCandidatoPersonaDto[];
+}
+
+/**
+ * `GET /hr/attendance/enrollments/preregistro`. `sucursal` null = la cuenta no tiene sucursal: no se adivina una
+ * (`motivo` lo dice). `secciones` por plaza: el reporte semanal agrupa por ellas y cada plaza tiene las suyas.
+ */
+export interface HrPreregistroResponse {
+  sucursal: string | null;
+  motivo: string | null;
+  filas: HrPreregistroFilaDto[];
+  total: number;
+  secciones: Record<string, string[]>;
+  puestos: Array<{ code: string; nombre: string; department_code: string | null }>;
+  /** `[AU.46]` Dados de alta a mano por esta sucursal y todavía sin código de checador (el horario se pone al ligarlos). */
+  sin_checador: HrPreregistroSinChecadorDto[];
+  /** `[AU.48]` Toda la gente vigente de MI sucursal, para que la encargada la vea sin entrar a Configuración de la suite. */
+  personal: HrPersonalSucursalDto[];
+}
+
+export interface HrPersonalSucursalDto {
+  user_id: string;
+  nombre: string;
+  puesto: string | null;
+  /** `false` = sigue sin perfil (`sin_acceso`): Administración todavía no le da usuario. */
+  tiene_usuario: boolean;
+  /** Su última checada en 30 días, en cualquiera de sus relojes (ISO). `null` = no checó en 30 días o no tiene reloj. */
+  ultima_checada: string | null;
+  con_checador: boolean;
+}
+
+export interface HrPreregistroSinChecadorDto {
+  user_id: string;
+  nombre: string;
+  puesto: string | null;
+  /** Cuándo la sucursal la dio de alta (ISO). */
+  desde: string;
+}
+
+/** `[AU.46]` `POST /hr/attendance/enrollments/preregistro-nueva`: alta a mano de quien aún no está en el checador. */
+export interface HrPreregistroNuevaBody {
+  nombre: string;
+  puesto_code: string;
+}
+
+/**
+ * `POST /hr/attendance/enrollments/preregistro/:enrollmentId`. Con `user_id` es «es esta persona que ya existe»: sólo
+ * se liga (no se crea otra, que es como nacen las identidades dobles). Sin él, se da de alta sin acceso.
+ */
+export interface HrPreregistroBody {
+  nombre?: string;
+  /** Con `user_id` también se acepta: quien se dio de alta a mano recibe aquí la sección de su primera plaza. */
+  seccion?: string;
+  puesto_code?: string;
+  user_id?: string;
+  horario: { starts_at: string; ends_at: string; lunch_minutes: number; works_saturday?: boolean; saturday_starts_at?: string; saturday_ends_at?: string };
+}
+
+export interface HrPreregistroResultadoDto {
+  user_id: string;
+  nombre: string;
+  enrolamientos: number;
+  /** `true` = se creó la persona; `false` = se ligó a una que ya existía. */
+  nueva: boolean;
 }
 
 /** `GET /hr/attendance/enrollments/unlinked`. `secciones`: las que ya existen, para elegir al dar de alta. */

@@ -121,3 +121,35 @@ describe('[CB.62.9] esElMismoPago — el folio, no el tipo de documento', () => 
     expect(esElMismoPago('X-D-26 0000760', 'pago 0000760', '01', null)).toBe(true);
   });
 });
+
+/**
+ * ⭐⭐ `[CB.62.38]` **De los tres candados, SÓLO el de fecha cambia de sentido con el corte.**
+ *
+ * Los dos primeros frenan porque escribir duplicaría un pago o un gasto, y eso vale antes y después del
+ * cambio de manos. El tercero frena porque Finanzas tiene *algún* documento de esa fecha que **ni siquiera
+ * casa en importe** — y con D3 firmada («finanzas ya no se encarga de esto, sólo observa») eso deja de ser
+ * «el día está tomado» y pasa a ser una anomalía que se reporta.
+ *
+ * ⛔ Por eso la marca `soloPorFecha` es la pieza que hay que probar en los dos sentidos: que la trae el que
+ * debe y **que NO la traen los otros dos**. Sin la segunda mitad, un error que la pusiera en todos abriría
+ * la puerta a escribir encima de un gasto ya capturado, y la prueba del positivo seguiría en verde.
+ */
+describe('[CB.62.38] soloPorFecha marca el único candado que el corte levanta', () => {
+  it('⭐ el candado 3 (Finanzas tiene un documento de esa fecha que no casa) SÍ sale marcado', () => {
+    expect(candadosDelDia([com(), iva()], ['gasto 0000084 ($17.32)'])?.soloPorFecha).toBe(true);
+  });
+
+  it('⛔ el candado 1 (todos los pagos capturados) NO: escribir duplicaría el pago, antes y después del corte', () => {
+    expect(candadosDelDia([com({ kepler_pago: '0000232' }), iva({ kepler_pago: '0000233' })], [])?.soloPorFecha).toBeUndefined();
+  });
+
+  it('⛔ el candado 2 (la comisión ya es renglón de un gasto) tampoco: duplicaría el gasto', () => {
+    expect(candadosDelDia([com({ kepler_gasto: 'gasto 0000321' }), iva()], [])?.soloPorFecha).toBeUndefined();
+  });
+
+  it('⛔ y con pagos capturados Y documento de la fecha, gana el candado que duplica: NO se levanta', () => {
+    const r = candadosDelDia([com({ kepler_pago: '0000232' }), iva()], ['gasto 0000084 ($17.32)']);
+    expect(r?.estado).toBe('parcial');
+    expect(r?.soloPorFecha).toBeUndefined();
+  });
+});

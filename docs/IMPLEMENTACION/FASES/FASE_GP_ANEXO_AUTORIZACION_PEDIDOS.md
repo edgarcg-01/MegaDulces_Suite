@@ -224,6 +224,19 @@ Un pedido TELEMARK se autoriza **solo** si se cumplen **todas**:
 **CONTADO** (D-A12, Edgar, 2026-11-20): a la cuenta de venta de contado no le aplican las condiciones de crédito (1, 2 y
 3); las demás sí. No pasa por Crédito y cobranza.
 
+**SALDO A FAVOR QUE CUBRE EL PEDIDO** (D-A15, Edgar, 2026-12-04: *«los clientes de telemarketing que tengan saldo a
+favor, sus pedidos se autoricen en automático»*): cuando el «por cobrar» de Kepler es negativo y, sumados sus otros
+pedidos abiertos y éste, el total **queda en cero o a favor**, el pedido **no usa crédito** y la condición 1 no le
+aplica: no se le pide límite. La 2 pasa sola (lo comprometido es ≤ 0) y las demás —vencido, bloqueado, frescura,
+carril, viejo, vecinal— siguen aplicando igual.
+
+⛔ **No basta con que el saldo sea negativo, y por eso la regla mide si CUBRE.** Medido en prod el 2026-12-04 sobre
+los 2,904 pedidos TELEMARK de 60 días (sin ruta vecinal ni CONTADO), con el saldo **reconstruido a la fecha de cada
+pedido** (`kdue.c7 <= fecha del pedido`): **19 pedidos de 13 clientes** traían el «por cobrar» en negativo, y **7 de
+esos 13 lo tenían en centavos** (−$0.01, −$0.08, −$0.22, −$0.49) con pedidos de hasta $52,041.15. Autorizar por
+«tiene saldo a favor» sería autorizar $52 mil por ocho centavos. Con la regla de cubrir: **2 de 2,904 pedidos**
+(0.07 %), los dos del mismo cliente, con $41,332.57 a favor.
+
 Medido el 2026-11-20 con las dos decisiones: **la bandeja baja de 64 pedidos a 8**; aparte, 789 (605 de la ruta
 vecinal); de contado, 6.
 
@@ -697,7 +710,7 @@ de «nadie lo usa» — y de hecho **nadie había abierto la pantalla nunca** (t
 `escrito`. Nadie la pidió como prueba — es la pantalla usándose. La bitácora pasó de 0 filas (desde que existe
 la tabla) a 2 en una mañana.
 
-**Qué sigue**: el automático es aparte: pide un **tope del día** (D-A14) y GP.A.3, el disparo por evento, que
+**Qué sigue**: el automático es aparte: pide GP.A.3, el disparo por evento, que
 **no está construido**. (El piloto de dos semanas en una sola sucursal que proponía este renglón lo levantó
 Edgar el mismo día: ver §5d.)
 
@@ -771,7 +784,7 @@ se ven morosos sólo por centavos.
 |---|---|---|
 | ¿Alguien ejecuta el veredicto? | **No.** `decidirAutorizacion` se llama **sólo** desde `armarBandeja`, que es una lectura. El único camino que escribe es el `POST` del panel: exige usuario con sesión y graba `automatica = false` **fijo**. No hay evento ni carril que tome un `decision: 'autorizar'` y lo escriba | lectura del código |
 | Decisiones de la Suite, 24-nov a 3-dic | **550, ninguna automática** (527 de `perla_garcia`, 23 de `superoot`) | `finance.order_authorizations` |
-| `tope_dia` por sucursal | **NULL en las nueve.** Sin tope, la condición 6 falla siempre (D-A14) | `commercial.kepler_push_switch` |
+| `tope_dia` por sucursal | **NULL en 8 de 9** (sólo la 01, con 3, desde el 03-dic). Desde **D-A16** (04-dic) sin tope ya NO frena: es freno opcional | `commercial.kepler_push_switch` |
 | Parámetros de la regla | `origen: 'propuesta'`: **sin firmar** por Crédito y cobranza (D-A6 abierta desde el 19-nov) | contrato |
 
 ⛔ **Y una cifra que hay que leer bien.** Con el carril encendido y sin tope, de los **826 pedidos
@@ -1035,9 +1048,9 @@ se enterara. Es §5f regla 5 cobrando su primera factura, en 30 segundos.
    $10 (D-R1)—, pero el otro lado sigue abierto: la pantalla de Kepler sigue frenando a esos 31
    clientes por $160.
 2. **Los 12 correos sin capturar.** El parámetro `AVISO_AUTORIZACION_CORREOS` lo rodea, no lo arregla.
-3. **El `tope_dia` sigue en NULL en las 9 sucursales.** Mientras siga así, el carril corre, decide y
-   **no autoriza nada** (D-A14) — por diseño. Ponerle un número es de Edgar, y es el único paso que
-   falta para que el motor rinda.
+3. ~~**El `tope_dia` sigue en NULL en las 9 sucursales.**~~ **Resuelto el 2026-12-04 por D-A16**, al revés de como
+   se esperaba: en vez de ponerle un número a cada sucursal, Edgar quitó el requisito —«no hay tope mientras haya
+   saldo disponible»—. Sin tope el automático ahora corre. Lo que queda: la **01** conserva su tope de 3.
 
 
 ### 5h. ⭐ GP.A.3.e — «Sin límite»: la lista de D-A5 se vuelve una pantalla (2026-12-04)
@@ -1158,8 +1171,10 @@ construirla pasa GP a 🔨. Si se abre, **reemplaza a E2 como siguiente etapa**.
 | **D-A11** | ¿Cómo se asignan los RFC que ya tenemos (2 de CFDI + 30 candidatos de ContPAQi)? | La ficha los muestra como «RFC probable (ContPAQi)»; Crédito y cobranza los confirma con la constancia al renovar el crédito y los captura en Kepler. Que la Suite escriba `kdud` sería abrir lo que ALC D1-b cerró | ⬜ Edgar |
 | **D-A12** | Los pedidos TELEMARK a **CONTADO** (la cuenta de venta de contado; 20 en CREADO, 4 de ellos de este mes fuera de Zamora Centro): ¿necesitan autorización de crédito? | No: un pedido de contado no usa crédito. Que se autoricen solos o no pasen por esta bandeja | ✅ **Edgar, 2026-11-20** («apliquémoslos»): a CONTADO no le aplican las condiciones 1–3; sale de la bandeja a su propia lista. Hoy: 6 |
 | **D-A13** | Los pedidos de la **ruta vecinal** (vendedor `3V…`) capturados como TELEMARK: hoy son **49 de los 64** que vería la bandeja, todos de Zamora Centro y nunca facturados | Mandarlos a «aparte» con la etiqueta «ruta vecinal», no a la bandeja del día | ✅ **Edgar, 2026-11-20** («apliquémoslos»): condición 8 de la regla; ni automático ni bandeja. Hoy: 605 de los 789 de aparte |
-| **D-A14** | ¿Un interruptor para autorizar a mano y otro para el automático, o el mismo? | El mismo renglón `autorizacion` de `kepler_push_switch` por sucursal: **encendido = la Suite puede autorizar a mano**; el automático necesita además un **tope del día** (sin tope, la regla no deja pasar nada solo, condición 6). Nace apagado y sin tope: el piloto a mano no enciende el automático por accidente. No es tope 0: prod exige vacío o mayor que 0 (`kepler_push_switch_tope_ck`) | ✅ Claude, 2026-11-20 (decisión de diseño; la simulación contra prod la corrigió de 0 a vacío) |
+| **D-A14** ~~vigente~~ **· reemplazada por D-A16 el 2026-12-04** | ¿Un interruptor para autorizar a mano y otro para el automático, o el mismo? | El mismo renglón `autorizacion` de `kepler_push_switch` por sucursal: **encendido = la Suite puede autorizar a mano**; el automático necesitaba además un **tope del día**. ⛔ **Esa segunda mitad ya no rige**: medido el 2026-12-04, el tope estaba NULL en 8 de 9 sucursales y por eso el automático **no corrió nunca** (0 de 660 decisiones en 30 días). Lo que queda vigente: nace apagado, y el tope no es 0 sino vacío o mayor que 0 (`kepler_push_switch_tope_ck`) | ✅ Claude, 2026-11-20 · ❌ superada por D-A16, 2026-12-04 |
 | **D-A10** | Parámetros nuevos: «pedido viejo» y «crédito por renovar» (propuesta 12 meses sin revisión) | «Pedido viejo» = **más de 2 días en CREADO** (antes 30, sin medir). Medido el 2026-11-20 en prod: de los TELEMARK capturados hace 0–1 días quedan en CREADO 0 de 115; desde el 2º día, un 1 % que ya no baja (2 de 121 a los 2–3 días; 18 de 1,387 a los 31–60): todo lo que se autoriza se autoriza el mismo día o al siguiente. La ventana de «otros pedidos abiertos» que cuentan contra el crédito se separa (`abiertosHorizonteDias`, 30): un AUTORIZADO sin surtir de una semana sí compromete crédito. ⚠️ Un pedido del viernes que nadie vea hasta el lunes llega con 3 días: si Crédito y cobranza no trabaja sábado, que lo suba a 3 | 🟡 **Crédito y cobranza, 2026-11-20** (vía Edgar): los 6 de contado del reporte «eran viejos y no debían pasar» → 2 días medido; falta que lo fijen como parámetro suyo (junto con D-A6). Crédito por renovar: ⬜ |
+| **D-A15** | Edgar, 2026-12-04: *«los clientes de telemarketing que tengan saldo a favor, sus pedidos se autoricen en automático»*. ⛔ Medido ese día sobre 60 días (2,904 pedidos, saldo reconstruido A LA FECHA de cada pedido): **19 pedidos de 13 clientes** con el «por cobrar» negativo, y **7 de los 13 lo tienen en CENTAVOS** (−$0.01 a −$0.49) con pedidos de hasta $52,041.15 | **Aplicado como «el saldo a favor CUBRE el pedido»**: saldo + sus otros pedidos abiertos + éste ≤ 0 → no le aplica la condición 1 (límite), igual que a CONTADO (D-A12). Alcance medido: 2 de 2,904 pedidos (0.07 %). **Falta que Edgar decida si además se autoriza al que tiene saldo a favor SIN que cubra el pedido** (los otros 17: ahí el pedido sí usa crédito) | 🟡 **Claude, 2026-12-04** (aplicada la forma segura); la variante amplia es de Edgar |
+| **D-A16** | **El automático no corría en ninguna sucursal, y la causa era el tope.** Medido el 2026-12-04: `tope_dia` NULL en 8 de 9 (sólo la 01, con 3 al día, puesto el 03-dic); sin tope la condición 6 fallaba siempre (D-A14) y las **638 fallas de la condición 6 en 30 días fueron TODAS «sin tope del día»** — **0 de 660 decisiones automáticas** | Edgar, 2026-12-04, preguntado por el número que había que ponerle a 06 y 08: ***«no hay tope mientras haya saldo disponible»***. **El tope del día deja de ser requisito**: `null` pasa de significar «no corras» a «sin tope», y el tope queda como freno OPCIONAL que se respeta si alguien lo configura. El freno de verdad son las condiciones 1-3 (límite, comprometido, vencido), que ya no dejan pasar un pedido al que al cliente no le alcanza; a CONTADO (D-A12) y al cubierto por su saldo a favor (D-A15) no les hace falta crédito. **Alcance medido ANTES del cambio:** 17 pedidos de 30 días fallaron SÓLO la condición 6 y pasan a autorizarse solos — 10 de la 01, 5 de la 06, 2 de la 08; $291,501.45 con impuestos en 7 días, **5 como máximo en un mismo día** | ✅ Edgar, 2026-12-04 · ⬜ **falta una fila**: la 01 conserva su tope de 3 (puesto el 03-dic a las 17:55), así que ahí sí se topea. Quitarlo es un `UPDATE` de un renglón de `commercial.kepler_push_switch` y lo decide quien lo puso |
 
 ---
 
@@ -1167,6 +1182,8 @@ construirla pasa GP a 🔨. Si se abre, **reemplaza a E2 como siguiente etapa**.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-04 | **D-A16 🧪: el tope del día deja de ser requisito del automático** («no hay tope mientras haya saldo disponible», Edgar). Reemplaza a D-A14. Cambia la condición 6 de la regla pura, el plan del carril por evento (`planearPasada`: sin tope el cupo es «todos los que mandan autorizar», no cero) y `sucursales_automaticas` del servicio, que ataba la etiqueta de la pantalla al tope. Lo medido antes: 638 fallas de la condición 6 en 30 días, **todas** «sin tope», y 0 automáticas de 660 decisiones; **17 pedidos pasan a autorizarse solos** ($291,501.45 con impuestos, máximo 5 en un día). 7 pruebas nuevas, 4 controles negativos (tope configurado que sí frena, apagada que sigue frenando, ninguna otra condición perdonada, «cupo 0 sin tope» que NO es el motivo del tope); **mutantes verificados en rojo** en los dos carriles (4 pruebas). ⛔ Falta: quitarle el tope de 3 a la 01, que no es mío |
+| 2026-12-04 | **D-A15 🧪: el pedido que el saldo a favor del cliente YA CUBRE deja de pedir límite.** Pedido de Edgar («los clientes de telemarketing que tengan saldo a favor, sus pedidos se autoricen en automático»). ⛔ **Lo literal no se aplicó, y la medición dice por qué**: con el saldo reconstruido **a la fecha de cada pedido** (`kdue.c7`), 19 de 2,904 pedidos de 60 días traen el «por cobrar» en negativo, pero **7 de esos 13 clientes lo tienen en CENTAVOS** (−$0.01 a −$0.49) con pedidos de hasta $52,041.15: «tiene saldo a favor» habría autorizado $52 mil por ocho centavos. Lo aplicado es **cubrir**: saldo + otros pedidos abiertos + éste ≤ 0 → sin condición 1 (2 de 2,904 pedidos, 0.07 %). 6 pruebas nuevas, 5 de ellas controles negativos; el mutante (quitar la excepción) deja **2 en rojo**. ⭐ Y al medirlo salió **D-A16**: el automático no corre donde vive el telemarketing —`tope_dia` sólo en la **01**, NULL en **06 y 08**—, así que **0 de 645 decisiones de 30 días fueron automáticas**. ⚠️ Hallazgo aparte: `finanzas-por-autorizar.component.spec.ts` estaba **rojo en `main`** (35 de 44 fallando: el doble de la API no tenía `automaticos()` desde que se agregó la banda de GP.A.3.c); corregido, 46 de 46 | Claude |
 | 2026-12-04 | **GP.A.3.e 🧪: D-A5 deja de ser una lista que se pasa por fuera y pasa a ser una pantalla** (Edgar: «que se vea como pantalla en la suite»). `/finanzas/cartera/limites`, con el permiso ya repartido y **sin botón de guardar** (la Suite no escribe `kdud`). El discriminador es el **plazo**, validado con un control (213 de 215 con límite tienen plazo, 99.1 %): son **52**, no 116. La regla de los 7 días que pidió Edgar ya estaba cubierta con `pedidoViejoDias: 2`. 259 pruebas y 4 mutantes rojos. ⭐ `ngc --noEmit` y `check:tokens` cazaron **3 defectos** que ninguna otra compuerta vio, en la pantalla de `[OBS.0.5]` que salía en el mismo empuje | Claude |
 | 2026-11-23 | **Medido el estado real del «construido, no encendido», candado por candado** (prod, sólo lectura): el código **sí está desplegado** (`e80e10be4`), la migración `20261120145451` **aplicada** el 20-nov 19:44, la llave **repartida** a `credito_cobranza` (regla 20 ✔). Lo que sigue cerrado: el interruptor (**9 de 9 apagados, sin tope**), la bandera `KEPLER_AUTORIZACION_PEDIDOS` (**no existe** en los secretos de k3s) y **el permiso GP.A.0d, que nadie ha corrido** (tampoco GP.12.0e). La bitácora tiene **0 filas**: nadie ha decidido nada todavía desde la Suite. Hoy hay **808 pedidos TELEMARK en CREADO**, 782 de ellos los muertos de Zamora Centro; telemarketing de verdad, 14 capturados hoy | Claude |
 | 2026-11-23 | ⭐ **Hallazgo: rechazar no servía de nada.** La bandeja leía sólo el ODS, y rechazar **no cambia nada en Kepler**, así que el pedido rechazado volvía al día siguiente idéntico, como si nadie lo hubiera visto — y «N pedidos esperan tu decisión» habría contado decisiones ya tomadas (ley 0 del estándar). Lo encontró leer el camino completo antes de encender los botones, no una compuerta. **GP.A.4b** lo cierra | Claude |
