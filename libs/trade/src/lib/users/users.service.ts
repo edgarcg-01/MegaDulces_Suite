@@ -2025,10 +2025,10 @@ export class UsersService {
   async porCompletar() {
     const t = this.tenantId;
     const { rows } = await this.knex.raw<{ rows: Array<{
-      id: string; nombre: string | null; username: string; warehouse_code: string | null; position_name: string | null;
+      id: string; nombre: string | null; username: string; warehouse_code: string | null; position_code: string | null; position_name: string | null;
       registrado_por: string | null; desde: string; con_checador: boolean;
     }> }>(`
-      SELECT u.id, u.nombre, u.username, u.warehouse_code, p.name AS position_name,
+      SELECT u.id, u.nombre, u.username, u.warehouse_code, u.position_code, p.name AS position_name,
              (array_agg(ev.actor_username ORDER BY ev.created_at))[1] AS registrado_por,
              min(ev.created_at) AS desde,
              EXISTS (SELECT 1 FROM hr.device_enrollments x WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id) AS con_checador
@@ -2037,7 +2037,7 @@ export class UsersService {
         LEFT JOIN identity.positions p ON p.tenant_id = u.tenant_id AND p.code = u.position_code
        WHERE u.tenant_id = ? AND u.deleted_at IS NULL AND u.role_name = 'sin_acceso'
          AND u.status IN ('active', 'invited') AND u.kind IN ('interno', 'externo')
-       GROUP BY u.id, u.nombre, u.username, u.warehouse_code, p.name
+       GROUP BY u.id, u.nombre, u.username, u.warehouse_code, u.position_code, p.name
        ORDER BY min(ev.created_at) DESC
        LIMIT 500`, [t]);
     return {

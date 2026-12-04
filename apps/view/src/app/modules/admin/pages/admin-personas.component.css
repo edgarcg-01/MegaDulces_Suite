@@ -26,6 +26,12 @@
   font-size: var(--fs-sm);
 }
 
+/* [AU.49] «Completar usuarios» va entre las cifras y los filtros: trabajo antes que consulta. */
+.ap-por-completar {
+  display: block;
+  margin: var(--sp-3) 0;
+}
+
 .ap-filters {
   display: flex;
   flex-wrap: wrap;

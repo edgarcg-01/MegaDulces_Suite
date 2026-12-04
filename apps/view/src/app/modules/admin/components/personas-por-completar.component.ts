@@ -1,28 +1,47 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, EventEmitter, OnInit, Output, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, EventEmitter, OnInit, Output, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import { TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
+import { DialogModule } from 'primeng/dialog';
+import { SelectModule } from 'primeng/select';
+import { InputTextModule } from 'primeng/inputtext';
+import { TextareaModule } from 'primeng/textarea';
 import type { PorCompletarDelPadron } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { Permission } from '../../../core/constants/permissions';
 import { AdminService } from '../admin.service';
+import { generarClave, hayDesvio, problemaDarUsuario, sugerirUsuario, type FormDarUsuario } from './dar-usuario';
+
+type Fila = PorCompletarDelPadron['filas'][number];
 
 /**
- * `[AU.46]` «Completar usuarios» — lo que las sucursales pre-registraron (Sucursal › Personal) y sigue sin rol.
+ * `[AU.46]` → `[AU.49]` «Completar usuarios» — lo que las sucursales pre-registraron (Sucursal › Personal) y sigue sin
+ * perfil. Va ARRIBA de la lista de Personas: es trabajo, la lista es consulta.
  *
  * Las cinco preguntas (`diseno` §0b):
  *  1. Qué ve, en orden: cuántos faltan; la lista, lo más reciente primero: persona, sucursal, puesto, quién la registró
- *     y si ya checa. «Darle usuario» abre su ficha de siempre (rol, usuario y contraseña).
- *  2. Qué no: lo que RH dio de alta por su cuenta (no es un pedido de la sucursal) y lo que ya tiene rol.
- *  3. Acceso: abre ABIERTA si hay alguien (es trabajo pendiente); un clic por persona.
- *  4. Ligada a: Sucursal › Personal (de ahí vienen) y a la ficha (ahí se resuelve). Sale de la lista al tener rol.
- *  5. Le toca: a quien administra cuentas (USUARIOS_GESTIONAR). Decisión de David (2026-12-03): todos terminan con usuario.
+ *     y si ya checa. «Darle usuario» abre un formulario corto: perfil (el del puesto, ya elegido), usuario (sugerido) y
+ *     contraseña (generada), en un solo paso.
+ *  2. Qué no: lo que RH dio de alta por su cuenta (no es un pedido de la sucursal) y lo que ya tiene perfil.
+ *  3. Acceso: abre ABIERTA si hay alguien; un clic por persona; «Ver ficha» para todo lo demás.
+ *  4. Ligada a: Sucursal › Personal (de ahí vienen) y la ficha. Sale de la lista al tener perfil.
+ *  5. Le toca: a quien administra cuentas. El formulario corto pide además USUARIOS_PASSWORDS (cambiar usuario y
+ *     contraseña de otra persona la exige el servidor); sin ella, «Darle usuario» abre la ficha.
+ *
+ * Usa los dos endpoints que ya usa la ficha: `POST /users/:id/rename` y `PUT /users/:id` (perfil + contraseña; la
+ * cuenta invitada pasa a activa, `[AU.46]`). Ninguna escritura nueva.
  */
 @Component({
   selector: 'app-personas-por-completar',
   standalone: true,
-  imports: [CommonModule, TableModule, ButtonModule, LoadStateComponent, FreshnessPillComponent],
+  imports: [CommonModule, FormsModule, TableModule, ButtonModule, DialogModule, SelectModule, InputTextModule, TextareaModule,
+    LoadStateComponent, FreshnessPillComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="ppc">
@@ -30,7 +49,7 @@ import { AdminService } from '../admin.service';
         <i class="pi" [class.pi-chevron-right]="!abierto()" [class.pi-chevron-down]="abierto()" aria-hidden="true"></i>
         <span class="ppc-t">Completar usuarios: los registró su sucursal</span>
         @if (datos(); as d) { <span class="ppc-n" [class.ppc-n-cero]="!d.filas.length">{{ d.filas.length }}</span> }
-        <span class="ppc-sub">Ponle perfil, usuario y contraseña en su ficha; al tener perfil sale de aquí.</span>
+        <span class="ppc-sub">Dale perfil, usuario y contraseña; al tener perfil sale de aquí.</span>
       </button>
 
       @if (abierto()) {
@@ -53,8 +72,11 @@ import { AdminService } from '../admin.service';
                   <td>{{ f.position_name || 'sin puesto' }}</td>
                   <td>{{ f.registrado_por || '—' }} <span class="ppc-u">· {{ f.desde | date: 'dd/MM/yy' }}</span></td>
                   <td>@if (f.con_checador) { ya checa } @else { <span class="ppc-falta">todavía no</span> }</td>
-                  <td class="ppc-r">
-                    <button pButton type="button" class="p-button-sm" severity="contrast" (click)="abrir.emit(f.id)">
+                  <td class="ppc-r ppc-acc">
+                    <button pButton type="button" class="p-button-sm p-button-text" (click)="abrir.emit(f.id)">
+                      <span class="p-button-label">Ver ficha</span>
+                    </button>
+                    <button pButton type="button" class="p-button-sm" severity="contrast" (click)="darUsuario(f)">
                       <span class="p-button-label">Darle usuario</span>
                     </button>
                   </td>
@@ -65,6 +87,51 @@ import { AdminService } from '../admin.service';
         </div>
       }
     </section>
+
+    <p-dialog [visible]="!!sel()" (visibleChange)="!$event && cerrar()" [modal]="true" [style]="{ width: 'min(520px, 96vw)' }"
+              [header]="'Darle usuario · ' + (sel()?.nombre ?? '')" appendTo="body">
+      @if (sel(); as f) {
+        <form class="ppc-form" (ngSubmit)="guardar()">
+          <p class="ppc-u">{{ f.position_name || 'sin puesto' }} · sucursal {{ f.warehouse_code || '—' }} · la registró {{ f.registrado_por || '—' }}</p>
+
+          <label>Perfil de acceso
+            <p-select [options]="perfiles()" [ngModel]="form().perfil" (ngModelChange)="poner('perfil', $event)" name="perfil"
+                      [filter]="true" appendTo="body" placeholder="Elige su perfil" inputId="ppc-perfil"></p-select>
+            <span class="ppc-u">
+              @if (cargandoPropuesta()) { Leyendo lo que propone su puesto… }
+              @else if (propuesto()) { Su puesto propone <strong>{{ propuesto() }}</strong>. }
+              @else { Su puesto no propone perfil: elígelo tú. }
+            </span>
+          </label>
+          @if (desvio()) {
+            <label>¿Por qué otro perfil?
+              <textarea pTextarea rows="2" maxlength="300" name="motivo" [ngModel]="form().motivo" (ngModelChange)="poner('motivo', $event)"></textarea>
+            </label>
+          }
+
+          <label>Usuario
+            <input pInputText class="mono" name="usuario" autocomplete="off" [ngModel]="form().usuario" (ngModelChange)="poner('usuario', $event)" />
+            <span class="ppc-u">Hoy tiene uno provisional: &#64;{{ f.username }}</span>
+          </label>
+
+          <label>Contraseña inicial
+            <span class="ppc-clave">
+              <input pInputText class="mono" name="clave" autocomplete="new-password" [ngModel]="form().clave" (ngModelChange)="poner('clave', $event)" />
+              <button pButton type="button" class="p-button-sm p-button-outlined" (click)="poner('clave', nuevaClave())">
+                <span class="p-button-label">Otra</span>
+              </button>
+            </span>
+            <span class="ppc-u">Dísela en persona: al entrar la primera vez la tiene que cambiar.</span>
+          </label>
+
+          @if (problema(); as p) { <p class="ppc-error" role="alert">{{ p }}</p> }
+          <div class="ppc-botones">
+            <button pButton type="button" class="p-button-text" (click)="cerrar()"><span class="p-button-label">Cancelar</span></button>
+            <button pButton type="submit" [loading]="guardando()"><span class="p-button-label">Darle usuario</span></button>
+          </div>
+        </form>
+      }
+    </p-dialog>
   `,
   styles: [`
     :host { display: block; }
@@ -85,19 +152,43 @@ import { AdminService } from '../admin.service';
     .ppc-nom + .ppc-u { margin-left: var(--sp-2); }
     .ppc-falta { color: var(--warn-soft-fg); }
     .ppc-r { text-align: right; }
+    .ppc-acc { white-space: nowrap; }
+    .ppc-acc button + button { margin-left: var(--sp-1); }
+    .ppc-form { display: grid; gap: var(--sp-4); }
+    .ppc-form label { display: grid; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--fg-2); }
+    .ppc-clave { display: flex; gap: var(--sp-2); }
+    .ppc-clave input { flex: 1; min-width: 0; }
+    .ppc-error { color: var(--bad-fg); margin: 0; }
+    .ppc-botones { display: flex; justify-content: flex-end; gap: var(--sp-2); }
   `],
 })
 export class PersonasPorCompletarComponent implements OnInit {
   private readonly admin = inject(AdminService);
+  private readonly perms = inject(PermissionsService);
   private readonly destroyRef = inject(DestroyRef);
 
   /** El id de la persona: la página la lee completa y abre su ficha. */
   @Output() readonly abrir = new EventEmitter<string>();
+  /** `[AU.49]` Se le dio usuario: el mensaje para el aviso. La página recarga la lista y las cifras. */
+  @Output() readonly listo = new EventEmitter<string>();
 
   readonly abierto = signal(true);
   readonly datos = signal<PorCompletarDelPadron | null>(null);
   readonly cargando = signal(false);
   readonly error = signal<string | null>(null);
+
+  readonly sel = signal<Fila | null>(null);
+  readonly form = signal<FormDarUsuario>({ perfil: null, usuario: '', clave: '', motivo: '' });
+  readonly propuesto = signal<string | null>(null);
+  readonly cargandoPropuesta = signal(false);
+  readonly perfiles = signal<string[]>([]);
+  readonly guardando = signal(false);
+  readonly problema = signal<string | null>(null);
+  readonly desvio = computed(() => hayDesvio(this.form().perfil, this.propuesto()));
+  readonly nuevaClave = () => generarClave();
+
+  /** Cambiar usuario y contraseña de otra persona exige USUARIOS_PASSWORDS en el servidor (`[AU.28]`, `[AU.34]`). */
+  private readonly puedeDarUsuario = this.perms.has$(Permission.USUARIOS_PASSWORDS);
 
   ngOnInit(): void {
     this.cargar();
@@ -111,4 +202,88 @@ export class PersonasPorCompletarComponent implements OnInit {
       error: () => { this.error.set('No se pudo leer quién espera usuario.'); this.cargando.set(false); },
     });
   }
+
+  poner<K extends keyof FormDarUsuario>(k: K, v: FormDarUsuario[K]): void {
+    this.form.update((f) => ({ ...f, [k]: v }));
+    this.problema.set(null);
+  }
+
+  darUsuario(f: Fila): void {
+    // Sin la llave de contraseñas el servidor rechazaría el cambio: se ofrece la ficha, que dice quién puede.
+    if (!this.puedeDarUsuario()) { this.abrir.emit(f.id); return; }
+    this.form.set({ perfil: null, usuario: sugerirUsuario(f.nombre), clave: generarClave(), motivo: '' });
+    this.problema.set(null);
+    this.propuesto.set(null);
+    this.sel.set(f);
+    if (!this.perfiles().length) {
+      this.admin.roles().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (r) => this.perfiles.set(r.map((x) => x.role_name).filter((n) => n && n !== 'sin_acceso')),
+        error: () => this.perfiles.set([]),
+      });
+    }
+    if (f.position_code) {
+      this.cargandoPropuesta.set(true);
+      this.admin.propuesta(f.position_code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (p) => {
+          this.cargandoPropuesta.set(false);
+          this.propuesto.set(p.role_name ?? null);
+          // El perfil del puesto ya elegido: lo normal es aceptarlo.
+          if (p.role_name && !this.form().perfil) this.poner('perfil', p.role_name);
+        },
+        error: () => this.cargandoPropuesta.set(false),
+      });
+    }
+  }
+
+  cerrar(): void {
+    if (this.guardando()) return;
+    this.sel.set(null);
+  }
+
+  /**
+   * Dos pasos, en este orden: 1) el usuario definitivo (si cambió); 2) perfil + contraseña. Si el 1 pasa y el 2 no, la
+   * persona queda con su usuario nuevo y SIN perfil (no puede entrar): se dice tal cual y el reintento ya no lo repite.
+   */
+  async guardar(): Promise<void> {
+    const f = this.sel();
+    if (!f || this.guardando()) return;
+    const form = this.form();
+    const falta = problemaDarUsuario(form, this.propuesto());
+    if (falta) { this.problema.set(falta); return; }
+    const usuario = form.usuario.trim().toLowerCase();
+    this.guardando.set(true);
+    try {
+      if (usuario !== f.username) {
+        await firstValueFrom(this.admin.renombrarPersona(f.id, usuario, 'Usuario definitivo desde «Completar usuarios»'));
+        this.sel.set({ ...f, username: usuario });
+      }
+    } catch (e) {
+      this.guardando.set(false);
+      this.problema.set(`No se pudo poner el usuario ${usuario}: ${mensajeDe(e)}`);
+      return;
+    }
+    try {
+      const body: Record<string, unknown> = { role_name: form.perfil, password: form.clave };
+      if (this.desvio()) body['motivo_desvio'] = form.motivo.trim();
+      await firstValueFrom(this.admin.editarPersona(f.id, body));
+    } catch (e) {
+      this.guardando.set(false);
+      const ya = usuario !== f.username ? `Ya quedó su usuario ${usuario}, pero ` : '';
+      this.problema.set(`${ya}no se le pudo dar el perfil: ${mensajeDe(e)}`);
+      return;
+    }
+    this.guardando.set(false);
+    this.sel.set(null);
+    this.listo.emit(`${f.nombre ?? 'La persona'} ya puede entrar como ${usuario} (perfil ${form.perfil}). Dale su contraseña en persona.`);
+    this.cargar();
+  }
+}
+
+function mensajeDe(e: unknown): string {
+  const err = e as HttpErrorResponse;
+  const m = (err?.error as { message?: unknown } | null)?.message;
+  if (typeof m === 'string' && m) return m;
+  if (Array.isArray(m) && m.length) return String(m[0]);
+  if (err?.status === 403) return 'no tienes permiso para esto.';
+  return 'intenta de nuevo.';
 }

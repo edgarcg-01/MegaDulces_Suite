@@ -302,6 +302,8 @@ export interface PorCompletarDelPadron {
     nombre: string | null;
     username: string;
     warehouse_code: string | null;
+    /** `[AU.49]` Para pedir lo que el puesto propone (perfil) al darle usuario. */
+    position_code: string | null;
     position_name: string | null;
     /** Quién la registró en la sucursal y cuándo (el primer asiento). */
     registrado_por: string | null;

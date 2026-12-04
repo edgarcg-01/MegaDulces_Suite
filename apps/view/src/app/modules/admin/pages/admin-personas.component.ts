@@ -96,6 +96,11 @@ export const ESTADO_VIGENTES = 'active,invited';
 
       <app-metric-strip [items]="kpis()" ariaLabel="Resumen del padrón"></app-metric-strip>
 
+      <!-- [AU.46]/[AU.49] Lo que registraron las sucursales y espera usuario: es TRABAJO, va antes de la lista (consulta). -->
+      @if (puedeEscribir()) {
+        <app-personas-por-completar class="ap-por-completar" (abrir)="abrirPorId($event)" (listo)="onUsuarioDado($event)"></app-personas-por-completar>
+      }
+
       <div class="ap-filters">
         <p-select [options]="deptOpts()" [ngModel]="fDept()" (ngModelChange)="fDept.set($event)"
                   (onChange)="onFiltro()" optionLabel="label"
@@ -201,8 +206,6 @@ export const ESTADO_VIGENTES = 'active,invited';
 
       <!-- [AU.42] La misma persona con más de una cuenta: sólo para quien administra cuentas. -->
       @if (puedeEscribir()) {
-        <!-- [AU.46] Lo que registraron las sucursales y espera usuario. -->
-        <app-personas-por-completar (abrir)="abrirPorId($event)"></app-personas-por-completar>
         <app-personas-duplicados (cambio)="onUnificado($event)"></app-personas-duplicados>
       }
 
@@ -513,6 +516,12 @@ export class AdminPersonasComponent implements OnInit {
     this.sel.set(null);
     this.cargar();
     this.porCompletar()?.cargar();
+  }
+
+  /** `[AU.49]` Se le dio usuario desde «Completar usuarios»: avisa y recarga (cambian la lista y las cifras). */
+  onUsuarioDado(msg: string): void {
+    this.toast.add({ severity: 'success', summary: 'Usuario dado', detail: msg, life: 8000 });
+    this.cargar();
   }
 
   /** `[AU.42]` Se unificó una persona: avisa y recarga (las cifras y la lista cambian). */
