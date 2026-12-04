@@ -20,6 +20,9 @@ import {
   FORMAS_PAGO, MAX_ARCHIVO_GASTO_BYTES, MAX_ARCHIVO_GASTO_MB, MAX_RENGLONES, PLAZOS_DE_PAGO, avisoDeFechas, cfdiCuadra, correoValido, cuentaDePago,
   detallePagoOpcional, exigeDetalle, faltaParaPedir, fechaDePago, hayInformacionDePago, lecturaParaGuardar, motivoParaNoOfrecer, totalesDeLaSolicitud,
   esCuentaDeImpuesto, ponderacionDe, repartirPorPonderacion, LARGO_REFERENCIA_PAGO, LARGO_FOLIO_IMPUESTO, frenoDelRecibo, textoDeLaSolicitud,
+  // `[PGP.122.21]` El MISMO juez que usan el boton y el 400 del servidor: el motivo que ve la persona
+  // no se vuelve a escribir aca (ADR-056 -- escrito dos veces, se separa).
+  alcanceDelAcreedor,
   type ReciboDeImpuesto,
   type AcreedorDeGasto, type AlcanceDeLaBase, type CatalogoDeLaSolicitud, type DuplicadoProbable, type FacturaPorRegistrar, type FuenteDelDato,
   type InformacionDePago, type LecturaDelComprobante, type SolicitudGastoCreada, type TipoComprobante, type FaltanteSolicitud,
@@ -101,10 +104,20 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
         <label for="pg-acreedor">{{ esImpuesto() ? 'Autoridad (acreedor de Kepler)' : 'Proveedor (acreedor de Kepler)' }} <span class="pg-req" aria-hidden="true">*</span></label>
         <p-autocomplete inputId="pg-acreedor" [required]="true" [invalid]="mal('pg-acreedor')" [ngModel]="acreedorSel()" (ngModelChange)="acreedorTecleado($event)" [suggestions]="acreedoresSug()"
           (completeMethod)="buscarAcreedor($event.query)" (onSelect)="elegirAcreedor($event.value)" optionLabel="nombre"
+          optionDisabled="fuera_de_alcance"
           [forceSelection]="true" [dropdown]="true" [showClear]="true" appendTo="body" [fluid]="true"
-          placeholder="Nombre, clave o RFC" [emptyMessage]="buscarFallo() ? 'No se pudo buscar: intenta otra vez' : 'Sin acreedores de gasto con eso en esta base'">
+          placeholder="Nombre, clave o RFC" [emptyMessage]="mensajeSinAcreedores()">
           <ng-template let-a #item>
-            <div class="pg-ac-op"><span class="pg-ac-n">{{ a.nombre }}</span><span class="pg-ac-c">{{ a.clave }}@if (a.usos) { · {{ a.usos }} en 6 meses }</span></div>
+            <!--
+              [PGP.122.21] El que esta FUERA DEL ALCANCE se ve, en gris y sin poder elegirse, con el
+              motivo al lado. Esconderlo es lo que hacia que la pantalla dijera «no existe» de algo que
+              esta en el catalogo de las nueve bases, y mando a revisar Kepler, que estaba bien.
+            -->
+            <div class="pg-ac-op" [class.pg-ac-fuera]="!!a.fuera_de_alcance">
+              <span class="pg-ac-n">{{ a.nombre }}</span>
+              <span class="pg-ac-c">{{ a.clave }}@if (a.usos) { · {{ a.usos }} en 6 meses }</span>
+              @if (a.fuera_de_alcance) { <span class="pg-ac-motivo">{{ a.fuera_de_alcance }}</span> }
+            </div>
           </ng-template>
         </p-autocomplete>
         @if (fuente('acreedor'); as f) { <small class="pg-fuente">{{ f }}</small> }
@@ -689,6 +702,11 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
     .pg-ac-op { display: flex; flex-direction: column; }
     .pg-ac-n { color: var(--text-main); }
     .pg-ac-c { color: var(--text-faint); font-size: var(--fs-xs); }
+    /* [PGP.122.21] El que existe pero no se puede pedir aca: se ve, atenuado, y dice por que.
+       El motivo NO depende del color para entenderse (va escrito), por Alto Contraste y daltonismo.
+       Sin acentos graves aca dentro: cierran el template literal (ya costo seis veces). */
+    .pg-ac-fuera .pg-ac-n, .pg-ac-fuera .pg-ac-c { color: var(--text-faint); }
+    .pg-ac-motivo { display: block; color: var(--warn-fg, var(--text-muted)); font-size: var(--fs-xs); }
     .pg-renglon { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1.2fr) auto; gap: var(--sp-3); align-items: end; }
     .pg-quitar { align-self: end; }
     /* [PGP.122.19] Un impuesto: la pregunta del modo, los avisos de la lectura y el reparto por porcentaje. */
@@ -953,6 +971,31 @@ export class FinanzasPedirGastoComponent {
   readonly acreedoresSug = signal<AcreedorDeGasto[]>([]);
   /** La búsqueda de acreedores FALLÓ (no es lo mismo que «no hay»). */
   readonly buscarFallo = signal(false);
+  /**
+   * `[PGP.122.21]` Lo último que se tecleó en el buscador de acreedores, para poder EXPLICAR un vacío.
+   *
+   * ⛔ Sin esto el mensaje sólo sabía decir «Sin acreedores de gasto con eso en esta base», y eso es
+   * falso para los que están FUERA DEL ALCANCE: `GN001` (la nómina) está en el catálogo de Kepler de
+   * las nueve bases —medido el 2026-12-04— y la pantalla decía que no. Un rótulo que niega la
+   * existencia de algo que existe manda a buscar el problema donde no está (ley 0 del estándar).
+   */
+  readonly ultimaBusqueda = signal('');
+
+  /**
+   * `[PGP.122.21]` Qué decir cuando el buscador no devuelve nada. Tres respuestas distintas, porque
+   * son tres cosas distintas: **falló la búsqueda**, **ese acreedor está fuera del alcance** (y
+   * entonces se dice POR QUÉ, con el motivo que ya escribe el contrato, no uno nuevo), o **no hay**.
+   */
+  readonly mensajeSinAcreedores = computed(() => {
+    if (this.buscarFallo()) return 'No se pudo buscar: intenta otra vez';
+    const q = this.ultimaBusqueda().trim();
+    // Sólo cuando lo tecleado tiene forma de CLAVE de Kepler: un nombre libre no se juzga.
+    if (/^[A-Za-z]{1,3}[0-9]{2,4}$/.test(q)) {
+      const a = alcanceDelAcreedor(q);
+      if (!a.dentro) return `${q.toUpperCase()}: ${a.motivo}`;
+    }
+    return 'Sin acreedores de gasto con eso en esta base';
+  });
   readonly renglones = signal<RenglonEnCaptura[]>([{ concepto: null, proyecto: null, departamento: null, importe: null }]);
   readonly iva = signal<number>(0);
   readonly formaPago = signal<string>('');
@@ -1697,6 +1740,7 @@ export class FinanzasPedirGastoComponent {
 
   // ── A quién: búsqueda y «como la última vez» ───────────────────────────────────────────────────
   buscarAcreedor(q: string): void {
+    this.ultimaBusqueda.set(String(q ?? '').trim());
     const s = this.sucursal();
     this.api.acreedores(s, q ?? '', 20).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (a) => { if (this.sucursal() !== s) return; this.buscarFallo.set(false); this.acreedoresSug.set(a); },

@@ -24,8 +24,13 @@ describe('[PGP.122] alcanceDelAcreedor — DS3, firmado por Francisco el 2026-11
   it('entra el gasto operativo G…, incluidos GNF… (viáticos y arrastre) y los GN que no son nómina', () => {
     for (const c of ['GA022', 'GFS001', 'GG015', 'GNFC002', 'GN003', 'gfs001']) expect(alcanceDelAcreedor(c), c).toEqual({ dentro: true });
   });
-  it('⛔ NEGATIVA — nómina, comisiones bancarias, tarjetas, préstamos, compras y sucursales se quedan en Kepler', () => {
-    for (const c of ['GN001', 'GB004', 'TC001', 'A0001', 'C0001', 'TI001', '', null]) expect(alcanceDelAcreedor(c).dentro, String(c)).toBe(false);
+  // `[PGP.122.22]` La nómina ENTRA desde el 2026-12-04 (Edgar: «que puedan subir las nóminas»).
+  // Antes estaba en la lista de abajo; moverla de lista es el cambio, y esta prueba es la que lo fija.
+  it('⭐ la nómina (GN001) entra, por decisión de Edgar del 2026-12-04', () => {
+    for (const c of ['GN001', 'gn001', ' GN001 ']) expect(alcanceDelAcreedor(c), c).toEqual({ dentro: true });
+  });
+  it('⛔ NEGATIVA — comisiones bancarias, tarjetas, préstamos, compras y sucursales se quedan en Kepler', () => {
+    for (const c of ['GB004', 'TC001', 'A0001', 'C0001', 'TI001', '', null]) expect(alcanceDelAcreedor(c).dentro, String(c)).toBe(false);
   });
 });
 
@@ -166,7 +171,8 @@ describe('[PGP.122] faltaParaPedir — la compuerta que leen el botón y el 400'
   it('⛔ NEGATIVA — cada hueco se nombra, uno por uno', () => {
     const casos: Array<[string, Partial<EstadoSolicitudGasto>, string]> = [
       ['sin acreedor', { acreedor: '' }, 'acreedor'],
-      ['nómina', { acreedor: 'GN001' }, 'alcance'],
+      // `[PGP.122.22]` Era la nómina; ahora entra, así que el hueco de alcance lo ilustra una comisión bancaria.
+      ['comisión bancaria', { acreedor: 'GB004' }, 'alcance'],
       ['sin renglones', { renglones: [] }, 'renglones'],
       ['renglón sin proyecto', { renglones: [{ concepto: '240', proyecto: '', departamento: '1-02-32-15', importe: 10 }] }, 'renglon'],
       ['proyecto que no cabe', { renglones: [{ concepto: '240', proyecto: '12345678901', departamento: '1-02-32-15', importe: 10 }] }, 'renglon'],

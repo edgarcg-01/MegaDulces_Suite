@@ -135,6 +135,16 @@ export interface PagoKeplerEntrada {
    * captura Tesorería el cheque de nómina («NOM 46 <nombre>»; el más largo medido, 59 letras). Vacío si no hay.
    */
   observaciones?: string | null;
+  /**
+   * ⭐ `[PGP.254]` **Permiso explícito para pagar con el efectivo de la sucursal** (`c45 = '0011'`).
+   *
+   * Por omisión el armador RECHAZA el efectivo (D1: espera el dictamen de Contabilidad por el límite de
+   * deducibilidad del efectivo, LISR art. 27 fr. III). Quien lo manda en `true` es el único camino que lo
+   * tiene permitido —la cola de gastos de caja chica, `[PGP.254]`—, y sólo cuando el dial de ESA sucursal
+   * está encendido. El valor NO se deduce acá: se recibe, para que el permiso se vea en quien llama y no
+   * se pueda encender por accidente.
+   */
+  permiteEfectivo?: boolean;
 }
 
 /** `[PGP.234]` Lo más largo que se escribe en las observaciones (`kdm1.c24`): el mismo tope que «a nombre de» (60). */
@@ -243,7 +253,8 @@ export function armarPagoKepler(e: PagoKeplerEntrada): ResultadoArmado {
   }
   const c45 = (e.cuentaTesoreria ?? '').trim();
   if (!c45) motivos.push('Sin cuenta de tesorería de Kepler (kdm1.c45): no se sabe de qué banco salió');
-  else if (c45 === C45_CAJA_GENERAL) motivos.push('Sale de Caja General: el efectivo espera el dictamen de Contabilidad (D1)');
+  // `[PGP.254]` El efectivo sólo pasa con permiso explícito de quien llama (y su dial encendido).
+  else if (c45 === C45_CAJA_GENERAL && !e.permiteEfectivo) motivos.push('Sale de Caja General: el efectivo espera el dictamen de Contabilidad (D1)');
   if (!e.facturas.length) motivos.push('El pago no salda ninguna factura');
   // [PGP.171] El cheque lleva su número (el de la chequera, 3 dígitos o más): sin él no hay referencia.
   if (e.cheque != null && !/^[0-9]{3,}$/.test(String(e.cheque).trim().replace(/^0+/, ''))) motivos.push(`El cheque no trae un número válido («${e.cheque}»)`);
@@ -450,4 +461,19 @@ export function motivosParaNoEscribir(p: PagoSuite): string[] {
  */
 export function escrituraDePagoEncendida(env: Readonly<Record<string, string | undefined>>): boolean {
   return (env['KEPLER_PAGO_ESCRITURA'] ?? '').trim() === 'encendida';
+}
+
+/**
+ * ⭐ `[PGP.254]` **El dial del efectivo, por sucursal.** `KEPLER_PAGO_EFECTIVO_SUCURSALES=04,05`.
+ *
+ * Nace VACÍO —ninguna sucursal— y así se queda hasta que Contabilidad dictamine el límite de
+ * deducibilidad del efectivo (DEF5 del anexo EF; LISR art. 27 fr. III). Es un quinto candado, aparte
+ * de `KEPLER_PAGO_ESCRITURA`: encender la escritura de pagos NO enciende el efectivo.
+ *
+ * Vive acá, junto al otro interruptor, para que el motor de la cola (`gastos-por-pagar.engine`) y el
+ * escritor lean EL MISMO dial: dos lecturas distintas del mismo permiso es como se enciende algo por
+ * accidente.
+ */
+export function sucursalesConPagoEnEfectivo(env: Readonly<Record<string, string | undefined>>): string[] {
+  return (env['KEPLER_PAGO_EFECTIVO_SUCURSALES'] ?? '').split(',').map((s) => s.trim()).filter((s) => /^\d{2}$/.test(s));
 }

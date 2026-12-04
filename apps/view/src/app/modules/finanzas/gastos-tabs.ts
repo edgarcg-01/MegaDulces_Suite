@@ -79,6 +79,16 @@ export const GASTOS_TABS: readonly PageTab[] = [
     icon: 'pi pi-truck',
     anyOf: [Permission.FINANCE_EXPENSES_COMPROBAR, Permission.LOGISTICS_SHIPMENTS_GESTIONAR],
   },
+  {
+    // `[PGP.253]` Lo que Kepler ya aplicó como gasto y nadie pagó: el tramo que no tenía pantalla
+    // (medido el 2026-12-04: 380 gastos vivos sin pago, 170 con más de 30 días). Va al final del
+    // grupo para no cambiar a dónde entra nadie. Su permiso es el de ver los gastos de todos:
+    // la cola es de TODA la empresa, no de quien captura.
+    label: 'Por pagar',
+    route: '/finanzas/gastos-por-pagar',
+    icon: 'pi pi-hourglass',
+    permission: Permission.FINANCE_EXPENSES_VER_ALL,
+  },
   // `[LE.6.19]` La «Hoja de zona» ya no es una pestaña (PM, 2026-11-06: «hay que moverlo a caja»): se paga
   // en un acto en Caja General › Reposición, sin cerrarla ni aprobarla aparte. La ruta vieja lleva ahí.
 ];

@@ -904,3 +904,52 @@ describe('[PGP.122] S.17 FinanzasPedirGastoComponent · base, proveedor y sus fa
     expect(txt()).not.toContain('Esta factura es el recibo');
   });
 });
+
+describe('[PGP.122.21] el buscador de acreedores explica el vacío en vez de negar la existencia', () => {
+  /*
+   * ⛔ El caso que lo originó (Edgar, 2026-12-04): tecleó `GN001` en CEDIS y la pantalla contestó
+   * «Sin acreedores de gasto con eso en esta base». Es falso: medido ese día, `GN001` está en el
+   * catálogo de Kepler de las NUEVE bases. Lo que pasa es que está FUERA DEL ALCANCE (DS3: la
+   * nómina tiene su propio flujo). Un rótulo que niega lo que existe manda a buscar el defecto
+   * donde no está — y acá mandó a revisar el catálogo de Kepler, que estaba bien.
+   */
+  let fix: ComponentFixture<FinanzasPedirGastoComponent>;
+  let c: FinanzasPedirGastoComponent;
+
+  beforeEach(() => {
+    fix = TestBed.createComponent(FinanzasPedirGastoComponent);
+    c = fix.componentInstance;
+  });
+
+  it('⭐ la nómina dice POR QUÉ no sale, con el motivo del contrato', () => {
+    c.ultimaBusqueda.set('GN001');
+    expect(c.mensajeSinAcreedores()).toContain('GN001');
+    expect(c.mensajeSinAcreedores()).toContain('su propio flujo');
+  });
+
+  it('las comisiones bancarias también dicen su motivo', () => {
+    c.ultimaBusqueda.set('GB010');
+    expect(c.mensajeSinAcreedores()).toContain('estado de cuenta');
+  });
+
+  it('una clave que NO es de gasto dice que se captura en Kepler', () => {
+    c.ultimaBusqueda.set('C0123');
+    expect(c.mensajeSinAcreedores()).toContain('Kepler');
+  });
+
+  it('⛔ NEGATIVA: un acreedor de gasto que de verdad no está sigue diciendo «no hay» — el mensaje nuevo no se come al viejo', () => {
+    c.ultimaBusqueda.set('G9999');
+    expect(c.mensajeSinAcreedores()).toBe('Sin acreedores de gasto con eso en esta base');
+  });
+
+  it('⛔ NEGATIVA: un NOMBRE libre no se juzga como clave (un proveedor que se llame «GN001 SA» no existe, pero «walmart» sí)', () => {
+    c.ultimaBusqueda.set('walmart');
+    expect(c.mensajeSinAcreedores()).toBe('Sin acreedores de gasto con eso en esta base');
+  });
+
+  it('⛔ NEGATIVA: si la búsqueda FALLÓ, eso gana — no se confunde un error de red con un alcance', () => {
+    c.ultimaBusqueda.set('GN001');
+    c.buscarFallo.set(true);
+    expect(c.mensajeSinAcreedores()).toBe('No se pudo buscar: intenta otra vez');
+  });
+});

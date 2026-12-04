@@ -85,6 +85,15 @@ export interface DiaPropuesta {
   /** Lo que se escribiría: sólo cuando está `lista` (o, para medir, con `armarTodo`). */
   plan: PlanComisionesKepler | null;
   /**
+   * `[CB.62.25]` **La solicitud de Finanzas que este día CONTINÚA**, cuando la hay (`solicitudQueSeContinua`).
+   * `null` es el caso normal: el día nace entero y su solicitud la escribe la Suite.
+   *
+   * ⛔ Cuando NO es `null`, el escritor **debe saltarse el paso 1** y adoptar este folio: su escritor de
+   * solicitudes es idempotente por la **marca de la Suite**, que las de Finanzas no traen, así que escribiría
+   * una **segunda** solicitud para el mismo día. Por eso el folio viaja con el día y no se vuelve a deducir.
+   */
+  continuar: { folio: string } | null;
+  /**
    * `[CB.62.4]` La plantilla que se copió del último gasto real de esa sucursal con ese banco (acreedor,
    * proyecto, departamento, referencia…). Se PUBLICA porque el escritor la necesita entera.
    *
@@ -188,6 +197,50 @@ export function candadosDelDia(
     return { estado: 'parcial', motivos: [`Finanzas ya tiene de ese día ${capturasDelDia.join(', ')} con otros importes: se revisa, no se escribe encima`] };
   }
   return null;
+}
+
+/**
+ * `[CB.62.25]` **La solicitud de Finanzas que se CONTINÚA en vez de frenarse.**
+ *
+ * ⭐ Es el único caso en que «ya hay un documento de Finanzas» no significa «no se escribe encima». Una
+ * solicitud `X-A-15` es una **provisión abierta**: su gasto `X-A-10` no compite con ella, la **cierra**
+ * (`KeplerGastoSinkAdapter` la clona y la deja en `F` con saldo 0, y es idempotente por esa solicitud).
+ * Escribirle su gasto no duplica nada: **completa el documento que alguien dejó a medias**.
+ *
+ * ⛔ Pero el escritor de la solicitud es idempotente **por la marca de la Suite**, y las de Finanzas no la
+ * traen: si se deja pasar el día sin decir cuál adoptar, el paso 1 escribe una **segunda** solicitud. Por eso
+ * esta función no devuelve «sí, pasá»: devuelve **cuál folio adoptar**, y quien no lo use no puede continuar.
+ *
+ * Cuatro condiciones, y si falla UNA devuelve `null` (cerrado por defecto):
+ *   1. **ningún** cargo del día tiene su `X-D-26` — si ya hay pagos, el día no está intacto;
+ *   2. **ninguna** referencia es un GASTO (`c4 = 10`): un gasto ya consumió su solicitud, y ahí sí se escribiría encima;
+ *   3. **una sola** solicitud cubre el día — con dos no se elige a dedo cuál continuar;
+ *   4. **todas** las comisiones del día apuntan a esa solicitud: si cubre la mitad, no es el documento de este día.
+ *
+ * *Medido el 2026-12-04 con la ventana de 75 días: de los 44 días que el candado frenaba, **16 son esto**
+ * — $7,926.53 en solicitudes correctas que nadie convirtió en gasto, el montón más grande y el único en el
+ * que no hay nada mal.* No confunde «incompleto» con «equivocado»: borrarlas destruiría trabajo bueno.
+ */
+export function solicitudQueSeContinua(
+  cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_pago' | 'kepler_gasto'>[],
+): { folio: string; comisiones: number } | null {
+  if (!cargos.length) return null;
+  // 1 · el día tiene que estar intacto: un solo pago capturado y ya no es «sólo una provisión abierta».
+  if (cargos.some((c) => c.kepler_pago)) return null;
+
+  const comisiones = cargos.filter((c) => c.tipo === 'comision');
+  if (!comisiones.length) return null;
+
+  const refs = comisiones.map((c) => String(c.kepler_gasto ?? '').trim()).filter(Boolean);
+  // 2 · cualquier referencia que no sea una solicitud (un gasto, o algo que no sabemos leer) cierra la puerta.
+  if (refs.some((r) => !r.startsWith('solicitud '))) return null;
+  // 4 · todas las comisiones del día apuntan a un documento, no sólo algunas.
+  if (refs.length !== comisiones.length) return null;
+  // 3 · y es UNA sola.
+  const folios = [...new Set(refs.map((r) => r.slice('solicitud '.length).trim()))];
+  if (folios.length !== 1 || !folios[0]) return null;
+
+  return { folio: folios[0], comisiones: comisiones.length };
 }
 
 /** La póliza vive en una tabla por mes (`kdc2AAMM`); el nombre sale de una fecha validada, no de texto libre. */
@@ -343,9 +396,10 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   // sucursal fechado ese día de venta, aunque sus importes no casen (Yurécuaro 4-nov: la Suite suma $17.83 y
   // Finanzas tiene un gasto de ese día por $17.32) o el ODS no traiga sus renglones (`kdm6`): se revisa, no se escribe.
   const diasVenta = grupos.map((g) => g.diaVenta).sort();
-  const capturas: { sucursal: string; folio: string; fecha: string; total: number; cuenta: string | null; importe: number | null }[] = !grupos.length ? [] : (await db.raw(`
+  const capturas: { sucursal: string; folio: string; fecha: string; total: number; cuenta: string | null; importe: number | null; acreedor: string }[] = !grupos.length ? [] : (await db.raw(`
     SELECT m.sucursal, (CASE m.c4 WHEN 10 THEN 'gasto ' ELSE 'solicitud ' END) || btrim(m.c6) AS folio,
-           to_char(m.c9, 'YYYY-MM-DD') AS fecha, m.c16::float AS total, btrim(d.c8) AS cuenta, d.c11::float AS importe
+           to_char(m.c9, 'YYYY-MM-DD') AS fecha, m.c16::float AS total, btrim(d.c8) AS cuenta, d.c11::float AS importe,
+           btrim(m.c10) AS acreedor
       FROM kepler_ods.kdm1 m
       LEFT JOIN kepler_ods.kdm6 d ON d.sucursal = m.sucursal AND d.c2 = m.c2 AND d.c3 = m.c3 AND d.c4 = m.c4 AND d.c5 = m.c5 AND d.c6 = m.c6
      WHERE m.c2 = 'X' AND m.c3 = 'A' AND m.c4 IN (10, 15) AND m.c43 <> 'C' AND btrim(m.c10) LIKE 'GB%'
@@ -353,9 +407,15 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   [[...new Set(grupos.map((g) => g.sucursal))], diasVenta[0], diasVenta[diasVenta.length - 1]])).rows;
   const renglones: RenglonGastoCapturado[] = capturas.filter((r) => r.cuenta === CUENTA_COMISION)
     .map((r) => ({ sucursal: r.sucursal, folio: r.folio, fecha: r.fecha, importe: Number(r.importe) }));
+  // `[CB.62.26]` ⛔⛔ La llave lleva el ACREEDOR, no sólo sucursal y fecha. Sin él, el documento de un banco
+  // frenaba los cargos de OTRO: medido el 2026-12-04, los 6 días de la 08 cuyos cargos de la cuenta 4176
+  // (`GB004`) estaban bloqueados por las solicitudes 0000543/0000545/0000546/0000547/0000549/0000550 — que son
+  // de la cuenta 7744, acreedor `GB001`, y cuyo propio día ya estaba `lista`. **$12,150.81 frenados por
+  // documentos que no podían ser su duplicado**: la cuenta por pagar es POR ACREEDOR, así que un gasto a
+  // `GB001` no puede duplicar uno a `GB004`. La consulta ya filtraba `c10 LIKE 'GB%'`; sólo no lo proyectaba.
   const delDia = new Map<string, Set<string>>();
   for (const r of capturas) {
-    const k = `${r.sucursal}|${r.fecha}`;
+    const k = `${r.sucursal}|${r.fecha}|${r.acreedor}`;
     (delDia.get(k) ?? delDia.set(k, new Set()).get(k)!).add(`${r.folio} ($${Number(r.total).toFixed(2)})`);
   }
   // Primero los gastos y luego las solicitudes: que una comisión quede ligada al gasto si existe.
@@ -414,14 +474,19 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
     const capturados = cargos.filter((c) => c.kepler_pago).length;
     const suma = (tipo?: 'iva') => cargos.filter((c) => !tipo || c.tipo === tipo).reduce((s, c) => s + cent(c.importe), 0) / 100;
     const p = pl.get(`${g.sucursal}|${g.acreedor}`);
-    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null };
+    // `[CB.62.25]` ⛔ Se calcula ANTES del candado y se publica siempre, aunque el día termine frenado: es lo
+    // que distingue «incompleto» de «equivocado», y la pantalla lo necesita para no ofrecer borrar lo que está bien.
+    const continuar = solicitudQueSeContinua(cargos);
+    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio } : null };
     const paraMedir = (): PlanComisionesKepler | null => {
       if (!opciones.armarTodo || !p) return null;
       const r = armarComisionesKepler(g, p);
       return r.ok ? r.plan : null;
     };
-    const candado = candadosDelDia(cargos, [...(delDia.get(`${g.sucursal}|${g.diaVenta}`) ?? [])]);
-    if (candado) return { ...base, ...candado, plan: paraMedir() };
+    const candado = candadosDelDia(cargos, [...(delDia.get(`${g.sucursal}|${g.diaVenta}|${g.acreedor}`) ?? [])]);
+    // `[CB.62.25]` El único candado que se levanta: una solicitud de Finanzas abierta, sin un solo pago y sin
+    // gasto. No se escribe ENCIMA de ella — se escribe el gasto que la CIERRA, que es el paso que le falta.
+    if (candado && !continuar) return { ...base, ...candado, plan: paraMedir() };
     if (!p) return { ...base, estado: 'rechazada', motivos: ['Sin un gasto de comisiones anterior de esta sucursal y banco del cual copiar la plantilla'], plan: null };
     const r = armarComisionesKepler(g, p);
     return r.ok ? { ...base, estado: 'lista', motivos: [], plan: r.plan } : { ...base, estado: 'rechazada', motivos: r.motivos, plan: null };

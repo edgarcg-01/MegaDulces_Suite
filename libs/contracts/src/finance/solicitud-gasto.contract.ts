@@ -40,7 +40,20 @@ export type Alcance = { dentro: true } | { dentro: false; motivo: string };
 export function alcanceDelAcreedor(clave: string | null | undefined): Alcance {
   const c = String(clave ?? '').trim().toUpperCase();
   if (!c) return { dentro: false, motivo: 'Falta el acreedor' };
-  if (c === 'GN001') return { dentro: false, motivo: 'La nómina (GN001) tiene su propio flujo: se sigue capturando en Kepler' };
+  /*
+   * ⭐ `[PGP.122.22]` **La nómina (`GN001`) ENTRA, por decisión de Edgar (2026-12-04): «que puedan
+   * subir las nóminas».** Hasta hoy estaba fuera por DS3 (Francisco, 2026-11-14), con el motivo «tiene
+   * su propio flujo: se sigue capturando en Kepler».
+   *
+   * ⚠️ Lo que esa exclusión protegía, y que ahora queda a cargo de quien captura: la nómina ya existe
+   * TRES veces en Kepler (`X-A-15` es la provisión y `X-A-10` su espejo), así que una solicitud por
+   * esta vía puede terminar en un documento de más si alguien también la teclea allá. No lo impide
+   * ningún candado: se decide y se vigila.
+   *
+   * ⛔ El predicado vivía en CINCO lugares (este juez, la columna del buscador, la búsqueda por RFC,
+   * la de autoridades y la bandeja del SAT). Se quitó en los cinco: dejar uno habría hecho que el
+   * acreedor apareciera y algo más fallara después, que es el defecto más caro de diagnosticar.
+   */
   if (c.startsWith('GB')) return { dentro: false, motivo: 'Las comisiones bancarias (GB…) las arma el estado de cuenta: no se piden aquí' };
   if (!c.startsWith('G')) return { dentro: false, motivo: `El acreedor ${c} no es de gasto (G…): tarjetas, préstamos, compras y sucursales se capturan en Kepler` };
   return { dentro: true };
@@ -1125,6 +1138,18 @@ export interface AcreedorDeGasto {
   rfc: string | null;
   /** Solicitudes de ese acreedor en la sucursal, 180 días: los frecuentes van primero. */
   usos: number;
+  /**
+   * `[PGP.122.21]` **Por qué este acreedor EXISTE en la base pero no se puede pedir acá.** Presente sólo
+   * cuando la búsqueda no encontró nada dentro del alcance y sí fuera.
+   *
+   * ⛔ Nace de un caso real (Edgar, 2026-12-04): buscó `GN001` y después «nomina», y las dos veces la
+   * pantalla contestó «Sin acreedores de gasto con eso en esta base». Es falso —`GN001` está en el
+   * catálogo de las NUEVE bases— y lo mandó a revisar Kepler, que estaba bien. El primer arreglo sólo
+   * miró la CLAVE tecleada, así que seguía mintiendo al buscar por nombre: una excusa que cubre un caso
+   * y no el de al lado es una premisa falsa. Por eso la respuesta la da ahora el SERVIDOR, que es quien
+   * sabe lo que filtró, y vale para clave, nombre y RFC por igual.
+   */
+  fuera_de_alcance?: string;
 }
 
 export interface ConceptoDeGasto {
