@@ -87,6 +87,51 @@ export function desfaseTexto(r: HrRelojEstadoDto): string {
   return `hora corrida ${d > 0 ? '+' : '−'}${Math.round(Math.abs(d) / 60)} min`;
 }
 
+/** «27 nov» de un día puro 'YYYY-MM-DD'. Sin pasar por `Date`: un día no tiene zona y `new Date()` lo correría a ayer. */
+function diaCorto(ymd: string): string {
+  const [, m, d] = ymd.split('-');
+  return `${Number(d)} ${MESES[Number(m) - 1] ?? '?'}`;
+}
+
+const diasTexto = (n: number): string => `${Math.abs(n)} día${Math.abs(n) === 1 ? '' : 's'} ${n > 0 ? 'atrás' : 'adelante'}`;
+
+/** «2 días atrás desde el 27 nov» (sigue) o «1 día atrás del 24 al 26 nov» (ya pasó). */
+function tramoTexto(p: { dias: number; desde: string; hasta: string; vigente: boolean }): string {
+  if (p.vigente) return `${diasTexto(p.dias)} desde el ${diaCorto(p.desde)}`;
+  if (p.desde === p.hasta) return `${diasTexto(p.dias)} el ${diaCorto(p.desde)}`;
+  // Mismo mes: «del 24 al 26 nov»; si cruza de mes, cada día con el suyo.
+  const desde = p.desde.slice(0, 7) === p.hasta.slice(0, 7) ? String(Number(p.desde.slice(8, 10))) : diaCorto(p.desde);
+  return `${diasTexto(p.dias)} del ${desde} al ${diaCorto(p.hasta)}`;
+}
+
+/**
+ * `[RH.26.1]` El chip del reloj en la franja: la FECHA del equipo corrida días enteros (medida por la API con la hora de
+ * llegada de sus checadas; la regla vive en `periodosFechaCorrida`). Vacío si no hay tramo o no se midió.
+ */
+export function fechaCorridaTexto(r: HrRelojEstadoDto): string {
+  const p = r.fechaCorrida?.periodos ?? [];
+  if (!p.length) return '';
+  const vigente = p.find((x) => x.vigente);
+  return vigente ? `fecha ${tramoTexto(vigente)}` : `fecha corrida: ${p.map(tramoTexto).join(' · ')}`;
+}
+
+/**
+ * `[RH.26.1]` El aviso de Asistencia (caso Zamora Catedral, nov-2026): la fecha del reloj no cambió a medianoche y las
+ * checadas quedaron en el día equivocado — un «domingo» con 13 personas que era un martes. La Suite NO mueve checadas
+ * (son evidencia, `[RH.15.1]`): lo dice, para que RH no califique esos días como si fueran ciertos, y que se corrija en
+ * el equipo. Una línea por reloj con tramos en los últimos 35 días; null si no hay ninguno.
+ */
+export function avisoFechaCorrida(relojes: HrRelojEstadoDto[]): { texto: string; vigente: boolean } | null {
+  const con = relojes.filter((r) => (r.fechaCorrida?.periodos ?? []).length);
+  if (!con.length) return null;
+  const vigente = con.some((r) => r.fechaCorrida!.periodos.some((p) => p.vigente));
+  const partes = con.map((r) => `${r.alias || 'el reloj de este sitio'}: ${r.fechaCorrida!.periodos.map(tramoTexto).join(' y ')}`);
+  const cola = vigente
+    ? 'Las checadas de esos días aparecen en otro día: no las califiques como ciertas y que corrijan la fecha en el reloj.'
+    : 'Las checadas de esos días aparecen en otro día: no las califiques como ciertas.';
+  return { texto: `La fecha del reloj está corrida — ${partes.join(' · ')}. ${cola}`, vigente };
+}
+
 /** Lo que le falta a la base contra lo que el equipo dice tener. Vacío si no se sabe; «completo» si no falta nada. */
 export function faltantesTexto(r: HrRelojEstadoDto): string {
   if (r.logsEnReloj == null || r.logsEnBase == null) return '';

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, input, output, signal } from '@angular/core';
 import type { HrRelojEstadoDto, HrSiteDto } from '@megadulces/contracts';
-import { desdeCuando, desfaseTexto, faltantesTexto, motivoReloj, peorSemaforo, resumenRelojes } from '../relojes-formato';
+import { desdeCuando, desfaseTexto, faltantesTexto, fechaCorridaTexto, motivoReloj, peorSemaforo, resumenRelojes } from '../relojes-formato';
 
 /**
  * Fase RH · `[RH.1.7b]` — la franja de relojes, con el formato que RH ya conoce de Mega Talento
@@ -53,6 +53,9 @@ import { desdeCuando, desfaseTexto, faltantesTexto, motivoReloj, peorSemaforo, r
                 <span class="rf-cuando">{{ cuando(r) }}</span>
                 @if (desfase(r); as d) {
                   <span class="rf-chip warn" title="La tolerancia del horario se está midiendo contra una hora que no es. Se corrige en el equipo, no en el sistema.">{{ d }}</span>
+                }
+                @if (fechaCorrida(r); as fc) {
+                  <span class="rf-chip warn" title="La fecha del reloj no es la real: sus checadas aparecen en otro día. Se corrige en el equipo; la Suite no mueve checadas.">{{ fc }}</span>
                 }
                 @if (faltantes(r); as f) {
                   @if (f !== 'completo') {
@@ -148,6 +151,7 @@ export class RhRelojesFranjaComponent implements OnInit {
   nombreSitio(code: string | null): string { return (code && this.nombres().get(code)) || code || 'Reloj sin sitio'; }
   cuando(r: HrRelojEstadoDto): string { return desdeCuando(r); }
   desfase(r: HrRelojEstadoDto): string { return desfaseTexto(r); }
+  fechaCorrida(r: HrRelojEstadoDto): string { return fechaCorridaTexto(r); }
   faltantes(r: HrRelojEstadoDto): string { return faltantesTexto(r); }
   motivo(r: HrRelojEstadoDto): string { return motivoReloj(r); }
 }
