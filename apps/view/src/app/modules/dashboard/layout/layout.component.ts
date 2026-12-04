@@ -905,6 +905,7 @@ export class LayoutComponent implements OnInit, OnDestroy {
       title: 'Sucursal',
       items: [
         { label: 'Pendientes', icon: 'pi pi-inbox', route: '/sucursal/pendientes', anyOf: [Permission.SUCURSAL_PENDIENTES_VER] },
+        { label: 'Personal', icon: 'pi pi-users', route: '/sucursal/personal', anyOf: [Permission.HR_PREREGISTRO_CAPTURAR] },
       ],
     },
   ];

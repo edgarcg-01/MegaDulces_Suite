@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { AnthropicService, CloudinaryModule, PgListenService, SpeechToTextService, jwtVerifyOptions, requireJwtSecret } from '@megadulces/platform-core';
 import { HrRelojesAvisosService } from './attendance/avisos-relojes';
+import { HrExpedientePersonaController } from './expediente/expediente-persona.controller';
+import { HrExpedientePersonaService } from './expediente/expediente-persona.service';
 import { HrAttendanceIngestController, HrAttendanceMtCompatController } from './attendance/attendance-ingest.controller';
 import { HrAttendanceDevicesController } from './attendance/attendance-devices.controller';
 import { HrAttendanceDevicesService } from './attendance/attendance-devices.service';
@@ -69,7 +71,7 @@ import { HrDocumentRequestService } from './talent/bot/pedir-documentos.service'
       verifyOptions: jwtVerifyOptions,
     }),
   ],
-  controllers: [HrAttendanceIngestController, HrAttendanceMtCompatController, HrAttendanceController, HrAttendanceSignoffsController, HrAttendanceRegistroController, HrAttendanceCumplimientoController, HrAttendanceFirmaDigitalController, HrAttendanceFirmaPublicaController, HrAttendanceDevicesController, HrAttendanceEnrollmentsController, HrTalentController, HrTalentPublicController, HrNominaController],
+  controllers: [HrAttendanceIngestController, HrAttendanceMtCompatController, HrAttendanceController, HrAttendanceSignoffsController, HrAttendanceRegistroController, HrAttendanceCumplimientoController, HrAttendanceFirmaDigitalController, HrAttendanceFirmaPublicaController, HrAttendanceDevicesController, HrAttendanceEnrollmentsController, HrTalentController, HrTalentPublicController, HrNominaController, HrExpedientePersonaController],
   providers: [
     HrAttendanceIngestService, HrIngestGuard,
     // `[RH.1.3]` Los avisos al lector de relojes (SSE). `PgListenService` NO es global (cada módulo que escucha lo pone
@@ -91,6 +93,8 @@ import { HrDocumentRequestService } from './talent/bot/pedir-documentos.service'
     // `[NE.2.5]` la cola de los que no ligaron.
     // ⚠️ Los TRES van acá: `HrNominaController` inyecta los tres. Sin uno, Nest no arranca (#414).
     HrNominaPuenteService, HrNominaPeriodosService, HrNominaColaService,
+    // `[AU.45]` El expediente de una persona (ficha de Personas). Va con su controlador: sin él, Nest no arranca (#414).
+    HrExpedientePersonaService,
   ],
   // `[RH.3.1]` HrRecruitmentBotService se exporta para el binding de RECRUITMENT_BOT_PORT (composition root).
   exports: [HrAttendanceIngestService, HrAttendanceReportService, HrRecruitmentBotService],

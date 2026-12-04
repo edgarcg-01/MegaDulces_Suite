@@ -3,7 +3,7 @@
  * en el pod, sin `libs/`), y los candidatos de la bandeja salen de esa misma regla. Sin base: corre en CI.
  */
 import path from 'path';
-import { PALABRAS_MINIMAS, candidatosPara, decidir, normalizarNombre, palabras, seccionDe, usernameAlta, validarAlta, type CuentaPersona } from './personas';
+import { PALABRAS_MINIMAS, candidatosPara, decidir, normalizarNombre, palabras, seccionDe, usernameAlta, usernamePreregistro, validarAlta, validarNombre, type CuentaPersona } from './personas';
 
 const GUION = require(path.resolve(__dirname, '../../../../../../database/scripts/rh/carga-personas-mega-talento.js'));
 
@@ -73,5 +73,23 @@ describe('[RH.1.12] candidatos de la bandeja', () => {
     expect(validarAlta({ nombre: '  Ana   López ', seccion: ' cajas  piso ' })).toEqual({ nombre: 'Ana López', seccion: 'CAJAS PISO' });
     expect(usernameAlta('Zamora Canindo', '015')).toBe('rh.zamora-canindo.015');
     expect(palabras('')).toBe(0);
+  });
+});
+
+describe('[AU.46] alta a mano desde la sucursal', () => {
+  it('el nombre: completo, con las mismas reglas del alta de RH', () => {
+    expect(validarNombre('  maría   LÓPEZ ruiz ')).toEqual({ nombre: 'María López Ruiz' });
+    expect(validarNombre('Maria')).toHaveProperty('error');
+    expect(validarNombre('')).toHaveProperty('error');
+    expect(validarNombre(null)).toHaveProperty('error');
+    expect(validarNombre('Ana ' + 'x'.repeat(130))).toHaveProperty('error');
+    // La misma regla que validarAlta: lo que una acepta, la otra también.
+    expect(validarAlta({ nombre: 'maría lópez', seccion: 'piso' })).toEqual({ nombre: 'María López', seccion: 'PISO' });
+  });
+
+  it('usuario provisional: suc.<sucursal>.<nombre-apellido>, sin acentos ni símbolos', () => {
+    expect(usernamePreregistro('03', 'María José López Ruiz')).toBe('suc.03.maria-jose');
+    expect(usernamePreregistro('PH', 'Ñoño Ávila')).toBe('suc.ph.nono-avila');
+    expect(usernamePreregistro('12', "O'Brien Pérez").startsWith('suc.12.')).toBe(true);
   });
 });

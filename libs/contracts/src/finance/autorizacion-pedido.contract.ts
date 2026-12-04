@@ -11,7 +11,8 @@
  * no sólo el primero. La decisión:
  *  - `aparte`    el pedido es viejo (7) o de la ruta vecinal (8, D-A13): ni automático ni bandeja del día.
  *  - `bandeja`   falló alguna otra: decide Crédito y cobranza (y si no, Dirección General).
- *  - `autorizar` pasaron todas. A CONTADO no le aplican las de crédito (1, 2 y 3; D-A12).
+ *  - `autorizar` pasaron todas. A CONTADO no le aplican las de crédito (1, 2 y 3; D-A12), y al pedido que el
+ *                saldo a favor del cliente YA CUBRE no se le pide límite (1; D-A15).
  *
  * ⛔ Lo que no se pudo leer NO se da por bueno (ADR-056): un saldo, una cartera, un nombre o una frescura
  * desconocidos mandan el pedido a la bandeja con «no pude verificar…», nunca lo autorizan.
@@ -175,6 +176,12 @@ export interface ResultadoAutorizacion {
     resto_ignorado: number;
     dias_sin_movimiento: number | null;
   };
+  /**
+   * `[D-A15]` El saldo a favor del cliente **cubre este pedido** (y sus otros pedidos abiertos): el dinero ya está
+   * con nosotros, el pedido no usa crédito y por eso no se le pide límite. Se publica para que la bandeja lo diga
+   * —un cliente sin límite autorizado solo, sin explicación, se lee como un defecto.
+   */
+  cubierto_por_saldo_a_favor: boolean;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -206,9 +213,33 @@ export function decidirAutorizacion(e: EntradaAutorizacion, p: ParametrosAutoriz
   // [D-A12] Contado no usa crédito: las condiciones 1, 2 y 3 no le aplican.
   const credito = !e.cliente.es_contado;
 
+  /**
+   * `[D-A15]` **El saldo a favor que CUBRE el pedido** (Edgar, 2026-12-04: «los clientes de telemarketing que
+   * tengan saldo a favor, sus pedidos que se autoricen en automático»).
+   *
+   * Cubrir se mide con la MISMA suma de la condición 2 —saldo a favor + sus otros pedidos abiertos + este
+   * pedido— y tiene que quedar en cero o a favor: entonces el dinero ya está con nosotros, el pedido no consume
+   * crédito y pedirle un límite al cliente no protege nada. Sólo quita la condición 1; la 2 pasa sola (lo
+   * comprometido es ≤ 0) y las demás —vencido, bloqueado, frescura, carril, viejo, vecinal— siguen aplicando.
+   *
+   * ⛔ **No basta con que el saldo sea negativo.** Medido en prod el 2026-12-04 sobre 60 días de TELEMARK
+   * (2,904 pedidos, saldo reconstruido A LA FECHA de cada pedido): 19 pedidos de 13 clientes traían el saldo en
+   * negativo, y **7 de esos 13 lo tenían en centavos** (−$0.01, −$0.08, −$0.22, −$0.49) con pedidos de hasta
+   * $52,041.15. Autorizar por «tiene saldo a favor» sería autorizar $52 mil por ocho centavos.
+   *
+   * ⛔ Lo que no se pudo leer no cubre nada (ADR-056): con el saldo o los otros pedidos en `null` la condición 1
+   * sigue de pie.
+   */
+  const cubiertoPorSaldoAFavor =
+    credito &&
+    e.por_cobrar_kepler != null &&
+    e.por_cobrar_kepler < 0 &&
+    e.pedidos_abiertos != null &&
+    r2(e.por_cobrar_kepler + Math.max(e.pedidos_abiertos, 0) + e.pedido.importe) <= SALDO_CERO;
+
   // 1 · tiene límite
   const limite = e.cliente.limite != null && e.cliente.limite > 0 ? e.cliente.limite : null;
-  if (credito && limite == null) falla(1, 'sin límite en Kepler');
+  if (credito && !cubiertoPorSaldoAFavor && limite == null) falla(1, 'sin límite en Kepler');
 
   // 2 · por cobrar (fórmula de Kepler) + otros pedidos + este pedido ≤ límite
   let comprometido: number | null = null;
@@ -290,6 +321,7 @@ export function decidirAutorizacion(e: EntradaAutorizacion, p: ParametrosAutoriz
       resto_ignorado: r2(resto),
       dias_sin_movimiento: diasSinMov,
     },
+    cubierto_por_saldo_a_favor: cubiertoPorSaldoAFavor,
   };
 }
 
