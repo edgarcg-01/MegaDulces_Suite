@@ -31,6 +31,10 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // `[PQ.110]` Cancelar una OC en Kepler es una ACCIÓN sobre la lista: sin verla no hay qué cancelar.
   // Medido en prod el 2026-11-13: los 6 roles con la llave también tienen COMPRAS_PEDIDO_VER.
   { perm: Permission.COMPRAS_OC_CANCELAR, url: '/compras/oc-abiertas', motivo: 'llave de acción, no de entrada: la ruta exige COMPRAS_PEDIDO_VER (los 6 roles con la llave la tienen)' },
+  // `[PQ.151]` Emparejar la factura con la OC se abre desde el detalle de la OC (la sucursal no sale de la factura,
+  // anexo P §4b): sin ver la lista no hay de dónde abrirlo. Medido en prod el 2026-12-02: 0 de 60 roles tienen la llave
+  // (sin repartir, Edgar) y 29 tienen COMPRAS_PEDIDO_VER; a quien se le reparta tiene que tener las dos.
+  { perm: Permission.COMPRAS_AVISO_ENTREGA, url: '/compras/oc-abiertas', motivo: 'llave de acción, no de entrada: la ruta exige COMPRAS_PEDIDO_VER (sin repartir: 0 roles el 2026-12-02)' },
   // `[KR.7]` Cancelar una requisición en Kepler es una ACCIÓN de su ficha. Medido en prod el 2026-11-14:
   // los 6 roles que la reciben tienen COMPRAS_REQUISICIONES_VER.
   { perm: Permission.COMPRAS_REQUISICION_CANCELAR, url: '/compras/requisiciones', motivo: 'llave de acción, no de entrada: la ruta exige COMPRAS_REQUISICIONES_VER (los 6 roles con la llave la tienen)' },

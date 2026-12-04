@@ -1,6 +1,7 @@
 // Sin `import ... from 'vitest'`: la config usa `globals: true` (con el import el spec no carga: compuerta spec-vivo).
 import {
-  avisoPasaSolo, compararConOc, confirmarAviso, elegirEscala, ESTADOS_RENGLON_AVISO, ESTADOS_RENGLON_LIGADO, factorManualValido,
+  avisoPasaSolo, compararConOc, confirmarAviso, elegirEscala, ESTADOS_RENGLON_AVISO, ESTADOS_RENGLON_LIGADO, evaluarElecciones,
+  factorManualValido, TIPOS_ERROR_ELECCION,
   ESTADOS_RENGLON_SIN_LIGA, llevarALaOc, normalizarCodigoProveedor, pasaSola, pendienteDeLaOc, precioOcEquivalente,
   PROBLEMAS_ESCALA, proponerAviso,
   type ConceptoXml, type EquivalenciaAprendida, type RenglonAviso, type RenglonConfirmado, type RenglonOcAbierto,
@@ -333,5 +334,58 @@ describe('[PQ.149] confirmar un aviso: la decisión de la persona, evaluada otra
       .toMatch(/mayor que cero/);
     expect(err(confirmarAviso(CONCEPTOS, EQ, RENS, F, [{ concepto: 1, liga: L1 }, { concepto: 2, liga: null, factor: 3 }])))
       .toMatch(/sólo sirve para ligarlo/);
+  });
+});
+
+describe('[PQ.151] evaluar sin guardar: cada error con su concepto, y los demás conceptos evaluados', () => {
+  const F = '2026-11-20';
+  const EQ = new Map<string, EquivalenciaAprendida>([['PE-1101', eq({ sku: 'A', factorKepler: 24 })]]);
+  const ren = (o: Partial<RenglonOcAbierto>): RenglonOcAbierto =>
+    ({ subtipo: '1', folio: 'OC1', renglon: 1, sku: 'A', fechaOc: '2026-11-01', precio: 240, ficha: { c81: 24, c84: null }, pendiente: 10, ...o });
+  const RENS = [ren({}), ren({ renglon: 2, sku: 'B', precio: 50, ficha: { c81: null, c84: null }, pendiente: 8 })];
+  const CONCEPTOS: ConceptoXml[] = [
+    { concepto: 1, codigo: 'PE-1101', descripcion: null, cantidad: 5, importe: 1200 },
+    { concepto: 2, codigo: 'NUEVO-9', descripcion: null, cantidad: 4, importe: 200 },
+  ];
+  const L1 = { subtipo: '1', folio: 'OC1', renglon: 1 };
+  const LB = { subtipo: '1', folio: 'OC1', renglon: 2 };
+  const tipos = (r: ReturnType<typeof evaluarElecciones>) => r.errores.map((e) => [e.concepto, e.tipo]);
+
+  it('un concepto que pide factor no impide ver el resultado de los demás', () => {
+    const r = evaluarElecciones(CONCEPTOS, EQ, RENS, F, [{ concepto: 1, liga: L1 }, { concepto: 2, liga: LB }]);
+    expect(tipos(r)).toEqual([[2, 'pide_factor']]);
+    expect(r.renglones.map((x) => [x.concepto, x.estado, x.cantidadOc])).toEqual([[1, 'cuadra', 5]]);
+  });
+
+  it('cada error dice su concepto y su tipo', () => {
+    const casos: Array<[Parameters<typeof evaluarElecciones>[4], Array<[number, string]>]> = [
+      [[{ concepto: 1, liga: L1 }], [[2, 'concepto_faltante']]],
+      [[{ concepto: 1, liga: L1 }, { concepto: 1, liga: null }, { concepto: 2, liga: null }], [[1, 'concepto_repetido']]],
+      [[{ concepto: 1, liga: L1 }, { concepto: 2, liga: null }, { concepto: 7, liga: null }], [[7, 'concepto_ajeno']]],
+      [[{ concepto: 1, liga: { ...L1, folio: 'OC9' } }, { concepto: 2, liga: null }], [[1, 'renglon_ajeno']]],
+      [[{ concepto: 1, liga: L1, factor: 0 }, { concepto: 2, liga: null }], [[1, 'factor_invalido']]],
+      [[{ concepto: 1, liga: L1 }, { concepto: 2, liga: null, factor: 3 }], [[2, 'factor_sin_liga']]],
+    ];
+    for (const [elecciones, esperado] of casos) expect(tipos(evaluarElecciones(CONCEPTOS, EQ, RENS, F, elecciones))).toEqual(esperado);
+    expect(new Set(casos.flatMap(([, e]) => e.map(([, t]) => t))).size + 1).toBe(TIPOS_ERROR_ELECCION.length);   // + pide_factor, arriba
+  });
+
+  it('con un error de forma (falta, sobra o se repite un concepto) no se evalúa nada', () => {
+    expect(evaluarElecciones(CONCEPTOS, EQ, RENS, F, [{ concepto: 1, liga: L1 }]).renglones).toEqual([]);
+  });
+
+  it('confirmar es evaluar con los errores en palabras: los mismos mensajes, el mismo resultado', () => {
+    const malas = [{ concepto: 1, liga: L1 }, { concepto: 2, liga: LB }];
+    const r = evaluarElecciones(CONCEPTOS, EQ, RENS, F, malas);
+    expect(confirmarAviso(CONCEPTOS, EQ, RENS, F, malas)).toEqual({ errores: r.errores.map((e) => e.mensaje) });
+    const buenas = [{ concepto: 1, liga: L1 }, { concepto: 2, liga: LB, factor: 1 }];
+    expect(confirmarAviso(CONCEPTOS, EQ, RENS, F, buenas)).toEqual({ renglones: evaluarElecciones(CONCEPTOS, EQ, RENS, F, buenas).renglones });
+  });
+
+  it('⭐ un factor mal escrito se ve ANTES de confirmar: el precio deja de ser el de la OC', () => {
+    const con = (factor: number) => evaluarElecciones(CONCEPTOS, EQ, RENS, F, [{ concepto: 1, liga: L1 }, { concepto: 2, liga: LB, factor }]).renglones[1];
+    expect(con(1)).toMatchObject({ estado: 'cuadra', cantidadOc: 4, comparacion: 'igual' });          // 4 piezas a $50 = la OC
+    expect(con(1.1)).toMatchObject({ estado: 'precio_distinto', comparacion: 'baja' });               // un dedazo chico: $45.45
+    expect(con(12).estado).toBe('otra_escala_sin_factor');                                            // uno grande: ni la escala casa
   });
 });
