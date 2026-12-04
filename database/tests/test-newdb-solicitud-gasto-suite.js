@@ -963,6 +963,106 @@ async function main() {
         else if (rol) await knex('identity.role_permissions').where({ id: rol.id }).update({ permissions: typeof rol.permissions === 'string' ? rol.permissions : JSON.stringify(rol.permissions) }).catch((e) => console.log(`  ! limpieza Q: ${e.message}`));
       }
     }
+
+    // ── R · [PGP.122.20] El recibo de un impuesto ya pagado y el aviso de la autoridad (anexo S §22.8) ─────────
+    // El caso de prod (2026-12-02): el impuesto sobre nómina de Morelia ya estaba pedido (X-A-15) y gastado (X-A-10) en la
+    // 08; Contabilidad subió en la 00 la factura que el Estado emitió DESPUÉS de cobrar y la pantalla dijo «Listo para firma»
+    // con el concepto del refrendo. Aquí: la solicitud vive en la 06 y se pide en la 05.
+    console.log('\n— R. [PGP.122.20] El recibo de un impuesto ya pagado no se pide; el aviso de la autoridad cruza las bases');
+    {
+      alcance.dim = { mode: 'all', values: [], resolvable: true };
+      await interruptor(true, 100);
+      const AUT = 'GZPRU9';
+      const OTRA = '06';
+      // Un importe que no existe en el ODS: la base local puede traer una copia del real (con 16,349.37 casaba la 08/0000416).
+      const ISN_TOTAL = 91357.13;
+      const hace30 = diasDesde(hoy, -30);
+      const hace26 = diasDesde(hoy, -26);
+      const hace20 = diasDesde(hoy, -20);
+      const hace10R = diasDesde(hoy, -10);
+      await sembrar('kdxd', [
+        { sucursal: SUC, c1: SUC, c2: AUT, c3: 'SECRETARIA DE FINANZAS DE PRUEBA PGP122', c10: '' },
+        { sucursal: OTRA, c1: OTRA, c2: AUT, c3: 'SECRETARIA DE FINANZAS DE PRUEBA PGP122', c10: '' },
+        { sucursal: OTRA, c1: OTRA, c2: ACR, c3: 'ACREEDOR DE PRUEBA PGP122 SA DE CV', c10: 'XAXX010101000' },
+      ]);
+      // La solicitud del impuesto en la OTRA base, con su gasto ligado como en Kepler (c36 'A', c37 15, c39 = su folio).
+      await sembrar('kdm1', [
+        { sucursal: OTRA, c1: OTRA, c2: 'X', c3: 'A', c4: 15, c5: 1, c6: '0989611', c9: hace30, c10: AUT, c16: ISN_TOTAL, c25: 'PERIODO: 10-2026', c43: 'A', c48: 'CONTA', c67: '06CON', c68: hace30, c69: '10:00' },
+        { sucursal: OTRA, c1: OTRA, c2: 'X', c3: 'A', c4: 10, c5: 1, c6: '0989612', c9: hace26, c10: AUT, c16: ISN_TOTAL, c25: 'PERIODO: 10-2026', c36: 'A', c37: 15, c39: '0989611', c43: 'A', c48: 'CONTA', c67: '06CON', c68: hace26, c69: '10:00' },
+        // Un acreedor que NO es de la autoridad, con el mismo importe en la otra base: hace 20 días y hoy (renta fija, cargo por tienda).
+        { sucursal: OTRA, c1: OTRA, c2: 'X', c3: 'A', c4: 15, c5: 1, c6: '0989613', c9: hace20, c10: ACR, c16: 777.37, c43: 'A', c48: 'ANA', c67: '06ANA', c68: hace20, c69: '10:00' },
+        { sucursal: OTRA, c1: OTRA, c2: 'X', c3: 'A', c4: 15, c5: 1, c6: '0989614', c9: hoy, c10: ACR, c16: 777.37, c43: 'A', c48: 'ANA', c67: '06ANA', c68: hoy, c69: '10:00' },
+      ]);
+
+      // R1 · DS68: el aviso de la autoridad mira 60 días y las 9 bases, y trae el periodo y el gasto.
+      const dupA = await svc.duplicados(SUC, AUT, ISN_TOTAL, hoy);
+      const dA = dupA.find((d) => d.sucursal === OTRA && d.folio === '0989611');
+      check(dupA.length === 1 && dA?.donde === 'kepler' && dA.fecha === hace30 && dA.nota === 'PERIODO: 10-2026' && dA.gasto?.folio === '0989612' && dA.gasto?.fecha === hace26,
+        '⭐ duplicados de la autoridad: la solicitud de hace 30 días en la otra base, con su periodo y su gasto X-A-10 (DS68)', dupA);
+      const dupN = await svc.duplicados(SUC, ACR, 777.37, hoy);
+      check(dupN.length === 0, '⛔ un acreedor que no es de la autoridad: ni la otra base el mismo día ni 20 días atrás (rentas y cargos por tienda: DS68)', dupN);
+      check((await svc.duplicados(SUC, AUT, ISN_TOTAL + 7, hoy)).length === 0, '⛔ placebo: el mismo acreedor de la autoridad con $7 de más no avisa');
+
+      // Las facturas del SAT: el recibo del impuesto sobre nómina, el refrendo del mismo gobierno y las cuotas del IMSS.
+      const xml = (desc, total, clave = '93161700') => `<?xml version="1.0" encoding="UTF-8"?><cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Total="${total}">`
+        + `<cfdi:Conceptos><cfdi:Concepto ClaveProdServ="${clave}" Cantidad="1" ClaveUnidad="E48" Descripcion="${desc}" ValorUnitario="${total}" Importe="${total}"/></cfdi:Conceptos></cfdi:Comprobante>`;
+      const UUID_ISN = '6f9a1b2c-3d4e-4f50-8a1b-2c3d4e5f6b01';
+      const UUID_REF = '6f9a1b2c-3d4e-4f50-8a1b-2c3d4e5f6b02';
+      const UUID_IMSS = '6f9a1b2c-3d4e-4f50-8a1b-2c3d4e5f6b03';
+      const cfdiR = (uuid, rfc, nombre, total, desc, clave) => knex.raw(`INSERT INTO fiscal.cfdis (tenant_id, uuid, rol, tipo_comprobante, emisor_rfc, emisor_nombre, subtotal, total_trasladados, total, estatus_sat, fecha, serie, folio, metodo_pago, xml)
+        VALUES (?, ?, 'recibidas', 'I', ?, ?, ?, 0, ?, 'vigente', ?::timestamptz, 'R', ?, 'PUE', ?)`, [T, uuid, rfc, nombre, total, total, `${hace10R}T12:00:00-06:00`, uuid.slice(-3), xml(desc, total, clave)]);
+      await cfdiR(UUID_ISN, 'GEP850101AA1', 'GOBIERNO DEL ESTADO DE PRUEBA', ISN_TOTAL, ' IMPUESTO SOBRE EROGA. POR REMUNERACION A L TRAB. ');
+      await cfdiR(UUID_REF, 'GEP850101AA1', 'GOBIERNO DEL ESTADO DE PRUEBA', 4200.37, ' REFRENDO ANUAL DE CALCOMANIA (AÑO 2026)');
+      await cfdiR(UUID_IMSS, 'IMS421231AA1', 'INSTITUTO MEXICANO DEL SEGURO SOCIAL', 65573.37, 'Cuotas IMSS ', '85101701');
+      cfdisSembrados.push(UUID_ISN, UUID_REF, UUID_IMSS);
+
+      // R2 · DS69: la lectura del comprobante dice que es el recibo de un impuesto y nombra su solicitud.
+      let leida = null;
+      const svcLee = new SolicitudGastoService(tk, ctx, knex, alcance, sink, undefined,
+        { extractExpenseReceipt: async () => leida }, { getDataUri: async () => 'data:application/pdf;base64,JVBERi0=', signFiles: async (f) => f });
+      const leer = (rfc, total) => {
+        leida = { legible: true, rfc, total, subtotal: total, iva: 0, fecha: hace10R, fecha_impresa: dmy(hace10R), folio: null, comercio: null };
+        return svcLee.leerComprobante(SUC, { public_id: 'expense-proofs/pgp12220-prueba', kind: 'pdf' });
+      };
+      const lISN = await leer('GEP850101AA1', ISN_TOTAL);
+      const yI = lISN.ya_pedido?.find((d) => d.sucursal === OTRA && d.folio === '0989611');
+      check(lISN.cfdi?.uuid === UUID_ISN && lISN.recibo?.tipo === 'isn' && lISN.ya_pedido?.length === 1 && yI?.gasto?.folio === '0989612'
+        && !('xml' in lISN.cfdi) && !('emisor_nombre' in lISN.cfdi),
+        '⭐ leer el recibo del ISN: dice que es un impuesto ya pagado y nombra su solicitud (06, con su gasto); la factura no viaja con su XML', { recibo: lISN.recibo, ya: lISN.ya_pedido, cfdi: lISN.cfdi });
+      const lREF = await leer('GEP850101AA1', 4200.37);
+      check(lREF.cfdi?.uuid === UUID_REF && lREF.recibo === undefined && lREF.ya_pedido === undefined,
+        '⛔ el refrendo del mismo gobierno (misma clave SAT 93161700) no es un recibo de impuesto: se lee como factura de gasto', { recibo: lREF.recibo, ya: lREF.ya_pedido });
+      const lIMSS = await leer('IMS421231AA1', 65573.37);
+      check(lIMSS.recibo?.tipo === 'imss' && Array.isArray(lIMSS.ya_pedido) && lIMSS.ya_pedido.length === 0,
+        'el recibo del IMSS sin solicitud por su importe: es impuesto y se buscó (lista vacía, no «no se pudo»)', { recibo: lIMSS.recibo, ya: lIMSS.ya_pedido });
+
+      // R2b · La bandeja del SAT no pasa por el lector: la pantalla pregunta por el UUID (revisión del PR). La misma regla.
+      const bISN = await svc.reciboDeFactura(SUC, UUID_ISN);
+      check(bISN.recibo?.tipo === 'isn' && bISN.ya_pedido?.length === 1 && bISN.ya_pedido[0].sucursal === OTRA && bISN.ya_pedido[0].folio === '0989611',
+        '⭐ la factura de la bandeja (por su UUID): el recibo del ISN con su solicitud, la misma regla que crear', bISN);
+      const bREF = await svc.reciboDeFactura(SUC, UUID_REF.toUpperCase());
+      check(bREF.recibo === null && bREF.ya_pedido === null, '⛔ el refrendo por su UUID no es recibo (y el UUID en mayúsculas se encuentra igual)', bREF);
+      const bNo = await svc.reciboDeFactura(SUC, '00000000-0000-4000-8000-0000000000ff');
+      check(bNo.recibo === null && bNo.ya_pedido === null, 'un UUID que no está entre las recibidas: nada que frenar', bNo);
+      check(await estatusDe(() => svc.reciboDeFactura(SUC, 'no-es-un-uuid')) === 400, '⛔ un UUID inválido → 400');
+
+      // R3 · DS69 en el servidor: pedir con el recibo → 400 y nada escrito; el refrendo sí se pide.
+      const conRecibo = (uuid, total) => ({
+        acreedor: AUT, comprobante: { tipo: 'cfdi', folio: 'R-001', fecha: hace10R, uuid }, files: [], iva: 0,
+        renglones: [{ concepto: C_GASTO, proyecto: PROYECTO, departamento: DEPTO, importe: total }],
+        lectura: null, fuentes: { acreedor: 'persona', renglon_1: 'habito' },
+      });
+      const valesAntesR = await cuantas();
+      await no(conRecibo(UUID_ISN, ISN_TOTAL), /recibo del impuesto sobre nómina, ya pagado: no se pide otra vez\. Su solicitud: X-A-15 06\/0989611 del \d{2}\/\d{2}\/\d{4} \(PERIODO: 10-2026\), \$91,357\.13 con impuestos; gasto X-A-10 06\/0989612/,
+        '⛔ pedir con el recibo del ISN y un concepto de gasto (el caso de prod) → 400 que nombra la solicitud y su gasto');
+      await no(conRecibo(UUID_IMSS, 65573.37), /recibo de las cuotas del IMSS \(el SUA\), ya pagado.*No se encontró su solicitud.*el SUA se pide por base/,
+        '⛔ pedir con el recibo del IMSS (sin solicitud por su importe) → 400, y dice por qué el SUA casi nunca casa por importe');
+      check((await cuantas()) === valesAntesR, '… y no se escribió ningún vale');
+      const cRef = await pedir(conRecibo(UUID_REF, 4200.37));
+      check(cRef.status === 'recibida' && (await vale(cRef.id)).cfdi_uuid === UUID_REF,
+        '⭐ el refrendo del mismo gobierno sí se pide como gasto (el freno no alcanza a lo que no es impuesto)', cRef);
+      check(cRef.duplicados.length === 0, '… y como es un acreedor de la autoridad, el aviso miró 60 días en las 9 bases y no hay otro refrendo igual', cRef.duplicados);
+    }
   } finally {
     // ── Limpieza: exactamente lo que se creó ─────────────────────────────────────────────────────
     if (decisionesSembradas.length) await knex('finance.cfdi_norm_authorizations').where({ tenant_id: T }).whereIn('cfdi_uuid', decisionesSembradas).del().catch((e) => console.log(`  ! limpieza: ${e.message}`));

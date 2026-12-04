@@ -10,6 +10,7 @@ import {
   activoLimpio, alcanceDelAcreedor, avisoDeFechas, basesDeQuienPide, comentarioDeLaSolicitud, conceptoDistintoDeCedis, conceptoSinCuenta, correoValido, cuentaDePago, cuentaFueraDeAlcance, detallesDePago,
   esCuentaDeActivo, faltaDelActivo, vidaFiscalEnMeses, type GrupoDeActivo,
   esCuentaDeImpuesto, faltaDelImpuesto, impuestoLimpio, impuestoNoPermitido, acreedorDeLaAutoridad, avisosDeLaLectura,
+  DIAS_DUPLICADO_AUTORIDAD, frenoDelRecibo, reciboDeImpuesto, VENTANA_DEL_RECIBO, type ReciboDeImpuesto, type ReciboDeLaFactura,
   periodoDeTexto, referenciaDePago, TIPOS_DE_OBLIGACION, type LecturaDelFormatoDePago, type LeidoDelFormatoDePago, type TipoDeObligacion,
   exigeDetalle, faltaParaPedir, fechaLeidaProponible, fechaReal, formaPago, hayInformacionDePago, lecturaParaGuardar, PLAZO_MAXIMO_DIAS, quedaDebiendoComprobante, rfcCompatible,
   totalesDeLaSolicitud, unirDetallesDePago, type AlmacenesDeQuienPide, type InformacionDePago,
@@ -21,6 +22,7 @@ import {
 import { textoDelFrenoDelRegistro } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 
 import { ExpenseProofsGateway } from '../expense-proofs.gateway';
+import { conceptosDelCfdi } from '../../goods-receipt-proofs/fuente-renglones';
 import { leerFrenosDelRegistro } from '../../shared/norma-fiscal-del-registro.sql';
 import {
   escrituraDeSolicitudEncendida, KeplerSolicitudGastoSinkAdapter, plantillaSolicitudDe,
@@ -69,6 +71,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SUCURSALES: readonly string[] = ['00', '01', '02', '03', '04', '05', '06', '07', '08'];
 /** Los estados de un vale ya FIRMADO: la escritura cuelga de la firma, no del estado de la evidencia. */
 const FIRMADAS: readonly string[] = ['aprobada', 'validada', 'revision'];
+/**
+ * `[PGP.122.19]`/`[PGP.122.20]` El acreedor de una autoridad, por su nombre en Kepler (`kdxd.c3`): SAT, SUA/IMSS,
+ * INFONAVIT, FONACOT, finanzas estatales y municipios. Con límites de palabra (sin ellos «STARLINK SATELLITE» entraba
+ * como SAT, medido) y sin las juntas de agua del municipio. Medido en prod el 2026-12-04: GF002, GG0111, GM003, GM010 y
+ * GS007–GS010, con la misma clave en las 9 bases (299 de 301 claves de gasto que viven en 2+ bases son la misma).
+ */
+const ES_ACREEDOR_DE_AUTORIDAD = `upper(c3) ~ '(TRIBUTARIA|\\mSAT\\M|\\mSUA\\M|AUTODETERMINACI|SEGURO SOCIAL|\\mIMSS\\M|INFONAVIT|FONACOT|FINANZAS|TESORER|GOBIERNO|MUNICIPIO|AYUNTAMIENTO)' AND upper(c3) !~ '\\mAGUA\\M'`;
 
 type Trx = Knex | Knex.Transaction;
 
@@ -351,31 +360,84 @@ export class SolicitudGastoService {
   }
 
   /**
-   * Mismo acreedor e importe el mismo día, en la Suite y en Kepler (conviven dos puertas). Es un AVISO:
-   * con sólo acreedor + importe el ruido medido es del 50 % (395 pares contra 197 de un placebo).
+   * Mismo acreedor e importe, en la Suite y en Kepler (conviven dos puertas). Es un AVISO: con sólo acreedor + importe
+   * el ruido medido es del 50 % (395 pares contra 197 de un placebo). `[PGP.122.20]` DS68: con un acreedor de la
+   * autoridad mira 60 días atrás y las 9 bases (el impuesto sobre nómina de Morelia se pide en la 08 y Contabilidad
+   * trabaja en la 00: el aviso del mismo día y la misma base no lo vio); con los demás, la misma base y el mismo día.
    */
   async duplicados(sucursal: string, acreedor: string, total: number, fecha: string, sinId?: string): Promise<DuplicadoProbable[]> {
     const s = await this.base(sucursal);
     const a = String(acreedor ?? '').trim().toUpperCase();
     if (!(Number(total) > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return [];
     return this.tk.run(async (trx) => {
-      // Con guarda de columna y no con `.catch`: un error tragado aborta la transacción y la consulta de Kepler
-      // de abajo moriría con 25P02 (GOTCHAS §2).
-      const conClave = await trx.schema.withSchema('finance').hasColumn('expense_proofs', 'creditor_code');
-      const enSuite = conClave ? (await trx.raw(
-        `SELECT id, folio_solicitud AS folio, to_char(requested_on, 'YYYY-MM-DD') AS fecha, importe::float8 AS total FROM finance.expense_proofs
-          WHERE origen = 'solicitud' AND sucursal = ? AND creditor_code = ? AND requested_on = ?::date AND round(importe, 2) = round(?::numeric, 2)
-            AND status <> 'rechazada' AND (?::uuid IS NULL OR id <> ?::uuid) LIMIT 5`,
-        [s, a, fecha, total, sinId ?? null, sinId ?? null])).rows : [];
-      const enKepler = (await trx.raw(
-        `SELECT btrim(c6) AS folio, to_char(c9, 'YYYY-MM-DD') AS fecha, c16::float8 AS total FROM kepler_ods.kdm1
-          WHERE sucursal = ? AND c1 = sucursal AND c2 = 'X' AND c3 = 'A' AND c4 = 15 AND c5 = 1 AND c43 <> 'C'
-            AND btrim(c10) = ? AND c9::date = ?::date AND round(c16, 2) = round(?::numeric, 2) LIMIT 5`, [s, a, fecha, total])).rows;
-      return [
-        ...enSuite.map((r: { id: string; folio: string | null; fecha: string; total: number }): DuplicadoProbable => ({ donde: 'suite', id: r.id, folio: r.folio, fecha: r.fecha, total: r.total })),
-        ...enKepler.map((r: { folio: string; fecha: string; total: number }): DuplicadoProbable => ({ donde: 'kepler', id: null, folio: r.folio, fecha: r.fecha, total: r.total })),
-      ];
+      const autoridad = await this.esDeAutoridad(trx, s, a);
+      return this.solicitudesIguales(trx, {
+        acreedores: [a], sucursal: autoridad ? null : s, total: Number(total), tolerancia: 0,
+        fecha, antes: autoridad ? DIAS_DUPLICADO_AUTORIDAD : 0, despues: 0, sinId: sinId ?? null,
+      });
     });
+  }
+
+  /** `[PGP.122.20]` ¿El acreedor es de una autoridad (por su nombre en el catálogo de ESA base)? */
+  private async esDeAutoridad(trx: Trx, sucursal: string, acreedor: string): Promise<boolean> {
+    return !!(await trx.raw(
+      `SELECT 1 AS si FROM kepler_ods.kdxd WHERE sucursal = ? AND btrim(c2) = ? AND ${ES_ACREEDOR_DE_AUTORIDAD} LIMIT 1`, [sucursal, acreedor])).rows[0];
+  }
+
+  /** `[PGP.122.20]` Las claves de los acreedores de la autoridad, de todas las bases (la clave es la misma en las 9). */
+  private async clavesDeAutoridad(trx: Trx): Promise<string[]> {
+    return ((await trx.raw(
+      `SELECT DISTINCT btrim(c2) AS c FROM kepler_ods.kdxd
+        WHERE btrim(c2) ~ '^G' AND btrim(c2) !~ '^GB' AND btrim(c2) <> 'GN001' AND ${ES_ACREEDOR_DE_AUTORIDAD}`)).rows as Array<{ c: string }>).map((r) => r.c);
+  }
+
+  /**
+   * `[PGP.122.20]` Las solicitudes iguales —acreedor e importe (± `tolerancia`) de `antes` días antes a `despues` días
+   * después de `fecha`— en la Suite y en Kepler; de las de Kepler, el gasto (X-A-10) ya registrado contra ella
+   * (`c36 = 'A'`, `c37 = 15`, `c39` = su folio: 173 de 193 solicitudes a la autoridad lo tienen, medido). `sucursal`
+   * null = las 9 bases. Lo que la Suite ya escribió en Kepler se cuenta una vez, como de Kepler. Con el índice por fecha
+   * de `kdm1` tarda ~46 ms en las 9 bases (medido en prod).
+   */
+  private async solicitudesIguales(trx: Trx, f: {
+    acreedores: readonly string[]; sucursal: string | null; total: number; tolerancia: number;
+    fecha: string; antes: number; despues: number; sinId?: string | null;
+  }): Promise<DuplicadoProbable[]> {
+    if (!f.acreedores.length || !(f.total > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(f.fecha)) return [];
+    const ventana = [f.fecha, f.antes, f.fecha, f.despues, f.total, f.tolerancia];
+    // Con guarda de columna y no con `.catch`: un error tragado aborta la transacción y la consulta de Kepler
+    // de abajo moriría con 25P02 (GOTCHAS §2).
+    const conClave = await trx.schema.withSchema('finance').hasColumn('expense_proofs', 'creditor_code');
+    const enSuite = conClave ? (await trx.raw(
+      `SELECT id, sucursal, folio_solicitud AS folio, to_char(requested_on, 'YYYY-MM-DD') AS fecha, importe::float8 AS total FROM finance.expense_proofs
+        WHERE origen = 'solicitud' AND creditor_code = ANY(?::text[]) AND (?::text IS NULL OR sucursal = ?::text)
+          AND requested_on BETWEEN ?::date - ?::int AND ?::date + ?::int AND abs(round(importe, 2) - round(?::numeric, 2)) <= ?::numeric
+          AND status <> 'rechazada' AND (?::uuid IS NULL OR id <> ?::uuid)
+        ORDER BY requested_on DESC LIMIT 5`,
+      [[...f.acreedores], f.sucursal, f.sucursal, ...ventana, f.sinId ?? null, f.sinId ?? null])).rows as Array<{ id: string; sucursal: string; folio: string | null; fecha: string; total: number }> : [];
+    const enKepler = (await trx.raw(
+      `SELECT h.sucursal, btrim(h.c6) AS folio, to_char(h.c9, 'YYYY-MM-DD') AS fecha, h.c16::float8 AS total,
+              nullif(btrim(coalesce(h.c25, '')), '') AS nota, g.folio AS gasto_folio, g.fecha AS gasto_fecha
+         FROM kepler_ods.kdm1 h
+         LEFT JOIN LATERAL (
+           SELECT btrim(x.c6) AS folio, to_char(x.c9, 'YYYY-MM-DD') AS fecha FROM kepler_ods.kdm1 x
+            WHERE x.sucursal = h.sucursal AND x.c1 = x.sucursal AND x.c2 = 'X' AND x.c3 = 'A' AND x.c4 = 10 AND x.c5 = 1
+              AND coalesce(btrim(x.c43), '') <> 'C' AND btrim(coalesce(x.c36, '')) = 'A' AND x.c37 = 15 AND btrim(x.c39) = btrim(h.c6)
+            ORDER BY x.c9 DESC LIMIT 1) g ON true
+        WHERE h.c1 = h.sucursal AND h.c2 = 'X' AND h.c3 = 'A' AND h.c4 = 15 AND h.c5 = 1 AND coalesce(btrim(h.c43), '') <> 'C'
+          AND btrim(h.c10) = ANY(?::text[]) AND (?::text IS NULL OR h.sucursal = ?::text)
+          AND h.c9::date BETWEEN ?::date - ?::int AND ?::date + ?::int AND abs(round(h.c16, 2) - round(?::numeric, 2)) <= ?::numeric
+        ORDER BY h.c9 DESC LIMIT 5`,
+      [[...f.acreedores], f.sucursal, f.sucursal, ...ventana])).rows as Array<{ sucursal: string; folio: string; fecha: string; total: number; nota: string | null; gasto_folio: string | null; gasto_fecha: string | null }>;
+    const kepler = enKepler.map((r): DuplicadoProbable => ({
+      donde: 'kepler', id: null, sucursal: String(r.sucursal).trim(), folio: r.folio, fecha: r.fecha, total: Number(r.total), nota: r.nota ?? null,
+      gasto: r.gasto_folio ? { folio: r.gasto_folio, fecha: r.gasto_fecha ?? '' } : null,
+    }));
+    const enKeplerYa = new Set(kepler.map((k) => `${k.sucursal}|${k.folio}`));
+    return [
+      ...enSuite.filter((r) => !(r.folio && enKeplerYa.has(`${String(r.sucursal).trim()}|${String(r.folio).trim()}`)))
+        .map((r): DuplicadoProbable => ({ donde: 'suite', id: r.id, sucursal: String(r.sucursal ?? '').trim() || null, folio: r.folio, fecha: r.fecha, total: Number(r.total) })),
+      ...kepler,
+    ];
   }
 
   // ── ¿Está abierta la puerta en esta sucursal? ────────────────────────────────────────────────
@@ -502,19 +564,74 @@ export class SolicitudGastoService {
         if (filas.length === 1) acreedor = filas[0];
       }
       let cfdi: LecturaDelComprobante['cfdi'] = null;
+      let recibo: ReciboDeImpuesto | null = null;
+      let yaPedido: DuplicadoProbable[] | null = null;
       if (rfc && Number(f.total) > 0 && fecha) {
         const c = await opcional(trx, async (sp) => (await sp.raw(
           `SELECT uuid, nullif(concat_ws('-', nullif(btrim(serie), ''), nullif(btrim(folio), '')), '') AS folio, to_char(fecha, 'YYYY-MM-DD') AS fecha,
                   subtotal::float8 AS subtotal, coalesce(descuento, 0)::float8 AS descuento, coalesce(total_trasladados, 0)::float8 AS iva,
-                  coalesce(total_retenidos, 0)::float8 AS retenidos, total::float8 AS total
+                  coalesce(total_retenidos, 0)::float8 AS retenidos, total::float8 AS total, emisor_nombre, xml
              FROM fiscal.cfdis
             WHERE rol = 'recibidas' AND tipo_comprobante = 'I' AND upper(emisor_rfc) = ? AND abs(total - ?) <= 1
               AND fecha::date BETWEEN ?::date - 5 AND ?::date + 5 AND coalesce(estatus_sat, '') NOT ILIKE 'cancel%'
-            LIMIT 2`, [rfc, Number(f.total), fecha, fecha])).rows as Array<NonNullable<LecturaDelComprobante['cfdi']>>, []);
-        if (c.length === 1) cfdi = c[0];
+            LIMIT 2`, [rfc, Number(f.total), fecha, fecha])).rows as Array<NonNullable<LecturaDelComprobante['cfdi']> & { emisor_nombre: string | null; xml: string | null }>, []);
+        if (c.length === 1) {
+          const { emisor_nombre, xml, ...factura } = c[0];
+          cfdi = factura;
+          // [PGP.122.20] DS69: el recibo de un impuesto ya pagado (la autoridad factura después de cobrar) no pide un pago:
+          // se dice, y se busca su solicitud en las 9 bases. Si la búsqueda falla se dice que no se pudo (null), no «no hay».
+          const r = await this.reciboDe(trx, { emisor_nombre, xml, total: factura.total, fecha: factura.fecha });
+          recibo = r.recibo;
+          yaPedido = r.ya_pedido;
+        }
       }
-      return { legible: true, motivo: null, leido, acreedor, cfdi };
+      return { legible: true, motivo: null, leido, acreedor, cfdi, ...(recibo ? { recibo, ya_pedido: yaPedido } : {}) };
     });
+  }
+
+  /**
+   * `[PGP.122.20]` DS69 para una factura del SAT elegida por su UUID: la de la bandeja no pasa por el lector, así que la
+   * pantalla pregunta aquí (lo encontró la revisión del PR: «Usar esta factura» con un recibo decía «Listo para firma»).
+   * Es la MISMA regla con la que `crear` la rechaza (`reciboDe`). Una factura que no está entre las recibidas: nada.
+   */
+  async reciboDeFactura(sucursal: unknown, uuid: unknown): Promise<ReciboDeLaFactura> {
+    await this.base(sucursal);
+    const u = String(uuid ?? '').trim().toLowerCase();
+    if (!UUID.test(u)) throw new BadRequestException('Identificador de factura inválido');
+    return this.tk.run(async (trx) => {
+      const cf = (await trx.raw(
+        `SELECT emisor_nombre, xml, total::float8 AS total, to_char(fecha, 'YYYY-MM-DD') AS fecha FROM fiscal.cfdis
+          WHERE lower(uuid) = ? AND rol = 'recibidas' AND tipo_comprobante = 'I' LIMIT 1`, [u])).rows[0] as
+        { emisor_nombre: string | null; xml: string | null; total: number; fecha: string } | undefined;
+      return cf ? this.reciboDe(trx, cf) : { recibo: null, ya_pedido: null };
+    });
+  }
+
+  /**
+   * `[PGP.122.20]` DS69, el único lugar donde vive: ¿la factura es el recibo de un impuesto ya pagado?, y si lo es, su
+   * solicitud (`solicitudDelRecibo`). La usan la lectura, la bandeja y `crear`.
+   */
+  private async reciboDe(trx: Knex.Transaction, cf: { emisor_nombre: string | null; xml: string | null; total: number; fecha: string }): Promise<ReciboDeLaFactura> {
+    const recibo = reciboDeImpuesto({ emisor_nombre: cf.emisor_nombre, descripciones: conceptosDelCfdi(cf.xml).map((x) => x.descripcion) });
+    return { recibo, ya_pedido: recibo ? await this.solicitudDelRecibo(trx, cf.total, cf.fecha) : null };
+  }
+
+  /**
+   * `[PGP.122.20]` DS69: la solicitud de un recibo de impuesto, a cualquier acreedor de la autoridad en las 9 bases, por
+   * el mismo total (±$1) y de 60 días antes a 5 después de la factura. Medido en 12 meses: casa 36 de 36 recibos del
+   * impuesto sobre nómina, 21 de 62 del IMSS y 2 de 32 del INFONAVIT (el SUA junta registros); con el importe + $7, 0 de 139.
+   * `null` = no se pudo buscar (se dice; nunca se dibuja como «no hay»): también si el ODS no trae ningún acreedor de la
+   * autoridad, que no es «no hay solicitud» sino un catálogo que no llegó.
+   */
+  private async solicitudDelRecibo(trx: Knex.Transaction, total: number, fecha: string): Promise<DuplicadoProbable[] | null> {
+    return opcional<DuplicadoProbable[] | null>(trx, async (sp) => {
+      const claves = await this.clavesDeAutoridad(sp);
+      if (!claves.length) return null;
+      return this.solicitudesIguales(sp, {
+        acreedores: claves, sucursal: null, total: Number(total), tolerancia: 1,
+        fecha, antes: VENTANA_DEL_RECIBO.antes, despues: VENTANA_DEL_RECIBO.despues,
+      });
+    }, null);
   }
 
   /**
@@ -568,8 +685,7 @@ export class SolicitudGastoService {
     const acreedor = await this.tk.run(async (trx) => {
       const candidatos = (await trx.raw(
         `SELECT btrim(c2) AS clave, max(btrim(c3)) AS nombre, max(nullif(btrim(c10), '')) AS rfc, 0 AS usos FROM kepler_ods.kdxd
-          WHERE sucursal = ? AND btrim(c2) ~ '^G' AND btrim(c2) !~ '^GB' AND btrim(c2) <> 'GN001'
-            AND upper(c3) ~ '(TRIBUTARIA|SAT|SUA|AUTODETERMINACI|SEGURO SOCIAL|IMSS|INFONAVIT|FONACOT|FINANZAS|TESORER|GOBIERNO|MUNICIPIO|AYUNTAMIENTO)'
+          WHERE sucursal = ? AND btrim(c2) ~ '^G' AND btrim(c2) !~ '^GB' AND btrim(c2) <> 'GN001' AND ${ES_ACREEDOR_DE_AUTORIDAD}
           GROUP BY btrim(c2) LIMIT 200`, [s])).rows as AcreedorDeGasto[];
       return acreedorDeLaAutoridad(leido, candidatos);
     });
@@ -653,8 +769,10 @@ export class SolicitudGastoService {
       // por el mismo total (±$1), de un emisor compatible con el acreedor y sin respaldar ya otro vale vivo ──
       if (uuidPedido) {
         const cf = (await trx.raw(
-          `SELECT upper(emisor_rfc) AS rfc, total::float8 AS total, coalesce(estatus_sat, '') AS estatus FROM fiscal.cfdis
-            WHERE lower(uuid) = ? AND rol = 'recibidas' AND tipo_comprobante = 'I' LIMIT 1`, [uuidPedido])).rows[0] as { rfc: string; total: number; estatus: string } | undefined;
+          `SELECT upper(emisor_rfc) AS rfc, total::float8 AS total, coalesce(estatus_sat, '') AS estatus, emisor_nombre, xml, to_char(fecha, 'YYYY-MM-DD') AS fecha
+             FROM fiscal.cfdis
+            WHERE lower(uuid) = ? AND rol = 'recibidas' AND tipo_comprobante = 'I' LIMIT 1`, [uuidPedido])).rows[0] as
+          { rfc: string; total: number; estatus: string; emisor_nombre: string | null; xml: string | null; fecha: string } | undefined;
         if (!cf) no.push(`La factura ${uuidPedido} no está entre las recibidas del SAT: adjunta la foto o el PDF del comprobante`);
         else {
           if (/cancel/i.test(cf.estatus)) no.push(`La factura ${uuidPedido} está cancelada en el SAT`);
@@ -668,6 +786,12 @@ export class SolicitudGastoService {
             if (!frenos.has(uuidPedido)) no.push(`No se pudo revisar la norma fiscal de la factura ${uuidPedido}: vuelve a intentarlo`);
             else if (freno) no.push(`La factura ${uuidPedido} no sirve para el gasto: ${textoDelFrenoDelRegistro(freno)}`);
           }
+          // [PGP.122.20] DS69: el recibo de un impuesto ya pagado no pide un pago, ni con su concepto (el de gasto lo registraría
+          // en otra cuenta) ni otra vez. Lo cazó la prueba en prod: el impuesto sobre nómina de Morelia, ya pedido y gastado
+          // en la 08, salía «Listo para firma» en la 00 con el concepto del refrendo de placas.
+          const r = await this.reciboDe(trx, cf);
+          const frenoRecibo = frenoDelRecibo(r.recibo, r.ya_pedido);
+          if (frenoRecibo) no.push(frenoRecibo.motivo);
         }
         const otro = await trx('finance.expense_proofs').whereRaw('lower(cfdi_uuid) = ?', [uuidPedido]).whereNot('status', 'rechazada').first('id');
         if (otro) no.push(`La factura ${uuidPedido} ya respalda otro vale`);

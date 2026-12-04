@@ -7,6 +7,7 @@ import {
   esCuentaDeImpuesto, impuestoNoPermitido, MOTIVO_SOLO_CONTABILIDAD, repartirPorPonderacion, ponderacionDe, faltaDelImpuesto,
   periodoValido, periodoEnKepler, impuestoLimpio, periodoDeTexto, referenciaDePago, acreedorDeLaAutoridad, avisosDeLaLectura,
   type LeidoDelFormatoDePago,
+  reciboDeImpuesto, frenoDelRecibo, textoDeLaSolicitud, VENTANA_DEL_RECIBO, DIAS_DUPLICADO_AUTORIDAD, type DuplicadoProbable,
 } from './solicitud-gasto.contract';
 
 /** Una solicitud completa y válida: la base de cada caso, que después se rompe en UNA cosa. */
@@ -596,5 +597,76 @@ describe('[PGP.122.19] el lector del documento de la autoridad (DS65): lo que co
   });
   it('un peso de diferencia por redondeo no es aviso', () => {
     expect(avisosDeLaLectura(leido({ importe: 1000.9 }), { hoy: '2026-11-10' })).toEqual([]);
+  });
+});
+
+describe('[PGP.122.20] el recibo de un impuesto ya pagado (DS69): no pide un pago', () => {
+  // Los emisores y las descripciones tal como vienen en los CFDI recibidos (medido en prod, 12 meses, 2026-12-04).
+  const ISN = { emisor_nombre: 'GOBIERNO DEL ESTADO DE MICHOACAN', descripciones: [' IMPUESTO SOBRE EROGA. POR REMUNERACION A L TRAB. '] };
+  const REFRENDO = { emisor_nombre: 'GOBIERNO DEL ESTADO DE MICHOACAN', descripciones: [' REFRENDO ANUAL DE CALCOMANIA (AÑO 2026)'] };
+  const CERTIFICADO = { emisor_nombre: 'Gobierno del Estado de Guanajuato', descripciones: ['006609785731 Exp Cert Lib Grav Anot EnLínea.2602'] };
+  const IMSS = { emisor_nombre: 'INSTITUTO MEXICANO DEL SEGURO SOCIAL', descripciones: ['Cuotas IMSS '] };
+  const INFONAVIT = { emisor_nombre: 'Instituto del Fondo Nacional de la Vivienda para los Trabajadores', descripciones: ['AMORTIZACION', 'Aportacion s/Credito'] };
+  const ya: DuplicadoProbable = {
+    donde: 'kepler', id: null, sucursal: '08', folio: '0000416', fecha: '2026-11-13', total: 16349, nota: 'PERIODO: 10-2026',
+    gasto: { folio: '0000380', fecha: '2026-11-17' },
+  };
+
+  it('⭐ el impuesto sobre nómina, las cuotas del IMSS y el INFONAVIT son recibos de un impuesto', () => {
+    expect(reciboDeImpuesto(ISN)).toEqual({ tipo: 'isn', que: 'del impuesto sobre nómina' });
+    expect(reciboDeImpuesto(IMSS)?.tipo).toBe('imss');
+    expect(reciboDeImpuesto(INFONAVIT)?.tipo).toBe('infonavit');
+  });
+  it('⛔ NEGATIVA — el refrendo y los certificados del mismo gobierno (la misma clave SAT 93161700) siguen siendo gasto', () => {
+    expect(reciboDeImpuesto(REFRENDO)).toBeNull();
+    expect(reciboDeImpuesto(CERTIFICADO)).toBeNull();
+  });
+  it('⛔ NEGATIVA — «nómina» en la factura de un proveedor (no de un gobierno) no es un impuesto', () => {
+    expect(reciboDeImpuesto({ emisor_nombre: 'SERVICIOS DE MAQUILA DE NOMINA SA DE CV', descripciones: ['Timbrado de nómina'] })).toBeNull();
+    expect(reciboDeImpuesto(null)).toBeNull();
+    expect(reciboDeImpuesto({ emisor_nombre: 'GOBIERNO DEL ESTADO DE MICHOACAN', descripciones: null })).toBeNull();
+  });
+  it('⛔ NEGATIVA (revisión del PR) — emisor Y descripción: ni una multa del IMSS ni un despacho «de finanzas y nómina»', () => {
+    // Una multa o un capital constitutivo del IMSS no son «las cuotas» (el aviso diría algo falso).
+    expect(reciboDeImpuesto({ emisor_nombre: 'INSTITUTO MEXICANO DEL SEGURO SOCIAL', descripciones: ['Capital constitutivo'] })).toBeNull();
+    expect(reciboDeImpuesto({ emisor_nombre: 'Instituto del Fondo Nacional de la Vivienda para los Trabajadores', descripciones: ['Constancia'] })).toBeNull();
+    // Un proveedor privado con «FINANZAS» en el nombre que factura su servicio de nómina no es el impuesto.
+    expect(reciboDeImpuesto({ emisor_nombre: 'ASESORIA EN FINANZAS Y NOMINA SC', descripciones: ['Servicio de cálculo de nómina'] })).toBeNull();
+    // Cada guarda sola: un despacho que factura «el cálculo del impuesto sobre nómina» (lo frena el emisor) y una constancia
+    // del gobierno que menciona la nómina sin ser el impuesto (la frena la descripción).
+    expect(reciboDeImpuesto({ emisor_nombre: 'CONSULTORES EN FINANZAS SC', descripciones: ['Cálculo del impuesto sobre nómina'] })).toBeNull();
+    expect(reciboDeImpuesto({ emisor_nombre: 'GOBIERNO DEL ESTADO DE MICHOACAN', descripciones: ['CONSTANCIA DE NO ADEUDO NOMINA'] })).toBeNull();
+    // Y el impuesto sigue reconocido con el emisor de la Secretaría de Finanzas.
+    expect(reciboDeImpuesto({ emisor_nombre: 'SECRETARIA DE FINANZAS Y ADMINISTRACION', descripciones: ['IMPUESTO SOBRE NOMINA'] })?.tipo).toBe('isn');
+  });
+  it('la solicitud encontrada se nombra en una línea: base/folio, fecha, periodo, importe y su gasto', () => {
+    expect(textoDeLaSolicitud(ya)).toBe('X-A-15 08/0000416 del 13/11/2026 (PERIODO: 10-2026), $16,349.00 con impuestos; gasto X-A-10 08/0000380 del 17/11/2026');
+    expect(textoDeLaSolicitud({ ...ya, gasto: null, nota: null })).toBe('X-A-15 08/0000416 del 13/11/2026, $16,349.00 con impuestos; sin gasto ligado');
+    // ⛔ NEGATIVA — sin el dato (un servidor anterior no lo manda) no se afirma «todavía sin gasto».
+    expect(textoDeLaSolicitud({ donde: 'kepler', id: null, folio: '0000416', fecha: '2026-11-13', total: 16349 })).toBe('X-A-15 0000416 del 13/11/2026, $16,349.00 con impuestos');
+    expect(textoDeLaSolicitud({ donde: 'suite', id: 'x', sucursal: '00', folio: null, fecha: '2026-12-02', total: 500 })).toBe('vale de la Suite, todavía sin folio de Kepler del 02/12/2026, $500.00 con impuestos');
+  });
+  it('⭐ con su solicitud encontrada, el freno la nombra y bloquea (lleva a su aviso)', () => {
+    const f = frenoDelRecibo(reciboDeImpuesto(ISN), [ya]);
+    expect(f?.id).toBe('recibo');
+    expect(f?.motivo).toBe('la factura es el recibo del impuesto sobre nómina, ya pagado: no se pide otra vez. Su solicitud: X-A-15 08/0000416 del 13/11/2026 (PERIODO: 10-2026), $16,349.00 con impuestos; gasto X-A-10 08/0000380 del 17/11/2026');
+  });
+  it('sin su solicitud también bloquea, y en el SUA dice por qué casi nunca se encuentra por importe', () => {
+    expect(frenoDelRecibo(reciboDeImpuesto(IMSS), [])?.motivo).toContain('el SUA se pide por base y junta varios registros patronales');
+    expect(frenoDelRecibo(reciboDeImpuesto(ISN), [])?.motivo).not.toContain('SUA');
+    expect(frenoDelRecibo(reciboDeImpuesto(ISN), [])?.motivo).toContain('No se encontró su solicitud');
+  });
+  it('⛔ NEGATIVA — si la búsqueda falló (null) no dice «no se encontró»: dice que no se pudo revisar', () => {
+    const f = frenoDelRecibo(reciboDeImpuesto(ISN), null);
+    expect(f?.motivo).toContain('No se pudo revisar su solicitud');
+    expect(f?.motivo).not.toContain('No se encontró');
+  });
+  it('lo que no es recibo de un impuesto no se frena', () => {
+    expect(frenoDelRecibo(reciboDeImpuesto(REFRENDO), [ya])).toBeNull();
+    expect(frenoDelRecibo(null, null)).toBeNull();
+  });
+  it('las ventanas medidas: la solicitud va de 4 a 37 días antes del recibo; el aviso de la autoridad mira 60 días', () => {
+    expect(VENTANA_DEL_RECIBO).toEqual({ antes: 60, despues: 5 });
+    expect(DIAS_DUPLICADO_AUTORIDAD).toBe(60);
   });
 });

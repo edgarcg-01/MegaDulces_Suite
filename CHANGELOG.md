@@ -9,6 +9,15 @@
 ---
 
 ## [Unreleased]
+### Fixed — Finanzas › Gastos: el recibo de un impuesto ya pagado no se vuelve a pedir (PGP.122.20 · 2026-12-04 · en código, sin soltar)
+- Si en «Registrar o pedir un gasto» se sube la factura que la autoridad emite **después** de cobrar (el impuesto sobre nómina, las cuotas del IMSS o el INFONAVIT), la pantalla dice que es **el recibo de un impuesto ya pagado** y no deja mandarlo a firma; el servidor lo rechaza igual. Si su solicitud está en Kepler, la nombra con su base, fecha, periodo y gasto («X-A-15 08/0000416 del 13/11/2026 (PERIODO: 10-2026) …; gasto X-A-10 08/0000380 del 17/11/2026»).
+- Con ese recibo la Suite ya no propone el concepto «de la última vez»: al impuesto sobre nómina le proponía el refrendo de placas y la barra decía «Listo para firma».
+- El aviso de «ya hay otra igual», con un acreedor de la autoridad (SAT, SUA, finanzas estatales, municipios, FONACOT), busca 60 días atrás en las 9 bases; con los demás sigue igual (la misma base, el mismo día). Cada solicitud del aviso dice su base, su fecha y su gasto, y ya no dice «hoy».
+- Lo mismo con una factura elegida en la bandeja del SAT («Usar esta factura»): la pantalla pregunta al servidor si es un recibo.
+- El refrendo de placas y los derechos (certificados) siguen siendo gasto: no se frenan.
+- Lo encontró la prueba en prod de PGP.122.19 (2026-12-02). Sin migraciones ni llaves nuevas.
+- Internal: `GET finance/expenses/solicitudes/recibo-de-impuesto?sucursal=&uuid=` (`ReciboDeLaFactura`), la misma regla con la que `crear` rechaza. `reciboDeImpuesto`, `frenoDelRecibo` y `textoDeLaSolicitud` en el contrato; `DuplicadoProbable` gana `sucursal`, `nota` y `gasto`, y `LecturaDelComprobante` gana `recibo` y `ya_pedido` (opcionales). Un solo predicado de «acreedor de la autoridad» en el servidor, también para el lector del formato. Los conceptos del CFDI se leen con `conceptosDelCfdi` (Recepción). **NO MEDIDO:** sin la factura en el SAT (descarga atrasada o lector que no la casa) no hay recibo que reconocer; por API, sin UUID, sólo la pantalla lo frena.
+
 ### Fixed — Traspasos: el aviso de «escritura apagada» era lo menos legible de la pantalla (CB.97.1 · 2026-12-03 · en prod)
 - El renglón que dice si la escritura a Kepler está encendida o apagada se pintaba en ámbar sobre blanco: **2.15 a 1 de contraste**, por debajo del mínimo accesible de 4.5. Justo el dato que hay que poder leer de un vistazo. Ahora da **7.09**.
 - El mismo ámbar sigue en el borde y en los iconos, donde sí corresponde: lo que cambia es el color del **texto**.

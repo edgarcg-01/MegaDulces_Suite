@@ -333,6 +333,92 @@ export function avisosDeLaLectura(
   return out;
 }
 
+// ── `[PGP.122.20]` El recibo de un impuesto ya pagado (anexo S §22.8) ─────────────────────────
+
+/**
+ * DS69: la factura que una autoridad emite DESPUÉS de cobrar (pagada en una sola exhibición) es el RECIBO de un
+ * impuesto que ya se pidió y se pagó: no pide un pago. La clave del SAT no los distingue (Michoacán usa la 93161700
+ * para el impuesto sobre nómina y para el refrendo de placas): los distinguen el emisor y la descripción. Medido en
+ * 12 meses (130 recibos, en prod y sólo lectura): el impuesto sobre nómina (36) va a la cuenta 763 y las cuotas del
+ * IMSS (62) y el INFONAVIT (32) al SUA (601-015), sin uno solo en una cuenta de gasto. El refrendo y los derechos
+ * (certificados) no son impuesto: siguen siendo un gasto.
+ */
+export interface ReciboDeImpuesto {
+  tipo: 'isn' | 'imss' | 'infonavit';
+  /** Para la frase «la factura es el recibo …», con su preposición: «del impuesto sobre nómina». */
+  que: string;
+}
+
+/** DS69: el recibo de un impuesto ya pagado, por el emisor y la descripción de sus conceptos; si no lo es, `null`. */
+export function reciboDeImpuesto(
+  f: { emisor_nombre?: string | null; descripciones?: readonly (string | null | undefined)[] | null } | null | undefined,
+): ReciboDeImpuesto | null {
+  if (!f) return null;
+  const emisor = sinAcentos(String(f.emisor_nombre ?? ''));
+  // Emisor Y descripción, en los tres (revisión independiente del PR): una multa o un capital constitutivo del IMSS no es
+  // «las cuotas», y una «asesoría en finanzas y nómina» de un proveedor no es el impuesto. Medido: las 62 del IMSS dicen
+  // «Cuotas IMSS» y las 32 del INFONAVIT «AMORTIZACION» o «Aportacion s/Credito».
+  const dice = (re: RegExp) => (f.descripciones ?? []).some((d) => re.test(sinAcentos(String(d ?? ''))));
+  if (/SEGURO SOCIAL/.test(emisor)) return dice(/CUOTA/) ? { tipo: 'imss', que: 'de las cuotas del IMSS (el SUA)' } : null;
+  if (/INFONAVIT|FONDO NACIONAL DE LA VIVIENDA/.test(emisor)) return dice(/AMORTIZ|APORTACI/) ? { tipo: 'infonavit', que: 'del INFONAVIT (el SUA)' } : null;
+  if (!/GOBIERNO|SECRETARIA DE FINANZAS|TESORERIA/.test(emisor)) return null;
+  return dice(/EROGA|REMUNERACI|IMPUESTO.*NOMINA|SOBRE SUELDO/) ? { tipo: 'isn', que: 'del impuesto sobre nómina' } : null;
+}
+
+/** `[PGP.122.20]` `GET …/recibo-de-impuesto?uuid=`: lo de DS69 para una factura del SAT elegida por su UUID (la bandeja). */
+export interface ReciboDeLaFactura {
+  recibo: ReciboDeImpuesto | null;
+  /** Igual que en `LecturaDelComprobante`: `[]` = se buscó y no está; `null` = no se pudo buscar (o no es recibo). */
+  ya_pedido: DuplicadoProbable[] | null;
+}
+
+/**
+ * DS69: dónde se busca la solicitud de un recibo, en días alrededor de la fecha de la factura. Medido: la solicitud
+ * va de 4 a 37 días ANTES del recibo (la autoridad factura después de cobrar).
+ */
+export const VENTANA_DEL_RECIBO = { antes: 60, despues: 5 } as const;
+/**
+ * DS68: con un acreedor de la autoridad, el aviso de duplicados mira 60 días atrás y las 9 bases. Con los demás sigue
+ * siendo la misma base y el mismo día: a 60 días saldría en el 24 % de las solicitudes (1,742 de 7,226: rentas y
+ * servicios de importe fijo) y en otra base el mismo día son cargos por tienda (98 de 101 pares).
+ */
+export const DIAS_DUPLICADO_AUTORIDAD = 60;
+
+const pesosMx = (n: number) => `$${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** Una solicitud ya pedida, en una línea: «X-A-15 08/0000416 del 13/11/2026 (PERIODO: 10-2026), $16,349.00 con impuestos; gasto X-A-10 08/0000380 del 17/11/2026». */
+export function textoDeLaSolicitud(d: DuplicadoProbable): string {
+  const fecha = fechaReal(d.fecha) ? ` del ${fechaCorta(d.fecha)}` : '';
+  const nota = String(d.nota ?? '').trim() ? ` (${String(d.nota).trim()})` : '';
+  // Sin folio no se afirma «sin firmar»: un vale firmado sigue sin folio mientras su escritura en Kepler espera (revisión del PR).
+  if (d.donde === 'suite') return `vale de la Suite${d.folio ? ` (X-A-15 ${d.sucursal ? `${d.sucursal}/` : ''}${d.folio})` : ', todavía sin folio de Kepler'}${fecha}, ${pesosMx(d.total)} con impuestos`;
+  // Sin el dato (un servidor anterior no lo manda) no se dice nada; `null` es «se buscó y no hay» un X-A-10 LIGADO a ella
+  // (`c39`; 173 de 193 lo tienen): un gasto capturado sin la liga no se ve, por eso no se dice «sin gasto» a secas.
+  const gasto = d.gasto
+    ? `; gasto X-A-10 ${d.sucursal ? `${d.sucursal}/` : ''}${d.gasto.folio}${fechaReal(d.gasto.fecha) ? ` del ${fechaCorta(d.gasto.fecha)}` : ''}`
+    : d.gasto === null ? '; sin gasto ligado' : '';
+  return `X-A-15 ${d.sucursal ? `${d.sucursal}/` : ''}${d.folio ?? ''}${fecha}${nota}, ${pesosMx(d.total)} con impuestos${gasto}`;
+}
+
+/**
+ * DS69: por qué no se pide con este recibo, o `null` si no es el recibo de un impuesto. Bloquea siempre (pantalla y
+ * servidor): un recibo no pide un pago, y un impuesto no se registra con un concepto de gasto. Con su solicitud
+ * encontrada la nombra; sin ella dice por qué casi nunca se encuentra la del SUA (va por base y junta varios registros
+ * patronales: casaron 21 de 62 recibos del IMSS y 2 de 32 del INFONAVIT; el impuesto sobre nómina, 36 de 36).
+ * `yaPedido` null = no se pudo buscar: se dice así, nunca como «no se encontró».
+ */
+export function frenoDelRecibo(recibo: ReciboDeImpuesto | null | undefined, yaPedido: readonly DuplicadoProbable[] | null | undefined): FaltanteSolicitud | null {
+  if (!recibo) return null;
+  const base = `la factura es el recibo ${recibo.que}, ya pagado: no se pide otra vez`;
+  const sua = recibo.tipo === 'isn' ? '' : ' (el SUA se pide por base y junta varios registros patronales: su importe casi nunca es el del recibo)';
+  const motivo = !yaPedido
+    ? `${base}. No se pudo revisar su solicitud en Kepler; si de verdad no se pidió, captúrala en Kepler`
+    : yaPedido.length
+      ? `${base}. Su solicitud: ${yaPedido.map(textoDeLaSolicitud).join(' · ')}`
+      : `${base}. No se encontró su solicitud por el mismo importe en las 9 bases${sua}; si de verdad no se pidió, captúrala en Kepler`;
+  return { id: 'recibo', label: 'El comprobante', motivo };
+}
+
 // ── `[PGP.122.17]` La compra de un activo (anexo S §20) ───────────────────────────────────────
 
 /**
@@ -802,7 +888,9 @@ export type FaltanteSolicitudId =
   | 'acreedor' | 'alcance' | 'renglones' | 'renglon' | 'importe' | 'iva'
   | 'comprobante' | 'fecha_documento' | 'motivo_fecha'
   | 'forma_pago' | 'forma_pago_detalle' | 'evidencia'
-  | 'pago_cuenta' | 'pago_banco' | 'pago_correo' | 'activo' | 'impuesto';
+  | 'pago_cuenta' | 'pago_banco' | 'pago_correo' | 'activo' | 'impuesto'
+  /** `[PGP.122.20]` El recibo de un impuesto ya pagado: lleva a su aviso (el bloque del comprobante lo dejaba bajo la barra). */
+  | 'recibo';
 
 export interface FaltanteSolicitud {
   id: FaltanteSolicitudId;
@@ -1010,6 +1098,12 @@ export interface DuplicadoProbable {
   folio: string | null;
   fecha: string;
   total: number;
+  /** `[PGP.122.20]` La base (servidor de Kepler): con un acreedor de la autoridad se busca en las 9 (DS68). */
+  sucursal?: string | null;
+  /** `[PGP.122.20]` El comentario de la solicitud en Kepler (`c25`): en un impuesto, «PERIODO: 10-2026». */
+  nota?: string | null;
+  /** `[PGP.122.20]` El gasto (X-A-10) ya registrado contra esa solicitud en Kepler, si lo hay. */
+  gasto?: { folio: string; fecha: string } | null;
 }
 
 export interface SolicitudGastoCreada {
@@ -1132,6 +1226,13 @@ export interface LecturaDelComprobante {
    * locales), la pantalla NO la usa como certeza (`cfdiCuadra`).
    */
   cfdi: { uuid: string; folio: string | null; fecha: string; subtotal: number; descuento: number; iva: number; retenidos: number; total: number } | null;
+  /** `[PGP.122.20]` DS69: la factura es el recibo de un impuesto ya pagado (ISN, IMSS, INFONAVIT). Un servidor anterior no lo manda. */
+  recibo?: ReciboDeImpuesto | null;
+  /**
+   * `[PGP.122.20]` La solicitud de ese recibo, ya pedida: en Kepler (con su gasto) o en la Suite, en cualquier base.
+   * `[]` = se buscó y no está; `null` = no se pudo buscar (se dice, no se dibuja como «no hay»).
+   */
+  ya_pedido?: DuplicadoProbable[] | null;
 }
 
 /**

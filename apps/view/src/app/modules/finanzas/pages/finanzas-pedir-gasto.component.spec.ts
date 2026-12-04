@@ -78,6 +78,9 @@ describe('[PGP.122] pedir-gasto · las reglas puras', () => {
     expect(campoQueFalta([falta('alcance', 'Renglón 1')], [LLENO])).toBe('pg-con-0');
     expect(campoQueFalta([falta('alcance', 'Fuera de la primera versión')], [LLENO])).toBe('pg-acreedor');
     expect(campoQueFalta([], [LLENO])).toBeNull();
+    // [PGP.122.20] El recibo de un impuesto lleva a SU aviso (con el bloque centrado, el aviso quedaba bajo la barra), después del proveedor.
+    expect(campoQueFalta([falta('fecha_documento'), falta('recibo')], [LLENO])).toBe('pg-recibo');
+    expect(campoQueFalta([falta('recibo'), falta('acreedor')], [LLENO])).toBe('pg-acreedor');
   });
 
   it('S.17 DS27 · sin base dice por qué y qué hacer (Sistemas, o «Tengo un folio de Kepler»)', () => {
@@ -137,6 +140,8 @@ describe('[PGP.122] S.17 FinanzasPedirGastoComponent · base, proveedor y sus fa
   afterEach(() => {
     // La revisión de duplicados sale sola 400 ms después de elegir acreedor y total: no es de estas pruebas.
     http.match((r) => r.url.endsWith('/duplicados'));
+    // [PGP.122.20] «Usar esta factura» pregunta si es el recibo de un impuesto: sólo lo contestan las pruebas de eso.
+    http.match((r) => r.url.endsWith('/recibo-de-impuesto'));
     http.verify();
   });
 
@@ -782,5 +787,120 @@ describe('[PGP.122] S.17 FinanzasPedirGastoComponent · base, proveedor y sus fa
     req.flush({ id: 'x', status: 'recibida', kepler_request_status: 'pending', total: 500, retroactiva: false, duplicados: [] });
     fix.detectChanges();
     pide('/facturas-sat').flush(BANDEJA());
+  });
+
+  /**
+   * `[PGP.122.20]` DS69 — Lo que encontró la prueba en prod (2026-12-02): el recibo del impuesto sobre nómina (la factura que
+   * el Estado emite DESPUÉS de cobrar), ya pedido y gastado en otra base, salía «Listo para firma» con el concepto del
+   * refrendo de placas que el hábito proponía «como la última vez». Datos sintéticos.
+   */
+  const RECIBO: LecturaDelComprobante = {
+    legible: true, motivo: null, acreedor: null,
+    leido: { total: 9100, subtotal: 9100, iva: 0, fecha: hoy, fecha_impresa: null, folio: 'R-1', rfc: 'GEQ850101AA1', comercio: 'GOBIERNO DEL ESTADO' },
+    cfdi: { uuid: '5a5a0002-0000-4000-8000-000000000002', folio: 'R-1', fecha: hoy, subtotal: 9100, descuento: 0, iva: 0, retenidos: 0, total: 9100 },
+    recibo: { tipo: 'isn', que: 'del impuesto sobre nómina' },
+    ya_pedido: [{ donde: 'kepler', id: null, sucursal: '08', folio: '0000416', fecha: '2026-11-13', total: 9100, nota: 'PERIODO: 10-2026', gasto: { folio: '0000380', fecha: '2026-11-17' } }],
+  };
+  const REFRENDO = PRECARGA('transferencia', { conceptos: [{ codigo: 'GAS', nombre: 'REFRENDO PLACAS', cuenta: '602-013', fuera_de_alcance: null, usos: 1 }] });
+
+  it('[PGP.122.20] ⭐ el recibo de un impuesto ya pagado frena el envío, nombra su solicitud y su gasto; el concepto «de siempre» no se propone', () => {
+    abrir();
+    leer(RECIBO);
+    elegir(REFRENDO);
+    expect(c.renglones()[0].concepto).toBeFalsy(); // el hábito no puso el refrendo
+    expect(c.faltan()[0].id).toBe('recibo');
+    expect(c.faltan()[0].motivo).toContain('Su solicitud: X-A-15 08/0000416 del 13/11/2026 (PERIODO: 10-2026)');
+    expect(txt()).toContain('Esta factura es el recibo del impuesto sobre nómina, ya pagado: no se pide otra vez.');
+    expect(txt()).toContain('X-A-15 08/0000416 del 13/11/2026 (PERIODO: 10-2026), $9,100.00 con impuestos; gasto X-A-10 08/0000380 del 17/11/2026');
+    expect(txt()).not.toContain('Listo para firma');
+    // La región de estado del archivo (la que existe siempre) es la que lo anuncia.
+    expect(c.estadoLectura()).toBe('Leído: es el recibo de un impuesto ya pagado, no se pide otra vez (abajo dice por qué)');
+  });
+
+  it('[PGP.122.20] si el hábito ya había puesto el concepto (proveedor antes que el archivo), el recibo lo quita', () => {
+    abrir();
+    elegir(REFRENDO);
+    expect(c.renglones()[0].concepto).toBe('GAS');
+    leer(RECIBO);
+    expect(c.renglones()[0].concepto).toBeNull();
+    expect(c.origenRenglon(0) ?? '').not.toContain('Concepto');
+  });
+
+  it('⛔ NEGATIVA [PGP.122.20] — el concepto que eligió la persona no se borra solo (y el envío se frena igual)', () => {
+    abrir();
+    elegir(REFRENDO);
+    c.cambiarRenglon(0, 'concepto', 'GAS');
+    leer(RECIBO);
+    expect(c.renglones()[0].concepto).toBe('GAS');
+    expect(c.faltan()[0].id).toBe('recibo');
+  });
+
+  it('⛔ NEGATIVA [PGP.122.20] — una factura que no es recibo de un impuesto (el refrendo) no se frena y el hábito propone su concepto', () => {
+    abrir();
+    leer({ ...RECIBO, recibo: undefined, ya_pedido: undefined });
+    elegir(REFRENDO);
+    expect(c.renglones()[0].concepto).toBe('GAS');
+    expect(c.faltan().some((f) => f.id === 'recibo')).toBe(false);
+    expect(txt()).not.toContain('Esta factura es el recibo');
+  });
+
+  it('[PGP.122.20] si no se pudo buscar su solicitud lo dice así, no «no se encontró», y frena igual', () => {
+    abrir();
+    leer({ ...RECIBO, ya_pedido: null });
+    expect(txt()).toContain('No se pudo revisar su solicitud en Kepler.');
+    expect(txt()).not.toContain('No se encontró');
+    expect(c.faltan()[0].id).toBe('recibo');
+    // Sin solicitud (se buscó y no está), en el SUA dice por qué casi nunca casa por importe.
+    leer({ ...RECIBO, recibo: { tipo: 'imss', que: 'de las cuotas del IMSS (el SUA)' }, ya_pedido: [] });
+    expect(txt()).toContain('No se encontró su solicitud por el mismo importe en las 9 bases (el SUA se pide por base');
+  });
+
+  it('[PGP.122.20] DS68 · el aviso de duplicados ya no dice «hoy»: cada una con su base, fecha y gasto; lo que ya nombra el recibo no se repite', () => {
+    abrir();
+    leer(RECIBO);
+    c.duplicados.set([RECIBO.ya_pedido![0], { donde: 'kepler', id: null, sucursal: '00', folio: '0011026', fecha: '2026-11-25', total: 9100, nota: null, gasto: null }]);
+    fix.detectChanges();
+    expect(c.duplicadosVisibles().map((d) => d.folio)).toEqual(['0011026']);
+    expect(txt()).toContain('Ya hay otra solicitud al mismo acreedor por el mismo total.');
+    expect(txt()).toContain('X-A-15 00/0011026 del 25/11/2026, $9,100.00 con impuestos; sin gasto ligado');
+    expect(txt()).not.toContain('por el mismo total hoy');
+  });
+
+  it('[PGP.122.20] (revisión del PR) la factura de la BANDEJA que es el recibo de un impuesto también frena: se pregunta al servidor', () => {
+    const RECIBO_F = F({ uuid: '5a5a0004-0000-4000-8000-000000000c01', serie_folio: 'R-c01', total: 9100, subtotal: 9100, iva: 0 });
+    abrir([RECIBO_F]);
+    elegir(REFRENDO);
+    expect(c.renglones()[0].concepto).toBe('GAS');
+    c.usarFactura(RECIBO_F);
+    const req = http.expectOne((r) => r.url.endsWith('/recibo-de-impuesto'));
+    expect(req.request.params.get('uuid')).toBe(RECIBO_F.uuid);
+    expect(req.request.params.get('sucursal')).toBe('06');
+    req.flush({ recibo: { tipo: 'isn', que: 'del impuesto sobre nómina' }, ya_pedido: RECIBO.ya_pedido });
+    fix.detectChanges();
+    expect(c.faltan()[0].id).toBe('recibo');
+    expect(c.renglones()[0].concepto).toBeNull(); // el hábito (refrendo) se quita
+    expect(txt()).toContain('Esta factura es el recibo del impuesto sobre nómina, ya pagado: no se pide otra vez.');
+    expect(txt()).not.toContain('Listo para firma');
+  });
+
+  it('⛔ NEGATIVA [PGP.122.20] — una factura de la bandeja que no es recibo no se frena ni pierde su concepto', () => {
+    abrir([F()]);
+    elegir(REFRENDO);
+    c.usarFactura(F());
+    http.expectOne((r) => r.url.endsWith('/recibo-de-impuesto')).flush({ recibo: null, ya_pedido: null });
+    fix.detectChanges();
+    expect(c.faltan().some((f) => f.id === 'recibo')).toBe(false);
+    expect(c.renglones()[0].concepto).toBe('GAS');
+  });
+
+  it('⛔ NEGATIVA [PGP.122.20] — si la pregunta de la bandeja falla no se afirma nada (el 400 de crear sigue siendo la compuerta)', () => {
+    abrir([F()]);
+    elegir(REFRENDO);
+    c.usarFactura(F());
+    http.expectOne((r) => r.url.endsWith('/recibo-de-impuesto')).flush('caído', { status: 500, statusText: 'Error' });
+    fix.detectChanges();
+    expect(c.faltan().some((f) => f.id === 'recibo')).toBe(false);
+    expect(c.renglones()[0].concepto).toBe('GAS');
+    expect(txt()).not.toContain('Esta factura es el recibo');
   });
 });

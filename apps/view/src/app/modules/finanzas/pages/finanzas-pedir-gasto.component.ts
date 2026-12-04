@@ -19,7 +19,8 @@ import {
   DIAS_MAXIMOS_COMPROBANTE, LARGO_DESCRIPCION_ACTIVO, MAX_CANTIDAD_ACTIVO, UMBRAL_ACTIVO_POR_UNIDAD, esCuentaDeActivo, importePorUnidad,
   FORMAS_PAGO, MAX_ARCHIVO_GASTO_BYTES, MAX_ARCHIVO_GASTO_MB, MAX_RENGLONES, PLAZOS_DE_PAGO, avisoDeFechas, cfdiCuadra, correoValido, cuentaDePago,
   detallePagoOpcional, exigeDetalle, faltaParaPedir, fechaDePago, hayInformacionDePago, lecturaParaGuardar, motivoParaNoOfrecer, totalesDeLaSolicitud,
-  esCuentaDeImpuesto, ponderacionDe, repartirPorPonderacion, LARGO_REFERENCIA_PAGO, LARGO_FOLIO_IMPUESTO,
+  esCuentaDeImpuesto, ponderacionDe, repartirPorPonderacion, LARGO_REFERENCIA_PAGO, LARGO_FOLIO_IMPUESTO, frenoDelRecibo, textoDeLaSolicitud,
+  type ReciboDeImpuesto,
   type AcreedorDeGasto, type AlcanceDeLaBase, type CatalogoDeLaSolicitud, type DuplicadoProbable, type FacturaPorRegistrar, type FuenteDelDato,
   type InformacionDePago, type LecturaDelComprobante, type SolicitudGastoCreada, type TipoComprobante, type FaltanteSolicitud,
   type DatosDelImpuesto, type LecturaDelFormatoDePago, type PrecargaDeLaSolicitud,
@@ -349,6 +350,24 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
               </div>
             }
             @if (avisoCfdi(); as ac) { <p class="pg-nota-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ ac }}</p> }
+            <!-- [PGP.122.20] DS69: el recibo de un impuesto ya pagado (la autoridad factura DESPUÉS de cobrar) no pide un pago. Se
+                 dice junto al comprobante, con su solicitud si está; la región de estado del archivo ya lo anunció. -->
+            @if (reciboLeido(); as rl) {
+              <div class="pg-aviso pg-recibo" id="pg-recibo" tabindex="-1">
+                <i class="pi pi-ban" aria-hidden="true"></i>
+                <div>
+                  <p><strong>Esta factura es el recibo {{ rl.recibo.que }}, ya pagado: no se pide otra vez.</strong></p>
+                  @if (rl.ya === null) {
+                    <p>No se pudo revisar su solicitud en Kepler. Si de verdad no se pidió, captúrala en Kepler.</p>
+                  } @else if (rl.ya.length) {
+                    <p>Su solicitud ya está:</p>
+                    <ul>@for (d of rl.ya; track $index) { <li>{{ textoSolicitud(d) }}</li> }</ul>
+                  } @else {
+                    <p>No se encontró su solicitud por el mismo importe en las 9 bases{{ rl.recibo.tipo === 'isn' ? '' : ' (el SUA se pide por base y junta varios registros patronales: su importe casi nunca es el del recibo)' }}. Si de verdad no se pidió, captúrala en Kepler.</p>
+                  }
+                </div>
+              </div>
+            }
             @if (avisoFecha(); as af) {
               <div class="pg-campo">
                 <label for="pg-motivo-fecha">{{ af }}</label>
@@ -555,18 +574,18 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
           </details>
           }
 
-          @if (duplicados().length) {
+          <!-- [PGP.122.20] DS68: con un acreedor de la autoridad el aviso mira 60 días y las 9 bases, así que ya no dice «hoy»:
+               cada solicitud dice su base, su fecha y, si lo hay, su gasto. Lo que ya nombra el aviso del recibo no se repite. -->
+          @if (duplicadosVisibles().length) {
             <div class="pg-aviso" role="status">
               <i class="pi pi-copy" aria-hidden="true"></i>
               <div>
-                <p><strong>Ya hay {{ duplicados().length === 1 ? 'otro gasto' : duplicados().length + ' gastos' }} al mismo acreedor por el mismo total hoy.</strong> Revisa que no sea el mismo.</p>
-                <ul>@for (d of duplicados(); track $index) {
-                  <li>{{ d.donde === 'kepler' ? 'En Kepler' : 'En la Suite' }}@if (d.folio) { · folio {{ d.folio }} } · {{ dinero(d.total) }}</li>
-                }</ul>
+                <p><strong>Ya hay {{ duplicadosVisibles().length === 1 ? 'otra solicitud' : duplicadosVisibles().length + ' solicitudes' }} al mismo acreedor por el mismo total.</strong> Revisa que no sea la misma.</p>
+                <ul>@for (d of duplicadosVisibles(); track $index) { <li>{{ textoSolicitud(d) }}</li> }</ul>
               </div>
             </div>
           } @else if (duplicadosFallo()) {
-            <p class="pg-nota-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No se pudo revisar si ya hay un gasto igual hoy.</p>
+            <p class="pg-nota-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No se pudo revisar si ya hay una solicitud igual.</p>
           }
 
           <!-- [PGP.122.9] El resumen de lo que falta sale DESPUÉS de intentar mandarlo, no al abrir la pantalla (salían 8
@@ -591,7 +610,7 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
           <div>
             <p><strong>Listo: {{ dinero(c.total) }} espera firma.</strong> Al firmarse se escribe en Kepler; su folio aparece en Mis gastos.</p>
             @if (c.duplicados.length) {
-              <p class="pg-nota-aviso">Ojo: hoy ya había {{ c.duplicados.length === 1 ? 'otro gasto' : c.duplicados.length + ' gastos' }} al mismo acreedor por el mismo total@for (d of c.duplicados; track $index) { · {{ d.donde === 'kepler' ? 'Kepler' : 'Suite' }}@if (d.folio) { {{ d.folio }} } }. Si es el mismo, avisa a quien firma.</p>
+              <p class="pg-nota-aviso">Ojo: ya había {{ c.duplicados.length === 1 ? 'otra solicitud' : c.duplicados.length + ' solicitudes' }} al mismo acreedor por el mismo total: {{ textosSolicitudes(c.duplicados) }}. Si es la misma, avisa a quien firma.</p>
             }
             <!-- [PGP.122.10] Al vale recién pedido, ya abierto: en una bandeja de 40+ vales del día quedaba al fondo. -->
             <a routerLink="/finanzas/mis-gastos" [queryParams]="{ vale: c.id }">Ver el vale en Mis gastos</a>
@@ -703,6 +722,12 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
     .pg-subir-mal { border-color: var(--bad-fg); }
     .pg-seg-mal { display: block; outline: 1px solid var(--bad-fg); border-radius: var(--r-md); }
     .pg-faltan ul, .pg-aviso ul, .pg-motivos ul { margin: 0; padding-left: var(--sp-5); }
+    /* [PGP.122.20] El recibo de un impuesto ya pagado frena el envío: el tono de lo que está mal (el mismo par que .pg-error). */
+    .pg-recibo { border-color: var(--bad-border); background: var(--bad-soft-bg); color: var(--bad-soft-fg); font-size: var(--fs-sm); }
+    .pg-recibo > div { display: flex; flex-direction: column; gap: var(--sp-1); }
+    .pg-recibo:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+    /* [PGP.122.20] Con el dedo, cada renglón de «lo que falta» mide 44 px (medían 24 y 39 en Fold 7 y celular). */
+    @media (pointer: coarse) { .pg-faltan-ir { min-height: var(--tap-min); } }
     .pg-motivos summary { cursor: pointer; }
     .pg-elige { margin: 0; color: var(--text-muted); display: flex; gap: var(--sp-2); align-items: center; }
     .pg-nota-aviso { margin: 0; color: var(--text-main); font-size: var(--fs-sm); display: flex; gap: var(--sp-2); align-items: flex-start; }
@@ -946,6 +971,32 @@ export class FinanzasPedirGastoComponent {
   readonly pagoCorreo = signal('');
   readonly duplicados = signal<DuplicadoProbable[]>([]);
   readonly duplicadosFallo = signal(false);
+  /**
+   * `[PGP.122.20]` DS69: la factura leída es el recibo de un impuesto ya pagado (ISN, IMSS, INFONAVIT): no pide un pago.
+   * Sólo en «Un gasto» (en un impuesto el documento es el formato de la autoridad, con su propio lector). `ya` null = no
+   * se pudo buscar su solicitud (o un servidor anterior no la manda): se dice así, nunca como «no hay».
+   */
+  readonly reciboLeido = computed(() => {
+    if (this.esImpuesto()) return null;
+    const l = this.lectura();
+    if (l?.recibo) return { recibo: l.recibo, ya: l.ya_pedido ?? null };
+    // La factura de la bandeja no pasa por el lector: vale lo que contestó el servidor, sólo mientras siga siendo ESA factura.
+    const b = this.reciboDeBandeja();
+    return b && b.uuid === this.cfdiUuid() ? { recibo: b.recibo, ya: b.ya } : null;
+  });
+  /**
+   * `[PGP.122.20]` Lo que contestó el servidor de la factura elegida en la bandeja (`recibo-de-impuesto`, la regla del 400
+   * de crear). Lo encontró la revisión del PR: «Usar esta factura» con un recibo decía «Listo para firma».
+   */
+  readonly reciboDeBandeja = signal<{ uuid: string; recibo: ReciboDeImpuesto; ya: DuplicadoProbable[] | null } | null>(null);
+  /** `[PGP.122.20]` Los duplicados, sin los que ya nombra el aviso del recibo (la misma solicitud no se dice dos veces). */
+  readonly duplicadosVisibles = computed(() => {
+    const llave = (d: DuplicadoProbable) => `${d.donde}|${d.sucursal ?? ''}|${d.folio ?? d.id ?? ''}`;
+    const ya = new Set((this.reciboLeido()?.ya ?? []).map(llave));
+    return this.duplicados().filter((d) => !ya.has(llave(d)));
+  });
+  readonly textoSolicitud = textoDeLaSolicitud;
+  textosSolicitudes(ds: readonly DuplicadoProbable[]): string { return ds.map(textoDeLaSolicitud).join(' · '); }
   readonly enviando = signal(false);
   readonly creada = signal<SolicitudGastoCreada | null>(null);
   /** Sube al mandar una solicitud: la bandeja del SAT se vuelve a leer (la factura registrada sale sola). */
@@ -1026,6 +1077,8 @@ export class FinanzasPedirGastoComponent {
     const l = this.lectura();
     if (!l) return '';
     if (!l.legible) return l.motivo ?? 'No se pudo leer: captúralo a mano';
+    // [PGP.122.20] La región de estado (que siempre existe) es la que anuncia: el aviso de abajo aparece ya con su texto.
+    if (l.recibo) return 'Leído: es el recibo de un impuesto ya pagado, no se pide otra vez (abajo dice por qué)';
     if (l.cfdi) return 'Leído y encontrado en el SAT';
     return 'Leído: revisa lo que llenó';
   });
@@ -1117,7 +1170,13 @@ export class FinanzasPedirGastoComponent {
       ? crudo.map((f) => (f.id === 'forma_pago' && /cómo se pagó/.test(f.motivo)
         ? { ...f, label: 'Cómo se va a pagar', motivo: 'falta elegir cómo se va a pagar (transferencia, cheque, efectivo, tarjeta, vales u otro)' } : f))
       : crudo;
-    if (!imp) return base;
+    if (!imp) {
+      // [PGP.122.20] DS69: el recibo de un impuesto ya pagado frena el envío (la misma regla que el 400 del servidor). Sin
+      // esto la barra decía «Listo para firma» con el impuesto sobre nómina de Morelia ya pedido y gastado.
+      const rl = this.reciboLeido();
+      const freno = rl ? frenoDelRecibo(rl.recibo, rl.ya) : null;
+      return freno ? [freno, ...base] : base;
+    }
     // En un impuesto el importe no se teclea: lo que falta es el total o la ponderación, y eso es lo que se dice.
     const out = base.filter((f) => f.id !== 'importe');
     if (!(Number(this.impTotal() ?? 0) > 0)) out.push({ id: 'impuesto', label: 'El total', motivo: 'falta el total a pagar del documento' });
@@ -1378,6 +1437,35 @@ export class FinanzasPedirGastoComponent {
       if (sub != null) this.llenarImporte(sub, 'ticket');
     }
     if (l.acreedor && !this.acreedorSel()) { this.elegirAcreedor(l.acreedor); this.poner('acreedor', l.cfdi ? 'cfdi' : 'ticket'); }
+    if (l.recibo) this.quitarConceptoDelHabito();
+  }
+
+  /**
+   * `[PGP.122.20]` DS69: si el hábito ya había puesto el concepto (el acreedor se eligió antes que el comprobante), con el
+   * recibo de un impuesto se quita: con ese concepto el impuesto se registraría en una cuenta de gasto. Lo que eligió la
+   * persona se queda.
+   */
+  private quitarConceptoDelHabito(): void {
+    if (this.esImpuesto() || this.fuentes()['concepto_1'] !== 'habito') return;
+    this.renglones.update((rs) => rs.map((r, i) => (i === 0 ? { ...r, concepto: null, activo: null } : r)));
+    this.fuentes.update((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'concepto_1')) as Record<string, FuenteDelDato>);
+  }
+
+  /**
+   * `[PGP.122.20]` La factura de la bandeja no trae lectura: se pregunta al servidor si es el recibo de un impuesto (DS69).
+   * Si la pregunta falla no se afirma nada: el 400 de crear sigue siendo la compuerta.
+   */
+  private verReciboDeFactura(uuid: string): void {
+    this.reciboDeBandeja.set(null);
+    const s = this.sucursal();
+    this.api.reciboDeImpuesto(s, uuid).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        if (this.sucursal() !== s || this.cfdiUuid() !== uuid || !r?.recibo) return;
+        this.reciboDeBandeja.set({ uuid, recibo: r.recibo, ya: r.ya_pedido ?? null });
+        this.quitarConceptoDelHabito();
+      },
+      error: () => undefined,
+    });
   }
 
   /**
@@ -1569,6 +1657,7 @@ export class FinanzasPedirGastoComponent {
     this.tipo.set('cfdi');
     this.poner('tipo', 'cfdi');
     this.cfdiUuid.set(f.uuid);
+    this.verReciboDeFactura(f.uuid);
     this.folioDoc.set(f.serie_folio ?? '');
     if (f.serie_folio) this.poner('folio', 'cfdi');
     this.fechaDoc.set(deIso(f.fecha));
@@ -1642,7 +1731,9 @@ export class FinanzasPedirGastoComponent {
         } else if (rs.length === 1) {
           const r0 = { ...rs[0] };
           let puso = false;
-          const propuesto = p.ultimo?.concepto ?? p.conceptos[0]?.codigo;
+          // [PGP.122.20] DS69: con el recibo de un impuesto leído no se propone el concepto «de siempre»: el de la autoridad
+          // podía ser el refrendo de placas, y así salió «Listo para firma» el impuesto sobre nómina en la prueba en prod.
+          const propuesto = this.reciboLeido() ? null : p.ultimo?.concepto ?? p.conceptos[0]?.codigo;
           // [PGP.122.14] El concepto de siempre de este proveedor que no se puede pedir aquí (R14, activo fijo, sin cuenta…)
           // se dice con su motivo, en vez de dejar el campo vacío sin razón.
           this.habitoBloqueado.set(this.opcionesConcepto().find((c) => c.codigo === propuesto && c.bloqueado)?.motivo ?? null);
