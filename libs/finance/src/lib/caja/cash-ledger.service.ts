@@ -370,7 +370,7 @@ interface FilaGastoEfectivo {
   departamento: string | null;
   beneficiario: string | null;
   concepto: string | null;
-  estado: 'sin_solicitud' | 'sin_documento' | 'cancelado' | 'en_el_libro' | 'sin_cargo' | 'por_pagar' | 'pagado_en_kepler';
+  estado: 'sin_solicitud' | 'sin_documento' | 'cancelado' | 'en_el_libro' | 'en_el_libro_por_su_pago' | 'sin_cargo' | 'por_pagar' | 'pagado_en_kepler';
 }
 
 /** `[CGA-A.18]` Una fila de `finance.caja_autofill_declarada`: lo que la empresa DECIDIÓ. */
@@ -2351,6 +2351,35 @@ export class CashLedgerService {
    * ahí, así que la puerta funciona — pero no es la que esta lista mide.
    */
   private async gastosEfectivoFueraDelLibro(trx: Knex.Transaction, tenantId: string, dias = 14) {
+    /**
+     * ⭐⭐ `[CG.148]` **La segunda puerta, y es por la que entra casi todo.** Hasta el 2026-12-04 este
+     * corte sólo preguntaba por la puerta del GASTO (`origen_tipo = 'gasto'`, `origen_ref` con el
+     * `XA1001`) y daba por ausente todo lo demás. Medido ese día contra `pg-prod`: por esa puerta
+     * entraron **0 de 1,122** gastos en 90 días — **nunca se usó**. El dinero entra por su **pago**
+     * (`X-D-26`), y la vista `analytics.v_pago_salda_gasto` (`[CG.146]`) es la que dice qué gasto
+     * saldó cada pago.
+     *
+     * ⛔ **Por eso el rótulo mentía, y mucho.** El aviso decía «no está en este libro» sobre **193
+     * renglones / $611,822.93**, y **125 de ellos ($504,026.55 — el 82 % del dinero) ya estaban en
+     * el libro por su pago**. Afirmar una ausencia que no existe es lo que la ley 0 del estándar
+     * prohíbe, y además empuja a «arreglarlo» registrando un movimiento que DUPLICARÍA el pago.
+     *
+     * ⚠️ La vista es nueva (entró a prod el 2026-12-04). Si no existe —base levantada desde cero,
+     * entorno viejo— no se adivina: la rama no se agrega y `liga_medida` sale `false`, para que la
+     * pantalla diga «no medido» en vez de volver a contar de más. Medir el entorno y no suponerlo
+     * es la lección de `[CG.146]`.
+     */
+    const ligaMedida = !!(await trx.raw(
+      `SELECT to_regclass('analytics.v_pago_salda_gasto') AS t`,
+    )).rows[0]?.t;
+    const RAMA_POR_SU_PAGO = ligaMedida
+      ? `WHEN EXISTS (SELECT 1 FROM analytics.v_pago_salda_gasto v
+                       JOIN finance.cash_ledger lp
+                         ON lp.tenant_id = ? AND lp.deleted_at IS NULL AND lp.estado <> 'cancelado'
+                        AND lp.origen_ref = v.sucursal || '|X-D-26|' || v.pago_folio || '|0011'
+                      WHERE v.sucursal = ef.sucursal AND v.gasto_folio = xa.folio)
+                                         THEN 'en_el_libro_por_su_pago'`
+      : '';
     const SQL = `
       WITH ef AS (
         SELECT p.id, btrim(p.sucursal) AS sucursal, NULLIF(btrim(p.folio_solicitud), '') AS solicitud,
@@ -2382,6 +2411,7 @@ export class CashLedgerService {
                                AND l.origen_ref = ef.sucursal || '|XA1001|' || xa.folio
                                AND l.deleted_at IS NULL AND l.estado <> 'cancelado')
                                          THEN 'en_el_libro'
+               ${RAMA_POR_SU_PAGO}
                WHEN k.c20 IS NULL        THEN 'sin_cargo'
                WHEN k.c20::numeric > 0   THEN 'por_pagar'
                ELSE                           'pagado_en_kepler'
@@ -2391,12 +2421,18 @@ export class CashLedgerService {
         LEFT JOIN kepler_ods.kdxe k ON k.sucursal = xa.sucursal AND btrim(k.c6) = xa.folio
              AND k.c3 = 'A' AND k.c4 = 10 AND k.c5 = 1
        ORDER BY ef.fecha_gasto ASC, ef.importe DESC`;
-    const res = await trx.raw(SQL, [tenantId, dias, tenantId]);
+    // ⛔ El `?` de la rama nueva va DESPUÉS del de `en_el_libro` y sólo si la rama se agregó: un
+    // parámetro de más corre todos los demás de lugar y el filtro de tenant deja de ser el tenant.
+    const res = await trx.raw(SQL, ligaMedida
+      ? [tenantId, dias, tenantId, tenantId]
+      : [tenantId, dias, tenantId]);
     const todas = res.rows as FilaGastoEfectivo[];
 
     // El universo entero se declara (es la cifra que contesta «¿cuánto del efectivo autorizado
     // está medido?»); las filas que se PINTAN son sólo las que no están ya en otra lista.
-    const fuera = todas.filter((r) => r.estado !== 'por_pagar' && r.estado !== 'en_el_libro');
+    // `[CG.148]` Estar en el libro por su PAGO es estar en el libro: no se pinta como ausente.
+    const YA_ESTA: ReadonlySet<string> = new Set(['en_el_libro', 'en_el_libro_por_su_pago']);
+    const fuera = todas.filter((r) => r.estado !== 'por_pagar' && !YA_ESTA.has(String(r.estado)));
     const porEstado: Record<string, { n: number; monto: number }> = {};
     for (const r of todas) {
       const e = String(r.estado);
@@ -2406,6 +2442,9 @@ export class CashLedgerService {
     }
     return {
       dias,
+      // `[CG.148]` `false` = la vista que liga pago→gasto no existe en esta base, así que la
+      // segunda puerta NO se pudo mirar y el faltante está SOBREESTIMADO. Se dice; no se dibuja.
+      liga_medida: ligaMedida,
       universo: todas.length,
       universo_monto: Number(todas.reduce((a, r) => a + Number(r.importe), 0).toFixed(2)),
       por_estado: porEstado,

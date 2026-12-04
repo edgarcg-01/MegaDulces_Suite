@@ -892,6 +892,12 @@ export interface GastoEfectivoFuera {
  */
 export interface EfectivoFueraDelLibro {
   dias: number;
+  /**
+   * `[CG.148]` `false` = esta base no tiene la vista que liga pago con gasto, asi que la segunda
+   * puerta NO se pudo mirar y el faltante esta SOBREESTIMADO. Opcional: una API anterior no lo
+   * manda, y ahi no se afirma ni lo uno ni lo otro.
+   */
+  liga_medida?: boolean;
   universo: number;
   universo_monto: number;
   por_estado: Record<string, { n: number; monto: number }>;
