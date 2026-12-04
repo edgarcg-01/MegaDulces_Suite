@@ -297,7 +297,7 @@ correr(async () => {
     const O6 = await ofrecerA('PQ313B', 'Ejecutivo Beta');
     const E6 = await apagado.elegir(carla, O6.id, { slot_id: O6.horarios[0].id });
     const R6 = await registro(E6.id);
-    check('con el correo apagado (como hoy en prod): se registra «apagado» a quién se le iba a mandar, y no se manda nada',
+    check('con el correo apagado (sin credenciales): se registra «apagado» a quién se le iba a mandar, y no se manda nada',
       E6.invitacion?.estado === 'off' && R6.length === 1 && R6[0].status === 'off' && R6[0].recipients.length === 2 && correo.mandados.length === antes, { inv: E6.invitacion, R6 });
 
     // La base, última palabra.
