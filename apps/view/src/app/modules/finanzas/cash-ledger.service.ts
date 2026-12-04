@@ -61,6 +61,20 @@ export interface MovimientoCaja {
   estado: string;
   created_by_username: string | null;
   created_at: string;
+  /**
+   * ⭐ `[CG.146]` **Los gastos que este renglón pagó**, derivados de Kepler
+   * (`analytics.v_pago_salda_gasto`): el libro guarda la llave del pago `X-D-26` y hasta acá no
+   * decía a qué gasto `XA1001` fue a parar el efectivo.
+   *
+   * ⛔ Las tres respuestas son distintas y la pantalla las pinta distinto:
+   *   · `null` → este renglón **no es un pago** (un cobro, un depósito).
+   *   · `[]`   → es un pago que **no saldó ningún gasto** (los de mercancía).
+   *   · con filas → los gastos, con lo aplicado a cada uno (**con impuestos**, como todo lo que
+   *     Kepler guarda en esta cuenta). Un pago puede saldar hasta 9.
+   */
+  gastos_pagados?: Array<{ gasto_folio: string; aplicado: number; fecha_aplicacion: string | null }> | null;
+  /** La suma de `gastos_pagados`: lo que este renglón explica. `null` si no es un pago. */
+  total_aplicado?: number | null;
   /** Procedencia de lo que autorrellenó el motor. Ausente = lo tecleó una persona. */
   autofill: Record<string, unknown> | null;
 
