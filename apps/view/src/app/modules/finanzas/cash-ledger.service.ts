@@ -854,7 +854,58 @@ export interface ColaSinCambios {
   datos_al: string | null;
 }
 
+/**
+ * `[CG.147]` En qué estado está un gasto que se autorizó pagar EN EFECTIVO. El universo lo pone la
+ * Suite (`forma_pago='efectivo'`, autorizado); Kepler es el testigo del estado, no la fuente.
+ */
+export type EstadoGastoEfectivo =
+  /** Se pagó en Kepler sin que la salida de efectivo entrara a este libro. */
+  | 'pagado_en_kepler'
+  /** Autorizado, pero nunca se escribió su `XA1001` en Kepler. */
+  | 'sin_documento'
+  /** Ni siquiera tiene folio de solicitud: no hay llave con Kepler. */
+  | 'sin_solicitud'
+  /** El `XA1001` existe pero está cancelado en Kepler. */
+  | 'cancelado'
+  /** Hay documento pero no hay cargo en `kdxe`. */
+  | 'sin_cargo';
+
+/** `[CG.147]` Un gasto en efectivo que no está en este libro, con su porqué. */
+export interface GastoEfectivoFuera {
+  sucursal: string;
+  solicitud: string | null;
+  folio: string | null;
+  fecha: string;
+  beneficiario: string | null;
+  concepto: string | null;
+  departamento: string | null;
+  monto: number;
+  estado: EstadoGastoEfectivo;
+}
+
+/**
+ * ⭐ `[CG.147]` El efectivo autorizado de las últimas 2 semanas que NO está en este libro.
+ *
+ * `universo` es TODO el gasto en efectivo autorizado de la ventana (incluidos los que sí están
+ * acá o esperan pago en la cola); `filas`/`total`/`monto` son sólo los que faltan. Los dos se
+ * publican a propósito: el porcentaje sin el universo no se puede recorrer.
+ */
+export interface EfectivoFueraDelLibro {
+  dias: number;
+  universo: number;
+  universo_monto: number;
+  por_estado: Record<string, { n: number; monto: number }>;
+  filas: GastoEfectivoFuera[];
+  total: number;
+  monto: number;
+}
+
 export interface PendientesResponse {
+  /**
+   * `[CG.147]` El gasto en efectivo que no llegó a este libro. Opcional: una API anterior no lo
+   * manda, y `null` cuando hubo término de búsqueda (ahí la pregunta es otra).
+   */
+  efectivo_fuera_del_libro?: EfectivoFueraDelLibro | null;
   /** `[CGA-A.71]` Cuántas de las devueltas ya están en el libro por otro camino. Opcional: una API anterior no lo manda. */
   ya_en_libro?: number;
   /** `[LE.6.22]` La firma de esta cola: el repaso la devuelve en `si_cambio`. Opcional: una API anterior no la manda. */
