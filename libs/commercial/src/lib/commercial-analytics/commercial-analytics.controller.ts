@@ -35,7 +35,10 @@ import type { IncomeRecon, IncomeReconDetalle, IncomeReport, IncomeSources, Inco
 import { RolesGuard } from '@megadulces/platform-core';
 import { RequirePermissions, RequireAnyPermission } from '@megadulces/platform-core';
 import { Permission } from '@megadulces/platform-core';
+import { ScopeService, alcanceDeGastos, type AlcanceDeGastos } from '@megadulces/platform-core';
 import { CommandCenterDashboard } from '@megadulces/contracts';
+// `[GZ.3b]` El tipo del selector de sucursales de egresos: fuente única del boundary (ADR-052).
+import type { ExpenseSucursalRow } from '@megadulces/contracts';
 
 @ApiTags('commercial-analytics')
 @ApiBearerAuth()
@@ -48,7 +51,20 @@ export class CommercialAnalyticsController {
     private readonly exporter: SellOutExportService,
     private readonly routePromoSvc: RoutePromoService,
     private readonly selloutChat: SelloutChatService,
+    // `[GZ.3b]` El alcance por sucursal (ADR-050) se resuelve ACA y viaja como argumento
+    // OBLIGATORIO al servicio: asi un endpoint nuevo que lo olvide no compila, en vez de
+    // nacer abierto. Va al final del constructor y sin `@Optional()` detras (#414).
+    private readonly scope: ScopeService,
   ) {}
+
+  /** El alcance de Gastos de quien pregunta. Si no se puede resolver, NINGUNA (fail-closed). */
+  private async alcanceDeGastosDe(user?: { permissions?: Record<string, boolean> }): Promise<AlcanceDeGastos> {
+    try {
+      return alcanceDeGastos(await this.scope.current(), user);
+    } catch {
+      return alcanceDeGastos(null, user);
+    }
+  }
 
   @Get('overview')
   @RequirePermissions(Permission.COMMERCIAL_ANALYTICS_VER)
@@ -676,9 +692,9 @@ export class CommercialAnalyticsController {
     @Query('min_importe') min_importe?: string,
     @Query('mias') mias?: string,
     @Query('limit') limit?: string,
-    @Req() req?: { user?: { sub?: string; username?: string; nombre?: string } },
+    @Req() req?: { user?: { sub?: string; username?: string; nombre?: string; permissions?: Record<string, boolean> } },
   ) {
-    return this.service.expenseRequests({
+    return this.alcanceDeGastosDe(req?.user).then((alcance) => this.service.expenseRequests({
       from,
       to,
       sucursal: sucursal ? sucursal.split(',').map((s) => s.trim()).filter(Boolean) : undefined,
@@ -691,7 +707,7 @@ export class CommercialAnalyticsController {
       mias: mias === 'true',
       userId: req?.user?.sub,
       limit: limit ? Number(limit) : undefined,
-    });
+    }, alcance));
   }
 
   @Get('expenses/filters')
@@ -704,8 +720,10 @@ export class CommercialAnalyticsController {
   @Get('expenses/sucursales')
   @RequirePermissions(Permission.FINANCE_EXPENSES_VER)
   @ApiOperation({ summary: 'GX — Sucursales con egresos (para el selector del reporte).' })
-  expensesSucursales() {
-    return this.service.expensesSucursales();
+  expensesSucursales(@Req() req?: { user?: { permissions?: Record<string, boolean> } }): Promise<ExpenseSucursalRow[]> {
+    // El selector no puede ofrecer lo que la lista no va a traer: ofrecer una sucursal que
+    // devuelve cero filas se lee como «no hubo gastos», que es dibujar un cero (ADR-056).
+    return this.alcanceDeGastosDe(req?.user).then((a) => this.service.expensesSucursales(a));
   }
 
   /**
