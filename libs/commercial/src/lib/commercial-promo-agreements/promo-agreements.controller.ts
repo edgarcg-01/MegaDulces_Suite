@@ -29,6 +29,9 @@ interface AuthedRequest {
     // `crear`, `autorizar` y `subirEvidencia` firman con QUIEN lo hizo: el `any` tapaba
     // que estos dos campos se leen, y un typo en cualquiera de ellos habria guardado el
     // acuerdo a nombre de `undefined` sin que nada fallara.
+    // `[MKT.59]` Y pasó: el id viaja en `sub` (JwtPayloadSesion, login-core.ts), `id` nunca viene en el
+    // token, y TODO acuerdo hecho desde la pantalla quedaba con `created_by` vacío. `id` queda por compatibilidad.
+    sub?: string;
     id?: string;
     username?: string;
   };
@@ -55,7 +58,7 @@ interface AuthedRequest {
  */
 /** Quién firma la acción. Un typo aquí guardaría a nombre de `undefined` sin avisar. */
 function quien(req: AuthedRequest): { id?: string; username?: string } {
-  return { id: req?.user?.id, username: req?.user?.username };
+  return { id: req?.user?.sub ?? req?.user?.id, username: req?.user?.username };
 }
 
 @ApiTags('commercial-promo-agreements')
@@ -118,10 +121,7 @@ export class PromoAgreementsController {
     @Param('channelId') channelId: string,
     @Body() dto: { file_name: string; file_url: string; mime_type?: string; size_bytes?: number; nota?: string; kind?: FileKind },
   ): ReturnType<PromoAgreementsService['subirEvidencia']> {
-    return this.service.subirEvidencia(channelId, dto, {
-      id: req?.user?.id,
-      username: req?.user?.username,
-    });
+    return this.service.subirEvidencia(channelId, dto, quien(req));
   }
 
   @Delete('evidencia/:fileId')
@@ -166,7 +166,7 @@ export class PromoAgreementsController {
   @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
   @ApiOperation({ summary: 'Levantar el formato MKTN001 (nace en borrador, sin folio)' })
   crear(@Req() req: AuthedRequest, @Body() dto: CrearAcuerdoDto): ReturnType<PromoAgreementsService['crear']> {
-    return this.service.crear(dto, { id: req?.user?.id, username: req?.user?.username });
+    return this.service.crear(dto, quien(req));
   }
 
   @Patch(':id/canales')
@@ -186,7 +186,7 @@ export class PromoAgreementsController {
     description: 'Exige al menos un canal participante. El folio se genera SÓLO acá (patrón TP.8).',
   })
   autorizar(@Req() req: AuthedRequest, @Param('id') id: string): ReturnType<PromoAgreementsService['autorizar']> {
-    return this.service.autorizar(id, { id: req?.user?.id, username: req?.user?.username });
+    return this.service.autorizar(id, quien(req));
   }
 
   @Patch(':id/estado')

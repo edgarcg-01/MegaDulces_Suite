@@ -321,6 +321,12 @@ export interface PromoVenta extends DesglosePromo {
   avance: number | null;
   /** `[MKT.49]` Lo decide el servidor (50 % del objetivo o más = cumple); `null` sin objetivo. Opcional: API vieja. */
   semaforo?: Semaforo | null;
+  /** `[MKT.71]` De dónde sale `objetivo`: el global (sin filtros) o la suma de los renglones. Opcionales: API anterior. */
+  objetivo_fuente?: 'global' | 'renglones' | null;
+  /** `[MKT.71]` La suma de los renglones dentro del filtro (se ve aunque mande el global). */
+  objetivo_renglones?: number | null;
+  /** `[MKT.71]` El global guardado, en paquetes a la semana; `null` = no tiene. */
+  objetivo_global_semanal?: number | null;
   por_canal: Array<DesglosePromo & { canal: Canal }>;
   por_sucursal: Array<DesglosePromo & { warehouse_code: string; nombre: string; zona: string; objetivo: number | null; avance?: number | null; semaforo?: Semaforo | null }>;
   /** `[MKT.52]` Donde se edita el objetivo. Opcional: API vieja. */
@@ -328,12 +334,46 @@ export interface PromoVenta extends DesglosePromo {
   productos_nombres: string[];
   /** [MKT.27] Los SKU del producto: la pistola lee un código de barras y se resuelve a uno de éstos. */
   productos_skus: string[];
+  /** `[MKT.64]` Toda la venta, en cajas, del producto que la activa (no sólo con la promoción). Opcional: API vieja. */
+  productos_cajas?: { cajas: number; unidades_sin_factor: number; skus_sin_factor: string[] } | null;
   productos_metodo: MetodoProducto;
   /** [MKT.24] El proveedor (asignado o del producto), para buscarlo; null = ninguno. */
   proveedor: string | null;
   objetivo_sucursal: ObjetivoSucursal;
   /** `[MKT.56]` La mecánica, derivada del nombre en el servidor. Opcional: API vieja. */
   tipo_mecanica?: MecanicaPromocion;
+  /** `[MKT.58]` La última venta (cualquier canal); para Vigentes. Opcional: API vieja. */
+  ultima_venta?: string | null;
+  /** `[MKT.58]` Dónde vendió en el periodo o sus 4 semanas previas. Opcional: API vieja. */
+  vendia_en?: string[];
+}
+
+/** `[MKT.58]` Una promoción de Kepler sin venta en el periodo ni en sus 4 semanas previas. */
+export interface PromoNoActiva { code: string; nombre: string; ultima_venta: string | null; tipo_mecanica: MecanicaPromocion }
+/** `[MKT.58]` Quien vendió algo en el periodo (lo que sea), con sus tickets. Misma `clave` que `VendedorVenta`. */
+export interface VendedorActividad {
+  clave: string; canal: Canal; warehouse_code: string; warehouse_name: string; vendedor: string;
+  nombre: string; detalle: string; fuente: VendedorVenta['fuente']; tickets: number;
+}
+/** `[MKT.58]` Un puesto de la plantilla de rutas que no vendió en su canal: nada (`sin_venta`) o por otro canal. */
+export interface VendedorSinVenta {
+  clave: string; canal: Canal; warehouse_code: string; warehouse_name: string; vendedor: string; codigo: string;
+  nombre: string; detalle: string; fuente: VendedorVenta['fuente'];
+  estado: 'sin_venta' | 'otro_canal'; otros_canales: string[]; tickets_otros: number;
+}
+/** `[MKT.58]` Lo que la pantalla pide aparte del ranking (cuesta más y el ranking no lo espera). */
+export interface VentaComplemento {
+  semana: Semana; no_activas: PromoNoActiva[]; vendedores_actividad: VendedorActividad[];
+  /**
+   * `[MKT.58]` Los de la plantilla de rutas (vecinal y camionetas) que no salen en la actividad de su canal.
+   * `null` = no se pudo leer (no es «nadie»); ausente = API anterior. Telemarketing no tiene plantilla.
+   */
+  vendedores_sin_venta?: VendedorSinVenta[] | null;
+  /** Cuántos puestos tiene la plantilla de rutas (sin filtro); 0 = no hay plantilla. */
+  plantilla_rutas?: { vecinal: number; camionetas: number } | null;
+  /** Lo que Kepler marca y no entra en ninguna vista, dicho: desactivadas por Mercadotecnia · vendieron sólo fuera de los 4 canales. */
+  fuera: { desactivadas: number; otros_canales: number };
+  consultado_at: string;
 }
 
 /**
@@ -354,7 +394,8 @@ export interface VendedorVenta {
   vendedor: string;
   nombre: string;
   detalle: string;
-  fuente: 'cajera' | 'comision' | 'asignacion' | 'kepler' | 'sin_dato';
+  /** `piso` (`[MKT.58]`): el mostrador que la cajera no asignó, a nombre del piso de la tienda (no es una persona). */
+  fuente: 'cajera' | 'comision' | 'asignacion' | 'kepler' | 'sin_dato' | 'piso';
   paquetes: number;
   tickets: number;
   total: number;
@@ -415,6 +456,17 @@ export class MktRankingService {
     return this.http.get<VentaSemana>(`${this.base}/venta`, { params: p });
   }
 
+  /** `[MKT.58]` No activas y la actividad de todos los vendedores: mismos parámetros que `venta`, otra consulta. */
+  complemento(semana: string | null, f: FiltroVenta, rango: RangoFechas | null = null): Observable<VentaComplemento> {
+    let p = new HttpParams();
+    if (rango) p = p.set('desde', rango.desde).set('hasta', rango.hasta);
+    else if (semana) p = p.set('semana', semana);
+    if (f.canal) p = p.set('canal', f.canal);
+    if (f.sucursal) p = p.set('sucursal', f.sucursal);
+    if (f.zona) p = p.set('zona', f.zona);
+    return this.http.get<VentaComplemento>(`${this.base}/venta/complemento`, { params: p });
+  }
+
   ranking(semana: string | null, canal: Canal, promo: string | null = null, sucursales: string[] = [], proveedor: string | null = null): Observable<RankingSemana> {
     let p = new HttpParams().set('canal', canal);
     if (semana) p = p.set('semana', semana);
@@ -444,6 +496,11 @@ export class MktRankingService {
 
   guardarObjetivos(id: string, items: Objetivo[]): Observable<{ guardados: number; quitados: number }> {
     return this.http.put<{ guardados: number; quitados: number }>(`${this.base}/promos/${id}/objetivos`, { items });
+  }
+
+  /** `[MKT.71]` Fija (o quita con `null`) el objetivo global de la promoción, en paquetes a la semana. */
+  guardarObjetivoGlobal(id: string, objetivo_semanal: number | null): Observable<{ promo_id: string | null; objetivo_global_semanal: number | null }> {
+    return this.http.put<{ promo_id: string | null; objetivo_global_semanal: number | null }>(`${this.base}/promos/${id}/objetivo-global`, { objetivo_semanal });
   }
 
   sugerir(semana: string | null, aplicar: boolean, canal?: Canal): Observable<{ semana: Semana; sugeridos: Sugerido[]; aplicados: number }> {
@@ -501,19 +558,6 @@ export function numeroSemanaIso(lunes: string): number {
   const jueves = new Date(d.getTime() + 3 * 86400000);
   const enero1 = Date.UTC(jueves.getUTCFullYear(), 0, 1);
   return Math.floor((jueves.getTime() - enero1) / 86400000 / 7) + 1;
-}
-
-/**
- * `[MKT.51]` La tira de semanas clicables: las últimas `n` semanas hasta la de `hoy` (AAAA-MM-DD),
- * de la más vieja a la más nueva. La de hoy va marcada «en curso».
- */
-export function semanasRecientes(hoy: string, n = 8): Array<{ lunes: string; numero: number; en_curso: boolean }> {
-  const d = new Date(`${hoy}T00:00:00Z`);
-  const lunesHoy = new Date(d.getTime() - (((d.getUTCDay() + 6) % 7) * 86400000)).toISOString().slice(0, 10);
-  return Array.from({ length: n }, (_, i) => {
-    const lunes = moverSemana(lunesHoy, i - (n - 1));
-    return { lunes, numero: numeroSemanaIso(lunes), en_curso: lunes === lunesHoy };
-  });
 }
 
 /** Días de un rango, ambos extremos incluidos (para avisar antes de pedirlo). */

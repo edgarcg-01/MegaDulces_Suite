@@ -49,7 +49,41 @@ export interface PromoBase {
    */
   canales?: Canal[];
   sucursales?: string[] | null;
+  /** `[MKT.58]` La última venta (cualquier canal), para la vista Vigentes. Sin dato = `null`. */
+  ultima_venta?: string | null;
+  /**
+   * `[MKT.58]` La última venta por canal × sucursal. Si viene, manda sobre `ultima_venta`: la vista Vigentes
+   * clasifica con el filtro, así que la fecha también sale con el filtro (filtrando Ruta, una venta de ayer en
+   * mostrador no cuenta).
+   */
+  ultimas?: Array<{ canal: Canal; warehouse_code: string; fecha: string }>;
+  /**
+   * `[MKT.71]` El objetivo GLOBAL de la promoción: `semanal` es lo guardado (paquetes a la semana) y `periodo` lo mismo
+   * prorrateado al periodo (días ÷ 7 en un rango, como los renglones). Sin dato = no hay global.
+   */
+  objetivo_global?: { semanal: number; periodo: number } | null;
 }
+
+/**
+ * `[MKT.58]` La clave de vendedor de Kepler (`v_kepler_sales_lines.vendor_code` = `sucursal:kdm1.c12`), o
+ * `null` si no hay clave: vacía, o sólo la sucursal (`'01:'`, el ticket sin `c12`). Sin clave no se inventa
+ * un vendedor ni un piso.
+ */
+export function claveVendedorKepler(v: unknown): string | null {
+  const s = String(v ?? '').trim();
+  if (!s) return null;
+  const i = s.lastIndexOf(':');
+  return i >= 0 && !s.slice(i + 1).trim() ? null : s;
+}
+
+/**
+ * `[MKT.58]` En mostrador, el ticket que la cajera NO asignó se carga al «piso» de la tienda: la clave
+ * de vendedor que trae Kepler (`kdm1.c12`, casi siempre «SUCURSAL … PISO»). Antes no se cargaba a nadie
+ * y el ranking de vendedores de Sucursales salía vacío (0 tickets asignados en toda la historia, prod
+ * 2026-12-01). El piso NO es una persona: no cuenta como «asignado» y la pantalla lo dice.
+ */
+export const PREFIJO_PISO = 'piso:';
+export const esPiso = (vendedor: string | null): boolean => !!vendedor && vendedor.startsWith(PREFIJO_PISO);
 
 export interface ObjetivoParticipante {
   promo_id: string;
@@ -122,14 +156,27 @@ export interface PromoVenta extends DesglosePromo {
   promo_id: string;
   code: string;
   nombre: string;
-  /** Suma de los objetivos (fijados o dinámicos) dentro del filtro; `null` = nadie tiene. */
+  /**
+   * El objetivo con que se mide la promoción: el GLOBAL si lo tiene y la vista no tiene filtros (`[MKT.71]`); si no, la
+   * suma de los objetivos (fijados o dinámicos) dentro del filtro. `null` = nadie tiene.
+   */
   objetivo: number | null;
+  /** `[MKT.71]` De dónde sale `objetivo`: el global o la suma de los renglones; `null` sin objetivo. */
+  objetivo_fuente: 'global' | 'renglones' | null;
+  /** `[MKT.71]` La suma de los renglones dentro del filtro (aunque mande el global: se ven los dos). */
+  objetivo_renglones: number | null;
+  /** `[MKT.71]` El global guardado, en paquetes a la semana (con o sin filtro, para verlo y editarlo); `null` = no tiene. */
+  objetivo_global_semanal: number | null;
   /** paquetes ÷ objetivo (sin tope: aquí se ve cuánto se pasó); `null` sin objetivo. */
   avance: number | null;
   semaforo: Semaforo | null;
   por_canal: Array<DesglosePromo & { canal: Canal }>;
   por_sucursal: Array<DesglosePromo & { warehouse_code: string; nombre: string; zona: string; objetivo: number | null; avance: number | null; semaforo: Semaforo | null }>;
   por_participante: ParticipantePromo[];
+  /** `[MKT.58]` La última venta de la promoción (cualquier canal); `null` = sin dato. */
+  ultima_venta: string | null;
+  /** `[MKT.58]` Dónde vendió en el periodo o en las 4 semanas anteriores (las vigentes sin venta dicen dónde vendían). */
+  vendia_en: string[];
 }
 
 export interface PromoDeVendedor {
@@ -316,6 +363,7 @@ export function armarRankings(p: {
   };
 
   const dineroO = (pr: PromoBase, v: number) => (pr.productos.length ? r2(v) : null);
+  const sinFiltro = !filtro.canal && !filtro.sucursal && !filtro.zona;
   // `[MKT.47]` Vigente sin venta en el filtro: entra con 0 si alguno de sus canales y sucursales cae en él.
   const vigenteEnFiltro = (pr: PromoBase): boolean => {
     if (!pr.canales) return false;
@@ -327,12 +375,19 @@ export function armarRankings(p: {
   };
   const promosVenta: PromoVenta[] = promos.filter((pr) => porPromo.has(pr.code) || vigenteEnFiltro(pr)).map((pr) => {
     const a = porPromo.get(pr.code) ?? { total: nuevo(), canal: new Map<Canal, Acc>(), suc: new Map<string, Acc>() };
-    const objetivo = objPromo.get(pr.promo_id) ?? null;
+    // `[MKT.71]` El global es de TODA la promoción: con un filtro de canal, sucursal o zona no se puede partir, y manda
+    // la suma de los renglones de ese filtro.
+    const renglones = objPromo.get(pr.promo_id) ?? null;
+    const global = sinFiltro && pr.objetivo_global && pr.objetivo_global.periodo > 0 ? pr.objetivo_global.periodo : null;
+    const objetivo = global ?? renglones;
     const avance = avanceDe(a.total.paquetes, objetivo);
     return {
       promo_id: pr.promo_id, code: pr.code, nombre: pr.nombre,
       paquetes: a.total.paquetes, dinero: dineroO(pr, a.total.dinero),
       objetivo, avance, semaforo: semaforo(avance),
+      objetivo_fuente: global !== null ? ('global' as const) : renglones !== null ? ('renglones' as const) : null,
+      objetivo_renglones: renglones,
+      objetivo_global_semanal: pr.objetivo_global?.semanal ?? null,
       por_canal: CANALES.filter((c) => a.canal.has(c)).map((c) => ({ canal: c, paquetes: a.canal.get(c)!.paquetes, dinero: dineroO(pr, a.canal.get(c)!.dinero) })),
       por_sucursal: [...a.suc.entries()].map(([w, x]) => {
         const obj = objSuc.get(`${pr.promo_id}|${w}`) ?? null;
@@ -343,6 +398,10 @@ export function armarRankings(p: {
         };
       }).sort((x, y) => y.paquetes - x.paquetes || x.warehouse_code.localeCompare(y.warehouse_code)),
       por_participante: participantesDe(pr),
+      ultima_venta: pr.ultimas
+        ? (pr.ultimas.filter((u) => enFiltro(filtro, u.canal, u.warehouse_code, sucursales)).map((u) => u.fecha).sort().pop() ?? null)
+        : (pr.ultima_venta ?? null),
+      vendia_en: [...(pr.sucursales ?? [])].sort(),
     };
   }).sort((x, y) => y.paquetes - x.paquetes || (y.dinero ?? -1) - (x.dinero ?? -1) || x.nombre.localeCompare(y.nombre, 'es'));
 
@@ -386,7 +445,8 @@ export function armarRankings(p: {
 
   const mostrador = !filtro.canal || filtro.canal === 'mostrador'
     ? conPromo.filter(([, t]) => t.canal === 'mostrador').reduce((a, [, t]) => ({
-      tickets_con_promo: a.tickets_con_promo + 1, tickets_asignados: a.tickets_asignados + (t.vendedor !== null ? 1 : 0),
+      // `[MKT.58]` El piso no es una persona: un ticket cargado al piso NO está asignado.
+      tickets_con_promo: a.tickets_con_promo + 1, tickets_asignados: a.tickets_asignados + (t.vendedor !== null && !esPiso(t.vendedor) ? 1 : 0),
     }), { tickets_con_promo: 0, tickets_asignados: 0 })
     : null;
 

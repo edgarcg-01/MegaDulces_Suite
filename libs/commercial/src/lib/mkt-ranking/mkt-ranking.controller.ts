@@ -5,9 +5,10 @@ import { MktRankingService, esIdPromo, SIN_PROVEEDOR } from './mkt-ranking.servi
 import type { PromoDto, ObjetivoDto, IncentivoDto, Quien } from './mkt-ranking.service';
 import { esCanal, type Canal } from './mkt-ranking.logic';
 
-interface AuthedRequest { user?: { id?: string; username?: string } }
+/** `[MKT.59]` El id de la sesión viaja en `sub` (JwtPayloadSesion, login-core.ts); `id` no viene en el token. */
+interface AuthedRequest { user?: { sub?: string; id?: string; username?: string } }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const quien = (req: AuthedRequest): Quien => ({ id: req?.user?.id, username: req?.user?.username });
+const quien = (req: AuthedRequest): Quien => ({ id: req?.user?.sub ?? req?.user?.id, username: req?.user?.username });
 /** `[MKT.22]` El id de una promo: UUID de su renglón o `k-<código>` (promo de Kepler sin renglón todavía). */
 const idPromo = (id: string | undefined): string => {
   const v = String(id ?? '').trim();
@@ -59,7 +60,25 @@ export class MktRankingController {
     @Query('semana') semana?: string, @Query('canal') canal?: string, @Query('sucursal') sucursal?: string, @Query('zona') zona?: string,
     @Query('desde') desde?: string, @Query('hasta') hasta?: string,
   ): ReturnType<MktRankingService['venta']> {
-    // Un filtro inválido se rechaza: un ranking vacío que parezca real es peor que un 400.
+    const q = this.filtroVenta(canal, sucursal, zona, desde, hasta);
+    return this.service.venta(semana, q.filtro, q.rango);
+  }
+
+  /** `[MKT.58]` Lo que la pantalla pide aparte (cuesta más): las promociones no activas y la actividad de TODOS los vendedores. */
+  @Get('venta/complemento')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_VER)
+  @ApiOperation({ summary: 'Promociones de Kepler sin venta en el periodo ni en sus 4 semanas previas, y los tickets de cada vendedor (todo producto)' })
+  complemento(
+    @Query('semana') semana?: string, @Query('canal') canal?: string, @Query('sucursal') sucursal?: string, @Query('zona') zona?: string,
+    @Query('desde') desde?: string, @Query('hasta') hasta?: string,
+  ): ReturnType<MktRankingService['complemento']> {
+    const q = this.filtroVenta(canal, sucursal, zona, desde, hasta);
+    return this.service.complemento(semana, q.filtro, q.rango);
+  }
+
+  /** La FORMA de los filtros de `venta` y `complemento` (el significado lo revisa el servicio). Un filtro inválido es 400: un ranking vacío que parezca real es peor. */
+  private filtroVenta(canal?: string, sucursal?: string, zona?: string, desde?: string, hasta?: string):
+    { filtro: { canal: Canal | null; sucursal: string | null; zona: string | null }; rango?: { desde: string; hasta: string } } {
     if (canal && !esCanal(canal)) throw new BadRequestException('El canal no es válido');
     if (sucursal && !/^\d{2}$/.test(sucursal)) throw new BadRequestException('La sucursal no es válida');
     // `[MKT.51]` El rango libre: aquí sólo la FORMA; el significado (orden, futuro, máximo de días) lo revisa el servicio.
@@ -68,7 +87,7 @@ export class MktRankingController {
     if (hasta && !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) throw new BadRequestException('La fecha «hasta» no es válida, usa AAAA-MM-DD');
     const z = String(zona ?? '').trim();
     if (z.length > 100) throw new BadRequestException('La zona no es válida');
-    return this.service.venta(semana, { canal: canal ? (canal as Canal) : null, sucursal: sucursal || null, zona: z || null }, desde && hasta ? { desde, hasta } : undefined);
+    return { filtro: { canal: canal ? (canal as Canal) : null, sucursal: sucursal || null, zona: z || null }, rango: desde && hasta ? { desde, hasta } : undefined };
   }
 
   // ─────────── proveedor de la promoción (`[MKT.24]`) ───────────
@@ -150,6 +169,14 @@ export class MktRankingController {
   @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
   guardarObjetivos(@Param('id') id: string, @Body() body: { items: ObjetivoDto[] }, @Req() req: AuthedRequest): ReturnType<MktRankingService['guardarObjetivos']> {
     return this.service.guardarObjetivos(idPromo(id), body?.items ?? [], quien(req));
+  }
+
+  /** `[MKT.71]` El objetivo GLOBAL de la promoción (paquetes a la semana); `null` o vacío lo quita. */
+  @Put('promos/:id/objetivo-global')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'Fija o quita el objetivo global de una promoción (aparte de los objetivos por sucursal, canal y ruta)' })
+  guardarObjetivoGlobal(@Param('id') id: string, @Body() body: { objetivo_semanal?: number | string | null }, @Req() req: AuthedRequest): ReturnType<MktRankingService['guardarObjetivoGlobal']> {
+    return this.service.guardarObjetivoGlobal(idPromo(id), body?.objetivo_semanal ?? null, quien(req));
   }
 
   @Post('objetivos/sugerir')

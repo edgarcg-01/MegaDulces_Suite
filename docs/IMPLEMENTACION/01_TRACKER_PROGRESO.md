@@ -6,6 +6,7 @@
 > **Índice navegable** — 3928 KB, 16916 líneas, 78 secciones.
 > **Índice navegable** — 3909 KB, 16895 líneas, 78 secciones.
 > **Índice navegable** — 3934 KB, 16919 líneas, 78 secciones.
+> **Índice navegable** — 4021 KB, 17268 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -292,6 +293,81 @@
 | 16755 | 16804 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
 | 16805 | 16856 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
 | 16857 | 17009 | 155 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 227 | 5104 | 1104 | 🎯 EN PROGRESO |
+| 5121 | 5158 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 5159 | 5192 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 5193 | 5277 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 5278 | 5381 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 5382 | 5448 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5449 | 5552 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5553 | 5636 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5637 | 5806 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5807 | 5869 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 5870 | 5942 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 5943 | 5994 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 5995 | 7014 | 323 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 7015 | 7028 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 7029 | 7053 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 7054 | 7076 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 7077 | 7115 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 7116 | 8149 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 8150 | 8334 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 8335 | 8377 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 8378 | 8455 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 8456 | 8549 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 8550 | 8685 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8686 | 8702 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8703 | 8757 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8758 | 8825 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8826 | 9078 | 20 | Fase CH — Checadores / Control de asistencia |
+| 9079 | 9144 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 9145 | 9172 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 9173 | 9339 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 9340 | 9368 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 9369 | 9775 | 213 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9776 | 9838 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9839 | 9968 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9969 | 10031 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 10032 | 10192 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 10193 | 10263 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 10264 | 10312 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 10313 | 10345 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 10346 | 11414 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 11415 | 11546 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 11547 | 11600 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 11601 | 11640 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11641 | 11693 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11694 | 11760 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11761 | 11923 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11924 | 12207 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 12208 | 12375 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 12376 | 14806 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14807 | 14815 | 1 | Fase RR — Ventas por ruta |
+| 14816 | 15135 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 15136 | 15146 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 15147 | 15167 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 15168 | 15178 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 15179 | 15190 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 15191 | 15250 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 15251 | 15678 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15679 | 15693 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15694 | 15735 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15736 | 15903 | 85 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15904 | 15935 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15936 | 16241 | 104 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 16242 | 16319 | 108 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 16320 | 16342 | 7 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 16343 | 16464 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16471 | 16480 | 1 | 📝 Convenciones |
+| 16481 | 16520 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16521 | 16539 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16540 | 16592 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16593 | 17043 | 197 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 17044 | 17074 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 17075 | 17096 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17097 | 17146 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17147 | 17198 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17199 | 17358 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -17105,6 +17181,13 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
 - [ ] 🧪 `[MKT.29]` **Rutas por camioneta** en el ranking de promociones, y **una sola respuesta de «quién trabaja la ruta»** para el ranking y `/comercial/ventas-por-ruta` (pedido de David, 2026-11-18; supera la parte de Rutas de `[MKT.28]`). La venta de cada camioneta de ruta directa sale del push (`analytics.v_route_sales_lines`, la misma fuente de Ventas por ruta y del motor de comisiones RD, contrastada contra el Excel: 312 celdas, razón 1.0001, `FASE_RD` §2.4a) y su sucursal de `wincaja.branches` (21–28 → 01, 501–505 → 06). Medido en prod (sólo lectura): misma unidad que Kepler (966/971 SKU); **no duplica** `06:30001` (gemelos por renglón 521/2,484 contra 418 del placebo → se suma); push único desde septiembre; 115 ms la semana. Semana 46: Rutas pasa de **1 participante / 27 piezas** a **10 / 159**. El nombre: comisión (`commission_route_config`) → asignación de la Suite (vecinal por `erp_*`; RD por el número de su etiqueta, porque 0 de 15 tienen `erp_*`) → nombre de persona de Kepler → «sin chofer» (nuevo archivo `libs/commercial/src/lib/rutas/quien-trabaja-la-ruta.ts`; reemplaza `routeDrivers` y `vendedoresAsignados`, ADR-056). Efecto medido sobre 17 rutas: ningún nombre de comisión cambia; 5 rutas pasan de «sin chofer» a la asignación (505, 1V001, 1V003, 1V004, 3V001); 2V005 cambia del nombre de Kepler a la persona asignada (distinta); en el ranking 1V002 pasa a la comisión y la asignada se ve aparte. ⚠️ Conflictos de captura para Comercial: 21 y 1V002 (comisión ≠ asignación), 2V005 (Kepler ≠ asignación), 505 sin chofer de comisión, «RUTA 501» y «502» duplicadas. Pruebas: rutas 13 (nuevas), dominio 96 en total (+7 MKT.29), componente +1, PDF +1; 3 mutaciones → 9 rojos. **NO MEDIDO:** pantalla viva; Incentivos con canal Rutas sigue sin las camionetas (pendiente con nombre).
 - [ ] 🧪 `[MKT.30]` **Dos rankings que no se mezclan** en `/mkt/ranking` (David, 2026-11-18/19; maqueta v14): **Ranking de promociones** = TODA la venta de la semana en los 4 canales, más vendida primero, con filtros canal · sucursal · zona (sin zona = «Sin zona»), y la promo abre dónde se vendió (canal, sucursal, zona); **Ranking de vendedores** = sólo lo que se le CARGÓ a cada uno (Sucursales: lo que la cajera asignó en su arqueo; Ruta vecinal, Ruta directa, Telemarketing), con precio por paquete y total; lo no asignado se cuenta aparte, no se reparte. Botón **Objetivos**: el objetivo por sucursal de cada promo en un panel (PUT de siempre). Endpoint nuevo de sólo lectura `GET /commercial/mkt-ranking/venta` (`MKT_AGREEMENTS_VER`, sin claves nuevas); reglas en `mkt-venta.logic.ts`. Se conservan la pistola (`[MKT.27]`) y el proveedor (`[MKT.24]`) en el buscador. Pruebas: lógica 11, servicio 12, pantalla 15, PDF 4; 4 mutaciones → rojo; `check:pantalla` 0 fallas. **NO MEDIDO:** pantalla viva y tiempo en prod (prod no respondía el 2026-11-19); arranque de la API (método nuevo en el controlador, sin cambiar el constructor). D3 (orden por volumen) la decidió David el 2026-11-19 («desarróllalo»). §6m.
 - [ ] 🧪 `[MKT.31]` **Dinero de cada promoción** = lo cobrado de los productos que la activan en los tickets donde se aplicó (`v_kepler_sales_lines.importe`, con impuestos; D1), «sin dato» si no hay producto identificado (D2), sin repetir un producto que active dos promos en los totales; en Ruta directa, el importe del push por folio. C0 medido en mostrador (2026-11-18, semana 46: $111,337.44, árbitro `kdm1.c16` 0.012 %). **NO MEDIDO y declarado en la pantalla y el PDF** (`DINERO_CONTRASTADO`): Ruta vecinal, Ruta directa y Telemarketing (éste puede traer descuento de documento `kdm1.c13`) — se contrasta antes del merge (decisión de David, 2026-11-19). Promos de marca: sigue siendo un piso (D5 abierta). §6k, §6m.
+- [ ] 🧪 `[MKT.32]`–`[MKT.56]` viven en `FASE_MKT_ANEXO_ACUERDOS_PROVEEDOR.md` y `FASE_MKT_RANKING_PROMOCIONES.md` §6k–§6r (no se copiaron aquí).
+- [ ] 🧪 `[MKT.57]`/`[MKT.60]`/`[MKT.61]`/`[MKT.63]`/`[MKT.65]`/`[MKT.66]` Sell-out para Mercadotecnia: un solo generador, unidad elegida, «Agregar al Excel», hoja «Dejaron de comprar». Commits locales (2026-12-03/04). docs/IMPLEMENTACION/FASES/FASE_MKT_RANKING_PROMOCIONES.md §6s y FASE_G_ANEXO_REPORTES_UNIDADES_CLIENTES_2026-12-03.md
+- [ ] 🧪 `[MKT.58]` Vistas de Promociones (Activas · Vigentes · No activas · Vendedores), mostrador al piso, «Sin promociones» y «Sin venta en su canal» desde la plantilla de rutas (2026-12-01/04). docs/IMPLEMENTACION/FASES/FASE_MKT_RANKING_PROMOCIONES.md §6s y FASE_G_ANEXO_REPORTES_UNIDADES_CLIENTES_2026-12-03.md
+- [ ] 🧪 `[MKT.59]` Reporte de Promociones armado por quien lo saca; quien firma sale de `sub` del token (2026-12-02). docs/IMPLEMENTACION/FASES/FASE_MKT_RANKING_PROMOCIONES.md §6s y FASE_G_ANEXO_REPORTES_UNIDADES_CLIENTES_2026-12-03.md
+- [ ] 🧪 `[MKT.64]` Cajas del producto que activa la promoción (toda su venta) en el API y como columna del reporte (2026-12-03). docs/IMPLEMENTACION/FASES/FASE_MKT_RANKING_PROMOCIONES.md §6s y FASE_G_ANEXO_REPORTES_UNIDADES_CLIENTES_2026-12-03.md
+- [ ] 🧪 `[MKT.67]` Menú de MKT: Ranking · Acuerdos · Sell-out (pendiente del PM, D6). `[MKT.68]` códigos de promoción libres y ocupados, con la venta de ruta (D7). `[MKT.69]` el sell-out en /mkt/sell-out, sin copia (2026-12-04). docs/IMPLEMENTACION/FASES/FASE_MKT_RANKING_PROMOCIONES.md §6s y FASE_G_ANEXO_REPORTES_UNIDADES_CLIENTES_2026-12-03.md
+- [ ] 🧪 `[MKT.70]` «Objetivos» arriba en el panel de la promoción. `[MKT.71]` Objetivo global de la promoción (migración `20261204124625`, aplicada sólo en local) + pulido de la sección (2026-12-04). docs/IMPLEMENTACION/FASES/FASE_MKT_RANKING_PROMOCIONES.md §6s y FASE_G_ANEXO_REPORTES_UNIDADES_CLIENTES_2026-12-03.md
 
 ---
 
