@@ -190,6 +190,50 @@ export function candadosDelDia(
   return null;
 }
 
+/**
+ * `[CB.62.25]` **La solicitud de Finanzas que se CONTINÚA en vez de frenarse.**
+ *
+ * ⭐ Es el único caso en que «ya hay un documento de Finanzas» no significa «no se escribe encima». Una
+ * solicitud `X-A-15` es una **provisión abierta**: su gasto `X-A-10` no compite con ella, la **cierra**
+ * (`KeplerGastoSinkAdapter` la clona y la deja en `F` con saldo 0, y es idempotente por esa solicitud).
+ * Escribirle su gasto no duplica nada: **completa el documento que alguien dejó a medias**.
+ *
+ * ⛔ Pero el escritor de la solicitud es idempotente **por la marca de la Suite**, y las de Finanzas no la
+ * traen: si se deja pasar el día sin decir cuál adoptar, el paso 1 escribe una **segunda** solicitud. Por eso
+ * esta función no devuelve «sí, pasá»: devuelve **cuál folio adoptar**, y quien no lo use no puede continuar.
+ *
+ * Cuatro condiciones, y si falla UNA devuelve `null` (cerrado por defecto):
+ *   1. **ningún** cargo del día tiene su `X-D-26` — si ya hay pagos, el día no está intacto;
+ *   2. **ninguna** referencia es un GASTO (`c4 = 10`): un gasto ya consumió su solicitud, y ahí sí se escribiría encima;
+ *   3. **una sola** solicitud cubre el día — con dos no se elige a dedo cuál continuar;
+ *   4. **todas** las comisiones del día apuntan a esa solicitud: si cubre la mitad, no es el documento de este día.
+ *
+ * *Medido el 2026-12-04 con la ventana de 75 días: de los 44 días que el candado frenaba, **16 son esto**
+ * — $7,926.53 en solicitudes correctas que nadie convirtió en gasto, el montón más grande y el único en el
+ * que no hay nada mal.* No confunde «incompleto» con «equivocado»: borrarlas destruiría trabajo bueno.
+ */
+export function solicitudQueSeContinua(
+  cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_pago' | 'kepler_gasto'>[],
+): { folio: string; comisiones: number } | null {
+  if (!cargos.length) return null;
+  // 1 · el día tiene que estar intacto: un solo pago capturado y ya no es «sólo una provisión abierta».
+  if (cargos.some((c) => c.kepler_pago)) return null;
+
+  const comisiones = cargos.filter((c) => c.tipo === 'comision');
+  if (!comisiones.length) return null;
+
+  const refs = comisiones.map((c) => String(c.kepler_gasto ?? '').trim()).filter(Boolean);
+  // 2 · cualquier referencia que no sea una solicitud (un gasto, o algo que no sabemos leer) cierra la puerta.
+  if (refs.some((r) => !r.startsWith('solicitud '))) return null;
+  // 4 · todas las comisiones del día apuntan a un documento, no sólo algunas.
+  if (refs.length !== comisiones.length) return null;
+  // 3 · y es UNA sola.
+  const folios = [...new Set(refs.map((r) => r.slice('solicitud '.length).trim()))];
+  if (folios.length !== 1 || !folios[0]) return null;
+
+  return { folio: folios[0], comisiones: comisiones.length };
+}
+
 /** La póliza vive en una tabla por mes (`kdc2AAMM`); el nombre sale de una fecha validada, no de texto libre. */
 export function tablaPoliza(fecha: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new Error(`fecha inválida para la póliza: ${fecha}`);
