@@ -26,7 +26,7 @@ const persona = (over: Partial<PersonaFila> = {}): PersonaFila =>
 let llamadas: unknown[][] = [];
 let respuesta: () => Observable<unknown> = () => of({});
 
-const montar = async (opts: { permiso?: boolean; yo?: string } = {}): Promise<ComponentFixture<PersonaDetalleComponent>> => {
+const montar = async (opts: { permiso?: boolean; yo?: string; escribe?: boolean } = {}): Promise<ComponentFixture<PersonaDetalleComponent>> => {
   llamadas = [];
   const api = new Proxy({} as Record<string, unknown>, {
     get: (_t, k: string) => {
@@ -47,7 +47,7 @@ const montar = async (opts: { permiso?: boolean; yo?: string } = {}): Promise<Co
   }).compileComponents();
   const fix = TestBed.createComponent(PersonaDetalleComponent);
   fix.componentRef.setInput('persona', persona());
-  fix.componentRef.setInput('puedeEscribir', true);
+  fix.componentRef.setInput('puedeEscribir', opts.escribe ?? true);
   fix.detectChanges();
   return fix;
 };
@@ -245,5 +245,22 @@ describe('[AU.34] la ficha no pierde lo editado', () => {
     expect(soloCambioElUsuario(persona(), persona({ username: 'prueba_dos', nombre: 'Otro' }))).toBe(false);
     expect(soloCambioElUsuario(persona(), persona({ id: 'p2', username: 'prueba_dos' }))).toBe(false);
     expect(soloCambioElUsuario(null, persona())).toBe(false);
+  });
+});
+
+describe('[AU.47] quien sólo consulta (la encargada) no ve la cuenta de otra persona', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('sin administrar cuentas: ni pestaña «Acceso» ni bloque «Cuenta»', async () => {
+    const fix = await montar({ escribe: false });
+    expect(fix.componentInstance.pestanas().map((p) => p.value)).not.toContain('acceso');
+    expect(texto(fix)).not.toContain('Cuenta: usuario, contraseña y sesiones');
+    expect(boton(fix, 'Cerrar sesiones')).toBeFalsy();
+  });
+
+  it('quien administra cuentas sí los ve (control: la prueba de arriba puede fallar)', async () => {
+    const fix = await montar({ escribe: true });
+    expect(fix.componentInstance.pestanas().map((p) => p.value)).toContain('acceso');
+    expect(texto(fix)).toContain('Cuenta: usuario, contraseña y sesiones');
   });
 });

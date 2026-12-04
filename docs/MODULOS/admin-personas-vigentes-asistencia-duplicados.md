@@ -112,8 +112,25 @@ horario, que aparece en «Completar usuarios» y sale con perfil, y que con cont
 negativas en rojo (sin el freno de duplicado; sin activar la invitada). Con la semilla local: la encargada de prueba ve
 2 personas en 25 ms; «Completar usuarios» en 3 ms.
 
+## La encargada no ve la parte de accesos
+
+`[AU.47]`
+
+**El problema.** La encargada tenía tres llaves de Administración y con ellas veía «Perfiles y permisos» y, en la ficha
+de cualquiera de su sucursal, la pestaña «Acceso» y el bloque «Cuenta» (perfil, usuario, sesiones). Sólo de lectura,
+pero no le corresponde.
+
+**La solución.** Medido en prod antes de quitar nada: Perfiles, 0 visitas en 60 días → se quita `ROLES_VER` (migración
+`20261204095848`). Personas sí la usa (15 de 60 días: es como ve a su gente, `[AU.1]`) → se queda, pero la ficha ya no
+le ofrece «Acceso» ni «Cuenta» si no administra cuentas. Control de ruta es de Comercial y lo usa → no se toca.
+
+**Cómo se probó.** La migración, dos veces y deshecha, en una transacción local; aplicada sólo en local. La ficha, con y
+sin permiso de administrar cuentas, con prueba negativa en rojo. Con la API local y sesión nueva de la encargada de
+prueba: ya no trae `ROLES_VER` y su lista de personas responde.
+
 ## Lo que falta
 
+- **Aplicar la migración `20261204095848` en prod** (quita `ROLES_VER` a `encargado_tienda`): la autoriza Edgar.
 - **Repartir `HR_PREREGISTRO_CAPTURAR`** a encargados y auxiliares en prod: lo decide Edgar (regla 20). Sin eso nadie
   ve Sucursal › Personal.
 - La entrada de ayuda contextual de la pantalla (el diccionario lo está tocando otra sesión).

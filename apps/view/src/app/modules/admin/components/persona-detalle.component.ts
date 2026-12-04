@@ -252,6 +252,8 @@ export function soloCambioElUsuario(antes: PersonaFila | null | undefined, ahora
         }
         <!-- [AU.43] La CUENTA (usuario, contraseña, sesiones) va al final y plegada: se usa poco y ocupaba la mitad de
              arriba de cada ficha. En un ALTA va abierta: ahí usuario y contraseña son obligatorios. No se quitó nada. -->
+        <!-- [AU.47] Sólo quien administra cuentas: usuario y sesiones de otra persona no son de quien sólo consulta. -->
+        @if (puedeEscribir) {
         <details class="pd-blk pd-cuenta" [open]="!persona">
           <summary class="pd-cuenta-h">
             <span class="pd-cuenta-t">Cuenta: usuario, contraseña y sesiones</span>
@@ -422,10 +424,11 @@ export function soloCambioElUsuario(antes: PersonaFila | null | undefined, ahora
           }
 
         </details>
+        }
       }
 
       <!-- ── 2. QUÉ ABRE ────────────────────────────────────────────────── -->
-      @if (pestana() === 'acceso') {
+      @if (pestana() === 'acceso' && puedeEscribir) {
         <section class="pd-blk">
           <label class="pd-lbl" for="pd-ttl">Duración de la sesión</label>
           <p-select inputId="pd-ttl" [options]="sesionOpts" [ngModel]="fTtl()"
@@ -691,7 +694,14 @@ export class PersonaDetalleComponent implements OnChanges {
   private perms = inject(PermissionsService);
 
   @Input() persona: PersonaFila | null = null;
-  @Input() puedeEscribir = false;
+  /**
+   * Señal y no campo: las pestañas (`computed`) dependen de ella. `[AU.47]` La pestaña «Acceso» y el bloque «Cuenta»
+   * sólo se ofrecen a quien administra cuentas (USUARIOS_GESTIONAR): la encargada de sucursal ve a su gente con
+   * USUARIOS_VER, pero el perfil, el usuario y las sesiones de otra persona no son de su incumbencia.
+   */
+  private readonly escribe = signal(false);
+  @Input() set puedeEscribir(v: boolean) { this.escribe.set(!!v); }
+  get puedeEscribir(): boolean { return this.escribe(); }
   /** Se guardó la ficha: la lista recarga y el cajón cierra. */
   @Output() guardado = new EventEmitter<string>();
   /** Se guardó algo de adentro (acceso, alcance): avisa y el cajón SIGUE abierto. */
@@ -805,7 +815,7 @@ export class PersonaDetalleComponent implements OnChanges {
     const expediente = this.puedeVerExpediente();
     return [
       { label: 'Persona', value: 'persona' },
-      { label: 'Acceso', value: 'acceso' },
+      ...(this.escribe() ? [{ label: 'Acceso', value: 'acceso' }] : []),
       { label: 'Datos', value: 'datos' },
       ...(ver ? [{ label: 'Asistencia', value: 'asistencia' }] : []),
       ...(expediente ? [{ label: 'Expediente', value: 'expediente' }] : []),
