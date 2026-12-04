@@ -10,7 +10,7 @@
  * además tiene límite 0, le falta el dato.
  *
  * *Medido en prod el 2026-12-04, TELEMARK de 30 días, sin cancelados:* de **332** clientes con
- * pedido, **215** tienen límite, **64** no tienen ni límite ni plazo (son de contado: su 0 está
+ * pedido, **215** tienen límite, **65** no tienen ni límite ni plazo (son de contado: su 0 está
  * **bien** y no se listan), y **52** tienen plazo con límite 0 — ésos son el hueco real.
  *
  * ⭐ **El control que valida el discriminador:** de los 215 **con** límite, **213 tienen plazo

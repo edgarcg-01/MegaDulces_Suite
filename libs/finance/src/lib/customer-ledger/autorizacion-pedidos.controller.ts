@@ -37,7 +37,7 @@ export class AutorizacionPedidosController {
    * el motor automatico dice que no: la condicion 1 manda a bandeja todo pedido de un cliente sin limite.
    *
    * Medido en prod el 2026-12-04: de 332 clientes con pedido en 30 dias, 52 tienen plazo con limite 0.
-   * Los 64 de contado NO se listan --su cero es correcto-- pero se CUENTAN en el resumen, para declarar
+   * Los 65 de contado NO se listan --su cero es correcto-- pero se CUENTAN en el resumen, para declarar
    * que quedo fuera (ADR-056).
    *
    * Usa el permiso que YA esta repartido a 14 personas en vez de inventar una clave nueva: una clave

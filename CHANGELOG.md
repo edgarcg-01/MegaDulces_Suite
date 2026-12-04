@@ -13,7 +13,7 @@
 - La razón **número uno** por la que un pedido de telemarketing no puede autorizarse solo es que su cliente **no tiene límite de crédito capturado en Kepler**. Hasta hoy eso se sabía mirando pedido por pedido, o pidiendo una lista por fuera del sistema.
 - Ahora es un cuarto apartado de Cartera, **«Sin límite»**: dice cuántos clientes son y cuántos de sus pedidos quedan detenidos por eso, ordenados por quién pide más, y desde cada renglón se abren sus pedidos detenidos. Lo ve quien ya puede autorizar: no hubo que repartir un permiso nuevo.
 - **No se captura desde aquí, y se dice.** El límite se pone en Kepler —la Suite no escribe el padrón de clientes—, así que la pantalla señala a quién le falta y dónde se corrige, sin ofrecer un botón que no haría nada.
-- Un límite en cero **no siempre es un hueco**: un cliente de contado no necesita límite. La lista usa el plazo para distinguirlos, y **cuenta aparte** a los de contado que dejó fuera, para que nadie la lea como si se hubiera quedado corta. De 332 clientes con pedido en los últimos 30 días: 215 tienen límite, 64 son de contado y **52 son el hueco real**.
+- Un límite en cero **no siempre es un hueco**: un cliente de contado no necesita límite. La lista usa el plazo para distinguirlos, y **cuenta aparte** a los de contado que dejó fuera, para que nadie la lea como si se hubiera quedado corta. De 332 clientes con pedido en los últimos 30 días: 215 tienen límite, 65 son de contado y **52 son el hueco real**.
 - La fecha de la lectura del ERP se muestra, y es **la misma** que usa la bandeja de pedidos: dos relojes distintos del mismo dato terminan contradiciéndose.
 
 ### Fixed — Buzones de correo: la pantalla tenía dos piezas que no se pintaban (OBS.0.5 · 2026-12-04)

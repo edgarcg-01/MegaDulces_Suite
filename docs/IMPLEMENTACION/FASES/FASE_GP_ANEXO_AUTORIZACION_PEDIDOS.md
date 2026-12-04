@@ -1080,10 +1080,10 @@ discriminador es el **plazo** (`kdud.c16`): quien tiene plazo opera a crédito, 
 límite 0, le falta el dato.
 
 Medido en prod el 2026-12-04 (TELEMARK, 30 días, sin cancelados): de **332** clientes con pedido,
-**215** tienen límite, **64** no tienen ni límite ni plazo (contado) y **52** tienen plazo con límite
+**215** tienen límite, **65** no tienen ni límite ni plazo (contado) y **52** tienen plazo con límite
 0 — ésos son el hueco real.
 
-⭐ **El control que valida el discriminador:** de los 215 **con** límite, **213 tienen plazo (99.1 %)**.
+⭐ **El control que valida el discriminador:** de los 215 **con** límite, **213 tienen plazo (99.1 %)**. ⭐ **Y el SQL dejó de ser sólo texto afirmado por una prueba: se EJECUTÓ contra prod** (sólo lectura, `system_identifier` 7688376744939610156) el 2026-12-04 a las 10:46, con el SQL leído del propio servicio: **332 clientes · 215 con límite · 213 de ésos con plazo (99.1 %) · 65 de contado · 52 el hueco**. Las once pruebas del servicio afirman sobre el TEXTO del SQL y **ninguna lo había corrido**: así se cazó que el conteo de contado publicado era **64 y son 65** (215 + 65 + 52 = 332 cierra; con 64 no cerraba).
 Límite y plazo van juntos, así que «plazo sin límite» es una anomalía, no un diseño.
 
 ⛔ **Y la salida fácil sigue descartada:** ninguno de los 52 tiene el límite capturado en otra
