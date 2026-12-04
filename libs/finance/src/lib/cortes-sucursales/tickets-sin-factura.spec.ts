@@ -14,13 +14,14 @@
  */
 import {
   DIAS_DE_GRACIA, SQL_FACTURAS_DE_LOS_TICKETS, SQL_TICKETS_SIN_FACTURA, VENTANA_GLOBAL_DIAS, armarTicketsSinFactura,
-  clasificarTicket, diasEntre, documentoDelTicket, importeDeClase, indexarFacturas, llaveTicket,
+  clasificarTicket, costoUtil, diasEntre, documentoDelTicket, importeDeClase, indexarFacturas, llaveTicket,
   parametrosFacturasDeLosTickets, parametrosTicketsSinFactura, resumirTicketsSinFactura,
   type ReferenciaCruda, type RenglonTicketCrudo, type TicketSinFacturaCrudo,
 } from './tickets-sin-factura';
 
 const HOY = '2026-12-01';
-const ren = (...importes: number[]): RenglonTicketCrudo[] => importes.map((i, k) => ({ r: k + 1, q: 1, p: 1, i }));
+/** Renglones con producto y costo estándar en la ficha (lo normal: 0 de 2,264 convertibles sin costo fuera de los 6 de CSU.35c). */
+const ren = (...importes: number[]): RenglonTicketCrudo[] => importes.map((i, k) => ({ r: k + 1, q: 1, p: 1, i, s: `9000${k + 1}`, k: '10.5' }));
 const crudo = (x: Partial<TicketSinFacturaCrudo>): TicketSinFacturaCrudo => ({
   sucursal: '03', caja: '1', folio: '0000000', fecha: '2026-03-13', estado: 'A', total: '0', saldo: '0', iva: '0', ieps: '0', renglones: [], ...x,
 });
@@ -82,7 +83,7 @@ describe('[CSU.35] qué se puede hacer con un ticket sin factura', () => {
   });
 
   it(`la gracia es de ${DIAS_DE_GRACIA} días: el 28-nov ya se propone el 1-dic, el 29-nov todavía no`, () => {
-    const base = { total: 10, saldo: 10, renglones: 1, en_factura: 0, c24_cero: 0, a_medias: 0, importe_renglones: 10 };
+    const base = { total: 10, saldo: 10, renglones: 1, en_factura: 0, c24_cero: 0, a_medias: 0, importe_renglones: 10, sin_costo: [] };
     expect(clasificarTicket({ ...base, fecha: '2026-11-28' }, HOY)).toBe('convertible');
     expect(clasificarTicket({ ...base, fecha: '2026-11-29' }, HOY)).toBe('reciente');
   });
@@ -100,7 +101,80 @@ describe('[CSU.35] qué se puede hacer con un ticket sin factura', () => {
 
   it('los renglones pueden llegar como texto json', () => {
     const [t] = armarTicketsSinFactura([crudo({ total: '10', saldo: '10', renglones: JSON.stringify(ren(10)) })], [], HOY);
-    expect(t).toMatchObject({ clase: 'convertible', renglones: 1 });
+    expect(t).toMatchObject({ clase: 'convertible', renglones: 1, sin_costo: [] });
+  });
+});
+
+/**
+ * `[CSU.35c]` Casos REALES de la 03, medidos en prod el 2026-12-04 (`kdii` del ODS, la ficha de la sucursal):
+ *  · `UD1001-0033139` (26-abr, $23.14): el `40216` no tiene ficha en ninguna sucursal; el `95785` sí (c77 12.57).
+ *  · `UD1003-0013874` (25-abr, $368.10, 12 renglones): el `17178` sólo tiene ficha en la 07; en la 03, ninguna.
+ * El escritor los rechazaba DESPUÉS de confirmar («no tiene costo estándar (kdii.c77)»); ahora se ven antes, con su causa.
+ */
+describe('[CSU.35c] un producto sin costo estándar en la ficha de la sucursal', () => {
+  const C33139 = crudo({
+    folio: '0033139', fecha: '2026-04-26', total: '23.14', saldo: '23.14',
+    renglones: [{ r: 1, q: 1, p: 1, i: 5.89, s: '40216', k: null }, { r: 2, q: 1, p: 1, i: 17.25, s: '95785', k: '12.57' }],
+  });
+  const C13874 = crudo({
+    caja: '3', folio: '0013874', fecha: '2026-04-25', total: '368.10', saldo: '368.10',
+    renglones: [
+      { r: 1, q: 1, p: 1, i: 34.41, s: '92014', k: '24.27' }, { r: 2, q: 2, p: 2, i: 40.98, s: '27028', k: '15.88' },
+      { r: 3, q: 1, p: 1, i: 33.78, s: '27117', k: '25.81' }, { r: 4, q: 1, p: 1, i: 21.37, s: '99125', k: '17.05' },
+      { r: 5, q: 1, p: 1, i: 25.5, s: '44028', k: '22.54' }, { r: 6, q: 1, p: 1, i: 35.45, s: '99728', k: '27.35' },
+      { r: 7, q: 1, p: 1, i: 43.55, s: '17128', k: '29.31' }, { r: 8, q: 1, p: 1, i: 45.88, s: '17178', k: null },
+      { r: 9, q: 1, p: 1, i: 51.96, s: '17120', k: '27.59' }, { r: 10, q: 3, p: 3, i: 16.32, s: '83401', k: '5' },
+      { r: 11, q: 1, p: 1, i: 5, s: '27031', k: '4' }, { r: 12, q: 2, p: 2, i: 13.9, s: '27029', k: '7.2' },
+    ],
+  });
+  const [T33139, T13874] = armarTicketsSinFactura([C33139, C13874], [], HOY);
+
+  it('UD1001-0033139: cuadra y ninguna factura lo cubre, pero el 40216 no tiene ficha → sin costo, nombrando el producto', () => {
+    expect(T33139).toMatchObject({ clase: 'sin_costo', sin_costo: ['40216'], en_factura: 0, importe_sin_factura: 23.14 });
+    expect(importeDeClase(T33139)).toBe(23.14);
+  });
+
+  it('UD1003-0013874: 11 de 12 renglones con costo; el 17178 sin ficha en la 03 (sólo en la 07) basta para apartarlo', () => {
+    expect(T13874).toMatchObject({ clase: 'sin_costo', sin_costo: ['17178'], renglones: 12, importe_renglones: 368.1 });
+  });
+
+  it('el mismo ticket con la ficha del 40216 completa → convertible (la clase depende sólo del costo)', () => {
+    const [t] = armarTicketsSinFactura([{ ...C33139, renglones: [{ r: 1, q: 1, p: 1, i: 5.89, s: '40216', k: '4.1' }, { r: 2, q: 1, p: 1, i: 17.25, s: '95785', k: '12.57' }] }], [], HOY);
+    expect(t).toMatchObject({ clase: 'convertible', sin_costo: [] });
+  });
+
+  it('un c77 vacío, en cero, negativo o que no es número no sirve; «.01» sí (así lo guarda el ODS: 219 fichas de la 03)', () => {
+    for (const k of ['', '  ', '0', '0.00', '-3', 'abc', null, undefined]) {
+      const [t] = armarTicketsSinFactura([crudo({ total: '10', saldo: '10', renglones: [{ r: 1, q: 1, p: 1, i: 10, s: '11111', k }] })], [], HOY);
+      expect([k, t.clase, t.sin_costo]).toEqual([k, 'sin_costo', ['11111']]);
+    }
+    const [t] = armarTicketsSinFactura([crudo({ total: '10', saldo: '10', renglones: [{ r: 1, q: 1, p: 1, i: 10, s: '11111', k: '.01' }] })], [], HOY);
+    expect(t.clase).toBe('convertible');
+    expect(costoUtil(' 31.9 ')).toBe(true);
+    expect(costoUtil(4.1)).toBe(true);
+  });
+
+  it('los productos se nombran una vez y en orden; un renglón sin producto se nombra por su número', () => {
+    const [t] = armarTicketsSinFactura([crudo({
+      total: '30', saldo: '30',
+      renglones: [{ r: 1, q: 1, p: 1, i: 10, s: '50000', k: null }, { r: 2, q: 1, p: 1, i: 10, s: '40000', k: '0' }, { r: 3, q: 1, p: 1, i: 5, s: '50000', k: null }, { r: 4, q: 1, p: 1, i: 5, k: null }],
+    })], [], HOY);
+    expect(t.sin_costo).toEqual(['40000', '50000', 'renglón 4']);
+  });
+
+  it('sólo aparta lo que se convertiría: ya facturado, que no cuadra o reciente se quedan en su clase', () => {
+    const malo = [{ r: 1, q: 1, p: 1, i: 10, s: '40216', k: null }];
+    const [ya] = armarTicketsSinFactura([crudo({ folio: '0000001', total: '10', saldo: '10', renglones: malo })], [{ por: 'c', ticket: '03|1|0000001', renglon: null }], HOY);
+    const [noCuadra] = armarTicketsSinFactura([crudo({ total: '12', saldo: '12', renglones: malo })], [], HOY);
+    const [rec] = armarTicketsSinFactura([crudo({ fecha: HOY, total: '10', saldo: '10', renglones: malo })], [], HOY);
+    expect([ya.clase, noCuadra.clase, rec.clase]).toEqual(['ya_facturado', 'no_cuadra', 'reciente']);
+    expect(ya.sin_costo).toEqual(['40216']);
+  });
+
+  it('el resumen los cuenta aparte, con lo que ninguna factura cubre', () => {
+    const r = resumirTicketsSinFactura([T20447, T33139, T13874], HOY);
+    expect(r.por_clase).toEqual({ convertible: { tickets: 1, importe: 179.1 }, sin_costo: { tickets: 2, importe: 391.24 } });
+    expect(r.dias.map((d) => [d.fecha, Object.keys(d.por_clase)])).toEqual([['2026-03-13', ['convertible']], ['2026-04-25', ['sin_costo']], ['2026-04-26', ['sin_costo']]]);
   });
 });
 
@@ -147,6 +221,11 @@ describe('[CSU.35] las dos consultas', () => {
     const f = indexarFacturas([{ por: 'g', ticket: '03|2|0047172', renglon: '3' }, { por: 'c', ticket: '03|1|0000009', renglon: null }]);
     expect([...f.renglones]).toEqual(['03|2|0047172|3']);
     expect([...f.tickets]).toEqual(['03|1|0000009']);
+  });
+
+  it('[CSU.35c] la 1 trae de cada renglón su producto y el costo estándar de la ficha de ESA sucursal (por la llave de kdii)', () => {
+    expect(SQL_TICKETS_SIN_FACTURA).toMatch(/'s', btrim\(l\.c8\), 'k', i\.c77/);
+    expect(SQL_TICKETS_SIN_FACTURA).toMatch(/LEFT JOIN kepler_ods\.kdii i ON i\.sucursal = l\.sucursal AND i\.c1 = btrim\(l\.c8\)/);
   });
 
   it('no usan el operador jsonb `?` (choca con los `?` de knex)', () => {
