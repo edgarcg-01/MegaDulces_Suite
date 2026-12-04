@@ -715,6 +715,19 @@ export interface HrPreregistroResponse {
   puestos: Array<{ code: string; nombre: string; department_code: string | null }>;
   /** `[AU.46]` Dados de alta a mano por esta sucursal y todavía sin código de checador (el horario se pone al ligarlos). */
   sin_checador: HrPreregistroSinChecadorDto[];
+  /** `[AU.48]` Toda la gente vigente de MI sucursal, para que la encargada la vea sin entrar a Configuración de la suite. */
+  personal: HrPersonalSucursalDto[];
+}
+
+export interface HrPersonalSucursalDto {
+  user_id: string;
+  nombre: string;
+  puesto: string | null;
+  /** `false` = sigue sin perfil (`sin_acceso`): Administración todavía no le da usuario. */
+  tiene_usuario: boolean;
+  /** Su última checada en 30 días, en cualquiera de sus relojes (ISO). `null` = no checó en 30 días o no tiene reloj. */
+  ultima_checada: string | null;
+  con_checador: boolean;
 }
 
 export interface HrPreregistroSinChecadorDto {

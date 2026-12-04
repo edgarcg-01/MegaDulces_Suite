@@ -99,6 +99,9 @@ suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
         r['secciones'] = lista.secciones[MIA];
         r['puestos'] = lista.puestos.some((p) => p.code === puesto.code && p.department_code === puesto.department_code);
         r['candidatoAna'] = lista.filas.find((f) => f.codigo === '24')?.candidatos.some((c) => c.user_id === ANA);
+        // `[AU.48]` Tu personal: sólo la gente vigente de MI sucursal (Ana y la encargada), nunca la que no tiene sucursal.
+        const ids = lista.personal.map((p) => p.user_id);
+        r['personal'] = [ids.includes(ANA), ids.includes(ENCARGADO), ids.includes(SIN_SUC), lista.personal.find((p) => p.user_id === ANA)?.tiene_usuario];
 
         // ── Rojos que no crean nada ───────────────────────────────────────────────────────────────────────────────
         const horario = { starts_at: '08:00', ends_at: '17:00', lunch_minutes: 60 };
@@ -198,6 +201,7 @@ suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
     expect(r['secciones']).toEqual(['PISO DE VENTA']);
     expect(r['puestos']).toBe(true);
     expect(r['candidatoAna']).toBe(true);
+    expect(r['personal']).toEqual([true, true, false, false]);
     expect(r['horarioMalo']).toBe('BadRequestException');
     expect(r['sinPuesto']).toBe('BadRequestException');
     expect(r['puestoInventado']).toBe('BadRequestException');

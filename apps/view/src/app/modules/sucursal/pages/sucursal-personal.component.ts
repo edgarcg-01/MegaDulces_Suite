@@ -18,6 +18,7 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { FORM_VACIO, cuerpoDelRegistro, haceCuanto, type FormRegistro } from '../sucursal-personal.util';
+import { filtrarPorBusqueda } from '@megadulces/ui-web';
 
 /**
  * `[AU.46]` **Personal de la sucursal** (`/sucursal/personal`), sobre el pre-registro de `[RH.23]`.
@@ -99,6 +100,38 @@ import { FORM_VACIO, cuerpoDelRegistro, haceCuanto, type FormRegistro } from '..
                   }
                 </ul>
               }
+            </section>
+
+            <!-- [AU.48] Toda su gente, aquí y no en Configuración de la suite (que ya no es de la encargada). -->
+            <section class="sp-blk" aria-labelledby="sp-h-personal">
+              <div class="sp-h-fila">
+                <h2 id="sp-h-personal">Tu personal <span class="sp-n">{{ r.personal.length }}</span></h2>
+                <input pInputText class="sp-buscar" type="search" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)"
+                       placeholder="Buscar por nombre o puesto" aria-label="Buscar en tu personal" />
+              </div>
+              <p class="sp-sub">{{ sinUsuario() }} sin usuario todavía (se los da Administración) · {{ sinChecar() }} no checaron en 30 días.</p>
+              <p-table [value]="personalFiltrado()" dataKey="user_id" size="small" class="sp-table dt-stack"
+                       [paginator]="personalFiltrado().length > 25" [rows]="25">
+                <ng-template pTemplate="header">
+                  <tr><th pSortableColumn="nombre">Nombre <p-sorticon field="nombre" /></th><th>Puesto</th>
+                      <th pSortableColumn="ultima_checada">Última checada <p-sorticon field="ultima_checada" /></th><th>Usuario</th></tr>
+                </ng-template>
+                <ng-template pTemplate="body" let-p>
+                  <tr>
+                    <td data-label="Nombre">{{ p.nombre }}</td>
+                    <td data-label="Puesto">{{ p.puesto || 'sin puesto' }}</td>
+                    <td data-label="Última checada">
+                      @if (p.ultima_checada) { {{ hace(p.ultima_checada) }} }
+                      @else if (p.con_checador) { <span class="sp-falta">no checó en 30 días</span> }
+                      @else { <span class="sp-falta">sin checador</span> }
+                    </td>
+                    <td data-label="Usuario">@if (p.tiene_usuario) { tiene } @else { <span class="sp-falta">todavía no</span> }</td>
+                  </tr>
+                </ng-template>
+                <ng-template pTemplate="emptymessage">
+                  <tr><td colspan="4">{{ busqueda() ? 'Nadie coincide con «' + busqueda() + '».' : 'No hay personas registradas en tu sucursal.' }}</td></tr>
+                </ng-template>
+              </p-table>
             </section>
           }
         }
@@ -195,6 +228,9 @@ import { FORM_VACIO, cuerpoDelRegistro, haceCuanto, type FormRegistro } from '..
     .sp-fila3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-2); }
     .sp-check { display: flex !important; align-items: center; gap: var(--sp-2); }
     .sp-error { color: var(--bad-fg); margin: 0; }
+    .sp-h-fila { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+    .sp-buscar { width: min(280px, 100%); }
+    .sp-falta { color: var(--warn-soft-fg); }
     .sp-botones { display: flex; justify-content: flex-end; gap: var(--sp-2); }
     .mono { font-family: var(--font-mono); }
   `],
@@ -218,6 +254,13 @@ export class SucursalPersonalComponent implements OnInit {
   readonly nPuesto = signal<string | null>(null);
 
   readonly puestos = computed(() => this.resp()?.puestos ?? []);
+
+  /** `[AU.48]` Tu personal, con el buscador compartido (sin acentos, varias palabras, cualquier orden). */
+  readonly busqueda = signal('');
+  readonly personalFiltrado = computed(() =>
+    filtrarPorBusqueda(this.resp()?.personal ?? [], this.busqueda(), (p) => [p.nombre, p.puesto]));
+  readonly sinUsuario = computed(() => (this.resp()?.personal ?? []).filter((p) => !p.tiene_usuario).length);
+  readonly sinChecar = computed(() => (this.resp()?.personal ?? []).filter((p) => !p.ultima_checada).length);
 
   readonly kpis = computed<MetricStripItem[]>(() => {
     const r = this.resp();
