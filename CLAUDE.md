@@ -156,7 +156,7 @@
 | **GP** | Gestión de pedidos en almacén (surtido/checado/embarque sin papel). Reestructurada el 2026-11-13: la Suite escribe cada estatus en Kepler (ADR-117). **E1 (consola maestra) abierta por Edgar el 2026-11-13** | 🔨 |
 | **PGP** | Pago a proveedor de punta a punta (firma → ejecución → `X-D-26` escrito en Kepler). el PM abrió O3 (escribir el pago en Kepler) el 2026-11-04 | 🔨 |
 | **PQ** | `/compras/pedido`: del sugerido al ERP sin inventar nada (lo aprobado sale, agenda de proveedores, lazo cerrado; M1/M2 medidas) | 🔨 |
-| **FC** | Flotilla: costo por unidad — reemplaza la hoja «TRANSPORTES 2026» (anexo FCU; todo con pantalla). **Pausada (2026-11-06).** | ⏸️ |
+| **FC** | Flotilla: costo por unidad — reemplaza la hoja «TRANSPORTES 2026» (anexo FCU; todo con pantalla). **Pausada (2026-11-06).** **Anexo FCO propuesto el 2026-12-04** ([plan](docs/IMPLEMENTACION/FASES/FASE_FC_ANEXO_FCO_EXPEDIENTE_TALLER_DINERO_2026-12-04.md)): ruta del dinero por uso ($2.65 M en 90 días, 0 % amarrado a una unidad), viáticos sin autorreporte, taller y expediente. ⛔ Espera al PM: D1 reabrir, D2 dueño y fecha | ⏸️ |
 | **MX** | Movimientos por excepción: el Diario (`/almacen/movimientos`) pasa a reportería y se auditan sólo las diferencias. **Pausada (2026-11-06).** | ⏸️ |
 | **BU** | Un solo buscador: toda caja usa `applySmartSearch` (multi-token, proveedor+folio+monto como "delicias 396 248") y el usuario lo descubre; retira el duplicado `contpaqi/busqueda.ts` (ADR-056). Hoy 22/47 services migrados, 25 crudos | ⬜ |
 | **DP** | Definiciones de negocio: la regla que falta se PREGUNTA en el sistema (dueño, tipo, vigencia) y contestarla es configurarla; primer consumidor, las 17 preguntas de Comisiones RD. **Pausada (2026-11-06).** | ⏸️ |

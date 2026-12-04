@@ -6,7 +6,8 @@ import { CANAL_BANCOS } from './aviso-bancos';
 import { ComisionesKeplerEscritorService } from './comisiones-kepler/comisiones-kepler.escritor.service';
 import { FinanceBankService } from './finance-bank.service';
 import {
-  decidirCorrida, decidirEscrituraDeComisiones, firmaVacia, periodosAEvaluar, periodosDelAviso, textoFirma,
+  decidirCorrida, decidirEscrituraDeComisiones, decidirTerminarDeFinanzas, diasDelAutomatismo, firmaVacia,
+  periodosAEvaluar, periodosDelAviso, textoFirma,
   type FirmaPeriodo,
 } from './bank-recon-aviso.engine';
 
@@ -111,6 +112,19 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
    */
   private get comisionesAuto(): boolean {
     return String(process.env.ENABLE_COMISIONES_AUTO ?? '').trim() === 'true';
+  }
+
+  /**
+   * `[CB.62.24]` **El dial de terminar solos los gastos que capturó Finanzas.** Separado del
+   * anterior: `generar` arma documentos nuestros, esto escribe pagos contra documentos de otra área.
+   */
+  private get terminarAuto(): boolean {
+    return String(process.env.ENABLE_COMISIONES_TERMINAR_AUTO ?? '').trim() === 'true';
+  }
+
+  /** `[CB.62.24]` Días hacia atrás del automatismo. El default de la propuesta (14) no alcanzaba el atraso. */
+  private get comisionesDias(): number {
+    return diasDelAutomatismo(process.env.COMISIONES_AUTO_DIAS);
   }
 
   /** Segundos de silencio antes de correr: colapsa la ráfaga de avisos en una sola corrida. */
@@ -259,10 +273,10 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
     try {
       const r = await this.tenantCtx.run(
         { tenantId: MEGA, userId: SVC_RECON.id, username: SVC_RECON.username },
-        () => this.comisiones.generar(),
+        () => this.comisiones.generar(this.comisionesDias),
       );
       const noEscritos = r.candidatos - r.escritos;
-      this.logger.log(`[CB.62.20] comisiones: ${r.escritos} de ${r.candidatos} escritos en Kepler` +
+      this.logger.log(`[CB.62.20] comisiones (${this.comisionesDias} días): ${r.escritos} de ${r.candidatos} escritos en Kepler` +
         (noEscritos ? ` · ${noEscritos} no, con su motivo en el resultado` : ''));
       await latirCron(this.knex, {
         jobKey: 'comisiones_kepler_auto',
@@ -277,6 +291,46 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
       });
     } catch (e: unknown) {
       this.logger.error(`[CB.62.20] la escritura de comisiones falló (la conciliación YA quedó escrita): ${(e as Error)?.message ?? e}`);
+    }
+    await this.terminarGastosDeFinanzas(corrioElMotor);
+  }
+
+  /**
+   * `[CB.62.24]` **Termina solos los gastos de comisión que capturó Finanzas y dejó sin pagar.**
+   *
+   * Pedido por Edgar el 2026-12-04: *«ya nada de botones»*. Hasta ayer esto exigía que una persona
+   * apretara, y medido ese día nadie lo había apretado nunca: **10 gastos sanos, $10,229.91**,
+   * esperando sólo su `X-D-26`.
+   *
+   * ⛔ Va **después** de `generar` y en su propio `try`: si falla, ni la conciliación ni las
+   * comisiones propias se pierden. Y tiene dial propio — apagar esto no apaga `generar`.
+   */
+  private async terminarGastosDeFinanzas(corrioElMotor: boolean): Promise<void> {
+    const d = decidirTerminarDeFinanzas({ auto: this.terminarAuto, corrioElMotor });
+    if (!d.correr) {
+      this.logger.log(`[CB.62.24] no termino gastos de Finanzas — ${d.motivo}: ${d.detalle}`);
+      return;
+    }
+    const t0 = Date.now();
+    try {
+      const r = await this.tenantCtx.run(
+        { tenantId: MEGA, userId: SVC_RECON.id, username: SVC_RECON.username },
+        () => this.comisiones.terminarDeFinanzas({ dias: this.comisionesDias }),
+      );
+      const noEscritos = r.candidatos - r.escritos;
+      this.logger.log(`[CB.62.24] gastos de Finanzas (${this.comisionesDias} días): ${r.escritos} de ${r.candidatos} terminados` +
+        (noEscritos ? ` · ${noEscritos} no, con su motivo en el resultado` : ''));
+      await latirCron(this.knex, {
+        jobKey: 'comisiones_terminar_finanzas_auto',
+        label: 'Comisiones: la Suite paga sola el gasto que Finanzas dejó a medias',
+        tenantId: MEGA,
+        rowsAffected: r.escritos,
+        durationMs: Date.now() - t0,
+        note: `${r.escritos}/${r.candidatos} terminados`,
+        ceroEsOk: 'ningún gasto de Finanzas pendiente de pago: es el estado deseable',
+      });
+    } catch (e: unknown) {
+      this.logger.error(`[CB.62.24] terminar los gastos de Finanzas falló (lo anterior YA quedó escrito): ${(e as Error)?.message ?? e}`);
     }
   }
 
@@ -367,6 +421,24 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
             trx.raw(`count(*)::text AS filas, max(bm.updated_at) AS ultimo`),
           );
       });
+      /**
+       * `[CB.62.30]` El tercer lado de la firma: **la configuración de escritura**.
+       *
+       * ⛔ Medido en prod el 2026-12-04: con los dos lados del dato quietos, abrir el tope diario de las 8
+       * sucursales de 1 a 20 no despertó al motor ni una vez en 11 minutos — el oyente evaluaba cada minuto
+       * y contestaba siempre `sin_cambios`. Los 140 cargos listos ($20,077.34) se quedaron esperando a que
+       * alguien subiera un estado de cuenta, y sólo entraron al reiniciar el pod, que borra la firma de
+       * memoria. ⭐ **Un motor que sólo mira el dato ignora que acaban de darle permiso para escribirlo.**
+       *
+       * Se firma el CONTENIDO, no `updated_at`: un cambio que no toque esa columna movería igual la huella.
+       * Son ~90 filas de configuración, así que el costo es el de los otros dos agregados.
+       */
+      const cfg = await this.knex('commercial.kepler_push_switch').first<{ huella: string | null }>(
+        this.knex.raw(`md5(coalesce(string_agg(
+             sucursal || ':' || tipo || ':' || encendida::text || ':' || coalesce(tope_dia, -1)::text,
+             '|' ORDER BY tipo, sucursal), '')) AS huella`),
+      );
+
       const iso = (v: Date | null | undefined): string => (v ? new Date(v).toISOString() : '');
       return {
         kepFilas: Number(kep?.filas ?? 0),
@@ -374,6 +446,7 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
         kepCentavos: Number(kep?.centavos ?? 0),
         bancoFilas: Number(banco?.filas ?? 0),
         bancoUltimo: iso(banco?.ultimo),
+        cfgHuella: String(cfg?.huella ?? ''),
       };
     } catch (e: unknown) {
       // Una firma que no se pudo medir NO se finge igual a la anterior: eso dejaría al motor

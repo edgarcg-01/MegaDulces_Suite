@@ -577,6 +577,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
     // sidebar, para quien no conoce la pestaña, no existe.
     { label: 'Puestos',  icon: 'pi pi-sitemap', route: '/admin/puestos', permission: Permission.USUARIOS_VER },
     { label: 'Responsabilidades', icon: 'pi pi-flag', route: '/admin/responsabilidades', permission: Permission.USUARIOS_VER },
+    // `[OBS.0.5]` Desde que buzon sale el correo que manda la Suite. Pide GESTIONAR y no VER:
+    // la pantalla es para decidir, y mostrarsela a quien no puede asignar es ofrecer un callejon.
+    { label: 'Buzones de correo', icon: 'pi pi-envelope', route: '/admin/buzones', permission: Permission.USUARIOS_GESTIONAR },
     { label: 'Promotores de marca', icon: 'pi pi-id-card', route: '/admin/promotores', permission: Permission.COMMERCIAL_PROMOTERS_GESTIONAR },
     // La ruta pide `ROLES_VER`; con `ROLES_CONFIGURAR` el ítem no se pintaba para
     // quien sí puede abrirla.

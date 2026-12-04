@@ -215,6 +215,14 @@ type Trx = Knex | Knex.Transaction;
 export class ComisionesKeplerEscritorService {
   private readonly logger = new Logger(ComisionesKeplerEscritorService.name);
 
+  /**
+   * `[CB.62.25]` ¿Puede la Suite continuar una solicitud que capturó Finanzas? Nace **apagado**: escribirle el
+   * gasto a un documento de otra área se enciende después del canario, no por desplegar.
+   */
+  private get continuarSolicitudes(): boolean {
+    return String(process.env.ENABLE_COMISIONES_CONTINUAR_SOLICITUD ?? '').trim() === 'true';
+  }
+
   constructor(
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
@@ -464,7 +472,31 @@ export class ComisionesKeplerEscritorService {
   private async escribir(tenantId: string, d: DiaPropuesta, e: EntregasDelDia, tope: number | null, yaPagados: Map<string, string> = new Map()): Promise<ResultadoDia> {
     const base = { llave: e.llave, sucursal: d.sucursal, dia_venta: d.dia_venta };
 
-    // 1 · La solicitud X-A-15. Si su marca ya está en el Kepler vivo, el escritor devuelve ese folio y no escribe otra.
+    // 1 · La solicitud X-A-15.
+    //
+    // `[CB.62.25]` ⛔⛔ **Si el día CONTINÚA una solicitud de Finanzas, se adopta la suya y no se escribe ninguna.**
+    // El escritor de abajo es idempotente por la **marca de la Suite** (`c26`), y una solicitud capturada a mano
+    // no la trae: llamarlo acá escribiría una **segunda** solicitud para el mismo día, que es el duplicado que
+    // todo este módulo existe para evitar. Quién puede adoptarse lo decide `solicitudQueSeContinua`, que falla
+    // cerrada (ni un pago capturado, ningún gasto, una sola solicitud, y que cubra TODAS las comisiones del día).
+    // El gasto del paso 2 la cierra solo: la clona y la deja en `F` con saldo 0.
+    if (d.continuar) {
+      const adoptada = d.continuar.folio;
+      // ⛔ Dial PROPIO y apagado al nacer. Separado de `ENABLE_COMISIONES_AUTO` porque esto no escribe un
+      // documento nuestro: le escribe el gasto a una solicitud que capturó OTRA área. El camino está tipado y
+      // su decisión probada (`solicitudQueSeContinua`, 9 negativas), pero **ninguna prueba lo ejerció contra
+      // una base real**: se enciende después del canario de UN documento, revisado renglón por renglón.
+      if (!this.continuarSolicitudes) {
+        const motivo = `Continuaría la solicitud ${adoptada} de Finanzas, pero ENABLE_COMISIONES_CONTINUAR_SOLICITUD no vale «true»`;
+        await this.anotar(tenantId, e, { estado: 'pendiente', nota: motivo });
+        return { ...base, estado: 'apagado', motivo };
+      }
+      this.logger.log(`[CB.62.25] ${d.sucursal}/${d.dia_venta}: se continúa la solicitud ${adoptada} de Finanzas (no se escribe otra)`);
+      await this.anotar(tenantId, e, { estado: 'escribiendo', solicitud_folio: adoptada, nota: `Continúa la solicitud ${adoptada} de Finanzas` });
+      return await this.desdeLaSolicitud(tenantId, d, e, tope, yaPagados, adoptada);
+    }
+
+    // Si su marca ya está en el Kepler vivo, el escritor devuelve ese folio y no escribe otra.
     const rs = await this.solicitudes.entregar({ ...e.solicitud, tope_dia: tope });
     if (rs.estado === 'apagado' || rs.estado === 'rechazado') {
       await this.anotar(tenantId, e, { estado: rs.estado === 'apagado' ? 'pendiente' : 'rechazado', nota: `Solicitud: ${rs.motivo}` });
@@ -476,6 +508,19 @@ export class ComisionesKeplerEscritorService {
     }
     const solicitud = rs.folio;
     await this.anotar(tenantId, e, { estado: 'escribiendo', solicitud_folio: solicitud, nota: null });
+    return await this.desdeLaSolicitud(tenantId, d, e, tope, yaPagados, solicitud);
+  }
+
+  /**
+   * `[CB.62.25]` Los pasos 2 y 3 — el gasto y sus pagos — **a partir de una solicitud que ya existe**, la haya
+   * escrito la Suite o la haya capturado Finanzas. Se separó para que los dos caminos corran por el MISMO código:
+   * un segundo camino propio para las de Finanzas sería la frontera donde viven los defectos de este módulo.
+   */
+  private async desdeLaSolicitud(
+    tenantId: string, d: DiaPropuesta, e: EntregasDelDia, tope: number | null,
+    yaPagados: Map<string, string>, solicitud: string,
+  ): Promise<ResultadoDia> {
+    const base = { llave: e.llave, sucursal: d.sucursal, dia_venta: d.dia_venta };
 
     // 2 · El gasto X-A-10: clona esa solicitud, hace su póliza D y la deja en `F` con saldo 0.
     const rg = await this.gastos.entregar({

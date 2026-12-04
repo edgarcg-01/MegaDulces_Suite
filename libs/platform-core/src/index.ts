@@ -153,3 +153,8 @@ export * from './lib/provenance/materialized';
 // buzones son de función—, así que «el correo de cada usuario» se resuelve por área, no por persona.
 export * from './lib/mail/remitente';
 export * from './lib/mail/remitente.service';
+// [OBS.0.5] La pantalla que dice de qué buzón sale el correo de cada quien. Vive junto al
+// resolvedor y no en `apps/api` para que asignar y resolver no puedan divergir de regla.
+export * from './lib/mail/buzones-admin.service';
+export * from './lib/mail/buzones-admin.controller';
+export * from './lib/mail/buzones-admin.module';
