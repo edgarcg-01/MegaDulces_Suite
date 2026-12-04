@@ -77,3 +77,32 @@ export function nombreVisible(r: Remitente | null, general: string): string {
   const crudo = r ? r.display_name : general;
   return String(crudo ?? '').replace(/["<>\r\n]/g, '').trim();
 }
+
+/** Lo que una asignación de buzón tiene que cumplir ANTES de tocar la base. */
+export interface AsignacionPedida {
+  scope?: string;
+  scope_key?: string;
+  email?: string;
+  display_name?: string;
+}
+
+/**
+ * `[OBS.0.5]` — Valida una asignación. Devuelve el motivo del rechazo en llano, o `null` si pasa.
+ *
+ * ⭐ Vive acá, puro, **porque es lo único de `asignar()` que se puede probar sin Postgres**. La
+ * escritura en sí exige una base real (regla 13) y se declara NO MEDIDA mientras no haya una.
+ * Separarlo no es elegancia: es la diferencia entre tener prueba y no tenerla.
+ *
+ * ⛔ La forma del correo se exige acá y no al mandarlo: un correo mal tecleado no falla al
+ * guardarse, falla horas después cuando un aviso no llega, y para entonces nadie lo liga con
+ * el momento en que alguien escribió mal una letra.
+ */
+export function motivoParaRechazar(p: AsignacionPedida): string | null {
+  const limpia = (v: unknown) => String(v ?? '').trim();
+  if (!['user', 'department', 'warehouse'].includes(limpia(p?.scope))) return 'Alcance no válido.';
+  if (!limpia(p?.scope_key)) return 'Falta a quién se le asigna.';
+  const email = limpia(p?.email).toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return `«${email}» no tiene forma de correo.`;
+  if (!limpia(p?.display_name)) return 'Falta el nombre que verá quien recibe el correo.';
+  return null;
+}

@@ -72,6 +72,9 @@ export class CarteraSegmentsComponent {
       // `[GP.A.4]` Los pedidos de telemarketing que esperan a Crédito y cobranza. Mismo permiso: hoy sólo se LEE
       // (autorizar desde la Suite llega con GP.A.2 y trae su propia llave).
       o.push({ label: 'Por autorizar', value: '/finanzas/cartera/por-autorizar' });
+      // `[GP.A.3.e]` A quien le falta el limite en Kepler. Mismo permiso: es la causa de lo que se ve en
+      //   «Por autorizar», y separarla con una llave propia dejaria media pantalla a medio equipo.
+      o.push({ label: 'Sin límite', value: '/finanzas/cartera/limites' });
     }
     if (this.tiene(Permission.FINANCE_COLLECTIONS_VER)) o.push({ label: 'Cobranza', value: '/finanzas/cobranza' });
     return o;

@@ -9,6 +9,58 @@
 ---
 
 ## [Unreleased]
+
+### Fixed — Comisiones: un banco frenaba los cargos de otro, y el motor decía «listo» sin escribir (CB.62.25b · CB.62.26 · 2026-12-04 · en prod)
+
+- Un día de comisiones quedaba frenado si esa sucursal tenía **cualquier** documento de **cualquier banco**
+  esa fecha. En la 08 eso mantuvo **$12,150.81** sin registrar: los cargos de una cuenta estaban bloqueados
+  por documentos de otra cuenta y otro banco, que no podían duplicarlos. Ahora cada banco se mira por
+  separado.
+- Y el motor podía anunciar un día como listo y no escribirlo: dos partes del sistema protegían contra lo
+  mismo y sólo se había abierto una. Se encontró mirando una corrida real, no en pruebas.
+- Con las dos correcciones, lo que el sistema puede escribir solo pasa de **$7,926 a $20,077**.
+
+### Added — Comisiones: el censo completo de lo que falta por cazar (CB.62.27 · 2026-12-04 · medido)
+
+- De **1,632 comisiones** cobradas por los bancos, **1,218 (74.6 %) ya están registradas en Kepler**.
+- De las 414 que faltan, **316 esperan que la sucursal capture su depósito**: sin ese documento no hay forma
+  de saber a qué día de venta corresponde la comisión. 124 son recientes y se resuelven solas; el resto
+  lleva entre 11 y 31 días, o se capturó con un texto que no dice la fecha.
+
+### Added — Cartera: a qué clientes de crédito les falta el límite, en una pantalla (GP.A.3.e · 2026-12-04)
+- La razón **número uno** por la que un pedido de telemarketing no puede autorizarse solo es que su cliente **no tiene límite de crédito capturado en Kepler**. Hasta hoy eso se sabía mirando pedido por pedido, o pidiendo una lista por fuera del sistema.
+- Ahora es un cuarto apartado de Cartera, **«Sin límite»**: dice cuántos clientes son y cuántos de sus pedidos quedan detenidos por eso, ordenados por quién pide más, y desde cada renglón se abren sus pedidos detenidos. Lo ve quien ya puede autorizar: no hubo que repartir un permiso nuevo.
+- **No se captura desde aquí, y se dice.** El límite se pone en Kepler —la Suite no escribe el padrón de clientes—, así que la pantalla señala a quién le falta y dónde se corrige, sin ofrecer un botón que no haría nada.
+- Un límite en cero **no siempre es un hueco**: un cliente de contado no necesita límite. La lista usa el plazo para distinguirlos, y **cuenta aparte** a los de contado que dejó fuera, para que nadie la lea como si se hubiera quedado corta. De 332 clientes con pedido en los últimos 30 días: 215 tienen límite, 65 son de contado y **52 son el hueco real**.
+- La fecha de la lectura del ERP se muestra, y es **la misma** que usa la bandeja de pedidos: dos relojes distintos del mismo dato terminan contradiciéndose.
+
+### Fixed — Buzones de correo: la pantalla tenía dos piezas que no se pintaban (OBS.0.5 · 2026-12-04)
+- El cuadro de confirmación al quitar un buzón y la etiqueta con la antigüedad del dato **no llegaban a aparecer**, y nueve reglas de tipografía y espaciado de esa pantalla apuntaban a valores que no existen, así que se descartaban en silencio. Encontrado antes de salir a producción.
+
+
+### Added — Comisiones: la solicitud que Finanzas dejó abierta se continúa, no se borra (CB.62.25 · 2026-12-04 · en prod, apagado)
+
+- Hasta hoy, un día cuyas comisiones Finanzas ya había provisionado se quedaba frenado para siempre: el
+  sistema veía «ya hay un documento de otra área» y, con razón, se negaba a escribir encima. Medido el
+  2026-12-04, eso eran **16 días y $7,926.53** — y en ninguno había nada mal: sólo faltaba el paso que
+  convierte la provisión en gasto.
+- Ahora la Suite **continúa esa solicitud** en vez de frenarse: le escribe el gasto que la cierra y sus
+  pagos, sin crear un documento paralelo. Es la diferencia entre **incompleto** y **equivocado**, y queda
+  dicha en la pantalla para que nadie ofrezca borrar lo que está bien.
+- Sólo ocurre cuando el día está intacto: ni un pago capturado, ningún gasto previo, y una sola solicitud
+  que cubra todas las comisiones del día. Ante cualquier otra cosa no hace nada y lo dice.
+- **Nace apagado.** Escribirle un gasto a un documento de otra área se enciende después de revisar un
+  primer caso renglón por renglón, no por desplegar.
+
+### Fixed — Comisiones: el automatismo corría bien sobre una ventana que no alcanzaba al trabajo (CB.62.24 · 2026-12-04 · en prod)
+- La Suite ya escribía las comisiones **al llegar el dato, sin reloj ni botón** (CB.62.20). Medido el 4-dic, llevaba semanas escribiendo **«0 de 0» en cada aviso**: miraba los **catorce** días por omisión de la propuesta, y en esos catorce no quedaba ni un día listo. El trabajo estaba más atrás. Un motor que corre sobre una ventana demasiado corta **se lee como un motor sin nada que hacer**, y el log lo decía con esas mismas palabras.
+- Ahora la ventana es **75 días**, configurable con `COMISIONES_AUTO_DIAS` y topada a 180 para que una variable mal escrita no mande a leer un año de descarga en cada aviso. El log dice de cuántos días habla.
+- **Terminar los gastos que capturó Finanzas también es automático** (`ENABLE_COMISIONES_TERMINAR_AUTO`, dial propio y separado). Hasta ayer pedía que una persona apretara un botón y, medido, **nadie lo apretó nunca**: diez gastos sanos por $10,229.91 llevaban semanas esperando sólo su pago.
+- El riesgo que justificaba el botón no desapareció y queda dicho: si Finanzas captura el mismo pago a mano mientras el ODS va atrasado, ningún candado atrapa el duplicado. Se cierra avisándoles, no con un botón que nadie aprieta.
+
+### Changed — Comisiones: cada cuenta arranca en su primer día de descarga (CB.62.24 · 2026-12-04 · en prod)
+- La fecha desde la que cada cuenta le toca a la Suite estaba en el 13, 23 o 27 de noviembre, y por eso días con su gasto ya capturado y correcto nunca se iban a pagar solos. Ahora cada cuenta arranca **en su primer día de descarga bancaria** (entre el 31-oct y el 10-nov según la cuenta); catorce cuentas se movieron, y las tres que no tienen descarga quedaron intactas.
+
 ### Fixed — Traspasos: el aviso de «escritura apagada» era lo menos legible de la pantalla (CB.97.1 · 2026-12-03 · en prod)
 - El renglón que dice si la escritura a Kepler está encendida o apagada se pintaba en ámbar sobre blanco: **2.15 a 1 de contraste**, por debajo del mínimo accesible de 4.5. Justo el dato que hay que poder leer de un vistazo. Ahora da **7.09**.
 - El mismo ámbar sigue en el borde y en los iconos, donde sí corresponde: lo que cambia es el color del **texto**.

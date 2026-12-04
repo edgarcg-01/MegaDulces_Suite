@@ -1,4 +1,4 @@
-import { candadosDelDia, esElMismoPago } from './comisiones-kepler.query';
+import { candadosDelDia, esElMismoPago, solicitudQueSeContinua } from './comisiones-kepler.query';
 
 /**
  * `[CB.62]` Los tres candados contra duplicados, con los casos que los motivaron (medidos en prod el 2026-11-10).
@@ -36,6 +36,52 @@ describe('[CB.62] candadosDelDia', () => {
 
   it('un día sin cargos no se da por capturado (no es «todos sus pagos»)', () => {
     expect(candadosDelDia([], [])).toBeNull();
+  });
+});
+
+/**
+ * `[CB.62.25]` La solicitud de Finanzas que se CONTINÚA. ⛔ Lo que importa acá son los **negativos**: cada uno
+ * es una forma de escribirle un gasto a un documento que no lo estaba esperando. El positivo es uno solo y
+ * sale del caso real de la 07 (solicitud 0000208, 7 comisiones, 14 cargos, ningún pago, 2026-11-23).
+ */
+describe('[CB.62.25] solicitudQueSeContinua', () => {
+  const sol = (f: string) => com({ kepler_gasto: `solicitud ${f}` });
+
+  it('07 23-nov: una sola solicitud cubre TODAS las comisiones y no hay ni un pago → se continúa', () => {
+    expect(solicitudQueSeContinua([sol('0000208'), iva(), sol('0000208'), iva()])).toEqual({ folio: '0000208', comisiones: 2 });
+  });
+
+  it('⛔ si YA hay un pago capturado, el día no está intacto → null', () => {
+    expect(solicitudQueSeContinua([sol('0000208'), iva({ kepler_pago: '0000760' })])).toBeNull();
+  });
+
+  it('⛔⛔ si la referencia es un GASTO y no una solicitud → null: ese gasto ya consumió su solicitud', () => {
+    expect(solicitudQueSeContinua([com({ kepler_gasto: 'gasto 0000321' }), iva()])).toBeNull();
+  });
+
+  it('⛔ mezcla de gasto y solicitud el mismo día → null, no se elige a dedo', () => {
+    expect(solicitudQueSeContinua([sol('0000208'), iva(), com({ kepler_gasto: 'gasto 0000321' }), iva()])).toBeNull();
+  });
+
+  it('⛔ DOS solicitudes distintas cubren el día → null', () => {
+    expect(solicitudQueSeContinua([sol('0000208'), iva(), sol('0000210'), iva()])).toBeNull();
+  });
+
+  it('⛔ la solicitud cubre 1 de 3 comisiones (el caso de la 05, 14-nov) → null', () => {
+    expect(solicitudQueSeContinua([sol('0000104'), iva(), com(), iva(), com(), iva()])).toBeNull();
+  });
+
+  it('⛔ un día sin comisiones (sólo IVA) no se continúa → null', () => {
+    expect(solicitudQueSeContinua([iva(), iva()])).toBeNull();
+  });
+
+  it('⛔ un día sin cargos → null', () => {
+    expect(solicitudQueSeContinua([])).toBeNull();
+  });
+
+  it('⛔ una referencia vacía o con basura no se lee como solicitud → null', () => {
+    expect(solicitudQueSeContinua([com({ kepler_gasto: 'solicitud    ' }), iva()])).toBeNull();
+    expect(solicitudQueSeContinua([com({ kepler_gasto: '0000208' }), iva()])).toBeNull();
   });
 });
 
