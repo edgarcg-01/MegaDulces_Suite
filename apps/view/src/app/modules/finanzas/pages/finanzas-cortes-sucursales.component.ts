@@ -437,16 +437,48 @@ export function cuentasPorSaber(cortes: readonly CorteRow[]): { cuenta: string; 
 }
 
 /** `[CSU.31]` Un trozo de la frase del periodo: texto, o un número que abre sus cortes (`filtro`). */
-export interface TrozoFrase { texto: string; filtro?: FiltroCortes; reserva?: true }
+export interface TrozoFrase { texto: string; filtro?: FiltroCortes; reserva?: true; cifra?: true }
+
+/** `[CSU.33]` Lo que dice la frase mientras el anexo (la llegada al banco) viene en camino. */
+export function fraseMidiendo(inicio: string, aplicado: number): string {
+  return `${inicio} los cortes, Kepler aplicó ${money(aplicado)} en depósitos. Midiendo si ese dinero ya llegó al banco o a Caja General…`;
+}
 
 /**
  * `[CSU.33]` Mientras el anexo no llega, la frase guarda el lugar de lo que va a decir (lo que llegó, lo por saber, lo sin
  * conciliar y la venta sin forma de pago) con un esqueleto del MISMO texto: se acomoda en renglones como el final, a
  * cualquier ancho, y la pantalla no salta al llegar el anexo (DESIGN §V: CLS 0). Medido sin la reserva, en la prueba
  * visual: la lista bajaba 21 px en escritorio, 86 en el Fold y 136 en el celular.
+ *
+ * `[CSU.33b]` La reserva fija se quedaba corta. Medido en prod el 2026-12-04, en noviembre de toda la red, faltaban
+ * 92 caracteres: la cifra que llegó con su %, las devoluciones, una segunda cuenta por saber y cifras más anchas. La
+ * tabla bajaba 21 px (CLS 0.275). Ahora reserva lo MÁS que la frase medida puede decir: devoluciones, dos cuentas
+ * «y otras», sin conciliar y venta sin forma de pago, con cifras tan anchas como lo vendido. Cada número que la frase
+ * medida vuelve enlace se reserva como `cifra`: con puntero táctil, un enlace es una caja de 44 px que no se parte
+ * (CSU.UI.9), y la prueba visual midió un renglón de más en el Fold y en el celular. Cuando la frase final resulta más
+ * corta, la pantalla no la deja encogerse sola (`altoDeLaRespuesta`).
  */
-export const RESERVA_LLEGADA = ' $0,000,000.00 no se pueden saber todavía: Bancos no tiene el estado de cuenta de esa fecha (XXXX 0000 llega al 00/00/00), en 00 cortes. 00 cortes tienen $000,000.00 sin conciliar: sin renglón del banco ni entrada de Caja General que los respalde.';
-export const RESERVA_VENTA = ' 00 cortes tienen venta sin forma de pago por $000,000.00.';
+export function reservasDeLaFrase(inicio: string, aplicado: number, vendido: number, cortes: number): { llegada: TrozoFrase[]; venta: TrozoFrase[] } {
+  const cero = (s: string) => s.replace(/\d/g, '0');
+  const m = cero(money(Math.max(aplicado, vendido)));
+  const n = cero(cortes.toLocaleString('es-MX'));
+  // Lo que la frase medida dice antes de lo por saber, y que «midiendo» no dice: lo que llegó, con su %, y las devoluciones.
+  const medida = `${inicio} ${money(aplicado)} que Kepler aplicó a los cortes, ${m} (100.0 %) ya están en el banco o en Caja General; ${m} son devoluciones o ajustes que no viajan al banco.`;
+  const falta = medida.length - fraseMidiendo(inicio, aplicado).length;
+  const relleno = falta > 0 ? ' ' + '0000 '.repeat(Math.ceil(falta / 5)).trimEnd() : '';
+  const r = (texto: string): TrozoFrase => ({ texto, reserva: true });
+  const cifra = (texto: string): TrozoFrase => ({ texto, reserva: true, cifra: true });
+  return {
+    llegada: [
+      r(`${relleno} ${m} no se pueden saber todavía: Bancos no tiene el estado de cuenta de esa fecha (XXXX 0000 llega al 00/00/00; XXXX 0000 llega al 00/00/00; y otras), en `),
+      cifra(`${n} cortes`),
+      r('. '),
+      cifra(`${n} cortes tienen`),
+      r(` ${m} sin conciliar: sin renglón del banco ni entrada de Caja General que los respalde.`),
+    ],
+    venta: [r(' '), cifra(`${n} cortes tienen`), r(` venta sin forma de pago por ${m}.`)],
+  };
+}
 
 /**
  * `[CSU.31]` La respuesta del periodo, en una frase (Q.1, CSU.UI.10): dónde está el dinero que Kepler aplicó a los
@@ -463,12 +495,15 @@ export function fraseDelPeriodo(
   const add = (texto: string, filtro?: FiltroCortes) => t.push(filtro ? { texto, filtro } : { texto });
   const aplicado = Math.round(cortes.reduce((s, c) => s + c.cobros.reduce((x, b) => x + b.monto, 0), 0) * 100) / 100;
   const inicio = ctx.donde ? `En ${ctx.donde}, de` : 'De';
+  const reservas = ctx.midiendo
+    ? reservasDeLaFrase(inicio, aplicado, cortes.reduce((s, c) => s + c.monto, 0), cortes.length)
+    : null;
   if (!ctx.llegadaMedida) {
     // [CSU.33] Con la llegada pedida aparte, mientras no llega se dice que se está midiendo (no «no se pudo»).
-    add(ctx.midiendo
-      ? `${inicio} los cortes, Kepler aplicó ${money(aplicado)} en depósitos. Midiendo si ese dinero ya llegó al banco o a Caja General…`
+    add(reservas
+      ? fraseMidiendo(inicio, aplicado)
       : `${inicio} los cortes, Kepler aplicó ${money(aplicado)} en depósitos. No se pudo medir si ese dinero llegó al banco o a Caja General.`);
-    if (ctx.midiendo) t.push({ texto: RESERVA_LLEGADA, reserva: true });
+    if (reservas) t.push(...reservas.llegada);
   } else {
     const llego = r('con_llegada').monto ?? 0;
     const puente = Math.round(cortes.reduce((s, c) => s + (c.llegada?.puente ?? 0), 0) * 100) / 100;
@@ -500,7 +535,7 @@ export function fraseDelPeriodo(
     add('.');
   }
   if (!ctx.ventaMedida) {
-    if (ctx.midiendo) t.push({ texto: RESERVA_VENTA, reserva: true }); else add(' La venta del turno no se pudo medir.');
+    if (reservas) t.push(...reservas.venta); else add(' La venta del turno no se pudo medir.');
   } else {
     const vs = r('venta_sin_forma_de_pago');
     if (vs.cortes) {
@@ -592,12 +627,15 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
         }
 
         <!-- [CSU.31] La respuesta del periodo (Q.1): dónde está el dinero. Cada número abre sus cortes (CSU.UI.2). -->
+        <!-- [CSU.33b] La frase y las cifras guardan su alto al colgar la llegada (altoDeLaRespuesta): la tabla no se mueve sola. -->
+        <div class="cs-respuesta-y-cifras" #respuestaYCifras [style.min-height.px]="altoDeLaRespuesta()">
         @if (frase().length) {
           <p class="cs-respuesta">@for (t of frase(); track $index) {@if (t.filtro) {<button type="button" class="cs-link cs-link-frase" [class.cs-link-on]="filtro() === t.filtro"
-              [attr.aria-pressed]="filtro() === t.filtro" (click)="ponerFiltro(t.filtro, false)">{{ t.texto }}</button>} @else if (t.reserva) {<span class="cs-reserva" aria-hidden="true">{{ t.texto }}</span>} @else {<span>{{ t.texto }}</span>}}</p>
+              [attr.aria-pressed]="filtro() === t.filtro" (click)="ponerFiltro(t.filtro, false)">{{ t.texto }}</button>} @else if (t.reserva) {<span class="cs-reserva" [class.cs-reserva-cifra]="t.cifra" aria-hidden="true">{{ t.texto }}</span>} @else {<span>{{ t.texto }}</span>}}</p>
         }
 
         <app-metric-strip [items]="kpiItems()" [instant]="true" ariaLabel="Resumen de cortes del periodo" [selected]="drillActivo()" (drill)="ponerFiltro($any($event), true)" />
+        </div>
 
         <section class="cs-block dt-scope" aria-labelledby="cs-h-suc">
           <div class="cs-bh"><h2 id="cs-h-suc">Por sucursal</h2>
@@ -1167,11 +1205,11 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
     /* Primario: la respuesta del periodo. Más grande que las celdas, en el color del texto; los números que abren
        sus cortes son enlaces (subrayado), no color. */
     .cs-respuesta { margin:.1rem 0 .5rem; max-width:72rem; font-size:var(--fs-body); line-height:1.5; color:var(--text-main); }
-    .cs-link-frase { font-weight:600; }
+    .cs-link-frase, .cs-reserva-cifra { font-weight:600; }
     .cs-link-on { text-decoration-thickness:2px; background:var(--overlay-selected); border-radius:var(--r-sm); }
     .cs-tap { min-height:var(--tap-min); }
     @media (pointer: coarse) {
-      .cs-link { display:inline-flex; align-items:center; justify-content:center; min-height:var(--tap-min); min-width:var(--tap-min); }
+      .cs-link, .cs-reserva-cifra { display:inline-flex; align-items:center; justify-content:center; min-height:var(--tap-min); min-width:var(--tap-min); }
     }
     .cs-sub-celda { display:block; font-size:var(--fs-xs); color:var(--text-muted); }
     .cs-frase-corte { margin:0; padding:.45rem .85rem 0; font-size:var(--fs-sm); line-height:1.45; color:var(--text-main); }
@@ -1290,6 +1328,25 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
    */
   readonly anexo = signal<'midiendo' | 'medido' | 'no_medido' | 'completa'>('completa');
   readonly llegadaMidiendo = computed(() => this.anexo() === 'midiendo');
+  /**
+   * `[CSU.33b]` El alto que tenían la frase y las cifras mientras se medía. Al colgar el anexo no se encogen solas: si
+   * lo hicieran, la tabla subiría sin que nadie la tocara (DESIGN §V: CLS 0). Se suelta con el siguiente clic o tecla,
+   * porque el navegador no cuenta como salto lo que se mueve justo después de un clic o una tecla. También se suelta
+   * con cada carga nueva. Que no CREZCAN lo cuidan la reserva de la frase y las notas de las cifras «midiendo».
+   */
+  readonly altoDeLaRespuesta = signal<number | null>(null);
+  private readonly respuestaYCifras = viewChild<ElementRef<HTMLElement>>('respuestaYCifras');
+  // La tecla la atiende `atajoBuscar`. Con un segundo `@HostListener('document:keydown')` apilado aquí, la prueba
+  // vio que la tecla no soltaba el alto; por qué (el apilado o el choque con el del atajo): NO MEDIDO.
+  @HostListener('document:pointerdown')
+  soltarAltoDeLaRespuesta(): void {
+    if (this.altoDeLaRespuesta() !== null) this.altoDeLaRespuesta.set(null);
+  }
+  /** Fija el alto de la frase y las cifras tal como está ahora (el «midiendo»), antes de cambiarlas por lo medido. */
+  private fijarAltoDeLaRespuesta(): void {
+    const h = this.respuestaYCifras()?.nativeElement.getBoundingClientRect().height ?? 0;
+    if (h > 0) this.altoDeLaRespuesta.set(h);
+  }
   /** El filtro puesto depende del anexo (la llegada o la venta del turno). */
   readonly filtroDeLlegada = computed(() => FILTROS_DE_LLEGADA.has(this.filtro()) || this.filtro() === 'venta_sin_forma_de_pago');
 
@@ -1411,6 +1468,7 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
   /** `/` lleva al buscador desde cualquier parte de la pantalla (si no se está escribiendo en otro campo). */
   @HostListener('document:keydown', ['$event'])
   atajoBuscar(e: KeyboardEvent): void {
+    this.soltarAltoDeLaRespuesta(); // [CSU.33b] cualquier tecla suelta el alto que guardaba la frase
     if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
@@ -1482,6 +1540,7 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
     // espera: medido en prod el 2026-11-30, el anexo era 0.44–0.52 s de una consulta de 1.6–1.9 s. Lo de una carga
     // anterior no se cuelga de esta (`carga`).
     const carga = ++this.carga;
+    this.altoDeLaRespuesta.set(null); // [CSU.33b] cada carga mide su propia frase
     this.listaSub?.unsubscribe();
     this.anexoSub?.unsubscribe();
     let lista: CortesSucursalesResponse | null = null;
@@ -1539,6 +1598,7 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
    */
   private colgarAnexo(lista: CortesSucursalesResponse, a: CortesLlegadaAnexo | null): void {
     if (this.data() !== lista) return; // la pantalla ya muestra otra cosa
+    this.fijarAltoDeLaRespuesta(); // [CSU.33b] la frase medida (o «no se pudo medir») no encoge la pantalla sola
     if (!a) {
       this.anexo.set('no_medido');
       const f = this.filtro();
@@ -1567,7 +1627,9 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
         sub: `${this.pct(ll.llego, ll.aplicado)} de lo cobrado${ll.por_saber > 0.005 ? ` · ${money(ll.por_saber)} por saber` : ''}`,
       }
       : this.llegadaMidiendo()
-        ? { label: 'Llegó a la empresa', value: 'Midiendo…', format: 'text', tone: 'default', state: 'no_medido', stateNote: 'Buscando cada depósito en el banco y en Caja General', sub: 'llega en un momento' }
+        // [CSU.33b] La nota mide lo que la de la cifra medida («74.2% de lo cobrado · $5,706,084.98 por saber»): con la
+        // nota corta, en el Fold la tarjeta se ensanchaba al llegar el anexo y la tira ganaba una fila (+74 px).
+        ? { label: 'Llegó a la empresa', value: 'Midiendo…', format: 'text', tone: 'default', state: 'no_medido', stateNote: 'Buscando cada depósito en el banco y en Caja General', sub: 'midiendo cuánto llegó y cuánto queda por saber' }
         : { label: 'Llegó a la empresa', value: 'No medido', format: 'text', tone: 'default', state: 'no_medido', stateNote: 'La consulta de la llegada al banco no respondió', sub: 'no se pudo medir' };
     const vsfp = d.venta_sin_forma_de_pago ?? null;
     return [
@@ -1578,7 +1640,8 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
         drill: 'con_saldo', drillLabel: 'Ver los cortes con saldo por cobrar' },
       // [CSU.21] La MISMA regla que «N sin cuadrar» de la lista (`sin_cuadrar` del backend). [CSU.31] D4: dice cuántos son venta sin forma de pago.
       { label: 'Sin cuadrar', value: t.con_diferencia, format: 'number', tone: t.con_diferencia ? 'bad' : 'ok', drill: 'sin_cuadrar', drillLabel: 'Ver los cortes sin cuadrar',
-        sub: [vsfp?.cortes ? `${vsfp.cortes} son venta sin forma de pago` : 'corte, cajero o desglose', t.sin_arqueo ? `${t.sin_arqueo} sin arqueo` : ''].filter(Boolean).join(' · ') },
+        // [CSU.33b] Mientras se mide, la nota lo dice (y ocupa lo que «37 son venta sin forma de pago»).
+        sub: [vsfp?.cortes ? `${vsfp.cortes} son venta sin forma de pago` : (!vsfp && this.llegadaMidiendo() ? 'midiendo la venta sin forma de pago' : 'corte, cajero o desglose'), t.sin_arqueo ? `${t.sin_arqueo} sin arqueo` : ''].filter(Boolean).join(' · ') },
     ];
   }
 
