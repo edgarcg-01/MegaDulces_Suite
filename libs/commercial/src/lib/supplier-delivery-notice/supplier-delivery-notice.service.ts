@@ -2,10 +2,13 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import type { Knex } from 'knex';
 import {
   FACTOR_MANUAL_MAX, FACTOR_MANUAL_MIN, factorManualValido,
-  type AvisoEntrega, type CancelarAvisoEntregaDto, type ConfirmarAvisoEntregaDto, type OcLineRef, type PropuestaAvisoEntrega,
+  type AvisoEntrega, type CancelarAvisoEntregaDto, type ConfirmarAvisoEntregaDto, type EvaluacionAvisoEntrega, type FacturasDelProveedor,
+  type OcLineRef, type PropuestaAvisoEntrega,
 } from '@megadulces/contracts/http/supplier-delivery-notice';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
-import { armarPropuesta, AvisoEntregaError, cancelar, confirmar, leerAviso, sucursalDelAviso, type Quien } from './supplier-delivery-notice.repo';
+import {
+  armarPropuesta, AvisoEntregaError, cancelar, confirmar, evaluar, facturasDelProveedor, leerAviso, sucursalDelAviso, xmlDeFactura, type Quien,
+} from './supplier-delivery-notice.repo';
 
 /** El error del dominio, en el código HTTP que la pantalla sabe leer (con su mensaje en español). */
 export function traducir(e: unknown): never {
@@ -94,6 +97,48 @@ export class SupplierDeliveryNoticeService {
     const tenant = this.tenantCtx.requireTenantId();
     try {
       return await this.tk.run((trx: Knex.Transaction) => armarPropuesta(trx, tenant, u, s, p));
+    } catch (e) {
+      return traducir(e);
+    }
+  }
+
+  /** `[PQ.151]` Las facturas del proveedor de una OC (15 días). Pide poder VER la sucursal. */
+  async facturas(sucursal: unknown, proveedor: unknown): Promise<FacturasDelProveedor> {
+    const s = exigir(sucursal, SUCURSAL, 'La sucursal no es válida.');
+    const p = exigir(proveedor, PROVEEDOR, 'Falta el proveedor (o no es válido).');
+    await this.scope.assertCanRead('warehouse', s);
+    const tenant = this.tenantCtx.requireTenantId();
+    try {
+      return await this.tk.run((trx: Knex.Transaction) => facturasDelProveedor(trx, tenant, s, p));
+    } catch (e) {
+      return traducir(e);
+    }
+  }
+
+  /**
+   * `[PQ.151]` Lo que daría confirmar, sin guardar. El mismo cuerpo y la misma revisión que confirmar; como no escribe,
+   * basta con poder VER la sucursal (quien sólo ve, ve el resultado y no puede confirmarlo).
+   */
+  async evaluar(dto: unknown): Promise<EvaluacionAvisoEntrega> {
+    const limpio = validarConfirmacion(dto);
+    await this.scope.assertCanRead('warehouse', limpio.sucursal);
+    const tenant = this.tenantCtx.requireTenantId();
+    try {
+      return await this.tk.run((trx: Knex.Transaction) => evaluar(trx, tenant, limpio));
+    } catch (e) {
+      return traducir(e);
+    }
+  }
+
+  /** `[PQ.151]` El XML de una factura recibida, para verla desde donde se empareja. Pide poder VER la sucursal. */
+  async xml(uuid: unknown, sucursal: unknown, proveedor: unknown): Promise<{ nombre: string; xml: string }> {
+    const u = exigir(uuid, UUID, 'El UUID de la factura no es válido.');
+    const s = exigir(sucursal, SUCURSAL, 'La sucursal no es válida.');
+    const p = exigir(proveedor, PROVEEDOR, 'Falta el proveedor (o no es válido).');
+    await this.scope.assertCanRead('warehouse', s);
+    const tenant = this.tenantCtx.requireTenantId();
+    try {
+      return await this.tk.run((trx: Knex.Transaction) => xmlDeFactura(trx, tenant, u, p));
     } catch (e) {
       return traducir(e);
     }

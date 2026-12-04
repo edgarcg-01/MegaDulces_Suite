@@ -17,6 +17,7 @@ import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import sharp from 'sharp';
+import type { latirCron } from '@megadulces/platform-core';
 import { LectorFotosWorker, RepoLectorFotos } from './lector-worker.service';
 import type { ConfigLector } from './lector.config';
 import { NOMBRES_CAMPOS, type CamposLeidos, type LecturaFotoV1, type LecturaGuardada, type ResultadoLectura } from './lectura-foto.contract';
@@ -67,6 +68,9 @@ class WorkerIT extends LectorFotosWorker {
   };
   protected override config(): ConfigLector { return this.cfg; }
   protected override esperar(): Promise<void> { return Promise.resolve(); }
+  /** `[NP.7.F.3]` El latido se anota aquí (`analytics.cron_runs` no es de esta prueba). */
+  latidos: Array<Parameters<typeof latirCron>[1]> = [];
+  protected override latir(l: Parameters<typeof latirCron>[1]): Promise<boolean> { this.latidos.push(l); return Promise.resolve(true); }
 }
 
 suite(titulo, () => {
@@ -76,6 +80,8 @@ suite(titulo, () => {
   const lector = new LectorFalso();
   const repo = new RepoLectorFotos();
   const ids: Record<string, string> = {};
+  /** `[NP.7.F.3]` Lo que el barrido mandó borrar del almacén. */
+  const borradas: string[] = [];
   let jpegUri = '';
 
   const fila = (sku: string) => trx('catalog.product_sheets').where({ id: ids[sku] })
@@ -130,7 +136,8 @@ suite(titulo, () => {
     // se toma sobre ella misma (se suelta con el rollback final).
     const candado = { raw: (sql: string, b: readonly unknown[]) => trx.raw(sql, b as never), isCompleted: () => false, commit: async () => undefined };
     const knexDelWorker = { transaction: (fn?: (t: Knex.Transaction) => Promise<unknown>) => (fn ? trx.transaction(fn) : Promise.resolve(candado)) };
-    worker = new WorkerIT(knexDelWorker as never, { getDataUri: async () => jpegUri } as never, lector as never);
+    const almacen = { getDataUri: async () => jpegUri, removeChecked: async (k: string) => { borradas.push(k); return { ok: true as const }; } };
+    worker = new WorkerIT(knexDelWorker as never, almacen as never, lector as never);
   }, 120_000);
 
   afterAll(async () => {
@@ -223,5 +230,50 @@ suite(titulo, () => {
     // Con el `actualizado_en` viejo, la propuesta no se escribe.
     const vieja = { id: ids['NP7LW1'], sku: 'NP7LW1', branch_code: '01', principal: 'base', photos: lw1.photos, lecturas: lw1.ai_raw.lecturas, actualizado_en: lw1.ai_raw.actualizado_en };
     expect(await repo.guardarPropuesta(trx, M, vieja, lw1.ai_raw.propuesta, lw1.ai_raw.auditoria, new Date().toISOString())).toBe(false);
+  });
+
+  it('⭐ [NP.7.F.3] el barrido con el SQL real: el rostro leído sale de la ficha y de las fotos ANTERIORES de otra, se borra del almacén y es idempotente', async () => {
+    // La lectura de s3 (LW1) dice rostro, como lo diría el lector; LW7 guarda esos mismos bytes en sus fotos anteriores.
+    await trx.raw(`UPDATE catalog.product_sheets SET ai_raw = jsonb_set(ai_raw, '{lecturas,s3,lectura,rostro_visible}', 'true'::jsonb) WHERE id = ?`, [ids['NP7LW1']]);
+    const [n] = await trx('catalog.product_sheets').insert({
+      tenant_id: M, origin: 'levantamiento', status: 'en_captura', sku: 'NP7LW7', branch_code: '01', photos: JSON.stringify([]),
+      sheet: JSON.stringify({ schema_version: 1, principal: 'base', peldanos: { base: {} }, fotos_anteriores: [foto('NP7LW7', 2, 's3')] }),
+    }).returning('id');
+    ids['NP7LW7'] = String(n.id ?? n);
+    const llamadas = lector.llamadas;
+
+    const r = await worker.procesar('manual');
+    expect(lector.llamadas).toBe(llamadas);
+    expect(r.rostros).toMatchObject({ fichas: 2, a_captura: 1, borrados: 2, pendientes: 0, vencidos: 0 });
+    const lw1 = await fila('NP7LW1');
+    expect(lw1.status).toBe('recapturar');
+    expect((lw1.photos as Array<{ sha256: string | null }>).map((p) => p.sha256)).toEqual(['s1', 's2', null, 'de-la-caja']);
+    expect(lw1.ai_raw.propuesta).toBeNull();
+    expect(lw1.ai_raw.lecturas.s3.lectura.rostro_visible).toBe(true);
+    expect(lw1.sheet.rostros_borrados).toHaveLength(1);
+    expect(lw1.sheet.rostros_borrados[0]).toMatchObject({ sha256: 's3', cara: 'lateral_izq', origen: 'barrido', por: null, error: null, intentos: 1 });
+    expect(lw1.sheet.rostros_borrados[0].borrada_en).not.toBeNull();
+    expect(lw1.sheet.revisiones.at(-1)).toMatchObject({ decision: 'recapturar', by: null, by_username: 'Borrado automático de rostros', motivo: 'rostro' });
+    const lw7 = await fila('NP7LW7');
+    expect(lw7.status).toBe('en_captura');
+    expect(lw7.sheet.fotos_anteriores).toEqual([]);
+    expect(lw7.sheet.revisiones).toBeUndefined();
+    expect([...borradas].sort()).toEqual(['levantamiento/01/NP7LW1/2.jpg', 'levantamiento/01/NP7LW7/2.jpg']);
+    // El latido de esa corrida: lo entregado incluye lo purgado y lo borrado; nada en rojo.
+    const l = worker.latidos.at(-1)!;
+    expect(l).toMatchObject({ jobKey: 'np7_lector_fotos', fallas: [], rowsAffected: r.propuestas + 4 });
+
+    // Otra corrida: nada que purgar y nada que volver a pedir al almacén.
+    const r2 = await worker.procesar('manual');
+    expect(r2.rostros).toMatchObject({ fichas: 0, a_captura: 0, borrados: 0, pendientes: 0 });
+    expect(borradas).toHaveLength(2);
+  });
+
+  it('[NP.7.L.11d] el costo de IA con el SQL real: sólo llamadas pagadas (las copias no), y las fichas con propuesta', async () => {
+    const r = await worker.procesar('manual');
+    // Pagadas: las 4 de LW5 sembradas + las 3 de la primera corrida (s1, s2, s3). Copias y «nueva» traen uso null.
+    expect(r.costo_ia).toMatchObject({ llamadas: 7, sin_precio: 0, fichas_analizadas: 3 });
+    expect(r.costo_ia!.gastado_usd).toBeCloseTo(7 * USO.costo_usd, 6);
+    expect(worker.latidos.at(-1)!.note).toContain('7 llamadas');
   });
 });

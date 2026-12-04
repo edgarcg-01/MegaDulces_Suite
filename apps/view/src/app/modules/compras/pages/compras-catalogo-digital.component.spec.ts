@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting, type TestRequest } fro
 import { provideRouter, Router } from '@angular/router';
 import type { CoberturaLevantamiento, FichaPublicada, FichasPublicadas, RevisionBandeja, RevisionFicha } from '@megadulces/contracts';
 import {
-  anexarPublicadas, ComprasCatalogoDigitalComponent, kpisCobertura, lineaIa, pctVentaTexto, respuestaCobertura,
+  anexarPublicadas, avisoDeRostro, ComprasCatalogoDigitalComponent, kpisCobertura, lineaIa, pctVentaTexto, respuestaCobertura,
 } from './compras-catalogo-digital.component';
 
 /**
@@ -443,5 +443,121 @@ describe('ComprasCatalogoDigitalComponent — sección Publicadas', () => {
     expect(t).toContain('falló');
     expect(t).toContain('Reintentar');
     expect(t).not.toContain('Todavía no hay fichas publicadas');
+  });
+});
+
+// ── `[NP.7.F.3]` «Tiene un rostro» ────────────────────────────────────────────────────────────────
+
+describe('avisoDeRostro — lo que se dice después de borrar (es irreversible: quien lo hizo lo tiene que leer)', () => {
+  it('la foto y el producto; sin copias ni pendientes no dice más', () => {
+    expect(avisoDeRostro('Frente', 'Tic Tac', { sheets_changed: 1, deleted: 1, pending: 0 }))
+      .toBe('Se borró la foto «Frente» de Tic Tac y el producto vuelve a levantarse.');
+  });
+  it('las copias en otras fichas y lo que el almacén todavía no borra se declaran (no se callan)', () => {
+    const t = avisoDeRostro('Reverso', 'Tic Tac', { sheets_changed: 3, deleted: 1, pending: 2 });
+    expect(t).toContain('estaba en 2 fichas más');
+    expect(t).toContain('2 copias no se pudieron borrar del almacén todavía; se vuelve a intentar sola cada 5 minutos.');
+    expect(avisoDeRostro('Reverso', 'X', { sheets_changed: 2, deleted: 1, pending: 1 })).toContain('en 1 ficha más');
+  });
+});
+
+describe('ComprasCatalogoDigitalComponent — «Tiene un rostro» en Por revisar', () => {
+  let fix: ComponentFixture<ComprasCatalogoDigitalComponent>;
+  let http: HttpTestingController;
+  const el = () => fix.nativeElement as HTMLElement;
+  const texto = () => el().textContent?.replace(/\s+/g, ' ') ?? '';
+  const asentar = async () => { await fix.whenStable(); fix.detectChanges(); await fix.whenStable(); fix.detectChanges(); };
+  const boton = (t: string) => Array.from(el().querySelectorAll<HTMLButtonElement>('button')).find((b) => (b.textContent ?? '').includes(t));
+  const esRostro = (r: { url: string; method: string }) => r.method === 'POST' && /\/catalog\/fichas\/[^/]+\/rostro$/.test(r.url);
+  const DOS_FOTOS: RevisionFicha = {
+    ...FICHA_REVISION,
+    photos: [
+      { face: 'frente', url: 'https://fotos.example/r1.jpg?firma=1', skipped_reason: null, sharpness: 100 },
+      { face: 'reverso', url: 'https://fotos.example/r1b.jpg?firma=1', skipped_reason: null, sharpness: 100 },
+      { face: 'tabla_nutricional', url: null, skipped_reason: 'no_tiene_esa_cara', sharpness: null },
+    ],
+  };
+  const montar = async (rows: RevisionFicha[] = [DOS_FOTOS]) => {
+    fix = TestBed.createComponent(ComprasCatalogoDigitalComponent);
+    http = TestBed.inject(HttpTestingController);
+    fix.detectChanges();
+    http.expectOne(esRevision).flush(BANDEJA(rows));
+    await asentar();
+  };
+  const abrir = async () => { boton('Tiene un rostro')!.click(); await asentar(); };
+  /** El botón de ELEGIR la foto (el de ampliarla también lleva su nombre). */
+  const elegirFoto = (t: string) => Array.from(el().querySelectorAll<HTMLButtonElement>('.cd-rostro .cd-chip')).find((b) => b.textContent?.trim() === t)!;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [ComprasCatalogoDigitalComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    }).compileComponents();
+  });
+  afterEach(() => http.verify());
+
+  it('ofrece SÓLO las fotos que existen (una cara saltada no tiene qué borrar) y no borra nada hasta elegir y confirmar', async () => {
+    await montar();
+    await abrir();
+    expect(texto()).toContain('¿En qué foto sale la cara de una persona?');
+    const chips = Array.from(el().querySelectorAll<HTMLButtonElement>('.cd-rostro .cd-chip')).map((b) => b.textContent?.trim());
+    expect(chips).toEqual(['Frente', 'Reverso']);
+    const borrar = el().querySelector<HTMLButtonElement>('.cd-borrar')!;
+    expect(borrar.disabled).toBe(true);
+    expect(borrar.textContent).toContain('Elige la foto');
+    http.expectNone(esRostro);
+  });
+
+  it('⭐ elegir y confirmar manda la cara, recarga la bandeja y dice qué se borró (y de cuántas fichas más)', async () => {
+    await montar();
+    await abrir();
+    elegirFoto('Reverso').click();
+    await asentar();
+    const borrar = el().querySelector<HTMLButtonElement>('.cd-borrar')!;
+    expect(borrar.textContent).toContain('Borrar la foto «Reverso» y pedir otra');
+    borrar.click();
+    fix.detectChanges();
+    expect(borrar.disabled).toBe(true); // un solo envío aunque se vuelva a pulsar
+    const req = http.expectOne(esRostro);
+    expect(req.request.url).toMatch(/\/catalog\/fichas\/r-1\/rostro$/);
+    expect(req.request.body).toEqual({ face: 'reverso' });
+    req.flush({ id: 'r-1', status: 'recapturar', sheets_changed: 2, deleted: 2, pending: 0 });
+    await asentar();
+    // La ficha sale de la lista; el aviso queda sobre la siguiente.
+    http.expectOne(esRevision).flush(BANDEJA([{ ...FICHA_REVISION, id: 'r-2', name: 'Por revisar 2' }]));
+    await asentar();
+    expect(texto()).toContain('Se borró la foto «Reverso» de Por revisar 1 y el producto vuelve a levantarse.');
+    expect(texto()).toContain('estaba en 1 ficha más');
+    expect(el().querySelector('.cd-rostro')).toBeNull();
+  });
+
+  it('⛔ eligiendo la foto, la P NO publica y Esc cancela sin borrar', async () => {
+    await montar();
+    await abrir();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', bubbles: true }));
+    fix.detectChanges();
+    http.expectNone(esDecision);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await asentar();
+    expect(el().querySelector('.cd-rostro')).toBeNull();
+    http.expectNone(esRostro);
+  });
+
+  it('si el servidor falla, lo dice y no afirma que se borró', async () => {
+    await montar();
+    await abrir();
+    elegirFoto('Frente').click();
+    await asentar();
+    el().querySelector<HTMLButtonElement>('.cd-borrar')!.click();
+    fix.detectChanges();
+    http.expectOne(esRostro).flush({ message: 'Esta ficha ya no está en revisión.' }, { status: 409, statusText: 'Conflict' });
+    await asentar();
+    expect(texto()).not.toContain('Se borró la foto');
+    expect(el().querySelector<HTMLButtonElement>('.cd-borrar')!.disabled).toBe(false);
+  });
+
+  it('una ficha sin ninguna foto guardada no ofrece «Tiene un rostro»', async () => {
+    await montar([{ ...FICHA_REVISION, photos: [{ face: 'frente', url: null, skipped_reason: 'otro', sharpness: null }] }]);
+    expect(boton('Tiene un rostro')).toBeUndefined();
   });
 });

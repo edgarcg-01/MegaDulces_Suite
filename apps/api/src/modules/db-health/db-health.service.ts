@@ -1254,6 +1254,13 @@ export const CRON_JOBS: CronCfg[] = [
   // alguna, su latido sale en `error` (el paso 2 está fallando). Umbral: warn al perder ~12 corridas
   // (1 h), crítico a las 6 h: sin el barrido, una marca `pendiente` se quedaría así para siempre.
   { key: 'dn_registro_barrido', label: 'Registro de lo negado al agendar (barrido)', cadence: 'cada 5 min', warnH: 1, critH: 6, maxRunH: 1 },
+  // `[NP.7.F.3]` El lector de fotos del levantamiento (`LectorFotosWorker`, cada 5 min). Late en CADA corrida,
+  // con la IA encendida o apagada, porque además de leer barre las fotos con un ROSTRO: las quita de la ficha y
+  // las borra del almacén el mismo día (D6). Su latido sale en `error` si una foto con rostro lleva más de una
+  // hora sin borrarse, o si la IA está encendida y no puede leer. Es una de las cuatro condiciones para
+  // encender `NP7_AI_ENABLED` (plan NP.7 §10 punto 5): sin esta fila, un lector parado se ve verde.
+  // Umbral calcado de `dn_registro_barrido`: warn al perder ~12 corridas (1 h), crítico a las 6 h.
+  { key: 'np7_lector_fotos', label: 'Lector de fotos del levantamiento (IA) y borrado de rostros', cadence: 'cada 5 min', warnH: 1, critH: 6 },
   // `[CDRP.4]` Corre 08:30 MX. Umbral calcado del hermano `stock_snapshot`: 26 h tolera que un
   // dia se corra un rato, 50 h avisa que se perdio una foto. ⛔ Registrarlo es OBLIGATORIO y no
   // cosmetico: sin entrada aca el sensor cae en `cfg ? classify : 'ok'` — verde incondicional.
