@@ -24,7 +24,8 @@
  *   6. Una cuenta suspendida (@prueba.au42.suspendida) y una dada de baja (@prueba.au42.baja): para el filtro de Estado.
  *   7. [AU.46] Sucursal › Personal: @prueba.au42.encargada (encargado_tienda, 03) que SÍ entra, con una contraseña al
  *      azar que se imprime sólo en la terminal, y la llave HR_PREREGISTRO_CAPTURAR como excepción de la persona. En el
- *      reloj de la plaza checan 501 «JUAN P» y 502 «MARIA GUADALUPE R» sin ser nadie todavía.
+ *      reloj de la plaza checan sin ser nadie: 501 «JUAN P», 502 «MARIA GUADALUPE R», 503 «PEDRO SANCHEZ LOPEZ» y 504
+ *      «ANA LEDESMA» (ya existe: la pantalla la propone). NO le deben salir: 505 (checa en la sucursal 04) ni 506 (hace 20 días).
  */
 'use strict';
 const fs = require('fs');
@@ -185,9 +186,20 @@ async function sembrar(c) {
       VALUES ($1, $2, 'Encargada Sucursal Prueba', 'encargado_tienda', 'interno', 'active', '03', $3, false) RETURNING id`,
     [TENANT, PREFIJO + 'encargada', bcrypt.hashSync(clave, 10)])).rows[0].id;
   await c.query(`INSERT INTO identity.user_permissions (tenant_id, user_id, permission_key, allow, nota) VALUES ($1,$2,'HR_PREREGISTRO_CAPTURAR',true,'semilla de prueba AU.46')`, [TENANT, enc]);
-  for (const [codigo, nombre] of [['501', 'JUAN P'], ['502', 'MARIA GUADALUPE R']]) {
+  // Los que le toca completar (checan en SU plaza en 14 días) y dos que NO le deben salir:
+  //   501/502 nombre corto del reloj · 503 nombre ya completo · 504 «ANA LEDESMA» = Ana Ledesma Quiroz Prueba, que YA
+  //   existe (la pantalla debe proponerla, no duplicarla) · 506 checó hace 20 días (fuera de los 14).
+  for (const [codigo, nombre, dias] of [['501', 'JUAN P', [0, 1, 2]], ['502', 'MARIA GUADALUPE R', [0, 1, 2]],
+    ['503', 'PEDRO SANCHEZ LOPEZ', [0, 1]], ['504', 'ANA LEDESMA', [0]], ['506', 'LUIS YA NO VIENE', [20]]]) {
     await c.query(`INSERT INTO hr.device_enrollments (tenant_id, device_id, device_user_id, device_name) VALUES ($1,$2,$3,$4)`, [TENANT, A, codigo, nombre]);
-    await checar(codigo, [0, 1, 2]);
+    await checar(codigo, dias);
+  }
+  // 505 checa en la plaza B, que es de la sucursal 04: a la encargada de la 03 no le sale.
+  await c.query(`INSERT INTO hr.device_enrollments (tenant_id, device_id, device_user_id, device_name) VALUES ($1,$2,'505','ROSA OTRA SUCURSAL')`, [TENANT, C]);
+  for (const n of [0, 1]) {
+    const t = new Date(); t.setDate(t.getDate() - n); t.setUTCHours(9 + 6, 5, 0, 0);
+    if (t > new Date()) continue;
+    await c.query(`INSERT INTO hr.attendance_logs (tenant_id, device_id, device_user_id, punched_at, punched_local) VALUES ($1,$2,'505',$3,$4) ON CONFLICT DO NOTHING`, [TENANT, C, t, local(t)]);
   }
 
   const cuentas = Number((await c.query(`SELECT count(*) n FROM identity.users WHERE tenant_id=$1 AND username LIKE $2`, [TENANT, PREFIJO + '%'])).rows[0].n);
