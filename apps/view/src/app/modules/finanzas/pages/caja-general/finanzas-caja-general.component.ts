@@ -53,7 +53,7 @@ import { uuidV4 } from '../../../../core/utils/uuid';
 import { moneyOSinMedir } from '../../../../shared/util';
 import { CashLedgerService, type CandadoCaja, type ConceptoKepler, type MovimientoCaja, type AutofillResponse, type TipoMovimiento, type SaldoResponse, type CorteCaja, type TotalesCorte, type MovimientoPendiente, type CajaKepler, type ResumenLote, type Frecuente, type CoberturaResponse, type CaosCapturable, type CaosCandidato, type ArqueoDia, type ArqueoMovimientoDia, type RecurrentesResponse,
   type RecurrenteSinRegla, type CorteRow, type ConteoSellado, type RevelacionVista,
-  type JornadasPendientes, type PendientesResponse } from '../../cash-ledger.service';
+  type JornadasPendientes, type PendientesResponse, type EfectivoFueraDelLibro } from '../../cash-ledger.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { PermissionsService } from '../../../../core/services/permissions.service';
 import { Permission } from '../../../../core/constants/permissions';
@@ -2072,6 +2072,7 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
         </section>
       }
 
+
       <section class="cg-bandeja cg-rec">
         <div class="cg-bandeja-head">
           <strong>Repiten y nadie declaro su cuenta</strong>
@@ -2592,6 +2593,98 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
            ⚠️ .cg-grid y .cg-col se RETIRAN: sus dos columnas SON estos dos apartados. El
            container-type que [CG.57] tuvo que poner en .cg-col vive ahora en .cg-ap-cuerpo, que
            es la caja que la reja mide de verdad. -->
+      <!-- ⭐⭐ [CG.147] EL EFECTIVO QUE SALIO POR UN GASTO AUTORIZADO Y NO ESTA EN ESTE LIBRO.
+           Pedido de Edgar (2026-12-04): que todo gasto autorizado que se paga en efectivo aparezca
+           en Caja General, de dos semanas para aca.
+
+           ⛔⛔ VA EN LA PAGINA, NO DENTRO DE "Tu jornada". La primera version cayo adentro de ese
+           dialogo -- que abre de 1390 a 2624, o sea que contiene casi toda la pantalla, el libro y
+           Cortes incluidos-- y el dialogo NACE CERRADO: la lista habria existido a dos clics de
+           distancia, que para quien no sabe que esta ahi es lo mismo que no existir.
+
+           ⛔ Y va APARTE de la bandeja de gastos por pagar: aquella es una COLA DE TRABAJO (lo que
+           se puede pagar hoy), esto es un HALLAZGO (dinero que ya salio). Mezclar renglones que
+           nadie puede accionar dentro de la cola la vuelve ruido.
+
+           La cifra se ve SIEMPRE (una linea); el detalle se abre a un clic, como la bandeja de
+           recurrentes. Tesler: no se esconde que existe, se ordena cuando se mira.
+
+           ⚠️ Sin boton de capturar: ninguna de estas filas se puede registrar todavia. Abrir aca
+           un segundo camino de escritura sobre dinero, sin su prueba contra base real, es
+           exactamente lo que la regla 13 prohibe. -->
+      @if (efectivoFuera(); as ef) {
+        @if (ef.total > 0) {
+        <section class="cg-bandeja cg-rec" aria-labelledby="cg-ef-t">
+          <div class="cg-bandeja-head">
+            <strong id="cg-ef-t">Efectivo autorizado que no está en este libro</strong>
+            <span class="cg-bandeja-sp"></span>
+            <!-- Q.1: el veredicto primero, y con su universo al lado: "187" sin el total de los
+                 ultimos 14 dias no se puede poner en escala ni recorrer. Los dos salen de la
+                 MISMA consulta. -->
+            <small class="fin-dim">
+              <b>{{ ef.total }} gasto(s) · {{ money(ef.monto) }}</b> con impuestos
+              — de {{ ef.universo }} autorizados en efectivo en los últimos {{ ef.dias }} días
+              @if (efectivoMedido(); as m) {
+                · {{ m.porPagar }} esperan pago · {{ m.enElLibro }} ya capturados
+              }
+            </small>
+            <p-button size="small" severity="secondary" [text]="true"
+                      [label]="efAbierto() ? 'Ocultar' : 'Ver los ' + ef.total"
+                      (onClick)="efAbierto.set(!efAbierto())"></p-button>
+          </div>
+
+          @if (efAbierto()) {
+            <p class="cg-cap">
+              Salió de la caja y el libro no lo tiene. No se captura desde aquí: dice dónde falta
+              el registro para corregirlo donde corresponde.
+            </p>
+            <p-table [value]="ef.filas" size="small" dataKey="solicitud" selectionMode="single"
+                     [(selection)]="filaEfectivo"
+                     [paginator]="ef.filas.length > 25" [rows]="25" [rowsPerPageOptions]="[25, 50, 100]"
+                     [showCurrentPageReport]="true"
+                     currentPageReportTemplate="{first}–{last} de {totalRecords}">
+              <ng-template #header>
+                <tr>
+                  <th scope="col">Qué le falta</th>
+                  <th scope="col">Fecha</th>
+                  <th scope="col">Sucursal</th>
+                  <th scope="col">Beneficiario</th>
+                  <th scope="col">Solicitud</th>
+                  <th scope="col">Gasto en Kepler</th>
+                  <th scope="col" class="comm-num">Importe</th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-g>
+                <tr [pSelectableRow]="g">
+                  <!-- El color NUNCA solo: el estado va en PALABRA dentro del tag, y debajo el porque. -->
+                  <td>
+                    @let es = estadoEfectivo(g.estado);
+                    <p-tag [value]="es.texto" [severity]="es.sev"></p-tag>
+                    <small class="fin-dim d-block">{{ es.ayuda }}</small>
+                  </td>
+                  <td>{{ dmy(g.fecha) }}
+                    @if (diasDeEspera(g.fecha); as d) { <small class="fin-dim">· {{ d }} d</small> }
+                  </td>
+                  <!-- La sucursal se NOMBRA (PM, 2026-10-22): "04" no le dice a nadie que es Yurecuaro. -->
+                  <td>{{ g.sucursal | sucursal }}</td>
+                  <td>{{ g.beneficiario || 'sin beneficiario' }}
+                    @if (g.departamento) { <small class="fin-dim d-block">{{ g.departamento }}</small> }
+                  </td>
+                  <!-- Las dos ligas: con cual se ubica en Aprobacion de gastos y cual en Kepler. -->
+                  <td class="mono">{{ g.solicitud || '—' }}</td>
+                  <td class="mono">{{ g.folio || '—' }}</td>
+                  <td class="comm-num">{{ money(g.monto) }}</td>
+                </tr>
+              </ng-template>
+              <ng-template #emptymessage>
+                <tr><td colspan="7" class="fin-empty">Todo el efectivo autorizado de la ventana está en el libro.</td></tr>
+              </ng-template>
+            </p-table>
+          }
+        </section>
+        }
+      }
+
       <!-- Una sola columna, siempre: la lista de movimientos ocupa la pantalla entera y el
            arqueo entra por el cajon de la izquierda, no robandole la mitad. -->
       <div class="cg-split">
@@ -5164,6 +5257,43 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
    */
   grupos = signal<Array<{ doc_tipo: string; tipo: string; movimientos: number; monto: number }> | null>(null);
 
+  /**
+   * ⭐⭐ `[CG.147]` **El gasto en efectivo que salió y no está en este libro.**
+   *
+   * `null` = la API desplegada no lo manda todavía, o hubo término de búsqueda. No se dibuja: un
+   * cero acá se leería como «todo el efectivo está medido», que es la afirmación contraria.
+   */
+  efectivoFuera = signal<EfectivoFueraDelLibro | null>(null);
+
+  /** `[CG.147]` La tabla arranca cerrada: la CIFRA se ve siempre, el detalle a un clic. */
+  efAbierto = signal(false);
+
+  /** `[CG.147]` Cómo se dice en voz alta cada estado, y qué hay que hacer con él. */
+  private static readonly ESTADO_EFECTIVO: Record<string, { texto: string; sev: 'danger' | 'warn' | 'secondary'; ayuda: string }> = {
+    pagado_en_kepler: { texto: 'Pagado en Kepler', sev: 'danger', ayuda: 'El gasto ya se saldó en el ERP: el efectivo salió y este libro no lo registró.' },
+    sin_documento: { texto: 'Sin documento', sev: 'warn', ayuda: 'Autorizado, pero su gasto nunca se escribió en Kepler.' },
+    sin_solicitud: { texto: 'Sin folio de solicitud', sev: 'warn', ayuda: 'No trae folio de solicitud, así que no hay forma de ligarlo con Kepler.' },
+    cancelado: { texto: 'Cancelado en Kepler', sev: 'secondary', ayuda: 'El documento existe pero está cancelado: si el efectivo salió, falta corregirlo allá.' },
+    sin_cargo: { texto: 'Sin cargo', sev: 'warn', ayuda: 'El documento existe pero no generó cargo por pagar en Kepler.' },
+  };
+
+  estadoEfectivo(e: string) {
+    return FinanzasCajaGeneralComponent.ESTADO_EFECTIVO[e] ?? { texto: e, sev: 'secondary' as const, ayuda: '' };
+  }
+
+  /**
+   * `[CG.147]` El universo se publica junto al faltante: sin él, «187 gastos» no se puede recorrer
+   * ni poner en escala. Los dos salen de la MISMA consulta (`por_estado` suma el universo entero).
+   */
+  readonly efectivoMedido = computed<{ enElLibro: number; porPagar: number } | null>(() => {
+    const e = this.efectivoFuera();
+    if (!e) return null;
+    return {
+      enElLibro: e.por_estado?.['en_el_libro']?.n ?? 0,
+      porPagar: e.por_estado?.['por_pagar']?.n ?? 0,
+    };
+  });
+
   /** El grupo elegido (clave de `GRUPOS_COLA`), o `''` = todos. */
   grupoActivo = signal<string>('');
 
@@ -5431,6 +5561,8 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
   filaRecurrente: unknown = null;
   filaLibro: unknown = null;
   filaCorte: unknown = null;
+  /** `[CG.147]` La fila elegida de «efectivo que no está en el libro» (sólo para el teclado, D.7). */
+  filaEfectivo: unknown = null;
   /**
    * El tipo real del endpoint, no uno recortado a mano: la fila TRAE `sucursal` y acá se estaba
    * tirando, que es justo lo que hacía falta para que la sucursal deje de ser texto libre.
@@ -8803,6 +8935,9 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
         // [CGA11Y-O3b] Los conteos por grupo. `undefined` = el servidor desplegado todavia no
         // los manda: se deja null y la tira NO se dibuja, en vez de dibujarla con ceros.
         this.grupos.set(Array.isArray(r.grupos) ? r.grupos : null);
+        // [CG.147] El efectivo autorizado que no esta en este libro. `undefined` = la API
+        // desplegada no lo manda todavia: null y la seccion no se dibuja, nunca un cero dibujado.
+        this.efectivoFuera.set(r.efectivo_fuera_del_libro ?? null);
         this.errPend.set(null);
         this.cargandoPend.set(false);
         // `[CG.43]` La marca pertenece a la lista que se VE. Va ANTES del borrador: ese restaura
