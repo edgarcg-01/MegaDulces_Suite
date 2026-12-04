@@ -197,56 +197,47 @@ export function notaDeSolicitudAjena(folio: string, sucursal: string, dia: strin
     + ` La ajena sigue abierta en Kepler y la cierra el carril del rezago [CB.62.39], no una persona (D3)`;
 }
 
-/** `[CB.62.36]` Le engancha a un motivo la nota de la solicitud ajena, si la hay. */
+/** `[CB.62.36]` Le engancha a un motivo la nota de lo ajeno, si la hay. */
 export function conLaAjena(motivo: string, ajena: string | null): string {
   return ajena ? `${motivo} · ${ajena}` : motivo;
 }
 
-/** El dial de D3 de una cuenta: desde cuándo la escribe la Suite. */
-export interface DialDeCuenta { account_label: string; comisiones_kepler_desde: string | null }
-
 /**
- * ⛔⛔ **La fecha de D3 tal como la devuelve la base, convertida a `YYYY-MM-DD`.**
+ * `[CB.62.38]` **La anomalía que se reporta cuando Finanzas captura DESPUÉS del corte.**
  *
- * `pg` entrega una columna `date` como **objeto `Date`**, no como texto. Esto estaba escrito
- * `String(valor).slice(0, 10)`, que sobre un `Date` da **`'Tue Nov 1'`** — y entonces
- * `'2026-11-17' < 'Tue Nov 1'` es **true** (`'2' < 'T'` en ASCII), así que TODO cargo quedaba como
- * «atraso de Finanzas» y **ninguna cuenta podía escribir jamás**, con un motivo que suena legítimo.
+ * Antes del corte, un documento de Finanzas de esa fecha frena el día: es atraso suyo y la Suite no se mete.
+ * Después del corte, D3 dice que Finanzas ya no se encarga — así que ese documento **no frena**, pero tampoco
+ * se traga: el día se escribe y el renglón dice **qué apareció y de qué fecha**. ⚠️ Es lo único de esta fase
+ * que el software no puede impedir (que alguien capture por costumbre), y por eso se avisa en vez de frenarse.
  *
- * Lo encontró el canario del 2026-11-26, no una prueba: las 9 de `dialDeD3Cierra` son puras y le
- * pasan strings, así que nunca cruzan la frontera base→código, que es donde estaba el defecto.
- *
- * `toMxDateKey` es el primitivo del repo para esto (ADR-056) y no desplaza el día por zona horaria.
+ * `null` cuando no hay nada que reportar: una nota que se escribe siempre no informa nada.
  */
-export function fechaDelDial(valor: Date | string | null | undefined): string | null {
-  const k = toMxDateKey(valor);
-  return k || null;
+export function notaDeDocumentosAjenos(folios: readonly string[], sucursal: string, dia: string): string | null {
+  const limpios = [...new Set(folios.map((f) => String(f ?? '').trim()).filter(Boolean))];
+  if (!limpios.length) return null;
+  return `⚠️ Después del corte, Finanzas capturó ${limpios.length} documento(s) de ${sucursal}/${dia}`
+    + ` que no casan con estos cargos (${limpios.join(', ')}): la Suite escribió igual y lo reporta (D3)`;
 }
 
-/**
- * ⭐ **D3, el dial que de verdad importa.** ¿Esta cuenta ya pasó a la Suite, y este cargo es posterior al cambio
- * de manos? Devuelve el motivo si no, `null` si pasa. Puro, para probarlo solo.
- *
- * Dos reglas, y las dos nacen de lo mismo —no escribir encima de Finanzas—:
- *  - una cuenta **sin fecha** la sigue capturando Finanzas: no se escribe nada de ella;
- *  - un cargo **anterior** a la fecha es atraso de Finanzas, no trabajo de la Suite. Sin esto, encender BBVA 4885
- *    habría escrito también el atraso que Finanzas tiene a medio capturar, que es justo lo que los tres candados
- *    intentan evitar.
- *
- * ⛔ Un día con cargos de DOS cuentas necesita que las dos hayan pasado: media cuenta no se escribe, porque el
- * gasto es uno solo y no se parte.
- */
-export function dialDeD3Cierra(
-  cargos: readonly { cuenta: string; fecha: string }[], diales: ReadonlyMap<string, DialDeCuenta>,
+/** `[CB.62.38]` Las dos cosas ajenas de un día —la solicitud y los documentos sueltos— en una sola nota. */
+export function loAjenoDelDia(
+  continuar: { folio: string } | null | undefined, ajenos: readonly string[] | null | undefined,
+  sucursal: string, dia: string,
 ): string | null {
-  for (const cuenta of [...new Set(cargos.map((c) => String(c.cuenta).trim()))]) {
-    const desde = diales.get(cuenta)?.comisiones_kepler_desde ?? null;
-    if (!desde) return `La cuenta ${cuenta} todavía la captura Finanzas: no tiene fecha de cambio de manos (D3)`;
-    const antes = cargos.filter((c) => String(c.cuenta).trim() === cuenta && c.fecha < desde);
-    if (antes.length) return `${antes.length} cargo(s) de la cuenta ${cuenta} son anteriores al cambio de manos (${desde}): son atraso de Finanzas`;
-  }
-  return null;
+  const folio = continuar?.folio ? String(continuar.folio).trim() : '';
+  const sueltos = (ajenos ?? []).filter((f) => String(f ?? '').trim() !== folio);
+  const partes = [
+    folio ? notaDeSolicitudAjena(folio, sucursal, dia) : null,
+    notaDeDocumentosAjenos(sueltos, sucursal, dia),
+  ].filter((x): x is string => Boolean(x));
+  return partes.length ? partes.join(' · ') : null;
 }
+
+// `[CB.62.38]` El corte vive en su propia pieza: desde hoy lo necesitan el escritor Y la consulta,
+// y el mismo primitivo escrito dos veces es el que se olvida de arreglar (ADR-056).
+import { dialDeD3Cierra, fechaDelDial, type DialDeCuenta } from './comisiones-kepler.corte';
+export { dialDeD3Cierra, fechaDelDial } from './comisiones-kepler.corte';
+export type { DialDeCuenta } from './comisiones-kepler.corte';
 
 type Trx = Knex | Knex.Transaction;
 
@@ -525,7 +516,7 @@ export class ComisionesKeplerEscritorService {
     // ⚠️ **La ajena no se toca ni se borra** (`[CB.62.25]`: son provisiones correctas que nadie convirtió en
     // gasto, y borrarlas destruiría trabajo bueno). Se **nombra** en la bitácora con su folio y su dueño, para
     // que no quede un documento abierto en silencio — Ley 0. Cerrarlas es `[CB.62.39]`, el carril del rezago.
-    const ajena = d.continuar ? notaDeSolicitudAjena(d.continuar.folio, d.sucursal, d.dia_venta) : null;
+    const ajena = loAjenoDelDia(d.continuar, d.ajenos_del_dia, d.sucursal, d.dia_venta);
     if (ajena) this.logger.warn(`[CB.62.36] ${ajena}`);
 
     // Si su marca ya está en el Kepler vivo, el escritor devuelve ese folio y no escribe otra.

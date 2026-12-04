@@ -1,4 +1,4 @@
-import { conLaAjena, dialDeD3Cierra, diasARetomar, escrituraDeComisionesEncendida, ESTADOS_RETOMABLES, fechaDelDial, motivoDeNoReclamar, notaDeSolicitudAjena, TIPO_INTERRUPTOR_COMISIONES, type DialDeCuenta } from './comisiones-kepler.escritor.service';
+import { conLaAjena, dialDeD3Cierra, diasARetomar, escrituraDeComisionesEncendida, ESTADOS_RETOMABLES, fechaDelDial, loAjenoDelDia, motivoDeNoReclamar, notaDeDocumentosAjenos, notaDeSolicitudAjena, TIPO_INTERRUPTOR_COMISIONES, type DialDeCuenta } from './comisiones-kepler.escritor.service';
 
 /**
  * `[CB.62.4]` Los diales del escritor. El que importa es **D3**: el cambio de manos va cuenta por cuenta
@@ -261,5 +261,65 @@ describe('[CB.62.36] la solicitud ajena se nombra, no se adopta ni se borra', ()
     const r = conLaAjena('Gasto: lo que sea', notaDeSolicitudAjena('0000208', '07', '2026-11-23'));
     expect(r).toContain('Gasto: lo que sea');
     expect(r).toContain('0000208');
+  });
+});
+
+/**
+ * `[CB.62.38]` **El corte cambia de sentido: después de él, un documento de Finanzas no frena, se reporta.**
+ *
+ * Es la única cosa de esta fase que el software no puede impedir —que alguien capture por costumbre después
+ * del corte—, así que se avisa en vez de frenarse (§7 del plan). ⛔ Y se avisa **sólo cuando hay algo**: una
+ * nota que se escribe siempre no informa nada.
+ */
+describe('[CB.62.38] el documento de Finanzas posterior al corte se reporta, no frena', () => {
+  it('sin nada ajeno, no hay nota: una advertencia que aparece siempre deja de leerse', () => {
+    expect(notaDeDocumentosAjenos([], '07', '2026-11-23')).toBeNull();
+    expect(loAjenoDelDia(null, null, '07', '2026-11-23')).toBeNull();
+  });
+
+  it('⛔ y una lista de folios vacíos o en blanco tampoco inventa una nota', () => {
+    expect(notaDeDocumentosAjenos(['', '   '], '07', '2026-11-23')).toBeNull();
+  });
+
+  it('⭐ con documentos ajenos, la nota dice cuántos, cuáles y de qué día', () => {
+    const n = notaDeDocumentosAjenos(['gasto 0000321', 'solicitud 0000210'], '08', '2026-12-02');
+    expect(n).toContain('2 documento(s)');
+    expect(n).toContain('gasto 0000321');
+    expect(n).toContain('solicitud 0000210');
+    expect(n).toContain('08/2026-12-02');
+  });
+
+  it('los folios repetidos se cuentan una vez: el conteo tiene que poder creerse', () => {
+    const n = notaDeDocumentosAjenos(['gasto 0000321', 'gasto 0000321'], '08', '2026-12-02');
+    expect(n).toContain('1 documento(s)');
+  });
+
+  it('⭐ la solicitud que ya se nombró NO se repite como documento suelto', () => {
+    const n = loAjenoDelDia({ folio: '0000208' }, ['0000208'], '07', '2026-11-23');
+    expect(n).toContain('0000208');
+    expect(n).not.toContain('documento(s)');
+  });
+
+  it('⭐ y cuando hay de las dos clases, la nota lleva LAS DOS: ninguna tapa a la otra', () => {
+    const n = loAjenoDelDia({ folio: '0000208' }, ['gasto 0000321'], '07', '2026-11-23');
+    expect(n).toContain('0000208');
+    expect(n).toContain('gasto 0000321');
+    expect(n).toContain('[CB.62.39]');
+  });
+});
+
+/**
+ * `[CB.62.38]` ⭐⭐ **La prueba negativa del corte, que es la que vale**: levantar el candado de «Finanzas
+ * tiene un documento de esa fecha» NO puede abrir la puerta a escribir atraso de Finanzas. Quien lo impide
+ * es `dialDeD3Cierra`, que corre después y no cambió — por eso el candado se MUEVE, no se quita.
+ */
+describe('[CB.62.38] el candado se mueve, no se quita: lo anterior al corte sigue sin escribirse', () => {
+  it('⛔ un día ANTERIOR al corte de su cuenta sigue apagado, con el motivo escrito', () => {
+    const r = dialDeD3Cierra([cargo('4885', '2026-11-20')], diales({ '4885': '2026-11-26' }));
+    expect(r).toContain('anteriores al cambio de manos');
+  });
+
+  it('y el mismo día POSTERIOR al corte pasa: es lo que [CB.62.38] habilita', () => {
+    expect(dialDeD3Cierra([cargo('4885', '2026-11-27')], diales({ '4885': '2026-11-26' }))).toBeNull();
   });
 });

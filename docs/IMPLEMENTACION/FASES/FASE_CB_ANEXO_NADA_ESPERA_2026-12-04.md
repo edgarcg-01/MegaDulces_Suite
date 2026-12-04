@@ -133,7 +133,7 @@ publicarse: el mismo instrumento **sí** sabe refusar — devolvió **154 bloque
 | **E4** | renglón de Finanzas **sin proyecto ni departamento** (la 07, solicitud `0000208`) | 1 día, **$413.13**, 57 intentos | ~~Finanzas~~ | ✅ **sin causa desde `[CB.62.36]`**: la Suite usa su plantilla. Medido: la nuestra (`0000128`) trae proyecto y departamento en sus **3 de 3** renglones |
 | **E5** | el **depósito `U-A-5`** de la sucursal | 154 bloques, **$25,011.15** | **la sucursal** | se quita: la terminal dice la sucursal (662 aciertos / 0 errores, placebo 14.5 %) |
 | **E6** | gasto de Finanzas **sin pagos** | 19 días, **$9,895.61** | ~~Finanzas~~ → **el motor** | con D3 Finanzas no lo termina: lo **cierra el motor** y caduca (`[CB.62.39]`) |
-| **E7** | documento de Finanzas de ese día **con otro importe** | 3 días, **$700.05** | ~~Finanzas~~ | ✅ **decidido (D3)**: se escribe y se **reporta** como anomalía; ya no frena |
+| **E7** | documento de Finanzas de ese día **con otro importe** | 3 días, **$700.05** | ~~Finanzas~~ | ✅ **construido el 2026-12-04** (`[CB.62.38]`): se escribe y se **reporta** con su folio; ya no frena |
 | **E8** | que Finanzas **deje de capturar** | 1,330 cargos (81.5 %) | ~~Edgar~~ | ✅ **decidido: deja de capturar** |
 
 ⭐ **Con D1 y D3, cuatro de las ocho esperas (E2, E4, E7 y E8) dejan de existir por diseño, no
@@ -172,7 +172,7 @@ a una persona: **E3, el GRANT, a Sistemas**.
 
 | # | Item | Criterio verificable |
 |---|---|---|
-| `[CB.62.38]` | ⬜ ⭐⭐ **El corte cambia de sentido** (§2): después de `comisiones_kepler_desde`, un documento de Finanzas de ese día **no frena**: el motor escribe lo que falte y **reporta la anomalía con dueño** | Prueba con un día posterior al corte que tiene documento de Finanzas: se escribe y se reporta. **Prueba negativa**: el mismo caso ANTES del corte sigue sin escribirse |
+| `[CB.62.38]` | 🧪 ⭐⭐ **El corte cambia de sentido** (§2): después de `comisiones_kepler_desde`, un documento de Finanzas de ese día **no frena**: el motor escribe lo que falte y **reporta la anomalía con su folio**. ⛔ Se levanta **1 candado de 3**, y es el que no protege de nada: los otros dos frenan porque escribir duplicaría un pago o un gasto, y eso vale antes y después del corte | ✅ **Construido y probado** (12 pruebas nuevas, 191 verdes; **prueba negativa corrida**: 4 en rojo al marcar también el candado que duplica y al escribir la nota siempre). ⭐ **La negativa del corte no hubo que inventarla**: un día ANTERIOR pasa el candado y después lo apaga `dialDeD3Cierra`, que no cambió — el candado **se mueve, no se quita**. ⬜ Falta el canario: un día posterior al corte con documento de Finanzas, escrito y reportado |
 | `[CB.62.39]` | ⬜ **El rezago lo cierra el MOTOR, no Finanzas** (D3): los 19 días con gasto de Finanzas sin pagos (`[CB.62.11b]`) y los 22 `parcial`. Es el único uso que sobrevive del camino de continuación, y caduca al cerrarse | `gasto_capturado_sin_pago` y `parcial` llegan a 0 para fechas anteriores al corte, o cada uno queda con dueño. ⚠️ **Dos de esos días no pueden cuadrar solos** (el ODS dice $457.98 y Kepler $581.91; el ODS dice 2026-11-28 y Kepler 2026-11-30): salen por el tope de intentos de `[CB.62.35]`, **declarados**, no reintentando para siempre |
 | `[CB.62.28]` | ⬜ **El GRANT mensual deja de romperse** o se detecta y se pide solo, con dueño | Enero pasa sin que ninguna sucursal caiga por permiso |
 | `[CB.62.43]` | ⬜ **Deuda con nombre (ADR-056)**: la misma política de reintento vive dos veces — `ESPERAS_GASTO_MIN` en el carril de vales y `comisiones-kepler.reintento.ts` acá. No se unificaron de entrada porque **terminan distinto**: allá en `stuck` («lo reintenta una persona»), acá en `declarado` («espera a X»), y con D3 el de allá no sirve. Unificarlas en `libs/` exige decidir cuál gana | Una sola pieza, con las dos salidas, usada por los dos carriles |
@@ -267,6 +267,11 @@ frenarse, y por eso el paso 2 mide siete días antes de seguir.
   0, son 154 bloques) y el conteo del tope filtrado por columnas que en el ODS no existen (daba 0,
   son 101 ese día). Regla que queda: **un instrumento que no puede devolver un resultado distinto
   del que devolvió no midió nada.**
+- **2026-12-04** · `[CB.62.38]` **construido**: después del corte, un documento de Finanzas de ese día deja
+  de frenar y pasa a reportarse con su folio. Se levanta **un** candado de tres —el que frena por
+  coincidencia de fecha, no el que evita duplicar un pago o un gasto— y la prueba negativa está de los dos
+  lados. ⭐ El corte salió del escritor a su pieza propia `comisiones-kepler.corte.ts` (ADR-056), porque
+  desde hoy lo usan la consulta y el escritor.
 - **2026-12-04** · `[CB.62.36]` **construido**: la Suite deja de adoptar la solicitud de Finanzas.
   ⭐ Lo que encontró al medir: **3 de los 4 días detenidos esperaban a una solicitud que no es nuestra**
   (`kdm1.c26` sin `SUITE SG-`) — o sea que adoptar documentos ajenos **era** la causa de E2 y E4, no un
