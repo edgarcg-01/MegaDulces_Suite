@@ -22,6 +22,7 @@ import {
   anticiposDeOc, ETAPA_ANTICIPO_TEXTO, PERMISOS_PEDIR_ANTICIPO, type AnticipoSolicitadoRow, type EtapaSolicitudAnticipo,
 } from '@megadulces/contracts';
 import { PedirAnticipoDialogComponent } from '../../finanzas/components/pedir-anticipo-dialog.component';
+import { OcFacturasProveedorComponent } from '../components/oc-facturas-proveedor.component';
 import { environment } from '../../../../environments/environment';
 import { AuthService } from '../../../core/services/auth.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -60,7 +61,7 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
   selector: 'app-compras-oc-abiertas',
   standalone: true,
   imports: [CommonModule, FormsModule, ButtonModule, TableModule, TagModule, SelectModule, DialogModule, InputTextModule, ToastModule, SidePeekComponent, PageTabsComponent, SucursalPipe, RouterLink,
-    PedirAnticipoDialogComponent],
+    PedirAnticipoDialogComponent, OcFacturasProveedorComponent],
   // [PGP.143] El formulario de anticipo avisa con el MessageService de la pantalla que lo contiene.
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -418,6 +419,13 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
               }
             </ul>
           } @else { <p class="oa-pk-msg oa-muted">Todavía no llegó nada contra esta orden.</p> }
+
+          <!-- [PQ.151] Lo que viene facturado: las facturas de su proveedor (15 días), para emparejarlas con sus OC antes
+               del camión. Se entra desde aquí porque la factura no dice a qué sucursal va (anexo P §4b). -->
+          @if (puedeAviso) {
+            <app-oc-facturas-proveedor [sucursal]="peekOrden()!.almacen" [proveedor]="peekOrden()!.proveedor_codigo ?? null"
+                                       [ocFolio]="peekOrden()!.folio" />
+          }
 
           <!-- [PGP.143] Lo que ya se adelantó al proveedor sobre esta orden, y pedir un anticipo desde ella
                (Francisco, 2026-11-17: «que se conecte con una orden de compra del departamento de compras»).
@@ -1045,6 +1053,8 @@ export class ComprasOcAbiertasComponent implements OnInit {
   private readonly http = inject(HttpClient);
   /** Lo leen Compras y Finanzas (medido 2026-11-17: todos los roles que entran aquí tienen una de las dos). */
   readonly puedeVerAnticipos = this.perms.hasAny(Permission.COMPRAS_OBLIGACIONES_VER, Permission.FINANCE_PAYMENTS_VER);
+  /** `[PQ.151]` Emparejar las facturas del proveedor con sus OC (la llave está sin repartir: Edgar). */
+  readonly puedeAviso = this.perms.has(Permission.COMPRAS_AVISO_ENTREGA);
   /** Pide quien puede pedir en el Calendario (D14): la MISMA lista que el servidor. */
   readonly puedePedirAnticipo = this.perms.hasAny(...PERMISOS_PEDIR_ANTICIPO);
   readonly anticipos = signal<AnticipoSolicitadoRow[]>([]);

@@ -861,6 +861,12 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
                       border-radius:var(--r-sm,6px); }
     .cg-det-rejilla > div { min-width:0; font-size:var(--fs-sm); overflow-wrap:anywhere; }
     .cg-det-ancho { grid-column:1 / -1; }
+    /* [CG.146] Los gastos que pago un renglon. Lista, no tabla: son de 1 a 9 y caben en dos
+       columnas. El importe alineado a la derecha para poder sumarlos con la vista. */
+    .cg-gastos { list-style:none; margin:0; padding:0; display:grid;
+                 grid-template-columns:repeat(auto-fill, minmax(14rem, 1fr)); gap:var(--sp-1) var(--sp-4); }
+    .cg-gastos li { display:flex; justify-content:space-between; gap:var(--sp-2); }
+    .cg-gastos-m { font-variant-numeric:tabular-nums; }
     /* El rotulo NO va en gris claro: es la unica pista de que es cada dato. Peso, no color.
        (Lo que la fase de legibilidad midio: 41 atenuados contra 5 enfatizados.) */
     .cg-det-r { display:block; font-size:var(--fs-xs); font-weight:700;
@@ -2427,6 +2433,29 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
                   @if (m.firma_nombre) { {{ m.firma_nombre }}
                     <small class="fin-dim d-block">{{ m.firma_estado || 'sin estado' }}</small> }
                   @else { <small class="fin-dim">sin firma</small> }</div>
+                <!-- ⭐ [CG.146] A DONDE FUE EL DINERO: los gastos que este pago saldo.
+                     El libro guarda la llave del PAGO (X-D-26) y nunca decia que gasto quedaba
+                     saldado; la liga la pone Kepler (analytics.v_pago_salda_gasto). Medido el
+                     2026-12-04: 652 renglones del libro pagan un gasto y ninguno lo decia.
+                     ⛔ El bloque NO se pinta cuando el renglon no es un pago (null) ni cuando es
+                     un pago que no salda gastos (lista vacia: los de mercancia). Esas dos no son
+                     "cero gastos": son "esta pregunta no aplica a este renglon".
+                     Va al final de la rejilla y a lo ancho: un pago puede saldar hasta 9. -->
+                @if (m.gastos_pagados?.length) {
+                  <div class="cg-det-ancho"><span class="cg-det-r">Gastos que pagó</span>
+                    <ul class="cg-gastos">
+                      @for (g of m.gastos_pagados; track g.gasto_folio) {
+                        <li>
+                          <span class="mono">{{ g.gasto_folio }}</span>
+                          <span class="mono cg-gastos-m">{{ money(g.aplicado) }}</span>
+                        </li>
+                      }
+                    </ul>
+                    @if (m.gastos_pagados.length > 1) {
+                      <small class="fin-dim d-block">{{ m.gastos_pagados.length }} gastos · {{ money(m.total_aplicado) }} en total</small>
+                    }
+                  </div>
+                }
                 @if (m.sin_documento_motivo) {
                   <div class="cg-det-ancho"><span class="cg-det-r">Por qué no trae documento</span>
                     <span class="fin-hint-warn">{{ m.sin_documento_motivo }}</span></div>

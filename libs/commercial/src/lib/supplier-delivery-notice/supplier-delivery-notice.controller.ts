@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import type {
-  AvisoEntrega, CancelarAvisoEntregaDto, ConfirmarAvisoEntregaDto, PropuestaAvisoEntrega,
+  AvisoEntrega, CancelarAvisoEntregaDto, ConfirmarAvisoEntregaDto, EvaluacionAvisoEntrega, FacturasDelProveedor, PropuestaAvisoEntrega,
 } from '@megadulces/contracts/http/supplier-delivery-notice';
 import { Permission, RequirePermissions } from '@megadulces/platform-core';
 import { SupplierDeliveryNoticeService } from './supplier-delivery-notice.service';
@@ -15,7 +16,7 @@ const quien = (req: Sesion) => ({ userId: String(req?.user?.sub ?? ''), username
 /**
  * `[PQ.149]` Compras › el aviso de entrega (anexo P §4): la factura del proveedor emparejada con sus OC antes del
  * camión. Todo pide `COMPRAS_AVISO_ENTREGA` (nueva, sin repartir: a qué puestos va lo decide Edgar, DP1). No escribe
- * en Kepler. `propuesta` se declara ANTES de `:id` para que Nest no la tome por un id.
+ * en Kepler. `propuesta` y `facturas` se declaran ANTES de `:id` para que Nest no las tome por un id.
  */
 @ApiTags('compras-avisos-entrega')
 @Controller('compras/avisos-entrega')
@@ -27,6 +28,31 @@ export class SupplierDeliveryNoticeController {
   @ApiOperation({ summary: 'PQ.149: lo que la Suite propone para una factura recibida: el proveedor de Kepler, sus renglones de OC abiertos con lo pendiente en su unidad, y cada concepto llevado a su renglón (o por qué no). No escribe' })
   propuesta(@Query('uuid') uuid: string, @Query('sucursal') sucursal: string, @Query('proveedor') proveedor?: string): Promise<PropuestaAvisoEntrega> {
     return this.service.propuesta(uuid, sucursal, proveedor);
+  }
+
+  @Get('facturas')
+  @RequirePermissions(Permission.COMPRAS_AVISO_ENTREGA)
+  @ApiOperation({ summary: 'PQ.151: las facturas recibidas del proveedor de una OC (15 días por fecha de emisión), la más nueva primero, con su aviso vivo y si Kepler ya la aplicó. No escribe' })
+  facturas(@Query('sucursal') sucursal: string, @Query('proveedor') proveedor: string): Promise<FacturasDelProveedor> {
+    return this.service.facturas(sucursal, proveedor);
+  }
+
+  @Get('facturas/:uuid/xml')
+  @RequirePermissions(Permission.COMPRAS_AVISO_ENTREGA)
+  @ApiOperation({ summary: 'PQ.151: el XML de una factura recibida DEL PROVEEDOR con que se empareja (la Suite no guarda su PDF)' })
+  async xml(@Param('uuid') uuid: string, @Query('sucursal') sucursal: string, @Query('proveedor') proveedor: string,
+    @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+    const { nombre, xml } = await this.service.xml(uuid, sucursal, proveedor);
+    res.set('Content-Type', 'application/xml; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="${nombre}"`);
+    return new StreamableFile(Buffer.from(xml, 'utf8'));
+  }
+
+  @Post('evaluar')
+  @RequirePermissions(Permission.COMPRAS_AVISO_ENTREGA)
+  @ApiOperation({ summary: 'PQ.151: lo que daría confirmar con estas decisiones (mismo cuerpo), sin guardar: cada concepto con su cantidad y precio contra la OC, y por qué no los demás' })
+  evaluar(@Body() dto: ConfirmarAvisoEntregaDto): Promise<EvaluacionAvisoEntrega> {
+    return this.service.evaluar(dto);
   }
 
   @Post()

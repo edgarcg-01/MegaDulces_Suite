@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 182 KB, 2093 líneas, 23 secciones.
+> **Índice navegable** — 195 KB, 2218 líneas, 23 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_SOLICITUD_DE_GASTO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -29,7 +29,7 @@
 | 1553 | 1697 | 12 | 19. Los cuatro tipos de egreso en «Mis gastos», empezando por el activo fijo (2026-11-21) ⬜ |
 | 1698 | 1776 | 12 | 20. El formulario de compra de activo: diseño antes de construir (2026-11-21) 🧪 |
 | 1777 | 1841 | 5 | 21. El catálogo de conceptos en la Suite (propuesta, 2026-11-21) ⬜ |
-| 1842 | 2128 | 24 | 22. Los impuestos y el SUA desde «Mis gastos», sólo para Contabilidad (2026-12-02) ⬜ |
+| 1842 | 2253 | 37 | 22. Los impuestos y el SUA desde «Mis gastos», sólo para Contabilidad (2026-12-02) ⬜ |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase PGP · Anexo S — La solicitud de gasto nace en la Suite y se escribe en Kepler
@@ -58,7 +58,7 @@ PRINCIPIO: la Suite LLENA y la persona VALIDA (Francisco, 2026-11-14). Sólo se 
 CAPA TOPE: C3 en /finanzas/gastos y /finanzas/aprobacion-gastos, que ya existen (cero rutas nuevas)
 ÁREA:      Finanzas (Tesorería) · Contabilidad (catálogo, clase fiscal) · Sucursales (quien gasta)
 DUEÑO:     a firmar (DS1; PGP dice «por asignar»)
-ESTADO:    ⬜ plan — no abre fase (6 fases 🔨 contra un cupo de 4). El MVP-0 (§8) no escribe en Kepler
+ESTADO:    ⬜ plan — no abre fase. ⚠️ Decía «6 fases 🔨 contra un cupo de 4»: el cupo murió el 2026-11-27 y ya no es la razón; falta dueño y fecha. El MVP-0 (§8) no escribe en Kepler
            y se puede empezar sin decidir nada de este anexo, salvo el dueño.
            Firmadas por Francisco el 2026-11-14: DS3 (alcance v1), DS15 (las dos fechas) y el principio
            de automatización. Encomienda de Edgar a Francisco (2026-11-14): se construye todo hasta
@@ -1262,7 +1262,7 @@ sin avisar (2026-11-17).**
 > - *«No depender de Kepler»* no es posible ni es la meta. La Suite escribe **dentro** de Kepler, que sigue siendo el ERP
 >   de la cuenta por pagar y de las pólizas que llegan a ContPAQi (ADR-040).
 > - La meta medible es **que nadie teclee un documento de gasto en Kepler**.
-> - **No abre fase:** el tablero tiene 8 🔨 contra un cupo de 4. Todo esto vive en PGP O9 (🔨) y, la nómina, en RH (🔨).
+> - **No abre fase.** ⚠️ Decía «8 🔨 contra un cupo de 4»: el cupo murió el 2026-11-27; lo que falta es dueño y fecha. Todo esto vive en PGP O9 (🔨) y, la nómina, en RH (🔨).
 
 ### 17.1 El universo, medido (ODS, sólo lectura, X-A-15 vivas, 30 días al 17-nov)
 
@@ -1558,7 +1558,7 @@ y se salta la limpieza del final.
 > gasto X-A-10 cargados a la cuenta 150 ($4.42 M); 0 movimientos de depreciación en Kepler y en ContPAQi en 2025–2026 →
 > **META:** cada compra de activo con su alta en el mes en que se comprueba, y su depreciación en la póliza del mes
 > (la fecha la pone el dueño). · **CAPA TOPE:** C0 (decisiones) · **ÁREA:** Finanzas y Contabilidad · **DUEÑO:** por
-> asignar (Edgar) · **ESTADO:** ⬜ propuesta sin abrir: el tablero tiene 9 fases 🔨 contra un cupo de 4.
+> asignar (Edgar) · **ESTADO:** ⬜ propuesta sin abrir. ⚠️ **El cupo murió el 2026-11-27** (Edgar): no hay tope de fases, así que esto ya no espera permiso — espera dueño y fecha.
 >
 > Medido en `pg-prod` (`system_identifier` 7688376744939610156), sólo lectura: catálogo de activos (`kdt1`, `kdtact`),
 > pólizas de 2026 (`kdc22601`…`kdc22612`), catálogo de cuentas (`kdc126`), X-A-15 de 12 meses (`kdm1`, `kdm6`, `kdco`) y
@@ -1671,7 +1671,7 @@ subcuentas de la 150 no tienen grupo.
   captura, acuse).
 - Ningún importer ni copia: el catálogo de activos y la depreciación se leen del ODS (vista); el alta se escribe en Kepler
   (DS49) o vive como dato propio.
-- No se abre fase: entra como frente de PGP cuando haya cupo.
+- No se abre fase: entra como frente de PGP cuando tenga dueño y fecha. ⚠️ Decía «cuando haya cupo»: el cupo murió el 2026-11-27.
 
 ### 19.7 El orden (dinero × esfuerzo)
 
@@ -1777,7 +1777,7 @@ Francisco dio la orden el 2026-11-22 («arranca»). Lo construido, capa por capa
 ## 21. El catálogo de conceptos en la Suite (propuesta, 2026-11-21) ⬜
 
 > **El pedido (Francisco, 2026-11-21):** «hay que revisar los conceptos actuales y traer a la Suite el control del
-> catálogo de conceptos». **ESTADO:** ⬜ propuesta sin abrir (cupo). Medido en `pg-prod`, sólo lectura, en el catálogo
+> catálogo de conceptos». **ESTADO:** ⬜ propuesta sin abrir (falta dueño y fecha; **no** cupo: murió el 2026-11-27). Medido en `pg-prod`, sólo lectura, en el catálogo
 > `kdco` de los 9 servidores y en el uso de 12 meses (renglones de solicitudes X-A-15 y gastos X-A-10 no cancelados).
 
 ### 21.1 Cómo está hoy
@@ -1837,7 +1837,7 @@ importe por unidad (DS53). Dos claves de permiso: proponer (Contabilidad) y deci
 | 4 | La pantalla del catálogo (C3) | Al final, sobre lo de abajo ya verificado |
 
 **Qué NO incluye:** los otros catálogos de Kepler (proyectos `kdcp`, departamentos `kdc3`, acreedores ya en DS42). No
-se abre fase: el tablero tiene 9 fases en curso contra un cupo de 4; lo decide Edgar.
+se abre fase. ⚠️ Decía «9 fases en curso contra un cupo de 4»: el cupo murió el 2026-11-27, así que esto no espera firma de Edgar sino dueño y fecha.
 
 ## 22. Los impuestos y el SUA desde «Mis gastos», sólo para Contabilidad (2026-12-02) ⬜
 
@@ -2125,3 +2125,128 @@ otro rol.
 - El lector con documentos reales: espera la llave (§22.6).
 - Con un dedo real, lector de pantalla y `forced-colors`.
 - Los campos del modo «Un gasto» siguen en 35–38 px al dedo: es deuda con nombre desde PGP.122.17, fuera de este bloque.
+
+### 22.8 Lo que encontró la prueba en prod: el recibo de un impuesto ya pagado (2026-12-04) 🧪 — `[PGP.122.20]`
+
+**El caso** (2026-12-02, medido en prod en sólo lectura):
+- Contabilidad probó la pantalla en prod con la factura que el Gobierno de Michoacán emitió el 24-nov por el impuesto
+  sobre nómina de octubre de Morelia. Esa factura se emite **después** de cobrar: es el recibo de un pago ya hecho.
+- Se quedó en «Un gasto»: el modo de impuestos pide el formato de pago, no la factura. La API no registró errores ni se
+  creó ningún vale.
+- Aun así la pantalla mostró tres defectos:
+  1. **Propuso el concepto equivocado.** Puso «REFRENDO PLACAS, como la última vez» (lo último pedido a GS010 en CEDIS fue
+     un refrendo) y la barra decía «Listo para firma». Con eso el impuesto se habría registrado en la cuenta del refrendo
+     (602-013) y no en la 763.
+  2. **No avisó que ya estaba pedido.** La X-A-15 08/0000416 (13-nov, «PERIODO: 10-2026», el mismo importe) y su gasto
+     X-A-10 08/0000380 (17-nov) viven en la 08. El aviso de duplicados sólo miraba la misma base y el mismo día.
+  3. **No había a dónde llevar esa factura.** El modo de impuestos pide un formato vigente y el de gasto no ofrece los
+     conceptos de impuesto. Lo correcto era decir «ya está pedido y gastado», con los dos folios.
+
+**Lo medido para decidir** (prod, sólo lectura, 2026-12-04):
+
+| Pregunta | Medido | Qué decide |
+|---|---|---|
+| ¿La clave del SAT distingue el impuesto? | **No.** Michoacán usa la 93161700 para el impuesto sobre nómina y para el refrendo; Guanajuato, para certificados | La regla va por el emisor y la descripción |
+| ¿Cuántos recibos de autoridad llegan? | En 12 meses: impuesto sobre nómina 36, cuotas del IMSS 62, INFONAVIT 32, certificados de Guanajuato 8, refrendo 1 | — |
+| ¿A qué cuenta fueron los que casan con su solicitud? | Impuesto sobre nómina → 763-001 (112 renglones); IMSS e INFONAVIT → 601-015 SUA (122). Ninguno a una cuenta de gasto | Un recibo de impuesto nunca va con un concepto de gasto |
+| ¿Se encuentra su solicitud? | Mismo total ±$1, de 60 días antes a 5 después de la factura, a cualquier acreedor de la autoridad, en las 9 bases: **ISN 36 de 36** (35 con una sola), IMSS 21 de 62, INFONAVIT 2 de 32. Con el importe + $7 (placebo): **0 de 139**. La solicitud va de 4 a 37 días antes del recibo, y las 36 del ISN ya tenían su X-A-10 | DS69 |
+| ¿Por qué casi no casa el SUA? | El IMSS factura por registro patronal; el SUA se pide por base y junta varios registros | El aviso lo dice |
+| ¿La clave del acreedor es la misma en las 9 bases? | Sí: 299 de 301 claves de gasto que viven en 2+ bases tienen el mismo nombre; las otras 2 son variantes del mismo | Se busca por clave en las 9 bases |
+| ¿Ampliar el aviso de duplicados para todos? | A 60 días y en las 9 bases saldría en el **24 %** de las X-A-15 (1,742 de 7,226 en 180 días; placebo 46): rentas y servicios de importe fijo. En otra base el mismo día: 101 pares, 98 de ellos cargos por tienda a departamentos distintos. **Sólo con acreedores de la autoridad: 5 de 108**, y 2 o 3 parecen duplicados reales | DS68 |
+| ¿Qué es «acreedor de la autoridad»? | Por su nombre en Kepler: GF002, GG0111, GM003, GM010 y GS007–GS010. Sin límites de palabra entraba «STARLINK SATELLITE» como SAT, y la junta de agua del municipio se excluye | Un solo predicado, también para el lector del formato (§22.6) |
+| ¿Cuánto cuesta buscar en las 9 bases? | 46 ms, con el índice por fecha de `kdm1` | — |
+| ¿Se sabe el gasto de cada solicitud? | La X-A-10 apunta a su X-A-15 (`c36 = 'A'`, `c37 = 15`, `c39` = el folio): 173 de 193 solicitudes a la autoridad lo tienen | Se muestra el gasto junto a la solicitud |
+
+**Decisiones** (tomadas al construir, con su porqué; Francisco aprobó la propuesta el 2026-12-04: «si arranca PGP.122.20»):
+
+| # | Decisión | Por qué |
+|---|---|---|
+| **DS68** | El aviso de duplicados mira **60 días y las 9 bases sólo con un acreedor de la autoridad**, y dice de cada solicitud su base, fecha, periodo y gasto. Con los demás acreedores sigue igual: la misma base y el mismo día | La propuesta era ampliarlo para todos. Medido, eso avisaría en 1 de cada 4 solicitudes y la gente aprendería a ignorarlo. Con la autoridad, el aviso es raro y casi siempre cierto |
+| **DS69** | **El recibo de un impuesto ya pagado no se pide.** Es la factura de un gobierno por impuesto sobre nómina (por la descripción) o una del IMSS o del INFONAVIT (por el emisor). La pantalla y el servidor frenan el envío: nombran su solicitud y su gasto si están en Kepler, y si no, dicen por qué casi nunca casa el SUA. El concepto «de siempre» no se propone con ese recibo. El refrendo y los derechos siguen siendo gasto | De los 130 recibos de impuesto de 12 meses, los 59 que casaron con su solicitud fueron todos a cuentas de impuesto (234 renglones), ninguno a gasto. Pedir con el recibo duplicaría el pago o lo registraría en otra cuenta |
+
+**Construido:**
+- **Contrato:**
+  - `reciboDeImpuesto`, `frenoDelRecibo` y `textoDeLaSolicitud`;
+  - las ventanas medidas: `VENTANA_DEL_RECIBO` y `DIAS_DUPLICADO_AUTORIDAD`;
+  - `DuplicadoProbable` trae `sucursal`, `nota` y `gasto`;
+  - `LecturaDelComprobante` trae `recibo` y `ya_pedido`, donde `null` es «no se pudo buscar», distinto de «no hay».
+- **Servidor:**
+  - un solo predicado de acreedor de la autoridad;
+  - `solicitudesIguales` (Suite y Kepler, con el gasto ligado);
+  - `duplicados` con DS68;
+  - `leerComprobante` y `crear` con DS69.
+
+  Los conceptos de la factura se leen con `conceptosDelCfdi`, el lector del XML de Recepción: no se escribió otro.
+- **Pantalla:**
+  - el aviso del recibo va junto al comprobante, y la región de estado del archivo lo anuncia;
+  - el recibo es lo primero en «lo que falta»;
+  - el hábito no propone el concepto, y si ya lo había puesto, lo quita (lo que eligió la persona se queda);
+  - el aviso de duplicados dice base, fecha y gasto, sin «hoy», y no repite la solicitud que ya nombra el recibo.
+
+**NO MEDIDO / límites declarados:**
+- **Sin la factura en el SAT no hay recibo que reconocer.** Si la descarga va atrasada, o el lector no casa la factura
+  (RFC, total o fecha mal leídos), el freno no aparece. Queda el aviso de duplicados de la autoridad, que sí la ve.
+- **Por API sin UUID, el servidor no lo ve.** Si el PDF del recibo se manda como «ticket», sólo la pantalla lo frena.
+- **Otros impuestos (predial, tenencia) no se reconocen:** hubo 0 recibos en 12 meses.
+- **Un impuesto ya pagado sin solicitud no tiene camino en la Suite.** El modo de impuestos pide el formato vigente;
+  el aviso dice «captúrala en Kepler».
+
+**Pruebas** (en el árbol y repetidas en una copia limpia de `origin/main` `6f52f9f4` con sólo estos archivos):
+
+| Qué | Resultado |
+|---|---|
+| Contrato | 100 ✓ (10 nuevas, con sus negativas: el refrendo y los certificados no son impuesto, «nómina» en la factura de un proveedor tampoco, la búsqueda fallida no se dice «no se encontró», sin el dato del gasto no se afirma «todavía sin gasto») |
+| Pantalla | 52 ✓ (9 nuevas + el orden del faltante; 3 del camino de la bandeja) |
+| `expense-proofs` | 433 ✓ · 3 omitidas |
+| Postgres real, bloque R | 15 ✓ (4 del recibo por UUID, de la bandeja): el aviso de la autoridad cruza bases y trae periodo y gasto; el acreedor común no; placebo +$7; la lectura del ISN nombra su solicitud y no viaja con el XML; el refrendo se lee como gasto y se pide; el IMSS sin solicitud se buscó; `crear` rechaza el ISN y el IMSS sin escribir nada. Total 185 ✓ · 7 ✗: los 7 son del bloque O, los mismos de la línea base sin estos cambios (170 ✓ · 7 ✗) |
+| La copia del ODS real | En la base local (copia del ODS) la primera corrida casó el recibo de prueba con la **08/0000416 real**, porque el importe de prueba quedaba a menos de $1: el caso de prod se detecta. La prueba usa ahora un importe que no existe |
+| Mutantes | 13 de 13 en rojo, y cada archivo restaurado igual (hash). Los 8 primeros: `crear` sin freno, el aviso sólo en su base, la lectura sin buscar, el emisor sin exigir gobierno, «todavía sin gasto» sin dato, la pantalla sin freno, el hábito que vuelve a proponer, y un método inexistente en la plantilla nueva (TS2339: la compuerta de plantillas sí la mide). Los 5 de la revisión: la bandeja que no pregunta, el endpoint que nunca reconoce, y el IMSS, el emisor y la descripción del ISN aflojados |
+| `check:pantalla` | 0 fallas antes y después (la advertencia P de ayuda contextual ya estaba) |
+| `check:montos` · `check:unidades` | sin montos ni cantidades nuevas sin base; el importe de cada solicitud dice «con impuestos» |
+
+**Prueba visual** (2026-12-04, nivel A sobre la vista compilada de la copia limpia; un texto que sólo existe en el
+árbol compartido no está en el build):
+- **Perfiles:** escritorio de 1,440 px, Fold 7 abierto de 750 px táctil, celular de 390 px táctil, y oscuro.
+- **Sin servidores.** La API se simuló con la forma del contrato (lo que contesta el servidor ya lo prueba Postgres,
+  bloque R). Todo lo que no es GET se registró, y lo no simulado se contestó 403: no se escribió nada.
+- **Escenario A, el caso de prod:** se elige la autoridad (el hábito pone «REFRENDO PLACAS») y se sube el recibo del
+  impuesto sobre nómina. Resultado:
+  - el aviso nombra la 08/0000416 con su periodo y su gasto 08/0000380;
+  - la región de estado lo anuncia;
+  - el refrendo se quita y la barra dice «Faltan 2», no «Listo para firma»;
+  - la misma solicitud no se repite en el aviso de duplicados;
+  - «Mandar a firma» no manda nada y lleva al aviso;
+  - el aviso se lee a 6.8:1 en claro y a 10.5:1 en oscuro. El control negativo (gris sobre gris inyectado) dio 2.31:1 en rojo.
+- **Escenario C, la bandeja** (tras la revisión del PR): «Usar esta factura» sobre el recibo pregunta al servidor, el
+  aviso nombra la solicitud y su gasto, el refrendo se quita y no se manda nada.
+- **Escenario B, la negativa:** el refrendo del mismo gobierno no lleva aviso y su concepto se queda. El aviso de
+  duplicados dice «X-A-15 00/0011026 del 25/11/2026, $4,200.00 con impuestos; todavía sin gasto», sin «hoy».
+
+**Lo que encontró, y se corrigió:**
+
+| # | Hallazgo | Arreglo |
+|---|---|---|
+| V1 | El faltante del recibo llevaba al título del bloque «El comprobante», y con el bloque centrado el aviso quedaba **bajo la barra de abajo** | Faltante propio (`recibo`) que lleva al aviso mismo; el aviso recibe el foco. Repetido: entero a la vista, arriba de la barra, en los 4 casos |
+| V2 | Al dedo, los renglones de «lo que falta» medían 24 y 39 px (ya era así desde [PGP.122.9]; ahora el recibo vive ahí) | Con puntero grueso miden 44 px (`--tap-min`). Repetido: ninguno bajo 44 en Fold 7 y celular |
+
+**NO MEDIDO de la visual:** el lector de verdad y la API viva (se simularon), un dedo real, un lector de pantalla y
+`forced-colors`.
+
+**La revisión independiente del diff** (un agente sin el contexto de la construcción, antes del PR) confirmó que el
+SQL, el savepoint, el XML que no viaja y el hábito están bien. Encontró esto, y se corrigió:
+
+| # | Hallazgo | Arreglo | Lo prueba |
+|---|---|---|---|
+| R1 | **La factura de la bandeja del SAT no se frenaba en la pantalla.** «Usar esta factura» no pasa por el lector, así que con un recibo la barra decía «Listo para firma» (el servidor sí lo rechazaba). Medido: hoy ningún recibo llega a la bandeja, porque GS010 no tiene RFC en Kepler y su nombre no coincide con el del emisor; basta con capturar ese RFC para que llegue | `GET …/recibo-de-impuesto?uuid=`: la pantalla pregunta por la factura elegida y el servidor contesta con la **misma** función con la que `crear` rechaza (`reciboDe`). Si la pregunta falla, no se afirma nada y el 400 sigue de compuerta | Postgres (4: ISN con su solicitud, refrendo, UUID inexistente, UUID inválido), pantalla (3) + 2 mutantes |
+| R2 | «vale de la Suite, todavía sin firmar» podía ser falso: un vale firmado sigue sin folio mientras su escritura en Kepler espera | Dice «todavía sin folio de Kepler», que siempre es cierto | contrato |
+| R3 | El IMSS y el INFONAVIT se reconocían sólo por el emisor (una multa diría «las cuotas»), y el ISN aceptaba cualquier emisor con «FINANZAS» y cualquier «NOMINA» | Emisor **y** descripción en los tres: «CUOTA», «AMORTIZ/APORTACI», y «GOBIERNO / SECRETARIA DE FINANZAS / TESORERIA» con «EROGA / REMUNERACI / IMPUESTO…NOMINA / SOBRE SUELDO». Lo medido sigue entrando entero (62, 32 y 36) | contrato: una negativa por guarda + 3 mutantes |
+| R4 | «todavía sin gasto» cuando no hay X-A-10 **ligado** (20 de 193 no traen la liga) | «sin gasto ligado» | contrato |
+| R5 | Sin ningún acreedor de la autoridad en el ODS, la búsqueda decía «no se encontró» | `null`: «no se pudo revisar» | — |
+| R6 | `!~ 'AGUA'` excluía también AGUASCALIENTES | `\mAGUA\M` (palabra completa) | — |
+
+Quedan declarados, no cambiados:
+- Con un acreedor de la autoridad de importe fijo (FONACOT, cuotas municipales), el aviso de duplicados saldrá cada
+  mes. Medido: 5 de 108.
+- El aviso y el recibo muestran a quien sólo ve su base el folio, el importe y el periodo de solicitudes de otras
+  bases. Es lo que se decidió (DS68/DS69).
+- Ya existía: después de `crear`, un fallo al buscar duplicados se reporta como «no hay duplicados».

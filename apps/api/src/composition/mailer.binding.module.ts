@@ -51,6 +51,10 @@ class SmtpMailerAdapter implements MailerPort {
     return Boolean(this.host && this.user && this.pass);
   }
 
+  remitente(): string | null {
+    return this.isConfigured() ? (this.from || null) : null;
+  }
+
   async send(msg: MailMessage): Promise<{ ok: boolean; error?: string }> {
     if (!this.transporter) return { ok: false, error: 'SMTP sin configurar' };
     const to = (msg.to || []).map((s) => s.trim()).filter(Boolean);
@@ -68,6 +72,9 @@ class SmtpMailerAdapter implements MailerPort {
         to: to.join(', '),
         replyTo: msg.replyTo || undefined,
         subject: msg.subject, text: msg.text, html: msg.html,
+        // [PQ.3.12] La invitación de calendario: nodemailer la manda como `text/calendar; method=…` (la que el cliente
+        // de correo muestra con «Sí / No / Quizás») y además como adjunto `.ics`.
+        icalEvent: msg.calendario ? { method: msg.calendario.metodo, filename: 'invitacion.ics', content: msg.calendario.ics } : undefined,
       });
       this.logger.log(`enviado "${msg.subject}" → ${to.length} destinatario(s)`);
       return { ok: true };

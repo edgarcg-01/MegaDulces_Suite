@@ -15,8 +15,11 @@
 
 import type { CortesAlcance } from './cortes-sucursales.contract';
 
-/** Qué se puede hacer con un ticket (CSU.35). Sólo `convertible` se encola. */
-export type ClaseTicketSinFactura = 'convertible' | 'reciente' | 'ya_facturado' | 'parcial' | 'no_cuadra' | 'sin_renglones';
+/**
+ * Qué se puede hacer con un ticket (CSU.35). Sólo `convertible` se encola. `sin_costo` (CSU.35c): se convertiría, pero un
+ * producto no tiene costo estándar en la ficha de la sucursal (`kdii.c77`) y la factura llevaría uno inventado.
+ */
+export type ClaseTicketSinFactura = 'convertible' | 'reciente' | 'ya_facturado' | 'parcial' | 'no_cuadra' | 'sin_renglones' | 'sin_costo';
 
 /**
  * El estado de un ticket en la bitácora de la Suite (`finance.ticket_invoice_kepler_writes.status`).
@@ -118,6 +121,8 @@ export interface TicketSinFacturaDto {
   clase: ClaseTicketSinFactura;
   /** Con impuestos: lo que ninguna factura cubre. */
   importe_sin_factura: number;
+  /** `[CSU.35c]` Los productos del ticket sin costo estándar en la ficha de la sucursal (vacío = todos lo tienen). */
+  sin_costo: string[];
   /**
    * Lo que se escribiría, sin escribir (sólo `convertible`): la póliza del armador de CSU.38 con los importes del ODS.
    * `motivo` dice por qué el armador no lo escribiría. El folio y el número de póliza se asignan al escribir.

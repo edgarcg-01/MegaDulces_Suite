@@ -6,7 +6,7 @@ import type {
   AcreedorDeGasto, BandejaDeFacturasSat, CatalogoDeLaSolicitud, CrearSolicitudGastoDto, DescartarFacturaSatDto, DetalleDeFacturaSat,
   DetalleDeLaSolicitud, DisponibilidadDeLaSolicitud, DuplicadoProbable, EstadoKeplerDeLaSolicitud, FacturaDescartada, LecturaDelComprobante, LecturaDelFormatoDePago,
   PrecargaDeLaSolicitud, SolicitudGastoCreada, SucursalesAbiertasDeLaSolicitud,
-  CancelacionDeSolicitudDisponible, SolicitudKeplerCancelada,
+  CancelacionDeSolicitudDisponible, SolicitudKeplerCancelada, ReciboDeLaFactura,
 } from '@megadulces/contracts';
 
 /**
@@ -55,6 +55,11 @@ export class SolicitudGastoService {
 
   leerComprobante(sucursal: string, archivo: { public_id?: string; url?: string; kind?: string }): Observable<LecturaDelComprobante> {
     return this.http.post<LecturaDelComprobante>(`${this.base}/leer-comprobante`, { sucursal, archivo });
+  }
+
+  /** `[PGP.122.20]` (DS69) ¿La factura de la bandeja es el recibo de un impuesto ya pagado? La misma regla del 400 de crear. */
+  reciboDeImpuesto(sucursal: string, uuid: string): Observable<ReciboDeLaFactura> {
+    return this.http.get<ReciboDeLaFactura>(`${this.base}/recibo-de-impuesto`, { params: new HttpParams().set('sucursal', sucursal).set('uuid', uuid) });
   }
 
   /** `[PGP.122.19]` (DS65) Lee el documento de pago de la autoridad ya subido. Sólo con `FINANCE_EXPENSES_IMPUESTOS`. */

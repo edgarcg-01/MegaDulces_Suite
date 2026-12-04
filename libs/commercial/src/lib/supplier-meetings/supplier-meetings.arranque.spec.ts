@@ -6,6 +6,7 @@ import { CitasError } from './supplier-meetings.domain';
 import { SupplierMeetingsController } from './supplier-meetings.controller';
 import { SupplierMeetingsModule } from './supplier-meetings.module';
 import { SupplierMeetingsService, traducir } from './supplier-meetings.service';
+import { SupplierMeetingInvitationsService } from './supplier-meetings.invitacion.service';
 
 /**
  * `[PQ.3.8]` C2 — que compile no es que arranque (`#414`): vitest no emite `design:paramtypes`, así que el grafo se
@@ -16,9 +17,17 @@ const meta = <T>(clave: string, objetivo: unknown): T[] => (Reflect.getMetadata(
 const clavesDe = (h: object): unknown[] => Reflect.getMetadataKeys(h).flatMap((k) => [Reflect.getMetadata(k, h)].flat());
 
 describe('[PQ.3.8] el módulo de Citas arranca', () => {
-  it('servicio con 2 dependencias (TenantKnex, TenantContext) y controlador con 1', () => {
-    expect(SupplierMeetingsService.length).toBe(2);
+  it('servicio con 3 dependencias (TenantKnex, TenantContext y [PQ.3.12] la invitación) y controlador con 1', () => {
+    expect(SupplierMeetingsService.length).toBe(3);
+    // Opcional: armado a mano (pruebas contra Postgres) guarda la reunión sin invitación; en Nest siempre va.
+    expect(meta('optional:paramtypes', SupplierMeetingsService)).toContain(2);
     expect(SupplierMeetingsController.length).toBe(1);
+  });
+
+  it('[PQ.3.12] la invitación: TenantKnex, TenantContext y el correo (opcional: sin él, «apagado», nunca truena)', () => {
+    expect(SupplierMeetingInvitationsService.length).toBe(3);
+    expect(meta('providers', SupplierMeetingsModule)).toContain(SupplierMeetingInvitationsService);
+    expect(meta('optional:paramtypes', SupplierMeetingInvitationsService)).toContain(2);
   });
 
   it('controlador y servicio registrados en su módulo', () => {
@@ -36,6 +45,8 @@ describe('[PQ.3.8] cada ruta con su método, su camino y su llave (DC41)', () =>
   const LEER: [string, RequestMethod, string][] = [
     ['agenda', RequestMethod.GET, '/'],
     ['detalle', RequestMethod.GET, ':id'],
+    // [PQ.3.12] «Agregar a mi calendario»: quien ve la reunión la puede poner en su calendario.
+    ['calendario', RequestMethod.GET, ':id/calendario'],
   ];
   const AGENDAR: [string, RequestMethod, string][] = [
     ['opciones', RequestMethod.GET, 'opciones'],
@@ -45,6 +56,8 @@ describe('[PQ.3.8] cada ruta con su método, su camino y su llave (DC41)', () =>
     ['confirmar', RequestMethod.POST, ':id/confirmar'],
     ['minuta', RequestMethod.POST, ':id/minuta'],
     ['cancelar', RequestMethod.POST, ':id/cancelar'],
+    // [PQ.3.12] Mandar la invitación otra vez.
+    ['reenviar', RequestMethod.POST, ':id/invitacion'],
   ];
 
   it.each(LEER)('%s: %s %s, con ver o agendar', (h, metodo, camino) => {
@@ -63,7 +76,7 @@ describe('[PQ.3.8] cada ruta con su método, su camino y su llave (DC41)', () =>
     expect(v).not.toContain(Permission.COMPRAS_CITAS_VER);
   });
 
-  it('las nueve rutas, ni una más (una ruta nueva entra a esta lista con su llave)', () => {
+  it('las once rutas, ni una más (una ruta nueva entra a esta lista con su llave)', () => {
     const conRuta = Object.getOwnPropertyNames(SupplierMeetingsController.prototype)
       .filter((k) => k !== 'constructor' && Reflect.getMetadata(METHOD_METADATA, P[k]) !== undefined);
     expect(conRuta.sort()).toEqual([...LEER, ...AGENDAR].map(([h]) => h).sort());

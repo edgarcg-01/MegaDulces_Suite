@@ -1,7 +1,9 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
-import type { FichasPublicadas, RevisionBandeja, RevisionDecisionDto, RevisionDecisionRespuesta, RevisionMotivo } from '@megadulces/contracts';
+import type {
+  FichasPublicadas, RevisionBandeja, RevisionDecisionDto, RevisionDecisionRespuesta, RevisionMotivo, RevisionRostroDto, RevisionRostroRespuesta,
+} from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /** `[NP.7.L.3b]` Catálogo digital › Por revisar y `[NP.7.L.5]` › Publicadas: `/api/catalog/fichas`. */
@@ -18,6 +20,11 @@ export class CatalogoDigitalService {
 
   decidir(id: string, dto: RevisionDecisionDto): Observable<RevisionDecisionRespuesta> {
     return this.http.post<RevisionDecisionRespuesta>(`${this.base}/${id}/decision`, dto);
+  }
+
+  /** `[NP.7.F.3]` «Tiene un rostro»: la foto se borra hoy (también sus copias) y la ficha vuelve a captura. */
+  marcarRostro(id: string, dto: RevisionRostroDto): Observable<RevisionRostroRespuesta> {
+    return this.http.post<RevisionRostroRespuesta>(`${this.base}/${id}/rostro`, dto);
   }
 
   /**

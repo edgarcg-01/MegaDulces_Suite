@@ -9,6 +9,30 @@
 ---
 
 ## [Unreleased]
+### Fixed — Finanzas › Gastos: el recibo de un impuesto ya pagado no se vuelve a pedir (PGP.122.20 · 2026-12-04 · en código, sin soltar)
+- Si en «Registrar o pedir un gasto» se sube la factura que la autoridad emite **después** de cobrar (el impuesto sobre nómina, las cuotas del IMSS o el INFONAVIT), la pantalla dice que es **el recibo de un impuesto ya pagado** y no deja mandarlo a firma; el servidor lo rechaza igual. Si su solicitud está en Kepler, la nombra con su base, fecha, periodo y gasto («X-A-15 08/0000416 del 13/11/2026 (PERIODO: 10-2026) …; gasto X-A-10 08/0000380 del 17/11/2026»).
+- Con ese recibo la Suite ya no propone el concepto «de la última vez»: al impuesto sobre nómina le proponía el refrendo de placas y la barra decía «Listo para firma».
+- El aviso de «ya hay otra igual», con un acreedor de la autoridad (SAT, SUA, finanzas estatales, municipios, FONACOT), busca 60 días atrás en las 9 bases; con los demás sigue igual (la misma base, el mismo día). Cada solicitud del aviso dice su base, su fecha y su gasto, y ya no dice «hoy».
+- Lo mismo con una factura elegida en la bandeja del SAT («Usar esta factura»): la pantalla pregunta al servidor si es un recibo.
+- El refrendo de placas y los derechos (certificados) siguen siendo gasto: no se frenan.
+- Lo encontró la prueba en prod de PGP.122.19 (2026-12-02). Sin migraciones ni llaves nuevas.
+- Internal: `GET finance/expenses/solicitudes/recibo-de-impuesto?sucursal=&uuid=` (`ReciboDeLaFactura`), la misma regla con la que `crear` rechaza. `reciboDeImpuesto`, `frenoDelRecibo` y `textoDeLaSolicitud` en el contrato; `DuplicadoProbable` gana `sucursal`, `nota` y `gasto`, y `LecturaDelComprobante` gana `recibo` y `ya_pedido` (opcionales). Un solo predicado de «acreedor de la autoridad» en el servidor, también para el lector del formato. Los conceptos del CFDI se leen con `conceptosDelCfdi` (Recepción). **NO MEDIDO:** sin la factura en el SAT (descarga atrasada o lector que no la casa) no hay recibo que reconocer; por API, sin UUID, sólo la pantalla lo frena.
+### Fixed — Cortes y arqueos › Cortes / Sucursales: la tabla ya no salta cuando llega «¿llegó el dinero?» (CSU.33b · 2026-12-04 · en código, sin soltar)
+- Medido en prod el 4-dic: en noviembre, sin elegir sucursal, al llegar la llegada la tabla bajaba 21 px (CLS 0.275). La frase final decía más de lo que su espacio reservado cubría, y en el Fold y el celular los números-enlace (cajas de 44 px al dedo) y la tira de cifras la hacían crecer más.
+- Ahora el espacio reservado cubre lo más que la frase puede decir, y la frase y las cifras no se encogen solas: lo que sobra se cierra con el primer clic, toque o tecla. Mientras se mide, las notas de «Llegó a la empresa» y «Sin cuadrar» dicen «midiendo…».
+- Prueba visual en escritorio, Fold y celular, con cuatro casos: la tabla no se mueve en ninguno. Queda un reacomodo de las tarjetas de cifras en el Fold (CLS 0.11 con la tabla quieta), que es del componente compartido (CSU.UI.17).
+### Added — Compras › Órdenes abiertas: emparejar la factura del proveedor con sus órdenes antes del camión (PQ.151 · 2026-12-02 · en código, sin soltar)
+- En el detalle de una orden abierta aparecen **las facturas de su proveedor de los últimos 15 días**: las que faltan por emparejar (con su botón), las ya emparejadas (con su aviso) y las que Kepler ya aplicó (en una línea). Se entra desde la orden porque la factura no dice a qué sucursal va: medido, 1,777 de 1,931 pares de 30 días son de un proveedor con órdenes en varias sucursales.
+- **Emparejar factura**: cada concepto de la factura, en el orden del XML, con el renglón de la orden que propone la Suite, la cantidad en la unidad de la orden y el precio facturado contra el de la orden (sin impuestos). Arriba, una línea y una tira dicen cuántos cuadran, cuántos van ligados con alguna diferencia y cuántos quedan fuera.
+- **Ligar a mano**: al elegir un renglón que la Suite no sabe llevar, la fila pregunta «¿cuántas PZA trae cada CAJA?» y el resultado se revisa en el servidor **sin guardar**, así que un factor mal escrito se ve como precio o unidad que no casan **antes** de confirmar. Confirmar manda una sola vez; salir con cambios pregunta.
+- **El aviso guardado** dice quién lo confirmó, cuántos conceptos fueron como los propuso la Suite (la medida de PQ.151) y se cancela con motivo (al menos 10 caracteres; no se borra). «Ver la factura» baja el XML: la Suite no guarda el PDF de ninguna factura recibida.
+- ⚠️ Con la descarga del SAT la factura llega tarde a casi la mitad: de 982 aplicadas en 60 días, el 18 % ya estaba aplicado en Kepler al llegar a la Suite y el 36 % se aplicó el mismo día. Lo resuelve el escalón B (el proveedor sube su XML, DP1).
+- Internal: `GET compras/avisos-entrega/facturas`, `POST compras/avisos-entrega/evaluar` (no escribe) y `GET compras/avisos-entrega/facturas/:uuid/xml`; el contrato gana `evaluarElecciones` con errores por concepto. Depende de la API de PQ.149 (#677). La llave `COMPRAS_AVISO_ENTREGA` sigue **sin repartir** (Edgar): sin ella nada de esto se ve.
+### Added — Compras › Proveedores › Citas › Visitas por WhatsApp: la visita elegida también manda la invitación por correo (PQ.3.12.1 · 2026-12-04 · en código, sin soltar)
+- **«Eligió este» manda la invitación de Citas** a quien recibe la visita y a quien la marcó, igual que «Agendar» en Citas. La visita nunca se frena por el correo.
+- **El aviso de «Eligió este» dice qué pasó con el correo** («La invitación salió a 2 personas.» o por qué no salió). Llega a quien tenga correo registrado.
+- **Al ejecutivo del proveedor no le llega** (sólo tenemos su WhatsApp) y así se dice; si se le escribe su correo en la reunión de Citas, el cambio se la manda.
+- Internal: el módulo de Citas exporta `SupplierMeetingInvitationsService` y el de Visitas lo importa (una sola instancia); `SupplierVisitsService.elegir` invita después de guardar. Sin migración nueva (usa la de PQ.3.12).
 
 ### Fixed — Comisiones: el sistema esperaba un permiso que ya tenía (CB.62.30 · 2026-12-04 · en prod)
 
@@ -122,6 +146,16 @@
 - Fixed: un código de barras guardado sólo en la tercera casilla de la pieza (`c102`) salía «no encontrado»: **71 productos**.
 - Changed: «Productos escaneados» ya no cuenta el reconsultar del historial ni el refresco por un aviso de cambio de precio.
 - Internal: `KDII_CASILLAS_POR_PRESENTACION` (platform-core) reemplaza la copia del decode que tenía `kp.service.ts`; `esRellenoDeKepler` (contrato); `UnidadPrecioVerificador.codigos`; respaldo del verificador formato 5 (los kioscos y la app del vendedor lo re-descargan una vez).
+### Added — Compras › Proveedores › Citas: la invitación por correo y «agregar a mi calendario» (PQ.3.12 · 2026-12-02 · en código, sin soltar)
+- **En el detalle de cada reunión, «Invitación por correo»:** si la invitación llegó (a cuántas personas, cuándo y por qué cambio) o por qué no salió, y a quién no le llega por no tener correo.
+- **«Agregar a mi calendario»** descarga la reunión y Google, Outlook o el teléfono la agregan. Funciona hoy, sin correo.
+- **«Mandar la invitación»** (quien agenda) la manda otra vez, por ejemplo después de que alguien registró su correo.
+- **Si vas a la reunión y no tienes correo, la Suite te lo pide ahí mismo**, una vez. Se guarda en tu usuario (la misma fuente que los avisos de Mesa de Servicio).
+- **En «Agendar», el correo (opcional) de quien va por el proveedor.** Al guardar, el aviso dice qué pasó con la invitación.
+- **Cuando el correo funcione:** la invitación llega con «Sí / No / Quizás»; reprogramar mueve la cita en el calendario (no la duplica), confirmar la confirma, cancelar la quita y a quien se quitó de la reunión le llega su cancelación. Una reunión nunca se frena por la invitación.
+- **El correo de la Suite ya sale** (desde el 3-dic, `OBS.0.2`): al soltar, la invitación llega de verdad a quien tenga correo registrado. Si un día falla, cada invitación dice por qué.
+- Quién entra: las llaves de Citas, sin llaves nuevas.
+- Internal: migración `20261202160634` — `commercial.supplier_meeting_participants.email` (nula, sólo del proveedor) y `commercial.supplier_meeting_invitations` (cada intento; `tenant_id`, auditoría, RLS forzado, `app_runtime` sólo agrega). `armarIcs` (RFC 5545) en `platform-core`; `MailerPort.calendario` y `remitente()` (aditivos). Rutas `GET compras/proveedores/citas/:id/calendario` y `POST …/:id/invitacion`.
 
 ### Changed — Compras: la orden que la Suite manda a Kepler nace en la unidad del ERP, con la caja aparte (PQ.112.7 · DR6 · 2026-12-02 · en código, sin soltar)
 - **Decisión de Edgar (DR6, 2026-12-02):** «si nuestras unidades en pedido son correctas, debemos llevarlas correctas a la orden de compra». Cambia `[KR.6]`/`[PQ.17]`, que escribían toda caja entera como `CJA`.

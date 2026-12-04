@@ -360,7 +360,7 @@ Las cinco preguntas de `diseno` §0b, para ALC.4.4–4.5:
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
 |---|---|---|---|
-| Se construyó por encima del cupo | Edgar | 7 fases 🔨 contra un tope de 4; Fase 0 en curso. Francisco pidió construirla ya | Que el PM la ratifique en el tablero (y diga cuál pasa a ⏸️) |
+| ~~Se construyó por encima del cupo~~ **CERRADO 2026-12-04** | — | **El cupo dejó de existir el 2026-11-27** (Edgar): el tope de 4 fases 🔨 se retiró porque no limitaba — medido ese día, en 90 días entraron 12 fases a 🔨 y salieron CERO, con el tope saltado ocho veces. Ya no hay permiso que pedir. Lo que SÍ sigue abierto para esta fase es dueño y fecha de cierre (`caducidad.js` la marca «sin tarjeta en el tablero») | Nada: no requiere firma |
 | Encender D1-b | Edgar | Construida y apagada; falta la configuración que no es de código (conexiones, `GRANT`, ensayo) | §13, en su orden |
 | Conexión al concentrador | Edgar | El concentrador no está en el ODS y `pv_suc_ip` no publica su dirección: no sabemos dónde está su Postgres | `KEPLER_PUSH_URL_SC` en el secreto `kepler-push` |
 | D7 (quién pulsa) | Francisco | Personas | §7 |

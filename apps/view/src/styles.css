@@ -936,13 +936,41 @@ input:focus, textarea:focus, select:focus {
     min-width: 120px !important;
   }
 
+  /* [AUD-UI.2] 2026-12-04: la columna fija pinta un fondo OPACO. Antes llevaba `background: inherit`: el
+     encabezado heredaba el de su renglón, que no tiene (alfa 0), y el texto de las columnas que pasan
+     por debajo se leía a través («AccionesProveedor» en la lista de Revisión de facturas, 2,285 píxeles
+     en el celular); y un renglón con tinte translúcido (el seleccionado de PrimeNG es rgba 0.12; 17
+     archivos pintan renglones con `--overlay-*`, `--table-hover` o `color-mix(… transparent)`) dejaba
+     ver lo de abajo y además pintaba el tinte DOBLE. Ahora son tres capas, de abajo hacia arriba: el
+     color propio de la celda (en td, el de su renglón, como antes), una base opaca (`--card-bg`) que lo
+     tapa, y el mismo color otra vez en `::after` (z-index -1: encima de la base, debajo del texto): el
+     tinte sale igual que en el resto del renglón y lo de abajo ya no se ve. Sin z-index en la celda:
+     PrimeNG le pone 1 al encabezado fijo de una tabla `[scrollable]`, y una celda con 1 se le encima al
+     desplazar hacia abajo (medido: 2,098 píxeles). La línea fina marca el borde en oscuro, donde la
+     sombra negra no se ve. Cómo se midió: 03_LOG_REVISIONES, sección [AUD-UI.2]. */
   .p-datatable:not(.dt-stack) .p-datatable-thead > tr > th:last-child,
   .p-datatable:not(.dt-stack) .p-datatable-tbody > tr > td:last-child {
     min-width: 100px !important;
     position: sticky !important;
     right: 0 !important;
-    background: inherit !important;
-    box-shadow: -4px 0 8px rgba(0, 0, 0, 0.1) !important;
+    background-image: linear-gradient(var(--card-bg), var(--card-bg)) !important;
+    box-shadow: -1px 0 0 var(--border-color), -4px 0 8px rgba(0, 0, 0, 0.1) !important;
+  }
+
+  /* Sin !important: ya gana por especificidad a los fondos de celda de los componentes, y el tinte que
+     un componente le pone a la celda CON !important (la selección de Análisis) se conserva. */
+  .p-datatable:not(.dt-stack) .p-datatable-tbody > tr > td:last-child {
+    background-color: inherit;
+  }
+
+  .p-datatable:not(.dt-stack) .p-datatable-thead > tr > th:last-child::after,
+  .p-datatable:not(.dt-stack) .p-datatable-tbody > tr > td:last-child::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: inherit;
+    pointer-events: none;
   }
 
   .p-datatable.p-datatable-sm:not(.dt-stack) .p-datatable-thead > tr > th,
