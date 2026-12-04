@@ -1,4 +1,4 @@
-import type { VerificadorPrecioOk, VerificadorSnapshotItem } from '@megadulces/contracts';
+import { VERIFICADOR_SNAPSHOT_FORMATO, type VerificadorPrecioOk, type VerificadorSnapshotItem } from '@megadulces/contracts';
 import {
   copiaVencida,
   cuandoEs,
@@ -158,7 +158,7 @@ describe('cuandoEs / copiaVencida — de cuándo es la copia (nunca «hoy» si n
   });
 
   it('estadoDeCopia nombra la sucursal (no la numera) y declara el formato', () => {
-    const e = estadoDeCopia('02', { v: 4, total: 9537, generado: 'g', productos: [] }, 'x');
+    const e = estadoDeCopia('02', { v: VERIFICADOR_SNAPSHOT_FORMATO, total: 9537, generado: 'g', productos: [] }, 'x');
     expect(e.nombreSucursal).toBe('La Piedad Abastos');
     expect(e.formatoAnterior).toBe(false);
     expect(estadoDeCopia('02', { v: 2, generado: 'g', productos: [] }, 'x').formatoAnterior).toBe(true);

@@ -11,6 +11,7 @@ import {
   type VerificadorPrecioResponse, type VerificadorSnapshot, type VerificadorSnapshotItem,
   VERIFICADOR_SNAPSHOT_FORMATO, expandirTier,
 } from '@megadulces/contracts';
+import { esRellenoDeKepler } from '@megadulces/contracts/http/codigo-de-barras';
 import { aBuscable, buscarEnCatalogo, type Buscable, type CampoCoincidencia } from './mostrador-catalogo';
 
 /** Se reexporta para que la pantalla lo importe de acá, junto al servicio que lo entrega. */
@@ -63,9 +64,25 @@ export interface HalladoCatalogo {
  * Las presentaciones de un renglón del respaldo. `f` llega desde el formato 3: un respaldo más
  * viejo no lo trae y queda en 1, que se lee como "no sé cuánto trae" (la pantalla no dice nada).
  */
-function unidadesDeItem(item: VerificadorSnapshotItem): UnidadPrecio[] {
-  return (item.u || []).map((x) => ({ u: x.u, precio_con_iva: x.p, precio_sin_iva: x.s, factor: x.f ?? 1 }));
+function unidadesDeItem(item: VerificadorSnapshotItem, conCodigos = false): UnidadPrecio[] {
+  const b = item.b || [];
+  const bu = item.bu || [];
+  return (item.u || []).map((x) => ({
+    u: x.u, precio_con_iva: x.p, precio_sin_iva: x.s, factor: x.f ?? 1,
+    // `[VAC.COD.1]` Los códigos de esta presentación: los de `b` cuya unidad (`bu`, mismo índice) es
+    // la suya, sin los rellenos `CB…` de Kepler — la MISMA regla que el servidor aplica en vivo, para
+    // que sin red se vea lo mismo. Sin `conCodigos` el campo NO va: ausente es «no se sabe», y la
+    // pantalla no lo dibuja como «sin código».
+    ...(conCodigos ? { codigos: b.filter((c, i) => bu[i] === x.u && !esRellenoDeKepler(c, item.c)) } : {}),
+  }));
 }
+
+/**
+ * `[VAC.COD.1]` Desde qué formato del respaldo `b`/`bu` traen TODOS los códigos de cada presentación (las
+ * siete casillas y el que repite la clave). Es un número histórico, no el formato vigente: con un
+ * respaldo anterior la lista de una presentación podría salir vacía teniendo códigos.
+ */
+const FORMATO_CON_CODIGOS = 5;
 
 /**
  * De dónde salió el precio que se está mostrando. Es parte del resultado, no un
@@ -259,6 +276,8 @@ export class VerificadorService {
   private buscables: Buscable[] = [];
   /** `[MOS.1]` El diccionario de proveedores del respaldo cargado (`VerificadorSnapshot.pr`). */
   private proveedores: string[] = [];
+  /** `[VAC.COD.1]` ¿El respaldo cargado trae todos los códigos de cada presentación? (formato ≥ 5) */
+  private codigosEnIndice = false;
 
   /** Estado del respaldo de la sucursal activa. `null` = no hay respaldo descargado. */
   readonly snapshot = signal<EstadoSnapshot | null>(null);
@@ -351,7 +370,7 @@ export class VerificadorService {
 
     // `[MOS.1]` Con el factor del respaldo (formato 3). Antes iba fijo en 1: la caja escaneada sin
     // red no podía decir cuántas piezas traía.
-    const unidades = unidadesDeItem(item);
+    const unidades = unidadesDeItem(item, this.codigosEnIndice);
     // `[TDA.3]` La unidad del código escaneado, del segundo índice del snapshot. Se busca con las
     // mismas tres formas del código que el índice principal, o un pad distinto perdería la unidad
     // aunque el producto sí se haya encontrado.
@@ -536,6 +555,7 @@ export class VerificadorService {
     this.indice = m;
     this.indiceUnidad = u;
     this.indiceDe = sucursal;
+    this.codigosEnIndice = (payload.v ?? 1) >= FORMATO_CON_CODIGOS;
     // `[MOS.1]` Un renglón por PRODUCTO para buscar: el índice de arriba repite el mismo producto
     // por cada código, y buscar ahí devolvería el mismo dulce cuatro veces.
     this.proveedores = payload.pr ?? [];
