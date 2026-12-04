@@ -123,10 +123,15 @@ export function periodosDelAviso(payload: string | null | undefined): string[] {
  * tablas NUESTRAS (`bank_recon_matches`); esto escribe en el **ERP vivo**. Que esté encendido conciliar
  * no puede implicar que se escriba en Kepler sin testigo: son dos permisos distintos y se piden aparte.
  *
- * ⛔ Y alcanza **sólo a los días `lista`**, que son documentos que la Suite arma de cero. Terminar los
- * gastos que capturó **Finanzas** sigue necesitando que una persona apriete (Edgar, 2026-12-03): ahí se
- * paga el documento de otra área, y si ellos capturan a mano al mismo tiempo el duplicado no lo atrapa
- * ningún candado —el ODS va minutos atrás del Kepler de cada sucursal—.
+ * ⛔ Alcanza **a los días `lista`**, que son documentos que la Suite arma de cero, y —desde el
+ * **2026-12-04**— también a **terminar los gastos que capturó Finanzas**, con su dial aparte.
+ *
+ * ⭐ **El 2026-12-03 esto decía lo contrario** («terminar sigue necesitando que una persona apriete»)
+ * y lo cambió Edgar al día siguiente: *«ya nada de botones; nosotros nos encargamos de que todas las
+ * comisiones bancarias se escriban correctamente en Kepler»*. Gana la fecha más nueva. El riesgo que
+ * motivaba el botón **no desapareció**: si Finanzas captura el mismo pago a mano en el minuto en que
+ * el ODS va atrasado, el duplicado no lo atrapa ningún candado. Lo que cambió es quién lo asume, y se
+ * cierra avisando a Finanzas, no con un botón que nadie apretaba.
  */
 export interface DecisionEscrituraAuto {
   correr: boolean;
@@ -147,4 +152,47 @@ export function decidirEscrituraDeComisiones(e: {
     return { correr: false, motivo: 'el_motor_no_corrio', detalle: 'sin dato nuevo no hay comisiones nuevas que escribir' };
   }
   return { correr: true, motivo: 'corre', detalle: 'llegó dato nuevo y la escritura automática está encendida' };
+}
+
+/**
+ * `[CB.62.24]` **Cuántos días hacia atrás mira el automatismo.**
+ *
+ * ⛔⛔ **El default de la propuesta son 14 días, y ése era el defecto.** Medido el 2026-12-04: el
+ * automatismo llevaba corriendo con cada aviso y escribía `0 de 0` **siempre**, porque en los últimos
+ * 14 días no quedaba ni un día `lista` — los 12 cargos listos ($611.97) estaban más atrás, y el
+ * represamiento entero (98 días con algo mal, $57,862.13) vive entre el 29-oct y el 2-dic. Un motor
+ * que corre bien sobre una ventana que no alcanza al trabajo es indistinguible de uno apagado, salvo
+ * por el log — y el log decía `0 de 0`, que se lee como «no hay nada que hacer».
+ *
+ * El tope duro existe para que una variable mal escrita no mande a leer un año de descarga en cada
+ * aviso: la propuesta recorre la descarga completa de la ventana y hoy tarda ~2 s por 60 días.
+ */
+export const COMISIONES_AUTO_DIAS_DEFAULT = 75;
+export const COMISIONES_AUTO_DIAS_TOPE = 180;
+
+export function diasDelAutomatismo(valor: string | undefined): number {
+  const n = Number(String(valor ?? '').trim());
+  if (!Number.isFinite(n) || n <= 0) return COMISIONES_AUTO_DIAS_DEFAULT;
+  return Math.min(Math.floor(n), COMISIONES_AUTO_DIAS_TOPE);
+}
+
+/**
+ * `[CB.62.24]` **Si el automatismo también termina los gastos que capturó Finanzas.**
+ *
+ * Dial SEPARADO del de `generar`, y a propósito: `generar` arma documentos nuestros de cero, esto
+ * **escribe pagos contra un documento que capturó otra área**. Son dos permisos distintos aunque hoy
+ * los dos estén encendidos; separados, apagar uno no apaga el otro cuando algo salga mal.
+ */
+export function decidirTerminarDeFinanzas(e: {
+  /** `ENABLE_COMISIONES_TERMINAR_AUTO`, opt-in explícito. */
+  auto: boolean;
+  corrioElMotor: boolean;
+}): DecisionEscrituraAuto {
+  if (!e.auto) {
+    return { correr: false, motivo: 'apagado', detalle: 'ENABLE_COMISIONES_TERMINAR_AUTO no vale «true»' };
+  }
+  if (!e.corrioElMotor) {
+    return { correr: false, motivo: 'el_motor_no_corrio', detalle: 'sin dato nuevo no hay gastos nuevos que terminar' };
+  }
+  return { correr: true, motivo: 'corre', detalle: 'llegó dato nuevo y terminar los gastos de Finanzas está encendido' };
 }

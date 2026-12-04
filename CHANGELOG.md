@@ -9,6 +9,15 @@
 ---
 
 ## [Unreleased]
+### Fixed — Comisiones: el automatismo corría bien sobre una ventana que no alcanzaba al trabajo (CB.62.24 · 2026-12-04 · en código, sin soltar)
+- La Suite ya escribía las comisiones **al llegar el dato, sin reloj ni botón** (CB.62.20). Medido el 4-dic, llevaba semanas escribiendo **«0 de 0» en cada aviso**: miraba los **catorce** días por omisión de la propuesta, y en esos catorce no quedaba ni un día listo. El trabajo estaba más atrás. Un motor que corre sobre una ventana demasiado corta **se lee como un motor sin nada que hacer**, y el log lo decía con esas mismas palabras.
+- Ahora la ventana es **75 días**, configurable con `COMISIONES_AUTO_DIAS` y topada a 180 para que una variable mal escrita no mande a leer un año de descarga en cada aviso. El log dice de cuántos días habla.
+- **Terminar los gastos que capturó Finanzas también es automático** (`ENABLE_COMISIONES_TERMINAR_AUTO`, dial propio y separado). Hasta ayer pedía que una persona apretara un botón y, medido, **nadie lo apretó nunca**: diez gastos sanos por $10,229.91 llevaban semanas esperando sólo su pago.
+- El riesgo que justificaba el botón no desapareció y queda dicho: si Finanzas captura el mismo pago a mano mientras el ODS va atrasado, ningún candado atrapa el duplicado. Se cierra avisándoles, no con un botón que nadie aprieta.
+
+### Changed — Comisiones: cada cuenta arranca en su primer día de descarga (CB.62.24 · 2026-12-04 · en prod)
+- La fecha desde la que cada cuenta le toca a la Suite estaba en el 13, 23 o 27 de noviembre, y por eso días con su gasto ya capturado y correcto nunca se iban a pagar solos. Ahora cada cuenta arranca **en su primer día de descarga bancaria** (entre el 31-oct y el 10-nov según la cuenta); catorce cuentas se movieron, y las tres que no tienen descarga quedaron intactas.
+
 ### Fixed — Traspasos: el aviso de «escritura apagada» era lo menos legible de la pantalla (CB.97.1 · 2026-12-03 · en prod)
 - El renglón que dice si la escritura a Kepler está encendida o apagada se pintaba en ámbar sobre blanco: **2.15 a 1 de contraste**, por debajo del mínimo accesible de 4.5. Justo el dato que hay que poder leer de un vistazo. Ahora da **7.09**.
 - El mismo ámbar sigue en el borde y en los iconos, donde sí corresponde: lo que cambia es el color del **texto**.

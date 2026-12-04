@@ -1,4 +1,4 @@
-import { decidirCorrida, decidirEscrituraDeComisiones, firmaVacia, periodosAEvaluar, periodosDelAviso, textoFirma, type FirmaPeriodo } from './bank-recon-aviso.engine';
+import { COMISIONES_AUTO_DIAS_DEFAULT, COMISIONES_AUTO_DIAS_TOPE, decidirCorrida, decidirEscrituraDeComisiones, decidirTerminarDeFinanzas, diasDelAutomatismo, firmaVacia, periodosAEvaluar, periodosDelAviso, textoFirma, type FirmaPeriodo } from './bank-recon-aviso.engine';
 
 /**
  * `[CB.53]` — Candado del disparador por aviso.
@@ -157,6 +157,69 @@ describe('[CB.62.20] decidirEscrituraDeComisiones', () => {
     for (const auto of [true, false]) {
       for (const corrioElMotor of [true, false]) {
         expect(decidirEscrituraDeComisiones({ auto, corrioElMotor }).detalle.length).toBeGreaterThan(10);
+      }
+    }
+  });
+});
+
+/**
+ * `[CB.62.24]` La ventana del automatismo.
+ *
+ * ⛔ El caso que esto cuida ya pasó: con el default de la propuesta (14 días) el motor escribía
+ * `0 de 0` en cada aviso durante semanas, porque el trabajo estaba más atrás de su ventana.
+ */
+describe('[CB.62.24] diasDelAutomatismo', () => {
+  it('sin variable, el default cubre el atraso y no los 14 días de la propuesta', () => {
+    expect(diasDelAutomatismo(undefined)).toBe(COMISIONES_AUTO_DIAS_DEFAULT);
+    expect(COMISIONES_AUTO_DIAS_DEFAULT).toBeGreaterThan(14);
+  });
+
+  it('respeta un valor puesto a mano', () => {
+    expect(diasDelAutomatismo('30')).toBe(30);
+  });
+
+  it('⛔ topa: una variable mal escrita no manda a leer un año de descarga en cada aviso', () => {
+    expect(diasDelAutomatismo('99999')).toBe(COMISIONES_AUTO_DIAS_TOPE);
+  });
+
+  it('⛔ basura, cero y negativo caen al default, nunca a cero días', () => {
+    for (const v of ['', '  ', 'sesenta', '0', '-5', 'NaN']) {
+      expect(diasDelAutomatismo(v)).toBe(COMISIONES_AUTO_DIAS_DEFAULT);
+    }
+  });
+
+  it('un decimal se trunca, no redondea hacia arriba', () => {
+    expect(diasDelAutomatismo('45.9')).toBe(45);
+  });
+});
+
+describe('[CB.62.24] decidirTerminarDeFinanzas', () => {
+  it('con su dial y dato nuevo, corre', () => {
+    const d = decidirTerminarDeFinanzas({ auto: true, corrioElMotor: true });
+    expect(d.correr).toBe(true);
+    expect(d.motivo).toBe('corre');
+  });
+
+  it('⛔ apagado por default: su dial es PROPIO, no el de generar', () => {
+    const d = decidirTerminarDeFinanzas({ auto: false, corrioElMotor: true });
+    expect(d.correr).toBe(false);
+    expect(d.motivo).toBe('apagado');
+    expect(d.detalle).toContain('ENABLE_COMISIONES_TERMINAR_AUTO');
+  });
+
+  it('⛔ sin dato nuevo no corre', () => {
+    expect(decidirTerminarDeFinanzas({ auto: true, corrioElMotor: false }).motivo).toBe('el_motor_no_corrio');
+  });
+
+  it('⛔ los dos diales son independientes: encender uno no decide por el otro', () => {
+    expect(decidirEscrituraDeComisiones({ auto: true, corrioElMotor: true }).correr).toBe(true);
+    expect(decidirTerminarDeFinanzas({ auto: false, corrioElMotor: true }).correr).toBe(false);
+  });
+
+  it('cada caso trae su detalle', () => {
+    for (const auto of [true, false]) {
+      for (const corrioElMotor of [true, false]) {
+        expect(decidirTerminarDeFinanzas({ auto, corrioElMotor }).detalle.length).toBeGreaterThan(10);
       }
     }
   });
