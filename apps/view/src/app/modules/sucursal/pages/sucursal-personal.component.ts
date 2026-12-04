@@ -53,10 +53,9 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
         </div>
         <div class="sp-head-acc">
           <app-freshness-pill measures="fetch" [since]="cargadoEn()" [staleAfterSec]="600"></app-freshness-pill>
-          <button pButton type="button" class="p-button-sm p-button-text" icon="pi pi-refresh" (click)="cargar()"
-                  [disabled]="cargando()" aria-label="Volver a leer"></button>
+          <button pButton type="button" class="p-button-sm p-button-text" (click)="cargar()" [disabled]="cargando()" aria-label="Volver a leer"><span class="pi pi-refresh" aria-hidden="true"></span></button>
           @if (resp()?.sucursal) {
-            <button pButton type="button" class="p-button-sm" icon="pi pi-user-plus" label="Dar de alta a alguien nuevo" (click)="abrirNueva()"></button>
+            <button pButton type="button" class="p-button-sm" (click)="abrirNueva()"><span class="pi pi-user-plus" aria-hidden="true"></span><span class="p-button-label">Dar de alta a alguien nuevo</span></button>
           }
         </div>
       </header>
@@ -66,22 +65,22 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
           @if (r.motivo) { <p class="sp-aviso" role="status">{{ r.motivo }}</p> }
           @if (r.sucursal) {
             <p class="sp-veredicto" role="status">{{ veredicto() }}</p>
-            <app-metric-strip [items]="kpis()" density="compact" ariaLabel="Personal de la sucursal por registrar"></app-metric-strip>
+            <app-metric-strip class="sp-kpis" [items]="kpis()" density="compact" ariaLabel="Personal de la sucursal por registrar"></app-metric-strip>
 
             <section class="sp-blk" aria-labelledby="sp-h-checan">
               <h2 id="sp-h-checan">Checan y no tienen registro <span class="sp-n">{{ r.filas.length }}</span></h2>
               @if (r.filas.length) {
                 <p-table [value]="r.filas" dataKey="enrollment_id" size="small" class="sp-table dt-stack">
-                  <ng-template pTemplate="header">
+                  <ng-template #header>
                     <tr><th>Nombre en el checador</th><th>Código</th><th>Plaza</th><th>Última checada</th><th></th></tr>
                   </ng-template>
-                  <ng-template pTemplate="body" let-f>
+                  <ng-template #body let-f>
                     <tr>
                       <td>{{ f.nombre_reloj || '(sin nombre)' }}</td>
                       <td class="mono">{{ f.codigo }}</td>
                       <td>{{ f.site_name }}</td>
-                      <td>{{ hace(f.ultima_checada) }} <span class="sp-sub">· {{ f.checadas_14d }} checadas en 14 días</span></td>
-                      <td class="sp-acc"><button pButton type="button" class="p-button-sm" label="Completar" (click)="abrirCompletar(f)"></button></td>
+                      <td>{{ hace(f.ultima_checada) }} <span class="sp-sub">· {{ f.checadas_14d }} {{ f.checadas_14d === 1 ? 'checada' : 'checadas' }} en 14 días</span></td>
+                      <td class="sp-acc"><button pButton type="button" class="p-button-sm" (click)="abrirCompletar(f)"><span class="p-button-label">Completar</span></button></td>
                     </tr>
                   </ng-template>
                 </p-table>
@@ -112,11 +111,11 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
               <p class="sp-sub">{{ sinUsuario() }} sin usuario todavía (se los da Administración) · {{ sinChecar() }} no checaron en 30 días.</p>
               <p-table [value]="personalFiltrado()" dataKey="user_id" size="small" class="sp-table dt-stack"
                        [paginator]="personalFiltrado().length > 25" [rows]="25">
-                <ng-template pTemplate="header">
+                <ng-template #header>
                   <tr><th pSortableColumn="nombre">Nombre <p-sorticon field="nombre" /></th><th>Puesto</th>
                       <th pSortableColumn="ultima_checada">Última checada <p-sorticon field="ultima_checada" /></th><th>Usuario</th></tr>
                 </ng-template>
-                <ng-template pTemplate="body" let-p>
+                <ng-template #body let-p>
                   <tr>
                     <td data-label="Nombre">{{ p.nombre }}</td>
                     <td data-label="Puesto">{{ p.puesto || 'sin puesto' }}</td>
@@ -128,7 +127,7 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
                     <td data-label="Usuario">@if (p.tiene_usuario) { tiene } @else { <span class="sp-falta">todavía no</span> }</td>
                   </tr>
                 </ng-template>
-                <ng-template pTemplate="emptymessage">
+                <ng-template #emptymessage>
                   <tr><td colspan="4">{{ busqueda() ? 'Nadie coincide con «' + busqueda() + '».' : 'No hay personas registradas en tu sucursal.' }}</td></tr>
                 </ng-template>
               </p-table>
@@ -169,7 +168,7 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
               <label>Entrada <input pInputText type="time" name="entrada" [ngModel]="form().entrada" (ngModelChange)="poner('entrada', $event)" /></label>
               <label>Salida <input pInputText type="time" name="salida" [ngModel]="form().salida" (ngModelChange)="poner('salida', $event)" /></label>
               <label>Comida (min)
-                <p-inputnumber name="comida" [ngModel]="form().comida" (ngModelChange)="poner('comida', $event)" [min]="0" [max]="180" inputId="sp-comida"></p-inputnumber>
+                <p-inputnumber name="comida" [ngModel]="form().comida" (ngModelChange)="poner('comida', $event)" [min]="0" [max]="180" inputId="sp-comida" class="sp-num" [inputStyle]="{ width: '100%' }"></p-inputnumber>
               </label>
             </div>
             <label class="sp-check"><p-checkbox [binary]="true" name="sabado" [ngModel]="form().sabado" (ngModelChange)="poner('sabado', $event)" inputId="sp-sab"></p-checkbox> Trabaja el sábado</label>
@@ -182,8 +181,8 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
           </fieldset>
           @if (problema(); as p) { <p class="sp-error" role="alert">{{ p }}</p> }
           <div class="sp-botones">
-            <button pButton type="button" class="p-button-text" label="Cancelar" (click)="cerrar()"></button>
-            <button pButton type="submit" label="Guardar" [loading]="guardando()"></button>
+            <button pButton type="button" class="p-button-text" (click)="cerrar()"><span class="p-button-label">Cancelar</span></button>
+            <button pButton type="submit" [loading]="guardando()"><span class="p-button-label">Guardar</span></button>
           </div>
         </form>
       }
@@ -204,8 +203,8 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
         </label>
         @if (problema(); as p) { <p class="sp-error" role="alert">{{ p }}</p> }
         <div class="sp-botones">
-          <button pButton type="button" class="p-button-text" label="Cancelar" (click)="nuevaAbierta.set(false)"></button>
-          <button pButton type="submit" label="Dar de alta" [loading]="guardando()"></button>
+          <button pButton type="button" class="p-button-text" (click)="nuevaAbierta.set(false)"><span class="p-button-label">Cancelar</span></button>
+          <button pButton type="submit" [loading]="guardando()"><span class="p-button-label">Dar de alta</span></button>
         </div>
       </form>
     </p-dialog>
@@ -228,6 +227,9 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
     .sp-fila3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-2); }
     .sp-check { display: flex !important; align-items: center; gap: var(--sp-2); }
     .sp-error { color: var(--bad-fg); margin: 0; }
+    .sp-kpis { display: block; margin-bottom: var(--sp-5); }
+    .sp-num { display: block; width: 100%; }
+    .sp-fila3 > label { min-width: 0; }
     .sp-h-fila { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
     .sp-buscar { width: min(280px, 100%); }
     .sp-falta { color: var(--warn-soft-fg); }
