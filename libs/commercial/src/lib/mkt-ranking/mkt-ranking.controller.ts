@@ -1,13 +1,14 @@
 import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
-import { RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
+import { RolesGuard, RequirePermissions, RequireAnyPermission, Permission } from '@megadulces/platform-core';
 import { MktRankingService, esIdPromo, SIN_PROVEEDOR } from './mkt-ranking.service';
 import type { PromoDto, ObjetivoDto, IncentivoDto, Quien } from './mkt-ranking.service';
 import { esCanal, type Canal } from './mkt-ranking.logic';
 
-interface AuthedRequest { user?: { id?: string; username?: string } }
+/** `[MKT.59]` El id de la sesión viaja en `sub` (JwtPayloadSesion, login-core.ts); `id` no viene en el token. */
+interface AuthedRequest { user?: { sub?: string; id?: string; username?: string } }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const quien = (req: AuthedRequest): Quien => ({ id: req?.user?.id, username: req?.user?.username });
+const quien = (req: AuthedRequest): Quien => ({ id: req?.user?.sub ?? req?.user?.id, username: req?.user?.username });
 /** `[MKT.22]` El id de una promo: UUID de su renglón o `k-<código>` (promo de Kepler sin renglón todavía). */
 const idPromo = (id: string | undefined): string => {
   const v = String(id ?? '').trim();
@@ -57,13 +58,36 @@ export class MktRankingController {
   @ApiOperation({ summary: 'Ranking de promociones (toda la venta, los 4 canales) y de vendedores (lo cargado a cada uno), con dinero' })
   venta(
     @Query('semana') semana?: string, @Query('canal') canal?: string, @Query('sucursal') sucursal?: string, @Query('zona') zona?: string,
+    @Query('desde') desde?: string, @Query('hasta') hasta?: string,
   ): ReturnType<MktRankingService['venta']> {
-    // Un filtro inválido se rechaza: un ranking vacío que parezca real es peor que un 400.
+    const q = this.filtroVenta(canal, sucursal, zona, desde, hasta);
+    return this.service.venta(semana, q.filtro, q.rango);
+  }
+
+  /** `[MKT.58]` Lo que la pantalla pide aparte (cuesta más): las promociones no activas y la actividad de TODOS los vendedores. */
+  @Get('venta/complemento')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_VER)
+  @ApiOperation({ summary: 'Promociones de Kepler sin venta en el periodo ni en sus 4 semanas previas, y los tickets de cada vendedor (todo producto)' })
+  complemento(
+    @Query('semana') semana?: string, @Query('canal') canal?: string, @Query('sucursal') sucursal?: string, @Query('zona') zona?: string,
+    @Query('desde') desde?: string, @Query('hasta') hasta?: string,
+  ): ReturnType<MktRankingService['complemento']> {
+    const q = this.filtroVenta(canal, sucursal, zona, desde, hasta);
+    return this.service.complemento(semana, q.filtro, q.rango);
+  }
+
+  /** La FORMA de los filtros de `venta` y `complemento` (el significado lo revisa el servicio). Un filtro inválido es 400: un ranking vacío que parezca real es peor. */
+  private filtroVenta(canal?: string, sucursal?: string, zona?: string, desde?: string, hasta?: string):
+    { filtro: { canal: Canal | null; sucursal: string | null; zona: string | null }; rango?: { desde: string; hasta: string } } {
     if (canal && !esCanal(canal)) throw new BadRequestException('El canal no es válido');
     if (sucursal && !/^\d{2}$/.test(sucursal)) throw new BadRequestException('La sucursal no es válida');
+    // `[MKT.51]` El rango libre: aquí sólo la FORMA; el significado (orden, futuro, máximo de días) lo revisa el servicio.
+    if (Boolean(desde) !== Boolean(hasta)) throw new BadRequestException('El rango necesita las dos fechas: desde y hasta');
+    if (desde && !/^\d{4}-\d{2}-\d{2}$/.test(desde)) throw new BadRequestException('La fecha «desde» no es válida, usa AAAA-MM-DD');
+    if (hasta && !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) throw new BadRequestException('La fecha «hasta» no es válida, usa AAAA-MM-DD');
     const z = String(zona ?? '').trim();
     if (z.length > 100) throw new BadRequestException('La zona no es válida');
-    return this.service.venta(semana, { canal: canal ? (canal as Canal) : null, sucursal: sucursal || null, zona: z || null });
+    return { filtro: { canal: canal ? (canal as Canal) : null, sucursal: sucursal || null, zona: z || null }, rango: desde && hasta ? { desde, hasta } : undefined };
   }
 
   // ─────────── proveedor de la promoción (`[MKT.24]`) ───────────
@@ -91,11 +115,28 @@ export class MktRankingController {
     return this.service.listarPromos({ todas: todas === '1' || todas === 'true' });
   }
 
+  /**
+   * `[MKT.68]` Los códigos de promoción de Kepler, libres u ocupados para las fechas de una promoción
+   * (`desde`/`hasta`, AAAA-MM-DD; sin `hasta` = hasta agotar). `excluir`: la promoción misma. Sólo lectura.
+   */
   @Get('codigos-kepler')
-  @RequirePermissions(Permission.MKT_AGREEMENTS_VER)
-  @ApiOperation({ summary: 'Códigos de promoción de Kepler (simbólicos: «= GRATIS» o $0.01) para dar de alta' })
-  codigos(@Query('q') q?: string): ReturnType<MktRankingService['codigosKepler']> {
-    return this.service.codigosKepler(q);
+  @RequireAnyPermission(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'Códigos de promoción de Kepler: libres u ocupados (venta de 28 días en todo canal, ruta incluida, u otra promoción en esas fechas)' })
+  codigos(
+    @Query('desde') desde?: string,
+    @Query('hasta') hasta?: string,
+    @Query('excluir') excluir?: string,
+  ): ReturnType<MktRankingService['codigosKepler']> {
+    const fecha = (v: string | undefined, nombre: string): string | undefined => {
+      if (v === undefined || v === '') return undefined;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v + 'T00:00:00Z'))) throw new BadRequestException(`La fecha «${nombre}» no es válida, usa AAAA-MM-DD`);
+      return v;
+    };
+    const d = fecha(desde, 'desde');
+    const h = fecha(hasta, 'hasta');
+    if (d && h && h < d) throw new BadRequestException('«hasta» no puede ser antes de «desde»');
+    if (excluir && !UUID.test(excluir)) throw new BadRequestException('La promoción a excluir no es válida');
+    return this.service.codigosKepler({ desde: d, hasta: h ?? null, excluir: excluir || null });
   }
 
   @Post('promos')
@@ -128,6 +169,14 @@ export class MktRankingController {
   @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
   guardarObjetivos(@Param('id') id: string, @Body() body: { items: ObjetivoDto[] }, @Req() req: AuthedRequest): ReturnType<MktRankingService['guardarObjetivos']> {
     return this.service.guardarObjetivos(idPromo(id), body?.items ?? [], quien(req));
+  }
+
+  /** `[MKT.71]` El objetivo GLOBAL de la promoción (paquetes a la semana); `null` o vacío lo quita. */
+  @Put('promos/:id/objetivo-global')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'Fija o quita el objetivo global de una promoción (aparte de los objetivos por sucursal, canal y ruta)' })
+  guardarObjetivoGlobal(@Param('id') id: string, @Body() body: { objetivo_semanal?: number | string | null }, @Req() req: AuthedRequest): ReturnType<MktRankingService['guardarObjetivoGlobal']> {
+    return this.service.guardarObjetivoGlobal(idPromo(id), body?.objetivo_semanal ?? null, quien(req));
   }
 
   @Post('objetivos/sugerir')

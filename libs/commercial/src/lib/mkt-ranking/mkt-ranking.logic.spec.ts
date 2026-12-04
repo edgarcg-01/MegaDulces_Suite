@@ -1,6 +1,7 @@
 import {
   cubrimiento, puntaje, ordenarRanking, promedioGeneral, objetivoSugerido, resolverSemana, lunesDe, numeroSemana,
   unidadesDePago, textoRegla, esCanal, palabrasDePromo, nombreCoincide, identificarProductos,
+  resolverPeriodo, periodoDeSemana, factorObjetivo, MAX_DIAS_PERIODO,
 } from './mkt-ranking.logic';
 
 describe('[MKT.10] semanas', () => {
@@ -164,5 +165,28 @@ describe('[MKT.15] el producto de la promoción (casos medidos en prod, 4 semana
     const r = identificarProductos({ ...leche, candidatos: [{ sku: '09066', nombre: 'LECHE', tickets: 138 }, ...muchos] });
     expect(r.productos).toHaveLength(6);
     expect(r.productos.some((x) => x.sku === '09066')).toBe(false);
+  });
+});
+
+describe('[MKT.51] periodo libre', () => {
+  const HOY = '2026-11-26';
+  it('un rango de 10 días: desde/hasta en lunes/domingo, sus días y el factor del objetivo', () => {
+    const p = resolverPeriodo('2026-11-09', '2026-11-18', HOY);
+    expect(p).toMatchObject({ lunes: '2026-11-09', domingo: '2026-11-18', hasta: '2026-11-18', dias: 10, rango: true, en_curso: false });
+    expect(factorObjetivo(p)).toBeCloseTo(10 / 7);
+  });
+  it('un rango que termina hoy está en curso; un día solo vale 1 día', () => {
+    expect(resolverPeriodo('2026-11-26', HOY, HOY)).toMatchObject({ dias: 1, en_curso: true });
+  });
+  it('la semana de siempre tiene factor 1', () => {
+    expect(factorObjetivo(periodoDeSemana(resolverSemana('2026-11-09', HOY)))).toBe(1);
+  });
+  it('[negativa] al revés, a futuro, de 32 días o con fecha imposible: error con su nombre', () => {
+    expect(() => resolverPeriodo('2026-11-18', '2026-11-09', HOY)).toThrow('rango_invertido');
+    expect(() => resolverPeriodo('2026-11-20', '2026-11-27', HOY)).toThrow('periodo_futuro');
+    expect(() => resolverPeriodo('2026-10-26', HOY, HOY)).toThrow('rango_largo'); // 32 días
+    expect(resolverPeriodo('2026-10-27', HOY, HOY).dias).toBe(MAX_DIAS_PERIODO); // 31 sí
+    expect(() => resolverPeriodo('2026-02-30', '2026-03-02', HOY)).toThrow('fecha_invalida');
+    expect(() => resolverPeriodo('ayer', HOY, HOY)).toThrow('fecha_invalida');
   });
 });

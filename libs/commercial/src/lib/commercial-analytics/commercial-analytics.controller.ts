@@ -16,6 +16,17 @@ import {
 } from './commercial-analytics.service';
 import { AnalyticsRefreshService } from './analytics-refresh.service';
 import { SellOutExportService } from './sell-out-export.service';
+import type { OpcionesArchivo } from './sell-out-export.service';
+
+/**
+ * `[MKT.66]` «¿Qué agregar a tu reporte?»: lo que se puede pedir de más en el sell-out. Todo apagado = el
+ * reporte de siempre. Un valor desconocido se ignora (no rompe una descarga vieja).
+ */
+const SELLOUT_EXTRAS = ['vecinal', 'vendedores', 'promociones', 'clientes', 'perdidos', 'neto'] as const;
+function parseSellOutExtras(s?: string): Set<string> {
+  return new Set((s ?? '').split(',').map((v) => v.trim()).filter((v) => (SELLOUT_EXTRAS as readonly string[]).includes(v)));
+}
+const AVISO_HOJA_PROMOS = 'sólo renglones de promoción: el monto es lo cobrado en esos renglones, no la venta del paquete';
 import { RoutePromoService, PromoQuery } from './route-promo.service';
 import { SelloutChatService } from './sellout-chat.service';
 // [IG.1.1] La forma de los filtros de ingreso vive con la lógica pura, no en el controller.
@@ -835,9 +846,10 @@ export class CommercialAnalyticsController {
     @Query('cells') cells?: string,
     @Query('promo') promo?: string,
     @Query('layout') layout?: string,
+    @Query('extras') extras?: string,
   ) {
     return this.service.sellOut(
-      this.parseSellOutQuery(brandId, from, to, groupBy, channels, warehouses, includeZeros, search, view, cells, promo, layout),
+      this.parseSellOutQuery(brandId, from, to, groupBy, channels, warehouses, includeZeros, search, view, cells, promo, layout, extras),
     );
   }
 
@@ -951,16 +963,40 @@ export class CommercialAnalyticsController {
     @Query('promo') promo?: string,
     @Query('layout') layout?: string,
     @Query('measure') measure?: string,
+    @Query('unidad') unidad?: string,
+    @Query('extras') extras?: string,
   ) {
-    const q = this.parseSellOutQuery(brandId, from, to, groupBy, channels, warehouses, includeZeros, search, view, cells, promo, layout);
+    const q = this.parseSellOutQuery(brandId, from, to, groupBy, channels, warehouses, includeZeros, search, view, cells, promo, layout, extras);
     const report = mode === 'vendedor' ? await this.service.sellOutByVendor(q) : await this.service.sellOut(q);
+    // `[MKT.66]` Las hojas que se marcaron. Cada una con su propia consulta, con los mismos filtros.
+    const ex = parseSellOutExtras(extras);
+    const opciones: OpcionesArchivo = { neto: ex.has('neto'), hojas: [] };
+    const sinPlaza = { ...q, layout: undefined, vecinal_aparte: false };
+    if (ex.has('vendedores') && mode !== 'vendedor') {
+      opciones.hojas?.push({ nombre: 'Vendedores', report: await this.service.sellOutByVendor(sinPlaza) });
+    }
+    if (ex.has('promociones') && q.promo !== 'solo') {
+      opciones.hojas?.push({ nombre: 'Promociones', report: await this.service.sellOut({ ...sinPlaza, promo: 'solo' }), aviso: AVISO_HOJA_PROMOS });
+    }
+    if (ex.has('clientes')) {
+      opciones.clientes = /^[0-9a-f-]{36}$/i.test(q.brand_id || '')
+        ? await this.service.sellOutClientes(q)
+        : 'Clientes distintos: elige una empresa para contarlos (con «Todas las empresas» no se arma esta hoja).';
+    }
+    if (ex.has('perdidos')) { // `[MKT.63]`
+      opciones.perdidos = /^[0-9a-f-]{36}$/i.test(q.brand_id || '')
+        ? await this.service.sellOutPerdidos(q)
+        : 'Dejaron de comprar: elige una empresa (con «Todas las empresas» no se arma esta hoja).';
+    }
     // RS — la Medida elegida en pantalla manda sobre las subcolumnas del XLSX. Si el
     // param no viene (llamada vieja/externa) se conservan los defaults históricos:
     // plaza = sólo CAJAS (formato del reporte manual), matriz = CAJAS+MONTO.
     const m = measure === 'cajas' || measure === 'monto' || measure === 'ambas' ? measure : undefined;
+    // `[MKT.61]`/`[MKT.65]` La unidad elegida (Cajas / Unidad del ERP) manda en los dos formatos.
+    const u = unidad === 'base' ? 'base' : 'caja';
     const buf = report.layout === 'plaza'
-      ? await this.exporter.buildPlazaXlsx(report, m ?? 'cajas')
-      : await this.exporter.buildXlsx(report, m ?? 'ambas');
+      ? await this.exporter.buildPlazaXlsx(report, m ?? 'cajas', u, opciones)
+      : await this.exporter.buildXlsx(report, m ?? 'ambas', u, opciones);
     this.sendFile(res, buf, this.exporter.fileName(report, 'xlsx'),
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }
@@ -984,12 +1020,14 @@ export class CommercialAnalyticsController {
     @Query('promo') promo?: string,
     @Query('layout') layout?: string,
     @Query('measure') measure?: string,
+    @Query('unidad') unidad?: string,
+    @Query('extras') extras?: string,
   ) {
-    const q = this.parseSellOutQuery(brandId, from, to, groupBy, channels, warehouses, includeZeros, search, view, cells, promo, layout);
+    const q = this.parseSellOutQuery(brandId, from, to, groupBy, channels, warehouses, includeZeros, search, view, cells, promo, layout, extras);
     const report = mode === 'vendedor' ? await this.service.sellOutByVendor(q) : await this.service.sellOut(q);
     // Misma regla que el XLSX: la Medida elegida manda; sin param, cajas+monto (default histórico).
     const m = measure === 'cajas' || measure === 'monto' || measure === 'ambas' ? measure : 'ambas';
-    const buf = await this.exporter.buildPdf(report, m);
+    const buf = await this.exporter.buildPdf(report, m, unidad === 'base' ? 'base' : 'caja'); // `[MKT.61]`
     this.sendFile(res, buf, this.exporter.fileName(report, 'pdf'), 'application/pdf');
   }
 
@@ -1539,6 +1577,7 @@ export class CommercialAnalyticsController {
     cells?: string,
     promo?: string,
     layout?: string,
+    extras?: string,
   ) {
     const csv = (s?: string) => (s ? s.split(',').map((v) => v.trim()).filter(Boolean) : undefined);
     const parsedView = view === 'month_columns' || view === 'month_summary'
@@ -1557,6 +1596,7 @@ export class CommercialAnalyticsController {
       search: search?.trim() || undefined,
       promo: (promo === 'solo' || promo === 'todo') ? (promo as 'solo' | 'todo') : undefined,
       layout: layout === 'plaza' ? ('plaza' as const) : undefined,
+      vecinal_aparte: parseSellOutExtras(extras).has('vecinal'), // `[MKT.66]`
     };
   }
 

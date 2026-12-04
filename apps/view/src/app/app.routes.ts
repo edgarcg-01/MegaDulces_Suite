@@ -1064,6 +1064,20 @@ export const routes: Routes = [
         // `landing-guards.spec`.
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
       },
+      // `[MKT.41]` La alta (y continuar un borrador con ?borrador=<id>): sólo quien gestiona.
+      // Va ANTES de `acuerdos/:id`, o «nueva» se leería como un id.
+      {
+        path: 'acuerdos/nueva',
+        loadComponent: () => import('./modules/comercial/pages/mkt-acuerdo-alta.component').then(m => m.MktAcuerdoAltaComponent),
+        canActivate: [permissionGuard(Permission.MKT_AGREEMENTS_GESTIONAR)]
+      },
+      // `[MKT.42]` El expediente de una promoción: las mismas tres audiencias que la bandeja; el
+      // servidor recorta qué canales y qué dinero ve cada quien.
+      {
+        path: 'acuerdos/:id',
+        loadComponent: () => import('./modules/comercial/pages/mkt-acuerdo-expediente.component').then(m => m.MktAcuerdoExpedienteComponent),
+        canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
+      },
       // `[MKT.6]` El RESULTADO del acuerdo: ¿movió la aguja? Pantalla aparte de `acuerdos`
       // porque son dos preguntas distintas —"se ejecutó" y "sirvió"— y mezclarlas haría que
       // "subió tres fotos" y "vendió $12,000 más" se lean como el mismo hecho.
@@ -1074,6 +1088,15 @@ export const routes: Routes = [
         path: 'resultado',
         loadComponent: () => import('./modules/comercial/pages/mkt-resultado.component').then(m => m.MktResultadoComponent),
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
+      },
+      // `[MKT.69]` El sell-out en la casa de MKT (PM, 2026-12-04): Mercadotecnia lo usa sin salir de su módulo.
+      // Es la MISMA pantalla y el mismo permiso que `/comercial/sell-out` —no una copia—: cada arreglo llega a los
+      // dos. `casa: 'mkt'` sólo le quita la barra de pestañas de Comercial.
+      {
+        path: 'sell-out',
+        loadComponent: () => import('./modules/comercial/pages/comercial-sell-out.component').then(m => m.ComercialSellOutComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_SELLOUT_VER)],
+        data: { casa: 'mkt' },
       },
     ]
   },

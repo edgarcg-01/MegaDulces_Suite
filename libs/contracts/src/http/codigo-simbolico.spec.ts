@@ -1,4 +1,4 @@
-import { PATRON_PROMOCION_PG, esCodigoSimbolico, esNombreDePromocion, marcarCodigosSimbolicos } from './codigo-simbolico.contract';
+import { MECANICA_TEXTO, PATRON_PROMOCION_PG, esCodigoSimbolico, esNombreDePromocion, marcarCodigosSimbolicos, mecanicaDePromocion } from './codigo-simbolico.contract';
 
 /**
  * `[ETQ-PROMO.1]` Casos tomados de producción (2026-10-22): lo que SÍ es un código simbólico de Kepler y,
@@ -132,5 +132,35 @@ describe('PATRON_PROMOCION_PG', () => {
 
   it('no trae «?» (knex lo tomaría como binding) ni comillas (viaja como binding)', () => {
     expect(PATRON_PROMOCION_PG).not.toMatch(/[?']/);
+  });
+});
+
+describe('[MKT.56] mecánica de la promoción (nombres con la forma de los de Kepler; marcas de ejemplo)', () => {
+  it.each([
+    ['3 PROD MARCA A = GRATIS 1 EXH JUGO SABORES /12', 'compra_y_regalo'],
+    ['1 CJ MARCA B T4 = GRATIS 5 TIRAS', 'compra_y_regalo'],
+    ['1 BLS PRODUCTO A + 1 BLS PRODUCTO B = GRATIS 2 EXH CRAYON', 'combo'],
+    ['1 EN 10 EN GOMITA POP /25', 'bonificacion'],
+    ['$500 MARCA C = GRATIS 1 MOCHILA', 'monto_minimo'],
+    ['PEGAR 5 PZ DULCE 21 GR A CADA EXH DULCE 21 GR', 'pegado'],
+    ['2X1 EN GELATINAS SIN AZUCAR 20 GR', 'nxm'],
+    ['1 PAQUETE FIESTA + 1 PIÑATA TRADICIONAL POR $200.00', 'precio_especial'],
+  ])('«%s» → %s', (nombre, esperada) => {
+    expect(mecanicaDePromocion(nombre)).toBe(esperada);
+  });
+
+  it('[negativa] una medida «60X90» no es un 3×2: sigue siendo «compra y te regalan»', () => {
+    expect(mecanicaDePromocion('8 CJS MARCA D = GRATIS 1 CJ BOLSA VERDE 60X90')).toBe('compra_y_regalo');
+  });
+
+  it('[negativa] lo que no es una promoción no se adivina: «sin clasificar»', () => {
+    for (const n of ['PACA DE CARTON P/RECICLAR', '* DESCONTINUADO', 'VENTAS AL 8% IEPS', '', null]) {
+      expect(mecanicaDePromocion(n)).toBe('sin_clasificar');
+    }
+  });
+
+  it('cada mecánica tiene su texto para la pantalla', () => {
+    expect(Object.keys(MECANICA_TEXTO)).toHaveLength(8);
+    expect(MECANICA_TEXTO.sin_clasificar).toBe('Sin clasificar');
   });
 });

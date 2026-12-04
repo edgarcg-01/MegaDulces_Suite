@@ -36,7 +36,7 @@ function fakeTrx(f: Fake) {
       const skus = params[0] as string[];
       return Promise.resolve({ rows: (f.provDeProducto ?? []).filter((x) => skus.includes(x.sku)) });
     }
-    if (/FROM catalog\.products/.test(sql) && /GROUP BY 1/.test(sql)) return Promise.resolve({ rows: f.catalogo ?? [] });
+    if (/mkt:promos-kepler/.test(sql)) return Promise.resolve({ rows: f.catalogo ?? [] });
     if (/FROM catalog\.products/.test(sql)) {
       const c = (f.catalogo ?? []).find((x) => x.code === params[0]);
       return Promise.resolve({ rows: c ? [{ nombre: c.nombre }] : [] });

@@ -16,6 +16,8 @@ interface Fake {
   /** Renglón de `mkt_ranking_promos` (ya tiene objetivos) y sus objetivos fijados. */
   registradas?: Fila[];
   fijos?: Fila[];
+  /** `[MKT.71]` El objetivo global de las promociones con renglón (`mkt_ranking_promos` sin alias). */
+  globales?: Fila[];
   barrasTruena?: boolean;
 }
 
@@ -43,7 +45,7 @@ function fakeTrx(f: Fake) {
       return Promise.resolve({ rows: (f.camionetasLineas ?? []).length
         ? [{ canal: 'ruta', sku: '62253', warehouse_code: '04', primera: new Date('2026-11-10T00:00:00Z'), en_ventana: true }] : [] });
     }
-    if (/FROM catalog\.products/.test(sql) && /GROUP BY 1/.test(sql)) return Promise.resolve({ rows: [{ code: '62253', nombre: '3 PROD LA ROSA = GRATIS 1' }] });
+    if (/mkt:promos-kepler/.test(sql)) return Promise.resolve({ rows: [{ code: '62253', nombre: '3 PROD LA ROSA = GRATIS 1' }] });
     if (/v_kepler_sales_lines/.test(sql) && /min\(business_date\)/.test(sql)) {
       const canales = params[params.length - 1] as string[];
       return Promise.resolve({ rows: SEMANA_PROMO.filter((r) => canales.includes(r.canal)) });
@@ -53,7 +55,8 @@ function fakeTrx(f: Fake) {
   const builder = (tabla: string) => {
     const filas = tabla === 'commercial.mkt_promo_ticket_sellers' ? (f.asignadas ?? [])
       : tabla === 'commercial.mkt_ranking_promos as p' ? (f.registradas ?? [])
-        : tabla === 'commercial.mkt_ranking_objectives' ? (f.fijos ?? []) : [];
+        : tabla === 'commercial.mkt_ranking_objectives' ? (f.fijos ?? [])
+          : tabla === 'commercial.mkt_ranking_promos' ? (f.globales ?? []) : [];
     const b: Record<string, unknown> = {};
     for (const m of ['whereNull', 'whereNotNull', 'select', 'orderBy', 'whereBetween', 'whereIn', 'where']) b[m] = () => b;
     b['first'] = () => Promise.resolve(undefined);
@@ -79,7 +82,7 @@ function svcCon(trx: unknown, productos: string[] = ['R1']) {
 }
 
 /** Una línea de Kepler ya agregada por ticket y SKU (la forma de la consulta de `venta`). */
-const linea = (x: Fila): Fila => ({ canal: 'mostrador', warehouse_code: '01', doc_tipo: 4, caja: '1 ', folio: '100', vendor_code: '', vendor_name: null, qty: 0, importe: 0, ...x });
+const linea = (x: Fila): Fila => ({ canal: 'mostrador', warehouse_code: '01', doc_tipo: 4, caja: '1 ', folio: '100', vendor_code: '01:10003', vendor_name: 'PV SUCURSAL PADRE HIDALGO PISO', qty: 0, importe: 0, ...x });
 
 const BASE: Fake = {
   keplerLineas: [
@@ -175,20 +178,23 @@ describe('[MKT.30] venta(): objetivo por sucursal (botón «Objetivos»)', () =>
 });
 
 describe('[MKT.30] venta(): ranking de vendedores (lo cargado)', () => {
-  it('⭐ mostrador: sólo el ticket que la cajera asignó, con el nombre que escribió; lo demás se cuenta aparte', async () => {
+  it('⭐ mostrador: el ticket que la cajera asignó es de la persona; el que no, del PISO de la tienda ([MKT.58])', async () => {
     const r = await svcCon(fakeTrx(BASE).trx).venta('2026-11-09', { canal: 'mostrador' });
-    expect(r.vendedores).toHaveLength(1);
-    expect(r.vendedores[0]).toMatchObject({
+    const persona = r.vendedores.find((v) => v.fuente === 'cajera');
+    expect(persona).toMatchObject({
       nombre: 'VENDEDORA DEMO', fuente: 'cajera', canal: 'mostrador', paquetes: 2, total: 150,
       detalle: 'Padre Hidalgo · le asignaron 1 ticket',
     });
-    expect(r.vendedores[0].promos).toEqual([{ code: '62253', nombre: '3 PROD LA ROSA = GRATIS 1', paquetes: 2, precio: 75, total: 150 }]);
+    expect(persona!.promos).toEqual([{ code: '62253', nombre: '3 PROD LA ROSA = GRATIS 1', paquetes: 2, precio: 75, total: 150 }]);
+    expect(r.vendedores.find((v) => v.fuente === 'piso')).toMatchObject({ clave: 'mostrador|01|piso:01:10003', nombre: 'Padre Hidalgo · piso', tickets: 1 });
+    expect(r.vendedores).toHaveLength(2);
+    // El piso no es una persona: no cuenta como asignado.
     expect(r.mostrador).toEqual({ tickets_con_promo: 2, tickets_asignados: 1 });
   });
 
-  it('[negativa] sin asignaciones de la cajera, el mostrador no tiene vendedores (no se adivina)', async () => {
+  it('[negativa] sin asignaciones de la cajera, todo el mostrador va al piso y nada cuenta como asignado', async () => {
     const r = await svcCon(fakeTrx({ ...BASE, asignadas: [] }).trx).venta('2026-11-09', { canal: 'mostrador' });
-    expect(r.vendedores).toEqual([]);
+    expect(r.vendedores.map((v) => [v.fuente, v.tickets])).toEqual([['piso', 2]]);
     expect(r.mostrador).toEqual({ tickets_con_promo: 2, tickets_asignados: 0 });
   });
 
@@ -201,5 +207,107 @@ describe('[MKT.30] venta(): ranking de vendedores (lo cargado)', () => {
   it('Vecinal sin ruta ligada: el nombre de Kepler, dicho como tal', async () => {
     const r = await svcCon(fakeTrx({ ...BASE, asignacionRutas: [] }).trx).venta('2026-11-09', { canal: 'preventa' });
     expect(r.vendedores[0]).toMatchObject({ nombre: 'RUTA VECINAL CENTRO', fuente: 'kepler' });
+  });
+});
+
+describe('[MKT.51]-[MKT.52] venta(): rango libre y objetivos por participante', () => {
+  const UUID = '11111111-2222-3333-4444-555555555555';
+  const registradas = [{ id: UUID, code: '62253', activo: true, mecanica: '', objetivos: 2, updated_at: new Date() }];
+  const fijo = (w: string, v: number) => ({ promo_id: UUID, warehouse_code: w, canal: 'mostrador', vendor_code: '', objetivo_semanal: v });
+  const conDos = { ...BASE, keplerLineas: [...BASE.keplerLineas, linea({ warehouse_code: '04', folio: '300', sku: '62253', qty: 1 })], registradas, fijos: [fijo('01', 5), fijo('04', 5)] };
+  const rango = { desde: '2026-11-09', hasta: '2026-11-18' }; // 10 días
+
+  it('⭐ el rango manda sobre la semana: lee de «desde» a «hasta» y el objetivo semanal se prorratea (× 10/7)', async () => {
+    const { trx, consultas } = fakeTrx(conDos);
+    const r = await svcCon(trx).venta('2026-10-05', {}, rango);
+    expect(r.semana).toMatchObject({ lunes: '2026-11-09', domingo: '2026-11-18', dias: 10, rango: true });
+    const q = consultas.find((c) => /WITH tk AS MATERIALIZED/.test(c.sql) && /v_kepler_sales_lines/.test(c.sql))!;
+    expect(q.params.slice(0, 2)).toEqual(['2026-11-09', '2026-11-18']);
+    // 5 a la semana en cada sucursal → 7.1 en 10 días (redondeo a un decimal por renglón).
+    expect(r.promos[0].objetivo).toBeCloseTo(14.2);
+  });
+
+  it('[negativa] la semana de siempre no prorratea (factor 1)', async () => {
+    const r = await svcCon(fakeTrx(conDos).trx).venta('2026-11-09', {});
+    expect(r.semana).toMatchObject({ rango: false, dias: 7 });
+    expect(r.promos[0].objetivo).toBe(10);
+  });
+
+  it('cada sucursal × canal × ruta es un renglón editable: lo que vendió, el semanal guardado y si es fijo', async () => {
+    const r = await svcCon(fakeTrx(conDos).trx).venta(undefined, {}, rango);
+    expect(r.promos[0].por_participante).toEqual([
+      expect.objectContaining({ warehouse_code: '01', canal: 'mostrador', vendor_code: '', paquetes: 3, objetivo: 7.1, objetivo_semanal: 5, fijo: true }),
+      expect.objectContaining({ warehouse_code: '01', canal: 'preventa', vendor_code: '01:1V001', paquetes: 4, objetivo: null, fijo: false }),
+      expect.objectContaining({ warehouse_code: '04', canal: 'mostrador', vendor_code: '', paquetes: 1, objetivo: 7.1, objetivo_semanal: 5, fijo: true }),
+    ]);
+  });
+
+  it('[negativa] un rango al revés, con días futuros o de más de 31 días es un 400 (nunca un ranking vacío)', async () => {
+    const svc = svcCon(fakeTrx(conDos).trx);
+    await expect(svc.venta(undefined, {}, { desde: '2026-11-18', hasta: '2026-11-09' })).rejects.toThrow('posterior');
+    await expect(svc.venta(undefined, {}, { desde: '2026-11-09', hasta: '2999-01-01' })).rejects.toThrow('después de hoy');
+    await expect(svc.venta(undefined, {}, { desde: '2026-01-01', hasta: '2026-11-18' })).rejects.toThrow('31 días');
+    await expect(svc.venta(undefined, {}, { desde: '2026-02-30', hasta: '2026-03-02' })).rejects.toThrow('no son válidas');
+  });
+});
+
+describe('[MKT.56] venta(): la mecánica de cada promoción', () => {
+  it('sale del nombre de Kepler con la regla de libs/contracts', async () => {
+    const r = await svcCon(fakeTrx(BASE).trx).venta('2026-11-09', {});
+    expect(r.promos[0].tipo_mecanica).toBe('compra_y_regalo'); // «3 PROD LA ROSA = GRATIS 1»
+  });
+});
+
+/**
+ * `[MKT.71]` El objetivo GLOBAL por el servicio: `venta()` lo lee de `mkt_ranking_promos`, lo prorratea como los
+ * renglones y lo usa sólo sin filtros; `guardarObjetivoGlobal` valida antes de tocar la base.
+ */
+describe('[MKT.71] venta() y guardarObjetivoGlobal: el objetivo global', () => {
+  const UUID = '11111111-2222-3333-4444-555555555555';
+  const registradas = [{ id: UUID, code: '62253', activo: true, mecanica: '', objetivos: 2, updated_at: new Date() }];
+  const fijo = (w: string, v: number) => ({ promo_id: UUID, warehouse_code: w, canal: 'mostrador', vendor_code: '', objetivo_semanal: v });
+  const conGlobal = {
+    ...BASE, keplerLineas: [...BASE.keplerLineas, linea({ warehouse_code: '04', folio: '300', sku: '62253', qty: 1 })],
+    registradas, fijos: [fijo('01', 5), fijo('04', 5)], globales: [{ id: UUID, objetivo_global_semanal: '30.00' }],
+  };
+
+  it('⭐ sin filtros manda el global; la suma de los renglones se sigue viendo', async () => {
+    const r = await svcCon(fakeTrx(conGlobal).trx).venta('2026-11-09', {});
+    expect(r.promos[0]).toMatchObject({ objetivo: 30, objetivo_fuente: 'global', objetivo_renglones: 10, objetivo_global_semanal: 30 });
+    expect(r.totales.objetivo).toBe(30);
+  });
+
+  it('en un rango el global se prorratea igual que los renglones (30 × 10/7)', async () => {
+    const r = await svcCon(fakeTrx(conGlobal).trx).venta('2026-10-05', {}, { desde: '2026-11-09', hasta: '2026-11-18' });
+    expect(r.promos[0].objetivo).toBeCloseTo(42.9);
+    expect(r.promos[0].objetivo_global_semanal).toBe(30);
+  });
+
+  it('[negativa] con filtro de sucursal el global no se reparte: manda la suma de los renglones de ese filtro', async () => {
+    const r = await svcCon(fakeTrx(conGlobal).trx).venta('2026-11-09', { sucursal: '01' });
+    expect(r.promos[0]).toMatchObject({ objetivo: 5, objetivo_fuente: 'renglones', objetivo_global_semanal: 30 });
+  });
+
+  it('sin global todo sigue como antes (la suma de los renglones)', async () => {
+    const r = await svcCon(fakeTrx({ ...conGlobal, globales: [] }).trx).venta('2026-11-09', {});
+    expect(r.promos[0]).toMatchObject({ objetivo: 10, objetivo_fuente: 'renglones', objetivo_global_semanal: null });
+  });
+
+  it('[negativa] guardarObjetivoGlobal rechaza 0, negativo, texto y más de un millón SIN tocar la base', async () => {
+    let tocada = false;
+    const svc = new MktRankingService({ run: () => { tocada = true; return Promise.resolve(null); } } as never, { requireTenantId: () => 't' } as never);
+    for (const v of [0, -5, 'abc', 1_000_001]) {
+      await expect(svc.guardarObjetivoGlobal(UUID, v, {})).rejects.toThrow(/mayor que 0/);
+    }
+    expect(tocada).toBe(false);
+  });
+
+  it('[negativa] una promoción con renglón que no existe da 404 (no se crea nada)', async () => {
+    await expect(svcCon(fakeTrx(conGlobal).trx).guardarObjetivoGlobal(UUID, 30, {})).rejects.toThrow(/no encontrada/i);
+  });
+
+  it('quitar el global de una promo de Kepler SIN renglón no crea el renglón', async () => {
+    const r = await svcCon(fakeTrx(conGlobal).trx).guardarObjetivoGlobal('k-62253', null, {});
+    expect(r).toEqual({ promo_id: null, objetivo_global_semanal: null });
   });
 });

@@ -1,17 +1,32 @@
 import { Injectable, BadRequestException, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import type { Knex } from 'knex';
+import { mecanicaDePromocion, type MecanicaPromocion } from '@megadulces/contracts';
 import { TenantCacheService, TenantKnexService, TenantContextService, todayMx } from '@megadulces/platform-core';
 import {
-  Canal, CANALES, CANAL_TEXTO, Semana, TipoIncentivo, Redondeo,
-  esCanal, resolverSemana, sumarDias, cubrimiento, puntaje, ordenarRanking, promedioGeneral,
+  Canal, CANALES, CANAL_TEXTO, Semana, Periodo, TipoIncentivo, Redondeo,
+  esCanal, resolverSemana, resolverPeriodo, periodoDeSemana, factorObjetivo, MAX_DIAS_PERIODO, sumarDias, cubrimiento, puntaje, ordenarRanking, promedioGeneral,
   objetivoSugerido, unidadesDePago, textoRegla, lunesDe,
   identificarProductos, ProductosDePromo, MetodoProducto, CandidatoProducto,
 } from './mkt-ranking.logic';
 import { leerQuienTrabajaLasRutas, QuienTrabajaLasRutas, FuenteQuien } from '../rutas/quien-trabaja-la-ruta';
 import {
   armarRankings, LineaVenta, ObjetivoParticipante, PromoVenta, RankingsVenta, SucursalInfo, VendedorVenta, FiltroVenta, SIN_ZONA,
+  enFiltro, esPiso, PREFIJO_PISO, claveVendedorKepler, cajasDeProductos, CajasProducto,
 } from './mkt-venta.logic';
+import { leerPromosKepler, PromoKepler } from './mkt-promos-kepler';
+import { clasificarCodigos, restarDias, VENTANA_LIBRE_DIAS, type CodigoLibreOcupado, type VentaReciente } from './mkt-codigos-libres.logic';
+import { HISTORIA_DESDE as HISTORIA_KEPLER_DESDE } from '../commercial-promo-agreements/promo-agreements.codigo-kepler';
+import { armarPlantilla, clavesDePuesto, puestosSinVenta, type PuestoDeRuta, type PuestoSinVenta, type VentaDeClave } from './mkt-plantilla-ruta.logic';
+
+/**
+ * `[MKT.46]` La venta VECINAL se registra dos veces en Kepler: el ticket (U-D-10) y su re-factura
+ * (U-D-12, `es_refactura`). Medido en prod (2026-11-25, sólo lectura, 26-oct → 22-nov): de 162
+ * líneas de re-factura con promoción, 159 (98 %) tienen su ticket gemelo (mismo cliente, producto y
+ * cantidad, ≤3 días antes) contra 68 (42 %) del placebo con OTRO cliente; contar las dos inflaba la
+ * venta vecinal de promociones 88 % (1,367 paquetes contra ~728). Toda lectura de la línea lo excluye.
+ */
+const SIN_REFACTURA = 'es_refactura IS NOT TRUE';
 
 /**
  * `[MKT.29]` La venta de las CAMIONETAS de ruta directa. Kepler central no la tiene por ruta: cada
@@ -77,6 +92,10 @@ export interface PromoMkt {
   proveedor?: ProveedorPromo | null;
   /** `[MKT.24]` De dónde salió el proveedor: `asignado` (Mercadotecnia) · `producto` (derivado) · NULL. */
   proveedor_fuente?: FuenteProveedor;
+  /** `[MKT.58]` La última venta dentro de la ventana que se leyó (el periodo y sus 4 semanas previas). */
+  ultima_venta?: string | null;
+  /** `[MKT.58]` La misma, por canal × sucursal (la pantalla la filtra igual que clasifica). */
+  ultimas?: Array<{ canal: Canal; warehouse_code: string; fecha: string }>;
 }
 
 /** `[MKT.24]` De dónde salió el proveedor de una promo. */
@@ -282,8 +301,55 @@ export interface VendedorVentaDto extends VendedorVenta {
    * De dónde sale el nombre: `cajera` (la asignó en su arqueo) · `comision` · `asignacion` (Suite) ·
    * `kepler` (el nombre que trae Kepler, suele ser el de la ruta) · `sin_dato` (camioneta sin chofer).
    */
-  fuente: FuenteQuien | 'cajera' | 'kepler' | 'sin_dato';
+  fuente: FuenteQuien | 'cajera' | 'kepler' | 'sin_dato' | 'piso';
 }
+
+/** `[MKT.58]` Una promoción que Kepler marca y que no vendió en el periodo ni en sus 4 semanas previas. */
+export interface PromoNoActiva {
+  code: string;
+  nombre: string;
+  /** La última venta en toda la historia del ODS; `null` = nunca vendida ahí (puede ser nueva o un código muerto). */
+  ultima_venta: string | null;
+  tipo_mecanica: MecanicaPromocion;
+}
+
+/** `[MKT.58]` Quien vendió algo (lo que sea) en el periodo: la base para listar también a quien no vendió promociones. */
+export interface VendedorActividad {
+  /** La misma llave que `VendedorVenta.clave` (`canal|sucursal|vendedor`): así se unen. */
+  clave: string;
+  canal: Canal;
+  warehouse_code: string;
+  warehouse_name: string;
+  vendedor: string;
+  nombre: string;
+  detalle: string;
+  fuente: VendedorVentaDto['fuente'];
+  /** Tickets del periodo (todo producto). */
+  tickets: number;
+}
+
+/** `[MKT.58]` Lo que la pantalla pide aparte del ranking. */
+export interface VentaComplemento {
+  semana: Periodo;
+  no_activas: PromoNoActiva[];
+  vendedores_actividad: VendedorActividad[];
+  /**
+   * Lo que Kepler marca como promoción y NO entra en ninguna vista, dicho: `desactivadas` = Mercadotecnia la sacó
+   * del ranking; `otros_canales` = vendió en la ventana, pero sólo fuera de los 4 canales (p. ej. a crédito).
+   */
+  fuera: { desactivadas: number; otros_canales: number };
+  /**
+   * Los de la PLANTILLA de rutas (vecinal y camionetas) que no aparecen en la actividad de su canal: no vendieron
+   * nada (`sin_venta`) o vendieron por otro canal (`otro_canal`). `null` = no se pudo leer la plantilla (no es «nadie»).
+   * Telemarketing no tiene plantilla en la Suite.
+   */
+  vendedores_sin_venta: Array<PuestoSinVenta & { nombre: string; detalle: string; warehouse_name: string; fuente: VendedorVentaDto['fuente'] }> | null;
+  /** Cuántos puestos tiene la plantilla (sin filtro): 0 = no hay plantilla, y la pantalla no puede decir «todos vendieron». */
+  plantilla_rutas: { vecinal: number; camionetas: number } | null;
+  consultado_at: string;
+}
+
+interface ActividadFila { canal: Canal; warehouse_code: string; vendor_code: string; vendor_name: string | null; tickets: number }
 
 /**
  * `[MKT.30]` El objetivo de una promoción en Sucursales (mostrador), por sucursal y a la semana, para el
@@ -295,7 +361,8 @@ export interface ObjetivoSucursal { fijo: number | null; mixto: boolean; automat
 
 /** `[MKT.30]`/`[MKT.31]` Los dos rankings de la semana: promociones (toda la venta) y vendedores (lo cargado). */
 export interface VentaSemana {
-  semana: Semana;
+  /** `[MKT.51]` La semana o el rango libre (`rango: true`, `desde`…`domingo`, `dias`). */
+  semana: Periodo;
   filtro: { canal: Canal | null; sucursal: string | null; zona: string | null };
   /** Las sucursales que vendieron alguna promoción en la semana (para el filtro), con su zona. */
   sucursales_lista: Array<{ code: string; nombre: string; zona: string }>;
@@ -310,6 +377,10 @@ export interface VentaSemana {
     /** `[MKT.24]` El proveedor (asignado o del producto), para buscarlo; NULL = ninguno. */
     proveedor: string | null;
     objetivo_sucursal: ObjetivoSucursal;
+    /** `[MKT.56]` Compra y te regalan, combo, 1 en N… derivada del nombre (no confundir con `mecanica`, que aquí es el TEXTO de la promo); `sin_clasificar` nunca se adivina. */
+    tipo_mecanica: MecanicaPromocion;
+    /** `[MKT.64]` Toda la venta, en cajas, del producto que la activa (no sólo con la promoción); NULL = sin producto identificado. */
+    productos_cajas: CajasProducto | null;
   }>;
   /** `[MKT.27]` Códigos de barras de los productos (`sku → códigos`); NULL = no se pudieron leer. */
   codigos_barras: Record<string, string[]> | null;
@@ -339,12 +410,20 @@ const CRITERIO_VENTA =
   + 'Ruta vecinal y Telemarketing: la ruta o clave del documento en Kepler y quien la tiene asignada; Ruta directa: la camioneta y su chofer. '
   + 'Precio = lo que pagó el cliente por un paquete, en promedio.';
 
-export interface CodigoKepler {
-  code: string;
-  descripcion: string;
-  sucursales: string[];
-  ultima_venta: string | null;
-  ya_registrada: boolean;
+/** `[MKT.68]` Códigos de promoción de Kepler, libres u ocupados para unas fechas. */
+export interface CodigosLibres {
+  hoy: string;
+  /** Las fechas de la promoción que se arma; `hasta` nulo = hasta agotar. */
+  ventana: { desde: string; hasta: string | null };
+  ventana_dias: number;
+  /** Desde qué día cuenta la venta reciente (línea de Kepler + camionetas). */
+  desde_venta: string;
+  /** Desde dónde llega la última venta histórica de Kepler. */
+  historia_desde: string;
+  libres: number;
+  ocupados: number;
+  codigos: CodigoLibreOcupado[];
+  consultado_at: string;
 }
 
 export interface IncentivoDto {
@@ -406,6 +485,8 @@ export interface IncentivoConResultado extends Incentivo {
 const TIPOS: readonly TipoIncentivo[] = ['por_caja', 'por_unidad', 'por_monto', 'por_cliente', 'por_captura'];
 /** `[MKT.26]` Cuánto vive en caché el producto identificado de cada promo. */
 const PRODUCTOS_TTL_MS = 10 * 60_000;
+/** `[MKT.58]` La última venta histórica cambia despacio: 30 min. */
+const ULTIMAS_VENTAS_TTL_MS = 30 * 60_000;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const CODIGO = /^[0-9A-Za-z]{1,20}$/;
 /** `[MKT.22]` Una promo de Kepler sin renglón propio todavía: su id es el código con prefijo. */
@@ -448,6 +529,42 @@ export class MktRankingService {
     const llave = 'mkt-ranking:productos:' + createHash('sha1').update(firma).digest('hex');
     const pares = await this.cache.getOrSet(llave, PRODUCTOS_TTL_MS, async () => [...(await this.productosDePromos(trx, pedidos)).entries()]);
     return new Map(pares);
+  }
+
+  /** `[MKT.45]` Los códigos de promoción según Kepler (`leerPromosKepler`, ~0.5 s en prod), en caché 10 min. */
+  private async promosKepler(trx: Knex.Transaction): Promise<Map<string, PromoKepler>> {
+    if (!this.cache) return leerPromosKepler(trx);
+    const pares = await this.cache.getOrSet('mkt-ranking:promos-kepler', PRODUCTOS_TTL_MS, async () => [...(await leerPromosKepler(trx)).entries()]);
+    return new Map(pares);
+  }
+
+  /**
+   * `[MKT.45]`/`[MKT.46]` La historia (4 semanas antes de `s` y `s` misma) que la venta diaria
+   * materializada NO puede dar bien, leída de la línea y sin re-facturas:
+   *  · VECINAL (`preventa`) de todos los códigos: la matview cuenta también la re-factura U-D-12
+   *    (medido: 1,367 paquetes contra 746 sin ella), e inflaba el objetivo dinámico al doble;
+   *  · TODOS los canales de los códigos sin renglón vivo en el catálogo: la matview sólo une esos.
+   * Recorrer cinco semanas de la línea cuesta ~1.4 s (medido en prod, sólo lectura): va en caché
+   * 10 min por semana; la semana en curso se refresca a ese ritmo.
+   */
+  private async historiaLinea(trx: Knex.Transaction, s: Semana): Promise<Array<Record<string, unknown>>> {
+    const promos = await this.promosKepler(trx);
+    const codes = [...promos.keys()].sort();
+    if (!codes.length) return [];
+    const huerfanos = [...promos.values()].filter((p) => !p.en_catalogo).map((p) => p.code).sort();
+    const desde = sumarDias(s.lunes, -28);
+    const leer = async (): Promise<Array<Record<string, unknown>>> => (await trx.raw(
+      `SELECT date_trunc('week', business_date)::date semana, canal, warehouse_code,
+              CASE WHEN canal = 'mostrador' THEN '' ELSE vendor_code END vendor_code, max(vendor_name) vendor_name,
+              sku, sum(qty) qty, min(business_date) primera, max(business_date) ultima
+         FROM analytics.v_kepler_sales_lines
+        WHERE business_date BETWEEN ? AND ? AND ${SIN_REFACTURA}
+          AND ((canal = 'preventa' AND sku = ANY(?::text[])) OR (sku = ANY(?::text[]) AND canal = ANY(?::text[])))
+        GROUP BY 1, 2, 3, 4, 6`,
+      [desde, s.hasta, codes, huerfanos, [...CANALES]])).rows as Array<Record<string, unknown>>;
+    if (!this.cache) return leer();
+    const firma = createHash('sha1').update(`${codes.join(',')}#${huerfanos.join(',')}`).digest('hex');
+    return this.cache.getOrSet(`mkt-ranking:historia-linea:${desde}|${s.hasta}|${firma}`, PRODUCTOS_TTL_MS, leer);
   }
 
   // ═════════════════════════════════ promociones (alta) ═════════════════════════════════
@@ -526,7 +643,7 @@ export class MktRankingService {
        l AS MATERIALIZED (
          SELECT DISTINCT sku code, warehouse_code w, caja, folio, doc_tipo, business_date d
            FROM analytics.v_kepler_sales_lines
-          WHERE sku = ANY(?::text[]) AND business_date BETWEEN ? AND ?
+          WHERE sku = ANY(?::text[]) AND business_date BETWEEN ? AND ? AND ${SIN_REFACTURA}
        ),
        t AS MATERIALIZED (
          SELECT DISTINCT l.code, l.w, l.caja, l.folio, l.doc_tipo FROM l JOIN p ON p.code = l.code AND l.d BETWEEN p.desde AND p.hasta
@@ -689,47 +806,80 @@ export class MktRankingService {
   }
 
   /**
-   * Los códigos de promoción de Kepler para elegir al dar de alta: los SIMBÓLICOS de `kdii`
-   * (nombre con «GRATIS» o precio de $0.01, ERP_KEPLER §2.9), con la fecha de su última venta.
+   * `[MKT.68]` Los códigos de promoción de Kepler, LIBRES u OCUPADOS para la promoción que se está armando
+   * (reemplaza al listado de la alta vieja del ranking, sin consumidor ni uso en prod el 2026-12-04).
+   * La regla vive en `clasificarCodigos` (`mkt-codigos-libres.logic.ts`); aquí sólo se leen los hechos:
+   *  · el universo canónico (`leerPromosKepler`, `[MKT.45]`), en caché;
+   *  · la venta de los últimos `VENTA_LIBRE_DIAS` días en la LÍNEA (todos los canales) y en las CAMIONETAS,
+   *    porque la historia de Kepler no trae la ruta. Medido en prod (sólo lectura, 2026-12-04): 225 códigos,
+   *    105 con venta en la línea (1.4 s), 33 en camionetas (0.2 s), 1 (`83775`) SÓLO en camioneta;
+   *  · la última venta histórica de Kepler (`ultimasVentas`, `[MKT.58]`, en caché 30 min);
+   *  · los códigos anotados en promociones de la Suite (no canceladas), para el cruce de fechas.
    */
-  async codigosKepler(q: string | undefined): Promise<CodigoKepler[]> {
-    const texto = String(q ?? '').trim();
-    return this.tk.run(async (trx) => {
-      const r = await trx.raw(
-        `WITH c AS (
-           SELECT btrim(k.c1) code, btrim(k.c2) descr, k.sucursal
-             FROM kepler_ods.kdii k
-            WHERE (k.c2 ILIKE '%GRAT%' OR k.c90 = 0.01)
-              AND (? = '' OR btrim(k.c1) ILIKE ? OR k.c2 ILIKE ?)
-         ),
-         d AS (
-           SELECT code, (array_agg(descr ORDER BY cnt DESC))[1] descr
-             FROM (SELECT code, descr, count(*) cnt FROM c GROUP BY 1, 2) x GROUP BY code
-         ),
-         s AS (SELECT code, array_agg(DISTINCT sucursal ORDER BY sucursal) sucursales FROM c GROUP BY code),
-         v AS (
-           SELECT sku code, max(business_date) ultima
+  async codigosKepler(opts: { desde?: string; hasta?: string | null; excluir?: string | null } = {}): Promise<CodigosLibres> {
+    const hoy = todayMx();
+    const ventana = { desde: opts.desde ?? hoy, hasta: opts.hasta ?? null };
+    const inicio = restarDias(hoy, VENTANA_LIBRE_DIAS);
+    const kepler = await this.tk.run((t) => this.promosKepler(t));
+    const codes = [...kepler.keys()].sort();
+    type Filas = { rows: Array<Record<string, unknown>> };
+    const leerRecientes = async (): Promise<Array<[string, string, string[]]>> => {
+      if (!codes.length) return [];
+      const [lin, cam] = await Promise.all([
+        this.tk.run((t) => t.raw(
+          `/* mkt:codigos-libres:linea */
+           SELECT sku, max(business_date)::text ultima, array_agg(DISTINCT canal) canales
              FROM analytics.v_kepler_sales_lines
-            WHERE business_date >= current_date - 60 AND sku IN (SELECT code FROM d)
-            GROUP BY 1
-         )
-         SELECT d.code, d.descr, s.sucursales, v.ultima,
-                EXISTS (SELECT 1 FROM commercial.mkt_ranking_promos p
-                         WHERE p.code = d.code AND p.deleted_at IS NULL AND p.activo
-                           AND (p.vigencia_hasta IS NULL OR p.vigencia_hasta >= current_date)) ya
-           FROM d JOIN s USING (code) LEFT JOIN v USING (code)
-          ORDER BY v.ultima DESC NULLS LAST, d.code
-          LIMIT 80`,
-        [texto, `${texto}%`, `%${texto}%`],
-      );
-      return r.rows.map((x: Record<string, unknown>) => ({
-        code: String(x['code']),
-        descripcion: String(x['descr'] ?? ''),
-        sucursales: (x['sucursales'] as string[]) ?? [],
-        ultima_venta: ymdOrNull(x['ultima']),
-        ya_registrada: x['ya'] === true,
-      }));
+            WHERE business_date BETWEEN ? AND ? AND sku = ANY(?::text[])
+            GROUP BY 1`, [inicio, hoy, codes]) as unknown as Promise<Filas>),
+        this.tk.run((t) => t.raw(
+          `/* mkt:codigos-libres:camionetas */
+           SELECT btrim(sl.sku) sku, max(sl.business_date)::text ultima
+             FROM ${CAMIONETAS_FROM}
+            WHERE ${CAMIONETAS_WHERE} AND sl.business_date BETWEEN ? AND ? AND btrim(sl.sku) = ANY(?::text[])
+            GROUP BY 1`, [inicio, hoy, codes]) as unknown as Promise<Filas>),
+      ]);
+      return [
+        ...lin.rows.map((r): [string, string, string[]] => [String(r['sku']).trim(), String(r['ultima']), (r['canales'] as string[]) ?? []]),
+        ...cam.rows.map((r): [string, string, string[]] => [String(r['sku']).trim(), String(r['ultima']), ['ruta']]),
+      ];
+    };
+    const firma = createHash('sha1').update(codes.join(',')).digest('hex');
+    const [filasRecientes, historicas, ligadosFilas] = await Promise.all([
+      this.cache ? this.cache.getOrSet(`mkt-ranking:codigos-libres:${hoy}|${firma}`, PRODUCTOS_TTL_MS, leerRecientes) : leerRecientes(),
+      codes.length ? this.tk.run((t) => this.ultimasVentas(t, codes, hoy)) : Promise.resolve(new Map<string, string>()),
+      this.tk.run((t) => t.raw(
+        `/* mkt:codigos-libres:suite */
+         SELECT btrim(c.code) code, c.agreement_id::text agreement_id, a.folio,
+                coalesce(c.vigencia_desde, a.vigencia_desde)::date::text vigencia_desde,
+                coalesce(c.vigencia_hasta, a.vigencia_hasta)::date::text vigencia_hasta
+           FROM commercial.promo_agreement_codes c
+           JOIN commercial.promo_agreements a ON a.id = c.agreement_id AND a.tenant_id = c.tenant_id
+          WHERE a.deleted_at IS NULL AND a.status <> 'cancelado'
+            AND coalesce(c.vigencia_desde, a.vigencia_desde) IS NOT NULL`) as unknown as Promise<Filas>),
+    ]);
+    const recientes = new Map<string, VentaReciente>();
+    for (const [code, ultima, canales] of filasRecientes) {
+      const a = recientes.get(code);
+      recientes.set(code, a
+        ? { ultima: a.ultima > ultima ? a.ultima : ultima, canales: [...new Set([...a.canales, ...canales])] }
+        : { ultima, canales: [...canales] });
+    }
+    const codigos = clasificarCodigos({
+      universo: [...kepler.values()].map((p) => ({ code: p.code, nombre: p.nombre })),
+      recientes, historicas,
+      ligados: ligadosFilas.rows.map((r) => ({
+        code: String(r['code']), agreement_id: String(r['agreement_id']), folio: r['folio'] == null ? null : String(r['folio']),
+        vigencia_desde: String(r['vigencia_desde']), vigencia_hasta: r['vigencia_hasta'] == null ? null : String(r['vigencia_hasta']),
+      })),
+      ventana, excluir: opts.excluir ?? null, hoy,
     });
+    return {
+      hoy, ventana, ventana_dias: VENTANA_LIBRE_DIAS, desde_venta: inicio, historia_desde: HISTORIA_KEPLER_DESDE,
+      libres: codigos.filter((c) => c.estado === 'libre').length,
+      ocupados: codigos.filter((c) => c.estado === 'ocupado').length,
+      codigos, consultado_at: new Date().toISOString(),
+    };
   }
 
   // ═════════════════════════════════ proveedor (`[MKT.24]`) ═════════════════════════════════
@@ -802,6 +952,26 @@ export class MktRankingService {
    * Guarda objetivos. `objetivo_semanal` NULL o 0 = quitarlo (vuelve a «sin objetivo», que no es
    * cero). Lo capturado a mano queda `manual`; el sugerido aceptado tal cual queda `sugerido`.
    */
+  /**
+   * `[MKT.71]` Guarda (o quita, con `null`) el objetivo GLOBAL de una promoción, en paquetes a la semana. Una promo de
+   * Kepler sin renglón lo crea sólo si de verdad se fija un número (como `guardarObjetivos`). Quitarlo no crea nada.
+   */
+  async guardarObjetivoGlobal(promoId: string, valor: unknown, quien: Quien): Promise<{ promo_id: string | null; objetivo_global_semanal: number | null }> {
+    const v = valor === null || valor === undefined || valor === '' ? null : Number(valor);
+    if (v !== null && (!Number.isFinite(v) || v <= 0 || v > 1_000_000)) {
+      throw new BadRequestException('El objetivo global debe ser un número mayor que 0 y hasta 1,000,000 (vacío = quitarlo)');
+    }
+    return this.tk.run(async (trx) => {
+      const id = await this.promoIdParaObjetivos(trx, promoId, v !== null, quien);
+      if (!id) return { promo_id: null, objetivo_global_semanal: null }; // promo de Kepler sin renglón y nada que fijar
+      const guardado = v === null ? null : Math.round(v * 100) / 100;
+      await trx('commercial.mkt_ranking_promos').where({ id }).whereNull('deleted_at').update({
+        objetivo_global_semanal: guardado, updated_by: quien.id ?? null, updated_by_username: quien.username ?? null, updated_at: trx.fn.now(),
+      });
+      return { promo_id: id, objetivo_global_semanal: guardado };
+    });
+  }
+
   async guardarObjetivos(promoId: string, items: ObjetivoDto[], quien: Quien): Promise<{ guardados: number; quitados: number }> {
     if (!Array.isArray(items) || !items.length) throw new BadRequestException('No hay objetivos que guardar');
     if (items.length > 2000) throw new BadRequestException('Demasiados objetivos en una sola llamada');
@@ -896,6 +1066,20 @@ export class MktRankingService {
           GROUP BY 1, 2, 3, 4, 5`,
         [desde, hasta, codes, canales],
       );
+      // `[MKT.45]`/`[MKT.46]` La matview cuenta la re-factura vecinal y no tiene los códigos sin renglón
+      // en el catálogo: esas dos partes salen de la línea (`historiaLinea`, en caché) y se quitan de la matview.
+      const kepler = await this.promosKepler(trx);
+      const huerfanos = new Set([...kepler.values()].filter((p) => !p.en_catalogo).map((p) => p.code));
+      const deLinea = (c: string, sku: string) => c === 'preventa' || huerfanos.has(sku);
+      const necesitaLinea = canales.includes('preventa') || codes.some((c) => huerfanos.has(c));
+      const linea = necesitaLinea
+        ? (await this.historiaLinea(trx, semana)).filter((x) => {
+          const sem = ymd(x['semana']);
+          const c = String(x['canal']);
+          return sem >= desde && sem <= hasta && canales.includes(c as Canal) && codes.includes(String(x['sku'])) && deLinea(c, String(x['sku']));
+        })
+        : [];
+      const materializada = (r.rows as Array<Record<string, unknown>>).filter((x) => !deLinea(String(x['canal']), String(x['sku'])));
       // `[MKT.29]` Las camionetas no están en la matview (es de Kepler central): su historia sale del push.
       const camionetas = canales.includes('ruta')
         ? (await trx.raw(
@@ -908,7 +1092,7 @@ export class MktRankingService {
         : [];
       // (promo, sucursal, canal, vendedor) -> { semana -> qty }
       const hist = new Map<string, Map<string, number>>();
-      for (const row of [...(r.rows as Array<Record<string, unknown>>), ...camionetas]) {
+      for (const row of [...materializada, ...linea, ...camionetas]) {
         const sem = ymd(row['semana']);
         for (const p of promos) {
           if (p.code !== row['sku']) continue;
@@ -940,6 +1124,20 @@ export class MktRankingService {
   }
 
   // ═════════════════════════════════ ranking ═════════════════════════════════
+
+  /** `[MKT.51]` El rango libre, con su error en palabras (un 400, nunca un ranking vacío que parezca real). */
+  periodo(desde: string, hasta: string): Periodo {
+    try {
+      return resolverPeriodo(String(desde).trim(), String(hasta).trim(), todayMx());
+    } catch (e) {
+      const m = e instanceof Error ? e.message : '';
+      throw new BadRequestException(
+        m === 'rango_invertido' ? 'La fecha «desde» es posterior a «hasta»'
+          : m === 'periodo_futuro' ? 'El rango no puede terminar después de hoy'
+            : m === 'rango_largo' ? `El rango puede ser de ${MAX_DIAS_PERIODO} días como máximo`
+              : 'Las fechas del rango no son válidas (AAAA-MM-DD)');
+    }
+  }
 
   semana(pedida: string | undefined): Semana {
     try {
@@ -1008,15 +1206,16 @@ export class MktRankingService {
   }
 
   /**
-   * `[MKT.22]` Las promociones de la semana salen de KEPLER, igual que en la app de vendedor: los
-   * productos `catalog.products.is_promo` («= GRATIS») que SE VENDIERON (decisión A de David,
-   * 2026-11-13: entran todas las que vendieron; Mercadotecnia sólo ajusta objetivos). Nadie las da
-   * de alta. Medido en prod: 355 códigos de promo; la semana sobre la línea en 357 ms; la historia de
-   * 6 semanas sobre la matview en 128 ms (al día).
+   * `[MKT.22]` Las promociones de la semana salen de KEPLER: los códigos que Kepler marca como
+   * promoción (`[MKT.45]`, `kdii` vía `leerPromosKepler`; antes `catalog.products.is_promo`, que perdía
+   * los códigos reutilizados) y que están VIGENTES (`[MKT.47]`: vendieron en la semana o en las 4
+   * anteriores; antes sólo las que vendieron en la semana, decisión A del 2026-11-13). Nadie las da
+   * de alta; Mercadotecnia sólo ajusta objetivos. Medido en prod: 232 códigos; la lista de Kepler en
+   * ~0.5 s (en caché); la semana sobre la línea en 357 ms; la historia sobre la matview en ~0.1 s.
    *
-   *  · `canal`: sólo las que vendieron en ese canal, y sus sucursales son las de ese canal.
-   *  · `ventanaSemanas` (> 1): «vendió» = en esa semana o en las anteriores (la lista de Objetivos,
-   *    para poder fijar la meta antes de que la promo venda esta semana). Lee la matview.
+   *  · `canal`: sólo las vigentes en ese canal, y sus sucursales son las de ese canal.
+   *  · `ventanaSemanas` (> 1): «vendió en la ventana» marca `en_semana` en la historia (la lista de
+   *    Objetivos). Lee la matview (y la línea para los códigos sin renglón en el catálogo).
    *  · `warehouse_codes` = dónde vendió (la semana o las 4 previas): una sucursal que nunca la tuvo
    *    no sale «sin objetivo».
    *  · `vigencia_desde` = su primera venta dentro de las 4 semanas previas: antes no existía, y el
@@ -1026,14 +1225,12 @@ export class MktRankingService {
    *    `k-<código>` y el renglón se crea al guardar el primer objetivo (`promoIdParaObjetivos`).
    */
   private async promosVigentes(trx: Knex.Transaction, s: Semana, canal?: Canal, opts: { ventanaSemanas?: number } = {}): Promise<PromoMkt[]> {
-    const catalogo = await trx.raw(
-      `SELECT btrim(sku) code, (array_agg(btrim(nombre) ORDER BY activo DESC, updated_at DESC NULLS LAST))[1] nombre
-         FROM catalog.products
-        WHERE is_promo AND deleted_at IS NULL AND sku IS NOT NULL AND btrim(sku) <> ''
-        GROUP BY 1`);
-    const nombreDe = new Map<string, string>((catalogo.rows as Array<{ code: string; nombre: string | null }>).map((r) => [r.code, r.nombre ?? r.code]));
+    // `[MKT.45]` Qué es promoción y con qué nombre lo dice KEPLER, no el catálogo (ver `mkt-promos-kepler.ts`).
+    const kepler = await this.promosKepler(trx);
+    const nombreDe = new Map<string, string>([...kepler.values()].map((p) => [p.code, p.nombre]));
     if (!nombreDe.size) return [];
     const codes = [...nombreDe.keys()];
+    const huerfanos = new Set([...kepler.values()].filter((p) => !p.en_catalogo).map((p) => p.code));
     const canales: Canal[] = canal ? [canal] : [...CANALES];
     const ventana = Math.max(1, Math.floor(opts.ventanaSemanas ?? 1));
     const desdeVenta = sumarDias(s.lunes, -7 * (ventana - 1));
@@ -1042,22 +1239,25 @@ export class MktRankingService {
     const camionetasP = canales.includes('ruta')
       ? trx.raw(
         `SELECT 'ruta' canal, btrim(sl.sku) sku, ${CAMIONETA_SUCURSAL} warehouse_code, min(sl.business_date) primera,
-                bool_or(sl.business_date >= ?) en_ventana
+                max(sl.business_date) ultima, bool_or(sl.business_date >= ?) en_ventana
            FROM ${CAMIONETAS_FROM}
           WHERE ${CAMIONETAS_WHERE} AND sl.business_date BETWEEN ? AND ? AND btrim(sl.sku) = ANY(?::text[]) AND sl.qty > 0
           GROUP BY 2, 3`,
         [desdeVenta, desdeHist < desdeVenta ? desdeHist : desdeVenta, s.hasta, codes])
       : Promise.resolve({ rows: [] });
-    const [semana, hist, registradas, camionetas] = await Promise.all([
+    // `[MKT.45]` Los códigos sin renglón vivo en el catálogo no están en la matview: su historia sale de la
+    // línea (en caché). Sólo hace falta si hay alguno.
+    const lineaP = huerfanos.size ? this.historiaLinea(trx, s) : Promise.resolve([] as Array<Record<string, unknown>>);
+    const [semana, hist, registradas, camionetas, linea] = await Promise.all([
       ventana === 1
         ? trx.raw(
-          `SELECT canal, sku, warehouse_code, min(business_date) primera
+          `SELECT canal, sku, warehouse_code, min(business_date) primera, max(business_date) ultima
              FROM analytics.v_kepler_sales_lines
-            WHERE business_date BETWEEN ? AND ? AND sku = ANY(?::text[]) AND canal = ANY(?::text[])
+            WHERE business_date BETWEEN ? AND ? AND sku = ANY(?::text[]) AND canal = ANY(?::text[]) AND ${SIN_REFACTURA}
             GROUP BY 1, 2, 3`, [s.lunes, s.hasta, codes, canales])
         : Promise.resolve(null),
       trx.raw(
-        `SELECT channel canal, sku, warehouse_code, min(business_date) primera, bool_or(business_date >= ?) en_ventana
+        `SELECT channel canal, sku, warehouse_code, min(business_date) primera, max(business_date) ultima, bool_or(business_date >= ?) en_ventana
            FROM analytics.mv_kepler_sales_daily
           WHERE business_date BETWEEN ? AND ? AND sku = ANY(?::text[]) AND channel = ANY(?::text[]) AND units > 0
           GROUP BY 1, 2, 3`, [desdeVenta, desdeHist < desdeVenta ? desdeHist : desdeVenta, s.hasta, codes, canales]),
@@ -1066,22 +1266,35 @@ export class MktRankingService {
         .select(trx.raw('(SELECT count(*) FROM commercial.mkt_ranking_objectives o WHERE o.promo_id = p.id)::int AS objetivos'))
         .orderBy('p.updated_at', 'desc'),
       camionetasP,
+      lineaP,
     ]);
+    // La historia por línea trae semanas: se queda la de los huérfanos, en los canales pedidos.
+    const lineaHuerfanos = linea
+      .filter((r) => huerfanos.has(String(r['sku'])) && canales.includes(String(r['canal']) as Canal))
+      .map((r) => ({ canal: r['canal'], sku: r['sku'], warehouse_code: r['warehouse_code'], primera: r['primera'], ultima: r['ultima'], en_ventana: ymd(r['ultima']) >= desdeVenta }));
     const filas = [
       ...((semana?.rows ?? []) as Array<Record<string, unknown>>).map((r) => ({ ...r, en_semana: true })),
       ...(hist.rows as Array<Record<string, unknown>>).map((r) => ({ ...r, en_semana: ventana > 1 && r['en_ventana'] === true })),
+      ...lineaHuerfanos.map((r) => ({ ...r, en_semana: ventana > 1 && r.en_ventana })),
       // Con ventana 1, `desdeVenta` es el lunes: «en la ventana» es «en la semana».
       ...((camionetas as { rows: Array<Record<string, unknown>> }).rows).map((r) => ({ ...r, en_semana: r['en_ventana'] === true })),
     ];
-    // Lo que vendió en la ventana pedida: con la matview en la ventana larga; la semana, con la línea.
-    const porCode = new Map<string, { canales: Set<Canal>; sucs: Set<string>; primera: string }>();
+    // `[MKT.47]` VIGENTE = vendió en la semana o en las 4 anteriores (Kepler no guarda vigencia: el
+    // código se reutiliza). La que vigente no vendió esta semana sale con venta 0 — es la que va mal y
+    // antes desaparecía (caso `00041`). Sus canales y sucursales son donde vendió en esas 5 semanas.
+    const porCode = new Map<string, { canales: Set<Canal>; sucs: Set<string>; primera: string; ultima: string; ultimas: Map<string, string> }>();
     for (const r of filas) {
       const code = String(r['sku']);
-      const acc = porCode.get(code) ?? { canales: new Set<Canal>(), sucs: new Set<string>(), primera: '9999-12-31' };
-      if (r.en_semana) acc.canales.add(String(r['canal']) as Canal);
+      const acc = porCode.get(code) ?? { canales: new Set<Canal>(), sucs: new Set<string>(), primera: '9999-12-31', ultima: '', ultimas: new Map<string, string>() };
+      acc.canales.add(String(r['canal']) as Canal);
       acc.sucs.add(String(r['warehouse_code']));
       const p = ymd(r['primera']);
       if (p >= desdeHist && p < acc.primera) acc.primera = p;
+      // `[MKT.58]` La última venta (para Vigentes). Una fila sin `ultima` no la mueve (ADR-056: no se inventa).
+      const u = r['ultima'] ? ymd(r['ultima']) : '';
+      if (u && u <= s.hasta && u > acc.ultima) acc.ultima = u;
+      const k = `${r['canal']}|${r['warehouse_code']}`;
+      if (u && u <= s.hasta && u > (acc.ultimas.get(k) ?? '')) acc.ultimas.set(k, u);
       porCode.set(code, acc);
     }
     const regDe = new Map<string, Record<string, unknown>>();
@@ -1097,7 +1310,7 @@ export class MktRankingService {
     }
     const out: PromoMkt[] = [];
     for (const [code, v] of porCode) {
-      if (!v.canales.size) continue; // vendió antes, pero no en la semana (o ventana) pedida
+      if (!v.canales.size) continue; // sin venta en ningún canal pedido
       const reg = regDe.get(code);
       if (reg && reg['activo'] === false) continue; // Mercadotecnia la sacó del ranking
       const nombre = nombreDe.get(code) ?? code;
@@ -1117,6 +1330,11 @@ export class MktRankingService {
         updated_by_username: reg ? ((reg['updated_by_username'] as string) ?? null) : null,
         proveedor: reg && typeof reg['supplier_id'] === 'string' ? (provDe.get(reg['supplier_id']) ?? null) : null,
         proveedor_fuente: reg && typeof reg['supplier_id'] === 'string' && provDe.has(reg['supplier_id']) ? 'asignado' : null,
+        ultima_venta: v.ultima || null,
+        ultimas: [...v.ultimas.entries()].map(([k, fecha]) => {
+          const [canal, warehouse_code] = k.split('|');
+          return { canal: canal as Canal, warehouse_code, fecha };
+        }),
       });
     }
     return out.sort((a, b) => a.mecanica.localeCompare(b.mecanica, 'es'));
@@ -1140,10 +1358,8 @@ export class MktRankingService {
     const reg = await trx('commercial.mkt_ranking_promos').where({ code }).whereNull('deleted_at').orderBy('updated_at', 'desc').first();
     if (reg) return String(reg.id);
     if (!crear) return null;
-    const cat = await trx.raw(
-      `SELECT btrim(nombre) nombre FROM catalog.products WHERE is_promo AND deleted_at IS NULL AND btrim(sku) = ?
-        ORDER BY activo DESC, updated_at DESC NULLS LAST LIMIT 1`, [code]);
-    const nombre = (cat.rows[0]?.nombre as string | undefined) ?? null;
+    // `[MKT.45]` Que el código sea promoción, y su nombre, lo dice Kepler (no el catálogo).
+    const nombre = (await this.promosKepler(trx)).get(code)?.nombre ?? null;
     if (!nombre) throw new NotFoundException('Ese código no es una promoción de Kepler');
     const [row] = await trx('commercial.mkt_ranking_promos').insert({
       tenant_id: this.tenantCtx.requireTenantId(), code, descripcion_kepler: nombre.slice(0, 300), mecanica: nombre.slice(0, 500),
@@ -1164,6 +1380,38 @@ export class MktRankingService {
    * `[MKT.29]` La venta de la semana de las camionetas, con las mismas columnas que la consulta de la
    * línea de Kepler en el canal `ruta` (sucursal, `ruta:<número>`, sku, cantidad, descripciones).
    */
+  /**
+   * `[MKT.64]` TODA la venta del periodo de estos productos —con o sin promoción—, por canal y sucursal, con
+   * el factor de caja de la ficha de Kepler de cada sucursal. Misma fuente, canales y refacturas que el ranking;
+   * las camionetas con su sucursal madre (como en `venta()`).
+   */
+  private async ventaTotalProductos(desde: string, hasta: string, skus: string[]): Promise<{
+    ventas: Array<{ canal: Canal; warehouse_code: string; sku: string; qty: number }>; factor: Map<string, number>;
+  }> {
+    const factor = new Map<string, number>();
+    if (!skus.length) return { ventas: [], factor };
+    type Filas = { rows: Array<Record<string, unknown>> };
+    const [k, c, fx] = await Promise.all([
+      this.tk.run((t) => t.raw(
+        `SELECT canal, warehouse_code, sku, sum(qty) qty
+           FROM analytics.v_kepler_sales_lines
+          WHERE business_date BETWEEN ? AND ? AND canal = ANY(?::text[]) AND sku = ANY(?::text[]) AND ${SIN_REFACTURA}
+          GROUP BY 1, 2, 3`,
+        [desde, hasta, [...CANALES], skus]) as unknown as Promise<Filas>),
+      this.tk.run((t) => this.ventaCamionetas(t, desde, hasta, skus)),
+      this.tk.run((t) => t.raw(`SELECT sucursal, sku, factor_caja FROM analytics.v_kepler_unit_ladder WHERE sku = ANY(?::text[])`, [skus]) as unknown as Promise<Filas>),
+    ]);
+    for (const x of fx.rows) {
+      const v = nOrNull(x['factor_caja']);
+      if (v && v > 0) factor.set(`${String(x['sucursal']).trim()}|${String(x['sku']).trim()}`, v);
+    }
+    const ventas = [
+      ...k.rows.map((r) => ({ canal: String(r['canal']) as Canal, warehouse_code: String(r['warehouse_code']).trim(), sku: String(r['sku']).trim(), qty: n(r['qty']) })),
+      ...c.rows.map((r) => ({ canal: 'ruta' as Canal, warehouse_code: String(r['warehouse_code']).trim(), sku: String(r['sku']).trim(), qty: n(r['qty']) })),
+    ];
+    return { ventas, factor };
+  }
+
   private ventaCamionetas(trx: Knex.Transaction, desde: string, hasta: string, skus: string[]): Promise<{ rows: Array<Record<string, unknown>> }> {
     if (!skus.length) return Promise.resolve({ rows: [] });
     return trx.raw(
@@ -1194,9 +1442,7 @@ export class MktRankingService {
       // plan); como subconsulta `ANY(ARRAY(SELECT …))` el plan empeora (~5 s el ranking). Por eso dos pasos.
       const existenciasP: Promise<Filas> = canal === 'mostrador'
         ? this.tk.run(async (t) => {
-          const cods = (await t.raw(
-            `SELECT DISTINCT btrim(sku) s FROM catalog.products
-              WHERE is_promo AND deleted_at IS NULL AND sku IS NOT NULL AND btrim(sku) <> ''`)).rows.map((x: { s: string }) => x.s);
+          const cods = [...(await this.promosKepler(t)).keys()]; // `[MKT.45]`
           return t.raw(`SELECT warehouse_code, sku, qty_stock_units FROM analytics.v_erp_stock_on_hand WHERE sku = ANY(?::text[])`, [cods]) as unknown as Promise<Filas>;
         })
         : Promise.resolve({ rows: [] });
@@ -1215,7 +1461,7 @@ export class MktRankingService {
               `SELECT warehouse_code, CASE WHEN ? = 'mostrador' THEN '' ELSE vendor_code END vendor_code,
                       max(vendor_name) vendor_name, sku, sum(qty) qty, array_agg(DISTINCT producto) descripciones
                  FROM analytics.v_kepler_sales_lines
-                WHERE business_date BETWEEN ? AND ? AND sku = ANY(?::text[]) AND canal = ?
+                WHERE business_date BETWEEN ? AND ? AND sku = ANY(?::text[]) AND canal = ? AND ${SIN_REFACTURA}
                 GROUP BY 1, 2, 4`,
               [canal, semana.lunes, semana.hasta, codesCanal, canal]) as unknown as Promise<Filas>),
             // `[MKT.29]` En Rutas, además, cada camioneta (push): Kepler central sólo tiene `06:30001`.
@@ -1325,7 +1571,7 @@ export class MktRankingService {
             this.tk.run((trx) => trx.raw(
               `SELECT warehouse_code, CASE WHEN ? = 'mostrador' THEN '' ELSE vendor_code END vendor_code, sku, sum(qty) qty
                  FROM analytics.v_kepler_sales_lines
-                WHERE business_date BETWEEN ? AND ? AND sku = ANY(?::text[]) AND canal = ?
+                WHERE business_date BETWEEN ? AND ? AND sku = ANY(?::text[]) AND canal = ? AND ${SIN_REFACTURA}
                 GROUP BY 1, 2, 3`,
               [canal, semana.lunes, semana.hasta, skusProducto, canal]) as unknown as Promise<Filas>),
             canal === 'ruta' ? this.tk.run((t) => this.ventaCamionetas(t, semana.lunes, semana.hasta, skusProducto)) : Promise.resolve({ rows: [] }),
@@ -1446,8 +1692,220 @@ export class MktRankingService {
    *  · la zona de cada sucursal (`commercial.warehouses.zone_id` → `trade.zones`); sin zona = «Sin zona».
    * Sólo lectura. El tiempo en prod está NO MEDIDO (el servidor no respondía al escribir esto).
    */
-  async venta(semanaPedida: string | undefined, filtro: FiltroVenta): Promise<VentaSemana> {
-    const semana = this.semana(semanaPedida);
+  /** `[MKT.51]` Un rango libre reemplaza a la semana. Una sola regla para `venta` y `complemento`. */
+  private periodoPedido(semanaPedida: string | undefined, rango?: { desde?: string; hasta?: string }): Periodo {
+    return rango && (rango.desde || rango.hasta)
+      ? this.periodo(rango.desde ?? '', rango.hasta ?? '')
+      : periodoDeSemana(this.semana(semanaPedida));
+  }
+
+  /**
+   * `[MKT.58]` Lo que la pantalla pide APARTE del ranking, porque cuesta más y el ranking no lo espera:
+   *  · `no_activas`: lo que Kepler marca como promoción y no vendió en el periodo ni en sus 4 semanas
+   *    previas, con su última venta histórica (`kdm2`→`kdm1`, ~3 s en prod; en caché 30 min).
+   *  · `vendedores_actividad`: TODOS los que vendieron algo (lo que sea) en el periodo, con sus tickets,
+   *    para que el ranking de vendedores muestre también a quien no vendió promociones (Kepler: 2.9 s la
+   *    semana, 11.8 s 31 días, medido en prod 2026-12-01; en caché 10 min por periodo).
+   * Sólo lectura. Los filtros canal · sucursal · zona valen para la actividad; las no activas no tienen
+   * venta, así que no se filtran (la pantalla lo dice).
+   */
+  async complemento(semanaPedida: string | undefined, filtro: FiltroVenta, rango?: { desde?: string; hasta?: string }): Promise<VentaComplemento> {
+    const semana = this.periodoPedido(semanaPedida, rango);
+    const f: FiltroVenta = { canal: filtro.canal ?? null, sucursal: filtro.sucursal ?? null, zona: filtro.zona ?? null };
+    const tenantId = this.tenantCtx.requireTenantId();
+    const [sucursales, kepler, vigentes, desactivadasFilas] = await this.tk.run(async (trx) => [
+      await this.sucursalesConZona(trx),
+      await this.promosKepler(trx),
+      await this.promosVigentes(trx, semana),
+      // Las que Mercadotecnia sacó del ranking: `promosVigentes` no las devuelve aunque vendan; no son «no activas».
+      // Se mira la fila MÁS RECIENTE de cada código (como `promosVigentes`): una fila vieja inactiva no manda.
+      (await trx.raw(
+        `/* mkt:desactivadas */
+         SELECT code FROM (
+           SELECT DISTINCT ON (btrim(code)) btrim(code) code, activo
+             FROM commercial.mkt_ranking_promos
+            WHERE deleted_at IS NULL
+            ORDER BY btrim(code), updated_at DESC) x
+          WHERE activo = false`)).rows as Array<Record<string, unknown>>,
+    ] as const);
+    const conActividad = new Set(vigentes.map((p) => p.code));
+    const desactivadas = new Set(desactivadasFilas.map((r) => String(r['code']).trim()));
+    const sinActividad = [...kepler.values()].filter((p) => !conActividad.has(p.code) && !desactivadas.has(p.code));
+    const quienP: Promise<QuienTrabajaLasRutas | null> = this.tk.run((t) => leerQuienTrabajaLasRutas(t, tenantId)).catch((e: unknown) => {
+      this.logger.warn(`[MKT.58] quién trabaja las rutas, no leído: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    });
+    // La plantilla de rutas va en su propio tramo: si falla, el resto sigue y la lista dice «no se pudo leer» (null).
+    const plantillaP: Promise<PuestoDeRuta[] | null> = this.tk.run((t) => this.plantillaRutas(t)).catch((e: unknown) => {
+      this.logger.warn(`[MKT.58] plantilla de rutas, no leída: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    });
+    const [ultimas, actividad, quienRuta, plantilla] = await Promise.all([
+      sinActividad.length ? this.tk.run((t) => this.ultimasVentas(t, sinActividad.map((p) => p.code), semana.hasta)) : Promise.resolve(new Map<string, string>()),
+      this.tk.run((t) => this.actividadVendedores(t, semana)),
+      quienP,
+      plantillaP,
+    ]);
+    // No activa = sin venta en el periodo NI en sus 4 semanas previas. La que sí vendió en esa ventana pero fuera
+    // de los 4 canales del ranking (p. ej. a crédito) no es «no activa»: se cuenta aparte y la pantalla lo dice.
+    const inicioVentana = sumarDias(semana.lunes, -28);
+    const candidatas = sinActividad.map((p) => ({ code: p.code, nombre: p.nombre, ultima_venta: ultimas.get(p.code) ?? null, tipo_mecanica: mecanicaDePromocion(p.nombre) }));
+    const no_activas: PromoNoActiva[] = candidatas.filter((p) => !p.ultima_venta || p.ultima_venta < inicioVentana)
+      .sort((a, b) => (b.ultima_venta ?? '').localeCompare(a.ultima_venta ?? '') || a.code.localeCompare(b.code));
+
+    const nombreSuc = (w: string) => sucursales.get(w)?.nombre ?? `Sucursal ${w}`;
+    const nombreKepler = new Map<string, string>();
+    for (const a of actividad) if (a.vendor_name) nombreKepler.set(a.canal === 'mostrador' ? PREFIJO_PISO + a.vendor_code : a.vendor_code, a.vendor_name);
+    const porClave = new Map<string, VendedorActividad>();
+    for (const a of actividad) {
+      const clave0 = claveVendedorKepler(a.vendor_code);
+      if (!enFiltro(f, a.canal, a.warehouse_code, sucursales) || !clave0) continue;
+      const vendedor = a.canal === 'mostrador' ? PREFIJO_PISO + clave0 : clave0;
+      const clave = `${a.canal}|${a.warehouse_code}|${vendedor}`;
+      const previo = porClave.get(clave);
+      if (previo) { previo.tickets += a.tickets; continue; }
+      porClave.set(clave, {
+        clave, canal: a.canal, warehouse_code: a.warehouse_code, vendedor, tickets: a.tickets,
+        ...this.nombrarVendedor({ canal: a.canal, warehouse_code: a.warehouse_code, vendedor }, { nombreSuc, nombrePersona: new Map(), nombreKepler, quienRuta }),
+      });
+    }
+    // Los tickets que la cajera asignó a una persona ya NO cuentan para el piso (la consulta los excluye por la llave
+    // del ticket, así que salen del piso de SU clave de Kepler). El total de la persona no se sabe (Kepler no la
+    // registra): no tiene fila de actividad y su % sale «sin dato».
+    // Los de la plantilla que no salen en la actividad de su canal (misma llave y mismo filtro). Para ellos, y sólo
+    // ellos, se busca su venta del periodo por la clave de Kepler en TODOS los canales: «sin venta» sólo si no hay ni un ticket.
+    let vendedores_sin_venta: VentaComplemento['vendedores_sin_venta'] = null;
+    if (plantilla) {
+      const claves = new Set(porClave.keys());
+      const candidatos = puestosSinVenta(plantilla, claves, [], f, sucursales);
+      const ventaOtros: VentaDeClave[] | null = candidatos.length
+        ? await this.tk.run((t) => this.ventaDeClaves(t, semana, candidatos.map((c) => clavesDePuesto(c).kepler))).catch((e: unknown) => {
+          this.logger.warn(`[MKT.58] venta de la plantilla, no leída: ${e instanceof Error ? e.message : String(e)}`);
+          return null;
+        })
+        : [];
+      if (ventaOtros) {
+        vendedores_sin_venta = puestosSinVenta(plantilla, claves, ventaOtros, f, sucursales).map((p) => ({
+          ...p,
+          ...this.nombrarVendedor({ canal: p.canal, warehouse_code: p.warehouse_code, vendedor: p.vendedor }, { nombreSuc, nombrePersona: new Map(), nombreKepler, quienRuta }),
+        }));
+      }
+    }
+    const plantilla_rutas = plantilla
+      ? { vecinal: plantilla.filter((p) => p.canal === 'preventa').length, camionetas: plantilla.filter((p) => p.canal === 'ruta').length }
+      : null;
+    return {
+      semana, no_activas, vendedores_sin_venta, plantilla_rutas,
+      vendedores_actividad: [...porClave.values()].sort((a, b) => b.tickets - a.tickets || a.clave.localeCompare(b.clave)),
+      fuera: { desactivadas: [...desactivadas].filter((c) => kepler.has(c)).length, otros_canales: candidatas.length - no_activas.length },
+      consultado_at: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * `[MKT.58]` La última venta (U-D-8/10/12, sin cancelados) de cada código HASTA el fin del periodo (viendo una
+   * semana pasada no se cuela lo de después). Primero las líneas por el índice de SKU (`[MKT.55]`).
+   */
+  private async ultimasVentas(trx: Knex.Transaction, codes: string[], hasta: string): Promise<Map<string, string>> {
+    const ordenados = [...new Set(codes)].sort();
+    const leer = async (): Promise<Array<[string, string]>> => ((await trx.raw(
+      `/* mkt:ultimas-ventas */
+       WITH l AS MATERIALIZED (
+         SELECT d.sucursal, d.c1, d.c2, d.c3, d.c4, d.c5, d.c6, btrim(d.c8) code
+           FROM kepler_ods.kdm2 d
+          WHERE btrim(d.c8) = ANY(?::text[]) AND d.c2 = 'U' AND d.c3 = 'D')
+       SELECT l.code, max(h.c9::date)::text ultima
+         FROM l
+         JOIN kepler_ods.kdm1 h ON h.sucursal = l.sucursal AND h.c1 = l.c1 AND h.c2 = l.c2 AND h.c3 = l.c3
+                               AND h.c4 = l.c4 AND h.c5 = l.c5 AND h.c6 = l.c6
+        WHERE (h.c4)::integer IN (8, 10, 12) AND coalesce(nullif(btrim(h.c43), ''), '') <> 'C' AND h.c9::date <= ?::date
+        GROUP BY 1`, [ordenados, hasta])).rows as Array<Record<string, unknown>>).map((r) => [String(r['code']), String(r['ultima'])]);
+    if (!this.cache) return new Map(await leer());
+    const firma = createHash('sha1').update(ordenados.join(',')).digest('hex');
+    return new Map(await this.cache.getOrSet(`mkt-ranking:ultimas-ventas:${hasta}|${firma}`, ULTIMAS_VENTAS_TTL_MS, leer));
+  }
+
+  /**
+   * `[MKT.58]` La plantilla de rutas: vecinal (catálogo «rutas» con persona asignada y clave de Kepler, como en
+   * `leerQuienTrabajaLasRutas`) y camionetas (configuración de comisiones que son ruta en Wincaja, con la sucursal de
+   * su padre, como el ranking). Cambia despacio: en caché 10 min.
+   */
+  private async plantillaRutas(trx: Knex.Transaction): Promise<PuestoDeRuta[]> {
+    const leer = async (): Promise<PuestoDeRuta[]> => {
+      const vecinal = (await trx.raw(
+        `/* mkt:plantilla:vecinal */
+         SELECT DISTINCT NULLIF(btrim(cat.erp_source_branch), '') suc, NULLIF(btrim(cat.erp_vendor_code), '') codigo
+           FROM trade.catalogs cat
+           JOIN public.daily_assignments da ON da.route_id = cat.id AND da.deleted_at IS NULL AND COALESCE(da.activo, true)
+           JOIN public.users u ON u.id = da.user_id AND u.deleted_at IS NULL
+          WHERE cat.catalog_id = 'rutas' AND cat.deleted_at IS NULL`)).rows as Array<{ suc: string | null; codigo: string | null }>;
+      const camionetas = (await trx.raw(
+        `/* mkt:plantilla:camionetas */
+         SELECT DISTINCT btrim(c.route_code) codigo, ${CAMIONETA_SUCURSAL} suc
+           FROM commercial.commission_route_config c
+           JOIN wincaja.branches b ON b.tenant_id = c.tenant_id AND b.source_branch = btrim(c.route_code) AND b.is_route
+           JOIN wincaja.branches pb ON pb.tenant_id = b.tenant_id AND pb.source_branch = b.parent_branch
+          WHERE c.tenant_id = public.current_tenant_id() AND c.deleted_at IS NULL`)).rows as Array<{ suc: string | null; codigo: string | null }>;
+      return armarPlantilla(vecinal, camionetas);
+    };
+    if (!this.cache) return leer();
+    return this.cache.getOrSet('mkt-ranking:plantilla-rutas', PRODUCTOS_TTL_MS, leer);
+  }
+
+  /** `[MKT.58]` Tickets del periodo de unas claves de Kepler, en CUALQUIER canal (crédito incluido). Medido en prod: 0.15 s la semana. */
+  private async ventaDeClaves(trx: Knex.Transaction, s: Periodo, claves: string[]): Promise<VentaDeClave[]> {
+    if (!claves.length) return [];
+    return ((await trx.raw(
+      `/* mkt:plantilla:venta */
+       SELECT warehouse_code, btrim(vendor_code) vendedor, canal, count(DISTINCT ticket_id)::int tickets
+         FROM analytics.v_kepler_sales_lines
+        WHERE business_date BETWEEN ? AND ? AND ${SIN_REFACTURA} AND btrim(vendor_code) = ANY(?::text[])
+        GROUP BY 1, 2, 3`, [s.lunes, s.hasta, [...new Set(claves)]])).rows as Array<Record<string, unknown>>)
+      .map((r) => ({ warehouse_code: String(r['warehouse_code']).trim(), vendedor: String(r['vendedor']), canal: String(r['canal']), tickets: Number(r['tickets']) || 0 }));
+  }
+
+  /** `[MKT.58]` Tickets de cada vendedor en el periodo (todo producto): Kepler por clave y las camionetas por número. */
+  private async actividadVendedores(trx: Knex.Transaction, s: Periodo): Promise<ActividadFila[]> {
+    const leer = async (): Promise<ActividadFila[]> => {
+      const [k, c] = await Promise.all([
+        trx.raw(
+          // Misma llave de ticket que el ranking (sucursal · tipo · caja · folio): `ticket_id` no trae el tipo.
+          // En mostrador, el ticket que la cajera asignó a una persona no es del piso (misma regla que `venta`).
+          `SELECT l.canal, l.warehouse_code, btrim(l.vendor_code) vendor_code, max(btrim(l.vendor_name)) vendor_name,
+                  count(DISTINCT (l.doc_tipo, l.caja, l.folio)) FILTER (WHERE l.canal <> 'mostrador' OR s.person_code IS NULL)::int tickets
+             FROM analytics.v_kepler_sales_lines l
+             LEFT JOIN commercial.mkt_promo_ticket_sellers s
+               ON s.warehouse_code = l.warehouse_code AND s.doc_tipo = l.doc_tipo
+              AND btrim(s.caja) = btrim(l.caja) AND btrim(s.folio) = btrim(l.folio) AND s.business_date = l.business_date
+            WHERE l.business_date BETWEEN ? AND ? AND l.canal = ANY(?::text[]) AND l.${SIN_REFACTURA}
+            GROUP BY 1, 2, 3`, [s.lunes, s.hasta, [...CANALES]]),
+        trx.raw(
+          `SELECT ${CAMIONETA_SUCURSAL} warehouse_code, ${CAMIONETA_CLAVE} vendor_code, count(DISTINCT sl.doc_ref)::int tickets
+             FROM ${CAMIONETAS_FROM}
+            WHERE ${CAMIONETAS_WHERE} AND sl.business_date BETWEEN ? AND ?
+            GROUP BY 1, 2`, [s.lunes, s.hasta]),
+      ]);
+      return [
+        ...(k.rows as Array<Record<string, unknown>>).filter((r) => esCanal(r['canal'])).map((r) => ({
+          canal: r['canal'] as Canal, warehouse_code: String(r['warehouse_code']), vendor_code: String(r['vendor_code'] ?? ''),
+          vendor_name: r['vendor_name'] ? String(r['vendor_name']) : null, tickets: n(r['tickets']),
+        })),
+        ...(c.rows as Array<Record<string, unknown>>).map((r) => ({
+          canal: 'ruta' as Canal, warehouse_code: String(r['warehouse_code']), vendor_code: String(r['vendor_code']), vendor_name: null, tickets: n(r['tickets']),
+        })),
+      ];
+    };
+    if (!this.cache) return leer();
+    return this.cache.getOrSet(`mkt-ranking:actividad:${s.lunes}|${s.hasta}`, PRODUCTOS_TTL_MS, leer);
+  }
+
+  async venta(semanaPedida: string | undefined, filtro: FiltroVenta, rango?: { desde?: string; hasta?: string }): Promise<VentaSemana> {
+    // `[MKT.51]` Un rango libre reemplaza a la semana; el objetivo semanal se prorratea (días ÷ 7).
+    const semana: Periodo = this.periodoPedido(semanaPedida, rango);
+    // El automático es el promedio de las 4 semanas ANTERIORES a la semana en que empieza el periodo.
+    const semanaBase = semana.rango ? this.semana(semana.desde) : semana;
+    const factor = factorObjetivo(semana);
+    const delPeriodo = (semanal: number) => (semana.rango ? Math.round(semanal * factor * 10) / 10 : semanal);
     type Filas = { rows: Array<Record<string, unknown>> };
     const f: FiltroVenta = { canal: filtro.canal ?? null, sucursal: filtro.sucursal ?? null, zona: filtro.zona ?? null };
     const [sucursales, promos] = await this.tk.run(async (trx) => [
@@ -1456,7 +1914,7 @@ export class MktRankingService {
     ] as const);
     const vacio: VentaSemana = {
       semana, filtro: { canal: f.canal ?? null, sucursal: f.sucursal ?? null, zona: f.zona ?? null },
-      sucursales_lista: [], zonas_lista: [], totales: { paquetes: 0, objetivo: null, dinero: 0, promos: 0, promos_sin_dato: 0 },
+      sucursales_lista: [], zonas_lista: [], totales: { paquetes: 0, objetivo: null, dinero: 0, promos: 0, promos_sin_dato: 0, promos_con_venta: 0, paquetes_con_objetivo: 0, avance: null, semaforo: null },
       sucursal_top: null, promos: [], codigos_barras: {}, vendedores: [], mostrador: null, dinero_contrastado: DINERO_CONTRASTADO,
       criterio: CRITERIO_VENTA, consultado_at: new Date().toISOString(),
     };
@@ -1473,7 +1931,13 @@ export class MktRankingService {
     const fijosP = idsFijos.length
       ? this.tk.run((t) => t('commercial.mkt_ranking_objectives').whereIn('promo_id', idsFijos) as unknown as Promise<Array<Record<string, unknown>>>)
       : Promise.resolve([] as Array<Record<string, unknown>>);
-    const dinamicosP = this.tk.run((t) => this.objetivosDinamicos(t, promos, semana, [...CANALES]));
+    // `[MKT.71]` El objetivo global de cada promoción (sólo las que tienen renglón; las k-… no pueden tenerlo).
+    const globalesP = idsFijos.length
+      ? this.tk.run((t) => t('commercial.mkt_ranking_promos').whereIn('id', idsFijos).whereNull('deleted_at')
+        .whereNotNull('objetivo_global_semanal').select('id', 'objetivo_global_semanal') as unknown as Promise<Array<Record<string, unknown>>>)
+      : Promise.resolve([] as Array<Record<string, unknown>>);
+    Promise.resolve(globalesP).catch(() => undefined); // se espera abajo (como los demás: un thenable no siempre trae .catch)
+    const dinamicosP = this.tk.run((t) => this.objetivosDinamicos(t, promos, semanaBase, [...CANALES]));
     const asignadosP = this.tk.run((t) => t('commercial.mkt_promo_ticket_sellers').whereBetween('business_date', [semana.lunes, semana.hasta])
       .select('warehouse_code', 'doc_tipo', 'caja', 'folio', 'person_code', 'person_name') as unknown as Promise<Array<Record<string, unknown>>>);
     const quienP: Promise<QuienTrabajaLasRutas | null> = this.tk.run((t) => leerQuienTrabajaLasRutas(t, tenantId)).catch((e: unknown) => {
@@ -1504,13 +1968,13 @@ export class MktRankingService {
         `WITH tk AS MATERIALIZED (
            SELECT DISTINCT warehouse_code, doc_tipo, caja, folio
              FROM analytics.v_kepler_sales_lines
-            WHERE business_date BETWEEN ? AND ? AND canal = ANY(?::text[]) AND sku = ANY(?::text[]))
+            WHERE business_date BETWEEN ? AND ? AND canal = ANY(?::text[]) AND sku = ANY(?::text[]) AND ${SIN_REFACTURA})
          SELECT l.canal, l.warehouse_code, l.doc_tipo, l.caja, l.folio,
-                CASE WHEN l.canal = 'mostrador' THEN '' ELSE l.vendor_code END vendor_code, max(l.vendor_name) vendor_name,
+                l.vendor_code, max(l.vendor_name) vendor_name,
                 l.sku, sum(l.qty) qty, sum(l.importe) importe
            FROM analytics.v_kepler_sales_lines l
            JOIN tk ON tk.warehouse_code = l.warehouse_code AND tk.doc_tipo = l.doc_tipo AND tk.caja = l.caja AND tk.folio = l.folio
-          WHERE l.business_date BETWEEN ? AND ? AND l.canal = ANY(?::text[]) AND l.sku = ANY(?::text[])
+          WHERE l.business_date BETWEEN ? AND ? AND l.canal = ANY(?::text[]) AND l.sku = ANY(?::text[]) AND l.${SIN_REFACTURA}
           GROUP BY 1, 2, 3, 4, 5, 6, 8`,
         [semana.lunes, semana.hasta, [...CANALES], codes, semana.lunes, semana.hasta, [...CANALES], skus]) as unknown as Promise<Filas>),
       this.tk.run((t) => t.raw(
@@ -1527,6 +1991,8 @@ export class MktRankingService {
         [semana.lunes, semana.hasta, codes, semana.lunes, semana.hasta, skus]) as unknown as Promise<Filas>),
     ]);
     const [fijos, dinamicos, asignados, quienRuta, conProv, codigos_barras] = await Promise.all([fijosP, dinamicosP, asignadosP, quienP, conProvP, codigosP]);
+    // `[MKT.64]` La venta total de los productos (las líneas de arriba sólo traen los tickets con promoción).
+    const ventaProductos = await this.ventaTotalProductos(semana.lunes, semana.hasta, skusProducto);
     const proveedorDe = new Map(conProv.map((p) => [p.id, p.proveedor ? p.proveedor.name : null]));
 
     // Mostrador: el ticket se le carga a quien eligió la cajera.
@@ -1539,11 +2005,14 @@ export class MktRankingService {
     for (const r of kepler.rows) {
       const canal = String(r['canal']) as Canal;
       const tk = llaveTicket(r);
-      let vendedor: string | null = String(r['vendor_code'] ?? '') || null;
+      // `[MKT.58]` Sin clave (vacía o sólo la sucursal, `'01:'`) no hay vendedor ni piso que inventar.
+      let vendedor: string | null = claveVendedorKepler(r['vendor_code']);
       if (canal === 'mostrador') {
+        // `[MKT.58]` Lo que la cajera no asignó se carga al piso de la tienda (la clave de Kepler), no a nadie.
         const q = persona.get(tk);
-        vendedor = q ? q.code : null;
+        vendedor = q ? q.code : (vendedor ? PREFIJO_PISO + vendedor : null);
         if (q) nombrePersona.set(`${r['warehouse_code']}|${q.code}`, q.nombre);
+        else if (vendedor && r['vendor_name']) nombreKepler.set(vendedor, String(r['vendor_name']));
       } else if (vendedor && r['vendor_name']) nombreKepler.set(vendedor, String(r['vendor_name']));
       lineas.push({ canal, warehouse_code: String(r['warehouse_code']), ticket: `k|${tk}`, sku: String(r['sku']), qty: n(r['qty']), importe: n(r['importe']), vendedor });
     }
@@ -1557,36 +2026,38 @@ export class MktRankingService {
     // Objetivos: lo fijado gana; donde no hay, el dinámico de la semana.
     const obj = new Map<string, ObjetivoParticipante>();
     for (const d of dinamicos) {
-      if (d.sugerido !== null) obj.set(`${d.promo_id}|${d.warehouse_code}|${d.canal}|${d.vendor_code}`, { promo_id: d.promo_id, canal: d.canal, warehouse_code: d.warehouse_code, objetivo: d.sugerido });
+      if (d.sugerido !== null) {
+        obj.set(`${d.promo_id}|${d.warehouse_code}|${d.canal}|${d.vendor_code}`, {
+          promo_id: d.promo_id, canal: d.canal, warehouse_code: d.warehouse_code, vendor_code: d.vendor_code,
+          objetivo: delPeriodo(d.sugerido), semanal: d.sugerido, fijo: false,
+        });
+      }
     }
     for (const o of fijos) {
       if (!esCanal(o['canal'])) continue;
       obj.set(`${o['promo_id']}|${o['warehouse_code']}|${o['canal']}|${o['vendor_code'] ?? ''}`,
-        { promo_id: String(o['promo_id']), canal: o['canal'] as Canal, warehouse_code: String(o['warehouse_code']), objetivo: n(o['objetivo_semanal']) });
+        {
+          promo_id: String(o['promo_id']), canal: o['canal'] as Canal, warehouse_code: String(o['warehouse_code']), vendor_code: String(o['vendor_code'] ?? ''),
+          objetivo: delPeriodo(n(o['objetivo_semanal'])), semanal: n(o['objetivo_semanal']), fijo: true,
+        });
     }
 
+    // `[MKT.71]` El global, prorrateado como los renglones.
+    const globales = new Map((await globalesP).map((g) => [String(g['id']), n(g['objetivo_global_semanal'])] as const).filter(([, v]) => v > 0));
     const r = armarRankings({
       lineas, objetivos: [...obj.values()], sucursales, filtro: f,
-      promos: promos.map((p) => ({ promo_id: p.id, code: p.code, nombre: p.mecanica, productos: (ident.get(p.code)?.productos ?? []).map((x) => x.sku) })),
+      promos: promos.map((p) => ({
+        objetivo_global: globales.has(p.id) ? { semanal: globales.get(p.id)!, periodo: delPeriodo(globales.get(p.id)!) } : null,
+        promo_id: p.id, code: p.code, nombre: p.mecanica, productos: (ident.get(p.code)?.productos ?? []).map((x) => x.sku),
+        canales: p.canales, sucursales: p.warehouse_codes, // `[MKT.47]` la vigente sin venta sale con 0
+        ultima_venta: p.ultima_venta ?? null, ultimas: p.ultimas, // `[MKT.58]` para la vista Vigentes (con el filtro)
+      })),
     });
 
     const nombreSuc = (w: string) => sucursales.get(w)?.nombre ?? `Sucursal ${w}`;
-    const vendedores: VendedorVentaDto[] = r.vendedores.map((v) => {
-      const base = { ...v, warehouse_name: nombreSuc(v.warehouse_code) };
-      if (v.canal === 'mostrador') {
-        return { ...base, nombre: nombrePersona.get(`${v.warehouse_code}|${v.vendedor}`) ?? v.vendedor, fuente: 'cajera' as const,
-          detalle: `${base.warehouse_name} · le asignaron ${v.tickets} ${v.tickets === 1 ? 'ticket' : 'tickets'}` };
-      }
-      const camioneta = v.vendedor.startsWith(PREFIJO_CAMIONETA);
-      const ruta = v.vendedor.split(':').pop() || v.vendedor;
-      const q = quienRuta?.de(ruta, camioneta ? null : v.warehouse_code) ?? null;
-      const nombre = q?.nombre ?? (camioneta ? `Ruta ${ruta}` : (nombreKepler.get(v.vendedor) ?? ruta));
-      const otros = q?.otros?.length ? ` · apoyo: ${q.otros.join(', ')}` : '';
-      return {
-        ...base, nombre, fuente: q ? q.fuente : (camioneta ? 'sin_dato' as const : 'kepler' as const),
-        detalle: `${camioneta ? 'Camioneta' : 'Ruta'} ${ruta} · ${base.warehouse_name}${otros}`,
-      };
-    });
+    const vendedores: VendedorVentaDto[] = r.vendedores.map((v) => ({
+      ...v, ...this.nombrarVendedor(v, { nombreSuc, nombrePersona, nombreKepler, quienRuta }),
+    }));
 
     // `[MKT.30]` El objetivo por sucursal en mostrador de cada promo (botón «Objetivos»).
     const objSuc = new Map<string, { fijos: Map<string, number>; auto: number[]; sucs: Set<string> }>();
@@ -1630,10 +2101,52 @@ export class MktRankingService {
           ...p, productos_metodo: x?.metodo ?? 'sin_identificar', productos_nombres: (x?.productos ?? []).map((y) => y.nombre ?? y.sku),
           productos_skus: (x?.productos ?? []).map((y) => y.sku), proveedor: proveedorDe.get(p.promo_id) ?? null,
           objetivo_sucursal: objetivoSucursal(p.promo_id),
+          // `[MKT.56]` La mecánica, derivada del nombre de Kepler (regla única en libs/contracts).
+          tipo_mecanica: mecanicaDePromocion(p.nombre),
+          productos_cajas: cajasDeProductos((x?.productos ?? []).map((y) => y.sku), ventaProductos.ventas, ventaProductos.factor, f, sucursales),
         };
       }),
       codigos_barras,
       vendedores,
+    };
+  }
+
+  /**
+   * `[MKT.30]`/`[MKT.58]` El nombre de quien vendió y de dónde sale. Una sola regla para el ranking de
+   * vendedores (`venta`) y para la actividad de todos (`complemento`):
+   *  · mostrador: la persona que asignó la cajera; si no, el PISO de la tienda (clave de Kepler, no es una persona);
+   *  · ruta vecinal / telemarketing: quien trabaja la ruta (comisión › asignación › Kepler);
+   *  · camioneta: su chofer, o «Ruta N» si no tiene.
+   */
+  private nombrarVendedor(
+    v: { canal: Canal; warehouse_code: string; vendedor: string; tickets?: number },
+    ctx: { nombreSuc: (w: string) => string; nombrePersona: Map<string, string>; nombreKepler: Map<string, string>; quienRuta: QuienTrabajaLasRutas | null },
+  ): { nombre: string; warehouse_name: string; detalle: string; fuente: VendedorVentaDto['fuente'] } {
+    const warehouse_name = ctx.nombreSuc(v.warehouse_code);
+    if (v.canal === 'mostrador') {
+      if (esPiso(v.vendedor)) {
+        // La clave de Kepler del ticket no asignado: es el PISO si Kepler la llama así (o no tiene nombre); si es el
+        // nombre de una persona (en prod hay mostradores con clave propia), sale con su nombre de Kepler.
+        const nk = ctx.nombreKepler.get(v.vendedor)?.trim();
+        if (nk && !/PISO/i.test(nk)) {
+          return { warehouse_name, nombre: nk, fuente: 'kepler',
+            detalle: `${warehouse_name} · lo registra Kepler a su nombre (la cajera no asignó vendedora)` };
+        }
+        return { warehouse_name, nombre: `${warehouse_name} · piso`, fuente: 'piso',
+          detalle: `${warehouse_name} · Kepler lo registra a nombre del piso: sin vendedora asignada` };
+      }
+      const t = v.tickets ?? 0;
+      return { warehouse_name, nombre: ctx.nombrePersona.get(`${v.warehouse_code}|${v.vendedor}`) ?? v.vendedor, fuente: 'cajera',
+        detalle: `${warehouse_name} · le asignaron ${t} ${t === 1 ? 'ticket' : 'tickets'}` };
+    }
+    const camioneta = v.vendedor.startsWith(PREFIJO_CAMIONETA);
+    const ruta = v.vendedor.split(':').pop() || v.vendedor;
+    const q = ctx.quienRuta?.de(ruta, camioneta ? null : v.warehouse_code) ?? null;
+    const nombre = q?.nombre ?? (camioneta ? `Ruta ${ruta}` : (ctx.nombreKepler.get(v.vendedor) ?? ruta));
+    const otros = q?.otros?.length ? ` · apoyo: ${q.otros.join(', ')}` : '';
+    return {
+      warehouse_name, nombre, fuente: q ? q.fuente : (camioneta ? 'sin_dato' : 'kepler'),
+      detalle: `${camioneta ? 'Camioneta' : 'Ruta'} ${ruta} · ${warehouse_name}${otros}`,
     };
   }
 
@@ -1846,6 +2359,7 @@ export class MktRankingService {
           WHERE l.business_date BETWEEN ? AND ?
             AND l.sku = ANY(?::text[])
             AND l.canal = ANY(?::text[])
+            AND l.${SIN_REFACTURA}
             ${inc.warehouse_codes ? 'AND l.warehouse_code = ANY(?::text[])' : ''}
           GROUP BY 1, 2`,
         [lunes, hasta, inc.skus, inc.canales, ...(inc.warehouse_codes ? [inc.warehouse_codes] : [])]);
@@ -1867,6 +2381,29 @@ export class MktRankingService {
         [lunes, lunes, desde, hasta, inc.skus, inc.canales, ...(inc.warehouse_codes ? [inc.warehouse_codes] : [])]);
       // El factor de caja de la ficha de Kepler de cada sucursal, sólo de estos SKUs (11 ms medido;
       // unirlo dentro de la consulta de venta tardaba 31 s).
+      // `[MKT.48]` La venta materializada cuenta la RE-FACTURA de vecinal (U-D-12) además del ticket:
+      // un incentivo de vecinal pagaba de más. Medido en prod (sólo lectura, 2026-11-26, semana 47,
+      // 20 SKU, 103 llaves sucursal×vendedor×SKU): matview = línea sin re-factura + re-factura, al
+      // centavo en unidades y en dinero. Se RESTA la re-factura leída de la línea (~100 ms); leer
+      // toda la línea vecinal tardaba 3–5 s para 8 semanas.
+      const refac = new Map<string, { sem_u: number; acum_u: number; sem_m: number; acum_m: number }>();
+      if (inc.canales.includes('preventa')) {
+        const rf = await trx.raw(
+          `SELECT warehouse_code, vendor_code, sku,
+                  sum(qty) FILTER (WHERE business_date >= ?) sem_u, sum(qty) acum_u,
+                  sum(importe) FILTER (WHERE business_date >= ?) sem_m, sum(importe) acum_m
+             FROM analytics.v_kepler_sales_lines
+            WHERE business_date BETWEEN ? AND ?
+              AND sku = ANY(?::text[])
+              AND canal = 'preventa' AND es_refactura
+              ${inc.warehouse_codes ? 'AND warehouse_code = ANY(?::text[])' : ''}
+            GROUP BY 1, 2, 3`,
+          [lunes, lunes, desde, hasta, inc.skus, ...(inc.warehouse_codes ? [inc.warehouse_codes] : [])]);
+        for (const x of rf.rows as Array<Record<string, unknown>>) {
+          refac.set(`${x['warehouse_code']}|${x['vendor_code'] ?? ''}|${x['sku']}`,
+            { sem_u: n(x['sem_u']), acum_u: n(x['acum_u']), sem_m: n(x['sem_m']), acum_m: n(x['acum_m']) });
+        }
+      }
       const factor = new Map<string, number>();
       if (inc.tipo === 'por_caja') {
         const f = await trx.raw(
@@ -1880,14 +2417,18 @@ export class MktRankingService {
       for (const x of r.rows as Array<Record<string, unknown>>) {
         const k = `${x['warehouse_code']}|${x['vendor_code']}`;
         const acc = porVendedor.get(k) ?? { warehouse_code: x['warehouse_code'], vendor_code: x['vendor_code'], vendor_name: x['vendor_name'], canal: x['canal'], sem: 0, acum: 0, sin_resolver: 0 };
+        // La re-factura sólo existe en vecinal: en los demás canales la llave no aparece y resta 0.
+        const rf = x['canal'] === 'preventa' ? refac.get(`${x['warehouse_code']}|${x['vendor_code'] ?? ''}|${x['sku']}`) : undefined;
+        const semU = n(x['sem_u']) - (rf?.sem_u ?? 0), acumU = n(x['acum_u']) - (rf?.acum_u ?? 0);
+        const semM = n(x['sem_m']) - (rf?.sem_m ?? 0), acumM = n(x['acum_m']) - (rf?.acum_m ?? 0);
         if (inc.tipo === 'por_monto') {
-          acc.sem += n(x['sem_m']); acc.acum += n(x['acum_m']);
+          acc.sem += semM; acc.acum += acumM;
         } else if (inc.tipo === 'por_unidad') {
-          acc.sem += n(x['sem_u']); acc.acum += n(x['acum_u']);
+          acc.sem += semU; acc.acum += acumU;
         } else {
           const f = factor.get(`${x['warehouse_code']}|${x['sku']}`);
-          if (f) { acc.sem += n(x['sem_u']) / f; acc.acum += n(x['acum_u']) / f; }
-          else acc.sin_resolver += n(x['acum_u']);
+          if (f) { acc.sem += semU / f; acc.acum += acumU / f; }
+          else acc.sin_resolver += acumU;
         }
         porVendedor.set(k, acc);
       }

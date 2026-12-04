@@ -37,14 +37,14 @@ const fmt = (n: number) => n.toLocaleString('es-MX', { maximumFractionDigits: 2 
 
       <header class="surf-page-head">
         <div class="surf-page-head-text">
-          <h1>Promos del ERP</h1>
+          <h1>Descuentos de caja</h1>
           <p class="surf-page-sub">
             @if (failed()) {
               No se pudo leer Kepler: el conteo no está medido
             } @else if (loading()) {
               Leyendo Kepler…
             } @else {
-              <b>{{ rows().length }}</b> regla{{ rows().length === 1 ? '' : 's' }} de descuento o regalo por producto, vigentes hoy en Kepler, todas las tiendas
+              <b>{{ rows().length }}</b> regla{{ rows().length === 1 ? '' : 's' }} de descuento o regalo por producto que la caja de Kepler aplica sola, vigentes hoy, todas las tiendas. Las promociones de Mercadotecnia están en el Ranking
             }
           </p>
         </div>

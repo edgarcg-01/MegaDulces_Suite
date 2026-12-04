@@ -458,9 +458,23 @@ export class LayoutComponent implements OnInit, OnDestroy {
   /**
    * `[MKT.20]` El menú de MKT: una sola entrada (antes vivía en el de Auditoría en ruta, `[NAV.1]`).
    * Las secciones se cambian desde la lista de la propia pantalla (`app-page-tabs` variante menú).
+   * `[MKT.67]` (2026-12-03, pendiente del PM): ahora son Ranking · Acuerdos · Sell-out, cada una con su entrada.
    */
   private mktNavItems: NavItem[] = [
-    { label: 'Promociones MKT', icon: 'pi pi-megaphone', route: '/mkt/promotions', tabs: PROMOS_TABS },
+    // `[MKT.57]` Entra por /mkt: el inicio manda a la primera pantalla que la persona ve (el Ranking para
+    // Mercadotecnia), no a /mkt/promotions, que está vacía.
+    // `[MKT.67]` (2026-12-03, pendiente del PM): de «Promociones MKT» sólo queda el Ranking, y la entrada dice eso.
+    { label: 'Ranking', icon: 'pi pi-trophy', route: '/mkt/ranking', tabs: PROMOS_TABS },
+    // `[MKT.67]` «Acuerdos» (MKTN001 + expediente, donde está «Nueva promoción») con entrada propia. Las tres
+    // audiencias de su ruta (`app.routes.ts`): Mercadotecnia ve/gestiona y la plaza sube su evidencia.
+    {
+      label: 'Acuerdos', icon: 'pi pi-file-edit', route: '/mkt/acuerdos',
+      anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR],
+    },
+    // `[MKT.69]` (PM, 2026-12-04): el sell-out se queda en el módulo de MKT. Es la MISMA pantalla de Comercial ›
+    // Reportes de venta montada en `/mkt/sell-out` (sin copia): Mercadotecnia no sale de su menú. Antes ([MKT.60])
+    // este renglón mandaba a `/comercial/sell-out` y cambiaba el menú lateral a Comercial.
+    { label: 'Sell-out', icon: 'pi pi-chart-bar', route: '/mkt/sell-out', permission: Permission.COMMERCIAL_SELLOUT_VER },
   ];
 
   private tradeMkAdminItems: NavItem[] = [
@@ -522,7 +536,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: PRECIOS_APARTADO_LABEL, icon: 'pi pi-tag', route: '/comercial/pricing', tabs: PRECIOS_APARTADO_TABS },
         // ⚠️ `/comercial/promotions` sólo redirige a `/mkt/promotions`, que pinta la barra de MKT:
         // no se puede plegar en un apartado de Comercial sin pintarle otra barra a una página ajena.
-        { label: 'Promociones',       icon: 'pi pi-gift',         route: '/comercial/promotions', permission: Permission.COMMERCIAL_PROMOTIONS_VER },
+        // `[MKT.60]` Opción B (2026-12-03, pendiente del PM): el regreso a MKT va a `/mkt` (su inicio manda a cada quien a lo
+        // que ve: el Ranking a Mercadotecnia), no a `/mkt/promotions`, la página vacía. Revertir si el PM no lo aprueba.
+        { label: 'Promociones',       icon: 'pi pi-gift',         route: '/mkt', permission: Permission.COMMERCIAL_PROMOTIONS_VER },
         // `[NAV.8.2]` «Empuje (Thot)» es ahora pestaña de Analítica comercial, con el resto de Thot.
       ],
     },
