@@ -251,6 +251,88 @@ export interface ResumenDelPadron {
   nunca_entraron: number;
 }
 
+/** `[AU.42]` Un reloj de una cuenta: una plaza + número (el enrolamiento es el que se pasa a `enrollments/:id/link`). */
+export interface RelojDeCuenta {
+  enrollment_id: string;
+  site_code: string;
+  site_name: string | null;
+  person_code: string;
+  ultima_checada: string | null;
+}
+
+/** `[AU.42]` Una cuenta de un grupo de duplicados. */
+export interface CuentaDuplicada {
+  id: string;
+  username: string;
+  nombre: string | null;
+  role_name: string | null;
+  status: string;
+  last_login_at: string | null;
+  position_name: string | null;
+  warehouse_code: string | null;
+  relojes: RelojDeCuenta[];
+}
+
+/**
+ * `[AU.42]` `GET /users/padron/duplicados` — la misma persona con 2+ cuentas vigentes, por nombre.
+ * `una_entro` trae `sugerida` (la que entró a la Suite); `varias_entraron` la deja en null: decide una persona.
+ * Los grupos donde ninguna entró no viajan: sólo se cuentan en `sin_entrar`.
+ */
+export interface DuplicadosDelPadron {
+  medido_at: string;
+  grupos: Array<{
+    nombre: string;
+    motivo: 'orden' | 'contenido';
+    tipo: 'una_entro' | 'varias_entraron';
+    sugerida: string | null;
+    cuentas: CuentaDuplicada[];
+  }>;
+  sin_entrar: number;
+}
+
+/**
+ * `[AU.46]` `GET /users/padron/por-completar` — personas que una sucursal pre-registró (`preregistro_sucursal`) y
+ * siguen sin rol (`sin_acceso`). Decisión de David (2026-12-03): TODAS terminan con usuario, así que la lista no se
+ * vacía hasta que Administración les pone rol, usuario y contraseña en su ficha.
+ */
+export interface PorCompletarDelPadron {
+  medido_at: string;
+  /** `[AU.50]` `true` = había más de las que viajan (tope 1,000): la lista no es completa. */
+  truncado: boolean;
+  filas: Array<{
+    id: string;
+    nombre: string | null;
+    username: string;
+    warehouse_code: string | null;
+    /** `[AU.49]` Para pedir lo que el puesto propone (perfil) al darle usuario. */
+    position_code: string | null;
+    position_name: string | null;
+    /** Quién la registró en la sucursal y cuándo (el primer asiento). `null` = no vino de una sucursal: está en el checador. */
+    registrado_por: string | null;
+    desde: string | null;
+    /** `false` = la dieron de alta a mano y todavía no checa: su horario se pone cuando tenga código. */
+    con_checador: boolean;
+    /** `[AU.50]` Su última checada en cualquiera de sus relojes (ISO); `null` = nunca checó. */
+    ultima_checada: string | null;
+    /**
+     * `[AU.50]` El perfil que propone su puesto (`positions.default_role`, la MISMA columna que usa
+     * `GET positions/:code/propuesta`). `null` = el puesto no propone perfil (o no tiene puesto).
+     */
+    perfil_propuesto: string | null;
+  }>;
+}
+
+/**
+ * `[AU.42]` `GET /users/padron/huella?ids=` — cuántas filas mencionan a cada cuenta en las tablas con FK a
+ * `identity.users` (sin su propia bitácora). `sin_medir` = tablas que no respondieron a tiempo: NO son cero.
+ */
+export interface HuellaDeCuentas {
+  medido_at: string;
+  tablas_revisadas: number;
+  sin_medir: string[];
+  cuentas: Array<{ id: string; total: number; tablas_con_filas: number; tablas: Array<{ tabla: string; n: number }> }>;
+}
+
 /**
  * `[AU.21]` — El alcance de una persona, dimensión por dimensión.
  *

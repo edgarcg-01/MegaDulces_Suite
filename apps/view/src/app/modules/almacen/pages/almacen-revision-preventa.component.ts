@@ -177,6 +177,8 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                 <span class="rv-card-r1">
                   <strong class="rv-cliente">{{ p.customer_name || p.code }}</strong>
                   @if (p.pick_outcome === 'con_faltantes') { <span class="rv-chip rv-chip-warn">Faltó algo</span> }
+                  <!-- [MCP.38] Que la nota existe se sabe desde la lista; el texto se lee al abrir el pedido. -->
+                  @if (p.instructions) { <span class="rv-chip rv-chip-nota"><i class="pi pi-comment" aria-hidden="true"></i> Con nota del vendedor</span> }
                 </span>
                 <span class="rv-card-r2">
                   <span class="rv-folio">{{ p.code }}</span>
@@ -222,6 +224,11 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
           @if (detalle(); as d) {
             <!-- [MCP.18] Por qué cambió antes de llegar a caja: lo que corrigió la vendedora y lo que quitó el surtidor. -->
             <app-justificantes [items]="d.justifications" idBase="rv-jf"></app-justificantes>
+            <!-- [MCP.38] La nota del vendedor, en una línea y sin recuadro: se lee, pero no le gana al escaneo (David, 2026-12-04;
+                 revierte la parte de MCP.10.3 que la quitaba). -->
+            @if (d.order.instructions; as nota) {
+              <p class="rv-nota" role="note"><i class="pi pi-comment" aria-hidden="true"></i><span><b>Nota del vendedor:</b> {{ nota }}</span></p>
+            }
             @if (d.order.state === 'revisado') {
               <div class="rv-fin">
                 <b>Este pedido ya se revisó</b>
@@ -479,6 +486,10 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     .rv-card-go { align-self: flex-end; font-weight: 800; font-size: var(--fs-lg); color: var(--action); }
     .rv-chip { border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-body); font-weight: 800; white-space: nowrap; }
     .rv-chip-warn { background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
+    .rv-chip-nota { display: inline-flex; align-items: center; gap: var(--sp-1); background: var(--surface-2); color: var(--text-main); font-weight: 700; }
+    .rv-nota { display: flex; align-items: baseline; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3);
+      border-left: 3px solid var(--border-color); color: var(--text-main); font-size: var(--fs-body); line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
+    .rv-nota .pi { color: var(--text-muted); }
     .rv-hechos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
     .rv-hecho { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
       border-radius: var(--r-md); background: var(--ok-soft-bg); color: var(--ok-soft-fg); font-size: var(--fs-body); }

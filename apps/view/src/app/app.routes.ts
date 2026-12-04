@@ -5,6 +5,7 @@ import { authGuard } from './core/guards/auth.guard';
 import { aFilaDeSurtido, aSurtirPreventa, mesaSoloConPedido } from './modules/almacen/almacen-pedidos.redirecciones';
 import { permissionGuard, anyPermissionGuard, carteraEntryGuard, gastosAreaEntryGuard, colaboradorGuard, comercialHomeGuard, mktHomeGuard, almacenHomeGuard, logisticaHomeGuard, comprasHomeGuard, finanzasHomeGuard, contabilidadHomeGuard, adminHomeGuard, repartoHomeGuard, telemarketingHomeGuard, preciosHomeGuard, desarrolladoresHomeGuard, servicioHomeGuard, rhHomeGuard, tareasHomeGuard, valesHomeGuard } from './core/guards/permission.guard';
 import { aLaPantallaUnica } from './modules/rh/rh-una-pantalla.guard';
+import { destinoDeSucursal } from './modules/sucursal/sucursal-personal.util';
 import { Permission } from './core/constants/permissions';
 import { PermissionsService } from './core/services/permissions.service';
 
@@ -1063,6 +1064,20 @@ export const routes: Routes = [
         // `landing-guards.spec`.
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
       },
+      // `[MKT.41]` La alta (y continuar un borrador con ?borrador=<id>): sólo quien gestiona.
+      // Va ANTES de `acuerdos/:id`, o «nueva» se leería como un id.
+      {
+        path: 'acuerdos/nueva',
+        loadComponent: () => import('./modules/comercial/pages/mkt-acuerdo-alta.component').then(m => m.MktAcuerdoAltaComponent),
+        canActivate: [permissionGuard(Permission.MKT_AGREEMENTS_GESTIONAR)]
+      },
+      // `[MKT.42]` El expediente de una promoción: las mismas tres audiencias que la bandeja; el
+      // servidor recorta qué canales y qué dinero ve cada quien.
+      {
+        path: 'acuerdos/:id',
+        loadComponent: () => import('./modules/comercial/pages/mkt-acuerdo-expediente.component').then(m => m.MktAcuerdoExpedienteComponent),
+        canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
+      },
       // `[MKT.6]` El RESULTADO del acuerdo: ¿movió la aguja? Pantalla aparte de `acuerdos`
       // porque son dos preguntas distintas —"se ejecutó" y "sirvió"— y mezclarlas haría que
       // "subió tres fotos" y "vendió $12,000 más" se lean como el mismo hecho.
@@ -1073,6 +1088,15 @@ export const routes: Routes = [
         path: 'resultado',
         loadComponent: () => import('./modules/comercial/pages/mkt-resultado.component').then(m => m.MktResultadoComponent),
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
+      },
+      // `[MKT.69]` El sell-out en la casa de MKT (PM, 2026-12-04): Mercadotecnia lo usa sin salir de su módulo.
+      // Es la MISMA pantalla y el mismo permiso que `/comercial/sell-out` —no una copia—: cada arreglo llega a los
+      // dos. `casa: 'mkt'` sólo le quita la barra de pestañas de Comercial.
+      {
+        path: 'sell-out',
+        loadComponent: () => import('./modules/comercial/pages/comercial-sell-out.component').then(m => m.ComercialSellOutComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_SELLOUT_VER)],
+        data: { casa: 'mkt' },
       },
     ]
   },
@@ -1236,11 +1260,25 @@ export const routes: Routes = [
     canActivate: [authGuard],
     component: LayoutComponent,
     children: [
-      { path: '', pathMatch: 'full', redirectTo: 'pendientes' },
+      // `[AU.47]` A la primera pantalla que la persona PUEDE abrir: quien sólo registra personal rebotaba en Pendientes.
+      {
+        path: '', pathMatch: 'full',
+        redirectTo: () => {
+          const p = inject(PermissionsService);
+          return destinoDeSucursal((k) => p.has(k));
+        },
+      },
       {
         path: 'pendientes',
         loadComponent: () => import('./modules/sucursal/pages/sucursal-pendientes.component').then(m => m.SucursalPendientesComponent),
         canActivate: [permissionGuard(Permission.SUCURSAL_PENDIENTES_VER)]
+      },
+      // `[AU.46]` Personal de la sucursal: encargados y auxiliares completan a quien checa sin registro y dan de alta a
+      // quien acaba de entrar. La misma llave que exigen los endpoints de `[RH.23]`.
+      {
+        path: 'personal',
+        loadComponent: () => import('./modules/sucursal/pages/sucursal-personal.component').then(m => m.SucursalPersonalComponent),
+        canActivate: [permissionGuard(Permission.HR_PREREGISTRO_CAPTURAR)]
       },
     ]
   },

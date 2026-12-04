@@ -15,8 +15,19 @@
  * es la conclusión contraria a la verdadera (ADR-056).
  */
 
-export type AgreementStatus = 'borrador' | 'autorizado' | 'vigente' | 'cerrado' | 'cancelado';
+/**
+ * `vigente` es el estado viejo de `[MKT.1]` (se movía con un botón); desde `[MKT.35]` la etapa
+ * se DERIVA de la vigencia (`etapaDe`, promo-agreements.ciclo.ts) y ya no se escribe.
+ * `no_cumplio` = D13, propuesta sólo en local hasta que el PM la vea.
+ */
+import { toMxDateKey } from '@megadulces/platform-core';
+
+export type AgreementStatus = 'borrador' | 'autorizado' | 'vigente' | 'cerrado' | 'no_cumplio' | 'cancelado';
 export type ApoyoTipo = 'sell_out' | 'sell_in' | 'exhibicion' | 'promocional' | 'otro';
+
+/** `[MKT.32]` D2: las mismas 4 palabras del Ranking. Ruta vecinal = preventa, Ruta diaria = ruta. */
+export type CanalVenta = 'mostrador' | 'preventa' | 'ruta' | 'mayoreo';
+export const CANALES: readonly CanalVenta[] = ['mostrador', 'preventa', 'ruta', 'mayoreo'];
 
 /** Los `numeric` de Postgres llegan como string por el driver: se convierten en un solo lugar. */
 export const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
@@ -31,8 +42,14 @@ export const numOrNull = (v: unknown): number | null =>
  * exacto ya se pagó en la Fase LC (facturas del día 1 fechadas el 31 en el TXT y en el respaldo).
  * Se corta el string y no se construye ningún `Date`.
  */
-export const soloFecha = (v: unknown): string | null =>
-  v === null || v === undefined ? null : String(v).slice(0, 10);
+export const soloFecha = (v: unknown): string | null => {
+  if (v === null || v === undefined) return null;
+  // [MKT.35] El repo NO fija `setTypeParser`: un `date` llega como objeto `Date` (medianoche local),
+  // y `String(date).slice(0, 10)` daba «Mon Oct 05». Medido en la base local el 2026-11-23.
+  // Se lleva a la fecha de México con el helper del repo, que no se corre de día.
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : toMxDateKey(v);
+  return String(v).slice(0, 10);
+};
 
 export interface AcuerdoResumen {
   id: string;
@@ -49,11 +66,16 @@ export interface AcuerdoResumen {
   canales_total: number;
   canales_con_evidencia: number;
   evidencia_total: number;
+  /** `[MKT.35]` Derivada de la vigencia en el servicio (`etapaDe`); no se guarda. */
+  etapa?: string;
+  dias_esperando?: number | null;
 }
 
 export interface CanalExpediente {
   id: string;
-  warehouse_code: string;
+  canal: CanalVenta;
+  /** `null` = el canal entero, sin sucursal (p. ej. toda la preventa). Mostrador siempre la trae. */
+  warehouse_code: string | null;
   warehouse_name: string | null;
   cajas_texto: string | null;
   cajas_lp: number | null;
@@ -106,6 +128,7 @@ export function mapearCabecera(fila: Record<string, unknown>, verDinero: boolean
     formato: fila['formato'],
     empresa: fila['empresa'],
     proveedor: fila['proveedor'],
+    supplier_id: fila['supplier_id'] ?? null,
     apoyo: fila['apoyo'],
     agente_ventas: fila['agente_ventas'],
     fecha_negociacion: soloFecha(fila['fecha_negociacion']),
@@ -126,6 +149,11 @@ export function mapearCabecera(fila: Record<string, unknown>, verDinero: boolean
     authorized_at: fila['authorized_at'],
     created_by_username: fila['created_by_username'],
     created_at: fila['created_at'],
+    // [MKT.37] El desenlace: quién, cuándo y por qué (no_cumplio y cancelado exigen motivo).
+    closed_at: fila['closed_at'] ?? null,
+    closed_by_username: fila['closed_by_username'] ?? null,
+    cierre_motivo: fila['cierre_motivo'] ?? null,
+    cierre_nota: fila['cierre_nota'] ?? null,
   };
   if (verDinero) {
     salida['monto'] = numOrNull(fila['monto']);
@@ -143,7 +171,9 @@ export function mapearCanal(c: Record<string, unknown>): CanalExpediente {
   const hay = num(c['evidence_count']);
   return {
     id: String(c['id']),
-    warehouse_code: String(c['warehouse_code']),
+    // Las filas de [MKT.1] (antes de la columna) son de mostrador.
+    canal: ((c['canal'] as CanalVenta) ?? 'mostrador'),
+    warehouse_code: (c['warehouse_code'] as string) ?? null,
     warehouse_name: (c['warehouse_name'] as string) ?? null,
     cajas_texto: (c['cajas_texto'] as string) ?? null,
     cajas_lp: numOrNull(c['cajas_lp']),

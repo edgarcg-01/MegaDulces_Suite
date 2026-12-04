@@ -11,7 +11,8 @@ import { HrAttendanceClosuresService } from './attendance-closures.service';
 import { HrAttendanceSchedulesService, type HorarioPersonaDto, type HorarioSitioDto } from './attendance-schedules.service';
 import type { CapturaIncidencia } from './logic/incidencias';
 import type {
-  HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrBancoHorasExtraDto, HrCierreDto, HrCrucesDto, HrPersonaDirectorioDto,
+  HrIncidenciasDePersonaDto,
+  HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrBancoHorasExtraDto, HrCierreDto, HrCrucesDto, HrPersonaDirectorioDto, HrResumenDePersonaDto,
 } from '@megadulces/contracts';
 import { RE_FECHA } from './logic/fechas';
 
@@ -94,6 +95,13 @@ export class HrAttendanceController {
   @ApiOperation({ summary: 'RH — cruces de plaza: la misma persona checando en dos sedes el mismo día, clasificados.' })
   cruces(@Query() q: { date_from?: string; date_to?: string }): Promise<HrCrucesDto> {
     return this.report.cruces(q);
+  }
+
+  @Get('person/summary')
+  @RequireAnyPermission(...VER_ASISTENCIA)
+  @ApiOperation({ summary: 'RH — [AU.44] resumen de UNA persona para su ficha: horario por plaza, su semana, cruces de 30 días y límites legales.' })
+  resumenDePersona(@Query() q: { user_id?: string }): Promise<HrResumenDePersonaDto> {
+    return this.report.resumenDePersona(q);
   }
 
   @Get('people')
@@ -235,6 +243,13 @@ export class HrAttendanceController {
   @ApiOperation({ summary: 'RH — incidencias que tocan un rango (statuses=todas incluye las anuladas).' })
   incidencias(@Query() q: { site_code?: string; date_from?: string; date_to?: string; person_code?: string; statuses?: string }) {
     return this.incidents.listar(q);
+  }
+
+  @Get('incidents/person')
+  @RequireAnyPermission(...VER_INCIDENCIAS)
+  @ApiOperation({ summary: 'RH — las incidencias de UNA persona de la Suite, en todas sus plazas (ficha de Personas). Sin anuladas.' })
+  incidenciasDePersona(@Query() q: { user_id?: string; date_from?: string; date_to?: string }): Promise<HrIncidenciasDePersonaDto> {
+    return this.incidents.deLaPersona(q);
   }
 
   @Get('incidents/:id/log')

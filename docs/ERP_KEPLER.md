@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 121 KB, 1782 líneas, 35 secciones.
+> **Índice navegable** — 122 KB, 1796 líneas, 35 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/ERP_KEPLER.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -23,25 +23,25 @@
 | 654 | 812 | 10 | 3.1 ⭐⭐ El DESCUENTO de una venta son DOS capas distintas, y no se explican entre sí |
 | 813 | 935 | 10 | 3.y ⭐ El EMBARQUE `U-D-41` y su cabecera logística (decodificado 2026-09-17) |
 | 936 | 1015 | 6 | 3.y.3 ⭐ El PEDIDO `U-D-40` y sus cantidades por etapa (decodificado 2026-10-06) |
-| 1016 | 1053 | 2 | 3.y.4 ⭐ Códigos de barras: TRES casillas por unidad (corregido 2026-10-06) |
-| 1054 | 1083 | 1 | 3.x ⭐ El folio es POR SUCURSAL, no global — y es diseño, no un defecto |
-| 1084 | 1137 | 3 | 3.z ⭐⭐ `kdm1.c45` — POR QUÉ CUENTA se movió el dinero (decodificado 2026-09-22) |
-| 1138 | 1186 | 3 | 3.z.1 ⭐⭐ El COBRO `U-A-5` no es una venta: es lo que la salda (decodificado 2026-10-14) |
-| 1187 | 1218 | 2 | 3.z.2 ⭐⭐ QUIÉN vendió está en el TICKET (`c12` → `kduv`), y se pierde al agregar (2026-10-14) |
-| 1219 | 1279 | 3 | 3.z.3 ⛔⛔ `kdm1.c1` lleva SUCURSAL **+ RUTA**, y el anti-réplica canónico las descarta (2026-10-14) |
-| 1280 | 1314 | 2 | 3.z.4 ⭐⭐ Qué facturas paga cada pago a proveedor — y por qué el RFC del acreedor no es de fiar (2026-10-21) |
-| 1315 | 1356 | 4 | 3.z.5 ⭐⭐ Qué ESCRIBE un pago a proveedor (`X-D-26` / `X-D-25`) — las 8 escrituras, deducidas (2026-11-04, `[PG |
-| 1357 | 1468 | 6 | 3.c ⭐⭐ El CRM de Kepler: prospectos y cotización `U-D-35` (decodificado 2026-09-22) |
-| 1469 | 1506 | 3 | 3.d ⭐ La NOTA DE CRÉDITO / DEVOLUCIÓN sobre un ticket: va a la FACTURA, no al ticket (decodificado 2026-10-10, |
-| 1507 | 1564 | 4 | 3.x El kardex (`kdij`) y el reparto entre sucursales — `[NP.16]`, medido 2026-10-09 |
-| 1565 | 1592 | 2 | 4. Cómo llega Kepler a la plataforma — el pipeline `kepler_ods` |
-| 1593 | 1649 | 4 | 4.1 ⛔⛔ ANTES DE MEDIR EL ODS: asegurate de estar mirando PRODUCCIÓN |
-| 1650 | 1700 | 3 | 4.2b ⛔⛔⛔ LA CAUSA RAÍZ: `ods_repl` no puede leer las tablas NUEVAS (2026-09-12) |
-| 1701 | 1726 | 2 | 4.2 ⏰ La bomba de calendario — fecha exacta: **2027-01-01** |
-| 1727 | 1791 | 5 | 5. Reglas de oro (te ahorran bugs de datos) |
-| 1792 | 1811 | 1 | 6. Importers / feeds relevantes |
-| 1812 | 1819 | 1 | 7. Conexiones y credenciales |
-| 1820 | 1829 | 1 | 8. Para profundizar |
+| 1016 | 1067 | 3 | 3.y.4 ⭐ Códigos de barras: TRES casillas por unidad (corregido 2026-10-06) |
+| 1068 | 1097 | 1 | 3.x ⭐ El folio es POR SUCURSAL, no global — y es diseño, no un defecto |
+| 1098 | 1151 | 3 | 3.z ⭐⭐ `kdm1.c45` — POR QUÉ CUENTA se movió el dinero (decodificado 2026-09-22) |
+| 1152 | 1200 | 3 | 3.z.1 ⭐⭐ El COBRO `U-A-5` no es una venta: es lo que la salda (decodificado 2026-10-14) |
+| 1201 | 1232 | 2 | 3.z.2 ⭐⭐ QUIÉN vendió está en el TICKET (`c12` → `kduv`), y se pierde al agregar (2026-10-14) |
+| 1233 | 1293 | 3 | 3.z.3 ⛔⛔ `kdm1.c1` lleva SUCURSAL **+ RUTA**, y el anti-réplica canónico las descarta (2026-10-14) |
+| 1294 | 1328 | 2 | 3.z.4 ⭐⭐ Qué facturas paga cada pago a proveedor — y por qué el RFC del acreedor no es de fiar (2026-10-21) |
+| 1329 | 1370 | 4 | 3.z.5 ⭐⭐ Qué ESCRIBE un pago a proveedor (`X-D-26` / `X-D-25`) — las 8 escrituras, deducidas (2026-11-04, `[PG |
+| 1371 | 1482 | 6 | 3.c ⭐⭐ El CRM de Kepler: prospectos y cotización `U-D-35` (decodificado 2026-09-22) |
+| 1483 | 1520 | 3 | 3.d ⭐ La NOTA DE CRÉDITO / DEVOLUCIÓN sobre un ticket: va a la FACTURA, no al ticket (decodificado 2026-10-10, |
+| 1521 | 1578 | 4 | 3.x El kardex (`kdij`) y el reparto entre sucursales — `[NP.16]`, medido 2026-10-09 |
+| 1579 | 1606 | 2 | 4. Cómo llega Kepler a la plataforma — el pipeline `kepler_ods` |
+| 1607 | 1663 | 4 | 4.1 ⛔⛔ ANTES DE MEDIR EL ODS: asegurate de estar mirando PRODUCCIÓN |
+| 1664 | 1714 | 3 | 4.2b ⛔⛔⛔ LA CAUSA RAÍZ: `ods_repl` no puede leer las tablas NUEVAS (2026-09-12) |
+| 1715 | 1740 | 2 | 4.2 ⏰ La bomba de calendario — fecha exacta: **2027-01-01** |
+| 1741 | 1805 | 5 | 5. Reglas de oro (te ahorran bugs de datos) |
+| 1806 | 1825 | 1 | 6. Importers / feeds relevantes |
+| 1826 | 1833 | 1 | 7. Conexiones y credenciales |
+| 1834 | 1843 | 1 | 8. Para profundizar |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -1032,6 +1032,20 @@ CLARA) y `06001` (CHOC SNICKERS /6), sucursal 01, cada código ubicado en `kdii`
    una casilla libre: el valor depende de lo que se capturó.
 
 Las casillas 2 y 3 de la unidad tres venían vacías en las dos capturas: **quedan sin decodificar**.
+
+⭐ **Los rellenos `CB…` son un oráculo del orden de las casillas** (medido el 2026-12-02, sólo lectura,
+`[VAC.COD.1]`). Kepler llena la casilla que nadie usó con `CB` + presentación + casilla + la clave
+del producto (`33252`: `c93` = `CB1233252`, `c102` = `CB1333252`, `c95` = `CB2233252`, `c96` =
+`CB2333252`). En las tiendas 01–08 hay **129,980** valores `CB` en las 9 casillas y **todos**
+terminan en la clave de su propio producto; la posición coincide con la tabla de arriba en el 99.4 %.
+No están impresos en ningún empaque: `esRellenoDeKepler` (contrato `codigo-de-barras`) los separa
+de un código real para mostrar.
+
+⚠️ **Lo que el oráculo encontró y no se decodificó** (`[VAC.COD.3]`): en ~60 productos los rellenos
+numeran `c96` = 32, `c97` = 23 y `c98` = 33 (en el resto, `c96` = 23 y `c97`/`c98` vacías), y `c97`
+trae **406** códigos con forma de código de barras, casi todos DUN-14 de caja (`10022000287141` en el
+`88033`). El orden **no depende de la sucursal** (las 9 dan las mismas firmas): depende del producto.
+Hasta tener una captura de la pantalla de Kepler de uno de esos productos, `c97`/`c98` no se leen.
 
 **Cobertura medida** (renglones de pedido `U-D-40` embarcados en PH, 21 días, según la unidad en
 que se pidió y si esa unidad tiene un EAN de 8–14 dígitos en alguna de sus casillas):

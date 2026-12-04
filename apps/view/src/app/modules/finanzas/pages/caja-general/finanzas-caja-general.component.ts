@@ -2651,7 +2651,7 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
                   <th scope="col">Beneficiario</th>
                   <th scope="col">Solicitud</th>
                   <th scope="col">Gasto en Kepler</th>
-                  <th scope="col" class="comm-num">Importe</th>
+                  <th scope="col" class="comm-num">Importe<br/>con impuestos</th>
                 </tr>
               </ng-template>
               <ng-template #body let-g>

@@ -78,3 +78,42 @@ export function marcarCodigosSimbolicos<T extends { sku: string | null; name: st
 export function esCodigoSimbolico(nombre: string | null | undefined, centavoEnTodas: boolean | null): boolean {
   return esNombreDePromocion(nombre) || centavoEnTodas === true;
 }
+
+/**
+ * `[MKT.56]` La MECÁNICA de una promoción, derivada de su nombre en Kepler (PM, punto 7: «clasificar
+ * promociones»; Mercadotecnia la escribe sólo en el texto, nunca en una columna). La comparten el ranking
+ * (servidor) y sus pantallas: una regla, un lugar.
+ *
+ * Medido en prod (sólo lectura, 2026-11-27) sobre las 233 promociones del universo del ranking: 221
+ * (94.8 %) caen en una clase; las 12 restantes casi no son promociones («PACA DE CARTON P/RECICLAR»,
+ * «* DESCONTINUADO», «VENTAS AL 8% IEPS») y quedan `sin_clasificar`: nunca se adivina.
+ * El orden importa: lo más específico primero («PEGAR…» y «1 EN 10» llevan «= GRATIS» a veces).
+ */
+export type MecanicaPromocion =
+  | 'compra_y_regalo' | 'combo' | 'bonificacion' | 'monto_minimo' | 'pegado' | 'nxm' | 'precio_especial' | 'sin_clasificar';
+
+export const MECANICA_TEXTO: Record<MecanicaPromocion, string> = {
+  compra_y_regalo: 'Compra y te regalan',
+  combo: 'Combo',
+  bonificacion: 'Bonificación (1 en N)',
+  monto_minimo: 'Monto mínimo',
+  pegado: 'Pegado al producto',
+  nxm: '2×1 / 3×2',
+  precio_especial: 'Precio especial',
+  sin_clasificar: 'Sin clasificar',
+};
+
+const REGLAS_MECANICA: Array<[MecanicaPromocion, RegExp]> = [
+  ['pegado', /\bPEGA(R|DO)\b/i],                     // «PEGAR 5 PZ … A CADA EXH …»
+  ['bonificacion', /^\s*\d+\s+EN\s+\d+\b/i],          // «1 EN 10 EN GUMMY POP»
+  ['nxm', /^\s*\d+\s*X\s*\d+\s+EN\b/i],               // «2X1 EN …» (al inicio: «60X90» es una medida)
+  ['precio_especial', /\bPOR\s*\$\s*\d/i],            // «1 PACK + 1 TRADICIONAL POR $200»
+  ['monto_minimo', /^\s*\$\s*\d/],                    // «$500 MARCA = GRATIS 1 MOCHILA»
+  ['combo', /\+.*=\s*GRAT/i],                          // «1 BLS A + 1 BLS B = GRATIS …»
+  ['compra_y_regalo', /=\s*GRAT/i],                    // «3 PROD MARCA = GRATIS 1 …»
+];
+
+export function mecanicaDePromocion(nombre: string | null | undefined): MecanicaPromocion {
+  const n = String(nombre ?? '');
+  return (REGLAS_MECANICA.find(([, r]) => r.test(n)) ?? ['sin_clasificar'])[0];
+}

@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
+import { vi } from 'vitest';
 import { signal } from '@angular/core';
 import { MessageService } from 'primeng/api';
 
@@ -38,7 +39,8 @@ const BASE = `${environment.apiUrl}/commercial/promo-agreements`;
 /** Dobles de identidad: lo único que la pantalla consulta para decidir qué dibujar. */
 function configurar(permisos: Partial<Record<Permission, boolean>>, warehouse_code: string | null) {
   const authDoble = { user: signal({ permissions: permisos, warehouse_code }) };
-  const permsDoble = { isAdmin: () => false };
+  // [MKT.40] La pantalla pregunta con `perms.has()` (la regla de capa-interfaz), no leyendo el JWT.
+  const permsDoble = { isAdmin: () => false, has: (p: Permission) => permisos[p] === true };
 
   TestBed.configureTestingModule({
     imports: [MktAcuerdosComponent],
@@ -135,9 +137,10 @@ describe('[MKT.1] MktAcuerdosComponent', () => {
 
       const etiquetas = fixture.componentInstance.kpis().map((k) => k.label);
       expect(etiquetas).not.toContain('Comprometido');
-      // Los tres que sí le tocan siguen ahí: ocultar el dinero no puede vaciar el tablero.
-      expect(etiquetas).toContain('Acuerdos activos');
-      expect(etiquetas).toContain('Plazas sin comprobar');
+      // Los que sí le tocan siguen ahí: ocultar el dinero no puede vaciar el tablero.
+      // [MKT.40] «Acuerdos activos» pasó a la pestaña «Activas» (con su cuenta); arriba queda lo urgente.
+      expect(etiquetas).toContain('Esperando al proveedor');
+      expect(etiquetas).toContain('Plazas sin comprobar ejecución');
     });
 
     it('con la clave en `null`, el KPI lo DECLARA en vez de sumar 0', () => {
@@ -209,8 +212,9 @@ describe('[MKT.1] MktAcuerdosComponent', () => {
       const c = fixture.componentInstance;
       // `new Date('2026-09-01')` en hora de México (−06:00) imprime el 31 de agosto: el error
       // exacto que la Fase LC pagó en el TXT del libro de compras. Se corta el string.
+      // [MKT.40] El formato pasó a «1 sep → 30 sep» (el de la maqueta); lo que se vigila es el día.
       expect(c.vigencia({ ...filaConMonto, vigencia_desde: '2026-09-01', vigencia_hasta: '2026-09-30' } as never))
-        .toBe('01/09/26 → 30/09/26');
+        .toBe('1 sep → 30 sep');
       const http = TestBed.inject(HttpTestingController);
       fixture.detectChanges();
       http.match(() => true).forEach((r) => r.flush([]));
@@ -220,7 +224,33 @@ describe('[MKT.1] MktAcuerdosComponent', () => {
       const { fixture } = configurar({ [Permission.MKT_AGREEMENTS_VER]: true }, null);
       expect(fixture.componentInstance.vigencia({
         ...filaConMonto, vigencia_hasta: null, vigencia_hasta_texto: 'hasta agotar',
-      } as never)).toBe('05/10/26 → hasta agotar');
+      } as never)).toBe('5 oct → hasta agotar');
+      const http = TestBed.inject(HttpTestingController);
+      fixture.detectChanges();
+      http.match(() => true).forEach((r) => r.flush([]));
+    });
+  });
+
+  describe('[MKT.40] la fila abre su expediente', () => {
+    it('una autorizada abre /mkt/acuerdos/:id; un borrador, la alta para continuarlo', () => {
+      const { fixture } = configurar({ [Permission.MKT_AGREEMENTS_GESTIONAR]: true }, null);
+      const router = TestBed.inject(Router);
+      const nav = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const c = fixture.componentInstance;
+      c.abrir({ ...filaConMonto } as never);
+      expect(nav).toHaveBeenLastCalledWith(['/mkt/acuerdos', 'a-1']);
+      c.abrir({ ...filaConMonto, status: 'borrador', folio: null } as never);
+      expect(nav).toHaveBeenLastCalledWith(['/mkt/acuerdos/nueva'], { queryParams: { borrador: 'a-1' } });
+      const http = TestBed.inject(HttpTestingController);
+      fixture.detectChanges();
+      http.match(() => true).forEach((r) => r.flush([]));
+    });
+
+    it('⭐ quien sólo ve no entra a «continuar borrador» (es de gestión): abre el expediente', () => {
+      const { fixture } = configurar({ [Permission.MKT_AGREEMENTS_VER]: true }, null);
+      const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      fixture.componentInstance.abrir({ ...filaSinClave, status: 'borrador' } as never);
+      expect(nav).toHaveBeenLastCalledWith(['/mkt/acuerdos', 'a-1']);
       const http = TestBed.inject(HttpTestingController);
       fixture.detectChanges();
       http.match(() => true).forEach((r) => r.flush([]));

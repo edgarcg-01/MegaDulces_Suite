@@ -65,3 +65,34 @@ export function formasEquivalentes(texto: string | null | undefined): string[] {
   for (let n = Math.max(nucleo.length, 8); n <= 14; n++) formas.add(nucleo.padStart(n, '0'));
   return [...formas];
 }
+
+/**
+ * `[VAC.COD.1]` **¿Es un RELLENO que Kepler escribe solo, y no un código que alguien capturó?**
+ *
+ * Kepler llena las casillas de código que nadie usó con `CB` + la POSICIÓN de la casilla (presentación
+ * y casilla, de 0 a 2 dígitos) + la CLAVE del producto. En `33252 MERENGUES FANY`: `CB1233252` (base,
+ * casilla 2), `CB1333252` (base, 3), `CB2233252` (dos, 2), `CB2333252` (dos, 3). No se imprime en
+ * ningún empaque: mostrarlo como «el código del paquete» sería afirmar algo que no es.
+ *
+ * Medido en prod el 2026-12-02 (sólo lectura, tiendas 01–08, las 9 casillas de `kdii`): **129,980
+ * valores empiezan con `CB` y TODOS terminan en la clave de su propio producto** — cero con la clave de
+ * otro. La posición que declaran coincide con la casilla en el 99.4 % (`c93` = 12, `c102` = 13, `c95` =
+ * 22, `c96` = 23). Por eso la regla pide la clave: un `CB…` que termine en OTRA clave no es relleno y se
+ * muestra.
+ *
+ * La clave se compara tal cual y sin ceros a la izquierda, porque el verificador la trae con LPAD 5
+ * (`00095`) y Kepler escribe el relleno con la suya (`CB1395` para la clave `95`).
+ *
+ * ⚠️ Sólo decide qué se MUESTRA. Buscar sigue encontrando el producto por su relleno: quitarlo de la
+ * búsqueda sería otra decisión, con su propia medición.
+ */
+export function esRellenoDeKepler(codigo: string | null | undefined, clave: string | null | undefined): boolean {
+  const c = normalizarCodigoDeBarras(codigo);
+  const k = String(clave ?? '').trim().toUpperCase();
+  if (!k || !c.startsWith('CB')) return false;
+  for (const sufijo of new Set([k, k.replace(/^0+/, '')])) {
+    if (!sufijo || !c.endsWith(sufijo)) continue;
+    if (/^[0-9]{0,2}$/.test(c.slice(2, c.length - sufijo.length))) return true;
+  }
+  return false;
+}

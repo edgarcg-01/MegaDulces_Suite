@@ -1,4 +1,4 @@
-import { COMISIONES_AUTO_DIAS_DEFAULT, COMISIONES_AUTO_DIAS_TOPE, decidirCorrida, decidirEscrituraDeComisiones, decidirTerminarDeFinanzas, diasDelAutomatismo, firmaVacia, huellaNoMedida, periodosAEvaluar, periodosDelAviso, textoFirma, type FirmaPeriodo } from './bank-recon-aviso.engine';
+import { COMISIONES_AUTO_DIAS_DEFAULT, COMISIONES_AUTO_DIAS_TOPE, decidirCorrida, decidirEscrituraDeComisiones, decidirTerminarDeFinanzas, diasDelAutomatismo, firmaVacia, huellaNoMedida, motivosAgrupados, periodosAEvaluar, periodosDelAviso, textoFirma, type FirmaPeriodo } from './bank-recon-aviso.engine';
 
 /**
  * `[CB.53]` — Candado del disparador por aviso.
@@ -222,6 +222,62 @@ describe('[CB.62.24] decidirTerminarDeFinanzas', () => {
         expect(decidirTerminarDeFinanzas({ auto, corrioElMotor }).detalle.length).toBeGreaterThan(10);
       }
     }
+  });
+});
+
+/**
+ * `[CB.62.29]` **Que el motor diga por qué escribió cero.**
+ *
+ * El 2026-12-04 el automatismo publicó «0 de 16 escritos · 16 no, con su motivo en el resultado» durante un día
+ * entero: el motivo estaba calculado y se tiraba. Saber que el freno era el tope del carril equivocado costó
+ * medir prod a mano. Un motor que no dice por qué no actuó es indistinguible de uno roto.
+ */
+describe('[CB.62.29] motivosAgrupados', () => {
+  it('el mismo freno repetido se lee como UN renglón con su cuenta', () => {
+    const r = [
+      { estado: 'apagado', motivo: 'Solicitud: Tope diario del servidor 01 alcanzado: 11 de 1 solicitudes al acreedor GB004 hoy' },
+      { estado: 'apagado', motivo: 'Solicitud: Tope diario del servidor 08 alcanzado: 21 de 1 solicitudes al acreedor GB004 hoy' },
+      { estado: 'apagado', motivo: 'Solicitud: Tope diario del servidor 06 alcanzado: 15 de 1 solicitudes al acreedor GB001 hoy' },
+    ];
+    const t = motivosAgrupados(r);
+    expect(t).toContain('(3)');
+    expect(t).toContain('apagado');
+    expect(t).toContain('Tope diario');
+    // Un solo renglón: el folio, la sucursal y el conteo no parten el grupo.
+    expect(t.split(' · ')).toHaveLength(1);
+  });
+
+  it('⛔ PRUEBA NEGATIVA: dos frenos DISTINTOS no se agrupan en uno', () => {
+    const t = motivosAgrupados([
+      { estado: 'apagado', motivo: 'Solicitud: Tope diario del servidor 01 alcanzado: 11 de 1 solicitudes al acreedor GB004 hoy' },
+      { estado: 'rechazado', motivo: 'La cuenta 1604 todavía la captura Finanzas: no tiene fecha de cambio de manos (D3)' },
+    ]);
+    expect(t.split(' · ')).toHaveLength(2);
+    expect(t).toContain('rechazado');
+  });
+
+  it('⛔ PRUEBA NEGATIVA: sin motivos devuelve vacío, no un texto que suene a explicación', () => {
+    expect(motivosAgrupados([])).toBe('');
+    expect(motivosAgrupados([{ estado: 'escrito' }])).toBe('');
+  });
+
+  it('el más frecuente va primero y la lista se topa', () => {
+    const muchos = [
+      ...Array.from({ length: 5 }, () => ({ estado: 'apagado', motivo: 'Tope diario del servidor 01 alcanzado: 3 de 1 solicitudes hoy' })),
+      { estado: 'rechazado', motivo: 'El gasto 0000150 ya no tiene saldo: su CxP está cerrada' },
+      { estado: 'rechazado', motivo: 'El gasto 0000152 no trae renglones de comisión en el ODS' },
+      { estado: 'rechazado', motivo: 'El IVA no coincide: el gasto 0000336 trae $39.77 y los cargos suman $39.76' },
+      { estado: 'rechazado', motivo: 'La cuenta 1604 todavía la captura Finanzas' },
+    ];
+    const t = motivosAgrupados(muchos, 2);
+    expect(t.startsWith('apagado')).toBe(true);
+    expect(t).toContain('(5)');
+    expect(t.split(' · ')).toHaveLength(2);
+  });
+
+  it('un motivo kilométrico no se lleva el log entero', () => {
+    const largo = 'x'.repeat(500);
+    expect(motivosAgrupados([{ estado: 'rechazado', motivo: largo }]).length).toBeLessThan(200);
   });
 });
 

@@ -139,14 +139,38 @@ describe('[GP.A.1] decidirAutorizacion', () => {
     expect(decidirAutorizacion(base({ edad_datos_min: null }), P).decision).toBe('bandeja');
   });
 
-  it('6 · carril apagado, sin tope o con el tope alcanzado → bandeja', () => {
+  it('6 · carril apagado o con el tope alcanzado → bandeja', () => {
     expect(decidirAutorizacion(base({ carril: { encendido: false, autorizados_hoy: 0, tope_dia: 50 } }), P).decision).toBe('bandeja');
-    expect(decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 0, tope_dia: null } }), P).decision).toBe('bandeja');
     const r = decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 50, tope_dia: 50 } }), P);
     expect(r.motivos[0]).toEqual({ condicion: 6, texto: 'ya se autorizaron 50 hoy: es el tope del día' });
-    // [D-A14] sin tope = sólo a mano: el automático no pasa, y el motivo lo dice así.
-    const sinTope = decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 0, tope_dia: null } }), P);
-    expect(sinTope.motivos[0]).toEqual({ condicion: 6, texto: 'en esta sucursal la Suite sólo autoriza a mano (sin tope del día)' });
+  });
+
+  it('[D-A16] encendida SIN tope autoriza igual: el tope dejó de ser requisito', () => {
+    const r = decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 0, tope_dia: null } }), P);
+    expect(r.decision).toBe('autorizar');
+    expect(r.motivos).toEqual([]);
+  });
+
+  it('[D-A16] sin tope NO hay cuenta que agotar: con 999 autorizados hoy sigue autorizando', () => {
+    const r = decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 999, tope_dia: null } }), P);
+    expect(r.decision).toBe('autorizar');
+  });
+
+  it('⛔ CONTROL NEGATIVO de D-A16: un tope CONFIGURADO sigue frenando, y el apagado también', () => {
+    // Si estos dos pasaran, «no hay tope» se habría convertido en «no hay freno», que es otra cosa.
+    const conTope = decidirAutorizacion(base({ carril: { encendido: true, autorizados_hoy: 3, tope_dia: 3 } }), P);
+    expect(conTope.decision).toBe('bandeja');
+    expect(conTope.motivos.map((m) => m.condicion)).toEqual([6]);
+    const apagada = decidirAutorizacion(base({ carril: { encendido: false, autorizados_hoy: 0, tope_dia: null } }), P);
+    expect(apagada.decision).toBe('bandeja');
+    expect(apagada.motivos[0]).toEqual({ condicion: 6, texto: 'la autorización automática está apagada en esta sucursal' });
+  });
+
+  it('⛔ CONTROL NEGATIVO de D-A16: sin tope NO se perdona ninguna otra condición', () => {
+    // «No hay tope mientras haya saldo disponible»: lo segundo lo sostienen las condiciones 1-3, y siguen vivas.
+    const sinLimite = decidirAutorizacion(base({ cliente: { nombre: 'X', limite: null }, carril: { encendido: true, autorizados_hoy: 0, tope_dia: null } }), P);
+    expect(sinLimite.decision).toBe('bandeja');
+    expect(sinLimite.motivos.map((m) => m.condicion)).toContain(1);
   });
 
   it('7 · pedido viejo → aparte (ni automático ni bandeja), aunque además falle otra', () => {

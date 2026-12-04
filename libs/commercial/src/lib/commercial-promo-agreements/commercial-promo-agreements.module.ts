@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ObjectStorageService } from '@megadulces/platform-core';
 import { PromoAgreementsService } from './promo-agreements.service';
 import { PromoAgreementsController } from './promo-agreements.controller';
 
@@ -15,7 +16,8 @@ import { PromoAgreementsController } from './promo-agreements.controller';
  */
 @Module({
   controllers: [PromoAgreementsController],
-  providers: [PromoAgreementsService],
+  // [MKT.38] El almacén de archivos se declara aquí, como en commercial-replenishment y customer-onboarding.
+  providers: [PromoAgreementsService, ObjectStorageService],
   exports: [PromoAgreementsService],
 })
 export class CommercialPromoAgreementsModule {}

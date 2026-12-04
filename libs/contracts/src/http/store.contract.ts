@@ -201,6 +201,16 @@ export interface UnidadPrecioVerificador {
   precio_con_iva: number;
   precio_sin_iva: number;
   factor: number;
+  /**
+   * `[VAC.COD.1]` Los códigos de ESTA presentación en Kepler: lo que hay en sus casillas
+   * (`KDII_CASILLAS_POR_PRESENTACION`), en ese orden, sin los rellenos `CB…` que Kepler escribe solo
+   * (`esRellenoDeKepler`). Incluye la clave cuando Kepler la puso en una casilla de esta presentación:
+   * eso dice de qué presentación es la clave.
+   *
+   * `[]` = la presentación no tiene ningún código capturado. **Ausente = no se sabe** (un servidor o
+   * un respaldo anteriores a este campo): la pantalla no lo dibuja como «sin código».
+   */
+  codigos?: string[];
 }
 
 /** Un producto entre los que comparten un mismo código (`codigo_ambiguo`). */
@@ -306,9 +316,14 @@ export interface VerificadorSnapshotItem {
  *  · 4 = `[ETQ-PROMO.2]` además la marca de promoción (`pm`): sin ella un respaldo de formato 3 mostraría
  *        el $0.01 de una promoción como si fuera su precio. El kiosco lo declara y se re-descarga.
  *
- * Se sube al CAMBIAR la forma del snapshot, no en cada release.
+ *  · 5 = `[VAC.COD.1]` `b`/`bu` con las SIETE casillas del decode de ERP_KEPLER §3.y.4 (entra `c102`; `c96`
+ *        ya dice su presentación) y con el código que repite la clave. Los campos son los mismos, pero un
+ *        respaldo 4 no trae todos los códigos: la pantalla diría «sin código» de una presentación que sí
+ *        lo tiene. Con formato < 5 los códigos por presentación NO se dibujan (no se sabe).
+ *
+ * Se sube al CAMBIAR la forma del snapshot —o lo que garantizan sus campos—, no en cada release.
  */
-export const VERIFICADOR_SNAPSHOT_FORMATO = 4;
+export const VERIFICADOR_SNAPSHOT_FORMATO = 5;
 
 /** `GET /kp/precios-todos`. */
 export interface VerificadorSnapshot {

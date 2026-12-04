@@ -155,15 +155,38 @@ export function bloquesDeTarjeta(renglones: readonly RenglonDescarga[]): Bloques
  * puso Finanzas en el gasto del 1-nov y del 31-oct; la terminal liquida al día siguiente.
  */
 export function diaDeVentaDelTexto(texto: string | null | undefined, fechaBanco: string): string | null {
-  const m = /(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})\b/.exec(String(texto ?? ''));
-  if (!m) return null;
-  const anio = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
-  const dia = `${anio}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  const t = Date.parse(`${dia}T00:00:00Z`);
+  const s = String(texto ?? '');
   const banco = Date.parse(`${fechaBanco}T00:00:00Z`);
-  if (!Number.isFinite(t) || !Number.isFinite(banco) || new Date(t).toISOString().slice(0, 10) !== dia) return null;
-  const dias = (banco - t) / 86_400_000;
-  return dias >= 1 && dias <= 7 ? dia : null;
+  if (!Number.isFinite(banco)) return null;
+  const anioBanco = Number(fechaBanco.slice(0, 4));
+  const candidatos: string[] = [];
+  const arma = (d: string, m: string, a: number): number => candidatos.push(`${a}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`);
+  // `[CB.62.33]` `dd/mm/aaaa`, `dd-mm-aa` y los dos accidentes medidos el 2026-12-04 entre los 35 depósitos cuyo
+  // texto no se leía: el año tecleado de tres dígitos («VENTAS 3/11/026») y el concepto que el ODS corta a la
+  // mitad del año («DEPOSITO TARJETAS BBVA 4176 M.A VTA 11/11/202»). Los dos dan DOS candidatos y decide la
+  // ventana — lo que se afloja es el FORMATO, no el criterio.
+  //
+  // ⛔ La ventana sigue siendo de 1 a 7 días, a propósito. Un texto que nombra **el mismo día** del abono es un
+  // dedazo (la terminal liquida al día siguiente) y ya tenía su prueba; aceptarlo habría fechado el gasto con
+  // un día de venta que el propio proyecto midió como falso. Esos bloques se escriben igual, por el camino de
+  // abajo y con la fecha del cargo, que no afirma de qué día fue la venta.
+  for (const m of s.matchAll(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?!\d)/g)) {
+    if (m[3].length === 4) arma(m[1], m[2], Number(m[3]));
+    else if (m[3].length === 2) arma(m[1], m[2], 2000 + Number(m[3]));
+    else { arma(m[1], m[2], 2000 + (Number(m[3]) % 100)); arma(m[1], m[2], anioBanco); }
+  }
+  // `dd/mm` sin año («BAUCHER 06/11»): el año lo pone el depósito, y el anterior para el cruce de enero.
+  for (const m of s.matchAll(/(?:^|[^\d/.-])(\d{1,2})[-/.](\d{1,2})(?![-/.\d])/g)) {
+    arma(m[1], m[2], anioBanco);
+    arma(m[1], m[2], anioBanco - 1);
+  }
+  for (const dia of candidatos) {
+    const t = Date.parse(`${dia}T00:00:00Z`);
+    if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== dia) continue;
+    const dias = (banco - t) / 86_400_000;
+    if (dias >= 1 && dias <= 7) return dia;
+  }
+  return null;
 }
 
 /**
@@ -205,6 +228,8 @@ export interface GrupoComisiones {
   acreedor: string;
   /** Los cargos de todos los bloques de ese día (comisiones e IVA), en el orden del banco. */
   cargos: CargoTarjeta[];
+  /** `[CB.62.33]` Con qué se supo la fecha: el depósito de la sucursal (día de venta) o su terminal (día del cargo). */
+  origen: OrigenDelDia;
 }
 
 type Valor = string | number;
@@ -274,7 +299,10 @@ export function armarComisionesKepler(g: GrupoComisiones, p: PlantillaComisiones
   const ivaTotal = iva / 100;
   const cabecera: Record<string, Valor> = {
     c9: g.diaVenta, c18: g.diaVenta, c7: 'PESOS', c10: p.acreedor, c11: p.referenciaGasto, c14: ivaTotal, c16: total,
-    c24: `COMISIONES ${p.sucursalNombre} VTA ${ddmmaaaa(g.diaVenta)}`, c30: p.areaGasto, c32: p.nombre, c67: CAPTURISTA_SUITE,
+    // `[CB.62.33]` El comentario dice CON QUÉ se fechó: «VTA» sólo cuando el día salió del depósito de la
+    // sucursal. Si lo decidió la terminal, la fecha es la del cargo en el banco y el documento dice «CARGO» —
+    // nada afirma lo que no es, ni siquiera un comentario de 30 caracteres.
+    c24: `COMISIONES ${p.sucursalNombre} ${g.origen === 'terminal' ? 'CARGO' : 'VTA'} ${ddmmaaaa(g.diaVenta)}`, c30: p.areaGasto, c32: p.nombre, c67: CAPTURISTA_SUITE,
   };
   const renglones = comisiones.map((c, i) => ({
     c7: i + 1, c8: CUENTA_COMISION, c9: TEXTO_COMISION, c10: 'C', c11: cent(c.importe) / 100,
@@ -346,6 +374,61 @@ export const MOTIVO_SIN_DEPOSITO = 'el depósito no está en Kepler (U-A-5)';
 /** Un depósito de tesorería capturado por la sucursal en Kepler (`U-A-5`), con su texto. */
 export interface DepositoKepler { sucursal: string; folio: string; cuenta: string; importe: number; fecha: string; concepto: string }
 
+/**
+ * `[CB.62.33]` **De dónde salió la fecha del gasto**, y por lo tanto qué puede afirmar su comentario.
+ *
+ * - `deposito`: del `U-A-5` que capturó la sucursal — **es el día de venta**, y el gasto lo dice («VTA»).
+ * - `terminal`: la sucursal la dijo la terminal del depósito y la fecha es **la del cargo en el banco**. No se
+ *   sabe de qué día fue la venta, así que el gasto **no lo afirma**: dice «CARGO». Es la diferencia entre
+ *   registrar con lo que se sabe y dibujar un día de venta que nadie midió.
+ */
+export type OrigenDelDia = 'deposito' | 'terminal';
+
+/** Un bloque resuelto: dónde se captura, con qué fecha, a qué acreedor, y con qué se supo. */
+export interface BloqueResuelto { sucursal: string; diaVenta: string; acreedor: string; origen: OrigenDelDia }
+
+/** Lo que una terminal dice de su sucursal, y con cuánta evidencia lo dice. */
+export interface TerminalConocida { sucursal: string; evidencia: number }
+
+/** La llave de una terminal: la cuenta de tesorería y el número que el banco imprime en el depósito. */
+export const llaveDeTerminal = (cuenta: string, terminal: string): string => `${String(cuenta).trim()}|${String(terminal).trim()}`;
+
+/**
+ * ⛔ Cuántos bloques ya resueltos hacen falta para creerle a una terminal. Medido el 2026-12-04 sobre 120 días:
+ * **10 terminales, cada una con UNA sola sucursal** y entre 19 y 121 bloques de evidencia, así que el mínimo no
+ * descarta ninguna; está para que una terminal nueva —o un cambio de plaza— no decida con dos casos.
+ */
+export const EVIDENCIA_MINIMA_TERMINAL = 10;
+
+/**
+ * `[CB.62.33]` **Qué sucursal es cada terminal, derivado de los bloques que su propio depósito ya resolvió.**
+ *
+ * Exige **unanimidad** y el mínimo de evidencia: una terminal que aparece con dos sucursales no decide nada —el
+ * empate es la señal, no el puntaje—.
+ *
+ * *Control (2026-12-04, 120 días, 662 bloques resueltos): dejando fuera el bloque que se juzga, acierta **662 y
+ * yerra 0**; la MISMA regla con la terminal de al lado acierta **14.5 %**, que es lo que descarta que el acierto
+ * venga de que casi todo sea la misma sucursal.*
+ */
+export function terminalesConocidas(
+  resueltos: readonly { cuenta: string; terminal: string; sucursal: string }[],
+  minimo: number = EVIDENCIA_MINIMA_TERMINAL,
+): Map<string, TerminalConocida> {
+  const votos = new Map<string, Map<string, number>>();
+  for (const r of resueltos) {
+    const k = llaveDeTerminal(r.cuenta, r.terminal);
+    const m = votos.get(k) ?? votos.set(k, new Map()).get(k)!;
+    m.set(r.sucursal, (m.get(r.sucursal) ?? 0) + 1);
+  }
+  const out = new Map<string, TerminalConocida>();
+  for (const [k, m] of votos) {
+    if (m.size !== 1) continue;
+    const [sucursal, evidencia] = [...m.entries()][0];
+    if (evidencia >= minimo) out.set(k, { sucursal, evidencia });
+  }
+  return out;
+}
+
 const DIA = 86_400_000;
 const lejos = (a: string, b: string): number => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`));
 
@@ -356,14 +439,31 @@ const lejos = (a: string, b: string): number => Math.abs(Date.parse(`${a}T00:00:
  */
 export function resolverBloque(
   b: BloqueTarjeta, depositos: readonly DepositoKepler[], acreedorDe: ReadonlyMap<string, string>,
-): { sucursal: string; diaVenta: string; acreedor: string } | { motivo: string } {
+  terminales: ReadonlyMap<string, TerminalConocida> = new Map(),
+): BloqueResuelto | { motivo: string } {
+  const acreedorDeLaCuenta = acreedorDe.get(b.deposito.cuenta);
   const m = depositos.filter((u) => u.cuenta === b.deposito.cuenta && Math.abs(u.importe - b.deposito.importe) < 0.005 && lejos(u.fecha, b.deposito.fecha) <= 3 * DIA);
-  if (!m.length) return { motivo: MOTIVO_SIN_DEPOSITO };
+  if (!m.length) return porSuTerminal(b, acreedorDeLaCuenta, terminales, MOTIVO_SIN_DEPOSITO);
   if (new Set(m.map((u) => `${u.sucursal}|${u.concepto}`)).size > 1) return { motivo: 'dos U-A-5 con el mismo importe' };
-  const acreedor = acreedorDe.get(b.deposito.cuenta);
-  if (!acreedor) return { motivo: 'la cuenta no tiene acreedor GB en Kepler' };
+  if (!acreedorDeLaCuenta) return { motivo: 'la cuenta no tiene acreedor GB en Kepler' };
   const dia = diaDeVentaDelTexto(m[0].concepto, b.deposito.fecha);
-  return dia ? { sucursal: m[0].sucursal, diaVenta: dia, acreedor } : { motivo: `el U-A-5 no dice el día de venta («${m[0].concepto}»)` };
+  if (dia) return { sucursal: m[0].sucursal, diaVenta: dia, acreedor: acreedorDeLaCuenta, origen: 'deposito' };
+  return porSuTerminal(b, acreedorDeLaCuenta, terminales, `el U-A-5 no dice el día de venta («${m[0].concepto}»)`, m[0].sucursal);
+}
+
+/**
+ * `[CB.62.33]` **El bloque que no puede esperar a que alguien capture su depósito.** Devuelve el día derivado,
+ * o el motivo de siempre si la terminal no alcanza para decidir: la espera no desaparece por decreto, se
+ * reemplaza por un hecho o se declara.
+ */
+function porSuTerminal(
+  b: BloqueTarjeta, acreedor: string | undefined, terminales: ReadonlyMap<string, TerminalConocida>,
+  motivo: string, sucursalDelDeposito?: string,
+): BloqueResuelto | { motivo: string } {
+  if (!acreedor) return { motivo: 'la cuenta no tiene acreedor GB en Kepler' };
+  const sucursal = sucursalDelDeposito ?? terminales.get(llaveDeTerminal(b.deposito.cuenta, b.deposito.terminal))?.sucursal;
+  if (!sucursal) return { motivo };
+  return { sucursal, diaVenta: b.deposito.fecha, acreedor, origen: 'terminal' };
 }
 
 /** Un `X-D-26` que Finanzas ya capturó a un banco (`GB…`). */
@@ -452,7 +552,7 @@ export function cruzarConGastos(
  */
 export function gruposPorDiaDeVenta(
   bloques: readonly BloqueTarjeta[],
-  donde: (b: BloqueTarjeta) => { sucursal: string; diaVenta: string; acreedor: string } | { motivo: string },
+  donde: (b: BloqueTarjeta) => BloqueResuelto | { motivo: string },
 ): { grupos: GrupoComisiones[]; sinResolver: { bloque: BloqueTarjeta; motivo: string }[] } {
   const grupos = new Map<string, GrupoComisiones>();
   const sinResolver: { bloque: BloqueTarjeta; motivo: string }[] = [];
@@ -462,8 +562,10 @@ export function gruposPorDiaDeVenta(
     if (incompleto) { sinResolver.push({ bloque: b, motivo: incompleto }); continue; }
     const r = donde(b);
     if ('motivo' in r) { sinResolver.push({ bloque: b, motivo: r.motivo }); continue; }
-    const k = `${r.sucursal}|${r.diaVenta}|${r.acreedor}`;
-    const g = grupos.get(k) ?? { sucursal: r.sucursal, diaVenta: r.diaVenta, acreedor: r.acreedor, cargos: [] };
+    // ⛔ El origen va en la llave: un día medido y un día derivado no se mezclan en un solo gasto, porque su
+    // comentario afirma cosas distintas y uno solo no podría decir la verdad por los dos.
+    const k = `${r.sucursal}|${r.diaVenta}|${r.acreedor}|${r.origen}`;
+    const g = grupos.get(k) ?? { sucursal: r.sucursal, diaVenta: r.diaVenta, acreedor: r.acreedor, origen: r.origen, cargos: [] };
     g.cargos.push(...b.cargos);
     grupos.set(k, g);
   }

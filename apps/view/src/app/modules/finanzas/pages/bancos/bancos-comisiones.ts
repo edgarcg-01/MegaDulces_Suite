@@ -456,9 +456,25 @@ export function textoDelEnlace(cargos: readonly CargoComision[]): string {
   return faltan ? `${base} (${faltan} todavía no llega${faltan === 1 ? '' : 'n'} al libro)` : base;
 }
 
+/**
+ * `[CB.62.33]` **Cómo se nombra la fecha de un día, según con qué se supo.**
+ *
+ * ⛔ No toda fecha de esta pantalla es un día de venta. Cuando la sucursal no capturó su depósito, el día
+ * sale del CARGO del banco y la sucursal, de la terminal: decirle «venta del 3 de noviembre» a eso sería
+ * afirmar algo que nadie midió. Una sola función para los cuatro lugares que lo rotulan.
+ */
+export function rotuloDelDia(origen: 'deposito' | 'terminal' | undefined, fecha: string): string {
+  return `${origen === 'terminal' ? 'cargo' : 'venta'} del ${fecha}`;
+}
+
+/** Cómo se llama esa fecha cuando se la nombra sola: «día de venta» o «día del cargo». */
+export function palabraDelDia(origen: 'deposito' | 'terminal' | undefined): string {
+  return origen === 'terminal' ? 'día del cargo' : 'día de venta';
+}
+
 /** De dónde viene el acceso directo, para que la ventana del libro no se lea como «el libro entero». */
-export function origenDelEnlace(sucursal: string, fecha: string): string {
-  return `comisiones de la sucursal ${sucursal}, venta del ${fecha}`;
+export function origenDelEnlace(sucursal: string, fecha: string, origen?: 'deposito' | 'terminal'): string {
+  return `comisiones de la sucursal ${sucursal}, ${rotuloDelDia(origen, fecha)}`;
 }
 
 /**

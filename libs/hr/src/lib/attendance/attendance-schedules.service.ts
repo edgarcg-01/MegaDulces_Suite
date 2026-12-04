@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import * as reader from './attendance-reader';
 
@@ -71,6 +72,42 @@ export function errorDeHorario(b: HorarioPersonaDto): string | null {
     if (aMin(String(b.saturday_ends_at)) <= aMin(String(b.saturday_starts_at))) return 'La salida del sábado tiene que ser después de su entrada.';
   }
   return null;
+}
+
+/**
+ * Escribe (o reemplaza) el horario completo de una o varias personas de un sitio DENTRO de la transacción que recibe.
+ * `[RH.23]` La sacó de `asignar` el pre-registro de sucursal, que guarda alta, liga y horario en una sola transacción:
+ * si el horario falla, no queda una persona a medias. Quien llama ya validó con `errorDeHorario`.
+ */
+export async function escribirHorario(
+  trx: Knex.Transaction, tenant: string, site: string, codigos: string[], b: HorarioPersonaDto,
+  q: { id: string | null; nombre: string | null }, nota: string,
+): Promise<number> {
+  const sabado = !!b.works_saturday;
+  // `[RH.6.3]` `shift_starts` lleva todas las entradas; `ends_at`/`lunch_minutes`, las del primero;
+  // `shifts` sólo se llena cuando son varios (misma forma que Mega Talento: {entrada, salida, comidaMin}).
+  const horarios = horariosDelCuerpo(b);
+  const [primero] = horarios;
+  const shifts = horarios.length > 1
+    ? JSON.stringify(horarios.map((h) => ({ entrada: h.starts_at, salida: h.ends_at, comidaMin: h.lunch_minutes })))
+    : null;
+  const filas = codigos.map((c) => ({
+    tenant_id: tenant, site_code: site, person_code: c,
+    shift_starts: trx.raw('?::time[]', [`{${horarios.map((h) => h.starts_at).join(',')}}`]),
+    shifts: shifts === null ? null : trx.raw('?::jsonb', [shifts]),
+    ends_at: primero.ends_at, lunch_minutes: primero.lunch_minutes, works_saturday: sabado,
+    saturday_starts_at: sabado ? b.saturday_starts_at : null, saturday_ends_at: sabado ? b.saturday_ends_at : null,
+    note: nota, confirmed_by: q.id, confirmed_by_name: q.nombre,
+  }));
+  const r = await trx('hr.person_schedules').insert(filas)
+    .onConflict(['tenant_id', 'site_code', 'person_code'])
+    .merge(Object.fromEntries([
+      ...['shift_starts', 'shifts', 'ends_at', 'lunch_minutes', 'works_saturday', 'saturday_starts_at',
+        'saturday_ends_at', 'note', 'confirmed_by', 'confirmed_by_name'].map((c) => [c, trx.raw(`EXCLUDED.${c}`)]),
+      ['updated_at', trx.fn.now()],
+    ]))
+    .returning('id');
+  return r.length;
 }
 
 export interface HorarioSitioDto {
@@ -165,33 +202,11 @@ export class HrAttendanceSchedulesService {
     const err = errorDeHorario(b);
     if (err) throw new BadRequestException(err);
     const q = this.quien();
-    const sabado = !!b.works_saturday;
-    // `[RH.6.3]` `shift_starts` lleva todas las entradas; `ends_at`/`lunch_minutes`, las del primero;
-    // `shifts` sólo se llena cuando son varios (misma forma que Mega Talento: {entrada, salida, comidaMin}).
-    const horarios = horariosDelCuerpo(b);
-    const [primero] = horarios;
-    const shifts = horarios.length > 1
-      ? JSON.stringify(horarios.map((h) => ({ entrada: h.starts_at, salida: h.ends_at, comidaMin: h.lunch_minutes })))
-      : null;
-    return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
+    const tenant = this.tenantCtx.requireTenantId();
+    return this.tk.run(tenant, async (trx) => {
       if (!(await reader.sitioExiste(trx, site))) throw new NotFoundException(`No existe el sitio de checado "${site}".`);
-      const filas = codigos.map((c) => ({
-        tenant_id: this.tenantCtx.requireTenantId(), site_code: site, person_code: c,
-        shift_starts: trx.raw('?::time[]', [`{${horarios.map((h) => h.starts_at).join(',')}}`]),
-        shifts: shifts === null ? null : trx.raw('?::jsonb', [shifts]),
-        ends_at: primero.ends_at, lunch_minutes: primero.lunch_minutes, works_saturday: sabado,
-        saturday_starts_at: sabado ? b.saturday_starts_at : null, saturday_ends_at: sabado ? b.saturday_ends_at : null,
-        note: 'Horario asignado desde la Suite', confirmed_by: q.id, confirmed_by_name: q.nombre,
-      }));
-      const r = await trx('hr.person_schedules').insert(filas)
-        .onConflict(['tenant_id', 'site_code', 'person_code'])
-        .merge(Object.fromEntries([
-          ...['shift_starts', 'shifts', 'ends_at', 'lunch_minutes', 'works_saturday', 'saturday_starts_at',
-            'saturday_ends_at', 'note', 'confirmed_by', 'confirmed_by_name'].map((c) => [c, trx.raw(`EXCLUDED.${c}`)]),
-          ['updated_at', trx.fn.now()],
-        ]))
-        .returning('id');
-      return { ok: true as const, guardados: r.length };
+      const guardados = await escribirHorario(trx, tenant, site, codigos, b, q, 'Horario asignado desde la Suite');
+      return { ok: true as const, guardados };
     });
   }
 

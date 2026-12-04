@@ -182,65 +182,68 @@ export interface ResultadoTerminarFinanzas {
   resultados: ResultadoGastoDeFinanzas[];
 }
 
-/** El dial de D3 de una cuenta: desde cuándo la escribe la Suite. */
-export interface DialDeCuenta { account_label: string; comisiones_kepler_desde: string | null }
-
 /**
- * ⛔⛔ **La fecha de D3 tal como la devuelve la base, convertida a `YYYY-MM-DD`.**
+ * `[CB.62.36]` **Lo que se deja dicho cuando ese día tenía una solicitud de Finanzas.**
  *
- * `pg` entrega una columna `date` como **objeto `Date`**, no como texto. Esto estaba escrito
- * `String(valor).slice(0, 10)`, que sobre un `Date` da **`'Tue Nov 1'`** — y entonces
- * `'2026-11-17' < 'Tue Nov 1'` es **true** (`'2' < 'T'` en ASCII), así que TODO cargo quedaba como
- * «atraso de Finanzas» y **ninguna cuenta podía escribir jamás**, con un motivo que suena legítimo.
+ * ⛔ La solicitud ajena **no se toca, no se adopta y no se borra**: son provisiones correctas que nadie
+ * convirtió en gasto (`[CB.62.25]`), y borrarlas destruiría trabajo bueno. Pero tampoco puede quedar abierta
+ * **en silencio**: la Suite escribe la suya, y el renglón de la bitácora dice **cuál quedó y quién la cierra**.
+ * Un documento abierto que nadie nombra es exactamente lo que la Ley 0 prohíbe.
  *
- * Lo encontró el canario del 2026-11-26, no una prueba: las 9 de `dialDeD3Cierra` son puras y le
- * pasan strings, así que nunca cruzan la frontera base→código, que es donde estaba el defecto.
- *
- * `toMxDateKey` es el primitivo del repo para esto (ADR-056) y no desplaza el día por zona horaria.
+ * Puro: se prueba sin base y sin Kepler.
  */
-export function fechaDelDial(valor: Date | string | null | undefined): string | null {
-  const k = toMxDateKey(valor);
-  return k || null;
+export function notaDeSolicitudAjena(folio: string, sucursal: string, dia: string): string {
+  return `Finanzas dejó abierta la solicitud ${folio} de ${sucursal}/${dia}: la Suite escribió la SUYA y no tocó esa.`
+    + ` La ajena sigue abierta en Kepler y la cierra el carril del rezago [CB.62.39], no una persona (D3)`;
+}
+
+/** `[CB.62.36]` Le engancha a un motivo la nota de lo ajeno, si la hay. */
+export function conLaAjena(motivo: string, ajena: string | null): string {
+  return ajena ? `${motivo} · ${ajena}` : motivo;
 }
 
 /**
- * ⭐ **D3, el dial que de verdad importa.** ¿Esta cuenta ya pasó a la Suite, y este cargo es posterior al cambio
- * de manos? Devuelve el motivo si no, `null` si pasa. Puro, para probarlo solo.
+ * `[CB.62.38]` **La anomalía que se reporta cuando Finanzas captura DESPUÉS del corte.**
  *
- * Dos reglas, y las dos nacen de lo mismo —no escribir encima de Finanzas—:
- *  - una cuenta **sin fecha** la sigue capturando Finanzas: no se escribe nada de ella;
- *  - un cargo **anterior** a la fecha es atraso de Finanzas, no trabajo de la Suite. Sin esto, encender BBVA 4885
- *    habría escrito también el atraso que Finanzas tiene a medio capturar, que es justo lo que los tres candados
- *    intentan evitar.
+ * Antes del corte, un documento de Finanzas de esa fecha frena el día: es atraso suyo y la Suite no se mete.
+ * Después del corte, D3 dice que Finanzas ya no se encarga — así que ese documento **no frena**, pero tampoco
+ * se traga: el día se escribe y el renglón dice **qué apareció y de qué fecha**. ⚠️ Es lo único de esta fase
+ * que el software no puede impedir (que alguien capture por costumbre), y por eso se avisa en vez de frenarse.
  *
- * ⛔ Un día con cargos de DOS cuentas necesita que las dos hayan pasado: media cuenta no se escribe, porque el
- * gasto es uno solo y no se parte.
+ * `null` cuando no hay nada que reportar: una nota que se escribe siempre no informa nada.
  */
-export function dialDeD3Cierra(
-  cargos: readonly { cuenta: string; fecha: string }[], diales: ReadonlyMap<string, DialDeCuenta>,
+export function notaDeDocumentosAjenos(folios: readonly string[], sucursal: string, dia: string): string | null {
+  const limpios = [...new Set(folios.map((f) => String(f ?? '').trim()).filter(Boolean))];
+  if (!limpios.length) return null;
+  return `⚠️ Después del corte, Finanzas capturó ${limpios.length} documento(s) de ${sucursal}/${dia}`
+    + ` que no casan con estos cargos (${limpios.join(', ')}): la Suite escribió igual y lo reporta (D3)`;
+}
+
+/** `[CB.62.38]` Las dos cosas ajenas de un día —la solicitud y los documentos sueltos— en una sola nota. */
+export function loAjenoDelDia(
+  continuar: { folio: string } | null | undefined, ajenos: readonly string[] | null | undefined,
+  sucursal: string, dia: string,
 ): string | null {
-  for (const cuenta of [...new Set(cargos.map((c) => String(c.cuenta).trim()))]) {
-    const desde = diales.get(cuenta)?.comisiones_kepler_desde ?? null;
-    if (!desde) return `La cuenta ${cuenta} todavía la captura Finanzas: no tiene fecha de cambio de manos (D3)`;
-    const antes = cargos.filter((c) => String(c.cuenta).trim() === cuenta && c.fecha < desde);
-    if (antes.length) return `${antes.length} cargo(s) de la cuenta ${cuenta} son anteriores al cambio de manos (${desde}): son atraso de Finanzas`;
-  }
-  return null;
+  const folio = continuar?.folio ? String(continuar.folio).trim() : '';
+  const sueltos = (ajenos ?? []).filter((f) => String(f ?? '').trim() !== folio);
+  const partes = [
+    folio ? notaDeSolicitudAjena(folio, sucursal, dia) : null,
+    notaDeDocumentosAjenos(sueltos, sucursal, dia),
+  ].filter((x): x is string => Boolean(x));
+  return partes.length ? partes.join(' · ') : null;
 }
+
+// `[CB.62.38]` El corte vive en su propia pieza: desde hoy lo necesitan el escritor Y la consulta,
+// y el mismo primitivo escrito dos veces es el que se olvida de arreglar (ADR-056).
+import { dialDeD3Cierra, fechaDelDial, type DialDeCuenta } from './comisiones-kepler.corte';
+export { dialDeD3Cierra, fechaDelDial } from './comisiones-kepler.corte';
+export type { DialDeCuenta } from './comisiones-kepler.corte';
 
 type Trx = Knex | Knex.Transaction;
 
 @Injectable()
 export class ComisionesKeplerEscritorService {
   private readonly logger = new Logger(ComisionesKeplerEscritorService.name);
-
-  /**
-   * `[CB.62.25]` ¿Puede la Suite continuar una solicitud que capturó Finanzas? Nace **apagado**: escribirle el
-   * gasto a un documento de otra área se enciende después del canario, no por desplegar.
-   */
-  private get continuarSolicitudes(): boolean {
-    return String(process.env.ENABLE_COMISIONES_CONTINUAR_SOLICITUD ?? '').trim() === 'true';
-  }
 
   constructor(
     private readonly tk: TenantKnexService,
@@ -494,40 +497,44 @@ export class ComisionesKeplerEscritorService {
 
     // 1 · La solicitud X-A-15.
     //
-    // `[CB.62.25]` ⛔⛔ **Si el día CONTINÚA una solicitud de Finanzas, se adopta la suya y no se escribe ninguna.**
-    // El escritor de abajo es idempotente por la **marca de la Suite** (`c26`), y una solicitud capturada a mano
-    // no la trae: llamarlo acá escribiría una **segunda** solicitud para el mismo día, que es el duplicado que
-    // todo este módulo existe para evitar. Quién puede adoptarse lo decide `solicitudQueSeContinua`, que falla
-    // cerrada (ni un pago capturado, ningún gasto, una sola solicitud, y que cubra TODAS las comisiones del día).
-    // El gasto del paso 2 la cierra solo: la clona y la deja en `F` con saldo 0.
-    if (d.continuar) {
-      const adoptada = d.continuar.folio;
-      // ⛔ Dial PROPIO y apagado al nacer. Separado de `ENABLE_COMISIONES_AUTO` porque esto no escribe un
-      // documento nuestro: le escribe el gasto a una solicitud que capturó OTRA área. El camino está tipado y
-      // su decisión probada (`solicitudQueSeContinua`, 9 negativas), pero **ninguna prueba lo ejerció contra
-      // una base real**: se enciende después del canario de UN documento, revisado renglón por renglón.
-      if (!this.continuarSolicitudes) {
-        const motivo = `Continuaría la solicitud ${adoptada} de Finanzas, pero ENABLE_COMISIONES_CONTINUAR_SOLICITUD no vale «true»`;
-        await this.anotar(tenantId, e, { estado: 'pendiente', nota: motivo });
-        return { ...base, estado: 'apagado', motivo };
-      }
-      this.logger.log(`[CB.62.25] ${d.sucursal}/${d.dia_venta}: se continúa la solicitud ${adoptada} de Finanzas (no se escribe otra)`);
-      await this.anotar(tenantId, e, { estado: 'escribiendo', solicitud_folio: adoptada, nota: `Continúa la solicitud ${adoptada} de Finanzas` });
-      return await this.desdeLaSolicitud(tenantId, d, e, tope, yaPagados, adoptada);
-    }
+    // `[CB.62.36]` ⛔⛔ **La Suite ya NO adopta la solicitud que capturó Finanzas: escribe la suya.**
+    // Hasta hoy, un día con una solicitud ajena «completa» se continuaba (`[CB.62.25]`), y el gasto del paso 2
+    // la cerraba. Con **D1 y D2 firmadas por Edgar el 2026-12-04** —nadie captura comisiones, las genera el
+    // motor— eso deja de tener sentido y pasa a ser la causa de dos de las esperas:
+    //
+    //   · **E4** — la solicitud `0000208` de la 07 (2026-11-23) trae su **renglón 7 sin proyecto ni
+    //     departamento**, y los otros seis sí; la Suite no puede completarla, así que el día lleva 57 intentos.
+    //     Una solicitud NUESTRA los trae en todos sus renglones (medido: la `0000128` de la 05, 3 de 3).
+    //   · **E2** — las `0000233` (01) y `0000156` (04) **cambiaron en Kepler después de que la Suite las leyó**
+    //     (una de importe, $457.98 → $581.91; la otra de fecha, 28-nov → 30-nov). Un documento que otra persona
+    //     sigue editando no se puede terminar sin carrera: 61 intentos cada uno.
+    //
+    // *Medido en prod el 2026-12-04 (sólo lectura): de los 4 días detenidos, **3 esperan a una solicitud que no
+    // es nuestra** — `kdm1.c26` sin la marca `SUITE SG-`. Control de que el instrumento distingue: desde el
+    // 31-oct hay 238 solicitudes con marca de la Suite contra 1,286 sin ella, en las 9 sucursales.*
+    //
+    // ⚠️ **La ajena no se toca ni se borra** (`[CB.62.25]`: son provisiones correctas que nadie convirtió en
+    // gasto, y borrarlas destruiría trabajo bueno). Se **nombra** en la bitácora con su folio y su dueño, para
+    // que no quede un documento abierto en silencio — Ley 0. Cerrarlas es `[CB.62.39]`, el carril del rezago.
+    const ajena = loAjenoDelDia(d.continuar, d.ajenos_del_dia, d.sucursal, d.dia_venta);
+    if (ajena) this.logger.warn(`[CB.62.36] ${ajena}`);
 
     // Si su marca ya está en el Kepler vivo, el escritor devuelve ese folio y no escribe otra.
-    const rs = await this.solicitudes.entregar({ ...e.solicitud, tope_dia: tope });
+    // `[CB.62.29]` ⭐ `tope_alcance: 'acreedor'` — el tope de ESTE interruptor cuenta las solicitudes al
+    // acreedor banco del día, no todas las de la Suite. Sin eso lo consumían los vales de PGP, que llevan la
+    // misma marca `SUITE SG-`: medido el 2026-12-04, con tope 1 y 2–21 solicitudes de la Suite ya escritas hoy
+    // en cada sucursal, los 22 días listos quedaban frenados y el automatismo publicaba «0 de 16» cada minuto.
+    const rs = await this.solicitudes.entregar({ ...e.solicitud, tope_dia: tope, tope_alcance: 'acreedor' });
     if (rs.estado === 'apagado' || rs.estado === 'rechazado') {
-      await this.anotar(tenantId, e, { estado: rs.estado === 'apagado' ? 'pendiente' : 'rechazado', nota: `Solicitud: ${rs.motivo}` });
+      await this.anotar(tenantId, e, { estado: rs.estado === 'apagado' ? 'pendiente' : 'rechazado', nota: conLaAjena(`Solicitud: ${rs.motivo}`, ajena) });
       return rs.estado === 'apagado' ? { ...base, estado: 'apagado', motivo: `Solicitud: ${rs.motivo}` } : { ...base, estado: 'rechazado', motivo: `Solicitud: ${rs.motivo}` };
     }
     if (rs.estado === 'en_duda') {
-      await this.anotar(tenantId, e, { estado: 'en_duda', nota: `Solicitud en duda: ${rs.motivo}` });
+      await this.anotar(tenantId, e, { estado: 'en_duda', nota: conLaAjena(`Solicitud en duda: ${rs.motivo}`, ajena) });
       return { ...base, estado: 'en_duda', motivo: `Solicitud en duda: ${rs.motivo}` };
     }
     const solicitud = rs.folio;
-    await this.anotar(tenantId, e, { estado: 'escribiendo', solicitud_folio: solicitud, nota: null });
+    await this.anotar(tenantId, e, { estado: 'escribiendo', solicitud_folio: solicitud, nota: ajena });
     return await this.desdeLaSolicitud(tenantId, d, e, tope, yaPagados, solicitud);
   }
 

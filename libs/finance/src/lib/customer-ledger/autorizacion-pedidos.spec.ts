@@ -96,22 +96,29 @@ describe('[GP.A.4] armarBandeja', () => {
   });
 
   /**
-   * `[GP.A.5e]` ⛔ El caso de prod: encendida sin tope. Medido el 2026-12-03, así estaban 8 de las 9 sucursales
-   * —`tope_dia` NULL en las 9— y la pantalla igual rotulaba los pedidos «Pasaría solo». `encendida` sirve para
-   * decidir A MANO desde la Suite (D-A14); autorizar SOLA necesita además el tope, y son dos listas distintas.
+   * `[D-A16]` ⛔ El caso de prod, al revés que antes. Hasta el 2026-12-04 esta prueba exigía que «encendida sin
+   * tope» NO autorizara sola (D-A14), y como `tope_dia` estaba NULL en las 9 sucursales eso era lo mismo que
+   * tener el automático apagado en todas: 0 automáticas en 660 decisiones de 30 días. Edgar lo cambió —«no hay
+   * tope mientras haya saldo disponible»—, así que ahora encendida basta y las dos listas coinciden.
    */
-  it('⛔ encendida SIN tope del día no autoriza sola: queda en `encendidas` pero NO en `automaticas`', () => {
+  it('[D-A16] encendida SIN tope autoriza sola: entra en `encendidas` y en `automaticas`', () => {
     const b = armarBandeja(lectura({ carril: [{ sucursal: '08', encendida: true, tope_dia: null }] }), P);
     expect(b.sucursales_encendidas).toEqual(['08']);
-    expect(b.sucursales_automaticas).toEqual([]);
-    expect(b.pendientes[0].resultado.decision).toBe('bandeja');
-    expect(b.pendientes[0].resultado.motivos.map((m) => m.condicion)).toEqual([6]);
+    expect(b.sucursales_automaticas).toEqual(['08']);
+    expect(b.pendientes[0].resultado.motivos.map((m) => m.condicion)).not.toContain(6);
   });
 
-  it('control positivo: encendida CON tope sí entra en `automaticas`', () => {
+  it('control positivo: encendida CON tope sigue entrando en `automaticas`', () => {
     const b = armarBandeja(lectura({ carril: [{ sucursal: '08', encendida: true, tope_dia: 50 }] }), P);
     expect(b.sucursales_automaticas).toEqual(['08']);
     expect(b.pendientes.length + b.aparte.length + b.contado.length).toBeGreaterThan(0);
+  });
+
+  it('⛔ CONTROL NEGATIVO de D-A16: APAGADA sigue fuera de las dos listas', () => {
+    const b = armarBandeja(lectura({ carril: [{ sucursal: '08', encendida: false, tope_dia: null }] }), P);
+    expect(b.sucursales_encendidas).toEqual([]);
+    expect(b.sucursales_automaticas).toEqual([]);
+    expect(b.pendientes[0].resultado.motivos.map((m) => m.condicion)).toContain(6);
   });
 
   it('los otros pedidos abiertos suman, sin contar el propio', () => {

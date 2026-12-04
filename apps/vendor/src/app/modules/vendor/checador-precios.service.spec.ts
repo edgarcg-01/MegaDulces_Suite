@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import type { VerificadorSnapshot } from '@megadulces/contracts';
+import { VERIFICADOR_SNAPSHOT_FORMATO, type VerificadorSnapshot } from '@megadulces/contracts';
 import { OfflineDatabaseService, type CatalogoOffline } from '../../core/services/offline-database.service';
 import { ChecadorPreciosService } from './checador-precios.service';
 
@@ -15,7 +15,7 @@ import { ChecadorPreciosService } from './checador-precios.service';
 
 const hoy = () => new Date().toISOString();
 const COPIA = (generado = hoy()): VerificadorSnapshot => ({
-  v: 4, total: 2, sucursal: '02', generado,
+  v: VERIFICADOR_SNAPSHOT_FORMATO, total: 2, sucursal: '02', generado,
   productos: [
     { c: '00052', n: 'DULCE PRUEBA /12', b: ['840004096513'], bu: ['PAQ'], u: [{ u: 'PZA', p: 8.78, s: 8.13, f: 1 }, { u: 'PAQ', p: 93.48, s: 86.56, f: 12 }] },
     { c: '14055', n: 'TAMARINDO PRUEBA 20P', b: ['7501056320011'], u: [{ u: 'PZA', p: 6.5, s: 6, f: 1 }] },

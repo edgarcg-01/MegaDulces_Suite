@@ -380,6 +380,120 @@ Nota de marca de la semana: $63,661.17. Lectura de los renglones de los tickets:
 
 **NO MEDIDO:** la pantalla viva y el tiempo de `venta()` en prod (prod no respondía el 2026-11-19); el dinero de Ruta vecinal, Ruta directa y Telemarketing contra `kdm1.c16` (declarado en pantalla y PDF con `DINERO_CONTRASTADO`; se contrasta antes del merge); el arranque de la API (se agregó un método al controlador sin tocar el constructor); el texto de la ayuda contextual `mkt-ranking` todavía describe el ranking por cubrimiento (`context-help.dictionary.ts` tiene cambios sin commitear de otra sesión: no se tocó).
 
+## 6n. `[MKT.45]`–`[MKT.47]` — lo que el ranking no veía y lo que contaba doble (2026-11-25, C0–C1)
+
+**Pedido (prueba con el PM, 2026-11-24):** «revisa bien los datos: hay productos que jalas como promociones y no lo son»; «ruta directa, clientes, mayoreo: que realmente pertenezcan a ese mundo»; y el caso concreto: dos promociones de Mercadotecnia que «no aparecen» (`00917` y `00041`). El dev autorizó leer prod en sólo lectura y arreglar los tres puntos.
+
+**Lo medido en prod (sólo lectura, `system_identifier` verificado, 26-oct → 22/24-nov):**
+
+| # | Hallazgo | Evidencia |
+|---|---|---|
+| 1 | El catálogo de la Suite pierde los códigos que Kepler REUTILIZA: el renglón de `catalog.products` queda borrado y con el nombre viejo, y la sincronización (`ods-derived.js`) sólo toca renglones vivos | 8 códigos que Kepler marca como promoción y vendieron (744 tickets) no estaban en el ranking; `00917` es uno. La matview `mv_kepler_sales_daily` une `catalog.products ... deleted_at IS NULL`: tampoco tiene su historia |
+| 2 | La lista de promociones del catálogo está casi limpia | de 104 con venta, 4 eran basura (precio $0 sin «GRATIS», o «INHABILITADO»), ~9 tickets |
+| 3 | La venta vecinal cuenta el ticket (U-D-10) y su re-factura (U-D-12) | 159 de 162 líneas de re-factura tienen gemelo (mismo cliente, producto, cantidad, ≤3 días) contra 68 del placebo con otro cliente; vecinal +88 %. La matview también la cuenta (1,367 contra 746 sin re-factura): el objetivo dinámico de vecinal salía al doble |
+| 4 | `00041` sí estaba; desaparecía la semana en que no vendía (regla «sólo las que vendieron esta semana») | última venta 19-nov; semana del 23-nov sin venta |
+| 5 | Ruta directa: las 11 camionetas que venden se cuentan todas | 21–28 → 01, 501–505 → 06; `321`/`322` (07) y `VEC-PH-H` dadas de alta sin una venta. Las claves `xVnnn` son vecinal (`kepler_vecinal`), ya contadas |
+
+**Lo construido:**
+
+| Capa | Pieza | Verificado con |
+|---|---|---|
+| C1 | `mkt-promos-kepler.ts` (nuevo): qué es promoción lo dice `kdii` — simbólico («= GRATIS» o $0.01 en todas) o paquete a precio especial que el catálogo marca; nombre de Kepler de hoy; `en_catalogo`. Lo usan `promosVigentes`, `promoIdParaObjetivos`, las existencias del ranking y «¿Quién vendió?» (`mkt-vendedoras.service.ts`) — una regla en un lugar | `[MKT.45]` huérfano entra con nombre e historia de la línea; [negativa] en catálogo → la línea no se consulta |
+| C1 | `historiaLinea` (caché 10 min): 5 semanas de la línea sin re-facturas para vecinal (todos los códigos) y para los códigos sin renglón en el catálogo; el objetivo dinámico quita esas dos partes de la matview | `[MKT.46]` vecinal sale de la línea (10, no 20); [negativa] mostrador sigue en la matview |
+| C1 | `SIN_REFACTURA` en toda lectura de la línea del ranking y de `venta()` (semana, participantes, productos, tickets con promoción) | `[MKT.46]` la consulta de la semana lleva el filtro |
+| C1 | `[MKT.47]` vigente = vendió en la semana o en las 4 anteriores; sale con 0 y su objetivo (en `ranking()` ya pasaba; en `armarRankings` se agrega `canales`/`sucursales` a `PromoBase`) | entra con 0, al final, avance 0, no suma «sin dato»; [negativas] fuera de canal/sucursal/zona no sale; sin `canales` se comporta como antes |
+
+**Antes / después (prod, sólo lectura, semana 47 = 16–22 nov, misma consulta):** universo 377 códigos del catálogo → 232 de Kepler (entran 13, salen 158; de los que salen sólo 4 vendieron en 5 semanas, los 4 basura). Promociones con venta en la semana: mostrador 54 → 58, vecinal 20 → 20, ruta 4 → 5, mayoreo 18 → 18. Paquetes: vecinal 490 → 253 (sin re-factura), mostrador 1,198 → 1,559 (entran los códigos reutilizados). Lista de la semana: 65 → 116 promociones, de las cuales 47 vigentes sin venta (17 llevan 1 semana sin vender, 11 dos, 11 tres, 8 cuatro). Control: `00917`, `00041`, `00136`, `09083` presentes (antes sólo `00041`).
+
+**Pruebas:** ranking 115 (+9); 2 mutaciones (sin filtro de re-factura y sin historia por línea · vigente nunca entra) → 4 rojos; restauradas → verde. Tipos: 0 errores en los archivos tocados (los 101 de `tsc -p libs/commercial` son de controllers ajenos).
+
+**NO MEDIDO:** el endpoint en prod y su tiempo (no se levanta el backend local; se mide tras desplegar). Riesgo con nombre: la primera consulta de cada semana suma ~1.4 s (la historia por línea), después va en caché.
+
+**Fuera de este cambio, a decidir por el PM:**
+- Los **incentivos** por unidad/caja/monto leen la matview, que cuenta la re-factura vecinal: un incentivo de vecinal paga de más. Es dinero: no se tocó.
+- El **catálogo** con códigos reutilizados borrados afecta a otros módulos (la app del vendedor lista las promociones desde `catalog.products.is_promo`; NO MEDIDO si muestra las 8). Es de la sincronización compartida: para el responsable técnico.
+- La ventana de «vigente» (4 semanas) deja en cero 47 promociones la semana 47; 30 llevan 2+ semanas sin vender (probablemente agotadas). Con la vigencia de la alta (`/mkt/acuerdos`, cuando esté en prod) se puede acotar.
+
+## 6o. `[MKT.48]`–`[MKT.50]` — incentivo vecinal sin re-factura, semáforo y totales (2026-11-26, C1–C3)
+
+**Pedido (PM, vía el dev):** semáforo del avance (≥ 50 % verde, < 50 % rojo); total de promociones vendidas, global y por promoción; y corregir el incentivo de vecinal que contaba la re-factura. El PM confirmó la ventana de «vigente» en **4 semanas** (queda como está).
+
+| Item | Capa | Pieza | Verificado con |
+|---|---|---|---|
+| `[MKT.48]` | C1 | `resultadoIncentivo`: a la venta materializada se le RESTA la re-factura de vecinal leída de la línea (sucursal × vendedor × SKU); `por_cliente` lee la línea sin re-factura | Prod (sólo lectura, sem. 47, 20 SKU): matview = sin re-factura + re-factura **al centavo en 103 de 103 llaves**, unidades y dinero; restar cuesta ~100 ms (leer toda la línea, 3–5 s). En prod hay **0 incentivos** dados de alta: el pago de más no ocurrió todavía. Spec `mkt-ranking.incentivos.spec.ts` (5, con 2 negativas) |
+| `[MKT.49]` | C1 | `semaforo()` + `UMBRAL_SEMAFORO = 0.5` en `mkt-venta.logic.ts`: por promoción, por sucursal y global; sin objetivo = `null` (nunca rojo por no medir) | 50 % exacto = verde, 49.99 % = rojo, ∞/null = sin semáforo |
+| `[MKT.50]` | C1 | `totales`: `promos_con_venta`, `paquetes_con_objetivo`, `avance` y `semaforo` globales. El avance global compara sólo las promociones CON objetivo (antes, la tira dividía todos los paquetes entre el objetivo de unas cuantas) | spec: 7 de 16, no 12 de 16 |
+| `[MKT.49]`–`[MKT.50]` | C3 | `/mkt/ranking`: barra y % en verde/rojo con la palabra para lector de pantalla; renglón **Total** al pie de la tabla (del servidor; la búsqueda no lo cambia y lo dice); métrica «Promociones que vendieron»; avance por sucursal en el detalle; PDF con el semáforo escrito bajo el % y el renglón Total | `check:pantalla mkt-ranking` 0 fallas; specs del PDF |
+
+**Pruebas:** ranking 124 (+9); view 52. Mutación (umbral `>`, avance global con todos los paquetes, sin restar la re-factura) → 6 rojos; restaurado → verde.
+
+**NO MEDIDO:** la pantalla viva (local o prod) y el tiempo del incentivo con un incentivo real (no hay ninguno). Con nivel C: los colores salen de `--ok-soft-fg`/`--bad-soft-fg` (texto) y `--ok-fg`/`--bad-fg` (barra), que la tabla de contraste da como aptos para texto y relleno respectivamente; sin captura.
+
+## 6p. `[MKT.51]`–`[MKT.52]` — semanas clicables, rango libre y objetivo editable por renglón (2026-11-26/27, C1–C3)
+
+**Pedido (PM, puntos 3 y 4):** «números de semana clicables y rango libre de fechas»; «objetivo editable en todo el ranking». Decisiones tomadas con la recomendación (**pendientes de ratificar por el PM**): D1 objetivo de un rango = semanal × días ÷ 7; D2 el total no se reparte, se edita por renglón (sucursal × canal × ruta, la llave con que se guarda); D3 tira de 8 semanas y rango máximo de **31 días** (no 92: medido abajo).
+
+| Item | Capa | Pieza | Verificado con |
+|---|---|---|---|
+| `[MKT.51]` | C1 | `resolverPeriodo` / `periodoDeSemana` / `factorObjetivo` (`mkt-ranking.logic.ts`); `venta()` acepta `{desde, hasta}`, prorratea el objetivo (redondeo a un decimal por renglón) y toma el automático de las 4 semanas previas a la semana en que empieza el rango | spec: 10 días → × 10/7; [negativas] invertido, futuro, 32 días, fecha imposible (400 con su mensaje) |
+| `[MKT.51]` | C2 | `GET venta?desde=&hasta=`: el controlador revisa la FORMA (las dos fechas, AAAA-MM-DD); el significado, el servicio. **Escrito por el dev** (modo aprendizaje), revisado | `mkt-ranking.controller.spec.ts` (4, con 2 negativas) |
+| `[MKT.52]` | C1 | `por_participante` en cada promoción: sucursal × canal × ruta con paquetes, objetivo del periodo, semanal, `fijo`, avance y semáforo | spec de `venta()` con objetivos fijos y una ruta vecinal |
+| `[MKT.51]`–`[MKT.52]` | C3 | Tira S40…S47 con «hoy»; «Rango de fechas» (calendario de rango, dice los días y bloquea > 31); el detalle de la promo trae «Objetivos» editables por renglón (gris = automático) que guardan SÓLO lo cambiado con `PUT promos/:id/objetivos` (actualiza por llave, no borra otros) | `ngc` 0 errores · `check:pantalla mkt-ranking` 0 fallas · view 52 |
+
+**D3 medido en prod (sólo lectura, 2026-11-26, la consulta principal de `venta`, fría / caliente):** 7 días 2.8 s / 0.4 s · 28 días 7.9 s / 1.5 s · 92 días 10.5 s / 5.9 s. No cumple < 3 s: máximo 31 días. **La primera consulta de un mes tarda ~8 s** (declarado; acelerarlo pide una venta resumida, otra fase).
+
+**Pruebas:** ranking 136 (+12); view 52. Mutación (factor siempre 1, máximo + 1) → 4 rojos; restaurado → verde.
+
+**Corrección del bloque A:** `327f2d333` dejó la pantalla sin compilar (las filas por zona del detalle no declaraban `avance`/`semaforo`; vitest y `check:pantalla` no tipan plantillas, `ngc` sí). Arreglado en este bloque; desde aquí `ngc` va antes de cada commit con pantalla.
+
+**NO MEDIDO:** la pantalla viva; la escritura de objetivos desde el detalle contra base real con el payload de la pantalla (regla 13: el endpoint es el de siempre, probado en `[MKT.23]`, pero este payload por ruta no se ejerció); el tiempo de `venta()` completo con rango en prod.
+
+## 6q. `[MKT.53]`–`[MKT.54]` — reporte para el proveedor con columnas a elegir y % por sucursal (2026-11-27, C3)
+
+**Pedido (PM, puntos 9 y 10):** «reporte de % vendido por sucursal»; «reportes para proveedor totalmente editables», que el dev aclaró: *en PDF, que quien lo saca elija qué campos aparecen, cada campo como una casilla que se pone o se quita*.
+
+**Sin servidor:** todo lo necesario ya viaja en `venta()` (proveedor, paquetes, objetivo, avance y semáforo por promoción y por sucursal). «% vendido por sucursal» tiene dos lecturas y las dos son columnas: **Avance** (paquetes ÷ objetivo de la sucursal, con semáforo; marcada por defecto) y **% del total** (qué parte de la promo vendió esa sucursal).
+
+| Item | Pieza | Verificado con |
+|---|---|---|
+| `[MKT.53]` | `mkt-reporte-proveedor.ts` (puro): catálogo de 13 columnas con su detalle y ayuda; `armarReporte` (filas por promoción o por promoción × sucursal, columnas en el orden del catálogo, renglón Total; el total de un proveedor no lleva semáforo porque el umbral es del servidor) | spec: 7 casos, con negativas (columna que no aplica al detalle no sale; sin objetivo no hay avance ni semáforo; sin dinero = «sin dato» y el total dice «al menos») |
+| `[MKT.54]` | `/mkt/ranking` → «Reporte para proveedor»: proveedor (o todos / sin proveedor), detalle, casillas de columnas («las de siempre» para volver), conteo previo y «Generar PDF» (`pdfReporteProveedor`; horizontal con más de 6 columnas). La elección se recuerda en el navegador (sólo comodidad, con try/catch) | `ngc` 0 errores · `check:pantalla` 0 fallas y 0 avisos · view 59 |
+
+De paso: se quitaron los `title` del semáforo (bloque A): la palabra ya iba para lector de pantalla y el % se ve (aviso TBL de la compuerta).
+
+**NO MEDIDO:** la pantalla viva y el PDF impreso (nivel C: no se vio renderizado).
+
+## 6r. `[MKT.56]` — la mecánica de cada promoción, derivada del nombre (2026-11-27, C1–C3)
+
+**Pedido (PM, punto 7):** «clasificar promociones»; el dev: «busca en los Excel cómo lo manejan». **Hallazgo** (Excel de la máquina, sólo lectura, sin copiar datos): clasifican en dos niveles: el **tipo de apoyo** (columna RECURSO del control de apoyos: Promoción, Descuento, Apoyo, Bono, Degustación, Precio bajo, Folleto…) y la **mecánica**, que sólo vive en el texto. Esta entrega es la mecánica (D.2a, sin migración); el tipo de apoyo va aparte (D.2b, se captura en la alta).
+
+| Capa | Pieza | Verificado con |
+|---|---|---|
+| C1 | `mecanicaDePromocion` + `MECANICA_TEXTO` en `libs/contracts/src/http/codigo-simbolico.contract.ts` (junto a `esCodigoSimbolico`: una regla para servidor y pantallas). 8 clases; lo más específico primero; `sin_clasificar` nunca se adivina | **Prod (sólo lectura, 2026-11-27), las 233 promociones del universo:** compra y te regalan 185 · combo 9 · bonificación 1 en N 8 · monto mínimo 6 · pegado 6 · 2×1/3×2 5 · precio especial 2 · **sin clasificar 12** (casi todas no son promociones: reciclaje, descontinuado, IEPS) → **221 de 233 (94.8 %)**; la regla del archivo da los mismos conteos que el borrador. Spec: 8 casos + negativas («60X90» no es 3×2; lo que no es promoción queda sin clasificar) |
+| C1 | `venta()` manda `tipo_mecanica` por promoción (no `mecanica`: en este módulo ese nombre ya es el TEXTO de la promo) | spec de `venta()` |
+| C3 | Ranking: filtro «Todas las mecánicas» con su cuenta (en pantalla; el total de la semana no cambia y lo dice; va en los filtros del PDF); la mecánica en el detalle; columna opcional «Mecánica» en el reporte para proveedor | view 60 · `ngc` 0 · `check:pantalla` 0 fallas |
+
+**Lección:** un `node -e` entre comillas dobles se comió `$event` y dejó la plantilla con `mecanica.set( || null)`; `ngc` y `check:pantalla` dieron 0 y **sólo la prueba del componente (JIT) lo vio**. Desde aquí, la spec del componente va siempre junto a `ngc`.
+
+**NO MEDIDO:** la pantalla viva. **Abierto para el PM:** ¿el ranking incluye también los DESCUENTOS y BONOS del control de apoyos (no tienen código en Kepler) o sólo promociones con código?
+
+## 6s. `[MKT.58]`–`[MKT.59]`, `[MKT.64]`, `[MKT.70]`–`[MKT.71]` — las vistas, el reporte armable, «sin venta», y el objetivo global (2026-12-01 al 04, C0–C3)
+
+**Pedidos (dev):** las vistas de Promociones de la maqueta del 2026-12-01 (Activas · Vigentes · No activas · Vendedores); «que el reporte sea editable 100 %»; «revisa que estés jalando a los vendedores aunque no vendan, pero que estén ahí»; «al seleccionar una promoción, modificar ahí mismo los objetivos»; «agreguemos un objetivo global» (eligió **aparte de los renglones** sobre «repartirlo»); «un formato más limpio».
+
+| Capa | Pieza | Verificado con |
+|---|---|---|
+| C0 | `[MKT.71]` migración `20261204124625_mkt71_objetivo_global_promo`: `commercial.mkt_ranking_promos.objetivo_global_semanal` numeric(12,2) NULL + CHECK 0 < x ≤ 1,000,000. Generada con el script, idempotente. Prod antes (sólo lectura): 2 renglones en la tabla, 2 promociones con 11 objetivos. **Aplicada sólo en local** | `mkt-objetivo-global.db.spec` contra Postgres (migración ×2, guardar/leer la fila, CHECK, quitar) |
+| C1 | `[MKT.58]` `esPiso`/`claveVendedorKepler`: el mostrador sin vendedora se carga al PISO de la tienda (antes no se cargaba a nadie). «Sin venta en su canal»: `mkt-plantilla-ruta.logic.ts` (plantilla vecinal = rutas asignadas con clave de Kepler; camionetas = configuración de comisiones menos las que ya son vecinales; «sin venta» sólo si no hay ni un ticket en NINGÚN canal; si vendió por otro, se dice dónde). `[MKT.64]` `cajasDeProductos`. `[MKT.71]` en `armarRankings`: sin filtros manda el global (prorrateado como los renglones); con filtro de canal/sucursal/zona, la suma de los renglones; la respuesta trae `objetivo_fuente`, `objetivo_renglones`, `objetivo_global_semanal` | `mkt-plantilla-ruta.spec`, `mkt-objetivo-global.spec`, `mkt-cajas-producto.spec`; mutaciones en rojo |
+| C2 | `[MKT.58]` `GET venta/complemento`: no activas con su última venta, actividad de TODOS los vendedores, `vendedores_sin_venta` y `plantilla_rutas` (`null` = no se pudo leer, nunca «nadie»). `[MKT.59]` el id de quien firma sale de `sub` del token (antes `created_by` quedaba vacío en acuerdos y objetivos). `[MKT.71]` `PUT promos/:id/objetivo-global` (GESTIONAR; crea el renglón de una promo de Kepler sólo si se fija) | `complemento.spec` (5 de «sin venta»), `venta.spec` (7 del global), `mkt-quien-firma.spec`; el endpoint contra la base local con el payload de la pantalla (750 → fila 750.00; 0/«abc» → 400; sin sesión → 401; vacío → null) |
+| C3 | `[MKT.58]` las cuatro vistas y los grupos «Sin promociones» y «Sin venta en su canal» (sin plantilla en el canal dice «No hay plantilla…», nunca «todos vendieron»). `[MKT.59]` `mkt-reporte.ts`: un solo reporte armado por quien lo saca (secciones, orden, columnas, plantillas; reemplaza `mkt-reporte-proveedor`). `[MKT.64]` columna «Cajas del producto (toda su venta)». `[MKT.70]` «Objetivos» arriba en el panel de la promoción. `[MKT.71]` el global en una tarjeta + pulido (maqueta `docs/maquetas/MKT71-objetivos-panel-pulido.html`, aprobada sin ocultar canales). `check:montos`: cada cifra de dinero dice «con impuestos» y «Del total» pasa a «% de paquetes» (era parte de los paquetes) | `mkt-ranking.component.spec` (monta el componente; 7 del panel), `mkt-reporte.spec`, `mkt-vistas.spec`, `mkt-sin-venta.spec`; `ngc` 0; `check:pantalla` 0; `check:montos` de este archivo 6+1 → 0 (deuda bajada sólo aquí) |
+
+**Medido en prod (sólo lectura):** semana 48 — quien vendió sin promociones ya salía (+12 Sucursales, +4 Telemarketing, +2 Ruta directa); faltaban las camionetas 321 y 322 (sin venta) y la ruta 20005 (vendió 69 tickets, pero no vecinal). La regla real, corrida con esos datos, da exactamente esos 3. La foto del ranking completo con el código del día tardó 12–21 s por semana y canal **sin caché** (en prod hay Redis: NO MEDIDO).
+
+**Lecciones:** (1) `node -e` con comillas invertidas dentro de bash se las come: dos veces dejó texto roto (una regex `^d{4}` que habría rechazado toda fecha). Se escribe el script a archivo. (2) Antes de declarar «sin venta» se busca la venta por TODAS las claves: la 20005 habría salido falsa. (3) Sin plantilla, la pantalla afirmaba «toda la plantilla vendió»: el vacío se distingue del «no hay».
+
+**NO MEDIDO / PENDIENTE:** la migración de `[MKT.71]` en prod (la aplica Edgar o el PM, **antes de soltar**: una pendiente frena el despliegue); el 403 con un rol de sólo VER (no hay usuario así en local); la pantalla a 390 px; el tiempo con caché en prod. **Ajeno al cambio:** `layout-multitarea.spec` 19 rojas por `sinMarco` ([ICR.M22]); `check:montos` rojo por monitoreo vecinal y pagos de viaje.
+
 ## 7. Pendiente / abierto
 
 - `[MKT.29]` **Incentivos con canal Rutas** sin las camionetas (`resultadoIncentivo` lee sólo `v_kepler_sales_lines`/`mv_kepler_sales_daily`). Y pasar a Comercial los conflictos de captura de §6j.
