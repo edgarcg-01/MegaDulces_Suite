@@ -16,6 +16,10 @@
   ampliarle el margen de escritura para poner al día el rezago, **no se enteró**: durante once minutos
   siguió contestando que no había nada que hacer, con **$20,077 de comisiones listas** esperando.
   Ahora también despierta cuando cambia su propia configuración.
+- Ese arreglo salió primero **sin funcionar**, y en silencio: por un permiso de lectura, la parte que vigila
+  la configuración no veía ninguna, así que el sistema seguía dormido igual. Se detectó la misma mañana
+  leyendo lo que el propio sistema publica, y quedó corregido y comprobado en producción (CB.62.32): se
+  movió un margen de escritura sin reiniciar nada y el registro arrancó solo 41 segundos después.
 - Con eso corriendo, el sistema registró solo en Kepler, en una mañana, **176 comisiones por
   $26,481.45** repartidas en 28 documentos — y los 28 quedaron con su cuenta por pagar en cero, que es
   la prueba de que cada pago aplicó completo.
