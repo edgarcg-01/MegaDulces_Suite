@@ -35,6 +35,7 @@ function montar(permisos: Permission[], admin = false) {
         { path: 'finanzas/cartera', component: Vacio },
         { path: 'finanzas/cartera/dia', component: Vacio },
         { path: 'finanzas/cartera/por-autorizar', component: Vacio },
+      { path: 'finanzas/cartera/limites', component: Vacio },
         { path: 'finanzas/cobranza', component: Vacio },
         { path: 'finanzas/carteras', component: Vacio },
       ]),
@@ -51,12 +52,14 @@ const TODO = [Permission.FINANCE_RECEIVABLES_VER, Permission.FINANCE_COLLECTIONS
 describe('[CXC.26] CarteraSegmentsComponent', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  // `[GP.A.4]` (093d0de6d) agregó «Por autorizar» (pedidos de telemarketing que esperan a Crédito) con el
-  // MISMO permiso que «Por cliente», a propósito (ver el comentario del componente): son cuatro vistas.
-  it('ofrece las cuatro vistas cuando la persona tiene los dos permisos', () => {
+  // `[GP.A.4]` (093d0de6d) agregó «Por autorizar» (pedidos de telemarketing que esperan a Crédito) y
+  // `[GP.A.3.e]` agregó «Sin límite» (a quién le falta el límite capturado en Kepler), los dos con el
+  // MISMO permiso que «Por cliente», a propósito (ver el comentario del componente): son cinco vistas.
+  it('ofrece las cinco vistas cuando la persona tiene los dos permisos', () => {
     const { cmp } = montar(TODO);
     expect(cmp.opciones().map((o) => o.value)).toEqual([
-      '/finanzas/cartera', '/finanzas/cartera/dia', '/finanzas/cartera/por-autorizar', '/finanzas/cobranza',
+      '/finanzas/cartera', '/finanzas/cartera/dia', '/finanzas/cartera/por-autorizar',
+      '/finanzas/cartera/limites', '/finanzas/cobranza',
     ]);
   });
 
@@ -71,6 +74,14 @@ describe('[CXC.26] CarteraSegmentsComponent', () => {
     await router.navigateByUrl('/finanzas/cartera/dia');
     // El defecto original devolvía '/finanzas/cartera' acá.
     expect(cmp.actual()).toBe('/finanzas/cartera/dia');
+  });
+
+  it('⛔ en /finanzas/cartera/limites marca «Sin límite», NO «Por cliente»', async () => {
+    const { cmp, router } = montar(TODO);
+    await router.navigateByUrl('/finanzas/cartera/limites');
+    // `[GP.A.3.e]` La ruta nueva es un caso más de la MISMA trampa que creó este spec:
+    // '/finanzas/cartera' es prefijo suyo y con `find(startsWith)` encendería «Por cliente».
+    expect(cmp.actual()).toBe('/finanzas/cartera/limites');
   });
 
   it('en /finanzas/cartera marca «Por cliente»', async () => {
@@ -97,14 +108,16 @@ describe('[CXC.26] CarteraSegmentsComponent', () => {
     expect(cmp.opciones().map((o) => o.value)).toEqual(['/finanzas/cobranza']);
   });
 
-  it('«Por día» y «Por autorizar» viajan con «Por cliente»: mismo permiso', () => {
+  it('«Por día», «Por autorizar» y «Sin límite» viajan con «Por cliente»: mismo permiso', () => {
     const { cmp } = montar([Permission.FINANCE_RECEIVABLES_VER]);
-    expect(cmp.opciones().map((o) => o.value)).toEqual(['/finanzas/cartera', '/finanzas/cartera/dia', '/finanzas/cartera/por-autorizar']);
+    expect(cmp.opciones().map((o) => o.value)).toEqual([
+      '/finanzas/cartera', '/finanzas/cartera/dia', '/finanzas/cartera/por-autorizar', '/finanzas/cartera/limites',
+    ]);
   });
 
-  it('el admin ve las cuatro aunque su mapa de permisos esté vacío', () => {
+  it('el admin ve las cinco aunque su mapa de permisos esté vacío', () => {
     const { cmp } = montar([], true);
-    expect(cmp.opciones()).toHaveLength(4);
+    expect(cmp.opciones()).toHaveLength(5);
   });
 
   it('navegar al segmento ya activo no dispara una navegación', async () => {
