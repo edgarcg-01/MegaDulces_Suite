@@ -2,9 +2,13 @@ import type { Knex } from 'knex';
 // `[CB.62.11b]` Sólo el TIPO: `terminar-gasto-de-finanzas` importa de acá, y un import de valor haría ciclo.
 import type { GastoDeFinanzas } from './terminar-gasto-de-finanzas';
 import {
-  armarComisionesKepler, bloquesDeTarjeta, cruzarConGastos, cruzarConKepler, gruposPorDiaDeVenta, resolverBloque, CUENTA_COMISION, MOTIVO_SIN_DEPOSITO,
-  type CargoTarjeta, type DepositoKepler, type PagoKeplerCapturado, type PlanComisionesKepler, type PlantillaComisiones, type RenglonDescarga, type RenglonGastoCapturado,
+  armarComisionesKepler, bloquesDeTarjeta, cruzarConGastos, cruzarConKepler, gruposPorDiaDeVenta, resolverBloque, terminalesConocidas, CUENTA_COMISION, MOTIVO_SIN_DEPOSITO,
+  type CargoTarjeta, type DepositoKepler, type OrigenDelDia, type PagoKeplerCapturado, type PlanComisionesKepler, type PlantillaComisiones, type RenglonDescarga, type RenglonGastoCapturado,
+  type TerminalConocida,
 } from './comisiones-kepler.armador';
+// `[CB.62.38]` El corte, desde su pieza propia: la consulta lo necesita para saber si el documento de
+// Finanzas de esa fecha todavia frena el dia o ya es una anomalia que se reporta.
+import { dialDeD3Cierra } from './comisiones-kepler.corte';
 
 /**
  * `[CB.62]` C2 (sólo lectura) — **La propuesta del día: qué comisiones de la descarga del banco irían a Kepler.**
@@ -68,6 +72,13 @@ export interface CargoPropuesta {
 export interface DiaPropuesta {
   sucursal: string;
   dia_venta: string;
+  /**
+   * `[CB.62.33]` **De dónde salió `dia_venta`.** `deposito`: del `U-A-5` de la sucursal, y entonces ES el día de
+   * venta. `terminal`: la sucursal la dijo la terminal y la fecha es **la del cargo en el banco** — el día de
+   * venta no se conoce y el documento no lo afirma. Se publica para que la pantalla no muestre como medido lo
+   * que se derivó.
+   */
+  origen: OrigenDelDia;
   acreedor: string;
   /** El banco de la cuenta de sus cargos, por nombre (`finance.bank_accounts.bank`), no el código del acreedor. */
   banco: string;
@@ -85,14 +96,24 @@ export interface DiaPropuesta {
   /** Lo que se escribiría: sólo cuando está `lista` (o, para medir, con `armarTodo`). */
   plan: PlanComisionesKepler | null;
   /**
-   * `[CB.62.25]` **La solicitud de Finanzas que este día CONTINÚA**, cuando la hay (`solicitudQueSeContinua`).
+   * `[CB.62.25]` **La solicitud de Finanzas que este día ya tiene**, cuando la hay (`solicitudQueSeContinua`).
    * `null` es el caso normal: el día nace entero y su solicitud la escribe la Suite.
    *
-   * ⛔ Cuando NO es `null`, el escritor **debe saltarse el paso 1** y adoptar este folio: su escritor de
-   * solicitudes es idempotente por la **marca de la Suite**, que las de Finanzas no traen, así que escribiría
-   * una **segunda** solicitud para el mismo día. Por eso el folio viaja con el día y no se vuelve a deducir.
+   * ⭐⭐ `[CB.62.36]` **Cambió de sentido el 2026-12-04, con D1 y D2 firmadas.** Antes decía «adoptá este
+   * folio en vez de escribir el tuyo». Hoy dice **«ese día tiene además un documento ajeno»**: la Suite
+   * escribe igual el suyo, con su plantilla, y el folio viaja para dos cosas que no son adoptarlo —
+   * levantar el candado del armado (`esLaQueSeContinua`) y **nombrarlo** en la bitácora, para que no quede
+   * una provisión abierta en silencio.
    */
   continuar: { folio: string } | null;
+
+  /**
+   * `[CB.62.38]` **Los documentos que Finanzas tiene de esa fecha y que no casan con estos cargos.**
+   * `null` es el caso normal. Cuando los hay y el día es ANTERIOR al corte de su cuenta, frenan el día
+   * (siguen siendo atraso de Finanzas); cuando es POSTERIOR, el día se escribe igual y estos folios son
+   * **la anomalía que se reporta**, con nombre, en la bitácora — no un silencio.
+   */
+  ajenos_del_dia: string[] | null;
   /**
    * `[CB.62.4]` La plantilla que se copió del último gasto real de esa sucursal con ese banco (acreedor,
    * proyecto, departamento, referencia…). Se PUBLICA porque el escritor la necesita entera.
@@ -178,7 +199,7 @@ type Db = Knex | Knex.Transaction;
  */
 export function candadosDelDia(
   cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_pago' | 'kepler_gasto'>[], capturasDelDia: readonly string[],
-): { estado: 'ya_en_kepler' | 'parcial'; motivos: string[] } | null {
+): { estado: 'ya_en_kepler' | 'parcial'; motivos: string[]; soloPorFecha?: true } | null {
   const capturados = cargos.filter((c) => c.kepler_pago).length;
   const comisiones = cargos.filter((c) => c.tipo === 'comision');
   const enGasto = comisiones.filter((c) => c.kepler_gasto).length;
@@ -193,23 +214,32 @@ export function candadosDelDia(
       ],
     };
   }
+  // ⭐⭐ `[CB.62.38]` **Éste es el único de los tres que cambia de sentido con el corte.** Los dos de arriba
+  // frenan porque escribir DUPLICARÍA un pago o un gasto, y eso vale siempre. Éste frena sólo porque Finanzas
+  // tiene *algún* documento de esa fecha que ni siquiera casa en importe — y después del corte eso ya no es
+  // «el día está tomado», es **una anomalía que se reporta** (D3: «finanzas ya no se encarga de esto, sólo
+  // observa»). Por eso sale marcado: quien conozca la fecha de corte de la cuenta decide si frena.
   if (capturasDelDia.length) {
-    return { estado: 'parcial', motivos: [`Finanzas ya tiene de ese día ${capturasDelDia.join(', ')} con otros importes: se revisa, no se escribe encima`] };
+    return {
+      estado: 'parcial', soloPorFecha: true,
+      motivos: [`Finanzas ya tiene de ese día ${capturasDelDia.join(', ')} con otros importes: se revisa, no se escribe encima`],
+    };
   }
   return null;
 }
 
 /**
- * `[CB.62.25]` **La solicitud de Finanzas que se CONTINÚA en vez de frenarse.**
+ * `[CB.62.25]` **La solicitud de Finanzas que hay de ese día, y que no lo frena.**
  *
  * ⭐ Es el único caso en que «ya hay un documento de Finanzas» no significa «no se escribe encima». Una
- * solicitud `X-A-15` es una **provisión abierta**: su gasto `X-A-10` no compite con ella, la **cierra**
- * (`KeplerGastoSinkAdapter` la clona y la deja en `F` con saldo 0, y es idempotente por esa solicitud).
- * Escribirle su gasto no duplica nada: **completa el documento que alguien dejó a medias**.
+ * solicitud `X-A-15` es una **provisión abierta**: no es un gasto, así que no compite con el nuestro.
  *
- * ⛔ Pero el escritor de la solicitud es idempotente **por la marca de la Suite**, y las de Finanzas no la
- * traen: si se deja pasar el día sin decir cuál adoptar, el paso 1 escribe una **segunda** solicitud. Por eso
- * esta función no devuelve «sí, pasá»: devuelve **cuál folio adoptar**, y quien no lo use no puede continuar.
+ * ⭐⭐ `[CB.62.36]` **Lo que se hace con ese folio cambió el 2026-12-04 (D1 y D2).** Hasta entonces se
+ * **adoptaba**: el escritor se saltaba el paso 1 y le escribía el gasto a la solicitud ajena. Eso resultó ser
+ * la causa de dos esperas —medido en prod: de los 4 días detenidos, **3 esperaban a una solicitud que no es
+ * nuestra**, una con un renglón sin proyecto ni departamento y dos que cambiaron en Kepler después de que la
+ * Suite las leyera—. Con D1 nadie captura comisiones, así que **la Suite escribe la suya** y el folio ajeno
+ * sólo sirve para no matar el día en el armado y para **nombrarlo** en la bitácora.
  *
  * Cuatro condiciones, y si falla UNA devuelve `null` (cerrado por defecto):
  *   1. **ningún** cargo del día tiene su `X-D-26` — si ya hay pagos, el día no está intacto;
@@ -302,6 +332,67 @@ async function plantillas(db: Db, pares: { sucursal: string; acreedor: string }[
   return out;
 }
 
+/** Cuántos días atrás se mira para saber de qué sucursal es cada terminal. */
+export const DIAS_DE_TERMINALES = 120;
+
+/**
+ * Cuánto vale el mapa antes de volver a medirlo. Es memoria del proceso, no una tabla: lo que guarda es
+ * **derivable** y se vuelve a derivar solo. *Medido el 2026-12-04 contra prod: derivarlo cuesta 1,748 ms —
+ * demasiado para colgárselo a cada apertura de la pantalla—, y una terminal cambia de plaza en años.*
+ */
+export const VIDA_DEL_MAPA_MS = 60 * 60 * 1000;
+const mapaGuardado = new Map<string, { en: number; mapa: Map<string, TerminalConocida> }>();
+
+/** Para las pruebas y para un ops que quiera forzar la próxima medición. */
+export function olvidarTerminales(): void { mapaGuardado.clear(); }
+
+/**
+ * `[CB.62.33]` **Qué sucursal es cada terminal**, derivado de los bloques que su propio depósito ya resolvió en
+ * una ventana ANCHA, no en el periodo que la pantalla esté mirando.
+ *
+ * ⛔ No se deriva del periodo consultado: un mes corto deja terminales con dos o tres casos, y entonces la
+ * pantalla y el automatismo —que mira 180 días— decidirían distinto sobre el mismo cargo. La ventana es del
+ * dato, no de lo que el usuario abrió.
+ *
+ * ⛔ Y no se guarda en una tabla: es un hecho derivable del ODS y de la descarga, y una copia es una cosa más
+ * que mantener (regla principal del proyecto).
+ */
+export async function terminalesDeLaVentana(
+  db: Db, tenantId: string, cuentas: readonly string[], hasta: string, acreedorDe: ReadonlyMap<string, string>,
+  dias: number = DIAS_DE_TERMINALES,
+): Promise<Map<string, TerminalConocida>> {
+  if (!cuentas.length) return new Map();
+  const llave = `${tenantId}|${hasta}|${dias}|${[...cuentas].sort().join(',')}`;
+  const guardado = mapaGuardado.get(llave);
+  if (guardado && Date.now() - guardado.en < VIDA_DEL_MAPA_MS) return guardado.mapa;
+  const lineas: RenglonDescarga[] = (await db.raw(`
+    SELECT l.id::text AS id, ba.account_label AS cuenta, to_char(l.movement_date, 'YYYY-MM-DD') AS fecha, l.seq,
+           l.concept AS concepto, l.amount_in::float AS entra, l.amount_out::float AS sale
+      FROM finance.bank_statement_lines l JOIN finance.bank_accounts ba ON ba.id = l.bank_account_id
+     WHERE l.tenant_id = ? AND ba.account_label = ANY(?) AND l.movement_date BETWEEN ?::date - ?::int AND ?::date`,
+  [tenantId, [...cuentas], hasta, dias, hasta])).rows
+    .map((r: RenglonDescarga) => ({ ...r, seq: Number(r.seq), entra: Number(r.entra), sale: Number(r.sale) }));
+  if (!lineas.length) return new Map();
+  const depositos: DepositoKepler[] = (await db.raw(`
+    SELECT sucursal, folio, account_label AS cuenta, importe::float AS importe, to_char(fecha_valor, 'YYYY-MM-DD') AS fecha, coalesce(concepto, '') AS concepto
+      FROM analytics.kepler_bank_movements
+     WHERE doc_tipo = 'U-A-5' AND signo > 0 AND account_label = ANY(?) AND fecha_valor BETWEEN ?::date - ?::int AND ?::date + 3`,
+  [[...cuentas], hasta, dias + 3, hasta])).rows
+    .map((r: DepositoKepler) => ({ ...r, importe: Number(r.importe) }));
+  const { bloques } = bloquesDeTarjeta(lineas);
+  const votos: { cuenta: string; terminal: string; sucursal: string }[] = [];
+  for (const b of bloques) {
+    // Sin terminales: el mapa se deriva SÓLO de lo que el depósito de la sucursal probó. Alimentarlo con sus
+    // propias conclusiones lo volvería un eco (el denominador saldría del numerador).
+    const r = resolverBloque(b, depositos, acreedorDe);
+    if ('motivo' in r || r.origen !== 'deposito') continue;
+    votos.push({ cuenta: b.deposito.cuenta, terminal: b.deposito.terminal, sucursal: r.sucursal });
+  }
+  const mapa = terminalesConocidas(votos);
+  mapaGuardado.set(llave, { en: Date.now(), mapa });
+  return mapa;
+}
+
 /**
  * `armarTodo` es para la sombra: arma también los días que Finanzas ya capturó (sin cambiarles el estado) para
  * compararlos con lo que capturó. El servicio no lo usa.
@@ -313,14 +404,20 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   const ods = (await db.raw(`SELECT to_regclass('kepler_ods.kdm1') AS kdm1, to_regclass('kepler_ods.kdm6') AS kdm6, to_regclass('analytics.kepler_bank_movements') AS kbm`)).rows[0];
   if (!ods?.kdm1 || !ods?.kdm6 || !ods?.kbm) return vacia(false, 'Sin el ODS de Kepler en esta base: no se puede saber qué está capturado.');
 
-  const filas: (RenglonDescarga & { banco: string })[] = (await db.raw(`
+  const filas: (RenglonDescarga & { banco: string; corte: string | null })[] = (await db.raw(`
     SELECT l.id::text AS id, ba.account_label AS cuenta, ba.bank AS banco, to_char(l.movement_date, 'YYYY-MM-DD') AS fecha, l.seq,
-           l.concept AS concepto, l.amount_in::float AS entra, l.amount_out::float AS sale
+           l.concept AS concepto, l.amount_in::float AS entra, l.amount_out::float AS sale,
+           to_char(ba.comisiones_kepler_desde, 'YYYY-MM-DD') AS corte
       FROM finance.bank_statement_lines l JOIN finance.bank_accounts ba ON ba.id = l.bank_account_id
      WHERE l.tenant_id = ? AND l.movement_date BETWEEN ?::date AND ?::date AND ba.account_label IS NOT NULL`, [tenantId, desde, hasta])).rows
-    .map((r: RenglonDescarga & { banco: string }) => ({ ...r, seq: Number(r.seq), entra: Number(r.entra), sale: Number(r.sale) }));
+    .map((r: RenglonDescarga & { banco: string; corte: string | null }) => ({ ...r, seq: Number(r.seq), entra: Number(r.entra), sale: Number(r.sale) }));
   const lineas: RenglonDescarga[] = filas;
   const bancoDe = new Map(filas.map((r) => [r.cuenta, t(r.banco) || r.cuenta]));
+  // ⭐⭐ `[CB.62.38]` La fecha de corte de cada cuenta, para que el candado de «Finanzas tiene un documento de
+  // ese día» deje de frenar después de ella. ⛔ Sale del SQL como **texto** a propósito: leída como columna
+  // `date`, `pg` la entrega como objeto `Date` y compararla con `'2026-11-17' < String(fecha)` da `'2' < 'T'`
+  // — exactamente el defecto que `fechaDelDial` documenta y que dejó a TODA cuenta sin poder escribir.
+  const diales = new Map(filas.map((r) => [r.cuenta, { account_label: r.cuenta, comisiones_kepler_desde: r.corte ?? null }]));
   const conceptoDe = new Map(filas.map((r) => [r.id, t(r.concepto)]));
   const subida = (await db.raw(`SELECT to_char(max(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS en FROM finance.bank_statement_files WHERE tenant_id = ?`, [tenantId])).rows[0]?.en ?? null;
   const descarga = { hasta: filas.length ? filas.map((r) => r.fecha).sort().at(-1)! : null, subida_en: subida };
@@ -386,7 +483,8 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
        AND c9 BETWEEN ?::date - 3 AND ?::date + 3`, [cuentas, f0, f1])).rows
     .map((r: PagoKeplerCapturado) => ({ ...r, importe: Number(r.importe) }));
 
-  const { grupos, sinResolver } = gruposPorDiaDeVenta(bloques, (b) => resolverBloque(b, depositos, acreedorDe));
+  const terminales = await terminalesDeLaVentana(db, tenantId, cuentas, f1, acreedorDe);
+  const { grupos, sinResolver } = gruposPorDiaDeVenta(bloques, (b) => resolverBloque(b, depositos, acreedorDe, terminales));
   const sucursalDe = new Map<string, string>();
   for (const g of grupos) for (const c of g.cargos) sucursalDe.set(c.id, g.sucursal);
   const enKepler = cruzarConKepler(todos.map((c) => ({ ...c, sucursal: sucursalDe.get(c.id) })), pagos);
@@ -477,16 +575,30 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
     // `[CB.62.25]` ⛔ Se calcula ANTES del candado y se publica siempre, aunque el día termine frenado: es lo
     // que distingue «incompleto» de «equivocado», y la pantalla lo necesita para no ofrecer borrar lo que está bien.
     const continuar = solicitudQueSeContinua(cargos);
-    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio } : null };
+    // `[CB.62.38]` Los documentos que Finanzas tiene de esa fecha y que NO casan con estos cargos. Se publican
+    // siempre, frenen o no: después del corte el día se escribe igual, y entonces son la anomalía que se reporta.
+    const capturas = [...(delDia.get(`${g.sucursal}|${g.diaVenta}|${g.acreedor}`) ?? [])];
+    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, origen: g.origen, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio } : null, ajenos_del_dia: capturas.length ? capturas : null };
     const paraMedir = (): PlanComisionesKepler | null => {
       if (!opciones.armarTodo || !p) return null;
       const r = armarComisionesKepler(g, p);
       return r.ok ? r.plan : null;
     };
-    const candado = candadosDelDia(cargos, [...(delDia.get(`${g.sucursal}|${g.diaVenta}|${g.acreedor}`) ?? [])]);
-    // `[CB.62.25]` El único candado que se levanta: una solicitud de Finanzas abierta, sin un solo pago y sin
-    // gasto. No se escribe ENCIMA de ella — se escribe el gasto que la CIERRA, que es el paso que le falta.
-    if (candado && !continuar) return { ...base, ...candado, plan: paraMedir() };
+    const candado = candadosDelDia(cargos, capturas);
+    // ⭐⭐ `[CB.62.38]` **El corte cambia de sentido, y acá es donde se nota.** Hasta hoy, que Finanzas tuviera
+    // CUALQUIER documento de esa fecha frenaba el día para siempre, antes y después del cambio de manos. Con D3
+    // firmada («finanzas ya no se encarga de esto, sólo observa») eso se invierte: **después del corte de su
+    // cuenta, un documento de Finanzas no frena** — el motor escribe lo que falta y la anomalía se reporta con
+    // su folio. ⛔ Sólo se levanta ESTE candado (`soloPorFecha`): los otros dos frenan porque escribir
+    // duplicaría un pago o un gasto, y eso vale antes y después del corte.
+    //
+    // ⭐ La prueba negativa no hace falta inventarla: un día ANTERIOR al corte pasa por acá y después lo apaga
+    // `dialDeD3Cierra` en el escritor, con el motivo «son atraso de Finanzas». El candado se mueve, no se quita.
+    const trasElCorte = !dialDeD3Cierra(cargos, diales);
+    const frena = candado && !(candado.soloPorFecha && trasElCorte);
+    // `[CB.62.25]` Y el otro candado que se levanta: una solicitud de Finanzas abierta, sin un solo pago y sin
+    // gasto. Desde `[CB.62.36]` eso NO lleva a adoptarla: lleva a escribir la nuestra y a nombrar la suya.
+    if (frena && !continuar) return { ...base, ...candado, plan: paraMedir() };
     if (!p) return { ...base, estado: 'rechazada', motivos: ['Sin un gasto de comisiones anterior de esta sucursal y banco del cual copiar la plantilla'], plan: null };
     const r = armarComisionesKepler(g, p);
     return r.ok ? { ...base, estado: 'lista', motivos: [], plan: r.plan } : { ...base, estado: 'rechazada', motivos: r.motivos, plan: null };

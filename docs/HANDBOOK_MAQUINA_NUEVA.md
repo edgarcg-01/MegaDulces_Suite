@@ -49,8 +49,8 @@ Capacitor + Dexie (vendor mobile) · Nx + Docker + Railway.
 
 | Herramienta | Versión | Nota |
 |---|---|---|
-| **Node.js** | `>=20 <21` | Fijado en `engines` de `package.json`. Usá `nvm` (o `nvm4w` en Windows). |
-| **npm** | 10+ | Viene con Node 20. |
+| **Node.js** | **22 LTS** — `.node-version` = `22.23.4` | Es el Node del CI (`node-version: 22` en los 3 workflows) y el de la imagen de prod (`node:22-bookworm-slim`). `engines` acepta también 24 porque hay laptops en 24, pero **lo único que se verifica corre en 22**. |
+| **npm** | 10+ | Viene con Node 22. |
 | **Docker Desktop** | reciente | Para el stack local (Postgres 5432 + pgvector 5433 + Redis 6379). |
 | **Git** | 2.40+ | |
 | **VSCode + extensión Claude Code** | — | El flujo del equipo se apoya fuerte en Claude Code (§9). |

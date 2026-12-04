@@ -204,7 +204,9 @@ export function entregasDelDia(
     if (!String(c.cuenta ?? '').trim()) motivos.push(`El cargo ${c.id} no trae cuenta de tesorería`);
     if (c.kepler_pago) motivos.push(`El cargo ${c.id} ya tiene su pago ${c.kepler_pago} en Kepler`);
     // `[CB.62.25b]` Dos exenciones, las dos acotadas a UN folio: el gasto que escribimos nosotros en un retome,
-    // y la solicitud que este día está continuando. Cualquier otro documento sigue frenando el día entero.
+    // y la solicitud de Finanzas que ese día ya tiene. Cualquier otro documento sigue frenando el día entero.
+    // ⭐ `[CB.62.36]`: desde D1/D2 la segunda exención **ya no sirve para adoptarla** —la Suite escribe la
+    // suya— sino para que un documento ajeno no mate el día en el armado. El efecto es el mismo: el día pasa.
     if (c.tipo === 'comision' && c.kepler_gasto
         && !esNuestro(c.kepler_gasto, gastoPropio)
         && !esLaQueSeContinua(c.kepler_gasto, d.continuar)) {

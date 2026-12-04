@@ -583,7 +583,7 @@ export interface PlanComision {
   pagos: { cargo: string; poliza: { fecha: string } }[];
 }
 export interface DiaComision {
-  sucursal: string; dia_venta: string; acreedor: string; banco: string; estado: EstadoDiaComision; motivos: string[];
+  sucursal: string; dia_venta: string; origen: 'deposito' | 'terminal'; acreedor: string; banco: string; estado: EstadoDiaComision; motivos: string[];
   total: number; iva: number; cargos: CargoComision[]; plan: PlanComision | null;
   /** `[CB.62.9]` Lo que el banco depositó ese día por esas terminales. `null` = no se pudo medir, nunca cero. */
   venta: number | null;

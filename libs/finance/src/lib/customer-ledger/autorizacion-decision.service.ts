@@ -24,7 +24,7 @@ import { KeplerAutorizacionPedidoAdapter, type ResultadoEscrituraAutorizacion } 
  *  · `rechazar` / `escalar` no tocan Kepler: el pedido sigue CREADO y la fila nace `registrado`.
  *
  * Candados para escribir (todos): la migración aplicada, el interruptor `autorizacion` encendido en la sucursal
- * (D-A14: encendido = se puede a mano; el automático necesita además un tope del día), y los tres del adaptador
+ * (D-A16: encendido = se puede a mano Y solo; el tope del día es un freno opcional), y los tres del adaptador
  * (`KEPLER_AUTORIZACION_PEDIDOS`, la conexión de la sucursal y el GRANT de GP.A.0d).
  */
 

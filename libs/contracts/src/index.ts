@@ -133,6 +133,8 @@ export * from './http/supplier-visits.contract';
 // [GX.9] Egresos: etiqueta/serie por familia contable (150 activo · 511 compras · 6xx gastos · 702-764 financieros e impuestos).
 // Dato chico (4 entradas): no pega al bundle inicial.
 export * from './http/expense-family.contract';
+// [GZ.3b] El selector de sucursales del reporte de egresos, acotado por el alcance de quien pregunta.
+export * from './http/expense-sucursales.contract';
 // [IG.1] El hermano del lado ingreso: canales de venta (el canal vive en c6, no en la cuenta).
 export * from './http/route-kind.contract';
 export * from './http/sales-channel.contract';

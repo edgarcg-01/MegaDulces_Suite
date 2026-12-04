@@ -209,6 +209,9 @@ spec:
             #   los 12 cargos listos ($611.97) estaban mas atras. Un motor que corre sobre una
             #   ventana que no alcanza al trabajo es indistinguible de uno apagado.
             #   El codigo topa a 180 aunque aca se escriba de mas.
+            #   ⛔ `[CB.62.29]` (2026-12-04): ese techo de 180 era SOLO el de `diasDelAutomatismo`. El
+            #   servicio que lee la propuesta topaba a 45, asi que estos 75 valian 45 y nada lo decia.
+            #   Dos techos distintos para el mismo numero es un numero que miente; ya son 180 los dos.
             - { name: COMISIONES_AUTO_DIAS, value: "75" }
             # `[CB.62.24]` TERMINAR SOLOS LOS GASTOS QUE CAPTURO FINANZAS Y DEJO SIN PAGAR.
             #   ⛔⛔ Dial SEPARADO del de arriba, y a proposito: `generar` arma documentos

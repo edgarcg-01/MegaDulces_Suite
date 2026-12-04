@@ -10,6 +10,8 @@ import { ComisionesKeplerService } from './comisiones-kepler.service';
 import { leerGastoDeFinanzas, type DiaPropuesta, type PropuestaComisiones } from './comisiones-kepler.query';
 // `[CB.62.11b]` La decisión de qué pagos le faltan al gasto de Finanzas vive en su pieza pura, con sus pruebas.
 import { gastoDeFinanzasDelDia, pagosQueFaltan, type GastoDeFinanzas } from './terminar-gasto-de-finanzas';
+// `[CB.62.35]` El freno del reintento (escalera de esperas, tope y a quién espera) vive en su pieza pura.
+import { ESTADO_DECLARADO, TOPE_INTENTOS, escaleraSql, notaDeDiaDeclarado } from './comisiones-kepler.reintento';
 
 /**
  * `[CB.62.4]` C2 — **La Suite escribe en Kepler las comisiones de la terminal que nadie ha capturado.**
@@ -55,6 +57,22 @@ export const TIPO_INTERRUPTOR_COMISIONES = 'comisiones_terminal';
 
 /** Los estados desde los que un día SE PUEDE retomar. `escrito` y `en_duda` no están, a propósito. */
 export const ESTADOS_RETOMABLES = ['pendiente', 'reintento', 'rechazado'] as const;
+
+/** `[CB.62.35]` ¿El día quedó en un estado que se vuelve a intentar solo? */
+export function esRetomable(estado: string | undefined): boolean {
+  return estado !== undefined && (ESTADOS_RETOMABLES as readonly string[]).includes(estado);
+}
+
+/**
+ * `[CB.62.35]` Le pone CITA (`next_at`) al día que queda para reintentar, desde la misma escalera
+ * que la pieza pura. Agotada la escalera el `CASE` devuelve NULL, `make_interval` propaga NULL y
+ * el día queda sin cita: el próximo reclamo lo **declara** en vez de reintentarlo.
+ * ⛔ Si quien llama ya trae su propio `next_at`, manda el suyo.
+ */
+export function conCita(trx: Trx, campos: Record<string, unknown>): Record<string, unknown> {
+  if ('next_at' in campos || !esRetomable(campos['estado'] as string | undefined)) return campos;
+  return { ...campos, next_at: trx.raw(`now() + make_interval(mins => ${escaleraSql()})`) };
+}
 
 /** Un renglón de la bitácora que quedó a medias. */
 export interface DiaEnReintento {
@@ -112,6 +130,7 @@ export function motivoDeNoReclamar(estado: string | undefined): string {
     case 'escrito': return 'Este día ya se escribió en Kepler';
     case 'escribiendo': return 'Otro proceso está escribiendo este día ahora mismo';
     case 'en_duda': return '⛔ Este día quedó EN DUDA: la respuesta de Kepler no volvió. Búscalo en Kepler antes de reintentar';
+    case 'declarado': return '⛔ Este día agotó sus intentos y está DECLARADO: no se reintenta solo, espera a quien dice su nota';
     case undefined: return 'No se pudo reclamar el día y su renglón desapareció: no se intentó escribir';
     default: return `No se pudo reclamar el día (quedó en «${estado}»)`;
   }
@@ -163,65 +182,68 @@ export interface ResultadoTerminarFinanzas {
   resultados: ResultadoGastoDeFinanzas[];
 }
 
-/** El dial de D3 de una cuenta: desde cuándo la escribe la Suite. */
-export interface DialDeCuenta { account_label: string; comisiones_kepler_desde: string | null }
-
 /**
- * ⛔⛔ **La fecha de D3 tal como la devuelve la base, convertida a `YYYY-MM-DD`.**
+ * `[CB.62.36]` **Lo que se deja dicho cuando ese día tenía una solicitud de Finanzas.**
  *
- * `pg` entrega una columna `date` como **objeto `Date`**, no como texto. Esto estaba escrito
- * `String(valor).slice(0, 10)`, que sobre un `Date` da **`'Tue Nov 1'`** — y entonces
- * `'2026-11-17' < 'Tue Nov 1'` es **true** (`'2' < 'T'` en ASCII), así que TODO cargo quedaba como
- * «atraso de Finanzas» y **ninguna cuenta podía escribir jamás**, con un motivo que suena legítimo.
+ * ⛔ La solicitud ajena **no se toca, no se adopta y no se borra**: son provisiones correctas que nadie
+ * convirtió en gasto (`[CB.62.25]`), y borrarlas destruiría trabajo bueno. Pero tampoco puede quedar abierta
+ * **en silencio**: la Suite escribe la suya, y el renglón de la bitácora dice **cuál quedó y quién la cierra**.
+ * Un documento abierto que nadie nombra es exactamente lo que la Ley 0 prohíbe.
  *
- * Lo encontró el canario del 2026-11-26, no una prueba: las 9 de `dialDeD3Cierra` son puras y le
- * pasan strings, así que nunca cruzan la frontera base→código, que es donde estaba el defecto.
- *
- * `toMxDateKey` es el primitivo del repo para esto (ADR-056) y no desplaza el día por zona horaria.
+ * Puro: se prueba sin base y sin Kepler.
  */
-export function fechaDelDial(valor: Date | string | null | undefined): string | null {
-  const k = toMxDateKey(valor);
-  return k || null;
+export function notaDeSolicitudAjena(folio: string, sucursal: string, dia: string): string {
+  return `Finanzas dejó abierta la solicitud ${folio} de ${sucursal}/${dia}: la Suite escribió la SUYA y no tocó esa.`
+    + ` La ajena sigue abierta en Kepler y la cierra el carril del rezago [CB.62.39], no una persona (D3)`;
+}
+
+/** `[CB.62.36]` Le engancha a un motivo la nota de lo ajeno, si la hay. */
+export function conLaAjena(motivo: string, ajena: string | null): string {
+  return ajena ? `${motivo} · ${ajena}` : motivo;
 }
 
 /**
- * ⭐ **D3, el dial que de verdad importa.** ¿Esta cuenta ya pasó a la Suite, y este cargo es posterior al cambio
- * de manos? Devuelve el motivo si no, `null` si pasa. Puro, para probarlo solo.
+ * `[CB.62.38]` **La anomalía que se reporta cuando Finanzas captura DESPUÉS del corte.**
  *
- * Dos reglas, y las dos nacen de lo mismo —no escribir encima de Finanzas—:
- *  - una cuenta **sin fecha** la sigue capturando Finanzas: no se escribe nada de ella;
- *  - un cargo **anterior** a la fecha es atraso de Finanzas, no trabajo de la Suite. Sin esto, encender BBVA 4885
- *    habría escrito también el atraso que Finanzas tiene a medio capturar, que es justo lo que los tres candados
- *    intentan evitar.
+ * Antes del corte, un documento de Finanzas de esa fecha frena el día: es atraso suyo y la Suite no se mete.
+ * Después del corte, D3 dice que Finanzas ya no se encarga — así que ese documento **no frena**, pero tampoco
+ * se traga: el día se escribe y el renglón dice **qué apareció y de qué fecha**. ⚠️ Es lo único de esta fase
+ * que el software no puede impedir (que alguien capture por costumbre), y por eso se avisa en vez de frenarse.
  *
- * ⛔ Un día con cargos de DOS cuentas necesita que las dos hayan pasado: media cuenta no se escribe, porque el
- * gasto es uno solo y no se parte.
+ * `null` cuando no hay nada que reportar: una nota que se escribe siempre no informa nada.
  */
-export function dialDeD3Cierra(
-  cargos: readonly { cuenta: string; fecha: string }[], diales: ReadonlyMap<string, DialDeCuenta>,
+export function notaDeDocumentosAjenos(folios: readonly string[], sucursal: string, dia: string): string | null {
+  const limpios = [...new Set(folios.map((f) => String(f ?? '').trim()).filter(Boolean))];
+  if (!limpios.length) return null;
+  return `⚠️ Después del corte, Finanzas capturó ${limpios.length} documento(s) de ${sucursal}/${dia}`
+    + ` que no casan con estos cargos (${limpios.join(', ')}): la Suite escribió igual y lo reporta (D3)`;
+}
+
+/** `[CB.62.38]` Las dos cosas ajenas de un día —la solicitud y los documentos sueltos— en una sola nota. */
+export function loAjenoDelDia(
+  continuar: { folio: string } | null | undefined, ajenos: readonly string[] | null | undefined,
+  sucursal: string, dia: string,
 ): string | null {
-  for (const cuenta of [...new Set(cargos.map((c) => String(c.cuenta).trim()))]) {
-    const desde = diales.get(cuenta)?.comisiones_kepler_desde ?? null;
-    if (!desde) return `La cuenta ${cuenta} todavía la captura Finanzas: no tiene fecha de cambio de manos (D3)`;
-    const antes = cargos.filter((c) => String(c.cuenta).trim() === cuenta && c.fecha < desde);
-    if (antes.length) return `${antes.length} cargo(s) de la cuenta ${cuenta} son anteriores al cambio de manos (${desde}): son atraso de Finanzas`;
-  }
-  return null;
+  const folio = continuar?.folio ? String(continuar.folio).trim() : '';
+  const sueltos = (ajenos ?? []).filter((f) => String(f ?? '').trim() !== folio);
+  const partes = [
+    folio ? notaDeSolicitudAjena(folio, sucursal, dia) : null,
+    notaDeDocumentosAjenos(sueltos, sucursal, dia),
+  ].filter((x): x is string => Boolean(x));
+  return partes.length ? partes.join(' · ') : null;
 }
+
+// `[CB.62.38]` El corte vive en su propia pieza: desde hoy lo necesitan el escritor Y la consulta,
+// y el mismo primitivo escrito dos veces es el que se olvida de arreglar (ADR-056).
+import { dialDeD3Cierra, fechaDelDial, type DialDeCuenta } from './comisiones-kepler.corte';
+export { dialDeD3Cierra, fechaDelDial } from './comisiones-kepler.corte';
+export type { DialDeCuenta } from './comisiones-kepler.corte';
 
 type Trx = Knex | Knex.Transaction;
 
 @Injectable()
 export class ComisionesKeplerEscritorService {
   private readonly logger = new Logger(ComisionesKeplerEscritorService.name);
-
-  /**
-   * `[CB.62.25]` ¿Puede la Suite continuar una solicitud que capturó Finanzas? Nace **apagado**: escribirle el
-   * gasto a un documento de otra área se enciende después del canario, no por desplegar.
-   */
-  private get continuarSolicitudes(): boolean {
-    return String(process.env.ENABLE_COMISIONES_CONTINUAR_SOLICITUD ?? '').trim() === 'true';
-  }
 
   constructor(
     private readonly tk: TenantKnexService,
@@ -378,8 +400,9 @@ export class ComisionesKeplerEscritorService {
           ...llaveBitacora, cuenta: pagos[0]?.cuenta ?? null, estado: 'pendiente',
           total, iva: gasto.iva, cargos: pagos.length,
         }).onConflict(['tenant_id', 'sucursal', 'dia_venta', 'acreedor']).ignore();
+        const conCampos = conCita(trx, campos);
         await trx('finance.bank_commission_kepler_days').where(llaveBitacora)
-          .update({ ...campos, ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() });
+          .update({ ...conCampos, ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() });
       });
     };
 
@@ -474,40 +497,44 @@ export class ComisionesKeplerEscritorService {
 
     // 1 · La solicitud X-A-15.
     //
-    // `[CB.62.25]` ⛔⛔ **Si el día CONTINÚA una solicitud de Finanzas, se adopta la suya y no se escribe ninguna.**
-    // El escritor de abajo es idempotente por la **marca de la Suite** (`c26`), y una solicitud capturada a mano
-    // no la trae: llamarlo acá escribiría una **segunda** solicitud para el mismo día, que es el duplicado que
-    // todo este módulo existe para evitar. Quién puede adoptarse lo decide `solicitudQueSeContinua`, que falla
-    // cerrada (ni un pago capturado, ningún gasto, una sola solicitud, y que cubra TODAS las comisiones del día).
-    // El gasto del paso 2 la cierra solo: la clona y la deja en `F` con saldo 0.
-    if (d.continuar) {
-      const adoptada = d.continuar.folio;
-      // ⛔ Dial PROPIO y apagado al nacer. Separado de `ENABLE_COMISIONES_AUTO` porque esto no escribe un
-      // documento nuestro: le escribe el gasto a una solicitud que capturó OTRA área. El camino está tipado y
-      // su decisión probada (`solicitudQueSeContinua`, 9 negativas), pero **ninguna prueba lo ejerció contra
-      // una base real**: se enciende después del canario de UN documento, revisado renglón por renglón.
-      if (!this.continuarSolicitudes) {
-        const motivo = `Continuaría la solicitud ${adoptada} de Finanzas, pero ENABLE_COMISIONES_CONTINUAR_SOLICITUD no vale «true»`;
-        await this.anotar(tenantId, e, { estado: 'pendiente', nota: motivo });
-        return { ...base, estado: 'apagado', motivo };
-      }
-      this.logger.log(`[CB.62.25] ${d.sucursal}/${d.dia_venta}: se continúa la solicitud ${adoptada} de Finanzas (no se escribe otra)`);
-      await this.anotar(tenantId, e, { estado: 'escribiendo', solicitud_folio: adoptada, nota: `Continúa la solicitud ${adoptada} de Finanzas` });
-      return await this.desdeLaSolicitud(tenantId, d, e, tope, yaPagados, adoptada);
-    }
+    // `[CB.62.36]` ⛔⛔ **La Suite ya NO adopta la solicitud que capturó Finanzas: escribe la suya.**
+    // Hasta hoy, un día con una solicitud ajena «completa» se continuaba (`[CB.62.25]`), y el gasto del paso 2
+    // la cerraba. Con **D1 y D2 firmadas por Edgar el 2026-12-04** —nadie captura comisiones, las genera el
+    // motor— eso deja de tener sentido y pasa a ser la causa de dos de las esperas:
+    //
+    //   · **E4** — la solicitud `0000208` de la 07 (2026-11-23) trae su **renglón 7 sin proyecto ni
+    //     departamento**, y los otros seis sí; la Suite no puede completarla, así que el día lleva 57 intentos.
+    //     Una solicitud NUESTRA los trae en todos sus renglones (medido: la `0000128` de la 05, 3 de 3).
+    //   · **E2** — las `0000233` (01) y `0000156` (04) **cambiaron en Kepler después de que la Suite las leyó**
+    //     (una de importe, $457.98 → $581.91; la otra de fecha, 28-nov → 30-nov). Un documento que otra persona
+    //     sigue editando no se puede terminar sin carrera: 61 intentos cada uno.
+    //
+    // *Medido en prod el 2026-12-04 (sólo lectura): de los 4 días detenidos, **3 esperan a una solicitud que no
+    // es nuestra** — `kdm1.c26` sin la marca `SUITE SG-`. Control de que el instrumento distingue: desde el
+    // 31-oct hay 238 solicitudes con marca de la Suite contra 1,286 sin ella, en las 9 sucursales.*
+    //
+    // ⚠️ **La ajena no se toca ni se borra** (`[CB.62.25]`: son provisiones correctas que nadie convirtió en
+    // gasto, y borrarlas destruiría trabajo bueno). Se **nombra** en la bitácora con su folio y su dueño, para
+    // que no quede un documento abierto en silencio — Ley 0. Cerrarlas es `[CB.62.39]`, el carril del rezago.
+    const ajena = loAjenoDelDia(d.continuar, d.ajenos_del_dia, d.sucursal, d.dia_venta);
+    if (ajena) this.logger.warn(`[CB.62.36] ${ajena}`);
 
     // Si su marca ya está en el Kepler vivo, el escritor devuelve ese folio y no escribe otra.
-    const rs = await this.solicitudes.entregar({ ...e.solicitud, tope_dia: tope });
+    // `[CB.62.29]` ⭐ `tope_alcance: 'acreedor'` — el tope de ESTE interruptor cuenta las solicitudes al
+    // acreedor banco del día, no todas las de la Suite. Sin eso lo consumían los vales de PGP, que llevan la
+    // misma marca `SUITE SG-`: medido el 2026-12-04, con tope 1 y 2–21 solicitudes de la Suite ya escritas hoy
+    // en cada sucursal, los 22 días listos quedaban frenados y el automatismo publicaba «0 de 16» cada minuto.
+    const rs = await this.solicitudes.entregar({ ...e.solicitud, tope_dia: tope, tope_alcance: 'acreedor' });
     if (rs.estado === 'apagado' || rs.estado === 'rechazado') {
-      await this.anotar(tenantId, e, { estado: rs.estado === 'apagado' ? 'pendiente' : 'rechazado', nota: `Solicitud: ${rs.motivo}` });
+      await this.anotar(tenantId, e, { estado: rs.estado === 'apagado' ? 'pendiente' : 'rechazado', nota: conLaAjena(`Solicitud: ${rs.motivo}`, ajena) });
       return rs.estado === 'apagado' ? { ...base, estado: 'apagado', motivo: `Solicitud: ${rs.motivo}` } : { ...base, estado: 'rechazado', motivo: `Solicitud: ${rs.motivo}` };
     }
     if (rs.estado === 'en_duda') {
-      await this.anotar(tenantId, e, { estado: 'en_duda', nota: `Solicitud en duda: ${rs.motivo}` });
+      await this.anotar(tenantId, e, { estado: 'en_duda', nota: conLaAjena(`Solicitud en duda: ${rs.motivo}`, ajena) });
       return { ...base, estado: 'en_duda', motivo: `Solicitud en duda: ${rs.motivo}` };
     }
     const solicitud = rs.folio;
-    await this.anotar(tenantId, e, { estado: 'escribiendo', solicitud_folio: solicitud, nota: null });
+    await this.anotar(tenantId, e, { estado: 'escribiendo', solicitud_folio: solicitud, nota: ajena });
     return await this.desdeLaSolicitud(tenantId, d, e, tope, yaPagados, solicitud);
   }
 
@@ -595,21 +622,43 @@ export class ComisionesKeplerEscritorService {
         ...llave, cuenta: e.pagos[0]?.cuenta ?? null, estado: 'pendiente',
         total: e.total, iva: e.iva, cargos: e.pagos.length,
       }).onConflict(['tenant_id', 'sucursal', 'dia_venta', 'acreedor']).ignore();
+      // `[CB.62.35]` Los dos frenos viven acá, en el reclamo: la CITA (`next_at`) y el TOPE de
+      // intentos. Sin ellos el motor volvía a reclamar el mismo día cada 60 s para siempre —
+      // medido en prod: 22 y 26 intentos, `next_at` NULL, en días que no pueden cuadrar solos.
       const n = await trx('finance.bank_commission_kepler_days').where(llave)
         .whereIn('estado', ESTADOS_RETOMABLES)
-        .update({ estado: 'escribiendo', intentos: trx.raw('intentos + 1'), updated_at: trx.fn.now() });
+        .where('intentos', '<', TOPE_INTENTOS)
+        .where((w: Knex.QueryBuilder) => w.whereNull('next_at').orWhere('next_at', '<=', trx.fn.now()))
+        .update({ estado: 'escribiendo', intentos: trx.raw('intentos + 1'), next_at: null, updated_at: trx.fn.now() });
       if (n === 1) return null;
       // No se pudo reclamar: se dice POR QUÉ, con el estado real. Un aviso que inventa la causa manda
       // a buscar el problema donde no está.
-      const [fila] = await trx('finance.bank_commission_kepler_days').where(llave).select('estado');
-      return motivoDeNoReclamar(fila?.['estado'] as string | undefined);
+      const [fila] = await trx('finance.bank_commission_kepler_days').where(llave)
+        .select('estado', 'intentos', 'next_at', 'nota');
+      const estado = fila?.['estado'] as string | undefined;
+      const intentos = Number(fila?.['intentos'] ?? 0);
+
+      // Agotó la escalera: el día se DECLARA y deja de reintentarse. ⛔ Con D3 («Finanzas sólo
+      // observa») nadie va a reintentarlo a mano, así que el renglón tiene que decir A QUIÉN espera.
+      if (esRetomable(estado) && intentos >= TOPE_INTENTOS) {
+        const nota = notaDeDiaDeclarado(String(fila?.['nota'] ?? 'Sin motivo registrado'), intentos);
+        await trx('finance.bank_commission_kepler_days').where(llave)
+          .update({ estado: ESTADO_DECLARADO, next_at: null, nota, updated_at: trx.fn.now() });
+        return nota;
+      }
+      // Tiene cita y todavía no llega: no es una falla, es el freno funcionando. Se dice así.
+      const cita = fila?.['next_at'] as Date | string | null | undefined;
+      if (esRetomable(estado) && cita) {
+        return `El día espera su próximo intento (${new Date(cita as string).toISOString()}) · ${fila?.['nota'] ?? 'sin motivo registrado'}`;
+      }
+      return motivoDeNoReclamar(estado);
     });
   }
 
   private async anotar(tenantId: string, e: EntregasDelDia, campos: Record<string, unknown>): Promise<void> {
     const llave = { tenant_id: tenantId, sucursal: e.sucursal, dia_venta: e.solicitud.fechaSolicitud, acreedor: e.solicitud.acreedor };
     await this.tk.run((trx: Trx) => trx('finance.bank_commission_kepler_days').where(llave)
-      .update({ ...campos, ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() }));
+      .update({ ...conCita(trx, campos), ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() }));
   }
 
   /** Cuántos días de esa sucursal ya escribió la Suite hoy (el tope del interruptor). */

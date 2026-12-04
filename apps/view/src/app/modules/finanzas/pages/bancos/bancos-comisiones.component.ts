@@ -13,7 +13,7 @@ import type { CargoComision, DiaComision, PropuestaComisiones, ResultadoGeneraci
 import {
   accionDelMonton, bancoConCuenta, cargosEnDosMeses, cuantosSeTerminan, cuentaDelCuadre, cuentasDeCargos,
   diaDelCuadre, filtrarComisiones, filtrosDeComisiones, hayFiltroDeComisiones, montonInicial, movimientosDelDia,
-  notaDeAccion, opcionesDeComisiones, origenDelEnlace, periodoDelCuadre, polizaDelGasto, repartoDeComisiones,
+  notaDeAccion, opcionesDeComisiones, origenDelEnlace, periodoDelCuadre, polizaDelGasto, palabraDelDia, repartoDeComisiones, rotuloDelDia,
   segmentosDeComisiones, textoDelEnlace, resumenDelSeco, tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal,
   trabajoDeComisiones, vacioDelMonton, vacioFiltradoDeComisiones, vistaDeComisiones,
   type FiltroComisiones, type MontonComisiones,
@@ -156,7 +156,7 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
               <ul class="cm-res-l">
                 @for (x of r.resultados; track x.llave) {
                   <li class="cm-res-i" [class.cm-res-ok]="x.estado === 'escrito'" [class.cm-res-duda]="x.estado === 'en_duda'">
-                    <span class="cm-res-d">{{ x.sucursal | sucursal }} · venta del {{ dmLargo(x.dia_venta) }}</span>
+                    <span class="cm-res-d">{{ x.sucursal | sucursal }} · del {{ dmLargo(x.dia_venta) }}</span>
                     @switch (x.estado) {
                       @case ('escrito') {
                         <span class="cm-res-q">Solicitud {{ x.solicitud }} · gasto {{ x.gasto }} · {{ x.pagos.length }} {{ x.pagos.length === 1 ? 'pago' : 'pagos' }}</span>
@@ -208,7 +208,10 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
               <p-table [value]="trabajo()" styleClass="p-datatable-sm surf-table surf-table--plain" [rowHover]="true" dataKey="clave">
                 <ng-template #header>
                   <tr>
-                    <th>Sucursal o cuenta</th><th class="col-w8">Día de venta</th>
+                    <!-- [CB.62.33] «Día», no «Día de venta»: la columna lleva las dos cosas y cada celda
+                         dice cuál es. Un encabezado que afirma por toda la columna miente en las filas
+                         cuya fecha salió del cargo del banco. -->
+                    <th>Sucursal o cuenta</th><th class="col-w8">Día</th>
                     <th class="comm-num col-w6">Cargos</th><th class="comm-num col-w8">Comisión</th>
                     <th class="comm-num col-w9">Venta con tarjeta</th><th class="comm-num col-w6">Tasa</th>
                     <th>Qué falta</th>
@@ -221,7 +224,10 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
                     <!-- [CB.62.23] El banco CON su cuenta: con seis cuentas en la ventana, «BBVA» no dice cuál. -->
                     <td>@if (f.sucursal) { {{ f.sucursal | sucursal }} <span class="muted">· {{ bancoCuentaFila(f) }}</span> }
                         @else { {{ bancoCuentaFila(f) }} }</td>
-                    <td class="mono">{{ dm(f.fecha) }}</td>
+                    <!-- El rótulo va en TEXTO, no en color: es la única señal de que esa fecha no es
+                         un día de venta, y el color no puede ser el único portador. -->
+                    <td class="mono">{{ dm(f.fecha) }}@if (f.dia?.origen === 'terminal') {
+                      <span class="muted"> · cargo</span> }</td>
                     <td class="comm-num">{{ f.cargos }}</td>
                     <td class="comm-num">{{ f.total | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                     <!-- ⛔ Sin venta NO se dibuja un cero: se dice que no se midió, o que el renglón
@@ -244,7 +250,7 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
 
     <!-- El detalle de un día, al lado (O.1: no en un modal) -->
     <app-side-peek [open]="!!sel()" (openChange)="$event || sel.set(null)"
-                   [title]="sel() ? (sel()!.sucursal | sucursal) + ' · venta del ' + dmLargo(sel()!.dia_venta) : 'Día de venta'"
+                   [title]="sel() ? (sel()!.sucursal | sucursal) + ' · ' + rotulo(sel()!) : 'Día'"
                    [subtitle]="sel() ? bancoCuenta(sel()!) + ' · ' + sel()!.cargos.length + ' cargos · ' + (sel()!.total | currency:'MXN':'symbol-narrow':'1.2-2') : ''">
       @if (sel(); as dia) {
         @if (dia.motivos.length) { <p class="cm-motivos" role="status"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ dia.motivos.join(' · ') }}</p> }
@@ -331,7 +337,7 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
               }
             </tbody>
           </table>
-          <p class="muted cm-nota">Póliza de diario del gasto, fechada el día de venta. Cada pago lleva además su póliza de egreso (201 contra 102).</p>
+          <p class="muted cm-nota">Póliza de diario del gasto, fechada el {{ palabra(dia) }} de este renglón. Cada pago lleva además su póliza de egreso (201 contra 102).</p>
         }
       }
     </app-side-peek>
@@ -458,7 +464,11 @@ export class BancosComisionesComponent {
   /** `[CB.62.18]` Los renglones del libro de un día, su rótulo y de dónde vienen. Las reglas, en el archivo puro. */
   movimientos(d: DiaComision): string[] { return movimientosDelDia(d.cargos); }
   enlace(d: DiaComision): string { return textoDelEnlace(d.cargos); }
-  origen(d: DiaComision): string { return origenDelEnlace(d.sucursal, this.dmLargo(d.dia_venta)); }
+  origen(d: DiaComision): string { return origenDelEnlace(d.sucursal, this.dmLargo(d.dia_venta), d.origen); }
+
+  /** `[CB.62.33]` «venta del …» sólo cuando el día lo dijo el depósito; si no, «cargo del …». */
+  rotulo(d: DiaComision): string { return rotuloDelDia(d.origen, this.dmLargo(d.dia_venta)); }
+  palabra(d: DiaComision): string { return palabraDelDia(d.origen); }
 
   /** `[CB.62.4]` La línea bajo el botón; la regla vive en el archivo puro, con sus pruebas. */
   readonly notaDeAccion = computed(() => notaDeAccion(this.data(), this.generando()));
