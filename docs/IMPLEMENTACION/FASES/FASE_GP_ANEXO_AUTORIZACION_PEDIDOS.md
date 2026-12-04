@@ -1040,6 +1040,95 @@ se enterara. Es §5f regla 5 cobrando su primera factura, en 30 segundos.
    falta para que el motor rinda.
 
 
+### 5h. ⭐ GP.A.3.e — «Sin límite»: la lista de D-A5 se vuelve una pantalla (2026-12-04)
+
+> Pedido de Edgar: *«que se vea como pantalla en la suite. recuerda que deben ser pedidos de no más
+> de 7 días anteriores, ya que enviaríamos pedidos viejos»*.
+
+**Qué es.** `/finanzas/cartera/limites`, cuarto segmento de Cartera («Sin límite»). Lista los clientes
+de crédito a los que les falta el límite en Kepler, que es la razón #1 por la que el motor automático
+dice que no: la condición 1 de `decidirAutorizacion` manda a bandeja todo pedido cuyo cliente no tenga
+límite, así que **ninguno** de sus pedidos puede pasar solo.
+
+**La regla de los 7 días, contestada.** Ya está cubierta, y con más margen del que se pidió: el
+parámetro es **`pedidoViejoDias: 2`**, no 7, y lo aplican todos los caminos que deciden. No hizo falta
+tocar nada; lo que sí se hizo fue dejarlo dicho acá, para que no se vuelva a preguntar.
+
+#### Las cinco preguntas, contestadas ANTES de maquetar (skill `diseno` §0b)
+
+| # | Pregunta | Respuesta |
+|---|---|---|
+| 1 | **Qué ve al entrar, y en qué orden** | El veredicto en cifras —cuántos clientes y cuántos pedidos no pueden pasar solos—, después la lista **ordenada por actividad** (quien más pide primero), no por clave ni por nombre: el que más rinde arreglar es el que más pedidos trae |
+| 2 | **Qué NO ve** | Los clientes de **contado**. Su límite en cero es correcto, no es un hueco. ⛔ Pero **se cuentan y se declaran** en la nota del universo, para que nadie lea la lista como si se hubiera quedado corta (ADR-056) |
+| 3 | **Qué accesibilidad necesita** | La sucursal se **nombra**, nunca se numera. La búsqueda es el canónico `coincideMultiToken` (`[BU.6]`), multi-token y sin exigir tildes, sobre un texto que lleva la clave, el nombre **y la sucursal en sus dos escrituras**: quien busca conoce la plaza, no el «07» |
+| 4 | **Está ligada a otro proceso** | Sí, a «Por autorizar»: cada fila abre los pedidos detenidos de esa sucursal. Es la causa de lo que ahí se ve |
+| 5 | **Este proceso la debe ver** | Sí, y con el permiso que **ya está repartido** (`FINANCE_PEDIDOS_AUTORIZAR`, 14 personas). ⛔ Una clave nueva por módulo pediría migración y re-login sin dar nada, y es lo que deja un módulo desplegado sin producir ni una fila (regla 20) |
+
+⛔ **Por qué NO vive dentro de «Por autorizar».** Esa pantalla contesta *«¿qué pedidos decido hoy?»*.
+Una lista de clientes no cabe en esa frase: meterla ahí sería **conflación**, y la cura de la
+conflación es **partir**, no apretar (skill `diseno` §3a). La primera propuesta fue meterla ahí y
+estaba mal.
+
+⛔⛔ **Señala, no captura.** La Suite **no escribe `kdud`** (D1-b, de Edgar), así que la pantalla no
+tiene ningún botón de guardar: dice dónde se captura y punto. Ofrecer un campo que no escribe sería
+afirmar lo que el sistema no hace.
+
+#### El discriminador, y su control
+
+El 0 de `kdud.c15` **no siempre es un hueco**: un cliente de contado legítimamente no tiene límite. El
+discriminador es el **plazo** (`kdud.c16`): quien tiene plazo opera a crédito, y si además tiene
+límite 0, le falta el dato.
+
+Medido en prod el 2026-12-04 (TELEMARK, 30 días, sin cancelados): de **332** clientes con pedido,
+**215** tienen límite, **65** no tienen ni límite ni plazo (contado) y **52** tienen plazo con límite
+0 — ésos son el hueco real.
+
+⭐ **El control que valida el discriminador:** de los 215 **con** límite, **213 tienen plazo (99.1 %)**. ⭐ **Y el SQL dejó de ser sólo texto afirmado por una prueba: se EJECUTÓ contra prod** (sólo lectura, `system_identifier` 7688376744939610156) el 2026-12-04 a las 10:46, con el SQL leído del propio servicio: **332 clientes · 215 con límite · 213 de ésos con plazo (99.1 %) · 65 de contado · 52 el hueco**. Las once pruebas del servicio afirman sobre el TEXTO del SQL y **ninguna lo había corrido**: así se cazó que el conteo de contado publicado era **64 y son 65** (215 + 65 + 52 = 332 cierra; con 64 no cerraba).
+Límite y plazo van juntos, así que «plazo sin límite» es una anomalía, no un diseño.
+
+⛔ **Y la salida fácil sigue descartada:** ninguno de los 52 tiene el límite capturado en otra
+sucursal, así que **no se arregla propagando** — hay que decidir un monto, y eso es de Crédito.
+
+#### Lo que se verificó, y con qué
+
+- **259 pruebas verdes**: 6 del contrato, 223 de `finance`, 16 de la pantalla, 14 de `remitente`.
+- **4 mutantes en rojo verificados**, uno por cada afirmación que importa: inventarse la frescura,
+  colarle una conexión de más al servicio, volver al `.includes()` propio, y quitarle el nombre de la
+  sucursal al texto buscable. *Un gate sin prueba negativa es una intención.*
+- ⭐ **La frescura es la MISMA que la de la bandeja** (`fuenteCartera` + `freshness` de
+  `CustomerLedgerService`), y hay una prueba que lo exige **por identidad**: dos medidas distintas del
+  mismo ERP se contradicen en cuanto una se atrasa, y entonces no se sabe cuál creer.
+- ⛔ **Todo por `TenantKnexService`, nunca por el pool crudo.** `kepler_ods` tiene RLS forzado y una
+  conexión sin `app.tenant_id` devuelve **cero filas y ningún error** — el defecto que el 2026-12-03
+  dejó al carril midiendo cero sin que nada fallara. Una prueba de aridad cae si alguien le inyecta
+  otra conexión.
+- `check:pantalla`, `check:tokens`, `check:tables`, `check:estilos`, `check:templates`, `check:motion`,
+  `check:cifra`, `check:teclado`, `check:busqueda`, `check:track`, `check:provenance`: **0 fallas nuevas**.
+
+#### Tres defectos que las compuertas del repo NO vieron
+
+⭐ Los tres estaban en código **ya commiteado localmente y a punto de salir**, y los tres los encontró
+un instrumento distinto del que se suele correr:
+
+1. `ngc --noEmit` → **`p-confirmDialog` con mayúscula**. El selector de PrimeNG es `p-confirmdialog`
+   (57 usos en el repo contra 1). `check:pantalla` no lo ve.
+2. `ngc --noEmit` → **`app-freshness-pill` sin su input requerido `measures`** (NG8008). Tampoco lo ve
+   `check:pantalla`, y `check:templates-types` sólo mira lo **commiteado**.
+3. `check:tokens` → **9 tokens inexistentes** (`--fs-1/2/3/5`, `--sp-7`). La escala de tipografía de
+   `tokens.css` es **nombrada** (`--fs-sm`, `--fs-h1`…), no numerada: cada una de esas nueve
+   declaraciones **se caía en silencio**.
+
+#### Lo NO MEDIDO, declarado
+
+- **Nivel A** (teclado real, `forced-colors`, zoom, lector de pantalla): no hubo pantalla viva.
+- ⚠️ **El spec de la pantalla no puede importar el componente.** `@oxc-project/runtime` no está ni en
+  `node_modules` ni en el lockfile, así que **todo** spec de `apps/view` que importe un componente muere
+  al resolver el import. Verificado con un spec **pre-existente**: es ajeno a este cambio, no suyo. Por
+  eso la función pura vive en su propio archivo y el resto del spec lee la **fuente** — y eso también
+  arregló un instrumento roto: el `toString()` de la clase **no trae el decorador**, así que las
+  aserciones sobre la plantilla pasaban **en falso** (2 de 10).
+
+
 ## 6. Por qué va antes de E3
 
 1. **Es el primer uso del carril de escritura de E3, con lo mínimo:** una columna, sin cantidades, sin
@@ -1078,6 +1167,7 @@ construirla pasa GP a 🔨. Si se abre, **reemplaza a E2 como siguiente etapa**.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-04 | **GP.A.3.e 🧪: D-A5 deja de ser una lista que se pasa por fuera y pasa a ser una pantalla** (Edgar: «que se vea como pantalla en la suite»). `/finanzas/cartera/limites`, con el permiso ya repartido y **sin botón de guardar** (la Suite no escribe `kdud`). El discriminador es el **plazo**, validado con un control (213 de 215 con límite tienen plazo, 99.1 %): son **52**, no 116. La regla de los 7 días que pidió Edgar ya estaba cubierta con `pedidoViejoDias: 2`. 259 pruebas y 4 mutantes rojos. ⭐ `ngc --noEmit` y `check:tokens` cazaron **3 defectos** que ninguna otra compuerta vio, en la pantalla de `[OBS.0.5]` que salía en el mismo empuje | Claude |
 | 2026-11-23 | **Medido el estado real del «construido, no encendido», candado por candado** (prod, sólo lectura): el código **sí está desplegado** (`e80e10be4`), la migración `20261120145451` **aplicada** el 20-nov 19:44, la llave **repartida** a `credito_cobranza` (regla 20 ✔). Lo que sigue cerrado: el interruptor (**9 de 9 apagados, sin tope**), la bandera `KEPLER_AUTORIZACION_PEDIDOS` (**no existe** en los secretos de k3s) y **el permiso GP.A.0d, que nadie ha corrido** (tampoco GP.12.0e). La bitácora tiene **0 filas**: nadie ha decidido nada todavía desde la Suite. Hoy hay **808 pedidos TELEMARK en CREADO**, 782 de ellos los muertos de Zamora Centro; telemarketing de verdad, 14 capturados hoy | Claude |
 | 2026-11-23 | ⭐ **Hallazgo: rechazar no servía de nada.** La bandeja leía sólo el ODS, y rechazar **no cambia nada en Kepler**, así que el pedido rechazado volvía al día siguiente idéntico, como si nadie lo hubiera visto — y «N pedidos esperan tu decisión» habría contado decisiones ya tomadas (ley 0 del estándar). Lo encontró leer el camino completo antes de encender los botones, no una compuerta. **GP.A.4b** lo cierra | Claude |
 | 2026-11-23 | **GP.A.4b 🧪 y GP.A.5 🔨: el panel decide y la bandeja sabe lo decidido.** Motivo obligatorio, Autorizar y Rechazar conectados al `POST`, el doble clic no decide dos veces, y Autorizar apagado **con el nombre de la sucursal** mientras la escritura esté apagada. El tope del día deja de ser un cero dibujado. 22 ✔ contra Postgres real (SQL leído del servicio, con la migración aplicada en la base local), 28 de motor y pantalla, **4 mutantes en rojo**. `ngc --noEmit` encontró un `[maxlength]` que `check:pantalla` no ve (NG8002): corregido. ⚠️ Sin validación visual. **Falta para encender: el permiso GP.A.0d (lo corre el PM), el ensayo con ROLLBACK, la bandera y el interruptor de una sucursal piloto** | Claude |

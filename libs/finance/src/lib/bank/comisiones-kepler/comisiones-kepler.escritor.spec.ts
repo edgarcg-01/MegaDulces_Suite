@@ -1,5 +1,5 @@
 import type { PlantillaComisiones } from './comisiones-kepler.armador';
-import { AREA_COMISIONES, CONCEPTO_COMISION, entregasDelDia, esNuestro, LARGO_TEXTO_RENGLON, marcaDeComisiones, referenciaDelCargo, TEXTO_RENGLON_GENERICO, textoDelRenglon } from './comisiones-kepler.escritor';
+import { AREA_COMISIONES, CONCEPTO_COMISION, entregasDelDia, esLaQueSeContinua, esNuestro, LARGO_TEXTO_RENGLON, marcaDeComisiones, referenciaDelCargo, TEXTO_RENGLON_GENERICO, textoDelRenglon } from './comisiones-kepler.escritor';
 import type { CargoPropuesta, DiaPropuesta } from './comisiones-kepler.query';
 
 /**
@@ -179,6 +179,36 @@ describe('[CB.62.4] esNuestro — el candado sólo se abre para el gasto que esc
   });
   it('y un cargo sin gasto no se confunde con uno propio', () => {
     expect(esNuestro(null, '0000116')).toBe(false);
+  });
+});
+
+/**
+ * `[CB.62.25b]` **El candado de la pieza de al lado.** Medido en prod el 2026-12-04: `[CB.62.25]` levantó el
+ * candado de la propuesta, el motor dio los 16 días por `lista`… y escribió **`0 de 16`**, porque `entregasDelDia`
+ * tiene su PROPIO candado y los mataba antes. ⭐ Levantar un candado en una pieza no lo levanta en la vecina, y
+ * desde afuera las dos fallas se ven igual: «no escribió». Los negativos son lo que importa: la exención tiene
+ * que quedar acotada **a ese folio**.
+ */
+describe('[CB.62.25b] esLaQueSeContinua — la exención se acota al folio que se continúa', () => {
+  it('reconoce la solicitud que el día continúa, como la publica la propuesta', () => {
+    expect(esLaQueSeContinua('solicitud 0000208', { folio: '0000208' })).toBe(true);
+  });
+  it('⛔ OTRA solicitud no se exime: sería escribir sobre un documento ajeno', () => {
+    expect(esLaQueSeContinua('solicitud 0000999', { folio: '0000208' })).toBe(false);
+  });
+  it('⛔⛔ un GASTO con ese mismo número NO se exime: ya consumió su solicitud', () => {
+    expect(esLaQueSeContinua('gasto 0000208', { folio: '0000208' })).toBe(false);
+  });
+  it('⛔ sin día que continuar, el candado queda CERRADO para todo', () => {
+    expect(esLaQueSeContinua('solicitud 0000208', null)).toBe(false);
+    expect(esLaQueSeContinua('solicitud 0000208', undefined)).toBe(false);
+    expect(esLaQueSeContinua('solicitud 0000208', { folio: '   ' })).toBe(false);
+  });
+  it('⛔ no se exime por parecido: el folio se compara ENTERO, no por «contiene»', () => {
+    expect(esLaQueSeContinua('solicitud 00002081', { folio: '0000208' })).toBe(false);
+  });
+  it('y un cargo sin documento no se confunde con el que se continúa', () => {
+    expect(esLaQueSeContinua(null, { folio: '0000208' })).toBe(false);
   });
 });
 

@@ -43,4 +43,21 @@ contra los documentos nuevos de `kdm1`.
 |---|---|
 | 2026-11-04 | Corre de punta a punta en `md`. Lee el acreedor (`kdxd`) y se detiene en «permiso denegado a la tabla kdb1»: faltan los `GRANT` (ver `FASE_PGP_PAGO_A_PROVEEDOR.md` §4). Control: 0 documentos. |
 | 2026-11-13 | `[PGP.106]` **Verde**, con las 8 escrituras: documento, `kdm5`, póliza E de noviembre cuadrada y los 13 permisos que pide escribir de verdad (`has_*_privilege`). Control: 0 documentos. El primer intento cayó en «permiso denegado a la tabla kdc22610» (la póliza de la plantilla, de octubre): el permiso es tabla por mes. |
+| 2026-12-04 | `[PGP.254]` **Verde para el pago en EFECTIVO (`c45 = '0011'`)** en 04, sobre un gasto `X-A-10` real (GG004 / 0000138 / $151.60) y con la fecha DEL GASTO: `c45` y `kdxe.c22` en `0011`, `c12 = '007'`, `c67 = 'SUITE'`, `kdxe.c20` a 0.00, un `kdxf`, un `kdm5`, póliza E 12 de `kdc22612` cuadrada (201 cargo / 102 abono, fecha 2026-12-03) y los 15 permisos en `true`. Control: 0 documentos. **Dos negativas el mismo día:** con `"dial": false` rechaza nombrando `KEPLER_PAGO_EFECTIVO_SUCURSALES`, y el gasto 0000142 —que alguien pagó a mano esa mañana (`X-D-26` 0000221)— se rechazó con «debe 0.00 y el pago le aplica 30.00». |
 | 2026-11-26 | `[PGP.171]` **Verde para el cheque (`X-D-25`)** en 00, 01, 06 y 08: la misma corrida con `"cheque":"<número>"` y la plantilla de un cheque de Tesorería; sin fallas, folio del contador `KFXD2501`, póliza E cuadrada, los 15 permisos. Control: 0 documentos en los cuatro. |
+
+## El pago en efectivo (`[PGP.254]`)
+
+El mismo ensayo, con tres llaves más en el JSON:
+
+- `"efectivo": true` — el pago sale de la caja de la sucursal (`c45 = 0011`, CAJA GENERAL). `origen` deja de
+  usarse: la cuenta de tesorería no se busca en `kdb1` por banco y dígitos, se lee por su código. El dial
+  `KEPLER_PAGO_EFECTIVO_SUCURSALES` se enciende **sólo dentro del ensayo**, que termina en `ROLLBACK`.
+  La plantilla es un `X-D-26` real de esa sucursal; la factura, un gasto `10-1` que todavía deba.
+- `"fecha"` — el día **del gasto** (GP5), no el de hoy: el dinero salió de la caja ese día.
+- ⛔ `"dial": false` — **la prueba negativa**: el mismo pago con el dial apagado. Sin correrla, «el dial
+  funciona» es una intención. Tiene que salir `rechazado` nombrando `KEPLER_PAGO_EFECTIVO_SUCURSALES`.
+
+⭐ **La `foto` que sale antes del resultado es parte del resultado**, no adorno: trae el saldo VIVO de la
+factura, quién la salda ya y otras facturas vivas del mismo acreedor. El 2026-12-04 fue lo que explicó un
+rechazo en un segundo — el ODS decía que el gasto debía $30 y en Kepler ya lo habían pagado esa mañana.

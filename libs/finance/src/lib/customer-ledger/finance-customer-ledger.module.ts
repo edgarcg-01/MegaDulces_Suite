@@ -19,6 +19,7 @@ import { AjusteAbonoController } from './ajuste-abono.controller';
 import { KeplerAjusteAbonoSinkAdapter } from './kepler-ajuste-abono-sink.adapter';
 import { AutorizacionPorEventoService } from './autorizacion-por-evento.service';
 import { AvisoAutorizacionAutomaticaService } from './aviso-autorizacion-automatica.service';
+import { LimitesSinCapturarService } from './limites-sin-capturar.service';
 
 /**
  * Fase CXC (ADR-048) — Cartera de clientes / Partidas vivas (CxC). Lee el espejo
@@ -53,7 +54,10 @@ import { AvisoAutorizacionAutomaticaService } from './aviso-autorizacion-automat
     AutorizacionPorEventoService,
     // [GP.A.3.c] El aviso a Credito y cobranza de lo que paso solo, y su acuse. El canal principal es
     //   la PANTALLA: medido el 2026-12-03, 12 de 14 personas con el permiso no tienen correo capturado.
-    AvisoAutorizacionAutomaticaService],
+    AvisoAutorizacionAutomaticaService,
+    // [GP.A.3.e] Los clientes de credito sin limite en Kepler: la razon #1 por la que el motor dice que no.
+    //   Senala, no captura: la Suite NO escribe kdud (D1-b).
+    LimitesSinCapturarService],
   exports: [CustomerLedgerService, CustomerReceivablesScannerService],
 })
 export class FinanceCustomerLedgerModule {}
