@@ -3,9 +3,10 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type { RequestConCabeceras } from '@megadulces/platform-core';
 // `import type`: con `emitDecoratorMetadata` + `isolatedModules`, un tipo en la firma de un método decorado entra así (TS1272).
-import type { DecisionPedidoBody, PedidoAutorizadoSolo, ResultadoDecisionPedido } from '@megadulces/contracts';
+import type { DecisionPedidoBody, LimitesSinCapturar, PedidoAutorizadoSolo, ResultadoDecisionPedido } from '@megadulces/contracts';
 import { AutorizacionDecisionService } from './autorizacion-decision.service';
 import { AvisoAutorizacionAutomaticaService } from './aviso-autorizacion-automatica.service';
+import { LimitesSinCapturarService } from './limites-sin-capturar.service';
 
 interface AuthedRequest extends RequestConCabeceras { user?: { username?: string } }
 
@@ -22,6 +23,7 @@ export class AutorizacionPedidosController {
   constructor(
     private readonly svc: AutorizacionDecisionService,
     private readonly aviso: AvisoAutorizacionAutomaticaService,
+    private readonly limites: LimitesSinCapturarService,
   ) {}
 
   /**
@@ -30,6 +32,23 @@ export class AutorizacionPedidosController {
    * 12 de las 14 personas que pueden autorizar no tienen correo capturado, así que un aviso que sólo
    * fuera por correo entregaría cero justo a quien le toca.
    */
+  /**
+   * `[GP.A.3.e]` Los clientes de credito a los que les falta el limite en Kepler. Es la razon #1 por la que
+   * el motor automatico dice que no: la condicion 1 manda a bandeja todo pedido de un cliente sin limite.
+   *
+   * Medido en prod el 2026-12-04: de 332 clientes con pedido en 30 dias, 52 tienen plazo con limite 0.
+   * Los 65 de contado NO se listan --su cero es correcto-- pero se CUENTAN en el resumen, para declarar
+   * que quedo fuera (ADR-056).
+   *
+   * Usa el permiso que YA esta repartido a 14 personas en vez de inventar una clave nueva: una clave
+   * nueva por modulo es lo que deja un modulo desplegado sin producir ni una fila (regla 20).
+   */
+  @Get('limites-sin-capturar')
+  @RequirePermissions(Permission.FINANCE_PEDIDOS_AUTORIZAR)
+  @ApiOperation({ summary: '[GP.A.3.e] Clientes de credito sin limite capturado en Kepler.' })
+  limitesSinCapturar(): Promise<LimitesSinCapturar> {
+    return this.limites.listar();
+  }
   @Get('automaticos')
   @RequirePermissions(Permission.FINANCE_PEDIDOS_AUTORIZAR)
   @ApiOperation({ summary: '[GP.A.3.c] Pedidos autorizados automáticamente que Crédito y cobranza todavía no acusó.' })
