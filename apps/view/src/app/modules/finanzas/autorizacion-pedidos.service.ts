@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import type {
-  AccionDecisionPedido, BandejaAutorizacion, PedidoAutorizadoSolo, PedidoPorAutorizar, ResultadoDecisionPedido,
+  AccionDecisionPedido, BandejaAutorizacion, LimitesSinCapturar, PedidoAutorizadoSolo, PedidoPorAutorizar, ResultadoDecisionPedido,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -16,6 +16,13 @@ export class AutorizacionPedidosService {
   private readonly url = `${environment.apiUrl}/finance/receivables/autorizacion-pedidos`;
   private readonly decisionUrl = `${environment.apiUrl}/finance/autorizacion-pedidos`;
 
+  /**
+   * `[GP.A.3.e]` Los clientes de credito sin limite en Kepler: la razon #1 por la que el motor dice que no.
+   * Solo LEE: la Suite no escribe el padron de clientes (D1-b), asi que no hay un metodo para capturarlo.
+   */
+  limitesSinCapturar(): Observable<LimitesSinCapturar> {
+    return this.http.get<LimitesSinCapturar>(`${this.decisionUrl}/limites-sin-capturar`);
+  }
   bandeja(sucursal?: string): Observable<BandejaAutorizacion> {
     const params = sucursal ? new HttpParams().set('sucursal', sucursal) : undefined;
     return this.http.get<BandejaAutorizacion>(this.url, { params });

@@ -655,6 +655,13 @@ export const routes: Routes = [
         canActivate: [carteraEntryGuard]
       },
       {
+        // `[GP.A.3.e]` Los clientes de credito sin limite capturado. Lente propia de Cartera, mismo guard:
+        //   contesta otra pregunta que «Por autorizar» y juntarlas seria conflacion.
+        path: 'cartera/limites',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-limites-sin-capturar.component').then(m => m.FinanzasLimitesSinCapturarComponent),
+        canActivate: [carteraEntryGuard]
+      },
+      {
         // `[GP.A.4]` Los pedidos de telemarketing por autorizar: otra lente de Cartera, con su mismo guard (ver arriba).
         path: 'cartera/por-autorizar',
         loadComponent: () => import('./modules/finanzas/pages/finanzas-por-autorizar.component').then(m => m.FinanzasPorAutorizarComponent),

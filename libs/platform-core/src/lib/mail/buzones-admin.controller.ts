@@ -4,6 +4,7 @@ import { RequirePermissions } from '../decorators/permissions.decorator';
 import { Permission } from '../constants/permissions';
 import { RolesGuard } from '../guards/roles.guard';
 import { BuzonesAdminService } from './buzones-admin.service';
+import type { EstadoBuzones } from './buzones-admin.service';
 
 interface AuthedRequest { user?: { username?: string; full_name?: string } }
 
@@ -32,7 +33,7 @@ export class BuzonesAdminController {
   @ApiOperation({
     summary: '[OBS.0.5] Quién puede firmar su correo y quién no: el resumen, las áreas sin buzón ordenadas por cuánta gente destraban, los buzones puestos y las direcciones disponibles para elegir.',
   })
-  estado() {
+  estado(): Promise<EstadoBuzones> {
     return this.svc.estado();
   }
 
@@ -42,14 +43,14 @@ export class BuzonesAdminController {
   asignar(
     @Body() body: { scope: 'user' | 'department' | 'warehouse'; scope_key: string; email: string; display_name: string; note?: string },
     @Req() req?: AuthedRequest,
-  ) {
+  ): Promise<{ ok: true; id: string }> {
     return this.svc.asignar(body, req?.user?.full_name || req?.user?.username);
   }
 
   @Delete(':id')
   @RequirePermissions(Permission.USUARIOS_GESTIONAR)
   @ApiOperation({ summary: '[OBS.0.5] Quita un buzón. No borra la fila: la apaga, para que siga explicando el correo de ayer.' })
-  quitar(@Param('id') id: string, @Req() req?: AuthedRequest) {
+  quitar(@Param('id') id: string, @Req() req?: AuthedRequest): Promise<{ ok: true }> {
     return this.svc.quitar(id, req?.user?.full_name || req?.user?.username);
   }
 }
