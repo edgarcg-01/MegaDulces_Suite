@@ -1,0 +1,279 @@
+# `[CB.62]` Anexo — El motor escribe TODAS las comisiones. Nadie captura, no hay botón.
+
+> **OBJETIVO** · Que cada cargo de comisión que cobra el banco se vuelva solicitud, gasto y pago en
+> Kepler **solo, conforme va llegando**: sin que nadie lo capture, sin botón que apretar y sin
+> esperar a ninguna persona ni área. **Finanzas observa: no captura y no opera.**
+>
+> **MÉTRICA** · HOY (2026-12-04): de 1,632 cargos de la descarga, **la Suite escribió el 2.2 %** y
+> **Finanzas capturó a mano el 81.5 %**; la última corrida del motor dice **«0 de 6 escritos»** y la
+> repite cada 60 s. → **META**: 100 % de los cargos posteriores al corte escritos por el motor, y
+> **cero** cargos detenidos sin un dueño con nombre.
+>
+> **CAPA TOPE** C3 · **ÁREA** Finanzas / Bancos · **ESTADO** 🔨 · **DUEÑO** ⬜ falta · **CIERRE** ⬜ falta
+>
+> **Con qué se midió** · `pg-prod`, `system_identifier 7688376744939610156`, **sólo lectura**, el
+> 2026-12-04, con el código de `origin/main` (`84e10d415`) extraído aparte — no con el árbol de
+> trabajo, para que lo medido sea lo que corre. Ventana 2026-10-20 → 2026-12-04: la descarga **no
+> tiene nada antes del 20-oct**, y por eso pedir 45 o 120 días da el mismo resultado.
+
+---
+
+## 1. La decisión que cambia el diseño
+
+| # | Lo que se pidió (cita) | Fecha | Efecto |
+|---|---|---|---|
+| 1 | «necesito que este proceso se haga 100% automatizado sin intervención humana» | 2026-12-04 | El objetivo deja de ser destrabar el represamiento |
+| 2 | «hoy se espera aprobación humana con clics o esperando a Finanzas; hoy nada debe esperar» | 2026-12-04 | Amplía a toda espera: clics, Finanzas **y** la captura del depósito en la sucursal |
+| 3 | ✅ **D1 FIRMADA por Edgar** — «arranquemos con todas. **nadie captura ninguna comisión, todas las genera este motor, no existe botón.** todo es en automático conforme vayan llegando» | 2026-12-04 | **Invierte el diseño**: la Suite deja de ser seguidora y pasa a ser la única que escribe |
+| 4 | ✅ **D3 FIRMADA por Edgar** — «**finanzas ya no se encarga de esto. solo observa**» | 2026-12-04 | Cierra el último freno: ningún pendiente de esta fase puede volver a apuntar a Finanzas |
+
+**Qué deroga.** El marco del anexo del 2026-12-01 (*«lo represado es casi todo captura manual sin
+terminar»*) queda derogado: describía el cuello con las cifras de ese día y con Finanzas capturando.
+Sus items siguen vigentes; lo que se reemplaza es el marco, el orden y **el significado de los
+candados** (§2).
+
+---
+
+## 2. ⭐⭐ Lo que D1 invierte: los candados cambian de sentido
+
+El motor de hoy está construido para **no pisar a Finanzas**. `candadosDelDia` tiene tres, y los
+tres convierten *«Finanzas ya tiene algo de ese día»* en **«no escribas, para siempre»**:
+
+1. todos sus cargos tienen su `X-D-26` capturado → `ya_en_kepler`;
+2. alguno tiene pago, o una comisión ya es renglón `611-003` de un documento de Finanzas → `parcial`;
+3. Finanzas tiene **cualquier** solicitud o gasto a un banco de esa sucursal fechado ese día, aunque
+   no case → `parcial`.
+
+⛔ **Con D1 firmada, esa regla deja de ser un candado y pasa a ser una trampa.** Si nadie captura,
+un documento de Finanzas con fecha posterior al corte ya no es «el trabajo hecho por otro»: es una
+**anomalía**, y frenar el día para siempre es exactamente la espera que D1 prohíbe.
+
+**El cambio, dicho con precisión:**
+
+| | Antes del corte de esa cuenta | Después del corte |
+|---|---|---|
+| Finanzas tiene el día completo | `ya_en_kepler` — **no se escribe** (es historia suya) | **no debería existir**: se escribe lo que falte y se **reporta** con dueño |
+| Finanzas tiene el día a medias | `parcial` — espera | el motor **completa** lo que falta y reporta la anomalía |
+| Nadie tiene nada | `lista` — se escribe | `lista` — se escribe |
+
+⭐ **El mecanismo del corte ya existe y está poblado**: `finance.bank_accounts.comisiones_kepler_desde`,
+una fecha **por cuenta**. Medido hoy: **las 20 cuentas con etiqueta tienen fecha**, ninguna en `NULL`,
+entre el 2026-10-31 y el 2026-11-27. D1 no pide inventar el mecanismo: pide **mover esa fecha** al
+día en que Finanzas deja de capturar, y cambiar qué significa cruzarla.
+
+### ⭐⭐ Y el rol de Finanzas queda escrito: **observa, no opera**
+
+> *«finanzas ya no se encarga de esto. solo observa»* — Edgar, 2026-12-04 (**D3**)
+
+Eso cierra D3 y **cambia de dueño el rezago**: después del corte, ninguna espera de esta fase
+puede volver a apuntar a Finanzas. Lo único que sigue apuntando a una persona es el **GRANT**
+(Sistemas). Lo que Finanzas hace con la pantalla es **ver y escalar**, y por eso lo no escrito
+tiene que verse **con el nombre de quién lo destraba** (`[CB.62.42]`), nunca como silencio.
+
+⛔ **Tiene una consecuencia que NO se resuelve quitando un permiso.** Los dos endpoints que
+escriben (`POST generar` y `POST terminar-finanzas`) están guardados por
+`Permission.FINANCE_BANK_GESTIONAR`, y esa clave **gobierna todo Bancos**: medido en
+`origin/main`, **41 usos en 8 controladores** (conciliación, captura, estado de cuenta,
+traspasos entre cuentas, Caja General, Maat, feed-notify). Quitarla para apagar la escritura de
+comisiones apagaría el módulo entero. ⭐ **Entonces lo que se retira es la capacidad, no la
+llave**: los endpoints de escritura dejan de existir (`[CB.62.41]`, **D6**). Un botón escondido
+con el endpoint vivo no es «Finanzas sólo observa».
+
+---
+
+## 3. El universo medido, y el trabajo
+
+Son dos números distintos y se dicen distintos.
+
+**El universo** — todo lo que el banco cobró por terminal en la ventana: **1,632 cargos**,
+**$156,140.67** en 255 días de venta, más **$25,011.15** en 154 bloques que aún no llegan a ser un día.
+
+**Los cinco montones** que publica el propio motor (no se enciman y suman 1,632):
+
+| montón | cargos | % | con D1, ¿qué pasa con él? |
+|---|---:|---:|---|
+| `ya_en_kepler` | 1,330 | 81.5 % | **desaparece hacia adelante**: nadie capturará. Lo anterior al corte queda como historia |
+| `esperando_sucursal` | 116 | 7.1 % | **deja de esperar**: la terminal dice la sucursal (`[CB.62.33]`) |
+| `gasto_capturado_sin_pago` | 84 | 5.1 % | **rezago**: se termina con `[CB.62.11b]`, no vuelve a aparecer |
+| `por_revisar` | 66 | 4.0 % | baja a 2 bloques, que son un empate real y se declaran |
+| `listos` | 36 | 2.2 % | **es todo lo que el motor escribe hoy** — y en la última corrida escribió 0 |
+
+**El trabajo de la Suite hoy** (`finance.bank_commission_kepler_days`): **91 días escritos**, **4 en
+reintento ($1,144.45)**. Hoy escribió 29, nueve de ellos terminando gastos sin pagar de Finanzas.
+
+**El trabajo manual que D1 elimina** (medido ago–nov en el anexo anterior): del orden de **300 gastos
+y 1,500 pagos al mes** capturados a mano.
+
+---
+
+## 4. Lo que creíamos, y lo que midió prod
+
+| # | Lo que decía | Lo que midió prod el 2026-12-04 |
+|---|---|---|
+| 1 | «el motor ya escribe solo; falta alcance» | Escribe, **pero su última corrida dice `0 de 6` y la repite cada 60 s**. Los 6 llevan 22–26 intentos |
+| 2 | «lo detenido espera a Finanzas o a la sucursal» | De los 6, **2 no esperan a nadie** (defecto) y **otros 2 nunca se intentaron**, sin dejar un solo renglón |
+| 3 | «el tope se arregló subiéndolo a 20» | La **08 lleva 31 solicitudes `SUITE SG-` hoy contra un tope de 20, y sólo 10 son de comisiones**: el cupo se lo comió otro carril |
+| 4 | «`COMISIONES_AUTO_DIAS=75` amplía la ventana» | Vale 45 (dos techos), **y da igual**: no hay descarga antes del 20-oct. El número miente, hoy sin costo |
+| 5 | «el reintento se resuelve solo» | `next_at = null` en los 4: **sin espera entre intentos**, indefinidamente |
+| 6 | «la Suite depende de Finanzas para proyecto y departamento» | **Falso**: salen de la **plantilla** de cada sucursal, y el armador **se niega a copiarlas de otra**. Medido: **plantilla en 255 de 255 días** y **0 días rechazados** |
+
+⭐ **El control de esos dos últimos números**, porque un 255/255 y un 0 se auditan antes de
+publicarse: el mismo instrumento **sí** sabe refusar — devolvió **154 bloques por revisar** y
+**22 días `parcial`** en la misma corrida. No es un instrumento que diga que sí a todo.
+
+---
+
+## 5. Las esperas, con su dueño y su precio
+
+| # | Qué espera | Cuánto (hoy) | A quién | Con D1 |
+|---|---|---|---|---|
+| **E1** | el **tope diario del carril**, gastado por otro proceso | 2 días de la 08, **$4,978.77**, **sin renglón en la bitácora** | **a nadie — defecto** | se quita: contar por carril |
+| **E2** | la solicitud de Finanzas que la Suite **continúa**: el ODS dice un importe y Kepler otro | 2 días, **$459.70**, 26 intentos | **a nadie — defecto** | **desaparece**: con D1 no hay solicitud ajena que continuar |
+| **E3** | el **GRANT de Kepler** que se rompe cada mes (la 05 niega `kdc22610`) | 1 día, **$271.62** | **Sistemas** | sigue: `[CB.62.28]` |
+| **E4** | renglón de Finanzas **sin proyecto ni departamento** (la 07) | 1 día, **$413.13** | **Finanzas** | **desaparece**: la Suite usa su plantilla |
+| **E5** | el **depósito `U-A-5`** de la sucursal | 154 bloques, **$25,011.15** | **la sucursal** | se quita: la terminal dice la sucursal (662 aciertos / 0 errores, placebo 14.5 %) |
+| **E6** | gasto de Finanzas **sin pagos** | 19 días, **$9,895.61** | ~~Finanzas~~ → **el motor** | con D3 Finanzas no lo termina: lo **cierra el motor** y caduca (`[CB.62.39]`) |
+| **E7** | documento de Finanzas de ese día **con otro importe** | 3 días, **$700.05** | ~~Finanzas~~ | ✅ **decidido (D3)**: se escribe y se **reporta** como anomalía; ya no frena |
+| **E8** | que Finanzas **deje de capturar** | 1,330 cargos (81.5 %) | ~~Edgar~~ | ✅ **decidido: deja de capturar** |
+
+⭐ **Con D1 y D3, cuatro de las ocho esperas (E2, E4, E7 y E8) dejan de existir por diseño, no
+por código** — y **E6 cambia de dueño**: la cierra el motor. De las ocho queda una sola apuntando
+a una persona: **E3, el GRANT, a Sistemas**.
+
+---
+
+## 6. El plan por capas
+
+> Regla del método: **una capa no sube hasta que la de abajo tiene árbitro verificado.**
+
+### C0 — el dato que el motor necesita para decidir solo
+
+| # | Qué | Estado medido hoy | Árbitro |
+|---|---|---|---|
+| `C0.1` | **La sucursal de cada cargo** | ✅ derivable sin el depósito: 10 terminales, una sucursal cada una | leave-one-out **662 / 0**; placebo con la terminal vecina **14.5 %** |
+| `C0.2` | **El día de venta** | ⛔ **NO derivable**: desfase por cuenta+día **66.6 %**, día hábil anterior **66.5 %** | se usa **la fecha del cargo**, que es un hecho, y el documento lo **declara** (`CARGO`, no `VTA`) |
+| `C0.3` | **Proyecto y departamento** | ✅ propios: **plantilla en 255 de 255 días** | el armador **rechaza** copiarlos de otra sucursal |
+| `C0.4` | **La fecha de corte por cuenta** | ✅ existe y poblada: **20 de 20 cuentas**, ninguna `NULL` | `finance.bank_accounts.comisiones_kepler_desde` |
+| `C0.5` | **El motor puede armar el documento** | ✅ **0 días rechazados** de 255 | control: el mismo instrumento refusó 154 bloques y 22 días `parcial` |
+| `[CB.62.37]` | ⬜ **Cuánto de lo que capturó Finanzas habría podido escribir la Suite**, por sucursal | ⬜ NO MEDIDO | hace falta para dimensionar el corte, no para decidirlo |
+
+⭐ **C0 está cerrado salvo `[CB.62.37]`**, que es dimensionamiento. Se puede subir a C1.
+
+### C1 — el dominio: quitar las esperas que no esperan a nadie
+
+| # | Item | Criterio verificable |
+|---|---|---|
+| `[CB.62.29]` | 🧪 **El tope cuenta SU carril** (`tope_alcance: 'acreedor'`) y el motor **publica por qué no escribió**, agrupado y con su cuenta | Un día de la 08 escrito con 31 solicitudes `SUITE SG-` ya puestas ese día; el log deja de decir «0 de 6» sin motivo |
+| `[CB.62.33]` | 🧪 **La sucursal la dice la terminal**; el día se fecha con el **cargo** y el documento lo **declara** | `por_revisar` de 154 bloques a 2; `esperando_sucursal` a 0; el primer gasto por este camino, visto en Kepler |
+| `[CB.62.35]` | 🧪 **El reintento tiene freno**: `next_at` siempre con valor y tope de 6 intentos; al agotarlo el día pasa a `declarado` **con dueño** y deja de reintentarse. ⛔ **La causa, medida:** la columna `next_at` **y su índice `(tenant_id, estado, next_at)`** existían desde que nació la tabla y **ningún renglón de código los tocaba** | ✅ **Medido contra prod, sólo lectura (2026-12-04):** el predicado nuevo declara los **4** días detenidos ($1,144.45) —que hoy ya van en **27 a 31** intentos, no 22 a 26: siguen quemando— y **cada uno sale con dueño con nombre** (Sistemas · Compras · el motor ×2). **Control**: 91 filas bajo el tope contra 4 encima, así que discrimina. **Prueba negativa corrida**: con el tope y el clasificador rotos a propósito, 4 de 11 pruebas en rojo; restaurado, 11 en verde |
+| `[CB.62.36]` | ⬜ **La Suite deja de continuar la solicitud de Finanzas** (D1 lo hace innecesario): escribe la suya, con su plantilla. ⚠️ El camino `terminarDeFinanzas` **no se borra: se acota** — sobrevive sólo como carril de cierre del rezago anterior al corte (`[CB.62.39]`) y caduca con él | El día 07/2026-11-23 escrito sin tocar la solicitud 0000208; E2 y E4 desaparecen de la bitácora |
+
+### C2 — el motor: escribir TODO, conforme llega
+
+| # | Item | Criterio verificable |
+|---|---|---|
+| `[CB.62.38]` | ⬜ ⭐⭐ **El corte cambia de sentido** (§2): después de `comisiones_kepler_desde`, un documento de Finanzas de ese día **no frena**: el motor escribe lo que falte y **reporta la anomalía con dueño** | Prueba con un día posterior al corte que tiene documento de Finanzas: se escribe y se reporta. **Prueba negativa**: el mismo caso ANTES del corte sigue sin escribirse |
+| `[CB.62.39]` | ⬜ **El rezago lo cierra el MOTOR, no Finanzas** (D3): los 19 días con gasto de Finanzas sin pagos (`[CB.62.11b]`) y los 22 `parcial`. Es el único uso que sobrevive del camino de continuación, y caduca al cerrarse | `gasto_capturado_sin_pago` y `parcial` llegan a 0 para fechas anteriores al corte, o cada uno queda con dueño. ⚠️ **Dos de esos días no pueden cuadrar solos** (el ODS dice $457.98 y Kepler $581.91; el ODS dice 2026-11-28 y Kepler 2026-11-30): salen por el tope de intentos de `[CB.62.35]`, **declarados**, no reintentando para siempre |
+| `[CB.62.28]` | ⬜ **El GRANT mensual deja de romperse** o se detecta y se pide solo, con dueño | Enero pasa sin que ninguna sucursal caiga por permiso |
+| `[CB.62.43]` | ⬜ **Deuda con nombre (ADR-056)**: la misma política de reintento vive dos veces — `ESPERAS_GASTO_MIN` en el carril de vales y `comisiones-kepler.reintento.ts` acá. No se unificaron de entrada porque **terminan distinto**: allá en `stuck` («lo reintenta una persona»), acá en `declarado` («espera a X»), y con D3 el de allá no sirve. Unificarlas en `libs/` exige decidir cuál gana | Una sola pieza, con las dos salidas, usada por los dos carriles |
+| `[CB.62.44]` | ⬜ **Hueco que apareció al poner el freno**: un día que queda en `escribiendo` porque el proceso murió a mitad **no lo retoma nadie** — `escribiendo` no es retomable, a propósito, y ahora tampoco tiene cita. Hoy no hay ninguno; que no haya no es que no pueda haber | Un día en `escribiendo` más viejo que N minutos se declara o se retoma, con su prueba |
+| `[CB.62.40]` | ⬜ **Ningún cargo sin destino**: cada cargo de la descarga está escrito, es rezago anterior al corte, o tiene **dueño con nombre**. Ninguno en silencio | Una consulta publica los cinco montones y **la suma cuadra con los cargos de la descarga**; `por_revisar` sin dueño = 0 |
+
+### C3 — la pantalla: sin botones, es un tablero
+
+> ⛔ Antes de tocarla, la skill `diseno` es obligatoria y van **las cinco preguntas por escrito**.
+
+| # | Item | Criterio verificable |
+|---|---|---|
+| `[CB.62.41]` | ⬜ **Se van los botones Y los endpoints de escribir.** «Generar» y «Terminar Finanzas» dejan de ser el camino: el motor ya corre por evento. ⛔ **Se retira la capacidad, no el permiso** — `FINANCE_BANK_GESTIONAR` gobierna 41 usos en 8 controladores de Bancos (§2). La pantalla pasa a **responder** «¿llegó todo, se escribió todo, y lo que no, de quién es?» | Ningún control que escriba en Kepler **y ningún endpoint de escritura de comisiones en la API**. Un día recién llegado aparece escrito **sin que nadie entre** |
+| `[CB.62.42]` | ⬜ **Lo que no se escribió se ve con su dueño y su monto**, agrupado por causa, no un renglón por día | Las 8 esperas de §5 se leen en la pantalla con su dueño; nada aparece como «por revisar» sin causa |
+
+---
+
+## 7. El corte: cómo se apaga la captura manual sin perder un peso
+
+⛔ **No se apaga en las ocho el mismo día.** El orden, y qué prueba cada paso:
+
+| paso | qué | cuándo se pasa al siguiente |
+|---|---|---|
+| 1 | C1 completo y desplegado | el motor escribe los 6 días de hoy y el log dice el motivo de cada uno que no |
+| 2 | **Canario en la 08**: se mueve `comisiones_kepler_desde` de sus cuentas al día de hoy y **Finanzas deja de capturar sólo esa sucursal** | 7 días corridos sin un cargo de la 08 escrito a mano y sin uno detenido sin dueño |
+| 3 | **Las otras siete**, de a una | mismo criterio, por sucursal |
+| 4 | El rezago anterior al corte se cierra (`[CB.62.39]`) | `parcial` y `gasto_capturado_sin_pago` en 0 para fechas previas |
+
+⭐ **Por qué la 08 primero:** es donde la Suite ya escribe más (**56 días, $74,970.94** en 120 días)
+y donde el tope ya reventó (31 de 20), así que es la que antes muestra si C1 funciona.
+
+⚠️ **Lo que el software no puede impedir** y se avisa, no se programa: que alguien de Finanzas
+capture una comisión por costumbre después del corte. Por eso `[CB.62.38]` la **reporta** en vez de
+frenarse, y por eso el paso 2 mide siete días antes de seguir.
+
+---
+
+## 8. Lo que queda por decidir
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D1** | ✅ **FIRMADA (Edgar, 2026-12-04)**: nadie captura comisiones, las genera el motor, sin botón | — |
+| **D2** | ✅ **Resuelta por D1**: la Suite no continúa la solicitud de Finanzas, escribe la suya | `[CB.62.36]` |
+| **D3** | ✅ **FIRMADA (Edgar, 2026-12-04)**: «finanzas ya no se encarga de esto. solo observa» — el documento posterior al corte se **escribe y se reporta**, no frena | `[CB.62.38]` · y E6 cambia de dueño |
+| **D4** | **El tope diario: ¿separar por carril o subir el número?** | **Separar.** Subirlo ya se hizo hoy (1 → 20) y la 08 lo rebasó el mismo día: 31 de 20. Subir aplaza; contar por carril quita la causa |
+| **D5** | ⬜ **¿Quién es el dueño y cuál la fecha de cierre de esta fase?** | Sin los dos, la fase cae a ⏸️ sola. **Es de Edgar** |
+| **D6** | ⬜ **¿La escritura de comisiones se RETIRA de la API, o queda apagada detrás de una bandera?** | **Retirarla.** El permiso no se puede quitar (41 usos en 8 controladores); dejar el endpoint vivo detrás de una bandera conserva justo la capacidad que D3 quita, y la bandera se enciende sola el día que alguien tenga prisa. **Es de Edgar: para Finanzas es irreversible sin un despliegue** |
+
+---
+
+## 9. Qué NO incluye
+
+- **Mover dinero.** La Suite escribe documentos en Kepler; quien paga es el banco.
+- **Las cuotas fijas sin depósito** (renta de terminal, afiliación): fuera desde `[CB.62]`.
+- **Lo anterior al 20-oct**: la descarga no lo tiene. Ampliarla es `[CB.62.1]`.
+- **Credenciales y CORS**: regla del repo.
+- ⭐ **La sucursal 00 (CEDIS) — medido, y está BIEN sin carril.** `comisiones_terminal` es el único
+  tipo de `kepler_push_switch` con **ocho** renglones en vez de nueve, y parecía la única excepción
+  sin razón escrita. Se le preguntó al dato: en 120 días la 00 **no aparece en ningún día de
+  comisión** (las ocho que sí son 01–08, con 13 a 56 días cada una). El CEDIS no vende con terminal:
+  el renglón **sobra, no falta**. ⛔ Queda dicho para que nadie «lo arregle» después.
+
+---
+
+## 10. Riesgos y bloqueos
+
+| bloqueo | dueño | causa | qué lo destraba |
+|---|---|---|---|
+| El GRANT de Kepler por sucursal | **Sistemas** | se revoca cada mes | aplicar `ops/prod/kepler-grants/pgp123_comprobacion_gasto.sql`, y `[CB.62.28]` para que no vuelva |
+| El tope compartido con Compras | — | marca `SUITE SG-` común | `[CB.62.29]`, ya construido |
+| Dueño y fecha de cierre | **Edgar** | D5 | una línea en el tablero |
+| ⚠️ **El permiso no se puede quitar** | — | `FINANCE_BANK_GESTIONAR` gobierna 41 usos en 8 controladores de Bancos: quitarlo apaga el módulo entero | retirar los endpoints de escritura, no la llave (`[CB.62.41]`, D6) |
+| ⚠️ **El corte sin C1 desplegado** | — | mover la fecha antes de quitar las esperas deja cargos sin escribir **y** sin quien los capture | el orden del §7, que no se saltea |
+
+---
+
+## 11. DoD
+
+- [ ] C0 con árbitro (✅ salvo `[CB.62.37]`)
+- [ ] C1 desplegado y midiendo
+- [ ] C2 con prueba negativa en cada candado que cambia
+- [ ] C3 con `diseno` + `check:pantalla` y las cinco preguntas por escrito
+- [ ] Canario de la 08, 7 días
+- [ ] Tracker y `CHANGELOG.md` al día
+- [ ] Dueño y fecha de cierre
+
+## 12. Bitácora
+
+- **2026-12-04** · Anexo abierto y re-estructurado el mismo día tras **D1**. Universo re-medido con
+  el código de `origin/main`. ⛔ **Dos ceros de este anexo fueron del instrumento, no del dato**, y
+  se corrigieron antes de publicar: `por_revisar` leído con el nombre de propiedad equivocado (daba
+  0, son 154 bloques) y el conteo del tope filtrado por columnas que en el ODS no existen (daba 0,
+  son 101 ese día). Regla que queda: **un instrumento que no puede devolver un resultado distinto
+  del que devolvió no midió nada.**
+- **2026-12-04** · `[CB.62.35]` **construido y medido contra prod en sólo lectura**: política pura
+  con 11 pruebas y su control negativo, migración que **ensancha** el CHECK de `estado` con
+  `declarado` (compatible con la API desplegada: se aplica antes), y los dos frenos cableados en el
+  **reclamo**. ⭐ Lo que encontró: `next_at` y su índice llevaban desde el nacimiento de la tabla
+  **sin que una sola línea los escribiera ni los leyera** — el freno no estaba roto, nunca se
+  conectó. Nacen `[CB.62.43]` (la política está dos veces) y `[CB.62.44]` (`escribiendo` colgado).
+- **2026-12-04** · **D3 firmada**: *«finanzas ya no se encarga de esto. solo observa»*. Se
+  re-asignaron E6 y E7, el rezago pasó al motor, y al recorrer la consecuencia apareció lo que no
+  estaba escrito: **el permiso de escritura no se puede quitar** (`FINANCE_BANK_GESTIONAR`, 41
+  usos en 8 controladores de Bancos). Lo que se retira es el endpoint. Nace **D6**.
