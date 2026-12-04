@@ -20,6 +20,7 @@ const res = (motivos: MotivoAutorizacion[], resto = 0): ResultadoAutorizacion =>
     limite: 50_000, comprometido: 10_000, excedente: null, vencido_fuera_de_gracia: 0,
     dias_vencido_max: null, resto_ignorado: resto, dias_sin_movimiento: 0,
   },
+  cubierto_por_saldo_a_favor: false,
 });
 
 const ped = (
