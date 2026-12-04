@@ -497,7 +497,11 @@ export class ComisionesKeplerEscritorService {
     }
 
     // Si su marca ya está en el Kepler vivo, el escritor devuelve ese folio y no escribe otra.
-    const rs = await this.solicitudes.entregar({ ...e.solicitud, tope_dia: tope });
+    // `[CB.62.29]` ⭐ `tope_alcance: 'acreedor'` — el tope de ESTE interruptor cuenta las solicitudes al
+    // acreedor banco del día, no todas las de la Suite. Sin eso lo consumían los vales de PGP, que llevan la
+    // misma marca `SUITE SG-`: medido el 2026-12-04, con tope 1 y 2–21 solicitudes de la Suite ya escritas hoy
+    // en cada sucursal, los 22 días listos quedaban frenados y el automatismo publicaba «0 de 16» cada minuto.
+    const rs = await this.solicitudes.entregar({ ...e.solicitud, tope_dia: tope, tope_alcance: 'acreedor' });
     if (rs.estado === 'apagado' || rs.estado === 'rechazado') {
       await this.anotar(tenantId, e, { estado: rs.estado === 'apagado' ? 'pendiente' : 'rechazado', nota: `Solicitud: ${rs.motivo}` });
       return rs.estado === 'apagado' ? { ...base, estado: 'apagado', motivo: `Solicitud: ${rs.motivo}` } : { ...base, estado: 'rechazado', motivo: `Solicitud: ${rs.motivo}` };

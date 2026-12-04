@@ -7,7 +7,7 @@ import { ComisionesKeplerEscritorService } from './comisiones-kepler/comisiones-
 import { FinanceBankService } from './finance-bank.service';
 import {
   decidirCorrida, decidirEscrituraDeComisiones, decidirTerminarDeFinanzas, diasDelAutomatismo, firmaVacia,
-  huellaNoMedida, periodosAEvaluar, periodosDelAviso, textoFirma,
+  huellaNoMedida, motivosAgrupados, periodosAEvaluar, periodosDelAviso, textoFirma,
   type FirmaPeriodo,
 } from './bank-recon-aviso.engine';
 
@@ -276,15 +276,18 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
         () => this.comisiones.generar(this.comisionesDias),
       );
       const noEscritos = r.candidatos - r.escritos;
+      // `[CB.62.29]` El motivo se PUBLICA, no se tira: «16 no, con su motivo en el resultado» mandaba a medir
+      // prod a mano para saber algo que el propio proceso ya había decidido.
+      const porQue = motivosAgrupados(r.resultados);
       this.logger.log(`[CB.62.20] comisiones (${this.comisionesDias} días): ${r.escritos} de ${r.candidatos} escritos en Kepler` +
-        (noEscritos ? ` · ${noEscritos} no, con su motivo en el resultado` : ''));
+        (noEscritos ? ` · ${noEscritos} no — ${porQue || 'sin motivo declarado'}` : ''));
       await latirCron(this.knex, {
         jobKey: 'comisiones_kepler_auto',
         label: 'Comisiones: la Suite las escribe al llegar el dato, no por reloj',
         tenantId: MEGA,
         rowsAffected: r.escritos,
         durationMs: Date.now() - t0,
-        note: `${r.escritos}/${r.candidatos} escritos`,
+        note: `${r.escritos}/${r.candidatos} escritos${porQue ? ` · ${porQue}` : ''}`,
         // Cero es legítimo: lo normal es que no haya ningún día listo, porque el depósito de la
         // sucursal llega después que el cargo del banco (medido: de 0 a 5 días).
         ceroEsOk: 'ningún día listo: el depósito de la sucursal se captura días después del cargo',
@@ -318,15 +321,16 @@ export class BankReconPorAvisoService implements OnModuleInit, OnModuleDestroy {
         () => this.comisiones.terminarDeFinanzas({ dias: this.comisionesDias }),
       );
       const noEscritos = r.candidatos - r.escritos;
+      const porQue = motivosAgrupados(r.resultados);
       this.logger.log(`[CB.62.24] gastos de Finanzas (${this.comisionesDias} días): ${r.escritos} de ${r.candidatos} terminados` +
-        (noEscritos ? ` · ${noEscritos} no, con su motivo en el resultado` : ''));
+        (noEscritos ? ` · ${noEscritos} no — ${porQue || 'sin motivo declarado'}` : ''));
       await latirCron(this.knex, {
         jobKey: 'comisiones_terminar_finanzas_auto',
         label: 'Comisiones: la Suite paga sola el gasto que Finanzas dejó a medias',
         tenantId: MEGA,
         rowsAffected: r.escritos,
         durationMs: Date.now() - t0,
-        note: `${r.escritos}/${r.candidatos} terminados`,
+        note: `${r.escritos}/${r.candidatos} terminados${porQue ? ` · ${porQue}` : ''}`,
         ceroEsOk: 'ningún gasto de Finanzas pendiente de pago: es el estado deseable',
       });
     } catch (e: unknown) {

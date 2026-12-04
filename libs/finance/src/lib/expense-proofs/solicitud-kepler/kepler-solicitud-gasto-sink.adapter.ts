@@ -55,6 +55,11 @@ export function plantillaSolicitudDe(sucursal: string, env: Env): Resolucion<str
 export interface EntregaSolicitudKepler extends DatosSolicitudKepler {
   /** Tope diario del interruptor (`kepler_push_switch.tope_dia`); `null` = sin tope. */
   tope_dia: number | null;
+  /**
+   * `[CB.62.29]` Qué cuenta ese tope. Sin esto, `'suite'`: todas las solicitudes de la Suite de ese día — el
+   * comportamiento de PGP, que no cambia. Comisiones manda `'acreedor'` para que su tope cuente su carril.
+   */
+  tope_alcance?: AlcanceDelTope;
 }
 
 /** Lo que `confirmar` pasa de las temporales a Kepler. */
@@ -120,6 +125,43 @@ export function esReintentable(err: unknown): boolean {
 }
 
 const LLAVE_XA15 = `c2 = 'X' AND c3 = 'A' AND c4 = 15 AND c5 = 1`;
+
+/**
+ * `[CB.62.29]` **Qué cuenta el tope del día.** Dos carriles distintos escriben solicitudes `X-A-15` con la MISMA
+ * marca (`SUITE SG-<8 hex>`): los vales de PGP y las comisiones de terminal de CB.62. Hasta hoy el contador del
+ * tope las sumaba todas, así que el tope de un carril lo consumía el otro.
+ *
+ * *Cifra (2026-12-04, prod): con `kepler_push_switch.comisiones_terminal.tope_dia = 1` y entre **2 y 21**
+ * solicitudes `SUITE SG-` ya escritas hoy en cada una de las 8 sucursales, **ningún** día de comisiones podía
+ * escribirse: el automatismo corría cada minuto y publicaba «0 de 16 escritos» — un motor que decide bien y no
+ * escribe nunca es indistinguible de uno apagado.*
+ *
+ * - `'suite'` (el default, y lo que PGP sigue usando): todas las solicitudes de la Suite de ese día;
+ * - `'acreedor'`: sólo las de **ese acreedor** (`c10`). Las comisiones van siempre al acreedor banco
+ *   (`GB001`, `GB004`…) y ningún otro carril le escribe solicitudes, así que el tope vuelve a contar el carril
+ *   que lo configuró.
+ *
+ * ⛔ No deroga el límite: lo acota a lo que el interruptor dice limitar. El tope global de la sucursal lo sigue
+ * poniendo cada carril con su propio renglón de `kepler_push_switch`.
+ */
+export type AlcanceDelTope = 'suite' | 'acreedor';
+
+/** El SQL del tope según su alcance. Puro, para probarlo sin Kepler. */
+export function consultaDelTope(alcance: AlcanceDelTope | undefined): string {
+  const base = `SELECT count(*)::int AS n FROM md.kdm1 WHERE c1 = $1 AND ${LLAVE_XA15} AND btrim(c26) LIKE 'SUITE SG-%' AND c68::date = $2::date`;
+  return alcance === 'acreedor' ? `${base} AND btrim(c10) = $3` : base;
+}
+
+/** Los parámetros que acompañan a `consultaDelTope`, en el mismo orden. */
+export function parametrosDelTope(alcance: AlcanceDelTope | undefined, sucursal: string, fecha: string, acreedor: string): unknown[] {
+  return alcance === 'acreedor' ? [sucursal, fecha, acreedor] : [sucursal, fecha];
+}
+
+/** Lo que dice el rechazo por tope, con el alcance dicho: un motivo que miente manda a buscar donde no está. */
+export function motivoDelTope(alcance: AlcanceDelTope | undefined, sucursal: string, acreedor: string, hechas: number, tope: number): string {
+  const que = alcance === 'acreedor' ? `solicitudes al acreedor ${acreedor}` : 'solicitudes de la Suite';
+  return `Tope diario del servidor ${sucursal} alcanzado: ${hechas} de ${tope} ${que} hoy`;
+}
 
 /** Lo «vacío» de una columna de Kepler: texto en blanco, número en cero, fecha centinela (≤ 1900 o 2000-01-01). */
 function sqlVacio(col: { n: string; t: string }): string {
@@ -344,9 +386,9 @@ export class KeplerSolicitudGastoSinkAdapter implements OnModuleDestroy {
       // ── El tope diario del interruptor, contado en Kepler (atajo; el conteo que manda va dentro del candado) ──
       if (e.tope_dia != null) {
         const hoy = Number((await c.query(
-          `SELECT count(*)::int AS n FROM md.kdm1 WHERE c1 = $1 AND ${LLAVE_XA15} AND btrim(c26) LIKE 'SUITE SG-%' AND c68::date = $2::date`,
-          [e.sucursal, e.capturadaEn.fecha])).rows[0].n);
-        if (hoy >= e.tope_dia) return { estado: 'rechazado', motivo: `Tope diario del servidor ${e.sucursal} alcanzado: ${hoy} de ${e.tope_dia} solicitudes hoy`, reintentable: true, porTope: true };
+          consultaDelTope(e.tope_alcance),
+          parametrosDelTope(e.tope_alcance, e.sucursal, e.capturadaEn.fecha, String(plan.kdm1.c10)))).rows[0].n);
+        if (hoy >= e.tope_dia) return { estado: 'rechazado', motivo: motivoDelTope(e.tope_alcance, e.sucursal, String(plan.kdm1.c10), hoy, e.tope_dia), reintentable: true, porTope: true };
       }
 
       // ── El acreedor y los catálogos de ESTE servidor (cada sucursal tiene los suyos) ──────────
@@ -418,11 +460,11 @@ export class KeplerSolicitudGastoSinkAdapter implements OnModuleDestroy {
       }
       if (e.tope_dia != null) {
         const hechas = Number((await c.query(
-          `SELECT count(*)::int AS n FROM md.kdm1 WHERE c1 = $1 AND ${LLAVE_XA15} AND btrim(c26) LIKE 'SUITE SG-%' AND c68::date = $2::date`,
-          [e.sucursal, e.capturadaEn.fecha])).rows[0].n);
+          consultaDelTope(e.tope_alcance),
+          parametrosDelTope(e.tope_alcance, e.sucursal, e.capturadaEn.fecha, String(plan.kdm1.c10)))).rows[0].n);
         if (hechas >= e.tope_dia) {
           await c.query('ROLLBACK');
-          return { estado: 'rechazado', motivo: `Tope diario del servidor ${e.sucursal} alcanzado: ${hechas} de ${e.tope_dia} solicitudes hoy`, reintentable: true, porTope: true };
+          return { estado: 'rechazado', motivo: motivoDelTope(e.tope_alcance, e.sucursal, String(plan.kdm1.c10), hechas, e.tope_dia), reintentable: true, porTope: true };
         }
       }
       const ocupado = await c.query(`SELECT 1 FROM md.kdm1 WHERE c1 = $1 AND ${LLAVE_XA15} AND c6 = $2`, [e.sucursal, folio]);

@@ -196,6 +196,53 @@ export function diasDelAutomatismo(valor: string | undefined): number {
 }
 
 /**
+ * `[CB.62.29]` ⭐ **Por qué el motor no escribió nada.**
+ *
+ * ⛔ Hasta hoy el log decía `0 de 16 escritos · 16 no, con su motivo en el resultado` — y el resultado se
+ * tiraba a la basura al terminar el método. El motivo existía y no lo leía nadie: averiguar por qué el
+ * automatismo llevaba un día entero escribiendo cero costó medir prod a mano, cuando el proceso ya lo sabía.
+ * *Cifra: eran 22 días listos frenados por un tope que contaba el carril equivocado; el log no lo dijo ni una vez.*
+ *
+ * Agrupa los motivos quitándoles lo que cambia por día (folios, importes, fechas, sucursal) para que el mismo
+ * freno repetido 16 veces se lea como **un** renglón con su cuenta. Devuelve `''` cuando no hay motivos.
+ */
+export function motivosAgrupados(
+  resultados: ReadonlyArray<{ estado: string; motivo?: string }>,
+  cuantos = 4,
+): string {
+  const cuenta = new Map<string, number>();
+  for (const r of resultados) {
+    const m = String(r.motivo ?? '').trim();
+    if (!m) continue;
+    const clave = `${r.estado}: ${normalizarMotivo(m)}`;
+    cuenta.set(clave, (cuenta.get(clave) ?? 0) + 1);
+  }
+  return [...cuenta.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, Math.max(1, cuantos))
+    .map(([clave, n]) => `${clave} (${n})`)
+    .join(' · ');
+}
+
+/**
+ * Lo que vuelve comparables dos motivos que son el mismo freno: fuera folios, importes, fechas, conteos y el
+ * número de sucursal. ⛔ Sin esto cada día es su propio motivo y el agrupado no agrupa nada.
+ */
+function normalizarMotivo(m: string): string {
+  return m
+    .replace(/\$\s?[\d,]+(?:\.\d+)?/g, '$X')
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '<fecha>')
+    .replace(/\bservidor \d{2}\b/g, 'servidor <NN>')
+    .replace(/\bsucursal \d{2}\b/g, 'sucursal <NN>')
+    // El código de acreedor de Kepler (`GB004`, `CC022`): el mismo freno en dos bancos es UN freno.
+    .replace(/\b[A-Z]{2}\d{3,4}\b/g, '<acreedor>')
+    .replace(/\b\d{5,}\b/g, '<folio>')
+    .replace(/\b\d+\b/g, 'N')
+    .slice(0, 140)
+    .trim();
+}
+
+/**
  * `[CB.62.24]` **Si el automatismo también termina los gastos que capturó Finanzas.**
  *
  * Dial SEPARADO del de `generar`, y a propósito: `generar` arma documentos nuestros de cero, esto

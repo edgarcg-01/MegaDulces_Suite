@@ -9,6 +9,19 @@
 ---
 
 ## [Unreleased]
+### Changed — Comisiones: el cargo del banco deja de esperar a que alguien capture el depósito (CB.62.33 · 2026-12-04 · en código, sin soltar)
+- Lo pedido: que las comisiones de la terminal lleguen a Kepler **sin que nadie apriete nada y sin esperar a nadie**. Lo que esperaba era el depósito que captura la sucursal: sin él no se sabía de qué sucursal ni de qué día era el cargo, y el renglón quedaba en «por revisar» indefinidamente. Medido sobre cuatro meses: **ciento cincuenta y cuatro renglones detenidos por veinticinco mil pesos**, y de los que esperaban el depósito, cincuenta llevaban más de dos semanas — ésos ya no iban a llegar.
+- **La sucursal ahora la dice la terminal del propio depósito del banco.** Se midió dejando fuera el renglón que se juzga: acierta en los seiscientos sesenta y dos que hoy se resuelven con el depósito, **sin un solo error**; y la misma regla aplicada a la terminal de al lado acierta apenas en el catorce por ciento, que es lo que prueba que no está adivinando.
+- **El día de venta no se adivina, porque no se puede.** Las dos reglas de calendario que se probaron aciertan dos de cada tres veces, y fechar un tercio de los documentos mal sería inventar un dato. Entonces el documento se fecha con **el día en que el banco cobró**, que es un hecho, **y lo dice**: donde antes el comentario decía «venta del», ahora dice «cargo del». La pantalla hace lo mismo: la columna se llama «Día», y cada renglón aclara cuál de los dos es.
+- El texto del depósito también se lee mejor: se rescatan el año tecleado de tres dígitos y el concepto que el sistema corta a la mitad. **Lo que no se aflojó es el criterio**: una fecha que nombra el mismo día del abono se sigue rechazando, porque ya estaba medido que es un error de dedo.
+- **Resultado:** lo que queda por revisar baja de ciento cincuenta y cuatro renglones a **dos**, y los dos son un empate real que se declara en vez de resolverse a la fuerza.
+
+### Fixed — Comisiones: el cupo diario de un proceso lo gastaba otro (CB.62.29 · 2026-12-04 · en código, sin soltar)
+- El **tope diario** que limita cuánto escribe la Suite en el Kepler de una sucursal contaba **todas** las solicitudes de la Suite del día, y las de comisiones comparten marca con los vales de Compras. Con el tope en uno, ningún día de comisiones alcanzaba a pasar: veintidós días listos esperando un cupo que otro proceso había gastado.
+- Subir el tope a veinte destrabó el atasco, **pero no quitó la causa**: ese mismo día una sucursal llevaba diecinueve solicitudes de la Suite con el tope en veinte, y sólo cinco eran de comisiones. Ahora **el tope de un proceso cuenta ese proceso**; lo demás no cambia, y cada carril sigue con su propio límite.
+- **El motor dice por qué no escribió.** Antes el registro terminaba en «dieciséis no, con su motivo en el resultado» y el motivo se tiraba; averiguar qué pasaba costó medir producción a mano. Ahora el registro y el latido publican los frenos agrupados, con su cuenta.
+- La ventana del automatismo decía setenta y cinco días y valía **cuarenta y cinco**: había dos techos distintos para el mismo número. Ya son el mismo.
+
 ### Changed — Finanzas › Cartera › Por autorizar: al pedido que el cliente ya tiene pagado no se le pide línea de crédito (GP.A.1c · D-A15 · 2026-12-04 · en código, sin soltar)
 - Pedido de Edgar: que los pedidos de telemarketing de los clientes **con saldo a favor** se autoricen solos. Cuando el saldo a favor del cliente en Kepler **cubre el pedido** —ese saldo, más sus otros pedidos abiertos, más éste, queda en cero o a favor— el pedido no usa crédito y la regla ya **no le exige límite**; antes caía a la bandeja con «sin límite en Kepler».
 - Lo demás no se perdona: lo vencido, el cliente bloqueado, la lectura atrasada, el interruptor de la sucursal, el pedido viejo y la ruta vecinal siguen deteniéndolo igual. Un saldo que no se pudo leer **no cubre nada**.

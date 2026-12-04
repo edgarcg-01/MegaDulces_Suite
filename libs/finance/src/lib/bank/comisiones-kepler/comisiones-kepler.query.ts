@@ -2,8 +2,9 @@ import type { Knex } from 'knex';
 // `[CB.62.11b]` Sólo el TIPO: `terminar-gasto-de-finanzas` importa de acá, y un import de valor haría ciclo.
 import type { GastoDeFinanzas } from './terminar-gasto-de-finanzas';
 import {
-  armarComisionesKepler, bloquesDeTarjeta, cruzarConGastos, cruzarConKepler, gruposPorDiaDeVenta, resolverBloque, CUENTA_COMISION, MOTIVO_SIN_DEPOSITO,
-  type CargoTarjeta, type DepositoKepler, type PagoKeplerCapturado, type PlanComisionesKepler, type PlantillaComisiones, type RenglonDescarga, type RenglonGastoCapturado,
+  armarComisionesKepler, bloquesDeTarjeta, cruzarConGastos, cruzarConKepler, gruposPorDiaDeVenta, resolverBloque, terminalesConocidas, CUENTA_COMISION, MOTIVO_SIN_DEPOSITO,
+  type CargoTarjeta, type DepositoKepler, type OrigenDelDia, type PagoKeplerCapturado, type PlanComisionesKepler, type PlantillaComisiones, type RenglonDescarga, type RenglonGastoCapturado,
+  type TerminalConocida,
 } from './comisiones-kepler.armador';
 
 /**
@@ -68,6 +69,13 @@ export interface CargoPropuesta {
 export interface DiaPropuesta {
   sucursal: string;
   dia_venta: string;
+  /**
+   * `[CB.62.33]` **De dónde salió `dia_venta`.** `deposito`: del `U-A-5` de la sucursal, y entonces ES el día de
+   * venta. `terminal`: la sucursal la dijo la terminal y la fecha es **la del cargo en el banco** — el día de
+   * venta no se conoce y el documento no lo afirma. Se publica para que la pantalla no muestre como medido lo
+   * que se derivó.
+   */
+  origen: OrigenDelDia;
   acreedor: string;
   /** El banco de la cuenta de sus cargos, por nombre (`finance.bank_accounts.bank`), no el código del acreedor. */
   banco: string;
@@ -302,6 +310,67 @@ async function plantillas(db: Db, pares: { sucursal: string; acreedor: string }[
   return out;
 }
 
+/** Cuántos días atrás se mira para saber de qué sucursal es cada terminal. */
+export const DIAS_DE_TERMINALES = 120;
+
+/**
+ * Cuánto vale el mapa antes de volver a medirlo. Es memoria del proceso, no una tabla: lo que guarda es
+ * **derivable** y se vuelve a derivar solo. *Medido el 2026-12-04 contra prod: derivarlo cuesta 1,748 ms —
+ * demasiado para colgárselo a cada apertura de la pantalla—, y una terminal cambia de plaza en años.*
+ */
+export const VIDA_DEL_MAPA_MS = 60 * 60 * 1000;
+const mapaGuardado = new Map<string, { en: number; mapa: Map<string, TerminalConocida> }>();
+
+/** Para las pruebas y para un ops que quiera forzar la próxima medición. */
+export function olvidarTerminales(): void { mapaGuardado.clear(); }
+
+/**
+ * `[CB.62.33]` **Qué sucursal es cada terminal**, derivado de los bloques que su propio depósito ya resolvió en
+ * una ventana ANCHA, no en el periodo que la pantalla esté mirando.
+ *
+ * ⛔ No se deriva del periodo consultado: un mes corto deja terminales con dos o tres casos, y entonces la
+ * pantalla y el automatismo —que mira 180 días— decidirían distinto sobre el mismo cargo. La ventana es del
+ * dato, no de lo que el usuario abrió.
+ *
+ * ⛔ Y no se guarda en una tabla: es un hecho derivable del ODS y de la descarga, y una copia es una cosa más
+ * que mantener (regla principal del proyecto).
+ */
+export async function terminalesDeLaVentana(
+  db: Db, tenantId: string, cuentas: readonly string[], hasta: string, acreedorDe: ReadonlyMap<string, string>,
+  dias: number = DIAS_DE_TERMINALES,
+): Promise<Map<string, TerminalConocida>> {
+  if (!cuentas.length) return new Map();
+  const llave = `${tenantId}|${hasta}|${dias}|${[...cuentas].sort().join(',')}`;
+  const guardado = mapaGuardado.get(llave);
+  if (guardado && Date.now() - guardado.en < VIDA_DEL_MAPA_MS) return guardado.mapa;
+  const lineas: RenglonDescarga[] = (await db.raw(`
+    SELECT l.id::text AS id, ba.account_label AS cuenta, to_char(l.movement_date, 'YYYY-MM-DD') AS fecha, l.seq,
+           l.concept AS concepto, l.amount_in::float AS entra, l.amount_out::float AS sale
+      FROM finance.bank_statement_lines l JOIN finance.bank_accounts ba ON ba.id = l.bank_account_id
+     WHERE l.tenant_id = ? AND ba.account_label = ANY(?) AND l.movement_date BETWEEN ?::date - ?::int AND ?::date`,
+  [tenantId, [...cuentas], hasta, dias, hasta])).rows
+    .map((r: RenglonDescarga) => ({ ...r, seq: Number(r.seq), entra: Number(r.entra), sale: Number(r.sale) }));
+  if (!lineas.length) return new Map();
+  const depositos: DepositoKepler[] = (await db.raw(`
+    SELECT sucursal, folio, account_label AS cuenta, importe::float AS importe, to_char(fecha_valor, 'YYYY-MM-DD') AS fecha, coalesce(concepto, '') AS concepto
+      FROM analytics.kepler_bank_movements
+     WHERE doc_tipo = 'U-A-5' AND signo > 0 AND account_label = ANY(?) AND fecha_valor BETWEEN ?::date - ?::int AND ?::date + 3`,
+  [[...cuentas], hasta, dias + 3, hasta])).rows
+    .map((r: DepositoKepler) => ({ ...r, importe: Number(r.importe) }));
+  const { bloques } = bloquesDeTarjeta(lineas);
+  const votos: { cuenta: string; terminal: string; sucursal: string }[] = [];
+  for (const b of bloques) {
+    // Sin terminales: el mapa se deriva SÓLO de lo que el depósito de la sucursal probó. Alimentarlo con sus
+    // propias conclusiones lo volvería un eco (el denominador saldría del numerador).
+    const r = resolverBloque(b, depositos, acreedorDe);
+    if ('motivo' in r || r.origen !== 'deposito') continue;
+    votos.push({ cuenta: b.deposito.cuenta, terminal: b.deposito.terminal, sucursal: r.sucursal });
+  }
+  const mapa = terminalesConocidas(votos);
+  mapaGuardado.set(llave, { en: Date.now(), mapa });
+  return mapa;
+}
+
 /**
  * `armarTodo` es para la sombra: arma también los días que Finanzas ya capturó (sin cambiarles el estado) para
  * compararlos con lo que capturó. El servicio no lo usa.
@@ -386,7 +455,8 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
        AND c9 BETWEEN ?::date - 3 AND ?::date + 3`, [cuentas, f0, f1])).rows
     .map((r: PagoKeplerCapturado) => ({ ...r, importe: Number(r.importe) }));
 
-  const { grupos, sinResolver } = gruposPorDiaDeVenta(bloques, (b) => resolverBloque(b, depositos, acreedorDe));
+  const terminales = await terminalesDeLaVentana(db, tenantId, cuentas, f1, acreedorDe);
+  const { grupos, sinResolver } = gruposPorDiaDeVenta(bloques, (b) => resolverBloque(b, depositos, acreedorDe, terminales));
   const sucursalDe = new Map<string, string>();
   for (const g of grupos) for (const c of g.cargos) sucursalDe.set(c.id, g.sucursal);
   const enKepler = cruzarConKepler(todos.map((c) => ({ ...c, sucursal: sucursalDe.get(c.id) })), pagos);
@@ -477,7 +547,7 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
     // `[CB.62.25]` ⛔ Se calcula ANTES del candado y se publica siempre, aunque el día termine frenado: es lo
     // que distingue «incompleto» de «equivocado», y la pantalla lo necesita para no ofrecer borrar lo que está bien.
     const continuar = solicitudQueSeContinua(cargos);
-    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio } : null };
+    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, origen: g.origen, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio } : null };
     const paraMedir = (): PlanComisionesKepler | null => {
       if (!opciones.armarTodo || !p) return null;
       const r = armarComisionesKepler(g, p);
