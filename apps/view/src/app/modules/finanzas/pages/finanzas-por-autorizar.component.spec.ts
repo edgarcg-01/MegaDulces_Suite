@@ -15,6 +15,7 @@ const res = (motivos: ResultadoAutorizacion['motivos'], o: Partial<ResultadoAuto
   bloqueado: motivos.some((m) => m.condicion === 4),
   motivos,
   numeros: { limite: 25_000, comprometido: null, excedente: null, vencido_fuera_de_gracia: 0, dias_vencido_max: null, resto_ignorado: 0, dias_sin_movimiento: 1, ...o },
+  cubierto_por_saldo_a_favor: false,
 });
 const ped = (folio: string, nombre: string, motivos: ResultadoAutorizacion['motivos'], o: Partial<PedidoPorAutorizar> = {}): PedidoPorAutorizar => ({
   sucursal: '08', sucursal_nombre: 'Morelia Abastos', serie: 1, folio, fecha: '2026-11-14', dias_esperando: 6,
@@ -58,6 +59,10 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
     detallePedido = [];
     const api = {
       bandeja: () => of(b),
+      // `[GP.A.3.c]` La banda de automáticos: el componente la pide al arrancar. Sin estos dos, `ngOnInit`
+      // reventaba y las 35 pruebas que montan el componente fallaban desde que se agregó la banda.
+      automaticos: () => of([]),
+      acusarAutomaticos: () => of({ vistos: 0 }),
       decidir: (p: PedidoPorAutorizar, accion: string, motivo: string) => {
         enviado.push({ sucursal: p.sucursal, serie: p.serie, folio: p.folio, accion, motivo });
         return of(opts.resultado ?? { id: 'x', accion, estado: 'escrito', mensaje: 'Autorizado en Kepler.', reintentable: false } as ResultadoDecisionPedido);
@@ -507,6 +512,17 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
     p.resultado.numeros.vencido_fuera_de_gracia = 83_552.8;
     p.resultado.numeros.dias_vencido_max = 111;
     expect(hechosDe(p)[0]).toBe('Debe $83,552.80 vencidos, lo más viejo de hace 111 días.');
+  });
+
+  it('[D-A15] el pedido que cubre su saldo a favor dice por qué no necesita límite', () => {
+    const p = ped('1', 'x', [], { limite: null, por_cobrar_kepler: -41_332.57 });
+    p.resultado.cubierto_por_saldo_a_favor = true;
+    expect(hechosDe(p)).toContain('Tiene $41,332.57 a favor: cubren este pedido, no usa crédito.');
+  });
+
+  it('[D-A15] ⛔ negativo: sin el saldo que cubre, el hecho no aparece', () => {
+    const p = ped('1', 'x', [], { limite: null, por_cobrar_kepler: -0.08 });
+    expect(hechosDe(p).some((h) => h.includes('a favor'))).toBe(false);
   });
 
   it('negativo: sin vencido, «Para decidir» no inventa el hecho', () => {
