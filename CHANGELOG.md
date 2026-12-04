@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Proveedores › Citas › Visitas por WhatsApp: la visita elegida también manda la invitación por correo (PQ.3.12.1 · 2026-12-04 · en código, sin soltar)
+- **«Eligió este» manda la invitación de Citas** a quien recibe la visita y a quien la marcó, igual que «Agendar» en Citas. La visita nunca se frena por el correo.
+- **El aviso de «Eligió este» dice qué pasó con el correo** («La invitación salió a 2 personas.» o por qué no salió). Llega a quien tenga correo registrado.
+- **Al ejecutivo del proveedor no le llega** (sólo tenemos su WhatsApp) y así se dice; si se le escribe su correo en la reunión de Citas, el cambio se la manda.
+- Internal: el módulo de Citas exporta `SupplierMeetingInvitationsService` y el de Visitas lo importa (una sola instancia); `SupplierVisitsService.elegir` invita después de guardar. Sin migración nueva (usa la de PQ.3.12).
 
 ### Fixed — Comisiones: el sistema esperaba un permiso que ya tenía (CB.62.30 · 2026-12-04 · en prod)
 
@@ -115,6 +120,17 @@
 - **Dos cuidados que evitan repetir el mismo error.** «Ya cerrados» no se arma por el estado del día sino por el cargo que ya tiene su pago: por estado serían 806 y la barra promete 980, o sea otro rótulo que miente. Y «Todas» no es la suma de las vistas: cada día aparece una sola vez con todos sus cargos, porque juntarlas mostraba el mismo día dos veces.
 - Si no hay trabajo pendiente en ninguna vista, la pantalla abre en «Todas» en vez de en una lista vacía que haría creer que no hay nada.
 - Internal: `cerradosDeComisiones()` y `todasLasComisiones()` puras, `MetricStripItem.drill` por segmento y `[selected]`/`(drill)` en la tira. 49 pruebas, con dos anclas que fallan si una lista deja de sumar lo que la barra publica. Verificado además contra la propuesta real de producción: las dos listas cuadran al cargo y sin claves repetidas. **NO MEDIDO:** la pantalla viva.
+### Added — Compras › Proveedores › Citas: la invitación por correo y «agregar a mi calendario» (PQ.3.12 · 2026-12-02 · en código, sin soltar)
+- **En el detalle de cada reunión, «Invitación por correo»:** si la invitación llegó (a cuántas personas, cuándo y por qué cambio) o por qué no salió, y a quién no le llega por no tener correo.
+- **«Agregar a mi calendario»** descarga la reunión y Google, Outlook o el teléfono la agregan. Funciona hoy, sin correo.
+- **«Mandar la invitación»** (quien agenda) la manda otra vez, por ejemplo después de que alguien registró su correo.
+- **Si vas a la reunión y no tienes correo, la Suite te lo pide ahí mismo**, una vez. Se guarda en tu usuario (la misma fuente que los avisos de Mesa de Servicio).
+- **En «Agendar», el correo (opcional) de quien va por el proveedor.** Al guardar, el aviso dice qué pasó con la invitación.
+- **Cuando el correo funcione:** la invitación llega con «Sí / No / Quizás»; reprogramar mueve la cita en el calendario (no la duplica), confirmar la confirma, cancelar la quita y a quien se quitó de la reunión le llega su cancelación. Una reunión nunca se frena por la invitación.
+- **El correo de la Suite ya sale** (desde el 3-dic, `OBS.0.2`): al soltar, la invitación llega de verdad a quien tenga correo registrado. Si un día falla, cada invitación dice por qué.
+- Quién entra: las llaves de Citas, sin llaves nuevas.
+- Internal: migración `20261202160634` — `commercial.supplier_meeting_participants.email` (nula, sólo del proveedor) y `commercial.supplier_meeting_invitations` (cada intento; `tenant_id`, auditoría, RLS forzado, `app_runtime` sólo agrega). `armarIcs` (RFC 5545) en `platform-core`; `MailerPort.calendario` y `remitente()` (aditivos). Rutas `GET compras/proveedores/citas/:id/calendario` y `POST …/:id/invitacion`.
+
 ### Changed — Compras: la orden que la Suite manda a Kepler nace en la unidad del ERP, con la caja aparte (PQ.112.7 · DR6 · 2026-12-02 · en código, sin soltar)
 - **Decisión de Edgar (DR6, 2026-12-02):** «si nuestras unidades en pedido son correctas, debemos llevarlas correctas a la orden de compra». Cambia `[KR.6]`/`[PQ.17]`, que escribían toda caja entera como `CJA`.
 - La orden 08-0000563 (10 bultos de 17104, bolsa por kilo en bulto de 20 KG) llegaba a Kepler como **«10 CJA» a $931**. Ahora llega como **200 KG a $46.55, en 10 bultos de 20**: la cantidad en la unidad del producto y la caja declarada aparte. Es la forma con que se captura a mano en Kepler el 93 % de los renglones con caja.
