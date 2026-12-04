@@ -3462,6 +3462,29 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
 
   // `[GP.A.5]` Crédito de clientes › Por autorizar. Lo lee Crédito y cobranza al decidir un pedido de
   // telemarketing. Cada cifra está medida en producción (anexo EA de GP, 19 al 23 de noviembre de 2026).
+  /** `[PGP.253]` La cola del gasto aplicado en Kepler que todavía no se pagó. */
+  'gastos-por-pagar': {
+    title: 'Gastos por pagar — qué es esta cola',
+    intro: 'Un gasto pasa por dos actos distintos en Kepler: primero se APLICA (queda registrado y el acreedor queda con saldo) y después se PAGA (sale el dinero). Esta lista trae los que se aplicaron y todavía no tienen pago. El vale de quien lo levantó ya cerró: lo que falta es de Tesorería.',
+    groups: [
+      {
+        heading: 'Los dos actos',
+        entries: [
+          { term: 'Gasto aplicado', def: 'Kepler registró el gasto contra un acreedor. Es lo que cierra el vale en «Mis gastos» y lo que la pantalla llama folio de comprobación. No mueve el efectivo ni el banco.' },
+          { term: 'Pago', def: 'El documento que salda el gasto y saca el dinero: de la caja de la sucursal o de una cuenta de banco. Mientras no exista, el gasto sigue en esta cola y no aparece en la reposición de Caja General.' },
+        ],
+      },
+      {
+        heading: 'Las columnas',
+        entries: [
+          { term: 'Esperando', def: 'Días desde que Kepler aplicó el gasto. Se marca en rojo cuando pasa de lo que suele tardar esa misma sucursal (su mediana, abajo en la tabla de ritmo), no contra un número inventado.' },
+          { term: 'Importe con impuestos', def: 'El total del documento de Kepler, impuestos incluidos. Es lo que el acreedor espera recibir.' },
+          { term: 'Quién lo puede pagar', def: 'Se decide con el historial del acreedor en esa sucursal, no por su nombre: si todos sus pagos salieron de la caja, es de caja; si alguno salió por banco, el pago se programa en el Calendario. Con menos de cinco pagos se dice «sin historial» en vez de adivinar.' },
+          { term: 'De caja, falta encender', def: 'El gasto es de caja y la Suite sabría escribir su pago en Kepler, pero esa escritura nace apagada y la enciende Contabilidad. Hasta entonces el pago se teclea en Kepler como siempre.' },
+        ],
+      },
+    ],
+  },
   'por-autorizar': {
     title: 'Por autorizar — qué decide cada cosa',
     intro: 'Un pedido de telemarketing nace sin autorizar y el almacén no lo surte hasta que alguien lo autoriza. Esta lista trae los que esperan tu decisión, con lo que Kepler sabe del cliente y por qué el sistema no lo dejó pasar solo.',

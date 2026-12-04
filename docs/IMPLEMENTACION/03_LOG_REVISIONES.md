@@ -611,6 +611,27 @@ traía justo el total de este caso, lo quité antes de probar (RE.58 ya lo habí
 - **Agrandar un campo a 44 px no basta: el texto se queda arriba.** El instrumento que lo mide se probó con el desvío de
   antes (5 px contra 1 px) antes de creerle.
 
+## 2026-12-01 — `[PGP.238]`–`[PGP.248]` Anexo EF: el pago en efectivo pasa por el Calendario
+
+**Qué pasó.**
+- Francisco pidió que el pago en efectivo también pasara por el Calendario. Se midió el circuito en prod (sólo lectura,
+  noviembre) y él decidió con un cuestionario (DEF1–DEF9); el anexo fue a Edgar como PR de sólo docs (#675).
+- Mientras Edgar revisaba se midió `[PGP.238]`: de dónde sale la visita esperada y a qué hora existe la compra en
+  07 y 08. La mayoría de las compras de contado no tiene ni OC previa ni regla de ciclo (proveedores de ruta que
+  llegan casi a diario), y las dos sucursales van al revés con la hora. De ahí DEF10 (alta de proveedor de ruta con
+  tope por visita) y DEF11 (capturar la recepción antes de pagar). El PR se actualizó con eso.
+- Edgar fusionó #675 el mismo día, sin comentarios. `[PGP.238]` cierra; `[PGP.239]`–`[PGP.248]` entran al tracker
+  como ⬜ hasta que conteste las cinco preguntas de §6.
+
+**Lecciones:**
+- **«Sin OC previa» no es «sin nada».** El primer conteo dio ≈ 70 % «sin OC previa ni regla» y sólo contaba la OC;
+  con la regla de ciclo son 94 de 158. Se corrigió en el mismo mensaje en que se reemplazó.
+- **Una OC no es una autorización por existir.** En la 07 la OC nace minutos antes del vale y la hace el mismo
+  capturista: es un paso de la cadena de Kepler. Contar OC sin mirar su hora habría dado por autorizadas compras que
+  nadie autorizó antes.
+- **Una cifra que cambia entre corridas se declara.** El conteo de reglas de la 08 salió 11 una vez y 12 tres; el
+  historial de cambios no lo explica. Va en §5 del anexo como no explicado, no se promedia.
+
 ## 2026-12-01 — `[PQ.3.10.1]` `[PQ.3.10.2]` El camino al acuerdo y el acuerdo de Mercadotecnia ligado a su MKTN001
 
 **Qué pasó.**

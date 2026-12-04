@@ -277,6 +277,7 @@ export * from './finance/cierre-kepler.contract';
 export * from './finance/autorizacion-pedido.contract';
 export * from './finance/autorizacion-por-evento.contract';
 export * from './finance/aviso-autorizacion-automatica.contract';
+export * from './finance/limites-sin-capturar.contract';
 // [PGP.97] Lo que salió del banco a un proveedor, contra Kepler y contra el programa de pagos.
 export * from './finance/salida-proveedor.contract';
 // `[PGP.113]` La factura de sucursal anterior al corte que Oficinas nunca registró se puede programar.
@@ -345,6 +346,7 @@ export * from './finance/caos-vinculos.contract';
 export * from './finance/caja-lote-retiro.contract';
 // `[CGA-A.61]` Reposicion por sucursal: documentos de Kepler, egresos, retiros y la propuesta de vinculos.
 export * from './finance/caja-reposicion.contract';
+export * from './finance/gastos-por-pagar.contract';
 // `[CGA-A.65]` La hoja de gastos de zona (el Excel «Formato de autorizacion de gastos», armado de Kepler).
 export * from './finance/hoja-gastos.contract';
 // `[PGP.122]` La solicitud de gasto nace en la Suite: alcance, fechas, AMPARA y la compuerta de «Pedir».

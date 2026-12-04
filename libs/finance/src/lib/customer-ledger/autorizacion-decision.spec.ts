@@ -170,7 +170,7 @@ describe('[GP.A.2] el cableado (vitest no emite design:paramtypes: se revisa el 
   });
   it('los constructores toman lo que el módulo provee (si cambia, revisar el arranque)', () => {
     expect(AutorizacionDecisionService.length).toBe(4);
-    expect(AutorizacionPedidosController.length).toBe(2); // [GP.A.3.c] decidir + los avisos automaticos
+    expect(AutorizacionPedidosController.length).toBe(3); // decidir + avisos automaticos [GP.A.3.c] + limites sin capturar [GP.A.3.e]
   });
   it('la ruta escribe con la llave de Crédito y cobranza, no con la de ver Cartera', () => {
     const decidir = AutorizacionPedidosController.prototype.decidir;

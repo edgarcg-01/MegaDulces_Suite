@@ -57,7 +57,19 @@ permitió que el error siguiera de largo.
 |---|---|
 | **Qué pasó** | 17:15 local: avance forzado de vuelta 1 a vuelta 2 con **9 anaqueles sin cerrar** (BB02, BB04, BC01, TB07, TB13, TB14, TC03, TC05, TE04). Motivo escrito: *«la vuelta 2 ya se estaba contando por anaquel y los supervisores no la veían»*. |
 | **Qué está BIEN** | El sistema exige motivo, lo escribe en `notes` con quién, cuándo, cuántos faltaban y en qué pasillos. Es trazable y la decisión fue consciente. |
-| **Qué lo habilitó mal** | El salto queda en el **folio**, no en el **renglón**. Después, ningún renglón sabe que su vuelta 1 quedó a medias: nada distingue «esto lo tocó una sola vuelta» de «lo tocaron dos y coincidieron». La causa del avance forzado —que los supervisores no veían la vuelta 2— es a su vez un defecto de la pantalla del supervisor. |
+| **Qué lo habilitó mal** | El salto queda en el **folio**, no en el **renglón**. Después, ningún renglón sabe que su vuelta 1 quedó a medias: nada distingue «esto lo tocó una sola vuelta» de «lo tocaron dos y coincidieron». La causa del avance forzado —que los supervisores no veían la vuelta 2— era a su vez un defecto de la pantalla del supervisor. |
+
+**La causa del avance forzado ya está medida y corregida (3-dic).** El tablero del supervisor
+publicaba las filas de las dos vueltas, pero la pantalla sólo sabía leer el estado del anaquel en la
+vuelta del folio: con el folio en la 1.ª, quien estuviera contando la 2.ª **no aparecía**. El arreglo es
+`[ICR.UI.16]` —el supervisor ve quién cuenta en CUALQUIER vuelta de su zona, y cuenta los anaqueles
+con trabajo abierto en una vuelta anterior— commiteado el **2026-12-02 a las 17:32**, diecisiete
+minutos DESPUÉS del avance forzado. Está en `prod-release` y **corriendo**: `/api/health` devuelve
+`8fdc560c1`, que lo contiene (verificado el 3-dic, 16:58).
+
+⛔ Pero el eslabón **no se cierra con eso**: lo que la pantalla ya no oculta sigue sin tener
+consecuencia en el dato. El salto de vuelta se escribe en el folio y ningún renglón queda marcado —
+eso es C2, y sigue pendiente.
 
 ### Eslabón 3 — Capturar en una unidad distinta a la de la otra vuelta, sin preguntar
 
@@ -191,7 +203,6 @@ mayoría de esas filas deja de poder existir.
   repiten la cadena.
 - **No** medí si el toast de `[ICR.M20]` llegó a verse en los teléfonos: la señal se emitió del lado
   del servidor; si la pantalla la mostró y nadie reaccionó, o si pasó desapercibida, **no está medido**.
-- **No** medí por qué los supervisores no veían la vuelta 2 (la causa que motivó el avance forzado):
-  es un defecto de la pantalla del supervisor que queda sin diagnosticar.
+- ~~No medí por qué los supervisores no veían la vuelta 2~~ — **MEDIDO el 3-dic, ver §1 eslabón 2**.
 - El umbral de D4 está propuesto por orden de magnitud, no por el corte medido de los 415.
 - **No** verifiqué quién capturó el acta `N-A-45` de Kepler ni con qué papel, sólo que existe y qué dice.
