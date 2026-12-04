@@ -9,6 +9,10 @@
 ---
 
 ## [Unreleased]
+### Fixed — Cortes y arqueos › Cortes / Sucursales: la tabla ya no salta cuando llega «¿llegó el dinero?» (CSU.33b · 2026-12-04 · en código, sin soltar)
+- Medido en prod el 4-dic: en noviembre, sin elegir sucursal, al llegar la llegada la tabla bajaba 21 px (CLS 0.275). La frase final decía más de lo que su espacio reservado cubría, y en el Fold y el celular los números-enlace (cajas de 44 px al dedo) y la tira de cifras la hacían crecer más.
+- Ahora el espacio reservado cubre lo más que la frase puede decir, y la frase y las cifras no se encogen solas: lo que sobra se cierra con el primer clic, toque o tecla. Mientras se mide, las notas de «Llegó a la empresa» y «Sin cuadrar» dicen «midiendo…».
+- Prueba visual en escritorio, Fold y celular, con cuatro casos: la tabla no se mueve en ninguno. Queda un reacomodo de las tarjetas de cifras en el Fold (CLS 0.11 con la tabla quieta), que es del componente compartido (CSU.UI.17).
 ### Fixed — Traspasos: el aviso de «escritura apagada» era lo menos legible de la pantalla (CB.97.1 · 2026-12-03 · en prod)
 - El renglón que dice si la escritura a Kepler está encendida o apagada se pintaba en ámbar sobre blanco: **2.15 a 1 de contraste**, por debajo del mínimo accesible de 4.5. Justo el dato que hay que poder leer de un vistazo. Ahora da **7.09**.
 - El mismo ámbar sigue en el borde y en los iconos, donde sí corresponde: lo que cambia es el color del **texto**.
