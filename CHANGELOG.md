@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Changed — Finanzas › Cartera › Por autorizar: el tope de cuántos pedidos al día deja de frenar el automático (GP.A.1d · D-A16 · 2026-12-04 · en código, sin soltar)
+- Lo pedido por Edgar, preguntado qué número ponerle al tope de dos sucursales: **«no hay tope mientras haya saldo disponible»**. El tope de pedidos por día deja de ser requisito para que la regla autorice sola; si alguien configura un número, se sigue respetando.
+- **Por qué importaba:** el tope estaba sin poner en ocho de las nueve sucursales, y sin él la regla no autorizaba **nada** en ninguna parte. De seiscientas sesenta decisiones de los últimos treinta días, **ninguna** fue automática, y las seiscientas treinta y ocho veces que la regla se frenó por el carril fueron todas por la misma razón: no había tope.
+- **El freno sigue estando donde debe.** Lo que cuida el dinero no es una cuenta de pedidos al día, sino que al cliente le alcance: límite, lo que ya tiene comprometido y lo que debe vencido. Un tope de pedidos cortaba por el lado equivocado —frenaba pedidos sanos por llegar cuartos en el día y no frenaba ninguno malo—.
+- **Alcance, medido antes del cambio:** diecisiete pedidos de los últimos treinta días pasan a autorizarse solos, por doscientos noventa y un mil quinientos un pesos con impuestos repartidos en siete días, y como máximo cinco en un mismo día.
+- Queda pendiente una sola cosa, y no es de código: la sucursal uno conserva el tope de tres que se le puso el tres de diciembre, así que ahí todavía se topea.
 ### Changed — Comisiones: el cargo del banco deja de esperar a que alguien capture el depósito (CB.62.33 · 2026-12-04 · en código, sin soltar)
 - Lo pedido: que las comisiones de la terminal lleguen a Kepler **sin que nadie apriete nada y sin esperar a nadie**. Lo que esperaba era el depósito que captura la sucursal: sin él no se sabía de qué sucursal ni de qué día era el cargo, y el renglón quedaba en «por revisar» indefinidamente. Medido sobre cuatro meses: **ciento cincuenta y cuatro renglones detenidos por veinticinco mil pesos**, y de los que esperaban el depósito, cincuenta llevaban más de dos semanas — ésos ya no iban a llegar.
 - **La sucursal ahora la dice la terminal del propio depósito del banco.** Se midió dejando fuera el renglón que se juzga: acierta en los seiscientos sesenta y dos que hoy se resuelven con el depósito, **sin un solo error**; y la misma regla aplicada a la terminal de al lado acierta apenas en el catorce por ciento, que es lo que prueba que no está adivinando.

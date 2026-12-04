@@ -212,9 +212,12 @@ export function armarBandeja(l: LecturaBandeja, p: ParametrosAutorizacion): Band
     contado: abiertos.filter((t) => t.resultado.decision !== 'aparte' && t.es_contado).sort(porFecha),
     decididos: decididos.sort(porFecha),
     sucursales_encendidas: l.carril.filter((c) => c.encendida).map((c) => c.sucursal).sort(),
-    // `[GP.A.5e]` Encendida NO basta para autorizar sola: sin tope del día la condición 6 falla siempre (D-A14).
+    // `[GP.A.5e]` Publica qué sucursales pueden autorizar solas, que la pantalla rotula.
     // Medido en prod el 2026-12-03: 8 encendidas, `tope_dia` NULL en las 9 → ninguna autoriza sola.
-    sucursales_automaticas: l.carril.filter((c) => c.encendida && c.tope_dia != null).map((c) => c.sucursal).sort(),
+    // `[D-A16]` Autoriza sola la que está ENCENDIDA, y nada más: sin tope ya no significa «no corras» sino
+    // «sin tope». Dejar aquí el `tope_dia != null` de D-A14 haría que la pantalla rotulara «no autoriza sola»
+    // una sucursal que sí autoriza — justo el error que GP.A.5e vino a arreglar, al revés.
+    sucursales_automaticas: l.carril.filter((c) => c.encendida).map((c) => c.sucursal).sort(),
     autorizados_hoy: l.automaticas_hoy.reduce((s, a) => s + a.n, 0),
   };
 }
