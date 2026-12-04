@@ -191,4 +191,87 @@ export class AutorizacionDecisionService {
     await this.tk.run((trx) => trx.raw(CERRAR_DECISION, [fin.estado, JSON.stringify(r), usuario, id]));
     return { id, accion: d.accion, ...fin };
   }
+
+  /**
+   * `[GP.A.3.b]` **Autorizar sin una persona.** Mismo camino que `decidir`: la misma bitácora, el mismo
+   * adaptador, la misma forma de cerrar la fila. Lo único distinto es quién lo pidió — y eso queda
+   * escrito en la columna que existe para decirlo (`automatica = true`, `created_by = 'carril-automatico'`).
+   *
+   * ⛔ **No se confía en el plan: se vuelve a leer y se vuelve a decidir.** Entre que el carril planeó y
+   * esta llamada escribe pueden pasar segundos en los que el cliente cargó otro pedido o venció una
+   * factura. Si al releer la regla ya **no** dice `autorizar`, aquí no se escribe nada. Es la diferencia
+   * entre ejecutar una decisión y ejecutar un recuerdo de una decisión.
+   *
+   * ⛔ **Y no se repite.** El ODS tarda en reflejar el `c11 = 'AUTORIZADO'` que acabamos de escribir, así
+   * que la pasada siguiente (30 s después) vuelve a ver el pedido CREADO. Sin este candado, el mismo
+   * pedido dejaría una fila y un aviso en cada pasada hasta que la ingesta alcanzara. El candado es la
+   * bitácora, no el ODS: si ya hay una autorización nuestra vigente, esto devuelve `ya_estaba` sin tocar
+   * nada. (El adaptador también es idempotente contra Kepler; son dos candados distintos y hacen falta
+   * los dos: uno cuida al ERP, el otro cuida a la bitácora y al aviso.)
+   */
+  async autorizarAutomatico(sucursal: string, serie: number, folio: string): Promise<ResultadoAutomatico> {
+    const d = validarDecision(sucursal, serie, folio, { accion: 'autorizar', motivo: MOTIVO_AUTOMATICO });
+    const tenantId = this.tenantCtx.requireTenantId();
+
+    const previo = await this.tk.run(async (trx) => {
+      if (!(await this.hayTabla(trx))) throw new ConflictException('Falta aplicar la migración de GP.A.2.');
+      if (!(await this.interruptorEncendido(trx, d.sucursal))) {
+        return { corte: 'apagado' as const, motivo: 'el interruptor de autorización está apagado en esta sucursal' };
+      }
+      await trx.raw(VENCER_PENDIENTES, [d.sucursal, d.serie, d.folio, PENDIENTE_VENCIDA_MIN]);
+      if ((await trx.raw(ULTIMA_AUTORIZACION, [d.sucursal, d.serie, d.folio])).rows[0]) {
+        return { corte: 'ya_estaba' as const, motivo: 'la Suite ya lo había autorizado y no se ha regresado' };
+      }
+      const v = await this.pedidoEnBandeja(trx, tenantId, d);
+      if (!v) return { corte: 'se_movio' as const, motivo: 'ya no espera autorización: en Kepler no está CREADO (o se canceló)' };
+      if (v.p.resultado.decision !== 'autorizar') {
+        // No es un error: es la regla diciendo que no, con lo que ve AHORA. Se declara y se sale.
+        const porque = v.p.resultado.motivos.map((m) => m.texto).join('; ') || 'la regla ya no lo manda autorizar';
+        return { corte: 'la_regla_dijo_no' as const, motivo: porque };
+      }
+      try {
+        const r = await trx.raw(INSERTAR_DECISION, [
+          d.sucursal, d.serie, d.folio, v.p.cliente, v.p.importe, 'autorizar', true, d.motivo,
+          JSON.stringify(fotoDeLaRegla(v.p, v.data_as_of)), 'pendiente', AUTOR_AUTOMATICO, AUTOR_AUTOMATICO,
+        ]);
+        return { corte: null, id: String(r.rows[0].id), pedido: v.p };
+      } catch (err) {
+        // Otro proceso (o la misma pasada encimada) lo está escribiendo: no es nuestro.
+        if (esUnicaEnCurso(err)) return { corte: 'en_curso' as const, motivo: 'otro proceso lo está escribiendo en este momento' };
+        throw err;
+      }
+    });
+
+    if (previo.corte) return { escrito: false, motivo: previo.motivo, corte: previo.corte };
+
+    const r = await this.kepler.escribir({ sucursal: d.sucursal, serie: d.serie, folio: d.folio, accion: 'autorizar' });
+    const fin = desenlace('autorizar', r);
+    await this.tk.run((trx) => trx.raw(CERRAR_DECISION, [fin.estado, JSON.stringify(r), AUTOR_AUTOMATICO, previo.id]));
+    return {
+      escrito: fin.estado === 'escrito' || fin.estado === 'ya_estaba',
+      motivo: fin.mensaje,
+      corte: null,
+      id: previo.id,
+      estado: fin.estado,
+      pedido: previo.pedido,
+    };
+  }
+}
+
+/** Quién figura como autor de una decisión que no tomó una persona. Se escribe, no se finge un usuario. */
+export const AUTOR_AUTOMATICO = 'carril-automatico';
+
+/** El motivo que queda en la bitácora. Lo lee una persona, así que dice la razón, no el nombre del módulo. */
+export const MOTIVO_AUTOMATICO = 'Autorizado por la Suite: el cliente cumple todas las condiciones de crédito.';
+
+/** Por qué una autorización automática NO se escribió. `null` = sí se intentó contra Kepler. */
+export type CorteAutomatico = 'apagado' | 'ya_estaba' | 'se_movio' | 'la_regla_dijo_no' | 'en_curso';
+
+export interface ResultadoAutomatico {
+  escrito: boolean;
+  motivo: string;
+  corte: CorteAutomatico | null;
+  id?: string;
+  estado?: EstadoDecisionPedido;
+  pedido?: PedidoPorAutorizar;
 }

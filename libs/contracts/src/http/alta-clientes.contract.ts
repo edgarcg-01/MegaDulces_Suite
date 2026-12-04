@@ -411,7 +411,11 @@ export interface PlanAltaKepler {
   kepler_as_of: string | null;
 }
 
-export type EstadoServidorAlta = 'escrita' | 'ya_estaba' | 'rechazada';
+/**
+ * `omitida` = **no se intentó**, y por qué (hoy: el concentrador sin dirección). ⛔ No es una falla
+ * de escritura y no es un éxito: es lo que no se pudo medir, dicho (`[ALC.7.1b]`, igual que `[CXC.48]`).
+ */
+export type EstadoServidorAlta = 'escrita' | 'ya_estaba' | 'rechazada' | 'omitida';
 
 export interface ResultadoServidorAlta {
   servidor: string;
@@ -530,7 +534,13 @@ export interface TableroEscrituraAlta {
   zonas: ZonaEscrituraAlta[];
   /** El renglón del interruptor existe en esta base; `false` = no se puede cambiar nada aquí. */
   migrada: boolean;
-  /** El concentrador `SC`: sin su conexión no se escribe en NINGUNA sucursal. */
+  /**
+   * El concentrador `SC`. ⚠️ **Es OPCIONAL desde `[ALC.7.1b]`** (2026-12-03): `kepler_ods.pv_suc_ip`
+   * lo trae **sin host ni puerto** —las nueve sucursales sí los traen—, así que no hay conexión que
+   * configurar. Sin él se escribe en las nueve y el concentrador sale `omitida` **con su motivo**.
+   * Lo que antes decía esta línea («sin su conexión no se escribe en NINGUNA») era, medido, la única
+   * razón por la que la escritura nunca ocurrió con el interruptor encendido en las nueve.
+   */
   concentrador: ServidorEscrituraKepler;
   /** ¿Quien consulta tiene la llave `COMMERCIAL_ALTA_CLIENTES_KEPLER`? */
   puede_editar: boolean;

@@ -1253,13 +1253,18 @@ export class CustomerOnboardingService {
     trx: Knex | Knex.Transaction, s: SolicitudAlta, hallazgos: HallazgoAlta[], servidores: ServidorEscrituraKepler[], actor: ActorAlta,
   ): Promise<string | null> {
     if (s.estado !== 'lista_para_kepler') return `La solicitud está «${s.estado.replace(/_/g, ' ')}»: sólo una lista para Kepler se escribe.`;
-    if (s.kepler?.escrita_el) return `Ya está en las 10 bases de Kepler con la clave ${s.kepler.clave}: falta ligarla.`;
+    if (s.kepler?.escrita_el) return `Ya está en Kepler con la clave ${s.kepler.clave}: falta ligarla.`;
     if (!actor.puedeKepler) return 'Escribir en Kepler pide la llave «Dar de alta clientes en Kepler».';
     if (bloquea(hallazgos)) return 'La ficha tiene datos que Kepler no recibiría así: corrígelos (abajo) antes de escribir.';
     const sw = await this.interruptorCliente(trx, s.branch);
     if (!sw.encendida) return `La escritura directa está apagada para ${nombreSuc(s.branch)}. Mientras, se captura en Kepler con estas casillas y se liga.`;
-    const apagados = servidores.filter((x) => !x.configurado).map((x) => x.servidor);
-    if (apagados.length) return `Faltan las conexiones a Kepler de: ${nombresSuc(apagados)}. Sin las 10 no se escribe en ninguna.`;
+    // ⛔⛔ `[ALC.7.1b]` El concentrador NO se exige. Esta línea lo exigía, y era —medido el
+    // 2026-12-03— la única razón por la que la escritura nunca ocurrió: el interruptor `cliente`
+    // estaba encendido en las nueve y aun así 0 de 50 solicitudes llegaron a Kepler, porque `SC`
+    // no tiene dirección en Kepler (`pv_suc_ip` lo trae sin host ni puerto) y nunca la tendrá
+    // configurada. Sin él se escribe en las nueve y sale `omitida` con su motivo.
+    const apagados = servidores.filter((x) => !x.configurado && x.servidor !== 'SC').map((x) => x.servidor);
+    if (apagados.length) return `Faltan las conexiones a Kepler de: ${nombresSuc(apagados)}. Sin las nueve sucursales no se escribe en ninguna.`;
     if (sw.tope_dia != null) {
       const { rows: [hoy] } = await trx.raw(
         `/* alc:tope */ SELECT count(*)::int AS n FROM commercial.customer_onboarding_requests
@@ -1384,6 +1389,8 @@ export class CustomerOnboardingService {
     }
 
     // 5 · el resultado de cada base
+    // ⛔ `[ALC.7.1b]` `omitida` (el concentrador sin dirección) NO impide dar el alta por completa:
+    // la ficha quedó en las nueve bases, que es donde se factura. Lo que sí la impide es un rechazo.
     const todas = entrega.servidores.every((x) => x.estado !== 'rechazada');
     const solicitud = await this.tk.run(async (trx) => {
       await trx.raw(
@@ -1397,7 +1404,7 @@ export class CustomerOnboardingService {
           WHERE id = ?`,
         [JSON.stringify({ intentada_el: new Date().toISOString(), servidores: entrega.servidores }), todas, entrega.claveAjena, me, id],
       );
-      const escritas = entrega.servidores.filter((x) => x.estado !== 'rechazada').length;
+      const escritas = entrega.servidores.filter((x) => x.estado === 'escrita' || x.estado === 'ya_estaba').length;
       this.logger.log(`[ALC] ${prep.s.folio} → Kepler ${clave.clave}: ${escritas}/${entrega.servidores.length} bases, por ${me}`);
       return this.leerUna(trx, id);
     });
@@ -1815,7 +1822,8 @@ export class CustomerOnboardingService {
       await this.exigirSucursal(s.branch, query);
       if (s.estado === 'ligada' || s.estado === 'cancelada') throw new ConflictException(`La solicitud ${s.folio} ya está «${s.estado}».`);
       // `[ALC.2.8]` Lo que ya está en Kepler no se cancela desde aquí: quedaría un cliente huérfano allá.
-      const enKepler = s.kepler?.servidores.filter((x) => x.estado !== 'rechazada').map((x) => x.servidor) ?? [];
+      // `omitida` no es «está en Kepler»: ahí no se escribió nada.
+      const enKepler = s.kepler?.servidores.filter((x) => x.estado === 'escrita' || x.estado === 'ya_estaba').map((x) => x.servidor) ?? [];
       if (enKepler.length) {
         throw new ConflictException(`La clave ${s.kepler?.clave} ya está en Kepler (${enKepler.join(', ')}): lígala; si no debía darse de alta, se da de baja en Kepler.`);
       }

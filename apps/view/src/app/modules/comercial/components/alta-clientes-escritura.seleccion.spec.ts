@@ -20,24 +20,27 @@ function fila(sucursal: string, encendida: boolean, editable = true) {
   };
 }
 
-function tablero(concentradorOk: boolean, extras: Partial<TableroEscrituraAlta> = {}): TableroEscrituraAlta {
+/** Qué cambiarle a una sucursal concreta (p. ej. dejarla encendida pero sin conexión). */
+type Parches = Record<string, Partial<ReturnType<typeof fila>>>;
+
+function tablero(concentradorOk: boolean, parches: Parches = {}): TableroEscrituraAlta {
+  const con = (f: ReturnType<typeof fila>) => ({ ...f, ...(parches[f.sucursal] ?? {}) });
   return {
     migrada: true,
     puede_editar: true,
-    concentrador: { servidor: 'SC', configurado: concentradorOk, motivo: concentradorOk ? null : 'Falta KEPLER_PUSH_URL_SC' },
+    concentrador: { servidor: 'SC', configurado: concentradorOk, motivo: concentradorOk ? null : 'Kepler no publica la dirección del concentrador' },
     zonas: [
-      { zona: '10000', nombre: 'La Piedad', sucursales: [fila('01', true), fila('02', false), fila('03', false)] },
-      { zona: '20000', nombre: 'Morelia', sucursales: [fila('07', false), fila('08', false, false)] },
+      { zona: '10000', nombre: 'La Piedad', sucursales: [fila('01', true), fila('02', false), fila('03', false)].map(con) },
+      { zona: '20000', nombre: 'Morelia', sucursales: [fila('07', false), fila('08', false, false)].map(con) },
     ],
-    ...extras,
   } as TableroEscrituraAlta;
 }
 
-async function montar(concentradorOk = true) {
+async function montar(concentradorOk = true, parches: Parches = {}) {
   const enviados: FijarEscrituraAltaBody[] = [];
   const api = {
-    tableroEscritura: () => of(tablero(concentradorOk)),
-    fijarEscritura: (b: FijarEscrituraAltaBody) => { enviados.push(b); return of(tablero(concentradorOk)); },
+    tableroEscritura: () => of(tablero(concentradorOk, parches)),
+    fijarEscritura: (b: FijarEscrituraAltaBody) => { enviados.push(b); return of(tablero(concentradorOk, parches)); },
   };
   await TestBed.configureTestingModule({
     imports: [AltaClientesEscrituraComponent],
@@ -95,22 +98,43 @@ describe('[ALC.5.2] la escritura a Kepler: una o varias sucursales', () => {
     expect(cmp.nSel()).toBe(2);
   });
 
-  it('⛔ con el concentrador caído, NINGUNA escribe: la cifra dice 0 y lo explica', async () => {
+  /**
+   * ⚠️ `[ALC.7.1b]` Estas dos pruebas decían lo contrario hasta el 2026-12-03: que sin concentrador
+   * NINGUNA escribía. Se midió que `SC` no tiene dirección en Kepler y pasó a ser opcional, así que
+   * atar la cifra a él diría «0 de 5» justo cuando las cinco sí escriben.
+   */
+  it('⛔ sin concentrador, las sucursales SÍ escriben: la cifra cuenta las suyas', async () => {
     const { cmp } = await montar(false);
-    expect(cmp.escribeHoy()).toBe(false);
-    expect(cmp.encendidas()).toBe(1); // una está encendida…
-    const m = cmp.metricas()[0];
-    expect(m.value).toBe('0 de 5'); // …y aun así, cero escriben
-    expect(m.tone).toBe('bad');
-    expect(m.sub).toContain('concentrador');
-  });
-
-  it('CONTROL: con el concentrador en pie, la misma cifra cuenta las encendidas', async () => {
-    const { cmp } = await montar(true);
-    expect(cmp.escribeHoy()).toBe(true);
+    expect(cmp.encendidas()).toBe(1);
+    expect(cmp.escriben()).toBe(1);
     const m = cmp.metricas()[0];
     expect(m.value).toBe('1 de 5');
     expect(m.tone).toBe('default');
     expect(m.sub).toBeUndefined();
+    // Y el concentrador no se calla ni se pinta como falla: se dice, con su motivo.
+    const sc = cmp.metricas()[2];
+    expect(sc.value).toBe('No se escribe');
+    expect(sc.tone).toBe('muted');
+    expect(sc.sub).toContain('dirección');
+  });
+
+  it('⛔ una sucursal encendida cuya base NO contesta no escribe, y la cifra lo separa', async () => {
+    const { cmp } = await montar(true, { '01': { conexion_ok: false, falta: 'Sin conexión a Kepler' } });
+    expect(cmp.encendidas()).toBe(1); // sigue encendida…
+    expect(cmp.escriben()).toBe(0); // …y no escribe
+    const m = cmp.metricas()[0];
+    expect(m.value).toBe('0 de 5');
+    expect(m.tone).toBe('bad');
+    expect(m.sub).toContain('no contesta');
+  });
+
+  it('CONTROL: con todo en pie, la encendida cuenta y no hay aviso', async () => {
+    const { cmp } = await montar(true);
+    expect(cmp.escriben()).toBe(1);
+    const m = cmp.metricas()[0];
+    expect(m.value).toBe('1 de 5');
+    expect(m.tone).toBe('default');
+    expect(m.sub).toBeUndefined();
+    expect(cmp.metricas()[2].tone).toBe('ok');
   });
 });

@@ -372,6 +372,14 @@ export interface BandejaAutorizacion {
   decididos: PedidoPorAutorizar[];
   /** Sucursales con la autorización automática encendida (`kepler_push_switch`, tipo `autorizacion`). */
   sucursales_encendidas: string[];
+  /**
+   * `[GP.A.5e]` Las sucursales donde la regla **puede autorizar sola**: encendida **y** con tope del día (D-A14).
+   *
+   * No es lo mismo que `sucursales_encendidas`, y confundirlas hacía que la pantalla afirmara algo falso. Medido en
+   * prod el 2026-12-03: 8 de 9 sucursales encendidas y **`tope_dia` NULL en las 9**, así que ninguna autoriza sola
+   * —0 automáticas de 550 decisiones en 10 días— y la bandeja igual rotulaba los pedidos «Pasaría solo».
+   */
+  sucursales_automaticas: string[];
   /** `[GP.A.4b]` Cuántas autorizó SOLA la Suite hoy (bitácora `finance.order_authorizations`). Las de una persona no cuentan: el tope del día es del automático. */
   autorizados_hoy: number;
 }

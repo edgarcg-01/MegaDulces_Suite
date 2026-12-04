@@ -212,6 +212,9 @@ export function armarBandeja(l: LecturaBandeja, p: ParametrosAutorizacion): Band
     contado: abiertos.filter((t) => t.resultado.decision !== 'aparte' && t.es_contado).sort(porFecha),
     decididos: decididos.sort(porFecha),
     sucursales_encendidas: l.carril.filter((c) => c.encendida).map((c) => c.sucursal).sort(),
+    // `[GP.A.5e]` Encendida NO basta para autorizar sola: sin tope del día la condición 6 falla siempre (D-A14).
+    // Medido en prod el 2026-12-03: 8 encendidas, `tope_dia` NULL en las 9 → ninguna autoriza sola.
+    sucursales_automaticas: l.carril.filter((c) => c.encendida && c.tope_dia != null).map((c) => c.sucursal).sort(),
     autorizados_hoy: l.automaticas_hoy.reduce((s, a) => s + a.n, 0),
   };
 }

@@ -40,6 +40,7 @@ export * from './lib/ability/permissions-cache.service';
 // [ID.29] Al token sólo viajan las claves concedidas: los `false` no cargan
 // información en ningún nivel y son el 96% del header en el peor rol.
 export * from './lib/ability/granted-permissions';
+export * from './lib/ability/permiso-efectivo';
 
 // ── auth ──
 export * from './lib/auth/jwt-auth.guard';
@@ -110,6 +111,7 @@ export * from './lib/scope/scope.module';
 export * from './lib/scope/scope.service';
 export * from './lib/scope/scope.types';
 export * from './lib/scope/scope-params';
+export * from './lib/scope/alcance-de-gastos';
 // `[PVI.17]` El filtro del ejercicio de prueba, en un solo lugar: lo consumen `libs/finance` y
 // `libs/trade`, que no se pueden importar entre sí. Copiarlo publicaba el doble.
 export * from './lib/budget/ejercicio-prueba.sql';
@@ -143,3 +145,9 @@ export * from './lib/observability/usage-metrics.interceptor';
 // estaba bien resuelto en UN servicio (`commercial-bi-almacen`) mientras el de al lado tenía la
 // vista viva clavada a mano en tres lugares, quemando el 16.4 % del SQL de prod.
 export * from './lib/provenance/materialized';
+// [OBS.0.3] De qué buzón sale un correo de la Suite. Vive acá y no dentro de Mesa de Servicio porque lo
+// necesitan tres frentes a la vez: los avisos de Mesa de Servicio, las invitaciones de Citas y las
+// alarmas de Salud BD. El correo de la empresa está organizado por PUESTO y por SUCURSAL —37 de sus 50
+// buzones son de función—, así que «el correo de cada usuario» se resuelve por área, no por persona.
+export * from './lib/mail/remitente';
+export * from './lib/mail/remitente.service';

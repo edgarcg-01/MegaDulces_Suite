@@ -30,23 +30,84 @@ import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
 import { ComprobacionGastosService } from '../comprobacion-gastos.service';
 import { CapturasSinFolioService } from '../capturas-sin-folio.service';
+import { warehouseName } from '@megadulces/contracts';
 import { FinanzasCapturasSinFolioComponent } from './finanzas-capturas-sin-folio.component';
+import { RutaMiniComponent } from '../components/ruta-mini.component';
+import type { EstadoDelSegmento } from '../components/ruta-del-vale';
 import { datePresetRange, money, moneyShort } from '../../../shared/util';
 import { dmy } from './finanzas-format';
-
-/** Etapas que cuentan como «abierta»: todavía deben algo. Alimenta la lectura del periodo. */
-const ABIERTAS = ['autorizar', 'ejercer', 'capturar', 'validar'];
 
 /** Periodos que ofrece el head. `rango` revela el datepicker. */
 type Periodo = 'hoy' | 'd7' | 'd30' | 'rango';
 
 /**
- * Etapa del ciclo. Es UNA sola, excluyente. El expediente ya no distingue «comprobante»
- * de «solicitud» como etapas: la naturaleza del gasto (fiscal / comprobable / no
- * comprobable) decide qué documentos lleva, y eso vive DENTRO del expediente, no como
- * columna del embudo.
+ * Etapa de UNA fila. Es una sola, excluyente, y sigue siendo la clasificación interna:
+ * la naturaleza del gasto (fiscal / comprobable / no comprobable) decide qué documentos
+ * lleva, y eso vive DENTRO del expediente, no como columna.
  */
-type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'completo' | 'canceladas' | 'todas';
+type EtapaFila = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'completo' | 'canceladas';
+
+/**
+ * `[GZ.5]` La BANDEJA: a quién le toca el siguiente paso. Es lo que se navega.
+ *
+ * Antes se navegaba por la etapa de Kepler —«por autorizar», «por ejercer», «por
+ * capturar»—, que es el vocabulario del ERP y no le dice a un encargado de tienda qué
+ * tiene que hacer. El patrón que sí funciona ya existe en esta suite:
+ * `/finanzas/mis-gastos` ordena por A QUIÉN LE TOCA (`docs/MODULOS/finanzas-mis-gastos-v2.md`,
+ * auditoría de prod del 2026-11-05: la versión anterior, de tres columnas por etapa,
+ * escondía 32 vales detenidos y 62 esperando a Kepler). Esta pantalla adopta el mismo.
+ *
+ * La etapa fina NO se pierde: sigue decidiendo la acción de la fila y se declara en la
+ * nota de cada bandeja («N por autorizar · M por ejercer»).
+ */
+type Bandeja = 'todas' | 'quien_gasto' | 'finanzas' | 'kepler' | 'sin_folio' | 'cerrados';
+
+/** A qué bandeja cae cada etapa. Una etapa cae en UNA bandeja: la suma cuadra con el total. */
+const BANDEJA_DE: Record<EtapaFila, Exclude<Bandeja, 'todas' | 'sin_folio'>> = {
+  // Lo resuelve Kepler: ni autorizar ni ejercer se hacen en esta suite.
+  autorizar: 'kepler',
+  ejercer: 'kepler',
+  // Le toca a quien hizo el gasto: subir la solicitud firmada o su comprobante.
+  capturar: 'quien_gasto',
+  // Le toca a Finanzas: aprobar lo capturado o validar la evidencia en revisión.
+  validar: 'finanzas',
+  completo: 'cerrados',
+  canceladas: 'cerrados',
+};
+
+/**
+ * `[GZ.5d]` **La ETAPA de la fila, como en `/finanzas/mis-gastos`** (pedido de Edgar, 2026-12-03:
+ * «cambiar la card y la columna por etapa como en mis gastos»).
+ *
+ * La columna decía A QUIÉN LE TOCA, en una pastilla de color, y sólo aparecía en «Todas». Las dos
+ * pantallas del área mostraban el mismo hecho con dos vocabularios distintos: quien venía de Mis
+ * gastos tenía que traducir. Ahora las dos dicen la etapa, con la misma barrita.
+ *
+ * ⭐ Y la columna deja de ser constante dentro de una bandeja: «Esperan a Kepler» mezcla *por
+ * autorizar* con *por ejercer*, y «Cerrados» mezcla cerrado con cancelado. Eso es justamente lo
+ * que la bandeja agrupaba y la fila no podía desglosar.
+ *
+ * ⛔ **Son los pasos de la SOLICITUD en Kepler, no la ruta del vale de la Suite.** Mis gastos
+ * dibuja los seis pasos de `rutaDelVale`, que necesita el vale completo; acá el universo son las
+ * solicitudes de Kepler —la mayoría sin vale— y lo único que se sabe con certeza es la etapa. No
+ * se inventa el resto: cinco pasos, y el que toca.
+ */
+const PASOS_DE_LA_SOLICITUD = ['Autorización', 'Ejercicio', 'Captura', 'Validación', 'Cierre'];
+
+/** En qué paso de los cinco va cada etapa. `canceladas` no tiene paso: se cortó, y Kepler no guarda dónde. */
+const PASO_DE_ETAPA: Record<EtapaFila, number> = {
+  autorizar: 1, ejercer: 2, capturar: 3, validar: 4, completo: 5, canceladas: 0,
+};
+
+/** El nombre que la gente ya usa para cada etapa (el mismo de la nota de cada bandeja). */
+const NOMBRE_DE_ETAPA: Record<EtapaFila, string> = {
+  autorizar: 'Por autorizar',
+  ejercer: 'Por ejercer',
+  capturar: 'Por capturar',
+  validar: 'Por validar',
+  completo: 'Cerrado',
+  canceladas: 'Cancelada',
+};
 
 /**
  * GX.6 — "Solicitudes de gasto": lista de solicitudes (Kepler XA1501) con su estado
@@ -61,7 +122,7 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
 @Component({
   selector: 'app-finanzas-solicitudes',
   standalone: true,
-  imports: [RouterLink, CommonModule, FormsModule, TableModule, MultiSelectModule, SelectModule, DatePickerModule, InputTextModule, InputNumberModule, SkeletonModule, ButtonModule, ToastModule, SegmentedComponent, FreshnessPillComponent, ContextHelpComponent, LoadStateComponent, ExpenseEvidencePeekComponent, ExpenseEvidenceDialogComponent, FinanzasCapturasSinFolioComponent],
+  imports: [RouterLink, CommonModule, FormsModule, TableModule, MultiSelectModule, SelectModule, DatePickerModule, InputTextModule, InputNumberModule, SkeletonModule, ButtonModule, ToastModule, SegmentedComponent, FreshnessPillComponent, ContextHelpComponent, LoadStateComponent, ExpenseEvidencePeekComponent, ExpenseEvidenceDialogComponent, FinanzasCapturasSinFolioComponent, RutaMiniComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -72,10 +133,16 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
            mid-page: es el control que gobierna TODA la pantalla, no un filtro más. -->
       <header class="surf-page-head">
         <div class="surf-page-head-text">
-          <div class="so-title"><h1>Gastos</h1><app-context-help topic="solicitudes" /></div>
+          <!-- [GZ.5c] «Todos los gastos», no «Gastos»: ya está DENTRO del área Gastos, y el
+               par con «Mis gastos» es lo que dice de un vistazo de quién es lo que se ve. -->
+          <div class="so-title"><h1>Todos los gastos</h1><app-context-help topic="solicitudes" /></div>
           <p class="surf-page-sub">El ciclo completo: solicitudes de Kepler (XA1501), su aplicación a gasto (XA1001) y lo capturado en campo que falta ligar</p>
           @if (mias() && !sinAnclas()) { <p class="so-scope"><i class="pi pi-user" aria-hidden="true"></i> Mías = <strong>{{ miScopeTexto() }}</strong></p> }
           @if (mias() && sinAnclas()) { <p class="so-scope is-warn"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No hay con qué saber cuáles son tuyas — pide que te asignen tus áreas de gasto en Usuarios.</p> }
+          <!-- [GZ.3b] El alcance por sucursal, dicho. Sin esto, una bandeja acotada a una
+               tienda se lee igual que «no hubo gastos» — que es dibujar un cero (ADR-056). -->
+          @if (alcanceAcotado()) { <p class="so-scope"><i class="pi pi-building" aria-hidden="true"></i> Viendo <strong>{{ alcanceTexto() }}</strong></p> }
+          @if (sinSucursales()) { <p class="so-scope is-warn"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No tienes ninguna sucursal asignada, así que esta bandeja sale vacía — pide que te asignen la tuya en Usuarios.</p> }
         </div>
         <div class="so-head-right">
           <!-- Estado del dato: esto es una vista VIVA sobre Kepler, así que hay que poder
@@ -114,11 +181,13 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
         <p-skeleton height="1.1rem" styleClass="so-sk-lead" />
         <p-skeleton height="5.5rem" styleClass="so-sk-funnel" />
       } @else {
-        <!-- Q.1 — la lectura del PERIODO en una frase, antes de cualquier grid. No cambia
-             al moverse de etapa: el embudo de abajo ya dice dónde estás parado. Q.4 — lo
-             añejo es el número que duele, así que es un botón que lleva a verlo. -->
+        <!-- Q.1 — la respuesta antes que la herramienta, y la respuesta es A QUIÉN LE
+             TOCA, no en qué etapa de Kepler está. No cambia al moverse de bandeja: las
+             bandejas de abajo ya dicen dónde estás parado. Q.4 — lo añejo es el número
+             que duele, así que es un botón que lleva a verlo. -->
         <p class="so-lead">
-          {{ lead() }}
+          <strong class="so-lead-t">{{ lead() }}</strong>
+          <span class="so-lead-m">{{ leadContexto() }}</span>
           @if (viejasPeriodo().n) {
             <button type="button" class="so-drill" (click)="verAnejas()">{{ viejasPeriodo().n }} {{ viejasPeriodo().n === 1 ? 'lleva' : 'llevan' }} más de 90 días</button><span class="so-lead-m"> ({{ money(viejasPeriodo().importe) }}).</span>
           }
@@ -126,29 +195,21 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
         </p>
       }
 
-      <!-- El embudo ES el encabezado de KPIs y ES la navegación: mismo dato, un organismo.
-           Antes eran dos filas que contaban universos distintos sin avisarlo (el strip, el
-           periodo entero; las pills, la etapa) y un tercer idioma de control segmentado.
-           Va en tres bloques porque son tres cosas distintas —lo que pasa en Kepler, lo que
-           nos toca, y lo cerrado— y nueve opciones planas no se leen (Miller). -->
+      <!-- [GZ.5] Las bandejas SON el encabezado de KPIs y SON la navegación: mismo dato,
+           un organismo. Y ordenan por A QUIÉN LE TOCA, que es el patrón de
+           /finanzas/mis-gastos. Antes eran nueve etapas de Kepler en tres bloques: el
+           vocabulario del ERP obligaba a traducir antes de poder trabajar. -->
       @if (report()) {
-      <nav class="so-funnel" role="radiogroup" aria-label="Etapa del ciclo">
-        @for (g of gruposEtapa; track g.label) {
-          <div class="so-fgroup">
-            <span class="so-fgroup-l">{{ g.label }}</span>
-            <div class="so-fitems">
-              @for (e of g.etapas; track e.value) {
-                <button type="button" role="radio" [attr.aria-checked]="etapa() === e.value"
-                        [attr.aria-label]="g.label + ' — ' + e.label + ': ' + conteos()[e.value].n + ' solicitudes, ' + money(conteos()[e.value].importe)"
-                        class="so-fitem" [class.on]="etapa() === e.value"
-                        [class.is-zero]="!conteos()[e.value].n" (click)="setEtapa(e.value)">
-                  <span class="so-fn">{{ conteos()[e.value].n }}</span>
-                  <span class="so-fl">{{ e.label }}</span>
-                  <span class="so-fm">{{ conteos()[e.value].importe ? moneyShort(conteos()[e.value].importe) : '—' }}</span>
-                </button>
-              }
-            </div>
-          </div>
+      <nav class="so-funnel" role="radiogroup" aria-label="Bandeja: a quién le toca">
+        @for (b of bandejasDef; track b.value) {
+          <button type="button" role="radio" [attr.aria-checked]="etapa() === b.value"
+                  [attr.aria-label]="b.label + ': ' + conteos()[b.value].n + ' gastos, ' + money(conteos()[b.value].importe) + ' con impuestos'"
+                  class="so-fitem" [class.on]="etapa() === b.value"
+                  [class.is-zero]="!conteos()[b.value].n" (click)="setEtapa(b.value)">
+            <span class="so-fn">{{ conteos()[b.value].n }}</span>
+            <span class="so-fl">{{ b.label }}</span>
+            <span class="so-fm">{{ conteos()[b.value].importe ? moneyShort(conteos()[b.value].importe) : '—' }}</span>
+          </button>
         }
       </nav>
       <p class="so-stage-note">{{ notaEtapa() }}</p>
@@ -162,9 +223,11 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
       <div class="card-premium card-flat so-card">
         <!-- Filtros secundarios pegados a la tabla que filtran, no flotando mid-page. -->
         <div class="so-tools">
+          @if (sucursales().length > 1) {
           <div class="so-field"><label for="so-f-suc">Sucursales</label>
             <p-multiselect inputId="so-f-suc" [options]="sucursales()" [(ngModel)]="sucursal" optionLabel="label" optionValue="code"
                            placeholder="Todas" [showClear]="true" appendTo="body" styleClass="w-full" (onPanelHide)="queue()" /></div>
+          }
           @if (grupoOpts().length) {
             <div class="so-field"><label for="so-f-grp">Grupo de gasto</label>
               <p-multiselect inputId="so-f-grp" [options]="grupoOpts()" [(ngModel)]="grupo" optionLabel="label" optionValue="code"
@@ -189,6 +252,18 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
           }
         </div>
 
+        <!-- ⛔ Cruce 1 — si el encabezado dice N, la lista tiene que poder llegar a N. La
+             consulta trae un tope y el servidor no lo anuncia: acá se compara contra el
+             COUNT(*) del universo y, si falta algo, se dice Y se ofrece traerlo. Un tope
+             silencioso convierte «no aparece» en «no existe». -->
+        @if (tope().truncado) {
+          <p class="so-tope">
+            <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+            Mostrando <strong>{{ tope().cargadas }} de {{ tope().total }}</strong> gastos del periodo: los demás no se trajeron, y los conteos de arriba son sólo de lo cargado.
+            <button type="button" class="so-drill" (click)="traerTodo()">Traer el resto</button>
+          </p>
+        }
+
         <!-- §2 matriz de estados: cargando (filas skeleton) / vacío (con salida) / error
              son tres cosas distintas. Un periodo sin movimiento NO es una falla. -->
         <app-load-state [class.is-busy]="loading() && !primeraCarga()" [attr.aria-busy]="loading() || null"
@@ -202,15 +277,22 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
                    sortField="fecha" [sortOrder]="-1">
             <ng-template #header>
               <tr>
-                <th pSortableColumn="folio" style="width:9rem">Folio <p-sorticon field="folio" /></th>
-                <th pSortableColumn="fecha" style="width:6rem">Fecha <p-sorticon field="fecha" /></th>
-                <th pSortableColumn="solicitante" style="width:9rem">Solicitante <p-sorticon field="solicitante" /></th>
-                <th style="width:11rem">Beneficiario</th>
-                <th>Concepto</th>
-                <th class="ta-r" pSortableColumn="importe" style="width:9rem">Importe <p-sorticon field="importe" /></th>
-                <th class="ta-r" style="width:4.5rem" title="Días desde la fecha del documento en Kepler">Días</th>
-                <th style="width:7.5rem">Gasto</th>
-                <th class="ta-r" style="width:3.5rem"><span class="sr-only">Acciones</span></th>
+                <th scope="col" pSortableColumn="folio" style="width:9rem">Folio <p-sorticon field="folio" /></th>
+                <th scope="col" pSortableColumn="fecha" style="width:6rem">Fecha <p-sorticon field="fecha" /></th>
+                <th scope="col" pSortableColumn="solicitante" style="width:9rem">Solicitante <p-sorticon field="solicitante" /></th>
+                <th scope="col" style="width:11rem">Beneficiario</th>
+                <th scope="col">Concepto</th>
+                <!-- Todo monto dice si lleva impuestos, y lo dice el rótulo de la columna:
+                     una vez, para las N filas. Kepler guarda la solicitud de gasto con el
+                     importe que se paga, impuestos incluidos. -->
+                <th scope="col" class="ta-r" pSortableColumn="importe" style="width:11rem">Importe con impuestos <p-sorticon field="importe" /></th>
+                <th scope="col" class="ta-r" style="width:4.5rem" title="Días desde la fecha del documento en Kepler">Días</th>
+                <!-- [GZ.5d] La etapa, con el mismo nombre y la misma barrita que «Mis gastos».
+                     Va en todas las bandejas: dentro de una, la etapa NO es constante («Esperan
+                     a Kepler» son por autorizar y por ejercer; «Cerrados», cerrados y cancelados). -->
+                <th scope="col" style="width:9rem">Etapa</th>
+                <th scope="col" style="width:7.5rem">Gasto</th>
+                <th scope="col" class="ta-r" style="width:3.5rem"><span class="sr-only">Acciones</span></th>
               </tr>
             </ng-template>
             <ng-template #body let-r>
@@ -234,6 +316,14 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
                 <!-- Antigüedad. Es aproximada a propósito: Kepler no guarda cuándo cambió
                      de etapa, sólo la fecha del documento. Se marca lo añejo. -->
                 <td class="ta-r num" [class.is-viejo]="esViejo(r)" [attr.title]="esViejo(r) ? 'Lleva ' + edad(r) + ' días — más de 90' : null">{{ edad(r) ?? '—' }}</td>
+
+                <!-- [GZ.5d] La etapa: la barrita para el ojo y el nombre en palabras, como en
+                     «Mis gastos». El color NUNCA va solo — la barra es aria-hidden y el lector
+                     oye el paso, a quién le toca y en qué quedó. -->
+                <td>
+                  <app-ruta-mini class="so-mini" [segmentos]="rutaDeFila(r)" [resumen]="resumenDeFila(r)" />
+                  <div class="so-etapa-n">{{ nombreDeEtapa(r) }}</div>
+                </td>
 
                 <!-- El gasto que ejerció la solicitud es un DATO (y su liga al detalle de
                      egresos), no una acción. Antes se disfrazaba de botón en la columna de
@@ -292,9 +382,9 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
     .so-head-right { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding-bottom: var(--sp-1); }
     .so-scope { display: inline-flex; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0 0;
       font-size: var(--fs-xs); color: var(--fg-2); }
-    .so-scope.is-warn { color: var(--warn-fg); }
+    .so-scope.is-warn { color: var(--warn-soft-fg); }
     :host ::ng-deep .so-links .p-button-label { white-space: nowrap; }
-    .so-live { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--ok-fg); }
+    .so-live { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--ok-soft-fg); }
     .so-live i { font-size: var(--fs-nano); }
     /* Estado del dato: en vivo, qué tan fresco, y recargar. Es un grupo, y se separa de
        las lentes con un hairline en vez de con más aire (Gestalt, y ahorra ancho). */
@@ -313,6 +403,10 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
        donde el veredicto SÍ es binario; acá no lo es. */
     .so-lead { margin: var(--sp-3) 0 0; max-width: 80ch; font-size: var(--fs-body);
       color: var(--fg-1); line-height: 1.5; }
+    /* Tres niveles declarados (Q.5): la respuesta, el contexto, el detalle. La respuesta
+       gana por TIPO y CONTRASTE, no por una caja ni por color. */
+    .so-lead-t { font-size: var(--fs-h2); font-weight: var(--fw-bold); color: var(--fg-1);
+      letter-spacing: -0.01em; }
     .so-lead-m { color: var(--fg-2); }
     .so-drill { border: 0; background: none; padding: 0; font: inherit; font-weight: var(--fw-bold);
       color: var(--action); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
@@ -324,43 +418,50 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
     .so-sk-lead { margin: var(--sp-3) 0 var(--sp-2); max-width: 46rem; }
     .so-sk-funnel { margin-bottom: var(--sp-3); border-radius: var(--r-md); }
 
-    /* ── Nivel 2: el embudo. Es el encabezado de KPIs Y la navegación ────
+    /* ── Nivel 2: las bandejas. Son el encabezado de KPIs Y la navegación ────
        Gramática de MetricStrip (ADR-033): cero caja por métrica, hairline entre
        bloques, cifra Geist mono tabular, etiqueta micro. La elevación es el borde
        1px del contenedor, sin sombra (datos densos 1). Lleva caja porque además de
-       informar es un control: un radiogroup. */
+       informar es un control: un radiogroup.
+       Fila plana de seis: los bloques por etapa de Kepler se fueron con el embudo. */
     .so-funnel { display: flex; flex-wrap: wrap; margin: var(--sp-3) 0 var(--sp-2);
       border: 1px solid var(--border-color); border-radius: var(--r-md);
       background: var(--card-bg); overflow: hidden; }
-    .so-fgroup { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0;
-      border-right: 1px solid var(--border-color); }
-    .so-fgroup:last-child { border-right: 0; }
-    .so-fgroup-l { padding: var(--sp-2) var(--sp-3) 0; font-size: var(--fs-nano);
-      font-weight: var(--fw-medium); text-transform: uppercase; letter-spacing: .08em; color: var(--fg-3); }
-    .so-fitems { display: flex; flex: 1; }
-    .so-fitem { flex: 1 1 0; min-width: 6.75rem; display: flex; flex-direction: column; gap: 1px;
-      padding: var(--sp-1) var(--sp-3) var(--sp-3); border: 0; border-bottom: 2px solid transparent;
+    .so-fitem { flex: 1 1 0; min-width: 8.5rem; display: flex; flex-direction: column; gap: 1px;
+      padding: var(--sp-2) var(--sp-3) var(--sp-3); border: 0; border-right: 1px solid var(--border-color);
+      border-bottom: 2px solid transparent;
       background: none; font: inherit; text-align: left; cursor: pointer;
       transition: background-color var(--dur-short) var(--ease-standard); }
+    .so-fitem:last-child { border-right: 0; }
     .so-fitem:hover:not(.on) { background: var(--overlay-hover); }
     .so-fitem.on { background: var(--overlay-selected); border-bottom-color: var(--action); }
     .so-fitem:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
     .so-fn { font-family: var(--font-mono); font-variant-numeric: tabular-nums;
       font-size: var(--fs-h2); font-weight: var(--fw-bold); color: var(--fg-1); line-height: 1.15; }
-    /* Etapa vacía = terciaria: si no hay nada que hacer ahí, no compite (Q.5). */
+    /* Bandeja vacía = terciaria: si no hay nada que hacer ahí, no compite (Q.5). */
     .so-fitem.is-zero .so-fn { color: var(--fg-3); font-weight: var(--fw-medium); }
     .so-fl { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .04em; color: var(--fg-2); }
     .so-fitem.on .so-fl { color: var(--fg-1); font-weight: var(--fw-medium); }
     .so-fm { font-family: var(--font-mono); font-variant-numeric: tabular-nums;
       font-size: var(--fs-xs); color: var(--fg-3); }
+    /* Angosto: dos por renglón antes que seis apretadas e ilegibles. */
     @media (max-width: 56.25rem) {
-      .so-fgroup { flex: 1 1 100%; border-right: 0; border-bottom: 1px solid var(--border-color); }
-      .so-fgroup:last-child { border-bottom: 0; }
+      .so-fitem { flex: 1 1 45%; border-bottom: 1px solid var(--border-color); }
+      .so-fitem.on { border-bottom-color: var(--action); }
     }
 
-    /* Nivel 3: qué significa la etapa seleccionada. Explica la tabla que sigue (Q.2). */
+    /* Nivel 3: qué es la bandeja seleccionada. Explica la tabla que sigue (Q.2). */
     .so-stage-note { margin: 0 0 var(--sp-3); max-width: 96ch;
       font-size: var(--fs-xs); color: var(--fg-2); line-height: 1.45; }
+
+    /* ⛔ El tope, dicho. No es un detalle de paginación: mientras no se diga, «no
+       aparece» y «no existe» se ven igual. Ámbar porque es una advertencia sobre lo
+       que se está leyendo, con su palabra y su ícono — nunca sólo el color. */
+    .so-tope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2);
+      margin: 0; padding: var(--sp-2) var(--sp-3);
+      border-bottom: 1px solid var(--warn-border); background: var(--warn-soft-bg);
+      font-size: var(--fs-xs); color: var(--warn-soft-fg); line-height: 1.45; }
+    .so-tope .so-drill { color: var(--warn-soft-fg); }
 
     /* ── Barra de herramientas de la tabla ──────────────────────────────── */
     /* .card-premium global trae padding + box-shadow; in-page la elevación es SOLO
@@ -402,8 +503,16 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
     .so-cell-meta { display: block; margin-top: 1px; font-size: var(--fs-xs); color: var(--fg-3); }
     .so-trunc { display: block; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+    /* «Le toca a»: la palabra manda y el tono acompaña. Los cuatro se distinguen por
+       CLARIDAD además de por tono (ámbar claro, gris oscuro, gris tenue, verde claro),
+       así que sobreviven a una impresión en blanco y negro y a daltonismo. Nada de
+       rojo/verde como único par. */
+    /* [GZ.5d] La barrita mide lo mismo que en Mis gastos; el dibujo vive en <app-ruta-mini>. */
+    .so-mini { width: 6.5rem; margin-bottom: 4px; }
+    .so-etapa-n { font-size: var(--fs-xs); color: var(--fg-2); white-space: nowrap; }
+
     /* Añejo: color + peso + el title de la celda, nunca sólo color. */
-    .so-table td.is-viejo { color: var(--warn-fg); font-weight: var(--fw-bold); }
+    .so-table td.is-viejo { color: var(--warn-soft-fg); font-weight: var(--fw-bold); }
 
     /* El folio es el acceso al expediente: el identificador de la entidad es donde el
        patrón de tabla pone el enlace, y es el camino de teclado de la fila. */
@@ -434,7 +543,7 @@ type Etapa = 'autorizar' | 'ejercer' | 'capturar' | 'validar' | 'sin_folio' | 'c
     .so-chip { display: inline-flex; align-items: center; gap: var(--sp-1); align-self: center;
       min-height: max(1.6rem, var(--tap-min)); padding: 2px var(--sp-2);
       border: 1px solid var(--warn-border); border-radius: var(--r-pill); background: none;
-      font: inherit; font-size: var(--fs-xs); color: var(--warn-fg); cursor: pointer; }
+      font: inherit; font-size: var(--fs-xs); color: var(--warn-soft-fg); cursor: pointer; }
     .so-chip:hover { background: var(--overlay-hover); }
     .so-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .so-chip-x { font-size: var(--fs-nano); }
@@ -467,7 +576,7 @@ export class FinanzasSolicitudesComponent {
    * y sólo una. Cancelada gana sobre todo (es terminal, aunque Kepler tenga 102 canceladas
    * con gasto aplicado).
    */
-  private etapaDe(r: ExpenseRequestRow): Exclude<Etapa, 'todas'> {
+  private etapaDe(r: ExpenseRequestRow): EtapaFila {
     if (r.estado === 'C') return 'canceladas';
     if (!r.aplicada) return r.estado === 'N' ? 'autorizar' : 'ejercer';
 
@@ -486,31 +595,62 @@ export class FinanzasSolicitudesComponent {
     return 'validar';
   }
 
-  /** Cuántas y cuánto hay en cada etapa, sobre lo cargado. Es el embudo, y se ve siempre. */
-  readonly conteos = computed(() => {
-    const acc: Record<string, { n: number; importe: number }> = {};
-    for (const d of this.etapasDef) acc[d.value] = { n: 0, importe: 0 };
+  /**
+   * Cuántas y cuánto hay en cada ETAPA fina, sobre lo cargado. No se publica como
+   * navegación —eso son las bandejas—, pero sí alimenta la nota que desglosa cada una:
+   * agrupar sin poder desglosar sería esconder, que es lo contrario de lo que se busca.
+   */
+  readonly conteosEtapa = computed(() => {
+    const acc: Record<EtapaFila, { n: number; importe: number }> = {
+      autorizar: { n: 0, importe: 0 }, ejercer: { n: 0, importe: 0 },
+      capturar: { n: 0, importe: 0 }, validar: { n: 0, importe: 0 },
+      completo: { n: 0, importe: 0 }, canceladas: { n: 0, importe: 0 },
+    };
     for (const r of this.rows()) {
       const k = this.etapaDe(r);
       acc[k].n++; acc[k].importe += Number(r.importe) || 0;
-      acc['todas'].n++; acc['todas'].importe += Number(r.importe) || 0;
+    }
+    return acc;
+  });
+
+  /** Cuántas y cuánto debe cada BANDEJA, sobre lo cargado. Es el encabezado Y la navegación. */
+  readonly conteos = computed(() => {
+    const acc: Record<string, { n: number; importe: number }> = {};
+    for (const d of this.bandejasDef) acc[d.value] = { n: 0, importe: 0 };
+    const porEtapa = this.conteosEtapa();
+    for (const k of Object.keys(porEtapa) as EtapaFila[]) {
+      const b = BANDEJA_DE[k];
+      acc[b].n += porEtapa[k].n; acc[b].importe += porEtapa[k].importe;
+      acc['todas'].n += porEtapa[k].n; acc['todas'].importe += porEtapa[k].importe;
     }
     // «Sin folio» viene de otra consulta y de OTRO universo: son capturas de campo que
     // todavía no existen en Kepler, así que no caen dentro del periodo ni entran en
     // `todas` — sumarlas ahí haría que el total dejara de cuadrar con la tabla. El chip
-    // muestra el pendiente completo y la nota de la etapa lo dice.
+    // muestra el pendiente completo y la nota de la bandeja lo dice.
     const sf = this.sinFolioKpis();
     acc['sin_folio'] = { n: sf.total, importe: sf.importe };
     return acc;
   });
 
-  /** Sólo la etapa elegida: separar es justamente no entrelazar. */
+  /** Sólo la bandeja elegida: separar es justamente no entrelazar. */
   readonly visibles = computed(() => {
     const e = this.etapa();
     let rows = this.rows();
-    if (e !== 'todas') rows = rows.filter((r) => this.etapaDe(r) === e);
+    if (e !== 'todas') rows = rows.filter((r) => BANDEJA_DE[this.etapaDe(r)] === e);
     if (this.soloAnejas()) rows = rows.filter((r) => this.esViejo(r));
     return rows;
+  });
+
+  /**
+   * `[GZ.5]` Cruce 1 — si el encabezado dice N, la lista tiene que poder llegar a N.
+   * `kpis.total` es un `COUNT(*)` del universo filtrado, consulta aparte; `rows` viene
+   * topado (2000 por defecto, 5000 el máximo del servidor). Cuando no coinciden, lo que
+   * se ve —y TODO lo que esta pantalla cuenta— es un subconjunto, y se dice.
+   */
+  readonly tope = computed(() => {
+    const total = this.report()?.kpis?.total ?? 0;
+    const cargadas = this.rows().length;
+    return { total, cargadas, truncado: total > cargadas };
   });
 
   /** Antigüedad de la solicitud en días. Aproximada: Kepler no guarda cuándo cambió de etapa. */
@@ -524,6 +664,50 @@ export class FinanzasSolicitudesComponent {
   }
   /** La etapa de una fila, para la plantilla. */
   etapaDeFila(r: ExpenseRequestRow): string { return this.etapaDe(r); }
+
+  /** `[GZ.5d]` El nombre de la etapa de la fila, el mismo que usa la nota de cada bandeja. */
+  nombreDeEtapa(r: ExpenseRequestRow): string { return NOMBRE_DE_ETAPA[this.etapaDe(r)]; }
+
+  /**
+   * `[GZ.5d]` Los cinco pasos de la solicitud, con el que toca. Cancelada **no** se dibuja como
+   * avanzada ni como pendiente: Kepler no guarda en qué paso se canceló, así que se marca con
+   * problema y se corta — el mismo trato que un rechazo en Mis gastos. No se adivina.
+   */
+  rutaDeFila(r: ExpenseRequestRow): EstadoDelSegmento[] {
+    const paso = PASO_DE_ETAPA[this.etapaDe(r)];
+    if (!paso) return ['mal', 'cortado', 'cortado', 'cortado', 'cortado'];
+    return PASOS_DE_LA_SOLICITUD.map((_, i) => (i + 1 < paso ? 'hecho' : i + 1 === paso ? 'actual' : 'pendiente'));
+  }
+
+  /**
+   * `[GZ.5d]` La barrita en palabras, para quien no la ve. Lleva además **a quién le toca**: eso
+   * lo decía la columna anterior y no se pierde al cambiarla — se mueve al lugar donde el lector
+   * de pantalla ya está oyendo la etapa.
+   */
+  resumenDeFila(r: ExpenseRequestRow): string {
+    const e = this.etapaDe(r);
+    const paso = PASO_DE_ETAPA[e];
+    if (!paso) return 'Cancelada en Kepler: la ruta termina.';
+    if (e === 'completo') return 'Los cinco pasos, hechos: cerrado.';
+    return `Paso ${paso} de ${PASOS_DE_LA_SOLICITUD.length}, ${PASOS_DE_LA_SOLICITUD[paso - 1]}: toca ahora. Le toca a ${this.tocaA(r).label}.`;
+  }
+
+  /**
+   * `[GZ.5]` A quién le toca el siguiente paso de ESTA fila, en palabras. `[GZ.5d]` Ya no se pinta
+   * como columna —la columna dice la ETAPA, como Mis gastos—, pero sigue siendo lo que la fila le
+   * dice al lector de pantalla y lo que nombra cada bandeja.
+   */
+  tocaA(r: ExpenseRequestRow): { label: string; tono: string } {
+    const e = this.etapaDe(r);
+    switch (BANDEJA_DE[e]) {
+      case 'quien_gasto': return { label: 'Quien gastó', tono: 'warn' };
+      case 'finanzas': return { label: 'Finanzas', tono: 'mio' };
+      case 'kepler': return { label: 'Kepler', tono: 'neutro' };
+      // Cerrada es cerrada, pero cancelada y completa no son lo mismo: una se resolvió y
+      // la otra se abandonó. Decirlo cuesta una palabra.
+      default: return e === 'canceladas' ? { label: 'Cancelada', tono: 'neutro' } : { label: 'Nadie, cerrado', tono: 'ok' };
+    }
+  }
   /** Añejo = más de 90 días en una etapa que debería haber avanzado. */
   esViejo(r: ExpenseRequestRow): boolean {
     const e = this.etapaDe(r);
@@ -545,9 +729,30 @@ export class FinanzasSolicitudesComponent {
     const c = this.conteos();
     const tot = c['todas'];
     if (!tot?.n) return `Sin solicitudes ${this.periodoEn()}.`;
-    const abiertas = ABIERTAS.reduce((a, k) => ({ n: a.n + (c[k]?.n || 0), m: a.m + (c[k]?.importe || 0) }), { n: 0, m: 0 });
-    if (!abiertas.n) return `Las ${tot.n} solicitudes ${this.periodoDe()} (${money(tot.importe)}) están cerradas: no hay nada pendiente.`;
-    return `De ${tot.n} solicitudes ${this.periodoDe()} (${money(tot.importe)}), ${abiertas.n} siguen abiertas por ${money(abiertas.m)}.`;
+    // La bandeja que más debe va PRIMERO y con nombre de persona: «esperan a quien gastó»
+    // dice qué hacer; «en etapa capturar» no. Si hay empate, gana el orden del recorrido.
+    const deben = (['quien_gasto', 'finanzas', 'kepler'] as const)
+      .map((b) => ({ b, ...c[b] })).filter((x) => x.n).sort((a, b) => b.n - a.n);
+    if (!deben.length) return `Los ${tot.n} gastos ${this.periodoDe()} (${money(tot.importe)} con impuestos) están cerrados: no hay nada pendiente.`;
+    const top = deben[0];
+    const quien: Record<string, string> = {
+      quien_gasto: top.n === 1 ? 'espera a quien lo hizo' : 'esperan a quien los hizo',
+      finanzas: top.n === 1 ? 'espera a Finanzas' : 'esperan a Finanzas',
+      kepler: top.n === 1 ? 'espera a Kepler' : 'esperan a Kepler',
+    };
+    return `${top.n} ${top.n === 1 ? 'gasto' : 'gastos'} ${quien[top.b]}: ${money(top.importe)} con impuestos.`;
+  });
+  /**
+   * El contexto del titular: de cuántos sale y sobre qué universo se contó. ⛔ Si la
+   * lista vino topada, TODO lo que esta pantalla cuenta es de lo cargado, no del periodo,
+   * y eso se declara acá (ADR-056) en vez de publicar un número que parece el total.
+   */
+  readonly leadContexto = computed(() => {
+    const tot = this.conteos()['todas'];
+    if (!tot?.n) return '';
+    const t = this.tope();
+    const base = ` Son de ${tot.n} gastos ${this.periodoDe()} (${money(tot.importe)} con impuestos).`;
+    return t.truncado ? `${base} Ojo: contados sobre los ${t.cargadas} cargados de ${t.total}, no sobre el periodo completo.` : base;
   });
   /** Cola de la lectura: sólo si hay algo ya ejercido de qué promediar. */
   readonly leadProceso = computed(() => {
@@ -556,20 +761,23 @@ export class FinanzasSolicitudesComponent {
     const avg = leads.reduce((a, b) => a + b, 0) / leads.length;
     return ` Las ya ejercidas tardaron ${avg.toFixed(1)} días en promedio desde que se pidieron.`;
   });
-  /** Nivel 3: qué significa la etapa que está seleccionada — explica la tabla de abajo. */
+  /**
+   * Nivel 3: qué es la bandeja seleccionada — explica la tabla de abajo. Cada una
+   * DESGLOSA las etapas finas que agrupa, con su conteo: agrupar para que se entienda no
+   * puede costar saber de qué está hecho el montón.
+   */
   readonly notaEtapa = computed(() => {
-    const base: Record<string, string> = {
-      autorizar: `Pedidas y todavía sin autorizar en Kepler. La autorización se hace allá; acá se ven para no perderlas.`,
-      ejercer: `Ya autorizadas, pero todavía sin el gasto que las ejerza.`,
-      capturar: `Le toca al capturista, en «Pedir un gasto»: registrar la solicitud (subir la firmada + clasificarla), o —si ya se aprobó y es comprobable— subir la evidencia.`,
-      validar: `Le toca al aprobador: aprobar la solicitud recién capturada, o validar la evidencia que quedó en revisión.`,
-      sin_folio: `Lo que llegó por link desde el celular y todavía no se liga a una solicitud de Kepler. 
-        El trabajo es ponerle folio: ahí entra al ciclo normal y se aprueba como cualquier otra. 
-        ⚠️ Este conteo NO depende del periodo de arriba — es una cola de pendientes, y esconder 
+    const e = this.conteosEtapa();
+    const base: Record<Bandeja, string> = {
+      kepler: `Lo resuelve Kepler, no esta suite: ${e.autorizar.n} por autorizar y ${e.ejercer.n} por ejercer. Acá se ven para no perderlas de vista.`,
+      quien_gasto: `Le toca a quien hizo el gasto, en «Pedir un gasto»: registrar la solicitud (subir la firmada y clasificarla), o —si ya se aprobó y es comprobable— subir el comprobante.`,
+      finanzas: `Le toca a Finanzas: aprobar la solicitud recién capturada, o validar la evidencia que quedó en revisión.`,
+      sin_folio: `Lo que llegó por link desde el celular y todavía no se liga a una solicitud de Kepler.
+        El trabajo es ponerle folio: ahí entra al ciclo normal y se aprueba como cualquier otra.
+        Ojo: este conteo NO depende del periodo de arriba — es una cola de pendientes, y esconder
         una captura de anteayer porque estás mirando «Hoy» sería perderla.`,
-      completo: `Expediente cerrado: validado con su evidencia — o declarado no comprobable con motivo.`,
-      canceladas: `Canceladas en Kepler. El importe queda en cero al cancelar.`,
-      todas: `Todas las etapas juntas, en orden de fecha.`,
+      cerrados: `Ya no deben nada: ${e.completo.n} con su expediente cerrado —validado o declarado no comprobable con motivo— y ${e.canceladas.n} canceladas en Kepler, que quedan en cero al cancelarse.`,
+      todas: `Todos los gastos del periodo, el más nuevo primero. La columna «Etapa» dice en qué paso de los cinco va cada uno, con los mismos nombres que «Mis gastos».`,
     };
     const cola = this.soloAnejas() ? ' Mostrando sólo lo que lleva más de 90 días — la antigüedad se cuenta desde la fecha del documento, que es lo único que Kepler guarda.' : '';
     return base[this.etapa()] + cola;
@@ -599,7 +807,7 @@ export class FinanzasSolicitudesComponent {
   readonly solicitantes = signal<string[]>([]);
   /** Eje de EVIDENCIA: lo único que la plataforma agrega sobre Kepler. Se filtra en el
    *  cliente porque el mapa folio→estado ya viene completo, no por página. */
-  readonly etapa = signal<Etapa>('autorizar');
+  readonly etapa = signal<Bandeja>('todas');
   /** Grupo de gasto (prefijo de la cuenta Kepler) y piso de importe: van al servidor. */
   grupo: string[] = [];
   minImporte: number | null = null;
@@ -623,37 +831,47 @@ export class FinanzasSolicitudesComponent {
     return partes.join(' + ');
   }
 
+  /** `[GZ.3b]` Qué sucursales alcanza esta persona, según el servidor. */
+  readonly miAlcance = computed(() => this.report()?.mi_alcance ?? null);
+  /** Está acotada a sucursales concretas (no es «toda la empresa» ni «nada»). */
+  readonly alcanceAcotado = computed(() => this.miAlcance()?.modo === 'algunas');
+  /** No alcanza ninguna: la bandeja sale vacía y hay que decir por qué, no dibujar un cero. */
+  readonly sinSucursales = computed(() => this.miAlcance()?.modo === 'ninguna');
+  /**
+   * Las sucursales alcanzadas, NOMBRADAS. Un «06» no le dice a nadie que es Canindo, y el
+   * resolvedor es el MISMO que usa el resto de la suite (`warehouseName`), para que todo
+   * diga lo mismo. Si no conoce el código lo devuelve tal cual: no se inventa un nombre.
+   */
+  alcanceTexto(): string {
+    return (this.miAlcance()?.sucursales ?? []).map((c) => warehouseName(c)).join(' · ');
+  }
+
   readonly alcanceOpts = [{ label: 'Mías', value: 'mias' }, { label: 'Todas', value: 'todas' }];
   readonly periodoOpts = [
     { label: 'Hoy', value: 'hoy' }, { label: '7 días', value: 'd7' },
     { label: '30 días', value: 'd30' }, { label: 'Rango', value: 'rango' },
   ];
   /**
-   * Orden = el recorrido del dinero, en tres bloques: lo que se resuelve en Kepler, lo que
-   * nos toca a nosotros, y lo cerrado. `todas` va al final como salida, no como default.
+   * `[GZ.5]` Las bandejas, en el orden en que se leen: primero la lista completa —que es
+   * donde abre, por decisión de Edgar (2026-12-03): «Todas, como la lista completa»—, y
+   * después quién debe el siguiente paso, de lo nuestro a lo del ERP.
+   *
+   * Son SEIS y no nueve a propósito: nueve opciones planas no se leen (Miller), y tres de
+   * las nueve de antes eran la misma pregunta partida por vocabulario de Kepler. «Sin
+   * folio» se queda como bandeja propia porque es OTRO universo —no está en el periodo ni
+   * en el total—, no una etapa más.
    */
-  readonly gruposEtapa: { label: string; etapas: { value: Etapa; label: string }[] }[] = [
-    { label: 'En Kepler', etapas: [
-      { value: 'autorizar', label: 'Por autorizar' },
-      { value: 'ejercer', label: 'Por ejercer' },
-    ] },
-    { label: 'Expediente', etapas: [
-      { value: 'capturar', label: 'Por capturar' },
-      { value: 'validar', label: 'Por validar' },
-      // GX.10 — lo que llegó por link y todavía no tiene folio de Kepler. Va en este
-      // bloque porque el trabajo es nuestro, no del ERP. ⚠️ Su conteo NO sale de
-      // `rows()`: esas filas no existen en Kepler todavía, así que no están en el
-      // periodo. Ver `sinFolioKpis` y la nota de la etapa.
-      { value: 'sin_folio', label: 'Sin folio' },
-    ] },
-    { label: 'Cerradas', etapas: [
-      { value: 'completo', label: 'Completo' },
-      { value: 'canceladas', label: 'Canceladas' },
-      { value: 'todas', label: 'Todas' },
-    ] },
+  readonly bandejasDef: { value: Bandeja; label: string }[] = [
+    { value: 'todas', label: 'Todas' },
+    { value: 'quien_gasto', label: 'Esperan a quien gastó' },
+    { value: 'finanzas', label: 'Esperan a Finanzas' },
+    { value: 'kepler', label: 'Esperan a Kepler' },
+    // GX.10 — lo que llegó por link y todavía no tiene folio de Kepler. Su conteo NO sale
+    // de `rows()`: esas filas no existen en Kepler todavía, así que no están en el
+    // periodo. Ver `sinFolioKpis` y la nota de la bandeja.
+    { value: 'sin_folio', label: 'Sin folio todavía' },
+    { value: 'cerrados', label: 'Cerrados' },
   ];
-  /** Plano, derivado del agrupado: las etapas se declaran UNA vez. */
-  readonly etapasDef: { value: Etapa; label: string }[] = this.gruposEtapa.flatMap((g) => g.etapas);
 
   private readonly toast = inject(MessageService);
   private readonly auth = inject(AuthService);
@@ -678,8 +896,15 @@ export class FinanzasSolicitudesComponent {
     const qp = this.route.snapshot.queryParamMap;
     const p = qp.get('periodo');
     if (p === 'hoy' || p === 'd7' || p === 'd30' || p === 'rango') this.periodo.set(p);
+    // El link viejo sigue abriendo donde prometía: una etapa de Kepler guardada en un
+    // marcador cae en la bandeja que la contiene, no en un estado por defecto silencioso.
+    const LEGADO: Record<string, Bandeja> = {
+      autorizar: 'kepler', ejercer: 'kepler', capturar: 'quien_gasto',
+      validar: 'finanzas', completo: 'cerrados', canceladas: 'cerrados',
+    };
     const et = qp.get('etapa');
-    if (et && this.etapasDef.some((x) => x.value === et)) this.etapa.set(et as Etapa);
+    if (et && this.bandejasDef.some((x) => x.value === et)) this.etapa.set(et as Bandeja);
+    else if (et && LEGADO[et]) this.etapa.set(LEGADO[et]);
     if (qp.get('mias') === '1') this.mias.set(true);
     if (qp.get('anejas') === '1') this.soloAnejas.set(true);
 
@@ -743,7 +968,7 @@ export class FinanzasSolicitudesComponent {
   // ── Periodo ────────────────────────────────────────────────────────────
   setAlcance(v: string) { this.mias.set(v === 'mias'); this.syncUrl(); this.load(); }
   setPeriodo(v: string) { this.periodo.set(v as Periodo); this.syncUrl(); this.load(); }
-  setEtapa(v: Etapa) { this.etapa.set(v); this.syncUrl(); }
+  setEtapa(v: Bandeja) { this.etapa.set(v); this.syncUrl(); }
   /** Q.4 — el número añejo del encabezado lleva a verlo, con el filtro ya puesto. */
   verAnejas() { this.soloAnejas.set(true); this.etapa.set('todas'); this.syncUrl(); }
   quitarAnejas() { this.soloAnejas.set(false); this.syncUrl(); }
@@ -790,7 +1015,7 @@ export class FinanzasSolicitudesComponent {
 
   /** ¿Lo vació el filtro de evidencia y no el periodo? La salida es distinta. */
   private vacioPorEtapa(): boolean { return !!this.rows().length && !this.visibles().length; }
-  etapaLabel(): string { return this.etapasDef.find((e) => e.value === this.etapa())?.label || ''; }
+  etapaLabel(): string { return this.bandejasDef.find((e) => e.value === this.etapa())?.label || ''; }
   emptyTitle(): string {
     if (this.mias() && this.sinAnclas()) return 'No sabemos cuáles son tuyas';
     return this.vacioPorEtapa() ? `Nada en "${this.etapaLabel()}"` : `Sin solicitudes ${this.periodoEn()}`;
@@ -833,6 +1058,15 @@ export class FinanzasSolicitudesComponent {
 
   queue() { if (this.timer) clearTimeout(this.timer); this.timer = setTimeout(() => this.load(), 300); }
 
+  /**
+   * Cuántas filas se piden. Arranca en el mismo 2000 que el servidor usaba por omisión
+   * —el cambio no mueve ningún número de hoy— y sube a 5000, su máximo, cuando la
+   * pantalla detecta que faltan filas. Más que eso no lo decide la pantalla: lo acota
+   * el periodo, que es el control que gobierna el universo.
+   */
+  readonly limite = signal(2000);
+  traerTodo(): void { this.limite.set(5000); this.load(); }
+
   load() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     const { from, to } = this.rango();
@@ -845,6 +1079,9 @@ export class FinanzasSolicitudesComponent {
       mias: this.mias() || undefined,
       grupo: this.grupo.length ? this.grupo : undefined,
       min_importe: this.minImporte || undefined,
+      // El tope se MANDA, no se hereda del servidor: así la pantalla sabe contra qué
+      // comparar el COUNT(*) y puede subirlo cuando falta algo (Cruce 1).
+      limit: this.limite(),
     }).pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => { this.report.set(r); this.lastLoaded.set(new Date()); this.loading.set(false); },

@@ -760,6 +760,286 @@ se ven morosos sólo por centavos.
 
 ---
 
+### 5e. ⭐⭐ GP.A.3 — el motor automático: el plan, con lo medido el 2026-12-03
+
+> **Lo abrió Edgar el 2026-12-03** («primero generemos el sistema o motor de pedidos automáticos»), al
+> revisar la auditoría de la pantalla (`[GP.A.5e]`).
+
+#### Por qué no pasa nada solo hoy, medido
+
+| Qué se midió | Resultado | Cómo |
+|---|---|---|
+| ¿Alguien ejecuta el veredicto? | **No.** `decidirAutorizacion` se llama **sólo** desde `armarBandeja`, que es una lectura. El único camino que escribe es el `POST` del panel: exige usuario con sesión y graba `automatica = false` **fijo**. No hay evento ni carril que tome un `decision: 'autorizar'` y lo escriba | lectura del código |
+| Decisiones de la Suite, 24-nov a 3-dic | **550, ninguna automática** (527 de `perla_garcia`, 23 de `superoot`) | `finance.order_authorizations` |
+| `tope_dia` por sucursal | **NULL en las nueve.** Sin tope, la condición 6 falla siempre (D-A14) | `commercial.kepler_push_switch` |
+| Parámetros de la regla | `origen: 'propuesta'`: **sin firmar** por Crédito y cobranza (D-A6 abierta desde el 19-nov) | contrato |
+
+⛔ **Y una cifra que hay que leer bien.** Con el carril encendido y sin tope, de los **826 pedidos
+TELEMARK que hoy están en CREADO pasarían 0**. Eso **no es el rendimiento del motor**: la bandeja es el
+**residuo**, no el flujo. 807 de esos 826 son pedidos muertos de Zamora Centro, de meses atrás.
+
+#### El flujo real (TELEMARK, últimos 30 días, medido el 2026-12-03)
+
+| | |
+|---|--:|
+| Pedidos, sin cancelados | **1,557** · $24,288,513 |
+| Ya salieron de CREADO | **1,543 (99.1 %)** |
+| Siguen en CREADO | 14 |
+| Ritmo | **~60 por día hábil** (95 el 2-dic, 81 el 1-dic, 78 el 30-nov) |
+| Sucursales | sólo **01** (652), **06** (482) y **08** (423) |
+| Clientes distintos con pedido | 333, de los cuales **116 (34.8 %) sin límite en Kepler** |
+
+**Eso es el trabajo que el motor quita: 60 autorizaciones a mano por día hábil, ~1,300 al mes.** Hoy las
+hace una persona, pedido por pedido, y el 99.1 % termina autorizado igual.
+
+#### Lo que el motor cambia, y lo que no
+
+La simulación de §2.3 (2,746 pedidos, 60 días) dice que **19.8 % estaban dentro del límite** — ése es el
+techo de lo que pasaría solo, y es un techo porque esa simulación no sumaba los otros pedidos abiertos ni
+miraba lo vencido. Sobre 60 al día, **~12 pedidos diarios dejarían de pedir un clic**.
+
+⭐ Pero el valor mayor no es la velocidad, es el **control**: hoy se autoriza a mano **el 70 % del importe
+por encima del límite** ($24.7 M en 60 días), y **$10.9 M de eso a clientes con algo vencido de más de 45
+días**. El motor no cambia esa decisión —la sigue tomando Crédito y cobranza— pero deja de competir con
+ella: lo que cabe pasa solo, y la persona se queda sólo con lo que de verdad pide juicio.
+
+#### Los bloques
+
+| # | Resultado | Capa | Depende | ¿Escribe? |
+|---|---|---|---|---|
+| **GP.A.3.a** | **El carril por evento**, copiando el patrón canónico (`MiradaAlAviso` + `PgListenService`, como `CarteraPorEventoService` y `ExistenciaPorEventoService`): cola propia, persistente, sólo en el worker, apagable por variable. **Dos disparos:** (1) un pedido TELEMARK nace `CREADO`; (2) la cartera del cliente cambia —el mismo aviso `cartera_sucia` que ya existe—, que **re-evalúa los pedidos suyos que esperan**. Sin el segundo, un pedido detenido por deuda no pasa nunca aunque el cliente pague (Edgar, 2026-11-20) | C2 | GP.A.2 | no (sólo decide) |
+| **GP.A.3.b** | **La ejecución**: lo que la regla manda `autorizar` se escribe con el adaptador de GP.A.2, con `automatica = true` y la foto de la regla en la bitácora. Respeta el tope del día y el interruptor por sucursal. Idempotente y con candado: un pedido nunca se escribe dos veces | C2 | GP.A.3.a | ⛔ sí: contra base real con el payload real |
+| **GP.A.3.c** | **El aviso a Crédito y cobranza** por cada pedido autorizado solo (Edgar, 2026-11-20), con la liga para regresarlo (D-A7, ya construido en GP.A.5e) | C2/C3 | GP.A.3.b | no |
+| **GP.A.3.d** | **Encender con tope**, una sucursal primero, con el reporte previo (`ops/prod/reporte-autorizacion-automatica`) mandado a Crédito y cobranza antes de cada empuje | C0 | GP.A.3.b en prod | sí (interruptor) |
+
+#### Las compuertas, y cuál es la que de verdad frena
+
+1. El código de GP.A.3.a/b — **se construye** (es este plan).
+2. **`tope_dia` por sucursal** — hoy NULL en las nueve. Es un número, no código: lo decide quién acepta el riesgo.
+3. **Los parámetros firmados** (D-A6) — Crédito y cobranza, abierta desde el 19-nov.
+4. ⭐ **Los límites de crédito en Kepler** (D-A5, abierta desde el 19-nov). **116 de 333 clientes con pedido
+   en 30 días no tienen límite capturado**: sin límite la condición 1 falla siempre y ese cliente no puede
+   pasar solo, por bien que pague. Es la compuerta que más rendimiento devuelve y **no es de desarrollo**.
+
+---
+
+### 5f. ⭐⭐ El motor completo: un solo carril que SANEA antes de decidir (Edgar, 2026-12-03)
+
+> **El pedido, textual:** *«necesito que estructures un motor adecuado a las necesidades; Kepler no deja
+> pasar algunos porque tienen facturas pendientes por centavos o pesos, y si seguimos así Kepler se verá
+> afectado. Necesito que analices la estructura resolviendo la necesidad de los dos sistemas y un sistema
+> completo.»*
+
+#### El defecto de fondo: la Suite TOLERA lo que Kepler EXIGE
+
+Hoy los dos sistemas miran la misma cartera y sacan veredictos distintos:
+
+| | La Suite | Kepler |
+|---|---|---|
+| Una factura viva por $0.37 que ya tuvo cobro | la ignora para decidir (`esRestoDeFactura`, D-R1 $10) | **sigue abierta**: el cliente debe, aparece vencido y su pedido se frena |
+
+Esa tolerancia era correcta como **primer auxilio** —sacó a 17 clientes de la lista de morosos sin escribir
+nada—, pero como estructura es un parche: **la Suite se perdona a sí misma un saldo que el ERP sigue
+cobrando.** El resultado es divergencia, y la divergencia crece.
+
+#### Lo medido el 2026-12-03
+
+| Qué | Resultado |
+|---|---|
+| Facturas vivas por ≤ $10 que ya tuvieron cobro | **273**, **$195.14**, 144 clientes |
+| Clientes **morosos sólo por el resto** | **40** — eran **17** el 24-nov: **+135 % en 9 días** |
+| Clientes activos de telemarketing (pedido en 30 días) con resto | **110 de 333 (33 %)**, $160.30 entre todos |
+| De los 214 con algún vencido, frenados **sólo por centavos** | **31** |
+| Ajustes Abono escritos por la Suite | **0**, con `KEPLER_AJUSTE_ABONO_ESCRITURA = encendida`, la 08 con el interruptor en `true` y la llave repartida desde el 25-nov |
+
+⭐ **Un tercio de la cartera activa de telemarketing arrastra centavos, y todo el problema son $195.** No
+es dinero: es **ruido que apaga la señal de crédito de los dos sistemas**.
+
+#### El motor, en un solo carril ordenado
+
+⛔ **No son dos motores en paralelo.** Si el que cierra restos y el que autoriza pedidos corren sueltos, el
+segundo decide sobre una cartera que el primero está por cambiar: autorizaría tolerando un resto que diez
+segundos después ya no existía, o lo mandaría a la bandeja por un centavo que ya se cerró. **Sanear es un
+paso del motor, no un vecino suyo.**
+
+```
+DISPARO (tres orígenes, ninguno un reloj)
+  · nace un pedido TELEMARK en CREADO
+  · cambia la cartera del cliente (el aviso `cartera_sucia` que CXC.21 ya emite: un cobro, una nota, un ajuste)
+  · aparece un resto nuevo
+        |
+1 · SANEAR - este cliente trae restos de hasta $10 con cobro previo?
+        si  -> Ajuste Abono U-A-30 en Kepler (GP.R.3, ya construido), bajo su interruptor y su tope,
+               y se espera a que el ODS lo refleje antes de seguir
+        no  -> sigue
+        |
+2 · DECIDIR - la regla (GP.A.1) sobre la cartera YA SANEADA
+        |
+3 · EJECUTAR - CREADO -> AUTORIZADO con automatica = true (GP.A.2), bajo tope del dia
+        |
+4 · AVISAR - a Credito y cobranza, con la liga para regresarlo (D-A7)
+        |
+    lo que no pasa queda en la bandeja CON SU MOTIVO - y ahora el motivo es real, no centavos
+```
+
+#### Las cinco reglas de estructura que esto fija
+
+1. ⭐⭐ **Sanear antes de decidir, siempre.** El motor no se perdona un saldo: lo **resuelve en Kepler** para
+   que los dos sistemas vean lo mismo. Después decide.
+2. ⭐ **La tolerancia deja de ser una política y pasa a ser un plan B declarado.** `esRestoDeFactura` sólo
+   actúa cuando el saneo **no se pudo hacer** (resto mayor al tope, interruptor apagado, escritura
+   rechazada), y entonces la bandeja lo dice con todas sus letras: «ignoré $0.37 porque no pude cerrarlos».
+   Nunca en silencio (ADR-056).
+3. **Una sola cola, un solo orden.** Dos escrituras a Kepler (`U-A-30` y `c11`) por el mismo adaptador, la
+   misma familia de interruptores y la misma forma de bitácora. Un pedido no se decide mientras su cliente
+   tenga un saneo en vuelo.
+4. **Cada paso es idempotente y reversible por separado.** El ajuste por su referencia propia y por «la
+   factura todavía debe exactamente ese resto»; la autorización por `WHERE c11 = 'CREADO'`. Si el paso 3
+   falla, el paso 1 **no se deshace**: cerrar un resto es correcto por sí mismo.
+5. ⛔ **Ningún paso del motor termina en un humano por defecto.** El humano es la excepción (lo que excede,
+   lo bloqueado, lo que pide juicio), no el eslabón que hace avanzar la cadena. *Cifra que lo justifica: los
+   dos carriles anteriores se declararon construidos, se encendieron, y midieron **cero** porque su último
+   paso era un clic que nadie dio: 550 decisiones sin una automática, y 0 ajustes en 8 días con los cuatro
+   candados abiertos.*
+
+#### Qué gana cada sistema
+
+| | Qué gana |
+|---|---|
+| **Kepler** | Deja de arrastrar 273 saldos sucios. Su propia pantalla de Autorización vuelve a dejar pasar a los 31 clientes que frena por $160. Su cartera, su estado de cuenta y su cola de cobranza dejan de llamar moroso a quien no lo es |
+| **La Suite** | Puede autorizar sola **sin perdonarse nada**: la condición 3 deja de necesitar excepción, porque ya no hay resto que excusar |
+| **Crédito y cobranza** | Se queda con lo que de verdad pide juicio. Hoy autoriza a mano ~60 pedidos por día hábil, y el 70 % del importe por encima del límite |
+| **Contabilidad** | Recibe la póliza mensual del redondeo que Kepler no hace (D-R2, §3.3 del anexo RC) |
+
+#### ⛔ Los tres riesgos que esto NO resuelve, y hay que decirlos antes de encender
+
+1. **El insoluto ante el SAT (D-F10).** El Ajuste Abono **no timbra**: la factura queda saldada en Kepler y
+   **sigue debiendo sus centavos ante el SAT**. Medido el 25-nov: **220 de 260 restos son facturas PPD con
+   CFDI**. El motor lo declara por ajuste (`cfdi_insoluto`, ya construido), pero cerrarlo es otro documento y
+   otra decisión. ⬜ **Contabilidad / Fiscal.** Si la respuesta es «con nota de crédito», el paso 1 del motor
+   cambia de documento, no de forma.
+2. **Nuestra escritura imita a la de Kepler, y nadie lo ha confirmado del otro lado.** Las cinco tablas no
+   tienen disparadores: lo que la aplicación de Kepler hace al postear un ajuste (acumulados, póliza) no se
+   ve escribiendo desde afuera. Lo único que distingue «es igual» de «se le parece» es mirar a alguien de
+   Crédito y cobranza capturar **un** Ajuste Abono a mano mientras se observa el antes/después por `xmin`.
+   Sigue pendiente desde el 25-nov.
+3. **Los límites que no existen.** **116 de 333 clientes con pedido en 30 días no tienen límite en Kepler**
+   (D-A5, abierta desde el 19-nov). Sanear centavos no los desbloquea: sin límite, la condición 1 falla
+   siempre. Son dos problemas distintos y el motor necesita los dos resueltos para rendir.
+
+#### Orden de construcción
+
+| | Qué | Por qué va aquí |
+|---|---|---|
+| 1 | **GP.A.3.a — el carril por evento**, con los tres disparos y los pasos 1→4 encadenados | Es la pieza que falta en los dos lados. Copia el patrón canónico (`MiradaAlAviso` + `PgListenService`), no inventa uno |
+| 2 | **GP.R.4 — el saneo como paso 1**, reusando `ajuste-abono.service` tal como está | Ya construido, encendido y sin usar: engancharlo cuesta poco y limpia 273 saldos |
+| 3 | **GP.A.3.b — la ejecución** con `automatica = true` y tope | Depende de que el paso 1 ya corra: autorizar sobre cartera sucia es el defecto que estamos quitando |
+| 4 | **GP.A.3.c — el aviso** por cada pedido autorizado solo | Edgar, 2026-11-20 |
+| 5 | **GP.A.3.d — encender**, una sucursal y un tope chico, con el reporte previo a Crédito y cobranza | El canario se mira, no se supone |
+
+---
+
+### 5g. ⭐⭐ GP.A.3.b y GP.A.3.c — la ejecución y el aviso (construidos el 2026-12-03)
+
+> **El pedido, textual:** *«activemos y empujemos. generemos un sistema de alertas para crédito y
+> cobranza de los pedidos que pasan automáticamente».*
+
+Con `[GP.A.3.a]` el carril ya decidía al llegar el dato, pero su último paso era un registro que decía
+«esto NO se ejecuta todavía». Este bloque cierra los dos eslabones que faltaban: **escribir** y
+**avisar**.
+
+#### GP.A.3.b — autorizar sin una persona
+
+No es un escritor nuevo. Usa **el mismo camino que el panel**: la misma bitácora
+(`finance.order_authorizations`), el mismo adaptador a Kepler, la misma forma de cerrar la fila. Lo
+único distinto es quién lo pidió, y eso queda escrito donde ya existía la columna para decirlo:
+`automatica = true`, `created_by = 'carril-automatico'`. Es §5f regla 3 —una sola cola, un solo
+orden— aplicada en vez de enunciada.
+
+**Dos candados que no estaban en el plan y resultaron necesarios al construirlo:**
+
+| | Qué impide | Por qué hace falta |
+|---|---|---|
+| **Se vuelve a leer y a decidir antes de escribir** | ejecutar un recuerdo de una decisión | entre que el carril planeó y esta llamada escribe pueden pasar segundos en los que el cliente cargó otro pedido o venció una factura. Si al releer la regla ya no dice `autorizar`, **no se escribe nada** |
+| **No se autoriza dos veces el mismo pedido** | una fila y un aviso por pasada hasta que la ingesta alcance | ⭐ **el ODS tarda en reflejar el `c11 = 'AUTORIZADO'` que acabamos de escribir**, así que la pasada siguiente (30 s después) vuelve a ver el pedido CREADO. El candado es la **bitácora**, no el ODS |
+
+⛔ El segundo es el que no se ve en un diagrama y sí en producción: el adaptador es idempotente contra
+Kepler, pero esa idempotencia cuida al ERP, **no a la bitácora ni al aviso**. Son dos candados
+distintos y hacen falta los dos.
+
+#### GP.A.3.c — el aviso a Crédito y cobranza
+
+⭐⭐ **La cifra que decidió el canal, medida en prod el 2026-12-03:** de las **14 personas** que pueden
+autorizar pedidos, **12 no tienen correo capturado** — y **las dos de `credito_cobranza` (Gloria Vera
+y Paula Alanis) son dos de esas 12**.
+
+> Un sistema de alertas por correo se habría declarado construido, encendido, y habría entregado
+> **cero** justo a quien le toca. Y el tablero lo habría pintado como entregado. Es exactamente la
+> forma de falla de los dos carriles anteriores de esta fase, con otro disfraz.
+
+Por eso el aviso tiene **dos canales y el principal no es el correo**:
+
+| | Canal | Qué lo hace confiable |
+|---|---|---|
+| 1 | **La pantalla** — la banda de `/finanzas/por-autorizar` | La entrega **siempre ocurre**: la fila existe desde que se autorizó, no depende del correo de nadie ni de que el SMTP esté arriba, y no se evapora si en ese segundo nadie tenía la pantalla abierta (el defecto que fundó `[VEC.4]`) |
+| 2 | **El correo** | A quien sí lo tiene, más los de `AVISO_AUTORIZACION_CORREOS` — un **parámetro configurable**, que es lo que deja avisarle a Crédito y cobranza **hoy** sin esperar a que alguien capture 12 correos |
+
+⛔ **Y no hay tabla nueva.** El hecho ya vive en `finance.order_authorizations`; una segunda tabla de
+«avisos» sería una segunda verdad que envejece. La migración `20261203141732` agrega sólo lo que la
+bitácora todavía no sabía: **si el aviso salió** (`avisado_at`, `aviso_resultado`) y **si alguien lo
+vio** (`visto_at`, `visto_by`). Son dos hechos distintos y confundirlos es cómo un tablero empieza a
+decir que todo está atendido.
+
+⛔ **Lo que no se pudo entregar se escribe** (ADR-053): «sin correo capturado», «SMTP apagado» o el
+error del servidor quedan en `aviso_resultado` como `omitido` o `fallo`, con su motivo y con los
+nombres de quienes no lo recibieron. Nunca como enviado.
+
+#### Cómo se verificó
+
+| | Resultado |
+|---|---|
+| Pruebas | **73 verdes**: 16 del texto del aviso, 14 de la entrega, 28 de la decisión (7 nuevas de `autorizarAutomatico`), 15 del carril (5 nuevas de la ejecución) |
+| Mutantes | **10 rotos a propósito, 10 en rojo**: no revalida la regla · no mira si ya autorizó · ignora el interruptor · nace con `automatica = false` · avisa con el SMTP apagado · «sin correo» cuenta como enviado · avisa lo rechazado como autorizado · marca avisado dos veces · el aviso tira la pasada · un pedido que revienta mata la pasada |
+| SQL contra prod | `QUIEN_PUEDE_SQL` devolvió **14 personas** (una más que mirando sólo `users.role_name`: el permiso llega por tres vías) y `LEER_SQL` resolvió nombre, límite y comprometido sobre filas reales |
+| Typecheck | `libs/contracts`, `libs/finance` y `apps/view`: sin errores propios |
+
+#### ⛔⛔ Lo que encontró la primera pasada EN VIVO, a los 30 segundos
+
+El carril llegó a prod a las 15:39 del 2026-12-03 y su primer renglón de registro fue:
+
+> *«no hay ningún carril de autorización configurado: nada que recorrer»* — con **nueve** renglones
+> en `commercial.kepler_push_switch`.
+
+**Causa:** `CARRILES_SQL` y `FIRMA_SQL` salían por el pool crudo (`KNEX_NEW_DB`), que no lleva
+`app.tenant_id`. Las dos tablas que leen tienen **RLS forzado** (`relforcerowsecurity = true`,
+política `tenant_id = current_tenant_id()`), así que devolvían **cero filas y ningún error**.
+
+⭐⭐ **Y las dos se habían ejercido contra prod antes de empujar.** Por `pgprod.sh`, que entra como
+`postgres` — **superusuario, que SALTA el RLS**. De ahí la regla que deja este bloque: *ejercer un
+SQL con una conexión de otros permisos que la que lo va a correr no lo prueba, **lo absuelve***.
+
+**El arreglo no es acordarse: es quitarle la conexión cruda al servicio.** Lo que no está no se puede
+usar por error. Las dos consultas pasan ahora por `TenantKnexService`, y la prueba lleva un falso
+`knex` crudo que **anota** cada consulta y exige que esa lista quede vacía (mutante verificado en
+rojo).
+
+⭐ **Lo que este defecto dice a favor del diseño:** el carril midió cero **y lo declaró**. Si hubiera
+callado —como los dos carriles anteriores de esta fase— habría medido cero para siempre sin que nadie
+se enterara. Es §5f regla 5 cobrando su primera factura, en 30 segundos.
+
+
+#### ⛔ Lo que esto NO resuelve, y hay que decirlo
+
+1. **El saneo (`GP.R.4`) sigue sin engancharse.** La pasada lo **declara con su cifra** en cada vuelta
+   en vez de callarlo. Para *nuestra* decisión no cambia nada —la regla ya ignora los restos de hasta
+   $10 (D-R1)—, pero el otro lado sigue abierto: la pantalla de Kepler sigue frenando a esos 31
+   clientes por $160.
+2. **Los 12 correos sin capturar.** El parámetro `AVISO_AUTORIZACION_CORREOS` lo rodea, no lo arregla.
+3. **El `tope_dia` sigue en NULL en las 9 sucursales.** Mientras siga así, el carril corre, decide y
+   **no autoriza nada** (D-A14) — por diseño. Ponerle un número es de Edgar, y es el único paso que
+   falta para que el motor rinda.
+
+
 ## 6. Por qué va antes de E3
 
 1. **Es el primer uso del carril de escritura de E3, con lo mínimo:** una columna, sin cantidades, sin

@@ -1,0 +1,239 @@
+# Anexo ALC — «Ahora nosotros seremos el concentrador» (Edgar, 2026-12-03)
+
+> **Pedido literal, registrado sin interpretar:** *«ahora nosotros seremos el concentrador»*,
+> después de preguntar *«¿ya podemos ser un concentrador de clientes?»*.
+>
+> **Cómo lo acota Claude:** la Suite pasa a ser el **maestro del catálogo de clientes** — el lugar
+> donde la ficha nace **y donde cambia** — y escribe en las 10 bases de Kepler. Hoy la fase sólo
+> contempla el **alta**; el cambio de una ficha ya existente no está construido, y es justo lo que
+> produce la divergencia medida acá abajo.
+>
+> Anexo de [`FASE_ALC_ALTA_DE_CLIENTES.md`](FASE_ALC_ALTA_DE_CLIENTES.md). No lo reemplaza: el §13
+> de esa fase sigue siendo la lista de encendido de D1-b.
+
+---
+
+## 1. Qué es hoy el concentrador (medido el 2026-12-03, sólo lectura, `pg-prod`)
+
+`kepler_ods.pv_suc_ip` lo nombra: clave **`SC`**, «Sistema Concentrador», marcado con `c6 = 'SC'`.
+Es un **décimo servidor Kepler**, no una sucursal. La forma `md_cat_cli.kpl` corrida ahí repite la
+escritura en las nueve con la librería del cliente `pv_sc_lib`; **la base no replica nada** (§4.1).
+
+**Y sigue funcionando.** Testigo independiente de la bitácora: las claves más nuevas de cinco
+dígitos (tramo `21000`–`21150`, las altas recientes) viven en **8.93 bases en promedio, y 145 de
+151 en las nueve**. El concentrador propaga.
+
+| Universo | Cifra |
+|---|---:|
+| Claves distintas en `kepler_ods.kdud` | **3,091** |
+| Filas (clave × base) | 24,118 |
+| Bases que el ODS trae | **9 de 10** — `SC` **no está ingestado**: cero filas |
+
+---
+
+## 2. El problema no es el alta: es el CAMBIO
+
+El alta propaga. Lo que **no** propaga es editar una ficha ya existente en la base de una sucursal.
+Medido directamente sobre el dato (no sobre la bitácora), entre las **2,476 claves que viven en las
+nueve bases**:
+
+| Lo que diverge | Claves |
+|---|---:|
+| El **nombre** no es el mismo en todas | **104** |
+| El **RFC** no es el mismo en todas | **147** |
+| ⛔ La misma clave es **dos clientes distintos** según la base (RFC propio, no genérico) | **74 de 1,116** (6.6 %) |
+
+Control del instrumento: la misma consulta con un valor fijo en lugar del RFC devuelve **0**
+colisiones, como debe.
+
+**Las 381 claves que viven en una sola base no son el problema**: 333 están en la sucursal `02` y
+son claves de **dos y tres dígitos**, mientras el catálogo real usa cinco. Es herencia vieja de esa
+base, no altas locales de hoy.
+
+### ⚠️ Una medición que NO sobrevivió su control, y por eso no se usa
+
+La bitácora `kdlogmov` parecía decir que el concentrador **dejó de propagar en enero de 2026**:
+2,358 movimientos sobre `KDUD` repetidos en las nueve bases hasta dic-2025, y **cero** desde
+ene-2026 — el mismo corte, en bloque, en **todas** las tablas (`KDFEDIR`, `KDCO`, `KDT1`, `KDMM`…).
+
+Es falso como conclusión. El testigo independiente del §1 (las claves nuevas sí llegan a las nueve)
+la refuta, y el volumen de la propia bitácora cae de **20,268 renglones en oct-2025 a ~1,000 al
+mes** en 2026. Lo que cambió es **qué registra Kepler**, no qué propaga.
+
+**NO MEDIDO:** por qué la bitácora dejó de registrar la propagación en ene-2026. Hasta saberlo,
+`kdlogmov` no sirve para afirmar que algo se escribió en las nueve.
+
+---
+
+## 3. Las capas (C0 → C3)
+
+### C0 · Dato — *el maestro que no leemos*
+- ⚠️ **Corregido el mismo día:** esta línea decía «`SC` entra a la ingesta como décima base». No se
+  puede: `pv_suc_ip` trae a `SC` **sin host ni puerto** (§5.2). El diseño **deja de depender de él**
+  (§5.3) y lo que queda de C0 es la **vista de divergencia** derivada del ODS (§5.5), sin tabla
+  nueva. Métrica de salida: por clave y casilla, en qué bases no coinciden.
+
+### C1 · Dominio — *construido, menos el cambio*
+- Hecho: el armador (30 columnas de `kdud`, 19 de `kdfedir`), la serie por zona, la reserva de clave
+  antes de escribir, la idempotencia por RFC.
+- **Falta: el plan de CAMBIO de una ficha** (`UPDATE` casilla por casilla, no `INSERT`), con la
+  misma disciplina: qué casilla cambia, en qué bases estaba distinta, y qué queda después.
+
+### C2 · API — *el candado que falta es de configuración, no de código*
+- La conexión `KEPLER_PUSH_URL_SC` y los `GRANT` en las 10 (§13 de la fase, puntos 2 y 3).
+- El **ensayo** `[ALC.2.9]` desde `md` contra las 10 (escribe y hace ROLLBACK). **Nunca se corrió.**
+- Endpoint de cambio de ficha, detrás del mismo `kepler_push_switch` y su tope diario.
+
+### C3 · UI
+- La pantalla de alta existe. **Falta la de corregir una ficha** y ver, antes de escribir, en qué
+  bases dice otra cosa — que es donde se vuelven visibles las 104 y las 147.
+
+---
+
+## 4. Decisiones
+
+| # | Decisión | Recomendación de Claude | ✅ firma |
+|---|---|---|---|
+| **D10** | ¿La Suite sólo da de alta, o también **cambia** la ficha? | **También cambia.** El alta ya propaga sola; lo único que cierra la divergencia (104 nombres, 147 RFC) es que el cambio salga de un solo lugar. Sin esto, «ser el concentrador» no mejora nada medible | ✅ **Edgar, 2026-12-03: «aprobado, hazlo»** |
+| **D11** | ¿Se cierra la forma `md_cat_cli.kpl` en Kepler para que no haya **dos** maestros? | **Todavía no.** Primero el canario de una sucursal con tope de 1/día; cerrarla recién cuando la Suite haya escrito en las 10 sin incidente. Cerrarla es trabajo de Sistemas, no nuestro | ✅ **Edgar, 2026-12-03: «aprobado, hazlo»** |
+| **D12** | Las **74 claves que hoy son dos clientes distintos**, ¿qué se hace con ellas? | **No fusionar en automático.** La Suite las **declara** en una lista para que Crédito y Cobranza dictamine una por una. Un merge automático mezcla saldos de dos personas | ✅ **Edgar, 2026-12-03: «aprobado, hazlo»** |
+| **D13** | ¿Qué se hace con el concentrador `SC`? | ⚠️ **Reemplazada el mismo día, al medir.** La primera versión decía «que entre a la ingesta como décima base». Medido después: `pv_suc_ip` trae a `SC` **sin host, sin puerto, sin nada**, mientras las nueve sucursales traen los suyos. No hay dirección que configurar ni base que replicar. Recomiendo: **el concentrador es OPCIONAL y se DECLARA**, igual que en `[CXC.48]`, y la colisión de clave se vuelve imposible por diseño (§5.3) en vez de evitarse escribiendo en él. Para Sistemas queda **una pregunta, no una tarea**: ¿dónde corre el Sistema Concentrador y tiene base propia? | ✅ **Edgar, 2026-12-03: «aprobado, hazlo»** |
+| **D14** | ¿La Suite deja de tomar el consecutivo de Kepler y usa un **bloque propio** por zona? | **Sí** (§5.3). Es lo único que quita la dependencia de `SC` sin pedirle nada a nadie. Aire medido: **8,849 a 9,747 claves libres** en cada serie, contra ~110 altas al mes en la zona más activa | ✅ **Edgar, 2026-12-03: «aprobado, hazlo»** |
+
+---
+
+## 5. Cómo se construye (análisis, 2026-12-03)
+
+### 5.0 La tesis: la Suite no es un maestro nuevo, es la ÚNICA PUERTA
+
+⛔ **No se crea una tabla espejo del catálogo de clientes.** Sería una segunda materialización de
+algo que ya vive en Kepler y se lee por el ODS (regla 2). «Ser el concentrador» **no** es guardar el
+catálogo: es que **todo cambio pase por una sola puerta**, quede registrado y se escriba en todas
+las bases. Kepler sigue siendo donde el dato vive; el ODS sigue siendo por donde se lee.
+
+Lo que la Suite sí posee: **el acto de escribir**, su registro, y **la declaración de lo que no
+coincide**.
+
+### 5.1 ⛔ Primero: el primitivo ya existe DOS veces (ADR-056)
+
+Hoy el mismo acto —escribir una casilla de `md.kdud` en varias bases de Kepler— está construido dos
+veces, con reglas distintas:
+
+| | `kepler-cliente-sink.adapter.ts` (ALC) | `kepler-telefono-cliente.adapter.ts` (`[CXC.48]`) |
+|---|---|---|
+| Qué hace | **INSERTA** la ficha entera (30 + 19 columnas) | **ACTUALIZA** una casilla (`c7`) |
+| Bases | 10, el concentrador primero | 9 + el concentrador si está |
+| Sin concentrador | **se niega en todas** | **lo omite y lo declara** |
+| Bitácora | un renglón `ALTA` | un renglón **por casilla**, con el valor anterior |
+
+Un tercero cierra mal la fase. **Lo primero del plan es UNO solo**, en `libs/`:
+`KeplerFichaClienteSink` — *«escribí estas casillas de esta clave en estas bases»*, casilla por
+casilla, cada una con su renglón en `kdlogmov` y su valor anterior. El **alta** es ese primitivo con
+todas las casillas y la fila que no existe; el **cambio** es el mismo con las casillas que cambian.
+
+⭐ La forma de `[CXC.48]` es la que gana, y no por gusto: **casilla por casilla** es lo que hace
+seguro no escribir en el concentrador. Si alguien edita otro dato ahí, su propagación no regresa el
+valor viejo de las casillas que nosotros tocamos.
+
+### 5.2 La regla del concentrador: opcional y declarado
+
+Medido: `kepler_ods.pv_suc_ip` lista a `SC` **sin host ni puerto** (las nueve sucursales sí los
+traen). No hay conexión que configurar. Que el sink de ALC se niegue sin `SC` es, hoy, **la única
+razón por la que no escribe**: las 9 filas del interruptor `cliente` están **encendidas** y aun así
+**0 de 50 solicitudes** llegaron a Kepler.
+
+→ El concentrador sale como `omitida` **con su motivo**, nunca callado.
+
+### 5.3 La clave, sin depender de `SC`: un bloque propio por zona
+
+Es el único riesgo real de no escribir en el concentrador: que `SC` asigne más tarde la misma clave
+a otro cliente y su propagación pise nuestra ficha, **en silencio**.
+
+No se resuelve detectando: se resuelve **haciéndolo imposible**. La Suite toma su consecutivo en un
+**bloque disjunto, muy por encima** del de Kepler. Aire medido hoy:
+
+| Zona | Consecutivo de Kepler | Claves libres hasta el fin de la serie |
+|---|---:|---:|
+| 1 · La Piedad | 10828 | **9,171** |
+| 2 · Morelia | 21150 | **8,849** |
+| 3 · Zamora | 30252 | **9,747** |
+
+Contra **~110 altas al mes** en la zona más activa (96 claves nuevas entre el 2026-11-07 y el
+2026-12-03 en la serie 2), un bloque que empiece 2,000 por encima del consecutivo tarda **más de año
+y medio** en ser alcanzado, y el margen se vuelve a medir antes de agotarse.
+
+⚠️ Esto **cambia D2**: la clave deja de ser «la siguiente de Kepler». A cambio, deja de depender de
+una base a la que no tenemos dirección. El número sigue diciendo su zona.
+
+### 5.4 Escribir es un acto de tres tiempos, y el tercero no se salta
+
+1. **Preguntar a todas.** Si una base no contesta, **no se escribe en ninguna** (regla de `[CXC.48]`):
+   una ficha distinta por sucursal es justo lo que se quiere evitar.
+2. **Escribir casilla por casilla**, cada base en su propia transacción, con `FOR UPDATE` sobre la
+   fila y el renglón de bitácora con el valor anterior.
+3. ⛔ **Releer y declarar.** Nada se reporta como escrito sin volver a leerlo. Una ficha que quedó a
+   medias se ve **a medias, con el nombre de las bases que faltaron** — nunca como éxito ni como
+   silencio.
+
+### 5.5 La divergencia se PUBLICA; no se arregla sola
+
+Una **vista derivada del ODS** (sin tabla nueva, sin cron): por clave, en qué casillas las bases no
+coinciden y qué dice cada una. Es lo que alimenta la pantalla de corrección (C3) y lo que convierte
+las 104, las 147 y las 74 en una cola de trabajo con dueño, en vez de una cifra en un doc.
+
+⛔ **Nada se unifica en automático.** Elegir cuál de dos nombres es el bueno es un dictamen; elegir
+entre dos RFC es un dictamen fiscal; fusionar dos claves mezcla saldos de dos personas.
+
+### 5.6 Lo que NO se construye
+
+- Tabla espejo del catálogo de clientes en la Suite (regla 2).
+- Un `cron` que empareje bases por la noche. El dato se escribe **por evento**, cuando alguien
+  decide; la divergencia se **lee** derivada, cuando alguien la mira.
+- Un importer de `kdud` (regla 1).
+- Fusión o baja automática de claves repetidas.
+
+### 5.7 El orden, y por qué ése
+
+| Paso | Qué | Por qué va aquí |
+|---|---|---|
+| 1 | El primitivo único `KeplerFichaClienteSink` en `libs/` | Sin esto, el paso 2 inventa el tercer adaptador |
+| 2 | Concentrador opcional + bloque de clave propio | Desbloquea el alta **hoy**: es lo único que falta |
+| 3 | Canario: una sucursal, tope 1/día, releído en dos bases | Regla 13: lo que escribe no está probado hasta ejercerlo contra base real |
+| 4 | La vista de divergencia | Hace visible el daño antes de construir la pantalla |
+| 5 | El **cambio** de ficha (C1/C2) y su pantalla (C3) | Es el valor real; descansa sobre 1 y 4 |
+| 6 | La cola de las 74 claves en disputa | Dictamen humano, al final |
+
+⚠️ **NO MEDIDO**: dónde corre el Sistema Concentrador y si tiene base propia. `pv_suc_ip` lo nombra
+sin dirección. Mientras no se sepa, el diseño **no depende de él** — y por eso puede avanzar.
+
+---
+
+## 6. Lo que este anexo NO incluye
+
+- Limpiar el maestro viejo (sigue fuera, §6 de la fase): se **declara**, no se fusiona.
+- Retirar el Sistema Concentrador de Kepler. Sigue dando de alta y propagando a las nueve; lo que
+  cambia es que la Suite **ya no lo necesita** para escribir (§5.2) ni para no chocarle la clave
+  (§5.3).
+- Clientes del portal B2B y prospectos (`kdudp`).
+
+---
+
+## 7. Bitácora
+
+- **2026-12-03** · Edgar: *«aprobado, hazlo»* sobre D10–D14. Construido en el mismo día:
+  **(a)** el concentrador pasó a opcional —y con eso se quitó el freno que tenía parada la escritura
+  entera: el `bloqueoDeEscritura` exigía las 10 conexiones, y `SC` no tiene dirección—;
+  **(b)** la clave toma el bloque propio (`PISO_SUITE`: 5000 de contado, 500 de crédito);
+  **(c)** `omitida` entró al contrato y no cuenta como escrita en ningún conteo;
+  **(d)** la vista de divergencia (§5.5), ejercida contra prod: **848 renglones en 312 claves, 472 ms**,
+  con sus dos controles.
+  ⚠️ **Lo que NO se hizo todavía**: unificar los dos adaptadores en un solo primitivo (§5.1) —se
+  alineó la regla, no se fusionó el código—, el canario, el cambio de ficha y su pantalla.
+  ⛔ **Las pruebas de frontend quedaron NO MEDIDAS**: el entorno de Angular está roto en todo el
+  árbol compartido (134 de 134 en rojo en un módulo que nadie tocó, `TestBed.initTestEnvironment`),
+  porque `node_modules` es del 2026-11-24 y le faltan **29 de 213** dependencias declaradas, entre
+  ellas `reflect-metadata`. Reinstalar es decisión de una persona: en el checkout compartido le
+  tumba las pruebas a las siete sesiones mientras corre.
+- **2026-12-03** · Edgar: *«ahora nosotros seremos el concentrador»*. Medido el estado del maestro en
+  prod (sólo lectura) y escrito este anexo. Una medición intermedia (la bitácora `kdlogmov`) se
+  **descartó por fallar su control** y queda registrada en §2 para que nadie la repita.

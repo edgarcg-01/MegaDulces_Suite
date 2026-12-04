@@ -115,3 +115,36 @@ export function periodosDelAviso(payload: string | null | undefined): string[] {
   const validos = lista.filter((p): p is string => typeof p === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(p));
   return Array.from(new Set(validos)).slice(0, 24);
 }
+
+/**
+ * `[CB.62.20]` **¿Escribe la Suite sus comisiones sin que nadie apriete?** Pedido por Edgar el 2026-12-03.
+ *
+ * ⛔⛔ **Dial PROPIO, y es la decisión de diseño que importa.** El oyente de conciliación escribe en
+ * tablas NUESTRAS (`bank_recon_matches`); esto escribe en el **ERP vivo**. Que esté encendido conciliar
+ * no puede implicar que se escriba en Kepler sin testigo: son dos permisos distintos y se piden aparte.
+ *
+ * ⛔ Y alcanza **sólo a los días `lista`**, que son documentos que la Suite arma de cero. Terminar los
+ * gastos que capturó **Finanzas** sigue necesitando que una persona apriete (Edgar, 2026-12-03): ahí se
+ * paga el documento de otra área, y si ellos capturan a mano al mismo tiempo el duplicado no lo atrapa
+ * ningún candado —el ODS va minutos atrás del Kepler de cada sucursal—.
+ */
+export interface DecisionEscrituraAuto {
+  correr: boolean;
+  motivo: 'corre' | 'apagado' | 'el_motor_no_corrio';
+  detalle: string;
+}
+
+export function decidirEscrituraDeComisiones(e: {
+  /** El dial propio (`ENABLE_COMISIONES_AUTO`), opt-in explícito. */
+  auto: boolean;
+  /** Si la conciliación de verdad corrió en este aviso. Sin dato nuevo no hay nada que escribir. */
+  corrioElMotor: boolean;
+}): DecisionEscrituraAuto {
+  if (!e.auto) {
+    return { correr: false, motivo: 'apagado', detalle: 'ENABLE_COMISIONES_AUTO no vale «true»' };
+  }
+  if (!e.corrioElMotor) {
+    return { correr: false, motivo: 'el_motor_no_corrio', detalle: 'sin dato nuevo no hay comisiones nuevas que escribir' };
+  }
+  return { correr: true, motivo: 'corre', detalle: 'llegó dato nuevo y la escritura automática está encendida' };
+}

@@ -33,7 +33,7 @@ import {
   type SdPriority,
   type ServiceDeskChannelPort,
 } from '@megadulces/contracts';
-import { TenantKnexService } from '@megadulces/platform-core';
+import { RemitenteService, TenantKnexService } from '@megadulces/platform-core';
 import { contenidoDeAviso, filtrarDestinatarios } from './domain/destinatarios';
 import { armarAviso, llaveDeAviso, type SdEventoClave } from './domain/notice';
 
@@ -77,6 +77,9 @@ export class ServiceDeskNotificationsService {
     private readonly tk: TenantKnexService,
     @Optional() @Inject(MAILER_PORT) private readonly mailer?: MailerPort,
     @Optional() @Inject(SERVICE_DESK_CHANNEL_PORT) private readonly channels?: ServiceDeskChannelPort,
+    // [OBS.0.3] De que buzon sale el aviso. @Optional() a proposito: si no esta registrado, el correo
+    // sale con el remitente general -- que es lo que hacia antes. Un catalogo ausente no apaga el canal.
+    @Optional() private readonly remitente?: RemitenteService,
   ) {}
 
   /** Entrega una lista de eventos. Best-effort: nunca lanza. */
@@ -199,7 +202,25 @@ export class ServiceDeskNotificationsService {
     if (!this.mailer || !this.mailer.isConfigured()) {
       return void (await this.registrar(trx, tenantId, ev, c.id, 'email', 'skipped', 'smtp_no_configurado', dedup, payload));
     }
-    const r = await this.mailer.send({ to: [c.email], subject: `[${ev.folio}] ${title}`, text: `${message}\n\n— Mesa de Servicio · Mega Dulces` });
+    /*
+     * `[OBS.0.3]` **Quién firma: el área de quien PROVOCÓ el aviso (`actor_id`), nunca la de quien lo recibe.**
+     * Firmar con el buzón del destinatario parece inofensivo y es el error más fácil de cometer acá: haría
+     * que cada persona reciba un correo aparentemente mandado por su propia área.
+     * Sin actor (los avisos automáticos, como el barrido del SLA) o sin buzón —153 de 279 personas no
+     * tienen— cae al remitente general, que es el comportamiento de siempre.
+     * ⚠️ Se resuelve con la MISMA transacción: pedir otra conexión del pool mientras se sostiene ésta es
+     * el camino corto a quedarse sin pool bajo carga.
+     */
+    const firma = this.remitente && ev.actor_id
+      ? await this.remitente.cabecerasPara(ev.actor_id, 'Mesa de Servicio · Mega Dulces', tenantId, trx)
+      : { fromName: 'Mesa de Servicio · Mega Dulces' as string, replyTo: undefined as string | undefined };
+    const r = await this.mailer.send({
+      to: [c.email],
+      subject: `[${ev.folio}] ${title}`,
+      text: `${message}\n\n— ${firma.fromName}`,
+      fromName: firma.fromName,
+      replyTo: firma.replyTo,
+    });
     await this.registrar(trx, tenantId, ev, c.id, 'email', r.ok ? 'sent' : 'failed', r.ok ? null : (r.error ?? 'error_desconocido'), dedup, payload);
   }
 

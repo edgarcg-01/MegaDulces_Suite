@@ -15,6 +15,7 @@ import { encuestarVisible } from '../../../core/utils/poll-visible';
 import { REFRESCO_VALES_MS } from '../vales-refresco';
 import { ValeGastoPeekComponent, type AccionVale } from '../components/vale-gasto-peek.component';
 import { resumenDeLaRuta, rutaDelVale, segmentosDeLaRuta, type EstadoDelSegmento } from '../components/ruta-del-vale';
+import { RutaMiniComponent } from '../components/ruta-mini.component';
 import { EvidenciaAdicionalDialogComponent, type EvidenciaAgregada } from '../components/evidencia-adicional-dialog.component';
 import { BuscadorGastosEstado } from '../components/buscador-gastos.estado';
 import { BuscadorGastosComponent } from '../components/buscador-gastos.component';
@@ -112,7 +113,7 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
   selector: 'app-finanzas-mis-gastos',
   standalone: true,
   imports: [CommonModule, FormsModule, ButtonModule, InputTextModule, TableModule, RouterLink, BuscadorGastosComponent,
-    ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, LoadStateComponent, FreshnessPillComponent, SegmentedComponent],
+    ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, LoadStateComponent, FreshnessPillComponent, SegmentedComponent, RutaMiniComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="surf-page in mg dt-scope">
@@ -245,8 +246,7 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
                      ya usa (GX.65.5). La barrita es para el ojo; el lector de pantalla oye el paso en palabras. -->
                 <td class="mg-c-etapa" data-label="Etapa" role="cell"><div class="mg-celda">
                   @if (f.segmentos.length) {
-                    <span class="mg-mini" aria-hidden="true">@for (s of f.segmentos; track $index) {<span class="mg-seg" [attr.data-estado]="s"></span>}</span>
-                    <span class="mg-sr">{{ f.resumenRuta }}. </span>
+                    <app-ruta-mini class="mg-mini" [segmentos]="f.segmentos" [resumen]="f.resumenRuta + '. '" />
                   }
                   <div class="mg-etapa">{{ f.situacion?.etapaNombre ?? '—' }}</div>
                 </div></td>
@@ -382,19 +382,9 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
        ahora, rojo = con problema, contorno = después, punteado = no aplica / sin leer, tenue = cortado por un rechazo.
        El estado nunca va sólo en el color: la columna «Qué te falta» lo dice en palabras y el lector oye el paso. */
     /* G-PAG.1: con el sexto segmento (el pago), 5.5rem dejaba cada tramo en 13px; 6.5rem lo devuelve a ~16px. */
-    .mg-mini { display: flex; gap: 2px; width: 6.5rem; margin-bottom: 4px; }
-    .mg-seg { flex: 1; height: 6px; border-radius: 2px; box-sizing: border-box; border: 1px solid var(--fg-3); background: transparent; }
-    .mg-seg[data-estado='hecho'] { background: var(--fg-1); border-color: var(--fg-1); }
-    .mg-seg[data-estado='actual'] { background: var(--action); border-color: var(--action); }
-    .mg-seg[data-estado='mal'] { background: var(--bad-fg); border-color: var(--bad-fg); }
-    .mg-seg[data-estado='no_aplica'], .mg-seg[data-estado='sin_medir'] { border-style: dashed; }
-    .mg-seg[data-estado='cortado'] { border-color: var(--border-color); }
+    /* [GZ.5d] El dibujo vive en <app-ruta-mini>: acá sólo cuánto mide en ESTA columna. */
+    .mg-mini { width: 6.5rem; margin-bottom: 4px; }
     .mg-etapa { font-size: var(--fs-xs); color: var(--fg-2); }
-    @media (forced-colors: active) {
-      .mg-seg { forced-color-adjust: none; border-color: CanvasText; }
-      .mg-seg[data-estado='hecho'], .mg-seg[data-estado='actual'], .mg-seg[data-estado='mal'] { background: CanvasText; }
-      .mg-seg[data-estado='cortado'] { border-color: GrayText; }
-    }
 
     .mg-cortes { margin: var(--sp-2) 0 0; padding-left: var(--sp-4); font-size: var(--fs-xs); color: var(--warn-soft-fg); }
   `],

@@ -221,6 +221,50 @@ Dos veces en esta semana un tipado "obvio" tiró el build y dejó `main` roja (`
 lección: declarar un contrato exige recorrer a QUIÉN le pasás cada campo, no sólo quién lo
 lee.** No es `nx build` —eso está prohibido—, es un typecheck acotado que no emite nada.
 
+### ⛔⛔ El build de la api corre a 2 GB, no a los 4 que el Dockerfile pide (medido 2026-12-03)
+
+`Dockerfile` línea ~168 pone `NODE_OPTIONS="--max-old-space-size=4096 …"` antes de
+`npx nx run-many -t build -p view,api`. **Ese número no llega al proceso que construye la api.**
+Medido en el registro del job `construir (api)` de `f851b7fa7`:
+
+```
+> nx run api:build:production
+Mark-Compact 2044.0 (2085.9) -> 2040.9 (2085.7) MB
+FATAL ERROR: Ineffective mark-compacts near heap limit
+RpcExitError: Process 173 exited [SIGABRT]
+```
+
+⭐ **Lo MEDIDO** es esto: murió contra un techo de **~2,086 MB**, el *default* de Node, **no contra los
+4,096 que esa misma línea pide**. O sea que el flag no llegó al proceso que construye.
+
+⚠️ **Lo INFERIDO** —no medido— es el porqué: la tarea corre en un **proceso que Nx lanza aparte**
+(`RpcExitError: Process 173`) y Nx le arma el entorno, así que `NODE_OPTIONS` se queda en el padre.
+La alternativa (un demonio de Nx viejo, arrancado sin el flag) **está descartada**: el `Dockerfile`
+fija `NX_DAEMON=false` en la línea 123. Antes de arreglarlo, confirmá el mecanismo imprimiendo
+`process.env.NODE_OPTIONS` y `v8.getHeapStatistics().heap_size_limit` desde dentro de la tarea.
+
+⭐ **La consecuencia que importa: la api llevaba tiempo construyéndose al ~98 % de un techo que nadie
+eligió.** Cualquier commit podía tirarla. El 2026-12-03 le tocó a `baa568d7b` (OBS.0.3, que agregó
+`libs/platform-core/src/lib/mail/*` y 8 exports al barril) — pero ése es el último gramo, no la causa.
+
+**El control que lo aísla:** se relanzó el job del commit anterior (`68492787d`) en el mismo runner y
+**pasó**. O sea que no es el runner ni la imagen: es el código de los dos últimos commits, y el otro
+de los dos sólo **quita** dos imports.
+
+⛔ **Subir el `4096` NO arregla nada**, porque ese valor nunca se aplicó. El arreglo es hacer que el
+límite alcance al trabajador de Nx — y eso **sí sube** la memoria real de la construcción, en la
+máquina donde este mismo build ya mató a `pg-prod` **dos veces** (ver el comentario de `[OPS.MEM.1]`
+en el propio `Dockerfile`). Por eso no se toca de paso: va junto con la cuenta de memoria de `md`.
+
+**Cómo verificarlo la próxima vez, sin construir nada en local:**
+
+```bash
+gh run view --log <run-id> | grep "construir (api)" | grep -E "nx run api:build|Mark-Compact|FATAL"
+```
+
+Si el número antes de `(…)` ronda **2,0xx MB**, el límite del Dockerfile **no se está aplicando**; si
+ronda 4,0xx, sí se aplica y entonces el problema es de verdad el tamaño del bundle.
+
 ---
 
 ## 4 · Soltar
@@ -366,22 +410,44 @@ sh ops/prod/aplicar-migracion.sh <mig>
 no. Importan porque su efecto no es cosmético: **el envoltorio copia ese archivo al pod en
 CADA migración** para que `knex.migrate.list()` no aborte con *«the migration directory is
 corrupt»*. Es trabajo repetido sobre un diagnóstico falso. Se resuelve mirando por qué sobra
-esa fila, **no borrando el archivo del repo** — y el caso real se arregló al revés: devolviendo
-el archivo.
+esa fila, **no borrando el archivo del repo**. ⛔ En 2026-10 se creyó que el archivo faltaba y se
+devolvió al repo; el síntoma siguió, porque la causa era otra (ver justo abajo).
 
-⭐ **Medido el 2026-11-30: CERO huérfanas.** 1,612 filas en `public.knex_migrations`, 1,612
-archivos en `database/migrations-newdb` en `origin/main`, y la resta en los dos sentidos da
-vacío. Este párrafo decía hasta hoy que había una
-(`20260921200000_budget_sales_plan_method_fallback.js`): **ya no la hay**. Ese archivo se había
-perdido en el commit sin pathspec que borró 4,887 archivos, y volvió con la restauración del
-árbol (`557f7edfe`, 2026-10-06) — o sea que la huérfana era el síntoma de aquel incidente, no
-una fila de más en prod.
+⭐⭐ **Corregido el 2026-12-03: no hay huérfanas, hay una fila DUPLICADA — y ésa es la causa.**
+`20260921200000_budget_sales_plan_method_fallback.js` **sí está en `origin/main`**; lo que pasa es
+que `public.knex_migrations` tiene **dos filas con ese nombre** (lotes `511` y `1`):
 
-⚠️ **Y el instrumento NO fue el script.** Fue la resta directa ledger ↔ `git ls-tree origin/main`;
-`--pendientes` no se pudo correr en esa sesión. Así que lo medido es que **el ledger y el repo
-coinciden**, no que el script esté de acuerdo. Si alguna vez vuelve a listar una huérfana con
-estos dos en acuerdo, el defecto está en el script —probablemente en que mira UNA de las cuatro
-carpetas— y no en prod.
+```sql
+SELECT name, count(*), string_agg(batch::text, ',') FROM public.knex_migrations
+ GROUP BY name HAVING count(*) > 1;
+```
+
+Eso es lo que hace que el envoltorio imprima «el ledger nombra 1 archivo(s) que el pod no tiene» y
+copie el archivo al pod **en cada migración**. El diagnóstico anterior —«el archivo falta»— era
+falso, y por eso el remedio de entonces (devolver el archivo) no apagó el síntoma.
+
+⛔ **El instrumento de la resta engaña DOS veces.** Medido el 2026-12-03, con 1,660 archivos en
+`origin/main` y 1,660 filas en el ledger (1,659 nombres distintos):
+
+1. La salida de `pgprod.sh` por ssh trae **`\r`**. Sin `tr -d '\r'`, la resta da **todo pendiente y
+   todo huérfano a la vez** — un resultado tan absurdo que se nota, pero que cuesta una vuelta.
+2. Aun con el `\r` limpio, `comm -13` reporta la fila repetida como «sólo en el ledger», o sea **la
+   acusa de huérfana**. Es el mismo error de lectura de hace dos sesiones, con otro disfraz.
+
+**Antes de llamar huérfano a un nombre, `grep -c` en los dos lados.** Si aparece en los dos, no
+falta: sobra una fila, y eso se arregla en el ledger —con cuidado— no en el repo.
+
+```bash
+ssh superoot@192.168.0.222 "sh ~/ops/prod/pgprod.sh -At -c 'SELECT name FROM public.knex_migrations'" \
+  | tr -d '\r' | sort > /tmp/ledger.txt
+git ls-tree --name-only origin/main database/migrations-newdb/ | sed 's|.*/||' | sort > /tmp/repo.txt
+comm -23 /tmp/repo.txt /tmp/ledger.txt   # pendientes
+comm -13 /tmp/repo.txt /tmp/ledger.txt   # «huérfanas» — verificá cada una con grep -c antes de creerle
+```
+
+⚠️ **Y el instrumento sigue sin ser el script.** `--pendientes` no se pudo correr tampoco esta vez.
+Lo medido es que **ledger y repo coinciden salvo por esa fila repetida**, no que el script esté de
+acuerdo.
 
 ---
 

@@ -1,7 +1,9 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import type { AccionDecisionPedido, BandejaAutorizacion, PedidoPorAutorizar, ResultadoDecisionPedido } from '@megadulces/contracts';
+import type {
+  AccionDecisionPedido, BandejaAutorizacion, PedidoAutorizadoSolo, PedidoPorAutorizar, ResultadoDecisionPedido,
+} from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /**
@@ -26,5 +28,21 @@ export class AutorizacionPedidosService {
   decidir(p: Pick<PedidoPorAutorizar, 'sucursal' | 'serie' | 'folio'>, accion: AccionDecisionPedido, motivo: string): Observable<ResultadoDecisionPedido> {
     const folio = encodeURIComponent(p.folio.trim());
     return this.http.post<ResultadoDecisionPedido>(`${this.decisionUrl}/${p.sucursal}/${p.serie}/${folio}`, { accion, motivo });
+  }
+
+  /**
+   * `[GP.A.3.c]` Lo que la Suite autorizó **sola** y Crédito y cobranza todavía no acusó.
+   *
+   * ⭐ Es el canal **principal** del aviso, no un respaldo del correo: medido el 2026-12-03, 12 de las
+   * 14 personas que pueden autorizar no tienen correo capturado, así que un aviso sólo por correo
+   * entregaría cero justo a quien le toca.
+   */
+  automaticos(): Observable<PedidoAutorizadoSolo[]> {
+    return this.http.get<PedidoAutorizadoSolo[]>(`${this.decisionUrl}/automaticos`);
+  }
+
+  /** El acuse: «ya los miré». Sin `ids` acusa toda la tanda pendiente. */
+  acusarAutomaticos(ids?: string[]): Observable<{ vistos: number }> {
+    return this.http.post<{ vistos: number }>(`${this.decisionUrl}/automaticos/visto`, ids?.length ? { ids } : {});
   }
 }

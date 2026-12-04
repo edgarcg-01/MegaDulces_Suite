@@ -69,15 +69,25 @@ function insertDe(tabla: string, fila: FilaKepler): { sql: string; valores: unkn
  * (el armador reproduce la fila real de 21054, 30/30 y 19/19). Si la base viva tuviera una columna
  * `NOT NULL` que el ODS no trae, el INSERT falla en voz alta — y eso es lo que caza el ensayo.
  *
- * ── Por qué 10 bases ────────────────────────────────────────────────────────────────────────
+ * ── Por qué las sucursales, y por qué el concentrador es OPCIONAL (`[ALC.7.1b]`, 2026-12-03) ──
  * La forma de Kepler, guardada en el concentrador, repite la escritura en las 9 sucursales con la
- * librería del cliente (`pv_sc_lib`); la base no replica. Si la Suite no escribiera en el
- * concentrador, la siguiente alta hecha ahí podría tomar la misma clave.
+ * librería del cliente (`pv_sc_lib`); la base no replica. Por eso la Suite escribe en cada una.
+ *
+ * ⚠️ **Este bloque decía que sin el concentrador no se escribía en ninguna, y eso se retiró.**
+ * Medido: `kepler_ods.pv_suc_ip` trae a `SC` **sin host ni puerto** (las nueve sucursales sí los
+ * traen), así que `KEPLER_PUSH_URL_SC` no se puede configurar — y exigirla fue, medido el
+ * 2026-12-03, la única razón por la que **0 de 50 solicitudes** llegaron a Kepler con el
+ * interruptor encendido en las nueve. Hoy el concentrador sale `omitida` **con su motivo**.
+ *
+ * El riesgo que esa exigencia cubría —que `SC` diera después la misma clave a otro cliente— se
+ * resuelve en el armador: la Suite cuenta en su **bloque propio** (`PISO_SUITE`), donde Kepler no
+ * llega. Y escribir **casilla por casilla** (la forma de `[CXC.48]`) hace que lo que alguien edite
+ * en `SC` no regrese un valor viejo a lo que nosotros escribimos.
  *
  * ── Cuatro candados, y los cuatro tienen que estar abiertos ───────────────────────────────
  *   1. `commercial.kepler_push_switch` (sucursal de la solicitud, tipo `cliente`) encendido —lo lee
- *      el service, con su tope diario— · 2. las 10 conexiones `KEPLER_PUSH_URL_SC` y
- *      `KEPLER_PUSH_URL_00`…`_08` · 3. los `GRANT` en las 10 bases: `SELECT, INSERT` en `md.kdud`,
+ *      el service, con su tope diario— · 2. las 9 conexiones `KEPLER_PUSH_URL_00`…`_08` (la
+ *      `_SC` entra si algún día existe) · 3. los `GRANT` en esas bases: `SELECT, INSERT` en `md.kdud`,
  *      `md.kdfedir` y `INSERT` en `md.kdlogmov` · 4. la llave `COMMERCIAL_ALTA_CLIENTES_KEPLER`.
  *   Y antes de encender: el ensayo (`kepler-cliente-sink.ensayo.spec.ts`) contra las 10.
  *
@@ -122,7 +132,8 @@ export class KeplerClienteSinkAdapter implements OnModuleDestroy {
    * reservada por un intento anterior, se devuelve ésa: el reintento no inventa otra. No escribe.
    */
   async reservarClave(serie: SerieClave, reservadasEnSuite: string[], reservada: string | null): Promise<ClaveDeKepler> {
-    const apagados = this.servidores().filter((s) => !s.configurado);
+    // ⛔ El concentrador NO se exige (`[ALC.7.1b]`): no tiene dirección en Kepler. Las sucursales sí.
+    const apagados = this.servidores().filter((s) => !s.configurado && s.servidor !== 'SC');
     if (apagados.length) return { ok: false, motivo: apagados.map((s) => s.motivo).join(' · ') };
     if (reservada && !enSerie(serie, reservada)) {
       return { ok: false, motivo: `La clave reservada ${reservada} ya no es de la serie ${serie.patron} (¿cambió la zona o el crédito?): cancélala y vuelve a capturar` };
@@ -130,7 +141,10 @@ export class KeplerClienteSinkAdapter implements OnModuleDestroy {
     const existentes = [...reservadasEnSuite];
     for (const servidor of SERVIDORES_CLIENTE) {
       const u = urlDeServidorCliente(servidor, this.env);
-      if (!u.ok) return { ok: false, motivo: u.motivo };
+      if (!u.ok) {
+        if (servidor === 'SC') continue; // el concentrador no suma claves: no tiene conexión
+        return { ok: false, motivo: u.motivo };
+      }
       let c: PoolClient | null = null;
       try {
         c = await this.poolDe(u.valor).connect();
@@ -163,6 +177,13 @@ export class KeplerClienteSinkAdapter implements OnModuleDestroy {
     const servidores: Resultado[] = [];
     for (const servidor of SERVIDORES_CLIENTE) {
       const u = urlDeServidorCliente(servidor, this.env);
+      // ⛔ `[ALC.7.1b]` El concentrador sin conexión se OMITE y se dice; las sucursales sin conexión
+      // siguen siendo un rechazo. Seguro porque se escribe casilla por casilla (`[CXC.48]`): lo que
+      // alguien edite en `SC` no regresa un valor viejo a lo que nosotros escribimos.
+      if (!u.ok && servidor === 'SC') {
+        servidores.push({ servidor, estado: 'omitida', motivo: `No se intentó: ${u.motivo}` });
+        continue;
+      }
       const r: Resultado = u.ok ? await this.escribirEn(servidor, u.valor, plan, folio) : { servidor, estado: 'rechazada', motivo: u.motivo };
       servidores.push(r);
       if (servidor === 'SC' && r.estado === 'rechazada') {
@@ -173,8 +194,10 @@ export class KeplerClienteSinkAdapter implements OnModuleDestroy {
         return { servidores: servidores.map(sinMarca), claveAjena: r.ajena === true };
       }
     }
-    const escritas = servidores.filter((s) => s.estado !== 'rechazada').length;
-    this.logger.log(`[ALC] ${folio} → Kepler clave ${plan.clave}: ${escritas}/${servidores.length} bases`);
+    // ⛔ `omitida` no cuenta como escrita: lo que no se intentó no se dibuja como logrado.
+    const escritas = servidores.filter((s) => s.estado === 'escrita' || s.estado === 'ya_estaba').length;
+    const omitidas = servidores.filter((s) => s.estado === 'omitida').length;
+    this.logger.log(`[ALC] ${folio} → Kepler clave ${plan.clave}: ${escritas}/${servidores.length} bases${omitidas ? ` (${omitidas} omitida(s))` : ''}`);
     return { servidores: servidores.map(sinMarca), claveAjena: false };
   }
 

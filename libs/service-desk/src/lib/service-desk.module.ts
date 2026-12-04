@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BITACORA_PORT } from '@megadulces/contracts';
-import { CloudinaryModule, SpeechToTextService } from '@megadulces/platform-core';
+import { CloudinaryModule, RemitenteService, SpeechToTextService } from '@megadulces/platform-core';
 import { ServiceDeskActorsService } from './actors.service';
 import { ServiceDeskAgentsService } from './agents.service';
 import { ServiceDeskAttachmentsService } from './attachments.service';
@@ -37,6 +37,8 @@ import { ServiceDeskSlaService } from './sla.service';
     ServiceDeskActorsService,
     ServiceDeskAgentsService,
     ServiceDeskNotificationsService,
+    // [OBS.0.3] De que buzon sale un aviso por correo: el del area de quien lo provoco.
+    RemitenteService,
     ServiceDeskPreferencesService,
     ServiceDeskQueueMembersService,
     ServiceDeskConfigAdminService,

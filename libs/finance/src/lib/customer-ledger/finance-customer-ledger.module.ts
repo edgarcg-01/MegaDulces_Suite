@@ -17,6 +17,8 @@ import { KeplerAutorizacionPedidoAdapter } from './kepler-autorizacion-pedido.ad
 import { AjusteAbonoService } from './ajuste-abono.service';
 import { AjusteAbonoController } from './ajuste-abono.controller';
 import { KeplerAjusteAbonoSinkAdapter } from './kepler-ajuste-abono-sink.adapter';
+import { AutorizacionPorEventoService } from './autorizacion-por-evento.service';
+import { AvisoAutorizacionAutomaticaService } from './aviso-autorizacion-automatica.service';
 
 /**
  * Fase CXC (ADR-048) — Cartera de clientes / Partidas vivas (CxC). Lee el espejo
@@ -45,7 +47,13 @@ import { KeplerAjusteAbonoSinkAdapter } from './kepler-ajuste-abono-sink.adapter
     AutorizacionDecisionService, KeplerAutorizacionPedidoAdapter,
     // [GP.R.3] El resto de centavos: el interruptor y el registro aquí, la escritura en el adaptador.
     // El adaptador nace apagado (KEPLER_AJUSTE_ABONO_ESCRITURA) y no emite CFDI: declara el insoluto del SAT.
-    AjusteAbonoService, KeplerAjusteAbonoSinkAdapter],
+    AjusteAbonoService, KeplerAjusteAbonoSinkAdapter,
+    // [GP.A.3.a] El carril por evento: decide al llegar el pedido o al cambiar la cartera. Nace APAGADO
+    // (AUTORIZACION_POR_EVENTO=encendida) y sólo se engancha en el worker.
+    AutorizacionPorEventoService,
+    // [GP.A.3.c] El aviso a Credito y cobranza de lo que paso solo, y su acuse. El canal principal es
+    //   la PANTALLA: medido el 2026-12-03, 12 de 14 personas con el permiso no tienen correo capturado.
+    AvisoAutorizacionAutomaticaService],
   exports: [CustomerLedgerService, CustomerReceivablesScannerService],
 })
 export class FinanceCustomerLedgerModule {}

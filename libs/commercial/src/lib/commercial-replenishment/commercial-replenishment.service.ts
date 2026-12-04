@@ -2341,6 +2341,12 @@ export class CommercialReplenishmentService {
           whFilter = ` AND rp.warehouse_id IN (${inList})`;
         }
       }
+      // `[PQ.173]` Las camionetas de ruta NO son punto de compra: las surte su sucursal y su venta se
+      // registra ahí (medido 2026-12-03: venta cero en los 11 almacenes `truck` del plan). Desde EX.9
+      // (2026-12-01) traen existencia, y el filtro de «almacenes con existencia» las dejaba entrar al
+      // desglose como renglones «sin venta · sin mínimo · pedir 0». Edgar: «quítalas del desglose».
+      // En GENERAL sí entran: es el agregado de la red entera.
+      if (!general) whFilter += ` AND rp.warehouse_id NOT IN (SELECT id FROM commercial.warehouses WHERE tenant_id = :t AND kind = 'truck')`;
       // Sin selección explícita: en modo POR SUCURSAL sólo almacenes que sostienen inventario
       // (evita columnas basura de rutas/vehículos sin stock). En modo GENERAL NO se filtra por
       // stock: es un único agregado de red y debe incluir TODA la venta, incluidas las camionetas
