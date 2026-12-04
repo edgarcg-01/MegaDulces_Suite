@@ -1,8 +1,10 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
-  AgendaCitas, AgendarReunionDto, CancelarReunionDto, DetalleReunion, MinutaReunionDto, OpcionesCitas, ProveedoresCitas, ReunionGuardada,
+  AgendaCitas, AgendarReunionDto, CancelarReunionDto, DetalleReunion, MinutaReunionDto, OpcionesCitas, ProveedoresCitas, ResultadoInvitacion,
+  ReunionGuardada,
 } from '@megadulces/contracts';
+import type { Response } from 'express';
 import { Permission, RequireAnyPermission, RequirePermissions } from '@megadulces/platform-core';
 import type { Quien } from './supplier-meetings.repo';
 import { SupplierMeetingsService } from './supplier-meetings.service';
@@ -72,7 +74,7 @@ export class SupplierMeetingsController {
   @Post(':id/confirmar')
   @RequirePermissions(Permission.COMPRAS_CITAS_AGENDAR)
   @ApiOperation({ summary: 'PQ.3.8: el ejecutivo confirmó: de «por confirmar» a «agendada»' })
-  confirmar(@Param('id', ParseUUIDPipe) id: string, @Req() req: Sesion): Promise<{ id: string }> {
+  confirmar(@Param('id', ParseUUIDPipe) id: string, @Req() req: Sesion): Promise<{ id: string; invitacion: ResultadoInvitacion | null }> {
     return this.service.confirmar(quien(req), id);
   }
 
@@ -86,7 +88,24 @@ export class SupplierMeetingsController {
   @Post(':id/cancelar')
   @RequirePermissions(Permission.COMPRAS_CITAS_AGENDAR)
   @ApiOperation({ summary: 'PQ.3.8: cancelar una reunión abierta, con motivo (nada se borra)' })
-  cancelar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelarReunionDto, @Req() req: Sesion): Promise<{ id: string }> {
+  cancelar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelarReunionDto, @Req() req: Sesion): Promise<{ id: string; invitacion: ResultadoInvitacion | null }> {
     return this.service.cancelar(quien(req), id, dto);
+  }
+
+  @Get(':id/calendario')
+  @RequireAnyPermission(Permission.COMPRAS_CITAS_VER, Permission.COMPRAS_CITAS_AGENDAR)
+  @ApiOperation({ summary: 'PQ.3.12: la reunión como archivo .ics para «agregar a mi calendario» (Google Calendar, Outlook), sin correos' })
+  async calendario(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response): Promise<void> {
+    const { nombre, ics } = await this.service.calendario(id);
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+    res.end(ics);
+  }
+
+  @Post(':id/invitacion')
+  @RequirePermissions(Permission.COMPRAS_CITAS_AGENDAR)
+  @ApiOperation({ summary: 'PQ.3.12: mandar la invitación por correo otra vez (abierta, sin terminar y con alguien con correo)' })
+  reenviar(@Param('id', ParseUUIDPipe) id: string, @Req() req: Sesion): Promise<ResultadoInvitacion> {
+    return this.service.reenviar(quien(req), id);
   }
 }

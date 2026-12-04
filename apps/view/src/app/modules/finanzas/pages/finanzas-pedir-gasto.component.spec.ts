@@ -916,15 +916,31 @@ describe('[PGP.122.21] el buscador de acreedores explica el vacío en vez de neg
   let fix: ComponentFixture<FinanzasPedirGastoComponent>;
   let c: FinanzasPedirGastoComponent;
 
+  // Este describe es HERMANO del de arriba, no hijo: no hereda su TestBed. Sin esta
+  // configuracion el componente no se puede construir -- NG0201 por ConfirmationService,
+  // que en la app provee `app.config.ts` -- y las seis pruebas de abajo fallan por el
+  // andamio, no por el producto. Medido el 2026-12-04, al destrabar `Lint & test`.
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [FinanzasPedirGastoComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), ConfirmationService, { provide: LOCALE_ID, useValue: 'es-MX' }],
+    });
+  });
+
   beforeEach(() => {
     fix = TestBed.createComponent(FinanzasPedirGastoComponent);
     c = fix.componentInstance;
   });
 
-  it('⭐ la nómina dice POR QUÉ no sale, con el motivo del contrato', () => {
+  // ⛔ Esta prueba decia lo contrario hasta el 2026-12-04: afirmaba que la nomina se
+  //    declaraba fuera de alcance «con su propio flujo». `[PGP.122.22]` derogo esa regla
+  //    por pedido de Edgar -- la nomina YA se puede pedir --, asi que ahora se verifica
+  //    justo lo contrario: GN001 no se juzga fuera de alcance. Si la busqueda no trae
+  //    nada, el mensaje es el generico, el mismo que cualquier clave que no esta.
+  it('⭐ [PGP.122.22] la nomina YA NO se declara fuera de alcance', () => {
     c.ultimaBusqueda.set('GN001');
-    expect(c.mensajeSinAcreedores()).toContain('GN001');
-    expect(c.mensajeSinAcreedores()).toContain('su propio flujo');
+    expect(c.mensajeSinAcreedores()).not.toContain('su propio flujo');
+    expect(c.mensajeSinAcreedores()).toBe('Sin acreedores de gasto con eso en esta base');
   });
 
   it('las comisiones bancarias también dicen su motivo', () => {
