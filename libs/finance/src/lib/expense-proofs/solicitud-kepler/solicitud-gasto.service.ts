@@ -253,7 +253,7 @@ export class SolicitudGastoService {
        * la regla. El MOTIVO en llano sigue saliendo de `alcanceDelAcreedor`, el único juez (ADR-056).
        * Y es UNA consulta, no dos: lo de fuera no cuesta un viaje extra a la base.
        */
-      const DENTRO = `(btrim(d.c2) ~ '^G' AND btrim(d.c2) !~ '^GB' AND btrim(d.c2) <> 'GN001')`;
+      const DENTRO = `(btrim(d.c2) ~ '^G' AND btrim(d.c2) !~ '^GB')`;
       const qb = trx('kepler_ods.kdxd as d')
         .leftJoin(usos, 'u.clave', trx.raw('btrim(d.c2)'))
         .where('d.sucursal', s)
@@ -523,7 +523,7 @@ export class SolicitudGastoService {
       if (rfc) {
         const filas = (await trx.raw(
           `SELECT btrim(c2) AS clave, max(btrim(c3)) AS nombre, max(nullif(btrim(c10), '')) AS rfc, 0 AS usos FROM kepler_ods.kdxd
-            WHERE sucursal = ? AND upper(btrim(c10)) = ? AND btrim(c2) ~ '^G' AND btrim(c2) !~ '^GB' AND btrim(c2) <> 'GN001'
+            WHERE sucursal = ? AND upper(btrim(c10)) = ? AND btrim(c2) ~ '^G' AND btrim(c2) !~ '^GB'
             GROUP BY btrim(c2) LIMIT 2`, [s, rfc])).rows as AcreedorDeGasto[];
         if (filas.length === 1) acreedor = filas[0];
       }
@@ -594,7 +594,7 @@ export class SolicitudGastoService {
     const acreedor = await this.tk.run(async (trx) => {
       const candidatos = (await trx.raw(
         `SELECT btrim(c2) AS clave, max(btrim(c3)) AS nombre, max(nullif(btrim(c10), '')) AS rfc, 0 AS usos FROM kepler_ods.kdxd
-          WHERE sucursal = ? AND btrim(c2) ~ '^G' AND btrim(c2) !~ '^GB' AND btrim(c2) <> 'GN001'
+          WHERE sucursal = ? AND btrim(c2) ~ '^G' AND btrim(c2) !~ '^GB'
             AND upper(c3) ~ '(TRIBUTARIA|SAT|SUA|AUTODETERMINACI|SEGURO SOCIAL|IMSS|INFONAVIT|FONACOT|FINANZAS|TESORER|GOBIERNO|MUNICIPIO|AYUNTAMIENTO)'
           GROUP BY btrim(c2) LIMIT 200`, [s])).rows as AcreedorDeGasto[];
       return acreedorDeLaAutoridad(leido, candidatos);
