@@ -576,6 +576,25 @@ export interface HrRelojEstadoDto {
   agenteVersion: string;
   agenteHost: string;
   semaforo: HrSemaforoReloj;
+  /**
+   * `[RH.26.1]` La FECHA del reloj corrida días enteros, medida por la hora de llegada de sus checadas (últimos 35
+   * días). `medido: false` = no hubo checadas suficientes para juzgar. Opcional: una API anterior no lo manda.
+   */
+  fechaCorrida?: HrRelojFechaCorrida;
+}
+
+/** `[RH.26.1]` Ver `periodosFechaCorrida` en `libs/hr/.../logic/relojes.ts`. */
+export interface HrRelojFechaCorrida {
+  medido: boolean;
+  periodos: Array<{
+    /** Días que la fecha del reloj va ATRÁS del día real (negativo = adelante). */
+    dias: number;
+    /** Primer y último día real del tramo, 'YYYY-MM-DD'. */
+    desde: string;
+    hasta: string;
+    /** true = sigue corrida en el último día medido. */
+    vigente: boolean;
+  }>;
 }
 
 /** `PUT /hr/attendance/devices/:serial`. */

@@ -3,7 +3,46 @@ import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { HrAttendanceIngestService } from './attendance-ingest.service';
 import { avisarRelojes } from './avisos-relojes';
-import { esRelojDesconocido, nombreParaReloj, semaforoReloj, type Orden } from './logic/relojes';
+import {
+  MIN_CHECADAS_DIA, esRelojDesconocido, nombreParaReloj, periodosFechaCorrida, semaforoReloj,
+  type AtrasoDeLlegada, type Orden, type PeriodoFechaCorrida,
+} from './logic/relojes';
+
+/** `[RH.26.1]` Días hacia atrás (por LLEGADA) en que se busca la fecha corrida: un mes de nómina. */
+export const VENTANA_FECHA_CORRIDA_DIAS = 35;
+
+/**
+ * `[RH.26.1]` Por reloj y día de llegada (México): cuántas checadas llegaron del lector y su atraso más cercano a
+ * cero (`imported_at − punched_at`, s). La regla que lo interpreta es `periodosFechaCorrida` (`logic/relojes.ts`).
+ * Sólo `source = 'agente'`: la carga única de Mega Talento llegó toda junta y su «atraso» no dice nada del reloj.
+ * `punched_at` con 10 días de holgura sobre la ventana es para que entre por el índice `(tenant_id, punched_at)`:
+ * medido en prod el 2026-12-04, 82 ms en caliente; un reloj corrido MÁS de 10 días se ve sólo en parte.
+ */
+async function atrasoDeLlegadaPorReloj(trx: Knex.Transaction): Promise<Map<string, AtrasoDeLlegada[]>> {
+  const { rows } = await trx.raw<{ rows: Array<{ device_id: string; dia: string; checadas: number; atraso: string | number }> }>(`
+    SELECT device_id, to_char((imported_at AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS dia,
+           count(*)::int AS checadas,
+           CASE WHEN min(x) > 0 THEN min(x) WHEN max(x) < 0 THEN max(x) ELSE 0 END AS atraso
+      FROM (SELECT device_id, imported_at, EXTRACT(EPOCH FROM imported_at - punched_at) AS x
+              FROM hr.attendance_logs
+             WHERE source = 'agente'
+               AND imported_at >= now() - make_interval(days => ?)
+               AND punched_at  >= now() - make_interval(days => ?)) l
+     GROUP BY 1, 2`, [VENTANA_FECHA_CORRIDA_DIAS, VENTANA_FECHA_CORRIDA_DIAS + 10]);
+  const out = new Map<string, AtrasoDeLlegada[]>();
+  for (const r of rows) {
+    const lista = out.get(r.device_id) ?? [];
+    lista.push({ dia: r.dia, checadas: Number(r.checadas), atrasoSeg: Number(r.atraso) });
+    out.set(r.device_id, lista);
+  }
+  return out;
+}
+
+/** `medido: false` = ningún día de la ventana trajo checadas suficientes para juzgar (no es «está bien»). */
+function fechaCorridaDe(dias: AtrasoDeLlegada[] | undefined): { medido: boolean; periodos: PeriodoFechaCorrida[] } {
+  const lista = dias ?? [];
+  return { medido: lista.some((d) => d.checadas >= MIN_CHECADAS_DIA), periodos: periodosFechaCorrida(lista) };
+}
 
 /**
  * Fase RH · `[RH.1.2]` — ADMINISTRAR LOS RELOJES: el padrón de equipos, su semáforo, los lotes
@@ -78,11 +117,12 @@ export class HrAttendanceDevicesService {
       }> =
         await trx('hr.attendance_devices').where({ is_active: true })
           .orderBy([{ column: 'site_code' }, { column: 'label' }])
-          .select('serial_number', 'site_code', 'label', 'ingest_mode', 'ip_address', 'seen_ip', 'notes', 'is_paused',
+          .select('id', 'serial_number', 'site_code', 'label', 'ingest_mode', 'ip_address', 'seen_ip', 'notes', 'is_paused',
             'last_seen_at', 'last_sync_at', 'last_punch_at', 'last_backfill_at', 'record_count', 'logs_in_db', 'clock_drift_seconds',
             'last_error', 'agent_version', 'agent_host',
             trx.raw('EXTRACT(EPOCH FROM (now() - last_seen_at))::int AS segundos'),
             trx.raw('EXTRACT(EPOCH FROM (now() - last_sync_at))::int AS segundos_lectura'));
+      const llegadas = await atrasoDeLlegadaPorReloj(trx);
       return rows.filter((r) => !esRelojDesconocido(r.serial_number)).map((r) => ({
         serie: r.serial_number, sucursalId: r['site_code'], alias: r['label'] || '', modo: r['ingest_mode'],
         ip: r['seen_ip'] || r['ip_address'] || '', nota: r['notes'] || '',
@@ -91,6 +131,7 @@ export class HrAttendanceDevicesService {
         ultimaLectura: r['last_sync_at'] ?? null, segundosSinLectura: r.segundos_lectura,
         desfaseRelojSeg: r['clock_drift_seconds'], ultimoError: r.last_error || '',
         agenteVersion: r['agent_version'] || '', agenteHost: r['agent_host'] || '',
+        fechaCorrida: fechaCorridaDe(llegadas.get(String(r['id']))),
         semaforo: semaforoReloj({
           pendiente: r.is_paused, segundosSinSenal: r.segundos, error: r.last_error, segundosSinLectura: r.segundos_lectura,
         }),
