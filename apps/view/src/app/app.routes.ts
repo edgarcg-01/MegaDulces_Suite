@@ -2870,6 +2870,23 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.FINANCE_EXPENSE_AREAS_GESTIONAR)]
       },
       {
+        /*
+         * `[OBS.0.5]` Buzones de correo: desde que buzon sale el correo que manda la Suite.
+         *
+         * Nace porque el correo de la empresa esta organizado por PUESTO y por PLAZA, no por
+         * persona (37 de sus 50 cuentas son buzones de funcion), y cinco areas tienen MAS DE UN
+         * buzon: Compras son 10 personas y 3 buzones; RH, 4 personas y 6. Ninguna maquina puede
+         * elegir cual, y sin pantalla esa decision se toma por mensaje y se pierde.
+         *
+         * `USUARIOS_GESTIONAR` y no una clave nueva, por la misma razon que `[GX.16]`: quien ya
+         * administra personas puede cambiarle el rol a alguien, que es mas que cambiarle el buzon.
+         * Una clave nueva pediria migracion y re-login sin dar nada que no se tuviera.
+         */
+        path: 'buzones',
+        loadComponent: () => import('./modules/admin/pages/admin-buzones.component').then(m => m.AdminBuzonesComponent),
+        canActivate: [permissionGuard(Permission.USUARIOS_GESTIONAR)]
+      },
+      {
         // `[AU.3]` El catálogo de puestos y la cadena de mando. Hasta ahora sólo
         // se administraba por migración.
         path: 'puestos',

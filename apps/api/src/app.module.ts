@@ -21,7 +21,7 @@ import { DailyCapturesModule } from '@megadulces/trade';
 import { PlanogramsModule } from '@megadulces/trade';
 import { CatalogsModule } from '@megadulces/trade';
 // Fase K — AI product match en captures wizard paso 5.
-import { AiProductMatcherModule, BusinessDefinitionsModule, ChecklistsModule, WorkOrdersModule } from '@megadulces/platform-core';
+import { AiProductMatcherModule, BusinessDefinitionsModule, BuzonesAdminModule, ChecklistsModule, WorkOrdersModule } from '@megadulces/platform-core';
 // Fase V — OCR del ticket del vendedor (Claude Haiku vision + matcher).
 import { TicketExtractorModule, CommercialCustomersModule, CommercialWarehousesModule, CommercialPricingModule, CommercialProfitabilityModule, CommercialStandardCostModule, CommercialCommissionsModule, CommercialRouteProfitModule, CommercialInventoryModule, CommercialReceivingModule, CommercialExpiryReviewsModule, CommercialStockoutsModule, CommercialPosVoidsModule, CommercialPromoAgreementsModule, CommercialPromoSelloutModule, MktRankingModule, CommercialReplenishmentModule, CommercialMovementsModule, CommercialLabelsModule, CommercialSalesDocumentsModule, CommercialBiAlmacenModule, CommercialTicketsModule, EntityRefModule, CommercialOrdersModule, CommercialPaymentsModule, CommercialHomeDeliveryModule, CommercialRiderLiquidationModule, CommercialPickingModule, WarehouseOrdersModule, WarehouseLocationsModule, PresaleControlModule, PresalePickingModule, NewCustomersKeplerModule, CustomerOnboardingModule, ProductSheetsModule, TemporadasModule, PurchaseCalendarModule, SupplierMeetingsModule, SupplierAgreementsModule, SupplierReviewsModule, SupplierVisitsModule, ApplicationCostModule, SupplierDeliveryNoticeModule, CommercialCargaModule, CommercialAnalyticsModule, CommercialAlertsModule, CommercialRecommendationsModule, CommercialIntelligenceModule, CommercialPromotionsModule, CommercialProductsModule, PortalAiOrderModule, CommercialCatalogSearchModule, CommercialTeleventaModule, CommercialQuotesModule, CommercialStockReservationModule, CommercialTrustModule, CommercialRouteControlModule, CommercialVendorSalesModule, CommercialVendorRoutesModule, CommercialTrackingModule, CommercialTelemetryModule, CommercialPushModule, CommercialSupplierPaymentObligationsModule } from '@megadulces/commercial';
 import { ScoringModule } from '@megadulces/trade';
@@ -456,6 +456,8 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
     AiProductMatcherModule,
     // [DP.2.1] Definiciones de negocio (Fase DP): /definitions.
     BusinessDefinitionsModule,
+    // [OBS.0.5] De que buzon sale el correo de cada quien, y la pantalla para decirlo (/admin/buzones).
+    BuzonesAdminModule,
     // [MDT.2] Tareas por puesto (Fase MDT): /checklists — el manual de cada puesto, con evidencia.
     ChecklistsModule,
     // [MDT.2.3] Vale de servicio (Fase MDT): /work-orders — la constancia firmada de un servicio.
