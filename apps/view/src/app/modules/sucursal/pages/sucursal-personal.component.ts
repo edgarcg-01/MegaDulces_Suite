@@ -67,7 +67,7 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
             <p class="sp-veredicto" role="status">{{ veredicto() }}</p>
             <app-metric-strip class="sp-kpis" [items]="kpis()" density="compact" ariaLabel="Personal de la sucursal por registrar"></app-metric-strip>
 
-            <section class="sp-blk" aria-labelledby="sp-h-checan">
+            <section class="sp-blk dt-scope" aria-labelledby="sp-h-checan">
               <h2 id="sp-h-checan">Checan y no tienen registro <span class="sp-n">{{ r.filas.length }}</span></h2>
               @if (r.filas.length) {
                 <p-table [value]="r.filas" dataKey="enrollment_id" size="small" class="sp-table dt-stack">
@@ -76,11 +76,11 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
                   </ng-template>
                   <ng-template #body let-f>
                     <tr>
-                      <td>{{ f.nombre_reloj || '(sin nombre)' }}</td>
-                      <td class="mono">{{ f.codigo }}</td>
-                      <td>{{ f.site_name }}</td>
-                      <td>{{ hace(f.ultima_checada) }} <span class="sp-sub">· {{ f.checadas_14d }} {{ f.checadas_14d === 1 ? 'checada' : 'checadas' }} en 14 días</span></td>
-                      <td class="sp-acc"><button pButton type="button" class="p-button-sm" (click)="abrirCompletar(f)"><span class="p-button-label">Completar</span></button></td>
+                      <td class="dt-id" data-label="Nombre en el checador" role="cell">{{ f.nombre_reloj || '(sin nombre)' }}</td>
+                      <td class="mono" data-label="Código" role="cell">{{ f.codigo }}</td>
+                      <td data-label="Plaza" role="cell">{{ f.site_name }}</td>
+                      <td data-label="Última checada" role="cell">{{ hace(f.ultima_checada) }} <span class="sp-sub">· {{ f.checadas_14d }} {{ f.checadas_14d === 1 ? 'checada' : 'checadas' }} en 14 días</span></td>
+                      <td class="sp-acc dt-actions" data-label="" role="cell"><button pButton type="button" class="p-button-sm" (click)="abrirCompletar(f)"><span class="p-button-label">Completar</span></button></td>
                     </tr>
                   </ng-template>
                 </p-table>
@@ -102,7 +102,7 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
             </section>
 
             <!-- [AU.48] Toda su gente, aquí y no en Configuración de la suite (que ya no es de la encargada). -->
-            <section class="sp-blk" aria-labelledby="sp-h-personal">
+            <section class="sp-blk dt-scope" aria-labelledby="sp-h-personal">
               <div class="sp-h-fila">
                 <h2 id="sp-h-personal">Tu personal <span class="sp-n">{{ r.personal.length }}</span></h2>
                 <input pInputText class="sp-buscar" type="search" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)"
@@ -117,14 +117,14 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
                 </ng-template>
                 <ng-template #body let-p>
                   <tr>
-                    <td data-label="Nombre">{{ p.nombre }}</td>
-                    <td data-label="Puesto">{{ p.puesto || 'sin puesto' }}</td>
-                    <td data-label="Última checada">
+                    <td class="dt-id" data-label="Nombre" role="cell">{{ p.nombre }}</td>
+                    <td data-label="Puesto" role="cell">{{ p.puesto || 'sin puesto' }}</td>
+                    <td data-label="Última checada" role="cell">
                       @if (p.ultima_checada) { {{ hace(p.ultima_checada) }} }
                       @else if (p.con_checador) { <span class="sp-falta">no checó en 30 días</span> }
                       @else { <span class="sp-falta">sin checador</span> }
                     </td>
-                    <td data-label="Usuario">@if (p.tiene_usuario) { tiene } @else { <span class="sp-falta">todavía no</span> }</td>
+                    <td data-label="Usuario" role="cell">@if (p.tiene_usuario) { tiene } @else { <span class="sp-falta">todavía no</span> }</td>
                   </tr>
                 </ng-template>
                 <ng-template #emptymessage>
@@ -225,7 +225,7 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
     .sp-grupo { border: 0; padding: 0; margin: 0; display: grid; gap: var(--sp-2); }
     .sp-grupo legend { font-weight: var(--fw-bold); font-size: var(--fs-sm); margin-bottom: var(--sp-1); }
     .sp-fila3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-2); }
-    .sp-check { display: flex !important; align-items: center; gap: var(--sp-2); }
+    .sp-form label.sp-check { display: flex; align-items: center; gap: var(--sp-2); }
     .sp-error { color: var(--bad-fg); margin: 0; }
     .sp-kpis { display: block; margin-bottom: var(--sp-5); }
     .sp-num { display: block; width: 100%; }

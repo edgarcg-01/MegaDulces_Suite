@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { estadosDelFiltro } from './estados-filtro';
 
 describe('[AU.40] estadosDelFiltro', () => {

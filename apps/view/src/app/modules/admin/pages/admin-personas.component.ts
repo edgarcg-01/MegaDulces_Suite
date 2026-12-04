@@ -104,19 +104,19 @@ export const ESTADO_VIGENTES = 'active,invited';
       <div class="ap-filters">
         <p-select [options]="deptOpts()" [ngModel]="fDept()" (ngModelChange)="fDept.set($event)"
                   (onChange)="onFiltro()" optionLabel="label"
-                  optionValue="value" styleClass="ap-sel" appendTo="body" ariaLabel="Departamento"></p-select>
+                  optionValue="value" class="ap-sel" appendTo="body" ariaLabel="Departamento"></p-select>
         <p-select [options]="puestoOpts()" [ngModel]="fPuesto()" (ngModelChange)="fPuesto.set($event)"
                   (onChange)="onFiltro()" optionLabel="label"
-                  optionValue="value" styleClass="ap-sel" appendTo="body" [filter]="true" filterBy="label"
+                  optionValue="value" class="ap-sel" appendTo="body" [filter]="true" filterBy="label"
                   ariaLabel="Puesto"></p-select>
         <p-select [options]="kindOpts" [ngModel]="fKind()" (ngModelChange)="fKind.set($event)"
                   (onChange)="onFiltro()" optionLabel="label"
-                  optionValue="value" styleClass="ap-sel" appendTo="body" ariaLabel="Tipo de cuenta"></p-select>
+                  optionValue="value" class="ap-sel" appendTo="body" ariaLabel="Tipo de cuenta"></p-select>
         <!-- [AU.40] Abre en «Vigentes»: sin este filtro la lista y las cifras sumaban las
              548 cuentas dadas de baja (medido 2026-12-03: 27 de 50 filas de la primera página). -->
         <p-select [options]="estadoOpts" [ngModel]="fEstado()" (ngModelChange)="fEstado.set($event)"
                   (onChange)="onFiltro()" optionLabel="label"
-                  optionValue="value" styleClass="ap-sel ap-sel-estado" appendTo="body" ariaLabel="Estado"></p-select>
+                  optionValue="value" class="ap-sel ap-sel-estado" appendTo="body" ariaLabel="Estado"></p-select>
         <span class="ap-search">
           <i class="pi pi-search" aria-hidden="true"></i>
           <input pInputText type="search" [ngModel]="fSearch()"

@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { agruparDuplicados, mismoNombre, palabrasDe } from './duplicados';
 
 const c = (id: string, nombre: string | null, entro = false) => ({ id, nombre, last_login_at: entro ? '2026-12-01T10:00:00Z' : null });

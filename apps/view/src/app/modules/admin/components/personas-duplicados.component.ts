@@ -49,7 +49,7 @@ type Grupo = DuplicadosDelPadron['grupos'][number];
       </button>
 
       @if (abierto()) {
-        <div id="pdup-cuerpo" class="pdup-b">
+        <div id="pdup-cuerpo" class="pdup-b dt-scope">
           <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="!cargando() && !error() && !(datos()?.grupos?.length)"
                           [skeletonRows]="4" emptyIcon="pi-check-circle" emptyTitle="Nadie con dos cuentas que hayan entrado"
                           [emptyHint]="(datos()?.sin_entrar ?? 0) + ' grupos más donde ninguna cuenta entró a la Suite: sólo checan, no se tocan aquí.'"
@@ -59,7 +59,7 @@ type Grupo = DuplicadosDelPadron['grupos'][number];
               <app-freshness-pill measures="data" [since]="datos()?.medido_at ?? null" label="Medido"></app-freshness-pill>
             </div>
 
-            <p-table [value]="filas()" size="small" class="surf-table pdup-t2" [tableStyle]="{ 'min-width': '52rem' }"
+            <p-table [value]="filas()" size="small" class="surf-table pdup-t2 dt-stack" [tableStyle]="{ 'min-width': '52rem' }"
                      dataKey="key" rowGroupMode="rowspan" groupRowsBy="grupo">
               <ng-template #header>
                 <tr><th>Persona</th><th>Cuenta</th><th>Perfil de acceso</th><th>Reloj</th><th class="comm-num">Última entrada</th><th class="pdup-r">Decisión</th></tr>
@@ -67,7 +67,7 @@ type Grupo = DuplicadosDelPadron['grupos'][number];
               <ng-template #body let-f let-rowgroup="rowgroup" let-rowspan="rowspan">
                 <tr [class.pdup-sep]="rowgroup">
                   @if (rowgroup) {
-                    <td [attr.rowspan]="rowspan" class="pdup-per">
+                    <td [attr.rowspan]="rowspan" class="pdup-per dt-id" data-label="Persona" role="cell">
                       <span class="pdup-nom">{{ f.g.nombre }}</span>
                       <span class="pdup-mot">{{ f.g.tipo === 'varias_entraron' ? 'las ' + f.g.cuentas.length + ' entraron' : 'entró una' }}
                         · {{ f.g.motivo === 'orden' ? 'mismo nombre, otro orden' : 'un nombre contiene al otro' }}</span>
@@ -80,7 +80,7 @@ type Grupo = DuplicadosDelPadron['grupos'][number];
                       }
                     </td>
                   }
-                  <td class="mono">&#64;{{ f.c.username }}
+                  <td class="mono" data-label="Cuenta" role="cell">&#64;{{ f.c.username }}
                     <!-- [AU.42] Lo que hizo cada cuenta: decide cuál se queda donde varias entraron (lección de [ID.36]). -->
                     @if (huellaDe(f.g.nombre, f.c.id); as h) {
                       <span class="pdup-huella">
@@ -89,16 +89,16 @@ type Grupo = DuplicadosDelPadron['grupos'][number];
                       </span>
                     }
                   </td>
-                  <td><span class="comm-code">{{ f.c.role_name || '—' }}</span></td>
-                  <td>
+                  <td data-label="Perfil de acceso" role="cell"><span class="comm-code">{{ f.c.role_name || '—' }}</span></td>
+                  <td data-label="Reloj" role="cell">
                     @if (!f.c.relojes.length) { <span class="pdup-falta">sin reloj</span> }
                     @for (r of f.c.relojes; track r.enrollment_id) {
                       <span class="pdup-reloj">{{ r.site_name || r.site_code }} · {{ r.person_code }}
                         <span class="pdup-falta">{{ r.ultima_checada ? '· checó ' + (r.ultima_checada | date: 'dd/MM/yy') : '· nunca checó' }}</span></span>
                     }
                   </td>
-                  <td class="comm-num">{{ f.c.last_login_at ? (f.c.last_login_at | date: 'dd/MM/yy') : 'nunca' }}</td>
-                  <td class="pdup-r">
+                  <td class="comm-num dt-num" data-label="Última entrada" role="cell">{{ f.c.last_login_at ? (f.c.last_login_at | date: 'dd/MM/yy') : 'nunca' }}</td>
+                  <td class="pdup-r dt-actions" data-label="Decisión" role="cell">
                     @if (hecho().has(f.g.nombre)) {
                       <span class="pdup-ok">{{ hecho().get(f.g.nombre) === f.c.id ? 'Se quedó' : 'Suspendida' }}</span>
                     } @else if (f.g.sugerida === f.c.id) {
@@ -137,7 +137,7 @@ type Grupo = DuplicadosDelPadron['grupos'][number];
     .pdup-t2 th { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .06em; color: var(--fg-2); white-space: nowrap; }
     .pdup-t2 td { font-size: var(--fs-sm); vertical-align: middle; }
     .pdup-sep td { border-top: 1px solid var(--border-color); }
-    .pdup-per { vertical-align: top !important; border-right: 1px solid var(--border-color); }
+    .pdup-t2 tbody td.pdup-per { vertical-align: top; border-right: 1px solid var(--border-color); }
     .pdup-nom { display: block; font-weight: var(--fw-medium); }
     .pdup-mot { display: block; font-size: var(--fs-xs); color: var(--fg-2); }
     .pdup-reloj { display: block; white-space: nowrap; }

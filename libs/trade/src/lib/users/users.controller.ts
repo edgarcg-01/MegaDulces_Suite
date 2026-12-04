@@ -14,6 +14,7 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import type { DuplicadosDelPadron, HuellaDeCuentas, PorCompletarDelPadron } from '@megadulces/contracts';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -246,7 +247,7 @@ export class UsersController {
   @Get('padron/duplicados')
   @RequirePermissions(Permission.USUARIOS_GESTIONAR)
   @ApiOperation({ summary: 'La misma persona con 2+ cuentas vigentes (por nombre), con sus relojes y la cuenta sugerida' })
-  duplicadosDelPadron() {
+  duplicadosDelPadron(): Promise<DuplicadosDelPadron> {
     return this.usersService.duplicados();
   }
 
@@ -257,7 +258,7 @@ export class UsersController {
   @Get('padron/por-completar')
   @RequirePermissions(Permission.USUARIOS_GESTIONAR)
   @ApiOperation({ summary: 'Personas pre-registradas por su sucursal que todavía no tienen rol ni usuario' })
-  porCompletarDelPadron() {
+  porCompletarDelPadron(): Promise<PorCompletarDelPadron> {
     return this.usersService.porCompletar();
   }
 
@@ -269,7 +270,7 @@ export class UsersController {
   @RequirePermissions(Permission.USUARIOS_GESTIONAR)
   @ApiQuery({ name: 'ids', required: true, description: 'De 1 a 6 ids de cuenta separados por coma' })
   @ApiOperation({ summary: 'Huella de unas cuentas: filas que las mencionan en cada tabla con FK a identity.users' })
-  huellaDeCuentas(@Query('ids') ids?: string) {
+  huellaDeCuentas(@Query('ids') ids?: string): Promise<HuellaDeCuentas> {
     return this.usersService.huella(ids);
   }
 

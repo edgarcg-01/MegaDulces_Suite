@@ -55,7 +55,7 @@ type Fila = PorCompletarDelPadron['filas'][number];
       </button>
 
       @if (abierto()) {
-        <div id="ppc-cuerpo" class="ppc-b">
+        <div id="ppc-cuerpo" class="ppc-b dt-scope">
           <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="!cargando() && !error() && !(datos()?.filas?.length)"
                           [skeletonRows]="3" emptyIcon="pi-check-circle" emptyTitle="Nadie esperando usuario"
                           emptyHint="Cuando una sucursal registre a alguien en Sucursal › Personal, aparece aquí."
@@ -69,7 +69,7 @@ type Fila = PorCompletarDelPadron['filas'][number];
             @if (datos()?.truncado) {
               <p class="ppc-aviso" role="status">Hay más de {{ datos()?.filas?.length | number }}: se muestran las que checaron más recientemente.</p>
             }
-            <p-table [value]="filtradas()" size="small" class="surf-table" dataKey="id" [tableStyle]="{ 'min-width': '52rem' }"
+            <p-table [value]="filtradas()" size="small" class="surf-table dt-stack" dataKey="id" [tableStyle]="{ 'min-width': '52rem' }"
                      [paginator]="filtradas().length > 25" [rows]="25">
               <ng-template #header>
                 <tr><th pSortableColumn="nombre">Persona <p-sorticon field="nombre" /></th>
@@ -82,19 +82,19 @@ type Fila = PorCompletarDelPadron['filas'][number];
               </ng-template>
               <ng-template #body let-f>
                 <tr>
-                  <td><span class="ppc-nom">{{ f.nombre || '(sin nombre)' }}</span><span class="ppc-u mono">&#64;{{ f.username }}</span></td>
-                  <td>{{ f.warehouse_code || '—' }}</td>
-                  <td>{{ f.position_name || 'sin puesto' }}</td>
-                  <td>
+                  <td class="dt-id" data-label="Persona" role="cell"><span class="ppc-nom">{{ f.nombre || '(sin nombre)' }}</span><span class="ppc-u mono">&#64;{{ f.username }}</span></td>
+                  <td data-label="Sucursal" role="cell">{{ f.warehouse_code || '—' }}</td>
+                  <td data-label="Puesto" role="cell">{{ f.position_name || 'sin puesto' }}</td>
+                  <td data-label="Cómo llegó" role="cell">
                     @if (f.registrado_por) { la registró {{ f.registrado_por }} <span class="ppc-u">· {{ f.desde | date: 'dd/MM/yy' }}</span> }
                     @else { está en el checador }
                   </td>
-                  <td>
+                  <td data-label="Última checada" role="cell">
                     @if (f.ultima_checada) { {{ hace(f.ultima_checada) }} }
                     @else if (f.con_checador) { <span class="ppc-falta">nunca checó</span> }
                     @else { <span class="ppc-falta">todavía sin checador</span> }
                   </td>
-                  <td class="ppc-r ppc-acc">
+                  <td class="ppc-r ppc-acc dt-actions" data-label="" role="cell">
                     <button pButton type="button" class="p-button-sm p-button-text" (click)="abrir.emit(f.id)">
                       <span class="p-button-label">Ver ficha</span>
                     </button>

@@ -10,7 +10,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Knex } from 'knex';
-import { adaptadorDe, businessMinutesBetween, ORDEN_VEREDICTO, veredictoDe, type MeCiclo, type MeContext, type MePendiente, type MeTarea, type MeWork, type MeWorkZona, type MeZonaPeriodo, type RenombreDeUsuario } from '@megadulces/contracts';
+import { adaptadorDe, businessMinutesBetween, ORDEN_VEREDICTO, veredictoDe, type MeCiclo, type MeContext, type MePendiente, type MeTarea, type MeWork, type MeWorkZona, type MeZonaPeriodo, type RenombreDeUsuario, type DuplicadosDelPadron, type HuellaDeCuentas, type PorCompletarDelPadron } from '@megadulces/contracts';
 import { BANDEJAS, TOPE_DESGLOSE, puedeVerBandeja, type MedirCtx } from './me-work';
 import { medirZona } from './me-zona';
 import { FUENTES_VISIBLES, puedeAbrirTarea } from './me-tasks';
@@ -1970,7 +1970,7 @@ export class UsersService {
    * reloj a la cuenta que se queda ANTES de suspender la otra. Sólo lee. La regla vive en `duplicados.ts`.
    * ⛔ `tenant_id` explícito en CADA tabla, incluidas las `hr.*`: esta conexión se salta RLS (ver `tenantId`).
    */
-  async duplicados() {
+  async duplicados(): Promise<DuplicadosDelPadron> {
     const t = this.tenantId;
     const cuentas: Array<{
       id: string; username: string; nombre: string | null; role_name: string | null; status: string;
@@ -2013,7 +2013,7 @@ export class UsersService {
     return {
       medido_at: new Date().toISOString(),
       // Lo que pide acción: varias entraron (decidir) o una entró (pasar reloj y suspender las otras).
-      grupos: conRelojes.filter((g) => g.tipo !== 'ninguna_entro'),
+      grupos: conRelojes.filter((g): g is typeof g & { tipo: 'una_entro' | 'varias_entraron' } => g.tipo !== 'ninguna_entro'),
       // Ninguna entró a la Suite: se cuentan, no se tocan (quien sólo checa tiene otro plan).
       sin_entrar: conRelojes.filter((g) => g.tipo === 'ninguna_entro').length,
     };
@@ -2027,7 +2027,7 @@ export class UsersService {
    * Medido en prod (2026-12-04, sólo lectura): 440 personas en 106 ms.
    * ⛔ `tenant_id` explícito en cada tabla: esta conexión se salta RLS (ver `tenantId`).
    */
-  async porCompletar() {
+  async porCompletar(): Promise<PorCompletarDelPadron> {
     const t = this.tenantId;
     const TOPE = 1000;
     const { rows } = await this.knex.raw<{ rows: Array<{
@@ -2078,7 +2078,7 @@ export class UsersService {
    * cuentas de los 6 grupos en 2.6 s, ninguna tabla arriba de 500 ms. Una tabla que no responde se declara
    * en `sin_medir`, no se cuenta como cero (ADR-056).
    */
-  async huella(idsRaw: string | undefined) {
+  async huella(idsRaw: string | undefined): Promise<HuellaDeCuentas> {
     const ids = [...new Set(String(idsRaw ?? '').split(',').map((s) => s.trim()).filter(Boolean))];
     if (!ids.length || ids.length > 6 || ids.some((x) => !/^[0-9a-f-]{36}$/i.test(x))) {
       throw new BadRequestException('Pide la huella de 1 a 6 cuentas (ids separados por coma).');

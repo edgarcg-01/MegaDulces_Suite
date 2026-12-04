@@ -11,6 +11,7 @@ import { HrAttendanceClosuresService } from './attendance-closures.service';
 import { HrAttendanceSchedulesService, type HorarioPersonaDto, type HorarioSitioDto } from './attendance-schedules.service';
 import type { CapturaIncidencia } from './logic/incidencias';
 import type {
+  HrIncidenciasDePersonaDto,
   HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrBancoHorasExtraDto, HrCierreDto, HrCrucesDto, HrPersonaDirectorioDto, HrResumenDePersonaDto,
 } from '@megadulces/contracts';
 import { RE_FECHA } from './logic/fechas';
@@ -247,7 +248,7 @@ export class HrAttendanceController {
   @Get('incidents/person')
   @RequireAnyPermission(...VER_INCIDENCIAS)
   @ApiOperation({ summary: 'RH — las incidencias de UNA persona de la Suite, en todas sus plazas (ficha de Personas). Sin anuladas.' })
-  incidenciasDePersona(@Query() q: { user_id?: string; date_from?: string; date_to?: string }) {
+  incidenciasDePersona(@Query() q: { user_id?: string; date_from?: string; date_to?: string }): Promise<HrIncidenciasDePersonaDto> {
     return this.incidents.deLaPersona(q);
   }
 

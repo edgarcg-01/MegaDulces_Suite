@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { faltantesDePersona } from './expediente-persona.service';
 
 describe('[AU.45] lo que le falta al expediente de una persona', () => {
