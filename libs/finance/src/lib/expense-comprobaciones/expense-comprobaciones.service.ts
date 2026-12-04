@@ -1,6 +1,12 @@
 import { Injectable, BadRequestException, ForbiddenException, Logger, Optional } from '@nestjs/common';
-import { TenantKnexService, TenantContextService, CloudinaryService, ObjectStorageService, LlmExtractorService, KeplerGastosFields, ExpenseReceiptFields, Permission, isPlatformAdminRole, applySmartSearch } from '@megadulces/platform-core';
+import { TenantKnexService, TenantContextService, CloudinaryService, ObjectStorageService, LlmExtractorService, KeplerGastosFields, ExpenseReceiptFields, Permission, isPlatformAdminRole, applySmartSearch, ScopeService } from '@megadulces/platform-core';
 import { ComprobacionGastosGateway } from './comprobacion-gastos.gateway';
+import {
+  alcanceDeGastos,
+  aplicarAlcanceDeGastos,
+  puedeVerSucursal,
+  type AlcanceDeGastos,
+} from '../expense-proofs/alcance-de-gastos';
 
 /** Datos del usuario del request usados para acotar por departamento (área). */
 export interface ScopeUser { sub?: string; role_name?: string; permissions?: Record<string, boolean>; }
@@ -77,8 +83,48 @@ export class ExpenseComprobacionesService {
     private readonly cloudinary: CloudinaryService,
     private readonly storage: ObjectStorageService,
     private readonly ocr: LlmExtractorService,
+    private readonly scope: ScopeService,
     @Optional() private readonly gateway?: ComprobacionGastosGateway,
   ) {}
+
+  /**
+   * `[GZ.3]` — **El alcance por SUCURSAL del usuario del request.**
+   *
+   * Va JUNTO al filtro por área (`allowedAreaKeys`), no en su lugar: son dos ejes distintos
+   * y se cumplen los dos. El área dice *de qué departamento* son los gastos que puedo ver;
+   * la sucursal, *de qué tienda*. Un encargado de la 06 no ve el gasto de la 08 ni cuando
+   * el área coincide — que es justo lo que pidió el PM el 2026-12-02.
+   *
+   * ⚠️ Sin `area`: resuelve las reglas `'*'`, que es como se comportan los ~45 puntos que
+   * todavía no declaran la suya (`ScopeService.current`). Declararla acá cambiaría el
+   * alcance de gente que hoy ve bien, y eso es otra decisión, no un efecto colateral.
+   *
+   * Sin contexto de usuario (un cron, una llamada interna) `current()` lanza: acá eso se
+   * traduce a **`ninguna`** y no a un 403. Fail-closed igual —no devuelve ni una fila— pero
+   * sin tumbar una pantalla entera por un eje que todavía se está estrenando.
+   */
+  private async alcance(user?: ScopeUser): Promise<AlcanceDeGastos> {
+    try {
+      return alcanceDeGastos(await this.scope.current(), user);
+    } catch (e) {
+      this.logger.warn(`[GZ.3] sin alcance resoluble: ${(e as Error)?.message ?? e}`);
+      return alcanceDeGastos(null, user);
+    }
+  }
+
+  /**
+   * Enforce del alcance por sucursal en ESCRITURA (validar/rechazar/pedir corrección/crear).
+   * El filtro de la lista sin este candado es decoración: quien se sepa el folio actuaría
+   * sobre el vale de otra tienda. Hermana de `assertAreaAllowed`, y se corren las dos.
+   */
+  private async assertSucursalAllowed(user: ScopeUser | undefined, sucursal: string | null): Promise<void> {
+    const a = await this.alcance(user);
+    if (!puedeVerSucursal(a, sucursal)) {
+      throw new ForbiddenException(
+        `No tienes acceso a los gastos de la sucursal ${sucursal ?? '(sin sucursal)'}. ${a.porque}.`,
+      );
+    }
+  }
 
   /** Aviso WS al autorizador (best-effort; nunca rompe la operación). */
   private emit(action: 'captured' | 'validated' | 'rejected' | 'correction_requested',
@@ -265,6 +311,7 @@ export class ExpenseComprobacionesService {
     const lim = Math.min(50, Math.max(1, Number(limit) || 20));
     return this.tk.run(async (trx) => {
       const keys = await this.allowedAreaKeys(trx, user);
+      const alcance = await this.alcance(user); // `[GZ.3]` el otro eje: la sucursal
       const q = trx('analytics.expense_documents as g')
         .where('g.tenant_id', tenantId)
         .where('g.doc_tipo', 'XA1001')
@@ -280,6 +327,7 @@ export class ExpenseComprobacionesService {
       // `[BU.2.2]` Motor único: folio, beneficiario e importe del gasto, palabra por palabra.
       applySmartSearch(q, term, { columns: ['g.doc_folio', 'g.beneficiario', 'g.importe'], numeric: ['g.importe'] });
       this.scopeByArea(q, 'g.area', keys);   // el buscador no expone gastos de otras áreas
+      aplicarAlcanceDeGastos(q, alcance, 'g.sucursal'); // `[GZ.3]` ni de otras sucursales
       const rows = await q;
       return rows.map((r: any) => ({ ...r, importe: Number(r.importe) || 0, solicitud_importe: r.solicitud_importe == null ? null : Number(r.solicitud_importe) }));
     });
@@ -329,6 +377,7 @@ export class ExpenseComprobacionesService {
       if (!gasto) throw new BadRequestException(`gasto ${folioGasto} no encontrado en Kepler`);
       // Scoping en escritura: un usuario acotado solo comprueba gastos de sus áreas.
       await this.assertAreaAllowed(trx, user, gasto.area);
+      await this.assertSucursalAllowed(user, gasto.sucursal); // `[GZ.3]` ni capturar contra otra sucursal
 
       const proveedor = gasto.beneficiario || req(dto.proveedor) || '—';
       const importe = Number(gasto.importe) || 0;
@@ -408,6 +457,7 @@ export class ExpenseComprobacionesService {
     const limit = Math.min(500, Math.max(1, Number(q.limit) || 200));
     return this.tk.run(async (trx) => {
       const keys = await this.allowedAreaKeys(trx, user);
+      const alcance = await this.alcance(user); // `[GZ.3]` el otro eje: la sucursal
       const b = trx('finance.expense_comprobaciones')
         .select('id', 'solicitante', 'departamento', 'departamento_code', 'sucursal',
           'folio_gasto', 'folio_solicitud', 'fecha_comprobacion', 'folio_comprobacion', 'proveedor',
@@ -416,6 +466,7 @@ export class ExpenseComprobacionesService {
           'validated_by', 'validated_at', 'motivo_rechazo', 'created_by', 'created_at')
         .orderBy('created_at', 'desc').limit(limit);
       this.scopeByArea(b, 'departamento', keys);
+      aplicarAlcanceDeGastos(b, alcance, 'sucursal'); // `[GZ.3]` sólo las sucursales que alcanza
       if (q.status) b.where('status', q.status);
       if (q.folio_gasto) b.where('folio_gasto', q.folio_gasto.trim());
       if (q.from) b.where('created_at', '>=', q.from);
@@ -431,6 +482,7 @@ export class ExpenseComprobacionesService {
 
       const aggQ = trx('finance.expense_comprobaciones').groupBy('status').select('status', trx.raw('COUNT(*)::int AS n'));
       this.scopeByArea(aggQ, 'departamento', keys);
+      aplicarAlcanceDeGastos(aggQ, alcance, 'sucursal'); // `[GZ.3]` los KPIs cuentan lo MISMO que la lista
       const agg = await aggQ;
       const by = Object.fromEntries(agg.map((r: any) => [r.status, Number(r.n)]));
       return {
@@ -481,6 +533,7 @@ export class ExpenseComprobacionesService {
     const limit = Math.min(1000, Math.max(1, Number(q.limit) || 500));
     return this.tk.run(async (trx) => {
       const keys = await this.allowedAreaKeys(trx, user);
+      const alcance = await this.alcance(user); // `[GZ.3]` el otro eje: la sucursal
       const comp = trx('finance.expense_comprobaciones')
         .select('folio_gasto')
         .count('* as n')
@@ -524,6 +577,7 @@ export class ExpenseComprobacionesService {
       b.orderBy(q.sort === 'importe' ? 'g.importe' : 'g.fecha', dir).orderBy('g.doc_folio', 'desc');
 
       this.scopeByArea(b, 'g.area', keys);
+      aplicarAlcanceDeGastos(b, alcance, 'g.sucursal'); // `[GZ.3]`
       if (q.from) b.where('g.fecha', '>=', q.from);
       if (q.to) b.where('g.fecha', '<=', q.to);
       if (q.sucursal) b.where('g.sucursal', q.sucursal);
@@ -609,6 +663,7 @@ export class ExpenseComprobacionesService {
       const cur = await trx('finance.expense_comprobaciones').where({ id }).first('id', 'departamento', 'folio_gasto', 'sucursal', 'proveedor', 'importe');
       if (!cur) throw new BadRequestException('comprobación no encontrada');
       await this.assertAreaAllowed(trx, user, cur.departamento); // no validar áreas ajenas
+      await this.assertSucursalAllowed(user, cur.sucursal);        // `[GZ.3]` ni sucursales ajenas
       const [row] = await trx('finance.expense_comprobaciones').where({ id }).whereIn('status', ['recibida', 'rechazada', 'revision', 'correccion'])
         .update({ status: 'validada', validated_by: actor || null, validated_at: trx.fn.now(), motivo_rechazo: null, revision_nota: null, updated_at: trx.fn.now() })
         .returning(['id', 'status']);
@@ -626,6 +681,7 @@ export class ExpenseComprobacionesService {
       const cur = await trx('finance.expense_comprobaciones').where({ id }).first('id', 'departamento', 'folio_gasto', 'sucursal', 'proveedor', 'importe');
       if (!cur) throw new BadRequestException('comprobación no encontrada');
       await this.assertAreaAllowed(trx, user, cur.departamento); // no rechazar áreas ajenas
+      await this.assertSucursalAllowed(user, cur.sucursal);        // `[GZ.3]` ni sucursales ajenas
       const [row] = await trx('finance.expense_comprobaciones').where({ id }).whereIn('status', ['recibida', 'validada', 'revision', 'correccion'])
         .update({ status: 'rechazada', validated_by: actor || null, validated_at: trx.fn.now(), motivo_rechazo: (motivo || '').trim() || 'rechazada', updated_at: trx.fn.now() })
         .returning(['id', 'status']);
@@ -647,6 +703,7 @@ export class ExpenseComprobacionesService {
       const cur = await trx('finance.expense_comprobaciones').where({ id }).first('id', 'departamento', 'folio_gasto', 'sucursal', 'proveedor', 'importe');
       if (!cur) throw new BadRequestException('comprobación no encontrada');
       await this.assertAreaAllowed(trx, user, cur.departamento);
+      await this.assertSucursalAllowed(user, cur.sucursal); // `[GZ.3]`
       const [row] = await trx('finance.expense_comprobaciones').where({ id }).whereIn('status', ['recibida', 'validada', 'revision', 'rechazada'])
         .update({ status: 'correccion', validated_by: actor || null, validated_at: trx.fn.now(), motivo_rechazo: (motivo || '').trim() || 'Se solicitó corrección', updated_at: trx.fn.now() })
         .returning(['id', 'status']);

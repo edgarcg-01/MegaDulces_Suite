@@ -65,10 +65,15 @@ async function verificarBitacora(c, { P, F, NM }, { tenant, otro, usuario }) {
   else F(`autorizacion: ${sw.n} renglones, ${sw.on_} encendidos, ${sw.sin_tope} sin tope (se esperaban 9, 0 y 9)`);
   const llave = (await c.query(`SELECT role_name FROM identity.role_permissions
     WHERE permissions -> 'FINANCE_PEDIDOS_AUTORIZAR' = 'true'::jsonb AND role_name <> 'superadmin' AND deleted_at IS NULL ORDER BY 1`)).rows.map((x) => x.role_name);
-  const hayRol = (await c.query(`SELECT count(*)::int n FROM identity.role_permissions WHERE role_name = 'credito_cobranza' AND deleted_at IS NULL`)).rows[0].n;
-  if (!hayRol) NM('esta base no tiene el rol credito_cobranza: la llave sólo quedó en superadmin');
-  else if (llave.length === 1 && llave[0] === 'credito_cobranza') P('FINANCE_PEDIDOS_AUTORIZAR repartida a credito_cobranza y a nadie más (fuera de superadmin)');
-  else F(`FINANCE_PEDIDOS_AUTORIZAR en: ${llave.join(', ') || '(nadie)'}`);
+  // `[GP.A.6b]` Desde el 2026-12-03 son DOS: `credito_cobranza` decide, y `direccion` resuelve lo que le escalan
+  // («Pasar a Dirección»). Antes esto exigía exactamente uno, y con la llave repartida se habría puesto rojo por
+  // haber hecho lo correcto. La lista sigue cerrada a propósito: cualquier tercer rol es un hallazgo.
+  const ESPERADOS = ['credito_cobranza', 'direccion'];
+  const hayRol = (await c.query(`SELECT role_name FROM identity.role_permissions
+    WHERE role_name = ANY($1::text[]) AND deleted_at IS NULL ORDER BY 1`, [ESPERADOS])).rows.map((x) => x.role_name);
+  if (!hayRol.length) NM('esta base no tiene credito_cobranza ni direccion: la llave sólo quedó en superadmin');
+  else if (llave.join() === hayRol.join()) P(`FINANCE_PEDIDOS_AUTORIZAR repartida a ${hayRol.join(' y ')} y a nadie más (fuera de superadmin)`);
+  else F(`FINANCE_PEDIDOS_AUTORIZAR en: ${llave.join(', ') || '(nadie)'} — se esperaba ${hayRol.join(', ')}`);
 
   // 1. Autorizar: pendiente → escrito; cerrar otra vez no toca nada
   const id = (await c.query(INSERTAR, fila('T-0000001', 'autorizar', 'pendiente'))).rows[0].id;
@@ -89,6 +94,11 @@ async function verificarBitacora(c, { P, F, NM }, { tenant, otro, usuario }) {
   if (rech) P('rechazar nace registrado');
   await rechaza('rechazar que nace pendiente', INSERTAR, fila('T-0000003', 'rechazar', 'pendiente'), '23514');
   await rechaza('autorizar que nace registrado', INSERTAR, fila('T-0000003', 'autorizar', 'registrado'), '23514');
+  // `[GP.A.5e]` `escalar` se nombraba en el encabezado de la prueba y NO se ejercía: la única acción de las cuatro
+  // sin una escritura contra base real. Desde el 2026-12-03 el panel la ofrece («Pasar a Dirección»), así que se mide.
+  const esc = (await c.query(INSERTAR, fila('T-0000006', 'escalar', 'registrado', { motivo: 'pasa de mi tope: lo ve Dirección' }))).rows[0].id;
+  if (esc) P('escalar nace registrado'); else F('escalar no insertó fila');
+  await rechaza('escalar que nace pendiente', INSERTAR, fila('T-0000006', 'escalar', 'pendiente'), '23514');
 
   // 4. La que se quedó a medias
   const a1 = await c.query(VENCER, ['97', 1, 'T-0000002', 2]);

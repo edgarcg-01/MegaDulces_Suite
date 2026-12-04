@@ -88,12 +88,28 @@ describe('[ALC.2.7] KeplerClienteSinkAdapter — apagado por default', () => {
     expect(s.find((x) => x.servidor === '01')?.configurado).toBe(false);
   });
 
-  it('con un servidor sin conexión, reservar la clave se niega sin conectarse a ninguno', async () => {
+  /**
+   * ⚠️ `[ALC.7.1b]` Esta prueba decía lo contrario hasta el 2026-12-03: que sin `KEPLER_PUSH_URL_SC`
+   * la reserva se negaba. Medido ese día, `SC` no tiene dirección en Kepler y esa negativa era la
+   * única razón por la que la escritura nunca ocurrió. Ahora el concentrador se omite y lo que se
+   * exige son las nueve sucursales.
+   */
+  it('⛔ sin el concentrador la reserva SIGUE: lo que se exige son las nueve sucursales', async () => {
     const env: Record<string, string> = {};
     for (const s of ['00', '01', '02', '03', '04', '05', '06', '07', '08']) env[`KEPLER_PUSH_URL_${s}`] = 'postgres://nadie@127.0.0.1:1/x';
     const a = new (class extends KeplerClienteSinkAdapter { protected override get env(): Env { return env; } })();
     const r = await a.reservarClave(serieDe('20000', false)!, [], null);
-    expect(r).toEqual({ ok: false, motivo: expect.stringContaining('KEPLER_PUSH_URL_SC') });
+    // No se frena por `SC`: llega hasta la primera sucursal y falla ahí, que es lo que sí importa.
+    expect(r).toEqual({ ok: false, motivo: expect.stringContaining('CEDIS') });
+    expect(r.ok ? '' : r.motivo, 'ya no culpa al concentrador').not.toContain('KEPLER_PUSH_URL_SC');
+  });
+
+  it('⛔ CONTROL: si falta una SUCURSAL, la reserva sí se niega sin conectarse a ninguna', async () => {
+    const env: Record<string, string> = {};
+    for (const s of ['00', '01', '02', '03', '04', '05', '06', '07']) env[`KEPLER_PUSH_URL_${s}`] = 'postgres://nadie@127.0.0.1:1/x';
+    const a = new (class extends KeplerClienteSinkAdapter { protected override get env(): Env { return env; } })();
+    const r = await a.reservarClave(serieDe('20000', false)!, [], null);
+    expect(r).toEqual({ ok: false, motivo: expect.stringContaining('KEPLER_PUSH_URL_08') });
   });
 
   it('una clave reservada de otra serie no se reusa', async () => {

@@ -416,7 +416,7 @@ describe('FinanzasMisGastosComponent', () => {
   describe('[PGP.123] G-RED.2 la barrita de la ruta en la fila', () => {
     const segs = (folio: string) => {
       const fila = [...fix.nativeElement.querySelectorAll('tr')].find((tr: Element) => tr.textContent?.includes(folio)) as HTMLElement;
-      return [...fila.querySelectorAll('.mg-seg')].map((s) => s.getAttribute('data-estado'));
+      return [...fila.querySelectorAll('.rm-seg')].map((s) => s.getAttribute('data-estado'));
     };
 
     // G-PAG.1 (2026-11-30): seis, con el pago al final.
@@ -426,7 +426,9 @@ describe('FinanzasMisGastosComponent', () => {
       expect(segs('0000301')).toEqual(['hecho', 'hecho', 'actual', 'pendiente', 'pendiente', 'pendiente']);
       expect(txt()).toContain('Paso 3 de 6, Comprobante: toca ahora');
       expect(txt()).toContain('Pendiente de comprobación');
-      const mini = fix.nativeElement.querySelector('.mg-mini') as HTMLElement;
+      // [GZ.5d] La barra la dibuja <app-ruta-mini>; lo que se cuida es que siga siendo decoración
+      // del texto: la barra es aria-hidden y el resumen viaja al lado para el lector.
+      const mini = fix.nativeElement.querySelector('app-ruta-mini .rm-barra') as HTMLElement;
       expect(mini.getAttribute('aria-hidden')).toBe('true');
     });
 
@@ -459,7 +461,7 @@ describe('FinanzasMisGastosComponent', () => {
       montar(REPORTE({ rows: [], asignados: [{ sucursal: '00', folio: '0000007', fecha: '2026-10-01', importe: 100, solicita: 'X', destinatario: 'PROV ASIGNADO', concepto: 'C', estado: 'A', aplicada: false, vinculado_por: 'solicita' }] }));
       ver('tu');
       expect(txt()).toContain('0000007');
-      expect(fix.nativeElement.querySelectorAll('.mg-seg').length).toBe(0);
+      expect(fix.nativeElement.querySelectorAll('.rm-seg').length).toBe(0);
     });
   });
 

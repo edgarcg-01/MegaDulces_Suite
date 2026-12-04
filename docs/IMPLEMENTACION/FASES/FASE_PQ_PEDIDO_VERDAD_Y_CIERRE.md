@@ -2954,12 +2954,30 @@ misma selección y el KPI dice «inmovilizado en tus sucursales» o «en toda la
 lectura) con Morelia Madero + Morelia Abastos: los renglones de sobrestock pasan de 4,161 (toda la red)
 a 879, los de esas dos sucursales. El sobrestock no tiene «la que manda»: es de cada sucursal.
 
+### 21.4 «¿Por qué aparecen las rutas?» → `[PQ.173]` (2026-12-03)
+
+**El reporte (Edgar, con captura):** el desglose de un producto mostraba «Ruta 21», «Ruta 27», «Ruta 501»…
+con «sin venta · sin mínimo» y «Pedir 0». **La causa:** desde `[EX.9]` (2026-12-01) la existencia sale
+sólo de Kepler y entran las camionetas de ruta. El desglose por sucursal, sin selección, toma «los
+almacenes con existencia» —el comentario decía que excluía rutas, pero el filtro era por existencia, y
+hasta ese día las camionetas tenían cero—. Medido en prod: las 11 camionetas del plan tienen **venta
+cero** en todos sus productos (la venta se registra en su sucursal), así que nunca piden nada.
+
+**El cambio (Edgar: *«quítalas del desglose»*):** en modo por sucursal, el workbook excluye los almacenes
+`kind = 'truck'` de las filas y de las columnas; en GENERAL siguen (es el agregado de la red). La lista
+para «agregar sucursal» ya las excluía. **Medido en prod (sólo lectura):** salen 3,123 renglones de
+camioneta en 1,002 productos; **ninguno** tenía venta ni tránsito, así que el pedido no cambia. Lo que
+sí cambia es «Valor existencia»: deja de sumar lo que va en las camionetas (como antes de EX.9).
+**No decidido:** sumar la carga de la camioneta a la existencia de su sucursal (bajaría el pedido de
+Padre Hidalgo y Canindo); Edgar eligió quitarlas.
+
 ---
 
 ## 10. Bitácora
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-03 | **§21.4 `[PQ.173]` 🧪**: las camionetas de ruta salen del desglose por sucursal (entraron con EX.9, siempre «sin venta · pedir 0»). Salen 3,123 renglones; el pedido no cambia | sesión Claude + PM |
 | 2026-11-30 | **§21.3 `[PQ.172]` 🧪**: «Sobrestock» también se pide con la selección de sucursales del pedido. Con Morelia Madero + Morelia Abastos, de 4,161 renglones (toda la red) a 879 | sesión Claude + PM |
 | 2026-11-30 | **§21.3 `[PQ.171]` 🧪**: los traspasos se piden con la misma selección de sucursales que el pedido (la que recibe o la que manda). Con Morelia Madero + Morelia Abastos, los traspasos detrás de «Ver N más» pasan de 3,380 a 0 | sesión Claude + PM |
 | 2026-11-27 | **§21 «pongo 30 días y sugiere para 45»**: el comprador tenía razón, el motor pedía ~49 días (temporada de la red × surtido) y el tope lo dejaba en 45. **`[PQ.169]` 🧪** (D49): el surtido ya no multiplica, ni en Pedido ni en «Ver pedido» del proveedor; $25.23 M → $24.96 M, control $0. **`[PQ.170]` ✅ C0**: la temporada por sucursal (opción a) pierde contra la de hoy y contra no tener factor; D50 vuelve a Edgar | sesión Claude + PM |

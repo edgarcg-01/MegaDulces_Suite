@@ -363,15 +363,20 @@ describe('[GX.18] las puertas del gasto en el nav', () => {
   });
 
   /**
-   * [GX.18] El renglón del tablero salió del menú por pedido del usuario.
+   * [GX.18] El renglón suelto del tablero salió del MENÚ por pedido del usuario, y no vuelve:
+   * `[GX.80]` dejó una sola entrada «Gastos» con su barra de pestañas.
    *
-   * ⭐ Pero la RUTA sigue viva: 25 personas con `_VER` la tenían en marcadores y hay enlaces
-   * internos apuntando ahí. **Quitar el renglón es esconder la puerta; borrar la ruta es
-   * romperle el enlace a alguien.** Esta prueba fija esa distinción: si alguien "limpia" la
-   * ruta creyendo que sobra, se pone roja.
+   * ⭐ `[GZ.5c]` (Edgar, 2026-12-03: *«agrégalo a la barra de gastos, la única forma de acceder
+   * es agregando manual la liga»*) — y ahí estaba el defecto que GX.18 dejó sin querer: quitar
+   * el renglón escondió la puerta, pero **nada la volvió a abrir**. El tablero quedó año y pico
+   * sin pestaña ni enlace, alcanzable sólo escribiendo la URL. Ahora es pestaña del área; lo
+   * que sigue prohibido es el renglón suelto en el sidebar.
+   *
+   * ⛔ Y la RUTA sigue siendo intocable: hay marcadores y enlaces internos apuntando ahí.
+   * Esconder la puerta es una cosa; romperle el enlace a alguien es otra.
    */
-  it('el tablero NO está en el nav, pero su ruta sigue existiendo', () => {
-    expect(FINANZAS_TABS.map((t) => t.route)).not.toContain(TABLERO);
+  it('el tablero es pestaña del área Gastos, NO un renglón del menú, y su ruta sigue viva', () => {
+    expect(FINANZAS_TABS.map((t) => t.route)).toContain(TABLERO);
     expect(fuenteSidebar()).not.toContain("route: '" + TABLERO + "'");
 
     const CANDIDATAS = ['src/app/app.routes.ts', 'apps/view/src/app/app.routes.ts'];

@@ -284,6 +284,39 @@ Estado de los 36 contadores de la familia (9 sucursales × 4 tipos), medido:
 
 ## 8. Qué falta para encender, y qué autoriza Edgar
 
+> ⛔⛔ **Medido el 2026-12-03 contra el Kepler VIVO de Yurécuaro (04), como `kepler_push`: el
+> escritor, tal como está, NO movería la existencia.** En la base no hay **ni un disparador, ni una
+> regla, ni una función** fuera de `pg_catalog` (`pg_trigger`, `pg_rules`, `pg_proc`: cero en todos
+> los esquemas), y `md.kdil` (existencia) y `md.kdij` (kárdex) son tablas comunes (`relkind = 'r'`).
+> O sea: la existencia y el kárdex los escribe **el programa de Kepler** al capturar, no la base.
+> Insertar `kdm1`/`kdm2` —lo único que hace `KeplerInventarioSinkAdapter.confirmar`— dejaría los
+> tres documentos visibles en Kepler **sin mover una pieza**: un ajuste que afirma lo que no hizo.
+> Lo que §1.1 mide (1 renglón ↔ 1 fila de `kdij`) es lo que deja **la captura en el programa**, no
+> un efecto de la tabla.
+>
+> Además, el ensayo (`ops/prod/ensayo-inventario-kepler/`) frenó antes de escribir porque
+> `kepler_push` no tiene `SELECT` en `kdil`, `kdik` ni `kdij` (sí en `kdm1`, `kdm2`, `kdii`,
+> `sqliov` e `INSERT` en `kdm1`/`kdm2`, `UPDATE(c4)` en `sqliov`). Pero dar ese permiso **no
+> arregla lo de arriba**: antes de encender, o el escritor escribe también `kdil`/`kdij` (y lo que
+> la captura deje en contabilidad) con la misma regla que el programa —anatomía por medir—, o la
+> Suite entrega un archivo que el **programa** de Kepler importe y aplique.
+>
+> **Lo que el programa escribe al capturar un N-30 (ingeniería inversa, 2026-12-03, ODS, inventarios de
+> la 04 del 25-mar, 15-jun y 17-sep: 2,240 renglones de `kdij`; reglas de saldo sobre los SKU cuyo
+> último movimiento es el documento: 19 entradas y 8 salidas, 100 % en cada regla):**
+>
+> | tabla | entrada `N-A-30` | salida `N-D-30` |
+> |---|---|---|
+> | `kdm2` costo | `c12` = `kdik.c16` (19/19; contra el promedio sólo 7/19) · `c13` = `c26` = q×`c12` | `c12` = promedio `(kdik.c7+c8−c9)/(c4+c5−c6)` (8/8) · `c13` = q×`c12` · `c26` = q×promedio sin redondear |
+> | `kdij` (1 por renglón) | `c1` almacén · `c2` 1 · `c3` SKU · `c4..c7` doc · `c8` folio · `c9` renglón · `c10` fecha · `c11`/`c12` = `kdm2.c9`/`c11` · `c13`=`c14`=`c21`=`c22` = `kdm2.c13` · `c17` existencia ANTES · `c18` 0.00 · `c19` folio del acta · `c20` PESOS · `c29` = 1.er dígito del renglón (2,240/2,240) · `c30` `E` · resto `''`/0 | igual, salvo `c13`=`c21` = `kdm2.c26` · `c14` 0.00 · `c22` 0 · `c30` `S` |
+> | `kdil` | `c8` += q · `c6` = fecha | `c9` += q · `c7` = fecha |
+> | `kdik` | `c5` += q · `c8` += importe · `c14` = fecha · `c15` = fecha (7 de 8; ⚠️ una no la movió, regla sin cerrar) · `c16` no cambia | `c6` += q · `c9` += importe |
+> | póliza | ninguna (0 en `kdc2` de 3 meses, 9 sucursales) | ninguna |
+>
+> ⚠️ No medido: los cubos de antigüedad de `kdik` (`c60..c63`, `c65..c68`) no suman el valor del
+> inventario, así que no los mueve cada documento (se infiere un proceso aparte); los acumulados mensuales
+> de venta (`c23..c57`) no los toca un N-30 (un caso). Permisos: `ops/prod/kepler-grants/icrk8_inventario_fisico.sql`.
+
 | # | qué | quién |
 |---|---|---|
 | 1 | **Cerrar el costo (§6b).** Es lo único que bloquea por correcto, no por configuración | medición |

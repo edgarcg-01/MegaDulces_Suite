@@ -83,6 +83,8 @@ export interface SerieClave {
   zona: string;
   prefijo: string;
   digitos: number;
+  /** `[ALC.7.1c]` El primer número del bloque propio de la Suite (ver `PISO_SUITE`). */
+  piso: number;
   patron: string;
   /** La forma de una clave NUEVA de la serie (`c2 ~ regex`). */
   regex: string;
@@ -93,27 +95,55 @@ export interface SerieClave {
   cuenta: string;
 }
 
+/**
+ * `[ALC.7.1c]` **El piso del bloque propio de la Suite** (D14, Edgar 2026-12-03).
+ *
+ * ⛔ **Por qué deja de ser «el siguiente de Kepler».** El concentrador `SC` sigue dando altas y
+ * propagándolas a las nueve, y **no tenemos su dirección** (`pv_suc_ip` lo trae sin host ni puerto).
+ * Si la Suite tomara el siguiente consecutivo, `SC` podría asignar esa misma clave más tarde a otro
+ * cliente y su propagación pisaría nuestra ficha **en silencio**. Eso no se resuelve detectándolo:
+ * se resuelve haciéndolo **imposible**, contando en un tramo donde Kepler no llega.
+ *
+ * Medido en prod el 2026-12-03 (sólo lectura): el consecutivo de Kepler va en **828 · 1150 · 252**
+ * (contado, zonas 1·2·3) y en **136 · 123 · 112** (crédito), y **CERO claves existen hoy** por
+ * encima de estos pisos. Con ~110 altas al mes en la zona más activa, a Kepler le faltan **más de
+ * 30 años** para alcanzarlo. El margen se vuelve a medir antes de agotarse (`[ALC.7.1c]`).
+ *
+ * El número sigue diciendo su zona: `25000` es Morelia igual que `21150`.
+ */
+export const PISO_SUITE = Object.freeze({ contado: 5000, credito: 500 });
+
 export function serieDe(zonaCodigo: string | null | undefined, credito: boolean): SerieClave | null {
   const z = /^([123])0000$/.exec(String(zonaCodigo ?? '').trim())?.[1];
   if (!z) return null;
   return credito
-    ? { tipo: 'credito', zona: z, prefijo: `CR${z}`, digitos: 3, patron: `CR${z}###`, regex: `^CR${z}[0-9]{3}$`, cuenta: `^CR?${z}[0-9]{3}$` }
-    : { tipo: 'contado', zona: z, prefijo: z, digitos: 4, patron: `${z}####`, regex: `^${z}[0-9]{4}$`, cuenta: `^${z}[0-9]{4}$` };
+    ? { tipo: 'credito', zona: z, prefijo: `CR${z}`, digitos: 3, piso: PISO_SUITE.credito, patron: `CR${z}###`, regex: `^CR${z}[0-9]{3}$`, cuenta: `^CR?${z}[0-9]{3}$` }
+    : { tipo: 'contado', zona: z, prefijo: z, digitos: 4, piso: PISO_SUITE.contado, patron: `${z}####`, regex: `^${z}[0-9]{4}$`, cuenta: `^${z}[0-9]{4}$` };
 }
 
 export const enSerie = (serie: SerieClave, clave: string): boolean => new RegExp(serie.regex).test(String(clave ?? '').trim().toUpperCase());
 
-/** El siguiente consecutivo de la serie, sobre TODAS las claves que se le pasen (las 10 bases + las reservadas). */
+/**
+ * El siguiente consecutivo **del bloque de la Suite**, sobre TODAS las claves que se le pasen (las
+ * bases vivas + las reservadas).
+ *
+ * ⛔ **Cuenta sólo de `serie.piso` para arriba** (`[ALC.7.1c]`, D14). Lo de abajo es el consecutivo
+ * de Kepler y se deja correr: que el concentrador siga dando `21151` no afecta a la Suite, que va
+ * en `25000`. Eso es lo que hace imposible —no sólo detectable— que una clave nuestra la reciba
+ * después otro cliente dado de alta en `SC`.
+ */
 export function siguienteClave(serie: SerieClave, existentes: Iterable<string>): { ok: true; clave: string } | { ok: false; motivo: string } {
   const ocupa = new RegExp(serie.cuenta);
-  let max = 0;
+  let max = serie.piso - 1;
   for (const c of existentes) {
     const t = String(c ?? '').trim().toUpperCase();
-    if (ocupa.test(t)) max = Math.max(max, Number(t.slice(-serie.digitos)));
+    if (!ocupa.test(t)) continue;
+    const n = Number(t.slice(-serie.digitos));
+    if (n >= serie.piso) max = Math.max(max, n);
   }
   const n = max + 1;
   const tope = 10 ** serie.digitos - 1;
-  if (n > tope) return { ok: false, motivo: `La serie ${serie.patron} se acabó (${serie.prefijo}${tope} ya existe): hay que decidir la nueva nomenclatura.` };
+  if (n > tope) return { ok: false, motivo: `El bloque ${serie.prefijo}${serie.piso}–${serie.prefijo}${tope} se acabó: hay que decidir el siguiente tramo.` };
   return { ok: true, clave: `${serie.prefijo}${String(n).padStart(serie.digitos, '0')}` };
 }
 

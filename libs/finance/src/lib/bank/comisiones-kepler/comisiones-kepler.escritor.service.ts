@@ -328,6 +328,14 @@ export class ComisionesKeplerEscritorService {
         resultados.push({ ...base, estado: 'apagado', motivo: `La escritura a Kepler de la sucursal ${d.sucursal} está apagada` });
         continue;
       }
+      // ⛔⛔ El MISMO tope del día que respeta `generar`, y por la misma cuenta (`escritosHoy`, que ya mira
+      //    la bitácora de los dos caminos). Una puerta nueva que se salta un límite declarado lo deroga: el
+      //    tope existe para acotar cuánto escribe la Suite en el Kepler de una sucursal en un día, y que al
+      //    otro lado haya una persona apretando un botón no achica ese alcance.
+      if (sw.tope_dia !== null && (await this.escritosHoy(tenantId, d.sucursal, todayMx())) >= sw.tope_dia) {
+        resultados.push({ ...base, estado: 'apagado', motivo: `La sucursal ${d.sucursal} ya alcanzó su tope de ${sw.tope_dia} día(s) de comisiones hoy` });
+        continue;
+      }
       resultados.push(await this.escribirPagosDeFinanzas(tenantId, d, gasto, decision.pagos, decision.total, base)
         .catch((e: unknown) => ({ ...base, estado: 'rechazado' as const, motivo: `Falla inesperada: ${(e as Error)?.message ?? e}` })));
     }

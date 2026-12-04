@@ -105,8 +105,12 @@ async function main(): Promise<void> {
   r.push('');
   if (hoy.sucursales_encendidas.length === 0) {
     r.push('La autorización automática está apagada en todas las sucursales, así que nada pasa solo.');
+  } else if (hoy.sucursales_automaticas.length === 0) {
+    // `[GP.A.5e]` Encendida NO es «autoriza sola»: sin tope del día la condición 6 falla siempre (D-A14). Medido
+    // en prod el 2026-12-03: 8 sucursales encendidas, `tope_dia` NULL en las 9, 0 automáticas de 550 decisiones.
+    r.push(`Encendida en ${hoy.sucursales_encendidas.length} sucursales, pero NINGUNA tiene tope del día: nada pasa solo. Encender el carril habilita la decisión a mano, no la automática.`);
   } else {
-    r.push(`Encendida en ${hoy.sucursales_encendidas.length} sucursales.`);
+    r.push(`Encendida en ${hoy.sucursales_encendidas.length} sucursales, y con tope del día en ${hoy.sucursales_automaticas.length}: sólo esas autorizan solas.`);
     r.push('');
     r.push(...lista(alEmpujar));
   }

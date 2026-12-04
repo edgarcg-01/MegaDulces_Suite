@@ -121,7 +121,10 @@ export const FINANZAS_TABS: PageTab[] = [
   // `[GX.80]` Las cuatro pantallas de Gastos viven en `gastos-tabs.ts`: es la MISMA lista que
   // pinta la barra de pestañas del área y a la que lleva la entrada «Gastos» del menú.
   ...GASTOS_TABS,
-  // `[GX.18]` La pestaña del tablero salió por pedido del usuario. La ruta sigue viva.
+  // `[GX.18]` → `[GZ.5c]` El tablero volvió, pero COMO PESTAÑA DEL ÁREA GASTOS, no como
+  // renglón suelto del menú: lo que el usuario quitó en GX.18 fueron los renglones sueltos,
+  // y GX.80 los reemplazó por una sola entrada «Gastos» con su barra. Edgar, 2026-12-03:
+  // «agrégalo a la barra de gastos, la única forma de acceder es agregando manual la liga».
   {
     label: 'Pregúntale a Maat',
     route: '/finanzas/maat',

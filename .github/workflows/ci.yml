@@ -170,10 +170,10 @@ jobs:
         with:
           fetch-depth: 0   # `nx affected` necesita el historial para el diff base↔head.
 
-      - name: Setup Node 24
+      - name: Setup Node 22
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
           cache: npm
 
       # ── `[CD.3]` EL CUELLO MEDIDO NO ERA EL BUILD ────────────────────────────────────────
@@ -192,7 +192,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: node_modules
-          key: nm-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
+          key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
         # Sólo si el caché falló. El `if` es lo que convierte el caché en tiempo ahorrado.
@@ -229,9 +229,9 @@ jobs:
           path: .nx/cache
           # Clave por SHA: `actions/cache` no reescribe una entrada existente, así que una
           # clave fija se congela en el primer tarball y nunca más incorpora nada nuevo.
-          key: nx-${{ runner.os }}-node24-${{ github.sha }}
+          key: nx-${{ runner.os }}-node22-${{ github.sha }}
           restore-keys: |
-            nx-${{ runner.os }}-node24-
+            nx-${{ runner.os }}-node22-
 
       - name: Derivar SHAs base/head para affected
         uses: nrwl/nx-set-shas@v4
@@ -414,10 +414,10 @@ jobs:
         with:
           fetch-depth: 0   # nx affected necesita el historial para el diff base↔head.
 
-      - name: Setup Node 24
+      - name: Setup Node 22
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
           cache: npm
 
       - name: Derivar SHAs base/head para affected
@@ -431,7 +431,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: node_modules
-          key: nm-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
+          key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
         if: steps.cache-nm.outputs.cache-hit != 'true'
@@ -940,10 +940,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node 24
+      - name: Setup Node 22
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
           cache: npm
 
       # Misma clave EXACTA que `build`: los dos jobs comparten el `node_modules` armado.
@@ -952,7 +952,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: node_modules
-          key: nm-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
+          key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
         if: steps.cache-nm.outputs.cache-hit != 'true'
@@ -1045,7 +1045,8 @@ jobs:
                  libs/finance/src/lib/caja/hoja-gastos.servicio-real.spec.ts \
                  libs/finance/src/lib/goods-receipt-proofs/aprender-alias.servicio-real.spec.ts \
                  libs/finance/src/lib/caos/caos-deposito-cobros.servicio-real.spec.ts \
-                 libs/finance/src/lib/caja/cash-ledger.documentos-real.spec.ts 2>&1 | tee servicio.log; then
+                 libs/finance/src/lib/caja/cash-ledger.documentos-real.spec.ts \
+                 libs/finance/src/lib/expense-comprobaciones/alcance-gastos.servicio-real.spec.ts 2>&1 | tee servicio.log; then
             echo "::error title=Servicio real del corte::$(grep -E 'FAIL|Error|×' servicio.log | head -6 | tr '\n' ' ' | cut -c1-900)"
             exit 1
           fi
@@ -1163,14 +1164,26 @@ jobs:
       DATABASE_URL_NEW_RUNTIME: postgresql://app_runtime:app_runtime@localhost:5432/postgres_platform
       ENABLE_MULTITENANT: 'true'
       NX_DAEMON: 'false'
+      # ⭐ `[OBS.0.4]` Sin esto, toda suite que cargue un servicio REAL con ts-node muere al
+      # instanciarlo: `requireJwtSecret()` **lanza a propósito** cuando falta (`[AUTHZ-HARD]`), que es
+      # la decisión correcta —el fallback viejo convertía "olvidé el secreto" en "sin autenticación"—
+      # pero acá no había ninguno. *Medido en la corrida del 2026-12-03:* **17 bloques** terminaban en
+      # `NO MEDIDO — no se pudo cargar el servicio real con ts-node`, o sea que el job informaba
+      # "no medido" sobre código que sí se podía medir, por una variable de una línea.
+      #
+      # ⛔ NO es una credencial y no va como secreto de GitHub: la base de este job es efímera y nadie
+      # firma nada que salga del runner. Escribirlo acá lo hace reproducible —quien corra el runner en
+      # su máquina usa el mismo— y deja a la vista que es de juguete. Lo único que NO puede ser es el
+      # default público del repo (`super_secret_dev_key_change_in_prod`), que la propia guarda rechaza.
+      JWT_SECRET: 'ci-only-no-firma-nada-fuera-del-runner-de-github-actions-64b'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node 24
+      - name: Setup Node 22
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
           cache: npm
 
       - name: Cache de node_modules (clave exacta por package-lock)
@@ -1178,7 +1191,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: node_modules
-          key: nm-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
+          key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
         if: steps.cache-nm.outputs.cache-hit != 'true'

@@ -322,7 +322,12 @@ function payload(extra = {}) {
       const w2 = await s.escribirEnKepler(k.solicitud.id, actor());
       ok(dobleKepler.reservas.at(-1).reservada === '29991', 'reintento: el adaptador recibe la clave ya reservada (no inventa otra)', dobleKepler.reservas.at(-1));
       ok(!!w2.kepler?.escrita_el && w2.kepler.clave === '29991', 'reintento completo → escrita en las 10 bases', w2.kepler);
-      ok(/Ya está en las 10 bases/.test((await s.planKepler(k.solicitud.id, actor())).bloqueo_escritura || ''), 'escrita: el plan ya no ofrece escribirla otra vez');
+      // ⛔ `[ALC.7.1b]` Se verifica la CONDUCTA (hay bloqueo y nombra la clave), no el rótulo: esta
+      // aserción buscaba el literal «Ya está en las 10 bases» y quedó muerta el 2026-12-03, cuando
+      // el mensaje pasó a «Ya está en Kepler con la clave …» porque ya no son diez bases (el
+      // concentrador sale `omitida`). Nadie lo vio: la suite no arrancaba por `JWT_SECRET`.
+      const bloq = (await s.planKepler(k.solicitud.id, actor())).bloqueo_escritura || '';
+      ok(bloq !== '' && bloq.includes('29991'), 'escrita: el plan ya no ofrece escribirla otra vez, y dice con qué clave', bloq);
       ok(await status(() => s.escribirEnKepler(k.solicitud.id, actor())) === 409, 'NEGATIVA: escribirla dos veces → 409');
       ok(await status(() => s.cancelar(k.solicitud.id, 'ya no la quiero')) === 409, 'NEGATIVA: lo que ya está en Kepler no se cancela desde la Suite');
 

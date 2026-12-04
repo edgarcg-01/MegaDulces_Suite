@@ -156,7 +156,7 @@ export function polizaDelGasto(d: DiaComision): { cuenta: string; lado: 'Cargo' 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /** De quién depende el montón. ⛔ `sucursal` NO es trabajo nuestro: se espera, no se empuja. */
-export type MontonComisiones = 'suite' | 'finanzas' | 'sucursal' | 'revisar';
+export type MontonComisiones = 'suite' | 'finanzas' | 'sucursal' | 'revisar' | 'cerrados' | 'todas';
 
 export interface RepartoComisiones {
   /** El universo que declara la API para la ventana. */
@@ -187,11 +187,12 @@ export function repartoDeComisiones(p: PropuestaComisiones): RepartoComisiones {
  */
 export function segmentosDeComisiones(x: RepartoComisiones): MetricStripItem[] {
   const s: MetricStripItem[] = [
-    { label: 'La Suite los escribe', value: x.suite, format: 'number', tone: 'brand' },
-    { label: 'Finanzas los termina', value: x.finanzas, format: 'number', tone: 'warn' },
-    { label: 'Esperan a la sucursal', value: x.sucursal, format: 'number', tone: 'muted' },
-    { label: 'Hay que mirarlos', value: x.revisar, format: 'number', tone: 'bad' },
-    { label: 'Ya cerrados', value: x.cerrados, format: 'number', tone: 'ok' },
+    // `[CB.62.19]` Cada segmento lleva su `drill`: el número y su lista son el mismo objeto (Q.4).
+    { label: 'La Suite los escribe', value: x.suite, format: 'number', tone: 'brand', drill: 'suite' },
+    { label: 'Finanzas los termina', value: x.finanzas, format: 'number', tone: 'warn', drill: 'finanzas' },
+    { label: 'Esperan a la sucursal', value: x.sucursal, format: 'number', tone: 'muted', drill: 'sucursal' },
+    { label: 'Hay que mirarlos', value: x.revisar, format: 'number', tone: 'bad', drill: 'revisar' },
+    { label: 'Ya cerrados', value: x.cerrados, format: 'number', tone: 'ok', drill: 'cerrados' },
   ];
   if (x.sin_clasificar) s.push({ label: 'Sin clasificar', value: x.sin_clasificar, format: 'number', tone: 'default' });
   return s;
@@ -223,12 +224,35 @@ export interface FilaTrabajo {
   falta: string;
   /** El día, si lo hay, para abrir su detalle al lado. */
   dia: DiaComision | null;
+  /**
+   * `[CB.62.23]` **Las cuentas de sus cargos**, para rotularlas enteras y para poder filtrar por
+   * ellas. ⛔ Un día casi siempre tiene UNA, pero no se asume: si tiene dos, el rótulo las dice
+   * las dos en vez de elegir una y callar la otra.
+   */
+  cuentas: string[];
+}
+
+/** Las cuentas distintas de un puñado de cargos, en orden estable. */
+export function cuentasDeCargos(cs: readonly CargoComision[]): string[] {
+  return [...new Set(cs.map((c) => (c.cuenta ?? '').trim()).filter(Boolean))].sort();
+}
+
+/**
+ * `[CB.62.23]` **El banco con su cuenta: «BBVA» es un banco, «BBVA 4176» es una cuenta** (Edgar,
+ * 2026-12-03). El detalle del día decía sólo el banco, y con seis cuentas en la ventana eso no
+ * alcanza para saber de cuál se está hablando ni para ir a buscarla al Cuadre de tres vías.
+ */
+export function bancoConCuenta(banco: string, cuentas: readonly string[]): string {
+  const b = (banco ?? '').trim();
+  if (!cuentas.length) return b;
+  const cs = cuentas.length <= 2 ? cuentas.join(' y ') : `${cuentas.slice(0, 2).join(', ')} y ${cuentas.length - 2} más`;
+  return b ? `${b} ${cs}` : cs;
 }
 
 const filaDeDia = (d: DiaComision, falta: string, cs: readonly CargoComision[]): FilaTrabajo => ({
   clave: `d|${d.sucursal}|${d.dia_venta}|${d.acreedor}`, sucursal: d.sucursal, banco: d.banco, cuenta: null,
   fecha: d.dia_venta, cargos: cs.length, total: cs.reduce((s, c) => s + cent(c.importe), 0) / 100,
-  venta: d.venta ?? null, tasa: tasaDelDia(d), falta, dia: d,
+  venta: d.venta ?? null, tasa: tasaDelDia(d), falta, dia: d, cuentas: cuentasDeCargos(cs),
 });
 
 /**
@@ -248,14 +272,110 @@ export function trabajoDeComisiones(p: PropuestaComisiones, monton: MontonComisi
         clave: `e|${f.banco}|${f.cuenta}`, sucursal: null, banco: f.banco, cuenta: f.cuenta, fecha: f.desde,
         cargos: f.cargos, total: f.total, venta: null, tasa: null,
         falta: `${f.depositos} ${f.depositos === 1 ? 'depósito' : 'depósitos'} sin capturar en Kepler`, dia: null,
+        cuentas: f.cuenta ? [f.cuenta] : [],
       }));
     case 'revisar':
       return v.revisar.map((f) => ({
         clave: f.clave, sucursal: f.sucursal, banco: f.banco, cuenta: f.cuenta, fecha: f.fecha,
         cargos: f.cargos, total: f.total, venta: f.dia?.venta ?? null, tasa: f.dia ? tasaDelDia(f.dia) : null,
         falta: f.motivo, dia: f.dia,
+        cuentas: f.dia ? cuentasDeCargos(f.dia.cargos) : (f.cuenta ? [f.cuenta] : []),
       }));
+    // `[CB.62.19]` Los dos que faltaban: lo ya cerrado y el universo entero.
+    case 'cerrados':
+      return cerradosDeComisiones(p);
+    case 'todas':
+      return todasLasComisiones(p);
   }
+}
+
+
+/**
+ * `[CB.62.19]` ⛔⛔ **Lo que la barra cuenta, la lista lo tiene que poder abrir.**
+ *
+ * El rediseño de `[CB.62.15]` dejó cuatro montones de TRABAJO y ninguno para los cargos ya cerrados en
+ * Kepler. La barra los contaba —944 de 1,234 el 2026-12-03— y **no había manera de verlos**: el número
+ * más grande de la pantalla era el único inalcanzable. Es la ley 0 del estándar («todo lo que importa se
+ * puede alcanzar») rota por el propio rediseño que la invocaba, y lo encontró Edgar, no una compuerta.
+ */
+
+/** Qué le pasa a este día, en una frase, para la lista completa. */
+function fraseDelDia(d: DiaComision): string {
+  const faltan = sinPago(d.cargos).length;
+  switch (d.estado) {
+    case 'lista': return 'listo: lo escribe la Suite';
+    case 'ya_en_kepler': return 'cerrado: todos sus cargos tienen su pago en Kepler';
+    case 'parcial': return d.motivos.join(' · ') || (faltan ? `${faltan} ${faltan === 1 ? 'cargo' : 'cargos'} sin su pago` : 'capturado en Kepler');
+    case 'rechazada': return d.motivos.join(' · ') || 'hay que mirarlo';
+  }
+}
+
+const filaCerrada = (
+  clave: string, x: { sucursal: string | null; banco: string; cuenta: string | null; fecha: string; dia: DiaComision | null },
+  cs: readonly CargoComision[],
+): FilaTrabajo => ({
+  clave, sucursal: x.sucursal, banco: x.banco, cuenta: x.cuenta, fecha: x.fecha,
+  cargos: cs.length, total: cs.reduce((s, c) => s + cent(c.importe), 0) / 100,
+  venta: x.dia?.venta ?? null, tasa: x.dia ? tasaDelDia(x.dia) : null,
+  falta: `ya en Kepler (${[...new Set(cs.map((c) => c.kepler_pago).filter(Boolean))].slice(0, 3).join(', ') || 'con su pago'})`,
+  dia: x.dia,
+  cuentas: cuentasDeCargos(cs).length ? cuentasDeCargos(cs) : (x.cuenta ? [x.cuenta] : []),
+});
+
+/**
+ * Los cargos que YA tienen su pago en Kepler, dondequiera que vivan.
+ *
+ * ⛔ Recorre las TRES fuentes —días, bloques por revisar y huérfanos—, no sólo los días con estado
+ * `ya_en_kepler`. Medido el 2026-12-03: por estado son **806** cargos y la barra dice **944**; un
+ * «Cerrados» construido por estado habría mostrado 806 bajo un rótulo que promete 944, que es
+ * exactamente el defecto que esta entrega repara. El spec lo ancla: la suma tiene que dar `cerrados`.
+ */
+export function cerradosDeComisiones(p: PropuestaComisiones): FilaTrabajo[] {
+  const conPago = (cs: readonly CargoComision[]): CargoComision[] => cs.filter((c) => !!c.kepler_pago);
+  const filas: FilaTrabajo[] = [];
+  for (const d of p.dias) {
+    const cs = conPago(d.cargos);
+    if (cs.length) filas.push(filaCerrada(`d|${d.sucursal}|${d.dia_venta}|${d.acreedor}`,
+      { sucursal: d.sucursal, banco: d.banco, cuenta: null, fecha: d.dia_venta, dia: d }, cs));
+  }
+  for (const b of p.por_revisar) {
+    const cs = conPago(b.cargos);
+    if (cs.length) filas.push(filaCerrada(`b|${b.deposito.id}`,
+      { sucursal: null, banco: b.deposito.banco, cuenta: b.deposito.cuenta, fecha: b.deposito.fecha, dia: null }, cs));
+  }
+  for (const c of p.huerfanos) {
+    if (c.kepler_pago) filas.push(filaCerrada(`h|${c.id}`,
+      { sucursal: null, banco: '', cuenta: c.cuenta, fecha: c.fecha, dia: null }, [c]));
+  }
+  return filas.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.total - a.total);
+}
+
+/**
+ * ⭐ **Todas las comisiones de la ventana, una fila por cosa y sin repetir.**
+ *
+ * ⛔ No es la unión de los montones: un día `parcial` aparecería dos veces —una por sus cargos sin pago
+ * y otra por los pagados— y dos renglones con la misma sucursal y la misma fecha se leen como un dato
+ * duplicado. Acá cada día, cada bloque y cada huérfano salen **una vez, con TODOS sus cargos**, así que
+ * la columna «Cargos» suma el universo entero.
+ */
+export function todasLasComisiones(p: PropuestaComisiones): FilaTrabajo[] {
+  const filas: FilaTrabajo[] = [
+    ...p.dias.map((d) => filaDeDia(d, fraseDelDia(d), d.cargos)),
+    ...p.por_revisar.map((b) => ({
+      clave: `b|${b.deposito.id}`, sucursal: null, banco: b.deposito.banco, cuenta: b.deposito.cuenta,
+      fecha: b.deposito.fecha, cargos: b.cargos.length,
+      total: b.cargos.reduce((s, c) => s + cent(c.importe), 0) / 100, venta: null, tasa: null,
+      falta: b.espera ? 'esperando a que la sucursal capture el depósito' : b.motivo, dia: null,
+      cuentas: cuentasDeCargos(b.cargos).length ? cuentasDeCargos(b.cargos) : (b.deposito.cuenta ? [b.deposito.cuenta] : []),
+    })),
+    ...p.huerfanos.map((c) => ({
+      clave: `h|${c.id}`, sucursal: null, banco: '', cuenta: c.cuenta, fecha: c.fecha, cargos: 1,
+      total: c.importe, venta: null, tasa: null,
+      falta: c.kepler_pago ? `ya en Kepler (${c.kepler_pago})` : 'cargo de tarjeta sin el depósito de su terminal antes en la descarga',
+      dia: null, cuentas: cuentasDeCargos([c]),
+    })),
+  ];
+  return filas.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.total - a.total);
 }
 
 /**
@@ -270,7 +390,9 @@ export function montonInicial(p: PropuestaComisiones): MontonComisiones {
   if (r.gasto_capturado_sin_pago) return 'finanzas';
   if (r.por_revisar) return 'revisar';
   if (r.esperando_sucursal) return 'sucursal';
-  return 'suite';
+  // `[CB.62.19]` Sin trabajo en ningún montón, abre en «Todas»: antes abría en un 'suite' vacío, que es
+  // una pantalla diciendo «no hay nada» cuando sí hay — sólo que todo está cerrado.
+  return 'todas';
 }
 
 /**
@@ -286,6 +408,9 @@ export function filtrosDeComisiones(): { label: string; value: MontonComisiones 
     { label: 'Finanzas los termina', value: 'finanzas' },
     { label: 'Esperan a la sucursal', value: 'sucursal' },
     { label: 'Hay que mirarlos', value: 'revisar' },
+    // `[CB.62.19]` Lo cerrado y el universo entero: antes la barra los contaba y no se podían abrir.
+    { label: 'Ya cerrados', value: 'cerrados' },
+    { label: 'Todas', value: 'todas' },
   ];
 }
 
@@ -296,6 +421,8 @@ export function vacioDelMonton(m: MontonComisiones): string {
     case 'finanzas': return 'Finanzas no dejó ningún gasto a medias.';
     case 'sucursal': return 'Ninguna sucursal debe capturar un depósito.';
     case 'revisar': return 'Nada que mirar: la Suite pudo clasificar todos los cargos.';
+    case 'cerrados': return 'Todavía ninguna comisión de esta ventana tiene su pago en Kepler.';
+    case 'todas': return 'La descarga del banco no trae comisiones de terminal en esta ventana.';
   }
 }
 
@@ -332,4 +459,194 @@ export function textoDelEnlace(cargos: readonly CargoComision[]): string {
 /** De dónde viene el acceso directo, para que la ventana del libro no se lea como «el libro entero». */
 export function origenDelEnlace(sucursal: string, fecha: string): string {
   return `comisiones de la sucursal ${sucursal}, venta del ${fecha}`;
+}
+
+/**
+ * `[CB.62.11b]` **La acción del montón que estás viendo.** Una sola banda, una sola acción.
+ *
+ * ⛔ No se ponen los dos botones juntos: «escribir los días listos» y «terminar los gastos de Finanzas»
+ * escriben cosas distintas en Kepler, y dos acciones que escriben lado a lado es lo que Von Restorff
+ * prohíbe — la que importa deja de destacar. Cada una vive en su montón, que es donde está el trabajo
+ * que la explica.
+ */
+export interface AccionDelMonton {
+  /** `suite` escribe solicitud + gasto + pagos; `finanzas` sólo los pagos que faltan. */
+  tipo: 'suite' | 'finanzas';
+  /** La frase de la izquierda: cuánto y sobre qué. */
+  texto: string;
+  /** El rótulo del botón. Corto, sin explicar. */
+  boton: string;
+  /** `false` cuando no hay nada que hacer: el botón se ve y no se puede apretar. */
+  habilitado: boolean;
+}
+
+/** El importe en pesos para las frases de acción (el `currency` de Angular vive en la plantilla). */
+function pesos(n: number): string {
+  return `$${Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function accionDelMonton(p: PropuestaComisiones | null, monton: MontonComisiones): AccionDelMonton | null {
+  if (!p?.medido) return null;
+  if (monton === 'suite') {
+    const dias = vistaDeComisiones(p).listos.length;
+    return {
+      tipo: 'suite', habilitado: !!p.resumen.listos,
+      texto: `${pesos(p.resumen.monto_listo)} en ${dias} ${dias === 1 ? 'día de venta' : 'días de venta'}, listos para escribir.`,
+      boton: 'Generar en Kepler',
+    };
+  }
+  if (monton === 'finanzas') {
+    const dias = vistaDeComisiones(p).medias.length;
+    return {
+      tipo: 'finanzas', habilitado: !!dias,
+      texto: `${dias} ${dias === 1 ? 'gasto que Finanzas capturó' : 'gastos que Finanzas capturó'} y dejó sin pagar.`,
+      boton: 'Ver cuáles se pueden terminar',
+    };
+  }
+  return null;
+}
+
+/**
+ * `[CB.62.11b]` **El resumen de la corrida en seco, en una frase que no miente.**
+ *
+ * ⛔ Nunca binario: una corrida que acepta 27 y niega 29 no es «listo» ni «falló». Y el rótulo del botón
+ * que escribe lleva el número MEDIDO, no una promesa: quien lo aprieta ya sabe cuántos documentos van.
+ */
+export function resumenDelSeco(
+  r: { candidatos: number; resultados: readonly { estado: string; total?: number }[] } | null,
+): string {
+  if (!r) return '';
+  const ok = r.resultados.filter((x) => x.estado === 'en_seco');
+  const no = r.candidatos - ok.length;
+  const monto = ok.reduce((s, x) => s + cent(x.total ?? 0), 0) / 100;
+  if (!ok.length) return `Ninguno de los ${r.candidatos} se puede terminar: cada uno dice su motivo abajo.`;
+  return `${ok.length} de ${r.candidatos} se pueden terminar, por ${pesos(monto)}.` +
+    (no ? ` Los otros ${no} no, y dicen por qué.` : '');
+}
+
+/** Cuántos gastos aceptó la corrida en seco: es lo que va en el rótulo del botón que escribe. */
+export function cuantosSeTerminan(r: { resultados: readonly { estado: string }[] } | null): number {
+  return r ? r.resultados.filter((x) => x.estado === 'en_seco').length : 0;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * `[CB.62.23]` Filtros de la lista de trabajo (Edgar, 2026-12-03: *«pongamos filtros para mejorar
+ * la accesibilidad a la información y la búsqueda»*).
+ *
+ * ⭐ **Lo que lo motivó, medido ese día contra prod** (ventana de 14 días, 672 cargos): la lista
+ * «Todas» trae **183 renglones** de **8 sucursales**, **6 cuentas** y **18 días**, y «Ya cerrados»
+ * otros 58. Encontrar un día concreto —el que alguien pregunta por teléfono— era recorrer la tabla
+ * con los ojos: el único control era el montón.
+ *
+ * ⛔ **Lo que NO se agregó, a propósito: un rango de fechas.** La ventana la fija la API (los
+ * últimos 14 días de la descarga) y un selector de fechas prometería traer lo que no está — un
+ * control que miente sobre su alcance es peor que no tenerlo. La fecha se busca como texto, en sus
+ * dos escrituras (`02/12` y `2026-12-02`), que es como la gente la dice.
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** Lo que el filtro tiene puesto. Las tres vacías = sin filtro, y eso no es un caso especial. */
+export interface FiltroComisiones { q: string; sucursal: string; cuenta: string }
+
+export const FILTRO_COMISIONES_VACIO: FiltroComisiones = { q: '', sucursal: '', cuenta: '' };
+
+/** ¿Hay algún filtro puesto? Decide si se ofrece el «quitar filtros» y cómo se explica un vacío. */
+export function hayFiltroDeComisiones(f: FiltroComisiones): boolean {
+  return !!(f.q.trim() || f.sucursal || f.cuenta);
+}
+
+/**
+ * El texto donde se busca una fila. ⛔ Lleva **todas las escrituras del mismo dato** —el código de
+ * la sucursal y su nombre, la fecha ISO y la de pantalla, el banco y su cuenta—, porque la gente
+ * teclea cualquiera de las dos y un buscador que sólo conoce una se lee como «no existe».
+ */
+export function textoBuscableDeFila(f: FilaTrabajo, nombreDeSucursal: (c: string | null) => string): string {
+  const [a, m, d] = f.fecha ? f.fecha.split('-') : ['', '', ''];
+  const fechas = f.fecha ? `${f.fecha} ${d}/${m}/${a} ${d}/${m} ${d}-${m}` : '';
+  return [
+    f.sucursal ?? '', f.sucursal ? nombreDeSucursal(f.sucursal) : '',
+    f.banco, f.cuentas.join(' '), f.cuenta ?? '',
+    fechas, f.falta, f.total.toFixed(2),
+  ].join(' ');
+}
+
+/** Las sucursales y las cuentas que ESTÁN en la lista. Un filtro que ofrece lo que no hay miente. */
+export function opcionesDeComisiones(
+  filas: readonly FilaTrabajo[], nombreDeSucursal: (c: string | null) => string,
+): { sucursales: { label: string; value: string }[]; cuentas: { label: string; value: string }[] } {
+  const sucs = [...new Set(filas.map((f) => f.sucursal).filter((s): s is string => !!s))].sort();
+  /**
+   * ⛔ La llave es la CUENTA sola, no «banco + cuenta». Un huérfano llega sin banco (`banco: ''`)
+   * y agrupando por el par salían DOS opciones para la misma cuenta —«BBVA 4885» y «4885»—, que
+   * en un selector se leen como dos cuentas distintas. El banco se toma del primer renglón que
+   * lo tenga; el rótulo nombra la cuenta, y la cuenta es una sola.
+   */
+  const bancoDe = new Map<string, string>();
+  for (const f of filas) for (const c of f.cuentas) if (!bancoDe.get(c) && f.banco) bancoDe.set(c, f.banco);
+  const ctas = [...new Set(filas.flatMap((f) => f.cuentas))].sort();
+  return {
+    sucursales: sucs.map((s) => ({ label: nombreDeSucursal(s), value: s })),
+    cuentas: ctas.map((c) => ({ label: bancoConCuenta(bancoDe.get(c) ?? '', [c]), value: c })),
+  };
+}
+
+/**
+ * La lista con el filtro puesto. ⛔ **No reordena**: el orden lo decide el montón, y que filtrar
+ * además reacomode obliga a volver a ubicarse cada vez que se teclea una letra.
+ */
+export function filtrarComisiones(
+  filas: readonly FilaTrabajo[], f: FiltroComisiones,
+  nombreDeSucursal: (c: string | null) => string,
+  coincide: (texto: string, consulta: string) => boolean,
+): FilaTrabajo[] {
+  return filas.filter((x) =>
+    (!f.sucursal || x.sucursal === f.sucursal) &&
+    (!f.cuenta || x.cuentas.includes(f.cuenta)) &&
+    coincide(textoBuscableDeFila(x, nombreDeSucursal), f.q));
+}
+
+/**
+ * ⛔⛔ **Un vacío por filtro NO se dice igual que un vacío por falta de trabajo.** «Finanzas no
+ * dejó ningún gasto a medias» con un filtro puesto es una afirmación falsa sobre el negocio: lo
+ * que no hay es con ESE filtro. Medido en esta misma pantalla el 2026-12-03: con 38 renglones en
+ * el montón de Finanzas, cualquier búsqueda sin coincidencias habría dicho que no hay trabajo.
+ */
+export function vacioFiltradoDeComisiones(total: number, m: MontonComisiones, vacioBase: (m: MontonComisiones) => string): string {
+  return total
+    ? `Ninguno de los ${total} renglones de este montón coincide con lo que buscas. Quita el filtro para verlos todos.`
+    : vacioBase(m);
+}
+
+/**
+ * `[CB.62.23]` **El periodo del Cuadre de tres vías para este día.**
+ *
+ * ⛔ Sale de la fecha de los CARGOS, no del día de venta: el cuadre compara lo que movió el banco,
+ * y el banco cobra la comisión uno o más días después de la venta (medido: de 0 a 5). Un día de
+ * venta del 30 de noviembre con sus cargos el 1 de diciembre se cuadra en **diciembre**; llevar al
+ * mes de la venta abriría un periodo donde esos renglones no están y se leería como que faltan.
+ * `null` = el día no tiene cargos con fecha, y entonces no hay a dónde llevar a nadie.
+ */
+export function periodoDelCuadre(d: DiaComision): string | null {
+  const fechas = d.cargos.map((c) => c.fecha).filter(Boolean).sort();
+  return fechas.length ? fechas[0].slice(0, 7) : null;
+}
+
+/** ¿Los cargos de este día caen en dos meses? Entonces el cuadre sólo muestra una parte, y se dice. */
+export function cargosEnDosMeses(d: DiaComision): boolean {
+  return new Set(d.cargos.map((c) => (c.fecha ?? '').slice(0, 7)).filter(Boolean)).size > 1;
+}
+
+/**
+ * `[CB.62.23]` A qué cuenta llevar en el Cuadre de tres vías. Una sola cuenta por día en lo medido
+ * (227 de 227 comparten banco); si un día tuviera dos, se lleva a la del primer cargo y el rótulo
+ * del botón ya dijo cuáles son, para que nadie crea que vio las dos.
+ */
+export function cuentaDelCuadre(d: DiaComision): string | null {
+  const cs = cuentasDeCargos(d.cargos);
+  return cs.length ? cs[0] : null;
+}
+
+/** El día del banco al que se filtra el detalle del cuadre: el del primer cargo. */
+export function diaDelCuadre(d: DiaComision): string | null {
+  const fechas = d.cargos.map((c) => c.fecha).filter(Boolean).sort();
+  return fechas.length ? fechas[0] : null;
 }

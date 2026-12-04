@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 64 KB, 688 líneas, 24 secciones.
+> **Índice navegable** — 64 KB, 689 líneas, 24 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -30,7 +30,7 @@
 | 543 | 577 | 5 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
 | 578 | 667 | 11 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
 | 668 | 716 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
-| 717 | 724 | 1 | Bitácora |
+| 717 | 725 | 2 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa
@@ -718,6 +718,7 @@ Lo midió la capa 3: **11 decisiones humanas por inventario**, más los **testig
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-03 | **Auditoría del proceso** ([anexo](FASE_ICR_ANEXO_AUDITORIA_DE_PROCESO_2026-12-03.md)): las compuertas de este plan (§12.4 capas en orden y archivo compartido en serie, §14.1 la red primero, §14.3 tandas T0→T4, l.625 nada se suelta antes del conteo, CIERRE en febrero) **no se ejercieron**: el plan se construyó entero la noche del 1-dic y se usó en Yurécuaro el 2-dic. Doce patrones de error de ingeniería con evidencia y once cambios de proceso con criterio verificable | Claude, pedido por Edgar |
 | 2026-12-01 | **Capa 2 escrita** (§14) sobre tres análisis de brecha contra `origin/main` `a60facf67`: ~40 piezas se conservan, 15 se mejoran, 3 se reemplazan; faltan las etapas 1–3 y 5–7. Cinco principios de orden (red de seguridad, compuerta antes del cero, foto aparte, sólo folios totales, Kepler con fecha del corte), cinco tandas T0–T4 y ocho conflictos con el piloto resueltos por el PM (K1–K8). Edgar delegó la conducción de la fase: *«tú eres el PM… sólo consúltame en caso de preguntas muy complejas»* | Claude (PM) |
 | 2026-12-01 | **Capa 1: qué se busca, etapa por etapa.** Edgar pidió partir del resumen de la investigación (etapas 0–8 del inventario) y expandir después con capas de desarrollo, usuarios e interfaces, y diseño por usuario. Cada etapa con su qué se busca, técnicas con fuente, cifras del análisis y criterio de terminado. La versión anterior, organizada por fases de construcción, se reutilizará en la capa 2 | Claude, pedido por Edgar |
 | 2026-12-01 | Análisis de línea base A1–A9 generado contra prod; D-Z1 (adoptar el cuadre a cero) firmada por Edgar | Claude, pedido por Edgar |

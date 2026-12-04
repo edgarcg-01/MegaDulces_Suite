@@ -92,6 +92,26 @@ describe('[GP.A.4] armarBandeja', () => {
     expect(b.pendientes[0].resultado.decision).toBe('bandeja');
     expect(b.pendientes[0].resultado.motivos.map((m) => m.condicion)).toEqual([6]);
     expect(b.sucursales_encendidas).toEqual([]);
+    expect(b.sucursales_automaticas).toEqual([]);
+  });
+
+  /**
+   * `[GP.A.5e]` ⛔ El caso de prod: encendida sin tope. Medido el 2026-12-03, así estaban 8 de las 9 sucursales
+   * —`tope_dia` NULL en las 9— y la pantalla igual rotulaba los pedidos «Pasaría solo». `encendida` sirve para
+   * decidir A MANO desde la Suite (D-A14); autorizar SOLA necesita además el tope, y son dos listas distintas.
+   */
+  it('⛔ encendida SIN tope del día no autoriza sola: queda en `encendidas` pero NO en `automaticas`', () => {
+    const b = armarBandeja(lectura({ carril: [{ sucursal: '08', encendida: true, tope_dia: null }] }), P);
+    expect(b.sucursales_encendidas).toEqual(['08']);
+    expect(b.sucursales_automaticas).toEqual([]);
+    expect(b.pendientes[0].resultado.decision).toBe('bandeja');
+    expect(b.pendientes[0].resultado.motivos.map((m) => m.condicion)).toEqual([6]);
+  });
+
+  it('control positivo: encendida CON tope sí entra en `automaticas`', () => {
+    const b = armarBandeja(lectura({ carril: [{ sucursal: '08', encendida: true, tope_dia: 50 }] }), P);
+    expect(b.sucursales_automaticas).toEqual(['08']);
+    expect(b.pendientes.length + b.aparte.length + b.contado.length).toBeGreaterThan(0);
   });
 
   it('los otros pedidos abiertos suman, sin contar el propio', () => {

@@ -2784,6 +2784,7 @@ export class ComercialService {
     if (p.grupo?.length) params = params.set('grupo', p.grupo.join(','));
     if (p.min_importe) params = params.set('min_importe', String(p.min_importe));
     if (p.mias) params = params.set('mias', 'true');
+    if (p.limit) params = params.set('limit', String(p.limit));
     return this.http.get<ExpenseRequestsReport>(`${this.base}/analytics/expenses/requests`, { params });
   }
   expenseDocument(sucursal: string, doc_tipo: string, folio: string) {
@@ -4924,6 +4925,12 @@ export interface ExpenseRequestsParams {
   min_importe?: number;
   /** Sólo las mías (áreas asignadas al usuario + su propio nombre como solicitante). */
   mias?: boolean;
+  /**
+   * `[GZ.5]` Cuántas filas traer. El servidor acota a 5000 y usa 2000 si no se manda;
+   * la pantalla lo manda explícito para poder comparar lo cargado contra `kpis.total`
+   * —que es un `COUNT(*)` del universo— y declarar el tope en vez de callarlo.
+   */
+  limit?: number;
 }
 export interface ExpenseRequestRow {
   folio: string;
@@ -4956,6 +4963,12 @@ export interface ExpenseRequestsReport {
   rows: ExpenseRequestRow[];
   /** Contra qué resuelve "mío" este usuario. `keys` vacío = no hay con qué resolverlo. */
   mi_scope?: { keys: string[]; areas: number; nombre: string | null };
+  /**
+   * `[GZ.3b]` Qué sucursales alcanza esta persona. `todas` = la empresa entera; `algunas` =
+   * sólo esos códigos; `ninguna` = no se pudo resolver su alcance. La pantalla lo DICE: una
+   * lista acotada que no declara estarlo se lee como «no hubo gastos».
+   */
+  mi_alcance?: { modo: 'todas' | 'algunas' | 'ninguna'; sucursales: string[]; porque: string };
 }
 /** GX.6 — solicitud (XA1501) que originó un gasto (XA1001). */
 export interface ExpenseRequest {

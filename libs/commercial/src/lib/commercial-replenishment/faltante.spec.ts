@@ -58,6 +58,14 @@ describe('[PQ.44] la regla de reorden (D33)', () => {
     expect(SVC).toMatch(/export interface OverstockQuery \{\s+warehouse_id\?: string;\s+warehouse_ids\?: string;/);
   });
 
+  it('⛔ [PQ.173] las camionetas de ruta no entran al desglose por sucursal (sí al agregado GENERAL)', () => {
+    expect(SVC).toContain("if (!general) whFilter += ` AND rp.warehouse_id NOT IN (SELECT id FROM commercial.warehouses WHERE tenant_id = :t AND kind = 'truck')`;");
+    // El filtro va DESPUÉS de armar whFilter (si no, la selección lo pisaría) y lo usan las filas y las columnas.
+    const wb = SVC.slice(SVC.indexOf("const general = q.group === 'general';"));
+    expect(wb.indexOf("kind = 'truck'")).toBeGreaterThan(wb.indexOf('whFilter = ` AND rp.warehouse_id IN'));
+    expect(wb).toMatch(/WHERE \$\{where\}\$\{whFilter\}\s+AND \$\{VIVO_O_FUERA\}/);
+  });
+
   it('⛔ [PQ.169] D49: Pedido pide lo que dice la cobertura — el cumplimiento del proveedor no multiplica', () => {
     // La cantidad cruda termina en la resta del tránsito, sin ningún factor detrás.
     expect(SVC).toContain(`- (\${transitoDescontado('sum(b.transit_eff_cajas)', 'sum(b.transit_cajas)')}))::numeric, 1)\`;`);

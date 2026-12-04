@@ -607,25 +607,29 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/finanzas/pages/finanzas-bancos.component').then(m => m.FinanzasBancosComponent),
         canActivate: [permissionGuard(Permission.FINANCE_BANK_VER)]
       },
-      {
-        path: 'gastos-tablero',
-        loadComponent: () => import('./modules/finanzas/pages/finanzas-solicitudes.component').then(m => m.FinanzasSolicitudesComponent),
-        canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER)]
-      },
+      // `[GZ.5c]` `gastos-tablero` se movió ABAJO, a los hijos del shell de Gastos: estaba
+      // suelta acá, así que la pantalla salía sin la barra de pestañas y sin entrada en
+      // ella — a la única manera de llegar era escribir la URL. La URL no cambia (el shell
+      // tiene `path: ''`), así que los marcadores siguen valiendo.
       // Las tres rutas viejas quedan como redirect: hay enlaces internos, marcadores del
       // equipo y links compartidos apuntando ahí. `solicitudes` conserva sus query params
       // (periodo/etapa/mias/anejas viajan en la URL), y `capturas-sin-folio` aterriza con
-      // su etapa ya elegida — ahora es una etapa más del embudo, no una pantalla aparte.
+      // su bandeja ya elegida — ahora es una bandeja más del tablero, no una pantalla aparte.
+      //
+      // ⛔ `[GZ.5c]` Los dos apuntaban a `/finanzas/gastos`, que desde `[GX.17]` es la
+      // pantalla de CAPTURA y no entiende ninguno de esos parámetros: un marcador de
+      // `solicitudes?etapa=…` aterrizaba en otra pantalla y los perdía en silencio. El
+      // destino correcto es el tablero, que es lo que esas rutas eran.
       {
         path: 'solicitudes',
         redirectTo: ({ queryParams, fragment }) =>
-          inject(Router).createUrlTree(['/finanzas/gastos'], { queryParams, fragment: fragment ?? undefined }),
+          inject(Router).createUrlTree(['/finanzas/gastos-tablero'], { queryParams, fragment: fragment ?? undefined }),
       },
       { path: 'capturar-gasto', pathMatch: 'full', redirectTo: 'gastos' },
       {
         path: 'capturas-sin-folio',
         redirectTo: () =>
-          inject(Router).createUrlTree(['/finanzas/gastos'], { queryParams: { etapa: 'sin_folio' } }),
+          inject(Router).createUrlTree(['/finanzas/gastos-tablero'], { queryParams: { etapa: 'sin_folio' } }),
       },
       {
         path: 'cobranza',
@@ -935,6 +939,17 @@ export const routes: Routes = [
         path: 'mis-gastos',
         loadComponent: () => import('./modules/finanzas/pages/finanzas-mis-gastos.component').then(m => m.FinanzasMisGastosComponent),
         canActivate: [anyPermissionGuard(Permission.FINANCE_EXPENSES_VER, Permission.FINANCE_EXPENSES_CAPTURAR)]
+      },
+      {
+        // `[GX.17]` El tablero de GX.10 NO se borró: quien tiene `FINANCE_EXPENSES_VER` lo usa
+        // para revisar y buscar el ciclo completo de toda la empresa. Dejó de ser lo que sirve
+        // `/finanzas/gastos` (que ahora es sólo captura) y tiene ruta propia.
+        // ⛔ `[GZ.5c]` Vivía FUERA de este shell, así que no tenía barra de pestañas ni figuraba
+        // en ella: la única forma de entrar era escribir la URL a mano (Edgar, 2026-12-03).
+        // Va junto a «Mis gastos» —lo mío / lo de todos— y en el mismo orden que la barra.
+        path: 'gastos-tablero',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-solicitudes.component').then(m => m.FinanzasSolicitudesComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER)]
       },
       {
         // `[PGP.122.10]` Dentro del área de Gastos (antes, hermana suelta): «Registrar o pedir» tiene su pestaña

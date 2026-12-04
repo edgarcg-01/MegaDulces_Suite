@@ -22,8 +22,31 @@ import {
 export const horaMx = (d: Date = new Date()): string =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
 
+/** `[ICR.K8]` Lo que un renglón de entrada o salida le hace al saldo (`kdil`/`kdik`). */
+export interface MovimientoSaldo {
+  tipo: 'entrada' | 'salida';
+  almacen: string;
+  sku: string;
+  cantidad: number;
+  /** Importe a costo (`kdm2.c26` = `kdij.c21`): lo que suma a `kdik.c8` o `kdik.c9`. */
+  importe: number;
+  fecha: string;
+}
+
+/** `[ICR.K8]` El saldo de un SKU en el almacén, leído con candado dentro de la transacción. */
+export interface SaldoKepler {
+  /** `kdil.c4 + c8 − c9`, sin piso: es lo que el programa pone en `kdij.c17`. */
+  existencia: number;
+  /** `kdik.c16`: el costo con que el programa valúa una ENTRADA de inventario físico (19 de 19). */
+  costo: number;
+  /** `(kdik.c7 + c8 − c9) / (c4 + c5 − c6)`: el costo con que valúa una SALIDA (8 de 8). `null` sin existencia. */
+  promedio: number | null;
+}
+
 /** Redondeo a dos decimales, el de Kepler. */
 const r2 = (v: number): number => Math.round(v * 100) / 100;
+/** Cantidades: Kepler guarda 3 decimales en kdil/kdm2 (p. ej. 8.092 kg); redondear a 2 movía 0.002–0.005 de más o de menos. */
+const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 
 /** Número de Kepler (texto con formato) → number. */
 const num = (v: unknown): number => Number(String(v ?? '').replace(/[^0-9.-]/g, '') || 0);
@@ -120,14 +143,39 @@ export class KeplerInventarioSinkAdapter implements KeplerInventoryAdjustmentSin
   }
 
   /**
-   * El único paso que ESCRIBE. Aparte para que el ensayo corra TODO el SQL real contra cada
-   * servidor —plantillas, existencia, costo, tope, folios, tipos— y termine en `ROLLBACK`.
+   * `[ICR.K8]` Escribe TODO lo que deja la captura en el programa de Kepler, dentro de la
+   * transacción abierta: los documentos (`kdm1`/`kdm2`), el kárdex (`kdij`, sólo entrada y salida)
+   * y el saldo (`kdil`, `kdik`).
+   *
+   * ⛔⛔ La base de Kepler no tiene ni un disparador (medido 2026-12-03 en la 04): insertar sólo
+   * `kdm1`/`kdm2` deja los documentos visibles **sin mover una pieza**. Las reglas de abajo salen de
+   * la ingeniería inversa de tres inventarios reales de la 04 (anexo de anatomía §8).
+   *
+   * Aparte de `confirmar` para que el ensayo corra exactamente esto y termine en `ROLLBACK`.
    */
-  protected async confirmar(c: PoolClient, tablas: readonly string[]): Promise<void> {
+  protected async escribir(c: PoolClient, tablas: readonly string[], movs: readonly MovimientoSaldo[]): Promise<void> {
     for (const t of tablas) {
       await c.query(`INSERT INTO md.kdm1 SELECT * FROM _h_${t}`);
       await c.query(`INSERT INTO md.kdm2 SELECT * FROM _l_${t}`);
+      if (t !== 'acta') await c.query(`INSERT INTO md.kdij SELECT * FROM _k_${t}`);
     }
+    for (const m of movs) {
+      // kdil: c8 entradas / c9 salidas (cantidad) · c6 fecha de la última entrada / c7 de la última salida.
+      const l = m.tipo === 'entrada'
+        ? await c.query(`UPDATE md.kdil SET c8 = c8 + $3, c6 = $4 WHERE c1 = $1 AND btrim(c3) = $2`, [m.almacen, m.sku, m.cantidad, m.fecha])
+        : await c.query(`UPDATE md.kdil SET c9 = c9 + $3, c7 = $4 WHERE c1 = $1 AND btrim(c3) = $2`, [m.almacen, m.sku, m.cantidad, m.fecha]);
+      // kdik: c5/c6 cantidades y c8/c9 importes a costo de entradas/salidas · c14/c15 fechas de entrada.
+      const k = m.tipo === 'entrada'
+        ? await c.query(`UPDATE md.kdik SET c5 = c5 + $3, c8 = c8 + $4, c14 = $5, c15 = $5 WHERE c1 = $1 AND btrim(c2) = $2`, [m.almacen, m.sku, m.cantidad, m.importe, m.fecha])
+        : await c.query(`UPDATE md.kdik SET c6 = c6 + $3, c9 = c9 + $4 WHERE c1 = $1 AND btrim(c2) = $2`, [m.almacen, m.sku, m.cantidad, m.importe]);
+      if (l.rowCount !== 1 || k.rowCount !== 1)
+        throw new Error(`Saldo de ${m.sku}: kdil tocó ${l.rowCount} y kdik ${k.rowCount} filas; se esperaba 1 y 1`);
+    }
+  }
+
+  /** El único paso que confirma. El ensayo lo cambia por medir y deshacer. */
+  protected async confirmar(c: PoolClient, tablas: readonly string[], movs: readonly MovimientoSaldo[]): Promise<void> {
+    await this.escribir(c, tablas, movs);
     await c.query('COMMIT');
   }
 
@@ -200,9 +248,9 @@ export class KeplerInventarioSinkAdapter implements KeplerInventoryAdjustmentSin
         // la viva: recalcular contra Kepler vivo borraría lo vendido después del corte.
         const contraFoto = l.diferencia_contra_foto;
         const diferencia = contraFoto != null && Number.isFinite(Number(contraFoto))
-          ? r2(Number(contraFoto))
-          : r2(contado - (existencias.get(sku) ?? 0));
-        const existencia = contraFoto != null ? r2(contado - diferencia) : (existencias.get(sku) ?? 0);
+          ? r3(Number(contraFoto))
+          : r3(contado - (existencias.get(sku) ?? 0));
+        const existencia = contraFoto != null ? r3(contado - diferencia) : (existencias.get(sku) ?? 0);
         diferencias.push({ sku, contado, existencia, diferencia, costo: f.costo });
         filas.push({ sku, nombre: l.nombre, contado, existencia, diferencia });
       }
@@ -218,9 +266,56 @@ export class KeplerInventarioSinkAdapter implements KeplerInventoryAdjustmentSin
         };
       }
 
+      // ⭐ `[ICR.K8]` El saldo de lo que se mueve, CON CANDADO: de aquí salen la existencia de antes
+      // (`kdij.c17`) y el costo de cada renglón, y nadie lo cambia hasta el COMMIT.
+      const conMovimiento = filas.filter((f) => f.diferencia !== 0).map((f) => f.sku);
+      const leidos = conMovimiento.length
+        ? await c.query(
+          `SELECT btrim(l.c3) AS sku, (l.c4 + l.c8 - l.c9)::numeric AS existencia, k.c16::numeric AS costo,
+                  CASE WHEN (k.c4 + k.c5 - k.c6) > 0 THEN (k.c7 + k.c8 - k.c9)::numeric / (k.c4 + k.c5 - k.c6) END AS promedio
+             FROM md.kdil l JOIN md.kdik k ON k.c1 = l.c1 AND btrim(k.c2) = btrim(l.c3)
+            WHERE l.c1 = $1 AND btrim(l.c3) = ANY($2)
+              FOR UPDATE OF l, k`, [suc.valor, conMovimiento])
+        : { rows: [] as Record<string, unknown>[] };
+      const saldos = new Map<string, SaldoKepler>();
+      const repetidos = new Set<string>();
+      for (const r of leidos.rows as Record<string, unknown>[]) {
+        const sku = String(r.sku);
+        if (saldos.has(sku)) repetidos.add(sku);
+        saldos.set(sku, { existencia: num(r.existencia), costo: num(r.costo), promedio: r.promedio == null ? null : Number(r.promedio) });
+      }
+      const sinSaldo = conMovimiento.filter((s) => !saldos.has(s));
+      if (sinSaldo.length || repetidos.size) {
+        await c.query('ROLLBACK');
+        return {
+          estado: 'rechazada', diferencias, costo_no_confirmado: true,
+          motivo: sinSaldo.length
+            ? `Kepler (sucursal ${suc.valor}) no tiene existencia ni valuación (kdil/kdik) de ${sinSaldo.length} SKU(s) que se mueven: ${sinSaldo.slice(0, 5).join(', ')}`
+            : `Kepler (sucursal ${suc.valor}) tiene más de una fila de saldo para: ${[...repetidos].slice(0, 5).join(', ')}`,
+        };
+      }
+
       const reparto = repartirDiferencias(filas);
       const costoDe = (sku: string) => ficha.get(sku)?.costo ?? 0;
       const unidadDe = (sku: string) => ficha.get(sku)?.unidad ?? '';
+      /**
+       * `[ICR.K8]` El costo del renglón como lo pone el programa (anexo de anatomía §8):
+       * entrada al `kdik.c16` (`c13` = `c26`); salida al PROMEDIO, con `c12` redondeado, `c13` = q×`c12`
+       * y `c26` = q×promedio; el acta al `c16` y sin importe a costo (`c26` = 0, como las tres actas de la 04).
+       */
+      const precio = (tipo: KeplerInventarioDoctipo, f: DiferenciaInventario) => {
+        const cant = cantidadDelRenglon(tipo, f);
+        if (tipo === 'salida') {
+          const s = saldos.get(f.sku)!;
+          const p = s.promedio ?? s.costo;
+          const c12 = r2(p);
+          return { c12, c13: r2(cant * c12), c26: r2(cant * p) };
+        }
+        const c12 = tipo === 'entrada' ? saldos.get(f.sku)!.costo : costoDe(f.sku);
+        const c13 = r2(cant * c12);
+        return { c12, c13, c26: tipo === 'acta' ? 0 : c13 };
+      };
+      const movs: MovimientoSaldo[] = [];
 
       const escritos: Partial<Record<KeplerInventarioDoctipo, KeplerInventarioDocumento>> = {};
       const tablas: KeplerInventarioDoctipo[] = [];
@@ -233,7 +328,8 @@ export class KeplerInventarioSinkAdapter implements KeplerInventoryAdjustmentSin
 
         const d = DOCTIPOS_INVENTARIO[tipo];
         const t = tmpl[tipo]!;
-        const importe = r2(lineas.reduce((s, f) => s + r2(cantidadDelRenglon(tipo, f) * costoDe(f.sku)), 0));
+        // El total del encabezado es la suma de `c13` de los renglones (las 9 actas/entradas/salidas de la 04).
+        const importe = r2(lineas.reduce((s, f) => s + precio(tipo, f).c13, 0));
 
         const h = await c.query(
           `CREATE TEMP TABLE _h_${tipo} ON COMMIT DROP AS
@@ -290,16 +386,53 @@ export class KeplerInventarioSinkAdapter implements KeplerInventoryAdjustmentSin
         for (let i = 0; i < n; i++) {
           const f = lineas[i];
           const cant = cantidadDelRenglon(tipo, f);
-          const costo = costoDe(f.sku);
+          const p = precio(tipo, f);
           // ⭐ `c13 = round(c9 × c12, 2)` — medido en 1,567 de 1,567 renglones del acta (100 %).
           // `c24` del renglón repite la cantidad y `c28` lleva el folio del acta en los
           // movimientos (vacío en el acta), igual que `c11` del encabezado.
+          // `[ICR.K8]` `c26` (importe a costo) se pisa también: clonado, traía el de la plantilla.
           await c.query(
             `UPDATE _l_${tipo} SET c6=$1, c8=$2, c9=$3, c10=$4, c11=$5, c12=$6, c13=$7,
-                                   c17=$8, c24=$3, c28=$9, c32=$10
+                                   c17=$8, c24=$3, c28=$9, c32=$10, c26=$12
               WHERE c7=$11`,
-            [folio, f.sku, cant, f.nombre, unidadDe(f.sku), costo, r2(cant * costo),
-              tipo === 'acta' ? '16' : '0', tipo === 'acta' ? '' : folioActa, e.fecha, i + 1]);
+            [folio, f.sku, cant, f.nombre, unidadDe(f.sku), p.c12, p.c13,
+              tipo === 'acta' ? '16' : '0', tipo === 'acta' ? '' : folioActa, e.fecha, i + 1, p.c26]);
+        }
+
+        // ⭐ `[ICR.K8]` El kárdex: una fila por renglón, clonada de la fila de la plantilla (las 42
+        // columnas de `kdij`, como el programa las deja) y con lo de negocio pisado. Mapa medido en
+        // 2,240 renglones de la 04 (anexo §8). El acta no tiene kárdex.
+        if (tipo !== 'acta') {
+          const kx = await c.query(
+            `CREATE TEMP TABLE _k_${tipo} ON COMMIT DROP AS
+               SELECT t.* FROM (SELECT * FROM md.kdij
+                                 WHERE c1=$1 AND c4=$2 AND c5=$3 AND btrim(c6::text)=$4
+                                   AND btrim(c7::text)=$5 AND btrim(c8::text)=$6
+                                 ORDER BY c9::int LIMIT 1) t,
+                    generate_series(1, $7::int) g`,
+            [suc.valor, d.genero, d.naturaleza, d.grupo, t.serie, t.folio, n]);
+          if (kx.rowCount !== n) {
+            await c.query('ROLLBACK');
+            return { estado: 'rechazada', diferencias, costo_no_confirmado: true, motivo: `El documento plantilla ${coordenadaInventario(tipo)} ${t.folio} no tiene kárdex del que copiar` };
+          }
+          await c.query(
+            `UPDATE _k_${tipo} SET c9 = x.n
+               FROM (SELECT ctid, row_number() OVER () AS n FROM _k_${tipo}) x
+              WHERE _k_${tipo}.ctid = x.ctid`);
+          for (let i = 0; i < n; i++) {
+            const f = lineas[i];
+            const cant = cantidadDelRenglon(tipo, f);
+            const p = precio(tipo, f);
+            const saldo = saldos.get(f.sku)!;
+            await c.query(
+              `UPDATE _k_${tipo} SET c3=$1, c8=$2, c10=$3, c11=$4, c12=$5, c13=$6, c14=$7, c17=$8,
+                                     c19=$9, c21=$13, c22=$10, c29=$11
+                WHERE c9=$12`,
+              [f.sku, folio, e.fecha, cant, unidadDe(f.sku), p.c26,
+                tipo === 'entrada' ? p.c26 : 0, saldo.existencia, folioActa,
+                tipo === 'entrada' ? p.c26 : 0, String(i + 1)[0], i + 1, p.c26]);
+            movs.push({ tipo, almacen: suc.valor, sku: f.sku, cantidad: cant, importe: p.c26, fecha: e.fecha });
+          }
         }
 
         tablas.push(tipo);
@@ -315,7 +448,7 @@ export class KeplerInventarioSinkAdapter implements KeplerInventoryAdjustmentSin
         return { estado: 'rechazada', diferencias, costo_no_confirmado: true, motivo: 'El acta N-A-45 quedó sin renglones: no se escribe un movimiento sin acta que lo explique' };
       }
 
-      await this.confirmar(c, tablas);
+      await this.confirmar(c, tablas, movs);
 
       return {
         estado: 'entregada', diferencias, costo_no_confirmado: true,

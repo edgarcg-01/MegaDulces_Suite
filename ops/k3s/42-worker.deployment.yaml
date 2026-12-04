@@ -190,6 +190,42 @@ spec:
             # ⛔ Va aquí y no con `kubectl set env`: lo que no está en el manifiesto no sobrevive al
             #   siguiente despliegue (pasó dos veces el 2026-10-19 con el autollenado).
             - { name: ENABLE_BANK_RECON_AVISO, value: "true" }
+            # `[CB.62.20]` ⛔⛔ DIAL PROPIO de la escritura de comisiones en el ERP vivo.
+            #   El de arriba (`ENABLE_BANK_RECON_AVISO`) sólo escribe en tablas NUESTRAS; éste hace
+            #   que el MISMO oyente, después de conciliar, escriba en Kepler los días de comisiones
+            #   que ya están listos (solicitud X-A-15 + gasto X-A-10 + un pago X-D-26 por cargo).
+            #   Son dos permisos distintos y por eso son dos banderas: que esté encendido conciliar
+            #   no puede implicar que se escriba en el ERP sin que alguien lo haya pedido.
+            #   ⛔ Sigue sujeto a los cinco candados del escritor (`KEPLER_COMISIONES_TERMINAL`, el
+            #   interruptor por sucursal, su tope del día y la fecha de cambio de manos por cuenta):
+            #   esta bandera no los reemplaza, sólo decide si el oyente lo intenta.
+            #   Cada corrida late en analytics.cron_runs (`comisiones_kepler_auto`), y cero es un
+            #   resultado legítimo: lo normal es que ningún día esté listo.
+            - { name: ENABLE_COMISIONES_AUTO, value: "true" }
+            # `[GP.A.3]` ⛔⛔ EL MOTOR DE AUTORIZACION AUTOMATICA DE PEDIDOS TELEMARK.
+            #   Enciende el OYENTE: al nacer un pedido CREADO (`caja_fuente`) o al cambiar la cartera
+            #   del cliente (`cartera_sucia`), la regla se evalua y lo que manda autorizar SE ESCRIBE
+            #   en Kepler con `automatica = true`, y Credito y cobranza recibe su aviso (GP.A.3.c).
+            #   ⛔ Esta bandera NO alcanza por si sola. Faltan tres candados mas, y los tres estan
+            #   fuera de este archivo a proposito:
+            #     1. `KEPLER_AUTORIZACION_PEDIDOS=encendida` en el secreto `kepler-push` (que el
+            #        adaptador escriba en el ERP). Medido encendido el 2026-12-03.
+            #     2. el renglon `autorizacion` de `commercial.kepler_push_switch` encendido en esa
+            #        sucursal, y
+            #     3. su `tope_dia` con un numero (D-A14: encendida sola habilita autorizar A MANO;
+            #        el automatico necesita ademas el tope). Sin tope, el carril corre, decide y
+            #        NO autoriza nada — por diseno.
+            #   ⭐ Cada pasada deja en el registro que decidio y que escribio, y si no escribio, por
+            #   que. Cero es un resultado legitimo y frecuente.
+            - { name: AUTORIZACION_POR_EVENTO, value: "encendida" }
+            # `[GP.A.3.c]` Correos extra del aviso a Credito y cobranza, separados por coma.
+            #   ⭐ Existe por una cifra: medido el 2026-12-03, de las 14 personas que pueden autorizar
+            #   pedidos, 12 NO tienen correo capturado en `identity.users` — y las DOS de
+            #   `credito_cobranza` son dos de esas 12. Sin este parametro el correo saldria a 2 de 14.
+            #   ⛔ No reemplaza capturar los correos: los rodea, y el aviso sigue diciendo quien no lo
+            #   recibio. El canal PRINCIPAL no es este: es la banda de /finanzas/por-autorizar, que no
+            #   depende del correo de nadie.
+            - { name: AVISO_AUTORIZACION_CORREOS, value: "" }
             # [K.VEC.2] 2026-10-16 - el corpus vectorial se recreo desde cero (pg-rag quedo
             #   vacio en la mudanza a md del 22-sep; ver GOTCHAS §83). Aplicado en el cluster
             #   por Edgar a las 09:57 con `kubectl set env`; este valor es el mismo, para que

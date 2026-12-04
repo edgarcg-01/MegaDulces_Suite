@@ -1,4 +1,4 @@
-import { decidirCorrida, firmaVacia, periodosAEvaluar, periodosDelAviso, textoFirma, type FirmaPeriodo } from './bank-recon-aviso.engine';
+import { decidirCorrida, decidirEscrituraDeComisiones, firmaVacia, periodosAEvaluar, periodosDelAviso, textoFirma, type FirmaPeriodo } from './bank-recon-aviso.engine';
 
 /**
  * `[CB.53]` — Candado del disparador por aviso.
@@ -120,5 +120,44 @@ describe('[CB.79] periodosDelAviso: lo que nombra un aviso de Bancos', () => {
     expect(periodosDelAviso(JSON.stringify({ origen: 'libro' }))).toEqual([]);
     expect(periodosDelAviso(JSON.stringify({ periodos: ['2026-13', '26-08', 7, null, '2026-8'] }))).toEqual([]);
     expect(periodosDelAviso(undefined)).toEqual([]);
+  });
+});
+
+/**
+ * `[CB.62.20]` La Suite escribe sus comisiones al llegar el dato, no por reloj (Edgar, 2026-12-03).
+ *
+ * ⛔ Lo que estas pruebas protegen no es el camino feliz: es que **el dial de conciliar no encienda
+ * la escritura en el ERP**. Son dos permisos distintos y se piden aparte.
+ */
+describe('[CB.62.20] decidirEscrituraDeComisiones', () => {
+  it('⭐ con el dial propio encendido y dato nuevo, escribe', () => {
+    const d = decidirEscrituraDeComisiones({ auto: true, corrioElMotor: true });
+    expect(d.correr).toBe(true);
+    expect(d.motivo).toBe('corre');
+  });
+
+  it('⛔⛔ la prueba negativa que importa: sin su dial NO escribe, aunque la conciliación haya corrido', () => {
+    const d = decidirEscrituraDeComisiones({ auto: false, corrioElMotor: true });
+    expect(d.correr).toBe(false);
+    expect(d.motivo).toBe('apagado');
+    expect(d.detalle).toContain('ENABLE_COMISIONES_AUTO');
+  });
+
+  it('⛔ sin dato nuevo no escribe: no hay comisiones nuevas que escribir', () => {
+    const d = decidirEscrituraDeComisiones({ auto: true, corrioElMotor: false });
+    expect(d.correr).toBe(false);
+    expect(d.motivo).toBe('el_motor_no_corrio');
+  });
+
+  it('⛔ apagado y sin dato: gana el apagado, para que el log diga la causa de fondo', () => {
+    expect(decidirEscrituraDeComisiones({ auto: false, corrioElMotor: false }).motivo).toBe('apagado');
+  });
+
+  it('cada caso trae su detalle: un motivo sin explicación no se puede leer en el log', () => {
+    for (const auto of [true, false]) {
+      for (const corrioElMotor of [true, false]) {
+        expect(decidirEscrituraDeComisiones({ auto, corrioElMotor }).detalle.length).toBeGreaterThan(10);
+      }
+    }
   });
 });

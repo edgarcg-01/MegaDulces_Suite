@@ -60,8 +60,17 @@ class SmtpMailerAdapter implements MailerPort {
     const to = (msg.to || []).map((s) => s.trim()).filter(Boolean);
     if (!to.length) return { ok: false, error: 'sin destinatarios' };
     try {
+      // `[OBS.0.3]` — el nombre visible y el buzón de respuesta salen del ÁREA de quien provoca el aviso
+      // (`identity.outbound_mailboxes`). La dirección de salida sigue siendo la cuenta autenticada: Gmail
+      // la reescribe si no, y un `From` ajeno sin autorizar cae en spam. Quien recibe ve «Contabilidad ·
+      // Mega Dulces» y al contestar le llega a Contabilidad, que es lo que la gente nota.
+      // ⚠️ El nombre se limpia de `"`, `<`, `>` y saltos: son los separadores de la cabecera, y uno
+      // colado parte el `From` en dos (inyección de cabecera).
+      const nombre = String(msg.fromName || '').replace(/["<>\r\n]/g, '').trim();
       await this.transporter.sendMail({
-        from: this.from, to: to.join(', '),
+        from: nombre ? { name: nombre, address: this.from } : this.from,
+        to: to.join(', '),
+        replyTo: msg.replyTo || undefined,
         subject: msg.subject, text: msg.text, html: msg.html,
         // [PQ.3.12] La invitación de calendario: nodemailer la manda como `text/calendar; method=…` (la que el cliente
         // de correo muestra con «Sí / No / Quizás») y además como adjunto `.ics`.

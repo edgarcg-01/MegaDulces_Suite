@@ -46,7 +46,9 @@ propio universo mide su universo, no el del sistema.**
    ⭐ Es **distinta** de `KEPLER_COMISIONES_TERMINAL`, a propósito: encender que la Suite escriba sus propias
    comisiones no debe encender, de paso, pagar el documento de otra persona.
 3. El renglón de la sucursal en `commercial.kepler_push_switch` (`tipo = 'comisiones_terminal'`) tiene que estar
-   `encendida` — es el mismo interruptor que usa `generar`.
+   `encendida` — es el mismo interruptor que usa `generar`, y **el mismo tope del día**: esta puerta no
+   lo deroga. El tope cuenta los días de comisiones que la Suite ya escribió hoy en esa sucursal, con la
+   misma consulta para los dos caminos, así que lo que escriba aquí consume el presupuesto de allá.
 4. El `GRANT` del pago en el Kepler de esa sucursal ya existe desde `[CB.62.4]`
    ([`cb62_comisiones_terminal.sql`](../kepler-grants/cb62_comisiones_terminal.sql)).
 

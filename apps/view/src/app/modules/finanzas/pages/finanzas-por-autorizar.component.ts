@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { firstValueFrom } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { TableModule, Table } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
@@ -7,7 +8,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { ToastModule } from 'primeng/toast';
 import { RouterLink } from '@angular/router';
 import { MessageService } from 'primeng/api';
-import { MOTIVO_MAX, masNuevaPrimero, proximoVencimiento, type AccionDecisionPedido, type BandejaAutorizacion, type DecisionVigente, type PedidoPorAutorizar } from '@megadulces/contracts';
+import { MOTIVO_MAX, masNuevaPrimero, proximoVencimiento, type AccionDecisionPedido, type BandejaAutorizacion, type DecisionVigente, type PedidoAutorizadoSolo, type PedidoPorAutorizar } from '@megadulces/contracts';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
@@ -41,6 +42,17 @@ export function motivosDelCliente(p: PedidoPorAutorizar) {
   return m;
 }
 
+/**
+ * `[GP.A.5e]` Lo que falló del lado del SISTEMA, no del cliente: la frescura (5) y el carril (6).
+ *
+ * ⛔ No se tiran: se dicen. Hasta el 2026-12-03 la fila los descartaba y caía a la etiqueta verde «Pasaría solo»,
+ * que en prod era **falsa en las nueve sucursales**: `tope_dia` estaba en NULL en todas, así que la condición 6
+ * fallaba siempre y la regla nunca autorizó nada sola (0 automáticas de 550 decisiones en 10 días).
+ */
+export function motivosDelSistema(p: PedidoPorAutorizar) {
+  return p.resultado.motivos.filter((x) => x.condicion === 5 || x.condicion === 6);
+}
+
 /** La etiqueta de la fila: palabra, no sólo color. */
 export function etiquetaDe(p: PedidoPorAutorizar): { texto: string; tono: Tono } {
   if (p.es_contado) return { texto: 'Contado', tono: 'secondary' };
@@ -51,13 +63,20 @@ export function etiquetaDe(p: PedidoPorAutorizar): { texto: string; tono: Tono }
   if (c === 3) return { texto: 'Vencido', tono: 'danger' };
   if (c === 1) return { texto: 'Sin límite', tono: 'secondary' };
   if (c === 7) return { texto: 'Viejo', tono: 'secondary' };
+  // El cliente cumple todo, pero el sistema no lo deja pasar: verde sería afirmar algo que no va a ocurrir.
+  if (motivosDelSistema(p).length) return { texto: 'Cumple todo', tono: 'secondary' };
   return { texto: 'Pasaría solo', tono: 'success' };
 }
 
 /** Por qué no pasó solo, en una frase. */
 export function fraseDe(p: PedidoPorAutorizar): string {
   if (p.es_contado) return 'venta de contado: no usa crédito';
-  return motivosDelCliente(p)[0]?.texto ?? 'cumple todo: se autorizaría solo con la autorización automática encendida';
+  const cliente = motivosDelCliente(p)[0]?.texto;
+  if (cliente) return cliente;
+  // Nada que decidir del cliente: entonces lo que detiene al pedido es el sistema, y se dice tal cual.
+  const sistema = motivosDelSistema(p)[0]?.texto;
+  if (sistema) return `cumple las condiciones del cliente, pero ${sistema}`;
+  return 'cumple todo: se autorizaría solo con la autorización automática encendida';
 }
 
 /** Cuántas facturas se pintan en el panel: el resto está en el estado de cuenta. */
@@ -67,6 +86,14 @@ const ABONOS_EN_EL_PANEL = 6;
 
 const fmt = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2 });
 export const dinero = (n: number) => fmt.format(n);
+
+/** [GP.A.3.c] Fecha corta de un aviso: dia y hora en Mexico, sin anio (todos son de hoy o de ayer). */
+export const FECHA_CORTA = new Intl.DateTimeFormat('es-MX', {
+  timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+});
+
+/** Lo que el servidor devuelve como maximo en la banda de automaticos. Si llegan tantos, se dice que puede haber mas. */
+export const TOPE_AUTOMATICOS = 50;
 
 /** Lo que Kepler cuenta por cobrar de más contra la cartera de la Suite. null si no hay diferencia que decir. */
 export function diferenciaKepler(p: PedidoPorAutorizar): number | null {
@@ -115,6 +142,20 @@ export function hechosDe(p: PedidoPorAutorizar): string[] {
   return h.slice(0, 3);
 }
 
+/** La llave de un pedido dentro de la bandeja. El folio solo NO alcanza: se repite entre sucursales y series. */
+export function llaveDe(p: Pick<PedidoPorAutorizar, 'sucursal' | 'serie' | 'folio'>): string {
+  return `${p.sucursal}|${p.serie}|${p.folio.trim()}`;
+}
+
+/**
+ * `[D-A7]` Sólo se puede regresar a CREADO lo que **la Suite autorizó** y sigue en pie. Un pedido que autorizó
+ * alguien en Kepler no tiene decisión de la Suite, y el servidor lo rechazaría con un 404.
+ */
+export function sePuedeRegresarPedido(p: PedidoPorAutorizar): boolean {
+  const d = p.decision;
+  return !!d && d.accion === 'autorizar' && (d.estado === 'escrito' || d.estado === 'ya_estaba');
+}
+
 export function esperaDe(p: PedidoPorAutorizar): string {
   const d = p.dias_esperando;
   if (d == null) return '—';
@@ -153,6 +194,41 @@ export function esperaDe(p: PedidoPorAutorizar): string {
 
       <app-cartera-segments />
 
+      <!-- [GP.A.3.c] Lo que pasó SOLO y nadie de Crédito y cobranza ha mirado. Va arriba de todo y fuera del
+           load-state a propósito: es lo único de esta pantalla donde el crédito ya se movió sin que nadie
+           decidiera, y si se pierde entre la lista deja de ser un aviso. ⭐ Es el canal PRINCIPAL, no el
+           respaldo del correo: 12 de las 14 personas con este permiso no tienen correo capturado (2026-12-03). -->
+      @if (automaticos().length) {
+        <section class="pa-auto" aria-labelledby="pa-auto-t">
+          <div class="pa-auto-head">
+            <h2 id="pa-auto-t">
+              {{ automaticos().length === 1 ? 'Un pedido pasó solo' : automaticos().length + ' pedidos pasaron solos' }}
+              · {{ dinero(totalAutomatico()) }} con IVA
+            </h2>
+            <button type="button" class="surf-btn" [disabled]="acusando()" (click)="acusarAutomaticos()">
+              {{ acusando() ? 'Marcando…' : 'Ya los vi' }}
+            </button>
+          </div>
+          <p class="pa-sub">Los autorizó la regla porque el cliente cumplía todas las condiciones. Si alguno no debió pasar, regrésalo desde «Decididos».</p>
+          <ul class="pa-auto-lista">
+            @for (a of automaticos(); track a.id) {
+              <li>
+                <span class="pa-auto-cliente">{{ a.cliente_nombre || a.cliente }}</span>
+                <span class="pa-auto-pedido">suc {{ a.sucursal }} · {{ a.serie }}-{{ a.folio.trim() }}</span>
+                <span class="pa-auto-importe">{{ dinero(a.importe_con_iva) }} con IVA</span>
+                <span class="pa-auto-limite">
+                  @if (a.limite === null) { límite sin dato } @else { límite {{ dinero(a.limite) }} }
+                </span>
+                <span class="pa-auto-hora">{{ cuando(a.cuando) }}</span>
+              </li>
+            }
+          </ul>
+          @if (automaticosTopados()) {
+            <p class="pa-sub"><span class="pa-aviso">Mostrando los {{ automaticos().length }} más recientes; puede haber más sin acusar.</span></p>
+          }
+        </section>
+      }
+
       <app-load-state [loading]="loading()" [error]="error()" [isEmpty]="!loading() && !error() && !lista().length"
                       emptyIcon="pi-check-circle" [emptyTitle]="tituloVacio()"
                       (retry)="cargar()">
@@ -165,8 +241,21 @@ export function esperaDe(p: PedidoPorAutorizar): string {
             <p class="pa-sub">
               @if (vista() === 'aparte') { Más de {{ d.parametros.pedidoViejoDias }} días sin movimiento o de la ruta vecinal: no se autorizan solos ni ocupan la lista del día. }
               @else if (vista() === 'decididos') { Decididos ya, por ti o por la regla: Kepler todavía los muestra sin autorizar. Si hay que reconsiderar uno, se decide de nuevo desde aquí. }
-              @else if (!d.sucursales_encendidas.length) { La autorización automática está apagada: todos esperan aquí. }
-              @if (vista() === 'pendientes' && d.contado.length) { {{ d.contado.length }} de contado no necesitan tu autorización. }
+              @else if (vista() === 'contado') { Ventas de contado: no usan crédito, así que las condiciones de límite y vencido no les aplican y no necesitan tu autorización. }
+            </p>
+            <!-- [GP.A.5e] El estado REAL del automático, una vez arriba y no por fila. Encendida no basta: sin tope
+                 del día la regla no autoriza ninguno (D-A14), y así estaban las 9 sucursales el 2026-12-03. -->
+            <p class="pa-sub">
+              @if (!d.sucursales_encendidas.length) {
+                <span class="pa-aviso">Nada se autoriza solo: la autorización automática está apagada en todas las sucursales. Todos esperan tu decisión.</span>
+              } @else if (!d.sucursales_automaticas.length) {
+                <span class="pa-aviso">Nada se autoriza solo: ninguna sucursal tiene tope del día configurado, y sin tope la regla no autoriza ninguno. Todos esperan tu decisión.</span>
+              } @else {
+                La regla autoriza sola en {{ d.sucursales_automaticas.length }} de {{ d.sucursales_encendidas.length }} sucursales encendidas; lleva {{ d.autorizados_hoy }} hoy.
+              }
+              @if (d.parametros.origen === 'propuesta') {
+                <span>Regla propuesta, sin firmar por Crédito y cobranza: gracia de {{ d.parametros.graciaDias }} días y viejo a los {{ d.parametros.pedidoViejoDias }}.</span>
+              }
             </p>
           </div>
         }
@@ -176,12 +265,51 @@ export function esperaDe(p: PedidoPorAutorizar): string {
              (alwaysShowPaginator=false): activarlo en caliente dejaba «1–1 de 1» con 120 filas en la lista
              —PrimeNG no recalcula totalRecords al encenderlo—, medido en pantalla viva el 2026-11-23.
              La del día (15 hoy) se sigue viendo entera y la maqueta aprobada no cambia. -->
+        <!-- [GP.A.5e] Cerrar en bloque. Medido en prod el 2026-12-03: 807 de 809 pedidos viven en «Viejos, aparte»
+             ($1,734,359.85; 544 con más de 90 días, el más viejo de 253) y sacarlos de uno en uno costaba ~2,400
+             interacciones y 807 motivos tecleados. Sólo RECHAZAR: no toca Kepler, sólo deja dicho por qué y los saca
+             de la lista. Autorizar en bloque escribe en Kepler y no se ofrece aquí. -->
+        @if (puedeDecidir() && marcados().length) {
+          <div class="pa-lote" role="group" aria-label="Decidir en bloque">
+            <p class="pa-lote-cuenta"><b>{{ marcados().length }}</b> seleccionados · {{ dinero(importeMarcado()) }}</p>
+            <div class="pa-lote-campo">
+              <label class="sr-only" for="pa-lote-motivo">Motivo para los {{ marcados().length }}</label>
+              <textarea pTextarea id="pa-lote-motivo" #campoLote rows="1" class="pa-motivo-input"
+                        [attr.maxlength]="motivoMax" [value]="motivoLote()" (input)="motivoLote.set($any($event.target).value)"
+                        [disabled]="!!enviandoLote()" [attr.aria-invalid]="loteInvalido() ? 'true' : 'false'"
+                        [attr.aria-describedby]="loteInvalido() ? 'pa-lote-error' : null"
+                        placeholder="Por qué los rechazas (el mismo motivo para los {{ marcados().length }})"></textarea>
+              @if (loteInvalido()) {
+                <p class="pa-error" id="pa-lote-error"><i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+                  <span class="sr-only">Error: </span>Escribe el motivo: queda registrado con tu nombre en cada uno.</p>
+              }
+            </div>
+            <div class="pa-acciones">
+              <button pButton type="button" class="p-button-outlined pa-rechazar" [disabled]="!!enviandoLote()" (click)="rechazarLote()">
+                <span class="p-button-label">{{ enviandoLote() ? 'Rechazando…' : 'Rechazar los ' + marcados().length }}</span>
+              </button>
+              <button pButton type="button" class="p-button-text p-button-sm" [disabled]="!!enviandoLote()" (click)="marcarTodos(false)">
+                <span class="p-button-label">Quitar la selección</span>
+              </button>
+            </div>
+            <!-- El avance y el reporte parcial: lo que falló SIGUE seleccionado para reintentar sin volver a marcarlo. -->
+            <p class="pa-resultado" role="status" aria-live="polite">{{ resultadoLote() }}</p>
+          </div>
+        }
+
         <p-table #tabla [value]="lista()" selectionMode="single" dataKey="folio" size="small" [rowHover]="true"
                  [paginator]="true" [rows]="50" [alwaysShowPaginator]="false"
                  currentPageReportTemplate="{first}–{last} de {totalRecords}" [showCurrentPageReport]="true"
                  class="surf-table surf-table--plain surf-table--sticky dt-stack" (onRowSelect)="abrir($any($event).data)">
           <ng-template #header>
             <tr>
+              @if (puedeDecidir()) {
+                <th class="pa-check">
+                  <input type="checkbox" [checked]="todosMarcados()" [indeterminate]="algunoMarcado() && !todosMarcados()"
+                         (change)="marcarTodos($any($event.target).checked)"
+                         [attr.aria-label]="'Seleccionar los ' + lista().length + ' pedidos de esta lista'" />
+                </th>
+              }
               <th>Cliente</th>
               <th>Por qué no pasó solo</th>
               <th class="comm-num">Importe</th>
@@ -189,7 +317,13 @@ export function esperaDe(p: PedidoPorAutorizar): string {
             </tr>
           </ng-template>
           <ng-template #body let-p>
-            <tr [pSelectableRow]="p">
+            <tr [pSelectableRow]="p" [class.pa-fila-marcada]="marcado(p)">
+              @if (puedeDecidir()) {
+                <td role="cell" class="pa-check" (click)="$event.stopPropagation()">
+                  <input type="checkbox" [checked]="marcado(p)" (change)="marcar(p, $any($event.target).checked)"
+                         [attr.aria-label]="'Seleccionar el pedido ' + p.folio + ' de ' + (p.cliente_nombre || p.cliente)" />
+                </td>
+              }
               <td role="cell" data-label="Cliente">
                 <div class="pa-cliente">{{ p.cliente_nombre || p.cliente }}</div>
                 <div class="pa-tenue">{{ p.sucursal_nombre }}</div>
@@ -328,7 +462,7 @@ export function esperaDe(p: PedidoPorAutorizar): string {
               <summary>Sus otros pedidos sin facturar · {{ dinero(p.otros_pedidos ?? 0) }}</summary>
               <table class="pa-facturas">
                 <caption class="sr-only">Otros pedidos del cliente que todavía no se facturan</caption>
-                <thead><tr><th scope="col">Pedido</th><th scope="col">Fecha</th><th scope="col" class="comm-num">Importe</th></tr></thead>
+                <thead><tr><th scope="col">Folio</th><th scope="col">Fecha</th><th scope="col" class="comm-num">Importe</th></tr></thead>
                 <tbody>
                   @for (o of p.otros_pedidos_detalle; track o.folio) {
                     <tr><td>{{ o.folio }}</td><td>{{ o.fecha }}</td><td class="comm-num">{{ dinero(o.importe) }}</td></tr>
@@ -382,10 +516,26 @@ export function esperaDe(p: PedidoPorAutorizar): string {
                         (click)="decidir(p, 'rechazar')">
                   <span class="p-button-label">{{ enviando() === 'rechazar' ? 'Rechazando…' : 'Rechazar' }}</span>
                 </button>
+                <!-- [GP.A.5e] Las dos acciones que el servidor ya aceptaba y la pantalla no ofrecía: el proceso no
+                     se podía terminar desde aquí (0 escaladas y 0 regresos en 550 decisiones, medido el 2026-12-03).
+                     «Regresar» sólo donde aplica (D-A7): un pedido que autorizó la Suite y sigue sin surtirse. -->
+                @if (sePuedeRegresar(p)) {
+                  <button pButton type="button" class="p-button-outlined p-button-sm" [disabled]="!!enviando()"
+                          (click)="decidir(p, 'regresar')">
+                    <span class="p-button-label">{{ enviando() === 'regresar' ? 'Regresando…' : 'Regresar a CREADO' }}</span>
+                  </button>
+                } @else {
+                  <button pButton type="button" class="p-button-text p-button-sm" [disabled]="!!enviando()"
+                          (click)="decidir(p, 'escalar')">
+                    <span class="p-button-label">{{ enviando() === 'escalar' ? 'Pasando…' : 'Pasar a Dirección' }}</span>
+                  </button>
+                }
               </div>
               <p class="pa-tenue" id="pa-motivo-ayuda">
                 @if (!escrituraEncendida(p)) { Autorizar desde la Suite está apagado en {{ p.sucursal_nombre }}: por ahora, en Kepler › Autorización de Pedidos. Rechazar sí queda registrado aquí. }
                 @else { Autorizar lo pasa a AUTORIZADO en Kepler. Rechazar no cambia Kepler: lo saca de esta lista con tu motivo. }
+                @if (sePuedeRegresar(p)) { Regresar lo devuelve a CREADO en Kepler: vuelve a esperar decisión. }
+                @else { Pasar a Dirección tampoco cambia Kepler: lo saca de tu lista y queda a nombre de Dirección General. }
               </p>
               <!-- El resultado, DENTRO del panel: como es aria-modal, un toast de afuera queda inerte para un
                    lector de pantalla (modern-web-guidance «persistent-toast-notifications»). -->
@@ -410,7 +560,36 @@ export function esperaDe(p: PedidoPorAutorizar): string {
     .pa-head-acc { display: flex; gap: var(--sp-2); align-items: center; }
     .pa-respuesta { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-3) 0 var(--sp-4); }
     .pa-sub { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+    /* El aviso usa la variante SOFT: medido, 7.09:1 en claro y 13.80:1 en oscuro. El --warn-fg suelto da 2.15:1
+       como color de texto sobre blanco y no pasa AA: es para rellenos, iconos y bordes. */
+    .pa-aviso { color: var(--warn-soft-fg); font-weight: 600; }
+    /* [GP.A.3.c] La banda de lo que pasó solo. Un borde de acento y nada más: no es un error ni una alarma,
+       es un hecho que hay que mirar. Rojo o ámbar aquí competiría con los avisos que sí marcan un problema. */
+    .pa-auto { border: 1px solid var(--border); border-left: 3px solid var(--action);
+      border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); background: var(--surface-card);
+      display: flex; flex-direction: column; gap: var(--sp-2); }
+    .pa-auto-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+    .pa-auto-head h2 { margin: 0; font-size: var(--fs-lg); font-weight: 700; }
+    .pa-auto-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1);
+      max-height: 11rem; overflow-y: auto; }
+    .pa-auto-lista li { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: baseline;
+      font-size: var(--fs-sm); padding-block: 2px; }
+    .pa-auto-cliente { font-weight: 600; }
+    .pa-auto-pedido, .pa-auto-limite, .pa-auto-hora { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .pa-auto-importe { font-variant-numeric: tabular-nums; font-weight: 600; }
     .pa-cliente { font-weight: 600; }
+    .pa-check { width: 2.5rem; text-align: center; }
+    .pa-check input { width: 1rem; height: 1rem; cursor: pointer; accent-color: var(--action); }
+    /* Con el dedo, la casilla necesita área: el input mide 16 px y el estándar pide 44. */
+    @media (pointer: coarse) { .pa-check { width: 3rem; } .pa-check input { width: 1.5rem; height: 1.5rem; } }
+    .pa-fila-marcada { background: var(--surface-2); }
+    .pa-lote { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-start;
+               background: var(--surface-2); border: 1px solid var(--border-color); border-radius: var(--r-sm);
+               padding: var(--sp-3); margin-bottom: var(--sp-3); }
+    .pa-lote-cuenta { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); align-self: center; }
+    .pa-lote-cuenta b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-main); }
+    .pa-lote-campo { flex: 1 1 18rem; display: flex; flex-direction: column; gap: var(--sp-1); }
+    .pa-lote .pa-resultado { flex-basis: 100%; }
     .pa-motivo { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
     .pa-tenue { font-size: var(--fs-xs); color: var(--text-muted); }
     .pa-panel { display: flex; flex-direction: column; gap: var(--sp-5); }
@@ -469,8 +648,8 @@ export class FinanzasPorAutorizarComponent implements OnInit {
   readonly data = signal<BandejaAutorizacion | null>(null);
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
-  /** Qué lista se está viendo. `decididos` sólo aparece cuando hay algo decidido hoy. */
-  readonly vista = signal<'pendientes' | 'aparte' | 'decididos'>('pendientes');
+  /** Qué lista se está viendo. `decididos` y `contado` sólo aparecen cuando hay algo en ellas. */
+  readonly vista = signal<'pendientes' | 'aparte' | 'decididos' | 'contado'>('pendientes');
   readonly sel = signal<PedidoPorAutorizar | null>(null);
   readonly peekOpen = signal(false);
   /** `[GP.A.5]` El motivo que se está escribiendo y la acción en vuelo (deshabilita los dos botones al primer clic). */
@@ -486,6 +665,19 @@ export class FinanzasPorAutorizarComponent implements OnInit {
   readonly motivoInvalido = computed(() => this.intento() && !this.motivo().trim());
   /** Lo que contestó la última decisión, dentro del panel (el toast de afuera no llega a un lector dentro de un modal). */
   readonly resultado = signal('');
+  /** `[GP.A.5e]` Los pedidos marcados para decidir en bloque, por su llave `sucursal|serie|folio`. */
+  readonly seleccion = signal<Set<string>>(new Set());
+  readonly motivoLote = signal('');
+  readonly enviandoLote = signal(false);
+  readonly intentoLote = signal(false);
+  readonly resultadoLote = signal('');
+  readonly loteInvalido = computed(() => this.intentoLote() && !this.motivoLote().trim());
+  private readonly campoLote = viewChild<ElementRef<HTMLTextAreaElement>>('campoLote');
+  /** Los marcados que siguen en la lista que se está viendo (cambiar de lista limpia la selección). */
+  readonly marcados = computed(() => { const s = this.seleccion(); return this.lista().filter((p) => s.has(llaveDe(p))); });
+  readonly importeMarcado = computed(() => Math.round(this.marcados().reduce((t, p) => t + p.importe, 0) * 100) / 100);
+  readonly todosMarcados = computed(() => this.lista().length > 0 && this.marcados().length === this.lista().length);
+  readonly algunoMarcado = computed(() => this.marcados().length > 0);
   /** `[GP.A.5c]` El auxiliar del cliente, pedido SÓLO al abrir el desglose. */
   readonly detalle = signal<CarteraDetalle | null>(null);
   readonly cargandoDetalle = signal(false);
@@ -545,6 +737,7 @@ export class FinanzasPorAutorizarComponent implements OnInit {
     if (!d) return [];
     if (this.vista() === 'aparte') return d.aparte;
     if (this.vista() === 'decididos') return d.decididos;
+    if (this.vista() === 'contado') return d.contado;
     return d.pendientes;
   });
 
@@ -555,6 +748,9 @@ export class FinanzasPorAutorizarComponent implements OnInit {
       { label: 'Esperan tu decisión', value: d.pendientes.length, format: 'number', drill: 'pendientes' },
       { label: 'Viejos, aparte', value: d.aparte.length, format: 'number', drill: 'aparte' },
     ];
+    // `[GP.A.5e]` Contado es una LISTA que se abre, no una frase. Hasta el 2026-12-03 su conteo se publicaba en una
+    // oración suelta y no había forma de llegar a esos pedidos (Cruce 1: toda cifra publicada se tiene que recorrer).
+    if (d.contado.length) c.push({ label: 'Pedidos de contado', value: d.contado.length, format: 'number', drill: 'contado' });
     // «Ya decididos», no «Ya decidiste»: la lista también trae los que autorizó sola la regla.
     // Sólo cuando hay: una cifra en cero no es trabajo, es ruido.
     if (d.decididos.length) c.push({ label: 'Ya decididos', value: d.decididos.length, format: 'number', drill: 'decididos' });
@@ -575,8 +771,103 @@ export class FinanzasPorAutorizarComponent implements OnInit {
   readonly espera = esperaDe;
   readonly dinero = dinero;
   readonly diferencia = diferenciaKepler;
+  readonly sePuedeRegresar = sePuedeRegresarPedido;
 
-  ngOnInit(): void { this.cargar(); }
+  marcado(p: PedidoPorAutorizar): boolean { return this.seleccion().has(llaveDe(p)); }
+
+  marcar(p: PedidoPorAutorizar, si: boolean): void {
+    const s = new Set(this.seleccion());
+    if (si) s.add(llaveDe(p)); else s.delete(llaveDe(p));
+    this.seleccion.set(s);
+    this.resultadoLote.set('');
+  }
+
+  /** Marca o desmarca **la lista entera**, no sólo la página visible: el tope de 50 filas es de la tabla, no del trabajo. */
+  marcarTodos(si: boolean): void {
+    this.seleccion.set(si ? new Set(this.lista().map(llaveDe)) : new Set());
+    this.resultadoLote.set('');
+  }
+
+  /**
+   * `[GP.A.5e]` Rechaza en bloque los pedidos marcados, **uno por uno y en orden**: el servidor escribe su bitácora
+   * por pedido y un disparo en paralelo sólo compite por el mismo candado. Lo que falla **sigue seleccionado** para
+   * reintentarlo sin volver a marcarlo, y el avance se anuncia (nunca se reporta un lote parcial como falla total).
+   */
+  async rechazarLote(): Promise<void> {
+    const motivo = this.motivoLote().trim();
+    const lote = this.marcados();
+    if (this.enviandoLote() || !lote.length) return;
+    if (!motivo) {
+      this.intentoLote.set(true);
+      this.campoLote()?.nativeElement.focus();
+      return;
+    }
+    this.enviandoLote.set(true);
+    this.intentoLote.set(false);
+    const fallaron = new Set<string>();
+    let listos = 0;
+    for (const p of lote) {
+      this.resultadoLote.set(`Rechazando ${listos + fallaron.size + 1} de ${lote.length}…`);
+      try {
+        const r = await firstValueFrom(this.api.decidir(p, 'rechazar', motivo));
+        if (r.estado === 'registrado' || r.estado === 'escrito' || r.estado === 'ya_estaba') listos++;
+        else fallaron.add(llaveDe(p));
+      } catch {
+        fallaron.add(llaveDe(p));
+      }
+    }
+    this.enviandoLote.set(false);
+    this.seleccion.set(fallaron);
+    this.resultadoLote.set(fallaron.size
+      ? `${listos} de ${lote.length} rechazados. ${fallaron.size} no se pudieron y siguen seleccionados: vuelve a intentarlo.`
+      : `${listos} de ${lote.length} rechazados.`);
+    if (!fallaron.size) this.motivoLote.set('');
+    this.toast.add({
+      severity: fallaron.size ? 'warn' : 'success',
+      summary: fallaron.size ? 'Quedaron pendientes' : 'Listo',
+      detail: this.resultadoLote(), life: 8000,
+    });
+    this.cargar();
+  }
+
+  // ── [GP.A.3.c] Lo que pasó solo y Crédito y cobranza todavía no acusó ──────────────────────────
+  readonly automaticos = signal<PedidoAutorizadoSolo[]>([]);
+  readonly acusando = signal(false);
+  readonly totalAutomatico = computed(() => this.automaticos().reduce((s, a) => s + (Number(a.importe_con_iva) || 0), 0));
+  /** El servidor devuelve a lo más 50. Si vinieron 50, puede haber más y **se dice** (cifra recorrible). */
+  readonly automaticosTopados = computed(() => this.automaticos().length >= TOPE_AUTOMATICOS);
+
+  protected cuando(iso: string): string { return FECHA_CORTA.format(new Date(iso)); }
+
+  /**
+   * ⛔ Falla en silencio a propósito: si esta lectura revienta, la pantalla principal —la de decidir—
+   * tiene que seguir sirviendo. Un aviso que no se pudo leer no puede tapar el trabajo del día.
+   */
+  private cargarAutomaticos(): void {
+    this.api.automaticos().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (xs) => this.automaticos.set(xs ?? []),
+      error: () => this.automaticos.set([]),
+    });
+  }
+
+  /** «Ya los vi»: acusa la tanda completa, no renglón por renglón. */
+  acusarAutomaticos(): void {
+    if (this.acusando()) return;
+    this.acusando.set(true);
+    this.api.acusarAutomaticos().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.acusando.set(false);
+        this.automaticos.set([]);
+        this.toast.add({ severity: 'success', summary: 'Listo', detail: `${r.vistos} aviso(s) marcados como vistos.`, life: 4000 });
+      },
+      error: () => {
+        this.acusando.set(false);
+        this.toast.add({ severity: 'error', summary: 'No se pudo marcar', detail: 'Vuelve a intentarlo; los avisos siguen aquí.', life: 6000 });
+      },
+    });
+  }
+
+  ngOnInit(): void { this.cargar(); this.cargarAutomaticos(); }
 
   cargar(): void {
     this.loading.set(true);
@@ -619,7 +910,8 @@ export class FinanzasPorAutorizarComponent implements OnInit {
   }
 
   verLista(cual: string): void {
-    this.vista.set(cual === 'aparte' || cual === 'decididos' ? cual : 'pendientes');
+    this.vista.set(cual === 'aparte' || cual === 'decididos' || cual === 'contado' ? cual : 'pendientes');
+    this.seleccion.set(new Set());
     // Cambiar de lista vuelve a la primera página Y recalcula el total: sin esto el paginador se queda
     // con el conteo de la lista anterior y publica «1–1 de 1» sobre 120 filas (medido en vivo, 2026-11-23).
     // En PrimeNG 22 son signals (`ModelSignal`), no números: asignarlos directo compila con `ngc` y
@@ -631,6 +923,7 @@ export class FinanzasPorAutorizarComponent implements OnInit {
   tituloVacio(): string {
     if (this.vista() === 'aparte') return 'No hay pedidos viejos';
     if (this.vista() === 'decididos') return 'Todavía no se ha decidido ninguno';
+    if (this.vista() === 'contado') return 'No hay pedidos de contado esperando';
     return 'Ningún pedido espera tu decisión';
   }
 

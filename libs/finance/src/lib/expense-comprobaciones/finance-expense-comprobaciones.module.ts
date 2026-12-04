@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { CloudinaryModule, AiProductMatcherModule, requireJwtSecret, jwtVerifyOptions } from '@megadulces/platform-core';
+import { CloudinaryModule, AiProductMatcherModule, ScopeModule, requireJwtSecret, jwtVerifyOptions } from '@megadulces/platform-core';
 import { ExpenseComprobacionesService } from './expense-comprobaciones.service';
 import { ExpenseComprobacionesController } from './expense-comprobaciones.controller';
 import { ComprobacionGastosGateway } from './comprobacion-gastos.gateway';
@@ -15,6 +15,10 @@ import { ComprobacionGastosGateway } from './comprobacion-gastos.gateway';
   imports: [
     CloudinaryModule,
     AiProductMatcherModule,
+    // `[GZ.3]` El alcance por sucursal (ADR-050). `ScopeModule` es `@Global()` y ya vive en
+    // `app.module`, así que esto no cambia el arranque de la app: va explícito para que un
+    // spec que monte SÓLO este módulo tenga el proveedor y no falle por un global ausente.
+    ScopeModule,
     // JwtModule local para el handshake del gateway (mismo default que las otras gateways de Finanzas).
     JwtModule.register({
       secret: requireJwtSecret(),
