@@ -17,6 +17,7 @@ import { FUENTES_VISIBLES, puedeAbrirTarea } from './me-tasks';
 import { CICLOS, puedeVerCiclo } from './me-cycles';
 import { buscarHistoriaDeUsuario, type HistoriaDeUsuario } from './username-history';
 import { estadosDelFiltro } from './estados-filtro';
+import { estadoAlPonerClave } from './estado-al-poner-clave';
 import { agruparDuplicados } from './duplicados';
 import { KNEX_CONNECTION } from '@megadulces/platform-core';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -1314,7 +1315,8 @@ export class UsersService {
     // `sync_user_status_activo`), sin que nadie lo viera: así nacían las personas de «Completar usuarios».
     if (password && rest.status === undefined && activo === undefined) {
       const actual = await this.knex('users').where({ id, tenant_id: this.tenantId }).first('status');
-      if (actual?.status === 'invited') (rest as { status?: string }).status = 'active';
+      const nuevo = estadoAlPonerClave({ password, status: rest.status, activo, actual: actual?.status });
+      if (nuevo) (rest as { status?: string }).status = nuevo;
     }
     const cambiaEstado = rest.status !== undefined;
     const quedaVigente = !cambiaEstado || rest.status === 'active' || rest.status === 'invited';

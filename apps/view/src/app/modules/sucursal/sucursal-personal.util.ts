@@ -1,4 +1,5 @@
 import type { HrPreregistroBody } from '@megadulces/contracts';
+import { Permission } from '../../core/constants/permissions';
 
 /**
  * `[AU.46]` El formulario de «Completar registro» de la sucursal. `quien` = `'nueva'` (es alguien nuevo) o el
@@ -51,6 +52,14 @@ export function cuerpoDelRegistro(f: FormRegistro): { body: HrPreregistroBody } 
       ? { nombre: f.nombre.trim(), puesto_code: f.puesto as string, seccion, horario }
       : { user_id: f.quien, seccion, horario },
   };
+}
+
+/**
+ * `[AU.47]` A dónde abre `/sucursal`: a la primera pantalla que la persona PUEDE abrir. Quien sólo registra personal
+ * (sin la llave de Pendientes) rebotaba en Pendientes.
+ */
+export function destinoDeSucursal(tiene: (llave: Permission) => boolean): 'pendientes' | 'personal' {
+  return !tiene(Permission.SUCURSAL_PENDIENTES_VER) && tiene(Permission.HR_PREREGISTRO_CAPTURAR) ? 'personal' : 'pendientes';
 }
 
 /** «hace 2 h», «ayer», «hace 5 días»: la última checada, para saber si sigue viniendo. */

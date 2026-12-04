@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FORM_VACIO, cuerpoDelRegistro, haceCuanto, type FormRegistro } from './sucursal-personal.util';
+import { FORM_VACIO, cuerpoDelRegistro, destinoDeSucursal, haceCuanto, type FormRegistro } from './sucursal-personal.util';
 
 const ok: FormRegistro = { ...FORM_VACIO, nombre: 'Juan Pérez Ruiz', puesto: 'cajero', seccion: 'PISO DE VENTA', entrada: '08:00', salida: '17:00' };
 
@@ -39,5 +39,19 @@ describe('[AU.46] Completar registro en la sucursal', () => {
     expect(haceCuanto('2026-12-03T13:00:00Z', ahora)).toBe('hace 5 h');
     expect(haceCuanto('2026-12-02T16:00:00Z', ahora)).toBe('ayer');
     expect(haceCuanto('2026-11-29T18:00:00Z', ahora)).toBe('hace 4 días');
+  });
+});
+
+describe('[AU.47] /sucursal abre lo que la persona puede abrir', () => {
+  const con = (...k: string[]) => (llave: string) => k.includes(llave);
+  it('con Pendientes (las encargadas en prod) abre Pendientes', () => {
+    expect(destinoDeSucursal(con('SUCURSAL_PENDIENTES_VER', 'HR_PREREGISTRO_CAPTURAR'))).toBe('pendientes');
+    expect(destinoDeSucursal(con('SUCURSAL_PENDIENTES_VER'))).toBe('pendientes');
+  });
+  it('⛔ sólo con la llave del pre-registro NO rebota en Pendientes: abre Personal', () => {
+    expect(destinoDeSucursal(con('HR_PREREGISTRO_CAPTURAR'))).toBe('personal');
+  });
+  it('sin ninguna, Pendientes (y su guard decide)', () => {
+    expect(destinoDeSucursal(con())).toBe('pendientes');
   });
 });

@@ -5,6 +5,7 @@ import { authGuard } from './core/guards/auth.guard';
 import { aFilaDeSurtido, aSurtirPreventa, mesaSoloConPedido } from './modules/almacen/almacen-pedidos.redirecciones';
 import { permissionGuard, anyPermissionGuard, carteraEntryGuard, gastosAreaEntryGuard, colaboradorGuard, comercialHomeGuard, mktHomeGuard, almacenHomeGuard, logisticaHomeGuard, comprasHomeGuard, finanzasHomeGuard, contabilidadHomeGuard, adminHomeGuard, repartoHomeGuard, telemarketingHomeGuard, preciosHomeGuard, desarrolladoresHomeGuard, servicioHomeGuard, rhHomeGuard, tareasHomeGuard, valesHomeGuard } from './core/guards/permission.guard';
 import { aLaPantallaUnica } from './modules/rh/rh-una-pantalla.guard';
+import { destinoDeSucursal } from './modules/sucursal/sucursal-personal.util';
 import { Permission } from './core/constants/permissions';
 import { PermissionsService } from './core/services/permissions.service';
 
@@ -1241,7 +1242,7 @@ export const routes: Routes = [
         path: '', pathMatch: 'full',
         redirectTo: () => {
           const p = inject(PermissionsService);
-          return !p.has(Permission.SUCURSAL_PENDIENTES_VER) && p.has(Permission.HR_PREREGISTRO_CAPTURAR) ? 'personal' : 'pendientes';
+          return destinoDeSucursal((k) => p.has(k));
         },
       },
       {
