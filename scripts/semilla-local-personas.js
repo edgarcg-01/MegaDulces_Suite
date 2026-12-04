@@ -182,8 +182,10 @@ async function sembrar(c) {
   //    Y dos que checan en el reloj de la plaza sin ser nadie todavía.
   const clave = 'Prueba-' + crypto.randomBytes(6).toString('base64url');
   const enc = (await c.query(`
-      INSERT INTO identity.users (tenant_id, username, nombre, role_name, kind, status, warehouse_code, password_hash, must_change_password)
-      VALUES ($1, $2, 'Encargada Sucursal Prueba', 'encargado_tienda', 'interno', 'active', '03', $3, false) RETURNING id`,
+      INSERT INTO identity.users (tenant_id, username, nombre, role_name, kind, status, warehouse_code, password_hash, must_change_password,
+                                  position_code, department_code)
+      VALUES ($1, $2, 'Encargada Sucursal Prueba', 'encargado_tienda', 'interno', 'active', '03', $3, false,
+              'encargado_sucursal', 'tienda') RETURNING id`,
     [TENANT, PREFIJO + 'encargada', bcrypt.hashSync(clave, 10)])).rows[0].id;
   // SUCURSAL_PENDIENTES_VER: el rol ya la tiene en prod (medido 2026-12-04) y la base local va atrasada.
   for (const k of ['HR_PREREGISTRO_CAPTURAR', 'SUCURSAL_PENDIENTES_VER']) {
