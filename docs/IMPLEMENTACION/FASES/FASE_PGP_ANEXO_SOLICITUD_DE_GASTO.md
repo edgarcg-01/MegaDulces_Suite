@@ -58,7 +58,7 @@ PRINCIPIO: la Suite LLENA y la persona VALIDA (Francisco, 2026-11-14). Sólo se 
 CAPA TOPE: C3 en /finanzas/gastos y /finanzas/aprobacion-gastos, que ya existen (cero rutas nuevas)
 ÁREA:      Finanzas (Tesorería) · Contabilidad (catálogo, clase fiscal) · Sucursales (quien gasta)
 DUEÑO:     a firmar (DS1; PGP dice «por asignar»)
-ESTADO:    ⬜ plan — no abre fase (6 fases 🔨 contra un cupo de 4). El MVP-0 (§8) no escribe en Kepler
+ESTADO:    ⬜ plan — no abre fase. ⚠️ Decía «6 fases 🔨 contra un cupo de 4»: el cupo murió el 2026-11-27 y ya no es la razón; falta dueño y fecha. El MVP-0 (§8) no escribe en Kepler
            y se puede empezar sin decidir nada de este anexo, salvo el dueño.
            Firmadas por Francisco el 2026-11-14: DS3 (alcance v1), DS15 (las dos fechas) y el principio
            de automatización. Encomienda de Edgar a Francisco (2026-11-14): se construye todo hasta
@@ -1262,7 +1262,7 @@ sin avisar (2026-11-17).**
 > - *«No depender de Kepler»* no es posible ni es la meta. La Suite escribe **dentro** de Kepler, que sigue siendo el ERP
 >   de la cuenta por pagar y de las pólizas que llegan a ContPAQi (ADR-040).
 > - La meta medible es **que nadie teclee un documento de gasto en Kepler**.
-> - **No abre fase:** el tablero tiene 8 🔨 contra un cupo de 4. Todo esto vive en PGP O9 (🔨) y, la nómina, en RH (🔨).
+> - **No abre fase.** ⚠️ Decía «8 🔨 contra un cupo de 4»: el cupo murió el 2026-11-27; lo que falta es dueño y fecha. Todo esto vive en PGP O9 (🔨) y, la nómina, en RH (🔨).
 
 ### 17.1 El universo, medido (ODS, sólo lectura, X-A-15 vivas, 30 días al 17-nov)
 
@@ -1558,7 +1558,7 @@ y se salta la limpieza del final.
 > gasto X-A-10 cargados a la cuenta 150 ($4.42 M); 0 movimientos de depreciación en Kepler y en ContPAQi en 2025–2026 →
 > **META:** cada compra de activo con su alta en el mes en que se comprueba, y su depreciación en la póliza del mes
 > (la fecha la pone el dueño). · **CAPA TOPE:** C0 (decisiones) · **ÁREA:** Finanzas y Contabilidad · **DUEÑO:** por
-> asignar (Edgar) · **ESTADO:** ⬜ propuesta sin abrir: el tablero tiene 9 fases 🔨 contra un cupo de 4.
+> asignar (Edgar) · **ESTADO:** ⬜ propuesta sin abrir. ⚠️ **El cupo murió el 2026-11-27** (Edgar): no hay tope de fases, así que esto ya no espera permiso — espera dueño y fecha.
 >
 > Medido en `pg-prod` (`system_identifier` 7688376744939610156), sólo lectura: catálogo de activos (`kdt1`, `kdtact`),
 > pólizas de 2026 (`kdc22601`…`kdc22612`), catálogo de cuentas (`kdc126`), X-A-15 de 12 meses (`kdm1`, `kdm6`, `kdco`) y
@@ -1671,7 +1671,7 @@ subcuentas de la 150 no tienen grupo.
   captura, acuse).
 - Ningún importer ni copia: el catálogo de activos y la depreciación se leen del ODS (vista); el alta se escribe en Kepler
   (DS49) o vive como dato propio.
-- No se abre fase: entra como frente de PGP cuando haya cupo.
+- No se abre fase: entra como frente de PGP cuando tenga dueño y fecha. ⚠️ Decía «cuando haya cupo»: el cupo murió el 2026-11-27.
 
 ### 19.7 El orden (dinero × esfuerzo)
 
@@ -1777,7 +1777,7 @@ Francisco dio la orden el 2026-11-22 («arranca»). Lo construido, capa por capa
 ## 21. El catálogo de conceptos en la Suite (propuesta, 2026-11-21) ⬜
 
 > **El pedido (Francisco, 2026-11-21):** «hay que revisar los conceptos actuales y traer a la Suite el control del
-> catálogo de conceptos». **ESTADO:** ⬜ propuesta sin abrir (cupo). Medido en `pg-prod`, sólo lectura, en el catálogo
+> catálogo de conceptos». **ESTADO:** ⬜ propuesta sin abrir (falta dueño y fecha; **no** cupo: murió el 2026-11-27). Medido en `pg-prod`, sólo lectura, en el catálogo
 > `kdco` de los 9 servidores y en el uso de 12 meses (renglones de solicitudes X-A-15 y gastos X-A-10 no cancelados).
 
 ### 21.1 Cómo está hoy
@@ -1837,7 +1837,7 @@ importe por unidad (DS53). Dos claves de permiso: proponer (Contabilidad) y deci
 | 4 | La pantalla del catálogo (C3) | Al final, sobre lo de abajo ya verificado |
 
 **Qué NO incluye:** los otros catálogos de Kepler (proyectos `kdcp`, departamentos `kdc3`, acreedores ya en DS42). No
-se abre fase: el tablero tiene 9 fases en curso contra un cupo de 4; lo decide Edgar.
+se abre fase. ⚠️ Decía «9 fases en curso contra un cupo de 4»: el cupo murió el 2026-11-27, así que esto no espera firma de Edgar sino dueño y fecha.
 
 ## 22. Los impuestos y el SUA desde «Mis gastos», sólo para Contabilidad (2026-12-02) ⬜
 
