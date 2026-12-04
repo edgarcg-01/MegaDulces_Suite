@@ -111,6 +111,11 @@ lo cubre leyendo el servidor de la sucursal antes y después.
 | Ya facturados (una global viva apunta todos sus renglones) | 1,560 | $503,782.14 de saldo fantasma | nada que convertir: **es una inconsistencia de Kepler** (§9) |
 | Parciales | 0 | — | hoy no hay; la clase existe por si aparece |
 | No cuadran | 5 | $2,988.54 | renglones ≠ total (falta un renglón de $15.77 o $31.55) |
+| Sin costo estándar (CSU.35c, medido el 2026-12-04) | 5 | $908.44 | cuadran y ninguna factura los cubre, pero un producto no tiene `kdii.c77` en la ficha de la 03 (`40216`, sin ficha en ninguna sucursal; `17178`, sólo en la 07): **antes contaban como convertibles** y el escritor los rechazaba ya confirmados |
+
+**Re-medido el 2026-12-04** (`csu35-tickets-sin-factura-prod.js`): convertibles **2,259 / $399,459.27** (13-mar 746, 25-abr
+938, 26-abr 561). Bajaron desde el 1-dic porque en Kepler se siguió convirtiendo a mano; las cifras de la tabla son del
+1-dic salvo la fila de CSU.35c.
 
 ⛔ **No citar** las cifras de la mañana (3,898 por saldo, $1,020,375.65; 3,705 por `c24`, $937,979.24): las dos
 incluyen tickets que ya están en una global, y convertirlos los facturaría dos veces (§5, #5).
@@ -160,6 +165,7 @@ incluyen tickets que ya están en una global, y convertirlos los facturaría dos
 | Orden | Item | Capa | Por qué ahí |
 |---|---|---|---|
 | 1 | **CSU.35** 🧪 los tickets que ninguna factura viva cubre, con su clase | C0 | sin universo medido no hay qué escribir |
+| 1c | **CSU.35c** 🧪 un producto sin costo estándar se dice antes de confirmar | C0 | lo que el escritor rechazaría no se ofrece como convertible |
 | 2 | **CSU.37** 🧪 qué muestra «Docto previo» | C0 | es el testigo de CSU.35 |
 | 3 | **CSU.36** `kdm2.c50` (D5 ya firmada) | C0 | el clon no lleva una columna adivinada |
 | 4 | **CSU.38** 🧪 el plan de una conversión reproduce lo que escribe Kepler | C1 | antes de escribir, el plan se compara contra lo medido |
@@ -308,3 +314,14 @@ Skill `diseno` §0a. Superficie Operations; pestaña de **Cortes y arqueos**, ju
   en él (29,186 de 29,291 en la red desde el 1-oct); las capturadas el 2-dic, 156 de 156; `0000432`, 24 de 24 (con
   `kdik.c16`, 11: ése era el «13 de 21 fallan»). El escritor lo lee del Kepler vivo y rechaza el ticket con un producto sin
   costo estándar: el 26-abr real trae 4 con el `40216`, que ya no tiene ficha en la 03. Arneses 22/22 y 47/47, 3 mutantes.
+- **2026-12-04** — **CSU.35c 🧪: un producto sin costo estándar se ve antes de confirmar.** CSU.35 clasificaba
+  «convertible» un ticket con un producto sin `kdii.c77` en la ficha de la sucursal, y el escritor lo rechazaba después
+  («No se escribió»). Ahora la consulta trae de cada renglón el producto y su costo de la ficha (por la llave de `kdii`) y
+  la clase nueva `sin_costo` aparta, **sólo entre lo que se convertiría**, el ticket que lleva uno: la pantalla lo cuenta
+  en «Para revisar en Kepler» y la causa nombra el producto. En prod: 5 tickets / $908.44 en la 03 (el 6.º con producto
+  sin costo, del 15-ago, sigue «ya facturado»); convertibles 2,264 → 2,259. Testigo independiente en SQL (sin el cruce de
+  JS): 6 tickets con un producto sin costo, ninguno convertible; con la regla quitada, el control sale rojo. La consulta de
+  la 03: 439 → 490 ms (mediana de 5). El escritor conserva su rechazo (la ficha puede perder el costo después de
+  confirmar: el arnés lo ensaya así). Hallazgo, no clase: **219 fichas de la 03 tienen `c77` = 0.01**, un costo de relleno
+  que Kepler usaría igual. Arnés CSU.41 50/50 (ya no fija «595» ni «póliza 494»: el día cambió en prod y lo cuenta un SQL
+  sobre lo copiado); 8 mutantes en rojo; validación visual 53/0 en escritorio, Fold 7, celular y oscuro (negativa: 7 en rojo).

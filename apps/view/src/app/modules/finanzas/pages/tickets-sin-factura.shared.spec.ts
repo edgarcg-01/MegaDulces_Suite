@@ -1,8 +1,8 @@
 import type { ConfiguracionConversionDto, DiaSinFacturaDto, TicketSinFacturaDto } from '@megadulces/contracts';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import {
-  camposBuscablesDeTicket, cumpleFiltro, estadoDeLaEscritura, mesLargo, ordenarDias, ordenarTickets, queEsLaCuenta, renglonDia, respuestaDelDia, resumenTickets,
-  textoDeConfirmar,
+  CLASE, camposBuscablesDeTicket, causaDeTicket, cumpleFiltro, desgloseRevisar, estadoDeLaEscritura, mesLargo, ordenarDias, ordenarTickets, queEsLaCuenta,
+  renglonDia, respuestaDelDia, resumenTickets, textoDeConfirmar,
 } from './tickets-sin-factura.shared';
 import { dmy } from './finanzas-format';
 
@@ -100,7 +100,7 @@ describe('[CSU.42] la póliza y la confirmación', () => {
 describe('[CSU.42] la respuesta del día no afirma de más (revisión)', () => {
   const CONF = { encendida: false, motivos: [], tope_dia: 1, escritas_hoy: 0, sucursales_v1: ['03'] };
   const tk = (folio: string, p: Partial<TicketSinFacturaDto>): TicketSinFacturaDto => ({ caja: 1, folio, documento: `UD1001-${folio}`, fecha: '2026-04-26', estado: 'A',
-    total: 100, iva: 0, ieps: 0, saldo: 100, renglones: 1, en_factura: 0, clase: 'convertible', importe_sin_factura: 100, simulacion: { asientos: [], motivo: null }, conversion: null, ...p });
+    total: 100, iva: 0, ieps: 0, saldo: 100, renglones: 1, en_factura: 0, clase: 'convertible', importe_sin_factura: 100, sin_costo: [], simulacion: { asientos: [], motivo: null }, conversion: null, ...p });
   const dia = (tickets: TicketSinFacturaDto[], por: number, sucursal = '03') => ({ tickets, por_encolar: { tickets: por, importe: por * 100 }, mes_contable: '2026-04', nombre: sucursal === '03' ? '8 Esquinas' : 'Morelia Madero', sucursal, configuracion: CONF });
   const escrita = { estado: 'escrito' as const, folio: '0000438', poliza: 494, tabla_poliza: 'kdc22604', nota: null, intentos: 1, escrito_en: null, confirmado_por: null, confirmado_en: null };
   it('lo que la simulación rechazó NO se dice «ya en la conversión»', () => {
@@ -120,7 +120,7 @@ describe('[CSU.42] la respuesta del día no afirma de más (revisión)', () => {
 describe('[CSU.42] el buscador del día encuentra un ticket por lo que trae la persona', () => {
   const t = (folio: string, p: Partial<TicketSinFacturaDto> = {}): TicketSinFacturaDto => ({
     caja: 1, folio, documento: `UD1001-${folio}`, fecha: '2026-03-13', estado: 'A', total: 179.1, iva: 0, ieps: 0, saldo: 179.1, renglones: 2,
-    en_factura: 0, clase: 'convertible', importe_sin_factura: 179.1, simulacion: null, conversion: null, ...p,
+    en_factura: 0, clase: 'convertible', importe_sin_factura: 179.1, sin_costo: [], simulacion: null, conversion: null, ...p,
   });
   const lista = [t('0020447'), t('0021459', { clase: 'no_cuadra', total: 478.21 }),
     t('0020448', { conversion: { estado: 'escrito', folio: '0000437', poliza: 272, tabla_poliza: 'kdc22603', nota: null, intentos: 1, escrito_en: null, confirmado_por: null, confirmado_en: null } })];
@@ -134,5 +134,49 @@ describe('[CSU.42] el buscador del día encuentra un ticket por lo que trae la p
     expect(buscar('478.21')).toEqual(['0021459']);
     expect(buscar('no cuadra')).toEqual(['0021459']);
     expect(buscar('UD1201-0000437')).toEqual(['0020448']);
+  });
+});
+
+/**
+ * `[CSU.35c]` Un ticket con un producto sin costo estándar en la ficha de la sucursal. Medido en prod el 2026-12-04: 6
+ * tickets de la 03 (el `40216` sin ficha en ninguna sucursal; el `17178` sólo con ficha en la 07). Antes salían como
+ * «Se puede convertir» y, confirmados, el escritor los dejaba «No se escribió».
+ */
+describe('[CSU.35c] sin costo estándar: se dice antes de confirmar, con el producto', () => {
+  const t = (folio: string, p: Partial<TicketSinFacturaDto> = {}): TicketSinFacturaDto => ({
+    caja: 1, folio, documento: `UD1001-${folio}`, fecha: '2026-04-26', estado: 'A', total: 23.14, iva: 0, ieps: 0, saldo: 23.14, renglones: 2,
+    en_factura: 0, clase: 'sin_costo', importe_sin_factura: 23.14, sin_costo: ['40216'], simulacion: null, conversion: null, ...p,
+  });
+
+  it('la causa nombra el producto que hay que corregir en la ficha de Kepler', () => {
+    expect(causaDeTicket(t('0033139'))).toBe('Kepler no tiene costo estándar del producto 40216 en la ficha de esta sucursal: la factura llevaría un costo inventado. Se convierte cuando la ficha lo tenga');
+    expect(causaDeTicket(t('1', { sin_costo: ['17178', '40216'] }))).toMatch(/^Kepler no tiene costo estándar de los productos 17178, 40216 en la ficha/);
+  });
+
+  it('las demás clases conservan su causa; un sin costo sin lista cae a la de su clase (no inventa producto)', () => {
+    expect(causaDeTicket(t('1', { clase: 'no_cuadra', sin_costo: ['40216'] }))).toBe(CLASE.no_cuadra.causa);
+    expect(causaDeTicket(t('1', { sin_costo: [] }))).toBe(CLASE.sin_costo.causa);
+  });
+
+  it('cuenta en «Para revisar en Kepler» y la cifra dice de qué se compone', () => {
+    const por = { convertible: { tickets: 561, importe: 94_000 }, no_cuadra: { tickets: 1, importe: 615.53 }, sin_costo: { tickets: 3, importe: 534.45 } };
+    expect(resumenTickets({ por_clase: por, dias: [] }).revisar).toEqual({ tickets: 4, importe: 1149.98 });
+    expect(desgloseRevisar(por)).toBe('1 no cuadra · 3 sin costo estándar');
+    expect(desgloseRevisar({ convertible: { tickets: 1, importe: 1 } })).toBe('');
+  });
+
+  it('el día dice cuántos no tienen costo, y el filtro «para revisar» lo encuentra', () => {
+    const r = renglonDia({ fecha: '2026-04-26', por_clase: { convertible: { tickets: 561, importe: 94_000 }, sin_costo: { tickets: 3, importe: 534.45 } }, conversion: {} });
+    expect(r.noSe).toBe('3 sin costo estándar');
+    expect(cumpleFiltro(r, 'revisar')).toBe(true);
+    const ya = renglonDia({ fecha: '2026-08-15', por_clase: { ya_facturado: { tickets: 1, importe: 1 }, no_cuadra: { tickets: 2, importe: 2 }, sin_costo: { tickets: 1, importe: 1 } }, conversion: {} });
+    expect(ya.noSe).toBe('1 ya facturado · 2 no cuadran · 1 sin costo estándar');
+  });
+
+  it('va arriba con los que no se convierten, y se busca por la clave del producto', () => {
+    const lista = [t('0033100', { clase: 'convertible', sin_costo: [] }), t('0033139'), t('0033291', { sin_costo: ['40216', '95785'] })];
+    expect(ordenarTickets(lista).map((x) => x.folio)).toEqual(['0033139', '0033291', '0033100']);
+    expect(filtrarPorBusqueda(lista, '40216', camposBuscablesDeTicket).map((x) => x.folio)).toEqual(['0033139', '0033291']);
+    expect(filtrarPorBusqueda(lista, 'sin costo', camposBuscablesDeTicket).map((x) => x.folio)).toEqual(['0033139', '0033291']);
   });
 });

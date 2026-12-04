@@ -23,8 +23,8 @@ const reunion = (o: Partial<ReunionVista> = {}): ReunionVista => ({
   ends_at: '2026-11-27T17:00:00Z', mode: 'in_person', location: 'Sala de juntas', topics: ['Precios 2027'], work_plan_year: null,
   organizer: { user_id: 'U-YO', nombre: 'Compras Prueba' },
   participants: [
-    { id: 'p1', side: 'internal', user_id: 'U-YO', nombre: 'Compras Prueba', area: 'compras', job_title: null },
-    { id: 'p2', side: 'supplier', user_id: null, nombre: 'Ejecutivo', area: null, job_title: 'Gerente' },
+    { id: 'p1', side: 'internal', user_id: 'U-YO', nombre: 'Compras Prueba', area: 'compras', job_title: null, email: null, con_correo: true },
+    { id: 'p2', side: 'supplier', user_id: null, nombre: 'Ejecutivo', area: null, job_title: 'Gerente', email: 'ejecutivo@prov.mx', con_correo: true },
   ],
   minutes: null, minutes_by: null, minutes_at: null, cancelled_reason: null, cancelled_by: null, cancelled_at: null, choques: [], ...o,
 });
@@ -43,10 +43,16 @@ const agenda = (o: Partial<AgendaCitas> = {}): AgendaCitas => ({
 function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; reunion?: string; query?: Record<string, string>; detalle?: Partial<ReunionVista> } = {}) {
   const api = {
     agenda: vi.fn(() => (o.error ? throwError(() => ({ status: 500 })) : of(o.agenda ?? agenda()))),
-    detalle: vi.fn((): ReturnType<CitasProveedoresService['detalle']> => of({ reunion: reunion(o.detalle), anterior: null } as DetalleReunion)),
+    // [PQ.3.12] Con su invitación: la última no salió (Google sin contraseña) y a Beto no le llega.
+    detalle: vi.fn((): ReturnType<CitasProveedoresService['detalle']> => of({ reunion: reunion(o.detalle), anterior: null, invitacion: { ultima: { motivo: 'agendada', estado: 'failed', a: [{ nombre: 'Compras Prueba', lado: 'internal' }, { nombre: 'Ejecutivo', lado: 'supplier' }], faltan: [{ nombre: 'Beto Prueba', lado: 'internal' }],
+      por_que: 'el correo de la Suite no tiene su contraseña de aplicación de Google (lo arregla Sistemas)', cuando: '2026-11-26T18:00:00Z', por: 'Compras Prueba' },
+      sin_correo: [{ nombre: 'Beto Prueba', lado: 'internal' }], se_puede_mandar: true, no_se_puede: null } } as DetalleReunion)),
     opciones: vi.fn(() => of({ personas: [{ user_id: 'U-YO', nombre: 'Compras Prueba', puesto: 'gerente_compras', area: 'compras' }] } as OpcionesCitas)),
     proveedores: vi.fn(() => of({ proveedores: [], tope: 20 })),
-    agendar: vi.fn(() => of({ id: 'nueva', choques: [] })),
+    agendar: vi.fn(() => of({ id: 'nueva', choques: [], invitacion: { motivo: 'agendada', estado: 'off', a: [{ nombre: 'Compras Prueba', lado: 'internal' }], faltan: [],
+      por_que: 'el correo de la Suite está apagado (sin configurar): no se intentó', cuando: '2026-11-26T18:00:00Z', por: 'Compras Prueba' } })),
+    // [PQ.3.12] Mi correo (de Mesa de Servicio), «agregar a mi calendario» y mandar la invitación.
+    miCorreo: vi.fn(() => of({ email: 'compras@prueba.mx' })), guardarMiCorreo: vi.fn(), calendario: vi.fn(), mandarInvitacion: vi.fn(),
     editar: vi.fn(), confirmar: vi.fn(() => of({ id: 'r1' })), minuta: vi.fn(() => of({ id: 'r3' })), cancelar: vi.fn(() => of({ id: 'r1' })),
   };
   // `[PQ.3.10]` Los acuerdos de la reunión que se abre (el detalle los pide a su propio servicio).
@@ -144,7 +150,7 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
     c.fInicio = '10:00';
     c.fFin = '11:30';
     c.fTemas = ['Precios 2027', '  '];
-    c.fProveedorGente = [{ id: null, name: 'Ejecutivo', job_title: '' }];
+    c.fProveedorGente = [{ id: null, name: 'Ejecutivo', job_title: '', email: ' Ejecutivo@Prov.mx ' }];
     expect(c.falta()).toBeNull();
     c.guardar();
     expect(api.agendar).toHaveBeenCalledWith({
@@ -152,9 +158,11 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
       mode: 'in_person', location: null, topics: ['Precios 2027'], work_plan_year: null,
       participants: [
         { id: null, side: 'internal', user_id: 'U-YO', area: 'compras' },
-        { id: null, side: 'supplier', name: 'Ejecutivo', job_title: null },
+        { id: null, side: 'supplier', name: 'Ejecutivo', job_title: null, email: 'Ejecutivo@Prov.mx' },
       ],
     });
+    // [PQ.3.12] El aviso dice qué pasó con la invitación.
+    expect(c.aviso()).toBe('Reunión agendada. La invitación no salió: el correo de la Suite está apagado (sin configurar): no se intentó.');
   });
 
   it('un renglón nuevo que nadie llenó no cuenta: no frena ni se manda; uno a medias sí se revisa', () => {
@@ -163,11 +171,11 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
     c.fProveedor = { code: 'PRV01', name: 'Dulcería de Prueba', etiqueta: 'Dulcería de Prueba · PRV01' };
     c.fFecha = new Date(2026, 11, 2);
     c.fInternos.push({ id: null, user_id: null, area: null });
-    expect(c.fProveedorGente).toEqual([{ id: null, name: '', job_title: '' }]);
+    expect(c.fProveedorGente).toEqual([{ id: null, name: '', job_title: '', email: '' }]);
     expect(c.falta()).toBeNull();
     c.guardar();
     expect(api.agendar.mock.calls[0][0].participants).toEqual([{ id: null, side: 'internal', user_id: 'U-YO', area: 'compras' }]);
-    c.fProveedorGente = [{ id: null, name: '', job_title: 'Gerente' }];
+    c.fProveedorGente = [{ id: null, name: '', job_title: 'Gerente', email: '' }];
     expect(c.falta()).toBe('Escribe el nombre de cada quien va por el proveedor (o quita el renglón).');
   });
 
@@ -183,6 +191,26 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
     expect(t).toContain('Mandar la lista de precios 2027');
     // Agendada: no se ofrece capturar (la misma regla que frena la escritura).
     expect(botones(el, 'Capturar acuerdo')).toHaveLength(0);
+  });
+
+  it('[PQ.3.12] el detalle dice si la invitación llegó y por qué no, a quién no le llega, y ofrece agregarla y mandarla', () => {
+    const { f, el, api } = montar({ reunion: 'r1' });
+    f.detectChanges();
+    const t = texto(el);
+    expect(t).toContain('Invitación por correo');
+    expect(t).toContain('La invitación no salió el jueves 26 de noviembre (al agendarla, Compras Prueba): el correo de la Suite no tiene su contraseña de aplicación de Google (lo arregla Sistemas).');
+    expect(t).toContain('No le llega a Beto Prueba: no tiene correo registrado.');
+    expect(botones(el, 'Agregar a mi calendario')).toHaveLength(1);
+    expect(botones(el, 'Mandar la invitación')).toHaveLength(1);
+    expect(api.miCorreo).toHaveBeenCalled();
+    // Ningún correo se publica en el detalle (el del proveedor se ve al editar).
+    expect(t).not.toContain('ejecutivo@prov.mx');
+  });
+
+  it('[PQ.3.12] editar conserva el correo de quien va por el proveedor (sin él, se borraría en silencio)', () => {
+    const { c } = montar();
+    c.abrirEditar(reunion());
+    expect(c.fProveedorGente).toEqual([{ id: 'p2', name: 'Ejecutivo', job_title: 'Gerente', email: 'ejecutivo@prov.mx' }]);
   });
 
   it('sin proveedor no se puede guardar (y no llama a la API)', () => {

@@ -9,6 +9,7 @@
  *
  * Sólo tipos y constantes: no lee el reloj ni la base.
  */
+import type { InvitacionReunion, ResultadoInvitacion } from './supplier-meeting-invitations.contract';
 
 /** El tipo de reunión (§9.1). */
 export type TipoReunion = 'executive' | 'business_review' | 'work_plan';
@@ -93,6 +94,8 @@ export interface ParticipanteReunion {
   readonly area: AreaParticipante | null;
   readonly name: string | null;
   readonly job_title: string | null;
+  /** `[PQ.3.12]` Sólo del lado del proveedor: el correo para su invitación (el de Mega Dulces sale de su usuario). */
+  readonly email: string | null;
 }
 
 // ── La API de Citas (`[PQ.3.8]` C1–C2) ────────────────────────────────────────────────────────────────────────────
@@ -107,6 +110,8 @@ export const LIMITES_REUNION = {
   motivo: 500,
   nombre: 120,
   puesto: 120,
+  /** `[PQ.3.12]` = el CHECK `supplier_meeting_participants_email_chk` (y el de `identity.users`). */
+  correo: 200,
   participantes: 30,
   /** Una reunión de más de 12 horas es un error de captura. */
   duracion_max_min: 12 * 60,
@@ -147,6 +152,8 @@ export interface ParticipanteDto {
   readonly area?: AreaParticipante | null;
   readonly name?: string | null;
   readonly job_title?: string | null;
+  /** `[PQ.3.12]` Sólo del proveedor, opcional: a ese correo le llega la invitación. */
+  readonly email?: string | null;
 }
 
 /**
@@ -189,6 +196,10 @@ export interface ParticipanteVista {
   readonly nombre: string;
   readonly area: AreaParticipante | null;
   readonly job_title: string | null;
+  /** `[PQ.3.12]` El correo capturado de quien va por el proveedor; de Mega Dulces, `null` (su correo es suyo, no de la reunión). */
+  readonly email: string | null;
+  /** `[PQ.3.12]` Si le puede llegar la invitación: tiene correo (el de su usuario, o el capturado del proveedor). */
+  readonly con_correo: boolean;
 }
 
 /** Otra reunión abierta, a la misma hora, con una persona de Mega Dulces que va a ésta. Avisa; no impide. */
@@ -251,6 +262,8 @@ export interface AgendaCitas {
 export interface DetalleReunion {
   readonly reunion: ReunionVista;
   readonly anterior: ReunionVista | null;
+  /** `[PQ.3.12]` La invitación por correo: la última que se intentó y a quién no le llegaría. */
+  readonly invitacion: InvitacionReunion;
 }
 
 /** Quién puede ir por Mega Dulces: quien ve la agenda (DC41). */
@@ -287,4 +300,6 @@ export interface ProveedoresCitas {
 export interface ReunionGuardada {
   readonly id: string;
   readonly choques: readonly ChoqueReunion[];
+  /** `[PQ.3.12]` Lo que pasó con la invitación por correo (se intenta después de guardar; nunca frena la reunión). */
+  readonly invitacion?: ResultadoInvitacion | null;
 }

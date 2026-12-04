@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
 import type {
-  AgendaCitas, AgendarReunionDto, DetalleReunion, OpcionesCitas, ProveedoresCitas, ReunionGuardada,
+  AgendaCitas, AgendarReunionDto, DetalleReunion, OpcionesCitas, ProveedoresCitas, ResultadoInvitacion, ReunionGuardada,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -40,15 +40,37 @@ export class CitasProveedoresService {
     return this.http.post<ReunionGuardada>(`${this.base}/${encodeURIComponent(id)}/editar`, dto);
   }
 
-  confirmar(id: string): Observable<{ id: string }> {
-    return this.http.post<{ id: string }>(`${this.base}/${encodeURIComponent(id)}/confirmar`, {});
+  confirmar(id: string): Observable<{ id: string; invitacion?: ResultadoInvitacion | null }> {
+    return this.http.post<{ id: string; invitacion?: ResultadoInvitacion | null }>(`${this.base}/${encodeURIComponent(id)}/confirmar`, {});
   }
 
   minuta(id: string, minutes: string): Observable<{ id: string }> {
     return this.http.post<{ id: string }>(`${this.base}/${encodeURIComponent(id)}/minuta`, { minutes });
   }
 
-  cancelar(id: string, reason: string): Observable<{ id: string }> {
-    return this.http.post<{ id: string }>(`${this.base}/${encodeURIComponent(id)}/cancelar`, { reason });
+  cancelar(id: string, reason: string): Observable<{ id: string; invitacion?: ResultadoInvitacion | null }> {
+    return this.http.post<{ id: string; invitacion?: ResultadoInvitacion | null }>(`${this.base}/${encodeURIComponent(id)}/cancelar`, { reason });
+  }
+
+  /** `[PQ.3.12]` La reunión como `.ics` para «agregar a mi calendario» (con la sesión: no se puede abrir la URL directo). */
+  calendario(id: string): Observable<Blob> {
+    return this.http.get(`${this.base}/${encodeURIComponent(id)}/calendario`, { responseType: 'blob' });
+  }
+
+  /** `[PQ.3.12]` Mandar la invitación por correo otra vez. */
+  mandarInvitacion(id: string): Observable<ResultadoInvitacion> {
+    return this.http.post<ResultadoInvitacion>(`${this.base}/${encodeURIComponent(id)}/invitacion`, {});
+  }
+
+  /**
+   * `[PQ.3.12]` Mi correo (DC63): el de mi usuario, el mismo que registra la pantalla de avisos de Mesa de Servicio
+   * (`/service-desk/me/preferences`, una sola fuente; las 18 personas de Citas tienen su llave, medido 2026-12-02).
+   */
+  miCorreo(): Observable<{ email: string | null }> {
+    return this.http.get<{ email: string | null }>(`${environment.apiUrl}/service-desk/me/preferences`);
+  }
+
+  guardarMiCorreo(email: string): Observable<{ email: string | null }> {
+    return this.http.put<{ email: string | null }>(`${environment.apiUrl}/service-desk/me/preferences`, { email });
   }
 }

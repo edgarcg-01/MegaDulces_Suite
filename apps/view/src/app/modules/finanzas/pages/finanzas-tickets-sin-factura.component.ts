@@ -34,8 +34,8 @@ import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
 import { money, dmy } from './finanzas-format';
 import { SUCURSALES_POS } from './finanzas-facturas-contado.component';
 import {
-  CLASE, ESTADO, camposBuscablesDeTicket, cumpleFiltro, ordenarTickets, estadoDeLaEscritura, mesLargo, ordenarDias, plural, queEsLaCuenta,
-  renglonDia, respuestaDelDia, resumenTickets, textoDeConfirmar, type FiltroDias, type RenglonDia,
+  CLASE, ESTADO, camposBuscablesDeTicket, causaDeTicket, cumpleFiltro, desgloseRevisar, ordenarTickets, estadoDeLaEscritura, mesLargo, ordenarDias, plural,
+  queEsLaCuenta, renglonDia, respuestaDelDia, resumenTickets, textoDeConfirmar, type FiltroDias, type RenglonDia,
 } from './tickets-sin-factura.shared';
 
 type Vista = 'dias' | 'polizas';
@@ -230,7 +230,7 @@ type Vista = 'dias' | 'polizas';
                       <td role="cell" class="ta-r num" data-label="Total con impuestos">{{ money(t.total) }}</td>
                       <td role="cell" class="ta-r num" data-label="IVA · IEPS">{{ money(t.iva) }} · {{ money(t.ieps) }}</td>
                       <td role="cell" data-label="Qué es">@if (t.conversion?.estado === 'escrito') { <span class="muted">ya convertido</span> } @else { <p-tag [value]="claseDe(t.clase).label" [severity]="claseDe(t.clase).sev" /> }
-                        <span class="ts-sub">@if (t.simulacion?.motivo) { No se escribiría: {{ t.simulacion.motivo }} } @else if (t.clase !== 'convertible') { {{ claseDe(t.clase).causa }} }</span></td>
+                        <span class="ts-sub">@if (t.simulacion?.motivo) { No se escribiría: {{ t.simulacion.motivo }} } @else if (t.clase !== 'convertible') { {{ causaDe(t) }} }</span></td>
                       <td role="cell" data-label="Conversión">@if (t.conversion; as c) {
                           <p-tag [value]="estadoDe(c.estado).label" [severity]="estadoDe(c.estado).sev" />@if (c.folio) { <span class="ts-mono"> UD1201-{{ c.folio }}</span> }
                           @if (c.estado !== 'escrito' && c.nota) { <span class="ts-sub">{{ c.nota }}</span> }
@@ -335,6 +335,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   readonly ESTADO = ESTADO;
   /** Dentro de p-table la fila no trae tipo: estos dos le ponen el tipo al índice (strict templates). */
   claseDe(c: ClaseTicketSinFactura) { return CLASE[c]; }
+  causaDe(t: TicketSinFacturaDto) { return causaDeTicket(t); }
   estadoDe(e: EstadoConversionTicket) { return ESTADO[e]; }
 
   readonly vista = signal<Vista>('dias');
@@ -404,8 +405,9 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
         sub: r.yaFacturado.tickets ? `${money(r.yaFacturado.importe)} con impuestos de saldo que Kepler sigue mostrando` : 'ninguno',
       },
       {
-        label: 'Para revisar en Kepler', value: r.revisar.tickets, format: 'number', drill: 'revisar', drillLabel: 'Ver los días con tickets que no cuadran',
-        sub: r.revisar.tickets ? `${money(r.revisar.importe)} con impuestos · no cuadran` : 'ninguno',
+        label: 'Para revisar en Kepler', value: r.revisar.tickets, format: 'number', drill: 'revisar', drillLabel: 'Ver los días con tickets para revisar',
+        // [CSU.35c] Dice de qué se compone: ya no sólo «no cuadran» (también hay productos sin costo estándar).
+        sub: r.revisar.tickets ? `${money(r.revisar.importe)} con impuestos · ${desgloseRevisar(this.data()?.por_clase ?? {})}` : 'ninguno',
       },
       {
         label: 'Escritas por la Suite', value: r.escritas, format: 'number', drill: 'escritas', drillLabel: 'Ver las pólizas que escribió la Suite',
