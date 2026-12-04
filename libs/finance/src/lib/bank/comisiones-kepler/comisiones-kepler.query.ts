@@ -93,12 +93,14 @@ export interface DiaPropuesta {
   /** Lo que se escribiría: sólo cuando está `lista` (o, para medir, con `armarTodo`). */
   plan: PlanComisionesKepler | null;
   /**
-   * `[CB.62.25]` **La solicitud de Finanzas que este día CONTINÚA**, cuando la hay (`solicitudQueSeContinua`).
+   * `[CB.62.25]` **La solicitud de Finanzas que este día ya tiene**, cuando la hay (`solicitudQueSeContinua`).
    * `null` es el caso normal: el día nace entero y su solicitud la escribe la Suite.
    *
-   * ⛔ Cuando NO es `null`, el escritor **debe saltarse el paso 1** y adoptar este folio: su escritor de
-   * solicitudes es idempotente por la **marca de la Suite**, que las de Finanzas no traen, así que escribiría
-   * una **segunda** solicitud para el mismo día. Por eso el folio viaja con el día y no se vuelve a deducir.
+   * ⭐⭐ `[CB.62.36]` **Cambió de sentido el 2026-12-04, con D1 y D2 firmadas.** Antes decía «adoptá este
+   * folio en vez de escribir el tuyo». Hoy dice **«ese día tiene además un documento ajeno»**: la Suite
+   * escribe igual el suyo, con su plantilla, y el folio viaja para dos cosas que no son adoptarlo —
+   * levantar el candado del armado (`esLaQueSeContinua`) y **nombrarlo** en la bitácora, para que no quede
+   * una provisión abierta en silencio.
    */
   continuar: { folio: string } | null;
   /**
@@ -208,16 +210,17 @@ export function candadosDelDia(
 }
 
 /**
- * `[CB.62.25]` **La solicitud de Finanzas que se CONTINÚA en vez de frenarse.**
+ * `[CB.62.25]` **La solicitud de Finanzas que hay de ese día, y que no lo frena.**
  *
  * ⭐ Es el único caso en que «ya hay un documento de Finanzas» no significa «no se escribe encima». Una
- * solicitud `X-A-15` es una **provisión abierta**: su gasto `X-A-10` no compite con ella, la **cierra**
- * (`KeplerGastoSinkAdapter` la clona y la deja en `F` con saldo 0, y es idempotente por esa solicitud).
- * Escribirle su gasto no duplica nada: **completa el documento que alguien dejó a medias**.
+ * solicitud `X-A-15` es una **provisión abierta**: no es un gasto, así que no compite con el nuestro.
  *
- * ⛔ Pero el escritor de la solicitud es idempotente **por la marca de la Suite**, y las de Finanzas no la
- * traen: si se deja pasar el día sin decir cuál adoptar, el paso 1 escribe una **segunda** solicitud. Por eso
- * esta función no devuelve «sí, pasá»: devuelve **cuál folio adoptar**, y quien no lo use no puede continuar.
+ * ⭐⭐ `[CB.62.36]` **Lo que se hace con ese folio cambió el 2026-12-04 (D1 y D2).** Hasta entonces se
+ * **adoptaba**: el escritor se saltaba el paso 1 y le escribía el gasto a la solicitud ajena. Eso resultó ser
+ * la causa de dos esperas —medido en prod: de los 4 días detenidos, **3 esperaban a una solicitud que no es
+ * nuestra**, una con un renglón sin proyecto ni departamento y dos que cambiaron en Kepler después de que la
+ * Suite las leyera—. Con D1 nadie captura comisiones, así que **la Suite escribe la suya** y el folio ajeno
+ * sólo sirve para no matar el día en el armado y para **nombrarlo** en la bitácora.
  *
  * Cuatro condiciones, y si falla UNA devuelve `null` (cerrado por defecto):
  *   1. **ningún** cargo del día tiene su `X-D-26` — si ya hay pagos, el día no está intacto;

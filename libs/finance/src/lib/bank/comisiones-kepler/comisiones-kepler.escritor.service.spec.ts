@@ -1,4 +1,4 @@
-import { dialDeD3Cierra, diasARetomar, escrituraDeComisionesEncendida, ESTADOS_RETOMABLES, fechaDelDial, motivoDeNoReclamar, TIPO_INTERRUPTOR_COMISIONES, type DialDeCuenta } from './comisiones-kepler.escritor.service';
+import { conLaAjena, dialDeD3Cierra, diasARetomar, escrituraDeComisionesEncendida, ESTADOS_RETOMABLES, fechaDelDial, motivoDeNoReclamar, notaDeSolicitudAjena, TIPO_INTERRUPTOR_COMISIONES, type DialDeCuenta } from './comisiones-kepler.escritor.service';
 
 /**
  * `[CB.62.4]` Los diales del escritor. El que importa es **D3**: el cambio de manos va cuenta por cuenta
@@ -215,5 +215,51 @@ describe('[CB.62.4] el retome cuando la bitácora entrega Date, que es lo que ha
   it('y un Date de OTRO día no lo encuentra: la normalización no puede volverse un comodín', () => {
     const r = diasARetomar([diaParcial()], [enBitacora({ dia_venta: dateDePg('2026-11-16') })]);
     expect(r).toHaveLength(0);
+  });
+});
+
+/**
+ * `[CB.62.36]` **La Suite ya no adopta la solicitud de Finanzas, y lo que queda abierto se NOMBRA.**
+ *
+ * Medido en prod el 2026-12-04 (sólo lectura, `system_identifier 7688376744939610156`): de los 4 días
+ * detenidos, **3 esperaban a una solicitud que no es nuestra** — `kdm1.c26` sin la marca `SUITE SG-`:
+ * la `0000208` de la 07 (su renglón 7 sin proyecto ni departamento, 57 intentos) y las `0000233` de la
+ * 01 y `0000156` de la 04, que **cambiaron en Kepler** después de que la Suite las leyera (61 intentos
+ * cada una). Control de que el instrumento distingue: desde el 31-oct hay **238 solicitudes con marca
+ * de la Suite contra 1,286 sin ella**, repartidas en las 9 sucursales — no dice «todas de Finanzas».
+ */
+describe('[CB.62.36] la solicitud ajena se nombra, no se adopta ni se borra', () => {
+  it('⭐ la nota dice el folio, la sucursal y el día: un documento abierto sin nombre es lo que la Ley 0 prohíbe', () => {
+    const n = notaDeSolicitudAjena('0000208', '07', '2026-11-23');
+    expect(n).toContain('0000208');
+    expect(n).toContain('07/2026-11-23');
+  });
+
+  it('⛔ dice que la Suite escribió la SUYA y que NO tocó la ajena', () => {
+    const n = notaDeSolicitudAjena('0000208', '07', '2026-11-23');
+    expect(n).toMatch(/escribió la SUYA/);
+    expect(n).toMatch(/no tocó esa/);
+  });
+
+  it('⛔ y NO manda a Finanzas: con D3 Finanzas observa, la cierra el carril del rezago', () => {
+    const n = notaDeSolicitudAjena('0000156', '04', '2026-11-28');
+    expect(n).toContain('[CB.62.39]');
+    expect(n).toMatch(/no una persona/);
+  });
+
+  it('⭐ el folio viaja a la nota tal cual: dos días distintos no pueden dar la misma', () => {
+    const a = notaDeSolicitudAjena('0000208', '07', '2026-11-23');
+    const b = notaDeSolicitudAjena('0000233', '01', '2026-11-23');
+    expect(a).not.toBe(b);
+  });
+
+  it('sin solicitud ajena, el motivo del día queda intacto', () => {
+    expect(conLaAjena('Gasto: lo que sea', null)).toBe('Gasto: lo que sea');
+  });
+
+  it('⭐ con solicitud ajena, el motivo NO se pierde: se le engancha, no se reemplaza', () => {
+    const r = conLaAjena('Gasto: lo que sea', notaDeSolicitudAjena('0000208', '07', '2026-11-23'));
+    expect(r).toContain('Gasto: lo que sea');
+    expect(r).toContain('0000208');
   });
 });
