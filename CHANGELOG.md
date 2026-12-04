@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Órdenes abiertas: emparejar la factura del proveedor con sus órdenes antes del camión (PQ.151 · 2026-12-02 · en código, sin soltar)
+- En el detalle de una orden abierta aparecen **las facturas de su proveedor de los últimos 15 días**: las que faltan por emparejar (con su botón), las ya emparejadas (con su aviso) y las que Kepler ya aplicó (en una línea). Se entra desde la orden porque la factura no dice a qué sucursal va: medido, 1,777 de 1,931 pares de 30 días son de un proveedor con órdenes en varias sucursales.
+- **Emparejar factura**: cada concepto de la factura, en el orden del XML, con el renglón de la orden que propone la Suite, la cantidad en la unidad de la orden y el precio facturado contra el de la orden (sin impuestos). Arriba, una línea y una tira dicen cuántos cuadran, cuántos van ligados con alguna diferencia y cuántos quedan fuera.
+- **Ligar a mano**: al elegir un renglón que la Suite no sabe llevar, la fila pregunta «¿cuántas PZA trae cada CAJA?» y el resultado se revisa en el servidor **sin guardar**, así que un factor mal escrito se ve como precio o unidad que no casan **antes** de confirmar. Confirmar manda una sola vez; salir con cambios pregunta.
+- **El aviso guardado** dice quién lo confirmó, cuántos conceptos fueron como los propuso la Suite (la medida de PQ.151) y se cancela con motivo (al menos 10 caracteres; no se borra). «Ver la factura» baja el XML: la Suite no guarda el PDF de ninguna factura recibida.
+- ⚠️ Con la descarga del SAT la factura llega tarde a casi la mitad: de 982 aplicadas en 60 días, el 18 % ya estaba aplicado en Kepler al llegar a la Suite y el 36 % se aplicó el mismo día. Lo resuelve el escalón B (el proveedor sube su XML, DP1).
+- Internal: `GET compras/avisos-entrega/facturas`, `POST compras/avisos-entrega/evaluar` (no escribe) y `GET compras/avisos-entrega/facturas/:uuid/xml`; el contrato gana `evaluarElecciones` con errores por concepto. Depende de la API de PQ.149 (#677). La llave `COMPRAS_AVISO_ENTREGA` sigue **sin repartir** (Edgar): sin ella nada de esto se ve.
+
 ### Fixed — Traspasos: el aviso de «escritura apagada» era lo menos legible de la pantalla (CB.97.1 · 2026-12-03 · en prod)
 - El renglón que dice si la escritura a Kepler está encendida o apagada se pintaba en ámbar sobre blanco: **2.15 a 1 de contraste**, por debajo del mínimo accesible de 4.5. Justo el dato que hay que poder leer de un vistazo. Ahora da **7.09**.
 - El mismo ámbar sigue en el borde y en los iconos, donde sí corresponde: lo que cambia es el color del **texto**.
