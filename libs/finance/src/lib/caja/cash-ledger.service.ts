@@ -44,6 +44,10 @@ import { tomarFirmaParaMovimiento, marcarFirmaUsada } from './caja-firma.service
 import { diaDe } from './caja-autollenado.engine';
 import { fraseDeErrorDeCaja, traducirErrorDeCaja } from './caja-errores';
 import { soloLaCausa } from '../caos/causa-del-error';
+// `[CG.146]` La liga libro↔gasto vive en `shared/` porque la consumen las DOS pantallas (ADR-056).
+import {
+  aplicacionesDeLosPagos, gastosDelRenglon, porPago, totalAplicado, type RenglonDeLibro,
+} from '../shared/pago-salda-gasto';
 import {
   CajaCustodiaService, sqlDisponibleCaos, sqlCustodiaCerrada, sqlRetiroClasificado, arranqueOrigenEgreso,
 } from './caja-custodia.service';
@@ -4127,8 +4131,35 @@ export class CashLedgerService {
         { from: periodo?.desde ?? null, to: periodo?.hasta ?? null },
       );
 
+      /**
+       * ⭐ `[CG.146]` **Qué gasto pagó cada renglón** — la liga que faltaba entre este libro y el
+       * trámite del gasto (`/finanzas/gastos`).
+       *
+       * El libro guarda la llave del PAGO (`NN|X-D-26|folio|0011`); a qué gasto `XA1001` fue a
+       * parar ese efectivo sólo lo sabe Kepler (`analytics.v_pago_salda_gasto`). Medido el
+       * 2026-12-04: de los pagos en efectivo que saldan un gasto, **538 de 670 ya estaban acá**
+       * —entran por la bandeja de pagables, rotulados `pago_proveedor`— y **ninguno decía cuál**.
+       *
+       * ⛔ **Un segundo viaje, no un join.** Cruzar la lista con la vista en una sola consulta
+       * cuesta **7,023 ms** (`split_part` sobre `origen_ref` no es indexable); pidiendo después
+       * sólo las aplicaciones de ESTA página, **44 ms**. Mismo patrón que `[PGP.252]`.
+       *
+       * ⛔ Va **fuera de `base()`** y después del `limit`: pregunta por la página, no por el
+       * universo. Y no toca el KPI — el encabezado sigue contando lo mismo que antes (regla 15).
+       */
+      const indicePagos = porPago(await aplicacionesDeLosPagos(trx, tenantId, rows as RenglonDeLibro[]));
+      /**
+       * ⛔ `null` cuando el renglón **no es un pago** (un cobro, un depósito) y lista **vacía**
+       * cuando es un pago que no saldó ningún gasto (los de mercancía: PAPAS JOAQUIN). Son dos
+       * respuestas distintas y la pantalla las pinta distinto; fundirlas afirmaría lo que no es.
+       */
+      const filas = (rows as Array<Record<string, unknown>>).map((r) => {
+        const gastos = gastosDelRenglon(r as unknown as RenglonDeLibro, indicePagos);
+        return { ...r, gastos_pagados: gastos, total_aplicado: gastos ? totalAplicado(gastos) : null };
+      });
+
       return {
-        rows, kpi, limit, offset, has_more: rows.length === limit, cobertura,
+        rows: filas, kpi, limit, offset, has_more: rows.length === limit, cobertura,
         /**
          * ⚠️ `[CG.183]` En qué tramo cayeron DE VERDAD los movimientos contados. Es informativo y
          * va **aparte de `cobertura.ventana`** a propósito: describir no es acotar. Derivarlo y
