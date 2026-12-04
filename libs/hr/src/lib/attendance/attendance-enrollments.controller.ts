@@ -5,7 +5,7 @@ import type {
   HrAltaPersonaBody, HrArchivarPersonaBody, HrBajaLoteBody, HrBajaLoteResultadoDto, HrBajaPlazaBody, HrBajaPlazaDto, HrBajaResultadoDto,
   HrCatalogosFichaDto, HrDesligarBody, HrFichaPersonaDto, HrFichaPlazaBody, HrFichaPlazaDto, HrLigarBody, HrLigarResultadoDto,
   HrNombresPorConfirmarResponse, HrPersonaBuscadaDto, HrPosiblesBajasResponse, HrSinPersonaResponse,
-  HrPreregistroBody, HrPreregistroResponse, HrPreregistroResultadoDto,
+  HrPreregistroBody, HrPreregistroNuevaBody, HrPreregistroResponse, HrPreregistroResultadoDto,
 } from '@megadulces/contracts';
 import { HrAttendanceEnrollmentsService } from './attendance-enrollments.service';
 
@@ -37,6 +37,14 @@ export class HrAttendanceEnrollmentsController {
   @ApiOperation({ summary: 'Sucursal — quienes checan en el checador de MI sucursal y no tienen registro todavía.' })
   preregistroPendientes(): Promise<HrPreregistroResponse> {
     return this.enrollments.preregistroPendientes();
+  }
+
+  /** `[AU.46]` Alta a mano (aún no está en el checador). Declarado antes de `preregistro/:id` por claridad: no chocan. */
+  @Post('preregistro-nueva')
+  @RequirePermissions(Permission.HR_PREREGISTRO_CAPTURAR)
+  @ApiOperation({ summary: 'Sucursal — dar de alta a alguien que todavía no está en el checador: nombre completo y puesto (sin acceso).' })
+  preregistroNueva(@Body() b: HrPreregistroNuevaBody): Promise<HrPreregistroResultadoDto> {
+    return this.enrollments.preregistroNueva(b);
   }
 
   @Post('preregistro/:id')

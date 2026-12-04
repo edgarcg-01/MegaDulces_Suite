@@ -19,6 +19,7 @@ import type {
   RenombreDeUsuario,
   UsoDelUsuario,
   DuplicadosDelPadron,
+  PorCompletarDelPadron,
   HuellaDeCuentas,
 } from '@megadulces/contracts';
 
@@ -128,6 +129,11 @@ export class AdminService {
   /** `[AU.42]` La misma persona con 2+ cuentas vigentes, con sus relojes (pide USUARIOS_GESTIONAR). */
   duplicados(): Observable<DuplicadosDelPadron> {
     return this.http.get<DuplicadosDelPadron>(`${this.users}/padron/duplicados`);
+  }
+
+  /** `[AU.46]` Lo que las sucursales pre-registraron y sigue sin rol ni usuario (pide USUARIOS_GESTIONAR). */
+  porCompletar(): Observable<PorCompletarDelPadron> {
+    return this.http.get<PorCompletarDelPadron>(`${this.users}/padron/por-completar`);
   }
 
   /** `[AU.42]` La huella de 1 a 6 cuentas (bajo demanda: recorre ~67 tablas). */

@@ -27,11 +27,14 @@ if (!URL) console.warn('[RH.23] NO MEDIDO: sin HR_DB_TEST_URL no se prueba el pr
 suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
   it('lista acotada a mi sucursal → completar (crea sin acceso, puesto, liga, horario, asiento) → ligar a existente → rojos', async () => {
     const { HrAttendanceEnrollmentsService } = await import('./attendance-enrollments.service');
+    const { UsersService } = await import('../../../../trade/src/lib/users/users.service');
     const knex: Knex = knexLib({ client: 'pg', connection: URL, pool: { min: 0, max: 1 } });
     const r: Record<string, unknown> = {};
     try {
       await knex.transaction(async (trx) => {
         await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [TENANT]);
+        // `UsersService` escribe `users` sin esquema: en la API lo resuelve el search_path de la conexión.
+        await trx.raw('SET LOCAL search_path TO identity, public');
         let n = 0;
         const fallo = async (fn: () => Promise<unknown>): Promise<string> => {
           const sp = `sp${++n}`;
@@ -128,8 +131,56 @@ suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
           Number((await trx('identity.users').where({ tenant_id: TENANT }).count('* as n'))[0]['n']) === antes];
         r['ligaDos'] = (await trx('hr.device_enrollments').whereIn('id', [e24A, e24B]).select('user_id')).every((x) => x.user_id === ANA);
 
+        // ── `[AU.46]` Alta a mano: aún no está en el checador ─────────────────────────────────────────────────────
+        const antesNueva = Number((await trx('identity.users').where({ tenant_id: TENANT }).count('* as n'))[0]['n']);
+        r['nuevaSinNombre'] = await fallo(() => svc.preregistroNueva({ nombre: 'Maria', puesto_code: puesto.code }));
+        r['nuevaSinPuesto'] = await fallo(() => svc.preregistroNueva({ nombre: 'Maria Nueva Mano', puesto_code: '' }));
+        r['nuevaDoble'] = await fallo(() => svc.preregistroNueva({ nombre: 'ana  EXISTENTE prueba', puesto_code: puesto.code }));
+        r['nuevaNadaCreado'] = Number((await trx('identity.users').where({ tenant_id: TENANT }).count('* as n'))[0]['n']) === antesNueva;
+        // Letras y no dígitos: un nombre con números no se trata como nombre de persona (`nombrePropio`).
+        const nombreMano = `Maria Mano${sello.replace(/\d/g, (d) => 'abcdefghij'[Number(d)])} Prueba`;
+        const nueva = await svc.preregistroNueva({ nombre: nombreMano.toLowerCase(), puesto_code: puesto.code });
+        const un = await trx('identity.users').where({ id: nueva.user_id })
+          .first('username', 'role_name', 'status', 'password_hash', 'position_code', 'department_code', 'warehouse_code', 'nombre');
+        r['nueva'] = [nueva.nueva, nueva.enrolamientos, un.nombre === nombreMano, String(un.username).startsWith(`suc.${SUC.toLowerCase()}.`),
+          un.role_name, un.status, un.password_hash, un.position_code === puesto.code, un.department_code === puesto.department_code, un.warehouse_code === SUC];
+        const evN = await trx('identity.user_events').where({ user_id: nueva.user_id, event: 'preregistro_sucursal' }).first('detalle', 'actor_user_id');
+        const detN = typeof evN?.detalle === 'string' ? JSON.parse(evN.detalle) : evN?.detalle;
+        r['nuevaAsiento'] = [detN?.sin_checador, evN?.actor_user_id === ENCARGADO];
+        r['nuevaDosVeces'] = await fallo(() => svc.preregistroNueva({ nombre: nombreMano, puesto_code: puesto.code }));
+        const conMano = await svc.preregistroPendientes();
+        r['enSinChecador'] = conMano.sin_checador.some((p) => p.user_id === nueva.user_id && p.nombre === nombreMano);
+        // «Completar usuarios» de Administración: las tres (la del checador, la de a mano y Ana, que ya existía sin acceso y la
+        // sucursal la ligó: con «todas terminan con usuario» también le toca), cada una con su checador.
+        const users = new UsersService(trx as never, tenantCtx as never);
+        const pc = await users.porCompletar();
+        const fila = (id: string) => pc.filas.find((f) => f.id === id);
+        r['porCompletar'] = [fila(res.user_id)?.con_checador, fila(nueva.user_id)?.con_checador, fila(nueva.user_id)?.warehouse_code === SUC,
+          fila(nueva.user_id)?.registrado_por, fila(ANA) !== undefined];
+        // Aparece en el checador: se elige «es alguien que ya diste de alta» con su sección y su horario.
+        const e25 = await enr(A, '25', 'MARIA M');
+        await checo(A, '25', 1);
+        const liga = await svc.preregistrar(e25, { user_id: nueva.user_id, seccion: 'bodega', horario });
+        r['manoLigada'] = [liga.nueva, liga.enrolamientos,
+          (await trx('hr.person_site_profiles').where({ tenant_id: TENANT, site_code: MIA, person_code: '25' }).first('report_section'))?.report_section,
+          String((await trx('hr.person_schedules').where({ tenant_id: TENANT, site_code: MIA, person_code: '25' }).first('ends_at'))?.ends_at).slice(0, 5)];
+        r['yaNoSinChecador'] = (await svc.preregistroPendientes()).sin_checador.some((p) => p.user_id === nueva.user_id);
+        r['ahoraConChecador'] = (await users.porCompletar()).filas.find((f) => f.id === nueva.user_id)?.con_checador;
+        // Darle usuario = ponerle rol en su ficha: sale de la lista.
+        // El que propone su puesto (apartarse pide motivo, `[ID.15]`); si el puesto no propone, cualquiera real.
+        const rolReal = ((await trx('identity.positions').where({ tenant_id: TENANT, code: puesto.code }).first('default_role'))?.default_role
+          ?? (await trx('identity.role_permissions').where({ tenant_id: TENANT }).whereNull('deleted_at')
+            .whereNotIn('role_name', ['sin_acceso', 'superadmin', 'admin']).orderBy('role_name').first('role_name')).role_name) as string;
+        await users.update(nueva.user_id, { role_name: rolReal, password: 'Prueba-Segura-2026!' } as never, { sub: ENCARGADO, username: 'admin.prueba', role_name: 'superadmin', permissions: {} } as never);
+        r['saleConRol'] = (await users.porCompletar()).filas.some((f) => f.id === nueva.user_id);
+        // Con contraseña puede ENTRAR: invited → active (el login filtra activo) y queda en su Historia.
+        const dada = await trx('identity.users').where({ id: nueva.user_id }).first('status', 'activo', 'role_name');
+        r['puedeEntrar'] = [dada.status, dada.activo, dada.role_name === rolReal,
+          !!(await trx('identity.user_events').where({ user_id: nueva.user_id, event: 'estado_cambiado' }).first('id'))];
+
         // ── Cuenta sin sucursal: se declara, no se adivina ────────────────────────────────────────────────────────
         actor = SIN_SUC;
+        r['nuevaSinSucursal'] = await fallo(() => svc.preregistroNueva({ nombre: 'Pedro Sinsuc Prueba', puesto_code: puesto.code }));
         const sin = await svc.preregistroPendientes();
         r['sinSucursal'] = [sin.sucursal, !!sin.motivo, sin.total];
         r['sinSucursalEscribe'] = await fallo(() => svc.preregistrar(e23, cuerpo));
@@ -162,6 +213,21 @@ suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
     expect(r['dosVeces']).toBe('ConflictException');
     expect(r['existente']).toEqual([true, false, 2, true]);
     expect(r['ligaDos']).toBe(true);
+    expect(r['nuevaSinNombre']).toBe('BadRequestException');
+    expect(r['nuevaSinPuesto']).toBe('BadRequestException');
+    expect(r['nuevaDoble']).toBe('ConflictException');
+    expect(r['nuevaNadaCreado']).toBe(true);
+    expect(r['nueva']).toEqual([true, 0, true, true, 'sin_acceso', 'invited', null, true, true, true]);
+    expect(r['nuevaAsiento']).toEqual([true, true]);
+    expect(r['nuevaDosVeces']).toBe('ConflictException');
+    expect(r['enSinChecador']).toBe(true);
+    expect(r['porCompletar']).toEqual([true, false, true, 'encargada.prueba', true]);
+    expect(r['ahoraConChecador']).toBe(true);
+    expect(r['saleConRol']).toBe(false);
+    expect(r['puedeEntrar']).toEqual(['active', true, true, true]);
+    expect(r['manoLigada']).toEqual([false, 1, 'BODEGA', '17:00']);
+    expect(r['yaNoSinChecador']).toBe(false);
+    expect(r['nuevaSinSucursal']).toBe('BadRequestException');
     expect(r['sinSucursal']).toEqual([null, true, 0]);
     expect(r['sinSucursalEscribe']).toBe('NotFoundException');
   }, 60_000);

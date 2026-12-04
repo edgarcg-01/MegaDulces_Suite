@@ -291,6 +291,27 @@ export interface DuplicadosDelPadron {
 }
 
 /**
+ * `[AU.46]` `GET /users/padron/por-completar` — personas que una sucursal pre-registró (`preregistro_sucursal`) y
+ * siguen sin rol (`sin_acceso`). Decisión de David (2026-12-03): TODAS terminan con usuario, así que la lista no se
+ * vacía hasta que Administración les pone rol, usuario y contraseña en su ficha.
+ */
+export interface PorCompletarDelPadron {
+  medido_at: string;
+  filas: Array<{
+    id: string;
+    nombre: string | null;
+    username: string;
+    warehouse_code: string | null;
+    position_name: string | null;
+    /** Quién la registró en la sucursal y cuándo (el primer asiento). */
+    registrado_por: string | null;
+    desde: string;
+    /** `false` = la dieron de alta a mano y todavía no checa: su horario se pone cuando tenga código. */
+    con_checador: boolean;
+  }>;
+}
+
+/**
  * `[AU.42]` `GET /users/padron/huella?ids=` — cuántas filas mencionan a cada cuenta en las tablas con FK a
  * `identity.users` (sin su propia bitácora). `sin_medir` = tablas que no respondieron a tiempo: NO son cero.
  */

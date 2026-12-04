@@ -251,6 +251,17 @@ export class UsersController {
   }
 
   /**
+   * `[AU.46]` «Completar usuarios»: lo que las sucursales pre-registraron y sigue sin rol. Sólo lee; darle usuario es
+   * la ficha de siempre (rol + usuario + contraseña). Gestión y no lectura, como «Por revisar». Antes de `:id`.
+   */
+  @Get('padron/por-completar')
+  @RequirePermissions(Permission.USUARIOS_GESTIONAR)
+  @ApiOperation({ summary: 'Personas pre-registradas por su sucursal que todavía no tienen rol ni usuario' })
+  porCompletarDelPadron() {
+    return this.usersService.porCompletar();
+  }
+
+  /**
    * `[AU.42]` La huella de 1 a 6 cuentas (filas que las mencionan por FK), para decidir cuál se queda donde varias
    * entraron. Bajo demanda: recorre ~67 tablas (2.6 s medidos en prod para 17 cuentas). Antes de `:id`.
    */

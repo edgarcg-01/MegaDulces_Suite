@@ -713,6 +713,22 @@ export interface HrPreregistroResponse {
   total: number;
   secciones: Record<string, string[]>;
   puestos: Array<{ code: string; nombre: string; department_code: string | null }>;
+  /** `[AU.46]` Dados de alta a mano por esta sucursal y todavía sin código de checador (el horario se pone al ligarlos). */
+  sin_checador: HrPreregistroSinChecadorDto[];
+}
+
+export interface HrPreregistroSinChecadorDto {
+  user_id: string;
+  nombre: string;
+  puesto: string | null;
+  /** Cuándo la sucursal la dio de alta (ISO). */
+  desde: string;
+}
+
+/** `[AU.46]` `POST /hr/attendance/enrollments/preregistro-nueva`: alta a mano de quien aún no está en el checador. */
+export interface HrPreregistroNuevaBody {
+  nombre: string;
+  puesto_code: string;
 }
 
 /**
@@ -721,6 +737,7 @@ export interface HrPreregistroResponse {
  */
 export interface HrPreregistroBody {
   nombre?: string;
+  /** Con `user_id` también se acepta: quien se dio de alta a mano recibe aquí la sección de su primera plaza. */
   seccion?: string;
   puesto_code?: string;
   user_id?: string;

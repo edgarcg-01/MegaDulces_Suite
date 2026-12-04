@@ -6,6 +6,7 @@ import {
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
@@ -32,6 +33,7 @@ import { Permission } from '../../../core/constants/permissions';
 import { AdminService, OpcionCatalogo, RenombreDeUsuario } from '../admin.service';
 import { PersonaDetalleComponent } from '../components/persona-detalle.component';
 import { PersonasDuplicadosComponent } from '../components/personas-duplicados.component';
+import { PersonasPorCompletarComponent } from '../components/personas-por-completar.component';
 
 /** `[AU.40]` Las cuentas vigentes: activas + invitadas (las invitadas son quienes sólo checan reloj). */
 export const ESTADO_VIGENTES = 'active,invited';
@@ -50,7 +52,7 @@ export const ESTADO_VIGENTES = 'active,invited';
     CommonModule, FormsModule, ButtonModule, TableModule, TagModule, ToastModule,
     ConfirmDialogModule, SelectModule, InputTextModule,
     MetricStripComponent, SidePeekComponent, LoadStateComponent,
-    FreshnessPillComponent, ContextHelpComponent, PersonaDetalleComponent, PersonasDuplicadosComponent,
+    FreshnessPillComponent, ContextHelpComponent, PersonaDetalleComponent, PersonasDuplicadosComponent, PersonasPorCompletarComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService, ConfirmationService],
@@ -199,6 +201,8 @@ export const ESTADO_VIGENTES = 'active,invited';
 
       <!-- [AU.42] La misma persona con más de una cuenta: sólo para quien administra cuentas. -->
       @if (puedeEscribir()) {
+        <!-- [AU.46] Lo que registraron las sucursales y espera usuario. -->
+        <app-personas-por-completar (abrir)="abrirPorId($event)"></app-personas-por-completar>
         <app-personas-duplicados (cambio)="onUnificado($event)"></app-personas-duplicados>
       }
 
@@ -453,6 +457,16 @@ export class AdminPersonasComponent implements OnInit {
     this.peek.set(true);
   }
 
+  private readonly porCompletar = viewChild(PersonasPorCompletarComponent);
+
+  /** `[AU.46]` «Darle usuario»: la persona puede no estar en la página visible de la lista; se lee y se abre su ficha. */
+  abrirPorId(id: string): void {
+    this.api.persona(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (p) => this.abrirFicha(p),
+      error: () => this.toast.add({ severity: 'error', summary: 'No se pudo abrir', detail: 'No se pudo leer la ficha de esa persona.', life: 5000 }),
+    });
+  }
+
   cerrarFicha(abierto: boolean): void {
     this.peek.set(abierto);
     if (!abierto) this.sel.set(null);
@@ -498,6 +512,7 @@ export class AdminPersonasComponent implements OnInit {
     this.peek.set(false);
     this.sel.set(null);
     this.cargar();
+    this.porCompletar()?.cargar();
   }
 
   /** `[AU.42]` Se unificó una persona: avisa y recarga (las cifras y la lista cambian). */

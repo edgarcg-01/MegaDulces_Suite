@@ -1309,6 +1309,13 @@ export class UsersService {
     }
     // `[AU.42]` Lo mismo por `status` (el campo que manda desde `[ID.8]`): sólo se miraba `activo`, así que un
     // `PUT { status: 'suspended' }` sobre la propia cuenta pasaba.
+    // `[AU.46]` Ponerle contraseña a una cuenta `invited` es darle acceso: pasa a `active`. Sin esto la contraseña quedaba
+    // guardada y la persona NO podía entrar (el login filtra `activo`, y `invited` lo deja en false por el trigger
+    // `sync_user_status_activo`), sin que nadie lo viera: así nacían las personas de «Completar usuarios».
+    if (password && rest.status === undefined && activo === undefined) {
+      const actual = await this.knex('users').where({ id, tenant_id: this.tenantId }).first('status');
+      if (actual?.status === 'invited') (rest as { status?: string }).status = 'active';
+    }
     const cambiaEstado = rest.status !== undefined;
     const quedaVigente = !cambiaEstado || rest.status === 'active' || rest.status === 'invited';
     if (isSelf && !quedaVigente) {
@@ -2007,6 +2014,35 @@ export class UsersService {
       grupos: conRelojes.filter((g) => g.tipo !== 'ninguna_entro'),
       // Ninguna entró a la Suite: se cuentan, no se tocan (quien sólo checa tiene otro plan).
       sin_entrar: conRelojes.filter((g) => g.tipo === 'ninguna_entro').length,
+    };
+  }
+
+  /**
+   * `[AU.46]` «Completar usuarios»: lo que las sucursales pre-registraron (`preregistro_sucursal`, `[RH.23]`) y sigue
+   * sin rol. Sale de la lista cuando Administración le pone un rol en su ficha. Sólo lee.
+   * ⛔ `tenant_id` explícito en cada tabla: esta conexión se salta RLS (ver `tenantId`).
+   */
+  async porCompletar() {
+    const t = this.tenantId;
+    const { rows } = await this.knex.raw<{ rows: Array<{
+      id: string; nombre: string | null; username: string; warehouse_code: string | null; position_name: string | null;
+      registrado_por: string | null; desde: string; con_checador: boolean;
+    }> }>(`
+      SELECT u.id, u.nombre, u.username, u.warehouse_code, p.name AS position_name,
+             (array_agg(ev.actor_username ORDER BY ev.created_at))[1] AS registrado_por,
+             min(ev.created_at) AS desde,
+             EXISTS (SELECT 1 FROM hr.device_enrollments x WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id) AS con_checador
+        FROM identity.users u
+        JOIN identity.user_events ev ON ev.tenant_id = u.tenant_id AND ev.user_id = u.id AND ev.event = 'preregistro_sucursal'
+        LEFT JOIN identity.positions p ON p.tenant_id = u.tenant_id AND p.code = u.position_code
+       WHERE u.tenant_id = ? AND u.deleted_at IS NULL AND u.role_name = 'sin_acceso'
+         AND u.status IN ('active', 'invited') AND u.kind IN ('interno', 'externo')
+       GROUP BY u.id, u.nombre, u.username, u.warehouse_code, p.name
+       ORDER BY min(ev.created_at) DESC
+       LIMIT 500`, [t]);
+    return {
+      medido_at: new Date().toISOString(),
+      filas: rows.map((r) => ({ ...r, desde: new Date(r.desde).toISOString(), con_checador: r.con_checador === true })),
     };
   }
 

@@ -1242,6 +1242,13 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/sucursal/pages/sucursal-pendientes.component').then(m => m.SucursalPendientesComponent),
         canActivate: [permissionGuard(Permission.SUCURSAL_PENDIENTES_VER)]
       },
+      // `[AU.46]` Personal de la sucursal: encargados y auxiliares completan a quien checa sin registro y dan de alta a
+      // quien acaba de entrar. La misma llave que exigen los endpoints de `[RH.23]`.
+      {
+        path: 'personal',
+        loadComponent: () => import('./modules/sucursal/pages/sucursal-personal.component').then(m => m.SucursalPersonalComponent),
+        canActivate: [permissionGuard(Permission.HR_PREREGISTRO_CAPTURAR)]
+      },
     ]
   },
   // ── Tareas por puesto (Fase MDT, migración de MDTask) ───────────────

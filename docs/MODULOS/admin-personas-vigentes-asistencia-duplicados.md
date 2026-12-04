@@ -85,8 +85,38 @@ No hay migraciones. No hay endpoints nuevos que escriban: «Se queda» usa dos q
 
 Para probarlo en local: `node scripts/semilla-local-personas.js` (Ana tiene horario; Laura cruza entre dos plazas).
 
+## Tercera ronda: la sucursal registra, Administración da el usuario
+
+`[AU.46]`
+
+**El problema.** La sucursal es la que sabe quién entró a trabajar, pero no tenía cómo decirlo. El pre-registro de
+`[RH.23.1]` (quien checa en el reloj de MI sucursal sin ser nadie) existía en el servidor sin pantalla ni camino; quien
+acaba de entrar y todavía no está en el reloj no tenía ninguno; y Administración no tenía una lista de a quién darle
+usuario.
+
+**La solución.**
+- **Sucursal › Personal** (`/sucursal/personal`, llave `HR_PREREGISTRO_CAPTURAR`): «Checan y no tienen registro» con
+  «Completar» (¿quién es? · nombre completo · puesto · departamento · horario), y «Dar de alta a alguien nuevo» (nombre
+  y puesto). Lo dado de alta a mano queda en «todavía sin checador» y, cuando checa, se elige en «¿quién es?».
+- **«Completar usuarios»** en Personas: lo que registraron las sucursales y no tiene perfil. «Darle usuario» abre su
+  ficha de siempre; al tener perfil sale de la lista. Decisión de David: **todas** terminan con usuario.
+- **Ponerle contraseña a una cuenta invitada la activa.** Antes quedaba guardada y la persona no podía entrar.
+
+**Por qué así.** El horario se guarda por plaza + código del reloj (`hr.person_schedules`), así que a quien no tiene
+código se le pide al ligarlo, sin tabla nueva. Antes de crear a alguien a mano se busca una persona vigente con el mismo
+nombre: es como nacieron las cuentas dobles de «Por revisar».
+
+**Cómo se probó.** `attendance-preregistro.db.spec` contra la base local: alta a mano (sin acceso, puesto, sucursal,
+asiento), sus rojos (sin nombre, sin puesto, nombre repetido, cuenta sin sucursal), que luego se liga con sección y
+horario, que aparece en «Completar usuarios» y sale con perfil, y que con contraseña queda `active`. Dos pruebas
+negativas en rojo (sin el freno de duplicado; sin activar la invitada). Con la semilla local: la encargada de prueba ve
+2 personas en 25 ms; «Completar usuarios» en 3 ms.
+
 ## Lo que falta
 
+- **Repartir `HR_PREREGISTRO_CAPTURAR`** a encargados y auxiliares en prod: lo decide Edgar (regla 20). Sin eso nadie
+  ve Sucursal › Personal.
+- La entrada de ayuda contextual de la pantalla (el diccionario lo está tocando otra sesión).
 - **La migración del expediente en producción** y **a quién se reparten sus llaves**: los decide Edgar.
 
 - Ver la pantalla en local y el PR.

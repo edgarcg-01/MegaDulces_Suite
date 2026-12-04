@@ -22,13 +22,18 @@
  *        calificar), permiso con goce (rechazada), incapacidad 3 días (cuenta) y una anulada (no debe salir).
  *   5. Sin reloj:  la cuenta @prueba.au42.jtamariz → la pestaña dice «No tiene reloj ligado».
  *   6. Una cuenta suspendida (@prueba.au42.suspendida) y una dada de baja (@prueba.au42.baja): para el filtro de Estado.
+ *   7. [AU.46] Sucursal › Personal: @prueba.au42.encargada (encargado_tienda, 03) que SÍ entra, con una contraseña al
+ *      azar que se imprime sólo en la terminal, y la llave HR_PREREGISTRO_CAPTURAR como excepción de la persona. En el
+ *      reloj de la plaza checan 501 «JUAN P» y 502 «MARIA GUADALUPE R» sin ser nadie todavía.
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const REPO = path.resolve(__dirname, '..');
 const { Client } = require(path.join(REPO, 'node_modules/pg'));
+const bcrypt = require(path.join(REPO, 'node_modules/bcryptjs'));
 const TENANT = '00000000-0000-0000-0000-00000000d01c';
 const SID_PROD = '7688376744939610156';
 const PREFIJO = 'prueba.au42.';
@@ -54,7 +59,13 @@ const local = (d) => new Date(d.getTime() - 6 * 3600_000).toISOString().replace(
 const dia = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
 
 async function limpiar(c) {
-  const ids = (await c.query(`SELECT id FROM identity.users WHERE tenant_id=$1 AND username LIKE $2`, [TENANT, PREFIJO + '%'])).rows.map((r) => r.id);
+  // `[AU.46]` También lo que la encargada de prueba registró desde la pantalla (con el checador: `rh.prueba-au42.*`;
+  // a mano: lo que ella asentó como `preregistro_sucursal`).
+  const ids = (await c.query(`
+      SELECT id FROM identity.users WHERE tenant_id=$1 AND (username LIKE $2 OR username LIKE 'rh.prueba-au42.%'
+         OR id IN (SELECT ev.user_id FROM identity.user_events ev JOIN identity.users e ON e.id = ev.actor_user_id
+                    WHERE ev.event = 'preregistro_sucursal' AND e.username = $3))`,
+    [TENANT, PREFIJO + '%', PREFIJO + 'encargada'])).rows.map((r) => r.id);
   const devs = (await c.query(`SELECT id FROM hr.attendance_devices WHERE tenant_id=$1 AND serial_number LIKE $2`, [TENANT, SERIE + '%'])).rows.map((r) => r.id);
   const n = {};
   n.incidencias = (await c.query(`DELETE FROM hr.attendance_incident_log WHERE tenant_id=$1 AND incident_id IN (SELECT id FROM hr.attendance_incidents WHERE tenant_id=$1 AND site_code=$2)`, [TENANT, SITIO])).rowCount;
@@ -67,7 +78,8 @@ async function limpiar(c) {
     n.relojes = (await c.query(`DELETE FROM hr.device_enrollments WHERE tenant_id=$1 AND device_id = ANY($2::uuid[])`, [TENANT, devs])).rowCount;
   }
   if (ids.length) {
-    await c.query(`DELETE FROM identity.user_events WHERE user_id = ANY($1::uuid[])`, [ids]);
+    await c.query(`DELETE FROM identity.user_events WHERE user_id = ANY($1::uuid[]) OR actor_user_id = ANY($1::uuid[])`, [ids]);
+    await c.query(`DELETE FROM identity.user_permissions WHERE tenant_id=$1 AND user_id = ANY($2::uuid[])`, [TENANT, ids]);
     n.cuentas = (await c.query(`DELETE FROM identity.users WHERE tenant_id=$1 AND id = ANY($2::uuid[])`, [TENANT, ids])).rowCount;
   }
   return n;
@@ -164,9 +176,23 @@ async function sembrar(c) {
   await cuenta('suspendida', 'Cuenta Suspendida Prueba', 'sin_acceso', 'suspended', null);
   await cuenta('baja', 'Cuenta Baja Prueba', 'sin_acceso', 'terminated', null);
 
+  // 7. `[AU.46]` Personal de la sucursal: una encargada de la 03 que SÍ puede entrar (contraseña al azar, se imprime
+  //    sólo en la terminal) con la llave del pre-registro como excepción de la persona, sin tocar el rol.
+  //    Y dos que checan en el reloj de la plaza sin ser nadie todavía.
+  const clave = 'Prueba-' + crypto.randomBytes(6).toString('base64url');
+  const enc = (await c.query(`
+      INSERT INTO identity.users (tenant_id, username, nombre, role_name, kind, status, warehouse_code, password_hash, must_change_password)
+      VALUES ($1, $2, 'Encargada Sucursal Prueba', 'encargado_tienda', 'interno', 'active', '03', $3, false) RETURNING id`,
+    [TENANT, PREFIJO + 'encargada', bcrypt.hashSync(clave, 10)])).rows[0].id;
+  await c.query(`INSERT INTO identity.user_permissions (tenant_id, user_id, permission_key, allow, nota) VALUES ($1,$2,'HR_PREREGISTRO_CAPTURAR',true,'semilla de prueba AU.46')`, [TENANT, enc]);
+  for (const [codigo, nombre] of [['501', 'JUAN P'], ['502', 'MARIA GUADALUPE R']]) {
+    await c.query(`INSERT INTO hr.device_enrollments (tenant_id, device_id, device_user_id, device_name) VALUES ($1,$2,$3,$4)`, [TENANT, A, codigo, nombre]);
+    await checar(codigo, [0, 1, 2]);
+  }
+
   const cuentas = Number((await c.query(`SELECT count(*) n FROM identity.users WHERE tenant_id=$1 AND username LIKE $2`, [TENANT, PREFIJO + '%'])).rows[0].n);
   const incidencias = Number((await c.query(`SELECT count(*) n FROM hr.attendance_incidents WHERE tenant_id=$1 AND site_code=$2`, [TENANT, SITIO])).rows[0].n);
-  return { cuentas, incidencias, plaza: SITIO };
+  return { cuentas, incidencias, plaza: SITIO, encargada: { usuario: PREFIJO + 'encargada', clave } };
 }
 
 (async () => {
@@ -183,7 +209,12 @@ async function sembrar(c) {
     await c.query('COMMIT');
     console.log('destino: 127.0.0.1/platform_local');
     console.log('borrado:', JSON.stringify(borrado));
-    if (hecho) console.log('sembrado:', JSON.stringify(hecho), '· busca «Prueba» en /admin/users');
+    if (hecho) {
+      const { encargada, ...resto } = hecho;
+      console.log('sembrado:', JSON.stringify(resto), '· busca «Prueba» en /admin/users');
+      // Cuenta ficticia de la base LOCAL (el script se niega con cualquier otra): la clave cambia en cada corrida.
+      console.log(`encargada de prueba: usuario ${encargada.usuario} · contraseña ${encargada.clave} → /sucursal/personal`);
+    }
   } catch (e) {
     await c.query('ROLLBACK').catch(() => {});
     console.error('ERROR', e.message);
