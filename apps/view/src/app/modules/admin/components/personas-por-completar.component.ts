@@ -143,7 +143,7 @@ type Fila = PorCompletarDelPadron['filas'][number];
                 <span class="p-button-label">Otra</span>
               </button>
             </span>
-            <span class="ppc-u">Dísela en persona: al entrar la primera vez la tiene que cambiar.</span>
+            <span class="ppc-u">Dísela en persona y no la mandes por chat: hoy la Suite no le pide cambiarla al entrar.</span>
           </label>
 
           @if (problema(); as p) { <p class="ppc-error" role="alert">{{ p }}</p> }

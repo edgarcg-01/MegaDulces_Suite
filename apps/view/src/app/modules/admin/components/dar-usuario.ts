@@ -31,7 +31,11 @@ export function sugerirUsuario(nombre: string | null | undefined): string {
   return [p[0], apellido].filter(Boolean).join('.').slice(0, 64);
 }
 
-/** Contraseña inicial legible para dictarla: sin 0/O ni 1/l/I. La persona la cambia al entrar (`must_change_password`). */
+/**
+ * Contraseña inicial legible para dictarla: sin 0/O ni 1/l/I.
+ * ⚠️ El servidor marca `must_change_password`, pero (medido 2026-12-04) ninguna app lo lee ni hay forma de que la
+ * persona cambie su propia contraseña: la pantalla NO promete que se la cambiará.
+ */
 export function generarClave(azar: (n: number) => number = (n) => Math.floor(Math.random() * n)): string {
   const L = 'abcdefghjkmnpqrstuvwxyz';
   const N = '23456789';
