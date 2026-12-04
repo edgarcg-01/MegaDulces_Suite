@@ -9,6 +9,24 @@
 ---
 
 ## [Unreleased]
+
+### Fixed — Comisiones: un banco frenaba los cargos de otro, y el motor decía «listo» sin escribir (CB.62.25b · CB.62.26 · 2026-12-04 · en prod)
+
+- Un día de comisiones quedaba frenado si esa sucursal tenía **cualquier** documento de **cualquier banco**
+  esa fecha. En la 08 eso mantuvo **$12,150.81** sin registrar: los cargos de una cuenta estaban bloqueados
+  por documentos de otra cuenta y otro banco, que no podían duplicarlos. Ahora cada banco se mira por
+  separado.
+- Y el motor podía anunciar un día como listo y no escribirlo: dos partes del sistema protegían contra lo
+  mismo y sólo se había abierto una. Se encontró mirando una corrida real, no en pruebas.
+- Con las dos correcciones, lo que el sistema puede escribir solo pasa de **$7,926 a $20,077**.
+
+### Added — Comisiones: el censo completo de lo que falta por cazar (CB.62.27 · 2026-12-04 · medido)
+
+- De **1,632 comisiones** cobradas por los bancos, **1,218 (74.6 %) ya están registradas en Kepler**.
+- De las 414 que faltan, **316 esperan que la sucursal capture su depósito**: sin ese documento no hay forma
+  de saber a qué día de venta corresponde la comisión. 124 son recientes y se resuelven solas; el resto
+  lleva entre 11 y 31 días, o se capturó con un texto que no dice la fecha.
+
 ### Added — Cartera: a qué clientes de crédito les falta el límite, en una pantalla (GP.A.3.e · 2026-12-04)
 - La razón **número uno** por la que un pedido de telemarketing no puede autorizarse solo es que su cliente **no tiene límite de crédito capturado en Kepler**. Hasta hoy eso se sabía mirando pedido por pedido, o pidiendo una lista por fuera del sistema.
 - Ahora es un cuarto apartado de Cartera, **«Sin límite»**: dice cuántos clientes son y cuántos de sus pedidos quedan detenidos por eso, ordenados por quién pide más, y desde cada renglón se abren sus pedidos detenidos. Lo ve quien ya puede autorizar: no hubo que repartir un permiso nuevo.
