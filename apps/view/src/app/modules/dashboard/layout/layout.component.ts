@@ -471,9 +471,10 @@ export class LayoutComponent implements OnInit, OnDestroy {
       label: 'Acuerdos', icon: 'pi pi-file-edit', route: '/mkt/acuerdos',
       anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR],
     },
-    // `[MKT.60]` Opción B (2026-12-03, pendiente del PM, anexo FASE_G_ANEXO_REPORTES_UNIDADES_CLIENTES): el sell-out vive en Comercial › Reportes de
-    // venta; desde MKT sólo hay un acceso que manda allá. Quitar este renglón si el PM no lo aprueba.
-    { label: 'Sell-out', icon: 'pi pi-chart-bar', route: '/comercial/sell-out', permission: Permission.COMMERCIAL_SELLOUT_VER },
+    // `[MKT.69]` (PM, 2026-12-04): el sell-out se queda en el módulo de MKT. Es la MISMA pantalla de Comercial ›
+    // Reportes de venta montada en `/mkt/sell-out` (sin copia): Mercadotecnia no sale de su menú. Antes ([MKT.60])
+    // este renglón mandaba a `/comercial/sell-out` y cambiaba el menú lateral a Comercial.
+    { label: 'Sell-out', icon: 'pi pi-chart-bar', route: '/mkt/sell-out', permission: Permission.COMMERCIAL_SELLOUT_VER },
   ];
 
   private tradeMkAdminItems: NavItem[] = [

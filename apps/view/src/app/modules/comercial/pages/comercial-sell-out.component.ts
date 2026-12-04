@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
@@ -78,7 +78,8 @@ const CHANNEL_SEL_OPTS = [
   template: `
     <div class="surf-page in">
       <p-toast></p-toast>
-      <app-page-tabs [tabs]="reportTabs" />
+      <!-- [MKT.69] En la casa de MKT (/mkt/sell-out) no va la barra de «Reportes de venta» de Comercial. -->
+      @if (!enMkt) { <app-page-tabs [tabs]="reportTabs" /> }
 
       <header class="surf-page-head">
         <div class="surf-page-head-text">
@@ -902,6 +903,8 @@ export class ComercialSellOutComponent {
   private readonly svc = inject(ComercialService);
   private readonly toast = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
+  /** `[MKT.69]` La misma pantalla montada en `/mkt/sell-out` (data `casa: 'mkt'`): sin la barra de Comercial. */
+  readonly enMkt = inject(ActivatedRoute).snapshot.data['casa'] === 'mkt';
   // Persistencia de filtros en localStorage (mismo patrón que /compras/pedido) →
   // se mantienen al cambiar de tab, navegar y hasta un reload completo.
   private static readonly FKEY = 'sell-out-filters:v1';

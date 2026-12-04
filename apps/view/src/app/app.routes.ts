@@ -1088,6 +1088,15 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/comercial/pages/mkt-resultado.component').then(m => m.MktResultadoComponent),
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENT_EVIDENCE_SUBIR)]
       },
+      // `[MKT.69]` El sell-out en la casa de MKT (PM, 2026-12-04): Mercadotecnia lo usa sin salir de su módulo.
+      // Es la MISMA pantalla y el mismo permiso que `/comercial/sell-out` —no una copia—: cada arreglo llega a los
+      // dos. `casa: 'mkt'` sólo le quita la barra de pestañas de Comercial.
+      {
+        path: 'sell-out',
+        loadComponent: () => import('./modules/comercial/pages/comercial-sell-out.component').then(m => m.ComercialSellOutComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_SELLOUT_VER)],
+        data: { casa: 'mkt' },
+      },
     ]
   },
   // ── Proyecto Presupuestos (Fase PU / ADR-066) ───────────────────────
