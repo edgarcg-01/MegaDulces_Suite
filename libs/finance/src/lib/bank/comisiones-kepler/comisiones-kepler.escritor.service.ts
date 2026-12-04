@@ -10,6 +10,8 @@ import { ComisionesKeplerService } from './comisiones-kepler.service';
 import { leerGastoDeFinanzas, type DiaPropuesta, type PropuestaComisiones } from './comisiones-kepler.query';
 // `[CB.62.11b]` La decisión de qué pagos le faltan al gasto de Finanzas vive en su pieza pura, con sus pruebas.
 import { gastoDeFinanzasDelDia, pagosQueFaltan, type GastoDeFinanzas } from './terminar-gasto-de-finanzas';
+// `[CB.62.35]` El freno del reintento (escalera de esperas, tope y a quién espera) vive en su pieza pura.
+import { ESTADO_DECLARADO, TOPE_INTENTOS, escaleraSql, notaDeDiaDeclarado } from './comisiones-kepler.reintento';
 
 /**
  * `[CB.62.4]` C2 — **La Suite escribe en Kepler las comisiones de la terminal que nadie ha capturado.**
@@ -55,6 +57,22 @@ export const TIPO_INTERRUPTOR_COMISIONES = 'comisiones_terminal';
 
 /** Los estados desde los que un día SE PUEDE retomar. `escrito` y `en_duda` no están, a propósito. */
 export const ESTADOS_RETOMABLES = ['pendiente', 'reintento', 'rechazado'] as const;
+
+/** `[CB.62.35]` ¿El día quedó en un estado que se vuelve a intentar solo? */
+export function esRetomable(estado: string | undefined): boolean {
+  return estado !== undefined && (ESTADOS_RETOMABLES as readonly string[]).includes(estado);
+}
+
+/**
+ * `[CB.62.35]` Le pone CITA (`next_at`) al día que queda para reintentar, desde la misma escalera
+ * que la pieza pura. Agotada la escalera el `CASE` devuelve NULL, `make_interval` propaga NULL y
+ * el día queda sin cita: el próximo reclamo lo **declara** en vez de reintentarlo.
+ * ⛔ Si quien llama ya trae su propio `next_at`, manda el suyo.
+ */
+export function conCita(trx: Trx, campos: Record<string, unknown>): Record<string, unknown> {
+  if ('next_at' in campos || !esRetomable(campos['estado'] as string | undefined)) return campos;
+  return { ...campos, next_at: trx.raw(`now() + make_interval(mins => ${escaleraSql()})`) };
+}
 
 /** Un renglón de la bitácora que quedó a medias. */
 export interface DiaEnReintento {
@@ -112,6 +130,7 @@ export function motivoDeNoReclamar(estado: string | undefined): string {
     case 'escrito': return 'Este día ya se escribió en Kepler';
     case 'escribiendo': return 'Otro proceso está escribiendo este día ahora mismo';
     case 'en_duda': return '⛔ Este día quedó EN DUDA: la respuesta de Kepler no volvió. Búscalo en Kepler antes de reintentar';
+    case 'declarado': return '⛔ Este día agotó sus intentos y está DECLARADO: no se reintenta solo, espera a quien dice su nota';
     case undefined: return 'No se pudo reclamar el día y su renglón desapareció: no se intentó escribir';
     default: return `No se pudo reclamar el día (quedó en «${estado}»)`;
   }
@@ -378,8 +397,9 @@ export class ComisionesKeplerEscritorService {
           ...llaveBitacora, cuenta: pagos[0]?.cuenta ?? null, estado: 'pendiente',
           total, iva: gasto.iva, cargos: pagos.length,
         }).onConflict(['tenant_id', 'sucursal', 'dia_venta', 'acreedor']).ignore();
+        const conCampos = conCita(trx, campos);
         await trx('finance.bank_commission_kepler_days').where(llaveBitacora)
-          .update({ ...campos, ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() });
+          .update({ ...conCampos, ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() });
       });
     };
 
@@ -595,21 +615,43 @@ export class ComisionesKeplerEscritorService {
         ...llave, cuenta: e.pagos[0]?.cuenta ?? null, estado: 'pendiente',
         total: e.total, iva: e.iva, cargos: e.pagos.length,
       }).onConflict(['tenant_id', 'sucursal', 'dia_venta', 'acreedor']).ignore();
+      // `[CB.62.35]` Los dos frenos viven acá, en el reclamo: la CITA (`next_at`) y el TOPE de
+      // intentos. Sin ellos el motor volvía a reclamar el mismo día cada 60 s para siempre —
+      // medido en prod: 22 y 26 intentos, `next_at` NULL, en días que no pueden cuadrar solos.
       const n = await trx('finance.bank_commission_kepler_days').where(llave)
         .whereIn('estado', ESTADOS_RETOMABLES)
-        .update({ estado: 'escribiendo', intentos: trx.raw('intentos + 1'), updated_at: trx.fn.now() });
+        .where('intentos', '<', TOPE_INTENTOS)
+        .where((w: Knex.QueryBuilder) => w.whereNull('next_at').orWhere('next_at', '<=', trx.fn.now()))
+        .update({ estado: 'escribiendo', intentos: trx.raw('intentos + 1'), next_at: null, updated_at: trx.fn.now() });
       if (n === 1) return null;
       // No se pudo reclamar: se dice POR QUÉ, con el estado real. Un aviso que inventa la causa manda
       // a buscar el problema donde no está.
-      const [fila] = await trx('finance.bank_commission_kepler_days').where(llave).select('estado');
-      return motivoDeNoReclamar(fila?.['estado'] as string | undefined);
+      const [fila] = await trx('finance.bank_commission_kepler_days').where(llave)
+        .select('estado', 'intentos', 'next_at', 'nota');
+      const estado = fila?.['estado'] as string | undefined;
+      const intentos = Number(fila?.['intentos'] ?? 0);
+
+      // Agotó la escalera: el día se DECLARA y deja de reintentarse. ⛔ Con D3 («Finanzas sólo
+      // observa») nadie va a reintentarlo a mano, así que el renglón tiene que decir A QUIÉN espera.
+      if (esRetomable(estado) && intentos >= TOPE_INTENTOS) {
+        const nota = notaDeDiaDeclarado(String(fila?.['nota'] ?? 'Sin motivo registrado'), intentos);
+        await trx('finance.bank_commission_kepler_days').where(llave)
+          .update({ estado: ESTADO_DECLARADO, next_at: null, nota, updated_at: trx.fn.now() });
+        return nota;
+      }
+      // Tiene cita y todavía no llega: no es una falla, es el freno funcionando. Se dice así.
+      const cita = fila?.['next_at'] as Date | string | null | undefined;
+      if (esRetomable(estado) && cita) {
+        return `El día espera su próximo intento (${new Date(cita as string).toISOString()}) · ${fila?.['nota'] ?? 'sin motivo registrado'}`;
+      }
+      return motivoDeNoReclamar(estado);
     });
   }
 
   private async anotar(tenantId: string, e: EntregasDelDia, campos: Record<string, unknown>): Promise<void> {
     const llave = { tenant_id: tenantId, sucursal: e.sucursal, dia_venta: e.solicitud.fechaSolicitud, acreedor: e.solicitud.acreedor };
     await this.tk.run((trx: Trx) => trx('finance.bank_commission_kepler_days').where(llave)
-      .update({ ...campos, ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() }));
+      .update({ ...conCita(trx, campos), ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() }));
   }
 
   /** Cuántos días de esa sucursal ya escribió la Suite hoy (el tope del interruptor). */
