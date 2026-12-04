@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -477,6 +477,8 @@ export class FinanzasEstadoCuentaAcreedoresComponent implements OnInit {
   readonly tipo = signal<AcreedorTipo>('mercancia');
   readonly q = signal('');
   readonly sel = signal<AcreedorResumen | null>(null);
+  /** `[ECA.10.3]` `?acreedor=<clave>` abre ese acreedor al llegar (desde «Notas del SAT»): una sola vez, en la primera lectura. */
+  private acreedorPedido: string | null = inject(ActivatedRoute).snapshot.queryParamMap.get('acreedor');
 
   readonly soloPendientes = signal(true);
   rangeDates: Date[] | null = null;
@@ -628,6 +630,9 @@ export class FinanzasEstadoCuentaAcreedoresComponent implements OnInit {
         this.data.set(d);
         const s = this.sel();
         this.sel.set(s ? d.acreedores.find((x) => x.codigo === s.codigo) ?? null : null);
+        const pedido = this.acreedorPedido ? d.acreedores.find((x) => x.codigo === this.acreedorPedido) ?? null : null;
+        this.acreedorPedido = null;
+        if (pedido) { this.tipo.set(pedido.tipo); this.sel.set(pedido); }
         this.loading.set(false);
         if (this.sel()) this.loadDet(); else this.det.set(null);
       },
