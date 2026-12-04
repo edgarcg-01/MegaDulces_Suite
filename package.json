@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=22 <23 || >=24 <25"
   },
   "workspaces": [
     "apps/*"

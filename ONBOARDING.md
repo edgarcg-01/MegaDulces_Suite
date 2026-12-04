@@ -25,8 +25,8 @@ Monorepo **Nx** con el backend (NestJS) y varios frontends (Angular) de la plata
 
 | Herramienta | Versión | Nota |
 |---|---|---|
-| **Node.js** | `>=20 <21` | El repo fija Node 20 (ver `engines` en `package.json`). Usá `nvm`. |
-| **npm** | 10+ | Viene con Node 20. |
+| **Node.js** | **22 LTS** — `.node-version` = `22.23.4` | Es el Node del CI (`node-version: 22` en los 3 workflows) y el de la imagen de prod (`node:22-bookworm-slim`). `engines` acepta también 24 porque hay laptops en 24, pero **lo único que se verifica corre en 22**. |
+| **npm** | 10+ | Viene con Node 22. |
 | **Docker Desktop** | reciente | Para el stack de DBs local (Postgres + pgvector + Redis). |
 | **Git** | 2.40+ | |
 | **VSCode + extensión Claude Code** | — | El flujo de trabajo del equipo es con Claude Code (ver §7). |
