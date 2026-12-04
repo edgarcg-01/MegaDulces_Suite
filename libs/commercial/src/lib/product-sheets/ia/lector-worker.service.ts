@@ -25,33 +25,24 @@
  * punto 4); lo que la IA dice espera en `ai_raw` a que Catálogo lo acepte. Ni `updated_at`: la ficha no
  * cambió para quien la revisa; el momento de la lectura vive en `ai_raw.actualizado_en`.
  *
- * ── ⛔ DEUDA CON NOMBRE: lo que falta ANTES de encender `NP7_AI_ENABLED` en prod ──────────────────
- *  (a) **Borrado de la foto con ROSTRO (`rostro_visible`)** (D6, opción A de §10b.3 punto 7; criterio de
- *      Francisco del 2026-11-05, por confirmar por Edgar y legal en D6: las partes de una persona —mano,
- *      pierna, zapato, ropa— no son problema; los rostros y rasgos faciales sí): «si es `true`, la foto se borra
- *      ese mismo día, no se publica ni se usa para estudio, y se pide otra». El borrado va **sólo bajo el prefijo
- *      `levantamiento/`** (el bucket lo comparte con los comprobantes, NP.7.0.9) y con latido (NP.7.F.3). Aquí
- *      sólo queda la marca en la lectura (y el hallazgo `rostro_visible` en la auditoría cuando la ficha
- *      completa) y un aviso en el log. El borrado tiene que mirar `ai_raw.lecturas[*].lectura.rostro_visible`,
- *      no sólo la auditoría: una ficha con otra cara sin leer no llega a auditoría. ⚠️ Con la opción A, la foto
- *      con rostro YA viajó a Anthropic antes de detectarse: se declara, no se esconde.
- *      `persona_visible` (sin rostro) es INFORMATIVO: ni se borra, ni bloquea, ni se avisa en el log.
- *      ⛔ Dos cosas que el borrado y la publicación NO pueden leer como «sin rostro» (revisión del 2026-11-05):
- *        · una lectura que no quedó `ok` (`lectura: null`: inválida —p. ej. sin `rostro_visible`—, incompleta,
- *          rechazada o con error al preparar) NO trae el booleano: su rostro es **NO MEDIDO**. No se salta: va a
- *          revisión manual («tiene rostro»). Hoy sólo queda el aviso «ROSTRO NO MEDIDO» y `rostros_no_medidos`;
- *        · `rostro_visible: false` dice «sin rostro EN EL RECORTE que viajó» (`preparacion.recorte`; en 3:4, el 54.2 %
- *          del área), no «la foto guardada no tiene rostro»: la foto se guarda ENTERA y sus márgenes nadie los mira.
- *          NP.7.F.3 tiene que elegir: (i) que lo que se publica o va a estudio salga sólo del recorte, o (ii) que la
- *          marca manual «tiene rostro» sea el control de los márgenes.
- *  (b) **Latido** (`latirCron` de platform-core) + su fila en `CRON_JOBS`
- *      (`apps/api/src/modules/db-health/db-health.service.ts`, apartado por otra sesión el 2026-11-04).
- *      Sin los dos, un worker parado se ve verde (cron-heartbeat.ts, regla 3).
+ * ── Lo que se construyó para poder encender `NP7_AI_ENABLED` (2026-12-03, `[NP.7.F.3]`) ──────────────────
+ *  (a) ✅ **Borrado de la foto con ROSTRO**: `rostros.ts`. Cada corrida —apagada o no— termina con un barrido que
+ *      quita de las fichas toda foto cuya lectura dice `rostro_visible: true` (o que una persona marcó «Tiene un
+ *      rostro» en la bandeja), la manda a `recapturar` y la borra del almacén **sólo bajo `levantamiento/`**. Lo que
+ *      el almacén no borre se reintenta cada 5 min y, pasada una hora, pone el latido en rojo.
+ *      `persona_visible` (sin rostro) sigue siendo INFORMATIVO: ni se borra, ni bloquea, ni se avisa en el log.
+ *      Lo que el lector NO puede ver lo cubre la marca manual de la bandeja (opción (ii) de NP.7.F.3):
+ *        · una lectura que no quedó `ok` no trae `rostro_visible`: su rostro es **NO MEDIDO** (aviso «ROSTRO NO
+ *          MEDIDO» y `rostros_no_medidos`), y Catálogo ve la foto ENTERA antes de publicar;
+ *        · `rostro_visible: false` dice «sin rostro EN EL RECORTE que viajó» (en 3:4, el 54.2 % del área): los
+ *          márgenes de la foto guardada los ve la persona que revisa, no el lector.
+ *      ⚠️ Con la opción A la foto con rostro YA viajó a Anthropic antes de saberse: borrarla no lo deshace (D6).
+ *  (b) ✅ **Latido** (`latirCron`, llave `np7_lector_fotos`) en cada corrida que toma el candado, y su fila en
+ *      `CRON_JOBS` (`apps/api/src/modules/db-health/db-health.service.ts`).
  *  (c) El pool de concurrencia (`enParalelo`) vive aquí: si aparece un segundo consumidor, sube a
  *      `libs/platform-core` (ADR-056, regla 16).
- *  (d) Cobertura tiene que decir «sin analizar: tope diario alcanzado» (NP.7.L.11d); aquí sólo el log.
- *  (e) Costo por ficha de las primeras 100 fichas (DoD L4): el dato queda por llamada en `uso`; el
- *      reporte para Edgar no está construido.
+ *  (d) Cobertura tiene que decir «sin analizar: tope diario alcanzado» (NP.7.L.11d); aquí sólo el log y el latido.
+ *  (e) ✅ Costo por ficha (DoD L4): `costo-ia.ts`, en vivo de `uso`, en la nota del latido de cada corrida.
  *  (f) **No hay salida automática para volver a leer una lectura que no quedó `ok`** (`invalida`, `incompleta`,
  *      `rechazada_por_modelo`, o el `error` de una foto que no se pudo preparar o dio 413): se guardó para no
  *      pagarla otra vez. Para repetirla, a mano y fuera de horario, quitar su llave en TODAS las fichas del tenant
@@ -66,7 +57,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import type { Knex } from 'knex';
-import { KNEX_NEW_DB, ObjectStorageService, tomarCandadoDeCron } from '@megadulces/platform-core';
+import { KNEX_NEW_DB, ObjectStorageService, latirCron, tomarCandadoDeCron } from '@megadulces/platform-core';
 import type { KdiiFila } from '../../shared/kdii-codigo';
 import { kdiiPorSku } from '../../shared/kdii-lectura';
 import {
@@ -78,10 +69,14 @@ import { esErrorDeConfiguracion, esReintentable, LectorFotoService, TIMEOUT_MS }
 import { fusionarLecturas } from './fusion-lecturas';
 import { auditarContraKepler, hallazgosDeLegibilidad } from './auditoria-kepler';
 import { bytesDeDataUri, prepararFoto, sharpDisponible, type FotoPreparada } from './preparar-foto';
+import { PurgaRostros, RepoRostros, type ResumenPurga } from './rostros';
+import { leerCostoIa, textoCosto, type CostoIa } from './costo-ia';
 
 /** El piloto es de Mega Dulces (Padre Hidalgo); tenant explícito como los demás crons (RLS forzada). */
 export const TENANT_LECTOR = '00000000-0000-0000-0000-00000000d01c';
 export const CLAVE_CANDADO_LECTOR = 'np7_lector_fotos';
+/** La llave del latido: la MISMA que su fila en `CRON_JOBS` (si no coinciden, la torre no lo ve). */
+export const LATIDO_LECTOR = 'np7_lector_fotos';
 /** Fotos por corrida, como máximo (además del tope diario). */
 export const LOTE_MAX = 50;
 export const INTENTOS_MAX = 3;
@@ -287,17 +282,24 @@ export interface ResumenLector {
   rostros_visibles: number;
   /**
    * Fotos de esta corrida que quedaron guardadas SIN lectura `ok` (inválida, incompleta, rechazada, error al
-   * preparar): no traen `rostro_visible`, así que su rostro es NO MEDIDO y van a revisión manual (deuda (a)).
+   * preparar): no traen `rostro_visible`, así que su rostro es NO MEDIDO y van a revisión manual («Tiene un rostro»
+   * en la bandeja).
    * Una foto que no se guardó (el bucket no respondió, lote detenido) no cuenta: sigue pendiente y se vuelve a leer.
    */
   rostros_no_medidos: number;
+  /** `true` si el lote se detuvo por un error de configuración (llave, petición): no se arregla solo. */
+  configuracion_rota: boolean;
+  /** `[NP.7.F.3]` El barrido de rostros de esta corrida (corre aunque la IA esté apagada). `null` = no corrió o falló. */
+  rostros: ResumenPurga | null;
+  /** `[NP.7.L.11d]` (e) Lo gastado y el costo por ficha, en vivo. `null` = no se pudo medir en esta corrida. */
+  costo_ia: CostoIa | null;
   detalle: string | null;
 }
 
 type ResultadoFoto =
   | { tipo: 'guardar'; resultado: ResultadoLectura; preparacion: LecturaGuardada['preparacion'] }
   | { tipo: 'fallo'; motivo: string }
-  | { tipo: 'detener'; motivo: string }
+  | { tipo: 'detener'; motivo: string; configuracion?: true }
   /** El tiempo de corrida se acabó antes de la primera llamada: no se intentó, queda pendiente y no es un fallo. */
   | { tipo: 'pospuesta' };
 
@@ -451,6 +453,7 @@ export class LectorFotosWorker {
 
   // Costuras para las pruebas (el mismo patrón de `protected` que `LevantamientoService`).
   protected repo = new RepoLectorFotos();
+  protected repoRostros = new RepoRostros();
   protected duracionMaxMs = DURACION_MAX_MS;
   protected config(): ConfigLector { return leerConfigLector(); }
   protected ahora(): Date { return new Date(); }
@@ -462,6 +465,12 @@ export class LectorFotosWorker {
   protected preparar(bytes: Buffer, recorte: ModoRecorte): Promise<FotoPreparada> { return prepararFoto(bytes, { recorte }); }
   protected fusionar(entradas: Array<{ cara: string; lectura: LecturaFotoV1 }>): PropuestaAmpliada { return fusionarLecturas(entradas); }
   protected auditar(propuesta: PropuestaAmpliada | null, kepler: DatosKepler): AuditoriaKepler { return auditarContraKepler(propuesta, kepler); }
+  protected purga(): PurgaRostros {
+    return new PurgaRostros((fn) => this.enTenant(fn), this.storage, this.repoRostros, () => this.ahora());
+  }
+  protected costoIa(): Promise<CostoIa> { return this.enTenant((trx) => leerCostoIa(trx, TENANT_LECTOR)); }
+  /** Costura: la prueba lo sustituye para leer lo que se escribió sin una base. */
+  protected latir(l: Parameters<typeof latirCron>[1]): Promise<boolean> { return latirCron(this.knex, l); }
 
   constructor(
     @Inject(KNEX_NEW_DB) private readonly knex: Knex,
@@ -469,7 +478,10 @@ export class LectorFotosWorker {
     private readonly lector: LectorFotoService,
   ) {}
 
-  /** Cada 5 minutos. Apagada, no toca la base: sale en la primera línea de `procesar`. */
+  /**
+   * Cada 5 minutos. Apagada la IA, la corrida NO lee ninguna foto (ni baja una del almacén), pero sí barre los
+   * rostros (una persona los puede marcar en la bandeja con la IA apagada) y escribe su latido.
+   */
   @Cron('0 */5 * * * *', { timeZone: 'America/Mexico_City' })
   async programado(): Promise<void> {
     try {
@@ -480,37 +492,67 @@ export class LectorFotosWorker {
     }
   }
 
+  /**
+   * Una corrida: con el candado (uno a la vez entre todos los pods) lee lo pendiente si la IA está encendida,
+   * barre los rostros SIEMPRE, mide el costo y escribe el latido. Sin el candado no hace nada (ni late: el que lo
+   * tiene late por los dos).
+   */
   async procesar(origen: 'cron' | 'manual' = 'manual'): Promise<ResumenLector> {
     const cfg = this.config();
-    if (!cfg.habilitada) return resumen('apagada', null, 'NP7_AI_ENABLED no es "true" (D6 sin firmar)');
-    for (const a of cfg.advertencias) this.logger.warn(`[NP.7.L.11d] ${a}`);
+    if (cfg.habilitada) for (const a of cfg.advertencias) this.logger.warn(`[NP.7.L.11d] ${a}`);
     if (this.corriendo) return resumen('ocupado', null, 'otra corrida sigue en este proceso');
-    if (!this.sharpListo()) {
-      this.logger.error('[NP.7.L.11d] sin sharp no hay recorte: no se manda ninguna foto (D6, opción A)');
-      return resumen('sin_preparacion', null, 'sharp no está disponible');
-    }
-    if (!this.llaveLista()) {
-      // Como sin sharp: ni se toca la base. ❌ Antes cada foto se guardaba como lectura «error» permanente.
-      this.logger.error('[NP.7.L.11d] sin ANTHROPIC_API_KEY: no se lee ninguna foto ni se guarda nada');
-      return resumen('sin_llave', null, 'falta ANTHROPIC_API_KEY');
-    }
     this.corriendo = true;
     const t0 = this.reloj();
     let candado: Knex.Transaction | null = null;
     try {
       candado = await this.knex.transaction();
       if (!(await tomarCandadoDeCron(candado, CLAVE_CANDADO_LECTOR))) return resumen('ocupado', null, 'otra instancia tiene el candado');
-      const r = await this.corrida(cfg, t0);
-      const nivel = r.estado === 'detenida' ? 'warn' : 'log';
+      const fallas: string[] = [];
+      let r: ResumenLector;
+      try {
+        r = await this.lectura(cfg, t0);
+      } catch (e) {
+        fallas.push(`la lectura falló: ${mensaje(e)}`);
+        r = resumen('detenida', null, `la lectura falló: ${mensaje(e)}`);
+        r.costo_usd = null;
+      }
+      // `[NP.7.F.3]` Después de leer: lo que esta misma corrida leyó con rostro se borra hoy, no en 5 min.
+      try {
+        r.rostros = await this.purga().barrer(TENANT_LECTOR);
+      } catch (e) {
+        fallas.push(`el barrido de rostros falló: ${mensaje(e)}`);
+      }
+      try {
+        r.costo_ia = await this.costoIa();
+      } catch (e) {
+        this.logger.warn(`[NP.7.L.11d] no se pudo medir el costo de IA: ${mensaje(e)}`);
+      }
+      const nivel = r.estado === 'detenida' || fallas.length || (r.rostros?.vencidos ?? 0) > 0 ? 'warn' : 'log';
       this.logger[nivel](`[NP.7.L.11d] ${origen}: ${r.estado} · ${r.llamadas} llamadas · ${r.leidas} leídas · ${r.reusadas} reusadas · `
-        + `${r.fallidas} fallidas · ${r.pendientes_restantes ?? 'NO MEDIDO'} pendientes · costo ${r.costo_usd ?? 'NO MEDIDO'} USD`
-        + `${r.detalle ? ` · ${r.detalle}` : ''}`);
+        + `${r.fallidas} fallidas · ${r.pendientes_restantes ?? 'NO MEDIDO'} pendientes · costo ${r.costo_usd ?? 'NO MEDIDO'} USD · `
+        + `${textoRostros(r.rostros)}${r.detalle ? ` · ${r.detalle}` : ''}`);
+      await this.latir(latidoDe(cfg, r, fallas, this.reloj() - t0));
       return r;
     } finally {
       this.corriendo = false;
       // El candado se suelta al terminar su transacción; en ella no se escribió nada.
       if (candado && !candado.isCompleted()) await candado.commit().catch(() => undefined);
     }
+  }
+
+  /** La parte de la IA: apagada, sin sharp o sin llave no lee nada (ni toca la base); si no, una corrida de lectura. */
+  private async lectura(cfg: ConfigLector, t0: number): Promise<ResumenLector> {
+    if (!cfg.habilitada) return resumen('apagada', null, 'NP7_AI_ENABLED no es "true" (D6 sin firmar)');
+    if (!this.sharpListo()) {
+      this.logger.error('[NP.7.L.11d] sin sharp no hay recorte: no se manda ninguna foto (D6, opción A)');
+      return resumen('sin_preparacion', null, 'sharp no está disponible');
+    }
+    if (!this.llaveLista()) {
+      // Como sin sharp: no se lee nada. ❌ Antes cada foto se guardaba como lectura «error» permanente.
+      this.logger.error('[NP.7.L.11d] sin ANTHROPIC_API_KEY: no se lee ninguna foto ni se guarda nada');
+      return resumen('sin_llave', null, 'falta ANTHROPIC_API_KEY');
+    }
+    return this.corrida(cfg, t0);
   }
 
   private async corrida(cfg: ConfigLector, t0: number): Promise<ResumenLector> {
@@ -549,7 +591,7 @@ export class LectorFotosWorker {
       try {
         const res = await this.leerUna(g, cfg, freno);
         if (res.tipo === 'pospuesta') { pospuestas++; return; }
-        if (res.tipo === 'detener') { detener ??= res.motivo; r.fallidas++; return; }
+        if (res.tipo === 'detener') { detener ??= res.motivo; if (res.configuracion) r.configuracion_rota = true; r.fallidas++; return; }
         if (res.tipo === 'fallo') { this.logger.warn(`[NP.7.L.11d] ${res.motivo}`); r.fallidas++; return; }
         const { resultado, preparacion } = res;
         if (resultado.uso) {
@@ -565,14 +607,14 @@ export class LectorFotosWorker {
           // como una foto limpia (revisión del 2026-11-05).
           r.rostros_no_medidos++;
           this.logger.warn(`[NP.7.L.11d] lectura «${resultado.estado}» de ${g.sha256.slice(0, 12)}… (fichas ${g.pares.map((p) => p.sheet_id).join(', ')}): `
-            + `${resultado.error ?? 'sin detalle'} · ROSTRO NO MEDIDO: no es una foto limpia; revisarla a mano y marcar «tiene rostro» `
-            + 'si lo tiene — DEUDA (a)');
+            + `${resultado.error ?? 'sin detalle'} · ROSTRO NO MEDIDO: no es una foto limpia; Catálogo la ve entera en la bandeja `
+            + 'y la marca «Tiene un rostro» si lo tiene');
         }
         // Sólo el rostro bloquea; `persona_visible` sin rostro (una mano, un zapato) es informativo y no se avisa.
         if (resultado.lectura?.rostro_visible) {
           r.rostros_visibles++;
           this.logger.warn(`[NP.7.L.11d] foto con ROSTRO visible (sha256 ${g.sha256.slice(0, 12)}…, fichas ${g.pares.map((p) => p.sheet_id).join(', ')}): `
-            + 'se tiene que borrar el mismo día, sólo bajo levantamiento/ (D6, opción A) — DEUDA (a), sin construir');
+            + 'el barrido de esta misma corrida la quita de la ficha, pide otra y la borra del almacén (sólo bajo levantamiento/)');
         }
         const leidaEn = this.ahora().toISOString();
         const [primero, ...resto] = g.pares;
@@ -639,7 +681,7 @@ export class LectorFotosWorker {
         // Configuración o petición (sin llave, 400/401/403/404): falla igual con todas las fotos. Se detiene el lote
         // y NO se guarda nada: arreglada la configuración, el próximo cron las lee.
         if (esErrorDeConfiguracion(e) || !esReintentable(statusDeError(e))) {
-          return { tipo: 'detener', motivo: `error de configuración o de la petición, no de la foto (${describir(e)}); no se guardó ninguna lectura` };
+          return { tipo: 'detener', configuracion: true, motivo: `error de configuración o de la petición, no de la foto (${describir(e)}); no se guardó ninguna lectura` };
         }
         if (intento >= INTENTOS_MAX) return { tipo: 'detener', motivo: `${INTENTOS_MAX} intentos sin respuesta (${describir(e)}); la llave la comparten ~10 servicios` };
         const espera = esperaDeReintento(e, intento);
@@ -703,6 +745,49 @@ function resumen(estado: EstadoCorrida, costo: number | null, detalle: string | 
   return {
     estado, leidas: 0, reusadas: 0, fallidas: 0, llamadas: 0, pendientes_restantes: null,
     // Sin llamadas, el costo es un cero MEDIDO (no se llamó); `null` se reserva para «no se sabe».
-    costo_usd: costo ?? 0, llamadas_sin_precio: 0, propuestas: 0, rostros_visibles: 0, rostros_no_medidos: 0, detalle,
+    costo_usd: costo ?? 0, llamadas_sin_precio: 0, propuestas: 0, rostros_visibles: 0, rostros_no_medidos: 0,
+    configuracion_rota: false, rostros: null, costo_ia: null, detalle,
+  };
+}
+
+/** El barrido de rostros en una frase (log y latido). */
+export function textoRostros(p: ResumenPurga | null): string {
+  if (!p) return 'rostros: NO MEDIDO (el barrido no corrió)';
+  return `rostros: ${p.fichas} ficha(s) con foto quitada, ${p.a_captura} a recaptura, ${p.borrados} borrada(s) del almacén, `
+    + `${p.pendientes} sin borrar`;
+}
+
+/** Por qué entregar CERO es normal en esta corrida (`ceroEsOk`), según cómo terminó. `undefined` = cero es error. */
+const CERO_ES_OK: Partial<Record<EstadoCorrida, string>> = {
+  apagada: 'IA apagada (NP7_AI_ENABLED, D6) y ninguna foto con rostro por borrar',
+  tope_diario: 'tope diario de llamadas alcanzado; lo pendiente sigue mañana',
+  sin_pendientes: 'no había fotos por leer ni rostros por borrar',
+  detenida: 'lote detenido (límite de la API o tiempo de corrida); sigue en la próxima corrida',
+};
+
+/**
+ * El latido de una corrida (regla 1 de `cron-heartbeat.ts`: cero entregado es error salvo motivo). Sale en ROJO si:
+ * una foto con rostro lleva más de una hora sin borrarse del almacén (o está fuera de `levantamiento/`), el barrido
+ * o la lectura lanzaron, o la IA está ENCENDIDA y no puede leer (sin llave, sin sharp, configuración rota).
+ */
+export function latidoDe(cfg: ConfigLector, r: ResumenLector, fallas: readonly string[], durationMs: number): Parameters<typeof latirCron>[1] {
+  const f = [...fallas];
+  const p = r.rostros;
+  if (p && p.vencidos > 0) {
+    f.push(`${p.vencidos} foto(s) con rostro siguen en el almacén más de una hora o están fuera de levantamiento/`
+      + `${p.errores[0] ? ` (${p.errores[0]})` : ''}`);
+  }
+  if (cfg.habilitada && (r.estado === 'sin_llave' || r.estado === 'sin_preparacion')) f.push(`IA encendida y ${r.detalle ?? r.estado}: no se lee ninguna foto`);
+  if (r.configuracion_rota) f.push(`lote detenido por configuración: ${r.detalle ?? 'sin detalle'}`);
+  const entregado = r.leidas + r.reusadas + r.propuestas + (p?.fichas ?? 0) + (p?.borrados ?? 0);
+  const note = [
+    `${r.estado}: ${r.leidas} leídas, ${r.reusadas} reusadas, ${r.pendientes_restantes ?? 'NO MEDIDO'} por leer`,
+    textoRostros(p),
+    r.costo_ia ? textoCosto(r.costo_ia) : 'costo de IA: NO MEDIDO en esta corrida',
+  ].join(' · ');
+  return {
+    jobKey: LATIDO_LECTOR, label: 'Lector de fotos del levantamiento (IA) y borrado de rostros', tenantId: TENANT_LECTOR,
+    rowsAffected: entregado, durationMs, fallas: f, note, ceroEsOk: CERO_ES_OK[r.estado],
+    host: process.env['WORKER'] === 'true' ? 'worker' : 'api',
   };
 }

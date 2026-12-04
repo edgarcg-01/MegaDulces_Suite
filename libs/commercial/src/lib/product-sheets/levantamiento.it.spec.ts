@@ -114,6 +114,8 @@ suite(titulo, () => {
       // La primera captura en prod (2026-11-03): el frente saltado y una ficha sin fotos en «Por revisar».
       kdii('NP7IT13', { c2: 'PRODUCTO NP7IT13 (IT)', c7: '9990000000250' }),
       kdii('NP7IT14', { c2: 'PRODUCTO NP7IT14 (IT)', c7: '9990000000260' }),
+      // `[NP.7.F.3]` «Tiene un rostro».
+      kdii('NP7IT30', { c2: 'PRODUCTO NP7IT30 (IT)', c7: '9990000000400' }),
     ]);
     svc = new Prueba(
       { run: <T>(fn: (t: Knex.Transaction) => Promise<T>) => fn(trx) } as never,
@@ -125,7 +127,7 @@ suite(titulo, () => {
         remove: async (key: string) => { borradas.push(key); },
       } as never,
     );
-    for (const s of ['NP7IT1', 'NP7IT2', 'NP7IT5', 'NP7IT6', 'NP7IT7', 'NP7IT8', 'NP7IT9', 'NP7IT10', 'NP7IT11', 'NP7IT12', 'NP7IT13', 'NP7IT14']) svc.rungs.set(s, 1);
+    for (const s of ['NP7IT1', 'NP7IT2', 'NP7IT5', 'NP7IT6', 'NP7IT7', 'NP7IT8', 'NP7IT9', 'NP7IT10', 'NP7IT11', 'NP7IT12', 'NP7IT13', 'NP7IT14', 'NP7IT30']) svc.rungs.set(s, 1);
     svc.perfiles.set(ANA.userId, '01');
     svc.perfiles.set(LUIS.userId, '01');
     svc.perfiles.set(PEPE.userId, '01');
@@ -375,6 +377,49 @@ suite(titulo, () => {
     expect(fila.deleted_by).toBe(CATALOGO.userId);
     expect((await rev().bandeja({ branch: '01' })).rows.some((x) => x.id === r.sheet_id)).toBe(false);
     expect((await svc.escanear(LUIS, { code: '9990000000130' })).action).toBe('capturar');
+  });
+
+  // ── `[NP.7.F.3]` «Tiene un rostro»: la marca manual ESCRIBE (photos, sheet, status) y borra del almacén ──────
+  it('⭐ [NP.7.F.3] «Tiene un rostro»: la foto sale de la ficha y de su COPIA en otra ficha, las dos vuelven a captura y se borran del almacén', async () => {
+    const r = await svc.escanear(PEPE, { code: '9990000000400' });
+    const id = String(r.sheet_id);
+    for (const c of CARAS) await svc.foto(PEPE, id, jpeg(), meta(c));
+    const antes = await trx('catalog.product_sheets').where({ id }).first('photos', 'status');
+    expect(antes.status).toBe('fotos_tomadas');
+    const frente = (antes.photos as Array<{ cara: string; storage_key: string; sha256: string }>).find((p) => p.cara === 'frente')!;
+    // Otra ficha, ya publicada, con los MISMOS bytes (otra llave): la copia tampoco se queda.
+    const [copia] = await trx('catalog.product_sheets').insert({
+      tenant_id: M, origin: 'levantamiento', status: 'publicada', sku: 'NP7IT30COPIA', branch_code: '01',
+      photos: JSON.stringify([{ ...frente, storage_key: `levantamiento/${M}/01/NP7IT30COPIA/copia.jpg` }]), sheet: JSON.stringify({ principal: 'base' }),
+    }).returning('id');
+    const almacen = { borradas: [] as string[], removeChecked: async (k: string) => { almacen.borradas.push(k); return { ok: true as const }; },
+      signedUrl: async (k: string) => `https://firmada.invalid/${k}` };
+    const svcRev = new RevisionService(
+      { run: <T>(fn: (t: Knex.Transaction) => Promise<T>) => fn(trx) } as never, { requireTenantId: () => M } as never, almacen as never,
+    );
+    // Prueba negativa: una cara que la ficha no tiene → 404, y nada cambia.
+    await expect(svcRev.marcarRostro(CATALOGO, id, { face: 'lateral_izq' })).rejects.toMatchObject({ status: 404 });
+    expect(almacen.borradas).toEqual([]);
+
+    const res = await svcRev.marcarRostro(CATALOGO, id, { face: 'frente' });
+    expect(res).toEqual({ id, status: 'recapturar', sheets_changed: 2, deleted: 2, pending: 0 });
+    expect(almacen.borradas.sort()).toEqual([frente.storage_key, `levantamiento/${M}/01/NP7IT30COPIA/copia.jpg`].sort());
+    const fila = await trx('catalog.product_sheets').where({ id }).first('photos', 'status', 'sheet', 'updated_by_username');
+    expect(fila.status).toBe('recapturar');
+    expect((fila.photos as Array<{ cara: string }>).map((p) => p.cara)).toEqual(CARAS.filter((c) => c !== 'frente'));
+    expect(fila.sheet.rostros_borrados).toHaveLength(1);
+    expect(fila.sheet.rostros_borrados[0]).toMatchObject({ cara: 'frente', origen: 'manual', por: CATALOGO.username, storage_key: frente.storage_key, error: null, intentos: 1 });
+    expect(fila.sheet.rostros_borrados[0].borrada_en).not.toBeNull();
+    expect(fila.sheet.revisiones.at(-1)).toMatchObject({ decision: 'recapturar', by: CATALOGO.userId, motivo: 'rostro' });
+    expect(fila.sheet.revisiones.at(-1).note).toContain('del frente');
+    expect(fila.updated_by_username).toBe(CATALOGO.username);
+    const otra = await trx('catalog.product_sheets').where({ id: copia.id }).first('photos', 'status');
+    expect(otra).toMatchObject({ status: 'recapturar', photos: [] });
+    // Sale de la bandeja; una segunda marca sobre la misma ficha ya no está en revisión (409).
+    expect((await svcRev.bandeja({ branch: '01' })).rows.some((x) => x.id === id)).toBe(false);
+    await expect(svcRev.marcarRostro(CATALOGO, id, { face: 'reverso' })).rejects.toMatchObject({ status: 409 });
+    // Y vuelve a poder levantarse.
+    expect((await svc.escanear(PEPE, { code: '9990000000400' })).action).toBe('capturar');
   });
 
   // ── Lo que encontró la revisión independiente del PR (2026-11-03), contra la misma base ──────────────

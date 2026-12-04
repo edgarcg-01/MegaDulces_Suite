@@ -175,4 +175,23 @@ export class ObjectStorageService {
     try { await this.client().send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key })); }
     catch (e: any) { this.logger.warn(`DELETE ${key}: ${e?.message || e}`); }
   }
+
+  /**
+   * `[NP.7.F.3]` Como `remove`, pero dice si se borró: el llamador que TIENE que borrar (una foto con un rostro)
+   * no puede tomar un error tragado por un éxito. Sin almacén configurado, o con una URL externa, NO es éxito: no
+   * se borró nada. S3 contesta bien aunque la llave ya no exista (borrar dos veces es seguro).
+   */
+  async removeChecked(key: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!key) return { ok: false, error: 'sin llave' };
+    if (/^https?:\/\//i.test(key)) return { ok: false, error: 'es una URL externa, no una llave del almacén' };
+    if (!this.isConfigured()) return { ok: false, error: 'el almacén no está configurado (S3_*)' };
+    try {
+      await this.client().send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+      return { ok: true };
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      this.logger.warn(`DELETE ${key}: ${msg}`);
+      return { ok: false, error: msg };
+    }
+  }
 }

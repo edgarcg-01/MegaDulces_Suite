@@ -270,6 +270,28 @@ export interface RevisionDecisionRespuesta {
   status: string;
 }
 
+/**
+ * `[NP.7.F.3]` «Tiene un rostro»: Catálogo marca la foto (por su cara, de la unidad principal) en la que sale la cara
+ * de una persona. Se quita de la ficha —y de toda ficha con los mismos bytes—, se borra del almacén y la ficha
+ * vuelve a captura con una nota para quien la levantó. Es el control de lo que la IA no ve (los márgenes de la foto,
+ * las lecturas que no quedaron bien) y funciona con la IA apagada.
+ */
+export interface RevisionRostroDto {
+  face: LevantamientoFotoCara;
+}
+
+export interface RevisionRostroRespuesta {
+  id: string;
+  /** El estado de la ficha marcada después de la purga (`recapturar`). */
+  status: string;
+  /** Fichas a las que se les quitó la foto: la marcada y las que tenían la misma foto. */
+  sheets_changed: number;
+  /** Fotos borradas del almacén en esta llamada. */
+  deleted: number;
+  /** Las que el almacén no borró todavía: el lector las reintenta cada 5 min y avisa si pasa una hora. */
+  pending: number;
+}
+
 // ── `[NP.7.L.5]` Catálogo digital › Publicadas (primer corte de Cobertura) ─────────────────────────
 
 /**
