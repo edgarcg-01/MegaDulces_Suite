@@ -3190,6 +3190,33 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  'notas-sat-sin-kepler': {
+    title: 'Notas del SAT sin Kepler — qué significa cada caso',
+    intro:
+      'El proveedor timbra ante el SAT una nota de crédito que rebaja una de sus facturas. ContPAQi la recibe (y la contadora la registra en una póliza), pero si nadie la captura en Kepler la factura sigue debiendo el total y se paga completa. Esta pantalla sigue cada nota hasta SU factura (el CFDI de la nota dice qué factura rebaja) y compara lo que el SAT rebajó contra lo que Kepler rebajó a esa misma factura. Todos los importes son con impuestos. Sólo lee Kepler: capturar la nota lo hace Cuentas por pagar en Kepler.',
+    groups: [
+      {
+        heading: 'Lo que Kepler no tiene',
+        entries: [
+          { term: 'Sigue debiendo la nota', def: 'Kepler no rebajó la nota y la factura todavía está abierta: al pagarla, descontar la nota. Es lo único que todavía se puede no pagar.' },
+          { term: 'Se pagó completa', def: 'Kepler no rebajó la nota y la factura ya se pagó por el total (con transferencia, cheque o anticipo): lo de la nota se cobra al proveedor o se aplica en la siguiente factura.' },
+          { term: 'Una parte ya se pagó', def: 'Parte de lo que falta sigue en la factura abierta y parte ya se pagó.' },
+          { term: 'Anula la factura y se pagó', def: 'La nota es por el total de la factura (el proveedor la anuló con una nota) y Kepler la pagó con dinero. Hay que confirmar si timbró otra factura en su lugar.' },
+          { term: 'Falta', def: 'Lo que el SAT rebajó menos lo que Kepler rebajó a esas facturas (con notas o capturándolas por debajo del CFDI).' },
+          { term: 'Neto del proveedor', def: 'Lo que falta, menos lo que Kepler le rebajó de más en OTRAS facturas: una nota aplicada a la factura equivocada aparece como «falta» en una y «de más» en otra. Es la cifra conservadora.' },
+        ],
+      },
+      {
+        heading: 'Lo demás',
+        entries: [
+          { term: 'Probablemente en Kepler', def: 'Kepler no la aplicó a su factura, pero tiene una nota suelta del mismo importe del mismo proveedor. Casi siempre es la misma; se confirma en el estado de cuenta.' },
+          { term: 'No se puede decir', def: 'La nota no se pudo seguir hasta Kepler: el RFC del proveedor no es el de ningún acreedor de Kepler, la nota no dice qué factura rebaja, no tenemos el CFDI de su factura, o su factura no tiene pareja en Kepler. No quiere decir que esté bien.' },
+          { term: 'En ContPAQi', def: 'La nota ya está en una póliza de ContPAQi (la marca del propio ContPAQi o su UUID en una póliza).' },
+          { term: 'La marca', def: 'Quien prepara pagos deja dicho qué se hizo: capturada en Kepler, reclamada al proveedor o no aplica (con su motivo). Cambiarla o quitarla deja la anterior como historia. Cuando Kepler refleja la nota, sale sola de la lista.' },
+        ],
+      },
+    ],
+  },
   'anticipos-proveedor': {
     title: 'Anticipos a proveedor — qué hacer con cada uno',
     intro:

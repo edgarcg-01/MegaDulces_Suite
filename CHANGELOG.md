@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Deuda con proveedores › Notas del SAT: las notas de crédito timbradas que Kepler no descontó (ECA.10 · 2026-12-04 · en código, sin soltar)
+- Pedido de Francisco: el proveedor timbra una nota de crédito, ContPAQi ya la tiene, pero si nadie la captura en Kepler la factura sigue debiendo el total y se paga completa.
+- La Suite sigue cada nota hasta SU factura (el CFDI de la nota dice qué factura rebaja), busca esa factura en Kepler y compara lo que el SAT rebajó contra lo que Kepler rebajó. Medido en 2026: **Kepler no tiene $1.41 M en 250 casos**; $101 mil siguen en facturas abiertas (todavía se pueden descontar antes de pagar).
+- Cada caso dice qué pasó (sigue debiendo la nota · se pagó completa · anula la factura y se pagó), con la factura de Kepler, lo que debe hoy y una liga a su estado de cuenta. Lo que no se pudo seguir hasta Kepler (29 % del dinero) se lista con su porqué.
+- Quien prepara pagos marca cada nota: capturada en Kepler, reclamada al proveedor o no aplica (con motivo). La marca anterior queda como historia.
+- El Estado de cuenta de acreedores abre un acreedor desde la URL (`?acreedor=<clave>`).
+- Internal: `GET /finance/sat-credit-notes`, `PUT|DELETE /finance/sat-credit-notes/:uuid/review`; migración `20261204140337` (`finance.sat_credit_note_reviews`, aplicar antes de soltar); sin permisos nuevos (`FINANCE_PAYMENTS_VER` ve, `FINANCE_PAYMENTS_GESTIONAR` marca).
+
 ### Changed — Finanzas › Cartera › Por autorizar: al pedido que el cliente ya tiene pagado no se le pide línea de crédito (GP.A.1c · D-A15 · 2026-12-04 · en código, sin soltar)
 - Pedido de Edgar: que los pedidos de telemarketing de los clientes **con saldo a favor** se autoricen solos. Cuando el saldo a favor del cliente en Kepler **cubre el pedido** —ese saldo, más sus otros pedidos abiertos, más éste, queda en cero o a favor— el pedido no usa crédito y la regla ya **no le exige límite**; antes caía a la bandeja con «sin límite en Kepler».
 - Lo demás no se perdona: lo vencido, el cliente bloqueado, la lectura atrasada, el interruptor de la sucursal, el pedido viejo y la ruta vecinal siguen deteniéndolo igual. Un saldo que no se pudo leer **no cubre nada**.

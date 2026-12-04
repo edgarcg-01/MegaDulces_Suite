@@ -143,6 +143,8 @@ export * from './http/cortes-sucursales.contract';
 export * from './http/tickets-sin-factura.contract';
 // [ECA.1] Estado de cuenta de acreedores: documento de Kepler con sus pagos casados (kdxe + kdxf).
 export * from './http/creditor-statements.contract';
+// [ECA.10] Notas de crédito del SAT que Kepler no descontó (anexo NS de ECA).
+export * from './http/sat-credit-notes.contract';
 // [PGP.1] A quién le falta cuenta de pago — la llave que destraba el Calendario de Pagos.
 export * from './http/cuentas-pago-faltantes.contract';
 // [PGP.154] El buscador de proveedores de Pago a proveedor: sólo los que existen en Kepler, con su clave.
