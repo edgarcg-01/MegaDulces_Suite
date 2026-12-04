@@ -10,6 +10,20 @@
 
 ## [Unreleased]
 
+### Fixed — Comisiones: el sistema esperaba un permiso que ya tenía (CB.62.30 · 2026-12-04 · en prod)
+
+- El registro automático de comisiones sólo despertaba cuando llegaban datos nuevos del banco. Al
+  ampliarle el margen de escritura para poner al día el rezago, **no se enteró**: durante once minutos
+  siguió contestando que no había nada que hacer, con **$20,077 de comisiones listas** esperando.
+  Ahora también despierta cuando cambia su propia configuración.
+- Con eso corriendo, el sistema registró solo en Kepler, en una mañana, **176 comisiones por
+  $26,481.45** repartidas en 28 documentos — y los 28 quedaron con su cuenta por pagar en cero, que es
+  la prueba de que cada pago aplicó completo.
+- Lo que quedó sin registrar trae su causa a la vista: una solicitud de Finanzas sin proyecto ni
+  departamento, un permiso de octubre que le toca a Sistemas, y dos que cambiaron en Kepler mientras
+  se revisaban y se vuelven a mirar solas.
+
+
 ### Fixed — Comisiones: un banco frenaba los cargos de otro, y el motor decía «listo» sin escribir (CB.62.25b · CB.62.26 · 2026-12-04 · en prod)
 
 - Un día de comisiones quedaba frenado si esa sucursal tenía **cualquier** documento de **cualquier banco**
