@@ -148,7 +148,7 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
                       <td><code class="comm-code">{{ r.folio }}</code></td>
                       <td>{{ r.shipment_date | date:'shortDate' }}</td>
                       <td class="is-small">{{ r.route_name || '—' }}</td>
-                      <td class="comm-num">{{ r.km | number:'1.0-0' }}</td>
+                      <td class="comm-num">{{ r.actual_km | number:'1.0-0' }}</td>
                       <td class="comm-num">{{ r.revenue | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                       <td class="comm-num">{{ r.cost | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                       <td class="comm-num" [class.pos]="r.margin >= 0" [class.neg]="r.margin < 0">{{ r.margin | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
@@ -185,11 +185,11 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
                     <tr>
                       <th scope="col" pSortableColumn="plate">Placa <p-sorticon field="plate"></p-sorticon></th>
                       <th scope="col">Modelo</th>
-                      <th scope="col" pSortableColumn="shipments_count" class="comm-num"># Embarques <p-sorticon field="shipments_count"></p-sorticon></th>
+                      <th scope="col" pSortableColumn="shipments_realized" class="comm-num"># Embarques <p-sorticon field="shipments_realized"></p-sorticon></th>
                       <th scope="col" pSortableColumn="total_km" class="comm-num">Km <p-sorticon field="total_km"></p-sorticon></th>
                       <th scope="col" pSortableColumn="total_revenue" class="comm-num">Ingreso <p-sorticon field="total_revenue"></p-sorticon></th>
                       <th scope="col" pSortableColumn="total_cost" class="comm-num">Costo <p-sorticon field="total_cost"></p-sorticon></th>
-                      <th scope="col" pSortableColumn="margin" class="comm-num">Margen <p-sorticon field="margin"></p-sorticon></th>
+                      <th scope="col" pSortableColumn="gross_margin" class="comm-num">Margen <p-sorticon field="gross_margin"></p-sorticon></th>
                       <th scope="col" class="comm-num">Ing/km</th>
                     </tr>
                   </ng-template>
@@ -197,11 +197,11 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
                     <tr>
                       <td><code class="comm-code">{{ v.plate }}</code></td>
                       <td class="is-small">{{ v.model || '—' }}</td>
-                      <td class="comm-num">{{ v.shipments_count }}</td>
+                      <td class="comm-num">{{ v.shipments_realized }}</td>
                       <td class="comm-num">{{ v.total_km | number:'1.0-0' }}</td>
                       <td class="comm-num">{{ v.total_revenue | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                       <td class="comm-num">{{ v.total_cost | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
-                      <td class="comm-num" [class.pos]="v.margin >= 0" [class.neg]="v.margin < 0">{{ v.margin | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
+                      <td class="comm-num" [class.pos]="v.gross_margin >= 0" [class.neg]="v.gross_margin < 0">{{ v.gross_margin | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                       <td class="comm-num">{{ revenuePerKmFleet(v) | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                     </tr>
                   </ng-template>
@@ -439,7 +439,8 @@ export class LogisticaReportsComponent {
   }
 
   revenuePerKm(r: ShipmentProfitabilityRow): number {
-    return r.km > 0 ? r.revenue / r.km : 0;
+    const km = Number(r.actual_km) || 0;
+    return km > 0 ? r.revenue / km : 0;
   }
   revenuePerKmFleet(v: FleetUtilizationRow): number {
     return v.total_km > 0 ? v.total_revenue / v.total_km : 0;
@@ -480,7 +481,7 @@ export class LogisticaReportsComponent {
         r.folio,
         new Date(r.shipment_date).toLocaleDateString('es-MX'),
         r.route_name || '—',
-        String(r.km || 0),
+        String(r.actual_km || 0),
         this.fmtMoney(r.revenue),
         this.fmtMoney(r.cost),
         this.fmtMoney(r.margin),
@@ -537,11 +538,11 @@ export class LogisticaReportsComponent {
       body: rows.map((v) => [
         v.plate,
         v.model || '—',
-        String(v.shipments_count || 0),
+        String(v.shipments_realized || 0),
         String(v.total_km || 0),
         this.fmtMoney(v.total_revenue),
         this.fmtMoney(v.total_cost),
-        this.fmtMoney(v.margin),
+        this.fmtMoney(v.gross_margin),
         this.fmtMoney(this.revenuePerKmFleet(v)),
       ]),
       styles: { fontSize: 8, cellPadding: 3 },

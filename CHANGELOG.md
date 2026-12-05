@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Fixed — Logística › Dashboard: ya no publica $0 por lo que la Suite no ve (FCO.R.1 · 2026-12-04 · en código, sin soltar)
+- Medido en prod el 4-dic: la página de entrada de Logística publicaba margen, flete, volumen y costo en **$0**, porque la Suite nunca ha cerrado un embarque. En esos mismos 30 días Kepler registró 1,107 viajes.
+- Ahora, sin embarques cerrados, la pantalla dice que no hay cifra y por qué, cuántos viajes registró Kepler en el periodo y cuántos tienen unidad, y lleva a esos viajes. Cuando haya embarques cerrados, el flete o el gasto que nadie capturó dirá «Sin capturar» en vez de $0, y la cifra parcial dirá en cuántos embarques está («gasto en 3 de 10»). Ya no se dibuja «0 %» contra un periodo sin base.
+- «Pedidos por embarcar» decía que 2,735 pedidos ($2.42 M) esperaban embarque. Se llama «Pedidos confirmados sin embarque en la Suite», el valor dice que lleva impuestos, y avisa que un pedido sigue ahí aunque ya haya salido en un viaje de Kepler: sólo 14 están ligados a su documento de Kepler.
+- Las tablas de unidades y embarques (aquí, en Reportes y en su PDF) leían campos que el servidor no manda: «Embarques», «Margen» y «Km» salían vacíos.
+- Internal: `GET /logistics/analytics/kpi-cards` agrega `coverage` y `kepler_trips` y manda `delta_pct: null` sin base; `pending-by-route` agrega `orders_linked_kepler`. Sin migraciones ni permisos nuevos.
+
 ### Added — Finanzas › Deuda con proveedores › Notas del SAT: las notas de crédito timbradas que Kepler no descontó (ECA.10 · 2026-12-04 · en código, sin soltar)
 - Pedido de Francisco: el proveedor timbra una nota de crédito, ContPAQi ya la tiene, pero si nadie la captura en Kepler la factura sigue debiendo el total y se paga completa.
 - La Suite sigue cada nota hasta SU factura (el CFDI de la nota dice qué factura rebaja), busca esa factura en Kepler y compara lo que el SAT rebajó contra lo que Kepler rebajó. Medido en 2026: **Kepler no tiene $1.41 M en 250 casos**; $101 mil siguen en facturas abiertas (todavía se pueden descontar antes de pagar).

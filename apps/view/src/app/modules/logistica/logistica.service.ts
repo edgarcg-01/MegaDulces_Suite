@@ -367,8 +367,21 @@ export interface UploadPhotoBody {
 /** J14 — KPIs del dashboard con micro-gráficas. */
 export interface KpiCard {
   value: number;
-  delta_pct: number;
+  /** `[FCO.R.1]` `null` = el periodo previo no tiene base: no hay cambio que dibujar. */
+  delta_pct: number | null;
   series: number[];
+}
+/** `[FCO.R.1]` Cuántos embarques cerrados hay y cuántos traen flete y gasto capturados. */
+export interface KpiCoverage {
+  realized: number;
+  with_revenue: number;
+  with_expenses: number;
+}
+/** `[FCO.R.1]` Viajes de Kepler del rango (guía de embarque). */
+export interface KeplerTripsCount {
+  count: number;
+  with_vehicle: number;
+  vehicles: number;
 }
 export interface KpiCards {
   range: { from: string; to: string };
@@ -377,12 +390,22 @@ export interface KpiCards {
   revenue: KpiCard;
   cost: KpiCard;
   margin: KpiCard & { pct: number };
+  coverage: KpiCoverage;
+  /** `null` = no se pudieron contar (nunca 0). */
+  kepler_trips: KeplerTripsCount | null;
 }
 
 export interface AnalyticsOverview {
   period: { from: string | null; to: string | null };
   currency: string;
-  shipments: { count: number; total_boxes: number; total_km: number; avg_km_per_shipment: number };
+  shipments: {
+    count: number;
+    with_revenue: number;
+    with_expenses: number;
+    total_boxes: number;
+    total_km: number;
+    avg_km_per_shipment: number;
+  };
   revenue: { freight: number; cargo_value_moved: number };
   cost: { total: number; operating: number; per_km: number };
   margin: { gross: number; gross_pct: number };
@@ -394,7 +417,8 @@ export interface ShipmentProfitabilityRow {
   shipment_date: string;
   vehicle_plate?: string;
   route_name?: string;
-  km: number;
+  /** `[FCO.R.1]` El backend manda `actual_km` (decía `km`: la columna Km salía vacía). */
+  actual_km: number | null;
   revenue: number;
   cost: number;
   margin: number;
@@ -403,16 +427,23 @@ export interface ShipmentProfitabilityRow {
   cost_per_km?: number;
 }
 
+/**
+ * `[FCO.R.1]` Los nombres son los que manda `fleetUtilization()` del backend. Esta interfaz
+ * decía `shipments_count` y `margin`, que el backend nunca mandó: las columnas «Embarques» y
+ * «Margen» de Dashboard y Reportes (y el PDF) salían vacías en las 58 unidades.
+ */
 export interface FleetUtilizationRow {
   vehicle_id: string;
   plate: string;
   model?: string;
-  shipments_count: number;
+  brand?: string;
+  status?: string;
+  shipments_realized: number;
   total_km: number;
   total_revenue: number;
   total_cost: number;
-  margin: number;
-  revenue_per_km?: number;
+  gross_margin: number;
+  margin_pct: number;
 }
 
 export interface PendingByRouteRow {
@@ -421,6 +452,9 @@ export interface PendingByRouteRow {
   orders_count: number;
   orders_confirmed: number;
   orders_pending_approval: number;
+  /** `[FCO.R.1]` Pedidos ligados a su documento de Kepler: los únicos de los que se sabría si ya salieron. */
+  orders_linked_kepler: number;
+  /** Con impuestos (`commercial.orders.total` = subtotal + impuestos). */
   total_value: number;
   oldest_order_at: string;
 }

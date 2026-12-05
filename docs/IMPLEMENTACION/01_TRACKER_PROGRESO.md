@@ -4466,6 +4466,19 @@ El embarque `U-D-41` llegaba por tres puertas (detalle de artículos DM, dinero 
   iguales contra `erp_shipment_headers`; 28–46 ms. Unidad y chofer de Kepler NO sirven en TM (medido).
   Abiertas: D2 (comisión chofer/aux: la tabla de Logística contradice a la hoja), D3, D5; C1–C3 ⬜.
   ⛔ Migración sin aplicar en prod; `up()` no ensayado en base (Docker local caído).
+- [ ] **[FCO.R.1]** 🧪 **El Dashboard de Logística ya no publica $0** (frente F0 del anexo FCO de FC, PR #693;
+  auditoría del 2026-12-04, va aunque D1 no se firme). La página de entrada de Logística publicaba margen,
+  flete, volumen y costo en **$0**: la Suite **nunca** ha cerrado un embarque (0 entregado/cerrado, 0 gastos)
+  y Kepler registró 1,107 viajes del 4-nov al 4-dic. Ahora: sin embarques cerrados, una declaración con el
+  periodo y los viajes de Kepler (liga a Embarques); con cerrados, el flete o gasto sin capturar dice «Sin
+  capturar» y el parcial lleva chip («gasto en 3 de 10»); el cambio sin base es `null` (antes «0 %»).
+  «Pedidos por embarcar» (2,735 por $2.42 M) pasa a «Pedidos confirmados sin embarque en la Suite», con
+  impuestos, y declara que sólo 14 están ligados a su documento de Kepler (2,727 `confirmed` contra 7
+  `fulfilled` en toda la historia). Las tablas leen lo que el backend manda (`shipments_realized`,
+  `gross_margin`, `actual_km`; también Reportes y su PDF, que salían vacíos). Pruebas: vista 14 + backend 3,
+  4 mutantes en rojo; servicio real contra prod en sólo lectura (kpi-cards 641 ms); visual 96/0 (3 perfiles
+  + oscuro, 5 escenarios, sin servidores). Abierto: la misma lista vive en Embarques › Pendientes («esperando
+  programar») y Reportes trae las mismas tarjetas en $0.
 - [ ] **[EMB.8]** ⬜ `analytics.erp_shipments.route` **no es una ruta**: dos valores en todo el
   histórico (`'40'` 102,310 · `'35'` 44) = el tipo de documento padre, 0/10 match contra
   `kdm_rutas`. Lo pintan como ruta la pantalla de analytics de logística y una tool de Thot.
