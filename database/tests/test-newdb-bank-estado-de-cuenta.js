@@ -689,6 +689,80 @@ async function completo(urlAdmin, urlRuntime) {
         check(cc.con_categoria.n >= 1, `[BFU.7.6] lo categorizado (también lo puesto a mano) cuenta como con categoría (${cc.con_categoria.n})`);
       }
     }
+
+    console.log('\n[16] CB.100 — el histórico .xlsx de BBVA (sin saldo por renglón) se ancla en la descarga .exp guardada');
+    {
+      // Forma de las muestras reales del 2026-12-04; cuenta e importes inventados. La cuenta ya tiene su .exp del 01 al
+      // 02-nov (abre en $1,000.00) y el libro cierra el 29-oct en $650.00. El histórico trae del 30-oct al 02-nov y, como
+      // el real, OMITE un SPEI que el .exp sí trae: entra sólo octubre, anclado; noviembre se reconoce.
+      const ExcelJS = require('exceljs');
+      const historico = async (cuentaNum, renglones) => {
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet('Historico');
+        [['Titular', 'TITULAR DE PRUEBA\n'], ['Cuenta', cuentaNum], ['Divisa', 'MXN\n'], ['Banco', 'BBVA'], ['Saldo final contable', '913.01 MXN'],
+          ['Periodo', '30/10/2026-03/11/2026\n'], ['Fecha', '03/11/2026 Hora  10:00:00 h\n']].forEach(([k, v], i) => { ws.getCell(`C${4 + i}`).value = k; ws.getCell(`D${4 + i}`).value = v; });
+        ['Fecha de operación', 'Concepto', 'Descripción', 'Importe'].forEach((t, i) => { ws.getCell(14, 3 + i).value = t; });
+        renglones.forEach((f, k) => f.forEach((t, i) => { ws.getCell(15 + k, 3 + i).value = t; }));
+        return Buffer.from(await wb.xlsx.writeBuffer()).toString('base64');
+      };
+      const hr = (fecha, desc, ref, imp) => [fecha, 'PRUEBA'.padEnd(37) + 'Z01', desc.padEnd(25) + ref, `${imp} MXN\n\n`];
+      const NOV_H = [hr('02/11/2026', 'COM PRUEBA', '0000000002', '-7.00'), hr('01/11/2026', 'DEPOSITO EN EFECTIVO', '0000003', '20.00')];
+      const OCT_H = [hr('31/10/2026', 'DEPOSITO EN EFECTIVO', '0000004', '100.00'), hr('31/10/2026', 'COM PRUEBA', '0000005', '-50.00'),
+        hr('30/10/2026', 'DEPOSITO EN EFECTIVO', '0000006', '300.00')];
+      const H = await cuenta('BBVA', '58009', `${ALIAS} HIST`);
+      const [stH] = await admin('finance.bank_statements').insert({ tenant_id: MEGA, bank_account_id: H, period: '2026-10' }).returning('id');
+      await admin('finance.bank_movements').insert({ tenant_id: MEGA, statement_id: stH.id ?? stH, bank_account_id: H, movement_date: '2026-10-29',
+        concept: 'PRUEBA LIBRO', amount_in: 650, amount_out: 0, running_balance: 650, client_uuid: 'prueba-cb100-libro' });
+      const eH = await svc.confirmar({ file_base64: bbva([
+        '02-11-2026\tSPEI ENVIADO PRUEBA/0000000001 000\t99.99\t\t913.01',
+        '02-11-2026\tCOM PRUEBA/0000000002 PRUEBA\t7.00\t\t1,013.00',
+        '01-11-2026\tDEPOSITO EN EFECTIVO/0000003\t\t20.00\t1,020.00',
+      ]), bank_account_id: H, aceptar_sin_testigo: true }, 'prueba');
+      check(eH.nuevos === 3 && eH.saldo_inicial === 1000, `la cuenta tiene su .exp: 3 renglones, abre en $1,000.00 (${eH.nuevos}, $${eH.saldo_inicial}; ${JSON.stringify(eH.motivos_bloqueo)})`);
+
+      // ⛔ NEGATIVA (antes de guardar octubre): al histórico le falta un renglón de octubre → no abre en el cierre del libro.
+      const rFalta = await svc.revisar({ file_base64: await historico('001122330000058009', [...NOV_H, OCT_H[0], OCT_H[2]]) });
+      check(!rFalta.puede_confirmar && rFalta.motivos_bloqueo.some((m) => /le falta o le sobra algo/.test(m)),
+        `⛔ sin saldo por renglón, el cierre del libro es el control: abre en $${rFalta.saldo_inicial} y no en $650.00 → se niega`);
+
+      const HIST = await historico('001122330000058009', [...NOV_H, ...OCT_H]);
+      const r16 = await svc.revisar({ file_base64: HIST, file_name: 'BBVA Histórico movimientos.xlsx' });
+      check(r16.cuenta?.id === H && r16.como_se_fijo === 'en_archivo', `la cuenta sale del archivo (${r16.cuenta?.alias}, ${r16.como_se_fijo})`);
+      check(r16.desde === '2026-10-30' && r16.hasta === '2026-10-31' && r16.nuevos === 3 && r16.ya_cargados === 2,
+        `entra sólo octubre y noviembre se reconoce (${r16.desde}..${r16.hasta}: ${r16.nuevos} nuevos, ${r16.ya_cargados} ya estaban)`);
+      check(r16.saldo_inicial === 650 && r16.saldo_final === 1000 && r16.cuadra && r16.puede_confirmar,
+        `anclado: abre en el cierre del libro y cierra donde abre el .exp ($${r16.saldo_inicial} → $${r16.saldo_final}; ${JSON.stringify(r16.motivos_bloqueo)})`);
+      check(r16.avisos.some((a) => /omite 1 movimiento/.test(a)), `y declara el SPEI que el histórico omite (${JSON.stringify(r16.avisos)})`);
+      const c16 = await svc.confirmar({ file_base64: HIST, file_name: 'BBVA Histórico movimientos.xlsx' }, 'prueba');
+      const octH = await admin('finance.bank_statement_lines').where({ bank_account_id: H }).where('movement_date', '<', '2026-11-01')
+        .orderBy([{ column: 'movement_date' }, { column: 'seq' }]).select('running_balance', 'concept');
+      check(c16.nuevos === 3 && await lineas(H) === 6 && octH.map((l) => Number(l.running_balance)).join(',') === '950,900,1000',
+        `guarda 3 renglones de octubre con su saldo anclado (${octH.map((l) => l.running_balance).join(', ')}); la cuenta queda con ${await lineas(H)}`);
+      check(octH[0]?.concept === 'DEPOSITO EN EFECTIVO/0000006 PRUEBA', `el concepto con la forma del .exp (${octH[0]?.concept})`);
+      const fH = await admin('finance.bank_statement_files').where({ id: c16.archivo_id })
+        .first(admin.raw("to_char(date_from, 'YYYY-MM-DD') as d"), admin.raw("to_char(date_to, 'YYYY-MM-DD') as h"), 'opening_balance', 'closing_balance', 'lines_in_file', 'lines_new', 'balance_ok', 'account_check');
+      check(fH.d === '2026-10-30' && fH.h === '2026-10-31' && Number(fH.opening_balance) === 650 && Number(fH.closing_balance) === 1000
+        && fH.lines_in_file === 5 && fH.lines_new === 3 && fH.balance_ok === true && fH.account_check === 'en_archivo',
+        `el archivo describe sólo lo que entró (${JSON.stringify(fH)})`);
+      const q16 = (await svc.cuadre('2026-11-20')).cuentas.find((x) => x.id === H)?.cuadre;
+      check(q16?.cuadra === true && q16?.desde === '2026-10-30' && q16?.entrada === 'cuadra',
+        `el cuadre lo encadena con el .exp de punta a punta (${q16?.desde}..${q16?.hasta}, entrada ${q16?.entrada}, ${q16?.motivo ?? 'cuadra'})`);
+      const c16b = await svc.confirmar({ file_base64: HIST }, 'prueba');
+      check(c16b.ya_existia === true && await lineas(H) === 6, 'el mismo histórico otra vez no duplica nada');
+
+      // ⛔ NEGATIVA: un renglón en días que ya cubre el .exp y que el .exp NO trae: no hay saldo del banco donde ponerlo.
+      const HIST_X = await historico('001122330000058009', [hr('02/11/2026', 'COM PRUEBA', '0000000009', '-1.00'), ...NOV_H, ...OCT_H]);
+      const rX = await svc.revisar({ file_base64: HIST_X });
+      check(!rX.puede_confirmar && rX.motivos_bloqueo.some((m) => /no están en la descarga \.exp ya guardada/.test(m)), `⛔ se niega y lo nombra (${rX.motivos_bloqueo.join(' · ')})`);
+      const eX = await niega(() => svc.confirmar({ file_base64: HIST_X }, 'prueba'));
+      check(eX && await lineas(H) === 6, '⛔ confirmar se niega y no escribe');
+
+      // ⛔ NEGATIVA: una cuenta sin ninguna descarga .exp no tiene dónde anclar el histórico.
+      const H2 = await cuenta('BBVA', '58010', `${ALIAS} HIST SIN EXP`);
+      const r2 = await svc.revisar({ file_base64: await historico('001122330000058010', OCT_H) });
+      check(r2.cuenta?.id === H2 && !r2.puede_confirmar && r2.motivos_bloqueo.some((m) => /ninguna descarga \.exp guardada/.test(m)),
+        `⛔ sin .exp guardado no entra nada (${r2.motivos_bloqueo.join(' · ')})`);
+    }
   } finally {
     await limpiar(admin).catch(() => {});
     await admin.destroy();
