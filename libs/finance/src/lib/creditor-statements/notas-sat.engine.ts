@@ -17,7 +17,7 @@
  */
 import type {
   NotaSat, NotaSatClase, NotaSatClaseTotal, NotaSatFacturaCfdi, NotaSatFacturaKepler, NotaSatForma, NotaSatGrupo,
-  NotaSatProveedor, NotaSatRevision, NotasSatResponse,
+  NotaSatProveedor, NotaSatRevision, NotasSatDeAcreedorResponse, NotasSatResponse,
 } from '@megadulces/contracts';
 import { relacionadosDeXml } from '../goods-receipt-proofs/expediente-verdict';
 
@@ -57,6 +57,8 @@ export interface FacturaKeplerCruda {
   sucursal: string;
   acreedor: string;
   tipo: number;
+  /** `kdxe.c5`: con sucursal, tipo y folio, la llave del documento en el estado de cuenta (`[ECA.10.5]`). */
+  sub: number;
   folio: string;
   fecha: string;
   referencia: string | null;
@@ -311,7 +313,7 @@ export function clasificarNotasSat(e: EntradaNotasSat): NotasSatResponse {
         r.nombre = nombreDe.get(r.acreedores[0]) || ns[0].emisor;
         r.facturas_kepler = kk.map((k, j): NotaSatFacturaKepler => ({
           acreedor: k.acreedor,
-          sucursal: k.sucursal, tipo: k.tipo, folio: k.folio, fecha: k.fecha, referencia: k.referencia, importe: r2(k.importe),
+          sucursal: k.sucursal, tipo: k.tipo, sub: k.sub, folio: k.folio, fecha: k.fecha, referencia: k.referencia, importe: r2(k.importe),
           saldo: r2(k.importe - k.notas - k.dinero - k.otros), notas_aplicadas: r2(k.notas), pagado_con_dinero: r2(k.dinero),
           cfdi_uuid: casadas[j].f.uuid.toLowerCase(), forma: (casadas[j].m as Par).forma,
         }));
@@ -413,4 +415,18 @@ export function aplicarRevisiones(r: NotasSatResponse, revisiones: Map<string, N
     revisadas.set(codigo, (revisadas.get(codigo) ?? 0) + g.notas.filter((n) => n.revision).length);
   }
   return { ...r, grupos, proveedores: r.proveedores.map((p) => ({ ...p, revisadas: revisadas.get(p.codigo) ?? 0 })) };
+}
+
+/**
+ * `[ECA.10.5]` Las notas de UN acreedor, para su estado de cuenta: la MISMA clasificación, filtrada (no hay un segundo motor).
+ *
+ * Un grupo es de la clave `codigo` si alguna de sus facturas de Kepler es de esa clave. Si el grupo no casó ninguna
+ * factura (D1–D4 sin pareja, B sin relación), es de las claves de su RFC: con un RFC de dos claves sale en las dos, porque
+ * no se sabe a cuál toca (el anexo §7.2 punto 12 lo declara). Medido 2026-12-05: 0 grupos C con facturas de dos claves.
+ */
+export function notasDeAcreedor(r: NotasSatResponse, codigo: string, rfcs: string[]): NotasSatDeAcreedorResponse {
+  const grupos = r.grupos.filter((g) => (g.facturas_kepler.length
+    ? g.facturas_kepler.some((k) => k.acreedor === codigo)
+    : g.acreedores.includes(codigo)));
+  return { al: r.al, desde: r.desde, acreedor: codigo, rfcs, grupos, proveedor: r.proveedores.find((p) => p.codigo === codigo) ?? null };
 }

@@ -2,22 +2,16 @@ import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, injec
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import type { Subscription } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
-import { TextareaModule } from 'primeng/textarea';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
-import { ToastModule } from 'primeng/toast';
-import { MessageService } from 'primeng/api';
 import { coincideBusqueda } from '@megadulces/ui-web';
 import {
   warehouseName,
-  type NotaSat, type NotaSatClase, type NotaSatClaseTotal, type NotaSatGrupo, type NotaSatRevision, type NotaSatRevisionEstado, type NotasSatResponse,
+  type NotaSatClase, type NotaSatClaseTotal, type NotaSatGrupo, type NotaSatRevision, type NotasSatResponse,
 } from '@megadulces/contracts';
-import { Permission } from '../../../core/constants/permissions';
-import { PermissionsService } from '../../../core/services/permissions.service';
 import { environment } from '../../../../environments/environment';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -28,37 +22,13 @@ import { SidePeekComponent } from '../../../shared/components/side-peek/side-pee
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { DEUDA_PROVEEDORES_TABS } from '../deuda-proveedores-tabs';
+import { NotaSatDetalleComponent } from '../components/nota-sat-detalle.component';
+import { NotasSatMarcasService } from '../notas-sat-marcas.service';
+import {
+  claseSatSev, claseSatTxt, contpaqiSat, docKeplerSat, esFaltanteSat, fechaSat, folioSat, marcadasSat, marcaSatTxt, moneySat, moneySat2, notaKeplerSat,
+} from '../notas-sat.ui';
 
 type Filtro = 'por_marcar' | 'marcadas' | 'todas';
-
-const CLASE: Record<NotaSatClase, { txt: string; sev: 'warn' | 'danger' | 'info' | 'secondary' | 'success' }> = {
-  C1: { txt: 'Sigue debiendo la nota', sev: 'warn' },
-  C2: { txt: 'Se pagó completa', sev: 'danger' },
-  C3: { txt: 'Una parte ya se pagó', sev: 'warn' },
-  C4: { txt: 'Anula la factura y se pagó', sev: 'danger' },
-  B: { txt: 'Probablemente en Kepler', sev: 'info' },
-  D0: { txt: 'El proveedor no está en Kepler con ese RFC', sev: 'secondary' },
-  D1: { txt: 'La nota no dice qué factura rebaja', sev: 'secondary' },
-  D2: { txt: 'Relaciona algo que no es una factura', sev: 'secondary' },
-  D3: { txt: 'No tenemos el CFDI de su factura', sev: 'secondary' },
-  D4: { txt: 'Su factura no tiene pareja en Kepler', sev: 'secondary' },
-  A1: { txt: 'Aplicada en Kepler', sev: 'success' },
-  A2: { txt: 'Kepler capturó la factura por el neto', sev: 'success' },
-  A3: { txt: 'En Kepler (nota y neto)', sev: 'success' },
-  N: { txt: 'Anula una factura que Kepler no registró', sev: 'success' },
-  E: { txt: 'Kepler rebajó más', sev: 'success' },
-};
-const ESTADO: Record<NotaSatRevisionEstado, string> = {
-  capturada_en_kepler: 'Capturada en Kepler',
-  reclamada_al_proveedor: 'Reclamada al proveedor',
-  no_aplica: 'No aplica',
-};
-const FORMA: Record<string, string> = {
-  total: 'casó por importe',
-  neto: 'casó por el neto (Kepler ya la descontó al capturarla)',
-  folio: 'casó por el folio en la referencia',
-  factor: 'casó por el factor con que Kepler captura a este proveedor',
-};
 
 /**
  * `[ECA.10.3]` **Notas del SAT sin Kepler** — pestaña de *Deuda con proveedores* (anexo NS de ECA).
@@ -74,13 +44,11 @@ const FORMA: Record<string, string> = {
 @Component({
   selector: 'app-finanzas-notas-sat',
   standalone: true,
-  imports: [FormsModule, RouterLink, ButtonModule, InputTextModule, TextareaModule, TableModule, TagModule, ToastModule,
+  imports: [FormsModule, ButtonModule, InputTextModule, TableModule, TagModule,
     MetricStripComponent, LoadStateComponent, FreshnessPillComponent, PageTabsComponent, SegmentedComponent, SidePeekComponent,
-    ContextHelpComponent, SucursalPipe],
-  providers: [MessageService],
+    ContextHelpComponent, SucursalPipe, NotaSatDetalleComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <p-toast />
     <div class="surf-page ns-page">
       <header class="surf-page-head">
         <div class="surf-page-head-text">
@@ -206,94 +174,10 @@ const FORMA: Record<string, string> = {
     </div>
 
     <app-side-peek [open]="!!peek()" (openChange)="!$event && cerrar()" [title]="peek()?.nombre ?? ''"
-      [subtitle]="peek() ? claseTxt(peek()!.clase) : null" [sucio]="!!pidiendo()?.motivo?.trim()">
+      [subtitle]="peek() ? claseTxt(peek()!.clase) : null" [sucio]="sucio()">
       @if (peek(); as g) {
-        <div class="ns-peek">
-          <p class="ns-explica">{{ explicacion(g) }}</p>
-
-          <h3 class="ns-h3">{{ g.notas.length === 1 ? 'La nota del SAT' : 'Las notas del SAT (' + g.notas.length + ')' }}</h3>
-          @for (n of g.notas; track n.uuid) {
-            <div class="ns-nota">
-              <div class="ns-fila"><span class="ns-strong">{{ folio(n) }}</span><span class="ns-num">{{ money2(n.total) }} <span class="ns-muted">con impuestos</span></span></div>
-              <div class="ns-muted">Timbrada el {{ fecha(n.fecha) }} · {{ n.en_contpaqi ? 'ya está en una póliza de ContPAQi' : 'no está en ninguna póliza de ContPAQi' }}</div>
-              <div class="ns-uuid"><span class="ns-mono">{{ n.uuid }}</span>
-                <button pButton type="button" class="p-button-sm p-button-text" (click)="copiar(n.uuid)" [attr.aria-label]="'Copiar el UUID de ' + folio(n)"><span class="p-button-icon pi pi-copy" aria-hidden="true"></span></button>
-              </div>
-              @if (esFaltante(g.clase)) {
-                @if (n.revision; as r) {
-                  <p class="ns-marca"><p-tag [value]="estadoTxt(r.estado)" severity="secondary" />
-                    <span class="ns-muted">{{ r.por }} · {{ fechaHora(r.el) }}@if (r.motivo) { · {{ r.motivo }} }</span></p>
-                  @if (r.estado === 'capturada_en_kepler') {
-                    <p class="ns-muted">Cuando Kepler la refleje en la factura, la nota sale sola de esta lista.</p>
-                  }
-                }
-                @if (puedeMarcar()) {
-                  @if (pidiendo()?.uuid === n.uuid) {
-                    <div class="ns-motivo">
-                      <label class="ns-label" [for]="'ns-m-' + n.uuid">Por qué no aplica</label>
-                      <textarea pTextarea [id]="'ns-m-' + n.uuid" rows="2" maxlength="300" class="ns-textarea"
-                        [ngModel]="pidiendo()!.motivo" (ngModelChange)="pidiendo.set({ uuid: n.uuid, motivo: $event })"></textarea>
-                      <div class="ns-acciones">
-                        <button pButton type="button" class="p-button-sm" [disabled]="guardando() || (pidiendo()!.motivo.trim().length < 3)"
-                          (click)="marcar(n, 'no_aplica', pidiendo()!.motivo)">Guardar «no aplica»</button>
-                        <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardando()" (click)="pidiendo.set(null)">Cancelar</button>
-                      </div>
-                    </div>
-                  } @else {
-                    <div class="ns-acciones">
-                      <button pButton type="button" class="p-button-sm p-button-outlined" [disabled]="guardando() || n.revision?.estado === 'capturada_en_kepler'"
-                        (click)="marcar(n, 'capturada_en_kepler')">Capturada en Kepler</button>
-                      <button pButton type="button" class="p-button-sm p-button-outlined" [disabled]="guardando() || n.revision?.estado === 'reclamada_al_proveedor'"
-                        (click)="marcar(n, 'reclamada_al_proveedor')">Reclamada al proveedor</button>
-                      <button pButton type="button" class="p-button-sm p-button-outlined" [disabled]="guardando()"
-                        (click)="pidiendo.set({ uuid: n.uuid, motivo: n.revision?.estado === 'no_aplica' ? (n.revision?.motivo ?? '') : '' })">No aplica…</button>
-                      @if (n.revision) {
-                        <button pButton type="button" class="p-button-sm p-button-text ns-quitar" [disabled]="guardando()" (click)="quitar(n)">Quitar la marca</button>
-                      }
-                    </div>
-                  }
-                } @else if (!n.revision) {
-                  <p class="ns-muted">La marca la pone quien prepara pagos.</p>
-                }
-              }
-            </div>
-          }
-
-          @if (g.facturas_cfdi.length) {
-            <h3 class="ns-h3">{{ g.facturas_cfdi.length === 1 ? 'La factura que rebaja' : 'Las facturas que rebaja (' + g.facturas_cfdi.length + ')' }}</h3>
-            @for (f of g.facturas_cfdi; track f.uuid) {
-              <div class="ns-nota">
-                <div class="ns-fila"><span>Factura {{ folio(f) }} del {{ fecha(f.fecha) }}</span><span class="ns-num">{{ money2(f.total) }}</span></div>
-                @if (keplerDe(g, f.uuid); as k) {
-                  <dl class="ns-dl">
-                    <div><dt>En Kepler</dt><dd>{{ k.sucursal | sucursal }} · {{ docKepler(k.tipo) }} {{ k.folio }} del {{ fecha(k.fecha) }}@if (k.referencia) { · ref. {{ k.referencia }} }</dd></div>
-                    <div><dt>Importe</dt><dd class="ns-num">{{ money2(k.importe) }}</dd></div>
-                    <div><dt>Notas aplicadas</dt><dd class="ns-num">{{ money2(k.notas_aplicadas) }}</dd></div>
-                    <div><dt>Pagado con dinero</dt><dd class="ns-num">{{ money2(k.pagado_con_dinero) }}</dd></div>
-                    <div><dt>Debe hoy</dt><dd class="ns-num ns-strong">{{ money2(k.saldo) }}</dd></div>
-                  </dl>
-                  <div class="ns-muted">{{ formaTxt(k.forma) }}</div>
-                } @else {
-                  <div class="ns-muted">Sin pareja en Kepler: ninguna factura del proveedor con ese importe o folio cerca de esa fecha.</div>
-                }
-              </div>
-            }
-          }
-
-          @if (g.nota_kepler) { <p class="ns-help">La nota de Kepler del mismo importe: {{ notaKepler(g.nota_kepler) }}.</p> }
-
-          @if (proveedorDe(g); as p) {
-            <h3 class="ns-h3">Este proveedor</h3>
-            <dl class="ns-dl">
-              <div><dt>Le falta a Kepler</dt><dd class="ns-num">{{ money2(p.falta) }} en {{ p.grupos }} {{ p.grupos === 1 ? 'grupo' : 'grupos' }}</dd></div>
-              <div><dt>Kepler le rebajó de más en otras facturas</dt><dd class="ns-num">{{ money2(p.rebajado_de_mas) }}</dd></div>
-              <div><dt>Neto</dt><dd class="ns-num ns-strong">{{ money2(p.neto) }}</dd></div>
-            </dl>
-          }
-          @if (g.acreedores.length) {
-            <p class="ns-liga"><a [routerLink]="'/finanzas/estado-cuenta-acreedores'" [queryParams]="{ acreedor: g.acreedores[0] }">Ver su estado de cuenta en Kepler</a></p>
-          }
-        </div>
+        <!-- [ECA.10.5] El detalle y la marca son UN componente, el mismo del estado de cuenta del acreedor. -->
+        <app-nota-sat-detalle [grupo]="g" [proveedor]="proveedorDe(g)" [ligaEstadoCuenta]="true" (sucio)="sucio.set($event)" />
       }
     </app-side-peek>
   `,
@@ -307,7 +191,6 @@ const FORMA: Record<string, string> = {
     .ns-filtros { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin: 0 0 var(--sp-2); }
     .ns-q { width: 100%; max-width: 28rem; }
     .ns-h2 { font-size: var(--fs-md); font-weight: 600; color: var(--text-main); margin: var(--sp-6) 0 var(--sp-1); display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; }
-    .ns-h3 { font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); margin: var(--sp-4) 0 var(--sp-2); }
     .ns-count { font-size: var(--fs-sm); font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
     .ns-help { font-size: var(--fs-sm); color: var(--text-muted); margin: 0 0 var(--sp-2); max-width: 72rem; }
     .ns-pie { margin-top: var(--sp-6); }
@@ -322,35 +205,13 @@ const FORMA: Record<string, string> = {
     .ns-nomedido summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .ns-nomedido ul { margin: var(--sp-2) 0 0; padding-left: var(--sp-5); }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-    .ns-peek { display: block; padding: 0 0 var(--sp-6); }
-    .ns-explica { font-size: var(--fs-md); color: var(--text-main); margin: 0 0 var(--sp-2); }
-    .ns-nota { border-top: 1px solid var(--border-color); padding: var(--sp-3) 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-    .ns-fila { display: flex; justify-content: space-between; gap: var(--sp-3); align-items: baseline; flex-wrap: wrap; }
-    .ns-uuid { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--text-muted); word-break: break-all; }
-    .ns-marca { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin: var(--sp-1) 0 0; }
-    .ns-acciones { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-2); }
-    /* Al dedo, 44 px (--tap-min vale 0 con mouse y 44px con puntero grueso). */
-    .ns-acciones button, .ns-uuid button { min-height: var(--tap-min); min-width: var(--tap-min); }
-    .ns-quitar { margin-left: auto; }
-    .ns-motivo { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-2); }
-    .ns-label { font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
-    .ns-textarea { width: 100%; }
-    /* La etiqueta se parte antes que la cifra: con max-content, la etiqueta larga empujaba la cifra fuera del cajón a 390 px. */
-    .ns-dl { display: grid; grid-template-columns: minmax(0, 45%) minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); margin: var(--sp-1) 0; font-size: var(--fs-sm); }
-    .ns-dl > div { display: contents; }
-    .ns-dl dt { color: var(--text-muted); min-width: 0; }
-    .ns-dl dd { margin: 0; color: var(--text-main); min-width: 0; overflow-wrap: anywhere; }
-    .ns-dl .ns-num { white-space: normal; }
     .ns-nowrap { white-space: nowrap; }
-    .ns-liga { font-size: var(--fs-sm); margin: var(--sp-3) 0 0; }
     @container (max-width: 48rem) { .ns-body { padding: var(--sp-2) 1rem var(--sp-6); } }
   `],
 })
 export class FinanzasNotasSatComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly toast = inject(MessageService);
-  private readonly perms = inject(PermissionsService);
   private readonly base = `${environment.apiUrl}/finance/sat-credit-notes`;
   private peticion?: Subscription;
 
@@ -363,18 +224,18 @@ export class FinanzasNotasSatComponent implements OnInit {
   readonly filtro = signal<Filtro>('por_marcar');
   /** El grupo abierto en el detalle (por id: así ve las marcas recién puestas). */
   readonly selId = signal<string | null>(null);
-  readonly guardando = signal(false);
-  /** «No aplica» pide su motivo antes de guardarse. */
-  readonly pidiendo = signal<{ uuid: string; motivo: string } | null>(null);
-  readonly puedeMarcar = computed(() => this.perms.has(Permission.FINANCE_PAYMENTS_GESTIONAR));
+  /** Hay un motivo escrito sin guardar en el panel: pregunta antes de cerrarse. */
+  readonly sucio = signal(false);
+  /** `[ECA.10.5]` La marca guardada llega aunque el panel se haya cerrado a media petición. */
+  private readonly marcas = inject(NotasSatMarcasService).cambios.pipe(takeUntilDestroyed()).subscribe((m) => this.ponerMarca(m.uuid, m.revision));
 
   /**
    * Los totales de una clase; la que no viene cuenta como cero. La vista y la API se despliegan como imágenes distintas:
    * por unos segundos esta vista puede hablar con la API anterior (sin D3), y leer `clases.D3.monto` tumbaba la pantalla.
    */
   clase(d: NotasSatResponse, c: NotaSatClase): NotaSatClaseTotal { return d.clases[c] ?? { grupos: 0, notas: 0, monto: 0, falta: 0 }; }
-  esFaltante(c: NotaSatClase): boolean { return c === 'C1' || c === 'C2' || c === 'C3' || c === 'C4'; }
-  marcadas(g: NotaSatGrupo): number { return g.notas.filter((n) => n.revision).length; }
+  esFaltante(c: NotaSatClase): boolean { return esFaltanteSat(c); }
+  marcadas(g: NotaSatGrupo): number { return marcadasSat(g); }
 
   private readonly grupos = computed<NotaSatGrupo[]>(() => this.data()?.grupos ?? []);
   private readonly busca = (g: NotaSatGrupo): boolean => coincideBusqueda(this.q(), g.nombre, g.emisor, g.rfc, ...g.acreedores,
@@ -465,40 +326,11 @@ export class FinanzasNotasSatComponent implements OnInit {
     });
   }
 
-  abrir(g: NotaSatGrupo | null): void { this.pidiendo.set(null); this.selId.set(g?.id ?? null); }
-  cerrar(): void { this.pidiendo.set(null); this.selId.set(null); }
+  abrir(g: NotaSatGrupo | null): void { this.sucio.set(false); this.selId.set(g?.id ?? null); }
+  cerrar(): void { this.sucio.set(false); this.selId.set(null); }
 
-  marcar(n: NotaSat, estado: NotaSatRevisionEstado, motivo = ''): void {
-    if (this.guardando()) return;
-    this.guardando.set(true); // síncrono: el doble clic no manda dos
-    this.http.put<{ uuid: string; revision: NotaSatRevision }>(`${this.base}/${n.uuid}/review`, { estado, motivo })
-      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: (r) => {
-          this.ponerMarca(n.uuid, r.revision);
-          this.guardando.set(false);
-          this.pidiendo.set(null);
-          this.toast.add({ severity: 'success', summary: `${this.folio(n)}: ${ESTADO[estado].toLowerCase()}`, life: 3000 });
-        },
-        error: (e) => {
-          this.guardando.set(false);
-          this.toast.add({ severity: 'error', summary: 'No se guardó la marca', detail: e?.error?.message || 'Intenta de nuevo.', life: 6000 });
-        },
-      });
-  }
-
-  quitar(n: NotaSat): void {
-    if (this.guardando()) return;
-    this.guardando.set(true);
-    this.http.delete<{ uuid: string; quitada: true }>(`${this.base}/${n.uuid}/review`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => { this.ponerMarca(n.uuid, null); this.guardando.set(false); this.toast.add({ severity: 'info', summary: `${this.folio(n)}: sin marca`, life: 3000 }); },
-      error: (e) => {
-        this.guardando.set(false);
-        this.toast.add({ severity: 'error', summary: 'No se quitó la marca', detail: e?.error?.message || 'Intenta de nuevo.', life: 6000 });
-      },
-    });
-  }
-
-  private ponerMarca(uuid: string, revision: NotaSatRevision | null): void {
+  /** `[ECA.10.5]` La marca que guardó el panel (por `NotasSatMarcasService`): la fila cambia al instante, sin volver a pedir. */
+  ponerMarca(uuid: string, revision: NotaSatRevision | null): void {
     this.data.update((d) => d && ({
       ...d,
       grupos: d.grupos.map((g) => g.notas.some((n) => n.uuid === uuid)
@@ -506,74 +338,20 @@ export class FinanzasNotasSatComponent implements OnInit {
     }));
   }
 
-  copiar(uuid: string): void {
-    const ok = () => this.toast.add({ severity: 'info', summary: 'UUID copiado', life: 2000 });
-    const mal = () => this.toast.add({ severity: 'warn', summary: 'No se pudo copiar', detail: uuid, life: 6000 });
-    try { navigator.clipboard.writeText(uuid).then(ok, mal); } catch { mal(); }
-  }
-
-  explicacion(g: NotaSatGrupo): string {
-    const sat = this.money2(g.notas_sat);
-    const kep = this.money2(g.notas_kepler);
-    const menos = g.capturado_de_menos > 0.005 ? ` y capturó sus facturas ${this.money2(g.capturado_de_menos)} por debajo del CFDI` : '';
-    switch (g.clase) {
-      case 'C1': return `El SAT rebajó ${sat}; Kepler rebajó ${kep}${menos}. Faltan ${this.money2(g.falta)} y la factura todavía los debe: se pueden descontar antes de pagarla.`;
-      case 'C3': return `El SAT rebajó ${sat}; Kepler rebajó ${kep}${menos}. Faltan ${this.money2(g.falta)}: ${this.money2(g.en_saldo_abierto)} siguen en la factura y el resto ya se pagó.`;
-      case 'C2': return `El SAT rebajó ${sat}; Kepler rebajó ${kep}${menos}. Faltan ${this.money2(g.falta)} y la factura ya se pagó completa: se cobran al proveedor o se aplican en la siguiente.`;
-      case 'C4': return `La nota anula la factura completa (${sat}) y Kepler la pagó con dinero. Confirmar si el proveedor timbró otra factura en su lugar; si no, se le pagó una factura anulada.`;
-      case 'B': return `Kepler no la aplicó a su factura, pero tiene una nota suelta del mismo importe (${sat}). Probablemente es la misma: confírmala en el estado de cuenta.`;
-      case 'D0': return `El RFC ${g.rfc} no es de ningún acreedor en Kepler, así que no se puede buscar la factura. Revisar el RFC del proveedor en el catálogo de Kepler.`;
-      case 'D1': return 'La nota no dice qué factura rebaja (no trae CFDI relacionado), así que no se puede comparar con Kepler.';
-      case 'D2': return 'La nota relaciona un CFDI que no es una factura de ingreso, así que no se puede comparar con Kepler.';
-      case 'D3': return 'La nota relaciona una factura cuyo CFDI no está entre los que la Suite recibió del SAT (por ContPAQi o la descarga), así que no se puede buscar en Kepler.';
-      case 'D4': return 'Su factura (o alguna de ellas) no tiene pareja en Kepler: ninguna factura del proveedor con ese importe o folio cerca de esa fecha.';
-      default: return this.claseTxt(g.clase);
-    }
-  }
-
-  keplerDe(g: NotaSatGrupo, cfdi: string) { return g.facturas_kepler.find((k) => k.cfdi_uuid === cfdi) ?? null; }
   proveedorDe(g: NotaSatGrupo) {
     if (!this.esFaltante(g.clase)) return null;
     return this.data()?.proveedores.find((p) => p.codigo === (g.acreedores[0] ?? g.rfc)) ?? null;
   }
-  contpaqi(g: NotaSatGrupo): string {
-    const n = g.notas.filter((x) => x.en_contpaqi).length;
-    if (n === g.notas.length) return 'en ContPAQi';
-    return n ? `${n} de ${g.notas.length} en ContPAQi` : 'no está en ContPAQi';
-  }
-  claseTxt(c: NotaSatClase): string { return CLASE[c]?.txt ?? c; }
-  claseSev(c: NotaSatClase) { return CLASE[c]?.sev ?? 'secondary'; }
-  estadoTxt(e: NotaSatRevisionEstado | undefined): string { return e ? ESTADO[e] : ''; }
-  /** Todas marcadas: su estado si es el mismo; si no, «Marcadas» (el detalle dice cuál es cuál). */
-  marcaTxt(g: NotaSatGrupo): string {
-    const es = new Set(g.notas.map((n) => n.revision?.estado));
-    return es.size === 1 ? this.estadoTxt(g.notas[0].revision?.estado) : 'Marcadas';
-  }
-  formaTxt(f: string): string { return FORMA[f] ?? f; }
-  docKepler(tipo: number): string { return tipo === 10 ? 'gasto' : 'entrada'; }
-  notaKepler(ref: string | null): string {
-    if (!ref) return '—';
-    const [suc, doc] = ref.split(':');
-    const [tipo, folio] = (doc ?? '').split('-');
-    return `${warehouseName(suc)} · ${tipo === '40' ? 'devolución' : 'nota de crédito'} ${folio ?? ''}`;
-  }
-  folio(x: { serie: string | null; folio: string | null }): string { return `${x.serie ?? ''}${x.folio ?? ''}` || 'sin folio'; }
+  contpaqi = contpaqiSat;
+  claseTxt = claseSatTxt;
+  claseSev = claseSatSev;
+  marcaTxt = marcaSatTxt;
+  docKepler = docKeplerSat;
+  notaKepler = notaKeplerSat;
+  folio = folioSat;
+  fecha = fechaSat;
+  money = moneySat;
+  money2 = moneySat2;
   sumaFalta(gs: NotaSatGrupo[]): number { return gs.reduce((s, g) => s + (g.falta ?? 0), 0); }
   sumaNotas(gs: NotaSatGrupo[]): number { return gs.reduce((s, g) => s + g.notas_sat, 0); }
-
-  fecha(ymd: string | null): string {
-    if (!ymd) return 'sin fecha';
-    const [y, m, d] = ymd.slice(0, 10).split('-').map(Number);
-    const mes = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][m - 1];
-    return `${d}-${mes}${y !== new Date().getFullYear() ? `-${y}` : ''}`;
-  }
-  fechaHora(iso: string): string {
-    return new Date(iso).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  }
-  money(v: number | string | null | undefined): string {
-    return Number(v ?? 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
-  }
-  money2(v: number | string | null | undefined): string {
-    return Number(v ?? 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }
 }

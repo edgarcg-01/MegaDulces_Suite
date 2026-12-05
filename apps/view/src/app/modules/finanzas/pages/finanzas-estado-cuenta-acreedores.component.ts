@@ -5,7 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, type Subscription } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
 import { InputTextModule } from 'primeng/inputtext';
@@ -15,7 +15,7 @@ import { TagModule } from 'primeng/tag';
 import { EVIDENCIA_REFS_POR_CONSULTA, warehouseName } from '@megadulces/contracts';
 import type {
   AcreedorDocEstado, AcreedorDocumento, AcreedorEstadoCuentaResponse, AcreedorPagoSinAplicar, AcreedorResumen, AcreedorTipo, AcreedorTipoTotal,
-  AcreedoresResponse, PayableEvidenceFile, PayableEvidenceQuery, PayableEvidenceRow,
+  AcreedoresResponse, NotaSatGrupo, NotasSatDeAcreedorResponse, PayableEvidenceFile, PayableEvidenceQuery, PayableEvidenceRow,
 } from '@megadulces/contracts';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import { environment } from '../../../../environments/environment';
@@ -27,6 +27,14 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { DEUDA_PROVEEDORES_TABS } from '../deuda-proveedores-tabs';
+import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
+import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { NotaSatDetalleComponent } from '../components/nota-sat-detalle.component';
+import { NotasSatMarcasService, type NotaSatMarcada } from '../notas-sat-marcas.service';
+import {
+  claseSatSev, claseSatTxt, contpaqiSat, esFaltanteSat, estadoSatTxt, fechaHoraSat, folioSat, gruposSatPorDocumento, llaveDocKepler,
+  marcadasSat, marcaSatTxt, resumenNotasSat, todasNoAplica,
+} from '../notas-sat.ui';
 
 type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
 
@@ -83,7 +91,8 @@ const fechasBuscables = (f: string | null | undefined): string[] => {
   selector: 'app-finanzas-estado-cuenta-acreedores',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, RouterLink, FormsModule, ButtonModule, TableModule, InputTextModule, DatePickerModule, ToggleSwitchModule, TagModule, MetricStripComponent, SucursalPipe, PageTabsComponent],
+  imports: [CommonModule, RouterLink, FormsModule, ButtonModule, TableModule, InputTextModule, DatePickerModule, ToggleSwitchModule, TagModule, MetricStripComponent, SucursalPipe, PageTabsComponent,
+    SidePeekComponent, ContextHelpComponent, NotaSatDetalleComponent],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head">
@@ -202,6 +211,28 @@ const fechasBuscables = (f: string | null | undefined): string[] => {
                   } @else {
                     <span class="ec-tot-cal">En el Calendario <b class="ec-bad">no se pudo leer</b>: no se sabe qué está programado, no se dibuja como «nada» ni se ofrece «Agendar».</span>
                   }
+                  <!-- [ECA.10.5] Las notas del SAT que Kepler no descontó. Llegan aparte (como la factura); si no se pudieron leer
+                       se DICE: un «$0» o el silencio afirmarían que no hay ninguna (regla 11). -->
+                  @switch (satEstado()) {
+                    @case ('leyendo') { <span class="ec-tot-sat">Notas del SAT <span class="muted">leyendo…</span></span> }
+                    @case ('fallo') {
+                      <span class="ec-tot-sat">Notas del SAT <b class="ec-bad">no se pudieron leer</b>: no se sabe si alguna falta en Kepler. <button type="button" class="ec-link" (click)="reintentarSat()">Reintentar</button></span>
+                    }
+                    @case ('listo') {
+                      @if (satResumen(); as rs) {
+                        @if (rs.grupos) {
+                          <span class="ec-tot-sat">Notas del SAT sin descontar (con impuestos) <b class="num">−{{ money(rs.falta) }}</b>
+                            ({{ rs.notas }} {{ rs.notas === 1 ? 'nota' : 'notas' }})@if (e.solo_pendientes) { · saldo si Kepler las descontara <b class="num">{{ money(e.totales.saldo - rs.a_restar) }}</b>@if (satNoRestaTxt(rs); as nr) { <span class="muted"> ({{ nr }})</span> } }
+                            <button type="button" class="ec-link" (click)="irASat()">Ver cuáles</button></span>
+                        } @else if (!sat()?.rfcs?.length) {
+                          <!-- ⛔ Sin RFC en Kepler sus notas no se pueden buscar: una lista vacía NO es «ninguna falta» (revisión del PR). -->
+                          <span class="ec-tot-sat">Notas del SAT: <b>no se pueden buscar</b> — este acreedor no tiene RFC en Kepler.</span>
+                        } @else {
+                          <span class="ec-tot-sat">Notas del SAT: ninguna falta en Kepler entre las que se pudieron seguir hasta una factura@if (satOtros().length) { · {{ satOtros().length }} sin poder confirmar, abajo }</span>
+                        }
+                      }
+                    }
+                  }
                 </div>
 
                 <!-- [ECA.9] dt-scope + dt-stack (libs/ui-web/dense-table.css): en un teléfono cada documento se apila con sus
@@ -256,6 +287,21 @@ const fechasBuscables = (f: string | null | undefined): string[] => {
                             <td role="cell" data-label="Importe" class="ta-r num dt-num"><span class="ec-cancel-amt">−{{ money(ap.importe) }}</span></td>
                             <td role="cell" class="dt-omit"></td><td role="cell" class="dt-omit"></td><td role="cell" class="dt-omit"></td>
                           </tr>
+                        }
+                        <!-- [ECA.10.5] La nota del SAT que Kepler no le descontó: lo que FALTA entre lo aplicado, antes de decidir el pago. -->
+                        @for (g of satDe(doc); track g.id) {
+                          <tr class="ec-sat-row"><td role="cell" colspan="9">
+                            <div class="ec-sat" [class.is-off]="noAplica(g)">
+                              <i class="pi" [class.pi-exclamation-circle]="!noAplica(g)" [class.pi-minus-circle]="noAplica(g)" aria-hidden="true"></i>
+                              <span class="ec-sat-txt">
+                                <b>{{ satNotasTxt(g) }}</b> que Kepler no descontó: <b class="num">{{ money(g.falta) }}</b> con impuestos. {{ satQueHacer(g) }}
+                                @if (satFoliosTxt(g); as fs) { <span class="ec-prog-sub">· la nota abarca {{ fs }}: se descuenta <b>una sola vez</b>, no en cada una</span> }
+                                @if (satCambioTxt(doc, g); as c) { <span class="ec-sat-cambio">· {{ c }}</span> }
+                                <span class="ec-prog-sub">· {{ satMarcaTxt(g) }}</span>
+                              </span>
+                              <button type="button" class="ec-sat-go" (click)="abrirSat(g)" [attr.aria-label]="'Revisar ' + satNotasTxt(g) + ' de la factura ' + doc.folio">Revisar <i class="pi pi-arrow-right" aria-hidden="true"></i></button>
+                            </div>
+                          </td></tr>
                         }
                         <!-- [ECA.8] En qué pago del Calendario está: programada, en un día que ya pasó, o ya cubierta. -->
                         @for (p of doc.programado ?? []; track $index) {
@@ -325,6 +371,54 @@ const fechasBuscables = (f: string | null | undefined): string[] => {
                     </table>
                   </div>
                 }
+                <!-- [ECA.10.5] Todas las notas del SAT de este acreedor que Kepler no tiene, también las de facturas ya pagadas
+                     (que no salen arriba con «Sólo con saldo»): ésas se cobran al proveedor. -->
+                @if (satEstado() === 'listo') { @if (sat(); as s) { @if (satFaltan().length || satOtros().length) {
+                  <div class="ec-sub dt-scope" id="ec-sat">
+                    <h3 id="ec-h-sat" tabindex="-1">Notas del SAT que Kepler no descontó <app-context-help topic="notas-sat-sin-kepler" /></h3>
+                    <p class="ec-hint">Timbradas desde el {{ dmy(s.desde) }}; leídas el {{ fechaHora(s.al) }}; importes con impuestos.
+                      @if (satFaltan().length) { {{ money(satResumen().abierto) }} siguen en facturas abiertas: se descuentan antes de pagar; {{ money(satResumen().pagado) }} ya se pagaron: se cobran al proveedor.@if (satNoRestaTxt(satResumen()); as nr) { Aparte: {{ nr }}. }@if (satResumen().rebajado > 0.005) { Lo rebajado de más puede ser alguna de estas notas aplicada a otra factura: revísalo en el panel («Este proveedor») antes de descontarla. } }
+                      @if (qDoc() && satFaltan().length) { Con «{{ qDoc() }}»: {{ satFaltanVisibles().length }} de {{ satFaltan().length }}. }</p>
+                    @if (satFaltan().length) {
+                      <table class="ec-st dt-stack" aria-label="Notas del SAT que Kepler no descontó">
+                        <thead><tr><th scope="col">Nota del SAT</th><th scope="col">Su factura en Kepler</th><th scope="col">Qué pasó</th><th scope="col" class="ta-r">Falta (con impuestos)</th><th scope="col">Marca</th><th scope="col"><span class="sr-only">Revisar</span></th></tr></thead>
+                        <tbody>
+                          @for (g of satFaltanVisibles(); track g.id) {
+                            <tr>
+                              <td role="cell" data-label="Nota del SAT"><span class="ec-celda"><span class="ec-mono">{{ folioSat(g.notas[0]) }}</span> · <span class="ec-mono">{{ dmy(g.notas[0].fecha) }}</span>@if (g.notas.length > 1) { <span class="muted"> y {{ g.notas.length - 1 }} más</span> }<span class="ec-hint ec-celda-sub">{{ contpaqi(g) }}</span></span></td>
+                              <td role="cell" data-label="Su factura en Kepler"><span class="ec-celda">@for (k of g.facturas_kepler; track k.cfdi_uuid) { <span class="ec-celda-sub">{{ k.sucursal | sucursal }} · <span class="ec-mono">{{ k.folio }}</span><span class="ec-hint"> · {{ k.saldo > 0.005 ? 'debe ' + money(k.saldo) : 'pagada' }}</span></span> }</span></td>
+                              <td role="cell" data-label="Qué pasó"><p-tag [value]="claseTxt(g.clase)" [severity]="claseSev(g.clase)" class="ec-tag" /></td>
+                              <td role="cell" data-label="Falta (con impuestos)" class="ta-r dt-num"><span class="ec-celda"><span class="num">{{ money(g.falta) }}</span>@if ((g.en_saldo_abierto ?? 0) > 0.005) { <span class="ec-hint ec-celda-sub">{{ (g.en_saldo_abierto ?? 0) >= (g.falta ?? 0) - 0.005 ? 'en factura abierta' : money(g.en_saldo_abierto) + ' en factura abierta' }}</span> }</span></td>
+                              <td role="cell" data-label="Marca" [class.muted]="!marcadas(g)">{{ satMarcaTxt(g) }}</td>
+                              <td role="cell" class="ec-acts-td dt-actions"><button type="button" class="ec-act" (click)="abrirSat(g)" [attr.aria-label]="'Revisar ' + satNotasTxt(g)">Revisar</button></td>
+                            </tr>
+                          } @empty {
+                            <tr><td colspan="6"><div class="ec-empty"><i class="pi pi-search" aria-hidden="true"></i><span>Ninguna nota del SAT coincide con «{{ qDoc() }}».</span></div></td></tr>
+                          }
+                        </tbody>
+                      </table>
+                    }
+                    @if (satOtros().length) {
+                      <details class="ec-sat-otros">
+                        <summary>{{ satOtrosTxt() }}</summary>
+                        <p class="ec-hint">No cambian lo que Kepler dice que se debe, pero tampoco se pudieron confirmar. «Probablemente en Kepler»: Kepler tiene una nota suelta del mismo importe. Las demás no se pudieron seguir hasta una factura; si el RFC del proveedor tiene más de una clave en Kepler, salen en todas.</p>
+                        <table class="ec-st dt-stack" aria-label="Notas del SAT que no se pudieron confirmar">
+                          <thead><tr><th scope="col">Nota del SAT</th><th scope="col">Por qué</th><th scope="col" class="ta-r">Importe (con impuestos)</th><th scope="col"><span class="sr-only">Revisar</span></th></tr></thead>
+                          <tbody>
+                            @for (g of satOtros(); track g.id) {
+                              <tr>
+                                <td role="cell" data-label="Nota del SAT"><span class="ec-celda"><span class="ec-mono">{{ folioSat(g.notas[0]) }}</span> · <span class="ec-mono">{{ dmy(g.notas[0].fecha) }}</span>@if (g.notas.length > 1) { <span class="muted"> y {{ g.notas.length - 1 }} más</span> }</span></td>
+                                <td role="cell" data-label="Por qué">{{ claseTxt(g.clase) }}</td>
+                                <td role="cell" data-label="Importe (con impuestos)" class="ta-r num dt-num">{{ money(g.notas_sat) }}</td>
+                                <td role="cell" class="ec-acts-td dt-actions"><button type="button" class="ec-act" (click)="abrirSat(g)" [attr.aria-label]="'Revisar ' + satNotasTxt(g)">Revisar</button></td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </details>
+                    }
+                  </div>
+                } } }
                 <p class="ec-hint ec-pad">Saldo al {{ dmy(e.al) }}. Importe = lo que sube la deuda; con signo menos, los pagos y notas que Kepler le aplicó. Vencido = factura con saldo cuya fecha de vencimiento ya pasó; las que Kepler no trae con vencimiento no cuentan como vencidas. Lo cancelado en Kepler se muestra tachado y no rebaja el saldo.
                   La factura del proveedor se busca sólo en los documentos con saldo; «Agendar» abre el Calendario en su vencimiento, o en hoy si ya venció.</p>
               }
@@ -335,6 +429,15 @@ const fechasBuscables = (f: string | null | undefined): string[] => {
         </div>
       }
     </div>
+
+    <!-- [ECA.10.5] El detalle y la marca de una nota del SAT: el MISMO componente de la pestaña «Notas del SAT». -->
+    <app-side-peek [open]="!!satPeek()" (openChange)="!$event && cerrarSat()" [title]="satPeek() ? satNotasTxt(satPeek()!) : ''"
+      [subtitle]="satPeek() ? claseTxt(satPeek()!.clase) : null" [sucio]="satSucio()">
+      @if (satPeek(); as g) {
+        <!-- La marca guardada llega por NotasSatMarcasService (satMarcas), aunque el panel se cierre a media petición. -->
+        <app-nota-sat-detalle [grupo]="g" [proveedor]="sat()?.proveedor ?? null" (sucio)="satSucio.set($event)" />
+      }
+    </app-side-peek>
   `,
   styles: [FINANZAS_SHARED_STYLES, `
     :host { display:block; }
@@ -387,6 +490,32 @@ const fechasBuscables = (f: string | null | undefined): string[] => {
     .ec-tots { display:flex; flex-wrap:wrap; gap:var(--sp-1) var(--sp-5); padding:0 .85rem var(--sp-2); font-size:var(--fs-xs); color:var(--text-muted); }
     .ec-tots b { font-size:var(--fs-sm); color:var(--text-main); margin-left:.2rem; }
     .ec-tots .ec-tot-cal { color:var(--text-main); }
+    .ec-tots .ec-tot-sat { color:var(--text-main); }
+    /* Angular quita el espacio entre elementos: el botón se separa con margen, no con un espacio que no llega. */
+    .ec-tots .ec-tot-sat > .ec-link { margin-left:.35rem; }
+    /* [ECA.10.5] La franja de la nota del SAT: ámbar (falta algo que decide el pago); gris si se marcó «no aplica». */
+    .ec-sat-row td { padding:.15rem .5rem .3rem; }
+    .ec-sat { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .6rem; margin-left:1.4rem; padding:.4rem .6rem; border:1px solid var(--warn-border); border-radius:var(--r-sm); background:var(--warn-soft-bg); color:var(--text-main); font-size:var(--fs-sm); }
+    .ec-sat > .pi, .ec-sat > .ec-sat-txt > b { color:var(--warn-soft-fg); }
+    .ec-sat.is-off { border-color:var(--border-color); background:transparent; }
+    .ec-sat.is-off > .pi, .ec-sat.is-off > .ec-sat-txt > b { color:var(--text-muted); }
+    .ec-sat-txt { flex:1 1 20rem; min-width:0; }
+    .ec-sat-cambio { font-weight:600; }
+    .ec-sat-go { display:inline-flex; align-items:center; gap:.3rem; margin-left:auto; padding:.2rem .4rem; border:0; border-radius:var(--r-sm); background:transparent; color:var(--warn-soft-fg); font:inherit; font-weight:600; white-space:nowrap; cursor:pointer; }
+    .ec-sat.is-off .ec-sat-go { color:var(--text-muted); }
+    .ec-sat-go:hover { background:var(--overlay-hover); }
+    .ec-sat-go:focus-visible { outline:2px solid var(--focus-ring); outline-offset:1px; }
+    @media (pointer: coarse) { .ec-sat-go { min-height:var(--tap-min); } }
+    /* Apilada (teléfono), la celda es flex (rótulo | valor): lo que tiene varias piezas va en UN elemento, o cada pieza
+       se vuelve una columna y la fila se sale de su ancho (medido a 390 px: 466 px de contenido en 356). */
+    .ec-celda { display:inline-block; min-width:0; max-width:100%; overflow-wrap:anywhere; }
+    .ec-celda-sub { display:block; }
+    #ec-h-sat { display:flex; align-items:center; gap:.3rem; }
+    #ec-h-sat:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
+    .ec-sat-otros { margin-top:var(--sp-3); font-size:var(--fs-sm); }
+    .ec-sat-otros summary { cursor:pointer; font-weight:600; color:var(--text-main); padding:.2rem 0; }
+    .ec-sat-otros summary:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
+    @media (pointer: coarse) { .ec-sat-otros summary { min-height:var(--tap-min); display:flex; align-items:center; } }
     /* [ECA.8] La franja del Calendario debajo de la factura: programada, roja si el día pasó, verde si ya se cubrió. */
     .ec-prog-row td { padding:.15rem .5rem .3rem; }
     .ec-prog { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .6rem; margin-left:1.4rem; padding:.4rem .6rem; border:1px solid var(--action-ring); border-radius:var(--r-sm); background:color-mix(in srgb, var(--action) 7%, transparent); color:var(--text-main); font-size:var(--fs-sm); }
@@ -423,6 +552,7 @@ const fechasBuscables = (f: string | null | undefined): string[] => {
       .ec-ap-row { padding-left:var(--sp-4) !important; }
       .ec-ap-name { padding-left:0 !important; }
       .ec-prog { margin-left:0; }
+      .ec-sat { margin-left:0; }
     }
     .ec-acts { display:inline-flex; gap:var(--sp-1); justify-content:flex-end; align-items:center; white-space:nowrap; }
     .ec-act { display:inline-flex; align-items:center; gap:.3rem; min-height:1.75rem; padding:.15rem .5rem; border:1px solid var(--border-color); border-radius:var(--r-sm); background:transparent; color:var(--text-main); font:inherit; font-size:var(--fs-xs); font-weight:500; text-decoration:none; cursor:pointer; }
@@ -485,6 +615,52 @@ export class FinanzasEstadoCuentaAcreedoresComponent implements OnInit {
   readonly det = signal<AcreedorEstadoCuentaResponse | null>(null);
   readonly detLoading = signal(false);
   readonly detErr = signal<string | null>(null);
+
+  // ── [ECA.10.5] Las notas del SAT de este acreedor ─────────────────────────────────────────────
+  /**
+   * La misma lectura de la pestaña «Notas del SAT» (guardada 3 min en el servidor), filtrada a esta clave. Se pide al
+   * elegir el acreedor y con «Actualizar»; no al cambiar el periodo (las notas no dependen de él).
+   */
+  private readonly satBase = `${environment.apiUrl}/finance/sat-credit-notes/acreedor`;
+  readonly sat = signal<NotasSatDeAcreedorResponse | null>(null);
+  readonly satEstado = signal<'nada' | 'leyendo' | 'listo' | 'fallo'>('nada');
+  private satSeq = 0;
+  /** El grupo abierto en el panel (por id: así ve la marca recién puesta). */
+  readonly satId = signal<string | null>(null);
+  readonly satSucio = signal(false);
+  /** La lectura en vuelo: al pedir otro acreedor (o «Actualizar») la anterior se cancela, no se acumula. */
+  private satPeticion?: Subscription;
+  /** La marca guardada llega por el servicio, aunque el panel se haya cerrado a media petición (revisión del PR). */
+  private readonly satMarcas = inject(NotasSatMarcasService).cambios.pipe(takeUntilDestroyed()).subscribe((m) => this.ponerMarcaSat(m));
+  /** Los documentos del estado de cuenta por su llave: para saber si Kepler movió una factura después de leer las notas. */
+  private readonly docPorLlave = computed(() => new Map((this.det()?.documentos ?? []).map((d) => [llaveDocKepler(d.sucursal, d.tipo_doc, d.sub, d.folio), d] as const)));
+  /** Los grupos que Kepler no tiene, por documento de ESTA clave (llave sucursal|tipo|sub|folio). */
+  readonly satPorDoc = computed(() => {
+    const s = this.sat();
+    const a = this.sel();
+    return s && a && s.acreedor === a.codigo ? gruposSatPorDocumento(s.grupos, a.codigo) : new Map<string, NotaSatGrupo[]>();
+  });
+  /** Los que Kepler no tiene: primero lo que sigue en facturas abiertas, luego por lo que falta (el orden de la pestaña). */
+  readonly satFaltan = computed(() => (this.sat()?.grupos ?? []).filter((g) => esFaltanteSat(g.clase))
+    .sort((a, b) => (b.en_saldo_abierto ?? 0) - (a.en_saldo_abierto ?? 0) || (b.falta ?? 0) - (a.falta ?? 0) || a.id.localeCompare(b.id)));
+  readonly satFaltanVisibles = computed(() => filtrarPorBusqueda(this.satFaltan(), this.qDoc(), (g) => [this.pajarSat(g)]));
+  /** «Probablemente en Kepler» (B) y lo que no se puede decir (D*): no cambian el saldo, pero no se esconden. */
+  readonly satOtros = computed(() => (this.sat()?.grupos ?? []).filter((g) => !esFaltanteSat(g.clase)));
+  readonly satResumen = computed(() => resumenNotasSat(this.sat()?.grupos ?? [], {
+    cambio: (g) => this.satCambio(g),
+    rebajado: this.sat()?.proveedor?.rebajado_de_mas ?? 0,
+  }));
+  readonly satPeek = computed<NotaSatGrupo | null>(() => {
+    const id = this.satId();
+    return id ? (this.sat()?.grupos ?? []).find((g) => g.id === id) ?? null : null;
+  });
+  readonly satOtrosTxt = computed(() => {
+    const o = this.satOtros();
+    const b = o.filter((g) => g.clase === 'B').length;
+    const d = o.length - b;
+    const partes = [b ? `${b} probablemente en Kepler` : '', d ? `${d} que no se ${d === 1 ? 'pudo' : 'pudieron'} seguir hasta una factura` : ''].filter(Boolean);
+    return `Además, ${o.length} ${o.length === 1 ? 'nota' : 'notas'} sin confirmar: ${partes.join(' y ')}`;
+  });
 
   /** "Sin clasificar" sólo aparece si hay alguno: un botón vacío no informa nada. */
   readonly tiposVisibles = computed(() => TIPOS.filter((t) => t.tipo !== 'sin_clasificar' || (this.total('sin_clasificar')?.acreedores ?? 0) > 0));
@@ -591,12 +767,15 @@ export class FinanzasEstadoCuentaAcreedoresComponent implements OnInit {
     if (t === this.tipo()) return;
     this.tipo.set(t);
     const s = this.sel();
-    if (s && s.tipo !== t) { this.sel.set(null); this.det.set(null); }
+    if (s && s.tipo !== t) { this.sel.set(null); this.det.set(null); this.limpiarSat(); }
   }
 
   pick(a: AcreedorResumen | null): void {
     this.sel.set(a);
     this.det.set(null);
+    // [ECA.10.5] Otro acreedor, otras notas: las del anterior no se pintan ni un instante sobre éste.
+    this.limpiarSat();
+    if (a) this.cargarSat(a.codigo);
     // Otro acreedor, otros folios: la búsqueda y los avisos del anterior no aplican.
     this.limpiarQDoc();
     this.aviso.set(null);
@@ -634,7 +813,8 @@ export class FinanzasEstadoCuentaAcreedoresComponent implements OnInit {
         this.acreedorPedido = null;
         if (pedido) { this.tipo.set(pedido.tipo); this.sel.set(pedido); }
         this.loading.set(false);
-        if (this.sel()) this.loadDet(); else this.det.set(null);
+        const elegido = this.sel();
+        if (elegido) { this.loadDet(); this.cargarSat(elegido.codigo); } else { this.det.set(null); this.limpiarSat(); }
       },
       error: () => { this.loading.set(false); this.err.set('No se pudieron cargar los acreedores.'); },
     });
@@ -710,8 +890,129 @@ export class FinanzasEstadoCuentaAcreedoresComponent implements OnInit {
     ];
     for (const ap of d.aplicaciones ?? []) p.push(ap.folio, ap.referencia, ap.documento, ...fechasBuscables(ap.fecha), ...importesBuscables(ap.importe));
     for (const pr of d.programado ?? []) p.push(pr.referencia, pr.kepler_folio);
+    // [ECA.10.5] La factura se encuentra también por el folio o el UUID de su nota del SAT.
+    for (const g of this.satDe(d)) p.push(this.pajarSat(g));
     return p.filter((x) => x !== null && x !== undefined && x !== '').join(' ');
   }
+
+  // ── [ECA.10.5] Las notas del SAT ──────────────────────────────────────────────────────────────
+  private limpiarSat(): void {
+    this.satPeticion?.unsubscribe();
+    this.satId.set(null);
+    this.sat.set(null);
+    this.satEstado.set('nada');
+    this.satSeq++;
+  }
+  cargarSat(codigo: string): void {
+    this.satPeticion?.unsubscribe();
+    const seq = ++this.satSeq;
+    this.satEstado.set('leyendo');
+    this.satPeticion = this.http.get<NotasSatDeAcreedorResponse>(`${this.satBase}/${encodeURIComponent(codigo)}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        if (seq !== this.satSeq || this.sel()?.codigo !== codigo) return; // ya se pidió otro acreedor
+        this.sat.set(r);
+        this.satEstado.set('listo');
+      },
+      error: () => {
+        if (seq !== this.satSeq || this.sel()?.codigo !== codigo) return;
+        // ⛔ Lo de una lectura anterior no se queda pintado como si fuera de ahora: se dice que no se pudo leer.
+        this.sat.set(null);
+        this.satId.set(null);
+        this.satEstado.set('fallo');
+      },
+    });
+  }
+  reintentarSat(): void {
+    const a = this.sel();
+    if (a) this.cargarSat(a.codigo);
+  }
+  satDe(d: AcreedorDocumento): NotaSatGrupo[] { return this.satPorDoc().get(llaveDocKepler(d.sucursal, d.tipo_doc, d.sub, d.folio)) ?? []; }
+  /** Las facturas de ESTA clave que abarca el grupo. */
+  private satFacturas(g: NotaSatGrupo) { return g.facturas_kepler.filter((k) => k.acreedor === this.sel()?.codigo); }
+  /**
+   * ¿Kepler movió alguna de sus facturas después de leer las notas (la lectura se guarda 3 min)? Con el saldo VIVO del
+   * estado de cuenta: si difiere del que vio la lectura, no se sabe si ya la descontó y no se resta (revisión del PR).
+   * Con «Sólo con saldo», una factura que la lectura veía abierta y ya no sale es que se pagó desde entonces.
+   */
+  satCambio(g: NotaSatGrupo): boolean {
+    const e = this.det();
+    if (!e) return false;
+    return this.satFacturas(g).some((k) => {
+      const d = this.docPorLlave().get(llaveDocKepler(k.sucursal, k.tipo, k.sub, k.folio));
+      return d ? Math.abs(d.saldo - k.saldo) > 0.01 : e.solo_pendientes && k.saldo > TOL;
+    });
+  }
+  /** En la franja: esta factura ya no debe lo que debía cuando se leyeron las notas. */
+  satCambioTxt(doc: AcreedorDocumento, g: NotaSatGrupo): string | null {
+    const k = this.satFacturas(g).find((x) => llaveDocKepler(x.sucursal, x.tipo, x.sub, x.folio) === llaveDocKepler(doc.sucursal, doc.tipo_doc, doc.sub, doc.folio));
+    if (!k || Math.abs(doc.saldo - k.saldo) <= 0.01) return null;
+    return `Kepler movió esta factura después de leer las notas (debía ${money(k.saldo)}, hoy ${money(doc.saldo)}): revisa si ya descontó la nota antes de descontarla tú. No se resta del saldo.`;
+  }
+  /** «2 facturas (0003600 y 0003499)» si la nota abarca más de una de esta clave; si no, nada. */
+  satFoliosTxt(g: NotaSatGrupo): string | null {
+    const fs = this.satFacturas(g);
+    return fs.length > 1 ? `${fs.length} facturas (${fs.map((k) => k.folio).join(', ')})` : null;
+  }
+  /** Lo que «si Kepler las descontara» deja fuera, dicho: si nada, nada. */
+  satNoRestaTxt(rs: { rebajado: number; no_aplica: number; cambiaron: number }): string | null {
+    const p = [
+      rs.rebajado > TOL ? `no resta ${money(rs.rebajado)} que Kepler ya rebajó de más en otras facturas` : '',
+      rs.no_aplica > TOL ? `ni ${money(rs.no_aplica)} marcadas «no aplica»` : '',
+      rs.cambiaron > TOL ? `ni ${money(rs.cambiaron)} de facturas que Kepler movió después de leer las notas` : '',
+    ].filter(Boolean);
+    return p.length ? p.join(', ').replace(/^ni /, 'no resta ') : null;
+  }
+  abrirSat(g: NotaSatGrupo): void { this.satSucio.set(false); this.satId.set(g.id); }
+  cerrarSat(): void { this.satSucio.set(false); this.satId.set(null); }
+  /** La marca que guardó el panel: la franja, la sección y los totales cambian al instante, sin volver a pedir. */
+  ponerMarcaSat(m: NotaSatMarcada): void {
+    this.sat.update((s) => s && ({
+      ...s,
+      grupos: s.grupos.map((g) => (g.notas.some((n) => n.uuid === m.uuid)
+        ? { ...g, notas: g.notas.map((n) => (n.uuid === m.uuid ? { ...n, revision: m.revision } : n)) } : g)),
+    }));
+  }
+  /** Lleva a la sección y le pasa el foco (quien usa teclado o lector de pantalla llega al mismo lugar). */
+  irASat(): void {
+    const h = document.getElementById('ec-h-sat');
+    h?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    h?.focus({ preventScroll: true });
+  }
+  /** «Nota de crédito del SAT NC-88 del 20/11/26» · «2 notas de crédito del SAT (NC-88, NC-91)». */
+  satNotasTxt(g: NotaSatGrupo): string {
+    if (g.notas.length === 1) return `Nota de crédito del SAT ${folioSat(g.notas[0])} del ${dmy(g.notas[0].fecha)}`;
+    return `${g.notas.length} notas de crédito del SAT (${g.notas.map((n) => folioSat(n)).join(', ')})`;
+  }
+  /** Qué hacer con esa factura, en una oración. */
+  satQueHacer(g: NotaSatGrupo): string {
+    if (todasNoAplica(g)) return 'Se marcó «no aplica»: no se descuenta.';
+    switch (g.clase) {
+      case 'C1': return 'Descuéntala antes de pagar.';
+      case 'C3': return `${money(g.en_saldo_abierto)} siguen sin pagar (descuéntalos antes de pagar); el resto ya se pagó: cóbralo al proveedor.`;
+      case 'C2': return 'La factura ya se pagó completa: cóbrala al proveedor o aplícala en la siguiente.';
+      case 'C4': return 'La nota anula la factura y Kepler la pagó: confirma si el proveedor timbró otra en su lugar.';
+      default: return '';
+    }
+  }
+  /** «sin marcar» · «1 de 2 marcadas» · «Reclamada al proveedor (Ana, 3 dic)». */
+  satMarcaTxt(g: NotaSatGrupo): string {
+    const k = marcadasSat(g);
+    if (!k) return 'sin marcar';
+    if (k < g.notas.length) return `${k} de ${g.notas.length} marcadas`;
+    const r = g.notas.length === 1 ? g.notas[0].revision : null;
+    return r ? `${estadoSatTxt(r.estado)} (${r.por}, ${fechaHoraSat(r.el)})` : marcaSatTxt(g);
+  }
+  private pajarSat(g: NotaSatGrupo): string {
+    return [...g.notas.flatMap((n) => [n.uuid, n.folio, folioSat(n), ...fechasBuscables(n.fecha)]), ...g.facturas_cfdi.flatMap((f) => [f.uuid, f.folio])]
+      .filter(Boolean).join(' ');
+  }
+  noAplica = todasNoAplica;
+  marcadas = marcadasSat;
+  folioSat = folioSat;
+  contpaqi = contpaqiSat;
+  claseTxt = claseSatTxt;
+  claseSev = claseSatSev;
+  fechaHora = fechaHoraSat;
 
   // ── [ECA.9] La factura ────────────────────────────────────────────────────────────────────────
   /** Lo que todavía se debe: sólo de esos se busca la factura y sólo esos se agendan. */

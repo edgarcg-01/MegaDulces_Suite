@@ -180,6 +180,7 @@ por `uuid` tal cual, 60 ms con el mismo resultado (4,490 filas).
 |---|---|---|---|
 | ECA.10.3 | Pestaña «Notas del SAT» en Deuda con proveedores + `?acreedor=` en el Estado de cuenta | 🧪 2026-12-04 | 0 → 0 (Estado de cuenta: 2 en deuda previa → 2) · visual en 4 perfiles en verde |
 | ECA.10.4 | Aviso en el pago programado del Calendario (fuera de esta entrega, D-NS1) | ⬜ | — |
+| ECA.10.5 | Las notas dentro del estado de cuenta del acreedor (§7) | 🧪 2026-12-05 | Estado de cuenta: 2 en deuda previa → 2 · pestaña 0 → 0 |
 
 ## 6. Revisión independiente del diff (2026-12-04, antes del PR)
 
@@ -203,3 +204,105 @@ vieja y con la nueva, las dos en verde.
 Medido en prod tras los arreglos (2026, sólo lectura): mismas clases y mismo faltante ($1,407,927.80). La lectura completa:
 **≈2 s** en 5 de 7 corridas (notas 0.75–0.9 s, RFC 0.3–0.4 s, Kepler 0.3–0.4 s); **dos corridas de 22 y 27 s con prod
 cargado** — por eso el caché de 3 minutos.
+
+## 7. ECA.10.5 · Las notas dentro del estado de cuenta (pedido de Francisco, 2026-12-05)
+
+> *«Necesitamos llevar esta información al estado de cuenta de proveedores, como parte del estado de cuenta.»*
+
+La pestaña «Notas del SAT» contesta la pregunta de toda la empresa (¿qué notas no tiene Kepler?). El estado de cuenta
+contesta la de **un** acreedor: *¿cuánto le debemos, factura por factura?* Mientras la nota del SAT viva en otra pestaña,
+quien abre el estado de cuenta para pagar ve el saldo de Kepler **sin** la nota y paga de más. Esta entrega la pone donde
+se decide el pago.
+
+### 7.1 Lo medido (C0, prod sólo lectura, 2026-12-05, ventana de un año)
+
+| Medición | Resultado |
+|---|---|
+| Grupos «Kepler no la tiene» (C1–C4) | **264**, en **41 acreedores**; 0 con facturas de dos claves |
+| De ésos, con la nota todavía en una factura abierta | **33 grupos en 19 acreedores** |
+| ¿El estado de cuenta (sólo con saldo) pinta esas 33 facturas? | **33 de 33**, por sucursal + tipo + folio; **0 ambiguas** sin el subtipo |
+| ¿Con el mismo saldo que calcula el motor de notas? | **33 de 33** (±$0.01): las dos lecturas de `kdxe`/`kdxf` coinciden |
+| Control negativo (el folio con una letra de más) | **0** encontradas |
+| Grupos C que no caerían en ningún estado de cuenta | **0** |
+| «Probablemente en Kepler» (B) / «no se puede decir» (D) con acreedor | 51 de 51 / 343 de 445 (el resto es D0: el RFC no es de ningún acreedor) |
+| Uso del estado de cuenta (`ui_usage`, 30 días) | **1,204** aperturas en 28 días: finanzas, compras, contabilidad, dirección |
+| Tiempo del estado de cuenta, por acreedor | mediana 47 ms, máx. 135 ms |
+
+### 7.2 Los doce pasos del diseño (skill `diseno` §0a)
+
+1. **Propósito.** El estado de cuenta cierra el acto de *pagar bien a un acreedor*. Prueba de la frase: «¿cuánto le
+   debemos de verdad a este acreedor, factura por factura?» — una pregunta; la nota del SAT es parte del «de verdad».
+2. **Quién entra.** Los mismos roles que ya lo abren (1,204 veces en 30 días); todos tienen `FINANCE_PAYMENTS_VER`, que es
+   el permiso de las notas. Marcar pide `FINANCE_PAYMENTS_GESTIONAR` (repartido): sin él se ve, no se marca.
+3. **El estado real.** 19 acreedores tienen hoy una factura abierta que el proveedor ya rebajó ante el SAT. En el estado
+   de cuenta de hoy esa factura se ve completa y con «Agendar».
+4. **Qué ve, en qué orden (nivel 0).** En la fila de totales: *Notas del SAT sin descontar* y *Saldo descontándolas*.
+   Bajo cada factura afectada, una franja: qué nota es, por cuánto y qué hacer («descuéntala antes de pagar» o «ya se
+   pagó: cóbrala»), con su marca. Sin clic.
+5. **Qué no ve.** Las notas que Kepler sí tiene (A*, N, E) no se listan: no cambian lo que se debe. Lo «probable» (B) y lo
+   que no se puede decir (D*) quedan al final, plegado, con su conteo: no deciden el pago pero no se esconden.
+6. **Mapa de desglose.**
+
+   | Cifra | Se abre en | Qué contiene | Endpoint |
+   |---|---|---|---|
+   | Notas del SAT sin descontar | la sección del final | cada grupo del acreedor, con nota, factura y marca | `GET /finance/sat-credit-notes/acreedor/:codigo` (nuevo, filtra la misma lectura) |
+   | Franja bajo la factura | panel lateral | la explicación, las notas con su UUID y marca, la factura del CFDI y la de Kepler | el mismo |
+   | Saldo descontándolas | su propia fórmula, escrita al lado | saldo de Kepler − el neto de lo que falta (sin «no aplica» ni lo que Kepler movió después de la lectura); lo que no resta se dice al lado | derivado |
+   | Una fila de la sección | panel lateral | lo mismo que la franja | el mismo |
+
+7. **Accesibilidad.** La franja no depende del color (icono + texto). El buscador de documentos encuentra la factura por
+   el folio o el UUID de su nota del SAT. El panel es el de la pestaña: copiar el UUID para ubicar el PDF en el portal
+   del SAT o en ContPAQi (no hay visor). Botones a 44 px con el dedo.
+8. **Ligas.** La franja convive con la del Calendario (`[ECA.8]`): una dice qué está programado, la otra cuánto no se
+   debería pagar. El aviso **dentro** del Calendario sigue siendo ECA.10.4 ⬜.
+9. **¿Le toca a esta pantalla?** Sí: es donde se decide el pago de un acreedor. La pestaña sigue siendo la bandeja de
+   toda la empresa. **El detalle y la marca son UN componente compartido** (`NotaSatDetalleComponent`): marcar en
+   cualquiera de las dos pantallas es lo mismo, y no hay una segunda copia de la lógica (ADR-056).
+10. **Maqueta.**
+
+    ```
+    Pendiente $X · Vencido $X · Pagos sin aplicar $X · Saldo $X · Notas del SAT sin descontar −$Y (3 notas) · Saldo descontándolas $Z
+    ┌ Suc ─ Documento ─── Folio ─ Fecha ─ Referencia ─ Importe ─ Vence ─ Saldo ─ [PDF][Agendar] ┐
+    │ 05  Aplica OE      1234    12/11   …            $10,000   12/12   $10,000                   │
+    │   ⚠ Nota de crédito del SAT A-88 del 20-nov por $1,200 que Kepler no descontó:              │
+    │     descuéntala antes de pagar · Reclamada al proveedor (Ana, 3-dic)        [Revisar →]     │
+    └─────────────────────────────────────────────────────────────────────────────────────────────┘
+    Notas del SAT que Kepler no descontó · 3 · falta $Y (con impuestos) · leídas a las 10:32
+      Nota · Su factura en Kepler · Qué pasó · Falta · Marca            (fila → panel)
+      ▸ Además: 1 probablemente en Kepler · 2 no se pueden revisar
+    ```
+
+11. **Criterios de aceptación.** (a) Las 33 facturas abiertas medidas muestran su franja; (b) una factura sin nota no
+    muestra nada; (c) si la lectura del SAT falla, la fila de totales dice «no se pudieron leer» y no pinta $0; (d) marcar
+    desde el estado de cuenta cambia la franja al instante y se ve igual en la pestaña; (e) `check:pantalla` sin fallas
+    nuevas; (f) prueba visual en escritorio, Fold 7, celular y oscuro.
+12. **Lo que la interfaz no puede resolver.** Las notas timbradas hace más de un año no se leen. Un grupo D se muestra en
+    cada clave de Kepler que tenga ese RFC (no se sabe a cuál toca). El saldo «descontándolas» es una cuenta de la Suite,
+    no un saldo de Kepler: lo dice al lado.
+
+### 7.3 Decisiones (de diseño y proceso, tomadas por Claude y anunciadas)
+
+- **El saldo de Kepler no cambia.** Lo nuevo es otra cifra, *saldo si Kepler las descontara*, rotulada como cuenta de
+  la Suite. Resta el **neto** de lo que falta (lo de facturas abiertas y lo de facturas ya pagadas, menos lo que Kepler
+  rebajó de más en otras facturas del proveedor) y NO resta lo marcado «no aplica» ni lo de facturas que Kepler movió
+  después de leer las notas (§7.4, hallazgo 3); lo que deja fuera lo dice al lado. Con «todo el periodo» no se dibuja.
+- **La lectura llega aparte**, como la factura en PDF (`[ECA.9]`): el estado de cuenta se pinta ya, y las notas llegan
+  cuando la lectura del SAT termina (≈2 s; de caché, al instante). Si falla, se declara.
+- **«Actualizar» no tira la lectura guardada del SAT** (3 min): releerla cuesta de 2 a 27 s para todos. La sección dice a
+  qué hora se leyó; «Volver a leer» vive en la pestaña.
+
+### 7.4 Revisión independiente del diff (2026-12-05, antes del PR)
+
+Un agente con ojos frescos leyó el diff. Lo que encontró y cómo quedó:
+
+| # | Hallazgo | Nivel | Arreglo | Prueba |
+|---|---|---|---|---|
+| 1 | Un acreedor cuyo RFC no está en Kepler nunca puede tener notas, y la pantalla decía «Kepler tiene todas las del último año» | **confirmado y grande**: 263 de 723 acreedores con facturas en el año no tienen RFC en Kepler (prod, 2026-12-05) | el endpoint dice con qué RFC buscó (`rfcs`, 130–215 ms por clave); sin RFC: «no se pueden buscar»; con RFC y sin faltantes: «ninguna falta entre las que se pudieron seguir» | Postgres real (clave sin RFC → `rfcs: []`); vista; mutante |
+| 2 | Una nota que abarca dos facturas decía «descuéntala» bajo las dos: se descontaría dos veces | plausible; 11 grupos abarcan varias facturas, 0 con dos abiertas hoy | la franja dice «la nota abarca N facturas (…): se descuenta una sola vez»; el total la cuenta una vez | vista |
+| 3 | «Saldo si Kepler las descontara» restaba con la lectura guardada (3 min): si alguien la capturó en Kepler y pulsó «Actualizar», se restaba dos veces; y no restaba lo que Kepler rebajó de más en otras facturas (el neto del panel) | confirmado: 28 de 41 proveedores tienen algo rebajado de más | se compara el saldo VIVO de cada factura con el de la lectura: si Kepler la movió, la franja lo dice y no se resta; se resta el neto | vista + 2 mutantes |
+| 4 | Con el caché vencido, cinco acreedores abiertos seguidos lanzaban cinco lecturas de 2–27 s contra el ODS | plausible | la lectura en curso se comparte por tenant y llave; el estado de cuenta cancela la petición anterior | Postgres real: tres a la vez → UNA lectura; mutante |
+| 5 | Cerrar el panel a media marca perdía la marca en pantalla (la petición vivía en el panel) | confirmado | la marca la guarda `NotasSatMarcasService` (raíz) y avisa a las dos pantallas aunque el panel ya no exista | spec + mutante |
+| 6 | La región `status` del panel se ocultaba vacía con `display:none`: el primer aviso podía no anunciarse | plausible | sin esa regla | — |
+| 7 | Lo marcado «no aplica» seguía contando en «se descuentan / se cobran» | nit | abierto y pagado sin «no aplica»; lo que no se resta se dice aparte | spec |
+| 8 | La conexión panel ↔ pantalla no se ejercía; el motivo no se tecleaba | nit | spec que marca DESDE el panel del estado de cuenta y que teclea el motivo | spec |
+| 9 | Cambiar de tipo de acreedor no limpiaba las notas | nit | se limpian | — |
