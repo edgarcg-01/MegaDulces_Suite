@@ -49,7 +49,7 @@ export function respuestasDe(p: HrHoyPendienteId, c: Pick<HrHoyCandidatoDto, 'st
 }
 
 /** Una llamada a la API, en el orden en que se hace. */
-export type Paso = { tipo: 'evento'; cuerpo: HrCandidatoEventoNuevo } | { tipo: 'etapa'; stage: HrTalentEtapa };
+export type Paso = { tipo: 'evento'; cuerpo: HrCandidatoEventoNuevo } | { tipo: 'etapa'; stage: HrTalentEtapa; confirm?: boolean };
 
 /**
  * Lo que guarda cada respuesta, como pasos sobre los endpoints que ya existen. El ORDEN importa: si el segundo paso
@@ -72,6 +72,34 @@ export function planDe(r: RespuestaId, c: Pick<HrHoyCandidatoDto, 'stage'>, extr
     default:
       return [];   // exp_mal abre la ficha; liga_jefe usa POST …/links (deja su propia nota)
   }
+}
+
+/**
+ * `[RH.27.1]` La etapa a la que el plan AVANZA a la persona (rechazar no cuenta), o null. Si le falta lo mínimo
+ * (`faltan_para_avanzar`, que decide el servidor), la tarjeta pregunta antes de guardar.
+ */
+export function etapaQueAvanza(plan: Paso[]): HrTalentEtapa | null {
+  const p = plan.find((x) => x.tipo === 'etapa' && x.stage !== 'rechazado');
+  return p && p.tipo === 'etapa' ? p.stage : null;
+}
+
+/**
+ * `[RH.27.1]` Lo que le falta para avanzar, sin tronar si no viene: una API anterior a RH.27.1 no manda el campo (visto
+ * el 2026-12-04 con el stack local: la tarjeta tronaba y desaparecían los botones). Sin el dato, la tarjeta funciona
+ * como antes, sin preguntar; el servidor de RH.27.1 igual responde 409 si le falta lo mínimo.
+ */
+export function faltanParaAvanzar(c: Pick<HrHoyCandidatoDto, 'faltan_para_avanzar'>): string[] {
+  return Array.isArray(c.faltan_para_avanzar) ? c.faltan_para_avanzar : [];
+}
+
+/** `[RH.27.1]` RH decidió pasarlo de todos modos: el paso de etapa va con `confirm` (el servidor deja la nota). */
+export function conConfirmacion(plan: Paso[]): Paso[] {
+  return plan.map((x) => (x.tipo === 'etapa' && x.stage !== 'rechazado' ? { ...x, confirm: true } : x));
+}
+
+/** `[RH.27.1]` RH decidió no moverlo: se guarda lo demás (el contacto, la entrevista) y se queda en su etapa. */
+export function sinAvanzar(plan: Paso[]): Paso[] {
+  return plan.filter((x) => !(x.tipo === 'etapa' && x.stage !== 'rechazado'));
 }
 
 /** Cómo se cuenta cada respuesta en el resumen de «Terminaste». */

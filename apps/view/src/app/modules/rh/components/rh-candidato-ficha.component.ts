@@ -8,8 +8,10 @@ import {
   HR_ESTILOS_LIDERAZGO, hrResultadoLiderazgo, type HrAptitudesEvalGuardada, type HrPedirDocumentosResultadoDto,
   type HrCandidatoEdicion, type HrCandidatoFichaDto, type HrCasilleroDto, type HrDocumentoDto, type HrLigaCreadaDto, type HrTalentCanal,
   type HrTalentEtapa, type HrTalentTipoEvento,
+  HR_INTEGRITEST, HR_NO_APTO_PREFIJO, HR_STABILITEST, hrDeclaroQueSi, hrDetalleRespuesta, hrInterpretarHrAvatar, hrPsicoCapturada,
+  hrRiesgoPsicometrico, type HrConversacionBotDto, type HrIntegritest, type HrPsicometricasBody, type HrPsicoTests, type HrStabilitest,
 } from '@megadulces/contracts';
-import { ReclutamientoService } from '../reclutamiento.service';
+import { ReclutamientoService, motivosSinMinimos } from '../reclutamiento.service';
 import { rhError } from '../rh.service';
 import {
   CANALES, ETAPAS, ETAPAS_DEL_FLUJO, MAX_DOCUMENTO_BYTES, TIPOS_EVENTO, etapaLabel, fechaHoraMx, fechaMx, leerComoDataUri,
@@ -65,7 +67,25 @@ export function listaParaCopiar(etiquetas: string[]): string {
     + 'Mándalos como foto o PDF al WhatsApp de reclutamiento de MegaDulces (escríbenos «hola» y te digo cuáles faltan).';
 }
 
-type Accion = null | 'no_rehire' | 'spam' | 'papelera' | 'retirar' | 'fusionar' | 'editar' | 'pedir_docs';
+type Accion = null | 'no_rehire' | 'spam' | 'papelera' | 'retirar' | 'fusionar' | 'editar' | 'pedir_docs' | 'no_apto' | 'psico';
+
+/** `[RH.28.5]` El formulario de psicométricas: HR Avatar como texto para validarlo al guardar. */
+export interface FormPsico { integritest: HrIntegritest | null; stabilitest: HrStabilitest | null; hrAvatar: string }
+
+/**
+ * `[RH.28.5]` Lo que se manda: sólo lo que cambió contra lo guardado (el servidor no toca lo que no viene). HR Avatar
+ * vacío = borrarlo; fuera de 0–100 o que no es número → `error`, y no se manda nada.
+ */
+export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: HrPsicometricasBody } | { error: string } {
+  const body: HrPsicometricasBody = {};
+  if ((f.integritest || null) !== (antes?.integritest || null)) body.integritest = f.integritest || null;
+  if ((f.stabilitest || null) !== (antes?.stabilitest || null)) body.stabilitest = f.stabilitest || null;
+  const t = String(f.hrAvatar ?? '').trim().replace(',', '.');
+  const n = t === '' ? null : Number(t);
+  if (n !== null && (!Number.isFinite(n) || n < 0 || n > 100)) return { error: 'HR Avatar es un número de 0 a 100.' };
+  if (n !== (typeof antes?.hrAvatar === 'number' ? antes.hrAvatar : null)) body.hr_avatar = n;
+  return Object.keys(body).length ? { body } : { error: 'No cambiaste nada.' };
+}
 
 /**
  * Fase RH · `[RH.2.3]` — la FICHA de un candidato, dentro del panel lateral de Candidatos. Todo lo que RH hace con
@@ -85,7 +105,10 @@ type Accion = null | 'no_rehire' | 'spam' | 'papelera' | 'retirar' | 'fusionar' 
     <div class="cf">
       <div class="cf-marcas">
         <span class="pill" data-t="etapa">{{ etapaLabel(f.stage) }}</span>
-        @if (f.no_rehire) { <span class="pill" data-t="mal" title="{{ f.no_rehire_reason }}">No recontratable</span> }
+        @if (noApto()) { <span class="pill" data-t="mal">No apto</span> }
+        @else if (f.no_rehire) { <span class="pill" data-t="mal" title="{{ f.no_rehire_reason }}">No recontratable</span> }
+        @if (reingreso()) { <span class="pill" data-t="aviso">Ya trabajó aquí</span> }
+        @if (familiar()) { <span class="pill" data-t="aviso">Familiar en la empresa</span> }
         @if (f.is_spam) { <span class="pill" data-t="aviso">Spam</span> }
         @if (f.deleted_at) { <span class="pill" data-t="gris">En la papelera</span> }
         @if (!f.has_cv) { <span class="pill" data-t="aviso">Sin CV</span> }
@@ -94,8 +117,21 @@ type Accion = null | 'no_rehire' | 'spam' | 'papelera' | 'retirar' | 'fusionar' 
       @if (aviso(); as a) { <p class="cf-banner" [class.bad]="a.mal" role="status">{{ a.texto }}</p> }
 
       @if (f.no_rehire) {
-        <p class="cf-alerta" role="note"><b>No vuelve a entrar.</b> {{ f.no_rehire_reason }}
-          <small>— {{ f.no_rehire_by_name || 'RH' }}, {{ fechaMx(f.no_rehire_at) }}</small></p>
+        @if (noApto()) {
+          <p class="cf-alerta" role="note"><b>No apto para el puesto.</b> {{ motivoNoApto() }}
+            <small>— {{ f.no_rehire_by_name || 'RH' }}, {{ fechaMx(f.no_rehire_at) }} · no vuelve a entrar al proceso</small></p>
+        } @else {
+          <p class="cf-alerta" role="note"><b>No vuelve a entrar.</b> {{ f.no_rehire_reason }}
+            <small>— {{ f.no_rehire_by_name || 'RH' }}, {{ fechaMx(f.no_rehire_at) }}</small></p>
+        }
+      }
+      <!-- [RH.28.4] Lo que pedía Mega Talento: que se vea sin buscarlo. Con la regla de allá («no», «ninguno»… es no;
+           vacío es «no se le preguntó»). -->
+      @if (reingreso() || familiar()) {
+        <div class="cf-avisos" role="note" aria-label="Avisos de la postulación">
+          @if (reingreso()) { <p><b>Ya trabajó aquí:</b> {{ detalle(f.rehire_note) }}</p> }
+          @if (familiar()) { <p><b>Familiar o pareja en la empresa:</b> {{ detalle(f.relative_in_company) }}</p> }
+        </div>
       }
       @if (f.mismo_telefono.length) {
         <section class="cf-sec" aria-label="Otros registros con el mismo teléfono">
@@ -137,7 +173,34 @@ type Accion = null | 'no_rehire' | 'spam' | 'papelera' | 'retirar' | 'fusionar' 
                       placeholder="Otra etapa…" appendTo="body" ariaLabel="Mover a otra etapa" />
             <p-button label="Mover" size="small" severity="secondary" [outlined]="true" [disabled]="!etapaElegida()" [loading]="ocupado()"
                       (onClick)="mover(etapaElegida()!)" />
+            <!-- [RH.28.6] (RH, 24-nov) Un botón en cada postulante: descartado del todo, con su motivo. -->
+            @if (!noApto() && accion() !== 'no_apto') {
+              <p-button label="No apto para el puesto" icon="pi pi-ban" size="small" severity="danger" [outlined]="true" (onClick)="abrirAccion('no_apto')" />
+            }
           </div>
+          <!-- [RH.27.1] (RH, 2026-12-04: «No dejar filtrar sin CV») El servidor frena el avance sin lo mínimo; aquí se dice qué
+               falta y RH decide. Pasarlo de todos modos deja una nota con su nombre (puede traer el CV impreso). -->
+          @if (pideConfirmar(); as p) {
+            <div class="cf-form" role="group" aria-label="Le falta lo mínimo para avanzar">
+              <p class="cf-alerta" role="alert"><b>Le falta lo mínimo para pasar a {{ etapaLabel(p.stage) }}:</b> {{ p.motivos.join(' ') }}</p>
+              <p class="cf-nota">Si tienes una razón (por ejemplo, trajo su CV impreso), puedes pasarlo de todos modos: queda anotado en su historia con tu nombre.</p>
+              <div class="cf-fila">
+                <p-button label="Pasarlo de todos modos" size="small" severity="secondary" [outlined]="true" [loading]="ocupado()" (onClick)="mover(p.stage, true)" />
+                <p-button label="Cancelar" size="small" [text]="true" severity="secondary" (onClick)="cancelarAvance()" />
+              </div>
+            </div>
+          }
+          @if (accion() === 'no_apto') {
+            <div class="cf-form" role="group" aria-label="No apto para el puesto">
+              <label>¿Por qué no es apto? (obligatorio) <input pInputText [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"
+                     placeholder="Ej. no cumple con la experiencia, no pasó la entrevista" /></label>
+              <p class="cf-nota">Pasa a Rechazado y no vuelve a entrar al proceso. Queda en su historia, con tu nombre.</p>
+              <div class="cf-fila">
+                <p-button label="Marcar como no apto" size="small" severity="danger" [disabled]="motivo().trim().length < 3" [loading]="ocupado()" (onClick)="marcarNoApto()" />
+                <p-button label="Cancelar" size="small" [text]="true" severity="secondary" (onClick)="cerrarAccion()" />
+              </div>
+            </div>
+          }
         }
       </section>
 
@@ -173,8 +236,8 @@ type Accion = null | 'no_rehire' | 'spam' | 'papelera' | 'retirar' | 'fusionar' 
             <dt>Sueldo que pide</dt><dd>{{ f.desired_salary || '—' }}</dd>
             <dt>RFC</dt><dd class="mono">{{ f.rfc || '—' }}</dd>
             <dt>NSS</dt><dd class="mono">{{ f.nss || '—' }}</dd>
-            <dt>Familiar en la empresa</dt><dd>{{ f.relative_in_company || '—' }}</dd>
-            <dt>¿Ya trabajó aquí?</dt><dd>{{ f.rehire_note || '—' }}</dd>
+            <dt>Familiar en la empresa</dt><dd>{{ f.relative_in_company ? detalle(f.relative_in_company) : 'No se le preguntó' }}</dd>
+            <dt>¿Ya trabajó aquí?</dt><dd>{{ f.rehire_note ? detalle(f.rehire_note) : 'No se le preguntó' }}</dd>
           </dl>
         }
       </section>
@@ -307,29 +370,100 @@ type Accion = null | 'no_rehire' | 'spam' | 'papelera' | 'retirar' | 'fusionar' 
         }
       </section>
 
-      <section class="cf-sec" aria-label="Evaluación de aptitudes">
-        <h3>Evaluación de aptitudes</h3>
+      <!-- [RH.28.3] (RH, 24-nov) Es la entrevista STAR de Mega Talento: la contesta el ENCARGADO de la sucursal mientras
+           entrevista, desde una liga (sin entrar a la Suite), y el resultado cae aquí. Se llama como RH la conoce. -->
+      <section class="cf-sec" aria-label="Entrevista STAR">
+        <h3>Entrevista STAR (la contesta el encargado)</h3>
         @if (aptitudes(); as a) {
           <p><b class="mono">{{ a.puntaje }}/{{ a.max }}</b> · {{ a.pct }}% · {{ a.banda }}
             @if (a.aprobado) { · <span class="pill" data-t="etapa">aprobado</span> }</p>
           <p class="cf-nota">Evaluó {{ a.evaluador }}@if (a.cargoEvaluador) { ({{ a.cargoEvaluador }})}@if (a.tiempo) { · {{ a.tiempo }}} · {{ fechaHoraMx(a.completadaEn) }}</p>
           @if (a.observaciones) { <p class="cf-nota">{{ a.observaciones }}</p> }
         } @else {
-          <p class="cf-nota">El jefe que lo entrevista todavía no la llena.</p>
+          <p class="cf-nota">El encargado todavía no la contesta.</p>
         }
         @if (gestiona() && !f.deleted_at) {
           @if (ligaAptitudes(); as la) {
-            <p class="cf-nota">Mándasela al jefe que hará la entrevista (no al candidato).</p>
-            <input class="cf-liga-url" readonly [value]="la.url" aria-label="Liga de la evaluación de aptitudes" />
+            <p class="cf-nota">Mándasela al encargado que hará la entrevista (no al candidato). La contesta mientras entrevista y el resultado llega a este expediente. Vence {{ fechaMx(la.expires_at) }}.</p>
+            <input class="cf-liga-url" readonly [value]="la.url" aria-label="Liga de la entrevista STAR" />
             <div class="cf-fila">
-              @if (la.whatsapp_url) { <a class="cf-wa" [href]="la.whatsapp_url" target="_blank" rel="noopener">Mandar por WhatsApp</a> }
+              @if (la.whatsapp_url) { <a class="cf-wa" [href]="la.whatsapp_url" target="_blank" rel="noopener">Mandar al encargado por WhatsApp</a> }
               <p-button label="Copiar" size="small" severity="secondary" [outlined]="true" (onClick)="copiarLiga(la)" />
             </div>
           } @else {
-            <p-button label="Liga para el jefe que entrevista" size="small" severity="secondary" [outlined]="true" [loading]="ocupado()" (onClick)="pedirLiga('aptitudes')" />
+            <p-button label="Mandar entrevista STAR al encargado" size="small" severity="secondary" [outlined]="true" [loading]="ocupado()" (onClick)="pedirLiga('aptitudes')" />
           }
         }
       </section>
+
+      <!-- [RH.28.5] (RH, 24-nov: «no deja entrar a las evaluaciones psicométricas para ver cómo le fue») Las que RH captura
+           de los proveedores, como en Mega Talento; lo capturado allá ya vive en portal_data.psicoTests y se ve aquí. -->
+      <section class="cf-sec" aria-label="Psicométricas">
+        <div class="cf-sec-head">
+          <h3>Psicométricas</h3>
+          @if (gestiona() && !f.deleted_at && accion() !== 'psico') { <p-button [label]="psicoCapturada() ? 'Corregir' : 'Capturar resultados'" size="small" [text]="true" (onClick)="abrirPsico()" /> }
+        </div>
+        @if (accion() === 'psico') {
+          <form class="cf-form" (ngSubmit)="guardarPsico()" aria-label="Capturar psicométricas">
+            <label>IntegriTEST
+              <p-select [options]="integritest" optionLabel="label" optionValue="key" name="it" [(ngModel)]="psico.integritest" [showClear]="true"
+                        placeholder="Sin capturar" appendTo="body" ariaLabel="IntegriTEST" /></label>
+            <label>StabiliTEST
+              <p-select [options]="stabilitest" optionLabel="label" optionValue="key" name="st" [(ngModel)]="psico.stabilitest" [showClear]="true"
+                        placeholder="Sin capturar" appendTo="body" ariaLabel="StabiliTEST" /></label>
+            <label>HR Avatar (0 a 100) <input pInputText name="hra" inputmode="decimal" [(ngModel)]="psico.hrAvatar" placeholder="Sin capturar" /></label>
+            <div class="cf-fila">
+              <p-button type="submit" label="Guardar" size="small" [loading]="ocupado()" />
+              <p-button label="Cancelar" size="small" [text]="true" severity="secondary" (onClick)="cerrarAccion()" />
+            </div>
+          </form>
+        } @else if (psicoCapturada()) {
+          @let p = psicoTests()!;
+          <dl class="cf-datos">
+            <dt>IntegriTEST</dt><dd><span class="pill" [attr.data-t]="tonoPsico(etiquetaIntegritest(p.integritest).tono)">{{ etiquetaIntegritest(p.integritest).label }}</span></dd>
+            <dt>StabiliTEST</dt><dd><span class="pill" [attr.data-t]="tonoPsico(etiquetaStabilitest(p.stabilitest).tono)">{{ etiquetaStabilitest(p.stabilitest).label }}</span></dd>
+            <dt>HR Avatar</dt><dd>@if (p.hrAvatar != null) { <b class="mono">{{ p.hrAvatar }}</b> · } <span class="pill" [attr.data-t]="tonoPsico(hrAvatar().tono)">{{ hrAvatar().label }}</span></dd>
+            <dt>Riesgo</dt><dd><b>{{ riesgoTexto() }}</b></dd>
+          </dl>
+          @if (p.capturadoPor) { <p class="cf-nota">Capturó {{ p.capturadoPor }}@if (p.capturadoEn) { · {{ fechaHoraMx(p.capturadoEn) }}}</p> }
+        } @else {
+          <p class="cf-nota">Sin resultados capturados.@if (reporteMidot().length) { Hay reporte de la prueba en el expediente.}</p>
+        }
+        @for (d of reporteMidot(); track d.llave) {
+          <p class="cf-nota">Reporte de la prueba: @if (d.url) { <a [href]="d.url" target="_blank" rel="noopener">{{ d.file_name || 'Ver' }}</a>
+            @if (!d.en_bucket) { <span> (abre el portal del proveedor; pide su propia sesión)</span> } } @else { {{ d.file_name || 'sin archivo' }} }</p>
+        }
+      </section>
+
+      <!-- [RH.28.1] (RH, 24-nov) Lo que habló con el bot, como la pestaña «Conversación» de Mega Talento. Sólo quien gestiona
+           (datos personales) y se carga al pedirla: son cientos de mensajes y la ficha abre en el acto. -->
+      @if (gestiona()) {
+        <section class="cf-sec" aria-label="Conversación con el bot">
+          <div class="cf-sec-head">
+            <h3>Conversación con el bot</h3>
+            @if (!conversacion() && !cargandoConversacion()) { <p-button label="Ver conversación" icon="pi pi-comments" size="small" [text]="true" (onClick)="verConversacion()" /> }
+          </div>
+          @if (cargandoConversacion()) { <p class="cf-nota" role="status">Cargando…</p> }
+          @if (errorConversacion(); as e) { <p class="cf-nota cf-mal" role="alert">{{ e }}</p> }
+          @if (conversacion(); as cv) {
+            @if (cv.sin_telefono) {
+              <p class="cf-nota">No tiene teléfono registrado: no hay con qué buscar su conversación.</p>
+            } @else if (!cv.mensajes.length) {
+              <p class="cf-nota">No hay mensajes con el bot desde su teléfono.</p>
+            } @else {
+              @if (cv.total > cv.mensajes.length) { <p class="cf-nota">Se ven los últimos {{ cv.mensajes.length }} de {{ cv.total }} mensajes.</p> }
+              <ol class="cf-chat" aria-label="Mensajes, del más viejo al más nuevo">
+                @for (m of cv.mensajes; track m.id) {
+                  <li [attr.data-de]="m.direction">
+                    <small>{{ m.direction === 'in' ? 'Postulante' : 'Bot' }} · {{ fechaHoraMx(m.created_at) }}</small>
+                    <span>{{ m.body || '[' + nombreTipo(m.type) + ']' }}</span>
+                  </li>
+                }
+              </ol>
+            }
+          }
+        </section>
+      }
 
       @if (gestiona() && !f.deleted_at) {
         <section class="cf-sec" aria-label="Registrar">
@@ -381,7 +515,7 @@ type Accion = null | 'no_rehire' | 'spam' | 'papelera' | 'retirar' | 'fusionar' 
             </div>
           } @else {
             <div class="cf-fila">
-              <p-button [label]="f.no_rehire ? 'Quitar no recontratable' : 'No recontratable'" size="small" severity="secondary" [outlined]="true" (onClick)="abrirAccion('no_rehire')" />
+              <p-button [label]="noApto() ? 'Quitar «no apto»' : f.no_rehire ? 'Quitar no recontratable' : 'No recontratable'" size="small" severity="secondary" [outlined]="true" (onClick)="abrirAccion('no_rehire')" />
               <p-button [label]="f.is_spam ? 'Sacar de spam' : 'Spam'" size="small" severity="secondary" [outlined]="true" (onClick)="abrirAccion('spam')" />
               <p-button label="Papelera" size="small" severity="secondary" [text]="true" (onClick)="abrirAccion('papelera')" />
             </div>
@@ -398,6 +532,19 @@ type Accion = null | 'no_rehire' | 'spam' | 'papelera' | 'retirar' | 'fusionar' 
     .pill[data-t='etapa'] { background: var(--info-soft-bg); color: var(--info-soft-fg); font-weight: 600; }
     .pill[data-t='mal'] { background: var(--bad-soft-bg); color: var(--bad-soft-fg); font-weight: 600; }
     .pill[data-t='aviso'] { background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
+    .pill[data-t='ok'] { background: var(--ok-soft-bg); color: var(--ok-soft-fg); font-weight: 600; }
+    /* [RH.28.4] Los avisos de la postulación: a la vista, sin gritar (ámbar, no rojo: no descalifican solos). */
+    .cf-avisos { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm);
+      background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
+    .cf-avisos p { margin: 0; overflow-wrap: anywhere; }
+    .cf-mal { color: var(--bad-soft-fg); }
+    /* [RH.28.1] La conversación: el postulante a la izquierda, el bot a la derecha; se desplaza dentro de su caja. */
+    .cf-chat { margin: 0; padding: var(--sp-2); list-style: none; display: flex; flex-direction: column; gap: var(--sp-2);
+      max-height: 28rem; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--surface-2); }
+    .cf-chat li { display: flex; flex-direction: column; gap: 2px; max-width: 85%; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm);
+      background: var(--card-bg); align-self: flex-start; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .cf-chat li[data-de='out'] { align-self: flex-end; background: var(--info-soft-bg); color: var(--info-soft-fg); }
+    .cf-chat small { font-size: var(--fs-xs); color: var(--text-muted); }
     .cf-banner { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--ok-soft-bg); color: var(--ok-soft-fg); }
     .cf-banner.bad { background: var(--bad-soft-bg); color: var(--bad-soft-fg); }
     .cf-alerta { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--bad-soft-bg); color: var(--bad-soft-fg); }
@@ -499,6 +646,38 @@ export class RhCandidatoFichaComponent {
     const t = this.ficha().portal_data?.['ultimaActividadCuestionario'];
     return typeof t === 'string' && Date.now() - new Date(t).getTime() < 30_000;
   });
+  // ── [RH.28.4] Avisos · [RH.28.6] No apto ──
+  readonly reingreso = computed(() => hrDeclaroQueSi(this.ficha().rehire_note));
+  readonly familiar = computed(() => hrDeclaroQueSi(this.ficha().relative_in_company));
+  readonly noApto = computed(() => !!this.ficha().no_rehire && String(this.ficha().no_rehire_reason ?? '').startsWith(HR_NO_APTO_PREFIJO));
+  readonly motivoNoApto = computed(() => String(this.ficha().no_rehire_reason ?? '').slice(HR_NO_APTO_PREFIJO.length));
+  readonly detalle = hrDetalleRespuesta;
+
+  // ── [RH.28.5] Psicométricas ──
+  readonly integritest = [...HR_INTEGRITEST];
+  readonly stabilitest = [...HR_STABILITEST];
+  readonly psicoTests = computed(() => {
+    const p = this.ficha().portal_data?.['psicoTests'];
+    return p && typeof p === 'object' ? (p as HrPsicoTests) : null;
+  });
+  readonly psicoCapturada = computed(() => hrPsicoCapturada(this.psicoTests()));
+  readonly hrAvatar = computed(() => hrInterpretarHrAvatar(this.psicoTests()?.hrAvatar));
+  /** ⛔ Sólo se pinta con alguna prueba capturada (la plantilla lo exige): sin ellas, «sin riesgo» sería inventado. */
+  readonly riesgoTexto = computed(() => {
+    const r = hrRiesgoPsicometrico(this.psicoTests());
+    return r === 'alto_riesgo' ? 'Alto riesgo' : r === 'bajo_riesgo' ? 'Bajo riesgo (revisar)' : 'Sin riesgo';
+  });
+  /** El reporte del proveedor en el expediente (casillero `midot`): muchos migraron como liga a su portal. */
+  readonly reporteMidot = computed(() => this.ficha().documents.filter((d) => d.vigente && d.slot === 'midot'));
+  psico: FormPsico = { integritest: null, stabilitest: null, hrAvatar: '' };
+
+  // ── [RH.28.1] Conversación con el bot (con el id: la ficha se reusa al cambiar de persona) ──
+  private readonly conversacionDe = signal<{ id: string; c: HrConversacionBotDto } | null>(null);
+  readonly conversacion = computed(() => { const x = this.conversacionDe(); return x && x.id === this.ficha().id ? x.c : null; });
+  readonly cargandoConversacion = signal(false);
+  private readonly errorConversacionDe = signal<{ id: string; e: string } | null>(null);
+  readonly errorConversacion = computed(() => { const x = this.errorConversacionDe(); return x && x.id === this.ficha().id ? x.e : null; });
+
   edicion: HrCandidatoEdicion = {};
   nuevoEvento: { event_type: HrTalentTipoEvento; channel: HrTalentCanal | null; note: string } = { event_type: 'contacto', channel: null, note: '' };
 
@@ -550,10 +729,31 @@ export class RhCandidatoFichaComponent {
     });
   }
 
-  mover(stage: HrTalentEtapa): void {
+  // ── [RH.27.1] Avanzar sin lo mínimo: el 409 del servidor se vuelve una pregunta (con el id: la ficha se reusa) ──
+  private readonly pideConfirmarDe = signal<{ id: string; stage: HrTalentEtapa; motivos: string[] } | null>(null);
+  readonly pideConfirmar = computed(() => { const x = this.pideConfirmarDe(); return x && x.id === this.ficha().id ? x : null; });
+
+  mover(stage: HrTalentEtapa, confirm = false): void {
+    const id = this.ficha().id;
     this.etapaElegida.set(null);
-    this.correr(this.api.moverEtapa(this.ficha().id, stage), `Pasó a ${etapaLabel(stage)}.`, 'No se pudo mover de etapa.');
+    this.pideConfirmarDe.set(null);
+    this.ocupado.set(true);
+    this.api.moverEtapa(id, stage, confirm).subscribe({
+      next: (f) => {
+        this.ocupado.set(false); this.accion.set(null);
+        this.aviso.set({ texto: confirm ? `Pasó a ${etapaLabel(stage)}; quedó anotado que lo decidiste tú.` : `Pasó a ${etapaLabel(stage)}.`, mal: false });
+        this.actualizada.emit(f);
+      },
+      error: (e) => {
+        this.ocupado.set(false);
+        const motivos = motivosSinMinimos(e);
+        if (motivos && !confirm) { this.pideConfirmarDe.set({ id, stage, motivos }); this.aviso.set(null); return; }
+        this.aviso.set({ texto: rhError(e, 'No se pudo mover de etapa.'), mal: true });
+      },
+    });
   }
+
+  cancelarAvance(): void { this.pideConfirmarDe.set(null); }
 
   guardarEdicion(): void {
     this.correr(this.api.editar(this.ficha().id, this.edicion), 'Datos corregidos.', 'No se pudieron guardar los datos.');
@@ -565,6 +765,53 @@ export class RhCandidatoFichaComponent {
       ? this.api.spam(id, this.marcando(), this.motivo())
       : this.api.noRecontratable(id, this.marcando(), this.motivo());
     this.correr(obs, 'Listo.', 'No se pudo guardar la marca.');
+  }
+
+  /** `[RH.28.6]` Descartado del todo, con su motivo (el servidor lo exige igual). */
+  marcarNoApto(): void {
+    const m = this.motivo().trim();
+    if (m.length < 3) { this.aviso.set({ texto: 'Escribe por qué no es apto.', mal: true }); return; }
+    this.correr(this.api.noApto(this.ficha().id, m), 'Marcado como no apto: pasó a Rechazado.', 'No se pudo marcar como no apto.');
+  }
+
+  abrirPsico(): void {
+    const p = this.psicoTests();
+    this.psico = {
+      integritest: (p?.integritest || null) as HrIntegritest | null, stabilitest: (p?.stabilitest || null) as HrStabilitest | null,
+      hrAvatar: typeof p?.hrAvatar === 'number' ? String(p.hrAvatar) : '',
+    };
+    this.abrirAccion('psico');
+  }
+
+  guardarPsico(): void {
+    const r = cambiosPsico(this.psicoTests(), this.psico);
+    if ('error' in r) { this.aviso.set({ texto: r.error, mal: r.error !== 'No cambiaste nada.' }); return; }
+    this.correr(this.api.psicometricas(this.ficha().id, r.body), 'Psicométricas guardadas.', 'No se pudieron guardar las psicométricas.');
+  }
+
+  etiquetaIntegritest(k: string | null | undefined): { label: string; tono: string } {
+    return HR_INTEGRITEST.find((x) => x.key === k) ?? { label: 'Sin capturar', tono: 'gris' };
+  }
+
+  etiquetaStabilitest(k: string | null | undefined): { label: string; tono: string } {
+    return HR_STABILITEST.find((x) => x.key === k) ?? { label: 'Sin capturar', tono: 'gris' };
+  }
+
+  /** El tono de la prueba en las marcas que ya usa la ficha (rojo «mal», ámbar «aviso», verde «etapa»). */
+  tonoPsico(t: string): string { return t === 'mal' ? 'mal' : t === 'aviso' ? 'aviso' : t === 'ok' ? 'ok' : 'gris'; }
+
+  verConversacion(): void {
+    const id = this.ficha().id;
+    this.cargandoConversacion.set(true);
+    this.errorConversacionDe.set(null);
+    this.api.conversacion(id).subscribe({
+      next: (c) => { this.cargandoConversacion.set(false); this.conversacionDe.set({ id, c }); },
+      error: (e) => { this.cargandoConversacion.set(false); this.errorConversacionDe.set({ id, e: rhError(e, 'No se pudo leer la conversación.') }); },
+    });
+  }
+
+  nombreTipo(t: string): string {
+    return ({ image: 'foto', document: 'documento', audio: 'audio', video: 'video', sticker: 'sticker', location: 'ubicación', interactive: 'botón', button: 'botón', template: 'plantilla' } as Record<string, string>)[t] ?? t;
   }
 
   papelera(reason: 'manual' | 'cierre_seguimiento'): void {

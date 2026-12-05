@@ -114,3 +114,99 @@ si se cierra.
   probablemente siguen interesados.
 - **«Contactado» lo decide una persona**, no el bot: las notas automáticas no cuentan como que alguien le habló.
 - **Guardar a los 5 s** permite «Deshacer» sin un endpoint de borrar (la historia es de sólo agregar).
+
+## RH.28 · Lo que RH pidió para Reclutamiento (2026-11-24)
+
+### Problema
+
+RH pidió seis cosas que tenía en Mega Talento. Medido en la Suite y en prod (sólo lectura) ese día:
+
+- **La conversación con el bot** se guardaba (242,910 mensajes de 3,068 teléfonos en `whatsapp.messages`, 5,494 en la
+  última semana), pero ninguna pantalla la leía.
+- **«Sin CV»** era una etiqueta de la fila, no un filtro.
+- **La entrevista STAR** ya estaba migrada (la liga del jefe, `aptitude_eval`), pero se llamaba «Liga para el jefe que
+  entrevista» y RH no la reconocía.
+- **¿Ya trabajó aquí? ¿Familiar en la empresa?** el bot y la web los preguntaban y se guardaban, pero sólo como texto
+  en «Datos»: sin aviso, sin filtro y sin distinguir un «no» de una respuesta real.
+- **Las psicométricas** (IntegriTEST, StabiliTEST, HR Avatar) se capturaban en Mega Talento y la carga las trajo en
+  `portal_data.psicoTests`, pero ninguna pantalla de la Suite las mostraba. El reporte del proveedor migró como liga a
+  su portal, que pide su propia sesión.
+- **«No apto para el puesto»** no existía: sólo «Rechazado», escondido en «Otra etapa…» y sin motivo.
+
+### Solución
+
+- **Conversación con el bot** en la ficha, para quien gestiona reclutamiento (datos personales), cargada al pedirla:
+  postulante a la izquierda, bot a la derecha, los últimos 400 mensajes y cuántos hay en total.
+- **Filtro «Solo»** en Candidatos: Sin CV · Ya trabajó aquí · Familiar en la empresa. «Sin CV» pasa a «Todos en
+  proceso» porque «Postulados» deja fuera a quien no mandó CV.
+- **Entrevista STAR (la contesta el encargado)**: el mismo flujo, con su nombre y «Mandar al encargado por WhatsApp».
+- **Avisos** «Ya trabajó aquí» y «Familiar en la empresa» en la ficha (con lo que dijo) y en cada fila, con la regla de
+  Mega Talento: «no», «ninguno», «N/A»… no avisan, y vacío es «no se le preguntó».
+- **Psicométricas** en la ficha: se ven con su riesgo (alto si una sola prueba sale crítica) y se capturan o corrigen;
+  lo migrado aparece solo. El reporte del proveedor dice cuando abre su portal.
+- **«No apto para el puesto»** en la etapa de cada postulante: con motivo obligatorio lo pasa a Rechazado y no vuelve a
+  entrar (descartado del todo, decisión de David), y queda en su historia.
+
+### Implementada
+
+- Contrato (`hr-talent.contract.ts`): `hrDeclaroQueSi` (y su versión SQL), `hrDetalleRespuesta`, psicométricas
+  (`HR_INTEGRITEST`, `HR_STABILITEST`, `hrRiesgoPsicometrico`, `hrInterpretarHrAvatar`), `HrConversacionBotDto`,
+  `HR_NO_APTO_PREFIJO`; la fila suma `reingreso`, `familiar` y `no_apto` (opcionales).
+- Servidor: `GET candidates?aviso=sin_cv|reingreso|familiar`, `POST candidates/:id/not-fit`,
+  `PUT candidates/:id/psychometrics` y `GET candidates/:id/conversation` (los tres con HR_RECRUITMENT_GESTIONAR).
+  «No apto» usa la marca de no-vuelve-a-entrar que ya existía; las psicométricas, la llave de Mega Talento. Sin
+  migración.
+- Pantallas: `rh-candidatos.component.ts` y `rh-candidato-ficha.component.ts`.
+
+### Por qué así
+
+- **«No apto» reusa `no_rehire`** con su motivo marcado: así el aviso de reingreso por teléfono ya lo cacha si se vuelve
+  a postular, sin otra columna. La pantalla dice «No apto», no «No recontratable».
+- **La conversación sólo para quien gestiona**: trae familiares, sueldo y documentos. En Mega Talento el endpoint del
+  bot no pedía credencial; aquí pasa por el permiso.
+- **Sin «sin riesgo» inventado**: sin ninguna prueba capturada, la ficha dice «Sin resultados capturados».
+
+## RH.27.1 · Avanzar de etapa sin lo mínimo (2026-12-04)
+
+### Problema
+
+RH volvió a anotar «No dejar filtrar sin CV». En `RH.28.2` se había leído como un **filtro de lista** («muéstrame los
+que no tienen CV»), pero lo que pide es que **no se pase del filtro inicial a alguien sin CV**. La regla de «lo mínimo
+para avanzar» ya existía (`revisarAvance`), pero sólo la usaba el avance automático del cuestionario: cuando RH movía a
+alguien a mano, desde la ficha o desde «Hoy» («Le interesa», «Agendé entrevista», «Todo bien»), nada lo revisaba.
+
+### Solución
+
+**Avisar y confirmar, no bloquear** (decisión de David, 2026-12-04): quien trae el CV impreso no se queda atorado, pero
+nadie avanza sin CV por descuido, y si avanza queda escrito quién lo decidió.
+
+- **Ficha**: al «Pasar a…» o «Mover» hacia adelante sin lo mínimo, la ficha dice qué falta y ofrece «Pasarlo de todos
+  modos» o «Cancelar».
+- **Hoy**: lo que le falta se ve en la tarjeta **antes** de contestar. Si la respuesta lo pasaría de etapa, pregunta:
+  «Sólo anotar, sin moverlo» (guarda el contacto o la entrevista y se queda en su etapa), «Pasarlo de todos modos» o
+  «Cancelar». No se guarda nada hasta que RH decide.
+- **Regresar, rechazar o volver a Filtro Inicial** no preguntan nada.
+
+### Implementada
+
+- Dominio: `exigeMinimos(desde, hacia)` en `libs/hr/src/lib/talent/logic/avance.ts` (sólo cuando AVANZA más allá de
+  Filtro Inicial) + `revisarAvance` (sin CV, registro del bot a medias, banderas graves del dictamen).
+- Contrato: `HrMoverEtapaBody { stage, confirm? }`, `HR_AVANCE_SIN_MINIMOS`, `HrAvanceSinMinimosError`; «Hoy» suma
+  `faltan_para_avanzar`.
+- Servidor: `POST candidates/:id/stage` sin `confirm` → **409 `AVANCE_SIN_MINIMOS`** con `motivos` (no mueve nada); con
+  `confirm: true` mueve y deja la nota «Avanzó de etapa sin cumplir lo mínimo (lo decidió …)» en la misma transacción.
+  Sin migración y sin permiso nuevo (sigue HR_RECRUITMENT_GESTIONAR).
+- Pantallas: `rh-candidato-ficha.component.ts` y `rh-reclutamiento-hoy.component.ts`; la lógica de la tarjeta en
+  `hoy-formato.ts` (`etapaQueAvanza`, `conConfirmacion`, `sinAvanzar`).
+
+### Por qué así
+
+- **El servidor decide, la pantalla pregunta**: si sólo la pantalla revisara, cualquier otro camino a la API se lo
+  saltaría. Es el mismo patrón de «409 + confirmar» que ya usa el padrón de comisiones.
+- **Avisar en vez de bloquear**: el sistema no sabe si el CV llegó en papel; quien decide es quien puede explicar la
+  decisión, y la nota lo deja escrito.
+- **Hoy pregunta antes de guardar**: Hoy guarda en dos pasos (la nota y luego la etapa); si el segundo fallara después
+  del primero, el candidato quedaría a medias.
+- **Sin el dato, la tarjeta sigue funcionando** (`faltanParaAvanzar()`): en la validación visual del 4-dic, con
+  una API anterior a RH.27.1, la tarjeta de Hoy tronaba y desaparecían los botones para contestar. Si la API no manda
+  `faltan_para_avanzar`, Hoy contesta como antes; el servidor de RH.27.1 igual responde 409 si falta lo mínimo.

@@ -66,6 +66,146 @@ export interface HrCandidatoFilaDto {
   last_activity_at: string | null;
   deleted_at: string | null;
   deletion_reason: HrTalentMotivoPapelera | null;
+  /** `[RH.28.4]` Declaró que ya trabajó aquí (`hrDeclaroQueSi` sobre `rehire_note`). Opcional: una API anterior no lo trae. */
+  reingreso?: boolean;
+  /** `[RH.28.4]` Declaró un familiar o pareja trabajando aquí (`hrDeclaroQueSi` sobre `relative_in_company`). */
+  familiar?: boolean;
+  /** `[RH.28.6]` Lo marcaron «No apto para el puesto» (su marca de no-vuelve-a-entrar empieza con `HR_NO_APTO_PREFIJO`). */
+  no_apto?: boolean;
+}
+
+// ── `[RH.28.4]` ¿Ya trabajó aquí? ¿Familiar en la empresa? (regla de Mega Talento, `reingreso.model.ts`) ──────────
+
+/** Respuestas que significan «no» (la misma lista de Mega Talento y de su bot). */
+const HR_NEGACIONES = /^(no|nunca|ninguno|ninguna|n\/a|na|no aplica|jamas|jamás|es la primera)\b/;
+
+/**
+ * ¿Contestó que SÍ? Cualquier cosa que no sea una negación cuenta como sí, a propósito: el bot pide «dime en qué
+ * sucursal, qué puesto, quién era tu jefe» o «su nombre y parentesco», así que «Cajera» o «Juan, mi primo» son un sí.
+ * ⛔ Vacío NO es «no»: es «no se le preguntó» (la pregunta llegó después de muchos registros).
+ */
+export function hrDeclaroQueSi(valor: string | null | undefined): boolean {
+  const t = String(valor ?? '').trim().toLowerCase();
+  return !!t && !HR_NEGACIONES.test(t);
+}
+
+/** Lo que dijo, para mostrar: un «sí» a secas no aporta nada y se dice así, en vez de pintarlo como dato. */
+export function hrDetalleRespuesta(valor: string | null | undefined): string {
+  const t = String(valor ?? '').trim();
+  if (!t) return '';
+  return /^(s[ií]\.?|as[ií] es|correcto)$/i.test(t) ? 'Dijo que sí, sin dar detalles' : t;
+}
+
+/** La misma regla en SQL (columna como texto), para filtrar en la base sin traer todo. */
+export function hrDeclaroQueSiSql(columna: string): string {
+  return `(coalesce(btrim(${columna}), '') <> '' AND lower(btrim(${columna})) !~ '^(no|nunca|ninguno|ninguna|n/a|na|no aplica|jamas|jamás|es la primera)([^[:alnum:]]|$)')`;
+}
+
+// ── `[RH.28.6]` «No apto para el puesto»: descartado del todo (David, 2026-11-24) ────────────────────────────────
+
+/**
+ * Se guarda con la misma marca de «no vuelve a entrar» (así, si se vuelve a postular, el aviso por teléfono ya lo
+ * cacha), con este principio en el motivo para que la pantalla diga «No apto para el puesto» y no «No recontratable».
+ */
+export const HR_NO_APTO_PREFIJO = 'No apto para el puesto: ';
+
+export interface HrNoAptoBody { reason: string }
+
+// ── `[RH.27.1]` Avanzar sin lo mínimo (RH, 2026-12-04: «No dejar filtrar sin CV») ────────────────────────────────
+
+/**
+ * `POST …/candidates/:id/stage`. Si mueve a alguien HACIA ADELANTE y le falta lo mínimo (CV, registro completo, sin
+ * banderas graves), el servidor responde 409 con `code: HR_AVANCE_SIN_MINIMOS` y `motivos`; la pantalla se los enseña
+ * y, si RH decide pasarlo de todos modos, repite con `confirm: true` y queda una nota con su nombre.
+ */
+export interface HrMoverEtapaBody { stage: HrTalentEtapa; confirm?: boolean }
+
+export const HR_AVANCE_SIN_MINIMOS = 'AVANCE_SIN_MINIMOS';
+
+/** El cuerpo de ese 409: los motivos en palabras de RH. */
+export interface HrAvanceSinMinimosError { code: typeof HR_AVANCE_SIN_MINIMOS; message: string; motivos: string[] }
+
+// ── `[RH.28.5]` Psicométricas que RH captura (IntegriTEST · StabiliTEST · HR Avatar), como en Mega Talento ─────────
+
+export type HrIntegritest = 'recomendado' | 'aclaracion' | 'marginal' | 'no_recomendado' | 'sin_resultados';
+export type HrStabilitest = 'riesgo_bajo' | 'riesgo_alto' | 'sin_resultados';
+export type HrRiesgoPsico = 'sin_riesgo' | 'bajo_riesgo' | 'alto_riesgo';
+
+export const HR_INTEGRITEST: ReadonlyArray<{ key: HrIntegritest; label: string; tono: 'ok' | 'aviso' | 'mal' | 'gris' }> = [
+  { key: 'recomendado', label: 'Recomendado', tono: 'ok' },
+  { key: 'aclaracion', label: 'Se requiere aclaración', tono: 'aviso' },
+  { key: 'marginal', label: 'Marginal', tono: 'aviso' },
+  { key: 'no_recomendado', label: 'No recomendado', tono: 'mal' },
+  { key: 'sin_resultados', label: 'Sin resultados', tono: 'gris' },
+];
+export const HR_STABILITEST: ReadonlyArray<{ key: HrStabilitest; label: string; tono: 'ok' | 'aviso' | 'mal' | 'gris' }> = [
+  { key: 'riesgo_bajo', label: 'Riesgo bajo', tono: 'ok' },
+  { key: 'riesgo_alto', label: 'Riesgo alto', tono: 'mal' },
+  { key: 'sin_resultados', label: 'Sin resultados', tono: 'gris' },
+];
+
+/** Lo que se guarda en `portal_data.psicoTests` (la misma llave de Mega Talento: lo migrado se ve solo). */
+export interface HrPsicoTests {
+  integritest?: HrIntegritest | '' | null;
+  stabilitest?: HrStabilitest | '' | null;
+  hrAvatar?: number | null;
+  /** `[RH.28.5]` Quién y cuándo los capturó en la Suite. */
+  capturadoPor?: string | null;
+  capturadoEn?: string | null;
+}
+
+/** `PUT /hr/talent/candidates/:id/psychometrics` — `null` borra esa prueba; lo que no viene no cambia. */
+export interface HrPsicometricasBody {
+  integritest?: HrIntegritest | null;
+  stabilitest?: HrStabilitest | null;
+  hr_avatar?: number | null;
+}
+
+/** HR Avatar (0–100) en palabras, con las bandas de Mega Talento. */
+export function hrInterpretarHrAvatar(score: number | null | undefined): { label: string; tono: 'ok' | 'aviso' | 'mal' | 'gris' } {
+  if (score == null || !Number.isFinite(score)) return { label: 'Sin resultados', tono: 'gris' };
+  if (score >= 80) return { label: 'Alto', tono: 'ok' };
+  if (score >= 65) return { label: 'Medio-alto', tono: 'ok' };
+  if (score >= 50) return { label: 'Medio', tono: 'aviso' };
+  if (score >= 35) return { label: 'Marginal', tono: 'aviso' };
+  return { label: 'Bajo', tono: 'mal' };
+}
+
+/** El riesgo de las tres pruebas juntas (la regla de Mega Talento): una señal crítica basta para «alto». */
+export function hrRiesgoPsicometrico(t: HrPsicoTests | null | undefined): HrRiesgoPsico {
+  if (!t) return 'sin_riesgo';
+  if (t.integritest === 'no_recomendado' || t.stabilitest === 'riesgo_alto') return 'alto_riesgo';
+  if (typeof t.hrAvatar === 'number' && t.hrAvatar < 35) return 'alto_riesgo';
+  if (t.integritest === 'marginal' || t.integritest === 'aclaracion') return 'bajo_riesgo';
+  if (typeof t.hrAvatar === 'number' && t.hrAvatar < 65) return 'bajo_riesgo';
+  return 'sin_riesgo';
+}
+
+/** ¿Hay al menos una prueba con resultado real? Sin eso, «sin riesgo» sería un dato inventado. */
+export function hrPsicoCapturada(t: HrPsicoTests | null | undefined): boolean {
+  return !!t && (!!t.integritest || !!t.stabilitest || typeof t.hrAvatar === 'number');
+}
+
+// ── `[RH.28.1]` La conversación con el bot de reclutamiento ─────────────────────────────────────────────────────
+
+export interface HrMensajeBotDto {
+  id: string;
+  /** `in` = lo escribió el postulante; `out` = lo contestó el bot. */
+  direction: 'in' | 'out';
+  type: string;
+  body: string | null;
+  created_at: string;
+}
+
+/** `GET /hr/talent/candidates/:id/conversation` — sólo con HR_RECRUITMENT_GESTIONAR (datos personales). */
+export interface HrConversacionBotDto {
+  /** Los mensajes, del más viejo al más nuevo (los últimos `limite`). */
+  mensajes: HrMensajeBotDto[];
+  /** Cuántos hay en total con su teléfono: si pasa de `limite`, la pantalla lo dice. */
+  total: number;
+  limite: number;
+  /** Sin teléfono no hay con qué buscarlos: no es «no escribió». */
+  sin_telefono: boolean;
 }
 
 export interface HrCandidatosListaDto {

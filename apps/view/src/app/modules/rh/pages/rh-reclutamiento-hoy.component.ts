@@ -17,12 +17,13 @@ import { ReclutamientoService } from '../reclutamiento.service';
 import { rhError } from '../rh.service';
 import { etapaLabel, fechaHoraMx, telefono } from '../reclutamiento-formato';
 import {
-  HORAS_ENTREVISTA, INTENTOS_PARA_PREGUNTAR, MOTIVOS_CIERRE, TEXTO_PENDIENTE, diasParaAgendar, planDe, respuestasDe, resultadoDe,
+  HORAS_ENTREVISTA, INTENTOS_PARA_PREGUNTAR, MOTIVOS_CIERRE, TEXTO_PENDIENTE, conConfirmacion, diasParaAgendar, etapaQueAvanza, faltanParaAvanzar, planDe,
+  respuestasDe, resultadoDe, sinAvanzar,
   type Paso, type Respuesta, type RespuestaId,
 } from '../hoy-formato';
 
 type Modo = { tipo: 'lista' } | { tipo: 'tarjeta'; p: HrHoyPendienteId } | { tipo: 'fin'; p: HrHoyPendienteId };
-type Pregunta = null | 'agendar' | 'cerrar' | 'tercer';
+type Pregunta = null | 'agendar' | 'cerrar' | 'tercer' | 'minimos';
 
 /** Una respuesta ya contestada que todavía se puede deshacer (se guarda a los 5 s, o antes si se contesta otra). */
 interface PorGuardar { c: HrHoyCandidatoDto; p: HrHoyPendienteId; plan: Paso[]; resultado: string; timer: ReturnType<typeof setTimeout> }
@@ -115,6 +116,11 @@ const BLOQUEO_DOBLE_CLIC_MS = 450;
                     · {{ etapa(c.stage) }} · se postuló {{ fecha(c.created_at) }}{{ c.origin === 'whatsapp' ? ' por WhatsApp' : c.origin === 'web' ? ' por la página' : '' }}</p>
                 </header>
 
+                <!-- [RH.27.1] (RH, 2026-12-04: «No dejar filtrar sin CV») Lo que le falta se ve ANTES de contestar; lo decide el servidor. -->
+                @if (faltan(c).length) {
+                  <p class="hy-aviso" role="note"><b>Para pasar de etapa le falta:</b> {{ faltan(c).join(' ') }}</p>
+                }
+
                 @if (pendiente() === 'nuevos' || pendiente() === 'seguimiento') {
                   <dl class="hy-datos">
                     <div><dt>Puede empezar</dt><dd>{{ c.availability || '—' }}</dd></div>
@@ -162,6 +168,17 @@ const BLOQUEO_DOBLE_CLIC_MS = 450;
                       <div class="hy-fila">
                         @for (m of motivos; track m) { <p-button [label]="m" size="small" severity="secondary" [outlined]="true" (onClick)="cerrar(m)" /> }
                         <p-button label="Cancelar" size="small" [text]="true" severity="secondary" (onClick)="pregunta.set(null)" />
+                      </div>
+                    </div>
+                  }
+                  @case ('minimos') {
+                    <div class="hy-caja hy-caja-aviso" role="group" aria-label="Le falta lo mínimo para avanzar">
+                      <h4>Le falta lo mínimo para pasar a {{ etapa(etapaEnEspera() ?? c.stage) }}. ¿Qué hago?</h4>
+                      <p class="hy-nota">{{ faltan(c).join(' ') }} Si tienes una razón (por ejemplo, trajo su CV impreso), pásalo: queda anotado en su historia con tu nombre.</p>
+                      <div class="hy-fila">
+                        <p-button label="Sólo anotar, sin moverlo" (onClick)="resolverAvance(false)" />
+                        <p-button label="Pasarlo de todos modos" severity="secondary" [outlined]="true" (onClick)="resolverAvance(true)" />
+                        <p-button label="Cancelar" [text]="true" severity="secondary" (onClick)="pregunta.set(null)" />
                       </div>
                     </div>
                   }
@@ -505,8 +522,42 @@ export class RhReclutamientoHoyComponent implements OnInit, OnDestroy {
   private corto(c: HrHoyCandidatoDto): string { return (c.full_name || 'Sin nombre').split(/\s+/).slice(0, 2).join(' '); }
 
   private diferir(c: HrHoyCandidatoDto, r: RespuestaId, extra: { motivo?: string; cuando?: string } = {}): void {
-    const etiqueta: Record<string, string> = { interesa: 'le interesa', no_contesto: 'no contestó', agendo: 'entrevista agendada', cerrar: 'se cierra', exp_bien: 'expediente revisado' };
-    this.diferirPlan(c, planDe(r, c, extra), resultadoDe(r, c), `${this.corto(c)}: ${etiqueta[r] ?? 'anotado'}`);
+    const plan = planDe(r, c, extra);
+    // [RH.27.1] Si la respuesta lo pasa de etapa y le falta lo mínimo, primero se pregunta; nada se guarda todavía.
+    if (etapaQueAvanza(plan) && faltanParaAvanzar(c).length) {
+      this.enEspera = { r, extra };
+      this.pregunta.set('minimos');
+      return;
+    }
+    this.diferirPlan(c, plan, resultadoDe(r, c), `${this.corto(c)}: ${this.etiqueta(r)}`);
+  }
+
+  private etiqueta(r: RespuestaId): string {
+    const e: Record<string, string> = { interesa: 'le interesa', no_contesto: 'no contestó', agendo: 'entrevista agendada', cerrar: 'se cierra', exp_bien: 'expediente revisado' };
+    return e[r] ?? 'anotado';
+  }
+
+  /** `[RH.27.1]` La respuesta que espera la decisión de RH sobre los mínimos (se guarda al contestar). */
+  private enEspera: { r: RespuestaId; extra: { motivo?: string; cuando?: string } } | null = null;
+
+  /** La etapa a la que iba a pasar, para el título de la pregunta. */
+  /** [RH.27.1] Lo que le falta para avanzar (vacío si la API no lo manda). */
+  faltan(c: HrHoyCandidatoDto): string[] { return faltanParaAvanzar(c); }
+
+  etapaEnEspera(): string | null {
+    const c = this.actual();
+    return c && this.enEspera ? etapaQueAvanza(planDe(this.enEspera.r, c, this.enEspera.extra)) : null;
+  }
+
+  /** `[RH.27.1]` Pasarlo de todos modos (el servidor deja la nota) o sólo anotar lo demás, sin moverlo de etapa. */
+  resolverAvance(pasar: boolean): void {
+    const c = this.actual();
+    const x = this.enEspera;
+    this.enEspera = null;
+    if (!c || !x) { this.pregunta.set(null); return; }
+    const plan = planDe(x.r, c, x.extra);
+    if (pasar) this.diferirPlan(c, conConfirmacion(plan), resultadoDe(x.r, c), `${this.corto(c)}: ${this.etiqueta(x.r)} (sin lo mínimo, anotado)`);
+    else this.diferirPlan(c, sinAvanzar(plan), 'Anotados sin pasar de etapa (les falta lo mínimo)', `${this.corto(c)}: anotado, sigue en ${etapaLabel(c.stage)}`);
   }
 
   /**
@@ -550,7 +601,7 @@ export class RhReclutamientoHoyComponent implements OnInit, OnDestroy {
     try {
       for (const paso of g.plan) {
         if (paso.tipo === 'evento') await firstValueFrom(this.api.evento(g.c.id, paso.cuerpo));
-        else await firstValueFrom(this.api.moverEtapa(g.c.id, paso.stage));
+        else await firstValueFrom(this.api.moverEtapa(g.c.id, paso.stage, paso.confirm === true));
         hechos += 1;
       }
     } catch (e) {
