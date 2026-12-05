@@ -11,6 +11,9 @@ import * as ExcelJS from 'exceljs';
  *              rastreo, CLABE, RFC y referencia vienen DENTRO del concepto. No trae la cuenta.
  *   BBVA       `.exp` de texto con tabuladores, Latin-1, fecha «03-11-2026», del más nuevo al
  *              más viejo. No trae la cuenta.
+ *   BBVA .xlsx `[CB.100]` el HISTÓRICO («BBVA Histórico movimientos.xlsx», muestras del 2026-12-04):
+ *              trae la cuenta y un importe con signo, pero NO el saldo de cada renglón (ver
+ *              `leerBbvaHistorico`): su saldo se ancla al guardarlo (`anclaje-del-historico.ts`).
  *   BanBajío   `.xlsx` con 9 filas de encabezado y TOTALES DECLARADOS (n, cargos, abonos), del
  *              más nuevo al más viejo. Trae el número de cliente, no la cuenta.
  *   Banamex    CSV Latin-1 (muestra del 2026-11-10) con un resumen arriba: la cuenta, saldo inicial
@@ -102,6 +105,14 @@ export interface EstadoDeCuentaLeido {
   informativos?: RenglonNoLeido[];
   control: ControlDeSaldo | null;
   declarado: TotalesDeclarados | null;
+  /**
+   * `[CB.100]` El archivo NO imprime el saldo de cada renglón (el histórico .xlsx de BBVA). El `saldo_centavos` de cada
+   * movimiento es una cadena RELATIVA, calculada hacia atrás desde el saldo que el banco declara al bajarlo: sus
+   * diferencias sirven, su nivel no (medido: ese saldo incluye lo que el histórico deja fuera). Por eso `control` va
+   * `null` — una cadena calculada encadena siempre y no prueba nada — y quien guarda la ancla en un saldo impreso por
+   * el banco (`anclarHistorico`).
+   */
+  saldo_calculado?: { saldo_declarado_centavos: number | null; corte: string | null };
 }
 
 const MESES: Readonly<Record<string, string>> = {
@@ -137,7 +148,7 @@ function aTexto(buf: Buffer): string {
 export function describirArchivo(buf: Buffer): string {
   if (buf.length >= 4 && buf[0] === 0xd0 && buf[1] === 0xcf && buf[2] === 0x11 && buf[3] === 0xe0) return 'es un Excel viejo (.xls)';
   if (buf.length >= 4 && buf.subarray(0, 4).toString('latin1') === '%PDF') return 'es un PDF';
-  if (buf.length >= 2 && buf[0] === 0x50 && buf[1] === 0x4b) return 'es un Excel (.xlsx) sin la hoja de movimientos de BanBajío';
+  if (esZip(buf)) return 'es un Excel (.xlsx) que no es la consulta de BanBajío ni el histórico de BBVA';
   const primera = (lineas(aTexto(buf)).find((l) => l.trim() !== '') ?? '').replace(/[^\x20-\x7EÀ-ÿ]/g, ' ').trim();
   // La misma consulta de BanBajío bajada en .txt NO se lee a propósito (2026-11-10): escribe los
   // importes del concepto sin comas de miles («(3175.35)» contra «(3,175.35)» del .xlsx), así que
@@ -165,9 +176,15 @@ function partirCsv(linea: string): string[] {
   return out;
 }
 
-/** Reconoce el banco por el contenido, no por el nombre del archivo (el de BBVA se llama `3TI51PYJ.exp`). */
+/** zip = .xlsx: BanBajío o el histórico de BBVA. Cuál, sólo lo dice el contenido: hay que abrir el libro (`leerExcel`). */
+const esZip = (buf: Buffer) => buf.length >= 2 && buf[0] === 0x50 && buf[1] === 0x4b;
+
+/**
+ * Reconoce el banco de un archivo de TEXTO por el contenido, no por el nombre (el de BBVA se llama `3TI51PYJ.exp`).
+ * Un .xlsx no se reconoce por sus primeros bytes: aquí da `null` y lo resuelve `leerExcel` abriéndolo.
+ */
 export function detectarBanco(buf: Buffer): Banco | null {
-  if (buf.length >= 2 && buf[0] === 0x50 && buf[1] === 0x4b) return 'banbajio'; // zip = .xlsx
+  if (esZip(buf)) return null;
   const primera = lineas(aTexto(buf)).find((l) => l.trim() !== '') ?? '';
   const u = primera.toUpperCase();
   if (u.startsWith('CUENTA,FECHA,HORA') && u.includes('CLAVE DE RASTREO')) return 'santander';
@@ -326,9 +343,124 @@ function leerBbva(buf: Buffer): Omit<EstadoDeCuentaLeido, 'control'> {
   return { banco: 'bbva', cuenta: null, cliente: null, movimientos, no_leidos, declarado: null };
 }
 
-async function leerBanBajio(buf: Buffer): Promise<Omit<EstadoDeCuentaLeido, 'control'>> {
+/** El texto CRUDO de una celda de ExcelJS (texto enriquecido incluido), sin recortar: hay columnas de ancho fijo. */
+const crudo = (x: any): string => (x && typeof x === 'object' && 'richText' in x ? x.richText.map((t: any) => t.text).join('') : x instanceof Date ? x.toISOString() : String(x ?? ''));
+
+/**
+ * `[CB.100]` El concepto del histórico, armado como lo escribe el `.exp` del mismo banco: «TEXTO/REFERENCIA CONCEPTO».
+ * «Descripción» es de ancho fijo (25 de texto + la referencia, que conserva su espacio inicial: «PAGO CUENTA DE
+ * TERCERO/ 0058327756») y «Concepto» termina en un código de 3 que el `.exp` no escribe («… VENTA            V44»;
+ * sólo el código, «C02», cuando no hay texto). Medido con las tres descargas del 2026-12-04 contra sus `.exp`
+ * guardados: 1,996 de 1,998 renglones casados dan el mismo texto; los otros 2 traen en el `.exp` algo que el
+ * histórico no tiene («…COMP SPEI 7875APR…», y una coma que el histórico cambió por espacio).
+ */
+export function conceptoBbvaHistorico(concepto: string, descripcion: string): string {
+  const d = descripcion.replace(/\s+$/, '');
+  const c = concepto.replace(/\s+$/, '');
+  const resto = c.length > 3 ? c.slice(0, -3) : '';
+  return limpio(`${d.slice(0, 25).trimEnd()}/${d.slice(25)}${resto.trim() ? ` ${resto}` : ''}`);
+}
+
+const DDMMYYYY = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+
+/** La fila del encabezado del histórico de BBVA en esa hoja, o 0 si la hoja no lo es. */
+function encabezadoBbvaHistorico(ws: ExcelJS.Worksheet): number {
+  let esBbva = false;
+  for (let r = 1; r <= Math.min(30, ws.rowCount); r++) {
+    const u = (ws.getRow(r).values as any[]).slice(1).map((x) => limpio(crudo(x)).toUpperCase());
+    const b = u.indexOf('BANCO');
+    if (b >= 0 && u.slice(b + 1).some((x) => x.includes('BBVA'))) esBbva = true;
+    if (esBbva && (u.includes('FECHA DE OPERACIÓN') || u.includes('FECHA DE OPERACION')) && u.includes('IMPORTE')) return r;
+  }
+  return 0;
+}
+
+/**
+ * `[CB.100]` El HISTÓRICO de BBVA en Excel (hoja «Historico»; muestras reales del 2026-12-04, tres cuentas, del 20-oct
+ * al 02-dic). Arriba, etiqueta y valor: Titular, **Cuenta** (18 dígitos: plaza + los 10 de la cuenta, que terminan en
+ * el `account_label`), Divisa, Banco, **Saldo final contable** («40938.29 MXN», al momento de bajarlo), Periodo y la
+ * fecha y hora de la consulta. Después «Fecha de operación · Concepto · Descripción · Importe», del más nuevo al más
+ * viejo, todo como texto: «02/12/2026», importe con signo y moneda («-1029.73 MXN»).
+ *
+ * ⛔ NO trae el saldo de cada renglón. Medido contra los `.exp` guardados de las mismas cuentas: hasta el 24-nov el
+ * histórico casa con ellos renglón por renglón; **desde el 25-nov deja fuera SPEI** (15, 23 y 2 por cuenta), y su
+ * saldo final contable incluye esos y lo posterior a su último renglón. Encadenar hacia atrás desde
+ * ese saldo erraba por millones en BBVA 5712. Por eso el saldo sale como cadena relativa y se declara
+ * (`saldo_calculado`); el nivel lo pone quien guarda, anclándolo en el banco.
+ */
+function leerBbvaHistorico(ws: ExcelJS.Worksheet, hRow: number): Omit<EstadoDeCuentaLeido, 'control'> {
+  const filaDe = (r: number) => (ws.getRow(r).values as any[]).slice(1);
+  // El valor de una etiqueta de arriba está en la siguiente celda con contenido.
+  const etiqueta = (nombre: string): string | null => {
+    for (let r = 1; r < hRow; r++) {
+      const f = filaDe(r);
+      const i = f.findIndex((x) => limpio(crudo(x)).toUpperCase() === nombre);
+      if (i >= 0) {
+        const v = f.slice(i + 1).find((x) => limpio(crudo(x)) !== '');
+        return v === undefined ? null : limpio(crudo(v));
+      }
+    }
+    return null;
+  };
+  const conMoneda = (x: unknown): number | null => (typeof x === 'number' ? aCentavos(x) : aCentavos(crudo(x).replace(/\s*MXN\s*/i, '')));
+  const cuenta = oNulo((etiqueta('CUENTA') ?? '').replace(/\D/g, ''));
+  const saldoTxt = etiqueta('SALDO FINAL CONTABLE');
+  const declarado = saldoTxt === null ? null : conMoneda(saldoTxt);
+  const corte = etiqueta('FECHA');
+
+  const enc = filaDe(hRow).map((x) => limpio(crudo(x)).toUpperCase());
+  const col = (...nombres: string[]) => nombres.map((n) => enc.indexOf(n)).find((i) => i >= 0) ?? -1;
+  const c = { fecha: col('FECHA DE OPERACIÓN', 'FECHA DE OPERACION'), concepto: col('CONCEPTO'), desc: col('DESCRIPCIÓN', 'DESCRIPCION'), importe: col('IMPORTE') };
+
+  const delArchivo: MovimientoBanco[] = [];
+  const no_leidos: RenglonNoLeido[] = [];
+  const informativos: RenglonNoLeido[] = [];
+  for (let r = hRow + 1; r <= ws.rowCount; r++) {
+    const f = filaDe(r);
+    if (f.every((x) => limpio(crudo(x)) === '')) continue;
+    const texto = [c.fecha, c.concepto, c.desc, c.importe].map((i) => limpio(crudo(f[i]))).join(' | ');
+    const fe = f[c.fecha];
+    const m = fe instanceof Date ? null : limpio(crudo(fe)).match(DDMMYYYY);
+    const fecha = fe instanceof Date ? fe.toISOString().slice(0, 10) : m ? `${m[3]}-${m[2]}-${m[1]}` : null;
+    const imp = conMoneda(f[c.importe]);
+    if (!fecha || imp === null) { no_leidos.push({ linea: r, motivo: 'fecha o importe ilegible', texto }); continue; }
+    if (imp === 0) { informativos.push({ linea: r, motivo: 'renglón de $0.00', texto }); continue; }
+    const concepto = conceptoBbvaHistorico(crudo(f[c.concepto]), crudo(f[c.desc]));
+    delArchivo.push({
+      linea: r, fecha, hora: null, concepto,
+      cargo_centavos: imp < 0 ? -imp : 0, abono_centavos: imp > 0 ? imp : 0, saldo_centavos: 0,
+      // La misma referencia que saca el lector del `.exp`, del mismo texto.
+      referencia: oNulo((concepto.match(/\/(\S+)/)?.[1] ?? '')),
+      clave_rastreo: null, contraparte_cuenta: null, contraparte_rfc: null, contraparte_nombre: null,
+      texto_original: texto,
+    });
+  }
+  // Del más nuevo al más viejo (así viene; si viniera al revés lo dicen las fechas). Dentro del día, el orden del archivo.
+  const nuevoAViejo = delArchivo.length < 2 || delArchivo[0].fecha >= delArchivo[delArchivo.length - 1].fecha;
+  const cronologico = nuevoAViejo ? [...delArchivo].reverse() : delArchivo;
+  let saldo = declarado ?? 0;
+  for (let k = cronologico.length - 1; k >= 0; k--) {
+    cronologico[k].saldo_centavos = saldo;
+    saldo = saldo - cronologico[k].abono_centavos + cronologico[k].cargo_centavos;
+  }
+  return {
+    banco: 'bbva', cuenta, cliente: null, movimientos: cronologico, no_leidos, informativos, declarado: null,
+    saldo_calculado: { saldo_declarado_centavos: declarado, corte },
+  };
+}
+
+/** Un .xlsx: el histórico de BBVA si alguna hoja lo es; si no, la consulta de BanBajío (que reporta lo que no entienda). */
+async function leerExcel(buf: Buffer): Promise<Omit<EstadoDeCuentaLeido, 'control'>> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf as any);
+  for (const ws of wb.worksheets) {
+    const h = encabezadoBbvaHistorico(ws);
+    if (h) return leerBbvaHistorico(ws, h);
+  }
+  return leerBanBajio(wb);
+}
+
+function leerBanBajio(wb: ExcelJS.Workbook): Omit<EstadoDeCuentaLeido, 'control'> {
   const ws = wb.worksheets[0];
   const texto = (x: any): string => limpio(x && typeof x === 'object' && 'richText' in x ? x.richText.map((t: any) => t.text).join('') : x);
   const valores = (r: number) => (ws.getRow(r).values as any[]).slice(1);
@@ -513,18 +645,26 @@ export function controlarSaldo(movimientos: MovimientoBanco[]): { movimientos: M
   };
 }
 
+/** Los lectores de archivos de texto; los .xlsx van por `leerExcel`. */
+const LECTOR_DE_TEXTO: Partial<Record<Banco, (buf: Buffer) => Omit<EstadoDeCuentaLeido, 'control'>>> = {
+  santander: leerSantander, banorte: leerBanorte, bbva: leerBbva, banamex: leerBanamex,
+};
+
 /**
  * Lee un estado de cuenta descargado de la banca. `null` si el formato no es de ningún banco
  * conocido: quien sube recibe «formato no reconocido», nunca un estado de cuenta vacío.
  */
 export async function leerEstadoDeCuenta(buf: Buffer): Promise<EstadoDeCuentaLeido | null> {
-  const banco = detectarBanco(buf);
-  if (!banco) return null;
-  const leido = banco === 'santander' ? leerSantander(buf)
-    : banco === 'banorte' ? leerBanorte(buf)
-      : banco === 'bbva' ? leerBbva(buf)
-        : banco === 'banamex' ? leerBanamex(buf)
-          : await leerBanBajio(buf);
+  let leido: Omit<EstadoDeCuentaLeido, 'control'>;
+  if (esZip(buf)) leido = await leerExcel(buf);
+  else {
+    const banco = detectarBanco(buf);
+    const lector = banco ? LECTOR_DE_TEXTO[banco] : undefined;
+    if (!lector) return null;
+    leido = lector(buf);
+  }
+  // [CB.100] Sin saldo impreso por renglón no hay control del archivo: una cadena calculada encadena siempre.
+  if (leido.saldo_calculado) return { ...leido, control: null };
   const { movimientos, control } = controlarSaldo(leido.movimientos);
   const declarado = leido.declarado;
   if (declarado && control && (declarado.movimientos !== null || declarado.cargos_centavos !== null || declarado.abonos_centavos !== null)) {

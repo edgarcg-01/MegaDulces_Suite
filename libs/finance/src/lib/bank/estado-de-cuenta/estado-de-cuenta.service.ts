@@ -6,7 +6,7 @@ import { describirArchivo, describirNoLeidos, leerEstadoDeCuenta, type Banco, ty
 import { saldosConocidos } from './saldo-conocido.query';
 import { compararContraElLibro, type ClasificarSinLibro, type CuentaContraElLibro, type RenglonComparable, type SucursalesContraElLibro } from './contra-el-libro';
 import { cuadreDeLaDescarga, type CuadreDeLaDescarga } from './cuadre-de-la-descarga';
-import { cuadresDeLaDescarga } from './cuadre-de-cuentas.query';
+import { cuadresDeLaDescarga, testigoDeEntrada } from './cuadre-de-cuentas.query';
 import { probarCuentasPorCadena, type ArchivoEnCadena, type ComoSeComproboLaCuenta } from './cadena-de-la-cuenta';
 import { leerLigasDelLibro, religarAlBanco, type Religado } from './religar';
 import { clasificarRenglon } from './clasificador';
@@ -16,6 +16,7 @@ import { avisarBancos } from '../aviso-bancos';
 import { refrescarEncabezadosDelBanco } from './encabezado-del-banco';
 import { columnasDelDocumento } from './motor-de-categoria.aplicar';
 import { completaElConcepto, huellaDe, huellaGuardada, marcarYaCargados, type RenglonGuardado } from './renglones-repetidos';
+import { anclarHistorico, type HistoricoAnclado } from './anclaje-del-historico';
 
 /**
  * `[CB.58]` Subir el estado de cuenta descargado de la banca, en dos pasos: REVISAR (no escribe)
@@ -78,6 +79,8 @@ export interface RevisionEstadoDeCuenta {
   no_leidos: { linea: number; motivo: string }[];
   /** Si hay motivos, `confirmar` se niega. Cada motivo es una frase para la pantalla. */
   motivos_bloqueo: string[];
+  /** `[CB.100]` Lo que la persona debe saber y no bloquea (p. ej. con qué se ancló el saldo y qué omite el archivo). */
+  avisos: string[];
   puede_confirmar: boolean;
   /** Este MISMO archivo (por su sha1) ya se guardó: confirmar no escribe nada nuevo. */
   ya_subido: { archivo_id: string; subido_el: string; subido_por: string | null } | null;
@@ -142,6 +145,32 @@ export class EstadoDeCuentaService {
     return (await saldosConocidos(trx, [cuentaId], antesDe)).get(cuentaId)?.saldo ?? null;
   }
 
+  /**
+   * `[CB.100]` Un archivo sin saldo por renglón (el histórico .xlsx de BBVA) se ancla en la descarga del banco ya
+   * guardada de la cuenta: el saldo con que abre el archivo que trae su día más viejo, lo guardado en los días que
+   * trae el histórico y el cierre del libro antes de lo que entraría. La regla vive en `anclarHistorico`.
+   */
+  private async anclarHistoricoEn(trx: Knex.Transaction, cuentaId: string, movimientos: readonly MovimientoBanco[]): Promise<HistoricoAnclado> {
+    const fechas = movimientos.map((m) => m.fecha).sort();
+    const desde = fechas[0], hasta = fechas[fechas.length - 1];
+    const primero = await trx('finance.bank_statement_lines as l').join('finance.bank_statement_files as f', 'f.id', 'l.file_id')
+      .where('l.bank_account_id', cuentaId).orderBy([{ column: 'l.movement_date' }, { column: 'f.created_at' }])
+      .first(trx.raw("to_char(l.movement_date, 'YYYY-MM-DD') as fecha"), 'f.opening_balance', 'f.file_name', 'f.balance_ok') as
+      { fecha: string; opening_balance: string; file_name: string | null; balance_ok: boolean } | undefined;
+    const ultimo = await trx('finance.bank_statement_lines').where({ bank_account_id: cuentaId })
+      .first(trx.raw("to_char(max(movement_date), 'YYYY-MM-DD') as fecha")) as { fecha: string | null } | undefined;
+    const guardados = (await trx('finance.bank_statement_lines').where({ bank_account_id: cuentaId }).whereBetween('movement_date', [desde, hasta])
+      .select(trx.raw("to_char(movement_date, 'YYYY-MM-DD') as fecha"), 'amount_in', 'amount_out'))
+      .map((g: { fecha: string; amount_in: string; amount_out: string }) => ({ fecha: g.fecha, abono_centavos: Math.round(Number(g.amount_in) * 100), cargo_centavos: Math.round(Number(g.amount_out) * 100) }));
+    const ancla = primero ? { fecha: primero.fecha, saldo_centavos: Math.round(Number(primero.opening_balance) * 100), archivo: primero.file_name, cuadra: primero.balance_ok === true } : null;
+    // El testigo de la entrada: el cierre de la cuenta antes del primer día que entraría (sólo si algo entra).
+    const testigo = ancla && desde < ancla.fecha ? await testigoDeEntrada(trx, cuentaId, desde) : null;
+    return anclarHistorico({
+      movimientos, guardados, ancla, ultimo_guardado: ultimo?.fecha ?? null,
+      testigo: testigo ? { fecha: testigo.fecha, saldo_centavos: Math.round(testigo.saldo * 100) } : null,
+    });
+  }
+
   private async revisarEn(trx: Knex.Transaction, leido: EstadoDeCuentaLeido, body: SubirEstadoDeCuentaBody, sha1: string): Promise<RevisionEstadoDeCuenta & { _lineas: LineaRevisada[] }> {
     const motivos: string[] = [];
     const ctl = leido.control;
@@ -194,8 +223,13 @@ export class EstadoDeCuentaService {
     const futuros = leido.movimientos.filter((m) => m.fecha > hoy).length;
     if (futuros) motivos.push(`${futuros} movimiento(s) con fecha posterior a hoy`);
 
-    const lineas: LineaRevisada[] = cuenta ? leido.movimientos.map((m) => ({ m, llave: llaveDeLinea(cuenta!.id, m), existe: false, mismo_que: null })) : [];
-    if (cuenta && lineas.length) {
+    // [CB.100] Sin saldo por renglón (el histórico .xlsx de BBVA): entra sólo lo que ancla la descarga del banco guardada.
+    const anclado = leido.saldo_calculado && cuenta && leido.movimientos.length ? await this.anclarHistoricoEn(trx, cuenta.id, leido.movimientos) : null;
+    if (anclado) motivos.push(...anclado.motivos);
+
+    const lineas: LineaRevisada[] = !cuenta ? []
+      : (anclado ? anclado.nuevos : leido.movimientos).map((m) => ({ m, llave: llaveDeLinea(cuenta!.id, m), existe: false, mismo_que: null }));
+    if (cuenta && lineas.length && !anclado) {
       // [BFU.3.4] Ya está guardado si casa por llave (mismo texto) o por huella (día, cargo, abono y saldo): BBVA
       // completa después la referencia de los depósitos y el mismo renglón llega con otro concepto.
       const fechas = lineas.map((l) => l.m.fecha).sort();
@@ -208,19 +242,26 @@ export class EstadoDeCuentaService {
       const marcas = marcarYaCargados(lineas.map((l) => ({ llave: l.llave, concepto: l.m.concepto, huella: huellaDe(l.m) })), guardados);
       lineas.forEach((l, i) => { l.existe = marcas[i].existe; l.mismo_que = marcas[i].mismo_que; });
     }
-    const yaCargados = lineas.filter((l) => l.existe).length;
+    const yaCargados = anclado ? anclado.ya_cargados : lineas.filter((l) => l.existe).length;
     const previo = await trx('finance.bank_statement_files').where({ file_sha1: sha1 }).first('id', 'created_at', 'created_by');
+    // [CB.100] Del histórico, el archivo guardado describe SÓLO lo que entra: su rango, saldos y totales son los de lo
+    // anclado (lo demás ya lo describe la descarga .exp). Así el cuadre entre archivos lo encadena con la descarga.
+    const entra = anclado?.nuevos ?? [];
+    const suma = (k: 'abono_centavos' | 'cargo_centavos') => pesos(entra.reduce((s, m) => s + m[k], 0));
 
     return {
       banco: leido.banco, archivo: body.file_name ?? null, cuenta_en_archivo: leido.cuenta, cliente_en_archivo: leido.cliente,
-      cuenta, como_se_fijo: como, candidatas, desde, hasta,
-      movimientos: leido.movimientos.length, nuevos: lineas.length ? lineas.length - yaCargados : 0, ya_cargados: yaCargados,
-      saldo_inicial: inicial, saldo_final: ctl ? pesos(ctl.saldo_final_centavos) : null,
-      total_abonos: ctl ? pesos(ctl.abonos_centavos) : 0, total_cargos: ctl ? pesos(ctl.cargos_centavos) : 0,
-      cuadra: !!ctl?.cuadra, eslabones_rotos: ctl?.eslabones_rotos ?? [],
+      cuenta, como_se_fijo: como, candidatas,
+      desde: entra.length ? entra[0].fecha : desde, hasta: entra.length ? entra[entra.length - 1].fecha : hasta,
+      movimientos: leido.movimientos.length, nuevos: anclado ? entra.length : lineas.length ? lineas.length - yaCargados : 0, ya_cargados: yaCargados,
+      saldo_inicial: anclado ? (anclado.abre_centavos === null ? null : pesos(anclado.abre_centavos)) : inicial,
+      saldo_final: anclado ? (anclado.cierra_centavos === null ? null : pesos(anclado.cierra_centavos)) : ctl ? pesos(ctl.saldo_final_centavos) : null,
+      total_abonos: anclado ? suma('abono_centavos') : ctl ? pesos(ctl.abonos_centavos) : 0,
+      total_cargos: anclado ? suma('cargo_centavos') : ctl ? pesos(ctl.cargos_centavos) : 0,
+      cuadra: anclado ? anclado.cuadra : !!ctl?.cuadra, eslabones_rotos: ctl?.eslabones_rotos ?? [],
       totales_declarados_coinciden: leido.declarado?.coinciden ?? null,
       no_leidos: leido.no_leidos.map(({ linea, motivo }) => ({ linea, motivo })),
-      motivos_bloqueo: motivos, puede_confirmar: motivos.length === 0 && !!cuenta && !!como,
+      motivos_bloqueo: motivos, avisos: anclado?.avisos ?? [], puede_confirmar: motivos.length === 0 && !!cuenta && !!como,
       ya_subido: previo ? { archivo_id: previo.id, subido_el: new Date(previo.created_at).toISOString(), subido_por: previo.created_by ?? null } : null,
       _lineas: lineas,
     };

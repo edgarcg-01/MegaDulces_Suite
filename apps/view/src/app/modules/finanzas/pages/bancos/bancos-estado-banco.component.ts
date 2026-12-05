@@ -162,7 +162,7 @@ export interface Veredicto { tono: 'ok' | 'warn' | 'bad' | 'muted'; icono: strin
         @if (puedeSubir()) {
           <div class="eb-soltar" [class.encima]="encima()">
             <i class="pi pi-cloud-upload" aria-hidden="true"></i>
-            <span>Arrastra aquí una o varias descargas: Santander, Banorte y Banamex (CSV), BBVA (.exp), BanBajío (Excel)</span>
+            <span>Arrastra aquí una o varias descargas: Santander, Banorte y Banamex (CSV), BBVA (.exp o histórico en Excel), BanBajío (Excel)</span>
             <input #elegir type="file" multiple accept=".csv,.exp,.txt,.xlsx" hidden (change)="alElegir($event)">
             <button pButton type="button" class="p-button-sm p-button-text eb-elegir" (click)="elegir.click()">
               <span class="p-button-label">Elegir archivos</span></button>
@@ -197,6 +197,8 @@ export interface Veredicto { tono: 'ok' | 'warn' | 'bad' | 'muted'; icono: strin
                   <td class="comm-num mono">@if (a.revision?.saldo_inicial !== null && a.revision) { {{ num(a.revision.saldo_inicial) | currency:'MXN':'symbol-narrow':'1.2-2' }} → {{ num(a.revision.saldo_final) | currency:'MXN':'symbol-narrow':'1.2-2' }} }</td>
                   <td class="eb-estado">
                     <span [class]="'eb-v eb-v--' + veredicto(a).tono"><i [class]="'pi ' + veredicto(a).icono" aria-hidden="true"></i> {{ veredicto(a).texto }}</span>
+                    <!-- [CB.100] Lo que no bloquea y hay que saber: con qué se ancló el saldo, qué omite el archivo. -->
+                    @for (av of a.revision?.avisos ?? []; track av) { <span class="eb-aviso">{{ av }}</span> }
                     @if (a.estado === 'leido' && a.revision?.como_se_fijo === 'sin_testigo' && a.revision?.puede_confirmar && !a.revision?.ya_subido) {
                       <label class="eb-acepto"><p-checkbox [binary]="true" [ngModel]="a.aceptado" (ngModelChange)="aceptar(a, $event)" [inputId]="'eb-acepto-' + a.id" />
                         <span>Confirmo que es de {{ a.revision?.cuenta?.alias }}</span></label>
@@ -365,6 +367,7 @@ export interface Veredicto { tono: 'ok' | 'warn' | 'bad' | 'muted'; icono: strin
     .eb-v--warn { color: var(--warn-soft-fg); }
     .eb-v--bad { color: var(--bad-fg); }
     .eb-v--muted { color: var(--text-muted); font-weight: 400; }
+    .eb-aviso { display: block; margin-top: var(--sp-1); max-width: 28rem; font-size: var(--fs-xs); color: var(--text-muted); }
     .eb-acepto { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-xs); color: var(--text-main); cursor: pointer; }
     .eb-leyenda { margin: 0; padding: var(--sp-2) var(--sp-3) 0; font-size: var(--fs-xs); color: var(--text-muted); }
     .eb-sec { margin: var(--sp-3) 0 var(--sp-1); padding: 0 var(--sp-3); font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }

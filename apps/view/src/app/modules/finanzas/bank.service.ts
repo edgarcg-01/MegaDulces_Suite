@@ -482,6 +482,8 @@ export interface RevisionEstadoBanco {
   no_leidos: { linea: number; motivo: string }[];
   motivos_bloqueo: string[]; puede_confirmar: boolean;
   ya_subido: { archivo_id: string; subido_el: string; subido_por: string | null } | null;
+  /** [CB.100] Lo que no bloquea y hay que saber (p. ej. con qué se ancló el saldo del histórico de BBVA). Falta en una API anterior. */
+  avisos?: string[];
 }
 export interface ArchivoEstadoBanco {
   id: string; bank: string; alias: string | null; account_label: string; file_name: string | null;
