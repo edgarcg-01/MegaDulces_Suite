@@ -112,6 +112,10 @@ export interface DiaPropuesta {
    * `null` es el caso normal. Cuando los hay y el día es ANTERIOR al corte de su cuenta, frenan el día
    * (siguen siendo atraso de Finanzas); cuando es POSTERIOR, el día se escribe igual y estos folios son
    * **la anomalía que se reporta**, con nombre, en la bitácora — no un silencio.
+   *
+   * ⛔ `[CB.62.36c]` **Lleva SÓLO lo que no escribió la Suite** (sin marca `SUITE SG-` en `kdm1.c26`). Un
+   * documento nuestro de un intento anterior frena el día igual que antes, pero no se publica acá: decirle
+   * «Finanzas capturó» a un folio propio es afirmar lo que no es.
    */
   ajenos_del_dia: string[] | null;
   /**
@@ -197,8 +201,15 @@ type Db = Knex | Knex.Transaction;
  *   3. Finanzas tiene CUALQUIER solicitud o gasto a un banco de esa sucursal fechado ese día, aunque no case → `parcial`.
  * `null` = ningún candado lo frena.
  */
+export interface CapturaDelDia {
+  /** Cómo se nombra el documento en un motivo o en la bitácora: `solicitud 0000334 ($745.30)`. */
+  etiqueta: string;
+  /** `[CB.62.36c]` `true` si lo escribió la Suite (marca `SUITE SG-` en `kdm1.c26`). Lo que no lleva marca es de Finanzas. */
+  propia: boolean;
+}
+
 export function candadosDelDia(
-  cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_pago' | 'kepler_gasto'>[], capturasDelDia: readonly string[],
+  cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_pago' | 'kepler_gasto'>[], capturasDelDia: readonly CapturaDelDia[],
 ): { estado: 'ya_en_kepler' | 'parcial'; motivos: string[]; soloPorFecha?: true } | null {
   const capturados = cargos.filter((c) => c.kepler_pago).length;
   const comisiones = cargos.filter((c) => c.tipo === 'comision');
@@ -220,10 +231,21 @@ export function candadosDelDia(
   // «el día está tomado», es **una anomalía que se reporta** (D3: «finanzas ya no se encarga de esto, sólo
   // observa»). Por eso sale marcado: quien conozca la fecha de corte de la cuenta decide si frena.
   if (capturasDelDia.length) {
-    return {
-      estado: 'parcial', soloPorFecha: true,
-      motivos: [`Finanzas ya tiene de ese día ${capturasDelDia.join(', ')} con otros importes: se revisa, no se escribe encima`],
-    };
+    // ⛔⛔ `[CB.62.36c]` **El documento de ese día puede ser NUESTRO, y decirle «de Finanzas» es afirmar lo
+    // que no es** (Ley 0). Pasa en el único camino que reintenta: la Suite escribe la solicitud, el gasto
+    // falla, y al siguiente intento su propia solicitud aparece en esta lista. *Medido en prod el
+    // 2026-12-05: la 02 del 31-oct lleva 3 documentos `GB004` de esa fecha —`gasto 0000276` y
+    // `solicitud 0000334` de Finanzas, y `solicitud 0000398` ($586.13) de la **Suite**— y ese día sigue en
+    // `reintento` esperando el GRANT: el día que entre, el motivo y la nota habrían nombrado la nuestra
+    // como de Finanzas.* El freno NO cambia (quien tenga documentos de ese día frena igual, propios o no);
+    // lo que cambia es que cada folio se atribuye a quien lo escribió.
+    const ajenas = capturasDelDia.filter((c) => !c.propia).map((c) => c.etiqueta);
+    const propias = capturasDelDia.filter((c) => c.propia).map((c) => c.etiqueta);
+    const partes = [
+      ajenas.length ? `Finanzas ya tiene de ese día ${ajenas.join(', ')} con otros importes` : null,
+      propias.length ? `la Suite ya escribió de ese día ${propias.join(', ')}` : null,
+    ].filter((x): x is string => Boolean(x));
+    return { estado: 'parcial', soloPorFecha: true, motivos: [`${partes.join(' · ')}: se revisa, no se escribe encima`] };
   }
   return null;
 }
@@ -494,10 +516,10 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   // sucursal fechado ese día de venta, aunque sus importes no casen (Yurécuaro 4-nov: la Suite suma $17.83 y
   // Finanzas tiene un gasto de ese día por $17.32) o el ODS no traiga sus renglones (`kdm6`): se revisa, no se escribe.
   const diasVenta = grupos.map((g) => g.diaVenta).sort();
-  const capturas: { sucursal: string; folio: string; fecha: string; total: number; cuenta: string | null; importe: number | null; acreedor: string }[] = !grupos.length ? [] : (await db.raw(`
+  const capturas: { sucursal: string; folio: string; fecha: string; total: number; cuenta: string | null; importe: number | null; acreedor: string; marca: string }[] = !grupos.length ? [] : (await db.raw(`
     SELECT m.sucursal, (CASE m.c4 WHEN 10 THEN 'gasto ' ELSE 'solicitud ' END) || btrim(m.c6) AS folio,
            to_char(m.c9, 'YYYY-MM-DD') AS fecha, m.c16::float AS total, btrim(d.c8) AS cuenta, d.c11::float AS importe,
-           btrim(m.c10) AS acreedor
+           btrim(m.c10) AS acreedor, coalesce(btrim(m.c26), '') AS marca
       FROM kepler_ods.kdm1 m
       LEFT JOIN kepler_ods.kdm6 d ON d.sucursal = m.sucursal AND d.c2 = m.c2 AND d.c3 = m.c3 AND d.c4 = m.c4 AND d.c5 = m.c5 AND d.c6 = m.c6
      WHERE m.c2 = 'X' AND m.c3 = 'A' AND m.c4 IN (10, 15) AND m.c43 <> 'C' AND btrim(m.c10) LIKE 'GB%'
@@ -511,10 +533,13 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   // de la cuenta 7744, acreedor `GB001`, y cuyo propio día ya estaba `lista`. **$12,150.81 frenados por
   // documentos que no podían ser su duplicado**: la cuenta por pagar es POR ACREEDOR, así que un gasto a
   // `GB001` no puede duplicar uno a `GB004`. La consulta ya filtraba `c10 LIKE 'GB%'`; sólo no lo proyectaba.
-  const delDia = new Map<string, Set<string>>();
+  // `[CB.62.36c]` La etiqueta va con su DUEÑO: lo que lleva la marca `SUITE SG-` lo escribió la Suite, y
+  // llamarle «de Finanzas» sería una afirmación falsa. El mapa guarda etiqueta → propia para no perder esa
+  // distinción entre la consulta y el motivo (y, de ahí, la nota de la bitácora).
+  const delDia = new Map<string, Map<string, boolean>>();
   for (const r of capturas) {
     const k = `${r.sucursal}|${r.fecha}|${r.acreedor}`;
-    (delDia.get(k) ?? delDia.set(k, new Set()).get(k)!).add(`${r.folio} ($${Number(r.total).toFixed(2)})`);
+    (delDia.get(k) ?? delDia.set(k, new Map()).get(k)!).set(`${r.folio} ($${Number(r.total).toFixed(2)})`, /SUITE SG-/i.test(r.marca ?? ''));
   }
   // Primero los gastos y luego las solicitudes: que una comisión quede ligada al gasto si existe.
   renglones.sort((a, b) => Number(b.folio.startsWith('gasto')) - Number(a.folio.startsWith('gasto')));
@@ -577,8 +602,11 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
     const continuar = solicitudQueSeContinua(cargos);
     // `[CB.62.38]` Los documentos que Finanzas tiene de esa fecha y que NO casan con estos cargos. Se publican
     // siempre, frenen o no: después del corte el día se escribe igual, y entonces son la anomalía que se reporta.
-    const capturas = [...(delDia.get(`${g.sucursal}|${g.diaVenta}|${g.acreedor}`) ?? [])];
-    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, origen: g.origen, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio } : null, ajenos_del_dia: capturas.length ? capturas : null };
+    const capturas: CapturaDelDia[] = [...(delDia.get(`${g.sucursal}|${g.diaVenta}|${g.acreedor}`) ?? [])].map(([etiqueta, propia]) => ({ etiqueta, propia }));
+    // ⛔ `[CB.62.36c]` Lo que se PUBLICA como ajeno es sólo lo de Finanzas: una solicitud nuestra de un
+    // intento anterior frena igual (abajo), pero no se reporta como anomalía de nadie más.
+    const ajenosDeFinanzas = capturas.filter((c) => !c.propia).map((c) => c.etiqueta);
+    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, origen: g.origen, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio } : null, ajenos_del_dia: ajenosDeFinanzas.length ? ajenosDeFinanzas : null };
     const paraMedir = (): PlanComisionesKepler | null => {
       if (!opciones.armarTodo || !p) return null;
       const r = armarComisionesKepler(g, p);

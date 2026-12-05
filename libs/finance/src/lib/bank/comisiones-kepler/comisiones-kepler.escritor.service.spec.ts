@@ -296,8 +296,12 @@ describe('[CB.62.38] el documento de Finanzas posterior al corte se reporta, no 
     expect(n).toContain('1 documento(s)');
   });
 
+  // ⛔⛔ `[CB.62.36c]` **Este test pasaba con una entrada que la consulta NO produce.** Decía `['0000208']`,
+  // el folio pelado; lo que llega de verdad es `'solicitud 0000208 ($413.13)'`. Con el folio pelado la
+  // igualdad coincidía y el filtro parecía funcionar — con la etiqueta real no coincide nunca. El dato del
+  // test valía más que la aserción: pasarle lo que el productor realmente manda es parte de la prueba.
   it('⭐ la solicitud que ya se nombró NO se repite como documento suelto', () => {
-    const n = loAjenoDelDia({ folio: '0000208' }, ['0000208'], '07', '2026-11-23');
+    const n = loAjenoDelDia({ folio: '0000208' }, ['solicitud 0000208 ($413.13)'], '07', '2026-11-23');
     expect(n).toContain('0000208');
     expect(n).not.toContain('documento(s)');
   });
@@ -362,5 +366,38 @@ describe('[CB.62.36b] el día que SE ESCRIBE no pierde el aviso del documento aj
     const cierre = src.slice(src.indexOf("estado: 'escrito', solicitud_folio: solicitud"));
     expect(cierre.slice(0, 400)).toContain('loAjenoDelDia');
     expect(cierre.slice(0, 400)).not.toContain('nota: null');
+  });
+});
+
+/**
+ * `[CB.62.36c]` **El filtro que debía evitar nombrar dos veces la solicitud continuada nunca filtró nada.**
+ * Las dos listas no hablan el mismo idioma: `continuar.folio` es el número pelado (`0000233`) y
+ * `ajenos_del_dia` trae la etiqueta entera (`solicitud 0000233 ($581.91)`). Comparadas por igualdad **jamás**
+ * coinciden, así que la misma solicitud salía nombrada en las dos mitades de la nota y el conteo
+ * («Finanzas capturó N documento(s)») contaba de más.
+ */
+describe('[CB.62.36c] la solicitud continuada se nombra UNA vez', () => {
+  it('⛔ la que se continúa no vuelve a aparecer en la lista de documentos sueltos', () => {
+    const n = loAjenoDelDia({ folio: '0000233' }, ['solicitud 0000233 ($581.91)'], '01', '2026-11-23') ?? '';
+    expect(n).toMatch(/dejó abierta la solicitud 0000233/);
+    expect(n).not.toMatch(/Finanzas capturó/);
+  });
+
+  it('⭐ y los OTROS documentos del día sí se nombran, con su conteo real', () => {
+    const n = loAjenoDelDia({ folio: '0000233' }, ['solicitud 0000233 ($581.91)', 'gasto 0000084 ($17.32)'], '01', '2026-11-23') ?? '';
+    expect(n).toMatch(/dejó abierta la solicitud 0000233/);
+    expect(n).toMatch(/Finanzas capturó 1 documento\(s\)/);
+    expect(n).toMatch(/gasto 0000084/);
+  });
+
+  it('⛔ un importe que contiene el folio NO se confunde con el documento', () => {
+    const n = loAjenoDelDia({ folio: '0000233' }, ['gasto 0000084 ($10000233.00)'], '01', '2026-11-23') ?? '';
+    expect(n).toMatch(/Finanzas capturó 1 documento\(s\)/);
+    expect(n).toMatch(/gasto 0000084/);
+  });
+
+  it('sin solicitud continuada, la lista pasa entera', () => {
+    const n = loAjenoDelDia(null, ['solicitud 0000233 ($581.91)', 'gasto 0000084 ($17.32)'], '01', '2026-11-23') ?? '';
+    expect(n).toMatch(/Finanzas capturó 2 documento\(s\)/);
   });
 });

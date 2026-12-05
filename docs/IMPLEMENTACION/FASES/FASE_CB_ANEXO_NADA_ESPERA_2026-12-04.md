@@ -167,6 +167,7 @@ a una persona: **E3, el GRANT, a Sistemas**.
 | `[CB.62.33]` | 🧪 **La sucursal la dice la terminal**; el día se fecha con el **cargo** y el documento lo **declara** | `por_revisar` de 154 bloques a 2; `esperando_sucursal` a 0; el primer gasto por este camino, visto en Kepler |
 | `[CB.62.35]` | 🧪 **El reintento tiene freno**: `next_at` siempre con valor y tope de 6 intentos; al agotarlo el día pasa a `declarado` **con dueño** y deja de reintentarse. ⛔ **La causa, medida:** la columna `next_at` **y su índice `(tenant_id, estado, next_at)`** existían desde que nació la tabla y **ningún renglón de código los tocaba** | ✅ **Medido contra prod, sólo lectura (2026-12-04):** el predicado nuevo declara los **4** días detenidos ($1,144.45) —que hoy ya van en **27 a 31** intentos, no 22 a 26: siguen quemando— y **cada uno sale con dueño con nombre** (Sistemas · Compras · el motor ×2). **Control**: 91 filas bajo el tope contra 4 encima, así que discrimina. **Prueba negativa corrida**: con el tope y el clasificador rotos a propósito, 4 de 11 pruebas en rojo; restaurado, 11 en verde |
 | `[CB.62.36]` | 🧪 **La Suite deja de ADOPTAR la solicitud de Finanzas**: escribe la suya, con su plantilla. ⭐⭐ **Y la medición mostró que esa adopción era la CAUSA de E2 y E4, no una ayuda**: de los 4 días detenidos, **3 esperaban a una solicitud que no es nuestra** (`kdm1.c26` sin `SUITE SG-`). ⛔ La ajena **no se toca ni se borra**: se **nombra** en la bitácora con su folio y con quién la cierra. ⚠️ El camino `terminarDeFinanzas` **no se borra: se acota** — sobrevive sólo como carril de cierre del rezago anterior al corte (`[CB.62.39]`) y caduca con él | ✅ **Construido y probado** (6 pruebas nuevas, 179 verdes en el módulo; **prueba negativa corrida**: 5 de 6 en rojo al romperlo). El predicado de la migración que los devuelve a la cola, **corrido como SELECT contra prod**: devuelve **3 ($872.83)** y **deja 1** —el de la 05, que espera al GRANT (E3) y cuya causa sigue viva—, o sea discrimina. ⬜ Falta el canario: el día 07/2026-11-23 escrito sin tocar la solicitud 0000208, y E2 y E4 fuera de la bitácora |
+| `[CB.62.36c]` | 🧪 **Cada folio se atribuye a quien lo escribió**: un documento de ese día puede ser de la **Suite** (un reintento anterior), y llamarle «de Finanzas» es afirmar lo que no es. *Medido el 2026-12-05: la 02 del 31-oct tiene 3 documentos `GB004` de esa fecha y **uno es nuestro** (`solicitud 0000398`, $586.13).* Además, el filtro que evitaba nombrar dos veces la solicitud continuada **nunca filtró nada** (comparaba el folio pelado con la etiqueta entera), y su prueba estaba verde porque le pasaban un dato que la consulta no produce. El **freno no cambia**: lo propio frena igual. |
 
 ### C2 — el motor: escribir TODO, conforme llega
 
@@ -260,6 +261,23 @@ frenarse, y por eso el paso 2 mide siete días antes de seguir.
 - [ ] Dueño y fecha de cierre
 
 ## 12. Bitácora
+
+- **2026-12-05** · ⭐⭐ **Verificado en prod, y la verificación encontró lo que las pruebas no.** `[CB.62.36b]` llegó
+  en `1e1fdd8d5` (`/api/health` lo confirma) y el motor cerró **7 días de la 08 por $12,124.29** con el código
+  nuevo; los 7 sin nota, que es lo correcto —ninguno tenía documento ajeno, control: los 14 documentos
+  `GB%` de esas fechas llevan marca `SUITE SG-`—. ⛔ Pero quedaron **dos defectos que harían mentir a la
+  nota**: el documento de ese día **puede ser nuestro** (la 02 del 31-oct tiene `solicitud 0000398`, $586.13, de la
+  Suite, junto a dos de Finanzas) y el filtro de la solicitud continuada **nunca filtró nada**. Los dos se
+  arreglan en `[CB.62.36c]`. ⭐ **La lección del segundo**: su prueba estaba verde porque el DATO del test era
+  falso —el folio pelado, una forma que la consulta no produce—. Una aserción correcta sobre una entrada
+  que nadie manda no prueba nada: **al test se le pasa lo que el productor realmente produce.**
+- **2026-12-05** · `[CB.62.36c]` **construido**: cada captura viaja con su dueño (marca `kdm1.c26`), el motivo
+  separa «Finanzas ya tiene…» de «la Suite ya escribió…», `ajenos_del_dia` publica sólo lo de Finanzas y la
+  solicitud continuada se nombra una vez. El **freno no cambia** y se prueba en los dos sentidos. La
+  migración `20261205083944` repone el aviso en los 3 días que cerraron mudos el 4-dic: las 3 solicitudes de
+  Finanzas **siguen vivas** en Kepler, **$996.76** en provisiones que nadie estaba mirando. ⬜ **NO MEDIDO:**
+  el camino con documento ajeno **todavía no se ejerció en prod** — la bitácora entera no tiene una sola nota
+  de esa familia, así que el positivo sigue esperando a que cierre un día con uno.
 
 - **2026-12-04** · Anexo abierto y re-estructurado el mismo día tras **D1**. Universo re-medido con
   el código de `origin/main`. ⛔ **Dos ceros de este anexo fueron del instrumento, no del dato**, y

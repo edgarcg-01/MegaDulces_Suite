@@ -225,7 +225,16 @@ export function loAjenoDelDia(
   sucursal: string, dia: string,
 ): string | null {
   const folio = continuar?.folio ? String(continuar.folio).trim() : '';
-  const sueltos = (ajenos ?? []).filter((f) => String(f ?? '').trim() !== folio);
+  // ⛔⛔ `[CB.62.36c]` **Las dos listas no hablan el mismo idioma, y por eso este filtro nunca filtró nada.**
+  // `continuar.folio` es el número pelado (`0000233`); `ajenos_del_dia` trae la etiqueta entera
+  // (`solicitud 0000233 ($581.91)`). Comparados por igualdad **jamás** coinciden, así que la solicitud
+  // continuada se nombraba dos veces en la misma nota: una como «Finanzas dejó abierta…» y otra dentro de
+  // «Finanzas capturó N documento(s)», que además contaba de más. Se compara por el folio CONTENIDO.
+  // Se compara contra el FOLIO de la etiqueta —`solicitud 0000233 ($581.91)` → `0000233`—, no por
+  // `includes`: un importe como `$10000233.00` contiene el folio sin ser ese documento.
+  const folioDe = (f: string): string => (f.split(' (')[0] ?? f).trim().split(/\s+/).pop() ?? '';
+  const esElContinuado = (f: string): boolean => Boolean(folio) && folioDe(f) === folio;
+  const sueltos = (ajenos ?? []).map((f) => String(f ?? '').trim()).filter((f) => f && !esElContinuado(f));
   const partes = [
     folio ? notaDeSolicitudAjena(folio, sucursal, dia) : null,
     notaDeDocumentosAjenos(sueltos, sucursal, dia),
