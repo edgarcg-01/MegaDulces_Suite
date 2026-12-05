@@ -9,7 +9,7 @@
  */
 import type { NotaSatRevision } from '@megadulces/contracts';
 import {
-  aplicarRevisiones, aprenderFactores, clasificarNotasSat, emparejar, tolerancia,
+  aplicarRevisiones, aprenderFactores, clasificarNotasSat, emparejar, notasDeAcreedor, tolerancia,
   type EntradaNotasSat, type FacturaCfdiCruda, type FacturaKeplerCruda, type NotaKeplerCruda, type NotaSatCruda,
 } from './notas-sat.engine';
 
@@ -25,7 +25,7 @@ const factura = (n: number, total: number, fecha: string, over: Partial<FacturaC
   uuid: uid(n), rfc: RFC, serie: 'F', folio: String(n), fecha, total, tipo: 'I', ...over,
 });
 const kepler = (folio: string, importe: number, fecha: string, over: Partial<FacturaKeplerCruda> = {}): FacturaKeplerCruda => ({
-  sucursal: '00', acreedor: 'CP999', tipo: 20, folio, fecha, referencia: null, importe, notas: 0, dinero: 0, otros: 0, ...over,
+  sucursal: '00', acreedor: 'CP999', tipo: 20, sub: 1, folio, fecha, referencia: null, importe, notas: 0, dinero: 0, otros: 0, ...over,
 });
 const notaK = (folio: string, importe: number, fecha: string): NotaKeplerCruda => ({ sucursal: '00', acreedor: 'CP999', tipo: 55, folio, fecha, importe });
 
@@ -327,5 +327,44 @@ describe('[ECA.10.1] piezas', () => {
     expect(aprenderFactores(p(1.052, 4)).size).toBe(0);
     expect(aprenderFactores(p(1, 9)).size).toBe(0);
     expect(aprenderFactores([...p(1.052, 5), ...p(1.1, 3)]).get('X')).toEqual({ factor: 1.052, pares: 5 });
+  });
+});
+
+describe('[ECA.10.5] las notas de UN acreedor, para su estado de cuenta', () => {
+  // Un RFC con dos claves (CP999 tiene la factura; CA000 no): un C1 casado, un D1 sin relación y un D0 de otro RFC.
+  const dosClaves = () => correr({
+    rfcs: [{ acreedor: 'CA000', rfc: RFC, nombre: 'OTRA CLAVE DEL MISMO RFC' }, { acreedor: 'CP999', rfc: RFC, nombre: 'PROVEEDOR EN KEPLER' }],
+    notas: [
+      nota(1, 1_000, '2026-11-20', [uid(101)]),
+      nota(2, 700, '2026-11-21', null),
+      nota(3, 300, '2026-11-22', [uid(103)], { rfc: 'OTR990101ZZ9', emisor: 'SIN CLAVE EN KEPLER' }),
+    ],
+    facturas: [factura(101, 10_000, '2026-11-10')],
+    facturasKepler: [kepler('0000001', 10_000, '2026-11-11', { sucursal: '05', sub: 7 })],
+  });
+
+  it('el grupo casado sale SÓLO en la clave que tiene la factura, con su llave completa (sucursal, tipo, sub, folio)', () => {
+    const r = dosClaves();
+    const cp = notasDeAcreedor(r, 'CP999', [RFC]);
+    const c1 = cp.grupos.find((g) => g.clase === 'C1');
+    expect(c1?.facturas_kepler[0]).toMatchObject({ acreedor: 'CP999', sucursal: '05', tipo: 20, sub: 7, folio: '0000001' });
+    expect(cp.proveedor).toMatchObject({ codigo: 'CP999', falta: 1_000, en_saldo_abierto: 1_000 });
+    const ca = notasDeAcreedor(r, 'CA000', [RFC]);
+    expect(ca.grupos.some((g) => g.clase === 'C1')).toBe(false); // ⛔ no se le cobra a la otra clave
+    expect(ca.proveedor).toBeNull();
+  });
+
+  it('lo que no casó ninguna factura sale en TODAS las claves de su RFC (no se sabe a cuál toca); el RFC sin clave, en ninguna', () => {
+    const r = dosClaves();
+    for (const k of ['CP999', 'CA000']) {
+      expect(notasDeAcreedor(r, k, [RFC]).grupos.filter((g) => g.clase === 'D1').map((g) => g.notas[0].folio)).toEqual(['2']);
+    }
+    expect(r.grupos.some((g) => g.clase === 'D0')).toBe(true); // control: el D0 existe en la lectura…
+    expect([...notasDeAcreedor(r, 'CP999', [RFC]).grupos, ...notasDeAcreedor(r, 'CA000', [RFC]).grupos].some((g) => g.clase === 'D0')).toBe(false); // …y no cae en nadie
+  });
+
+  it('una clave sin notas: lista vacía y sin proveedor (no un error); los RFC con que se buscó viajan tal cual', () => {
+    const r = notasDeAcreedor(dosClaves(), 'ZZ001', []);
+    expect(r).toMatchObject({ acreedor: 'ZZ001', rfcs: [], grupos: [], proveedor: null, desde: '2026-01-01' });
   });
 });

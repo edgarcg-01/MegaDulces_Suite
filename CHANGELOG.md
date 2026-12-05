@@ -9,6 +9,16 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Deuda con proveedores › Estado de cuenta: las notas del SAT que Kepler no descontó, dentro del estado de cuenta (ECA.10.5 · 2026-12-05 · en código, sin soltar)
+- Pedido de Francisco: que la revisión de las notas del SAT sea parte del estado de cuenta del proveedor, no sólo una pestaña aparte.
+- Bajo cada factura abierta que el proveedor ya rebajó ante el SAT aparece la nota que Kepler no descontó, por cuánto (con impuestos) y qué hacer («descuéntala antes de pagar»). Medido: las 33 facturas abiertas con una nota así casan con el estado de cuenta, con el mismo saldo.
+- En los totales: lo que suman esas notas y el saldo si Kepler las descontara (una cuenta de la Suite, rotulada; el saldo de Kepler no cambia; resta el neto y dice lo que deja fuera). Al final, todas las notas del acreedor, también las de facturas ya pagadas (se cobran al proveedor), y lo que no se pudo confirmar.
+- Si el acreedor no tiene RFC en Kepler (263 de 723 con facturas en el año), la pantalla dice que sus notas no se pueden buscar, en vez de afirmar que no falta ninguna.
+- La nota se revisa y se marca desde el estado de cuenta con el MISMO panel de la pestaña «Notas del SAT»: marcar en cualquiera de las dos es lo mismo.
+- Internal: `GET /finance/sat-credit-notes/acreedor/:codigo` (sin permisos nuevos, sin migraciones); la factura de Kepler de cada nota trae su subtipo (`sub`); `NotaSatDetalleComponent` y `notas-sat.ui.ts` compartidos por las dos pantallas.
+
+
+
 ### Fixed — Logística › Dashboard: ya no publica $0 por lo que la Suite no ve (FCO.R.1 · 2026-12-04 · en código, sin soltar)
 - Medido en prod el 4-dic: la página de entrada de Logística publicaba margen, flete, volumen y costo en **$0**, porque la Suite nunca ha cerrado un embarque. En esos mismos 30 días Kepler registró 1,107 viajes.
 - Ahora, sin embarques cerrados, la pantalla dice que no hay cifra y por qué, cuántos viajes registró Kepler en el periodo y cuántos tienen unidad, y lleva a esos viajes. Cuando haya embarques cerrados, el flete o el gasto que nadie capturó dirá «Sin capturar» en vez de $0, y la cifra parcial dirá en cuántos embarques está («gasto en 3 de 10»). Ya no se dibuja «0 %» contra un periodo sin base.
