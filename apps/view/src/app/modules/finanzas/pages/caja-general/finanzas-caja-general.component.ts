@@ -5040,7 +5040,9 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
    * lo que cupo en la página (100). `null` = hubo búsqueda, o la API desplegada todavía no lo
    * manda; en los dos casos la pantalla dice lo que sabe y no inventa un total.
    */
-  colaGastos = signal<{ total: number; monto: number; dias: number } | null>(null);
+  // `[CG.149]` `de_la_suite`: cuántos de la cola nacieron en la Suite y por eso van al frente.
+  // Opcional porque una API anterior no lo manda, y ahí el rótulo no afirma un orden que no hay.
+  colaGastos = signal<{ total: number; monto: number; dias: number; de_la_suite?: number } | null>(null);
 
   /**
    * CS.3.4 — El detector DENTRO de la captura: candidatos del cajero propuestos para ESTE gasto y
