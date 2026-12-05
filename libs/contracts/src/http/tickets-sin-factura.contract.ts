@@ -5,7 +5,8 @@
  * Plan: docs/IMPLEMENTACION/FASES/FASE_CSU_ANEXO_TICKETS_SIN_FACTURA_2026-12-01.md (anexo TF), ADR-129.
  *  · Ver (los días, la simulación de un día, las pólizas escritas por mes): `FINANCE_CORTES_VER`, con el alcance por
  *    sucursal de Cortes (CSU.6): una sucursal fuera del alcance es 403.
- *  · Confirmar un día-sucursal: `FINANCE_CORTES_CONVERTIR` (D7: a quién se reparte lo decide Edgar).
+ *  · Confirmar un día-sucursal, o sólo los tickets marcados (`[CSU.43]`), y validar esa selección antes:
+ *    `FINANCE_CORTES_CONVERTIR` (D7: a quién se reparte lo decide Edgar).
  * ⛔ La API no escribe en Kepler: confirmar ENCOLA; la pasada del worker escribe un ticket por transacción, con el
  * interruptor de la sucursal (`kepler_push_switch` tipo `factura_no_fiscal`) y su tope diario.
  *
@@ -155,12 +156,40 @@ export interface DiaTicketsSinFacturaDto {
   ya_convertidos: { caja: number; folio: string; documento: string; total: number; conversion: ConversionTicketDto }[];
 }
 
+/** `[CSU.43]` Un ticket marcado en la pantalla: su caja y su folio (el día y la sucursal van en el cuerpo). */
+export interface TicketElegidoDto {
+  caja: number;
+  folio: string;
+}
+
 /** `POST finance/cortes-sucursales/tickets-sin-factura/confirmar` — el cuerpo que manda la pantalla. */
 export interface ConfirmarDiaSinFacturaBody {
   /** Código de dos dígitos (`03`). */
   sucursal: string;
   /** `YYYY-MM-DD`: el día de los tickets. */
   fecha: string;
+  /**
+   * `[CSU.43]` Los tickets marcados. Con ellos se convierten SÓLO esos (los que hoy se pueden convertir); sin el campo, el
+   * día completo (el cuerpo de antes de CSU.43). El servidor vuelve a decidir cada uno: no confía en la marca.
+   */
+  tickets?: TicketElegidoDto[];
+}
+
+/**
+ * `[CSU.43]` Lo que la Suite decide de UN ticket marcado, al validar o al convertir. `listo` = se convertiría ahora;
+ * si no, `motivo` dice por qué en llano.
+ */
+export interface VeredictoTicketDto {
+  caja: number;
+  folio: string;
+  /** `UD10cc-<folio>`. */
+  documento: string;
+  /** Con impuestos; `null` si el ticket ya no aparece sin factura en ese día. */
+  total: number | null;
+  listo: boolean;
+  /** Listo y antes no se escribió (o quedó en duda): se vuelve a intentar. */
+  reintento: boolean;
+  motivo: string | null;
 }
 
 export type ConfirmarDiaSinFacturaDto =
@@ -174,6 +203,37 @@ export type ConfirmarDiaSinFacturaDto =
       ya_estaban: number;
       /** Qué pasa ahora, en llano (p. ej. «la escritura está apagada: se escriben al encenderla»). */
       aviso: string;
+      /** `[CSU.43]` Los marcados que NO entraron, cada uno con su motivo (vacío al confirmar el día completo). */
+      no_encolados: VeredictoTicketDto[];
+    }
+  | { ok: false; motivo: string; no_encolados?: VeredictoTicketDto[] };
+
+/** `[CSU.43]` `POST finance/cortes-sucursales/tickets-sin-factura/validar` — los tickets marcados de un día. No escribe. */
+export interface ValidarSeleccionSinFacturaBody {
+  sucursal: string;
+  fecha: string;
+  tickets: TicketElegidoDto[];
+}
+
+/**
+ * `[CSU.43]` La validación de una selección: lo mismo que decidiría convertir AHORA (CSU.35 de nuevo, la simulación y la
+ * bitácora), sin escribir nada. `ok: false` = algo impide convertir cualquier ticket de ese día (otro año, fuera de la v1).
+ */
+export type ValidacionSeleccionSinFacturaDto =
+  | {
+      ok: true;
+      sucursal: string;
+      fecha: string;
+      /** ISO: cuándo se validó. El servidor vuelve a decidir al convertir. */
+      validado_en: string;
+      /** Los que se convertirían (con impuestos). */
+      listos: ConteoClaseDto;
+      /** La póliza de los listos, sumada por cuenta. */
+      poliza: AsientoPolizaDto[];
+      tabla_poliza: string;
+      mes_pasado: boolean;
+      /** Un veredicto por ticket marcado, sin repetir, en el orden en que llegaron. */
+      tickets: VeredictoTicketDto[];
     }
   | { ok: false; motivo: string };
 

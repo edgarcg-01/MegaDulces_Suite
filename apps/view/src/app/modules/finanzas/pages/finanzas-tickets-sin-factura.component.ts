@@ -16,7 +16,8 @@ import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import type {
-  ClaseTicketSinFactura, ConfirmarDiaSinFacturaDto, DiaTicketsSinFacturaDto, EstadoConversionTicket, PolizaEscritaDto, PolizasEscritasDto, TicketSinFacturaDto, TicketsSinFacturaDto,
+  AsientoPolizaDto, ClaseTicketSinFactura, ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, DiaTicketsSinFacturaDto, EstadoConversionTicket, PolizaEscritaDto,
+  PolizasEscritasDto, TicketSinFacturaDto, TicketsSinFacturaDto, ValidacionSeleccionSinFacturaDto, ValidarSeleccionSinFacturaBody, VeredictoTicketDto,
 } from '@megadulces/contracts';
 import { environment } from '../../../../environments/environment';
 import { Permission } from '../../../core/constants/permissions';
@@ -34,8 +35,9 @@ import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
 import { money, dmy } from './finanzas-format';
 import { SUCURSALES_POS } from './finanzas-facturas-contado.component';
 import {
-  CLASE, ESTADO, camposBuscablesDeTicket, causaDeTicket, cumpleFiltro, desgloseRevisar, ordenarTickets, estadoDeLaEscritura, mesLargo, ordenarDias, plural,
-  queEsLaCuenta, renglonDia, respuestaDelDia, resumenTickets, textoDeConfirmar, type FiltroDias, type RenglonDia,
+  CLASE, ESTADO, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cumpleFiltro, desgloseRevisar, ordenarTickets, estadoDeLaEscritura, lineaDeValidacion,
+  mesLargo, ordenarDias, plural, puedeConvertirSeleccion, queEsLaCuenta, renglonDia, respuestaDelDia, resumenTickets, seleccionable, sumaTickets,
+  textoDeConvertir, textoMarcarTodos, type FiltroDias, type RenglonDia, type Severidad, type ValidacionHecha,
 } from './tickets-sin-factura.shared';
 
 type Vista = 'dias' | 'polizas';
@@ -45,11 +47,15 @@ type Vista = 'dias' | 'polizas';
  *
  * Anexo TF §8b (los doce pasos). Contesta *¿qué día de esta sucursal convierto ahora?*: la respuesta arriba (por
  * convertir, ya facturados con saldo, para revisar, escritas por la Suite), la tabla de días y, al abrir un día, la
- * simulación de lo que se escribiría en Kepler (`UD1201` y su póliza) con un solo botón: confirmar. La lista de pólizas
- * que escribió la Suite, para Contabilidad, es otra pregunta y va en su propia vista.
+ * simulación de lo que se escribiría en Kepler (`UD1201` y su póliza). La lista de pólizas que escribió la Suite, para
+ * Contabilidad, es otra pregunta y va en su propia vista.
  *
- * ⛔ Confirmar no escribe en Kepler: encola (CSU.41) y la pasada del worker escribe, con el interruptor de la sucursal.
- * Sin `FINANCE_CORTES_CONVERTIR` (D7) el botón no aparece y se dice qué falta.
+ * `[CSU.43]` (anexo TF §8c) En el día se **marcan** los tickets (casilla por ticket, y «marcar todos»), se **validan**
+ * (`POST …/validar`: la misma regla que convertir, ahora, sin escribir) y se **convierten a factura contado no fiscal**:
+ * sólo los que pasaron, y sólo con la validación de la selección actual. Los que no entran lo dicen en su renglón.
+ *
+ * ⛔ Convertir no escribe en Kepler: encola (CSU.41) y la pasada del worker escribe, con el interruptor de la sucursal.
+ * Sin `FINANCE_CORTES_CONVERTIR` (D7) ni casillas ni botones: se dice qué falta.
  */
 @Component({
   selector: 'app-finanzas-tickets-sin-factura',
@@ -187,20 +193,32 @@ type Vista = 'dias' | 'polizas';
               @if (d.por_encolar.tickets) {
                 @if (!esV1()) {
                   <p class="ts-hint">En {{ d.nombre }} todavía no se puede convertir (la v1 es sólo {{ nombreV1() }}).</p>
-                } @else if (puedeConvertir()) {
-                  <div class="ts-confirmar">
-                    <button pButton type="button" class="p-button-sm ts-tap" [disabled]="confirmando()" [loading]="confirmando()" (click)="pedirConfirmacion(d)">
-                      <span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Confirmar {{ plural(d.por_encolar.tickets, 'ticket', 'tickets') }}</span></button>
-                    <span class="ts-hint">{{ money(d.por_encolar.importe) }} con impuestos · póliza en {{ mesLargo(d.mes_contable) }}@if (d.mes_pasado) { (mes pasado) }</span>
-                  </div>
-                } @else {
-                  <p class="ts-hint ts-sin-permiso"><i class="pi pi-lock" aria-hidden="true"></i> Confirmar pide el permiso «Convertir tickets sin factura», que tu puesto no tiene.</p>
+                } @else if (!puedeConvertir()) {
+                  <p class="ts-hint ts-sin-permiso"><i class="pi pi-lock" aria-hidden="true"></i> Marcar y convertir pide el permiso «Convertir tickets sin factura», que tu puesto no tiene.</p>
                 }
               }
 
-              @if (d.poliza_del_dia.length) {
-                <h3 class="ts-h3">La póliza que se escribiría <span class="ts-hint">en {{ d.tabla_poliza }}, sumada por cuenta</span></h3>
-                <p-table [value]="d.poliza_del_dia" size="small" class="surf-table dt-stack">
+              @if (marca()) {
+                <!-- [CSU.43] La barra de la selección: marcar, validar y convertir. Fija arriba del panel mientras se recorre la
+                     lista (un día llega a 957 tickets). Convertir sólo se enciende con la validación de ESTA selección. -->
+                <div class="ts-barra" role="group" aria-label="Convertir los tickets marcados">
+                  <div class="ts-barra-sel">
+                    <button type="button" class="ts-link" (click)="marcarTodos()">{{ textoMarcarTodos(seleccionables().length, todosMarcados()) }}</button>
+                    <span class="ts-cuenta" aria-live="polite">{{ cuentaMarcados() }}</span>
+                  </div>
+                  <div class="ts-barra-acc">
+                    <button pButton type="button" class="p-button-sm p-button-outlined ts-tap" [disabled]="!seleccion().length || validando() || confirmando()" [loading]="validando()" (click)="validar()">
+                      <span class="p-button-icon p-button-icon-left pi pi-check-square" aria-hidden="true"></span><span class="p-button-label">Validar ({{ seleccion().length.toLocaleString('es-MX') }})</span></button>
+                    <button pButton type="button" class="p-button-sm ts-tap" [disabled]="!listaParaConvertir() || validando() || confirmando()" [loading]="confirmando()" (click)="pedirConversion(d)">
+                      <span class="p-button-icon p-button-icon-left pi pi-file-export" aria-hidden="true"></span><span class="p-button-label">Convertir a factura contado no fiscal ({{ listos().toLocaleString('es-MX') }})</span></button>
+                  </div>
+                  <p class="ts-val" [class.ts-val-ok]="linea().tono === 'ok'" [class.ts-val-aviso]="linea().tono === 'aviso'" aria-live="polite">{{ linea().texto }}</p>
+                </div>
+              }
+
+              @if (polizaVista(); as pv) {
+                <h3 class="ts-h3">{{ pv.titulo }} <span class="ts-hint">en {{ d.tabla_poliza }}, sumada por cuenta</span></h3>
+                <p-table [value]="pv.asientos" size="small" class="surf-table dt-stack">
                   <ng-template #header><tr class="ts-thr"><th scope="col">Cuenta</th><th scope="col">Qué es</th><th scope="col" class="ta-r">Cargo</th><th scope="col" class="ta-r">Abono</th></tr></ng-template>
                   <ng-template #body let-a>
                     <tr><td role="cell" class="ts-mono" data-label="Cuenta">{{ a.cuenta }}</td><td role="cell" data-label="Qué es">{{ queEsLaCuenta(a) }}</td>
@@ -219,22 +237,33 @@ type Vista = 'dias' | 'polizas';
                 </p-iconfield>
               </div>
               @if (ticketsVisibles().length) {
+                <!-- [CSU.43] dataKey: la marca sigue al ticket cuando el día se vuelve a leer; rowSelectable: «marcar todos» del
+                     encabezado deja fuera lo que no se convertiría (el mismo criterio que la casilla). -->
                 <p-table [value]="ticketsVisibles()" size="small" class="surf-table dt-stack" [paginator]="ticketsVisibles().length > 25" [rows]="25"
-                         [showCurrentPageReport]="true" currentPageReportTemplate="{first}–{last} de {totalRecords}">
+                         [showCurrentPageReport]="true" currentPageReportTemplate="{first}–{last} de {totalRecords}" dataKey="documento"
+                         [selection]="seleccion()" (selectionChange)="ponerSeleccion($event)" [rowSelectable]="filaSeleccionable">
                   <ng-template #header><tr class="ts-thr">
+                    @if (marca()) { <th scope="col" class="ts-chk"><p-table-header-checkbox ariaLabel="Marcar todos los que se pueden convertir (los que se ven)" /></th> }
                     <th scope="col">Ticket en Kepler</th><th scope="col" class="ta-r">Total con impuestos</th><th scope="col" class="ta-r">IVA · IEPS</th>
                     <th scope="col">Qué es</th><th scope="col">Conversión</th></tr></ng-template>
                   <ng-template #body let-t>
-                    <tr>
+                    <tr [class.ts-marcado]="marcado(t)">
+                      @if (marca()) {
+                        <td role="cell" class="ts-chk" data-label="Marcar">@if (sel(t)) { <p-table-checkbox [value]="t" [ariaLabel]="'Marcar ' + t.documento" /> } @else { <span class="muted" aria-hidden="true">—</span> }</td>
+                      }
                       <td role="cell" data-label="Ticket en Kepler"><span class="ts-mono">{{ t.documento }}</span><span class="ts-sub">{{ plural(t.renglones, 'renglón', 'renglones') }}</span></td>
                       <td role="cell" class="ta-r num" data-label="Total con impuestos">{{ money(t.total) }}</td>
                       <td role="cell" class="ta-r num" data-label="IVA · IEPS">{{ money(t.iva) }} · {{ money(t.ieps) }}</td>
                       <td role="cell" data-label="Qué es">@if (t.conversion?.estado === 'escrito') { <span class="muted">ya convertido</span> } @else { <p-tag [value]="claseDe(t.clase).label" [severity]="claseDe(t.clase).sev" /> }
                         <span class="ts-sub">@if (t.simulacion?.motivo) { No se escribiría: {{ t.simulacion.motivo }} } @else if (t.clase !== 'convertible') { {{ causaDe(t) }} }</span></td>
-                      <td role="cell" data-label="Conversión">@if (t.conversion; as c) {
+                      <td role="cell" data-label="Conversión">@if (veredictoDe(t); as v) {
+                          <!-- [CSU.43] Lo que dijo la validación vigente (o lo que pasó al convertir) de este ticket marcado. -->
+                          <p-tag [value]="v.etiqueta" [severity]="v.sev" />@if (v.motivo) { <span class="ts-sub">{{ v.motivo }}</span> }
+                        }
+                        @if (t.conversion; as c) {
                           <p-tag [value]="estadoDe(c.estado).label" [severity]="estadoDe(c.estado).sev" />@if (c.folio) { <span class="ts-mono"> UD1201-{{ c.folio }}</span> }
                           @if (c.estado !== 'escrito' && c.nota) { <span class="ts-sub">{{ c.nota }}</span> }
-                        } @else { <span class="muted">—</span> }</td>
+                        } @else if (!veredictoDe(t)) { <span class="muted">—</span> }</td>
                     </tr>
                   </ng-template>
                 </p-table>
@@ -293,6 +322,9 @@ type Vista = 'dias' | 'polizas';
       /* Prueba visual (Fold 7 y celular): el selector medía 35 px y el buscador 38 con el dedo. */
       .ts-sel, .ts-q { min-height:var(--tap-min); }
       .ts-sel { align-items:center; }
+      /* [CSU.43] La casilla: 44 px con el dedo. PrimeNG tiende su <input> invisible sobre todo .p-checkbox, así que crece el
+         área que se toca y la caja sigue de 20 px, centrada. */
+      :host ::ng-deep .ts-chk .p-checkbox { width:var(--tap-min); height:var(--tap-min); align-items:center; justify-content:center; }
     }
     .ts-thr > th { font-size:var(--fs-xs); line-height:1.25; }
     .ts-th-de { display:block; font-size:var(--fs-micro); font-weight:400; color:var(--text-faint); }
@@ -306,7 +338,22 @@ type Vista = 'dias' | 'polizas';
     .ts-dia { padding:0 .85rem var(--sp-4); }
     .ts-resp { margin:0; padding:.6rem 0 .3rem; font-size:var(--fs-body); line-height:1.5; color:var(--text-main); }
     .ts-avance { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:0 0 .5rem; font-size:var(--fs-sm); }
-    .ts-confirmar { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin:.4rem 0 .8rem; }
+    /* [CSU.43] La barra de la selección: fija arriba del panel (.sp-body es quien desplaza), con fondo para que la lista no
+       se lea a través. Primero lo marcado, después las dos acciones, abajo lo que dijo la validación. top = -1.25rem, el
+       relleno de .sp-body: con top:0 se pegaba 20 px abajo y la lista asomaba por esa franja (prueba visual, Fold 7). */
+    .ts-barra { position:sticky; top:-1.25rem; z-index:2; display:flex; flex-direction:column; gap:.45rem; margin:.4rem 0 .8rem; padding:.6rem .7rem;
+      border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); box-shadow:var(--shadow-light); }
+    /* En el celular (menos de 37.5rem = 600 px) NO es fija: con los botones apilados mide ~250 px y taparía el 30 % de la
+       pantalla mientras se recorre la lista (medido a 390 px). Se queda arriba de la lista. */
+    @media (max-width: 37.5rem) { .ts-barra { position:static; box-shadow:none; } }
+    .ts-barra-sel { display:flex; flex-wrap:wrap; align-items:baseline; gap:.25rem .8rem; font-size:var(--fs-sm); }
+    .ts-cuenta { color:var(--text-main); font-variant-numeric:tabular-nums; }
+    .ts-barra-acc { display:flex; flex-wrap:wrap; gap:.5rem; }
+    .ts-val { margin:0; font-size:var(--fs-xs); line-height:1.45; color:var(--text-muted); }
+    .ts-val-ok { color:var(--ok-soft-fg, var(--text-main)); }
+    .ts-val-aviso { color:var(--warn-soft-fg, var(--text-main)); }
+    .ts-chk { width:2.75rem; text-align:center; }
+    .ts-marcado > td { background:var(--overlay-selected); }
     .ts-sin-permiso { display:flex; align-items:center; gap:.4rem; margin:.2rem 0 .8rem; }
     .ts-h3 { display:flex; flex-wrap:wrap; align-items:baseline; gap:.5rem; font-size:var(--fs-sm); font-weight:700; margin:1rem 0 .4rem; }
     .ts-lista { margin:0; padding-left:1.1rem; font-size:var(--fs-sm); line-height:1.7; }
@@ -352,6 +399,15 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   readonly diaCargadoEn = signal<Date | null>(null);
   readonly q = signal('');
   readonly confirmando = signal(false);
+
+  // ── [CSU.43] Marcar, validar y convertir ──────────────────────────────────────────────────────────────────────
+  /** Los tickets marcados del día abierto (sólo los que se pueden convertir). */
+  readonly seleccion = signal<TicketSinFacturaDto[]>([]);
+  /** La última validación y la selección para la que se pidió: vale sólo mientras la selección sea ésa. */
+  readonly validacion = signal<{ clave: string; r: ValidacionSeleccionSinFacturaDto } | null>(null);
+  readonly validando = signal(false);
+  /** Lo que pasó con los marcados que NO entraron al convertir, por documento (se dice en su renglón). */
+  readonly noEntraron = signal<ReadonlyMap<string, VeredictoTicketDto>>(new Map());
 
   readonly mes = signal(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }).slice(0, 7));
   readonly polizas = signal<PolizasEscritasDto | null>(null);
@@ -452,6 +508,65 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     return `En la conversión: ${partes.join(' · ')}.`;
   });
 
+  // ── [CSU.43] ────────────────────────────────────────────────────────────────────────────────────────────────────
+  readonly sel = seleccionable;
+  readonly textoMarcarTodos = textoMarcarTodos;
+  /** Para el «marcar todos» del encabezado de PrimeNG: deja fuera lo que no lleva casilla. */
+  readonly filaSeleccionable = (row: { data: TicketSinFacturaDto; index: number }): boolean => seleccionable(row.data);
+  readonly seleccionables = computed(() => (this.dia()?.tickets ?? []).filter(seleccionable));
+  /** Se marca y se convierte sólo en la v1, con la clave, y si el día tiene algo que convertir. */
+  readonly marca = computed(() => this.esV1() && this.puedeConvertir() && this.seleccionables().length > 0);
+  private readonly marcados = computed(() => new Set(this.seleccion().map((t) => t.documento)));
+  readonly todosMarcados = computed(() => this.seleccionables().length > 0 && this.seleccionables().every((t) => this.marcados().has(t.documento)));
+  readonly validacionVigente = computed(() => {
+    const v = this.validacion();
+    return !!v && this.seleccion().length > 0 && v.clave === claveSeleccion(this.seleccion());
+  });
+  readonly linea = computed(() => lineaDeValidacion(this.seleccion().length, this.validacion()?.r ?? null, this.validacionVigente(), (iso) => this.horaMx(iso)));
+  readonly listaParaConvertir = computed(() => puedeConvertirSeleccion(this.validacion()?.r ?? null, this.validacionVigente()));
+  readonly listos = computed(() => {
+    const v = this.validacion()?.r;
+    return v && v.ok && this.validacionVigente() ? v.listos.tickets : 0;
+  });
+
+  /** «12 marcados · $2,140.50 con impuestos», y cuántos de ellos esconde la búsqueda (siguen marcados). */
+  readonly cuentaMarcados = computed(() => {
+    const s = sumaTickets(this.seleccion());
+    if (!s.tickets) return 'Ninguno marcado';
+    const visibles = new Set(this.ticketsVisibles().map((t) => t.documento));
+    const ocultos = this.seleccion().filter((t) => !visibles.has(t.documento)).length;
+    return `${plural(s.tickets, 'marcado', 'marcados')} · ${money(s.importe)} con impuestos${ocultos ? ` · ${plural(ocultos, 'no se ve', 'no se ven')} con esta búsqueda` : ''}`;
+  });
+
+  /** La póliza que se muestra: la de los validados si la validación es de esta selección; si no, la de todo lo convertible. */
+  readonly polizaVista = computed<{ titulo: string; asientos: AsientoPolizaDto[] } | null>(() => {
+    const d = this.dia();
+    if (!d) return null;
+    const v = this.validacion()?.r;
+    if (v && v.ok && this.validacionVigente() && v.listos.tickets) {
+      return { titulo: `La póliza de ${plural(v.listos.tickets, 'ticket validado', 'tickets validados')}`, asientos: v.poliza };
+    }
+    if (!d.poliza_del_dia.length) return null;
+    return { titulo: this.marca() ? 'La póliza de todo lo convertible del día' : 'La póliza que se escribiría', asientos: d.poliza_del_dia };
+  });
+
+  /** Lo que se dice de un ticket marcado en su renglón: lo que pasó al convertir, o lo que dijo la validación vigente. */
+  private readonly veredictos = computed(() => {
+    const m = new Map<string, { etiqueta: string; sev: Severidad; motivo: string | null }>();
+    for (const [doc, v] of this.noEntraron()) m.set(doc, { etiqueta: 'No se mandó', sev: 'danger', motivo: v.motivo });
+    const val = this.validacion()?.r;
+    if (val && val.ok && this.validacionVigente()) {
+      for (const v of val.tickets) {
+        m.set(v.documento, v.listo
+          ? { etiqueta: 'Validado', sev: 'success', motivo: v.reintento ? 'No se escribió antes: se vuelve a intentar' : null }
+          : { etiqueta: 'No pasa', sev: 'danger', motivo: v.motivo });
+      }
+    }
+    return m;
+  });
+  veredictoDe(t: TicketSinFacturaDto) { return this.veredictos().get(t.documento) ?? null; }
+  marcado(t: TicketSinFacturaDto): boolean { return this.marcados().has(t.documento); }
+
   readonly kpisPolizas = computed<MetricStripItem[]>(() => {
     const p = this.polizas();
     if (!p) return [];
@@ -535,6 +650,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     if (!fecha) return;
     this.q.set('');
     this.dia.set(null);
+    this.limpiarSeleccion();
     this.diaSel.set(fecha);
     this.cargarDia();
   }
@@ -544,6 +660,13 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     this.diaSel.set(null);
     this.dia.set(null);
     this.diaErr.set(null);
+    this.limpiarSeleccion();
+  }
+
+  private limpiarSeleccion(): void {
+    this.seleccion.set([]);
+    this.validacion.set(null);
+    this.noEntraron.set(new Map());
   }
 
   cargarDia(): void {
@@ -556,46 +679,99 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     const suc = this.data()?.sucursal ?? this.route?.snapshot.queryParamMap.get('sucursal');
     if (suc) p.set('sucursal', suc);
     this.subDia = this.http.get<DiaTicketsSinFacturaDto>(`${this.url}/dia?${p.toString()}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (d) => { this.dia.set(d); this.diaCargadoEn.set(new Date()); this.diaLoading.set(false); },
+      next: (d) => {
+        // [CSU.43] La marca sigue a los tickets que todavía se pueden convertir; lo que ya entró a la cola sale solo.
+        const marcados = this.marcados();
+        this.seleccion.set(d.tickets.filter((t) => marcados.has(t.documento) && seleccionable(t)));
+        this.dia.set(d); this.diaCargadoEn.set(new Date()); this.diaLoading.set(false);
+      },
       error: (e) => { this.diaErr.set(e?.error?.message || 'No se pudo leer el día'); this.diaLoading.set(false); },
     });
   }
 
-  /** Confirmar: pregunta con todo lo que cambia; el botón se apaga en el primer clic (idempotencia visual). */
-  pedirConfirmacion(d: DiaTicketsSinFacturaDto): void {
-    if (this.confirmando()) return;
-    this.confirmar.confirm({
-      key: 'tickets-sin-factura',
-      header: `Convertir el ${dmy(d.fecha)} de ${d.nombre}`,
-      message: textoDeConfirmar(d, d.por_encolar.tickets, d.por_encolar.importe, dmy),
-      icon: 'pi pi-exclamation-triangle',
-      acceptLabel: 'Sí, ponerlos en cola', rejectLabel: 'Cancelar',
-      defaultFocus: 'reject',
-      acceptButtonStyleClass: 'p-button-sm', rejectButtonStyleClass: 'p-button-text p-button-sm',
-      accept: () => this.enviar(d),
+  // ── [CSU.43] Marcar, validar y convertir ──────────────────────────────────────────────────────────────────────
+
+  /** La casilla y el «marcar todos» del encabezado: sólo entra lo que se puede convertir. Cambiar la marca anula la validación. */
+  ponerSeleccion(ts: TicketSinFacturaDto[] | null | undefined): void {
+    this.seleccion.set((ts ?? []).filter(seleccionable));
+    this.noEntraron.set(new Map());
+  }
+
+  /** El botón de la barra (el encabezado no se ve en el celular): marca todos los del día que se pueden convertir, o ninguno. */
+  marcarTodos(): void {
+    this.ponerSeleccion(this.todosMarcados() ? [] : this.seleccionables());
+  }
+
+  /** Validar: la misma regla que convertir, ahora, sin escribir. La respuesta vale para la selección que se mandó. */
+  validar(): void {
+    const d = this.dia();
+    const marcados = this.seleccion();
+    if (!d || !marcados.length || this.validando()) return;
+    const clave = claveSeleccion(marcados);
+    const body: ValidarSeleccionSinFacturaBody = { sucursal: d.sucursal, fecha: d.fecha, tickets: marcados.map((t) => ({ caja: t.caja, folio: t.folio })) };
+    this.validando.set(true);
+    this.noEntraron.set(new Map());
+    this.http.post<ValidacionSeleccionSinFacturaDto>(`${this.url}/validar`, body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => { this.validacion.set({ clave, r }); this.validando.set(false); },
+      error: (e) => {
+        this.validando.set(false);
+        this.toast.add({ severity: 'error', summary: 'No se pudo validar', detail: e?.error?.message || 'Inténtalo otra vez; nada se escribió.', life: 9000 });
+      },
     });
   }
 
-  private enviar(d: DiaTicketsSinFacturaDto): void {
+  /** Convertir: pregunta con todo lo que cambia (cuántos, cuánto, el mes de la póliza y lo que no se manda); el botón se apaga en el primer clic. */
+  pedirConversion(d: DiaTicketsSinFacturaDto): void {
+    const v = this.validacion()?.r ?? null;
+    if (this.confirmando() || !puedeConvertirSeleccion(v, this.validacionVigente())) return;
+    this.confirmar.confirm({
+      key: 'tickets-sin-factura',
+      header: `Convertir a factura contado no fiscal · ${dmy(d.fecha)} de ${d.nombre}`,
+      message: textoDeConvertir(d, v, dmy),
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: `Sí, convertir ${plural(v.listos.tickets, 'ticket', 'tickets')}`, rejectLabel: 'Cancelar',
+      defaultFocus: 'reject',
+      acceptButtonStyleClass: 'p-button-sm', rejectButtonStyleClass: 'p-button-text p-button-sm',
+      accept: () => this.convertir(d, v),
+    });
+  }
+
+  /** Manda SÓLO los que pasaron la validación; el servidor vuelve a decidir cada uno y devuelve los que no entraron. */
+  private convertir(d: DiaTicketsSinFacturaDto, v: ValidacionHecha): void {
     if (this.confirmando()) return;
     this.confirmando.set(true);
-    this.http.post<ConfirmarDiaSinFacturaDto>(`${this.url}/confirmar`, { sucursal: d.sucursal, fecha: d.fecha })
-      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: (r) => {
-          this.confirmando.set(false);
-          if (r.ok) {
-            this.toast.add({ severity: 'success', summary: `${plural(r.encolados, 'ticket', 'tickets')} en cola · ${money(r.importe)} con impuestos`, detail: r.aviso, life: 9000 });
-          } else {
-            this.toast.add({ severity: 'warn', summary: 'No se puso nada en cola', detail: r.motivo, life: 9000 });
-          }
-          this.cargarDia();
-          this.cargar();
-        },
-        error: (e) => {
-          this.confirmando.set(false);
-          this.toast.add({ severity: 'error', summary: 'No se pudo confirmar', detail: e?.error?.message || 'Inténtalo otra vez; nada se puso en cola.', life: 9000 });
-        },
-      });
+    const body: ConfirmarDiaSinFacturaBody = {
+      sucursal: d.sucursal, fecha: d.fecha, tickets: v.tickets.filter((t) => t.listo).map((t) => ({ caja: t.caja, folio: t.folio })),
+    };
+    this.http.post<ConfirmarDiaSinFacturaDto>(`${this.url}/confirmar`, body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.confirmando.set(false);
+        this.validacion.set(null);
+        const no = r.no_encolados ?? [];
+        this.noEntraron.set(new Map(no.map((x) => [x.documento, x])));
+        const noTxt = no.length ? ` ${plural(no.length, 'marcado no entró', 'marcados no entraron')}: cada uno dice por qué en su renglón.` : '';
+        if (r.ok) {
+          this.toast.add({
+            severity: no.length ? 'warn' : 'success', life: 9000,
+            summary: `${plural(r.encolados, 'ticket', 'tickets')} en cola · ${money(r.importe)} con impuestos`, detail: `${r.aviso}.${noTxt}`,
+          });
+        } else {
+          this.toast.add({ severity: 'warn', summary: 'No se puso nada en cola', detail: `${r.motivo}.`, life: 9000 });
+        }
+        this.cargarDia();
+        this.cargar();
+      },
+      error: (e) => {
+        this.confirmando.set(false);
+        this.toast.add({ severity: 'error', summary: 'No se pudo convertir', detail: e?.error?.message || 'Inténtalo otra vez; nada se puso en cola.', life: 9000 });
+      },
+    });
+  }
+
+  /** «16:42», hora de México, de 24 horas (es-MX da «4:42 p.m.» por defecto y la frase lleva sus propios dos puntos). */
+  horaMx(iso: string): string {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   }
 
   pickMes(m: string | null): void {
