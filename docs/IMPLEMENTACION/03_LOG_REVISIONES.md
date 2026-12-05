@@ -947,6 +947,45 @@ un `!important` de más: el color de la celda gana por especificidad sin él; se
 —`z-index: 1`— salió **verde**. No le creí al verde: esta pantalla sube su encabezado a 2; con el 1 que trae PrimeNG la
 celda se le encima (2,098 píxeles). Un mutante que no muerde puede estar midiendo una pantalla que no es el caso general:
 antes de quitar la regla, se repitió en el caso que la justificaba.
+## 2026-12-05 — `[RE.97]` La lista de Revisión de facturas, apilada en el celular
+
+**Pedido:** Francisco, *«pasa la lista de revisión de facturas a dt-stack»*. Es lo que `[AUD-UI.2]` dejó dicho: con la
+columna fija opaca ya no se transparentaba nada, pero «Acciones» seguía ocupando casi la mitad del celular.
+
+**Lo que se encontró antes de empezar:** la lista nunca tuvo sus clases. Las pasaba por `styleClass`, que el `p-table`
+de PrimeNG 22 no tiene (addendum del 2026-11-25 en `AUDITORIA_BASE_INICIAL.md`), así que ni `.cb-table` llegaba al DOM.
+Para ponerle `dt-stack` había que pasar a `class`; se activaron sólo `cb-table` y `dt-stack`. `surf-table`,
+`surf-table--sticky` y `p-datatable-sm` quedan fuera a propósito: nunca se aplicaron, sus hermanas las pasan por el
+mismo atributo muerto, y prenderlas aquí cambiaría densidad y hover de esta lista sola.
+
+**Qué cambió (sólo `compras-entradas.component.ts`):**
+- Apilada en el celular: cada celda con su rótulo (`data-label`, el mismo texto del encabezado) y `role="cell"`; el
+  proveedor arriba como identidad; la fila de botones al final, a 44 px.
+- Lo que el apilado esconde se repone en otro lugar, nunca se pierde: el orden (vivía en el encabezado) en una barra
+  «Ordenar»; los totales de todo lo filtrado (vivían en el pie) en una tira; la explicación del subtotal del renglón
+  desplegado (vivía en el pie de su tabla) en una línea debajo.
+- Un solo desplazamiento: la caja de 62vh se suelta al apilar con una variable en `scrollHeight`, sin `!important` y
+  sin JS. En la rejilla, 62vh como antes.
+- En escritorio, las cifras quedan a la derecha y monoespaciadas, como `.cb-table` siempre debió dejarlas.
+- `compras-entradas.component.ts` sale de `DEUDA_COLUMNAS`.
+
+**Pruebas:** visual 107 ✓ / 0 ✗ en los tres perfiles y en oscuro; el build anterior da 54 ✗; 6 mutantes en rojo;
+vitest de la pantalla 23/23.
+
+**Lecciones:**
+- ⭐ **La captura encontró dos defectos que 99 mediciones en verde no veían**: un nombre de producto de tres líneas
+  encimado 19 px sobre «SKU» (`.surf-table--plain.is-dense` fija la altura de la celda y, apilada, la celda es flex)
+  y una cifra del pie partida en dos líneas. A cada uno se le escribió su medición y se vio su rojo contra el build
+  que lo tenía. Mirar la captura no es opcional, aunque todo dé verde.
+- ⚠️ **Con el encapsulado de Angular, una regla de componente sobre el `tbody` de un `p-table` no aplica nunca**: el
+  `tbody` lo pinta PrimeNG y no lleva el atributo de este componente. Las reglas van sobre clases de la propia
+  plantilla (`.cb-fila`, `.cb-exp`).
+- ⚠️ **`querySelectorAll('tbody tr')` desde una tabla anidada también devuelve su encabezado**, porque el `tbody` de
+  la lista lo envuelve: el instrumento usa `:scope > tbody > tr`.
+- El build del árbol compartido no compiló por trabajo sin commitear de otra sesión; se compiló desde una copia limpia
+  de `origin/main` con `NX_WORKSPACE_ROOT_PATH` apuntando a ella, y se verificó con un marcador que el build traía
+  este cambio y no el ajeno.
+
 ## 2026-12-03 — `[NP.7.F.3]` `[NP.7.L.11e]` Lo que faltaba para poder encender la IA de NP.7 (menos D6)
 
 Francisco pidió encender sólo la lectura con IA de NP.7. **No se encendió**: el plan exige cuatro condiciones y no

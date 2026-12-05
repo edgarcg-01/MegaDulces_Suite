@@ -115,9 +115,9 @@ const DEUDA_COLUMNAS = new Set([
   'apps/view/src/app/modules/compras/pages/compras-catalogo.component.ts',
   'apps/view/src/app/modules/compras/pages/compras-cuadre-proveedor.component.ts',
   'apps/view/src/app/modules/compras/pages/compras-entradas-control.component.ts',
-  // [PQ.148] PARCIAL, no se poda: la conciliación del detalle ya es .dt-stack, la lista de 10 columnas todavía no
-  // (la compuerta mira por archivo y basta un dt-stack en el texto para que la ofrezca como podable).
-  'apps/view/src/app/modules/compras/pages/compras-entradas.component.ts',
+  // [RE.97] 2026-12-05: compras-entradas.component.ts SALE de la deuda. Era PARCIAL desde [PQ.148] (la conciliación
+  // del detalle ya apilaba, la lista de 10 columnas no); ahora sus cuatro tablas son .dt-stack: la lista, la tabla de
+  // su renglón desplegado, la conciliación y los renglones de Kepler del panel.
   'apps/view/src/app/modules/compras/pages/compras-flujo.component.ts',
   'apps/view/src/app/modules/compras/pages/compras-hallazgos.component.ts',
   'apps/view/src/app/modules/compras/pages/compras-ordenes.component.ts',
