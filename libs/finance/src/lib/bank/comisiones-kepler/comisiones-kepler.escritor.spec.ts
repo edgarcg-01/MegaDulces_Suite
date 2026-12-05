@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { PlantillaComisiones } from './comisiones-kepler.armador';
 import { AREA_COMISIONES, CONCEPTO_COMISION, entregasDelDia, esLaQueSeContinua, esNuestro, LARGO_TEXTO_RENGLON, marcaDeComisiones, referenciaDelCargo, TEXTO_RENGLON_GENERICO, textoDelRenglon } from './comisiones-kepler.escritor';
 import type { CargoPropuesta, DiaPropuesta } from './comisiones-kepler.query';
@@ -31,8 +33,8 @@ const cargo = (x: Partial<CargoPropuesta> = {}): CargoPropuesta => ({
   movimiento_id: null, ...x,
 });
 
-const dia = (cargos: CargoPropuesta[]): Pick<DiaPropuesta, 'sucursal' | 'dia_venta' | 'acreedor' | 'banco' | 'cargos'> =>
-  ({ sucursal: '04', dia_venta: '2026-11-19', acreedor: 'GB004', banco: 'BBVA', cargos });
+const dia = (cargos: CargoPropuesta[]): Pick<DiaPropuesta, 'sucursal' | 'dia_venta' | 'acreedor' | 'banco' | 'cargos' | 'origen'> =>
+  ({ sucursal: '04', dia_venta: '2026-11-19', acreedor: 'GB004', banco: 'BBVA', origen: 'deposito', cargos });
 
 /** El día real: una comisión de $664.73 y su IVA de $106.36 (la suma del caso de Madero). */
 const DIA_BUENO = dia([cargo(), cargo({ id: 'l2', importe: 106.36, tipo: 'iva', concepto: 'IVA TASA DE DESC CREDITO/175096809' })]);
@@ -259,5 +261,47 @@ describe('[CB.62.8] textoDelRenglon — cada renglón dice su terminal', () => {
   it('el IVA no hace renglón: sólo las comisiones llevan descripción', () => {
     const e = ok(entregasDelDia(DIA_BUENO, PLANTILLA, CAPTURA));
     expect(e.solicitud.renglones).toHaveLength(1);
+  });
+});
+
+/**
+ * ⛔⛔ `[CB.62.45]` **El día perdía su ORIGEN entre el armador y la bitácora, y con él se perdía el día.**
+ *
+ * El armador agrupa con la llave `sucursal|día|acreedor|origen` —a propósito: un día medido por su
+ * depósito y uno derivado de su terminal **afirman cosas distintas**, y un solo gasto no podría decir la
+ * verdad por los dos—. La bitácora tenía `PRIMARY KEY (tenant_id, sucursal, dia_venta, acreedor)`, sin
+ * origen, y el escritor insertaba con `onConflict(...).ignore()`. Cuando un mismo día producía los dos
+ * grupos, **el segundo se ignoraba en silencio**: sin renglón, sin reintento, sin aparecer como detenido.
+ *
+ * *Cifra (2026-12-05): de los $16,273.96 de comisión que nadie escribió, **$13,325.50 en 178 cargos**
+ * tienen su `U-A-5` capturado y cuadrando al centavo — el dato estaba completo. El caso que lo destapó:
+ * Morelia Abastos, cargos del 17-nov, terminal 5096838, tres bloques cuyo `U-A-5` dice sólo «TARJETAS» y
+ * por eso salen por el camino de la terminal, contra un día que ya existía resuelto por depósito.*
+ *
+ * ⬜ Lo que estas pruebas NO cubren: el insert contra una base real. El origen viaja; que la llave lo
+ * respete es el tramo 2 (la PK de cinco), y eso se mide contra Postgres, no acá.
+ */
+describe('[CB.62.45] el origen del día llega hasta la bitácora', () => {
+  it('⭐ las entregas llevan el origen del día que las produjo', () => {
+    // Valor CONCRETO, no DIA_BUENO.origen: comparar el resultado con la entrada deja pasar el caso
+    // en que las dos son undefined, que es justo el defecto que esta prueba tiene que cazar.
+    expect(ok(entregasDelDia(DIA_BUENO, PLANTILLA, CAPTURA)).origen).toBe('deposito');
+  });
+
+  it('⭐ y un día DERIVADO de su terminal viaja como «terminal», no como «deposito»', () => {
+    const derivado = { ...DIA_BUENO, origen: 'terminal' as const };
+    expect(ok(entregasDelDia(derivado, PLANTILLA, CAPTURA)).origen).toBe('terminal');
+  });
+
+  it('⛔ el servicio GUARDA el origen en la bitácora: sin el dato escrito, la llave de cinco no tendría qué separar', () => {
+    const src = readFileSync(join(__dirname, 'comisiones-kepler.escritor.service.ts'), 'utf8');
+    expect(src).toMatch(/origen: d\.origen/);
+    expect(src).toMatch(/origen: e\.origen/);
+  });
+
+  it('⛔ y NO nombra columnas en el conflicto: nombrarlas ata el código a una llave que está cambiando', () => {
+    const src = readFileSync(join(__dirname, 'comisiones-kepler.escritor.service.ts'), 'utf8');
+    expect(src).not.toContain("onConflict(['tenant_id', 'sucursal', 'dia_venta', 'acreedor'])");
+    expect(src.match(/onConflict\(\)\.ignore\(\)/g) ?? []).toHaveLength(2);
   });
 });

@@ -401,14 +401,21 @@ export class ComisionesKeplerEscritorService {
     total: number,
     base: { llave: string; sucursal: string; dia_venta: string; gasto: string },
   ): Promise<ResultadoGastoDeFinanzas> {
+    // ⛔⛔ `[CB.62.45]` **El origen viaja como DATO, todavía no como llave** — tramo 1 de 2. La llave
+    // primaria sigue siendo de cuatro columnas, así que meterlo también en el `where` haría que un día
+    // que cambió de origen entre dos corridas no se encuentre y nunca se marque escrito: se cambiaría
+    // un defecto por otro. Entra en la llave en el tramo 2, junto con la PK de cinco.
     const llaveBitacora = { tenant_id: tenantId, sucursal: d.sucursal, dia_venta: d.dia_venta, acreedor: d.acreedor };
     const escritos: { cargo: string; folio: string }[] = [];
     const anotar = async (campos: Record<string, unknown>): Promise<void> => {
       await this.tk.run(async (trx: Trx) => {
         await trx('finance.bank_commission_kepler_days').insert({
-          ...llaveBitacora, cuenta: pagos[0]?.cuenta ?? null, estado: 'pendiente',
+          ...llaveBitacora, origen: d.origen, cuenta: pagos[0]?.cuenta ?? null, estado: 'pendiente',
           total, iva: gasto.iva, cargos: pagos.length,
-        }).onConflict(['tenant_id', 'sucursal', 'dia_venta', 'acreedor']).ignore();
+          // ⛔ `onConflict()` SIN columnas a propósito: emite `ON CONFLICT DO NOTHING`, que vale para
+          // cualquier restricción. Nombrarlas ata este código a una llave concreta, y la llave está a
+          // mitad de camino entre cuatro columnas y cinco (migración 20261205100337, tramo 1 de 2).
+        }).onConflict().ignore();
         const conCampos = conCita(trx, campos);
         await trx('finance.bank_commission_kepler_days').where(llaveBitacora)
           .update({ ...conCampos, ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() });
@@ -638,9 +645,11 @@ export class ComisionesKeplerEscritorService {
     return this.tk.run(async (trx: Trx) => {
       const llave = { tenant_id: tenantId, sucursal: e.sucursal, dia_venta: e.solicitud.fechaSolicitud, acreedor: e.solicitud.acreedor };
       await trx('finance.bank_commission_kepler_days').insert({
-        ...llave, cuenta: e.pagos[0]?.cuenta ?? null, estado: 'pendiente',
+        // `[CB.62.45]` El origen se GUARDA desde ya, aunque todavía no sea parte de la llave: sin el dato
+        // escrito, el tramo 2 no tendría con qué separar los días que hoy se pisan.
+        ...llave, origen: e.origen, cuenta: e.pagos[0]?.cuenta ?? null, estado: 'pendiente',
         total: e.total, iva: e.iva, cargos: e.pagos.length,
-      }).onConflict(['tenant_id', 'sucursal', 'dia_venta', 'acreedor']).ignore();
+      }).onConflict().ignore();
       // `[CB.62.35]` Los dos frenos viven acá, en el reclamo: la CITA (`next_at`) y el TOPE de
       // intentos. Sin ellos el motor volvía a reclamar el mismo día cada 60 s para siempre —
       // medido en prod: 22 y 26 intentos, `next_at` NULL, en días que no pueden cuadrar solos.
