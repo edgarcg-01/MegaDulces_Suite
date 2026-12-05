@@ -5,6 +5,12 @@
 > cosas más: **que explique cómo se va a trabajar** (§4) y **un análisis más acertado** — esta
 > versión es la segunda, y cambia la tesis, no la redacción.
 >
+> ⭐⭐ **Y el mismo día agregó ocho pedidos más** —reposición por caja, `/finanzas/gastos`, clave
+> para sacar de CAOS, caja chica, autosupervisión, nada de pagos por fuera, arqueos sorpresa que
+> bloquean, y el rezago del ingreso—: están en **§15**, cada uno con lo que ya existe en el código,
+> lo que ya está medido y lo que de verdad es nuevo. **Seis de los ocho caben en las seis puertas
+> de §5; dos sólo esperan que alguien decida.**
+>
 > **Los patrones vienen de** [`AUDITORIA_CAJA_LENTE_BANCARIA`](../../AUDITORIA_CAJA_LENTE_BANCARIA_2026-12-04.md)
 > (04-dic): robo hormiga, ingreso no declarado, salidas de bóveda sin reportar, una persona sin
 > supervisor. **Este anexo es el frente de SEGURIDAD de LE**; el de operación es
@@ -442,3 +448,360 @@ testigo que vive fuera de la caja — y eso deja huella en un sistema ajeno.
 
 *Medido y escrito el 2026-12-05 contra `pg-prod` en sólo lectura y los registros de producción,
 `system_identifier` 7688376744939610156. Sin nombres de personas: el repositorio es público.*
+
+---
+
+## 15. Los ocho pedidos del 2026-12-05 — qué ya está medido y qué falta
+
+> **Pedido literal de Edgar, el mismo día, después de leer §1–§14:**
+>
+> *«necesito que tambien exista un control con reposisionces, mi idea de que toda reposiion debe ir
+> en la caja de cada sucursal. revisar la nueva froma de subir gastos "/finanzas/gastos". pedir
+> clave de suite para sacar dinero de caos. llevar un control de caja chica. un sistema 100%
+> autosupervisable. nada de pagos por fuera, arqueos sorpresa y bloquear la caja si no pasa. evitar
+> el rezago de ingreso de dinero.»*
+
+**Lo primero que hay que decir: seis de los ocho ya tienen trabajo hecho, y tres ya están
+medidos en un anexo que espera firma.** No son ocho frentes nuevos. Lo que sigue dice, pedido por
+pedido, **qué existe hoy en el código, qué está medido, y qué es de verdad nuevo** — porque abrir
+ocho frentes cuando hay tres construidos a medias es la forma más cara de no cerrar ninguno.
+
+| # | El pedido | Qué hay hoy | Qué es nuevo | Puerta |
+|---|---|---|---|---|
+| 1 | Reposición a la caja de SU sucursal | anexo medido, espera dueño | nada de diseño: falta **decidir** | P2 |
+| 2 | Revisar `/finanzas/gastos` | pantalla viva, **sin permiso** | cerrar la puerta de captura | P5 |
+| 3 | Clave de la Suite para sacar de CAOS | el mecanismo **existe y nadie lo usa** | encenderlo y hacerlo obligatorio | P3 |
+| 4 | Caja chica | **no existe** como concepto | el concepto entero | P2 |
+| 5 | 100 % autosupervisable | §5 entera lo propone | la cobertura: **nada sin testigo** | todas |
+| 6 | Nada de pagos por fuera | anexo medido, espera dueño | el bloqueo, no sólo la bandeja | P5 |
+| 7 | Arqueos sorpresa que bloquean | 24 arqueos, **ninguno sorpresa** | el sorteo y el bloqueo | P4 |
+| 8 | Sin rezago en el ingreso | nada | el reloj y su consecuencia | P1 |
+
+---
+
+### 15.1 · Toda reposición va a la caja de SU sucursal
+
+**Esto ya está medido y escrito**, en
+[`FASE_LE_ANEXO_REPOSICION_POR_CAJA`](FASE_LE_ANEXO_REPOSICION_POR_CAJA_2026-12-04.md) del 4 de
+diciembre, con el alcance que pedís: anexo de LE, por caja de sucursal, las 9. **Lo único que le
+falta es dueño y fecha** (su D0). No hay que diseñarlo de nuevo: hay que decidirlo.
+
+Lo que ese anexo midió, y que vale repetir porque es el tamaño del agujero:
+
+- De **$16,049,631.54** en 1,612 salidas de efectivo, **el 0 % dice a qué caja de sucursal
+  pertenece**. No es que esté mal atribuido: no hay dónde atribuirlo.
+- El motor de reposición **excluye a Caja General por una constante escrita en el código**
+  (`SUCURSALES_SIN_REPOSICION` en `caja-reposicion.engine.ts:50`), y Caja General es el **54.8 %**
+  del dinero. O sea que el instrumento que debería vigilar la reposición tiene apagada, por diseño,
+  la caja más grande.
+- 10 de 39 hojas mezclan dos sucursales en la misma hoja.
+
+**Y lo medido hoy, 5 de diciembre, agrega el dato que faltaba:** de las 40 hojas de gasto que
+existen en toda la historia, por **$1,581,415.90**, hay **sólo dos zonas**: 23 hojas de Morelia
+($1,352,961.96) y 17 de Canindo ($228,453.94). **Siete de las nueve sucursales no tienen una sola
+hoja.** Las 40 están en estado «pagada».
+
+⭐ **Eso cambia la lectura.** No estamos arreglando un reparto que funciona mal: estamos poniendo en
+nueve sucursales un proceso que hoy existe en dos. Es más trabajo de operación que de código, y por
+eso la decisión de dueño y fecha no es un trámite.
+
+**La regla que pedís, dicha como la va a aplicar el motor:** *ninguna reposición se asienta sin la
+caja que la recibe.* No hay reposición «de la empresa»: hay reposición de la caja 07, y queda en su
+cuenta `CAJA_MXN:07`, y se cuadra contra el arqueo de esa caja. Una hoja que mezcla dos sucursales
+deja de poder cerrarse: se parte.
+
+---
+
+### 15.2 · La nueva forma de subir gastos — `/finanzas/gastos`
+
+Revisada hoy, código y datos.
+
+**Lo que es:** la pantalla de **captura** (`[GX.17]`), con dos caminos — «Registrar o pedir», donde
+la solicitud nace en la Suite y se escribe en Kepler al firmarse; y «Tengo un folio de Kepler»,
+para el gasto que ya existe allá. Es la pantalla correcta y el diseño es el correcto: el gasto nace
+en la Suite y baja al ERP, no al revés.
+
+**Lo que encontré, y es lo que hay que mirar:**
+
+⛔ **La pantalla no pide permiso.** En `app.routes.ts:978` la ruta lleva `canActivate: []` con el
+comentario *«para este tendrán acceso todos»*. El backend acota por área, pero **entrar a capturar
+un gasto no requiere nada**. Medido: **60 personas distintas** capturaron **2,745 gastos** en 60
+días.
+
+Eso por sí solo no es un defecto — que todos puedan *pedir* un gasto es razonable, y es lo que
+decidiste. **El defecto está en lo que pasa después:**
+
+| Medido, últimos 60 días | |
+|---|---:|
+| Gastos en efectivo dados por válidos | 1,119 · **$5,123,505.16** |
+| Gastos en efectivo **sin firma de autorización** (`aprobado_at` vacío) | **458 de 1,152 (40 %)** · **$1,866,344.96** |
+| Gastos en efectivo que **nunca se escribieron en Kepler** | **934 de 1,152 (81 %)** |
+
+*(Todos los montos: con impuestos — es dinero pagado, no base gravable.)*
+
+⭐ **Leído junto, el cuadro dice esto:** cualquiera entra, captura un gasto en efectivo, y **cuatro
+de cada diez se dan por buenos sin que nadie los haya firmado**. Y ocho de cada diez no llegan al
+ERP, así que tampoco hay un segundo libro donde se note.
+
+Por comparación, el mismo período: transferencia 670 gastos por $8,435,259.63, tarjeta 639 por
+$1,262,693.38, cheque 39 por $976,293.69. **El efectivo es el único medio donde el pago puede
+ocurrir antes de que exista la firma**, porque los otros tres dejan rastro en un tercero (el banco,
+la tarjeta, el cheque) y el efectivo no deja ninguno.
+
+**El cambio que propongo no es tocar la captura: es separar capturar de pagar.** Capturar lo sigue
+haciendo cualquiera (es un pedido). **Pagar en efectivo pasa a requerir una orden**, que es la
+misma puerta P3 de §5. Un gasto sin `aprobado_at` simplemente no puede generar una salida de caja.
+
+---
+
+### 15.3 · Pedir clave de la Suite para sacar dinero de CAOS
+
+⭐⭐ **Esto es lo más barato de los ocho, porque el mecanismo ya está construido y nadie lo
+encendió.**
+
+El libro ya tiene `cashbook.withdrawal_orders` y la función `consume_order`: una orden de retiro con
+código, que se emite antes y se consume al sacar el dinero. Existe. **Medido: se han emitido CERO
+órdenes en toda la historia.**
+
+Lo que pasa sin órdenes:
+
+| Medido | |
+|---|---:|
+| Retiros de bóveda (`retiro_caos`) | 195 · **$6,317,420.00** |
+| De ésos, con orden previa | **0** |
+| Asientos que cayeron en **Suspenso** por no traer orden | 221 · **$5,453,170.00** |
+
+⭐ **Esos $5,453,170.00 en Suspenso no son un error contable: son la lista de las veces que salió
+dinero de la bóveda sin decir para qué.** El libro hizo lo correcto —no inventó una explicación, la
+dejó en una cuenta que grita— y nadie fue a mirarla. Es exactamente el patrón de §1: el sistema
+avisa, el aviso no tiene destinatario.
+
+**Lo que pedís es encender lo que existe**, con tres cambios:
+
+1. **Sacar dinero de CAOS exige la clave de la Suite de quien lo saca** — no un código en papel,
+   no una llave física: la identidad de la persona en el sistema, en el momento. El código de la
+   orden se vuelve un segundo factor, no el único.
+2. **La orden se emite ANTES y por alguien distinto de quien saca.** Una persona pide, otra firma,
+   la primera retira. Es lo que §5 llama cuatro ojos, aplicado a la bóveda.
+3. **Suspenso deja de poder crecer.** Hoy es el vertedero de lo inexplicado; pasa a ser una cuenta
+   que el cierre de jornada **no deja cerrar** si tiene saldo. Lo que no se explica, no cierra.
+
+⚠️ **Lo que hay que mirar antes:** hay **12 cuentas** con llave para mover la caja y **sólo 4 han
+escrito alguna vez** en el libro (dos de finanzas, una de superadmin, una de tesorería). Siete
+cuentas de superadmin están activas y nunca escribieron. **Una llave que nadie usa es una llave que
+nadie va a extrañar si se la roban.** Eso es D50, que ya estaba pendiente.
+
+---
+
+### 15.4 · Control de caja chica
+
+**Medido: la caja chica no existe en el sistema.** No hay tabla, no hay cuenta, no hay concepto.
+
+Lo único que se le parece son dos columnas del corte (`fondo_inicial`, `fondo_origen`) y, sobre
+todo, esto: **114 movimientos por $421,861.02 donde «caja chica» aparece únicamente como texto
+libre escrito a mano en la glosa.**
+
+⭐ Es decir: la caja chica **se opera todos los días y el sistema no sabe que existe**. Vive en
+palabras tecleadas, que no se suman, no se cuadran y no se arquean. Cuatrocientos mil pesos
+moviéndose en un concepto que, para el libro, es una cadena de caracteres.
+
+**La pieza que falta es pequeña, y encaja sin inventar nada:** la caja chica es una cuenta más del
+libro, `CAJA_CHICA:<sucursal>`, con las mismas tres propiedades que toda cuenta de §5 — tiene
+**dueño** (una persona con nombre, no un área), tiene **testigo** (el conteo físico de ese cajón) y
+tiene **techo** (un monto máximo, por encima del cual no se repone).
+
+Y con eso se encadena sola con 15.1: **la reposición de la caja chica es una reposición como
+cualquier otra, va a la caja de su sucursal, y no se repone lo que no se comprobó.** El fondo fijo
+es el mecanismo contable más viejo que existe para esto y no hay que diseñarlo: hay que declararlo.
+
+---
+
+### 15.5 · Un sistema 100 % autosupervisable
+
+**Esto es la tesis entera de §2 y §5, y el hallazgo de §1 es su mejor argumento.** No lo repito;
+digo lo que el pedido agrega.
+
+«Autosupervisable» tiene dos lecturas, y conviene no confundirlas:
+
+- **La débil:** que el sistema detecte sus propios problemas. **Eso ya lo hace**, y es justamente lo
+  que falló: el motor detectó, marcó el latido en rojo y gritó una vez por minuto durante 89
+  minutos de vida de proceso, y además dejó 25 hallazgos. Nada de eso tenía destinatario.
+- **La fuerte, que es la que hay que construir:** que **ninguna cuenta pueda existir sin un testigo
+  independiente**, y que **toda alarma nazca con dueño y con plazo**.
+
+⭐ **La diferencia práctica: un sistema de la lectura débil se puede apagar sin que nadie lo note.
+Uno de la lectura fuerte, no — porque si se apaga, una cuenta se queda sin testigo y eso es
+visible.**
+
+**La medida de cobertura que propongo**, y que es la métrica de este pedido: *qué porcentaje del
+dinero vive en cuentas con testigo independiente vivo.* Hoy las 26 cuentas del libro **declaran** su
+testigo, que es más de lo que tenía el libro viejo. Pero declarar no es tener:
+
+| El testigo de… | Estado hoy |
+|---|---|
+| `CAJA_MXN` (arqueo ciego) | 24 arqueos, ninguno ciego, ninguno sorpresa → 15.7 |
+| `BOVEDA_CAOS` (conteo de la máquina) | **0 conteos en toda la historia** |
+| `COBRANZA_KEPLER` (el carril de Kepler) | **caído desde el 24-nov**; arreglado hoy en `[LE.B.1]` |
+| `SUSPENSO_MXN` («debe ser 0 al cierre») | **$5,453,170.00** en 221 asientos → 15.3 |
+
+**Tres de los cuatro testigos principales están apagados.** Esa tabla —y no un porcentaje
+inventado— es la línea base de este pedido.
+
+---
+
+### 15.6 · Nada de pagos por fuera
+
+**También está medido y escrito**, en
+[`FASE_LE_ANEXO_GASTO_EN_EFECTIVO`](FASE_LE_ANEXO_GASTO_EN_EFECTIVO_2026-12-04.md) del 4 de
+diciembre. Lo medido ahí:
+
+- **0 de 1,033 gastos en efectivo entran al libro COMO gasto.** El tipo de origen `'gasto'` tiene
+  **cero filas en toda la historia**.
+- **250 de ellos, por $1,077,068.67, no llegan por ningún camino.** Ni por el libro, ni por el ERP.
+- `[CG.147]` ya entregó la **bandeja de sólo lectura** que los muestra.
+
+**Y eso es exactamente el límite de lo que hay hoy: una bandeja que mira.** Lo que pedís es que
+además **impida**, y ahí sí hay algo nuevo que construir. Es la puerta P5 de §5, con la regla dicha
+en una línea:
+
+> **Una salida de efectivo que no consume una orden previa no se asienta. No hay forma de que el
+> dinero salga «y después se registre».**
+
+La frase importante es la segunda. Hoy el orden es: sale el dinero, después alguien lo captura (o
+no — 250 veces no). El orden nuevo es: primero existe la orden, después sale el dinero, y el acto de
+pagar **es** consumir la orden. No son dos pasos que hay que acordarse de hacer: es uno solo.
+
+⚠️ **Y el costo hay que decirlo**, porque es real: eso hace más lento el pago urgente. Un proveedor
+en la puerta con factura en mano deja de poder cobrarse al momento si no hay quien firme. La
+respuesta no es una excepción («para urgencias se puede sin orden»), porque una excepción abierta es
+la puerta entera; la respuesta es que **firmar sea de segundos y desde el teléfono**, y que haya más
+de una persona que pueda firmar. Eso es trabajo de interfaz, no de reglas.
+
+---
+
+### 15.7 · Arqueos sorpresa — y qué significa «bloquear la caja»
+
+**Medido: hay 24 arqueos, y los 24 son del tipo «intermedio». Ninguno es sorpresa.** Un arqueo
+programado mide si las cuentas están bien hechas; **no mide si el dinero está.** Para eso tiene que
+ser imprevisible.
+
+Tres propiedades, y las tres hacen falta juntas:
+
+1. **Sorteado, no agendado.** Lo decide el sistema, no una persona — si lo agenda alguien, ese
+   alguien puede avisar. Que el sorteo sea del sistema además protege a quien lo recibe: nadie
+   puede decir que lo eligieron a dedo.
+2. **Ciego.** Quien cuenta **no ve el saldo esperado** hasta después de capturar lo que contó. Hoy
+   no es ciego, y un arqueo donde se ve el número que «debería» dar mide la capacidad de teclear
+   ese número.
+3. **Con consecuencia.** Si no cuadra, pasa algo. Hoy no pasa nada.
+
+#### ⭐⭐ Y acá hay una contradicción con §5 que hay que resolver de frente
+
+El documento dice, en letras grandes, que **la caja nunca se detiene** — que lo rechazado se aparta
+y la línea sigue. Vos pedís **bloquear la caja si no pasa el arqueo**. Las dos cosas no pueden ser
+ciertas como están escritas.
+
+**La resuelvo así, y es la regla que propongo:**
+
+> **Se bloquea la SALIDA del dinero. Nunca la ENTRADA.**
+
+Un banco al que no le cuadra la caja **deja de pagar** hasta aclararlo. Lo que **no** hace jamás es
+negarse a recibir un depósito, porque el dinero que llega y no se puede registrar es el dinero que
+más fácil se pierde — se queda en un cajón, sin asiento y sin testigo, que es exactamente el riesgo
+que este anexo existe para cerrar.
+
+Entonces, con el arqueo en rojo:
+
+| | |
+|---|---|
+| **Sigue pudiendo** | recibir cobranza, recibir depósitos, registrar ingreso, contar, aclarar |
+| **Deja de poder** | pagar en efectivo, reponer, retirar de bóveda, cerrar la jornada |
+| **Se desbloquea** | con el conteo aclarado y la firma de alguien distinto de quien cuenta |
+
+⭐ Así las dos reglas conviven sin excepción: *la línea de entrada nunca se detiene; la de salida se
+detiene sola cuando el testigo dice que no.*
+
+---
+
+### 15.8 · Evitar el rezago en el ingreso del dinero
+
+Medido hoy, y es peor de lo que parecía:
+
+| Medido | |
+|---|---:|
+| Ingresos capturados **el mismo día** que ocurrieron | **258 de 665 (39 %)** |
+| Dinero capturado el mismo día | **$4.87 M de $13.25 M (37 %)** |
+| Rezago máximo observado | **16 días** |
+| Cobros de ruta que llegan del ERP el mismo día | **8** — el resto tarda de 1 a 12+ días |
+
+⭐ **Seis de cada diez pesos se registran después del día en que entraron.** Y ése es el período
+exacto en el que el dinero está en una caja sin estar en ningún libro: no hay cómo notar que falta,
+porque todavía no se sabe que llegó.
+
+**Pero este número tiene una consecuencia de diseño que hay que respetar, y es incómoda:**
+
+⛔⛔ **El aviso llega DESPUÉS que el dinero, la mayoría de las veces.** Si el sistema exigiera que
+nada se registre sin su anuncio previo, estaría exigiendo que primero llegue el papel y después el
+efectivo — que es al revés de como trabaja la operación real, con camionetas que vuelven de ruta
+antes de que nadie capture nada.
+
+**Entonces la puerta P1 no puede ser «sin anuncio no entra».** Tiene que ser una **conciliación de
+dos vías con reloj**:
+
+1. El dinero se **recibe siempre**, al momento, sin esperar nada. Entra a una cuenta por confirmar.
+2. El anuncio llega cuando llega — antes o después, da igual.
+3. **Lo que no logra casarse dentro de N días es el hallazgo**, con dueño y con plazo.
+
+Y el rezago deja de ser un reproche para volverse un número que se publica: *cuánto dinero está hoy
+en «por confirmar», y desde hace cuántos días.* Eso es una cifra que baja o sube y que alguien
+mira — no una regla que la gente aprende a esquivar.
+
+⚠️ **D53 es cuánto vale N**, y es tuya porque es una decisión de operación, no técnica. Mi
+recomendación: **2 días hábiles** para la cobranza de ruta y **el mismo día** para la venta de
+mostrador, que no tiene por qué viajar.
+
+---
+
+### 15.9 · Lo que estos ocho pedidos agregan al tablero
+
+**Seis de los ocho entran en las seis puertas de §5 sin abrir un frente nuevo.** Los dos que agregan
+piezas de verdad son la **caja chica** (15.4, que es un concepto que no existe) y el **arqueo
+sorpresa** (15.7, que es un sorteo y un bloqueo que no existen).
+
+Y **dos de los ocho no necesitan construcción ninguna: necesitan que alguien decida.** La reposición
+por caja (15.1) y el gasto en efectivo (15.6) están medidos, escritos y esperando dueño desde el 4
+de diciembre. **Son los dos más baratos del lote y llevan un día parados.**
+
+| Decisión | Qué hay que decidir | Mi recomendación |
+|---|---|---|
+| **D53** | Cuántos días puede un ingreso estar «por confirmar» antes de ser hallazgo | **2 días hábiles** para ruta, **el mismo día** para mostrador |
+| **D54** | Quién puede **firmar** una orden de salida de efectivo, y cuántos por sucursal | **al menos 2 por sucursal** — con uno solo, su ausencia para la operación |
+| **D55** | El techo de cada caja chica, por sucursal | que lo proponga cada gerencia de zona y lo ratifique Finanzas |
+| **D56** | Con qué frecuencia cae un arqueo sorpresa | **1 por sucursal al mes**, sorteado; y **siempre** tras un arqueo en rojo |
+| **D57** | ⭐ Si la captura de `/finanzas/gastos` sigue **sin permiso** | **sí, que siga abierta** — pedir un gasto no es un privilegio; lo que se cierra es **pagar**, no capturar |
+
+Y las dos que ya estaban esperando, que son las que de verdad destraban: **el D0 del anexo de
+reposición** y **el D0 del anexo de gasto en efectivo** — dueño y fecha, nada más.
+
+---
+
+### 15.10 · Los items que agregan estos pedidos
+
+Se suman a los `[LE.B.1]`–`[LE.B.11]` de §9. **Ninguno es C3 (pantalla) todavía**: la capa de abajo
+no está verificada y §8 no se salta.
+
+| Item | Qué entrega | Capa | Pedido |
+|---|---|---|---|
+| `[LE.B.12]` | `CAJA_CHICA:<sucursal>` como cuenta del libro, con dueño, techo y testigo | C1 | 15.4 |
+| `[LE.B.13]` | La reposición exige la caja que la recibe; una hoja no cierra sin ella | C1 | 15.1 |
+| `[LE.B.14]` | Emitir una orden de retiro de bóveda exige la clave de quien saca, y la firma de otro | C2 | 15.3 |
+| `[LE.B.15]` | `SUSPENSO_MXN` con saldo **impide cerrar la jornada** | C1 | 15.3 |
+| `[LE.B.16]` | El sorteo del arqueo: sin aviso previo, ciego, con su prueba negativa | C2 | 15.7 |
+| `[LE.B.17]` | El bloqueo asimétrico: la salida se detiene, la entrada nunca | C1 | 15.7 |
+| `[LE.B.18]` | Una salida de efectivo sin orden previa **no se asienta** | C1 | 15.6 |
+| `[LE.B.19]` | El reloj del «por confirmar»: la edad del dinero sin casar, publicada | C2 | 15.8 |
+
+⛔ **Y el orden no cambia respecto de §8:** `[LE.B.1]` primero —el carril del ingreso, que hoy es lo
+único roto de verdad y ya está arreglado— y después estos. **Un bloqueo construido sobre un libro
+que no recibe la mitad del ingreso bloquearía por una falla del instrumento, no por una falla de la
+caja**, y eso enseña a saltarse el bloqueo, que es peor que no tenerlo.
