@@ -958,6 +958,9 @@ había ninguna, y el interruptor vive en el secreto de prod. Se construyeron las
   19/19; **prueba visual 74/0** (escritorio, Fold 7, celular, oscuro y Dirección; correo a un servidor falso local que
   acepta y que rechaza como Google). No encontró defectos.
 
+**En prod el 2026-12-04 (✅):** va en #685, con el mismo merge y la misma migración; `…/visitas/:id/elegir` contesta 401
+sin sesión (una ruta que no existe, 404). Todavía ninguna visita elegida desde que arrancó esa versión.
+
 **Lecciones:**
 - **Una dependencia `@Optional` falla en silencio.** Si el módulo de Citas no exportara la invitación, Nest inyectaría
   `undefined` sin error y las visitas dejarían de invitar sin que nada se pusiera rojo. La prueba de arranque mira los
@@ -1057,6 +1060,10 @@ había ninguna, y el interruptor vive en el secreto de prod. Se construyeron las
   la reunión; cada intento queda registrado y lo que no salió dice por qué.
 - **Pruebas:** dominio y `.ics`; API 43/0 contra Postgres con un doble del correo; 17 mutantes del servidor y 10 de la
   vista en rojo; **prueba visual 121/0** en tres perfiles y oscuro, con un servidor de correo falso y local.
+
+**En prod el 2026-12-04 (✅):** #685 fusionado (`d7f024e59`); `/api/health` sirve `2edde801c`, que lo contiene, y la
+migración `20261202160634` está aplicada (batch 1341). Medido en sólo lectura: todavía 0 invitaciones, porque nadie
+agendó desde que arrancó esa versión (la misma lectura ve las 11 reuniones: el cero no es la RLS).
 
 **Lecciones:**
 - **Sembrar el estado que ya existe en prod, no sólo el que crea el código nuevo.** Las pruebas armaban cada reunión con
