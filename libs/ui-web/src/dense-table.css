@@ -159,14 +159,19 @@
     white-space: normal;
   }
 
+  /* [RE.97][UIM.8] La letra del rótulo es la del cuerpo y va a la izquierda SIEMPRE: el ::before hereda la de su celda,
+     y en las de cifra (mono, alineada a la derecha) el rótulo salía monoespaciado. RE.96 lo arregló en su pantalla;
+     es de todas las tablas apiladas, por eso vive aquí. */
   .dt-stack tbody > tr > td::before {
     content: attr(data-label);
     flex: 0 0 auto;
     max-width: 45%;
     color: var(--text-muted);
+    font-family: var(--font-body);
     font-size: var(--fs-xs);
     font-weight: 500;
     line-height: 1.3;
+    text-align: left;
   }
 
   /* Una celda sin rótulo no reserva el hueco del rótulo. */
@@ -201,8 +206,19 @@
     min-width: 44px;
   }
 
+  /* [UIM.8] Sin botones para este renglón (sin permiso, o no aplica), la fila de acciones vacía no deja un hueco. */
+  .dt-stack tbody > tr > td.dt-actions:empty {
+    display: none;
+  }
+
   .dt-stack tbody > tr > td.dt-num {
     font-variant-numeric: tabular-nums;
+  }
+
+  /* [RE.97][UIM.8] Una celda de varias piezas va envuelta en UN <div> (si no, la celda flex reparte cada pieza como
+     columna aparte); ese valor de varias líneas se alinea con los de una línea: a la derecha. */
+  .dt-stack tbody > tr > td:not(.dt-id) > div {
+    text-align: right;
   }
 
   /* Una fila vacía o de mensaje no se disfraza de registro: sin rótulo y sin el reparto
@@ -217,5 +233,93 @@
 
   .dt-stack tbody > tr > td[colspan]::before {
     content: none;
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * [RE.97][UIM.8] LO QUE EL APILADO ESCONDE SE REPONE — y se repone igual en todas las pantallas.
+ *
+ * Apilada, la tabla pierde su encabezado (y con él ORDENAR) y su pie (y con él los TOTALES). Ninguna de las dos cosas
+ * puede perderse en el teléfono: hoy se alcanzan desplazándose a lo ancho. Cinco pantallas las repusieron a mano
+ * (barra de orden y tira de totales) y la hoja de Revisión de facturas pasó su presupuesto de 34 kB: el primitivo vive
+ * aquí (ADR-056). Las tres clases sólo existen DENTRO de un .dt-scope y sólo con la tabla apilada:
+ *
+ *   .dt-orden    la barra «Ordenar»: <div class="dt-orden"> + <span>Ordenar</span> + botones .surf-sort con aria-pressed.
+ *   .dt-totales  la tira de totales: <div class="dt-totales"> + <p> + <dl><div><dt>…</dt><dd>…</dd></div></dl>.
+ *   .dt-aire     en la tabla (junto a .dt-stack): relleno lateral para el renglón apilado, cuando el contenedor no
+ *                tiene el suyo (tarjeta a sangre). Sólo los renglones de PrimeNG (.p-datatable-tbody): una tabla
+ *                anidada en un renglón desplegado ya tiene el relleno de su celda.
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+.dt-orden,
+.dt-totales {
+  display: none;
+}
+
+@container densetable (max-width: 34rem) {
+  .dt-aire .p-datatable-tbody > tr {
+    padding-inline: 0.75rem;
+  }
+
+  .dt-orden {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.9rem;
+    padding: 0.25rem 0.75rem;
+    border-bottom: 1px solid var(--border-color);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+  }
+
+  .dt-orden .surf-sort {
+    width: auto;
+    min-height: var(--tap-min);
+    color: var(--text-main);
+  }
+
+  /* El activo, como en el encabezado: color de acción y la flecha entera. */
+  .dt-orden .surf-sort[aria-pressed='true'] {
+    color: var(--action);
+    font-weight: 600;
+  }
+
+  .dt-orden .surf-sort[aria-pressed='true'] i {
+    opacity: 1;
+  }
+
+  .dt-totales {
+    display: block;
+    padding: 0.6rem 0.75rem;
+    border-top: 2px solid var(--border-color);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+  }
+
+  .dt-totales p {
+    margin: 0 0 0.3rem;
+  }
+
+  .dt-totales dl {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+  }
+
+  .dt-totales dl > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .dt-totales dd {
+    margin: 0;
+    font-family: var(--font-mono);
+  }
+
+  .dt-totales strong,
+  .dt-totales dd {
+    color: var(--text-main);
+    font-variant-numeric: tabular-nums;
   }
 }

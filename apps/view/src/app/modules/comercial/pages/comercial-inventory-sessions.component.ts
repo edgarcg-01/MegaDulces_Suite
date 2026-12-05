@@ -219,7 +219,11 @@ export function hayCambiosAlAsignar(
       </header>
 
       <div class="dt-scope">
-      <p-table [value]="counts()" [loading]="loading()" styleClass="p-datatable-sm surf-table dt-stack" [scrollable]="true">
+      <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en styleClass
+           sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). Las celdas de varias piezas van en UN
+           elemento (apilada, la celda es flex y sin envoltura cada pieza se reparte como columna aparte) y los botones
+           con .dt-actions (al final, a 44 px). En la rejilla no cambia nada. -->
+      <p-table [value]="counts()" [loading]="loading()" class="dt-stack dt-aire" styleClass="p-datatable-sm surf-table" [scrollable]="true">
         <ng-template #header>
           <tr>
             <th scope="col">Folio</th><th scope="col">Almacén</th><th scope="col">Tipo</th>
@@ -246,13 +250,13 @@ export function hayCambiosAlAsignar(
               }
             </td>
             <td role="cell" data-label="Almacén">{{ c.warehouse_code }} · {{ c.warehouse_name }}</td>
-            <td role="cell" data-label="Tipo">{{ c.type === 'full' ? 'Total' : 'Cíclico' }}
+            <td role="cell" data-label="Tipo"><div>{{ c.type === 'full' ? 'Total' : 'Cíclico' }}
               <!-- [ICR.Z.PRUEBA] Un ensayo se ve como ensayo: su ajuste no va a Kepler. -->
               @if (c.es_prueba) { <p-tag value="PRUEBA" severity="warn" styleClass="in-prueba-tag" [attr.title]="'Folio de prueba: su ajuste no se captura en Kepler'"></p-tag> }
-            </td>
+            </div></td>
 
             <!-- [IC.13] El avance es la única columna que responde "¿esto va?". -->
-            <td role="cell" data-label="Avance" class="in-avance-cell">
+            <td role="cell" data-label="Avance" class="in-avance-cell"><div>
               @if (!c.items_total) {
                 <span class="in-dim">Sin productos al abrir</span>
               } @else {
@@ -270,9 +274,9 @@ export function hayCambiosAlAsignar(
                   <span class="in-dim in-vueltas">2 vueltas · va en la {{ c.current_pass || 1 }}.ª</span>
                 }
               }
-            </td>
+            </div></td>
 
-            <td role="cell" data-label="Estado">
+            <td role="cell" data-label="Estado"><div>
               <p-tag [value]="statusLabel(c.status)" [severity]="statusSeverity(c.status)"></p-tag>
               <!-- Congelado se marca SIEMPRE que el folio esté vivo, no recién a las 24 h:
                    es el dato que explica por qué el almacén no se mueve. -->
@@ -282,7 +286,7 @@ export function hayCambiosAlAsignar(
               @if (alerta(c); as a) {
                 <span class="in-chip" [class.in-chip-rojo]="a.grave" [class.in-chip-ambar]="!a.grave" [title]="a.detalle"><i class="pi pi-clock" aria-hidden="true"></i> {{ a.etiqueta }}</span>
               }
-            </td>
+            </div></td>
 
             <td role="cell" data-label="Inicio">{{ c.started_at ? (c.started_at | date:'short') : '—' }}</td>
 
@@ -295,7 +299,7 @@ export function hayCambiosAlAsignar(
               }
             </td>
 
-            <td role="cell" data-label="Acciones">
+            <td role="cell" class="dt-actions">
               @if (canAssign() && !esCerrado(c)) {
                 <button pButton size="small" [text]="true" severity="secondary" (click)="$event.stopPropagation(); abrirAsignar(c)"><span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span><span class="p-button-label">Asignar</span></button>
               }

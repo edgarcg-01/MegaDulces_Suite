@@ -16,7 +16,10 @@ import { TorreEstadoComponent } from './torre-estado.component';
   imports: [TableModule, DatePipe, TorreEstadoComponent],
   template: `
     <div class="dt-scope wrap">
-      <p-table [value]="senales()" styleClass="surf-table surf-table--plain dt-stack" [tableStyle]="{ 'min-width': '46rem' }">
+      <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+           styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). La identidad de dos piezas va en
+           UN elemento (apilada, la celda es flex) y la acción con .dt-actions (al final, a 44 px). -->
+      <p-table [value]="senales()" class="dt-stack dt-aire" styleClass="surf-table surf-table--plain" [tableStyle]="{ 'min-width': '46rem' }">
         <ng-template #header>
           <tr>
             <th>Qué</th>
@@ -28,16 +31,16 @@ import { TorreEstadoComponent } from './torre-estado.component';
         </ng-template>
         <ng-template #body let-s>
           <tr [class.vista]="s.vista">
-            <td class="dt-id" role="cell">
+            <td class="dt-id" role="cell"><div>
               <span class="que">{{ s.que }}</span>
               <span class="porque">{{ s.porque }}</span>
-            </td>
+            </div></td>
             <td role="cell" data-label="Estado"><app-torre-estado [estado]="s.estado" [texto]="s.texto_estado" /></td>
             <td role="cell" data-label="Desde" class="mono">{{ s.desde ? (s.desde | date: 'dd/MM HH:mm') : '—' }}</td>
             <td role="cell" data-label="Dueño">
               @if (s.dueno) { {{ s.dueno }} } @else { <span class="sin-dueno">sin dueño</span> }
             </td>
-            <td role="cell" class="acc">
+            <td role="cell" class="acc dt-actions">
               @if (s.alerta_id && !s.vista) {
                 <button type="button" class="btn" (click)="visto.emit(s.alerta_id)">Marcar vista</button>
               } @else if (s.vista) {

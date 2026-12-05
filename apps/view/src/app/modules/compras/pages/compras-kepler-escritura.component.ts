@@ -78,7 +78,10 @@ const ROTULO: Record<KeplerTipo, string> = { compra: 'Compra', traspaso: 'Traspa
           </div>
         </div>
 
-        <p-table [value]="filas()" styleClass="p-datatable-sm surf-table surf-table--plain dt-stack" [attr.aria-label]="'Escritura a Kepler por sucursal'">
+        <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+             styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). Las celdas de varias piezas van
+             en UN elemento: apilada, la celda es flex y sin envoltura cada pieza se reparte como columna aparte. -->
+        <p-table [value]="filas()" class="dt-stack dt-aire" styleClass="p-datatable-sm surf-table surf-table--plain" [attr.aria-label]="'Escritura a Kepler por sucursal'">
           <ng-template #header>
             <tr>
               <th scope="col">Sucursal</th>
@@ -99,7 +102,7 @@ const ROTULO: Record<KeplerTipo, string> = { compra: 'Compra', traspaso: 'Traspa
             <tr>
               <td class="ke-suc dt-id" role="cell">{{ f.sucursal | sucursal }}</td>
               @for (t of tipos; track t) {
-                <td role="cell" [attr.data-label]="rotulo(t)">
+                <td role="cell" [attr.data-label]="rotulo(t)"><div>
                   <div class="ke-sw">
                     <p-toggleswitch [ngModel]="f[t].encendida" [disabled]="!puedeCambiar() || guardando() === f.sucursal + t"
                                     (ngModelChange)="cambiar(f[t], $event)"
@@ -109,7 +112,7 @@ const ROTULO: Record<KeplerTipo, string> = { compra: 'Compra', traspaso: 'Traspa
                   @if (f[t].encendida && !f[t].configurada) {
                     <div class="ke-bad ke-falta">Rebota: falta {{ f[t].falta }} en el servidor</div>
                   }
-                </td>
+                </div></td>
                 <td class="comm-num dt-num" role="cell" [attr.data-label]="'Tope diario de ' + rotulo(t)">
                   <p-inputnumber [ngModel]="f[t].tope_dia" [min]="1" [useGrouping]="false" placeholder="Sin tope"
                                  [disabled]="!puedeCambiar() || guardando() === f.sucursal + t"
@@ -132,11 +135,11 @@ const ROTULO: Record<KeplerTipo, string> = { compra: 'Compra', traspaso: 'Traspa
                   </td>
                 }
               }
-              <td class="ke-quien" role="cell" data-label="Último cambio">
+              <td class="ke-quien" role="cell" data-label="Último cambio"><span>
                 @if (ultimo(f); as u) {
                   {{ u.updated_by || 'sistema' }} <span class="ke-faint">· {{ u.updated_at | date:'dd/MM/yy HH:mm' }}</span>
                 } @else { <span class="ke-faint">—</span> }
-              </td>
+              </span></td>
             </tr>
           </ng-template>
         </p-table>
