@@ -1177,17 +1177,21 @@ export class LayoutComponent implements OnInit, OnDestroy {
       // (`focusEntries`) al final: un contador con solo CONTAR no alcanza
       // ningún tab de Conteo y aterriza en Contar. Si no hay ninguna, el área
       // no se pinta (el rol no tiene nada que hacer ahí).
-      const landing = almacenLandingCandidates(area).find(
-        (t) => !t.permission || this.canPerm(t.permission),
-      );
+      // ⛔ [MCP.39] Con `pestanaVisible`, la MISMA regla que la barra (respeta `anyOf`). Antes era
+      // `!t.permission || canPerm(t.permission)`: una pestaña con `anyOf` contaba como abierta para
+      // TODOS. Medido en prod el 2026-12-05: los 9 `almacenista` y los 3 de Prevención tocaban
+      // «Conteo», caían en Folios (sólo SUPERVISAR o ASIGNAR) y la ruta los rebotaba.
+      const landing = almacenLandingCandidates(area).find((t) => pestanaVisible(t, (p) => this.canPerm(p)));
       if (!landing) continue;
       items.push({
         label: area.label,
         icon: this.almacenAreaIcons[area.key] ?? 'pi pi-circle',
         route: landing.route,
         // Mismo permiso que el destino: `hasPermFor` volverá a evaluarlo y
-        // coincidirá con `canPerm`, así que nunca hay item que no se pueda abrir.
-        permission: landing.permission ?? Permission.COMMERCIAL_INVENTORY_VER,
+        // coincidirá con `pestanaVisible`, así que nunca hay item que no se pueda abrir.
+        ...(landing.anyOf?.length
+          ? { anyOf: landing.anyOf }
+          : { permission: landing.permission ?? Permission.COMMERCIAL_INVENTORY_VER }),
         // Resaltado por área, resuelto con el mismo `resolveAlmacenArea` que
         // alimenta la barra de tabs → nunca dos items activos a la vez.
         activeAreaKey: area.key,

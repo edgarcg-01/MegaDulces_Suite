@@ -233,7 +233,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // Permiso PROPIO: lo ven telemarketing y facturación, y reusar COMMERCIAL_PICKING_VER les
           // abría también Reparto › Surtido. Se reparte por migración (20261006200000), no queda
           // sólo declarado ([LC.6.2]).
-          { id: 'pedidos', label: 'Pedidos', route: '/almacen/pedidos', view: [Permission.ALMACEN_PEDIDOS_VER], manage: [] },
+          // [MCP.39] El mismo Tablero recortado a la preventa: otra clave de VER de la misma pantalla.
+          { id: 'pedidos', label: 'Pedidos', route: '/almacen/pedidos', view: [Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_PEDIDOS_PREVENTA_VER], manage: [] },
           // [MCP.5] Guías de carga de preventa: la cajera imprime la guía por ruta que firma el
           // repartidor. Permiso propio (la cajera no tiene claves de pedidos), repartido por migración.
           { id: 'preventa-guias', label: 'Guías de carga (preventa)', route: '/almacen/pedidos/guias', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [Permission.PREVENTA_GUIAS_GESTIONAR] },
