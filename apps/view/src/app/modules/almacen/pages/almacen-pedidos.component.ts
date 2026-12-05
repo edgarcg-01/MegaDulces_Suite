@@ -107,7 +107,8 @@ const dmy = (v: string | null | undefined): string => {
           @if (data(); as d) {
             @if (!soloSurtidor() && !enFila()) {
               <!-- [GP.RF.22] Lo que se leía como párrafo (sólo lectura, qué es cada etapa, unidades, importe) va al «?». -->
-              <span class="gp-meta">{{ dm(d.periodo.from) }} – {{ dm(d.periodo.to) }} · Kepler leído {{ hora(d.generado_en) }}</span>
+              <!-- [MCP.39] La preventa vive en la Suite: sin Kepler en la lista, «Kepler leído» afirmaría algo que no pasó. -->
+              <span class="gp-meta">{{ dm(d.periodo.from) }} – {{ dm(d.periodo.to) }} · {{ soloPreventa() ? 'leído' : 'Kepler leído' }} {{ hora(d.generado_en) }}</span>
               <app-context-help topic="almacen-pedidos" />
             }
           }
@@ -158,14 +159,17 @@ const dmy = (v: string | null | undefined): string => {
       @else if (data(); as d) {
         @if (!d.alcance.todas) {
           @if (d.alcance.sucursales.length && !soloSurtidor()) {
-            <div class="gp-note" role="note"><i class="pi pi-shop" aria-hidden="true"></i><span>Viendo sólo {{ d.alcance.sucursales.length === 1 ? 'tu sucursal' : 'tus sucursales' }}: <b>{{ sucursalesTexto(d) }}</b>.</span></div>
+            <!-- [MCP.39] El recorte se dice: «sólo la preventa» va en la misma nota que la sucursal. -->
+            <div class="gp-note" role="note"><i class="pi pi-shop" aria-hidden="true"></i><span>Viendo sólo {{ soloPreventa() ? 'la preventa de ' : '' }}{{ d.alcance.sucursales.length === 1 ? 'tu sucursal' : 'tus sucursales' }}: <b>{{ sucursalesTexto(d) }}</b>.</span></div>
           } @else if (!d.alcance.sucursales.length) {
             <div class="gp-note gp-note-bad" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i><span>Tu ficha no tiene una sucursal asignada, así que no hay pedidos que mostrarte. Pide que te la asignen en <b>Administración › Personas</b>.</span></div>
           }
+        } @else if (soloPreventa()) {
+          <div class="gp-note" role="note"><i class="pi pi-shop" aria-hidden="true"></i><span>Viendo sólo <b>la preventa</b>, de todas las sucursales.</span></div>
         }
         <!-- [GP.RF.16] Lo que nadie va a surtir, en la primera pantalla: antes el Tablero no decía nada (396
              pedidos en 8 sucursales, el más viejo de nov-2025). La cifra se recorre: «Velos» pone el filtro. -->
-        @if (!estatusKepler() && !soloSurtidor()) {
+        @if (!estatusKepler() && !soloSurtidor() && !soloPreventa()) {
           @if (atorados(); as a) {
             @if (a === 'error') {
               <div class="gp-note" role="note"><i class="pi pi-exclamation-circle" aria-hidden="true"></i><span>No se pudo contar los pedidos que siguen autorizados en Kepler fuera de la fila de surtido.</span></div>
@@ -196,10 +200,13 @@ const dmy = (v: string | null | undefined): string => {
               <div class="gp-filters">
                 <!-- [GP.RF.21] La preventa a UN toque y con su número (antes: abrir el desplegable y elegirla, en
                      una lista de 2,224 por fecha). Toca otra vez para quitarlo; el desplegable sigue para los demás. -->
+                <!-- [MCP.39] Con el Tablero de preventa hay un solo origen: ni chip ni selector (no deciden nada). -->
+                @if (!soloPreventa()) {
                 @if (cuentaOrigen(d, 'PREVENTA'); as n) {
                   <button type="button" class="gp-chip" [class.on]="origen() === 'PREVENTA'" [attr.aria-pressed]="origen() === 'PREVENTA'" (click)="pickOrigen(origen() === 'PREVENTA' ? null : 'PREVENTA')">Preventa <span class="num">{{ n.toLocaleString('es-MX') }}</span></button>
                 }
                 <p-select [options]="origenOpts" optionLabel="label" optionValue="value" [ngModel]="origen()" (onChange)="pickOrigen($event.value)" ariaLabel="Origen" appendTo="body" class="gp-sel" />
+                }
                 @if (sucursalOpts().length > 2) {
                   <p-select [options]="sucursalOpts()" optionLabel="label" optionValue="value" [ngModel]="sucursal()" (onChange)="pickSucursal($event.value)" ariaLabel="Sucursal" appendTo="body" class="gp-sel" />
                 }
@@ -439,7 +446,15 @@ export class AlmacenPedidosComponent implements OnInit {
    * 2026-10-19): ve sólo los pedidos autorizados por surtir de su sucursal, con folio y cliente.
    * Sin estatus, periodos, filtros, totales, importes ni detalle; el servidor tampoco le manda dinero.
    */
-  private readonly veTablero = this.perms.has$(Permission.ALMACEN_PEDIDOS_VER);
+  private readonly veTodo = this.perms.has$(Permission.ALMACEN_PEDIDOS_VER);
+  /**
+   * `[MCP.39]` El Tablero recortado a la preventa (la caja de la ruta vecinal). El recorte lo hace el
+   * SERVIDOR; aquí sólo se quita lo que con un solo origen no decide nada (selector y chip de origen,
+   * el aviso de autorizados en Kepler) y se dice qué se está viendo.
+   */
+  private readonly vePreventa = this.perms.has$(Permission.ALMACEN_PEDIDOS_PREVENTA_VER);
+  private readonly veTablero = computed(() => { const todo = this.veTodo(); const pv = this.vePreventa(); return todo || pv; });
+  readonly soloPreventa = computed(() => { const todo = this.veTodo(); const pv = this.vePreventa(); return !todo && pv; });
   readonly soloSurtidor = computed(() => !this.veTablero());
   /** `[GP.10.4b]` D2: quien coordina el surtido tiene aquí la fila de surtido como segunda vista. */
   readonly coordina = this.perms.has$(Permission.ALMACEN_SURTIDO_COORDINAR);
@@ -549,7 +564,8 @@ export class AlmacenPedidosComponent implements OnInit {
 
   ngOnInit(): void {
     // [GP.RF.16] Una vez al abrir: no depende del periodo ni de los filtros (es lo que quedó FUERA).
-    if (this.veTablero()) {
+    // [MCP.39] Son pedidos de Kepler: sólo para quien ve el Tablero completo (el endpoint lo exige).
+    if (this.veTodo()) {
       this.api.atorados().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: (a) => this.atorados.set(a),
         error: () => this.atorados.set('error'),
@@ -566,7 +582,8 @@ export class AlmacenPedidosComponent implements OnInit {
       this.vista.set(p.get('vista') === 'fila' ? 'fila' : 'pedidos');
       const o = p.get('origen');
       // Sólo un origen conocido (Object.hasOwn: «toString» también está «in» un objeto).
-      const cambia = !!o && Object.hasOwn(ORIGEN, o) && o !== this.origen();
+      // [MCP.39] Con el Tablero de preventa el origen no se elige: lo fija el servidor.
+      const cambia = !this.soloPreventa() && !!o && Object.hasOwn(ORIGEN, o) && o !== this.origen();
       if (cambia) this.origen.set(o);
       const liga = this.aplicarLiga(p);
       if (!this.enFila() && (cambia || liga || (!this.data() && !this.loading()))) this.reload();
@@ -806,7 +823,7 @@ export class AlmacenPedidosComponent implements OnInit {
       .sort((a, b) => ordenUnidad(a.unidad) - ordenUnidad(b.unidad) || b.cantidad - a.cantidad)
       // [GP.10.5] «6 500» se leía como un número; con el gramaje como unidad va «6 de 500».
       // [GP.RF.22] Espacios que no se parten: al bajar de renglón, «20 PZA» no queda cortado en dos.
-      .map((x) => `${x.cantidad.toLocaleString('es-MX', { maximumFractionDigits: 2 })} ${ES_GRAMAJE.test(x.unidad) ? `de ${x.unidad}` : x.unidad}`)
+      .map((x) => `${x.cantidad.toLocaleString('es-MX', { maximumFractionDigits: 2 })}\u00a0${ES_GRAMAJE.test(x.unidad) ? `de\u00a0${x.unidad}` : x.unidad}`)
       .join(' · ');
   }
 

@@ -854,3 +854,62 @@ describe('[GP.RF.21] La preventa a un toque, con su número', () => {
     expect(chip()).toBeUndefined();
   });
 });
+
+/**
+ * `[MCP.39]` La caja de la ruta vecinal ve el Tablero recortado a su preventa (`ALMACEN_PEDIDOS_PREVENTA_VER`
+ * sin `ALMACEN_PEDIDOS_VER`). El recorte lo hace el servidor; la pantalla quita lo que con un solo origen no
+ * decide nada, no pide los atorados de Kepler y DICE que está viendo sólo la preventa.
+ */
+describe('[MCP.39] El Tablero sólo de preventa', () => {
+  const RESP = (): WarehouseOrdersResponse => ({
+    periodo: { from: '2026-12-01', to: '2026-12-31' },
+    alcance: { todas: false, sucursales: [{ codigo: '01', nombre: 'Padre Hidalgo' }] },
+    filtros: { estatus: [], etapa: [], origen: 'PREVENTA', sucursal: null, q: null, preventa: true },
+    conteos: [], conteos_etapa: [], conteos_origen: [{ origen: 'PREVENTA', pedidos: 12 }],
+    totales: { pedidos: 0, renglones: 0, importe: 0 },
+    items: [], truncado: false, generado_en: '2026-12-05T20:00:00.000Z',
+  });
+  const VECINAL = { [Permission.ALMACEN_PEDIDOS_PREVENTA_VER]: true, [Permission.PREVENTA_GUIAS_GESTIONAR]: true };
+
+  async function montar(permisos: Record<string, boolean>, rol = 'cajero') {
+    const perms = new PermissionsService();
+    perms.load(permisos, rol);
+    const api = { list: vi.fn(() => of(RESP())), detail: vi.fn(() => NEVER), atorados: vi.fn(() => NEVER) };
+    await TestBed.configureTestingModule({
+      imports: [AlmacenPedidosComponent],
+      providers: [provideRouter([]), { provide: AlmacenPedidosService, useValue: api }, { provide: PermissionsService, useValue: perms }],
+    }).compileComponents();
+    const fix = TestBed.createComponent(AlmacenPedidosComponent);
+    fix.detectChanges();
+    const el = fix.nativeElement as HTMLElement;
+    const chipPreventa = () => Array.from(el.querySelectorAll('button.gp-chip')).find((b) => /^Preventa/.test(b.textContent?.trim() ?? ''));
+    return { el, api, chipPreventa, texto: () => el.textContent?.replace(/\s+/g, ' ') ?? '' };
+  }
+
+  it('⭐ ve el Tablero (no la vista del surtidor): etapas, búsqueda e importe, y dice que es sólo la preventa de su sucursal', async () => {
+    const { el, api, texto } = await montar(VECINAL);
+    expect(api.list).toHaveBeenCalledTimes(1);
+    expect(Array.from(el.querySelectorAll('h1')).map((h) => h.textContent?.trim())).toEqual(['Pedidos']);
+    expect(el.querySelector('input.gp-q')).not.toBeNull();
+    expect(texto()).toContain('Viendo sólo la preventa de tu sucursal:');
+    expect(texto()).toContain('Padre Hidalgo');
+    expect(texto()).toContain('Importe');
+  });
+
+  it('sin selector ni chip de origen, sin «Kepler leído» y sin pedir los atorados de Kepler', async () => {
+    const { el, api, chipPreventa, texto } = await montar(VECINAL);
+    expect(el.querySelector('p-select[ariaLabel="Origen"]')).toBeNull();
+    expect(chipPreventa()).toBeUndefined();
+    expect(texto()).not.toContain('Kepler leído');
+    expect(api.atorados).not.toHaveBeenCalled();
+  });
+
+  it('NEGATIVA: con la clave del Tablero completo manda ésa — vuelven el origen, «Kepler leído» y los atorados', async () => {
+    const { el, api, chipPreventa, texto } = await montar({ ...VECINAL, [Permission.ALMACEN_PEDIDOS_VER]: true }, 'encargado_tienda');
+    expect(el.querySelector('p-select[ariaLabel="Origen"]')).not.toBeNull();
+    expect(chipPreventa()).toBeDefined();
+    expect(texto()).toContain('Kepler leído');
+    expect(texto()).not.toContain('Viendo sólo la preventa');
+    expect(api.atorados).toHaveBeenCalledTimes(1);
+  });
+});

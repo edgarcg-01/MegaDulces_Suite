@@ -2176,7 +2176,8 @@ export const routes: Routes = [
         // lleva al Tablero filtrado por preventa.
         path: 'pedidos/preventa',
         loadComponent: () => import('./modules/almacen/pages/almacen-preventa.component').then(m => m.AlmacenPreventaComponent),
-        canActivate: [permissionGuard(Permission.ALMACEN_PEDIDOS_VER), mesaSoloConPedido]
+        // [MCP.39] También quien ve el Tablero sólo de preventa: la Mesa es sólo preventa y recorta por sucursal.
+        canActivate: [anyPermissionGuard(Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_PEDIDOS_PREVENTA_VER), mesaSoloConPedido]
       },
       {
         // [GP.1] Tablero de pedidos Kepler U-D-40 (telemarketing y sucursal), sólo lectura.
@@ -2184,7 +2185,8 @@ export const routes: Routes = [
         // [GP.10.4c] Y quien coordina el surtido, que tiene aquí su «Fila de surtido» (la ex consola).
         path: 'pedidos',
         loadComponent: () => import('./modules/almacen/pages/almacen-pedidos.component').then(m => m.AlmacenPedidosComponent),
-        canActivate: [anyPermissionGuard(Permission.ALMACEN_PEDIDOS_VER, Permission.COMMERCIAL_PICKING_GESTIONAR, Permission.ALMACEN_SURTIDO_COORDINAR)]
+        // [MCP.39] Y la caja de la ruta vecinal, con el Tablero recortado a su preventa.
+        canActivate: [anyPermissionGuard(Permission.ALMACEN_PEDIDOS_VER, Permission.COMMERCIAL_PICKING_GESTIONAR, Permission.ALMACEN_SURTIDO_COORDINAR, Permission.ALMACEN_PEDIDOS_PREVENTA_VER)]
       },
       {
         // [GP.3d] Entrega del surtido a Facturación: qué corregir en Kepler y si ya se pasó a

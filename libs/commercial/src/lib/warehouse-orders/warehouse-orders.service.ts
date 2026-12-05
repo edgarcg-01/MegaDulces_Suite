@@ -389,8 +389,14 @@ export class WarehouseOrdersService {
     return m;
   }
 
-  async list(q: WarehouseOrdersQuery): Promise<WarehouseOrdersResponse> {
+  /**
+   * `opts.soloPreventa` (`[MCP.39]`): quien ve el Tablero sólo por `ALMACEN_PEDIDOS_PREVENTA_VER`. Lo
+   * pone el CONTROLADOR desde los permisos, nunca la URL: el origen queda en preventa aunque la
+   * petición pida otro, y Kepler ni se consulta (lo que no se lee no se puede filtrar mal).
+   */
+  async list(q: WarehouseOrdersQuery, opts: { soloPreventa?: boolean } = {}): Promise<WarehouseOrdersResponse> {
     this.tenantCtx.requireTenantId();
+    const soloPreventa = opts.soloPreventa === true;
     const ahora = new Date();
     const reloj = relojMx(ahora);
     let per: { from: string; to: string };
@@ -404,12 +410,13 @@ export class WarehouseOrdersService {
       throw e;
     }
     const filtros: Filtros = {
-      estatus: (q.estatus ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean),
+      // [MCP.39] La preventa no tiene estatus de Kepler: con el recorte, ese filtro no aplica.
+      estatus: soloPreventa ? [] : (q.estatus ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean),
       etapa: (q.etapa ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
-      origen: q.origen?.trim().toUpperCase() || null,
+      origen: soloPreventa ? ORIGEN_PREVENTA : q.origen?.trim().toUpperCase() || null,
       sucursal: q.sucursal && SUC.test(q.sucursal) ? q.sucursal : null,
       q: q.q?.trim() || null,
-      preventa: q.preventa === '1' || q.preventa === 'true',
+      preventa: soloPreventa || q.preventa === '1' || q.preventa === 'true',
     };
     const alcance = await this.alcance();
     // Sin sucursal asignada no hay nada que consultar: se declara en `alcance`, no se pinta vacío a secas.
@@ -422,9 +429,12 @@ export class WarehouseOrdersService {
       // leía 12,071 pedidos de un año para mostrar 396 y tardaba ~2 s. Los conteos por etapa y por origen
       // quedan dentro de ese estatus (la pantalla así lo rotula); la preventa no tiene estatus de Kepler.
       const est = filtros.estatus.length ? filtros.estatus : null;
-      const r = await trx.raw(LIST_SQL, [per.from, per.to, alcance.todas, codigos, est, est]);
-      const piso = await this.pisoKepler(trx, per.from);
-      const filas = (r.rows as Crudo[]).map((x) => this.aFila(x, reloj, piso));
+      const filas: WarehouseOrderRow[] = [];
+      if (!soloPreventa) {
+        const r = await trx.raw(LIST_SQL, [per.from, per.to, alcance.todas, codigos, est, est]);
+        const piso = await this.pisoKepler(trx, per.from);
+        filas.push(...(r.rows as Crudo[]).map((x) => this.aFila(x, reloj, piso)));
+      }
       if (filtros.preventa && !est) {
         const pv = await trx.raw(PREVENTA_SQL, [per.from, per.to, alcance.todas, codigos]);
         filas.push(...(pv.rows as PreventaCruda[]).map((x) => this.aFilaPreventa(x)));

@@ -5,6 +5,7 @@ import {
   almacenTabsForUrl,
 } from './almacen-tabs';
 import { PageTab } from '../../shared/components/page-tabs/page-tabs.component';
+import { pestanaVisible } from '../../shared/components/page-tabs/pestanas-de-area';
 import { Permission } from '../../core/constants/permissions';
 
 /**
@@ -182,7 +183,7 @@ describe('almacen-tabs · Surtir (GP.3b)', () => {
   const salida = encontrada;
   const primeraPara = (tiene: Set<string>) =>
 
-    almacenLandingCandidates(salida).find((t) => !t.permission || tiene.has(t.permission))?.route;
+    almacenLandingCandidates(salida).find((t) => pestanaVisible(t, (p) => tiene.has(p)))?.route;
 
   it('⭐ quien sólo puede surtir entra por Surtir', () => {
     expect(primeraPara(new Set([Permission.COMMERCIAL_PICKING_GESTIONAR]))).toBe('/almacen/surtir');
@@ -207,7 +208,7 @@ describe('almacen-tabs · Consola de surtido (GP.3c)', () => {
   const salida = ALMACEN_AREAS.find((a) => a.key === 'salida');
   if (!salida) throw new Error('falta el área salida');
   const primeraPara = (tiene: Set<string>) =>
-    almacenLandingCandidates(salida).find((t) => !t.permission || tiene.has(t.permission))?.route;
+    almacenLandingCandidates(salida).find((t) => pestanaVisible(t, (p) => tiene.has(p)))?.route;
 
   it('⭐ el coordinador sin el tablero entra por la consola', () => {
     expect(primeraPara(new Set([Permission.ALMACEN_SURTIDO_COORDINAR]))).toBe('/almacen/surtido-consola');
@@ -240,7 +241,7 @@ describe('almacen-tabs · Checar (GP.4)', () => {
   const salida = ALMACEN_AREAS.find((a) => a.key === 'salida');
   if (!salida) throw new Error('falta el área salida');
   const primeraPara = (tiene: Set<string>) =>
-    almacenLandingCandidates(salida).find((t) => !t.permission || tiene.has(t.permission))?.route;
+    almacenLandingCandidates(salida).find((t) => pestanaVisible(t, (p) => tiene.has(p)))?.route;
 
   it('⭐ quien sólo checa (rol checador) entra directo a Checar', () => {
     expect(primeraPara(new Set([Permission.ALMACEN_CHECADO_GESTIONAR]))).toBe('/almacen/checar');
@@ -253,5 +254,41 @@ describe('almacen-tabs · Checar (GP.4)', () => {
   it('Checar no es un tab de la barra (es foco) y el área se reconoce desde ahí', () => {
     expect(salida.tabs.some((t) => t.route === '/almacen/checar')).toBe(false);
     expect(salida.match).toContain('/almacen/checar');
+  });
+});
+
+/**
+ * `[MCP.39]` La caja de la ruta vecinal ve el Tablero recortado a su preventa (`ALMACEN_PEDIDOS_PREVENTA_VER`).
+ * La pestaña declara `anyOf`, y el menú lateral elige el destino con la MISMA regla que la barra
+ * (`pestanaVisible`): hasta este item ignoraba `anyOf` y contaba esas pestañas como abiertas para todos.
+ */
+describe('almacen-tabs · Tablero sólo de preventa (MCP.39)', () => {
+  const area = (key: string) => {
+    const a = ALMACEN_AREAS.find((x) => x.key === key);
+    if (!a) throw new Error(`falta el área ${key}`);
+    return a;
+  };
+  const primeraPara = (key: string, tiene: Set<string>) =>
+    almacenLandingCandidates(area(key)).find((t) => pestanaVisible(t, (p) => tiene.has(p)))?.route;
+
+  it('⭐ la cajera vecinal (preventa + guías) entra por el Tablero', () => {
+    expect(primeraPara('salida', new Set([Permission.ALMACEN_PEDIDOS_PREVENTA_VER, Permission.PREVENTA_GUIAS_GESTIONAR]))).toBe('/almacen/pedidos');
+  });
+
+  it('la pestaña Tablero acepta las dos claves de VER, y Por capturar en Kepler sigue siendo sólo del Tablero completo', () => {
+    const tablero = area('salida').tabs.find((t) => t.route === '/almacen/pedidos');
+    expect(tablero?.anyOf).toEqual([Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_PEDIDOS_PREVENTA_VER]);
+    const porCapturar = area('salida').tabs.find((t) => t.route === '/almacen/pedidos-por-capturar');
+    expect(pestanaVisible(porCapturar!, (p) => p === Permission.ALMACEN_PEDIDOS_PREVENTA_VER)).toBe(false);
+  });
+
+  it('NEGATIVA: con `anyOf` la pestaña NO queda abierta para todos — sin ninguna clave de pedidos no hay Tablero', () => {
+    expect(primeraPara('salida', new Set([Permission.COMMERCIAL_INVENTORY_VER]))).toBeUndefined();
+  });
+
+  it('NEGATIVA (lo que rebotaba en prod): almacenista y Prevención (VER sin SUPERVISAR ni ASIGNAR) ya no caen en Folios', () => {
+    const almacenista = new Set([Permission.COMMERCIAL_INVENTORY_VER, Permission.COMMERCIAL_INVENTORY_RECIBIR, Permission.COMMERCIAL_INVENTORY_CONTAR]);
+    expect(primeraPara('conteo', almacenista)).toBe('/almacen/inventory/diferencias');
+    expect(primeraPara('conteo', new Set([Permission.COMMERCIAL_INVENTORY_ASIGNAR]))).toBe('/almacen/inventory/sessions');
   });
 });
