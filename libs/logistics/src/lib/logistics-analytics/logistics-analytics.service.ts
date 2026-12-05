@@ -1,5 +1,6 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { TenantKnexService } from '@megadulces/platform-core';
+import { variacionPct } from '@megadulces/contracts';
 
 /**
  * Reports y analytics sobre `logistics.*`.
@@ -25,8 +26,29 @@ export interface ProfitabilityQuery extends DateRangeQuery {
 
 const REALIZED_STATUSES = ['entregado', 'cerrado'];
 
+/**
+ * `[FCO.R.1]` Cambio contra el periodo previo, en %. Sin base NO hay cambio que medir: `null`,
+ * no `0` — un «0 %» dibujado contra un periodo vacío afirma «igual que antes» sobre algo que
+ * nunca se midió (ADR-056). La división es la compartida (`variacionPct`); aquí sólo se agrega
+ * que una base NEGATIVA (un margen previo en pérdida) tampoco da un % legible: invierte el signo.
+ */
+export function deltaVsPrevio(current: number, previous: number): number | null {
+  if (!(previous > 0)) return null;
+  const v = variacionPct(current, previous);
+  return v === null ? null : +(v * 100).toFixed(1);
+}
+
+/** `[FCO.R.1]` Viajes de Kepler (guía de embarque) del rango; `null` = no se pudieron contar. */
+export interface KeplerTripsCount {
+  count: number;
+  with_vehicle: number;
+  vehicles: number;
+}
+
 @Injectable()
 export class LogisticsAnalyticsService {
+  private readonly logger = new Logger(LogisticsAnalyticsService.name);
+
   constructor(private readonly tk: TenantKnexService) {}
 
   // ── Overview ─────────────────────────────────────────────────────────────
@@ -53,6 +75,12 @@ export class LogisticsAnalyticsService {
         trx.raw('COALESCE(SUM(e.operating_subtotal), 0)::numeric AS total_operating_cost'),
         trx.raw('COALESCE(SUM(s.actual_km), 0)::int AS total_km'),
         trx.raw('COALESCE(SUM(s.boxes_count), 0)::int AS total_boxes'),
+        // `[FCO.R.1]` Cobertura: `freight_revenue` y `total_cost` nacen en 0 por DEFAULT, así que un
+        // cero no distingue «costó cero» de «nadie lo capturó». Se cuenta cuántos embarques traen
+        // cada uno para que la pantalla declare la cifra parcial en vez de publicarla entera.
+        // (`shipment_expenses` es 1:1 con el embarque — índice único tenant+shipment.)
+        trx.raw('COUNT(DISTINCT s.id) FILTER (WHERE s.freight_revenue > 0)::int AS with_revenue'),
+        trx.raw('COUNT(DISTINCT s.id) FILTER (WHERE e.total_cost > 0)::int AS with_expenses'),
       ]);
 
       const revenue = Number(row.total_revenue);
@@ -69,6 +97,8 @@ export class LogisticsAnalyticsService {
         currency: 'MXN',
         shipments: {
           count: shipments,
+          with_revenue: Number(row.with_revenue),
+          with_expenses: Number(row.with_expenses),
           total_boxes: Number(row.total_boxes),
           total_km: km,
           avg_km_per_shipment: avgKm,
@@ -107,13 +137,14 @@ export class LogisticsAnalyticsService {
     const prevTo = (() => { const d = new Date(from); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })();
     const prevFrom = (() => { const d = new Date(prevTo); d.setDate(d.getDate() - (days - 1)); return d.toISOString().slice(0, 10); })();
 
-    const [cur, prev, daily] = await Promise.all([
+    const [cur, prev, daily, kepler] = await Promise.all([
       this.overview({ from, to }),
       this.overview({ from: prevFrom, to: prevTo }),
       this.dailySeries(from, to),
+      this.keplerTrips(from, to),
     ]);
 
-    const pct = (c: number, p: number) => (p > 0 ? +(((c - p) / p) * 100).toFixed(1) : 0);
+    const pct = deltaVsPrevio;
     const dayList = this.isoDays(from, to);
     const seriesOf = (key: 'count' | 'revenue' | 'cost' | 'margin') =>
       dayList.map((d) => daily.get(d)?.[key] ?? 0);
@@ -125,7 +156,51 @@ export class LogisticsAnalyticsService {
       revenue:   { value: cur.revenue.freight, delta_pct: pct(cur.revenue.freight, prev.revenue.freight), series: seriesOf('revenue') },
       cost:      { value: cur.cost.total, delta_pct: pct(cur.cost.total, prev.cost.total), series: seriesOf('cost') },
       margin:    { value: cur.margin.gross, delta_pct: pct(cur.margin.gross, prev.margin.gross), pct: cur.margin.gross_pct, series: seriesOf('margin') },
+      // `[FCO.R.1]` Con qué se calcularon las tarjetas, y dónde está la operación de verdad.
+      // Medido el 2026-12-04: la Suite nunca ha cerrado un embarque (0 en entregado/cerrado) y
+      // Kepler registró 1,058 viajes en los últimos 30 días. Sin esto, las cuatro tarjetas
+      // publicaban $0 como si hubiera sido un mes sin operación.
+      coverage: {
+        realized: cur.shipments.count,
+        with_revenue: cur.shipments.with_revenue,
+        with_expenses: cur.shipments.with_expenses,
+      },
+      kepler_trips: kepler,
     };
+  }
+
+  /**
+   * `[FCO.R.1]` Cuántos viajes registró Kepler en el rango (`analytics.erp_shipment_trips`, una
+   * fila por guía de embarque; la misma vista que lista *Embarques › Viajes de Kepler*).
+   * Medido el 2026-12-04: 337 ms en el servidor para 30 días.
+   *
+   * Si la vista no existe o la lectura falla, devuelve `null` — «no se pudieron contar» —, nunca
+   * 0: un cero diría que no hubo viajes.
+   */
+  private async keplerTrips(from: string, to: string): Promise<KeplerTripsCount | null> {
+    try {
+      return await this.tk.run(async (trx) => {
+        const reg = await trx.raw(`SELECT to_regclass('analytics.erp_shipment_trips') AS t`);
+        if (!reg.rows?.[0]?.t) return null;
+        const [r] = await trx('analytics.erp_shipment_trips')
+          .where('tenant_id', trx.raw('public.current_tenant_id()'))
+          .where('fecha', '>=', from)
+          .where('fecha', '<=', to)
+          .select([
+            trx.raw('COUNT(*)::int AS count'),
+            trx.raw('COUNT(*) FILTER (WHERE vehicle_id IS NOT NULL)::int AS with_vehicle'),
+            trx.raw('COUNT(DISTINCT vehicle_id)::int AS vehicles'),
+          ]);
+        return {
+          count: Number(r?.count ?? 0),
+          with_vehicle: Number(r?.with_vehicle ?? 0),
+          vehicles: Number(r?.vehicles ?? 0),
+        };
+      });
+    } catch (e) {
+      this.logger.warn(`viajes de Kepler no contados (${from}..${to}): ${(e as Error).message}`);
+      return null;
+    }
   }
 
   /** Serie diaria realizada (count/revenue/cost/margin por día) en un Map por fecha ISO. */
@@ -353,6 +428,14 @@ export class LogisticsAnalyticsService {
           trx.raw('COUNT(*)::int as orders_count'),
           trx.raw(`COUNT(*) FILTER (WHERE o.status = 'confirmed')::int as orders_confirmed`),
           trx.raw(`COUNT(*) FILTER (WHERE o.status = 'pending_approval')::int as orders_pending_approval`),
+          // `[FCO.R.1]` «Sin embarque en la Suite» NO es «sin embarcar»: los viajes se arman en
+          // Kepler y el estado del pedido no avanza (medido el 2026-12-04: 2,727 `confirmed` contra
+          // 7 `fulfilled` en toda la historia). Lo único que diría si ya salió es su documento de
+          // Kepler, y la pantalla tiene que declarar cuántos lo tienen (ese día: 14 de 2,727).
+          trx.raw(`COUNT(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM commercial.order_kepler_documents k
+             WHERE k.order_id = o.id AND k.unlinked_at IS NULL))::int as orders_linked_kepler`),
+          // `total` = subtotal + impuestos (2,727 de 2,727 el 2026-12-04): es CON impuestos.
           trx.raw('COALESCE(SUM(o.total), 0)::numeric as total_value'),
           trx.raw('MIN(o.created_at) as oldest_order_at'),
         ])
@@ -364,6 +447,7 @@ export class LogisticsAnalyticsService {
         orders_count: Number(r.orders_count),
         orders_confirmed: Number(r.orders_confirmed),
         orders_pending_approval: Number(r.orders_pending_approval),
+        orders_linked_kepler: Number(r.orders_linked_kepler),
         total_value: +Number(r.total_value).toFixed(2),
         oldest_order_at: r.oldest_order_at,
       }));
