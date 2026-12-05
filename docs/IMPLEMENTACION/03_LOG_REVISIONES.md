@@ -904,6 +904,28 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-05 — `[CB.100]` Estados de cuenta acepta el histórico .xlsx de BBVA
+
+**Pedido de Edgar:** subir en `/finanzas/bancos?view=estados` los «BBVA Histórico movimientos» de tres cuentas. La pantalla
+sólo leía el `.exp` de BBVA; todo `.xlsx` caía al lector de BanBajío.
+
+**Lo que se midió antes de escribir el lector:** el histórico no trae el saldo de cada renglón y, desde el 25-nov, omite SPEI
+que el `.exp` sí trae. Su «Saldo final contable» no sirve de ancla: el primer diseño, anclado ahí, daba desfases enormes y
+conteos distintos. El ancla correcta es la apertura del primer `.exp` guardado de la cuenta, encadenando hacia atrás, con el
+cierre del libro del día anterior como testigo de entrada.
+
+**Qué cambió:** lector del histórico en `lectores.ts`; la regla pura en `anclaje-del-historico.ts` (entra sólo lo anterior al
+primer `.exp`; lo de días ya cubiertos tiene que estar en el `.exp` o se niega; lo omitido se declara como aviso); la pantalla
+muestra los avisos bajo «Listo».
+
+**En prod:** soltado `ba1b9f562`, los tres archivos subidos desde la pantalla: 522, 441 y 40 renglones de octubre, cada
+histórico cierra en la apertura de su `.exp` y el Cuadre dice «cuadra» en las tres. NO MEDIDO: el bloque [16] de la suite de
+Postgres (la suite se cae antes por un `require` ajeno) y el Cuadre 3 vías de octubre.
+
+**Lección:** un archivo del banco puede describir el mismo periodo que otro y aun así no ser la misma lista. Antes de
+encadenar saldos se cruzaron renglón por renglón los dos archivos del mismo día: eso mostró los SPEI faltantes, que el saldo
+final, por sí solo, nunca habría delatado.
+
 ## 2026-12-04 — `[AUD-UI.2]` La columna fija de las tablas angostas, opaca
 
 **Pedido de Francisco:** «arregla la regla global de las tablas angostas» — lo que RE.96 dejó dicho y sin arreglar.
