@@ -159,6 +159,10 @@ export const MODULE_GROUPS: Record<string, Permission[]> = {
     Permission.FINANCE_RECON_ASIGNAR,
     Permission.FINANCE_RECON_RECIBIR,
   ],
+  // [CB-TR.5] Confirmar un traspaso ESCRIBE un `N-A-26` en Kepler, así que NO va en el grupo `finanzas`:
+  // `contabilidad` lo lleva como primario y `credito_cobranza` como secundario, y las dos heredarían la
+  // llave con sólo apretar «Aplicar plantilla», sin que nadie lo hubiera decidido. Grupo propio.
+  traspasos_kepler: [Permission.FINANCE_BANK_TRASPASO_CONFIRMAR],
   // Fase TP (ADR-064) — Presupuestos es responsable propio del proceso de pago
   // (capacidad diaria + gastos autorizados), separado de Tesorería/Finanzas.
   presupuestos: [Permission.PRESUPUESTOS_VER, Permission.PRESUPUESTOS_GESTIONAR],
@@ -240,14 +244,14 @@ export const AREA_PRESETS: AreaPreset[] = [
     role: 'tesoreria',
     label: 'Tesorería',
     description: 'Finanzas, pagos y corte de caja de reparto; ve cuadre y analítica.',
-    primary: ['finanzas', 'pagos', 'reparto'],
+    primary: ['finanzas', 'traspasos_kepler', 'pagos', 'reparto'],
     secondary: ['cuadre', 'analytics'],
   },
   {
     role: 'finanzas',
     label: 'Finanzas',
     description: 'Maat, egresos y hallazgos; ve compras, analítica y costos.',
-    primary: ['finanzas'],
+    primary: ['finanzas', 'traspasos_kepler'],
     secondary: ['compras', 'analytics', 'logistica'],
   },
   {
