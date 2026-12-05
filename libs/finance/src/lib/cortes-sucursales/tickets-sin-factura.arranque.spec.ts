@@ -46,19 +46,21 @@ describe('[CSU.41] el módulo arranca con el controlador, el escritor, el servic
 });
 
 describe('[CSU.41] las rutas y sus llaves', () => {
-  it('cuatro rutas bajo finance/cortes-sucursales/tickets-sin-factura', () => {
+  it('cinco rutas bajo finance/cortes-sucursales/tickets-sin-factura ([CSU.43] validar)', () => {
     expect(Reflect.getMetadata(PATH_METADATA, TicketsSinFacturaController)).toBe('finance/cortes-sucursales/tickets-sin-factura');
-    expect(metodos.sort()).toEqual(['confirmar', 'dia', 'estado', 'polizas']);
+    expect(metodos.sort()).toEqual(['confirmar', 'dia', 'estado', 'polizas', 'validar']);
     expect(Reflect.getMetadata(PATH_METADATA, proto.estado)).toBe('/');
     expect(Reflect.getMetadata(PATH_METADATA, proto.dia)).toBe('dia');
     expect(Reflect.getMetadata(PATH_METADATA, proto.polizas)).toBe('polizas');
     expect(Reflect.getMetadata(PATH_METADATA, proto.confirmar)).toBe('confirmar');
+    expect(Reflect.getMetadata(PATH_METADATA, proto.validar)).toBe('validar');
     for (const m of ['estado', 'dia', 'polizas']) expect(Reflect.getMetadata(METHOD_METADATA, proto[m])).toBe(RequestMethod.GET);
     expect(Reflect.getMetadata(METHOD_METADATA, proto.confirmar)).toBe(RequestMethod.POST);
+    expect(Reflect.getMetadata(METHOD_METADATA, proto.validar)).toBe(RequestMethod.POST);
   });
-  it('ver pide FINANCE_CORTES_VER; confirmar pide FINANCE_CORTES_CONVERTIR, y nada más', () => {
+  it('ver pide FINANCE_CORTES_VER; confirmar y validar ([CSU.43]) piden FINANCE_CORTES_CONVERTIR, y nada más', () => {
     for (const m of ['estado', 'dia', 'polizas']) expect(llaves(m)).toEqual([Permission.FINANCE_CORTES_VER]);
-    expect(llaves('confirmar')).toEqual([Permission.FINANCE_CORTES_CONVERTIR]);
+    for (const m of ['confirmar', 'validar']) expect(llaves(m)).toEqual([Permission.FINANCE_CORTES_CONVERTIR]);
     for (const m of metodos) expect(Reflect.getMetadata(ANY_PERMISSIONS_KEY, proto[m])).toBeUndefined();
   });
   it('❌ sin la llave nueva no se confirma, aunque se vea (lo que hace RolesGuard: todas las llaves de la ruta)', () => {
@@ -66,6 +68,10 @@ describe('[CSU.41] las rutas y sus llaves', () => {
     expect(metodos.filter((m) => entra(m, [])).sort()).toEqual([]);
     expect(metodos.filter((m) => entra(m, [Permission.FINANCE_CORTES_VER])).sort()).toEqual(['dia', 'estado', 'polizas']);
     expect(entra('confirmar', [Permission.FINANCE_CORTES_VER, Permission.FINANCE_CORTES_CONVERTIR])).toBe(true);
+    expect(entra('validar', [Permission.FINANCE_CORTES_VER, Permission.FINANCE_CORTES_CONVERTIR])).toBe(true);
+  });
+  it('[CSU.43] validar recibe sólo el cuerpo (una dependencia por ruta, sin @Req: no necesita saber quién valida)', () => {
+    expect(TicketsSinFacturaController.prototype.validar.length).toBe(1);
   });
 });
 
@@ -119,6 +125,32 @@ describe('[CSU.41] lo que se rechaza antes de tocar la base', () => {
     await expect(svc.confirmar({ sucursal: '03', fecha: `${Number(anio) - 1}-12-15` }, { id: null, nombre: 'x' }))
       .resolves.toEqual({ ok: false, motivo: expect.stringMatching(/se convierten a mano/) });
     await expect(svc.confirmar({ sucursal: '07', fecha: `${anio}-01-15` }, { id: null, nombre: 'x' }))
+      .resolves.toEqual({ ok: false, motivo: expect.stringMatching(/La v1 sólo convierte 03/) });
+    expect(run).not.toHaveBeenCalled();
+  });
+  const T1 = [{ caja: 1, folio: '0020448' }];
+  it('❌ [CSU.43] validar sin alcance de la sucursal → 403, y sin alcance de ESCRITURA → 403, sin tocar la base', async () => {
+    const ajena = armar(['08']);
+    await expect(ajena.svc.validar({ sucursal: '03', fecha: '2026-04-26', tickets: T1 })).rejects.toBeInstanceOf(ForbiddenException);
+    const mira = armar(null, false);
+    await expect(mira.svc.validar({ sucursal: '03', fecha: '2026-04-26', tickets: T1 })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(ajena.run).not.toHaveBeenCalled();
+    expect(mira.run).not.toHaveBeenCalled();
+  });
+  it('❌ [CSU.43] validar sin tickets, o con uno mal formado → 400; confirmar con tickets mal formados → 400 (sin el campo, el día)', async () => {
+    const { svc, run } = armar(null);
+    await expect(svc.validar({ sucursal: '03', fecha: '2026-04-26' } as never)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.validar({ sucursal: '03', fecha: '2026-04-26', tickets: [] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.validar({ sucursal: '03', fecha: '2026-04-26', tickets: [{ caja: 1, folio: "1' OR 1=1" }] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.confirmar({ sucursal: '03', fecha: '2026-04-26', tickets: [] }, { id: null, nombre: 'x' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(run).not.toHaveBeenCalled();
+  });
+  it('❌ [CSU.43] validar fuera de la v1 o de otro año → ok:false con su motivo (lo mismo que diría convertir), sin tocar la base', async () => {
+    const { svc, run } = armar(null);
+    const anio = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date()).slice(0, 4);
+    await expect(svc.validar({ sucursal: '03', fecha: `${Number(anio) - 1}-12-15`, tickets: T1 }))
+      .resolves.toEqual({ ok: false, motivo: expect.stringMatching(/se convierten a mano/) });
+    await expect(svc.validar({ sucursal: '07', fecha: `${anio}-01-15`, tickets: T1 }))
       .resolves.toEqual({ ok: false, motivo: expect.stringMatching(/La v1 sólo convierte 03/) });
     expect(run).not.toHaveBeenCalled();
   });

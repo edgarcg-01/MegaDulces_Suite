@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
   ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, DiaTicketsSinFacturaDto, PolizasEscritasDto, TicketsSinFacturaDto,
+  ValidacionSeleccionSinFacturaDto, ValidarSeleccionSinFacturaBody,
 } from '@megadulces/contracts';
 
 import { TicketsSinFacturaService } from './tickets-sin-factura.service';
@@ -16,7 +17,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * (`finance/cortes-sucursales/tickets-sin-factura`). Controlador propio para no tocar la firma inyectada del de Cortes (#414).
  *
  * - **Ver** (los días, la simulación de un día, las pólizas por mes): `FINANCE_CORTES_VER`, con el alcance por sucursal.
- * - **Confirmar** un día: `FINANCE_CORTES_CONVERTIR` (D7). Sólo encola; la escritura la hace la pasada del worker.
+ * - **Confirmar** un día, o sus tickets marcados, y **validar** esa selección (`[CSU.43]`): `FINANCE_CORTES_CONVERTIR` (D7).
+ *   Confirmar sólo encola; la escritura la hace la pasada del worker. Validar no escribe nada.
  */
 @ApiTags('finance-cortes-sucursales')
 @ApiBearerAuth()
@@ -46,11 +48,26 @@ export class TicketsSinFacturaController {
     return this.svc.polizas({ mes });
   }
 
-  /** ⛔ El cuerpo sólo dice QUÉ día: el servicio vuelve a correr CSU.35 y la simulación y encola lo que HOY es convertible. */
+  /**
+   * `[CSU.43]` Valida los tickets marcados ANTES de convertir: la misma regla que confirmar, sin escribir nada. Pide la
+   * llave de convertir porque es un paso de convertir (quien sólo ve, ve la simulación del día en `dia`).
+   */
+  @Post('validar')
+  @HttpCode(200)
+  @RequirePermissions(Permission.FINANCE_CORTES_CONVERTIR)
+  @ApiOperation({ summary: '[CSU.43] Valida los tickets marcados de un día: de cada uno, si se convertiría ahora y por qué no, y la póliza de los que sí (CSU.35 y la simulación otra vez, y la bitácora). No escribe nada.' })
+  validar(@Body() body: ValidarSeleccionSinFacturaBody): Promise<ValidacionSeleccionSinFacturaDto> {
+    return this.svc.validar(body);
+  }
+
+  /**
+   * ⛔ El cuerpo dice QUÉ día y, desde `[CSU.43]`, qué tickets marcó la persona: el servicio vuelve a correr CSU.35 y la
+   * simulación y encola, de eso, lo que HOY es convertible.
+   */
   @Post('confirmar')
   @HttpCode(200)
   @RequirePermissions(Permission.FINANCE_CORTES_CONVERTIR)
-  @ApiOperation({ summary: '[CSU.41] Confirma un día de una sucursal: encola sus tickets convertibles y la pasada del worker escribe la UD1201 de cada uno en Kepler (ADR-129), con el interruptor factura_no_fiscal y su tope diario.' })
+  @ApiOperation({ summary: '[CSU.41][CSU.43] Confirma los tickets marcados de un día (o, sin "tickets", el día completo): encola los convertibles y la pasada del worker escribe la UD1201 de cada uno en Kepler (ADR-129), con el interruptor factura_no_fiscal y su tope diario. Los marcados que no entran vuelven con su motivo.' })
   confirmar(@Body() body: ConfirmarDiaSinFacturaBody, @Req() req: AuthedRequest): Promise<ConfirmarDiaSinFacturaDto> {
     const id = req.user?.id ?? req.user?.sub ?? null;
     return this.svc.confirmar(body, { id: id && UUID.test(id) ? id : null, nombre: req.user?.username || 'sin usuario' });

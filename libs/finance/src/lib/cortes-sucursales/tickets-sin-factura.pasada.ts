@@ -1,12 +1,14 @@
 import type {
-  AsientoPolizaDto, ConfiguracionConversionDto, ConteoClaseDto, ConversionTicketDto, DiaSinFacturaDto, EstadoConversionTicket,
+  AsientoPolizaDto, ConfiguracionConversionDto, ConteoClaseDto, ConversionTicketDto, DiaSinFacturaDto, EstadoConversionTicket, TicketElegidoDto,
+  VeredictoTicketDto,
 } from '@megadulces/contracts';
 import { CAPTURISTA_SUITE } from '@megadulces/platform-core';
 
 import { planFacturaNoFiscal, type CatalogoUD12, type TicketParaConvertir } from './factura-no-fiscal.armador';
 import type { FacturaEncontrada, ResultadoFacturaNoFiscal } from './kepler-factura-no-fiscal-sink.adapter';
 import {
-  llaveTicket, type DiaSinFactura, type RenglonTicketCrudo, type TicketSinFactura, type TicketSinFacturaCrudo,
+  DIAS_DE_GRACIA, documentoDelTicket, llaveTicket, type ClaseTicket, type DiaSinFactura, type RenglonTicketCrudo, type TicketSinFactura,
+  type TicketSinFacturaCrudo,
 } from './tickets-sin-factura';
 
 /**
@@ -239,6 +241,98 @@ export function planDeConfirmacion(
     else p.ya_estaban++;
   }
   return p;
+}
+
+// ── [CSU.43] La selección: los tickets que marca la persona ──────────────────────────────────────────────────────
+
+/** `[CSU.43]` Cuántos tickets se marcan en una petición. El día más grande medido tiene 957 (25-abr-2026, la 03). */
+export const MAX_TICKETS_ELEGIDOS = 2_000;
+
+/**
+ * `[CSU.43]` Los tickets marcados que manda la pantalla, revisados antes de tocar la base: caja entera de 1 a 99, folio
+ * alfanumérico, sin repetir (cuenta la primera vez). Devuelve la lista o el motivo del 400.
+ */
+export function ticketsElegidos(x: unknown): { ok: true; tickets: TicketElegidoDto[] } | { ok: false; motivo: string } {
+  if (!Array.isArray(x) || !x.length) return { ok: false, motivo: '"tickets" es la lista de los tickets marcados: al menos uno.' };
+  if (x.length > MAX_TICKETS_ELEGIDOS) {
+    return { ok: false, motivo: `Se pueden marcar hasta ${MAX_TICKETS_ELEGIDOS.toLocaleString('es-MX')} tickets por vez; llegaron ${x.length.toLocaleString('es-MX')}.` };
+  }
+  const vistos = new Set<string>();
+  const tickets: TicketElegidoDto[] = [];
+  for (const e of x as { caja?: unknown; folio?: unknown }[]) {
+    const caja = Number(e?.caja);
+    const folio = String(e?.folio ?? '').trim();
+    if (!Number.isInteger(caja) || caja < 1 || caja > 99 || !/^[0-9A-Za-z]{1,20}$/.test(folio)) {
+      return { ok: false, motivo: 'Cada ticket marcado lleva su caja (1 a 99) y su folio.' };
+    }
+    const k = `${caja}|${folio}`;
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    tickets.push({ caja, folio });
+  }
+  return { ok: true, tickets };
+}
+
+/** Lo que el servicio sabe de un ticket del día: CSU.35, su simulación y su renglón en la bitácora. */
+export interface TicketDelDia {
+  t: TicketSinFactura;
+  simulacion: { asientos: AsientoPolizaDto[]; motivo: string | null } | null;
+  fila: FilaConversion | null;
+}
+
+/** Por qué no se convierte un ticket de cada clase, en llano (el mismo sentido que la etiqueta de la pantalla). */
+const MOTIVO_DE_CLASE: Record<Exclude<ClaseTicket, 'convertible'>, (t: TicketSinFactura) => string> = {
+  reciente: () => `Tiene menos de ${DIAS_DE_GRACIA} días: la factura global de su día todavía puede salir`,
+  ya_facturado: () => 'Una factura viva ya lo cubre',
+  parcial: () => 'Una factura cubre parte de sus renglones: se revisa en Kepler',
+  no_cuadra: () => 'Sus renglones no suman su total, o Kepler lo marca facturado sin una factura que lo cubra: se revisa en Kepler',
+  sin_renglones: () => 'La réplica no trae sus renglones: no se puede saber si se facturó',
+  sin_costo: (t) => `Kepler no tiene costo estándar ${t.sin_costo.length === 1 ? 'del producto' : 'de los productos'} ${t.sin_costo.join(', ')} en la ficha de esta sucursal`,
+};
+
+/** Lo que ya hizo la Suite con un ticket que está en la bitácora y no se vuelve a encolar. */
+function motivoDeLaBitacora(f: FilaConversion): string {
+  if (f.status === 'escrito') return `Ya se convirtió${f.kepler_folio ? `: UD1201-${f.kepler_folio}` : ''}`;
+  return 'Ya está en cola para convertirse';
+}
+
+/**
+ * `[CSU.43]` **Qué se convierte de lo que marcó la persona**, ticket por ticket, con lo que la Suite sabe AHORA (CSU.35 de
+ * nuevo, la simulación y la bitácora). Es la regla de «Validar» y la de «Convertir»: el servidor no confía en la marca.
+ *
+ * Listo = la misma condición con que confirmar encola un día: `convertible`, la simulación no lo rechaza y no está en la
+ * bitácora (o lo está como `rechazado`/`en_duda`: se vuelve a intentar, `reintento`). Lo demás dice por qué, en este
+ * orden: ya en la conversión (aunque el ODS todavía lo vea sin factura), su clase, la simulación. Un ticket que ya no
+ * aparece sin factura en ese día lo dice (se facturó, se canceló o es de otro día). Un veredicto por ticket, en el orden
+ * en que llegaron.
+ */
+export function evaluarSeleccion(
+  elegidos: readonly TicketElegidoDto[], delDia: readonly TicketDelDia[], bitacora: ReadonlyMap<string, FilaConversion>, sucursal: string,
+): { veredictos: VeredictoTicketDto[]; listos: TicketDelDia[] } {
+  const porLlave = new Map(delDia.map((x) => [llaveTicket(x.t), x]));
+  const veredictos: VeredictoTicketDto[] = [];
+  const listos: TicketDelDia[] = [];
+  for (const e of elegidos) {
+    const llave = llaveTicket({ sucursal, caja: e.caja, folio: e.folio });
+    const x = porLlave.get(llave);
+    const base = { caja: e.caja, folio: e.folio, documento: documentoDelTicket(e.caja, e.folio) };
+    const no = (motivo: string): VeredictoTicketDto => ({ ...base, total: x ? x.t.total : null, listo: false, reintento: false, motivo });
+    if (!x) {
+      const f = bitacora.get(llave);
+      veredictos.push(no(f?.status === 'escrito' ? motivoDeLaBitacora(f)
+        : 'Ya no aparece sin factura en este día: se facturó o se canceló en Kepler, o es de otro día'));
+      continue;
+    }
+    if (x.fila && x.fila.status !== 'rechazado' && x.fila.status !== 'en_duda') { veredictos.push(no(motivoDeLaBitacora(x.fila))); continue; }
+    if (x.t.clase !== 'convertible') { veredictos.push(no(MOTIVO_DE_CLASE[x.t.clase](x.t))); continue; }
+    if (!x.simulacion || x.simulacion.motivo !== null) {
+      veredictos.push(no(`No se escribiría: ${x.simulacion?.motivo ?? 'no se pudo simular su póliza'}`));
+      continue;
+    }
+    veredictos.push({ ...base, total: x.t.total, listo: true, reintento: !!x.fila, motivo: null });
+    listos.push(x);
+  }
+  return { veredictos, listos };
 }
 
 export function conversionDto(f: FilaConversion): ConversionTicketDto {
