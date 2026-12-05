@@ -20,6 +20,7 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
+import { ContactosProveedorComponent } from '../components/contactos-proveedor.component';
 import { PROVEEDORES_TABS } from '../proveedores-tabs';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
@@ -72,6 +73,10 @@ import {
  *  4. **Ligas**: llega aparte (1–4 s) con su propio estado de carga; la ficha del lado proveedor no la espera.
  *  5. **¿Le toca?** Sí: DC11 pidió la venta en la ficha. Canal y principales clientes se declaran (PQ.3.31).
  *
+ * `[PQ.3.32]` **Los contactos del proveedor** (anexo C §10.27; DC65–DC67): el componente `app-contactos-proveedor`, justo
+ * bajo los botones que los usan (agendar, pedir visita por WhatsApp), con su propio estado de carga. Sus cinco preguntas
+ * viven en ese componente.
+ *
  * Jerarquía (§Q.5): primario = la respuesta y el proveedor de cada renglón; secundario = situación y peso; terciario =
  * periodicidad, clave y última revisión.
  */
@@ -81,6 +86,7 @@ import {
   imports: [
     FormsModule, RouterLink, ButtonModule, TableModule, TagModule, DialogModule, InputTextModule, SelectModule, TextareaModule,
     LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent, PageTabsComponent,
+    ContactosProveedorComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -204,6 +210,10 @@ import {
               </div>
               @if (f.nota) { <p class="rv-sub">Nota de la gerencia: {{ f.nota }}</p> }
             </section>
+
+            <!-- [PQ.3.32] Los contactos del proveedor, justo bajo los botones que los usan (agendar, pedir visita). Llegan
+                 aparte, con su propio estado: no esperan a la ficha. -->
+            <app-contactos-proveedor [codigo]="f.supplier_code" [proveedor]="f.supplier_name" [puedeEditar]="puedeAgendar()" />
 
             <app-load-state [loading]="cargandoFicha()" [error]="errorFicha()" [isEmpty]="false" [skeletonRows]="5" (retry)="cargarFicha(f.supplier_code)">
               @if (ficha(); as x) {

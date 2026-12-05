@@ -16,7 +16,7 @@ import {
   AREAS_PARTICIPANTE, ETIQUETA_AREA_PARTICIPANTE, ETIQUETA_MODALIDAD_REUNION, ETIQUETA_SITUACION_REUNION, ETIQUETA_TIPO_REUNION, LIMITES_REUNION,
   MODALIDADES_REUNION, TIPOS_REUNION,
   type AccionReunion, type AgendaCitas, type AgendarReunionDto, type AreaParticipante, type DetalleReunion, type ModalidadReunion, type PersonaCitas,
-  type ProveedorCitas, type ReunionVista, type SituacionReunion, type TipoReunion,
+  type ProveedorCitas, type ReunionVista, type SituacionReunion, type TipoReunion, type ContactoProveedor, type PapelContacto,
 } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
@@ -34,6 +34,10 @@ import { AcuerdosDeReunionComponent } from '../components/acuerdos-de-reunion.co
 import { VisitasWhatsappComponent } from '../components/visitas-whatsapp.component';
 import { InvitacionReunionComponent } from '../components/invitacion-reunion.component';
 import { avisoDeInvitacion } from '../invitacion-reunion';
+import { ContactosProveedorService } from '../contactos-proveedor.service';
+import {
+  agregarDeLaFicha, botonDeLaFicha, disponiblesDeLaFicha, etiquetaPapel, OPCIONES_PAPEL, propuestaInicial, type RenglonProveedor,
+} from '../contactos-proveedor';
 import { pedidoDeEnlace, type PedidoDeVisita } from '../visitas-proveedores';
 // [PQ.3.10.2] El día de la Ciudad de México de un instante (cortar el ISO da el de UTC: desde las 18:00, el de mañana).
 import { fechaMx } from '../acuerdos-proveedores';
@@ -49,7 +53,8 @@ type FiltroTipo = 'todos' | TipoReunion;
 
 /** Un renglón editable de gente: de Mega Dulces (persona + área) o del proveedor (nombre + puesto). */
 interface FilaInterna { id: string | null; user_id: string | null; area: AreaParticipante | null }
-interface FilaProveedor { id: string | null; name: string; job_title: string; email: string }
+/** `[PQ.3.32.2]` Con su papel en la ficha del proveedor (lo escrito con papel se recuerda ahí, DC68). */
+type FilaProveedor = RenglonProveedor;
 
 /**
  * `[PQ.3.8]` Compras › Proveedores › **Citas** (anexo C §9.1, §10.15, §10.19; DC9, DC34, DC41).
@@ -275,7 +280,8 @@ interface FilaProveedor { id: string | null; name: string; job_title: string; em
                 @for (p of d.reunion.participants; track p.id) {
                   <li>
                     <span>{{ p.nombre }}</span>
-                    <span class="ct-sub ct-inline">{{ ' · ' }}{{ p.side === 'internal' ? areaTexto(p.area) : 'Proveedor' + (p.job_title ? ', ' + p.job_title : '') }}</span>
+                    <!-- [PQ.3.32.2] Del proveedor, su papel en la ficha (si lo lleva). -->
+                    <span class="ct-sub ct-inline">{{ ' · ' }}{{ p.side === 'internal' ? areaTexto(p.area) : 'Proveedor' + (p.contact_role ? ', ' + papelTexto(p.contact_role) : '') + (p.job_title ? ', ' + p.job_title : '') }}</span>
                   </li>
                 }
               </ul>
@@ -331,7 +337,7 @@ interface FilaProveedor { id: string | null; name: string; job_title: string; em
           <fieldset class="ct-grupo">
             <legend>Con quién y para qué</legend>
             <label class="ct-label" for="ct-prov">Proveedor</label>
-            <p-autocomplete inputId="ct-prov" [(ngModel)]="fProveedor" [suggestions]="sugerencias()" (completeMethod)="buscarProveedor($event)"
+            <p-autocomplete inputId="ct-prov" [(ngModel)]="fProveedor" [suggestions]="sugerencias()" (completeMethod)="buscarProveedor($event)" (onSelect)="proveedorElegido()"
                             optionLabel="etiqueta" [forceSelection]="true" [minQueryLength]="2" [delay]="250" appendTo="body" [fluid]="true"
                             placeholder="Nombre o clave del proveedor" [showEmptyMessage]="true" emptyMessage="Nada coincide en el catálogo de proveedores" />
             <span class="ct-label" id="ct-tipo-l">Tipo</span>
@@ -405,20 +411,38 @@ interface FilaProveedor { id: string | null; name: string; job_title: string; em
           <fieldset class="ct-grupo">
             <legend>Quién va por el proveedor</legend>
             @for (p of fProveedorGente; track $index; let k = $index) {
-              <div class="ct-fila-rengl">
+              <!-- [PQ.3.32.2] Cuatro campos: en dos renglones (ver .ct-fila-prov). -->
+              <div class="ct-fila-rengl ct-fila-prov">
                 <input pInputText [(ngModel)]="p.name" placeholder="Nombre" [maxlength]="limites.nombre" [attr.aria-label]="'Nombre de quien va por el proveedor ' + (k + 1)" autocomplete="off" />
                 <input pInputText [(ngModel)]="p.job_title" placeholder="Puesto (opcional)" [maxlength]="limites.puesto" [attr.aria-label]="'Puesto ' + (k + 1)" autocomplete="off" />
                 <!-- [PQ.3.12] A ese correo le llega la invitación (DC62). -->
                 <input pInputText [(ngModel)]="p.email" type="email" inputmode="email" placeholder="Correo (opcional)" [maxlength]="limites.correo"
                        [attr.aria-label]="'Correo de quien va por el proveedor ' + (k + 1) + ', para su invitación'" autocomplete="off" />
+                <!-- [PQ.3.32.2] Su papel en la ficha del proveedor: con papel, lo escrito aquí se recuerda allá (DC68). -->
+                <p-select [options]="opcionesPapel" [(ngModel)]="p.contact_role" optionLabel="label" optionValue="value" appendTo="body"
+                          [ariaLabel]="'Papel en la ficha de quien va por el proveedor ' + (k + 1)" class="ct-papel" />
                 <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ct-ico" [iconOnly]="true" (click)="fProveedorGente.splice(k, 1)"
                         [attr.aria-label]="'Quitar a quien va por el proveedor ' + (k + 1)"><i class="pi pi-times" aria-hidden="true"></i></button>
               </div>
             }
-            <button pButton type="button" class="p-button-sm p-button-text ct-agregar" (click)="fProveedorGente.push({ id: null, name: '', job_title: '', email: '' })">
+            <!-- [PQ.3.32.2] La gente de la ficha del proveedor, a un clic, con su papel y su correo. -->
+            @if (deLaFicha(); as ficha) {
+              @if (ficha.length) {
+                <div class="ct-ficha" role="group" aria-label="Agregar desde la ficha del proveedor">
+                  <span class="ct-sub ct-inline">De la ficha del proveedor:</span>
+                  @for (c of ficha; track c.papel) {
+                    <button pButton type="button" class="p-button-sm p-button-text ct-agregar" (click)="agregarDeFicha(c)">
+                      <span class="p-button-label">+ {{ botonFicha(c) }}</span>
+                    </button>
+                  }
+                </div>
+              }
+            }
+            @if (fichaError()) { <p class="ct-sub">{{ fichaError() }}</p> }
+            <button pButton type="button" class="p-button-sm p-button-text ct-agregar" (click)="fProveedorGente.push({ id: null, name: '', job_title: '', email: '', contact_role: null })">
               <span class="p-button-label">+ Agregar del proveedor</span>
             </button>
-            <p class="ct-sub">A quien tenga correo le llega la invitación de calendario (la tuya sale del correo de tu usuario).</p>
+            <p class="ct-sub">A quien tenga correo le llega la invitación de calendario (la tuya sale del correo de tu usuario). Con papel, su nombre y su correo se guardan en la ficha del proveedor.</p>
           </fieldset>
 
           @if (falta(); as f) { <p class="ct-nota" role="status">{{ f }}</p> }
@@ -566,6 +590,15 @@ export class ComprasCitasComponent implements OnInit {
   readonly opcionesTipoForm: SegOption[] = TIPOS_REUNION.map((t) => ({ label: ETIQUETA_TIPO_REUNION[t], value: t }));
   readonly opcionesModo: SegOption[] = MODALIDADES_REUNION.map((m) => ({ label: ETIQUETA_MODALIDAD_REUNION[m], value: m }));
   readonly opcionesArea = AREAS_PARTICIPANTE.map((a) => ({ label: ETIQUETA_AREA_PARTICIPANTE[a], value: a }));
+  // `[PQ.3.32.2]` p-select pide un arreglo mutable: copia de la lista (la del módulo es `readonly`).
+  readonly opcionesPapel = [...OPCIONES_PAPEL];
+  /** `[PQ.3.32.2]` La ficha del proveedor elegido (su gente por papel), para proponer y agregar a un clic. */
+  private readonly contactosApi = inject(ContactosProveedorService);
+  readonly fichaContactos = signal<readonly ContactoProveedor[]>([]);
+  readonly fichaError = signal<string | null>(null);
+  private fichaDe: string | null = null;
+  /** Lo último que se propuso desde la ficha, tal cual (para saber si nadie lo tocó). */
+  private propuesto: string | null = null;
 
   fProveedor: (ProveedorCitas & { etiqueta: string }) | null = null;
   fTipo: TipoReunion = 'executive';
@@ -627,6 +660,7 @@ export class ComprasCitasComponent implements OnInit {
     this.abrirNueva();
     const name = (p.get('nombre') ?? '').trim();
     this.fProveedor = { code, name: name && name !== `Clave ${code}` ? name : null, etiqueta: name ? `${name} · ${code}` : `Clave ${code}` };
+    this.cargarFichaDe(code, true);
     const tipo = p.get('tipo');
     if (tipo && (TIPOS_REUNION as readonly string[]).includes(tipo)) this.cambiarTipo(tipo);
     // `[PQ.3.11]` El plan de trabajo lleva su año (`&anio=2027`); uno que Citas no ofrece se queda con el propuesto.
@@ -727,7 +761,11 @@ export class ComprasCitasComponent implements OnInit {
     this.fPorConfirmar = false;
     this.fTemas = [''];
     this.fInternos = [{ id: null, user_id: null, area: null }];
-    this.fProveedorGente = [{ id: null, name: '', job_title: '', email: '' }];
+    this.fProveedorGente = [{ id: null, name: '', job_title: '', email: '', contact_role: null }];
+    this.fichaContactos.set([]);
+    this.fichaError.set(null);
+    this.fichaDe = null;
+    this.propuesto = null;
     const yo = this.auth.user()?.sub;
     const mia = this.personas().find((p) => p.user_id === yo);
     if (mia) this.fInternos = [{ id: null, user_id: mia.user_id, area: mia.area }];
@@ -751,9 +789,46 @@ export class ComprasCitasComponent implements OnInit {
     this.fInternos = dto.participants.filter((p) => p.side === 'internal')
       .map((p) => ({ id: p.id ?? null, user_id: p.user_id ?? null, area: (p.area ?? null) as AreaParticipante | null }));
     this.fProveedorGente = dto.participants.filter((p) => p.side === 'supplier')
-      .map((p) => ({ id: p.id ?? null, name: p.name ?? '', job_title: p.job_title ?? '', email: p.email ?? '' }));
+      .map((p) => ({ id: p.id ?? null, name: p.name ?? '', job_title: p.job_title ?? '', email: p.email ?? '', contact_role: p.contact_role ?? null }));
+    // `[PQ.3.32.2]` Al editar no se propone nadie (la gente ya está); la ficha queda a un clic.
+    this.fichaContactos.set([]);
+    this.fichaError.set(null);
+    this.cargarFichaDe(r.supplier_code, false);
     this.cargarPersonas();
     this.dlg.set(true);
+  }
+
+  // ── `[PQ.3.32.2]` La gente de la ficha del proveedor (DC68) ─────────────────────────────────
+  readonly papelTexto = (p: PapelContacto) => etiquetaPapel(p);
+  readonly botonFicha = botonDeLaFicha;
+  deLaFicha = () => disponiblesDeLaFicha(this.fichaContactos(), this.fProveedorGente);
+
+  /** Se eligió el proveedor en el buscador: su ficha, y en una reunión nueva, su ejecutivo propuesto. */
+  proveedorElegido(): void {
+    const code = this.fProveedor?.code;
+    if (code) this.cargarFichaDe(code, !this.editandoId());
+  }
+
+  /** Lee la ficha; `proponer` = reunión nueva: si nadie del proveedor está escrito, va el ejecutivo (con su correo). */
+  private cargarFichaDe(code: string, proponer: boolean): void {
+    this.fichaDe = code;
+    this.fichaError.set(null);
+    this.contactosApi.leer(code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => {
+        if (this.fichaDe !== code) return;
+        // Lo propuesto de OTRO proveedor que nadie tocó se reemplaza (se cambió de proveedor después de elegir uno).
+        const intacto = this.propuesto !== null && JSON.stringify(this.fProveedorGente) === this.propuesto;
+        const base: FilaProveedor[] = intacto ? [{ id: null, name: '', job_title: '', email: '', contact_role: null }] : this.fProveedorGente;
+        const p = proponer ? propuestaInicial(d.contactos, base) : null;
+        if (p) { this.fProveedorGente = p; this.propuesto = JSON.stringify(p); } else if (intacto) { this.fProveedorGente = base; this.propuesto = null; }
+        this.fichaContactos.set(d.contactos);
+      },
+      error: (e) => { if (this.fichaDe === code) { this.fichaContactos.set([]); this.fichaError.set(`No se pudo leer la ficha del proveedor (${motivoHttp(e, 'leer sus contactos')}).`); } },
+    });
+  }
+
+  agregarDeFicha(c: ContactoProveedor): void {
+    this.fProveedorGente = agregarDeLaFicha(this.fProveedorGente, c);
   }
 
   private etiquetaProveedor(p: ProveedorCitas): string {
@@ -803,8 +878,9 @@ export class ComprasCitasComponent implements OnInit {
       participants: [
         ...this.fInternos.filter((p) => p.id || p.user_id || p.area)
           .map((p) => ({ id: p.id, side: 'internal' as const, user_id: p.user_id, area: p.area })),
-        ...this.fProveedorGente.filter((p) => p.id || p.name.trim() || p.job_title.trim() || p.email.trim())
-          .map((p) => ({ id: p.id, side: 'supplier' as const, name: p.name, job_title: p.job_title.trim() || null, email: p.email.trim() || null })),
+        ...this.fProveedorGente.filter((p) => p.id || p.name.trim() || p.job_title.trim() || p.email.trim() || p.contact_role)
+          .map((p) => ({ id: p.id, side: 'supplier' as const, name: p.name, job_title: p.job_title.trim() || null, email: p.email.trim() || null,
+            contact_role: p.contact_role })),
       ],
     };
   }

@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Proveedores: los contactos del proveedor en su ficha (PQ.3.32 · DC65–DC68 · 2026-12-05 · en código, sin soltar)
+- Pedido de Francisco: la ficha del proveedor guarda a su gente por papel —**ejecutivo de ventas, cobranza, Mercadotecnia y gerente**—, cada uno con nombre, correo y WhatsApp. Uno por papel: si cambia, se corrige en su lugar y queda quién y cuándo.
+- Medido antes en prod: Kepler trae correo de 7 de 439 proveedores de compra, y la Suite guardaba pedazos del mismo contacto en tres lugares (la cobranza del aviso de pago, el ejecutivo de Visitas y la gente de cada reunión, ninguna con correo). La invitación de Citas no tenía a quién llegarle del lado del proveedor.
+- Ahora es **un solo directorio** (el que ya existía para la cobranza, que ganó el papel): lo que se escribe en la ficha, en Visitas, en Citas o en el aviso de pago es lo mismo y se ve en la ficha de Revisión, con el correo y los teléfonos de Kepler como referencia.
+- En Citas, al agendar con un proveedor, va propuesto su ejecutivo de la ficha **con su correo**, y la demás gente de la ficha queda a un clic; lo que se escribe con papel en la reunión se guarda en la ficha. «Eligió este» de Visitas lleva al ejecutivo con su correo de la ficha: la invitación le llega.
+- Internal: `GET /compras/proveedores/contactos/:codigo`, `PUT /compras/proveedores/contactos/:codigo/:papel`; migración `20261205092958` (el papel en `finance.supplier_collection_contacts`, la llave proveedor + papel, el ejecutivo de `commercial.supplier_executives` mudado; `contact_role` en los participantes de Citas). ⚠️ Aplicarla **justo antes de soltar**: con ella aplicada y el código viejo corriendo, «Avisar» de un pago con un contacto escrito falla hasta que despliega. Sin permisos nuevos.
+
 ### Fixed — Logística › Dashboard: ya no publica $0 por lo que la Suite no ve (FCO.R.1 · 2026-12-04 · en código, sin soltar)
 - Medido en prod el 4-dic: la página de entrada de Logística publicaba margen, flete, volumen y costo en **$0**, porque la Suite nunca ha cerrado un embarque. En esos mismos 30 días Kepler registró 1,107 viajes.
 - Ahora, sin embarques cerrados, la pantalla dice que no hay cifra y por qué, cuántos viajes registró Kepler en el periodo y cuántos tienen unidad, y lleva a esos viajes. Cuando haya embarques cerrados, el flete o el gasto que nadie capturó dirá «Sin capturar» en vez de $0, y la cifra parcial dirá en cuántos embarques está («gasto en 3 de 10»). Ya no se dibuja «0 %» contra un periodo sin base.

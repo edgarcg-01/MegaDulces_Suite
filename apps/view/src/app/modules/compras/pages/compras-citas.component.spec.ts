@@ -2,11 +2,12 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
-import type { AcuerdosDeReunion, AgendaCitas, DetalleReunion, OpcionesCitas, ReunionVista } from '@megadulces/contracts';
+import type { AcuerdosDeReunion, AgendaCitas, ContactoProveedor, ContactosDelProveedor, DetalleReunion, OpcionesCitas, ReunionVista } from '@megadulces/contracts';
 import { ComprasCitasComponent } from './compras-citas.component';
 import { CitasProveedoresService } from '../citas-proveedores.service';
 import { AcuerdosProveedoresService } from '../acuerdos-proveedores.service';
 import { VisitasProveedoresService } from '../visitas-proveedores.service';
+import { ContactosProveedorService } from '../contactos-proveedor.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
@@ -23,8 +24,8 @@ const reunion = (o: Partial<ReunionVista> = {}): ReunionVista => ({
   ends_at: '2026-11-27T17:00:00Z', mode: 'in_person', location: 'Sala de juntas', topics: ['Precios 2027'], work_plan_year: null,
   organizer: { user_id: 'U-YO', nombre: 'Compras Prueba' },
   participants: [
-    { id: 'p1', side: 'internal', user_id: 'U-YO', nombre: 'Compras Prueba', area: 'compras', job_title: null, email: null, con_correo: true },
-    { id: 'p2', side: 'supplier', user_id: null, nombre: 'Ejecutivo', area: null, job_title: 'Gerente', email: 'ejecutivo@prov.mx', con_correo: true },
+    { id: 'p1', side: 'internal', user_id: 'U-YO', nombre: 'Compras Prueba', area: 'compras', job_title: null, email: null, con_correo: true, contact_role: null },
+    { id: 'p2', side: 'supplier', user_id: null, nombre: 'Ejecutivo', area: null, job_title: 'Gerente', email: 'ejecutivo@prov.mx', con_correo: true, contact_role: null },
   ],
   minutes: null, minutes_by: null, minutes_at: null, cancelled_reason: null, cancelled_by: null, cancelled_at: null, choques: [], ...o,
 });
@@ -39,6 +40,13 @@ const agenda = (o: Partial<AgendaCitas> = {}): AgendaCitas => ({
   sin_minuta: { total: 1, tope: 50, reuniones: [reunion({ id: 'r3', date: '2026-11-25', situacion: 'sin_minuta', acciones: ['minuta', 'editar', 'cancelar'], supplier_name: 'Chocolates de Prueba' })] },
   ...o,
 });
+
+/** `[PQ.3.32.2]` La ficha del proveedor: ejecutivo con correo, cobranza sin correo, Mercadotecnia y gerente sin nadie. */
+const contacto = (papel: ContactoProveedor['papel'], nombre: string | null, email: string | null): ContactoProveedor =>
+  ({ papel, guardado: !!nombre, nombre, email, whatsapp: null, actualizado_por: null, actualizado: null });
+const ficha = (): ContactosDelProveedor => ({ supplier_code: 'PRV01', supplier_name: 'Dulcería de Prueba',
+  contactos: [contacto('ejecutivo', 'Ana Ejecutiva', 'ana@prov.mx'), contacto('cobranza', 'Luis Cobranza', null), contacto('mercadotecnia', null, null), contacto('gerente', null, null)],
+  kepler: { measured: true, correo: null, telefonos: [], note: '' } });
 
 function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; reunion?: string; query?: Record<string, string>; detalle?: Partial<ReunionVista> } = {}) {
   const api = {
@@ -74,6 +82,7 @@ function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; r
     huecos: vi.fn(() => of({ host: { user_id: 'U-YO', nombre: 'Compras Prueba' }, kind: 'executive', duracion_min: 60, huecos: [], falta: 'Sin horario.' })),
     contacto: vi.fn(() => of({ supplier_code: 'PRV01', supplier_name: null, ejecutivo: null, telefonos_kepler: [] })),
   };
+  const contactos = { leer: vi.fn(() => of(ficha())), guardar: vi.fn() };
   const agendar = o.agendar ?? true;
   const perms = { has$: (p: string) => signal(p === Permission.COMPRAS_CITAS_AGENDAR ? agendar : true), has: () => true, isAdmin: () => false };
   TestBed.configureTestingModule({
@@ -83,6 +92,7 @@ function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; r
       { provide: AuthService, useValue: { user: signal({ sub: 'U-YO' }) } },
       { provide: AcuerdosProveedoresService, useValue: acuerdos },
       { provide: VisitasProveedoresService, useValue: visitas },
+      { provide: ContactosProveedorService, useValue: contactos },
       ...(o.reunion || o.query
         ? [{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(o.query ?? { reunion: o.reunion as string }) } } }]
         : []),
@@ -90,7 +100,7 @@ function montar(o: { agenda?: AgendaCitas; agendar?: boolean; error?: boolean; r
   });
   const f = TestBed.createComponent(ComprasCitasComponent);
   f.detectChanges();
-  return { f, c: f.componentInstance, el: f.nativeElement as HTMLElement, api, acuerdos, visitas };
+  return { f, c: f.componentInstance, el: f.nativeElement as HTMLElement, api, acuerdos, visitas, contactos };
 }
 
 const texto = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, ' ');
@@ -150,7 +160,7 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
     c.fInicio = '10:00';
     c.fFin = '11:30';
     c.fTemas = ['Precios 2027', '  '];
-    c.fProveedorGente = [{ id: null, name: 'Ejecutivo', job_title: '', email: ' Ejecutivo@Prov.mx ' }];
+    c.fProveedorGente = [{ id: null, name: 'Ejecutivo', job_title: '', email: ' Ejecutivo@Prov.mx ', contact_role: null }];
     expect(c.falta()).toBeNull();
     c.guardar();
     expect(api.agendar).toHaveBeenCalledWith({
@@ -158,7 +168,7 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
       mode: 'in_person', location: null, topics: ['Precios 2027'], work_plan_year: null,
       participants: [
         { id: null, side: 'internal', user_id: 'U-YO', area: 'compras' },
-        { id: null, side: 'supplier', name: 'Ejecutivo', job_title: null, email: 'Ejecutivo@Prov.mx' },
+        { id: null, side: 'supplier', name: 'Ejecutivo', job_title: null, email: 'Ejecutivo@Prov.mx', contact_role: null },
       ],
     });
     // [PQ.3.12] El aviso dice qué pasó con la invitación.
@@ -171,12 +181,72 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
     c.fProveedor = { code: 'PRV01', name: 'Dulcería de Prueba', etiqueta: 'Dulcería de Prueba · PRV01' };
     c.fFecha = new Date(2026, 11, 2);
     c.fInternos.push({ id: null, user_id: null, area: null });
-    expect(c.fProveedorGente).toEqual([{ id: null, name: '', job_title: '', email: '' }]);
+    expect(c.fProveedorGente).toEqual([{ id: null, name: '', job_title: '', email: '', contact_role: null }]);
     expect(c.falta()).toBeNull();
     c.guardar();
     expect(api.agendar.mock.calls[0][0].participants).toEqual([{ id: null, side: 'internal', user_id: 'U-YO', area: 'compras' }]);
-    c.fProveedorGente = [{ id: null, name: '', job_title: 'Gerente', email: '' }];
+    c.fProveedorGente = [{ id: null, name: '', job_title: 'Gerente', email: '', contact_role: null }];
     expect(c.falta()).toBe('Escribe el nombre de cada quien va por el proveedor (o quita el renglón).');
+  });
+
+  it('[PQ.3.32.2] al elegir el proveedor de una reunión nueva, va su ejecutivo de la ficha (con su correo y su papel); el resto, a un clic', () => {
+    const { f, c, el, contactos } = montar();
+    c.abrirNueva();
+    c.fProveedor = { code: 'PRV01', name: 'Dulcería de Prueba', etiqueta: 'Dulcería de Prueba · PRV01' };
+    c.proveedorElegido();
+    f.detectChanges();
+    expect(contactos.leer).toHaveBeenCalledWith('PRV01');
+    expect(c.fProveedorGente).toEqual([{ id: null, name: 'Ana Ejecutiva', job_title: '', email: 'ana@prov.mx', contact_role: 'ejecutivo' }]);
+    // Ya está el ejecutivo: de la ficha queda la cobranza (los papeles sin nadie no se ofrecen).
+    expect(c.deLaFicha().map((x) => x.papel)).toEqual(['cobranza']);
+    expect(texto(document.body.querySelector('.ct-ficha') as HTMLElement)).toContain('+ Cobranza: Luis Cobranza (sin correo)');
+    void el;
+    c.agregarDeFicha(c.deLaFicha()[0]);
+    expect(c.fProveedorGente.map((p) => [p.name, p.contact_role])).toEqual([['Ana Ejecutiva', 'ejecutivo'], ['Luis Cobranza', 'cobranza']]);
+    expect(c.deLaFicha()).toEqual([]);
+  });
+
+  it('[PQ.3.32.2] si ya escribieron a alguien del proveedor, la ficha no lo pisa; y el papel viaja en lo que se guarda', () => {
+    const { c, api } = montar();
+    c.abrirNueva();
+    c.fProveedorGente = [{ id: null, name: 'Otro', job_title: '', email: 'otro@prov.mx', contact_role: 'gerente' }];
+    c.fProveedor = { code: 'PRV01', name: 'Dulcería de Prueba', etiqueta: 'Dulcería de Prueba · PRV01' };
+    c.proveedorElegido();
+    expect(c.fProveedorGente.map((p) => p.name)).toEqual(['Otro']);
+    c.fFecha = new Date(2026, 11, 2);
+    c.guardar();
+    expect(api.agendar.mock.calls[0][0].participants[1]).toEqual({ id: null, side: 'supplier', name: 'Otro', job_title: null, email: 'otro@prov.mx', contact_role: 'gerente' });
+  });
+
+  it('[PQ.3.32.2] lo propuesto de un proveedor que nadie tocó se reemplaza al cambiar de proveedor', () => {
+    const { c, contactos } = montar();
+    c.abrirNueva();
+    c.fProveedor = { code: 'PRV01', name: 'Dulcería de Prueba', etiqueta: 'Dulcería de Prueba · PRV01' };
+    c.proveedorElegido();
+    contactos.leer.mockReturnValueOnce(of({ ...ficha(), supplier_code: 'PRV02', contactos: [contacto('ejecutivo', 'Beto Otro', null), contacto('cobranza', null, null), contacto('mercadotecnia', null, null), contacto('gerente', null, null)] }));
+    c.fProveedor = { code: 'PRV02', name: 'Otro proveedor', etiqueta: 'Otro proveedor · PRV02' };
+    c.proveedorElegido();
+    expect(c.fProveedorGente.map((p) => [p.name, p.contact_role])).toEqual([['Beto Otro', 'ejecutivo']]);
+  });
+
+  it('[PQ.3.32.2] dos con el mismo papel: lo dice antes de mandar (el mismo texto que la API)', () => {
+    const { c, api } = montar();
+    c.abrirNueva();
+    c.fProveedor = { code: 'PRV01', name: 'Dulcería de Prueba', etiqueta: 'Dulcería de Prueba · PRV01' };
+    c.fFecha = new Date(2026, 11, 2);
+    c.fProveedorGente = [{ id: null, name: 'Uno', job_title: '', email: '', contact_role: 'cobranza' }, { id: null, name: 'Dos', job_title: '', email: '', contact_role: 'cobranza' }];
+    expect(c.falta()).toBe('Dos personas del proveedor con el papel «Cobranza»: la ficha guarda una por papel.');
+    c.guardar();
+    expect(api.agendar).not.toHaveBeenCalled();
+  });
+
+  it('[PQ.3.32.2] el detalle dice el papel de la gente del proveedor', () => {
+    const { f, el } = montar({ reunion: 'r1', detalle: { participants: [
+      { id: 'p1', side: 'internal', user_id: 'U-YO', nombre: 'Compras Prueba', area: 'compras', job_title: null, email: null, con_correo: true, contact_role: null },
+      { id: 'p2', side: 'supplier', user_id: null, nombre: 'Ana Ejecutiva', area: null, job_title: null, email: 'ana@prov.mx', con_correo: true, contact_role: 'ejecutivo' },
+    ] } });
+    f.detectChanges();
+    expect(texto(el.querySelector('.ct-gente') as HTMLElement)).toContain('Ana Ejecutiva · Proveedor, Ejecutivo de ventas');
   });
 
   it('[PQ.3.10] ?reunion= abre esa reunión, con sus acuerdos: si no recibe, dice por qué; y lo abierto con el proveedor', () => {
@@ -210,7 +280,18 @@ describe('[PQ.3.8] Citas · la pantalla', () => {
   it('[PQ.3.12] editar conserva el correo de quien va por el proveedor (sin él, se borraría en silencio)', () => {
     const { c } = montar();
     c.abrirEditar(reunion());
-    expect(c.fProveedorGente).toEqual([{ id: 'p2', name: 'Ejecutivo', job_title: 'Gerente', email: 'ejecutivo@prov.mx' }]);
+    expect(c.fProveedorGente).toEqual([{ id: 'p2', name: 'Ejecutivo', job_title: 'Gerente', email: 'ejecutivo@prov.mx', contact_role: null }]);
+  });
+
+  it('[PQ.3.32.2] editar conserva el papel; no propone a nadie, la ficha queda a un clic', () => {
+    const { c, contactos } = montar();
+    c.abrirEditar(reunion({ participants: [
+      { id: 'p1', side: 'internal', user_id: 'U-YO', nombre: 'Compras Prueba', area: 'compras', job_title: null, email: null, con_correo: true, contact_role: null },
+      { id: 'p2', side: 'supplier', user_id: null, nombre: 'Luis Cobranza', area: null, job_title: null, email: null, con_correo: false, contact_role: 'cobranza' },
+    ] }));
+    expect(contactos.leer).toHaveBeenCalledWith('PRV01');
+    expect(c.fProveedorGente).toEqual([{ id: 'p2', name: 'Luis Cobranza', job_title: '', email: '', contact_role: 'cobranza' }]);
+    expect(c.deLaFicha().map((x) => x.papel)).toEqual(['ejecutivo']);
   });
 
   it('sin proveedor no se puede guardar (y no llama a la API)', () => {
