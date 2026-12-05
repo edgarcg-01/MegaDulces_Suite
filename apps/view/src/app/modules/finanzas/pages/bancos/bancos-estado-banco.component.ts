@@ -171,8 +171,9 @@ export interface Veredicto { tono: 'ok' | 'warn' | 'bad' | 'muted'; icono: strin
 
         <!-- Lo soltado: una fila por archivo, se ve, se corrige y se guarda aquí mismo. -->
         @if (lote().length) {
-          <div class="eb-lote" aria-label="Archivos por guardar">
-            <p-table [value]="lote()" dataKey="id" size="small" class="surf-table surf-table--plain">
+          <!-- [CB.100] En angosto el renglón se APILA (dt-stack) en vez de esconder Estado y Quitar a la derecha. -->
+          <div class="eb-lote dt-scope" aria-label="Archivos por guardar">
+            <p-table [value]="lote()" dataKey="id" size="small" class="surf-table surf-table--plain" styleClass="dt-stack">
               <ng-template #header>
                 <tr>
                   <th>Archivo</th><th>Cuenta</th><th>Periodo</th><th class="comm-num">Movimientos</th>
@@ -181,8 +182,8 @@ export interface Veredicto { tono: 'ok' | 'warn' | 'bad' | 'muted'; icono: strin
               </ng-template>
               <ng-template #body let-a>
                 <tr>
-                  <td><span class="eb-strong">{{ a.revision ? banco(a.revision.banco) : '' }}</span> <span class="muted eb-nombre">{{ a.nombre }}</span></td>
-                  <td>
+                  <td class="dt-id" role="cell"><span class="eb-strong">{{ a.revision ? banco(a.revision.banco) : '' }}</span> <span class="muted eb-nombre">{{ a.nombre }}</span></td>
+                  <td role="cell" data-label="Cuenta">
                     @if (a.revision; as r) {
                       @if (r.como_se_fijo === 'en_archivo' || !r.candidatas.length) { <span class="eb-strong">{{ r.cuenta?.alias || '—' }}</span> }
                       @else {
@@ -192,10 +193,10 @@ export interface Veredicto { tono: 'ok' | 'warn' | 'bad' | 'muted'; icono: strin
                       }
                     }
                   </td>
-                  <td class="mono">@if (a.revision?.desde) { {{ a.revision.desde | date:'dd/MM' }} – {{ a.revision.hasta | date:'dd/MM/yy' }} }</td>
-                  <td class="comm-num mono">@if (a.revision; as r) { {{ r.nuevos }}@if (r.ya_cargados) { <span class="muted"> (+{{ r.ya_cargados }} ya estaban)</span> } }</td>
-                  <td class="comm-num mono">@if (a.revision?.saldo_inicial !== null && a.revision) { {{ num(a.revision.saldo_inicial) | currency:'MXN':'symbol-narrow':'1.2-2' }} → {{ num(a.revision.saldo_final) | currency:'MXN':'symbol-narrow':'1.2-2' }} }</td>
-                  <td class="eb-estado">
+                  <td class="mono" role="cell" data-label="Periodo">@if (a.revision?.desde) { {{ a.revision.desde | date:'dd/MM' }} – {{ a.revision.hasta | date:'dd/MM/yy' }} }</td>
+                  <td class="comm-num mono dt-num" role="cell" data-label="Movimientos">@if (a.revision; as r) { <span>{{ r.nuevos }}@if (r.ya_cargados) { <span class="muted"> (+{{ r.ya_cargados }} ya estaban)</span> }</span> }</td>
+                  <td class="comm-num mono dt-num" role="cell" data-label="Saldo inicial → final">@if (a.revision?.saldo_inicial !== null && a.revision) { {{ num(a.revision.saldo_inicial) | currency:'MXN':'symbol-narrow':'1.2-2' }} → {{ num(a.revision.saldo_final) | currency:'MXN':'symbol-narrow':'1.2-2' }} }</td>
+                  <td class="eb-estado" role="cell" data-label="Estado"><div class="eb-estado-cuerpo">
                     <span [class]="'eb-v eb-v--' + veredicto(a).tono"><i [class]="'pi ' + veredicto(a).icono" aria-hidden="true"></i> {{ veredicto(a).texto }}</span>
                     <!-- [CB.100] Lo que no bloquea y hay que saber: con qué se ancló el saldo, qué omite el archivo. -->
                     @for (av of a.revision?.avisos ?? []; track av) { <span class="eb-aviso">{{ av }}</span> }
@@ -203,8 +204,8 @@ export interface Veredicto { tono: 'ok' | 'warn' | 'bad' | 'muted'; icono: strin
                       <label class="eb-acepto"><p-checkbox [binary]="true" [ngModel]="a.aceptado" (ngModelChange)="aceptar(a, $event)" [inputId]="'eb-acepto-' + a.id" />
                         <span>Confirmo que es de {{ a.revision?.cuenta?.alias }}</span></label>
                     }
-                  </td>
-                  <td><button pButton type="button" class="p-button-sm p-button-text p-button-rounded" [disabled]="a.estado === 'guardando'"
+                  </div></td>
+                  <td class="dt-actions" role="cell"><button pButton type="button" class="p-button-sm p-button-text p-button-rounded" [disabled]="a.estado === 'guardando'"
                               (click)="quitar(a)" [attr.aria-label]="'Quitar ' + a.nombre"><span class="pi pi-times" aria-hidden="true"></span></button></td>
                 </tr>
               </ng-template>
@@ -357,11 +358,13 @@ export interface Veredicto { tono: 'ok' | 'warn' | 'bad' | 'muted'; icono: strin
     .eb-abre:hover > td { background: var(--hover-bg); }
     .eb-abre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
-    .eb-lote { margin: 0 var(--sp-3) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); overflow: hidden; }
+    /* [CB.100] overflow-x:auto y no hidden: lo que no quepa se desplaza, nunca queda fuera de alcance (Estado y Quitar). */
+    .eb-lote { margin: 0 var(--sp-3) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); overflow-x: auto; }
     .eb-lote-pie { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--border-color); font-size: var(--fs-sm); }
     .eb-nombre { font-size: var(--fs-xs); word-break: break-all; }
     :host ::ng-deep .eb-sel.p-select { min-width: 14rem; font-size: var(--fs-sm); }
-    .eb-estado { min-width: 14rem; }
+    /* [CB.100] 11rem y no 14: con 14 la tabla pedía 622 px y entre 544 y 622 (antes de apilarse) se salía de su caja. */
+    .eb-estado { min-width: 11rem; }
     .eb-v { display: inline-flex; align-items: baseline; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: 600; }
     .eb-v--ok { color: var(--ok-soft-fg); }
     .eb-v--warn { color: var(--warn-soft-fg); }
