@@ -260,9 +260,10 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
            también se muestran u ocultan con la misma consulta de contenedor que apila la lista. -->
       <div class="card-premium card-flat dt-scope">
         <!-- [RE.97] En el teléfono el encabezado desaparece (su rótulo viaja en cada celda), y con él los botones que
-             ordenan. Esta barra los repite con los mismos métodos; en la rejilla no se ve: el orden vive en el encabezado. -->
-        <div class="cb-orden-movil" role="group" aria-label="Ordenar la lista">
-          <span class="cb-orden-movil-lbl">Ordenar</span>
+             ordenan. Esta barra (.dt-orden, de dense-table.css) los repite con los mismos métodos; en la rejilla no se
+             ve: el orden vive en el encabezado. -->
+        <div class="dt-orden" role="group" aria-label="Ordenar la lista">
+          <span>Ordenar</span>
           <button type="button" class="surf-sort" (click)="ordenarPor('fecha', 'desc')" [attr.aria-pressed]="sort().field === 'fecha'">
             Fecha <i [class]="sortIcon(sort(), 'fecha')" aria-hidden="true"></i>
           </button>
@@ -281,7 +282,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
              styleClass muerto, y prenderlas aquí cambiaría densidad y hover de esta lista sola. -->
         <!-- [RE.97] La altura va como variable: apilada, la caja de 62vh se suelta (--cb-lista-alto: none) y la página
              es el único desplazamiento; un scroll dentro del scroll escondía renglones (RE.52). En la rejilla, 62vh. -->
-        <p-table [value]="rows()" [rowTrackBy]="porFila" class="cb-table cb-lista dt-stack"
+        <p-table [value]="rows()" [rowTrackBy]="porFila" class="cb-table cb-lista dt-stack dt-aire"
                  [class.surf-table--compact]="density.dense()"
                  [rowHover]="true" [scrollable]="true" scrollHeight="var(--cb-lista-alto, 62vh)" [loading]="loading()">
           <!-- RE.20.2 — encabezados ordenables. Sólo Fecha, Proveedor y Monto: son las tres que
@@ -584,14 +585,15 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
         </p-table>
 
         <!-- [RE.97] Apilada, el pie de totales de la tabla no se muestra (dense-table.css): los mismos totales de TODO
-             lo filtrado van en esta tira, con su rótulo cada uno. En la rejilla no se ve; los dice el pie. -->
+             lo filtrado van en esta tira (.dt-totales, de dense-table.css), con su rótulo cada uno. En la rejilla no se
+             ve; los dice el pie. -->
         @if (dinero() && report()?.totales; as t) {
-          <div class="cb-tot-movil" role="group" aria-label="Totales de todo lo filtrado">
-            <p class="cb-tot-movil-t">Todo lo filtrado · <strong>{{ report()?.total }}</strong> compras</p>
+          <div class="dt-totales" role="group" aria-label="Totales de todo lo filtrado">
+            <p>Todo lo filtrado · <strong>{{ report()?.total }}</strong> compras</p>
             <dl>
               <div><dt>Factura</dt><dd>{{ money(t.factura) }}</dd></div>
-              <div><dt>Ajuste</dt><dd class="cb-ajuste">{{ t.ajuste ? '−' + money(t.ajuste) : '—' }}</dd></div>
-              <div><dt>Neto</dt><dd class="strong">{{ money(t.neto) }}</dd></div>
+              <div><dt>Ajuste</dt><dd>{{ t.ajuste ? '−' + money(t.ajuste) : '—' }}</dd></div>
+              <div><dt>Neto</dt><dd><strong>{{ money(t.neto) }}</strong></dd></div>
             </dl>
           </div>
         }
@@ -1628,14 +1630,13 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     @media (pointer: coarse) {
       .cb-lineas .cb-reflink { min-height: var(--tap-min); min-width: var(--tap-min); display: inline-flex; align-items: center; }
     }
-    /* [RE.96] Apilada, el rótulo de una celda de cifras (o de SKU) no hereda la letra monoespaciada ni la alineación a
-       la derecha de su columna: todos los rótulos se leen iguales. En la rejilla el rótulo no existe (content: none). */
-    .cb-lineas td::before { font-family: var(--font-body); text-align: left; }
+    /* [RE.96] El rótulo apilado con la letra del cuerpo y a la izquierda: desde [RE.97] lo pone dense-table.css para
+       todas las tablas apiladas (antes vivía aquí). */
     /* [RE.97] La lista principal, apilada en el teléfono (.dt-stack con el .dt-scope en su tarjeta; umbral 34rem del
-       contenedor, el mismo de dense-table.css). Lo de aquí sólo existe apilado: en la rejilla el orden vive en el
-       encabezado, los totales en el pie y la explicación del subtotal en el pie de la tabla desplegada. */
-    .cb-orden-movil, .cb-tot-movil, .cb-exp-pie { display: none; }
-    .cb-lista td::before { font-family: var(--font-body); text-align: left; }
+       contenedor, el mismo de dense-table.css). La barra «Ordenar» (.dt-orden), la tira de totales (.dt-totales) y el
+       relleno lateral del renglón (.dt-aire) son de dense-table.css: aquí estaban a mano y pasaban la hoja de su
+       presupuesto de producción (35.23 kB de 34). Lo de aquí sólo existe apilado. */
+    .cb-exp-pie { display: none; }
     /* Con .cb-table viva, la cifra va en monoespaciada y negritas, y en el pie «−$2,345.60» se partía en dos líneas
        (el signo menos admite corte antes del «$»). Una cifra no se parte. */
     .cb-lista td.ta-r { white-space: nowrap; }
@@ -1644,11 +1645,9 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
       .cb-lista { --cb-lista-alto: none; }
       /* ⚠️ Selectores sobre clases de ESTA plantilla (.cb-fila, .cb-exp), nunca sobre tbody: el tbody lo pinta
          PrimeNG y el encapsulado de Angular le exige el atributo de este componente, que no tiene; la regla no
-         aplicaría nunca. Sin relleno lateral el renglón apilado tocaba el borde de la tarjeta. */
-      .cb-lista .cb-fila { padding-inline: var(--sp-3); }
-      .cb-lista .cb-exp > td { padding: var(--sp-2) var(--sp-3) var(--sp-3); }
-      /* El valor de varias líneas (folio, sucursal, hoja) se alinea con los de una línea: a la derecha. */
-      .cb-lista .cb-fila > td:not(.dt-id) > div { text-align: right; }
+         aplicaría nunca. El relleno lateral del renglón lo da .dt-aire; el desplegado no suma el suyo. */
+      .cb-lista .cb-exp > td { padding: var(--sp-2) 0 var(--sp-3); }
+      /* El valor de varias líneas (folio, sucursal, hoja) a la derecha: lo pone dense-table.css. */
       /* El renglón abierto, como bloque entero: la raya y el tinte van en el renglón (en la primera celda la raya
          quedaba junto a «Fecha» sola, y el tinte por celda dejaba en blanco el relleno lateral). */
       .cb-lista .cb-fila.cb-row-open { box-shadow: inset 2px 0 0 var(--action); background: var(--table-row-selected-bg); }
@@ -1658,27 +1657,6 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
          mínimo; apilada, la celda es flex y esa altura es fija: un nombre de producto de dos líneas se encimaba con
          la línea «SKU» de abajo (lo encontró la captura, no la medición). */
       .cb-lista .cb-exp td { height: auto; }
-      .cb-orden-movil {
-        display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-3);
-        padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--border-color); font-size: var(--fs-xs);
-      }
-      .cb-orden-movil-lbl { color: var(--text-muted); }
-      .cb-orden-movil .surf-sort { width: auto; min-height: var(--tap-min); }
-      /* El activo, como en el encabezado: color de acción y la flecha entera. */
-      .cb-orden-movil .surf-sort[aria-pressed="true"] { color: var(--action); font-weight: 600; }
-      .cb-orden-movil .surf-sort[aria-pressed="true"] i { opacity: 1; }
-      .cb-tot-movil {
-        display: block; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--border-color);
-        background: var(--surface-2); font-size: var(--fs-xs);
-      }
-      .cb-tot-movil-t { margin: 0 0 var(--sp-1); color: var(--text-muted); }
-      .cb-tot-movil-t strong { color: var(--text-main); font-variant-numeric: tabular-nums; }
-      .cb-tot-movil dl { margin: 0; display: grid; gap: 2px; }
-      .cb-tot-movil dl > div { display: flex; justify-content: space-between; gap: var(--sp-3); }
-      .cb-tot-movil dt { color: var(--text-muted); }
-      .cb-tot-movil dd { margin: 0; font-family: var(--font-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; color: var(--text-main); }
-      .cb-tot-movil dd.cb-ajuste { color: var(--text-muted); }
-      .cb-tot-movil dd.strong { font-weight: 600; }
       .cb-exp-pie { display: block; margin: var(--sp-1) 0 0; font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.45; }
       .cb-exp-pie strong { color: var(--text-main); font-variant-numeric: tabular-nums; }
     }

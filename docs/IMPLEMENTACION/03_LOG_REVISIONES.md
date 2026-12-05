@@ -904,6 +904,27 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-04 — `[AUD-UI.2]` La columna fija de las tablas angostas, opaca
+
+**Pedido de Francisco:** «arregla la regla global de las tablas angostas» — lo que RE.96 dejó dicho y sin arreglar.
+
+**La causa (medida en el navegador, lista principal de Revisión de facturas):** la regla de `styles.css` para tablas
+PrimeNG sin `.dt-stack` a ≤ 48rem fija la última columna con `background: inherit`. El encabezado hereda el de su renglón,
+que no tiene: se leía «AccionesProveedor» (2,285 píxeles del encabezado cambian al ocultar lo que pasa por debajo, en el
+celular). Y un renglón con tinte translúcido —el seleccionado de PrimeNG, `--overlay-*`, `--table-hover`, `color-mix(…
+transparent)`; 17 archivos— dejaba leer lo de abajo y pintaba el tinte doble.
+
+**Qué cambió:** tres capas en la celda fija: su color, una base opaca (`--card-bg`) y el mismo color otra vez en `::after`
+debajo del texto. El tinte sale igual que en el resto del renglón y lo de abajo ya no se ve. Sin `z-index` en la celda.
+
+**Pruebas:** visual 77 ✓ / 0 ✗ en 6 perfiles, comparando píxeles con y sin el contenido de abajo; el build anterior da 16 ✗;
+tres mutantes inyectados (sin `::after`, sin base, con `z-index: 1`) en rojo. `check:cascada` frenó el primer push por
+un `!important` de más: el color de la celda gana por especificidad sin él; se quitó y se re-midió todo (77/0, mutantes en rojo).
+
+**Lección:** dejar la celda sin `z-index` salió de un razonamiento (taparía el encabezado fijo), y el mutante que lo probaba
+—`z-index: 1`— salió **verde**. No le creí al verde: esta pantalla sube su encabezado a 2; con el 1 que trae PrimeNG la
+celda se le encima (2,098 píxeles). Un mutante que no muerde puede estar midiendo una pantalla que no es el caso general:
+antes de quitar la regla, se repitió en el caso que la justificaba.
 ## 2026-12-05 — `[RE.97]` La lista de Revisión de facturas, apilada en el celular
 
 **Pedido:** Francisco, *«pasa la lista de revisión de facturas a dt-stack»*. Es lo que `[AUD-UI.2]` dejó dicho: con la
@@ -943,27 +964,6 @@ vitest de la pantalla 23/23.
   de `origin/main` con `NX_WORKSPACE_ROOT_PATH` apuntando a ella, y se verificó con un marcador que el build traía
   este cambio y no el ajeno.
 
-## 2026-12-04 — `[AUD-UI.2]` La columna fija de las tablas angostas, opaca
-
-**Pedido de Francisco:** «arregla la regla global de las tablas angostas» — lo que RE.96 dejó dicho y sin arreglar.
-
-**La causa (medida en el navegador, lista principal de Revisión de facturas):** la regla de `styles.css` para tablas
-PrimeNG sin `.dt-stack` a ≤ 48rem fija la última columna con `background: inherit`. El encabezado hereda el de su renglón,
-que no tiene: se leía «AccionesProveedor» (2,285 píxeles del encabezado cambian al ocultar lo que pasa por debajo, en el
-celular). Y un renglón con tinte translúcido —el seleccionado de PrimeNG, `--overlay-*`, `--table-hover`, `color-mix(…
-transparent)`; 17 archivos— dejaba leer lo de abajo y pintaba el tinte doble.
-
-**Qué cambió:** tres capas en la celda fija: su color, una base opaca (`--card-bg`) y el mismo color otra vez en `::after`
-debajo del texto. El tinte sale igual que en el resto del renglón y lo de abajo ya no se ve. Sin `z-index` en la celda.
-
-**Pruebas:** visual 77 ✓ / 0 ✗ en 6 perfiles, comparando píxeles con y sin el contenido de abajo; el build anterior da 16 ✗;
-tres mutantes inyectados (sin `::after`, sin base, con `z-index: 1`) en rojo. `check:cascada` frenó el primer push por
-un `!important` de más: el color de la celda gana por especificidad sin él; se quitó y se re-midió todo (77/0, mutantes en rojo).
-
-**Lección:** dejar la celda sin `z-index` salió de un razonamiento (taparía el encabezado fijo), y el mutante que lo probaba
-—`z-index: 1`— salió **verde**. No le creí al verde: esta pantalla sube su encabezado a 2; con el 1 que trae PrimeNG la
-celda se le encima (2,098 píxeles). Un mutante que no muerde puede estar midiendo una pantalla que no es el caso general:
-antes de quitar la regla, se repitió en el caso que la justificaba.
 ## 2026-12-03 — `[NP.7.F.3]` `[NP.7.L.11e]` Lo que faltaba para poder encender la IA de NP.7 (menos D6)
 
 Francisco pidió encender sólo la lectura con IA de NP.7. **No se encendió**: el plan exige cuatro condiciones y no
