@@ -16,6 +16,14 @@
 - Las tablas de unidades y embarques (aquí, en Reportes y en su PDF) leían campos que el servidor no manda: «Embarques», «Margen» y «Km» salían vacíos.
 - Internal: `GET /logistics/analytics/kpi-cards` agrega `coverage` y `kepler_trips` y manda `delta_pct: null` sin base; `pending-by-route` agrega `orders_linked_kepler`. Sin migraciones ni permisos nuevos.
 
+### Fixed — Logística › Flotilla › Nueva unidad: lo tecleado ya no se tira sin preguntar (FCO.R.3 · 2026-12-05 · en código, sin soltar)
+- Medido antes del arreglo, en la pantalla: con la placa tecleada, Esc, la X y «Cancelar» cerraban la ventana sin preguntar y al reabrirla la placa ya no estaba (3 de 3).
+- Ahora, si hay algo escrito, la X desaparece, Esc no cierra y «Cancelar» pregunta «¿Descartar? Se pierde lo que escribiste de la unidad.», con «Seguir editando» y «Descartar». Sin nada escrito (o si se escribió y se borró) cierra como siempre. Lo mismo al editar una unidad.
+- Dos clics en el mismo instante en «Crear» mandaban dos altas: la segunda volvía como «Ya existe vehicle con placa» junto a «Unidad creada». Ya sale una sola. (La base nunca guardó dos unidades: tiene la placa como única.)
+- En celular, el formulario de la unidad (y el de Personal) ya cabe en la ventana: medía 444 px contra 388 visibles y cinco campos quedaban fuera. En angosto va en una columna.
+- ⚠️ Caja General también cambia: el «¿Descartar?» compartido ([LE.6.34]) no detenía el Esc, y PrimeNG cerraba igual la ventana que se abrió limpia y después se llenó, porque conecta su atajo al abrir y no lo vuelve a revisar. Ahora, con algo capturado, el Esc pregunta también en sus doce ventanas de conteo (por el código; en pantalla se midió en Flotilla).
+- Internal: reusa `app-descartar-cambios` ([LE.6.34]), que ahora hace `stopImmediatePropagation()` cuando el Esc es suyo; `saveVehicle()` ignora el clic mientras guarda. Sin migraciones ni permisos nuevos.
+
 ### Added — Finanzas › Deuda con proveedores › Notas del SAT: las notas de crédito timbradas que Kepler no descontó (ECA.10 · 2026-12-04 · en código, sin soltar)
 - Pedido de Francisco: el proveedor timbra una nota de crédito, ContPAQi ya la tiene, pero si nadie la captura en Kepler la factura sigue debiendo el total y se paga completa.
 - La Suite sigue cada nota hasta SU factura (el CFDI de la nota dice qué factura rebaja), busca esa factura en Kepler y compara lo que el SAT rebajó contra lo que Kepler rebajó. Medido en 2026: **Kepler no tiene $1.41 M en 250 casos**; $101 mil siguen en facturas abiertas (todavía se pueden descontar antes de pagar).

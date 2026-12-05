@@ -84,8 +84,15 @@ export class DescartarCambiosComponent {
   }
 
   /**
-   * El Esc de SU ventana (la ventana tiene `closeOnEscape` apagado mientras está sucia). Un Esc de otra ventana
-   * o de un desplegable abierto adentro (que ya lo atendió: `defaultPrevented`) no es suyo.
+   * El Esc de SU ventana. Un Esc de otra ventana o de un desplegable abierto adentro (que ya lo atendió:
+   * `defaultPrevented`) no es suyo.
+   *
+   * ⛔ `[FCO.R.3]` (2026-12-05) **Apagar `closeOnEscape` no basta.** PrimeNG 22 conecta su atajo de Esc al
+   * MOSTRAR la ventana (`onBeforeEnter` → `bindGlobalListeners`, si `closeOnEscape` era verdadero en ese momento)
+   * y no lo vuelve a revisar: su manejador no mira `closeOnEscape()` ni `defaultPrevented`. Una ventana que abre
+   * limpia y después se ensucia se cerraba con Esc aunque `closeOnEscape` ya fuera falso — medido en Flotilla ›
+   * Nueva unidad con un `p-dialog` real; esta prueba sólo simulaba la ventana con su clase. Por eso, cuando el
+   * Esc es suyo, además de `preventDefault()` lo DETIENE, y el atajo de PrimeNG no llega a correr.
    */
   @HostListener('document:keydown.escape', ['$event'])
   onEscape(evento: Event): void {
@@ -94,9 +101,14 @@ export class DescartarCambiosComponent {
     const ventana = (this.el.nativeElement as HTMLElement).closest('.p-dialog');
     const destino = ev.target instanceof Element ? ev.target : null;
     if (!ventana || !destino || !ventana.contains(destino)) return;
-    if (this.preguntando()) { this.seguir(); ev.preventDefault(); return; }
+    if (this.preguntando()) { this.seguir(); this.esMio(ev); return; }
     if (!this.sucio()) return;   // limpia: la cierra PrimeNG con su propio Esc
-    ev.preventDefault();
+    this.esMio(ev);
     this.pedir();
+  }
+
+  private esMio(ev: KeyboardEvent): void {
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
   }
 }

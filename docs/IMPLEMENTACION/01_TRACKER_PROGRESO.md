@@ -4466,6 +4466,23 @@ El embarque `U-D-41` llegaba por tres puertas (detalle de artículos DM, dinero 
   iguales contra `erp_shipment_headers`; 28–46 ms. Unidad y chofer de Kepler NO sirven en TM (medido).
   Abiertas: D2 (comisión chofer/aux: la tabla de Logística contradice a la hoja), D3, D5; C1–C3 ⬜.
   ⛔ Migración sin aplicar en prod; `up()` no ensayado en base (Docker local caído).
+- [ ] **[FCO.R.3]** 🧪 **Flotilla › Nueva unidad: lo tecleado no se tira sin preguntar** (frente F0 del anexo FCO
+  de FC). Línea base medida en pantalla el 2026-12-05, ANTES del arreglo (vista de `1e1fdd8d5`, API simulada como
+  contesta prod): con la placa tecleada, Esc, la X y «Cancelar» cerraban sin preguntar y la placa se perdía, 3 de 3;
+  dos clics en el mismo cuadro mandaban 2 altas, pero con clics de persona (0–300 ms) o toques (50–150 ms) salía una.
+  Medido en prod (sólo lectura): índice ÚNICO en `(tenant_id, plate)` y 0 placas repetidas en 99, así que el doble
+  clic nunca creó dos unidades — sólo el aviso contradictorio «Unidad creada» + «Ya existe vehicle con placa»; el
+  renglón del anexo se corrigió. Ahora la ventana reusa `app-descartar-cambios` ([LE.6.34]): con algo escrito no hay
+  X, Esc no cierra y «Cancelar» pregunta; sin cambios (o tecleado y borrado, o «Editar» sin tocar) cierra como
+  siempre; a media alta no se cierra; `saveVehicle()` ignora el segundo clic. ⚠️ **Hueco del primitivo compartido**,
+  medido con un `p-dialog` real: PrimeNG 22 conecta su atajo de Esc al MOSTRAR la ventana (si `closeOnEscape` era
+  verdadero) y no lo revisa después ni mira `defaultPrevented`; una ventana que abre limpia y se ensucia se cerraba
+  con Esc aunque `[closeOnEscape]` ya fuera falso. `app-descartar-cambios` ahora hace `stopImmediatePropagation()`
+  cuando el Esc es suyo — eso alcanza también a sus consumidores de Caja General (por el código; no medido allá). En
+  celular el formulario no cabía (contenido 444 px contra 388, 5 campos fuera; Personal, 1): `.row` con
+  `minmax(0, 1fr)` y una columna ≤ 30rem. Pruebas: 10 vitest de Flotilla + 6 del primitivo (uno nuevo que simula el
+  atajo de PrimeNG), 7 mutantes en rojo, y visual antes/después sin servidores. Abierto: los diálogos de check-in,
+  check-out y mantenimiento de la misma pantalla no preguntan antes de cerrar — no medidos.
 - [ ] **[FCO.R.1]** 🧪 **El Dashboard de Logística ya no publica $0** (frente F0 del anexo FCO de FC, PR #693;
   auditoría del 2026-12-04, va aunque D1 no se firme). La página de entrada de Logística publicaba margen,
   flete, volumen y costo en **$0**: la Suite **nunca** ha cerrado un embarque (0 entregado/cerrado, 0 gastos)
