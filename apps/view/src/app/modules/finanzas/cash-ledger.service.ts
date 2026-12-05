@@ -979,7 +979,8 @@ export interface PendientesResponse {
    * la pantalla pide 100 y en 60 días hay cientos. `null`/ausente cuando hubo búsqueda (ahí
    * `pagables` es la red de documentos, pagados o no) o cuando la API desplegada todavía no lo manda.
    */
-  pagables_cola?: { total: number; monto: number; dias: number } | null;
+  // `[CG.149]` `de_la_suite`: cuántos de los que van al frente nacieron en la Suite.
+  pagables_cola?: { total: number; monto: number; dias: number; de_la_suite?: number } | null;
   limit: number;
   has_more: boolean;
   /**
