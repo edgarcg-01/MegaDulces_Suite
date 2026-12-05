@@ -577,6 +577,13 @@ export enum Permission {
   // Conciliación bancaria (CB / ADR-033) — permiso propio del módulo Bancos.
   FINANCE_BANK_VER = 'FINANCE_BANK_VER',
   FINANCE_BANK_GESTIONAR = 'FINANCE_BANK_GESTIONAR',
+  // [CB-TR] Confirmar un traspaso entre cuentas propias para que la Suite escriba el `N-A-26` en
+  // Kepler. Propia y no `FINANCE_BANK_GESTIONAR`, por lo mismo que `FINANCE_CORTES_CONVERTIR`: ése
+  // sube estados de cuenta y reclasifica movimientos —trabajo sobre nuestros libros—, y esto
+  // escribe un documento con póliza en el ERP. ⛔ Medido en prod el 2026-12-05: las MISMAS 37
+  // personas tenían VER y GESTIONAR (cero de sólo lectura), así que quien podía abrir Bancos podía
+  // escribir en Kepler — `marketing` y `gerente_compras` incluidos.
+  FINANCE_BANK_TRASPASO_CONFIRMAR = 'FINANCE_BANK_TRASPASO_CONFIRMAR',
   // Comprobantes de Cobranza (CC) — adjuntar ficha de depósito + OCR a un cobro
   // de Kepler (UA0501). VER = capturista adjunta; GESTIONAR = revisor valida/rechaza.
   FINANCE_COLLECTIONS_VER = 'FINANCE_COLLECTIONS_VER',

@@ -98,7 +98,7 @@ import { BANCOS_STYLES } from './bancos.styles';
               }
             </ul>
             @if (!puedeConfirmar() && decidir().porConfirmar.length) {
-              <p class="muted tr-nota">Confirmar lo puede quien gestiona Bancos (Tesorería, Finanzas).</p>
+              <p class="muted tr-nota">Confirmar lo hace Tesorería o Finanzas: escribe el documento en Kepler.</p>
             }
             @if (mensaje(); as m) { <p class="tr-nota" [class.tr-mal]="m.mal" role="status">{{ m.texto }}</p> }
           </section>
@@ -306,7 +306,11 @@ export class BancosTraspasosComponent {
   readonly abriendo = signal<string | null>(null);
   readonly mensaje = signal<{ texto: string; mal: boolean } | null>(null);
 
-  readonly puedeConfirmar = computed(() => this.auth.user()?.permissions?.[Permission.FINANCE_BANK_GESTIONAR] === true);
+  /**
+   * `[CB-TR.5]` Llave propia, no la de gestionar Bancos (Edgar, 2026-12-05): confirmar escribe un documento
+   * en Kepler, y eso no es lo mismo que reclasificar un movimiento de nuestros libros.
+   */
+  readonly puedeConfirmar = computed(() => this.auth.user()?.permissions?.[Permission.FINANCE_BANK_TRASPASO_CONFIRMAR] === true);
   readonly r = computed(() => { const d = this.data(); return d ? respuesta(d) : { enKepler: 0, total: 0, faltan: 0, importeFaltan: 0 }; });
   readonly decidir = computed(() => { const d = this.data(); return d ? paraDecidir(d) : { porConfirmar: [], otraCuenta: [] }; });
   readonly cifras = computed(() => { const d = this.data(); return d ? cifrasDeTraspasos(d) : []; });

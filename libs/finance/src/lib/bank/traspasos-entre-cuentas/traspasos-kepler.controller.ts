@@ -35,10 +35,17 @@ export class TraspasosKeplerController {
     return this.svc.estado(desde || primeroDelMes(hoy), hasta || hoy);
   }
 
-  /** ⛔ El cuerpo sólo dice CUÁL: el servicio vuelve a correr el detector y exige que siga «por confirmar». */
+  /**
+   * ⛔ El cuerpo sólo dice CUÁL: el servicio vuelve a correr el detector y exige que siga «por confirmar».
+   *
+   * `[CB-TR.5]` Llave PROPIA desde el 2026-12-05 (Edgar). Colgaba de `FINANCE_BANK_GESTIONAR`, y medido ese
+   * día en prod eso significaba que **las mismas 37 personas** que podían VER Bancos podían escribir un
+   * documento en el ERP: cero de sólo lectura, con `marketing` y `gerente_compras` entre ellas. Mirar los
+   * libros y escribir en Kepler son dos actos distintos y ahora son dos llaves.
+   */
   @Post('confirmar')
   @HttpCode(200)
-  @RequirePermissions(Permission.FINANCE_BANK_GESTIONAR)
+  @RequirePermissions(Permission.FINANCE_BANK_TRASPASO_CONFIRMAR)
   @ApiOperation({ summary: '[CB.96c] Confirma un traspaso cuya evidencia no alcanzaba para escribirlo solo; la siguiente pasada lo escribe en Kepler.' })
   confirmar(@Body() body: ConfirmarTraspasoBody, @Req() req: AuthedRequest): Promise<ConfirmarTraspasoDto> {
     const id = req.user?.id ?? req.user?.sub ?? null;
