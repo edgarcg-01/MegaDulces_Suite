@@ -926,6 +926,37 @@ Postgres (la suite se cae antes por un `require` ajeno) y el Cuadre 3 vías de o
 encadenar saldos se cruzaron renglón por renglón los dos archivos del mismo día: eso mostró los SPEI faltantes, que el saldo
 final, por sí solo, nunca habría delatado.
 
+## 2026-12-05 — `[RE.98]` Captura de facturas, apilada en el celular
+
+**Pedido:** Francisco, *«pasa captura de facturas a dt-stack»*. Lo dejó dicho `[RE.97]`: la pantalla hermana de
+Revisión de facturas ya apilaba, y Captura (`/compras/entradas`) tenía tres tablas sin `dt-stack`.
+
+**Qué cambió (sólo `compras-entradas-pendientes.component.ts`, más el mismo cambio de `dense-table.css` que traen
+#705 y #711):**
+- La lista se apila en el celular: el proveedor arriba, cada dato con su rótulo, y la barra «Ordenar» y la tira de
+  totales de la página reponen lo que vivía en el encabezado y en el pie. En escritorio y en el Fold 7 no cambia nada:
+  la tabla densa de `[RE.16.4]` se queda, porque se captura en lap o escritorio.
+- «Soltar PDF» pasa a «Elegir el PDF», a 44 px, sólo apilada: en un celular no se arrastra un archivo.
+- El panel «Qué trae esta entrada» apila sus productos, con un solo desplazamiento.
+- La comparación Kepler contra la factura del diálogo se queda como tabla: compara dos fuentes y en el celular cabe.
+
+**Pruebas:** visual 340 ✓ / 0 ✗ en 32 medidas (cuatro perfiles, API simulada); el build anterior da 70 ✗ en los dos
+celulares; 12 mutantes en rojo; build de producción sin errores. **Con datos reales de prod: NO MEDIDO** (no hubo
+sesión en la ventana de prueba).
+
+**Lecciones:**
+- ⭐ **`surf-table--plain` y `dense-table.css` se pelean en silencio.** `styles.css` importa `dense-table.css` al
+  principio y declara sus propias reglas de celda después, con la misma especificidad: gana la altura fija
+  (`--row-h-md`, 48 px en táctil), el relleno y el divisor de cada celda, también apilada. Un folio de tres líneas se
+  desbordaba sobre el renglón siguiente. Aquí se soltó en la pantalla; **63 pantallas** de `main` apilan una tabla
+  plana y ninguna lo suelta (`AUD-UI.8`).
+- ⚠️ **Un instrumento que no mide nada no puede decir «todo bien».** Con un perfil mal escrito, la prueba midió 0
+  tablas y salió verde. Ahora cero medidas es rojo, y un perfil desconocido también.
+- ⭐ **La captura volvió a encontrar lo que la medición no veía**: el texto de varias líneas alineado a la izquierda y
+  la caja de productos que desplazaba aparte. A cada uno se le escribió su medición y se vio su rojo antes del arreglo.
+- Mirar el Fold 7 a ojo mostró un defecto que ya estaba: la columna Proveedor mide 52 px y se lee «PR…». No es de
+  este cambio y no se tocó; queda dicho en el tracker.
+
 ## 2026-12-04 — `[AUD-UI.2]` La columna fija de las tablas angostas, opaca
 
 **Pedido de Francisco:** «arregla la regla global de las tablas angostas» — lo que RE.96 dejó dicho y sin arreglar.
