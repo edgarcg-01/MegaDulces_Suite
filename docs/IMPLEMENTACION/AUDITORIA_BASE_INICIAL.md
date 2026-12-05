@@ -1238,6 +1238,7 @@ reportaban «al escanear, la Suite captura otro producto».
 - **Arreglo, sin hacer:**
   - Pasar `styleClass` a `class` en `p-table` en los 146 archivos, con prueba visual de los tres perfiles en las pantallas que cambien.
   - Que `check:tables` rechace `styleClass` en `p-table`, con su prueba negativa.
+- **Avance (2026-12-05, `[RE.97]`):** la lista principal de Revisión de facturas (`compras-entradas`) ya pasa sus clases por `class`. Medido ese día con una búsqueda del tag de apertura, sobre `origin/main` + ese cambio: **290 de 544** `p-table` siguen con `styleClass`, en **142** archivos; **17** declaran `dt-stack` por ahí y no se apilan.
 ## Addendum — `AUD-DAT.35`: «Por revisar» publica dos cifras distintas en la misma pantalla (2026-11-26)
 
 **Estado: EN CÓDIGO (`[PQ.157]` C3, 2026-11-26, local sin soltar): la tarjeta dice «No cuadra el importe».** Lo encontró la prueba visual de `[PQ.157]` (nivel A, tres perfiles, base de prod en sólo lectura).
