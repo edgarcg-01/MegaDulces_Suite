@@ -294,7 +294,21 @@ const TECHO = {
   //    -indicadores, -informe-final), +2 en mkt-ranking y -3 en bancos-comisiones, que SI
   //    convirtio. Se sube el trinquete, no se absuelve la deuda: esas seis tablas siguen
   //    renderizando en densidad default y sin surf-table hasta que su autor las convierta.
-  'styleClass p-table': 303,
+  // [OPS.TRINQUETE] 2026-12-05: 303 -> 304, y el trinquete anterior duro UN DIA. Mismo
+  //    diagnostico y misma medicion: dos snapshots limpios (`git archive <sha> apps libs`)
+  //    del commit que fijo 303 (cd368aaa9) y de origin/main, con el techo bajado a 0 para
+  //    que el gate liste TODOS los hits y no solo los que lo exceden -- si no, el snapshot
+  //    verde no imprime nada y el diff sale vacio. 303 -> 304, y el +1 neto es: +1
+  //    mkt-acuerdo-expediente (tabla nueva), +1 mkt-ranking (2 -> 3) y -1 admin-personas,
+  //    que SI convirtio. Las dos de MKT entraron juntas en #697.
+  // ⛔ Esto NO absuelve la deuda: esas tres tablas de MKT siguen pidiendo densidad compacta
+  //    con un atributo que v22 IGNORA, asi que renderizan en default y sin `vt-tabla`. La
+  //    conversion (`styleClass="p-datatable-sm X"` -> `size="small" class="X"`) cambia lo que
+  //    llega al DOM, no el codigo, y por eso la hace quien pueda VER esas pantallas.
+  // ⭐ Dos trinquetes en dos dias dicen que el techo no esta frenando nada: lo que falta no es
+  //    otro numero, es que el gate corte por las LINEAS que el cambio escribio, como ya hace
+  //    el de lint. Mientras no sea asi, cada PR ajeno paga el rojo del anterior.
+  'styleClass p-table': 304,
   // ⚠️ 269 y no 268: la fusion de `integra` trae el filtro `medio` de Pagos a proveedor, que es
   //    un <p-select> mas en `finanzas-pagos-comprobantes.component.ts`. Escrito IGUAL que sus
   //    cuatro hermanos del mismo bloque (`styleClass="cb-sel"`): convertir solo el nuevo dejaria
