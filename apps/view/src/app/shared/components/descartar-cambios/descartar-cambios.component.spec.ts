@@ -63,6 +63,24 @@ describe('[LE.6.34] DescartarCambios — cerrar una ventana con algo contado pre
     expect(q('[data-testid="dc-pregunta"]')).toBeNull();
   });
 
+  it('⭐ [FCO.R.3] el Esc que es suyo NO llega al atajo de la ventana (PrimeNG lo conecta al mostrar y no mira closeOnEscape)', () => {
+    // El atajo de Esc de PrimeNG: un listener de `keydown` en `document`, conectado DESPUÉS del componente.
+    let cierresDeLaVentana = 0;
+    const atajo = (e: Event) => { if ((e as KeyboardEvent).key === 'Escape') cierresDeLaVentana++; };
+    document.addEventListener('keydown', atajo);
+    try {
+      esc('campo');
+      expect(cierresDeLaVentana).toBe(1);   // CONTROL: limpia, el Esc sí le llega a la ventana
+      fx.componentInstance.sucio.set(true); fx.detectChanges();
+      esc('campo');
+      expect(q('[data-testid="dc-pregunta"]')).not.toBeNull();
+      esc('campo');
+      expect(cierresDeLaVentana).toBe(1);   // con algo contado, ni preguntar ni «seguir» cierran la ventana
+    } finally {
+      document.removeEventListener('keydown', atajo);
+    }
+  });
+
   it('⛔ mientras se guarda, cancelar no hace nada (cerrar a medio envío pierde el resultado)', () => {
     fx.componentInstance.bloqueado.set(true); fx.detectChanges();
     cancelar();
