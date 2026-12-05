@@ -421,12 +421,48 @@ del 100 %; (4) PQ.159, después de PQ.112.3 y DR8: pesar en un Andén que nadie 
 
 ## 6. Decisiones a firmar
 
+> ⛔⛔ **TODAS FIRMADAS POR EDGAR EL 2026-12-05 — y el diseño CAMBIÓ.** Las recomendaciones de la tabla
+> de abajo quedaron como registro de lo que se propuso, **no de lo que se hace**. ⭐ **El §5 de este
+> anexo describe el plan ANTERIOR (dos escalones, el vale escrito por nosotros) y hay que reescribirlo.**
+> Tarjeta con el detalle y las condiciones: [`MegaDulces_PM#138`](https://github.com/edgarcg-01/MegaDulces_PM/issues/138).
+>
+> **El reparto, en sus palabras:** *«el proveedor escribe el vale de entrada y recepción la orden de
+> entrada»* · *«la existencia la escribimos nosotros en Kepler»*.
+>
+> | # | Firmado | ¿Cambia la recomendación? |
+> |---|---|---|
+> | **DR0** (previa, nueva) | el **proveedor** escribe el vale; **Recepción**, la orden de entrada | sí: el origen del vale sale de la empresa. Hace del [anexo P](FASE_PQ_ANEXO_PROVEEDOR_AVISO_DE_ENTREGA.md) el camino principal |
+> | **DP1** (anexo P) | **cuenta de proveedor, directo**: la Suite se abre a externos | es la (a), el destino; se recomendaba (c) como respaldo |
+> | **D37** | **sí, en la MISMA entrega que el vale**, piloto + interruptor | ⛔ sí. Riesgo del costo **asumido y declarado** |
+> | **D38** | **sí: se reabre y se construye** | sí (decía «no por ahora»; el PM la tenía ⏸️ desde el 18-nov) |
+> | **DR1** | **no se parte: los dos juntos** | sí (cerrada por implicación de D37) |
+> | **DR3** | **la cantidad es de Kepler**, midiendo antes quién lee la existencia del Andén | como se recomendó, con la medición previa explícita |
+> | **DR5** | **en la unidad de la FACTURA** | ⭐ opción **nueva**: ni la de la OC ni la unidad base |
+> | **DR7** | **al confirmar la cita** (por construcción) | como se recomendó |
+> | **DR4** | **la 08 y sus proveedores de más renglones** | como se recomendó |
+>
+> **Condiciones que van con la firma** (no son objeciones): **D37** — interruptor por sucursal apagado
+> y con tope, la baja antes que el alta, ensayo contra el Kepler vivo **sin escribir**, `PQ.112.1` y `.2`
+> cerradas, y donde no sepamos reproducir el costo **la entrada lo declara** (regla 11) · **DP1** —
+> revisión de seguridad propia **antes de la primera cuenta viva**: medido el 2026-12-05, el usuario
+> externo existe pero lo han usado **3 cuentas y sólo 2 entraron**, y no hay rol de proveedor (hoy el
+> acotamiento es «ve lo de su cliente») · **DR5** — la conversión se muda al servidor y queda
+> registrada; sin factor del proveedor **se declara, no se adivina** · **impuestos** (Edgar, 2026-12-05:
+> *«las facturas pueden venir con el importe neto o el IVA desglosado según el proveedor»*) — se lee el
+> **desglose del XML del CFDI**, no el número impreso · **DR0** — ⚠️ el vale **cambia de significado**
+> (de *nuestro conteo* a *lo que el proveedor anunció*): **medir quién lee vales hoy antes de voltearlo**,
+> y recordar que descuenta el pendiente de la OC.
+>
+> ⚠️ **Sigue sin dueño de ejecución**, desde el 2026-11-14.
+>
+> ---
+>
 > ⭐⭐ **DR6 FIRMADA por Edgar el 2026-12-02:** «si nuestras unidades en pedido son correctas, debemos
 > llevarlas correctas a la orden de compra». Con eso `[PQ.112.7]` queda abierta y `[KR.6]` cambia.
 >
-> **Respondidas por Francisco (Compras) el 2026-11-24; falta que Edgar las ratifique:** **DR4** la 08 ·
-> **DR5** unidad base, mostrando también la caja del proveedor · **DR7** el vale se escribe al confirmar
-> la cita. De Edgar sin respuesta todavía: **DR1**, **DR3**, **D37**, **D38** (con `[PQ.157]` aparte).
+> **Respondidas por Francisco (Compras) el 2026-11-24** (todas ratificadas por Edgar el 2026-12-05,
+> salvo DR5, que cambió): **DR4** la 08 · **DR5** unidad base, mostrando también la caja del proveedor ·
+> **DR7** el vale se escribe al confirmar la cita.
 >
 > **Decididas por Francisco (Compras) el 2026-11-26, como se recomendaron:** **DR8 (a)** el peso estándar de
 > cada presentación se aprende en el Andén (con (c), la lista del proveedor, como respaldo) · **DR9 (b)** la
@@ -648,6 +684,7 @@ sólo lectura no compite con ellos.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-05 | ⛔⛔ **Edgar firma las SIETE decisiones, y el diseño cambia** (§6, una por una, con el análisis de cada una): el **proveedor escribe el vale** y **Recepción la orden de entrada**; *«la existencia la escribimos nosotros en Kepler»*. **D37 sí**, en la misma entrega que el vale (se le marcó que ~1 de cada 13 entradas no sigue ninguna regla de costo medida y lo reafirmó: riesgo asumido y escrito). **D38 sí**: se reabre. **DR1 no se parte**; **DR3** Kepler, midiendo antes quién lee la existencia del Andén; **DR5 en la unidad de la FACTURA** (opción nueva, ni la de la OC ni la base); **DR7** al confirmar la cita; **DR4** la 08 y sus proveedores de más renglones. **DP1 (anexo P): cuenta de proveedor, directo.** Añade la condición de los impuestos: las facturas vienen netas o con IVA desglosado según el proveedor, así que se lee el desglose del XML del CFDI, no el número impreso. **Medido ese día en prod (sólo lectura)** para sostener la discusión: el permiso del Andén **sí** está repartido (10 personas), y aun así el Andén lleva **39 recepciones desde agosto** — 20 de almacenistas entre el 18-sep y el 7-oct, **cero en noviembre**: se usó tres semanas y se apagó, y `[PQ.112.3]` sigue sin contestar. `COMPRAS_AVISO_ENTREGA` está en **CERO roles** con su código ya en producción (regla 20), contra `COMPRAS_COSTO_DECIDIR`, repartida a 10 personas y con 9 decisiones reales en 2 días. ⭐ **Queda por hacer: reescribir el §5**, que describe el plan anterior. Tarjeta: `MegaDulces_PM#138` | Claude |
 | 2026-11-26 | **`[PQ.157]` C3 🧪:** «Costo contra la OC» en el panel de Revisión de facturas (que ahora se llama «Aplicación» y dice el folio de su orden de entrada); decidir en el renglón, con el tope del reclamo y «ya se aceptó antes». Prueba visual en 4 corridas y el proceso entero, 73/73, contra la aplicación real 01/0000872 en Docker. De paso, «No cuadra el importe» en vez del segundo «Por revisar» (AUD-DAT.35) | Claude |
 | 2026-11-26 | **`[PQ.157]` C2 🧪:** la API `compras/costo-aplicado` lee una aplicación con su cadena (incluido el folio real de su orden de entrada) y guarda la decisión con la foto de la vista; la clave `COMPRAS_COSTO_DECIDIR` sólo para Compras (DR10, Francisco). 9 pruebas contra Postgres real con el payload de la pantalla, 5 mutantes en rojo, arranque verificado en el build | Claude |
 | 2026-11-26 | **`[PQ.157]` C1 🧪:** la decisión por renglón ya tiene dónde guardarse: `commercial.application_cost_decisions` (mig `20261126001925`) con accept · claim · promotion, quién y por qué, una viva por renglón y nada se borra; el dominio dice «ya se aceptó antes». Prueba de base 34/0/0 como `app_runtime`, 8 mutantes en rojo; dominio 25/25 | Claude |
