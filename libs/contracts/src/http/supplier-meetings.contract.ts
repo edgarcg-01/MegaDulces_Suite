@@ -10,6 +10,7 @@
  * Sólo tipos y constantes: no lee el reloj ni la base.
  */
 import type { InvitacionReunion, ResultadoInvitacion } from './supplier-meeting-invitations.contract';
+import type { PapelContacto } from './supplier-contacts.contract';
 
 /** El tipo de reunión (§9.1). */
 export type TipoReunion = 'executive' | 'business_review' | 'work_plan';
@@ -96,6 +97,8 @@ export interface ParticipanteReunion {
   readonly job_title: string | null;
   /** `[PQ.3.12]` Sólo del lado del proveedor: el correo para su invitación (el de Mega Dulces sale de su usuario). */
   readonly email: string | null;
+  /** `[PQ.3.32.2]` Sólo del proveedor: su papel en la ficha (DC68); lo escrito con papel se recuerda ahí. */
+  readonly contact_role?: PapelContacto | null;
 }
 
 // ── La API de Citas (`[PQ.3.8]` C1–C2) ────────────────────────────────────────────────────────────────────────────
@@ -154,6 +157,11 @@ export interface ParticipanteDto {
   readonly job_title?: string | null;
   /** `[PQ.3.12]` Sólo del proveedor, opcional: a ese correo le llega la invitación. */
   readonly email?: string | null;
+  /**
+   * `[PQ.3.32.2]` Sólo del proveedor, opcional: su papel en la ficha (ejecutivo, cobranza, mercadotecnia, gerente). Uno
+   * por papel en la reunión; al guardar, el nombre y el correo se recuerdan en la ficha (DC68).
+   */
+  readonly contact_role?: PapelContacto | null;
 }
 
 /**
@@ -200,6 +208,8 @@ export interface ParticipanteVista {
   readonly email: string | null;
   /** `[PQ.3.12]` Si le puede llegar la invitación: tiene correo (el de su usuario, o el capturado del proveedor). */
   readonly con_correo: boolean;
+  /** `[PQ.3.32.2]` Del proveedor: su papel en la ficha, o `null`. De Mega Dulces, siempre `null`. */
+  readonly contact_role: PapelContacto | null;
 }
 
 /** Otra reunión abierta, a la misma hora, con una persona de Mega Dulces que va a ésta. Avisa; no impide. */

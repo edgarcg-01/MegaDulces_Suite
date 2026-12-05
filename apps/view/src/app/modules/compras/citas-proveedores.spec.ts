@@ -13,9 +13,9 @@ const reunion = (o: Partial<ReunionVista> = {}): ReunionVista => ({
   ends_at: '2026-12-02T17:00:00Z', mode: 'in_person', location: 'Sala de juntas', topics: ['Precios'], work_plan_year: null,
   organizer: { user_id: 'u1', nombre: 'Ana López' },
   participants: [
-    { id: 'p1', side: 'internal', user_id: 'u1', nombre: 'Ana López', area: 'compras', job_title: null, email: null, con_correo: true },
-    { id: 'p2', side: 'internal', user_id: 'u2', nombre: 'Luis Pérez', area: 'marketing', job_title: null, email: null, con_correo: false },
-    { id: 'p3', side: 'supplier', user_id: null, nombre: 'Ejecutivo', area: null, job_title: 'Gerente', email: 'ejecutivo@prov.mx', con_correo: true },
+    { id: 'p1', side: 'internal', user_id: 'u1', nombre: 'Ana López', area: 'compras', job_title: null, email: null, con_correo: true, contact_role: null },
+    { id: 'p2', side: 'internal', user_id: 'u2', nombre: 'Luis Pérez', area: 'marketing', job_title: null, email: null, con_correo: false, contact_role: null },
+    { id: 'p3', side: 'supplier', user_id: null, nombre: 'Ejecutivo', area: null, job_title: 'Gerente', email: 'ejecutivo@prov.mx', con_correo: true, contact_role: 'ejecutivo' },
   ],
   minutes: null, minutes_by: null, minutes_at: null, cancelled_reason: null, cancelled_by: null, cancelled_at: null, choques: [], ...o,
 });
@@ -121,8 +121,8 @@ describe('[PQ.3.8] el formulario', () => {
     expect(dto.participants).toEqual([
       { id: 'p1', side: 'internal', user_id: 'u1', area: 'compras' },
       { id: 'p2', side: 'internal', user_id: 'u2', area: 'marketing' },
-      // [PQ.3.12] Con su correo: sin él, editar lo borraría en silencio.
-      { id: 'p3', side: 'supplier', name: 'Ejecutivo', job_title: 'Gerente', email: 'ejecutivo@prov.mx' },
+      // [PQ.3.12] Con su correo: sin él, editar lo borraría en silencio. [PQ.3.32.2] Y con su papel, por lo mismo.
+      { id: 'p3', side: 'supplier', name: 'Ejecutivo', job_title: 'Gerente', email: 'ejecutivo@prov.mx', contact_role: 'ejecutivo' },
     ]);
     expect(dto.date).toBe('2026-12-02');
     expect(dto).not.toHaveProperty('status');
@@ -144,5 +144,12 @@ describe('[PQ.3.8] el formulario', () => {
     expect(faltaParaGuardar({ ...base, participants: [...base.participants, { side: 'supplier', name: 'Sin correo', email: null }] })).toBeNull();
     expect(faltaParaGuardar({ ...base, participants: [...base.participants, { side: 'supplier', name: 'Luis', email: 'luis@proveedor' }] }))
       .toBe('El correo de Luis no tiene la forma nombre@dominio.mx.');
+  });
+
+  it('[PQ.3.32.2] uno por papel: dos del proveedor con el mismo papel se dicen antes de mandar', () => {
+    const base: AgendarReunionDto = dtoDeReunion(reunion());
+    expect(faltaParaGuardar({ ...base, participants: [...base.participants, { side: 'supplier', name: 'Otro', contact_role: 'cobranza' }] })).toBeNull();
+    expect(faltaParaGuardar({ ...base, participants: [...base.participants, { side: 'supplier', name: 'Otro', contact_role: 'ejecutivo' }] }))
+      .toBe('Dos personas del proveedor con el papel «Ejecutivo de ventas»: la ficha guarda una por papel.');
   });
 });

@@ -118,7 +118,8 @@ export class AvisoDePagoService {
 
       const listas = await this.tablasListas(trx);
       const contactoFila = listas && codigo
-        ? await trx('finance.supplier_collection_contacts').where({ tenant_id: tenantId, proveedor_code: codigo }).first('contact_name', 'email', 'whatsapp')
+        // `[PQ.3.32.1]` La tabla es el directorio de contactos del proveedor, por papel: aquí, el de cobranza.
+        ? await trx('finance.supplier_collection_contacts').where({ tenant_id: tenantId, proveedor_code: codigo, role: 'cobranza' }).first('contact_name', 'email', 'whatsapp')
         : null;
       const avisos = listas ? (await trx.raw(SQL_AVISOS_DEL_PAGO, [tenantId, allocationId])).rows as AvisoEnviado[] : [];
 
@@ -193,10 +194,12 @@ export class AvisoDePagoService {
     const tenantId = this.tenantCtx.requireTenantId();
     const avisoId = await this.tk.run(async (trx) => {
       if (aviso.proveedor.codigo && (email || whatsapp || nombre)) {
+        // `[PQ.3.32.1]` La cobranza es un papel del directorio de la ficha del proveedor: la llave es (proveedor, papel).
+        // Lo mismo se ve y se corrige en Compras › Proveedores › Revisión.
         await trx.raw(`
-          INSERT INTO finance.supplier_collection_contacts (tenant_id, proveedor_code, contact_name, email, whatsapp, created_by, updated_by)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT (tenant_id, proveedor_code) DO UPDATE SET
+          INSERT INTO finance.supplier_collection_contacts (tenant_id, proveedor_code, role, contact_name, email, whatsapp, created_by, updated_by)
+          VALUES (?, ?, 'cobranza', ?, ?, ?, ?, ?)
+          ON CONFLICT (tenant_id, proveedor_code, role) DO UPDATE SET
             contact_name = coalesce(EXCLUDED.contact_name, finance.supplier_collection_contacts.contact_name),
             email = coalesce(EXCLUDED.email, finance.supplier_collection_contacts.email),
             whatsapp = coalesce(EXCLUDED.whatsapp, finance.supplier_collection_contacts.whatsapp),

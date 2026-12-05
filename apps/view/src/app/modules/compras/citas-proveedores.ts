@@ -1,7 +1,7 @@
 import {
-  ETIQUETA_AREA_PARTICIPANTE, ETIQUETA_MODALIDAD_REUNION, ETIQUETA_TIPO_REUNION, LIMITES_REUNION,
-  type AgendaCitas, type AgendarReunionDto, type AreaParticipante, type ChoqueReunion, type ParticipanteDto, type ReunionVista,
-  type SituacionReunion,
+  ETIQUETA_AREA_PARTICIPANTE, ETIQUETA_MODALIDAD_REUNION, ETIQUETA_PAPEL_CONTACTO, ETIQUETA_TIPO_REUNION, LIMITES_REUNION,
+  type AgendaCitas, type AgendarReunionDto, type AreaParticipante, type ChoqueReunion, type PapelContacto, type ParticipanteDto,
+  type ReunionVista, type SituacionReunion,
 } from '@megadulces/contracts';
 
 /**
@@ -154,7 +154,8 @@ export function dtoDeReunion(r: ReunionVista): AgendarReunionDto {
     participants: r.participants.map((p): ParticipanteDto => (p.side === 'internal'
       ? { id: p.id, side: 'internal', user_id: p.user_id, area: p.area }
       // `[PQ.3.12]` Con su correo: sin él, editar lo borraría en silencio (el dominio lo vería como un cambio).
-      : { id: p.id, side: 'supplier', name: p.nombre, job_title: p.job_title, email: p.email })),
+      // `[PQ.3.32.2]` Y con su papel, por lo mismo.
+      : { id: p.id, side: 'supplier', name: p.nombre, job_title: p.job_title, email: p.email, contact_role: p.contact_role ?? null })),
   };
 }
 
@@ -178,6 +179,10 @@ export function faltaParaGuardar(dto: AgendarReunionDto): string | null {
   // `[PQ.3.12]` El correo del proveedor es opcional; si se escribe, con su forma (la API lo vuelve a revisar).
   const malCorreo = dto.participants.find((p) => p.side === 'supplier' && (p.email ?? '').trim() && !CORREO_FORMA.test((p.email ?? '').trim()));
   if (malCorreo) return `El correo de ${(malCorreo.name ?? '').trim() || 'quien va por el proveedor'} no tiene la forma nombre@dominio.mx.`;
+  // `[PQ.3.32.2]` Uno por papel (DC66): el mismo texto que la API.
+  const papeles = dto.participants.filter((p) => p.side === 'supplier' && p.contact_role).map((p) => p.contact_role as PapelContacto);
+  const repetido = papeles.find((p, i) => papeles.indexOf(p) !== i);
+  if (repetido) return `Dos personas del proveedor con el papel «${ETIQUETA_PAPEL_CONTACTO[repetido]}»: la ficha guarda una por papel.`;
   if ((dto.topics ?? []).filter((t) => t.trim()).length > LIMITES_REUNION.temas) return `Máximo ${LIMITES_REUNION.temas} temas.`;
   return null;
 }

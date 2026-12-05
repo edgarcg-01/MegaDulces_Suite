@@ -92,7 +92,17 @@
 .ct-fila-rengl > input { flex: 1 1 0; min-width: 0; }
 .ct-persona { flex: 2 1 0; min-width: 0; }
 .ct-area { flex: 1 1 8rem; min-width: 0; }
+/* [PQ.3.32.2] Quien va por el proveedor son cuatro campos: en dos renglones —nombre y puesto; correo y su papel en la
+   ficha— con su ✕ a la derecha de los dos. En uno solo se cortaban (la prueba visual: «ana.ejecutiva@exam…» y «Ejecutivo
+   de v…»). Más aire entre personas que entre sus dos renglones, para que cada quien se lea junto. */
+.ct-fila-prov { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; gap: var(--sp-1) var(--sp-2); }
+/* Sólo los campos se encogen: el ✕ conserva sus 44 px al dedo (con `> *` le ganaba a la regla táctil y medía 28). */
+.ct-fila-prov > input, .ct-fila-prov > p-select { min-width: 0; }
+.ct-fila-prov > .ct-ico { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+.ct-fila-prov + .ct-fila-prov { margin-top: var(--sp-2); }
 .ct-agregar { align-self: flex-start; }
+/* [PQ.3.32.2] La gente de la ficha, a un clic: los botones se acomodan en renglones. */
+.ct-ficha { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); }
 .ct-casilla { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .ct-casilla label { cursor: pointer; }
 
@@ -100,6 +110,10 @@
 @container (max-width: 34rem) {
   .ct-fila-rengl { flex-wrap: wrap; }
   .ct-persona, .ct-fila-rengl > input { flex: 1 1 100%; }
+  /* Quien va por el proveedor: un campo por renglón; el papel se queda en el renglón de su ✕ (si no, el ✕ cae solo). */
+  .ct-fila-prov { grid-template-columns: minmax(0, 1fr) auto; }
+  .ct-fila-prov > input { grid-column: 1 / -1; }
+  .ct-fila-prov > .ct-ico { grid-column: 2; grid-row: auto; }
   /* El tema es un solo campo: su ✕ se queda a su lado (si no, cae sola en otro renglón). */
   .ct-fila-tema { flex-wrap: nowrap; }
   .ct-fila-tema > input { flex: 1 1 0; }

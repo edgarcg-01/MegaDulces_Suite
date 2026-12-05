@@ -22,9 +22,12 @@
  *     quien marcó, con el `.ics` de esa visita; del ejecutivo (sólo WhatsApp) se dice que no le llega; si Google la
  *     rechaza o el correo está apagado, la visita queda agendada igual y se dice por qué. Y el contenedor REAL de Nest
  *     le da a Visitas la misma invitación de Citas (es `@Optional`: si faltara, el correo dejaría de salir sin avisar).
+ *  8. `[PQ.3.32.1]` El ejecutivo vive en el directorio de la ficha del proveedor (`finance.supplier_collection_contacts`,
+ *     papel `ejecutivo`): Visitas lo recuerda ahí y lo lee de ahí. `[PQ.3.32.2]` Si la ficha tiene su correo, «Eligió este»
+ *     lo lleva a la cita con su papel y la invitación le llega.
  *
  * Todo dentro de una transacción que se REVIERTE: no deja filas. ⚠️ Sin las tablas (migraciones 20261125203927,
- * 20261126232231, 20261201220849 y 20261202160634 sin aplicar) sale con 2 = NO MEDIDO.
+ * 20261126232231, 20261201220849, 20261202160634 y 20261205092958 sin aplicar) sale con 2 = NO MEDIDO.
  * ⛔ Escribe (aunque revierta): exige `assert-safe-target`, nunca contra producción.
  */
 const path = require('path');
@@ -37,6 +40,7 @@ let SV;
 let SC;
 let SI;
 let SM;
+let SK;
 try {
   require('reflect-metadata');
   require('ts-node').register({ transpileOnly: true, skipProject: true,
@@ -48,6 +52,7 @@ try {
   SC = require(path.join(RAIZ, 'libs/commercial/src/lib/supplier-meetings/supplier-meetings.service.ts'));
   SI = require(path.join(RAIZ, 'libs/commercial/src/lib/supplier-meetings/supplier-meetings.invitacion.service.ts'));
   SM = require(path.join(RAIZ, 'libs/commercial/src/lib/supplier-visits/supplier-visits.module.ts'));
+  SK = require(path.join(RAIZ, 'libs/commercial/src/lib/supplier-contacts/supplier-contacts.repo.ts'));
 } catch (e) {
   noMedido(`no se pudo cargar el repositorio con ts-node: ${e.message}`);
 }
@@ -81,8 +86,10 @@ correr(async () => {
   console.log('\n[PQ.3.13] Visitas por WhatsApp · la API — Postgres real\n');
   const hay = (await knex.raw(`SELECT to_regclass('commercial.supplier_meetings') IS NOT NULL AND to_regclass('commercial.supplier_agreements') IS NOT NULL
                                     AND to_regclass('commercial.supplier_visit_offers') IS NOT NULL
-                                    AND to_regclass('commercial.supplier_meeting_invitations') IS NOT NULL AS ok`)).rows[0].ok;
-  if (!hay) { await knex.destroy(); noMedido('faltan supplier_meetings / supplier_agreements / supplier_visit_offers / supplier_meeting_invitations (migraciones 20261201220849 o 20261202160634 sin aplicar)'); return; }
+                                    AND to_regclass('commercial.supplier_meeting_invitations') IS NOT NULL
+                                    AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'finance'
+                                                AND table_name = 'supplier_collection_contacts' AND column_name = 'role') AS ok`)).rows[0].ok;
+  if (!hay) { await knex.destroy(); noMedido('faltan supplier_meetings / supplier_agreements / supplier_visit_offers / supplier_meeting_invitations o el papel del directorio (migraciones 20261201220849, 20261202160634 o 20261205092958 sin aplicar)'); return; }
 
   const tipos = (Reflect.getMetadata('design:paramtypes', SV.SupplierVisitsService) || []).map((t) => t && t.name);
   check('design:paramtypes del servicio = [TenantKnexService, TenantContextService, SupplierMeetingInvitationsService]',
@@ -131,8 +138,10 @@ correr(async () => {
     await trx('catalog.suppliers').insert({ tenant_id: TENANT, code: 'PQ313A', name: 'PRUEBA VISITAS DULCERIA ALFA' });
     await trx('catalog.suppliers').insert({ tenant_id: TENANT, code: 'PQ313B', name: 'PRUEBA VISITAS BETA' });
     // Un proveedor con teléfono en la ficha de Kepler (si la base local la trae), para el contacto.
-    const conTel = (await trx.raw(`SELECT btrim(c2) AS c2, count(DISTINCT btrim(c7))::int n FROM kepler_ods.kdxd
-      WHERE length(regexp_replace(coalesce(c7, ''), '\\D', '', 'g')) >= 10 GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 1`).catch(() => ({ rows: [] }))).rows[0] || null;
+    // [PQ.3.32] Los teléfonos son Tel 1–3 (c7–c9): la misma lectura que la ficha.
+    const conTel = (await trx.raw(`SELECT btrim(k.c2) AS c2, count(DISTINCT btrim(t.tel))::int n
+      FROM kepler_ods.kdxd k CROSS JOIN LATERAL unnest(ARRAY[k.c7, k.c8, k.c9]) AS t(tel)
+      WHERE length(regexp_replace(coalesce(t.tel, ''), '\\D', '', 'g')) >= 10 GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 1`).catch(() => ({ rows: [] }))).rows[0] || null;
     if (conTel && !(await trx('catalog.suppliers').where({ tenant_id: TENANT, code: conTel.c2 }).first('id'))) {
       await trx('catalog.suppliers').insert({ tenant_id: TENANT, code: conTel.c2, name: 'PRUEBA CON TELEFONO EN KEPLER' });
     }
@@ -202,7 +211,8 @@ correr(async () => {
     await svc.ofrecer(ana, { supplier_code: 'PQ313A', kind: 'executive', origin: 'supplier', executive: { name: 'Ejecutivo PQ313 Nuevo', whatsapp: '5512345678' } })
       .then((o) => svc.cancelar(ana, o.id, { note: 'Sólo para cambiar el contacto' }));
     const C2 = await svc.contacto('PQ313A');
-    const nEj = Number((await trx.raw(`SELECT count(*)::int n FROM commercial.supplier_executives WHERE supplier_code = 'PQ313A'`)).rows[0].n);
+    // [PQ.3.32.1] En el directorio de la ficha, papel ejecutivo (uno por papel).
+    const nEj = Number((await trx.raw(`SELECT count(*)::int n FROM finance.supplier_collection_contacts WHERE proveedor_code = 'PQ313A' AND role = 'ejecutivo'`)).rows[0].n);
     check('el ejecutivo se corrige en su lugar: uno por proveedor', C2.ejecutivo?.name === 'Ejecutivo PQ313 Nuevo' && C2.ejecutivo.whatsapp === '525512345678' && nEj === 1, { C2, nEj });
     const neg = async (desc, f, esperado) => { const r = await rechazo(f); check(`${desc} → ${esperado}`, r.startsWith(esperado), r); };
     await neg('pedir visita sin motivo', () => svc.ofrecer(ana, { supplier_code: 'PQ313A', kind: 'executive', origin: 'mega_dulces', executive: { name: 'X' } }), '400 Escribe el motivo');
@@ -248,7 +258,7 @@ correr(async () => {
     // 6. El contacto con teléfonos de Kepler.
     if (conTel) {
       const CK = await svc.contacto(conTel.c2);
-      check('teléfonos de la ficha de Kepler (kdxd.c7): los distintos, hasta 3', Array.isArray(CK.telefonos_kepler) && CK.telefonos_kepler.length === Math.min(3, conTel.n), CK.telefonos_kepler.length);
+      check('teléfonos de la ficha de Kepler (kdxd.c7–c9): los distintos, hasta 3', Array.isArray(CK.telefonos_kepler) && CK.telefonos_kepler.length === Math.min(3, conTel.n), CK.telefonos_kepler.length);
     } else {
       check('teléfonos de Kepler: la base local no trae kdxd (NO MEDIDO aquí)', true);
     }
@@ -300,13 +310,39 @@ correr(async () => {
     check('con el correo apagado (sin credenciales): se registra «apagado» a quién se le iba a mandar, y no se manda nada',
       E6.invitacion?.estado === 'off' && R6.length === 1 && R6[0].status === 'off' && R6[0].recipients.length === 2 && correo.mandados.length === antes, { inv: E6.invitacion, R6 });
 
+    // 8. [PQ.3.32.2] Con el correo del ejecutivo en la ficha, «Eligió este» lo lleva con su papel y la invitación le llega.
+    await SK.guardarContacto(trx, TENANT, CARLA, 'PQ313A', 'ejecutivo', { nombre: 'Ejecutivo PQ313 Nuevo', email: 'Eje.PQ313@Proveedor.test', whatsapp: '5512345678' });
+    correo.modo = 'bien';
+    const O7 = await ofrecerA('PQ313A', 'ejecutivo pq313 nuevo');
+    const fichaTrasOfrecer = await SK.leerPapel(trx, TENANT, 'PQ313A', 'ejecutivo');
+    check('ofrecer a la MISMA persona (otras mayúsculas) no le borra el correo de la ficha',
+      fichaTrasOfrecer.email === 'eje.pq313@proveedor.test' && fichaTrasOfrecer.whatsapp === '525512345678', fichaTrasOfrecer);
+    const E7 = await conCorreo.elegir(carla, O7.id, { slot_id: O7.horarios[0].id });
+    const R7 = await registro(E7.id);
+    const p7 = (await trx.raw(`SELECT name, email, contact_role FROM commercial.supplier_meeting_participants WHERE meeting_id = ? AND side = 'supplier' AND removed_at IS NULL`, [E7.id])).rows;
+    check('la visita lleva al ejecutivo con su papel y el correo de la ficha',
+      p7.length === 1 && p7[0].contact_role === 'ejecutivo' && p7[0].email === 'eje.pq313@proveedor.test', p7);
+    check('y la invitación LE LLEGA: a él, a quien recibe y a quien la marcó; a nadie le falta',
+      R7.length === 1 && R7[0].status === 'sent' && JSON.stringify(R7[0].recipients.map((x) => x.correo).sort())
+        === JSON.stringify(['ana.pq313@megadulces.test', 'carla.pq313@megadulces.test', 'eje.pq313@proveedor.test']) && R7[0].missing.length === 0, R7);
+    // Si después de ofrecer la ficha se corrigió a OTRA persona, la visita lleva el nombre de la oferta, sin papel ni correo,
+    // y la ficha no se reescribe con el nombre viejo.
+    const O8 = await ofrecerA('PQ313A', 'Ejecutivo PQ313 Nuevo');
+    await SK.guardarContacto(trx, TENANT, CARLA, 'PQ313A', 'ejecutivo', { nombre: 'Otra Persona', email: 'otra@proveedor.test' });
+    const E8 = await conCorreo.elegir(carla, O8.id, { slot_id: O8.horarios[0].id });
+    const p8 = (await trx.raw(`SELECT name, email, contact_role FROM commercial.supplier_meeting_participants WHERE meeting_id = ? AND side = 'supplier' AND removed_at IS NULL`, [E8.id])).rows;
+    const f8 = await SK.leerPapel(trx, TENANT, 'PQ313A', 'ejecutivo');
+    check('ficha corregida a otra persona después de ofrecer: la visita va sin papel ni correo y la ficha se queda como está',
+      p8.length === 1 && p8[0].contact_role === null && p8[0].email === null && f8.nombre === 'Otra Persona' && f8.email === 'otra@proveedor.test', { p8, f8 });
+
     // La base, última palabra.
     const directo = async (desc, sql, b, codigo) => { const r = await rechazo(() => trx.raw(sql, b)); check(`base · ${desc} (${codigo})`, r.startsWith(codigo), r); };
     await directo('pedir visita sin motivo', `INSERT INTO commercial.supplier_visit_offers (tenant_id, supplier_code, kind, origin, host_user_id, executive_name, message, created_by)
       VALUES (?, 'PQ313A', 'executive', 'mega_dulces', ?, 'X', 'm', 'x')`, [TENANT, ANA], '23514');
     await directo('agendada sin reunión', `UPDATE commercial.supplier_visit_offers SET status = 'scheduled', closed_at = now(), closed_by = 'x' WHERE id = ?`, [O3.id], '23514');
-    await directo('WhatsApp mal normalizado', `UPDATE commercial.supplier_executives SET whatsapp = '3312345678' WHERE supplier_code = 'PQ313A'`, [], '23514');
-    await directo('dos ejecutivos del mismo proveedor', `INSERT INTO commercial.supplier_executives (tenant_id, supplier_code, name, created_by) VALUES (?, 'PQ313A', 'Otro', 'x')`, [TENANT], '23505');
+    // [PQ.3.32.1] El ejecutivo es un papel del directorio: sus reglas son las del directorio.
+    await directo('WhatsApp mal normalizado', `UPDATE finance.supplier_collection_contacts SET whatsapp = '3312345678' WHERE proveedor_code = 'PQ313A' AND role = 'ejecutivo'`, [], '23514');
+    await directo('dos ejecutivos del mismo proveedor', `INSERT INTO finance.supplier_collection_contacts (tenant_id, proveedor_code, role, contact_name, created_by) VALUES (?, 'PQ313A', 'ejecutivo', 'Otro', 'x')`, [TENANT], '23505');
     await directo('app_runtime no borra ofertas', `DELETE FROM commercial.supplier_visit_offers WHERE id = ?`, [O3.id], '42501');
     await directo('app_runtime no borra horarios', `DELETE FROM commercial.supplier_visit_hours WHERE user_id = ?`, [ANA], '42501');
 
@@ -314,7 +350,7 @@ correr(async () => {
     const otro = new SV.SupplierVisitsService(run, { requireTenantId: () => OTRO });
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [OTRO]);
     const vistas = (await trx.raw(`SELECT (SELECT count(*) FROM commercial.supplier_visit_offers)::int o, (SELECT count(*) FROM commercial.supplier_visit_hours)::int h,
-      (SELECT count(*) FROM commercial.supplier_executives)::int e`)).rows[0];
+      (SELECT count(*) FROM finance.supplier_collection_contacts)::int e`)).rows[0];
     check('RLS: como app_runtime con otro tenant, sin filtrar por tenant, no se ve ninguna oferta, horario ni ejecutivo', vistas.o === 0 && vistas.h === 0 && vistas.e === 0, vistas);
     const rL = await rechazo(() => otro.lista(ana));
     check('otro tenant: quien mira no es de ese tenant (404), no ve la lista de otro', rL.startsWith('404'), rL);

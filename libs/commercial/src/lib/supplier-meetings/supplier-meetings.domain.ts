@@ -1,7 +1,7 @@
 import {
-  AREAS_PARTICIPANTE, LIMITES_REUNION, MODALIDADES_REUNION, sumarDias, TIPOS_REUNION,
+  AREAS_PARTICIPANTE, esPapelContacto, ETIQUETA_PAPEL_CONTACTO, LIMITES_REUNION, MODALIDADES_REUNION, sumarDias, TIPOS_REUNION,
   type AccionReunion, type AgendarReunionDto, type AreaParticipante, type ChoqueReunion, type EstadoReunion, type LadoParticipante,
-  type ModalidadReunion, type ParticipanteDto, type SituacionReunion, type TipoReunion,
+  type ModalidadReunion, type PapelContacto, type ParticipanteDto, type SituacionReunion, type TipoReunion,
 } from '@megadulces/contracts';
 
 /**
@@ -58,6 +58,15 @@ export interface ParticipanteNormalizado {
   readonly job_title: string | null;
   /** `[PQ.3.12]` Sólo del proveedor: su correo para la invitación, en minúsculas. */
   readonly email: string | null;
+  /** `[PQ.3.32.2]` Sólo del proveedor: su papel en la ficha (DC68), o `null`. */
+  readonly contact_role: PapelContacto | null;
+}
+
+/** `[PQ.3.32.2]` El papel opcional de la persona del proveedor: vacío = sin papel. */
+function papelOpcional(v: unknown): PapelContacto | null {
+  if (v == null || v === '') return null;
+  if (!esPapelContacto(v)) throw invalida('Papel desconocido: ejecutivo, cobranza, mercadotecnia o gerente.');
+  return v;
 }
 
 /** `[PQ.3.12]` El mismo patrón que `users_email_fmt_ck` y `supplier_meeting_participants_email_chk`. */
@@ -97,6 +106,7 @@ export function validarParticipantes(xs: unknown): ParticipanteNormalizado[] {
   if (xs.length > LIMITES_REUNION.participantes) throw invalida(`Máximo ${LIMITES_REUNION.participantes} participantes por reunión.`);
   const usuarios = new Set<string>();
   const ids = new Set<string>();
+  const papeles = new Set<PapelContacto>();
   const out = xs.map((x): ParticipanteNormalizado => {
     if (!x || typeof x !== 'object') throw invalida('Un participante no es válido.');
     const p = x as ParticipanteDto;
@@ -114,13 +124,21 @@ export function validarParticipantes(xs: unknown): ParticipanteNormalizado[] {
       usuarios.add(user_id);
       // `[PQ.3.12]` El correo de Mega Dulces es el de su usuario (DC63): no se captura en la reunión.
       if (typeof p.email === 'string' && p.email.trim()) throw invalida('El correo de una persona de Mega Dulces es el de su usuario: no se captura en la reunión.');
-      return { id, side: 'internal', user_id, area: p.area as AreaParticipante, name: null, job_title: null, email: null };
+      // `[PQ.3.32.2]` El papel es de la ficha del PROVEEDOR: la gente de Mega Dulces no lo lleva.
+      if (papelOpcional(p.contact_role) !== null) throw invalida('El papel es sólo de la gente del proveedor.');
+      return { id, side: 'internal', user_id, area: p.area as AreaParticipante, name: null, job_title: null, email: null, contact_role: null };
     }
     if (p.side === 'supplier') {
       const name = opcional(p.name, LIMITES_REUNION.nombre, 'El nombre de quien va por el proveedor');
       if (!name) throw invalida('Escribe el nombre de quien va por el proveedor.');
       const job_title = opcional(p.job_title, LIMITES_REUNION.puesto, 'El puesto');
-      return { id, side: 'supplier', user_id: null, area: null, name, job_title, email: correoOpcional(p.email, name) };
+      // `[PQ.3.32.2]` Uno por papel (DC66): dos personas con el mismo papel no caben en la misma ficha.
+      const contact_role = papelOpcional(p.contact_role);
+      if (contact_role) {
+        if (papeles.has(contact_role)) throw invalida(`Dos personas del proveedor con el papel «${ETIQUETA_PAPEL_CONTACTO[contact_role]}»: la ficha guarda una por papel.`);
+        papeles.add(contact_role);
+      }
+      return { id, side: 'supplier', user_id: null, area: null, name, job_title, email: correoOpcional(p.email, name), contact_role };
     }
     throw invalida('Cada participante es de Mega Dulces o del proveedor.');
   });
@@ -260,11 +278,14 @@ export interface ParticipanteGuardado {
   readonly job_title: string | null;
   /** `[PQ.3.12]` */
   readonly email?: string | null;
+  /** `[PQ.3.32.2]` */
+  readonly contact_role?: PapelContacto | null;
 }
 
 const mismo = (g: ParticipanteGuardado, p: ParticipanteNormalizado) =>
   g.side === p.side && (g.user_id ?? null) === p.user_id && (g.area ?? null) === p.area
-  && (g.name ?? null) === p.name && (g.job_title ?? null) === p.job_title && (g.email ?? null) === p.email;
+  && (g.name ?? null) === p.name && (g.job_title ?? null) === p.job_title && (g.email ?? null) === p.email
+  && (g.contact_role ?? null) === (p.contact_role ?? null);
 
 /**
  * Al editar, la lista que llega es la COMPLETA. Un renglón de participante no se cambia: el que falta se quita (con
