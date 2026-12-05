@@ -1235,6 +1235,7 @@ reportaban «al escanear, la Suite captura otro producto».
   - **21** creen apilarse en el teléfono (`[UIM.1]`) y no lo hacen. Una es `almacen-existencia`, la pantalla para la que se creó `dense-table.css`.
   - Esas 21 tampoco escapan de la regla global de `styles.css` para tablas sin `.dt-stack` (`AUD-UI.1`): en el teléfono quedan con columna fija y desplazamiento lateral.
 - **Por qué no lo vio nadie:** `check:tables` mide que exista `.dt-scope` y la palabra `dt-stack`, no que la clase llegue al DOM. Es una compuerta de presencia.
+- **Avance (2026-12-05, `[UIM.8]`):** las **17** que declaraban `dt-stack` por `styleClass` lo pasan a `class` (16 archivos) y se apilan, medido con datos reales en cuatro perfiles. **`check:tables` ya rechaza `dt-stack` en el `styleClass` de un `<p-table>`** (rojo siempre, con su prueba negativa): sobre `origin/main` marca los 16 archivos; con el cambio, 0. Las demás clases de esas tablas siguen en `styleClass` (sin aplicarse): es la deuda de abajo, que cambia lo que se ve en escritorio y va aparte.
 - **Arreglo, sin hacer:**
   - Pasar `styleClass` a `class` en `p-table` en los 146 archivos, con prueba visual de los tres perfiles en las pantallas que cambien.
   - Que `check:tables` rechace `styleClass` en `p-table`, con su prueba negativa.

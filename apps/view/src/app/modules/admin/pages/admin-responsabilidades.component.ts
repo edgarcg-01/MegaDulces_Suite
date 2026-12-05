@@ -90,8 +90,10 @@ import { AdminService } from '../admin.service';
                       emptyIcon="pi-flag" emptyTitle="Sin responsabilidades en el catálogo"
                       emptyHint="El catálogo se siembra con las bandejas de trabajo que la suite ya conoce."
                       (retry)="cargar()">
+        <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+             styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). -->
         <p-table [value]="filas()" [scrollable]="true" scrollHeight="flex"
-                 styleClass="p-datatable-sm ar-table dt-stack" [rowHover]="true" dataKey="key"
+                 class="dt-stack dt-aire" styleClass="p-datatable-sm ar-table" [rowHover]="true" dataKey="key"
                  [tableStyle]="{ 'min-width': '52rem' }">
           <ng-template #header>
             <tr>
@@ -105,18 +107,21 @@ import { AdminService } from '../admin.service';
           <ng-template #body let-r>
             <tr class="ar-row" [class.ar-row-sel]="sel()?.key === r.key" (click)="abrir(r)"
                 tabindex="0" (keydown.enter)="abrir(r)" [attr.aria-label]="'Responsabilidad ' + r.label">
-              <td class="ar-sticky dt-id" role="cell">
+              <!-- [UIM.8] Las celdas de varias piezas van en UN elemento: apilada, la celda es flex y sin envoltura cada
+                   pieza se reparte como columna aparte. En la rejilla no cambia nada. -->
+              <td class="ar-sticky dt-id" role="cell"><div>
                 <span class="ar-nombre">{{ r.label }}</span>
                 <span class="ar-code mono">{{ r.key }}</span>
-              </td>
-              <td role="cell" data-label="Eje de reparto">
+              </div></td>
+              <!-- [UIM.8] En un <div>: apilada, la frase larga se parte en dos líneas y así se alinea a la derecha. -->
+              <td role="cell" data-label="Eje de reparto"><div>
                 @if (r.dimension) {
                   <span class="comm-code">{{ r.dimension }}</span>
                 } @else {
                   <span class="ar-falta">sin eje · se reparte por responsabilidad sola</span>
                 }
-              </td>
-              <td role="cell" data-label="Qué permiso la abre">
+              </div></td>
+              <td role="cell" data-label="Qué permiso la abre"><div>
                 @if (r.claves_declaradas) {
                   @for (k of r.permission_keys; track k) {
                     <span class="comm-code ar-mas">{{ k }}</span>
@@ -124,7 +129,7 @@ import { AdminService } from '../admin.service';
                 } @else {
                   <span class="ar-falta">sin declarar</span>
                 }
-              </td>
+              </div></td>
               <td class="ar-r comm-num dt-num" role="cell" data-label="Puestos">{{ r.puestos }}</td>
               <td class="ar-r comm-num dt-num" role="cell" data-label="Personas directas">{{ r.personas_directas }}</td>
             </tr>
