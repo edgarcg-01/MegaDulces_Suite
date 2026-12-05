@@ -68,6 +68,21 @@ export interface MarkDeliveredDto {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Los montos de la guía: columnas `numeric NOT NULL DEFAULT 0` de `logistics.delivery_guides`. */
+const MONTOS_DE_LA_GUIA = ['driver_commission', 'helper1_commission', 'helper2_commission', 'per_diem_total'] as const;
+
+/**
+ * FCO.R.2 — el driver `pg` entrega `numeric` como TEXTO («180.00»), y el contrato del frontend dice
+ * `number`. Con texto, `a + b + c` PEGA en vez de sumar: la guía GUIA-2026-00011 (180.00 + 120.00 +
+ * 0.00) salía «180.00120.000.00» y el formato de moneda tronaba. La API manda número; sólo convierte
+ * las columnas que vienen en la fila.
+ */
+export function guiaConMontos<T extends Record<string, unknown>>(g: T): T {
+  const out: Record<string, unknown> = { ...g };
+  for (const k of MONTOS_DE_LA_GUIA) if (k in g) out[k] = Number(g[k]);
+  return out as T;
+}
+
 const GUIDE_TRANSITIONS: Record<GuideStatus, GuideStatus[]> = {
   pendiente: ['en_ruta', 'cancelada'],
   en_ruta: ['entregada', 'cancelada'],
@@ -230,7 +245,8 @@ export class LogisticsGuidesService {
     return this.tk.run(async (trx) => {
       let q = trx('logistics.delivery_guides').whereNull('deleted_at');
       if (shipmentId) q = q.where({ shipment_id: shipmentId });
-      return q.orderBy('number', 'desc');
+      const filas = await q.orderBy('number', 'desc');
+      return filas.map(guiaConMontos);
     });
   }
 
@@ -245,7 +261,7 @@ export class LogisticsGuidesService {
       const recipients = await trx('logistics.guide_recipients')
         .where({ guide_id: id })
         .orderBy('created_at', 'asc');
-      return { ...guide, recipients };
+      return { ...guiaConMontos(guide), recipients };
     });
   }
 
