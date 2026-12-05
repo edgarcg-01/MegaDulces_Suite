@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Fixed — Logística › Guías de entrega: las comisiones se suman, no se pegan (FCO.R.2 · 2026-12-05 · en código, sin soltar)
+- Los montos de la guía llegaban como texto y la pantalla los pegaba: la guía GUIA-2026-00011 (180.00 + 120.00 + 0.00) salía «180.00120.000.00» y el formato de moneda tronaba. Ahora dice **$300.00**, y el detalle del embarque, que tenía la misma suma, también.
+- La guía incompleta (sin chofer o sin horario: 8 de las 14 que hay) dice «sin calcular» e «Incompleta», no $0.00. La tarjeta «Comisiones de las guías completas» suma sólo esas (**$1,080.00** en prod) y dice de cuántas sale.
+- El buscador ya filtra (antes no hacía nada) y busca por folio y por nombre, sin acentos y en cualquier orden. Los nombres de la tripulación aparecen aunque los choferes lleguen después que las guías; si no se pueden leer, la celda dice «sin nombre» y hay un aviso con Reintentar, en vez de «—» como si la guía no tuviera a nadie.
+- Cargando, error y vacío se distinguen: un error ya no se pinta como «0 guías». El estado sale en español.
+- Internal: `GET /logistics/guides` y `GET /logistics/guides/:id` mandan `driver_commission`, `helper1_commission`, `helper2_commission` y `per_diem_total` como número (`guiaConMontos`); crear y editar no cambian. Sin migraciones ni permisos nuevos.
+
 ### Fixed — Logística › Dashboard: ya no publica $0 por lo que la Suite no ve (FCO.R.1 · 2026-12-04 · en código, sin soltar)
 - Medido en prod el 4-dic: la página de entrada de Logística publicaba margen, flete, volumen y costo en **$0**, porque la Suite nunca ha cerrado un embarque. En esos mismos 30 días Kepler registró 1,107 viajes.
 - Ahora, sin embarques cerrados, la pantalla dice que no hay cifra y por qué, cuántos viajes registró Kepler en el periodo y cuántos tienen unidad, y lleva a esos viajes. Cuando haya embarques cerrados, el flete o el gasto que nadie capturó dirá «Sin capturar» en vez de $0, y la cifra parcial dirá en cuántos embarques está («gasto en 3 de 10»). Ya no se dibuja «0 %» contra un periodo sin base.
