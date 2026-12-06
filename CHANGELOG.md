@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Fixed — Respaldos: producción llevaba 7 noches sin respaldo y el pod figuraba sano (VL.6.5 · 2026-12-05 · corregido en prod y en el repo)
+- El último respaldo de producción era del **28-nov**: siete noches sin volcado y sin respaldo físico, con el contenedor en `Running` todo ese tiempo. Se descubrió de rebote, porque el registro de cambios de Postgres —que es el respaldo quien poda— creció a **135 GB**, llenó el disco y **frenó los despliegues**.
+- La causa: los tres trabajos del reloj mandaban su salida a `/proc/1/fd/1`, y eso hoy falla con `Permission denied` aun siendo root (el nodo tiene `kernel.yama.ptrace_scope = 1`, que no deja a un proceso abrir los descriptores de PID 1 si no es su ancestro). ⭐ **La redirección la resuelve el intérprete ANTES de ejecutar nada, así que el guion nunca arrancaba**: sin log, sin archivo a medias, sin latido en rojo. Y cron se queja por syslog, que en ese contenedor no existe.
+- ⛔ **Nada de esto se veía desde afuera, y ese es el hallazgo.** El pod en `Running`, `kubectl logs` vacío y cero alertas. Lo que lo delató fue un número ajeno (el disco), no el respaldo. **Un trabajo cuyo fracaso no deja rastro es indistinguible de uno que no corrió nunca.**
+- Arreglado: las tres líneas escriben a `/backups/cron.log`, que es volumen montado (host `~/backups`), sobrevive al pod y se lee sin `kubectl`. Verificado escribiendo a mano al destino desde el contenedor antes de confiar en él.
+- Respaldo lanzado a mano esa misma noche: **4,795 MB en 716 s**, identidad del clúster verificada contra pgBackRest, 1,293 tablas con datos (242 de `kepler_ods`).
+- Internal: `ops/prod/crontab.backup` (lo copia `ops/prod/Dockerfile.backup` a `/etc/cron.d/backup-prod`). El mismo cambio se aplicó a mano en el contenedor vivo como puente hasta que la imagen se reconstruya; **ese puente se pierde si el pod se recrea antes del siguiente despliegue**. ⚠️ **NO MEDIDO:** qué cambió el 28-nov para que la redirección empezara a fallar — el mecanismo está probado, la fecha del cambio no.
 ### Internal — Despliegue: `api` y `worker` vuelven a compartir el piso de sus imágenes, y deja de bajar 1.4 GB de más en cada despliegue (OPS.CI.6 · 2026-12-05 · en código, sin soltar)
 - Cada despliegue bajaba **1.4 GB de más** porque `api` y `worker` traían su propia copia de Chromium y de las dependencias de producción, en vez de compartirlas. A 3.3 MB/s son varios minutos, en **cada** despliegue.
 - Medido en prod el 5-dic sobre las imágenes publicadas de `0878998be`: `api` y `worker` comparten **5 capas de 17 y 11** — exactamente las cinco de `node:22-bookworm-slim` y nada nuestro.
