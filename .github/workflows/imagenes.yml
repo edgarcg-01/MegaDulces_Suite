@@ -82,6 +82,17 @@ concurrency:
 # los cuatro trabajos IMPORTAN `rt-chromium` de la misma caché en vez de rehacerlo, así que los
 # cuatro referencian el MISMO blob. La compartición se recupera por la caché, no por el orden.
 #
+# ⛔⛔ ESE PÁRRAFO DE ARRIBA RESULTÓ FALSO, y se deja escrito porque explica qué se creyó. Medido
+# el 2026-12-05, cuatro días después, sobre las imágenes publicadas de `0878998be`: la caché SÍ
+# acertaba —los pasos salían `CACHED` en los cuatro trabajos— y aun así `api` y `worker` seguían
+# compartiendo **5 capas de 17 y 11**. Lo que lo delata es el control cruzado: `api` de hoy
+# comparte **10 de 17** con `api` del despliegue anterior, y `worker` **8 de 11** con el suyo.
+# ⭐ Cada trabajo acertaba LA SUYA. `cache-from` lista las cuatro referencias, las cuatro traen un
+# registro válido para la misma llave, y BuildKit resuelve al del propio linaje. La corrida fría
+# que estrenó la caché fabricó cuatro blobs distintos del mismo `rt-chromium` y **ninguna corrida
+# posterior podía deshacerlo**: la compartición no se recupera sola, se tiene que sembrar.
+# El arreglo es `[OPS.CI.6]`, acá abajo.
+#
 # ⛔⛔ POR ESO SIGUEN SIENDO CUATRO TRABAJOS EN PARALELO, Y NO SE JUNTAN. La primera versión de este
 # arreglo los colapsaba en uno solo —ahí la compartición es inmediata, dentro del mismo grafo— y
 # estaba MAL para lo que importa. Medido: en paralelo manda el más lento (api 5.6 · worker 5.1 ·
@@ -95,8 +106,59 @@ concurrency:
 # ⚠️ `cache-from` lista las CUATRO referencias en cada trabajo, a propósito: así el que compila
 #    `worker` puede tomar `rt-chromium` de donde lo dejó el que compiló `api`.
 # ═════════════════════════════════════════════════════════════════════════════════════════════
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+# ⭐⭐ `[OPS.CI.6]` EL PISO COMÚN SE SIEMBRA UNA VEZ, NO SE ESPERA DE LA CACHÉ (2026-12-05)
+#
+# `comun` construye el destino `rt-comun` del `Dockerfile` —que no es más que `rt-chromium` y
+# `rt-nginx` metidas en un solo grafo— y exporta su caché a UNA sola referencia, `:piso`. Los
+# cuatro trabajos de construcción la importan ANTES que la suya, y como `[OPS.CI.6]` también
+# cambió la llave de caché de `rt-base` (el `: piso-comun-v1` del `Dockerfile`), los registros
+# divergentes que cada linaje traía ya no contestan: la única caché que puede responder por esas
+# tres etapas es `:piso`. Los cuatro heredan el mismo blob, por construcción y no por suerte.
+#
+# ⛔ `needs: comun` + `if: ${{ !cancelled() }}`: si `comun` falla, los cuatro igual construyen.
+#    Degradan a lo de antes (cada uno rehace el piso) pero **no se quedan sin imagen**, que es lo
+#    que dejaría a producción sin poder desplegar. La compuerta `compartidas` lo marca en rojo.
+#
+# ⭐ Lo que cuesta y lo que ahorra: `comun` agrega al camino crítico lo que tarde el piso (sólo
+#    dos `apt-get`, y en caliente es importar la caché). Lo que ahorra es ~1.4 GB por despliegue
+#    a 3.3 MB/s, o sea varios minutos en CADA despliegue, no en uno.
+# ⚠️ Las etapas pesadas (`deps`, `src`, `build-api`, `prod-deps`) NO salen de `rt-base`: salen de
+#    `node:22-bookworm-slim` directo, así que la llave nueva no las invalida y siguen acertando
+#    en la caché de siempre. Por eso este cambio no obliga a una corrida fría completa.
+# ═════════════════════════════════════════════════════════════════════════════════════════════
 jobs:
+  comun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ⛔ `push: false`: `rt-comun` no es una imagen que alguien despliegue. Lo que importa de
+      #    este paso es el `cache-to`, que es donde quedan `rt-base`, `rt-chromium` y `rt-nginx`.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          target: rt-comun
+          push: false
+          cache-from: type=registry,ref=ghcr.io/edgarcg-01/trade-prod-api:piso
+          cache-to: type=registry,ref=ghcr.io/edgarcg-01/trade-prod-api:piso,mode=max,oci-mediatypes=true,image-manifest=true
+
   construir:
+    needs: comun
+    # Si el piso falla, se construye igual: una imagen gorda es mucho menos grave que no tenerla.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # ⚠️ 60 y no 45 porque la corrida que ESTRENA este cambio compila en frío Y además publica su
     # caché (~1 GB por servicio). Es una sola vez. ⛔ Si alguna vez una corrida EN CALIENTE se
@@ -108,10 +170,12 @@ jobs:
       matrix:
         servicio: [api, worker, portal, vendor]
     env:
-      # Las cuatro referencias en cada trabajo, a propósito: el que compila `worker` toma
-      # `rt-chromium` de donde lo dejó el que compiló `api`, y así los cuatro convergen al MISMO
-      # blob sin tener que correr uno detrás de otro.
+      # ⭐ `:piso` PRIMERO y, desde `[OPS.CI.6]`, es la única que puede contestar por `rt-base`,
+      # `rt-chromium` y `rt-nginx`: la llave de esas tres cambió, así que los registros viejos de
+      # los cuatro linajes ya no aplican. Las otras cuatro referencias siguen acá porque son las
+      # que traen las etapas pesadas (`deps`, `src`, `build-*`, `prod-deps`) ya construidas.
       CACHE_FROM: |
+        type=registry,ref=ghcr.io/edgarcg-01/trade-prod-api:piso
         type=registry,ref=ghcr.io/edgarcg-01/trade-prod-api:buildcache
         type=registry,ref=ghcr.io/edgarcg-01/trade-prod-worker:buildcache
         type=registry,ref=ghcr.io/edgarcg-01/trade-prod-portal:buildcache
@@ -176,11 +240,18 @@ jobs:
   #    Por eso el umbral es «más de 5»: cinco son exactamente las capas que `node:22-bookworm-slim`
   #    trae de fábrica. Todo lo que pase de ahí es una etapa NUESTRA compartida de verdad.
   #
-  # ⚠️⚠️ SE ESPERA QUE LA PRIMERA CORRIDA DE ESTE CAMBIO DÉ ROJO, y no es un defecto: la caché del
-  # registro arranca vacía, así que en esa corrida los cuatro trabajos sí rehacen `rt-chromium` por
-  # su cuenta y la compartición es 5. A partir de la segunda, los cuatro lo importan de la caché y
-  # el número sube. ⛔ Si a la TERCERA sigue en 5, entonces sí hay algo roto en la caché: eso es lo
-  # que esta compuerta existe para avisar.
+  # ⛔⛔ ESTA COMPUERTA HIZO SU TRABAJO Y NADIE LA ESCUCHÓ, y eso también conviene que quede
+  # escrito. El comentario que estaba acá decía «se espera rojo en la primera corrida; si a la
+  # TERCERA sigue en 5, hay algo roto». Siguió en 5 **cuatro días** (1-dic → 5-dic) y el rojo se
+  # leyó como «es lo esperado» en cada corrida. ⭐ Una compuerta con una excusa escrita al lado se
+  # vuelve invisible: la excusa se lee antes que el número. Por eso ahora la compuerta dice qué
+  # número espera y la excusa no existe más.
+  #
+  # Desde `[OPS.CI.6]` la compartición NO depende de cuántas corridas lleve: el trabajo `comun`
+  # siembra el piso en cada corrida. Lo que se espera es **7** entre `api` y `worker` (las cinco
+  # de `node:22` más `rt-base` y `rt-chromium`). El umbral sigue siendo «más de 5» para no atarlo
+  # a una cuenta exacta que cambia si el `Dockerfile` cambia, pero el número se imprime: si dice
+  # 6, algo del piso dejó de compartirse y vale mirarlo aunque la compuerta esté en verde.
   compartidas:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -206,9 +277,16 @@ jobs:
           }
           capas api    > /tmp/api.txt
           capas worker > /tmp/worker.txt
+          capas portal > /tmp/portal.txt
+          capas vendor > /tmp/vendor.txt
           n_api=$(grep -c . /tmp/api.txt); n_wrk=$(grep -c . /tmp/worker.txt)
           comunes=$(comm -12 /tmp/api.txt /tmp/worker.txt | grep -c . || true)
-          echo "api=$n_api worker=$n_wrk comunes=$comunes"
+          echo "api=$n_api worker=$n_wrk comunes=$comunes  (se esperan 7: node:22 + rt-base + rt-chromium)"
+          # La otra rama del piso (`rt-nginx`), medida y declarada pero NO bloqueante: pesa unos
+          # 30 MB contra los 1.4 GB de chromium+prod-deps, y bloquear por ella convertiría un
+          # ahorro chico en un freno de despliegue. Si `api`/`worker` está en 7 y esto en 5, el
+          # que se cayó es el trabajo `comun`, no la caché.
+          echo "portal∩vendor=$(comm -12 /tmp/portal.txt /tmp/vendor.txt | grep -c . || true)  (se esperan 7: node:22 + rt-base + rt-nginx · informativo)"
           # Control del propio instrumento: si no sabe ver una imagen idéntica a sí misma, su
           # respuesta sobre dos imágenes distintas no vale nada.
           if [ "$(comm -12 /tmp/api.txt /tmp/api.txt | grep -c .)" -ne "$n_api" ]; then
@@ -218,11 +296,14 @@ jobs:
             echo "⛔ api y worker comparten $comunes capas, que es el piso de node:22 — o sea NADA"
             echo "   de lo que construye nuestro Dockerfile. Chromium (726 MB) y prod-deps (702 MB)"
             echo "   están duplicados y cada despliegue baja 1.4 GB de más."
-            echo "   Si es la PRIMERA corrida tras estrenar la caché del registro, es lo esperado."
-            echo "   Si no, la caché dejó de acertar: mirá si existen las etiquetas :buildcache."
+            echo "   ⛔ Esto YA NO es 'lo esperado' en ninguna corrida: desde [OPS.CI.6] el piso lo"
+            echo "      siembra el trabajo \`comun\` en CADA corrida. Qué mirar, en este orden:"
+            echo "      1. ¿corrió \`comun\` y terminó bien? (si falló, los cuatro rehacen el piso)"
+            echo "      2. ¿existe la etiqueta ghcr.io/edgarcg-01/trade-prod-api:piso?"
+            echo "      3. ¿alguien cambió rt-base/rt-chromium sin que \`comun\` los alcance?"
             exit 1
           fi
-          echo "✓ comparten $comunes capas (sin caché compartida eran 5)"
+          echo "✓ comparten $comunes capas (sin el piso común eran 5)"
 
 
   # ═══ `[OPS.ING.1]` LAS IMÁGENES DE LA INGESTA, POR LA MISMA VÍA (2026-11-12) ═══════════════════════════════════

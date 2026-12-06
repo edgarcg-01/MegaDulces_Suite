@@ -319,8 +319,27 @@ RUN node ./check-bundle-externals.js ./main.js /app/node_modules \
 # re-descargaba chromium, ~230 MB de closure, dos veces por release.)
 
 FROM node:22-bookworm-slim AS rt-base
+# ⛔ `[OPS.CI.6]` 2026-12-05 — el `: piso-comun-v1` NO hace nada dentro del contenedor (`:` es el
+# no-op de sh). Está para cambiar el TEXTO del `RUN`, y con él la llave de caché de esta etapa y
+# la de las dos que salen de ella (`rt-chromium`, `rt-nginx`).
+# ── Por qué hizo falta, medido el 2026-12-05 sobre las imágenes publicadas de `0878998be` ──
+# `api` y `worker` compartían **5 capas de 17 y 11**: las cinco de `node:22-bookworm-slim` y nada
+# más. Pero `api` de hoy compartía **10 de 17** con `api` del despliegue anterior, y `worker` **8
+# de 11** con el suyo. O sea que la caché SÍ acertaba — cada trabajo acertaba **la suya**. La
+# corrida fría que estrenó la caché del registro fabricó CUATRO blobs distintos para el mismo
+# `rt-chromium`, y desde entonces cada trabajo volvía a encontrar el propio: `cache-from` lista
+# las cuatro referencias, las cuatro traen un registro válido para esa llave, y el linaje nunca
+# converge solo. La suposición de `[OPS.CI.4]` («en la corrida siguiente los cuatro importan de la
+# misma caché») era falsa, y por eso la compuerta `compartidas` llevaba días en rojo sin que el
+# número se moviera.
+# ⭐ Cambiar la llave invalida los cuatro registros viejos de un saque: la ÚNICA caché que puede
+# contestar esta etapa pasa a ser `:piso`, que el trabajo `comun` escribe una sola vez por corrida
+# (ver `.github/workflows/imagenes.yml`). Desde ahí los cuatro apuntan al MISMO blob.
+# ⚠️ Si algún día hay que volver a forzar la convergencia, se sube el número (`v2`, `v3`…). No se
+#    borra: el renglón es lo que explica por qué el `RUN` tiene un no-op adentro.
 RUN --mount=type=cache,id=trade-apt-cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,id=trade-apt-lists,target=/var/lib/apt,sharing=locked \
+    : piso-comun-v1 && \
     rm -f /etc/apt/apt.conf.d/docker-clean && \
     apt-get update && \
     apt-get install -y --no-install-recommends tzdata && \
@@ -359,6 +378,20 @@ RUN --mount=type=cache,id=trade-apt-cache,target=/var/cache/apt,sharing=locked \
 ENV PORT=10000
 WORKDIR /app
 RUN chown node:node /app
+
+# ── `[OPS.CI.6]` EL PISO COMÚN, EN UN SOLO GRAFO ────────────────────────────────────────────
+# Este destino no se despliega ni se publica: existe para que UN trabajo del CI construya las
+# tres etapas que los cuatro servicios comparten (`rt-base` y sus dos hijas) dentro del MISMO
+# grafo, y exporte su caché a una referencia única (`:piso`). Los cuatro trabajos de construcción
+# la importan y así heredan el mismo blob, en vez de fabricar cada uno el suyo.
+# ⭐ Es `FROM scratch` a propósito: no agrega ni una capa ni un byte de descarga. Los dos `COPY`
+#    son sólo la forma de obligar a que las dos ramas entren al grafo; `/etc/os-release` pesa
+#    unos cientos de bytes y nunca llega a una imagen de producción.
+# ⛔ No lo borres creyendo que es un destino muerto: sin él, el trabajo `comun` no tiene qué
+#    construir y la compartición vuelve a depender de la suerte de la caché.
+FROM scratch AS rt-comun
+COPY --from=rt-chromium /etc/os-release /piso/chromium
+COPY --from=rt-nginx    /etc/os-release /piso/nginx
 
 
 # ═══ 6a. runner-api — nginx (SPA + proxy) + node + chromium ══════════════════════════════════
