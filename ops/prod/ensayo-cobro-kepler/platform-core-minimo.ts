@@ -8,3 +8,6 @@
 export { reservarFolioKepler } from '../../../libs/platform-core/src/lib/kepler/kepler-folio';
 export { urlDeServidor } from '../../../libs/platform-core/src/lib/kepler/kepler-servidor';
 export type { Env } from '../../../libs/platform-core/src/lib/kepler/kepler-servidor';
+// [MCP.40.2] El ayudante que clona filas de Kepler se mudó de finanzas a platform-core: sin esta línea el paquete sale
+// SIN esas funciones y sin una advertencia.
+export * from '../../../libs/platform-core/src/lib/kepler/kepler-filas';

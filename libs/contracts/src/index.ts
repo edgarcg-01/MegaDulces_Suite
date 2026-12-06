@@ -174,6 +174,8 @@ export * from './http/warehouse-picking-kepler.contract';
 export * from './http/box-labels.contract';
 // [MCP.1] Mesa de Control de Preventa: pedido PD- de la Suite ligado a su documento de Kepler.
 export * from './http/warehouse-presale.contract';
+// [MCP.40.2.2] Cobrar la preventa en Kepler (la Suite escribe el ticket y su factura no fiscal).
+export * from './http/presale-kepler-ticket.contract';
 export * from './http/presale-picking.contract';
 export * from './http/presale-review.contract';
 export * from './http/pedido-etiqueta';

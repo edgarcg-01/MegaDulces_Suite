@@ -106,6 +106,12 @@ export * from './lib/kepler/codigo-de-barras';
 // desde un ticket: los usan finanzas (pagos, gastos, CSU) y la preventa de comercial.
 export * from './lib/kepler/kepler-contable';
 export * from './lib/kepler/factura-no-fiscal.armador';
+// [MCP.40.2] Clonar una fila que Kepler ya aceptó y pisarle columnas (ADR-092): finanzas y la preventa de comercial.
+export * from './lib/kepler/kepler-filas';
+// [MCP.40.2] La factura no fiscal ESCRITA (preparar en temporales y escribir, sin COMMIT): CSU y la preventa.
+export * from './lib/kepler/factura-no-fiscal.escritor';
+// [MCP.40.2.3] Lo que la factura está a punto de escribir, revisado antes del COMMIT (los ensayos con ROLLBACK).
+export * from './lib/kepler/factura-no-fiscal.revision';
 export * from './lib/phone/mx-phone';
 // `[ALC.1.1]`/`[ALC.1.2]` Identidad fiscal (RFC y CURP con verificador) y lector de la constancia del SAT.
 export * from './lib/sat/identidad-fiscal';

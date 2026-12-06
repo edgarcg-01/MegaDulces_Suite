@@ -72,5 +72,9 @@ export function facturaDelTicket(ticket: PlanTicket, cliente: ClienteTicket, cap
   };
   // El ticket ya trae el estado con su código postal en `c35` («MICHOACAN 59340»): va entero, sin partir.
   const direccion = { calle: cliente.c33, ciudad: cliente.c34, estado: cliente.c35, cp: '' };
-  return planFacturaNoFiscal(t, e.catalogo, direccion, e.captura, { cuentaVentas: e.cuentaVentas });
+  const r = planFacturaNoFiscal(t, e.catalogo, direccion, e.captura, { cuentaVentas: e.cuentaVentas });
+  if (!r.ok) return r;
+  // `[MCP.40.2]` La factura se clona del ticket y heredaría su marca (`c24` = el folio `PD-`); la de Kepler la trae vacía
+  // (medido en el ensayo local contra `UD1201-0003461`). La marca vive en el ticket, y la factura apunta al ticket (`c36`–`c39`).
+  return { ok: true, plan: { ...r.plan, cabecera: { ...r.plan.cabecera, c24: '' } } };
 }

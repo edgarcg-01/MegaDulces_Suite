@@ -33,6 +33,7 @@ require('fs').writeFileSync(PUENTE, [
   `export * from '${KEPLER}/kepler-contable';`,
   `export * from '${KEPLER}/factura-no-fiscal.armador';`,
   ...(require('fs').existsSync(`${KEPLER}/kepler-filas.ts`) ? [`export * from '${KEPLER}/kepler-filas';`] : []),
+  ...(require('fs').existsSync(`${KEPLER}/factura-no-fiscal.escritor.ts`) ? [`export * from '${KEPLER}/factura-no-fiscal.escritor';`] : []),
   '',
 ].join('\n'));
 // kepler-servidor importa de @megadulces/contracts/http/… (ALC.5): esos alias, tal como los mapea el tsconfig.

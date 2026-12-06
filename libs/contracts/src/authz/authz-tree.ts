@@ -240,7 +240,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'preventa-guias', label: 'Guías de carga (preventa)', route: '/almacen/pedidos/guias', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [Permission.PREVENTA_GUIAS_GESTIONAR] },
           // [MCP.10] Revisión en caja de la preventa surtida, antes de cobrar. Mismo permiso de la caja
           // que las guías: ya repartido a cajero y encargado_tienda (sin permiso nuevo que repartir).
-          { id: 'preventa-revision', label: 'Revisión de pedidos (caja)', route: '/almacen/pedidos/revision', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [Permission.PREVENTA_GUIAS_GESTIONAR] },
+          { id: 'preventa-revision', label: 'Revisión de pedidos (caja)', route: '/almacen/pedidos/revision', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [Permission.PREVENTA_GUIAS_GESTIONAR, Permission.PREVENTA_COBRAR_EN_KEPLER] },
           // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090). Permisos PROPIOS (ver el
           // comentario en permissions.ts) y repartidos por migración en la misma entrega.
           // La ruta llegó con la pantalla en `[UB.1]` (el Mapa, /almacen/ubicaciones).

@@ -480,6 +480,10 @@ export enum Permission {
   // arqueo) y en MCP.7 recibe contra ella la liquidación del repartidor. Se reparte por migración
   // a quien ya cuenta la caja (roles con STORE_ARQUEO_CAPTURAR), en la misma entrega ([LC.6.2]).
   PREVENTA_GUIAS_GESTIONAR = 'PREVENTA_GUIAS_GESTIONAR',
+  // `[MCP.40.2.2]` Cobrar la preventa en Kepler: la Suite ESCRIBE el ticket de caja del pedido revisado y su factura no
+  // fiscal (anexo TK, ADR-132). Llave de ACCIÓN y propia (D15): escribir en el ERP no es lo mismo que ver la guía. Nace SIN
+  // repartir: se da por persona a quien cobra (la cajera de la ruta vecinal), y sin el interruptor encendido no escribe.
+  PREVENTA_COBRAR_EN_KEPLER = 'PREVENTA_COBRAR_EN_KEPLER',
   // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090) — /almacen/ubicaciones. Claves PROPIAS y
   // no COMMERCIAL_INVENTORY_*: hoy las ubicaciones cuelgan de INVENTORY_VER/RECIBIR/ASIGNAR, y
   // ASIGNAR es la clave que arma los EQUIPOS DE CONTEO — reusarla dejaría que quien arma equipos
