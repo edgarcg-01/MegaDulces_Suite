@@ -171,9 +171,11 @@ export interface Veredicto { tono: 'ok' | 'warn' | 'bad' | 'muted'; icono: strin
 
         <!-- Lo soltado: una fila por archivo, se ve, se corrige y se guarda aquí mismo. -->
         @if (lote().length) {
-          <!-- [CB.100] En angosto el renglón se APILA (dt-stack) en vez de esconder Estado y Quitar a la derecha. -->
+          <!-- [CB.100] En angosto el renglón se APILA (dt-stack) en vez de esconder Estado y Quitar a la derecha.
+               [CB.100.2] dt-stack va en class, no en styleClass: p-table de PrimeNG 22 no tiene styleClass y la clase
+               nunca llegaba al DOM (medido en prod; mismo caso que [UIM.8]). -->
           <div class="eb-lote dt-scope" aria-label="Archivos por guardar">
-            <p-table [value]="lote()" dataKey="id" size="small" class="surf-table surf-table--plain" styleClass="dt-stack">
+            <p-table [value]="lote()" dataKey="id" size="small" class="surf-table surf-table--plain dt-stack">
               <ng-template #header>
                 <tr>
                   <th>Archivo</th><th>Cuenta</th><th>Periodo</th><th class="comm-num">Movimientos</th>
