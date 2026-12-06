@@ -388,6 +388,34 @@ Grupos del dispositivo (`GET /Function/Users/getAllDeviceGroups`, `allowedFuncti
 - ⚠️ Contraseñas: `passwordLength = 0`, `maximumLoginAttempts = 0`, vigencia `0` → sin largo mínimo,
   sin bloqueo por intentos, sin caducidad.
 
+### ⭐ Qué alcanza la bandeja, y qué no (medido el 2026-12-06)
+
+La bandeja gobierna la clase de operaciones **depósito / retiro**. **«Vaciar Stocks» no pertenece
+a esa clase**, así que prender el límite y la autorización **no lo alcanzaría**.
+
+El testigo: la referencia es obligatoria para las ops `deposit` y `withdrawal`
+(`transactionRefEnabled`), y el equipo la graba en el payload de cada movimiento. Medido sobre
+los **1,647 movimientos** ingeridos en `analytics.caos_cash_movements` (27-may a 5-dic):
+
+| Operación | Movs | Con referencia |
+|---|---:|---:|
+| Depósito | 1,037 | **1,037 (100 %)** |
+| Dispensar | 565 | **565 (100 %)** |
+| **Vaciar Stocks** | 16 | **0 (0 %)** |
+| Dotar | 18 | **0 (0 %)** |
+
+⭐ Dos testigos más apuntan igual: el campo `depWithAmountRequests` (*dep/with amount requests*)
+está **vacío en los 1,647 movimientos de todos los tipos** —la bandeja **no se ha ejercido nunca**—,
+y el fabricante lista *withdrawal*, *empty rolls* y *move to bag* como operaciones **distintas**.
+
+⚠️ **Es evidencia derivada, no la configuración leída.** Falta abrir *Ajustes › Autorizaciones* y
+ver si el tope se declara por operación. Eso pide sesión de administrador contra el equipo vivo.
+
+⛔ **Consecuencia:** «Vaciar Stocks» saca **$2,978,250.00** en 16 movimientos (el mayor,
+**$709,230.00**), todos **sin referencia** y todos del mismo operador (`003`). Un control montado
+sobre la bandeja cubriría $24.6 M y dejaría esos $2.98 M descubiertos.
+
+---
 ### Qué habría que cambiar (decisión de Dirección/Tesorería, no técnica)
 
 1. A GERENTE: fijar un **límite** y prender **«pedir autorización al exceder el límite»**. Con

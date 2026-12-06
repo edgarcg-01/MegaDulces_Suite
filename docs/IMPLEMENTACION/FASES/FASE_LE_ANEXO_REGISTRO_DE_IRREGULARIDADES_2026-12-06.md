@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 40 KB, 640 líneas, 29 secciones.
+> **Índice navegable** — 46 KB, 715 líneas, 29 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_LE_ANEXO_REGISTRO_DE_IRREGULARIDADES_2026-12-06.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -23,19 +23,19 @@
 | 330 | 366 | 2 | 4.6 El catálogo de operaciones: lo que frena el crecimiento del código |
 | 367 | 421 | 3 | 4.7 ⭐⭐ El supervisor automático ya existe: es el hardware |
 | 422 | 445 | 1 | 4.8 El Suspenso ya está explicado: es la bóveda sin aplicar |
-| 446 | 517 | 5 | 4.9 ⭐⭐ ¿Puede NINGÚN egreso de CAOS salir sin que el sistema lo permita? |
-| 518 | 536 | 1 | 4.10 Cómo se prueba que esto funciona |
-| 537 | 538 | 1 | 5. Los items |
-| 539 | 545 | 1 | C0 · Dato |
-| 546 | 552 | 1 | C1 · Dominio |
-| 553 | 568 | 1 | C2 · API y base |
-| 569 | 589 | 1 | 6. El orden, y por qué |
-| 590 | 603 | 1 | 7. Qué NO incluye |
-| 604 | 621 | 3 | 8. Decisiones que necesitan firma del PM |
-| 622 | 636 | 1 | 9. Riesgos y bloqueos |
-| 637 | 656 | 1 | 10. Lo que NO se midió |
-| 657 | 668 | 1 | 11. Definición de Terminado |
-| 669 | 681 | 1 | 12. Bitácora |
+| 446 | 585 | 9 | 4.9 ⭐⭐ ¿Puede NINGÚN egreso de CAOS salir sin que el sistema lo permita? |
+| 586 | 604 | 1 | 4.10 Cómo se prueba que esto funciona |
+| 605 | 606 | 1 | 5. Los items |
+| 607 | 613 | 1 | C0 · Dato |
+| 614 | 620 | 1 | C1 · Dominio |
+| 621 | 636 | 1 | C2 · API y base |
+| 637 | 657 | 1 | 6. El orden, y por qué |
+| 658 | 671 | 1 | 7. Qué NO incluye |
+| 672 | 690 | 4 | 8. Decisiones que necesitan firma del PM |
+| 691 | 705 | 1 | 9. Riesgos y bloqueos |
+| 706 | 730 | 2 | 10. Lo que NO se midió |
+| 731 | 742 | 1 | 11. Definición de Terminado |
+| 743 | 756 | 2 | 12. Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # LE · Anexo — el registro único de irregularidades (pasadas, actuales y futuras)
@@ -448,8 +448,10 @@ por monto.
 > **Pregunta de Edgar, 2026-12-06:** *«revisa si podemos hacer que todo egreso de CAOS se pueda
 > hacer únicamente si el sistema lo permite»* — el sistema nuevo, `cashbook`.
 
-**Respuesta corta: sí, y la plomería ya existe — pero hay cuatro puertas que hay que cerrar primero,
-y una de ellas invalida todo lo demás si se deja abierta.**
+**Respuesta corta: para lo que el equipo trata como retiro —$24.6 M, el 89 % del dinero que sale—
+sí, y la plomería ya existe. Pero hay cuatro puertas, una de ellas invalida todo lo demás si se
+deja abierta, y la segunda ya se midió: `Vaciar Stocks` ($2.98 M) **queda fuera del carril y este
+control no lo alcanza** (§4.9b).**
 
 #### Lo que ya está construido
 
@@ -466,7 +468,7 @@ que usar el que ya está. Esa es la buena noticia.
 | # | Puerta | Por qué importa | Qué la cierra |
 |---|---|---|---|
 | **P1** | ⛔⛔ **El controlado puede apagar el control.** El grupo GERENTE tiene, además de Dispensar, **«Config. de dispositivo» y «Gestión de Usuarios»** entre sus `allowedFunctions` | Las 3 personas que retiran **pueden cambiar su propio límite o quitarse la autorización**. Con esta puerta abierta, todo lo demás es decorativo | Quitarle a GERENTE la configuración del equipo y la gestión de usuarios, y dejarlas en un grupo que **no dispensa** |
-| **P2** | **«Vaciar Stocks» no es «Dispensar».** Son **16 movimientos por $2,978,250.00** (el último, 13-nov) | ⚠️ **NO VERIFICADO** si esa operación también cae a la bandeja de autorización. Si no cae, queda una puerta de ~$3 M que el control no toca | Medirlo antes de prometer cobertura. Si no cae, **el alcance de `LE.R.8` no es «todo egreso»** y hay que decirlo así |
+| **P2** | ✅ **MEDIDO el 2026-12-06: «Vaciar Stocks» NO viaja por el carril de retiro.** 16 movimientos, **$2,978,250.00**, el mayor de **$709,230.00** (17-jun); los 16, de la misma persona | El equipo **exige referencia en lo que trata como retiro** y no la pide acá: **565 de 565** `Dispensar` y **1,037 de 1,037** `Depósito` traen referencia; `Vaciar Stocks`, **0 de 16**, y `Dotar`, **0 de 18**. El propio fabricante lista *withdrawal*, *empty rolls* y *move to bag* como operaciones **distintas** | ⛔ **`LE.R.8` no cubre esta puerta — hay que decirlo así.** Se cubre por otra vía (**D55**) o preguntándole al fabricante si el tope se puede configurar también ahí |
 | **P3** | **La credencial compartida.** La clave de fábrica `admin`/`caos` sigue activa, sobre HTTP plano y replayable | Cualquiera con esa clave **aprueba desde la consola**, saltándose a la Suite. El control más fuerte montado sobre la credencial más débil | **D53**: rotar y cifrar el canal. Es requisito, no mejora |
 | **P4** | **El usuario INGENIERO del proveedor** (`950210`) y **la llave física** del equipo | Son caminos fuera del software. No se cierran con código | Se **declaran** como riesgo residual aceptado (ADR-056), no se fingen cubiertos |
 
@@ -491,7 +493,7 @@ Lo que no se puede tener es un camino de emergencia que no se distinga del camin
 | Operación | Monto medido | ¿Lo cubre `LE.R.8`? |
 |---|---:|---|
 | **Dispensar** | 565 movimientos · $24.6 M | ✅ **Sí**, si se cierra P1 y se baja el límite |
-| **Vaciar Stocks** | 16 · $2,978,250.00 | ⚠️ **NO MEDIDO** (P2) |
+| **Vaciar Stocks** | 16 · $2,978,250.00 | ⛔ **No** — medido: fuera del carril de retiro (0 de 16 con referencia) |
 | Depósito / Dotar | 1,037 y 18 | No aplica: **meten** dinero |
 
 ⚠️ **Y la incógnita que hay que resolver antes de configurar nada:** hoy GERENTE tiene
@@ -500,11 +502,77 @@ exacta del `0` (¿ilimitado o cero?) **no está verificada**. Si `0` significara
 límite a 0 **no** mandaría todo a la bandeja: lo bloquearía todo. Se mide en el equipo, con una
 solicitud real, antes de tocar la configuración.
 
+
+#### 4.9b ⭐ La medición de «Vaciar Stocks» (2026-12-06)
+
+> **Pedido de Edgar:** *«mide si Vaciar Stocks cae a la bandeja»*.
+
+**Resultado: no cae.** El carril de autorización de CAOS gobierna la clase de operaciones
+*depósito / retiro*, y «Vaciar Stocks» **no pertenece a esa clase**.
+
+**Cómo se midió, sin tocar el equipo.** La configuración del equipo marca la referencia como
+obligatoria **para las operaciones `deposit` y `withdrawal`** (`transactionRefEnabled`). Esa
+obligación es un **testigo observable** de a qué clase pertenece cada operación, porque el equipo la
+graba en el payload de cada movimiento y la Suite ya lo guarda **verbatim** en
+`analytics.caos_cash_movements.raw`. Medido sobre los **1,647 movimientos** ingeridos
+(27-may a 5-dic):
+
+| Operación | Movimientos | Con referencia | Lectura |
+|---|---:|---:|---|
+| **Depósito** | 1,037 | **1,037 (100 %)** | el equipo la exige → es de la clase |
+| **Dispensar** | 565 | **565 (100 %)** | el equipo la exige → es de la clase |
+| **Vaciar Stocks** | 16 | **0 (0 %)** | el equipo **no** la exige → **fuera de la clase** |
+| **Dotar** | 18 | **0 (0 %)** | fuera de la clase (pero **mete** dinero) |
+| Cambio · Fin de Día · Contenido Modificado | 11 | 0 | fuera de la clase |
+
+**Dos testigos más, que apuntan igual:**
+
+1. El campo del payload que llevaría la solicitud —`depWithAmountRequests`, literalmente *dep/with
+   amount requests*— está **vacío en los 1,647 movimientos, de todos los tipos**. En seis meses y
+   medio **ninguna operación generó una solicitud**: la bandeja no sólo está apagada para Vaciar,
+   **no se ha ejercido nunca para nada**.
+2. El fabricante lista, para esta familia de equipos, *withdrawal*, *empty rolls* y *move to bag*
+   como **operaciones distintas** — «vaciar» no es un retiro en su propio vocabulario.
+
+**Los 16 movimientos, para que la cifra tenga cara:**
+
+| Fecha | Ext. | Monto |
+|---|---:|---:|
+| 2026-06-17 | 677 | **$709,230.00** |
+| 2026-07-07 | 853 | $650,100.00 |
+| 2026-09-08 | 1290 | $501,830.00 |
+| 2026-08-18 | 1148 | $418,360.00 |
+| 2026-10-15 | 1607 | $279,110.00 |
+| 2026-09-30 | 1472 | $167,000.00 |
+| 2026-09-30 | 1477 | $86,200.00 |
+| 2026-09-08 | 1296 | $65,070.00 |
+| (otros 8) | | $101,350.00 |
+| **Total** | **16** | **$2,978,250.00** |
+
+⚠️ El `#1478` (30-sep) declara **$20.00** y su desglose suma **$86,220**: ya estaba registrado como el
+único movimiento descuadrado de los 1,165 revisados. Sigue sin resolverse.
+
+⭐ **Los 16 los hizo la misma persona** (operador `003`), que además firma **449 de las 565**
+dispensaciones, **las 18** dotaciones y **los 7** cambios. No es un reparto de tareas: es **una sola
+persona moviendo $27.6 M**, que es exactamente la condición que ADR-112 quiere romper.
+
+**Qué NO alcanza esta medición, dicho claro.** Es evidencia **derivada de dos testigos**
+independientes, no la lectura directa de la configuración. Lo que la cerraría del todo es abrir
+*Ajustes › Autorizaciones* en la consola y leer si el tope se declara por operación o por sesión —
+eso **requiere sesión de administrador contra un equipo de efectivo vivo**, y esta sesión **no la
+abrió**: la compuerta de seguridad la bloqueó y no se buscó una vuelta. Sólo se usaron peticiones
+**sin credencial** (que confirman que el equipo responde y sirve 4 archivos públicos) y **lectura de
+prod**. Queda como **D55**.
+
+**Por qué importa para el alcance de `LE.R.8`.** Con esto, `LE.R.8` protege **$24.6 M** de
+dispensaciones y **deja fuera $2.98 M**. Sigue siendo la pieza más valiosa del anexo —es el 89 % del
+dinero que sale— pero **«ningún egreso sin permiso del sistema» es falso mientras Vaciar Stocks siga
+así**, y el anexo no lo va a decir.
 #### El orden correcto para llegar ahí
 
 1. **D53** — rotar la clave y cifrar el canal (P3). Sin esto, nada de lo demás es seguro.
-2. **Medir** la semántica de `dailyLimit`, el formato de `getPendingRequests` con una solicitud viva, y
-   si «Vaciar Stocks» cae a la bandeja (P2).
+2. **Medir** la semántica de `dailyLimit` y el formato de `getPendingRequests` con una solicitud viva.
+   *(«Vaciar Stocks» ya se midió el 2026-12-06: queda fuera — ver P2 y §4.9b.)*
 3. **Cerrar P1** — quitarle a GERENTE la configuración del equipo. *Es la pieza que hace real a las demás.*
 4. **Cargar `withdrawal_orders`** (`LE.R.5`): sin órdenes contra qué aprobar, la regla no tiene criterio.
 5. **Construir `LE.R.8`** y ejercerlo contra una solicitud real.
@@ -610,9 +678,10 @@ de configuración, no de código, y reduce la superficie **veintidós veces**.
 | **D50** | **¿`owner_user` pasa a `NOT NULL`?** | (a) sí, repartiendo los 25 antes (b) no | **(a).** Un hallazgo sin dueño es un hallazgo que nadie cierra: hoy 25 de 25 lo prueban |
 | **D51** | **¿Se construye `LE.R.7` (catálogo de operaciones) ahora o después?** | (a) ahora (b) después de los 5 cierres limpios | **(b).** Es el más grande y no detiene un daño de hoy; pero **si entra el anexo de reposición por 9 sucursales**, sube a primero: sin catálogo, nueve cajas multiplican el código por nueve |
 | **D52** | **¿Se atribuyen las 565 dispensaciones por su referencia?** | (a) sí, por referencia y par de piernas (b) dejarlo como está | **(a).** ⚠️ Esta decisión **cambió de naturaleza al medir** (§4.8): ya no hace falta nadie que *investigue* los $5.6 M, porque el mecanismo quedó probado al peso — es el acumulado de retiros de bóveda sin aplicar. Lo que hace falta es **atribuirlos solos**, por la referencia que el equipo ya exige y los 519 enlaces que ya existen. **No es un investigador: es `LE.R.10`** |
-
 | **D53** | ⭐⭐ **Rotar la clave de fábrica de CAOS y cifrar el canal**, y prender el límite + «pedir autorización al exceder» en el grupo GERENTE | (a) sí (b) no | **(a), y es requisito de `LE.R.8`.** Hoy los 3 que retiran no tienen tope ni autorización, la mayor dispensación medida es de **$1,014,000.00**, y la clave `admin` de fábrica sigue activa sobre HTTP plano. ⚠️ Rotarla exige actualizar el secreto `ingest-env` de `caos-live` **en la misma ventana**, o el demonio queda sin sesión. **Toca dinero y un equipo físico: es tuya** |
 | **D54** | **¿La Suite aprueba los retiros, o un admin en la consola de CAOS?** | (a) la Suite, por regla (b) una persona en la consola | **(a).** Es la única forma de que `ADR-112` se cumpla sin un supervisor humano: la regla contesta en milisegundos y deja su rastro. (b) reintroduce a la persona que no existe |
+| **D55** | ⭐ **¿Cómo se cubre «Vaciar Stocks», que el carril de autorización NO toca?** (medido el 2026-12-06: 0 de 16 con referencia, contra 565 de 565 en `Dispensar`) | (a) preguntarle al fabricante si el tope aplica también ahí (b) cubrirlo del lado de la Suite: todo `Vaciar Stocks` nace como hallazgo abierto y se cierra al casarlo con un depósito en tránsito (c) dejarlo descubierto y declararlo | **(a) y (b), en ese orden.** (a) es un correo y puede cerrar la puerta de raíz; (b) no depende de nadie y **sí se puede construir**: convierte $2.98 M de silencio en 16 hallazgos con dueño. (c) sólo si (a) y (b) fallan, y entonces se escribe en el estándar que el control cubre el **89 %** del egreso, no el 100 % |
+| **D56** | **¿Se abre sesión de administrador contra CAOS para leer su configuración de autorizaciones?** | (a) sí, sólo lectura y con vos presente (b) lo lee Sistemas y nos pasa la captura | **(b).** Es lo que falta para cerrar la medición del todo, y no hace falta que lo haga una sesión automática contra un equipo de efectivo vivo |
 
 ⚠️ **D48 y D52 no esperan al resto del plan.** Las dos se pueden ejecutar esta semana sin una línea
 de código nuevo. **D53 sí urge por otra razón:** es seguridad, no control de gestión.
@@ -646,6 +715,11 @@ aterrizar**, en un tablero que creció **+15 fases en 90 días con 0 cierres**. 
 - **Los dos endpoints de autorización de CAOS NO se ejercieron.** La bandeja se vio **vacía**: no se
   conoce el formato de `getPendingRequests` con una solicitud viva, ni si `setApproval` pide algo más
   que la cookie. **`LE.R.8` no se construye hasta verlos funcionar una vez.**
+- **La configuración de autorizaciones NO se leyó en el equipo.** Que «Vaciar Stocks» queda fuera
+  del carril de retiro está medido **por dos testigos indirectos** (§4.9b: 0 de 16 con referencia
+  contra 565 de 565 en `Dispensar`, y el vocabulario del fabricante), **no** leyendo *Ajustes ›
+  Autorizaciones*. Esa lectura pide sesión de administrador contra un equipo de efectivo vivo y
+  **esta sesión no la abrió**: la compuerta de seguridad la bloqueó y no se buscó una vuelta. **D56**.
 - **La semántica exacta de `dailyLimit = 0`** en GERENTE (¿sin límite, o límite cero?) frente al `-1`
   de otros grupos: **no verificada**. Lo que sí está medido es que en la práctica no hay tope.
 - **Por qué `caos-live` dejó de latir** 23.5 h: medido el hecho, **no la causa**.
@@ -672,6 +746,7 @@ aterrizar**, en un tablero que creció **+15 fases en 90 días con 0 cierres**. 
 |---|---|
 | 2026-12-06 | Anexo escrito sobre la investigación del mismo día (lente bancaria + ingeniería inversa de `/finanzas/caja-general`). Hallazgo que lo ordena: **el Suspenso creció $148,150 en los 2 días desde que se escribió el plan v3**, mientras los cinco indicadores que deberían moverse llevan 40 días clavados. Aporta la clasificación por tiempo (pasado/actual/futuro ⇒ mecanismos distintos), la bandeja única para los dos libros y el catálogo de operaciones |
 | 2026-12-06 (2ª vuelta) | Dos consideraciones de Edgar —**el «banco» es CAOS** y **no hay supervisor**— reabren el anexo y cambian su centro. Dos hallazgos nuevos: **(1)** el control de retiro de CAOS **existe de fábrica y está apagado** (el grupo GERENTE, los 3 que retiran, sin tope ni autorización; mayor dispensación **$1,014,000.00**), y la Suite puede ser quien apruebe vía `setApproval` — supervisión automática **previa**, no conciliación posterior; **(2)** el Suspenso quedó **explicado al peso**: el 5-dic hubo 4 dispensaciones por **$148,150.00** en CAOS y el Suspenso subió exactamente eso. Entran `LE.R.8`–`LE.R.10`, D53 y D54 |
+| 2026-12-06 (3ª vuelta) | Edgar pide **medir si «Vaciar Stocks» cae a la bandeja de autorización**. **No cae** (§4.9b): el equipo exige referencia en lo que trata como retiro —**565 de 565** `Dispensar` y **1,037 de 1,037** `Depósito`— y **no la exige en `Vaciar Stocks`: 0 de 16**. Medido sobre los 1,647 movimientos ingeridos, con el payload que la Suite guarda verbatim; dos testigos más apuntan igual (el campo `depWithAmountRequests` está **vacío en los 1,647**, o sea que la bandeja **no se ha ejercido nunca**, y el fabricante separa *withdrawal* de *empty rolls*). **Consecuencia: `LE.R.8` cubre $24.6 M y deja fuera $2.98 M** — el anexo deja de decir «todo egreso». Entran **D55** (cómo se cubre esa puerta) y **D56** (quién lee la configuración del equipo) |
 
 ---
 
