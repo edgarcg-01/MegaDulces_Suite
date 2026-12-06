@@ -308,7 +308,11 @@ const TECHO = {
   // ⭐ Dos trinquetes en dos dias dicen que el techo no esta frenando nada: lo que falta no es
   //    otro numero, es que el gate corte por las LINEAS que el cambio escribio, como ya hace
   //    el de lint. Mientras no sea asi, cada PR ajeno paga el rojo del anterior.
-  'styleClass p-table': 304,
+  // [RE.97] 2026-12-05: 304 -> 303. La lista de Revision de facturas (compras-entradas) paso a `class`. Medido con
+  //    el gate sobre un snapshot limpio (`git archive origin/main apps libs scripts`): 304 en 1e1fdd8d5, 303 con el
+  //    cambio. De los PRs abiertos ese dia solo #704 toca un <p-table> con styleClass, y reescribe uno que ya
+  //    estaba (neto 0).
+  'styleClass p-table': 303,
   // ⚠️ 269 y no 268: la fusion de `integra` trae el filtro `medio` de Pagos a proveedor, que es
   //    un <p-select> mas en `finanzas-pagos-comprobantes.component.ts`. Escrito IGUAL que sus
   //    cuatro hermanos del mismo bloque (`styleClass="cb-sel"`): convertir solo el nuevo dejaria

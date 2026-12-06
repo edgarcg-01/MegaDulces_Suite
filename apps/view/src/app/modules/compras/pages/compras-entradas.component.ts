@@ -256,16 +256,35 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
       @if (error()) {
         <app-load-state [error]="error()" (retry)="load()"></app-load-state>
       } @else {
-      <div class="card-premium card-flat">
-        <!-- RE.17.5 — surf-table como sus hermanas de /compras (compras-360, costo-neto,
-             cuadre-proveedor). Era la única tabla del proyecto sin la clase compartida: fila más
-             alta, otro header y otro hover para la MISMA entidad que la lista de pendientes. -->
-        <!-- La densidad la lleva surf-table--compact y no is-dense: el primero es el modificador
-             de la tabla PrimeNG, el segundo el de la variante plain (tabla cruda). -->
+      <!-- [RE.97] .dt-scope en la tarjeta y no sólo en la tabla: la barra de orden y la tira de totales de abajo
+           también se muestran u ocultan con la misma consulta de contenedor que apila la lista. -->
+      <div class="card-premium card-flat dt-scope">
+        <!-- [RE.97] En el teléfono el encabezado desaparece (su rótulo viaja en cada celda), y con él los botones que
+             ordenan. Esta barra (.dt-orden, de dense-table.css) los repite con los mismos métodos; en la rejilla no se
+             ve: el orden vive en el encabezado. -->
+        <div class="dt-orden" role="group" aria-label="Ordenar la lista">
+          <span>Ordenar</span>
+          <button type="button" class="surf-sort" (click)="ordenarPor('fecha', 'desc')" [attr.aria-pressed]="sort().field === 'fecha'">
+            Fecha <i [class]="sortIcon(sort(), 'fecha')" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="surf-sort" (click)="ordenarPor('proveedor', 'asc')" [attr.aria-pressed]="sort().field === 'proveedor'">
+            Proveedor <i [class]="sortIcon(sort(), 'proveedor')" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="surf-sort" (click)="ordenarPor('monto', 'desc')" [attr.aria-pressed]="sort().field === 'monto'">
+            {{ dinero() ? 'Factura' : 'Monto' }} <i [class]="sortIcon(sort(), 'monto')" aria-hidden="true"></i>
+          </button>
+        </div>
         <!-- [RE.90] rowTrackBy por entrada: una recarga ya no rehace las filas ni tira el foco. -->
-        <p-table [value]="rows()" [rowTrackBy]="porFila" styleClass="p-datatable-sm surf-table surf-table--sticky cb-table"
+        <!-- [RE.97] class, no styleClass (lo mismo que RE.52 en el detalle): p-table de PrimeNG 22 no tiene esa entrada y
+             la dejaba como atributo muerto; ni .cb-table (cifras a la derecha, monoespaciadas) ni ninguna otra se
+             aplicaba en esta lista. Se activan sólo .cb-table y .dt-stack. surf-table, surf-table--sticky y
+             p-datatable-sm (RE.17.5) quedan fuera A PROPÓSITO: nunca se aplicaron, sus hermanas las pasan por el mismo
+             styleClass muerto, y prenderlas aquí cambiaría densidad y hover de esta lista sola. -->
+        <!-- [RE.97] La altura va como variable: apilada, la caja de 62vh se suelta (--cb-lista-alto: none) y la página
+             es el único desplazamiento; un scroll dentro del scroll escondía renglones (RE.52). En la rejilla, 62vh. -->
+        <p-table [value]="rows()" [rowTrackBy]="porFila" class="cb-table cb-lista dt-stack dt-aire"
                  [class.surf-table--compact]="density.dense()"
-                 [rowHover]="true" [scrollable]="true" scrollHeight="62vh" [loading]="loading()">
+                 [rowHover]="true" [scrollable]="true" scrollHeight="var(--cb-lista-alto, 62vh)" [loading]="loading()">
           <!-- RE.20.2 — encabezados ordenables. Sólo Fecha, Proveedor y Monto: son las tres que
                contestan una pregunta de trabajo. Entrada y OC son identificadores (para eso está
                el buscador), y Remisión/Acciones son estado y controles, no datos que ordenen. -->
@@ -306,15 +325,19 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
                  había que abrir el expediente completo en un diálogo y cerrarlo. Auditar varias
                  seguidas era abrir y cerrar. El clic en la fila (no en sus controles) muestra los
                  renglones ahí mismo; el folio sigue abriendo el expediente. -->
-            <tr [class.cb-row-open]="filaAbierta() === claveFila(c)" (click)="filaClick(c, $event)">
-              <td>
+            <!-- [RE.97] Apilada (teléfono), cada celda baja con su rótulo (data-label = el encabezado de su columna) y el
+                 proveedor sube al tope como identidad (.dt-id). role="cell" porque el rol implícito de la celda se pierde
+                 cuando deja de mostrarse como tabla. Las celdas con varias piezas van envueltas en UN elemento: la celda
+                 apilada es flex, y sin envoltura cada pieza se repartía como columna aparte. En la rejilla no cambia nada. -->
+            <tr class="cb-fila" [class.cb-row-open]="filaAbierta() === claveFila(c)" (click)="filaClick(c, $event)">
+              <td data-label="Fecha" role="cell"><span>
                 {{ c.receipt_date | date:'dd/MM/yy' }}
                 @if (c.fecha_futura) {
                   <i class="pi pi-exclamation-triangle fecha-mala"
                      title="Fecha capturada adelante de hoy en el ERP"></i>
                 }
-              </td>
-              <td><button type="button" class="cb-caret" (click)="toggleFila(c)"
+              </span></td>
+              <td data-label="Entrada" role="cell"><div><button type="button" class="cb-caret" (click)="toggleFila(c)"
                           [attr.aria-expanded]="filaAbierta() === claveFila(c)"
                           [attr.aria-label]="'Ver los renglones de la entrada ' + c.folio">
                     <i class="pi" [ngClass]="filaAbierta() === claveFila(c) ? 'pi-chevron-down' : 'pi-chevron-right'" aria-hidden="true"></i>
@@ -344,8 +367,8 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
                     <i class="pi pi-link" aria-hidden="true"></i> 00/{{ c.gemela_folio }}
                   </em>
                 }
-              </td>
-              <td>
+              </div></td>
+              <td class="dt-id" role="cell"><div>
                 @if (c.proveedor_code) {
                   <button type="button" class="cb-reflink" (click)="inspect.set(refProv(c.proveedor_code))"
                           [attr.aria-label]="'Ver ficha de ' + (c.proveedor_nombre || c.proveedor_code)">{{ c.proveedor_nombre || c.proveedor_code }}</button>
@@ -362,27 +385,27 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
                     <i class="pi" [ngClass]="pz.icon" aria-hidden="true"></i> {{ pz.texto }}
                   </div>
                 }
-              </td>
-              <td class="mono muted">
+              </div></td>
+              <td class="mono muted" data-label="OC" role="cell">
                 @if (c.oc_folio) {
                   <button type="button" class="cb-reflink mono" (click)="inspect.set(refOc(c.sucursal, c.oc_folio))"
                           [attr.aria-label]="'Abrir la orden de compra ' + c.oc_folio">{{ c.oc_folio }}</button>
                 } @else { — }
               </td>
-              <td class="ta-r strong">{{ money(c.monto) }}</td>
+              <td class="ta-r strong dt-num" [attr.data-label]="dinero() ? 'Factura' : 'Monto'" role="cell">{{ money(c.monto) }}</td>
               @if (dinero()) {
                 <!-- El ajuste NO es de suyo un problema: 3 de cada 4 son beneficio negociado
                      (descuento, pronto pago, apoyo de marca). Por eso el ámbar es sólo para el
                      operativo —faltante, mal estado, no solicitado—, que sí es algo que salió
                      mal. Pintar de rojo un apoyo de marca es entrenar a ignorar el color. -->
-                <td class="ta-r cb-ajuste" [class.is-op]="(c.ajuste_operativo || 0) !== 0">
+                <td class="ta-r cb-ajuste dt-num" [class.is-op]="(c.ajuste_operativo || 0) !== 0" data-label="Ajuste" role="cell">
                   @if (c.n_ajuste) {
                     <span [pTooltip]="ajusteTip(c)" tooltipPosition="left">−{{ money(c.ajuste) }}</span>
                   } @else { <span class="muted">—</span> }
                 </td>
-                <td class="ta-r strong">{{ money(c.neto) }}</td>
+                <td class="ta-r strong dt-num" data-label="Neto" role="cell">{{ money(c.neto) }}</td>
               }
-              <td class="cb-comp-cell" (click)="openDetail(c)" [title]="c.deposits > 0 ? 'Ver remisión adjunta + detalle por línea' : 'Ver detalle por línea'">
+              <td class="cb-comp-cell" data-label="Remisión" role="cell" (click)="openDetail(c)" [title]="c.deposits > 0 ? 'Ver remisión adjunta + detalle por línea' : 'Ver detalle por línea'">
                 @if (c.deposits > 0) {
                   <div class="cb-comp">
                     <p-tag [value]="depLabel(c.deposit_status)" [severity]="depSev(c.deposit_status)" />
@@ -415,7 +438,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
                 } @else { <span class="muted cb-comp-empty"><i class="pi pi-paperclip" aria-hidden="true"></i> Sin remisión</span> }
               </td>
               <!-- [RE.35.5] El veredicto del expediente (el mismo cálculo que el panel lateral). -->
-              <td class="cb-exp-cell">
+              <td class="cb-exp-cell" data-label="Expediente" role="cell"><div>
                 @if (c.expediente; as x) {
                   <span class="cb-cubo" [attr.data-cubo]="x.cubo" [pTooltip]="x.motivo || ''" tooltipPosition="left">{{ cuboTexto(x.cubo) }}</span>
                   @for (h of x.hallazgos; track h) { <span class="cb-hal" [attr.data-h]="h">{{ hallazgoTexto(h) }}</span> }
@@ -424,8 +447,9 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
                 } @else if (c.deposit_status === 'rechazado') {
                   <span class="muted cb-comp-empty">Devuelta</span>
                 } @else { <span class="muted cb-comp-empty">—</span> }
-              </td>
-              <td>
+              </div></td>
+              <!-- [RE.97] Sin rótulo: apilada, la fila de botones va al final, a la derecha y a 44 px al dedo (.dt-actions). -->
+              <td class="dt-actions" role="cell">
                 @if (verDescartadas()) {
                   @if (puedeDecidirEn(c.sucursal)) {
                     <button pButton type="button" size="small" text severity="secondary"
@@ -498,14 +522,16 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
                         <table class="surf-table surf-table--plain is-dense">
                           <thead><tr><th>SKU</th><th>Producto</th><th class="comm-num">Cant.</th><th>Unidad</th><th class="comm-num">Costo</th><th class="comm-num">Importe</th></tr></thead>
                           <tbody>
+                            <!-- [RE.97] Esta tabla vive DENTRO de la lista .dt-stack y las reglas de dense-table.css son
+                                 de descendiente: apilada la lista, también se apila ésta. Por eso lleva sus rótulos. -->
                             @for (l of fd.lineas; track l.linea) {
                               <tr>
-                                <td class="mono">{{ l.sku || '—' }}</td>
-                                <td>{{ l.nombre || '—' }}</td>
-                                <td class="comm-num">{{ l.cantidad }}</td>
-                                <td>{{ l.unidad || '—' }}</td>
-                                <td class="comm-num">{{ money(l.costo_unitario) }}</td>
-                                <td class="comm-num">{{ money(l.importe) }}</td>
+                                <td class="mono" data-label="SKU" role="cell">{{ l.sku || '—' }}</td>
+                                <td class="dt-id" role="cell">{{ l.nombre || '—' }}</td>
+                                <td class="comm-num dt-num" data-label="Cantidad" role="cell">{{ l.cantidad }}</td>
+                                <td data-label="Unidad" role="cell">{{ l.unidad || '—' }}</td>
+                                <td class="comm-num dt-num" data-label="Costo" role="cell">{{ money(l.costo_unitario) }}</td>
+                                <td class="comm-num dt-num" data-label="Importe" role="cell">{{ money(l.importe) }}</td>
                               </tr>
                             }
                           </tbody>
@@ -519,6 +545,9 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
                             </tr>
                           </tfoot>
                         </table>
+                        <!-- [RE.97] Apilada, el pie de la tabla no se muestra (dense-table.css): la misma explicación y su suma
+                             bajan aquí, debajo de los renglones. En la rejilla esta línea no se ve; la dice el pie. -->
+                        <p class="cb-exp-pie">{{ filaLineasMeta(fd) }} · Σ <strong>{{ money(lineasTotal(fd.lineas)) }}</strong></p>
                       </div>
                     } @else {
                       <!-- Wincaja (sucursales 30/32/50) manda la recepción SIN renglones: es
@@ -554,6 +583,20 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
             } @else { Sin entradas para el filtro. }
           </td></tr></ng-template>
         </p-table>
+
+        <!-- [RE.97] Apilada, el pie de totales de la tabla no se muestra (dense-table.css): los mismos totales de TODO
+             lo filtrado van en esta tira (.dt-totales, de dense-table.css), con su rótulo cada uno. En la rejilla no se
+             ve; los dice el pie. -->
+        @if (dinero() && report()?.totales; as t) {
+          <div class="dt-totales" role="group" aria-label="Totales de todo lo filtrado">
+            <p>Todo lo filtrado · <strong>{{ report()?.total }}</strong> compras</p>
+            <dl>
+              <div><dt>Factura</dt><dd>{{ money(t.factura) }}</dd></div>
+              <div><dt>Ajuste</dt><dd>{{ t.ajuste ? '−' + money(t.ajuste) : '—' }}</dd></div>
+              <div><dt>Neto</dt><dd><strong>{{ money(t.neto) }}</strong></dd></div>
+            </dl>
+          </div>
+        }
 
         <!-- RE.17.5 — paginación de servidor. El p-table paginaba las 150 filas que ya tenía en
              memoria mientras el server mandaba 300 y el KPI contaba miles: el corte era mudo
@@ -1587,9 +1630,36 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
     @media (pointer: coarse) {
       .cb-lineas .cb-reflink { min-height: var(--tap-min); min-width: var(--tap-min); display: inline-flex; align-items: center; }
     }
-    /* [RE.96] Apilada, el rótulo de una celda de cifras (o de SKU) no hereda la letra monoespaciada ni la alineación a
-       la derecha de su columna: todos los rótulos se leen iguales. En la rejilla el rótulo no existe (content: none). */
-    .cb-lineas td::before { font-family: var(--font-body); text-align: left; }
+    /* [RE.96] El rótulo apilado con la letra del cuerpo y a la izquierda: desde [RE.97] lo pone dense-table.css para
+       todas las tablas apiladas (antes vivía aquí). */
+    /* [RE.97] La lista principal, apilada en el teléfono (.dt-stack con el .dt-scope en su tarjeta; umbral 34rem del
+       contenedor, el mismo de dense-table.css). La barra «Ordenar» (.dt-orden), la tira de totales (.dt-totales) y el
+       relleno lateral del renglón (.dt-aire) son de dense-table.css: aquí estaban a mano y pasaban la hoja de su
+       presupuesto de producción (35.23 kB de 34). Lo de aquí sólo existe apilado. */
+    .cb-exp-pie { display: none; }
+    /* Con .cb-table viva, la cifra va en monoespaciada y negritas, y en el pie «−$2,345.60» se partía en dos líneas
+       (el signo menos admite corte antes del «$»). Una cifra no se parte. */
+    .cb-lista td.ta-r { white-space: nowrap; }
+    @container densetable (max-width: 34rem) {
+      /* Un solo desplazamiento: la caja de 62vh (scrollHeight) se suelta y se desplaza la página. */
+      .cb-lista { --cb-lista-alto: none; }
+      /* ⚠️ Selectores sobre clases de ESTA plantilla (.cb-fila, .cb-exp), nunca sobre tbody: el tbody lo pinta
+         PrimeNG y el encapsulado de Angular le exige el atributo de este componente, que no tiene; la regla no
+         aplicaría nunca. El relleno lateral del renglón lo da .dt-aire; el desplegado no suma el suyo. */
+      .cb-lista .cb-exp > td { padding: var(--sp-2) 0 var(--sp-3); }
+      /* El valor de varias líneas (folio, sucursal, hoja) a la derecha: lo pone dense-table.css. */
+      /* El renglón abierto, como bloque entero: la raya y el tinte van en el renglón (en la primera celda la raya
+         quedaba junto a «Fecha» sola, y el tinte por celda dejaba en blanco el relleno lateral). */
+      .cb-lista .cb-fila.cb-row-open { box-shadow: inset 2px 0 0 var(--action); background: var(--table-row-selected-bg); }
+      .cb-lista .cb-fila.cb-row-open > td { background: transparent; }
+      .cb-lista .cb-fila.cb-row-open > td:first-child { box-shadow: none; }
+      /* .surf-table--plain.is-dense fija la ALTURA de la celda (--row-h-sm). En la rejilla una altura de celda es un
+         mínimo; apilada, la celda es flex y esa altura es fija: un nombre de producto de dos líneas se encimaba con
+         la línea «SKU» de abajo (lo encontró la captura, no la medición). */
+      .cb-lista .cb-exp td { height: auto; }
+      .cb-exp-pie { display: block; margin: var(--sp-1) 0 0; font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.45; }
+      .cb-exp-pie strong { color: var(--text-main); font-variant-numeric: tabular-nums; }
+    }
     .cb-filters { display: flex; flex-wrap: wrap; gap: .9rem; align-items: flex-end; margin-bottom: 1rem; padding: 1rem; }
     .cb-field { display: flex; flex-direction: column; gap: .3rem; }
     .cb-field > label { font-size: var(--fs-micro, .72rem); text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
