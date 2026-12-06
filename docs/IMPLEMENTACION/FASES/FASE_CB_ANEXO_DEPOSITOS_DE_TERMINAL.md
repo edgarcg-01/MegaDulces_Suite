@@ -23,7 +23,8 @@ ESTADO:    🔨 — abierto por Edgar el 2026-12-06 («sí, abre el frente 1 com
            («empújalo e inícialo»). C0: la huella, la caja y el CFDI medidos ✅; ⛔ la regla del corte REFUTADA
            (`CB.101.4`), pero el banco y el arqueo, juntos, prueban el día al centavo en ~1 de cada 5 depósitos
            (`CB.101.6`). C1 abierto por ese subconjunto (DDT6, Edgar, 2026-12-06): el detector, en código y probado
-           (`CB.102`), y el armador del cobro, generalizado al `U-A-5` (`CB.102.1`). El resto espera el detalle
+           (`CB.102`), el armador del cobro generalizado al `U-A-5` (`CB.102.1`) y el candado (`CB.102.2`): C1 en
+           código y probado. C2 (el escritor) espera el ensayo con `ROLLBACK` en `md`. El resto espera el detalle
            de liquidaciones del banco, que pide Tesorería (DDT5 = a, §5.1).
 ```
 
@@ -218,8 +219,14 @@ noviembre:
 Mientras las tiendas sigan tecleando, puede haber dos cobros del mismo depósito, y el corte quedaría
 **sobrecobrado**. Por eso:
 
-- **Antes de escribir**, se busca un `U-A-5` del mismo depósito con la regla que ya está medida en `[CB.62.45]`
-  (misma cuenta, importe a ±10 centavos, ±3 días). Si existe, la Suite **no escribe** y anota «ya en Kepler».
+- **Antes de escribir**, se busca un `U-A-5` del mismo depósito con el predicado de `[CB.62.45]` (`esSuDeposito`:
+  misma cuenta, importe y fecha) pero **con la tolerancia del candado, $1 y ±7 días** (`CB.102.2`). Si existe, la
+  Suite **no escribe** y anota «ya en Kepler». ⭐ No es la de la comisión (10 ¢, ±3 días) porque los errores cuestan
+  al revés: a la comisión, dos candidatos le escriben el gasto contra el depósito equivocado; al candado, un cobro de
+  la tienda que no ve le hace escribir el cobro dos veces. Medido en noviembre: con 10 ¢ y ±3 días se escapaban 22
+  de los 695 cobros de la tienda (16 difieren del depósito entre 16 y 94 centavos, 3 van fechados 4 o 5 días
+  después) y el detector escribía 2 cobros dobles; con $1 y ±7 días se ven 692, y sólo se marcan los mismos 2
+  depósitos sin cobro casado que ya marcaba la tolerancia de la comisión.
 - **Un hecho no cede ante la conjetura de otra corrida** (`[CB.62.17]`): lo que la Suite ya escribió no se revisa
   con una heurística posterior.
 - **Desde el encendido de cada tienda** (DDT1), un `U-A-5` tecleado a mano sobre un depósito de terminal es una
@@ -271,7 +278,7 @@ cobró con tarjeta; lo que se guarda conserva la base de Kepler).
 |---|---|---|---|
 | CB.102 | **El detector**, puro (`depositos-terminal/detector.ts`): la regla de `CB.101.6` —la única combinación de depósitos de D+1 a D+5, uno por terminal y clase, que iguala al centavo `c16 + c17` del día—, el reparto por día entre los cortes y el motivo de cada día detenido. Reusa `llaveDeTerminal` de `[CB.62]`; lo que no prueba lo deja al detalle del banco (`CB.101.5`) | 🧪 2026-12-06 | 20 pruebas (el control positivo primero) y 8 mutantes muertos; noviembre como control: 129 de 743 con día probado, 94 % contra la tienda, placebo 0 |
 | CB.102.1 | **El armador, generalizado**: `cobro.armador.ts` acepta tipo 5, cliente `CONTADO`, aplicación a `D-23-1` con `kdm5.c14` = referencia del corte, **un abono `115` por corte** y **los movimientos de `kdc126`** (`movimientosKdc126` de `libs/platform-core`, el mismo de traspasos y pagos). Sin armador nuevo (ADR-056); arregla de paso `[CC.36]`. `c9` = el día del banco (la tienda lo pone así en el 95 %) y `c24` dice «VTA DEL dd-mm-aa»: es lo que `[CB.62]` lee para fechar la comisión | 🧪 2026-12-06 | 30 pruebas: las 13 de `[CC.33]`/`[CC.35]` siguen verdes y 17 nuevas, entre ellas la frontera (el lector de `[CB.62]` fecha el concepto que escribimos en el día de venta; si no lo leería, el armador se niega); 14 mutantes muertos. Medido antes de escribirlo: un abono `115` por documento en los dos tipos (`[CC.37]`), `kdc126` en los dos juegos, `c7` = referencia y `c23` su primera letra en el `U-A-5`. ⚠️ El escritor todavía no aplica `kdc126`, `c7` ni `c23`: es `CB.103` |
-| CB.102.2 | **Los candados** (§2.3): cede ante el cobro ya capturado; lo escrito no cede ante una conjetura | 🔨 el del detector, en código (si la tienda tecleó parte del día, nada de ese día se escribe: cede en 38 días de noviembre); el del escritor, con `CB.103` | casos de noviembre con cobro humano: 0 escrituras |
+| CB.102.2 | **Los candados** (§2.3): cede ante el cobro ya capturado; lo escrito no cede ante una conjetura | 🧪 2026-12-06 el del detector: `depositosYaCobrados`, sobre el predicado de la comisión (`esSuDeposito`, extraído de `[CB.62.45]` a un solo lugar) con **su propia tolerancia, $1 y ±7 días** (§2.3); conservador: un `U-A-5` que casa con dos depósitos marca a los dos. El del escritor (releer el Kepler vivo en su transacción; lo escrito no cede), con `CB.103` | ✅ noviembre a fin de mes, con el casamiento de la conciliación como testigo independiente: **0 escrituras sobre un cobro de la tienda** (sin candado, 114); ve 692 de 695 cobros (los 3 restantes, a 23 y 31 días, son casamientos por coincidencia de importe). Quedan 11 depósitos que nadie tecleó (≈ $9 mil). 9 mutantes muertos |
 
 ### C2 · API y escritura
 | # | Item | Estado | ¿Escribe? | Prueba contra base real |
@@ -370,6 +377,7 @@ saca del comprobante de la terminal). Si no llega al 98 %, se declara cuánto y 
 | 2026-12-06 | Edgar pregunta si el día se puede sacar por ingeniería inversa. Medido (`CB.101.6`): el banco y el arqueo (crédito + débito sumados) prueban el día al centavo, con una sola solución, en 22 % de los depósitos (94 % contra la tienda; placebo 0). El resto no se recupera: el POS registra mal la tarjeta en 7 de cada 10 días, y no es el lote. Se corrige la causa del punto 4 de §2.2 y se plantea DDT6 | Edgar · Claude |
 | 2026-12-06 | Edgar: *«sí, empieza con el 22 %»* (DDT6). C1 abierto por ese subconjunto: el detector (`CB.102`) en código, 20 pruebas y 8 mutantes muertos; con los datos de noviembre da 129 depósitos con día probado (17 %), 94 % contra la tienda, placebo 0. El reparto pasa a ser por día porque el saldo por caja no sirve. Sigue el armador del tipo 5 (`CB.102.1`) | Edgar · Claude |
 | 2026-12-06 | `CB.102.1`: el armador de `[CC.33]` arma también el `U-A-5` (cortes `D-23-1` con su referencia, la cuenta de la terminal, el concepto «VTA DEL dd-mm-aa» comprobado con el lector de `[CB.62]`, sin CFDI) y, para los dos tipos, los movimientos de `kdc126` (`[CC.36]`) y un abono `115` por documento (`[CC.37]`, hallado al medir: el armador armaba uno por el total). 30 pruebas, 14 mutantes muertos. Sigue el escritor (`CB.103`), que pide el ensayo con `ROLLBACK` | Claude |
+| 2026-12-06 | `CB.102.2`: el candado del detector (`depositosYaCobrados`). La regla de `[CB.62.45]` se extrae a un predicado (`esSuDeposito`) que usan la comisión y el candado, cada uno con su tolerancia: medido contra la conciliación, la de la comisión dejaba escapar 22 de 695 cobros de la tienda y el detector escribía 2 dobles; con $1 y ±7 días, 0. **C1 queda en código y probado**; C2 (el escritor) pide el ensayo con `ROLLBACK` en `md` | Claude |
 
 ---
 

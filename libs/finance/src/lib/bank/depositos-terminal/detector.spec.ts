@@ -1,6 +1,6 @@
-import { llaveDeTerminal } from '../comisiones-kepler/comisiones-kepler.armador';
+import { TOLERANCIA_COMISION, esSuDeposito, llaveDeTerminal } from '../comisiones-kepler/comisiones-kepler.armador';
 import {
-  combinacionesQueCuadran, depositosConDiaProbado, referenciaDeCorte,
+  TOLERANCIA_CANDADO, combinacionesQueCuadran, depositosConDiaProbado, depositosYaCobrados, referenciaDeCorte,
   type CorteKepler, type DepositoTerminal, type EntradaDepositosTerminal, type TurnoArqueo,
 } from './detector';
 
@@ -219,5 +219,62 @@ describe('[CB.102] depósitos de terminal con día probado por el banco y el POS
   it('la referencia del corte es la que Kepler escribe en kdm1.c11: sin ceros a la izquierda', () => {
     expect(referenciaDeCorte('02', '0314')).toBe('Caja 2-314');
     expect(referenciaDeCorte(4, 86)).toBe('Caja 4-86');
+  });
+});
+
+/**
+ * `[CB.102.2]` El candado del lado del detector: un depósito que la tienda ya cobró en Kepler no se vuelve a cobrar. El
+ * predicado es el de la comisión (`esSuDeposito`), con la tolerancia del candado ($1, ±7 días) medida en noviembre: con
+ * la de la comisión no veía 22 de 695 cobros de la tienda y escribía 2 cobros dobles.
+ */
+describe('[CB.102.2] los depósitos que la tienda ya cobró', () => {
+  const ua5 = (fecha: string, importe: number, cuenta = '9001') => ({ cuenta, importe, fecha });
+
+  it('CONTROL: los casos medidos que la regla de la comisión no veía (94 centavos menos, 5 días después) se marcan', () => {
+    const d = dep('2026-11-11', 900.25);
+    expect([...depositosYaCobrados([d], [ua5('2026-11-11', 899.31)])]).toEqual([d.id]);
+    expect([...depositosYaCobrados([d], [ua5('2026-11-16', 900.25)])]).toEqual([d.id]);
+  });
+
+  it('los bordes: $1.00 y 7 días sí; $1.01 y 8 días no; otra cuenta nunca', () => {
+    const d = dep('2026-11-11', 900.25);
+    expect(depositosYaCobrados([d], [ua5('2026-11-11', 901.25)]).size).toBe(1);
+    expect(depositosYaCobrados([d], [ua5('2026-11-18', 900.25)]).size).toBe(1);
+    expect(depositosYaCobrados([d], [ua5('2026-11-04', 900.25)]).size).toBe(1);
+    expect(depositosYaCobrados([d], [ua5('2026-11-11', 901.26)]).size).toBe(0);
+    expect(depositosYaCobrados([d], [ua5('2026-11-19', 900.25)]).size).toBe(0);
+    expect(depositosYaCobrados([d], [ua5('2026-11-11', 900.25, '9002')]).size).toBe(0);
+  });
+
+  it('⛔ conservador: un U-A-5 que casa con dos depósitos marca a los dos', () => {
+    const a = dep('2026-11-11', 500);
+    const b = dep('2026-11-12', 500.05);
+    expect([...depositosYaCobrados([a, b], [ua5('2026-11-12', 500)])].sort()).toEqual([a.id, b.id].sort());
+  });
+
+  it('⭐ la frontera: es el predicado de la comisión con la tolerancia del candado, no una copia', () => {
+    const d = dep('2026-11-11', 900.25);
+    for (const u of [ua5('2026-11-14', 900.35), ua5('2026-11-11', 901.26), ua5('2026-11-19', 900.25), ua5('2026-11-11', 900.25, '9002'), ua5('2026-11-16', 899.31)]) {
+      expect(depositosYaCobrados([d], [u]).has(d.id)).toBe(esSuDeposito(u, d, TOLERANCIA_CANDADO));
+    }
+  });
+
+  it('⭐ dos calibraciones: a 50 centavos el U-A-5 es «su depósito» para el candado y NO para la comisión', () => {
+    const d = dep('2026-11-11', 900.25);
+    const u = ua5('2026-11-11', 899.75);
+    expect(esSuDeposito(u, d, TOLERANCIA_CANDADO)).toBe(true);
+    expect(esSuDeposito(u, d)).toBe(false);                      // la comisión se queda en 10 ¢ ([CB.62.45])
+    expect(esSuDeposito(u, d, TOLERANCIA_COMISION)).toBe(false);
+  });
+
+  it('de punta a punta: el día con un depósito ya cobrado cede entero', () => {
+    const { credito, debito, turnos, cortes } = diaDeControl();
+    const cobrados = depositosYaCobrados([credito, debito], [ua5('2026-11-12', debito.importe)]);
+    const r = depositosConDiaProbado(entrada({ depositos: [credito, debito], turnos, cortes, cobrados }));
+    expect(r.cobros).toEqual([]);
+    expect(r.detenidos.map((x) => x.motivo)).toEqual(['la_tienda_ya_lo_tecleo']);
+    // el control: sin el U-A-5, el mismo día se cobra
+    const sin = depositosConDiaProbado(entrada({ depositos: [credito, debito], turnos, cortes, cobrados: depositosYaCobrados([credito, debito], []) }));
+    expect(sin.cobros).toHaveLength(2);
   });
 });
