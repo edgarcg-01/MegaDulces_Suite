@@ -66,8 +66,15 @@ async function sembrarResponsables(k, tenant) {
   await k.transaction(async (trx) => {
     await trx.raw(`SET LOCAL session_replication_role = replica`);
     for (const [id, puesto] of [[U1, 'jefe_finanzas_prueba'], [U2, 'tesoreria_prueba']]) {
-      await trx.raw(`INSERT INTO identity.users (id, tenant_id, username, role_name, activo, kind, position_code, created_at, updated_at)
-        VALUES (?, ?, ?, 'e7_prueba', true, 'interno', ?, now(), now())`, [id, tenant, `e7_${id.slice(0, 8)}`, puesto]);
+      // ⛔ `status = 'invited'` no es decorativo: `identity.users` exige
+      //    `password_hash IS NOT NULL OR kind = 'servicio' OR status IN ('invited','terminated')`
+      //    (CHECK `users_hash_solo_falta_si_corresponde`). Un firmante de prueba nunca fija una
+      //    clave, así que toma la salida que la propia restricción prevé para eso, en vez de
+      //    meter un hash falso al repo. Sigue siendo `kind='interno'` y `activo=true`, que es lo
+      //    que miran `cashbook._firma_de_caja` y `cashbook.dueno_de` — ninguna de las dos lee
+      //    `status`. Si alguna lo empieza a leer, esta prueba se pone roja, que es lo correcto.
+      await trx.raw(`INSERT INTO identity.users (id, tenant_id, username, role_name, activo, kind, status, position_code, created_at, updated_at)
+        VALUES (?, ?, ?, 'e7_prueba', true, 'interno', 'invited', ?, now(), now())`, [id, tenant, `e7_${id.slice(0, 8)}`, puesto]);
     }
     for (const [puesto, clave] of [['jefe_finanzas_prueba', 'finanzas.hallazgos'], ['tesoreria_prueba', 'finanzas.caja'],
       ['tesoreria_prueba', 'finanzas.caja_firma']]) {
