@@ -341,6 +341,28 @@ const SVC_AUTOLLENADO_ID = '00000000-0000-0000-0000-0000000ca11e';
 const COLA_GASTOS_MAX = 500;
 
 /**
+ * ⭐⭐ `[CG.149]` **Desde cuándo un gasto de la Suite salta al frente de la cola.**
+ *
+ * Edgar, 2026-12-05: *«sólo de el 1ro de dic para acá»*.
+ *
+ * ── Por qué hay una fecha y no «todos» ──────────────────────────────────────────────────────
+ * Nuestro escritor de gastos a Kepler vive desde el **2026-11-19**, pero su arranque fue un goteo
+ * de pruebas: medido el 2026-12-05, los primeros once días dejaron **17 documentos** (1, 2, 3, 1,
+ * 2, 1, 7 por día) contra **151 del 1-dic en adelante** (18, 14, 31, 75, 13). El flujo real
+ * empieza en diciembre; lo de noviembre es ensayo, y ponerlo al frente de la cola de pago sería
+ * darle prioridad a documentos de prueba sobre deuda verdadera.
+ *
+ * ⛔ **Se compara contra `kepler_expense_at` —cuándo lo escribimos NOSOTROS— y no contra la fecha
+ * del gasto ni la del documento en Kepler.** La pregunta que contesta la marca es «¿esto nació en
+ * la Suite, en el flujo nuevo?», y eso lo fija el acto de escribirlo, no cuándo se gastó el
+ * dinero: un comprobante retroactivo que capturamos ayer es nuestro igual.
+ *
+ * ⚠️ Es una fecha de corte, no una ventana móvil: no caduca sola. El día que noviembre deje de
+ * importar —o que haya que mover el corte— se cambia acá, con su medición al lado.
+ */
+const COLA_SUITE_DESDE = '2026-12-01';
+
+/**
  * `[CG.145]` Un renglón de la cola, tal como lo devuelve la consulta. Es el borde entre Postgres y
  * el código, así que se declara: ⛔ `numeric` llega como **string** por el driver (de ahí
  * `Number()` al armar el monto) y `date` llega como `Date`, no como texto.
@@ -354,6 +376,8 @@ interface FilaGastoPorPagar {
   beneficiario: string | null;
   concepto: string | null;
   solicitud: string | null;
+  /** `[CG.149]` `true` si el `XA1001` lo escribió NUESTRO escritor (`kepler_expense_folio`). */
+  de_la_suite?: boolean;
 }
 
 /**
@@ -2043,7 +2067,12 @@ export class CashLedgerService {
          * el tamaño de la página por el trabajo. `null` cuando hubo búsqueda: ahí `pagables` es
          * la red (cualquier documento, pagado o no), que es otra pregunta y no tiene este total.
          */
-        pagables_cola: colaGastos ? { total: colaGastos.total, monto: colaGastos.monto, dias: colaGastos.dias } : null,
+        pagables_cola: colaGastos
+          ? { total: colaGastos.total, monto: colaGastos.monto, dias: colaGastos.dias,
+              // `[CG.150]` El conteo y el MONTO de los de la Suite, para que el botón «Tu jornada»
+              // pueda nombrarlos sin tomar prestado el dinero de la cola entera.
+              de_la_suite: colaGastos.de_la_suite, monto_de_la_suite: colaGastos.monto_de_la_suite }
+          : null,
         /**
          * ⭐ `[CG.147]` El gasto en efectivo de las últimas 2 semanas que no está en este libro,
          * con su porqué. `null` cuando hubo búsqueda: ahí la pregunta es otra y un total parcial
@@ -2269,8 +2298,58 @@ export class CashLedgerService {
     // conteo que dijera «100» sería una lista topada haciéndose pasar por completa (`[CG.30]` ya
     // midió ese defecto en la otra bandeja: publicaba «31 de 100» teniendo 12,793).
     const tot = await trx.raw(CTE, [dias, tenantId]);
+    /**
+     * ⭐⭐ `[CG.149]` **Los gastos que nacieron en la Suite van ADELANTE.**
+     *
+     * Edgar, 2026-12-05: *«todos los gastos generados en suite y se pagan en efectivo no aparecen
+     * en la caja general»* → y, con el mecanismo ya medido, *«los de suite que salten al frente»*.
+     *
+     * ── El defecto, medido contra prod ese día ─────────────────────────────────────────────────
+     * La cola **no los escondía por un tope**: `COLA_GASTOS_MAX` es 500 y la cola tiene **345**, así
+     * que los **54** de la Suite SÍ venían en la respuesta. Los escondía el **orden**: con
+     * `ORDER BY m.c9::date ASC`, lo que la Suite acaba de escribir es por definición lo más nuevo y
+     * cae al fondo. Medido: su mejor posición era la **143 de 345**. Para alcanzar el gasto que
+     * acabás de autorizar había que pasar **142 renglones más viejos**.
+     *
+     * ⛔ Y por eso NO se arregla subiendo el tope ni volteando el orden entero: «del más viejo
+     * primero» es correcto para pagar una deuda y está puesto a propósito. Lo que cambia es que
+     * **la Suite sabe cuáles son suyos** —tiene el folio del `XA` que ella misma escribió— y eso
+     * es un criterio que la cola no tenía cómo conocer. El resto de la cola conserva su orden.
+     *
+     * ── La llave, y por qué DISTINCT ──────────────────────────────────────────────────────────
+     * `expense_proofs.kepler_expense_folio` es el `XA1001` que escribió **nuestro** escritor
+     * (vivo desde el 2026-11-19; 168 documentos al 2026-12-05). Va en un CTE con `DISTINCT` y se
+     * ata con `LEFT JOIN`: un `JOIN` pelado multiplicaría la cola si dos comprobantes llegaran a
+     * compartir folio, y una cola inflada se lee como más deuda de la que hay.
+     *
+     * ⭐ **Sólo del 1-dic en adelante** (`COLA_SUITE_DESDE`, pedido de Edgar el mismo día): el
+     * escritor arrancó el 19-nov pero sus primeros once días fueron 17 documentos de ensayo. Ver
+     * la constante para la medición que lo sostiene.
+     *
+     * ⭐⭐ **Y sólo los que se pagan en EFECTIVO** (Edgar, el mismo día: *«recuerda que sólo lo que
+     * se pague en efectivo»*). Es la corrección que hace honesto el salto: esta cola se paga desde
+     * la caja, y un gasto que la Suite marcó `transferencia` o `tarjeta` no sale de ahí. Medido el
+     * 2026-12-05 sobre los que saltaban al frente: **55 de 107 eran de efectivo** ($739,710.35 con
+     * impuestos) — los otros 52 eran **26 tarjeta · 21 transferencia · 4 cheque · 1 otro**, y le
+     * ganaban el lugar, en la cola del efectivo, a deuda que sí se paga con billetes.
+     *
+     * ⚠️ El filtro va sobre la marca de la Suite, **no sobre la cola**: el resto de los renglones
+     * sigue entrando como siempre (la cola nunca supo de `forma_pago`, y acotarla entera sería
+     * esconder deuda que hoy se ve). Lo que `forma_pago` decide es **quién salta**, no quién está.
+     *
+     * ⛔ El orden de los `?` es el del TEXTO, no el de la lógica: `tenant` → `desde` (los dos del
+     * CTE suite) → `dias` → `tenant` (NOT EXISTS) → `limit`. Un parámetro de más corre todos los
+     * demás de lugar y el filtro de tenant deja de ser el tenant — es la lección de `[CG.148]`.
+     */
     const rows = await trx.raw(`
-      WITH abiertos AS (
+      WITH suite AS (
+        SELECT DISTINCT btrim(p.sucursal) AS sucursal, btrim(p.kepler_expense_folio) AS folio
+          FROM finance.expense_proofs p
+         WHERE p.tenant_id = ? AND p.kepler_expense_folio IS NOT NULL
+           AND p.kepler_expense_at >= ?::date
+           AND p.forma_pago = 'efectivo'
+      ),
+      abiertos AS (
         SELECT x.sucursal, btrim(x.c6) AS folio, btrim(x.c2) AS acreedor, x.c20::numeric AS saldo
           FROM kepler_ods.kdxe x
          WHERE x.c3 = 'A' AND x.c4 = 10 AND x.c5 = 1 AND x.c20::numeric > 0
@@ -2279,19 +2358,21 @@ export class CashLedgerService {
              m.c9::date AS fecha,
              NULLIF(btrim(m.c32), '') AS beneficiario,
              NULLIF(btrim(m.c24), '') AS concepto,
-             btrim(m.c39) AS solicitud
+             btrim(m.c39) AS solicitud,
+             (s.folio IS NOT NULL) AS de_la_suite
         FROM abiertos a
         JOIN kepler_ods.kdm1 m
           ON m.sucursal = a.sucursal AND m.c2 = 'X' AND m.c3 = 'A' AND m.c4 = 10 AND m.c5 = 1
          AND btrim(m.c6) = a.folio AND btrim(m.c43) <> 'C'
+        LEFT JOIN suite s ON s.sucursal = a.sucursal AND s.folio = a.folio
        WHERE m.c9::date > current_date - ?::int
          AND NOT EXISTS (
            SELECT 1 FROM finance.cash_ledger l
             WHERE l.tenant_id = ? AND l.origen_tipo = 'gasto'
               AND l.origen_ref = a.sucursal || '|XA1001|' || a.folio
               AND l.deleted_at IS NULL AND l.estado <> 'cancelado')
-       ORDER BY m.c9::date ASC, a.saldo DESC
-       LIMIT ?`, [dias, tenantId, limit]);
+       ORDER BY (s.folio IS NOT NULL) DESC, m.c9::date ASC, a.saldo DESC
+       LIMIT ?`, [tenantId, COLA_SUITE_DESDE, dias, tenantId, limit]);
     // Misma forma que un pendiente de caja: la pantalla lo abre con el mismo `capturarDesde()`.
     const filas = (rows.rows as FilaGastoPorPagar[]).map((r) => ({
       origen_ref: `${r.sucursal}|XA1001|${r.folio}`,
@@ -2299,13 +2380,44 @@ export class CashLedgerService {
       sucursal: r.sucursal, doc_tipo: 'XA1001', folio: r.folio,
       fecha_valor: ymd(r.fecha) || '',
       beneficiario: r.beneficiario, concepto: r.concepto,
-      monto: Number(r.saldo), pagable_label: 'Gasto',
+      monto: Number(r.saldo),
+      // `[CG.149]` El rótulo DICE de dónde viene: quien paga ve de un vistazo cuáles nacieron
+      // adentro (y por eso saltaron al frente) y cuáles se capturaron directo en Kepler.
+      pagable_label: r.de_la_suite ? 'Gasto · Suite' : 'Gasto',
+      de_la_suite: !!r.de_la_suite,
       clave_banco: '', caja_nombre: null, entidad_code: r.acreedor, metodo: null,
       confirmable: false, kepler_cuenta: null, kepler_concepto: null,
       motivo: 'sin_cuenta' as const,
       motivo_texto: 'Gasto autorizado que sigue debiéndose: elige la cuenta contable y cuenta el efectivo que se entrega.',
     }));
-    return { filas, total: Number(tot.rows[0]?.n ?? 0), monto: Number(tot.rows[0]?.monto ?? 0), dias };
+    /**
+     * `[CG.149]` Cuántos de los que van al frente nacieron en la Suite. ⛔ Se cuenta sobre las
+     * filas DEVUELTAS, no sobre el universo: `tot` mide la cola entera y no sabe de esta marca,
+     * así que publicar su total acá diría un número que esta lista no sostiene.
+     */
+    const deLaSuite = filas.filter((f) => f.de_la_suite).length;
+    /**
+     * ⛔⛔ `[CG.150]` **El monto de la Suite se SUMA aparte, y por eso existe este campo.**
+     *
+     * `monto` es el de la cola ENTERA. Rotular «N de la Suite · $monto» con él publicaría el
+     * dinero de las 353 filas bajo el nombre de 65: medido el 2026-12-06, $2,802,167.17 contra $833,951.60, o sea 3.4 veces de más
+     * . Un monto que no es de lo que su
+     * rótulo nombra es la ley 0 del estándar rota, y acá además mueve a pagar lo que no toca.
+     *
+     * ⭐ **Con impuestos**, como `monto`: los dos salen del mismo `kdxe.c20`, que es el saldo
+     * abierto del cargo tal como Kepler lo lleva. La plantilla ya lo dice con esas palabras y
+     * este campo no cambia la base — si algún día cambiara, el rótulo cambia con él.
+     *
+     * ⚠️ Igual que `de_la_suite`, se mide sobre las filas DEVUELTAS y no sobre el universo: la
+     * consulta del total no conoce esta marca, y afirmar un universo que no se midió es lo que
+     * ADR-056 manda declarar en vez de rellenar.
+     */
+    const montoDeLaSuite = filas.filter((f) => f.de_la_suite)
+      .reduce((s, f) => s + Number(f.monto ?? 0), 0);
+    return {
+      filas, total: Number(tot.rows[0]?.n ?? 0), monto: Number(tot.rows[0]?.monto ?? 0), dias,
+      de_la_suite: deLaSuite, monto_de_la_suite: Number(montoDeLaSuite.toFixed(2)),
+    };
   }
 
   /**

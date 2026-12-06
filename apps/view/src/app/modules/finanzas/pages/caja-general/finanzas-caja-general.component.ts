@@ -2031,46 +2031,6 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
                por pagar y gastos que repiten sin cuenta declarada. Vivian pegados debajo del
                cuadre del dia, al mismo peso, y por eso el dia y el pendiente se leian igual. -->
           @if (seccionJornada() === 'pendientes') {
-      @if (pagables().length) {
-        <section class="cg-bandeja">
-          <header class="cg-bandeja-head">
-            <h2 class="fin-h2"><i class="pi pi-file" aria-hidden="true"></i> Gastos y órdenes de entrada</h2>
-            <span class="cg-bandeja-sp"></span>
-            <!-- ⛔ [CG.145] El rótulo dice CUÁL de las dos listas es. Decía siempre "que coinciden
-                 con la búsqueda", y desde que la cola se llena sin buscar eso seria falso con la
-                 lista a la vista (ley 0 del estandar: nada afirma lo que no es). -->
-            @if (searchPend()) {
-              <small class="fin-dim">{{ pagables().length }} documento(s) por pagar que coinciden con la búsqueda — aún no son movimientos de caja</small>
-            } @else if (colaGastos(); as c) {
-              <small class="fin-dim">{{ c.total }} gasto(s) autorizado(s) que siguen debiéndose · {{ money(c.monto) }} con impuestos · del más viejo primero
-                @if (c.total > pagables().length) { — se muestran los {{ pagables().length }} que llevan más esperando }
-                — aún no son movimientos de caja</small>
-            } @else {
-              <small class="fin-dim">{{ pagables().length }} gasto(s) autorizado(s) que siguen debiéndose, del más viejo primero — aún no son movimientos de caja</small>
-            }
-          </header>
-          <div class="cg-caos-list">
-            @for (g of pagables(); track g.origen_ref) {
-              <div class="cg-caos-row">
-                <span class="cg-caos-tag">{{ g.pagable_label }}</span>
-                <span class="mono">{{ g.folio }}</span>
-                <!-- La sucursal se NOMBRA (PM, 2026-10-22): la cola cruza las nueve plazas y "04"
-                     no le dice a nadie que es Yurecuaro. -->
-                <span class="fin-dim">{{ g.sucursal | sucursal }}</span>
-                <span class="fin-dim">{{ dmy(g.fecha_valor) }}
-                  @if (diasDeEspera(g.fecha_valor); as d) { <small class="fin-dim">· {{ d }} d</small> }
-                </span>
-                <span class="cg-caos-ref">{{ g.beneficiario || 'sin beneficiario' }}
-                  @if (g.concepto) { <small class="fin-dim">· {{ g.concepto }}</small> }
-                </span>
-                <span class="mono cg-caos-monto">{{ money(g.monto) }}</span>
-                <p-button label="Pagar en efectivo" icon="pi pi-wallet" size="small" [text]="true"
-                          (onClick)="capturarDesdePagable(g)"></p-button>
-              </div>
-            }
-          </div>
-        </section>
-      }
 
 
       <section class="cg-bandeja cg-rec">
@@ -2625,7 +2585,8 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
               <b>{{ ef.total }} gasto(s) · {{ money(ef.monto) }}</b> con impuestos
               — de {{ ef.universo }} autorizados en efectivo en los últimos {{ ef.dias }} días
               @if (efectivoMedido(); as m) {
-                · {{ m.porPagar }} esperan pago · {{ m.enElLibro }} ya capturados
+                · {{ m.porPagar }} esperan pago · {{ m.enElLibro + m.porSuPago }} ya capturados
+                @if (!m.ligaMedida) { · <span class="fin-hint-warn">sin medir si su pago ya esta aqui: el faltante puede estar de mas</span> }
               }
             </small>
             <p-button size="small" severity="secondary" [text]="true"
@@ -2651,7 +2612,7 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
                   <th scope="col">Beneficiario</th>
                   <th scope="col">Solicitud</th>
                   <th scope="col">Gasto en Kepler</th>
-                  <th scope="col" class="comm-num">Importe</th>
+                  <th scope="col" class="comm-num">Importe<br/>con impuestos</th>
                 </tr>
               </ng-template>
               <ng-template #body let-g>
@@ -3139,10 +3100,68 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
         }
       </section>
 
-      <!-- CG — Lo que el BUSCADOR encuentra FUERA del efectivo que inferimos: documentos POR PAGAR,
-           gastos (XA1001) y órdenes de entrada (XA2001). Aparecen SÓLO al buscar — la bandeja de
-           arriba es la cola de efectivo, y un documento por pagar todavía no es un movimiento de
-           caja. Reusa las clases de fila de la lista del cajero (mismos primitivos visuales). -->
+          <!-- ⭐⭐ [CG.150] LA COLA DE GASTOS VUELVE A LA PANTALLA, y este comentario huérfano era
+               la prueba de que su casa es ésta: describía una sección que ya no estaba debajo de él.
+               Edgar, 2026-12-05, al día siguiente de [CG.149]: «SIGUEN SIN SALIR EN CAJA GENERAL».
+               Y tenía razón, por una causa que [CG.149] no tocó. Medido ese día contra prod: los 83
+               gastos de la Suite SÍ estaban en la lista, en las posiciones 1 a 83 — pero la lista
+               entera vivía dentro de la ventana «Tu jornada», que arranca CERRADA
+               (jornadaAbierta = signal(false)), y en su TERCERA pestaña, que no es la que abre
+               (seccionJornada = signal('hoy')). Dos clics sobre una pantalla que no anunciaba que
+               la lista existía: el botón sólo publicaba cómo iba la jornada, y el contador de la
+               cola recién aparecía DESPUÉS del segundo clic.
+               ⛔⛔ La lección es de [CG.149] y es cara: se ordenó una lista sin medir si la pantalla
+               la MUESTRA. Un orden perfecto dentro de un cajón cerrado no ordena nada, y ninguna
+               compuerta puede verlo — ni ngc, ni check:pantalla, ni vitest tipan «esto se ve».
+               ⚠️ Lo que esto CUESTA, declarado: Edgar decidió en [CGA-A.63] que «el 95% de la
+               interfaz si no es el 100% tiene que ser el arqueo y los movimientos», y por eso la
+               reposición salió a un botón. Esta sección va en contra de esa línea; entra porque él
+               la pidió afuera el 2026-12-06 sabiéndolo. Si vuelve a estorbar, el camino de vuelta
+               es el botón de la barra, no la ventana. -->
+      @if (pagables().length) {
+        <section class="cg-bandeja">
+          <header class="cg-bandeja-head">
+            <h2 class="fin-h2"><i class="pi pi-file" aria-hidden="true"></i> Gastos y órdenes de entrada</h2>
+            <span class="cg-bandeja-sp"></span>
+            <!-- ⛔ [CG.145] El rótulo dice CUÁL de las dos listas es. Decía siempre "que coinciden
+                 con la búsqueda", y desde que la cola se llena sin buscar eso seria falso con la
+                 lista a la vista (ley 0 del estandar: nada afirma lo que no es). -->
+            @if (searchPend()) {
+              <small class="fin-dim">{{ pagables().length }} documento(s) por pagar que coinciden con la búsqueda — aún no son movimientos de caja</small>
+            } @else if (colaGastos(); as c) {
+              <!-- ⛔ [CG.149] El rótulo dice el orden REAL. Decía "del más viejo primero" y desde
+                   que los de la Suite saltan al frente eso seria falso con la lista a la vista. -->
+              <small class="fin-dim">{{ c.total }} gasto(s) autorizado(s) que siguen debiéndose · {{ money(c.monto) }} con impuestos
+                @if (c.de_la_suite) { · los {{ c.de_la_suite }} de la Suite en efectivo primero, después del más viejo }
+                @else { · del más viejo primero }
+                @if (c.total > pagables().length) { — se muestran los {{ pagables().length }} que llevan más esperando }
+                — aún no son movimientos de caja</small>
+            } @else {
+              <small class="fin-dim">{{ pagables().length }} gasto(s) autorizado(s) que siguen debiéndose, del más viejo primero — aún no son movimientos de caja</small>
+            }
+          </header>
+          <div class="cg-caos-list">
+            @for (g of pagables(); track g.origen_ref) {
+              <div class="cg-caos-row">
+                <span class="cg-caos-tag">{{ g.pagable_label }}</span>
+                <span class="mono">{{ g.folio }}</span>
+                <!-- La sucursal se NOMBRA (PM, 2026-10-22): la cola cruza las nueve plazas y "04"
+                     no le dice a nadie que es Yurecuaro. -->
+                <span class="fin-dim">{{ g.sucursal | sucursal }}</span>
+                <span class="fin-dim">{{ dmy(g.fecha_valor) }}
+                  @if (diasDeEspera(g.fecha_valor); as d) { <small class="fin-dim">· {{ d }} d</small> }
+                </span>
+                <span class="cg-caos-ref">{{ g.beneficiario || 'sin beneficiario' }}
+                  @if (g.concepto) { <small class="fin-dim">· {{ g.concepto }}</small> }
+                </span>
+                <span class="mono cg-caos-monto">{{ money(g.monto) }}</span>
+                <p-button label="Pagar en efectivo" icon="pi pi-wallet" size="small" [text]="true"
+                          (onClick)="capturarDesdePagable(g)"></p-button>
+              </div>
+            }
+          </div>
+        </section>
+      }
           </div>
           <!-- [CGA-A.63] La reposicion no pinta nada aca: su boton va en la barra y su tabla en una
                ventana encima. Vive en este apartado y no al final de .cg-app porque ese es una
@@ -5035,7 +5054,9 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
    * lo que cupo en la página (100). `null` = hubo búsqueda, o la API desplegada todavía no lo
    * manda; en los dos casos la pantalla dice lo que sabe y no inventa un total.
    */
-  colaGastos = signal<{ total: number; monto: number; dias: number } | null>(null);
+  // `[CG.149]` `de_la_suite`: cuántos de la cola nacieron en la Suite y por eso van al frente.
+  // Opcional porque una API anterior no lo manda, y ahí el rótulo no afirma un orden que no hay.
+  colaGastos = signal<{ total: number; monto: number; dias: number; de_la_suite?: number; monto_de_la_suite?: number } | null>(null);
 
   /**
    * CS.3.4 — El detector DENTRO de la captura: candidatos del cajero propuestos para ESTE gasto y
@@ -5285,11 +5306,14 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
    * `[CG.147]` El universo se publica junto al faltante: sin él, «187 gastos» no se puede recorrer
    * ni poner en escala. Los dos salen de la MISMA consulta (`por_estado` suma el universo entero).
    */
-  readonly efectivoMedido = computed<{ enElLibro: number; porPagar: number } | null>(() => {
+  readonly efectivoMedido = computed<{ enElLibro: number; porPagar: number; porSuPago: number; ligaMedida: boolean } | null>(() => {
     const e = this.efectivoFuera();
     if (!e) return null;
     return {
       enElLibro: e.por_estado?.['en_el_libro']?.n ?? 0,
+      // `[CG.148]` La puerta por la que de verdad entran: su pago ya esta en el libro.
+      porSuPago: e.por_estado?.['en_el_libro_por_su_pago']?.n ?? 0,
+      ligaMedida: e.liga_medida !== false,
       porPagar: e.por_estado?.['por_pagar']?.n ?? 0,
     };
   });
@@ -5850,10 +5874,17 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
    */
   readonly seccionesJornada = computed<SegOption[]>(() => {
     const rc = this.recurrentes();
-    // ⭐ `[CG.145]` El conteo del botón es el UNIVERSO de la cola, no lo que cupo en la página: la
-    // pantalla pide 100 y en 60 días hay cientos. Sin `colaGastos` (búsqueda, o API vieja) cuenta
-    // lo que tiene a la vista, que es lo único que puede afirmar.
-    const pend = (this.colaGastos()?.total ?? this.pagables().length) + (rc?.medido?.sin_regla ?? 0);
+    // ⛔⛔ `[CG.150]` **El conteo dice lo que la pestaña CONTIENE, y eso acaba de cambiar.**
+    //
+    // Hasta hoy sumaba el universo de la cola de gastos (`colaGastos().total`, cientos) porque la
+    // cola vivía acá dentro. Ahora la cola vive en la pantalla, así que esta pestaña tiene **sólo**
+    // los recurrentes sin cuenta declarada — y dejar la suma vieja publicaría «Pendientes 383»
+    // sobre una pestaña que muestra una docena. Un rótulo que promete un número y entrega otro es
+    // exactamente lo que la ley 0 del estándar prohíbe, y es lo que ya pasó en `[CG.30]`.
+    //
+    // ⚠️ `undefined` y no `0` cuando no se midió (ADR-056): un cero acá se lee «no hay nada que
+    // hacer», que es una afirmación que nadie hizo.
+    const pend = rc?.medido?.sin_regla;
     const movs = this.rows().length;
     /**
      * ⭐⭐ `[CG.128]` **«Movimientos» se separa del cuadre, y esto salió de MEDIR LA PANTALLA VIVA.**
@@ -7749,8 +7780,29 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
     const atrasadas = atr.length
       ? ` · ${atr.length === 1 ? 'una jornada' : `${atr.length} jornadas`} sin corte desde el ${diaCorto(atr[0].fecha)}`
       : '';
-    if (c) return `${trabajo} · corte ${c.folio} abierto, falta rendir cuentas${atrasadas}`;
-    return atr.length ? `${trabajo}${atrasadas}` : `${trabajo} · todavía no rendiste cuentas de esta jornada`;
+    /**
+     * ⭐ `[CG.150]` **El gasto en efectivo nacido en la Suite se NOMBRA acá**, pedido de Edgar el
+     * 2026-12-06 junto con sacar la lista a la pantalla.
+     *
+     * ⚠️ **Y repite lo que la sección de abajo ya dice** — él lo eligió sabiéndolo. La razón por
+     * la que vale la pena igual: este subtítulo es lo único que se lee **sin desplazarse**, y la
+     * sección quedó debajo de la cola de movimientos. Si algún día estorba, lo que sobra es esto,
+     * no la lista.
+     *
+     * ⛔ El monto sale de `monto_de_la_suite`, **no** de `monto`: aquél es el de la cola entera y
+     * acá nombraría 65 gastos con el dinero de 353 (medido el 2026-12-06: $833,951.60 contra $2,802,167.17 del
+     * total). Sin ese campo —API vieja— se dice el conteo y se calla el dinero, que es lo único
+     * que se puede afirmar.
+     */
+    const cg = this.colaGastos();
+    const gastos = cg?.de_la_suite
+      ? ` · ${n(cg.de_la_suite)} gasto(s) de la Suite en efectivo por pagar${
+          cg.monto_de_la_suite == null ? '' : ` · ${this.money(cg.monto_de_la_suite)} con impuestos`}`
+      : '';
+    if (c) return `${trabajo} · corte ${c.folio} abierto, falta rendir cuentas${atrasadas}${gastos}`;
+    return atr.length
+      ? `${trabajo}${atrasadas}${gastos}`
+      : `${trabajo} · todavía no rendiste cuentas de esta jornada${gastos}`;
   });
 
   /**

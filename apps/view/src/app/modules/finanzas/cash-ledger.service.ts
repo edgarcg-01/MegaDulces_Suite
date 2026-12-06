@@ -892,6 +892,12 @@ export interface GastoEfectivoFuera {
  */
 export interface EfectivoFueraDelLibro {
   dias: number;
+  /**
+   * `[CG.148]` `false` = esta base no tiene la vista que liga pago con gasto, asi que la segunda
+   * puerta NO se pudo mirar y el faltante esta SOBREESTIMADO. Opcional: una API anterior no lo
+   * manda, y ahi no se afirma ni lo uno ni lo otro.
+   */
+  liga_medida?: boolean;
   universo: number;
   universo_monto: number;
   por_estado: Record<string, { n: number; monto: number }>;
@@ -973,7 +979,8 @@ export interface PendientesResponse {
    * la pantalla pide 100 y en 60 días hay cientos. `null`/ausente cuando hubo búsqueda (ahí
    * `pagables` es la red de documentos, pagados o no) o cuando la API desplegada todavía no lo manda.
    */
-  pagables_cola?: { total: number; monto: number; dias: number } | null;
+  // `[CG.149]` `de_la_suite`: cuántos de los que van al frente nacieron en la Suite.
+  pagables_cola?: { total: number; monto: number; dias: number; de_la_suite?: number; monto_de_la_suite?: number } | null;
   limit: number;
   has_more: boolean;
   /**
