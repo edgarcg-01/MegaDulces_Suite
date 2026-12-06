@@ -11,15 +11,18 @@ OBJETIVO:  que cada depósito de terminal que el banco abona por la venta con ta
            como su cobro (U-A-5, aplicado al corte de caja de esa tienda) desde la Suite, conforme llega la descarga,
            sin que nadie lo teclee.
 MÉTRICA:   depósitos de terminal cuyo cobro escribió la Suite — HOY (noviembre de 2026, medido el 2026-12-06):
-           0 de 679 (≈ $6.9 M). 635 los tecleó a mano alguna de 7 personas en las tiendas, con 3 días de atraso
-           mediano (p80: 6); 44 (≈ $86 mil) siguen sin cobro.
+           0 de 743 (≈ $7.7 M). 695 los tecleó a mano alguna de 7 personas en las tiendas, con 3 días de atraso
+           mediano (p80: 6); 48 (≈ $95 mil) siguen sin cobro. (El primer corte decía 679: ver la corrección en §1.)
            → META: 100 % de los depósitos de terminal posteriores al encendido, escritos por la Suite el mismo día
            en que entra la descarga; 0 tecleados; 0 detenidos sin motivo y dueño a la vista.
 CAPA TOPE: C3
 ÁREA:      Finanzas (Tesorería) · Sucursales
 DUEÑO:     ⬜ falta (DDT3)
 CIERRE:    ⬜ falta (DDT3)
-ESTADO:    🔨 — abierto por Edgar el 2026-12-06 («sí, abre el frente 1 como anexo de CB»). C0 medido; C1–C3 ⬜
+ESTADO:    🔨 — abierto por Edgar el 2026-12-06 («sí, abre el frente 1 como anexo de CB»); iniciado el mismo día
+           («empújalo e inícialo»). C0: la huella, la caja y el CFDI medidos ✅; ⛔ la regla del corte REFUTADA
+           (`CB.101.4`): ni el banco ni el arqueo del POS dicen de qué día de venta es cada depósito. C1 no se abre
+           hasta que Edgar decida DDT5 (§5).
 ```
 
 ---
@@ -36,17 +39,24 @@ al 30 de noviembre; el SQL, en §9):
 
 | Hecho | Cifra | Fuente |
 |---|---|---|
-| El universo | **679 depósitos de terminal** («VENTAS DEBITO/CREDITO … TERMINALES», «VENTAS TDC INTER»), ≈ $6.9 M, en **3 cuentas BBVA** | `finance.bank_movements` (`sync_source='banco'`) |
-| Con cobro en Kepler | **635 (93.5 %)**, todos `U-A-5` «Cobro PUE»; 44 sin cobro (≈ $86 mil) | `finance.bank_recon_matches` |
-| La forma del cobro | **uno por depósito** (635 de 635), cliente `CONTADO` (`kdm1.c10`), serie `c5 = 1`, fecha del documento = día del banco (mediana 0 días), importe = el depósito en **618 de 635** (97.3 %), 0 cancelados | `kepler_ods.kdm1` |
-| A qué se aplica | **al corte de caja POS `U-D-23`** (`kdm5` → `D-23-1`) en 635 de 635; a **un solo corte en 587** (92.4 %), a 3 como máximo, 1.09 en promedio; aplicado completo en 618 | `analytics.kepler_kdm5_vigente` |
-| ¿El corte ya existe cuando llega el depósito? | **sí en 684 de 690 aplicaciones (99.1 %)**; el corte es del día anterior al depósito (mediana 1 día, p90 3) | `kdm1` del corte (`c9`, `c68`) |
+| El universo | **743 depósitos de terminal**, ≈ $7.7 M, en **4 cuentas: 3 de BBVA y 1 de Banorte** (crédito, débito, internacional, AMEX nacional e internacional), con la regla que ya usa la Suite (`depositoDeTarjeta`, `[CB.62.9]`) | `finance.bank_movements` (`sync_source='banco'`) |
+| Con cobro en Kepler | **695 (93.5 %)**, todos `U-A-5` «Cobro PUE»; 48 sin cobro (≈ $95 mil) | `finance.bank_recon_matches` |
+| La forma del cobro | **uno por depósito** (695 de 695), cliente `CONTADO` (`kdm1.c10`), serie `c5 = 1`, fecha del documento = día del banco (mediana 0 días), importe = el depósito a ±10 centavos en **677 de 695** y a menos de un peso en los 18 restantes, 0 cancelados | `kepler_ods.kdm1` |
+| A qué se aplica | **al corte de caja POS `U-D-23`** (`kdm5` → `D-23-1`) en 695 de 695; a **un solo corte en 644** (92.7 %), a 3 como máximo | `analytics.kepler_kdm5_vigente` |
+| ¿El corte ya existe cuando llega el depósito? | **sí en 746 de 753 aplicaciones (99.1 %)**; el corte es de 1 a 4 días antes del depósito en el 98.7 % | `kdm1` del corte (`c9`, `c68`) |
 | Quién lo teclea | **7 capturistas de Kepler en las tiendas** (`kdm1.c67`); la Suite, 0 | `kdm1.c67` |
 | Con qué atraso | mediana **3 días**, p80 **6**, entre el abono del banco y la captura | `kdm1.c68 − día del banco` |
 | El concepto | **texto libre, una forma por tienda** («VENTA DE TARJETA DEL DIA dd/mm/aa …», «DEPOSITO TARJETAS BBVA … VTA dd/mm/aaaa», «VTA DEL dd-mm-aa»…): el día de venta sólo vive ahí | `kdm1.c24` |
 | De qué tienda es cada terminal | **ya es un hecho de la Suite**: 10 terminales, cada una con una sola sucursal; 662 de 662 aciertos dejando fuera el caso que se juzga, contra 14.5 % de la terminal de al lado (placebo) | `[CB.62.33]`, `terminalesConocidas` (medido el 2026-12-04) |
 
-**Lo que cuesta hoy.** Siete personas en las tiendas teclean ~630 cobros al mes que la Suite ya puede derivar, y
+> ⛔ **Corrección del 2026-12-06, al iniciar el frente.** El primer corte de este análisis buscó los depósitos con un
+> `LIKE` sobre el concepto («TERMINALES», «VENTAS TDC/DEBITO/CREDITO») y contó **679 en 3 cuentas BBVA**. Con la regla
+> que ya usa la Suite son **743 en 4 cuentas**: el `LIKE` no veía los **40 depósitos de Banorte** (su concepto es el
+> nombre del comercio y la afiliación, «… 08991964D») ni los **24 de AMEX**. La frase de §3 «los 679 son de 3 cuentas
+> BBVA» era falsa y se corrigió. La lección es la de siempre: **el instrumento del primer corte no era el del
+> sistema**; se mide con la regla que el detector va a usar.
+
+**Lo que cuesta hoy.** Siete personas en las tiendas teclean ~700 cobros al mes que la Suite ya puede derivar, y
 el corte de caja de la tienda se queda «sin cobro» 3 días en promedio (6 en el peor 20 %). Mientras tanto, la
 conciliación del banco, el Cuadre y el motor de comisiones esperan a esa captura: el motor de comisiones, sin el
 `U-A-5`, no sabe el día de venta y tiene que escribir el gasto con la fecha del cargo («CARGO» en vez de «VTA»).
@@ -77,10 +87,31 @@ Lo que cambia para la terminal: tipo **5** en vez de 7, cliente **`CONTADO`**, l
 `D-23-1`** en vez de a una factura `U-D-8`, la fecha es **la del depósito** (como ya hace), y el concepto lo pone la
 Suite, **uniforme**, con el día del corte que se cobra (un hecho de Kepler, no el texto libre de hoy).
 
-⚠️ **Una diferencia que puede jugar a favor, NO MEDIDA todavía:** el `U-A-7` necesita complemento de pago y la Suite
-**no puede timbrar** (`CC.26`: lo hace el programa `FE4Cobro`). El `U-A-5` es «Cobro **PUE**» (pago en una sola
-exhibición), y un pago PUE no lleva complemento. Si se confirma (`[CB.101.3]`), este frente no hereda esa obligación
-abierta; si no, se decide antes de escribir (DDT4).
+✅ **La diferencia que juega a favor, MEDIDA (`[CB.101.3]`):** el `U-A-7` necesita complemento de pago y la Suite
+**no puede timbrar** (`CC.26`: lo hace el programa `FE4Cobro`). El `U-A-5` es «Cobro **PUE**» y **no deja ningún
+CFDI**: en las 8 sucursales, `kdfe33m1` sólo tiene fichas de `U-A-7` y `U-A-21`, y `kdfe33pagm1` sólo la serie
+`UA0701`; de los 695 cobros de terminal de noviembre, **0** tienen ficha. Este frente **no hereda** la obligación
+abierta del timbre, y DDT4 queda sin objeto.
+
+**La huella completa de un `U-A-5` de terminal (`[CB.101.1]`)**, medida sobre los 695 de noviembre, con el `U-A-7`
+como control (1,023 de las mismas sucursales). Kepler no tiene disparadores: esto es lo que el escritor tiene que mover.
+
+| Tabla | Qué deja | Medido |
+|---|---|---|
+| `kdm1` | el documento: cliente `CONTADO`, `c31 = 'Cob'`, `c43 = 'N'`, `c16 = c42` = importe, `c11` la referencia (la tienda escribe «TARJETA»), `c12` la caja, `c45` la cuenta de tesorería, `c24` el concepto; **sin IVA** (`c81`, `c82`, `c84` vacíos en 695 de 695, contra ~70 % llenos en el `U-A-7`) | 183 de 200 columnas son iguales en todos; `c32`–`c35` (el domicilio del cliente `CONTADO`) y `c45` son fijas **por terminal**; cambian de documento a documento: folio, fechas y hora, `c11`, `c12`, importe, concepto y capturista |
+| `kdue` | **un** renglón de abono: cliente `CONTADO`, `c18` = la caja, `c22` = la cuenta, `c11 = c17` = importe, `c16` = `kdm1.c11`, `c7` = `kdm1.c9` | 695 de 695 |
+| `kdm5` | **una aplicación por corte**: cargo `D-23-1`, `c12 = c13`, y `c14` = **la referencia del corte** («Caja k-f», que es el `kdm1.c11` del corte) | 753 renglones; `c14` = referencia del corte en 3,826 de 3,826 aplicaciones a cortes |
+| póliza `kdc2AAMM` | tipo `I`, en la tabla del mes del documento, fecha = `kdm1.c9`: **un cargo a `102` por el total y un abono a `115` POR CADA CORTE**; `c6` el nombre del cliente, `c7` = `kdm1.c11`, `c14` la sucursal, `c23 = 'T'` | 695 de 695 cuadran; 753 abonos `115` = 753 aplicaciones |
+| `kdc126` | **sí lo mueve**: cargo de la `102` y abono de la `115` del mes, en los dos juegos | en las 9 sucursales, el acumulado de noviembre iguala a la póliza al centavo **sólo si se cuentan los `U-A-5`**; las caras que el `U-A-5` no toca cuadran sin ellos (control) |
+| `kdfe33m1` / `kdfe33pagm1` | **nada** | ver arriba |
+
+**Lo que cambia contra el escritor de `[CC.33]`**, y por eso se generaliza en vez de copiarlo: (1) la póliza lleva
+**un abono `115` por corte**, no uno por el total; (2) **`kdc126` se mueve** —y el escritor de `[CC.33]` **no lo hace**:
+hallazgo aparte, `[CC.36]`, latente porque la Suite no ha escrito ningún cobro (0 con capturista `SUITE` desde
+septiembre); (3) no hay quinta tabla; (4) la plantilla es **el cobro anterior de la misma terminal**, de donde salen la
+caja, la cuenta y el domicilio sin inventarlos (`[CB.101.2]`: **una sola caja y una sola cuenta por terminal** en las
+10; los 2 casos que parecían romperlo eran casamientos de la conciliación por coincidencia de importe, p. ej. un
+depósito del 4-nov ligado a un cobro «VTA DEL 08-11»); (5) `kdm5.c14` lleva la referencia del corte.
 
 ### 2.2 Qué corte cobra cada depósito: una regla que se mide contra lo que ya hicieron las personas
 
@@ -90,10 +121,42 @@ banco − 3 y el día del banco, del más viejo al más nuevo, hasta cubrir el i
 no se escribe y se dice por qué*.
 
 ⛔ **No se adopta por parecer razonable: se adopta si reproduce la elección humana.** Criterio de `[CB.101.4]`: sobre
-los 635 cobros de noviembre, **≥ 98 % con el mismo corte y el mismo importe** que tecleó la tienda, y la misma regla
+los cobros de noviembre, **≥ 98 % con el mismo corte y el mismo importe** que tecleó la tienda, y la misma regla
 con los cortes de **otra** tienda (placebo) muy por debajo. Lo que la regla no resuelva queda **detenido con su
 motivo**, nunca escrito contra el corte equivocado: no encontrarlo deja el día visible; escribirlo mal es un error
 silencioso (la lección de `[CB.62.45]`).
+
+#### ⛔ Resultado (2026-12-06): la regla candidata NO pasa, y ninguna regla con los datos de hoy puede pasar
+
+| Lo que se probó | Resultado |
+|---|---|
+| La regla candidata (el corte con saldo más **viejo** de la ventana) | mismo día que la persona en **0.6 a 15 %** según la ventana: refutada |
+| La mejor regla simple (el corte con saldo más **reciente** hacia atrás) | **60.7 %** el mismo día, y el placebo da lo mismo: es sólo «el día anterior», no información |
+| La misma, por corte (caja) | **25 %** como máximo |
+| ¿El día de la persona cae en la ventana `[banco − 4, banco − 1]`? | sí, **98.7 %** |
+
+**Por qué no hay regla:**
+
+1. **La persona sí sabe el día de venta, y lo escribe.** En 616 de 676 cobros con fecha en el concepto («VTA DEL
+   08-11-26»), el corte que elige es exactamente de ese día; en 660 (97.6 %), ese día está entre sus cortes. Lo saca
+   del comprobante de la terminal, que la Suite no tiene.
+2. **El banco no lo dice.** La línea del depósito trae la terminal y la clase de tarjeta, y nada más: ni fecha de
+   venta ni lote (revisados todos los campos de la descarga).
+3. **El orden tampoco lo dice.** Un mismo día de venta llega partido en varios depósitos (244 de 676 comparten día con
+   otro de su misma terminal y clase), y un mismo día de banco trae de 2 a 23 depósitos de una tienda.
+4. **El arqueo del POS tampoco alcanza.** `kepler_ods.kdpv_folio_caja` (por caja y turno, ligado al corte por
+   «Caja k-f» en 1,542 de 1,542) trae la venta con tarjeta: `c16` es **crédito** y `c17` es **débito** —cada clase
+   casa sólo con su columna, y el placebo con otra tienda da 0, así que el significado está probado (el importer
+   viejo llamaba «transferencia» a `c17`: era falso)—. Pero el depósito iguala al arqueo de un día, o de una racha de
+   días, **sólo en 12 a 16 %**: el lote de la terminal no cierra a la medianoche.
+5. **Y la caja que elige la persona es arbitraria.** Aplica el depósito de toda la tienda a **una** caja cualquiera
+   del día (por tamaño: la mayor 289 veces, la segunda 263, la tercera 125); sólo en 5 de 335 cortes la tarjeta
+   aplicada coincide con la tarjeta de esa caja en el arqueo. **Hoy el saldo de un corte por caja no dice si esa caja
+   cuadró**: un hallazgo para Cortes/Sucursales, aparte de este frente.
+
+**Lo que esto decide.** Copiar la elección humana no es posible —su caja es arbitraria y su día sale de un papel que
+la Suite no ve—, y **aplicar por convención sería afirmar en Kepler algo que nadie midió**: que el depósito del lunes
+pagó el corte del domingo cuando quizá fue el del viernes. Por eso C1 no se abre hasta DDT5 (§5).
 
 ### 2.3 Los candados: la Suite cede ante un hecho, y después del encendido nadie más escribe
 
@@ -126,8 +189,9 @@ Mientras las tiendas sigan tecleando, puede haber dos cobros del mismo depósito
 - **Timbrar** y **cancelar** un cobro: los dos son actos del programa de Kepler (`CC.26`).
 - **Cortes de camioneta** (también `U-D-23`, en las rutas): este frente sólo cobra cortes de la sucursal de la
   terminal.
-- **Terminales de otros bancos**: en noviembre los 679 depósitos son de 3 cuentas BBVA. Una terminal nueva entra sola
-  cuando junta su evidencia (`EVIDENCIA_MINIMA_TERMINAL`, `[CB.62.33]`).
+- **Terminales que la Suite todavía no conoce**: en noviembre los 743 depósitos son de 4 cuentas (3 de BBVA y 1 de
+  Banorte, que **sí entra**: 40 depósitos de la 08). Una terminal nueva entra sola cuando junta su evidencia
+  (`EVIDENCIA_MINIMA_TERMINAL`, `[CB.62.33]`).
 
 ---
 
@@ -137,10 +201,10 @@ Mientras las tiendas sigan tecleando, puede haber dos cobros del mismo depósito
 | # | Item | Estado | Verificado contra |
 |---|---|---|---|
 | CB.101 | El universo, la forma del cobro, a qué se aplica, quién y con qué atraso (§1) | ✅ 2026-12-06 | la descarga contra `kdm1`/`kdm5` vigente, noviembre |
-| CB.101.1 | **La huella completa de un `U-A-5` de terminal**: qué tablas deja Kepler al capturarlo (`kdm1`, `kdue`, `kdm5`, póliza, ¿`kdc126`?, ¿saldo de bancos?), clonada de cobros reales, igual que `CC.25`. ⛔ Kepler no tiene disparadores: lo que mueve el programa lo tiene que mover el escritor | ⬜ | un cobro real de terminal, fila por fila, y su diferencia contra el `U-A-7` |
-| CB.101.2 | **La caja (`kdm1.c12`) y la cuenta de tesorería (`c45`) de cada terminal**, derivadas del cobro anterior de la misma terminal (como `CC.33`: la caja no se inventa; sin precedente, se niega) | ⬜ | los 635 cobros de noviembre: ¿una sola caja y una sola cuenta por terminal? |
-| CB.101.3 | **¿El `U-A-5` lleva CFDI o complemento?** (`kdfe33m1`) — decide si hereda el «no timbra» | ⬜ | los `U-A-5` de terminal de una sucursal en el Kepler de la sucursal |
-| CB.101.4 | **La regla del corte** (§2.2) | ⬜ | ≥ 98 % igual a la elección humana en los 635 de noviembre; placebo con otra tienda |
+| CB.101.1 | **La huella completa de un `U-A-5` de terminal**: `kdm1` + `kdue` + `kdm5` (una por corte) + póliza `I` (`102` cargo, un `115` abono por corte) + **`kdc126`** (cargo `102` y abono `115` del mes, los dos juegos); ningún CFDI (§2.1) | ✅ 2026-12-06 | los 695 de noviembre, tabla por tabla, contra el `U-A-7` (1,023); `kdc126` con control en 9 de 9 sucursales. ⚠️ Leído del ODS: el ensayo con `ROLLBACK` de `CB.103` lo verifica contra el Kepler vivo |
+| CB.101.2 | **La caja (`kdm1.c12`) y la cuenta de tesorería (`c45`) de cada terminal** | ✅ 2026-12-06 | **una sola caja y una sola cuenta por terminal** en las 10 (8 sucursales; la 08 tiene una BBVA y dos de Banorte, crédito y débito) |
+| CB.101.3 | **¿El `U-A-5` lleva CFDI o complemento?** | ✅ 2026-12-06 | **no**: 0 de 695 con ficha; `kdfe33m1` sólo tiene `U-A-7`/`U-A-21` y `kdfe33pagm1` sólo `UA0701`, en las 8 sucursales. DDT4 sin objeto |
+| CB.101.4 | **La regla del corte** (§2.2) | ⚠️ refutada · espera DDT5 | la candidata da 0.6–15 % el mismo día; la mejor, 60.7 % (= el día anterior, el placebo igual); por caja, 25 %. El día de venta lo sabe sólo la tienda (lo escribe en el concepto: 97.6 %) |
 
 ⛔ Sin importer: todo se lee del ODS y de la descarga. Unidad: pesos con impuestos (el depósito es lo que la tienda
 cobró con tarjeta; lo que se guarda conserva la base de Kepler).
@@ -148,8 +212,8 @@ cobró con tarjeta; lo que se guarda conserva la base de Kepler).
 ### C1 · Dominio
 | # | Item | Estado | Prueba que lo ejerce |
 |---|---|---|---|
-| CB.102 | **El detector**, puro: de la descarga, cada depósito de terminal → tienda, corte(s) e importes, o motivo. Reusa `terminalesConocidas` y `HOLGURA_DEPOSITO` de `[CB.62]` (una regla, no una copia) | ⬜ | noviembre completo como control: reproduce `CB.101.4`; mutantes en rojo |
-| CB.102.1 | **El armador, generalizado**: `cobro.armador.ts` acepta tipo 5, cliente `CONTADO` y aplicación a `D-23-1`; concepto uniforme con el día del corte. Sin armador nuevo (ADR-056) | ⬜ | las pruebas de `[CC.33]` siguen verdes + las nuevas del tipo 5 |
+| CB.102 | **El detector**, puro: de la descarga, cada depósito de terminal → tienda, corte(s) e importes, o motivo. Reusa `depositoDeTarjeta`, `terminalesConocidas` y `HOLGURA_DEPOSITO` de `[CB.62]` (una regla, no una copia). ⛔ La parte «qué corte» depende de DDT5 | ⬜ espera DDT5 | noviembre completo como control: reproduce la regla que salga de DDT5; mutantes en rojo |
+| CB.102.1 | **El armador, generalizado**: `cobro.armador.ts` acepta tipo 5, cliente `CONTADO`, aplicación a `D-23-1` con `kdm5.c14` = referencia del corte, **un abono `115` por corte** y **los movimientos de `kdc126`** (`movimientosKdc126` de `libs/platform-core`, el mismo de traspasos y pagos). Sin armador nuevo (ADR-056); arregla de paso `[CC.36]` | ⬜ | las pruebas de `[CC.33]` siguen verdes + las nuevas del tipo 5 + una que exige `kdc126` en los dos tipos |
 | CB.102.2 | **Los candados** (§2.3): cede ante el cobro ya capturado; lo escrito no cede ante una conjetura | ⬜ | casos de noviembre con cobro humano: 0 escrituras |
 
 ### C2 · API y escritura
@@ -175,7 +239,8 @@ revisión del plan» al final de este documento.
 | **DDT1** | **Las tiendas dejan de capturar el cobro de la terminal**: la Suite es la única que lo escribe, sin botón, desde el encendido de cada tienda | Edgar (personas y proceso) | **Sí.** Antes del encendido, la Suite cede ante lo que la tienda ya tecleó; después, lo tecleado se lista como anomalía | ⬜ |
 | **DDT2** | **Encender la escritura en prod**, tienda por tienda, empezando por un canario | Edgar (escribe en Kepler) | La tienda que `CB.101.4` muestre con más depósitos a un solo corte y cero ambigüedad | ⬜ |
 | **DDT3** | **Dueño y fecha de cierre** del frente | Edgar | — | ⬜ |
-| DDT4 | Si `CB.101.3` muestra que el `U-A-5` sí lleva complemento: ¿se escribe y se timbra por el camino de Kepler, como `[CC.33]`? | Edgar, sólo si aplica | Se plantea con la medición | ⬜ condicional |
+| DDT4 | Si `CB.101.3` muestra que el `U-A-5` sí lleva complemento: ¿se escribe y se timbra por el camino de Kepler, como `[CC.33]`? | Edgar, sólo si aplica | — | ✅ **sin objeto**: el `U-A-5` no lleva CFDI (`CB.101.3`) |
+| **DDT5** | **¿Con qué se decide a qué corte va cada depósito?** Ni el banco ni el arqueo del POS dicen de qué día de venta es (`CB.101.4`); sólo la tienda lo sabe, por el comprobante de la terminal. Tres caminos: **(a)** pedir al banco el detalle de liquidaciones de cada terminal (BBVA y Banorte), que suele decir qué días de venta liquida cada abono — ⚠️ NO MEDIDO: no se sabe si nuestras cuentas lo tienen ni en qué formato; si existe, la regla deja de adivinar y el frente queda como se planeó · **(b)** convención: el corte con saldo más reciente hacia atrás — cubre el 100 % y coincide con el día de la tienda en el 61 %; el cobro se escribe solo, pero la aplicación afirma en Kepler un día que nadie midió, y el motor de comisiones pierde el día de venta (escribiría «CARGO») · **(c)** la Suite arma el cobro y la tienda sólo dice el día, con un toque y sin teclear en Kepler: conserva el dato que sólo ella tiene | Edgar (pedido al banco; qué afirma Kepler de cada corte) | **(a)**, porque es la única que trae un hecho; mientras llega, nada se escribe. Si el banco no lo da, **(c)** antes que (b) | ⬜ |
 | — | Reusar el escritor de `[CC.33]`, el detector de terminales de `[CB.62.33]` y la tolerancia de `[CB.62.45]`; concepto uniforme; oyente en vez de reloj | Claude (diseño y proceso) | Decidido aquí, por ADR-056 | ✅ |
 
 ---
@@ -187,8 +252,11 @@ revisión del plan» al final de este documento.
 | **Dos cobros del mismo depósito** (tienda + Suite): el corte queda sobrecobrado | Claude | La tienda sigue tecleando | El candado de §2.3 y DDT1 |
 | **Falta una tabla en la huella**: el cobro existe y un saldo de Kepler no se movió | Claude | Kepler no tiene disparadores | `CB.101.1` y la verificación del efecto en `CB.103` |
 | **El corte todavía no existe** (6 de 690 en noviembre) | — | La tienda no ha cerrado su corte | Se queda detenido con su motivo y se reintenta con `next_at`; nunca se escribe contra otro corte |
-| **Un depósito que cubre varios cortes** (fines de semana, hasta 3) | Claude | La terminal liquida días juntos | La regla medida de `CB.101.4`; si es ambigua, no escribe |
-| **El complemento de pago**, si el `U-A-5` lo lleva | Edgar (DDT4) | La Suite no puede timbrar (`CC.26`) | `CB.101.3` |
+| ⛔ **El día de venta de cada depósito no está en ningún dato de la Suite** | Edgar (DDT5) | El banco no lo publica en la descarga, el lote de la terminal no cierra a la medianoche y la tienda lo saca de su comprobante | DDT5; hasta entonces no se escribe |
+| **Un depósito que cubre varios cortes** (fines de semana, hasta 3) | Claude | La terminal liquida días juntos, y un día llega partido en varios depósitos | Sale con DDT5 |
+| **El escritor de cobros de `[CC.33]` no mueve `kdc126`** (`[CC.36]`) | Claude | Se armó antes de que `kdc126` se decodificara en pagos y traspasos | Se arregla al generalizarlo (`CB.102.1`). ⛔ Mientras tanto **no se enciende** `KEPLER_COBRO_ESCRITURA`: cada cobro dejaría los acumulados de la `102` y la `115` cortos por su importe |
+| **El saldo de un corte por caja no dice si esa caja cuadró** | Cortes/Sucursales | La tienda aplica la tarjeta de toda la tienda a una caja cualquiera (5 de 335 coinciden con el arqueo) | Hallazgo para el anexo FB de Cortes/Sucursales; no lo arregla este frente |
+| ~~El complemento de pago, si el `U-A-5` lo lleva~~ | — | — | ✅ No lo lleva (`CB.101.3`) |
 | **La escritura en prod** | Edgar (DDT2) | Escribe en Kepler | Ensayo con `ROLLBACK` primero; el interruptor lo enciende Edgar |
 
 ---
@@ -211,6 +279,7 @@ revisión del plan» al final de este documento.
 |---|---|---|
 | 2026-12-06 | Análisis «qué más se puede automatizar con los estados de cuenta» (noviembre, sólo lectura): ~2,800 renglones tecleados al mes; el 80 %, cobranza. Edgar abre este frente | Edgar · Claude |
 | 2026-12-06 | C0 medido (`CB.101`): 679 depósitos, 635 con `U-A-5` tecleado, uno por depósito, 92.4 % a un solo corte, el corte ya existe en el 99.1 %. Se encuentra el escritor de cobros de `[CC.33]` para reusarlo | Claude |
+| 2026-12-06 | Edgar: *«empújalo e inícialo»*. Se empuja el anexo y se mide el resto de C0. **Universo corregido a 743** (el `LIKE` del primer corte no veía Banorte ni AMEX). ✅ `CB.101.1` la huella (incluye `kdc126`, que el escritor de `[CC.33]` no mueve: `[CC.36]`) · ✅ `CB.101.2` una caja y una cuenta por terminal · ✅ `CB.101.3` sin CFDI, DDT4 sin objeto · ⛔ `CB.101.4` refutada: el día de venta sólo lo sabe la tienda. Se plantea DDT5 y C1 se detiene. De paso: `kdpv_folio_caja.c16/c17` son crédito y débito (el importer viejo decía «transferencia»), y la caja que elige la tienda es arbitraria | Claude |
 
 ---
 
@@ -249,3 +318,31 @@ SELECT m.*, rm.suc, rm.tipo, rm.folio FROM m LEFT JOIN rm ON rm.bank_movement_id
 ⚠️ Dos trampas que costaron una vuelta: `btrim()` sobre las columnas de `kdm1` sin el predicado parcial del índice
 (`c2 = 'U' AND c3 = 'A'`) barre la tabla entera (la consulta pasó de minutos a segundos al corregirlo), y una
 transacción de sólo lectura no deja crear tablas temporales: todo va en CTE.
+
+### 9.1 Cómo se midieron `CB.101.1`–`CB.101.4` (2026-12-06)
+
+Mismo `pg-prod`, sólo lectura (`default_transaction_read_only = on`, `system_identifier` verificado). Se extrae una vez
+a un archivo y se analiza sin volver a la base.
+
+```sql
+-- El universo, con la regla del sistema (no un LIKE): toda entrada del banco de noviembre, y en el cliente
+-- depositoDeTarjeta() de comisiones-kepler.armador.ts ([CB.62.9]) decide si es depósito de terminal y de qué terminal.
+-- La huella de cada U-A-5 casado (los índices, como en §9):
+--   kdm1  : fila entera (row_to_json) por (sucursal, folio), c4 = 5, c5 = 1
+--   kdue  : btrim(c1) = suc AND c29 IN ('A','C') AND btrim(c4::text) = '5' AND btrim(c5::text) = '1' AND btrim(c6) = folio
+--           (entra a kdue_distinct_key_idx)
+--   kdm5  : analytics.kepler_kdm5_vigente, como en §9
+--   póliza: kdc22610/11/12 con btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = '5', cruzado por (sucursal, c19 = folio)
+--   CFDI  : kdfe33m1 por (c9, c10, c11) y por (c13 = folio); kdfe33pagm1 por serie (regexp_replace(c2, '^[0-9]+', ''))
+-- kdc126 (el control): por sucursal y cuenta mayor (102, 115), Σ de kdc22611 por naturaleza CON y SIN los renglones
+-- U-A-5, contra kdc126.c37/c61 (cargo de noviembre) y c73/c85 (abono) — columnasKdc126(11) de libs/platform-core.
+-- La regla del corte: todos los U-D-23 de las 8 sucursales (15-oct → 6-dic), toda aplicación vigente que recibieron
+-- (cargo c8 = 'D', c9 = 23, c10 = 1) y la cabecera de cada documento que aplicó (para saber su fecha de captura).
+-- El arqueo: kepler_ods.kdpv_folio_caja con c5 en la ventana; liga al corte por «Caja k-f» = (c2 = k, c3 = f).
+```
+
+Las reglas candidatas se juzgan contra la elección de la tienda **al nivel del día** (el conjunto de días de corte y el
+importe por día, a ±1 peso) y **al nivel del corte**, con el saldo de cada corte visto al llegar el depósito (importe
+menos lo aplicado por documentos capturados antes del día del banco). Placebo: la misma regla con los cortes de otra
+sucursal. ⚠️ Para la fecha sola el placebo no discrimina —cualquier regla que elija «el día anterior» acierta igual
+con otra tienda—, y por eso el 60.7 % se lee como calendario, no como información.
