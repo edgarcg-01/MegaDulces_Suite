@@ -30,9 +30,10 @@ type Valor = string | number;
 
 /**
  * Una póliza `kdc2AAMM`: tipo (`c8`), fecha (`c2`) y renglones. El número (`c1`), la sucursal (`c14`) y el
- * documento (`c15`–`c19`) los pone quien escribe, en el Kepler vivo.
+ * documento (`c15`–`c19`) los pone quien escribe, en el Kepler vivo. `D` diario, `E` egresos, `I` ingresos (los
+ * cobros `U-A-5`/`U-A-7`, `[CB.102.1]`).
  */
-export interface PolizaKepler { tipo: 'D' | 'E'; fecha: string; renglones: Record<string, Valor>[] }
+export interface PolizaKepler { tipo: 'D' | 'E' | 'I'; fecha: string; renglones: Record<string, Valor>[] }
 
 /** La tabla de pólizas del mes de esa fecha: `2026-11-09` → `kdc22611`. `null` si la fecha no es `YYYY-MM-DD`. */
 export function tablaPolizaDelMes(fecha: string): string | null {
