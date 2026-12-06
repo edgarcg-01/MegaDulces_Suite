@@ -1,0 +1,82 @@
+/**
+ * `[MCP.40.1.4]` — **La compuerta antes de escribir el ticket en Kepler: qué tiene que ser cierto, y qué se le dice
+ * a la cajera si no.** Anexo TK §6 (C1.4), D2/D8/D12/D13/D16; ADR-132. Capa C1: puro.
+ *
+ * Quien escribe (C2) lee el estado —el pedido y su revisión en la Suite; la apertura, la marca y el interruptor en
+ * Kepler y en `commercial.kepler_push_switch`— y llama a esta función ANTES de reservar folio o leer fichas. Si
+ * devuelve motivos, no se escribe nada y la pantalla los muestra todos.
+ *
+ * Lo medido que la sostiene (prod, 2026-12-05):
+ *  · sólo un pedido `confirmed` se cobra (60 días: 2,811 confirmados, 48 borradores, 17 cancelados, 5 `fulfilled`);
+ *  · la caja tiene que estar ABIERTA y abierta HOY: 755 de 755 tickets de la ruta caen en una apertura del mismo día,
+ *    y las 28 aperturas del mes se cerraron el mismo día (D16: abrir y cerrar la caja siguen en Kepler);
+ *  · un ticket vivo en Kepler con la marca del pedido (`kdm1.c24`) quiere decir que ya se escribió: se liga, no se
+ *    escribe otro (D8). Lo mismo si el pedido ya tiene un documento de Kepler ligado.
+ */
+
+/** La v1 escribe sólo en Padre Hidalgo, caja de la ruta vecinal (D13). */
+export const SUCURSALES_V1: readonly string[] = ['01'];
+export const CAJA_RUTA_V1: Readonly<Record<string, number>> = { '01': 4 };
+const VENDEDOR_RUTA = /^\d+V\d{3}$/;
+
+export interface EstadoParaCobrar {
+  pedido: {
+    folio: string;
+    /** `commercial.orders.status`. */
+    estado: string;
+    /** Sucursal de Kepler del almacén del pedido (`warehouses.kepler_code`). */
+    sucursal: string;
+    /** Cuándo se terminó la revisión (`presale_picks.reviewed_at`). null = no se ha revisado. */
+    revisadoEn: string | null;
+  };
+  /** El documento de Kepler ya ligado y vivo (`order_kepler_documents` sin desligar). null = ninguno. */
+  ligado: string | null;
+  /** Un ticket vivo en Kepler con la marca de este pedido. null = ninguno. */
+  marcaEnKepler: string | null;
+  /** La clave del cliente en Kepler en esa sucursal. null = esperando alta. */
+  clienteKepler: string | null;
+  /** El vendedor de Kepler de la ruta del pedido (`1V001`). */
+  vendedorKepler: string | null;
+  /** La apertura de la caja de la ruta en Kepler (`kdpv_folio_caja`), la más reciente. */
+  caja: { numero: number; apertura: number | null; abierta: boolean; abiertaEl: string | null };
+  /** `YYYY-MM-DD` en México: la fecha del ticket. */
+  hoy: string;
+  /** SKUs a granel (kg) cuyo peso real no se ha confirmado en la revisión (D10). */
+  granelSinPeso: string[];
+  /** El renglón `ticket_preventa` del interruptor de esa sucursal, y cuántos tickets escribió hoy la Suite ahí. */
+  interruptor: { encendida: boolean; tope: number | null; escritosHoy: number } | null;
+  /** Los candados de proceso del escritor (variable de entorno y conexión): `configuracion()` del adaptador. */
+  configuracion: { encendida: boolean; motivos: string[] };
+}
+
+/** Por qué no se puede escribir el ticket ahora (lista vacía = se puede). Todos, no sólo el primero. */
+export function motivosParaCobrar(e: EstadoParaCobrar): string[] {
+  const m: string[] = [];
+  const p = e.pedido;
+  if (!/^PD-\d{4}-\d{5}$/.test(p.folio)) m.push(`«${p.folio}» no es un pedido de preventa`);
+  if (p.estado !== 'confirmed') m.push(`El pedido está «${p.estado}»: sólo un pedido confirmado se cobra`);
+  if (!SUCURSALES_V1.includes(p.sucursal)) m.push(`En esta versión la Suite sólo escribe el ticket en Padre Hidalgo (01), y el pedido es de la ${p.sucursal || 'sucursal sin clave'}`);
+  if (!p.revisadoEn) m.push('La revisión del pedido no está terminada');
+  if (e.ligado) m.push(`El pedido ya tiene el documento de Kepler ${e.ligado} ligado`);
+  if (e.marcaEnKepler) m.push(`Kepler ya tiene el ticket ${e.marcaEnKepler} de este pedido: se liga, no se escribe otro`);
+  if (!e.clienteKepler) m.push('El cliente no tiene clave de Kepler en la sucursal (esperando alta)');
+  if (!e.vendedorKepler || !VENDEDOR_RUTA.test(e.vendedorKepler)) m.push('La ruta del pedido no tiene vendedor de Kepler (1V001…)');
+
+  const caja = CAJA_RUTA_V1[p.sucursal];
+  if (caja !== undefined && e.caja.numero !== caja) m.push(`La caja de la ruta en la ${p.sucursal} es la ${caja}, no la ${e.caja.numero}`);
+  if (!e.caja.abierta || e.caja.apertura == null) {
+    m.push(`La caja ${e.caja.numero} no está abierta en Kepler: ábrela y vuelve a intentar`);
+  } else if (e.caja.abiertaEl !== e.hoy) {
+    m.push(`La caja ${e.caja.numero} tiene abierta la apertura ${e.caja.apertura} del ${e.caja.abiertaEl ?? '¿?'}: haz su corte y abre la de hoy`);
+  }
+
+  if (e.granelSinPeso.length) m.push(`Falta el peso real de ${e.granelSinPeso.join(', ')}`);
+
+  if (!e.interruptor || !e.interruptor.encendida) {
+    m.push(`La escritura de tickets está apagada en la ${p.sucursal}`);
+  } else if (e.interruptor.tope != null && e.interruptor.escritosHoy >= e.interruptor.tope) {
+    m.push(`Ya se escribieron ${e.interruptor.escritosHoy} tickets hoy en la ${p.sucursal}: es el tope del día`);
+  }
+  if (!e.configuracion.encendida) m.push(...e.configuracion.motivos);
+  return m;
+}
