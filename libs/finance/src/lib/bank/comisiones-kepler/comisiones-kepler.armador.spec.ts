@@ -1,5 +1,5 @@
 import {
-  armarComisionesKepler, bloquesDeTarjeta, cargoDeTarjeta, cruzarConGastos, cruzarConKepler, depositoDeTarjeta, diaDeVentaDelTexto, gruposPorDiaDeVenta, resolverBloque, revisarBloque, terminalesConocidas,
+  armarComisionesKepler, bloquesDeTarjeta, cargoDeTarjeta, CENTAVOS_DE_DEPOSITO, cruzarConGastos, cruzarConKepler, depositoDeTarjeta, diaDeVentaDelTexto, gruposPorDiaDeVenta, HOLGURA_DEPOSITO, resolverBloque, revisarBloque, terminalesConocidas,
   type CargoTarjeta, type DepositoKepler, type GrupoComisiones, type PagoKeplerCapturado, type PlantillaComisiones, type RenglonDescarga, type RenglonGastoCapturado,
 } from './comisiones-kepler.armador';
 
@@ -257,8 +257,10 @@ describe('[CB.62] resolverBloque — el depósito en Kepler dice sucursal y día
   it('misma cuenta, importe exacto, ±3 días → sucursal, día de venta y banco', () => {
     expect(resolverBloque(bloque, [ua5()], acreedor)).toEqual({ sucursal: '06', diaVenta: '2026-11-02', acreedor: 'GB004', origen: 'deposito' });
   });
+  // `[CB.62.45]` El importe de rechazo sube de 465.63 (un centavo) a 465.85 (23 centavos): desde hoy la
+  // tolerancia es de 10 centavos, medida, así que un centavo YA NO es un rechazo y esta prueba lo decía mal.
   it('⛔ otro importe, otra cuenta o a más de 3 días: no hay depósito', () => {
-    for (const u of [ua5({ importe: 465.63 }), ua5({ cuenta: '4176' }), ua5({ fecha: '2026-10-30' })]) {
+    for (const u of [ua5({ importe: 465.85 }), ua5({ cuenta: '4176' }), ua5({ fecha: '2026-10-30' })]) {
       expect(resolverBloque(bloque, [u], acreedor)).toEqual({ motivo: 'el depósito no está en Kepler (U-A-5)' });
     }
   });
@@ -422,5 +424,61 @@ describe('[CB.62] diaDeVentaDelTexto', () => {
     expect(diaDeVentaDelTexto('VTA 04-11-26', '2026-11-03')).toBeNull();
     expect(diaDeVentaDelTexto('VTA 20-10-26', '2026-11-03')).toBeNull();
     expect(diaDeVentaDelTexto(null, '2026-11-03')).toBeNull();
+  });
+});
+
+/**
+ * `[CB.62.45]` **Diez centavos tenían parado un día entero.** La tolerancia entre el depósito del banco y
+ * su `U-A-5` era de medio centavo, escrita a mano dentro de la comparación. *Medido en prod el 2026-12-05:
+ * el `U-A-5 0000479` de Morelia Abastos vale $39,374.30 en Kepler y el banco depositó $39,374.20; sus dos
+ * cargos, **$917.98**, llevaban tres semanas leyéndose como «el depósito no está en Kepler» — es decir,
+ * como si la sucursal no lo hubiera capturado, cuando sí lo había hecho.*
+ *
+ * ⭐ El 10 sale de la distribución entera, no de un margen cómodo: de 743 depósitos, 644 cuadran al
+ * centavo y 11 más caen dentro de 10 centavos **sin un segundo candidato**; a un peso entrarían 17 pero
+ * aparece el primer empate. ⛔ Por eso se prueba por los DOS lados: que 10 entren y que 11 no.
+ */
+describe('[CB.62.45] la tolerancia del depósito, en sus dos bordes', () => {
+  // El caso real: Morelia Abastos, cargos del 17-nov, terminal 5096838.
+  const bloque39k = bloquesDeTarjeta([
+    { id: 'v', cuenta: '4176', fecha: '2026-11-17', seq: 448, concepto: 'VENTAS CREDITO/145096838 TERMINALES PUNTO DE VENTA', entra: 39374.20, sale: 0 },
+    { id: 'c', cuenta: '4176', fecha: '2026-11-17', seq: 449, concepto: 'APLI TASA DE DES CREDITO/175096838 TERMINALES PUNTO DE VENTA', entra: 0, sale: 791.36 },
+    { id: 'i', cuenta: '4176', fecha: '2026-11-17', seq: 450, concepto: 'IVA TASA DE DESC CREDITO/175096838 TERMINALES PUNTO DE VENTA', entra: 0, sale: 126.62 },
+  ]).bloques[0];
+  const deposito = (importe: number, o: Partial<DepositoKepler> = {}): DepositoKepler =>
+    ({ sucursal: '08', folio: '0000479', cuenta: '4176', importe, fecha: '2026-11-17', concepto: 'VTA 16/11/2026', ...o });
+  const acr = new Map([['4176', 'GB004']]);
+
+  it('⭐ el caso real: Kepler 39,374.30 contra banco 39,374.20 SÍ resuelve', () => {
+    const r = resolverBloque(bloque39k, [deposito(39374.30)], acr);
+    expect('motivo' in r).toBe(false);
+    expect((r as { sucursal: string; diaVenta: string }).sucursal).toBe('08');
+    expect((r as { sucursal: string; diaVenta: string }).diaVenta).toBe('2026-11-16');
+  });
+
+  it('el importe exacto sigue resolviendo: no se rompió el caso de siempre', () => {
+    expect('motivo' in resolverBloque(bloque39k, [deposito(39374.20)], acr)).toBe(false);
+  });
+
+  it('⛔ once centavos ya NO entran: el borde es un borde, no una pendiente', () => {
+    const r = resolverBloque(bloque39k, [deposito(39374.31)], acr);
+    expect(r).toEqual({ motivo: 'el depósito no está en Kepler (U-A-5)' });
+  });
+
+  it('⛔ y un peso tampoco: a esa distancia los datos reales ya traen dos candidatos', () => {
+    expect('motivo' in resolverBloque(bloque39k, [deposito(39375.20)], acr)).toBe(true);
+  });
+
+  it('⛔ dos U-A-5 DENTRO de la tolerancia no se adivinan: se declara el empate', () => {
+    const r = resolverBloque(bloque39k, [
+      deposito(39374.25),
+      deposito(39374.16, { folio: '0000481', sucursal: '02', concepto: 'VTA 15/11/2026' }),
+    ], acr);
+    expect(r).toEqual({ motivo: 'dos U-A-5 con el mismo importe' });
+  });
+
+  it('la constante dice su valor medido y su unidad', () => {
+    expect(CENTAVOS_DE_DEPOSITO).toBe(10);
+    expect(HOLGURA_DEPOSITO).toBeCloseTo(0.105, 5);
   });
 });

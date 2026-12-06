@@ -173,6 +173,7 @@ incluyen tickets que ya están en una global, y convertirlos los facturaría dos
 | 6 | **CSU.40** el canario: una factura de la Suite que Kepler sabe dar de baja | C2 | métrica 2, antes de abrir el lote |
 | 7 | **CSU.41** 🧪 la cola por día-sucursal y la lista de pólizas por mes | C2 | el lote no va en una petición (ADR-092 regla 6) |
 | 8 | **CSU.42** 🧪 la pestaña «Tickets sin factura» | C3 | con la skill `diseno` |
+| 9 | **CSU.43** 🧪 marcar los tickets, validarlos y convertir sólo esos (§8c) | C1–C3 | pedido de Francisco (2026-12-05): convertir lo marcado, no el día entero |
 
 El cuerpo de cada item, con sus criterios, está en el tracker (anexo TF de la fase CSU).
 
@@ -256,6 +257,45 @@ Skill `diseno` §0a. Superficie Operations; pestaña de **Cortes y arqueos**, ju
   [Confirmar 957 tickets] · póliza del día por cuenta · tickets (buscar) · ya convertidos
 ```
 
+## 8c. Marcar, validar y convertir (CSU.43) — los doce pasos, antes de la plantilla
+
+**El pedido literal** (Francisco, 2026-12-05): *«en la interfaz con el usuario quisiera que se pudiera seleccionar con una
+casilla de check los tickets que se enviaran masivamente a conversion, y que exista un boton convertir a factura contado no
+fiscal y un boton de validacion»*. Dos preguntas contestadas por él el mismo día: **«Validar» revisa la selección antes de
+convertir**, sin escribir nada (no es un visto bueno de otra persona ni una comprobación posterior), y **las casillas van por
+ticket, dentro del día** (no días completos desde la lista). Cambia el acto de CSU.42: antes, un botón encolaba **todo** lo
+convertible del día; ahora se convierte **lo marcado**.
+
+| # | Paso | Lo decidido |
+|---|---|---|
+| 1 | **Propósito** | *¿Cuáles de los tickets de este día convierto ahora?* — una pregunta. El acto: **convertir los marcados**, después de validarlos |
+| 2 | **Quién entra** | Marcar, validar y convertir: `FINANCE_CORTES_CONVERTIR`, **hoy nadie** (D7). Quien sólo ve (`FINANCE_CORTES_VER`, 14 roles) ve el día como antes, sin casillas, y se le dice qué falta |
+| 3 | **El estado real** (prod, 2026-12-04) | 2,259 convertibles en la red ($399,459.27 con impuestos), casi todos en tres días de la 03; un día llega a **957 tickets**. Marcar uno por uno no escala: hace falta **marcar todos** y desmarcar lo que no |
+| 4 | **Nivel 0 del día, en orden** | 1) la respuesta del día (igual que CSU.42); 2) la barra de la selección: *Marcar los N que se pueden convertir* · *M marcados · $ con impuestos* · **Validar** · **Convertir a factura contado no fiscal**; 3) la línea de la validación (sin validar · validado a las hh:mm: K listos, J no pasan · cambió la selección: vuelve a validar); 4) la póliza: la de los validados si hay validación vigente, si no la de todo lo convertible del día; 5) los tickets, con su casilla |
+| 5 | **Qué no ve** | casillas en lo que no se puede convertir (ya facturado, no cuadra, sin costo, en cola, ya convertido): no se puede marcar lo que el servidor no convertiría; ningún botón de «convertir el día completo» (marcar todos lo cubre) |
+| 6 | **Mapa de desglose** | *Validar* → `POST …/validar` (CSU.43): por ticket marcado, listo o el motivo; la póliza de los listos. *Convertir* → `POST …/confirmar` con `tickets`: encola los listos y devuelve los que no entraron con su motivo. Cada ticket que no pasa lo dice **en su renglón** (DESIGN §10.10: fallos parciales en lote, nunca un aviso único). El que no pasa la validación **sigue marcado** y convertir no lo manda; el que no entró al convertir dice por qué en su renglón y sale de la selección al volver a leer el día **sólo si ya no se puede marcar** (ya en cola, ya facturado: no se corrige aquí) |
+| 7 | **Accesibilidad** | la casilla es el camino de teclado (Tab y Espacio); marcar todos también es un botón, porque en el celular la tabla se apila y su encabezado no se ve; ningún veredicto sólo por color (`p-tag` con texto + motivo) |
+| 8 | **Ligas** | las de CSU.42, sin cambio |
+| 9 | **¿Le toca?** | sí: es el mismo acto de CSU.42 (convertir), con una selección más fina |
+| 10 | **Maqueta** | abajo |
+| 11 | **Criterios** | *Convertir* sólo con una validación **vigente** (la de la selección actual); cambiar una marca la anula; *Convertir* manda sólo los listos y lo dice en la confirmación; el primer clic lo apaga; los que no entran dicen su motivo en su renglón; escritorio 1440, Fold 7 750 y celular 390 sin desplazamiento lateral; 44 px con el dedo; claro y oscuro |
+| 12 | **Lo que la interfaz NO resuelve** | validar lee la réplica (ODS), que puede venir atrasada: una persona que convirtió el ticket en Kepler hace un minuto todavía sale «listo»; lo detiene el escritor, que relee el Kepler vivo con el ticket bloqueado (CSU.39). Y la escritura sigue apagada (§9) |
+
+```
+  side-peek del día 26/04/2026 · 8 Esquinas
+  «Se pueden convertir 561 tickets por $… con impuestos …»
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │ [Marcar los 561 que se pueden convertir]   12 marcados · $2,140.50 c/imp    │
+  │                       [Validar (12)]  [Convertir a factura contado no fiscal (11)] │
+  │ Validado a las 10:42: 11 listos · $2,018.30 con impuestos · 1 no pasa        │
+  └────────────────────────────────────────────────────────────────────────────┘
+  La póliza de los 11 validados · kdc22604, sumada por cuenta
+  Tickets del día  [buscar]
+    │ UD1003-0013874 │ $311.40 │ Sin costo estándar … │ —        (sin casilla: no se convertiría)
+  ☑ │ UD1001-0033201 │ $184.50 │ Se puede convertir   │ Validado
+  ☑ │ UD1001-0033202 │ $122.20 │ Se puede convertir   │ No pasa: Ya está en cola para convertirse
+```
+
 ## 9. Riesgos y bloqueos
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
@@ -325,3 +365,15 @@ Skill `diseno` §0a. Superficie Operations; pestaña de **Cortes y arqueos**, ju
   confirmar: el arnés lo ensaya así). Hallazgo, no clase: **219 fichas de la 03 tienen `c77` = 0.01**, un costo de relleno
   que Kepler usaría igual. Arnés CSU.41 50/50 (ya no fija «595» ni «póliza 494»: el día cambió en prod y lo cuenta un SQL
   sobre lo copiado); 8 mutantes en rojo; validación visual 53/0 en escritorio, Fold 7, celular y oscuro (negativa: 7 en rojo).
+- **2026-12-05** — **CSU.43 🧪: se marcan los tickets, se validan y se convierten sólo esos.** Pedido de Francisco (§8c):
+  casillas por ticket, un botón «Validar» que revisa la selección antes de convertir sin escribir nada, y «Convertir a
+  factura contado no fiscal». La regla de los dos botones es UNA (`evaluarSeleccion`, la misma con que confirmar encola un
+  día), y el servidor la vuelve a aplicar al convertir: la marca no decide nada. `POST …/validar` es nuevo; `POST
+  …/confirmar` acepta `tickets` y devuelve los que no entraron con su motivo (sin el campo, el día completo como antes).
+  En la pantalla, convertir se enciende sólo con la validación de la selección actual y manda sólo los que pasaron.
+  Probado contra base real local con el payload de la pantalla (arnés CSU.41, 59/59: 3 marcados que pasan, uno sin costo
+  estándar y uno que no existe; convertir encola exactamente esos 3; mandarlos otra vez no encola nada y cada uno dice
+  «Ya está en cola»); 14 mutantes en rojo (uno sólo lo ve la base real: convertir ignorando la selección). La prueba
+  visual encontró dos cosas que no ve ninguna compuerta: la barra fija se pegaba 20 px abajo del borde del panel (el
+  relleno de `.sp-body`) y la lista asomaba por esa franja; y en el celular, fija, tapaba el 30 % de la pantalla — ahí ya
+  no es fija.

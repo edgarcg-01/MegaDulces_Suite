@@ -1,5 +1,5 @@
 import * as ExcelJS from 'exceljs';
-import { aCentavos, controlarSaldo, describirArchivo, describirNoLeidos, detectarBanco, leerEstadoDeCuenta, type MovimientoBanco } from './lectores';
+import { aCentavos, conceptoBbvaHistorico, controlarSaldo, describirArchivo, describirNoLeidos, detectarBanco, leerEstadoDeCuenta, type MovimientoBanco } from './lectores';
 
 /**
  * `[CB.57]` — Los cuatro formatos de banco, con archivos FABRICADOS.
@@ -142,6 +142,72 @@ describe('[CB.57] BBVA (.exp con tabuladores, del más nuevo al más viejo)', ()
     expect(r?.control).toMatchObject({ orden_original: 'nuevo_a_viejo', saldo_inicial_centavos: 20000, saldo_final_centavos: 108400, cuadra: true });
     expect(r!.movimientos.map((m) => m.concepto.slice(0, 5))).toEqual(['VENTA', 'APLI ', 'IVA T']);
     expect(r!.movimientos[0].referencia).toBe('100000002');
+  });
+});
+
+describe('[CB.100] BBVA histórico (.xlsx: trae la cuenta y el importe con signo, NO el saldo de cada renglón)', () => {
+  // Forma exacta de las muestras reales del 2026-12-04 (etiquetas en C/D, encabezado en la fila 14, todo como texto,
+  // «Descripción» de 25 + referencia, «Concepto» con código de 3 al final); titular, cuenta e importes INVENTADOS.
+  const R = {
+    iva: ['03/10/2026', 'TERMINALES PUNTO DE VENTA'.padEnd(37) + 'V44', 'IVA TASA DE DESC DEBITO'.padEnd(25) + '100000001', '-16.00 MXN\n\n'],
+    venta: ['03/10/2026', 'TERMINALES PUNTO DE VENTA'.padEnd(37) + 'V42', 'VENTAS DEBITO'.padEnd(25) + '100000002', '1000.00 MXN\n\n'],
+    tercero: ['02/10/2026', 'BNET    0100000001 prueba'.padEnd(37) + 'N06', 'PAGO CUENTA DE TERCERO'.padEnd(25) + ' 0000000099', '500.00 MXN\n\n'],
+    efectivo: ['01/10/2026', 'C02', 'DEPOSITO EN EFECTIVO'.padEnd(25) + '0000123', '250.00 MXN\n\n'],
+  };
+  async function historico(o: { banco?: string; renglones?: string[][] } = {}) {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Historico');
+    const arriba: [string, string][] = [['Titular', 'TITULAR DE PRUEBA\n'], ['Cuenta', '001122330012345678'], ['Divisa', 'MXN\n'], ['Banco', o.banco ?? 'BBVA'],
+      ['Saldo final contable', '2000.00 MXN'], ['Periodo', '01/10/2026-03/10/2026\n'], ['Fecha', '03/10/2026 Hora  10:00:00 h\n']];
+    arriba.forEach(([k, v], i) => { ws.getCell(`C${4 + i}`).value = k; ws.getCell(`D${4 + i}`).value = v; });
+    ws.getCell('C12').value = 'Listado de movimientos'; ws.getCell('D12').value = 'Este documento es informativo.';
+    ['Fecha de operación', 'Concepto', 'Descripción', 'Importe'].forEach((t, i) => { ws.getCell(14, 3 + i).value = t; });
+    (o.renglones ?? [R.iva, R.venta, R.tercero, R.efectivo]).forEach((f, k) => f.forEach((t, i) => { ws.getCell(15 + k, 3 + i).value = t; }));
+    return Buffer.from(await wb.xlsx.writeBuffer());
+  }
+
+  it('lee la cuenta, arma el concepto como el .exp y entrega del más viejo al más nuevo', async () => {
+    const r = await leerEstadoDeCuenta(await historico());
+    expect(r?.banco).toBe('bbva');
+    expect(r?.cuenta).toBe('001122330012345678');
+    expect(r!.movimientos.map((m) => m.concepto)).toEqual([
+      'DEPOSITO EN EFECTIVO/0000123',
+      'PAGO CUENTA DE TERCERO/ 0000000099 BNET 0100000001 prueba',
+      'VENTAS DEBITO/100000002 TERMINALES PUNTO DE VENTA',
+      'IVA TASA DE DESC DEBITO/100000001 TERMINALES PUNTO DE VENTA',
+    ]);
+    expect(r!.movimientos.map((m) => [m.linea, m.fecha, m.cargo_centavos, m.abono_centavos])).toEqual([
+      [18, '2026-10-01', 0, 25000], [17, '2026-10-02', 0, 50000], [16, '2026-10-03', 0, 100000], [15, '2026-10-03', 1600, 0]]);
+    expect(r!.movimientos[2].referencia).toBe('100000002');
+    expect(r!.no_leidos).toEqual([]);
+  });
+
+  it('⛔ no afirma un control que no tiene: control null y el saldo declarado como CALCULADO (cadena relativa)', async () => {
+    const r = await leerEstadoDeCuenta(await historico());
+    expect(r?.control).toBeNull();
+    expect(r?.saldo_calculado).toEqual({ saldo_declarado_centavos: 200000, corte: '03/10/2026 Hora 10:00:00 h' });
+    const m = r!.movimientos;
+    expect(m[m.length - 1].saldo_centavos).toBe(200000);
+    for (let i = 1; i < m.length; i++) expect(m[i].saldo_centavos).toBe(m[i - 1].saldo_centavos + m[i].abono_centavos - m[i].cargo_centavos);
+  });
+
+  it('⛔ NEGATIVA: un renglón con importe ilegible se REPORTA con su renglón, no se tira', async () => {
+    const r = await leerEstadoDeCuenta(await historico({ renglones: [R.iva, ['02/10/2026', 'C02', 'DEPOSITO EN EFECTIVO', 'N/A MXN'], R.efectivo] }));
+    expect(r!.movimientos).toHaveLength(2);
+    expect(r!.no_leidos).toEqual([expect.objectContaining({ linea: 16, motivo: 'fecha o importe ilegible' })]);
+  });
+
+  it('⛔ NEGATIVA: la misma forma de otro banco NO se lee como BBVA (cae a BanBajío, que lo reporta)', async () => {
+    const r = await leerEstadoDeCuenta(await historico({ banco: 'OTRO BANCO' }));
+    expect(r?.banco).not.toBe('bbva');
+    expect(r?.movimientos).toEqual([]);
+    expect(r?.no_leidos[0].motivo).toMatch(/Fecha Movimiento/);
+  });
+
+  it('el concepto: sólo código (sin texto), referencia con su espacio, y una descripción corta', () => {
+    expect(conceptoBbvaHistorico('Y45', 'COMPENSACION POR RETRASO COMP SPEI')).toBe('COMPENSACION POR RETRASO/COMP SPEI');
+    expect(conceptoBbvaHistorico('175096833'.padEnd(37) + 'I73', 'COM VTAS TDC INTER'.padEnd(25) + '175096833')).toBe('COM VTAS TDC INTER/175096833 175096833');
+    expect(conceptoBbvaHistorico('C02', 'DEPOSITO EN EFECTIVO')).toBe('DEPOSITO EN EFECTIVO/');
   });
 });
 

@@ -3,7 +3,7 @@ import type { Knex } from 'knex';
 import { ScopeService, TenantContextService, TenantKnexService, branchName, todayMx } from '@megadulces/platform-core';
 import type {
   CortesAlcance, ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, ConfiguracionConversionDto, DiaTicketsSinFacturaDto, EstadoConversionTicket,
-  PolizasEscritasDto, TicketSinFacturaDto, TicketsSinFacturaDto,
+  PolizasEscritasDto, TicketElegidoDto, TicketSinFacturaDto, TicketsSinFacturaDto, ValidacionSeleccionSinFacturaDto, ValidarSeleccionSinFacturaBody,
 } from '@megadulces/contracts';
 
 import { tablaPolizaDelMes } from '../shared/kepler-contable';
@@ -17,8 +17,8 @@ import {
 } from './tickets-sin-factura';
 import {
   CANAL_TICKETS_SIN_FACTURA, SUCURSALES_V1, TIPO_INTERRUPTOR, TOPE_POR_PASADA, camposDelResultado, candidatosDeLaPasada, configuracionDe,
-  conversionDto, deMesPasado, diasConConversion, disponiblesHoy, llaveFila, planDeConfirmacion, simularTicket, sucursalPorDefecto,
-  sumaConteo, sumarAsientos, type FilaConversion,
+  conversionDto, deMesPasado, diasConConversion, disponiblesHoy, evaluarSeleccion, llaveFila, planDeConfirmacion, simularTicket,
+  sucursalPorDefecto, sumaConteo, sumarAsientos, ticketsElegidos, type FilaConversion, type TicketDelDia,
 } from './tickets-sin-factura.pasada';
 
 type Trx = Knex | Knex.Transaction;
@@ -60,7 +60,8 @@ export interface ResultadoPasadaTickets {
  * el interruptor `factura_no_fiscal` de esa sucursal y su tope diario. La pantalla ve el avance leyendo la bitácora.
  *
  * ── Lo que NO confía en el navegador ─────────────────────────────────────────────────────────────────────────────
- * Confirmar recibe sólo `{sucursal, fecha}`: vuelve a correr CSU.35 y la simulación, y encola lo que HOY es convertible.
+ * Confirmar recibe `{sucursal, fecha}` y, desde `[CSU.43]`, los tickets marcados: vuelve a correr CSU.35 y la simulación, y
+ * encola de eso lo que HOY es convertible (la marca no decide nada; «Validar» corre la misma regla sin escribir).
  * El escritor, además, relee todo del Kepler vivo con el ticket bloqueado.
  */
 @Injectable()
@@ -183,7 +184,7 @@ export class TicketsSinFacturaService {
     const filas = await this.bitacora(trx, tenantId, { sucursal, fecha });
     const porLlave = new Map(filas.map((f) => [llaveFila(f), f]));
     const crudoDe = new Map(crudos.map((c) => [llaveTicket({ sucursal: c.sucursal, caja: c.caja, folio: c.folio }), c]));
-    const delDia = tickets.filter((t) => t.fecha === fecha).map((t) => {
+    const delDia: TicketDelDia[] = tickets.filter((t) => t.fecha === fecha).map((t) => {
       const crudo = crudoDe.get(llaveTicket(t));
       const simulacion = t.clase === 'convertible' && crudo ? simularTicket(crudo, t, cat, hoy) : null;
       return { t, simulacion, fila: porLlave.get(llaveTicket(t)) ?? null };
@@ -229,31 +230,85 @@ export class TicketsSinFacturaService {
   // ── Escritura en la Suite: confirmar encola ─────────────────────────────────────────────────────────────────
 
   /**
-   * `POST …/tickets-sin-factura/confirmar` — encola los tickets convertibles de un día; la pasada del worker los escribe.
-   * ⛔ No confía en el navegador: vuelve a correr CSU.35 y la simulación. Un rechazado que sigue convertible se vuelve a
-   * encolar; lo demás que ya esté en la bitácora no se toca.
+   * Lo que se revisa antes de validar o convertir, sin tocar la base: la sucursal (alcance de VER: 400/403), la fecha
+   * (400), los tickets marcados (400; `[CSU.43]`), el alcance de ESCRITURA (403) y, como `motivo` (no se lanza: la
+   * pantalla lo dice), otro año o fuera de la v1.
    */
-  async confirmar(body: ConfirmarDiaSinFacturaBody, quien: { id: string | null; nombre: string }): Promise<ConfirmarDiaSinFacturaDto> {
+  private async antesDeConvertir(body: { sucursal?: string; fecha?: string; tickets?: unknown } | undefined, conTickets: 'obligatorios' | 'opcionales'):
+    Promise<{ sucursal: string; fecha: string; hoy: string; elegidos: TicketElegidoDto[] | null; motivo: string | null }> {
     const sucursal = await this.sucursalPermitida(body?.sucursal);
     const fecha = String(body?.fecha ?? '').trim();
     if (!fechaReal(fecha)) throw new BadRequestException('"fecha" es el día de los tickets: AAAA-MM-DD.');
+    let elegidos: TicketElegidoDto[] | null = null;
+    if (conTickets === 'obligatorios' || body?.tickets !== undefined) {
+      const e = ticketsElegidos(body?.tickets);
+      if (!e.ok) throw new BadRequestException(e.motivo);
+      elegidos = e.tickets;
+    }
     // [CSU.41] Revisión: ver la sucursal no basta para escribir en su Kepler. El alcance de ESCRITURA (mode_write), el
     // mismo candado que usan los demás escritores: un puesto que sólo mira (dirección) no encola aunque tenga la clave.
     await this.scope.assertCanWrite('warehouse', sucursal, 'finanzas');
     const hoy = todayMx();
+    let motivo: string | null = null;
     if (fecha.slice(0, 4) !== hoy.slice(0, 4)) {
-      return { ok: false, motivo: `Los tickets de ${fecha.slice(0, 4)} se convierten a mano: los acumulados de Kepler (kdc126) son del año en curso` };
+      motivo = `Los tickets de ${fecha.slice(0, 4)} se convierten a mano: los acumulados de Kepler (kdc126) son del año en curso`;
+    } else if (!SUCURSALES_V1.includes(sucursal)) {
+      motivo = `La v1 sólo convierte ${SUCURSALES_V1.join(', ')}: en ${sucursal} la cuenta de ventas depende del vendedor (anexo TF §5)`;
     }
-    if (!SUCURSALES_V1.includes(sucursal)) {
-      return { ok: false, motivo: `La v1 sólo convierte ${SUCURSALES_V1.join(', ')}: en ${sucursal} la cuenta de ventas depende del vendedor (anexo TF §5)` };
-    }
+    return { sucursal, fecha, hoy, elegidos, motivo };
+  }
+
+  /**
+   * `[CSU.43]` `POST …/tickets-sin-factura/validar` — **los tickets marcados, revisados AHORA, sin escribir nada**: vuelve a
+   * correr CSU.35 y la simulación del día y lee la bitácora; dice de cada ticket si se convertiría y, si no, por qué, y la
+   * póliza de los que sí. Es exactamente la regla de convertir (`evaluarSeleccion`), que el servidor vuelve a aplicar al
+   * convertir. La réplica (ODS) puede venir atrasada: el escritor relee el Kepler vivo, con el ticket bloqueado, al escribir.
+   */
+  async validar(body: ValidarSeleccionSinFacturaBody): Promise<ValidacionSeleccionSinFacturaDto> {
+    const pre = await this.antesDeConvertir(body, 'obligatorios');
+    if (pre.motivo) return { ok: false, motivo: pre.motivo };
+    const { sucursal, fecha, hoy } = pre;
+    const tenantId = this.tenantCtx.requireTenantId();
+    const { delDia, porLlave } = await this.tk.run(tenantId, (trx) => this.leerDia(trx, tenantId, sucursal, fecha, hoy));
+    const ev = evaluarSeleccion(pre.elegidos ?? [], delDia, porLlave, sucursal);
+    return {
+      ok: true, sucursal, fecha, validado_en: new Date().toISOString(),
+      listos: sumaConteo(ev.listos.map((x) => ({ importe: x.t.total }))),
+      poliza: sumarAsientos(ev.listos.map((x) => x.simulacion?.asientos ?? [])),
+      tabla_poliza: tablaPolizaDelMes(fecha) ?? '', mes_pasado: fecha.slice(0, 7) < hoy.slice(0, 7),
+      tickets: ev.veredictos,
+    };
+  }
+
+  /**
+   * `POST …/tickets-sin-factura/confirmar` — encola los tickets convertibles de un día; la pasada del worker los escribe.
+   * `[CSU.43]` Con `tickets`, sólo los marcados que hoy se convierten (los demás vuelven en `no_encolados`, cada uno con su
+   * motivo); sin el campo, el día completo, como antes.
+   * ⛔ No confía en el navegador: vuelve a correr CSU.35 y la simulación. Un rechazado que sigue convertible se vuelve a
+   * encolar; lo demás que ya esté en la bitácora no se toca.
+   */
+  async confirmar(body: ConfirmarDiaSinFacturaBody, quien: { id: string | null; nombre: string }): Promise<ConfirmarDiaSinFacturaDto> {
+    const pre = await this.antesDeConvertir(body, 'opcionales');
+    if (pre.motivo) return { ok: false, motivo: pre.motivo };
+    const { sucursal, fecha, hoy, elegidos } = pre;
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(tenantId, async (trx) => {
       const conf = await this.configuracion(trx, tenantId, sucursal, hoy);
       const { delDia, porLlave } = await this.leerDia(trx, tenantId, sucursal, fecha, hoy);
-      const convertibles = delDia.filter((x) => x.t.clase === 'convertible' && x.simulacion?.motivo === null).map((x) => x.t);
+      const ev = elegidos ? evaluarSeleccion(elegidos, delDia, porLlave, sucursal) : null;
+      const convertibles = ev
+        ? ev.listos.map((x) => x.t)
+        : delDia.filter((x) => x.t.clase === 'convertible' && x.simulacion?.motivo === null).map((x) => x.t);
+      const noEncolados = ev ? ev.veredictos.filter((v) => !v.listo) : [];
       const plan = planDeConfirmacion(convertibles, porLlave);
       if (!plan.nuevos.length && !plan.reencolar.length) {
+        if (ev) {
+          const n = ev.veredictos.length;
+          return {
+            ok: false as const, no_encolados: noEncolados,
+            motivo: `${n === 1 ? 'El ticket marcado no se puede' : `Ninguno de los ${n.toLocaleString('es-MX')} tickets marcados se puede`} convertir ahora: cada uno dice por qué`,
+          };
+        }
         return {
           ok: false as const,
           motivo: plan.ya_estaban ? `Los ${plan.ya_estaban} tickets convertibles de ese día ya están en la conversión` : 'Ese día no tiene tickets convertibles',
@@ -279,6 +334,7 @@ export class TicketsSinFacturaService {
       return {
         ok: true as const, encolados: encolados.length, importe: sumaConteo(encolados.map((importe) => ({ importe }))).importe,
         ya_estaban: plan.ya_estaban,
+        no_encolados: noEncolados,
         aviso: conf.encendida
           ? `La Suite los escribe en Kepler uno por uno${conf.tope_dia === null ? '' : `, hasta ${conf.tope_dia} al día`}: el avance se ve en este día`
           : `La escritura de ${sucursal} está apagada (${conf.motivos.join(' · ')}): quedan en cola, y al encenderla la Suite los escribe en su siguiente revisión de la cola (a lo más una hora)`,

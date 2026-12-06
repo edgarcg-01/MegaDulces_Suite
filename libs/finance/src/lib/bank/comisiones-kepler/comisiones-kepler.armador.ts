@@ -433,7 +433,31 @@ const DIA = 86_400_000;
 const lejos = (a: string, b: string): number => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`));
 
 /**
- * El bloque, resuelto con su depósito en Kepler: misma cuenta, importe exacto, ±3 días. Sin depósito, con
+ * `[CB.62.45]` **Cuántos centavos puede diferir el depósito del banco de su `U-A-5`, y por qué ésos.**
+ *
+ * Hasta hoy la tolerancia era medio centavo, escrita a mano en la comparación. Un bloque cuyo depósito
+ * difería por redondeo quedaba como «el depósito no está en Kepler» —o sea, **esperando a la sucursal**—
+ * cuando la sucursal ya lo había capturado. *Caso medido el 2026-12-05: el `U-A-5 0000479` de Morelia
+ * Abastos vale **$39,374.30** en Kepler y el banco depositó **$39,374.20**; sus dos cargos, **$917.98**,
+ * llevaban tres semanas sin escribirse por diez centavos.*
+ *
+ * ⭐ **El número sale de medir la distribución entera, no de elegir un margen cómodo.** Sobre los 743
+ * depósitos de terminal desde el corte: **644 cuadran al centavo**, **11 más caen dentro de 10 centavos**
+ * y **ninguno de esos 11 tiene un segundo `U-A-5` candidato** ni siquiera abriendo a un peso. A **un peso**
+ * entrarían 17, pero ahí aparece **el primer caso con dos candidatos** — y dos candidatos es peor que
+ * ninguno: el bloque se escribiría contra el depósito equivocado, que es un error silencioso, mientras que
+ * no encontrarlo deja el día visible esperando.
+ *
+ * ⛔ Por eso NO se sube más: el techo lo fija la ambigüedad medida, no la comodidad.
+ */
+export const CENTAVOS_DE_DEPOSITO = 10;
+
+/** La tolerancia en pesos, con el medio centavo de holgura que evita que el propio redondeo la muerda. */
+export const HOLGURA_DEPOSITO = (CENTAVOS_DE_DEPOSITO + 0.5) / 100;
+
+/**
+ * El bloque, resuelto con su depósito en Kepler: misma cuenta, importe dentro de `CENTAVOS_DE_DEPOSITO`
+ * (10 ¢, medidos), ±3 días. Sin depósito, con
  * dos depósitos distintos del mismo importe, sin acreedor para la cuenta o sin día de venta legible: motivo, y
  * el bloque queda por revisar. Lo usan el servicio y la sombra (una sola regla).
  */
@@ -442,7 +466,7 @@ export function resolverBloque(
   terminales: ReadonlyMap<string, TerminalConocida> = new Map(),
 ): BloqueResuelto | { motivo: string } {
   const acreedorDeLaCuenta = acreedorDe.get(b.deposito.cuenta);
-  const m = depositos.filter((u) => u.cuenta === b.deposito.cuenta && Math.abs(u.importe - b.deposito.importe) < 0.005 && lejos(u.fecha, b.deposito.fecha) <= 3 * DIA);
+  const m = depositos.filter((u) => u.cuenta === b.deposito.cuenta && Math.abs(u.importe - b.deposito.importe) < HOLGURA_DEPOSITO && lejos(u.fecha, b.deposito.fecha) <= 3 * DIA);
   if (!m.length) return porSuTerminal(b, acreedorDeLaCuenta, terminales, MOTIVO_SIN_DEPOSITO);
   if (new Set(m.map((u) => `${u.sucursal}|${u.concepto}`)).size > 1) return { motivo: 'dos U-A-5 con el mismo importe' };
   if (!acreedorDeLaCuenta) return { motivo: 'la cuenta no tiene acreedor GB en Kepler' };

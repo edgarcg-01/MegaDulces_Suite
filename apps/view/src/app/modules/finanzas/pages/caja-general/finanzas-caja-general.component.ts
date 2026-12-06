@@ -2042,7 +2042,11 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
             @if (searchPend()) {
               <small class="fin-dim">{{ pagables().length }} documento(s) por pagar que coinciden con la búsqueda — aún no son movimientos de caja</small>
             } @else if (colaGastos(); as c) {
-              <small class="fin-dim">{{ c.total }} gasto(s) autorizado(s) que siguen debiéndose · {{ money(c.monto) }} con impuestos · del más viejo primero
+              <!-- ⛔ [CG.149] El rótulo dice el orden REAL. Decía "del más viejo primero" y desde
+                   que los de la Suite saltan al frente eso seria falso con la lista a la vista. -->
+              <small class="fin-dim">{{ c.total }} gasto(s) autorizado(s) que siguen debiéndose · {{ money(c.monto) }} con impuestos
+                @if (c.de_la_suite) { · los {{ c.de_la_suite }} de la Suite en efectivo primero, después del más viejo }
+                @else { · del más viejo primero }
                 @if (c.total > pagables().length) { — se muestran los {{ pagables().length }} que llevan más esperando }
                 — aún no son movimientos de caja</small>
             } @else {
@@ -2626,7 +2630,7 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
               — de {{ ef.universo }} autorizados en efectivo en los últimos {{ ef.dias }} días
               @if (efectivoMedido(); as m) {
                 · {{ m.porPagar }} esperan pago · {{ m.enElLibro + m.porSuPago }} ya capturados
-                @if (!m.ligaMedida) { · <span class="fin-hint-warn">sin medir si su pago ya está aquí: el faltante puede estar de más</span> }
+                @if (!m.ligaMedida) { · <span class="fin-hint-warn">sin medir si su pago ya esta aqui: el faltante puede estar de mas</span> }
               }
             </small>
             <p-button size="small" severity="secondary" [text]="true"
@@ -5036,7 +5040,9 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
    * lo que cupo en la página (100). `null` = hubo búsqueda, o la API desplegada todavía no lo
    * manda; en los dos casos la pantalla dice lo que sabe y no inventa un total.
    */
-  colaGastos = signal<{ total: number; monto: number; dias: number } | null>(null);
+  // `[CG.149]` `de_la_suite`: cuántos de la cola nacieron en la Suite y por eso van al frente.
+  // Opcional porque una API anterior no lo manda, y ahí el rótulo no afirma un orden que no hay.
+  colaGastos = signal<{ total: number; monto: number; dias: number; de_la_suite?: number } | null>(null);
 
   /**
    * CS.3.4 — El detector DENTRO de la captura: candidatos del cajero propuestos para ESTE gasto y
@@ -5291,7 +5297,7 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
     if (!e) return null;
     return {
       enElLibro: e.por_estado?.['en_el_libro']?.n ?? 0,
-      // `[CG.148]` La puerta por la que de verdad entran: su pago ya está en el libro.
+      // `[CG.148]` La puerta por la que de verdad entran: su pago ya esta en el libro.
       porSuPago: e.por_estado?.['en_el_libro_por_su_pago']?.n ?? 0,
       ligaMedida: e.liga_medida !== false,
       porPagar: e.por_estado?.['por_pagar']?.n ?? 0,

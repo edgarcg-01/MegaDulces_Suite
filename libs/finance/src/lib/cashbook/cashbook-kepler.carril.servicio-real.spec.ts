@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import knexFactory, { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
-import { CashbookCaosCarril, propuestaDeCobro, type CobroDeRuta } from './cashbook-caos.carril';
+import { CashbookCaosCarril, motivoDeCola, propuestaDeCobro, refDeCola, type CobroDeRuta } from './cashbook-caos.carril';
 
 /**
  * `[LE.4.4]` — La mitad de Kepler del carril contra Postgres: cada cobro de ruta a caja entra una
@@ -26,6 +26,18 @@ describe('[LE.4.4] la cobranza de ruta: el asiento puro', () => {
       { account: 'COBRANZA_KEPLER', amount_minor: '-2100000' },
     ]);
     expect(p.asiento.actor).toEqual({ kind: 'servicio', service: 'libro-kepler' });
+  });
+
+  it('[LE.B.1] la frase de la cola dice qué pasó y DÓNDE se arregla', () => {
+    expect(motivoDeCola('cashbook_fecha_futura')).toMatch(/fecha en el futuro.*origen \(la ruta\)/);
+    expect(motivoDeCola('cashbook_evento_cambio')).toMatch(/reversa \+ versión nueva/);
+    // Una regla sin frase sale con su nombre: deuda de redacción, nunca un carril caído.
+    expect(motivoDeCola('cashbook_regla_que_no_existe')).toMatch(/cashbook_regla_que_no_existe/);
+  });
+
+  it('[LE.B.1] un cobro CAMBIADO deja una excepción por versión; lo demás, una sola por cobro', () => {
+    expect(refDeCola('cashbook_evento_cambio', 'kepler:01-005|U-A-5|0000024|0011', 'h1')).toBe('kepler:01-005|U-A-5|0000024|0011:h1');
+    expect(refDeCola('cashbook_fecha_futura', 'kepler:01-005|U-A-5|0000024|0011', 'h1')).toBe('kepler:01-005|U-A-5|0000024|0011');
   });
 });
 
@@ -67,5 +79,34 @@ describe.skipIf(!URL)('[LE.4.4] la cobranza de ruta contra Postgres', () => {
     const cola = await tk.run(async (trx) => (await trx('cashbook.external_queue').where({ source: 'kepler' }).select('reason')) as { reason: string }[]);
     expect(cola).toHaveLength(1);
     expect(cola[0].reason).toMatch(/reversa \+ versión nueva/);
+  });
+
+  /**
+   * `[LE.B.1]` **La prueba que mata el mutante.** Con el carril de antes del 2026-12-05 —el que sólo
+   * apartaba `cashbook_evento_cambio`— el cobro con fecha futura tiraba la transacción entera y los
+   * otros dos NO entraban: `asentados` daría 0 y los dos saldos quedarían en cero.
+   */
+  it('[LE.B.1] un cobro con fecha futura se aparta y los DEMÁS entran', async () => {
+    if (!hay) { console.warn('[LE.B.1] NO MEDIDO: la base no tiene LE.1.9'); return; }
+    const veneno = 'kepler:01-008|U-A-5|0000041|0011';
+    carril.filas = [
+      { almacen: '01-007', cobro_folio: '0000040', cuenta: '0011', ruta: '21', fecha: '2026-10-26', importe: '1000.00' },
+      { almacen: '01-008', cobro_folio: '0000041', cuenta: '0011', ruta: '22', fecha: '2099-12-31', importe: '500.00' },
+      { almacen: '01-009', cobro_folio: '0000042', cuenta: '0011', ruta: '23', fecha: '2026-10-26', importe: '750.00' },
+    ];
+    expect(await carril.correrKepler({ tenantId: T, desde: '2026-10-15' })).toMatchObject({ estado: 'al_dia', asentados: 2, a_la_cola: 1 });
+    expect(await saldo('POR_RENDIR:RUTA:21')).toBe(100000);
+    expect(await saldo('POR_RENDIR:RUTA:23')).toBe(75000);
+    // El malo no entró, y su cuenta ni siquiera se creó: `open_account` quedó DENTRO del savepoint.
+    expect(await saldo('POR_RENDIR:RUTA:22')).toBe(0);
+
+    const dela = () => tk.run(async (trx) => (await trx('cashbook.external_queue').where({ source: 'kepler', event_ref: veneno }).select('reason')) as { reason: string }[]);
+    expect(await dela()).toHaveLength(1);
+    expect((await dela())[0].reason).toMatch(/fecha en el futuro/);
+
+    // Reintentar cada minuto no llena la cola ni desasienta lo bueno.
+    expect(await carril.correrKepler({ tenantId: T, desde: '2026-10-15' })).toMatchObject({ asentados: 0, a_la_cola: 1 });
+    expect(await dela()).toHaveLength(1);
+    expect(await saldo('POR_RENDIR:RUTA:21')).toBe(100000);
   });
 });

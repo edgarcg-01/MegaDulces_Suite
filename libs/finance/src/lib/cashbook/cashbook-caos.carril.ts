@@ -58,6 +58,30 @@ export function propuestaDeCobro(c: CobroDeRuta): Propuesta {
   { actor: { kind: 'servicio', service: 'libro-kepler' }, valueAt: `${c.fecha}T12:00:00-06:00` });
 }
 
+/**
+ * `[LE.B.1]` La frase con la que un cobro rechazado llega a la cola. Dice **qué pasó y dónde se
+ * arregla**, nunca «revisá esto». Una regla sin frase sale con su nombre: es deuda de redacción, no
+ * un motivo para tirar el carril.
+ */
+const MOTIVOS_DE_COLA: Readonly<Record<string, string>> = {
+  cashbook_evento_cambio: 'Kepler cambió un cobro ya asentado: reversa + versión nueva, con cuatro ojos',
+  cashbook_fecha_futura: 'el cobro viene con fecha en el futuro: se corrige en el origen (la ruta), no en el libro',
+  cashbook_monto_invalido: 'el cobro viene con un importe que no es dinero: se corrige en el origen (la ruta)',
+  cashbook_sin_jornada_abierta: 'no hay jornada abierta en el libro: el cobro espera a que se abra',
+};
+
+export const motivoDeCola = (regla: string): string =>
+  MOTIVOS_DE_COLA[regla] ?? `el libro rechazó el cobro por su regla ${regla}: se revisa en el origen`;
+
+/**
+ * `[LE.B.1]` La llave de la excepción. Un cobro CAMBIADO deja una excepción **por versión** (el hash
+ * distingue), porque cada versión es un hecho nuevo que alguien tiene que firmar. Todo lo demás deja
+ * **una sola** excepción por cobro: el carril reintenta cada minuto y la cola no se llena
+ * (`cashbook_excepcion_unica` + `ON CONFLICT DO NOTHING`).
+ */
+export const refDeCola = (regla: string, eventRef: string, eventHash: string): string =>
+  regla === 'cashbook_evento_cambio' ? `${eventRef}:${eventHash}` : eventRef;
+
 @Injectable()
 export class CashbookCaosCarril {
   private readonly logger = new Logger(CashbookCaosCarril.name);
@@ -201,6 +225,21 @@ export class CashbookCaosCarril {
    * entra una vez: + Por rendir · ruta / − Cobranza reconocida. Si Kepler cambia un cobro ya
    * asentado, la base lo rechaza (`cashbook_evento_cambio`) y va a la cola: la reversa y la versión
    * nueva las firma una persona (B42). El orden no importa: «por rendir» admite negativo.
+   *
+   * ⭐⭐ `[LE.B.1]` **Una regla que rechaza un cobro aparta ESE cobro; los demás entran.** Hasta el
+   * 2026-12-05 sólo se apartaba `cashbook_evento_cambio` y cualquier otro rechazo tiraba la
+   * transacción entera — y como el carril relee todo desde el punto de apertura en cada corrida, el
+   * dato malo volvía a envenenar: no era un retraso, era un **bloqueo permanente**.
+   *
+   * *Cifra: tres cobros con la fecha tecleada en el futuro (21 y 30 de diciembre, $61,329.10)
+   * tuvieron el carril caído **89 de 89 corridas** y dejaron **166 cobros por $1,787,149.11** sin
+   * asentar desde el 24-nov, mientras la caja registraba $3,082,500.84 de ingreso sin testigo. El
+   * error se escribía en el latido y en el registro una vez por minuto, sin destinatario.*
+   *
+   * ⛔ **Sólo se aparta lo que rechaza una REGLA DEL LIBRO** (`cashbook_*`). Un fallo de
+   * infraestructura —conexión, permisos, una función que no existe— **sigue tirando el carril**: si
+   * se encolara, se taparía. Encolar es idempotente (`cashbook_excepcion_unica`), así que reintentar
+   * cada minuto no llena la cola.
    */
   async correrKepler(opciones: { tenantId?: string; desde?: string } = {}): Promise<CorridaCarril> {
     const desde = (opciones.desde ?? process.env['LE_LIBRO_KEPLER_DESDE'] ?? '').trim();
@@ -218,17 +257,19 @@ export class CashbookCaosCarril {
           const ya = (await trx.raw(`SELECT event_hash FROM cashbook.entries WHERE event_kind = 'cobranza_ruta' AND event_ref = ?
             ORDER BY event_version DESC LIMIT 1`, [p.asiento.event_ref ?? ''])).rows[0] as { event_hash: string } | undefined;
           if (ya && ya.event_hash === p.asiento.event_hash) continue;
-          for (const cuenta of p.cuentas) await trx.raw('SELECT cashbook.open_account(?::jsonb)', [JSON.stringify(cuenta)]);
           await trx.raw('SAVEPOINT libro_kepler');
           try {
+            for (const cuenta of p.cuentas) await trx.raw('SELECT cashbook.open_account(?::jsonb)', [JSON.stringify(cuenta)]);
             await trx.raw('SELECT cashbook.post_entry(?::jsonb)', [JSON.stringify(p.asiento)]);
             await trx.raw('RELEASE SAVEPOINT libro_kepler');
             asentados += 1;
           } catch (e) {
             await trx.raw('ROLLBACK TO SAVEPOINT libro_kepler');
-            if ((e as { constraint?: string }).constraint !== 'cashbook_evento_cambio') throw e;
-            await trx.raw('SELECT cashbook.enqueue_external(?::jsonb)', [JSON.stringify({ source: 'kepler', event_ref: `${p.asiento.event_ref}:${p.asiento.event_hash}`,
-              reason: 'Kepler cambió un cobro ya asentado: reversa + versión nueva, con cuatro ojos', payload: c })]);
+            const regla = (e as { constraint?: string }).constraint ?? '';
+            if (!regla.startsWith('cashbook_')) throw e;
+            await trx.raw('SELECT cashbook.enqueue_external(?::jsonb)', [JSON.stringify({ source: 'kepler',
+              event_ref: refDeCola(regla, p.asiento.event_ref ?? '', p.asiento.event_hash ?? ''),
+              reason: motivoDeCola(regla), payload: c })]);
             aLaCola += 1;
           }
         }

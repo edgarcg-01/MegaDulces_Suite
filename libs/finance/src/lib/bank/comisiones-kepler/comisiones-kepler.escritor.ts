@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { DatosSolicitudKepler } from '../../expense-proofs/solicitud-kepler/solicitud-kepler.armador';
-import type { PlantillaComisiones } from './comisiones-kepler.armador';
+import type { OrigenDelDia, PlantillaComisiones } from './comisiones-kepler.armador';
 import { cargoDeTarjeta, CONCEPTO_GASTO_COMISION } from './comisiones-kepler.armador';
 import type { CargoPropuesta, DiaPropuesta } from './comisiones-kepler.query';
 
@@ -78,6 +78,12 @@ export interface EntregasDelDia {
   /** La llave del día, para la bitácora: `<sucursal>|<día de venta>|<acreedor>`. */
   llave: string;
   sucursal: string;
+  /**
+   * `[CB.62.45]` **De dónde salió el día, y por eso parte de su identidad.** El armador ya separa los
+   * grupos por origen (`sucursal|día|acreedor|origen`) porque un día medido y uno derivado afirman cosas
+   * distintas; la bitácora no lo sabía y el segundo grupo del mismo día se perdía en silencio.
+   */
+  origen: OrigenDelDia;
   /** Lo que se le entrega a `KeplerSolicitudGastoSinkAdapter` (le falta sólo `tope_dia`). */
   solicitud: DatosSolicitudKepler;
   /** Lo que el escritor del gasto necesita además del folio de la solicitud que acaba de nacer. */
@@ -177,7 +183,10 @@ export function textoDelRenglon(clase: string | null | undefined, terminal: stri
  * tenga con qué escribirse.
  */
 export function entregasDelDia(
-  d: Pick<DiaPropuesta, 'sucursal' | 'dia_venta' | 'acreedor' | 'banco' | 'cargos'> & Partial<Pick<DiaPropuesta, 'continuar'>>,
+  // `[CB.62.45]` `origen` es OBLIGATORIO acá a propósito: era opcional de hecho —el tipo no lo pedía— y
+  // así llegaba `undefined` hasta la bitácora sin que nada se quejara. Un dato que forma parte de la
+  // identidad del día no puede viajar como extra.
+  d: Pick<DiaPropuesta, 'sucursal' | 'dia_venta' | 'acreedor' | 'banco' | 'cargos' | 'origen'> & Partial<Pick<DiaPropuesta, 'continuar'>>,
   p: PlantillaComisiones,
   capturadaEn: { fecha: string; hora: string },
   /**
@@ -263,6 +272,7 @@ export function entregasDelDia(
     entregas: {
       llave: `${d.sucursal}|${d.dia_venta}|${p.acreedor}`,
       sucursal: d.sucursal,
+      origen: d.origen,
       solicitud,
       gasto: { fecha: d.dia_venta, esperado: { total, acreedor: p.acreedor, fecha: d.dia_venta } },
       pagos: d.cargos.map((c) => ({

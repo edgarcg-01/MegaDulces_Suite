@@ -168,6 +168,7 @@ a una persona: **E3, el GRANT, a Sistemas**.
 | `[CB.62.35]` | 🧪 **El reintento tiene freno**: `next_at` siempre con valor y tope de 6 intentos; al agotarlo el día pasa a `declarado` **con dueño** y deja de reintentarse. ⛔ **La causa, medida:** la columna `next_at` **y su índice `(tenant_id, estado, next_at)`** existían desde que nació la tabla y **ningún renglón de código los tocaba** | ✅ **Medido contra prod, sólo lectura (2026-12-04):** el predicado nuevo declara los **4** días detenidos ($1,144.45) —que hoy ya van en **27 a 31** intentos, no 22 a 26: siguen quemando— y **cada uno sale con dueño con nombre** (Sistemas · Compras · el motor ×2). **Control**: 91 filas bajo el tope contra 4 encima, así que discrimina. **Prueba negativa corrida**: con el tope y el clasificador rotos a propósito, 4 de 11 pruebas en rojo; restaurado, 11 en verde |
 | `[CB.62.36]` | 🧪 **La Suite deja de ADOPTAR la solicitud de Finanzas**: escribe la suya, con su plantilla. ⭐⭐ **Y la medición mostró que esa adopción era la CAUSA de E2 y E4, no una ayuda**: de los 4 días detenidos, **3 esperaban a una solicitud que no es nuestra** (`kdm1.c26` sin `SUITE SG-`). ⛔ La ajena **no se toca ni se borra**: se **nombra** en la bitácora con su folio y con quién la cierra. ⚠️ El camino `terminarDeFinanzas` **no se borra: se acota** — sobrevive sólo como carril de cierre del rezago anterior al corte (`[CB.62.39]`) y caduca con él | ✅ **Construido y probado** (6 pruebas nuevas, 179 verdes en el módulo; **prueba negativa corrida**: 5 de 6 en rojo al romperlo). El predicado de la migración que los devuelve a la cola, **corrido como SELECT contra prod**: devuelve **3 ($872.83)** y **deja 1** —el de la 05, que espera al GRANT (E3) y cuya causa sigue viva—, o sea discrimina. ⬜ Falta el canario: el día 07/2026-11-23 escrito sin tocar la solicitud 0000208, y E2 y E4 fuera de la bitácora |
 | `[CB.62.36c]` | 🧪 **Cada folio se atribuye a quien lo escribió**: un documento de ese día puede ser de la **Suite** (un reintento anterior), y llamarle «de Finanzas» es afirmar lo que no es. *Medido el 2026-12-05: la 02 del 31-oct tiene 3 documentos `GB004` de esa fecha y **uno es nuestro** (`solicitud 0000398`, $586.13).* Además, el filtro que evitaba nombrar dos veces la solicitud continuada **nunca filtró nada** (comparaba el folio pelado con la etiqueta entera), y su prueba estaba verde porque le pasaban un dato que la consulta no produce. El **freno no cambia**: lo propio frena igual. |
+| `[CB.62.45]` | 🧪 **El origen del día llega hasta la bitácora, y diez centavos dejan de parar un día.** El armador separa los días por origen y la bitácora no podía guardarlo: el segundo grupo se ignoraba en silencio (**$13,325.50** de los $16,273.96 tienen su depósito capturado y cuadrando). Y la tolerancia del depósito pasa de medio centavo a **10**, medidos: 11 casos entran, 0 ambiguos; a un peso aparece el primer empate. Migración 20261205100337, **tramo 1 de 2**: la PK se cambia después de desplegar. |
 
 ### C2 — el motor: escribir TODO, conforme llega
 
@@ -261,6 +262,22 @@ frenarse, y por eso el paso 2 mide siete días antes de seguir.
 - [ ] Dueño y fecha de cierre
 
 ## 12. Bitácora
+
+- **2026-12-05** · ⭐⭐ **Clasificar los $16,273.96 que nadie escribió terminó en dos defectos, no en un
+  montón.** El camino: 221 cargos, 21 días, **todos BBVA**, **todos en el libro**, todas terminales que el
+  motor sí escribe otros días y **todos con depósito ese mismo día** — ninguna causa fácil aplicaba. El caso
+  del 17-nov (Morelia Abastos, terminal 5096838) mostró que los cargos sueltos eran **bloques completos**:
+  mi primera clasificación los agrupó por día de CARGO, y un día de cargo mezcla ventas de varios días.
+  ⛔ **(1)** El armador separa por `origen` y la bitácora no: `onConflict(...).ignore()` con una PK que no lo
+  tiene hace **desaparecer** el segundo grupo. **$13,325.50 en 178 cargos** tienen su `U-A-5` al centavo.
+  ⛔ **(2)** Medio centavo de tolerancia dejó **$917.98** tres semanas sin escribir por **diez centavos**
+  (`U-A-5 0000479`: $39,374.30 en Kepler, $39,374.20 en el banco).
+- **2026-12-05** · `[CB.62.45]` **construido**: tolerancia de 10 ¢ con su cifra (644 exactos, 11 dentro de 10 ¢
+  sin ambigüedad, el primer empate al peso), el origen viajando hasta la bitácora y `onConflict()` sin
+  columnas. La migración es el **tramo 1**: agrega columna, CHECK e índice único de cinco **sin tocar la
+  PK**, porque cambiarla rompería la API desplegada. ⭐ La prueba negativa delató una prueba mía que no
+  medía —comparaba el resultado con la entrada y pasaba con ambas en `undefined`—; se cambió por un valor
+  concreto y el campo pasó a ser obligatorio en el tipo, que es donde el defecto no puede volver.
 
 - **2026-12-05** · ⭐⭐ **Verificado en prod, y la verificación encontró lo que las pruebas no.** `[CB.62.36b]` llegó
   en `1e1fdd8d5` (`/api/health` lo confirma) y el motor cerró **7 días de la 08 por $12,124.29** con el código
