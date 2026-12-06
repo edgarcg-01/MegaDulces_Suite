@@ -195,7 +195,37 @@ function maxColumnas(src) {
   return max;
 }
 
+/**
+ * [UIM.8] 2026-12-05 — `dt-stack` en el `styleClass` de un `<p-table>` NO APILA NADA. PrimeNG 22 quitó esa entrada de
+ * p-table: queda como atributo HTML suelto y la clase nunca llega al DOM. Esta compuerta buscaba la PALABRA, así que dio
+ * por apiladas 17 tablas que nunca lo hicieron (y sus propios casos de prueba enseñaban `styleClass="dt-stack"` como el
+ * patrón bueno). La salida es `class="dt-stack"`. Es roja SIEMPRE, también en un archivo de la deuda: no es una tabla
+ * ancha sin salida, es una salida declarada que no existe.
+ */
+const RE_PTABLE = /<p-table\b[^>]*>/g;
+function dtStackEnStyleClass(src) {
+  const malos = [];
+  RE_PTABLE.lastIndex = 0;
+  let t;
+  while ((t = RE_PTABLE.exec(src)) !== null) {
+    const sc = t[0].match(/\sstyleClass="([^"]*)"/);
+    if (sc && /\bdt-stack\b/.test(sc[1])) malos.push(src.slice(0, t.index).split('\n').length);
+  }
+  return malos;
+}
+
 function analizar(src) {
+  const muertos = dtStackEnStyleClass(src);
+  if (muertos.length) {
+    return {
+      muerto: true,
+      anchos: [],
+      cols: 0,
+      motivo:
+        `lleva dt-stack en el styleClass de un <p-table> (línea ${muertos.join(', ')}): p-table de PrimeNG 22 no tiene ` +
+        'esa entrada, la clase no llega al DOM y la tabla NO se apila. Va en class="dt-stack".',
+    };
+  }
   const anchos = [];
   let m;
   RE_MINWIDTH.lastIndex = 0;
@@ -249,9 +279,10 @@ if (process.argv.includes('--self-test')) {
   const casos = [
     ['sin nada', "[tableStyle]=\"{ 'min-width': '60rem' }\"", true],
     ['justo en el umbral', "[tableStyle]=\"{ 'min-width': '48rem' }\"", true],
-    ['stack sin scope', "[tableStyle]=\"{ 'min-width': '60rem' }\" styleClass=\"dt-stack\"", true],
-    ['stack ancho sin scope', "[tableStyle]=\"{ 'min-width': '78rem' }\" styleClass=\"dt-stack\"", true],
-    ['stack con scope', "<div class=\"dt-scope\"> [tableStyle]=\"{ 'min-width': '60rem' }\" styleClass=\"dt-stack\"", false],
+    // [UIM.8] Estos casos decían styleClass="dt-stack" — el patrón que en PrimeNG 22 no apila. Ahora class.
+    ['stack sin scope', "[tableStyle]=\"{ 'min-width': '60rem' }\" class=\"dt-stack\"", true],
+    ['stack ancho sin scope', "[tableStyle]=\"{ 'min-width': '78rem' }\" class=\"dt-stack\"", true],
+    ['stack con scope', "<div class=\"dt-scope\"> [tableStyle]=\"{ 'min-width': '60rem' }\" class=\"dt-stack\"", false],
     ['pivote declarado', "[tableStyle]=\"{ 'min-width': '60rem' }\" styleClass=\"dt-matrix-ok\"", false],
     ['tarjetas declaradas', "[tableStyle]=\"{ 'min-width': '60rem' }\" class=\"dt-cards-ok\"", false],
     // Pruebas NEGATIVAS de la salida nueva: PARECERSE no alcanza, hay que declararla.
@@ -263,8 +294,8 @@ if (process.argv.includes('--self-test')) {
     // El caso REAL que se coló: /compras/costo-estandar, 10 columnas y 62rem repartidos en CSS.
     ['10 columnas sin min-width ni salida', '<tr>' + '<th>x</th>'.repeat(10) + '</tr>', true],
     ['justo en el umbral de columnas', '<tr>' + '<th>x</th>'.repeat(8) + '</tr>', true],
-    ['10 columnas con scope+stack', '<div class="dt-scope"><tr>' + '<th>x</th>'.repeat(10) + '</tr> styleClass="dt-stack"', false],
-    ['10 columnas con stack pero sin scope', '<tr>' + '<th>x</th>'.repeat(10) + '</tr> styleClass="dt-stack"', true],
+    ['10 columnas con scope+stack', '<div class="dt-scope"><tr>' + '<th>x</th>'.repeat(10) + '</tr> class="dt-stack"', false],
+    ['10 columnas con stack pero sin scope', '<tr>' + '<th>x</th>'.repeat(10) + '</tr> class="dt-stack"', true],
     ['7 columnas: cabe, no aplica', '<tr>' + '<th>x</th>'.repeat(7) + '</tr>', false],
     // ⛔ El falso positivo que obliga a contar POR FILA y no por archivo: tres tablas chicas
     // suman 15 <th> y ninguna de las tres es ancha.
@@ -272,6 +303,12 @@ if (process.argv.includes('--self-test')) {
     // Si ya declaró un ancho y es chico, se le cree: el conteo sustituye a una declaración
     // AUSENTE, no la contradice.
     ['angosta declarada, con muchas columnas', "[tableStyle]=\"{ 'min-width': '32rem' }\" <tr>" + '<th>x</th>'.repeat(10) + '</tr>', false],
+
+    // ── [UIM.8] dt-stack en el styleClass de un <p-table>: inerte en PrimeNG 22, rojo SIEMPRE ───────────────────
+    ['p-table con dt-stack en styleClass (y con scope)', '<div class="dt-scope"><p-table [value]="x" styleClass="p-datatable-sm dt-stack">', true],
+    ['p-table angosta con dt-stack en styleClass', '<div class="dt-scope"><p-table [value]="x"\n  styleClass="dt-stack surf-table">', true],
+    ['p-table con dt-stack en class', '<div class="dt-scope"><p-table [value]="x" class="dt-stack" styleClass="p-datatable-sm">', false],
+    ['table plana con dt-stack en class', '<div class="dt-scope"><table class="dt-stack">', false],
   ];
   let fallos = 0;
   for (const [nombre, src, debeFallar] of casos) {
@@ -337,13 +374,16 @@ for (const f of archivos) {
   // ⛔ Acá estaba el agujero: el barrido SALTABA todo archivo sin `min-width`, así que la segunda
   // aguja nunca habría llegado a mirarlo. Ahora entra cualquier archivo que tenga encabezado de
   // tabla; los que no tienen ni `<th` ni ancho declarado siguen sin costar nada.
-  if (!src.includes('min-width') && !src.includes('<th')) continue;
+  // [UIM.8] …salvo un <p-table> con dt-stack en su styleClass, que puede no tener ni lo uno ni lo otro en el texto.
+  if (!src.includes('min-width') && !src.includes('<th') && !src.includes('<p-table')) continue;
   const rel = path.relative(RAIZ, f).replace(/\\/g, '/');
   const r = analizar(src);
   if (r) {
     conAncho++;
     vistos.add(rel);
-    if (DEUDA.has(rel)) enDeuda.push({ rel, ...DEUDA.get(rel), ...r });
+    // [UIM.8] La salida declarada que no existe es roja SIEMPRE: ni la deuda ni la cohorte la absuelven.
+    if (r.muerto) malos.push({ rel, ...r });
+    else if (DEUDA.has(rel)) enDeuda.push({ rel, ...DEUDA.get(rel), ...r });
     // Deuda de la 2a aguja: la pantalla ya estaba asi antes de que la compuerta pudiera verla.
     // Se cuenta y se imprime aparte; lo que NO puede pasar es que entre una nueva.
     else if (!r.anchos.length && DEUDA_COLUMNAS.has(rel)) cohorte.push({ rel, ...r });
@@ -393,11 +433,13 @@ if (malos.length) {
   console.error('');
   for (const m of malos) {
     console.error(`❌ ${m.rel}`);
-    console.error(
-      m.anchos.length
-        ? `   min-width: ${m.anchos.map((n) => n + 'rem').join(', ')}`
-        : `   columnas: ${m.cols} en el encabezado más ancho (sin min-width declarado)`,
-    );
+    if (!m.muerto) {
+      console.error(
+        m.anchos.length
+          ? `   min-width: ${m.anchos.map((n) => n + 'rem').join(', ')}`
+          : `   columnas: ${m.cols} en el encabezado más ancho (sin min-width declarado)`,
+      );
+    }
     console.error(`   ${m.motivo}`);
   }
   console.error(`\n${malos.length} de ${conAncho} tabla(s) anchas sin salida en estrecho.`);

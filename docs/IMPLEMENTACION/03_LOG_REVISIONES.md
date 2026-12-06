@@ -904,6 +904,43 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-05 — `[UIM.8]` Las 17 tablas que se declaraban apiladas y nunca lo hicieron
+
+**Pedido:** Francisco, *«arregla las 17 tablas con dt-stack en styleClass»*. Las encontró RE.97: en PrimeNG 22 el
+`p-table` no tiene `styleClass`, así que `dt-stack` nunca llegó al DOM en 17 tablas de 16 pantallas (Administración,
+Almacén, Comercial, Compras, Torres, Finanzas, Televenta, Tienda). Cinco eran de las diez que `[UIM.2]` dio por apiladas.
+
+**Qué cambió:**
+- `dt-stack` pasa a `class` en las 17. **Sólo esa clase**: lo demás que llevaba `styleClass` sigue sin aplicarse, para
+  que en escritorio no cambie nada (es la deuda de las 290 tablas, aparte).
+- Lo que el apilado esconde se repone: totales (Wincaja, OC abiertas, Ingresos; en Existencia sólo las cajas del
+  almacén, lo demás ya está en su franja), orden (Existencia, OC abiertas), y la tabla del desglose de Ingresos con
+  `thead` y rótulos. Autoabasto recibe el `.dt-scope` que le faltaba. Las celdas de varias piezas van envueltas.
+- Las piezas comunes viven en `dense-table.css`: `.dt-orden`, `.dt-totales`, `.dt-aire`, la letra del rótulo, el valor
+  de varias líneas a la derecha y la fila de acciones vacía que no deja hueco. RE.97 las usa también; así su hoja de
+  estilos baja de 35.23 a 33.84 kB y su CI vuelve a pasar el tope de 34.
+- `check:tables` rechaza `dt-stack` en el `styleClass` de un `<p-table>`, rojo siempre (sus propios casos de prueba
+  enseñaban ese patrón como el correcto).
+
+**Pruebas:** con datos reales (build local, lecturas de la API de producción, sesión de Francisco; toda escritura
+bloqueada): 271 tablas × perfil, 1,445 ✓ / 0 ✗ en escritorio, Fold 7, celular y celular oscuro; el build anterior da
+55 ✗ (la tabla declara `dt-stack` y no lo recibe); 9 mutantes en rojo.
+
+**Lecciones:**
+- ⭐ **Una compuerta que busca una palabra certifica una intención.** 17 tablas «apiladas» con el CI en verde durante
+  semanas, y la prueba negativa de la propia compuerta usaba el patrón roto como ejemplo bueno.
+- ⭐ **La captura volvió a encontrar lo que la medición no**, ahora con datos reales: una altura fija de renglón que
+  encimaba siete celdas en 48 px, una columna de identidad que conservaba su ancho de rejilla, una línea que se salía
+  18 px, un valor a media línea y renglones pegados a la orilla. Cada uno quedó con su medición y su rojo contra el
+  build que lo tenía; y dos mediciones nuevas salieron verdes donde no debían hasta afinarlas (contaban la caja en vez
+  del texto; contaban hijos del DOM en vez de lo que la celda reparte).
+- ⚠️ **El build de desarrollo no aplica los presupuestos de estilos**: RE.97 pasó todas sus pruebas y su CI quedó rojo
+  por 1.23 kB. Cuando un cambio agrega CSS a un componente grande, se mide con un build de producción.
+- ⚠️ **Al elegir almacén, Autoabasto escribe** (`POST /commercial/autoabasto/pedido/abrir`): la prueba con datos reales
+  lo bloqueó, así que ese camino quedó sin ejercer. Un arnés que lee prod tiene que bloquear toda escritura por defecto.
+- ⚠️ El `main` de ese momento (`fb09b6da2`, CG.149) no compilaba (`de_la_suite` no está en su tipo): la medición se
+  hizo sobre `9a40e4c50`, sin diferencias en los archivos del cambio.
+
 ## 2026-12-05 — `[CB.100]` Estados de cuenta acepta el histórico .xlsx de BBVA
 
 **Pedido de Edgar:** subir en `/finanzas/bancos?view=estados` los «BBVA Histórico movimientos» de tres cuentas. La pantalla

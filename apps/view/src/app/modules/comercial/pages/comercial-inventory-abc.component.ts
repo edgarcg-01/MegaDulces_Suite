@@ -308,7 +308,9 @@ import { ProductSearchComponent, ProductHit } from '../components/product-search
              valor, fecha, cadencia, estado), así que apilar es lo correcto: el .dt-scope va en el
              contenedor porque un elemento no puede ser su propio container-query. -->
         <div class="dt-scope">
-        <p-table [value]="dueItems()" [loading]="loading()" styleClass="p-datatable-sm surf-table dt-stack"
+        <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+             styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). -->
+        <p-table [value]="dueItems()" [loading]="loading()" class="dt-stack dt-aire" styleClass="p-datatable-sm surf-table"
                  [scrollable]="true" scrollHeight="flex" [paginator]="true" [rows]="25" [rowsPerPageOptions]="[25, 50, 100, 200]">
           <ng-template #header>
             <tr>
@@ -354,7 +356,8 @@ import { ProductSearchComponent, ProductHit } from '../components/product-search
       } @else {
         <!-- CLASIFICACIÓN ABC -->
         <div class="dt-scope">
-        <p-table [value]="classRows()" [loading]="loading()" styleClass="p-datatable-sm surf-table dt-stack"
+        <!-- [UIM.8] dt-stack va en class (ver la tabla de la agenda). -->
+        <p-table [value]="classRows()" [loading]="loading()" class="dt-stack dt-aire" styleClass="p-datatable-sm surf-table"
                  [scrollable]="true" scrollHeight="flex" [paginator]="true" [rows]="25" [rowsPerPageOptions]="[25, 50, 100, 200]">
           <ng-template #header>
             <tr>

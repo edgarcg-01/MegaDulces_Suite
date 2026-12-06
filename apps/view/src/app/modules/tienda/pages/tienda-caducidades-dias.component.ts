@@ -159,7 +159,9 @@ type Vista = 'todos' | 'completos' | 'huecos';
           emptyIcon="pi-calendar" emptyTitle="Nada que mostrar con ese filtro"
           [emptyHint]="vacioHint()" (retry)="cargar()">
           <div class="dt-scope">
-          <p-table [value]="filas()" styleClass="surf-table surf-table--plain surf-table--sticky dt-stack" [scrollable]="true"
+          <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+               styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). -->
+          <p-table [value]="filas()" class="dt-stack dt-aire" styleClass="surf-table surf-table--plain surf-table--sticky" [scrollable]="true"
             [paginator]="filas().length > 31" [rows]="31" dataKey="fecha">
             <ng-template #header>
               <tr>
@@ -250,6 +252,9 @@ type Vista = 'todos' | 'completos' | 'huecos';
 
     /* El flex va en un div DENTRO del td: un td con display:flex deja de ser celda y desalinea las columnas. */
     .cdd-suc { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; min-width: 9rem; }
+    /* [UIM.8] Apilada, las sucursales van a la derecha de su línea como todo valor (con 9rem y a la izquierda quedaban a
+       media línea). */
+    @container densetable (max-width: 34rem) { .cdd-suc { justify-content: flex-end; } }
     .cdd-chip {
       font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; font-size: var(--fs-xs, .72rem);
       padding: .05rem .35rem; border: 1px solid var(--border-color); border-radius: var(--r-sm); color: var(--text-main);

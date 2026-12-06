@@ -1,10 +1,10 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
-import { TableModule } from 'primeng/table';
+import { Table, TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { SelectModule } from 'primeng/select';
 import { DialogModule } from 'primeng/dialog';
@@ -210,10 +210,23 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
            sortField/sortOrder arrancan en el MISMO orden que manda el servidor: [PQ.30] de la más
            nueva a la más vieja (fecha DESC), que es la que se busca al salir una orden. -->
       <div class="dt-scope">
-      <p-table [value]="filas()" [loading]="loading()" [scrollable]="true" scrollHeight="flex"
+      <!-- [UIM.8] Apilada, el encabezado desaparece y con él ordenar: esta barra repite sus siete campos y llama al mismo
+           sort() de la tabla (el estado es el de la tabla, así que encabezado y barra nunca discrepan). Es la barra
+           .dt-orden de dense-table.css: sólo existe apilada. -->
+      <div class="dt-orden" role="group" aria-label="Ordenar la lista">
+        <span>Ordenar</span>
+        @for (o of ordenesMovil; track o.campo) {
+          <button type="button" class="surf-sort" (click)="ordenarMovil(o.campo, $event)" [attr.aria-pressed]="tablaOc()?.sortField === o.campo">
+            {{ o.texto }} <i [class]="ordenIcono(o.campo)" aria-hidden="true"></i>
+          </button>
+        }
+      </div>
+      <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+           styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). -->
+      <p-table #tabla [value]="filas()" [loading]="loading()" [scrollable]="true" scrollHeight="flex"
                sortField="fecha_oc" [sortOrder]="-1"
                [tableStyle]="{ 'min-width': '68rem' }"
-               styleClass="p-datatable-sm oa-table dt-stack"
+               class="dt-stack dt-aire" styleClass="p-datatable-sm oa-table"
                [attr.aria-label]="'Órdenes de compra abiertas en Kepler'">
         <!-- [PQ.28] Regla del PM (2026-10-29): «abruma a la gente la interfaz». La fila tenía ~12
              piezas y 5 en color (estatus rojo, motivo naranja, días y «0 %» en rojo, pastilla roja),
@@ -253,10 +266,11 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
             <td class="oa-muted" role="cell" data-label="Fecha">{{ o.fecha_oc | date:'dd/MM/yy' }}</td>
             <td class="comm-num dt-num" role="cell" data-label="Abierta"><span [class.oa-edad-bad]="o.dias > 30">{{ o.dias }} d</span></td>
             <td role="cell" data-label="Estado">{{ estadoTexto(o) }}</td>
-            <td class="comm-num dt-num is-strong" role="cell" data-label="Total">{{ money(o.valor) }}
+            <!-- [UIM.8] En UN elemento: apilada, la celda es flex y el anticipo se repartía como columna aparte. -->
+            <td class="comm-num dt-num is-strong" role="cell" data-label="Total"><div>{{ money(o.valor) }}
               <!-- [PGP.143] Si ya se pidió anticipo sobre esta orden, se ve en la lista (una línea; el desglose, en su detalle). -->
               @if (anticipoPorOc().get(o.almacen + '|' + o.folio); as t) { <div class="oa-ant">anticipo {{ money(t) }}</div> }
-            </td>
+            </div></td>
             <!-- [PQ.31] El seguimiento vuelve a la fila, a UN clic: medido 2026-10-29, 365 órdenes
                  recibieron seguimiento en 30 días (~12 al día). Mandarlo al panel lo hacía de dos. -->
             <td role="cell" data-label="Seguimiento">
@@ -316,6 +330,17 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
           </td></tr>
         </ng-template>
       </p-table>
+      <!-- [UIM.8] Apilada, el pie de totales no se muestra (dense-table.css): los mismos totales, con su rótulo, en la
+           tira .dt-totales de dense-table.css (sólo existe apilada). -->
+      @if (filas().length) {
+        <div class="dt-totales" role="group" aria-label="Totales de lo que se ve">
+          <p>{{ filtrado() ? 'Filtrado' : 'Todo lo que trajo la tabla' }} · <strong>{{ filas().length | number }}</strong> {{ filas().length === 1 ? 'orden' : 'órdenes' }}</p>
+          <dl>
+            <div><dt>Total con IVA</dt><dd><strong>{{ money(filtroValor()) }}</strong></dd></div>
+            <div><dt>Probable que llegue, con IVA</dt><dd>{{ money(filtroEsperado()) }}</dd></div>
+          </dl>
+        </div>
+      }
       <!-- [PQ.28] Las órdenes internas de la Suite (hasta el 27-oct) eran la doble captura de las de
            Kepler: la misma compra dos veces, y 205 dicen «abierta» para siempre porque ya nada las
            mueve. Dejan de ser pestaña; quedan a un enlace, para consulta. -->
@@ -884,6 +909,24 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
 export class ComprasOcAbiertasComponent implements OnInit {
   /** [NAV.6] La barra del apartado «Seguimiento de compra» del sidebar de Compras: la pintan todas sus páginas. */
   readonly apartadoTabs = SEGUIMIENTO_COMPRA_TABS;
+
+  /**
+   * `[UIM.8]` La barra «Ordenar» de la tabla apilada (el encabezado, que ordena, no se ve apilado). Llama al MISMO
+   * `sort()` de la tabla que el encabezado: el estado vive en la tabla y los dos nunca discrepan.
+   */
+  readonly tablaOc = viewChild<Table>('tabla');
+  readonly ordenesMovil = [
+    { campo: 'fecha_oc', texto: 'Fecha' }, { campo: 'dias', texto: 'Abierta' }, { campo: 'valor', texto: 'Total' },
+    { campo: 'proveedor', texto: 'Proveedor' }, { campo: 'almacen', texto: 'Sucursal' },
+    { campo: '_claseLabel', texto: 'Estado' }, { campo: 'folio', texto: 'Folio' },
+  ] as const;
+  ordenarMovil(campo: string, ev: Event): void { this.tablaOc()?.sort({ originalEvent: ev, field: campo }); }
+  ordenIcono(campo: string): string {
+    const t = this.tablaOc();
+    if (!t || t.sortField !== campo) return 'pi pi-sort-alt';
+    return t.sortOrder === 1 ? 'pi pi-sort-amount-up-alt' : 'pi pi-sort-amount-down';
+  }
+
   private readonly api = inject(ComprasService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
