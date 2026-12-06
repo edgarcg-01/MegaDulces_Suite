@@ -645,3 +645,71 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     expect(texto()).toContain('boom');
   });
 });
+
+/**
+ * `[MCP.40.3.1]` «Cobrar en Kepler» sólo se ofrece en un pedido YA revisado y a quien tiene la clave explícita: el servidor
+ * va sin god-mode, así que un administrador sin la clave no ve un panel que le contestaría 403.
+ */
+describe('AlmacenRevisionPreventaComponent · cobrar en Kepler (MCP.40.3.1)', () => {
+  let fix: ComponentFixture<AlmacenRevisionPreventaComponent>;
+  let previas: string[];
+
+  async function montar(claves: Record<string, boolean>, admin: boolean, estado: 'revisado' | 'por_revisar'): Promise<void> {
+    try { localStorage.clear(); } catch { /* sin almacenamiento */ }
+    previas = [];
+    const { PermissionsService } = await import('../../../core/services/permissions.service');
+    const { AlmacenPreventaService } = await import('../almacen-preventa.service');
+    const pedido = estado === 'revisado'
+      ? fila({ state: 'revisado', reviewed: { user_id: 'c1', name: 'María Cajera', at: '2026-10-29T15:00:00.000Z' } })
+      : fila();
+    await TestBed.configureTestingModule({
+      imports: [AlmacenRevisionPreventaComponent],
+      providers: [
+        provideRouter([]),
+        { provide: PresaleReviewService, useValue: {
+          inbox: () => of(BANDEJA()), detail: () => of({ ...DETALLE(), order: pedido }), finish: vi.fn(), search: vi.fn(),
+        } },
+        { provide: UsoService, useValue: { reportarIncidente: vi.fn() } },
+        { provide: EtiquetaPedidoService, useValue: { imprimir: vi.fn() } },
+        // `has` deja pasar al administrador (god-mode); `hasExplicit` no: la pantalla tiene que usar el segundo.
+        { provide: PermissionsService, useValue: { has: (k: string) => admin || claves[k] === true, hasExplicit: (k: string) => claves[k] === true } },
+        { provide: AlmacenPreventaService, useValue: {
+          keplerTicketPreview: (id: string) => {
+            previas.push(id);
+            return of({ order_id: id, order_code: 'PD-2026-00138', can_write: false, reasons: ['La caja 4 no está abierta en Kepler'], branch: '01', register: 4, opening: null, linked_document: null, lines: [], total_with_taxes: 0 });
+          },
+          keplerTicketCharge: vi.fn(),
+        } },
+      ],
+    }).compileComponents();
+    fix = TestBed.createComponent(AlmacenRevisionPreventaComponent);
+    fix.detectChanges();
+    await fix.whenStable();
+    await TestBed.inject(Router).navigate([], { queryParams: { pedido: 'o-carm' } });
+    fix.detectChanges();
+    await fix.whenStable();
+    fix.detectChanges();
+  }
+  const hayPanel = (): boolean => !!(fix.nativeElement as HTMLElement).querySelector('app-cobrar-kepler');
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('con la clave, el pedido revisado trae el panel y pregunta por ESE pedido', async () => {
+    await montar({ PREVENTA_COBRAR_EN_KEPLER: true }, false, 'revisado');
+    expect(hayPanel()).toBe(true);
+    expect(previas).toEqual(['o-carm']);
+    expect((fix.nativeElement as HTMLElement).textContent).toContain('La caja 4 no está abierta en Kepler');
+  });
+
+  it('NEGATIVA: un administrador sin la clave no ve el panel ni pregunta al servidor', async () => {
+    await montar({}, true, 'revisado');
+    expect(hayPanel()).toBe(false);
+    expect(previas).toEqual([]);
+  });
+
+  it('un pedido sin revisar no ofrece cobrar, aunque se tenga la clave', async () => {
+    await montar({ PREVENTA_COBRAR_EN_KEPLER: true }, false, 'por_revisar');
+    expect(hayPanel()).toBe(false);
+    expect(previas).toEqual([]);
+  });
+});

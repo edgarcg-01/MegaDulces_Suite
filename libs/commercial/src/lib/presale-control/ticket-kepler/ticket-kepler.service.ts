@@ -144,7 +144,7 @@ export class TicketKeplerService {
     const r = await this.tk.run((trx) => this.reunir(trx, orderId, query));
     const e = await this.evaluar(r);
     const lines: PresaleKeplerTicketLine[] = r.lineas.map((l) => ({
-      sku: l.sku, description: l.descripcion, quantity: l.cantidad, unit: l.presentacion, amount_with_taxes: l.importe,
+      sku: l.sku, description: l.descripcion, quantity: l.cantidad, unit: l.presentacion, unit_factor: l.factor, amount_with_taxes: l.importe,
     }));
     return {
       order_id: orderId,

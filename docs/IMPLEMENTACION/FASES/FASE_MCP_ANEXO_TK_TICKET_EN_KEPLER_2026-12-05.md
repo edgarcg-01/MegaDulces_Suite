@@ -271,12 +271,15 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 
 | # | Item | Estado | `check:pantalla` antes → después |
 |---|---|---|---|
-| MCP.40.3.1 | Revisión de pedidos: «Cobrar en Kepler» con vista previa (renglones, precio, total con impuestos, aviso de presentación más barata), peso real en granel, «El cliente pide factura fiscal», y el resultado con los folios del ticket y la factura | ⬜ | medir antes de tocar |
+| MCP.40.3.1 | Revisión de pedidos: «Cobrar en Kepler» en el pedido ya revisado, para quien tiene la clave explícita: el veredicto con todos los motivos, la vista previa (renglones con cantidad e importe, total con impuestos, caja y apertura), un botón con confirmación y el resultado con los folios del ticket y la factura. Componente `components/cobrar-kepler.component.ts` + `cobrar-kepler.logica.ts`; la vista previa manda `unit_factor` para decir «2 CJA». **No incluye** el peso del granel, la factura fiscal ni el aviso de presentación más barata (3.1b–3.1d) | 🧪 | `almacen-revision-preventa`: cumple las 10 reglas antes y después, tipa con 0 errores. El panel no es página (fuera del sello): la compuerta le marca Q.1 porque busca un `MetricStrip`; abre con el veredicto. 18 pruebas nuevas (52/52 con las de la pantalla); mutante en rojo: sin el candado del doble toque salen dos cobros. `check:montos`, `check:unidades`, `check:estilos`, `check:templates` y `check:motion` en verde. **Sin validación visual** (no se levantó la app) |
+| MCP.40.3.1b | **El peso real del granel (D10)**: la petición lleva el peso de cada renglón de kg suelto y el importe se recalcula con él. Uno de cada tres pedidos revisados lo necesita (§6b, paso 3) | ⬜ | — |
+| MCP.40.3.1c | «El cliente pide factura fiscal» (D4): que el escritor pueda dejar sólo el ticket. Hoy el panel manda ese pedido a Kepler | ⬜ | — |
+| MCP.40.3.1d | Aviso de la presentación más barata en la vista previa | ⬜ | — |
 | MCP.40.3.2 | Mesa y Tablero: el ticket escrito por la Suite se ve como tal | ⬜ | medir antes de tocar |
-| MCP.40.3.3 | La caja dice si la caja 4 está abierta en Kepler (lectura de `kdpv_folio_caja` en el servidor) antes de ofrecer «Cobrar en Kepler» (D16) | ⬜ | medir antes de tocar |
+| MCP.40.3.3 | La caja dice si la caja 4 está abierta en Kepler (lectura de `kdpv_folio_caja` en el servidor) antes de ofrecer «Cobrar en Kepler» (D16): la vista previa trae la apertura; cerrada, llega como motivo y no hay botón de cobrar | 🧪 | el mismo panel de 3.1 |
 | MCP.40.3.4 | (D17) La liquidación de la ruta contra la guía con los tickets escritos por la Suite, y «tu corte de la caja 4 debe decir: efectivo $X, transferencias $Y» | ⬜ | medir antes de tocar |
 
-⛔ Antes del primer item C3: la skill `diseno` y sus 12 pasos por escrito en este doc.
+⛔ Antes del primer item C3: la skill `diseno` y sus 12 pasos por escrito en este doc — están en §6b.
 
 ### Encendido
 
@@ -286,6 +289,88 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 | MCP.40.4.2 | Clave repartida en prod a la cajera (regla 20) | ⬜ |
 
 ---
+
+## 6b. C3 · Los doce pasos de «Cobrar en Kepler» (2026-12-06, antes de la primera línea de plantilla)
+
+**1. Propósito.** La pantalla cierra un acto: escribir en Kepler el ticket de un pedido ya revisado. La pregunta, en una
+frase: *¿puedo cobrar este pedido en Kepler ahora?*
+
+**2. Quién entra y con qué pregunta** (medido el 2026-12-06, 30 días). `/almacen/pedidos/revision` se usa sobre todo en
+computadora: 111 persona-días contra 32 en celular (6 personas). Quien **revisa** casi nunca es quien cobra: en 14 días, entre las ocho
+personas que más revisan (1,384 revisiones), 734 las hicieron surtidores, 270 una cajera y el resto encargados y auxiliares de tienda. Por eso el cobro
+**no puede vivir sólo en el momento de terminar la revisión**: la cajera con la clave llega a un pedido que revisó otra persona.
+
+**3. El estado real** (prod, sólo lectura, 14 días). Entre 89 y 136 pedidos revisados por día. **Uno de cada tres lleva
+granel** (kg suelto, 31 a 51 por día). En 11 de los 12 días con revisiones ningún pedido revisado quedó ligado a su ticket; el 5 de diciembre
+se ligaron 11, a una mediana de 14 minutos de la revisión. El interruptor de la 01 está apagado con tope 1.
+⭐ El cuello: el pedido revisado no tiene ticket ni liga, y lo que más frenará al encender no es la caja sino el granel.
+
+**4. Qué ve, en qué orden.** Dentro del pedido ya revisado, debajo de «Este pedido ya se revisó»: (1) el veredicto —ya
+cobrado con su folio, listo, o todavía no con **todos** los motivos—; (2) si está listo, el total con impuestos en grande, la
+sucursal por su nombre, la caja y la apertura; (3) los renglones con su cantidad y su importe; (4) **un** botón: «Cobrar en
+Kepler · $X».
+
+**5. Qué no ve.**
+
+| Pieza | Decisión | Por qué |
+|---|---|---|
+| La póliza, su tabla y la cuenta de ventas | fuera | no deciden nada para la cajera; quedan en el registro del servidor |
+| El interruptor y el tope | sólo como motivo, en palabras | si frenan, llegan en la lista de motivos |
+| Los renglones cuando no se puede cobrar | fuera | lo que importa ahí es qué falta; la lista del pedido ya está en la misma pantalla |
+| El panel entero, sin la clave | no se dibuja | el servidor va sin god-mode: a un administrador sin la clave le contestaría 403 |
+
+**6. El mapa de desglose.**
+
+| Cifra | Dónde se abre | Qué contiene | Endpoint |
+|---|---|---|---|
+| Total con impuestos | en el panel | la suma de los renglones que se van a escribir | `GET warehouse/presale/:id/kepler-ticket` |
+| Importe del renglón | en el panel | lo que paga el cliente por ese producto, con impuestos | el mismo |
+| Folio del ticket y de la factura | en el resultado, seleccionables de un toque | lo que Kepler escribió | `POST warehouse/presale/:id/kepler-ticket` |
+
+**7. Accesibilidad de la información.** Un toque desde el pedido revisado (los revisados del día ya están en la lista de la
+pantalla). Sin mouse: el botón es un `button`, la confirmación es el diálogo del sistema y el resultado se anuncia con
+`aria-live`. Ningún estado depende sólo del color: cada veredicto lleva icono y texto. **Documento fuente:** el ticket no
+tiene archivo en la Suite; se da su folio de Kepler para ubicarlo. Abrirlo desde aquí es MCP.40.3.2.
+
+**8. Ligas con otros procesos.** Viene de la revisión del pedido (`presale_picks.reviewed_at`). Va al ticket `U-D-10` y a
+la factura `UD1201` de Kepler, y a la liga pedido ↔ ticket con origen `suite` que leen la Mesa y el Tablero. Liga rota,
+nombrada: la factura fiscal (D4) se hace en Kepler y la Suite no se entera.
+
+**9. ¿Le toca a esta pantalla?** Sí: D2 pide el botón de la cajera en Revisión. Abrir la caja y hacer el corte se quedan en
+Kepler (D16); si la caja está cerrada, el panel lo dice y no ofrece abrirla. La liquidación contra la guía es otra pantalla
+(MCP.40.3.4).
+
+**10. La maqueta.** Se conserva todo lo de Revisión (un producto a la vez, botones grandes, decisiones de David). Se agrega
+un bloque en el pedido revisado:
+
+```
+  Este pedido ya se revisó
+  María Cajera · 15:00
+ ┌──────────────────────────────────────────────────────┐
+ │ Cobrar en Kepler                    preguntado hace 5 s │
+ │ Listo para cobrar                                      │
+ │ $21.64  con impuestos                                  │
+ │ Padre Hidalgo · caja 4 · apertura 143 del 2026-12-05   │
+ │ PALETA PAYASO   SKU 10449 · 2 CJA     $15.50 con imp.  │
+ │ CHICLE BOLA     SKU 20871 · 3 …        $6.14 con imp.  │
+ │ Si el cliente pide factura fiscal, cóbralo en Kepler.  │
+ │ [        Cobrar en Kepler · $21.64        ]            │
+ └──────────────────────────────────────────────────────┘
+```
+
+**11. Criterios de aceptación.** Con liga dice «ya está cobrado» y su folio, aunque el servidor conteste que no se puede. Sin
+poder cobrar, se leen todos los motivos y no hay botón de cobrar. Dos toques son un cobro: el botón se apaga en el primero.
+Un error sin respuesta **no** afirma que no se cobró: manda a volver a preguntar antes de reintentar. Todo monto dice «con
+impuestos» y toda cantidad su unidad. La sucursal va por nombre.
+
+**12. Lo que la interfaz no puede resolver** (decide el orden del trabajo).
+
+- **El peso real del granel (D10).** El servidor rechaza hoy todo pedido con kg suelto, y es **uno de cada tres**. Falta que
+  la petición lleve el peso y que el importe se recalcule con él. Es el siguiente item (MCP.40.3.1b), antes de quitar el tope.
+- **El cliente que pide factura fiscal (D4).** El escritor hace ticket y factura no fiscal juntos; no hay forma de pedirle
+  sólo el ticket. Hoy el panel le dice a la cajera que ese pedido se cobra en Kepler.
+- **El aviso de la presentación más barata.** La vista previa no lo trae.
+- **La clave está sin repartir y el interruptor apagado:** hasta el encendido nadie ve el panel.
 
 ## 7. Riesgos y bloqueos
 
@@ -355,3 +440,6 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 - **2026-12-06 (madrugada)** — Edgar autorizó aplicar los permisos en el Kepler de la 01 y correr el ensayo desde `md`.
   Antes de aplicarlos faltaban 11 de 31 y el ensayo se detenía sin tocar nada. Con ellos: VERDE (`fallas: []`, código 0), de madrugada con `{"apertura":"ultima"}` contra la apertura 143 (cerrada). Armó y deshizo el ticket `01UD1004-0004013`, la factura `UD1201-0003462` y la póliza 4742 en `kdc22612`, $21.64 con impuestos. Control: 0 tickets con la marca y los dos contadores iguales antes y después (4013 / 3462). Ningún choque con las llaves únicas del `md` real (revisadas: `kdm1` 3, `kdm2` 1, `kdij` 1, `kdue` 6, `kdc22612` 1), sin disparadores ni reglas, y los 19 permisos que el escritor pide en `true`. **NO ejercido:** el candado «caja abierta hoy» (el ensayo lo declara en `avisos`): falta una corrida de día con la caja 4 abierta.
   Edgar pidió arrancar C3 (el botón).
+- **2026-12-06** — C3 arrancado por Claude a pedido de Edgar. Los doce pasos en §6b; el panel «Cobrar en Kepler» en
+  Revisión (MCP.40.3.1 y 3.3) en código y probado, sin validación visual. Lo medido cambia el orden: el granel (uno de
+  cada tres pedidos) va antes de quitar el tope.

@@ -16,6 +16,11 @@ export interface PresaleKeplerTicketLine {
   quantity: number;
   /** La presentación vendida (`qty_unit`); null = la unidad base. */
   unit: string | null;
+  /**
+   * `[MCP.40.3.1]` Unidades base por presentación (`qty_factor`): con él la pantalla dice «2 CJA» en vez de «50». null =
+   * no se conoce (no se convierte). Opcional: un servidor anterior no lo manda.
+   */
+  unit_factor?: number | null;
   /** Lo que paga el cliente por el renglón, con impuestos. */
   amount_with_taxes: number;
 }

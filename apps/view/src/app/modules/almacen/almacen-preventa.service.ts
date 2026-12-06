@@ -10,6 +10,8 @@ import type {
   PresaleCustomerBranchKeyRequest,
   PresaleCustomerBranchKeyResponse,
   PresaleDetail,
+  PresaleKeplerTicketPreview,
+  PresaleKeplerTicketResponse,
   PresaleLinkResponse,
   PresaleListResponse,
 } from '@megadulces/contracts';
@@ -39,6 +41,16 @@ export class AlmacenPreventaService {
 
   candidates(id: string): Observable<PresaleCandidatesResponse> {
     return this.http.get<PresaleCandidatesResponse>(`${this.base}/${id}/candidates`);
+  }
+
+  /** `[MCP.40.3.1]` ¿Se puede cobrar este pedido en Kepler ahora, y qué se escribiría? No escribe nada. */
+  keplerTicketPreview(id: string): Observable<PresaleKeplerTicketPreview> {
+    return this.http.get<PresaleKeplerTicketPreview>(`${this.base}/${id}/kepler-ticket`);
+  }
+
+  /** `[MCP.40.3.1]` Escribe en Kepler el ticket del pedido revisado y su factura no fiscal, y lo liga. */
+  keplerTicketCharge(id: string): Observable<PresaleKeplerTicketResponse> {
+    return this.http.post<PresaleKeplerTicketResponse>(`${this.base}/${id}/kepler-ticket`, {});
   }
 
   link(id: string, folioDigital: string): Observable<PresaleLinkResponse> {
