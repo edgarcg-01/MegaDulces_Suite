@@ -368,7 +368,39 @@ asiento que entra mientras se cuenta convierte un arqueo bueno en una diferencia
 > siete formas**. Y la prueba ganó una sección 8: un detector sin renglón en el catálogo se rechaza.
 >
 > ⚠️ Lo de abajo **sigue vigente**: nada de esto se ejerció todavía contra Postgres.
-> ⚠️ **NO verificado, y se declara:** la migración **no está aplicada en ninguna base**, y la prueba
+> ✅ **MEDIDO Y VERDE, 2026-12-06** — corrida **47711653108**, job «Pruebas contra Postgres real»:
+> la prueba corre contra un Postgres real con la migración aplicada desde cero y da
+> **27 ✓ / 0 ✗ / 0 NO MEDIDO**, las ocho secciones. Cada uno de los cinco detectores se rompió a
+> propósito y abrió su hallazgo **con dueño**; el control limpio da cero hallazgos con universo > 0.
+>
+> ⭐ **Y corre en producción.** La migración quedó aplicada (lote 1360 el `20261206145407`, lote
+> 1362 el `20261206162741`). Ejercido contra prod dentro de una transacción revertida:
+>
+> | detector | universo | abriría | a quién |
+> |---|---:|---:|---|
+> | `cadena_rota` | 960 asientos | 0 | — la cadena está íntegra, y **miró** |
+> | `sin_autorizacion` | 0 | 0 | no hay reglas escritas: dice «no miré nada», no «todo bien» |
+> | `reverso_de_jornada_cerrada` | 0 | 0 | — |
+> | `hueco_externo` | 3 | **3** | `mayra_gutierrez` |
+> | `suspenso_con_saldo` | 2 | **1** | `mayra_gutierrez` |
+>
+> Los cuatro hallazgos **todavía no existen**: se midieron revirtiendo. Entran al próximo cierre de
+> jornada — y la del 27-oct lleva 41 días abierta, así que puede que ese cierre no llegue solo.
+>
+> ⛔ **Lo que esto costó, y queda como lección de la fase.** La primera versión llevaba **seis**
+> defectos. Cinco los encontró una revisión del SQL antes de aplicarlo. El sexto —`cashbook.findings`
+> cierra el vocabulario de `source` en seis valores y **ninguno** de los cinco detectores estaba—
+> **no lo vio ni la revisión, ni la compuerta, ni el CI**: la revisión leyó el SQL sin ejercerlo, la
+> compuerta es estática y no sabe de restricciones, y la prueba del CI moría antes de llegar ahí.
+> Lo encontró **ejercer `vigilar()` contra la base real**. Con `20261206145407` aplicada y sin el
+> arreglo, `close_day` levantaba la excepción y **la jornada no se podía cerrar**; lo que salvó a
+> producción es que llevaba 40 días abierta.
+>
+> ⛔⛔ **Y el agujero de proceso, que la regla 7 NO arregla:** `20261206145407` llegó a producción
+> **sin que su prueba hubiera pasado nunca**. Se empujó a `main` y otra sesión la aplicó con
+> `--pendientes` dos horas después; el CI que iba a medirla todavía no había terminado. Entre el
+> push y el `--pendientes` no hay ninguna compuerta.
+> ⚠️ **Lo que se declaraba el 2026-12-06 antes de medirlo, y quedó superado por lo de arriba:** la migración **no está aplicada en ninguna base**, y la prueba
 > contra Postgres **NO SE HA CORRIDO**. No había forma segura de hacerlo desde esta máquina: el
 > `.env` local apunta a **prod viva**, y los dos Postgres que escuchan en `127.0.0.1` no se
 > pudieron identificar. Corre en el CI (`pruebas-db`), y hasta verla en verde **E7 no está entregado**.
