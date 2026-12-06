@@ -263,6 +263,17 @@ frenarse, y por eso el paso 2 mide siete días antes de seguir.
 
 ## 12. Bitácora
 
+- **2026-12-06** · ✅ `[CB.62.45]` **tramo 2 APLICADO: la llave de la bitácora es de cinco columnas en
+  prod.** Código `d6a7c5de5` desplegado **antes** de la migración `20261206155437`, en ese orden y no al
+  revés: con la PK de cinco y el código viejo arriba, un `where` de cuatro alcanzaría dos renglones y
+  `reclamar` diría «no se pudo» sin que nadie entienda por qué. Ése era el único escenario capaz de
+  hacer daño, y no existió. **Medido al aplicar:** PK (tenant_id, sucursal, dia_venta, acreedor) →
+  **(…, origen)** · **123 renglones conservados** · 0 claves foráneas · índice de cinco **promovido**, no
+  reconstruido · sin índice huérfano · API viva · ningún día atascado (121 escritos, 2 declarados).
+  ⭐ A diferencia de otra migración que se aplicó hoy en el mismo carril, ésta **declara cada cosa que
+  movió**: no hubo que comprobar por fuera si había hecho algo. ⬜ **Sigue NO MEDIDO** el camino
+  `terminal` (123 de 123 son `deposito`): la llave ya lo admite, pero no ha tenido que separar nada.
+
 - **2026-12-06** · ⭐⭐ `[CB.62.45]` **tramo 2 (código): el origen entra en la llave — y recorrer los
   caminos destapó un defecto MAYOR que el de la PK.** La PK de cuatro hacía desaparecer el segundo
   grupo; pero `diasARetomar` —el que retoma lo que la Suite dejó a medias— casaba el renglón de la
