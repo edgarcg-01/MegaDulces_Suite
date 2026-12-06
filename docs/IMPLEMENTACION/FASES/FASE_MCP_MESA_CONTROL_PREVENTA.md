@@ -231,7 +231,7 @@ documento al entregar. **MCP.7** (liquidación) es el que retira el papel de la 
 
 | # | Decisión |
 |---|---|
-| **D1** | El pedido **se cobra en Kepler**: levantado y surtido en la Suite, cobro con documento de Kepler a nombre del cliente, conformidad en la Suite. *(Corrige la primera respuesta, "vive sólo en la Suite".)* |
+| **D1** | El pedido **se cobra en Kepler**: levantado y surtido en la Suite, cobro con documento de Kepler a nombre del cliente, conformidad en la Suite. *(Corrige la primera respuesta, "vive sólo en la Suite".)* ⚠️ **Enmienda propuesta (Francisco, 2026-12-05):** el cobro sigue en Kepler, pero el ticket y su factura no fiscal **los escribe la Suite** con un botón de la cajera al terminar la revisión — [anexo TK](FASE_MCP_ANEXO_TK_TICKET_EN_KEPLER_2026-12-05.md), ADR-132 ⏳ (lo firma Edgar). Mientras no se firme y encienda, rige la D1 original. |
 | **D2 / D6** | **El repartidor o el vendedor** entrega y, en su celular, **elige el documento de Kepler** que está entregando. No se necesita que la cajera anote el `PD-` en Kepler. |
 | **D3** | Los 27 vencidos se muestran y la sucursal decide. |
 | **D4** | La mesa la opera **el encargado de cada sucursal**, dentro de `/almacen/pedidos`. |
