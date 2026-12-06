@@ -1,0 +1,68 @@
+# Ensayo del cobro de terminal `U-A-5` contra el Kepler vivo (`[CB.103]`)
+
+Corre el `KeplerCobroSinkAdapter` **real** (`entregarTerminal`) contra el Kepler de una sucursal y termina en
+`ROLLBACK`. A diferencia del ensayo del traspaso, aquí la escritura **sí se ejerce**: los `INSERT` en `md.kdm1`,
+`md.kdue`, `md.kdm5` y la póliza del mes, y la suma a `md.kdc126`, todo dentro de una transacción. Antes de deshacerla,
+`kepler-cobro-sink.revision.ts` lee de vuelta lo escrito desde las tablas reales y lo compara con lo que Kepler deja
+(medido sobre los cobros de noviembre). Nada sobrevive al `ROLLBACK`.
+
+> ⛔⛔ **Este ensayo es la ÚNICA forma de probar la escritura contra el Kepler vivo.** Nunca se prueba escribiendo de
+> verdad «para luego cancelar» ([`GOTCHAS.md` §94](../../../docs/GOTCHAS.md)).
+
+**Por qué desde `md`:** `pg_hba.conf` de Kepler sólo acepta a `kepler_push` desde `md`. En `md` no hay `node` ni el
+repo: el ensayo se empaqueta en un archivo y corre en un contenedor que se borra al terminar.
+
+## Cómo se corre
+
+1. Empaquetar en la máquina de trabajo (el archivo no lleva credenciales) y subirlo con la entrada:
+   ```bash
+   node ops/prod/ensayo-cobro-terminal-kepler/empaquetar.js /tmp/ensayo-cb103.cjs
+   scp /tmp/ensayo-cb103.cjs entrada.json superoot@192.168.0.222:/tmp/
+   ```
+2. La entrada es un arreglo JSON en UNA línea, todo de la misma sucursal:
+   ```json
+   [{"sucursal":"04","deposito":{"id":"<id del renglón del banco>","cuenta":"<kdm1.c45>","fecha":"2026-12-06","importe":0.01},
+     "diaVenta":"2026-12-05","aplicaciones":[{"corte":"<folio>","referencia":"Caja 1-312","importe":0.01}]}]
+   ```
+   Un elemento con `"tipo": 7` corre el cobro a cliente (`entregar`, `[CC.33]`) con la misma revisión.
+3. Correrlo; la URL se lee del secreto **en `md`** y entra por la entrada estándar, nunca en la línea de comandos:
+   ```bash
+   ssh superoot@192.168.0.222 'U=$(kubectl -n prod get secret kepler-push -o "jsonpath={.data.KEPLER_PUSH_URL_04}" | base64 -d);
+     { echo "$U"; cat /tmp/entrada.json; echo; } | docker run --rm -i --network host -v /tmp/ensayo-cb103.cjs:/e.cjs:ro \
+       mirror.gcr.io/library/node:22-alpine node /e.cjs; rm -f /tmp/ensayo-cb103.cjs /tmp/entrada.json'
+   ```
+
+## Cómo se lee
+
+- **Verde** = `"resultado": {"estado": "escrito", …}`, `"deshecho": true`, `"fallas": []` y `revisado` con el documento,
+  la cartera, las aplicaciones, los renglones de la póliza y lo que subió `kdc126`.
+- `"estado": "cede"` también es un resultado correcto: la tienda ya cobró ese depósito, o ya cobró con tarjeta un corte
+  de ese día. No ejerce la escritura.
+- La última línea es el **control**, con otra conexión: las filas con la referencia del ensayo en `kdm1`, `kdue` y la
+  póliza tienen que ser **0** (si no, sale con código 2: avisar a quien administra Kepler). ⛔ No se mira el folio ni el
+  contador: una persona puede tomar el folio que el `ROLLBACK` liberó (lo aprendió el ensayo de `[CC.23]`).
+
+## Lo que encontró (2026-12-06)
+
+- **Los 11 depósitos de noviembre que el control de `[CB.102.2]` daba por «no tecleados» SÍ están tecleados**: los
+  cortes de sus 5 días ya tienen un cobro con tarjeta de la tienda (medido en el ODS), a veces **un solo `U-A-5` por la
+  suma de varios depósitos** (en la 04, un cobro iguala al centavo la suma de dos depósitos, dos veces). El candado por
+  depósito no los ve; los detiene la regla del día (el corte ya cobrado con tarjeta), que el escritor relee en vivo.
+  Ensayados 6 de los 11: los 6 ceden.
+- **Ensayo sintético de 1 centavo** sobre cortes reales todavía sin cobrar (el patrón del ensayo del traspaso): un
+  corte y dos cortes en la 04, uno fechado en noviembre (la póliza del mes anterior), y dos cortes en la 05. **Cuatro de
+  cuatro verdes**: los abonos `115` en los renglones 1…n y el cargo `102` al final, `c9 = c5`, `c7` = la referencia y
+  `c23` su primera letra, cada corte bajó exactamente su centavo, `kdc126` subió lo mismo en los dos juegos, y el folio
+  se reusó en cada corrida (el contador se liberó). Control: 0 filas.
+- **El `U-A-7` no se pudo ensayar**: el adaptador lee la ficha de CFDI previa (`md.kdfe33m1`) antes de escribir, y
+  `kepler_push` no tiene ese permiso en la 06 ni en la 08 — es `cc35_ficha_cfdi_cobro.sql`, que espera autorización
+  desde `[CC.35]`. El núcleo común (póliza, `kdc126`) quedó ejercido por el `U-A-5`.
+- Una cuenta de terminal de la 04 tiene un `U-A-5` **fechado a futuro** (13-dic, tecleado el 6): por eso la plantilla
+  se elige por folio (la última capturada), no por fecha.
+
+## Después del ensayo verde: el canario
+
+No se enciende nada desde aquí. Encender es decisión de Edgar (DDT2 del anexo DT) y pide antes la pasada
+(`[CB.103.1]`) con su bitácora. El interruptor es por sucursal y nace apagado:
+`KEPLER_COBRO_TERMINAL_ESCRITURA_<NN>=encendida` en el secreto `kepler-push` (archivo maestro fuera del repo, su
+runbook §9), y `kubectl -n prod rollout restart deployment/worker`.

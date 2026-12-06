@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Resolucion } from '@megadulces/platform-core';
 import { diaDeVentaDelTexto } from '../bank/comisiones-kepler/comisiones-kepler.armador';
 import { movimientosKdc126, type MovimientoCuenta } from '../shared/kepler-contable';
@@ -46,7 +47,10 @@ import { movimientosKdc126, type MovimientoCuenta } from '../shared/kepler-conta
  *  - `[CC.36]` **Los movimientos de `kdc126`** que Kepler suma de la póliza: el escritor de `[CC.33]` no los
  *    escribía. La `102` y la `115` van a **los dos juegos** (Σ de la póliza = juego 1 = juego 2 en las 9 sucursales,
  *    noviembre, `U-A-7` incluido).
- *  ⛔ El armador los DECIDE; que el escritor los aplique es `[CB.103]` (con su ensayo en `ROLLBACK`). Hasta entonces
+ *  - `[CB.103]` **El renglón (`c10`) y el importe repetido (`c9`)** de cada renglón de la póliza: los abonos son los
+ *    renglones 1…n en el orden de `kdm5` y el cargo el n+1, y `c9 = c5` (100 % de noviembre, los dos tipos). El
+ *    escritor de `[CC.33]` clonaba los dos de la plantilla.
+ *  Los aplica el escritor (`kepler-cobro-sink.adapter.ts`, `[CB.103]`), ensayado en `ROLLBACK` contra el Kepler vivo.
  *  `KEPLER_COBRO_ESCRITURA` sigue apagado.
  */
 
@@ -172,7 +176,10 @@ export interface PlanCobro {
   kdm1: Record<string, unknown>;
   kdue: Record<string, unknown>;
   kdm5: Record<string, unknown>[];
-  /** El cargo `102` por el total y un abono `115` por documento (`[CC.37]`), ya cuadrados. */
+  /**
+   * Un abono `115` por documento (`[CC.37]`) y el cargo `102` por el total, ya cuadrados, **en el orden de los renglones
+   * de Kepler** (`c10`: los abonos 1…n, el cargo n+1; `[CB.103]`).
+   */
   poliza: RenglonPolizaCobro[];
   /**
    * `[CC.36]` Lo que la póliza suma a `kdc126` (la `102` y la `115`), en las columnas del mes de la fecha y en los dos
@@ -210,6 +217,17 @@ export function conceptoDeTerminal(diaVenta: string): string {
 }
 
 /**
+ * `[CB.103]` La referencia del `U-A-5` que escribe la Suite (`kdm1.c11`, 20 caracteres): sale del renglón del banco, no
+ * del reloj, para que un reintento encuentre lo ya escrito. `SUITE-DT-` + 11 hexadecimales de su huella: 44 bits, sin
+ * choque práctico entre los ~9 mil depósitos de terminal de un año. ⚠️ Si el banco se vuelve a descargar con otro id,
+ * la referencia cambia: por eso el escritor tiene además el candado por importe y fecha (`[CB.102.2]`), que también ve
+ * los cobros de la Suite.
+ */
+export function referenciaDeCobroTerminal(depositoId: string): string {
+  return `SUITE-DT-${createHash('sha1').update(String(depositoId)).digest('hex').slice(0, 11)}`;
+}
+
+/**
  * Arma el cobro, o dice por qué no. ⛔ Cada negativa de abajo es una que ya costó algo: la referencia que no cabe,
  * la factura que se cobraría de más, la caja que no se puede adivinar.
  */
@@ -230,6 +248,13 @@ export function armarCobro(p: PeticionCobro): Resolucion<PlanCobro> {
   if (!ES_HORA.test(p.hora ?? '')) return { ok: false, motivo: `La hora ${p.hora} no es HH:MM.` };
   const capturado = p.capturado ?? p.fecha;
   if (!ES_FECHA.test(capturado)) return { ok: false, motivo: `El día de captura ${p.capturado} no es YYYY-MM-DD.` };
+  // `[CB.103]` `kdc126` acumula el año EN CURSO: un cobro de otro año movería las columnas del mes equivocado.
+  if (capturado.slice(0, 4) !== p.fecha.slice(0, 4)) {
+    return {
+      ok: false,
+      motivo: `El cobro es del ${p.fecha} y se captura en ${capturado.slice(0, 4)}: kdc126 acumula sólo el año en curso, y un cobro de otro año no se escribe desde aquí.`,
+    };
+  }
   const caja = (p.caja ?? '').trim();
   if (!caja) {
     return { ok: false, motivo: `No se sabe por qué caja entra el cobro del cliente ${p.cliente}: sin un cobro anterior suyo no se inventa.` };
@@ -296,12 +321,18 @@ export function armarCobro(p: PeticionCobro): Resolucion<PlanCobro> {
   // como venga de su plantilla (vacío en 2,855 de 2,855).
   const c23 = terminal ? { c23: ref.slice(0, 1) } : {};
 
-  // ⭐ Cuadra por construcción: el total a bancos, y cada documento a clientes con lo que se le aplica (`[CC.37]`).
+  // ⭐ Cuadra por construcción: cada documento a clientes con lo que se le aplica (`[CC.37]`) y el total a bancos.
+  // `[CB.103]` En el orden y con la numeración de Kepler: los abonos `115` son los renglones 1…n, en el orden de
+  // `kdm5` (el renglón k es la aplicación k), y el cargo `102` el último (n+1) — 100 % de los cobros de noviembre,
+  // `U-A-5` y `U-A-7`. Y `c9` repite el importe de `c5` (4,519 de 4,519 renglones `U-A-5`; 2,855 de 2,855 `U-A-7`):
+  // clonado sin fijarlo, cada renglón llevaría el importe del renglón plantilla.
   const poliza: RenglonPolizaCobro[] = [
-    { cuenta: CUENTA_BANCOS, campos: { c5: total, c4: 'C', c6: concepto, ...c23 }, c7: 'referencia' },
-    ...fs.map((f): RenglonPolizaCobro => ({
-      cuenta: CUENTA_CLIENTES, campos: { c5: r2(f.monto), c4: 'A', c6: concepto, ...c23 }, c7: terminal ? 'referencia' : 'folio',
+    ...fs.map((f, i): RenglonPolizaCobro => ({
+      cuenta: CUENTA_CLIENTES,
+      campos: { c5: r2(f.monto), c9: r2(f.monto), c4: 'A', c6: concepto, c10: i + 1, ...c23 },
+      c7: terminal ? 'referencia' : 'folio',
     })),
+    { cuenta: CUENTA_BANCOS, campos: { c5: total, c9: total, c4: 'C', c6: concepto, c10: fs.length + 1, ...c23 }, c7: 'referencia' },
   ];
   const kdc126 = {
     mes: Number(p.fecha.slice(5, 7)),
