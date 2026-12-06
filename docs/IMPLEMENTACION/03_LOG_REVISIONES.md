@@ -904,6 +904,36 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-05 — `[PQ.3.32]` `[PQ.3.32.1]` `[PQ.3.32.2]` Los contactos del proveedor en su ficha
+
+**Qué pasó.**
+- **El pedido** (Francisco): la ficha del proveedor con su contacto, correo y WhatsApp, cobranza, Mercadotecnia y gerente.
+  Salió de lo medido al cerrar PQ.3.12: la invitación ya sale de prod, pero del lado del proveedor no tenía a quién
+  llegarle (11 personas en reuniones, ninguna con correo; Kepler trae correo de 7 de 439 proveedores de compra).
+- **Las decisiones** (DC65–DC68): cuatro papeles, uno por papel, escribe quien agenda Citas (Finanzas sigue con la
+  cobranza desde el aviso), y Citas propone desde la ficha y recuerda lo escrito con papel.
+- **Cómo quedó:** un solo directorio, el que ya existía para la cobranza del aviso de pago, que ganó el papel (ADR-056):
+  la tabla del ejecutivo de PQ.3.13 se mudó ahí y quedó retirada. La ficha de Revisión lo muestra y lo corrige; Visitas,
+  el aviso de pago y Citas lo leen y lo recuerdan; «Eligió este» y Citas llevan al ejecutivo con su correo.
+- **Pruebas:** API contra Postgres 39/0, Visitas 57/0, aviso 22/0; 15 de 15 mutantes; vista 103/103; prueba visual 135/0
+  (escritorio, Fold 7, celular y oscuro, con el correo a un servidor falso: la invitación le llega a la gente del proveedor).
+
+**Lecciones:**
+- **Antes de abrir una tabla, buscar las que ya guardan el mismo hecho.** Tres lugares guardaban pedazos del contacto del
+  proveedor; el plan de PQ.3.8 ya pedía medir si se extendía el de cobranza antes de abrir otro, y PQ.3.13 abrió otro.
+- **Cambiar la llave de una tabla viva rompe al código que corre mientras se despliega.** El aviso de pago pedía
+  `ON CONFLICT (proveedor)`; con la llave nueva, en esa ventana, falla. Se dice en la migración y en el CHANGELOG, y se
+  aplica justo antes de soltar. Y la prueba que re-corre una migración vieja recrea la llave vieja: hay que re-correr
+  también las que la cambian, en orden.
+- **En una transacción, `now()` no cambia**: «no se reescribió» no se mide por la hora sino por quién. Lo encontró un
+  mutante que sobrevivía.
+- **`check:templates-types --files` lleva `=` y comas.** Con espacios revisó otro alcance y dio verde sin mirar el
+  componente nuevo; lo cazó la prueba negativa, que también salió verde.
+- **La visual encontró lo que ninguna compuerta mide**, y todo era acomodo: la sección sin aire (dentro de `app-load-state` el
+  gap del contenedor no llega: segunda vez, Revisión ya lo había vivido), el «·» colgado cuando el dedo parte el renglón, y
+  en Citas el campo nuevo cortaba los que ya estaban («ana.ejecutiva@exam…»). Al agregar un campo a un renglón, se mide que
+  lo de antes se siga leyendo completo. Y el arreglo trajo su defecto: `> *` con `min-width: 0` le ganó a la regla táctil
+  (el atributo del encapsulado de Angular le sube el peso) y el ✕ quedó en 28 px.
 ## 2026-12-05 — `[UIM.8]` Las 17 tablas que se declaraban apiladas y nunca lo hicieron
 
 **Pedido:** Francisco, *«arregla las 17 tablas con dt-stack en styleClass»*. Las encontró RE.97: en PrimeNG 22 el

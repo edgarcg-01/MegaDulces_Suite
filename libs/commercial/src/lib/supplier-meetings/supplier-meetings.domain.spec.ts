@@ -34,8 +34,8 @@ describe('[PQ.3.8] validarReunion', () => {
       mode: 'in_person', location: null, topics: ['Precios 2027', 'Lanzamientos'], work_plan_year: null,
     });
     expect(r.participants).toEqual([
-      { id: null, side: 'internal', user_id: ANA, area: 'compras', name: null, job_title: null, email: null },
-      { id: null, side: 'supplier', user_id: null, area: null, name: 'Ejecutivo de ventas', job_title: 'Gerente regional', email: null },
+      { id: null, side: 'internal', user_id: ANA, area: 'compras', name: null, job_title: null, email: null, contact_role: null },
+      { id: null, side: 'supplier', user_id: null, area: null, name: 'Ejecutivo de ventas', job_title: 'Gerente regional', email: null, contact_role: null },
     ]);
   });
 
@@ -103,7 +103,7 @@ describe('[PQ.3.8] validarParticipantes', () => {
 
   it('por Mega Dulces: usuario y área de la lista, una vez; nombre y puesto se ignoran', () => {
     const [p] = validarParticipantes([{ side: 'internal', user_id: ANA.toUpperCase(), area: 'marketing', name: 'x', job_title: 'y' }]);
-    expect(p).toEqual({ id: null, side: 'internal', user_id: ANA, area: 'marketing', name: null, job_title: null, email: null });
+    expect(p).toEqual({ id: null, side: 'internal', user_id: ANA, area: 'marketing', name: null, job_title: null, email: null, contact_role: null });
     expect(motivo(() => validarParticipantes([{ side: 'internal', user_id: 'ana', area: 'compras' }]))).toMatch(/Elige a la persona/);
     expect(motivo(() => validarParticipantes([{ side: 'internal', user_id: ANA }]))).toMatch(/Elige el área/);
     expect(motivo(() => validarParticipantes([{ side: 'internal', user_id: ANA, area: 'ventas' as never }]))).toMatch(/Elige el área/);
@@ -117,7 +117,7 @@ describe('[PQ.3.8] validarParticipantes', () => {
       { side: 'internal', user_id: ANA, area: 'compras' },
       { side: 'supplier', name: '  Ejecutivo  ', job_title: '  ', user_id: LUIS, area: 'compras' },
     ]);
-    expect(p).toEqual({ id: null, side: 'supplier', user_id: null, area: null, name: 'Ejecutivo', job_title: null, email: null });
+    expect(p).toEqual({ id: null, side: 'supplier', user_id: null, area: null, name: 'Ejecutivo', job_title: null, email: null, contact_role: null });
     expect(motivo(() => validarParticipantes([{ side: 'internal', user_id: ANA, area: 'compras' }, { side: 'supplier', name: ' ' }])))
       .toMatch(/Escribe el nombre/);
     expect(motivo(() => validarParticipantes([{ side: 'internal', user_id: ANA, area: 'compras' }, { side: 'supplier', name: 'x'.repeat(121) }])))
@@ -130,6 +130,23 @@ describe('[PQ.3.8] validarParticipantes', () => {
     expect(motivo(() => validarParticipantes([
       { id: LUIS, side: 'internal', user_id: ANA, area: 'compras' }, { id: LUIS, side: 'supplier', name: 'x' },
     ]))).toMatch(/viene dos veces/);
+  });
+
+  it('[PQ.3.32.2] el papel: sólo del proveedor, de los cuatro, uno por papel (DC66, DC68)', () => {
+    const ps = validarParticipantes([
+      { side: 'internal', user_id: ANA, area: 'compras' },
+      { side: 'supplier', name: 'Ejecutivo', contact_role: 'ejecutivo', email: 'eje@p.mx' },
+      { side: 'supplier', name: 'Cobra', contact_role: '' as never },
+    ]);
+    expect(ps.map((p) => p.contact_role)).toEqual([null, 'ejecutivo', null]);
+    expect(motivo(() => validarParticipantes([{ side: 'internal', user_id: ANA, area: 'compras', contact_role: 'gerente' }])))
+      .toMatch(/El papel es sólo de la gente del proveedor/);
+    expect(motivo(() => validarParticipantes([{ side: 'internal', user_id: ANA, area: 'compras' }, { side: 'supplier', name: 'X', contact_role: 'ventas' as never }])))
+      .toMatch(/Papel desconocido/);
+    expect(motivo(() => validarParticipantes([
+      { side: 'internal', user_id: ANA, area: 'compras' },
+      { side: 'supplier', name: 'Uno', contact_role: 'cobranza' }, { side: 'supplier', name: 'Dos', contact_role: 'cobranza' },
+    ]))).toMatch(/Dos personas del proveedor con el papel «Cobranza»/);
   });
 
   it(`tope de ${LIMITES_REUNION.participantes} participantes`, () => {
@@ -216,7 +233,7 @@ describe('[PQ.3.8] cambiosDeParticipantes', () => {
     const pedidos = validarParticipantes([guardados[0], { side: 'internal', user_id: PEPE, area: 'finanzas' }]);
     const c = cambiosDeParticipantes(guardados, pedidos);
     expect(c.quitar).toEqual([guardados[1].id, guardados[2].id]);
-    expect(c.agregar).toEqual([{ id: null, side: 'internal', user_id: PEPE, area: 'finanzas', name: null, job_title: null, email: null }]);
+    expect(c.agregar).toEqual([{ id: null, side: 'internal', user_id: PEPE, area: 'finanzas', name: null, job_title: null, email: null, contact_role: null }]);
   });
 
   it('cambiar el área o el puesto = quitar el renglón y agregar otro (los renglones no se editan)', () => {
@@ -224,6 +241,15 @@ describe('[PQ.3.8] cambiosDeParticipantes', () => {
     const c = cambiosDeParticipantes(guardados, pedidos);
     expect(c.quitar).toEqual([guardados[0].id, guardados[2].id]);
     expect(c.agregar.map((p) => [p.id, p.user_id ?? p.name, p.area ?? p.job_title])).toEqual([[null, ANA, 'direccion'], [null, 'Ejecutivo', 'Gerente']]);
+  });
+
+  it('[PQ.3.32.2] ponerle o cambiarle el papel = quitar el renglón y agregar otro (y ése se recuerda en la ficha)', () => {
+    const pedidos = validarParticipantes([guardados[0], guardados[1], { ...guardados[2], contact_role: 'ejecutivo' }]);
+    const c = cambiosDeParticipantes(guardados, pedidos);
+    expect(c.quitar).toEqual([guardados[2].id]);
+    expect(c.agregar.map((p) => [p.name, p.contact_role])).toEqual([['Ejecutivo', 'ejecutivo']]);
+    const conPapel: ParticipanteGuardado[] = [guardados[0], { ...guardados[2], contact_role: 'ejecutivo' }];
+    expect(cambiosDeParticipantes(conPapel, validarParticipantes(conPapel))).toEqual({ quitar: [], agregar: [] });
   });
 
   it('un id que ya no está = conflicto (otra persona cambió la reunión)', () => {

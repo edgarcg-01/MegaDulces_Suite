@@ -5,6 +5,7 @@ import { of, Subject, throwError, type Observable } from 'rxjs';
 import type { FichaDeVenta, FichaRevision, FilaRevision, ListaRevision, VentaDeLaRevision } from '@megadulces/contracts';
 import { ComprasRevisionComponent } from './compras-revision.component';
 import { RevisionProveedoresService } from '../revision-proveedores.service';
+import { ContactosProveedorService } from '../contactos-proveedor.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 
@@ -83,18 +84,28 @@ function montar(o: { llaves?: string[]; error?: boolean; peso?: boolean; query?:
     venta: vi.fn((c: string) => (o.venta ? o.venta(c) : of(ventaMedida()))),
     fijar: vi.fn(() => of({ supplier_code: 'PRV01', fijada: 'semester', nota: null })),
   };
+  // `[PQ.3.32]` Los contactos de la ficha llegan aparte (su propio servicio): un ejecutivo y nada más.
+  const sinNadie = (papel: 'cobranza' | 'mercadotecnia' | 'gerente') => ({ papel, guardado: false, nombre: null, email: null, whatsapp: null, actualizado_por: null, actualizado: null });
+  const contactos = {
+    leer: vi.fn((code: string) => of({ supplier_code: code, supplier_name: 'Dulcería de Prueba',
+      contactos: [{ papel: 'ejecutivo' as const, guardado: true, nombre: 'Ana Ejecutiva', email: 'ana@prov.mx', whatsapp: null, actualizado_por: null, actualizado: null },
+        sinNadie('cobranza'), sinNadie('mercadotecnia'), sinNadie('gerente')],
+      kepler: { measured: true, correo: null, telefonos: [], note: '' } })),
+    guardar: vi.fn(),
+  };
   const llaves = o.llaves ?? [Permission.COMPRAS_CITAS_AGENDAR, Permission.COMPRAS_CALENDARIO_CICLO];
   const perms = { has$: (p: string) => signal(llaves.includes(p)), has: (p: string) => llaves.includes(p), isAdmin: () => false };
   TestBed.configureTestingModule({
     imports: [ComprasRevisionComponent],
     providers: [
       provideRouter([]), { provide: RevisionProveedoresService, useValue: api }, { provide: PermissionsService, useValue: perms },
+      { provide: ContactosProveedorService, useValue: contactos },
       ...(o.query ? [{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(o.query) } } }] : []),
     ],
   });
   const f = TestBed.createComponent(ComprasRevisionComponent);
   f.detectChanges();
-  return { f, c: f.componentInstance, el: f.nativeElement as HTMLElement, api };
+  return { f, c: f.componentInstance, el: f.nativeElement as HTMLElement, api, contactos };
 }
 
 const texto = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ');
@@ -158,6 +169,22 @@ describe('[PQ.3.9] Revisión · la pestaña', () => {
     expect(peek).toContain('El detalle por factura y pago lo ve Tesorería.');
     expect(peek).toContain('2 abiertos');
     void el;
+  });
+
+  it('[PQ.3.32] la ficha monta los contactos del proveedor abierto, bajo los botones, con «Corregir» sólo con la llave de agendar', () => {
+    const { c, f, contactos } = montar();
+    c.abrir(c.lista()!.proveedores[0]);
+    f.detectChanges();
+    expect(contactos.leer).toHaveBeenCalledWith('PRV01');
+    const seccion = document.body.querySelector('app-contactos-proveedor');
+    expect(texto(seccion)).toContain('Contactos del proveedor');
+    expect(texto(seccion)).toContain('Ana Ejecutiva');
+    expect([...(seccion?.querySelectorAll('button') ?? [])].map((b) => texto(b).trim())).toEqual(['Corregir', 'Agregar', 'Agregar', 'Agregar']);
+    TestBed.resetTestingModule();
+    const ver = montar({ llaves: [Permission.COMPRAS_CITAS_VER] });
+    ver.c.abrir(ver.c.lista()!.proveedores[0]);
+    ver.f.detectChanges();
+    expect(document.body.querySelector('app-contactos-proveedor')?.querySelectorAll('button').length).toBe(0);
   });
 
   it('con la llave de Pagos, la ficha ofrece el estado de cuenta en Finanzas', () => {

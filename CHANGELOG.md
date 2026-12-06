@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Proveedores: los contactos del proveedor en su ficha (PQ.3.32 · DC65–DC68 · 2026-12-05 · en código, sin soltar)
+- Pedido de Francisco: la ficha del proveedor guarda a su gente por papel —**ejecutivo de ventas, cobranza, Mercadotecnia y gerente**—, cada uno con nombre, correo y WhatsApp. Uno por papel: si cambia, se corrige en su lugar y queda quién y cuándo.
+- Medido antes en prod: Kepler trae correo de 7 de 439 proveedores de compra, y la Suite guardaba pedazos del mismo contacto en tres lugares (la cobranza del aviso de pago, el ejecutivo de Visitas y la gente de cada reunión, ninguna con correo). La invitación de Citas no tenía a quién llegarle del lado del proveedor.
+- Ahora es **un solo directorio** (el que ya existía para la cobranza, que ganó el papel): lo que se escribe en la ficha, en Visitas, en Citas o en el aviso de pago es lo mismo y se ve en la ficha de Revisión, con el correo y los teléfonos de Kepler como referencia.
+- En Citas, al agendar con un proveedor, va propuesto su ejecutivo de la ficha **con su correo**, y la demás gente de la ficha queda a un clic; lo que se escribe con papel en la reunión se guarda en la ficha. «Eligió este» de Visitas lleva al ejecutivo con su correo de la ficha: la invitación le llega.
+- Internal: `GET /compras/proveedores/contactos/:codigo`, `PUT /compras/proveedores/contactos/:codigo/:papel`; migración `20261205092958` (el papel en `finance.supplier_collection_contacts`, la llave proveedor + papel, el ejecutivo de `commercial.supplier_executives` mudado; `contact_role` en los participantes de Citas). ⚠️ Aplicarla **justo antes de soltar**: con ella aplicada y el código viejo corriendo, «Avisar» de un pago con un contacto escrito falla hasta que despliega. Sin permisos nuevos.
 ### Added — Finanzas › Deuda con proveedores › Estado de cuenta: las notas del SAT que Kepler no descontó, dentro del estado de cuenta (ECA.10.5 · 2026-12-05 · en código, sin soltar)
 - Pedido de Francisco: que la revisión de las notas del SAT sea parte del estado de cuenta del proveedor, no sólo una pestaña aparte.
 - Bajo cada factura abierta que el proveedor ya rebajó ante el SAT aparece la nota que Kepler no descontó, por cuánto (con impuestos) y qué hacer («descuéntala antes de pagar»). Medido: las 33 facturas abiertas con una nota así casan con el estado de cuenta, con el mismo saldo.

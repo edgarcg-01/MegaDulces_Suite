@@ -11,6 +11,7 @@
 > ⭐ **Las visitas por WhatsApp (PQ.3.13): horario de visitas, ofrecer horarios y pedir visita (DC57–DC60): §10.25.**
 > ⭐ **La invitación de Citas por correo y «agregar a mi calendario» (PQ.3.12, DC61–DC64), y la visita elegida por
 > WhatsApp que también invita (PQ.3.12.1): §10.26.**
+> ⭐ **Los contactos del proveedor en su ficha: ejecutivo, cobranza, Mercadotecnia y gerente (PQ.3.32, DC65–DC68): §10.27.**
 > ⭐ **Cómo se revisa (reglas por alcance: corporativo, zona o sucursal) y las visitas por WhatsApp: §10.**
 > ⭐ **El apartado se llama «Proveedores» (DC32, 2026-11-24): Calendario · Citas · Revisión · Acuerdos · Listas de
 > precios. Cómo quedó en el menú y qué apartado es cada item: §10.14.**
@@ -190,6 +191,10 @@ Ciclo de Pedido: una sola agenda.
 | DC62 | **A quién le llega**: a la gente de Mega Dulces de la reunión con correo, a quien la organiza y a la gente del proveedor con correo. El correo del proveedor se captura en su renglón de la reunión (opcional) | ✅ Francisco, 2026-12-02 |
 | DC63 | **El correo de cada persona de Mega Dulces lo escribe ella, la primera vez**: si va a la reunión y no tiene, la Suite se lo pide en el detalle y lo guarda en su usuario (la misma fuente que los avisos de Mesa de Servicio). A quien no tiene correo se le dice que no le llegó; nunca se adivina a partir del usuario | ✅ Francisco, 2026-12-02 |
 | DC64 | **La invitación se actualiza sola**: reprogramar manda la nueva hora (el calendario la mueve, no la duplica), confirmar la confirma, cancelar la quita del calendario de cada quien, y a quien se quitó de la reunión y ya la tenía le llega su cancelación | ✅ Francisco, 2026-12-02 |
+| DC65 | **La ficha del proveedor lleva cuatro papeles de contacto**, cada uno con nombre, correo y WhatsApp: el **ejecutivo de ventas** (el que atiende a Compras y va a las citas), **cobranza**, **Mercadotecnia** y el **gerente** | ✅ Francisco, 2026-12-05 |
+| DC66 | **Una persona por papel**, como ya funcionan el ejecutivo (DC58) y la cobranza del aviso de pago: si cambia, se corrige en su lugar y queda quién y cuándo | ✅ Francisco, 2026-12-05 |
+| DC67 | **Escribe quien agenda Citas** (todos los papeles); **Finanzas** sigue corrigiendo la cobranza desde el aviso de pago, como hoy | ✅ Francisco, 2026-12-05 |
+| DC68 | **Citas propone a la gente del proveedor desde la ficha** (con su correo, para que la invitación le llegue) y **lo que se escribe en la cita con su papel se recuerda en la ficha** | ✅ Francisco, 2026-12-05 |
 | DC39 | **Se retira `import-supplier-params.js`**: el ciclo del motor y el pedido típico salen de una vista derivada de Kepler (regla 1, cero importers). Los valores que nadie sabe quién puso (172 ciclos y 255 mínimos «desconocido») no se promueven a «mínimo pactado»: se declaran y se le muestran a Compras para que capture los reales (PQ.3.25) | 🟡 Claude, 2026-11-25 (técnica, por regla 1) |
 
 ### 4.1 Quién entra (DC6), medido contra los roles de prod
@@ -270,6 +275,9 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | PQ.3.29 | **La requisición de la Suite atiende la revisión en la sucursal destino** (DC40, §10.18): actividad nueva del calendario, sin marcas automáticas | C0→C3 |
 | PQ.3.30 | **La ficha de revisión, lado venta** (§10.21; DC48, DC50): venta y margen por categoría, share dentro de la categoría, principales clientes, pisos de venta y canales, con la línea del catálogo como proveedor; cada bloque medido contra su fuente antes de pintarse | C0→C3 |
 | PQ.3.31 | **La base de la venta renglón por renglón para la ficha** (§10.22, DC51): canal y principales clientes sin la re-factura vecinal. La línea canónica (`v_kepler_sales_lines`) tarda 12–14 s en vivo y no hay vista materializada con cliente; materializarla es una 2ª materialización de la venta (regla 2) o extender la del sell-out (que cambia cifras publicadas): **la decide Edgar** | C0→C3 |
+| PQ.3.32 | **Los contactos del proveedor en su ficha** (§10.27; DC65–DC67): un directorio por papel (ejecutivo, cobranza, Mercadotecnia, gerente) sobre el contacto que ya existía (`[PGP.193]`), y la sección «Contactos» en la ficha de Revisión, con el correo y los teléfonos de Kepler como referencia | C0→C3 |
+| PQ.3.32.1 | **Visitas y el aviso de pago leen y escriben el directorio** (§10.27; DC58, DC67): el ejecutivo y la cobranza dejan de vivir aparte | C1–C2 |
+| PQ.3.32.2 | **Citas propone a la gente del proveedor desde la ficha** (§10.27; DC68): cada renglón del proveedor puede llevar su papel y lo escrito con papel se recuerda en la ficha | C0→C3 |
 
 ## 7. Definición de Terminado
 
@@ -326,6 +334,8 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | 2026-12-04 | **PQ.3.12.1 🧪** (§10.26): Francisco pidió conectar la invitación a las visitas por WhatsApp. «Eligió este» agendaba sin invitación (usa el repositorio de Citas); ahora manda la de Citas después de guardar, a quien recibe y a quien la marcó, y el aviso dice qué pasó con el correo. Del ejecutivo, que sólo tiene WhatsApp, se dice que no le llega | Francisco + sesión Claude |
 | 2026-12-04 | **§10.26 corregido: el correo de la Suite ya sale** (`OBS.0.2`, desde el 3-dic). Medido en prod, sólo lectura: falló hasta las 12:53 del 3-dic y desde las 16:55 salió 4 de 4. Lo que decía «sale cuando Sistemas ponga la contraseña» quedó tachado; al soltar PQ.3.12, las invitaciones llegan de verdad | sesión Claude |
 | 2026-12-04 | **PQ.3.12 ✅ · PQ.3.12.1 ✅** en prod: #685 fusionado (`d7f024e59`), `/api/health` sirve `2edde801c` (lo contiene) y la migración `20261202160634` está aplicada (batch 1341) con su RLS forzada (sólo lectura). Las tres rutas nuevas contestan 401 sin sesión; una que no existe, 404. Todavía **0 invitaciones**: nadie agendó ni marcó una visita desde que arrancó esa versión, y la misma lectura ve las 11 reuniones de Citas, así que el cero no lo pone la RLS. La primera invitación real se mide cuando ocurra; no se supone. |
+| 2026-12-05 | **DC65–DC68 ✅ · PQ.3.32 ⬜** (§10.27): Francisco pidió los contactos en la ficha del proveedor. Medido antes: Kepler trae correo en 7 de 439 proveedores de compra; la Suite guarda pedazos del contacto en tres lugares (cobranza 14, ejecutivo 1, gente de reuniones 11 sin correo). Se decide un directorio por papel sobre el que ya existía, sin tabla nueva (ADR-056). |
+| 2026-12-05 | **PQ.3.32 🧪 · PQ.3.32.1 🧪 · PQ.3.32.2 🧪** (§10.27): el directorio por papel sobre la cobranza del aviso de pago (migración `20261205092958`), la sección «Contactos» en la ficha de Revisión, Visitas y el aviso de pago en el directorio, y Citas propone al ejecutivo con su correo. API 39/0, Visitas 57/0, aviso 22/0, 15 de 15 mutantes, vista 103/103. Prueba visual 135/0 (3 perfiles + oscuro): encontró 4 defectos de acomodo, corregidos. |
 
 ---
 
@@ -2303,3 +2313,96 @@ contraste ≥ 4.5:1, teclado de correo). Lo que encontró:
 - **Lo que no resuelve:** la invitación llega sólo a quien tiene correo registrado (2 de 302 usuarios activos); a los
   demás, el detalle de la reunión les dice que no les llega. Pedirle el correo al ejecutivo al ofrecer los horarios sería
   otra decisión (DC58 guarda nombre y WhatsApp).
+
+### 10.27 Los contactos del proveedor en su ficha (PQ.3.32 · DC65–DC68 · 2026-12-05)
+
+Pedido de Francisco (2026-12-05): *«la ficha del proveedor: contacto, correo, WhatsApp, cobranza, contacto MKT,
+gerente»*. Sale de lo que se midió al cerrar PQ.3.12: la invitación ya sale de prod, pero **no tiene a quién llegarle**.
+
+**Lo medido antes de construir** (prod, sólo lectura, `system_identifier` verificado, 2026-12-05):
+
+| Hecho | Cifra |
+|---|---|
+| Kepler, catálogo de acreedores (`kdxd`, forma `cxpcatpropag`) | rótulos de pantalla: `c11` «Correo», `c7`–`c9` «Tel 1–3», `c12` «Agente». De **439** claves de compra (`C…`), **7** traen correo y 89 algún teléfono (de quién, Kepler no lo dice); `c12` es un código numérico de 3 dígitos, no una persona del proveedor. El correo no difiere entre bases (0 claves). `c30`/`c31`/`c33` traen correos y no están en la forma: **no se usan** (regla 0) |
+| Contacto de cobranza (`finance.supplier_collection_contacts`, `[PGP.193]`) | 14 proveedores: 13 con nombre, 4 con correo, 13 con WhatsApp. Lo escribe el aviso de pago |
+| Ejecutivo (`commercial.supplier_executives`, `[PQ.3.13]`) | 1 proveedor, con WhatsApp |
+| Gente del proveedor en reuniones (`supplier_meeting_participants`) | 11 renglones de 11 proveedores, **0 con correo**, 1 con puesto |
+| Acuerdos con el contacto del proveedor | 8 acuerdos, 0 con contacto |
+
+Tres lugares guardan pedazos del mismo contacto, cada uno por su lado, y ninguno se ve en la ficha. La invitación
+de una reunión no llega a nadie del proveedor.
+
+**Decisiones de Francisco (2026-12-05):** DC65 (cuatro papeles), DC66 (uno por papel), DC67 (quién escribe) y DC68
+(Citas propone desde la ficha y lo nuevo se recuerda).
+
+**Decisiones técnicas (las toma la sesión y las anuncia):**
+
+- **Un solo directorio, el que ya existe** (ADR-056): `finance.supplier_collection_contacts` gana la columna `role`
+  (`ejecutivo` · `cobranza` · `mercadotecnia` · `gerente`; lo que ya hay es `cobranza`) y su llave única pasa de
+  (proveedor) a (proveedor, papel). No se abre una cuarta tabla de contactos ni se copia ninguna (regla 2). El nombre
+  de la tabla se queda (renombrarla rompe al código que corre mientras se despliega); su `COMMENT` dice lo que es.
+- **El ejecutivo se muda al directorio**: la fila de `commercial.supplier_executives` pasa como papel `ejecutivo` y
+  Visitas lee y escribe el directorio. La tabla vieja **no se borra** (regla 5): queda sin lector ni escritor, con su
+  `COMMENT` de retirada. **Deuda con nombre:** quitarla cuando Edgar lo autorice.
+- **⚠️ Mientras se despliega:** con la migración aplicada y el código viejo corriendo, «Avisar» de un pago con un
+  contacto escrito falla (el código viejo pide la llave vieja) y se reintenta en cuanto despliega. Por eso la
+  migración se aplica **justo antes de soltar**.
+- **Sin llave nueva**: leer con las de Citas (como la ficha); escribir con «Agendar Citas». Finanzas sigue
+  corrigiendo la cobranza donde ya lo hace, en el aviso de pago (DC67).
+- **Lo de Kepler se muestra, no se copia**: el correo (`c11`) y los teléfonos (`c7`–`c9`) se leen del ODS en vivo,
+  como referencia y diciendo que Kepler no sabe de quién son.
+
+**Antes de la pantalla (las cinco preguntas, `diseno` §0b):**
+
+1. **Qué ve y en qué orden:** en la ficha, después de los botones de agendar (que van a usar estos contactos), una
+   sección «Contactos» con los cuatro papeles siempre en el mismo orden (ejecutivo, cobranza, Mercadotecnia,
+   gerente): nombre, correo y WhatsApp, y quién lo corrigió y cuándo. El papel sin contacto se dice («Sin contacto»),
+   no se esconde.
+2. **Qué no ve:** el historial de cambios (sólo el último), los correos de Kepler que la forma no rotula.
+3. **Accesibilidad:** a cero clics desde la ficha; «Escribir a…» por WhatsApp o correo sale de la fila; corregir es un
+   botón por papel que abre un diálogo de tres campos con lo que ya hay.
+4. **Ligas:** el directorio es lo que leen Visitas (el ejecutivo), el aviso de pago (la cobranza) y Citas (la gente
+   del proveedor que propone y su correo para la invitación).
+5. **¿Le toca a esta pantalla?** Sí: la ficha es el lugar del proveedor. Citas y Visitas no editan el directorio a la
+   vista: lo recuerdan al guardar (DC58, DC68).
+
+**Items:**
+
+- **PQ.3.32** — el directorio por papel (C0–C2) y la sección «Contactos» de la ficha de Revisión (C3), con lo de
+  Kepler como referencia.
+- **PQ.3.32.1** — Visitas (el ejecutivo) y el aviso de pago (la cobranza) leen y escriben el directorio.
+- **PQ.3.32.2** — Citas propone a la gente del proveedor desde la ficha, cada renglón del proveedor puede llevar su
+  papel y, al guardar, lo escrito con papel se recuerda en la ficha (DC68).
+
+
+**Cómo quedó (2026-12-05):**
+
+- **C0** — migración `20261205092958`: `finance.supplier_collection_contacts` gana `role` (lo que había es
+  `cobranza`; nula nunca), la llave (proveedor, papel) en lugar de (proveedor), y CHECK de papel, WhatsApp (52 + 10),
+  correo (la misma forma que PQ.3.12) y nombre. El ejecutivo de PQ.3.13 se muda como papel `ejecutivo` (una vez, sin
+  pisar a uno que ya esté) y `commercial.supplier_executives` queda retirada con su COMMENT. En Citas,
+  `supplier_meeting_participants.contact_role` (nula; sólo del proveedor). `row_security = off`: un rol que no salta la
+  RLS truena en vez de mudar cero filas. Su `down`, con papeles que no son cobranza, conserva todo (regla 5).
+- **C1** — `libs/contracts/src/http/supplier-contacts.contract.ts`: los cuatro papeles con su rótulo y su uso, la forma
+  de la ficha y la validación (la MISMA en la pantalla y en la API, con `normalizarCorreo`/`normalizarWhatsApp` del
+  aviso de pago). `libs/commercial/src/lib/supplier-contacts/`: el dominio (`fusionarContacto`: otra persona
+  reemplaza, la misma completa, un campo vacío no borra) y el repositorio, el único INSERT/UPDATE del directorio desde
+  `commercial` (sólo reescribe si algo cambió).
+- **C2** — `GET /compras/proveedores/contactos/:codigo` (ver o agendar Citas) y `PUT …/:codigo/:papel` (agendar Citas;
+  los tres vacíos lo quitan, la fila se queda). Sin llave nueva. Visitas lee y recuerda al ejecutivo en el directorio;
+  el aviso de pago escribe y lee SÓLO la cobranza; Citas guarda el papel y recuerda lo escrito con papel (al editar,
+  sólo lo agregado: una ficha corregida después no se reescribe). «Eligió este» lleva al ejecutivo con su papel y,
+  si en la ficha es la misma persona, con su correo: la invitación le llega.
+- **C3** — `app-contactos-proveedor` en la ficha de Revisión, bajo los botones que lo usan: la línea de cuántos papeles
+  y cuántos con correo, los cuatro en orden, correo y WhatsApp que se abren, quién y cuándo, «Corregir»/«Agregar» sólo
+  con la llave de agendar, lo de Kepler al final. En Citas: cada quien del proveedor en dos renglones (nombre y puesto; correo y su papel); al elegir el
+  proveedor de una reunión nueva, su ejecutivo de la ficha propuesto con su correo; los demás de la ficha a un clic;
+  el detalle dice el papel.
+
+**Verificado:** API contra Postgres real (`test-newdb-pq3-32-contactos-api.js`) **39 ✓ · 0 ✗** con el contenedor real de Nest: la migración dos veces y su `down`, la ficha (los cuatro papeles, Kepler en vivo), corregir y quitar con quién y cuándo, recordar (la misma persona completa, otra reemplaza), Citas recuerda lo escrito con papel y no reescribe una ficha corregida después, 7 negativas de API y 7 de base, RLS con otro tenant · Visitas **57 ✓ · 0 ✗** (el ejecutivo en el directorio; con su correo en la ficha, la invitación de «Eligió este» le llega a él) · aviso de pago **22 ✓ · 0 ✗** (escribe y lee SÓLO la cobranza; el ejecutivo del mismo proveedor, intacto) · Citas 44/0 y 51/0, invitación 43/0, Acuerdos 47/0 y 33/0 · **15 de 15 mutantes** en rojo (21 cruces; dos sobrevivieron primero por huecos de la prueba —`now()` no cambia en una transacción; la llave vieja ya no existía en la base local— y se cerraron) · unitarias: `commercial` 174/174, `contracts` 10/10, vista 103/103 · `tsc` de `contracts`, `commercial`, `finance` y la API sin errores en lo tocado · plantillas (`check:templates-types --files=`) sin errores, con su negativa en rojo (TS2339) · `check:pantalla compras`: 0 nuevas; Citas y Revisión cumplen las 10 reglas; la sección nueva no es página (Q.1 la cubre su línea de respuesta, §9 la edad va por contacto) · lint en líneas nuevas: sólo el ciclo `api → commercial → database` de `app.module.ts`, que es del grafo local (el mismo renglón pasó en verde en el CI de #680) · **prueba visual 135 ✓ · 0 ✗** (escritorio 1440, Fold 7 abierto 750 y celular 390 táctiles, escritorio oscuro; contra la API local de Docker servida desde una copia limpia del commit; el correo a un servidor falso local): la ficha agrega, corrige y quita con quién y cuándo, detiene un correo mal escrito con el mismo porqué que la API sin mandar nada, y dirección la ve sin poder corregirla; desde «Agendar la revisión», Citas propone al ejecutivo con su correo, agrega a la gerente a un clic, detiene el papel repetido, recuerda a la persona nueva de Mercadotecnia y la invitación le llega a 3 del proveedor; cambiar de proveedor reemplaza la propuesta que nadie tocó y respeta la que sí; «Eligió este» le llega al ejecutivo. Encontró 3 defectos de acomodo que ninguna compuerta mide —la sección sin aire (dentro de `app-load-state` el gap no llega), el «·» colgado al dedo, y en Citas el cuarto campo cortaba nombre, correo y papel— y uno que trajo su propio arreglo (el ✕ a 28 px al dedo); cada medición nueva se vio en rojo antes del arreglo.
+
+**No medido:** la visual en los equipos de verdad (se emularon los tres perfiles en Chrome); cómo pintan Gmail y Outlook la invitación que ahora le llega al proveedor; las pruebas de Revisión y MKTN001 contra Postgres en la base local (les falta su vista de la propuesta y la periodicidad: NO MEDIDO; no tocan contactos).
+
+**Lo que no resuelve:** a la gente de Mega Dulces sin correo no le llega la invitación (DC63: lo escribe cada quien);
+el contacto del proveedor en los acuerdos sigue siendo un nombre suelto (8 acuerdos, 0 con contacto); la ficha no trae
+contactos que nadie ha escrito: hay que capturarlos (Kepler sólo trae correo de 7 proveedores de compra).

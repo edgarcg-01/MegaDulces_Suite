@@ -8,6 +8,8 @@ import { ligaWhatsApp } from '@megadulces/contracts/finance/aviso-de-pago';
 import { isPlatformAdminRole, permisoEfectivoSql } from '@megadulces/platform-core';
 import { areaDelPuesto } from '../supplier-meetings/supplier-meetings.domain';
 import { agendar, LLAVE_AGENDAR, relojMx, type Quien } from '../supplier-meetings/supplier-meetings.repo';
+import { mismoNombre } from '../supplier-contacts/supplier-contacts.domain';
+import { leerKepler, leerPapel, recordarContacto } from '../supplier-contacts/supplier-contacts.repo';
 import {
   exigirCancelar, exigirElegir, huecosLibres, porQueFaltanHuecos, situacionOferta, validarHorario, validarNota, validarOferta,
   VisitasError, type Ocupado,
@@ -23,7 +25,8 @@ import {
  */
 
 const HOURS = 'commercial.supplier_visit_hours';
-const EXECS = 'commercial.supplier_executives';
+// `[PQ.3.32.1]` El ejecutivo ya no vive aquí (`commercial.supplier_executives`, retirada): es el papel `ejecutivo` del
+// directorio de contactos del proveedor (anexo C §10.27, ADR-056), el mismo que se ve y se corrige en la ficha.
 const OFFERS = 'commercial.supplier_visit_offers';
 const SLOTS = 'commercial.supplier_visit_offer_slots';
 const MEETINGS = 'commercial.supplier_meetings';
@@ -165,36 +168,24 @@ async function exigirProveedor(trx: Knex.Transaction, tenant: string, code: stri
   return f.name;
 }
 
+/** `[PQ.3.32.1]` El ejecutivo es el papel `ejecutivo` del directorio. Sin nombre ni WhatsApp, no hay a quién escribirle. */
 async function leerEjecutivo(trx: Knex.Transaction, tenant: string, code: string): Promise<EjecutivoProveedor | null> {
-  const { rows } = await trx.raw(`
-    SELECT e.supplier_code, e.name, e.whatsapp, ub.nombre AS updated_by, ${ISO('e.updated_at')} AS updated_at
-      FROM ${EXECS} e LEFT JOIN identity.users ub ON ub.id::text = e.updated_by
-     WHERE e.tenant_id = ? AND e.supplier_code = ?`, [tenant, code]);
-  return (rows[0] as EjecutivoProveedor | undefined) ?? null;
+  const c = await leerPapel(trx, tenant, code, 'ejecutivo');
+  if (!c.nombre && !c.whatsapp) return null;
+  return { supplier_code: code, name: c.nombre ?? '', whatsapp: c.whatsapp, updated_by: c.actualizado_por, updated_at: c.actualizado ?? '' };
 }
 
 /**
  * `GET …/visitas/ejecutivo/:codigo` — el ejecutivo guardado y los teléfonos de la ficha del acreedor en Kepler
- * (`kdxd.c7`, una por sucursal, sin repetir). Kepler no dice de quién es el número: sólo se muestra para copiarlo. Si
- * Kepler no se pudo leer, `null` (nunca una lista vacía que diga «no hay»).
+ * (`kdxd.c7`–`c9`, sin repetir; `[PQ.3.32]` la misma lectura que la ficha). Kepler no dice de quién es el número: sólo
+ * se muestra para copiarlo. Si Kepler no se pudo leer, `null` (nunca una lista vacía que diga «no hay»).
  */
 export async function leerContacto(trx: Knex.Transaction, tenant: string, codigo: string): Promise<ContactoVisita> {
   const code = (codigo ?? '').trim();
   const supplier_name = await exigirProveedor(trx, tenant, code);
   const ejecutivo = await leerEjecutivo(trx, tenant, code);
-  let telefonos_kepler: string[] | null = null;
-  await trx.raw('SAVEPOINT kepler_tel');
-  try {
-    const { rows } = await trx.raw(`
-      SELECT DISTINCT btrim(k.c7) AS tel FROM kepler_ods.kdxd k
-       WHERE btrim(k.c2) = ? AND length(regexp_replace(coalesce(k.c7, ''), '\\D', '', 'g')) >= 10
-       ORDER BY 1 LIMIT 3`, [code]);
-    telefonos_kepler = (rows as { tel: string }[]).map((r) => r.tel);
-    await trx.raw('RELEASE SAVEPOINT kepler_tel');
-  } catch {
-    await trx.raw('ROLLBACK TO SAVEPOINT kepler_tel');
-  }
-  return { supplier_code: code, supplier_name, ejecutivo, telefonos_kepler };
+  const k = await leerKepler(trx, code);
+  return { supplier_code: code, supplier_name, ejecutivo, telefonos_kepler: k.measured ? k.telefonos : null };
 }
 
 // ── Las ofertas ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -289,14 +280,9 @@ export async function crearOferta(trx: Knex.Transaction, tenant: string, quien: 
   const h = await calcularHuecos(trx, tenant, { user_id: host.user_id, nombre: host.nombre }, o.kind);
   if (!h.huecos.length) throw new VisitasError('conflicto', h.falta ?? 'No hay huecos libres.');
 
-  // El ejecutivo se recuerda (uno por proveedor): se corrige en su lugar, con quién y cuándo.
-  await trx.raw(`
-    INSERT INTO ${EXECS} (tenant_id, supplier_code, name, whatsapp, created_by, updated_by)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT (tenant_id, supplier_code) DO UPDATE
-       SET name = EXCLUDED.name, whatsapp = EXCLUDED.whatsapp, updated_by = EXCLUDED.updated_by, updated_at = now()
-     WHERE ${EXECS}.name IS DISTINCT FROM EXCLUDED.name OR ${EXECS}.whatsapp IS DISTINCT FROM EXCLUDED.whatsapp`,
-  [tenant, o.supplier_code, o.executive.name, o.executive.whatsapp, quien.userId, quien.userId]);
+  // El ejecutivo se recuerda (uno por proveedor, DC58) en el directorio de la ficha (`[PQ.3.32.1]`): si es otra persona
+  // la reemplaza; si es la misma, le completa el WhatsApp sin borrarle el correo que le escribieron en la ficha.
+  await recordarContacto(trx, tenant, quien.userId, o.supplier_code, 'ejecutivo', { nombre: o.executive.name, whatsapp: o.executive.whatsapp });
 
   const yo: { nombre: string | null } | undefined = await trx('identity.users').where({ tenant_id: tenant, id: quien.userId }).first('nombre');
   const message = mensajeVisita({ ejecutivo: o.executive.name, quien: yo?.nombre ?? 'Compras', origin: o.origin, reason: o.reason, huecos: h.huecos });
@@ -335,12 +321,19 @@ export async function elegir(trx: Knex.Transaction, tenant: string, quien: Quien
   const inicio = (await trx.raw(`SELECT ${ISO('starts_at')} AS s FROM ${SLOTS} WHERE tenant_id = ? AND id = ?`, [tenant, h.id])).rows[0].s as string;
   exigirElegir(o, { starts_at: inicio }, ahora);
   const host = await persona(trx, tenant, o.host.user_id);
+  // `[PQ.3.32.2]` El ejecutivo va con su papel y, si la ficha tiene a la MISMA persona con correo, con su correo: así la
+  // invitación le llega. Si en la ficha ya es otra persona (se corrigió después de ofrecer), va sin papel ni correo, para
+  // no reescribir la ficha con el nombre viejo.
+  const ficha = await leerPapel(trx, tenant, o.supplier_code, 'ejecutivo');
+  const esElDeLaFicha = mismoNombre(ficha.nombre, o.executive_name);
   const reunion: AgendarReunionDto = {
     supplier_code: o.supplier_code, kind: o.kind, status: 'scheduled', date: h.date, start_time: h.start_time, end_time: h.end_time,
     mode: 'in_person', location: null, topics: o.reason ? [o.reason.slice(0, 200)] : [], work_plan_year: o.work_plan_year,
     participants: [
       { side: 'internal', user_id: host.user_id, area: areaDelPuesto(host.role_name) ?? 'compras' },
-      { side: 'supplier', name: o.executive_name },
+      esElDeLaFicha
+        ? { side: 'supplier', name: o.executive_name, contact_role: 'ejecutivo', email: ficha.email }
+        : { side: 'supplier', name: o.executive_name },
     ],
   };
   const g = await agendar(trx, tenant, quien, reunion);
