@@ -482,7 +482,9 @@ export interface RemisionOcr {
 export interface ReconciledLine {
   idx: number;
   remision: RemisionLine;
-  kepler: { linea: string; sku: string | null; nombre: string | null; unidad: string | null; cantidad: number; costo_unitario: number; importe: number } | null;
+  kepler: { linea: string; sku: string | null; nombre: string | null; unidad: string | null; cantidad: number; costo_unitario: number; importe: number;
+    presentacion?: { cantidad: number | null; unidad: string; factor: number | null } | null;
+  } | null;
   resolved_sku: string | null;
   resolved_nombre: string | null;
   /** `[PQ.148]` `historia` = el código del proveedor cayó siempre en ese SKU en facturas ya aplicadas (propuesta, no confirmación). */
@@ -494,6 +496,7 @@ export interface ReconciledLine {
   qty_remision_pz: number | null;
   qty_kepler: number | null;
   qty_match: boolean | null;
+  estado_unidad?: 'equivalencia' | 'por_confirmar';
   price_match: boolean | null;
   status: 'cuadra' | 'difiere_cantidad' | 'difiere_precio' | 'revisar' | 'agrupado' | 'sin_match';
   alias_hit: boolean;

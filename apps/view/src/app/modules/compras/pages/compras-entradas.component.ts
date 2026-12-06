@@ -1205,12 +1205,16 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
                   <td class="ta-r" data-label="Cantidad" role="cell"><div>
                     {{ (l.remision.cantidad ?? 0) | number:'1.0-2' }}<span class="muted"> {{ l.remision.unidad || '' }}</span>
                     <!-- [RE.72] La cantidad de Kepler está en SU unidad base (PAQ, PZA, KG…), no siempre en piezas: se rotula con ella. -->
-                    @if (l.qty_remision_pz != null && l.qty_remision_pz !== l.remision.cantidad) { <span class="muted"> = {{ l.qty_remision_pz | number:'1.0-2' }} {{ l.kepler?.unidad || '' }}</span> }
+                    @if (!l.estado_unidad && l.qty_remision_pz != null && l.qty_remision_pz !== l.remision.cantidad) { <span class="muted"> = {{ l.qty_remision_pz | number:'1.0-2' }} {{ l.kepler?.unidad || '' }}</span> }
                     @if (l.qty_kepler != null) {
                       <div class="cb-par"><i class="pi pi-arrow-right" aria-hidden="true"></i>
+                        @if (l.estado_unidad === 'equivalencia' && l.kepler?.presentacion; as p) {
+                          <span>{{ p.cantidad | number:'1.0-4' }} {{ p.unidad }} × {{ p.factor | number:'1.0-4' }} = </span>
+                        }
                         <span [class.cb-qty-bad]="l.qty_match === false">{{ l.qty_kepler | number:'1.0-2' }}</span><span class="muted"> {{ l.kepler?.unidad || '' }}</span></div>
                       <!-- [RE.73] «Revisar» con la cantidad bien: lo que falta es el importe. -->
-                      @if (l.qty_match === null) { <div class="muted xs">No se comparan: {{ l.remision.unidad || 'sin unidad' }} contra {{ l.kepler?.unidad || 'sin unidad' }}{{ l.box_factor ? '' : ', sin factor de caja medido' }}</div> }
+                      @if (l.estado_unidad === 'por_confirmar') { <div class="muted xs">El factor de la recepción falta o no coincide con la cantidad de Kepler.</div> }
+                      @else if (l.qty_match === null) { <div class="muted xs">No se comparan: {{ l.remision.unidad || 'sin unidad' }} contra {{ l.kepler?.unidad || 'sin unidad' }}{{ l.box_factor ? '' : ', sin factor de caja medido' }}</div> }
                       @else if (l.qty_match === true && l.price_match === null) { <div class="muted xs">La cantidad casa; el importe no se pudo comparar</div> }
                     }
                   </div></td>
@@ -1225,7 +1229,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
                        [RE.92] Pero lo que el motor NO pudo decidir —«Revisar», «Sin match»— sí pide a la persona: ✓ es
                        éste, ✗ no es éste (y elegir), y lo aprendido mal se corrige con la misma ✗. «Cuadra» no lleva nada. -->
                   <td data-label="Estado" role="cell"><div class="cb-est">
-                    <p-tag [value]="reconStatusLabel(l.status)" [severity]="reconStatusSev(l.status)" />
+                    <p-tag [value]="l.estado_unidad === 'equivalencia' ? 'Cuadra por equivalencia' : l.estado_unidad === 'por_confirmar' ? 'Unidad por confirmar' : reconStatusLabel(l.status)" [severity]="reconStatusSev(l.status)" />
                     @if (puedeLigarRenglones(r) && renglonAbierto() !== l.idx) {
                       @let acc = accionesRenglon(l);
                       @if (acc.length) {

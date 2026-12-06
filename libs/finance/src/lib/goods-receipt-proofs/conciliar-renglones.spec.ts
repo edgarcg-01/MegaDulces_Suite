@@ -348,6 +348,40 @@ describe('[RE.72] la cantidad se lee en la unidad base de Kepler', () => {
   });
 });
 
+describe('[RE.100] presentación capturada en la recepción', () => {
+  const k: RenglonKepler = {
+    linea: '1', sku: 'PRUEBA-CJA', nombre: 'PALETA TAMARINDO', unidad: 'PZA',
+    cantidad: 120, costo_unitario: 250, importe: 30000,
+    presentacion: { cantidad: 20, unidad: 'CJA', factor: 6 },
+  };
+  const comparar = (cantidad: number, importe: number, factor: number | null, unidad = 'PZA') =>
+    conciliarRenglones({
+      remision: [rem('PALETA TAMARINDO', cantidad, importe, unidad)],
+      kepler: [{ ...k, presentacion: { cantidad: 20, unidad: 'CJA', factor } }],
+      aliases: new Map(), barcodes: new Map(), boxFactor: new Map([['PRUEBA-CJA', 72]]),
+    }).lines[0];
+
+  it('usa 6 de la recepción sobre 72 del catálogo sin cambiar la unidad declarada', () => {
+    expect(comparar(20, 30000, 6)).toMatchObject({
+      remision: { cantidad: 20, unidad: 'PZA' }, box_factor: 6, qty_remision_pz: 120,
+      qty_kepler: 120, status: 'cuadra', estado_unidad: 'equivalencia',
+    });
+  });
+
+  it.each([null, 12])('pide confirmar cuando el factor %s no explica el renglón', (factor) => {
+    expect(comparar(20, 30000, factor)).toMatchObject({
+      qty_match: null, status: 'revisar', estado_unidad: 'por_confirmar',
+    });
+  });
+
+  it('conserva discrepancias de cantidad e importe', () => {
+    expect(comparar(19, 30000, 6).status).toBe('difiere_cantidad');
+    expect(comparar(20, 27000, 6).status).toBe('difiere_precio');
+    expect(comparar(120, 30000, 6).estado_unidad).toBeUndefined();
+    expect(comparar(120, 30000, 6, 'CJA').status).toBe('difiere_cantidad');
+  });
+});
+
 // `[RE.73]` «Cuadra» exige cantidad E importe: con el importe sin medir es «revisar».
 describe('[RE.73] cuadra sólo con cantidad e importe', () => {
   const k: RenglonKepler = { linea: '1', sku: 'X1', nombre: 'GOMITA OSITO', unidad: 'PZA', cantidad: 10, costo_unitario: 10, importe: 100 };
