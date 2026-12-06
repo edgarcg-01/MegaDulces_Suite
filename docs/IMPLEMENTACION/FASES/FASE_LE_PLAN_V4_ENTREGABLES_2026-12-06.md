@@ -340,6 +340,21 @@ asiento que entra mientras se cuenta convierte un arqueo bueno en una diferencia
 
 ### ⭐ E7 · Seguridad ante **desvíos** — cuando el peso se fue mal y hay rastro
 
+> **🔨 EN CÓDIGO desde el 2026-12-06** (Edgar: *«empieza con E7, los cinco controles que ya existen»*).
+> Escrito: la migración `20261206145407_le4_e7_vigilancia_con_destinatario`, la prueba contra
+> base real `database/tests/test-newdb-cashbook-vigilancia.js` y la compuerta
+> `npm run check:vigilancia` con su `:self`.
+>
+> ✅ **Verificado acá:** la compuerta corre en verde, y su prueba negativa la pone **roja de seis
+> formas** (detector fuera del pase · sin caso en rojo · sin universo · saltándose la puerta única ·
+> prueba sin control negativo · prueba borrada). El lint pasa limpio.
+>
+> ⚠️ **NO verificado, y se declara:** la migración **no está aplicada en ninguna base**, y la prueba
+> contra Postgres **NO SE HA CORRIDO**. No había forma segura de hacerlo desde esta máquina: el
+> `.env` local apunta a **prod viva**, y los dos Postgres que escuchan en `127.0.0.1` no se
+> pudieron identificar. Corre en el CI (`pruebas-db`), y hasta verla en verde **E7 no está entregado**.
+
+
 Un desvío deja huella. Lo que falta no es detectarlo: es que **alguien reciba la detección**.
 
 | # | Control | Estado hoy | Qué entrega E7 |

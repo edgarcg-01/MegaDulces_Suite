@@ -132,6 +132,8 @@
     "audit:memoria": "node scripts/audit-memoria.js",
     "check:cifra": "node scripts/check-cifra-recorrible.js",
     "check:cifra:self": "node scripts/check-cifra-recorrible.js --self-test",
+    "check:vigilancia": "node scripts/check-vigilancia.js",
+    "check:vigilancia:self": "node scripts/check-vigilancia.js --self-test",
     "check:montos": "node scripts/check-monto-con-base.js",
     "check:montos:self": "node scripts/check-monto-con-base.js --self-test",
     "check:norma-fiscal": "node scripts/check-norma-fiscal.js",
