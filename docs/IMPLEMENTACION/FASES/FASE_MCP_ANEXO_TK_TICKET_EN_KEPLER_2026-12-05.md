@@ -264,19 +264,22 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 |---|---|---|---|---|
 | MCP.40.2.1 | Escritor `KeplerTicketPreventaSinkAdapter` (`presale-control/ticket-kepler/kepler-ticket-preventa-sink.adapter.ts`): folio, `kdm1`, `kdm2`, `kdij`, `kdil`/`kdik`, **`kdue` del ticket y `kdpv_folio_caja.c49`** (§3.1b), la factura (`kdm1`, `kdm2`, ticket a `F`, póliza, `kdc126`) en una transacción; idempotente por la marca. Para compartir sin copiar, `kepler-filas` y la factura ESCRITA (preparar/escribir sin COMMIT) se mudaron de finanzas a `libs/platform-core` (ADR-056); CSU usa la factura compartida | 🧪 | **sí** | **Ensayo local contra una base real** (`database/scripts/mcp40-ensayo-local.js`, modelo `csu39`): reconstruye la 01 antes de la prueba en vivo y el escritor REAL escribe lo mismo que Kepler — ticket, renglones, kárdex, cartera, saldo, `c49`, factura, póliza 4741, `kdc126` de las 5 cuentas y contadores 4013/3462 (**33 comprobaciones, «Todo igual a lo que escribió Kepler»**). Negativas: repetir el pedido, caja cerrada, apertura de otro día, interruptor apagado. Un error a la mitad no deja nada escrito (sabotaje en rojo). CSU tras la mudanza: su ensayo local `csu39` sigue «Todo igual» contra la `UD1201-0000437` de Kepler (se le arregló el puente, que el PR #717 había roto, y las pólizas de marzo escritas después del 1-dic). El ensayo con ROLLBACK en `md` es MCP.40.2.3 |
 | MCP.40.2.2 | `GET warehouse/presale/:id/kepler-ticket` (vista previa: la compuerta con TODOS sus motivos, caja, apertura, renglones y total con impuestos; no escribe) y `POST` (escribe y liga) — `TicketKeplerService` + `PresaleKeplerTicketController`, contrato `presale-kepler-ticket.contract.ts`. Liga automática con `link_source = 'suite'` (D14); idempotencia (D8): si Kepler ya tiene el ticket con la marca y la Suite no lo ligó, se liga ése y no se escribe otro. Clave propia `PREVENTA_COBRAR_EN_KEPLER` (D15), **nace sin repartir**. Migración `20261205230057`: tipo `ticket_preventa` en el interruptor, la fila de la 01 **apagada con tope 1**, y `suite` como origen de la liga. ⚠️ D10: el peso real del granel todavía no viaja en la petición, así que un pedido con kg a granel se rechaza siempre (falla cerrada) hasta MCP.40.3.1 | 🧪 | **sí** | **Postgres real** (`ticket-kepler.service.it.spec.ts`, base local con el esquema completo, transacción revertida, la migración aplicada con su `up()` real): 6/6 — interruptor apagado tras la migración, vista previa, cobrar pide el ticket correcto y liga con origen `suite`, el segundo clic no escribe, liga el ticket que Kepler ya tenía, sin revisión o con granel sin peso no escribe. El escritor de Kepler va simulado (en el CI no hay ERP; lo prueba el ensayo de C2.1). Sabotaje de la idempotencia en rojo. Arranque de Nest: `ticket-kepler.arranque.spec.ts` lee el grafo del módulo (con su negativa). SN.4: la clave se declaró llave de acción en `landing-guards.spec.ts` (la ruta exige `PREVENTA_GUIAS_GESTIONAR`). La migración se probó con `up`/`down` reales |
-| MCP.40.2.3 | **Ensayo en `md` con ROLLBACK + los permisos**, para que Edgar sólo encienda. `KeplerTicketPreventaEnsayo` (el escritor REAL con `confirmar` cambiado por revisar y deshacer; una clase para el spec, el paquete y la prueba local) + `revisarEscrituraTicket` (lo armado = lo planeado; **ningún choque con las llaves únicas del `md` real**, leídas de `pg_index`; sin disparadores, reglas ni `GENERATED ALWAYS`; los permisos que no se ejercen, por `has_*_privilege`) + el paquete `ops/prod/ensayo-ticket-preventa/` (README con los pasos; el empaquetador comprueba que viajen las 10 funciones de platform-core) + `mcp40_ticket_preventa.sql`. La revisión de la factura se mudó a platform-core (CSU la reexporta). Con `{"apertura":"ultima"}` corre de noche y declara lo que no ejerció | 🧪 | **sí** (sólo en la prueba local) | `mcp40-ensayo-local.js`, **41/41**: el paquete corre como un `kepler_push` local con SÓLO esos permisos, revisión sin fallas y nada escrito (los contadores siguen en 4012/3461: la escritura posterior los toma). Negativas en rojo: sin el `INSERT` de `kdue` («sin permiso»), una cartera que choca con una llave única, un disparador en `kdil`, la caja cortada sin `ultima`; con `ultima` sale verde y lo declara. Después la escritura de verdad, **como ese mismo rol**, deja lo mismo que Kepler (33 comparaciones). Empaquetador: un puente que reexporta una función ausente lo frena (esbuild no). ⏳ **Correrlo en `md`** (README del paquete): lo único que no se puede medir aquí son las llaves, disparadores y permisos del `md` real |
+| MCP.40.2.3 | **Ensayo en `md` con ROLLBACK + los permisos**, para que Edgar sólo encienda. `KeplerTicketPreventaEnsayo` (el escritor REAL con `confirmar` cambiado por revisar y deshacer; una clase para el spec, el paquete y la prueba local) + `revisarEscrituraTicket` (lo armado = lo planeado; **ningún choque con las llaves únicas del `md` real**, leídas de `pg_index`; sin disparadores, reglas ni `GENERATED ALWAYS`; los permisos que no se ejercen, por `has_*_privilege`) + el paquete `ops/prod/ensayo-ticket-preventa/` (README con los pasos; el empaquetador comprueba que viajen las 10 funciones de platform-core) + `mcp40_ticket_preventa.sql`. La revisión de la factura se mudó a platform-core (CSU la reexporta). Con `{"apertura":"ultima"}` corre de noche y declara lo que no ejerció | 🧪 | **sí** (sólo en la prueba local) | `mcp40-ensayo-local.js`, **41/41**: el paquete corre como un `kepler_push` local con SÓLO esos permisos, revisión sin fallas y nada escrito (los contadores siguen en 4012/3461: la escritura posterior los toma). Negativas en rojo: sin el `INSERT` de `kdue` («sin permiso»), una cartera que choca con una llave única, un disparador en `kdil`, la caja cortada sin `ultima`; con `ultima` sale verde y lo declara. Después la escritura de verdad, **como ese mismo rol**, deja lo mismo que Kepler (33 comparaciones). Empaquetador: un puente que reexporta una función ausente lo frena (esbuild no). **En `md`, contra el Kepler vivo de la 01 (2026-12-06):** **VERDE** (`fallas: []`, código 0), de madrugada con `{"apertura":"ultima"}` contra la apertura 143 (cerrada). Armó y deshizo el ticket `01UD1004-0004013`, la factura `UD1201-0003462` y la póliza 4742 en `kdc22612`, $21.64 con impuestos. Control: 0 tickets con la marca y los dos contadores iguales antes y después (4013 / 3462). Ningún choque con las llaves únicas del `md` real (revisadas: `kdm1` 3, `kdm2` 1, `kdij` 1, `kdue` 6, `kdc22612` 1), sin disparadores ni reglas, y los 19 permisos que el escritor pide en `true`. **NO ejercido:** el candado «caja abierta hoy» (el ensayo lo declara en `avisos`): falta una corrida de día con la caja 4 abierta |
 | MCP.40.2.4 | **Lo que encontró la revisión independiente antes del PR.** (1) El tope del día se contaba en la Suite, en una transacción que ya había terminado cuando se escribe: dos clics de pedidos distintos en el mismo segundo pasaban los dos. Ahora el servicio le pasa el tope al escritor y éste lo cuenta en `kdm1` (capturista `SUITE`, marca `PD-`, fecha de hoy) **después de bloquear la apertura**, donde se forman los dos clics; cuenta lo escrito en Kepler y no las ligas (una liga que falla después del COMMIT ya no reabre el tope). (2) El guard deja pasar todo a admin/superadmin, así que «nace sin repartir» no era verdad: el controlador lleva `@SinGodMode()`, como el ajuste de inventario a Kepler (ICR.M27); `superoot` conserva el atajo. (3) Si la liga falla después de escribir, la respuesta y el registro dicen el folio que Kepler ya tiene, para que nadie lo dé por no cobrado | 🧪 | **sí** (sólo en la prueba local) | Prueba local con escritura de verdad, **44/44**: con el ticket de la Suite ya escrito y tope 1, otro pedido no escribe; con tope 2, un segundo escribe (0004013) y un tercero no. El paquete de `md` ejerce la cuenta como `kepler_push` con sólo sus permisos. `ticket-kepler.autorizacion.spec.ts` con el `RolesGuard` real, 7/7: superadmin y admin sin la clave rebotan en GET y POST, la cajera con la clave pasa, `superoot` pasa; negativa: sin la marca, el superadmin pasaría. La carrera de la liga, en `ticket-kepler.service.it.spec.ts` (7/7). Mutantes en rojo: sin la cuenta (los 3 casos del tope), sin `@SinGodMode` (4), sin el aviso de la liga (1), sin pasar el tope (2) |
 
 ### C3 · UI
 
 | # | Item | Estado | `check:pantalla` antes → después |
 |---|---|---|---|
-| MCP.40.3.1 | Revisión de pedidos: «Cobrar en Kepler» con vista previa (renglones, precio, total con impuestos, aviso de presentación más barata), peso real en granel, «El cliente pide factura fiscal», y el resultado con los folios del ticket y la factura | ⬜ | medir antes de tocar |
+| MCP.40.3.1 | Revisión de pedidos: «Cobrar en Kepler» en el pedido ya revisado, para quien tiene la clave explícita: el veredicto con todos los motivos, la vista previa (renglones con cantidad e importe, total con impuestos, caja y apertura), un botón con confirmación y el resultado con los folios del ticket y la factura. Componente `components/cobrar-kepler.component.ts` + `cobrar-kepler.logica.ts`; la vista previa manda `unit_factor` para decir «2 CJA». **No incluye** el peso del granel, la factura fiscal ni el aviso de presentación más barata (3.1b–3.1d) | 🧪 | `almacen-revision-preventa`: cumple las 10 reglas antes y después, tipa con 0 errores. El panel no es página (fuera del sello): la compuerta le marca Q.1 porque busca un `MetricStrip`; abre con el veredicto. 18 pruebas nuevas (52/52 con las de la pantalla); mutante en rojo: sin el candado del doble toque salen dos cobros. `check:montos`, `check:unidades`, `check:estilos`, `check:templates` y `check:motion` en verde. **Sin validación visual** (no se levantó la app) |
+| MCP.40.3.1b | **El peso real del granel (D10)**: la petición lleva el peso de cada renglón de kg suelto y el importe se recalcula con él. Uno de cada tres pedidos revisados lo necesita (§6b, paso 3) | ⬜ | — |
+| MCP.40.3.1c | «El cliente pide factura fiscal» (D4): que el escritor pueda dejar sólo el ticket. Hoy el panel manda ese pedido a Kepler | ⬜ | — |
+| MCP.40.3.1d | Aviso de la presentación más barata en la vista previa | ⬜ | — |
 | MCP.40.3.2 | Mesa y Tablero: el ticket escrito por la Suite se ve como tal | ⬜ | medir antes de tocar |
-| MCP.40.3.3 | La caja dice si la caja 4 está abierta en Kepler (lectura de `kdpv_folio_caja` en el servidor) antes de ofrecer «Cobrar en Kepler» (D16) | ⬜ | medir antes de tocar |
+| MCP.40.3.3 | La caja dice si la caja 4 está abierta en Kepler (lectura de `kdpv_folio_caja` en el servidor) antes de ofrecer «Cobrar en Kepler» (D16): la vista previa trae la apertura; cerrada, llega como motivo y no hay botón de cobrar | 🧪 | el mismo panel de 3.1 |
 | MCP.40.3.4 | (D17) La liquidación de la ruta contra la guía con los tickets escritos por la Suite, y «tu corte de la caja 4 debe decir: efectivo $X, transferencias $Y» | ⬜ | medir antes de tocar |
 
-⛔ Antes del primer item C3: la skill `diseno` y sus 12 pasos por escrito en este doc.
+⛔ Antes del primer item C3: la skill `diseno` y sus 12 pasos por escrito en este doc — están en §6b.
 
 ### Encendido
 
@@ -287,6 +290,88 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 
 ---
 
+## 6b. C3 · Los doce pasos de «Cobrar en Kepler» (2026-12-06, antes de la primera línea de plantilla)
+
+**1. Propósito.** La pantalla cierra un acto: escribir en Kepler el ticket de un pedido ya revisado. La pregunta, en una
+frase: *¿puedo cobrar este pedido en Kepler ahora?*
+
+**2. Quién entra y con qué pregunta** (medido el 2026-12-06, 30 días). `/almacen/pedidos/revision` se usa sobre todo en
+computadora: 111 persona-días contra 32 en celular (6 personas). Quien **revisa** casi nunca es quien cobra: en 14 días, entre las ocho
+personas que más revisan (1,384 revisiones), 734 las hicieron surtidores, 270 una cajera y el resto encargados y auxiliares de tienda. Por eso el cobro
+**no puede vivir sólo en el momento de terminar la revisión**: la cajera con la clave llega a un pedido que revisó otra persona.
+
+**3. El estado real** (prod, sólo lectura, 14 días). Entre 89 y 136 pedidos revisados por día. **Uno de cada tres lleva
+granel** (kg suelto, 31 a 51 por día). En 11 de los 12 días con revisiones ningún pedido revisado quedó ligado a su ticket; el 5 de diciembre
+se ligaron 11, a una mediana de 14 minutos de la revisión. El interruptor de la 01 está apagado con tope 1.
+⭐ El cuello: el pedido revisado no tiene ticket ni liga, y lo que más frenará al encender no es la caja sino el granel.
+
+**4. Qué ve, en qué orden.** Dentro del pedido ya revisado, debajo de «Este pedido ya se revisó»: (1) el veredicto —ya
+cobrado con su folio, listo, o todavía no con **todos** los motivos—; (2) si está listo, el total con impuestos en grande, la
+sucursal por su nombre, la caja y la apertura; (3) los renglones con su cantidad y su importe; (4) **un** botón: «Cobrar en
+Kepler · $X».
+
+**5. Qué no ve.**
+
+| Pieza | Decisión | Por qué |
+|---|---|---|
+| La póliza, su tabla y la cuenta de ventas | fuera | no deciden nada para la cajera; quedan en el registro del servidor |
+| El interruptor y el tope | sólo como motivo, en palabras | si frenan, llegan en la lista de motivos |
+| Los renglones cuando no se puede cobrar | fuera | lo que importa ahí es qué falta; la lista del pedido ya está en la misma pantalla |
+| El panel entero, sin la clave | no se dibuja | el servidor va sin god-mode: a un administrador sin la clave le contestaría 403 |
+
+**6. El mapa de desglose.**
+
+| Cifra | Dónde se abre | Qué contiene | Endpoint |
+|---|---|---|---|
+| Total con impuestos | en el panel | la suma de los renglones que se van a escribir | `GET warehouse/presale/:id/kepler-ticket` |
+| Importe del renglón | en el panel | lo que paga el cliente por ese producto, con impuestos | el mismo |
+| Folio del ticket y de la factura | en el resultado, seleccionables de un toque | lo que Kepler escribió | `POST warehouse/presale/:id/kepler-ticket` |
+
+**7. Accesibilidad de la información.** Un toque desde el pedido revisado (los revisados del día ya están en la lista de la
+pantalla). Sin mouse: el botón es un `button`, la confirmación es el diálogo del sistema y el resultado se anuncia con
+`aria-live`. Ningún estado depende sólo del color: cada veredicto lleva icono y texto. **Documento fuente:** el ticket no
+tiene archivo en la Suite; se da su folio de Kepler para ubicarlo. Abrirlo desde aquí es MCP.40.3.2.
+
+**8. Ligas con otros procesos.** Viene de la revisión del pedido (`presale_picks.reviewed_at`). Va al ticket `U-D-10` y a
+la factura `UD1201` de Kepler, y a la liga pedido ↔ ticket con origen `suite` que leen la Mesa y el Tablero. Liga rota,
+nombrada: la factura fiscal (D4) se hace en Kepler y la Suite no se entera.
+
+**9. ¿Le toca a esta pantalla?** Sí: D2 pide el botón de la cajera en Revisión. Abrir la caja y hacer el corte se quedan en
+Kepler (D16); si la caja está cerrada, el panel lo dice y no ofrece abrirla. La liquidación contra la guía es otra pantalla
+(MCP.40.3.4).
+
+**10. La maqueta.** Se conserva todo lo de Revisión (un producto a la vez, botones grandes, decisiones de David). Se agrega
+un bloque en el pedido revisado:
+
+```
+  Este pedido ya se revisó
+  María Cajera · 15:00
+ ┌──────────────────────────────────────────────────────┐
+ │ Cobrar en Kepler                    preguntado hace 5 s │
+ │ Listo para cobrar                                      │
+ │ $21.64  con impuestos                                  │
+ │ Padre Hidalgo · caja 4 · apertura 143 del 2026-12-05   │
+ │ PALETA PAYASO   SKU 10449 · 2 CJA     $15.50 con imp.  │
+ │ CHICLE BOLA     SKU 20871 · 3 …        $6.14 con imp.  │
+ │ Si el cliente pide factura fiscal, cóbralo en Kepler.  │
+ │ [        Cobrar en Kepler · $21.64        ]            │
+ └──────────────────────────────────────────────────────┘
+```
+
+**11. Criterios de aceptación.** Con liga dice «ya está cobrado» y su folio, aunque el servidor conteste que no se puede. Sin
+poder cobrar, se leen todos los motivos y no hay botón de cobrar. Dos toques son un cobro: el botón se apaga en el primero.
+Un error sin respuesta **no** afirma que no se cobró: manda a volver a preguntar antes de reintentar. Todo monto dice «con
+impuestos» y toda cantidad su unidad. La sucursal va por nombre.
+
+**12. Lo que la interfaz no puede resolver** (decide el orden del trabajo).
+
+- **El peso real del granel (D10).** El servidor rechaza hoy todo pedido con kg suelto, y es **uno de cada tres**. Falta que
+  la petición lleve el peso y que el importe se recalcule con él. Es el siguiente item (MCP.40.3.1b), antes de quitar el tope.
+- **El cliente que pide factura fiscal (D4).** El escritor hace ticket y factura no fiscal juntos; no hay forma de pedirle
+  sólo el ticket. Hoy el panel le dice a la cajera que ese pedido se cobra en Kepler.
+- **El aviso de la presentación más barata.** La vista previa no lo trae.
+- **La clave está sin repartir y el interruptor apagado:** hasta el encendido nadie ve el panel.
+
 ## 7. Riesgos y bloqueos
 
 | # | Bloqueo / riesgo | Dueño | Qué lo destraba |
@@ -296,11 +381,11 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 | R3 | **El folio de la caja 4 lo comparte la caja viva.** Si la cajera guarda un ticket en Kepler al mismo tiempo, uno de los dos choca en la llave | — | el folio se reserva con candado (`reservarFolioKepler`) y la llave primaria rebota al segundo: la Suite deshace todo y lo dice. Alternativa, si el canario lo pide: una caja propia para la Suite (la configura Sistemas en Kepler) |
 | R4 | Kepler escribe algo que la Suite no ve (N1) | — | MCP.40.0.2 antes de escribir el primero |
 | R5 | El ticket no entra bien al corte de la cajera (N2) | — | MCP.40.0.3 y el canario |
-| R6 | Permisos de escritura en el servidor de la 01 | Edgar (contraseña de superusuario) | `ops/prod/kepler-grants/mcp40_ticket_preventa.sql` (MCP.40.0.5), probado en local con un rol que sólo tiene esos permisos; se vuelve a correr cada mes por la póliza (una tabla por mes) |
+| R6 | Permisos de escritura en el servidor de la 01 | Edgar (contraseña de superusuario) | `ops/prod/kepler-grants/mcp40_ticket_preventa.sql` (MCP.40.0.5), probado en local con un rol que sólo tiene esos permisos; se vuelve a correr cada mes por la póliza (una tabla por mes). **Aplicado en la 01 el 2026-12-06** (autorizado por Edgar; faltaban 11 de 31); la póliza de enero (`kdc22701`) todavía no existe |
 | R7 | Kepler cambia su configuración (`kdmm`, plantilla) | — | el escritor lee `kdmm` y la plantilla y no escribe si difiere de lo medido |
 | R8 | **Las facturas de la ruta nunca se saldan** ($1.30 M no fiscal + $114 mil fiscal desde octubre, §2.2) y la Suite escribiría más igual | Contabilidad · Edgar | hallazgo, no trabajo de este anexo: decidir si la factura de la ruta debe nacer saldada o si el cobro del corte debe aplicarse a ellas |
 | R9 | La revisión termina con la caja ya cerrada (el corte fue entre 16:11 y 21:35): el ticket no tiene apertura | — | D12: no se escribe y se dice; queda para la apertura del día siguiente, con esa fecha |
-| R10 | **El número de póliza es `MAX+1`** (heredado del escritor de CSU.39). Si otro programa escribe una póliza D en el mismo instante y la tabla del mes no tiene llave única, saldrían dos con el mismo número | — | el folio de la factura se reserva con candado (serializa a la Suite consigo misma, no contra Kepler); el ensayo en `md` dice si la tabla de pólizas del mes tiene llave única; el canario de 1 por día |
+| R10 | **El número de póliza es `MAX+1`** (heredado del escritor de CSU.39). Si otro programa escribe una póliza D en el mismo instante y la tabla del mes no tiene llave única, saldrían dos con el mismo número | — | el folio de la factura se reserva con candado (serializa a la Suite consigo misma, no contra Kepler); el ensayo en `md` dice si la tabla de pólizas del mes tiene llave única; el canario de 1 por día. **Medido el 2026-12-06:** `kdc22612` tiene 1 llave única y lo armado no choca con ella; **no se revisó** si esa llave cubre el número de póliza |
 | R11 | **Orden de candados contra la caja de Kepler.** La Suite toma la apertura, luego los saldos y al final el contador; si el programa de Kepler los toma en otro orden, Postgres aborta una de las dos transacciones (interbloqueo) | — | **no medido**: no tenemos el código de Kepler. La transacción de la Suite dura menos de un segundo y espera a lo más 3 s (`lock_timeout`); N1 (MCP.40.0.2) puede medirlo; el canario |
 
 ---
@@ -352,3 +437,9 @@ completa una presentación más barata, para que la cajera o la vendedora decida
   sin la clave. El tope se cuenta ahora en Kepler bajo el candado de la apertura, el controlador va sin god-mode y la liga que
   falla después de escribir dice su folio. Prueba local 44/44 y cada arreglo con su mutante en rojo. Quedan declarados R10 (la
   póliza `MAX+1`, heredada de CSU.39) y R11 (el orden de candados contra el programa de Kepler, sin medir).
+- **2026-12-06 (madrugada)** — Edgar autorizó aplicar los permisos en el Kepler de la 01 y correr el ensayo desde `md`.
+  Antes de aplicarlos faltaban 11 de 31 y el ensayo se detenía sin tocar nada. Con ellos: VERDE (`fallas: []`, código 0), de madrugada con `{"apertura":"ultima"}` contra la apertura 143 (cerrada). Armó y deshizo el ticket `01UD1004-0004013`, la factura `UD1201-0003462` y la póliza 4742 en `kdc22612`, $21.64 con impuestos. Control: 0 tickets con la marca y los dos contadores iguales antes y después (4013 / 3462). Ningún choque con las llaves únicas del `md` real (revisadas: `kdm1` 3, `kdm2` 1, `kdij` 1, `kdue` 6, `kdc22612` 1), sin disparadores ni reglas, y los 19 permisos que el escritor pide en `true`. **NO ejercido:** el candado «caja abierta hoy» (el ensayo lo declara en `avisos`): falta una corrida de día con la caja 4 abierta.
+  Edgar pidió arrancar C3 (el botón).
+- **2026-12-06** — C3 arrancado por Claude a pedido de Edgar. Los doce pasos en §6b; el panel «Cobrar en Kepler» en
+  Revisión (MCP.40.3.1 y 3.3) en código y probado, sin validación visual. Lo medido cambia el orden: el granel (uno de
+  cada tres pedidos) va antes de quitar el tope.

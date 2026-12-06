@@ -168,7 +168,7 @@ a una persona: **E3, el GRANT, a Sistemas**.
 | `[CB.62.35]` | 🧪 **El reintento tiene freno**: `next_at` siempre con valor y tope de 6 intentos; al agotarlo el día pasa a `declarado` **con dueño** y deja de reintentarse. ⛔ **La causa, medida:** la columna `next_at` **y su índice `(tenant_id, estado, next_at)`** existían desde que nació la tabla y **ningún renglón de código los tocaba** | ✅ **Medido contra prod, sólo lectura (2026-12-04):** el predicado nuevo declara los **4** días detenidos ($1,144.45) —que hoy ya van en **27 a 31** intentos, no 22 a 26: siguen quemando— y **cada uno sale con dueño con nombre** (Sistemas · Compras · el motor ×2). **Control**: 91 filas bajo el tope contra 4 encima, así que discrimina. **Prueba negativa corrida**: con el tope y el clasificador rotos a propósito, 4 de 11 pruebas en rojo; restaurado, 11 en verde |
 | `[CB.62.36]` | 🧪 **La Suite deja de ADOPTAR la solicitud de Finanzas**: escribe la suya, con su plantilla. ⭐⭐ **Y la medición mostró que esa adopción era la CAUSA de E2 y E4, no una ayuda**: de los 4 días detenidos, **3 esperaban a una solicitud que no es nuestra** (`kdm1.c26` sin `SUITE SG-`). ⛔ La ajena **no se toca ni se borra**: se **nombra** en la bitácora con su folio y con quién la cierra. ⚠️ El camino `terminarDeFinanzas` **no se borra: se acota** — sobrevive sólo como carril de cierre del rezago anterior al corte (`[CB.62.39]`) y caduca con él | ✅ **Construido y probado** (6 pruebas nuevas, 179 verdes en el módulo; **prueba negativa corrida**: 5 de 6 en rojo al romperlo). El predicado de la migración que los devuelve a la cola, **corrido como SELECT contra prod**: devuelve **3 ($872.83)** y **deja 1** —el de la 05, que espera al GRANT (E3) y cuya causa sigue viva—, o sea discrimina. ⬜ Falta el canario: el día 07/2026-11-23 escrito sin tocar la solicitud 0000208, y E2 y E4 fuera de la bitácora |
 | `[CB.62.36c]` | 🧪 **Cada folio se atribuye a quien lo escribió**: un documento de ese día puede ser de la **Suite** (un reintento anterior), y llamarle «de Finanzas» es afirmar lo que no es. *Medido el 2026-12-05: la 02 del 31-oct tiene 3 documentos `GB004` de esa fecha y **uno es nuestro** (`solicitud 0000398`, $586.13).* Además, el filtro que evitaba nombrar dos veces la solicitud continuada **nunca filtró nada** (comparaba el folio pelado con la etiqueta entera), y su prueba estaba verde porque le pasaban un dato que la consulta no produce. El **freno no cambia**: lo propio frena igual. |
-| `[CB.62.45]` | 🧪 **El origen del día llega hasta la bitácora, y diez centavos dejan de parar un día.** El armador separa los días por origen y la bitácora no podía guardarlo: el segundo grupo se ignoraba en silencio (**$13,325.50** de los $16,273.96 tienen su depósito capturado y cuadrando). Y la tolerancia del depósito pasa de medio centavo a **10**, medidos: 11 casos entran, 0 ambiguos; a un peso aparece el primer empate. Migración 20261205100337, **tramo 1 de 2**: la PK se cambia después de desplegar. |
+| `[CB.62.45]` | ✅ **El origen del día llega hasta la bitácora, y diez centavos dejan de parar un día.** El armador separa los días por origen y la bitácora no podía guardarlo: el segundo grupo se ignoraba en silencio (**$13,325.50** de los $16,273.96 tienen su depósito capturado y cuadrando). Y la tolerancia del depósito pasa de medio centavo a **10**, medidos: 11 casos entran, 0 ambiguos; a un peso aparece el primer empate. Migración 20261205100337, **tramo 1 de 2**: la PK se cambia después de desplegar. ✅ **En prod el 2026-12-06** (`f34264186`): los dos únicos días que el motor escribió al encenderse son justo los dos que tenían su depósito a **10 ¢**, **$2,476.74 con IVA**; uno a $0.42 siguió afuera. ⬜ El camino `terminal` sigue sin ejercerse (123 de 123 son `deposito`). |
 
 ### C2 — el motor: escribir TODO, conforme llega
 
@@ -262,6 +262,20 @@ frenarse, y por eso el paso 2 mide siete días antes de seguir.
 - [ ] Dueño y fecha de cierre
 
 ## 12. Bitácora
+
+- **2026-12-06** · ⭐⭐ `[CB.62.45]` **en prod, y el efecto se midió con un control que DISTINGUE.** Contar días
+  escritos no habría probado nada —pudo haberlos capturado alguien tarde—, así que la pregunta fue otra:
+  *si la causa es la tolerancia, los días rescatados tienen que ser los del depósito desfasado*. Lo son, los
+  dos: `U-A-5 0000479` (Morelia Abastos, $39,374.30 en Kepler contra $39,374.20 en el banco) y `U-A-5 0000404`
+  (La Piedad Centro, $7,863.53 contra $7,863.43), **$2,476.74 con IVA** parados tres semanas. El resto de los
+  depósitos de esos días cuadra al centavo, y uno a **$0.42 siguió afuera** — el borde es un borde.
+  ⬜ **Declarado:** las 123 filas de la bitácora son `deposito`; **el camino `terminal` no se ha ejercido en prod**,
+  así que la mitad del arreglo —la que separa los dos grupos de un mismo día— sigue NO MEDIDA.
+  ⚠️ El **tramo 2** (la PK a cinco) ya tiene cumplida su condición: `8872426d1` está desplegado.
+- **2026-12-06** · Del carril, para la próxima: el commit llegó a prod **sin que esta sesión lo soltara**. Mientras
+  esperaba autorización, otra sesión aplicó la migración ajena que congelaba al vigía y soltó; `8872426d1`
+  viajó dentro de `dca8811e9`. ⭐ **Antes de pedir permiso para una acción del carril, hay que volver a medir
+  el carril**: `ci-green`, `prod-release` y `/api/health` se mueven solos, porque ocho sesiones comparten el mismo.
 
 - **2026-12-05** · ⭐⭐ **Clasificar los $16,273.96 que nadie escribió terminó en dos defectos, no en un
   montón.** El camino: 221 cargos, 21 días, **todos BBVA**, **todos en el libro**, todas terminales que el

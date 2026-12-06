@@ -1,0 +1,246 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { ConfirmationService } from 'primeng/api';
+import type { PresaleKeplerTicketPreview } from '@megadulces/contracts';
+import { AlmacenPreventaService } from '../almacen-preventa.service';
+import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
+import { cantidadDe, errorDeCobro, errorDeVistaPrevia, resultadoDe, vistaDe, type ResultadoCobro } from './cobrar-kepler.logica';
+
+const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+
+/**
+ * `[MCP.40.3.1]` + `[MCP.40.3.3]` — **Cobrar en Kepler**, dentro de un pedido ya revisado en `/almacen/pedidos/revision`
+ * (anexo TK de MCP, ADR-132; los doce pasos de diseño están en el anexo, §6b).
+ *
+ * Para quién: la cajera de la ruta vecinal con la clave `PREVENTA_COBRAR_EN_KEPLER`. La pregunta que contesta, en una
+ * frase: «¿puedo cobrar este pedido en Kepler ahora?».
+ *
+ * Qué ve, en orden: (1) el veredicto —ya cobrado con su folio, listo, o no se puede con TODOS los motivos—; (2) si está
+ * listo, la caja y su apertura, los renglones con su importe y el total con impuestos; (3) UN botón, con el total. Cobrar
+ * escribe en el ERP y no se deshace desde aquí: pide confirmación y el botón se apaga en el primer toque.
+ *
+ * Lo que no ve: la póliza, la cuenta de ventas ni el interruptor (si algo de eso frena, llega como motivo en palabras).
+ *
+ * Lo que este panel todavía no hace, y por eso lo dice: el peso real del granel (el servidor lo rechaza con su motivo) y
+ * el cliente que pide factura fiscal (se cobra en Kepler, D4).
+ */
+@Component({
+  selector: 'app-cobrar-kepler',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ConfirmDialogModule, LoadStateComponent, FreshnessPillComponent, SucursalPipe],
+  providers: [ConfirmationService],
+  template: `
+    <p-confirmdialog key="cobrar-kepler" />
+    <section class="ck" aria-labelledby="ck-h">
+      <header class="ck-top">
+        <h2 class="ck-h" id="ck-h">Cobrar en Kepler</h2>
+        @if (preguntadoEn()) {
+          <app-freshness-pill measures="fetch" [since]="preguntadoEn()" [staleAfterSec]="120"></app-freshness-pill>
+        }
+      </header>
+
+      <p class="ck-oculto" role="status" aria-live="polite">{{ anuncio() }}</p>
+
+      @if (resultado(); as r) {
+        <div class="ck-veredicto" [class.ck-ok]="r.tono === 'ok'" [class.ck-mal]="r.tono === 'mal'">
+          <b><i class="pi" [class.pi-check-circle]="r.tono === 'ok'" [class.pi-times-circle]="r.tono === 'mal'" aria-hidden="true"></i> {{ r.titulo }}</b>
+          @if (r.datos.length) {
+            <dl class="ck-datos">
+              @for (d of r.datos; track d.etiqueta) { <div><dt>{{ d.etiqueta }}</dt><dd>{{ d.valor }}</dd></div> }
+            </dl>
+          }
+          @if (r.motivos.length) {
+            <ul class="ck-motivos">@for (m of r.motivos; track m) { <li>{{ m }}</li> }</ul>
+          }
+        </div>
+        @if (r.tono === 'mal') {
+          <button type="button" class="ck-btn" (click)="preguntar()"><i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar</button>
+        }
+      } @else {
+        <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="false" [skeletonRows]="3"
+                        errorTitle="No se pudo preguntar si se puede cobrar" (retry)="preguntar()">
+          @if (previa(); as p) {
+            @switch (vista()?.tipo) {
+              @case ('cobrado') {
+                <div class="ck-veredicto ck-ok">
+                  <b><i class="pi pi-check-circle" aria-hidden="true"></i> Este pedido ya está cobrado en Kepler</b>
+                  <dl class="ck-datos"><div><dt>Ticket</dt><dd>{{ p.linked_document }}</dd></div></dl>
+                </div>
+              }
+              @case ('no_se_puede') {
+                <div class="ck-veredicto ck-espera">
+                  <b><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Todavía no se puede cobrar en Kepler</b>
+                  <ul class="ck-motivos">@for (m of motivos(); track m) { <li>{{ m }}</li> }</ul>
+                </div>
+                <button type="button" class="ck-btn" [disabled]="cargando()" (click)="preguntar()">
+                  <i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar
+                </button>
+              }
+              @case ('listo') {
+                <div class="ck-veredicto ck-listo">
+                  <b>Listo para cobrar</b>
+                  <span class="ck-total">{{ dinero(p.total_with_taxes) }} <small>con impuestos</small></span>
+                  <span class="ck-caja">
+                    {{ p.branch | sucursal }} · caja {{ p.register }}
+                    @if (p.opening; as a) { · apertura {{ a.number }} del {{ a.opened_on }} }
+                  </span>
+                </div>
+                <ul class="ck-lineas" aria-label="Lo que se va a escribir en el ticket">
+                  @for (l of p.lines; track l.sku + '|' + $index) {
+                    <li>
+                      <span class="ck-prod">{{ l.description || 'Sin descripción' }} <span class="ck-sku">SKU {{ l.sku }} · {{ cantidadDe(l) }}</span></span>
+                      <span class="ck-imp">{{ dinero(l.amount_with_taxes) }} <small>con impuestos</small></span>
+                    </li>
+                  }
+                </ul>
+                <p class="ck-nota"><i class="pi pi-info-circle" aria-hidden="true"></i> Si el cliente pide factura fiscal, cóbralo en Kepler y no aquí.</p>
+                @if (errorCobro(); as e) {
+                  <div class="ck-veredicto ck-mal" role="alert"><b><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</b></div>
+                  <button type="button" class="ck-btn" (click)="preguntar()"><i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar</button>
+                } @else {
+                  <button type="button" class="ck-btn ck-btn-ok" [disabled]="cobrando()" (click)="pedirConfirmacion(p)">
+                    @if (cobrando()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Escribiendo en Kepler }
+                    @else { Cobrar en Kepler · {{ dinero(p.total_with_taxes) }} }
+                  </button>
+                }
+              }
+            }
+          }
+        </app-load-state>
+      }
+    </section>
+  `,
+  styles: [`
+    :host { display: block; }
+    .ck { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); margin-bottom: var(--sp-3);
+      border: 1px solid var(--border-color); border-radius: var(--r-xl); background: var(--card-bg); }
+    .ck-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+    .ck-h { margin: 0; font-size: var(--fs-lg); font-weight: 800; color: var(--text-main); }
+    .ck-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .ck-veredicto { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg);
+      border: 1px solid var(--border-color); font-size: var(--fs-body); color: var(--text-main); }
+    .ck-veredicto b { font-size: var(--fs-lg); font-weight: 800; }
+    .ck-ok { background: var(--ok-soft-bg); color: var(--ok-soft-fg); border-color: transparent; }
+    .ck-mal { color: var(--bad-fg); border-color: var(--bad-border); }
+    .ck-espera { color: var(--warn-soft-fg); }
+    .ck-espera .ck-motivos { color: var(--text-main); }
+    .ck-total { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-display); font-weight: 700; line-height: 1.1; }
+    .ck-total small { font-family: inherit; font-size: var(--fs-body); font-weight: 700; color: var(--text-muted); }
+    .ck-caja { color: var(--text-muted); font-weight: 700; }
+    .ck-datos { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+    .ck-datos div { display: flex; justify-content: space-between; gap: var(--sp-3); }
+    .ck-datos dt { font-weight: 700; }
+    .ck-datos dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700; user-select: all; }
+    .ck-motivos { margin: 0; padding-left: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); font-weight: 700; }
+    .ck-lineas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+    .ck-lineas li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); padding: var(--sp-2) 0;
+      border-bottom: 1px solid var(--border-color); font-size: var(--fs-body); color: var(--text-main); }
+    .ck-imp { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700; text-align: right; }
+    .ck-imp small { display: block; font-weight: 400; color: var(--text-muted); font-size: var(--fs-sm); }
+    .ck-prod { font-weight: 700; }
+    .ck-sku { display: block; color: var(--text-muted); font-size: var(--fs-sm); }
+    .ck-nota { margin: 0; display: flex; gap: var(--sp-2); align-items: baseline; color: var(--text-muted); font-size: var(--fs-body); }
+    .ck-btn { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 3.5rem; width: 100%;
+      padding: 0 var(--sp-4); border-radius: var(--r-lg); border: 2px solid var(--border-color); background: var(--card-bg);
+      color: var(--text-main); font-size: var(--fs-lg); font-weight: 800; cursor: pointer; }
+    .ck-btn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+    .ck-btn:disabled { cursor: not-allowed; opacity: .6; }
+    .ck-btn-ok { background: var(--ok-soft-fg); border-color: var(--ok-soft-fg); color: var(--card-bg); }
+  `],
+})
+export class CobrarKeplerComponent {
+  private readonly api = inject(AlmacenPreventaService);
+  private readonly confirm = inject(ConfirmationService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  /** El pedido ya revisado. Al cambiar de pedido se vuelve a preguntar. */
+  readonly orderId = input.required<string>();
+  /** Se escribió (o se ligó) el ticket: la pantalla que lo aloja refresca su lista. */
+  readonly cobrado = output<string>();
+
+  readonly previa = signal<PresaleKeplerTicketPreview | null>(null);
+  readonly cargando = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly preguntadoEn = signal<Date | null>(null);
+  readonly cobrando = signal(false);
+  readonly errorCobro = signal<string | null>(null);
+  readonly resultado = signal<ResultadoCobro | null>(null);
+  readonly anuncio = signal('');
+
+  readonly vista = computed(() => { const p = this.previa(); return p ? vistaDe(p) : null; });
+  readonly motivos = computed(() => { const v = this.vista(); return v?.tipo === 'no_se_puede' ? v.motivos : []; });
+
+  readonly cantidadDe = cantidadDe;
+  /** Cada pregunta lleva su número: la respuesta de un pedido que ya no está abierto se descarta. */
+  private turno = 0;
+
+  constructor() {
+    effect(() => { this.orderId(); this.preguntar(); });
+  }
+
+  dinero(n: number | string | null | undefined): string { return pesos.format(Number(n) || 0); }
+
+  /** La vista previa: no escribe nada. También es la forma de saber si un cobro sin respuesta sí pasó. */
+  preguntar(): void {
+    const id = this.orderId();
+    const turno = ++this.turno;
+    this.cargando.set(true);
+    this.error.set(null);
+    this.errorCobro.set(null);
+    this.resultado.set(null);
+    this.api.keplerTicketPreview(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (p) => {
+        if (turno !== this.turno) return;
+        this.previa.set(p);
+        this.preguntadoEn.set(new Date());
+        this.cargando.set(false);
+      },
+      error: (e) => {
+        if (turno !== this.turno) return;
+        this.previa.set(null);
+        this.error.set(errorDeVistaPrevia(e));
+        this.cargando.set(false);
+      },
+    });
+  }
+
+  pedirConfirmacion(p: PresaleKeplerTicketPreview): void {
+    if (this.cobrando()) return;
+    this.confirm.confirm({
+      key: 'cobrar-kepler',
+      header: 'Cobrar en Kepler',
+      message: `Se van a escribir en Kepler el ticket y la factura no fiscal del pedido ${p.order_code}, por ${this.dinero(p.total_with_taxes)} con impuestos. Desde aquí no se puede deshacer.`,
+      acceptLabel: 'Sí, cobrar', rejectLabel: 'Cancelar',
+      accept: () => this.cobrar(),
+    });
+  }
+
+  cobrar(): void {
+    // Se apaga en el mismo toque, antes de esperar al servidor: dos toques no son dos cobros.
+    if (this.cobrando()) return;
+    this.cobrando.set(true);
+    this.errorCobro.set(null);
+    const id = this.orderId();
+    this.api.keplerTicketCharge(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.cobrando.set(false);
+        if (id !== this.orderId()) return;
+        const res = resultadoDe(r, (n) => this.dinero(n));
+        this.resultado.set(res);
+        this.anuncio.set(`${res.titulo}. ${res.datos.map((d) => `${d.etiqueta} ${d.valor}`).join('. ')} ${res.motivos.join('. ')}`);
+        if (r.status === 'escrito' || r.status === 'ya_estaba') this.cobrado.emit(r.folio_digital);
+      },
+      error: (e) => {
+        this.cobrando.set(false);
+        if (id !== this.orderId()) return;
+        const texto = errorDeCobro(e);
+        this.errorCobro.set(texto);
+        this.anuncio.set(texto);
+      },
+    });
+  }
+}

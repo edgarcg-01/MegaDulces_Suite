@@ -83,4 +83,5 @@ ensayo existe para medir.
 
 | Fecha | Resultado |
 |---|---|
-| — | ⏳ Pendiente: lo corre quien tenga acceso a `md`, después de los permisos. |
+| 2026-12-06 01:14 | Sin los permisos: se detiene antes de tocar nada con «permiso denegado a la tabla kdpv_folio_caja». Medido con `has_*_privilege` como `kepler_push`: faltaban 11 de 31 (`kdij`, `kdil`, `kdik`, `kdpv_folio_caja` y la lectura de la póliza de octubre). |
+| 2026-12-06 01:40 | Permisos aplicados en la 01 (`mcp40_ticket_preventa.sql`, autorizado por Edgar; «aplicado y comprobado»; la póliza de enero `kdc22701` todavía no existe: se vuelve a correr cuando Kepler la cree). Ensayo: **VERDE** (`fallas: []`, código 0), de madrugada con `{"apertura":"ultima"}` contra la apertura 143 (cerrada). Armó y deshizo el ticket `01UD1004-0004013`, la factura `UD1201-0003462` y la póliza 4742 en `kdc22612`, $21.64 con impuestos. Control: 0 tickets con la marca y los dos contadores iguales antes y después (4013 / 3462). Ningún choque con las llaves únicas del `md` real (revisadas: `kdm1` 3, `kdm2` 1, `kdij` 1, `kdue` 6, `kdc22612` 1), sin disparadores ni reglas, y los 19 permisos que el escritor pide en `true`. **NO ejercido:** el candado «caja abierta hoy» (el ensayo lo declara en `avisos`): falta una corrida de día con la caja 4 abierta. |

@@ -53,6 +53,9 @@ import {
 import { folioDeLectura } from '@megadulces/contracts';
 import { esFolioDeSuite } from '../pedido-etiqueta-impresion';
 import { EtiquetaPedidoService } from '../etiqueta-pedido.service';
+import { CobrarKeplerComponent } from '../components/cobrar-kepler.component';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { Permission } from '../../../core/constants/permissions';
 
 /** Cada cuánto se vuelve a pedir la bandeja mientras se ve: así llegan solos los pedidos que el surtidor termina. */
 const REFRESCO_MS = 20_000;
@@ -91,7 +94,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
 @Component({
   selector: 'app-almacen-revision-preventa',
   standalone: true,
-  imports: [CommonModule, FormsModule, ToastModule, DatePickerModule, SegmentedComponent, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, MotivoChipsComponent, JustificantesComponent],
+  imports: [CommonModule, FormsModule, ToastModule, DatePickerModule, SegmentedComponent, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, MotivoChipsComponent, JustificantesComponent, CobrarKeplerComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -234,6 +237,10 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                 <b>Este pedido ya se revisó</b>
                 <span>{{ d.order.reviewed?.name }} · {{ horaDe(d.order.reviewed?.at) }}</span>
               </div>
+              <!-- [MCP.40.3.1] Quien tiene la clave cobra aquí el pedido ya revisado: la Suite escribe el ticket en Kepler. -->
+              @if (puedeCobrarEnKepler) {
+                <app-cobrar-kepler [orderId]="d.order.order_id" (cobrado)="alCobrarEnKepler(d, $event)"></app-cobrar-kepler>
+              }
             } @else {
               <div class="rv-prog">
                 <div class="rv-barra" aria-hidden="true"><span [style.width.%]="pct()"></span></div>
@@ -619,6 +626,11 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   private readonly uso = inject(UsoService);
+  /**
+   * `[MCP.40.3.1]` La clave EXPLÍCITA: el servidor va sin god-mode (`@SinGodMode`), así que a un administrador sin la
+   * clave no se le ofrece un panel que le contestaría 403.
+   */
+  readonly puedeCobrarEnKepler = inject(PermissionsService).hasExplicit(Permission.PREVENTA_COBRAR_EN_KEPLER);
   /** `[GP.RF.42]` Cuándo se abrió el pedido y si la revisión venía guardada: dos causas candidatas de un rechazo. */
   private abiertoEn = 0;
   private retomado = false;
@@ -1102,6 +1114,14 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     const m = this.marca(x);
     if (m?.estado === 'nohay') return `${m.vienen} de ${x.ordered} · no hubo`;
     return cantidadTexto(x.ordered, x.unit);
+  }
+
+  /** `[MCP.40.3.1]` El ticket quedó escrito y ligado: se dice y se refresca la bandeja (el pedido ya no espera cobro). */
+  alCobrarEnKepler(d: PresaleReviewDetail, folio: string): void {
+    const t = `${d.order.code} cobrado en Kepler: ticket ${folio}`;
+    this.toast.add({ severity: 'success', summary: t, life: 7000 });
+    this.anuncio.set(t);
+    this.cargar(true);
   }
 
   terminar(d: PresaleReviewDetail): void {
