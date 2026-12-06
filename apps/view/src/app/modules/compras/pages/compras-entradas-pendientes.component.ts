@@ -1076,6 +1076,21 @@ interface Hoja {
     .ep-rowpick:focus-within { outline: 2px solid var(--action-ring, var(--action)); outline-offset: 2px; }
     .ep-rp-angosto { display: none; }
 
+    /* [RE.99] La franja de en medio: caja de 34 a 64 rem (Fold 7 abierto, tableta, ventana partida). Las cinco columnas
+       fijas suman 41.5rem pensando en el escritorio y el resto es del proveedor: en el Fold 7 (caja de 716 px) le
+       quedaban 52 px y se leía «PR…», mientras Factura guardaba 224 px para un «Soltar PDF · elegir» de ~100. Aquí cada
+       fija se ciñe a lo que mide su contenido (cifra y encabezado), y el proveedor y la factura se parten en renglones
+       en vez de cortarse. Desde 64rem, la rejilla de siempre ([RE.16.4]); hasta 34rem, apilada ([RE.98]). */
+    @container densetable (min-width: 34.0625rem) and (max-width: 63.9375rem) {
+      .ep-table col.c-dias { width: 3.75rem; }
+      .ep-table col.c-folio { width: 6.5rem; }
+      .ep-table col.c-fecha { width: 6.5rem; }
+      .ep-table col.c-monto { width: 8.5rem; }
+      .ep-table col.c-cta { width: 9rem; }
+      .ep-prov-n { white-space: normal; overflow-wrap: anywhere; }
+      .ep-cta { white-space: normal; }
+    }
+
     /* [RE.98] Apilada (dense-table.css, contenedor ≤ 34rem). surf-table--plain le fija la ALTURA a cada celda
        (--row-h-md, 48 px en táctil) y un divisor abajo: apilada, cada campo medía un renglón entero y un valor de dos
        líneas se encimaba con el siguiente. El relleno lateral de la celda sí se queda: es el aire del renglón. */

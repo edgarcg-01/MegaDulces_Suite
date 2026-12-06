@@ -1023,6 +1023,12 @@ sesión en la ventana de prueba).
   la caja de productos que desplazaba aparte. A cada uno se le escribió su medición y se vio su rojo antes del arreglo.
 - Mirar el Fold 7 a ojo mostró un defecto que ya estaba: la columna Proveedor mide 52 px y se lee «PR…». No es de
   este cambio y no se tocó; queda dicho en el tracker.
+- ⭐ **`[RE.99]` lo arregló el mismo día**, a pedido de Francisco. En la franja de 34 a 64 rem las columnas fijas se
+  ciñen a su contenido, y el proveedor pasa de 52 a 168 px en el Fold 7 y se lee completo. **Lección del
+  instrumento:** `scrollWidth` no ve el desborde hacia la izquierda, que es el de lo alineado a la derecha (cifras y sus
+  encabezados). El mutante de Recepción a 5rem, con 23 px fuera, pasó en verde hasta medir la geometría del contenido
+  contra la caja de la celda. Como con «cero medidas»: un mutante que sobrevive no prueba que el arreglo esté bien,
+  prueba que el instrumento no mira ahí.
 
 ## 2026-12-04 — `[AUD-UI.2]` La columna fija de las tablas angostas, opaca
 
