@@ -55,6 +55,7 @@ export function normCodigo(s: string | null | undefined): string | null {
 export interface RenglonKepler {
   linea: string; sku: string | null; nombre: string | null; unidad: string | null;
   cantidad: number; costo_unitario: number; importe: number;
+  presentacion?: { cantidad: number | null; unidad: string; factor: number | null } | null;
 }
 export interface AliasAprendido { sku: string; nombre_interno: string | null; box_factor: number | null }
 
@@ -101,6 +102,7 @@ export interface ReconciledLine {
   qty_remision_pz: number | null;
   qty_kepler: number | null;
   qty_match: boolean | null;
+  estado_unidad?: 'equivalencia' | 'por_confirmar';
   price_match: boolean | null;
   /** `[RE.56]` `agrupado` = junto con otros renglones de la remisión forma UN renglón de Kepler. */
   status: 'cuadra' | 'difiere_cantidad' | 'difiere_precio' | 'revisar' | 'agrupado' | 'sin_match';
@@ -209,6 +211,17 @@ function cantidadPiezas(r: RemisionLine, bf: number | null): number | null {
 
 const casaQty = (q: number, k: number) => Math.abs(q - k) / Math.max(Math.abs(k), 1) <= QTY_TOL;
 
+function presentacionCaja(k: RenglonKepler) {
+  return k.presentacion && esCaja(k.presentacion.unidad) && !esPeso(k.unidad) ? k.presentacion : null;
+}
+
+/** [RE.100] El factor histórico sólo vale si reconstruye la cantidad base del renglón. */
+function factorCapturado(k: RenglonKepler): number | null {
+  const p = presentacionCaja(k);
+  if (!p || p.cantidad == null || p.cantidad <= 0 || p.factor == null || p.factor <= 1) return null;
+  return Math.abs(p.cantidad * p.factor - k.cantidad) <= 0.0001 ? p.factor : null;
+}
+
 /**
  * `[RE.72]` ¿La cantidad de la remisión casa con la de Kepler? Y en qué cantidad se leyó.
  *
@@ -231,10 +244,14 @@ const casaQty = (q: number, k: number) => Math.abs(q - k) / Math.max(Math.abs(k)
 export function cantidadCasa(r: RemisionLine, k: RenglonKepler, bf: number | null, paraEmparejar = false): { qty: number | null; casa: boolean | null } {
   if (r.cantidad == null || !Number.isFinite(Number(r.cantidad))) return { qty: null, casa: null };
   const q = Number(r.cantidad);
-  const conFactor = bf && bf > 1 ? q * bf : null;
+  const empaque = presentacionCaja(k);
+  const conFactor = bf && bf > 1 && !(empaque && esPeso(r.unidad)) ? q * bf : null;
   const caja = esCaja(r.unidad);
   // Una caja SIN factor medido sólo puede casar cruda (es lo único que se sabe de ella).
-  const lecturas = caja ? (paraEmparejar ? [conFactor ?? q] : [conFactor, q]) : [q, conFactor];
+  const cajaEnOtraUnidad = empaque && caja && normStr(r.unidad || '') !== normStr(k.unidad || '');
+  const lecturas = cajaEnOtraUnidad ? [conFactor]
+    : caja && paraEmparejar ? [conFactor ?? q]
+    : caja ? [conFactor, q] : [q, conFactor];
   for (const x of lecturas) if (x != null && casaQty(x, k.cantidad)) return { qty: x, casa: true };
   const qty = cantidadPiezas(r, bf);
   if (qty == null || esPeso(r.unidad) !== esPeso(k.unidad)) return { qty, casa: null };
@@ -270,6 +287,8 @@ export function conciliarRenglones(e: EntradaConciliar): Conciliacion {
   // `[RE.72]` Sin factor medido es `null`, no 1: con 1, una caja se comparaba como pieza.
   const bfDe = (sku: string | null, alias?: AliasAprendido | null): number | null =>
     (sku && e.boxFactor.get(sku)) || alias?.box_factor || null;
+  const bfDeRenglon = (k: RenglonKepler, alias?: AliasAprendido | null): number | null =>
+    presentacionCaja(k) ? factorCapturado(k) : bfDe(k.sku, alias);
 
   // 1) Lo determinista primero: alias aprendido y código de barras fijan el SKU.
   const fijo = new Map<number, { sku: string; nombre: string | null; metodo: 'alias' | 'barcode' | 'historia'; alias: AliasAprendido | null }>();
@@ -302,13 +321,13 @@ export function conciliarRenglones(e: EntradaConciliar): Conciliacion {
   rem.forEach((r, i) => {
     const f = fijo.get(i);
     if (f) {
-      kep.forEach((k, j) => { if (k.sku === f.sku) cands.push({ i, j, sim: f.metodo === 'alias' ? 1 : 0.95, metodo: f.metodo, bf: bfDe(k.sku, f.alias) }); });
+      kep.forEach((k, j) => { if (k.sku === f.sku) cands.push({ i, j, sim: f.metodo === 'alias' ? 1 : 0.95, metodo: f.metodo, bf: bfDeRenglon(k, f.alias) }); });
       return;
     }
     const t = tokenize(r.descripcion || '');
     kep.forEach((k, j) => {
       const sim = lineSimilarity(t, kepTokens[j]);
-      if (sim >= SIM_MIN) cands.push({ i, j, sim, metodo: 'descripcion', bf: bfDe(k.sku) });
+      if (sim >= SIM_MIN) cands.push({ i, j, sim, metodo: 'descripcion', bf: bfDeRenglon(k) });
     });
   });
 
@@ -346,7 +365,7 @@ export function conciliarRenglones(e: EntradaConciliar): Conciliacion {
     const t = tokenize(r.descripcion || '');
     kep.forEach((k, j) => {
       if (yaEs.has(`${i}|${j}`)) return;
-      const bf = bfDe(k.sku);
+      const bf = bfDeRenglon(k);
       if (cuadraCantidad(r, k, bf) !== true) return;
       const imp = cuadraImporte(r, k, base);
       if (imp === false) return;
@@ -377,13 +396,13 @@ export function conciliarRenglones(e: EntradaConciliar): Conciliacion {
   //     16 cajas). El 1:1 se quedaba con las 15 cajas («Difiere cantidad», 180 ≠ 192) y dejaba la de
   //     regalo «Sin match», con el total cuadrando al centavo. El paso 5 no lo veía: sólo agrupa
   //     renglones de Kepler SIN pareja.
-  const regrupados = reagruparParesQueDifieren(rem, kep, remUsado, fijo, bfDe, base);
+  const regrupados = reagruparParesQueDifieren(rem, kep, remUsado, fijo, bfDeRenglon, base);
 
   // 5) `[RE.56]` N:1 — Kepler capturó varias figuras del proveedor con UN código (0000276:
   //    MINIRRUEDA 40 + ENFRUTA DE HARINA 30 + ANILLO 30 = «FRITURA DE HARINA» 100). Para cada
   //    renglón de Kepler sin pareja, se busca el subconjunto de renglones sueltos que suma su
   //    cantidad y su importe. ⛔ Sólo si es ÚNICO: con dos combinaciones posibles no se elige.
-  const grupos = agruparHuerfanos(rem, kep, remUsado, kepUsado, fijo, bfDe, base, regrupados);
+  const grupos = agruparHuerfanos(rem, kep, remUsado, kepUsado, fijo, bfDeRenglon, base, regrupados);
 
   const lines: ReconciledLine[] = rem.map((r, i) => {
     const p = remUsado.get(i);
@@ -393,8 +412,8 @@ export function conciliarRenglones(e: EntradaConciliar): Conciliacion {
       const k = kep[g.j];
       return {
         idx: i, remision: r, kepler: k, resolved_sku: k.sku, resolved_nombre: k.nombre,
-        method: 'numeros', score: 0, box_factor: bfDe(k.sku),
-        qty_remision_pz: cantidadPiezas(r, bfDe(k.sku)), qty_kepler: k.cantidad,
+        method: 'numeros', score: 0, box_factor: bfDeRenglon(k),
+        qty_remision_pz: cantidadPiezas(r, bfDeRenglon(k)), qty_kepler: k.cantidad,
         qty_match: null, price_match: null, status: 'agrupado', alias_hit: false,
         grupo: { linea: k.linea, renglones: g.n },
       };
@@ -410,8 +429,18 @@ export function conciliarRenglones(e: EntradaConciliar): Conciliacion {
       };
     }
     const k = kep[p.j];
-    const { qty: qtyPz, casa: qty_match } = cantidadCasa(r, k, p.bf);
+    const { qty: qtyPz, casa } = cantidadCasa(r, k, p.bf);
     const price_match = cuadraImporte(r, k, base);
+    const presentacion = presentacionCaja(k);
+    const factor = factorCapturado(k);
+    const requiereConfirmar = casa !== true && price_match === true && presentacion
+      && !esPeso(r.unidad) && factor == null
+      && (esCaja(r.unidad) || (r.cantidad != null && presentacion.cantidad != null
+        && casaQty(r.cantidad, presentacion.cantidad)));
+    const qty_match = requiereConfirmar ? null : casa;
+    const estado_unidad = requiereConfirmar ? 'por_confirmar'
+      : qty_match === true && price_match === true && qtyPz !== r.cantidad && factor != null
+        ? 'equivalencia' : undefined;
     // `[RE.73]` «Cuadra» sólo si casan la cantidad Y el importe. Con el importe sin medir (sin importe
     // en el papel, o sin base de IVA) era «cuadra» por la cantidad sola: 91 renglones en 32 entradas.
     const status: ReconciledLine['status'] =
@@ -422,7 +451,7 @@ export function conciliarRenglones(e: EntradaConciliar): Conciliacion {
       idx: i, remision: r, kepler: k,
       resolved_sku: k.sku, resolved_nombre: f?.nombre || k.nombre,
       method: p.metodo, score: Number(p.sim.toFixed(3)), box_factor: p.bf,
-      qty_remision_pz: qtyPz, qty_kepler: k.cantidad, qty_match, price_match, status,
+      qty_remision_pz: qtyPz, qty_kepler: k.cantidad, qty_match, price_match, status, estado_unidad,
       alias_hit: p.metodo === 'alias',
     };
   });
@@ -441,13 +470,13 @@ export function conciliarRenglones(e: EntradaConciliar): Conciliacion {
  */
 function reagruparParesQueDifieren(
   rem: RemisionLine[], kep: RenglonKepler[], remUsado: Map<number, Par>,
-  fijo: Map<number, { sku: string }>, bfDe: (sku: string | null) => number | null, base: BasePrecio,
+  fijo: Map<number, { sku: string }>, bfDeRenglon: (k: RenglonKepler) => number | null, base: BasePrecio,
 ): Map<number, { j: number; n: number }> {
   const out = new Map<number, { j: number; n: number }>();
   for (const [i, p] of [...remUsado.entries()]) {
     const k = kep[p.j];
     if (!(k.importe > 0) || cantidadCasa(rem[i], k, p.bf).casa !== false) continue;
-    const bf = bfDe(k.sku);
+    const bf = bfDeRenglon(k);
     const sueltos = rem.map((_, x) => x)
       .filter((x) => x !== i && !remUsado.has(x) && !out.has(x) && (!fijo.has(x) || fijo.get(x)!.sku === k.sku))
       .slice(0, GRUPO_MAX_SUELTOS - 1);
@@ -485,7 +514,7 @@ export const GRUPO_MAX = 5;
  */
 function agruparHuerfanos(
   rem: RemisionLine[], kep: RenglonKepler[], remUsado: Map<number, Par>, kepUsado: Set<number>,
-  fijo: Map<number, { sku: string }>, bfDe: (sku: string | null) => number | null, base: BasePrecio,
+  fijo: Map<number, { sku: string }>, bfDeRenglon: (k: RenglonKepler) => number | null, base: BasePrecio,
   /** `[RE.84]` Renglones que ya forman grupo con el renglón de Kepler de un par que cedió. */
   yaAgrupados: Map<number, unknown> = new Map(),
 ): Map<number, { j: number; n: number }> {
@@ -496,7 +525,7 @@ function agruparHuerfanos(
       .filter((i) => !remUsado.has(i) && !out.has(i) && !yaAgrupados.has(i) && (!fijo.has(i) || fijo.get(i)!.sku === k.sku))
       .slice(0, GRUPO_MAX_SUELTOS);
     if (sueltos.length < 2) return;
-    const bf = bfDe(k.sku);
+    const bf = bfDeRenglon(k);
     const qty = sueltos.map((i) => cantidadPiezas(rem[i], bf));
     const imp = sueltos.map((i) => importeRemision(rem[i]));
     const hallados: number[][] = [];
@@ -565,7 +594,7 @@ export function aprendibles(c: Conciliacion): Aprendible[] {
       sku: l.resolved_sku as string,
       nombre_interno: l.resolved_nombre,
       unidad_proveedor: (l.remision.unidad || '').toUpperCase() || null,
-      box_factor: esCaja(l.remision.unidad) ? l.box_factor : null,
+      box_factor: l.estado_unidad !== 'equivalencia' && esCaja(l.remision.unidad) ? l.box_factor : null,
       refuerza: l.method === 'alias',
       codigo_proveedor: codigoDe(l),
     }));

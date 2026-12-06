@@ -19,7 +19,7 @@ function trxFalso(tablas: Record<string, { first?: Fila; rows?: unknown[] }>) {
   const t = ((tabla: string) => {
     const r = tablas[tabla] ?? {};
     const cadena: Record<string, unknown> = {};
-    for (const m of ['where', 'whereIn', 'whereNull', 'orderBy', 'orderByRaw']) cadena[m] = () => cadena;
+    for (const m of ['leftJoin', 'where', 'whereIn', 'whereNull', 'orderBy', 'orderByRaw']) cadena[m] = () => cadena;
     cadena['first'] = async () => r.first;
     cadena['select'] = async () => r.rows ?? [];
     return cadena;
@@ -32,7 +32,7 @@ function armar({ rfcKepler, cfdi }: { rfcKepler: string | null; cfdi: { emisor_r
   const vistos: RfcsDelProveedor[] = [];
   const trx = trxFalso({
     'analytics.erp_goods_receipts': { first: { proveedor_rfc: rfcKepler, proveedor_nombre: 'PROVEEDOR DE PRUEBA' } },
-    'analytics.erp_goods_receipt_lines': { rows: [] },
+    'analytics.erp_goods_receipt_lines as r': { rows: [] },
     'fiscal.cfdis': { first: cfdi ?? undefined },
     'finance.goods_receipt_proofs': { rows: [] },
   });

@@ -904,6 +904,11 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-05 — [RE.100] Presentación capturada en Revisión de facturas
+
+- La comparación conserva la unidad declarada por el CFDI y muestra la equivalencia de Kepler con la cantidad, unidad de manejo y factor del mismo renglón. Una equivalencia con importe distinto conserva el aviso de diferencia.
+- Consulta Knex ejecutada en producción en sólo lectura. Conservó el número de renglones de la aplicación y el conciliador corrigió el resultado con el XML real. Pruebas de recepción: 343 aprobadas y 36 omitidas. Pantalla: cero hallazgos nuevos. Validación visual en producción pendiente.
+
 ## 2026-12-05 — `[PQ.3.32]` `[PQ.3.32.1]` `[PQ.3.32.2]` Los contactos del proveedor en su ficha
 
 **Qué pasó.**
