@@ -4253,6 +4253,20 @@ El embarque `U-D-41` llegaba por tres puertas (detalle de artículos DM, dinero 
   4 mutantes en rojo; servicio real contra prod en sólo lectura (kpi-cards 641 ms); visual 96/0 (3 perfiles
   + oscuro, 5 escenarios, sin servidores). Abierto: la misma lista vive en Embarques › Pendientes («esperando
   programar») y Reportes trae las mismas tarjetas en $0.
+- [ ] **[FCO.R.2]** 🧪 **Guías de entrega suma las comisiones** (frente F0 del anexo FCO de FC, auditoría del
+  2026-12-04). El driver `pg` entrega `numeric` como texto y la pantalla los PEGABA: GUIA-2026-00011 (180.00 +
+  120.00 + 0.00) salía «180.00120.000.00» y el formato de moneda tronaba; el detalle del embarque tenía la misma
+  suma. Ahora la API manda los cuatro montos como número (`list` y `findById`; crear y editar no se tocan) y las
+  dos pantallas suman en centavos con `comisionDeLaGuia`: la guía da **$300.00**. Medido en prod (sólo lectura):
+  14 guías, 8 incompletas (sin chofer o sin horario) que ahora dicen «sin calcular» en vez de $0.00, y
+  **$1,080.00** de comisiones en las 6 completas, que es lo que dice la tarjeta con su pie. En el camino: el
+  buscador NO filtraba (leía un campo que ninguna señal vigilaba) y ahora busca por folio y nombre con
+  `coincideBusqueda`; los nombres de la tripulación se recalculan cuando llegan los choferes y, si no llegan,
+  la celda dice «sin nombre» con aviso y Reintentar (antes «—», como si no hubiera nadie); cargando, error y
+  vacío se distinguen (`app-load-state`); el estado sale en español. Pruebas: vista 15 + backend 3, 6 mutantes
+  en rojo; servicio real contra prod en sólo lectura (`list` 53 ms, números); visual de Guías 125/0 (3 perfiles
+  + oscuro, 8 escenarios) y del detalle, sin servidores. Abierto: 2 guías completas (00006 y 00007) tienen
+  comisión $0.00 calculada con una ruta cuya tarifa es $0 sin estar marcada «sin comisión» — por investigar.
 - [ ] **[EMB.8]** ⬜ `analytics.erp_shipments.route` **no es una ruta**: dos valores en todo el
   histórico (`'40'` 102,310 · `'35'` 44) = el tipo de documento padre, 0/10 match contra
   `kdm_rutas`. Lo pintan como ruta la pantalla de analytics de logística y una tool de Thot.

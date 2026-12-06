@@ -34,6 +34,7 @@ import {
   pendientesDeLaGuia, tarifasDeViatico, viaticosDeLaGuia,
 } from '@megadulces/contracts';
 import { forkJoin, startWith } from 'rxjs';
+import { comisionDeLaGuia } from './logistica-guides.logic';
 
 type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
 
@@ -255,7 +256,7 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
                     <td class="comm-cell-strong">{{ driverName(g.driver_id) || '—' }}</td>
                     <td class="comm-num">
                       @if (incompleta(g)) { <span class="comm-muted">—</span> }
-                      @else { {{ (g.driver_commission + g.helper1_commission + g.helper2_commission) | currency:'MXN':'symbol-narrow':'1.2-2' }} }
+                      @else { {{ comisionDe(g) | currency:'MXN':'symbol-narrow':'1.2-2' }} }
                     </td>
                     <td class="comm-num">
                       @if (incompleta(g)) { <span class="comm-muted">—</span> }
@@ -859,6 +860,8 @@ export class LogisticaShipmentDetailComponent {
   incompleta(g: Pick<DeliveryGuide, 'driver_id' | 'departure_time' | 'arrival_time'>): boolean {
     return pendientesDeLaGuia(g).length > 0;
   }
+  /** FCO.R.2 — chofer + ayudantes SUMADOS: con montos en texto, `a + b + c` los pegaba. */
+  readonly comisionDe = comisionDeLaGuia;
 
   recipientForm: FormGroup = this.fb.group({
     customer_id: [null as string | null],
