@@ -3215,6 +3215,14 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'La marca', def: 'Quien prepara pagos deja dicho qué se hizo: capturada en Kepler, reclamada al proveedor o no aplica (con su motivo). Cambiarla o quitarla deja la anterior como historia. Cuando Kepler refleja la nota, sale sola de la lista.' },
         ],
       },
+      {
+        heading: 'En el estado de cuenta del acreedor',
+        entries: [
+          { term: 'La franja bajo la factura', def: 'La factura abierta que el proveedor ya rebajó ante el SAT con una nota que Kepler no tiene: al pagarla, descontar la nota. «Revisar» abre la misma nota y la misma marca de la pestaña «Notas del SAT».' },
+          { term: 'Saldo si Kepler las descontara', def: 'Una cuenta de la Suite, no un saldo de Kepler: el saldo de Kepler menos el neto de lo que falta de las notas del SAT de este acreedor (las de facturas abiertas y las de facturas ya pagadas, menos lo que Kepler le rebajó de más en otras facturas). No resta las marcadas «no aplica» ni las de facturas que Kepler movió después de leer las notas (no se sabe si ya las descontó); lo que deja fuera lo dice al lado. Con «todo el periodo» no se dibuja, porque ese saldo es sólo del periodo.' },
+          { term: 'No se pueden buscar', def: 'El acreedor no tiene RFC en Kepler, así que sus notas del SAT no se pueden encontrar. No quiere decir que no falte ninguna: hay que corregir su RFC en el catálogo de Kepler.' },
+        ],
+      },
     ],
   },
   'anticipos-proveedor': {

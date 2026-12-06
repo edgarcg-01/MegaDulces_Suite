@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
-import type { NotaSatRevision, NotaSatRevisionBody, NotasSatResponse } from '@megadulces/contracts';
+import type { NotaSatRevision, NotaSatRevisionBody, NotasSatDeAcreedorResponse, NotasSatResponse } from '@megadulces/contracts';
 import { NotasSatService } from './notas-sat.service';
 
 interface AuthedRequest { user?: { username?: string; full_name?: string } }
@@ -23,6 +23,14 @@ export class NotasSatController {
   @ApiOperation({ summary: 'Notas de crédito recibidas del SAT contra Kepler: por grupo nota↔factura, qué pasó en Kepler, lo que falta por proveedor. date_from=AAAA-MM-DD (por defecto, un año). refresh=1 vuelve a leer Kepler (si no, la lectura guardada de hasta 3 min).' })
   leer(@Query('date_from') desde?: string, @Query('refresh') refresh?: string): Promise<NotasSatResponse> {
     return this.svc.leer(desde, refresh === '1' || refresh === 'true');
+  }
+
+  /** `[ECA.10.5]` Las de un acreedor, para su estado de cuenta (Deuda con proveedores › Estado de cuenta). */
+  @Get('acreedor/:codigo')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_VER)
+  @ApiOperation({ summary: 'Las notas del SAT de un acreedor de Kepler (grupos C*, B y D*) y lo que le falta: la misma lectura guardada de la pestaña, filtrada.' })
+  deAcreedor(@Param('codigo') codigo: string): Promise<NotasSatDeAcreedorResponse> {
+    return this.svc.leerDeAcreedor(codigo);
   }
 
   @Put(':uuid/review')

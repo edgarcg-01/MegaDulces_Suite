@@ -9,6 +9,15 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Deuda con proveedores › Estado de cuenta: las notas del SAT que Kepler no descontó, dentro del estado de cuenta (ECA.10.5 · 2026-12-05 · en código, sin soltar)
+- Pedido de Francisco: que la revisión de las notas del SAT sea parte del estado de cuenta del proveedor, no sólo una pestaña aparte.
+- Bajo cada factura abierta que el proveedor ya rebajó ante el SAT aparece la nota que Kepler no descontó, por cuánto (con impuestos) y qué hacer («descuéntala antes de pagar»). Medido: las 33 facturas abiertas con una nota así casan con el estado de cuenta, con el mismo saldo.
+- En los totales: lo que suman esas notas y el saldo si Kepler las descontara (una cuenta de la Suite, rotulada; el saldo de Kepler no cambia; resta el neto y dice lo que deja fuera). Al final, todas las notas del acreedor, también las de facturas ya pagadas (se cobran al proveedor), y lo que no se pudo confirmar.
+- Si el acreedor no tiene RFC en Kepler (263 de 723 con facturas en el año), la pantalla dice que sus notas no se pueden buscar, en vez de afirmar que no falta ninguna.
+- La nota se revisa y se marca desde el estado de cuenta con el MISMO panel de la pestaña «Notas del SAT»: marcar en cualquiera de las dos es lo mismo.
+- Internal: `GET /finance/sat-credit-notes/acreedor/:codigo` (sin permisos nuevos, sin migraciones); la factura de Kepler de cada nota trae su subtipo (`sub`); `NotaSatDetalleComponent` y `notas-sat.ui.ts` compartidos por las dos pantallas.
+
+
 ### Fixed — Logística › Guías de entrega: las comisiones se suman, no se pegan (FCO.R.2 · 2026-12-05 · en código, sin soltar)
 - Los montos de la guía llegaban como texto y la pantalla los pegaba: la guía GUIA-2026-00011 (180.00 + 120.00 + 0.00) salía «180.00120.000.00» y el formato de moneda tronaba. Ahora dice **$300.00**, y el detalle del embarque, que tenía la misma suma, también.
 - La guía incompleta (sin chofer o sin horario: 8 de las 14 que hay) dice «sin calcular» e «Incompleta», no $0.00. La tarjeta «Comisiones de las guías completas» suma sólo esas (**$1,080.00** en prod) y dice de cuántas sale.
