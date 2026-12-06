@@ -17,13 +17,19 @@
 -- Primero en la 03 (la v1: 2,317 de los 2,332 convertibles; sus pólizas usan 401-001 en 80 de 80):
 --   node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/csu39_factura_no_fiscal.sql --servidores 03
 --   node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/csu39_factura_no_fiscal.sql --servidores 03 --aplicar
--- verificar: SELECT has_table_privilege('kepler_push', 'md.kdm1', 'INSERT') AND has_table_privilege('kepler_push', 'md.kdm2', 'INSERT') AND has_column_privilege('kepler_push', 'md.kdm1', 'c43', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdm2', 'c24', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdc126', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdii', 'SELECT') AND has_table_privilege('kepler_push', 'md.kdud', 'SELECT') AND has_column_privilege('kepler_push', 'md.kdm2', 'c13', 'UPDATE') = false
+-- ⛔ [CSU.40] La comprobación mide lo que ESTE archivo cambia: la apertura del corte (kdpv_folio_caja, CSU.44) y la póliza de
+--    CADA mes del año que exista. Hasta el 2026-12-06 sólo preguntaba por permisos que otros carriles ya habían dado: en la 03
+--    daba «ya estaba, no se toca» con kdpv_folio_caja sin permiso y 10 de 12 tablas de pólizas sin INSERT, y --aplicar no aplicaba nada.
+-- verificar: SELECT has_table_privilege('kepler_push', 'md.kdm1', 'INSERT') AND has_table_privilege('kepler_push', 'md.kdm2', 'INSERT') AND has_column_privilege('kepler_push', 'md.kdm1', 'c43', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdm2', 'c24', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdc126', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdii', 'SELECT') AND has_table_privilege('kepler_push', 'md.kdud', 'SELECT') AND has_column_privilege('kepler_push', 'md.kdm2', 'c13', 'UPDATE') = false AND has_column_privilege('kepler_push', 'md.kdpv_folio_caja', 'c10', 'SELECT') AND has_column_privilege('kepler_push', 'md.kdue', 'c29', 'SELECT') AND NOT EXISTS (SELECT 1 FROM generate_series(1, 12) m WHERE has_table_privilege('kepler_push', to_regclass('md.kdc2' || to_char(now(), 'YY') || lpad(m::text, 2, '0'))::oid, 'INSERT') IS FALSE)
 
 GRANT SELECT, INSERT ON md.kdm1, md.kdm2 TO kepler_push;                   -- 2 3: la factura y sus renglones
 GRANT UPDATE (c42, c43) ON md.kdm1 TO kepler_push;                         -- 4: cerrar el ticket (saldo y estado)
 GRANT UPDATE (c24) ON md.kdm2 TO kepler_push;                              -- 5: lo pendiente de facturar, y sólo esa columna
 GRANT SELECT, UPDATE ON md.kdc126 TO kepler_push;                          -- 7: acumulados de la cuenta por mes
 GRANT SELECT ON md.kdmm, md.kdud, md.kdii TO kepler_push;                  -- catálogo, cliente CONTADO, costo estándar (c77)
+-- [CSU.44] El escritor sólo lee la apertura cerrada y la referencia del corte.
+GRANT SELECT (c1, c2, c3, c4, c5, c10) ON md.kdpv_folio_caja TO kepler_push;
+GRANT SELECT (c1, c2, c4, c5, c6, c7, c16, c29) ON md.kdue TO kepler_push;
 GRANT SELECT ON md.sqliov TO kepler_push;                                  -- 1: el contador (su UPDATE (c4) lo da pgp1224)
 GRANT UPDATE (c4) ON md.sqliov TO kepler_push;
 

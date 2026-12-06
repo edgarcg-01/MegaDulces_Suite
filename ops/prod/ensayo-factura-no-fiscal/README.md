@@ -1,0 +1,59 @@
+# Ensayo de la factura no fiscal `UD1201` contra el Kepler vivo (`[CSU.40]`)
+
+Corre el `KeplerFacturaNoFiscalSinkAdapter` **real** contra el Kepler de la sucursal y termina en `ROLLBACK`: no escribe
+nada. El único paso que escribe (`confirmar`) se cambia por revisar las tablas temporales
+(`kepler-factura-no-fiscal-sink.revision.ts`) y preguntarle a Kepler si `kepler_push` tiene cada permiso que ese paso
+usa, incluida la tabla de pólizas **del mes del ticket**.
+
+> ⛔⛔ **Es la única forma de probar la escritura contra el Kepler vivo antes del canario.** Nunca se prueba escribiendo
+> de verdad «para luego cancelar» ([`GOTCHAS.md` §94](../../../docs/GOTCHAS.md)).
+
+**Por qué existe:** el ensayo de CSU.39 es un `.spec.ts` de vitest, y en `md` —la única máquina que el `pg_hba.conf` de
+Kepler acepta— no hay `node` ni el repo. Además no mandaba `cutKey`, y desde CSU.44 el worker la manda siempre: el camino
+de producción (leer la apertura en `kdpv_folio_caja`) quedaba sin ensayar.
+
+## Cómo se corre
+
+1. Los permisos, primero en seco y luego de verdad (no encienden nada; pide la contraseña de superusuario):
+   ```bash
+   node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/csu39_factura_no_fiscal.sql --servidores 03
+   node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/csu39_factura_no_fiscal.sql --servidores 03 --aplicar
+   ```
+2. Empaquetar (el archivo no lleva credenciales) y subirlo:
+   ```bash
+   node ops/prod/ensayo-factura-no-fiscal/empaquetar.js /tmp/ensayo-fnf.cjs
+   scp /tmp/ensayo-fnf.cjs superoot@192.168.0.222:/tmp/ensayo-fnf-csu40.cjs
+   ```
+3. Elegir un ticket que la pantalla ofrezca como «Se puede convertir» y su **clave de corte**, leída del ODS (no de este
+   Kepler: si el ensayo la calculara con la función del escritor, la comparación no podría fallar). Para un cierre
+   histórico es `historico:<caja>:<fecha de la apertura>:<apertura>`; con corte documental,
+   `corte:<caja>:<fecha>:<apertura>:<folio del corte>`.
+4. Correrlo en `md`. La conexión sale del secreto a una variable y entra por la entrada estándar, nunca en la línea de
+   comandos:
+   ```bash
+   URL=$(kubectl -n prod get secret kepler-push -o jsonpath='{.data.KEPLER_PUSH_URL_03}' | base64 -d)
+   { echo "$URL"; echo '{"sucursal":"03","caja":1,"folio":"0020447","cutKey":"historico:1:2026-03-13:73"}'; } \
+     | docker run --rm -i --network host -v /tmp/ensayo-fnf-csu40.cjs:/e.cjs:ro mirror.gcr.io/library/node:22-alpine node /e.cjs
+   rm -f /tmp/ensayo-fnf-csu40.cjs
+   ```
+5. Leer la salida. **Verde** (código 0) = `"estado": "escrito"`, `fallas: []` y `revisado` con la factura, sus renglones y
+   la póliza cuadrada. La última línea es el **control**: el ticket (estado, saldo, pendiente), el último folio `UD1201`
+   y las facturas de la Suite sobre ese ticket quedaron **IGUAL** que antes. Si dice DISTINTOS sale con código 2: avisar
+   a quien administra Kepler.
+6. Las **negativas**, que tienen que salir rechazadas con su motivo: un ticket pagado con otro medio (`0020667` del
+   13-mar: «Kepler ya no comprueba el pago completo en efectivo») y el mismo ticket bueno con una clave de corte ajena
+   («Kepler ya no confirma que el ticket pertenezca al corte seleccionado»).
+
+## Corridas
+
+| Fecha | Estado de Kepler 03 | Resultado |
+|---|---|---|
+| 2026-12-06 | **antes de los permisos** | Rojo, como se esperaba: «permiso denegado a la tabla kdpv_folio_caja». Control IGUAL (ticket `A`, saldo 179.10 con impuestos, último folio `0000548`, 0 facturas de la Suite) |
+
+## Después del ensayo verde: el canario
+
+Tres candados siguen cerrados y cada uno es una decisión: `KEPLER_FACTURA_NO_FISCAL_ESCRITURA=encendida` en el secreto
+`kepler-push` (con `kubectl patch`, **nunca** recreándolo: tiene llaves que su archivo maestro no), el renglón
+`factura_no_fiscal` de la 03 en `commercial.kepler_push_switch` (nace apagado y con tope 1) y la clave
+`FINANCE_CORTES_CONVERTIR` (D7). Con tope 1 se convierte **un** ticket, se compara la foto antes/después contra la de
+Kepler y se le da «Baja de factura directa» en Kepler antes de subir el tope.
