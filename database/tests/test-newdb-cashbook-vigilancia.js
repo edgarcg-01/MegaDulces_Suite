@@ -32,6 +32,8 @@ let pass = 0, fail = 0, nomedido = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗', m); } };
 const skip = (m) => { nomedido++; console.log('  ⃝ NO MEDIDO —', m); };
 
+const { randomUUID } = require('node:crypto');
+
 const L = (account, amount) => ({ account, amount_minor: String(amount) });
 const asiento = (kind, lines, extra = {}) => ({
   event_kind: kind, rule_version: 'test-e7', value_at: `${DIA}T12:00:00Z`,
@@ -162,7 +164,23 @@ async function sembrarResponsables(k, tenant) {
       await trx.raw('SELECT cashbook.close_day(?, ?, ?, ?, ?)', [DIA, U1, E1, U2, E2]);
       const DIA2 = '2020-01-03';
       await trx.raw('SELECT cashbook.open_day(?, ?)', [DIA2, U1]);
-      await post(trx, { ...asiento('gasto', [L('CAJA', 5000), L('EGRESO', -5000)]), value_at: `${DIA2}T12:00:00Z`, reverses_entry_id: aReversar, reason: 'prueba E7' });
+      // ⛔ Una reversa NO se crea con post_entry: `post_entry(p)` llama `_post(p, NULL, NULL, NULL)`
+      //    y `_post` toma la reversa del ARGUMENTO, no del jsonb. El único camino que la escribe es
+      //    solicitud + autorización — y lo autoriza alguien distinto de quien la pidió (B10/B43).
+      const solicitud = (await trx.raw(
+        `SELECT cashbook.create_request(?::jsonb, now() + interval '1 hour') AS id`,
+        [JSON.stringify({
+          request_id: randomUUID(),
+          event_kind: 'reversa',
+          reverses_entry_id: aReversar,
+          reason: 'prueba E7: el original quedó dentro de una jornada ya firmada',
+          actor: { kind: 'persona', user_id: U1, employee_id: E1 },
+        })])).rows[0].id;
+      await trx.raw('SELECT cashbook.authorize_request(?, ?, ?)', [solicitud, U2, E2]);
+      const { rows: [rv] } = await trx.raw(
+        `SELECT count(*)::int AS n FROM cashbook.entries WHERE tenant_id = ? AND reverses_entry_id = ?`,
+        [TT, aReversar]);
+      ok(rv.n === 1, 'la reversa quedó escrita de verdad (si esto falla, lo de abajo mide cero contra cero)');
       const v5 = await vigilar(trx);
       ok(v5.reverso_de_jornada_cerrada.universo > 0, 'el detector mira los reversos que hay');
       ok(v5.reverso_de_jornada_cerrada.abiertos === 1, 'nace el hallazgo del reverso sobre jornada cerrada');
@@ -189,6 +207,18 @@ async function sembrarResponsables(k, tenant) {
       } catch (e) { err = String(e.message); }
       await trx.raw('ROLLBACK TO SAVEPOINT sp7');
       ok(err !== null && /sujeto/i.test(err), `rechazado con su frase (${err ? err.slice(0, 60) : 'sin error'})`);
+
+      // ── 8. Un detector que no está en el catálogo no abre un hallazgo huérfano ──────────────
+      console.log('\n── 8. Un detector sin renglón en el catálogo es un error, no un hallazgo ──');
+      await trx.raw('SAVEPOINT sp8');
+      let err8 = null;
+      try {
+        await trx.raw("SELECT cashbook.abrir_hallazgo('cashbook','detector_que_nadie_ruteo','X', current_date, 0, '{}'::jsonb)");
+      } catch (e) { err8 = String(e.message); }
+      await trx.raw('ROLLBACK TO SAVEPOINT sp8');
+      ok(err8 !== null && /ruteo/i.test(err8),
+        'rechazado: sin destinatario declarado no nace un hallazgo que nadie va a mirar '
+        + '(' + (err8 ? err8.slice(0, 60) : 'sin error') + ')');
 
       throw new Error('ROLLBACK_DE_PRUEBA');
     });

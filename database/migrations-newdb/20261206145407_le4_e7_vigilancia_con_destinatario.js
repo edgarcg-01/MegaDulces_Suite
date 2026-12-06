@@ -81,11 +81,26 @@ CREATE TABLE IF NOT EXISTS cashbook.finding_routing (
 );
 `;
 
-const FUNCIONES = `
--- ── El dueño se DERIVA ────────────────────────────────────────────────────────────────────────
+/**
+ * ⛔ `dueno_de` va APARTE y **no** bajo `SET LOCAL ROLE cashbook_owner`, a propósito.
+ *
+ * Medido contra pg-prod el 2026-12-06:
+ *   has_table_privilege('cashbook_owner','identity.users','SELECT')                   → **false**
+ *   has_table_privilege('cashbook_owner','identity.position_responsibilities','SELECT') → **false**
+ *
+ * Una SECURITY DEFINER de `cashbook_owner` que leyera `identity` daría `permission denied` —y como
+ * la cadena es `close_day → vigilar → abrir_hallazgo → dueno_de`, **la jornada no se podría
+ * cerrar**. El módulo ya resolvió esto antes: `cashbook._firma_de_caja` y `_firma_del_puesto` son
+ * las dos únicas SECURITY DEFINER de `cashbook` que leen `identity`, y las dos tienen
+ * `owner = postgres`. Ésta sigue ese mismo camino.
+ *
+ * Por correr con el rol de la migración, **se salta RLS**: por eso filtra `tenant_id` a mano en
+ * las tres tablas, y no acepta nada que no sean dos textos comparados en un `WHERE`.
+ */
+const DUENO_DE = `
 -- Del ruteo sale una responsabilidad (p. ej. 'finanzas.hallazgos'); de ahí, el puesto principal;
--- de ahí, un usuario vivo. Si no hay principal, el suplente. Si no hay ninguno, NULL — y eso es
--- un hallazgo en sí mismo que la compuerta ve, no un silencio.
+-- de ahí, un usuario VIVO. Los filtros de vida son los mismos que ya usa cashbook._firma_de_caja:
+-- sin ellos se le rutearía un hallazgo a alguien dado de baja o a un usuario externo.
 CREATE OR REPLACE FUNCTION cashbook.dueno_de(p_scope text, p_source text)
 RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE v_t uuid := cashbook.current_tenant(); v_role text; v_user uuid;
@@ -97,12 +112,16 @@ BEGIN
   SELECT u.id INTO v_user
     FROM identity.position_responsibilities pr
     JOIN identity.users u ON u.tenant_id = pr.tenant_id AND u.position_code = pr.position_code
-                         AND u.deleted_at IS NULL
    WHERE pr.tenant_id = v_t AND pr.responsibility_key = v_role AND pr.deleted_at IS NULL
+     AND u.deleted_at IS NULL AND coalesce(u.activo, false)
+     AND coalesce(u.kind, 'interno') = 'interno'
    ORDER BY pr.es_principal DESC, u.id
    LIMIT 1;
   RETURN v_user;
 END $fn$;
+`;
+const FUNCIONES = `
+-- ── El dueño se DERIVA ────────────────────────────────────────────────────────────────────────
 
 -- ── Abrir un hallazgo: una sola puerta, con dueño derivado e idempotencia real ────────────────
 -- Devuelve 1 si lo abrió, 0 si ya estaba vivo. El ON CONFLICT descansa en el índice de arriba:
@@ -111,17 +130,29 @@ CREATE OR REPLACE FUNCTION cashbook.abrir_hallazgo(
   p_scope text, p_source text, p_subject text, p_date date, p_amount_minor bigint,
   p_detail jsonb, p_account uuid DEFAULT NULL)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
-DECLARE v_t uuid := cashbook.current_tenant(); v_owner uuid; v_n integer;
+DECLARE v_t uuid := cashbook.current_tenant(); v_owner uuid; v_n integer; v_detail jsonb;
 BEGIN
   IF p_subject IS NULL OR btrim(p_subject) = '' THEN
     PERFORM cashbook._falla('cashbook_hallazgo_sin_sujeto', 'un hallazgo sin sujeto no se puede cerrar ni repetir');
   END IF;
+  -- Un detector sin renglón en el catálogo es un error de programación, no un hallazgo: se grita.
+  IF NOT EXISTS (SELECT 1 FROM cashbook.finding_routing
+                  WHERE tenant_id = v_t AND scope = p_scope AND source = p_source) THEN
+    PERFORM cashbook._falla('cashbook_detector_sin_ruteo', p_scope || '/' || p_source);
+  END IF;
   v_owner := cashbook.dueno_de(p_scope, p_source);
+  v_detail := coalesce(p_detail, '{}'::jsonb);
+  -- ⭐ Hay ruteo pero no resuelve a nadie vivo: el hallazgo se abre IGUAL y lo dice. Es la falla
+  --    que esta fase existe para arreglar (25 de 25 hallazgos de hoy están sin dueño); dejarla
+  --    pasar en silencio sería reproducirla con código nuevo.
+  IF v_owner IS NULL THEN
+    v_detail := v_detail || jsonb_build_object('sin_destinatario', true, 'ruteo', p_scope || '/' || p_source);
+  END IF;
 
   INSERT INTO cashbook.findings (tenant_id, scope, source, subject_ref, account_id, business_date,
                                  amount_minor, detail, owner_user, state, created_by)
   VALUES (v_t, p_scope, p_source, p_subject, p_account, p_date,
-          coalesce(p_amount_minor, 0), coalesce(p_detail, '{}'::jsonb), v_owner, 'abierto', v_owner)
+          coalesce(p_amount_minor, 0), v_detail, v_owner, 'abierto', v_owner)
   ON CONFLICT DO NOTHING;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   RETURN v_n;
@@ -237,11 +268,26 @@ BEGIN
   SELECT count(*) INTO universo FROM cashbook.v_saldos
    WHERE tenant_id = v_t AND code LIKE 'SUSPENSO%';
 
+  -- ⛔ desde NO es el primer movimiento de la historia de la cuenta. Si lo fuera, una cuenta que
+  --    ya se limpió y se volvió a ensuciar seguiría contando días desde el primer asiento de su
+  --    vida, y publicaríamos una edad falsa. Es el primer movimiento DESPUÉS de la última vez que
+  --    el saldo acumulado pasó por cero — la edad real de este saldo.
   FOR s IN
+    WITH acum AS (
+      SELECT l.account_id, en.business_date, en.seq,
+             sum(l.amount_minor) OVER (PARTITION BY l.account_id ORDER BY en.seq) AS saldo
+        FROM cashbook.entry_lines l
+        JOIN cashbook.entries en ON en.id = l.entry_id
+        JOIN cashbook.v_saldos v2 ON v2.account_id = l.account_id
+       WHERE v2.tenant_id = v_t AND v2.code LIKE 'SUSPENSO%'
+    ), limpia AS (
+      SELECT account_id, max(seq) AS seq_cero FROM acum WHERE saldo = 0 GROUP BY account_id
+    )
     SELECT v.account_id, v.code, v.balance_minor,
-           (SELECT min(en.business_date) FROM cashbook.entry_lines l
-              JOIN cashbook.entries en ON en.id = l.entry_id
-             WHERE l.account_id = v.account_id) AS desde
+           (SELECT min(a.business_date) FROM acum a
+             WHERE a.account_id = v.account_id
+               AND a.seq > coalesce((SELECT c.seq_cero FROM limpia c
+                                      WHERE c.account_id = v.account_id), 0)) AS desde
       FROM cashbook.v_saldos v
      WHERE v.tenant_id = v_t AND v.code LIKE 'SUSPENSO%' AND v.balance_minor <> 0
   LOOP
@@ -250,6 +296,7 @@ BEGIN
       'cashbook', 'suspenso_con_saldo', s.code, s.desde, abs(s.balance_minor),
       jsonb_build_object('cuenta', s.code, 'saldo_minor', s.balance_minor::text,
                          'desde', s.desde, 'dias', current_date - s.desde,
+                         'desde_que', 'el primer movimiento después de la última vez que la cuenta quedó en cero',
                          'que', 'salió dinero y nadie dijo a dónde'),
       s.account_id);
   END LOOP;
@@ -312,8 +359,23 @@ exports.up = async function up(knex) {
     `SELECT to_regprocedure('cashbook.verify_chain()') IS NOT NULL AS hay`);
   if (!h.hay) throw new Error('[LE4.E7] falta el libro (20261027111930): se aplica después.');
 
+  // ⭐ La prueba negativa de la precondición de arriba: `dueno_de` deriva el destinatario de
+  //    `identity`, y si el rol que aplica esta migración no puede leerla, la función nacería rota
+  //    y el rojo saldría recién adentro de `close_day` —con la jornada trabada—. Se para acá.
+  const { rows: [idn] } = await knex.raw(
+    `SELECT has_table_privilege(current_user, 'identity.position_responsibilities', 'SELECT')
+        AND has_table_privilege(current_user, 'identity.users', 'SELECT') AS hay`);
+  if (!idn.hay) {
+    throw new Error('[LE4.E7] el rol que aplica la migración no puede leer identity.users ni '
+      + 'identity.position_responsibilities, y cashbook.dueno_de las necesita para derivar a quién '
+      + 'avisarle. Aplicala con el rol que ya posee cashbook._firma_del_puesto (postgres).');
+  }
+
   await knex.raw(`SET LOCAL ROLE cashbook_owner`);
   await knex.raw(ESTRUCTURA);
+  await knex.raw(`RESET ROLE`);
+  await knex.raw(DUENO_DE); // ← con el rol de la migración: es la única que lee `identity`
+  await knex.raw(`SET LOCAL ROLE cashbook_owner`);
 
   await knex.raw(`ALTER TABLE cashbook.finding_routing ENABLE ROW LEVEL SECURITY`);
   await knex.raw(`ALTER TABLE cashbook.finding_routing FORCE ROW LEVEL SECURITY`);
@@ -328,10 +390,19 @@ exports.up = async function up(knex) {
   await knex.raw(CLOSE_DAY);
   await knex.raw(`RESET ROLE`);
 
-  // El catálogo de los cinco, para cada tenant que ya tenga libro.
+  // El catálogo de los cinco, para cada tenant que ya tenga libro. Esta consulta SÍ tiene que
+  // ver todos los tenants, así que corre con el rol de la migración, a propósito. Lista vacía
+  // = todavía no hay libro en esta base (legítimo en el CI), no = la siembra falló: lo que
+  // distingue los dos casos es el conteo de abajo.
   const { rows: tenants } = await knex.raw(
     `SELECT DISTINCT tenant_id FROM cashbook.accounts`);
+  // ⛔ `finding_routing` tiene FORCE ROW LEVEL SECURITY y su política exige
+  //    `tenant_id = cashbook.current_tenant()`. Medido el 2026-12-06: sin fijar `app.tenant_id`,
+  //    `current_tenant()` devuelve **NULL**, y la siembra no entra. Que hoy entre igual porque la
+  //    migración corre con un rol que se salta RLS es una coincidencia del entorno, no un diseño:
+  //    en el CI, o con otro rol, quedaría una tabla vacía y cinco detectores sin destinatario.
   for (const { tenant_id: t } of tenants) {
+    await knex.raw(`SELECT set_config('app.tenant_id', ?, true)`, [t]);
     for (const r of RUTEO) {
       await knex.raw(
         `INSERT INTO cashbook.finding_routing (tenant_id, scope, source, owner_role, sla_days)
@@ -341,6 +412,16 @@ exports.up = async function up(knex) {
         [t, r.scope, r.source, r.owner_role, r.sla_days]);
     }
   }
+  await knex.raw(`SELECT set_config('app.tenant_id', '', true)`);
+
+  // La siembra no se declara hecha: se cuenta.
+  const { rows: [sem] } = await knex.raw(
+    `SELECT count(*)::int AS n FROM cashbook.finding_routing`);
+  const esperados = tenants.length * RUTEO.length;
+  if (sem.n < esperados) {
+    throw new Error(`[LE4.E7] el catálogo quedó corto: ${sem.n} de ${esperados} renglones. `
+      + 'Cinco detectores sin destinatario es exactamente lo que esta migración viene a arreglar.');
+  }
 
   await knex.raw(`REVOKE ALL ON cashbook.finding_routing FROM PUBLIC`);
   await knex.raw(`REVOKE ALL ON cashbook.finding_routing FROM app_runtime`);
@@ -349,6 +430,9 @@ exports.up = async function up(knex) {
     await knex.raw(`REVOKE ALL ON FUNCTION cashbook.${f} FROM PUBLIC`);
     await knex.raw(`GRANT EXECUTE ON FUNCTION cashbook.${f} TO app_runtime`);
   }
+  // `abrir_hallazgo` es de `cashbook_owner` y llama a `dueno_de`, que ya no lo es: sin este
+  // GRANT, el REVOKE de arriba deja a los cinco detectores sin poder derivar destinatario.
+  await knex.raw(`GRANT EXECUTE ON FUNCTION cashbook.dueno_de(text, text) TO cashbook_owner`);
   // `abrir_hallazgo` y los cinco detectores NO se le dan a la app: se llegan por `vigilar()`.
   for (const f of ['abrir_hallazgo(text, text, text, date, bigint, jsonb, uuid)',
     'vigila_cadena()', 'vigila_autorizacion()', 'vigila_reverso()',
@@ -368,14 +452,16 @@ exports.down = async function down(knex) {
   for (const f of ['cashbook.vigilar()', 'cashbook.vigila_cadena()', 'cashbook.vigila_autorizacion()',
     'cashbook.vigila_reverso()', 'cashbook.vigila_hueco_externo(integer)',
     'cashbook.vigila_suspenso(integer)',
-    'cashbook.abrir_hallazgo(text, text, text, date, bigint, jsonb, uuid)',
-    'cashbook.dueno_de(text, text)']) {
+    'cashbook.abrir_hallazgo(text, text, text, date, bigint, jsonb, uuid)']) {
     await knex.raw(`DROP FUNCTION IF EXISTS ${f}`);
   }
   // `close_day` vuelve a su cuerpo anterior: sin la línea de vigilancia.
   await knex.raw(CLOSE_DAY.replace(
     '  -- [LE4.E7] El cierre mira los cinco controles antes de soltar la transacción.\n  PERFORM 1 FROM cashbook.vigilar();\n', ''));
   await knex.raw(`DROP TABLE IF EXISTS cashbook.finding_routing`);
+  await knex.raw(`RESET ROLE`); // `dueno_de` es del rol de la migración, no de cashbook_owner
+  await knex.raw(`DROP FUNCTION IF EXISTS cashbook.dueno_de(text, text)`);
+  await knex.raw(`SET LOCAL ROLE cashbook_owner`);
   await knex.raw(`DROP INDEX IF EXISTS cashbook.ux_cashbook_hallazgo_vivo`);
   await knex.raw(`ALTER TABLE cashbook.findings DROP COLUMN IF EXISTS subject_ref`);
   await knex.raw(`ALTER TABLE cashbook.findings DROP COLUMN IF EXISTS scope`);

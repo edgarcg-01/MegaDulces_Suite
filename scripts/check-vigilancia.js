@@ -18,6 +18,11 @@
  *   4. Cada detector pasa por `abrir_hallazgo`: una sola puerta, con dueño derivado.
  *   5. ⭐ Cada detector tiene, en la prueba contra base real, **un caso que lo pone en rojo**.
  *      Una prueba que sólo verifica que no hay hallazgos la pasa cualquier función que devuelva 0.
+ *   6. ⛔ Ninguna función que lea `identity` nace bajo `SET LOCAL ROLE cashbook_owner`.
+ *      *Cifra (2026-12-06): `cashbook_owner` NO tiene SELECT sobre `identity.users` ni sobre
+ *      `identity.position_responsibilities`. Una SECURITY DEFINER suya que las leyera daría
+ *      «permission denied» dentro de `close_day`, y la jornada no se podría cerrar. Las dos
+ *      funciones de `cashbook` que ya leen `identity` tienen `owner = postgres` por esto mismo.*
  *
  * Uso:
  *   node scripts/check-vigilancia.js
@@ -99,6 +104,28 @@ function revisar(textos) {
     }
   }
 
+  // (6) ninguna función que lea identity puede nacer con el rol dueño del esquema
+  for (const m of mig.matchAll(/const ([A-Z_]+) = `([\s\S]*?)\n`;/g)) {
+    if (!/\bidentity\./.test(m[2])) continue;
+    // Sin regex: el nombre del bloque es texto plano y así no hay que escaparlo.
+    const usos = []; const llamada = 'knex.raw(' + m[1] + ')';
+    for (let i = mig.indexOf(llamada); i >= 0; i = mig.indexOf(llamada, i + 1)) usos.push({ index: i });
+    if (usos.length === 0) {
+      hallazgos.push(`el bloque «${m[1]}» lee identity pero no se aplica en ningún lado`);
+      continue;
+    }
+    for (const u of usos) {
+      const antes = mig.slice(0, u.index);
+      const rol = antes.lastIndexOf('SET LOCAL ROLE cashbook_owner');
+      const libre = Math.max(antes.lastIndexOf('RESET ROLE'), antes.lastIndexOf('exports.up'));
+      if (rol > libre) {
+        hallazgos.push(`«${m[1]}» lee identity y se aplica bajo SET LOCAL ROLE cashbook_owner: `
+          + 'ese rol NO tiene SELECT sobre identity.users ni identity.position_responsibilities, '
+          + 'y el permission denied saldría recién dentro de close_day, con la jornada trabada');
+      }
+    }
+  }
+
   // el control positivo de la propia prueba: tiene que haber un caso limpio
   if (!/abiertos === 0/.test(prueba)) {
     hallazgos.push('la prueba no tiene control negativo (un libro sano con 0 hallazgos): '
@@ -140,6 +167,13 @@ function selfTest() {
     (t) => { t[MIGRACION] = t[MIGRACION].replace(/abiertos := abiertos \+ cashbook\.abrir_hallazgo\(\s*\n?\s*'cashbook', 'hueco_externo'/,
       "abiertos := abiertos + 0; -- ('cashbook', 'hueco_externo'"); },
     /vigila_hueco_externo.*abrir_hallazgo/);
+  mut('una función que lee identity nace bajo el rol dueño del esquema',
+    (t) => {
+      t[MIGRACION] = t[MIGRACION].replace(
+        'await knex.raw(`RESET ROLE`);\n  await knex.raw(DUENO_DE);',
+        'await knex.raw(DUENO_DE);');
+    },
+    /DUENO_DE.*identity.*SET LOCAL ROLE cashbook_owner/);
   mut('la prueba se queda sin control negativo',
     (t) => { t[PRUEBA] = t[PRUEBA].replace(/abiertos === 0/g, 'abiertos >= 0'); },
     /control negativo/);

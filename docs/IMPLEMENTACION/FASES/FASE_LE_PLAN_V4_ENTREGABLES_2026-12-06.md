@@ -349,6 +349,25 @@ asiento que entra mientras se cuenta convierte un arqueo bueno en una diferencia
 > formas** (detector fuera del pase · sin caso en rojo · sin universo · saltándose la puerta única ·
 > prueba sin control negativo · prueba borrada). El lint pasa limpio.
 >
+>
+> ── **Revisión de la migración, 2026-12-06** (Edgar: *«revisa la migración antes»*) ──
+>
+> Se revisó antes de aplicarla, contra pg-prod en sólo lectura. Aparecieron **cinco defectos**, y
+> la compuerta estaba **verde con los cinco adentro** — mide estructura, no semántica:
+>
+> | # | Defecto | Cómo se midió | Arreglo |
+> |---|---|---|---|
+> | **A** | ⛔ **Bloqueante.** `dueno_de` nacía bajo `SET LOCAL ROLE cashbook_owner` y lee `identity`. `cashbook_owner` **no tiene SELECT** sobre `identity.users` ni sobre `identity.position_responsibilities`. Como la cadena es `close_day → vigilar → abrir_hallazgo → dueno_de`, **la jornada no se habría podido cerrar** | `has_table_privilege` → **false** en las dos | nace con el rol de la migración, como `_firma_de_caja` y `_firma_del_puesto` (las dos únicas de `cashbook` que leen `identity`: **`owner = postgres`**), + precondición que para la migración si ese rol tampoco puede leerla |
+> | **B** | La siembra del catálogo corría sin `app.tenant_id` contra una tabla con FORCE RLS | `current_tenant()` sin fijar → **NULL** | `set_config` por tenant, y **la siembra se cuenta**, no se declara |
+> | **C** | La prueba del reverso **medía cero contra cero**: `post_entry(p)` llama `_post(p, NULL, NULL, NULL)` y `_post` toma la reversa del **argumento**, nunca del jsonb | leído de `pg_get_functiondef` en prod | la prueba arma la reversa por el camino real (`create_request` + `authorize_request`, autorizada por otro) y **verifica que quedó escrita antes de medir** |
+> | **D** | Un hallazgo sin dueño se abría **callado** — justo la falla que E7 viene a arreglar | 25 de 25 hallazgos de hoy, `owner_user` nulo | sin renglón en el catálogo → falla; con ruteo que no resuelve a nadie → se abre **y lo dice** (`detail.sin_destinatario`) |
+> | **E** | Los días del Suspenso se contaban desde el primer movimiento **de la historia**: una cuenta limpiada y vuelta a ensuciar publicaría una edad falsa | leído del SQL | se cuentan desde la última vez que el saldo pasó por cero |
+>
+> ⭐ La compuerta se extendió con la regla que habría cazado a **A**: ninguna función que lea
+> `identity` puede nacer bajo el rol dueño del esquema. Su `--self-test` ahora se pone **rojo de
+> siete formas**. Y la prueba ganó una sección 8: un detector sin renglón en el catálogo se rechaza.
+>
+> ⚠️ Lo de abajo **sigue vigente**: nada de esto se ejerció todavía contra Postgres.
 > ⚠️ **NO verificado, y se declara:** la migración **no está aplicada en ninguna base**, y la prueba
 > contra Postgres **NO SE HA CORRIDO**. No había forma segura de hacerlo desde esta máquina: el
 > `.env` local apunta a **prod viva**, y los dos Postgres que escuchan en `127.0.0.1` no se
