@@ -384,15 +384,44 @@ asiento que entra mientras se cuenta convierte un arqueo bueno en una diferencia
 > | `hueco_externo` | 3 | **3** | `mayra_gutierrez` |
 > | `suspenso_con_saldo` | 2 | **1** | `mayra_gutierrez` |
 >
-> Los cuatro hallazgos **todavía no existen**: se midieron revirtiendo. Entran al próximo cierre de
-> jornada — y la del 27-oct lleva 41 días abierta, así que puede que ese cierre no llegue solo.
+> ✅ **Y existen de verdad desde hoy** (Edgar: *«córrelo en firme»*). No se esperó al cierre de
+> jornada —la del 27-oct lleva 41 días abierta y ese cierre podía no llegar nunca—: `vigilar()`
+> corrió con COMMIT contra prod. Los **cuatro hallazgos** quedaron abiertos, los cuatro con dueño
+> (`mayra_gutierrez`), **cero sin destinatario**. Volver a correrlo abrió **0**: la idempotencia
+> quedó probada en producción, no sólo en la prueba.
 >
-> ⛔ **Lo que esto costó, y queda como lección de la fase.** La primera versión llevaba **seis**
+> ── **El séptimo defecto, 2026-12-06: el hallazgo publicaba un número que no era** ──
+>
+> Con los cuatro hallazgos ya vivos, se arbitraron sus cifras contra la fuente. Los tres de
+> `hueco_externo` decían **$0.00**, y sus renglones encolados **sí traen el importe**:
+> 6,993.13 + 20,410.74 + 33,925.23 = **$61,329.10 con impuestos** —el importe cobrado al cliente,
+> como lo manda Kepler—. El detector pasaba `0` literal como monto. Eso es exactamente lo que la
+> regla 11 prohíbe: *lo que no se pudo medir se DECLARA, nunca se dibuja como cero*. Acá sí se
+> podía medir.
+>
+> La unidad **se arbitró, no se supuso**: contra un cobro de la misma fuente ya asentado
+> (`kepler:01-002|U-A-5|0000057|0011`, `amount_minor` 1020900 = $10,209.00), el factor es **×100**.
+>
+> Arreglo: `20261206171143_le4_e7_el_hueco_dice_su_importe` (**lote 1363**, aplicada y verificada).
+> Lo que no se puede leer se declara `medido:false` + `importe:"NO MEDIDO"` — porque
+> `findings.amount_minor` es **NOT NULL** y `abrir_hallazgo` hace `coalesce(p,0)`, así que un
+> importe ilegible **siempre** se guarda como 0 en la columna: el que manda es el detalle.
+>
+> ⭐ Y dos trampas que sólo aparecieron **midiendo antes de escribir**:
+> `h.subject_ref::uuid` en el JOIN **revienta** —`subject_ref` guarda `SUSPENSO_MXN` para el
+> detector de suspenso y cadena vacía para los 25 de `permiso`, y el planificador no garantiza
+> filtrar por `source` antes del cast—; y un control que exija «ningún hallazgo en $0.00 con
+> importe no nulo» **grita en falso** ante un payload no numérico. El control final usa la MISMA
+> lectura que la corrección, con su `EXCEPTION`.
+>
+> ⛔ **Lo que esto costó, y queda como lección de la fase.** La primera versión llevaba **siete**
 > defectos. Cinco los encontró una revisión del SQL antes de aplicarlo. El sexto —`cashbook.findings`
 > cierra el vocabulario de `source` en seis valores y **ninguno** de los cinco detectores estaba—
 > **no lo vio ni la revisión, ni la compuerta, ni el CI**: la revisión leyó el SQL sin ejercerlo, la
 > compuerta es estática y no sabe de restricciones, y la prueba del CI moría antes de llegar ahí.
-> Lo encontró **ejercer `vigilar()` contra la base real**. Con `20261206145407` aplicada y sin el
+> Lo encontró **ejercer `vigilar()` contra la base real**. El séptimo tampoco: a ése no lo caza
+> ninguna compuerta, porque el cero era **sintácticamente impecable**; lo cazó **arbitrar la cifra
+> publicada contra su fuente**, que es lo que manda ADR-059 y lo que ninguna prueba hacía. Con `20261206145407` aplicada y sin el
 > arreglo, `close_day` levantaba la excepción y **la jornada no se podía cerrar**; lo que salvó a
 > producción es que llevaba 40 días abierta.
 >
