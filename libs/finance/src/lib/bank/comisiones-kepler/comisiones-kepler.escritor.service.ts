@@ -8,6 +8,8 @@ import { KeplerPagoSinkAdapter } from '../../payment-calendar/kepler-pago/kepler
 import { entregasDelDia, marcaDeComisiones, type EntregasDelDia, type PagoDeCargo } from './comisiones-kepler.escritor';
 import { ComisionesKeplerService } from './comisiones-kepler.service';
 import { leerGastoDeFinanzas, type DiaPropuesta, type PropuestaComisiones } from './comisiones-kepler.query';
+// `[CB.62.45]` tramo 2: el origen es parte de la LLAVE, así que su tipo se importa en vez de re-declararse.
+import type { OrigenDelDia } from './comisiones-kepler.armador';
 // `[CB.62.11b]` La decisión de qué pagos le faltan al gasto de Finanzas vive en su pieza pura, con sus pruebas.
 import { gastoDeFinanzasDelDia, pagosQueFaltan, type GastoDeFinanzas } from './terminar-gasto-de-finanzas';
 // `[CB.62.35]` El freno del reintento (escalera de esperas, tope y a quién espera) vive en su pieza pura.
@@ -80,6 +82,13 @@ export interface DiaEnReintento {
   /** ⛔ Viene de una columna `date`: puede llegar como `Date`. Normalizar con `toMxDateKey` antes de comparar. */
   dia_venta: string | Date;
   acreedor: string;
+  /**
+   * ⛔⛔ `[CB.62.45]` **Parte de la llave desde el tramo 2, y hace falta acá para no retomar el día
+   * EQUIVOCADO.** `diasARetomar` casa el renglón de la bitácora contra la propuesta con un `find`, y
+   * mientras la llave fue `sucursal|día|acreedor` ese `find` devolvía **el primero**. Cuando un mismo día
+   * produce sus dos grupos, eso significa escribir los pagos de uno contra el gasto del otro.
+   */
+  origen: OrigenDelDia;
   gasto_folio: string | null;
   /** Los cargos cuyo pago YA se escribió, para no escribirlos dos veces. */
   pagos: ReadonlyArray<{ cargo: string; folio: string }> | null;
@@ -111,7 +120,10 @@ export function diasARetomar(
     //    («Tue Nov 1»), repetido en la misma sesión y en la misma frontera base→código.
     const diaVenta = toMxDateKey(b.dia_venta);
     const dia = dias.find((d) => d.sucursal === String(b.sucursal).trim()
-      && d.dia_venta === diaVenta && d.acreedor === String(b.acreedor).trim());
+      && d.dia_venta === diaVenta && d.acreedor === String(b.acreedor).trim()
+      // ⛔ `[CB.62.45]` tramo 2: sin esto, el día medido por su depósito y el derivado de su terminal
+      // son indistinguibles acá, y el primero que aparezca se lleva los pagos del otro.
+      && d.origen === b.origen);
     if (!dia || dia.estado === 'lista') continue; // ya volverá como candidato normal
     // El gasto que ve la propuesta tiene que ser el nuestro (la query lo publica como «gasto 0000116»).
     const nuestro = dia.cargos.some((c) => String(c.kepler_gasto ?? '').includes(folio));
@@ -401,16 +413,15 @@ export class ComisionesKeplerEscritorService {
     total: number,
     base: { llave: string; sucursal: string; dia_venta: string; gasto: string },
   ): Promise<ResultadoGastoDeFinanzas> {
-    // ⛔⛔ `[CB.62.45]` **El origen viaja como DATO, todavía no como llave** — tramo 1 de 2. La llave
-    // primaria sigue siendo de cuatro columnas, así que meterlo también en el `where` haría que un día
-    // que cambió de origen entre dos corridas no se encuentre y nunca se marque escrito: se cambiaría
-    // un defecto por otro. Entra en la llave en el tramo 2, junto con la PK de cinco.
-    const llaveBitacora = { tenant_id: tenantId, sucursal: d.sucursal, dia_venta: d.dia_venta, acreedor: d.acreedor };
+    // ⭐ `[CB.62.45]` **El origen ES la quinta columna de la llave** — tramo 2. Un día medido por su
+    // depósito y uno derivado de su terminal son dos renglones distintos: cada uno se reclama, se anota
+    // y se marca escrito por su cuenta. Mientras fue sólo un dato, el segundo se perdía sin dejar rastro.
+    const llaveBitacora = { tenant_id: tenantId, sucursal: d.sucursal, dia_venta: d.dia_venta, acreedor: d.acreedor, origen: d.origen };
     const escritos: { cargo: string; folio: string }[] = [];
     const anotar = async (campos: Record<string, unknown>): Promise<void> => {
       await this.tk.run(async (trx: Trx) => {
         await trx('finance.bank_commission_kepler_days').insert({
-          ...llaveBitacora, origen: d.origen, cuenta: pagos[0]?.cuenta ?? null, estado: 'pendiente',
+          ...llaveBitacora, cuenta: pagos[0]?.cuenta ?? null, estado: 'pendiente',
           total, iva: gasto.iva, cargos: pagos.length,
           // ⛔ `onConflict()` SIN columnas a propósito: emite `ON CONFLICT DO NOTHING`, que vale para
           // cualquier restricción. Nombrarlas ata este código a una llave concreta, y la llave está a
@@ -457,7 +468,7 @@ export class ComisionesKeplerEscritorService {
     return this.tk.run((trx: Trx) => trx('finance.bank_commission_kepler_days')
       .where({ tenant_id: tenantId, estado: 'reintento' })
       .whereNotNull('gasto_folio')
-      .select<DiaEnReintento[]>('sucursal', 'dia_venta', 'acreedor', 'gasto_folio', 'pagos'));
+      .select<DiaEnReintento[]>('sucursal', 'dia_venta', 'acreedor', 'origen', 'gasto_folio', 'pagos'));
   }
 
   private async interruptores(tenantId: string): Promise<Map<string, { encendida: boolean; tope_dia: number | null }>> {
@@ -643,11 +654,11 @@ export class ComisionesKeplerEscritorService {
    */
   private async reclamar(tenantId: string, e: EntregasDelDia): Promise<string | null> {
     return this.tk.run(async (trx: Trx) => {
-      const llave = { tenant_id: tenantId, sucursal: e.sucursal, dia_venta: e.solicitud.fechaSolicitud, acreedor: e.solicitud.acreedor };
+      // ⭐ `[CB.62.45]` tramo 2: el origen entra en la llave, así que el reclamo de un grupo ya no bloquea
+      // al otro. La PK de cinco (migración aparte) es la que lo hace cumplir en la base.
+      const llave = { tenant_id: tenantId, sucursal: e.sucursal, dia_venta: e.solicitud.fechaSolicitud, acreedor: e.solicitud.acreedor, origen: e.origen };
       await trx('finance.bank_commission_kepler_days').insert({
-        // `[CB.62.45]` El origen se GUARDA desde ya, aunque todavía no sea parte de la llave: sin el dato
-        // escrito, el tramo 2 no tendría con qué separar los días que hoy se pisan.
-        ...llave, origen: e.origen, cuenta: e.pagos[0]?.cuenta ?? null, estado: 'pendiente',
+        ...llave, cuenta: e.pagos[0]?.cuenta ?? null, estado: 'pendiente',
         total: e.total, iva: e.iva, cargos: e.pagos.length,
       }).onConflict().ignore();
       // `[CB.62.35]` Los dos frenos viven acá, en el reclamo: la CITA (`next_at`) y el TOPE de
@@ -684,7 +695,9 @@ export class ComisionesKeplerEscritorService {
   }
 
   private async anotar(tenantId: string, e: EntregasDelDia, campos: Record<string, unknown>): Promise<void> {
-    const llave = { tenant_id: tenantId, sucursal: e.sucursal, dia_venta: e.solicitud.fechaSolicitud, acreedor: e.solicitud.acreedor };
+    // ⛔ `[CB.62.45]` tramo 2: la misma llave de cinco que el reclamo. Con cuatro, anotar el avance de un
+    // grupo pisaba el renglón del otro — y el estado que quedaba era el del último que corrió.
+    const llave = { tenant_id: tenantId, sucursal: e.sucursal, dia_venta: e.solicitud.fechaSolicitud, acreedor: e.solicitud.acreedor, origen: e.origen };
     await this.tk.run((trx: Trx) => trx('finance.bank_commission_kepler_days').where(llave)
       .update({ ...conCita(trx, campos), ...(campos['pagos'] ? { pagos: JSON.stringify(campos['pagos']) } : {}), updated_at: trx.fn.now() }));
   }

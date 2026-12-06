@@ -156,7 +156,9 @@ describe('[CB.62.4] el reclamo del día', () => {
  * escribir sus pagos nunca: la CxP quedaba abierta esperando a una persona.
  */
 const diaParcial = (over: Record<string, unknown> = {}): never => ({
-  sucursal: '05', dia_venta: '2026-11-15', acreedor: 'GB004', banco: 'BBVA', estado: 'parcial',
+  // `[CB.62.45]` El origen va con valor CONCRETO, nunca ausente: dos `undefined` se comparan iguales
+  // y dejarían pasar justo el defecto que estas pruebas existen para cazar.
+  sucursal: '05', dia_venta: '2026-11-15', acreedor: 'GB004', banco: 'BBVA', estado: 'parcial', origen: 'deposito',
   motivos: [], total: 21.3, iva: 2.94, plan: null, plantilla: {},
   cargos: [
     { id: 'c1', cuenta: '4885', concepto: '', fecha: '2026-11-17', importe: 18.36, tipo: 'comision', kepler_pago: null, kepler_sucursal: null, kepler_gasto: 'gasto 0000116', kepler_ajuste_centavos: null },
@@ -165,7 +167,7 @@ const diaParcial = (over: Record<string, unknown> = {}): never => ({
   ...over,
 } as never);
 const enBitacora = (over: Record<string, unknown> = {}): never =>
-  ({ sucursal: '05', dia_venta: '2026-11-15', acreedor: 'GB004', gasto_folio: '0000116', pagos: [], ...over } as never);
+  ({ sucursal: '05', dia_venta: '2026-11-15', acreedor: 'GB004', origen: 'deposito', gasto_folio: '0000116', pagos: [], ...over } as never);
 
 describe('[CB.62.4] terminar lo que la Suite dejó a medias', () => {
   it('⭐ un día cuyo gasto escribimos NOSOTROS se retoma, aunque ya no sea «lista»', () => {
@@ -399,5 +401,62 @@ describe('[CB.62.36c] la solicitud continuada se nombra UNA vez', () => {
   it('sin solicitud continuada, la lista pasa entera', () => {
     const n = loAjenoDelDia(null, ['solicitud 0000233 ($581.91)', 'gasto 0000084 ($17.32)'], '01', '2026-11-23') ?? '';
     expect(n).toMatch(/Finanzas capturó 2 documento\(s\)/);
+  });
+});
+
+/**
+ * ⛔⛔ `[CB.62.45]` tramo 2 — **El origen entra en la llave, y acá se prueba POR QUÉ hacía falta.**
+ *
+ * El armador agrupa los cargos con `sucursal|día|acreedor|origen`, a propósito: un día medido por su
+ * depósito y uno derivado de su terminal **afirman cosas distintas**. Pero `diasARetomar` casaba el
+ * renglón de la bitácora contra la propuesta con un `find` de tres campos, así que cuando un mismo día
+ * producía sus dos grupos el `find` devolvía **el primero**. Consecuencia concreta: los pagos de un
+ * grupo se escribían contra el gasto del otro, en Kepler, sin que nada avisara.
+ *
+ * ⭐ La prueba que importa es la tercera: dos días del MISMO trío con orígenes distintos. Es la única
+ * que puede salir mal si alguien quita la comparación — las otras dos la acompañan, no la sustituyen.
+ */
+describe('[CB.62.45] tramo 2 · el origen distingue los dos grupos de un mismo día', () => {
+  it('⛔ un renglón de bitácora «terminal» NO retoma el día «deposito»: no son el mismo trabajo', () => {
+    expect(diasARetomar([diaParcial()], [enBitacora({ origen: 'terminal' })])).toHaveLength(0);
+  });
+
+  it('⛔ y al revés tampoco: la comparación no tiene un lado preferido', () => {
+    expect(diasARetomar([diaParcial({ origen: 'terminal' })], [enBitacora()])).toHaveLength(0);
+  });
+
+  it('⭐⭐ con los DOS grupos del mismo día, cada renglón retoma EL SUYO (y no el primero de la lista)', () => {
+    const porDeposito = diaParcial();
+    const porTerminal = diaParcial({
+      origen: 'terminal',
+      cargos: [
+        { id: 't1', cuenta: '4885', concepto: '', fecha: '2026-11-17', importe: 50, tipo: 'comision', kepler_pago: null, kepler_sucursal: null, kepler_gasto: 'gasto 0000777', kepler_ajuste_centavos: null },
+        { id: 't2', cuenta: '4885', concepto: '', fecha: '2026-11-17', importe: 8, tipo: 'iva', kepler_pago: null, kepler_sucursal: null, kepler_gasto: null, kepler_ajuste_centavos: null },
+      ],
+    });
+    // El día por depósito va PRIMERO en la lista: con la llave de tres, el `find` se lo llevaba siempre.
+    const r = diasARetomar([porDeposito, porTerminal], [enBitacora({ origen: 'terminal', gasto_folio: '0000777' })]);
+    expect(r).toHaveLength(1);
+    expect(r[0].dia.origen).toBe('terminal');
+    expect(r[0].gastoPropio).toBe('0000777');
+  });
+
+  it('⭐ y el renglón del depósito sigue retomando el suyo: separar no es romper lo que ya andaba', () => {
+    const r = diasARetomar([diaParcial(), diaParcial({ origen: 'terminal' })], [enBitacora()]);
+    expect(r).toHaveLength(1);
+    expect(r[0].dia.origen).toBe('deposito');
+    expect(r[0].gastoPropio).toBe('0000116');
+  });
+
+  it('⛔ la bitácora se LEE con su origen: un campo que no se selecciona no puede comparar nada', () => {
+    const src = readFileSync(join(__dirname, 'comisiones-kepler.escritor.service.ts'), 'utf8');
+    expect(src).toMatch(/select<DiaEnReintento\[\]>\('sucursal', 'dia_venta', 'acreedor', 'origen'/);
+  });
+
+  it('⛔ y las TRES llaves de escritura llevan el origen: reclamar, anotar y el gasto de Finanzas', () => {
+    const src = readFileSync(join(__dirname, 'comisiones-kepler.escritor.service.ts'), 'utf8');
+    // Si una sola se queda en cuatro columnas, ese camino sigue pisando al grupo vecino.
+    expect(src.match(/acreedor: e\.solicitud\.acreedor, origen: e\.origen/g) ?? []).toHaveLength(2);
+    expect(src).toMatch(/acreedor: d\.acreedor, origen: d\.origen/);
   });
 });

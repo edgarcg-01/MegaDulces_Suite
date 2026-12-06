@@ -263,6 +263,33 @@ frenarse, y por eso el paso 2 mide siete días antes de seguir.
 
 ## 12. Bitácora
 
+- **2026-12-06** · ⭐⭐ `[CB.62.45]` **tramo 2 (código): el origen entra en la llave — y recorrer los
+  caminos destapó un defecto MAYOR que el de la PK.** La PK de cuatro hacía desaparecer el segundo
+  grupo; pero `diasARetomar` —el que retoma lo que la Suite dejó a medias— casaba el renglón de la
+  bitácora contra la propuesta con un `find` de **tres** campos, así que con los dos grupos presentes
+  devolvía **el primero**: los pagos de un grupo se habrían escrito **contra el gasto del otro, en
+  Kepler**, sin que nada avisara. Eso no lo arregla la llave de la base: vive en el código.
+  **Lo construido:** `DiaEnReintento` gana `origen`, el `select` lo trae (un campo que no se lee no
+  compara nada), el `find` lo compara, y las **tres** llaves de escritura —reclamar, anotar y el gasto
+  de Finanzas— pasan a cinco columnas.
+  ⭐ **Las pruebas viejas no medían nada y eso se arregló primero**: sus ayudantes no traían `origen`,
+  así que comparaban `undefined` con `undefined` y pasaban. Ahora llevan valor concreto.
+  **218 verdes · prueba negativa corrida: rompiendo los dos arreglos caen 4.** ⭐ Y la negativa dejó
+  ver que **una de las seis pruebas nuevas NO discrimina** (con el `find` roto sigue pasando, porque el
+  grupo que espera es justo el primero de la lista): acompaña, no prueba. La que prueba es la de los
+  dos grupos juntos. Se dice acá en vez de contarla como cobertura.
+  ⬜ **Deuda con nombre (ADR-056):** la etiqueta `sucursal|día|acreedor` de los resultados y el `vale`
+  que se escribe en Kepler **siguen sin origen**, así que dos grupos del mismo día se ven iguales en el
+  registro y en el ERP. No se tocó a propósito: ese texto se ESCRIBE en Kepler y cambiarlo pide medir
+  el largo del campo y qué pasa con lo ya escrito.
+- **2026-12-06** · La migración de la PK (`20261206155437`) queda **fuera de este commit, a propósito**:
+  una migración pendiente congela al vigía, así que si viajara junto al código **nunca se desplegaría
+  el código que debe ir primero**. Va después, y trae sus dos controles medidos en prod antes de
+  escribirla: **0 claves foráneas** contra la tabla y el índice único de cinco **válido** — si falta
+  alguno, para en vez de seguir. Promueve el índice que ya existe (`PRIMARY KEY USING INDEX`) en vez
+  de reconstruirlo. Su `down` **se niega** si ya hay un día con sus dos grupos: volver exigiría borrar
+  uno, y eso no lo decide una migración.
+
 - **2026-12-06** · ⭐⭐ `[CB.62.45]` **en prod, y el efecto se midió con un control que DISTINGUE.** Contar días
   escritos no habría probado nada —pudo haberlos capturado alguien tarde—, así que la pregunta fue otra:
   *si la causa es la tolerancia, los días rescatados tienen que ser los del depósito desfasado*. Lo son, los
