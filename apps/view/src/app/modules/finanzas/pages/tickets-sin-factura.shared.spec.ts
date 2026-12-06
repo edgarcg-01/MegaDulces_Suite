@@ -1,8 +1,9 @@
-import type { ConfiguracionConversionDto, DiaSinFacturaDto, TicketSinFacturaDto } from '@megadulces/contracts';
+import type { ConfiguracionConversionDto, DiaSinFacturaDto, TicketSinFacturaDto, ValidacionSeleccionSinFacturaDto } from '@megadulces/contracts';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import {
   CLASE, camposBuscablesDeTicket, causaDeTicket, cumpleFiltro, desgloseRevisar, estadoDeLaEscritura, mesLargo, ordenarDias, ordenarTickets, queEsLaCuenta,
-  renglonDia, respuestaDelDia, resumenTickets, textoDeConfirmar,
+  renglonDia, respuestaDelDia, resumenTickets, textoDeConfirmar, claveSeleccion, lineaDeValidacion, puedeConvertirSeleccion, seleccionable,
+  sumaTickets, textoDeConvertir, textoMarcarTodos,
 } from './tickets-sin-factura.shared';
 import { dmy } from './finanzas-format';
 
@@ -105,10 +106,10 @@ describe('[CSU.42] la respuesta del día no afirma de más (revisión)', () => {
   const escrita = { estado: 'escrito' as const, folio: '0000438', poliza: 494, tabla_poliza: 'kdc22604', nota: null, intentos: 1, escrito_en: null, confirmado_por: null, confirmado_en: null };
   it('lo que la simulación rechazó NO se dice «ya en la conversión»', () => {
     const r = respuestaDelDia(dia([tk('1', { simulacion: { asientos: [], motivo: 'NO MEDIDO: el ODS no trae el catálogo' } })], 0));
-    expect(r).toBe('Nada por confirmar: 1 no se escribiría (cada uno dice por qué).');
+    expect(r).toBe('Nada por convertir: 1 no se escribiría (cada uno dice por qué).');
   });
   it('lo escrito sí se dice en la conversión', () => {
-    expect(respuestaDelDia(dia([tk('1', { conversion: escrita })], 0))).toBe('Nada por confirmar: 1 ticket ya está en la conversión.');
+    expect(respuestaDelDia(dia([tk('1', { conversion: escrita })], 0))).toBe('Nada por convertir: 1 ticket ya está en la conversión.');
   });
   it('fuera de la v1 no dice «se pueden convertir»', () => {
     const r = respuestaDelDia(dia([tk('1', {}), tk('2', {})], 2, '07'));
@@ -178,5 +179,79 @@ describe('[CSU.35c] sin costo estándar: se dice antes de confirmar, con el prod
     expect(ordenarTickets(lista).map((x) => x.folio)).toEqual(['0033139', '0033291', '0033100']);
     expect(filtrarPorBusqueda(lista, '40216', camposBuscablesDeTicket).map((x) => x.folio)).toEqual(['0033139', '0033291']);
     expect(filtrarPorBusqueda(lista, 'sin costo', camposBuscablesDeTicket).map((x) => x.folio)).toEqual(['0033139', '0033291']);
+  });
+});
+
+describe('[CSU.43] marcar, validar y convertir', () => {
+  const tk = (folio: string, p: Partial<TicketSinFacturaDto> = {}): TicketSinFacturaDto => ({ caja: 1, folio, documento: `UD1001-${folio}`, fecha: '2026-04-26', estado: 'A',
+    total: 100, iva: 0, ieps: 0, saldo: 100, renglones: 1, en_factura: 0, clase: 'convertible', importe_sin_factura: 100, sin_costo: [],
+    simulacion: { asientos: [], motivo: null }, conversion: null, ...p });
+  const conv = (estado: 'pendiente' | 'escribiendo' | 'escrito' | 'rechazado' | 'en_duda' | 'apagado') =>
+    ({ estado, folio: null, poliza: null, tabla_poliza: null, nota: null, intentos: 1, escrito_en: null, confirmado_por: null, confirmado_en: null });
+  const hora = () => '10:42';
+  const VAL: ValidacionSeleccionSinFacturaDto = {
+    ok: true, sucursal: '03', fecha: '2026-04-26', validado_en: '2026-12-05T16:42:00.000Z', listos: { tickets: 2, importe: 236.63 },
+    poliza: [], tabla_poliza: 'kdc22604', mes_pasado: true,
+    tickets: [
+      { caja: 1, folio: '1', documento: 'UD1001-1', total: 184.5, listo: true, reintento: false, motivo: null },
+      { caja: 1, folio: '2', documento: 'UD1001-2', total: 52.13, listo: true, reintento: true, motivo: null },
+      { caja: 1, folio: '3', documento: 'UD1001-3', total: 311.4, listo: false, reintento: false, motivo: 'Ya está en cola para convertirse' },
+    ],
+  };
+
+  it('se marca sólo lo que el servidor convertiría: convertible, simulación sin motivo, fuera de la conversión (o no se escribió)', () => {
+    expect(seleccionable(tk('1'))).toBe(true);
+    expect(seleccionable(tk('1', { conversion: conv('rechazado') }))).toBe(true);
+    expect(seleccionable(tk('1', { conversion: conv('en_duda') }))).toBe(true);
+    for (const e of ['pendiente', 'escribiendo', 'escrito', 'apagado'] as const) expect(seleccionable(tk('1', { conversion: conv(e) }))).toBe(false);
+    expect(seleccionable(tk('1', { clase: 'sin_costo', simulacion: null }))).toBe(false);
+    expect(seleccionable(tk('1', { clase: 'no_cuadra', simulacion: null }))).toBe(false);
+    expect(seleccionable(tk('1', { simulacion: { asientos: [], motivo: 'NO MEDIDO: …' } }))).toBe(false);
+    expect(seleccionable(tk('1', { simulacion: null }))).toBe(false);
+  });
+
+  it('una validación vale para SU selección: el orden no importa, una marca de más o de menos sí', () => {
+    expect(claveSeleccion([tk('2'), tk('1')])).toBe(claveSeleccion([tk('1'), tk('2'), tk('1')]));
+    expect(claveSeleccion([tk('1')])).not.toBe(claveSeleccion([tk('1'), tk('2')]));
+  });
+
+  it('la suma de lo marcado, a centavos y con impuestos', () => {
+    expect(sumaTickets([{ total: 0.1 }, { total: 0.2 }, { total: null }])).toEqual({ tickets: 3, importe: 0.3 });
+  });
+
+  it('la línea de la validación: qué falta, qué dijo, o que la selección cambió', () => {
+    expect(lineaDeValidacion(0, null, false, hora)).toMatchObject({ tono: 'info', texto: expect.stringMatching(/^Marca los tickets/) });
+    expect(lineaDeValidacion(3, null, false, hora)).toMatchObject({ tono: 'info', texto: expect.stringMatching(/^Valida los marcados antes de convertir/) });
+    expect(lineaDeValidacion(3, VAL, false, hora)).toEqual({ tono: 'aviso', texto: 'Cambiaste los marcados después de validar: vuelve a validar.' });
+    expect(lineaDeValidacion(3, VAL, true, hora)).toEqual({
+      tono: 'aviso', texto: 'Validado a las 10:42: 2 listos para convertir · $236.63 con impuestos · 1 no pasa (cada uno dice por qué en su renglón).',
+    });
+    const todos = { ...VAL, tickets: VAL.tickets.slice(0, 2) } as ValidacionSeleccionSinFacturaDto;
+    expect(lineaDeValidacion(2, todos, true, hora).tono).toBe('ok');
+    const ninguno = { ...VAL, listos: { tickets: 0, importe: 0 }, tickets: VAL.tickets.slice(2) } as ValidacionSeleccionSinFacturaDto;
+    expect(lineaDeValidacion(1, ninguno, true, hora).texto).toMatch(/ninguno de los marcados se puede convertir ahora · 1 no pasa/);
+    expect(lineaDeValidacion(1, { ok: false, motivo: 'La v1 sólo convierte 03' }, true, hora)).toEqual({ tono: 'aviso', texto: 'No se puede convertir: La v1 sólo convierte 03.' });
+  });
+
+  it('❌ convertir se enciende sólo con la validación vigente que dejó algo listo', () => {
+    expect(puedeConvertirSeleccion(VAL, true)).toBe(true);
+    expect(puedeConvertirSeleccion(VAL, false)).toBe(false);
+    expect(puedeConvertirSeleccion(null, true)).toBe(false);
+    expect(puedeConvertirSeleccion({ ok: false, motivo: 'x' }, true)).toBe(false);
+    expect(puedeConvertirSeleccion({ ...VAL, listos: { tickets: 0, importe: 0 } } as ValidacionSeleccionSinFacturaDto, true)).toBe(false);
+  });
+
+  it('la pregunta de convertir dice cuántos y cuánto de los listos, el mes de la póliza, y lo marcado que no se manda', () => {
+    const t = textoDeConvertir({ fecha: '2026-04-26', nombre: '8 Esquinas', mes_contable: '2026-04', tabla_poliza: 'kdc22604', mes_pasado: true },
+      VAL as Extract<ValidacionSeleccionSinFacturaDto, { ok: true }>, dmy);
+    expect(t).toContain('Se ponen en cola 2 tickets del 26/04/26 de 8 Esquinas, por $236.63 con impuestos');
+    expect(t).toContain('abril de 2026 (kdc22604), un mes que ya pasó');
+    expect(t.endsWith('1 marcado no pasó la validación y no se manda.')).toBe(true);
+  });
+
+  it('el botón de marcar todos, en singular y en plural, y para quitar', () => {
+    expect(textoMarcarTodos(1, false)).toBe('Marcar el que se puede convertir');
+    expect(textoMarcarTodos(957, false)).toBe('Marcar los 957 que se pueden convertir');
+    expect(textoMarcarTodos(957, true)).toBe('Quitar las marcas');
   });
 });

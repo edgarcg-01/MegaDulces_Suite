@@ -15,6 +15,21 @@
 - Ahora es **un solo directorio** (el que ya existía para la cobranza, que ganó el papel): lo que se escribe en la ficha, en Visitas, en Citas o en el aviso de pago es lo mismo y se ve en la ficha de Revisión, con el correo y los teléfonos de Kepler como referencia.
 - En Citas, al agendar con un proveedor, va propuesto su ejecutivo de la ficha **con su correo**, y la demás gente de la ficha queda a un clic; lo que se escribe con papel en la reunión se guarda en la ficha. «Eligió este» de Visitas lleva al ejecutivo con su correo de la ficha: la invitación le llega.
 - Internal: `GET /compras/proveedores/contactos/:codigo`, `PUT /compras/proveedores/contactos/:codigo/:papel`; migración `20261205092958` (el papel en `finance.supplier_collection_contacts`, la llave proveedor + papel, el ejecutivo de `commercial.supplier_executives` mudado; `contact_role` en los participantes de Citas). ⚠️ Aplicarla **justo antes de soltar**: con ella aplicada y el código viejo corriendo, «Avisar» de un pago con un contacto escrito falla hasta que despliega. Sin permisos nuevos.
+### Added — Finanzas › Deuda con proveedores › Estado de cuenta: las notas del SAT que Kepler no descontó, dentro del estado de cuenta (ECA.10.5 · 2026-12-05 · en código, sin soltar)
+- Pedido de Francisco: que la revisión de las notas del SAT sea parte del estado de cuenta del proveedor, no sólo una pestaña aparte.
+- Bajo cada factura abierta que el proveedor ya rebajó ante el SAT aparece la nota que Kepler no descontó, por cuánto (con impuestos) y qué hacer («descuéntala antes de pagar»). Medido: las 33 facturas abiertas con una nota así casan con el estado de cuenta, con el mismo saldo.
+- En los totales: lo que suman esas notas y el saldo si Kepler las descontara (una cuenta de la Suite, rotulada; el saldo de Kepler no cambia; resta el neto y dice lo que deja fuera). Al final, todas las notas del acreedor, también las de facturas ya pagadas (se cobran al proveedor), y lo que no se pudo confirmar.
+- Si el acreedor no tiene RFC en Kepler (263 de 723 con facturas en el año), la pantalla dice que sus notas no se pueden buscar, en vez de afirmar que no falta ninguna.
+- La nota se revisa y se marca desde el estado de cuenta con el MISMO panel de la pestaña «Notas del SAT»: marcar en cualquiera de las dos es lo mismo.
+- Internal: `GET /finance/sat-credit-notes/acreedor/:codigo` (sin permisos nuevos, sin migraciones); la factura de Kepler de cada nota trae su subtipo (`sub`); `NotaSatDetalleComponent` y `notas-sat.ui.ts` compartidos por las dos pantallas.
+
+
+### Fixed — Logística › Guías de entrega: las comisiones se suman, no se pegan (FCO.R.2 · 2026-12-05 · en código, sin soltar)
+- Los montos de la guía llegaban como texto y la pantalla los pegaba: la guía GUIA-2026-00011 (180.00 + 120.00 + 0.00) salía «180.00120.000.00» y el formato de moneda tronaba. Ahora dice **$300.00**, y el detalle del embarque, que tenía la misma suma, también.
+- La guía incompleta (sin chofer o sin horario: 8 de las 14 que hay) dice «sin calcular» e «Incompleta», no $0.00. La tarjeta «Comisiones de las guías completas» suma sólo esas (**$1,080.00** en prod) y dice de cuántas sale.
+- El buscador ya filtra (antes no hacía nada) y busca por folio y por nombre, sin acentos y en cualquier orden. Los nombres de la tripulación aparecen aunque los choferes lleguen después que las guías; si no se pueden leer, la celda dice «sin nombre» y hay un aviso con Reintentar, en vez de «—» como si la guía no tuviera a nadie.
+- Cargando, error y vacío se distinguen: un error ya no se pinta como «0 guías». El estado sale en español.
+- Internal: `GET /logistics/guides` y `GET /logistics/guides/:id` mandan `driver_commission`, `helper1_commission`, `helper2_commission` y `per_diem_total` como número (`guiaConMontos`); crear y editar no cambian. Sin migraciones ni permisos nuevos.
 
 ### Fixed — Logística › Dashboard: ya no publica $0 por lo que la Suite no ve (FCO.R.1 · 2026-12-04 · en código, sin soltar)
 - Medido en prod el 4-dic: la página de entrada de Logística publicaba margen, flete, volumen y costo en **$0**, porque la Suite nunca ha cerrado un embarque. En esos mismos 30 días Kepler registró 1,107 viajes.
@@ -23,6 +38,14 @@
 - Las tablas de unidades y embarques (aquí, en Reportes y en su PDF) leían campos que el servidor no manda: «Embarques», «Margen» y «Km» salían vacíos.
 - Internal: `GET /logistics/analytics/kpi-cards` agrega `coverage` y `kepler_trips` y manda `delta_pct: null` sin base; `pending-by-route` agrega `orders_linked_kepler`. Sin migraciones ni permisos nuevos.
 
+### Fixed — Logística › Flotilla › Nueva unidad: lo tecleado ya no se tira sin preguntar (FCO.R.3 · 2026-12-05 · en código, sin soltar)
+- Medido antes del arreglo, en la pantalla: con la placa tecleada, Esc, la X y «Cancelar» cerraban la ventana sin preguntar y al reabrirla la placa ya no estaba (3 de 3).
+- Ahora, si hay algo escrito, la X desaparece, Esc no cierra y «Cancelar» pregunta «¿Descartar? Se pierde lo que escribiste de la unidad.», con «Seguir editando» y «Descartar». Sin nada escrito (o si se escribió y se borró) cierra como siempre. Lo mismo al editar una unidad.
+- Dos clics en el mismo instante en «Crear» mandaban dos altas: la segunda volvía como «Ya existe vehicle con placa» junto a «Unidad creada». Ya sale una sola. (La base nunca guardó dos unidades: tiene la placa como única.)
+- En celular, el formulario de la unidad (y el de Personal) ya cabe en la ventana: medía 444 px contra 388 visibles y cinco campos quedaban fuera. En angosto va en una columna.
+- ⚠️ Caja General también cambia: el «¿Descartar?» compartido ([LE.6.34]) no detenía el Esc, y PrimeNG cerraba igual la ventana que se abrió limpia y después se llenó, porque conecta su atajo al abrir y no lo vuelve a revisar. Ahora, con algo capturado, el Esc pregunta también en sus doce ventanas de conteo (por el código; en pantalla se midió en Flotilla).
+- Internal: reusa `app-descartar-cambios` ([LE.6.34]), que ahora hace `stopImmediatePropagation()` cuando el Esc es suyo; `saveVehicle()` ignora el clic mientras guarda. Sin migraciones ni permisos nuevos.
+
 ### Added — Finanzas › Deuda con proveedores › Notas del SAT: las notas de crédito timbradas que Kepler no descontó (ECA.10 · 2026-12-04 · en código, sin soltar)
 - Pedido de Francisco: el proveedor timbra una nota de crédito, ContPAQi ya la tiene, pero si nadie la captura en Kepler la factura sigue debiendo el total y se paga completa.
 - La Suite sigue cada nota hasta SU factura (el CFDI de la nota dice qué factura rebaja), busca esa factura en Kepler y compara lo que el SAT rebajó contra lo que Kepler rebajó. Medido en 2026: **Kepler no tiene $1.41 M en 250 casos**; $101 mil siguen en facturas abiertas (todavía se pueden descontar antes de pagar).
@@ -30,6 +53,12 @@
 - Quien prepara pagos marca cada nota: capturada en Kepler, reclamada al proveedor o no aplica (con motivo). La marca anterior queda como historia.
 - El Estado de cuenta de acreedores abre un acreedor desde la URL (`?acreedor=<clave>`).
 - Internal: `GET /finance/sat-credit-notes`, `PUT|DELETE /finance/sat-credit-notes/:uuid/review`; migración `20261204140337` (`finance.sat_credit_note_reviews`, aplicar antes de soltar); sin permisos nuevos (`FINANCE_PAYMENTS_VER` ve, `FINANCE_PAYMENTS_GESTIONAR` marca).
+### Added — Compras › Inventario: el detector del costo dañado en Kepler y su arreglo sugerido (PQ.112.9 · 2026-12-05 · en código, sin soltar)
+- Pedido de Francisco: encontrar los movimientos capturados con unidades o precios erróneos por cómo dispararon el costo promedio contra el estándar, y sugerir el arreglo.
+- `analytics.v_kardex_entry_cost_anomaly`: cada entrada anómala con su patrón (caja contada como unidad base, precio de caja en unidad base, unidad menor contada como base, fuera de rango) y el promedio antes y después; sólo «caja contada como unidad base» trae la cantidad y el costo corregidos. Hoy: 426 desde el 1-sep.
+- `analytics.v_kepler_cost_repair`: cada plaza × producto con daño hoy y el arreglo en dos pasos (poner en cero al promedio vigente; cargar la existencia meta al costo de referencia). Hoy: 857, de las que 88 tienen arreglo calculable ($6.1 M de efecto); las demás piden conteo, porque sin él no se sabe si está mal la cantidad o el costo.
+- Medido: Kepler valúa las salidas a valor / existencia (1,634 de 1,654), no a `c16`, que es la última entrada; y 23 productos traen un costo pegado en su ficha desde el 2 y 3-dic, así que cada entrada se juzga contra la ficha del día y la de hoy, y sólo es anómala si ninguna la da por sana.
+- Internal: migración `20261205090001` (sólo vistas; aplicar antes de soltar) y `test-newdb-pq1129-costo-danado.js` (24/24 contra Postgres real, con la conversión real de knex y cinco mutantes de código). No escribe en Kepler: eso es DR11, de Edgar.
 ### Changed — Finanzas › Cartera › Por autorizar: el tope de cuántos pedidos al día deja de frenar el automático (GP.A.1d · D-A16 · 2026-12-04 · en código, sin soltar)
 - Lo pedido por Edgar, preguntado qué número ponerle al tope de dos sucursales: **«no hay tope mientras haya saldo disponible»**. El tope de pedidos por día deja de ser requisito para que la regla autorice sola; si alguien configura un número, se sigue respetando.
 - **Por qué importaba:** el tope estaba sin poner en ocho de las nueve sucursales, y sin él la regla no autorizaba **nada** en ninguna parte. De seiscientas sesenta decisiones de los últimos treinta días, **ninguna** fue automática, y las seiscientas treinta y ocho veces que la regla se frenó por el carril fueron todas por la misma razón: no había tope.

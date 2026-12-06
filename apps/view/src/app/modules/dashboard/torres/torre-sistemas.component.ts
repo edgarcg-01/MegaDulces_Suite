@@ -71,7 +71,10 @@ import { TorresService } from './torres.service';
               <span class="meta">primero lo que hay que mirar</span>
             </div>
             <div class="dt-scope tabla">
-              <p-table [value]="d.servidores" styleClass="surf-table surf-table--plain dt-stack" [tableStyle]="{ 'min-width': '52rem' }">
+              <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+                   styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). Las celdas de dos piezas van en
+                   UN elemento (apilada, la celda es flex) y el botón con .dt-actions (al final, a 44 px). -->
+              <p-table [value]="d.servidores" class="dt-stack dt-aire" styleClass="surf-table surf-table--plain" [tableStyle]="{ 'min-width': '52rem' }">
                 <ng-template #header>
                   <tr>
                     <th>Sucursal</th>
@@ -87,23 +90,23 @@ import { TorresService } from './torres.service';
                   <tr [class.sel]="seleccion()?.codigo === s.codigo">
                     <td class="dt-id nombre" role="cell">{{ s.nombre }}</td>
                     <td role="cell" data-label="Servidor"><app-torre-estado [estado]="s.estado" [texto]="s.texto_estado" /></td>
-                    <td role="cell" data-label="Réplica a md">
+                    <td role="cell" data-label="Réplica a md"><div>
                       @if (s.replica_s != null) { <span class="mono">{{ s.replica_s }} s</span> } @else { <span class="nm">no medido</span> }
                       @if (s.errores_replica) { <span class="linea2">{{ s.errores_replica }} error(es) de réplica acumulados</span> }
-                    </td>
+                    </div></td>
                     <td role="cell" data-label="Disco retenido">
                       @if (s.disco_retenido_bytes != null) { <span class="mono">{{ tam(s.disco_retenido_bytes) }}</span> } @else { <span class="nm">no medido</span> }
                     </td>
                     <td role="cell" data-label="Horario de hoy">
                       @if (s.abre && s.cierra) { <span class="mono">{{ s.abre }} – {{ s.cierra }}</span> } @else { <span class="nm">sin venta al público</span> }
                     </td>
-                    <td role="cell" data-label="Caídas · 30 días" class="num">
+                    <td role="cell" data-label="Caídas · 30 días" class="num"><div>
                       @if (s.caidas_30d != null) {
                         <span class="mono fuerte">{{ s.caidas_30d }}</span>
                         <span class="linea2">la más larga {{ dur(s.caida_mas_larga_min) }}</span>
                       } @else { <span class="nm">no medido</span> }
-                    </td>
-                    <td role="cell" class="acc">
+                    </div></td>
+                    <td role="cell" class="acc dt-actions">
                       <button type="button" class="btn-icono" [attr.aria-label]="'Ver detalle de ' + s.nombre" (click)="abrir(s)">
                         <i class="pi pi-angle-right" aria-hidden="true"></i>
                       </button>

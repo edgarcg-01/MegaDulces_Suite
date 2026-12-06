@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { RequireAuthGuard, RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
+import { RequireAuthGuard, RolesGuard, RequireAnyPermission, RequirePermissions, Permission } from '@megadulces/platform-core';
 import type {
   PresaleCandidatesResponse,
   PresaleCustomerBranchKeyRequest,
@@ -33,7 +33,7 @@ export class PresaleControlController {
   constructor(private readonly svc: PresaleControlService) {}
 
   @Get()
-  @RequirePermissions(Permission.ALMACEN_PEDIDOS_VER)
+  @RequireAnyPermission(Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_PEDIDOS_PREVENTA_VER)
   @ApiOperation({
     summary:
       'Pedidos de preventa vivos (confirmados) + cerrados de los últimos closed_days días (default 7), con etapa derivada, semáforo contra la fecha de entrega, documento de Kepler ligado y documentos posibles. Recorte por sucursal con el alcance del usuario.',
@@ -61,14 +61,14 @@ export class PresaleControlController {
   }
 
   @Get(':id')
-  @RequirePermissions(Permission.ALMACEN_PEDIDOS_VER)
+  @RequireAnyPermission(Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_PEDIDOS_PREVENTA_VER)
   @ApiOperation({ summary: 'Un pedido de preventa: recorrido, historial de ligas y pedido contra documento renglón por renglón.' })
   detail(@Param('id') id: string, @Query() query: Record<string, unknown>): Promise<PresaleDetail> {
     return this.svc.detail(id, query);
   }
 
   @Get(':id/candidates')
-  @RequirePermissions(Permission.ALMACEN_PEDIDOS_VER)
+  @RequireAnyPermission(Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_PEDIDOS_PREVENTA_VER)
   @ApiOperation({
     summary:
       'Documentos de Kepler del cliente (misma sucursal, desde la captura) que podrían ser el cobro del pedido, ordenados por productos en común. Los ligados a otro pedido vienen marcados.',

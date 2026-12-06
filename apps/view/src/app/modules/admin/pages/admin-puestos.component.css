@@ -15,6 +15,9 @@
 .ax-table td { font-size: var(--fs-sm); }
 .ax-sticky { position: sticky; left: 0; z-index: 1; background: var(--card-bg); }
 .ax-row { cursor: pointer; height: var(--row-h-lg); }
+/* [UIM.8] Apilada, el renglón es un flex en columna: esa altura fija apretaba sus siete celdas en 48 px y se encimaban
+   con el renglón de abajo (medido con datos reales, a 390 px). En la rejilla la altura de un renglón es un mínimo. */
+@container densetable (max-width: 34rem) { .ax-row { height: auto; } }
 .ax-row:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
 .ax-row-sel, .ax-row-sel .ax-sticky { background: var(--table-row-selected-bg); }
 .ax-r { text-align: right; font-variant-numeric: tabular-nums; }

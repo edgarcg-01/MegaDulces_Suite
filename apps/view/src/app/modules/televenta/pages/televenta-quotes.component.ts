@@ -180,9 +180,13 @@ const FILTERS: Array<{ key: string; label: string; status: string }> = [
                  definida, y dentro de un contenedor de bloque normal el cuerpo colapsa a 0 px.
                  Medido en el navegador: la tabla existía en el DOM, el pie decía "Mostrando 1 de 1"
                  y no se pintaba UNA sola fila. El scroll horizontal lo da el contenedor. -->
+            <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+                 styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). Las celdas de varias piezas
+                 van en UN elemento: apilada, la celda es flex y sin envoltura cada pieza se reparte como columna aparte. -->
             <p-table
               [value]="rows()"
-              styleClass="p-datatable-sm dt-stack"
+              class="dt-stack dt-aire"
+              styleClass="p-datatable-sm"
               [tableStyle]="{ 'min-width': '60rem' }"
             >
               <ng-template #header>
@@ -208,7 +212,7 @@ const FILTERS: Array<{ key: string; label: string; status: string }> = [
                     (keydown.enter)="abrir(q.id)" (keydown.space)="abrir(q.id)"
                     [attr.aria-label]="'Abrir la cotización ' + q.code">
                   <td role="cell" data-label="Fecha" class="nowrap">{{ fecha(q.quote_date) }}</td>
-                  <td class="mono dt-id" role="cell">
+                  <td class="mono dt-id" role="cell"><div>
                     {{ q.code }}
                     @if (q.order_code) {
                       <span class="lineage" [title]="'Convertida en el pedido ' + q.order_code">
@@ -221,8 +225,8 @@ const FILTERS: Array<{ key: string; label: string; status: string }> = [
                         → Kepler {{ q.kepler_folio }}
                       </span>
                     }
-                  </td>
-                  <td role="cell" data-label="Cliente">
+                  </div></td>
+                  <td role="cell" data-label="Cliente"><div>
                     <span class="recipient">{{ q.recipient_name }}</span>
                     @if (q.customer_code) {
                       <span class="cust-code">{{ q.customer_code }}</span>
@@ -230,16 +234,16 @@ const FILTERS: Array<{ key: string; label: string; status: string }> = [
                       <!-- Sin cliente registrado: la cotización nació antes que el alta. -->
                       <span class="cust-code prospect">Prospecto</span>
                     }
-                  </td>
+                  </div></td>
                   <td role="cell" data-label="Sucursal" class="nowrap">{{ q.source_branch ? (q.source_branch | sucursal) : '—' }}</td>
                   <td role="cell" data-label="Estado">
                     <p-tag [value]="statusLabel(q.status)" [severity]="statusSeverity(q.status)"></p-tag>
                   </td>
-                  <td role="cell" data-label="Vigencia">
+                  <td role="cell" data-label="Vigencia"><div>
                     <span [class.overdue]="isOverdue(q)">{{ fecha(q.valid_until) }}</span>
                     <span class="days">{{ expiryHint(q) }}</span>
-                  </td>
-                  <td class="num dt-num" role="cell" data-label="Renglones">
+                  </div></td>
+                  <td class="num dt-num" role="cell" data-label="Renglones"><div>
                     {{ q.line_count }}
                     @if (q.unmatched_count > 0) {
                       <!-- Lo que el cliente pidió y no casó con el catálogo. Es demanda que
@@ -248,14 +252,14 @@ const FILTERS: Array<{ key: string; label: string; status: string }> = [
                         {{ q.unmatched_count }} sin casar
                       </span>
                     }
-                  </td>
+                  </div></td>
                   <td class="num dt-num" role="cell" data-label="Total">{{ q.total | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
-                  <td class="muted" role="cell" data-label="Cotizó">
+                  <td class="muted" role="cell" data-label="Cotizó"><div>
                     {{ q.created_by_name || q.created_by_username || '—' }}
                     @if (q.salesperson_name) {
                       <span class="days">Vendedor: {{ q.salesperson_name }}</span>
                     }
-                  </td>
+                  </div></td>
                 </tr>
               </ng-template>
             </p-table>

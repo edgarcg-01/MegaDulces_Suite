@@ -131,7 +131,9 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                       [emptyCta]="filtered() ? 'Limpiar filtros' : null"
                       emptyCtaIcon="pi pi-filter-slash"
                       (retry)="reload()" (cta)="clearFilters()" class="dt-scope">
-        <p-table [value]="rows()" [scrollable]="true" scrollHeight="flex" styleClass="p-datatable-sm rc-table dt-stack"
+        <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+             styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). -->
+        <p-table [value]="rows()" [scrollable]="true" scrollHeight="flex" class="dt-stack dt-aire" styleClass="p-datatable-sm rc-table"
                  [rowHover]="true" dataKey="id" [tableStyle]="{ 'min-width': '62rem' }">
           <ng-template #header>
             <tr>
@@ -164,13 +166,14 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
               <td class="rc-name" role="cell" data-label="Producto">{{ c.product_name || '—' }}</td>
               <td class="rc-r rc-muted dt-num" role="cell" data-label="Esperado">{{ c.expected_qty | number:'1.0-2' }}</td>
               <td class="rc-r rc-muted dt-num" role="cell" data-label="Llegó">{{ c.received_qty | number:'1.0-2' }}</td>
-              <td class="rc-r rc-strong dt-num" role="cell" data-label="Reclamado">
+              <!-- [UIM.8] En UN elemento: apilada, la celda es flex y la unidad se repartía como columna aparte. -->
+              <td class="rc-r rc-strong dt-num" role="cell" data-label="Reclamado"><span>
                 @if (c.qty_claimed === null) {
                   <span class="rc-todo" title="Falta capturar cuánto">capturar</span>
                 } @else {
                   {{ c.qty_claimed | number:'1.0-2' }}<span class="rc-unit">{{ unidad(c) }}</span>
                 }
-              </td>
+              </span></td>
               <td class="rc-r dt-num" role="cell" data-label="Monto est.">
                 @if (c.amount === null) { <span class="rc-none" title="El documento no trae costo de ese renglón">sin costo</span> }
                 @else { {{ money(c.amount) }} }

@@ -2,13 +2,14 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import type { Knex } from 'knex';
 import { TenantCacheService, TenantContextService, TenantKnexService, todayMx } from '@megadulces/platform-core';
 import {
-  NOTA_SAT_REVISION_ESTADOS, type NotaSatRevision, type NotaSatRevisionBody, type NotaSatRevisionEstado, type NotasSatResponse,
+  NOTA_SAT_REVISION_ESTADOS, type NotaSatRevision, type NotaSatRevisionBody, type NotaSatRevisionEstado, type NotasSatDeAcreedorResponse,
+  type NotasSatResponse,
 } from '@megadulces/contracts';
 import { normaFiscalDelCfdi, type CfdiParaNorma } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 import { sqlDiaDelCfdi } from '../shared/dia-del-cfdi.sql';
 import { NOTAS_TROZO_RELACIONES_SQL } from '../goods-receipt-proofs/goods-receipt-expediente.service';
 import {
-  VENTANA_FACTURA, VENTANA_NOTA, aplicarRevisiones, clasificarNotasSat,
+  VENTANA_FACTURA, VENTANA_NOTA, aplicarRevisiones, clasificarNotasSat, notasDeAcreedor,
   type FacturaCfdiCruda, type FacturaKeplerCruda, type NotaKeplerCruda, type NotaSatCruda, type RfcAcreedorCrudo,
 } from './notas-sat.engine';
 
@@ -34,6 +35,18 @@ const TABLA = 'finance.sat_credit_note_reviews';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** D-NS3: por defecto, un año de timbrado; nunca antes de 2025. */
 const DIAS_POR_DEFECTO = 365;
+/** Claves de acreedor de Kepler: la misma regla que el estado de cuenta (`CODIGO` de `creditor-statements.service`). */
+const CODIGO = /^[A-Za-z0-9.-]{1,20}$/;
+/**
+ * `[ECA.10.5]` Los RFC de UNA clave, con la misma regla que `SQL_RFC` (el resuelto y el crudo limpio): con ellos se buscan
+ * sus notas. Medido en prod el 2026-12-05: 130–215 ms por clave.
+ */
+const SQL_RFC_DE_CLAVE = `
+SELECT DISTINCT r AS rfc FROM (
+  SELECT upper(rfc) AS r FROM analytics.v_supplier_rfc WHERE proveedor_code = ? AND rfc IS NOT NULL
+  UNION ALL
+  SELECT upper(regexp_replace(rfc_crudo, '[^A-Za-z0-9&Ññ]', '', 'g')) FROM analytics.v_supplier_rfc WHERE proveedor_code = ? AND rfc_crudo IS NOT NULL) x
+ WHERE r <> '' ORDER BY 1`;
 const DESDE_MINIMO = '2025-01-01';
 
 const SQL_NOTAS = `
@@ -104,7 +117,7 @@ ap AS (
      AND ${NO_CANCELADO('f', 'D')}
    GROUP BY 1, 2, 3, 4, 5, 6
 )
-SELECT e.sucursal, e.acreedor, e.c4::int AS tipo, e.folio, to_char(e.fecha, 'YYYY-MM-DD') AS fecha, e.referencia, e.importe,
+SELECT e.sucursal, e.acreedor, e.c4::int AS tipo, e.c5::int AS sub, e.folio, to_char(e.fecha, 'YYYY-MM-DD') AS fecha, e.referencia, e.importe,
        coalesce(ap.notas, 0)::float8 AS notas, coalesce(ap.dinero, 0)::float8 AS dinero, coalesce(ap.otros, 0)::float8 AS otros
   FROM e
   LEFT JOIN ap ON ap.sucursal = e.sucursal AND ap.c1 = e.c1 AND ap.c2 = e.c2 AND ap.c7 = e.c4 AND ap.c8 = e.c5 AND ap.c9 = e.c6
@@ -134,18 +147,46 @@ export class NotasSatService {
   ) {}
 
   /**
+   * `[ECA.10.5]` La lectura cara que está EN CURSO, por tenant y llave: si el caché venció y llegan varias pantallas a la
+   * vez (cinco acreedores abiertos seguidos en el estado de cuenta), esperan la MISMA lectura en vez de lanzar cinco de 2
+   * a 27 s contra el ODS (revisión del PR: `TenantCacheService.getOrSet` no las junta).
+   */
+  private readonly enCurso = new Map<string, Promise<NotasSatResponse>>();
+
+  /**
    * `GET /finance/sat-credit-notes` — las notas del SAT contra Kepler desde `desde` (AAAA-MM-DD). `releer` (el botón
    * «Volver a leer») tira la lectura guardada y vuelve a leer Kepler y el SAT; sin él, se sirve la de hasta 3 minutos.
    */
   async leer(desde?: string, releer = false): Promise<NotasSatResponse> {
-    this.tenantCtx.requireTenantId();
+    const tenant = this.tenantCtx.requireTenantId();
     const hoy = todayMx();
     const d = this.desde(desde, hoy);
     const llave = `eca10:notas-sat:${d}:${hoy}`;
     if (releer) await this.cache.invalidate(llave);
-    const clasificado = await this.cache.getOrSet(llave, CACHE_MS, () => this.clasificar(d, hoy));
+    const enCurso = `${tenant}|${llave}`;
+    let lectura = this.enCurso.get(enCurso);
+    if (!lectura) {
+      lectura = this.cache.getOrSet(llave, CACHE_MS, () => this.clasificar(d, hoy)).finally(() => this.enCurso.delete(enCurso));
+      this.enCurso.set(enCurso, lectura);
+    }
+    const clasificado = await lectura;
     const revisiones = await this.tk.run((trx) => this.revisiones(trx));
     return aplicarRevisiones(clasificado, revisiones);
+  }
+
+  /**
+   * `[ECA.10.5]` `GET /finance/sat-credit-notes/acreedor/:codigo` — las notas de UN acreedor, para su estado de cuenta.
+   * La misma lectura guardada (3 min) y la misma marca viva que la pestaña, filtradas: no hay un segundo motor. Ni
+   * «Actualizar» del estado de cuenta tira la lectura guardada: releer cuesta de 2 a 27 s a todos (anexo §7.3).
+   */
+  async leerDeAcreedor(codigoIn: string): Promise<NotasSatDeAcreedorResponse> {
+    const codigo = String(codigoIn ?? '').trim();
+    if (!CODIGO.test(codigo)) throw new BadRequestException('Clave de acreedor no válida.');
+    const [r, rfcs] = await Promise.all([
+      this.leer(),
+      this.tk.run(async (trx) => ((await trx.raw(SQL_RFC_DE_CLAVE, [codigo, codigo])).rows as { rfc: string }[]).map((x) => x.rfc)),
+    ]);
+    return notasDeAcreedor(r, codigo, rfcs);
   }
 
   /** La lectura cara: notas, facturas, RFC y Kepler, clasificados SIN las marcas (que se sobreponen al leer). */

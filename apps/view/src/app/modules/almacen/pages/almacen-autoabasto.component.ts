@@ -539,8 +539,12 @@ type DestinoEnvio = 'sucursal' | 'compras';
                   · {{ tc.valor == null ? '—' : (tc.valor | currency:'MXN':'symbol-narrow':'1.0-0') }}
                 </span>
               </div>
+              <!-- [UIM.8] dt-stack va en class (p-table de PrimeNG 22 no tiene styleClass y esta tabla nunca apiló), y el
+                   .dt-scope que faltaba: sin un contenedor que medir, la consulta de dense-table.css no aplica. Lo que queda
+                   en styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). -->
+              <div class="dt-scope">
               <p-table [value]="tabla(g, cl)" dataKey="product_id" [scrollable]="true"
-                       styleClass="p-datatable-sm dt-stack surf-table surf-table--plain surf-table--frozen-first">
+                       class="dt-stack dt-aire" styleClass="p-datatable-sm surf-table surf-table--plain surf-table--frozen-first">
                 <ng-template #header>
                   <tr>
                     <th class="ab-c-sku">Producto</th>
@@ -557,26 +561,28 @@ type DestinoEnvio = 'sucursal' | 'compras';
                 <ng-template #body let-l>
                   @let c = cantidad(l);
                   <tr [class.ab-cubierto]="!c" [class.ab-ajustada]="c !== l.a_pedir.cantidad">
-                    <td class="ab-c-sku" data-label="Producto">
+                    <!-- [UIM.8] role="cell" en cada celda (el rol implícito se pierde al apilar) y las celdas de varias piezas
+                         en UN elemento: apilada, la celda es flex y sin envoltura cada pieza se reparte como columna aparte. -->
+                    <td class="ab-c-sku" data-label="Producto" role="cell"><div>
                       <span class="ab-sku">{{ l.sku }}</span>
                       <span class="ab-name">{{ l.nombre }}</span>
-                    </td>
-                    <td class="comm-num" data-label="Venta 30 d">
+                    </div></td>
+                    <td class="comm-num" data-label="Venta 30 d" role="cell">
                       <!-- [AB.41] El mismo globo de venta por mes que /compras/pedido. -->
                       <button type="button" class="ab-link ab-vm" (click)="abrirVentaMes($event, l, vmPop)"
                               [attr.aria-label]="'Venta por mes de ' + l.nombre" pTooltip="Ver la venta por mes" tooltipPosition="top">
                         {{ l.venta_30d == null ? '—' : qty(l.venta_30d) }} <i class="pi pi-chart-bar" aria-hidden="true"></i>
                       </button>
                     </td>
-                    <td class="comm-num" data-label="Existencia">
+                    <td class="comm-num" data-label="Existencia" role="cell"><div>
                       {{ qty(l.existencia) }}
                       @if (l.diagnostico; as dg) {
                         <span class="ab-dg">mín {{ qty(dg.min_stock) }} · reorden {{ qty(dg.reorder_point) }} · máx {{ qty(dg.max_stock) }}</span>
                       }
-                    </td>
-                    <td class="comm-num" data-label="Ya viene" [pTooltip]="yaVieneTitle(l)" tooltipPosition="top">{{ yaViene(l) > 0 ? qty(yaViene(l)) : '—' }}</td>
-                    <td class="comm-num ab-why" data-label="Falta neta" [pTooltip]="faltaNetaPorQue(l, medidos())" tooltipPosition="top">{{ qty(l.falta_neta) }}</td>
-                    <td class="comm-num ab-c-pedir" data-label="A pedir" [pTooltip]="porQueAPedir(l)" tooltipPosition="left">
+                    </div></td>
+                    <td class="comm-num" data-label="Ya viene" role="cell" [pTooltip]="yaVieneTitle(l)" tooltipPosition="top">{{ yaViene(l) > 0 ? qty(yaViene(l)) : '—' }}</td>
+                    <td class="comm-num ab-why" data-label="Falta neta" role="cell" [pTooltip]="faltaNetaPorQue(l, medidos())" tooltipPosition="top">{{ qty(l.falta_neta) }}</td>
+                    <td class="comm-num ab-c-pedir" data-label="A pedir" role="cell" [pTooltip]="porQueAPedir(l)" tooltipPosition="left"><div>
                       @if (editable(l)) {
                         <span class="ab-step">
                           <button type="button" class="ab-stepbtn" (click)="mover(g, l, -1)" [disabled]="!c" tabindex="-1"
@@ -605,13 +611,13 @@ type DestinoEnvio = 'sucursal' | 'compras';
                       @if (st?.guardando) { <span class="ab-save ab-dim">guardando…</span> }
                       @else if (st?.error) { <span class="ab-save ab-err" [pTooltip]="st.error">no se guardó</span> }
                       @else if (st?.guardado) { <span class="ab-save ab-okc">guardado</span> }
-                    </td>
-                    <td class="comm-num" data-label="Valor">{{ valor(l) == null ? '—' : (valor(l) | currency:'MXN':'symbol-narrow':'1.0-0') }}</td>
-                    <td data-label="Estado">
+                    </div></td>
+                    <td class="comm-num" data-label="Valor" role="cell">{{ valor(l) == null ? '—' : (valor(l) | currency:'MXN':'symbol-narrow':'1.0-0') }}</td>
+                    <td data-label="Estado" role="cell">
                       <p-tag [value]="etiquetaEstado(l.estado)" [severity]="severidadEstado(l.estado)"
                              [pTooltip]="estadoPorQue(l)" tooltipPosition="left" />
                     </td>
-                    <td class="ab-flags" data-label="Avisos">
+                    <td class="ab-flags" data-label="Avisos" role="cell"><div>
                       <span class="ab-chip">{{ posicion(l.posicion) }}</span>
                       @if (fueraDelPedido(l); as fp) {
                         <span class="ab-chip">{{ fp }}</span>
@@ -643,7 +649,7 @@ type DestinoEnvio = 'sucursal' | 'compras';
                       @if (l.a_pedir.regla === 'sin_escalera') {
                         <span class="ab-chip" pTooltip="Kepler no trae su escalera de unidades: la cantidad no se redondeó y no se puede ajustar." tooltipPosition="left">Sin unidad</span>
                       }
-                    </td>
+                    </div></td>
                   </tr>
                   @if (pideMotivo(l)) {
                     <tr class="ab-motivo-row">
@@ -658,6 +664,7 @@ type DestinoEnvio = 'sucursal' | 'compras';
                   }
                 </ng-template>
               </p-table>
+              </div>
               @if (vis.length > visiblesTabla && !expandidas().has(llaveTabla(g, cl))) {
                 <button type="button" class="ab-link ab-mas" (click)="expandir(g, cl)">
                   Se ven {{ visiblesTabla }} de {{ vis.length }} · Ver los {{ vis.length }}
@@ -823,6 +830,8 @@ type DestinoEnvio = 'sucursal' | 'compras';
     .ab-name { display: block; color: var(--text-main); }
     /* Terciario: lo que explica la posición. */
     .ab-dg { display: block; font-size: var(--fs-micro); color: var(--text-muted); white-space: nowrap; }
+    /* [UIM.8] Apilada, «mín · reorden · máx» puede partirse: sin partirse se salía 18 px de la celda en el celular. */
+    @container densetable (max-width: 34rem) { .ab-dg { white-space: normal; } }
     .ab-cubierto td { color: var(--text-muted); }
     .ab-ajustada td.ab-c-pedir { background: var(--overlay-hover); }
 

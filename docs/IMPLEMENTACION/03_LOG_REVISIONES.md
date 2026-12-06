@@ -934,6 +934,42 @@
   en Citas el campo nuevo cortaba los que ya estaban («ana.ejecutiva@exam…»). Al agregar un campo a un renglón, se mide que
   lo de antes se siga leyendo completo. Y el arreglo trajo su defecto: `> *` con `min-width: 0` le ganó a la regla táctil
   (el atributo del encapsulado de Angular le sube el peso) y el ✕ quedó en 28 px.
+## 2026-12-05 — `[UIM.8]` Las 17 tablas que se declaraban apiladas y nunca lo hicieron
+
+**Pedido:** Francisco, *«arregla las 17 tablas con dt-stack en styleClass»*. Las encontró RE.97: en PrimeNG 22 el
+`p-table` no tiene `styleClass`, así que `dt-stack` nunca llegó al DOM en 17 tablas de 16 pantallas (Administración,
+Almacén, Comercial, Compras, Torres, Finanzas, Televenta, Tienda). Cinco eran de las diez que `[UIM.2]` dio por apiladas.
+
+**Qué cambió:**
+- `dt-stack` pasa a `class` en las 17. **Sólo esa clase**: lo demás que llevaba `styleClass` sigue sin aplicarse, para
+  que en escritorio no cambie nada (es la deuda de las 290 tablas, aparte).
+- Lo que el apilado esconde se repone: totales (Wincaja, OC abiertas, Ingresos; en Existencia sólo las cajas del
+  almacén, lo demás ya está en su franja), orden (Existencia, OC abiertas), y la tabla del desglose de Ingresos con
+  `thead` y rótulos. Autoabasto recibe el `.dt-scope` que le faltaba. Las celdas de varias piezas van envueltas.
+- Las piezas comunes viven en `dense-table.css`: `.dt-orden`, `.dt-totales`, `.dt-aire`, la letra del rótulo, el valor
+  de varias líneas a la derecha y la fila de acciones vacía que no deja hueco. RE.97 las usa también; así su hoja de
+  estilos baja de 35.23 a 33.84 kB y su CI vuelve a pasar el tope de 34.
+- `check:tables` rechaza `dt-stack` en el `styleClass` de un `<p-table>`, rojo siempre (sus propios casos de prueba
+  enseñaban ese patrón como el correcto).
+
+**Pruebas:** con datos reales (build local, lecturas de la API de producción, sesión de Francisco; toda escritura
+bloqueada): 271 tablas × perfil, 1,445 ✓ / 0 ✗ en escritorio, Fold 7, celular y celular oscuro; el build anterior da
+55 ✗ (la tabla declara `dt-stack` y no lo recibe); 9 mutantes en rojo.
+
+**Lecciones:**
+- ⭐ **Una compuerta que busca una palabra certifica una intención.** 17 tablas «apiladas» con el CI en verde durante
+  semanas, y la prueba negativa de la propia compuerta usaba el patrón roto como ejemplo bueno.
+- ⭐ **La captura volvió a encontrar lo que la medición no**, ahora con datos reales: una altura fija de renglón que
+  encimaba siete celdas en 48 px, una columna de identidad que conservaba su ancho de rejilla, una línea que se salía
+  18 px, un valor a media línea y renglones pegados a la orilla. Cada uno quedó con su medición y su rojo contra el
+  build que lo tenía; y dos mediciones nuevas salieron verdes donde no debían hasta afinarlas (contaban la caja en vez
+  del texto; contaban hijos del DOM en vez de lo que la celda reparte).
+- ⚠️ **El build de desarrollo no aplica los presupuestos de estilos**: RE.97 pasó todas sus pruebas y su CI quedó rojo
+  por 1.23 kB. Cuando un cambio agrega CSS a un componente grande, se mide con un build de producción.
+- ⚠️ **Al elegir almacén, Autoabasto escribe** (`POST /commercial/autoabasto/pedido/abrir`): la prueba con datos reales
+  lo bloqueó, así que ese camino quedó sin ejercer. Un arnés que lee prod tiene que bloquear toda escritura por defecto.
+- ⚠️ El `main` de ese momento (`fb09b6da2`, CG.149) no compilaba (`de_la_suite` no está en su tipo): la medición se
+  hizo sobre `9a40e4c50`, sin diferencias en los archivos del cambio.
 
 ## 2026-12-05 — `[CB.100]` Estados de cuenta acepta el histórico .xlsx de BBVA
 
@@ -978,6 +1014,45 @@ un `!important` de más: el color de la celda gana por especificidad sin él; se
 —`z-index: 1`— salió **verde**. No le creí al verde: esta pantalla sube su encabezado a 2; con el 1 que trae PrimeNG la
 celda se le encima (2,098 píxeles). Un mutante que no muerde puede estar midiendo una pantalla que no es el caso general:
 antes de quitar la regla, se repitió en el caso que la justificaba.
+## 2026-12-05 — `[RE.97]` La lista de Revisión de facturas, apilada en el celular
+
+**Pedido:** Francisco, *«pasa la lista de revisión de facturas a dt-stack»*. Es lo que `[AUD-UI.2]` dejó dicho: con la
+columna fija opaca ya no se transparentaba nada, pero «Acciones» seguía ocupando casi la mitad del celular.
+
+**Lo que se encontró antes de empezar:** la lista nunca tuvo sus clases. Las pasaba por `styleClass`, que el `p-table`
+de PrimeNG 22 no tiene (addendum del 2026-11-25 en `AUDITORIA_BASE_INICIAL.md`), así que ni `.cb-table` llegaba al DOM.
+Para ponerle `dt-stack` había que pasar a `class`; se activaron sólo `cb-table` y `dt-stack`. `surf-table`,
+`surf-table--sticky` y `p-datatable-sm` quedan fuera a propósito: nunca se aplicaron, sus hermanas las pasan por el
+mismo atributo muerto, y prenderlas aquí cambiaría densidad y hover de esta lista sola.
+
+**Qué cambió (sólo `compras-entradas.component.ts`):**
+- Apilada en el celular: cada celda con su rótulo (`data-label`, el mismo texto del encabezado) y `role="cell"`; el
+  proveedor arriba como identidad; la fila de botones al final, a 44 px.
+- Lo que el apilado esconde se repone en otro lugar, nunca se pierde: el orden (vivía en el encabezado) en una barra
+  «Ordenar»; los totales de todo lo filtrado (vivían en el pie) en una tira; la explicación del subtotal del renglón
+  desplegado (vivía en el pie de su tabla) en una línea debajo.
+- Un solo desplazamiento: la caja de 62vh se suelta al apilar con una variable en `scrollHeight`, sin `!important` y
+  sin JS. En la rejilla, 62vh como antes.
+- En escritorio, las cifras quedan a la derecha y monoespaciadas, como `.cb-table` siempre debió dejarlas.
+- `compras-entradas.component.ts` sale de `DEUDA_COLUMNAS`.
+
+**Pruebas:** visual 107 ✓ / 0 ✗ en los tres perfiles y en oscuro; el build anterior da 54 ✗; 6 mutantes en rojo;
+vitest de la pantalla 23/23.
+
+**Lecciones:**
+- ⭐ **La captura encontró dos defectos que 99 mediciones en verde no veían**: un nombre de producto de tres líneas
+  encimado 19 px sobre «SKU» (`.surf-table--plain.is-dense` fija la altura de la celda y, apilada, la celda es flex)
+  y una cifra del pie partida en dos líneas. A cada uno se le escribió su medición y se vio su rojo contra el build
+  que lo tenía. Mirar la captura no es opcional, aunque todo dé verde.
+- ⚠️ **Con el encapsulado de Angular, una regla de componente sobre el `tbody` de un `p-table` no aplica nunca**: el
+  `tbody` lo pinta PrimeNG y no lleva el atributo de este componente. Las reglas van sobre clases de la propia
+  plantilla (`.cb-fila`, `.cb-exp`).
+- ⚠️ **`querySelectorAll('tbody tr')` desde una tabla anidada también devuelve su encabezado**, porque el `tbody` de
+  la lista lo envuelve: el instrumento usa `:scope > tbody > tr`.
+- El build del árbol compartido no compiló por trabajo sin commitear de otra sesión; se compiló desde una copia limpia
+  de `origin/main` con `NX_WORKSPACE_ROOT_PATH` apuntando a ella, y se verificó con un marcador que el build traía
+  este cambio y no el ajeno.
+
 ## 2026-12-03 — `[NP.7.F.3]` `[NP.7.L.11e]` Lo que faltaba para poder encender la IA de NP.7 (menos D6)
 
 Francisco pidió encender sólo la lectura con IA de NP.7. **No se encendió**: el plan exige cuatro condiciones y no

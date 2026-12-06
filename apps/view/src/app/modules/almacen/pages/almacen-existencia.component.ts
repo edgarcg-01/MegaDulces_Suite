@@ -23,6 +23,7 @@ import {
   ExistenciaTotals, ExistenciaFreshness, ExistenciaDetailRow, ExistenciaSupplier,
 } from '../existencia.service';
 import { DesgloseParte, desglosar, desgloseTexto, rotuloUnidad } from '../existencia-desglose';
+import { sortIcon } from '../../../shared/util';
 
 type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
 
@@ -194,9 +195,25 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
         </p>
       }
 
+      <!-- [UIM.8] Apilada, el encabezado desaparece y con él ordenar: esta barra lo repite con el mismo orden del
+           servidor. Va fuera de .ex-grid (que llena su alto y recorta) y aparece con angosto(), el mismo umbral de 34rem
+           con el que la pantalla ya se queda con un almacén. -->
+      @if (angosto()) {
+        <div class="ex-orden-movil" role="group" aria-label="Ordenar la lista">
+          <span class="ex-orden-movil-lbl">Ordenar</span>
+          @for (o of ordenesMovil; track o.campo) {
+            <button type="button" class="surf-sort" (click)="ordenarMovil(o.campo)" [attr.aria-pressed]="ordenActivo(o.campo)">
+              {{ o.texto }} <i [class]="ordenIcono(o.campo)" aria-hidden="true"></i>
+            </button>
+          }
+        </div>
+      }
+
       <div class="ex-grid dt-scope">
+        <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+             styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). -->
         <p-table [value]="rows()" [loading]="loading()" [scrollable]="true" scrollHeight="flex"
-                 dataKey="product_id" [tableStyle]="{ 'min-width': '60rem' }" styleClass="ex-table dt-stack"
+                 dataKey="product_id" [tableStyle]="{ 'min-width': '60rem' }" class="dt-stack dt-aire" styleClass="ex-table"
                  (sortFunction)="onSort($event)" [customSort]="true">
           <ng-template #header>
             <tr>
@@ -227,18 +244,20 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                   @if (cl.rung) {
                     <!-- No se puede convertir a cajas: va la cantidad SUELTA con su rótulo, que
                          sí es verdad. Una cifra en cajas acá sería inventada. -->
-                    <td class="ex-r ex-rung dt-num" role="cell" [attr.data-label]="c.label" [title]="rungTitle(r, c.code, cl)">
+                    <!-- [UIM.8] Las celdas de varias piezas van en UN elemento: apilada, la celda es flex y sin envoltura
+                         cada pieza se reparte como columna aparte. En la rejilla no cambia nada. -->
+                    <td class="ex-r ex-rung dt-num" role="cell" [attr.data-label]="c.label" [title]="rungTitle(r, c.code, cl)"><span>
                       {{ cl.nat | number:'1.0-0' }} {{ natU(cl) }}
                       <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-                    </td>
+                    </span></td>
                   } @else if (unidad() === 'nativa') {
                     <!-- [EX.U] Unidad del ERP: la cantidad que el almacén guarda de verdad, con
                          su rótulo. Acá NO hay divisor, así que tampoco hay grado de "divisor sin
                          fuente": esa advertencia es de la vista en cajas. -->
-                    <td class="ex-r dt-num" role="cell" [attr.data-label]="c.label" [title]="natTitle(r, c.code, cl)">
+                    <td class="ex-r dt-num" role="cell" [attr.data-label]="c.label" [title]="natTitle(r, c.code, cl)"><span>
                       <span [class]="'ex-q ' + bClass(cl.b)">{{ cl.nat | number:'1.0-0' }}</span>
                       <span class="ex-u">{{ natU(cl) }}</span>
-                    </td>
+                    </span></td>
                   } @else {
                     <!-- [W1.0/W1.3] La cifra SE MUESTRA igual (ocultarla borraría entre 24% y 58%
                          del total de cada almacén y eso es decisión de negocio), pero cuando su
@@ -247,7 +266,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                     <!-- [EX.U2] Ni "333.7": la cantidad se desglosa en cajas, paquetes y piezas,
                          como se cuenta en el anaquel. El desglose sale de la cantidad NATIVA y de
                          los mismos divisores con los que el backend calculó la caja. -->
-                    <td class="ex-r dt-num ex-dg" role="cell" [attr.data-label]="c.label" [title]="cajaTitle(c.code, cl)">
+                    <td class="ex-r dt-num ex-dg" role="cell" [attr.data-label]="c.label" [title]="cajaTitle(c.code, cl)"><span>
                       <span [class]="'ex-q ' + bClass(cl.b)">
                         @for (p of partesCelda(r, c.code); track $index) {
                           <span class="ex-dgp">{{ p.n | number:'1.0-2' }}<span class="ex-u">{{ p.u }}</span></span>
@@ -255,7 +274,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                       </span>
                       @if (cl.nf) { <span class="ex-nf" aria-hidden="true">°</span>
                         <span class="ex-sr">{{ nfTitle(cl) }}</span> }
-                    </td>
+                    </span></td>
                   }
                 } @else {
                   <!-- Sin fila en el ERP para ese almacén. Un punto y no un 0: "no hay renglón"
@@ -267,14 +286,14 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                    comparten la misma escalera (caja y paquete), que es lo normal. Si no la
                    comparten, sumar piezas de uno con piezas de otro sería mezclar empaques: va en
                    cajas ENTERAS con un ≈ y el porqué en el tooltip. -->
-              <td class="ex-r ex-strong dt-num ex-dg" role="cell" data-label="Total" [title]="totalTitle(r)">
+              <td class="ex-r ex-strong dt-num ex-dg" role="cell" data-label="Total" [title]="totalTitle(r)"><span>
                 @if (totalRow(r); as tt) {
                   @if (tt.aprox) { <span class="ex-aprox">≈</span> }
                   @for (p of tt.partes; track $index) {
                     <span class="ex-dgp">{{ p.n | number:'1.0-2' }}<span class="ex-u">{{ p.u }}</span></span>
                   }
                 } @else { — }
-              </td>
+              </span></td>
               <td class="ex-r ex-val dt-num" role="cell" data-label="Valor" [title]="valorTitle(r)">
                 @if (r.sin_valuar) {
                   <span class="ex-rung">
@@ -316,6 +335,19 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
           </ng-template>
         </p-table>
       </div>
+
+      <!-- [UIM.8] Apilada, el pie de totales no se muestra (dense-table.css). El valor y los productos ya están en la
+           franja de arriba (los mismos totales); lo único del pie que no está en otro lado son las cajas del almacén, y
+           van aquí, fuera de .ex-grid, con angosto() (ver la barra de orden). En la rejilla las dice el pie. -->
+      @if (angosto() && totals(); as t) {
+        @for (c of columns(); track c.code) {
+          @if (whTot(t, c.code)?.cajas != null) {
+            <p class="ex-tot-movil" [title]="whTotTitle(t, c.code)">
+              Total en {{ c.label }}: <strong>{{ whTot(t, c.code)?.cajas | number:'1.0-0' }}</strong><span class="ex-u">cj</span>
+            </p>
+          }
+        }
+      }
 
       <p-paginator [rows]="pageSize()" [totalRecords]="total()" [first]="(page() - 1) * pageSize()"
                    [rowsPerPageOptions]="[25, 50, 100]" (onPageChange)="onPage($event)" />
@@ -423,6 +455,12 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
     .ex-sku { width: 6.5rem; font-family: var(--font-mono, ui-monospace), monospace; }
     .ex-name { min-width: 15rem; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ex-wh { min-width: 7rem; }
+    /* [UIM.8] Apilada, las columnas de identidad sueltan su ancho de rejilla: con 6.5rem el valor del SKU se quedaba
+       pegado a su rótulo en vez de ir a la derecha, y el nombre (la identidad, arriba) se cortaba con «…». */
+    @container densetable (max-width: 34rem) {
+      .ex-sku, .ex-wh { width: auto; min-width: 0; }
+      .ex-name { min-width: 0; max-width: none; overflow: visible; white-space: normal; }
+    }
     /* [EX.U2] El desglose cj / paq / pz va en una sola linea: partirlo en dos renglones hace que
        "3 paq" parezca de otra celda. Cada parte lleva su rotulo pegado y en tono secundario. */
     .ex-dg { white-space: nowrap; }
@@ -480,6 +518,15 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
       font-size: .78rem; line-height: 1.4; color: var(--text-main);
     }
     .ex-alcance i { margin-top: .12rem; color: var(--text-muted); }
+
+    /* [UIM.8] Sólo con angosto(): la barra que ordena la tabla apilada y las cajas del almacén que decía el pie. */
+    .ex-orden-movil { display: flex; align-items: center; flex-wrap: wrap; gap: 0 .9rem; margin: 0 0 .25rem; font-size: .78rem; }
+    .ex-orden-movil-lbl { color: var(--text-muted); }
+    .ex-orden-movil .surf-sort { width: auto; min-height: var(--tap-min); }
+    .ex-orden-movil .surf-sort[aria-pressed="true"] { color: var(--action); font-weight: 600; }
+    .ex-orden-movil .surf-sort[aria-pressed="true"] i { opacity: 1; }
+    .ex-tot-movil { margin: .35rem 0 0; font-size: .78rem; color: var(--text-muted); }
+    .ex-tot-movil strong { color: var(--text-main); font-variant-numeric: tabular-nums; }
 
     @media (max-width: 48rem) { .ex { padding: .6rem .6rem 0; } .ex-search { flex: 1 1 100%; } }
   `],
@@ -660,6 +707,28 @@ export class AlmacenExistenciaComponent implements OnInit {
     this.sortBy = map[e.field] || 'valor';
     this.sortDir = e.order === 1 ? 'asc' : 'desc';
     this.reload(1);
+  }
+
+  /**
+   * `[UIM.8]` La barra «Ordenar» de la tabla apilada: los mismos campos que el encabezado (que apilado no se ve) y el
+   * mismo orden del servidor. Tocar el activo invierte la dirección; uno nuevo arranca en la útil (texto A→Z, cifra
+   * de mayor a menor), igual que `toggleSort` en las demás listas.
+   */
+  readonly ordenesMovil = [
+    { campo: 'valor', texto: 'Valor', inicial: 'desc' },
+    { campo: 'existencia', texto: 'Total', inicial: 'desc' },
+    { campo: 'nombre', texto: 'Producto', inicial: 'asc' },
+    { campo: 'sku', texto: 'SKU', inicial: 'asc' },
+  ] as const;
+  ordenarMovil(campo: string): void {
+    const o = this.ordenesMovil.find((x) => x.campo === campo);
+    this.sortDir = this.sortBy === campo ? (this.sortDir === 'asc' ? 'desc' : 'asc') : (o?.inicial ?? 'desc');
+    this.sortBy = campo;
+    this.reload(1);
+  }
+  ordenActivo(campo: string): boolean { return this.sortBy === campo; }
+  ordenIcono(campo: string): string {
+    return sortIcon({ field: this.sortBy, dir: this.sortDir === 'asc' ? 'asc' : 'desc' }, campo);
   }
 
   soloSinUnidad(): void { this.fOnlyUnverified.set(true); this.reload(1); }

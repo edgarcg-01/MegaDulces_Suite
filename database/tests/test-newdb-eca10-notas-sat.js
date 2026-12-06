@@ -50,7 +50,7 @@ Module._resolveFilename = function (req, ...rest) {
   }
   return resolver.call(this, req, ...rest);
 };
-let NotasSatService; let NotasSatController; let FinanceCreditorStatementsModule; let todayMx;
+let NotasSatService; let NotasSatController; let FinanceCreditorStatementsModule; let CreditorStatementsService; let todayMx;
 try {
   require('ts-node').register({
     transpileOnly: true, skipProject: true,
@@ -63,6 +63,7 @@ try {
   ({ NotasSatService } = require(path.join(DIR, 'notas-sat.service.ts')));
   ({ NotasSatController } = require(path.join(DIR, 'notas-sat.controller.ts')));
   ({ FinanceCreditorStatementsModule } = require(path.join(DIR, 'finance-creditor-statements.module.ts')));
+  ({ CreditorStatementsService } = require(path.join(DIR, 'creditor-statements.service.ts')));
   ({ todayMx } = require(PC('date/mx-date.ts')));
 } catch (e) {
   noMedido(`no se pudo cargar el servicio real con ts-node: ${e?.message}`);
@@ -177,10 +178,10 @@ async function main() {
       cfdi(N.SATCANC, 'E', 1_000, dN, { xml: rel(F.C1), estatus_sat: 'cancelado' }),
     ]);
     await sembrar('kdxd', [{ sucursal: SUC, c1: SUC, c2: ACR, c3: 'PROVEEDOR NS PRUEBA KEPLER', c10: RFC }]);
-    const ent = (folio, importe) => ({ sucursal: SUC, c1: SUC, c2: ACR, c3: 'A', c4: 20, c5: 1, c6: folio, c7: dK, c11: importe, c16: '0-F-1' });
+    const ent = (folio, importe, c5 = 1) => ({ sucursal: SUC, c1: SUC, c2: ACR, c3: 'A', c4: 20, c5, c6: folio, c7: dK, c11: importe, c16: '0-F-1' });
     await sembrar('kdxe', [
       // Importes distintos: cada factura del CFDI tiene UNA pareja posible (como en la vida real).
-      ent('9000001', 10_000), ent('9000002', 11_000), ent('9000003', 12_000), ent('9000004', 13_000), ent('9000005', 14_000),
+      ent('9000001', 10_000, 3), ent('9000002', 11_000), ent('9000003', 12_000), ent('9000004', 13_000), ent('9000005', 14_000),
       { sucursal: SUC, c1: SUC, c2: ACR, c3: 'D', c4: 55, c5: 1, c6: '9000055', c7: dK, c11: 1_000 },
       { sucursal: SUC, c1: SUC, c2: ACR, c3: 'D', c4: 55, c5: 1, c6: '9000056', c7: dK, c11: 0 },   // la cancelada: Kepler deja 0
     ]);
@@ -226,6 +227,34 @@ async function main() {
     check(calculos === antes + 1, '«Volver a leer» (refresh=1) sí vuelve a leer Kepler', calculos - antes);
     check(await falla(ctl.leer('2026-13-01')) === 400, '⛔ fecha de inicio mal escrita → 400');
     check(await falla(ctl.leer('2024-12-31')) === 400, '⛔ antes de 2025 → 400');
+
+    // ── B2. [ECA.10.5] Las de UN acreedor, para su estado de cuenta ────────────────────────────
+    console.log('\n— B2. [ECA.10.5] Las notas de un acreedor, para su estado de cuenta');
+    const leidas = calculos;
+    const da = await ctl.deAcreedor(ACR);
+    const ids = new Set(da.grupos.map((x) => x.id));
+    check(da.acreedor === ACR && ids.has(N.C1.toLowerCase()) && ids.has(N.C2.toLowerCase()) && ids.has(N.ANT.toLowerCase()),
+      'las de esta clave: C1, C2 y la del anticipo', [...ids]);
+    check(!ids.has(N.D0.toLowerCase()), '⛔ la del RFC que no es de ningún acreedor (D0) no cae en este estado de cuenta');
+    check(da.proveedor?.codigo === ACR && da.proveedor?.falta === p?.falta, 'lo que le falta, igual que en la pestaña', da.proveedor);
+    check(calculos === leidas, 'sale de la MISMA lectura guardada: ni un segundo motor ni otra lectura de Kepler', calculos - leidas);
+    const k1 = da.grupos.find((x) => x.id === N.C1.toLowerCase())?.facturas_kepler[0];
+    check(k1?.sub === 3, 'el subtipo viaja desde kdxe.c5 (la llave entera del documento)', k1?.sub);
+    const ec = await ref.get(CreditorStatementsService).estadoCuenta(ACR, { pendientes: true });
+    const llave = (suc, tipo, sub, folio) => `${suc}|${Number(tipo)}|${Number(sub)}|${String(folio).trim()}`;
+    const docs = new Map(ec.documentos.map((d) => [llave(d.sucursal, d.tipo_doc, d.sub, d.folio), d]));
+    const d1 = k1 && docs.get(llave(k1.sucursal, k1.tipo, k1.sub, k1.folio));
+    check(!!d1 && d1.saldo === k1.saldo, 'su factura ES un documento del estado de cuenta, con el mismo saldo (la llave casa)', d1 && [d1.saldo, k1.saldo]);
+    check(!!k1 && !docs.get(llave(k1.sucursal, k1.tipo, 1, k1.folio)), '⛔ control: con otro subtipo no casa');
+    check(JSON.stringify(da.rfcs) === JSON.stringify([RFC]), 'dice con qué RFC se buscaron sus notas (el de la clave en Kepler)', da.rfcs);
+    check(await falla(ctl.deAcreedor('no válida!')) === 400, '⛔ clave mal escrita → 400');
+    const nadie = await ctl.deAcreedor('ZZNADIE9');
+    check(nadie.grupos.length === 0 && nadie.proveedor === null && nadie.rfcs.length === 0,
+      '⛔ una clave SIN RFC en Kepler: lista vacía y rfcs vacío — la pantalla dice que no se pudo buscar, no «ninguna falta»', nadie);
+    // Revisión del PR: con el caché vencido, dos lecturas a la vez esperan la MISMA (no dos lecturas caras contra el ODS).
+    const antesJuntas = calculos;
+    await Promise.all([ctl.leer(undefined, '1'), ctl.leer(undefined, '1'), ctl.deAcreedor(ACR)]);
+    check(calculos === antesJuntas + 1, 'tres pantallas a la vez con el caché vencido → UNA lectura de Kepler', calculos - antesJuntas);
 
     // ── C. La marca, con el payload de la pantalla ─────────────────────────────────────────────
     console.log('\n— C. Marcar, cambiar y quitar la marca (lo que manda la pantalla)');

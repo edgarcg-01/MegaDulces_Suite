@@ -1,6 +1,6 @@
 import type {
   AsientoPolizaDto, ClaseTicketSinFactura, ConfiguracionConversionDto, ConteoClaseDto, DiaSinFacturaDto, DiaTicketsSinFacturaDto, EstadoConversionTicket,
-  TicketSinFacturaDto, TicketsSinFacturaDto,
+  TicketSinFacturaDto, TicketsSinFacturaDto, ValidacionSeleccionSinFacturaDto,
 } from '@megadulces/contracts';
 import { money } from './finanzas-format';
 
@@ -175,11 +175,12 @@ export function estadoDeLaEscritura(c: ConfiguracionConversionDto, sucursal: str
   if (!c.encendida) {
     return {
       tono: 'aviso', tecnico,
-      texto: `La Suite todavía no escribe en Kepler de ${nombre}. Puedes revisar los días y confirmarlos: lo confirmado queda en cola y se escribe cuando se encienda.`,
+      // [CSU.43] El acto ya no es «confirmar el día»: se marcan los tickets, se validan y se convierten.
+      texto: `La Suite todavía no escribe en Kepler de ${nombre}. Puedes marcar los tickets de un día, validarlos y convertirlos: lo convertido queda en cola y se escribe cuando se encienda.`,
     };
   }
   const tope = c.tope_dia === null ? '' : ` Hasta ${plural(c.tope_dia, 'factura', 'facturas')} al día: hoy van ${c.escritas_hoy.toLocaleString('es-MX')}.`;
-  return { tono: 'info', tecnico: [], texto: `La Suite escribe en Kepler de ${nombre} lo que se confirma, un ticket a la vez.${tope}` };
+  return { tono: 'info', tecnico: [], texto: `La Suite escribe en Kepler de ${nombre} lo que se convierte, un ticket a la vez.${tope}` };
 }
 
 /** Qué es cada cuenta de la póliza: la base del importe, no el nombre contable (ése vive en Kepler). */
@@ -197,6 +198,66 @@ export function textoDeConfirmar(d: { fecha: string; nombre: string; mes_contabl
   return `Se ponen en cola ${plural(n, 'ticket', 'tickets')} del ${dmy(d.fecha)} de ${d.nombre}, por ${money(importe)} con impuestos. `
     + `La Suite escribirá en Kepler una factura no fiscal por ticket, con la fecha del ticket, y su póliza quedará en ${mesLargo(d.mes_contable)} (${d.tabla_poliza})`
     + `${d.mes_pasado ? ', un mes que ya pasó: Contabilidad la verá en «Pólizas escritas»' : ''}. Una factura escrita se da de baja en Kepler.`;
+}
+
+// ── [CSU.43] Marcar, validar y convertir ─────────────────────────────────────────────────────────────────────────
+
+/** Una validación que contestó (la de `ok: false` sólo trae su motivo). */
+export type ValidacionHecha = Extract<ValidacionSeleccionSinFacturaDto, { ok: true }>;
+
+/**
+ * `[CSU.43]` ¿Se puede marcar este ticket? La misma condición con que el servidor lo convertiría (`evaluarSeleccion`):
+ * convertible, la simulación no lo rechaza, y no está en la conversión (o no se escribió y se vuelve a intentar). Lo que
+ * no pasa no lleva casilla: no se ofrece lo que el servidor no convertiría.
+ */
+export function seleccionable(t: Pick<TicketSinFacturaDto, 'clase' | 'simulacion' | 'conversion'>): boolean {
+  return t.clase === 'convertible' && !!t.simulacion && t.simulacion.motivo === null
+    && (!t.conversion || t.conversion.estado === 'rechazado' || t.conversion.estado === 'en_duda');
+}
+
+/** `[CSU.43]` El botón que marca (o desmarca) todo lo que se puede convertir del día. */
+export function textoMarcarTodos(n: number, todosMarcados: boolean): string {
+  if (todosMarcados) return 'Quitar las marcas';
+  return n === 1 ? 'Marcar el que se puede convertir' : `Marcar los ${n.toLocaleString('es-MX')} que se pueden convertir`;
+}
+
+/** `[CSU.43]` La identidad de una selección: sus documentos, sin repetir y ordenados. Una validación vale sólo para ésta. */
+export function claveSeleccion(ts: readonly Pick<TicketSinFacturaDto, 'documento'>[]): string {
+  return [...new Set(ts.map((t) => t.documento))].sort().join(',');
+}
+
+/** Cuántos y cuánto (con impuestos), sumado a centavos. */
+export function sumaTickets(ts: readonly { total: number | null }[]): ConteoClaseDto {
+  return { tickets: ts.length, importe: ts.reduce((s, t) => s + Math.round((t.total ?? 0) * 100), 0) / 100 };
+}
+
+/**
+ * `[CSU.43]` La línea bajo los botones: qué falta para convertir, o qué dijo la validación de ESTA selección. Convertir
+ * sólo se enciende con una validación vigente con algo listo (`puedeConvertirSeleccion`).
+ */
+export function lineaDeValidacion(marcados: number, v: ValidacionSeleccionSinFacturaDto | null, vigente: boolean, hora: (iso: string) => string):
+  { tono: 'info' | 'ok' | 'aviso'; texto: string } {
+  if (!marcados) return { tono: 'info', texto: 'Marca los tickets que vas a convertir y valídalos: la Suite revisa cada uno con lo que hay ahora, sin escribir nada.' };
+  if (!v) return { tono: 'info', texto: 'Valida los marcados antes de convertir: la Suite revisa cada uno con lo que hay ahora, sin escribir nada.' };
+  if (!vigente) return { tono: 'aviso', texto: 'Cambiaste los marcados después de validar: vuelve a validar.' };
+  if (!v.ok) return { tono: 'aviso', texto: `No se puede convertir: ${v.motivo}.` };
+  const no = v.tickets.filter((t) => !t.listo).length;
+  const noTxt = no ? ` · ${plural(no, 'no pasa', 'no pasan')} (cada uno dice por qué en su renglón)` : '';
+  if (!v.listos.tickets) return { tono: 'aviso', texto: `Validado a las ${hora(v.validado_en)}: ninguno de los marcados se puede convertir ahora${noTxt}.` };
+  return { tono: no ? 'aviso' : 'ok', texto: `Validado a las ${hora(v.validado_en)}: ${plural(v.listos.tickets, 'listo', 'listos')} para convertir · ${money(v.listos.importe)} con impuestos${noTxt}.` };
+}
+
+/** `[CSU.43]` Convertir se enciende sólo con la validación de la selección actual, y con algo listo. */
+export function puedeConvertirSeleccion(v: ValidacionSeleccionSinFacturaDto | null, vigente: boolean): v is ValidacionHecha {
+  return !!v && vigente && v.ok && v.listos.tickets > 0;
+}
+
+/** `[CSU.43]` La pregunta de convertir: la de confirmar, más los marcados que no pasaron y no se mandan. */
+export function textoDeConvertir(d: { fecha: string; nombre: string; mes_contable: string; tabla_poliza: string; mes_pasado: boolean },
+  v: ValidacionHecha, dmy: (f: string) => string): string {
+  const no = v.tickets.filter((t) => !t.listo).length;
+  return textoDeConfirmar(d, v.listos.tickets, v.listos.importe, dmy)
+    + (no ? ` ${plural(no, 'marcado no pasó la validación y no se manda', 'marcados no pasaron la validación y no se mandan')}.` : '');
 }
 
 /**
@@ -232,7 +293,7 @@ export function respuestaDelDia(d: Pick<DiaTicketsSinFacturaDto, 'tickets' | 'po
       + `una factura no fiscal por ticket, con la fecha del ticket, y su póliza en ${mesLargo(d.mes_contable)}.`
       + `${otros.length ? ` Además: ${otros.join('; ')}.` : ''}${noTxt}`;
   }
-  if (otros.length) return `Nada por confirmar: ${otros.join('; ')}.${noTxt}`;
+  if (otros.length) return `Nada por convertir: ${otros.join('; ')}.${noTxt}`;
   return no ? `Ningún ticket de este día se puede convertir: ${plural(no, 'ticket', 'tickets')} con su causa abajo.` : 'Este día ya no tiene tickets sin factura.';
 }
 

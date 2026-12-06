@@ -80,6 +80,11 @@ export interface NotaSatFacturaKepler {
   sucursal: string;
   /** 20 «Aplica Orden Entrada» · 10 «Gastos». */
   tipo: number;
+  /**
+   * `[ECA.10.5]` Subtipo (`kdxe.c5`): con sucursal, tipo y folio es la llave del documento en el estado de cuenta
+   * (medido 2026-12-05: 0 de 33 facturas abiertas serían ambiguas sin él, pero es la llave entera).
+   */
+  sub: number;
   folio: string;
   fecha: string;
   referencia: string | null;
@@ -166,6 +171,32 @@ export interface NotasSatResponse {
   proveedores: NotaSatProveedor[];
   /** Sólo los grupos que piden revisión: `C*`, `B` y `D*`. Los `A*`, `N` y `E` viajan como totales en `clases`. */
   grupos: NotaSatGrupo[];
+}
+
+/**
+ * `[ECA.10.5]` `GET /finance/sat-credit-notes/acreedor/:codigo` — las notas de UN acreedor, para su estado de cuenta.
+ * Sale de la MISMA lectura que `NotasSatResponse` (no hay un segundo motor): sólo filtra.
+ */
+export interface NotasSatDeAcreedorResponse {
+  /** ISO-8601 de la lectura (la del caché de 3 minutos). */
+  al: string;
+  /** AAAA-MM-DD: primera fecha de timbrado incluida. */
+  desde: string;
+  /** La clave de Kepler que se pidió. */
+  acreedor: string;
+  /**
+   * Los RFC de esta clave en Kepler (`analytics.v_supplier_rfc`: el resuelto y el crudo) — con ellos se buscan sus notas.
+   * ⛔ Vacío = sus notas NO se pueden buscar: `grupos: []` entonces no quiere decir «ninguna falta» (revisión del PR:
+   * medido 2026-12-05, 263 de 723 acreedores con facturas en el año no tienen RFC en Kepler).
+   */
+  rfcs: string[];
+  /**
+   * Los grupos `C*`, `B` y `D*` de este acreedor: los que tienen una factura de Kepler de esta clave y, si el grupo no
+   * casó ninguna factura, los de un RFC que es de esta clave (un RFC con dos claves sale en las dos).
+   */
+  grupos: NotaSatGrupo[];
+  /** Lo que falta de este acreedor, igual que en la pestaña; `null` si no tiene grupos `C*`. */
+  proveedor: NotaSatProveedor | null;
 }
 
 /** Cuerpo de `PUT /finance/sat-credit-notes/:uuid/review`. */

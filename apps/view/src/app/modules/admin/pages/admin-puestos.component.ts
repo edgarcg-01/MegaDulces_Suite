@@ -91,8 +91,10 @@ import { AdminService } from '../admin.service';
                       emptyIcon="pi-sitemap" emptyTitle="Ningún puesto con estos filtros"
                       emptyHint="Prueba con «Todos los departamentos»."
                       (retry)="cargar()">
+        <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+             styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). -->
         <p-table [value]="visibles()" [scrollable]="true" scrollHeight="flex"
-                 styleClass="p-datatable-sm ax-table dt-stack" [rowHover]="true" dataKey="code"
+                 class="dt-stack dt-aire" styleClass="p-datatable-sm ax-table" [rowHover]="true" dataKey="code"
                  [tableStyle]="{ 'min-width': '56rem' }">
           <ng-template #header>
             <tr>
@@ -108,15 +110,17 @@ import { AdminService } from '../admin.service';
           <ng-template #body let-p>
             <tr class="ax-row" [class.ax-row-sel]="sel()?.code === p.code" (click)="abrir(p)"
                 tabindex="0" (keydown.enter)="abrir(p)" [attr.aria-label]="'Puesto ' + p.name">
-              <td class="ax-sticky dt-id" role="cell">
+              <!-- [UIM.8] Las celdas de varias piezas van en UN elemento: apilada, la celda es flex y sin envoltura cada
+                   pieza se reparte como columna aparte. En la rejilla no cambia nada. -->
+              <td class="ax-sticky dt-id" role="cell"><div>
                 <span class="ax-nombre">{{ p.name }}</span>
                 <span class="ax-code mono">{{ p.code }}</span>
-              </td>
-              <td role="cell" data-label="Departamento">
+              </div></td>
+              <td role="cell" data-label="Departamento"><div>
                 {{ p.department_name || '—' }}
                 <span class="ax-sub">eje {{ p.eje_efectivo || 'sin declarar' }}</span>
-              </td>
-              <td role="cell" data-label="Perfil que propone">
+              </div></td>
+              <td role="cell" data-label="Perfil que propone"><div>
                 @if (p.default_role) {
                   <span class="comm-code">{{ p.default_role }}</span>
                   @for (c of p.default_complements; track c) {
@@ -125,7 +129,7 @@ import { AdminService } from '../admin.service';
                 } @else {
                   <span class="ax-falta">no propone</span>
                 }
-              </td>
+              </div></td>
               <td role="cell" data-label="Reporta a">
                 @if (p.reports_to_name) {
                   {{ p.reports_to_name }}

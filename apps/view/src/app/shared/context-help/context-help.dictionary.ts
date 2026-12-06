@@ -3215,6 +3215,14 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'La marca', def: 'Quien prepara pagos deja dicho qué se hizo: capturada en Kepler, reclamada al proveedor o no aplica (con su motivo). Cambiarla o quitarla deja la anterior como historia. Cuando Kepler refleja la nota, sale sola de la lista.' },
         ],
       },
+      {
+        heading: 'En el estado de cuenta del acreedor',
+        entries: [
+          { term: 'La franja bajo la factura', def: 'La factura abierta que el proveedor ya rebajó ante el SAT con una nota que Kepler no tiene: al pagarla, descontar la nota. «Revisar» abre la misma nota y la misma marca de la pestaña «Notas del SAT».' },
+          { term: 'Saldo si Kepler las descontara', def: 'Una cuenta de la Suite, no un saldo de Kepler: el saldo de Kepler menos el neto de lo que falta de las notas del SAT de este acreedor (las de facturas abiertas y las de facturas ya pagadas, menos lo que Kepler le rebajó de más en otras facturas). No resta las marcadas «no aplica» ni las de facturas que Kepler movió después de leer las notas (no se sabe si ya las descontó); lo que deja fuera lo dice al lado. Con «todo el periodo» no se dibuja, porque ese saldo es sólo del periodo.' },
+          { term: 'No se pueden buscar', def: 'El acreedor no tiene RFC en Kepler, así que sus notas del SAT no se pueden encontrar. No quiere decir que no falte ninguna: hay que corregir su RFC en el catálogo de Kepler.' },
+        ],
+      },
     ],
   },
   'anticipos-proveedor': {
@@ -3479,7 +3487,10 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: 'La conversión',
         entries: [
-          { term: 'Confirmar un día', def: 'Pone en cola los tickets que se pueden convertir de ese día. La Suite escribe en Kepler una factura no fiscal (UD1201) por ticket, con la fecha del ticket y los importes del ticket, uno por uno y sin capturar nada. Pide el permiso «Convertir tickets sin factura».' },
+          // [CSU.43] El acto ya no es confirmar el día entero: se marcan los tickets, se validan y se convierten.
+          { term: 'Marcar', def: 'Al abrir un día, cada ticket que se puede convertir lleva su casilla; «Marcar los N que se pueden convertir» los marca todos (y en el celular es la única forma de marcarlos de golpe). Lo que no se convertiría no lleva casilla. Pide el permiso «Convertir tickets sin factura».' },
+          { term: 'Validar', def: 'Revisa los marcados con lo que hay ahora, sin escribir nada: que sigan sin factura, que cuadren, que sus productos tengan costo estándar y que no estén ya en la conversión. Dice de cada uno si está listo o por qué no, y la póliza de los listos. Si cambias una marca, hay que volver a validar. Lee la réplica de Kepler: si alguien convirtió un ticket a mano hace un minuto, todavía puede salir listo, y al escribir la Suite lo detecta y no le escribe otra factura.' },
+          { term: 'Convertir a factura contado no fiscal', def: 'Se enciende sólo con la validación de los marcados de ahora. Pone en cola los que pasaron (los demás no se mandan y lo dicen en su renglón), y la Suite escribe en Kepler una factura no fiscal (UD1201) por ticket, con la fecha y los importes del ticket, uno por uno y sin capturar nada.' },
           { term: 'Póliza', def: 'Cada factura lleva su póliza de diario en el mes del ticket: cargo al total con impuestos, abono al IVA, al IEPS y a la venta sin impuestos. Si el mes ya pasó, Contabilidad lo ve en «Pólizas escritas».' },
           { term: 'Estados', def: 'En cola: espera su turno. Escrita: Kepler ya la tiene (con su folio UD1201). No se escribió: Kepler la rechazó y dice por qué (por ejemplo, alguien la convirtió a mano antes). Espera el encendido: la escritura de esa sucursal está apagada.' },
           { term: 'Dar de baja', def: 'Una factura que escribió la Suite se da de baja en Kepler, como cualquier otra: el ticket regresa a como estaba.' },
