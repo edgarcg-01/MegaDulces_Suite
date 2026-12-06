@@ -49,6 +49,10 @@ de producción (leer la apertura en `kdpv_folio_caja`) quedaba sin ensayar.
 | Fecha | Estado de Kepler 03 | Resultado |
 |---|---|---|
 | 2026-12-06 | **antes de los permisos** | Rojo, como se esperaba: «permiso denegado a la tabla kdpv_folio_caja». Control IGUAL (ticket `A`, saldo 179.10 con impuestos, último folio `0000548`, 0 facturas de la Suite) |
+| 2026-12-06 | **permisos aplicados** (como `sa`, una transacción, comprobación `false` → `true`) | **Verde**, código 0: `UD1201-0000549` del ticket `1-0020447` (13-mar, $179.10 con impuestos), 2 renglones, póliza 291 de `kdc22603` cuadrada — cargo `115` $179.10; abonos `401-001` $172.13 y `205-001` $6.97 (el IVA que muestra la pantalla). Control IGUAL: el último folio sigue en `0000548` |
+| 2026-12-06 | ídem | Negativas en rojo con su motivo: `0020667` (pagó $10.98 con otro medio) → «Kepler ya no comprueba el pago completo en efectivo»; `0020447` con la apertura 74 → «Kepler ya no confirma que el ticket pertenezca al corte seleccionado» |
+
+⚠️ Dos corridas intermedias fallaron por el arnés, no por el escritor: el paquete salió sin `planFacturaNoFiscal` (se mudó a platform-core y esbuild no avisa; `empaquetar.js` ahora lo comprueba, y esa comprobación se rompió a propósito una vez) y dos consultas del ensayo asumían los tipos del ODS (en el Kepler vivo `kdm2.c24` es `double precision` y `kdc2AAMM.c2` es la fecha, no la cuenta).
 
 ## Después del ensayo verde: el canario
 

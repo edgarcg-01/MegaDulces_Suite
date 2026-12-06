@@ -51,7 +51,7 @@ class AdaptadorEnsayo extends KeplerFacturaNoFiscalSinkAdapter {
     const h = (await c.query(`SELECT btrim(c6) folio, to_char(c9::date, 'YYYY-MM-DD') fecha, c16::float8 total FROM _h`)).rows[0];
     const l = (await c.query(`SELECT count(*)::int n FROM _l`)).rows[0];
     const p = (await c.query(
-      `SELECT btrim(c2) cuenta, c4 tipo, round(sum(c5), 2)::float8 importe FROM _p GROUP BY 1, 2 ORDER BY 2 DESC, 1`)).rows;
+      `SELECT btrim(c3) cuenta, btrim(c4) tipo, round(sum(c5)::numeric, 2)::float8 importe FROM _p GROUP BY 1, 2 ORDER BY 2 DESC, 1`)).rows;
     this.revisado = { factura: h, renglones: l.n, tabla_poliza: w.plan.tablaPoliza, poliza: w.poliza, movimientos: p, kdc126: w.plan.kdc126 };
     await c.query('ROLLBACK');
   }

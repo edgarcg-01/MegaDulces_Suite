@@ -30,8 +30,8 @@ esbuild.build({
   external: ['pg-native'],
   nodePaths: (process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean),
   alias: {
-    // El mínimo de platform-core es el del traspaso: conexión por servidor + contabilidad de Kepler. No el barril.
-    '@megadulces/platform-core': path.join(RAIZ, 'ops/prod/ensayo-traspaso-kepler/platform-core-minimo.ts'),
+    // Un mínimo propio: conexión por servidor, contabilidad de Kepler y el plan de la factura. No el barril.
+    '@megadulces/platform-core': path.join(__dirname, 'platform-core-minimo.ts'),
     '@megadulces/contracts/http/warehouse-order': path.join(RAIZ, 'libs/contracts/src/http/warehouse-order.contract.ts'),
   },
   plugins: [{
@@ -43,4 +43,11 @@ esbuild.build({
   }],
   tsconfigRaw: { compilerOptions: { experimentalDecorators: true } },
   logLevel: 'warning',
-}).then(() => console.log(`ok → ${salida}`)).catch(() => process.exit(1));
+}).then(() => {
+  // esbuild no avisa cuando un re-export de TS se queda sin definición: el paquete arma y truena a media corrida.
+  const js = require('node:fs').readFileSync(salida, 'utf8');
+  const faltan = ['planFacturaNoFiscal', 'reservarFolioKepler', 'urlDeServidor', 'tablaPolizaDelMes', 'columnasKdc126', 'clonarFila', 'corteComprobado', 'revisarEscrituraFacturaNoFiscal']
+    .filter((n) => !js.includes('function ' + n + '('));
+  if (faltan.length) { console.error('⛔ el paquete salió SIN: ' + faltan.join(', ') + ' — falta un alias o un export en platform-core-minimo.ts'); process.exit(1); }
+  console.log(`ok → ${salida}`);
+}).catch(() => process.exit(1));
