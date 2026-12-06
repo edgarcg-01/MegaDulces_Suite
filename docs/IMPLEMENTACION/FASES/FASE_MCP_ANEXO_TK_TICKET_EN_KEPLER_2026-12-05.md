@@ -115,7 +115,9 @@ pedido PD- revisado  ──(la cajera teclea)──▶  ticket U-D-10, caja 4, a
 Como el cobro se aplica al corte, **las facturas de la ruta se quedan con su saldo completo**. En la 01, rutas 1V001 y
 1V002, de octubre al 5 de diciembre: **1,573 facturas no fiscales por $1,303,018.23** y **95 fiscales por $114,466.00**,
 en estado `N`, con saldo igual al total y **sin ningún cobro aplicado**. El anexo TF midió que desde octubre la conversión
-ya no escribe el estado de cuenta del cliente (`kdue`), así que el saldo no le aparece al cliente; vive en `kdm1.c42`.
+ya no escribe el estado de cuenta del cliente (`kdue`); vive en `kdm1.c42`. ⚠️ **Las de antes de octubre sí entraron y
+se ven en Kepler:** en la prueba en vivo, la pantalla de factura no fiscal mostró al cliente con «Saldo del cliente
+$16,384.27» y «Crédito disponible −$16,384.27»: son sus 20 facturas no fiscales del 21-jul al 18-sep en `kdue`.
 No lo arregla este anexo: es de Contabilidad y Edgar. La factura que escriba la Suite nace igual que la de Kepler.
 
 ---
@@ -132,10 +134,30 @@ todos los documentos que Kepler ya aceptó (se copian de una plantilla) y cuále
 |---|---|---|
 | `sqliov` `KFUD1004.01` | el contador de la caja avanza | `c4` = el siguiente folio (4012 tras el `0004011`). ⚠️ **Es el mismo contador que usa la caja viva**: ver R3 |
 | `kdm1` (1) | el encabezado | **175 de 200 columnas iguales en los 754.** Cambian 25: `c6` folio · `c9`=`c18`=`c68` fecha · `c10` cliente · `c12` vendedor (la ruta) · `c14` IVA · `c15` IEPS · `c16` total · `c22` RFC · `c30` condición de pago · `c32`–`c35` nombre y domicilio · `c27`=`c80` apertura de la caja · `c42` saldo · `c43` estado · `c62`=`c69` hora · `c83` total en texto · `c97` `total\|0` · `c17`/`c19` (0, salvo 2 tickets con «8 días de factura»: 8 y 2) |
+| `kdm1` importes | total e impuestos | `c16` = suma de los `kdm2.c13`; `c14` IVA y `c15` IEPS se calculan **sobre el documento**: (suma de los renglones con IVA) − esa suma ÷ 1.16, y lo mismo con 1.08. **742 de 754** al centavo en los tres; los 12 restantes difieren en 1 o 2 centavos. Ningún renglón lleva IVA e IEPS a la vez (0 de 2,949); IEPS sólo al 8 % |
 | `kdm1` al nacer | estado y saldo | nace `N` con saldo = total (3 de los 754 siguen así); la factura lo pasa a `F` y saldo 0 (744) |
-| `kdm2` (1 por renglón) | los renglones | **46 de 70 columnas iguales en los 2,949.** `c7` renglón · `c8` SKU · `c9` cantidad · `c11` unidad · `c12` precio con impuestos · `c13` importe = `c9`×`c12` (**2,949 de 2,949**) · `c17` IVA (`-16`) · `c18` IEPS (`-8`) · `c24` pendiente de facturar · `c25` cliente · `c26` importe a costo · `c27` vendedor · `c32` fecha · `c55`/`c56`/`c57`/`c58` presentación, cantidad, precio y factor vendidos (15 kg = 1 BTO de factor 15) · `c65` = `c57` (2,936 de 2,949) · `c66` precio de lista |
-| `kdij` (1 por renglón) | la salida de inventario | **2,949 de 2,949**: almacén `01` (el principal), `c30` = `S`, misma cantidad, unidad, costo y renglón que el `kdm2` |
-| `kdil` / `kdik` | el saldo de existencia y de costo | la salida suma a `kdil.c9` y a `kdik.c9`; la existencia que va en `kdij.c17` es `c4 + c8 − c9` antes del movimiento. El escritor de inventario de ICR (`MovimientoSaldo`, ICR.K8) ya lo hace con candado |
+| `kdm2` (1 por renglón) | los renglones | **46 de 70 columnas iguales en los 2,949.** `c7` renglón · `c8` SKU · `c9` cantidad · `c11` unidad · `c12` precio con impuestos · `c13` importe = `c9`×`c12` (**2,949 de 2,949**) · `c17` IVA (`-16`) · `c18` IEPS (`-8`) · `c24` pendiente de facturar · `c25` cliente · `c26` importe a costo · `c27` vendedor · `c32` fecha · `c55`/`c56`/`c57`/`c58` presentación, cantidad, precio y factor vendidos (15 kg = 1 BTO de factor 15) · `c65` = `c57` (2,936 de 2,949) · `c66` precio de lista. **Costos y descuento** (C0.4, mismo día): `c26` = cantidad × **costo promedio** del saldo (`kdik`: `(c7+c8−c9)/(c4+c5−c6)`; 8 de 9 renglones de hoy, el noveno ya sin existencia) · `c63` = **costo estándar** de la ficha (`kdii.c77`, 9 de 9) · `c62` = costo de la presentación vendida en la ficha (= `c63` en **2,261 de 2,261** renglones de factor 1; en el bulto de 15 kg es `kdii.c79`, con `c84` = 15) · `c64` = **descuento manual en %** que teclea la cajera (13 renglones: 3, 4 y 10 %); los 829 renglones que van bajo la lista sin él son precio por volumen |
+| `kdij` (1 por renglón) | la salida de inventario | **2,949 de 2,949**: almacén `01` (el principal), `c30` = `S`, misma cantidad, unidad, costo y renglón que el `kdm2`. **27 de 41 columnas iguales**; `c13` = `c21` = `kdm2.c26` (2,951 de 2,951) · `c14` = `c22` = importe **sin IVA** con el IEPS dentro (2,949 de 2,951) · `c15` cliente · `c16` vendedor · `c17` existencia antes · `c29` primer dígito del renglón |
+| `kdue` (1 por ticket) | el renglón de cartera | **20 de 31 columnas iguales; 755 de 755 en todas las reglas**: `c11` = `c17` = total · `c13` IVA · `c14` IEPS · `c15` = Σ `kdm2.c26` · `c18` vendedor · `c7` fecha · `c9` días de crédito (= `kdm1.c17`) · `c10` = fecha + días |
+| precio y pedido | cómo se lee el renglón del pedido | `kdm2.c12` siempre a **dos decimales** (0 de 2,962 renglones con más). En el pedido, la cantidad está en **unidad base** (= `kdm2.c9` en los tickets ligados: 50 kg = 2 CJA de 25) y lo que paga el cliente es `line_total` en **13,692 de 13,692** renglones de preventa de 30 días (con IVA: precio sin IVA + impuesto; sin IVA: precio final); los 13,692 se forman con un precio a dos decimales |
+| `kdil` / `kdik` | el saldo de existencia y de costo | ⛔ **Kepler no tiene disparadores** (medido el 2026-12-03 en la 04, ICR): sin estas escrituras el ticket se ve y no mueve una pieza. La salida suma a `kdil.c9` (y `c7` fecha de la última salida) y a `kdik.c6`/`c9` (cantidad e importe a costo); la existencia que va en `kdij.c17` es `c4 + c8 − c9` antes del movimiento. El escritor de inventario de ICR (`MovimientoSaldo`, ICR.K8) ya lo hace con candado |
+
+### 3.1b ⭐ La prueba en vivo (2026-12-05, 21:32–21:43, Francisco con su usuario de Kepler)
+
+Una apertura, un ticket real de la ruta (cliente de la ruta, vendedor 1V001, 2 productos, $21.64 en efectivo), su
+factura no fiscal y el corte, en la caja 4 de la 01. Medido en el ODS después de cada paso:
+
+| Paso | Lo que escribió Kepler | Contra el plan |
+|---|---|---|
+| Apertura 143 | 1 fila en `kdpv_folio_caja`: `c4` = 1 abierta, `c5`/`c6` fecha y hora, `c7`/`c8` el usuario, `c46` límite | ✓ |
+| Ticket `0004012` | `kdm1` (estado `N`, saldo = total, `c27` **vacía**, `c80` = 143, `c67` = el usuario de Kepler que captura) · 2 `kdm2` (`c24` = cantidad) · 2 `kdij` (existencia antes 286 y 631) · `kdil.c9` +3 y +1 · `kdik.c9` +$15.00 y +$2.40 · **`kdue`: 1 renglón de cartera** a nombre del cliente (total, IEPS, costo, vendedor) · **`kdpv_folio_caja.c49` += total** (la venta acumulada de la apertura) · `sqliov` `KFUD1004.01` 4012 → **4013** | ⚠️ **`kdue` y `c49` no estaban en el plan.** Comparado contra el último ticket de la cajera, el encabezado sólo difiere en las columnas variables de §3.1 |
+| Factura `UD1201-0003461` | como el anexo TF: `kdm1` y 2 `kdm2` ligados al ticket, ticket a `F` y saldo 0, `kdm2.c24` a 0, póliza 4741 tipo D (`115` C $21.64 · `205-002` A $1.38 · **`401-004`** A $20.26). Sin `kdue` | ✓ y la regla de la cuenta (D11) acertó |
+| Corte `UD2301-0000345` | `kdm1` `U-D-23` al cliente `CONTADO` (saldo = total, `N`, `c27` = la caja, `c31` = `Cor`, sin renglones) · `kdue` del corte · apertura cerrada (`c4` 0, `c10`/`c11` fecha y hora, `c12` quien cierra, `c15` venta, `c25` efectivo declarado, `c43` billetes) · **el corte escribe la apertura en `kdm1.c27` de sus tickets** | ✓ (lo hace Kepler, D16) |
+
+⭐ **Cobertura medida:** los **755 de 755** tickets de la ruta del último mes tienen su renglón en `kdue`.
+✅ **Confirmado en la réplica siguiente (21:46):** los tres contadores avanzaron al guardar cada documento
+(`KFUD1004.01` 4012 → 4013, `KFUD1201.01` 3461 → 3462, `KFUD2301.01` 345 → 346); **ni el ticket ni el corte hacen
+póliza** (`kdc22612` no recibió nada después de la factura); sólo la factura asienta, y su `kdc126` se replicó después. ⛔ **Sigue sin medir** lo que no se replica (N1): las fotos del servidor no se tomaron.
 
 ### 3.2 La factura no fiscal (`U-D-12`) desde el ticket
 
@@ -156,9 +178,9 @@ medido para la 01:
 | # | Qué | Por qué importa | Cómo se mide |
 |---|---|---|---|
 | N1 | Lo que Kepler escribe en tablas que **no se replican** al ODS (bitácoras u otras) al hacer un ticket, **y lo que hace el programa al guardar** que no queda en la base | un ticket incompleto puede romper la caja o el corte. ⛔ El ensayo del cobro (`CC.23`/`CC.24`) midió que el timbre del complemento lo pone el programa al guardar: escribir bien las tablas no era capturar el cobro | estadísticas de escritura por tabla (`pg_stat_user_tables`) en el servidor de la 01, antes y después de un ticket real de la caja 4 a hora acordada con la cajera, por el carril de ensayos desde `md` (MCP.40.0.2). El ticket y la factura no fiscal no se timbran; la fiscal (`U-D-5`) se queda en Kepler (D4) |
-| N2 | Cómo entra el ticket al **corte** de la apertura (`kdpv_folio_caja` `c15`/`c25`) y qué cambia al convertirlo | la cajera cuadra su caja con eso | la misma foto, antes y después del corte |
-| N3 | `kdm2.c62`/`c63` (parecen el costo por presentación y por unidad base) y `c64` (13 renglones con valor) | la plantilla los trae de otro producto | cruce contra `kdii` y el kardex (MCP.40.0.4) |
-| N4 | Si la caja viva deja reservado un folio al abrir un ticket nuevo | R3 | ensayo con la caja abierta |
+| ~~N2~~ | ~~Cómo entra el ticket al corte~~ ✅ **medido en la prueba en vivo** (§3.1b): el corte toma los tickets de su apertura (`c80`), les escribe `c27` y suma `c15`; el ticket sólo tiene que llevar `c80` y sumar `c49` | — | — |
+| ~~N3~~ | ~~`kdm2.c62`/`c63`/`c64`~~ ✅ **descifradas el 2026-12-05** (§3.1). Queda verificar `c62` en las presentaciones de factor ≠ 1 contra los 688 renglones, en C1 | — | — |
+| ~~N4~~ | ~~Si la caja reserva el folio al abrir~~ ✅ **no lo reserva**: el contador avanzó al **guardar** (4012 → 4013, §3.1b); la pantalla abierta mostraba el folio sin tomarlo | — | — |
 | N5 | Qué columna de Kepler decide `401-001` contra `401-004` | §3.2 | fuera de `kdud`: `kdudp`, `kduk` o configuración contable |
 
 ---
@@ -223,24 +245,24 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 |---|---|---|---|
 | MCP.40.0.1 | Huella del ticket visible en el ODS (§3.1) y regla de la cuenta 401 (§3.2) | 🧪 | 754 tickets y 2,949 renglones; 788 pólizas |
 | MCP.40.0.2 | Huella completa en el servidor de la 01: foto antes/después de 2–3 tickets reales de la caja 4 (N1, N2) | ⬜ | lo que escribe la caja viva, tabla por tabla |
-| MCP.40.0.3 | Corte de la apertura: cómo cuenta el ticket y qué cambia al convertirlo (N2) | ⬜ | el corte que cuadra la cajera |
-| MCP.40.0.4 | Columnas sin descifrar: `kdm2.c62`/`c63`/`c64` (N3) y quién decide la cuenta 401 (N5) | ⬜ | `kdii`, kardex y el catálogo contable |
+| MCP.40.0.3 | Corte de la apertura: cómo cuenta el ticket y qué cambia al convertirlo (N2) | 🧪 | la prueba en vivo del 2026-12-05 (§3.1b): apertura 143, ticket `0004012`, factura `0003461`, corte `0000345` |
+| MCP.40.0.4 | Columnas sin descifrar: `kdm2.c62`/`c63`/`c64` (N3) ✅, importes del encabezado ✅; queda quién decide la cuenta 401 (N5) | 🧪 | `kdii`, `kdik` y los 754 tickets |
 | MCP.40.0.5 | Permisos en el servidor de la 01: cuáles existen ya por otros carriles y cuáles faltan (`kdij`, `kdil`, `kdik`, `kdc22612`, `kdc126`) | ⬜ | `has_table_privilege` / `has_column_privilege` por tabla |
 
 ### C1 · Dominio
 
 | # | Item | Estado | Prueba que lo ejerce |
 |---|---|---|---|
-| MCP.40.1.1 | Armador puro del ticket: pedido revisado + ficha (`kdii`) + plantilla → encabezado y renglones | ⬜ | **control:** rearmar `0004010` y `0004011` (cuadraron) columna por columna desde sus pedidos |
-| MCP.40.1.2 | Armador de la factura del mismo día: el de CSU (`planFacturaNoFiscal`) con `c27` vacía y la cuenta de D11 | ⬜ | rearmar `UD1201-0003458` y `0003459` desde sus tickets |
-| MCP.40.1.3 | Regla de la cuenta 401 (D11) | ⬜ | 788/788 + negativa: cliente con dos cuentas → no escribe |
-| MCP.40.1.4 | Compuerta antes de escribir: cliente con clave de Kepler en la 01, revisión terminada, sin ticket vivo ligado ni con su marca, caja abierta, peso real en granel, total > 0, tope del día | ⬜ | una prueba por candado, cada una vista en rojo |
+| MCP.40.1.1 | Armador puro del ticket (`presale-control/ticket-kepler/ticket-kepler.armador.ts`): pedido revisado + ficha + saldo + cliente + captura → columnas de `kdm1`, `kdm2`, `kdij`, `kdue`, las salidas de saldo y la suma de la apertura | 🧪 | **32/32.** Control: rearma columna por columna los tickets reales `0004012` (prueba en vivo), `0004010`, `0004011`, `0004003` (IVA, kg) y `0003999` (bulto de 15 kg); control negativo del impuesto con el ticket real `0003265` (renglón por renglón $13.14, Kepler $13.13); 8 rechazos de falla cerrada. **Sabotajes en rojo:** kárdex con IVA → rojo en `0004003`; impuestos por renglón → rojo en `0003265`. `tsc` 0 errores, eslint limpio |
+| MCP.40.1.2 | Factura del mismo día (`ticket-kepler.factura.ts`): el MISMO plan de CSU (`planFacturaNoFiscal`), alimentado desde el plan del ticket, con la cuenta de ventas como opción nueva. ⭐ **El plan y la contabilidad de Kepler se mudaron a `libs/platform-core`** (ADR-056: los usan dos dominios y comercial no puede importar finanzas); en finanzas quedaron dos puentes con reexportaciones y sus 17 importadores no cambian | 🧪 | Control: la factura `UD1201-0003461` y la póliza 4741 de la prueba en vivo (cabecera, renglones, cierre del ticket y los tres asientos). Control negativo: sin la cuenta del cliente saldría `401-001`. CSU sin opciones sigue en la cuenta del catálogo. Finanzas tras la mudanza: **666/666** (pagos, traspasos, comisiones, gastos, CSU). ⛔ **Los ensayos de pago, comprobación de gasto y traspaso salían SIN las funciones contables y sin una advertencia** (esbuild no sabe si un import de TS es un tipo): sus mínimos de platform-core ahora las exportan; los 13 ensayos se empaquetan con las mismas funciones que antes. `csu38-plan-prod.js` (jiti) apunta a la ruta nueva |
+| MCP.40.1.3 | Regla de la cuenta 401 (D11, `cuentaDeVentas`) | 🧪 | Sin historia → `401-004`; con historia → la del cliente; dos cuentas o una ilegible → no se escribe |
+| MCP.40.1.4 | Compuerta antes de escribir (`ticket-kepler.compuerta.ts`): pedido de preventa confirmado y revisado, sucursal de la v1, sin documento ligado ni ticket con su marca, cliente con clave, vendedor de ruta, la caja de la ruta abierta **y abierta hoy** (755 de 755 tickets caen en la apertura del mismo día), peso real en granel, interruptor y tope, candados de proceso | 🧪 | 18 candados, cada uno visto dar su motivo; todo en orden → se puede; rotos varios → todos. **Sabotajes en rojo:** la factura ignorando la cuenta del cliente; la compuerta aceptando una apertura de otro día. 63/63 en `ticket-kepler`; comercial vecino 465/465; `tsc` sin errores propios (el único, TS1272 en `tenant-cache.service.ts`, sale igual con un archivo previo sin este cambio); eslint 0 errores |
 
 ### C2 · API
 
 | # | Item | Estado | ¿Escribe? | Prueba contra base real |
 |---|---|---|---|---|
-| MCP.40.2.1 | Escritor `KeplerTicketPreventaSinkAdapter`: folio, `kdm1`, `kdm2`, `kdij`, `kdil`/`kdik`, la factura (`kdm1`, `kdm2`, ticket a `F`, póliza, `kdc126`) en una transacción. Candados: `KEPLER_TICKET_PREVENTA_ESCRITURA=encendida` · `KEPLER_PUSH_URL_01` · renglón `ticket_preventa` en `commercial.kepler_push_switch` con tope · la clave (D15) · los permisos | ⬜ | **sí** | **ensayo con ROLLBACK** contra el servidor de la 01 desde `md` (como PGP.122.11), con la foto antes/después |
+| MCP.40.2.1 | Escritor `KeplerTicketPreventaSinkAdapter`: folio, `kdm1`, `kdm2`, `kdij`, `kdil`/`kdik`, **`kdue` del ticket y `kdpv_folio_caja.c49`** (§3.1b), la factura (`kdm1`, `kdm2`, ticket a `F`, póliza, `kdc126`) en una transacción. Candados: `KEPLER_TICKET_PREVENTA_ESCRITURA=encendida` · `KEPLER_PUSH_URL_01` · renglón `ticket_preventa` en `commercial.kepler_push_switch` con tope · la clave (D15) · los permisos | ⬜ | **sí** | **ensayo con ROLLBACK** contra el servidor de la 01 desde `md` (como PGP.122.11), con la foto antes/después |
 | MCP.40.2.2 | `POST warehouse/presale/:id/kepler-ticket` (vista previa con `?ensayo=1`, escritura sin él) + liga automática (D14) + idempotencia (D8) | ⬜ | **sí** | Postgres del CI con el esquema `md` mínimo y el payload de la pantalla; sabotaje de la idempotencia en rojo |
 
 ### C3 · UI
@@ -302,3 +324,11 @@ completa una presentación más barata, para que la cajera o la vendedora decida
   respondidas por Francisco el mismo día: caja y corte siguen en Kepler; la Suite controla el dinero de la ruta.
 - **2026-12-05 (noche)** — Francisco: *«ya hablé con Edgar para avanzar todo y pruebas para que él sólo haga la última
   configuración de escritura en Kepler»*. Fase a 🔨; ADR-132 aprobado para construir y probar.
+- **2026-12-05 (21:32–21:43)** — Prueba en vivo con Francisco en la caja 4 (§3.1b): apertura, ticket, factura no fiscal
+  y corte, medidos en el ODS paso por paso. Agrega al escritor dos escrituras que el plan no tenía: el renglón de
+  cartera del ticket (`kdue`) y la venta acumulada de la apertura (`kdpv_folio_caja.c49`).
+- **2026-12-05 (noche)** — C1.1: el armador del ticket, con las reglas de `kdij` y `kdue` medidas sobre los 755
+  tickets, el precio a dos decimales y la lectura del renglón del pedido. 32/32 contra cinco tickets reales.
+- **2026-12-05 (noche)** — C1.2–C1.4: la factura del mismo día (reusa el plan de CSU, mudado a platform-core con la
+  contabilidad de Kepler), la cuenta de ventas por cliente y la compuerta. Al mudar se encontraron tres ensayos que
+  habrían salido sin las funciones contables sin avisar; quedaron arreglados y comprobados.
