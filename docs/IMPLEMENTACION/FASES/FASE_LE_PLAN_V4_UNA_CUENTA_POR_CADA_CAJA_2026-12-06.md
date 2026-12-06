@@ -224,6 +224,10 @@ sucursal ya elegida por su usuario. Dos datos: cuánto y de qué. Lo demás se d
 
 ---
 
+> ⭐ **El cómo está en el [plan de entregables](FASE_LE_PLAN_V4_ENTREGABLES_2026-12-06.md)**:
+> diez entregables con sus archivos reales, sus migraciones, sus pruebas negativas y sus ocho
+> compuertas. Esta sección es el resumen; ahí está el detalle de ingeniería.
+
 ## 5. La ingeniería
 
 ### 5.1 Las nueve cajas son **nueve filas**, no nueve módulos
