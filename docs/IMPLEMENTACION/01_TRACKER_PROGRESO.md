@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4109 KB, 17165 líneas, 78 secciones.
+> **Índice navegable** — 4109 KB, 17166 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -79,12 +79,12 @@
 | 16354 | 16393 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
 | 16394 | 16412 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
 | 16413 | 16465 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16466 | 16940 | 232 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 16941 | 16971 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 16972 | 16993 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 16994 | 17043 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17044 | 17095 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17096 | 17255 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 16466 | 16941 | 233 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16942 | 16972 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16973 | 16994 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 16995 | 17044 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17045 | 17096 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17097 | 17256 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -16872,8 +16872,9 @@ entregada» el cuadre nunca tiene qué buscar. Firmas pendientes **D1–D5** (§
 - [x] ✅ `[CB.101.3]` C0 — **El `U-A-5` no lleva CFDI**: 0 de 695 con ficha; en las 8 sucursales `kdfe33m1` sólo tiene `U-A-7`/`U-A-21` y `kdfe33pagm1` sólo `UA0701`. El frente no hereda el «no timbra» de `[CC.26]`; DDT4 sin objeto. 2026-12-06
 - [ ] ⚠️ `[CB.101.4]` C0 — **La regla del corte: REFUTADA** (anexo DT §2.2). La candidata (el corte con saldo más viejo) acierta el día de la tienda en 0.6–15 %; la mejor regla simple, 60.7 % (= «el día anterior»: el placebo da lo mismo); por caja, 25 %. El día de venta lo sabe sólo la tienda (lo escribe en el concepto, y su corte es de ese día en el 97.6 %): la descarga no lo trae y el arqueo del POS (`kdpv_folio_caja.c16`/`c17` = crédito/débito, probado con placebo) iguala al depósito sólo en 12–16 %. DDT5: Edgar eligió **(a)** el 2026-12-06, pedir al banco el detalle de liquidaciones → sigue en `[CB.101.5]`
 - [ ] ⚠️ `[CB.101.5]` C0 — **El detalle de liquidaciones del banco** (anexo DT §5.1; DDT5 = a, Edgar 2026-12-06): de cada abono de terminal, qué días de venta liquida. Se pide noviembre a BBVA y Banorte, en Excel o CSV, con dos preguntas: si trae el día de venta y si Tesorería lo puede bajar sola cada día. Se da por bueno con ≥ 98 % de los 743 abonos ligados a su día de venta al centavo, contrastado con el día que la tienda escribe en su cobro. Entra por la subida de Bancos, sin importer. ⛔ Espera a Tesorería: pedirlo al banco. Si no trae el día de venta, DDT5 vuelve a Edgar entre (c) y (b)
-- [x] ✅ `[CB.101.6]` C0 — **Ingeniería inversa del día de venta** (anexo DT §2.2, a pregunta de Edgar): por clase el arqueo no sirve (8 %: el cajero escoge mal crédito o débito), pero `c16 + c17` sumados sí. Buscando la combinación de depósitos que suma al centavo la tarjeta de cada día, hay una sola en 79 de 268 días: **166 de 743 depósitos (22 %) con día probado por banco y POS**, 94 % contra la tienda (6 de los 8 desacuerdos son errores de la tienda), placebo 0. El resto no se recupera: en 7 de cada 10 días la tarjeta del POS no es la del banco (mediana ≈ $1,900) y no es el lote (2 de 116 pares de días cuadran sumados). Hallazgo para Cortes/Sucursales: el efectivo esperado de esas cajas está corrido por esa brecha. ⛔ Espera a Edgar: **DDT6** (escribir ya ese 22 %). 2026-12-06
-- [ ] ⬜ `[CB.102]`–`[CB.102.2]` C1 — **El detector, el armador de `[CC.33]` generalizado al tipo 5 (un abono `115` por corte y `kdc126`) y los candados** (anexo DT §2): sin armador ni detector nuevos (ADR-056); la Suite cede ante el cobro que la tienda ya tecleó. ⛔ No se abre hasta `[CB.101.5]` o, por el 22 % ya probado, DDT6
+- [x] ✅ `[CB.101.6]` C0 — **Ingeniería inversa del día de venta** (anexo DT §2.2, a pregunta de Edgar): por clase el arqueo no sirve (8 %: el cajero escoge mal crédito o débito), pero `c16 + c17` sumados sí. Buscando la combinación de depósitos que suma al centavo la tarjeta de cada día, hay una sola en 79 de 268 días: **166 de 743 depósitos (22 %) con día probado por banco y POS**, 94 % contra la tienda (6 de los 8 desacuerdos son errores de la tienda), placebo 0. El resto no se recupera: en 7 de cada 10 días la tarjeta del POS no es la del banco (mediana ≈ $1,900) y no es el lote (2 de 116 pares de días cuadran sumados). Hallazgo para Cortes/Sucursales: el efectivo esperado de esas cajas está corrido por esa brecha. DDT6: **sí** (Edgar, 2026-12-06) → `[CB.102]`. 2026-12-06
+- [ ] 🧪 `[CB.102]` C1 — **El detector del día probado** (`libs/finance/src/lib/bank/depositos-terminal/detector.ts`, anexo DT §2.2; DDT6, Edgar 2026-12-06): la única combinación de depósitos de D+1 a D+5 (uno por terminal y clase) que iguala al centavo la tarjeta del arqueo (`c16 + c17`) del día; reparte por día entre los cortes —el saldo por caja no sirve— y detiene cada día con su motivo (ninguna o varias combinaciones, cajas abiertas, descarga incompleta, la tienda ya tecleó parte del día, corte que no existe o debe menos). 20 pruebas, 8 mutantes muertos. Control de noviembre: 129 de 743 con día probado (17 %), 94 % contra la tienda, placebo 0; con la tienda tecleando, sólo 51 (la tienda llega antes: DDT1). 2026-12-06
+- [ ] ⬜ `[CB.102.1]`–`[CB.102.2]` C1 — **El armador de `[CC.33]` generalizado al tipo 5 (un abono `115` por corte, `kdc126`, `c9` = día del banco y concepto «VTA DEL dd-mm-aa» para que `[CB.62]` siga fechando la comisión) y el candado del escritor** (anexo DT §2): sin armador nuevo (ADR-056); arregla de paso `[CC.36]`
 - [ ] ⬜ `[CB.103]`–`[CB.103.1]` C2 — **El escritor con interruptor por sucursal (nace apagado) y la pasada sobre `bancos_movimientos`** (sin reloj), con bitácora `finance.bank_terminal_kepler_writes`; ensayo en `md` con `ROLLBACK` antes del canario
 - [ ] ⬜ `[CB.104]` C3 — **Bancos › Contra Kepler › Terminal**: lo escrito, lo detenido con su motivo y quién lo destraba, sin botón de escribir. ⛔ Espera a `[CB.101.5]` y a Edgar: DDT1 (las tiendas dejan de teclear), DDT2 (encender) y DDT3 (dueño y cierre)
 - [ ] ⬜ `[CC.36]` C1 — **El escritor de cobros de `[CC.33]` no mueve `kdc126`** (hallado por `[CB.101.1]`): Kepler suma cada póliza a los acumulados de la cuenta y el escritor sólo escribe la póliza, así que cada cobro dejaría la `102` y la `115` cortas por su importe. Latente: 0 cobros con capturista `SUITE` desde septiembre. ⛔ No encender `KEPLER_COBRO_ESCRITURA` hasta arreglarlo; se arregla al generalizar el armador (`[CB.102.1]`) con `movimientosKdc126` de `libs/platform-core`

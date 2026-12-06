@@ -21,9 +21,9 @@ DUEÑO:     ⬜ falta (DDT3)
 CIERRE:    ⬜ falta (DDT3)
 ESTADO:    🔨 — abierto por Edgar el 2026-12-06 («sí, abre el frente 1 como anexo de CB»); iniciado el mismo día
            («empújalo e inícialo»). C0: la huella, la caja y el CFDI medidos ✅; ⛔ la regla del corte REFUTADA
-           (`CB.101.4`): ni el banco ni el arqueo del POS dicen de qué día de venta es cada depósito. C1 no se abre
-           hasta tener el detalle de liquidaciones del banco: Edgar eligió pedirlo (DDT5 = a, 2026-12-06); lo pide
-           Tesorería y se mide en `CB.101.5` (§5.1).
+           (`CB.101.4`), pero el banco y el arqueo, juntos, prueban el día al centavo en ~1 de cada 5 depósitos
+           (`CB.101.6`). C1 abierto por ese subconjunto (DDT6, Edgar, 2026-12-06): el detector, en código y probado
+           (`CB.102`). El resto espera el detalle de liquidaciones del banco, que pide Tesorería (DDT5 = a, §5.1).
 ```
 
 ---
@@ -187,6 +187,23 @@ a). Pero da dos cosas:
    que el efectivo esperado de la caja está corrido por la misma cantidad; parte de los faltantes y sobrantes de caja
    puede ser tarjeta mal registrada. Y la división crédito/débito del POS no sirve para nada que pida exactitud.
 
+#### El control del detector real (`CB.102`, 2026-12-06)
+
+El detector del repo (`libs/finance/src/lib/bank/depositos-terminal/detector.ts`), corrido sobre los mismos datos de
+noviembre:
+
+- **129 de 743 depósitos (17 %, ≈ $0.65 M) con día probado**, en 60 días; 94 % contra el día de la tienda (de los 6
+  desacuerdos, 5 son errores evidentes de la tienda); con el arqueo de otra sucursal, **0**. Es menos que el 22 % de la
+  medición porque el detector exige la descarga completa hasta D+5: los días del 26 al 30 quedan fuera por el borde de
+  los datos, no por la regla.
+- **El reparto va por día, no por caja.** La primera versión aplicaba a cada corte la tarjeta de su caja y se detenía
+  en 38 días: la tienda también aplica su efectivo a una caja cualquiera, así que el saldo de un corte suelto no es lo
+  que cobró esa caja. Ahora cada corte recibe la tarjeta de su caja hasta donde le alcanza el saldo, y el resto va a
+  los demás cortes del mismo día; quedan 7 días detenidos porque sus cortes, juntos, deben menos que los depósitos.
+- ⚠️ **Mientras la tienda siga tecleando, la Suite escribiría poco: 51 depósitos (7 %).** La Suite espera a D+5 para
+  que la combinación sea única sobre la ventana completa, y la tienda teclea con una mediana de 3 días: llega antes y
+  la Suite cede. El 17 % es lo que se escribe cuando la tienda deja de capturar (DDT1).
+
 ### 2.3 Los candados: la Suite cede ante un hecho, y después del encendido nadie más escribe
 
 Mientras las tiendas sigan tecleando, puede haber dos cobros del mismo depósito, y el corte quedaría
@@ -243,9 +260,9 @@ cobró con tarjeta; lo que se guarda conserva la base de Kepler).
 ### C1 · Dominio
 | # | Item | Estado | Prueba que lo ejerce |
 |---|---|---|---|
-| CB.102 | **El detector**, puro: de la descarga, cada depósito de terminal → tienda, corte(s) e importes, o motivo. Reusa `depositoDeTarjeta`, `terminalesConocidas` y `HOLGURA_DEPOSITO` de `[CB.62]` (una regla, no una copia). ⛔ La parte «qué corte» sale del detalle del banco (`CB.101.5`) | ⬜ espera `CB.101.5` | noviembre completo como control: reproduce el día de venta del banco; mutantes en rojo |
-| CB.102.1 | **El armador, generalizado**: `cobro.armador.ts` acepta tipo 5, cliente `CONTADO`, aplicación a `D-23-1` con `kdm5.c14` = referencia del corte, **un abono `115` por corte** y **los movimientos de `kdc126`** (`movimientosKdc126` de `libs/platform-core`, el mismo de traspasos y pagos). Sin armador nuevo (ADR-056); arregla de paso `[CC.36]` | ⬜ | las pruebas de `[CC.33]` siguen verdes + las nuevas del tipo 5 + una que exige `kdc126` en los dos tipos |
-| CB.102.2 | **Los candados** (§2.3): cede ante el cobro ya capturado; lo escrito no cede ante una conjetura | ⬜ | casos de noviembre con cobro humano: 0 escrituras |
+| CB.102 | **El detector**, puro (`depositos-terminal/detector.ts`): la regla de `CB.101.6` —la única combinación de depósitos de D+1 a D+5, uno por terminal y clase, que iguala al centavo `c16 + c17` del día—, el reparto por día entre los cortes y el motivo de cada día detenido. Reusa `llaveDeTerminal` de `[CB.62]`; lo que no prueba lo deja al detalle del banco (`CB.101.5`) | 🧪 2026-12-06 | 20 pruebas (el control positivo primero) y 8 mutantes muertos; noviembre como control: 129 de 743 con día probado, 94 % contra la tienda, placebo 0 |
+| CB.102.1 | **El armador, generalizado**: `cobro.armador.ts` acepta tipo 5, cliente `CONTADO`, aplicación a `D-23-1` con `kdm5.c14` = referencia del corte, **un abono `115` por corte** y **los movimientos de `kdc126`** (`movimientosKdc126` de `libs/platform-core`, el mismo de traspasos y pagos). Sin armador nuevo (ADR-056); arregla de paso `[CC.36]`. `c9` = el día del banco (la tienda lo pone así en el 95 %) y `c24` dice «VTA DEL dd-mm-aa»: es lo que `[CB.62]` lee para fechar la comisión | ⬜ | las pruebas de `[CC.33]` siguen verdes + las nuevas del tipo 5 + una que exige `kdc126` en los dos tipos |
+| CB.102.2 | **Los candados** (§2.3): cede ante el cobro ya capturado; lo escrito no cede ante una conjetura | 🔨 el del detector, en código (si la tienda tecleó parte del día, nada de ese día se escribe: cede en 38 días de noviembre); el del escritor, con `CB.103` | casos de noviembre con cobro humano: 0 escrituras |
 
 ### C2 · API y escritura
 | # | Item | Estado | ¿Escribe? | Prueba contra base real |
@@ -272,7 +289,7 @@ revisión del plan» al final de este documento.
 | **DDT3** | **Dueño y fecha de cierre** del frente | Edgar | — | ⬜ |
 | DDT4 | Si `CB.101.3` muestra que el `U-A-5` sí lleva complemento: ¿se escribe y se timbra por el camino de Kepler, como `[CC.33]`? | Edgar, sólo si aplica | — | ✅ **sin objeto**: el `U-A-5` no lleva CFDI (`CB.101.3`) |
 | **DDT5** | **¿Con qué se decide a qué corte va cada depósito?** Ni el banco ni el arqueo del POS dicen de qué día de venta es (`CB.101.4`); sólo la tienda lo sabe, por el comprobante de la terminal. Tres caminos: **(a)** pedir al banco el detalle de liquidaciones de cada terminal (BBVA y Banorte), que suele decir qué días de venta liquida cada abono — ⚠️ NO MEDIDO: no se sabe si nuestras cuentas lo tienen ni en qué formato; si existe, la regla deja de adivinar y el frente queda como se planeó · **(b)** convención: el corte con saldo más reciente hacia atrás — cubre el 100 % y coincide con el día de la tienda en el 61 %; el cobro se escribe solo, pero la aplicación afirma en Kepler un día que nadie midió, y el motor de comisiones pierde el día de venta (escribiría «CARGO») · **(c)** la Suite arma el cobro y la tienda sólo dice el día, con un toque y sin teclear en Kepler: conserva el dato que sólo ella tiene | Edgar (pedido al banco; qué afirma Kepler de cada corte) | **(a)**, porque es la única que trae un hecho; mientras llega, nada se escribe. Si el banco no lo da, **(c)** antes que (b) | ✅ **(a)**, Edgar, 2026-12-06: lo pide Tesorería (§5.1) y se mide en `CB.101.5`. Si el banco no trae el día de venta, vuelve a Edgar entre (c) y (b) |
-| **DDT6** | **¿Se escribe ya, antes del detalle del banco, lo que el banco y el arqueo prueban al centavo** (~22 % de los depósitos, `CB.101.6`)? El día no sale de una convención sino de dos testigos independientes, y el depósito se reparte entre las cajas del día según la tarjeta de cada una | Edgar (qué afirma Kepler; abre C1 por un subconjunto) | **Sí**: abre C1 con lo que ya está probado, y el detector se reusa tal cual cuando llegue el archivo del banco. Antes de escribir, el ensayo con `ROLLBACK` lo verifica y los 2 desacuerdos dudosos se revisan a mano | ⬜ |
+| **DDT6** | **¿Se escribe ya, antes del detalle del banco, lo que el banco y el arqueo prueban al centavo** (~22 % de los depósitos, `CB.101.6`)? El día no sale de una convención sino de dos testigos independientes, y el depósito se reparte entre las cajas del día según la tarjeta de cada una | Edgar (qué afirma Kepler; abre C1 por un subconjunto) | **Sí**: abre C1 con lo que ya está probado, y el detector se reusa tal cual cuando llegue el archivo del banco. Antes de escribir, el ensayo con `ROLLBACK` lo verifica y los 2 desacuerdos dudosos se revisan a mano | ✅ **Sí**, Edgar, 2026-12-06 («sí, empieza con el 22 %») → `CB.102` |
 | — | Reusar el escritor de `[CC.33]`, el detector de terminales de `[CB.62.33]` y la tolerancia de `[CB.62.45]`; concepto uniforme; oyente en vez de reloj | Claude (diseño y proceso) | Decidido aquí, por ADR-056 | ✅ |
 
 ### 5.1 El pedido al banco (DDT5 = a, Edgar, 2026-12-06)
@@ -313,6 +330,7 @@ saca del comprobante de la terminal). Si no llega al 98 %, se declara cuánto y 
 | **El corte todavía no existe** (6 de 690 en noviembre) | — | La tienda no ha cerrado su corte | Se queda detenido con su motivo y se reintenta con `next_at`; nunca se escribe contra otro corte |
 | ⛔ **El día de venta de cada depósito no está en ningún dato de la Suite** | Tesorería (el pedido al banco, DDT5 = a) | El banco no lo publica en la descarga, el POS registra mal la tarjeta en 7 de cada 10 días (`CB.101.6`) y la tienda lo saca de su comprobante | `CB.101.5`; hasta entonces no se escribe |
 | **Un depósito que cubre varios cortes** (fines de semana, hasta 3) | Claude | La terminal liquida días juntos, y un día llega partido en varios depósitos | Sale con el detalle del banco (`CB.101.5`) |
+| **La tienda teclea antes que la Suite**: la Suite espera a D+5; la tienda, mediana de 3 días (con ella tecleando, 51 depósitos en vez de 129) | Edgar (DDT1) | La unicidad se midió sobre la ventana completa | DDT1; o medir si la combinación de D+2 ya es la de D+5 y adelantar la escritura |
 | **El escritor de cobros de `[CC.33]` no mueve `kdc126`** (`[CC.36]`) | Claude | Se armó antes de que `kdc126` se decodificara en pagos y traspasos | Se arregla al generalizarlo (`CB.102.1`). ⛔ Mientras tanto **no se enciende** `KEPLER_COBRO_ESCRITURA`: cada cobro dejaría los acumulados de la `102` y la `115` cortos por su importe |
 | **El saldo de un corte por caja no dice si esa caja cuadró** | Cortes/Sucursales | La tienda aplica la tarjeta de toda la tienda a una caja cualquiera (5 de 335 coinciden con el arqueo) | Hallazgo para el anexo FB de Cortes/Sucursales; no lo arregla este frente |
 | ~~El complemento de pago, si el `U-A-5` lo lleva~~ | — | — | ✅ No lo lleva (`CB.101.3`) |
@@ -341,6 +359,7 @@ saca del comprobante de la terminal). Si no llega al 98 %, se declara cuánto y 
 | 2026-12-06 | Edgar: *«empújalo e inícialo»*. Se empuja el anexo y se mide el resto de C0. **Universo corregido a 743** (el `LIKE` del primer corte no veía Banorte ni AMEX). ✅ `CB.101.1` la huella (incluye `kdc126`, que el escritor de `[CC.33]` no mueve: `[CC.36]`) · ✅ `CB.101.2` una caja y una cuenta por terminal · ✅ `CB.101.3` sin CFDI, DDT4 sin objeto · ⛔ `CB.101.4` refutada: el día de venta sólo lo sabe la tienda. Se plantea DDT5 y C1 se detiene. De paso: `kdpv_folio_caja.c16/c17` son crédito y débito (el importer viejo decía «transferencia»), y la caja que elige la tienda es arbitraria | Claude |
 | 2026-12-06 | Edgar decide **DDT5 = (a)**: pedir al banco (BBVA y Banorte) el detalle de liquidaciones de cada terminal. Se abre `CB.101.5` y C1 sigue detenido hasta medirlo; el pedido para Tesorería, en §5.1. Si el banco no trae el día de venta, DDT5 vuelve a Edgar entre (c) y (b) | Edgar · Claude |
 | 2026-12-06 | Edgar pregunta si el día se puede sacar por ingeniería inversa. Medido (`CB.101.6`): el banco y el arqueo (crédito + débito sumados) prueban el día al centavo, con una sola solución, en 22 % de los depósitos (94 % contra la tienda; placebo 0). El resto no se recupera: el POS registra mal la tarjeta en 7 de cada 10 días, y no es el lote. Se corrige la causa del punto 4 de §2.2 y se plantea DDT6 | Edgar · Claude |
+| 2026-12-06 | Edgar: *«sí, empieza con el 22 %»* (DDT6). C1 abierto por ese subconjunto: el detector (`CB.102`) en código, 20 pruebas y 8 mutantes muertos; con los datos de noviembre da 129 depósitos con día probado (17 %), 94 % contra la tienda, placebo 0. El reparto pasa a ser por día porque el saldo por caja no sirve. Sigue el armador del tipo 5 (`CB.102.1`) | Edgar · Claude |
 
 ---
 
