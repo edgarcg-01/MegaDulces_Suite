@@ -455,6 +455,28 @@ export const CENTAVOS_DE_DEPOSITO = 10;
 /** La tolerancia en pesos, con el medio centavo de holgura que evita que el propio redondeo la muerda. */
 export const HOLGURA_DEPOSITO = (CENTAVOS_DE_DEPOSITO + 0.5) / 100;
 
+/** Cuánto pueden diferir un depósito y su `U-A-5`: centavos de importe y días de fecha. */
+export interface ToleranciaDeposito { centavos: number; dias: number }
+
+/** `[CB.62.45]` La de la comisión: 10 centavos y ±3 días (el techo lo fija el primer caso con dos candidatos). */
+export const TOLERANCIA_COMISION: ToleranciaDeposito = { centavos: CENTAVOS_DE_DEPOSITO, dias: 3 };
+
+/**
+ * `[CB.102.2]` **¿Este `U-A-5` es el cobro de ese depósito?** Un solo predicado (ADR-056): misma cuenta, importe y
+ * fecha dentro de una tolerancia. La usan la comisión (`resolverBloque`, con `TOLERANCIA_COMISION`) y el candado del
+ * cobro de terminal (`depositos-terminal/detector.ts`, con la suya).
+ *
+ * ⭐ Son dos calibraciones y no una porque **sus errores cuestan al revés**: a la comisión, dos candidatos le escriben
+ * el gasto contra el depósito equivocado (por eso se queda en 10 ¢); al candado, un cobro de la tienda que no ve le
+ * hace escribir el cobro dos veces y sobrecobrar el corte. Cada una sale de su propia medición.
+ */
+export function esSuDeposito(
+  u: Pick<DepositoKepler, 'cuenta' | 'importe' | 'fecha'>, d: { cuenta: string; importe: number; fecha: string },
+  t: ToleranciaDeposito = TOLERANCIA_COMISION,
+): boolean {
+  return u.cuenta === d.cuenta && Math.abs(u.importe - d.importe) < (t.centavos + 0.5) / 100 && lejos(u.fecha, d.fecha) <= t.dias * DIA;
+}
+
 /**
  * El bloque, resuelto con su depósito en Kepler: misma cuenta, importe dentro de `CENTAVOS_DE_DEPOSITO`
  * (10 ¢, medidos), ±3 días. Sin depósito, con
@@ -466,7 +488,7 @@ export function resolverBloque(
   terminales: ReadonlyMap<string, TerminalConocida> = new Map(),
 ): BloqueResuelto | { motivo: string } {
   const acreedorDeLaCuenta = acreedorDe.get(b.deposito.cuenta);
-  const m = depositos.filter((u) => u.cuenta === b.deposito.cuenta && Math.abs(u.importe - b.deposito.importe) < HOLGURA_DEPOSITO && lejos(u.fecha, b.deposito.fecha) <= 3 * DIA);
+  const m = depositos.filter((u) => esSuDeposito(u, b.deposito));
   if (!m.length) return porSuTerminal(b, acreedorDeLaCuenta, terminales, MOTIVO_SIN_DEPOSITO);
   if (new Set(m.map((u) => `${u.sucursal}|${u.concepto}`)).size > 1) return { motivo: 'dos U-A-5 con el mismo importe' };
   if (!acreedorDeLaCuenta) return { motivo: 'la cuenta no tiene acreedor GB en Kepler' };

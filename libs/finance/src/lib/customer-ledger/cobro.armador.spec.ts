@@ -1,6 +1,7 @@
+import { diaDeVentaDelTexto } from '../bank/comisiones-kepler/comisiones-kepler.armador';
 import {
   ABONO, CAPTURISTA_SUITE, CUENTA_BANCOS, CUENTA_CLIENTES, REFERENCIA_MAX,
-  armarCobro, tablaDePoliza, type PeticionCobro,
+  armarCobro, conceptoDeTerminal, tablaDePoliza, type FacturaDelCobro, type PeticionCobro,
 } from './cobro.armador';
 
 /**
@@ -154,5 +155,151 @@ describe('[CC.35] la ficha del CFDI', () => {
     for (const col of r.valor.cfdi.vaciar) {
       expect(r.valor.cfdi.campos[col]).toBeUndefined();
     }
+  });
+});
+
+/**
+ * `[CC.37]` La póliza de un cobro, como la deja Kepler: **un abono `115` por documento** y el cargo `102` con la
+ * referencia del cobro. Medido en noviembre: 1,023 de 1,023 `U-A-7` (405 con varias facturas) y 1,876 de 1,876 `U-A-5`.
+ */
+describe('[CC.37] un abono 115 por documento', () => {
+  it('varias facturas: un cargo por el total y un abono por factura, con su monto', () => {
+    const r = armarCobro(P({ facturas: [F('A', 300), F('B', 200.5)] }));
+    if (!r.ok) throw new Error(r.motivo);
+    expect(r.valor.poliza.map((x) => [x.cuenta, x.campos['c4'], x.campos['c5']])).toEqual([
+      [CUENTA_BANCOS, 'C', 500.5], [CUENTA_CLIENTES, 'A', 300], [CUENTA_CLIENTES, 'A', 200.5],
+    ]);
+    // El multiconjunto de abonos es el de kdm5.c12: es lo que se midió en Kepler.
+    expect(r.valor.poliza.slice(1).map((x) => x.campos['c5'])).toEqual(r.valor.kdm5.map((x) => x['c12']));
+  });
+
+  it('el control: una factura, dos renglones', () => {
+    const r = armarCobro(P());
+    if (!r.ok) throw new Error(r.motivo);
+    expect(r.valor.poliza).toHaveLength(2);
+  });
+
+  it('⭐ c7: el cargo lleva la referencia del cobro; en el U-A-7, los abonos el folio', () => {
+    const r = armarCobro(P({ facturas: [F('A', 300), F('B', 200.5)] }));
+    if (!r.ok) throw new Error(r.motivo);
+    expect(r.valor.poliza.map((x) => x.c7)).toEqual(['referencia', 'folio', 'folio']);
+    expect(r.valor.poliza.every((x) => x.campos['c23'] === undefined)).toBe(true);   // el U-A-7 no decide c23
+  });
+});
+
+/** `[CC.36]` Kepler no tiene disparadores: lo que la póliza suma a `kdc126` lo escribe quien escribe la póliza. */
+describe('[CC.36] los movimientos de kdc126', () => {
+  it('U-A-7: la 102 sube su cargo y la 115 su abono, por el total, en el mes del depósito', () => {
+    const r = armarCobro(P({ facturas: [F('A', 300), F('B', 200.5)] }));
+    if (!r.ok) throw new Error(r.motivo);
+    expect(r.valor.kdc126).toEqual({
+      mes: 11,
+      movimientos: [{ cuenta: '102', cargo: 500.5, abono: 0 }, { cuenta: '115', cargo: 0, abono: 500.5 }],
+    });
+  });
+
+  it('el control: otro mes, otras columnas', () => {
+    const r = armarCobro(P({ fecha: '2027-01-05' }));
+    if (!r.ok) throw new Error(r.motivo);
+    expect(r.valor.kdc126.mes).toBe(1);
+  });
+});
+
+/**
+ * `[CB.102.1]` El cobro de la venta con tarjeta (`U-A-5`), con el mismo armador. Datos inventados: la terminal, la
+ * cuenta, la caja y los cortes no son de ninguna sucursal real.
+ */
+describe('[CB.102.1] el cobro de terminal U-A-5', () => {
+  const C = (folio: string, ref: string, monto: number, saldo = monto): FacturaDelCobro =>
+    ({ tipo: 23, serie: 1, folio, monto, saldo, referencia: ref });
+  const T = (over: Partial<PeticionCobro> = {}): PeticionCobro => ({
+    tipo: 5, sucursal: '01', cliente: 'CONTADO', nombre: 'CLIENTE CONTADO', referencia: 'SUITE-DT-abc123',
+    fecha: '2026-11-16', hora: '10:15', caja: '20003', cuenta: '9001', diaVenta: '2026-11-14',
+    facturas: [C('0000050', 'Caja 1-50', 900.25), C('0000051', 'Caja 2-51', 600.25, 800)], ...over,
+  });
+
+  it('CONTROL: un depósito que cobra dos cortes del día', () => {
+    const r = armarCobro(T());
+    if (!r.ok) throw new Error(r.motivo);
+    const v = r.valor;
+    expect(v.tipo).toBe(5);
+    expect(v.total).toBe(1500.5);
+    expect(v.kdm1).toMatchObject({ c9: '2026-11-16', c10: 'CONTADO', c11: 'SUITE-DT-abc123', c12: '20003', c24: 'VTA DEL 14-11-26', c45: '9001' });
+    expect(v.kdue).toMatchObject({ c18: '20003', c22: '9001', c11: 1500.5, c17: 1500.5, c29: ABONO });
+    expect(v.kdm5.map((x) => [x['c9'], x['c10'], x['c11'], x['c12'], x['c14']])).toEqual([
+      [23, 1, '0000050', 900.25, 'Caja 1-50'], [23, 1, '0000051', 600.25, 'Caja 2-51'],
+    ]);
+    expect(v.poliza.map((x) => [x.cuenta, x.campos['c4'], x.campos['c5'], x.c7, x.campos['c23']])).toEqual([
+      ['102', 'C', 1500.5, 'referencia', 'S'], ['115', 'A', 900.25, 'referencia', 'S'], ['115', 'A', 600.25, 'referencia', 'S'],
+    ]);
+    expect(v.kdc126.movimientos).toEqual([{ cuenta: '102', cargo: 1500.5, abono: 0 }, { cuenta: '115', cargo: 0, abono: 1500.5 }]);
+    expect(v.cfdi).toBeNull();
+    expect(v.tablaPoliza).toBe('kdc22611');
+  });
+
+  it('⭐⭐ la frontera con [CB.62]: el concepto que escribimos, su lector lo fecha en el día de venta', () => {
+    for (const [fecha, diaVenta] of [['2026-11-16', '2026-11-14'], ['2026-12-01', '2026-11-28'], ['2027-01-02', '2026-12-31']]) {
+      const r = armarCobro(T({ fecha, diaVenta }));
+      if (!r.ok) throw new Error(r.motivo);
+      expect(diaDeVentaDelTexto(String(r.valor.kdm1['c24']), fecha)).toBe(diaVenta);
+    }
+    expect(conceptoDeTerminal('2026-12-31')).toBe('VTA DEL 31-12-26');
+  });
+
+  it('⛔ un día de venta fuera de la ventana de [CB.62] (1 a 7 días) se niega: la comisión no lo leería', () => {
+    expect(armarCobro(T({ diaVenta: '2026-11-16' })).ok).toBe(false);   // el mismo día del depósito
+    expect(armarCobro(T({ diaVenta: '2026-11-08' })).ok).toBe(false);   // 8 días antes
+    expect(armarCobro(T({ diaVenta: '2026-11-09' })).ok).toBe(true);    // el control: 7 días
+    expect(armarCobro(T({ diaVenta: '2026-11-15' })).ok).toBe(true);    // el control: 1 día
+    expect(armarCobro(T({ diaVenta: '14/11/2026' })).ok).toBe(false);
+    expect(armarCobro(T({ diaVenta: undefined })).ok).toBe(false);
+  });
+
+  it('⛔ sin la cuenta de la terminal NO se inventa una', () => {
+    const r = armarCobro(T({ cuenta: '  ' }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.motivo).toContain('no se inventa');
+    expect(armarCobro(T({ cuenta: '9001' })).ok).toBe(true);           // el control
+  });
+
+  it('⛔ sólo se aplica a cortes D-23-1, y cada corte trae su referencia', () => {
+    expect(armarCobro(T({ facturas: [{ tipo: 8, serie: 1, folio: 'X', monto: 10, saldo: 10, referencia: 'Caja 1-1' }] })).ok).toBe(false);
+    expect(armarCobro(T({ facturas: [{ tipo: 23, serie: 2, folio: 'X', monto: 10, saldo: 10, referencia: 'Caja 1-1' }] })).ok).toBe(false);
+    expect(armarCobro(T({ facturas: [C('X', '  ', 10)] })).ok).toBe(false);
+    expect(armarCobro(T({ facturas: [C('X', 'C'.repeat(REFERENCIA_MAX + 1), 10)] })).ok).toBe(false);
+    expect(armarCobro(T({ facturas: [C('X', 'Caja 1-1', 10)] })).ok).toBe(true);   // el control
+  });
+
+  it('⛔ a un corte no se le abona más de lo que debe hoy', () => {
+    expect(armarCobro(T({ facturas: [C('X', 'Caja 1-1', 100.01, 100)] })).ok).toBe(false);
+    expect(armarCobro(T({ facturas: [C('X', 'Caja 1-1', 100, 100)] })).ok).toBe(true);   // el control
+  });
+
+  it('⛔ un U-A-5 no lleva CFDI: con ficha previa se niega en vez de clonarla', () => {
+    expect(armarCobro(T({ hayFichaPrevia: true })).ok).toBe(false);
+    expect(armarCobro(T({ hayFichaPrevia: false })).ok).toBe(true);     // el control
+  });
+
+  it('el U-A-7 queda como estaba: sin concepto, cuenta, ni c23, y c14 es la referencia del cobro', () => {
+    const r = armarCobro(P());
+    if (!r.ok) throw new Error(r.motivo);
+    expect(r.valor.tipo).toBe(7);
+    expect(r.valor.kdm1['c24']).toBeUndefined();
+    expect(r.valor.kdm1['c45']).toBeUndefined();
+    expect(r.valor.kdue['c18']).toBeUndefined();
+    expect(r.valor.kdm5[0]['c14']).toBe('SUITE-CC-abc123');
+  });
+
+  it('⛔ un tipo que no se sabe armar se niega', () => {
+    expect(armarCobro(T({ tipo: 6 as unknown as 5 })).ok).toBe(false);
+  });
+
+  it('el día de captura va a kdm1.c68; de omisión, el del depósito', () => {
+    const con = armarCobro(T({ capturado: '2026-11-19' }));
+    const sin = armarCobro(T());
+    if (!con.ok || !sin.ok) throw new Error('debían armarse');
+    expect(con.valor.kdm1['c68']).toBe('2026-11-19');
+    expect(sin.valor.kdm1['c68']).toBe('2026-11-16');
+    expect(armarCobro(T({ capturado: '19/11/2026' })).ok).toBe(false);
   });
 });

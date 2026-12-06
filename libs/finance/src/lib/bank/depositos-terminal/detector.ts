@@ -28,7 +28,7 @@
  *    de tarjeta): la Suite cede ante el hecho capturado (§2.3 del plan) y no escribe NADA de ese día.
  *  - **El corte del turno no está en Kepler, o debe menos de lo que se le aplicaría**: no se escribe contra otro corte.
  */
-import { llaveDeTerminal } from '../comisiones-kepler/comisiones-kepler.armador';
+import { esSuDeposito, llaveDeTerminal, type DepositoKepler, type ToleranciaDeposito } from '../comisiones-kepler/comisiones-kepler.armador';
 
 /** Los depósitos de un día de venta llegan entre D+1 y D+5 (fin de semana, puente, AMEX). Medido en `[CB.101.6]`. */
 export const VENTANA_DIAS = 5;
@@ -83,7 +83,7 @@ export interface EntradaDepositosTerminal {
   terminales: ReadonlyMap<string, { sucursal: string }>;
   turnos: readonly TurnoArqueo[];
   cortes: readonly CorteKepler[];
-  /** Los depósitos que ya tienen su `U-A-5` en Kepler. */
+  /** Los depósitos que ya tienen su `U-A-5` en Kepler: `depositosYaCobrados` (`[CB.102.2]`). */
   cobrados: ReadonlySet<string>;
   /** Hasta qué día (inclusive) está la descarga de cada cuenta. */
   descargaHasta: ReadonlyMap<string, string>;
@@ -115,6 +115,35 @@ const masDias = (f: string, n: number): string => new Date(Date.parse(`${f}T12:0
 /** La referencia del corte de un turno, como Kepler la escribe en `kdm1.c11`: «Caja 2-314». */
 export function referenciaDeCorte(caja: string | number, folio: string | number): string {
   return `Caja ${Number(caja)}-${Number(folio)}`;
+}
+
+/**
+ * `[CB.102.2]` **La tolerancia del candado: $1 y ±7 días.** Medida en noviembre contra un testigo independiente (el
+ * casamiento de la conciliación), sobre los 1,310 `U-A-5` de las cuentas de terminal:
+ *  - con la de la comisión (10 ¢, ±3 días) el candado **no veía 22 de los 695 cobros de la tienda** —16 difieren del
+ *    depósito entre 16 y 94 centavos, 3 van fechados 4 o 5 días después— y el detector escribía **2 cobros dobles**;
+ *  - con $1 y ±7 días ve **692 de 695** y marca los mismos 2 depósitos sin cobro casado que ya marcaba; abrir más no
+ *    ve ninguno más (los 3 restantes están a 23 y 31 días: casamientos por coincidencia de importe) y empieza a
+ *    marcar de más (a $2, 7 sin cobro).
+ */
+export const TOLERANCIA_CANDADO: ToleranciaDeposito = { centavos: 100, dias: 7 };
+
+/**
+ * `[CB.102.2]` **El candado, del lado del detector: los depósitos que la tienda ya cobró en Kepler.** Un depósito está
+ * cobrado si algún `U-A-5` es «su depósito» (`esSuDeposito`, el predicado de la comisión) con `TOLERANCIA_CANDADO`.
+ * Alimenta `EntradaDepositosTerminal.cobrados`, y un día con uno solo cede entero (`la_tienda_ya_lo_tecleo`).
+ *
+ * ⛔ Conservador a propósito: un `U-A-5` que casa con dos depósitos marca a los dos. Ceder de más deja un día a la
+ * vista; escribir doble sobrecobra el corte en silencio. El escritor (`[CB.103]`) repite esta búsqueda contra el
+ * Kepler vivo, dentro de su transacción: el ODS puede venir atrasado.
+ */
+export function depositosYaCobrados(
+  depositos: readonly DepositoTerminal[], cobros: readonly Pick<DepositoKepler, 'cuenta' | 'importe' | 'fecha'>[],
+  tolerancia: ToleranciaDeposito = TOLERANCIA_CANDADO,
+): Set<string> {
+  const out = new Set<string>();
+  for (const d of depositos) if (cobros.some((u) => esSuDeposito(u, d, tolerancia))) out.add(d.id);
+  return out;
 }
 
 export interface Busqueda { soluciones: DepositoTerminal[][]; agotada: boolean }
