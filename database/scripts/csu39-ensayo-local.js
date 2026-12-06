@@ -27,7 +27,13 @@ const PUENTE = path.join(os.tmpdir(), 'csu39-platform-core.ts');
 const KEPLER = path.join(REPO, 'libs/platform-core/src/lib/kepler').split(path.sep).join('/');
 require('fs').writeFileSync(PUENTE, [
   `export { CAPTURISTA_SUITE, urlDeServidor } from '${KEPLER}/kepler-servidor';`,
-  `export { reservarFolioKepler } from '${KEPLER}/kepler-folio';`, '',
+  `export { reservarFolioKepler } from '${KEPLER}/kepler-folio';`,
+  // [MCP.40.1.2]/[MCP.40.2] Lo que se mudó de finanzas a platform-core y el escritor importa por sus puentes: sin estas
+  // líneas el puente no lo trae y el ensayo truena con «planFacturaNoFiscal is not a function».
+  `export * from '${KEPLER}/kepler-contable';`,
+  `export * from '${KEPLER}/factura-no-fiscal.armador';`,
+  ...(require('fs').existsSync(`${KEPLER}/kepler-filas.ts`) ? [`export * from '${KEPLER}/kepler-filas';`] : []),
+  '',
 ].join('\n'));
 // kepler-servidor importa de @megadulces/contracts/http/… (ALC.5): esos alias, tal como los mapea el tsconfig.
 const CONTRATOS = (() => {
@@ -116,7 +122,11 @@ async function main() {
     await cargar('kdud', await P(`SELECT * FROM kepler_ods.kdud WHERE sucursal = $1 AND btrim(c2) = 'CONTADO'`, [SUC]));
     await cargar('kdii', await P(`SELECT * FROM kepler_ods.kdii WHERE sucursal = $1 AND btrim(c1) = ANY($2)`, [SUC, lt.map((l) => String(l.c8).trim())]));
     await cargar('sqliov', await P(`SELECT * FROM kepler_ods.sqliov WHERE sucursal = $1 AND c1 = 'KFUD1201.03'`, [SUC]), () => ({ c4: '437' }));
-    const marzo = await P(`SELECT * FROM kepler_ods.kdc22603 WHERE sucursal = $1 AND c14 = $1 AND NOT (c15 = 'U' AND c17 = 12 AND btrim(c19) = $2)`, [SUC, FACTURA]);
+    // [MCP.40.2] Sólo las pólizas de diario que existían ANTES de la conversión (hasta la 271). Después del 2026-12-01 se
+    // siguieron convirtiendo a mano tickets de marzo (18 pólizas más, de la 273 a la 290, medido el 2026-12-05) y el ensayo
+    // cargaba también ésas: su MAX+1 salía 291 y no 272.
+    const marzo = await P(`SELECT * FROM kepler_ods.kdc22603 WHERE sucursal = $1 AND c14 = $1 AND NOT (c15 = 'U' AND c17 = 12 AND btrim(c19) = $2)
+                             AND (c8 <> 'D' OR c1::int < 272)`, [SUC, FACTURA]);
     await cargar('kdc22603', marzo);
     const realPol = await P(`SELECT * FROM kepler_ods.kdc22603 WHERE sucursal = $1 AND c14 = $1 AND c15 = 'U' AND c17 = 12 AND btrim(c19) = $2 ORDER BY c10`, [SUC, FACTURA]);
     // kdc126 sin lo que sumó la 437 en marzo (cargo c29/c53, abono c65/c77), cuenta y mayor.
