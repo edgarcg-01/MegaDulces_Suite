@@ -2,7 +2,8 @@ import { CATALOGO_UD12_MEDIDO } from './factura-no-fiscal.armador';
 import { armarTicketsSinFactura, type TicketSinFacturaCrudo } from './tickets-sin-factura';
 import {
   MAX_EN_DUDA, MAX_INTENTOS, MINUTOS_ESCRIBIENDO, camposDelResultado, candidatosDeLaPasada, configuracionDe, deMesPasado, diasConConversion,
-  disponiblesHoy, llaveFila, planDeConfirmacion, retomable, simularTicket, sucursalPorDefecto, sumarAsientos, type FilaConversion,
+  disponiblesHoy, evaluarSeleccion, llaveFila, MAX_TICKETS_ELEGIDOS, planDeConfirmacion, retomable, simularTicket, sucursalPorDefecto,
+  sumarAsientos, ticketsElegidos, type FilaConversion, type TicketDelDia,
 } from './tickets-sin-factura.pasada';
 
 /**
@@ -185,5 +186,111 @@ describe('[CSU.41] los días y Contabilidad', () => {
     expect(deMesPasado('2026-12-01', '2026-12-02T05:30:00.000Z')).toBe(false);
     // 2026-12-01T05:30Z es 30-nov 23:30 en México: una póliza de noviembre escrita entonces NO es de mes pasado.
     expect(deMesPasado('2026-11-30', '2026-12-01T05:30:00.000Z')).toBe(false);
+  });
+});
+
+describe('[CSU.43] los tickets marcados: la regla de «Validar» y de «Convertir»', () => {
+  // Un día con tickets en la forma real: el 0020448 (convertible), uno con un producto sin ficha (el 40216 de CSU.35c), uno
+  // cuyos renglones no suman su total, y otro convertible que según el caso ya está en la bitácora.
+  const crudo = (folio: string, renglones: TicketSinFacturaCrudo['renglones'], total = '52.13'): TicketSinFacturaCrudo =>
+    ({ ...C20448, folio, total, saldo: total, renglones });
+  const SC = crudo('0033139', [{ r: 1, q: 1, p: 1, i: 52.13, s: '40216', k: null }]);
+  const NC = crudo('0033140', [{ r: 1, q: 1, p: 1, i: 50, s: '17086', k: '41.38' }]);
+  const C2 = crudo('0020449', [{ r: 1, q: 1, p: 1, i: 52.13, s: '17086', k: '41.38' }]);
+  const crudos = [C20448, SC, NC, C2];
+  const tickets = armarTicketsSinFactura(crudos, [], HOY);
+  const cat = { ...CATALOGO_UD12_MEDIDO };
+  const delDia = (filas: Record<string, FilaConversion> = {}, catalogo: typeof cat | null = cat): TicketDelDia[] => tickets.map((t, i) => ({
+    t, simulacion: t.clase === 'convertible' ? simularTicket(crudos[i], t, catalogo, HOY) : null, fila: filas[t.folio] ?? null,
+  }));
+  const sinBitacora = new Map<string, FilaConversion>();
+  const el = (folio: string, caja = 1) => ({ caja, folio });
+
+  it('las clases del día de prueba son las que se buscan (control)', () => {
+    expect(tickets.map((t) => `${t.folio}:${t.clase}`)).toEqual(['0020448:convertible', '0033139:sin_costo', '0033140:no_cuadra', '0020449:convertible']);
+  });
+
+  it('cada ticket marcado tiene su veredicto, en el orden en que llegó; sólo los listos se convierten', () => {
+    const r = evaluarSeleccion([el('0033139'), el('0020448'), el('0033140')], delDia(), sinBitacora, '03');
+    expect(r.veredictos.map((v) => [v.documento, v.listo])).toEqual([['UD1001-0033139', false], ['UD1001-0020448', true], ['UD1001-0033140', false]]);
+    expect(r.listos.map((x) => x.t.folio)).toEqual(['0020448']);
+    expect(r.veredictos[1]).toEqual({ caja: 1, folio: '0020448', documento: 'UD1001-0020448', total: 52.13, listo: true, reintento: false, motivo: null });
+  });
+
+  it('encola únicamente los tickets listos del corte elegido y explica los otros', () => {
+    const corte = { clave: 'historico:1:2026-04-26:25', caja: 1, fecha: '2026-04-26', apertura: '25', folio: null };
+    const dia = delDia().map((x) => ({ ...x, t: { ...x.t,
+      corte: x.t.folio === '0020448' ? corte : { ...corte, clave: 'historico:1:2026-04-26:26', apertura: '26' },
+    } }));
+    const r = evaluarSeleccion([el('0020448'), el('0020449')], dia, sinBitacora, '03', corte.clave);
+    expect(r.listos.map((x) => x.t.folio)).toEqual(['0020448']);
+    expect(r.veredictos[1]).toMatchObject({ listo: false, motivo: 'El ticket no pertenece al corte seleccionado' });
+  });
+
+  it('el que no se convierte dice por qué: el producto sin costo estándar, por su clave; el que no cuadra, que se revisa', () => {
+    const [sc, nc] = evaluarSeleccion([el('0033139'), el('0033140')], delDia(), sinBitacora, '03').veredictos;
+    expect(sc.motivo).toBe('Kepler no tiene costo estándar del producto 40216 en la ficha de esta sucursal');
+    expect(nc.motivo).toMatch(/no suman su total.*se revisa en Kepler/);
+    expect(sc.total).toBe(52.13);
+  });
+
+  it('el que ya está en la bitácora no se vuelve a mandar: en cola, o ya convertido con su folio', () => {
+    const v = evaluarSeleccion([el('0020448'), el('0020449')], delDia({
+      '0020448': fila({ status: 'pendiente' }),
+      '0020449': fila({ id: 'f2', ticket_folio: '0020449', status: 'escrito', kepler_folio: '0000438' }),
+    }), sinBitacora, '03');
+    expect(v.veredictos.map((x) => x.motivo)).toEqual(['Ya está en cola para convertirse', 'Ya se convirtió: UD1201-0000438']);
+    expect(v.listos).toEqual([]);
+  });
+
+  it('el que no se escribió (o quedó en duda) se vuelve a intentar: listo, con reintento', () => {
+    for (const status of ['rechazado', 'en_duda'] as const) {
+      const v = evaluarSeleccion([el('0020448')], delDia({ '0020448': fila({ status }) }), sinBitacora, '03');
+      expect(v.veredictos[0]).toMatchObject({ listo: true, reintento: true, motivo: null });
+    }
+  });
+
+  it('❌ uno que ya no aparece sin factura en ese día lo dice; si la Suite lo escribió, dice su folio', () => {
+    const escrita = fila({ ticket_folio: '0099999', status: 'escrito', kepler_folio: '0000500' });
+    const v = evaluarSeleccion([el('0012345'), el('0099999'), el('0020448', 2)], delDia(), new Map([[llaveFila(escrita), escrita]]), '03').veredictos;
+    expect(v[0]).toMatchObject({ listo: false, total: null, motivo: expect.stringMatching(/^Ya no aparece sin factura en este día/) });
+    expect(v[1].motivo).toBe('Ya se convirtió: UD1201-0000500');
+    // La caja también cuenta: el folio 0020448 de la caja 2 no es el de la caja 1.
+    expect(v[2]).toMatchObject({ documento: 'UD1002-0020448', listo: false });
+  });
+
+  it('❌ sin catálogo en el ODS, la simulación lo detiene: no se escribiría, NO MEDIDO', () => {
+    const v = evaluarSeleccion([el('0020448')], delDia({}, null), sinBitacora, '03');
+    expect(v.veredictos[0]).toMatchObject({ listo: false, motivo: expect.stringMatching(/^No se escribiría: NO MEDIDO/) });
+  });
+
+  it('marcar todos los del día da lo mismo que confirmar el día completo (la misma regla)', () => {
+    const dd = delDia({ '0020449': fila({ id: 'f2', ticket_folio: '0020449', status: 'rechazado' }) });
+    const porDia = dd.filter((x) => x.t.clase === 'convertible' && x.simulacion?.motivo === null
+      && (!x.fila || x.fila.status === 'rechazado' || x.fila.status === 'en_duda')).map((x) => x.t.folio);
+    const porSeleccion = evaluarSeleccion(tickets.map((t) => el(t.folio)), dd, sinBitacora, '03').listos.map((x) => x.t.folio);
+    expect(porSeleccion).toEqual(porDia);
+    expect(porSeleccion).toEqual(['0020448', '0020449']);
+  });
+
+  describe('lo que manda la pantalla, revisado antes de tocar la base', () => {
+    it('sin repetir, en el orden en que llegaron; la caja como número', () => {
+      expect(ticketsElegidos([{ caja: '1', folio: ' 0020448 ' }, { caja: 1, folio: '0020448' }, { caja: 2, folio: '0020448' }]))
+        .toEqual({ ok: true, tickets: [{ caja: 1, folio: '0020448' }, { caja: 2, folio: '0020448' }] });
+    });
+    it('❌ nada marcado, o algo que no es una lista → motivo (400)', () => {
+      for (const x of [undefined, null, [], 'UD1001-0020448', { caja: 1, folio: '1' }]) expect(ticketsElegidos(x).ok).toBe(false);
+    });
+    it('❌ una caja o un folio mal formados → motivo (400): ni comillas ni comodines en el folio', () => {
+      for (const t of [{ caja: 0, folio: '1' }, { caja: 100, folio: '1' }, { caja: 1.5, folio: '1' }, { caja: 1, folio: '' },
+        { caja: 1, folio: "1' OR '1'='1" }, { caja: 1, folio: '%' }, { caja: 1 }]) {
+        expect(ticketsElegidos([t])).toEqual({ ok: false, motivo: 'Cada ticket marcado lleva su caja (1 a 99) y su folio.' });
+      }
+    });
+    it(`❌ más de ${MAX_TICKETS_ELEGIDOS} → motivo (400); justo ${MAX_TICKETS_ELEGIDOS} pasa`, () => {
+      const n = (k: number) => Array.from({ length: k }, (_, i) => ({ caja: 1, folio: String(i + 1) }));
+      expect(ticketsElegidos(n(MAX_TICKETS_ELEGIDOS)).ok).toBe(true);
+      expect(ticketsElegidos(n(MAX_TICKETS_ELEGIDOS + 1))).toEqual({ ok: false, motivo: expect.stringMatching(/hasta 2,000 tickets por vez; llegaron 2,001/) });
+    });
   });
 });

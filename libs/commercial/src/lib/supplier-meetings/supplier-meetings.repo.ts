@@ -10,6 +10,7 @@ import {
   validarReunion, type ParticipanteGuardado, type ParticipanteNormalizado, type ReunionParaChoque,
 } from './supplier-meetings.domain';
 import { estadoDeInvitacion } from './supplier-meetings.invitacion.repo';
+import { recordarContacto } from '../supplier-contacts/supplier-contacts.repo';
 
 /**
  * `[PQ.3.8]` Compras › Proveedores › Citas — el acceso a la base (C2). Cada función recibe la transacción con el tenant
@@ -81,7 +82,8 @@ async function leerParticipantes(trx: Knex.Transaction, tenant: string, ids: rea
   const { rows } = await trx.raw(`
     SELECT p.id, p.meeting_id, p.side, p.user_id, p.area, COALESCE(u.nombre, p.name, '(sin nombre)') AS nombre, p.job_title,
            CASE WHEN p.side = 'supplier' THEN p.email END AS email,
-           (btrim(COALESCE(CASE WHEN p.side = 'internal' THEN u.email ELSE p.email END, '')) <> '') AS con_correo
+           (btrim(COALESCE(CASE WHEN p.side = 'internal' THEN u.email ELSE p.email END, '')) <> '') AS con_correo,
+           CASE WHEN p.side = 'supplier' THEN p.contact_role END AS contact_role
       FROM ${PARTS} p
       LEFT JOIN identity.users u ON u.id = p.user_id
      WHERE p.tenant_id = ? AND p.meeting_id = ANY(?::uuid[]) AND p.removed_at IS NULL
@@ -258,8 +260,20 @@ async function conLaBase<T>(f: () => Promise<T>): Promise<T> {
 
 const filaParticipante = (tenant: string, meetingId: string, quien: Quien, p: ParticipanteNormalizado) => ({
   tenant_id: tenant, meeting_id: meetingId, side: p.side, user_id: p.user_id, area: p.area, name: p.name, job_title: p.job_title,
-  email: p.email, created_by: quien.userId,
+  email: p.email, contact_role: p.contact_role, created_by: quien.userId,
 });
+
+/**
+ * `[PQ.3.32.2]` Lo escrito en la reunión con papel se recuerda en la ficha del proveedor (DC68): el nombre y, si se
+ * escribió, el correo. Sólo de los renglones NUEVOS (al agendar, todos; al editar, los agregados): un renglón que no
+ * cambió no vuelve a escribir la ficha, que pudo corregirse después de la reunión.
+ */
+async function recordarEnLaFicha(trx: Knex.Transaction, tenant: string, quien: Quien, code: string, ps: readonly ParticipanteNormalizado[]): Promise<void> {
+  for (const p of ps) {
+    if (p.side !== 'supplier' || !p.contact_role) continue;
+    await recordarContacto(trx, tenant, quien.userId, code, p.contact_role, { nombre: p.name, email: p.email });
+  }
+}
 
 async function choquesDeLaReunion(trx: Knex.Transaction, tenant: string, id: string): Promise<readonly ChoqueReunion[]> {
   const { ahora } = await relojMx(trx);
@@ -285,6 +299,7 @@ export async function agendar(trx: Knex.Transaction, tenant: string, quien: Quie
     ]);
     const nueva: string = rows[0].id;
     await trx(PARTS).insert(r.participants.map((p) => filaParticipante(tenant, nueva, quien, p)));
+    await recordarEnLaFicha(trx, tenant, quien, r.supplier_code, r.participants);
     return nueva;
   });
   return { id, choques: await choquesDeLaReunion(trx, tenant, id) };
@@ -311,7 +326,7 @@ export async function editar(trx: Knex.Transaction, tenant: string, quien: Quien
   const r = validarReunion(dto, hoy, true);
   await exigirProveedor(trx, tenant, r.supplier_code);
   const guardados: ParticipanteGuardado[] = await trx(PARTS).where({ tenant_id: tenant, meeting_id: id }).whereNull('removed_at')
-    .select('id', 'side', 'user_id', 'area', 'name', 'job_title', 'email');
+    .select('id', 'side', 'user_id', 'area', 'name', 'job_title', 'email', 'contact_role');
   const { quitar, agregar } = cambiosDeParticipantes(guardados, r.participants);
   await exigirPersonas(trx, tenant, agregar);
   await conLaBase(async () => {
@@ -328,6 +343,7 @@ export async function editar(trx: Knex.Transaction, tenant: string, quien: Quien
         .update({ removed_at: trx.fn.now(), removed_by: quien.userId });
     }
     if (agregar.length) await trx(PARTS).insert(agregar.map((p) => filaParticipante(tenant, id, quien, p)));
+    await recordarEnLaFicha(trx, tenant, quien, r.supplier_code, agregar);
   });
   return { id, choques: await choquesDeLaReunion(trx, tenant, id) };
 }

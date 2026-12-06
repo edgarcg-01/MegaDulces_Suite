@@ -1,4 +1,6 @@
-import { dialDeD3Cierra, diasARetomar, escrituraDeComisionesEncendida, ESTADOS_RETOMABLES, fechaDelDial, motivoDeNoReclamar, TIPO_INTERRUPTOR_COMISIONES, type DialDeCuenta } from './comisiones-kepler.escritor.service';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { conLaAjena, dialDeD3Cierra, diasARetomar, escrituraDeComisionesEncendida, ESTADOS_RETOMABLES, fechaDelDial, loAjenoDelDia, motivoDeNoReclamar, notaDeDocumentosAjenos, notaDeSolicitudAjena, TIPO_INTERRUPTOR_COMISIONES, type DialDeCuenta } from './comisiones-kepler.escritor.service';
 
 /**
  * `[CB.62.4]` Los diales del escritor. El que importa es **D3**: el cambio de manos va cuenta por cuenta
@@ -215,5 +217,187 @@ describe('[CB.62.4] el retome cuando la bitácora entrega Date, que es lo que ha
   it('y un Date de OTRO día no lo encuentra: la normalización no puede volverse un comodín', () => {
     const r = diasARetomar([diaParcial()], [enBitacora({ dia_venta: dateDePg('2026-11-16') })]);
     expect(r).toHaveLength(0);
+  });
+});
+
+/**
+ * `[CB.62.36]` **La Suite ya no adopta la solicitud de Finanzas, y lo que queda abierto se NOMBRA.**
+ *
+ * Medido en prod el 2026-12-04 (sólo lectura, `system_identifier 7688376744939610156`): de los 4 días
+ * detenidos, **3 esperaban a una solicitud que no es nuestra** — `kdm1.c26` sin la marca `SUITE SG-`:
+ * la `0000208` de la 07 (su renglón 7 sin proyecto ni departamento, 57 intentos) y las `0000233` de la
+ * 01 y `0000156` de la 04, que **cambiaron en Kepler** después de que la Suite las leyera (61 intentos
+ * cada una). Control de que el instrumento distingue: desde el 31-oct hay **238 solicitudes con marca
+ * de la Suite contra 1,286 sin ella**, repartidas en las 9 sucursales — no dice «todas de Finanzas».
+ */
+describe('[CB.62.36] la solicitud ajena se nombra, no se adopta ni se borra', () => {
+  it('⭐ la nota dice el folio, la sucursal y el día: un documento abierto sin nombre es lo que la Ley 0 prohíbe', () => {
+    const n = notaDeSolicitudAjena('0000208', '07', '2026-11-23');
+    expect(n).toContain('0000208');
+    expect(n).toContain('07/2026-11-23');
+  });
+
+  it('⛔ dice que la Suite escribió la SUYA y que NO tocó la ajena', () => {
+    const n = notaDeSolicitudAjena('0000208', '07', '2026-11-23');
+    expect(n).toMatch(/escribió la SUYA/);
+    expect(n).toMatch(/no tocó esa/);
+  });
+
+  it('⛔ y NO manda a Finanzas: con D3 Finanzas observa, la cierra el carril del rezago', () => {
+    const n = notaDeSolicitudAjena('0000156', '04', '2026-11-28');
+    expect(n).toContain('[CB.62.39]');
+    expect(n).toMatch(/no una persona/);
+  });
+
+  it('⭐ el folio viaja a la nota tal cual: dos días distintos no pueden dar la misma', () => {
+    const a = notaDeSolicitudAjena('0000208', '07', '2026-11-23');
+    const b = notaDeSolicitudAjena('0000233', '01', '2026-11-23');
+    expect(a).not.toBe(b);
+  });
+
+  it('sin solicitud ajena, el motivo del día queda intacto', () => {
+    expect(conLaAjena('Gasto: lo que sea', null)).toBe('Gasto: lo que sea');
+  });
+
+  it('⭐ con solicitud ajena, el motivo NO se pierde: se le engancha, no se reemplaza', () => {
+    const r = conLaAjena('Gasto: lo que sea', notaDeSolicitudAjena('0000208', '07', '2026-11-23'));
+    expect(r).toContain('Gasto: lo que sea');
+    expect(r).toContain('0000208');
+  });
+});
+
+/**
+ * `[CB.62.38]` **El corte cambia de sentido: después de él, un documento de Finanzas no frena, se reporta.**
+ *
+ * Es la única cosa de esta fase que el software no puede impedir —que alguien capture por costumbre después
+ * del corte—, así que se avisa en vez de frenarse (§7 del plan). ⛔ Y se avisa **sólo cuando hay algo**: una
+ * nota que se escribe siempre no informa nada.
+ */
+describe('[CB.62.38] el documento de Finanzas posterior al corte se reporta, no frena', () => {
+  it('sin nada ajeno, no hay nota: una advertencia que aparece siempre deja de leerse', () => {
+    expect(notaDeDocumentosAjenos([], '07', '2026-11-23')).toBeNull();
+    expect(loAjenoDelDia(null, null, '07', '2026-11-23')).toBeNull();
+  });
+
+  it('⛔ y una lista de folios vacíos o en blanco tampoco inventa una nota', () => {
+    expect(notaDeDocumentosAjenos(['', '   '], '07', '2026-11-23')).toBeNull();
+  });
+
+  it('⭐ con documentos ajenos, la nota dice cuántos, cuáles y de qué día', () => {
+    const n = notaDeDocumentosAjenos(['gasto 0000321', 'solicitud 0000210'], '08', '2026-12-02');
+    expect(n).toContain('2 documento(s)');
+    expect(n).toContain('gasto 0000321');
+    expect(n).toContain('solicitud 0000210');
+    expect(n).toContain('08/2026-12-02');
+  });
+
+  it('los folios repetidos se cuentan una vez: el conteo tiene que poder creerse', () => {
+    const n = notaDeDocumentosAjenos(['gasto 0000321', 'gasto 0000321'], '08', '2026-12-02');
+    expect(n).toContain('1 documento(s)');
+  });
+
+  // ⛔⛔ `[CB.62.36c]` **Este test pasaba con una entrada que la consulta NO produce.** Decía `['0000208']`,
+  // el folio pelado; lo que llega de verdad es `'solicitud 0000208 ($413.13)'`. Con el folio pelado la
+  // igualdad coincidía y el filtro parecía funcionar — con la etiqueta real no coincide nunca. El dato del
+  // test valía más que la aserción: pasarle lo que el productor realmente manda es parte de la prueba.
+  it('⭐ la solicitud que ya se nombró NO se repite como documento suelto', () => {
+    const n = loAjenoDelDia({ folio: '0000208' }, ['solicitud 0000208 ($413.13)'], '07', '2026-11-23');
+    expect(n).toContain('0000208');
+    expect(n).not.toContain('documento(s)');
+  });
+
+  it('⭐ y cuando hay de las dos clases, la nota lleva LAS DOS: ninguna tapa a la otra', () => {
+    const n = loAjenoDelDia({ folio: '0000208' }, ['gasto 0000321'], '07', '2026-11-23');
+    expect(n).toContain('0000208');
+    expect(n).toContain('gasto 0000321');
+    expect(n).toContain('[CB.62.39]');
+  });
+});
+
+/**
+ * `[CB.62.38]` ⭐⭐ **La prueba negativa del corte, que es la que vale**: levantar el candado de «Finanzas
+ * tiene un documento de esa fecha» NO puede abrir la puerta a escribir atraso de Finanzas. Quien lo impide
+ * es `dialDeD3Cierra`, que corre después y no cambió — por eso el candado se MUEVE, no se quita.
+ */
+describe('[CB.62.38] el candado se mueve, no se quita: lo anterior al corte sigue sin escribirse', () => {
+  it('⛔ un día ANTERIOR al corte de su cuenta sigue apagado, con el motivo escrito', () => {
+    const r = dialDeD3Cierra([cargo('4885', '2026-11-20')], diales({ '4885': '2026-11-26' }));
+    expect(r).toContain('anteriores al cambio de manos');
+  });
+
+  it('y el mismo día POSTERIOR al corte pasa: es lo que [CB.62.38] habilita', () => {
+    expect(dialDeD3Cierra([cargo('4885', '2026-11-27')], diales({ '4885': '2026-11-26' }))).toBeNull();
+  });
+});
+
+/**
+ * ⛔⛔ `[CB.62.36b]` **La nota de lo ajeno tiene que sobrevivir al ÉXITO, que es el caso que más importa.**
+ *
+ * El camino de éxito escribía `nota: null`, así que borraba el aviso justo cuando el día cerraba — y la
+ * solicitud de Finanzas quedaba **abierta en Kepler, en silencio**. Medido en prod el 2026-12-04, cinco
+ * minutos después del despliegue: los 3 días de `[CB.62.36]` se escribieron con solicitud **propia**
+ * (`0000278`, `0000236`, `0000178`, las tres con marca `SUITE SG-` en `kdm1.c26`) y los tres quedaron
+ * **«sin nota»**, con las de Finanzas (`0000233`, `0000208`, `0000156`) abiertas y sin que nadie las nombrara.
+ *
+ * ⭐ Lo encontró la verificación contra prod, **no una prueba**: las 191 seguían verdes. Por eso ésta no
+ * prueba la nota otra vez, sino **que el día que cierra la conserva** — que es donde se perdía.
+ */
+describe('[CB.62.36b] el día que SE ESCRIBE no pierde el aviso del documento ajeno', () => {
+  it('⛔ un día que cerró bien, pero con solicitud ajena abierta, sigue nombrándola', () => {
+    const n = loAjenoDelDia({ folio: '0000208' }, null, '07', '2026-11-23');
+    expect(n).not.toBeNull();
+    expect(n).toContain('0000208');
+  });
+
+  it('⭐ y un día que cerró sin nada ajeno NO inventa una nota: el renglón limpio queda limpio', () => {
+    expect(loAjenoDelDia(null, null, '08', '2026-12-02')).toBeNull();
+  });
+
+  /**
+   * ⛔⛔ **Las dos de arriba NO cazan el defecto, y lo comprobé**: volví a poner `nota: null` en el cierre y
+   * siguieron en verde, porque prueban `loAjenoDelDia`, que ya estaba bien. Lo que fallaba era el CABLEADO —
+   * que el cierre la llamara— y eso no se puede probar sin base: `desdeLaSolicitud` habla con Kepler.
+   *
+   * ⭐ Así que esta mira el ARCHIVO. Es fea y es honesta: es la única forma, sin una base real, de que romper
+   * esa línea dé rojo. El día que el módulo tenga una prueba contra base, ésta se tira.
+   */
+  it('⛔ el anotar del día ESCRITO del camino propio no puede volver a llevar nota: null', () => {
+    const src = readFileSync(join(__dirname, 'comisiones-kepler.escritor.service.ts'), 'utf8');
+    const cierre = src.slice(src.indexOf("estado: 'escrito', solicitud_folio: solicitud"));
+    expect(cierre.slice(0, 400)).toContain('loAjenoDelDia');
+    expect(cierre.slice(0, 400)).not.toContain('nota: null');
+  });
+});
+
+/**
+ * `[CB.62.36c]` **El filtro que debía evitar nombrar dos veces la solicitud continuada nunca filtró nada.**
+ * Las dos listas no hablan el mismo idioma: `continuar.folio` es el número pelado (`0000233`) y
+ * `ajenos_del_dia` trae la etiqueta entera (`solicitud 0000233 ($581.91)`). Comparadas por igualdad **jamás**
+ * coinciden, así que la misma solicitud salía nombrada en las dos mitades de la nota y el conteo
+ * («Finanzas capturó N documento(s)») contaba de más.
+ */
+describe('[CB.62.36c] la solicitud continuada se nombra UNA vez', () => {
+  it('⛔ la que se continúa no vuelve a aparecer en la lista de documentos sueltos', () => {
+    const n = loAjenoDelDia({ folio: '0000233' }, ['solicitud 0000233 ($581.91)'], '01', '2026-11-23') ?? '';
+    expect(n).toMatch(/dejó abierta la solicitud 0000233/);
+    expect(n).not.toMatch(/Finanzas capturó/);
+  });
+
+  it('⭐ y los OTROS documentos del día sí se nombran, con su conteo real', () => {
+    const n = loAjenoDelDia({ folio: '0000233' }, ['solicitud 0000233 ($581.91)', 'gasto 0000084 ($17.32)'], '01', '2026-11-23') ?? '';
+    expect(n).toMatch(/dejó abierta la solicitud 0000233/);
+    expect(n).toMatch(/Finanzas capturó 1 documento\(s\)/);
+    expect(n).toMatch(/gasto 0000084/);
+  });
+
+  it('⛔ un importe que contiene el folio NO se confunde con el documento', () => {
+    const n = loAjenoDelDia({ folio: '0000233' }, ['gasto 0000084 ($10000233.00)'], '01', '2026-11-23') ?? '';
+    expect(n).toMatch(/Finanzas capturó 1 documento\(s\)/);
+    expect(n).toMatch(/gasto 0000084/);
+  });
+
+  it('sin solicitud continuada, la lista pasa entera', () => {
+    const n = loAjenoDelDia(null, ['solicitud 0000233 ($581.91)', 'gasto 0000084 ($17.32)'], '01', '2026-11-23') ?? '';
+    expect(n).toMatch(/Finanzas capturó 2 documento\(s\)/);
   });
 });

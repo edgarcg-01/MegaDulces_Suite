@@ -118,6 +118,19 @@ export function clockDriftSeconds(horaReloj: unknown, now: Date): number | null 
 }
 
 /**
+ * `[RH.26.2]` La hora del reloj SÓLO cuando está recién leída: la del lote de una lectura completa (`completa`).
+ *
+ * El lector lee la hora del equipo una vez, en la lectura completa (`reloj.js` → `this.horaReloj`), y la repite en
+ * cada lote en vivo de los días siguientes. Comparada contra «ahora», esa hora vieja daba un desfase que crecía con
+ * el tiempo transcurrido: medido el 2026-12-04, los 12 relojes marcaban de −23,959 a −536,441 s (hasta 6 días)
+ * cuando su atraso real era de segundos. Con todos «corridos», el que de verdad tenía la fecha mal (Zamora Catedral,
+ * 48 h desde el 27-nov) no se distinguía. Sin hora fresca se devuelve `undefined` → el desfase queda NO MEDIDO (null).
+ */
+export function horaRelojFresca(batch: Pick<IncomingBatch, 'completa' | 'infoReloj'>): string | undefined {
+  return batch.completa ? batch.infoReloj?.horaReloj : undefined;
+}
+
+/**
  * El padrón que manda el reloj: código → nombre. Un nombre vacío queda como
  * 'Empleado <código>' para que la persona exista aunque el reloj no la nombre.
  */

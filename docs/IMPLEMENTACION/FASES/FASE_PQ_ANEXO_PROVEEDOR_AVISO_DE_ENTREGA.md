@@ -24,8 +24,11 @@ MÉTRICA:  HOY (2026-11-24, prod, sin CL005):
 CAPA TOPE: C3 — una pantalla para el proveedor (nueva, DP1) y el Andén que recibe por factura (existe)
 ÁREA:      Compras · Almacén (recepción) · el proveedor
 DUEÑO:     a firmar (lo pidió Francisco el 2026-11-24)
-ESTADO:    ⬜ plan — no abre fase (PQ está 🔨; cupo excedido). El C0 (PQ.148, PQ.150) es de sólo
-           lectura y puede empezar. Abrir la Suite a usuarios externos es de Edgar (DP1).
+ESTADO:    🔨 2026-12-05: DP1 FIRMADA por Edgar — cuenta de proveedor, directo (§5). Con el reparto
+           del anexo R («el proveedor escribe el vale»), este anexo pasa a ser el CAMINO PRINCIPAL.
+           PQ.148 y PQ.150 ✅ en prod; PQ.149 y PQ.151 desplegados y APAGADOS: COMPRAS_AVISO_ENTREGA
+           está en CERO roles (regla 20). Falta: repartir esa llave, el rol `proveedor` (acotar por
+           proveedor NO existe), la revisión de seguridad de abrir a externos, y dueño de ejecución.
 ```
 
 ## 1. El pedido, literal
@@ -560,6 +563,29 @@ verificaron una por una y se corrigieron, cada una con su prueba y su mutante en
 
 ## 5. Decisiones a firmar
 
+> ⛔⛔ **DP1 FIRMADA por Edgar el 2026-12-05: (a) cuenta de proveedor, directo.** La Suite **se abre a
+> usuarios externos**. No es el respaldo (c): es el destino, de una vez. Viene junto con el reparto que
+> firmó en el [anexo R](FASE_PQ_ANEXO_RECEPCION_EN_KEPLER.md) §6 —*«el proveedor escribe el vale de
+> entrada y recepción la orden de entrada»*—, que convierte a este anexo en **el camino principal**, no
+> en un complemento. Tarjeta: [`MegaDulces_PM#138`](https://github.com/edgarcg-01/MegaDulces_PM/issues/138).
+>
+> ⛔ **Condición de la firma: abrir la Suite a externos lleva su propia revisión de seguridad ANTES de la
+> primera cuenta viva.** Medido en prod el 2026-12-05 (sólo lectura): el mecanismo de usuario externo ya
+> existe (`kind='cliente'`, rol `customer_b2b` acotado a su `customer_id`), pero lo han usado **3 cuentas
+> y sólo 2 entraron alguna vez** — existe y está **sin rodar**. Y **no hay rol de proveedor**: el
+> acotamiento de hoy es «ve lo de su cliente» y hace falta «ve lo de su proveedor», que es una regla de
+> acceso **nueva**, no una ya probada. Alta y baja de cuentas, y qué ve cada uno, siguen sin definir.
+>
+> ⛔ **Y lo que bloquea sin esperar a nadie:** `COMPRAS_AVISO_ENTREGA` está en **CERO roles** en
+> producción, con `commercial.supplier_delivery_notices` y la pantalla de `[PQ.151]` ya desplegadas.
+> Regla 20: un módulo no está entregado hasta que su permiso está repartido. El contraste del mismo día:
+> `COMPRAS_COSTO_DECIDIR`, repartida a 10 personas, lleva 9 decisiones reales en 2 días.
+>
+> **Impuestos** (Edgar, 2026-12-05): *«las facturas pueden venir con el importe neto o el IVA desglosado
+> según el proveedor»*. El aviso **no infiere** del número impreso: lee el desglose del XML del CFDI, que
+> está en las facturas recibidas. Lo guardado conserva la base de Kepler; lo mostrado dice si lleva
+> impuestos (`npm run check:montos`).
+
 > **Respondidas por Francisco (Compras) el 2026-11-24; falta que Edgar las ratifique:**
 > **DP2** (a) se acepta marcado y Compras aprueba · **DP3** sí, renglón por renglón · **DP5** la 08 ·
 > **DP6** un vale por factura · **DP7** las ventanas las abre el encargado de almacén de cada sucursal;
@@ -680,6 +706,7 @@ recibido (hoy 24 %). **Esfuerzo:** C0 S; equivalencias M; aviso + pantalla M–L
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-05 | ⛔⛔ **DP1 FIRMADA por Edgar: (a) cuenta de proveedor, directo.** Salió de la firma del [anexo R](FASE_PQ_ANEXO_RECEPCION_EN_KEPLER.md): al pedirle a Edgar la decisión previa «¿en qué pantalla se escribe el vale?», contestó *«el vale de entrada lo genera la empresa o proveedor; debemos generar una interfaz para los proveedores donde puedan agregar lo que de verdad nos mandaron»* — que es, con otras palabras, el pedido de Francisco del 24-nov que abrió este anexo. **Medido ese día en prod (sólo lectura) y es lo que decidió:** `COMPRAS_AVISO_ENTREGA` en **CERO roles** con el código ya desplegado, contra `COMPRAS_COSTO_DECIDIR` —repartida a 10 personas— con **9 decisiones reales en 2 días**. Una llave repartida se usa; una guardada no. El usuario externo ya existe (`kind='cliente'`, `customer_b2b`) pero lo han usado **3 cuentas y sólo 2 entraron**: el camino está sin rodar, y **no hay rol de proveedor**. Condiciones registradas en §5: revisión de seguridad antes de la primera cuenta viva, y el desglose de impuestos se lee del XML del CFDI porque las facturas vienen netas o con IVA desglosado según el proveedor. Tarjeta: `MegaDulces_PM#138` | Claude |
 | 2026-12-03 | **`[PQ.151]` revisión independiente antes del PR** (§4b): cinco hallazgos verificados y corregidos con su prueba y su mutante (7 de 7): el factor perdía el cursor entre teclas, una fila cambiada mostraba un resultado ajeno, el XML de cualquier factura, el RFC aprendido por «folio + total» se dice en la fila (33 de 295 facturas), y dos mensajes. Antes, la copia limpia del PR destapó una prueba que fallaba de las 18:00 a la medianoche (días en UTC contra días de México) | Claude |
 | 2026-12-02 | **`[PQ.151]` 🧪 la pantalla** (en local, §4b): el diseño por escrito con lo medido (la sucursal no sale de la factura → se entra desde la OC; 18 % ya aplicadas al llegar), lo que la API no tenía (la lista de facturas del proveedor, evaluar sin guardar, el XML) y las dos vistas: «Facturas del proveedor» en el detalle de la OC y «Emparejar factura» / el aviso guardado. Probado: contrato 44, arranque 17, contra Postgres real 14/14, vista 18, mutantes 10/10 del servidor y 8/8 de la vista, visual en 3 perfiles + oscuro sin fallas. Espera a que se fusione #677; la llave sigue sin repartir | Claude |
 | 2026-12-01 | **`[PQ.149]` revisión independiente antes del PR** (punto 16): sin nada que bloquee; cinco defectos chicos corregidos con su prueba y su mutante (5 de 5 en rojo): el concepto sin código ya se puede ligar a mano, el factor a mano va de 0.0001 a 100,000 (1e13 era un 500), sin la historia calculada el proveedor ya no sale repetido por sucursal ni la propuesta truena, y el motivo de cancelar se cuenta en caracteres como en la base. Antes, la compuerta `spec-vivo` marcó el import de `vitest` del spec del contrato (con `globals: true` un spec así no carga; se quitó como en los specs vecinos) | Claude |

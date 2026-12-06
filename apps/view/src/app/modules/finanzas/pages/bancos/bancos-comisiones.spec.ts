@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CargoComision, DiaComision, PropuestaComisiones } from '../../bank.service';
 import {
   accionDelMonton, cargosSinMovimiento, cerradosDeComisiones, cuantosSeTerminan, filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion,
-  origenDelEnlace, resumenDelSeco, todasLasComisiones,
+  origenDelEnlace, palabraDelDia, resumenDelSeco, rotuloDelDia, todasLasComisiones,
   polizaDelGasto, repartoDeComisiones, segmentosDeComisiones, textoDelEnlace,
   tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
   bancoConCuenta, cargosEnDosMeses, cuentaDelCuadre, diaDelCuadre, filtrarComisiones, hayFiltroDeComisiones,
@@ -575,5 +575,24 @@ describe('[CB.62.23] el banco con su cuenta, los filtros y la liga al Cuadre de 
     expect(periodoDelCuadre(d)).toBeNull();
     expect(diaDelCuadre(d)).toBeNull();
     expect(cuentaDelCuadre(d)).toBeNull();
+  });
+});
+
+describe('[CB.62.33] el rótulo de la fecha dice con qué se supo', () => {
+  it('el día que salió del depósito de la sucursal se llama «venta del …»', () => {
+    expect(rotuloDelDia('deposito', '3 de noviembre de 2026')).toBe('venta del 3 de noviembre de 2026');
+    expect(palabraDelDia('deposito')).toBe('día de venta');
+  });
+  it('⛔ el día derivado de la terminal se llama «cargo del …»: la pantalla no lo llama venta', () => {
+    expect(rotuloDelDia('terminal', '3 de noviembre de 2026')).toBe('cargo del 3 de noviembre de 2026');
+    expect(palabraDelDia('terminal')).toBe('día del cargo');
+    expect(rotuloDelDia('terminal', '3 de noviembre de 2026')).not.toMatch(/venta/);
+  });
+  it('sin origen se comporta como el de siempre (ninguna pantalla vieja cambia de texto)', () => {
+    expect(rotuloDelDia(undefined, '3 de noviembre de 2026')).toBe('venta del 3 de noviembre de 2026');
+    expect(origenDelEnlace('05', '3 de noviembre de 2026')).toBe('comisiones de la sucursal 05, venta del 3 de noviembre de 2026');
+  });
+  it('y el enlace al libro arrastra el mismo rótulo', () => {
+    expect(origenDelEnlace('05', '3 de noviembre de 2026', 'terminal')).toBe('comisiones de la sucursal 05, cargo del 3 de noviembre de 2026');
   });
 });

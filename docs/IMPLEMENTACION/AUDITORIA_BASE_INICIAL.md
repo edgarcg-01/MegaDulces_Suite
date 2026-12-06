@@ -1235,9 +1235,11 @@ reportaban «al escanear, la Suite captura otro producto».
   - **21** creen apilarse en el teléfono (`[UIM.1]`) y no lo hacen. Una es `almacen-existencia`, la pantalla para la que se creó `dense-table.css`.
   - Esas 21 tampoco escapan de la regla global de `styles.css` para tablas sin `.dt-stack` (`AUD-UI.1`): en el teléfono quedan con columna fija y desplazamiento lateral.
 - **Por qué no lo vio nadie:** `check:tables` mide que exista `.dt-scope` y la palabra `dt-stack`, no que la clase llegue al DOM. Es una compuerta de presencia.
+- **Avance (2026-12-05, `[UIM.8]`):** las **17** que declaraban `dt-stack` por `styleClass` lo pasan a `class` (16 archivos) y se apilan, medido con datos reales en cuatro perfiles. **`check:tables` ya rechaza `dt-stack` en el `styleClass` de un `<p-table>`** (rojo siempre, con su prueba negativa): sobre `origin/main` marca los 16 archivos; con el cambio, 0. Las demás clases de esas tablas siguen en `styleClass` (sin aplicarse): es la deuda de abajo, que cambia lo que se ve en escritorio y va aparte.
 - **Arreglo, sin hacer:**
   - Pasar `styleClass` a `class` en `p-table` en los 146 archivos, con prueba visual de los tres perfiles en las pantallas que cambien.
   - Que `check:tables` rechace `styleClass` en `p-table`, con su prueba negativa.
+- **Avance (2026-12-05, `[RE.97]`):** la lista principal de Revisión de facturas (`compras-entradas`) ya pasa sus clases por `class`. Medido ese día con una búsqueda del tag de apertura, sobre `origin/main` + ese cambio: **290 de 544** `p-table` siguen con `styleClass`, en **142** archivos; **17** declaran `dt-stack` por ahí y no se apilan.
 ## Addendum — `AUD-DAT.35`: «Por revisar» publica dos cifras distintas en la misma pantalla (2026-11-26)
 
 **Estado: EN CÓDIGO (`[PQ.157]` C3, 2026-11-26, local sin soltar): la tarjeta dice «No cuadra el importe».** Lo encontró la prueba visual de `[PQ.157]` (nivel A, tres perfiles, base de prod en sólo lectura).
@@ -1273,3 +1275,41 @@ reportaban «al escanear, la Suite captura otro producto».
 - **Qué pasa:** `database/tests/test-newdb-goods-receipt-match.js` carga `emparejar-papel.ts`, que importa `receipt-match.ts`, y éste re-exporta `COMERCIAL_CATS` de `@megadulces/contracts/finance/ajustes-kepler` (commit `b205651ec`, `[RE.67]`). Fuera de Nx ese alias no se resuelve: la prueba muere con `Cannot find module` antes de su primera aserción.
 - **Lo medido:** el registro del job «Pruebas contra Postgres real» lo muestra igual en `main` (`b995d6a2a`) y en #624. Es una de las 207 suites rojas del job informativo, así que no frena nada y nadie la mira: el espejo TS ≡ SQL del núcleo de referencia (`[RE.43]`, 10,596 pares medidos cuando nació) lleva dos semanas sin correr.
 - **Arreglo, sin hacer:** resolver los `paths` de `tsconfig.base.json` antes de cargar el `.ts`, como hace `test-newdb-pq150-invoice-application.js` (seis líneas, con el parser de TypeScript porque el archivo trae comentarios). O mover la re-exportación fuera de `receipt-match.ts`.
+
+---
+
+## Addendum — `AUD-UI.7`: el diálogo de Captura de facturas parte en columnas las frases con negritas (2026-12-05)
+
+**Estado: ABIERTO (Compras).** Lo encontró la prueba visual de `[RE.98]` al abrir el diálogo de confirmación en el celular.
+
+- **Qué pasa:** `.ep-falta > p` y `.ep-an-msg` son `display: flex` y su texto lleva negritas sueltas. Cada pedazo de
+  texto y cada `<b>` se vuelve una columna: «Ninguno lleva | **nuestra hoja de entrada** | . Se puede enviar igual…»
+  se lee en tres columnas, con el punto al principio de la tercera. Pasa en cualquier ancho; en el celular es peor.
+- **Cuánto:** el aviso de la hoja interna (sale en la mayoría de los envíos: casi ninguna evidencia trae nuestra hoja)
+  y **6 de los 11** mensajes `.ep-an-msg` del diálogo (enlazada por importe, la captura gemela de oficinas, ambigua o
+  sin orden, leyendo, la misma factura).
+- **Evidencia:** captura de nivel A del aviso de la hoja interna (celular 390×844, hoja sintética puesta en la señal
+  del componente). Los seis mensajes se identificaron leyendo la plantilla: **NO MEDIDOS** en vivo.
+- **Arreglo, sin hacer:** envolver el texto en UN `<span>` junto al ícono (el ícono queda como la otra pieza del flex),
+  y medir cada estado del diálogo con la misma inyección de hoja.
+
+---
+
+## Addendum — `AUD-UI.8`: 63 pantallas apilan una tabla plana con la altura fija de la rejilla (2026-12-05)
+
+**Estado: ABIERTO (librería `ui-web` + cada dueño de pantalla).** Lo encontró `[RE.98]` con un mutante.
+
+- **Qué pasa:** `apps/view/src/styles.css` importa `libs/ui-web/src/dense-table.css` al principio y declara después
+  `.surf-table--plain > tbody > tr > td { height: var(--row-h-md); padding: …; border-bottom: … }`. La especificidad
+  es la misma que la de las reglas de celda apilada, así que gana la que viene después: **apilada, cada celda conserva
+  la altura de un renglón de rejilla** (48 px en táctil), su relleno y su divisor. Un valor de tres líneas se desborda
+  sobre el campo siguiente; uno de una línea ocupa un renglón entero.
+- **Cuánto:** **63 archivos** de `origin/main` (`ccd428494`) llevan `surf-table--plain` y `dt-stack` en la misma
+  tabla; **ninguno** suelta la altura.
+- **Evidencia:** nivel A en Captura de facturas: con la altura fija (mutante), el folio de tres líneas mide 57 px en
+  una celda de 48 y el proveedor con su motivo de devolución 64 px. Las otras 63 pantallas **no se abrieron**: NO
+  MEDIDO cuánto se nota en cada una (depende de cuántas líneas lleve cada valor).
+- **Por qué nadie lo vio:** `check:tables` mide que exista el `.dt-scope`, no cómo queda la celda apilada.
+- **Arreglo, sin hacer:** en `dense-table.css`, que la celda apilada de una tabla plana suelte la altura y el divisor
+  (`.dt-stack.surf-table--plain > tbody > tr > td { height: auto; border-bottom: 0; }` dentro de la consulta), y medir
+  una muestra de las 63 antes y después. Captura de facturas lo hace en su hoja (`[RE.98]`).

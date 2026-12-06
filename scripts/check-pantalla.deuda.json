@@ -841,7 +841,6 @@
     "D.8"
   ],
   "apps/view/src/app/modules/logistica/pages/logistica-dashboard.component.ts": [
-    "§2",
     "§9"
   ],
   "apps/view/src/app/modules/logistica/pages/logistica-driver-assignments.component.ts": [
@@ -859,10 +858,8 @@
     "O.4"
   ],
   "apps/view/src/app/modules/logistica/pages/logistica-guides.component.ts": [
-    "§2",
     "§9",
-    "D.7",
-    "D.8"
+    "D.7"
   ],
   "apps/view/src/app/modules/logistica/pages/logistica-live.component.ts": [
     "Q.1",

@@ -120,6 +120,10 @@ export enum Permission {
   // Dar de alta y pausar relojes, y mandarles órdenes (renombrar, restaurar a alguien). Fuera de
   // los grupos «de paquete»: una orden se ejecuta en el equipo físico de una plaza.
   HR_DEVICES_GESTIONAR = 'HR_DEVICES_GESTIONAR',
+  // `[RH.23]` Pre-registro desde la sucursal: el encargado o su auxiliar completa nombre, puesto, sección y horario de
+  // quien se dio de alta en el checador de SU sucursal (el servidor acota por su `warehouse_code`). RH lo valida
+  // después. No abre `/rh` ni da acceso a nada más: la persona queda sin acceso a la Suite.
+  HR_PREREGISTRO_CAPTURAR = 'HR_PREREGISTRO_CAPTURAR',
   // Módulo: RH / Nómina — frente NE, `[NE.2.3]`. Ligar el código con que un sistema de nómina
   // nombra a una persona (ContPAQi hoy; el padrón viejo cuando entre) con la persona de la Suite,
   // y consultar por qué los que no ligaron no ligaron. ⚠️ Una sola clave porque consultar y
@@ -144,6 +148,11 @@ export enum Permission {
   // `[RH.2.3]`: hasta entonces gatean la API y están en `SIN_REPARTIR` del candado de reparto.
   HR_RECRUITMENT_VER = 'HR_RECRUITMENT_VER',
   HR_RECRUITMENT_GESTIONAR = 'HR_RECRUITMENT_GESTIONAR',
+  // `[AU.45]` El EXPEDIENTE de una persona (CV, INE, CURP, RFC, NSS, cuenta bancaria, contrato…): datos personales
+  // sensibles, por eso con llaves PROPIAS y no con las de Personas. Nacen SIN repartir: hasta que Edgar decida a quién,
+  // sólo los roles de plataforma las pasan.
+  HR_EXPEDIENTE_VER = 'HR_EXPEDIENTE_VER',
+  HR_EXPEDIENTE_GESTIONAR = 'HR_EXPEDIENTE_GESTIONAR',
 
   // Módulo: Tienda — verificador de precios de mostrador (kiosco con lector de barras).
   // Sólo lectura de precio de venta: nunca costo ni margen. Los endpoints que consume
@@ -460,11 +469,21 @@ export enum Permission {
   // COMMERCIAL_PICKING_VER: el tablero lo ven telemarketing y facturación, y con la de surtido
   // también se les abría Reparto › Surtido. Sin _GESTIONAR: el tablero sólo lee (ADR-086).
   ALMACEN_PEDIDOS_VER = 'ALMACEN_PEDIDOS_VER',
+  // `[MCP.39]` El MISMO Tablero, recortado a la preventa (`PD-`) de las sucursales del alcance. Para la
+  // caja de la ruta vecinal, que revisa, cobra e imprime la guía de esos pedidos y necesita ver en qué
+  // etapa va cada uno, pero no los de Telemarketing ni los de mostrador. El recorte lo hace el SERVIDOR
+  // (no consulta Kepler); con ALMACEN_PEDIDOS_VER manda ésa. Nace SIN repartir: se da por persona desde
+  // Personas › Acceso (medido el 2026-12-05: `cajero` tiene 28 personas activas y sólo una lo pidió).
+  ALMACEN_PEDIDOS_PREVENTA_VER = 'ALMACEN_PEDIDOS_PREVENTA_VER',
   // `[MCP.5]` Guías de carga de preventa (Fase MCP, ADR-089) — /almacen/pedidos/guias. Clave PROPIA:
   // la imprime la CAJERA (que no tiene ninguna clave de pedidos: medido, `cajero` sólo tiene el
   // arqueo) y en MCP.7 recibe contra ella la liquidación del repartidor. Se reparte por migración
   // a quien ya cuenta la caja (roles con STORE_ARQUEO_CAPTURAR), en la misma entrega ([LC.6.2]).
   PREVENTA_GUIAS_GESTIONAR = 'PREVENTA_GUIAS_GESTIONAR',
+  // `[MCP.40.2.2]` Cobrar la preventa en Kepler: la Suite ESCRIBE el ticket de caja del pedido revisado y su factura no
+  // fiscal (anexo TK, ADR-132). Llave de ACCIÓN y propia (D15): escribir en el ERP no es lo mismo que ver la guía. Nace SIN
+  // repartir: se da por persona a quien cobra (la cajera de la ruta vecinal), y sin el interruptor encendido no escribe.
+  PREVENTA_COBRAR_EN_KEPLER = 'PREVENTA_COBRAR_EN_KEPLER',
   // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090) — /almacen/ubicaciones. Claves PROPIAS y
   // no COMMERCIAL_INVENTORY_*: hoy las ubicaciones cuelgan de INVENTORY_VER/RECIBIR/ASIGNAR, y
   // ASIGNAR es la clave que arma los EQUIPOS DE CONTEO — reusarla dejaría que quien arma equipos

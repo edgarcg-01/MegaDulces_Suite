@@ -55,6 +55,10 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // sin ver el alta no hay nada que escribir. Medido en prod el 2026-11-15: los 42 roles que
   // tienen la llave tienen además una de las tres de entrada, así que NINGUNO rebota.
   { perm: Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER, url: '/comercial/alta-clientes', motivo: 'llave de acción, no de entrada: la ruta exige ALTA_CLIENTES, _CREDITO o _VER (los 42 roles con la llave tienen una)' },
+  // `[MCP.40.2.2]` «Cobrar en Kepler» escribe el ticket de un pedido que la persona ya revisó en Revisión de
+  // pedidos: sin ver el pedido no hay qué cobrar. Nace SIN REPARTIR (0 roles, 0 personas: la escritura en Kepler
+  // la enciende Edgar); quien la reciba la recibe junto con PREVENTA_GUIAS_GESTIONAR, así que NINGUNO rebota.
+  { perm: Permission.PREVENTA_COBRAR_EN_KEPLER, url: '/almacen/pedidos/revision', motivo: 'llave de acción, no de entrada: la ruta exige PREVENTA_GUIAS_GESTIONAR (nace sin repartir: se da por persona junto con la de las guías)' },
   // comercial
   { perm: Permission.COMMERCIAL_INTELLIGENCE_VER, url: '/comercial/command-center', motivo: 'el módulo intelligence apunta a command-center, que exige ANALYTICS_VER; no hay ruta gateada por INTELLIGENCE_VER' },
   { perm: Permission.COMMERCIAL_CARGA_VER, url: '/comercial/orders', motivo: 'el módulo carga apunta a orders (ORDERS_VER)' },

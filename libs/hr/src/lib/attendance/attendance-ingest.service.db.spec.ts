@@ -109,7 +109,7 @@ suite('HrAttendanceIngestService contra la base', () => {
 
         // 10) `[RH.15.4]` El desfase del reloj queda en CADA checada del lote, y lo de más de un día en el futuro se rechaza.
         const adelantado = new Date(Date.now() + 120_000).toISOString();
-        const r5 = await svc.ingest({ serie, infoReloj: { horaReloj: adelantado }, checadas: [
+        const r5 = await svc.ingest({ serie, completa: true, infoReloj: { horaReloj: adelantado }, checadas: [
           { codigo: '15', fechaHora: '2026-10-08T08:00:00' },
           { codigo: '15', fechaHora: '2031-04-02T08:00:00' },
         ] });
@@ -118,6 +118,15 @@ suite('HrAttendanceIngestService contra la base', () => {
         resultados['desfase'] = [r5.aceptadas, r5.futuras, Math.abs((conDesfase?.clock_drift_seconds ?? 0) - 120) <= 5];
         resultados['desfaseViejo'] = (await trx('hr.attendance_logs').where({ device_id: deviceId, device_user_id: '15' })
           .whereRaw(`punched_local = '2026-10-06 08:00:00'`).first())?.clock_drift_seconds ?? null;
+
+        // 11) `[RH.26.2]` Un lote EN VIVO (sin `completa`) repite la hora de la última lectura completa: no se guarda como
+        // desfase, ni en la checada ni en el reloj (que conserva el último medido). Antes daba un desfase de días.
+        const vieja = new Date(Date.now() - 3 * 86400_000).toISOString();
+        await svc.ingest({ serie, infoReloj: { horaReloj: vieja }, checadas: [{ codigo: '15', fechaHora: '2026-10-09T08:00:00' }] });
+        const enVivo = await trx('hr.attendance_logs').where({ device_id: deviceId, device_user_id: '15' })
+          .whereRaw(`punched_local = '2026-10-09 08:00:00'`).first();
+        const relojTras = await trx('hr.attendance_devices').where({ id: deviceId }).first();
+        resultados['enVivo'] = [enVivo ? enVivo.clock_drift_seconds : 'sin fila', Math.abs((relojTras?.clock_drift_seconds ?? 0) - 120) <= 5];
 
         throw ROLLBACK;
       });
@@ -141,6 +150,8 @@ suite('HrAttendanceIngestService contra la base', () => {
     expect(resultados['desfase']).toEqual([1, 1, true]);
     // Un lote sin hora del reloj no inventa un desfase: queda null.
     expect(resultados['desfaseViejo']).toBeNull();
+    // `[RH.26.2]` el lote en vivo: la checada queda con desfase null y el reloj conserva los +120 s de la lectura completa.
+    expect(resultados['enVivo']).toEqual([null, true]);
     expect(resultados['padron']).toEqual(['alias', 'commKey', 'ip', 'modo', 'nota', 'pendiente', 'puerto', 'serie', 'sucursalId']);
   }, 60000);
 

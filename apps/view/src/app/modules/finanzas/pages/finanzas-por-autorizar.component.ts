@@ -248,13 +248,13 @@ export function esperaDe(p: PedidoPorAutorizar): string {
               @else if (vista() === 'decididos') { Decididos ya, por ti o por la regla: Kepler todavía los muestra sin autorizar. Si hay que reconsiderar uno, se decide de nuevo desde aquí. }
               @else if (vista() === 'contado') { Ventas de contado: no usan crédito, así que las condiciones de límite y vencido no les aplican y no necesitan tu autorización. }
             </p>
-            <!-- [GP.A.5e] El estado REAL del automático, una vez arriba y no por fila. Encendida no basta: sin tope
-                 del día la regla no autoriza ninguno (D-A14), y así estaban las 9 sucursales el 2026-12-03. -->
+            <!-- [GP.A.5e] El estado REAL del automático, una vez arriba y no por fila. [D-A16] El tope del día dejó
+                 de ser requisito el 2026-12-04: ya no se avisa «falta el tope», porque sin tope ahora SÍ autoriza. -->
             <p class="pa-sub">
               @if (!d.sucursales_encendidas.length) {
                 <span class="pa-aviso">Nada se autoriza solo: la autorización automática está apagada en todas las sucursales. Todos esperan tu decisión.</span>
               } @else if (!d.sucursales_automaticas.length) {
-                <span class="pa-aviso">Nada se autoriza solo: ninguna sucursal tiene tope del día configurado, y sin tope la regla no autoriza ninguno. Todos esperan tu decisión.</span>
+                <span class="pa-aviso">Nada se autoriza solo: ninguna sucursal puede autorizar sola. Todos esperan tu decisión.</span>
               } @else {
                 La regla autoriza sola en {{ d.sucursales_automaticas.length }} de {{ d.sucursales_encendidas.length }} sucursales encendidas; lleva {{ d.autorizados_hoy }} hoy.
               }

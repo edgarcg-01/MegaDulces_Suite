@@ -13,7 +13,8 @@
  *     costo estándar NO se escribe a mano (el día cambia: el 2-dic eran 595 convertibles; el 4-dic, 561 + 3 sin costo,
  *     porque alguien siguió convirtiendo en Kepler): lo cuenta una consulta en SQL sobre lo copiado, sin el cruce de JS.
  * Y corre el servicio REAL (`TicketsSinFacturaService`) como `app_runtime` bajo RLS, con el escritor REAL contra ese
- * Kepler: el día que ve la pantalla, la simulación, confirmar con el cuerpo de la pantalla (`{sucursal, fecha}`), la
+ * Kepler: el día que ve la pantalla, la simulación, `[CSU.43]` validar y convertir los tickets MARCADOS (el cuerpo de la
+ * pantalla nueva: `{sucursal, fecha, tickets}`), confirmar el día completo (`{sucursal, fecha}`, el cuerpo de antes), la
  * pasada apagada, encendida con tope 1 (el canario), un ticket que una persona convirtió en Kepler a media cola, dos
  * pasadas a la vez, un `COMMIT` en duda y la lista de pólizas de Contabilidad.
  *
@@ -231,11 +232,46 @@ async function casos({ tickets }) {
   oyente.on('notification', (n) => avisos.push(n));
   await oyente.query('LISTEN tickets_sin_factura');
   const q = { id: null, nombre: 'finanzas.prueba' };
+
+  // [CSU.43] Primero el camino de la pantalla nueva: se marcan 3 convertibles, uno sin costo estándar y uno que no existe;
+  // se validan (no escribe nada) y se convierten SÓLO los que pasaron. Después, el día completo con el cuerpo de antes.
+  console.log('\n── 3a. [CSU.43] Marcar, validar y convertir con el cuerpo de la pantalla nueva');
+  const el = (t) => ({ caja: t.caja, folio: t.folio });
+  const SEL = 3;
+  const marcados = [...conv.slice(0, SEL).map(el), el(sc1[0]), { caja: 1, folio: '9999999' }];
+  const v1 = await enTenant(() => svc.validar({ sucursal: SUC, fecha: DIA, tickets: marcados }));
+  const listosV = v1.ok ? v1.tickets.filter((t) => t.listo) : [];
+  const sumaSel = conv.slice(0, SEL).reduce((x, t) => x + c2(t.total), 0);
+  ok(v1.ok && v1.tickets.length === SEL + 2 && listosV.length === SEL && v1.listos.tickets === SEL && c2(v1.listos.importe) === sumaSel,
+    `validar: ${listosV.length} listos de ${marcados.length} marcados (${v1.listos && v1.listos.importe})`, v1);
+  const [vSc, vNo] = v1.ok ? v1.tickets.slice(SEL) : [];
+  ok(!!vSc && !vSc.listo && /costo estándar/.test(vSc.motivo) && !!vNo && !vNo.listo && vNo.total === null && /Ya no aparece sin factura/.test(vNo.motivo),
+    `los que no pasan dicen por qué: «${vSc && vSc.motivo}» · «${vNo && vNo.motivo}»`, v1.tickets);
+  const cargoV = (v1.poliza || []).filter((a) => a.cargo_abono === 'C').reduce((x, a) => x + c2(a.importe), 0);
+  const abonoV = (v1.poliza || []).filter((a) => a.cargo_abono === 'A').reduce((x, a) => x + c2(a.importe), 0);
+  ok(cargoV === abonoV && cargoV === sumaSel, `la póliza de los validados cuadra: cargo ${cargoV / 100} = abonos = lo que suman`, v1.poliza);
+  ok((await bitacora()).length === 0 && (await suite()).length === 0, 'validar no escribió nada (ni la bitácora ni Kepler)');
+  const cs = await enTenant(() => svc.confirmar({ sucursal: SUC, fecha: DIA, tickets: listosV.map(el) }, q));
+  ok(cs.ok && cs.encolados === SEL && cs.no_encolados.length === 0 && c2(cs.importe) === sumaSel, `convertir los ${SEL} validados: ${cs.encolados} en cola`, cs);
+  const enColaSel = await A(`SELECT caja, ticket_folio FROM finance.ticket_invoice_kepler_writes ORDER BY 1, 2`);
+  ok(enColaSel.length === SEL && enColaSel.every((f) => listosV.some((t) => t.caja === Number(f.caja) && t.folio === f.ticket_folio)),
+    'en la bitácora están exactamente esos 3, ninguno más', enColaSel);
+  const cs2 = await enTenant(() => svc.confirmar({ sucursal: SUC, fecha: DIA, tickets: marcados }, q));
+  ok(!cs2.ok && (cs2.no_encolados || []).length === marcados.length && cs2.no_encolados.slice(0, SEL).every((v) => /Ya está en cola/.test(v.motivo)),
+    `mandar otra vez los mismos marcados no encola nada y cada uno dice por qué: «${cs2.motivo}»`, cs2);
+  const v2 = await enTenant(() => svc.validar({ sucursal: SUC, fecha: DIA, tickets: listosV.map(el) }));
+  ok(v2.ok && v2.listos.tickets === 0 && v2.tickets.every((t) => /Ya está en cola/.test(t.motivo)), 'validarlos otra vez: ninguno listo, ya están en cola', v2);
+  let malo43 = null;
+  try { await enTenant(() => svc.validar({ sucursal: SUC, fecha: DIA, tickets: [{ caja: 1, folio: "1' OR '1'='1" }] })); } catch (e) { malo43 = e.getStatus?.(); }
+  ok(malo43 === 400, 'un ticket marcado mal formado es 400', malo43);
+
+  console.log('\n── 3b. Confirmar el día completo con el cuerpo de antes (sin tickets)');
   const c1 = await enTenant(() => svc.confirmar({ sucursal: SUC, fecha: DIA }, q));
-  ok(c1.ok && c1.encolados === CONV && c2(c1.importe) === c2(s1.por_encolar.importe) && /apagada/.test(c1.aviso),
-    `encola ${CONV} ($${c1.importe}) y avisa que la escritura está apagada`, c1);
+  ok(c1.ok && c1.encolados === CONV - SEL && c1.ya_estaban === SEL && c2(c1.importe) === c2(s1.por_encolar.importe) - sumaSel && /apagada/.test(c1.aviso),
+    `encola los otros ${CONV - SEL} (${c1.importe}), deja los ${SEL} que ya estaban y avisa que la escritura está apagada`, c1);
   await new Promise((r) => setTimeout(r, 300));
-  ok(avisos.length === 1 && JSON.parse(avisos[0].payload).fecha === DIA, 'el worker recibe el aviso (pg_notify) al confirmar', avisos.map((a) => a.payload));
+  ok(avisos.length === 2 && avisos.every((a) => JSON.parse(a.payload).fecha === DIA),
+    'el worker recibe un aviso (pg_notify) por cada confirmación que encoló (la que no encoló no avisa)', avisos.map((a) => a.payload));
   const b1 = await bitacora();
   ok(b1.length === 1 && b1[0].status === 'pendiente' && b1[0].n === CONV, `la bitácora: ${CONV} pendientes`, b1);
   const enCola = await A(`SELECT count(*)::int n FROM finance.ticket_invoice_kepler_writes w WHERE (w.caja, w.ticket_folio) IN
@@ -268,8 +304,10 @@ async function casos({ tickets }) {
   escribe = false;
   let sinEscritura = null;
   try { await enTenant(() => svc.confirmar({ sucursal: SUC, fecha: DIA }, q)); } catch (e) { sinEscritura = e.status; }
+  let sinEscrituraV = null;
+  try { await enTenant(() => svc.validar({ sucursal: SUC, fecha: DIA, tickets: [el(conv[0])] })); } catch (e) { sinEscrituraV = e.status; }
   escribe = true;
-  ok(sinEscritura === 403, 'quien sólo puede VER la sucursal (sin alcance de escritura) no confirma: 403', sinEscritura);
+  ok(sinEscritura === 403 && sinEscrituraV === 403, 'quien sólo puede VER la sucursal (sin alcance de escritura) no confirma ni valida: 403', [sinEscritura, sinEscrituraV]);
   const ajeno = await A(`SELECT count(*)::int n FROM finance.ticket_invoice_kepler_writes`);
   const sinTenant = await app.raw(`SELECT count(*)::int n FROM finance.ticket_invoice_kepler_writes`);
   ok(ajeno[0].n === CONV && sinTenant.rows[0].n === 0, 'bajo RLS, app_runtime sin tenant no ve ninguno', sinTenant.rows[0]);

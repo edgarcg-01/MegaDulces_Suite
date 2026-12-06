@@ -134,7 +134,10 @@ import {
                  en estrecho cada celda se apila con su rótulo. El .dt-scope va en el DIV y no en
                  la tabla, porque un elemento no puede ser su propio ancestro. DESIGN_TABLES.md. -->
             <div class="dt-scope">
-            <p-table [value]="rows()" [loading]="loadingSales()" styleClass="p-datatable-sm surf-table pres-table dt-stack" [scrollable]="true">
+            <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+                 styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). El botón va con .dt-actions
+                 (al final, a 44 px al dedo). -->
+            <p-table [value]="rows()" [loading]="loadingSales()" class="dt-stack dt-aire" styleClass="p-datatable-sm surf-table pres-table" [scrollable]="true">
               <ng-template #header>
                 <tr>
                   <th>Entidad</th><th>Canal</th><th>Origen</th>
@@ -153,7 +156,7 @@ import {
                   <td class="ta-r pres-mono" role="cell" data-label="Cumpl.">{{ r.cumplimiento_pct == null ? '—' : r.cumplimiento_pct + '%' }}</td>
                   <td class="ta-r pres-mono" role="cell" data-label="CREC" [class.pres-neg]="r.crec_pct != null && r.crec_pct < 0">{{ r.crec_pct == null ? '—' : r.crec_pct + '%' }}</td>
                   <td class="ta-r pres-mono" role="cell" data-label="PART">{{ r.part_pct == null ? '—' : r.part_pct + '%' }}</td>
-                  <td role="cell" data-label="Acciones">
+                  <td role="cell" class="dt-actions">
                     <!-- [PU.17] Corregir la meta de UNA celda (entidad x periodo). El motor no la
                          vuelve a pisar al rearmar: la guarda queda como Manual. Sólo con el
                          ejercicio abierto (el servidor rechaza lo demás) y nunca en subtotales. -->

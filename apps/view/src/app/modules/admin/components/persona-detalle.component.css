@@ -272,3 +272,69 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+
+/* ── [AU.43] Ficha compacta ─────────────────────────────────────────────────────
+ * Menos aire entre bloques y entre etiqueta y campo (la etiqueta pega a SU campo:
+ * proximidad), y la cuenta en un bloque plegable al final. No se quita ningún campo. */
+.pd {
+  gap: var(--sp-3);
+}
+
+.pd-blk {
+  gap: var(--sp-1);
+}
+
+.pd-lbl {
+  margin-top: var(--sp-2);
+}
+
+.pd-cuenta {
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-md);
+  padding: 0 var(--sp-3);
+}
+
+.pd-cuenta[open] {
+  padding-bottom: var(--sp-3);
+}
+
+.pd-cuenta-h {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  padding: var(--sp-3) 0;
+}
+
+.pd-cuenta-h::-webkit-details-marker {
+  display: none;
+}
+
+.pd-cuenta-h::before {
+  content: '\203A';
+  color: var(--fg-2);
+  transition: transform 150ms ease;
+  display: inline-block;
+}
+
+.pd-cuenta[open] > .pd-cuenta-h::before {
+  transform: rotate(90deg);
+}
+
+.pd-cuenta-h:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+.pd-cuenta-t {
+  font-weight: var(--fw-bold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-cuenta-h::before {
+    transition: none;
+  }
+}

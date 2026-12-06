@@ -29,3 +29,31 @@ describe('[GZ.3] FinanceExpenseComprobacionesModule: el alcance por sucursal arr
     expect(imports).toContain('ScopeModule');
   });
 });
+
+/**
+ * ⛔ `[GZ.3b]` — Lo mismo para la pantalla de Gastos (`/finanzas/gastos-tablero`), que sale de
+ * `CommercialAnalyticsController`. Acá el riesgo es mayor: es un controlador con 5 dependencias
+ * previas y ~70 endpoints, así que una 6ª mal puesta no tira una pantalla, tira el módulo.
+ */
+describe('[GZ.3b] CommercialAnalyticsController: el alcance de Gastos arranca', () => {
+  // El barrel de `@megadulces/commercial` es grande: se importa UNA vez, con holgura. Sin esto
+  // la prueba falla por el reloj y se lee como un defecto del alcance, que es lo contrario.
+  let mod: Record<string, unknown>;
+  beforeAll(async () => { mod = (await import('@megadulces/commercial')) as Record<string, unknown>; }, 120_000);
+
+  it('ScopeService es la 6ª dependencia, por su CLASE y al final', () => {
+    // El barrel exporta el MÓDULO, no el controlador: se toma de `controllers`, que es
+    // exactamente la lista de la que Nest instancia — no una copia que pueda divergir.
+    const ctrls = (Reflect.getMetadata('controllers', mod['CommercialAnalyticsModule'] as object) ?? []) as Clase[];
+    const ctrl = ctrls.find((c) => c?.name === 'CommercialAnalyticsController');
+    expect(ctrl, 'el módulo ya no declara CommercialAnalyticsController').toBeTruthy();
+    const tipos = Reflect.getMetadata('design:paramtypes', ctrl as object) as Clase[] | undefined;
+    expect(Array.isArray(tipos) && tipos.length === 6, `sin design:paramtypes esta prueba no mide nada (${tipos?.length})`).toBe(true);
+    expect(tipos?.[5]?.name).toBe('ScopeService');
+  });
+
+  it('su módulo importa ScopeModule', () => {
+    const imports = ((Reflect.getMetadata('imports', mod['CommercialAnalyticsModule'] as object) ?? []) as Clase[]).map((m) => m?.name);
+    expect(imports).toContain('ScopeModule');
+  });
+});

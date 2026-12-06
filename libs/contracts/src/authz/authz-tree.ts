@@ -95,6 +95,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `Personas` y no `Usuarios`: la migaja decía una palabra, la pestaña y el
           // título decían otra, para la misma pantalla. Un sustantivo por concepto.
           { id: 'users', label: 'Personas', route: '/admin/users', view: [Permission.USUARIOS_VER], manage: [Permission.USUARIOS_GESTIONAR, Permission.USUARIOS_PASSWORDS] },
+          // `[AU.45]` Sin ruta A PROPÓSITO (precedente `rh-preregistro`): es la pestaña «Expediente» de la ficha en Personas.
+          { id: 'users-expediente', label: 'Expediente de las personas (documentos)', route: '', view: [Permission.HR_EXPEDIENTE_VER], manage: [Permission.HR_EXPEDIENTE_GESTIONAR] },
           // `[AU.3]`/`[AU.4]` La organización deja de administrarse por migración. Comparten el par
           // de permisos del padrón a propósito: quien administra a la persona administra la
           // estructura en la que encaja, y `[LC.6.2]` dejó la lección de que un permiso nuevo no
@@ -185,8 +187,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'ranking', label: 'Ranking de promociones', route: '/mkt/ranking', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
           { id: 'ranking-objetivos', label: 'Objetivos del ranking', route: '/mkt/ranking/promociones', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
           { id: 'incentivos', label: 'Incentivos de venta', route: '/mkt/incentivos', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
-          { id: 'promotions', label: 'Promociones', route: '/mkt/promotions', view: [Permission.COMMERCIAL_PROMOTIONS_VER], manage: [Permission.COMMERCIAL_PROMOTIONS_GESTIONAR] },
-          { id: 'erp-promos', label: 'Promos del ERP', route: '/mkt/erp-promos', view: [Permission.COMMERCIAL_ERP_PROMOS_VER], manage: [] },
+          { id: 'promotions', label: 'Promociones del portal y pedidos', route: '/mkt/promotions', view: [Permission.COMMERCIAL_PROMOTIONS_VER], manage: [Permission.COMMERCIAL_PROMOTIONS_GESTIONAR] },
+          { id: 'erp-promos', label: 'Descuentos de caja (Kepler)', route: '/mkt/erp-promos', view: [Permission.COMMERCIAL_ERP_PROMOS_VER], manage: [] },
           // `[MKT.1]` Los acuerdos con proveedor (formato MKTN001) y su expediente por plaza.
           // `view` incluye la clave de evidencia a propósito: quien sube la foto de su sucursal
           // tiene que poder ENTRAR a la pantalla; si sólo se listara `MKT_AGREEMENTS_VER`, el
@@ -231,13 +233,14 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // Permiso PROPIO: lo ven telemarketing y facturación, y reusar COMMERCIAL_PICKING_VER les
           // abría también Reparto › Surtido. Se reparte por migración (20261006200000), no queda
           // sólo declarado ([LC.6.2]).
-          { id: 'pedidos', label: 'Pedidos', route: '/almacen/pedidos', view: [Permission.ALMACEN_PEDIDOS_VER], manage: [] },
+          // [MCP.39] El mismo Tablero recortado a la preventa: otra clave de VER de la misma pantalla.
+          { id: 'pedidos', label: 'Pedidos', route: '/almacen/pedidos', view: [Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_PEDIDOS_PREVENTA_VER], manage: [] },
           // [MCP.5] Guías de carga de preventa: la cajera imprime la guía por ruta que firma el
           // repartidor. Permiso propio (la cajera no tiene claves de pedidos), repartido por migración.
           { id: 'preventa-guias', label: 'Guías de carga (preventa)', route: '/almacen/pedidos/guias', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [Permission.PREVENTA_GUIAS_GESTIONAR] },
           // [MCP.10] Revisión en caja de la preventa surtida, antes de cobrar. Mismo permiso de la caja
           // que las guías: ya repartido a cajero y encargado_tienda (sin permiso nuevo que repartir).
-          { id: 'preventa-revision', label: 'Revisión de pedidos (caja)', route: '/almacen/pedidos/revision', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [Permission.PREVENTA_GUIAS_GESTIONAR] },
+          { id: 'preventa-revision', label: 'Revisión de pedidos (caja)', route: '/almacen/pedidos/revision', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [Permission.PREVENTA_GUIAS_GESTIONAR, Permission.PREVENTA_COBRAR_EN_KEPLER] },
           // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090). Permisos PROPIOS (ver el
           // comentario en permissions.ts) y repartidos por migración en la misma entrega.
           // La ruta llegó con la pantalla en `[UB.1]` (el Mapa, /almacen/ubicaciones).
@@ -691,6 +694,9 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
         route: '/sucursal',
         modules: [
           { id: 'sucursal-pendientes', label: 'Pendientes de la sucursal', route: '/sucursal/pendientes', view: [Permission.SUCURSAL_PENDIENTES_VER], manage: [] },
+          // `[AU.46]` Antes `rh-preregistro` sin ruta bajo «Personal» de RH (el aviso de Mi trabajo que la abría nunca se
+          // hizo): ahora vive en el proyecto de la sucursal, que sí es de encargados y auxiliares.
+          { id: 'sucursal-personal', label: 'Personal de la sucursal', route: '/sucursal/personal', view: [], manage: [Permission.HR_PREREGISTRO_CAPTURAR] },
         ],
       },
     ],

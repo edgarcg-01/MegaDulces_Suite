@@ -88,6 +88,35 @@ suite('administración de relojes contra la base', () => {
         const vuelve = (await devices.estado() as Est[]).find((e) => e.serie === A)!;
         r['vuelve'] = [vuelve.semaforo, vuelve.ultimoError, vuelve.segundosSinLectura];
 
+        // ── `[RH.26.1]` La fecha corrida, medida por la LLEGADA. A repite Zamora Catedral (nov-2026): anteayer llegó todo
+        //    con 24 h (+2 min) de atraso, ayer y hoy con 48 h. B es el control de CEDIS: 22.82 h no es fecha corrida.
+        //    Tres checadas por día, a las 06:0g de cada día (México), para no depender de la hora a la que corre la prueba.
+        const insertarLlegadas = async (serie: string, filas: Array<[number, number]>): Promise<void> => {
+          const [dev] = await trx('hr.attendance_devices').where({ serial_number: serie }).select('id');
+          for (const [n, atraso] of filas) {
+            await trx.raw(`
+              INSERT INTO hr.attendance_logs (tenant_id, device_id, device_user_id, punched_at, punched_local, source, imported_at)
+              SELECT ?, ?, 'f' || ? || '-' || g, imp - make_interval(secs => ?),
+                     (imp - make_interval(secs => ?)) AT TIME ZONE 'America/Mexico_City', 'agente', imp
+                FROM generate_series(1, 3) g,
+                     LATERAL (SELECT ((date_trunc('day', now() AT TIME ZONE 'America/Mexico_City') - make_interval(days => ?)
+                                      + interval '6 hours' + make_interval(mins => g)) AT TIME ZONE 'America/Mexico_City') AS imp) x`,
+            [TENANT, dev.id, n, atraso, atraso, n]);
+          }
+        };
+        await insertarLlegadas(A, [[2, 86_520], [1, 172_830], [0, 172_830]]);
+        await insertarLlegadas(B, [[1, 82_152]]);
+        const fecha = async (n: number): Promise<string> =>
+          (await trx.raw(`SELECT to_char((now() AT TIME ZONE 'America/Mexico_City')::date - ?::int, 'YYYY-MM-DD') AS d`, [n])).rows[0].d;
+        type ConFecha = { serie: string; fechaCorrida?: { medido: boolean; periodos: unknown[] } };
+        const conFecha = await devices.estado() as ConFecha[];
+        r['fechaCorridaA'] = conFecha.find((e) => e.serie === A)?.fechaCorrida;
+        r['fechaCorridaB'] = conFecha.find((e) => e.serie === B)?.fechaCorrida;
+        r['fechaCorridaEsperada'] = { medido: true, periodos: [
+          { dias: 1, desde: await fecha(2), hasta: await fecha(2), vigente: false },
+          { dias: 2, desde: await fecha(1), hasta: await fecha(0), vigente: true },
+        ] };
+
         // ── Enrolamientos: en A la persona es «15»; en B (otra numeración) es el «915» crudo ──
         const [devA] = await trx('hr.attendance_devices').where({ serial_number: A }).select('id');
         const [devB] = await trx('hr.attendance_devices').where({ serial_number: B }).select('id');
@@ -160,6 +189,9 @@ suite('administración de relojes contra la base', () => {
     // `now()` es la hora de la transacción: el latido queda en 0 s y la lectura, en 4 h 30 m exactas.
     expect(r['caido']).toEqual(['mudo', 'no responde en 10.0.0.1:4370', 0, 16200]);
     expect(r['vuelve']).toEqual(['ok', '', 0]);
+    // `[RH.26.1]` A: 1 día anteayer, 2 días desde ayer y sigue. B (22.82 h, el caso CEDIS): medido y sin aviso.
+    expect(r['fechaCorridaA']).toEqual(r['fechaCorridaEsperada']);
+    expect(r['fechaCorridaB']).toEqual({ medido: true, periodos: [] });
     expect(r['renombrar']).toEqual(['Perez Nunez', 2]);
     expect(r['ordenA']).toEqual([['15', 'renombrar_usuario', 'Perez Nunez']]);
     // En el reloj B la persona es el «915»: el «15» de B es OTRA persona y no se toca.

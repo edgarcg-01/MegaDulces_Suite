@@ -8,6 +8,7 @@ import {
   limiteLocalFuturo,
   MARGEN_FUTURO_HORAS,
   normalizeSource,
+  horaRelojFresca,
 } from './ingest-batch';
 
 describe('[RH.15.4] checadas del futuro', () => {
@@ -92,6 +93,22 @@ describe('clockDriftSeconds', () => {
     expect(clockDriftSeconds('', now)).toBeNull();
     expect(clockDriftSeconds('no es fecha', now)).toBeNull();
     expect(clockDriftSeconds(undefined, now)).toBeNull();
+  });
+});
+
+describe('[RH.26.2] horaRelojFresca', () => {
+  const hora = '2026-11-27T13:00:00.000Z';
+  it('el lote de una lectura completa trae la hora recién leída: cuenta', () => {
+    expect(horaRelojFresca({ completa: true, infoReloj: { horaReloj: hora } })).toBe(hora);
+  });
+  it('un lote en vivo repite la hora de la última lectura completa: NO cuenta (no medido)', () => {
+    // Caso real (2026-12-04): la hora se había leído días antes y daba −536,441 s en un reloj con la hora bien.
+    expect(horaRelojFresca({ completa: false, infoReloj: { horaReloj: hora } })).toBeUndefined();
+    expect(horaRelojFresca({ infoReloj: { horaReloj: hora } })).toBeUndefined();
+    expect(clockDriftSeconds(horaRelojFresca({ infoReloj: { horaReloj: hora } }), new Date())).toBeNull();
+  });
+  it('completa sin hora del reloj: no hay nada que medir', () => {
+    expect(horaRelojFresca({ completa: true, infoReloj: null })).toBeUndefined();
   });
 });
 

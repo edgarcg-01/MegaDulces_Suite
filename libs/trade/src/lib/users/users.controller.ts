@@ -14,6 +14,7 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import type { DuplicadosDelPadron, HuellaDeCuentas, PorCompletarDelPadron } from '@megadulces/contracts';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -82,7 +83,7 @@ export class UsersController {
   @ApiQuery({ name: 'department_code', required: false })
   @ApiQuery({ name: 'position_code', required: false })
   @ApiQuery({ name: 'kind', required: false })
-  @ApiQuery({ name: 'status', required: false, description: 'invited | active | suspended | terminated' })
+  @ApiQuery({ name: 'status', required: false, description: 'invited | active | suspended | terminated — uno o varios separados por coma (active,invited = vigentes)' })
   @ApiQuery({
     name: 'incluir_bajas',
     required: false,
@@ -236,6 +237,41 @@ export class UsersController {
   @ApiOperation({ summary: 'Estado medido del padrón: ceguera de alcance, ficha incompleta, clases de cuenta y roles inertes — con su cobertura declarada' })
   diagnosticoPadron() {
     return this.usersService.diagnosticoPadron();
+  }
+
+  /**
+   * `[AU.42]` «Por revisar»: la misma persona con 2+ cuentas vigentes, con sus relojes. Sólo lee; pasar el
+   * reloj y suspender usan los endpoints que ya existen (`enrollments/:id/link` y `PUT :id`). Gestión y no
+   * lectura: la lista existe para actuar sobre ella. Declarado antes de `:id` a propósito.
+   */
+  @Get('padron/duplicados')
+  @RequirePermissions(Permission.USUARIOS_GESTIONAR)
+  @ApiOperation({ summary: 'La misma persona con 2+ cuentas vigentes (por nombre), con sus relojes y la cuenta sugerida' })
+  duplicadosDelPadron(): Promise<DuplicadosDelPadron> {
+    return this.usersService.duplicados();
+  }
+
+  /**
+   * `[AU.46]` «Completar usuarios»: lo que las sucursales pre-registraron y sigue sin rol. Sólo lee; darle usuario es
+   * la ficha de siempre (rol + usuario + contraseña). Gestión y no lectura, como «Por revisar». Antes de `:id`.
+   */
+  @Get('padron/por-completar')
+  @RequirePermissions(Permission.USUARIOS_GESTIONAR)
+  @ApiOperation({ summary: 'Personas pre-registradas por su sucursal que todavía no tienen rol ni usuario' })
+  porCompletarDelPadron(): Promise<PorCompletarDelPadron> {
+    return this.usersService.porCompletar();
+  }
+
+  /**
+   * `[AU.42]` La huella de 1 a 6 cuentas (filas que las mencionan por FK), para decidir cuál se queda donde varias
+   * entraron. Bajo demanda: recorre ~67 tablas (2.6 s medidos en prod para 17 cuentas). Antes de `:id`.
+   */
+  @Get('padron/huella')
+  @RequirePermissions(Permission.USUARIOS_GESTIONAR)
+  @ApiQuery({ name: 'ids', required: true, description: 'De 1 a 6 ids de cuenta separados por coma' })
+  @ApiOperation({ summary: 'Huella de unas cuentas: filas que las mencionan en cada tabla con FK a identity.users' })
+  huellaDeCuentas(@Query('ids') ids?: string): Promise<HuellaDeCuentas> {
+    return this.usersService.huella(ids);
   }
 
   /**

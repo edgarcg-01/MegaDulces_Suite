@@ -38,6 +38,26 @@ export function partesPrecio(v: number | null | undefined): { entero: string; ce
 type Banner = { texto: string; detalle?: string; tono: 'info' | 'ok' | 'warn' | 'bad' } | null;
 
 /**
+ * `[VAC.HIS.1]` De dónde salió una consulta. Sólo el ESCANEO cuenta en «Productos escaneados» y se
+ * anota en el historial: volver a consultar desde el historial no es escanear, y el refresco por un
+ * aviso de cambio de precio tampoco (antes sumaba uno al contador en cada aviso).
+ */
+type OrigenConsulta = 'escaneo' | 'historial' | 'aviso';
+
+/** `[VAC.HIS.1]` Un renglón del historial: el código y lo que contestó la pantalla. Sin precio ni nombre. */
+export interface ConsultaHistorial {
+  id: number;
+  hora: Date;
+  /** Tal como entró (pistola, teclado o cámara). */
+  codigo: string;
+  /** La clave del producto que contestó, o `null` si no se encontró. */
+  clave: string | null;
+  /** De qué presentación es el código, o `null` si no se sabe. */
+  unidad: string | null;
+  estado: 'encontrado' | 'no_encontrado' | 'sin_datos';
+}
+
+/**
  * Verificador de precios de mostrador (`/tienda/verificador`).
  *
  * Es el kiosco que la clienta usa apuntando el producto al lector: la pistola teclea el
@@ -61,6 +81,11 @@ type Banner = { texto: string; detalle?: string; tono: 'info' | 'ok' | 'warn' | 
  * la jerarquía. NO lleva feed de "últimas consultas" a la vista (se tuvo y se quitó,
  * 2026-09-14): en un mostrador público cualquiera que pasa lee qué escaneó el cliente
  * anterior y a qué precio — piso de tienda lo señaló y se declaró correcto retirarlo.
+ *
+ * `[VAC.HIS.1]` Lo que sí lleva desde el 2026-12-02 (pedido de 0Sistemas, que lo vigila por VNC):
+ * un **historial a pedido**, y está hecho para no reabrir aquel problema. Arranca CERRADO, se abre
+ * con un botón chico del pie, muestra sólo CÓDIGOS (el leído, la clave y la presentación) —**ni
+ * precio ni nombre**— y vive en memoria: recargar la página lo borra.
  *
  * ── Piel: la del estándar, sin excepción (`[VAC.U11/U12]`, decisión 0Sistemas, 2026-10-14) ──
  * Desde el 2026-09-12 esta pantalla era la ÚNICA del repo con piel propia (clon del
@@ -300,6 +325,31 @@ type Banner = { texto: string; detalle?: string; tono: 'info' | 'ok' | 'warn' | 
                   </div>
                 }
 
+                <!-- [VAC.COD.1] Los códigos de cada presentación, chicos y tenues (pedido de 0Sistemas,
+                     2026-12-02): qué código trae la pieza, el paquete y la caja en Kepler. Terciario: no
+                     compite con el precio. En kiosco va también la clave, que ahí no se ve en otro lado.
+                     El código leído se marca por PESO y subrayado, no sólo por color.
+                     El separador es &ngsp; (un espacio que Angular NO borra): sin él el texto real
+                     queda pegado («Pieza0060017506174512248») para el lector de pantalla y al copiar,
+                     aunque el gap lo separe a la vista. En un flex no agrega aire visual. -->
+                @if (kiosco() || codigosPorPresentacion().length) {
+                  <p class="vf-codigos" aria-label="Códigos del producto">
+                    @if (kiosco()) {
+                      <span class="vf-cg"><span class="vf-cg-l">Clave</span>&ngsp;<span class="vf-cg-c" [class.is-leido]="esCodigoLeido(p.codigo)">{{ p.codigo }}</span></span>&ngsp;
+                    }
+                    @for (g of codigosPorPresentacion(); track g.u; let ultimoGrupo = $last) {
+                      <span class="vf-cg">
+                        <span class="vf-cg-l">{{ unidadLabel(g.u) }}</span>&ngsp;
+                        @for (c of g.codigos; track c; let ultimo = $last) {
+                          <span class="vf-cg-c" [class.is-leido]="esCodigoLeido(c)">{{ c }}</span>@if (!ultimo) {&ngsp;}
+                        } @empty {
+                          <span class="vf-cg-sin">sin código</span>
+                        }
+                      </span>@if (!ultimoGrupo) {&ngsp;}
+                    }
+                  </p>
+                }
+
                 <!-- [TDA.2] Procedencia: se DECLARA en vez de esconderse (ADR-056). -->
                 <p class="vf-nota">
                   Precio al público, IVA incluido.
@@ -349,11 +399,41 @@ type Banner = { texto: string; detalle?: string; tono: 'info' | 'ok' | 'warn' | 
         <span class="vf-counter">
           Productos escaneados: <b>{{ contador() }}</b>
           <button type="button" class="vf-counter-reset" title="Reiniciar contador" (click)="reiniciarContador()">&#8635;</button>
+          <!-- [VAC.HIS.1] Historial a pedido: cerrado por default, sólo códigos (ni precio ni nombre),
+               en memoria. Ver la cabecera del componente: por qué no reabre lo del 2026-09-14. -->
+          <button type="button" class="vf-hist-btn" aria-controls="vf-hist"
+                  [attr.aria-expanded]="historialAbierto()" (click)="alternarHistorial()">
+            <i class="pi pi-history" aria-hidden="true"></i>
+            {{ historialAbierto() ? 'Ocultar historial' : 'Historial' }}
+          </button>
         </span>
+        @if (historialAbierto()) {
+          <ol id="vf-hist" class="vf-hist" aria-label="Códigos consultados en esta pantalla, el más reciente primero">
+            @for (h of historial(); track h.id) {
+              <li>
+                <!-- Tocar un renglón vuelve a consultar ese código (no cuenta como escaneo). -->
+                <!-- &ngsp; entre piezas: mismo motivo que en los códigos de la tarjeta. -->
+                <button type="button" class="vf-hist-item" (click)="reconsultar(h.codigo)">
+                  <span class="vf-hist-hora">{{ h.hora | date:'HH:mm' }}</span>&ngsp;<span class="vf-hist-cod">{{ h.codigo }}</span>
+                  @switch (h.estado) {
+                    @case ('encontrado') {
+                      @if (h.clave && !mismoCodigo(h.clave, h.codigo)) {&ngsp;<span class="vf-hist-cod">{{ h.clave }}</span>}
+                      @if (h.unidad) {&ngsp;<span>{{ unidadLabel(h.unidad) }}</span>}
+                    }
+                    @case ('no_encontrado') {&ngsp;<span class="vf-hist-res is-no">no encontrado</span>}
+                    @default {&ngsp;<span class="vf-hist-res is-no">sin respuesta</span>}
+                  }
+                </button>
+              </li>
+            } @empty {
+              <li class="vf-hist-vacio">Todavía no se consulta ningún código en esta pantalla.</li>
+            }
+          </ol>
+        }
         <span class="vf-version">
           @if (snapshot(); as s) {
             Respaldo: {{ s.total }} productos ({{ s.descargadoAl | date:'dd/MM HH:mm' }})
-            @if (s.formatoAnterior) { · <strong>formato anterior</strong>: puede faltar mayoreo; actualiza cuando haya red }
+            @if (s.formatoAnterior) { · <strong>formato anterior</strong>: puede faltar mayoreo o los códigos de cada presentación; actualiza cuando haya red }
           } @else {
             Sin respaldo local
           }
@@ -583,6 +663,16 @@ type Banner = { texto: string; detalle?: string; tono: 'info' | 'ok' | 'warn' | 
     .vf-u-f { font-size: var(--fs-micro); color: var(--text-muted); }
 
     .vf-nota { margin: 10px auto 0; font-size: var(--fs-xs); color: var(--text-muted); max-width: 60ch; }
+    /* [VAC.COD.1] Códigos por presentación: chicos y discretos (pedido 0Sistemas, 2026-12-02). Nivel
+       terciario: no compite con el precio. Mono para leer dígito por dígito; un clic selecciona el código
+       entero para copiarlo. El leído gana peso y subrayado además de color (no sólo color). */
+    .vf-codigos { margin: 10px auto 0; max-width: 80ch; display: flex; flex-wrap: wrap; justify-content: center;
+      gap: 2px 16px; font-size: var(--fs-micro); line-height: 1.6; color: var(--text-muted); }
+    .vf-cg { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+    .vf-cg-l { text-transform: uppercase; letter-spacing: .4px; font-weight: 600; }
+    .vf-cg-c { font-family: var(--font-mono); font-variant-numeric: tabular-nums; user-select: all; }
+    .vf-cg-c.is-leido { color: var(--text-main); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+    .vf-cg-sin { font-style: italic; }
     /* [ETQ-PROMO.2] Promoción de Kepler: aviso en lugar de precio. El borde lleva el tono (token semántico),
        sin sombra y sin color de marca: no es un precio ni una acción. */
     .vf-promo { border-color: var(--warn-border); }
@@ -609,6 +699,18 @@ type Banner = { texto: string; detalle?: string; tono: 'info' | 'ok' | 'warn' | 
     .vf-counter-reset { background: none; border: none; cursor: pointer; opacity: .55;
       padding: 0 4px; font: inherit; color: inherit; }
     .vf-counter-reset:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    /* [VAC.HIS.1] Historial a pedido: del mismo tamaño y peso que el pie, sin caja propia. */
+    .vf-hist-btn { background: none; border: none; cursor: pointer; padding: 0 4px; margin-left: 8px;
+      font: inherit; color: inherit; display: inline-flex; align-items: center; gap: 4px; }
+    .vf-hist-btn:focus-visible, .vf-hist-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .vf-hist { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px;
+      max-height: 12rem; overflow-y: auto; }
+    .vf-hist-item { background: none; border: none; cursor: pointer; padding: 1px 4px; font: inherit; color: inherit;
+      display: inline-flex; align-items: baseline; gap: 10px; text-align: left; border-radius: var(--r-sm); }
+    .vf-hist-item:hover { background: var(--overlay-hover); }
+    .vf-hist-hora, .vf-hist-cod { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .vf-hist-res { display: inline-flex; gap: 6px; }
+    .vf-hist-res.is-no, .vf-hist-vacio { font-style: italic; }
     /* Cifra dentro de una frase: proporcional, para que el punto no abra un hueco. */
     .vf-num { font-variant-numeric: tabular-nums; font-weight: 700; }
     .vf-version { display: inline-flex; align-items: center; gap: .4rem; color: var(--text-muted); }
@@ -630,6 +732,7 @@ type Banner = { texto: string; detalle?: string; tono: 'info' | 'ok' | 'warn' | 
     @media (pointer: coarse) {
       .vf-icon-btn { min-width: 44px; min-height: 44px; }
       .vf-counter-reset { min-width: 44px; min-height: 44px; }
+      .vf-hist-btn, .vf-hist-item { min-height: 44px; }
     }
 
     /* Alto Contraste de Windows: nada puede depender sólo del color de fondo. Lo que se distingue
@@ -730,6 +833,19 @@ export class TiendaVerificadorComponent implements OnInit, OnDestroy {
   readonly contador = signal(0);
 
   /**
+   * `[VAC.HIS.1]` Los códigos consultados en esta pantalla, el más reciente primero, con un tope.
+   *
+   * Sólo CÓDIGOS y lo que contestó la pantalla (la clave y la presentación): **ni precio ni nombre**,
+   * que es lo que hizo retirar el feed de «últimas consultas» el 2026-09-14. En memoria a propósito:
+   * en un kiosco público, recargar la página lo borra, y nada queda guardado en el equipo.
+   */
+  readonly historial = signal<ConsultaHistorial[]>([]);
+  /** `[VAC.HIS.1]` Cerrado por default: hay que pedirlo. */
+  readonly historialAbierto = signal(false);
+  private static readonly MAX_HISTORIAL = 20;
+  private idHistorial = 0;
+
+  /**
    * `[TDA.8]` El precio que está en pantalla cambió en el ERP mientras estaba a la vista.
    *
    * ── Por qué se DECLARA y no se refresca en silencio ──────────────────────────────────────
@@ -784,7 +900,8 @@ export class TiendaVerificadorComponent implements OnInit, OnDestroy {
     const antes = this.precioPrincipal();
     this.svc.buscar(prod.codigo, suc).subscribe({
       next: (r) => {
-        this.aplicar(r);
+        // `[VAC.HIS.1]` Un refresco por aviso no es un escaneo: no cuenta ni se anota.
+        this.aplicar(r, 'aviso');
         const ahora = this.precioPrincipal();
         // Si la cifra no se movió, el aviso era de otra unidad o de otro campo de la etiqueta:
         // gritar "cambió" sobre un número idéntico es la clase de alarma que se aprende a
@@ -914,6 +1031,71 @@ export class TiendaVerificadorComponent implements OnInit, OnDestroy {
     () => (this.producto()?.unidades?.length ?? 0) > 1 && !!this.unidadEscaneada(),
   );
 
+  /**
+   * `[VAC.COD.1]` Los códigos de cada presentación, en el orden de Kepler (base primero, NO el del
+   * precio grande: es una lista de referencia, no la respuesta).
+   *
+   * Sólo las presentaciones cuyo `codigos` llegó: ausente es «no se sabe» (un servidor o un respaldo
+   * anteriores) y no se pinta como «sin código». La regla de qué es un código —y qué es un relleno
+   * de Kepler— la aplica quien arma el dato (servidor en vivo, servicio con el respaldo), no la pantalla.
+   */
+  readonly codigosPorPresentacion = computed(() =>
+    (this.producto()?.unidades ?? [])
+      .filter((u) => Array.isArray(u.codigos))
+      .map((u) => ({ u: u.u, codigos: u.codigos as string[] })));
+
+  /**
+   * `[VAC.COD.1]` Cuáles de los códigos en pantalla son el que se leyó. Misma regla que el servidor
+   * para decir la unidad: primero igualdad EXACTA; sólo si ninguno casa, sin ceros a la izquierda.
+   * Si no, en el `06001` (pieza `006001`, paquete `06001`) se marcarían los dos.
+   */
+  private readonly codigosLeidos = computed(() => {
+    const norm = (s: string) => String(s ?? '').trim().toUpperCase();
+    const sinCeros = (s: string) => s.replace(/^0+/, '');
+    const leido = norm(this.ultimoCodigo());
+    const p = this.producto();
+    if (!leido || !p) return new Set<string>();
+    const todos = [p.codigo, ...(p.unidades ?? []).flatMap((u) => u.codigos ?? [])].map(norm);
+    const exactos = todos.filter((c) => c === leido);
+    if (exactos.length) return new Set(exactos);
+    const nucleo = sinCeros(leido);
+    return new Set(nucleo ? todos.filter((c) => sinCeros(c) === nucleo) : []);
+  });
+
+  esCodigoLeido(codigo: string): boolean {
+    return this.codigosLeidos().has(String(codigo ?? '').trim().toUpperCase());
+  }
+
+  /** `[VAC.HIS.1]` ¿Dos códigos son el mismo, salvo ceros a la izquierda? (la clave viaja con LPAD 5). */
+  mismoCodigo(a: string, b: string): boolean {
+    const n = (s: string) => String(s ?? '').trim().toUpperCase().replace(/^0+/, '');
+    return n(a) === n(b);
+  }
+
+  /** `[VAC.HIS.1]` Abre o cierra el historial y devuelve el foco a la captura: la pistola sigue escribiendo ahí. */
+  alternarHistorial(): void {
+    this.historialAbierto.update((v) => !v);
+    this.enfocar();
+  }
+
+  /** `[VAC.HIS.1]` Vuelve a consultar un código del historial. No es un escaneo: no cuenta ni se re-anota. */
+  reconsultar(codigo: string): void {
+    this.consultar(codigo, 'historial');
+  }
+
+  /** `[VAC.HIS.1]` Anota una consulta contestada, sin precio ni nombre. */
+  private anotarEnHistorial(codigo: string, r: ResultadoBusqueda | null): void {
+    const entrada: ConsultaHistorial = {
+      id: ++this.idHistorial,
+      hora: new Date(),
+      codigo,
+      clave: r?.estado === 'encontrado' ? r.producto.codigo : null,
+      unidad: r?.estado === 'encontrado' ? (r.unidadEscaneada ?? null) : null,
+      estado: r ? r.estado : 'sin_datos',
+    };
+    this.historial.update((h) => [entrada, ...h].slice(0, TiendaVerificadorComponent.MAX_HISTORIAL));
+  }
+
   ngOnInit(): void {
     // La sucursal sale de la ficha del usuario; el query param la sobreescribe para la
     // máquina del mostrador, que puede no tener cuenta propia de esa tienda.
@@ -989,7 +1171,7 @@ export class TiendaVerificadorComponent implements OnInit, OnDestroy {
   }
 
   /** El acto central: un código entra, un precio sale. */
-  consultar(raw: string): void {
+  consultar(raw: string, origen: OrigenConsulta = 'escaneo'): void {
     const codigo = (raw || '').trim();
     if (!codigo) { this.enfocar(); return; }
     const suc = this.sucursal();
@@ -1004,7 +1186,11 @@ export class TiendaVerificadorComponent implements OnInit, OnDestroy {
     this.svc.buscar(codigo, suc).subscribe({
       next: (r) => {
         this.buscando.set(false);
-        this.aplicar(r);
+        this.aplicar(r, origen);
+        // `[VAC.HIS.1]` Se anota lo que se ESCANEÓ, encontrado o no: el «no encontrado» es justo el
+        // que Sistemas necesita ver después. Con el código de ESTA consulta, no `ultimoCodigo`: un
+        // segundo escaneo pudo entrar antes de que ésta contestara.
+        if (origen === 'escaneo') this.anotarEnHistorial(codigo, r);
         this.enfocar();
       },
       error: (e) => {
@@ -1014,12 +1200,13 @@ export class TiendaVerificadorComponent implements OnInit, OnDestroy {
         this.estado.set('sin_datos');
         this.producto.set(null);
         this.banner.set({ texto: 'La consulta falló.', detalle: this.httpMsg(e), tono: 'bad' });
+        if (origen === 'escaneo') this.anotarEnHistorial(codigo, null);
         this.enfocar();
       },
     });
   }
 
-  private aplicar(r: ResultadoBusqueda): void {
+  private aplicar(r: ResultadoBusqueda, origen: OrigenConsulta = 'escaneo'): void {
     // `[TDA.6]` Un pase por consulta contestada, encontrada o no. Es lo que reinicia la
     // animación de entrada sobre un nodo que no se recrea.
     this.pase.update((n) => n + 1);
@@ -1060,7 +1247,9 @@ export class TiendaVerificadorComponent implements OnInit, OnDestroy {
       } else {
         this.banner.set(null);
       }
-      this.bumpContador();
+      // `[VAC.HIS.1]` «Productos escaneados» cuenta escaneos: ni el reconsultar del historial ni el
+      // refresco por un aviso de cambio de precio (antes el aviso sumaba uno cada vez).
+      if (origen === 'escaneo') this.bumpContador();
       this.desplazarResultadoAlaVista();
       return;
     }

@@ -73,16 +73,18 @@ export function tieneCv(c: { cv_url?: string | null; documents?: unknown }): boo
   });
 }
 
-/** El mismo criterio, en SQL, para filtrar en la base (alias `c`). */
-export const SQL_ES_POSTULACION = `(
+/** `[RH.28.2]` `tieneCv` en SQL (alias `c`): lo usan «Postulados» y el filtro «Sin CV», con la MISMA regla. */
+export const SQL_TIENE_CV = `(
   (c.cv_url IS NOT NULL AND btrim(c.cv_url) <> '')
   OR EXISTS (
     SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.documents) = 'array' THEN c.documents ELSE '[]'::jsonb END) d
      WHERE coalesce(d->>'slot', d->>'tipo') = 'cv' AND d->>'retired_at' IS NULL
        AND coalesce(d->>'storage_key', d->>'url', d->>'archivo_local', '') <> ''
   )
-  OR c.stage IS NOT NULL
 )`;
+
+/** El mismo criterio, en SQL, para filtrar en la base (alias `c`). */
+export const SQL_ES_POSTULACION = `(${SQL_TIENE_CV} OR c.stage IS NOT NULL)`;
 
 /** El motivo de una marca: obligatorio, sin espacios sobrantes, máximo 500. */
 export function motivoValido(m: unknown): string | null {

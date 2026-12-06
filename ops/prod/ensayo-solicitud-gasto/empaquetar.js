@@ -33,7 +33,8 @@ esbuild.build({
   outfile: salida,
   external: ['pg-native'],
   alias: {
-    '@megadulces/platform-core': path.join(RAIZ, 'libs/platform-core/src/lib/kepler/kepler-servidor.ts'),
+    // [MCP.40.2] A un mínimo propio: además de la conexión, el ayudante de filas que se mudó a platform-core.
+    '@megadulces/platform-core': path.join(__dirname, 'platform-core-minimo.ts'),
     '@megadulces/contracts/http/warehouse-order': path.join(RAIZ, 'libs/contracts/src/http/warehouse-order.contract.ts'),
     '@megadulces/contracts': path.join(__dirname, 'contracts-minimo.ts'),
   },

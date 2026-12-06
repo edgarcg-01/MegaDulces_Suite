@@ -3190,6 +3190,41 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  'notas-sat-sin-kepler': {
+    title: 'Notas del SAT sin Kepler — qué significa cada caso',
+    intro:
+      'El proveedor timbra ante el SAT una nota de crédito que rebaja una de sus facturas. ContPAQi la recibe (y la contadora la registra en una póliza), pero si nadie la captura en Kepler la factura sigue debiendo el total y se paga completa. Esta pantalla sigue cada nota hasta SU factura (el CFDI de la nota dice qué factura rebaja) y compara lo que el SAT rebajó contra lo que Kepler rebajó a esa misma factura. Todos los importes son con impuestos. Sólo lee Kepler: capturar la nota lo hace Cuentas por pagar en Kepler.',
+    groups: [
+      {
+        heading: 'Lo que Kepler no tiene',
+        entries: [
+          { term: 'Sigue debiendo la nota', def: 'Kepler no rebajó la nota y la factura todavía está abierta: al pagarla, descontar la nota. Es lo único que todavía se puede no pagar.' },
+          { term: 'Se pagó completa', def: 'Kepler no rebajó la nota y la factura ya se pagó por el total (con transferencia, cheque o anticipo): lo de la nota se cobra al proveedor o se aplica en la siguiente factura.' },
+          { term: 'Una parte ya se pagó', def: 'Parte de lo que falta sigue en la factura abierta y parte ya se pagó.' },
+          { term: 'Anula la factura y se pagó', def: 'La nota es por el total de la factura (el proveedor la anuló con una nota) y Kepler la pagó con dinero. Hay que confirmar si timbró otra factura en su lugar.' },
+          { term: 'Falta', def: 'Lo que el SAT rebajó menos lo que Kepler rebajó a esas facturas (con notas o capturándolas por debajo del CFDI).' },
+          { term: 'Neto del proveedor', def: 'Lo que falta, menos lo que Kepler le rebajó de más en OTRAS facturas: una nota aplicada a la factura equivocada aparece como «falta» en una y «de más» en otra. Es la cifra conservadora.' },
+        ],
+      },
+      {
+        heading: 'Lo demás',
+        entries: [
+          { term: 'Probablemente en Kepler', def: 'Kepler no la aplicó a su factura, pero tiene una nota suelta del mismo importe del mismo proveedor. Casi siempre es la misma; se confirma en el estado de cuenta.' },
+          { term: 'No se puede decir', def: 'La nota no se pudo seguir hasta Kepler: el RFC del proveedor no es el de ningún acreedor de Kepler, la nota no dice qué factura rebaja, no tenemos el CFDI de su factura, o su factura no tiene pareja en Kepler. No quiere decir que esté bien.' },
+          { term: 'En ContPAQi', def: 'La nota ya está en una póliza de ContPAQi (la marca del propio ContPAQi o su UUID en una póliza).' },
+          { term: 'La marca', def: 'Quien prepara pagos deja dicho qué se hizo: capturada en Kepler, reclamada al proveedor o no aplica (con su motivo). Cambiarla o quitarla deja la anterior como historia. Cuando Kepler refleja la nota, sale sola de la lista.' },
+        ],
+      },
+      {
+        heading: 'En el estado de cuenta del acreedor',
+        entries: [
+          { term: 'La franja bajo la factura', def: 'La factura abierta que el proveedor ya rebajó ante el SAT con una nota que Kepler no tiene: al pagarla, descontar la nota. «Revisar» abre la misma nota y la misma marca de la pestaña «Notas del SAT».' },
+          { term: 'Saldo si Kepler las descontara', def: 'Una cuenta de la Suite, no un saldo de Kepler: el saldo de Kepler menos el neto de lo que falta de las notas del SAT de este acreedor (las de facturas abiertas y las de facturas ya pagadas, menos lo que Kepler le rebajó de más en otras facturas). No resta las marcadas «no aplica» ni las de facturas que Kepler movió después de leer las notas (no se sabe si ya las descontó); lo que deja fuera lo dice al lado. Con «todo el periodo» no se dibuja, porque ese saldo es sólo del periodo.' },
+          { term: 'No se pueden buscar', def: 'El acreedor no tiene RFC en Kepler, así que sus notas del SAT no se pueden encontrar. No quiere decir que no falte ninguna: hay que corregir su RFC en el catálogo de Kepler.' },
+        ],
+      },
+    ],
+  },
   'anticipos-proveedor': {
     title: 'Anticipos a proveedor — qué hacer con cada uno',
     intro:
@@ -3442,7 +3477,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: 'Qué es cada ticket',
         entries: [
-          { term: 'Se puede convertir', def: 'Ninguna factura viva (global, TK Contado o Cont No Fiscal) apunta a ninguno de sus renglones, sus renglones suman su total y su saldo es su total. Es exactamente lo que Kepler ofrece en «Docto previo».' },
+          { term: 'Se puede convertir', def: 'El ticket está sin factura, sus importes cuadran, Kepler registra el total pagado en efectivo y el ticket pertenece a un corte cerrado.' },
           { term: 'Ya facturado', def: 'Una factura viva ya lo cubre. Kepler puede seguir mostrándole saldo y estado abierto: es un saldo que no es real, y facturarlo otra vez lo facturaría dos veces. No se toca.' },
           { term: 'No cuadra', def: 'Sus renglones no suman su total, o Kepler dice que un renglón ya se facturó y ninguna factura lo cubre. Se revisa en Kepler, a mano.' },
           { term: 'Sin costo estándar', def: 'Se podría convertir, pero un producto no tiene costo estándar en la ficha de la sucursal en Kepler (o la sucursal no tiene su ficha). La factura no fiscal lleva el costo de cada producto, y la Suite no escribe uno inventado. El ticket dice qué producto es; se convierte en cuanto la ficha tenga su costo.' },
@@ -3452,7 +3487,11 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: 'La conversión',
         entries: [
-          { term: 'Confirmar un día', def: 'Pone en cola los tickets que se pueden convertir de ese día. La Suite escribe en Kepler una factura no fiscal (UD1201) por ticket, con la fecha del ticket y los importes del ticket, uno por uno y sin capturar nada. Pide el permiso «Convertir tickets sin factura».' },
+          // [CSU.43] El acto ya no es confirmar el día entero: se marcan los tickets, se validan y se convierten.
+          { term: 'Corte de caja', def: 'Elige un corte para marcar sus tickets. Antes de que Kepler emitiera UD2301, el grupo se identifica como cierre histórico de caja. La opción «Todos los tickets del día» muestra las causas sin activar la selección.' },
+          { term: 'Marcar', def: 'Cada ticket convertible del corte activo lleva su casilla. «Marcar los N que se pueden convertir» marca sólo ese corte. Pide el permiso «Convertir tickets sin factura».' },
+          { term: 'Validar', def: 'Revisa los marcados con lo que hay ahora, sin escribir nada: que sigan sin factura, que cuadren, que sus productos tengan costo estándar y que no estén ya en la conversión. Dice de cada uno si está listo o por qué no, y la póliza de los listos. Si cambias una marca, hay que volver a validar. Lee la réplica de Kepler: si alguien convirtió un ticket a mano hace un minuto, todavía puede salir listo, y al escribir la Suite lo detecta y no le escribe otra factura.' },
+          { term: 'Convertir a factura contado no fiscal', def: 'Se enciende sólo con la validación de los marcados de ahora. Pone en cola los que pasaron (los demás no se mandan y lo dicen en su renglón), y la Suite escribe en Kepler una factura no fiscal (UD1201) por ticket, con la fecha y los importes del ticket, uno por uno y sin capturar nada.' },
           { term: 'Póliza', def: 'Cada factura lleva su póliza de diario en el mes del ticket: cargo al total con impuestos, abono al IVA, al IEPS y a la venta sin impuestos. Si el mes ya pasó, Contabilidad lo ve en «Pólizas escritas».' },
           { term: 'Estados', def: 'En cola: espera su turno. Escrita: Kepler ya la tiene (con su folio UD1201). No se escribió: Kepler la rechazó y dice por qué (por ejemplo, alguien la convirtió a mano antes). Espera el encendido: la escritura de esa sucursal está apagada.' },
           { term: 'Dar de baja', def: 'Una factura que escribió la Suite se da de baja en Kepler, como cualquier otra: el ticket regresa a como estaba.' },

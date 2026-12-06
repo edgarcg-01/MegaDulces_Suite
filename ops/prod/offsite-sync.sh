@@ -95,7 +95,26 @@ export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare \
        RCLONE_CONFIG_R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
        RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
        RCLONE_CONFIG_R2_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" \
-       RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
+       RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
+       RCLONE_CONFIG_R2_NO_HEAD=true
+# ⛔⛔ `[VL.6.6]` 2026-12-06 — NO_HEAD=true, o NADA sube a R2. Medido pidiéndole a rclone el
+#    intercambio HTTP de UN archivo de 16 bytes, dentro del pod:
+#        HEAD  /<bucket>/<clave>                 -> 404  (no está, hay que subirlo)
+#        PUT   /<bucket>/<clave>                 -> 200  ⭐ el objeto SUBE BIEN
+#        HEAD  /<bucket>/<clave>?versionId=…    -> 501 Not Implemented
+#    R2 devuelve `x-amz-version-id` en el PUT pero NO implementa el versionado, y el rclone de
+#    Debian 13 (v1.60.1-DEV, sin fijar) relee el objeto recién subido POR ESA VERSIóN. O sea que
+#    el dato queda arriba y rclone igual declara el archivo fallido, aborta el `sync` y el guión
+#    `morir` sin llegar al volcado ni a pgvector.
+#    *Cifra: 13,545 errores `NotImplemented` en una sola corrida, y en R2 `volcados/` tenía CERO
+#    objetos y `congelado/` no existía — el volcado diario y `wincaja` (la única copia de lo que
+#    las sucursales vendieron en Wincaja) NUNCA llegaron a salir de `md` desde el 2026-10-31.
+#    Lo único que sí subía era `pgbackrest/` (171 GiB), a pedazos, porque cada noche reintentaba.*
+#    ⭐ Prueba negativa corrida el mismo día: sin esta línea, 501; con ella, `Copied (new)` y el
+#    archivo se lee de vuelta descifrado.
+#    ⚠️ Lo que se pierde: rclone ya no reverifica por HEAD el objeto recién subido (se queda con
+#    el 200 y el ETag del PUT). El `sync` de la noche siguiente igual compara contra el listado,
+#    así que un archivo corrupto o faltante se vuelve a subir — no queda sin vigilancia.
 # ⛔ DIRECTORY_NAME_ENCRYPTION=false: rclone crypt cifra por defecto también los NOMBRES DE CARPETA,
 #    y las reglas de ciclo de vida de R2 filtran por PREFIJO (`borrados/`, `volcados/`): con las
 #    carpetas cifradas no coincidiría ninguna y lo borrado se acumularía para siempre. Contenido y

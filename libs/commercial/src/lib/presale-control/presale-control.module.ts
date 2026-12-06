@@ -4,6 +4,9 @@ import { PresaleControlController } from './presale-control.controller';
 import { PresaleControlService } from './presale-control.service';
 import { LoadGuideService } from './load-guide.service';
 import { PresaleFieldController, PresaleGuidesController } from './load-guide.controller';
+import { KeplerTicketPreventaSinkAdapter } from './ticket-kepler/kepler-ticket-preventa-sink.adapter';
+import { PresaleKeplerTicketController } from './ticket-kepler/ticket-kepler.controller';
+import { TicketKeplerService } from './ticket-kepler/ticket-kepler.service';
 
 /**
  * `[MCP.1]` Mesa de Control de Preventa (Fase MCP, ADR-089) + `[MCP.5]` guías de carga.
@@ -15,8 +18,8 @@ import { PresaleFieldController, PresaleGuidesController } from './load-guide.co
  */
 @Module({
   imports: [CommercialSalesDocumentsModule],
-  controllers: [PresaleControlController, PresaleFieldController, PresaleGuidesController],
-  providers: [PresaleControlService, LoadGuideService],
+  controllers: [PresaleControlController, PresaleFieldController, PresaleGuidesController, PresaleKeplerTicketController],
+  providers: [PresaleControlService, LoadGuideService, KeplerTicketPreventaSinkAdapter, TicketKeplerService],
   exports: [PresaleControlService, LoadGuideService],
 })
 export class PresaleControlModule {}

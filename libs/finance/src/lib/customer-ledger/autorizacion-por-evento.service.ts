@@ -192,7 +192,7 @@ export class AutorizacionPorEventoService implements OnModuleInit, OnModuleDestr
    *
    * ⛔ **Nada de esto escribe si falta un candado.** Son cuatro, y los cuatro viven fuera de aquí:
    * `AUTORIZACION_POR_EVENTO` (que el carril corra), `KEPLER_AUTORIZACION_PEDIDOS` (que el adaptador
-   * escriba en el ERP), el interruptor de la sucursal y su **tope del día** (D-A14). `planearPasada` ya
+   * escriba en el ERP), el interruptor de la sucursal y su **tope del día**, hoy opcional (D-A16). `planearPasada` ya
    * dejó `p.autorizar` vacío si alguno falta; aquí no se vuelve a decidir, se ejecuta.
    */
   private async ejecutar(p: PlanDePasada): Promise<void> {

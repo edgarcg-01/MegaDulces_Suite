@@ -290,8 +290,11 @@ import { LIBROS_CONTABLES_TABS } from '../libros-contables-tabs';
               <!-- [IG.12] dataKey + toggler: el renglon abre a SUS documentos. La llave la arma
                    reconRows() porque la celda es (periodo, plaza, canal) y ninguna columna sola
                    la identifica; con dataKey repetido PrimeNG abre dos renglones a la vez. -->
+              <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
+                   styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). Las celdas de varias piezas
+                   van en UN elemento (apilada, la celda es flex y sin envoltura cada pieza se reparte como columna aparte). -->
               <p-table [value]="reconRows()" dataKey="key" [scrollable]="true" scrollHeight="flex"
-                       styleClass="p-datatable-sm in-table dt-stack" [rowHover]="true">
+                       class="dt-stack" styleClass="p-datatable-sm in-table" [rowHover]="true">
                 <ng-template #header>
                   <tr>
                     <th style="width:2.5rem"><span class="sr-only">Desglose</span></th>
@@ -307,33 +310,34 @@ import { LIBROS_CONTABLES_TABS } from '../libros-contables-tabs';
                 </ng-template>
                 <ng-template #body let-r let-expanded="expanded">
                   <tr>
-                    <td role="cell">
+                    <!-- [UIM.8] Apilada, esta celda es una línea propia: «Documentos» con su flecha (sin rótulo era una flecha suelta). -->
+                    <td role="cell" data-label="Documentos">
                       <button type="button" class="in-exp" [pRowToggler]="r" (click)="onReconExpand(r)"
                               [attr.aria-label]="(expanded ? 'Cerrar' : 'Ver') + ' los documentos de ' + r.plaza + ' en ' + r.periodo">
                         <i [class]="expanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"></i>
                       </button>
                     </td>
                     <td class="mono dt-id" role="cell" data-label="Periodo">{{ r.periodo }}</td>
-                    <td role="cell" data-label="Plaza">
+                    <td role="cell" data-label="Plaza"><div>
                       <span class="strong">{{ r.plaza }}</span>
                       <span class="in-canal">{{ r.canal }}</span>
-                    </td>
+                    </div></td>
                     <td role="cell" data-label="Qué es">
                       <span class="in-kind" [class.in-kind-int]="r.es_interno === true"
                             [class.in-kind-nm]="r.es_interno === null">{{ kindLabel(r.kind) }}</span>
                     </td>
                     <td class="ta-r strong dt-num" role="cell" data-label="Facturado">{{ money(r.vendido) }}</td>
-                    <td class="ta-r dt-num" role="cell" data-label="Cobrado">
+                    <td class="ta-r dt-num" role="cell" data-label="Cobrado"><span>
                       {{ r.cobrado ? money(r.cobrado) : '—' }}
                       @if (r.vendido > 0 && r.cobrado > 0) {
                         <span class="in-pct">{{ pct(r.cobrado, r.vendido) }}%</span>
                       }
-                    </td>
+                    </span></td>
                     <td class="ta-r dt-num" role="cell" data-label="Pendiente"
                         [class.in-deuda]="(r.pendiente ?? 0) > 0">
                       {{ r.pendiente === null ? 'NO MEDIDO' : (r.pendiente ? money(r.pendiente) : '—') }}
                     </td>
-                    <td role="cell" data-label="Cómo entró">
+                    <td role="cell" data-label="Cómo entró"><div>
                       @if (r.cuentas.length) {
                         @for (c of r.cuentas.slice(0, 3); track c.code) {
                           <span class="in-cta" [class.in-cta-efvo]="c.medio === 'efectivo'"
@@ -346,7 +350,7 @@ import { LIBROS_CONTABLES_TABS } from '../libros-contables-tabs';
                           <span class="in-cta in-cta-mas">+{{ r.cuentas.length - 3 }} cuentas más</span>
                         }
                       } @else { <span class="muted">sin cobro todavía</span> }
-                    </td>
+                    </div></td>
                     <td class="ta-r dt-num" role="cell" data-label="Pagos">{{ r.pagos || '—' }}</td>
                   </tr>
                 </ng-template>
@@ -365,45 +369,52 @@ import { LIBROS_CONTABLES_TABS } from '../libros-contables-tabs';
                         } @else if (!d.docs.length) {
                           <div class="in-empty">Este renglón no tiene documentos en el rango de la pantalla.</div>
                         } @else {
+                          <!-- [UIM.8] Esta tabla vive DENTRO de la lista .dt-stack y las reglas de dense-table.css son de
+                               descendiente: apilada la lista, también se apila ésta. Por eso lleva thead/tbody explícitos
+                               (sin thead, el renglón de encabezados se apilaba como un bloque de texto suelto), rótulo y
+                               rol en cada celda, y las celdas de varias piezas en UN elemento. En la rejilla no cambia nada. -->
                           <table class="in-doc-tabla in-det">
-                            <tr>
-                              <th>Folio</th><th>Fecha</th><th>Cliente</th><th>Qué es</th>
-                              <th class="ta-r">Facturado</th><th class="ta-r">Cobrado</th>
-                              <th class="ta-r">Saldo</th><th>Cómo entró</th>
-                            </tr>
+                            <thead>
+                              <tr>
+                                <th>Folio</th><th>Fecha</th><th>Cliente</th><th>Qué es</th>
+                                <th class="ta-r">Facturado</th><th class="ta-r">Cobrado</th>
+                                <th class="ta-r">Saldo</th><th>Cómo entró</th>
+                              </tr>
+                            </thead>
+                            <tbody>
                             @for (l of d.docs; track l.folio + l.doc_tipo) {
                               <tr [class.in-det-cancel]="l.cancelado">
-                                <td class="mono">
+                                <td class="mono dt-id" role="cell"><div>
                                   {{ l.folio }}
                                   <button type="button" class="in-verdoc" (click)="verDoc(l.folio, l.fecha, $event)"
                                           [attr.aria-label]="'Ver el documento ' + l.folio">Ver</button>
                                   @if (l.cancelado) { <span class="in-cancel">cancelado</span> }
                                   @if (!l.ligado) { <span class="in-cancel">sin documento</span> }
-                                </td>
-                                <td class="muted">{{ l.fecha }}</td>
-                                <td>
+                                </div></td>
+                                <td class="muted" data-label="Fecha" role="cell">{{ l.fecha }}</td>
+                                <td data-label="Cliente" role="cell"><div>
                                   {{ l.cliente_nombre || l.cliente_code || '—' }}
                                   @if (l.cliente_nombre && l.cliente_code) {
                                     <span class="in-sub">{{ l.cliente_code }}</span>
                                   }
-                                </td>
-                                <td>
+                                </div></td>
+                                <td data-label="Qué es" role="cell">
                                   <span class="in-kind" [class.in-kind-int]="l.es_interno === true"
                                         [class.in-kind-nm]="l.es_interno === null">
                                     {{ l.kind ? kindLabel(l.kind) : 'NO MEDIDO' }}
                                   </span>
                                 </td>
-                                <td class="ta-r strong">{{ money(l.importe) }}</td>
+                                <td class="ta-r strong dt-num" data-label="Facturado" role="cell">{{ money(l.importe) }}</td>
                                 <!-- Una nota de credito no se cobra: viene NULL y se DECLARA con
                                      una raya, nunca con $0.00 (que se leeria "no se ha cobrado"). -->
-                                <td class="ta-r">
+                                <td class="ta-r dt-num" data-label="Cobrado" role="cell"><span>
                                   {{ l.cobrado === null ? '—' : money(l.cobrado) }}
                                   @if (l.pagos) { <em class="muted">×{{ l.pagos }}</em> }
-                                </td>
-                                <td class="ta-r" [class.in-deuda]="(l.pendiente ?? 0) > 0">
+                                </span></td>
+                                <td class="ta-r dt-num" data-label="Saldo" role="cell" [class.in-deuda]="(l.pendiente ?? 0) > 0">
                                   {{ l.pendiente === null ? '—' : money(l.pendiente) }}
                                 </td>
-                                <td>
+                                <td data-label="Cómo entró" role="cell"><div>
                                   @if (l.cuentas.length) {
                                     @for (c of l.cuentas; track c.code) {
                                       <span class="in-cta" [class.in-cta-efvo]="c.medio === 'efectivo'"
@@ -413,9 +424,10 @@ import { LIBROS_CONTABLES_TABS } from '../libros-contables-tabs';
                                       </span>
                                     }
                                   } @else { <span class="muted">—</span> }
-                                </td>
+                                </div></td>
                               </tr>
                             }
+                            </tbody>
                           </table>
                           <!-- El desglose declara que SUMA su renglon. Si no cuadrara, lo dice:
                                un detalle que no suma al encabezado es peor que no tenerlo. -->
@@ -445,6 +457,19 @@ import { LIBROS_CONTABLES_TABS } from '../libros-contables-tabs';
                   </tr>
                 </ng-template>
               </p-table>
+              <!-- [UIM.8] Apilada, el pie de totales no se muestra (dense-table.css): los mismos totales, con su rótulo, en la
+                   tira .dt-totales de dense-table.css (sólo existe apilada). -->
+              <div class="dt-totales" role="group" aria-label="Totales">
+                <p>Total</p>
+                <dl>
+                  <div><dt>Facturado</dt><dd><strong>{{ money(rc.totales.vendido) }}</strong></dd></div>
+                  <div><dt>Cobrado</dt><dd>{{ money(rc.totales.cobrado) }}</dd></div>
+                  <div><dt>Pendiente</dt><dd>{{ money(rc.totales.pendiente) }}</dd></div>
+                  <div><dt>Efectivo</dt><dd>{{ money(rc.totales.efectivo) }}</dd></div>
+                  <div><dt>Depósito</dt><dd>{{ money(rc.totales.banco) }}</dd></div>
+                  <div><dt>Pagos</dt><dd>{{ rc.totales.pagos }}</dd></div>
+                </dl>
+              </div>
               <div class="in-foot">
                 Hasta <strong>{{ rc.totales.max_pagos_por_factura }}</strong> pagos distintos casados
                 contra una sola factura. Del total facturado,
@@ -653,6 +678,11 @@ import { LIBROS_CONTABLES_TABS } from '../libros-contables-tabs';
       font-size: .78rem; line-height: 1.55; color: var(--text-muted, #78716c); }
     .in-foot strong { color: var(--text-color, #1c1917); font-variant-numeric: tabular-nums; }
     .in-tot td { border-top: 2px solid var(--surface-border, #e7e5e4); font-weight: 700; font-variant-numeric: tabular-nums; }
+    /* [UIM.8] Apilada (umbral del contenedor de dense-table.css), la flecha que abre los documentos va a 44 px al dedo.
+       La tira de totales es .dt-totales, de dense-table.css. */
+    @container densetable (max-width: 34rem) {
+      .in-exp { min-width: var(--tap-min); min-height: var(--tap-min); }
+    }
     .in-huecos { margin-top: 1rem; padding: .9rem 1rem; }
     .in-huecos-t { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em;
       color: var(--text-muted, #78716c); margin-bottom: .6rem; }

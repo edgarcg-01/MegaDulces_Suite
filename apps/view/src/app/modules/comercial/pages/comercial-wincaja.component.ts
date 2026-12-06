@@ -43,10 +43,14 @@ import { VENTAS_RENTABILIDAD_TABS } from '../ventas-rentabilidad-tabs';
       }
 
       <!-- [UIM.2] Apilado por campos: las 8 columnas son campos de UNA sucursal.
-           ⚠️ El pie de totales NO sobrevive al apilado (el CSS oculta tfoot): en angosto la red
-           se lee con la tira de KPIs de arriba, que ya trae las mismas cifras. -->
+           ⚠️ El pie de totales NO sobrevive al apilado (el CSS oculta tfoot).
+           [UIM.8] Este comentario decía que en angosto la red se leía «con la tira de KPIs de arriba, que ya trae las
+           mismas cifras»: esta pantalla no tiene tira de KPIs. Los totales van en la tira .dt-totales (dense-table.css),
+           debajo de la tabla. Y dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y la tabla nunca apiló
+           (lo que queda en styleClass sigue sin aplicarse; deuda de AUDITORIA, styleClass en p-table). .dt-aire: la
+           tarjeta va a sangre (sin relleno) y el renglón apilado tocaba su borde. -->
       <div class="card-premium card-flat wcj-wrap dt-scope">
-        <p-table [value]="rows()" [loading]="loading()" styleClass="p-datatable-sm dt-stack" [scrollable]="true"
+        <p-table [value]="rows()" [loading]="loading()" class="dt-stack dt-aire" styleClass="p-datatable-sm" [scrollable]="true"
                  [tableStyle]="{ 'min-width': '60rem' }">
           <ng-template #header>
             <tr>
@@ -62,10 +66,11 @@ import { VENTAS_RENTABILIDAD_TABS } from '../ventas-rentabilidad-tabs';
           </ng-template>
           <ng-template #body let-r>
             <tr [class.wcj-blind]="r.wincaja_only">
-              <td class="dt-id" role="cell">
+              <!-- [UIM.8] La identidad en UN elemento: apilada, la celda es flex y las dos piezas se repartían aparte. -->
+              <td class="dt-id" role="cell"><span>
                 <span class="wcj-code">{{ r.warehouse_code | sucursal }}</span>
                 <span class="wcj-name">{{ r.branch_name }}</span>
-              </td>
+              </span></td>
               <td role="cell" data-label="Estado"><p-tag [value]="statusLabel(r)" [severity]="statusSeverity(r)" /></td>
               <td class="num strong dt-num" role="cell" data-label="Venta">{{ money(r.venta_total) }}</td>
               <td class="num dt-num" role="cell" data-label="Unidades">{{ int(r.unidades) }}</td>
@@ -94,6 +99,20 @@ import { VENTAS_RENTABILIDAD_TABS } from '../ventas-rentabilidad-tabs';
             </td></tr>
           </ng-template>
         </p-table>
+        <!-- [UIM.8] Sólo apilada (.dt-totales, de dense-table.css): los mismos totales del pie, con su rótulo cada uno. -->
+        @if (rows().length) {
+          <div class="dt-totales" role="group" aria-label="Totales de la red">
+            <p>Red · <strong>{{ rows().length }}</strong> sucursales</p>
+            <dl>
+              <div><dt>Venta</dt><dd><strong>{{ money(totals().venta) }}</strong></dd></div>
+              <div><dt>Unidades</dt><dd>{{ int(totals().unidades) }}</dd></div>
+              <div><dt>Inventario</dt><dd>{{ money(totals().inv) }}</dd></div>
+              <div><dt>Cartera</dt><dd>{{ money(totals().cartera) }}</dd></div>
+              <div><dt>Clientes</dt><dd>{{ int(totals().clientes) }}</dd></div>
+              <div><dt>Venta perdida</dt><dd>{{ money(totals().perdida) }}</dd></div>
+            </dl>
+          </div>
+        }
       </div>
     </div>
   `,

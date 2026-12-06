@@ -2698,15 +2698,32 @@ export class GoodsReceiptProofsService {
       const quien = rfcsDelProveedor(entrada.proveedor_rfc, fuente.rfcFactura);
       const rfc = quien.aprender ?? '';
 
-      // Líneas Kepler de ESTA entrada (candidatos del match).
-      const kepRaw = await trx('analytics.erp_goods_receipt_lines')
-        .where({ tenant_id: tenantId, sucursal: suc, folio: fol })
-        .orderByRaw(`NULLIF(regexp_replace(linea, '[^0-9]', '', 'g'), '')::int NULLS LAST, linea`)
-        .select('linea', 'sku', 'nombre', 'unidad',
-          trx.raw('cantidad::numeric AS cantidad'),
-          trx.raw('costo_unitario::numeric AS costo_unitario'),
-          trx.raw('importe::numeric AS importe'));
-      const kepler: RenglonKepler[] = kepRaw.map((l: { linea: string; sku: string | null; nombre: string | null; unidad: string | null; cantidad: string | number; costo_unitario: string | number; importe: string | number }) => ({
+      // [RE.100] Conserva la vista de recepciones y lee la presentación del mismo renglón XA2001.
+      const numeroCapturado = (valor: string | number | null): number | null => {
+        if (valor == null || String(valor).trim() === '') return null;
+        const numero = Number(valor);
+        return Number.isFinite(numero) ? numero : null;
+      };
+      const kepRaw = await trx('analytics.erp_goods_receipt_lines as r')
+        .leftJoin('kepler_ods.kdm2 as d', function () {
+          this.on('d.sucursal', '=', 'r.sucursal')
+            .andOn(trx.raw("btrim(d.c1::text) = r.sucursal AND d.c2 = 'X' AND d.c3 = 'A' AND btrim(d.c4::text) = '20'"))
+            .andOn(trx.raw('d.c6 = r.folio AND btrim(d.c7::text) = r.linea'));
+        })
+        .where({ 'r.tenant_id': tenantId, 'r.sucursal': suc, 'r.folio': fol })
+        .orderByRaw(`NULLIF(regexp_replace(r.linea, '[^0-9]', '', 'g'), '')::int NULLS LAST, r.linea`)
+        .select('r.linea', 'r.sku', 'r.nombre', 'r.unidad', 'r.cantidad', 'r.costo_unitario', 'r.importe',
+          'd.c56 as cantidad_capturada', 'd.c58 as factor_capturado', trx.raw("NULLIF(btrim(d.c55::text), '') AS unidad_capturada"));
+      const kepler: RenglonKepler[] = kepRaw.map((l: {
+        linea: string; sku: string | null; nombre: string | null; unidad: string | null;
+        cantidad: string | number; costo_unitario: string | number; importe: string | number;
+        unidad_capturada: string | null; cantidad_capturada: string | number | null; factor_capturado: string | number | null;
+      }) => ({
+        presentacion: l.unidad_capturada ? {
+          unidad: l.unidad_capturada,
+          cantidad: numeroCapturado(l.cantidad_capturada),
+          factor: numeroCapturado(l.factor_capturado),
+        } : null,
         linea: l.linea, sku: l.sku, nombre: l.nombre, unidad: l.unidad,
         cantidad: Number(l.cantidad), costo_unitario: Number(l.costo_unitario), importe: Number(l.importe),
       }));

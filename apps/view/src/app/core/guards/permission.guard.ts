@@ -205,8 +205,9 @@ export const comercialHomeGuard: CanActivateFn = landingRedirectGuard(COMERCIAL_
 export const MKT_LANDING: LandingCandidate[] = withTreeCandidates('mkt', [
   // [MKT.11] El ranking semanal es la superficie que Mercadotecnia usa; el motor de promociones está vacío.
   { perm: Permission.MKT_AGREEMENTS_VER, url: '/mkt/ranking' },
-  { perm: Permission.COMMERCIAL_PROMOTIONS_VER, url: '/mkt/promotions' },
+  // [MKT.57] Los descuentos de caja (datos reales) antes que el motor de la Suite (0 filas).
   { perm: Permission.COMMERCIAL_ERP_PROMOS_VER, url: '/mkt/erp-promos' },
+  { perm: Permission.COMMERCIAL_PROMOTIONS_VER, url: '/mkt/promotions' },
 ]);
 
 /** Landing de `/mkt`. */

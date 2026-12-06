@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Knex } from 'knex';
-import { KNEX_NEW_DB } from '@megadulces/platform-core';
+import { KDII_CASILLAS_POR_PRESENTACION, KNEX_NEW_DB, type KdiiCasillaDeCodigo } from '@megadulces/platform-core';
+import { esRellenoDeKepler, pareceCodigoDeBarras } from '@megadulces/contracts/http/codigo-de-barras';
 import { pgRaw } from './pg-raw.util';
 // `[TDA.4]` El tier y su codificación de cable viven en el vocabulario común: los entienden el
 // backend que los emite y la pantalla que los consume, en vivo y en el respaldo offline.
@@ -55,6 +56,9 @@ interface DatosDeLote {
   proveedor: string | null;
 }
 
+/** Una fila de `kdii` con las columnas de `COLS_PRECIO`, tal como la entrega la consulta: sin tipar campo por campo. */
+type FilaKdii = Record<string, unknown>;
+
 @Injectable()
 export class KpService {
   private readonly logger = new Logger(KpService.name);
@@ -99,27 +103,51 @@ export class KpService {
   }
 
   /**
+   * `[VAC.COD.1]` Con qué alias entrega `COLS_PRECIO` cada casilla de código.
+   *
+   * Las casillas y la presentación a la que pertenece cada una NO se definen acá: salen de
+   * `KDII_CASILLAS_POR_PRESENTACION` (platform-core), la misma lista que usa el buscador de producto
+   * del servidor (`[BU.4.2]`). Hasta el 2026-12-02 este módulo tenía su propia copia del decode, la de
+   * agosto: sin `c102` (la tercera casilla de la pieza) y con `c96` como «código interno sin unidad»,
+   * dos meses después de que `ERP_KEPLER.md` §3.y.4 lo corrigiera contra la pantalla de Kepler.
+   *
+   * El tipo obliga a que cada casilla tenga su alias, y `kp.service.spec.ts` comprueba que
+   * `COLS_PRECIO` las seleccione todas.
+   */
+  private static readonly ALIAS_CASILLA: Readonly<Record<KdiiCasillaDeCodigo, string>> = {
+    c7: 'bc1', c82: 'bc2', c93: 'bc3', c95: 'bc4', c96: 'bc5', c85: 'bc6', c102: 'bc7',
+  };
+
+  /**
+   * `[VAC.COD.1]` Las tres presentaciones de una fila de `kdii`, base primero: el NOMBRE de su unidad
+   * (`c11`/`c80`/`c83`) y lo que hay en sus casillas de código, en el orden de Kepler.
+   */
+  private presentacionesDeFila(r: FilaKdii): { unidad: string; codigos: string[] }[] {
+    const norm = (v: unknown): string => String(v == null ? '' : v).trim();
+    const de = (casillas: readonly KdiiCasillaDeCodigo[]) =>
+      casillas.map((c) => norm(r[KpService.ALIAS_CASILLA[c]])).filter(Boolean);
+    return [
+      { unidad: norm(r.u1).toUpperCase(), codigos: de(KDII_CASILLAS_POR_PRESENTACION.base) },
+      { unidad: norm(r.u2).toUpperCase(), codigos: de(KDII_CASILLAS_POR_PRESENTACION.dos) },
+      { unidad: norm(r.u3).toUpperCase(), codigos: de(KDII_CASILLAS_POR_PRESENTACION.tres) },
+    ];
+  }
+
+  /**
    * `[TDA.3]` — ¿De qué UNIDAD es el código que se escaneó?
    *
-   * ── El decode, que este módulo no tenía ─────────────────────────────────────
-   * Kepler no tiene "una columna de código de barras": tiene casillas, y **cada UNIDAD tiene la
-   * suya**. El decode verificado (2026-08-25, contra la pantalla del POS; vive en
-   * `services/feeds-ingest/barcode-compute.js`) es:
+   * Kepler no tiene "una columna de código de barras": tiene casillas, y **cada presentación tiene
+   * las suyas** (`presentacionesDeFila`, decode de ERP_KEPLER §3.y.4). Si el MISMO código está en dos
+   * presentaciones, gana la base, luego la dos y luego la tres — igual que el `SRC_RANK` de
+   * `barcode-compute.js`.
    *
-   *   · unidad BASE (`c11`) → `c7`  + `c93`
-   *   · unidad DOS  (`c80`) → `c82` + `c95`   (factor `c81`)
-   *   · unidad TRES (`c83`) → `c85`            (factor `c84`)
-   *
-   * Este módulo se portó de un proyecto externo con la lista `c7, c82, c93, c95, c96`, o sea:
-   *  · **le falta `c85`** — el código de la tercera unidad. Medido en prod: sólo **2 SKUs** son
-   *    alcanzables únicamente por ahí, así que el hueco es real y chico. Se agrega igual.
-   *  · **`c96` no es un barcode**: trae códigos internos (`CB2383139`…). Se **conserva** en la
-   *    búsqueda porque 15 SKUs tienen ahí algo de 8-14 dígitos y quitarlo los volvería
-   *    inencontrables, pero NO se usa para deducir unidad: no la sabe.
-   *
-   * Es el mismo off-by-one que `barcode-compute.js` documenta como corregido para el importer
-   * («el importer viejo mapeaba c82→c83 … e ignoraba c93/c95/c85») y que a esta ruta nunca se le
-   * aplicó.
+   * `[VAC.COD.1]` **Primero se busca igualdad EXACTA en las tres presentaciones, y sólo si ninguna
+   * casa se comparan sin ceros a la izquierda.** Antes se comparaba sin ceros desde el principio, y en
+   * el `06001` (CHOC SNICKERS /6) la pieza trae `006001` y el paquete `06001`: escanear el del paquete
+   * casaba primero con la pieza y la pantalla daba en grande el precio de la pieza. Medido el
+   * 2026-12-02 (tiendas 01–08): **235 productos** tienen pieza y paquete con el mismo código salvo
+   * ceros. La tolerancia a ceros se conserva para lo que sí ayuda: el escáner y Kepler no siempre
+   * coinciden en el relleno.
    *
    * ── Su techo, medido y dicho ────────────────────────────────────────────────
    * **10,771 de 11,506 SKUs (93.6 %) tienen UNA sola unidad registrada**, así que en 9 de cada 10
@@ -128,29 +156,62 @@ export class KpService {
    * un aviso que sale siempre se aprende a ignorar.
    *
    * Devuelve el NOMBRE de la unidad (`PZA`/`PAQ`/`CJA`/`KG`…) o `null` si el código no cayó en
-   * ningún slot con unidad conocida — y `null` se lee como "no sé", nunca como "es la base".
+   * ninguna casilla con unidad conocida — y `null` se lee como "no sé", nunca como "es la base".
    */
   private unidadDelCodigo(r: any, code: string): string | null {
-    const norm = (v: any) => String(v == null ? '' : v).trim();
-    const igual = (v: any) => {
-      const s = norm(v);
-      if (!s) return false;
-      // Se comparan sin ceros a la izquierda: el escáner y Kepler no siempre coinciden en el pad.
-      return s === code || s.replace(/^0+/, '') === code.replace(/^0+/, '');
-    };
-    // El orden es la precedencia cuando el MISMO código está en dos slots: base > U2 > U3,
-    // igual que el `SRC_RANK` de `barcode-compute.js` — una sola fuente de verdad para la regla.
-    if (igual(r.bc1) || igual(r.bc3)) return norm(r.u1).toUpperCase() || null;  // c7  / c93 → c11
-    if (igual(r.bc2) || igual(r.bc4)) return norm(r.u2).toUpperCase() || null;  // c82 / c95 → c80
-    if (igual(r.bc6)) return norm(r.u3).toUpperCase() || null;                  // c85       → c83
-    return null; // el SKU mismo, o `c96` (código interno): no dice unidad
+    const ps = this.presentacionesDeFila(r);
+    const sinCeros = (s: string) => s.replace(/^0+/, '');
+    const exacto = (s: string) => s === code;
+    const porNucleo = (s: string) => !!sinCeros(code) && sinCeros(s) === sinCeros(code);
+    for (const casa of [exacto, porNucleo]) {
+      const p = ps.find((x) => x.codigos.some(casa));
+      if (p) return p.unidad || null;
+    }
+    return null; // el SKU mismo, sin estar en ninguna casilla: no dice unidad
+  }
+
+  /**
+   * `[VAC.COD.1]` A cada presentación con precio, SUS códigos: lo que el mostrador pidió ver
+   * («los códigos del producto, de pieza, paquete y caja», 0Sistemas, 2026-12-02).
+   *
+   * Sin los rellenos `CB…` que Kepler escribe solo (`esRellenoDeKepler`): no están impresos en
+   * ningún empaque. Con la clave, si Kepler la puso en una casilla de esa presentación, porque eso
+   * dice de qué presentación es la clave. Si dos presentaciones tienen el mismo nombre de unidad, sus
+   * códigos se juntan: en pantalla son la misma.
+   */
+  private conCodigos(r: FilaKdii, unidades: UnidadPrecio[]): UnidadPrecio[] {
+    const clave = String(r.clave ?? r.codigo ?? '').trim();
+    const porUnidad = new Map<string, string[]>();
+    for (const p of this.presentacionesDeFila(r)) {
+      if (!p.unidad) continue;
+      const lista = porUnidad.get(p.unidad) ?? [];
+      for (const c of p.codigos) if (!esRellenoDeKepler(c, clave) && !lista.includes(c)) lista.push(c);
+      porUnidad.set(p.unidad, lista);
+    }
+    return unidades.map((u) => ({ ...u, codigos: porUnidad.get(u.u) ?? [] }));
+  }
+
+  /**
+   * `[VAC.COD.2]` Las filas cuyo código vive en `c102`, la tercera casilla de la pieza, que no está en
+   * el índice GIN del verificador. Se llama sólo cuando la búsqueda por índice no encontró nada (ver
+   * `getPrecio`): recorre `kdii`.
+   */
+  private filasPorC102(code: string): Promise<FilaKdii[]> {
+    return this.query<FilaKdii>(`
+      SELECT ${KpService.COLS_PRECIO}, TRIM(sucursal::text) AS sucursal
+      FROM kepler_ods.kdii
+      WHERE btrim(c102::text) = $1
+      ORDER BY (TRIM(sucursal::text) = '00'), TRIM(sucursal::text), c1
+    `, [code]);
   }
 
   /** Columnas que necesita el verificador, iguales para uno o para todos. */
   private static readonly COLS_PRECIO = `
     LPAD(TRIM(c1::text), 5, '0') AS codigo,
-    -- [TDA.3] Los slots, con su unidad. El orden importa: unidadDelCodigo() lo usa para saber a
-    -- que unidad pertenece cada casilla (base = bc1/bc3, U2 = bc2/bc4, U3 = bc6).
+    -- [VAC.COD.1] La clave TAL CUAL: los rellenos CB de Kepler terminan en ella, no en su LPAD.
+    TRIM(c1::text)  AS clave,
+    -- [TDA.3] Las casillas de codigo. Que alias es cada casilla lo dice ALIAS_CASILLA, y a que
+    -- presentacion pertenece, KDII_CASILLAS_POR_PRESENTACION.
     -- SIN ACENTOS GRAVES aca: esto vive dentro de un template literal y lo cierran.
     TRIM(c7::text)  AS bc1,
     TRIM(c82::text) AS bc2,
@@ -158,6 +219,7 @@ export class KpService {
     TRIM(c95::text) AS bc4,
     TRIM(c96::text) AS bc5,
     TRIM(c85::text) AS bc6,
+    TRIM(c102::text) AS bc7,
     TRIM(c2::text)  AS nombre,
     TRIM(c11::text) AS u1, ${NUMC_NULL('c90')} AS pv1,
     TRIM(c80::text) AS u2, ${NUMC_NULL('c91')} AS pv2, ${NUMC_NULL('c81')} AS f2,
@@ -566,6 +628,16 @@ export class KpService {
         ORDER BY (TRIM(sucursal::text) = '00'), TRIM(sucursal::text), c1
       `, [code]);
 
+      // `[VAC.COD.2]` La séptima casilla, `c102` (la tercera de la pieza), no está en el índice GIN
+      // de arriba, así que un código que sólo vive ahí salía «PRODUCTO NO ENCONTRADO». Medido el
+      // 2026-12-02 (tiendas 01–08): **71 productos** tienen un código de barras sólo en `c102`.
+      // Se busca SÓLO cuando lo de arriba no encontró nada y el código tiene forma de código de barras:
+      // el escaneo normal no paga nada, y el que iba a fallar paga un recorrido de `kdii` (~75 ms sin
+      // sucursal, medido en `[BU.4.2]`). Es la misma rama aparte que hace el buscador de producto del
+      // servidor (`sqlClavesDeCodigoDeBarras`); aquí no se usa esa función porque el verificador
+      // necesita la fila completa, no la clave.
+      if (!rows.length && pareceCodigoDeBarras(code)) rows.push(...(await this.filasPorC102(code)));
+
       if (!rows.length) return { ok: false, code, error: 'Producto no encontrado' };
 
       // La fila de la plaza pedida; si esa plaza no tiene el producto, se dice y se sigue con la
@@ -574,7 +646,8 @@ export class KpService {
       const r = deLaPlaza || rows[0];
       const plazaPedidaSinDato = !!suc && !deLaPlaza;
 
-      const unidades = this.armarUnidades(r);
+      // `[VAC.COD.1]` Cada presentación viaja con sus códigos, de la MISMA fila que su precio.
+      const unidades = this.conCodigos(r, this.armarUnidades(r));
       const base = unidades[0] || null;
 
       // `[TDA.3]` De qué unidad es el código que se escaneó. Se resuelve contra ESTA fila —la misma
@@ -750,22 +823,28 @@ export class KpService {
         if (!unidades.length) continue;  // sin precio no sirve para el verificador
 
         // Códigos de barras. Kepler no tiene una columna de código de barras: tiene casillas, y
-        // **cada UNIDAD tiene la suya** (ver `unidadDelCodigo`). Hay que leerlas todas. Se
-        // descartan los que sólo repiten la clave del producto: no aportan como llave de búsqueda.
+        // **cada presentación tiene las suyas** (ver `presentacionesDeFila`). Hay que leerlas todas.
         //
-        // `[TDA.3]` Ahora se agrega `c85` (la tercera unidad, que faltaba) y —lo importante— el
-        // snapshot lleva **la unidad de cada barcode** en `bu`, en el mismo índice que `b`. Sin eso
-        // el kiosco sin red no podía saber qué unidad se escaneó y mostraba siempre la base, o sea
-        // el modo offline contestaba distinto que el modo en línea. `bu` se agrega EN PARALELO en
-        // vez de cambiar `b` a objetos: un lector viejo del snapshot sigue funcionando igual.
+        // `[TDA.3]` El snapshot lleva **la unidad de cada barcode** en `bu`, en el mismo índice que
+        // `b`. Sin eso el kiosco sin red no podía saber qué unidad se escaneó y mostraba siempre la
+        // base, o sea el modo offline contestaba distinto que el modo en línea. `bu` va EN PARALELO
+        // en vez de cambiar `b` a objetos: un lector viejo del snapshot sigue funcionando igual.
+        //
+        // `[VAC.COD.1]` Ahora son las SIETE casillas del decode corregido (entra `c102`, y `c96` ya
+        // dice su presentación) y **se conserva el código que repite la clave**: antes se descartaba
+        // por no aportar como llave de búsqueda, pero sí dice de qué presentación es la clave, y sin él
+        // el kiosco sin red contestaba distinto que en línea al teclear la clave (en línea, `89036`
+        // es el paquete; sin red, «no sé»). Los rellenos `CB…` se quedan: la búsqueda en vivo también
+        // los encuentra, y es la pantalla la que decide no mostrarlos.
         const bcs: string[] = [];
         const bus: (string | null)[] = [];
-        for (const raw of [r.bc1, r.bc2, r.bc3, r.bc4, r.bc5, r.bc6]) {
-          const b = String(raw || '').trim();
-          if (!b || b === r.codigo || bcs.includes(b)) continue;
-          bcs.push(b);
-          const u = this.unidadDelCodigo(r, b);
-          bus.push(u && unidades.some((x) => x.u === u) ? u : null);
+        for (const p of this.presentacionesDeFila(r)) {
+          for (const b of p.codigos) {
+            if (bcs.includes(b)) continue;
+            bcs.push(b);
+            const u = this.unidadDelCodigo(r, b);
+            bus.push(u && unidades.some((x) => x.u === u) ? u : null);
+          }
         }
 
         // El SKU sin ceros a la izquierda: `catalog.products.sku` no los lleva y `r.codigo` viene

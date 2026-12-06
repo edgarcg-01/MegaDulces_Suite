@@ -31,7 +31,8 @@ esbuild.build({
   outfile: salida,
   external: ['pg-native'],
   alias: {
-    '@megadulces/platform-core': path.join(RAIZ, 'libs/platform-core/src/lib/kepler/kepler-servidor.ts'),
+    // [MCP.40.1.2] A un mínimo propio: además de la conexión, la contabilidad que se mudó a platform-core.
+    '@megadulces/platform-core': path.join(__dirname, 'platform-core-minimo.ts'),
     '@megadulces/contracts/finance/clabe': path.join(RAIZ, 'libs/contracts/src/finance/clabe.contract.ts'),
     // `[CB.95]` `kepler-servidor.ts` empezo a importar esto en `7a9b2acf3` (alta de clientes) y el
     // empaquetador se quedo sin saber resolverlo: esbuild no lee los `paths` del tsconfig, asi que

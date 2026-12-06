@@ -1,19 +1,51 @@
-import { Injectable, BadRequestException, NotFoundException, ConflictException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ConflictException, ForbiddenException, ServiceUnavailableException, Logger } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { TenantKnexService, TenantContextService, ScopeService } from '@megadulces/platform-core';
+import { TenantKnexService, TenantContextService, ScopeService, ObjectStorageService, todayMx, applySmartSearch } from '@megadulces/platform-core';
 import {
   mapearResumen,
   mapearCabecera,
   mapearCanal,
   num,
+  soloFecha,
+  CANALES,
   type AgreementStatus,
   type ApoyoTipo,
   type AcuerdoResumen,
   type CanalExpediente,
+  type CanalVenta,
 } from './promo-agreements.mapper';
+import {
+  etapaDe,
+  diasEsperando,
+  revisarAutorizar,
+  revisarCerrar,
+  revisarNoCumplio,
+  revisarCancelar,
+  revisarCodigo,
+  revisarSubida,
+  formatearFolio,
+  type Veredicto,
+  type Etapa,
+  type CruceDeCodigo,
+} from './promo-agreements.ciclo';
+import { revisarArchivoMkt } from './promo-agreements.archivo';
+import { CodigoKepler, esCodigoValido, leerCodigoKepler } from './promo-agreements.codigo-kepler';
 
 // Se re-exportan para que los consumidores sigan importando de un solo lugar.
-export type { AgreementStatus, ApoyoTipo, AcuerdoResumen, CanalExpediente };
+export type { AgreementStatus, ApoyoTipo, AcuerdoResumen, CanalExpediente, CanalVenta, Etapa, CruceDeCodigo };
+
+/** Lo que multer entrega (sin depender de `Express.Multer`). Misma forma que `levantamiento`. */
+export interface ArchivoSubidoMkt {
+  buffer: Buffer;
+  size: number;
+  originalname?: string;
+  mimetype?: string;
+}
+
+/** Un rechazo de la regla del ciclo se vuelve un 409 con la frase que ve la persona. */
+function exigir(v: Veredicto): void {
+  if (!v.ok) throw new ConflictException({ statusCode: 409, codigo: v.codigo, message: v.motivo });
+}
 
 /**
  * `[MKT.1]` — ACUERDOS CON PROVEEDOR: el formato MKTN001 y su expediente.
@@ -60,19 +92,32 @@ export type RecursoTipo =
   | 'proveedor_promocionales'
   | 'presupuesto_a_favor'
   | 'otros';
-export type FileKind = 'negociacion' | 'evidencia' | 'formato_pdf' | 'nota_credito';
+/**
+ * `negociacion` = la aprobación del proveedor (sin ella no se autoriza) · `cumplimiento` = la
+ * prueba de que cumplió (sin ella no se cierra) · `evidencia` = la foto de ejecución de la plaza.
+ */
+export type FileKind = 'negociacion' | 'evidencia' | 'formato_pdf' | 'nota_credito' | 'cumplimiento';
+/** Los tipos que se suben al acuerdo (no a un canal). La evidencia de plaza va por su canal. */
+const KINDS_DEL_ACUERDO: readonly FileKind[] = ['negociacion', 'cumplimiento', 'formato_pdf', 'nota_credito'];
 
-const STATUSES: readonly AgreementStatus[] = ['borrador', 'autorizado', 'vigente', 'cerrado', 'cancelado'];
+const STATUSES: readonly AgreementStatus[] = ['borrador', 'autorizado', 'vigente', 'cerrado', 'no_cumplio', 'cancelado'];
 const APOYOS: readonly ApoyoTipo[] = ['sell_out', 'sell_in', 'exhibicion', 'promocional', 'otro'];
 const PRESUPUESTOS: readonly PresupuestoTipo[] = ['topado', 'abierto', 'por_volumen'];
 const RECURSOS: readonly RecursoTipo[] = [
   'cedis_nota_credito', 'proveedor_sin_cargo', 'proveedor_promocionales', 'presupuesto_a_favor', 'otros',
 ];
-const FILE_KINDS: readonly FileKind[] = ['negociacion', 'evidencia', 'formato_pdf', 'nota_credito'];
+const FILE_KINDS: readonly FileKind[] = ['negociacion', 'evidencia', 'formato_pdf', 'nota_credito', 'cumplimiento'];
 
-/** Un canal participante tal como lo manda el paso 3 del alta. */
+/**
+ * Un canal participante tal como lo manda el paso «canales» del alta.
+ *
+ * `[MKT.32]` D2: canal de venta (las 4 palabras del Ranking) + sucursal. Mostrador exige
+ * sucursal; preventa, ruta y mayoreo pueden ir sin ella («toda la preventa»). Sin `canal` se
+ * entiende `mostrador`, que es lo que mandaba la pantalla de `[MKT.1]`.
+ */
 export interface CanalDto {
-  warehouse_code: string;
+  canal?: CanalVenta;
+  warehouse_code?: string | null;
   cajas_texto?: string | null;
   cajas_lp?: number | null;
   cajas_can?: number | null;
@@ -101,6 +146,26 @@ export interface CodigoDelAcuerdo {
   position: number;
   code: string;
   descripcion: string | null;
+  /** `[MKT.32]` Kepler reutiliza los códigos: el código sólo es de esta promoción en estas fechas. */
+  vigencia_desde: string | null;
+  vigencia_hasta: string | null;
+}
+
+/** `[MKT.37]` Anotar un código de Kepler en el expediente (antes o después de autorizar, D5). */
+export interface AgregarCodigoDto {
+  code: string;
+  descripcion?: string | null;
+  /** Default: la vigencia de la promoción. */
+  vigencia_desde?: string | null;
+  vigencia_hasta?: string | null;
+  /** La persona vio el aviso de cruce y lo anota de todos modos. */
+  aceptar_cruce?: boolean;
+}
+
+/** `[MKT.37]` Cerrar como «no cumplió» o cancelar: el motivo es obligatorio. */
+export interface CierreConMotivoDto {
+  motivo: string;
+  nota?: string | null;
 }
 
 /**
@@ -113,7 +178,10 @@ export interface ArchivoDelExpediente {
   channel_id: string | null;
   kind: string;
   file_name: string;
-  file_url: string;
+  /** Enlace tecleado (`[MKT.1]`). `null` cuando el archivo se SUBIÓ: se abre con `archivos/:id/url`. */
+  file_url: string | null;
+  /** `[MKT.38]` true = el archivo está en el almacén y se abre con URL firmada. La llave no viaja. */
+  subido: boolean;
   mime_type: string | null;
   size_bytes: number | null;
   nota: string | null;
@@ -128,6 +196,9 @@ export interface ArchivoDelExpediente {
  * campos: si el mapper cambia de forma, este tipo cambia solo en vez de mentir.
  */
 export type AcuerdoDetalle = ReturnType<typeof mapearCabecera> & {
+  /** `[MKT.35]` Derivada de la vigencia (`etapaDe`), no guardada. */
+  etapa: Etapa;
+  dias_esperando: number | null;
   codigos: CodigoDelAcuerdo[];
   canales: ReturnType<typeof mapearCanal>[];
   archivos: ArchivoDelExpediente[];
@@ -136,6 +207,8 @@ export type AcuerdoDetalle = ReturnType<typeof mapearCabecera> & {
 export interface CrearAcuerdoDto {
   empresa: string;
   proveedor: string;
+  /** `[MKT.32]` El proveedor del catálogo (`catalog.suppliers`), si lo es. La FK lo valida. */
+  supplier_id?: string | null;
   apoyo?: ApoyoTipo;
   agente_ventas?: string | null;
   fecha_negociacion: string;
@@ -173,6 +246,8 @@ export class PromoAgreementsService {
      * acuerdo o no, y un servicio instanciado sin él tendría que elegir entre abrirse o romperse.
      */
     private readonly scope: ScopeService,
+    /** `[MKT.38]` El almacén de archivos (bucket privado, URL firmada al abrir). */
+    private readonly storage: ObjectStorageService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────────────────────
@@ -185,6 +260,39 @@ export class PromoAgreementsService {
    * El recorte por plaza se hace con `EXISTS` sobre los canales y no con un `JOIN`: un acuerdo
    * que corre en seis plazas saldría seis veces y la cuenta del tablero quedaría inflada.
    */
+  /**
+   * `[MKT.41]` Buscador de proveedores para la alta (paso «Proveedor y vigencia»).
+   *
+   * Propio del módulo porque los buscadores que ya existen piden permisos de Productos o de
+   * Compras, que el jefe de Mercadotecnia puede no tener: un 403 en el lookup se leería como
+   * «no hay proveedores». La búsqueda es la compartida (`applySmartSearch`), no una nueva.
+   * Tope de 20: es un autocompletar, no un listado; la pantalla lo dice si llega al tope.
+   */
+  /**
+   * `[MKT.55]` Qué es (y qué ha sido) un código de Kepler, antes de anotarlo en una promoción: su nombre hoy,
+   * si es promoción y con qué nombres se ha vendido. Sólo lectura; sólo avisa (no bloquea el alta del código).
+   */
+  async consultarCodigoKepler(codigo: string | undefined): Promise<CodigoKepler> {
+    const code = String(codigo ?? '').trim();
+    if (!esCodigoValido(code)) throw new BadRequestException('El código no es válido: letras y números, hasta 20');
+    return this.tk.run((trx) => leerCodigoKepler(trx, code, todayMx()));
+  }
+
+  async buscarProveedores(search: string | undefined): Promise<{ id: string; code: string | null; name: string }[]> {
+    const q = String(search ?? '').trim();
+    if (q.length < 2) return [];
+    return this.tk.run(async (trx) => {
+      const qb = trx('catalog.suppliers as s')
+        .whereNull('s.deleted_at')
+        .select('s.id', 's.code', 's.name')
+        .orderBy('s.name', 'asc')
+        .limit(20);
+      applySmartSearch(qb, q, { columns: ['s.name', 's.code'] });
+      const filas = (await qb) as { id: string; code: string | null; name: string }[];
+      return filas.map((f) => ({ id: String(f.id), code: f.code ?? null, name: String(f.name) }));
+    });
+  }
+
   async listar(opts: { status?: AgreementStatus; verDinero: boolean } = { verDinero: false }): Promise<AcuerdoResumen[]> {
     if (opts.status && !STATUSES.includes(opts.status)) {
       throw new BadRequestException(`Estado inválido: ${opts.status}`);
@@ -225,7 +333,14 @@ export class PromoAgreementsService {
       }
 
       const rows = (await q) as Record<string, unknown>[];
-      return rows.map((r) => mapearResumen(r, opts.verDinero));
+      const hoy = todayMx();
+      return rows.map((r) => {
+        const fila = mapearResumen(r, opts.verDinero);
+        // [MKT.35] La etapa se deriva de la vigencia HOY; no se guarda.
+        fila.etapa = etapaDe(fila, hoy);
+        fila.dias_esperando = diasEsperando(fila, hoy);
+        return fila;
+      });
     });
   }
 
@@ -274,7 +389,7 @@ export class PromoAgreementsService {
       let canales = await trx('commercial.promo_agreement_channels')
         .select('*')
         .where('agreement_id', id)
-        .orderBy('warehouse_code');
+        .orderBy([{ column: 'canal' }, { column: 'warehouse_code', nulls: 'first' }]);
 
       // La plaza sólo ve SU expediente dentro del acuerdo. Ver la carátula es legítimo (necesita
       // la mecánica para ejecutarla); ver el desempeño de las otras plazas, no.
@@ -288,13 +403,14 @@ export class PromoAgreementsService {
 
       const idsCanal = canales.map((c: { id: string }) => c.id);
       const codigos = await trx('commercial.promo_agreement_codes')
-        .select('id', 'position', 'code', 'descripcion')
+        .select('id', 'position', 'code', 'descripcion', trx.raw('vigencia_desde::text AS vigencia_desde'), trx.raw('vigencia_hasta::text AS vigencia_hasta'))
         .where('agreement_id', id)
         .orderBy('position');
 
       const archivos = await trx('commercial.promo_agreement_files')
-        .select('id', 'channel_id', 'kind', 'file_name', 'file_url', 'mime_type', 'size_bytes',
-          'nota', 'uploaded_by_username', 'uploaded_at')
+        // [MKT.38] La llave del almacén NO viaja: el archivo se abre con `archivos/:id/url`.
+        .select('id', 'channel_id', 'kind', 'file_name', 'file_url', trx.raw('(storage_key IS NOT NULL) AS subido'),
+          'mime_type', 'size_bytes', 'nota', 'uploaded_by_username', 'uploaded_at')
         .where('agreement_id', id)
         .whereNull('deleted_at')
         .where((b: Knex.QueryBuilder) => {
@@ -306,8 +422,12 @@ export class PromoAgreementsService {
         })
         .orderBy('uploaded_at', 'desc');
 
+      const hoy = todayMx();
+      const enCiclo = { status: cab.status as AgreementStatus, vigencia_desde: soloFecha(cab.vigencia_desde), vigencia_hasta: soloFecha(cab.vigencia_hasta) };
       return {
         ...mapearCabecera(cab, verDinero),
+        etapa: etapaDe(enCiclo, hoy),
+        dias_esperando: diasEsperando(enCiclo, hoy),
         codigos,
         canales: canales.map((c: Record<string, unknown>) => mapearCanal(c)),
         archivos,
@@ -369,28 +489,7 @@ export class PromoAgreementsService {
       const [fila] = await trx('commercial.promo_agreements')
         .insert({
           tenant_id: tenantId,
-          empresa: dto.empresa.trim(),
-          proveedor: dto.proveedor.trim(),
-          apoyo: dto.apoyo ?? 'sell_out',
-          agente_ventas: dto.agente_ventas?.trim() || null,
-          fecha_negociacion: dto.fecha_negociacion,
-          periodo: dto.periodo ?? null,
-          vigencia_desde: dto.vigencia_desde,
-          vigencia_hasta: dto.vigencia_hasta ?? null,
-          vigencia_hasta_texto: dto.vigencia_hasta_texto?.trim() || null,
-          oferta_negociada: dto.oferta_negociada?.trim() || null,
-          mecanica: dto.mecanica.trim(),
-          presupuesto_tipo: dto.presupuesto_tipo ?? 'topado',
-          presupuesto_detalle: dto.presupuesto_detalle?.trim() || null,
-          presupuesto_fecha: dto.presupuesto_fecha ?? null,
-          recurso: dto.recurso,
-          recurso_otros: dto.recurso_otros?.trim() || null,
-          conceptos: dto.conceptos?.trim() || null,
-          monto: dto.monto ?? null,
-          distribucion_producto: dto.distribucion_producto?.trim() || null,
-          distribucion_codigo: dto.distribucion_codigo?.trim() || null,
-          distribucion_cargo: dto.distribucion_cargo ?? null,
-          autoriza_nombre: dto.autoriza_nombre?.trim() || null,
+          ...this.carátula(dto),
           status: 'borrador',
           created_by: usuario?.id ?? null,
           created_by_username: usuario?.username ?? null,
@@ -398,10 +497,51 @@ export class PromoAgreementsService {
         .returning('*');
 
       if (dto.canales?.length) await this.escribirCanales(trx, tenantId, fila.id, dto.canales);
-      if (dto.codigos?.length) await this.escribirCodigos(trx, tenantId, fila.id, dto.codigos);
+      if (dto.codigos?.length) {
+        await this.escribirCodigos(trx, tenantId, fila.id, dto.codigos, {
+          desde: dto.vigencia_desde,
+          hasta: dto.vigencia_hasta ?? null,
+        });
+      }
 
       this.logger.log(`[MKT.1] Acuerdo borrador creado · ${fila.id} · ${dto.proveedor}`);
       return mapearCabecera(fila, true);
+    });
+  }
+
+  /**
+   * `[MKT.37]` Corregir la carátula de un borrador. Mismo payload que `crear`; los canales van
+   * por `fijarCanales` y los códigos por `agregarCodigo`. Lo autorizado ya no se edita: es lo
+   * que se pactó con el proveedor.
+   */
+  async editarBorrador(id: string, dto: CrearAcuerdoDto): Promise<ReturnType<typeof mapearCabecera>> {
+    this.validarCarátula(dto);
+    return this.tk.run(async (trx) => {
+      const a = await this.leerParaCiclo(trx, id);
+      if (a.status !== 'borrador') {
+        throw new ConflictException('Sólo un borrador se edita: lo autorizado es lo que se pactó con el proveedor.');
+      }
+      const [fila] = await trx('commercial.promo_agreements')
+        .where('id', id)
+        .update({ ...this.carátula(dto), updated_at: trx.fn.now() })
+        .returning('*');
+      return mapearCabecera(fila, true);
+    });
+  }
+
+  /**
+   * `[MKT.37]` Descartar un borrador (baja lógica). Un borrador no tiene folio ni fue un
+   * compromiso: no se «cancela» (el CHECK `folio_chk` lo impediría), se descarta.
+   */
+  async descartarBorrador(id: string): Promise<{ ok: true }> {
+    return this.tk.run(async (trx) => {
+      const a = await this.leerParaCiclo(trx, id);
+      if (a.status !== 'borrador') {
+        throw new ConflictException('Sólo un borrador se descarta; una promoción autorizada se cancela o se cierra.');
+      }
+      await trx('commercial.promo_agreements').where('id', id).update({ deleted_at: trx.fn.now(), updated_at: trx.fn.now() });
+      this.logger.log(`[MKT.37] Borrador descartado · ${id}`);
+      return { ok: true };
     });
   }
 
@@ -409,23 +549,21 @@ export class PromoAgreementsService {
   async fijarCanales(id: string, canales: CanalDto[]): Promise<{ ok: true; canales: number }> {
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
-      const a = await trx('commercial.promo_agreements').select('status').where('id', id).first();
-      if (!a) throw new NotFoundException('Acuerdo no encontrado');
+      const a = await this.leerParaCiclo(trx, id);
       if (a.status !== 'borrador') {
         throw new ConflictException(
-          'Los canales sólo se cambian en borrador: el formato ya autorizado es el que se firmó.',
+          'Los canales sólo se cambian en borrador: lo autorizado es lo que se pactó.',
         );
       }
       // Borra sólo los canales SIN evidencia. Uno con fotos no se puede quitar sin perder el
       // rastro de que esa plaza sí ejecutó (y el CASCADE se llevaría los archivos).
       const conEvidencia = await trx('commercial.promo_agreement_channels')
-        .select('warehouse_code')
+        .select('canal', 'warehouse_code')
         .where('agreement_id', id)
         .where('evidence_count', '>', 0);
       if (conEvidencia.length) {
-        throw new ConflictException(
-          `No se pueden reemplazar los canales: ${conEvidencia.map((c: { warehouse_code: string }) => c.warehouse_code).join(', ')} ya subieron evidencia.`,
-        );
+        const cuales = conEvidencia.map((c: { canal: string; warehouse_code: string | null }) => `${c.canal} ${c.warehouse_code ?? '(general)'}`);
+        throw new ConflictException(`No se pueden reemplazar los canales: ${cuales.join(', ')} ya subieron evidencia.`);
       }
       await trx('commercial.promo_agreement_channels').where('agreement_id', id).del();
       await this.escribirCanales(trx, tenantId, id, canales);
@@ -434,28 +572,20 @@ export class PromoAgreementsService {
   }
 
   /**
-   * Autoriza el acuerdo: asigna folio y lo vuelve un compromiso.
+   * `[MKT.37]` Autorizar: asigna folio `MKT-NNNN` y lo vuelve un compromiso.
    *
-   * El folio se genera **sólo acá** (patrón TP.8) y con el MISMO UPSERT atómico de
-   * `commercial.order_sequences` que ya usan pedidos, picking, cotizaciones y embarques — no un
-   * `MAX()+1`, que con dos autorizaciones simultáneas asigna el mismo número a las dos.
+   * La regla (`revisarAutorizar`) exige la aprobación del proveedor (un archivo `negociacion`)
+   * y al menos un canal; si falta algo, **409** con la frase que ve la persona. El acuerdo se
+   * lee con `FOR UPDATE`: dos clics simultáneos no sacan dos folios para la misma promoción.
    */
   async autorizar(id: string, usuario: { id?: string; username?: string }): Promise<ReturnType<typeof mapearCabecera>> {
     const tenantId = this.tenantCtx.requireTenantId();
 
     return this.tk.run(async (trx) => {
-      const a = await trx('commercial.promo_agreements')
-        .select('*').where('id', id).whereNull('deleted_at').first();
-      if (!a) throw new NotFoundException('Acuerdo no encontrado');
-      if (a.status !== 'borrador') throw new ConflictException(`El acuerdo ya está ${a.status}.`);
-
-      // Un acuerdo sin canales no le llega a ninguna plaza: sería un papel firmado que nadie
-      // ejecuta y una cobertura de "0 de 0" que se lee como completa.
-      const [{ count }] = await trx('commercial.promo_agreement_channels')
-        .where('agreement_id', id).count({ count: '*' });
-      if (Number(count) === 0) {
-        throw new BadRequestException('Marca al menos un canal participante antes de autorizar.');
-      }
+      const a = await this.leerParaCiclo(trx, id);
+      const [{ n: canales }] = await trx('commercial.promo_agreement_channels').where('agreement_id', id).count({ n: '*' });
+      const aprobaciones = await this.contarArchivos(trx, id, 'negociacion');
+      exigir(revisarAutorizar({ status: a.status, aprobaciones, canales: Number(canales) }));
 
       const folio = await this.siguienteFolio(trx, tenantId);
       const [fila] = await trx('commercial.promo_agreements')
@@ -470,27 +600,222 @@ export class PromoAgreementsService {
         })
         .returning('*');
 
-      this.logger.log(`[MKT.1] Acuerdo AUTORIZADO · folio ${folio} · ${a.proveedor} · por ${usuario?.username ?? '?'}`);
+      this.logger.log(`[MKT.37] Promoción AUTORIZADA · folio ${folio} · ${a.proveedor} · por ${usuario?.username ?? '?'}`);
       return mapearCabecera(fila, true);
     });
   }
 
-  async cambiarEstado(id: string, status: AgreementStatus): Promise<ReturnType<typeof mapearCabecera>> {
-    if (!STATUSES.includes(status)) throw new BadRequestException(`Estado inválido: ${status}`);
-    if (status === 'borrador') throw new BadRequestException('No se regresa a borrador: el folio ya salió.');
-
+  /** `[MKT.37]` Cerrar: el proveedor cumplió. **409** sin un archivo `cumplimiento`. */
+  async cerrar(id: string, usuario: { id?: string; username?: string }): Promise<ReturnType<typeof mapearCabecera>> {
     return this.tk.run(async (trx) => {
-      const a = await trx('commercial.promo_agreements').select('status').where('id', id).first();
-      if (!a) throw new NotFoundException('Acuerdo no encontrado');
-      if (a.status === 'borrador' && status !== 'cancelado') {
-        throw new ConflictException('Autoriza el acuerdo antes de ponerlo vigente o cerrarlo.');
-      }
-      const patch: Record<string, unknown> = { status, updated_at: trx.fn.now() };
-      if (status === 'cerrado') patch['closed_at'] = trx.fn.now();
-
-      const [fila] = await trx('commercial.promo_agreements').where('id', id).update(patch).returning('*');
-      return mapearCabecera(fila, true);
+      const a = await this.leerParaCiclo(trx, id);
+      const cumplimientos = await this.contarArchivos(trx, id, 'cumplimiento');
+      exigir(revisarCerrar({ status: a.status, cumplimientos }));
+      return this.terminar(trx, id, 'cerrado', usuario, null);
     });
+  }
+
+  /** `[MKT.37]` D13 (sólo en local): la promoción corrió y el proveedor no dio lo prometido. */
+  async noCumplio(id: string, dto: CierreConMotivoDto, usuario: { id?: string; username?: string }): Promise<ReturnType<typeof mapearCabecera>> {
+    return this.tk.run(async (trx) => {
+      const a = await this.leerParaCiclo(trx, id);
+      exigir(revisarNoCumplio({ ...this.enCiclo(a), motivo: dto?.motivo, nota: dto?.nota }, todayMx()));
+      return this.terminar(trx, id, 'no_cumplio', usuario, dto);
+    });
+  }
+
+  /** `[MKT.37]` Cancelar: se cayó antes de empezar. Motivo obligatorio. */
+  async cancelar(id: string, dto: CierreConMotivoDto, usuario: { id?: string; username?: string }): Promise<ReturnType<typeof mapearCabecera>> {
+    return this.tk.run(async (trx) => {
+      const a = await this.leerParaCiclo(trx, id);
+      exigir(revisarCancelar({ ...this.enCiclo(a), motivo: dto?.motivo, nota: dto?.nota }, todayMx()));
+      return this.terminar(trx, id, 'cancelado', usuario, dto);
+    });
+  }
+
+  /**
+   * El endpoint de `[MKT.1]` que movía el estado a mano. Se conserva para no romper la pantalla
+   * actual, pero ya no salta la regla: «cerrado» pasa por `cerrar` (exige la prueba) y lo demás
+   * se rechaza con a dónde ir.
+   */
+  async cambiarEstado(id: string, status: AgreementStatus, usuario: { id?: string; username?: string } = {}): Promise<ReturnType<typeof mapearCabecera>> {
+    if (!STATUSES.includes(status)) throw new BadRequestException(`Estado inválido: ${status}`);
+    if (status === 'cerrado') return this.cerrar(id, usuario);
+    if (status === 'vigente' || status === 'autorizado') {
+      throw new ConflictException('La etapa ya no se mueve a mano: «activa» y «esperando al proveedor» salen de la vigencia.');
+    }
+    if (status === 'cancelado' || status === 'no_cumplio') {
+      throw new ConflictException('Cancelar y «no cumplió» piden un motivo: usa su acción.');
+    }
+    throw new BadRequestException('No se regresa a borrador: el folio ya salió.');
+  }
+
+  /**
+   * `[MKT.37]` Anotar un código de Kepler con su vigencia (por omisión, la de la promoción).
+   *
+   * Kepler REUTILIZA los códigos: el mismo código en otra promoción con fechas que se pisan
+   * vuelve imposible saber a cuál pertenece una venta. Eso es un **409 con los cruces**; la
+   * pantalla los muestra y, si la persona confirma, reenvía con `aceptar_cruce: true`. Repetir
+   * el código dentro de la MISMA promoción y en las mismas fechas no se acepta nunca.
+   */
+  async agregarCodigo(id: string, dto: AgregarCodigoDto): Promise<CodigoDelAcuerdo & { cruces: CruceDeCodigo[] }> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const a = await this.leerParaCiclo(trx, id);
+      const desde = dto?.vigencia_desde ?? soloFecha(a.vigencia_desde);
+      const hasta = dto?.vigencia_hasta !== undefined ? dto.vigencia_hasta : soloFecha(a.vigencia_hasta);
+      const code = String(dto?.code ?? '').trim();
+
+      // Los códigos sin vigencia propia (de [MKT.1]) heredan la de su promoción.
+      const existentes = (await trx('commercial.promo_agreement_codes as c')
+        .join('commercial.promo_agreements as a', function (this: Knex.JoinClause) {
+          this.on('a.id', '=', 'c.agreement_id').andOn('a.tenant_id', '=', 'c.tenant_id');
+        })
+        .select(
+          'c.agreement_id', 'a.folio', 'c.code',
+          trx.raw('coalesce(c.vigencia_desde, a.vigencia_desde)::text AS vigencia_desde'),
+          trx.raw('coalesce(c.vigencia_hasta, a.vigencia_hasta)::text AS vigencia_hasta'),
+        )
+        .whereRaw('lower(btrim(c.code)) = lower(?)', [code])
+        .whereNull('a.deleted_at')
+        .whereNot('a.status', 'cancelado')) as CruceDeCodigo[];
+
+      const r = revisarCodigo({ code, vigencia_desde: desde, vigencia_hasta: hasta }, { status: a.status }, existentes);
+      exigir(r.veredicto);
+      const propios = r.cruces.filter((c) => c.agreement_id === id);
+      const ajenos = r.cruces.filter((c) => c.agreement_id !== id);
+      if (propios.length) {
+        throw new ConflictException({ statusCode: 409, codigo: 'repetido', message: `El código ${code} ya está anotado en esta promoción en esas fechas.` });
+      }
+      if (ajenos.length && dto?.aceptar_cruce !== true) {
+        const folios = ajenos.map((c) => c.folio ?? 'un borrador').join(', ');
+        throw new ConflictException({
+          statusCode: 409,
+          codigo: 'cruce',
+          message: `El código ${code} también está en ${folios} en fechas que se pisan: no se podrá saber a cuál promoción pertenece cada venta.`,
+          cruces: ajenos,
+        });
+      }
+
+      const [{ max }] = await trx('commercial.promo_agreement_codes').where('agreement_id', id).max({ max: 'position' });
+      const position = Number(max ?? 0) + 1;
+      if (position > 30) throw new ConflictException('La promoción ya tiene 30 códigos anotados.');
+
+      const [fila] = await trx('commercial.promo_agreement_codes')
+        .insert({
+          tenant_id: tenantId,
+          agreement_id: id,
+          position,
+          code: r.codigo?.code ?? code,
+          descripcion: dto?.descripcion?.trim() || null,
+          vigencia_desde: r.codigo?.vigencia_desde ?? desde,
+          vigencia_hasta: r.codigo?.vigencia_hasta ?? null,
+        })
+        .returning(['id', 'position', 'code', 'descripcion',
+          trx.raw('vigencia_desde::text AS vigencia_desde') as unknown as string,
+          trx.raw('vigencia_hasta::text AS vigencia_hasta') as unknown as string]);
+
+      this.logger.log(`[MKT.37] Código ${code} anotado · acuerdo ${id}${ajenos.length ? ` · con ${ajenos.length} cruce(s) aceptado(s)` : ''}`);
+      return { ...(fila as CodigoDelAcuerdo), cruces: ajenos };
+    });
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+  // ESCRITURA — los archivos del acuerdo (`[MKT.38]`)
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * `[MKT.38]` Sube UN archivo al acuerdo: la aprobación del proveedor (`negociacion`), la prueba
+   * de cumplimiento (`cumplimiento`), el formato o la nota de crédito.
+   *
+   * Orden, para no dejar basura ni una transacción ociosa (el controller va con `@SkipTenantTx`):
+   *   1. se valida el archivo por CONTENIDO (`revisarArchivoMkt`) y el acuerdo (`revisarSubida`);
+   *   2. se sube al almacén, fuera de transacción;
+   *   3. se registra en una transacción corta que vuelve a revisar la regla con el acuerdo
+   *      bloqueado. Si ahí falla, se borra el objeto subido.
+   */
+  async subirArchivo(
+    id: string,
+    file: ArchivoSubidoMkt | undefined,
+    body: { kind?: string; nota?: string },
+    usuario: { id?: string; username?: string },
+  ): Promise<ArchivoDelExpediente> {
+    const kind = String(body?.kind ?? '') as FileKind;
+    if (!KINDS_DEL_ACUERDO.includes(kind)) {
+      throw new BadRequestException(`Tipo de archivo inválido: «${kind}». Va uno de: ${KINDS_DEL_ACUERDO.join(', ')}.`);
+    }
+    if (!file?.buffer?.length) throw new BadRequestException('Falta el archivo.');
+    const nota = String(body?.nota ?? '').trim() || null;
+    if (nota && nota.length > 500) throw new BadRequestException('La nota va en 500 caracteres o menos.');
+
+    const revision = revisarArchivoMkt(file.originalname, file.buffer);
+    if (!revision.ok) throw new BadRequestException({ statusCode: 400, codigo: revision.error, message: revision.detalle });
+
+    const tenantId = this.tenantCtx.requireTenantId();
+    const antes = await this.tk.run(async (trx) => this.leerParaCiclo(trx, id, false));
+    exigir(revisarSubida({ status: antes.status, kind }));
+
+    const { key } = await this.storage.putBuffer(file.buffer, revision.contentType, `mkt/acuerdos/${id}`, revision.nombre);
+
+    try {
+      return await this.tk.run(async (trx) => {
+        const a = await this.leerParaCiclo(trx, id);
+        exigir(revisarSubida({ status: a.status, kind }));
+        const [fila] = await trx('commercial.promo_agreement_files')
+          .insert({
+            tenant_id: tenantId,
+            agreement_id: id,
+            channel_id: null,
+            kind,
+            file_name: revision.nombre,
+            file_url: null,
+            storage_key: key,
+            mime_type: revision.contentType,
+            size_bytes: revision.sizeBytes,
+            nota,
+            uploaded_by: usuario?.id ?? null,
+            uploaded_by_username: usuario?.username ?? null,
+          })
+          .returning(['id', 'channel_id', 'kind', 'file_name', 'file_url', 'mime_type', 'size_bytes', 'nota', 'uploaded_by_username', 'uploaded_at']);
+        this.logger.log(`[MKT.38] Archivo ${kind} subido · acuerdo ${id} · ${revision.nombre} (${revision.contentType}, ${revision.sizeBytes} B)`);
+        return { ...(fila as Omit<ArchivoDelExpediente, 'subido'>), subido: true };
+      });
+    } catch (e) {
+      // El registro no entró: el objeto subido quedaría huérfano en el bucket. Se borra y el
+      // error original sigue su camino (no se traga).
+      await this.storage.remove(key).catch((err: unknown) =>
+        this.logger.warn(`[MKT.38] No se pudo borrar el objeto huérfano ${key}: ${String(err)}`),
+      );
+      throw e;
+    }
+  }
+
+  /**
+   * `[MKT.38]` URL firmada (10 min) para abrir un archivo del expediente. El acceso se decide
+   * con la MISMA regla que `obtener()`: la plaza abre los papeles de la negociación y los de su
+   * canal, no los de otra plaza.
+   */
+  async urlArchivo(fileId: string): Promise<{ url: string; expira_en_s: number | null }> {
+    const f = await this.tk.run(async (trx) =>
+      trx('commercial.promo_agreement_files')
+        .select('id', 'agreement_id', 'channel_id', 'storage_key', 'file_url')
+        .where('id', fileId)
+        .whereNull('deleted_at')
+        .first(),
+    );
+    if (!f) throw new NotFoundException('Archivo no encontrado');
+
+    const detalle = await this.obtener(f.agreement_id, false);
+    if (f.channel_id && !detalle.canales.some((c) => c.id === f.channel_id)) {
+      throw new NotFoundException('Archivo no encontrado');
+    }
+    if (!f.storage_key) {
+      if (!f.file_url) throw new NotFoundException('El archivo no tiene contenido.');
+      return { url: f.file_url, expira_en_s: null };
+    }
+    const url = await this.storage.signedUrl(f.storage_key, 600);
+    if (!url) throw new ServiceUnavailableException('El almacén de archivos no está configurado: el archivo existe pero no se puede abrir.');
+    return { url, expira_en_s: 600 };
   }
 
   // ───────────────────────────────────────────────────────────────────────────────────────────
@@ -527,7 +852,7 @@ export class PromoAgreementsService {
     if (!canal) throw new NotFoundException('Expediente no encontrado');
 
     // 2) El corte. Si no alcanza, 403 y no se escribió nada.
-    await this.scope.assertCanRead('warehouse', canal.warehouse_code);
+    await this.assertCanalAlcanzable(canal.warehouse_code ?? null);
 
     return this.tk.run(async (trx) => {
       await trx('commercial.promo_agreement_files').insert({
@@ -563,7 +888,7 @@ export class PromoAgreementsService {
 
       const canal = await trx('commercial.promo_agreement_channels')
         .select('warehouse_code').where('id', f.channel_id).first();
-      await this.scope.assertCanRead('warehouse', canal.warehouse_code);
+      await this.assertCanalAlcanzable(canal.warehouse_code ?? null);
 
       await trx('commercial.promo_agreement_files')
         .where('id', fileId)
@@ -604,59 +929,136 @@ export class PromoAgreementsService {
     return fila;
   }
 
-  /** Folio consecutivo por año. Mismo UPSERT atómico de `commercial.order_sequences`. */
+  /**
+   * `[MKT.35]` D1: folio `MKT-0001`, contador PROPIO y continuo (sin reinicio anual).
+   *
+   * Ya no sale de `commercial.order_sequences`: compartirlo hacía que cada promoción se comiera
+   * un número de pedido. Sin tabla nueva: un candado de transacción por tenant
+   * (`pg_advisory_xact_lock`) serializa las autorizaciones y el siguiente número es el máximo
+   * `MKT-NNNN` + 1. Se cuentan también los borrados, para no repetir nunca un folio. Los folios
+   * viejos (`MK-2026-0001`) no entran: el historial empieza en MKT-0001.
+   */
   private async siguienteFolio(trx: Knex, tenantId: string): Promise<string> {
-    const year = new Date().getFullYear();
+    await trx.raw('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`mkt_folio:${tenantId}`]);
     const { rows } = await trx.raw(
-      `INSERT INTO commercial.order_sequences (tenant_id, year, current_value)
-       VALUES (?, ?, 1)
-       ON CONFLICT (tenant_id, year) DO UPDATE
-         SET current_value = commercial.order_sequences.current_value + 1,
-             updated_at = now()
-       RETURNING current_value`,
-      [tenantId, year],
+      `SELECT coalesce(max(substring(folio from '^MKT-([0-9]+)$')::int), 0) AS n
+         FROM commercial.promo_agreements
+        WHERE tenant_id = ? AND folio ~ '^MKT-[0-9]+$'`,
+      [tenantId],
     );
-    return `MK-${year}-${String(rows[0].current_value).padStart(4, '0')}`;
+    return formatearFolio(Number(rows[0].n) + 1);
   }
 
+  /** Lee el acuerdo vivo para decidir sobre él. Con `bloquear`, `FOR UPDATE` (dos clics = una decisión). */
+  private async leerParaCiclo(trx: Knex, id: string, bloquear = true): Promise<Record<string, unknown> & { status: AgreementStatus; proveedor: string }> {
+    let q = trx('commercial.promo_agreements').select('*').where('id', id).whereNull('deleted_at');
+    if (bloquear) q = q.forUpdate();
+    const a = await q.first();
+    if (!a) throw new NotFoundException('Acuerdo no encontrado');
+    return a;
+  }
+
+  private enCiclo(a: Record<string, unknown>): { status: AgreementStatus; vigencia_desde: string | null; vigencia_hasta: string | null } {
+    return { status: a['status'] as AgreementStatus, vigencia_desde: soloFecha(a['vigencia_desde']), vigencia_hasta: soloFecha(a['vigencia_hasta']) };
+  }
+
+  /** Archivos vivos del acuerdo de un tipo (no de un canal). */
+  private async contarArchivos(trx: Knex, agreementId: string, kind: FileKind): Promise<number> {
+    const [{ n }] = await trx('commercial.promo_agreement_files')
+      .where({ agreement_id: agreementId, kind })
+      .whereNull('deleted_at')
+      .count({ n: '*' });
+    return Number(n);
+  }
+
+  /** Escribe un desenlace (cerrado · no_cumplio · cancelado) con quién y cuándo. */
+  private async terminar(
+    trx: Knex,
+    id: string,
+    status: 'cerrado' | 'no_cumplio' | 'cancelado',
+    usuario: { id?: string; username?: string },
+    dto: CierreConMotivoDto | null,
+  ): Promise<ReturnType<typeof mapearCabecera>> {
+    const [fila] = await trx('commercial.promo_agreements')
+      .where('id', id)
+      .update({
+        status,
+        closed_at: trx.fn.now(),
+        closed_by: usuario?.id ?? null,
+        closed_by_username: usuario?.username ?? null,
+        cierre_motivo: dto?.motivo?.trim() || null,
+        cierre_nota: dto?.nota?.trim() || null,
+        updated_at: trx.fn.now(),
+      })
+      .returning('*');
+    this.logger.log(`[MKT.37] Promoción ${fila.folio ?? id} → ${status}${dto?.motivo ? ` (${dto.motivo.trim()})` : ''} · por ${usuario?.username ?? '?'}`);
+    return mapearCabecera(fila, true);
+  }
+
+  /**
+   * `[MKT.32]` D2: canal de venta + sucursal. Mostrador exige sucursal; los demás pueden ir sin
+   * ella (el canal entero). La sucursal se valida contra el catálogo; un canal repetido se
+   * rechaza aquí con su nombre en vez de reventar en la UNIQUE.
+   */
   private async escribirCanales(trx: Knex, tenantId: string, agreementId: string, canales: CanalDto[]) {
-    const codes = canales.map((c) => String(c.warehouse_code ?? '').trim()).filter(Boolean);
-    if (!codes.length) throw new BadRequestException('Ningún canal válido');
+    if (!canales?.length) throw new BadRequestException('Ningún canal válido');
+    const limpios = canales.map((c) => ({
+      dto: c,
+      canal: (c?.canal ?? 'mostrador') as CanalVenta,
+      code: String(c?.warehouse_code ?? '').trim() || null,
+    }));
+    const vistos = new Set<string>();
+    for (const c of limpios) {
+      if (!CANALES.includes(c.canal)) throw new BadRequestException(`Canal inválido: ${c.canal}`);
+      if (c.canal === 'mostrador' && !c.code) throw new BadRequestException('Mostrador necesita la sucursal.');
+      const llave = `${c.canal}|${(c.code ?? '').toLowerCase()}`;
+      if (vistos.has(llave)) throw new BadRequestException(`El canal ${c.canal} ${c.code ?? '(general)'} viene dos veces.`);
+      vistos.add(llave);
+    }
 
-    const almacenes = await trx('commercial.warehouses')
-      .select('id', 'code', 'name')
-      .whereRaw('LOWER(code) = ANY(?)', [codes.map((c) => c.toLowerCase())])
-      .whereNull('deleted_at');
-
+    const codes = [...new Set(limpios.map((c) => c.code).filter((x): x is string => !!x))];
+    const almacenes = codes.length
+      ? await trx('commercial.warehouses')
+          .select('id', 'code', 'name')
+          .whereRaw('LOWER(code) = ANY(?)', [codes.map((c) => c.toLowerCase())])
+          .whereNull('deleted_at')
+      : [];
     const porCode = new Map(almacenes.map((w: { code: string }) => [w.code.toLowerCase(), w]));
     const faltan = codes.filter((c) => !porCode.has(c.toLowerCase()));
     if (faltan.length) {
-      // Se falla explícito: un canal que no existe en el catálogo dejaría un expediente
-      // huérfano y una cobertura que nunca se puede completar.
+      // Se falla explícito: una sucursal que no existe dejaría un expediente huérfano.
       throw new BadRequestException(`Estas sucursales no existen: ${faltan.join(', ')}`);
     }
 
     await trx('commercial.promo_agreement_channels').insert(
-      canales.map((c) => {
-        const w = porCode.get(String(c.warehouse_code).trim().toLowerCase()) as { id: string; code: string; name: string };
+      limpios.map((c) => {
+        const w = c.code ? (porCode.get(c.code.toLowerCase()) as { id: string; code: string; name: string }) : null;
         return {
           tenant_id: tenantId,
           agreement_id: agreementId,
-          warehouse_id: w.id,
-          warehouse_code: w.code,
-          warehouse_name: w.name ?? null,
-          cajas_texto: c.cajas_texto?.trim() || null,
-          cajas_lp: c.cajas_lp ?? null,
-          cajas_can: c.cajas_can ?? null,
-          cajas_mor: c.cajas_mor ?? null,
-          con_cargo: c.con_cargo ?? null,
-          evidence_required: c.evidence_required ?? 1,
+          canal: c.canal,
+          warehouse_id: w?.id ?? null,
+          warehouse_code: w?.code ?? null,
+          warehouse_name: w?.name ?? null,
+          cajas_texto: c.dto.cajas_texto?.trim() || null,
+          cajas_lp: c.dto.cajas_lp ?? null,
+          cajas_can: c.dto.cajas_can ?? null,
+          cajas_mor: c.dto.cajas_mor ?? null,
+          con_cargo: c.dto.con_cargo ?? null,
+          evidence_required: c.dto.evidence_required ?? 1,
         };
       }),
     );
   }
 
-  private async escribirCodigos(trx: Knex, tenantId: string, agreementId: string, codigos: CodigoDto[]) {
+  /** Códigos que llegan con el alta: heredan la vigencia de la promoción (Kepler los reutiliza). */
+  private async escribirCodigos(
+    trx: Knex,
+    tenantId: string,
+    agreementId: string,
+    codigos: CodigoDto[],
+    vigencia: { desde: string; hasta: string | null },
+  ) {
     const limpios = codigos
       .filter((c) => String(c.code ?? '').trim())
       .map((c) => ({
@@ -665,9 +1067,52 @@ export class PromoAgreementsService {
         position: c.position,
         code: String(c.code).trim(),
         descripcion: c.descripcion?.trim() || null,
+        vigencia_desde: vigencia.desde,
+        vigencia_hasta: vigencia.hasta,
       }));
     // Un renglón vacío no es un código: el formato trae 6 casillas y casi siempre se usan 1 o 2.
     if (limpios.length) await trx('commercial.promo_agreement_codes').insert(limpios);
+  }
+
+  /** Las columnas de la carátula, iguales para `crear` y `editarBorrador`. */
+  private carátula(dto: CrearAcuerdoDto): Record<string, unknown> {
+    return {
+      empresa: dto.empresa.trim(),
+      proveedor: dto.proveedor.trim(),
+      supplier_id: dto.supplier_id || null,
+      apoyo: dto.apoyo ?? 'sell_out',
+      agente_ventas: dto.agente_ventas?.trim() || null,
+      fecha_negociacion: dto.fecha_negociacion,
+      periodo: dto.periodo ?? null,
+      vigencia_desde: dto.vigencia_desde,
+      vigencia_hasta: dto.vigencia_hasta ?? null,
+      vigencia_hasta_texto: dto.vigencia_hasta_texto?.trim() || null,
+      oferta_negociada: dto.oferta_negociada?.trim() || null,
+      mecanica: dto.mecanica.trim(),
+      presupuesto_tipo: dto.presupuesto_tipo ?? 'topado',
+      presupuesto_detalle: dto.presupuesto_detalle?.trim() || null,
+      presupuesto_fecha: dto.presupuesto_fecha ?? null,
+      recurso: dto.recurso,
+      recurso_otros: dto.recurso_otros?.trim() || null,
+      conceptos: dto.conceptos?.trim() || null,
+      monto: dto.monto ?? null,
+      distribucion_producto: dto.distribucion_producto?.trim() || null,
+      distribucion_codigo: dto.distribucion_codigo?.trim() || null,
+      distribucion_cargo: dto.distribucion_cargo ?? null,
+      autoriza_nombre: dto.autoriza_nombre?.trim() || null,
+    };
+  }
+
+  /**
+   * Un canal sin sucursal (toda la preventa, todo mayoreo) no es de ninguna plaza: sólo quien
+   * ve todas las plazas trabaja su expediente.
+   */
+  private async assertCanalAlcanzable(warehouseCode: string | null): Promise<void> {
+    if (warehouseCode) return this.scope.assertCanRead('warehouse', warehouseCode);
+    const sc = await this.scope.current();
+    if (sc.dims['warehouse'].mode !== 'all') {
+      throw new ForbiddenException('Ese expediente es del canal entero, no de una sucursal.');
+    }
   }
 
   private validarCarátula(dto: CrearAcuerdoDto) {

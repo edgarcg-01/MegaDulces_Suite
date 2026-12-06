@@ -1,7 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import type { HrCandidatoFichaDto, HrCasilleroDto, HrDocumentoDto } from '@megadulces/contracts';
+import { HR_AVANCE_SIN_MINIMOS } from '@megadulces/contracts';
 import { ReclutamientoService } from '../reclutamiento.service';
 import type { HrPedirDocumentosResultadoDto } from '@megadulces/contracts';
 import { RhCandidatoFichaComponent, expedienteDe, historiaDe, listaParaCopiar, pediblesDe } from './rh-candidato-ficha.component';
@@ -99,8 +101,47 @@ describe('[RH.2.3] RhCandidatoFichaComponent', () => {
     const nueva = vi.fn();
     fix.componentInstance.actualizada.subscribe(nueva);
     boton('Pasar a Aptitudes y Entrevista Técnica')?.click();
-    expect(api['moverEtapa']).toHaveBeenCalledWith(ID, 'aptitudes');
+    expect(api['moverEtapa']).toHaveBeenCalledWith(ID, 'aptitudes', false);
     expect(nueva).toHaveBeenCalledWith(expect.objectContaining({ stage: 'aptitudes' }));
+  });
+
+  // ── [RH.27.1] (RH, 2026-12-04: «No dejar filtrar sin CV») ─────────────────────────────────────────────────
+  const sinMinimos = () => throwError(() => new HttpErrorResponse({ status: 409, error: {
+    statusCode: 409, code: HR_AVANCE_SIN_MINIMOS, motivos: ['No tiene CV en el expediente.'], message: 'Le falta lo mínimo para avanzar' } }));
+
+  it('⭐ [RH.27.1] avanzar sin lo mínimo: dice qué falta, NO lo pinta como error, y «Pasarlo de todos modos» confirma', async () => {
+    await render(ficha(), true);
+    const nueva = vi.fn();
+    fix.componentInstance.actualizada.subscribe(nueva);
+    api['moverEtapa'] = vi.fn((_id: string, _s: string, confirm: boolean) => (confirm ? of(ficha({ stage: 'aptitudes', stage_raw: 'aptitudes' })) : sinMinimos()));
+    boton('Pasar a Aptitudes y Entrevista Técnica')!.click();
+    fix.detectChanges();
+    expect(texto()).toContain('Le falta lo mínimo para pasar a Aptitudes y Entrevista Técnica:');
+    expect(texto()).toContain('No tiene CV en el expediente.');
+    expect(nueva).not.toHaveBeenCalled();                                   // ⛔ no se movió
+    expect(fix.nativeElement.querySelector('.cf-banner.bad')).toBeNull();  // pregunta, no error
+    boton('Pasarlo de todos modos')!.click();
+    fix.detectChanges();
+    expect(api['moverEtapa']).toHaveBeenLastCalledWith(ID, 'aptitudes', true);
+    expect(nueva).toHaveBeenCalledWith(expect.objectContaining({ stage: 'aptitudes' }));
+    expect(texto()).toContain('quedó anotado que lo decidiste tú');
+    expect(texto()).not.toContain('Le falta lo mínimo para pasar');
+  });
+
+  it('⛔ [RH.27.1] «Cancelar» no mueve nada, y otro error sigue saliendo como error (no como pregunta)', async () => {
+    await render(ficha(), true);
+    api['moverEtapa'] = vi.fn(() => sinMinimos());
+    boton('Pasar a Aptitudes y Entrevista Técnica')!.click();
+    fix.detectChanges();
+    boton('Cancelar')!.click();
+    fix.detectChanges();
+    expect(texto()).not.toContain('Le falta lo mínimo para pasar');
+    expect(api['moverEtapa']).toHaveBeenCalledTimes(1);
+    api['moverEtapa'] = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 409, error: { message: 'Ya está en esa etapa.' } })));
+    boton('Pasar a Aptitudes y Entrevista Técnica')!.click();
+    fix.detectChanges();
+    expect(fix.nativeElement.querySelector('.cf-banner.bad')?.textContent).toContain('Ya está en esa etapa.');
+    expect(texto()).not.toContain('Le falta lo mínimo para pasar');
   });
 
   it('⭐ «Mandar liga para subir su CV» genera la liga y ofrece WhatsApp', async () => {
@@ -133,7 +174,7 @@ describe('[RH.2.3] RhCandidatoFichaComponent', () => {
     expect(texto()).toContain('120/150');
     expect(texto()).toContain('Recomendable');
     expect(texto()).toContain('Evaluó Jefe Prueba');
-    boton('Liga para el jefe que entrevista')!.click();
+    boton('Mandar entrevista STAR al encargado')!.click();
     expect(api['crearLiga']).toHaveBeenCalledWith(ID, 'aptitudes');
     fix.detectChanges();
     expect(texto()).toContain('no al candidato');
@@ -194,9 +235,103 @@ describe('[RH.2.3] RhCandidatoFichaComponent', () => {
   it('⛔ NEGATIVA — quien sólo ve no tiene con qué cambiar nada', async () => {
     await render(ficha({ mismo_telefono: [{ id: OTRO, full_name: 'Ana', created_at: '2026-10-01T00:00:00Z', no_rehire: false }] }), false);
     for (const t of ['Corregir', 'No recontratable', 'Spam', 'Papelera', 'Fusionar aquí', 'Registrar', 'Retirar', 'Mandar liga para subir su CV',
-      'Mandar liga del cuestionario', 'Liga para el jefe que entrevista', 'Pedir documentos por WhatsApp']) expect(boton(t)).toBeUndefined();
+      'Mandar liga del cuestionario', 'Mandar entrevista STAR al encargado', 'Pedir documentos por WhatsApp', 'No apto para el puesto',
+      'Capturar resultados', 'Ver conversación']) expect(boton(t)).toBeUndefined();
+    expect(texto()).not.toContain('Conversación con el bot');   // [RH.28.1] datos personales: sólo quien gestiona
     expect(texto()).not.toContain('Pasar a');
     expect(texto()).toContain('Mismo teléfono'); // pero sí lo ve
+  });
+
+  // ── [RH.28] Lo que RH pidió el 2026-11-24 ──────────────────────────────────────────────────────────────────
+
+  it('⭐ [RH.28.6] «No apto para el puesto»: pide motivo, lo manda, y la ficha marcada lo dice (no «No recontratable»)', async () => {
+    await render(ficha(), true);
+    api['noApto'] = vi.fn(() => of(ficha({ stage: 'rechazado', no_rehire: true, no_rehire_reason: 'No apto para el puesto: sin experiencia' })));
+    boton('No apto para el puesto')!.click();
+    fix.detectChanges();
+    expect(boton('Marcar como no apto')!.disabled).toBe(true);   // ⛔ sin motivo no sale
+    fix.componentInstance.marcarNoApto();
+    expect(api['noApto']).not.toHaveBeenCalled();
+    fix.componentInstance.motivo.set('sin experiencia');
+    fix.detectChanges();
+    boton('Marcar como no apto')!.click();
+    expect(api['noApto']).toHaveBeenCalledWith(ID, 'sin experiencia');
+    TestBed.resetTestingModule();
+    await render(ficha({ stage: 'rechazado', no_rehire: true, no_rehire_reason: 'No apto para el puesto: sin experiencia', no_rehire_by_name: 'rh' }), true);
+    expect(texto()).toContain('No apto para el puesto.');
+    expect(texto()).toContain('sin experiencia');
+    expect(texto()).not.toContain('No recontratable');
+    expect(boton('No apto para el puesto')).toBeUndefined();       // ya lo está
+  });
+
+  it('⭐ [RH.28.4] ya trabajó aquí / familiar: aviso a la vista con lo que dijo; «no» o vacío no avisan', async () => {
+    await render(ficha({ rehire_note: 'Sí, en Zamora de cajera', relative_in_company: 'sí' }), false);
+    const avisos = (fix.nativeElement as HTMLElement).querySelector('.cf-avisos')?.textContent ?? '';
+    expect(avisos).toContain('Ya trabajó aquí: Sí, en Zamora de cajera');
+    expect(avisos).toContain('Dijo que sí, sin dar detalles');
+    TestBed.resetTestingModule();
+    await render(ficha({ rehire_note: 'no', relative_in_company: null }), false);
+    expect((fix.nativeElement as HTMLElement).querySelector('.cf-avisos')).toBeNull();
+    expect(texto()).toContain('No se le preguntó');               // vacío no es «no»
+  });
+
+  it('⭐ [RH.28.3] la entrevista STAR se llama así y es para el encargado (WhatsApp sin número)', async () => {
+    await render(ficha(), true);
+    expect(texto()).toContain('Entrevista STAR (la contesta el encargado)');
+    api['crearLiga'].mockReturnValue(of({ url: 'https://suite/empleo/liga/t2', expires_at: '2026-10-20T00:00:00Z', mensaje: 'm', whatsapp_url: 'https://wa.me/?text=m' }));
+    boton('Mandar entrevista STAR al encargado')!.click();
+    fix.detectChanges();
+    expect(texto()).toContain('Mandar al encargado por WhatsApp');
+  });
+
+  it('⭐ [RH.28.5] psicométricas: lo capturado en Mega Talento se ve con su riesgo; sin nada no se inventa «sin riesgo»', async () => {
+    await render(ficha({ portal_data: { psicoTests: { integritest: 'no_recomendado', stabilitest: 'riesgo_bajo', hrAvatar: 72 } } }), false);
+    expect(texto()).toContain('No recomendado');
+    expect(texto()).toContain('Riesgo bajo');
+    expect(texto()).toContain('Medio-alto');
+    expect(texto()).toContain('Alto riesgo');
+    TestBed.resetTestingModule();
+    await render(ficha({ portal_data: {}, documents: [doc({}), doc({ llave: 'm', slot: 'midot', file_name: 'reporte', url: 'https://podium.midot.com/x', en_bucket: false })] }), false);
+    expect(texto()).toContain('Sin resultados capturados.');
+    expect(texto()).not.toContain('Sin riesgo');
+    expect(texto()).toContain('abre el portal del proveedor');
+  });
+
+  it('[RH.28.5] capturar manda sólo lo que cambió; ⛔ HR Avatar fuera de 0–100 no sale', async () => {
+    await render(ficha({ portal_data: { psicoTests: { integritest: 'marginal', hrAvatar: 50 } } }), true);
+    api['psicometricas'] = vi.fn(() => of(ficha()));
+    const c = fix.componentInstance;
+    c.abrirPsico();
+    c.psico.hrAvatar = '120';
+    c.guardarPsico();
+    expect(api['psicometricas']).not.toHaveBeenCalled();
+    c.psico.hrAvatar = '';
+    c.psico.stabilitest = 'riesgo_alto';
+    c.guardarPsico();
+    expect(api['psicometricas']).toHaveBeenCalledWith(ID, { stabilitest: 'riesgo_alto', hr_avatar: null });
+  });
+
+  it('⭐ [RH.28.1] la conversación se carga al pedirla, en orden y con quién habló; sin teléfono lo dice', async () => {
+    await render(ficha(), true);
+    expect(api['conversacion']).toBeUndefined();
+    api['conversacion'] = vi.fn(() => of({ total: 3, limite: 400, sin_telefono: false, mensajes: [
+      { id: '1', direction: 'in', type: 'text', body: 'hola', created_at: '2026-10-01T15:00:00Z' },
+      { id: '2', direction: 'out', type: 'text', body: '¿En qué ciudad vives?', created_at: '2026-10-01T15:01:00Z' },
+      { id: '3', direction: 'in', type: 'image', body: null, created_at: '2026-10-01T15:02:00Z' },
+    ] }));
+    boton('Ver conversación')!.click();
+    fix.detectChanges();
+    expect(api['conversacion']).toHaveBeenCalledWith(ID);
+    const burbujas = [...(fix.nativeElement as HTMLElement).querySelectorAll('.cf-chat li')].map((li) => [li.getAttribute('data-de'), li.querySelector('span')?.textContent]);
+    expect(burbujas).toEqual([['in', 'hola'], ['out', '¿En qué ciudad vives?'], ['in', '[foto]']]);
+    // Otra persona en la misma ficha: la conversación de antes no se queda a la vista.
+    fix.componentRef.setInput('ficha', ficha({ id: OTRO }));
+    fix.detectChanges();
+    expect((fix.nativeElement as HTMLElement).querySelector('.cf-chat')).toBeNull();
+    api['conversacion'].mockReturnValue(of({ total: 0, limite: 400, sin_telefono: true, mensajes: [] }));
+    boton('Ver conversación')!.click();
+    fix.detectChanges();
+    expect(texto()).toContain('No tiene teléfono registrado');
   });
 
   it('en la papelera: sólo restaurar, y si fue por fusión lo dice', async () => {

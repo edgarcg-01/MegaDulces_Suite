@@ -9,7 +9,7 @@
  * La asimetría es deliberada: al SISTEMA se le prohíbe avanzar solo si no cumple; a RH sólo se le advierte (puede tener
  * razones que el sistema no conoce: trajo el CV impreso, el puesto se abre la semana que entra).
  */
-import { tieneCv } from './etapas';
+import { etapaDe, tieneCv } from './etapas';
 
 export interface CandidatoParaAvance {
   stage: string | null;
@@ -41,6 +41,21 @@ export function revisarAvance(c: CandidatoParaAvance | null | undefined, puestos
     if (!puestosAbiertos.some((p) => norm(p) === norm(String(c.position_interest)))) motivos.push(`El puesto "${c.position_interest}" no está abierto hoy.`);
   }
   return { ok: motivos.length === 0, motivos };
+}
+
+/** El proceso en orden, con la contratación al final: avanzar es ir hacia la derecha. */
+const ORDEN_DEL_PROCESO: readonly string[] = ['filtro_inicial', 'entrevista_rh', 'aptitudes', 'psicometria', 'contratado'];
+
+/**
+ * `[RH.27.1]` (RH, 2026-12-04: «No dejar filtrar sin CV») ¿Mover a mano de `desde` a `hacia` exige los mínimos?
+ * Sólo cuando AVANZA en el proceso más allá de Filtro Inicial (o reentra desde Rechazado a una etapa posterior).
+ * Regresar, rechazar o volver a Filtro Inicial no exige nada: no ponen a nadie más adelante de lo que debe.
+ * A RH no se le prohíbe: se le avisa y confirma (puede tener razones que el sistema no conoce, como un CV impreso).
+ */
+export function exigeMinimos(desde: string | null | undefined, hacia: string): boolean {
+  const i = ORDEN_DEL_PROCESO.indexOf(hacia);
+  if (i <= 0) return false;
+  return i > ORDEN_DEL_PROCESO.indexOf(etapaDe(desde));
 }
 
 /**

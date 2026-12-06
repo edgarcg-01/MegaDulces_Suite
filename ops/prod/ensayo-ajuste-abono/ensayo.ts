@@ -21,7 +21,7 @@ import * as readline from 'node:readline';
 import type { PoolClient } from 'pg';
 
 import { reservarFolioKepler } from '../../../libs/platform-core/src/lib/kepler/kepler-folio';
-import { clonarFila } from '../../../libs/finance/src/lib/shared/kepler-filas';
+import { clonarFila } from '../../../libs/platform-core/src/lib/kepler/kepler-filas';
 
 interface FacturaAplicada { tipo: number; serie: number; folio: string; monto: number }
 interface Entrada { sucursal: string; cliente: string; facturas: FacturaAplicada[] }

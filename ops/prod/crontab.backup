@@ -1,3 +1,27 @@
+# ⛔⛔ [VL.6.5] LA SALIDA VA A UN ARCHIVO, NO A `/proc/1/fd/1` (2026-12-05)
+#
+# Las tres líneas de abajo mandaban su salida a `/proc/1/fd/1` — el truco habitual para que lo
+# que imprime un cron aparezca en `kubectl logs`. **Dejó de funcionar y se llevó los respaldos
+# con él.** Medido dentro del contenedor el 2026-12-05, como root:
+#
+#     $ (echo prueba >> /proc/1/fd/1)
+#     sh: 1: cannot create /proc/1/fd/1: Permission denied
+#
+# El nodo tiene `kernel.yama.ptrace_scope = 1`, que impide a un proceso mirar los descriptores
+# de otro que no sea su descendiente. El trabajo de cron es DESCENDIENTE de PID 1, no su
+# ancestro, así que no puede abrirlo. ⭐ Y lo que lo volvió invisible: la redirección la resuelve
+# el intérprete ANTES de ejecutar nada, así que el guion **nunca arranca** — no hay log, no hay
+# archivo a medias, no hay latido en rojo. Cron se queja por syslog, y en este contenedor no hay
+# `/dev/log`: la queja se pierde. Cinco días sin un solo respaldo y el pod en `Running`.
+#
+# ⭐ Cifra: último volcado 2026-11-28; se descubrió el 2026-12-05 porque el registro de cambios
+# de Postgres, que es el respaldo quien poda, creció a 135 GB y **frenó los despliegues**.
+#
+# `/backups` es un volumen montado (host: `~/backups`), así que el archivo sobrevive al pod y se
+# lee sin `kubectl`. ⛔ No lo devuelvas a `/proc/1/fd/1` «para verlo en kubectl logs»: eso es
+# exactamente lo que falló. La retención del volcado borra `trade_marketing_*`, no `cron.log`.
+# ⚠️ Probá el cambio escribiendo a mano al destino desde el contenedor ANTES de confiar en él.
+#
 # ─────────────────────────────────────────────────────────────────────────────
 # [VL.6.4] AGENDA DEL RESPALDO DE PRODUCCIÓN — versionada, como la de la ingesta.
 #
@@ -29,7 +53,7 @@ SHELL=/bin/sh
 # oficina y los 13 carriles. A las 17:00 todavía hay gente trabajando. Y por qué
 # no más tarde: el carril nocturno de la ingesta arranca a las 03:00 y
 # `contpaqi-cfdis-full` termina cerca de las 05:45 — 22:00→23:15 no pisa a nadie.
-0 22 * * * root /usr/local/bin/backup-prod.sh >> /proc/1/fd/1 2>&1
+0 22 * * * root /usr/local/bin/backup-prod.sh >> /backups/cron.log 2>&1
 
 # ═══ [VL.9.10] LOS RESPALDOS DEL CLÚSTER (pgBackRest) ═══
 # ⚠️ ESTO NO ES OPCIONAL: pgBackRest expira el WAL atado a los RESPALDOS. Con un solo
@@ -44,9 +68,9 @@ SHELL=/bin/sh
 # Lo lanza cron como ROOT porque el archivo de secretos es de `superoot` y uid 999 no puede
 # leerlo; el guion baja a `postgres` sólo para el comando de respaldo, que es lo que necesita
 # leer PGDATA y autenticarse por `peer` en el socket compartido con `pg-prod`.
-30 23 * * * root /usr/local/bin/pgbackrest-run.sh auto > /proc/1/fd/1 2>&1
+30 23 * * * root /usr/local/bin/pgbackrest-run.sh auto >> /backups/cron.log 2>&1
 
 # [OPS.OFF.1] 01:30 — la copia FUERA de md (R2, cifrada): repositorio de pgBackRest + último
 # volcado + pgvector-md. Después del diferencial de las 23:30 y antes de la ingesta de las 02:10.
 # Sin credencial late en ROJO («NO MEDIDO»): que no exista la copia se ve, no se calla.
-30 1 * * * root /usr/local/bin/offsite-sync.sh >> /proc/1/fd/1 2>&1
+30 1 * * * root /usr/local/bin/offsite-sync.sh >> /backups/cron.log 2>&1

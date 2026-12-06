@@ -26,6 +26,12 @@
   font-size: var(--fs-sm);
 }
 
+/* [AU.49] «Completar usuarios» va entre las cifras y los filtros: trabajo antes que consulta. */
+.ap-por-completar {
+  display: block;
+  margin: var(--sp-3) 0;
+}
+
 .ap-filters {
   display: flex;
   flex-wrap: wrap;
@@ -67,16 +73,6 @@
 
 /* ── Tabla ─────────────────────────────────────────────────────────────── */
 
-/* `--fg-2` y no `--fg-3`: el faint mide 2.42:1 sobre el fondo de la tarjeta y
-   AA pide 4.5 en texto chico. El faint queda para lo decorativo. */
-.ap-table th {
-  font-size: var(--fs-micro);
-  font-weight: var(--fw-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--fg-2);
-}
-
 .ap-table td {
   font-size: var(--fs-sm);
 }
@@ -90,7 +86,37 @@
 
 .ap-row {
   cursor: pointer;
-  height: var(--row-h-lg);
+  /* [AU.40] Una línea por persona: densidad de Operations (antes --row-h-lg, dos renglones). */
+  height: var(--row-h-md);
+}
+
+.ap-row td {
+  white-space: nowrap;
+}
+
+/*
+ * [AU.40] Encabezados a 11 px en mayúsculas, con `--fg-2` (el faint mide 2.42:1 y AA pide 4.5).
+ * Hasta el 2026-12-03 salían a 16 px sin mayúsculas: la tabla llevaba `styleClass`, que PrimeNG 22
+ * ignora en p-table, así que `.ap-table` no existía en el DOM. Ahora va en `class`.
+ */
+.ap-table th {
+  font-size: var(--fs-micro);
+  font-weight: var(--fw-medium);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+
+/* [AU.40] El subtítulo global es inline-flex: con un <strong> adentro, se partía en dos renglones. */
+.ap-page .surf-page-sub {
+  display: block;
+}
+
+/* [AU.40] «Dada de baja» se partía en dos renglones dentro de su etiqueta (va en `class`, no en
+   `styleClass`, que p-tag también ignora). */
+.ap-chip {
+  white-space: nowrap;
 }
 
 .ap-row:focus-visible {
@@ -108,27 +134,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-.ap-persona {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.25;
-}
-
 .ap-nombre {
   font-weight: var(--fw-medium);
 }
 
+/* [AU.40] Usuario y departamento van EN LÍNEA, atenuados: la fila mide un renglón. */
 .ap-user {
   font-size: var(--fs-xs);
   color: var(--fg-2);
-}
-
-.ap-puesto {
-  display: block;
+  margin-left: var(--sp-2);
 }
 
 .ap-sub {
-  display: block;
   font-size: var(--fs-xs);
   color: var(--fg-2);
 }

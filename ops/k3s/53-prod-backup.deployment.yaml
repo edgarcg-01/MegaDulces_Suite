@@ -29,6 +29,25 @@
 #    El despliegue construye y publica las imágenes `base-*` que falten en el registro, pero NO
 #    aplica este archivo (`migracion: preparado`): se aplica a mano.
 #
+# ⛔⛔ `[VL.6.6]` 2026-12-06 — base-5a471bf1791b → base-80fc78799219: `offsite-sync.sh` suma
+#    `RCLONE_CONFIG_R2_NO_HEAD=true`. Sin eso la copia fuera de `md` NO SUBE NADA: R2 devuelve
+#    `x-amz-version-id` en el PUT pero no implementa versionado, y el rclone de Debian 13 relee
+#    el objeto recién subido con `?versionId=` → **501 Not Implemented** → `sync` abortado.
+#    *Cifra: 13,545 errores en una corrida; en R2 `volcados/` tenía CERO objetos y `congelado/`
+#    no existía — el volcado diario y `wincaja` nunca salieron de `md` desde el 2026-10-31.*
+#    El porqué completo y la prueba negativa, en `ops/prod/offsite-sync.sh`.
+#    ⚠️ **Este archivo se aplica A MANO**: aplicarlo DESPUÉS de que un despliegue publique la
+#    imagen nueva, o el pod queda en `ImagePullBackOff`.
+#
+# ⛔⛔ `[VL.6.5]` 2026-12-05 — base-3a171f48c1fc → base-5a471bf1791b: las tres líneas del reloj
+#    escriben a `/backups/cron.log` y ya no a `/proc/1/fd/1`, que falla con `Permission denied`
+#    (el nodo tiene `kernel.yama.ptrace_scope = 1`). *Cifra: producción estuvo **7 noches sin un
+#    solo respaldo** —último volcado el 28-nov— con este pod en `Running`, `kubectl logs` vacío y
+#    cero alertas; lo delató el disco, no el respaldo.* El porqué completo, en `ops/prod/crontab.backup`.
+#    ⚠️ **Este archivo se aplica A MANO** (ver arriba): mientras no se aplique, el pod sigue con la
+#    imagen vieja y el arreglo vive sólo como un parche a mano dentro del contenedor, que se pierde
+#    si el pod se recrea. Aplicarlo DESPUÉS de que un despliegue publique la imagen nueva.
+#
 # `[OPS.OFF.1]` 2026-10-31 — base-7fee9ed6c22a → base-3a171f48c1fc: la imagen suma `rclone` y
 #    `offsite-sync.sh` (la copia fuera de md, 01:30). La credencial va en `~/secrets/fuera/offsite.env`
 #    — se monta el DIRECTORIO, no el archivo (VL.13: el bind de un archivo se ata al inodo).
@@ -54,7 +73,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: backup
-          image: localhost:5000/trade-prod-backup:base-3a171f48c1fc
+          image: localhost:5000/trade-prod-backup:base-80fc78799219
           imagePullPolicy: IfNotPresent
           env:
             - { name: TZ, value: America/Mexico_City }

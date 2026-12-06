@@ -186,3 +186,4 @@ Referencia: `PLAN_PLATAFORMA_B2B.md` §3.
 |---|---|---|
 | 2026-11-19 | El PM asigna MKT a un dev (issue #96) y pide el plan sobre G | PM |
 | 2026-11-20 | Plan maestro: 4 preguntas contestadas con fuente en el código y en VERDAD; G1 con maqueta validada por el usuario; G3 parte de lo que ya existe; el stub de G pasa a G4 ⏸️ | dev de MKT + Claude |
+| 2026-12-01 | Anexo [«La base de todo MKT: la promoción»](FASE_G_ANEXO_BASE_PROMOCION_2026-12-01.md): propuesta al PM (código + vigencia como origen, 4 puertas de alta, orden base → procesos, D1–D8). Sin código | dev de MKT + Claude |

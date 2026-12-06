@@ -25,6 +25,11 @@ ESTADO:    🔨 C0 — no abre fase (PQ ya está 🔨; el tablero tiene 6 🔨 c
            PQ.112.1 medido en el ODS para el vale y casi completo para la orden de entrada (§3b).
            Nacen DR5 (la unidad de la recepción) y DR6 (la OC de la Suite en unidad base, PQ.112.7).
            Código: espera DR1 y DR5 firmadas.
+           2026-12-05 (§3f): PQ.112.1 casi cerrado — el folio está listo (9 de 9 servidores, sin huecos),
+           la regla del cierre de la OC medida (4,465 de 4,469) y el 73 % de las OC de la Suite que ya
+           recibieron se quedaron parciales por la CJA (PQ.112.7 corta la causa). Falta el saldo c42 de la
+           OC parcial y la existencia y el costo antes/después: foto tomada, comparación el lunes. Con D37
+           firmada el mismo día (§6), esa comparación pasa a ser condición de la firma.
 ```
 
 ## 1. El pedido, literal
@@ -375,6 +380,70 @@ ninguna fila sin desplazarse.
 a nadie; (2) PQ.158, en cuanto se fusione #624, porque la equivalencia ya está hecha; (3) PQ.151 con la regla
 del 100 %; (4) PQ.159, después de PQ.112.3 y DR8: pesar en un Andén que nadie usa no cambia nada.
 
+## 3f. Lo que faltaba del testigo, medido (2026-12-05) — `[PQ.112.1]`
+
+`pg-prod` (`system_identifier` 7688376744939610156) en sólo lectura, una consulta a la vez. Scripts `m1`–`m10` de la
+sesión (no versionados). Universo de los puntos 2 a 4: las **4,469 OC** `X-A-35-1` vivas (N, R, F) capturadas en 150
+días que tienen al menos un vale vivo.
+
+**1. El folio: listo.** El contador `sqliov` tiene llave para el vale (`KFXA3701.ss`) y la orden de entrada
+(`KFXA4001.ss`) en los **9 servidores**; los folios no tienen un solo hueco (10,637 vales en la 00, 850 órdenes en la 08)
+y el contador marca el siguiente libre (`MAX+1`) en **18 de 18** (36 de 36 con `X-A-15` y `X-A-35` de control). Una
+primera lectura dio el 01 «atrás» en el 35 y el 37, y una hora después al día: el ODS trajo el documento antes que el
+contador. ⇒ El escritor del vale usa `reservarFolioKepler` igual que la OC; su `greatest(c4, MAX+1)` ya cubre ese
+desfase. Falta confirmarlo en el Kepler vivo, en el ensayo de `[PQ.112.4]`.
+
+**2. La regla con que Kepler da por terminada una OC.** En la foto de hoy:
+
+| Estado | Saldo `c42` ≤ 0 | Algún renglón con pendiente negativo | Algún renglón con pendiente > 0 | OC |
+|---|---|---|---|---:|
+| F | sí | no | no | 3,778 |
+| F | sí | no | **sí** | **31** |
+| R | sí | **sí** | 156 sí · 118 no | **274** |
+| R | sí | no | sí | 4 |
+| R | no | — | sí | 224 |
+| N | no | — | sí | 158 |
+
+**F ⇔ saldo ≤ 0 y ningún renglón negativo**, en **4,465 de 4,469** (las 4 en contra son R). Eso explica las dos
+«deudas» de Kepler: (a) las **31 OC cerradas con productos pendientes** —el saldo en pesos llegó a cero; es lo que
+describió Francisco, «la cierra y no deja extraer» (§3c)— y (b) **274 OC con el saldo ≤ 0 que no se cierran nunca**,
+porque un renglón quedó con pendiente negativo: piezas recibidas contra un renglón en caja (§3b.5). ⚠️ Es una foto, no la
+transición: que Kepler aplique esta regla **al capturar el vale**, y que una OC en R con saldo ≤ 0 siga dejando extraer,
+se ve en la diferencia del lunes (punto 5) y en el ensayo contra el Kepler vivo.
+
+**3. La OC de la Suite en `CJA` se queda parcial para siempre.**
+
+| Origen de la OC | OC con vale | F | R | R con saldo ≤ 0 | R con un renglón fuera de la unidad base |
+|---|---:|---:|---:|---:|---:|
+| Capturada a mano | 4,188 | 3,734 (89.2 %) | 297 (7.1 %) | 99 | 49 |
+| **Escrita por la Suite** | 281 | 75 (26.7 %) | **205 (73.0 %)** | **179** | **194** |
+
+(En N: 157 a mano, 1 de la Suite.) ⇒ **El 73 % de las OC de la Suite que ya recibieron se quedan «abiertas»** en Kepler
+—y en Órdenes abiertas— con nada o casi nada por llegar. `[PQ.112.7]` corta la causa desde el 03-dic: los renglones de
+OC que escribe la Suite nacen en unidad base, **104 de 104** (21 OC), contra 268 de 3,120 del 14-nov al 02-dic. Las que
+ya existen no se corrigen solas; qué hacer con ellas (saldarlas en Kepler —`X-A-90` sigue sin testigo, anexo K §3c— o
+que la Suite las muestre como recibidas) es una decisión aparte.
+
+**4. El saldo `c42` de la OC parcial: sin regla todavía.** Siete fórmulas contra las 502 OC en R: total − vales vivos
+(58), con los cancelados (58), con subtotales (4), pendiente × precio (83), total − lo recibido a precio de la OC (80), lo
+mismo con impuestos (0), total − órdenes de entrada (56). En las **335 OC en R con un solo vale**, lo que bajó el saldo es
+el total del vale en **50**; en una muestra de 8, el descuento le gana al vale entre 1 % y 17 %, por qué **NO MEDIDO**. En F
+el saldo es ≤ 0 siempre y en N es el total intacto (158 de 158). ⛔ Importa para el escritor del vale: Kepler no tiene
+triggers, así que quien escribe el vale también descuenta la OC (`c24` por renglón, `c42`, `c43`). `c24` y la regla de
+`c43` están medidos; `c42` no. Sin esa regla, el escritor no puede prometer dejar la OC como la deja Kepler. Con lo firmado el 2026-12-05 (§6) el vale lo
+anuncia el proveedor y lo escribe la Suite: la condición de DR0 «recordar que descuenta el pendiente de la OC» es exactamente esto.
+
+**5. Lo que falta, y ya está en marcha.** Foto ANTES tomada el **2026-12-05** (sábado, sin entradas nuevas) en 00, 06 y 08:
+`kdil`, `kdik` y `kdii` completos (13,212 filas de existencia, otras tantas de costo y 28,903 de ficha) y las **1,175 OC abiertas** con sus
+15,643 renglones. Dos comparaciones listas para el lunes: (a) qué columnas de `kdil`/`kdik`/`kdii` cambia una orden de
+entrada, sólo en SKUs **limpios** (su único movimiento de kardex desde la foto es esa orden); (b) cuánto baja `c42` y
+cómo cambian `c24` y `c43` de cada OC que reciba un vale. Las dos se probaron con un **control positivo** (una copia de
+la foto alterada a propósito): cada una detectó sólo el valor alterado. El control de (a) destapó además un defecto del
+propio instrumento —las fechas de la foto contra las de la consulta salían «cambiadas»—, corregido antes de usarlo.
+Con eso queda sólo lo que exige el Kepler vivo: qué impide extraer en la pantalla, y el folio en el servidor de verdad.
+Con D37 firmada (§6), (a) deja de ser «sólo para D37»: es lo que permite cumplir su condición —donde no sepamos
+reproducir el costo, la entrada lo declara—, y el 7.7 % sin regla de §3b.4 se vuelve a medir con estas mismas entradas.
+
 ## 4. Lo que creíamos y se matiza
 
 | # | Lo que decía | Lo que midió prod hoy |
@@ -421,12 +490,48 @@ del 100 %; (4) PQ.159, después de PQ.112.3 y DR8: pesar en un Andén que nadie 
 
 ## 6. Decisiones a firmar
 
+> ⛔⛔ **TODAS FIRMADAS POR EDGAR EL 2026-12-05 — y el diseño CAMBIÓ.** Las recomendaciones de la tabla
+> de abajo quedaron como registro de lo que se propuso, **no de lo que se hace**. ⭐ **El §5 de este
+> anexo describe el plan ANTERIOR (dos escalones, el vale escrito por nosotros) y hay que reescribirlo.**
+> Tarjeta con el detalle y las condiciones: [`MegaDulces_PM#138`](https://github.com/edgarcg-01/MegaDulces_PM/issues/138).
+>
+> **El reparto, en sus palabras:** *«el proveedor escribe el vale de entrada y recepción la orden de
+> entrada»* · *«la existencia la escribimos nosotros en Kepler»*.
+>
+> | # | Firmado | ¿Cambia la recomendación? |
+> |---|---|---|
+> | **DR0** (previa, nueva) | el **proveedor** escribe el vale; **Recepción**, la orden de entrada | sí: el origen del vale sale de la empresa. Hace del [anexo P](FASE_PQ_ANEXO_PROVEEDOR_AVISO_DE_ENTREGA.md) el camino principal |
+> | **DP1** (anexo P) | **cuenta de proveedor, directo**: la Suite se abre a externos | es la (a), el destino; se recomendaba (c) como respaldo |
+> | **D37** | **sí, en la MISMA entrega que el vale**, piloto + interruptor | ⛔ sí. Riesgo del costo **asumido y declarado** |
+> | **D38** | **sí: se reabre y se construye** | sí (decía «no por ahora»; el PM la tenía ⏸️ desde el 18-nov) |
+> | **DR1** | **no se parte: los dos juntos** | sí (cerrada por implicación de D37) |
+> | **DR3** | **la cantidad es de Kepler**, midiendo antes quién lee la existencia del Andén | como se recomendó, con la medición previa explícita |
+> | **DR5** | **en la unidad de la FACTURA** | ⭐ opción **nueva**: ni la de la OC ni la unidad base |
+> | **DR7** | **al confirmar la cita** (por construcción) | como se recomendó |
+> | **DR4** | **la 08 y sus proveedores de más renglones** | como se recomendó |
+>
+> **Condiciones que van con la firma** (no son objeciones): **D37** — interruptor por sucursal apagado
+> y con tope, la baja antes que el alta, ensayo contra el Kepler vivo **sin escribir**, `PQ.112.1` y `.2`
+> cerradas, y donde no sepamos reproducir el costo **la entrada lo declara** (regla 11) · **DP1** —
+> revisión de seguridad propia **antes de la primera cuenta viva**: medido el 2026-12-05, el usuario
+> externo existe pero lo han usado **3 cuentas y sólo 2 entraron**, y no hay rol de proveedor (hoy el
+> acotamiento es «ve lo de su cliente») · **DR5** — la conversión se muda al servidor y queda
+> registrada; sin factor del proveedor **se declara, no se adivina** · **impuestos** (Edgar, 2026-12-05:
+> *«las facturas pueden venir con el importe neto o el IVA desglosado según el proveedor»*) — se lee el
+> **desglose del XML del CFDI**, no el número impreso · **DR0** — ⚠️ el vale **cambia de significado**
+> (de *nuestro conteo* a *lo que el proveedor anunció*): **medir quién lee vales hoy antes de voltearlo**,
+> y recordar que descuenta el pendiente de la OC.
+>
+> ⚠️ **Sigue sin dueño de ejecución**, desde el 2026-11-14.
+>
+> ---
+>
 > ⭐⭐ **DR6 FIRMADA por Edgar el 2026-12-02:** «si nuestras unidades en pedido son correctas, debemos
 > llevarlas correctas a la orden de compra». Con eso `[PQ.112.7]` queda abierta y `[KR.6]` cambia.
 >
-> **Respondidas por Francisco (Compras) el 2026-11-24; falta que Edgar las ratifique:** **DR4** la 08 ·
-> **DR5** unidad base, mostrando también la caja del proveedor · **DR7** el vale se escribe al confirmar
-> la cita. De Edgar sin respuesta todavía: **DR1**, **DR3**, **D37**, **D38** (con `[PQ.157]` aparte).
+> **Respondidas por Francisco (Compras) el 2026-11-24** (todas ratificadas por Edgar el 2026-12-05,
+> salvo DR5, que cambió): **DR4** la 08 · **DR5** unidad base, mostrando también la caja del proveedor ·
+> **DR7** el vale se escribe al confirmar la cita.
 >
 > **Decididas por Francisco (Compras) el 2026-11-26, como se recomendaron:** **DR8 (a)** el peso estándar de
 > cada presentación se aprende en el Andén (con (c), la lista del proveedor, como respaldo) · **DR9 (b)** la
@@ -648,6 +753,8 @@ sólo lectura no compite con ellos.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-05 | **`[PQ.112.1]` lo que faltaba del testigo** (§3f): el folio de vale y orden de entrada sale del mismo contador que la OC (9 de 9, sin huecos, al día); Kepler da por terminada la OC con saldo ≤ 0 y ningún renglón negativo (4,465 de 4,469): explica las 31 cerradas con pendientes y las 274 que no cierran nunca; el 73 % de las OC de la Suite con vale quedaron parciales (205 de 281, contra 7.1 % a mano) por la `CJA`. El saldo `c42` de la parcial sigue sin regla (7 fórmulas, la mejor 17 %): foto de existencia, costo y OC abiertas tomada para compararla el lunes, con sus instrumentos probados con control positivo | Claude |
+| 2026-12-05 | ⛔⛔ **Edgar firma las SIETE decisiones, y el diseño cambia** (§6, una por una, con el análisis de cada una): el **proveedor escribe el vale** y **Recepción la orden de entrada**; *«la existencia la escribimos nosotros en Kepler»*. **D37 sí**, en la misma entrega que el vale (se le marcó que ~1 de cada 13 entradas no sigue ninguna regla de costo medida y lo reafirmó: riesgo asumido y escrito). **D38 sí**: se reabre. **DR1 no se parte**; **DR3** Kepler, midiendo antes quién lee la existencia del Andén; **DR5 en la unidad de la FACTURA** (opción nueva, ni la de la OC ni la base); **DR7** al confirmar la cita; **DR4** la 08 y sus proveedores de más renglones. **DP1 (anexo P): cuenta de proveedor, directo.** Añade la condición de los impuestos: las facturas vienen netas o con IVA desglosado según el proveedor, así que se lee el desglose del XML del CFDI, no el número impreso. **Medido ese día en prod (sólo lectura)** para sostener la discusión: el permiso del Andén **sí** está repartido (10 personas), y aun así el Andén lleva **39 recepciones desde agosto** — 20 de almacenistas entre el 18-sep y el 7-oct, **cero en noviembre**: se usó tres semanas y se apagó, y `[PQ.112.3]` sigue sin contestar. `COMPRAS_AVISO_ENTREGA` está en **CERO roles** con su código ya en producción (regla 20), contra `COMPRAS_COSTO_DECIDIR`, repartida a 10 personas y con 9 decisiones reales en 2 días. ⭐ **Queda por hacer: reescribir el §5**, que describe el plan anterior. Tarjeta: `MegaDulces_PM#138` | Claude |
 | 2026-11-26 | **`[PQ.157]` C3 🧪:** «Costo contra la OC» en el panel de Revisión de facturas (que ahora se llama «Aplicación» y dice el folio de su orden de entrada); decidir en el renglón, con el tope del reclamo y «ya se aceptó antes». Prueba visual en 4 corridas y el proceso entero, 73/73, contra la aplicación real 01/0000872 en Docker. De paso, «No cuadra el importe» en vez del segundo «Por revisar» (AUD-DAT.35) | Claude |
 | 2026-11-26 | **`[PQ.157]` C2 🧪:** la API `compras/costo-aplicado` lee una aplicación con su cadena (incluido el folio real de su orden de entrada) y guarda la decisión con la foto de la vista; la clave `COMPRAS_COSTO_DECIDIR` sólo para Compras (DR10, Francisco). 9 pruebas contra Postgres real con el payload de la pantalla, 5 mutantes en rojo, arranque verificado en el build | Claude |
 | 2026-11-26 | **`[PQ.157]` C1 🧪:** la decisión por renglón ya tiene dónde guardarse: `commercial.application_cost_decisions` (mig `20261126001925`) con accept · claim · promotion, quién y por qué, una viva por renglón y nada se borra; el dominio dice «ya se aceptó antes». Prueba de base 34/0/0 como `app_runtime`, 8 mutantes en rojo; dominio 25/25 | Claude |

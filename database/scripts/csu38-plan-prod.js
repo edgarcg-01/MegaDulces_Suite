@@ -18,7 +18,8 @@ const REPO = path.resolve(__dirname, '../..');
 require('dotenv').config({ path: path.join(REPO, '.env'), quiet: true });
 const { Client } = require('pg');
 const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename);
-const A = jiti(path.join(REPO, 'libs/finance/src/lib/cortes-sucursales/factura-no-fiscal.armador.ts'));
+// [MCP.40.1.2] El plan se mudó a platform-core; jiti no resuelve el alias del puente de finanzas, así que va directo.
+const A = jiti(path.join(REPO, 'libs/platform-core/src/lib/kepler/factura-no-fiscal.armador.ts'));
 
 const PROD_CLUSTER_ID = process.env.PROD_CLUSTER_ID || '7688376744939610156';
 const desde = process.argv.find((a) => /^\d{4}-\d{2}-\d{2}$/.test(a)) || '2026-10-01';

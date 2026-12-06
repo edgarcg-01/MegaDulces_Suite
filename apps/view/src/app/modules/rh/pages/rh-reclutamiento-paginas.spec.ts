@@ -195,6 +195,31 @@ describe('[RH.2.3] Candidatos', () => {
     // En la papelera no hay etapas que elegir.
     expect((f.nativeElement as HTMLElement).querySelector('.rc-embudo')).toBeNull();
   });
+
+  it('⭐ [RH.28.2] «Sin CV» pide ese filtro y pasa a «Todos en proceso» (en Postulados no hay a quién); el filtro se quita', async () => {
+    const svc = api();
+    const f = await montar(RhCandidatosComponent, svc, [Permission.HR_RECRUITMENT_VER]);
+    const c = f.componentInstance as RhCandidatosComponent;
+    expect(c.opcionesAviso.map((o) => o.value)).toEqual(['sin_cv', 'reingreso', 'familiar']);
+    f.debugElement.queryAll(By.directive(Select))[1].triggerEventHandler('ngModelChange', 'sin_cv');
+    expect(svc['candidatos']).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'en_proceso', aviso: 'sin_cv' }));
+    // «Ya trabajó aquí» no cambia de lista.
+    c.setApartado('postulados');
+    c.setAviso('reingreso');
+    expect(svc['candidatos']).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'postulados', aviso: 'reingreso' }));
+    c.setAviso(null);
+    expect(svc['candidatos']).toHaveBeenLastCalledWith(expect.objectContaining({ aviso: null }));
+  });
+
+  it('[RH.28.4] y [RH.28.6] cada fila dice «Ya trabajó aquí», «Familiar aquí» y «No apto» (no «No recontratable»)', async () => {
+    const svc = api({ candidatos: vi.fn(() => of({ total: 2, por_etapa: { rechazado: 2 }, filas: [
+      fila({ reingreso: true, familiar: true }),
+      fila({ id: 'c2', full_name: 'Beto Prueba', no_rehire: true, no_apto: true }),
+    ] })) });
+    const f = await montar(RhCandidatosComponent, svc, [Permission.HR_RECRUITMENT_VER]);
+    const marcas = [...(f.nativeElement as HTMLElement).querySelectorAll('tbody tr:not(.rc-zona)')].map((tr) => [...tr.querySelectorAll('.pill')].map((p) => p.textContent?.trim()));
+    expect(marcas).toEqual([['Ya trabajó aquí', 'Familiar aquí'], ['No apto']]);
+  });
 });
 
 describe('[RH.2.3] Vacantes', () => {

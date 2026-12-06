@@ -7,8 +7,10 @@ import { diasEntre, hoyMexico, masDias, RE_FECHA } from './logic/fechas';
 import { bancoHorasExtra, errorDeAjuste, HORAS_EXTRA_DESDE, type AjusteLeido } from './logic/banco-horas-extra';
 import { inicioSemana } from './logic/horario-deducido';
 import { crucesEntrePlazas } from './logic/cruces';
+import { limitesLegales } from './logic/jornada-legal';
+import { numerosDe } from './attendance-firma-digital.service';
 import type {
-  HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrBancoHorasExtraDto, HrCrucesDto, HrPersonaDirectorioDto, HrSiteDto,
+  HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrBancoHorasExtraDto, HrCrucesDto, HrPersonaDirectorioDto, HrResumenDePersonaDto, HrSiteDto,
 } from '@megadulces/contracts';
 
 /**
@@ -62,6 +64,52 @@ export class HrAttendanceReportService {
       const personas = await reader.personasMultisitio(trx);
       const filas = await reader.estanciasDelRango(trx, personas.map((x) => x.user_id), desde, hasta);
       return crucesEntrePlazas(desde, hasta, personas, filas);
+    });
+  }
+
+  /**
+   * `[AU.44]` El resumen de asistencia de UNA persona para su ficha en Personas. Barato a propósito: no corre
+   * `calcular` de la plaza entera; lee su horario asignado, sus estancias de la semana y sus cruces de 30 días por
+   * la llave primaria de las checadas. Retardo y falta NO se recalculan aquí (los califica RH con sus tolerancias):
+   * un día sin marcas se devuelve con `marcas: 0` y la pantalla lo dice «sin checada».
+   */
+  async resumenDePersona(p: { user_id?: string }): Promise<HrResumenDePersonaDto> {
+    const userId = String(p.user_id ?? '');
+    if (!/^[0-9a-f-]{36}$/i.test(userId)) throw new BadRequestException('Falta user_id.');
+    const hoy = hoyMexico();
+    // Los últimos 7 días, no la semana de RH (jueves a miércoles): un jueves esa semana tiene UN día y la ficha
+    // se veía vacía. El corte de semana de RH no cambia; esto es sólo lo que se muestra.
+    const desde = masDias(hoy, -6);
+    const desdeCruces = masDias(hoy, -29);
+    return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
+      const numeros = await numerosDe(trx, userId);
+      const nombres = new Map<string, string>(numeros.length
+        ? (await trx('hr.attendance_sites').whereIn('code', [...new Set(numeros.map((n) => n.site_code))]).select('code', 'name'))
+          .map((s: { code: string; name: string }) => [s.code, s.name])
+        : []);
+      const plazas: HrResumenDePersonaDto['plazas'] = [];
+      for (const n of numeros) {
+        const { asignados } = await reader.confirmados(trx, n.site_code);
+        plazas.push({ site_code: n.site_code, site_name: nombres.get(n.site_code) ?? null, person_code: n.person_code, horario: asignados.get(n.person_code) ?? null });
+      }
+      // La semana: un renglón por día hasta hoy; si checó en dos plazas el mismo día, va la de más marcas.
+      const est = await reader.estanciasDelRango(trx, [userId], desde, hoy);
+      const dias: HrResumenDePersonaDto['semana']['dias'] = [];
+      for (let f = desde; f <= hoy; f = masDias(f, 1)) {
+        const delDia = est.filter((e) => e.fecha === f).sort((a, b) => b.marcas - a.marcas)[0];
+        dias.push({ fecha: f, site_code: delDia?.site_code ?? null, primera: delDia?.primera?.slice(0, 5) ?? null, ultima: delDia?.ultima?.slice(0, 5) ?? null, marcas: delDia?.marcas ?? 0 });
+      }
+      // Los cruces: sólo si está enrolada en dos sedes o más (si no, no puede cruzar).
+      const multi = (await reader.personasMultisitio(trx)).filter((x) => x.user_id === userId);
+      const cr = multi.length ? crucesEntrePlazas(desdeCruces, hoy, multi, await reader.estanciasDelRango(trx, [userId], desdeCruces, hoy)) : null;
+      const yo = cr?.personas.find((x) => x.user_id === userId);
+      const ley = limitesLegales(hoy);
+      return {
+        plazas,
+        semana: { desde, hasta: hoy, dias },
+        cruces: { dias: yo?.diasCruzados ?? 0, traslapes: yo?.traslapes ?? 0, ultimo: yo?.ultimoDia ?? null, desde: desdeCruces, hasta: hoy },
+        jornada_legal: { anio: ley.anio, horas_semana: ley.jornadaMaxMin / 60, extra_max_horas: ley.extraMaxMin / 60 },
+      };
     });
   }
 

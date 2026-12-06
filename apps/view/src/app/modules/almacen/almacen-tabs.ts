@@ -151,10 +151,9 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
      */
     match: ['/almacen/ubicaciones', '/almacen/inventory/ubicaciones'],
     tabs: [
-      // `permission` y no `anyOf`: el menú lateral (layout.component) elige el destino del área con
-      // `t.permission` e ignora `anyOf` — con `anyOf` la pestaña se tomaba como abierta para todos y
-      // quien no tenía ninguna clave de Ubicaciones veía el área y rebotaba (revisión del PR). El
-      // reparto da VER a todo rol que acomoda o gestiona; la RUTA sí acepta las tres (candado SN.4).
+      // `permission` y no `anyOf`: el reparto da VER a todo rol que acomoda o gestiona; la RUTA sí
+      // acepta las tres (candado SN.4). (Hasta [MCP.39] el menú lateral ignoraba `anyOf` y la tomaba
+      // como abierta para todos; ahora usa `pestanaVisible`, la misma regla que la barra.)
       { label: 'Mapa', icon: 'pi pi-map', route: '/almacen/ubicaciones', permission: Permission.ALMACEN_UBICACIONES_VER, exact: true },
       // `[UB.3]` Dónde va cada producto, por presentación. Mismo permiso que el Mapa.
       { label: 'Asignación', icon: 'pi pi-sitemap', route: '/almacen/ubicaciones/asignacion', permission: Permission.ALMACEN_UBICACIONES_VER, exact: true },
@@ -192,7 +191,8 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
      */
     match: ['/almacen/pedidos', '/almacen/pedidos-por-capturar', '/almacen/surtido-consola', '/almacen/surtir', '/almacen/surtir-preventa', '/almacen/clientes-nuevos', '/almacen/checar'],
     tabs: [
-      { label: 'Tablero', icon: 'pi pi-list-check', route: '/almacen/pedidos', permission: Permission.ALMACEN_PEDIDOS_VER, exact: true },
+      // [MCP.39] Quien lo ve sólo de preventa también tiene su pestaña (el servidor le recorta la lista).
+      { label: 'Tablero', icon: 'pi pi-list-check', route: '/almacen/pedidos', anyOf: [Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_PEDIDOS_PREVENTA_VER], exact: true },
       // [GP.10.4c] Sin pestañas «Preventa» ni «Consola de surtido»: el Tablero las absorbió (D1, D2). La
       // preventa es un origen del Tablero y la Mesa de Control, el detalle de un PD-; la consola es su
       // vista «Fila de surtido», con ALMACEN_SURTIDO_COORDINAR.

@@ -18,7 +18,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { vi } from 'vitest';
 import type {
-  AcreedorDocumento, AcreedorEstadoCuentaResponse, AcreedoresResponse, AcreedorResumen, PayableEvidenceRow,
+  AcreedorDocumento, AcreedorEstadoCuentaResponse, AcreedoresResponse, AcreedorResumen, NotaSatGrupo, NotasSatDeAcreedorResponse, PayableEvidenceRow,
 } from '@megadulces/contracts';
 
 import { FinanzasEstadoCuentaAcreedoresComponent } from './finanzas-estado-cuenta-acreedores.component';
@@ -79,6 +79,26 @@ const ev = (d: AcreedorDocumento, evidencia: PayableEvidenceRow['evidencia'], re
 /** Los microtask de `firstValueFrom` (la evidencia es async/await). */
 const tick = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 
+// ── [ECA.10.5] Las notas del SAT del acreedor ──
+const SAT_VACIO: NotasSatDeAcreedorResponse = { al: '2026-11-20T16:00:00.000Z', desde: '2025-11-20', acreedor: 'CB005', rfcs: ['AAA010101AAA'], grupos: [], proveedor: null };
+const uuidNota = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const grupoSat = (n: number, over: Partial<NotaSatGrupo>): NotaSatGrupo => ({
+  id: uuidNota(n), clase: 'C1', rfc: 'AAA010101AAA', emisor: 'BOLSAS', acreedores: ['CB005'], nombre: 'BOLSAS DE LOS ALTOS',
+  notas: [{ uuid: uuidNota(n), serie: 'NC', folio: String(n), fecha: '2026-11-15', total: 200, en_contpaqi: true, revision: null }],
+  facturas_cfdi: [], facturas_kepler: [], notas_sat: 200, notas_kepler: 0, capturado_de_menos: 0, falta: 200, en_saldo_abierto: 200, nota_kepler: null, ...over,
+});
+const fkSat = (sucursal: string, folio: string, saldo: number, acreedor = 'CB005') => ({
+  acreedor, sucursal, tipo: 20, sub: 1, folio, fecha: '2026-10-01', referencia: null, importe: 1000, saldo, notas_aplicadas: 0,
+  pagado_con_dinero: 1000 - saldo, cfdi_uuid: `cfdi-${folio}`, forma: 'total' as const,
+});
+/** C1 sobre la factura POR_VENCER (05/0003600, abierta) y C2 sobre una ya pagada que «Sólo con saldo» no pinta. */
+const C1 = grupoSat(88, { facturas_kepler: [fkSat('05', '0003600', 1000)] });
+const C2 = grupoSat(91, { clase: 'C2', falta: 500, en_saldo_abierto: 0, notas_sat: 500, facturas_kepler: [fkSat('00', '0002001', 0)],
+  notas: [{ uuid: uuidNota(91), serie: 'NC', folio: '91', fecha: '2026-10-20', total: 500, en_contpaqi: false, revision: null }] });
+const D1 = grupoSat(95, { clase: 'D1', falta: null, en_saldo_abierto: null, notas_sat: 300 });
+const SAT: NotasSatDeAcreedorResponse = { ...SAT_VACIO, grupos: [C2, C1, D1],
+  proveedor: { codigo: 'CB005', nombre: 'BOLSAS', grupos: 2, falta: 700, rebajado_de_mas: 0, neto: 700, en_saldo_abierto: 200, notas: 2, revisadas: 0 } };
+
 describe('[ECA.9] FinanzasEstadoCuentaAcreedoresComponent', () => {
   let fix: ComponentFixture<FinanzasEstadoCuentaAcreedoresComponent>;
   let c: FinanzasEstadoCuentaAcreedoresComponent;
@@ -96,7 +116,8 @@ describe('[ECA.9] FinanzasEstadoCuentaAcreedoresComponent', () => {
   const pideEvidencia = () => http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/finance/payment-calendar/evidencia/consulta'));
 
   /** Monta, elige al acreedor y entrega su estado de cuenta. Devuelve la petición de evidencia pendiente. */
-  const abrir = (docs?: AcreedorDocumento[], calendarioMedido = true) => {
+  const pideSat = () => http.expectOne((r) => r.method === 'GET' && r.url.endsWith('/finance/sat-credit-notes/acreedor/CB005'));
+  const abrir = (docs?: AcreedorDocumento[], calendarioMedido = true, sat: NotasSatDeAcreedorResponse | 'fallo' = SAT_VACIO) => {
     fix = TestBed.createComponent(FinanzasEstadoCuentaAcreedoresComponent);
     c = fix.componentInstance;
     fix.detectChanges();
@@ -105,6 +126,8 @@ describe('[ECA.9] FinanzasEstadoCuentaAcreedoresComponent', () => {
     const ec = estadoCuenta(docs);
     http.expectOne((r) => r.url.includes('/finance/creditor-statements/CB005'))
       .flush(calendarioMedido ? ec : { ...ec, calendario: { medido: false, programado: 0, documentos: 0, sin_programar: 0 } });
+    // [ECA.10.5] Las notas del SAT del acreedor llegan aparte.
+    if (sat === 'fallo') pideSat().flush('boom', { status: 500, statusText: 'Server Error' }); else pideSat().flush(sat);
     fix.detectChanges();
     return pideEvidencia();
   };
@@ -116,7 +139,7 @@ describe('[ECA.9] FinanzasEstadoCuentaAcreedoresComponent', () => {
       providers: [
         provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
         { provide: AuthService, useValue: { user: () => ({ permissions: {} }) } },
-        { provide: PermissionsService, useValue: { isAdmin: () => true, has$: () => gestiona } },
+        { provide: PermissionsService, useValue: { isAdmin: () => true, has$: () => gestiona, has: () => gestiona() } },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -186,6 +209,7 @@ describe('[ECA.9] FinanzasEstadoCuentaAcreedoresComponent', () => {
     c.reload();
     http.expectOne((r) => r.url.endsWith('/finance/creditor-statements')).flush(lista);
     http.expectOne((r) => r.url.includes('/finance/creditor-statements/CB005')).flush(estadoCuenta());
+    pideSat().flush(SAT_VACIO); // [ECA.10.5] «Actualizar» vuelve a leer las notas (la marca de otra persona sale)
     // ⛔ Sin esto, las 3 llaves ya respondidas no se volvían a pedir y el renglón seguía en «Sin PDF».
     pideEvidencia().flush([ev(PROGRAMADA, 'pdf', 'p-9')]);
     await tick();
@@ -300,5 +324,145 @@ describe('[ECA.9] FinanzasEstadoCuentaAcreedoresComponent', () => {
     fix.detectChanges();
     expect(win.close).toHaveBeenCalled();
     expect(txt()).toContain('no pudo generar su enlace de lectura');
+  });
+
+  describe('[ECA.10.5] las notas del SAT, dentro del estado de cuenta', () => {
+    const franjas = (): HTMLElement[] => Array.from(fix.nativeElement.querySelectorAll('tr.ec-sat-row')) as HTMLElement[];
+    const franjaDe = (folio: string): HTMLElement | null => renglon(folio).closest('tbody')!.querySelector('tr.ec-sat-row');
+
+    it('la nota va bajo SU factura, con lo que falta y qué hacer; las demás facturas no llevan nada', () => {
+      abrir(undefined, true, SAT).flush([]);
+      expect(franjas()).toHaveLength(1);
+      const t = franjaDe('0003600')!.textContent!.replace(/\s+/g, ' ');
+      expect(t).toContain('Nota de crédito del SAT NC88 del 15/11/26 que Kepler no descontó: $200.00 con impuestos.');
+      expect(t).toContain('Descuéntala antes de pagar.');
+      expect(t).toContain('sin marcar');
+      expect(franjaDe('0003499')).toBeNull();
+      expect(franjaDe('0003700')).toBeNull();
+    });
+
+    it('los totales dicen lo que falta (con impuestos) y el saldo SI Kepler las descontara; el de Kepler no cambia', () => {
+      abrir(undefined, true, SAT).flush([]);
+      expect(txt()).toContain('Notas del SAT sin descontar (con impuestos) −$700.00 (2 notas)');
+      expect(txt()).toContain('saldo si Kepler las descontara $836.00'); // 1,536 − 700
+      expect(txt()).toContain('Saldo $1,536.00'); // ⛔ el saldo de Kepler, intacto
+    });
+
+    it('la sección lista también la de la factura YA PAGADA (no sale arriba) y lo que no se pudo confirmar, plegado', () => {
+      abrir(undefined, true, SAT).flush([]);
+      const filas = Array.from(fix.nativeElement.querySelectorAll('#ec-sat table[aria-label="Notas del SAT que Kepler no descontó"] tbody tr')) as HTMLElement[];
+      expect(filas.map((r) => r.textContent!.includes('NC88') ? 'C1' : r.textContent!.includes('NC91') ? 'C2' : '?')).toEqual(['C1', 'C2']); // abierta primero
+      expect(filas[1].textContent).toContain('pagada');
+      expect(txt()).toContain('$200.00 siguen en facturas abiertas: se descuentan antes de pagar; $500.00 ya se pagaron: se cobran al proveedor.');
+      expect(fix.nativeElement.querySelector('#ec-sat details summary').textContent).toContain('Además, 1 nota sin confirmar: 1 que no se pudo seguir hasta una factura');
+    });
+
+    it('⛔ si las notas no se pudieron leer, lo dice con «Reintentar»: ni «$0», ni franjas, ni sección', () => {
+      abrir(undefined, true, 'fallo').flush([]);
+      expect(txt()).toContain('Notas del SAT no se pudieron leer: no se sabe si alguna falta en Kepler.');
+      expect(txt()).not.toContain('sin descontar');
+      expect(txt()).not.toContain('Kepler tiene todas');
+      expect(franjas()).toHaveLength(0);
+      expect(fix.nativeElement.querySelector('#ec-sat')).toBeNull();
+      const reintentar = (Array.from(fix.nativeElement.querySelectorAll('.ec-tot-sat button')) as HTMLButtonElement[]).find((b) => b.textContent?.includes('Reintentar'))!;
+      reintentar.click();
+      pideSat().flush(SAT);
+      fix.detectChanges();
+      expect(franjas()).toHaveLength(1);
+    });
+
+    it('sin notas pendientes lo dice, acotado a lo que se pudo seguir (no «tiene todas»)', () => {
+      abrir().flush([]);
+      expect(txt()).toContain('Notas del SAT: ninguna falta en Kepler entre las que se pudieron seguir hasta una factura');
+      expect(franjas()).toHaveLength(0);
+    });
+
+    it('⛔ sin RFC en Kepler sus notas no se pueden buscar: lo dice, no afirma que no falte ninguna', () => {
+      abrir(undefined, true, { ...SAT_VACIO, rfcs: [] }).flush([]);
+      expect(txt()).toContain('Notas del SAT: no se pueden buscar — este acreedor no tiene RFC en Kepler.');
+      expect(txt()).not.toContain('ninguna falta');
+    });
+
+    it('⛔ si Kepler movió la factura después de leer las notas, la franja lo dice y no se resta (no se cuenta dos veces)', () => {
+      const movida = grupoSat(88, { facturas_kepler: [fkSat('05', '0003600', 1200)] }); // la lectura la vio debiendo 1,200; hoy debe 1,000
+      abrir(undefined, true, { ...SAT, grupos: [C2, movida] }).flush([]);
+      expect(franjaDe('0003600')!.textContent).toContain('Kepler movió esta factura después de leer las notas (debía $1,200.00, hoy $1,000.00)');
+      expect(txt()).toContain('saldo si Kepler las descontara $1,036.00'); // 1,536 − 500: sólo la C2
+      expect(txt()).toContain('no resta $200.00 de facturas que Kepler movió después de leer las notas');
+    });
+
+    it('⛔ lo que Kepler ya rebajó de más en otras facturas no se vuelve a restar (el neto del panel)', () => {
+      abrir(undefined, true, { ...SAT, proveedor: { ...SAT.proveedor!, rebajado_de_mas: 100, neto: 600 } }).flush([]);
+      expect(txt()).toContain('saldo si Kepler las descontara $936.00'); // 1,536 − (700 − 100)
+      expect(txt()).toContain('no resta $100.00 que Kepler ya rebajó de más en otras facturas');
+    });
+
+    it('una nota que abarca DOS facturas abiertas: franja en las dos, «se descuenta una sola vez», y se cuenta una vez', () => {
+      const dos = grupoSat(70, { falta: 300, en_saldo_abierto: 300, facturas_kepler: [fkSat('05', '0003600', 1000), fkSat('00', '0003499', 36)] });
+      abrir(undefined, true, { ...SAT_VACIO, grupos: [dos] }).flush([]);
+      expect(franjas()).toHaveLength(2);
+      for (const f of ['0003600', '0003499']) expect(franjaDe(f)!.textContent!.replace(/\s+/g, ' ')).toContain('la nota abarca 2 facturas (0003600, 0003499): se descuenta una sola vez');
+      expect(txt()).toContain('−$300.00 (1 nota)');
+      expect(txt()).toContain('saldo si Kepler las descontara $1,236.00');
+    });
+
+    it('marcar DESDE el panel del estado de cuenta (el camino de la persona) cambia la franja', () => {
+      abrir(undefined, true, SAT).flush([]);
+      (franjaDe('0003600')!.querySelector('button.ec-sat-go') as HTMLButtonElement).click();
+      fix.detectChanges();
+      const b = (Array.from(document.querySelectorAll('app-nota-sat-detalle button')) as HTMLButtonElement[]).find((x) => x.textContent?.includes('Reclamada al proveedor'));
+      expect(b).toBeTruthy();
+      b!.click();
+      http.expectOne((r) => r.method === 'PUT' && r.url.endsWith(`/finance/sat-credit-notes/${uuidNota(88)}/review`))
+        .flush({ uuid: uuidNota(88), revision: { estado: 'reclamada_al_proveedor', motivo: null, por: 'Ana', el: '2026-12-05T16:00:00.000Z' } });
+      fix.detectChanges();
+      expect(franjaDe('0003600')!.textContent).toContain('Reclamada al proveedor (Ana,');
+    });
+
+    it('⛔ la factura de OTRA clave del mismo RFC no se le cuelga a este acreedor', () => {
+      const otra = grupoSat(77, { facturas_kepler: [fkSat('05', '0003600', 1000, 'CB999')] });
+      abrir(undefined, true, { ...SAT_VACIO, grupos: [otra] }).flush([]);
+      expect(franjas()).toHaveLength(0);
+    });
+
+    it('la marca del panel cambia la franja y los totales al instante: «no aplica» deja de restarse', () => {
+      abrir(undefined, true, SAT).flush([]);
+      c.ponerMarcaSat({ uuid: uuidNota(88), revision: { estado: 'no_aplica', motivo: 'la canceló el SAT', por: 'Ana', el: '2026-12-05T16:00:00.000Z' } });
+      fix.detectChanges();
+      const fr = franjaDe('0003600')!;
+      expect(fr.querySelector('.ec-sat')!.classList).toContain('is-off');
+      expect(fr.textContent).toContain('Se marcó «no aplica»: no se descuenta.');
+      expect(txt()).toContain('−$700.00'); // lo que falta, igual que la pestaña
+      expect(txt()).toContain('saldo si Kepler las descontara $1,036.00'); // 1,536 − 500: la «no aplica» ya no se resta
+    });
+
+    it('el panel abre el detalle compartido del grupo', () => {
+      abrir(undefined, true, SAT).flush([]);
+      (franjaDe('0003600')!.querySelector('button.ec-sat-go') as HTMLButtonElement).click();
+      fix.detectChanges();
+      expect(c.satPeek()?.id).toBe(uuidNota(88));
+      c.cerrarSat();
+      expect(c.satPeek()).toBeNull();
+    });
+
+    it('buscar por el folio de la nota del SAT encuentra su factura', () => {
+      vi.useFakeTimers();
+      abrir(undefined, true, SAT).flush([]);
+      c.alEscribirDoc('NC88'); vi.advanceTimersByTime(250); fix.detectChanges();
+      expect(fix.nativeElement.querySelectorAll('tr.ec-doc-row').length).toBe(1);
+      expect(renglon('0003600')).toBeTruthy();
+    });
+
+    it('con todo el periodo no se dibuja «saldo si Kepler las descontara» (ese saldo es del periodo), y cambiar el periodo no vuelve a pedir las notas', async () => {
+      abrir(undefined, true, SAT).flush([]);
+      await tick(); // la evidencia ya contestada queda registrada: el cambio de periodo no la repite
+      c.setSoloPendientes(false);
+      http.expectOne((r) => r.url.includes('/finance/creditor-statements/CB005') && r.url.includes('pendientes=false'))
+        .flush({ ...estadoCuenta(), solo_pendientes: false, periodo: { from: '2026-09-01', to: HOY } });
+      fix.detectChanges(); // las facturas con saldo ya se preguntaron: no se vuelven a pedir
+      expect(txt()).toContain('Notas del SAT sin descontar (con impuestos) −$700.00');
+      expect(txt()).not.toContain('saldo si Kepler las descontara');
+      // afterEach (http.verify) falla si se pidió otra vez /sat-credit-notes.
+    });
   });
 });

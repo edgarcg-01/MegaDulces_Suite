@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Objetivos del panel: HOY vs PULIDO</title>
+<link rel="stylesheet" href="../../libs/design-tokens/tokens.css">
+<!--
+  [MKT.71] Maqueta HOY vs PULIDO de la sección «Objetivos» del panel de una promoción en /mkt/ranking
+  (skill pulido-de-pantalla). HOY se reconstruye de mkt-ranking.component.ts (.vt-mini, .vt-obj, .vt-global,
+  .vt-pie, .vt-nota) tal como está el 2026-12-04. PULIDO usa SÓLO tokens de libs/design-tokens/tokens.css.
+  Datos de ejemplo: la promoción de DEMOSTRACIÓN de la base local (códigos DM…); el repo es público.
+-->
+<style>
+  body { margin: 0; padding: 24px; background: #e7e5e4; font-family: var(--font-body, system-ui); color: var(--text-main); }
+  .par { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+  section[id] { background: var(--layout-bg); border: 1px dashed var(--border-color); border-radius: 12px; padding: 18px 20px 22px; margin-bottom: 26px; }
+  h2.sec { font-size: 15px; margin: 0 0 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; }
+  .cuenta { font-size: 13px; color: var(--text-muted); margin: 0 0 14px; max-width: 70rem; }
+  .cuenta b { color: var(--text-main); }
+  .panel { width: 520px; background: var(--card-bg, #fff); border-left: 1px solid var(--border-color); padding: 0 20px 16px; box-sizing: border-box; position: relative; }
+  .ptitle { padding: 16px 0 10px; border-bottom: 1px solid var(--border-color); margin-bottom: 10px; }
+  .ptitle b { font-size: var(--fs-h3); display: block; } .ptitle span { font-size: var(--fs-xs); color: var(--text-muted); }
+  .metr { display: flex; gap: 18px; align-items: baseline; padding: 4px 0 8px; }
+  .metr .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; } .metr .v.ok { color: var(--ok-fg); } .metr .l { font-size: var(--fs-micro); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin-left: 4px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ok { color: var(--ok-fg); } .mal { color: var(--danger-fg, #b91c1c); }
+  .inp { display: inline-flex; align-items: center; justify-content: flex-end; box-sizing: border-box; height: 37px; padding: 0 10px; border: 1px solid var(--border-color); border-radius: var(--r-sm, 6px); background: var(--card-bg, #fff); font-size: 14px; color: var(--text-main); }
+  .inp.ph { color: var(--text-faint); }
+  .inp.cambio { border-color: var(--action); font-weight: 700; }
+  .btn { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--r-sm, 6px); font-size: 13px; font-weight: 600; border: 1px solid transparent; }
+  .btn.prim { background: var(--action); color: var(--action-ink); } .btn.txt { color: var(--text-muted); }
+
+  /* ── HOY (valores reales del componente) ─────────────────────────────── */
+  .h-h3 { margin: 12px 0 6px; font-size: 14px; font-weight: 700; } .h-h3 span { color: var(--fg-2); font-weight: 500; }
+  .h-global { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 12px; font-size: 14px; }
+  .h-global b { font-weight: 600; } .h-global .t { color: var(--fg-2); }
+  .h-mini { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .h-mini th { text-align: left; font-size: 12px; font-weight: 600; color: var(--fg-2); padding: 8px 6px; border-bottom: 1px solid var(--border-color); }
+  .h-mini td { padding: 8px 6px; border-bottom: 1px solid var(--surface-2, #F4F4F5); vertical-align: top; }
+  .h-mini th.num { text-align: right; }
+  .h-sub { display: block; font-size: 12px; color: var(--fg-3, #6B6B74); }
+  .h-obj { width: 76px; } .h-global .h-obj { width: 96px; }
+  .h-nota { margin: 4px 0 0; font-size: 12px; color: var(--fg-3); line-height: 1.5; }
+  .h-pie { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+
+  /* ── PULIDO ──────────────────────────────────────────────────────────── */
+  .p-h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 8px; font-size: 14px; font-weight: 700; }
+  .p-h3 small { font-size: var(--fs-xs); font-weight: 500; color: var(--text-muted); }
+  .p-global { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; align-items: center; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: var(--r-md, 10px); background: var(--surface-1, #FAFAFA); margin-bottom: 14px; }
+  .p-global .lbl { font-size: var(--fs-sm); font-weight: 600; }
+  .p-global .avance { grid-row: span 2; text-align: right; }
+  .p-global .avance b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .p-global .avance span { font-size: var(--fs-xs); color: var(--text-muted); }
+  .p-global .fila { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-muted); }
+  .p-global .inp { width: 84px; height: 32px; }
+  .p-mini { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .p-mini th { text-align: left; font-size: var(--fs-micro); font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; padding: 0 6px 6px; border-bottom: 1px solid var(--border-color); }
+  .p-mini th.num { text-align: right; }
+  .p-mini td { padding: 5px 6px; vertical-align: middle; }
+  .p-mini tr.suc td { padding-top: 12px; font-weight: 600; border-top: 1px solid var(--surface-2, #F4F4F5); }
+  .p-mini tr.suc:first-child td { border-top: 0; }
+  .p-mini tr.can td:first-child { padding-left: 18px; color: var(--text-muted); }
+  .p-mini tr.can .ruta { color: var(--text-faint); font-size: var(--fs-xs); margin-left: 4px; }
+  .p-obj { width: 64px; height: 30px; padding: 0 8px; border-color: transparent; background: transparent; }
+  .p-obj.ph { color: var(--text-faint); }
+  .p-obj.fijo { border-color: var(--border-color); background: var(--card-bg, #fff); font-weight: 600; }
+  .p-obj.hover { border-color: var(--border-color); background: var(--card-bg, #fff); }
+  .p-obj.cambio { border-color: var(--action); background: var(--card-bg, #fff); font-weight: 700; }
+  .p-pie { position: sticky; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin: 12px -20px 0; padding: 10px 20px; background: var(--card-bg, #fff); border-top: 1px solid var(--border-color); box-shadow: 0 -4px 12px rgba(0,0,0,.04); }
+  .p-pie span { margin-right: auto; font-size: var(--fs-xs); color: var(--action); font-weight: 600; }
+
+  ol.cambios { font-size: 13px; line-height: 1.55; max-width: 72rem; padding-left: 20px; }
+  ol.cambios code { font-size: 12px; background: #fff; padding: 0 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<section id="hoy-vs-pulido">
+  <h2 class="sec">Objetivos del panel de una promoción · HOY vs PULIDO</h2>
+  <p class="cuenta">Mismos datos en los dos (promoción de demostración «2 exh choc = gratis 1 bolsa caramelo», semana 46). <b>HOY</b> repite la sucursal en cada renglón, cada renglón trae una caja con borde (aunque sea automático), el global queda suelto arriba y «Guardar» al final de una lista larga. <b>PULIDO</b> no quita ni agrega funciones: agrupa, aquieta y deja el botón a la vista.</p>
+  <div class="par">
+
+    <!-- ── HOY ── -->
+    <div>
+      <p class="cuenta"><b>HOY</b></p>
+      <div class="panel">
+        <div class="ptitle"><b>2 exh choc = gratis 1 bolsa caramelo</b><span>Código DM002 · Semana 46 · 9 al 15 nov</span></div>
+        <div class="metr"><span><span class="v ok">242</span><span class="l">paquetes</span></span><span><span class="v">#1 de 10</span><span class="l">lugar</span></span></div>
+        <div class="h-h3">Objetivos <span>· paquetes a la semana</span></div>
+        <div class="h-global"><b>Objetivo global</b><span class="inp h-obj">750</span><span class="t">Manda el global · los renglones suman 560</span></div>
+        <table class="h-mini">
+          <thead><tr><th>Sucursal</th><th>Canal</th><th class="num">Paquetes</th><th class="num">Objetivo semanal</th><th class="num">Avance</th></tr></thead>
+          <tbody>
+            <tr><td>Morelia Madero</td><td>Sucursales</td><td class="num"><b>31</b></td><td class="num"><span class="inp ph h-obj">auto 27</span></td><td class="num ok"><b>115 %</b></td></tr>
+            <tr><td>Morelia Madero</td><td>Ruta vecinal<span class="h-sub">7V007</span></td><td class="num"><b>6</b></td><td class="num"><span class="inp ph h-obj">auto 19</span></td><td class="num mal"><b>32 %</b></td></tr>
+            <tr><td>Morelia Madero</td><td>Ruta directa<span class="h-sub">DMR07</span></td><td class="num"><b>4</b></td><td class="num"><span class="inp ph h-obj">auto 9</span></td><td class="num mal"><b>44 %</b></td></tr>
+            <tr><td>Morelia Madero</td><td>Telemarketing<span class="h-sub">DMT07</span></td><td class="num"><b>1</b></td><td class="num"><span class="inp ph h-obj">auto 8</span></td><td class="num mal"><b>13 %</b></td></tr>
+            <tr><td>Morelia Abastos</td><td>Sucursales</td><td class="num"><b>23</b></td><td class="num"><span class="inp h-obj">33</span></td><td class="num ok"><b>70 %</b></td></tr>
+            <tr><td>Morelia Abastos</td><td>Ruta vecinal<span class="h-sub">8V008</span></td><td class="num"><b>11</b></td><td class="num"><span class="inp ph h-obj">auto 23</span></td><td class="num mal"><b>48 %</b></td></tr>
+            <tr><td>Morelia Abastos</td><td>Ruta directa<span class="h-sub">DMR08</span></td><td class="num"><b>12</b></td><td class="num"><span class="inp ph h-obj">auto 18</span></td><td class="num ok"><b>67 %</b></td></tr>
+            <tr><td>Morelia Abastos</td><td>Telemarketing<span class="h-sub">DMT08</span></td><td class="num"><b>7</b></td><td class="num"><span class="inp ph h-obj">auto 15</span></td><td class="num mal"><b>47 %</b></td></tr>
+          </tbody>
+        </table>
+        <p class="h-nota">Vacío = automático (el promedio de sus 4 semanas anteriores, en gris). Lo que escribas queda fijo hasta que lo cambies o lo borres.</p>
+        <div class="h-pie"><span class="t" style="margin-right:auto;color:var(--fg-2);font-size:14px">1 cambio sin guardar</span><span class="btn txt">Cancelar</span><span class="btn prim">Guardar objetivos</span></div>
+        <p class="cuenta" style="margin:10px 0 0">…y en la promoción real siguen ~22 renglones más antes de este botón.</p>
+      </div>
+    </div>
+
+    <!-- ── PULIDO ── -->
+    <div>
+      <p class="cuenta"><b>PULIDO</b></p>
+      <div class="panel">
+        <div class="ptitle"><b>2 exh choc = gratis 1 bolsa caramelo</b><span>Código DM002 · Semana 46 · 9 al 15 nov</span></div>
+        <div class="metr"><span><span class="v ok">242</span><span class="l">paquetes</span></span><span><span class="v">#1 de 10</span><span class="l">lugar</span></span></div>
+        <div class="p-h3">Objetivos <small>paquetes a la semana · vacío = automático</small></div>
+        <div class="p-global">
+          <span class="lbl">Objetivo de la promoción</span>
+          <span class="avance"><b class="mal">32 %</b><span>242 de 750</span></span>
+          <span class="fila"><span class="inp cambio">750</span>global · los renglones suman 560</span>
+        </div>
+        <table class="p-mini">
+          <thead><tr><th>Sucursal · canal</th><th class="num">Paquetes</th><th class="num">Objetivo</th><th class="num">Avance</th></tr></thead>
+          <tbody>
+            <tr class="suc"><td>Morelia Madero</td><td class="num">42</td><td class="num">63</td><td class="num ok">67 %</td></tr>
+            <tr class="can"><td>Sucursales</td><td class="num">31</td><td class="num"><span class="inp p-obj ph">27</span></td><td class="num ok">115 %</td></tr>
+            <tr class="can"><td>Ruta vecinal<span class="ruta">7V007</span></td><td class="num">6</td><td class="num"><span class="inp p-obj ph hover">19</span></td><td class="num mal">32 %</td></tr>
+            <tr class="can"><td>Ruta directa<span class="ruta">DMR07</span></td><td class="num">4</td><td class="num"><span class="inp p-obj ph">9</span></td><td class="num mal">44 %</td></tr>
+            <tr class="can"><td>Telemarketing<span class="ruta">DMT07</span></td><td class="num">1</td><td class="num"><span class="inp p-obj ph">8</span></td><td class="num mal">13 %</td></tr>
+            <tr class="suc"><td>Morelia Abastos</td><td class="num">53</td><td class="num">89</td><td class="num ok">60 %</td></tr>
+            <tr class="can"><td>Sucursales</td><td class="num">23</td><td class="num"><span class="inp p-obj fijo">33</span></td><td class="num ok">70 %</td></tr>
+            <tr class="can"><td>Ruta vecinal<span class="ruta">8V008</span></td><td class="num">11</td><td class="num"><span class="inp p-obj ph">23</span></td><td class="num mal">48 %</td></tr>
+            <tr class="can"><td>Ruta directa<span class="ruta">DMR08</span></td><td class="num">12</td><td class="num"><span class="inp p-obj ph">18</span></td><td class="num ok">67 %</td></tr>
+            <tr class="can"><td>Telemarketing<span class="ruta">DMT08</span></td><td class="num">7</td><td class="num"><span class="inp p-obj ph">15</span></td><td class="num mal">47 %</td></tr>
+          </tbody>
+        </table>
+        <div class="p-pie"><span>1 cambio sin guardar</span><span class="btn txt">Cancelar</span><span class="btn prim">Guardar objetivos</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="cambios">
+  <h2 class="sec">Qué cambia (todo en <code>mkt-ranking.component.ts</code>)</h2>
+  <ol class="cambios">
+    <li><b>La sucursal se dice una vez</b>: un renglón de sucursal (con su subtotal de paquetes, objetivo y avance) y debajo sus canales con sangría. HOY el nombre se repite 4 veces por sucursal (31 renglones con nombre → 8 encabezados en la promoción real). <code>.vt-mini</code> en el bloque <code>[MKT.52]</code>.</li>
+    <li><b>Las cajas se aquietan</b>: el automático se ve como número tenue sin borde (el borde aparece al pasar el mouse o al escribir); el que fijó Mercadotecnia sí lleva caja. HOY ~30 cajas con borde iguales. <code>.vt-obj</code> 76 px · 37 px de alto → 64 px · 30 px.</li>
+    <li><b>«auto» sale de cada caja</b> y queda una sola vez en el encabezado («vacío = automático»); la nota de dos líneas debajo de la tabla se va. <code>.vt-nota</code>.</li>
+    <li><b>El objetivo de la promoción en una tarjeta</b>: el global, con qué se mide y su avance grande a la derecha («32 % · 242 de 750»). HOY el global es un renglón suelto sin avance. <code>.vt-global</code>.</li>
+    <li><b>«Guardar objetivos» siempre a la vista</b>: el pie se queda pegado abajo del panel (sticky) en vez de quedar después de toda la lista. <code>.vt-pie</code>.</li>
+    <li><b>Encabezados de tabla en etiqueta chica</b> (11 px, mayúsculas, como el resto de Operations) y celdas a 13 px (<code>--fs-sm</code>, la base de tabla); HOY 12 px y 14 px.</li>
+    <li><b>Sin cifras en negritas de más</b>: HOY paquetes y avance van en negritas en cada renglón; en PULIDO la negrita queda para el renglón de sucursal y el objetivo fijado.</li>
+  </ol>
+  <p class="cuenta"><b>Decisión aparte (no es pulido):</b> ocultar los canales con 0 paquetes y objetivo automático detrás de «Mostrar todos (N)». Quitaría ruido, pero esconde renglones que hoy se ven: sólo si lo apruebas.</p>
+</section>
+
+</body>
+</html>

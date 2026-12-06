@@ -2,7 +2,10 @@
  * `[RH.1.2]` Reglas de los relojes: el nombre que acepta el equipo, el semáforo, los intentos de
  * una orden, y la llave que acepta tanto el encabezado de la Suite como el del agente de MT.
  */
-import { esRelojDesconocido, estadoTrasIntento, nombreParaReloj, semaforoReloj, tipoParaAgente, MUDO_SEG, OK_SEG } from './relojes';
+import {
+  esRelojDesconocido, estadoTrasIntento, nombreParaReloj, semaforoReloj, tipoParaAgente, MUDO_SEG, OK_SEG,
+  diasCorridos, periodosFechaCorrida, type AtrasoDeLlegada,
+} from './relojes';
 import { llaveDelLector } from '../hr-ingest.guard';
 
 describe('nombre para el reloj (24 bytes ASCII)', () => {
@@ -72,5 +75,50 @@ describe('llave del lector', () => {
     expect(llaveDelLector({ 'x-agente-token': 'k2' })).toBe('k2');
     expect(llaveDelLector({ authorization: 'Bearer k3' })).toBeUndefined();
     expect(llaveDelLector({ 'x-agente-token': '' })).toBeUndefined();
+  });
+});
+
+describe('[RH.26.1] fecha del reloj corrida (medida por la llegada)', () => {
+  const h = (horas: number): number => Math.round(horas * 3600);
+  const dia = (d: string, horas: number, checadas = 20): AtrasoDeLlegada => ({ dia: d, checadas, atrasoSeg: h(horas) });
+
+  it('sólo un número ENTERO de días (±10 min) es fecha corrida', () => {
+    expect(diasCorridos(h(24.04))).toBe(1);     // Zamora Catedral, 24-nov
+    expect(diasCorridos(h(48.01))).toBe(2);     // Zamora Catedral, desde el 27-nov
+    expect(diasCorridos(h(0.01))).toBe(0);      // reloj sano: segundos
+    expect(diasCorridos(h(22.82))).toBe(0);     // CEDIS 29-nov: llegaron tarde, no es fecha
+    expect(diasCorridos(h(1.05))).toBe(0);      // RD 30-nov: idem
+    expect(diasCorridos(h(-24))).toBe(-1);      // reloj un día ADELANTE
+    expect(diasCorridos(Number.NaN)).toBe(0);
+  });
+
+  it('Zamora Catedral, tal como se midió en prod: 1 día del 24 al 26-nov, 2 días desde el 27-nov y sigue', () => {
+    const p = periodosFechaCorrida([
+      dia('2026-11-22', 0.01), dia('2026-11-23', 0.01),
+      dia('2026-11-24', 24.04), dia('2026-11-25', 24.04), dia('2026-11-26', 24.04),
+      dia('2026-11-27', 48.01), dia('2026-11-28', 48.01), dia('2026-12-04', 48.0),
+    ]);
+    expect(p).toEqual([
+      { dias: 1, desde: '2026-11-24', hasta: '2026-11-26', vigente: false },
+      { dias: 2, desde: '2026-11-27', hasta: '2026-12-04', vigente: true },
+    ]);
+  });
+
+  it('cuando corrigen el reloj el tramo se cierra y deja de estar vigente', () => {
+    const p = periodosFechaCorrida([dia('2026-12-01', 48.01), dia('2026-12-02', 48.01), dia('2026-12-03', 0.01)]);
+    expect(p).toEqual([{ dias: 2, desde: '2026-12-01', hasta: '2026-12-02', vigente: false }]);
+  });
+
+  it('un día con pocas checadas no corta el tramo ni abre uno; un reloj sano no da tramos', () => {
+    expect(periodosFechaCorrida([dia('2026-11-27', 48.01), dia('2026-11-28', 0.01, 2), dia('2026-11-29', 48.01)]))
+      .toEqual([{ dias: 2, desde: '2026-11-27', hasta: '2026-11-29', vigente: true }]);
+    expect(periodosFechaCorrida([dia('2026-11-28', 24, 2)])).toEqual([]);
+    expect(periodosFechaCorrida([dia('2026-11-29', 22.82), dia('2026-11-30', 0.01)])).toEqual([]);
+    expect(periodosFechaCorrida([])).toEqual([]);
+  });
+
+  it('el orden de entrada no importa', () => {
+    const p = periodosFechaCorrida([dia('2026-11-25', 24.04), dia('2026-11-24', 24.04)]);
+    expect(p).toEqual([{ dias: 1, desde: '2026-11-24', hasta: '2026-11-25', vigente: true }]);
   });
 });

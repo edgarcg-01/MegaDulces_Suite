@@ -113,20 +113,20 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
 
   // ── `[GP.A.5e]` Lo que la auditoría del 2026-12-03 encontró y acá queda sellado ───────────────
   /**
-   * ⛔ El caso que costaba: en prod las 9 sucursales tenían `tope_dia` NULL y 8 estaban `encendida`,
-   * así que la regla no autorizaba **nada** sola (0 automáticas de 550 decisiones en 10 días) y el aviso
-   * que lo habría dicho sólo se pintaba cuando NINGUNA estaba encendida. Nadie lo veía nunca.
+   * ⛔ El caso que costaba: encendidas pero sin poder autorizar solas, y el aviso que lo habría dicho sólo se
+   * pintaba cuando NINGUNA estaba encendida. Nadie lo veía nunca. `[D-A16]` (2026-12-04) quitó la causa de
+   * entonces —el tope del día— pero el aviso sigue haciendo falta: una sucursal puede quedar fuera por otra razón.
    */
-  it('⛔ encendidas pero sin tope del día: la pantalla DICE que hoy nada se autoriza solo', () => {
-    const f = crear(bandeja([ped('1', 'A', [{ condicion: 6, texto: 'en esta sucursal la Suite sólo autoriza a mano (sin tope del día)' }])], [],
+  it('⛔ encendidas pero ninguna autoriza sola: la pantalla LO DICE', () => {
+    const f = crear(bandeja([ped('1', 'A', [{ condicion: 6, texto: 'la autorización automática está apagada en esta sucursal' }])], [],
       { sucursales_encendidas: ['01', '08'], sucursales_automaticas: [] }));
     const t = el(f).textContent ?? '';
     expect(t).toContain('Nada se autoriza solo');
-    expect(t).toContain('ninguna sucursal tiene tope del día');
+    expect(t).toContain('ninguna sucursal puede autorizar sola');
     expect(t).not.toContain('La regla autoriza sola en');
   });
 
-  it('con al menos una sucursal con tope, dice en cuántas autoriza sola y cuántas lleva hoy', () => {
+  it('con al menos una que autoriza sola, dice en cuántas y cuántas lleva hoy', () => {
     const f = crear(bandeja([ped('1', 'A', [])], [], { sucursales_encendidas: ['01', '08'], sucursales_automaticas: ['08'], autorizados_hoy: 4 }));
     const t = el(f).textContent ?? '';
     expect(t).toContain('La regla autoriza sola en 1 de 2 sucursales');
@@ -563,9 +563,9 @@ describe('[GP.A.4] las frases de cada caso', () => {
     expect(etiquetaDe(p).texto).toBe('Cumple todo');
     expect(etiquetaDe(p).tono).not.toBe('success');
     expect(fraseDe(p)).toContain('la autorización automática está apagada en esta sucursal');
-    // Sin tope del día: la condición 6 falla con otro texto y también se dice.
-    const sinTope = ped('2', 'y', [{ condicion: 6 as const, texto: 'en esta sucursal la Suite sólo autoriza a mano (sin tope del día)' }]);
-    expect(fraseDe(sinTope)).toContain('sin tope del día');
+    // `[D-A16]` El otro texto que todavía puede dar la condición 6: el tope CONFIGURADO y agotado.
+    const topeLleno = ped('2', 'y', [{ condicion: 6 as const, texto: 'ya se autorizaron 3 hoy: es el tope del día' }]);
+    expect(fraseDe(topeLleno)).toContain('es el tope del día');
     // La frescura (condición 5) también es del sistema y también se dice.
     const anejo = ped('3', 'z', [{ condicion: 5 as const, texto: 'no pude verificar el saldo: la lectura es de hace 40 min' }]);
     expect(fraseDe(anejo)).toContain('hace 40 min');

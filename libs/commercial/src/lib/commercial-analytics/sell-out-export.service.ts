@@ -1,11 +1,56 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import * as puppeteer from 'puppeteer';
-import type { SellOutReport, SellOutColumn, SellOutCell, SalidasReport, SalesByRouteReport, TransfersReport } from './commercial-analytics.service';
+import { warehouseName } from '@megadulces/contracts';
+import { CANALES_CLIENTES } from './commercial-analytics.service';
+import type { SellOutPerdidosReport } from './commercial-analytics.service';
+import type { SellOutReport, SellOutClientesReport, SellOutColumn, SellOutCell, SellOutRow, SalidasReport, SalesByRouteReport, TransfersReport } from './commercial-analytics.service';
 import type { PromoResult } from './route-promo.service';
 
 /** RS — medida elegida en pantalla; decide las subcolumnas del export. */
 export type SellOutMeasure = 'cajas' | 'monto' | 'ambas';
+
+/**
+ * `[MKT.61]` La UNIDAD elegida en pantalla (Cajas / Unidad del ERP). Antes el archivo la ignoraba:
+ * quien leía en la unidad del ERP y descargaba recibía cajas sin aviso. Con `base`, cada cantidad
+ * sale en la unidad en que el ERP registró el renglón (PZA, PAQ, KG…), **sin convertir**, con su
+ * rótulo; la fila que mezcla unidades no lleva total, y los totales de columna siguen en cajas,
+ * declarados — igual que la pantalla ([SO.U], UNIDADES_DE_MEDIDA §8nonies).
+ */
+export type SellOutUnidad = 'caja' | 'base';
+
+/** Formato numérico de Excel con el rótulo pegado: el número sigue siendo número (se puede sumar). */
+export function fmtUnidad(unidad: string | null | undefined): string {
+  const u = (unidad ?? '').trim().toUpperCase();
+  return /^[A-Z0-9]{1,6}$/.test(u) ? `#,##0.## "${u}"` : '#,##0.##';
+}
+
+/** Rótulo de la fila en unidad del ERP: el de la fila, «mixta» si mezcla, vacío si nadie lo declara. */
+export function rotuloFila(row: Pick<SellOutRow, 'base_label' | 'base_label_mixto'>): string {
+  if (row.base_label_mixto) return 'mixta';
+  return (row.base_label ?? '').trim().toUpperCase();
+}
+
+/** `[MKT.65]` Nota de la celda que junta unidades distintas. */
+export const NOTA_CELDA_MIXTA = 'Sin cifra en unidad del ERP: esta celda junta sucursales o canales que venden el producto en '
+  + 'unidades distintas (p. ej. paquetes en una y piezas en otra). Su cantidad en cajas sí es comparable.';
+
+type Sub = { label: string; pick: (c?: SellOutCell) => number; fmt: string; base: boolean };
+
+/**
+ * `[MKT.66]` Lo que se marcó en «¿Qué agregar a tu reporte?». Todo apagado = el archivo de siempre.
+ * `clientes` como texto = la hoja va, pero con el motivo por el que no se pudo contar.
+ */
+export interface OpcionesArchivo {
+  neto?: boolean;
+  hojas?: { nombre: string; report: SellOutReport; aviso?: string }[];
+  clientes?: SellOutClientesReport | string;
+  /** `[MKT.63]` Hoja «Dejaron de comprar»; texto = el motivo por el que no se armó. */
+  perdidos?: SellOutPerdidosReport | string;
+}
+
+export const NOTA_UNIDAD_ERP = 'Cantidades en la unidad del ERP, sin convertir (PZA, PAQ, KG…). Una fila que mezcla '
+  + 'unidades entre columnas no lleva total. Los totales de las columnas van en cajas: es la única unidad común.';
 
 /**
  * [UXC.1] La celda UxC del reporte, con su motivo cuando no hay número.
@@ -70,24 +115,250 @@ export class SellOutExportService {
    * Antes el XLSX la ignoraba: la matriz sacaba siempre CAJAS+MONTO y el formato
    * por plaza siempre CAJAS, así que "Ambas" + "Por plaza" salía sin monto.
    */
-  private subs(measure: SellOutMeasure): { label: string; pick: (c?: SellOutCell) => number; fmt: string }[] {
-    const cajas = { label: 'CAJAS', pick: (c?: SellOutCell) => c?.cajas ?? 0, fmt: '#,##0.00' };
-    const monto = { label: 'MONTO', pick: (c?: SellOutCell) => c?.monto ?? 0, fmt: '$#,##0.00' };
-    return measure === 'cajas' ? [cajas] : measure === 'monto' ? [monto] : [cajas, monto];
+  private subs(measure: SellOutMeasure, unidad: SellOutUnidad = 'caja', neto = false): Sub[] {
+    const cajas = unidad === 'base'
+      // `[MKT.61]` La cantidad en la unidad del ERP: `units` crudo, el formato lo pone cada celda.
+      ? { label: 'UNIDAD ERP', pick: (c?: SellOutCell) => c?.units ?? 0, fmt: '#,##0.##', base: true }
+      : { label: 'CAJAS', pick: (c?: SellOutCell) => c?.cajas ?? 0, fmt: '#,##0.00', base: false };
+    const monto = { label: 'MONTO', pick: (c?: SellOutCell) => c?.monto ?? 0, fmt: '$#,##0.00', base: false };
+    const lista: Sub[] = measure === 'cajas' ? [cajas] : measure === 'monto' ? [monto] : [cajas, monto];
+    // `[MKT.66]` «Monto neto de descuentos» (`monto_neto`): una subcolumna más junto al MONTO. NO es «sin IVA».
+    // Sólo si la medida trae monto: un neto sin su bruto al lado no se puede leer.
+    if (neto && measure !== 'cajas') lista.push({ label: 'MONTO NETO DE DESCUENTOS', pick: (c?: SellOutCell) => c?.monto_neto ?? 0, fmt: '$#,##0.00', base: false });
+    return lista;
+  }
+
+  /**
+   * `[MKT.61]`/`[MKT.65]` Una celda de cantidad o monto. En unidad del ERP lleva el rótulo de SU
+   * celda (en una fila mixta las columnas traen unidades distintas y el encabezado no puede decirlo).
+   * Si la celda JUNTA unidades distintas («Por plaza» suma sucursales), su cantidad no está en ninguna
+   * unidad: va «—», nunca la suma de paquetes con piezas.
+   */
+  private celdaCantidad(cc: ExcelJS.Cell, s: Sub, cell: SellOutCell | undefined): void {
+    if (s.base && cell?.unit_mixta) {
+      cc.value = '—';
+      cc.alignment = { horizontal: 'right' };
+      cc.note = NOTA_CELDA_MIXTA;
+      return;
+    }
+    cc.value = s.pick(cell);
+    cc.numFmt = s.base ? fmtUnidad(cell?.unit) : s.fmt;
+  }
+
+  /** El total de la FILA: en unidad del ERP, «—» si la fila mezcla unidades. */
+  private celdaTotalFila(cc: ExcelJS.Cell, s: Sub, prod: SellOutRow): void {
+    if (s.base && prod.base_label_mixto) {
+      cc.value = '—';
+      cc.alignment = { horizontal: 'right' };
+      cc.note = 'Sin total: las columnas de esta fila están en unidades distintas.';
+    } else {
+      cc.value = s.pick(prod.total);
+      cc.numFmt = s.base ? fmtUnidad(prod.base_label) : s.fmt;
+    }
+    cc.font = { bold: true };
+  }
+
+  /**
+   * La fila TOTAL y, en unidad del ERP, la nota. `[MKT.61]` En unidad del ERP los totales van en
+   * CAJAS: una columna suma productos distintos (piezas con kilos con paquetes) y ahí no hay una sola
+   * unidad que nombrar. Se rotulan «cjs».
+   */
+  private filaTotales(
+    ws: ExcelJS.Worksheet, rowIdx: number,
+    t: { cols: SellOutReport['columns']; subs: Sub[]; N: number; totCol: number; totalCols: number; report: SellOutReport },
+  ): void {
+    const enBase = t.subs.some((s) => s.base);
+    const totRow = ws.getRow(rowIdx);
+    ws.mergeCells(rowIdx, 1, rowIdx, 3);
+    totRow.getCell(1).value = enBase ? 'TOTAL (en cajas)' : 'TOTAL';
+    const pickTot = (s: Sub, c?: SellOutCell) => (s.base ? c?.cajas ?? 0 : s.pick(c));
+    const fmtTot = (s: Sub) => (s.base ? '#,##0.00 "cjs"' : s.fmt);
+    t.cols.forEach((c, i) => {
+      t.subs.forEach((s, k) => {
+        const cc = totRow.getCell(4 + i * t.N + k);
+        cc.value = pickTot(s, t.report.column_totals[c.key]);
+        cc.numFmt = fmtTot(s);
+      });
+    });
+    t.subs.forEach((s, k) => {
+      const cc = totRow.getCell(t.totCol + k);
+      cc.value = pickTot(s, t.report.grand_total);
+      cc.numFmt = fmtTot(s);
+    });
+    totRow.eachCell((cell) => {
+      cell.font = { bold: true };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F0EC' } };
+      cell.border = this.thin();
+    });
+    if (enBase) {
+      const notaIdx = rowIdx + 2;
+      ws.mergeCells(notaIdx, 1, notaIdx, t.totalCols);
+      const nota = ws.getCell(notaIdx, 1);
+      nota.value = NOTA_UNIDAD_ERP;
+      nota.font = { italic: true, size: 9, color: { argb: 'FF52525B' } };
+      nota.alignment = { wrapText: true, vertical: 'top' };
+      ws.getRow(notaIdx).height = 28;
+    }
+  }
+
+  private libroNuevo(): ExcelJS.Workbook {
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Mega Dulces';
+    wb.created = new Date();
+    return wb;
+  }
+
+  /** `[MKT.66]` Las hojas que se marcaron en «¿Qué agregar a tu reporte?» y el buffer final. */
+  private async cerrarLibro(wb: ExcelJS.Workbook, measure: SellOutMeasure, unidad: SellOutUnidad, o: OpcionesArchivo): Promise<Buffer> {
+    for (const h of o.hojas ?? []) this.hojaMatriz(wb, h.nombre, h.report, measure, unidad, o.neto, h.aviso);
+    if (o.clientes) this.hojaClientes(wb, o.clientes);
+    if (o.perdidos) this.hojaPerdidos(wb, o.perdidos);
+    const buf = await wb.xlsx.writeBuffer();
+    return Buffer.from(buf as ArrayBuffer);
+  }
+
+  /**
+   * `[MKT.66]` Hoja «Clientes»: clientes DISTINTOS por producto y canal. El total del producto no es la
+   * suma de los canales (un cliente compra en varios) y lo que no se pudo contar —tickets sin cliente,
+   * venta de Wincaja— se dice arriba y en la nota, nunca como cero.
+   */
+  private hojaClientes(wb: ExcelJS.Workbook, c: SellOutClientesReport | string): void {
+    const ws = wb.addWorksheet('Clientes', { views: [{ state: 'frozen', xSplit: 2, ySplit: 3 }] });
+    if (typeof c === 'string') {
+      ws.getCell(1, 1).value = c;
+      ws.getCell(1, 1).font = { bold: true };
+      ws.getColumn(1).width = 90;
+      return;
+    }
+    const ncol = 2 + c.canales.length + 1;
+    ws.mergeCells(1, 1, 1, ncol);
+    const t = ws.getCell(1, 1);
+    t.value = `CLIENTES DISTINTOS  ${c.brand.nombre}  ·  ${this.periodLabel(c.period.from, c.period.to)}`;
+    t.font = { bold: true, size: 14 };
+    t.alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(1).height = 24;
+    ws.mergeCells(2, 1, 2, ncol);
+    ws.getCell(2, 1).value = `${c.total_clientes.toLocaleString('es-MX')} clientes distintos en total  ·  ${c.tickets_con_cliente.toLocaleString('es-MX')} tickets con cliente  ·  `
+      + `${c.tickets_sin_cliente.toLocaleString('es-MX')} tickets sin cliente identificado (no se cuentan)`;
+    ws.getCell(2, 1).font = { size: 9, color: { argb: 'FF52525B' } };
+    const head = ['CÓDIGO', 'DESCRIPCIÓN', ...c.canales.map((k) => k.label.toUpperCase()), 'TOTAL (DISTINTOS)'];
+    const r3 = ws.getRow(3);
+    head.forEach((h, i) => {
+      const cell = r3.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true, size: 9 };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F0EC' } };
+      cell.border = this.thin();
+    });
+    let rowIdx = 4;
+    if (!c.rows.length) {
+      ws.mergeCells(rowIdx, 1, rowIdx, ncol);
+      ws.getCell(rowIdx, 1).value = 'Sin venta de Kepler con cliente identificado para esta empresa en el periodo.';
+      rowIdx++;
+    }
+    for (const f of c.rows) {
+      const row = ws.getRow(rowIdx++);
+      row.getCell(1).value = f.sku;
+      row.getCell(2).value = f.nombre;
+      c.canales.forEach((k, i) => { row.getCell(3 + i).value = f.por_canal[k.key] ?? 0; });
+      row.getCell(ncol).value = f.total;
+      row.getCell(ncol).font = { bold: true };
+      row.eachCell((cell) => (cell.border = this.thin()));
+    }
+    const notaIdx = rowIdx + 1;
+    ws.mergeCells(notaIdx, 1, notaIdx, ncol);
+    const nota = ws.getCell(notaIdx, 1);
+    nota.value = c.nota;
+    nota.font = { italic: true, size: 9, color: { argb: 'FF52525B' } };
+    nota.alignment = { wrapText: true, vertical: 'top' };
+    ws.getRow(notaIdx).height = 42;
+    ws.getColumn(1).width = 10;
+    ws.getColumn(2).width = 42;
+    for (let i = 3; i <= ncol; i++) ws.getColumn(i).width = 13;
+  }
+
+  /**
+   * `[MKT.63]` Hoja «Dejaron de comprar»: quién compró la marca en el periodo anterior y no en éste, con
+   * su vendedor. La sucursal se NOMBRA (nunca «01»), el cliente sin nombre en la maestra muestra su código, y
+   * si el periodo no ha terminado se dice arriba: «no ha vuelto» todavía no es «dejó de comprar».
+   */
+  private hojaPerdidos(wb: ExcelJS.Workbook, p: SellOutPerdidosReport | string): void {
+    const ws = wb.addWorksheet('Dejaron de comprar', { views: [{ state: 'frozen', xSplit: 2, ySplit: 3 }] });
+    if (typeof p === 'string') {
+      ws.getCell(1, 1).value = p;
+      ws.getCell(1, 1).font = { bold: true };
+      ws.getColumn(1).width = 90;
+      return;
+    }
+    const head = ['CLIENTE', 'NOMBRE', 'SUCURSAL', 'CANAL', 'VENDEDOR', 'TICKETS EN EL PERIODO ANTERIOR', 'PRODUCTOS QUE COMPRABA', 'ÚLTIMA COMPRA'];
+    const ncol = head.length;
+    ws.mergeCells(1, 1, 1, ncol);
+    const t = ws.getCell(1, 1);
+    t.value = `DEJARON DE COMPRAR  ${p.brand.nombre}  ·  ${this.periodLabel(p.period.from, p.period.to)}`;
+    t.font = { bold: true, size: 14 };
+    t.alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(1).height = 24;
+    ws.mergeCells(2, 1, 2, ncol);
+    const resumen = ws.getCell(2, 1);
+    resumen.value = `${p.rows.length.toLocaleString('es-MX')} de ${p.clientes_antes.toLocaleString('es-MX')} clientes que compraron entre `
+      + `${this.periodLabel(p.anterior.from, p.anterior.to)} no volvieron a comprar en este periodo`
+      + (p.periodo_en_curso ? '  ·  ⚠ el periodo no ha terminado' : '');
+    resumen.font = { size: 9, bold: p.periodo_en_curso, color: { argb: p.periodo_en_curso ? 'FF9A3412' : 'FF52525B' } };
+    const r3 = ws.getRow(3);
+    head.forEach((h, i) => {
+      const cell = r3.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true, size: 9 };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F0EC' } };
+      cell.border = this.thin();
+    });
+    const canal = new Map(CANALES_CLIENTES.map((c) => [c.key, c.label]));
+    let rowIdx = 4;
+    if (!p.rows.length) {
+      ws.mergeCells(rowIdx, 1, rowIdx, ncol);
+      ws.getCell(rowIdx, 1).value = p.clientes_antes
+        ? 'Todos los clientes del periodo anterior volvieron a comprar.'
+        : 'Sin venta de Kepler con cliente identificado en el periodo anterior: no hay contra qué comparar.';
+      rowIdx++;
+    }
+    for (const f of p.rows) {
+      const row = ws.getRow(rowIdx++);
+      row.values = [f.cliente, f.nombre ?? '(no está en la maestra de clientes)', warehouseName(f.sucursal) || f.sucursal,
+        canal.get(f.canal) ?? f.canal, f.vendedor ?? '(sin vendedor)', f.tickets_antes, f.productos_antes, f.ultima_compra];
+      row.eachCell((cell) => (cell.border = this.thin()));
+    }
+    const notaIdx = rowIdx + 1;
+    ws.mergeCells(notaIdx, 1, notaIdx, ncol);
+    const nota = ws.getCell(notaIdx, 1);
+    nota.value = p.nota;
+    nota.font = { italic: true, size: 9, color: { argb: 'FF52525B' } };
+    nota.alignment = { wrapText: true, vertical: 'top' };
+    ws.getRow(notaIdx).height = 42;
+    [12, 36, 22, 12, 28, 14, 14, 14].forEach((w, i) => (ws.getColumn(i + 1).width = w));
   }
 
   // ─────────── XLSX ───────────
 
-  async buildXlsx(report: SellOutReport, measure: SellOutMeasure = 'ambas'): Promise<Buffer> {
-    const wb = new ExcelJS.Workbook();
-    wb.creator = 'Mega Dulces';
-    wb.created = new Date();
-    const ws = wb.addWorksheet('Sell Out', {
+  async buildXlsx(report: SellOutReport, measure: SellOutMeasure = 'ambas', unidad: SellOutUnidad = 'caja', opciones: OpcionesArchivo = {}): Promise<Buffer> {
+    const wb = this.libroNuevo();
+    this.hojaMatriz(wb, 'Sell Out', report, measure, unidad, opciones.neto);
+    return this.cerrarLibro(wb, measure, unidad, opciones);
+  }
+
+  /** La matriz producto × columna en UNA hoja. `aviso` va en el título (qué significa esa hoja). */
+  private hojaMatriz(
+    wb: ExcelJS.Workbook, nombre: string, report: SellOutReport,
+    measure: SellOutMeasure, unidad: SellOutUnidad, neto = false, aviso?: string,
+  ): void {
+    const ws = wb.addWorksheet(nombre, {
       views: [{ state: 'frozen', xSplit: 3, ySplit: 3 }],
     });
 
     const cols = report.columns;
-    const subs = this.subs(measure);
+    const subs = this.subs(measure, unidad, neto);
+    const enBase = subs.some((s) => s.base);
     const N = subs.length; // subcolumnas por plaza/sucursal (1 si es una sola medida, 2 si "ambas")
     // 3 fijas (código, desc, uxc) + N por columna + N del TOTAL
     const totalCols = 3 + cols.length * N + N;
@@ -95,7 +366,8 @@ export class SellOutExportService {
     // Fila 1 — título
     ws.mergeCells(1, 1, 1, totalCols);
     const title = ws.getCell(1, 1);
-    title.value = `SELL OUT  ${report.brand.nombre}  ·  ${this.periodLabel(report.period.from, report.period.to)}`;
+    title.value = `SELL OUT  ${report.brand.nombre}  ·  ${this.periodLabel(report.period.from, report.period.to)}`
+      + (enBase ? '  ·  en unidad del ERP' : '') + (aviso ? `  ·  ${aviso}` : '');
     title.font = { bold: true, size: 14 };
     title.alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(1).height = 24;
@@ -146,52 +418,19 @@ export class SellOutExportService {
       row.getCell(3).value = uxcCelda(prod);
       cols.forEach((c, i) => {
         const cell = prod.cells[c.key];
-        subs.forEach((s, k) => {
-          const cc = row.getCell(4 + i * N + k);
-          cc.value = s.pick(cell);
-          cc.numFmt = s.fmt;
-        });
+        subs.forEach((s, k) => this.celdaCantidad(row.getCell(4 + i * N + k), s, cell));
       });
-      subs.forEach((s, k) => {
-        const cc = row.getCell(totCol + k);
-        cc.value = s.pick(prod.total);
-        cc.numFmt = s.fmt;
-        cc.font = { bold: true };
-      });
+      subs.forEach((s, k) => this.celdaTotalFila(row.getCell(totCol + k), s, prod));
       row.eachCell((cell) => (cell.border = this.thin()));
     }
 
-    // Fila de totales
-    const totRow = ws.getRow(rowIdx);
-    ws.mergeCells(rowIdx, 1, rowIdx, 3);
-    totRow.getCell(1).value = 'TOTAL';
-    cols.forEach((c, i) => {
-      const t = report.column_totals[c.key];
-      subs.forEach((s, k) => {
-        const cc = totRow.getCell(4 + i * N + k);
-        cc.value = s.pick(t);
-        cc.numFmt = s.fmt;
-      });
-    });
-    subs.forEach((s, k) => {
-      const cc = totRow.getCell(totCol + k);
-      cc.value = s.pick(report.grand_total);
-      cc.numFmt = s.fmt;
-    });
-    totRow.eachCell((cell) => {
-      cell.font = { bold: true };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F0EC' } };
-      cell.border = this.thin();
-    });
+    this.filaTotales(ws, rowIdx, { cols, subs, N, totCol, totalCols, report });
 
     // Anchos
     ws.getColumn(1).width = 10;
     ws.getColumn(2).width = 40;
     ws.getColumn(3).width = 6;
     for (let c = 4; c <= totalCols; c++) ws.getColumn(c).width = 12;
-
-    const buf = await wb.xlsx.writeBuffer();
-    return Buffer.from(buf as ArrayBuffer);
   }
 
   // ─────────── RS.13 — Layout "por plaza" (formato estándar, CAJAS) ───────────
@@ -210,21 +449,28 @@ export class SellOutExportService {
    * XLSX del formato estándar por plaza: 1 grupo por plaza (SUCURSAL/MAYOREO/RUTAS) + TOTAL.
    * La MEDIDA elegida manda: 'cajas' (como el reporte manual, default histórico), 'monto',
    * o 'ambas' → dos subcolumnas CAJAS|MONTO por plaza.
+   * `[MKT.65]` Y la UNIDAD también: antes este formato —el que Mercadotecnia usa— salía siempre en
+   * cajas aunque la pantalla se leyera en la unidad del ERP. Una columna de plaza junta sucursales:
+   * la celda que mezcla unidades sale «—» (ver `celdaCantidad`).
    */
-  async buildPlazaXlsx(report: SellOutReport, measure: SellOutMeasure = 'cajas'): Promise<Buffer> {
-    const wb = new ExcelJS.Workbook();
-    wb.creator = 'Mega Dulces';
-    wb.created = new Date();
+  async buildPlazaXlsx(report: SellOutReport, measure: SellOutMeasure = 'cajas', unidad: SellOutUnidad = 'caja', opciones: OpcionesArchivo = {}): Promise<Buffer> {
+    const wb = this.libroNuevo();
+    this.hojaPlaza(wb, report, measure, unidad, opciones.neto);
+    return this.cerrarLibro(wb, measure, unidad, opciones);
+  }
+
+  private hojaPlaza(wb: ExcelJS.Workbook, report: SellOutReport, measure: SellOutMeasure, unidad: SellOutUnidad, neto = false): void {
     const ws = wb.addWorksheet('Sell Out', { views: [{ state: 'frozen', xSplit: 3, ySplit: 3 }] });
     const cols = report.columns;
-    const subs = this.subs(measure);
+    const subs = this.subs(measure, unidad, neto);
     const N = subs.length;
     const totalCols = 3 + cols.length * N + N; // código, descripción, uxc + N/plaza + N del TOTAL
 
     // Fila 1 — título "SELL OUT  <MES AÑO>  <MARCA>"
     ws.mergeCells(1, 1, 1, totalCols);
     const title = ws.getCell(1, 1);
-    title.value = `SELL OUT  ${this.plazaPeriodTitle(report)}  ${report.brand.nombre}`;
+    title.value = `SELL OUT  ${this.plazaPeriodTitle(report)}  ${report.brand.nombre}`
+      + (subs.some((s) => s.base) ? '  ·  en unidad del ERP' : '');
     title.font = { bold: true, size: 14 };
     title.alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(1).height = 24;
@@ -263,47 +509,18 @@ export class SellOutExportService {
       row.getCell(3).value = uxcCelda(prod);
       cols.forEach((c, i) => {
         const cell = prod.cells[c.key];
-        subs.forEach((s, k) => {
-          const cc = row.getCell(4 + i * N + k);
-          cc.value = s.pick(cell);
-          cc.numFmt = s.fmt;
-        });
+        subs.forEach((s, k) => this.celdaCantidad(row.getCell(4 + i * N + k), s, cell));
       });
-      subs.forEach((s, k) => {
-        const tc = row.getCell(totCol + k);
-        tc.value = s.pick(prod.total); tc.numFmt = s.fmt; tc.font = { bold: true };
-      });
+      subs.forEach((s, k) => this.celdaTotalFila(row.getCell(totCol + k), s, prod));
       row.eachCell((cell) => (cell.border = this.thin()));
     }
 
-    // Fila de totales
-    const totRow = ws.getRow(rowIdx);
-    ws.mergeCells(rowIdx, 1, rowIdx, 3);
-    totRow.getCell(1).value = 'TOTAL';
-    cols.forEach((c, i) => {
-      const t = report.column_totals[c.key];
-      subs.forEach((s, k) => {
-        const cc = totRow.getCell(4 + i * N + k);
-        cc.value = s.pick(t); cc.numFmt = s.fmt;
-      });
-    });
-    subs.forEach((s, k) => {
-      const gc = totRow.getCell(totCol + k);
-      gc.value = s.pick(report.grand_total); gc.numFmt = s.fmt;
-    });
-    totRow.eachCell((cell) => {
-      cell.font = { bold: true };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F0EC' } };
-      cell.border = this.thin();
-    });
+    this.filaTotales(ws, rowIdx, { cols, subs, N, totCol, totalCols, report });
 
     ws.getColumn(1).width = 10;
     ws.getColumn(2).width = 42;
     ws.getColumn(3).width = 6;
     for (let c = 4; c <= totalCols; c++) ws.getColumn(c).width = 14;
-
-    const buf = await wb.xlsx.writeBuffer();
-    return Buffer.from(buf as ArrayBuffer);
   }
 
   // ─────────── RR-PROMO — Incentivo de ruta (XLSX + PDF) ───────────
@@ -702,8 +919,8 @@ export class SellOutExportService {
 
   // ─────────── PDF ───────────
 
-  async buildPdf(report: SellOutReport, measure: SellOutMeasure = 'ambas'): Promise<Buffer> {
-    const html = this.buildHtml(report, measure);
+  async buildPdf(report: SellOutReport, measure: SellOutMeasure = 'ambas', unidad: SellOutUnidad = 'caja'): Promise<Buffer> {
+    const html = this.buildHtml(report, measure, unidad);
     const browser = await puppeteer.launch({
       headless: true,
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
@@ -726,7 +943,7 @@ export class SellOutExportService {
     }
   }
 
-  private buildHtml(report: SellOutReport, measure: SellOutMeasure = 'ambas'): string {
+  buildHtml(report: SellOutReport, measure: SellOutMeasure = 'ambas', unidad: SellOutUnidad = 'caja'): string {
     const esc = (s: any) =>
       String(s ?? '').replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m] as string));
     const money = (n: number) => n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
@@ -738,31 +955,51 @@ export class SellOutExportService {
     const showCajas = measure !== 'monto';
     const showMonto = measure !== 'cajas';
     const N = (showCajas ? 1 : 0) + (showMonto ? 1 : 0);
+    // `[MKT.61]` Unidad del ERP: la cantidad cruda con su rótulo (ver SellOutUnidad). Sólo si se
+    // muestra cantidad; con «Monto» sola no hay nada que rotular.
+    const enBase = unidad === 'base' && showCajas;
+    const qtyHead = enBase ? 'Unidad ERP' : 'Cajas';
+    const numU = (n: number) => n.toLocaleString('es-MX', { maximumFractionDigits: 2 });
+    const uTag = (u: string | null | undefined) => (u ? ` <span class="u">${esc(u)}</span>` : '');
     const groupTh = (label: string) =>
       N > 1 ? `<th colspan="2">${label}</th>` : `<th rowspan="2">${label}</th>`;
     const topHeads = cols.map((c) => groupTh(esc(this.colLabel(c)))).join('') + groupTh('TOTAL');
     const subHeads = N > 1
-      ? cols.map(() => `<th>Cajas</th><th class="m">Monto</th>`).join('') + `<th>Cajas</th><th class="m">Monto</th>`
+      ? cols.map(() => `<th>${qtyHead}</th><th class="m">Monto</th>`).join('') + `<th>${qtyHead}</th><th class="m">Monto</th>`
       : '';
-    /** Celdas de una fila para un par (cajas, monto), respetando la medida. */
-    const pairTds = (cell: SellOutCell | undefined, bold = false) => {
+    /**
+     * Celdas de una fila para un par (cantidad, monto), respetando la medida. `qty` = el texto de la
+     * cantidad ya resuelto (cajas, unidad del ERP con rótulo, o «—»).
+     */
+    const pairTds = (cell: SellOutCell | undefined, bold = false, qty?: string) => {
       const b = bold ? ' b' : '';
-      const c = showCajas ? `<td class="n${b}">${cell ? num(cell.cajas) : '·'}</td>` : '';
+      const c = showCajas ? `<td class="n${b}">${qty ?? (cell ? num(cell.cajas) : '·')}</td>` : '';
       const m = showMonto ? `<td class="n m${b}">${cell ? money(cell.monto) : '·'}</td>` : '';
       return c + m;
     };
+    /** La cantidad de una celda de datos en unidad del ERP. El rótulo va en la celda sólo si la fila mezcla. */
+    const qtyBase = (p: SellOutRow, cell: SellOutCell | undefined) =>
+      !cell ? '·' : cell.unit_mixta ? '—' : numU(cell.units ?? 0) + (p.base_label_mixto ? uTag(cell.unit) : ''); // `[MKT.65]`
+    /** El total de la fila en unidad del ERP: con el rótulo de la fila, o «—» si mezcla unidades. */
+    const totBase = (p: SellOutRow) =>
+      p.base_label_mixto ? '—' : numU(p.total.units ?? 0) + uTag(rotuloFila(p));
 
     const body = report.rows
       .map((p) => {
-        const cells = cols.map((c) => pairTds(p.cells[c.key])).join('');
-        return `<tr><td>${esc(p.sku)}</td><td class="d">${esc(p.nombre)}</td><td class="n">${esc(String(uxcCelda(p)))}</td>${cells}${pairTds(p.total, true)}</tr>`;
+        const cells = cols.map((c) => pairTds(p.cells[c.key], false, enBase ? qtyBase(p, p.cells[c.key]) : undefined)).join('');
+        return `<tr><td>${esc(p.sku)}</td><td class="d">${esc(p.nombre)}</td><td class="n">${esc(String(uxcCelda(p)))}</td>${cells}${pairTds(p.total, true, enBase ? totBase(p) : undefined)}</tr>`;
       })
       .join('');
 
+    // Los totales de columna, en cajas también con unidad del ERP (rotulados «cjs»).
+    const qtyTot = (t: SellOutCell | undefined) => (enBase ? num(t?.cajas ?? 0) + uTag('cjs') : undefined);
     const totCells = cols
-      .map((c) => pairTds(report.column_totals[c.key] ?? { cajas: 0, monto: 0 }))
+      .map((c) => {
+        const t = report.column_totals[c.key] ?? ({ cajas: 0, monto: 0 } as SellOutCell);
+        return pairTds(t, false, qtyTot(t));
+      })
       .join('');
-    const totRow = `<tr class="tot"><td colspan="3">TOTAL</td>${totCells}${pairTds(report.grand_total)}</tr>`;
+    const totRow = `<tr class="tot"><td colspan="3">${enBase ? 'TOTAL (en cajas)' : 'TOTAL'}</td>${totCells}${pairTds(report.grand_total, false, qtyTot(report.grand_total))}</tr>`;
 
     const period = this.periodLabel(report.period.from, report.period.to);
     const sucursales = report.coverage?.branches_with_data?.length ?? 0;
@@ -821,6 +1058,7 @@ export class SellOutExportService {
       tr.tot td{background:#f4f4f5}
       tbody tr:nth-child(even) td{background:#fafafa}
       .note{font-size:8px;color:#71717a;margin:10px 0 0;line-height:1.4}
+      .u{font-size:6px;color:#71717a;font-weight:400}
     </style></head><body>
       <div class="hd">
         <div class="brand">MEGA DULCES<small>Trade Marketing · Sell-Out</small></div>
@@ -836,6 +1074,7 @@ export class SellOutExportService {
         <tr>${idHead}${topHeads}</tr>
         <tr>${subHeads}</tr>
       </thead><tbody>${body}${totRow}</tbody></table>
+      ${enBase ? `<p class="note">${esc(NOTA_UNIDAD_ERP)}</p>` : ''}
       <p class="note">${esc(report.coverage.note)}</p>
     </body></html>`;
   }

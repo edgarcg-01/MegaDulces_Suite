@@ -36,11 +36,11 @@ export interface ClientePorSanear {
 /** Lo que una pasada del carril se propone hacer en UNA sucursal. */
 export interface PlanDePasada {
   sucursal: string;
-  /** `encendida` **y** con tope del día (D-A14). Sin las dos, el automático no corre. */
+  /** `[D-A16]` Encendida. El tope del día dejó de ser requisito: `null` es «sin tope», no «no corras». */
   puede_automatico: boolean;
   tope_dia: number | null;
   autorizados_hoy: number;
-  /** Lo que todavía cabe hoy: `tope − autorizados`, nunca negativo. */
+  /** `[D-A16]` Lo que todavía cabe hoy: `tope − autorizados`, nunca negativo. **Sin tope = todos los que mandan autorizar.** */
   cupo: number;
   /** Paso 1: los clientes cuyos centavos hay que cerrar en Kepler. */
   sanear: ClientePorSanear[];
@@ -65,7 +65,7 @@ export interface PlanDePasada {
 export interface CarrilDeSucursal {
   sucursal: string;
   encendida: boolean;
-  /** `null` = sin tope: la Suite autoriza **a mano**, el automático no corre (D-A14). */
+  /** `[D-A16]` `null` = SIN tope: el automático corre sin límite de cuántos al día. El freno son las condiciones 1-3. */
   tope_dia: number | null;
 }
 
@@ -106,8 +106,10 @@ export function planearPasada(b: BandejaAutorizacion, carril: CarrilDeSucursal):
     .sort((x, y) => y.pesos - x.pesos || x.cliente.localeCompare(y.cliente));
 
   // ── Paso 3: qué se autorizaría ──────────────────────────────────────────────────────────────────
-  // D-A14: encendida Y con tope. Encendida sola habilita autorizar A MANO, no el automático.
-  const segunCarril = carril.encendida && carril.tope_dia != null;
+  // `[D-A16]` Basta con que esté ENCENDIDA. Hasta el 2026-12-04 hacía falta además un tope del día (D-A14), y
+  // como `tope_dia` estaba NULL en las 9 sucursales eso significaba que el automático **no corría en ninguna**:
+  // 0 automáticas en 660 decisiones de 30 días. Edgar lo cambió: «no hay tope mientras haya saldo disponible».
+  const segunCarril = carril.encendida;
   const segunRegla = b.sucursales_automaticas.includes(sucursal);
   const desacuerdo = segunCarril === segunRegla ? null
     : `el interruptor dice ${segunCarril ? 'que SÍ' : 'que NO'} puede automático y la bandeja dice lo contrario`
@@ -116,13 +118,15 @@ export function planearPasada(b: BandejaAutorizacion, carril: CarrilDeSucursal):
   const puede = segunCarril && segunRegla;
   const tope = puede ? carril.tope_dia : null;
   const hoy = b.autorizados_hoy;
-  const cupo = tope == null ? 0 : Math.max(0, tope - hoy);
 
   // Lo más viejo primero: si el tope recorta, que recorte a los que acaban de llegar, no a los que
   // llevan esperando. `dias_esperando` puede ser null (fecha ilegible): ése va al final.
   const mandaAutorizar = vivos
     .filter((p) => p.resultado.decision === 'autorizar')
     .sort((x, y) => (y.dias_esperando ?? -1) - (x.dias_esperando ?? -1));
+  // Sin tope el cupo es «todos los que mandan autorizar», no infinito ni cero: así `cupo` sigue siendo un
+  // número publicable y el recorte de abajo es el mismo en los dos casos.
+  const cupo = tope == null ? mandaAutorizar.length : Math.max(0, tope - hoy);
   const autorizar = puede ? mandaAutorizar.slice(0, cupo) : [];
   const aplazados = puede ? mandaAutorizar.length - autorizar.length : 0;
 
@@ -131,12 +135,11 @@ export function planearPasada(b: BandejaAutorizacion, carril: CarrilDeSucursal):
   let motivo: string | null = null;
   if (!vivos.length) motivo = 'no hay pedidos esperando en esta sucursal';
   else if (desacuerdo) motivo = `no autorizo nada: ${desacuerdo}`;
-  else if (!sanear.length && !puede) {
-    motivo = carril.encendida
-      ? 'la sucursal autoriza a mano pero no tiene tope del día: el automático no corre (D-A14)'
-      : 'la autorización automática está apagada en esta sucursal';
-  } else if (!sanear.length && !mandaAutorizar.length) motivo = 'ningún pedido cumple todas las condiciones';
-  else if (!sanear.length && puede && cupo === 0) motivo = `ya se autorizaron ${hoy} hoy: es el tope del día`;
+  else if (!sanear.length && !puede) motivo = 'la autorización automática está apagada en esta sucursal';
+  else if (!sanear.length && !mandaAutorizar.length) motivo = 'ningún pedido cumple todas las condiciones';
+  // `[D-A16]` Sólo hay cupo agotado si hay un tope configurado; sin tope, `cupo === 0` significa que no había
+  // ninguno que mandara autorizar, y ése es el motivo de arriba.
+  else if (!sanear.length && puede && tope != null && cupo === 0) motivo = `ya se autorizaron ${hoy} hoy: es el tope del día`;
 
   return {
     sucursal,

@@ -8,6 +8,7 @@ import { Permission } from '../../core/constants/permissions';
  *   todo tipo de acreedor.
  * - **Cuadre y deuda** (`[CXP.7]`): el movimiento del periodo por proveedor, pólizas de la cuenta 201.
  * - **Cuentas por pagar**: el tablero de control de pagos.
+ * - **Anticipos** (`[PGP.118]`) y **Notas del SAT** (`[ECA.10]`): lo que baja la deuda y Kepler no tiene aplicado.
  *
  * ⛔ **NO entran a `PAGOS_TABS`, a propósito.** `[PGP.7]` (2026-10-24) dejó «Pagos» con las dos
  * pantallas del ciclo vivo —hacer el pago y comprobarlo— para que hacer un pago no cueste tres
@@ -44,6 +45,13 @@ export const DEUDA_PROVEEDORES_TABS: PageTab[] = [
     label: 'Anticipos',
     route: '/finanzas/anticipos',
     icon: 'pi pi-replay',
+    permission: Permission.FINANCE_PAYMENTS_VER,
+  },
+  {
+    // `[ECA.10.3]` Las notas de crédito timbradas en el SAT que Kepler no descontó: la factura sigue debiendo de más.
+    label: 'Notas del SAT',
+    route: '/finanzas/notas-sat',
+    icon: 'pi pi-file',
     permission: Permission.FINANCE_PAYMENTS_VER,
   },
 ];

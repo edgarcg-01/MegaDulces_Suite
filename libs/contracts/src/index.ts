@@ -130,9 +130,12 @@ export * from './http/supplier-agreements.contract';
 export * from './http/supplier-reviews.contract';
 // `[PQ.3.13]` Compras › Proveedores › Citas › Visitas por WhatsApp: horario de visitas, ejecutivo y ofertas de horarios.
 export * from './http/supplier-visits.contract';
+export * from './http/supplier-contacts.contract';
 // [GX.9] Egresos: etiqueta/serie por familia contable (150 activo · 511 compras · 6xx gastos · 702-764 financieros e impuestos).
 // Dato chico (4 entradas): no pega al bundle inicial.
 export * from './http/expense-family.contract';
+// [GZ.3b] El selector de sucursales del reporte de egresos, acotado por el alcance de quien pregunta.
+export * from './http/expense-sucursales.contract';
 // [IG.1] El hermano del lado ingreso: canales de venta (el canal vive en c6, no en la cuenta).
 export * from './http/route-kind.contract';
 export * from './http/sales-channel.contract';
@@ -143,6 +146,8 @@ export * from './http/cortes-sucursales.contract';
 export * from './http/tickets-sin-factura.contract';
 // [ECA.1] Estado de cuenta de acreedores: documento de Kepler con sus pagos casados (kdxe + kdxf).
 export * from './http/creditor-statements.contract';
+// [ECA.10] Notas de crédito del SAT que Kepler no descontó (anexo NS de ECA).
+export * from './http/sat-credit-notes.contract';
 // [PGP.1] A quién le falta cuenta de pago — la llave que destraba el Calendario de Pagos.
 export * from './http/cuentas-pago-faltantes.contract';
 // [PGP.154] El buscador de proveedores de Pago a proveedor: sólo los que existen en Kepler, con su clave.
@@ -169,6 +174,8 @@ export * from './http/warehouse-picking-kepler.contract';
 export * from './http/box-labels.contract';
 // [MCP.1] Mesa de Control de Preventa: pedido PD- de la Suite ligado a su documento de Kepler.
 export * from './http/warehouse-presale.contract';
+// [MCP.40.2.2] Cobrar la preventa en Kepler (la Suite escribe el ticket y su factura no fiscal).
+export * from './http/presale-kepler-ticket.contract';
 export * from './http/presale-picking.contract';
 export * from './http/presale-review.contract';
 export * from './http/pedido-etiqueta';

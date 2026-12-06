@@ -146,7 +146,7 @@ export interface EntradaAutorizacion {
     /** El interruptor de la sucursal (`kepler_push_switch`). */
     encendido: boolean;
     autorizados_hoy: number;
-    /** Tope del día. null = sin tope configurado. */
+    /** `[D-A16]` Tope del día, freno OPCIONAL. `null` = SIN tope (el automático corre igual), no «no corras». */
     tope_dia: number | null;
   };
 }
@@ -292,10 +292,24 @@ export function decidirAutorizacion(e: EntradaAutorizacion, p: ParametrosAutoriz
   else if (e.edad_datos_min > p.frescuraMaxMin) falla(5, `no pude verificar el saldo: la lectura es de hace ${Math.round(e.edad_datos_min)} min`);
 
   // 6 · el carril de la sucursal
+  //
+  // `[D-A16]` **Sin tope configurado ya NO frena el automático**, y eso REEMPLAZA a D-A14. Lo decidió Edgar el
+  // 2026-12-04, preguntado por el número que había que poner en la 06 y la 08: «no hay tope mientras haya saldo
+  // disponible». El freno de verdad no es una cuenta de pedidos al día: son las condiciones 1-3 (límite, lo
+  // comprometido y lo vencido), que ya no dejan pasar un pedido al que al cliente no le alcanza — y a CONTADO
+  // (D-A12) y al cubierto por su saldo a favor (D-A15) no les hace falta crédito. Un tope de pedidos frena
+  // además por el LADO EQUIVOCADO: corta pedidos sanos por llegar cuartos en el día, y no corta ninguno malo.
+  //
+  // El tope sigue existiendo como freno OPCIONAL: si alguien configura un número, se respeta. `null` pasa de
+  // significar «no corras» a significar «sin tope».
+  //
+  // Lo medido en prod ANTES del cambio (sólo lectura, 30 días, 2026-12-04): 660 decisiones con motivos y **0
+  // automáticas**; **17 pedidos fallaron SÓLO la condición 6** y pasan a autorizarse solos — 10 de la 01 (que sí
+  // tenía tope: 3 al día), 5 de la 06 y 2 de la 08; $291,501.45 con impuestos en 7 días, y **5 como máximo en un
+  // mismo día**. Ése es el alcance medido, no una estimación.
   if (!e.carril.encendido) falla(6, 'la autorización automática está apagada en esta sucursal');
-  // [D-A14] Sin tope = el interruptor encendido sólo para autorizar a mano desde la Suite; el automático no corre.
-  else if (e.carril.tope_dia == null) falla(6, 'en esta sucursal la Suite sólo autoriza a mano (sin tope del día)');
-  else if (e.carril.autorizados_hoy >= e.carril.tope_dia) falla(6, `ya se autorizaron ${e.carril.autorizados_hoy} hoy: es el tope del día`);
+  else if (e.carril.tope_dia != null && e.carril.autorizados_hoy >= e.carril.tope_dia)
+    falla(6, `ya se autorizaron ${e.carril.autorizados_hoy} hoy: es el tope del día`);
 
   // 7 · el pedido no es viejo
   const diasSinMov = dias(e.pedido.ultimo_movimiento ?? e.pedido.fecha, e.hoy);
@@ -405,14 +419,16 @@ export interface BandejaAutorizacion {
   /** Sucursales con la autorización automática encendida (`kepler_push_switch`, tipo `autorizacion`). */
   sucursales_encendidas: string[];
   /**
-   * `[GP.A.5e]` Las sucursales donde la regla **puede autorizar sola**: encendida **y** con tope del día (D-A14).
+   * `[GP.A.5e]` Las sucursales donde la regla **puede autorizar sola**. Desde `[D-A16]` (2026-12-04) es lo mismo
+   * que estar encendida: el tope del día dejó de ser requisito, así que se mantiene como campo propio sólo porque
+   * un freno futuro podría volver a separarlos, y la pantalla ya lo lee.
    *
-   * No es lo mismo que `sucursales_encendidas`, y confundirlas hacía que la pantalla afirmara algo falso. Medido en
-   * prod el 2026-12-03: 8 de 9 sucursales encendidas y **`tope_dia` NULL en las 9**, así que ninguna autoriza sola
-   * —0 automáticas de 550 decisiones en 10 días— y la bandeja igual rotulaba los pedidos «Pasaría solo».
+   * Historia, para que no se vuelva a atar al tope: hasta D-A14 autorizaba sola la que estuviera encendida **y**
+   * tuviera tope. Medido el 2026-12-03, 8 de 9 encendidas y `tope_dia` NULL en las 9: ninguna autorizaba sola —0
+   * automáticas de 550 decisiones en 10 días— y la bandeja igual rotulaba los pedidos «Pasaría solo».
    */
   sucursales_automaticas: string[];
-  /** `[GP.A.4b]` Cuántas autorizó SOLA la Suite hoy (bitácora `finance.order_authorizations`). Las de una persona no cuentan: el tope del día es del automático. */
+  /** `[GP.A.4b]` Cuántas autorizó SOLA la Suite hoy (bitácora `finance.order_authorizations`). Las de una persona no cuentan. Se sigue publicando aunque ya no haya tope (D-A16): es cómo se ve cuánto está haciendo sola. */
   autorizados_hoy: number;
 }
 

@@ -6,6 +6,7 @@ import {
   IncomingBatch,
   NormalizedPunch,
   clockDriftSeconds,
+  horaRelojFresca,
   deviceUsers,
   lastDateByCode,
   latestLocal,
@@ -194,7 +195,8 @@ export class HrAttendanceIngestService {
     }
     // `[RH.15.4]` El desfase del reloj AL ENTREGAR este lote, guardado en cada checada. En un reproceso el lote es viejo y
     // su hora ya no dice nada del reloj de ahora: se guarda null (no medido), no un número inventado.
-    const desfase = guardarLote ? clockDriftSeconds((batch.infoReloj || {}).horaReloj, new Date()) : null;
+    // `[RH.26.2]` Y en un lote EN VIVO tampoco: la hora que trae es la de la última lectura completa, de hace días.
+    const desfase = guardarLote ? clockDriftSeconds(horaRelojFresca(batch), new Date()) : null;
     await this.upsertEnrollments(trx, tenant, device.id, deviceUsers(batch.usuarios), rows);
     const reaparecidos = await this.flagReappearances(trx, tenant, device.id, rows);
     const aceptadas = await this.insertPunches(trx, tenant, device, source, rows, desfase);
@@ -458,7 +460,8 @@ export class HrAttendanceIngestService {
       seen_ip: batch.ip || undefined,
       record_count: typeof info.logCounts === 'number' ? info.logCounts : undefined,
       user_count: typeof info.userCounts === 'number' ? info.userCounts : undefined,
-      clock_drift_seconds: clockDriftSeconds(info.horaReloj, new Date()) ?? undefined,
+      // `[RH.26.2]` Sólo con hora fresca; sin ella se conserva el último desfase medido (undefined = no se toca).
+      clock_drift_seconds: clockDriftSeconds(horaRelojFresca(batch), new Date()) ?? undefined,
       agent_version: batch.agenteVersion || undefined,
       agent_host: batch.agenteHost || undefined,
     };

@@ -6,10 +6,14 @@ import type {
   HrCandidatosListaDto, HrCasilleroDto, HrDocumentoDto, HrDocumentoNuevo, HrDuplicadoGrupoDto, HrFusionResultadoDto, HrReingresoAlertaDto, HrTiempoPorEtapaDto,
   HrResumenReclutamientoDto,
 } from '@megadulces/contracts';
-import { HR_TALENT_SIN_CIUDAD } from '@megadulces/contracts';
+import type { HrConversacionBotDto, HrPsicometricasBody, HrPsicoTests } from '@megadulces/contracts';
+import {
+  HR_AVANCE_SIN_MINIMOS, HR_INTEGRITEST, HR_NO_APTO_PREFIJO, HR_STABILITEST, HR_TALENT_SIN_CIUDAD, hrDeclaroQueSi, hrDeclaroQueSiSql,
+} from '@megadulces/contracts';
+import { exigeMinimos, revisarAvance, type CandidatoParaAvance } from './logic/avance';
 import { ciudadDe, resumenReclutamiento, type FilaResumen } from './logic/resumen';
 import {
-  ETAPA_INICIAL, SQL_ES_POSTULACION, esApartado, esEtapaDestino, etapaDe, fusion, motivoValido, tieneCv,
+  ETAPA_INICIAL, SQL_ES_POSTULACION, SQL_TIENE_CV, esApartado, esEtapaDestino, etapaDe, fusion, motivoValido, tieneCv,
   type Apartado,
 } from './logic/etapas';
 import {
@@ -41,7 +45,11 @@ const T = 'talent.candidates';
 const COLS_FILA = `
   c.id, c.full_name, c.phone, c.phone_key, c.city_branch, c.position_interest, c.stage AS stage_raw,
   c.source, c.traffic_light, c.cv_url, c.documents, c.no_rehire, c.is_spam,
-  c.created_at, c.last_activity_at, c.deleted_at, c.deletion_reason`;
+  c.created_at, c.last_activity_at, c.deleted_at, c.deletion_reason,
+  c.rehire_note, c.relative_in_company, c.no_rehire_reason`;
+
+/** `[RH.28.1]` Cuántos mensajes del bot se traen de una vez (los últimos): una conversación normal son decenas. */
+const LIMITE_CONVERSACION = 400;
 
 interface FilaCruda {
   id: string; full_name: string | null; phone: string | null; phone_key: string | null;
@@ -62,7 +70,21 @@ function aFila(r: FilaCruda): HrCandidatoFilaDto {
     source: r.source, traffic_light: r.traffic_light, has_cv: tieneCv(r), no_rehire: r.no_rehire,
     is_spam: r.is_spam, created_at: iso(r.created_at) as string, last_activity_at: iso(r.last_activity_at),
     deleted_at: iso(r.deleted_at), deletion_reason: r.deletion_reason,
+    // `[RH.28.4]` y `[RH.28.6]` Los avisos, con la regla de Mega Talento (una sola, en contracts).
+    reingreso: hrDeclaroQueSi(r['rehire_note'] as string | null),
+    familiar: hrDeclaroQueSi(r['relative_in_company'] as string | null),
+    no_apto: !!r.no_rehire && String(r['no_rehire_reason'] ?? '').startsWith(HR_NO_APTO_PREFIJO),
   };
+}
+
+/** `[RH.28.2]` y `[RH.28.4]` Los filtros que se suman al apartado: sin CV, ya trabajó aquí, familiar en la empresa. */
+export type FiltroAviso = 'sin_cv' | 'reingreso' | 'familiar';
+export const FILTROS_AVISO: readonly FiltroAviso[] = ['sin_cv', 'reingreso', 'familiar'];
+
+/** El WHERE de un filtro de aviso (alias `c`). `sin_cv` usa el MISMO criterio que la etiqueta «Sin CV» de la fila. */
+export function sqlFiltroAviso(f: FiltroAviso): string {
+  if (f === 'sin_cv') return `NOT ${SQL_TIENE_CV}`;
+  return hrDeclaroQueSiSql(f === 'reingreso' ? 'c.rehire_note' : 'c.relative_in_company');
 }
 
 /** El WHERE de cada apartado (alias `c`). */
@@ -162,11 +184,14 @@ export class HrTalentCandidatesService {
     return todos.map((r) => r.city_branch).filter((t) => t.trim() && ciudadDe(t) === ciudad);
   }
 
-  async listar(f: { view?: string; stage?: string; branch?: string; city?: string; q?: string; limit?: number; offset?: number }): Promise<HrCandidatosListaDto> {
+  async listar(f: { view?: string; stage?: string; branch?: string; city?: string; q?: string; aviso?: string; limit?: number; offset?: number }): Promise<HrCandidatosListaDto> {
     const vista = f.view == null || f.view === '' ? 'postulados' : f.view;
     if (!esApartado(vista)) throw new BadRequestException('view: postulados, en_proceso, spam, no_recontratables o papelera.');
     const ap: Apartado = vista;
     if (f.stage && !esEtapaDestino(f.stage)) throw new BadRequestException('stage no es una etapa válida.');
+    const aviso = f.aviso ? String(f.aviso) : null;
+    if (aviso && !(FILTROS_AVISO as readonly string[]).includes(aviso)) throw new BadRequestException(`aviso: ${FILTROS_AVISO.join(', ')}.`);
+    // ⚠️ «Postulados» ya deja fuera a quien no tiene CV (salvo que tenga etapa): con «sin CV» se ven sólo esos.
     const limit = Math.min(Math.max(Number(f.limit) || 200, 1), 1000);
     const offset = Math.max(Number(f.offset) || 0, 0);
 
@@ -176,6 +201,7 @@ export class HrTalentCandidatesService {
       const base = () => {
         const q = trx(`${T} as c`);
         whereApartado(q, ap);
+        if (aviso) q.whereRaw(sqlFiltroAviso(aviso as FiltroAviso));
         if (f.branch) q.where('c.city_branch', f.branch);
         // `[RH.8.1]` Por ciudad del catálogo (o «sin ciudad»: vacía o no reconocida), con la regla del bot.
         if (ciudad) {
@@ -284,15 +310,28 @@ export class HrTalentCandidatesService {
    * movió, desde su alta. Si no tenía etapa (llegó por el bot), la que deja es Filtro Inicial —
    * misma regla de Mega Talento, para que la transición más común aparezca en el tiempo por etapa.
    */
-  async moverEtapa(id: string, stage: unknown): Promise<HrCandidatoFichaDto> {
+  async moverEtapa(id: string, stage: unknown, confirm = false): Promise<HrCandidatoFichaDto> {
     if (!esEtapaDestino(stage)) throw new BadRequestException('Etapa no válida.');
     await this.run(async (trx) => {
       const c = await this.tomar(trx, id);
       if (c.deleted_at) throw new ConflictException('Está en la papelera: restáuralo primero.');
       const desde = etapaDe(c.stage_raw);
       if (desde === stage && c.stage_raw === stage) throw new ConflictException('Ya está en esa etapa.');
+      // [RH.27.1] Avanzar sin lo mínimo se avisa y se confirma; confirmado, queda escrito quién lo decidió y por qué faltaba.
+      const paraAvance: CandidatoParaAvance = {
+        stage: c.stage_raw, cv_url: c.cv_url, documents: c.documents, position_interest: c.position_interest,
+        bot_state: (c['bot_state'] as string | null) ?? null, portal_data: (c['portal_data'] as Record<string, unknown> | null) ?? null,
+      };
+      const rev = exigeMinimos(c.stage_raw, stage) ? revisarAvance(paraAvance) : { ok: true, motivos: [] as string[] };
+      if (!rev.ok && !confirm) {
+        throw new ConflictException({
+          statusCode: 409, error: 'Conflict', code: HR_AVANCE_SIN_MINIMOS, motivos: rev.motivos,
+          message: `Le falta lo mínimo para avanzar: ${rev.motivos.join(' ')}`,
+        });
+      }
       const q = this.quien();
       await registrarCambioEtapa(trx, { candidateId: id, desde: c.stage_raw ?? ETAPA_INICIAL, hacia: stage, quienId: q.id, quienNombre: q.nombre });
+      if (!rev.ok) await this.nota(trx, id, `Avanzó de etapa sin cumplir lo mínimo (lo decidió ${q.nombre}): ${rev.motivos.join(' ')}`);
     });
     return this.ficha(id);
   }
@@ -334,6 +373,99 @@ export class HrTalentCandidatesService {
       await this.nota(trx, id, marcar ? `Marcado como NO RECONTRATABLE: ${motivo}` : `Se le quitó la marca de no recontratable.${motivo ? ` ${motivo}` : ''}`);
     });
     return this.ficha(id);
+  }
+
+  /**
+   * `[RH.28.6]` «No apto para el puesto» (David, 2026-11-24: DESCARTADO DEL TODO). En una sola transacción: pasa a
+   * Rechazado (con su paso en la bitácora de etapas), queda con la marca de no-vuelve-a-entrar (así, si se vuelve a
+   * postular, el aviso por teléfono lo cacha) y deja la nota con quién y por qué. El motivo es obligatorio.
+   */
+  async noApto(id: string, b: { reason?: string }): Promise<HrCandidatoFichaDto> {
+    const motivo = motivoValido(b?.reason);
+    if (!motivo) throw new BadRequestException('Escribe por qué no es apto: sin el motivo, nadie va a poder sostener esta decisión después.');
+    await this.run(async (trx) => {
+      const c = await this.tomar(trx, id);
+      if (c.deleted_at) throw new ConflictException('Está en la papelera: restáuralo primero.');
+      if (c.no_rehire && String(c['no_rehire_reason'] ?? '').startsWith(HR_NO_APTO_PREFIJO)) throw new ConflictException('Ya está marcado como no apto.');
+      const q = this.quien();
+      if (c.stage_raw !== 'rechazado') {
+        await registrarCambioEtapa(trx, { candidateId: id, desde: c.stage_raw ?? ETAPA_INICIAL, hacia: 'rechazado', quienId: q.id, quienNombre: q.nombre });
+      }
+      await trx(T).where({ id }).update({
+        no_rehire: true, no_rehire_reason: `${HR_NO_APTO_PREFIJO}${motivo}`.slice(0, 500), no_rehire_by: q.id, no_rehire_by_name: q.nombre,
+        no_rehire_at: trx.fn.now(), updated_at: trx.fn.now(),
+      });
+      await this.nota(trx, id, `NO APTO PARA EL PUESTO: ${motivo}`);
+    });
+    return this.ficha(id);
+  }
+
+  /**
+   * `[RH.28.5]` Las psicométricas que RH captura de los proveedores (IntegriTEST, StabiliTEST, HR Avatar), en
+   * `portal_data.psicoTests`: la misma llave de Mega Talento, así lo migrado se ve sin copiar nada. Lo que no viene
+   * no cambia; `null` borra esa prueba. Deja nota con lo que quedó.
+   */
+  async guardarPsicometricas(id: string, b: HrPsicometricasBody): Promise<HrCandidatoFichaDto> {
+    const cambios: Partial<HrPsicoTests> = {};
+    if (b?.integritest !== undefined) {
+      if (b.integritest !== null && !HR_INTEGRITEST.some((x) => x.key === b.integritest)) throw new BadRequestException('IntegriTEST: elige un resultado de la lista.');
+      cambios.integritest = b.integritest;
+    }
+    if (b?.stabilitest !== undefined) {
+      if (b.stabilitest !== null && !HR_STABILITEST.some((x) => x.key === b.stabilitest)) throw new BadRequestException('StabiliTEST: elige un resultado de la lista.');
+      cambios.stabilitest = b.stabilitest;
+    }
+    if (b?.hr_avatar !== undefined) {
+      const n = b.hr_avatar === null ? null : Number(b.hr_avatar);
+      if (n !== null && (!Number.isFinite(n) || n < 0 || n > 100)) throw new BadRequestException('HR Avatar: un número de 0 a 100.');
+      cambios.hrAvatar = n === null ? null : Math.round(n * 10) / 10;
+    }
+    if (!Object.keys(cambios).length) throw new BadRequestException('Nada que cambiar.');
+    await this.run(async (trx) => {
+      const c = await this.tomar(trx, id);
+      if (c.deleted_at) throw new ConflictException('Está en la papelera: restáuralo primero.');
+      const q = this.quien();
+      const pd = (c['portal_data'] && typeof c['portal_data'] === 'object' ? c['portal_data'] : {}) as Record<string, unknown>;
+      const antes = (pd['psicoTests'] && typeof pd['psicoTests'] === 'object' ? pd['psicoTests'] : {}) as HrPsicoTests;
+      const despues: HrPsicoTests = { ...antes, ...cambios, capturadoPor: q.nombre, capturadoEn: new Date().toISOString() };
+      // Sólo se toca esa llave: el resto de `portal_data` (cuestionario, solicitud) no se reescribe.
+      await trx(T).where({ id }).update({
+        portal_data: trx.raw(`jsonb_set(coalesce(portal_data, '{}'::jsonb), '{psicoTests}', ?::jsonb, true)`, [JSON.stringify(despues)]),
+        updated_at: trx.fn.now(),
+      });
+      const txt = (k: string, lista: ReadonlyArray<{ key: string; label: string }>, v: unknown) => `${k}: ${v ? lista.find((x) => x.key === v)?.label ?? v : '—'}`;
+      await this.nota(trx, id, `Psicométricas: ${[
+        txt('IntegriTEST', HR_INTEGRITEST, despues.integritest), txt('StabiliTEST', HR_STABILITEST, despues.stabilitest),
+        `HR Avatar: ${typeof despues.hrAvatar === 'number' ? despues.hrAvatar : '—'}`].join(' · ')}`);
+    });
+    return this.ficha(id);
+  }
+
+  /**
+   * `[RH.28.1]` La conversación del postulante con el bot de reclutamiento: `whatsapp.messages` del flujo
+   * `recruitment` con su teléfono (los últimos 10 dígitos, como `phone_key`: WhatsApp los guarda con 52/521). Los
+   * últimos `LIMITE_CONVERSACION`, del más viejo al más nuevo. Sin teléfono se DICE (no es «no escribió»).
+   */
+  async conversacion(id: string): Promise<HrConversacionBotDto> {
+    if (!/^[0-9a-f-]{36}$/i.test(String(id))) throw new NotFoundException('Candidato no encontrado.');
+    return this.run(async (trx) => {
+      const c = await trx(T).where({ id }).first('phone_key');
+      if (!c) throw new NotFoundException('Candidato no encontrado.');
+      const llave = String(c.phone_key ?? '').replace(/\D/g, '').slice(-10);
+      if (llave.length !== 10) return { mensajes: [], total: 0, limite: LIMITE_CONVERSACION, sin_telefono: true };
+      const deEl = (q: Knex.QueryBuilder) => q.where('m.flow', 'recruitment')
+        .whereRaw(`right(regexp_replace(coalesce(m.phone, ''), '\\D', '', 'g'), 10) = ?`, [llave]);
+      const [{ n }] = await deEl(trx('whatsapp.messages as m')).count<{ n: string }[]>('* as n');
+      const filas = await deEl(trx('whatsapp.messages as m')).orderBy('m.created_at', 'desc').orderBy('m.id', 'desc').limit(LIMITE_CONVERSACION)
+        .select('m.id', 'm.direction', 'm.type', 'm.body', 'm.created_at') as Array<{ id: string | number; direction: string; type: string | null; body: string | null; created_at: Date }>;
+      return {
+        mensajes: filas.reverse().map((m) => ({
+          id: String(m.id), direction: m.direction === 'out' ? 'out' as const : 'in' as const, type: m.type || 'text',
+          body: m.body, created_at: iso(m.created_at) as string,
+        })),
+        total: Number(n), limite: LIMITE_CONVERSACION, sin_telefono: false,
+      };
+    });
   }
 
   async marcarSpam(id: string, b: { mark?: boolean; reason?: string }): Promise<HrCandidatoFichaDto> {

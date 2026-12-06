@@ -23,7 +23,9 @@
  *      descarga del banco, y el mensaje al proveedor la lleva;
  *   8. ⛔ [PGP.208] descarga sin clave: no se inventa, se declara; con comprobante manda la del comprobante.
  */
+const fs = require('fs');
 const path = require('path');
+const MIG_PQ332 = path.join(__dirname, '../migrations-newdb/20261205092958_pq3_32_contactos_del_proveedor_por_papel.js');
 try { require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env'), quiet: true }); } catch { /* opcional */ }
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || `prueba-local-pgp194-${'x'.repeat(40)}`;
@@ -69,6 +71,10 @@ const esperaError = async (fn) => { try { await fn(); return null; } catch (e) {
       // 0. la migración, dos veces
       await migracion.up(trx);
       await migracion.up(trx);
+      // [PQ.3.32] Re-correr la de PGP.193 vuelve a crear su llave vieja (un contacto por proveedor). La de PQ.3.32 la cambió
+      // por (proveedor, papel): se re-corre también, en orden, como quedan en la base — si no, la prueba mide una base
+      // que no existe en ningún lado.
+      if (fs.existsSync(MIG_PQ332)) await require(MIG_PQ332).up(trx);
       const t0 = (await trx.raw(`SELECT c.relname, c.relrowsecurity AS rls FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'finance' AND c.relname IN ('supplier_collection_contacts', 'payment_notices') ORDER BY 1`)).rows;
       ok(t0.length === 2 && t0.every((x) => x.rls), `0. la migración corre dos veces y deja las dos tablas con RLS (${t0.map((x) => x.relname).join(', ')})`);
@@ -130,10 +136,20 @@ const esperaError = async (fn) => { try { await fn(); return null; } catch (e) {
       ok(a2.se_puede === false && /no está marcado pagado/.test(a2.motivo) && !!e2 && (await trx('finance.payment_notices').where({ allocation_id: pendiente.id })).length === 0,
         `2. ⛔ un pago pendiente no se avisa (${a2.motivo})`);
 
+      // [PQ.3.32.1] La tabla es el directorio de la ficha del proveedor, por papel: el aviso escribe SÓLO la cobranza.
+      // Un ejecutivo ya guardado del mismo proveedor no se toca (la llave es proveedor + papel).
+      const conPapel = (await trx.raw(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'finance'
+        AND table_name = 'supplier_collection_contacts' AND column_name = 'role') AS ok`)).rows[0].ok;
+      const deCobranza = conPapel ? { tenant_id: T, proveedor_code: PROV, role: 'cobranza' } : { tenant_id: T, proveedor_code: PROV };
+      if (conPapel) {
+        await trx('finance.supplier_collection_contacts').insert({ tenant_id: T, proveedor_code: PROV, role: 'ejecutivo', contact_name: 'Ejecutivo Prueba 194',
+          email: 'ventas@proveedor194.com', whatsapp: '523519999999', created_by: 'prueba_pgp194' });
+      }
+
       // 3. por WhatsApp
       const c3 = await s.crear(pagado.id, { canal: 'whatsapp', whatsapp: '351 123 4567', email: ' Cobranza@Proveedor194.COM ', nombre: 'Cobranza Prueba' }, 'prueba_pgp194');
       const avisos3 = await trx('finance.payment_notices').where({ allocation_id: pagado.id });
-      const ct3 = await trx('finance.supplier_collection_contacts').where({ tenant_id: T, proveedor_code: PROV }).first();
+      const ct3 = await trx('finance.supplier_collection_contacts').where(deCobranza).first();
       ok(avisos3.length === 1 && avisos3[0].canal === 'whatsapp' && avisos3[0].destino === '523511234567' && avisos3[0].created_by === 'prueba_pgp194',
         '3. ⭐ UNA fila de aviso, con canal, destino y quién');
       ok(ct3 && ct3.whatsapp === '523511234567' && ct3.email === 'cobranza@proveedor194.com' && ct3.contact_name === 'Cobranza Prueba', '3. el contacto de cobranza queda guardado, limpio');
@@ -144,10 +160,18 @@ const esperaError = async (fn) => { try { await fn(); return null; } catch (e) {
 
       // 4. un segundo aviso, por correo, sólo con correo
       await s.crear(pagado.id, { canal: 'correo', email: 'pagos@proveedor194.com' }, 'prueba_pgp194');
-      const ct4 = await trx('finance.supplier_collection_contacts').where({ tenant_id: T, proveedor_code: PROV }).first();
+      const ct4 = await trx('finance.supplier_collection_contacts').where(deCobranza).first();
       const a4 = await s.datos(pagado.id);
       ok(ct4.email === 'pagos@proveedor194.com' && ct4.whatsapp === '523511234567' && ct4.contact_name === 'Cobranza Prueba',
         '4. el contacto cambia el correo y conserva el WhatsApp y el nombre');
+      if (conPapel) {
+        const todos = await trx('finance.supplier_collection_contacts').where({ tenant_id: T, proveedor_code: PROV }).orderBy('role').select('role', 'contact_name', 'email', 'whatsapp');
+        ok(todos.length === 2 && todos[0].role === 'cobranza' && todos[1].role === 'ejecutivo' && todos[1].email === 'ventas@proveedor194.com'
+          && todos[1].whatsapp === '523519999999' && a4.contacto?.whatsapp === '523511234567',
+        '4. [PQ.3.32.1] el aviso escribe y lee SÓLO la cobranza: el ejecutivo del mismo proveedor queda intacto');
+      } else {
+        ok(true, '4. [PQ.3.32.1] sin el papel en esta base (migración 20261205092958 sin aplicar): NO MEDIDO aquí');
+      }
       ok(a4.avisos.length === 2 && a4.avisos[0].canal === 'correo' && a4.avisos[1].canal === 'whatsapp' && a4.contacto?.email === 'pagos@proveedor194.com',
         '4. el historial trae los dos avisos, el más nuevo primero, y el diálogo se llena con el contacto');
 
