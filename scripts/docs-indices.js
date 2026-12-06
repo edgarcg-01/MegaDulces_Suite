@@ -62,6 +62,16 @@ const DOCS = [
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_CAPA3_USUARIOS_E_INTERFACES_2026-12-01.md', niveles: 2, omitir: [] },
   // `[ICR.Z]` La brecha de decisiones del frente rápido nace con 40 KB (2026-12-01).
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_BRECHA_DECISIONES_2026-12-01.md', niveles: 2, omitir: [] },
+  // `[ICR.Z]` El plan de fiabilidad (opción C) pasó de 40 KB con los requisitos y su prueba (§13, 2026-12-03).
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PLAN_FIABILIDAD_Y_CAMBIOS_2026-12-03.md', niveles: 2, omitir: [] },
+  // `[ICR.Z]` «Todo en lo que fallamos» pasó de 40 KB con el cruce contra inventario-fisico.md (§10, 2026-12-04).
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_TODO_EN_LO_QUE_FALLAMOS_2026-12-04.md', niveles: 2, omitir: [] },
+  // `[ICR.13+13]` La especificación del 13+13 pasó de 40 KB con el avance de O6 (C0–C3, 2026-12-05). Nivel 3: casi todo
+  // el peso está en el §10, que lleva una subsección por objetivo.
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md', niveles: 3, omitir: [] },
+  // `[LE.R]` El registro de irregularidades pasó de 40 KB al agregar el análisis del egreso
+  // controlado de CAOS (§4.9) que pidió Edgar el 2026-12-06.
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_LE_ANEXO_REGISTRO_DE_IRREGULARIDADES_2026-12-06.md', niveles: 3, omitir: [] },
 ];
 
 const INICIO = '<!-- INDICE-AUTO:INICIO -->';
