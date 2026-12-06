@@ -277,6 +277,48 @@ export class PresaleControlService {
   }
 
   /**
+   * `[MCP.40.2.2]` El pedido para cobrar en Kepler: con el alcance de la mesa y el candado del pedido (serializa dos clics
+   * sobre el mismo pedido), su bloqueo de liga (cliente sin clave, de otra sucursal…) y su liga viva.
+   */
+  async pedidoParaCobrar(
+    trx: Knex.Transaction, orderId: string, query: Record<string, unknown> | undefined,
+  ): Promise<{ fila: Record<string, unknown>; bloqueo: PresaleLinkBlock | null; ligado: string | null }> {
+    const fila = await this.pedidoEnAlcance(trx, orderId, query, true);
+    const bloqueo = await this.bloqueo(trx, this.tenantCtx.requireTenantId(), fila);
+    return { fila, bloqueo, ligado: await this.ligaViva(trx, orderId) };
+  }
+
+  /**
+   * `[MCP.40.2.2]` Liga el ticket que la Suite ACABA de escribir en Kepler (D14). No pasa por los candidatos del ODS: el
+   * ticket todavía no se replica, y no hace falta adivinarlo — lo escribió la Suite con la marca de este pedido. Si el pedido
+   * ya tiene ese mismo documento (un reintento), no hace nada; si tiene otro, se detiene.
+   */
+  async ligarDesdeSuite(trx: Knex.Transaction, fila: Record<string, unknown>, folioDigital: string, userId: string): Promise<void> {
+    const folio = String(folioDigital ?? '').trim();
+    const partes = partesFolio(folio);
+    if (!partes) throw new BadRequestException(`folio_digital inválido: ${folio}`);
+    const viva = await this.ligaViva(trx, fila['id'] as string);
+    if (viva === folio) return;
+    if (viva) throw new ConflictException(`El pedido ya tiene ligado el documento ${viva}: no se liga ${folio}.`);
+    try {
+      await trx('commercial.order_kepler_documents').insert({
+        tenant_id: this.tenantCtx.requireTenantId(),
+        order_id: fila['id'] as string,
+        sucursal: partes.sucursal,
+        folio_digital: folio,
+        link_source: 'suite',
+        linked_by: userId,
+      });
+    } catch (e) {
+      if (/ux_okd_|duplicate key/i.test((e as Error).message)) {
+        throw new ConflictException('Ese documento o este pedido se acaban de ligar en otra pantalla.');
+      }
+      throw e;
+    }
+    this.logger.log(`[MCP.40] ${fila['code'] as string} ↔ ${folio} ligado al escribirlo la Suite, por ${userId}`);
+  }
+
+  /**
    * `[MCP.6]` Con el pedido ya entregado en su guía, la liga queda congelada: el cobro que registró
    * quien entregó es de ESE documento. Corregirla es devolución + NC en Kepler, no un cambio aquí.
    */

@@ -52,6 +52,10 @@ describe('[MCP.40.1.2] facturaDelTicket — contra la factura UD1201-0003461 de 
     });
   });
 
+  it('no hereda la marca del pedido: la c24 de la factura va vacía, como la de Kepler', () => {
+    expect(plan().cabecera.c24).toBe('');
+  });
+
   it('los renglones se ligan al ticket con el pendiente = la cantidad y el costo estándar', () => {
     expect(plan().renglones.map((r) => [r.renglon, r.columnas.c22, r.columnas.c23, r.columnas.c24, r.columnas.c31, r.columnas.c50])).toEqual([
       [1, '0004012', 1, 3, 3, 5],

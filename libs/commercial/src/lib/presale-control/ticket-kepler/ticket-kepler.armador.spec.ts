@@ -90,7 +90,7 @@ const CASOS: Caso[] = [
   },
   {
     ticket: '0004003 · IVA y granel en kg (con el peso que cobró Kepler)',
-    lineas: [{ sku: '17067', cantidad: 20.86, presentacion: 'KG', factor: 1, importe: 1221.77 }],
+    lineas: [{ sku: '17067', cantidad: 20.86, presentacion: 'KG', factor: 1, importe: 1221.77, pesoConfirmado: true }],
     fichas: new Map([['17067', ficha({ unidadBase: 'KG', iva: -16, ieps: 0, costoEstandar: 43.53, precioLista: 63.62, costoPromedio: 908.77 / 20.86, existencia: 12.3 })]]),
     cliente: cliente('10435'),
     captura: captura('0004003', 142, '11:44', '10C04'),
@@ -191,6 +191,24 @@ describe('[MCP.40.1.1] armarTicket — contra cinco tickets reales de la caja 4 
   });
 });
 
+describe('[MCP.40.2] el mismo producto en dos renglones', () => {
+  it('el segundo kárdex parte de la existencia que dejó el primero', () => {
+    const fichas = new Map<string, FichaTicket>([
+      ['83400|PZA', ficha({ unidadBase: 'PZA', costoEstandar: 5, precioLista: 6.75, costoPromedio: 5, existencia: 286 })],
+      ['83400|CJA', ficha({ unidadBase: 'PZA', costoEstandar: 5, costoPresentacion: 60, factorPresentacion: 12, precioLista: 6.5, costoPromedio: 5, existencia: 286 })],
+    ]);
+    const r = armarTicket({
+      lineas: [
+        { sku: '83400', cantidad: 3, presentacion: 'PZA', factor: 1, importe: 18.63 },
+        { sku: '83400', cantidad: 12, presentacion: 'CJA', factor: 12, importe: 74.52 },
+      ],
+      descuentoCanasta: 0,
+    }, fichas, cliente('10449'), captura('0004012', 143, '21:37', '61'));
+    if (!r.ok) throw new Error(r.motivos.join('; '));
+    expect(r.plan.kardex.map((k) => k.columnas.c17)).toEqual([286, 283]);
+  });
+});
+
 describe('[MCP.40.1.1] los impuestos van sobre el documento, por tasa', () => {
   it('reproduce el IVA del 0004003 y el IEPS del 0003999', () => {
     expect(impuestosDelDocumento([{ importe: 1221.77, iva: -16, ieps: 0 }])).toEqual({ iva: 168.52, ieps: 0 });
@@ -249,6 +267,17 @@ describe('[MCP.40.1.1] falla cerrada: lo que Kepler no habría escrito no se arm
   it('un importe que no se forma con un precio a dos decimales (0 de 13,692 en 30 días)', () => {
     const lineas = [{ sku: '83400', cantidad: 20, presentacion: 'PZA', factor: 1, importe: 124.27 }];
     expect(motivos(armar({ lineas })).join()).toMatch(/no se forma con un precio a dos decimales/);
+  });
+
+  it('D10: a granel (kg suelto) sin el peso real confirmado no se escribe; un bulto de 15 kg sí', () => {
+    const fichas = new Map([
+      ['17067', ficha({ unidadBase: 'KG', iva: -16, ieps: 0, costoEstandar: 43.53, precioLista: 63.62, costoPromedio: 43.56, existencia: 12.3 })],
+      ['83770', ficha({ unidadBase: 'KG', costoEstandar: 28.26, costoPresentacion: 423.95, factorPresentacion: 15, precioLista: 33.882, costoPromedio: 28.25, existencia: 1029 })],
+    ]);
+    const granel = armar({ fichas, lineas: [{ sku: '17067', cantidad: 22, presentacion: 'KG', factor: 1, importe: 1288.54 }] });
+    expect(motivos(granel).join()).toMatch(/17067: producto a granel \(kg\): falta confirmar el peso real/);
+    const bulto = armar({ fichas, lineas: [{ sku: '83770', cantidad: 15, presentacion: 'BTO', factor: 15, importe: 508.2 }] });
+    expect(bulto.ok).toBe(true);
   });
 
   it('una cantidad con más decimales de los que guarda Kepler', () => {

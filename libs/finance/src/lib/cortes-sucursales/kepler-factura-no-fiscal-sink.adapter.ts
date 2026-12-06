@@ -1,9 +1,10 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
-import { CAPTURISTA_SUITE, reservarFolioKepler, urlDeServidor, type Env } from '@megadulces/platform-core';
+import {
+  CAPTURISTA_SUITE, escribirFacturaNoFiscal, prepararFacturaNoFiscal, reservarFolioKepler, urlDeServidor, type Env,
+} from '@megadulces/platform-core';
 
-import { columnasKdc126, tablaPolizaDelMes } from '../shared/kepler-contable';
-import { clonarFila } from '../shared/kepler-filas';
+import { tablaPolizaDelMes } from '../shared/kepler-contable';
 import {
   planFacturaNoFiscal, type CatalogoUD12, type DireccionCliente, type PlanFacturaNoFiscal, type TicketParaConvertir,
 } from './factura-no-fiscal.armador';
@@ -148,41 +149,8 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
    * termine en ROLLBACK aquí.
    */
   protected async confirmar(c: PoolClient, w: EscrituraFacturaNoFiscal): Promise<void> {
-    const { plan } = w;
-    if (!TABLA_POLIZA.test(plan.tablaPoliza)) throw new Error(`Tabla de pólizas inválida: ${plan.tablaPoliza}`);
-    const llave = [w.sucursal, w.caja, w.ticket];
-
-    await c.query('INSERT INTO md.kdm1 SELECT * FROM _h');
-    await c.query('INSERT INTO md.kdm2 SELECT * FROM _l');
-
-    // El ticket se cierra sólo si sigue como se leyó: si no, alguien lo convirtió y no se escribe nada.
-    const e = plan.cierreTicket.esperado;
-    const t = await c.query(
-      `UPDATE md.kdm1 SET c42 = 0, c43 = 'F' WHERE ${DEL_TICKET} AND btrim(c43) = $4 AND round(c42::numeric, 2) = $5::numeric`,
-      [...llave, e.c43, e.c42]);
-    if (t.rowCount !== 1) throw new Error(`El ticket ${w.caja}-${w.ticket} de ${w.sucursal} ya no está como se leyó: alguien lo convirtió`);
-    for (const r of plan.cierreTicket.renglones) {
-      const u = await c.query(
-        `UPDATE md.kdm2 SET c24 = 0 WHERE ${DEL_TICKET} AND c7 = $4::numeric AND c24 = $5::numeric`, [...llave, r.renglon, r.esperado_c24]);
-      if (u.rowCount !== 1) throw new Error(`El renglón ${r.renglon} del ticket ${w.caja}-${w.ticket} ya no está pendiente`);
-    }
-
-    await c.query(`INSERT INTO md.${plan.tablaPoliza} SELECT * FROM _p`);
-    // El número de póliza se leyó como MAX+1: si otro documento lo tomó mientras tanto, no se escribe.
-    const ajenas = (await c.query(
-      `SELECT count(*)::int n FROM md.${plan.tablaPoliza}
-        WHERE c8 = 'D' AND c1 = $1::numeric AND NOT (btrim(c15) = 'U' AND btrim(c16) = 'D' AND btrim(c17::text) = '12' AND btrim(c19) = $2)`,
-      [w.poliza, w.folio])).rows[0].n;
-    if (ajenas) throw new Error(`Otro documento tomó la póliza ${w.poliza} en ${plan.tablaPoliza}`);
-
-    const k = columnasKdc126(Number(String(plan.poliza.fecha).slice(5, 7)));
-    for (const m of plan.kdc126) {
-      const r = await c.query(
-        `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
-                              ${k.abono[0]} = ${k.abono[0]} + $2, ${k.abono[1]} = ${k.abono[1]} + $2
-          WHERE btrim(c1) = $3`, [m.cargo, m.abono, m.cuenta]);
-      if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (kdc126) trae ${r.rowCount} filas en ${w.sucursal}: se esperaba una`);
-    }
+    // `[MCP.40.2]` La escritura (factura, cierre del ticket, póliza y kdc126) vive en platform-core; aquí se confirma.
+    await escribirFacturaNoFiscal(c, { sucursal: w.sucursal, caja: w.caja, ticket: w.ticket, folio: w.folio, poliza: w.poliza, plan: w.plan });
     await c.query('COMMIT');
   }
 
@@ -296,30 +264,11 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
       if (!r.ok) return await this.deshacer(c, rechazo(r.motivo));
       const plan = r.plan;
 
-      // ── El clon en tablas temporales ───────────────────────────────────────────────────────
-      await c.query('CREATE TEMP TABLE _h (LIKE md.kdm1) ON COMMIT DROP');
-      await c.query(`CREATE TEMP TABLE _h0 ON COMMIT DROP AS SELECT * FROM md.kdm1 WHERE ${DEL_TICKET}`, llave);
-      await clonarFila(c, '_h0', '_h', plan.cabecera);
-      await c.query('CREATE TEMP TABLE _l (LIKE md.kdm2) ON COMMIT DROP');
-      for (const p of plan.renglones) {
-        await c.query(`CREATE TEMP TABLE _l0 ON COMMIT DROP AS SELECT * FROM md.kdm2 WHERE ${DEL_TICKET} AND c7 = $4::numeric`, [...llave, p.renglon]);
-        await clonarFila(c, '_l0', '_l', p.columnas);
-        await c.query('DROP TABLE _l0');
-      }
-
-      // ── La póliza: número MAX+1 del mes y tipo; la fila base, un renglón de póliza U de ese mes ─
+      // ── El clon y la póliza en tablas temporales (`[MCP.40.2]`: el mismo código, mudado a platform-core) ─────────
+      const prep = await prepararFacturaNoFiscal(c, { sucursal: e.sucursal, caja: e.caja, ticket: e.folio, plan, fuente: { en: 'md' } });
+      if (!prep.ok) return await this.deshacer(c, rechazo(prep.motivo));
+      const poliza = prep.poliza;
       const tabla = plan.tablaPoliza;
-      if (!TABLA_POLIZA.test(tabla)) return await this.deshacer(c, rechazo(`Tabla de pólizas inválida: ${tabla}`));
-      const existe = (await c.query('SELECT to_regclass($1) IS NOT NULL AS ok', [`md.${tabla}`])).rows[0].ok;
-      if (!existe) return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}) no tiene la tabla de pólizas del mes (${tabla})`));
-      await c.query(
-        `CREATE TEMP TABLE _p0 ON COMMIT DROP AS SELECT * FROM md.${tabla}
-          WHERE c8 = 'D' AND btrim(c15) = 'U' AND btrim(c16) = 'D' ORDER BY (btrim(c17::text) = '12') DESC LIMIT 1`);
-      const base = (await c.query('SELECT count(*)::int n FROM _p0')).rows[0].n;
-      if (base !== 1) return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}) no tiene ninguna póliza de diario de ventas en ${tabla} para tomarla de base`));
-      const poliza = Number((await c.query(`SELECT coalesce(max(c1), 0)::int + 1 AS n FROM md.${tabla} WHERE c8 = 'D'`)).rows[0].n);
-      await c.query(`CREATE TEMP TABLE _p (LIKE md.${tabla}) ON COMMIT DROP`);
-      for (const renglon of plan.poliza.renglones) await clonarFila(c, '_p0', '_p', { ...renglon, c1: poliza });
 
       await this.confirmar(c, { sucursal: e.sucursal, caja: e.caja, ticket: e.folio, folio: f.valor.folio, poliza, plan });
       return {

@@ -62,6 +62,11 @@ export interface LineaPedidoTicket {
   factor: number | null;
   /** `line_total`: lo que paga el cliente, con impuestos. */
   importe: number;
+  /**
+   * D10: a granel (vendido suelto en kg, factor 1) el peso real se confirma antes de cobrar (02927: el pedido decía 22 kg y
+   * se pesaron 20.86). Sin confirmar, no se escribe. Un bulto de 15 kg no es granel: su peso es el factor.
+   */
+  pesoConfirmado?: boolean;
 }
 
 /** La ficha y el saldo del producto en el servidor de la sucursal, ya leídos por quien escribe. */
@@ -228,6 +233,9 @@ function resolverRenglon(l: LineaPedidoTicket, n: number, fichas: ReadonlyMap<st
   } else if (Math.abs(f.factorPresentacion - factor) > 1e-9) {
     return `${sku}: la presentación ${presentacion} trae factor ${factor} en el pedido y ${f.factorPresentacion} en la ficha`;
   }
+  if (presentacion === 'KG' && factor === 1 && !l.pesoConfirmado) {
+    return `${sku}: producto a granel (kg): falta confirmar el peso real antes de cobrar`;
+  }
   const importe = pesos(centavos(l.importe));
   const precio = redondear2(importe / l.cantidad);
   if (pesos(centavos(l.cantidad * precio)) !== importe) {
@@ -273,7 +281,12 @@ export function armarTicket(
     c80: texto(captura.apertura), c83: texto(total), c97: `${texto(total)}|0`,
   };
 
+  // `kdij.c17` es la existencia ANTES de cada movimiento: si el mismo producto va en dos renglones, el segundo parte de
+  // lo que dejó el primero.
+  const salido = new Map<string, number>();
   const filas = renglones.map((r) => {
+    const existenciaAntes = r.ficha.existencia - (salido.get(r.sku) ?? 0);
+    salido.set(r.sku, (salido.get(r.sku) ?? 0) + r.cantidad);
     const sinIva = pesos(Math.round(centavos(r.importe) / (1 + Math.abs(r.ficha.iva) / 100)));
     const precioPres = redondear2(r.precio * r.factor);
     return {
@@ -287,7 +300,7 @@ export function armarTicket(
       } as Record<string, Valor> },
       kardex: { renglon: r.n, columnas: {
         c3: r.sku, c8: folio, c9: r.n, c10: fecha, c11: r.cantidad, c12: r.ficha.unidadBase.trim(),
-        c13: r.costo, c14: sinIva, c15: clave, c16: vendedor, c17: r.ficha.existencia,
+        c13: r.costo, c14: sinIva, c15: clave, c16: vendedor, c17: existenciaAntes,
         c21: r.costo, c22: sinIva, c29: String(r.n)[0],
       } as Record<string, Valor> },
       salida: { sku: r.sku, cantidad: r.cantidad, importe: r.costo, fecha },
