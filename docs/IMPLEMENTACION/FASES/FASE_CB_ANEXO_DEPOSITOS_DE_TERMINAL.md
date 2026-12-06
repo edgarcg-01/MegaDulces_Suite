@@ -149,7 +149,9 @@ silencioso (la lección de `[CB.62.45]`).
    «Caja k-f» en 1,542 de 1,542) trae la venta con tarjeta: `c16` es **crédito** y `c17` es **débito** —cada clase
    casa sólo con su columna, y el placebo con otra tienda da 0, así que el significado está probado (el importer
    viejo llamaba «transferencia» a `c17`: era falso)—. Pero el depósito iguala al arqueo de un día, o de una racha de
-   días, **sólo en 12 a 16 %**: el lote de la terminal no cierra a la medianoche.
+   días, **sólo en 12 a 16 %**. ⚠️ Corregido abajo («Ingeniería inversa»): la causa no es el lote, que no arrastra
+   ventas de un día al otro, sino que el cajero escoge mal crédito o débito y, en 7 de cada 10 días, registra mal el
+   monto o la forma de pago.
 5. **Y la caja que elige la persona es arbitraria.** Aplica el depósito de toda la tienda a **una** caja cualquiera
    del día (por tamaño: la mayor 289 veces, la segunda 263, la tercera 125); sólo en 5 de 335 cortes la tarjeta
    aplicada coincide con la tarjeta de esa caja en el arqueo. **Hoy el saldo de un corte por caja no dice si esa caja
@@ -158,6 +160,32 @@ silencioso (la lección de `[CB.62.45]`).
 **Lo que esto decide.** Copiar la elección humana no es posible —su caja es arbitraria y su día sale de un papel que
 la Suite no ve—, y **aplicar por convención sería afirmar en Kepler algo que nadie midió**: que el depósito del lunes
 pagó el corte del domingo cuando quizá fue el del viernes. Por eso C1 no se abre hasta medir el detalle de liquidaciones del banco (DDT5 = a, `CB.101.5`).
+
+#### Ingeniería inversa (2026-12-06, a pregunta de Edgar): el día se prueba en uno de cada cinco depósitos, no en todos
+
+Edgar preguntó si el día de venta se puede deducir sin el banco. Se probó sobre los mismos datos de noviembre, con el
+día que la tienda escribe en su cobro como testigo y dos placebos (otra sucursal; el día anterior):
+
+| Lo que se probó | Resultado |
+|---|---|
+| El depósito contra el arqueo de su clase (`c16` crédito, `c17` débito), el día de la tienda | iguala a ≤ $1 en **8 %**; placebos 0–0.2 % |
+| Crédito y débito **sumados** (`c16 + c17`), por sucursal y día de la tienda | iguala a ≤ $1 en **38.5 %** (a ≤ 1 %: 51.6 %); placebos 0 %. **El cajero escoge mal crédito o débito en el POS, pero el total de tarjeta del día muchas veces está bien** |
+| Sin saber el día: la combinación de depósitos de los 5 días siguientes (a lo más uno por terminal y clase) que suma **al centavo** el `c16 + c17` de cada día | **una sola** combinación en 79 de 268 días (29.5 %), y el placebo con otra sucursal no inventa ninguna. Cubre **166 de 743 depósitos (22 %, ≈ $0.85 M)** y coincide con el día de la tienda en 123 de 131 (94 %); de los 8 desacuerdos, 6 son errores evidentes de la tienda (un día de venta igual o posterior al depósito, o a 25 días) |
+| Lo mismo con tolerancia de $1 | sube a 38 % de los días, pero baja a 79 % contra la tienda y el placebo inventa 3: no sirve |
+| ¿Las otras formas de pago del arqueo (`c19`, `c20`) esconden tarjeta? | no: sumarlas baja la cobertura (`c18` está vacía) |
+| ¿Lo que no cuadra se arrastra al día siguiente (el lote cierra antes de la última venta)? | no: sólo 2 de 116 pares de días seguidos cuadran sumados (placebo 0) |
+
+**Lo que dice.** En 7 de cada 10 días el total de tarjeta del POS no iguala lo que depositó el banco (mediana de la
+brecha ≈ $1,900, hacia los dos lados), y no es el lote: es cómo se registra el cobro en la caja (el monto o la forma
+de pago). Eso no se recupera con datos, así que la ingeniería inversa **no reemplaza** el detalle del banco (DDT5 =
+a). Pero da dos cosas:
+
+1. **Un día probado por dos testigos independientes** —el banco y el POS, al centavo— para ~22 % de los depósitos.
+   Ésos se podrían escribir sin convención alguna, repartiendo el depósito entre las cajas del día según la tarjeta
+   que cobró cada una (al centavo: lo que hoy la tienda no hace). Es DDT6 (§5).
+2. **Un hallazgo para Cortes/Sucursales**: en esos 7 de cada 10 días la tarjeta del arqueo no es la del banco, así
+   que el efectivo esperado de la caja está corrido por la misma cantidad; parte de los faltantes y sobrantes de caja
+   puede ser tarjeta mal registrada. Y la división crédito/débito del POS no sirve para nada que pida exactitud.
 
 ### 2.3 Los candados: la Suite cede ante un hecho, y después del encendido nadie más escribe
 
@@ -207,6 +235,7 @@ Mientras las tiendas sigan tecleando, puede haber dos cobros del mismo depósito
 | CB.101.3 | **¿El `U-A-5` lleva CFDI o complemento?** | ✅ 2026-12-06 | **no**: 0 de 695 con ficha; `kdfe33m1` sólo tiene `U-A-7`/`U-A-21` y `kdfe33pagm1` sólo `UA0701`, en las 8 sucursales. DDT4 sin objeto |
 | CB.101.4 | **La regla del corte** (§2.2) | ⚠️ refutada · DDT5 = (a) → `CB.101.5` | la candidata da 0.6–15 % el mismo día; la mejor, 60.7 % (= el día anterior, el placebo igual); por caja, 25 %. El día de venta lo sabe sólo la tienda (lo escribe en el concepto: 97.6 %) |
 | CB.101.5 | **El detalle de liquidaciones del banco** (DDT5 = a, §5.1): de cada abono de terminal, qué días de venta liquida | ⚠️ espera a Tesorería (el pedido a BBVA y Banorte) | noviembre: ≥ 98 % de los 743 abonos ligados a su(s) día(s) de venta al centavo; control independiente: ese día contra el que la tienda escribe en el concepto de su cobro (lo saca del comprobante de la terminal). Si no llega, se declara cuánto y DDT5 vuelve a Edgar |
+| CB.101.6 | **Ingeniería inversa del día de venta** (§2.2, a pregunta de Edgar): banco contra arqueo `c16 + c17` | ✅ 2026-12-06 | día probado al centavo y con solución única para 166 de 743 depósitos (22 %); 94 % contra el día de la tienda (6 de los 8 desacuerdos, errores de la tienda); placebo 0. El resto no se recupera: el POS registra mal la tarjeta en 7 de cada 10 días |
 
 ⛔ Sin importer: todo se lee del ODS y de la descarga. Unidad: pesos con impuestos (el depósito es lo que la tienda
 cobró con tarjeta; lo que se guarda conserva la base de Kepler).
@@ -243,6 +272,7 @@ revisión del plan» al final de este documento.
 | **DDT3** | **Dueño y fecha de cierre** del frente | Edgar | — | ⬜ |
 | DDT4 | Si `CB.101.3` muestra que el `U-A-5` sí lleva complemento: ¿se escribe y se timbra por el camino de Kepler, como `[CC.33]`? | Edgar, sólo si aplica | — | ✅ **sin objeto**: el `U-A-5` no lleva CFDI (`CB.101.3`) |
 | **DDT5** | **¿Con qué se decide a qué corte va cada depósito?** Ni el banco ni el arqueo del POS dicen de qué día de venta es (`CB.101.4`); sólo la tienda lo sabe, por el comprobante de la terminal. Tres caminos: **(a)** pedir al banco el detalle de liquidaciones de cada terminal (BBVA y Banorte), que suele decir qué días de venta liquida cada abono — ⚠️ NO MEDIDO: no se sabe si nuestras cuentas lo tienen ni en qué formato; si existe, la regla deja de adivinar y el frente queda como se planeó · **(b)** convención: el corte con saldo más reciente hacia atrás — cubre el 100 % y coincide con el día de la tienda en el 61 %; el cobro se escribe solo, pero la aplicación afirma en Kepler un día que nadie midió, y el motor de comisiones pierde el día de venta (escribiría «CARGO») · **(c)** la Suite arma el cobro y la tienda sólo dice el día, con un toque y sin teclear en Kepler: conserva el dato que sólo ella tiene | Edgar (pedido al banco; qué afirma Kepler de cada corte) | **(a)**, porque es la única que trae un hecho; mientras llega, nada se escribe. Si el banco no lo da, **(c)** antes que (b) | ✅ **(a)**, Edgar, 2026-12-06: lo pide Tesorería (§5.1) y se mide en `CB.101.5`. Si el banco no trae el día de venta, vuelve a Edgar entre (c) y (b) |
+| **DDT6** | **¿Se escribe ya, antes del detalle del banco, lo que el banco y el arqueo prueban al centavo** (~22 % de los depósitos, `CB.101.6`)? El día no sale de una convención sino de dos testigos independientes, y el depósito se reparte entre las cajas del día según la tarjeta de cada una | Edgar (qué afirma Kepler; abre C1 por un subconjunto) | **Sí**: abre C1 con lo que ya está probado, y el detector se reusa tal cual cuando llegue el archivo del banco. Antes de escribir, el ensayo con `ROLLBACK` lo verifica y los 2 desacuerdos dudosos se revisan a mano | ⬜ |
 | — | Reusar el escritor de `[CC.33]`, el detector de terminales de `[CB.62.33]` y la tolerancia de `[CB.62.45]`; concepto uniforme; oyente en vez de reloj | Claude (diseño y proceso) | Decidido aquí, por ADR-056 | ✅ |
 
 ### 5.1 El pedido al banco (DDT5 = a, Edgar, 2026-12-06)
@@ -281,7 +311,7 @@ saca del comprobante de la terminal). Si no llega al 98 %, se declara cuánto y 
 | **Dos cobros del mismo depósito** (tienda + Suite): el corte queda sobrecobrado | Claude | La tienda sigue tecleando | El candado de §2.3 y DDT1 |
 | **Falta una tabla en la huella**: el cobro existe y un saldo de Kepler no se movió | Claude | Kepler no tiene disparadores | `CB.101.1` y la verificación del efecto en `CB.103` |
 | **El corte todavía no existe** (6 de 690 en noviembre) | — | La tienda no ha cerrado su corte | Se queda detenido con su motivo y se reintenta con `next_at`; nunca se escribe contra otro corte |
-| ⛔ **El día de venta de cada depósito no está en ningún dato de la Suite** | Tesorería (el pedido al banco, DDT5 = a) | El banco no lo publica en la descarga, el lote de la terminal no cierra a la medianoche y la tienda lo saca de su comprobante | `CB.101.5`; hasta entonces no se escribe |
+| ⛔ **El día de venta de cada depósito no está en ningún dato de la Suite** | Tesorería (el pedido al banco, DDT5 = a) | El banco no lo publica en la descarga, el POS registra mal la tarjeta en 7 de cada 10 días (`CB.101.6`) y la tienda lo saca de su comprobante | `CB.101.5`; hasta entonces no se escribe |
 | **Un depósito que cubre varios cortes** (fines de semana, hasta 3) | Claude | La terminal liquida días juntos, y un día llega partido en varios depósitos | Sale con el detalle del banco (`CB.101.5`) |
 | **El escritor de cobros de `[CC.33]` no mueve `kdc126`** (`[CC.36]`) | Claude | Se armó antes de que `kdc126` se decodificara en pagos y traspasos | Se arregla al generalizarlo (`CB.102.1`). ⛔ Mientras tanto **no se enciende** `KEPLER_COBRO_ESCRITURA`: cada cobro dejaría los acumulados de la `102` y la `115` cortos por su importe |
 | **El saldo de un corte por caja no dice si esa caja cuadró** | Cortes/Sucursales | La tienda aplica la tarjeta de toda la tienda a una caja cualquiera (5 de 335 coinciden con el arqueo) | Hallazgo para el anexo FB de Cortes/Sucursales; no lo arregla este frente |
@@ -310,6 +340,7 @@ saca del comprobante de la terminal). Si no llega al 98 %, se declara cuánto y 
 | 2026-12-06 | C0 medido (`CB.101`): 679 depósitos, 635 con `U-A-5` tecleado, uno por depósito, 92.4 % a un solo corte, el corte ya existe en el 99.1 %. Se encuentra el escritor de cobros de `[CC.33]` para reusarlo | Claude |
 | 2026-12-06 | Edgar: *«empújalo e inícialo»*. Se empuja el anexo y se mide el resto de C0. **Universo corregido a 743** (el `LIKE` del primer corte no veía Banorte ni AMEX). ✅ `CB.101.1` la huella (incluye `kdc126`, que el escritor de `[CC.33]` no mueve: `[CC.36]`) · ✅ `CB.101.2` una caja y una cuenta por terminal · ✅ `CB.101.3` sin CFDI, DDT4 sin objeto · ⛔ `CB.101.4` refutada: el día de venta sólo lo sabe la tienda. Se plantea DDT5 y C1 se detiene. De paso: `kdpv_folio_caja.c16/c17` son crédito y débito (el importer viejo decía «transferencia»), y la caja que elige la tienda es arbitraria | Claude |
 | 2026-12-06 | Edgar decide **DDT5 = (a)**: pedir al banco (BBVA y Banorte) el detalle de liquidaciones de cada terminal. Se abre `CB.101.5` y C1 sigue detenido hasta medirlo; el pedido para Tesorería, en §5.1. Si el banco no trae el día de venta, DDT5 vuelve a Edgar entre (c) y (b) | Edgar · Claude |
+| 2026-12-06 | Edgar pregunta si el día se puede sacar por ingeniería inversa. Medido (`CB.101.6`): el banco y el arqueo (crédito + débito sumados) prueban el día al centavo, con una sola solución, en 22 % de los depósitos (94 % contra la tienda; placebo 0). El resto no se recupera: el POS registra mal la tarjeta en 7 de cada 10 días, y no es el lote. Se corrige la causa del punto 4 de §2.2 y se plantea DDT6 | Edgar · Claude |
 
 ---
 
