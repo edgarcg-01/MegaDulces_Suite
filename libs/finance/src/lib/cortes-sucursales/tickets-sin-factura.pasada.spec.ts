@@ -217,6 +217,16 @@ describe('[CSU.43] los tickets marcados: la regla de «Validar» y de «Converti
     expect(r.veredictos[1]).toEqual({ caja: 1, folio: '0020448', documento: 'UD1001-0020448', total: 52.13, listo: true, reintento: false, motivo: null });
   });
 
+  it('encola únicamente los tickets listos del corte elegido y explica los otros', () => {
+    const corte = { clave: 'historico:1:2026-04-26:25', caja: 1, fecha: '2026-04-26', apertura: '25', folio: null };
+    const dia = delDia().map((x) => ({ ...x, t: { ...x.t,
+      corte: x.t.folio === '0020448' ? corte : { ...corte, clave: 'historico:1:2026-04-26:26', apertura: '26' },
+    } }));
+    const r = evaluarSeleccion([el('0020448'), el('0020449')], dia, sinBitacora, '03', corte.clave);
+    expect(r.listos.map((x) => x.t.folio)).toEqual(['0020448']);
+    expect(r.veredictos[1]).toMatchObject({ listo: false, motivo: 'El ticket no pertenece al corte seleccionado' });
+  });
+
   it('el que no se convierte dice por qué: el producto sin costo estándar, por su clave; el que no cuadra, que se revisa', () => {
     const [sc, nc] = evaluarSeleccion([el('0033139'), el('0033140')], delDia(), sinBitacora, '03').veredictos;
     expect(sc.motivo).toBe('Kepler no tiene costo estándar del producto 40216 en la ficha de esta sucursal');

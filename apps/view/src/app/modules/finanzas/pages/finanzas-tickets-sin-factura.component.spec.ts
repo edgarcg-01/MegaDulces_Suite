@@ -23,16 +23,17 @@ const ESTADO: TicketsSinFacturaDto = {
     { fecha: '2026-03-13', por_clase: { convertible: { tickets: 765, importe: 163883.93 } }, conversion: {} },
   ],
 };
+const CORTE = { clave: 'historico:1:2026-04-26:21', fecha: '2026-04-26', caja: 1, apertura: '21', folio: null };
 const DIA: DiaTicketsSinFacturaDto = {
   sucursal: '03', nombre: '8 Esquinas', fecha: '2026-04-26', mes_contable: '2026-04', tabla_poliza: 'kdc22604', mes_pasado: true, configuracion: CONF,
   por_encolar: { tickets: 2, importe: 62.13 },
   poliza_del_dia: [{ cuenta: '115', cargo_abono: 'C', importe: 52.13 }, { cuenta: '205-001', cargo_abono: 'A', importe: 7.19 }, { cuenta: '401-001', cargo_abono: 'A', importe: 44.94 }],
   tickets: [
     { caja: 1, folio: '0033112', documento: 'UD1001-0033112', fecha: '2026-04-26', estado: 'A', total: 52.13, iva: 7.19, ieps: 0, saldo: 52.13, renglones: 1,
-      en_factura: 0, clase: 'convertible', importe_sin_factura: 52.13, sin_costo: [], conversion: null,
+      en_factura: 0, clase: 'convertible', importe_sin_factura: 52.13, sin_costo: [], conversion: null, corte: CORTE,
       simulacion: { motivo: null, asientos: [{ cuenta: '115', cargo_abono: 'C', importe: 52.13 }, { cuenta: '205-001', cargo_abono: 'A', importe: 7.19 }, { cuenta: '401-001', cargo_abono: 'A', importe: 44.94 }] } },
     { caja: 1, folio: '0033113', documento: 'UD1001-0033113', fecha: '2026-04-26', estado: 'A', total: 10, iva: 1.38, ieps: 0, saldo: 10, renglones: 1,
-      en_factura: 0, clase: 'convertible', importe_sin_factura: 10, sin_costo: [], conversion: null,
+      en_factura: 0, clase: 'convertible', importe_sin_factura: 10, sin_costo: [], conversion: null, corte: CORTE,
       simulacion: { motivo: null, asientos: [{ cuenta: '115', cargo_abono: 'C', importe: 10 }, { cuenta: '205-001', cargo_abono: 'A', importe: 1.38 }, { cuenta: '401-001', cargo_abono: 'A', importe: 8.62 }] } },
     { caja: 2, folio: '0021459', documento: 'UD1002-0021459', fecha: '2026-04-26', estado: 'A', total: 615.53, iva: 0, ieps: 0, saldo: 615.53, renglones: 3,
       en_factura: 0, clase: 'no_cuadra', importe_sin_factura: 615.53, sin_costo: [], conversion: null, simulacion: null },
@@ -77,7 +78,7 @@ describe('[CSU.42] la pestaña Tickets sin factura', () => {
   it('arriba, la respuesta: por convertir con impuestos y en cuántos días; ya facturados; para revisar; escritas', () => {
     const { c } = montar({ FINANCE_CORTES_VER: true });
     const k = c.kpis();
-    expect(k.map((x) => x.label)).toEqual(['Por convertir', 'Ya facturados', 'Para revisar en Kepler', 'Escritas por la Suite']);
+    expect(k.map((x) => x.label)).toEqual(['Por convertir', 'Ya facturados', 'Excluidos o por revisar', 'Escritas por la Suite']);
     expect(k[0]).toMatchObject({ value: 1360, sub: '$305,779.30 con impuestos · 2 días' });
     expect(k[1].sub).toMatch(/saldo que Kepler sigue mostrando/);
   });
@@ -110,7 +111,7 @@ describe('[CSU.42] la pestaña Tickets sin factura', () => {
     const { fixture, el, abrir, c } = montar({ FINANCE_CORTES_VER: true, FINANCE_CORTES_CONVERTIR: true });
     abrir('2026-04-26');
     const celdas = [...el.querySelectorAll('td.ts-chk')];
-    expect(celdas.length).toBe(3);
+    expect(celdas.length).toBe(2);
     expect(celdas.filter((td) => td.querySelector('input[type="checkbox"]')).length).toBe(2);
     expect(boton(el, /Validar \(0\)/)!.disabled).toBe(true);
     expect(boton(el, /Convertir a factura contado no fiscal/)!.disabled).toBe(true);
@@ -130,7 +131,7 @@ describe('[CSU.42] la pestaña Tickets sin factura', () => {
     fixture.detectChanges();
     boton(el, /Validar \(2\)/)!.click();
     const val = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/tickets-sin-factura/validar'));
-    expect(val.request.body).toEqual({ sucursal: '03', fecha: '2026-04-26', tickets: [{ caja: 1, folio: '0033112' }, { caja: 1, folio: '0033113' }] });
+    expect(val.request.body).toEqual({ sucursal: '03', fecha: '2026-04-26', corte: CORTE.clave, tickets: [{ caja: 1, folio: '0033112' }, { caja: 1, folio: '0033113' }] });
     val.flush(VALIDACION([{ folio: '0033112', listo: true }, { folio: '0033113', listo: false, motivo: 'Ya está en cola para convertirse' }]));
     fixture.detectChanges();
     expect(el.textContent).toMatch(/Validado a las \d{2}:\d{2}: 1 listo para convertir · \$52\.13 con impuestos · 1 no pasa/);
@@ -142,7 +143,7 @@ describe('[CSU.42] la pestaña Tickets sin factura', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(String(confirm.mock.calls[0][0].message)).toMatch(/Se ponen en cola 1 ticket .* 1 marcado no pasó la validación y no se manda\./);
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/tickets-sin-factura/confirmar'));
-    expect(post.request.body).toEqual({ sucursal: '03', fecha: '2026-04-26', tickets: [{ caja: 1, folio: '0033112' }] });
+    expect(post.request.body).toEqual({ sucursal: '03', fecha: '2026-04-26', corte: CORTE.clave, tickets: [{ caja: 1, folio: '0033112' }] });
     expect(c.confirmando()).toBe(true);
     c.pedirConversion(c.dia()!);
     expect(confirm).toHaveBeenCalledTimes(1);
@@ -166,6 +167,17 @@ describe('[CSU.42] la pestaña Tickets sin factura', () => {
     expect(el.textContent).toMatch(/Cambiaste los marcados después de validar: vuelve a validar\./);
     c.pedirConversion(c.dia()!);
     expect(http.match((r) => r.url.endsWith('/confirmar')).length).toBe(0);
+  });
+
+  it('[CSU.44] consultar el día completo limpia la selección y deja visible el motivo de exclusión', () => {
+    const { fixture, el, abrir, c } = montar({ FINANCE_CORTES_VER: true, FINANCE_CORTES_CONVERTIR: true });
+    abrir('2026-04-26');
+    c.marcarTodos();
+    c.cambiarCorte('');
+    fixture.detectChanges();
+    expect(c.seleccion()).toEqual([]);
+    expect(boton(el, /Convertir a factura contado no fiscal/)).toBeUndefined();
+    expect(el.textContent).toMatch(/No cuadra/);
   });
 
   it('❌ [CSU.43] lo que no entró al convertir lo dice en su renglón; lo que no se puede marcar no entra a la selección', () => {

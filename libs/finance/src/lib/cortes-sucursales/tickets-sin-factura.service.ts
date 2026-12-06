@@ -17,7 +17,7 @@ import {
 } from './tickets-sin-factura';
 import {
   CANAL_TICKETS_SIN_FACTURA, SUCURSALES_V1, TIPO_INTERRUPTOR, TOPE_POR_PASADA, camposDelResultado, candidatosDeLaPasada, configuracionDe,
-  conversionDto, deMesPasado, diasConConversion, disponiblesHoy, evaluarSeleccion, llaveFila, planDeConfirmacion, simularTicket,
+  conversionDto, deMesPasado, diasConConversion, disponiblesHoy, evaluarSeleccion, llaveFila, planDeConfirmacion, puedeReencolar, simularTicket,
   sucursalPorDefecto, sumaConteo, sumarAsientos, ticketsElegidos, type FilaConversion, type TicketDelDia,
 } from './tickets-sin-factura.pasada';
 
@@ -114,7 +114,7 @@ export class TicketsSinFacturaService {
   } = {}): Promise<FilaConversion[]> {
     const q = trx(TABLA).where({ tenant_id: tenantId }).select(
       'id', 'sucursal', 'caja', 'ticket_folio', 'amount', 'status', 'attempts', 'kepler_folio', 'kepler_poliza', 'kepler_poliza_table',
-      'note', 'confirmed_by_name',
+      'note', 'confirmed_by_name', 'cut_key',
       trx.raw(`to_char(ticket_date, 'YYYY-MM-DD') AS ticket_date`),
       trx.raw(`${ISO('updated_at')} AS updated_at`), trx.raw(`${ISO('written_at')} AS written_at`), trx.raw(`${ISO('confirmed_at')} AS confirmed_at`));
     if (f.sucursal) q.andWhere('sucursal', f.sucursal);
@@ -208,7 +208,7 @@ export class TicketsSinFacturaService {
     const ticketsDto: TicketSinFacturaDto[] = delDia.map(({ t, simulacion, fila }) => ({
       caja: t.caja, folio: t.folio, documento: t.documento, fecha: t.fecha, estado: t.estado, total: t.total, iva: t.iva, ieps: t.ieps,
       saldo: t.saldo, renglones: t.renglones, en_factura: t.en_factura, clase: t.clase, importe_sin_factura: t.importe_sin_factura,
-      sin_costo: t.sin_costo, simulacion, conversion: fila ? conversionDto(fila) : null,
+      sin_costo: t.sin_costo, corte: t.corte ?? null, simulacion, conversion: fila ? conversionDto(fila) : null,
     }));
     // Lo que ya convirtió la Suite y el ODS ya no ve sin factura (está en F): aparte, con lo que guarda la bitácora.
     const yaConvertidos = filas.filter((f) => !vistos.has(llaveFila(f))).map((f) => ({
@@ -216,7 +216,7 @@ export class TicketsSinFacturaService {
       conversion: conversionDto(f),
     })).sort((a, b) => a.caja - b.caja || a.folio.localeCompare(b.folio));
     const porEncolar = delDia.filter((x) => x.t.clase === 'convertible' && x.simulacion?.motivo === null
-      && (!x.fila || x.fila.status === 'rechazado' || x.fila.status === 'en_duda'));
+      && (!x.fila || puedeReencolar(x.fila)));
     return {
       sucursal, nombre: branchName(sucursal), fecha, mes_contable: fecha.slice(0, 7), tabla_poliza: tabla,
       mes_pasado: fecha.slice(0, 7) < hoy.slice(0, 7), configuracion,
@@ -234,17 +234,11 @@ export class TicketsSinFacturaService {
    * (400), los tickets marcados (400; `[CSU.43]`), el alcance de ESCRITURA (403) y, como `motivo` (no se lanza: la
    * pantalla lo dice), otro año o fuera de la v1.
    */
-  private async antesDeConvertir(body: { sucursal?: string; fecha?: string; tickets?: unknown } | undefined, conTickets: 'obligatorios' | 'opcionales'):
-    Promise<{ sucursal: string; fecha: string; hoy: string; elegidos: TicketElegidoDto[] | null; motivo: string | null }> {
+  private async antesDeConvertir(body: { sucursal?: string; fecha?: string; tickets?: unknown; corte?: unknown } | undefined):
+    Promise<{ sucursal: string; fecha: string; hoy: string; elegidos: TicketElegidoDto[]; corte: string; motivo: string | null }> {
     const sucursal = await this.sucursalPermitida(body?.sucursal);
     const fecha = String(body?.fecha ?? '').trim();
     if (!fechaReal(fecha)) throw new BadRequestException('"fecha" es el día de los tickets: AAAA-MM-DD.');
-    let elegidos: TicketElegidoDto[] | null = null;
-    if (conTickets === 'obligatorios' || body?.tickets !== undefined) {
-      const e = ticketsElegidos(body?.tickets);
-      if (!e.ok) throw new BadRequestException(e.motivo);
-      elegidos = e.tickets;
-    }
     // [CSU.41] Revisión: ver la sucursal no basta para escribir en su Kepler. El alcance de ESCRITURA (mode_write), el
     // mismo candado que usan los demás escritores: un puesto que sólo mira (dirección) no encola aunque tenga la clave.
     await this.scope.assertCanWrite('warehouse', sucursal, 'finanzas');
@@ -255,7 +249,14 @@ export class TicketsSinFacturaService {
     } else if (!SUCURSALES_V1.includes(sucursal)) {
       motivo = `La v1 sólo convierte ${SUCURSALES_V1.join(', ')}: en ${sucursal} la cuenta de ventas depende del vendedor (anexo TF §5)`;
     }
-    return { sucursal, fecha, hoy, elegidos, motivo };
+    if (motivo) return { sucursal, fecha, hoy, elegidos: [], corte: '', motivo };
+    const e = ticketsElegidos(body?.tickets);
+    if (!e.ok) throw new BadRequestException(e.motivo);
+    const corte = typeof body?.corte === 'string' ? body.corte : '';
+    if (!/^(?:historico:\d+:\d{4}-\d{2}-\d{2}:\d+|corte:\d+:\d{4}-\d{2}-\d{2}:\d+:\d+)$/.test(corte) || corte.length > 80) {
+      throw new BadRequestException('Selecciona un corte y vuelve a marcar sus tickets.');
+    }
+    return { sucursal, fecha, hoy, elegidos: e.tickets, corte, motivo: null };
   }
 
   /**
@@ -265,12 +266,12 @@ export class TicketsSinFacturaService {
    * convertir. La réplica (ODS) puede venir atrasada: el escritor relee el Kepler vivo, con el ticket bloqueado, al escribir.
    */
   async validar(body: ValidarSeleccionSinFacturaBody): Promise<ValidacionSeleccionSinFacturaDto> {
-    const pre = await this.antesDeConvertir(body, 'obligatorios');
+    const pre = await this.antesDeConvertir(body);
     if (pre.motivo) return { ok: false, motivo: pre.motivo };
     const { sucursal, fecha, hoy } = pre;
     const tenantId = this.tenantCtx.requireTenantId();
     const { delDia, porLlave } = await this.tk.run(tenantId, (trx) => this.leerDia(trx, tenantId, sucursal, fecha, hoy));
-    const ev = evaluarSeleccion(pre.elegidos ?? [], delDia, porLlave, sucursal);
+    const ev = evaluarSeleccion(pre.elegidos, delDia, porLlave, sucursal, pre.corte);
     return {
       ok: true, sucursal, fecha, validado_en: new Date().toISOString(),
       listos: sumaConteo(ev.listos.map((x) => ({ importe: x.t.total }))),
@@ -281,56 +282,51 @@ export class TicketsSinFacturaService {
   }
 
   /**
-   * `POST …/tickets-sin-factura/confirmar` — encola los tickets convertibles de un día; la pasada del worker los escribe.
-   * `[CSU.43]` Con `tickets`, sólo los marcados que hoy se convierten (los demás vuelven en `no_encolados`, cada uno con su
-   * motivo); sin el campo, el día completo, como antes.
+   * Encola los tickets marcados y aptos del corte elegido. Los demás vuelven en `no_encolados` con su motivo.
    * ⛔ No confía en el navegador: vuelve a correr CSU.35 y la simulación. Un rechazado que sigue convertible se vuelve a
    * encolar; lo demás que ya esté en la bitácora no se toca.
    */
   async confirmar(body: ConfirmarDiaSinFacturaBody, quien: { id: string | null; nombre: string }): Promise<ConfirmarDiaSinFacturaDto> {
-    const pre = await this.antesDeConvertir(body, 'opcionales');
+    const pre = await this.antesDeConvertir(body);
     if (pre.motivo) return { ok: false, motivo: pre.motivo };
-    const { sucursal, fecha, hoy, elegidos } = pre;
+    const { sucursal, fecha, hoy, elegidos, corte } = pre;
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(tenantId, async (trx) => {
       const conf = await this.configuracion(trx, tenantId, sucursal, hoy);
       const { delDia, porLlave } = await this.leerDia(trx, tenantId, sucursal, fecha, hoy);
-      const ev = elegidos ? evaluarSeleccion(elegidos, delDia, porLlave, sucursal) : null;
-      const convertibles = ev
-        ? ev.listos.map((x) => x.t)
-        : delDia.filter((x) => x.t.clase === 'convertible' && x.simulacion?.motivo === null).map((x) => x.t);
-      const noEncolados = ev ? ev.veredictos.filter((v) => !v.listo) : [];
+      const ev = evaluarSeleccion(elegidos, delDia, porLlave, sucursal, corte);
+      const convertibles = ev.listos.map((x) => x.t);
+      const noEncolados = ev.veredictos.filter((v) => !v.listo);
       const plan = planDeConfirmacion(convertibles, porLlave);
       if (!plan.nuevos.length && !plan.reencolar.length) {
-        if (ev) {
-          const n = ev.veredictos.length;
-          return {
-            ok: false as const, no_encolados: noEncolados,
-            motivo: `${n === 1 ? 'El ticket marcado no se puede' : `Ninguno de los ${n.toLocaleString('es-MX')} tickets marcados se puede`} convertir ahora: cada uno dice por qué`,
-          };
-        }
+        const n = ev.veredictos.length;
         return {
-          ok: false as const,
-          motivo: plan.ya_estaban ? `Los ${plan.ya_estaban} tickets convertibles de ese día ya están en la conversión` : 'Ese día no tiene tickets convertibles',
+          ok: false as const, no_encolados: noEncolados,
+          motivo: `${n === 1 ? 'El ticket marcado no se puede' : `Ninguno de los ${n.toLocaleString('es-MX')} tickets marcados se puede`} convertir ahora: cada uno dice por qué`,
         };
       }
       const ahora = new Date().toISOString();
-      const confirmacion = { confirmed_by: quien.id, confirmed_by_name: quien.nombre, confirmed_at: ahora, updated_by: quien.id };
+      const confirmacion = { cut_key: corte, confirmed_by: quien.id, confirmed_by_name: quien.nombre, confirmed_at: ahora, updated_by: quien.id };
+      const encolados: number[] = [];
       if (plan.nuevos.length) {
-        await trx(TABLA).insert(plan.nuevos.map((t) => ({
+        const nuevos = await trx(TABLA).insert(plan.nuevos.map((t) => ({
           tenant_id: tenantId, sucursal, caja: t.caja, ticket_folio: t.folio, ticket_date: t.fecha, amount: t.total, status: 'pendiente',
           note: `Confirmado por ${quien.nombre}: lo escribe la siguiente pasada`, created_by: quien.id, ...confirmacion,
-        }))).onConflict(['tenant_id', 'sucursal', 'caja', 'ticket_folio']).ignore();
+        }))).onConflict(['tenant_id', 'sucursal', 'caja', 'ticket_folio']).ignore().returning('amount');
+        encolados.push(...nuevos.map((f) => Number(f.amount)));
       }
       for (const f of plan.reencolar) {
-        await trx(TABLA).where({ tenant_id: tenantId, id: f.id, status: f.status }).update({
+        const actualizacion = trx(TABLA).where({ tenant_id: tenantId, id: f.id, status: f.status, attempts: f.attempts });
+        if (f.cut_key === null) actualizacion.whereNull('cut_key');
+        const reencolados = await actualizacion.update({
           status: 'pendiente', attempts: 0, note: `Vuelto a confirmar por ${quien.nombre} (antes: ${f.note ?? f.status})`,
           ...confirmacion, updated_at: trx.fn.now(),
-        });
+        }).returning('amount');
+        encolados.push(...reencolados.map((r) => Number(r.amount)));
       }
+      if (!encolados.length) return { ok: false as const, motivo: 'La cola cambió mientras confirmabas. Actualiza el corte y vuelve a validar', no_encolados: noEncolados };
       // Dentro de la transacción: Postgres entrega el aviso sólo si esto se confirma.
       await trx.raw('select pg_notify(?, ?)', [CANAL_TICKETS_SIN_FACTURA, JSON.stringify({ sucursal, fecha })]);
-      const encolados = [...plan.nuevos.map((t) => t.total), ...plan.reencolar.map((f) => Number(f.amount))];
       return {
         ok: true as const, encolados: encolados.length, importe: sumaConteo(encolados.map((importe) => ({ importe }))).importe,
         ya_estaban: plan.ya_estaban,
@@ -410,7 +406,7 @@ export class TicketsSinFacturaService {
         if (reclamado !== 1) continue;
         enLaPasada++;
         // 2. Escribir.
-        const entrega = { sucursal, caja: f.caja, folio: f.ticket_folio };
+        const entrega = { sucursal, caja: f.caja, folio: f.ticket_folio, cutKey: f.cut_key ?? null };
         // Revisión: si el escritor lanza, no se cae la pasada ni queda el renglón «escribiendo»: es un rechazo pasajero.
         const res = await this.kepler.convertir(entrega).catch((e: unknown): ResultadoFacturaNoFiscal =>
           ({ estado: 'rechazado', motivo: `El escritor falló: ${(e as Error)?.message}`, reintentable: true }));

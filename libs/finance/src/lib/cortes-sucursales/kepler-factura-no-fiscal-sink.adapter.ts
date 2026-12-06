@@ -8,6 +8,7 @@ import {
   planFacturaNoFiscal, type CatalogoUD12, type DireccionCliente, type PlanFacturaNoFiscal, type TicketParaConvertir,
 } from './factura-no-fiscal.armador';
 import { VENTANA_GLOBAL_DIAS } from './tickets-sin-factura';
+import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tickets-sin-factura.corte';
 
 /**
  * `[CSU.39]` C2 — **Escribe en Kepler la factura no fiscal (`UD1201`) de un ticket de contado que ninguna factura cubrió.**
@@ -38,7 +39,7 @@ import { VENTANA_GLOBAL_DIAS } from './tickets-sin-factura';
  */
 
 /** Lo que pide quien llama: el ticket. Todo lo demás se relee de Kepler. */
-export interface EntregaFacturaNoFiscal { sucursal: string; caja: number; folio: string }
+export interface EntregaFacturaNoFiscal { sucursal: string; caja: number; folio: string; cutKey?: string | null }
 
 export interface KeplerFacturaEscrita {
   sucursal: string; folio: string; ticket: string; fecha: string; total: number; tablaPoliza: string; poliza: number;
@@ -214,6 +215,20 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
       if (tk.cliente !== 'CONTADO') return await this.deshacer(c, rechazo(`El ticket ${e.caja}-${e.folio} es de ${tk.cliente}, no de CONTADO`));
       if (String(tk.fecha).slice(0, 4) !== this.hoy.slice(0, 4)) {
         return await this.deshacer(c, rechazo(`El ticket es de ${String(tk.fecha).slice(0, 4)} y los acumulados de Kepler (kdc126) son del año en curso: se convierte a mano`));
+      }
+      // El worker siempre manda cutKey. Los ensayos anteriores de CSU.39 ejercen la huella contable por separado.
+      if (e.cutKey !== undefined) {
+        if (!e.cutKey) return await this.deshacer(c, rechazo('Confirma de nuevo el ticket dentro de su corte'));
+        const lectura = (await c.query(
+          `SELECT ARRAY[k.c83,k.c84,k.c85,k.c86,k.c87,k.c88] AS medios,
+                  (SELECT json_agg(cf) FROM (${corteDelTicketSql('md')}) cf) AS cierres
+             FROM md.kdm1 k WHERE ${DEL_TICKET}`, llave)).rows[0];
+        if (pagoDelTicketEnCorte(Number(tk.total), lectura?.medios ?? null) !== 'efectivo') {
+          return await this.deshacer(c, rechazo('Kepler ya no comprueba el pago completo en efectivo'));
+        }
+        if (corteComprobado(tk.fecha, e.caja, lectura?.cierres ?? null)?.clave !== e.cutKey) {
+          return await this.deshacer(c, rechazo('Kepler ya no confirma que el ticket pertenezca al corte seleccionado'));
+        }
       }
       const lineas = (await c.query(
         `SELECT c7::int renglon, btrim(c8) sku, c9::float8 cantidad, c24::float8 pendiente, c13::float8 importe

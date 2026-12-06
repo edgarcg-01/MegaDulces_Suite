@@ -296,6 +296,16 @@ convertible del día; ahora se convierte **lo marcado**.
   ☑ │ UD1001-0033202 │ $122.20 │ Se puede convertir   │ No pasa: Ya está en cola para convertirse
 ```
 
+## 8d. Efectivo por corte cerrado (CSU.44)
+
+Finanzas selecciona un corte en el detalle del día. El selector permite volver al día completo para consultar todos los casos. Las casillas, la validación y la póliza de la selección corresponden al corte activo. Cambiar de corte borra las marcas y su validación. El desglose conserva los tickets excluidos y su motivo. El resto de los permisos y la sucursal piloto siguen las decisiones de CSU.43.
+
+- Efectivo neto del ticket (`kdm1.c83`) por todo el importe `c16`, con `c84` a `c88` en cero. Un desglose que no suma el total se declara sin confirmar.
+- El ticket liga su apertura (`kdm1.c80`) a la sesión cerrada de la misma sucursal, punto de venta y caja. En el periodo con cortes documentales se exige una sola `UD2301` vigente. Las aperturas cerradas anteriores muestran la caja y la apertura seguidas de «Cierre histórico».
+- Confirmar guarda el corte en la bitácora. El worker comprueba el efectivo y esa identidad contra Kepler antes de escribir. Las solicitudes de día completo se rechazan. Las confirmaciones antiguas pendientes o apagadas admiten una nueva confirmación con corte.
+- Verificación de solo lectura. Los folios de la captura de Morelia Abastos coinciden con la apertura y el documento de corte. En 8 Esquinas, los tres días principales del rezago forman once cierres históricos entre los convertibles.
+- Prueba visual local en Edge con API simulada. Laptop 1440×900, celular 390×844 y Fold abierto 750×832, en claro y oscuro. El selector, las casillas y las acciones de selección medidos alcanzan 44 px con el dedo. Se verificaron el alcance por corte, los motivos de exclusión, el reinicio de la selección al cambiar de corte y el envío exclusivo del ticket validado. Pendiente el ensayo del escritor contra Kepler.
+
 ## 9. Riesgos y bloqueos
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |

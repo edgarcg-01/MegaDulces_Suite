@@ -67,7 +67,7 @@ export class TicketsSinFacturaController {
   @Post('confirmar')
   @HttpCode(200)
   @RequirePermissions(Permission.FINANCE_CORTES_CONVERTIR)
-  @ApiOperation({ summary: '[CSU.41][CSU.43] Confirma los tickets marcados de un día (o, sin "tickets", el día completo): encola los convertibles y la pasada del worker escribe la UD1201 de cada uno en Kepler (ADR-129), con el interruptor factura_no_fiscal y su tope diario. Los marcados que no entran vuelven con su motivo.' })
+  @ApiOperation({ summary: '[CSU.44] Confirma los tickets marcados de un corte. Encola los que Kepler registra pagados por completo en efectivo y cumplen las reglas de conversión. Los demás vuelven con su motivo.' })
   confirmar(@Body() body: ConfirmarDiaSinFacturaBody, @Req() req: AuthedRequest): Promise<ConfirmarDiaSinFacturaDto> {
     const id = req.user?.id ?? req.user?.sub ?? null;
     return this.svc.confirmar(body, { id: id && UUID.test(id) ? id : null, nombre: req.user?.username || 'sin usuario' });

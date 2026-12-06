@@ -1,3 +1,6 @@
+import type { ClaseTicketSinFactura, CorteTicketSinFacturaDto } from '@megadulces/contracts';
+import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tickets-sin-factura.corte';
+
 /**
  * `[CSU.35]` **Los tickets de contado que ninguna factura cubrió, renglón por renglón.** Anexo TF
  * (`FASE_CSU_ANEXO_TICKETS_SIN_FACTURA_2026-12-01.md`), capa C0.
@@ -48,13 +51,15 @@ export const SQL_TICKETS_SIN_FACTURA = `
 WITH t AS MATERIALIZED (
   SELECT k.sucursal, k.c5, k.c6, (k.c5)::integer AS caja, btrim(k.c6) AS folio, k.c9::date AS fecha,
          btrim(k.c43) AS estado, round(k.c16::numeric, 2) AS total, round(k.c42::numeric, 2) AS saldo,
-         round(k.c14::numeric, 2) AS iva, round(k.c15::numeric, 2) AS ieps
+         round(k.c14::numeric, 2) AS iva, round(k.c15::numeric, 2) AS ieps,
+         ARRAY[k.c83, k.c84, k.c85, k.c86, k.c87, k.c88] AS medios,
+         (SELECT json_agg(c) FROM (${corteDelTicketSql('kepler_ods')}) c) AS cierres
     FROM kepler_ods.kdm1 k
    WHERE k.c2 = 'U' AND k.c3 = 'D' AND k.c4 = 10
      AND k.c1 = k.sucursal AND k.sucursal = ANY(?::text[])
      AND k.c43 IN ('A', 'N') AND k.c42 > 0 AND k.c10 = 'CONTADO'
 )
-SELECT t.sucursal, t.caja, t.folio, to_char(t.fecha, 'YYYY-MM-DD') AS fecha, t.estado, t.total, t.saldo, t.iva, t.ieps,
+SELECT t.sucursal, t.caja, t.folio, to_char(t.fecha, 'YYYY-MM-DD') AS fecha, t.estado, t.total, t.saldo, t.iva, t.ieps, t.medios, t.cierres,
        coalesce((
          SELECT json_agg(json_build_object('r', (l.c7)::integer, 'q', l.c9, 'p', l.c24, 'i', round(l.c13::numeric, 2),
                                            's', btrim(l.c8), 'k', i.c77)
@@ -103,6 +108,8 @@ export interface RenglonTicketCrudo {
 
 /** Un ticket crudo de la consulta 1. */
 export interface TicketSinFacturaCrudo {
+  medios?: unknown[] | null;
+  cierres?: Parameters<typeof corteComprobado>[2];
   sucursal: string; caja: number | string; folio: string; fecha: string; estado: string;
   total: string | number; saldo: string | number;
   /** `[CSU.41]` `kdm1.c14` / `c15`: la póliza los copia (D5). */
@@ -168,9 +175,10 @@ export function indexarFacturas(filas: readonly ReferenciaCruda[]): FacturasDeLo
  *                     confirmar — y no como «se puede convertir» que luego «no se escribió». Medido el 2026-12-04: 6
  *                     tickets de la 03 (el `40216` sin ficha en ninguna sucursal, el `17178` sólo con ficha en la 07).
  */
-export type ClaseTicket = 'convertible' | 'reciente' | 'ya_facturado' | 'parcial' | 'no_cuadra' | 'sin_renglones' | 'sin_costo';
+export type ClaseTicket = ClaseTicketSinFactura;
 
 export interface TicketSinFactura {
+  corte?: CorteTicketSinFacturaDto | null;
   sucursal: string; caja: number; folio: string; documento: string; fecha: string; estado: 'A' | 'N';
   total: number; iva: number; ieps: number; saldo: number; renglones: number;
   /** Renglones que apunta una factura viva (global por renglón; `U-D-5`/`U-D-12` por cabecera = todos). */
@@ -254,7 +262,13 @@ export function ticketSinFactura(
     importe_renglones: importe / 100, importe_sin_factura: sinFactura / 100,
     sin_costo: [...sinCosto].sort(),
   };
-  return { ...base, dias: diasEntre(base.fecha, hoy), clase: clasificarTicket(base, hoy, gracia) };
+  const corte = corteComprobado(base.fecha, caja, x.cierres ?? null);
+  let clase = clasificarTicket(base, hoy, gracia);
+  if (clase === 'convertible' && x.medios !== undefined) {
+    const pago = pagoDelTicketEnCorte(base.total, x.medios);
+    clase = pago === 'efectivo' ? (corte ? 'convertible' : 'sin_corte') : pago;
+  }
+  return { ...base, corte, dias: diasEntre(base.fecha, hoy), clase };
 }
 
 /** Las dos consultas ya leídas → los tickets clasificados. */

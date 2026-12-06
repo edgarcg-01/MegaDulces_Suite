@@ -58,6 +58,7 @@ export interface FilaConversion {
   ticket_folio: string;
   /** `YYYY-MM-DD`: la fecha del ticket = la de la factura y su póliza (D2). */
   ticket_date: string;
+  cut_key?: string | null;
   amount: string | number;
   status: EstadoConversionTicket;
   attempts: number;
@@ -72,6 +73,14 @@ export interface FilaConversion {
   confirmed_by_name: string | null;
   /** ISO. */
   confirmed_at: string | null;
+}
+
+export function sinConfirmacionDeCorte(f: FilaConversion): boolean {
+  return f.cut_key === null && (f.status === 'pendiente' || f.status === 'apagado');
+}
+
+export function puedeReencolar(f: FilaConversion): boolean {
+  return f.status === 'rechazado' || f.status === 'en_duda' || sinConfirmacionDeCorte(f);
 }
 
 /** Lo que el servicio escribe en la bitácora tras un intento. */
@@ -237,7 +246,7 @@ export function planDeConfirmacion(
   for (const t of convertibles) {
     const f = bitacora.get(llaveTicket(t));
     if (!f) p.nuevos.push(t);
-    else if (f.status === 'rechazado' || f.status === 'en_duda') p.reencolar.push(f);
+    else if (puedeReencolar(f)) p.reencolar.push(f);
     else p.ya_estaban++;
   }
   return p;
@@ -288,6 +297,9 @@ const MOTIVO_DE_CLASE: Record<Exclude<ClaseTicket, 'convertible'>, (t: TicketSin
   no_cuadra: () => 'Sus renglones no suman su total, o Kepler lo marca facturado sin una factura que lo cubra: se revisa en Kepler',
   sin_renglones: () => 'La réplica no trae sus renglones: no se puede saber si se facturó',
   sin_costo: (t) => `Kepler no tiene costo estándar ${t.sin_costo.length === 1 ? 'del producto' : 'de los productos'} ${t.sin_costo.join(', ')} en la ficha de esta sucursal`,
+  no_efectivo: () => 'Kepler registra otro medio de pago; sólo se convierte efectivo por el total',
+  pago_sin_confirmar: () => 'El desglose de pagos de Kepler no comprueba cómo se cubrió el total',
+  sin_corte: () => 'No se pudo identificar un único corte cerrado para este ticket',
 };
 
 /** Lo que ya hizo la Suite con un ticket que está en la bitácora y no se vuelve a encolar. */
@@ -308,6 +320,7 @@ function motivoDeLaBitacora(f: FilaConversion): string {
  */
 export function evaluarSeleccion(
   elegidos: readonly TicketElegidoDto[], delDia: readonly TicketDelDia[], bitacora: ReadonlyMap<string, FilaConversion>, sucursal: string,
+  corte?: string,
 ): { veredictos: VeredictoTicketDto[]; listos: TicketDelDia[] } {
   const porLlave = new Map(delDia.map((x) => [llaveTicket(x.t), x]));
   const veredictos: VeredictoTicketDto[] = [];
@@ -323,8 +336,9 @@ export function evaluarSeleccion(
         : 'Ya no aparece sin factura en este día: se facturó o se canceló en Kepler, o es de otro día'));
       continue;
     }
-    if (x.fila && x.fila.status !== 'rechazado' && x.fila.status !== 'en_duda') { veredictos.push(no(motivoDeLaBitacora(x.fila))); continue; }
+    if (x.fila && !puedeReencolar(x.fila)) { veredictos.push(no(motivoDeLaBitacora(x.fila))); continue; }
     if (x.t.clase !== 'convertible') { veredictos.push(no(MOTIVO_DE_CLASE[x.t.clase](x.t))); continue; }
+    if (corte && x.t.corte?.clave !== corte) { veredictos.push(no('El ticket no pertenece al corte seleccionado')); continue; }
     if (!x.simulacion || x.simulacion.motivo !== null) {
       veredictos.push(no(`No se escribiría: ${x.simulacion?.motivo ?? 'no se pudo simular su póliza'}`));
       continue;
@@ -337,6 +351,7 @@ export function evaluarSeleccion(
 
 export function conversionDto(f: FilaConversion): ConversionTicketDto {
   return {
+    ...(sinConfirmacionDeCorte(f) ? { requiere_confirmar_corte: true } : {}),
     estado: f.status, folio: f.kepler_folio, poliza: f.kepler_poliza, tabla_poliza: f.kepler_poliza_table, nota: f.note,
     intentos: f.attempts, escrito_en: f.written_at, confirmado_por: f.confirmed_by_name, confirmado_en: f.confirmed_at,
   };
