@@ -137,12 +137,14 @@ describe('[CSU.41] lo que se rechaza antes de tocar la base', () => {
     expect(ajena.run).not.toHaveBeenCalled();
     expect(mira.run).not.toHaveBeenCalled();
   });
-  it('❌ [CSU.43] validar sin tickets, o con uno mal formado → 400; confirmar con tickets mal formados → 400 (sin el campo, el día)', async () => {
+  it('❌ validar o confirmar sin tickets válidos o sin corte → 400', async () => {
     const { svc, run } = armar(null);
     await expect(svc.validar({ sucursal: '03', fecha: '2026-04-26' } as never)).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.validar({ sucursal: '03', fecha: '2026-04-26', tickets: [] })).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.validar({ sucursal: '03', fecha: '2026-04-26', tickets: [{ caja: 1, folio: "1' OR 1=1" }] })).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.confirmar({ sucursal: '03', fecha: '2026-04-26', tickets: [] }, { id: null, nombre: 'x' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.confirmar({ sucursal: '03', fecha: '2026-04-26' }, { id: null, nombre: 'x' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.confirmar({ sucursal: '03', fecha: '2026-04-26', tickets: T1 }, { id: null, nombre: 'x' })).rejects.toBeInstanceOf(BadRequestException);
     expect(run).not.toHaveBeenCalled();
   });
   it('❌ [CSU.43] validar fuera de la v1 o de otro año → ok:false con su motivo (lo mismo que diría convertir), sin tocar la base', async () => {

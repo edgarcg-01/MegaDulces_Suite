@@ -3477,7 +3477,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: 'Qué es cada ticket',
         entries: [
-          { term: 'Se puede convertir', def: 'Ninguna factura viva (global, TK Contado o Cont No Fiscal) apunta a ninguno de sus renglones, sus renglones suman su total y su saldo es su total. Es exactamente lo que Kepler ofrece en «Docto previo».' },
+          { term: 'Se puede convertir', def: 'El ticket está sin factura, sus importes cuadran, Kepler registra el total pagado en efectivo y el ticket pertenece a un corte cerrado.' },
           { term: 'Ya facturado', def: 'Una factura viva ya lo cubre. Kepler puede seguir mostrándole saldo y estado abierto: es un saldo que no es real, y facturarlo otra vez lo facturaría dos veces. No se toca.' },
           { term: 'No cuadra', def: 'Sus renglones no suman su total, o Kepler dice que un renglón ya se facturó y ninguna factura lo cubre. Se revisa en Kepler, a mano.' },
           { term: 'Sin costo estándar', def: 'Se podría convertir, pero un producto no tiene costo estándar en la ficha de la sucursal en Kepler (o la sucursal no tiene su ficha). La factura no fiscal lleva el costo de cada producto, y la Suite no escribe uno inventado. El ticket dice qué producto es; se convierte en cuanto la ficha tenga su costo.' },
@@ -3488,7 +3488,8 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
         heading: 'La conversión',
         entries: [
           // [CSU.43] El acto ya no es confirmar el día entero: se marcan los tickets, se validan y se convierten.
-          { term: 'Marcar', def: 'Al abrir un día, cada ticket que se puede convertir lleva su casilla; «Marcar los N que se pueden convertir» los marca todos (y en el celular es la única forma de marcarlos de golpe). Lo que no se convertiría no lleva casilla. Pide el permiso «Convertir tickets sin factura».' },
+          { term: 'Corte de caja', def: 'Elige un corte para marcar sus tickets. Antes de que Kepler emitiera UD2301, el grupo se identifica como cierre histórico de caja. La opción «Todos los tickets del día» muestra las causas sin activar la selección.' },
+          { term: 'Marcar', def: 'Cada ticket convertible del corte activo lleva su casilla. «Marcar los N que se pueden convertir» marca sólo ese corte. Pide el permiso «Convertir tickets sin factura».' },
           { term: 'Validar', def: 'Revisa los marcados con lo que hay ahora, sin escribir nada: que sigan sin factura, que cuadren, que sus productos tengan costo estándar y que no estén ya en la conversión. Dice de cada uno si está listo o por qué no, y la póliza de los listos. Si cambias una marca, hay que volver a validar. Lee la réplica de Kepler: si alguien convirtió un ticket a mano hace un minuto, todavía puede salir listo, y al escribir la Suite lo detecta y no le escribe otra factura.' },
           { term: 'Convertir a factura contado no fiscal', def: 'Se enciende sólo con la validación de los marcados de ahora. Pone en cola los que pasaron (los demás no se mandan y lo dicen en su renglón), y la Suite escribe en Kepler una factura no fiscal (UD1201) por ticket, con la fecha y los importes del ticket, uno por uno y sin capturar nada.' },
           { term: 'Póliza', def: 'Cada factura lleva su póliza de diario en el mes del ticket: cargo al total con impuestos, abono al IVA, al IEPS y a la venta sin impuestos. Si el mes ya pasó, Contabilidad lo ve en «Pólizas escritas».' },

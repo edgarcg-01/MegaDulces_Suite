@@ -198,6 +198,16 @@ type Vista = 'dias' | 'polizas';
                 }
               }
 
+              @if (opcionesCorte().length > 1) {
+                <div class="ts-field">
+                  <label for="ts-corte">Corte de caja</label>
+                  <select id="ts-corte" class="p-inputtext ts-tap ts-corte" [ngModel]="corteSel()" (ngModelChange)="cambiarCorte($event)"
+                          [disabled]="validando() || confirmando()">
+                    @for (opcion of opcionesCorte(); track opcion.value) { <option [value]="opcion.value">{{ opcion.label }}</option> }
+                  </select>
+                </div>
+              }
+
               @if (marca()) {
                 <!-- [CSU.43] La barra de la selección: marcar, validar y convertir. Fija arriba del panel mientras se recorre la
                      lista (un día llega a 957 tickets). Convertir sólo se enciende con la validación de ESTA selección. -->
@@ -228,7 +238,7 @@ type Vista = 'dias' | 'polizas';
                 </p-table>
               }
 
-              <h3 class="ts-h3">Tickets del día <span class="ts-hint" aria-live="polite">{{ ticketsVisibles().length.toLocaleString('es-MX') }} de {{ d.tickets.length.toLocaleString('es-MX') }}</span></h3>
+              <h3 class="ts-h3">{{ corteSel() ? 'Tickets del corte' : 'Tickets del día' }} <span class="ts-hint" aria-live="polite">{{ ticketsVisibles().length.toLocaleString('es-MX') }} de {{ ticketsDelGrupo().length.toLocaleString('es-MX') }}</span></h3>
               <div class="ts-field ts-buscar"><label for="ts-q">Buscar ticket <kbd class="ts-kbd" aria-hidden="true">/</kbd></label>
                 <p-iconfield>
                   <p-inputicon><i class="pi pi-search" aria-hidden="true"></i></p-inputicon>
@@ -251,16 +261,27 @@ type Vista = 'dias' | 'polizas';
                       @if (marca()) {
                         <td role="cell" class="ts-chk" data-label="Marcar">@if (sel(t)) { <p-table-checkbox [value]="t" [ariaLabel]="'Marcar ' + t.documento" /> } @else { <span class="muted" aria-hidden="true">—</span> }</td>
                       }
-                      <td role="cell" data-label="Ticket en Kepler"><span class="ts-mono">{{ t.documento }}</span><span class="ts-sub">{{ plural(t.renglones, 'renglón', 'renglones') }}</span></td>
+                      <td role="cell" data-label="Ticket en Kepler">
+                        <div class="ts-celda-detalle">
+                          <span class="ts-mono">{{ t.documento }}</span>
+                          <span class="ts-sub">{{ plural(t.renglones, 'renglón', 'renglones') }}</span>
+                          @if (!corteSel() && t.corte) { <span class="ts-sub">{{ nombreCorte(t.corte) }}</span> }
+                        </div>
+                      </td>
                       <td role="cell" class="ta-r num" data-label="Total con impuestos">{{ money(t.total) }}</td>
                       <td role="cell" class="ta-r num" data-label="IVA · IEPS">{{ money(t.iva) }} · {{ money(t.ieps) }}</td>
-                      <td role="cell" data-label="Qué es">@if (t.conversion?.estado === 'escrito') { <span class="muted">ya convertido</span> } @else { <p-tag [value]="claseDe(t.clase).label" [severity]="claseDe(t.clase).sev" /> }
-                        <span class="ts-sub">@if (t.simulacion?.motivo) { No se escribiría: {{ t.simulacion.motivo }} } @else if (t.clase !== 'convertible') { {{ causaDe(t) }} }</span></td>
+                      <td role="cell" data-label="Qué es">
+                        <div class="ts-celda-detalle">
+                          @if (t.conversion?.estado === 'escrito') { <span class="muted">ya convertido</span> } @else { <p-tag [value]="claseDe(t.clase).label" [severity]="claseDe(t.clase).sev" /> }
+                          <span class="ts-sub">@if (t.simulacion?.motivo) { No se escribiría: {{ t.simulacion.motivo }} } @else if (t.clase !== 'convertible') { {{ causaDe(t) }} }</span>
+                        </div>
+                      </td>
                       <td role="cell" data-label="Conversión">@if (veredictoDe(t); as v) {
                           <!-- [CSU.43] Lo que dijo la validación vigente (o lo que pasó al convertir) de este ticket marcado. -->
                           <p-tag [value]="v.etiqueta" [severity]="v.sev" />@if (v.motivo) { <span class="ts-sub">{{ v.motivo }}</span> }
                         }
                         @if (t.conversion; as c) {
+                          @if (c.requiere_confirmar_corte) { <span class="ts-sub">Confirma de nuevo en su corte</span> }
                           <p-tag [value]="estadoDe(c.estado).label" [severity]="estadoDe(c.estado).sev" />@if (c.folio) { <span class="ts-mono"> UD1201-{{ c.folio }}</span> }
                           @if (c.estado !== 'escrito' && c.nota) { <span class="ts-sub">{{ c.nota }}</span> }
                         } @else if (!veredictoDe(t)) { <span class="muted">—</span> }</td>
@@ -299,6 +320,7 @@ type Vista = 'dias' | 'polizas';
     .ts-field { display:flex; flex-direction:column; gap:.25rem; min-width:0; }
     .ts-field label, .ts-lbl { font-size:var(--fs-micro); letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
     .ts-sel { min-width:12rem; }
+    .ts-corte { appearance:auto; }
     .ts-buscar { margin:0 0 var(--sp-2); max-width:28rem; }
     .ts-buscar p-iconfield, .ts-q { width:100%; }
     .ts-kbd { font:inherit; font-family:var(--font-mono); font-size:var(--fs-micro); border:1px solid var(--border-color); border-radius:var(--r-sm); padding:0 var(--sp-1); margin-left:var(--sp-1); color:var(--text-muted); }
@@ -329,6 +351,7 @@ type Vista = 'dias' | 'polizas';
     .ts-thr > th { font-size:var(--fs-xs); line-height:1.25; }
     .ts-th-de { display:block; font-size:var(--fs-micro); font-weight:400; color:var(--text-faint); }
     .ts-sub { display:block; font-size:var(--fs-xs); color:var(--text-muted); }
+    .ts-celda-detalle { min-inline-size:0; }
     .ts-block .ta-r, .ts-dia .ta-r { text-align:right; }
     .num, .ts-mono { font-family:var(--font-mono); font-variant-numeric:tabular-nums; white-space:nowrap; }
     .ts-strong { font-weight:600; }
@@ -398,6 +421,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   readonly diaErr = signal<string | null>(null);
   readonly diaCargadoEn = signal<Date | null>(null);
   readonly q = signal('');
+  readonly corteSel = signal('');
   readonly confirmando = signal(false);
 
   // ── [CSU.43] Marcar, validar y convertir ──────────────────────────────────────────────────────────────────────
@@ -461,7 +485,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
         sub: r.yaFacturado.tickets ? `${money(r.yaFacturado.importe)} con impuestos de saldo que Kepler sigue mostrando` : 'ninguno',
       },
       {
-        label: 'Para revisar en Kepler', value: r.revisar.tickets, format: 'number', drill: 'revisar', drillLabel: 'Ver los días con tickets para revisar',
+        label: 'Excluidos o por revisar', value: r.revisar.tickets, format: 'number', drill: 'revisar', drillLabel: 'Ver los días con tickets excluidos o por revisar',
         // [CSU.35c] Dice de qué se compone: ya no sólo «no cuadran» (también hay productos sin costo estándar).
         sub: r.revisar.tickets ? `${money(r.revisar.importe)} con impuestos · ${desgloseRevisar(this.data()?.por_clase ?? {})}` : 'ninguno',
       },
@@ -479,7 +503,23 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
 
   readonly etiquetaFiltro = computed(() => ({ todos: '', convertible: 'con tickets por convertir', ya_facturado: 'con tickets ya facturados', revisar: 'con tickets para revisar' })[this.filtro()]);
 
-  readonly ticketsVisibles = computed<TicketSinFacturaDto[]>(() => ordenarTickets(filtrarPorBusqueda(this.dia()?.tickets ?? [], this.q(), camposBuscablesDeTicket)));
+  readonly opcionesCorte = computed(() => {
+    const grupos = new Map<string, { label: string; value: string }>();
+    for (const { corte } of this.dia()?.tickets ?? []) {
+      if (corte) grupos.set(corte.clave, { label: this.nombreCorte(corte), value: corte.clave });
+    }
+    return [{ label: 'Todos los tickets del día', value: '' }, ...grupos.values()];
+  });
+  nombreCorte(corte: NonNullable<TicketSinFacturaDto['corte']>): string {
+    const identificador = corte.folio ? `UD2301-${corte.folio}` : 'Cierre histórico';
+    return `Caja ${corte.caja} · Apertura ${corte.apertura} · ${identificador}`;
+  }
+  readonly ticketsDelGrupo = computed(() => {
+    const corte = this.corteSel();
+    const tickets = this.dia()?.tickets ?? [];
+    return corte ? tickets.filter((t) => t.corte?.clave === corte) : tickets;
+  });
+  readonly ticketsVisibles = computed<TicketSinFacturaDto[]>(() => ordenarTickets(filtrarPorBusqueda(this.ticketsDelGrupo(), this.q(), camposBuscablesDeTicket)));
 
   readonly subtituloDia = computed(() => {
     const d = this.dia();
@@ -509,11 +549,11 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   });
 
   // ── [CSU.43] ────────────────────────────────────────────────────────────────────────────────────────────────────
-  readonly sel = seleccionable;
+  readonly sel = (t: TicketSinFacturaDto): boolean => !!this.corteSel() && t.corte?.clave === this.corteSel() && seleccionable(t);
   readonly textoMarcarTodos = textoMarcarTodos;
   /** Para el «marcar todos» del encabezado de PrimeNG: deja fuera lo que no lleva casilla. */
-  readonly filaSeleccionable = (row: { data: TicketSinFacturaDto; index: number }): boolean => seleccionable(row.data);
-  readonly seleccionables = computed(() => (this.dia()?.tickets ?? []).filter(seleccionable));
+  readonly filaSeleccionable = (row: { data: TicketSinFacturaDto; index: number }): boolean => this.sel(row.data);
+  readonly seleccionables = computed(() => this.ticketsDelGrupo().filter(this.sel));
   /** Se marca y se convierte sólo en la v1, con la clave, y si el día tiene algo que convertir. */
   readonly marca = computed(() => this.esV1() && this.puedeConvertir() && this.seleccionables().length > 0);
   private readonly marcados = computed(() => new Set(this.seleccion().map((t) => t.documento)));
@@ -546,7 +586,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     if (v && v.ok && this.validacionVigente() && v.listos.tickets) {
       return { titulo: `La póliza de ${plural(v.listos.tickets, 'ticket validado', 'tickets validados')}`, asientos: v.poliza };
     }
-    if (!d.poliza_del_dia.length) return null;
+    if (this.corteSel() || !d.poliza_del_dia.length) return null;
     return { titulo: this.marca() ? 'La póliza de todo lo convertible del día' : 'La póliza que se escribiría', asientos: d.poliza_del_dia };
   });
 
@@ -650,6 +690,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     if (!fecha) return;
     this.q.set('');
     this.dia.set(null);
+    this.corteSel.set('');
     this.limpiarSeleccion();
     this.diaSel.set(fecha);
     this.cargarDia();
@@ -669,6 +710,12 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     this.noEntraron.set(new Map());
   }
 
+  cambiarCorte(corte: string): void {
+    if (corte === this.corteSel()) return;
+    this.corteSel.set(corte);
+    this.limpiarSeleccion();
+  }
+
   cargarDia(): void {
     const fecha = this.diaSel();
     if (!fecha) return;
@@ -682,7 +729,9 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
       next: (d) => {
         // [CSU.43] La marca sigue a los tickets que todavía se pueden convertir; lo que ya entró a la cola sale solo.
         const marcados = this.marcados();
-        this.seleccion.set(d.tickets.filter((t) => marcados.has(t.documento) && seleccionable(t)));
+        if (!this.dia() && this.puedeConvertir() && this.esV1()) this.corteSel.set(d.tickets.find((t) => t.corte && seleccionable(t))?.corte?.clave ?? '');
+        else if (this.corteSel() && !d.tickets.some((t) => t.corte?.clave === this.corteSel())) this.cambiarCorte('');
+        this.seleccion.set(d.tickets.filter((t) => marcados.has(t.documento) && this.sel(t)));
         this.dia.set(d); this.diaCargadoEn.set(new Date()); this.diaLoading.set(false);
       },
       error: (e) => { this.diaErr.set(e?.error?.message || 'No se pudo leer el día'); this.diaLoading.set(false); },
@@ -693,11 +742,11 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
 
   /** La casilla y el «marcar todos» del encabezado: sólo entra lo que se puede convertir. Cambiar la marca anula la validación. */
   ponerSeleccion(ts: TicketSinFacturaDto[] | null | undefined): void {
-    this.seleccion.set((ts ?? []).filter(seleccionable));
+    this.seleccion.set((ts ?? []).filter(this.sel));
     this.noEntraron.set(new Map());
   }
 
-  /** El botón de la barra (el encabezado no se ve en el celular): marca todos los del día que se pueden convertir, o ninguno. */
+  /** Marca los tickets seleccionables del corte activo o quita sus marcas. */
   marcarTodos(): void {
     this.ponerSeleccion(this.todosMarcados() ? [] : this.seleccionables());
   }
@@ -708,11 +757,16 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     const marcados = this.seleccion();
     if (!d || !marcados.length || this.validando()) return;
     const clave = claveSeleccion(marcados);
-    const body: ValidarSeleccionSinFacturaBody = { sucursal: d.sucursal, fecha: d.fecha, tickets: marcados.map((t) => ({ caja: t.caja, folio: t.folio })) };
+    const body: ValidarSeleccionSinFacturaBody = { sucursal: d.sucursal, fecha: d.fecha, corte: this.corteSel(), tickets: marcados.map((t) => ({ caja: t.caja, folio: t.folio })) };
     this.validando.set(true);
     this.noEntraron.set(new Map());
     this.http.post<ValidacionSeleccionSinFacturaDto>(`${this.url}/validar`, body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (r) => { this.validacion.set({ clave, r }); this.validando.set(false); },
+      next: (r) => {
+        if (this.dia()?.sucursal === d.sucursal && this.diaSel() === d.fecha && this.corteSel() === body.corte) {
+          this.validacion.set({ clave, r });
+        }
+        this.validando.set(false);
+      },
       error: (e) => {
         this.validando.set(false);
         this.toast.add({ severity: 'error', summary: 'No se pudo validar', detail: e?.error?.message || 'Inténtalo otra vez; nada se escribió.', life: 9000 });
@@ -738,10 +792,10 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
 
   /** Manda SÓLO los que pasaron la validación; el servidor vuelve a decidir cada uno y devuelve los que no entraron. */
   private convertir(d: DiaTicketsSinFacturaDto, v: ValidacionHecha): void {
-    if (this.confirmando()) return;
+    if (this.confirmando() || this.validacion()?.r !== v || !this.validacionVigente()) return;
     this.confirmando.set(true);
     const body: ConfirmarDiaSinFacturaBody = {
-      sucursal: d.sucursal, fecha: d.fecha, tickets: v.tickets.filter((t) => t.listo).map((t) => ({ caja: t.caja, folio: t.folio })),
+      sucursal: d.sucursal, fecha: d.fecha, corte: this.corteSel(), tickets: v.tickets.filter((t) => t.listo).map((t) => ({ caja: t.caja, folio: t.folio })),
     };
     this.http.post<ConfirmarDiaSinFacturaDto>(`${this.url}/confirmar`, body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {

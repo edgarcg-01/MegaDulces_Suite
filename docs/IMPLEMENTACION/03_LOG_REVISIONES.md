@@ -904,6 +904,12 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-06 — [CSU.44] Tickets de efectivo por corte cerrado
+
+La conversión exige efectivo por el total del ticket y una apertura cerrada con un único corte vigente. Los cierres históricos conservan la identidad de la apertura. La solicitud y la bitácora guardan el grupo confirmado y el worker lo vuelve a comprobar en Kepler. La consulta del ODS se ejecutó en solo lectura. En PostgreSQL local se probó la migración y se verificó que validar no escribe y confirmar sólo encola dentro del corte elegido. Sin cambios a los interruptores de producción.
+
+Auditoría visual en Edge con Playwright y API simulada. Laptop 1440×900, celular 390×844 y Fold abierto 750×832, en claro y oscuro. Pasaron 144 verificaciones, incluidas dos para el perfil de solo lectura. El selector pasó de 38 a 44 px con el dedo y la fila móvil muestra completo el corte de caja. La prueba de recorte falló en los dos temas del celular antes del ajuste y pasó después. Las tres pantallas quedaron sin desplazamiento lateral. La confirmación simulada sólo envió el ticket validado del corte elegido. El componente pasó sus 10 pruebas y la pantalla cumplió las 10 reglas de `check-pantalla`.
+
 ## 2026-12-05 — [RE.100] Presentación capturada en Revisión de facturas
 
 - La comparación conserva la unidad declarada por el CFDI y muestra la equivalencia de Kepler con la cantidad, unidad de manejo y factor del mismo renglón. Una equivalencia con importe distinto conserva el aviso de diferencia.

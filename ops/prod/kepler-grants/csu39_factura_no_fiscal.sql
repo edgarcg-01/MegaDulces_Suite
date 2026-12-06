@@ -24,6 +24,9 @@ GRANT UPDATE (c42, c43) ON md.kdm1 TO kepler_push;                         -- 4:
 GRANT UPDATE (c24) ON md.kdm2 TO kepler_push;                              -- 5: lo pendiente de facturar, y sólo esa columna
 GRANT SELECT, UPDATE ON md.kdc126 TO kepler_push;                          -- 7: acumulados de la cuenta por mes
 GRANT SELECT ON md.kdmm, md.kdud, md.kdii TO kepler_push;                  -- catálogo, cliente CONTADO, costo estándar (c77)
+-- [CSU.44] El escritor sólo lee la apertura cerrada y la referencia del corte.
+GRANT SELECT (c1, c2, c3, c4, c5, c10) ON md.kdpv_folio_caja TO kepler_push;
+GRANT SELECT (c1, c2, c4, c5, c6, c7, c16, c29) ON md.kdue TO kepler_push;
 GRANT SELECT ON md.sqliov TO kepler_push;                                  -- 1: el contador (su UPDATE (c4) lo da pgp1224)
 GRANT UPDATE (c4) ON md.sqliov TO kepler_push;
 

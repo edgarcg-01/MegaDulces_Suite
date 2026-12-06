@@ -20,7 +20,8 @@ import type { CortesAlcance } from './cortes-sucursales.contract';
  * Qué se puede hacer con un ticket (CSU.35). Sólo `convertible` se encola. `sin_costo` (CSU.35c): se convertiría, pero un
  * producto no tiene costo estándar en la ficha de la sucursal (`kdii.c77`) y la factura llevaría uno inventado.
  */
-export type ClaseTicketSinFactura = 'convertible' | 'reciente' | 'ya_facturado' | 'parcial' | 'no_cuadra' | 'sin_renglones' | 'sin_costo';
+export type ClaseTicketSinFactura = 'convertible' | 'reciente' | 'ya_facturado' | 'parcial' | 'no_cuadra' | 'sin_renglones' | 'sin_costo'
+  | 'no_efectivo' | 'pago_sin_confirmar' | 'sin_corte';
 
 /**
  * El estado de un ticket en la bitácora de la Suite (`finance.ticket_invoice_kepler_writes.status`).
@@ -35,6 +36,7 @@ export type EstadoConversionTicket = 'pendiente' | 'escribiendo' | 'escrito' | '
 
 /** Lo que la Suite ya hizo con un ticket. */
 export interface ConversionTicketDto {
+  requiere_confirmar_corte?: boolean;
   estado: EstadoConversionTicket;
   /** El folio de la `UD1201` en Kepler (`UD1201-<folio>`). */
   folio: string | null;
@@ -103,7 +105,17 @@ export interface AsientoPolizaDto {
   importe: number;
 }
 
+export interface CorteTicketSinFacturaDto {
+  clave: string;
+  caja: number;
+  apertura: string;
+  fecha: string;
+  /** Folio UD2301; null para un cierre histórico. */
+  folio: string | null;
+}
+
 export interface TicketSinFacturaDto {
+  corte?: CorteTicketSinFacturaDto | null;
   caja: number;
   folio: string;
   /** Como lo muestra Kepler en «Documentos previos»: `UD1002-0047172`. */
@@ -168,11 +180,9 @@ export interface ConfirmarDiaSinFacturaBody {
   sucursal: string;
   /** `YYYY-MM-DD`: el día de los tickets. */
   fecha: string;
-  /**
-   * `[CSU.43]` Los tickets marcados. Con ellos se convierten SÓLO esos (los que hoy se pueden convertir); sin el campo, el
-   * día completo (el cuerpo de antes de CSU.43). El servidor vuelve a decidir cada uno: no confía en la marca.
-   */
+  /** Los clientes anteriores pueden omitirlos; el servidor pide actualizar la selección. */
   tickets?: TicketElegidoDto[];
+  corte?: string;
 }
 
 /**
@@ -213,6 +223,7 @@ export interface ValidarSeleccionSinFacturaBody {
   sucursal: string;
   fecha: string;
   tickets: TicketElegidoDto[];
+  corte?: string;
 }
 
 /**

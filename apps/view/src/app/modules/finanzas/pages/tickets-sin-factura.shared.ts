@@ -22,6 +22,9 @@ export const CLASE: Record<ClaseTicketSinFactura, { label: string; causa: string
   sin_renglones: { label: 'Sin renglones', causa: 'La réplica no trae sus renglones: no se puede saber si se facturó (no medido)', sev: 'warn' },
   // [CSU.35c] Antes salía «Se puede convertir» y, ya confirmado, «No se escribió» por el escritor.
   sin_costo: { label: 'Sin costo estándar', causa: 'Un producto no tiene costo estándar en la ficha de la sucursal en Kepler: la factura llevaría un costo inventado. Se convierte cuando la ficha lo tenga', sev: 'warn' },
+  no_efectivo: { label: 'Otro medio de pago', causa: 'El ticket se pagó total o parcialmente con un medio distinto del efectivo', sev: 'secondary' },
+  pago_sin_confirmar: { label: 'Pago por confirmar', causa: 'El desglose de pagos de Kepler no comprueba cómo se cubrió el total', sev: 'warn' },
+  sin_corte: { label: 'Corte por confirmar', causa: 'No se pudo identificar un único corte cerrado para este ticket', sev: 'warn' },
 };
 
 /**
@@ -49,7 +52,7 @@ export const ESTADO: Record<EstadoConversionTicket, { label: string; sev: Severi
 export const EN_CURSO: readonly EstadoConversionTicket[] = ['pendiente', 'escribiendo', 'en_duda', 'apagado'];
 
 /** Lo que no se puede convertir y se revisa en Kepler (la cifra «Para revisar»). */
-export const PARA_REVISAR: readonly ClaseTicketSinFactura[] = ['no_cuadra', 'sin_costo', 'parcial', 'sin_renglones'];
+export const PARA_REVISAR: readonly ClaseTicketSinFactura[] = ['no_cuadra', 'sin_costo', 'parcial', 'sin_renglones', 'no_efectivo', 'pago_sin_confirmar', 'sin_corte'];
 
 /** Cómo se dice cada clase de «Para revisar» al contarla: «2 no cuadran», «6 sin costo estándar». */
 const DICHO_REVISAR: Record<string, [string, string]> = {
@@ -57,6 +60,9 @@ const DICHO_REVISAR: Record<string, [string, string]> = {
   sin_costo: ['sin costo estándar', 'sin costo estándar'],
   parcial: ['facturado en parte', 'facturados en parte'],
   sin_renglones: ['sin renglones', 'sin renglones'],
+  no_efectivo: ['con otro medio de pago', 'con otro medio de pago'],
+  pago_sin_confirmar: ['con pago por confirmar', 'con pago por confirmar'],
+  sin_corte: ['sin corte confirmado', 'sin corte confirmado'],
 };
 
 /**
@@ -176,7 +182,7 @@ export function estadoDeLaEscritura(c: ConfiguracionConversionDto, sucursal: str
     return {
       tono: 'aviso', tecnico,
       // [CSU.43] El acto ya no es «confirmar el día»: se marcan los tickets, se validan y se convierten.
-      texto: `La Suite todavía no escribe en Kepler de ${nombre}. Puedes marcar los tickets de un día, validarlos y convertirlos: lo convertido queda en cola y se escribe cuando se encienda.`,
+      texto: `La Suite todavía no escribe en Kepler de ${nombre}. Puedes validar los tickets de efectivo de un corte. Lo confirmado queda en cola hasta que se habilite la escritura.`,
     };
   }
   const tope = c.tope_dia === null ? '' : ` Hasta ${plural(c.tope_dia, 'factura', 'facturas')} al día: hoy van ${c.escritas_hoy.toLocaleString('es-MX')}.`;
@@ -212,7 +218,7 @@ export type ValidacionHecha = Extract<ValidacionSeleccionSinFacturaDto, { ok: tr
  */
 export function seleccionable(t: Pick<TicketSinFacturaDto, 'clase' | 'simulacion' | 'conversion'>): boolean {
   return t.clase === 'convertible' && !!t.simulacion && t.simulacion.motivo === null
-    && (!t.conversion || t.conversion.estado === 'rechazado' || t.conversion.estado === 'en_duda');
+    && (!t.conversion || t.conversion.estado === 'rechazado' || t.conversion.estado === 'en_duda' || t.conversion.requiere_confirmar_corte === true);
 }
 
 /** `[CSU.43]` El botón que marca (o desmarca) todo lo que se puede convertir del día. */
