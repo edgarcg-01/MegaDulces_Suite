@@ -34,10 +34,11 @@ const path = require('path');
 const RAIZ = path.resolve(__dirname, '..');
 const MIGRACION = 'database/migrations-newdb/20261206145407_le4_e7_vigilancia_con_destinatario.js';
 const PRUEBA = 'database/tests/test-newdb-cashbook-vigilancia.js';
+const ORIGENES = 'database/migrations-newdb/20261206162741_le4_e7_origenes_de_hallazgo.js';
 
 function leerRepo() {
   const textos = {};
-  for (const r of [MIGRACION, PRUEBA]) {
+  for (const r of [MIGRACION, PRUEBA, ORIGENES]) {
     const p = path.join(RAIZ, r);
     textos[r] = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
   }
@@ -126,6 +127,26 @@ function revisar(textos) {
     }
   }
 
+
+  // (7) ⛔ cada detector del RUTEO tiene que estar admitido por el CHECK de cashbook.findings
+  //     Cifra (2026-12-06): los cinco detectores entraron a prod con un CHECK que sólo admitía
+  //     seis orígenes heredados. close_day llama a vigilar(), vigilar() levantaba la excepción y
+  //     se llevaba la transacción: la jornada no se podía cerrar. Lo salvó que llevaba 40 días
+  //     abierta. El vocabulario vive en dos lugares; esto es lo único que los mantiene de acuerdo.
+  if (!textos[ORIGENES]) {
+    hallazgos.push(`falta ${ORIGENES}: sin él, abrir un hallazgo de los cinco detectores rompe close_day`);
+  } else {
+    const texto = textos[ORIGENES];
+    const bloque = /const DETECTORES = \[([^\]]*)\]/.exec(texto);
+    const admitidos = bloque ? [...bloque[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]) : [];
+    for (const d of detectores) {
+      if (!admitidos.includes(d.source)) {
+        hallazgos.push(`el detector «${d.source}» no está admitido por el CHECK cashbook_hallazgo_origen `
+          + `(${ORIGENES}): abrir su hallazgo levantaría una excepción dentro de close_day y la `
+          + 'jornada no se podría cerrar');
+      }
+    }
+  }
   // el control positivo de la propia prueba: tiene que haber un caso limpio
   if (!/abiertos === 0/.test(prueba)) {
     hallazgos.push('la prueba no tiene control negativo (un libro sano con 0 hallazgos): '
@@ -174,6 +195,12 @@ function selfTest() {
         'await knex.raw(DUENO_DE);');
     },
     /DUENO_DE.*identity.*SET LOCAL ROLE cashbook_owner/);
+  mut('un detector que el CHECK de cashbook.findings no admite',
+    (t) => { t[ORIGENES] = t[ORIGENES].replace("'hueco_externo',", ''); },
+    /hueco_externo.*cashbook_hallazgo_origen/);
+  mut('se borra la migración que ensancha el CHECK',
+    (t) => { t[ORIGENES] = null; },
+    /rompe close_day/);
   mut('la prueba se queda sin control negativo',
     (t) => { t[PRUEBA] = t[PRUEBA].replace(/abiertos === 0/g, 'abiertos >= 0'); },
     /control negativo/);

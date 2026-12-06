@@ -40,6 +40,17 @@ const asiento = (kind, lines, extra = {}) => ({
   actor: { kind: 'persona', user_id: U1, employee_id: E1 }, lines, ...extra,
 });
 const post = async (trx, p) => (await trx.raw('SELECT cashbook.post_entry(?::jsonb) AS id', [JSON.stringify(p)])).rows[0].id;
+/**
+ * ⛔ `apertura` está en `SIEMPRE_AUTORIZA` de `_post` (junto con ajuste, faltante y sobrante):
+ *    exige cuatro ojos **siempre**, haya o no regla de umbral. Medido en el CI el 2026-12-06,
+ *    corrida 47706996072: meterla con `post_entry` da `CASHBOOK_REQUIERE_AUTORIZACION` y tumba
+ *    la suite en el primer asiento. Se pide y la autoriza otra persona, como en el libro.
+ */
+const pedir = async (trx, p) => (await trx.raw(
+  `SELECT cashbook.create_request(?::jsonb, clock_timestamp() + interval '1 hour') AS id`,
+  [JSON.stringify({ ...p, request_id: randomUUID() })])).rows[0].id;
+const autorizar = async (trx, req, user, emp) => (await trx.raw(
+  'SELECT cashbook.authorize_request(?, ?, ?) AS id', [req, user, emp])).rows[0].id;
 
 /** Un pase completo: devuelve { detector: { universo, abiertos } }. */
 async function vigilar(trx) {
@@ -110,7 +121,8 @@ async function sembrarResponsables(k, tenant) {
       }
       for (const c of CUENTAS) await trx.raw('SELECT cashbook.open_account(?::jsonb)', [JSON.stringify({ ...c, user_id: U1 })]);
       await trx.raw('SELECT cashbook.open_day(?, ?)', [DIA, U1]);
-      await post(trx, asiento('apertura', [L('CAJA', 500000), L('APERTURA', -500000)]));
+      // La apertura la pide U1 y la autoriza U2: cuatro ojos, que es lo que el libro exige.
+      await autorizar(trx, await pedir(trx, asiento('apertura', [L('CAJA', 500000), L('APERTURA', -500000)])), U2, E2);
 
       // ── 0. El catálogo es DATO, y el dueño se deriva ────────────────────────────────────────
       console.log('── 0. El ruteo existe y resuelve un dueño ──');
