@@ -322,7 +322,9 @@ interface Hoja {
         <div class="ep-body">
           <!-- Zona de soltado de TODA la tabla: si el PDF no cae sobre una fila, se enlaza por
                el folio que lea el OCR. Es el camino "tengo el papel y no sé de qué orden es". -->
-          <div class="ep-tablewrap" [class.dragging]="dragTabla()"
+          <!-- [RE.98] .dt-scope: la caja de la lista es el contenedor que mide dense-table.css. Por debajo de 34rem (el
+               celular) cada orden se apila; en la lap y el escritorio sigue la tabla densa de RE.16.4. -->
+          <div class="ep-tablewrap dt-scope" [class.dragging]="dragTabla()"
                (dragover)="onDragOverTabla($event)" (dragleave)="onDragLeaveTabla($event)" (drop)="onDropTabla($event)">
             @if (error()) {
               <app-load-state [error]="error()" (retry)="reload()" />
@@ -339,7 +341,22 @@ interface Hoja {
                    dibujaba una línea vertical al lado. La regla pide congelar la columna
                    IDENTIFICADORA, y acá con 6 columnas no hay scroll horizontal que congelar.
                    El modificador compact afuera también: pisaba el alto de fila con !important. -->
-              <table class="surf-table surf-table--plain surf-table--sticky ep-table"
+              <!-- [RE.98] Apilada, la tabla pierde su encabezado y con él ORDENAR: la barra lo repone, con el mismo estado. -->
+              <div class="dt-orden" role="group" aria-label="Ordenar la lista">
+                <span>Ordenar</span>
+                <button type="button" class="surf-sort" (click)="ordenarPor('fecha', 'desc')" [attr.aria-pressed]="sort().field === 'fecha'">
+                  Recepción <i [class]="sortIcon(sort(), 'fecha')" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="surf-sort" (click)="ordenarPor('proveedor', 'asc')" [attr.aria-pressed]="sort().field === 'proveedor'">
+                  Proveedor <i [class]="sortIcon(sort(), 'proveedor')" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="surf-sort" (click)="ordenarPor('monto', 'desc')" [attr.aria-pressed]="sort().field === 'monto'">
+                  Total Kepler <i [class]="sortIcon(sort(), 'monto')" aria-hidden="true"></i>
+                </button>
+              </div>
+              <!-- [RE.98] Cada celda lleva su rótulo (data-label) y role="cell": apilada, el rol implícito de la celda se pierde.
+                   El proveedor sube al tope como identidad (.dt-id), igual que en Revisión de facturas. -->
+              <table class="surf-table surf-table--plain surf-table--sticky ep-table dt-stack"
                      [class.loading]="loading()" [class.is-dense]="density.dense()">
                 <colgroup>
                   <col class="c-dias" /><col class="c-folio" /><col />
@@ -380,8 +397,10 @@ interface Hoja {
                         [class.is-open]="abierta() && clave(abierta()!) === clave(c)"
                         (dragover)="onDragOverFila($event, c)" (dragleave)="onDragLeaveFila($event)"
                         (drop)="onDropFila($event, c)">
-                      <td class="comm-num ep-dias" [class]="'is-' + tono(c)">{{ c.dias }}<em>d</em></td>
-                      <td class="ep-folio">
+                      <!-- [RE.98] Las celdas de varias piezas van en UN elemento: apilada, la celda es flex y sin
+                           envoltura reparte cada pieza como columna aparte. En la tabla ancha la envoltura no cambia nada. -->
+                      <td class="comm-num ep-dias dt-num" [class]="'is-' + tono(c)" data-label="Días desde la recepción" role="cell"><span>{{ c.dias }}<em>d</em></span></td>
+                      <td class="ep-folio" data-label="Folio" role="cell"><div>
                         <!-- RE.19 — el folio abre QUÉ TRAE la orden. El que sube tiene una factura
                              en la mano y necesita saber si es de esta orden; hasta acá sólo veía
                              proveedor y total, y para ver los productos tenía que irse a otra
@@ -394,23 +413,23 @@ interface Hoja {
                         <!-- [PQ.81] el folio de su ORDEN DE ENTRADA, que casi nunca es el mismo número: buscar «1062»
                              pensando en la orden 1062 llevaba a la entrada 1062, que es de la orden 1065 -->
                         @if (difOrden(c)) { <em>orden {{ ultimos4(c.orden_entrada_folio!) }}</em> }
-                      </td>
-                      <td class="ep-prov">
-                        <span [pTooltip]="c.proveedor_nombre || ''" tooltipPosition="top">{{ c.proveedor_nombre || c.proveedor_code || '—' }}</span>
+                      </div></td>
+                      <td class="ep-prov dt-id" role="cell"><div>
+                        <span class="ep-prov-n" [pTooltip]="c.proveedor_nombre || ''" tooltipPosition="top">{{ c.proveedor_nombre || c.proveedor_code || '—' }}</span>
                         @if (c.deposit_status === 'rechazado') {
                           <!-- El motivo va EN la fila: el catálogo tipificado sólo sirve si el que
                                tiene que corregir lo ve sin abrir nada. -->
                           <p-tag [value]="'Devuelta: ' + porQue(c)" severity="danger" styleClass="ep-tag" />
                         }
-                      </td>
-                      <td class="comm-num">
+                      </div></td>
+                      <td class="comm-num" data-label="Recepción" role="cell"><span>
                         {{ c.receipt_date | date:'dd/MM' }}
                         @if (c.fecha_futura) {
                           <i class="pi pi-exclamation-triangle ep-warn" pTooltip="Fecha capturada adelantada en el ERP" tooltipPosition="top"></i>
                         }
-                      </td>
-                      <td class="comm-num ep-monto">{{ money(c.monto) }}</td>
-                      <td class="ep-cta">
+                      </span></td>
+                      <td class="comm-num ep-monto dt-num" data-label="Total Kepler" role="cell">{{ money(c.monto) }}</td>
+                      <td class="ep-cta" data-label="Factura" role="cell">
                         @if (verDescartadas()) {
                           <!-- RE.20.3 — acá no se sube nada: alguien con permiso de validar
                                decidió que esta entrada nunca va a tener factura. Se dice el
@@ -437,7 +456,9 @@ interface Hoja {
                           </span>
                         } @else if (canManage()) {
                           <label class="ep-rowpick">
-                            <span>{{ c.deposit_status === 'rechazado' ? 'Soltar el PDF corregido' : 'Soltar PDF' }} · <b>elegir</b></span>
+                            <span class="ep-rp-ancho">{{ c.deposit_status === 'rechazado' ? 'Soltar el PDF corregido' : 'Soltar PDF' }} · <b>elegir</b></span>
+                            <!-- [RE.98] En el celular no se arrastra un archivo: «Soltar» no se puede cumplir ahí. -->
+                            <b class="ep-rp-angosto">{{ c.deposit_status === 'rechazado' ? 'Elegir el PDF corregido' : 'Elegir el PDF' }}</b>
                             <input type="file" accept="application/pdf" multiple hidden (change)="onFilesFila($event, c)" />
                           </label>
                         }
@@ -460,6 +481,16 @@ interface Hoja {
                   </tr>
                 </tfoot>
               </table>
+              <!-- [RE.98] El pie no sobrevive al apilado: la tira lo repone con las mismas cifras. -->
+              <div class="dt-totales" role="group" aria-label="Totales de esta página">
+                <p>Esta página · <strong>{{ rows().length }}</strong> {{ rows().length === 1 ? 'orden' : 'órdenes' }}</p>
+                <dl>
+                  <div><dt>Total Kepler</dt><dd>{{ money(totalPagina()) }}</dd></div>
+                  @if (sinFacturaPagina() > 0) {
+                    <div><dt>Sin factura</dt><dd>{{ sinFacturaPagina() }} {{ sinFacturaPagina() === 1 ? 'orden' : 'órdenes' }}</dd></div>
+                  }
+                </dl>
+              </div>
 
               @if (report(); as r) {
                 <div class="ep-pager">
@@ -538,8 +569,10 @@ interface Hoja {
             oficinas, que traen un solo concepto con el total en vez de los productos.
           </p>
         } @else {
-          <div class="ep-det-wrap">
-            <table class="surf-table surf-table--plain ep-det-tabla">
+          <!-- [RE.98] En el celular el cajón ocupa la pantalla y los productos se apilan; a 760 px sigue la tabla. El
+               .dt-scope va AFUERA de la caja para que la consulta pueda soltarle el alto: apilada, un solo desplazamiento. -->
+          <div class="dt-scope"><div class="ep-det-wrap">
+            <table class="surf-table surf-table--plain ep-det-tabla dt-stack">
               <thead>
                 <tr>
                   <th scope="col">SKU</th><th scope="col">Producto</th>
@@ -550,15 +583,15 @@ interface Hoja {
               <tbody>
                 @for (l of d.lineas; track l.linea) {
                   <tr>
-                    <td class="mono">{{ l.sku || '—' }}</td>
-                    <td [title]="l.nombre || ''">{{ l.nombre || '—' }}</td>
-                    <td class="comm-num mono">{{ l.cantidad | number:'1.0-2' }}<em class="ep-det-u">{{ l.unidad || '' }}</em></td>
-                    <td class="comm-num mono">{{ money(l.importe) }}</td>
+                    <td class="mono" data-label="SKU" role="cell">{{ l.sku || '—' }}</td>
+                    <td class="dt-id" role="cell" [title]="l.nombre || ''">{{ l.nombre || '—' }}</td>
+                    <td class="comm-num mono dt-num" data-label="Cantidad" role="cell"><span>{{ l.cantidad | number:'1.0-2' }}<em class="ep-det-u">{{ l.unidad || '' }}</em></span></td>
+                    <td class="comm-num mono dt-num" data-label="Importe" role="cell">{{ money(l.importe) }}</td>
                   </tr>
                 }
               </tbody>
             </table>
-          </div>
+          </div></div>
         }
 
         @if (d.cedis_twins?.length) {
@@ -1022,7 +1055,7 @@ interface Hoja {
     .ep-folio em { display: block; font-style: normal; font-size: var(--fs-micro); color: var(--text-faint); }
     .ep-ac-oe, .ep-det-rem { color: var(--text-muted); font-size: var(--fs-sm); }
     .ep-prov { max-width: 22rem; }
-    .ep-prov > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ep-prov-n { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ep-monto { font-weight: 600; }
     .ep-warn { color: var(--warn-fg); margin-left: .25rem; }
 
@@ -1041,6 +1074,23 @@ interface Hoja {
     .ep-rowpick b { color: var(--text-muted); font-weight: 600; border-bottom: 1px solid currentColor; }
     .ep-rowpick:hover b { color: var(--action); }
     .ep-rowpick:focus-within { outline: 2px solid var(--action-ring, var(--action)); outline-offset: 2px; }
+    .ep-rp-angosto { display: none; }
+
+    /* [RE.98] Apilada (dense-table.css, contenedor ≤ 34rem). surf-table--plain le fija la ALTURA a cada celda
+       (--row-h-md, 48 px en táctil) y un divisor abajo: apilada, cada campo medía un renglón entero y un valor de dos
+       líneas se encimaba con el siguiente. El relleno lateral de la celda sí se queda: es el aire del renglón. */
+    @container densetable (max-width: 34rem) {
+      .ep-table > tbody > tr > td,
+      .ep-det-tabla > tbody > tr > td { height: auto; border-bottom: 0; }
+      .ep-table > tbody > tr.is-open { background: var(--table-hover); }
+      .ep-prov { max-width: none; }
+      .ep-prov-n { white-space: normal; }
+      .ep-cta { white-space: normal; text-align: right; }
+      .ep-det-wrap { max-height: none; }
+      .ep-rowpick { display: inline-flex; align-items: center; min-height: var(--tap-min); }
+      .ep-rp-ancho { display: none; }
+      .ep-rp-angosto { display: inline; }
+    }
 
     .ep-dropveil {
       position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
