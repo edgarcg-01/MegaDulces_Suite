@@ -178,7 +178,7 @@ function selfTest() {
     (t) => { t[MIGRACION] = t[MIGRACION].replace("detector := 'suspenso_con_saldo'", "detector := 'otro_nombre'"); },
     /suspenso_con_saldo.*NO sale en cashbook\.vigilar/);
   mut('un detector sin caso en rojo en la prueba',
-    (t) => { t[PRUEBA] = t[PRUEBA].replace(/hueco_externo\.abiertos === 1/g, 'hueco_externo.abiertos === 0'); },
+    (t) => { t[PRUEBA] = t[PRUEBA].replace(/hueco_externo\.abiertos === [1-9]/g, 'hueco_externo.abiertos === 0'); },
     /hueco_externo.*EN ROJO/);
   mut('una función que no reporta universo',
     (t) => { t[MIGRACION] = t[MIGRACION].replace('FUNCTION cashbook.vigila_cadena(OUT universo bigint, OUT abiertos integer)',

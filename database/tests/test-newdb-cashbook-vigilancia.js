@@ -165,6 +165,25 @@ async function sembrarResponsables(k, tenant) {
       const { rows: [hh] } = await trx.raw(`SELECT (detail->>'horas_en_cola')::int AS h FROM cashbook.findings WHERE source='hueco_externo'`);
       ok(hh.h >= 20, `dice cuántas horas lleva esperando (${hh.h})`);
 
+      // ⛔ El payload lleva su importe, en PESOS y como texto, igual que los de Kepler en prod.
+      //    Un hallazgo de cola que publique $0.00 sobre un cobro que sí tiene importe es un cero
+      //    dibujado, no medido: eso es lo que esta sección impide que vuelva.
+      await trx.raw(`INSERT INTO cashbook.external_queue (id, tenant_id, source, event_ref, payload, reason, state, created_at, created_by, updated_at)
+        VALUES (gen_random_uuid(), ?, 'kepler', 'kepler:prueba|U-A-5|2|0011', '{"importe":"20410.74","cobro_folio":"0000057"}'::jsonb, 'hueco con importe', 'pendiente', now() - interval '20 hours', ?, now())`, [TT, U1]);
+      await trx.raw(`INSERT INTO cashbook.external_queue (id, tenant_id, source, event_ref, payload, reason, state, created_at, created_by, updated_at)
+        VALUES (gen_random_uuid(), ?, 'kepler', 'kepler:prueba|U-A-5|3|0011', '{"importe":"no es un numero"}'::jsonb, 'hueco sin importe legible', 'pendiente', now() - interval '20 hours', ?, now())`, [TT, U1]);
+      const v3b = await vigilar(trx);
+      ok(v3b.hueco_externo.abiertos === 2, 'nacen los otros dos renglones de la cola');
+      const { rows: [im] } = await trx.raw(
+        `SELECT amount_minor::text AS m, detail->>'importe' AS t FROM cashbook.findings
+          WHERE source='hueco_externo' AND subject_ref IS NOT NULL AND detail->>'event_ref' LIKE '%|2|%'`);
+      ok(im.m === '2041074' && im.t === '20410.74',
+        `el hallazgo DICE su importe en centavos y en pesos (${im.m} · ${im.t})`);
+      const { rows: [nm] } = await trx.raw(
+        `SELECT amount_minor::text AS m, detail->>'importe' AS t FROM cashbook.findings
+          WHERE source='hueco_externo' AND subject_ref IS NOT NULL AND detail->>'event_ref' LIKE '%|3|%'`);
+      ok(nm.t === 'NO MEDIDO', `un importe ilegible se DECLARA, no se dibuja como cero (${nm.t})`);
+
       // ── 4. D-2 · Pasó el umbral y nadie lo autorizó ─────────────────────────────────────────
       console.log('\n── 4. D-2 · Lo que DEBIÓ autorizarse y no se autorizó ──');
       const vAntes = await vigilar(trx);
