@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
@@ -21,6 +22,8 @@ import {
   VehicleUsageLog, VehicleMaintenance, MaintenanceDue, FuelEfficiency, FuelEfficiencyReport, FuelTransaction,
   DriverEntitlements, VehicleEntitlement, VehicleAssignment, EntitlementCapacity, AssignmentTemplate, ConditionGrade, LinkableUser,
 } from '../logistica.service';
+import { DescartarCambiosComponent } from '../../../shared/components/descartar-cambios/descartar-cambios.component';
+import { hayCambios, huellaDeFormulario } from './logistica-fleet.logic';
 
 const VEHICLE_STATUS_OPTIONS: { label: string; value: VehicleStatus }[] = [
   { label: 'Disponible', value: 'disponible' },
@@ -55,6 +58,7 @@ function severityForDriverStatus(s: string): Severity {
     ButtonModule, CardModule, TableModule, DialogModule,
     InputTextModule, InputNumberModule, SelectModule, MultiSelectModule, DatePickerModule,
     TagModule, TabsModule, TooltipModule, ToastModule, ConfirmDialogModule,
+    DescartarCambiosComponent,
   ],
   providers: [MessageService, ConfirmationService],
   template: `
@@ -552,7 +556,9 @@ function severityForDriverStatus(s: string): Severity {
     </p-dialog>
     
     <!-- Vehicle dialog -->
-    <p-dialog [(visible)]="vDialog" [modal]="true" [draggable]="false" [style]="{ width: '560px' }"
+    <!-- [FCO.R.3] Con algo tecleado (o guardando), la X y Esc no la cierran: «Cancelar» pregunta antes de tirarlo ([LE.6.34]). -->
+    <p-dialog [(visible)]="vDialog" [modal]="true" [draggable]="false" [style]="{ width: '560px', maxWidth: '96vw' }"
+      [closable]="!vTrabado()" [closeOnEscape]="!vTrabado()" closeAriaLabel="Cerrar"
       [header]="editingV() ? 'Editar unidad' : 'Nueva unidad'">
       @if (vForm) {
         <form [formGroup]="vForm" class="form">
@@ -603,7 +609,8 @@ function severityForDriverStatus(s: string): Severity {
         </form>
       }
       <ng-template #footer>
-        <button pButton severity="secondary" [outlined]="true" (click)="vDialog = false"><span class="p-button-label">Cancelar</span></button>
+        <app-descartar-cambios [sucio]="vSucio()" [bloqueado]="savingV()" texto="Se pierde lo que escribiste de la unidad."
+          textoSeguir="Seguir editando" (cerrar)="cerrarVehiculo()" />
         <p-button [label]="editingV() ? 'Guardar' : 'Crear'" icon="pi pi-check"
         [loading]="savingV()" [disabled]="vForm.invalid" (click)="saveVehicle()"></p-button>
       </ng-template>
@@ -834,7 +841,10 @@ function severityForDriverStatus(s: string): Severity {
     .form { display:flex; flex-direction:column; gap: .85rem; }
     .form label { display:flex; flex-direction:column; gap:.25rem; font-size:.85rem; color: var(--c-text-2); }
     .form em { color: var(--bad-fg); font-style:normal; }
-    .row { display:grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    /* [FCO.R.3] 1fr no baja del ancho mínimo de su campo: en celular el contenido medía 444 px contra 388 y cinco campos
+       quedaban fuera de la ventana. Las columnas se encogen, y en angosto van una debajo de otra. */
+    .row { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    @media (max-width: 30rem) { .row { grid-template-columns: minmax(0, 1fr); } }
     .maint-due { border:1px solid var(--warn-border); background: var(--warn-soft-bg); border-radius:10px; padding:.75rem 1rem; margin-bottom:1rem; color: var(--warn-soft-fg); }
     .maint-due-head { display:flex; align-items:center; gap:.5rem; font-weight: var(--fw-bold); margin-bottom:.4rem; }
     .maint-due ul { margin:0; padding-left:1.1rem; display:flex; flex-direction:column; gap:.25rem; }
@@ -870,6 +880,11 @@ export class LogisticaFleetComponent {
 
   vDialog = false;
   dDialog = false;
+  /** FCO.R.3 — la ventana de la unidad tiene algo tecleado distinto a como se abrió. */
+  readonly vSucio = signal(false);
+  /** Con algo tecleado o guardando, la ventana no se cierra con la X ni con Esc. */
+  readonly vTrabado = computed(() => this.vSucio() || this.savingV());
+  private vHuella = '';
 
   // J.9.9 — Vehicle usage + maintenance state
   readonly usageLogs = signal<VehicleUsageLog[]>([]);
@@ -1008,6 +1023,10 @@ export class LogisticaFleetComponent {
     this.loadEntitlements();
     this.loadAssignments();
     this.api.assignmentTemplate().subscribe({ next: (t) => this.template.set(t), error: () => {} });
+
+    // FCO.R.3 — la ventana de la unidad sabe si tiene algo que se perdería al cerrar.
+    this.vForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() =>
+      this.vSucio.set(this.vDialog && hayCambios(this.vHuella, this.vForm.getRawValue())));
 
     // Autollenar km del odómetro al elegir unidad (check-in + mantenimiento).
     this.checkInForm.get('vehicle_id')!.valueChanges.subscribe((id) => this.fillOdometer(id, this.checkInForm, 'check_in_km'));
@@ -1318,7 +1337,7 @@ export class LogisticaFleetComponent {
     this.editingV.set(null);
     this.vForm.reset({ plate: '', brand: '', model: '', year: null, capacity_boxes: null, capacity_kg: null, fuel_efficiency_km_l: null, status: 'disponible', notes: '' });
     this.vForm.get('plate')?.enable();
-    this.vDialog = true;
+    this.abrirVehiculo();
   }
   openVehicleEdit(v: Vehicle) {
     this.editingV.set(v);
@@ -1328,17 +1347,29 @@ export class LogisticaFleetComponent {
       fuel_efficiency_km_l: v.fuel_efficiency_km_l, status: v.status, notes: v.notes || '',
     });
     this.vForm.get('plate')?.disable();
+    this.abrirVehiculo();
+  }
+  /** La huella se toma DESPUÉS de llenar el formulario: lo que trae al abrirse no cuenta como cambio. */
+  private abrirVehiculo() {
+    this.vHuella = huellaDeFormulario(this.vForm.getRawValue());
+    this.vSucio.set(false);
     this.vDialog = true;
   }
+  /** «Cancelar» sin nada tecleado, o «Descartar» después de preguntar. */
+  cerrarVehiculo() {
+    this.vSucio.set(false);
+    this.vDialog = false;
+  }
   saveVehicle() {
-    if (this.vForm.invalid) return;
+    // FCO.R.3 — dos clics en el mismo cuadro mandaban dos altas: la 2ª salía como «Ya existe vehicle con placa».
+    if (this.vForm.invalid || this.savingV()) return;
     this.savingV.set(true);
     const payload = this.vForm.getRawValue();
     const editing = this.editingV();
     const obs = editing ? this.api.updateVehicle(editing.id, payload) : this.api.createVehicle(payload);
     obs.subscribe({
       next: () => {
-        this.savingV.set(false); this.vDialog = false;
+        this.savingV.set(false); this.cerrarVehiculo();
         this.toast.add({ severity:'success', summary: editing ? 'Unidad actualizada' : 'Unidad creada' });
         this.loadVehicles();
       },
