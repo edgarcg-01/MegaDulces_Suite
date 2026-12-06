@@ -404,16 +404,61 @@ los **1,647 movimientos** ingeridos en `analytics.caos_cash_movements` (27-may a
 | **Vaciar Stocks** | 16 | **0 (0 %)** |
 | Dotar | 18 | **0 (0 %)** |
 
-⭐ Dos testigos más apuntan igual: el campo `depWithAmountRequests` (*dep/with amount requests*)
-está **vacío en los 1,647 movimientos de todos los tipos** —la bandeja **no se ha ejercido nunca**—,
-y el fabricante lista *withdrawal*, *empty rolls* y *move to bag* como operaciones **distintas**.
+⭐ **Y la configuración lo confirma** (leída en sólo lectura el 2026-12-06): los únicos campos de
+monto de un grupo son `dailyLimit`, `freeFloatSingleOpLimit` —del modo *free float*, o sea
+dispensar— y `maxChangeOp`. **No hay campo de límite para «Vaciar Stocks», «Mover a Bolsa» ni
+«Dotar»**, así que no tienen límite que exceder y `requestAuthIfReqExceedsPeriodLimit` no puede
+dispararse para ellas.
 
-⚠️ **Es evidencia derivada, no la configuración leída.** Falta abrir *Ajustes › Autorizaciones* y
-ver si el tope se declara por operación. Eso pide sesión de administrador contra el equipo vivo.
+⚠️ **Corrección:** una primera versión de esta nota daba como testigo que `depWithAmountRequests`
+estuviera vacío. **Es falso:** `depositWithAmountActive` está en `false`, o sea que ese campo
+pertenece a otra función apagada y no dice nada de la bandeja. El testigo se retira.
+
+⚠️ **Sigue sin medirse** si `dailyLimit` suma todas las salidas o sólo las dispensaciones:
+probarlo exige **escribir** en la configuración de una caja viva.
 
 ⛔ **Consecuencia:** «Vaciar Stocks» saca **$2,978,250.00** en 16 movimientos (el mayor,
 **$709,230.00**), todos **sin referencia** y todos del mismo operador (`003`). Un control montado
 sobre la bandeja cubriría $24.6 M y dejaría esos $2.98 M descubiertos.
+
+---
+### ⭐⭐ La configuración re-leída el 2026-12-06 (sesión de sólo lectura, autorizada por Edgar)
+
+> Lo de abajo **sustituye** a la tabla del 2026-10-23 cuando discrepen: son los mismos `GET` que la
+> consola pide al cargar, leídos de nuevo. **No se guardó ni se aprobó nada.**
+
+**a) La autorización está apagada en los SEIS grupos**, no sólo en GERENTE:
+`requestAuthIfReqExceedsPeriodLimit = 0` en los seis. La bandeja responde hoy `{"requests":[]}` —
+ése es su formato, visto **vacío**.
+
+**b) Los topes y las puertas, tal como están:**
+
+| Grupo | id | Tope diario | Tope por operación | Puertas físicas | Usuarios |
+|---|---:|---:|---:|---|---:|
+| SUPERVISOR | 1 | **2,000** | **500** | — | **0** |
+| **GERENTE** | 2 | `0` | `-1` | ⛔ `["safe","refill"]` | 3 |
+| INGENIERO | 4 | `-1` | `-1` | — | 1 |
+| USUARIO BASICO | 5 | `-1` | `-1` | — | 0 |
+| Aux Caja | 6 | `-1` | `-1` | — | 2 |
+| Vendedores | 7 | `-1` | `-1` | — | 1 |
+
+- ⛔ **El único grupo con un tope real está VACÍO.** SUPERVISOR tiene $2,000 al día y $500 por
+  operación, y **nadie pertenece a él**. El tope existe, configurado y sin usar.
+- ⛔ **Sólo GERENTE puede abrir las puertas físicas** de la caja fuerte y de la recarga
+  (`maintenanceDoorsAvailable`). Las mismas 3 personas que dispensan. **No se cierra con software.**
+- La semántica de `dailyLimit = 0` deja de importar en la práctica: una dispensación de
+  **$1,014,000.00** pasó, así que ese `0` no frena nada.
+
+**c) El equipo conoce 16 operaciones; nuestros datos usan 7.** Habilitadas y nunca usadas:
+*Vaciar Bolsa* (1), *Vaciado Manual* (3), *Mover a Bolsa* (6), *Dotación Manual* (11),
+*Recolección de Cassette* (14), *Traspasar* (15), *Depósito* (16) y *Dispensación de Bóveda
+Virtual* (17), *Recolección de Bandeja de Ingreso* (18). ⚠️ Una operación habilitada que nunca se
+usó es **una puerta que nadie está mirando**.
+
+**d) Otros campos del grupo, por si hacen falta:** `allowedFunctions` (máscara de bits),
+`maxChangeOp`, `amountToEnable`, `kitPerDay`, `M2BType`/`M2BDevices`, `depositType`,
+`returnToChannelType`/`returnToChannelCondition`, `freeFloatMode`, `customOperations`.
+Ninguno de ellos declara un monto por operación distinta de *free float* y *cambio*.
 
 ---
 ### Qué habría que cambiar (decisión de Dirección/Tesorería, no técnica)

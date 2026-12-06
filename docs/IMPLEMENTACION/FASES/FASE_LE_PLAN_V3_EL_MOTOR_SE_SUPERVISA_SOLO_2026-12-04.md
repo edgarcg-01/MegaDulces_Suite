@@ -1,3 +1,8 @@
+> ⛔⛔ **REEMPLAZADO el 2026-12-06 por el [plan v4 — «una cuenta por cada caja»](FASE_LE_PLAN_V4_UNA_CUENTA_POR_CADA_CAJA_2026-12-06.md)**,
+> que recoge lo de acá, suma las 9 cajas de sucursal con fondo fijo (pedido de Edgar) y la
+> configuración del equipo de efectivo leída ese día. Este documento queda como **historia**: lo
+> que dice del motor sigue siendo cierto, pero el orden de trabajo vigente es el del v4.
+
 # LE · Plan v3 — el motor se supervisa solo
 
 > **Pedido de Edgar, 2026-12-04:** *«quiero que reestructures todo pensando en la menor cantidad de

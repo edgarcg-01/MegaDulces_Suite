@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 46 KB, 715 líneas, 29 secciones.
+> **Índice navegable** — 47 KB, 728 líneas, 29 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_LE_ANEXO_REGISTRO_DE_IRREGULARIDADES_2026-12-06.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -23,19 +23,19 @@
 | 330 | 366 | 2 | 4.6 El catálogo de operaciones: lo que frena el crecimiento del código |
 | 367 | 421 | 3 | 4.7 ⭐⭐ El supervisor automático ya existe: es el hardware |
 | 422 | 445 | 1 | 4.8 El Suspenso ya está explicado: es la bóveda sin aplicar |
-| 446 | 585 | 9 | 4.9 ⭐⭐ ¿Puede NINGÚN egreso de CAOS salir sin que el sistema lo permita? |
-| 586 | 604 | 1 | 4.10 Cómo se prueba que esto funciona |
-| 605 | 606 | 1 | 5. Los items |
-| 607 | 613 | 1 | C0 · Dato |
-| 614 | 620 | 1 | C1 · Dominio |
-| 621 | 636 | 1 | C2 · API y base |
-| 637 | 657 | 1 | 6. El orden, y por qué |
-| 658 | 671 | 1 | 7. Qué NO incluye |
-| 672 | 690 | 4 | 8. Decisiones que necesitan firma del PM |
-| 691 | 705 | 1 | 9. Riesgos y bloqueos |
-| 706 | 730 | 2 | 10. Lo que NO se midió |
-| 731 | 742 | 1 | 11. Definición de Terminado |
-| 743 | 756 | 2 | 12. Bitácora |
+| 446 | 594 | 10 | 4.9 ⭐⭐ ¿Puede NINGÚN egreso de CAOS salir sin que el sistema lo permita? |
+| 595 | 613 | 1 | 4.10 Cómo se prueba que esto funciona |
+| 614 | 615 | 1 | 5. Los items |
+| 616 | 622 | 1 | C0 · Dato |
+| 623 | 629 | 1 | C1 · Dominio |
+| 630 | 645 | 1 | C2 · API y base |
+| 646 | 666 | 1 | 6. El orden, y por qué |
+| 667 | 680 | 1 | 7. Qué NO incluye |
+| 681 | 699 | 4 | 8. Decisiones que necesitan firma del PM |
+| 700 | 714 | 1 | 9. Riesgos y bloqueos |
+| 715 | 743 | 2 | 10. Lo que NO se midió |
+| 744 | 755 | 1 | 11. Definición de Terminado |
+| 756 | 769 | 2 | 12. Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # LE · Anexo — el registro único de irregularidades (pasadas, actuales y futuras)
@@ -527,10 +527,12 @@ graba en el payload de cada movimiento y la Suite ya lo guarda **verbatim** en
 
 **Dos testigos más, que apuntan igual:**
 
-1. El campo del payload que llevaría la solicitud —`depWithAmountRequests`, literalmente *dep/with
-   amount requests*— está **vacío en los 1,647 movimientos, de todos los tipos**. En seis meses y
-   medio **ninguna operación generó una solicitud**: la bandeja no sólo está apagada para Vaciar,
-   **no se ha ejercido nunca para nada**.
+1. ⭐ **La configuración del equipo, leída el mismo día** (sesión de administrador en sólo lectura,
+   autorizada por Edgar): los **únicos** campos de monto que tiene un grupo son el tope diario, el
+   tope por operación —explícitamente del modo *free float*, que es dispensar— y el de cambio.
+   **No existe campo de límite para «Vaciar Stocks», «Mover a Bolsa» ni «Dotar».** Sin un límite
+   que exceder, `requestAuthIfReqExceedsPeriodLimit` **no se puede disparar** para esas operaciones.
+   Esto ya no es inferencia: es lectura directa.
 2. El fabricante lista, para esta familia de equipos, *withdrawal*, *empty rolls* y *move to bag*
    como **operaciones distintas** — «vaciar» no es un retiro en su propio vocabulario.
 
@@ -555,6 +557,13 @@ graba en el payload de cada movimiento y la Suite ya lo guarda **verbatim** en
 ⭐ **Los 16 los hizo la misma persona** (operador `003`), que además firma **449 de las 565**
 dispensaciones, **las 18** dotaciones y **los 7** cambios. No es un reparto de tareas: es **una sola
 persona moviendo $27.6 M**, que es exactamente la condición que ADR-112 quiere romper.
+
+⚠️ **CORRECCIÓN del mismo día.** La primera versión de esta sección daba como tercer testigo que el
+campo `depWithAmountRequests` estuviera vacío en los 1,647 movimientos, y lo leía como «la bandeja
+no se ha ejercido nunca». **Era falso:** al leer la configuración aparece
+`depositWithAmountActive: false` — ese campo pertenece a otra función, el depósito con monto declarado, que está apagada.
+**El testigo se retira.** La conclusión no cambia, porque descansa en los otros dos, y el primero
+pasó de inferencia a lectura directa.
 
 **Qué NO alcanza esta medición, dicho claro.** Es evidencia **derivada de dos testigos**
 independientes, no la lectura directa de la configuración. Lo que la cerraría del todo es abrir
@@ -715,7 +724,11 @@ aterrizar**, en un tablero que creció **+15 fases en 90 días con 0 cierres**. 
 - **Los dos endpoints de autorización de CAOS NO se ejercieron.** La bandeja se vio **vacía**: no se
   conoce el formato de `getPendingRequests` con una solicitud viva, ni si `setApproval` pide algo más
   que la cookie. **`LE.R.8` no se construye hasta verlos funcionar una vez.**
-- **La configuración de autorizaciones NO se leyó en el equipo.** Que «Vaciar Stocks» queda fuera
+- ✅ **RESUELTO el mismo día: la configuración SÍ se leyó** (sesión de sólo lectura autorizada por
+  Edgar). Lo medido entra en el [plan v4](FASE_LE_PLAN_V4_UNA_CUENTA_POR_CADA_CAJA_2026-12-06.md)
+  §2.2. **D56 se retira.** Lo que sigue sin medirse es si el tope diario suma todas las salidas o
+  sólo las dispensaciones: probarlo exige **escribir** en la configuración de una caja viva.
+- ~~La configuración de autorizaciones NO se leyó en el equipo.~~ Que «Vaciar Stocks» queda fuera
   del carril de retiro está medido **por dos testigos indirectos** (§4.9b: 0 de 16 con referencia
   contra 565 de 565 en `Dispensar`, y el vocabulario del fabricante), **no** leyendo *Ajustes ›
   Autorizaciones*. Esa lectura pide sesión de administrador contra un equipo de efectivo vivo y
