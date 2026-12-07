@@ -599,6 +599,17 @@ jobs:
         id: g-jornada-self
         if: ${{ !cancelled() }}
         run: npm run check:jornada:self
+
+      # NOTA: igual que la de arriba, solo el :self. check:gasto-sin-caja lee cashbook.accounts,
+      #       cashbook.business_days y analytics.bank_movement_legs de una base VIVA. Medida contra
+      #       prod el 2026-12-07: NO MEDIDA -- las 9 cajas en cero, 887 salidas de Kepler sin asentar
+      #       por $10,613,931.73 con impuestos desde el 2026-10-27, que NO son culpa del carril sino
+      #       de que el fondo no existe (D-E3, espera a Edgar). Verde ahi seria mentir, y rojo seria
+      #       culpar a alguien de lo que una decision pendiente impide.
+      - name: Gasto de sucursal sin caja, prueba negativa (roja, verde y NO MEDIDA donde toca)
+        id: g-gasto-sin-caja-self
+        if: ${{ !cancelled() }}
+        run: npm run check:gasto-sin-caja:self
       - name: Comment gate (comentario que se cierra solo en template/styles)
         id: g-templates
         if: ${{ !cancelled() }}

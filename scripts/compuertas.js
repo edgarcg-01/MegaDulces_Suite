@@ -395,6 +395,17 @@ const COMPUERTAS = [
   // no estaba acá, ni en el CI, ni en los hooks. Medida el mismo día: 90 ms, estática, sin red ni DB. Entra al push.
   { nombre: 'vigilancia', script: 'check-vigilancia.js', que: 'cada detector del libro sale en cashbook.vigilar(), reporta universo, tiene dueño y un caso que lo pone en rojo', push: true, ms: 100 },
   /**
+   * `[LE.E3]` El gasto de sucursal que no cayó en su caja. ⚠️ **Lo que entra al push es la PRUEBA
+   * NEGATIVA, no la medición**: el veredicto necesita leer `cashbook.*` y `analytics.*` de una base
+   * viva, y eso no cabe en una compuerta de push (estática, sin red, sin DB). La medición se pide
+   * con `npm run check:gasto-sin-caja`, desde dentro de la LAN.
+   *
+   * ⭐ Por eso el script **corre el `--self-test` cuando no recibe argumentos**: `gate-push` ejecuta
+   * el archivo pelado, y un script que ahí imprime su ayuda y sale en 0 es una compuerta que aprueba
+   * siempre. Medida el 2026-12-07: 122/160/166 ms, tres corridas en la misma tanda.
+   */
+  { nombre: 'gasto-sin-caja', script: 'check-gasto-sin-caja.js', que: 'la compuerta del gasto de sucursal se puede poner roja, verde y NO MEDIDA — 7 de 7 mutantes muertos', push: true, ms: 150 },
+  /**
    * ⭐⭐ `[ETQ-FIT.4]` LA ETIQUETA SE MIDE RENDERIZADA, Y EN LOS DOS ESCENARIOS.
    *
    * La etiqueta de anaquel es **papel**: sale de la impresora, se pega en el mostrador y el

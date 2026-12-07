@@ -371,8 +371,30 @@ ON CONFLICT (tenant_id, code) DO NOTHING;
 |---|---|
 | **Pruebas** | ⛔ **contra base real, con el payload exacto de la pantalla** (regla 13). Un endpoint que escribe no está probado hasta eso |
 | **Prueba negativa** | mandar el mismo retiro dos veces y verificar que hay **un** asiento · mandar uno con fecha cerrada y ver el rechazo con su frase |
-| **Compuerta** | `check:gasto-sin-caja` — un gasto de sucursal que no cayó en su cuenta es rojo |
+| **Compuerta** | `check:gasto-sin-caja` ✅ **entregada el 2026-12-07** — rojo cuando una caja **con fondo** tiene gasto sin asentar; **NO MEDIDA** mientras ninguna lo tenga (ver abajo) |
 | **Criterio** | gastos de sucursal asentados contra su caja: **hoy 0** → 100 % de los nuevos |
+
+> ⛔ **La compuerta se entregó corrigiendo su propia definición, y vale la pena decir por qué.** El
+> plan decía «un gasto de sucursal que no cayó en su cuenta es rojo». Escrito así, **hoy se pondría
+> roja 887 veces por algo que ningún dev puede arreglar**: una caja en cero no puede gastar, así que
+> el gasto sin asentar no es una falla del carril sino la consecuencia de que el fondo no existe —y
+> el fondo espera a **D-E3**, que es de Edgar—. Una compuerta que pide lo imposible enseña a
+> ignorarla, que es exactamente cómo mueren. Así que distingue tres estados en vez de dos:
+>
+> | Estado de la caja | Veredicto |
+> |---|---|
+> | con fondo, y le falta asentar gasto | **rojo**, con su caja y su monto con impuestos |
+> | con fondo, y todo asentado | verde — y **declara** cuántas cajas no pudo revisar |
+> | **sin fondo** (todas, hoy) | **NO MEDIDA**, con el universo escrito. Nunca verde (regla 11) |
+> | sin cajas visibles, o sin jornada | **NO MEDIDA**: `cashbook.accounts` lleva FORCE RLS y «no hay» se lee igual que «no veo» |
+>
+> **Medido contra prod el 2026-12-07** (sólo lectura): las 9 cajas en cero, y **887 salidas de
+> Kepler sin asentar por $10,613,931.73 con impuestos** desde el 2026-10-27. El piso **no está
+> escrito a mano**: es `min(business_date)` de `cashbook.business_days` —la única jornada que
+> existe—, porque antes de que el libro abriera nadie prometió asentar nada, y un piso elegido a
+> mano deja el universo del tamaño que uno quiera. Prueba negativa: **16 casos y 7 de 7 mutantes
+> muertos**; uno de ellos **sobrevivió a la primera** porque la prueba comparaba por subcadena y
+> «502 salida(s)» contiene «2 salida(s)» — un control por subcadena sobre un número no mide.
 
 ---
 
@@ -749,7 +771,7 @@ es una visita al equipo con Sistemas.
 |---|---|---|
 | `check:jornada` | una jornada lleva más de 36 h abierta | ✔ exigido |
 | `check:cajas-con-fondo` | una caja viva no tiene fondo vigente | ✔ |
-| `check:gasto-sin-caja` | un gasto de sucursal no cayó en su cuenta | ✔ |
+| `check:gasto-sin-caja` ✅ | una caja **con fondo** tiene gasto de Kepler sin asentar (sin fondo: **NO MEDIDA**) | ✔ 16 casos, 7/7 mutantes |
 | `check:reposicion-por-caja` | una hoja mezcla sucursales | ✔ |
 | `check:caos-sin-orden` | una dispensación no tiene orden | ✔ |
 | `check:arqueo-cadencia` | una caja se pasó de su cadencia | ✔ |
@@ -834,6 +856,7 @@ Las cuatro del [plan v4](FASE_LE_PLAN_V4_UNA_CUENTA_POR_CADA_CAJA_2026-12-06.md)
 
 | Fecha | Qué pasó |
 |---|---|
+| 2026-12-07 | `[LE.E3]` **la compuerta `check:gasto-sin-caja`, entregada y enchufada** (`package.json`, `scripts/compuertas.js` con `push: true`, y el CI junto a `g-jornada-self`). Corrige su propia definición: rojo sólo donde una caja **con fondo** dejó gasto sin asentar; con todas en cero es **NO MEDIDA**, nunca verde. Medido contra prod: **887 salidas, $10,613,931.73 con impuestos**, sin asentar desde el 2026-10-27. El piso lo pone `min(business_date)`, no una fecha escrita a mano. 16 casos, **7 de 7 mutantes muertos** — el séptimo sobrevivió a la primera porque la prueba comparaba por subcadena y «502 salida(s)» contiene «2 salida(s)» |
 | 2026-12-06 | `[LE.E3]` medido y arrancado. La fuente del plan cubría el **0.16 %** del dinero (4 retiros, $25,755.00): el gasto sale de la clave `0011`, **1,629 salidas, $16,164,495.38 con impuestos**. Regla pura escrita y probada (21 verdes, 7 de 7 mutantes muertos). Dos hallazgos de la base, los dos ensayados contra prod: las cajas de E2 **no podían recibir el gasto** (`tracks_pieces`) y **una cuenta no se corrige, se cierra y se abre otra**. Y uno que frena: **una caja sin fondo no puede gastar**. Pendiente: D-E3 |
 | 2026-12-06 | Plan de entregables, pedido por Edgar. Lo que lo reordenó fue medir el código antes de escribirlo: **71 archivos de producción en `caja/` y 15 en `cashbook/`**, con `codigo-orden.ts` ya implementando «ningún peso sale sin orden» y una Ventanilla de 1,290 líneas. **No hay que construir el módulo: hay que encenderlo, unir sus dos mitades y cerrarlo.** Dos hallazgos nuevos: **(1)** `cashbook.verify_chain()` existe, la cadena está **íntegra (0 problemas en 960 asientos)** y **nunca se había corrido** — ningún código de producción la llama; **(2)** `drawer_limits` **no tiene `account_id`**, así que hoy no puede guardar nueve fondos distintos: es la única migración de DDL que el plan necesita. Y la cifra que ordena E6 y E8: **25 arqueos desde el 6-nov, todos de la `00`; las nueve sucursales, cero** |
 
