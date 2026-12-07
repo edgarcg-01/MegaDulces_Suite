@@ -154,7 +154,15 @@ export const METODOS_DEL_TOTAL: { label: string; value: 'dos_vueltas' | 'trece_m
  * ⛔ Regla 13: este cuerpo se ejerce contra una base real en `recuento13.it.spec.ts` («C3-2»), con el MISMO literal
  * que fija su prueba de aquí (`comercial-inventory-sessions.trece.spec.ts`). Si cambia uno, cambia el otro.
  */
-export function cuerpoDelTotal(o: { warehouse_id: string; metodo: 'dos_vueltas' | 'trece_mas_trece'; capitan: string | null; prueba: boolean; anaqueles: string[] }) {
+export function cuerpoDelTotal(o: {
+  warehouse_id: string;
+  metodo: 'dos_vueltas' | 'trece_mas_trece';
+  capitan: string | null;
+  prueba: boolean;
+  anaqueles: string[];
+  /** `[ICR.PB.4]` Abrir EN PRECONTEO: hoy sólo cuenta la bodega reservada; Kepler se toma al cortar. Sólo 13+13 real. */
+  preconteo?: boolean;
+}) {
   const trece = o.metodo === METODO_13_13;
   return {
     warehouse_id: o.warehouse_id,
@@ -166,6 +174,8 @@ export function cuerpoDelTotal(o: { warehouse_id: string; metodo: 'dos_vueltas' 
     ...(trece ? { method: METODO_13_13 } : {}),
     // `[ICR.Z.PRUEBA]` Con la casilla: el folio de prueba con sus anaqueles.
     ...(o.prueba ? { aisle_ids: o.anaqueles } : {}),
+    // `[ICR.PB.4]` El preconteo es del 13+13 de la tienda entera: con un folio de prueba no se manda.
+    ...(trece && o.preconteo && !o.prueba ? { precount: true } : {}),
   };
 }
 
@@ -233,7 +243,8 @@ export function hayCambiosAlAsignar(
  * siempre. Lo usan la fila, su folio y su botón «Abrir»: si divergieran, el teclado y el ratón llevarían a dos lados.
  */
 export function rutaDelFolio(c: { id: string; status: string; method?: string | null }): string[] {
-  const enCurso = c.status === 'counting' || c.status === 'review';
+  // `[ICR.PB.4]` 'open' = 13+13 en preconteo de bodega: también se lleva desde su panel (ahí se corta).
+  const enCurso = c.status === 'open' || c.status === 'counting' || c.status === 'review';
   return c.method === METODO_13_13 && enCurso ? ['/almacen/inventory/sessions', c.id, 'trece'] : ['/almacen/inventory/sessions', c.id];
 }
 
@@ -498,10 +509,25 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             @if (formMetodo()) {
               <p class="in-fijo">{{ formMetodo() === metodo13 ? lineaDel13 : lineaDelTotal }}</p>
             }
+            <!-- [ICR.PB.4] La bodega se cuenta un día antes: el folio se abre hoy y se corta el día del inventario. -->
+            @if (formMetodo() === metodo13 && !formPrueba()) {
+              <div class="in-toggle-row">
+                <p-toggleswitch inputId="in-preconteo" [ngModel]="formPreconteo()" (ngModelChange)="formPreconteo.set($event)"></p-toggleswitch>
+                <div>
+                  <label for="in-preconteo" class="in-toggle-label">Contar la bodega un día antes</label>
+                  <small>Hoy sólo cuenta quien tenga la bodega reservada. <b>No congela la tienda.</b></small>
+                </div>
+              </div>
+            }
             <div class="in-aviso" role="note">
               <i class="pi pi-clock" aria-hidden="true"></i>
-              <span>Lo que dice Kepler se toma <b>al abrir</b>, y esa es la hora de corte.
-                Ábrelo <b>con la tienda cerrada</b> y sin documentos pendientes de capturar.</span>
+              @if (conPreconteo()) {
+                <span>Lo que dice Kepler se toma <b>al cortar</b>, el día del inventario, con la tienda cerrada.
+                  Desde que se sella, a la bodega no entra ni sale nada.</span>
+              } @else {
+                <span>Lo que dice Kepler se toma <b>al abrir</b>, y esa es la hora de corte.
+                  Ábrelo <b>con la tienda cerrada</b> y sin documentos pendientes de capturar.</span>
+              }
             </div>
             <label for="in-capitan">Capitán del inventario</label>
             @if (canAssign()) {
@@ -731,6 +757,10 @@ export class ComercialInventorySessionsComponent {
   formMaxItems = signal(100);
   /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles (sólo en Total). */
   formPrueba = signal(false);
+  /** `[ICR.PB.4]` Abrir el 13+13 en preconteo (la bodega un día antes). */
+  formPreconteo = signal(false);
+  /** El preconteo vale sólo para un 13+13 que no es de prueba. */
+  readonly conPreconteo = computed(() => this.formPreconteo() && this.formMetodo() === METODO_13_13 && !this.formPrueba());
   formAnaqueles = signal<string[]>([]);
   anaquelesPrueba = signal<AnaquelParaPrueba[]>([]);
   anaquelesCargando = signal(false);
@@ -1116,6 +1146,7 @@ export class ComercialInventorySessionsComponent {
     this.formThreshold.set(null);
     this.formThresholdAck.set(false);
     this.formPrueba.set(false);
+    this.formPreconteo.set(false);
     this.formAnaqueles.set([]);
     this.formMetodo.set(null);
     this.confirmarDescarte.set(false);
@@ -1236,7 +1267,7 @@ export class ComercialInventorySessionsComponent {
           recount_threshold_pct: umbral,
           ...ack,
         })
-      : this.svc.openInventoryCount(cuerpoDelTotal({ warehouse_id, metodo: metodo as NonNullable<typeof metodo>, capitan: capitan ?? null, prueba: this.formPrueba(), anaqueles: this.formAnaqueles() }));
+      : this.svc.openInventoryCount(cuerpoDelTotal({ warehouse_id, metodo: metodo as NonNullable<typeof metodo>, capitan: capitan ?? null, prueba: this.formPrueba(), anaqueles: this.formAnaqueles(), preconteo: this.conPreconteo() }));
     peticion
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -1258,10 +1289,14 @@ export class ComercialInventorySessionsComponent {
               : (r.es_prueba ? `PRUEBA en ${(r.test_aisles ?? []).join(', ')} (no va a Kepler)` : 'total del almacén') + (trece ? ' · 13+13' : '');
             // `[ICR.Z0.1]` Los negativos entran a la foto del total: se dice cuántos.
             const neg = r.expected_negative_items ? ` · ${r.expected_negative_items} en negativo` : '';
+            // `[ICR.PB.4]` En preconteo no hay productos ni congelamiento todavía: se dice qué sigue.
+            const preconteo = (r as { precount?: boolean }).precount === true;
             this.toast.add({
               severity: 'success',
-              summary: `Folio ${r.folio} abierto`,
-              detail: `${r.expected_items} productos${neg} · ${alcance}${(r.freeze_movements ?? this.formFreeze()) ? ' · almacén congelado' : ''}${asg}`,
+              summary: `Folio ${r.folio} abierto${preconteo ? ' en preconteo' : ''}`,
+              detail: preconteo
+                ? `Hoy se cuenta sólo la bodega. Kepler se toma y la tienda se congela al cortar, desde el panel 13+13${asg}`
+                : `${r.expected_items} productos${neg} · ${alcance}${(r.freeze_movements ?? this.formFreeze()) ? ' · almacén congelado' : ''}${asg}`,
             });
             this.formWarehouse.set(null);
             this.abcResumen.set(null);
@@ -1351,7 +1386,7 @@ export class ComercialInventorySessionsComponent {
 
   statusLabel(s: string): string {
     return {
-      open: 'Abierto', counting: 'Contando', review: 'Revisión',
+      open: 'Preconteo', counting: 'Contando', review: 'Revisión',
       ready_to_reconcile: 'Por reconciliar', reconciled: 'Reconciliado', cancelled: 'Cancelado',
     }[s] || s;
   }

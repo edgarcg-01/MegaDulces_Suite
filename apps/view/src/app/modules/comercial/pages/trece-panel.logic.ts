@@ -172,3 +172,36 @@ export function queHaceElContador(userId: string, racks: { code: string; holder:
   const suyos = racks.filter((r) => r.holder?.user_id === userId).map((r) => r.code);
   return suyos.length ? `contando ${suyos.join(', ')}` : 'sin anaquel';
 }
+
+/** `[ICR.PB.4]` Un anaquel del tablero con lo del preconteo (el servidor lo manda desde PB.4; una API vieja, no). */
+export interface AnaquelConSello {
+  aisle_id: string | null;
+  code: string;
+  pass: number;
+  precontado?: boolean;
+  sello?: 'intacto' | 'roto' | null;
+}
+
+/** `[ICR.PB.4]` El folio está en preconteo: abierto y sin corte (el servidor nunca escribe 'open' por otra vía). */
+export function estaEnPreconteo(status: string | null | undefined): boolean {
+  return status === 'open';
+}
+
+/**
+ * `[ICR.PB.4]` Los anaqueles preconteados cuyo sello nadie ha revisado: mientras haya uno, la condición 1 del acta no se
+ * cumple. Ordenados por código, para recorrerlos en el pasillo.
+ */
+export function sellosPorRevisar<T extends AnaquelConSello>(racks: readonly T[] | null | undefined): T[] {
+  return (racks ?? []).filter((r) => r.precontado === true && !r.sello && !!r.aisle_id).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/** `[ICR.PB.4]` El aviso después de cortar, en palabras. */
+export function textoDelCorte(c: { expected_items: number; anaqueles_preconteados: number; anaqueles_a_medias: number; freeze_movements: boolean }): string {
+  const partes = [
+    `${c.expected_items} productos en la foto de Kepler`,
+    c.freeze_movements ? 'tienda congelada' : 'tienda SIN congelar',
+    c.anaqueles_preconteados === 1 ? '1 sello por revisar' : `${c.anaqueles_preconteados} sellos por revisar`,
+  ];
+  if (c.anaqueles_a_medias) partes.push(`${c.anaqueles_a_medias} anaquel(es) a medias: se terminan como cualquier otro`);
+  return partes.join(' · ');
+}

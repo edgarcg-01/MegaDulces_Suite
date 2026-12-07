@@ -3,6 +3,7 @@ import { CONTEXT_HELP } from '../../../shared/context-help/context-help.dictiona
 import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, minutosDesde, nombreDeTipo, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   MINUTOS_DE_TOMADA_VIEJA, tomadasViejas, totalQueEspera, veredictoDelActa, llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
+  textoDelCorte, estaEnPreconteo,
 } from './trece-panel.logic';
 
 /**
@@ -164,5 +165,19 @@ describe('[ICR.13+13.SOLTAR] soltar un anaquel', () => {
   });
   it('los motivos son los del detalle del folio', () => {
     expect([...MOTIVOS_PARA_SOLTAR]).toEqual(['Ya no puede seguir', 'Se fue a otra tarea', 'Terminó su turno']);
+  });
+});
+
+describe('[ICR.PB.4] el aviso del corte', () => {
+  it('dice la foto, si congeló, los sellos y lo que quedó a medias', () => {
+    expect(textoDelCorte({ expected_items: 3189, anaqueles_preconteados: 28, anaqueles_a_medias: 0, freeze_movements: true }))
+      .toBe('3189 productos en la foto de Kepler · tienda congelada · 28 sellos por revisar');
+    expect(textoDelCorte({ expected_items: 5, anaqueles_preconteados: 1, anaqueles_a_medias: 2, freeze_movements: false }))
+      .toBe('5 productos en la foto de Kepler · tienda SIN congelar · 1 sello por revisar · 2 anaquel(es) a medias: se terminan como cualquier otro');
+  });
+  it('preconteo = sólo el estado open', () => {
+    expect(estaEnPreconteo('open')).toBe(true);
+    expect(estaEnPreconteo('counting')).toBe(false);
+    expect(estaEnPreconteo(null)).toBe(false);
   });
 });

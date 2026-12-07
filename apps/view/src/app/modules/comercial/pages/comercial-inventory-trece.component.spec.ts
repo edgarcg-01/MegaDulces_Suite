@@ -73,7 +73,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     }
     return rs.length;
   };
-  const montar = async (o: { yo?: string; e?: Estado13; errorEstado?: { status: number; statusText: string }; errorTablero?: boolean } = {}) => {
+  const montar = async (o: { yo?: string; e?: Estado13; errorEstado?: { status: number; statusText: string }; errorTablero?: boolean; b?: object } = {}) => {
     await TestBed.configureTestingModule({
       imports: [ComercialInventoryTreceComponent],
       providers: [
@@ -88,7 +88,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     const f = TestBed.createComponent(ComercialInventoryTreceComponent);
     f.detectChanges();
     responder(`/counts/${ID}/trece/estado`, o.e ?? estado(), o.errorEstado);
-    responder('/rack/board', tablero, o.errorTablero ? { status: 500, statusText: 'Server Error' } : undefined);
+    responder('/rack/board', o.b ?? tablero, o.errorTablero ? { status: 500, statusText: 'Server Error' } : undefined);
     // [ICR.PB.2] El panel también lee la reserva de bodega; sin contestarla, verify() tumba la suite entera.
     responder(`/counts/${ID}/assignments`, []);
     f.detectChanges();
@@ -324,5 +324,122 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     const g = await montar({ errorTablero: true });
     expect(texto(g)).toContain('Beto · sin terminar');
     expect(texto(g)).not.toContain('Beto · contando');
+  });
+
+  // ─── [ICR.PB.4] El preconteo de bodega ─────────────────────────────────────────────────────────────────────────────
+  const enPreconteo = () => estado({ folio: { id: ID, folio: 'INV-2026-00042', status: 'open', sucursal: 'La Piedad Abastos', es_prueba: false } });
+  const tableroPreconteo = {
+    ...tablero, status: 'open', preconteo: true, cut_at: null,
+    racks: [
+      { ...tablero.racks[1], aisle_id: 'b1', code: 'BD01', precontado: false, sello: null },
+      { ...tablero.racks[0], aisle_id: 'b2', code: 'BD02', holder: { user_id: 'c2', name: 'Beto' }, precontado: false, sello: null },
+    ],
+    resumen: { libres: 0, tomados: 1, terminados: 1 },
+  };
+  const tableroCortado = {
+    ...tablero, preconteo: false, cut_at: hace(5),
+    racks: [
+      { ...tablero.racks[1], aisle_id: 'b2', code: 'BD02', precontado: true, sello: null },
+      { ...tablero.racks[1], aisle_id: 'b1', code: 'BD01', precontado: true, sello: null },
+      { ...tablero.racks[1], aisle_id: 'b3', code: 'BD03', precontado: true, sello: 'intacto' },
+      { ...tablero.racks[0], precontado: false, sello: null },
+    ],
+  };
+
+  it('[PB.4] en preconteo: arriba lo que se cuenta y UN botón, cortar; el acta todavía no se dice', async () => {
+    const f = await montar({ e: enPreconteo(), b: tableroPreconteo });
+    const t = texto(f);
+    expect(t).toContain('En preconteo de bodega');
+    expect(t).toContain('en preconteo de bodega'); // el estado del folio, en palabras (no «open»)
+    expect(t).toContain('1 anaqueles de bodega cerrados · 1 contándose');
+    expect(t).not.toContain('Falta:');
+    expect(boton(f, 'Cortar y empezar el inventario')).toBeTruthy();
+    expect(boton(f, 'Cortar ahora')).toBeUndefined();
+    expect(http.match((r) => r.url.endsWith('/cut')).length).toBe(0);
+  });
+
+  it('⛔ [PB.4] cortar pide confirmar, y con doble toque manda UN corte; después relee', async () => {
+    const f = await montar({ e: enPreconteo(), b: tableroPreconteo });
+    boton(f, 'Cortar y empezar el inventario')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/cut')).length).toBe(0); // el primer toque sólo pregunta
+    expect(texto(f)).toContain('Se toma lo que dice Kepler y se congela la tienda');
+    const si = boton(f, 'Cortar ahora')!;
+    si.click();
+    si.click();
+    const rs = http.match((r) => r.url.endsWith(`/counts/${ID}/cut`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.method).toBe('POST');
+    expect(rs[0].request.body).toEqual({});
+    rs[0].flush({ id: ID, folio: 'INV-2026-00042', status: 'counting', cut_at: hace(0), freeze_movements: true, expected_items: 3189, anaqueles_preconteados: 2, anaqueles_a_medias: 1 });
+    expect(responder('/trece/estado', estado())).toBe(1);
+    responder('/rack/board', tableroCortado);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(texto(f)).not.toContain('En preconteo de bodega');
+  });
+
+  it('[PB.4] «No todavía» no corta', async () => {
+    const f = await montar({ e: enPreconteo(), b: tableroPreconteo });
+    boton(f, 'Cortar y empezar el inventario')!.click();
+    f.detectChanges();
+    boton(f, 'Todavía no')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/cut')).length).toBe(0);
+    expect(boton(f, 'Cortar y empezar el inventario')).toBeTruthy();
+  });
+
+  it('[PB.4] después del corte: sólo los sellos SIN revisar, en orden de código, con Intacto y Roto', async () => {
+    const f = await montar({ b: tableroCortado });
+    const t = texto(f);
+    expect(t).toContain('Sellos por revisar · 2');
+    const sec = f.nativeElement.querySelector('[aria-labelledby="t13-sellos"]') as HTMLElement;
+    const codigos = [...sec.querySelectorAll('li b')].map((b) => b.textContent);
+    expect(codigos).toEqual(['BD01', 'BD02']); // BD03 ya está intacto; BR01 no se preconteó
+  });
+
+  it('⛔ [PB.4] Intacto manda UN sello con su anaquel; Roto pide confirmar antes', async () => {
+    const f = await montar({ b: tableroCortado });
+    const sec = () => f.nativeElement.querySelector('[aria-labelledby="t13-sellos"]') as HTMLElement;
+    const btn = (label: string) => sec().querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+    btn('Sello intacto en BD01').click();
+    btn('Sello intacto en BD01')?.click();
+    const rs = http.match((r) => r.url.endsWith(`/counts/${ID}/seal`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.body).toEqual({ aisle_id: 'b1', sello: 'intacto' });
+    rs[0].flush({ ok: true, sello: 'intacto', deshechas: 0 });
+    responder('/trece/estado', estado());
+    responder('/rack/board', tableroCortado);
+    responder('/assignments', []);
+    f.detectChanges();
+
+    btn('Sello roto en BD02').click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/seal')).length).toBe(0); // roto borra lo contado: se confirma
+    expect(texto(f)).toContain('Lo contado en BD02 se borra y se cuenta otra vez');
+    boton(f, 'Sí, está roto')!.click();
+    const r2 = http.expectOne((r) => r.url.endsWith(`/counts/${ID}/seal`));
+    expect(r2.request.body).toEqual({ aisle_id: 'b2', sello: 'roto' });
+    r2.flush({ ok: true, sello: 'roto', deshechas: 3 });
+    responder('/trece/estado', estado());
+    responder('/rack/board', tableroCortado);
+    responder('/assignments', []);
+  });
+
+  it('[PB.4] quien contó el anaquel recibe 403 SELLO_PROPIO: se le dice en palabras y se relee', async () => {
+    const f = await montar({ b: tableroCortado });
+    (f.nativeElement.querySelector('button[aria-label="Sello intacto en BD01"]') as HTMLButtonElement).click();
+    http.expectOne((r) => r.url.endsWith('/seal')).flush({ code: 'SELLO_PROPIO', message: 'x' }, { status: 403, statusText: 'Forbidden' });
+    expect(responder('/trece/estado', estado())).toBe(1);
+    responder('/rack/board', tableroCortado);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(f.componentInstance.revisandoSello()).toBeNull();
+  });
+
+  it('[PB.4] NEGATIVA: un tablero sin los campos del preconteo (API vieja) no inventa sellos', async () => {
+    const f = await montar();
+    expect(texto(f)).not.toContain('Sellos por revisar');
+    expect(boton(f, 'Cortar y empezar el inventario')).toBeUndefined();
   });
 });

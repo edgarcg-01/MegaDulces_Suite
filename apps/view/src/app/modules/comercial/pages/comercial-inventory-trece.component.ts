@@ -23,7 +23,9 @@ import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
   llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
+  estaEnPreconteo, sellosPorRevisar, textoDelCorte, type AnaquelConSello,
 } from './trece-panel.logic';
+import { PreconteoApi, type Sello } from '../components/preconteo.api';
 import { InventoryGateApi } from '../components/inventory-gate.api';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 
@@ -81,6 +83,27 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
             </p>
           }
 
+          <!-- [ICR.PB.4] Nivel 0 en preconteo: qué se está contando y UN botón, cortar. El acta todavía no aplica. -->
+          @if (enPreconteo()) {
+            <section class="t13-veredicto is-nomedida" aria-labelledby="t13-pc-tit">
+              <p id="t13-pc-tit" class="t13-v-tit"><i class="pi pi-box" aria-hidden="true"></i> En preconteo de bodega</p>
+              <p class="t13-v-det">
+                @if (tablero(); as b) { {{ b.resumen.terminados }} anaqueles de bodega cerrados · {{ b.resumen.tomados }} contándose. }
+                Sólo cuenta quien tiene la bodega reservada; lo demás se cuenta después del corte.
+              </p>
+              @if (puedeCortar()) {
+                @if (confirmarCorte()) {
+                  <div class="t13-motivos" role="group" aria-label="Confirmar el corte">
+                    <span class="t13-gris">Se toma lo que dice Kepler y se congela la tienda. Hazlo con la tienda cerrada.</span>
+                    <p-button label="Cortar ahora" icon="pi pi-check" [loading]="cortando()" [disabled]="cortando()" (onClick)="cortar()" />
+                    <p-button label="Todavía no" [text]="true" [disabled]="cortando()" (onClick)="confirmarCorte.set(false)" />
+                  </div>
+                } @else {
+                  <p-button label="Cortar y empezar el inventario" icon="pi pi-flag" (onClick)="confirmarCorte.set(true)" styleClass="t13-v-btn" />
+                }
+              }
+            </section>
+          } @else {
           <!-- Nivel 0: el veredicto del acta -->
           <section class="t13-veredicto" [class.is-cumple]="veredicto().tono === 'cumple'" [class.is-falta]="veredicto().tono === 'falta'"
                    [class.is-nomedida]="veredicto().tono === 'no_medida'" aria-labelledby="t13-v-tit">
@@ -95,6 +118,37 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
               <p-button label="Hacer un tercer conteo" icon="pi pi-mobile" (onClick)="irARecontar()" styleClass="t13-v-btn" />
             }
           </section>
+          }
+
+          <!-- [ICR.PB.4] Secundario, y antes que lo demás: frenan el acta. Otra persona dice si cada sello sigue intacto. -->
+          @if (sellos().length) {
+            <section class="t13-sec" aria-labelledby="t13-sellos">
+              <h2 id="t13-sellos" class="t13-h2">Sellos por revisar · {{ sellos().length }}</h2>
+              <p class="t13-gris">Revísalo en el anaquel. Quien lo contó no puede revisar el suyo.</p>
+              <ul class="t13-lista">
+                @for (a of sellos(); track llave(a)) {
+                  <li>
+                    <b>{{ a.code }}</b>
+                    @if (confirmarRoto() === llave(a)) {
+                      <div class="t13-motivos" role="group" [attr.aria-label]="'Confirmar sello roto en ' + a.code">
+                        <span class="t13-gris">Lo contado en {{ a.code }} se borra y se cuenta otra vez.</span>
+                        <p-button label="Sí, está roto" size="small" severity="danger" [loading]="revisandoSello() === llave(a)"
+                                  [disabled]="!!revisandoSello()" (onClick)="revisarSello(a, 'roto')" />
+                        <p-button label="No" size="small" [text]="true" [disabled]="!!revisandoSello()" (onClick)="confirmarRoto.set(null)" />
+                      </div>
+                    } @else {
+                      <span class="t13-sello-acc">
+                        <p-button label="Intacto" icon="pi pi-check" size="small" [loading]="revisandoSello() === llave(a)" [disabled]="!!revisandoSello()"
+                                  (onClick)="revisarSello(a, 'intacto')" [ariaLabel]="'Sello intacto en ' + a.code" />
+                        <p-button label="Roto" size="small" [outlined]="true" severity="danger" [disabled]="!!revisandoSello()"
+                                  (onClick)="confirmarRoto.set(llave(a))" [ariaLabel]="'Sello roto en ' + a.code" />
+                      </span>
+                    }
+                  </li>
+                }
+              </ul>
+            </section>
+          }
           @if (!motor().al_dia) { <p class="t13-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ motor().texto }}</p> }
 
           <!-- Secundario, de un vistazo: cuánto espera y dónde se atora. Cada cifra se abre abajo, en su lista. -->
@@ -317,6 +371,9 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
       .t13-c-det { color: var(--text-muted); font-size: var(--fs-sm); }
       .t13-gente { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); }
       .t13-motivos { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; flex-basis: 100%; }
+      /* [ICR.PB.4] Intacto y Roto, juntos y grandes: se tocan de pie frente al anaquel. */
+      .t13-sello-acc { display: inline-flex; gap: var(--sp-2); }
+      @media (pointer: coarse) { :host ::ng-deep .t13-sello-acc .p-button, :host ::ng-deep .t13-motivos .p-button { min-height: 44px; } }
       .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
       .t13-det { margin-top: var(--sp-5); border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
       .t13-det summary { cursor: pointer; font-weight: 600; color: var(--text-main); min-height: 44px; display: flex; align-items: center; }
@@ -340,6 +397,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
 export class ComercialInventoryTreceComponent {
   private readonly api = inject(TreceMasTreceApi);
   private readonly gate = inject(InventoryGateApi);
+  private readonly preconteo = inject(PreconteoApi);
   private readonly svc = inject(ComercialService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
@@ -438,6 +496,19 @@ export class ComercialInventoryTreceComponent {
 
   readonly textoDeCondicion = textoDeCondicion;
 
+  /** `[ICR.PB.4]` El folio está en preconteo (abierto, sin corte). */
+  readonly enPreconteo = computed(() => estaEnPreconteo(this.estado()?.folio.status));
+  /** Cortar: quien supervisa inventarios (el servidor exige además ser supervisor o capitán del folio). */
+  readonly puedeCortar = computed(
+    () => this.enPreconteo() && (this.soySupervisor() || this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true),
+  );
+  readonly confirmarCorte = signal(false);
+  readonly cortando = signal(false);
+  /** Los sellos que nadie ha revisado. Sin tablero, ninguno se afirma (la condición 1 del acta lo sigue diciendo). */
+  readonly sellos = computed(() => (this.tableroFalla() ? [] : sellosPorRevisar((this.tablero()?.racks ?? []) as (InventoryRackBoard['racks'][number] & AnaquelConSello)[])));
+  readonly confirmarRoto = signal<string | null>(null);
+  readonly revisandoSello = signal<string | null>(null);
+
   constructor() {
     this.cargar();
     // Se relee sola cada minuto mientras la pestaña está a la vista; el botón «Actualizar» queda para no esperar.
@@ -491,7 +562,7 @@ export class ComercialInventoryTreceComponent {
   }
 
   textoDeStatus(s: string): string {
-    return ({ counting: 'contando', review: 'en revisión', closed: 'cerrado', cancelled: 'cancelado', reconciled: 'conciliado' } as Record<string, string>)[s] ?? s;
+    return ({ open: 'en preconteo de bodega', counting: 'contando', review: 'en revisión', closed: 'cerrado', cancelled: 'cancelado', reconciled: 'conciliado' } as Record<string, string>)[s] ?? s;
   }
 
   irARecontar(): void {
@@ -514,6 +585,62 @@ export class ComercialInventoryTreceComponent {
         error: (e) => {
           this.quitandoReserva.set(false);
           this.toast.add({ severity: 'warn', summary: 'No se quitó la reserva', detail: textoDeError(e) });
+          this.cargar();
+        },
+      });
+  }
+
+  /** `[ICR.PB.4]` El corte: foto de Kepler en este instante, hora de corte y congelar. */
+  cortar(): void {
+    if (this.cortando()) return;
+    this.cortando.set(true);
+    this.preconteo
+      .cortar(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (c) => {
+          this.cortando.set(false);
+          this.confirmarCorte.set(false);
+          this.toast.add({ severity: 'success', summary: 'Corte hecho: empieza el inventario', detail: textoDelCorte(c), life: 8000 });
+          this.cargar();
+        },
+        error: (e) => {
+          this.cortando.set(false);
+          this.confirmarCorte.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se cortó', detail: motivoHttp(e, 'cortar el preconteo') });
+          this.cargar();
+        },
+      });
+  }
+
+  /** `[ICR.PB.4]` Intacto: vale lo contado. Roto: lo contado se borra y el anaquel vuelve a la cola. */
+  revisarSello(a: AnaquelConSello, sello: Sello): void {
+    const k = llaveDeAnaquel(a);
+    if (this.revisandoSello() || !a.aisle_id) return;
+    this.revisandoSello.set(k);
+    this.preconteo
+      .revisarSello(this.countId, a.aisle_id, sello)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.revisandoSello.set(null);
+          this.confirmarRoto.set(null);
+          this.toast.add(
+            sello === 'intacto'
+              ? { severity: 'success', summary: `${a.code}: sello intacto`, detail: 'Vale lo que se contó.' }
+              : { severity: 'info', summary: `${a.code}: sello roto`, detail: `Se borraron ${r.deshechas} capturas; el anaquel se cuenta otra vez.` },
+          );
+          this.cargar();
+        },
+        error: (e) => {
+          this.revisandoSello.set(null);
+          this.confirmarRoto.set(null);
+          const propio = e?.error?.code === 'SELLO_PROPIO';
+          this.toast.add({
+            severity: 'warn',
+            summary: `No se revisó ${a.code}`,
+            detail: propio ? 'Tú contaste ese anaquel: lo revisa otra persona.' : motivoHttp(e, 'revisar el sello'),
+          });
           this.cargar();
         },
       });

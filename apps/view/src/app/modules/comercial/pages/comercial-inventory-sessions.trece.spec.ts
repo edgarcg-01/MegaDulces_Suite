@@ -100,3 +100,21 @@ describe('[ICR.13+13.O6.C3] cada 13+13 en curso se abre en su panel', () => {
     expect(fuente).not.toContain("multitarea.enlaceDetalle(['/almacen/inventory/sessions', c.id])");
   });
 });
+
+describe('[ICR.PB.4] abrir el 13+13 en preconteo de bodega', () => {
+  const base = { warehouse_id: 'W', capitan: 'U', anaqueles: [] as string[] };
+  it('con la casilla, el 13+13 manda precount: true; sin ella, el cuerpo de siempre (sin la llave)', () => {
+    expect(cuerpoDelTotal({ ...base, metodo: 'trece_mas_trece', prueba: false, preconteo: true })).toMatchObject({ method: 'trece_mas_trece', precount: true });
+    expect(cuerpoDelTotal({ ...base, metodo: 'trece_mas_trece', prueba: false, preconteo: false })).not.toHaveProperty('precount');
+    expect(cuerpoDelTotal({ ...base, metodo: 'trece_mas_trece', prueba: false })).not.toHaveProperty('precount');
+  });
+  it('⛔ ni con dos vueltas ni con un folio de prueba (el servidor lo niega)', () => {
+    expect(cuerpoDelTotal({ ...base, metodo: 'dos_vueltas', prueba: false, preconteo: true })).not.toHaveProperty('precount');
+    expect(cuerpoDelTotal({ ...base, metodo: 'trece_mas_trece', prueba: true, anaqueles: ['a1'], preconteo: true })).not.toHaveProperty('precount');
+  });
+  it('el folio en preconteo se lleva desde su panel (ahí se corta), y la lista lo rotula «Preconteo»', () => {
+    expect(rutaDelFolio({ id: 'f', status: 'open', method: 'trece_mas_trece' })).toEqual(['/almacen/inventory/sessions', 'f', 'trece']);
+    expect(fuente).toContain("open: 'Preconteo'");
+    expect(fuente).toContain('preconteo: this.conPreconteo()');
+  });
+});
