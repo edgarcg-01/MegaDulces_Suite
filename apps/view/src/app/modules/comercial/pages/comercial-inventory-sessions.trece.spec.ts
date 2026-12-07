@@ -40,9 +40,13 @@ describe('[ICR.13+13.O6.C3] «Abrir folio»: el cuerpo que se manda', () => {
     });
   });
 
-  it('el método se elige: «Dos vueltas» primero (es el de siempre) y el 13+13 dice que es de una vuelta', () => {
+  it('[EA-C1] el método se elige: no viene ninguno marcado, ni al abrir el diálogo ni al volver a abrirlo; el 13+13 dice que es de una vuelta', () => {
     expect(METODOS_DEL_TOTAL.map((m) => m.value)).toEqual(['dos_vueltas', 'trece_mas_trece']);
-    expect(fuente).toContain("formMetodo = signal<'dos_vueltas' | 'trece_mas_trece'>('dos_vueltas');");
+    expect(fuente).toContain("formMetodo = signal<'dos_vueltas' | 'trece_mas_trece' | null>(null);");
+    expect(fuente).toContain('this.formMetodo.set(null);');
+    expect(fuente).not.toContain("formMetodo.set('dos_vueltas')");
+    expect(fuente).not.toContain("formMetodo.set('trece_mas_trece')");
+    expect(fuente).toContain('placeholder="Elige el método"');
     expect(LINEA_DEL_13_13).toMatch(/una sola vez/);
     expect(LINEA_DEL_13_13).not.toMatch(/dos veces/);
   });

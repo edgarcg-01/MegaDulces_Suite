@@ -174,6 +174,11 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     await capturar('c1', rc1, 1, 'X', 14);
     await capturar('c1', rc1, 2, 'Y', 5);
     await capturar('c2', rc2, 1, 'Z', 3);
+    // ⛔ `[EA-C2]` A media captura, el acta del panel dice qué la detiene por código de anaquel y nombre de persona, nunca por id.
+    const det = Object.fromEntries((await rec('sup').estado(folio)).acta.condiciones.map((c) => [c.numero, c.detalle]));
+    expect(Object.values(det).filter((d) => /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(d))).toEqual([]);
+    expect(det[1]).toBe('abiertos: BR01, BR02');
+    expect(det[4]).toBe('sin veredicto de muestra: R13 c1, R13 c2');
     expect((await cola('c1').finish(folio, { aisle_id: rc1, niveles_vacios: [], por_subir: 0 })).siguiente.estado).toBe('terminado');
     expect((await cola('c2').finish(folio, { aisle_id: rc2, niveles_vacios: [niveles[rc2][1]], por_subir: 0 })).siguiente.estado).toBe('terminado');
     const vivas = ((await trx('commercial.inventory_count_recounts').where({ count_id: folio, status: 'pendiente' }).select('list')) as any[]).map((x) => x.list);

@@ -420,6 +420,17 @@ export class Recuento13Service {
         if (t.status === 'pendiente' || t.status === 'tomada' || t.status === 'hecha' || t.status === 'cancelada') fila[t.status]++;
         porTipo.set(t.list, fila);
       }
+      // `[EA-C2]` El acta con el anaquel por su código y la persona por su nombre (los ids sólo viven en el modelo).
+      const acta = r.folio.acta();
+      const idsActa = idsDelActa(acta);
+      const nombresDelActa = new Map<string, string | null>(idsActa.filter((id) => nombres.has(id)).map((id) => [id, nombre(id)]));
+      const faltan = idsActa.filter((id) => !nombres.has(id));
+      if (faltan.length) {
+        const racks = (await trx('commercial.v_warehouse_racks').whereIn('id', faltan).select('id', 'code')) as { id: string; code: string | null }[];
+        for (const x of racks) nombresDelActa.set(x.id, x.code);
+        const sinRack = faltan.filter((id) => !nombresDelActa.has(id));
+        if (sinRack.length) for (const u of (await trx('identity.users').whereIn('id', sinRack).select('id', 'nombre', 'username')) as { id: string; nombre: string | null; username: string | null }[]) nombresDelActa.set(u.id, u.nombre ?? u.username);
+      }
       const pausada = folio.paused_until && ms(folio.paused_until) > Date.now();
       // `[ICR.13+13.O6.C3]` Para el encabezado de la pantalla: la sucursal por su nombre y si es el folio de prueba.
       const cab = (await trx('commercial.inventory_counts as c')
@@ -429,7 +440,7 @@ export class Recuento13Service {
       return {
         folio: { id: folio.id, folio: folio.folio, status: folio.status, sucursal: cab?.sucursal ?? null, es_prueba: cab?.es_prueba === true },
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
-        acta: r.folio.acta(),
+        acta: actaLegible(acta, nombresDelActa),
         veredictos: r.folio.veredictos().map((v) => ({ user_id: v.persona, nombre: nombre(v.persona), ronda: v.ronda, errores: v.errores, veredicto: v.veredicto })),
         tareas: [...porTipo.values()].sort((x, y) => (x.tipo < y.tipo ? -1 : 1)),
         tomadas: l.tareas
@@ -636,4 +647,33 @@ export function motivoSinTareas(pendientes: number, rechazos: Record<string, num
     .sort((a, b) => b[1] - a[1])
     .map(([c, n]) => `${n}: ${(MENSAJES[c] ?? c).replace(/\.$/, '').replace(/^./, (x) => x.toLowerCase())}`);
   return `Quedan ${pendientes} recuento(s) y ninguno puede ser tuyo (${partes.join('; ')}).`;
+}
+
+// ── `[EA-C2]` El acta del panel, legible ────────────────────────────────────────────────────────────────────────
+// El modelo arma el detalle de las condiciones 1 y 4 con los identificadores de anaquel y de persona (y así lo usa el
+// cierre). Al supervisor se le muestra el anaquel por su código y la persona por su nombre: es lo que tiene que leer
+// para saber qué detiene el acta. Lo que no tiene nombre se dice; una lista larga dice cuántos son.
+const UUID_EN_TEXTO = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const ES_UUID = new RegExp(UUID_EN_TEXTO.source, 'i');
+const ACTA_LISTA = /^(abiertos|sin veredicto de muestra): (.+)$/;
+const ACTA_MAXIMO = 6;
+
+/** Los identificadores que traen los detalles del acta, sin repetir. */
+export function idsDelActa(acta: EstadoActa): string[] {
+  return [...new Set(acta.condiciones.flatMap((c) => c.detalle.match(UUID_EN_TEXTO) ?? []))];
+}
+
+/** El acta con cada identificador cambiado por su código o nombre, en orden alfabético. No toca el acta que recibe. */
+export function actaLegible(acta: EstadoActa, nombres: ReadonlyMap<string, string | null>): EstadoActa {
+  const condiciones = acta.condiciones.map((c) => {
+    const m = ACTA_LISTA.exec(c.detalle);
+    if (!m || !ES_UUID.test(m[2])) return { ...c };
+    const falta = m[1] === 'abiertos' ? '(sin código)' : '(sin nombre)';
+    const nombresDe = m[2].split(', ').map((id) => nombres.get(id) || falta).sort((x, y) => x.localeCompare(y, 'es', { numeric: true }));
+    const visibles = nombresDe.slice(0, ACTA_MAXIMO).join(', ');
+    const resto = nombresDe.length - ACTA_MAXIMO;
+    const detalle = resto > 0 ? `${m[1]} (${nombresDe.length}): ${visibles} y ${resto} más` : `${m[1]}: ${visibles}`;
+    return { ...c, detalle };
+  });
+  return { ...acta, condiciones };
 }

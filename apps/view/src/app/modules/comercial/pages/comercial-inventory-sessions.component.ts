@@ -172,6 +172,8 @@ export function cuerpoDelTotal(o: { warehouse_id: string; metodo: 'dos_vueltas' 
 export interface FormAbrir {
   almacen: string | null;
   tipo: 'full' | 'cycle';
+  /** `[EA-C1]` El método de un total. No viene elegido: nace vacío y se pide. */
+  metodo?: 'dos_vueltas' | 'trece_mas_trece' | null;
   capitan: string | null;
   umbral: number | null;
   umbralAck: boolean;
@@ -190,6 +192,8 @@ export interface FormAbrir {
 export function motivoParaNoAbrir(f: FormAbrir): string | null {
   if (!f.almacen) return 'Elige el almacén.';
   if (f.tipo === 'full') {
+    // `[EA-C1]` Antes nacía en «Dos vueltas»: quien no lo cambiaba abría el método equivocado y nada lo avisaba después.
+    if (!f.metodo) return 'Elige el método: 13+13 o dos vueltas.';
     if (!f.capitan) return 'Elige al capitán: firma las actas.';
     const n = f.anaquelesPrueba ?? 0;
     if (f.prueba && (n < 1 || n > MAX_ANAQUELES_PRUEBA)) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA} anaqueles para la prueba.`;
@@ -476,8 +480,10 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
           @if (formType() === 'full') {
             <label for="in-metodo">Método</label>
             <p-select inputId="in-metodo" [options]="metodosDelTotal" [ngModel]="formMetodo()" (ngModelChange)="formMetodo.set($event)"
-                      optionLabel="label" optionValue="value" class="in-w-full" appendTo="body"></p-select>
-            <p class="in-fijo">{{ formMetodo() === metodo13 ? lineaDel13 : lineaDelTotal }}</p>
+                      optionLabel="label" optionValue="value" placeholder="Elige el método" class="in-w-full" appendTo="body"></p-select>
+            @if (formMetodo()) {
+              <p class="in-fijo">{{ formMetodo() === metodo13 ? lineaDel13 : lineaDelTotal }}</p>
+            }
             <div class="in-aviso" role="note">
               <i class="pi pi-clock" aria-hidden="true"></i>
               <span>Lo que dice Kepler se toma <b>al abrir</b>, y esa es la hora de corte.
@@ -699,7 +705,7 @@ export class ComercialInventorySessionsComponent {
   formFreeze = signal(true);
   formBlind = signal(true);
   /** `[ICR.13+13.O6.C3]` El método del total. */
-  formMetodo = signal<'dos_vueltas' | 'trece_mas_trece'>('dos_vueltas');
+  formMetodo = signal<'dos_vueltas' | 'trece_mas_trece' | null>(null);
   readonly metodosDelTotal = METODOS_DEL_TOTAL;
   readonly lineaDel13 = LINEA_DEL_13_13;
   /** `[ICR.M7]` `null` = nadie lo decidió todavía. **No** arranca en 0: ése era el defecto. */
@@ -765,6 +771,7 @@ export class ComercialInventorySessionsComponent {
   porQueNoAbre = computed(() => motivoParaNoAbrir({
     almacen: this.formWarehouse(),
     tipo: this.formType(),
+    metodo: this.formMetodo(),
     capitan: this.capitanElegido(),
     umbral: this.formThreshold(),
     umbralAck: this.formThresholdAck(),
@@ -1066,7 +1073,7 @@ export class ComercialInventorySessionsComponent {
     this.formThresholdAck.set(false);
     this.formPrueba.set(false);
     this.formAnaqueles.set([]);
-    this.formMetodo.set('dos_vueltas');
+    this.formMetodo.set(null);
     this.confirmarDescarte.set(false);
     this.precargarCapitan();
     this.dialogVisible.set(true);
@@ -1162,14 +1169,17 @@ export class ComercialInventorySessionsComponent {
   open() {
     const warehouse_id = this.formWarehouse();
     if (!warehouse_id || !this.puedeAbrir()) return;
-    this.opening.set(true);
     const esCiclico = this.formType() === 'cycle';
+    // `[EA-C1]` `puedeAbrir()` ya lo exige en un total; se repite aquí para que el tipo no tenga que creerlo.
+    const metodo = this.formMetodo();
+    if (!esCiclico && !metodo) return;
+    this.opening.set(true);
     // `[ICR.M7]` En el cíclico, `puedeAbrir()` ya garantizó que no es null y que el 0 viene
     // declarado. `[ICR.UI.J]` En el total el umbral es fijo (5 %) y congelar + doble ciego también.
     const umbral = esCiclico ? (this.formThreshold() as number) : UMBRAL_TOTAL_PCT;
     const ack = umbral === 0 ? { recount_threshold_ack: true } : {};
     // `[ICR.13+13.O6.C3]` El 13+13 es de una sola vuelta: no se fuerza la doble (el servidor la niega con un 400).
-    const trece = !esCiclico && this.formMetodo() === METODO_13_13;
+    const trece = !esCiclico && metodo === METODO_13_13;
     if (!esCiclico) { this.formFreeze.set(true); this.formBlind.set(!trece); }
     const capitan = this.capitanElegido();
     const peticion = esCiclico
@@ -1182,7 +1192,7 @@ export class ComercialInventorySessionsComponent {
           recount_threshold_pct: umbral,
           ...ack,
         })
-      : this.svc.openInventoryCount(cuerpoDelTotal({ warehouse_id, metodo: this.formMetodo(), capitan: capitan ?? null, prueba: this.formPrueba(), anaqueles: this.formAnaqueles() }));
+      : this.svc.openInventoryCount(cuerpoDelTotal({ warehouse_id, metodo: metodo as NonNullable<typeof metodo>, capitan: capitan ?? null, prueba: this.formPrueba(), anaqueles: this.formAnaqueles() }));
     peticion
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
