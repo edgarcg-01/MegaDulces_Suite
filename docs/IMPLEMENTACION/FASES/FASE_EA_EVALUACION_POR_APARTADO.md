@@ -185,7 +185,7 @@ Toda la fase es C3. Lo que una ficha encuentre en C0–C2 se pasa a la fase due�
 | EA.1.2 | Capturas de nivel A de S1–S5 (Playwright, API simulada), con su control | ⬜ | capturas por superficie × estado × dispositivo |
 | EA.1.3 | Fichas y veredictos de S1–S5 | ⬜ | una tabla por superficie, firmada por Edgar |
 | EA.1.4 | Hoja de observación del simulacro | ⬜ | impresa el lunes |
-| EA.1.5 | Los 🔴 aceptados, arreglados y re-capturados | 🔨 | EA-C1 y EA-C2 arreglados en código, cada uno con su prueba en rojo antes y verde después, y la prueba negativa del cableado de EA-C2 contra una base real. Falta: que lleguen a prod y la re-captura de nivel A |
+| EA.1.5 | Los 🔴 aceptados, arreglados y re-capturados | 🔨 | EA-C1 y EA-C2 arreglados en código, cada uno con su prueba en rojo antes y verde después, y la prueba negativa del cableado de EA-C2 contra una base real. En prod desde el 2026-12-07 (`/api/health` sirve `9da07e9e5`). Falta la re-captura de nivel A |
 
 ---
 
@@ -218,3 +218,4 @@ Toda la fase es C3. Lo que una ficha encuentre en C0–C2 se pasa a la fase due�
 | 2026-12-06 | Propuesta, pedida por Edgar. Inventario de apartados de las cinco superficies del 13+13 (nivel C) | Claude, pedido por Edgar |
 | 2026-12-06 | Edgar firma D2 (a) y D7 (nace vacío), y da el dato de D6: el 97 % usa teléfono | Edgar |
 | 2026-12-07 | EA-C1 y EA-C2 arreglados en código con sus pruebas. **Sin validación visual**: la re-captura de nivel A queda pendiente | Claude |
+| 2026-12-07 | EA-C1 y EA-C2 en prod: soltado `9da07e9e5`, sin migraciones; `/api/health` lo sirve y el bundle trae «Elige el método» | Claude |
