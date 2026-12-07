@@ -89,6 +89,8 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     f.detectChanges();
     responder(`/counts/${ID}/trece/estado`, o.e ?? estado(), o.errorEstado);
     responder('/rack/board', tablero, o.errorTablero ? { status: 500, statusText: 'Server Error' } : undefined);
+    // [ICR.PB.2] El panel también lee la reserva de bodega; sin contestarla, verify() tumba la suite entera.
+    responder(`/counts/${ID}/assignments`, []);
     f.detectChanges();
     return f;
   };
@@ -137,6 +139,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     f.componentInstance.cargar();
     responder('/trece/estado', estado());
     responder('/rack/board', tablero);
+    responder('/assignments', []);
     expect(http.match((r) => r.url.includes('/teorico')).length).toBe(0);
     f.detectChanges();
     const t = texto(f).toLowerCase();
@@ -169,6 +172,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     soltar[0].flush({ soltada: true, tarea_id: 't-vieja' });
     expect(responder('/trece/estado', estado({ tomadas: [] }))).toBe(1);
     responder('/rack/board', tablero);
+    responder('/assignments', []);
   });
 
   it('otro supervisor (no del folio): sin tercer conteo ni Soltar, y con la liga al detalle', async () => {
@@ -205,6 +209,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     teo.flush({ product_id: 'p1', renglones: [{ item_id: 'i1', sku: '7501', esperado: 24, unidad: 'PZA' }], aviso: 'Quedó registrado.', soltadas: 0 });
     responder('/trece/estado', estado());
     responder('/rack/board', tablero);
+    responder('/assignments', []);
     f.detectChanges();
     expect(texto(f)).toContain('24 PZA');
   });
@@ -244,5 +249,80 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
   it('el motor fuera de día se declara arriba de lo que espera', async () => {
     const f = await montar({ e: estado({ motor: { al_dia: false, faltan: 2, sobran: 0 } }) });
     expect(texto(f)).toContain('NO MEDIDO: el motor no está al día (faltan 2 tareas, sobran 0)');
+  });
+
+  // ── [ICR.13+13.SOLTAR] Soltar un anaquel desde el panel ─────────────────────────────────────────────────────────
+  const soltarBR01 = (f: { nativeElement: HTMLElement }) =>
+    f.nativeElement.querySelector('button[aria-label="Soltar el anaquel BR01 de Beto"]') as HTMLButtonElement | null;
+
+  it('[SOLTAR] sólo el supervisor DEL folio, con el folio vivo, ve «Soltar» en el anaquel tomado', async () => {
+    const f = await montar({ yo: 'u-sup' });
+    expect(soltarBR01(f)).toBeTruthy();
+    // El anaquel cerrado (BR02) no se ofrece.
+    expect(f.nativeElement.querySelectorAll('[aria-label^="Soltar el anaquel"]').length).toBe(1);
+    TestBed.resetTestingModule();
+    const g = await montar({ yo: 'u-otro' });
+    expect(soltarBR01(g)).toBeNull();
+    TestBed.resetTestingModule();
+    const h = await montar({ yo: 'u-sup', e: estado({ folio: { id: ID, folio: 'INV-2026-00042', status: 'closed', sucursal: 'La Piedad Abastos', es_prueba: true } }) });
+    expect(soltarBR01(h)).toBeNull();
+  });
+
+  it('⛔ [SOLTAR] pide el motivo antes; «No, déjalo» no manda nada', async () => {
+    const f = await montar({ yo: 'u-sup' });
+    soltarBR01(f)!.click();
+    f.detectChanges();
+    expect(texto(f)).toContain('¿Por qué? Lo contado se conserva.');
+    expect(boton(f, 'Ya no puede seguir')).toBeTruthy();
+    expect(http.match((r) => r.url.includes('/rack/release')).length).toBe(0);
+    boton(f, 'No, déjalo')!.click();
+    f.detectChanges();
+    expect(boton(f, 'Ya no puede seguir')).toBeUndefined();
+    expect(soltarBR01(f)).toBeTruthy();
+    expect(http.match((r) => r.url.includes('/rack/release')).length).toBe(0);
+  });
+
+  it('⛔ [SOLTAR] con doble toque manda UNA petición con anaquel, vuelta y motivo, avisa y relee', async () => {
+    const f = await montar({ yo: 'u-sup' });
+    soltarBR01(f)!.click();
+    f.detectChanges();
+    const b = boton(f, 'Se fue a otra tarea')!;
+    b.click();
+    b.click();
+    const rs = http.match((r) => r.url.endsWith(`/${ID}/rack/release`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.method).toBe('POST');
+    expect(rs[0].request.body).toEqual({ aisle_id: 'a1', pass: 1, reason: 'Se fue a otra tarea' });
+    rs[0].flush({ ok: true });
+    expect(responder('/trece/estado', estado())).toBe(1);
+    responder('/rack/board', { ...tablero, racks: tablero.racks.map((r) => (r.code === 'BR01' ? { ...r, status: 'free', holder: null } : r)), resumen: { libres: 1, tomados: 0, terminados: 1 } });
+    responder('/assignments', []);
+    f.detectChanges();
+    // Beto ya no tiene anaquel: el panel no lo pinta «contando».
+    expect(texto(f)).toContain('Beto · sin anaquel');
+    expect(soltarBR01(f)).toBeNull();
+  });
+
+  it('[SOLTAR] si el servidor lo rechaza, se dice qué no se soltó y se relee', async () => {
+    const f = await montar({ yo: 'u-sup' });
+    soltarBR01(f)!.click();
+    f.detectChanges();
+    boton(f, 'Terminó su turno')!.click();
+    http.expectOne((r) => r.url.endsWith('/rack/release')).flush({ message: 'Ese rack no lo tiene nadie tomado.' }, { status: 409, statusText: 'Conflict' });
+    expect(responder('/trece/estado', estado())).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    // Vuelve al botón de siempre (no se queda en los motivos).
+    expect(soltarBR01(f)).toBeTruthy();
+  });
+
+  it('[SOLTAR] lo que hace cada contador sale del tablero: «contando BR01», y sin tablero no se afirma', async () => {
+    const f = await montar({ yo: 'u-sup' });
+    expect(texto(f)).toContain('Beto · contando BR01');
+    TestBed.resetTestingModule();
+    const g = await montar({ errorTablero: true });
+    expect(texto(g)).toContain('Beto · sin terminar');
+    expect(texto(g)).not.toContain('Beto · contando');
   });
 });

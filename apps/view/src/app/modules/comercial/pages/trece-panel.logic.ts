@@ -154,3 +154,21 @@ export function textoDelMotor(m: Estado13['motor'] | null | undefined): { al_dia
   if (m.al_dia) return { al_dia: true, texto: 'El motor está al día con todo lo capturado.' };
   return { al_dia: false, texto: `NO MEDIDO: el motor no está al día (faltan ${m.faltan} tareas, sobran ${m.sobran}). Lo que se ve abajo puede no estar completo.` };
 }
+
+/** `[ICR.13+13.SOLTAR]` Los motivos para soltar un anaquel: los mismos que ofrece el detalle del folio. */
+export const MOTIVOS_PARA_SOLTAR = ['Ya no puede seguir', 'Se fue a otra tarea', 'Terminó su turno'] as const;
+
+/** La llave de un anaquel EN una vuelta (el mismo anaquel puede estar tomado en la vuelta 1 y luego en la 2). */
+export function llaveDeAnaquel(a: { aisle_id: string | null; pass: number }): string {
+  return `${a.aisle_id ?? 'sin-anaquel'}:${a.pass}`;
+}
+
+/**
+ * `[ICR.13+13.SOLTAR]` Qué hace AHORA un contador que no ha terminado. ⛔ Antes decía «contando» a quien se le soltó el
+ * anaquel y no tenía otro: lo que se afirma sale del tablero. Sin tablero no se afirma nada («sin terminar»).
+ */
+export function queHaceElContador(userId: string, racks: { code: string; holder: { user_id: string } | null }[] | null): string {
+  if (!racks) return 'sin terminar';
+  const suyos = racks.filter((r) => r.holder?.user_id === userId).map((r) => r.code);
+  return suyos.length ? `contando ${suyos.join(', ')}` : 'sin anaquel';
+}

@@ -2,7 +2,7 @@ import type { CondicionActa13, Estado13 } from '../components/trece-mas-trece.ap
 import { CONTEXT_HELP } from '../../../shared/context-help/context-help.dictionary';
 import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, minutosDesde, nombreDeTipo, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
-  MINUTOS_DE_TOMADA_VIEJA, tomadasViejas, totalQueEspera, veredictoDelActa,
+  MINUTOS_DE_TOMADA_VIEJA, tomadasViejas, totalQueEspera, veredictoDelActa, llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
 } from './trece-panel.logic';
 
 /**
@@ -148,5 +148,21 @@ describe('[ICR.13+13.O6.C3] la ayuda del panel (diccionario, regla P)', () => {
     expect(todo).toContain('No muestra el teórico ni las diferencias mientras se cuenta');
     // El límite de «tomada vieja» que la ayuda dice es el que el panel usa.
     expect(terminos).toContain(`Tomada hace más de ${MINUTOS_DE_TOMADA_VIEJA} minutos`);
+  });
+});
+
+describe('[ICR.13+13.SOLTAR] soltar un anaquel', () => {
+  it('la llave distingue la vuelta, y un anaquel sin id no choca con otro', () => {
+    expect(llaveDeAnaquel({ aisle_id: 'a1', pass: 1 })).not.toBe(llaveDeAnaquel({ aisle_id: 'a1', pass: 2 }));
+    expect(llaveDeAnaquel({ aisle_id: null, pass: 1 })).toBe('sin-anaquel:1');
+  });
+  it('⛔ lo que hace el contador sale del tablero; sin tablero no se afirma «contando»', () => {
+    const racks = [{ code: 'TD06', holder: { user_id: 'c1' } }, { code: 'TE03', holder: null }];
+    expect(queHaceElContador('c1', racks)).toBe('contando TD06');
+    expect(queHaceElContador('c2', racks)).toBe('sin anaquel');
+    expect(queHaceElContador('c1', null)).toBe('sin terminar');
+  });
+  it('los motivos son los del detalle del folio', () => {
+    expect([...MOTIVOS_PARA_SOLTAR]).toEqual(['Ya no puede seguir', 'Se fue a otra tarea', 'Terminó su turno']);
   });
 });

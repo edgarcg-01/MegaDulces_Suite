@@ -22,7 +22,10 @@ import { textoDeError } from './recuento-13.logic';
 import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
+  llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
 } from './trece-panel.logic';
+import { InventoryGateApi } from '../components/inventory-gate.api';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
 
 /**
  * ⭐⭐ `[ICR.13+13.O6.C3]` **El supervisor del 13+13** — `/almacen/inventory/sessions/:id/trece`. Diseño escrito antes de
@@ -152,7 +155,7 @@ import {
                 <ul class="t13-lista">
                   @for (c of contadores(); track c.user_id) {
                     <li>
-                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City') : 'contando' }}@if (c.bodega) { · cuenta la bodega }</span>
+                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City') : c.ahora }}@if (c.bodega) { · cuenta la bodega }</span>
                       @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
                     </li>
                   } @empty { <li class="t13-nada">Sin contadores asignados.</li> }
@@ -195,6 +198,22 @@ import {
                     <li>
                       <span><b>{{ a.code }}</b> · {{ a.holder?.name || 'sin nombre' }}</span>
                       <span class="t13-gris">{{ a.minutos_sin_capturar === null ? 'sin capturas' : 'última captura hace ' + a.minutos_sin_capturar + ' min' }}</span>
+                      <!-- [ICR.13+13.SOLTAR] Quien no puede seguir deja su anaquel a la cola; lo contado se conserva. -->
+                      @if (puedeSoltarAnaquel()) {
+                        @if (confirmarSoltar() === llave(a)) {
+                          <div class="t13-motivos" role="group" [attr.aria-label]="'Por qué sueltas ' + a.code">
+                            <span class="t13-gris">¿Por qué? Lo contado se conserva.</span>
+                            @for (m of motivos; track m) {
+                              <p-button [label]="m" size="small" [outlined]="true" severity="secondary" [loading]="soltandoAnaquel() === llave(a)"
+                                        [disabled]="!!soltandoAnaquel()" (onClick)="soltarAnaquel(a, m)" />
+                            }
+                            <p-button label="No, déjalo" size="small" [text]="true" [disabled]="!!soltandoAnaquel()" (onClick)="confirmarSoltar.set(null)" />
+                          </div>
+                        } @else {
+                          <p-button label="Soltar" size="small" [outlined]="true" severity="secondary" [disabled]="!!soltandoAnaquel()"
+                                    (onClick)="confirmarSoltar.set(llave(a))" [ariaLabel]="'Soltar el anaquel ' + a.code + ' de ' + (a.holder?.name || 'sin nombre')" />
+                        }
+                      }
                     </li>
                   }
                 </ul>
@@ -297,6 +316,7 @@ import {
       .t13-c-est.is-nm { color: var(--warn-soft-fg); }
       .t13-c-det { color: var(--text-muted); font-size: var(--fs-sm); }
       .t13-gente { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); }
+      .t13-motivos { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; flex-basis: 100%; }
       .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
       .t13-det { margin-top: var(--sp-5); border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
       .t13-det summary { cursor: pointer; font-weight: 600; color: var(--text-main); min-height: 44px; display: flex; align-items: center; }
@@ -319,6 +339,7 @@ import {
 })
 export class ComercialInventoryTreceComponent {
   private readonly api = inject(TreceMasTreceApi);
+  private readonly gate = inject(InventoryGateApi);
   private readonly svc = inject(ComercialService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
@@ -336,6 +357,11 @@ export class ComercialInventoryTreceComponent {
   readonly tablero = signal<InventoryRackBoard | null>(null);
   readonly tableroFalla = signal(false);
   readonly soltando = signal<string | null>(null);
+  /** `[ICR.13+13.SOLTAR]` El anaquel que pide su motivo, y el que se está soltando (llave anaquel:vuelta). */
+  readonly confirmarSoltar = signal<string | null>(null);
+  readonly soltandoAnaquel = signal<string | null>(null);
+  readonly motivos = MOTIVOS_PARA_SOLTAR;
+  readonly llave = llaveDeAnaquel;
   /** `[ICR.PB.2]` Los asignados con su reserva; null = no se pudo leer (no se afirma «sin reserva»). */
   readonly asignados = signal<InventoryAssignment[] | null>(null);
   readonly asignadosFalla = signal(false);
@@ -361,6 +387,8 @@ export class ComercialInventoryTreceComponent {
   readonly espera = computed(() => totalQueEspera(this.estado()?.tareas));
   readonly viejas = computed(() => tomadasViejas(this.estado()?.tomadas, this.ahora()));
   readonly soySupervisor = computed(() => esSupervisorDelFolio(this.estado()?.supervisores, this.auth.user()?.sub));
+  /** `[ICR.13+13.SOLTAR]` Soltar un anaquel: el supervisor DEL folio, con el folio vivo. */
+  readonly puedeSoltarAnaquel = computed(() => this.soySupervisor() && ['counting', 'review'].includes(this.estado()?.folio.status ?? ''));
   /**
    * `[EA.1.5]` El tercer conteo sólo lo hace un supervisor del folio. Si quien mira es el ÚNICO, ver el teórico deja ese
    * producto sin quién lo recuente y el acta no cierra: el aviso lo dice y ver el teórico pide un segundo toque.
@@ -383,6 +411,7 @@ export class ComercialInventoryTreceComponent {
         user_id: c.user_id,
         nombre: c.nombre || 'Sin nombre',
         termino: c.termino,
+        ahora: queHaceElContador(c.user_id, this.tableroFalla() ? null : (this.tablero()?.racks ?? null)),
         muestra: v ? { ronda: v.ronda, texto: nombreDeVeredicto(v.veredicto) + (v.errores ? ` (${v.errores} con error)` : '') } : null,
         bodega: this.bodega().includes(c.user_id),
       };
@@ -485,6 +514,30 @@ export class ComercialInventoryTreceComponent {
         error: (e) => {
           this.quitandoReserva.set(false);
           this.toast.add({ severity: 'warn', summary: 'No se quitó la reserva', detail: textoDeError(e) });
+          this.cargar();
+        },
+      });
+  }
+
+  /** `[ICR.13+13.SOLTAR]` Devuelve el anaquel a la cola con su motivo. Lo capturado ahí se conserva. */
+  soltarAnaquel(a: InventoryRackBoard['racks'][number], motivo: string): void {
+    const k = llaveDeAnaquel(a);
+    if (this.soltandoAnaquel()) return;
+    this.soltandoAnaquel.set(k);
+    this.gate
+      .release(this.countId, a.aisle_id, a.pass, motivo)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.soltandoAnaquel.set(null);
+          this.confirmarSoltar.set(null);
+          this.toast.add({ severity: 'success', summary: `Soltaste ${a.code}`, detail: 'Lo toma el siguiente que pida anaquel.' });
+          this.cargar();
+        },
+        error: (e) => {
+          this.soltandoAnaquel.set(null);
+          this.confirmarSoltar.set(null);
+          this.toast.add({ severity: 'warn', summary: `No se soltó ${a.code}`, detail: motivoHttp(e, 'soltar el anaquel') });
           this.cargar();
         },
       });
