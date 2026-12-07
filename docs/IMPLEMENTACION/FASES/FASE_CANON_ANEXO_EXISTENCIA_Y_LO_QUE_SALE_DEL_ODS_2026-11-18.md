@@ -545,7 +545,11 @@ sigue leyendo el SQL Server. El único otro consumidor de esas tablas (`rep-de-f
 
 1. ⛔ **La balanza nunca borra.** El importer sólo hace UPSERT: el renglón (cuenta, mes) que contabilidad deja en cero se
    queda con su valor viejo. Hoy son **49 renglones de jun–nov 2026**, y el grueso es la **«Cuenta de Cuadre» con
-   $12.9 M de abonos (jul–oct)** que en ContPAQi ya está en cero. → `[CANON.7.8]`.
+   $12.9 M de abonos (jul–oct)** que en ContPAQi ya está en cero. → `[CANON.7.8]`: el importer ahora borra lo que la
+   réplica ya no tiene. **Antes:** 49 renglones de más ($1,253,598.29 de cargos, $13,213,209.26 de abonos); su modo en
+   seco cuenta exactamente esos 49, con esas sumas. **Después:** se mide en prod tras desplegar. ⛔ Con tope (hoy 591 =
+   1 % de la tabla): prueba negativa con media réplica → quiere borrar 29,529, se niega, no escribe nada y sale 1. Para
+   un borrado grande que sí sea real, `--sin-tope` a mano.
 2. La firma de pólizas no incluye `AsocCFDIs`: si se quita la asociación de un CFDI sin tocar la póliza, `cfdi_uuid`
    conserva el viejo. Medido: 8 patas de una póliza (2026-07, tipo 2, folio 116). `--full` lo corrige.
 
