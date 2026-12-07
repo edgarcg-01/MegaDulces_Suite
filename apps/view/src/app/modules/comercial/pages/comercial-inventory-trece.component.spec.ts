@@ -209,6 +209,27 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(texto(f)).toContain('24 PZA');
   });
 
+  it('⛔ [EA.1.5] el ÚNICO supervisor del folio: el aviso dice la verdad (nadie más hará el tercer conteo) y ver el teórico pide un segundo toque', async () => {
+    const f = await montar({ yo: 'u-sup' }); // `estado()` trae un solo supervisor: u-sup
+    const t = texto(f);
+    expect(t).toContain('Eres el único supervisor de este folio');
+    expect(t).not.toContain('su tercer conteo lo hará otro supervisor');
+    f.componentInstance.q = 'choco';
+    f.componentInstance.buscar();
+    http.expectOne((r) => r.url.includes(`/counts/${ID}/products/search`)).flush({ q: 'choco', aisle_id: null, modo: 'busqueda', productos: [{ product_id: 'p1', nombre: 'Chocolate', marca: null, sku: '7501', barcode: null, presentaciones: [], en_este_anaquel: false, por: 'nombre' }], total: 1, total_es_minimo: false, aproximado: false, sugerencia: null, en_el_anaquel: null });
+    f.detectChanges();
+    boton(f, 'Ver su teórico')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.includes('/teorico')).length).toBe(0);
+    boton(f, 'Sí, verlo')!.click();
+    http.expectOne((r) => r.url.endsWith(`/counts/${ID}/trece/teorico`));
+    // CONTROL: con otro supervisor en el folio, el aviso de siempre y un solo toque.
+    TestBed.resetTestingModule();
+    const g = await montar({ yo: 'u-sup', e: estado({ supervisores: [{ user_id: 'u-sup', nombre: 'Sara' }, { user_id: 'u-sup2', nombre: 'Saúl' }] }) });
+    expect(texto(g)).toContain('su tercer conteo lo hará otro supervisor');
+    expect(texto(g)).not.toContain('Eres el único supervisor');
+  });
+
   it('un 403 del estado se dice en palabras; el tablero caído es NO MEDIDO, no «0 anaqueles»', async () => {
     const f = await montar({ errorEstado: { status: 403, statusText: 'Forbidden' } });
     expect(texto(f)).toContain('No tienes permiso para supervisar este folio.');

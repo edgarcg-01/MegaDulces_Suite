@@ -13,7 +13,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
-import { filter, throttleTime } from 'rxjs/operators';
+import { filter, throttleTime, timeout } from 'rxjs/operators';
 import { asyncScheduler } from 'rxjs';
 import { Router, RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
@@ -255,6 +255,21 @@ export class MiTrabajoComponent {
    * casi nunca trae la clave CONTAR, y `trece/mios` sólo lee las asignaciones de quien pregunta.
    */
   readonly folioDeRecuento = signal<{ id: string; folio: string; recuenta: boolean } | null>(null);
+  /**
+   * ⛔ `[EA.1.5]` (S5-1) A dónde entra quien tiene un folio de inventario vivo: contar, recontar o el panel del
+   * supervisor. La auto-entrada lo usa en lugar de su única puerta: antes la decisión miraba sólo `users/me/work`, y
+   * al contador con una sola puerta lo sacaba a «Existencia y apartados» —la existencia de Kepler, en un conteo ciego—
+   * antes de que viera su aviso.
+   */
+  readonly destinoDelInventario = computed<string[] | null>(() => {
+    if (this.folioDeConteo()) return ['/almacen/inventory/count'];
+    const r = this.folioDeRecuento();
+    if (!r) return null;
+    return r.recuenta ? ['/almacen/inventory/recuento'] : ['/almacen/inventory/sessions', r.id, 'trece'];
+  });
+  /** `[EA.1.5]` Cuántas de las consultas del inventario ya contestaron (o fallaron): la auto-entrada las espera. */
+  private readonly inventarioLeido = signal(0);
+  private inventarioPorLeer = 1;
   /*
    * `[JZ.5]` ⚠️ **Deuda con nombre, no acoplamiento de módulo.** `StoreSocketService` es
    * `providedIn: 'root'` —un singleton de la app por declaración— pero vive físicamente en
@@ -984,19 +999,23 @@ export class MiTrabajoComponent {
   private autoEntrada = false;
 
   constructor() {
+    // `[EA.1.5]` Con tiempo límite: la auto-entrada las espera, y una consulta colgada no puede dejar a nadie sin entrar.
+    const leido = () => this.inventarioLeido.update((n) => n + 1);
     if (this.perms.has(Permission.COMMERCIAL_INVENTORY_CONTAR)) {
+      this.inventarioPorLeer = 2;
       this.http.get<{ folio: string }[]>(`${environment.apiUrl}/commercial/inventory/counts/mine`)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({ next: (fs) => this.folioDeConteo.set(fs?.[0]?.folio ?? null), error: () => this.folioDeConteo.set(null) });
+        .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
+        .subscribe({ next: (fs) => { this.folioDeConteo.set(fs?.[0]?.folio ?? null); leido(); }, error: () => { this.folioDeConteo.set(null); leido(); } });
     }
     this.http.get<{ id: string; folio: string; papeles: string[] }[]>(`${environment.apiUrl}/commercial/inventory/counts/trece/mios`)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (fs) => {
           const f = fs?.find((x) => x.papeles?.includes('recounter')) ?? fs?.[0];
           this.folioDeRecuento.set(f ? { id: f.id, folio: f.folio, recuenta: !!f.papeles?.includes('recounter') } : null);
+          leido();
         },
-        error: () => this.folioDeRecuento.set(null),
+        error: () => { this.folioDeRecuento.set(null); leido(); },
       });
     this.cargarContexto();
     this.cargarTrabajo();
@@ -1050,8 +1069,11 @@ export class MiTrabajoComponent {
       const t = this.trabajo();
       if (t.status !== 'ok') return;
       if (this.hayTrabajoPropioCrudo(t.data)) return;
+      // ⛔ `[EA.1.5]` (S5-1) Antes de decidir, las consultas del inventario: un folio vivo es trabajo propio, y su
+      //    pantalla es a donde se entra (nunca a la existencia de Kepler mientras se cuenta a ciegas).
+      if (this.inventarioLeido() < this.inventarioPorLeer) return;
       this.autoEntrada = true;
-      void this.router.navigate([destinos[0]]);
+      void this.router.navigate(this.destinoDelInventario() ?? [destinos[0]]);
     });
   }
 

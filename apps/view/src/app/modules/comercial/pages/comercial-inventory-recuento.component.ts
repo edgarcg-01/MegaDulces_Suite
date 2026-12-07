@@ -8,7 +8,8 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { ComercialService, type BuscadorProducto } from '../comercial.service';
 import { TreceMasTreceApi, type FolioDondeRecuento, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
 import {
-  agregarVisto, avisoDeUnidad, donde, instruccion, leerCantidad, pregunta, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError, vistosParaEnviar,
+  agregarVisto, avisoDeUnidad, donde, instruccion, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
+  unidadNativa, vistosParaEnviar,
   type VistoEnPantalla,
 } from './recuento-13.logic';
 
@@ -117,10 +118,11 @@ import {
                 <button pButton type="button" [text]="true" size="small" severity="secondary" (click)="elegido.set(null)"><span class="p-button-label">Cambiar</span></button>
               </div>
               <label class="rc-campo">
-                <span class="rc-campo-et">¿Cuántas hay en {{ nivelCodigo() }}?</span>
+                <span class="rc-campo-et">{{ preguntaVisto() }}</span>
                 <input #campoVisto type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" class="rc-num"
                        [ngModel]="cantidadVisto()" (ngModelChange)="cantidadVisto.set($event); error.set(null)" (keydown.enter)="anotar()" />
               </label>
+              @if (!unidadElegida()) { <p class="rc-aviso rc-aviso--atencion" role="note">No se pudo leer la unidad de este producto: pregúntale a tu supervisor antes de contar.</p> }
               <button pButton type="button" severity="secondary" (click)="anotar()"><span class="p-button-label">Anotar</span></button>
             }
             @if (vistos().length) {
@@ -129,7 +131,7 @@ import {
                   <li>
                     <span class="rc-vistos-n">{{ v.nivel }}</span>
                     <span class="rc-vistos-p">{{ v.nombre }}</span>
-                    <span class="rc-vistos-q">{{ v.cantidad }}</span>
+                    <span class="rc-vistos-q">{{ v.cantidad }}{{ v.unidad ? ' ' + v.unidad : '' }}</span>
                     <button pButton type="button" [text]="true" size="small" severity="danger" [attr.aria-label]="'Quitar ' + v.nombre" (click)="quitar(v)">
                       <span class="p-button-icon pi pi-times" aria-hidden="true"></span>
                     </button>
@@ -145,9 +147,17 @@ import {
             <button pButton type="button" class="rc-listo" [disabled]="enviando()" [loading]="enviando()" (click)="listo()">
               <span class="p-button-label">{{ textoDelBoton(t) }}</span>
             </button>
-            <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="enviando()" (click)="soltar(t)">
-              <span class="p-button-label">Soltar</span>
-            </button>
+            @if (confirmarSoltar()) {
+              <div class="rc-confirmar" role="alert">
+                <p>Si la sueltas se borra lo que escribiste en esta tarea. ¿La sueltas?</p>
+                <button pButton type="button" severity="danger" [disabled]="enviando()" (click)="soltar(t)"><span class="p-button-label">Sí, soltarla</span></button>
+                <button pButton type="button" [text]="true" severity="secondary" (click)="confirmarSoltar.set(false)"><span class="p-button-label">No, seguir</span></button>
+              </div>
+            } @else {
+              <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="enviando()" (click)="soltar(t)">
+                <span class="p-button-label">Soltar</span>
+              </button>
+            }
           </div>
         } @else {
           <div class="rc-vacio" role="status">
@@ -223,6 +233,11 @@ import {
     .rc-barra { position: sticky; bottom: 0; margin-top: auto; display: flex; flex-direction: column; gap: var(--sp-1);
       padding: var(--sp-3) 0 calc(var(--sp-3) + env(safe-area-inset-bottom)); background: var(--surface-ground); }
     .rc-listo { width: 100%; min-height: 3rem; justify-content: center; font-size: var(--fs-lg); }
+    /* [EA.1.5] Soltar con algo escrito: la pregunta y sus dos respuestas, del alto de un dedo. */
+    .rc-confirmar { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--warn-border);
+      border-radius: var(--radius-md); background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
+    .rc-confirmar p { flex-basis: 100%; margin: 0; }
+    .rc-confirmar button { min-height: 2.75rem; }
   `],
 })
 export class ComercialInventoryRecuentoComponent {
@@ -270,6 +285,11 @@ export class ComercialInventoryRecuentoComponent {
   readonly vistos = signal<VistoEnPantalla[]>([]);
   /** Un barrido sin nada anotado pide un segundo toque: «no vi nada» se confirma, no se manda por accidente. */
   readonly confirmarVacio = signal(false);
+  /** `[EA.1.5]` «Soltar» con algo escrito pide confirmar: un toque al lado de «Listo» no borra el trabajo. */
+  readonly confirmarSoltar = signal(false);
+  /** `[EA.1.5]` La unidad del producto elegido en el barrido (la nativa, en la que el servidor guarda el número). */
+  readonly unidadElegida = computed(() => unidadNativa(this.elegido()));
+  readonly preguntaVisto = computed(() => preguntaDelVisto(this.nivelCodigo(), this.unidadElegida()));
 
   readonly rotulo = rotuloDeTarea;
   readonly lugar = donde;
@@ -344,6 +364,17 @@ export class ComercialInventoryRecuentoComponent {
     if (!t || !id || this.enviando()) return;
     let dto: { cantidad?: number; encontrado?: number; vistos?: ReturnType<typeof vistosParaEnviar> };
     if (t.pide === 'vistos') {
+      // `[EA.1.5]` Un producto elegido con su cantidad, sin tocar «Anotar», se anota aquí: antes se tiraba en silencio.
+      const pendiente = this.elegido();
+      if (pendiente) {
+        if (!String(this.cantidadVisto() ?? '').trim()) {
+          this.error.set(`Te falta cuántas hay de ${pendiente.nombre}. Escríbelo y toca «Anotar», o toca «Cambiar».`);
+          setTimeout(() => this.campoVisto?.nativeElement.focus());
+          return;
+        }
+        this.anotar();
+        if (this.elegido()) return; // la cantidad no era válida: el error ya se dijo y lo tecleado se queda
+      }
       if (!this.vistos().length && !this.confirmarVacio()) {
         this.confirmarVacio.set(true);
         this.error.set('No anotaste nada. Toca otra vez para confirmar que no viste ningún producto.');
@@ -384,6 +415,12 @@ export class ComercialInventoryRecuentoComponent {
   soltar(t: TareaCiega13): void {
     const id = this.folioId();
     if (!id || this.enviando()) return;
+    const hayTrabajo = !!String(this.cantidad() ?? '').trim() || this.vistos().length > 0 || !!this.elegido() || !!String(this.cantidadVisto() ?? '').trim();
+    if (hayTrabajo && !this.confirmarSoltar()) {
+      this.confirmarSoltar.set(true);
+      return;
+    }
+    this.confirmarSoltar.set(false);
     this.enviando.set(true);
     this.api
       .soltar(id, t.tarea_id)
@@ -393,6 +430,10 @@ export class ComercialInventoryRecuentoComponent {
           this.enviando.set(false);
           this.sig.set(null);
           this.limpiar();
+          // `[EA.1.5]` Lo que decía la tarea anterior («Listo: …», «ya no hacía falta. Va la siguiente.») ya no aplica.
+          this.hecho.set(null);
+          this.retirada.set(null);
+          this.motorNoMedido.set(false);
           this.soltada.set(true);
         },
         error: (e) => {
@@ -448,7 +489,7 @@ export class ComercialInventoryRecuentoComponent {
       this.error.set(error ?? 'Escribe cuántas hay (de 1 en adelante).');
       return;
     }
-    this.vistos.set(agregarVisto(this.vistos(), { bin_id: nivel, product_id: p.product_id, cantidad: valor, nombre: p.nombre, nivel: this.nivelCodigo() }));
+    this.vistos.set(agregarVisto(this.vistos(), { bin_id: nivel, product_id: p.product_id, cantidad: valor, nombre: p.nombre, nivel: this.nivelCodigo(), unidad: this.unidadElegida() }));
     this.confirmarVacio.set(false);
     this.elegido.set(null);
     this.busqueda.set('');
@@ -499,6 +540,7 @@ export class ComercialInventoryRecuentoComponent {
     this.busqueda.set('');
     this.cantidadVisto.set('');
     this.confirmarVacio.set(false);
+    this.confirmarSoltar.set(false);
     this.nivelId.set(null);
   }
 }

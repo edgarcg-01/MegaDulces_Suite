@@ -155,6 +155,8 @@ interface Montaje {
    * llamada está en vuelo. `'error'` simula la falla: `UsoService` la traga y devuelve lo vacío.
    */
   accesos?: AccesoMedido[] | 'error';
+  /** `[EA.1.5]` Las consultas del inventario se contestan a mano (si no, `montar` las contesta vacías). */
+  inventarioAMano?: boolean;
 }
 
 const con = (...p: Permission[]): Record<string, boolean> => Object.fromEntries(p.map((k) => [k, true]));
@@ -285,6 +287,10 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
     navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fix = TestBed.createComponent(MiTrabajoComponent);
     fix.detectChanges();
+    // `[EA.1.5]` La auto-entrada espera a las consultas del inventario: por omisión contestan «sin folios».
+    if (!m.inventarioAMano) {
+      for (const r of TestBed.inject(HttpTestingController).match((req) => /\/commercial\/inventory\/counts\/(mine|trece\/mios)$/.test(req.url))) r.flush([]);
+    }
     await fix.whenStable();
     fix.detectChanges();
   }
@@ -1848,7 +1854,7 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
     const entradas = () => [...q<HTMLAnchorElement>('a.mt-conteo')];
 
     it('⭐ se pregunta SIN la clave de contar, y a quien recuenta lo lleva a «Recontar»', async () => {
-      await montar({ role: 'auxiliar', perms: [], stay: true });
+      await montar({ role: 'auxiliar', perms: [], stay: true, inventarioAMano: true });
       // Sin la clave CONTAR no se pregunta por conteos propios; por recuentos sí.
       TestBed.inject(HttpTestingController).expectNone((req) => req.url.endsWith('/commercial/inventory/counts/mine'));
       contestar([{ ...F, papeles: ['recounter'] }]);
@@ -1859,7 +1865,7 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
     });
 
     it('quien sólo supervisa va a SU panel, y el aviso no le dice que recuenta', async () => {
-      await montar({ role: 'auxiliar', perms: [], stay: true });
+      await montar({ role: 'auxiliar', perms: [], stay: true, inventarioAMano: true });
       contestar([{ ...F, papeles: ['supervisor'] }]);
       expect(entradas().length).toBe(1);
       expect(entradas()[0].textContent).toContain('Supervisas el inventario 13+13');
@@ -1868,7 +1874,7 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
     });
 
     it('con dos folios gana aquel donde recuenta (es donde tiene trabajo esperando)', async () => {
-      await montar({ role: 'auxiliar', perms: [], stay: true });
+      await montar({ role: 'auxiliar', perms: [], stay: true, inventarioAMano: true });
       contestar([{ ...F, id: 'otro', folio: 'INV-2026-00041', papeles: ['supervisor'] }, { ...F, papeles: ['recounter'] }]);
       expect(entradas().length).toBe(1);
       expect(entradas()[0].textContent).toContain('INV-2026-00042');
@@ -1876,16 +1882,47 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
     });
 
     it('CONTROL: sin folios no se pinta nada', async () => {
-      await montar({ role: 'auxiliar', perms: [], stay: true });
+      await montar({ role: 'auxiliar', perms: [], stay: true, inventarioAMano: true });
       contestar([]);
       expect(entradas().length).toBe(0);
     });
 
     it('si la consulta falla no hay aviso ni error en pantalla: la puerta no existe, y el resto de la página sigue', async () => {
-      await montar({ role: 'auxiliar', perms: [], stay: true });
+      await montar({ role: 'auxiliar', perms: [], stay: true, inventarioAMano: true });
       contestar(null, { status: 500, statusText: 'Server Error' });
       expect(entradas().length).toBe(0);
       expect((fix.nativeElement as HTMLElement).querySelector('.mt-page')).not.toBeNull();
+    });
+
+    /*
+     * ⛔ `[EA.1.5]` (S5-1, recorrido a 390 px) Con UNA sola puerta la app sacaba sola a la persona a esa puerta —para
+     * un almacenista, «Existencia y apartados», que lee la existencia de Kepler— ANTES de mirar si tenía un folio de
+     * inventario: el recontador de un 13+13 aterrizaba en el teórico, en un conteo ciego, sin ver su aviso.
+     */
+    const UNA_PUERTA = [Permission.COMMERCIAL_INVENTORY_RECIBIR, Permission.COMMERCIAL_INVENTORY_SUPERVISAR];
+
+    it('⛔ [EA.1.5] con una sola puerta y un folio donde recuenta, entra a «Recontar», no a su puerta', async () => {
+      await montar({ perms: UNA_PUERTA, inventarioAMano: true });
+      expect(navigate, 'decidió sin saber si tiene un folio de inventario').not.toHaveBeenCalled();
+      contestar([{ ...F, papeles: ['recounter'] }]);
+      expect(navigate).toHaveBeenCalledWith(['/almacen/inventory/recuento']);
+      expect(navigate).not.toHaveBeenCalledWith(['/almacen']);
+    });
+
+    it('⛔ [EA.1.5] el supervisor del 13+13 con una sola puerta entra a SU panel', async () => {
+      await montar({ perms: UNA_PUERTA, inventarioAMano: true });
+      contestar([{ ...F, papeles: ['supervisor'] }]);
+      expect(navigate).toHaveBeenCalledWith(['/almacen/inventory/sessions', 'f13', 'trece']);
+    });
+
+    it('CONTROL [EA.1.5]: sin folios (o si la consulta falla) entra a su puerta como siempre', async () => {
+      await montar({ perms: UNA_PUERTA, inventarioAMano: true });
+      contestar([]);
+      expect(navigate).toHaveBeenCalledWith(['/almacen']);
+      TestBed.resetTestingModule();
+      await montar({ perms: UNA_PUERTA, inventarioAMano: true });
+      contestar(null, { status: 500, statusText: 'Server Error' });
+      expect(navigate).toHaveBeenCalledWith(['/almacen']);
     });
   });
 });

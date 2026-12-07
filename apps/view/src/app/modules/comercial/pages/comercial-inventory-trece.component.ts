@@ -205,7 +205,7 @@ import {
           <details class="t13-det">
             <summary>Ver el teórico de un producto</summary>
             <p class="t13-aviso" role="note"><i class="pi pi-eye" aria-hidden="true"></i>
-              Queda registrado que lo viste, y ya no podrás recontar ese producto: su tercer conteo lo hará otro supervisor.</p>
+              {{ avisoTeorico() }}</p>
             @if (!teorico()) {
               <form class="t13-busca" (ngSubmit)="buscar()">
                 <label for="t13-q">Producto</label>
@@ -217,7 +217,8 @@ import {
                   @for (p of candidatos(); track p.product_id) {
                     <li>
                       <span><b>{{ p.nombre }}</b> · {{ p.sku || 'sin clave' }}</span>
-                      <p-button label="Ver su teórico" size="small" severity="secondary" [loading]="pidiendoTeorico() === p.product_id"
+                      <p-button [label]="confirmarTeoricoDe() === p.product_id ? 'Sí, verlo' : 'Ver su teórico'" size="small"
+                                [severity]="confirmarTeoricoDe() === p.product_id ? 'danger' : 'secondary'" [loading]="pidiendoTeorico() === p.product_id"
                                 [disabled]="!!pidiendoTeorico()" (onClick)="verTeorico(p)" />
                     </li>
                   }
@@ -339,6 +340,17 @@ export class ComercialInventoryTreceComponent {
   readonly espera = computed(() => totalQueEspera(this.estado()?.tareas));
   readonly viejas = computed(() => tomadasViejas(this.estado()?.tomadas, this.ahora()));
   readonly soySupervisor = computed(() => esSupervisorDelFolio(this.estado()?.supervisores, this.auth.user()?.sub));
+  /**
+   * `[EA.1.5]` El tercer conteo sólo lo hace un supervisor del folio. Si quien mira es el ÚNICO, ver el teórico deja ese
+   * producto sin quién lo recuente y el acta no cierra: el aviso lo dice y ver el teórico pide un segundo toque.
+   */
+  readonly unicoSupervisor = computed(() => this.soySupervisor() && (this.estado()?.supervisores.length ?? 0) <= 1);
+  readonly avisoTeorico = computed(() =>
+    this.unicoSupervisor()
+      ? 'Eres el único supervisor de este folio. Si ves el teórico de un producto, nadie podrá hacer su tercer conteo y el acta no podrá cerrar. Antes pide que agreguen otro supervisor al folio.'
+      : 'Queda registrado que lo viste, y ya no podrás recontar ese producto: su tercer conteo lo hará otro supervisor.',
+  );
+  readonly confirmarTeoricoDe = signal<string | null>(null);
   readonly puedeTercerConteo = computed(() => this.soySupervisor() && hayTercerConteoPendiente(this.estado()?.tareas) && !this.estado()?.pausa);
   /** Cada contador con su último veredicto de muestra (la ronda más alta). */
   readonly contadores = computed(() => {
@@ -470,6 +482,11 @@ export class ComercialInventoryTreceComponent {
 
   verTeorico(p: BuscadorProducto): void {
     if (this.pidiendoTeorico()) return;
+    if (this.unicoSupervisor() && this.confirmarTeoricoDe() !== p.product_id) {
+      this.confirmarTeoricoDe.set(p.product_id);
+      return;
+    }
+    this.confirmarTeoricoDe.set(null);
     this.pidiendoTeorico.set(p.product_id);
     this.api
       .teorico(this.countId, p.product_id)

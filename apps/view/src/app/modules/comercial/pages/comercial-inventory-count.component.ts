@@ -52,6 +52,8 @@ import { SENALES, type TipoDeSenal } from './conteo-senal';
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
 import { guardarAnotadoDelTelefono, leerAnotadoDelTelefono } from './conteo-anotado-del-telefono';
 import { textoCodigoDesconocido } from './conteo-codigo-desconocido';
+import { esAmbiguoSinNombre, textoDeSinNombre } from './conteo-sin-nombre';
+import { productosAnotados, textoDeLlevas } from './conteo-llevas';
 import { loContasteEnElPrimero, textoNoSeAnoto } from './conteo-no-anotado';
 // `[ICR.13+13.O6.C3]` La pausa del alto temprano: cuándo volver a pedir anaquel y qué hora decir.
 import { esperaDeLaPausa, horaDeLaPausa } from './conteo-pausa';
@@ -177,7 +179,14 @@ interface CandidatoDeBusqueda {
         </header>
       }
 
-      @if (!folios().length) {
+      @if (foliosEstado() === 'cargando') {
+        <div class="ic-empty" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i><p>Buscando tus folios…</p></div>
+      } @else if (foliosEstado() === 'fallo') {
+        <!-- [EA.1.5] (EA-C3) Una lista que no llegó no es una lista vacía: se dice y se reintenta. -->
+        <div class="ic-empty" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i><p>No contesta el servidor. Revisa la señal.</p>
+          <button pButton type="button" severity="secondary" (click)="reintentarFolios()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
+        </div>
+      } @else if (!folios().length) {
         <div class="ic-empty">
           <i class="pi pi-inbox"></i>
           <!--
@@ -255,10 +264,10 @@ interface CandidatoDeBusqueda {
                   ⛔ [ICR.T0] Y un cuarto: RECHAZADAS por el servidor. Sin esto la linea decia
                   «todo subido» en verde con capturas que no entraron al folio.
               -->
-              @if (r.pendientes === 0 && r.esperando === 0 && r.rechazadas === 0) {
+              @if (r.pendientes === 0 && r.esperando === 0 && r.rechazadas === 0 && r.sinNombre === 0) {
                 <span><i class="pi pi-check-circle" aria-hidden="true"></i> <b>{{ r.total - r.reemplazadas }}</b> captura(s) de este folio guardadas en este equipo y <b>subidas</b>@if (r.reemplazadas > 0) {; {{ r.reemplazadas }} no se mandaron porque las reemplazó una más nueva}.</span>
               } @else {
-                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal@if (r.sinFase > 0) {; {{ r.sinFase }} esperan saber en qué conteo van}) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas qué producto o en qué unidad contaste: ésas NO suben solas }@if (r.rechazadas > 0) { · el sistema no aceptó <b>{{ r.rechazadas }}</b> (abajo, con su motivo) }@if (r.reemplazadas > 0) { · <b>{{ r.reemplazadas }}</b> reemplazadas por una más nueva (no se mandan) }.</span>
+                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal@if (r.sinFase > 0) {; {{ r.sinFase }} esperan saber en qué conteo van}) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas qué producto o en qué unidad contaste: ésas NO suben solas }@if (r.sinNombre > 0) { · <b>{{ r.sinNombre }}</b> anotada(s) sin nombre: el supervisor les pone nombre }@if (r.rechazadas > 0) { · el sistema no aceptó <b>{{ r.rechazadas }}</b> (abajo, con su motivo) }@if (r.reemplazadas > 0) { · <b>{{ r.reemplazadas }}</b> reemplazadas por una más nueva (no se mandan) }.</span>
                 <!--
                   [ICR.M43] CRUCE 1 del protocolo de auditoria: toda cifra publicada se tiene
                   que poder RECORRER. Publicaba «3 sin subir» y no habia forma de llegar a
@@ -327,10 +336,18 @@ interface CandidatoDeBusqueda {
         -->
         @if (ambiguos().length) {
           <div class="ic-net ic-net-off ic-net-discarded" role="alert">
-            <span><i class="pi pi-question-circle"></i> {{ ambiguos().length }} escaneo(s) esperan que digas qué producto contaste.</span>
+            @if (porElegir().length) {
+            <span><i class="pi pi-question-circle"></i> {{ porElegir().length }} escaneo(s) esperan que digas qué producto contaste.</span>
+            } @else {
+            <span><i class="pi pi-info-circle" aria-hidden="true"></i> {{ textoSinNombre() }}</span>
+            }
             @for (a of ambiguos(); track a.scan_uuid) {
               <div class="ic-ambiguo">
+                @if (esAmbiguoSinNombre(a)) {
+                <span class="ic-ambiguo-cab">Anotaste <b>{{ a.quantity }}</b> sin nombre, con el código {{ a.barcode }}. El supervisor le pone nombre; si sabes cuál es, búscalo.</span>
+                } @else {
                 <span class="ic-ambiguo-cab">Contaste <b>{{ a.quantity }}</b> con el código {{ a.barcode }}. ¿Cuál era?</span>
+                }
                 @for (c of a.candidatos ?? []; track c.product_id) {
                   <button pButton type="button" severity="secondary" size="small" class="ic-ambiguo-btn" (click)="elegirCandidato(a.scan_uuid, c.product_id)"><span class="p-button-label">{{ c.product_name || c.sku || 'Producto sin nombre' }}@if (c.sku) { · {{ c.sku }} }</span></button>
                 }
@@ -521,10 +538,10 @@ interface CandidatoDeBusqueda {
               <p><b>{{ faseCambio().length }}</b> capturas esperan que digas a qué vuelta van. Resuélvelo arriba antes de irte.</p>
             } @else if (faltaUnidad().length) {
               <p><b>{{ faltaUnidad().length }}</b> escaneos esperan que digas en qué unidad contaste. Resuélvelos arriba antes de irte.</p>
-            } @else if (ambiguos().length) {
+            } @else if (porElegir().length) {
               <!-- Va primero: estos SI cuentan como pendientes, pero reintentar no los mueve
                    — lo que falta es que alguien diga qué producto contó, arriba. -->
-              <p><b>{{ ambiguos().length }}</b> escaneos esperan que digas qué producto contaste. Resuélvelos arriba antes de irte: así como están, no entran al folio.</p>
+              <p><b>{{ porElegir().length }}</b> escaneos esperan que digas qué producto contaste. Resuélvelos arriba antes de irte: así como están, no entran al folio.</p>
             } @else if (offline.pending() > 0) {
               <!-- [ICR.M51] Lo que sube solo pide ESPERAR; lo ambiguo pide CONTESTAR. Son dos frases. -->
               <p>Faltan <b>{{ offline.pending() }}</b> escaneos por subir. No cierres la app ni te vayas hasta que llegue a cero.</p>
@@ -535,6 +552,7 @@ interface CandidatoDeBusqueda {
               <p>Tu conteo subió, pero <b>{{ discarded().length }}</b> escaneos quedaron rechazados y no entraron al folio. Avisa al supervisor antes de irte.</p>
             } @else {
               <p>Todo lo que contaste ya se subió. Espera a que el supervisor abra el siguiente conteo o cierre el folio.</p>
+              @if (ambiguosSinNombre().length) { <p>{{ textoSinNombre() }}</p> }
             }
             <button pButton [text]="true" severity="secondary" (click)="startCount()"><span class="p-button-icon p-button-icon-left pi pi-replay" aria-hidden="true"></span><span class="p-button-label">Volver a este conteo</span></button>
           </div>
@@ -776,6 +794,7 @@ interface CandidatoDeBusqueda {
                 [productoMarcado]="buscadorMarcado()"
                 [productoMarcadoId]="buscadorMarcadoId()"
                 (elegido)="alElegirEnElBuscador($event)"
+                [puedeSinNombre]="!!codigoParaAnotar()"
                 (sinNombre)="anotarSinNombre()"
                 (cerrar)="cerrarBuscador()" />
             }
@@ -1217,15 +1236,9 @@ interface CandidatoDeBusqueda {
           <div class="ic-avance">
             <p class="ic-avance-meta">
               <!-- [ICR.Z1.3] Auditoria del PM: abajo, junto a lo anotado; la vuelta ya la dice el ancla. -->
-              <span>Hoy llevas <b>{{ avance().llevas }}</b> {{ avance().llevas === '1' ? 'producto anotado' : 'productos anotados' }}</span>
+              <!-- [EA.1.5] (EA-C4) De lo anotado en este teléfono: el «mine» del servidor era donde fuiste el último en capturar, y bajaba. -->
+              <span>{{ textoLlevas() }}</span>
             </p>
-            @if (avance().aviso; as aviso) {
-              <p class="ic-avance-fallo" role="alert">
-                <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-                <span>{{ aviso }}</span>
-                <button pButton [text]="true" size="small" severity="secondary" class="ic-avance-reintentar" (click)="reintentarAvance()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
-              </p>
-            }
           </div>
 
           <!-- Feed de últimos conteos -->
@@ -1871,6 +1884,8 @@ export class ComercialInventoryCountComponent {
    * siempre). De aquí salen «llevas 18 (12 + 6)», el candado de doble toque y «Deshacer».
    */
   readonly capturasPropias = signal<CapturaPropia[]>([]);
+  /** `[EA.1.5]` (EA-C4) «Llevas N productos anotados en este teléfono». */
+  readonly textoLlevas = computed(() => textoDeLlevas(productosAnotados(this.capturasPropias())));
 
   /** `[ICR.Z1.14]` Un renglón por producto y anaquel, el más reciente arriba (15 como máximo). */
   readonly feed = computed<FilaDelFeed[]>(() => {
@@ -2037,7 +2052,7 @@ export class ComercialInventoryCountComponent {
 
   /** [ICR.Z1.3] Contrato §2 fila 11: cuántas cosas esperan una acción de la persona, y si la lista está abierta. */
   readonly faltaAlgo = computed(() =>
-    this.ambiguos().length + this.faltaUnidad().length + this.avisos().length + this.rechazadasDelServidor().length
+    this.porElegir().length + this.faltaUnidad().length + this.avisos().length + this.rechazadasDelServidor().length
     + this.reemplazadasLista().length + this.gruposFaseCambio().length + this.discarded().length);
   readonly verFalta = signal(false);
 
@@ -2145,7 +2160,7 @@ export class ComercialInventoryCountComponent {
 
   /** `[ICR.M5]` Queda algo que no llegó al folio: sin subir, o rechazado. */
   readonly colaSucia = computed(() =>
-    this.offline.pending() > 0 || this.discarded().length > 0 || this.ambiguos().length > 0
+    this.offline.pending() > 0 || this.discarded().length > 0 || this.porElegir().length > 0
     || this.rechazadasDelServidor().length > 0 || this.faltaUnidad().length > 0 || this.faseCambio().length > 0);
 
   /**
@@ -2317,7 +2332,7 @@ export class ComercialInventoryCountComponent {
         });
       }
       this.capturasPropias.update((cs) => cs.map((c) => (c.scan_uuid === ultima.scan_uuid ? { ...c, deshecha: true } : c)));
-      this.toast.add({ severity: 'info', summary: 'Deshecho: ' + ultima.cantidad, detail: ultima.nombre || ultima.sku || undefined });
+      this.toast.add({ severity: 'info', summary: `Deshecho: ${ultima.cantidad} ${palabraDeUnidad(ultima.unit, ultima.cantidad)}`.trim(), detail: ultima.nombre || ultima.sku || undefined });
       if (!quitada) {
         const res = await this.offline.flush();
         if (res.synced) this.refreshProgress();
@@ -2432,6 +2447,15 @@ export class ComercialInventoryCountComponent {
 
   /** `[ICR.M10]` Escaneos detenidos porque el código casa con más de un producto. */
   readonly ambiguos = signal<InventoryScanPending[]>([]);
+  /**
+   * ⛔ `[EA.1.5]` Lo anotado «sin nombre» ya lo guardó el servidor y lo nombra el supervisor: no es algo que falte que
+   * haga el contador. Antes contaba en «Falta que hagas algo», en «NO suben solas» y en «así como están, no entran
+   * al folio». Se separa: lo que pide elegir entre candidatos sigue pidiéndolo; lo sin nombre se dice en una línea.
+   */
+  readonly esAmbiguoSinNombre = esAmbiguoSinNombre;
+  readonly ambiguosSinNombre = computed(() => this.ambiguos().filter((a) => esAmbiguoSinNombre(a)));
+  readonly porElegir = computed(() => this.ambiguos().filter((a) => !esAmbiguoSinNombre(a)));
+  readonly textoSinNombre = computed(() => textoDeSinNombre(this.ambiguosSinNombre().length));
   /** `[ICR.T0]` Escaneos detenidos porque el código es de otra unidad (409 `UNIDAD_NO_DECLARADA`). */
   readonly faltaUnidad = signal<CapturaConNombre[]>([]);
 
@@ -2450,6 +2474,8 @@ export class ComercialInventoryCountComponent {
     pendientes: number;
     /** `[ICR.M51]` Las que esperan que una PERSONA elija el producto. No suben solas. */
     esperando: number;
+    /** `[EA.1.5]` Anotadas sin nombre: ya las guardó el servidor y las nombra el supervisor (no esperan al contador). */
+    sinNombre: number;
     /** `[ICR.T0]` De las pendientes, las guardadas sin fase: suben en cuanto se lea la fase. */
     sinFase: number;
     /** `[ICR.T0]` Las que el servidor rechazó. Ni «subidas» ni «se suben solas». */
@@ -2735,13 +2761,18 @@ export class ComercialInventoryCountComponent {
     if (this.camaraParaEtiqueta()) { this.camaraParaEtiqueta.set(false); this.reabrirVentanaDeAnaquel(); }
   }
 
+  /** `[EA.1.5]` (EA-C3) Si la lista de folios llegó: mientras no, «No tienes folios» sería afirmar lo que no se sabe. */
+  readonly foliosEstado = signal<'cargando' | 'listo' | 'fallo'>('cargando');
+  reintentarFolios() { this.loadFolios(); }
   private loadFolios() {
+    this.foliosEstado.set('cargando');
     // Solo los folios que me tocan: asignado como contador, o folios sin
     // contadores asignados (modo abierto). El backend ya aplica esa regla.
     this.svc.myCountingFolios()
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(timeout(10_000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (open: InventoryCount[]) => {
+          this.foliosEstado.set('listo');
           // `[ICR.T0]` La cola sabe qué folios siguen abiertos para la persona: una rechazada de un
           // folio que salió de esta lista se descarta antes de reintentarse sola.
           this.offline.declararFoliosAbiertos(open.map((c) => c.id));
@@ -2770,7 +2801,7 @@ export class ComercialInventoryCountComponent {
             // del equipo sin ese rack. Se pide al iniciar la jornada (`startCount`).
           }
         },
-        error: () => this.toast.add({ severity: 'error', summary: 'No se pudieron cargar los folios' }),
+        error: () => this.foliosEstado.set('fallo'),
       });
   }
 
@@ -4088,6 +4119,8 @@ export class ComercialInventoryCountComponent {
         next: (r) => {
           this.cerrandoRack.set(false);
           this.vaciosConfirmados = [];
+          // ⛔ `[EA.1.5]` La tarjeta «Anotado · Deshacer esta captura» era del anaquel que se acaba de cerrar: se va con él.
+          this.anotado.set(null);
           this.aplicarRespuestaDeLaCola(r.siguiente);
           this.refreshProgress();
           const sig = r.siguiente?.rack;

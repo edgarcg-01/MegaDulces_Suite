@@ -221,7 +221,10 @@ let siguienteId = 0;
             <button pButton type="button" severity="secondary" [outlined]="true" class="bp-reintentar" (click)="reintentar()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
           </div>
         }
-        @if (ofreceSinNombre()) {
+        @if (ofreceSinNombre() && !puedeSinNombre()) {
+          <!-- [EA.1.5] Sin código escaneado no hay con qué anotarlo sin nombre: el botón no hacía nada y la persona creía que lo anotó. -->
+          <p class="bp-ayuda bp-sin-codigo" role="note">No encontré «{{ texto().trim() }}». Escanea su código de barras; si no tiene, avisa a tu supervisor.</p>
+        } @else if (ofreceSinNombre()) {
           <!-- [ICR.Z1.18] SIEMPRE al final: con un código equivocado la lista casi siempre trae algo, pero no lo que tiene en la mano. -->
           <button pButton type="button" severity="secondary" [outlined]="true" class="bp-sin-nombre" (click)="anotarSinNombre()"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span><span class="p-button-label">No lo encuentro: anótalo sin nombre</span></button>
         }
@@ -356,6 +359,8 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
   readonly productoMarcado = input<string | null>(null);
   /** Opcional: el product_id que el código marcó (más seguro que el nombre para apartarlo). */
   readonly productoMarcadoId = input<string | null>(null);
+  /** `[EA.1.5]` Hay un código con qué anotarlo «sin nombre» (escaneado o tecleado). Sin él, se dice qué hacer. */
+  readonly puedeSinNombre = input<boolean>(true);
 
   /** La persona eligió un producto. La hoja ya se cerró. */
   readonly elegido = output<ProductoElegidoDelBuscador>();

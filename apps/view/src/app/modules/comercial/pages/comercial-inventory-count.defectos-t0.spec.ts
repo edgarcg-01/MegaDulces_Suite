@@ -157,12 +157,11 @@ function afirmarReglaDeAvance(regla: ReglaDeAvance) {
 function afirmarAvanceConectado(fuente: string) {
   const p = plantillaDe(fuente);
   expect(p).not.toMatch(/progress\(\)\?\.(mine|counted|total) \?\? 0/);
-  expect(p).toContain('{{ avance().llevas }}');
-  // [ICR.Z1.3] Contrato §2: el avance del folio (%, contados/total) NO va en la pantalla del contador.
-  expect(p).toContain('llevas <b>{{ avance().llevas }}</b>');
+  // ⛔ `[EA.1.5]` (EA-C4) «Llevas N» ya no sale del servidor (era donde fuiste el último en capturar, y bajaba): se
+  //    deriva de lo anotado en el teléfono, que siempre se tiene. El avance del folio sigue fuera de esta pantalla.
+  expect(p).toContain('{{ textoLlevas() }}');
+  expect(p).not.toContain('avance().llevas');
   expect(p).not.toContain('{{ avance().contados }}</b>/<b>{{ avance().total }}');
-  expect(p).toContain('@if (avance().aviso; as aviso) {');
-  expect(p).toContain('(click)="reintentarAvance()"');
   const m = metodoDe(fuente, 'private refreshProgress()', 'reintentarAvance() {');
   const rama = m.slice(m.indexOf('error: () => {'));
   expect(rama, 'refreshProgress() no tiene rama de error').toContain('this.progresoFallo.set(true);');
@@ -197,7 +196,7 @@ describe('[ICR.T0] V2 — el avance que no se pudo leer se declara (Estándar 1.
   });
 
   it('NEGATIVA — volver al «?? 0» en la plantilla también', () => {
-    const mutante = CONTEO.replace('{{ avance().llevas }}', '{{ progress()?.mine ?? 0 }}');
+    const mutante = CONTEO.replace('{{ textoLlevas() }}', '{{ progress()?.mine ?? 0 }}');
     expect(mutante).not.toBe(CONTEO);
     expect(() => afirmarAvanceConectado(mutante)).toThrow();
   });
@@ -237,7 +236,7 @@ function afirmarCapturaSinFaseConectada(fuente: string) {
   const leer = metodoDe(fuente, 'private refreshProgress()', 'reintentarAvance() {');
   expect(leer).toContain('this.offline.asignarFase(id, pass)');
   // [ICR.Z1.3] Vocabulario del piso: «primer conteo», no «Fase 1»; sin fase leída, «—».
-  expect(plantillaDe(fuente)).toContain('Hoy llevas <b>{{ avance().llevas }}</b>');
+  expect(plantillaDe(fuente)).toContain('{{ textoLlevas() }}');
   expect(plantillaDe(fuente)).toContain('@if (offline.esperandoFase() > 0) {');
 }
 

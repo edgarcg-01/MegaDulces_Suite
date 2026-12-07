@@ -131,6 +131,37 @@ pregunta con dirección.
 | EA-C10 | S2 «Recontar» | Ningún término del oficio tiene definición a la mano (la pantalla no tiene ayuda); los mensajes del servidor que pinta tal cual mencionan «regla 5», «regla 6» y «teórico» | 🟠 | En el código |
 | EA-C11 | S3 Panel | **Medido a 390 px** (nivel A, bundle de producción, estado simulado): el veredicto del acta —el nivel 0, la respuesta a «¿qué detiene el acta?»— empieza a 391 px de 844, y el acta a 738. Antes van las migas, las pestañas de la sección, el encabezado y la fila de acciones: el marco se come casi media pantalla del teléfono | 🟠: lo primario no está arriba; no engaña, pero hace bajar a buscarlo | Sí, medido con `ea-rojos.e2e.ts` |
 
+## 4c. El recorrido por tarea, toque por toque (2026-12-07)
+
+Pedido de Edgar: *«analicemos qué es lo que el usuario debe hacer y cómo; evaluar cada clic y texto que sale en cada
+interfaz»*. Cada superficie se recorrió **por tarea** a 390×844 (nivel A: bundle de producción, API simulada, ninguna
+escritura posible), anotando en cada paso qué ve la persona, qué toca y qué le contesta la pantalla. Instrumento:
+`e2e/inventario-fisico/apoyo/recorrido.ts` con su control (`recorrido-control.e2e.ts`). Las fichas, con cada paso,
+cada 🟠 y cada 🟡 y su texto propuesto, están en [`FASE_EA_FICHAS/`](FASE_EA_FICHAS/).
+
+**Los 🔴, y qué se hizo con cada uno** (D2 (a): sólo los 🔴 antes del simulacro):
+
+| # | Superficie | Qué pasaba | Estado |
+|---|---|---|---|
+| S1-1 | Contar | La tarjeta «Anotado · Deshacer esta captura» seguía a la vista en el anaquel siguiente; tocarla deshacía en un anaquel ya cerrado | ✅ Se va al cerrar el anaquel. El servidor no lo niega todavía: **D8** |
+| S1-2 | Contar | Lo anotado «sin nombre» contaba como pendiente del contador: «Falta que hagas algo», «ésas NO suben solas», «no entran al folio» | ✅ Se cuenta aparte, en una línea neutra: «1 producto anotado sin nombre: el supervisor le pone nombre.» |
+| S1-3 | Contar | «No lo encuentro: anótalo sin nombre» sin código escaneado: el toque no hacía nada y no lo decía | ✅ Sin código no se ofrece; dice «No encontré «…». Escanea su código de barras; si no tiene, avisa a tu supervisor.» |
+| S1-4 | Contar | (EA-C3) «No tienes folios para contar» mientras la lista cargaba, y para siempre si no contestaba | ✅ «Buscando tus folios…»; a los 10 s «No contesta el servidor. Revisa la señal.» con «Reintentar» |
+| S1-5 | Contar | (EA-C4) «Hoy llevas N» contaba los renglones donde la persona fue la ÚLTIMA en capturar, sin fecha: bajaba si otro anotaba lo mismo | ✅ «Llevas N productos anotados en este teléfono», de lo anotado en el teléfono |
+| S1-6 | Contar | «Deshecho: 7» sin unidad | ✅ «Deshecho: 7 paq» |
+| S2-1 | Recontar | En el barrido, un producto elegido con su cantidad y sin tocar «Anotar» se tiraba al tocar «Listo» | ✅ Se anota solo; sin cantidad, lo dice |
+| S2-2 | Recontar | El barrido no decía en qué unidad contar (el servidor guarda el número tal cual, en la unidad nativa) | ✅ «¿Cuántas CJA hay en BA091?»; sin unidad leída, lo dice |
+| S2-3 | Recontar | «Soltar», junto a «Listo», borraba lo escrito sin preguntar | ✅ Con algo escrito pide confirmar |
+| S2-4 | Recontar | Tras soltar seguía el aviso de la tarea anterior | ✅ Se limpia |
+| S3-1 | Panel | El ÚNICO supervisor del folio podía ver un teórico y dejar ese producto sin quién lo recuente: el acta no cerraría | ✅ El aviso lo dice y ver el teórico pide un segundo toque |
+| S4-1 | Abrir folio | En un 13+13 decía que el capitán «firma las actas»; el acta la firma Dirección | ✅ En un 13+13: «Reparte las zonas y responde por el inventario. El acta del 13+13 la firma Dirección.» |
+| S5-1 | Entrada | Con una sola puerta, «Mi trabajo» mandaba solo a esa puerta antes de mirar el folio: el contador o recontador aterrizaba en «Existencia y apartados», con la existencia de Kepler, en un conteo ciego | ✅ La auto-entrada espera las consultas del inventario y entra a «Contar», «Recontar» o el panel. Lo que queda: **D9** |
+| S5-2 | Entrada | La barra «Conteo» lleva al contador a «Diferencias de inventario» (Kepler, SKU por SKU) | ⚠️ **D9**: es de permisos, no de pantalla |
+| S5-3/4 | Entrada | El contador o recontador asignado SIN la llave de contar no tiene puerta («no hay a dónde entrar») | ⚠️ **D10**: repartir la llave (regla 20) |
+
+⛔ **Sin validación visual** de los arreglos: se probaron con pruebas de componente y de lógica, cada una en rojo con
+el código de antes. La re-captura a 390 px se hace con el bundle ya desplegado.
+
 ⛔ **Lo que la fuente no puede decir**, y decide el resto: qué cabe en la primera vista de cada dispositivo, qué pesa
 más a la vista, el contraste de lo pintado, y si la gente entiende. Eso es EA.1.2 y el simulacro.
 
@@ -158,6 +189,9 @@ más a la vista, el contraste de lo pintado, y si la gente entiende. Eso es EA.1
 | D4 | **El instrumento de nivel A** | el arnés `e2e/inventario-fisico` sobre el bundle de producción · esperar al simulacro | **El arnés, esta noche y el lunes temprano**: ya existe, no levanta nada en local, no puede escribir en producción, y la revisión del 2-dic encontró tres 🔴 en una hora con el mismo enfoque. El simulacro es el nivel A+, no el primero |
 | D6 | **El dispositivo de cada papel el 8** | teléfono · computadora · los dos | ✅ **Dato de Edgar (2026-12-06): la mayoría, el 97 %, usa teléfono.** Por eso S1, S2 y el panel se evalúan primero a 390 px de ancho, con el teclado abierto. Es su dato, no una medición de la Suite. Recomendación original: **Medirlo, no suponerlo**: preguntar al encargado con qué cuenta cada persona, y evaluar cada superficie en ese dispositivo. Mientras no se sepa, S1 y S2 se evalúan en los dos |
 | D7 | **El método por omisión de «Abrir folio»** (EA-C1) | dejarlo · que nazca vacío y obligue a elegir · que nazca en 13+13 | ✅ **Firmada por Edgar el 2026-12-06: que nazca vacío y obligue a elegir.** Razón: «13+13» por omisión equivocaría el próximo cíclico; vacío no equivoca a nadie y cuesta un clic. Es un cambio de una línea; entra antes del simulacro si firmas D2 (a) |
+| D8 | **Deshacer en un anaquel cerrado** (S1-1) | (a) el servidor lo niega: «Ese anaquel ya se cerró. Avisa a tu supervisor si hay que corregirlo.» · (b) se deja | **(a), después del simulacro**: la pantalla ya no lo ofrece desde la tarjeta, pero la lista «lo anotado» todavía sí. Hoy `deshacerCaptura` revisa folio, dueño y renglón, no el anaquel |
+| D9 | **El contador con la llave de «ver inventario» ve la existencia de Kepler** (S5-1, S5-2) | (a) quitarle esa llave al puesto de quien cuenta mientras dure el 13+13 · (b) poner el candado de ceguera (`NoContadorDelFolioGuard`) en todas las rutas que leen existencia · (c) las dos | **(a) para el 8, (b) después**: (a) es repartir permisos, no código, y cierra hoy la puerta; (b) toca muchas rutas que usan otras áreas y pide su prueba. Mientras, la Suite ya no lo lleva ahí sola |
+| D10 | **Contadores y recontadores asignados sin la llave de contar** (S5-3, S5-4) | (a) repartirla a los asignados antes del 8 · (b) que «Mi trabajo» pregunte por las asignaciones de todos | **(a)**: la regla 20 dice que un módulo no está entregado hasta que su permiso está repartido. (b) cuesta un 403 en la bitácora por cada persona que entra a la Suite |
 | D5 | **Dueño y cierre** | — | Dueño: Edgar (firma). Cierre del frente 1: los 🔴 antes del simulacro; las fichas completas y firmadas el **2026-12-11**, con lo observado el lunes y el martes. *La fecha la propone el PM a falta del dueño; el dueño la corrige* |
 
 ---
@@ -221,3 +255,4 @@ Toda la fase es C3. Lo que una ficha encuentre en C0–C2 se pasa a la fase due�
 | 2026-12-07 | EA-C1 y EA-C2 arreglados en código con sus pruebas. **Sin validación visual**: la re-captura de nivel A queda pendiente | Claude |
 | 2026-12-07 | EA-C1 y EA-C2 en prod: soltado `9da07e9e5`, sin migraciones; `/api/health` lo sirve y el bundle trae «Elige el método» | Claude |
 | 2026-12-07 | Re-captura de nivel A a 390 px de los dos 🔴: correctos. Sale EA-C11 (🟠, el veredicto del panel empieza a media pantalla del teléfono), para después del simulacro | Claude |
+| 2026-12-07 | Recorrido por tarea, toque por toque, de las cinco superficies (§4c, fichas en `FASE_EA_FICHAS/`). 15 🔴: 12 arreglados en código con su prueba; 3 son de permisos y esperan D9 y D10. Sale D8 (deshacer en un anaquel cerrado) | Claude, pedido por Edgar |

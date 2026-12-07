@@ -22,8 +22,16 @@ describe('[ICR.UI.J] abrir un total', () => {
   });
 
   it('⛔ sin capitán no se abre un total, y se dice por qué', () => {
-    expect(motivoParaNoAbrir({ ...total, capitan: null })).toBe('Elige al capitán: firma las actas.');
+    expect(motivoParaNoAbrir({ ...total, metodo: 'dos_vueltas', capitan: null })).toBe('Elige al capitán: firma las actas.');
     expect(motivoParaNoAbrir({ ...total, almacen: null })).toBe('Elige el almacén.');
+  });
+
+  it('⛔ [EA.1.5] (S4-1) en un 13+13 el motivo no dice que el capitán firma: el acta la firma Dirección', () => {
+    const m = motivoParaNoAbrir({ ...total, metodo: 'trece_mas_trece', capitan: null });
+    expect(m).toBe('Elige al capitán: reparte las zonas y responde por el inventario.');
+    expect(m).not.toContain('firma');
+    // CONTROL: en dos vueltas el capitán sí firma, y se sigue diciendo.
+    expect(motivoParaNoAbrir({ ...total, metodo: 'dos_vueltas', capitan: null })).toBe('Elige al capitán: firma las actas.');
   });
 
   it('⛔ [EA-C1] sin método no se abre un total: ninguno viene elegido, y el motivo es el método antes que el capitán', () => {

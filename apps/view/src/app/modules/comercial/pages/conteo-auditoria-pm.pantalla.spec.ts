@@ -146,7 +146,8 @@ function afirmarNaranjas(f: string) {
   // 12 La cámara con contorno neutro.
   expect(p).toContain('severity="secondary" [outlined]="true" class="ic-scan-btn"');
   // 13 Plural correcto.
-  expect(p).toContain("avance().llevas === '1' ? 'producto anotado' : 'productos anotados'");
+  // `[EA.1.5]` (EA-C4) El plural vive en `textoDeLlevas` (conteo-llevas.spec.ts).
+  expect(p).toContain('{{ textoLlevas() }}');
   // 10 Rótulos en oración (sin mayúsculas chicas) en la captura y en «lo anotado».
   expect(s).toContain('.ic-label { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); text-transform: none;');
   expect(s, 'el título de «lo anotado» sigue en mayúsculas').toContain('.ic-feed h3 { font-size: var(--fs-body, 1rem);');

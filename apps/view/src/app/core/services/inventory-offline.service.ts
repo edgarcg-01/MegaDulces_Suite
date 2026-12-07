@@ -516,7 +516,7 @@ export class InventoryOfflineService {
    */
   async resumenDelFolio(
     countId: string,
-  ): Promise<{ total: number; pendientes: number; sinFase: number; esperando: number; rechazadas: number; reemplazadas: number; subidas: number }> {
+  ): Promise<{ total: number; pendientes: number; sinFase: number; esperando: number; sinNombre: number; rechazadas: number; reemplazadas: number; subidas: number }> {
     const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
     const vivas = todas.filter((s) => s.estado !== 'descartado');
     const sinSubir = vivas.filter((s) => !s.sincronizado);
@@ -530,12 +530,15 @@ export class InventoryOfflineService {
     const deshechas = deshechasDe(todas);
     const oculta = (s: InventoryScanPending) => deshechas.has(s.scan_uuid) && !subeSola(s);
     const ocultas = sinSubir.filter(oculta).length;
-    const esperando = sinSubir.filter((s) => !oculta(s) && esperaAUnaPersona(s)).length;
+    // ⛔ `[EA.1.5]` Lo anotado «sin nombre» ya lo guardó el servidor y lo nombra el supervisor: no espera al contador.
+    //    Contado como «esperan que digas qué producto», la pantalla decía «NO suben solas» y «no entran al folio».
+    const sinNombre = sinSubir.filter((s) => !oculta(s) && esSinNombre(s)).length;
+    const esperando = sinSubir.filter((s) => !oculta(s) && esperaAUnaPersona(s) && !esSinNombre(s)).length;
     const reemplazadas = sinSubir.filter((s) => !oculta(s) && esReemplazada(s)).length;
     const rechazadas = sinSubir.filter((s) => !oculta(s) && s.estado === 'rechazado').length - reemplazadas;
-    const pendientes = sinSubir.length - esperando - rechazadas - reemplazadas - ocultas;
+    const pendientes = sinSubir.length - esperando - sinNombre - rechazadas - reemplazadas - ocultas;
     const sinFase = sinSubir.filter((s) => subeSola(s) && !tieneFase(s)).length;
-    return { total: vivas.length, pendientes, sinFase, esperando, rechazadas, reemplazadas, subidas: vivas.length - sinSubir.length };
+    return { total: vivas.length, pendientes, sinFase, esperando, sinNombre, rechazadas, reemplazadas, subidas: vivas.length - sinSubir.length };
   }
 
   // ───── Outbox de escaneos ─────

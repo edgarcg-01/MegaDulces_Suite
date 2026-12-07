@@ -221,7 +221,7 @@ function afirmarCola(o: Observado) {
   // Los contadores dicen cada cosa por su nombre: lo que sube solo, lo que espera, lo rechazado.
   expect(o.pending).toBe(2);
   expect(o.rechazadas).toBe(1);
-  expect(o.resumen).toEqual({ total: 5, pendientes: 2, sinFase: 0, esperando: 1, rechazadas: 1, reemplazadas: 0, subidas: 1 });
+  expect(o.resumen).toEqual({ total: 5, pendientes: 2, sinFase: 0, esperando: 0, sinNombre: 1, rechazadas: 1, reemplazadas: 0, subidas: 1 }); // [EA.1.5] el 404 sin producto lo guardó el servidor sin nombre: no espera al contador
 }
 
 describe('[ICR.T0] flush(): cada rechazo a su lugar, ninguno perdido ni en bucle', () => {
@@ -1492,10 +1492,18 @@ describe('[ICR.13+13.O5] (tercera revisión a ciegas) un deshacer nunca espera a
     expect([svc.esperandoEleccion(), svc.rechazadas(), svc.reemplazadas(), svc.pending()]).toEqual([0, 3, 0, 0]);
   });
 
-  it('CONTROL (cuarta revisión, 4): sin deshacer, el «sin nombre» sí se cuenta como esperando', async () => {
+  it('CONTROL (cuarta revisión, 4): sin deshacer, el «sin nombre» se cuenta — aparte, como «sin nombre» (EA.1.5)', async () => {
     const doble = dobleDeDexie([enCola('sn', { estado: 'ambiguo', candidatos: [], guardada_sin_nombre: true, barcode: '999', quantity: 12 })]);
     const r = await montarCon(doble, respondeCon(() => ({}))).resumenDelFolio('folio-1');
-    expect([r.esperando, r.rechazadas, r.pendientes]).toEqual([1, 0, 0]);
+    // ⛔ `[EA.1.5]` Ya lo guardó el servidor y lo nombra el supervisor: no «espera a que digas qué producto», y
+    //    tampoco es «por subir» (no sube sola: contarla ahí frenaría el cierre del anaquel en un 13+13).
+    expect([r.esperando, r.sinNombre, r.rechazadas, r.pendientes]).toEqual([0, 1, 0, 0]);
+  });
+
+  it('CONTROL (EA.1.5): el ambiguo CON candidatos sí espera a la persona, no es «sin nombre»', async () => {
+    const doble = dobleDeDexie([enCola('amb', { estado: 'ambiguo', candidatos: [{ product_id: 'p1', sku: 'A', product_name: 'Cuchara', barcode: '1' }], barcode: '1', quantity: 3 })]);
+    const r = await montarCon(doble, respondeCon(() => ({}))).resumenDelFolio('folio-1');
+    expect([r.esperando, r.sinNombre, r.rechazadas, r.pendientes]).toEqual([1, 0, 0, 0]);
   });
 
   it('⛔ (1) lo que la persona ya deshizo no se le vuelve a preguntar; su deshacer SIEMPRE se ve mientras no suba (cuarta revisión, 1)', async () => {

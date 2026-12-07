@@ -194,7 +194,8 @@ export function motivoParaNoAbrir(f: FormAbrir): string | null {
   if (f.tipo === 'full') {
     // `[EA-C1]` Antes nacía en «Dos vueltas»: quien no lo cambiaba abría el método equivocado y nada lo avisaba después.
     if (!f.metodo) return 'Elige el método: 13+13 o dos vueltas.';
-    if (!f.capitan) return 'Elige al capitán: firma las actas.';
+    // ⛔ `[EA.1.5]` (S4-1) En un 13+13 el capitán NO firma: el acta la firma Dirección (`cuerpoDelTotal` no manda firmante).
+    if (!f.capitan) return f.metodo === METODO_13_13 ? 'Elige al capitán: reparte las zonas y responde por el inventario.' : 'Elige al capitán: firma las actas.';
     const n = f.anaquelesPrueba ?? 0;
     if (f.prueba && (n < 1 || n > MAX_ANAQUELES_PRUEBA)) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA} anaqueles para la prueba.`;
     return null;
@@ -437,7 +438,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
               <p-select inputId="in-capitan-asig" [options]="supervisorOpts()" [ngModel]="capitanAsignar()" (ngModelChange)="cambiarCapitan($event)"
                         optionLabel="label" optionValue="value" [filter]="true" placeholder="Sin capitán"
                         styleClass="in-w-full" appendTo="body" [disabled]="capitanGuardando()"></p-select>
-              <small>Ve todas las zonas, las reparte y firma el acta. Se guarda al elegirlo.</small>
+              <small>{{ asignarFolio()?.method === metodo13 ? 'Ve todas las zonas y las reparte. El acta del 13+13 la firma Dirección. Se guarda al elegirlo.' : 'Ve todas las zonas, las reparte y firma el acta. Se guarda al elegirlo.' }}</small>
             }
           </div>
         }
@@ -497,7 +498,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             } @else {
               <p class="in-fijo">Tú: <b>{{ yo()?.username }}</b></p>
             }
-            <small>Responde por el inventario y firma las actas.</small>
+            <small>{{ formMetodo() === metodo13 ? 'Reparte las zonas y responde por el inventario. El acta del 13+13 la firma Dirección.' : 'Responde por el inventario y firma las actas.' }}</small>
 
             <!-- [ICR.Z.PRUEBA] El ensayo del proceso completo con 1 a 3 anaqueles. -->
             <div class="in-toggle-row">

@@ -272,4 +272,100 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
     expect(http.match((r) => r.url.includes('/teorico')).length).toBe(0);
     expect(texto(f).toLowerCase()).not.toMatch(/te[oó]rico|esperad/);
   });
+
+  // ── `[EA.1.5]` Los 🔴 de «Recontar» que encontró el recorrido a 390 px (Fase EA, S2) ────────────────────────────
+  const barrido = (): TareaCiega13 =>
+    tarea({ tarea_id: 'b1', tipo: 'barrido', pide: 'vistos', producto: null, anaquel: { id: 'a9', codigo: 'BA09' }, niveles: [{ id: 'n1', codigo: 'BA091' }, { id: 'n2', codigo: 'BA092' }] });
+  const enElBarrido = async (unidadNativa: string | null = 'CJA') => {
+    const f = await montar();
+    mios([folio(F1, 'INV-1')]);
+    siguiente(F1, sig(barrido()));
+    f.detectChanges();
+    await f.whenStable();
+    const q = f.nativeElement.querySelector('input.rc-texto') as HTMLInputElement;
+    q.value = '7501';
+    q.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    boton(f, 'Buscar')!.click();
+    http.expectOne((r) => r.url.includes(`/counts/${F1}/products/search`)).flush({
+      q: '7501', aisle_id: 'a9', modo: 'busqueda', total: 1, total_es_minimo: false, aproximado: false, sugerencia: null, en_el_anaquel: null,
+      productos: [{ product_id: 'p1', nombre: 'Chocolate Turín 20 g', marca: null, sku: '7501', barcode: '7501', en_este_anaquel: true, por: 'codigo',
+        presentaciones: unidadNativa ? [{ unidad: unidadNativa, factor: 1, es_nativa: true }, { unidad: 'PZA', factor: null, es_nativa: false }] : [] }],
+    });
+    f.detectChanges();
+    return f;
+  };
+
+  it('⛔ [EA.1.5] barrido: el producto elegido con su cantidad tecleada, sin tocar «Anotar», SE ENVÍA con «Terminé el barrido» (no se tira en silencio)', async () => {
+    const f = await enElBarrido();
+    await teclear(f, '3');
+    boton(f, 'Terminé el barrido')!.click();
+    const r = http.expectOne((x) => x.url.endsWith(`/counts/${F1}/trece/recuento/b1/hacer`));
+    expect(r.request.body).toEqual({ vistos: [{ bin_id: 'n1', product_id: 'p1', cantidad: 3 }] });
+  });
+
+  it('⛔ [EA.1.5] barrido: con un producto elegido y SIN cantidad, «Terminé el barrido» no envía y dice qué falta', async () => {
+    const f = await enElBarrido();
+    boton(f, 'Terminé el barrido')!.click();
+    expect(http.match((x) => x.url.endsWith('/b1/hacer')).length).toBe(0);
+    f.detectChanges();
+    expect(texto(f)).toContain('Te falta cuántas hay de Chocolate Turín 20 g');
+  });
+
+  it('⛔ [EA.1.5] barrido: la pregunta y lo anotado dicen la unidad en que se cuenta (la nativa); sin unidad legible, se avisa', async () => {
+    const f = await enElBarrido('CJA');
+    expect(texto(f)).toContain('¿Cuántas CJA hay en BA091?');
+    await teclear(f, '3');
+    boton(f, 'Anotar')!.click();
+    f.detectChanges();
+    expect((f.nativeElement.querySelector('.rc-vistos-q') as HTMLElement).textContent?.replace(/\s+/g, ' ').trim()).toBe('3 CJA');
+    TestBed.resetTestingModule();
+    const g = await enElBarrido(null);
+    expect(texto(g)).toContain('¿Cuántas hay en BA091?');
+    expect(texto(g)).toContain('No se pudo leer la unidad de este producto');
+  });
+
+  it('⛔ [EA.1.5] «Soltar» con algo tecleado pide confirmar (un toque no borra el trabajo); sin nada tecleado suelta al primer toque', async () => {
+    const f = await montar();
+    mios([folio(F1, 'INV-1')]);
+    siguiente(F1, sig(tarea()));
+    f.detectChanges();
+    await teclear(f, '12');
+    boton(f, 'Soltar')!.click();
+    expect(http.match((x) => x.url.endsWith('/t1/soltar')).length).toBe(0);
+    f.detectChanges();
+    expect(texto(f)).toContain('Si la sueltas se borra lo que escribiste');
+    expect((f.nativeElement.querySelector('input.rc-num') as HTMLInputElement).value).toBe('12');
+    boton(f, 'Sí, soltarla')!.click();
+    http.expectOne((x) => x.url.endsWith('/t1/soltar')).flush({ soltada: true, tarea_id: 't1' });
+    f.detectChanges();
+    expect(texto(f)).toContain('Soltaste la tarea');
+    // CONTROL: sin nada tecleado no se pregunta.
+    TestBed.resetTestingModule();
+    const g = await montar();
+    mios([folio(F1, 'INV-1')]);
+    siguiente(F1, sig(tarea()));
+    g.detectChanges();
+    boton(g, 'Soltar')!.click();
+    http.expectOne((x) => x.url.endsWith('/t1/soltar')).flush({ soltada: true, tarea_id: 't1' });
+  });
+
+  it('⛔ [EA.1.5] después de soltar no queda un aviso viejo («ya no hacía falta. Va la siguiente.») que hace esperar algo que no viene', async () => {
+    const f = await montar();
+    mios([folio(F1, 'INV-1')]);
+    siguiente(F1, sig(tarea()));
+    f.detectChanges();
+    await teclear(f, '7');
+    boton(f, 'Listo')!.click();
+    http.expectOne((r) => r.url.endsWith('/t1/hacer')).flush({ statusCode: 409, code: 'TAREA_CANCELADA', message: 'x' }, { status: 409, statusText: 'Conflict' });
+    siguiente(F1, sig(tarea({ tarea_id: 't2' })));
+    f.detectChanges();
+    expect(texto(f)).toContain('ya no hacía falta');
+    boton(f, 'Soltar')!.click();
+    http.expectOne((r) => r.url.endsWith('/t2/soltar')).flush({ soltada: true, tarea_id: 't2' });
+    f.detectChanges();
+    expect(texto(f)).toContain('Soltaste la tarea');
+    expect(texto(f)).not.toContain('ya no hacía falta');
+    expect(texto(f)).not.toContain('Listo: ');
+  });
 });

@@ -49,6 +49,19 @@ export function pregunta(t: TareaCiega13): string {
   return u ? `¿Cuántas ${u} ${verbo}?` : `¿Cuántas ${verbo}?`;
 }
 
+/**
+ * `[EA.1.5]` La unidad en que se cuenta un producto del barrido: la nativa de Kepler, que es en la que el servidor guarda
+ * el número tal cual (no convierte). Sin presentación nativa, `null`: no se inventa una.
+ */
+export function unidadNativa(p: { presentaciones?: readonly { unidad: string; es_nativa: boolean }[] } | null | undefined): string | null {
+  return palabraDeUnidad(p?.presentaciones?.find((x) => x.es_nativa)?.unidad);
+}
+
+/** `[EA.1.5]` La pregunta del barrido: en qué nivel y en qué unidad. */
+export function preguntaDelVisto(nivel: string, unidad: string | null): string {
+  return unidad ? `¿Cuántas ${unidad} hay en ${nivel}?` : `¿Cuántas hay en ${nivel}?`;
+}
+
 /** ⛔ Si el servidor no pudo leer la unidad se DICE, para que nadie cuente cajas creyendo que son piezas. */
 export function avisoDeUnidad(t: TareaCiega13): string | null {
   if (!t.producto || t.pide === 'vistos') return null;
@@ -87,6 +100,8 @@ export function leerCantidad(texto: string | number | null | undefined): { valor
 export interface VistoEnPantalla extends VistoDelBarrido {
   nombre: string;
   nivel: string;
+  /** `[EA.1.5]` La unidad en que se contó (la nativa); sólo para pintarla, no viaja al servidor. */
+  unidad?: string | null;
 }
 
 /**
