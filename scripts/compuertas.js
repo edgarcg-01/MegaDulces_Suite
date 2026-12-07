@@ -267,6 +267,28 @@ const COMPUERTAS = [
   { nombre: 'cantidad con unidad', script: 'check-cantidad-con-unidad.js', que: 'toda cantidad NUEVA de mercancía dice su unidad (cajas, piezas, paquetes, kg)', push: true, ms: 600 },
   { nombre: 'monto con base', script: 'check-monto-con-base.js', que: 'todo monto NUEVO dice si lleva IVA o no (con IVA / sin IVA / con impuestos / a precio)', push: true, ms: 840 },
   /**
+   * `[EA.2.3]` LA PARTE QUE SE EJECUTA DE LA HOJA CORTA (`docs/REGLAS_DE_INTERFAZ.md`, firmada por Edgar el
+   * 2026-12-07). Las reglas de texto existían por escrito y ninguna corría.
+   *
+   *  · `texto de pantalla` (reglas 14, 18 y 20): códigos internos (ADR-051, [PQ.165]), nombres de tablas
+   *    (analytics.erp_x, kdm1), «ODS», avisos titulados «Error» y el error del servidor pintado sin
+   *    `motivoHttp`. Lee con el árbol de TypeScript: comentarios, `console.*`, comparaciones y enlaces de
+   *    plantilla quedan fuera. Sólo entran reglas revisadas a mano en TODOS sus hallazgos de texto. Nace con
+   *    **1,002 sellados en 241 archivos** (641 errores crudos, 311 «Error», 23 «ODS», 14 códigos, 13 tablas);
+   *    cuadra con la investigación EA, que contó 659 y 312 con otro extractor.
+   *  · `voseo` (regla 12): existía desde antes y NO lo corría nadie. Entra con trinquete: 56 usos sellados
+   *    en 24 archivos (los `.spec.ts` ya no cuentan: no son pantalla).
+   *  · y `monto con base` (regla 21) también lee el rótulo del teléfono (`data-label`): +106 sellados.
+   *
+   * Las tres, selladas sobre `origin/main` y no sobre el árbol compartido. `:self` con 26, 23 y 17 casos;
+   * 12 de 12 mutantes muertos. ⚠️ Admisión al push, medida el 2026-12-07 con la rueda completa, tres
+   * vueltas, sin/con las dos nuevas: 16.4/16.8 s, 16.1/17.0 s y 17.4/20.8 s (mediana ~+1 s). Solas pasan el
+   * criterio de ~3 s por poco o nada: texto 3.3–3.7 s, voseo 2.6 s. Se aceptan porque frenan lo que ninguna
+   * otra mira; si la rueda duele, la primera que sale es `voseo` (recorre también apps/api y libs).
+   */
+  { nombre: 'texto de pantalla', script: 'check-texto-pantalla.js', que: 'ningún texto NUEVO de pantalla con código interno, tabla, «ODS», aviso «Error» o error del servidor sin motivoHttp', push: true, ms: 3500 },
+  { nombre: 'voseo', script: 'check-voseo.js', que: 'ningún voseo NUEVO en texto de pantalla (la interfaz habla de tú)', push: true, ms: 2600 },
+  /**
    * `[PGP.230]` Si un CFDI sirve lo decide la norma fiscal (`normaFiscalDelCfdi`, anexo NF de PGP), no una comparación
    * a mano. Nace del 2026-11-30: el ajuste de abono filtraba con `estatus_sat <> 'Cancelado'`, que el CHECK de la columna
    * hace imposible (sólo minúsculas): el filtro no excluía nada. Rojo SIEMPRE ante un valor imposible (libs, apps y

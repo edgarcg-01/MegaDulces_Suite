@@ -592,6 +592,35 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run check:vigilancia
 
+      # -- [EA.2.3] EL TEXTO DE PANTALLA (hoja corta: reglas 12, 14, 18, 20 y 21) --
+      # Las completas van porque son estaticas y su deuda se sello sobre origin/main: un rojo aca es
+      # texto NUEVO de este commit. El :self va antes (regla 12 del proyecto: un gate sin prueba
+      # negativa es una intencion).
+      - name: Texto de pantalla, prueba negativa (se tiene que poder poner roja)
+        id: g-texto-self
+        if: ${{ !cancelled() }}
+        run: npm run check:texto:self
+
+      - name: Texto de pantalla (codigo interno, tablas, ODS, avisos "Error", error del servidor sin motivoHttp)
+        id: g-texto
+        if: ${{ !cancelled() }}
+        run: npm run check:texto
+
+      - name: Voseo, prueba negativa
+        id: g-voseo-self
+        if: ${{ !cancelled() }}
+        run: npm run check:voseo:self
+
+      - name: Voseo en texto de pantalla (la interfaz habla de tu)
+        id: g-voseo
+        if: ${{ !cancelled() }}
+        run: npm run check:voseo
+
+      - name: Montos con su base, prueba negativa (tambien el rotulo del telefono)
+        id: g-montos-self
+        if: ${{ !cancelled() }}
+        run: npm run check:montos:self
+
       # NOTA: solo el :self. check:jornada necesita leer cashbook.business_days de una base VIVA,
       #       y el runner de GitHub no llega a la LAN. Contra una base efimera diria NO MEDIDO,
       #       que es verdad pero no sirve de compuerta. Se corre contra prod con PROD_DB_URL.

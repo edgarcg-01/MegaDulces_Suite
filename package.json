@@ -147,7 +147,11 @@
     "check:norma-fiscal": "node scripts/check-norma-fiscal.js",
     "check:norma-fiscal:self": "node scripts/check-norma-fiscal.js --self-test",
     "check:unidades": "node scripts/check-cantidad-con-unidad.js",
-    "check:unidades:self": "node scripts/check-cantidad-con-unidad.js --self-test"
+    "check:unidades:self": "node scripts/check-cantidad-con-unidad.js --self-test",
+    "check:texto": "node scripts/check-texto-pantalla.js",
+    "check:texto:self": "node scripts/check-texto-pantalla.js --self-test",
+    "check:voseo": "node scripts/check-voseo.js",
+    "check:voseo:self": "node scripts/check-voseo.js --self"
   },
   "dependencies": {
     "@angular/cdk": "22.2.5",
