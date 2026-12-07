@@ -20,7 +20,9 @@ import { BinLocationService, WarehouseBin, LotLocation, UnlocatedLot, BinLookup 
 import { tipoDeUbicacion, TIPOS_UBICACION } from '../shared/tipo-ubicacion';
 import { firstValueFrom } from 'rxjs';
 import { AlmacenUbicacionesCatalogoService } from '../almacen-ubicaciones-catalogo.service';
-import { parseLocationCode, rackOfLocationCode, type ProductLocationRow } from '@megadulces/contracts';
+import { parseLocationCode, type ProductLocationRow } from '@megadulces/contracts';
+import { coincideBusqueda } from '@megadulces/ui-web';
+import { codigoDeNivel, leerContenidoDeNivel, pedidoDeNivel, rotuloDeContenido, TOPE_CONTENIDO } from '../components/ubicaciones-contenido.logica';
 import { motivoHttp } from '../shared/http-motivo';
 import { validarMovimiento, Veredicto } from '../shared/mover-lote';
 // El campo de escaneo y el cartel viven en `anden/components/` porque ahí
@@ -30,6 +32,7 @@ import { validarMovimiento, Veredicto } from '../shared/mover-lote';
 import { ScanFieldComponent } from '../anden/components/scan-field.component';
 import { elegirAlmacen, guardarAlmacenPreferido } from '../shared/almacen-preferido';
 import { AndenCartelComponent, CartelUbicacion } from '../anden/components/anden-cartel.component';
+import { UsoService } from '../../../core/services/uso.service';
 
 /** Una ubicación con lo que la pantalla deriva para poder ordenarla y filtrarla. */
 interface UbicacionFila extends WarehouseBin {
@@ -108,7 +111,7 @@ interface UbicacionFila extends WarehouseBin {
             [refocoTick]="refocoScan()"
             (valorChange)="codigoRack.set($event)"
             (enter)="escanearRack()"
-            (sinCamara)="avisoCamara($event)"></app-scan-field>
+            (sinCamara)="avisoCamara($event)" (falloCamara)="registrarFalloCamara($event)"></app-scan-field>
           @if (escaneando()) { <span class="ub-scan-busy"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando…</span> }
         </div>
 
@@ -265,6 +268,8 @@ interface UbicacionFila extends WarehouseBin {
                 @if (cargandoDentro()) {
                   <p class="ub-sub" aria-live="polite">Leyendo lo que hay en {{ b.code }}…</p>
                 } @else if (productosDentro().length) {
+                  <!-- [UB.VN.7] El rótulo dice de qué universo habla: el NIVEL, no el anaquel. -->
+                  <p class="ub-dentro-h">{{ rotuloDentro() }}</p>
                   <ul class="ub-dentro" [attr.aria-label]="'Productos en ' + b.code">
                     @for (r of productosDentro(); track r.product_id) {
                       <li class="ub-dentro-i">
@@ -275,6 +280,10 @@ interface UbicacionFila extends WarehouseBin {
                       </li>
                     }
                   </ul>
+                  @if (topeDentro(); as t) {
+                    <!-- [UB.VN.7] Si se topa, se dice: toda cifra publicada se tiene que poder recorrer. -->
+                    <p class="ub-sub">{{ t }}</p>
+                  }
                 } @else {
                   <p class="ub-hint">{{ b.code }} no tiene ningún producto con su lugar aquí.</p>
                 }
@@ -566,7 +575,10 @@ interface UbicacionFila extends WarehouseBin {
     /* [UB.RF.38] Lo que hay adentro: se agrupa con espacio y un filete, sin caja nueva. */
     /* [UB.RF.39] El resumen en UNA línea: lo que la pantalla contesta, antes de la lista. */
     .ub-resumen { margin:.25rem 0 .75rem; font-size:var(--fs-sm); color:var(--text-main); display:flex; flex-wrap:wrap; gap:.15rem .6rem; }
-    .ub-dentro { list-style:none; margin:.5rem 0 0; padding:.5rem 0 0; border-top:1px solid var(--border-color);
+    /* [UB.VN.7] El rótulo del universo: de qué nivel es la lista que sigue. */
+    .ub-dentro-h { margin:.5rem 0 0; padding:.5rem 0 0; border-top:1px solid var(--border-color);
+      font-size:var(--fs-sm); font-weight:600; color:var(--text-main); }
+    .ub-dentro { list-style:none; margin:.15rem 0 0; padding:0;
       display:flex; flex-direction:column; gap:.15rem; }
     .ub-dentro-i { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.25rem .75rem;
       min-height:2.25rem; padding:.1rem 0; }
@@ -630,6 +642,7 @@ export class AlmacenUbicacionesComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
   private readonly perms = inject(PermissionsService);
+  private readonly uso = inject(UsoService);
 
   readonly tipos = TIPOS_UBICACION;
 
@@ -755,15 +768,20 @@ export class AlmacenUbicacionesComponent implements OnInit {
    * abria con todas mezcladas, vacias incluidas, ordenadas por codigo — y en Yurecuaro eso son 324
    * renglones donde las 226 que importan no se distinguen. El chip «Todas» sigue a un toque.
    */
+  /**
+   * `[UB.VN.10]` La busqueda usa el buscador UNICO del repo (`coincideBusqueda`, fase BU), no un
+   * `.includes()` propio. Lo que cambia para quien la usa: tolera acentos y acepta las palabras en
+   * cualquier orden, asi que «053 BA» encuentra `BA053` igual que «BA 053». Antes no: era un solo
+   * bloque literal en minusculas, y el que tecleaba al reves creia que la ubicacion no existia.
+   */
   readonly filasVisibles = computed(() => {
-    const q = this.busqueda().trim().toLowerCase();
+    const q = this.busqueda();
     const t = this.tipoFiltro();
     const m = this.conteoPorCodigo();
     const base = this.soloConProducto() && m.size ? this.conProducto() : this.ubicacionesReales();
     return base.filter((b) => {
       if (t && b.tipo !== t) return false;
-      if (!q) return true;
-      return (b.code + ' ' + (b.label ?? '') + ' ' + b.tipoLabel).toLowerCase().includes(q);
+      return coincideBusqueda(q, b.code, b.label, b.tipoLabel);
     });
   });
 
@@ -847,28 +865,44 @@ export class AlmacenUbicacionesComponent implements OnInit {
   readonly soloConProducto = signal(true);
 
   /**
-   * `[UB.RF.38]` Los productos de la ubicación abierta. El servidor filtra por RACK (`[UB.RF.15]`) y
-   * aquí se afina al nivel exacto, que es la misma técnica de Asignación: sin endpoint nuevo.
+   * `[UB.VN.7]` Los productos de la ubicación abierta, **pedidos por nivel**. Antes se pedía el RACK
+   * entero cortado en 50 y se afinaba al nivel en el navegador: cortar primero y filtrar después
+   * pierde justo lo que se busca. Medido en prod el 2026-12-07, 22 de 115 racks pasan de 50
+   * productos (el mayor, 97) y 121 niveles cuelgan de ellos: podían leerse vacíos siendo falso.
+   *
+   * Agravante que esto cierra: el número del renglón sale del catálogo y es correcto, la lista
+   * salía del corte. El encabezado decía 28 y la lista pintaba 4, sin que nada lo explicara.
    */
   readonly productosDentro = signal<ProductLocationRow[]>([]);
   readonly cargandoDentro = signal(false);
+  /** De cuántos es la lista abierta, según el servidor. Rótulo y aviso de tope salen de acá. */
+  readonly totalDentro = signal(0);
+  /** `null` = no se topó; si no, «Se muestran 50 de 97». */
+  readonly topeDentro = signal<string | null>(null);
   private folioDentro = 0;
+
+  /** `[UB.VN.7]` «Los 28 de BA051»: el rótulo nombra el nivel del que habla. */
+  readonly rotuloDentro = computed(() => rotuloDeContenido(this.seleccionada()?.code ?? '', this.totalDentro()));
 
   private cargarProductosDe(code: string): void {
     const w = this.warehouseId;
-    const rack = rackOfLocationCode(code);
+    const bin = codigoDeNivel(code);
     const folio = ++this.folioDentro;
     this.productosDentro.set([]);
-    if (!w || !rack) return;
+    this.totalDentro.set(0);
+    this.topeDentro.set(null);
+    if (!w || !bin) return;
     this.cargandoDentro.set(true);
-    this.catalogo.products(w, { q: '', filtro: 'todos', limit: 50, offset: 0, rack })
+    this.catalogo.products(w, { ...pedidoDeNivel(bin), limit: TOPE_CONTENIDO })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (l) => {
           if (folio !== this.folioDentro) return;
           this.cargandoDentro.set(false);
-          const arriba = code.toUpperCase();
-          this.productosDentro.set(l.filas.filter((f) => (f.lugares ?? []).some((x) => x.code.toUpperCase() === arriba)));
+          const c = leerContenidoDeNivel(bin, l);
+          this.productosDentro.set(c.filas);
+          this.totalDentro.set(c.total);
+          this.topeDentro.set(c.tope);
         },
         error: () => { if (folio === this.folioDentro) this.cargandoDentro.set(false); },
       });
@@ -891,6 +925,7 @@ export class AlmacenUbicacionesComponent implements OnInit {
     try {
       await firstValueFrom(this.catalogo.removeAssignment(l.id));
       this.productosDentro.update((xs) => xs.filter((x) => x.product_id !== r.product_id));
+      this.totalDentro.update((n) => Math.max(0, n - 1));
       this.conteoPorCodigo.update((m) => {
         const n = new Map(m);
         n.set(l.code.toUpperCase(), Math.max(0, (n.get(l.code.toUpperCase()) ?? 1) - 1));
@@ -1033,6 +1068,11 @@ export class AlmacenUbicacionesComponent implements OnInit {
   /** La cámara no abrió (sin HTTPS o sin permiso): se dice el motivo real. */
   avisoCamara(msg: string): void {
     this.toast.add({ severity: 'warn', summary: 'Cámara no disponible', detail: msg, life: 8000 });
+  }
+
+  /** `[UB.VN.12]` Deja constancia del fallo de cámara: hoy no se cuenta ninguno (ver gemelo en Asignación). */
+  registrarFalloCamara(f: { motivo: string; seguro: boolean | null }): void {
+    this.uso.reportarIncidente('camara_no_abrio', { motivo: f.motivo, contexto_seguro: f.seguro, pantalla: 'ubicaciones_contenido' });
   }
 
   /** Abre el movimiento de un lote, con la cantidad completa precargada. */
