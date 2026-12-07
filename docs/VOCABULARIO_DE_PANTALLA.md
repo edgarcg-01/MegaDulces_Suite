@@ -3,7 +3,7 @@
 > Lo que se escribe en la interfaz, para que el mismo concepto se diga igual en toda la app. Complementa
 > la [hoja corta](REGLAS_DE_INTERFAZ.md) (regla 17). No es el [glosario técnico](GLOSSARY.md), que es para
 > quien desarrolla.
-> Estado: firmado por Edgar el 2026-12-07 (`[EA.2.2]`), salvo la clave de producto, que sigue por decidir.
+> Estado: firmado por Edgar el 2026-12-07 (`[EA.2.2]`, `[EA.2.6]`).
 > **Fuente** dice de dónde sale cada renglón: **código** (ya
 > fijado en el repo), **estándar**, **uso** (la forma más usada hoy, medida en
 > [02_TEXTOS](IMPLEMENTACION/FASES/FASE_EA_INVESTIGACION_INTERFACES/02_TEXTOS.md) §4.5) o **firma** (Edgar la
@@ -49,7 +49,7 @@
 | a quien se le debe, sea o no proveedor | acreedor | | | firma |
 | quien recibe un pago concreto | beneficiario | | | firma |
 | número de un documento | folio | | ID, id, mov_id | estándar §3.9 |
-| clave de producto | **por decidir** («SKU» está en 92 archivos) | | | pendiente de Edgar |
+| clave de producto | SKU | SKU | clave, código de producto, ID | firma |
 
 ## Estado del dato
 
