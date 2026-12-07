@@ -147,36 +147,10 @@ BEGIN
   END LOOP;
 END; $function$;
 
-CREATE OR REPLACE FUNCTION mart._refresh_one(p_db text, p_days integer)
- RETURNS bigint
- LANGUAGE plpgsql
-AS $function$
-DECLARE
-  n bigint; v_cut date := current_date - p_days;
-  conninfo text; remote_sql text;
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM dim.sucursales WHERE db = p_db) THEN
-    RAISE EXCEPTION 'sucursal desconocida: %', p_db;
-  END IF;
-  -- [CANON.5.11] servidor dblink_fdw con timeout/keepalives; la credencial vive en su USER MAPPING
-  conninfo := 'srv_cons_' || p_db;
-  remote_sql := format($q$
-    SELECT h.c1, h.c6, h.c9::date, h.c10, d.c8, d.c10, d.c11, d.c9::numeric, d.c12::numeric, d.c13::numeric, h.c4::int
-    FROM md.kdm2 d JOIN md.kdm1 h ON h.c1=d.c1 AND h.c2=d.c2 AND h.c3=d.c3 AND h.c4=d.c4 AND h.c5=d.c5 AND h.c6=d.c6
-    WHERE d.c2='U' AND d.c3='D' AND h.c4 IN (8,10,12) AND h.c9 >= %L
-      AND d.c8 NOT IN ('00001','00002') AND btrim(d.c8) <> '' AND btrim(d.c10) <> ''
-  $q$, v_cut);
-  EXECUTE format('DELETE FROM mart.ventas WHERE sucursal=%L AND fecha >= %L', p_db, v_cut);
-  -- Lista de columnas EXPLÍCITA (K.3): el `SELECT %L, t.*` posicional se rompía al agregar
-  -- `doctype`, y peor, un día una columna nueva en otro orden lo habría desalineado en silencio.
-  EXECUTE format($i$ INSERT INTO mart.ventas
-      (sucursal, almacen, folio, fecha, forma_pago, sku, producto, unidad, cantidad, precio_neto, importe, doctype)
-      SELECT %L, t.* FROM dblink(%L,%L) AS t(
-      almacen text, folio text, fecha date, forma_pago text, sku text, producto text, unidad text,
-      cantidad numeric, precio_neto numeric, importe numeric, doctype int) $i$, p_db, conninfo, remote_sql);
-  GET DIAGNOSTICS n = ROW_COUNT;
-  RETURN n;
-END; $function$;
+-- [OPS.IO.3] `_refresh_one` vive en su propio archivo (reescribe sólo los días que cambiaron) para
+-- que haya UNA definición: ésta la incluye, y `mart_refresh_one_aplicar.sql` la aplica sola, sin
+-- credenciales. Antes estaba aquí en línea y borraba y reinsertaba la ventana entera.
+\ir mart_refresh_one.sql
 
 -- ── 3. Los postgres_fdw existentes: connect_timeout + keepalives (sin statement_timeout) ─────
 \echo '== 3. srv_md00..05 (postgres_fdw): keepalives, tcp_user_timeout y connect_timeout'
