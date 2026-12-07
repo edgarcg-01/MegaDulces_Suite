@@ -9,6 +9,7 @@
 > | Documento | Responde |
 > |---|---|
 > | **este** | ¿cuándo está BIEN una interfaz? |
+> | [`REGLAS_DE_INTERFAZ.md`](REGLAS_DE_INTERFAZ.md) | ¿qué cumple toda pantalla, en una hoja? (y su [vocabulario](VOCABULARIO_DE_PANTALLA.md)) |
 > | [`DESIGN.md`](../DESIGN.md) | ¿con qué piezas, colores y reglas se construye acá? |
 > | [`DESIGN_FOUNDATIONS.md`](DESIGN_FOUNDATIONS.md) | ¿por qué esas decisiones, con citas? |
 > | [skill `diseno`](../.claude/skills/diseno/SKILL.md) | cómo se **escribe** frontend en este repo |
@@ -246,6 +247,11 @@ El color es la señal más cara de la pantalla: cada uso le quita fuerza a los d
 
 «Bien» y «falta» **no llevan tono**: lo dice la palabra y el icono (✓, !, reloj). Lo pendiente se
 marca con **peso** (negrita), no con ámbar. Lo elegido, con el color del texto.
+
+**Excepción firmada (Edgar, 2026-10-27, Caja Fuerte):** *«rojo si es egreso, verde si es ingreso»*. La
+**dirección del dinero** lleva color en el texto del monto, junto a su signo (+ o −), nunca como fondo
+(`--ok-soft-fg` y `--bad-soft-fg`; clases `fin-entra` y `fin-sale`). Quitarle todo el color a un libro de
+caja lo dejó demasiado plano para leer de un vistazo qué entra y qué sale.
 
 > **Costó** (Pagos, 2026-10-26): **44 elementos con color en tres tonos** —naranja, ámbar y
 > verde— cumpliendo **16 papeles**: el día elegido, el punto de hoy, el paso activo, el paso hecho,
