@@ -43,7 +43,7 @@ apartado lleva una **ficha** y un **veredicto**, y Edgar firma los veredictos po
 
 ## 2. La ficha de un apartado
 
-Diez preguntas. Se contestan por escrito; la que no se puede contestar se escribe NO MEDIDO con el nivel que
+Doce preguntas. Se contestan por escrito; la que no se puede contestar se escribe NO MEDIDO con el nivel que
 falta.
 
 | # | Pregunta | Qué la vuelve hallazgo |
@@ -53,6 +53,9 @@ falta.
 | 3 | **La pregunta que contesta**, en una frase | Hace falta «y»: son dos apartados |
 | 4 | **Qué decide la persona con él**: una decisión, una captura, o nada | Si no decide nada y no es la respuesta de la pantalla, sobra |
 | 5 | **Cada dato que muestra**, uno por uno: ¿el rótulo dice lo que la cifra es?, ¿dice su unidad?, ¿es medido o es NO MEDIDO?, ¿se repite en otro apartado? | Rótulo que miente (🔴); cifra sin unidad; un cero que es «no medido»; el mismo dato dos veces |
+| 5b | ⛔ **Qué se está mostrando, por qué, y si hace falta** (Edgar, 2026-12-07): cada elemento —un renglón, una cifra, un botón— se justifica con la tarea de la persona. Si no se puede decir para qué está, sale | Está porque «ya estaba»; nadie puede decir qué decide con él |
+| 5c | ⛔ **De qué universo es, y si lo dice**: ¿es de este nivel, de este anaquel, del folio, de este teléfono, de esta persona? ¿El rótulo lo nombra? ¿Hay algo en la pantalla que la persona pueda confundir con otro universo? | 🔴 si el rótulo nombra un universo y la lista trae otro, o si dos universos se ven iguales («este anaquel» que en realidad es el nivel, o al revés) |
+| 5d | ⛔ **Qué pasa cuando crece**: ¿tiene tope (en la plantilla, en el servicio, en lo guardado en el teléfono)? ¿Se filtra ANTES o DESPUÉS de cortar? Al pasarlo, ¿lo dice con «N de M» o lo esconde? ¿La pantalla sigue cabiendo con 40 renglones? | 🔴 si lo que la persona hizo deja de verse sin aviso (Cruce 1 de `auditoria-diseno`) |
 | 6 | **La ceguera** (13+13): ¿revela una cantidad, Kepler o el primer conteo a quien cuenta, recuenta o hace el tercer conteo? | 🔴 siempre: rompe las reglas 5 y 6 del método |
 | 7 | **La jerarquía**: qué nivel le toca (primario · secundario · terciario) y cuál tiene de verdad (tamaño y peso de letra, posición, color), medida en la pantalla viva | Lo terciario pesa más que lo primario; lo primario no está en la primera vista |
 | 8 | **El texto**: cada rótulo y aviso, leído por quien no escribió el código | Jerga sin definir en pantalla; un botón que no dice qué hace; un aviso de párrafo |
@@ -158,6 +161,7 @@ cada 🟠 y cada 🟡 y su texto propuesto, están en [`FASE_EA_FICHAS/`](FASE_E
 | S5-1 | Entrada | Con una sola puerta, «Mi trabajo» mandaba solo a esa puerta antes de mirar el folio: el contador o recontador aterrizaba en «Existencia y apartados», con la existencia de Kepler, en un conteo ciego | ✅ La auto-entrada espera las consultas del inventario y entra a «Contar», «Recontar» o el panel; si la consulta falla, no se auto-entra (se queda en «Mi trabajo»). Lo que queda: **D9** |
 | S5-2 | Entrada | La barra «Conteo» lleva al contador a «Diferencias de inventario» (Kepler, SKU por SKU) | ⚠️ **D9**: es de permisos, no de pantalla |
 | S5-3/4 | Entrada | El contador o recontador asignado SIN la llave de contar no tiene puerta («no hay a dónde entrar») | ⚠️ **D10**: repartir la llave (regla 20) |
+| S1-7 | Contar | ⛔ **«Lo anotado en este anaquel»** (Edgar, 2026-12-07: *«se perdía lo que contaba, la pantalla no daba para más, no distinguía si era el histórico del nivel o del rack»*). Leído en el código: salía de una lista de **todo el folio cortada en 15**, se filtraba al anaquel **después**, y se pintaban **los últimos 5**, sin decir que había más; cada renglón sumaba el producto de **todos los niveles** sin decir cuál. Con 15 productos anotados en otros anaqueles después, el anaquel actual se veía **vacío** | ✅ `[EA.1.7]`: todo lo del anaquel, sin tope; partido por nivel («Nivel 2 · aquí estás · 3 productos»), el nivel actual abierto y los demás plegados con su cuenta; el título dice el alcance y el tamaño («Lo anotado en TC06 · 7 productos»); «Deshacer» deshace la última de ESE nivel; «Corregir» no se ofrece en un producto repartido en dos niveles (reemplazaría los dos). **Sin validación visual** hasta la re-captura |
 
 ⭐ **Re-capturado a 390 px con el bundle de prod** (`ead49942a`): los recorridos S1, S2 y T5 se pusieron rojos exactamente
 en los pasos que documentaban los 🔴 viejos, y se reescribieron para afirmar lo nuevo. Visto: en TC07 ya no queda la
@@ -260,3 +264,4 @@ Toda la fase es C3. Lo que una ficha encuentre en C0–C2 se pasa a la fase due�
 | 2026-12-07 | Re-captura de nivel A a 390 px de los dos 🔴: correctos. Sale EA-C11 (🟠, el veredicto del panel empieza a media pantalla del teléfono), para después del simulacro | Claude |
 | 2026-12-07 | Recorrido por tarea, toque por toque, de las cinco superficies (§4c, fichas en `FASE_EA_FICHAS/`). 15 🔴: 12 arreglados en código con su prueba; 3 son de permisos y esperan D9 y D10. Sale D8 (deshacer en un anaquel cerrado) | Claude, pedido por Edgar |
 | 2026-12-07 | En prod `ead49942a` y re-capturado a 390 px. La re-captura encontró uno más: con la consulta del inventario caída, «Mi trabajo» seguía mandando a la existencia; arreglado (no se auto-entra) | Claude |
+| 2026-12-07 | Edgar señala el historial de conteo como «error gravísimo» y pide que cada elemento se evalúe por **qué muestra, por qué, si hace falta y de qué alcance**. Entran a la ficha las preguntas 5b–5d; S1-7 arreglado en código con su prueba (`[EA.1.7]`) | Claude, pedido por Edgar |

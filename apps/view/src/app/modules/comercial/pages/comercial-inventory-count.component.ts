@@ -54,6 +54,7 @@ import { guardarAnotadoDelTelefono, leerAnotadoDelTelefono } from './conteo-anot
 import { textoCodigoDesconocido } from './conteo-codigo-desconocido';
 import { esAmbiguoSinNombre, textoDeSinNombre } from './conteo-sin-nombre';
 import { productosAnotados, textoDeLlevas } from './conteo-llevas';
+import { historialDelAnaquel, rotuloDelGrupo, tituloDelHistorial } from './conteo-historial';
 import { loContasteEnElPrimero, textoNoSeAnoto } from './conteo-no-anotado';
 // `[ICR.13+13.O6.C3]` La pausa del alto temprano: cuándo volver a pedir anaquel y qué hora decir.
 import { esperaDeLaPausa, horaDeLaPausa } from './conteo-pausa';
@@ -1247,11 +1248,26 @@ interface CandidatoDeBusqueda {
             [ICR.M37] Corregir (reemplaza) y Deshacer (la ultima). Lo deshecho se TACHA, no se pinta 0:
             borrar no es contar cero.
           -->
-          <!-- [ICR.Z1.3] Contrato §2 fila 12: sólo los últimos 5 de ESTE anaquel, sin etiquetas de color. -->
-          @if (feedDelAnaquel().length) {
+          <!--
+            ⛔⛔ [EA.1.7] (Edgar, 2026-12-07) TODO lo anotado en ESTE anaquel, partido por nivel y dicho: antes salía
+            de una lista del folio cortada en 15, se filtraba al anaquel y se pintaban los últimos 5, sumando los
+            niveles sin decirlo. El nivel donde estás va abierto; los demás, plegados con su cuenta.
+          -->
+          @if (historial().renglones) {
             <div class="ic-feed">
-              <h3>Lo anotado en este anaquel</h3>
-              @for (e of feedDelAnaquel(); track e.base.scan_uuid) {
+              <h3>{{ tituloHistorial() }}</h3>
+              @for (g of historial().niveles; track g.bin_id) {
+                @if (g.actual) {
+                  <p class="ic-feed-nivel ic-feed-nivel-actual">{{ rotuloDelGrupo(g) }}</p>
+                } @else if (g.bin_id !== null || historial().niveles.length > 1) {
+                  <button type="button" class="ic-feed-nivel" [attr.aria-expanded]="g.actual || nivelAbierto(g.bin_id)"
+                          (click)="alternarNivel(g.bin_id)">
+                    <span>{{ rotuloDelGrupo(g) }}</span>
+                    <span class="ic-feed-nivel-ver">{{ nivelAbierto(g.bin_id) ? 'Ocultar' : 'Ver' }}</span>
+                  </button>
+                }
+                @if (g.actual || nivelAbierto(g.bin_id)) {
+              @for (e of g.renglones; track e.base.scan_uuid) {
                 <div class="ic-feed-row" [class.ic-feed-borrada]="e.total === null">
                   <div class="ic-feed-main">
                     <span class="ic-feed-name">{{ e.base.nombre || e.base.sku || '—' }}</span>
@@ -1266,8 +1282,8 @@ interface CandidatoDeBusqueda {
                     @if (e.corregida) { <span class="ic-feed-editada">corregido {{ hora(e.ts) }}</span> }
                   }
                   @if (e.total !== null) {
-                    <!-- ⛔ [ICR.13+13.O5] (D3) En un 13+13 la captura solo SUMA: «Corregir» reemplaza todo lo anotado de ese producto en el anaquel, sin mirar el nivel. Ahi se deshace y se anota otra vez. -->
-                    @if (!esTrece()) {
+                    <!-- ⛔ [ICR.13+13.O5] (D3) En un 13+13 la captura solo SUMA. [EA.1.7] Y un producto repartido en dos niveles no se corrige desde uno: «Corregir» reemplaza el anaquel entero. Ahi se deshace y se anota otra vez. -->
+                    @if (!esTrece() && !e.enOtrosNiveles) {
                     <button pButton [text]="true" size="small" severity="secondary" class="ic-feed-accion"
                             [attr.aria-label]="'Corregir ' + (e.base.nombre || e.base.sku || 'este conteo')"
                             (click)="corregirDelFeed(e)"><span class="p-button-label">Corregir</span></button>
@@ -1280,6 +1296,8 @@ interface CandidatoDeBusqueda {
                     <span class="ic-feed-borrada-txt">deshecho</span>
                   }
                 </div>
+              }
+                }
               }
             </div>
           }
@@ -1636,6 +1654,12 @@ interface CandidatoDeBusqueda {
     .ic-feed-borrada .ic-feed-name, .ic-feed-borrada .ic-feed-qty { text-decoration: line-through; color: var(--text-muted, #52525B); }
     .ic-feed-borrada-txt { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-style: italic; }
     .ic-feed-row:last-child { border-bottom: none; }
+    /* [EA.1.7] El encabezado de cada nivel: dice cuál es y cuántos productos lleva; los plegados se abren con un toque. */
+    .ic-feed-nivel { display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; min-height: 44px;
+      margin: .5rem 0 0; padding: .25rem; border: 0; border-bottom: 1px solid var(--border-color, #E4E4E7); background: none;
+      font: inherit; font-size: var(--fs-sm, .875rem); font-weight: 600; color: var(--text-main, #09090B); text-align: left; }
+    button.ic-feed-nivel { cursor: pointer; }
+    .ic-feed-nivel-ver { color: var(--action, #C2410C); font-weight: 600; flex: none; }
     /* [ICR.M50] La marca de corregido es terciaria: no compite con la cantidad. */
     .ic-feed-editada { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-variant-numeric: tabular-nums; flex: none; }
     /* [ICR.M49] La lista de candidatos ocupa el ancho y cada boton llega a 44px (Fitts, touch). */
@@ -2043,12 +2067,21 @@ export class ComercialInventoryCountComponent {
     return op.factor != null ? `${Una} de ${op.factor} ${palabraDeUnidad(nativa, op.factor)}` : `${Una} (no sé cuánto trae)`;
   });
 
-  /** [ICR.Z1.3] Contrato §2 fila 12: lo anotado en el anaquel y conteo actuales, los últimos 5 (sin anaquel: los últimos 5). */
-  readonly feedDelAnaquel = computed(() => {
-    const r = this.rackActual();
-    const filas = r ? this.feed().filter((e) => (e.base.aisle_id ?? null) === (r.aisle_id ?? null) && e.base.capture_pass === r.pass) : this.feed();
-    return filas.slice(0, 5);
-  });
+  /**
+   * ⛔⛔ `[EA.1.7]` Lo anotado en el anaquel y la vuelta actuales, TODO, por nivel (`conteo-historial.ts`). Antes:
+   * 15 del folio, filtrados, los últimos 5, sin nivel: se perdía lo contado y no se sabía de qué nivel era.
+   */
+  readonly historial = computed(() => historialDelAnaquel(this.capturasPropias(), this.rackActual(), this.nivelActual()));
+  readonly tituloHistorial = computed(() => tituloDelHistorial(this.rackActual()?.code ?? null, this.historial().productos));
+  readonly rotuloDelGrupo = rotuloDelGrupo;
+  /** Los niveles que la persona abrió (el suyo siempre va abierto). */
+  readonly nivelesAbiertos = signal<readonly (string | null)[]>([]);
+  nivelAbierto(bin: string | null): boolean {
+    return this.historial().niveles.length === 1 || this.nivelesAbiertos().includes(bin);
+  }
+  alternarNivel(bin: string | null): void {
+    this.nivelesAbiertos.update((l) => (l.includes(bin) ? l.filter((x) => x !== bin) : [...l, bin]));
+  }
 
   /** [ICR.Z1.3] Contrato §2 fila 11: cuántas cosas esperan una acción de la persona, y si la lista está abierta. */
   readonly faltaAlgo = computed(() =>

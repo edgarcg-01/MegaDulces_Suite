@@ -356,7 +356,7 @@ function afirmarSoloSuma(fuente: string) {
   expect(p.split('(click)="corregirDelFeed(e)"').length - 1, '«Corregir» se pinta en más de un lugar').toBe(1);
   // La condición MÁS CERCANA que lo envuelve es «no es un 13+13».
   const condicion = p.lastIndexOf('@if (', corregir);
-  expect(p.slice(condicion, corregir), '«Corregir» se pinta también en un 13+13').toMatch(/^@if \(!esTrece\(\)\) \{\s*<button /);
+  expect(p.slice(condicion, corregir), '«Corregir» se pinta también en un 13+13').toMatch(/^@if \(!esTrece\(\)( && !e\.enOtrosNiveles)?\) \{\s*<button /);
   // Y sale del método del folio elegido, que llega con «mis folios».
   expect(fuente).toContain('readonly esTrece = computed(() => this.folios().find((f) => f.id === this.selectedFolioId())?.method === METODO_13_13);');
   const cargar = metodoDe(fuente, '  private loadFolios() {', '  onFolioChange() {');
@@ -369,7 +369,7 @@ function afirmarSoloSuma(fuente: string) {
 describe('[ICR.13+13.O5] (D3) «Corregir» no se enseña en un 13+13', () => {
   it('la pantalla real', () => afirmarSoloSuma(CONTEO));
   it('NEGATIVA — pintar «Corregir» siempre truena', () => {
-    const mutante = CONTEO.replace('@if (!esTrece()) {', '@if (true) {');
+    const mutante = CONTEO.replace('@if (!esTrece() && !e.enOtrosNiveles) {', '@if (true) {');
     expect(mutante).not.toBe(CONTEO);
     expect(() => afirmarSoloSuma(mutante)).toThrow(/también en un 13\+13/);
   });
@@ -488,9 +488,9 @@ function afirmarContrato(fuente: string) {
   // Fila 11: un solo chip; los avisos detrás de él.
   expect(p).toContain('Falta que hagas algo ({{ faltaAlgo() }})');
   expect(p.split('@if (verFalta()) {').length - 1, 'los avisos volvieron a apilarse fuera del chip').toBe(2);
-  // Fila 12: los últimos 5 de ESTE anaquel, sin etiquetas de color.
-  expect(p).toContain('@for (e of feedDelAnaquel(); track e.base.scan_uuid)');
-  expect(fuente).toContain('return filas.slice(0, 5);');
+  // Fila 12: ⛔ [EA.1.7] TODO lo de ESTE anaquel, por nivel (ya no «los últimos 5»), sin etiquetas de color.
+  expect(p).toContain('@for (e of g.renglones; track e.base.scan_uuid)');
+  expect(fuente).not.toContain('return filas.slice(0, 5);');
   expect(p, 'volvieron las etiquetas de color de la vuelta').not.toContain('<p-tag');
   // Fila 3: presentación, sin SKU.
   expect(p).toContain('@if (presentacion(); as pr)');
@@ -503,8 +503,10 @@ describe('[ICR.Z1.3] contrato de pantalla: unidad en botones, un chip, lo anotad
   it('NEGATIVA — la tira con producto en curso truena', () => {
     expect(() => afirmarContrato(CONTEO.replace('@if (tira().length && !resolved()) {', '@if (tira().length) {'))).toThrow();
   });
-  it('NEGATIVA — volver a mostrar todo lo anotado truena', () => {
-    expect(() => afirmarContrato(CONTEO.replace('return filas.slice(0, 5);', 'return filas;'))).toThrow();
+  it('NEGATIVA — [EA.1.7] volver a topar lo anotado truena', () => {
+    const mutante = CONTEO.replace('@for (e of g.renglones; track e.base.scan_uuid)', '@for (e of g.renglones.slice(0, 5); track e.base.scan_uuid)');
+    expect(mutante).not.toBe(CONTEO);
+    expect(() => afirmarContrato(mutante)).toThrow();
   });
   it('NEGATIVA — el costado en vertical truena', () => {
     expect(() => afirmarContrato(CONTEO.replace(' and (orientation: landscape)', ''))).toThrow();

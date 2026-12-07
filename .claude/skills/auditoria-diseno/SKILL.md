@@ -147,6 +147,28 @@ grep -n "has_more\|total" <el componente>        # ¿alguien mira el aviso de to
 > **Historial completo, con su propio rango de fechas y sus propios calendarios**. Dos de sus tres
 > regiones no eran «tu jornada». Un título que describe un tercio de lo que contiene **desorienta**.
 
+### Cruce 3b — De cada elemento: qué muestra, por qué, si hace falta, y de qué universo
+
+Edgar, 2026-12-07: *«qué se está mostrando, por qué, ¿es necesario? Este tipo de cuestionamiento de cada cosa nos
+ayuda a evaluar las interfaces correctamente.»* Cuatro preguntas, a **cada** renglón, cifra y botón:
+
+1. **¿Qué muestra?** — lo que la plantilla pinta, no lo que el rótulo promete.
+2. **¿Por qué está?** — la tarea que sirve. «Porque ya estaba» no es una respuesta: si nadie puede decirla, sale.
+3. **¿De qué universo es, y lo dice?** — ¿este nivel, este anaquel, el folio, este teléfono, esta persona? Dos
+   universos que se ven iguales son un rótulo que miente aunque cada palabra sea cierta.
+4. **¿Qué pasa cuando crece?** — busca el tope en la plantilla, en el servicio y en lo que se guarda en el
+   teléfono, y mira **si se filtra antes o después de cortar**. Cortar y después filtrar pierde lo que se busca.
+
+```bash
+grep -n "slice(0,\|length >= \|break;\|TOPE\|limit" <componente> <servicio>   # cada tope, con su orden
+```
+
+> **El caso (`[EA.1.7]`, conteo del inventario):** «Lo anotado en este anaquel» salía de una lista de **todo el
+> folio cortada en 15**, se filtraba al anaquel **después**, y pintaba **los últimos 5** sin decir que había más.
+> Cada renglón sumaba el producto de **todos los niveles** sin decir cuál. Con 15 productos anotados después en otros
+> anaqueles, el anaquel actual se veía vacío: la persona creía haber perdido lo contado y no sabía si miraba el
+> nivel o el anaquel. Ninguna compuerta lo vio; lo vio Edgar en el piso.
+
 ### Cruce 4 — Lo que SE VE no es lo que está en la plantilla
 
 ```bash

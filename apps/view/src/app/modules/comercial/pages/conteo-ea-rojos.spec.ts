@@ -123,6 +123,30 @@ describe('[EA.1.5] el aviso del deshacer dice la unidad', () => {
   });
 });
 
+describe('[EA.1.7] «Lo anotado» muestra TODO el anaquel, por nivel, y lo dice', () => {
+  it('la pantalla pinta el historial por nivel, sin el tope de 5 ni el de 15', () => {
+    const p = plantillaDe(CONTEO);
+    expect(p).toContain('@for (g of historial().niveles; track g.bin_id)');
+    expect(p).toContain('<h3>{{ tituloHistorial() }}</h3>');
+    expect(p).toContain('{{ rotuloDelGrupo(g) }}');
+    expect(p).not.toContain('<h3>Lo anotado en este anaquel</h3>');
+    expect(p).not.toContain('feedDelAnaquel()');
+    expect(CONTEO).not.toContain('return filas.slice(0, 5);');
+    expect(CONTEO).toContain('historialDelAnaquel(this.capturasPropias(), this.rackActual(), this.nivelActual())');
+  });
+
+  it('los otros niveles se pliegan con su cuenta; el nivel donde estás, abierto', () => {
+    const p = plantillaDe(CONTEO);
+    expect(p).toContain('@if (g.actual || nivelAbierto(g.bin_id)) {');
+    expect(p).toContain('(click)="alternarNivel(g.bin_id)"');
+    expect(p).toContain('[attr.aria-expanded]="g.actual || nivelAbierto(g.bin_id)"');
+  });
+
+  it('«Corregir» no se ofrece en un producto repartido en dos niveles (reemplazaría los dos)', () => {
+    expect(plantillaDe(CONTEO)).toContain('@if (!esTrece() && !e.enOtrosNiveles) {');
+  });
+});
+
 describe('[EA.1.5] «anótalo sin nombre» sin código no se ofrece', () => {
   it('la pantalla le dice al buscador si hay código', () => {
     expect(plantillaDe(CONTEO)).toContain('[puedeSinNombre]="!!codigoParaAnotar()"');

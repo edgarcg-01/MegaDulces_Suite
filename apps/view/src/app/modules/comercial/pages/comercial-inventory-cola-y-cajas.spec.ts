@@ -338,7 +338,8 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
     expect(SERVICIO).toContain("return s.estado === 'ambiguo' || s.estado === 'falta_unidad' || s.solo_manual === 'fase_cambio';");
     // La pantalla lo dice y no deja salir como si nada.
     expect(PLANTILLA).toContain('@if (ambiguos().length) {');
-    expect(CONTEO).toContain('this.offline.pending() > 0 || this.discarded().length > 0 || this.ambiguos().length > 0');
+    // `[EA.1.5]` Lo anotado «sin nombre» ya no es pendiente del contador: la cola sucia cuenta lo que pide elegir.
+    expect(CONTEO).toContain('this.offline.pending() > 0 || this.discarded().length > 0 || this.porElegir().length > 0');
   });
 
   it('PRUEBA NEGATIVA — si el ambiguo deja de contarse en algún lado, el candado se pone ROJO', () => {
