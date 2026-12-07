@@ -223,11 +223,13 @@ suite('[MCP.40.2.2] Cobrar en Kepler: compuerta y liga del lado de la Suite (Pos
       await trx('commercial.order_kepler_documents').insert({ tenant_id: M, order_id: pedido, sucursal: '01', folio_digital: '01UD1004-0004099', link_source: 'mesa', linked_by: usuario });
     };
     respuesta = { estado: 'escrito', kepler: { sucursal: '01', caja: 4, ticket: '0004014', folioDigital: '01UD1004-0004014', factura: '0003463', total: 21.64, tablaPoliza: 'kdc22612', poliza: 4743 } };
+    const antes = llamadas.length;
     try {
       await expect(svc.cobrar(pedido, {})).rejects.toThrow(
         /Kepler ya tiene el ticket 01UD1004-0004014 de este pedido, pero la Suite no lo pudo ligar: El pedido ya tiene ligado el documento 01UD1004-0004099/);
-      expect(llamadas).toHaveLength(2);
-      expect(llamadas[1].tope).toBeNull();
+      // Se cuenta desde antes de este cobro: los casos de arriba ya dejaron sus llamadas (el del peso sumó una).
+      expect(llamadas).toHaveLength(antes + 1);
+      expect(llamadas[antes].tope).toBeNull();
     } finally {
       carrera = null;
     }
