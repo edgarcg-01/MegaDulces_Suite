@@ -3,10 +3,11 @@
 > Lo que se escribe en la interfaz, para que el mismo concepto se diga igual en toda la app. Complementa
 > la [hoja corta](REGLAS_DE_INTERFAZ.md) (regla 17). No es el [glosario técnico](GLOSSARY.md), que es para
 > quien desarrolla.
-> Estado: borrador del 2026-12-07 (`[EA.2.2]`). **Fuente** dice de dónde sale cada renglón: **código** (ya
+> Estado: firmado por Edgar el 2026-12-07 (`[EA.2.2]`), salvo la clave de producto, que sigue por decidir.
+> **Fuente** dice de dónde sale cada renglón: **código** (ya
 > fijado en el repo), **estándar**, **uso** (la forma más usada hoy, medida en
-> [02_TEXTOS](IMPLEMENTACION/FASES/FASE_EA_INVESTIGACION_INTERFACES/02_TEXTOS.md) §4.5) o **propuesta**
-> (la decide Edgar al firmar).
+> [02_TEXTOS](IMPLEMENTACION/FASES/FASE_EA_INVESTIGACION_INTERFACES/02_TEXTOS.md) §4.5) o **firma** (Edgar la
+> decidió al firmar el vocabulario).
 
 ## Unidades
 
@@ -41,14 +42,14 @@
 | Concepto | Se escribe | Columna angosta | No se escribe | Fuente |
 |---|---|---|---|---|
 | lo que hay en el almacén | existencia | exist. | stock, inventario (para la cantidad) | glosario · uso |
-| el conteo físico | inventario, conteo | | | propuesta |
-| producto sin venta | sin movimiento | | stock muerto | propuesta |
-| orden de compra | orden de compra (títulos y botones) | OC (columnas y folios) | | uso · propuesta |
+| el conteo físico | inventario, conteo | | | firma |
+| producto sin venta | sin movimiento | | stock muerto | firma |
+| orden de compra | orden de compra (títulos y botones) | OC (columnas y folios) | | uso · firma |
 | a quien se le compra mercancía | proveedor | | | uso |
-| a quien se le debe, sea o no proveedor | acreedor | | | propuesta |
-| quien recibe un pago concreto | beneficiario | | | propuesta |
+| a quien se le debe, sea o no proveedor | acreedor | | | firma |
+| quien recibe un pago concreto | beneficiario | | | firma |
 | número de un documento | folio | | ID, id, mov_id | estándar §3.9 |
-| clave de producto | **por decidir** («SKU» está en 92 archivos) | | | propuesta (D) |
+| clave de producto | **por decidir** («SKU» está en 92 archivos) | | | pendiente de Edgar |
 
 ## Estado del dato
 

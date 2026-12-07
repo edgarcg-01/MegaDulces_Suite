@@ -11,9 +11,9 @@ MÉTODO:   cuatro frentes — (1) consistencia, medida en el código de apps/vie
           cada conclusión se re-verificaron a mano contra el código o contra la fuente.
 NIVEL:    C — código y documentos. NINGUNA pantalla se vio encendida para esta investigación.
 EVIDENCIA: los cuatro informes completos, en FASE_EA_INVESTIGACION_INTERFACES/ (01 a 04).
-ESTADO:   D3 firmada por Edgar el 2026-12-07: vive DENTRO de EA. A1 y A2 en borrador
-          (docs/REGLAS_DE_INTERFAZ.md y docs/VOCABULARIO_DE_PANTALLA.md), esperan su firma. El resto de §6,
-          abierto.
+ESTADO:   D3 firmada por Edgar el 2026-12-07: vive DENTRO de EA. A1 y A2 firmados por Edgar el mismo
+          día (docs/REGLAS_DE_INTERFAZ.md y docs/VOCABULARIO_DE_PANTALLA.md), salvo la clave de producto.
+          El resto de §6, abierto.
 ```
 
 ---
@@ -200,8 +200,8 @@ L (más).
 
 | # | Qué | Ataca | Esfuerzo | Primer paso |
 |---|---|---|---|---|
-| A1 🧪 [`REGLAS_DE_INTERFAZ.md`](../../REGLAS_DE_INTERFAZ.md) | **Una hoja de reglas de interfaz que quepa**: las 15–20 reglas que más cuestan, en imperativo, sin relatos, de 6 KB o menos, cargada siempre por la skill `diseno`. Corregir el bloque de diseño de `CLAUDE.md`. La historia se queda donde está | I, G, T | S | Borrador con las reglas de más retrabajo de §2 |
-| A2 🧪 [`VOCABULARIO_DE_PANTALLA.md`](../../VOCABULARIO_DE_PANTALLA.md) | **Contrato de texto** (parte de la hoja): tuteo; botón = verbo + objeto; ningún párrafo que explique cómo funciona el sistema; vocabulario del usuario y sus abreviaturas únicas (pieza, caja, orden de compra); términos vetados (ODS, latido, carril, testigo, motor, feed, nombres de tablas, códigos ADR y del tracker); todo error pasa por `motivoHttp`; lo no medido se dice con un estado visual, no con una frase | T, M | S | Glosario corto de 30–50 términos |
+| A1 ✅ [`REGLAS_DE_INTERFAZ.md`](../../REGLAS_DE_INTERFAZ.md) | **Una hoja de reglas de interfaz que quepa**: las 15–20 reglas que más cuestan, en imperativo, sin relatos, de 6 KB o menos, cargada siempre por la skill `diseno`. Corregir el bloque de diseño de `CLAUDE.md`. La historia se queda donde está | I, G, T | S | Borrador con las reglas de más retrabajo de §2 |
+| A2 ✅ [`VOCABULARIO_DE_PANTALLA.md`](../../VOCABULARIO_DE_PANTALLA.md) | **Contrato de texto** (parte de la hoja): tuteo; botón = verbo + objeto; ningún párrafo que explique cómo funciona el sistema; vocabulario del usuario y sus abreviaturas únicas (pieza, caja, orden de compra); términos vetados (ODS, latido, carril, testigo, motor, feed, nombres de tablas, códigos ADR y del tracker); todo error pasa por `motivoHttp`; lo no medido se dice con un estado visual, no con una frase | T, M | S | Glosario corto de 30–50 términos |
 | A3 | **Compuertas de texto que se ejecutan**: conectar `check-voseo.js`; una nueva para términos vetados, códigos internos y error crudo (sólo reglas sin falsos positivos, con su prueba negativa); `check:montos` también lee el rótulo de la celda | T | S | Conectar voseo y medir el rojo de hoy |
 | A4 | **La ficha de decisión antes de generar**: las cinco preguntas como plantilla corta en el commit o PR de UI; la compuerta verifica que exista (no que sea buena) | M, G | S | Plantilla de 10 líneas |
 | A5 | **`check:pantalla` deja de exigir la misma receta**: tira de cifras y frescura sólo donde el tipo de pantalla lo pide | G, M | S, tras B1 | — |

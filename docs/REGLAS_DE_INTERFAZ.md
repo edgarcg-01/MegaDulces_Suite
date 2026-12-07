@@ -3,7 +3,7 @@
 > Lo que cumple **toda** pantalla nueva o cambiada. Resume el [estándar](ESTANDAR_DE_INTERFACES.md) —que
 > manda si chocan— y [`DESIGN.md`](../DESIGN.md); el porqué y los casos viven allá. Al escribir texto, el
 > [vocabulario](VOCABULARIO_DE_PANTALLA.md). **Tope: 6 KB.** Si crece, se quita algo.
-> Estado: borrador del 2026-12-07 (`[EA.2.1]`), espera la firma de Edgar.
+> Estado: firmada por Edgar el 2026-12-07 (`[EA.2.1]`). Cambiarla pide su firma.
 
 ## Antes de generar
 
