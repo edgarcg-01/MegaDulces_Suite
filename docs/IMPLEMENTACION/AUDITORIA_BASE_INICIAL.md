@@ -1313,3 +1313,20 @@ reportaban «al escanear, la Suite captura otro producto».
 - **Arreglo, sin hacer:** en `dense-table.css`, que la celda apilada de una tabla plana suelte la altura y el divisor
   (`.dt-stack.surf-table--plain > tbody > tr > td { height: auto; border-bottom: 0; }` dentro de la consulta), y medir
   una muestra de las 63 antes y después. Captura de facturas lo hace en su hoja (`[RE.98]`).
+
+---
+
+## Addendum — `AUD-DAT.36`: el aviso «Kepler · Tesorería» cuenta todas las filas cada 30 min (2026-12-07)
+
+**Estado: SIN HACER (`[CANON.7.10]`).** Lo encontró la medición del después de `[CANON.7.9]`, que cambió la misma pieza para ContPAQi.
+
+- **Qué pasa:** `FinanceFeedScannerService` (`libs/finance/src/lib/feed-notify/`) avisa a la campana de Finanzas cuántos
+  movimientos «nuevos o modificados» trajo cada feed, contando las filas cuyo `computed_at` pasó la marca del escaneo
+  anterior. `analytics.kepler_bank_movements` es una **vista** con `now() AS computed_at`: todas sus filas pasan
+  cualquier marca. Medido en prod (sólo lectura): con la marca recién tomada, la siguiente consulta cuenta **66,273**.
+- **Por qué importa:** el aviso sale cada 30 min, por WebSocket, a quien tenga Finanzas conectado, y afirma algo que no
+  pasó. Un aviso que siempre suena enseña a no leerlo.
+- **Por qué nadie lo vio:** el comentario del servicio supone importers «churn-free», y la fuente dejó de serlo al pasar
+  a vista. Nada mide qué significa la columna que el escáner cuenta.
+- **Arreglo, sin hacer:** una marca de Kepler que sólo avance con un alta o un cambio real (medirla, no suponerla), o
+  retirar esa fuente del aviso. ContPAQi ya cuenta por `id_movimiento` (`[CANON.7.9]`).

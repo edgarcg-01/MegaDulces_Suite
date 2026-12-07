@@ -590,3 +590,28 @@ de cuenta sale *más rápida* que la tabla (369 ms contra 1,774 ms): la copia pe
 **Lo que se declara:** una carga **completa** manual de la réplica vacía con `TRUNCATE` y rellena fuera de transacción;
 mientras corre, las tres vistas se leen a medias. Va fuera de horario. La sincronía de cada 5 min recopia por tramos,
 cada uno en su transacción. Sin la réplica (CI, dev) la migración no hace nada y las copias siguen siendo tablas.
+
+#### Aplicado en prod (2026-12-07)
+
+Edgar lo pidió el mismo día, en horario hábil («sí, hazlo»). Los tres índices se crearon fuera del aplicador
+(`CONCURRENTLY` con `lock_timeout` largo, 5.6 s, válidos) y la migración `20261207160943` los registró (lote 1372).
+Antes del cambio, las tres copias se respaldaron con `pg_dump -Fc` en `md:~/respaldos/canon79/`: el `down()`
+reconstruye la tabla **desde la vista**, así que sin ese archivo no habría vuelta al contenido de la copia. El respaldo
+se conserva hasta que el cuadre de Finanzas del día confirme. `20261207160945` corrió en 10.3 s (lote 1373) y se soltó
+`925dbc619` enseguida.
+
+| copia → vista | filas | se van | llegan | sumas |
+|---|---:|---:|---:|---|
+| bancos | 171,288 → 171,288 | 0 | 0 | depósitos y retiros iguales al centavo |
+| balanza | 59,008 → 58,962 | 50 | 4 | abonos $25,879.9 M → $25,870.1 M (los renglones que ContPAQi ya dejó en cero) |
+| proveedores | 3,444 → 3,444 | 0 | 0 | 3,431 con RFC en los dos |
+
+Después, contra la línea base tomada antes: las 3 son vista con la misma ACL; las 4 dependientes conservan md5 y ACL
+(`v_pago_sugerido` `35e0d87b`); `app_runtime` las lee. La consulta de la app sobre `v_pago_sugerido` tarda
+1.1–1.3 s (media histórica 3.2 s).
+
+⛔ **La frontera que el plan no vio:** el aviso de la campana de Finanzas («ContPAQi · Bancos: N movimientos nuevos»)
+contaba `computed_at`, que en la vista es cuándo la réplica copió la fila. La réplica recopia tramos enteros, así que
+el aviso habría dicho miles sin que hubiera uno. Se corrigió en el mismo frente: cuenta por `id_movimiento`. Al
+medirlo apareció que «Kepler · Tesorería» ya contaba todo cada 30 min (`now() AS computed_at`): `[CANON.7.10]`,
+`AUD-DAT.36`.
