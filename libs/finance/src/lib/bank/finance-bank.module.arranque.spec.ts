@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PgListenService } from '@megadulces/platform-core';
 import { FinanceBankModule } from './finance-bank.module';
 import { BankReconPorAvisoService } from './bank-recon-aviso.service';
@@ -183,10 +185,27 @@ describe('[CB.62] la propuesta de comisiones a Kepler está registrada en el mó
     expect(meta<unknown>('controllers', FinanceBankModule)).toContain(ComisionesKeplerController);
   });
 
-  it('el servicio pide dos dependencias y el controlador DOS (si cambian, revisar el arranque)', () => {
+  it('el servicio pide dos dependencias y el controlador UNA (si cambian, revisar el arranque)', () => {
     expect(ComisionesKeplerService.length).toBe(2);
-    // `[CB.62.4]`: el controlador ganó el escritor. Si este número baja a 1, el POST /generar quedó sin servicio.
-    expect(ComisionesKeplerController.length).toBe(2);
+    // ⭐ `[CB.62.41]` (D6, Edgar 2026-12-07): el controlador **perdió el escritor** y volvió a una sola
+    // dependencia, porque se retiraron los dos endpoints que escribían en Kepler (`POST generar` y
+    // `POST terminar-finanzas`). ⛔ Si este número vuelve a 2, alguien le devolvió una puerta de escritura
+    // a una pantalla donde Finanzas sólo observa (D3) — y eso se decide con Edgar, no en un refactor.
+    expect(ComisionesKeplerController.length).toBe(1);
+  });
+
+  /**
+   * ⛔⛔ `[CB.62.41]` **La prueba de que la capacidad se retiró, no se escondió.** Un botón quitado del
+   * template con el endpoint vivo detrás no es «Finanzas sólo observa»: es la misma capacidad a un `curl`
+   * de distancia, y se vuelve a encender el día que alguien tenga prisa. Esto mira el controlador real.
+   */
+  it('⛔ el controlador de comisiones NO expone ningún método que escriba', () => {
+    const fuente = readFileSync(
+      join(__dirname, 'comisiones-kepler', 'comisiones-kepler.controller.ts'), 'utf8');
+    for (const verbo of ['@Post(', '@Put(', '@Patch(', '@Delete(']) {
+      expect(fuente, `el controlador de comisiones volvió a traer ${verbo}`).not.toContain(verbo);
+    }
+    expect(fuente).toContain('@Get()');
   });
 
   it('PRUEBA NEGATIVA: un módulo sin el controlador no lo registra (la ruta daría 404 con el CI en verde)', () => {

@@ -188,8 +188,59 @@ a una persona: **E3, el GRANT, a Sistemas**.
 
 | # | Item | Criterio verificable |
 |---|---|---|
-| `[CB.62.41]` | ⬜ **Se van los botones Y los endpoints de escribir.** «Generar» y «Terminar Finanzas» dejan de ser el camino: el motor ya corre por evento. ⛔ **Se retira la capacidad, no el permiso** — `FINANCE_BANK_GESTIONAR` gobierna 41 usos en 8 controladores de Bancos (§2). La pantalla pasa a **responder** «¿llegó todo, se escribió todo, y lo que no, de quién es?» | Ningún control que escriba en Kepler **y ningún endpoint de escritura de comisiones en la API**. Un día recién llegado aparece escrito **sin que nadie entre** |
+| `[CB.62.41]` | ✅ **Se fueron los botones Y los endpoints de escribir.** «Generar» y «Terminar Finanzas» dejan de ser el camino: el motor ya corre por evento. ⛔ **Se retira la capacidad, no el permiso** — `FINANCE_BANK_GESTIONAR` gobierna 41 usos en 8 controladores de Bancos (§2). La pantalla pasa a **responder** «¿llegó todo, se escribió todo, y lo que no, de quién es?» | ✔ Ningún control que escriba · ✔ ningún endpoint de escritura (compuerta en el arranque) · ✔ el e2e verifica el **404** de los dos `POST` · ⬜ «un día recién llegado aparece escrito sin que nadie entre» **sigue NO MEDIDO**: el motor escribe 0 de 13 por causas propias (§6b) |
 | `[CB.62.42]` | ⬜ **Lo que no se escribió se ve con su dueño y su monto**, agrupado por causa, no un renglón por día | Las 8 esperas de §5 se leen en la pantalla con su dueño; nada aparece como «por revisar» sin causa |
+
+---
+
+## 6b. `[CB.62.41]` Lo que reemplazó al botón, y las cinco preguntas (2026-12-07)
+
+> *«la interfaz aún me pide "generar en kepler". te pide que todo sea 100 % automático»* — Edgar, 2026-12-07.
+> Eso **firma D6**, que esperaba desde el 2026-12-04.
+
+### Lo medido ese día, 10:01, antes de tocar nada
+
+Los dos motores corren con cada aviso de la conciliación y **los dos escriben cero**:
+
+| trabajo | latido | lo que publicó |
+|---|---|---|
+| `comisiones_kepler_auto` | `ok`, 0 filas | `0/13 escritos` · 9 días `declarado` + 4 apagados por D3 |
+| `comisiones_terminar_finanzas_auto` | `ok`, 0 filas | `0/34 terminados` · «el gasto ya no tiene saldo» / «ya tiene pagos» |
+
+⭐⭐ **Y ése es el argumento entero**: el botón llamaba al mismo `generar()`. Apretarlo habría corrido lo
+mismo, contra los mismos candados, con el mismo resultado — **nada**. No era una capacidad: era una
+promesa falsa, y encima trasladaba a quien mira la pantalla la culpa de que el trabajo no avanzara.
+
+### ⛔ Pero quitar el botón sin más habría dejado algo PEOR
+
+Una pantalla sin una sola acción, que tampoco dice **quién** hace el trabajo, se lee como abandonada.
+Por eso entra el **testigo del motor**: `comisiones-kepler.motor.ts` lee el latido de los dos trabajos y
+la propuesta lo trae en la misma lectura (dos llamadas podrían contradecirse por unos segundos).
+
+⛔⛔ **La nota del motor viaja ENTERA.** `latirCron` marca `ok` cuando el job acepta que cero es
+legítimo, así que un `ok` con cero escritos **no distingue** «no había nada que escribir» de «había 13 y
+ninguno se pudo». Lo único que los separa es esa línea. Recortarla sería afirmar que lo que quedó fuera
+no importaba, y es justo el caso en el que importa todo.
+
+### Las cinco preguntas (skill `diseno` §0b), por escrito
+
+| # | Pregunta | Respuesta |
+|---|---|---|
+| 1 | **¿Qué ve al entrar, y en qué orden?** | Se conserva el orden que Edgar firmó el 2026-12-01: *¿dónde está atorada la comisión?* → el reparto a escala → la lista de trabajo. Lo único que cambia es **el renglón donde estaba el botón**: ahora dice qué espera y **qué hizo el motor la última vez**, con la edad de esa corrida |
+| 2 | **¿Qué NO ve?** | «Generar en Kepler», «Ver cuáles se pueden terminar», «Escribir N en Kepler» y las **dos listas de resultado de un lote** — eran el eco de un clic, y ya no hay clic. ⛔ El porqué de cada día **no se perdió**: vive en la columna «Qué falta», que se llena sola |
+| 3 | **¿Qué accesibilidad necesita?** | El latido con su **edad** (pastilla de frescura) y la nota **completa**, que es lo único que distingue los dos ceros. El estado no va sólo por color: el ícono cambia de forma y el texto dice qué pasó |
+| 4 | **¿Está ligada a otro proceso?** | Sí: la dispara el **aviso de la conciliación**, que depende de que la descarga del banco se suba. Por eso el testigo dice «no ha corrido» y a quién avisar, en vez de callar |
+| 5 | **¿Este proceso la debe ver?** | Sí, Bancos — pero **observando** (D3: *«finanzas ya no se encarga de esto. solo observa»*). Operar ya no le toca, y ahora la pantalla tampoco se lo ofrece |
+
+### ⬜ Lo que esto NO arregla, dicho antes de que alguien lo suponga
+
+**El motor escribe 0 de 13 por causas propias, no por falta de botón.** Retirar los controles hace que la
+pantalla **diga** eso en vez de ofrecer un remedio que no remedia; destrabarlo es otro trabajo:
+
+- **7 días** `declarado` del camino `terminal`: los cierra `[CB.62.46]`, que mide que su marca en Kepler
+  era la misma que la del grupo `deposito` y por eso adoptaban su gasto ya pagado;
+- **2 días** esperando el `GRANT` de Sistemas en los Kepler de la 05 y la 02 (uno lleva **63 intentos**);
+- **4 días** apagados por D3 — ésos están **bien**: son atraso de Finanzas anterior al cambio de manos.
 
 ---
 
@@ -222,7 +273,7 @@ frenarse, y por eso el paso 2 mide siete días antes de seguir.
 | **D3** | ✅ **FIRMADA (Edgar, 2026-12-04)**: «finanzas ya no se encarga de esto. solo observa» — el documento posterior al corte se **escribe y se reporta**, no frena | `[CB.62.38]` · y E6 cambia de dueño |
 | **D4** | **El tope diario: ¿separar por carril o subir el número?** | **Separar.** Subirlo ya se hizo hoy (1 → 20) y la 08 lo rebasó el mismo día: 31 de 20. Subir aplaza; contar por carril quita la causa |
 | **D5** | ⬜ **¿Quién es el dueño y cuál la fecha de cierre de esta fase?** | Sin los dos, la fase cae a ⏸️ sola. **Es de Edgar** |
-| **D6** | ⬜ **¿La escritura de comisiones se RETIRA de la API, o queda apagada detrás de una bandera?** | **Retirarla.** El permiso no se puede quitar (41 usos en 8 controladores); dejar el endpoint vivo detrás de una bandera conserva justo la capacidad que D3 quita, y la bandera se enciende sola el día que alguien tenga prisa. **Es de Edgar: para Finanzas es irreversible sin un despliegue** |
+| **D6** | ✅ **FIRMADA por Edgar el 2026-12-07** (*«la interfaz aún me pide generar en kepler; que todo sea 100 % automático»*) y **hecha** ese día (`[CB.62.41]`, §6b). ¿La escritura de comisiones se RETIRA de la API, o queda apagada detrás de una bandera? | **Retirarla.** El permiso no se puede quitar (41 usos en 8 controladores); dejar el endpoint vivo detrás de una bandera conserva justo la capacidad que D3 quita, y la bandera se enciende sola el día que alguien tenga prisa. **Es de Edgar: para Finanzas es irreversible sin un despliegue** |
 
 ---
 

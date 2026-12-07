@@ -1,4 +1,4 @@
-import type { BloqueComisionPorRevisar, CargoComision, DiaComision, PropuestaComisiones } from '../../bank.service';
+import type { BloqueComisionPorRevisar, CargoComision, DiaComision, LatidoDelMotor, PropuestaComisiones } from '../../bank.service';
 import type { MetricStripItem } from '../../../../shared/components/metric-strip/metric-strip.component';
 
 /**
@@ -78,19 +78,52 @@ export function vistaDeComisiones(p: PropuestaComisiones): VistaComisiones {
 }
 
 /**
- * `[CB.62.4]` La línea bajo el botón «Generar en Kepler».
+ * `[CB.62.41]` **La línea del motor, donde antes estaba el botón.**
  *
- * ⛔ Dice lo que la pantalla SABE, no lo que supone. Desde aquí **no se ve** si los cinco diales del servidor
- * están encendidos (la bandera, el interruptor de la sucursal, la fecha de D3 de la cuenta, los `GRANT`), así que
- * no se afirma ni «apagado» ni «listo para escribir»: las dos serían un rótulo que puede mentir. Si hay días
- * listos, invita y dice qué va a escribir; si no, dice por qué no hay nada que hacer. Quién puede escribir y qué
- * lo frena lo contesta el servidor, día por día, y eso es lo que se pinta debajo.
+ * ⛔⛔ Retirar «Generar en Kepler» (D6, Edgar 2026-12-07: *«que todo sea 100 % automático»*) deja un hueco
+ * peor que el botón si no se llena: una pantalla sin una sola acción, que no dice quién hace el trabajo, se
+ * lee como abandonada — y quien la mire va a suponer que nadie está escribiendo nada. Lo que va en su lugar
+ * no es un rótulo tranquilizador: es **cuándo corrió el motor y qué publicó**.
+ *
+ * ⭐ **La nota del motor viaja ENTERA y no se resume.** `latirCron` marca `ok` cuando el job acepta que cero
+ * es legítimo, así que un `ok` con cero escritos **no distingue** «no había nada» de «había 13 y ninguno se
+ * pudo». Medido en prod el 2026-12-07 10:01: los dos trabajos dicen `ok` con 0 filas y sólo la nota separa
+ * los dos casos. Recortarla acá sería afirmar que lo que quedó fuera no importaba.
  */
-export function notaDeAccion(p: PropuestaComisiones | null, generando: boolean): string {
-  if (generando) return 'Escribiendo en Kepler: no cierres la pantalla.';
-  if (!p?.resumen.listos) return 'No hay días listos: lo demás ya está en Kepler, lo dejó a medias Finanzas o espera a la sucursal.';
-  const n = p.dias.filter((d) => d.estado === 'lista').length;
-  return `Escribe ${n} ${n === 1 ? 'día de venta' : 'días de venta'} en Kepler: su solicitud, su gasto y un pago por cargo del banco.`;
+export type TonoDelMotor = 'vivo' | 'nunca' | 'rojo';
+
+export interface TestigoDelMotor {
+  /** `vivo` corrió y terminó bien · `rojo` corrió y falló · `nunca` no hay latido: NO MEDIDO. */
+  tono: TonoDelMotor;
+  /** La frase corta: qué hizo la última vez. */
+  titulo: string;
+  /** Lo que el motor publicó, completo. `null` si no dejó nota. */
+  nota: string | null;
+  /** Cuándo corrió, en ISO, para la pastilla de edad. `null` si nunca. */
+  ultima: string | null;
+}
+
+/** Cuántas filas escribió, dicho como lo diría una persona. */
+function cuantasEscribio(n: number, unidad: 'dia' | 'gasto'): string {
+  if (n <= 0) return unidad === 'dia' ? 'no escribió ninguno' : 'no terminó ninguno';
+  const q = unidad === 'dia' ? (n === 1 ? 'día' : 'días') : (n === 1 ? 'gasto' : 'gastos');
+  return `escribió ${n} ${q}`;
+}
+
+export function testigoDelMotor(l: LatidoDelMotor | null | undefined, unidad: 'dia' | 'gasto'): TestigoDelMotor {
+  // ⛔ Sin latido NO se dibuja una corrida en cero: «nunca corrió» y «corrió y no escribió» son cosas
+  // distintas, y la segunda es normal mientras la primera significa que nada se va a escribir solo.
+  if (!l?.medido || !l.ultima) {
+    return {
+      tono: 'nunca',
+      titulo: 'El motor no ha corrido: nada se va a escribir solo. Avisa a Sistemas.',
+      nota: null, ultima: null,
+    };
+  }
+  if (!l.ok) {
+    return { tono: 'rojo', titulo: 'La última corrida del motor falló.', nota: l.error ?? l.nota, ultima: l.ultima };
+  }
+  return { tono: 'vivo', titulo: `El motor corrió y ${cuantasEscribio(l.escritos, unidad)}.`, nota: l.nota, ultima: l.ultima };
 }
 
 /**
@@ -478,22 +511,24 @@ export function origenDelEnlace(sucursal: string, fecha: string, origen?: 'depos
 }
 
 /**
- * `[CB.62.11b]` **La acción del montón que estás viendo.** Una sola banda, una sola acción.
+ * `[CB.62.41]` **La banda del montón que estás viendo: qué espera, y qué hizo el motor con eso.**
  *
- * ⛔ No se ponen los dos botones juntos: «escribir los días listos» y «terminar los gastos de Finanzas»
- * escriben cosas distintas en Kepler, y dos acciones que escriben lado a lado es lo que Von Restorff
- * prohíbe — la que importa deja de destacar. Cada una vive en su montón, que es donde está el trabajo
- * que la explica.
+ * ⛔⛔ Hasta el 2026-12-07 esta banda llevaba un BOTÓN. Se retiró, y la razón no es de estilo: el botón
+ * corría el mismo `generar()` que el oyente de la conciliación ya corre con cada descarga del banco.
+ * Medido en prod ese día a las 10:01, con los dos motores encendidos: `0/13 escritos` y `0/34 terminados`.
+ * Apretar habría corrido lo mismo, contra los mismos candados, con el mismo resultado: **nada**. Un
+ * control que no puede cambiar el resultado es un rótulo que miente sobre quién tiene el trabajo.
+ *
+ * Queda, en su lugar, la misma estructura de una banda por montón —`suite` y `finanzas` son trabajos
+ * distintos y tienen motores distintos— pero diciendo, en vez de ofreciendo.
  */
-export interface AccionDelMonton {
-  /** `suite` escribe solicitud + gasto + pagos; `finanzas` sólo los pagos que faltan. */
+export interface BandaDelMonton {
+  /** `suite` = el motor que escribe solicitud + gasto + pagos; `finanzas` = el que paga el gasto ajeno. */
   tipo: 'suite' | 'finanzas';
-  /** La frase de la izquierda: cuánto y sobre qué. */
+  /** La frase de la izquierda: cuánto espera y sobre qué. */
   texto: string;
-  /** El rótulo del botón. Corto, sin explicar. */
-  boton: string;
-  /** `false` cuando no hay nada que hacer: el botón se ve y no se puede apretar. */
-  habilitado: boolean;
+  /** Qué hizo el motor de ESE trabajo la última vez que corrió. */
+  motor: TestigoDelMotor;
 }
 
 /** El importe en pesos para las frases de acción (el `currency` de Angular vive en la plantilla). */
@@ -501,49 +536,30 @@ function pesos(n: number): string {
   return `$${Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function accionDelMonton(p: PropuestaComisiones | null, monton: MontonComisiones): AccionDelMonton | null {
+export function bandaDelMonton(p: PropuestaComisiones | null, monton: MontonComisiones): BandaDelMonton | null {
   if (!p?.medido) return null;
   if (monton === 'suite') {
     const dias = vistaDeComisiones(p).listos.length;
-    return {
-      tipo: 'suite', habilitado: !!p.resumen.listos,
-      texto: `${pesos(p.resumen.monto_listo)} en ${dias} ${dias === 1 ? 'día de venta' : 'días de venta'}, listos para escribir.`,
-      boton: 'Generar en Kepler',
-    };
+    // ⛔ «esperan al motor», no «listos para escribir»: lo segundo invita a apretar algo que ya no existe.
+    const texto = dias
+      ? `${pesos(p.resumen.monto_listo)} en ${dias} ${dias === 1 ? 'día de venta' : 'días de venta'}, esperando al motor.`
+      : 'Ningún día esperando: lo demás ya está en Kepler, lo dejó a medias Finanzas o espera a la sucursal.';
+    return { tipo: 'suite', texto, motor: testigoDelMotor(p.motor?.escribir, 'dia') };
   }
   if (monton === 'finanzas') {
     const dias = vistaDeComisiones(p).medias.length;
-    return {
-      tipo: 'finanzas', habilitado: !!dias,
-      texto: `${dias} ${dias === 1 ? 'gasto que Finanzas capturó' : 'gastos que Finanzas capturó'} y dejó sin pagar.`,
-      boton: 'Ver cuáles se pueden terminar',
-    };
+    const texto = dias
+      ? `${dias} ${dias === 1 ? 'gasto que Finanzas capturó' : 'gastos que Finanzas capturó'} y dejó sin pagar.`
+      : 'Ningún gasto de Finanzas pendiente de pago.';
+    return { tipo: 'finanzas', texto, motor: testigoDelMotor(p.motor?.terminar, 'gasto') };
   }
   return null;
 }
 
-/**
- * `[CB.62.11b]` **El resumen de la corrida en seco, en una frase que no miente.**
- *
- * ⛔ Nunca binario: una corrida que acepta 27 y niega 29 no es «listo» ni «falló». Y el rótulo del botón
- * que escribe lleva el número MEDIDO, no una promesa: quien lo aprieta ya sabe cuántos documentos van.
- */
-export function resumenDelSeco(
-  r: { candidatos: number; resultados: readonly { estado: string; total?: number }[] } | null,
-): string {
-  if (!r) return '';
-  const ok = r.resultados.filter((x) => x.estado === 'en_seco');
-  const no = r.candidatos - ok.length;
-  const monto = ok.reduce((s, x) => s + cent(x.total ?? 0), 0) / 100;
-  if (!ok.length) return `Ninguno de los ${r.candidatos} se puede terminar: cada uno dice su motivo abajo.`;
-  return `${ok.length} de ${r.candidatos} se pueden terminar, por ${pesos(monto)}.` +
-    (no ? ` Los otros ${no} no, y dicen por qué.` : '');
-}
-
-/** Cuántos gastos aceptó la corrida en seco: es lo que va en el rótulo del botón que escribe. */
-export function cuantosSeTerminan(r: { resultados: readonly { estado: string }[] } | null): number {
-  return r ? r.resultados.filter((x) => x.estado === 'en_seco').length : 0;
-}
+/* `[CB.62.41]` ⛔ Acá vivían `resumenDelSeco` y `cuantosSeTerminan`: el resumen de la corrida en seco y el
+ * número que iba en el rótulo del botón que escribía. Se fueron con el botón. La corrida en seco no se
+ * perdió —el ensayo de `ops/prod/ensayo-comisiones-kepler/` la sigue haciendo—, lo que ya no existe es una
+ * pantalla que la ofrezca: Finanzas observa, no opera (D3, Edgar 2026-12-04). */
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────
  * `[CB.62.23]` Filtros de la lista de trabajo (Edgar, 2026-12-03: *«pongamos filtros para mejorar

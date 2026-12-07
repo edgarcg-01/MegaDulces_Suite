@@ -594,11 +594,27 @@ export interface BloqueComisionPorRevisar {
   deposito: { id: string; cuenta: string; banco: string; fecha: string; importe: number };
   cargos: CargoComision[]; motivo: string; espera: boolean;
 }
+/**
+ * `[CB.62.41]` **El latido de UN trabajo del motor que escribe solo.** Espejo de `LatidoDelMotor` en
+ * `libs/finance/.../comisiones-kepler.motor.ts`.
+ *
+ * ⛔ `medido: false` es **nunca corrió** (o no se pudo leer el latido), que NO es lo mismo que «corrió y
+ * no escribió». Y `escritos: 0` con `ok: true` tampoco basta para saber cuál de los dos pasó: eso lo dice
+ * la `nota`, y por eso viaja.
+ */
+export interface LatidoDelMotor {
+  medido: boolean; ultima: string | null; ok: boolean; escritos: number; nota: string | null; error: string | null;
+}
+/** Los dos trabajos del motor: el que escribe los días y el que termina los gastos que capturó Finanzas. */
+export interface MotorDeComisiones { escribir: LatidoDelMotor; terminar: LatidoDelMotor; }
+
 export interface PropuestaComisiones {
   medido: boolean; motivo: string | null; desde: string; hasta: string;
   descarga: { hasta: string | null; subida_en: string | null };
   dias: DiaComision[]; por_revisar: BloqueComisionPorRevisar[]; huerfanos: CargoComision[];
   resumen: { cargos: number; listos: number; ya_en_kepler: number; gasto_capturado_sin_pago: number; esperando_sucursal: number; por_revisar: number; monto_listo: number };
+  /** `[CB.62.41]` Quién hace el trabajo y cuándo lo hizo. Desde que no hay botones, es lo que lo dice. */
+  motor: MotorDeComisiones;
 }
 
 /**
@@ -723,27 +739,18 @@ export class BankService {
     return this.http.post<JobAccepted>(`${this.base}/import`, { file_base64: fileBase64, period, source_file: sourceFile });
   }
 
-  /** [CB.62] Las comisiones de la terminal que irían a Kepler, de los últimos `dias` de la descarga. Sólo lee. */
+  /**
+   * [CB.62] Las comisiones de la terminal que irían a Kepler, de los últimos `dias` de la descarga, **con el
+   * latido del motor que las escribe solo**. Sólo lee.
+   *
+   * ⛔⛔ `[CB.62.41]` (D6, Edgar 2026-12-07: *«que todo sea 100 % automático»*) **Acá había otras dos llamadas
+   * —`generarComisionesKepler` y `terminarComisionesDeFinanzas`— y se retiraron junto con sus endpoints.** No
+   * agregaban nada: corrían lo mismo que el oyente de la conciliación corre con cada descarga del banco.
+   * Medido en prod ese día a las 10:01, con los dos motores vivos: `0/13 escritos` y `0/34 terminados`.
+   * Un botón que corre lo que ya corrió hace minutos no es una capacidad, es una promesa falsa.
+   */
   comisionesKepler(dias?: number): Observable<PropuestaComisiones> {
     return this.http.get<PropuestaComisiones>(`${this.base}/comisiones-kepler${dias ? `?dias=${dias}` : ''}`);
-  }
-
-  /**
-   * `[CB.62.4]` **ESCRIBE en Kepler** los días de comisiones que están listos. ⛔ No se le manda qué escribir,
-   * sólo la ventana: el servidor vuelve a leer la propuesta y a correr sus candados, porque lo que tiene la
-   * pantalla puede llevar minutos y en ese rato Finanzas pudo capturar el día.
-   */
-  generarComisionesKepler(dias?: number): Observable<ResultadoGeneracionComisiones> {
-    return this.http.post<ResultadoGeneracionComisiones>(`${this.base}/comisiones-kepler/generar`, dias ? { dias } : {});
-  }
-
-  /**
-   * `[CB.62.11b]` Termina en Kepler los gastos que capturó **Finanzas**: sólo los pagos que faltan, nunca el gasto.
-   * ⛔ Con `dryRun` decide y no escribe — es el canario, y no necesita el dial encendido.
-   */
-  terminarComisionesDeFinanzas(opts: { dryRun?: boolean; solo?: readonly string[] } = {}): Observable<ResultadoTerminarFinanzas> {
-    return this.http.post<ResultadoTerminarFinanzas>(`${this.base}/comisiones-kepler/terminar-finanzas`,
-      { ...(opts.dryRun ? { dry_run: true } : {}), ...(opts.solo?.length ? { solo: [...opts.solo] } : {}) });
   }
 
   // ── CB.58/CB.59 La descarga del banco ──
