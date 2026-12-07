@@ -10,7 +10,7 @@
 | 91 | 98 | 15 | Tracker de Progreso |
 | 99 | 199 | 288 | 📊 Estado global de fases |
 | 200 | 226 | 1 | 🚦 Estado por item (granular) |
-| 227 | 5007 | 1150 | 🎯 EN PROGRESO |
+| 227 | 5007 | 1151 | 🎯 EN PROGRESO |
 | 5024 | 5061 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
 | 5062 | 5095 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
 | 5096 | 5180 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
@@ -233,7 +233,7 @@ Y se actualiza el símbolo al avanzar:
 - [ ] **[EA.1.2]** ⬜ Capturas de nivel A de las cinco superficies con el arnés `e2e/inventario-fisico` (bundle de producción, API simulada, ninguna escritura posible), por estado y dispositivo, con su control.
 - [ ] **[EA.1.3]** ⬜ Fichas y veredictos de las cinco superficies; Edgar firma una tabla por superficie (D3).
 - [ ] **[EA.1.4]** ⬜ Hoja de observación del simulacro, un renglón por apartado: ¿lo miró?, ¿lo entendió sin preguntar?, ¿se equivocó por él?
-- [ ] **[EA.1.5]** 🔨 2026-12-07 Los 🔴 aceptados, arreglados y re-capturados. Edgar firmó D2 (a) y D7 el 2026-12-06. **EA-C1**: «Abrir folio» ya no trae método elegido; un total no se abre sin elegir 13+13 o dos vueltas. **EA-C2**: el acta del panel dice qué la detiene por código de anaquel y nombre de persona, en orden, y una lista de más de seis dice cuántos son; el cierre sigue leyendo el acta del modelo sin tocarla. Cada uno con su prueba en rojo antes y verde después; la de EA-C2 corre contra una base real y se puso en rojo al quitar el cableado. **En prod desde el 2026-12-07** (`/api/health` sirve `9da07e9e5`; el arranque de la API pasó en el CI y el bundle servido trae el texto nuevo de «Abrir folio»). Falta la re-captura de nivel A. **Sin validación visual.**
+- [x] **[EA.1.5]** ✅ 2026-12-07 Los 🔴 aceptados, arreglados y re-capturados. Edgar firmó D2 (a) y D7 el 2026-12-06. **EA-C1**: «Abrir folio» ya no trae método elegido; un total no se abre sin elegir 13+13 o dos vueltas. **EA-C2**: el acta del panel dice qué la detiene por código de anaquel y nombre de persona, en orden, y una lista de más de seis dice cuántos son; el cierre sigue leyendo el acta del modelo sin tocarla. Cada uno con su prueba en rojo antes y verde después; la de EA-C2 corre contra una base real y se puso en rojo al quitar el cableado. **En prod desde el 2026-12-07** (`/api/health` sirve `9da07e9e5`; el arranque de la API pasó en el CI y el bundle servido trae el texto nuevo de «Abrir folio»). Re-capturados a 390 px con `e2e/inventario-fisico/ea-rojos.e2e.ts` (bundle de producción, API simulada, ninguna escritura): «Abrir folio» muestra «Elige el método» vacío, y el acta se lee por anaquel y nombre, sin identificadores y sin desborde horizontal. ⚠️ Visto en un navegador de escritorio emulando un teléfono, no en un teléfono real. Hallazgo nuevo 🟠 EA-C11: en el teléfono el veredicto del acta empieza a 391 px de 844; va después del simulacro (D2).
 
 ### Fase ICR — Inventario físico total con cuadre a cero · abierta por Edgar el 2026-11-27 · **plan reemplazado el 2026-12-01** · ⚠️ **sin dueño ni fecha de cierre comprometida** · plan en [`FASE_ICR_PLAN_CUADRE_A_CERO`](FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md) (el anterior, [`FASE_ICR`](FASES/FASE_ICR_INVENTARIO_POR_RECORRIDO.md), queda como historia)
 

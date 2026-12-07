@@ -129,6 +129,7 @@ pregunta con dirección.
 | EA-C8 | S4 «Asignar» | Quien queda a la vez como contador y como recontador se entera **al guardar**, en un aviso que desaparece | 🟠 | En el código |
 | EA-C9 | S5 «Mi trabajo» | El aviso del 13+13 no tiene estado de error: si la consulta falla, no se pinta nada y quien recuenta no encuentra la entrada | 🟠 | En el código |
 | EA-C10 | S2 «Recontar» | Ningún término del oficio tiene definición a la mano (la pantalla no tiene ayuda); los mensajes del servidor que pinta tal cual mencionan «regla 5», «regla 6» y «teórico» | 🟠 | En el código |
+| EA-C11 | S3 Panel | **Medido a 390 px** (nivel A, bundle de producción, estado simulado): el veredicto del acta —el nivel 0, la respuesta a «¿qué detiene el acta?»— empieza a 391 px de 844, y el acta a 738. Antes van las migas, las pestañas de la sección, el encabezado y la fila de acciones: el marco se come casi media pantalla del teléfono | 🟠: lo primario no está arriba; no engaña, pero hace bajar a buscarlo | Sí, medido con `ea-rojos.e2e.ts` |
 
 ⛔ **Lo que la fuente no puede decir**, y decide el resto: qué cabe en la primera vista de cada dispositivo, qué pesa
 más a la vista, el contraste de lo pintado, y si la gente entiende. Eso es EA.1.2 y el simulacro.
@@ -185,7 +186,7 @@ Toda la fase es C3. Lo que una ficha encuentre en C0–C2 se pasa a la fase due�
 | EA.1.2 | Capturas de nivel A de S1–S5 (Playwright, API simulada), con su control | ⬜ | capturas por superficie × estado × dispositivo |
 | EA.1.3 | Fichas y veredictos de S1–S5 | ⬜ | una tabla por superficie, firmada por Edgar |
 | EA.1.4 | Hoja de observación del simulacro | ⬜ | impresa el lunes |
-| EA.1.5 | Los 🔴 aceptados, arreglados y re-capturados | 🔨 | EA-C1 y EA-C2 arreglados en código, cada uno con su prueba en rojo antes y verde después, y la prueba negativa del cableado de EA-C2 contra una base real. En prod desde el 2026-12-07 (`/api/health` sirve `9da07e9e5`). Falta la re-captura de nivel A |
+| EA.1.5 | Los 🔴 aceptados, arreglados y re-capturados | ✅ | EA-C1 y EA-C2 arreglados en código, cada uno con su prueba en rojo antes y verde después, y la prueba negativa del cableado de EA-C2 contra una base real. En prod desde el 2026-12-07 (`/api/health` sirve `9da07e9e5`). Re-capturados a 390 px con `e2e/inventario-fisico/ea-rojos.e2e.ts` (navegador de escritorio emulando teléfono, no un teléfono real) |
 
 ---
 
@@ -219,3 +220,4 @@ Toda la fase es C3. Lo que una ficha encuentre en C0–C2 se pasa a la fase due�
 | 2026-12-06 | Edgar firma D2 (a) y D7 (nace vacío), y da el dato de D6: el 97 % usa teléfono | Edgar |
 | 2026-12-07 | EA-C1 y EA-C2 arreglados en código con sus pruebas. **Sin validación visual**: la re-captura de nivel A queda pendiente | Claude |
 | 2026-12-07 | EA-C1 y EA-C2 en prod: soltado `9da07e9e5`, sin migraciones; `/api/health` lo sirve y el bundle trae «Elige el método» | Claude |
+| 2026-12-07 | Re-captura de nivel A a 390 px de los dos 🔴: correctos. Sale EA-C11 (🟠, el veredicto del panel empieza a media pantalla del teléfono), para después del simulacro | Claude |
