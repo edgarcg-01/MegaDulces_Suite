@@ -2,7 +2,7 @@ import { ConflictException, Injectable, Logger, UnauthorizedException } from '@n
 import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import type {
-  PresaleKeplerTicketLine, PresaleKeplerTicketPreview, PresaleKeplerTicketResponse, PresaleLinkBlock,
+  PresaleKeplerTicketLine, PresaleKeplerTicketPreview, PresaleKeplerTicketRequest, PresaleKeplerTicketResponse, PresaleLinkBlock,
 } from '@megadulces/contracts';
 
 import { relojMx } from '../../warehouse-orders/warehouse-orders.engine';
@@ -10,6 +10,7 @@ import { PresaleControlService } from '../presale-control.service';
 import { KeplerTicketPreventaSinkAdapter } from './kepler-ticket-preventa-sink.adapter';
 import type { LineaPedidoTicket } from './ticket-kepler.armador';
 import { CAJA_RUTA_V1, motivosParaCobrar, type EstadoParaCobrar } from './ticket-kepler.compuerta';
+import { aplicarPesos, esGranel, leerPesos } from './ticket-kepler.peso';
 
 /**
  * `[MCP.40.2.2]` — **Cobrar la preventa en Kepler, desde Revisión de pedidos.** Anexo TK, D2/D8/D14; ADR-132.
@@ -40,7 +41,10 @@ interface Reunido {
   cliente: string | null;
   vendedor: string | null;
   revisadoEn: string | null;
-  lineas: (LineaPedidoTicket & { descripcion: string | null })[];
+  /** `id` = `order_lines.id`; `cantidadPedida` sólo en el granel ya pesado (`[MCP.40.3.1b]`). */
+  lineas: (LineaPedidoTicket & { id: string; descripcion: string | null; cantidadPedida?: number })[];
+  /** Lo que no se entendió o no se aceptó de los pesos capturados: frena, no se ignora. */
+  motivosPeso: string[];
   descuentoCanasta: number;
   interruptor: EstadoParaCobrar['interruptor'];
   escritosHoy: number;
@@ -59,7 +63,7 @@ export class TicketKeplerService {
   ) {}
 
   /** Lo que la Suite sabe del pedido, con el candado del pedido puesto (lo toma `pedidoParaCobrar`). */
-  private async reunir(trx: Knex.Transaction, orderId: string, query: Record<string, unknown> | undefined): Promise<Reunido> {
+  private async reunir(trx: Knex.Transaction, orderId: string, query: Record<string, unknown> | undefined, pesosCrudos?: unknown): Promise<Reunido> {
     const tenantId = this.tenantCtx.requireTenantId();
     const hoy = relojMx(new Date()).fecha;
     const { fila, bloqueo, ligado } = await this.mesa.pedidoParaCobrar(trx, orderId, query);
@@ -73,12 +77,12 @@ export class TicketKeplerService {
          LEFT JOIN trade.catalogs c ON c.tenant_id = o.tenant_id AND c.id = u.route_id
         WHERE o.id = ?`, [orderId])).rows[0] ?? {};
     const lineas = (await trx.raw(
-      `SELECT btrim(p.sku) AS sku, p.nombre AS descripcion, ol.quantity::float8 AS cantidad, nullif(btrim(ol.qty_unit), '') AS presentacion,
+      `SELECT ol.id::text AS id, btrim(p.sku) AS sku, p.nombre AS descripcion, ol.quantity::float8 AS cantidad, nullif(btrim(ol.qty_unit), '') AS presentacion,
               ol.qty_factor::float8 AS factor, ol.line_total::float8 AS importe
          FROM commercial.order_lines ol
          LEFT JOIN catalog.products p ON p.id = ol.product_id
         WHERE ol.order_id = ? AND ol.quantity > 0
-        ORDER BY ol.line_number`, [orderId])).rows as Array<{ sku: string; descripcion: string | null; cantidad: number; presentacion: string | null; factor: number | null; importe: number }>;
+        ORDER BY ol.line_number`, [orderId])).rows as Array<{ id: string; sku: string; descripcion: string | null; cantidad: number; presentacion: string | null; factor: number | null; importe: number }>;
     const sw = sucursal ? (await trx.raw(
       `SELECT encendida, tope_dia FROM commercial.kepler_push_switch WHERE tenant_id = ? AND sucursal = ? AND tipo = ?`,
       [tenantId, sucursal, TIPO_INTERRUPTOR])).rows[0] as { encendida: boolean; tope_dia: number | null } | undefined : undefined;
@@ -86,16 +90,20 @@ export class TicketKeplerService {
       `SELECT count(*)::int AS n FROM commercial.order_kepler_documents
         WHERE tenant_id = ? AND sucursal = ? AND link_source = 'suite'
           AND (linked_at AT TIME ZONE 'America/Mexico_City')::date = ?::date`, [tenantId, sucursal, hoy])).rows[0].n) : 0;
+    // [MCP.40.3.1b] D10: el granel se cobra por lo que pesó, al precio por kg del pedido (D3).
+    const capturado = leerPesos(pesosCrudos);
+    const pesado = aplicarPesos(lineas.map((l) => ({
+      id: t(l.id), sku: t(l.sku), descripcion: l.descripcion, cantidad: Number(l.cantidad), presentacion: l.presentacion,
+      factor: l.factor == null ? null : Number(l.factor), importe: Number(l.importe),
+    })), capturado.pesos);
     return {
       fila, bloqueo, ligado, sucursal,
+      motivosPeso: [...capturado.motivos, ...pesado.motivos],
       caja: CAJA_RUTA_V1[sucursal] ?? null,
       cliente: clave || null,
       vendedor: extra.vendedor && t(extra.ruta_sucursal) === sucursal ? t(extra.vendedor) : null,
       revisadoEn: extra.revisado ?? null,
-      lineas: lineas.map((l) => ({
-        sku: t(l.sku), descripcion: l.descripcion, cantidad: Number(l.cantidad), presentacion: l.presentacion,
-        factor: l.factor == null ? null : Number(l.factor), importe: Number(l.importe),
-      })),
+      lineas: pesado.lineas,
       descuentoCanasta: Number(extra.canasta ?? 0),
       interruptor: sw ? { encendida: !!sw.encendida, tope: sw.tope_dia == null ? null : Number(sw.tope_dia), escritosHoy } : null,
       escritosHoy,
@@ -112,6 +120,7 @@ export class TicketKeplerService {
     const sinSku = r.lineas.filter((l) => !l.sku).length;
     if (sinSku) motivos.push(`${sinSku} renglón(es) sin clave de producto`);
     if (!r.lineas.length) motivos.push('El pedido no tiene renglones con cantidad');
+    motivos.push(...r.motivosPeso);
     const kepler = r.caja == null ? null : await this.kepler.estadoParaCobrar(r.sucursal, r.caja, t(r.fila['code']));
     if (r.caja != null && !kepler) motivos.push(`No se pudo preguntar a Kepler (${r.sucursal}) por la caja ${r.caja}: intenta de nuevo`);
     const estado: EstadoParaCobrar = {
@@ -127,8 +136,8 @@ export class TicketKeplerService {
         abiertaEl: kepler?.caja?.abiertaEl ?? null,
       },
       hoy: r.hoy,
-      // D10: el kg suelto se confirma en la pantalla (C3); hasta entonces se dice aquí y el armador lo frena.
-      granelSinPeso: r.lineas.filter((l) => (l.presentacion ?? '').toUpperCase() === 'KG' && (l.factor ?? 1) === 1 && !l.pesoConfirmado).map((l) => l.sku),
+      // D10: el kg suelto se pesa y se captura en «Cobrar en Kepler»; sin su peso se dice aquí y el armador lo frena.
+      granelSinPeso: r.lineas.filter((l) => esGranel(l) && !l.pesoConfirmado).map((l) => l.sku),
       interruptor: r.interruptor,
       configuracion: r.sucursal ? this.kepler.configuracion(r.sucursal) : { encendida: false, motivos: ['El pedido no tiene sucursal de Kepler'] },
     };
@@ -141,10 +150,12 @@ export class TicketKeplerService {
   }
 
   async vistaPrevia(orderId: string, query: Record<string, unknown> | undefined): Promise<PresaleKeplerTicketPreview> {
-    const r = await this.tk.run((trx) => this.reunir(trx, orderId, query));
+    // [MCP.40.3.1b] La vista previa lleva los pesos en `?weights=<renglón>:<kg>,…` y devuelve el importe ya recalculado.
+    const r = await this.tk.run((trx) => this.reunir(trx, orderId, query, query?.['weights']));
     const e = await this.evaluar(r);
     const lines: PresaleKeplerTicketLine[] = r.lineas.map((l) => ({
-      sku: l.sku, description: l.descripcion, quantity: l.cantidad, unit: l.presentacion, unit_factor: l.factor, amount_with_taxes: l.importe,
+      line_id: l.id, sku: l.sku, description: l.descripcion, quantity: l.cantidad, unit: l.presentacion, unit_factor: l.factor,
+      amount_with_taxes: l.importe, needs_weight: esGranel(l), ordered_quantity: l.cantidadPedida ?? null,
     }));
     return {
       order_id: orderId,
@@ -160,10 +171,10 @@ export class TicketKeplerService {
     };
   }
 
-  async cobrar(orderId: string, query: Record<string, unknown> | undefined): Promise<PresaleKeplerTicketResponse> {
+  async cobrar(orderId: string, query: Record<string, unknown> | undefined, body?: PresaleKeplerTicketRequest): Promise<PresaleKeplerTicketResponse> {
     const userId = this.tenantCtx.get()?.userId || null;
     if (!userId) throw new UnauthorizedException('Sin usuario en la sesión: cobrar en Kepler necesita autor.');
-    const r = await this.tk.run((trx) => this.reunir(trx, orderId, query));
+    const r = await this.tk.run((trx) => this.reunir(trx, orderId, query, body?.weights));
     const e = await this.evaluar(r);
 
     // Kepler ya tiene el ticket de este pedido y la Suite no lo ligó: se liga, no se escribe otro (D8).
@@ -190,7 +201,8 @@ export class TicketKeplerService {
       return { status: 'ya_estaba', order_id: orderId, folio_digital: w.folioDigital };
     }
     await this.ligarLoDeKepler(orderId, query, w.kepler.folioDigital, userId, t(r.fila['code']));
-    this.logger.log(`[MCP.40] ${t(r.fila['code'])}: ${w.kepler.folioDigital} + UD1201-${w.kepler.factura} escritos y ligados por ${userId}`);
+    const pesados = r.lineas.filter((l) => l.cantidadPedida != null).map((l) => `${l.sku} ${l.cantidadPedida}→${l.cantidad} kg`);
+    this.logger.log(`[MCP.40] ${t(r.fila['code'])}: ${w.kepler.folioDigital} + UD1201-${w.kepler.factura} escritos y ligados por ${userId}${pesados.length ? ` · granel pesado: ${pesados.join(', ')}` : ''}`);
     return {
       status: 'escrito', order_id: orderId, folio_digital: w.kepler.folioDigital, invoice: `UD1201-${w.kepler.factura}`,
       total_with_taxes: w.kepler.total, journal_entry: w.kepler.poliza, journal_table: w.kepler.tablaPoliza,

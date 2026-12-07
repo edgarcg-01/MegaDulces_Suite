@@ -1,7 +1,7 @@
-import { Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequireAuthGuard, RequirePermissions, RolesGuard, SinGodMode } from '@megadulces/platform-core';
-import type { PresaleKeplerTicketPreview, PresaleKeplerTicketResponse } from '@megadulces/contracts';
+import type { PresaleKeplerTicketPreview, PresaleKeplerTicketRequest, PresaleKeplerTicketResponse } from '@megadulces/contracts';
 
 import { TicketKeplerService } from './ticket-kepler.service';
 
@@ -37,7 +37,10 @@ export class PresaleKeplerTicketController {
     summary:
       '[MCP.40] Escribe en Kepler el ticket de caja del pedido de preventa revisado y su factura no fiscal, en una transacción, y lo liga al pedido. Idempotente por la marca del pedido. Sin la compuerta (caja abierta hoy, revisión, interruptor, tope…) no escribe y devuelve los motivos.',
   })
-  cobrar(@Param('id') id: string, @Query() query: Record<string, unknown>): Promise<PresaleKeplerTicketResponse> {
-    return this.svc.cobrar(id, query);
+  cobrar(
+    @Param('id') id: string, @Query() query: Record<string, unknown>, @Body() body: Record<string, unknown>,
+  ): Promise<PresaleKeplerTicketResponse> {
+    // [MCP.40.3.1b] El cuerpo trae el peso real del granel (`weights`); sin granel va vacío.
+    return this.svc.cobrar(id, query, { weights: body?.['weights'] as PresaleKeplerTicketRequest['weights'] });
   }
 }
