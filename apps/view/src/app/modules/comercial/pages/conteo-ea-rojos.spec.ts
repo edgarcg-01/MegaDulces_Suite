@@ -105,7 +105,9 @@ describe('[EA.1.5] (EA-C3) «No tienes folios» sólo con la respuesta en la man
     expect(fallo).toBeGreaterThan(cargando);
     expect(vacio, '«No tienes folios» se pinta antes de saber').toBeGreaterThan(fallo);
     expect(p).toContain('Buscando tus folios…');
-    expect(p).toContain('No contesta el servidor. Revisa la señal.');
+    // [EA.1.8] (R1) Sin señal al reabrir: dice que lo anotado sigue en el teléfono y qué hacer.
+    expect(p).toContain('Sin señal. Lo que anotaste sigue guardado en este teléfono. Acércate a donde haya señal y toca «Reintentar».');
+    expect(p).not.toContain('No contesta el servidor. Revisa la señal.');
     expect(p).toContain('(click)="reintentarFolios()"');
     const carga = metodoDe(CONTEO, '  private loadFolios() {', '  onFolioChange() {');
     expect(carga).toContain("this.foliosEstado.set('cargando');");

@@ -184,7 +184,7 @@ interface CandidatoDeBusqueda {
         <div class="ic-empty" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i><p>Buscando tus folios…</p></div>
       } @else if (foliosEstado() === 'fallo') {
         <!-- [EA.1.5] (EA-C3) Una lista que no llegó no es una lista vacía: se dice y se reintenta. -->
-        <div class="ic-empty" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i><p>No contesta el servidor. Revisa la señal.</p>
+        <div class="ic-empty" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i><p>Sin señal. Lo que anotaste sigue guardado en este teléfono. Acércate a donde haya señal y toca «Reintentar».</p>
           <button pButton type="button" severity="secondary" (click)="reintentarFolios()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
         </div>
       } @else if (!folios().length) {
