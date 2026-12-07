@@ -1865,6 +1865,14 @@ export class ComercialService {
     return this.http.post<{ ok: boolean; role: string; count: number }>(`${this.base}/inventory/counts/${countId}/assignments`, { role, user_ids: userIds });
   }
 
+  /** `[ICR.PB.2]` Reserva tipos de ubicación a un contador del folio (la lista completa; `[]` la quita). */
+  inventorySetReservation(countId: string, userId: string, classes: string[]) {
+    return this.http.post<{ ok: true; user_id: string; reserved_classes: string[] | null }>(
+      `${this.base}/inventory/counts/${countId}/assignments/reservation`,
+      { user_id: userId, classes },
+    );
+  }
+
   // Supervisor / reconciliador
   inventorySupervisorProgress(countId: string) {
     return this.http.get<InventorySupervisorProgress>(`${this.base}/inventory/counts/${countId}/progress`);
@@ -4082,6 +4090,8 @@ export interface InventoryAssignment {
   assignment_role: 'counter' | 'supervisor' | 'recounter';
   username: string | null;
   nombre: string | null;
+  /** `[ICR.PB.2]` Tipos de ubicación reservados a este contador (`bodega`…). null = sin reserva o sin la migración. */
+  reserved_classes?: string[] | null;
 }
 
 export interface InventoryCounterProgress {

@@ -17,9 +17,10 @@ import { MessageService } from 'primeng/api';
 import { ComercialService, InventoryCount, Warehouse, AssignableUser, AbcSummary, AnaquelParaPrueba, MAX_ANAQUELES_PRUEBA } from '../comercial.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
-import { EMPTY, concat, forkJoin, of } from 'rxjs';
+import { EMPTY, Observable, concat, forkJoin, of } from 'rxjs';
 import { toArray } from 'rxjs/operators';
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
+import { cambiosDeReserva, reservadosDeBodega, reservaVigente, reservasPorPersona, textoDeReserva } from './reserva-de-bodega';
 
 /**
  * Los estados en que un folio todavía ocupa su almacén. `open` y `ready_to_reconcile`
@@ -412,6 +413,18 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
             <small>Cualquier persona activa puede contar este folio: quien quede asignado entra
               aunque su puesto no cuente inventarios, y deja de entrar cuando el folio cierra.</small>
+
+            <!-- [ICR.PB.2] La bodega reservada: de los contadores, quiénes cuentan la bodega. -->
+            @if (asignarFolio()?.type === 'full') {
+              <label for="in-bodega">Bodega reservada para</label>
+              <p-multiselect inputId="in-bodega" [options]="bodegaOpts()" [ngModel]="bodegaVigente()" (ngModelChange)="selBodega.set($event)"
+                             optionLabel="label" optionValue="value"
+                             [placeholder]="selCounters().length ? 'Cualquier contador' : 'Primero elige contadores'"
+                             [disabled]="!selCounters().length" display="chip"
+                             styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
+                             [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
+              <small>{{ textoDeReserva(bodegaVigente().length) }}</small>
+            }
 
             <label>Supervisores responsables</label>
             <p-multiselect [options]="supervisorOpts()" [(ngModel)]="selSupervisors" optionLabel="label" optionValue="value"
@@ -862,6 +875,20 @@ export class ComercialInventorySessionsComponent {
     agruparContadores(this.counterUsers(), this.almacenDelContexto(), this.asignarFolio()?.folio ?? null),
   );
 
+  /** `[ICR.PB.2]` Quiénes de los contadores elegidos tienen la bodega reservada. */
+  selBodega = signal<string[]>([]);
+  private bodegaBase: string[] = [];
+  private reservasPrevias = new Map<string, string[]>();
+  readonly textoDeReserva = textoDeReserva;
+  /** Lo elegido que sigue en «Contadores»: quitar a alguien de contadores le quita la bodega. */
+  readonly bodegaVigente = computed(() => reservaVigente(this.selBodega(), this.selCounters()));
+  /** Las opciones de la bodega son los contadores elegidos, con la misma etiqueta que en «Contadores». */
+  readonly bodegaOpts = computed(() => {
+    const etiqueta = new Map<string, string>();
+    for (const g of this.counterGroups()) for (const it of g.items) etiqueta.set(it.value, it.label);
+    return this.selCounters().map((u) => ({ label: etiqueta.get(u) ?? u, value: u }));
+  });
+
   supervisorOpts = computed(() =>
     this.supervisorUsers().map((u) => ({ label: etiquetaDeAsignable(u), value: u.id })),
   );
@@ -906,6 +933,9 @@ export class ComercialInventorySessionsComponent {
     this.selCounters.set([]);
     this.selSupervisors.set([]);
     this.selRecounters.set([]);
+    this.selBodega.set([]);
+    this.bodegaBase = [];
+    this.reservasPrevias = new Map();
     this.asignarBase = { contadores: [], supervisores: [], recontadores: [] };
     this.confirmarDescarteAsignar.set(false);
     this.asignarCargando.set(true);
@@ -932,6 +962,10 @@ export class ComercialInventorySessionsComponent {
           this.selCounters.set(asignados.filter((a) => a.assignment_role === 'counter').map((a) => a.user_id));
           this.selSupervisors.set(asignados.filter((a) => a.assignment_role === 'supervisor').map((a) => a.user_id));
           this.selRecounters.set(asignados.filter((a) => a.assignment_role === 'recounter').map((a) => a.user_id));
+          // [ICR.PB.2] La reserva de bodega que ya existía.
+          this.bodegaBase = reservadosDeBodega(asignados);
+          this.reservasPrevias = reservasPorPersona(asignados);
+          this.selBodega.set([...this.bodegaBase]);
           // [ICR.UI.S] Lo que había al abrir: contra eso se pregunta «¿Descartar los cambios?».
           this.asignarBase = { contadores: [...this.selCounters()], supervisores: [...this.selSupervisors()], recontadores: [...this.selRecounters()] };
           this.asignarCargando.set(false);
@@ -977,7 +1011,9 @@ export class ComercialInventorySessionsComponent {
   /** `[ICR.UI.S]` X, Esc o Cancelar en «Asignar»: con cambios sin guardar pregunta; con la pregunta a la vista, la retira. */
   pedirCerrarAsignar(): void {
     if (this.confirmarDescarteAsignar()) { this.confirmarDescarteAsignar.set(false); return; }
-    const cambios = !this.asignarCargando() && hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors(), recontadores: this.selRecounters() });
+    const cambios = !this.asignarCargando() && (
+      hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors(), recontadores: this.selRecounters() })
+      || cambiosDeReserva(this.bodegaBase, this.selBodega(), this.selCounters(), this.reservasPrevias).length > 0);
     if (cambios) this.confirmarDescarteAsignar.set(true);
     else this.asignarVisible.set(false);
   }
@@ -987,6 +1023,7 @@ export class ComercialInventorySessionsComponent {
     this.selCounters.set([...this.asignarBase.contadores]);
     this.selSupervisors.set([...this.asignarBase.supervisores]);
     this.selRecounters.set([...this.asignarBase.recontadores]);
+    this.selBodega.set([...this.bodegaBase]);
     this.asignarVisible.set(false);
   }
 
@@ -1016,7 +1053,13 @@ export class ComercialInventorySessionsComponent {
           this.svc.inventorySetAssignments(c.id, 'recounter', this.selRecounters()),
         ).pipe(toArray())
       : equipo;
-    pasos
+    // ⭐ `[ICR.PB.2]` La bodega se reserva DESPUÉS de guardar contadores: sólo un contador del folio puede tenerla.
+    const reservas = cambiosDeReserva(this.bodegaBase, this.selBodega(), this.selCounters(), this.reservasPrevias);
+    const conReservas: Observable<unknown> = reservas.length
+      ? concat(pasos, ...reservas.map((r) => this.svc.inventorySetReservation(c.id, r.user_id, r.classes))).pipe(toArray())
+      : pasos;
+    const enBodega = this.bodegaVigente().length;
+    conReservas
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
@@ -1025,7 +1068,7 @@ export class ComercialInventorySessionsComponent {
           this.toast.add({
             severity: 'success',
             summary: `Folio ${c.folio}`,
-            detail: `${this.selCounters().length} contador(es), ${this.selSupervisors().length} supervisor(es)${trece ? `, ${this.selRecounters().length} recontador(es)` : ''}`,
+            detail: `${this.selCounters().length} contador(es), ${this.selSupervisors().length} supervisor(es)${trece ? `, ${this.selRecounters().length} recontador(es)` : ''}${enBodega ? `, bodega reservada a ${enBodega}` : ''}`,
           });
         },
         error: (e) => {

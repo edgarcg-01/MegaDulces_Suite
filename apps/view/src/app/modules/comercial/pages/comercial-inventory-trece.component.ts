@@ -3,7 +3,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import { interval } from 'rxjs';
+import { concat, interval } from 'rxjs';
+import { toArray } from 'rxjs/operators';
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -13,7 +14,9 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { AuthService } from '../../../core/services/auth.service';
-import { ComercialService, type BuscadorProducto, type InventoryRackBoard } from '../comercial.service';
+import { ComercialService, type BuscadorProducto, type InventoryAssignment, type InventoryRackBoard } from '../comercial.service';
+import { Permission } from '../../../core/constants/permissions';
+import { quitarLaBodega, reservadosDeBodega } from './reserva-de-bodega';
 import { TreceMasTreceApi, type Estado13, type Teorico13 } from '../components/trece-mas-trece.api';
 import { textoDeError } from './recuento-13.logic';
 import {
@@ -149,11 +152,21 @@ import {
                 <ul class="t13-lista">
                   @for (c of contadores(); track c.user_id) {
                     <li>
-                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City') : 'contando' }}</span>
+                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City') : 'contando' }}@if (c.bodega) { · cuenta la bodega }</span>
                       @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
                     </li>
                   } @empty { <li class="t13-nada">Sin contadores asignados.</li> }
                 </ul>
+                <!-- [ICR.PB.2] La bodega reservada: quién la tiene, y soltarla si se atrasa. -->
+                @if (bodega().length) {
+                  <p class="t13-gris">La bodega está reservada a {{ bodega().length === 1 ? 'una persona' : bodega().length + ' personas' }}: nadie más recibe sus anaqueles.</p>
+                  @if (puedeQuitarReserva()) {
+                    <p-button label="Quitar reserva" size="small" [outlined]="true" severity="secondary" [loading]="quitandoReserva()" (onClick)="quitarReserva()" />
+                    <p class="t13-gris">Quien ya terminó no vuelve a recibir anaqueles.</p>
+                  }
+                } @else if (asignadosFalla()) {
+                  <p class="t13-gris">No se pudo leer si la bodega está reservada.</p>
+                }
               </div>
               <div>
                 <h3 class="t13-h3">Recontadores de fuera · {{ e.recontadores.length }}</h3>
@@ -323,6 +336,14 @@ export class ComercialInventoryTreceComponent {
   readonly tablero = signal<InventoryRackBoard | null>(null);
   readonly tableroFalla = signal(false);
   readonly soltando = signal<string | null>(null);
+  /** `[ICR.PB.2]` Los asignados con su reserva; null = no se pudo leer (no se afirma «sin reserva»). */
+  readonly asignados = signal<InventoryAssignment[] | null>(null);
+  readonly asignadosFalla = signal(false);
+  readonly quitandoReserva = signal(false);
+  readonly bodega = computed(() => reservadosDeBodega(this.asignados() ?? []));
+  readonly puedeQuitarReserva = computed(
+    () => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_ASIGNAR] === true && ['counting', 'review'].includes(this.estado()?.folio.status ?? ''),
+  );
   /** La hora con la que se calcula «hace N minutos»; se mueve con cada lectura, no con un reloj propio. */
   private readonly ahora = signal(Date.now());
 
@@ -363,6 +384,7 @@ export class ComercialInventoryTreceComponent {
         nombre: c.nombre || 'Sin nombre',
         termino: c.termino,
         muestra: v ? { ronda: v.ronda, texto: nombreDeVeredicto(v.veredicto) + (v.errores ? ` (${v.errores} con error)` : '') } : null,
+        bodega: this.bodega().includes(c.user_id),
       };
     });
   });
@@ -416,6 +438,14 @@ export class ComercialInventoryTreceComponent {
           this.error.set(e?.status === 403 ? 'No tienes permiso para supervisar este folio.' : e?.status === 404 ? 'Ese folio no existe.' : e?.error?.code === 'NO_ES_13_13' ? 'Este folio no es un inventario 13+13.' : textoDeError(e));
         },
       });
+    // `[ICR.PB.2]` Best-effort: si falla, el panel sigue; lo que no hace es afirmar que no hay reserva.
+    this.svc
+      .inventoryListAssignments(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (a) => { this.asignados.set(a); this.asignadosFalla.set(false); },
+        error: () => { this.asignados.set(null); this.asignadosFalla.set(true); },
+      });
     this.svc
       .rackBoard(this.countId)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -437,6 +467,27 @@ export class ComercialInventoryTreceComponent {
 
   irARecontar(): void {
     this.router.navigate(['/almacen/inventory/recuento'], { queryParams: { folio: this.countId } });
+  }
+
+  /** `[ICR.PB.2]` Suelta la bodega: a quien la tenía se le quita `bodega` y conserva lo demás que tuviera reservado. */
+  quitarReserva(): void {
+    const cambios = quitarLaBodega(this.asignados() ?? []);
+    if (!cambios.length || this.quitandoReserva()) return;
+    this.quitandoReserva.set(true);
+    concat(...cambios.map((r) => this.svc.inventorySetReservation(this.countId, r.user_id, r.classes)))
+      .pipe(toArray(), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.quitandoReserva.set(false);
+          this.toast.add({ severity: 'success', summary: 'Reserva quitada', detail: 'Los anaqueles de bodega le pueden tocar a quien siga contando.' });
+          this.cargar();
+        },
+        error: (e) => {
+          this.quitandoReserva.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se quitó la reserva', detail: textoDeError(e) });
+          this.cargar();
+        },
+      });
   }
 
   soltar(tareaId: string, quien: string): void {

@@ -39,6 +39,7 @@ import {
   type RepartoDelAnaquel,
 } from './inventory-level-help.service';
 import { catalogoDelTelefono, type FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
+import { condicionDeReserva, leerReserva, prohibidasPara, primeroLoReservado } from './reserva-por-tipo';
 import { METODO_13_13 } from './trece-mas-trece/metodo';
 import { reconciliar13, type ResultadoReconciliacion } from './trece-mas-trece/reconciliador';
 
@@ -271,6 +272,8 @@ export const TRECE_UN_NIVEL_UN_DUENO = 'TRECE_UN_NIVEL_UN_DUENO';
 
 /** `[ICR.13+13.O6.C1]` Lo que lee el contador 13+13 cuando la cola ya no tiene nada para él. */
 export const TERMINADO_13 = 'Terminaste: ya no queda anaquel ni nivel para ti. Avisa a tu supervisor.';
+/** `[ICR.PB.2]` Lo mismo, cuando en el folio hay tipos de ubicación reservados a otras personas. */
+export const TERMINADO_13_CON_RESERVA = `${TERMINADO_13} Lo que quede sin contar está reservado a otras personas.`;
 
 export interface UnirseRespuesta {
   ok: true;
@@ -693,6 +696,12 @@ export class InventoryRackQueueService {
       //     esta misma vuelta (p. ej. uno que el supervisor le liberó).
       //   · el `NOT EXISTS` sobre una vuelta ANTERIOR del MISMO rack — §4.6: la segunda vuelta
       //     nunca cae en quien hizo la primera. Es la única negación que se conserva.
+      //
+      // ⭐ `[ICR.PB.2]` La reserva por tipo de ubicación: un anaquel con un nivel reservado a OTRA persona no se
+      // entrega, y a quien tiene reserva se le entrega primero lo suyo. Sin reservas en el folio, `true` y `0`.
+      const reserva = await leerReserva(trx, countId, uid);
+      const soloSiNoEsAjeno = condicionDeReserva('wb', reserva);
+      const loMioPrimero = primeroLoReservado('wb', reserva);
       const { rows } = await trx.raw(
         `UPDATE commercial.inventory_count_rack_state s
             SET status = 'taken',
@@ -716,8 +725,10 @@ export class InventoryRackQueueService {
                         AND p.aisle_id IS NOT DISTINCT FROM r.aisle_id
                         AND p.pass < r.pass
                         AND ?::uuid = ANY(p.held_by))
+               AND ${soloSiNoEsAjeno.sql}
              ORDER BY r.pass ASC,
                       (r.aisle_id IS NULL) ASC,
+                      ${loMioPrimero.sql} ASC,
                       -- ⭐ [ICR.Z1.28] Edgar, inventario de Yurécuaro 2-dic: la cola mandaba a TODOS al pasillo A
                       -- (14 de 14 en TA01–TA14) y los supervisores de B, C, D/E y bodega no tenían a nadie. Gana
                       -- el pasillo (zona + pasillo) con MENOS gente contando ahora; dentro, el orden del recorrido.
@@ -731,7 +742,7 @@ export class InventoryRackQueueService {
              LIMIT 1
              FOR UPDATE OF r SKIP LOCKED)
         RETURNING s.aisle_id, s.pass, s.taken_at`,
-        [uid, uid, uid, uid, countId, uid, uid],
+        [uid, uid, uid, uid, countId, uid, uid, ...soloSiNoEsAjeno.bindings, ...loMioPrimero.bindings],
       );
 
       const tomado = (rows as FilaDeRack[])[0];
@@ -763,7 +774,8 @@ export class InventoryRackQueueService {
         // «Atiende ahora»: la pantalla del supervisor 13+13 (C3) lo tiene que mostrar como «terminó».
         if (es13) {
           recienTermino = await this.terminar13(trx, countId, uid, folio.folio);
-          return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: TERMINADO_13 };
+          const motivo = prohibidasPara(reserva).length ? TERMINADO_13_CON_RESERVA : TERMINADO_13;
+          return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo };
         }
         return { estado: 'recontador', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: r.motivo };
       }

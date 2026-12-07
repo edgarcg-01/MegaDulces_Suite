@@ -72,6 +72,8 @@ import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono'
 import { todayMx } from '@megadulces/platform-core';
 // `[ICR.13+13.O6.C1]` El método 13+13: sus parámetros se congelan en el folio al abrirlo.
 import { METODO_13_13, parametrosParaAbrir } from './trece-mas-trece/metodo';
+import { reservaExiste } from './reserva-por-tipo';
+import { INVENTORY_CLASSES } from '@megadulces/contracts';
 import { es1313, negarEn1313 } from './trece-mas-trece/no-aplica-al-13';
 
 /**
@@ -4488,7 +4490,46 @@ ${cal.nota}` : cal.nota } : {}),
       return trx('commercial.inventory_count_assignments as a')
         .leftJoin('identity.users as u', 'u.id', 'a.user_id')
         .where('a.count_id', countId)
-        .select('a.user_id', 'a.assignment_role', 'u.username', 'u.nombre');
+        .select(
+          'a.user_id', 'a.assignment_role', 'u.username', 'u.nombre',
+          // `[ICR.PB.2]` Los tipos de ubicación reservados (null = sin reserva). Lectura tolerante: sin la migración
+          // `20261207103703` la columna no existe y sale null.
+          trx.raw(`to_jsonb(a)->'reserved_classes' AS reserved_classes`),
+        );
+    });
+  }
+
+  /**
+   * ⭐ `[ICR.PB.2]` **Reservar tipos de ubicación a un contador** (anexo de preconteo de bodega, §3b, pieza A).
+   * La cola sólo le entrega a él (y a quien tenga la misma reserva) los anaqueles con un nivel de esos tipos.
+   * `classes` vacío quita la reserva. Sólo a quien ya es contador del folio. (ASIGNAR)
+   */
+  async setReservation(
+    countId: string,
+    userId: string,
+    classes: string[],
+  ): Promise<{ ok: true; user_id: string; reserved_classes: string[] | null }> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    if (!UUID.test(String(userId ?? ''))) throw new BadRequestException('user_id inválido');
+    const validos = new Set(INVENTORY_CLASSES.map((c) => c.key as string));
+    const pedidas = [...new Set((Array.isArray(classes) ? classes : []).map((c) => String(c)))];
+    const raras = pedidas.filter((c) => !validos.has(c));
+    if (raras.length) throw new BadRequestException(`Tipo de ubicación desconocido: ${raras.join(', ')}.`);
+    return this.tk.run(async (trx) => {
+      const count = await this.getCountOrThrow(trx, countId);
+      if (count.status === 'reconciled' || count.status === 'cancelled')
+        throw new ConflictException('El folio ya está cerrado.');
+      if (!(await reservaExiste(trx)))
+        throw new ConflictException(
+          'Todavía no se puede reservar: falta la migración 20261207103703 o el tipo de ubicación del croquis.',
+        );
+      const reserved = pedidas.length ? pedidas.sort() : null;
+      const n = await trx('commercial.inventory_count_assignments')
+        .where({ count_id: countId, user_id: userId, assignment_role: 'counter' })
+        .update({ reserved_classes: reserved });
+      if (!n) throw new NotFoundException('Esa persona no está asignada a contar en este folio.');
+      this.logger.log(`[ICR.PB.2] folio ${count.folio}: reserva de ${userId} = ${reserved ? reserved.join(', ') : 'ninguna'} (por ${this.userId()})`);
+      return { ok: true as const, user_id: userId, reserved_classes: reserved };
     });
   }
 
@@ -4607,6 +4648,15 @@ ${cal.nota}` : cal.nota } : {}),
         return { ok: true, role, count: actuales.length - salen.length + entran.length };
       }
 
+      // ⭐ `[ICR.PB.2]` Reemplazar la lista no borra la reserva de quien sigue en ella.
+      const reservasPrevias = new Map<string, string[]>();
+      if (role === 'counter' && (await reservaExiste(trx))) {
+        const filas = (await trx('commercial.inventory_count_assignments')
+          .where({ count_id: countId, assignment_role: role })
+          .whereNotNull('reserved_classes')
+          .select('user_id', 'reserved_classes')) as { user_id: string; reserved_classes: string[] }[];
+        for (const f of filas) reservasPrevias.set(f.user_id, f.reserved_classes);
+      }
       await trx('commercial.inventory_count_assignments')
         .where({ count_id: countId, assignment_role: role })
         .del();
@@ -4618,6 +4668,7 @@ ${cal.nota}` : cal.nota } : {}),
             user_id: userId,
             assignment_role: role,
             assigned_by: uid,
+            ...(reservasPrevias.has(userId) ? { reserved_classes: reservasPrevias.get(userId) } : {}),
           })),
         );
       }

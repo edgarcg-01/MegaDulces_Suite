@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 220 KB, 2090 líneas, 32 secciones.
+> **Índice navegable** — 220 KB, 2092 líneas, 32 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -14,31 +14,31 @@
 | 93 | 105 | 1 | 4. Las reglas que nunca se rompen |
 | 106 | 112 | 1 | 5. Qué significa «funciona» |
 | 113 | 116 | 1 | 6. Plan B por pieza |
-| 117 | 126 | 1 | 7. Fuera de alcance el 8 (declarado) |
-| 127 | 140 | 1 | 8. Lo que falta para firmar |
-| 141 | 172 | 5 | 9. Objetivos y entregables |
-| 173 | 174 | 1 | 10. Avance y hallazgos |
-| 175 | 198 | 3 | O3 · La red — hecha en local, falta verla en el CI |
-| 199 | 218 | 2 | O2 · El modelo — hecho |
-| 219 | 249 | 3 | O6 · La estructura en la base (C0) — hecha en local |
-| 250 | 318 | 6 | O6 · El motor (C1) — hecho en local |
-| 319 | 377 | 6 | O6 · La API del recuento (C2) — hecha en local |
-| 378 | 453 | 6 | O6 · Las pantallas (C3) — diseño, escrito antes de construir |
-| 454 | 557 | 13 | O6 · Las pantallas (C3) — hechas en local |
-| 558 | 609 | 6 | O4 · El simulador de piso — diseño, escrito antes de construir |
-| 610 | 767 | 14 | O4 · El simulador de piso — hecho en local |
-| 768 | 860 | 9 | O7 · El catálogo de escenarios — diseño, escrito antes de construir |
-| 861 | 1155 | 31 | O7 · El catálogo de escenarios — hecho en local |
-| 1156 | 1228 | 13 | O5 · Los arreglos del conteo — diseño, escrito antes de construir |
-| 1229 | 1570 | 38 | O5 · Los arreglos del conteo — hechos en local |
-| 1571 | 1630 | 6 | O8 · El plan B — diseño, escrito antes de construir |
-| 1631 | 1766 | 11 | O8 · El plan B — hecho en local |
-| 1767 | 1809 | 7 | O9 · La tabla pieza por pieza — propuesta, espera la firma de Edgar |
-| 1810 | 1869 | 6 | O13 · El protocolo del día — borrador, lo revisa Edgar |
-| 1870 | 1938 | 4 | O11 · La Piedad lista — lo que se puede medir desde el sistema |
-| 1939 | 2029 | 6 | O12 · La gente lista — lo que se puede medir desde el sistema, y la capacitación en borrador |
-| 2030 | 2111 | 7 | O8 · La vigilancia — tres listas de pistas, hechas y probadas en local |
-| 2112 | 2134 | 10 | Bitácora |
+| 117 | 127 | 1 | 7. Fuera de alcance el 8 (declarado) |
+| 128 | 141 | 1 | 8. Lo que falta para firmar |
+| 142 | 173 | 5 | 9. Objetivos y entregables |
+| 174 | 175 | 1 | 10. Avance y hallazgos |
+| 176 | 199 | 3 | O3 · La red — hecha en local, falta verla en el CI |
+| 200 | 219 | 2 | O2 · El modelo — hecho |
+| 220 | 250 | 3 | O6 · La estructura en la base (C0) — hecha en local |
+| 251 | 319 | 6 | O6 · El motor (C1) — hecho en local |
+| 320 | 378 | 6 | O6 · La API del recuento (C2) — hecha en local |
+| 379 | 454 | 6 | O6 · Las pantallas (C3) — diseño, escrito antes de construir |
+| 455 | 558 | 13 | O6 · Las pantallas (C3) — hechas en local |
+| 559 | 610 | 6 | O4 · El simulador de piso — diseño, escrito antes de construir |
+| 611 | 768 | 14 | O4 · El simulador de piso — hecho en local |
+| 769 | 861 | 9 | O7 · El catálogo de escenarios — diseño, escrito antes de construir |
+| 862 | 1156 | 31 | O7 · El catálogo de escenarios — hecho en local |
+| 1157 | 1229 | 13 | O5 · Los arreglos del conteo — diseño, escrito antes de construir |
+| 1230 | 1571 | 38 | O5 · Los arreglos del conteo — hechos en local |
+| 1572 | 1631 | 6 | O8 · El plan B — diseño, escrito antes de construir |
+| 1632 | 1767 | 11 | O8 · El plan B — hecho en local |
+| 1768 | 1810 | 7 | O9 · La tabla pieza por pieza — propuesta, espera la firma de Edgar |
+| 1811 | 1870 | 6 | O13 · El protocolo del día — borrador, lo revisa Edgar |
+| 1871 | 1939 | 4 | O11 · La Piedad lista — lo que se puede medir desde el sistema |
+| 1940 | 2030 | 6 | O12 · La gente lista — lo que se puede medir desde el sistema, y la capacitación en borrador |
+| 2031 | 2112 | 7 | O8 · La vigilancia — tres listas de pistas, hechas y probadas en local |
+| 2113 | 2136 | 10 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026)
@@ -123,6 +123,7 @@ Si una pieza de los pasos 2 a 6 falla el ensayo, **ese paso se hace el 8 con una
 | Mapa producto → anaquel | Es información, no verdad (principio 11). La Piedad no lo tiene |
 | Máquina de estados completa en `libs/` | Deuda con nombre, para después del 8 |
 | Ajuste en Kepler el mismo día | Va después, encendido por Edgar |
+| Preconteo sellado de la bodega y zonas reservadas a gente capacitada | Propuesto el 2026-12-07 en su [anexo](FASE_ICR_ANEXO_PRECONTEO_DE_BODEGA_2026-12-07.md), para después del 8. El 8: la bodega la cuenta la gente capacitada, de palabra, y si a otro le toca un anaquel de bodega el supervisor se lo suelta. Se mide el tiempo y la exactitud de la bodega contra el piso para decidir |
 
 ## 8. Lo que falta para firmar
 
@@ -2131,3 +2132,4 @@ producción en sólo lectura):
 | 2026-12-06 | O12, lo que se ve desde el sistema, y la capacitación de una página en borrador: con las cuentas que hoy tiene la sucursal no alcanza para un equipo como el de Yurécuaro; contar y recontar se dan por asignación al folio; abrir el folio pide un permiso que ningún puesto de la sucursal trae. Carga estimada: unos 680 recuentos y 650 búsquedas. Espera a Edgar: la lista de personas, las cuentas que faltan y quién abre el folio | Claude |
 | 2026-12-06 | O8, la vigilancia: un script de sólo lectura con tres listas de pistas (unidad equivocada, anaqueles que repiten a otro, niveles vacíos por persona). Sobre el folio de Yurécuaro encuentra los dos hechos conocidos (el anaquel equivocado, al 98 %, y el producto de 19 paquetes guardados como cajas); la primera versión no veía el segundo y se corrigió. Halló además un segundo par de anaqueles al 95 % que no se conocía. 18 pruebas y 21 de 21 mutaciones en rojo. La tabla O9 y el protocolo O13 se actualizaron: ya no dicen que no hay guiones. Siguen sin construir rechazos, «0 por subir» y exactitud | Claude |
 | 2026-12-06 | Con el arreglo del motor de O8 puesto se volvieron a correr, en local contra la base de prueba, el catálogo completo y el piso tamaño La Piedad. Catálogo: 384 escenarios, todos pasan o tienen su defecto declarado; las 3 pruebas rojas son las de la deuda ya declarada (O7-1 y O7-2, esperan D-O7-1); la repetición de Yurécuaro de tamaño real no se corrió (pide `SIM13_Y=1`). K5 (60 anaqueles, 2,500 productos, 12 contadores): 48 de 48 pruebas en verde. Las pruebas de pantallas del teléfono que el CI no alcanzó a medir (su paso se corta a los 20 minutos) se corrieron en local: 16 de 16 archivos, 463 pruebas en verde | Claude |
+| 2026-12-07 | Pedido de Edgar: pre-capturar la bodega y que la cuente gente capacitada. Escrito como [anexo](FASE_ICR_ANEXO_PRECONTEO_DE_BODEGA_2026-12-07.md), fuera del 8 (§7): zonas reservadas primero y preconteo sellado si lo justifica lo medido el 8. Cambia el diseño previo: el sello no lleva cantidad (rompería la ceguera del recuento) y la muestra de quien preconteó se hace antes de sellar. Espera D-PB1 a D-PB6 | Claude, pedido por Edgar |

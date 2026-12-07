@@ -348,6 +348,18 @@ export class InventoryCountController {
     return this.service.setAssignments(id, body?.role, body?.user_ids || []);
   }
 
+  /** `[ICR.PB.2]` Reservar tipos de ubicación (bodega, andén…) a un contador del folio. `classes: []` la quita. */
+  @SupervisorDelFolioPuede()
+  @Post(':id/assignments/reservation')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
+  @ApiOperation({ summary: 'Reservar tipos de ubicación a un contador (body: {user_id, classes})' })
+  setReservation(
+    @Param('id') id: string,
+    @Body() body: { user_id: string; classes: string[] },
+  ): Promise<{ ok: true; user_id: string; reserved_classes: string[] | null }> {
+    return this.service.setReservation(id, body?.user_id, body?.classes || []);
+  }
+
   /**
    * `[IC.23]` Abierto también a `ASIGNAR`: quien arma el equipo necesita ver **cómo va**, o
    * asigna a ciegas y no se entera de que nadie contó.
