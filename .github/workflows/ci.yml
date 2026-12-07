@@ -610,6 +610,16 @@ jobs:
         id: g-gasto-sin-caja-self
         if: ${{ !cancelled() }}
         run: npm run check:gasto-sin-caja:self
+
+      # NOTA: tambien solo el :self. check:reposicion-por-caja lee cashbook.accounts y
+      #       finance.expense_sheet{s,_lines} de una base VIVA. Medida contra prod el 2026-12-07:
+      #       NO MEDIDA -- ninguna hoja nacio desde que cada sucursal tiene caja (2026-12-06).
+      #       Lo de antes se DECLARA: 40 hojas, 10 mezclan dos sucursales por $1,024,189.14 con
+      #       impuestos, porque la hoja se agrupa por ZONA y "morelia" son las sucursales 07 y 08.
+      - name: Hoja de gastos por caja, prueba negativa (roja, verde y NO MEDIDA donde toca)
+        id: g-repo-x-caja-self
+        if: ${{ !cancelled() }}
+        run: npm run check:reposicion-por-caja:self
       - name: Comment gate (comentario que se cierra solo en template/styles)
         id: g-templates
         if: ${{ !cancelled() }}

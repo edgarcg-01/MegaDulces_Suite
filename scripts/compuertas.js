@@ -406,6 +406,12 @@ const COMPUERTAS = [
    */
   { nombre: 'gasto-sin-caja', script: 'check-gasto-sin-caja.js', que: 'la compuerta del gasto de sucursal se puede poner roja, verde y NO MEDIDA — 7 de 7 mutantes muertos', push: true, ms: 150 },
   /**
+   * `[LE.E4]` Una hoja de gastos que mezcla sucursales no se puede reponer contra UNA caja.
+   * Igual que la de arriba: al push entra la **prueba negativa**, la medición se pide con
+   * `npm run check:reposicion-por-caja` desde dentro de la LAN. 111/114/115 ms, misma tanda.
+   */
+  { nombre: 'repo-x-caja', script: 'check-reposicion-por-caja.js', que: 'la compuerta de la hoja por caja se puede poner roja, verde y NO MEDIDA — 7 de 7 mutantes muertos', push: true, ms: 120 },
+  /**
    * ⭐⭐ `[ETQ-FIT.4]` LA ETIQUETA SE MIDE RENDERIZADA, Y EN LOS DOS ESCENARIOS.
    *
    * La etiqueta de anaquel es **papel**: sale de la impresora, se pega en el mostrador y el

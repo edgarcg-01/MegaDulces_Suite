@@ -138,6 +138,8 @@
     "check:jornada:self": "node scripts/check-jornada.js --self-test",
     "check:gasto-sin-caja": "node scripts/check-gasto-sin-caja.js --db",
     "check:gasto-sin-caja:self": "node scripts/check-gasto-sin-caja.js --self-test",
+    "check:reposicion-por-caja": "node scripts/check-reposicion-por-caja.js --db",
+    "check:reposicion-por-caja:self": "node scripts/check-reposicion-por-caja.js --self-test",
     "check:montos": "node scripts/check-monto-con-base.js",
     "check:montos:self": "node scripts/check-monto-con-base.js --self-test",
     "check:norma-fiscal": "node scripts/check-norma-fiscal.js",
