@@ -174,7 +174,7 @@ export function estadoDeLaEscritura(c: ConfiguracionConversionDto, sucursal: str
   if (!c.sucursales_v1.includes(sucursal)) {
     return {
       tono: 'aviso', tecnico: [],
-      texto: `En ${nombre} la conversión todavía no está disponible: la cuenta de ventas de la póliza depende del vendedor y sólo está medida en ${nombreV1}. Aquí sólo se ve.`,
+      texto: `En ${nombre} la conversión no está disponible: sólo se convierten los tickets de mostrador de ${nombreV1}. Aquí sólo se ve.`,
     };
   }
   const tecnico = c.motivos.filter((m) => !m.startsWith('La v1'));

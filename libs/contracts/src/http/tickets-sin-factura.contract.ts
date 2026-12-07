@@ -66,7 +66,7 @@ export interface ConfiguracionConversionDto {
   tope_dia: number | null;
   /** Las que ya escribió hoy (hora de México). */
   escritas_hoy: number;
-  /** Las sucursales que la v1 convierte (la cuenta de ventas depende del vendedor fuera de ellas: anexo TF §5). */
+  /** Las sucursales que la v1 convierte (las ocho tiendas desde el 2026-12-07; fuera queda el CEDIS: anexo TF §5). */
   sucursales_v1: string[];
 }
 

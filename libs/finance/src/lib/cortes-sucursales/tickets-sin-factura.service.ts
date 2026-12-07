@@ -247,7 +247,7 @@ export class TicketsSinFacturaService {
     if (fecha.slice(0, 4) !== hoy.slice(0, 4)) {
       motivo = `Los tickets de ${fecha.slice(0, 4)} se convierten a mano: los acumulados de Kepler (kdc126) son del año en curso`;
     } else if (!SUCURSALES_V1.includes(sucursal)) {
-      motivo = `La v1 sólo convierte ${SUCURSALES_V1.join(', ')}: en ${sucursal} la cuenta de ventas depende del vendedor (anexo TF §5)`;
+      motivo = `La v1 sólo convierte ${SUCURSALES_V1.join(', ')}: ${sucursal} no es una tienda con tickets de mostrador medidos (anexo TF §5)`;
     }
     if (motivo) return { sucursal, fecha, hoy, elegidos: [], corte: '', motivo };
     const e = ticketsElegidos(body?.tickets);
