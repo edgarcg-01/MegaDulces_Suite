@@ -189,6 +189,30 @@ export function estadoDeLaEscritura(c: ConfiguracionConversionDto, sucursal: str
   return { tono: 'info', tecnico: [], texto: `La Suite escribe en Kepler de ${nombre} lo que se convierte, un ticket a la vez.${tope}` };
 }
 
+/**
+ * `[CSU.40]` Lo que va de la conversión del día, y **por qué espera lo que espera**. Medido el 2026-12-07: con tope 1 se
+ * confirmaron 278 tickets, salió uno y los otros 277 decían sólo «en cola»; el alto por tope estaba en la bitácora del
+ * worker. `null` = nada de ese día entró a la conversión.
+ */
+export function avanceDeLaConversion(
+  estados: readonly EstadoConversionTicket[], c: Pick<ConfiguracionConversionDto, 'encendida' | 'tope_dia' | 'escritas_hoy'>,
+): string | null {
+  if (!estados.length) return null;
+  const n = (e: EstadoConversionTicket) => estados.filter((x) => x === e).length;
+  const enCola = estados.filter((x) => EN_CURSO.includes(x)).length;
+  const partes = [
+    n('escrito') ? plural(n('escrito'), 'escrita', 'escritas') : '',
+    enCola ? `${enCola.toLocaleString('es-MX')} en cola` : '',
+    n('rechazado') ? plural(n('rechazado'), 'no se escribió', 'no se escribieron') : '',
+  ].filter(Boolean);
+  let espera = '';
+  if (enCola && !c.encendida) espera = ' Lo que está en cola espera a que se habilite la escritura en Kepler.';
+  else if (enCola && c.tope_dia !== null && c.escritas_hoy >= c.tope_dia) {
+    espera = ` Hoy ya se escribió el tope de ${plural(c.tope_dia, 'factura', 'facturas')} al día: lo que está en cola sigue mañana.`;
+  }
+  return `En la conversión: ${partes.join(' · ')}.${espera}`;
+}
+
 /** Qué es cada cuenta de la póliza: la base del importe, no el nombre contable (ése vive en Kepler). */
 export function queEsLaCuenta(a: AsientoPolizaDto): string {
   if (a.cargo_abono === 'C') return 'El total de los tickets, con impuestos';
