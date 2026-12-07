@@ -97,6 +97,13 @@ export async function tablaExiste(db: Db): Promise<boolean> {
   return !!(await db.raw(`SELECT to_regclass(?) AS r`, [TABLA])).rows[0]?.r;
 }
 
+/**
+ * `[CB.104]` Los motivos que el detector da DESPUÉS de probar la combinación: sus depósitos son los del día. Los de la
+ * búsqueda (`sin_combinacion`, `varias_combinaciones`, `demasiadas_combinaciones`) y `deposito_en_dos_dias` traen
+ * candidatos, no el día.
+ */
+export const RENGLONES_DEL_DIA: ReadonlySet<string> = new Set(['la_tienda_ya_lo_tecleo', 'corte_no_existe', 'corte_debe_menos']);
+
 /** `[CB.103.3]` ¿La bitácora tiene algo escrito por la Suite desde ese día de venta? (Para vigilar con todo apagado.) */
 export async function hayEscritosDesde(db: Db, tenantId: string, desde: string): Promise<boolean> {
   return !!(await db(TABLA).where({ tenant_id: tenantId, status: 'escrito' }).andWhere('sale_date', '>=', desde).first('id'));
@@ -241,6 +248,10 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
   const det = depositosConDiaProbado(entradaDelDetector(h, { folios: foliosDeLaSuite(filas) }));
   const porRenglon = new Map(filas.map((b) => [b.statement_line_id, b]));
   const depositoDe = new Map(h.depositos.map((d) => [d.id, d]));
+  // [CB.104] La tarjeta que registró el POS cada día (el arqueo), en centavos para sumar sin flotantes.
+  const tarjetaCent = new Map<string, number>();
+  for (const t of h.turnos) tarjetaCent.set(`${t.sucursal}|${t.dia}`, (tarjetaCent.get(`${t.sucursal}|${t.dia}`) ?? 0) + Math.round(t.tarjeta * 100));
+  const tarjetaDelDia = new Map([...tarjetaCent].map(([k, c]) => [k, c / 100]));
   const conDia = det.cobros.filter((c) => c.diaVenta >= desde);
   // ⛔ Sin bitácora, lo que hizo la Suite no se sabe: `null`, nunca 0 (regla 11).
   const por = (s: EstadoCobroTerminal): number | null => (hay ? filas.filter((b) => b.status === s).length : null);
@@ -270,10 +281,15 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
       // contra lo leído (un ID que no esté no se inventa; se cae de la lista y `depositos` sigue diciendo cuántos eran).
       const deps = x.depositos.map((id) => depositoDe.get(id)).filter((d): d is DepositoLeido => !!d)
         .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.importe - b.importe));
+      // ⛔ Medido en vivo el 2026-12-07: en un día «sin combinación» el detector adjunta los CANDIDATOS de D+1 a D+5, y
+      // esos mismos depósitos son candidatos de los días vecinos; sumados, noviembre daba 2,233 depósitos ($25.7 M) para
+      // un mes de 743. Su suma no es el importe de ningún día: sólo se publica cuando son la combinación probada.
+      const son = !x.depositos.length ? 'ninguno' as const : RENGLONES_DEL_DIA.has(x.motivo) ? 'del_dia' as const : 'candidatos' as const;
       return {
-        sucursal: x.sucursal, dia: x.dia, motivo: x.motivo, detalle: x.detalle, depositos: x.depositos.length,
+        sucursal: x.sucursal, dia: x.dia, motivo: x.motivo, detalle: x.detalle, depositos: x.depositos.length, renglones_son: son,
         // en centavos: la suma no arrastra flotantes
-        importe_con_impuestos: Math.round(deps.reduce((s, d) => s + Math.round(d.importe * 100), 0)) / 100,
+        importe_con_impuestos: son === 'del_dia' ? Math.round(deps.reduce((s, d) => s + Math.round(d.importe * 100), 0)) / 100 : null,
+        tarjeta_del_dia_con_impuestos: tarjetaDelDia.get(`${x.sucursal}|${x.dia}`) ?? null,
         renglones: deps.map((d) => ({
           renglon_banco: d.id, movimiento: d.movimiento ?? null, fecha_banco: d.fecha, cuenta: d.cuenta, clase: d.clase, importe_con_impuestos: d.importe,
         })),

@@ -87,7 +87,7 @@ function hechosDe(ids, extra = {}) {
     depositos: [dep(ids.credito, '2026-11-29', 900.25, 'CREDITO'), dep(ids.debito, '2026-11-29', 600.25, 'DEBITO'), dep(ids.d400, '2026-12-01', 400, 'CREDITO')],
     terminales: new Map([['9001|1111111', { sucursal: SUC }]]),
     turnos: [
-      { sucursal: SUC, dia: '2026-11-28', caja: '1', folio: '50', tarjeta: 1000, cerrado: true },
+      { sucursal: SUC, dia: '2026-11-28', caja: '1', folio: '50', tarjeta: extra.tarjeta50 || 1000, cerrado: true },
       { sucursal: SUC, dia: '2026-11-28', caja: '2', folio: '51', tarjeta: 500.5, cerrado: true },
       { sucursal: SUC, dia: '2026-11-30', caja: '3', folio: '52', tarjeta: 400, cerrado: true },
     ],
@@ -273,10 +273,19 @@ function escritorDeGuion() {
         'F. NEGATIVA: el mismo cobro capturado por la tienda SÍ detiene el día (la_tienda_ya_lo_tecleo)', e3.detenidos);
       // [CB.104] el día detenido trae su peso y sus depósitos, para abrirlo en la pantalla
       const d28 = e3.detenidos.find((x) => x.dia === '2026-11-28');
-      ok(d28 && d28.depositos === 2 && d28.importe_con_impuestos === 1500.5 && d28.renglones.length === 2
+      ok(d28 && d28.depositos === 2 && d28.renglones_son === 'del_dia' && d28.importe_con_impuestos === 1500.5 && d28.tarjeta_del_dia_con_impuestos === 1500.5
+        && d28.renglones.length === 2
         && d28.renglones.every((r) => r.fecha_banco === '2026-11-29' && r.cuenta === '9001' && r.clase && r.importe_con_impuestos > 0)
         && JSON.stringify(d28.renglones.map((r) => r.renglon_banco).sort()) === JSON.stringify([ids.credito, ids.debito].sort()),
-        '[CB.104] el día detenido trae su importe (900.25 + 600.25) y sus dos depósitos, con fecha, cuenta y clase', d28);
+        '[CB.104] el día detenido con su combinación probada trae sus dos depósitos (del día), su importe y la tarjeta del POS', d28);
+      // ⛔ NEGATIVA: un día cuya tarjeta del POS no cuadra con nada trae CANDIDATOS: su suma no es el importe de ningún día.
+      extra = { tarjeta50: 1111 };
+      const eSin = await leerEstado(dep, '2026-11-15', HOY);
+      const dSin = eSin.detenidos.find((x) => x.dia === '2026-11-28');
+      ok(dSin && dSin.motivo === 'sin_combinacion' && dSin.renglones_son === 'candidatos' && dSin.importe_con_impuestos === null
+        && dSin.tarjeta_del_dia_con_impuestos === 1611.5 && dSin.renglones.length >= 2,
+        '[CB.104] NEGATIVA: un día sin combinación trae candidatos, sin importe sumado (null), y la tarjeta que registró el POS', dSin);
+      extra = {};
       // [CB.103.2] Sólo la tarjeta detiene el día. El corte del 28 vende también 99.75 en efectivo, que la tienda teclea
       // desde la cuenta de terminal (Practicaja): antes eso detenía el día; ahora no. Rotulado «tarjeta», sí.
       const efectivo = (referencia) => ({

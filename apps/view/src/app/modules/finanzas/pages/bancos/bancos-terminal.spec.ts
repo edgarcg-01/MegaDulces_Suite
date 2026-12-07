@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CobrosTerminalKeplerDto, DiaDetenidoDto, EscrituraCobroTerminalDto } from '@megadulces/contracts';
 
 import {
-  cifras, cobrosDobles, conteos, estadoEnPalabras, filasDetenidos, filasEscrituras, lineaDeConfiguracion, motivoEnPalabras, paraAtender,
+  cifras, cobrosDobles, conteos, depositosEnPalabras, estadoEnPalabras, filasDetenidos, filasEscrituras, lineaDeConfiguracion, motivoEnPalabras, paraAtender,
   rangoDelPeriodo, respuesta, sucursal, trabajoDeLaPestana, vistaPorDefecto,
 } from './bancos-terminal';
 
@@ -17,7 +17,7 @@ const esc = (p: Partial<EscrituraCobroTerminalDto>): EscrituraCobroTerminalDto =
 });
 const dia = (p: Partial<DiaDetenidoDto>): DiaDetenidoDto => ({
   sucursal: '05', dia: '2026-11-20', motivo: 'sin_combinacion', detalle: 'la tarjeta del día suma 1000.00 y ninguna combinación la iguala',
-  depositos: 2, importe_con_impuestos: 980.5, renglones: [], ...p,
+  depositos: 17, renglones_son: 'candidatos', importe_con_impuestos: null, tarjeta_del_dia_con_impuestos: 1000, renglones: [], ...p,
 });
 const datos = (p: Partial<CobrosTerminalKeplerDto> = {}): CobrosTerminalKeplerDto => ({
   desde: '2026-11-01', hasta: '2026-11-30', medido: true, motivo: null,
@@ -131,7 +131,7 @@ describe('[CB.104] las listas: vista, búsqueda, lo más nuevo primero', () => {
       esc({ id: 'cedido', renglon_banco: 'L3', estado: 'cedido', folio: '0000500' }),
       esc({ id: 'duda', renglon_banco: 'L4', estado: 'en_duda', folio: null }),
     ],
-    detenidos: [dia({ dia: '2026-11-05' }), dia({ dia: '2026-11-25', motivo: 'corte_no_existe', importe_con_impuestos: 77.7 })],
+    detenidos: [dia({ dia: '2026-11-05' }), dia({ dia: '2026-11-25', motivo: 'corte_no_existe', renglones_son: 'del_dia', depositos: 2, importe_con_impuestos: 77.7, tarjeta_del_dia_con_impuestos: 77.7 })],
   });
   it('cada vista trae lo suyo, lo más nuevo primero', () => {
     expect(filasEscrituras(d, 'escritos', '').map((e) => e.id)).toEqual(['nuevo', 'viejo']);
@@ -164,5 +164,31 @@ describe('[CB.104] el número de la pestaña y el rango del periodo', () => {
     expect(rangoDelPeriodo('2026-12', '2026-12-07')).toEqual({ desde: '2026-12-01', hasta: '2026-12-07' });
     expect(rangoDelPeriodo('2024-02', '2026-12-07')).toEqual({ desde: '2024-02-01', hasta: '2024-02-29' });
     expect(rangoDelPeriodo('noviembre', '2026-12-07')).toBeNull();
+  });
+});
+
+describe('[CB.104] los depósitos de un día detenido: del día o candidatos (medido en vivo: los candidatos no se suman)', () => {
+  it('«probó el día» cuenta los días probados aunque la tienda ya los haya tecleado, y nunca los candidatos', () => {
+    const r = respuesta(datos({
+      resumen: { ...datos().resumen, con_dia_probado: 3 },
+      detenidos: [
+        dia({ motivo: 'la_tienda_ya_lo_tecleo', renglones_son: 'del_dia', depositos: 2, importe_con_impuestos: 50 }),
+        dia({ motivo: 'corte_no_existe', renglones_son: 'del_dia', depositos: 1, importe_con_impuestos: 20 }),
+        dia({ motivo: 'sin_combinacion', renglones_son: 'candidatos', depositos: 17 }),
+        dia({ motivo: 'descarga_incompleta', renglones_son: 'ninguno', depositos: 0 }),
+      ],
+    }));
+    expect(r.probados).toBe(3 + 2 + 1);
+    expect(r.yaTecleados).toBe(2);
+  });
+  it('en palabras: los candidatos se dicen como candidatos; sin depósitos, una raya', () => {
+    expect(depositosEnPalabras(dia({ renglones_son: 'candidatos', depositos: 17 }))).toBe('17 candidatos');
+    expect(depositosEnPalabras(dia({ renglones_son: 'candidatos', depositos: 1 }))).toBe('1 candidato');
+    expect(depositosEnPalabras(dia({ renglones_son: 'del_dia', depositos: 2, importe_con_impuestos: 50 }))).toBe('2');
+    expect(depositosEnPalabras(dia({ renglones_son: 'ninguno', depositos: 0 }))).toBe('—');
+  });
+  it('la búsqueda casa la tarjeta del POS del día', () => {
+    const d = datos({ detenidos: [dia({ dia: '2026-11-05', tarjeta_del_dia_con_impuestos: 4321.09 }), dia({ dia: '2026-11-06' })] });
+    expect(filasDetenidos(d, '4321.09').map((x) => x.dia)).toEqual(['2026-11-05']);
   });
 });

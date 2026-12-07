@@ -17,7 +17,7 @@ import { ContextHelpComponent } from '../../../../shared/context-help/context-he
 import { CobrosTerminalKeplerApi } from '../../cobros-terminal-kepler.service';
 import {
   cifras, cobrosDobles, conteos, estadoEnPalabras, filasDetenidos, filasEscrituras, lineaDeConfiguracion, motivoEnPalabras, paraAtender,
-  rangoDelPeriodo, respuesta, sucursal, vistaPorDefecto, type VistaTerminal,
+  depositosEnPalabras, rangoDelPeriodo, respuesta, sucursal, vistaPorDefecto, type VistaTerminal,
 } from './bancos-terminal';
 import { dmShort, dmy } from './bancos-shared';
 import { BANCOS_STYLES } from './bancos.styles';
@@ -86,7 +86,7 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
             } @else {
               <span class="mono">{{ r().escritos }}</span> {{ r().escritos === 1 ? 'cobro escrito' : 'cobros escritos' }} por la Suite en Kepler
             }
-            <span class="ct-sub">· probó el día de venta de {{ r().probados }} de {{ r().depositos }} depósitos</span>
+            <span class="ct-sub">· probó el día de venta de {{ r().probados }} de {{ r().depositos }} depósitos{{ r().yaTecleados ? '; la tienda ya tecleó ' + r().yaTecleados : '' }}</span>
           </p>
           <p class="ct-secondary muted" [class.ct-apagada]="!linea().encendida">
             <i class="pi" [class.pi-sync]="linea().encendida" [class.pi-power-off]="!linea().encendida" aria-hidden="true"></i>
@@ -126,7 +126,9 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
                 <li class="ct-item">
                   <span class="ct-item-c">{{ suc(x.sucursal) }}</span>
                   <span class="ct-item-d mono">venta {{ dm(x.dia) }}</span>
-                  <span class="ct-item-i mono">{{ x.importe_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }}</span>
+                  @if (x.importe_con_impuestos != null) {
+                    <span class="ct-item-i mono">{{ x.importe_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} depositado</span>
+                  }
                   <span class="ct-item-m">{{ motivo(x).texto }} · {{ motivo(x).quien }}</span>
                   <button type="button" class="p-button p-button-text p-button-sm ct-ver" (click)="sel.set({ tipo: 'dia', x })">Ver</button>
                 </li>
@@ -155,7 +157,7 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
                 <ng-template #header>
                   <tr>
                     <th class="col-w6">Venta</th><th class="col-w8">Sucursal</th><th>Por qué no se probó</th><th>Quién lo destraba</th>
-                    <th class="comm-num col-w4">Depósitos</th><th class="comm-num col-w8">Importe con impuestos</th>
+                    <th class="comm-num col-w8">Tarjeta del POS con impuestos</th><th class="comm-num col-w6">Depósitos</th>
                   </tr>
                 </ng-template>
                 <ng-template #body let-x>
@@ -165,8 +167,8 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
                     <td data-label="Sucursal">{{ suc(x.sucursal) }}</td>
                     <td data-label="Por qué" class="ct-evid">{{ motivo(x).texto }}</td>
                     <td data-label="Quién" class="ct-evid" [attr.data-arreglo]="motivo(x).arreglo">{{ motivo(x).quien }}</td>
-                    <td data-label="Depósitos" class="comm-num">{{ x.depositos }}</td>
-                    <td data-label="Importe" class="comm-num">{{ x.importe_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
+                    <td data-label="Tarjeta del POS" class="comm-num">{{ x.tarjeta_del_dia_con_impuestos != null ? (x.tarjeta_del_dia_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2') : '—' }}</td>
+                    <td data-label="Depósitos" class="comm-num" [class.ct-candidatos]="x.renglones_son === 'candidatos'">{{ deps(x) }}</td>
                   </tr>
                 </ng-template>
                 <ng-template #emptymessage><tr><td colspan="6"><div class="surf-empty"><p>Ningún día detenido con esa búsqueda.</p></div></td></tr></ng-template>
@@ -227,7 +229,15 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
             <h5 class="fb-pnl-title">Por qué no se probó</h5>
             <p class="ct-nota">{{ motivo(s.x).texto }}: {{ s.x.detalle }}.</p>
             <p class="ct-nota muted">{{ motivo(s.x).quien }}.</p>
-            <h5 class="fb-pnl-title">Los depósitos que esperan · {{ s.x.depositos }}</h5>
+            @if (s.x.tarjeta_del_dia_con_impuestos != null) {
+              <p class="ct-nota">El POS registró {{ s.x.tarjeta_del_dia_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} de tarjeta ese día (con impuestos).</p>
+            }
+            @if (s.x.renglones_son === 'candidatos') {
+              <h5 class="fb-pnl-title">Los depósitos candidatos · {{ s.x.depositos }}</h5>
+              <p class="ct-nota muted">Los de los cinco días siguientes, entre los que se buscó la tarjeta de este día. Los mismos depósitos son candidatos de los días vecinos: no son de este día ni se suman.</p>
+            } @else if (s.x.renglones_son === 'del_dia') {
+              <h5 class="fb-pnl-title">Los depósitos del día · {{ s.x.depositos }} · {{ s.x.importe_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} con impuestos</h5>
+            }
             @if (s.x.renglones.length) {
               <ul class="ct-deps">
                 @for (r of s.x.renglones; track r.renglon_banco) {
@@ -236,7 +246,7 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
                 }
               </ul>
             } @else {
-              <p class="ct-nota muted">Este día no tiene depósitos del banco que esperen: lo detiene el arqueo, no el banco.</p>
+              <p class="ct-nota muted">El día se detuvo antes de buscar sus depósitos.</p>
             }
           }
           @case ('doble') {
@@ -290,6 +300,7 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
     .ct-buscar input { width: 100%; }
     .ct-evid { font-size: var(--fs-sm); color: var(--text-muted); }
     .ct-evid[data-arreglo="persona"] { color: var(--text-main); }
+    .ct-candidatos { color: var(--text-muted); }
     .ct-estado { font-size: var(--fs-sm); }
     .ct-estado[data-tono="ok"] i { color: var(--ok-fg); }
     .ct-estado[data-tono="warn"] i { color: var(--warn-fg); }
@@ -321,7 +332,7 @@ export class BancosTerminalComponent {
   readonly sel = signal<Seleccion | null>(null);
 
   readonly vista = computed<VistaTerminal>(() => { const d = this.data(); return this.elegida() ?? (d ? vistaPorDefecto(d) : 'detenidos'); });
-  readonly r = computed(() => { const d = this.data(); return d ? respuesta(d) : { escritos: null, probados: 0, depositos: 0 }; });
+  readonly r = computed(() => { const d = this.data(); return d ? respuesta(d) : { escritos: null, probados: 0, depositos: 0, yaTecleados: 0 }; });
   readonly linea = computed(() => { const d = this.data(); return d ? lineaDeConfiguracion(d) : { texto: '', encendida: false }; });
   readonly dobles = computed(() => { const d = this.data(); return d ? cobrosDobles(d) : []; });
   readonly atender = computed(() => { const d = this.data(); return d ? paraAtender(d) : { rechazos: [], enDuda: [], dias: [] }; });
@@ -353,7 +364,9 @@ export class BancosTerminalComponent {
   readonly subtituloPanel = computed(() => {
     const s = this.sel();
     if (!s) return '';
-    if (s.tipo === 'dia') return `${s.x.depositos} depósito(s) · ${this.dinero(s.x.importe_con_impuestos)} con impuestos`;
+    if (s.tipo === 'dia') {
+      return s.x.tarjeta_del_dia_con_impuestos != null ? `tarjeta del POS ${this.dinero(s.x.tarjeta_del_dia_con_impuestos)} con impuestos` : this.motivo(s.x).texto;
+    }
     if (s.tipo === 'doble') return `${this.dinero(s.x.importe_con_impuestos)} con impuestos · cobro doble`;
     return `${this.dinero(s.x.importe_con_impuestos)} con impuestos · ${this.estado(s.x).texto}`;
   });
@@ -380,6 +393,7 @@ export class BancosTerminalComponent {
   suc(c: string): string { return sucursal(c); }
   estado(e: EscrituraCobroTerminalDto) { return estadoEnPalabras(e); }
   motivo(x: DiaDetenidoDto) { return motivoEnPalabras(x.motivo); }
+  deps(x: DiaDetenidoDto): string { return depositosEnPalabras(x); }
   regla(r: ReglaCobroDobleDto): string { return REGLA_EN_PALABRAS[r] ?? r; }
   dm(v: string | null | undefined): string { return v ? dmShort(v) : '—'; }
   dmLargo(v: string): string { return dmy(v); }

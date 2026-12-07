@@ -73,9 +73,29 @@ export function cobrosDobles(d: CobrosTerminalKeplerDto): CobroDobleTerminalDto[
   return c ? [...c].sort(masNuevoPrimero((x) => x.fecha_banco)) : null;
 }
 
-/** La respuesta (Q.1): cuántos escribió la Suite, y de cuántos depósitos probó el día. `null` = no se sabe. */
-export function respuesta(d: CobrosTerminalKeplerDto): { escritos: number | null; probados: number; depositos: number } {
-  return { escritos: d.resumen.escritos_por_la_suite, probados: d.resumen.con_dia_probado, depositos: d.resumen.depositos };
+/**
+ * La respuesta (Q.1): cuántos escribió la Suite, y de cuántos depósitos probó el día. `null` = no se sabe.
+ *
+ * ⛔ «Probó el día» cuenta también los días que se detuvieron DESPUÉS de probarse (la tienda ya lo tecleó, falta o sobra
+ * el corte): sus depósitos son del día (`renglones_son === 'del_dia'`). Medido en vivo el 2026-12-07: contando sólo lo
+ * que está por escribir, la pantalla decía «probó el día de 0 de 743» mientras la tienda tecleaba 138 que la Suite sí
+ * había probado. Los candidatos de un día sin combinación NO cuentan: no son de ningún día.
+ */
+export function respuesta(d: CobrosTerminalKeplerDto): { escritos: number | null; probados: number; depositos: number; yaTecleados: number } {
+  const delDia = d.detenidos.filter((x) => x.renglones_son === 'del_dia');
+  return {
+    escritos: d.resumen.escritos_por_la_suite,
+    probados: d.resumen.con_dia_probado + delDia.reduce((s, x) => s + x.depositos, 0),
+    depositos: d.resumen.depositos,
+    yaTecleados: delDia.filter((x) => x.motivo === 'la_tienda_ya_lo_tecleo').reduce((s, x) => s + x.depositos, 0),
+  };
+}
+
+/** Los depósitos de un día detenido, en palabras: del día con su importe, candidatos, o ninguno. */
+export function depositosEnPalabras(x: DiaDetenidoDto): string {
+  if (x.renglones_son === 'candidatos') return `${x.depositos} candidato${x.depositos === 1 ? '' : 's'}`;
+  if (x.renglones_son === 'ninguno' || !x.depositos) return '—';
+  return String(x.depositos);
 }
 
 /** La línea que dice dónde escribe la Suite: lo que el servidor sabe, sin suponer, y por nombre. */
@@ -127,7 +147,9 @@ export function filasEscrituras(d: CobrosTerminalKeplerDto, v: VistaTerminal, bu
 /** La lista de días detenidos: búsqueda (sucursal, motivo, importe, día), lo más nuevo primero. */
 export function filasDetenidos(d: CobrosTerminalKeplerDto, busqueda: string): DiaDetenidoDto[] {
   return d.detenidos
-    .filter((x) => coincideBusqueda(busqueda, sucursal(x.sucursal), motivoEnPalabras(x.motivo).texto, x.detalle, x.dia, ...pesos(x.importe_con_impuestos)))
+    .filter((x) => coincideBusqueda(busqueda, sucursal(x.sucursal), motivoEnPalabras(x.motivo).texto, x.detalle, x.dia,
+      ...(x.tarjeta_del_dia_con_impuestos != null ? pesos(x.tarjeta_del_dia_con_impuestos) : []),
+      ...(x.importe_con_impuestos != null ? pesos(x.importe_con_impuestos) : [])))
     .sort((a, b) => masNuevoPrimero<DiaDetenidoDto>((x) => x.dia)(a, b) || sucursal(a.sucursal).localeCompare(sucursal(b.sucursal)));
 }
 

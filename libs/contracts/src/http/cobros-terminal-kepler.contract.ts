@@ -62,10 +62,20 @@ export interface DiaDetenidoDto {
   dia: string;
   motivo: MotivoDiaDetenidoDto;
   detalle: string;
+  /** Cuántos depósitos trae el detector para ese día: los del día o los candidatos, según `renglones_son`. */
   depositos: number;
-  /** `[CB.104]` Lo que suman esos depósitos, con impuestos. */
-  importe_con_impuestos: number;
-  /** `[CB.104]` Los depósitos del día, del más viejo al más nuevo. */
+  /**
+   * `[CB.104]` Qué son los `renglones`: `del_dia` = la combinación ya probada (la tienda lo tecleó, o falta o sobra el
+   * corte); `candidatos` = los depósitos de los cinco días siguientes entre los que se buscó, sin éxito o con más de una
+   * respuesta (los mismos depósitos son candidatos de varios días: NO se suman); `ninguno` = el día se detuvo antes de
+   * buscar (cajas abiertas, falta la descarga).
+   */
+  renglones_son: 'del_dia' | 'candidatos' | 'ninguno';
+  /** `[CB.104]` Lo que suman los depósitos del día, con impuestos. `null` si no son del día (candidatos o ninguno). */
+  importe_con_impuestos: number | null;
+  /** `[CB.104]` La tarjeta que registró el POS ese día (`c16 + c17` del arqueo), con impuestos: el peso del día. */
+  tarjeta_del_dia_con_impuestos: number | null;
+  /** `[CB.104]` Los depósitos, del más viejo al más nuevo. */
   renglones: DepositoDetenidoDto[];
 }
 
