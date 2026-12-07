@@ -115,9 +115,14 @@ function porSigno(p: PiezasTexto): { entra: PiezasTexto; sale: PiezasTexto } {
 
 // ── El armado: lo que la base exigirá, verificado antes ──────────────────────────────────────
 
-type Pierna = { cuenta: CuentaPropuesta; monto: bigint; piezas?: PiezasTexto };
+/** Una línea del asiento, antes de armarla: la cuenta, el monto con signo y sus piezas. */
+export type Pierna = { cuenta: CuentaPropuesta; monto: bigint; piezas?: PiezasTexto };
 
-function armar(kind: EventoLibro, ctx: Contexto, piernas: Pierna[],
+/**
+ * ⭐ El ÚNICO armador del libro (ADR-056): cuadre por moneda, conservación de piezas y la forma
+ * que la base vuelve a exigir. Una regla nueva lo usa; no escribe su propio asiento.
+ */
+export function armar(kind: EventoLibro, ctx: Contexto, piernas: Pierna[],
   extra: { event_ref?: string; event_version?: number; event_hash?: string; meta?: MetaAsiento } = {}): Propuesta {
   if (piernas.length < 2) throw new ReglaInvalida('cashbook_asiento_minimo', `${kind}: un asiento lleva al menos dos líneas`);
   const porMoneda = new Map<Moneda, bigint>();

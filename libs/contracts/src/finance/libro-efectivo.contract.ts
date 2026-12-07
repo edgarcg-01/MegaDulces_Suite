@@ -13,7 +13,7 @@ import type { Moneda } from '../money/centavos';
 export type ClaseCuenta =
   | 'fisica' | 'custodia' | 'por_rendir' | 'transito' | 'contrapartida' | 'diferencia' | 'puente' | 'sistema';
 
-export type TitularCuenta = 'ninguno' | 'empleado' | 'ruta' | 'concepto';
+export type TitularCuenta = 'ninguno' | 'empleado' | 'ruta' | 'concepto' | 'sucursal';
 
 /** Lo que `cashbook.open_account` recibe. Pedirla otra vez con la misma forma es inofensivo. */
 export interface CuentaPropuesta {
@@ -137,6 +137,27 @@ export const CUENTA = {
   morralla: (): CuentaPropuesta => ({
     code: 'MORRALLA_MXN', name: 'Morralla sin desglose', class: 'fisica', currency: 'MXN',
     tracks_pieces: false, allows_negative: false, holder_kind: 'ninguno', witness: 'morralla del corte',
+  }),
+  /**
+   * `[LE.E3]` El fondo fijo de UNA sucursal: la caja chica desde donde la tienda gasta efectivo.
+   * La siembra la hace la migración `20261206233950` derivándolas del catálogo del ERP; esta
+   * fábrica tiene que decir LA MISMA forma (prueba de paridad), porque `open_account` rechaza una
+   * cuenta que ya existe con otra.
+   *
+   * ⛔ **`tracks_pieces` es false, y es una afirmación, no un descuido**: la Suite
+   * nunca toca los billetes de una sucursal. El gasto que la mueve sale de Kepler y **no trae
+   * desglose por denominación**; exigirle piezas obligaría a inventarlas. El desglose de un
+   * arqueo sigue viviendo donde se midió (`reconciliation.blind_counts`) y viaja en `meta`.
+   *
+   * ⚠️ `allows_negative` es false porque la base lo exige para toda cuenta física
+   * (`cashbook_cuenta_fisica_no_negativa`). Consecuencia medida: **una caja sin fondo no puede
+   * gastar** — el primer asiento rompería `cashbook_saldo_no_negativo`. El fondo es un acto de
+   * Tesorería, no un número que el libro se invente.
+   */
+  cajaSucursal: (sucursal: string, nombre: string): CuentaPropuesta => ({
+    code: `CAJA_CHICA:${parteDeCodigo(sucursal)}`, name: `Caja chica · ${nombre}`, class: 'fisica', currency: 'MXN',
+    tracks_pieces: false, allows_negative: false, holder_kind: 'sucursal', holder_ref: sucursal,
+    witness: 'arqueo ciego',
   }),
   custodia: (empleado: string, nombre: string): CuentaPropuesta => ({
     code: `CUSTODIA:${parteDeCodigo(empleado)}`, name: `En custodia · ${nombre}`, class: 'custodia', currency: 'MXN',

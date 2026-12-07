@@ -272,9 +272,57 @@ ON CONFLICT (tenant_id, code) DO NOTHING;
 | **Toca** | `libs/finance/src/lib/caja/caja-arqueo.engine.ts` (ahí vive `gasto_sucursal`) · `libs/finance/src/lib/cashbook/reglas.ts` · **nuevo** `libs/finance/src/lib/cashbook/gasto-de-sucursal.ts` (puro) · `cashbook.service.ts` |
 | **Migración** | ninguna: `entries.event_kind` + `event_ref` + `meta` ya lo sostienen |
 
+> ⛔⛔ **`[LE.E3] MEDIDO` el 2026-12-06, y la fuente de este entregable estaba equivocada.**
+> El plan decía que el gasto nace de un **retiro de arqueo con concepto `gasto_sucursal`**. Medido
+> contra pg-prod, ese concepto se usó **4 veces en toda la historia, $25,755.00 con impuestos**, en
+> dos sucursales. Es el **0.16 %** del dinero que este entregable promete.
+>
+> ⭐ **El dinero sale por otro lado, y ya tiene testigo**: las salidas de la clave de banco `0011`
+> de cada sucursal —el mismo predicado que ya corre en `consultasReposicion.docs()`—. Remedido hoy:
+> **1,629 salidas, $16,164,495.38 con impuestos**, 1-oct a 6-dic, **las 9 sucursales y ninguna sin
+> caja**. Y su llave sirve: **1,629 `origen_ref` distintos para 1,629 filas**, cero choques. Por eso
+> E4 puede ser su espejo: las dos nombran el mismo hecho con el mismo `origen_ref`.
+>
+> ⚠️ **M2 se movió**: $16,049,631.54 (4-dic) → **$16,164,495.38** (6-dic), 1,612 → 1,629 salidas.
+>
+> ⛔ **Y dos cosas que la base dijo y el plan no sabía:**
+>
+> 1. **Las nueve cajas de `[LE.E2]` nacieron con `tracks_pieces = true` y así no pueden recibir
+>    este gasto.** El armador exige piezas en toda pierna de una cuenta que las lleva, y el gasto de
+>    Kepler **no trae denominaciones** (ningún ERP las trae). Corregido en `20261206233950` — y la
+>    corrección **no es un `UPDATE`**: ensayado contra prod, `trg_cashbook_cuenta_estable` lo
+>    rechazó con *«una cuenta no cambia de identidad ni se reabre: se cierra y se abre otra»*.
+>    Tampoco se puede borrar una cuenta virgen, ni como `postgres`. Así que se cierran las nueve y
+>    se abren nueve `CAJA_CHICA:0X`; `CAJA:0X` queda quemado porque el único de (tenant, code) **no
+>    es parcial**. ⚠️ De paso: el `down()` de `[LE.E2]` **no puede correr** — hace `DELETE` y el
+>    disparador lo rechaza.
+> 2. ⛔⛔ **Una caja sin fondo no puede gastar.** `cashbook_saldo_no_negativo` + `allows_negative =
+>    false` (que para una cuenta física es obligatorio, `cashbook_cuenta_fisica_no_negativa`) ⇒ el
+>    **primer** asiento de gasto aborta mientras el saldo sea 0. **E3 no asienta un solo peso hasta
+>    que Tesorería entregue el fondo**, y el fondo es una decisión de Edgar más un acto, no un
+>    número que el libro pueda inventarse. *(Ver D-E3 en §9.)*
+>
+> ⛔ **14 salidas con fecha FUTURA** (6-dic): 8 el 7-dic en las sucursales 07 y 08, 6 el 10-dic en la
+> 00, **$89,341.46 con impuestos**. Misma familia que los 3 cobros con fecha futura que tumban el
+> carril de ingreso. La regla **no las asienta**: salen sin regla, con su motivo escrito.
+>
+> ✅ **Lo construido y probado hoy (C1, puro):**
+> `libs/finance/src/lib/cashbook/gasto-de-sucursal.ts` + `CUENTA.cajaSucursal` en el contrato +
+> `armar()` exportado (un solo armador, ADR-056) + la migración `20261206233950`.
+> **21 pruebas verdes**, la suite entera de `cashbook` en **129 verdes**, y **prueba negativa
+> corrida: 7 de 7 mutantes muertos** (la fecha futura, la unidad, el sin-centro, el silencio como
+> comprobante, lo extemporáneo, las piezas y la llave). Migración ensayada contra prod en
+> `BEGIN … ROLLBACK`: 9 cerradas, 9 abiertas, 0 con piezas, 0 sin renglón de saldo, `CAJA_MXN`
+> intacta. ⬜ **NO MEDIDO:** el asiento contra la base — no puede correr hasta que haya fondo.
+
 **Las reglas, una por línea:**
 
-1. Un retiro de arqueo con concepto `gasto_sucursal` **asienta** `GASTO ← CAJA:<sucursal>`.
+1. ⭐ **Corregida al medirla:** una **salida de la clave `0011`** de la sucursal asienta
+   `EGRESO:<centro> ← CAJA_CHICA:<sucursal>`. Si la salida **no trae centro** (30 de 1,629,
+   $523,850.21) la contraparte va a **Suspenso** —la regla 1 del libro, B46—, nunca a un bucket
+   inventado. ⛔ El centro llega **resuelto a nombre**, no como código: los códigos **chocan entre
+   sucursales** (el `007` de la 01 no es el de la 08) y derivarlos a una cuenta global mezclaría
+   negocios distintos.
 2. **Idempotencia por `event_ref`**: el mismo retiro no se asienta dos veces aunque el carril repita.
    El `UNIQUE (tenant_id, event_kind, event_ref)` es la red, no un `if` en el servicio.
 3. El gasto **sin comprobante** entra igual —ocultarlo sería peor— pero nace **marcado**, y lo
@@ -725,6 +773,7 @@ Las cuatro del [plan v4](FASE_LE_PLAN_V4_UNA_CUENTA_POR_CADA_CAJA_2026-12-06.md)
 | # | Decisión | Recomendación |
 |---|---|---|
 | **D5** | **Cadencia del arqueo por caja** | **Semanal por sucursal, y siempre al cambio de responsable.** Diario es más de lo que la operación aguanta; mensual deja 30 días para que una diferencia se vuelva inexplicable |
+| **D-E3** ⛔⛔ | **¿De cuánto es el fondo fijo de cada caja chica, y quién lo entrega?** Sin esto **E3 no asienta un peso**: la base rechaza el primer gasto sobre una cuenta física en cero (`cashbook_saldo_no_negativo`). No es un detalle de arranque, es la llave del entregable | **Arrancar con lo que la sucursal tenga HOY, contado, no con un número de política.** Cuánto hay hoy en cada sucursal **no está medido** y ningún sistema lo sabe: `finance.cash_arqueos` tiene 25 arqueos y **los 25 son de la `00`**. O sea que el fondo y el primer arqueo (E6) son **el mismo acto**, y conviene hacerlos juntos: una persona cuenta, eso abre la caja, y a los 30 días se calibra. Lo que sí es de Edgar: **a quién se le pide** y **con qué tope** |
 
 ---
 
@@ -732,6 +781,7 @@ Las cuatro del [plan v4](FASE_LE_PLAN_V4_UNA_CUENTA_POR_CADA_CAJA_2026-12-06.md)
 
 | Fecha | Qué pasó |
 |---|---|
+| 2026-12-06 | `[LE.E3]` medido y arrancado. La fuente del plan cubría el **0.16 %** del dinero (4 retiros, $25,755.00): el gasto sale de la clave `0011`, **1,629 salidas, $16,164,495.38 con impuestos**. Regla pura escrita y probada (21 verdes, 7 de 7 mutantes muertos). Dos hallazgos de la base, los dos ensayados contra prod: las cajas de E2 **no podían recibir el gasto** (`tracks_pieces`) y **una cuenta no se corrige, se cierra y se abre otra**. Y uno que frena: **una caja sin fondo no puede gastar**. Pendiente: D-E3 |
 | 2026-12-06 | Plan de entregables, pedido por Edgar. Lo que lo reordenó fue medir el código antes de escribirlo: **71 archivos de producción en `caja/` y 15 en `cashbook/`**, con `codigo-orden.ts` ya implementando «ningún peso sale sin orden» y una Ventanilla de 1,290 líneas. **No hay que construir el módulo: hay que encenderlo, unir sus dos mitades y cerrarlo.** Dos hallazgos nuevos: **(1)** `cashbook.verify_chain()` existe, la cadena está **íntegra (0 problemas en 960 asientos)** y **nunca se había corrido** — ningún código de producción la llama; **(2)** `drawer_limits` **no tiene `account_id`**, así que hoy no puede guardar nueve fondos distintos: es la única migración de DDL que el plan necesita. Y la cifra que ordena E6 y E8: **25 arqueos desde el 6-nov, todos de la `00`; las nueve sucursales, cero** |
 
 ---
