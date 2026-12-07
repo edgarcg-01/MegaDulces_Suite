@@ -314,6 +314,19 @@ ON CONFLICT (tenant_id, code) DO NOTHING;
 > comprobante, lo extemporáneo, las piezas y la llave). Migración ensayada contra prod en
 > `BEGIN … ROLLBACK`: 9 cerradas, 9 abiertas, 0 con piezas, 0 sin renglón de saldo, `CAJA_MXN`
 > intacta. ⬜ **NO MEDIDO:** el asiento contra la base — no puede correr hasta que haya fondo.
+>
+> ✅ **La migración está EN PROD, lote 1367** (2026-12-06). Las nueve `CAJA:0X` quedaron **cerradas**
+> y nacieron `CAJA_CHICA:00`…`CAJA_CHICA:08`, ninguna con piezas, ninguna sin renglón de saldo,
+> `CAJA_MXN` intacta. Libro verificado después: **0 problemas en 960 asientos**, los cinco
+> detectores con sus universos (960 · 0 · 0 · 3 · 2) y **cero hallazgos nuevos**.
+>
+> ⛔ **El primer intento de aplicarla FALLÓ, y vale la pena que quede escrito.** El aplicador abortó
+> con *«permission denied for view v_erp_branch_catalog»* porque la siembra estaba dentro de
+> `cashbook_owner`. Medido con `has_table_privilege`, que es lo que contesta esta pregunta:
+> **`app_runtime` lee el catálogo pero no puede escribir la cuenta; `cashbook_owner` escribe la
+> cuenta pero no puede leer el catálogo.** Ninguna consulta puede pedir los dos permisos a la vez,
+> así que el catálogo se lee **antes** de cambiar de rol y las filas viajan como parámetros.
+> La transacción del aplicador dejó producción **intacta** y nada entró al ledger.
 
 **Las reglas, una por línea:**
 
