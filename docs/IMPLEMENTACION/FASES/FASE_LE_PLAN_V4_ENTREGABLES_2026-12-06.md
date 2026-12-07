@@ -140,6 +140,42 @@ dos piernas; nunca un campo que alguien actualiza.
 
 > Sin esto no corre nada más: la Ventanilla ya se niega a trabajar sin apertura, y por eso lleva
 > 40 días sin emitir una orden.
+>
+> ── **Medido de punta a punta el 2026-12-06, y casi nada de E1 es código** ──
+>
+> | | |
+> |---|---|
+> | Jornada abierta | **1, la del 27-oct — 40 días** |
+> | Asientos posteriores | **0.** Los 960 asientos del libro son **todos** del 27-oct. Cerrar esa jornada y abrir hoy **basta**: no hay 40 jornadas que abrir |
+> | ¿`close_day` funciona? | **Sí, desde hoy.** Ejercido revertido: cierra, sella `closing_seq 960` y su hash, y `vigilar()` corre al cerrar sin abrir nada nuevo. Lo que lo reventaba era el **sexto defecto de E7** |
+> | ¿Hay quién firme? | **Sí, 3 personas** con `finanzas.caja_firma`: Tesorería (principal) y dos de Dirección |
+> | ¿El permiso está repartido? | **Sí**: 42 personas gestionan y autorizan, 45 ven. Regla 20 cumplida |
+> | ¿La pantalla existe? | **Sí** — la Ventanilla tiene «Registrar el conteo» y el cierre |
+> | ⛔ **Lo único que falta** | **un arqueo de cierre.** `cashbook.counts` tiene **0 filas en toda su historia** |
+>
+> ⭐ **Y ahí está la frontera que §1.3 llama «los dos mundos»**: los arqueos **sí ocurren** —61 en
+> los últimos 30 días en `analytics.caja_arqueos`— pero **todos del almacén `20`** (oficinas),
+> **ninguno de las sucursales**, y el último es del **19-nov: hace 17 días**.
+>
+> ⛔⛔ **El control que debía gritar esto no podía, y es un defecto de diseño que conviene no
+> repetir.** `cashbook.vigilar()` —los cinco detectores de E7— se llama desde **un solo lugar en
+> toda la base**: `cashbook.close_day`. O sea que la vigilancia del libro corre **cuando la jornada
+> cierra**. Un detector de «la jornada no cierra» metido ahí adentro sería **ciego por
+> construcción**: sólo hablaría en el instante en que el problema deja de existir. Por eso
+> `check:jornada` vive **afuera** y no es un detector más.
+>
+> ✅ **`check:jornada` escrita y medida (2026-12-06).** `scripts/check-jornada.js`: el veredicto es
+> una **función pura**, así que su prueba negativa **no necesita base** y pasa **10 de 10** —
+> incluido el borde exacto de las 36 h y el caso que importa: **una tabla vacía no es verde, es
+> `NO MEDIDO`**. Contra prod, en sólo lectura: **966.5 h, 40 días, ROJO**. ⛔ No entra al push
+> (necesita base); al CI entra su `:self`.
+>
+> ⭐ **El arreglo de fondo no es esta compuerta, es `LE.S.8` del plan v3** («el día se cierra por
+> evento: el primer hecho de un día nuevo cierra el anterior, ningún cron»). Mientras el cierre
+> dependa de que alguien se acuerde, los 40 días vuelven. ⛔ **Pero `LE.S.8` necesita una firma
+> antes del código**: un cierre por evento **no tiene dos personas**, y hoy `close_day` exige
+> `p_user` y `p_auth` distintos y con puesto que firma caja. Decidir si un día puede cerrarse sin
+> firma humana —y con qué veredicto nace— es de Edgar, no del código.
 
 | | |
 |---|---|
@@ -189,10 +225,33 @@ ON CONFLICT (tenant_id, code) DO NOTHING;
 | **Pruebas** | la migración corre dos veces seguidas sin cambiar nada (idempotente) · el límite global anterior sigue leyéndose igual |
 | **Prueba negativa** | crear una caja sin fondo y **ver la compuerta en rojo** |
 | **Compuerta** | `check:cajas-con-fondo` + `:self` |
-| **Criterio** | **M1: hoy 1 de 10 → 10 de 10** |
+| **Criterio** | ⚠️ **corregido al medirlo: 0 de 9 → 9 de 9.** El catálogo del ERP (`analytics.v_erp_branch_catalog`) trae **9** filas consistentes: la `00` Cedis Oficinas y las ocho sucursales `01`–`08`. El plan decía «1 de 10» |
 
 ⭐ **Nueve filas, cero módulos.** Esto es lo que vale de haber construido las custodias genéricas:
 `holder_kind` / `holder_ref` ya sostienen `POR_RENDIR:RUTA:27`. La décima sucursal será otra fila.
+
+> ✅ **ESCRITA Y EJERCIDA, 2026-12-06** — `20261206201714_le_e2_una_caja_por_sucursal`. En código,
+> **no aplicada**.
+>
+> ⛔ **El SQL de arriba NO corre, y conviene que quede escrito por qué.** Usa
+> `holder_kind = 'sucursal'`, y el vocabulario real de `accounts_holder_kind_check` es
+> `ninguno | empleado | ruta | concepto`. **Es el mismo defecto que el sexto de E7**: un CHECK
+> cerrado que el plan no ejerció. La migración lo ensancha **con su porqué**: una caja de sucursal
+> tiene un titular real, y meterla en `concepto` sería mentir sobre qué es — el ruteo de un
+> hallazgo necesita saber **de quién es la caja** para encontrarle dueño.
+>
+> ⭐ **Las cajas se DERIVAN del catálogo, no se listan.** Una lista escrita a mano se desactualiza
+> en silencio el día que abre la décima sucursal; una derivación no. Es la regla principal del
+> proyecto aplicada a una siembra — y fue lo que corrigió la cifra de 10 a 9.
+>
+> ⚠️ **Ninguna nace con fondo**, a propósito. Cuánto efectivo hay hoy en cada sucursal **nadie lo
+> sabe** (§6), y escribir un monto supuesto sería exactamente el defecto que E7 acaba de arreglar.
+> Nacen **sin fondo vigente**, que es un estado que `check:cajas-con-fondo` ve y nombra: un hueco
+> declarado, no un cero dibujado.
+>
+> ✅ **Ejercida contra pg-prod en `BEGIN … ROLLBACK`**: 0 → **9 cajas**, cubre el universo del
+> catálogo (**9 de 9**), la segunda corrida da `INSERT 0 0` (idempotente) y el límite global de hoy
+> se sigue leyendo igual. El `down()` **se niega** si alguna caja ya tiene asientos.
 
 ---
 
@@ -591,6 +650,17 @@ es una visita al equipo con Sistemas.
 
 ⛔ **Las ocho se entregan con su prueba negativa corrida**, y el `:self` es la prueba de que la
 compuerta puede ponerse roja. Una compuerta sin `:self` **no entra**.
+
+> ⛔⛔ **Y una condición que esta fase aprendió a los golpes: la compuerta tiene que estar en una
+> LISTA QUE ALGUIEN CORRE.** Medido el 2026-12-06: de las **46** compuertas declaradas en
+> `package.json`, **18 no las corre nadie** — ni el catálogo de `scripts/compuertas.js`, ni el CI,
+> ni los hooks. Entre ellas **`check:vigilancia`**, escrita ese mismo día para E7, y
+> **`check:montos`** y **`check:unidades`**, que `CLAUDE.md` nombra como reglas del proyecto.
+>
+> ⭐ No es nuevo: el propio `ci.yml` ya lo dice del **2026-10-14**, cuando de 31 compuertas **7**
+> no corrían en ningún lado — *«un candado que nadie corre no es un candado, es un archivo»*.
+> Volvió a pasar, y con más. `vigilancia` y `jornada:self` quedan enganchadas; **las otras 16 son
+> deuda con nombre**.
 
 ---
 
