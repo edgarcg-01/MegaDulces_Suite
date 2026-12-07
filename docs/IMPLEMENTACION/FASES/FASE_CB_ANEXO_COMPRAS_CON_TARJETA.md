@@ -26,7 +26,8 @@ ESTADO:    🔨 — abierto por Edgar el 2026-12-07 («sí, sigue con las compra
            (RFC), la tarjeta dice la sucursal y la factura del comercio existe en 84 de cada 100 compras.
            `[CB.110.1]` (§2): el reparto del gasto entre departamentos NO se deriva (lo decide la unidad y el viaje, que
            nada trae). **DTJ5 decidida por Edgar el 2026-12-07**: la Suite arma todo y una persona sólo
-           confirma el reparto propuesto. C1 arranca; DTJ1–DTJ3 deciden cuándo y desde qué sucursal se escribe.
+           confirma el reparto propuesto. `[CB.111]` (el armador) en código y probado el 2026-12-07; DTJ1–DTJ3
+           deciden cuándo y desde qué sucursal se escribe.
 ```
 
 ---
@@ -82,6 +83,22 @@ dice el banco, ni la tarjeta, ni la factura, ni la historia de Kepler. Escribirl
 cargar mal 3 de cada 10 gastos a otro departamento, y nadie lo vería. Por eso DTJ5 (§5), **decidida el 2026-12-07**: el
 reparto se propone y una persona lo confirma.
 
+⭐ **`[CB.111]` — la forma exacta de lo que teclea Finanzas** (gastos de las compras con tarjeta de noviembre; sólo
+lectura, 2026-12-07). Es lo que el armador copia, campo por campo:
+
+| Hecho | Cifra | Qué hace el armador |
+|---|---|---|
+| **Sin IVA** | combustible y casetas van con el IVA del gasto en cero en **465 de 471** renglones; los 11 gastos (de 202) que sí lo desglosan son otra cosa: mobiliario, internet, gas LP | IVA en cero; lo que no es combustible ni casetas queda **fuera del frente** y lo sigue capturando Finanzas |
+| **Siete conceptos** | 078, 514 y 121 (combustible), 123, 122 y 147 (casetas) y 038; cada uno siempre con la misma cuenta y el mismo texto | sólo esos siete, y concepto, cuenta y texto van juntos |
+| **El detalle suma el total** | **202 de 202** | el reparto tiene que sumar la compra al centavo |
+| **La solicitud espeja al gasto** | **80 de 80** (mismo total y acreedor) | igual que en comisiones |
+| **La póliza del gasto** | abono al acreedor (201 o 203) por el total y un cargo por parte, con su departamento, concepto y proyecto | la cuenta del acreedor sale de su último gasto |
+| **El pago** | referencia «TARJETA» (197 de 202), desde la cuenta de la tarjeta (**202 de 202**), con la fecha del cargo (182 de 202) y el banco de la cuenta (197 de 202) | lo mismo |
+| ⚠️ **La póliza del pago carga 201 aunque el gasto abone 203** | **136 de 240** | se copia (es lo que hace Kepler) y se reporta a Contabilidad (§6) |
+| **El catálogo de acreedores de Kepler no resuelve el comercio** | en 197 de 340 compras el RFC del comercio no está en ningún acreedor de gasto; donde sí, 12 de 142 apuntan a otro acreedor que el que usó Finanzas | el acreedor sale de la historia (97.6 %) y **se propone** |
+| **Ni la tarjeta ni el RFC son unánimes** | tarjeta → sucursal unánime con 3 o más casos: 6 de 232 mal; RFC → acreedor unánime: decide 100 de 340 | todo se propone y la persona confirma (DTJ5); un empate no propone nada |
+| **La factura, uno a uno** | al centavo y ±3 días: **298 de 400** compras con una sola candidata, 32 con varias, 70 sin ninguna (abrir a ±$1 y ±10 días baja las unívocas a 268) | se propone la única; con varias, la persona elige; sin ninguna, espera o se confirma «sin factura» |
+
 ---
 
 ## 3. Cómo se resuelve, y por qué así
@@ -116,7 +133,7 @@ Finanzas teclee por costumbre se **reporta** (como `[CB.62.38]`), no frena.
 ### C1 · Dominio
 | # | Item | Estado |
 |---|---|---|
-| CB.111 | **El armador**: del renglón del banco a la entrega de la cadena de comisiones (acreedor por RFC, sucursal por tarjeta, plantilla, factura). Lo que no se resuelva queda detenido con su motivo, nunca adivinado. **El reparto se PROPONE** (el último de esa tarjeta y ese comercio, DTJ5) y la compra queda «por confirmar»: el armador nunca lo da por bueno | 🔨 DTJ5 decidida; DTJ1–DTJ3 deciden cuándo se escribe, no qué se arma |
+| CB.111 | **El armador**: del renglón del banco a la entrega de la cadena de comisiones (acreedor por RFC, sucursal por tarjeta, plantilla, factura). Lo que no se resuelva queda detenido con su motivo, nunca adivinado. **El reparto se PROPONE** (el último de esa tarjeta y ese comercio, DTJ5) y la compra queda «por confirmar»: el armador nunca lo da por bueno | 🧪 2026-12-07 — `libs/finance/src/lib/bank/compras-tarjeta/compras-tarjeta.armador.ts`, 26 pruebas (los candados rotos a propósito dan 3 rojos). ⚠️ NO MEDIDO: cuántas propuestas salen sin un solo cambio; lo mide la sombra de `CB.112` |
 
 ### C2 · API y escritura
 | # | Item | Estado |
@@ -155,6 +172,7 @@ inventa (DTJ5).
 | Una tarjeta nueva sin historia | Claude | se detiene hasta que su sucursal se conozca; nunca se adivina |
 | Escribir un reparto adivinado: el gasto cuadra y el departamento está mal, y nadie lo ve | Claude | DTJ5 (decidida): el reparto lo confirma una persona hasta que exista la unidad por carga; el escritor se niega a escribir una compra sin confirmación |
 | Permisos de Kepler por sucursal (el GRANT del gasto, como en comisiones) | Sistemas | `ops/prod/kepler-grants/pgp123_comprobacion_gasto.sql` |
+| El gasto abona al acreedor en 203 y su pago carga 201 (136 de 240 compras): el 203 del acreedor no se salda con el pago | Contabilidad | se reporta; la Suite copia lo que hace Kepler hasta que Contabilidad diga otra cosa |
 
 ---
 
@@ -177,3 +195,4 @@ inventa (DTJ5).
 | 2026-12-07 | Edgar: *«sigue tú con lo tuyo de automatizar todo lo que salga de los estados de cuenta»* y *«sí, sigue con las compras con tarjeta»*. Se mide qué sigue tecleando una persona de lo que trae el banco, y el tercer montón son las compras con la tarjeta de BanBajío. C0 (§2): 407 compras en noviembre, 338 de una persona; el comercio viene en el concepto (98 %) y dice su acreedor (97.6 %); la tarjeta dice la sucursal (95.8 %); la factura del comercio existe en 84 % (placebo 3 %). Se plantean DTJ1–DTJ4 | Edgar · Claude |
 | 2026-12-07 | `[CB.110.1]`: el gasto no guarda el UUID (0 de 244), pero la referencia que teclea Finanzas nombra la factura en 56 % (placebo: 1). Ninguna factura ampara varias compras (0 de 42): DTJ2 pasa a «una compra = un gasto». ⛔ El reparto entre departamentos (40 % de los gastos, hasta en un solo ticket) no se deriva: depende de la unidad y el viaje, la tarjeta no es de una unidad (15 de 27 cargan 6 o más) y ninguna fuente pasa del 72 %. Se plantea DTJ5 | Claude |
 | 2026-12-07 | Edgar decide **DTJ5** como se recomendó (*«sigue con DTJ5 como recomiendas»*): la Suite arma la compra entera y propone el último reparto de esa tarjeta y ese comercio; una persona lo confirma o lo cambia y la Suite escribe. Para llegar a cero, la unidad por carga (anexo FCO). C1 (`[CB.111]`) arranca | Edgar · Claude |
+| 2026-12-07 | `[CB.111]` 🧪: medida la forma exacta de lo que teclea Finanzas (§2: sin IVA, siete conceptos, solicitud espejo, pago «TARJETA» 201/102) y escrito el armador como funciones puras: lee la compra del renglón (sólo los últimos 4 de la tarjeta), propone sucursal, acreedor, factura y reparto, y arma el plan **sólo** desde una confirmación. 26 pruebas; los candados del reparto rotos a propósito dan 3 rojos. Hallazgos: el catálogo de acreedores de Kepler no trae el RFC de 197 de 340 compras, y el pago carga 201 aunque el gasto abone 203 (136 de 240) | Claude |
