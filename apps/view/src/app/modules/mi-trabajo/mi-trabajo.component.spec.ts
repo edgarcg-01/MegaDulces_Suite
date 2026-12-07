@@ -1915,14 +1915,16 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
       expect(navigate).toHaveBeenCalledWith(['/almacen/inventory/sessions', 'f13', 'trece']);
     });
 
-    it('CONTROL [EA.1.5]: sin folios (o si la consulta falla) entra a su puerta como siempre', async () => {
+    it('CONTROL [EA.1.5]: sin folios entra a su puerta como siempre', async () => {
       await montar({ perms: UNA_PUERTA, inventarioAMano: true });
       contestar([]);
       expect(navigate).toHaveBeenCalledWith(['/almacen']);
-      TestBed.resetTestingModule();
+    });
+
+    it('⛔ [EA.1.6] si la consulta del inventario FALLA no se auto-entra: no se sabe si cuenta a ciegas', async () => {
       await montar({ perms: UNA_PUERTA, inventarioAMano: true });
       contestar(null, { status: 500, statusText: 'Server Error' });
-      expect(navigate).toHaveBeenCalledWith(['/almacen']);
+      expect(navigate, 'con la consulta caída la mandó a su puerta (la existencia de Kepler)').not.toHaveBeenCalled();
     });
   });
 });

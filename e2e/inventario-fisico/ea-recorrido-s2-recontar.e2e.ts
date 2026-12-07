@@ -307,9 +307,14 @@ test('S2 · el recontador camina su tarea entera: dirigido, búsqueda en 0, nive
   const cajaListo = await listo.boundingBox();
   notas.push(`«Soltar» mide ${Math.round(caja!.width)}×${Math.round(caja!.height)} a y=${Math.round(caja!.y)}; «Terminé el barrido» termina en y=${Math.round(cajaListo!.y + cajaListo!.height)} (separación ${Math.round(caja!.y - cajaListo!.y - cajaListo!.height)} px)`);
   await soltar.tap();
+  // ⛔ [EA.1.6] (S2-3) Antes soltaba sin preguntar y se perdía lo anotado. Arreglado: con algo escrito, confirma.
+  const siSoltar = page.getByRole('button', { name: 'Sí, soltarla' });
+  await expect(siSoltar).toBeVisible();
+  await r.antes('[EA.1.6] con algo anotado, «Soltar» pregunta: «Si la sueltas se borra lo que escribiste…»', siSoltar);
+  await siSoltar.tap();
   const pedir = page.locator('button.rc-listo');
   await expect(page.getByText(/Soltaste la tarea/)).toBeVisible();
-  await r.antes('soltó, sin confirmación: toca «Pedir un recuento»', pedir);
+  await r.antes('soltó tras confirmar: toca «Pedir un recuento»', pedir);
   await pedir.tap();
   await expect(page.getByText('Barrido del anaquel', { exact: true })).toBeVisible();
   await page.waitForTimeout(150);

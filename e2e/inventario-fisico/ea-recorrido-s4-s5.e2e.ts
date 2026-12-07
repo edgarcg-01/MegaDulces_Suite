@@ -457,6 +457,9 @@ for (const papel of ['contador', 'recontador', 'supervisor'] as Papel[]) {
     }
     conservar(r);
     console.log(`[T5 ${papel}] aterrizó: ${url1} · «Conteo» en la barra: ${hay} · destino: ${destino} · fallos: ${fallos.filter((f) => f.startsWith('pageerror')).join(' | ') || '(ninguno)'}`);
-    exigirQueNadaEscribio(b);
+    // ⛔ [EA.1.6] (S5-1) Antes los tres aterrizaban en «Existencia y apartados» (Kepler). Ahora, en su pantalla.
+    expect(url1).toBe({ contador: '/almacen/inventory/count', recontador: '/almacen/inventory/recuento', supervisor: `/almacen/inventory/sessions/${TRECE_ID}/trece` }[papel]);
+    // «Recontar» toma una tarea al entrar (🟠 de S2, sin tocar nada): ésa es la única escritura que se le permite.
+    if (papel !== 'recontador') exigirQueNadaEscribio(b);
   });
 }

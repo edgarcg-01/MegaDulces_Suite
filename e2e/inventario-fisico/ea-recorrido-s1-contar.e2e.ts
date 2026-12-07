@@ -271,19 +271,13 @@ test('S1 · la tarea básica: un anaquel de 5 niveles con 3 productos, y tomar e
   await expect(etiqueta).toBeHidden();
   await r.antes('en TC07, nivel 1: esperando el escaneo', codigo);
 
-  // ── Fuera de la tarea: la tarjeta «Anotado» de TC06 sigue a la vista en TC07, con su «Deshacer».
-  const deshacer = page.locator('.ic-anotado-deshacer');
-  await expect(page.locator('.ic-anotado')).toContainText('en TC06');
-  await r.antes('(fuera de la tarea) en TC07 sigue «Anotado … en TC06» con «Deshacer esta captura»', deshacer);
-  await deshacer.tap();
-  await expect.poll(() => e.capturas.length).toBe(4);
-  await r.antes('tras tocar «Deshacer esta captura» estando en TC07');
+  // ── ⛔ [EA.1.6] (S1-1) Antes la tarjeta «Anotado … en TC06 · Deshacer esta captura» seguía a la vista en TC07, y
+  //    tocarla deshacía en un anaquel ya cerrado. Arreglado: la tarjeta se va al cerrar el anaquel.
+  await expect(page.locator('.ic-anotado')).toHaveCount(0);
+  await expect(page.locator('.ic-anotado-deshacer')).toHaveCount(0);
+  await r.antes('[EA.1.6] en TC07 ya no queda la tarjeta «Anotado» de TC06 ni su «Deshacer»');
   r.guardar();
-  const deshecha = e.capturas[3];
-  console.log('[S1] lo que viajó al tocar «Deshacer» en TC07: ' + JSON.stringify(deshecha));
-  // La captura que se deshace es la del anaquel YA CERRADO (TC06), no la del anaquel actual.
-  expect(deshecha['aisle_id']).toBe('a-TC06');
-  expect(deshecha['undo_of']).toBeTruthy();
+  expect(e.capturas).toHaveLength(3);
 
   // Lo que el servidor falso recibió: 3 capturas, en el nivel correcto, una vuelta, sólo SUMA.
   expect(e.capturas.slice(0, 3).map((c) => [c['product_id'], c['quantity'], c['unit'], c['bin_id'], c['capture_pass'], c['capture_kind']])).toEqual([
@@ -334,16 +328,13 @@ test('S1 · los casos del 8: sin nombre, por nombre, código desconocido, cantid
   await hoja.locator('input.bp-input').focus();
   await teclear(page, 'turron');
   await expect(hoja.getByText(/No encontré/)).toBeVisible();
-  const sinNombreSinCodigo = hoja.locator('button.bp-sin-nombre');
-  await r.antes('«turron» no está: «No lo encuentro: anótalo sin nombre» sin código escaneado', sinNombreSinCodigo);
-  await sinNombreSinCodigo.tap();
-  await expect(hoja).toBeHidden();
-  await page.waitForTimeout(500);
-  const hayCantidad = await page.locator('#ic-qty').count();
-  await r.antes(`después de tocarlo: ¿hay campo de cantidad? ${hayCantidad ? 'sí' : 'NO'}`);
-  console.log(`[S1 casos] «anótalo sin nombre» sin código → campo de cantidad: ${hayCantidad ? 'sí' : 'NO'}`);
-  await buscar.tap();
-  await expect(hoja).toBeVisible();
+  // ⛔ [EA.1.6] (S1-3) Antes el botón «anótalo sin nombre» se ofrecía sin código y el toque no hacía nada. Arreglado:
+  //    sin código no se ofrece, y se dice qué hacer.
+  await expect(hoja.locator('button.bp-sin-nombre')).toHaveCount(0);
+  const queHacer = hoja.getByText('Escanea su código de barras; si no tiene, avisa a tu supervisor.');
+  await expect(queHacer).toBeVisible();
+  await r.antes('[EA.1.6] «turron» no está y no hay código: dice qué hacer, sin botón que no anota', queHacer);
+  await hoja.locator('input.bp-input').fill('');
   await hoja.locator('input.bp-input').focus();
   await teclear(page, 'mazap');
   const renglon = hoja.locator('.bp-renglon', { hasText: 'Mazapán' }).first();
@@ -377,13 +368,11 @@ test('S1 · los casos del 8: sin nombre, por nombre, código desconocido, cantid
   await expect(page.locator('.ic-anotado')).toBeVisible();
   await r.antes('anotado sin nombre (el servidor contesta 404 y queda por identificar)', codigo);
   // El servidor de verdad GUARDA el código desconocido como «sin nombre» y contesta 404 (controller, `[ICR.Z1.17]`).
-  const chip = page.locator('button.ic-falta-chip');
-  await expect(chip).toBeVisible({ timeout: 20_000 });
-  await chip.scrollIntoViewIfNeeded();
-  await r.antes('tras subir el «sin nombre»: el chip «Falta que hagas algo»', chip);
-  await chip.tap();
-  await r.antes('lo que dice la bandeja del «sin nombre»');
-  await chip.tap();
+  // ⛔ [EA.1.6] (S1-2) Antes salía «Falta que hagas algo (1)» con «ésas NO suben solas»: falso, el servidor ya lo
+  //    guardó y lo nombra el supervisor. Ahora no es pendiente del contador: el chip no sale por eso.
+  await page.waitForTimeout(3000);
+  await expect(page.locator('button.ic-falta-chip')).toHaveCount(0);
+  await r.antes('[EA.1.6] tras subir el «sin nombre»: sin chip «Falta que hagas algo»', codigo);
   await codigo.focus();
 
   // ── Un código en la cantidad (el lector disparó con el foco en la cantidad).

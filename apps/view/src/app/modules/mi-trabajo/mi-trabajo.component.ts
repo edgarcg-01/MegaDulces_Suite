@@ -270,6 +270,8 @@ export class MiTrabajoComponent {
   /** `[EA.1.5]` Cuántas de las consultas del inventario ya contestaron (o fallaron): la auto-entrada las espera. */
   private readonly inventarioLeido = signal(0);
   private inventarioPorLeer = 1;
+  /** `[EA.1.6]` Una de las consultas del inventario falló: no se sabe si hay folio, así que no se auto-entra. */
+  private readonly inventarioFallo = signal(false);
   /*
    * `[JZ.5]` ⚠️ **Deuda con nombre, no acoplamiento de módulo.** `StoreSocketService` es
    * `providedIn: 'root'` —un singleton de la app por declaración— pero vive físicamente en
@@ -1005,7 +1007,7 @@ export class MiTrabajoComponent {
       this.inventarioPorLeer = 2;
       this.http.get<{ folio: string }[]>(`${environment.apiUrl}/commercial/inventory/counts/mine`)
         .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
-        .subscribe({ next: (fs) => { this.folioDeConteo.set(fs?.[0]?.folio ?? null); leido(); }, error: () => { this.folioDeConteo.set(null); leido(); } });
+        .subscribe({ next: (fs) => { this.folioDeConteo.set(fs?.[0]?.folio ?? null); leido(); }, error: () => { this.folioDeConteo.set(null); this.inventarioFallo.set(true); leido(); } });
     }
     this.http.get<{ id: string; folio: string; papeles: string[] }[]>(`${environment.apiUrl}/commercial/inventory/counts/trece/mios`)
       .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
@@ -1015,7 +1017,7 @@ export class MiTrabajoComponent {
           this.folioDeRecuento.set(f ? { id: f.id, folio: f.folio, recuenta: !!f.papeles?.includes('recounter') } : null);
           leido();
         },
-        error: () => { this.folioDeRecuento.set(null); leido(); },
+        error: () => { this.folioDeRecuento.set(null); this.inventarioFallo.set(true); leido(); },
       });
     this.cargarContexto();
     this.cargarTrabajo();
@@ -1072,6 +1074,9 @@ export class MiTrabajoComponent {
       // ⛔ `[EA.1.5]` (S5-1) Antes de decidir, las consultas del inventario: un folio vivo es trabajo propio, y su
       //    pantalla es a donde se entra (nunca a la existencia de Kepler mientras se cuenta a ciegas).
       if (this.inventarioLeido() < this.inventarioPorLeer) return;
+      // ⛔ `[EA.1.6]` Medido a 390 px con el bundle de prod: con la consulta caída, el recontador caía a su única puerta
+      //    —la existencia de Kepler—. Lo que no se pudo medir no decide: se queda en «Mi trabajo», a un toque de todo.
+      if (this.inventarioFallo()) return;
       this.autoEntrada = true;
       void this.router.navigate(this.destinoDelInventario() ?? [destinos[0]]);
     });

@@ -155,12 +155,15 @@ cada 🟠 y cada 🟡 y su texto propuesto, están en [`FASE_EA_FICHAS/`](FASE_E
 | S2-4 | Recontar | Tras soltar seguía el aviso de la tarea anterior | ✅ Se limpia |
 | S3-1 | Panel | El ÚNICO supervisor del folio podía ver un teórico y dejar ese producto sin quién lo recuente: el acta no cerraría | ✅ El aviso lo dice y ver el teórico pide un segundo toque |
 | S4-1 | Abrir folio | En un 13+13 decía que el capitán «firma las actas»; el acta la firma Dirección | ✅ En un 13+13: «Reparte las zonas y responde por el inventario. El acta del 13+13 la firma Dirección.» |
-| S5-1 | Entrada | Con una sola puerta, «Mi trabajo» mandaba solo a esa puerta antes de mirar el folio: el contador o recontador aterrizaba en «Existencia y apartados», con la existencia de Kepler, en un conteo ciego | ✅ La auto-entrada espera las consultas del inventario y entra a «Contar», «Recontar» o el panel. Lo que queda: **D9** |
+| S5-1 | Entrada | Con una sola puerta, «Mi trabajo» mandaba solo a esa puerta antes de mirar el folio: el contador o recontador aterrizaba en «Existencia y apartados», con la existencia de Kepler, en un conteo ciego | ✅ La auto-entrada espera las consultas del inventario y entra a «Contar», «Recontar» o el panel; si la consulta falla, no se auto-entra (se queda en «Mi trabajo»). Lo que queda: **D9** |
 | S5-2 | Entrada | La barra «Conteo» lleva al contador a «Diferencias de inventario» (Kepler, SKU por SKU) | ⚠️ **D9**: es de permisos, no de pantalla |
 | S5-3/4 | Entrada | El contador o recontador asignado SIN la llave de contar no tiene puerta («no hay a dónde entrar») | ⚠️ **D10**: repartir la llave (regla 20) |
 
-⛔ **Sin validación visual** de los arreglos: se probaron con pruebas de componente y de lógica, cada una en rojo con
-el código de antes. La re-captura a 390 px se hace con el bundle ya desplegado.
+⭐ **Re-capturado a 390 px con el bundle de prod** (`ead49942a`): los recorridos S1, S2 y T5 se pusieron rojos exactamente
+en los pasos que documentaban los 🔴 viejos, y se reescribieron para afirmar lo nuevo. Visto: en TC07 ya no queda la
+tarjeta de TC06; «Llevas 3 productos anotados en este teléfono»; «turron» sin código dice qué hacer; «Buscando tus
+folios…» mientras carga; sin chip «Falta que hagas algo» por un «sin nombre»; «Soltar» pide «Sí, soltarla»; contador,
+recontador y supervisor entran a su pantalla sin leer la existencia. ⚠️ Navegador de escritorio emulando un teléfono.
 
 ⛔ **Lo que la fuente no puede decir**, y decide el resto: qué cabe en la primera vista de cada dispositivo, qué pesa
 más a la vista, el contraste de lo pintado, y si la gente entiende. Eso es EA.1.2 y el simulacro.
@@ -256,3 +259,4 @@ Toda la fase es C3. Lo que una ficha encuentre en C0–C2 se pasa a la fase due�
 | 2026-12-07 | EA-C1 y EA-C2 en prod: soltado `9da07e9e5`, sin migraciones; `/api/health` lo sirve y el bundle trae «Elige el método» | Claude |
 | 2026-12-07 | Re-captura de nivel A a 390 px de los dos 🔴: correctos. Sale EA-C11 (🟠, el veredicto del panel empieza a media pantalla del teléfono), para después del simulacro | Claude |
 | 2026-12-07 | Recorrido por tarea, toque por toque, de las cinco superficies (§4c, fichas en `FASE_EA_FICHAS/`). 15 🔴: 12 arreglados en código con su prueba; 3 son de permisos y esperan D9 y D10. Sale D8 (deshacer en un anaquel cerrado) | Claude, pedido por Edgar |
+| 2026-12-07 | En prod `ead49942a` y re-capturado a 390 px. La re-captura encontró uno más: con la consulta del inventario caída, «Mi trabajo» seguía mandando a la existencia; arreglado (no se auto-entra) | Claude |
