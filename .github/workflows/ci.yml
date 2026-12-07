@@ -620,6 +620,59 @@ jobs:
         id: g-repo-x-caja-self
         if: ${{ !cancelled() }}
         run: npm run check:reposicion-por-caja:self
+
+      # -- [AUD.2026-12-07] LAS COMPUERTAS QUE EXISTIAN Y NO CORRIA NADIE, TERCERA PASADA --
+      #
+      # 2026-10-14: 7 de 31. 2026-12-06: 18 de 46. Hoy, sobre las 50 declaradas en package.json:
+      # 13 sin nadie que las corra. Una (check:dev-destino) si corre -- la dispara `npm run dev`;
+      # lo huerfano era su :self. Las 12 restantes entran al catalogo de scripts/compuertas.js,
+      # y aca entra el :self de las que NO necesitan base.
+      #
+      # El criterio se MIDIO, no se supuso: cada :self se corrio apuntando a 127.0.0.1:1. Las que
+      # siguieron verdes son estaticas; las cinco que salieron en 1 (corte-sin-cobro,
+      # proveedor-borrado, cobro-escondido, cobro-monto-desfasado, camioneta-sin-cobro) necesitan
+      # la base, y en este runner mediria el entorno y no el cambio. Esas viven en `npm run check`.
+      #
+      # ⛔ Y NO se agregan aca las compuertas completas que hoy estan en ROJO (k3s con 8 de 178,
+      #    dedup-por-llave con 2, importer-sin-agenda con 3): un CI rojo permanente no lo mira
+      #    nadie. Su rojo se cobra en el push, que lo dirige a quien toco el archivo.
+      - name: Caja sin Control, prueba negativa
+        id: g-caja-control-self
+        if: ${{ !cancelled() }}
+        run: npm run check:caja-sin-control:self
+
+      - name: Caja sin Control (ningun archivo nuevo lee el Access «Control»)
+        id: g-caja-control
+        if: ${{ !cancelled() }}
+        run: npm run check:caja-sin-control
+
+      - name: Dedup por llave, prueba negativa (GOTCHAS §86)
+        id: g-dedup-llave-self
+        if: ${{ !cancelled() }}
+        run: npm run check:dedup-por-llave:self
+
+      - name: Importer sin agenda, prueba negativa
+        id: g-imp-agenda-self
+        if: ${{ !cancelled() }}
+        run: npm run check:importer-sin-agenda:self
+
+      - name: Bandeja residuo, prueba negativa
+        id: g-bandeja-res-self
+        if: ${{ !cancelled() }}
+        run: npm run check:bandeja-residuo:self
+
+      # El candado del destino: `npm run dev` ya lo corre, pero su prueba negativa no la corria
+      # nadie. Es el candado del incidente del 2026-09-24 -- un destino equivocado no falla, 
+      # triunfa en el lugar equivocado -- asi que que sepa decir ROJO se verifica en cada commit.
+      - name: Destino de desarrollo, prueba negativa
+        id: g-dev-destino-self
+        if: ${{ !cancelled() }}
+        run: npm run check:dev-destino:self
+
+      - name: Suite publica, prueba negativa
+        id: g-suite-pub-self
+        if: ${{ !cancelled() }}
+        run: npm run check:suite-publica:self
       - name: Comment gate (comentario que se cierra solo en template/styles)
         id: g-templates
         if: ${{ !cancelled() }}

@@ -412,6 +412,59 @@ const COMPUERTAS = [
    */
   { nombre: 'repo-x-caja', script: 'check-reposicion-por-caja.js', que: 'la compuerta de la hoja por caja se puede poner roja, verde y NO MEDIDA — 7 de 7 mutantes muertos', push: true, ms: 120 },
   /**
+   * ⭐⭐ `[AUD.2026-12-07]` LAS DOCE QUE EXISTÍAN Y NO CORRÍA NADIE.
+   *
+   * Tercera vez que este archivo recibe el mismo hallazgo, y por eso vale escribir la cifra: el
+   * **2026-10-14** eran 7 de 31; el **2026-12-06**, 18 de 46 (y ahí entraron `check:montos` y
+   * `check:unidades`, que `CLAUDE.md` nombra como reglas del proyecto); medido hoy sobre las **50**
+   * declaradas en `package.json`, **13 no las corría nadie** — ni este catálogo, ni el CI, ni los
+   * hooks. Una de ellas, `check:dev-destino`, sí corre: la dispara `npm run dev`; lo huérfano ahí
+   * era su `:self`. Quedan **12**, y entran todas acá.
+   *
+   * ⛔ **Y entran sabiendo que varias están en ROJO hoy**, porque esconderlas para que el tablero se
+   * vea verde es exactamente lo que las dejó sin correr. Medido el 2026-12-07:
+   *
+   *   · `k3s`: **8 de 178** — 7 Deployments sin la etiqueta `singleton` (dozzle, deploy-log, las
+   *     cuatro de glitchtip, garage) y uno sin `migracion`. Son manifiestos, no código.
+   *   · `dedup-por-llave`: **2** — un `LIKE` sobre prosa dentro de una existencia negada en
+   *     `caja-cola.sql.ts:54`, sin declarar, y una entrada de `DEUDA_DECLARADA` que ya sobra.
+   *   · `importer-sin-agenda`: **3 carriles con latido y sin quién los dispare.**
+   *   · `cobro-monto-desfasado` y `camioneta-sin-cobro`: rojas contra prod, con su hallazgo escrito.
+   *
+   * ⭐ **Que estén rojas NO frena a todo el equipo, y ésa es la razón por la que se pueden activar
+   * hoy en el push:** `gate-push` intersecta los hallazgos con **TUS** archivos (su `--self-test` lo
+   * prueba: *«la roja ajena sigue siendo deuda (no frena)»*). Así que el rojo de `caja-cola.sql.ts`
+   * sólo frena a quien toque `caja-cola.sql.ts`, que es justamente a quien hay que avisarle.
+   *
+   * ── El criterio de a dónde va cada una, medido, no supuesto ─────────────────────────────────
+   *
+   * Se corrió cada `:self` **apuntando a una base inalcanzable** (`127.0.0.1:1`) para separar las
+   * que son estáticas de las que no. Las que siguieron en verde son estáticas de verdad; las que
+   * salieron en 1 necesitan la base, y en el CI **medirían el entorno, no el cambio**.
+   *
+   *   `push: true`  → estática, sin red ni base, bajo ~3 s (el criterio de siempre).
+   *   `push: false` → entra a `npm run check`, que es una lista que alguien corre.
+   */
+  // ── Estáticas y rápidas: entran al push. ms medidos el 2026-12-07, misma tanda.
+  { nombre: 'caja-control', script: 'check-caja-sin-control.js', que: 'ningún archivo NUEVO lee el Access «Control» (el histórico sí, declarado)', push: true, ms: 894 },
+  { nombre: 'k3s', script: 'check-k3s-manifests.js', que: 'los manifiestos de k3s declaran singleton/migracion y no le ponen sonda de entrega a un Job', push: true, ms: 880 },
+  { nombre: 'dedup-llave', script: 'check-dedup-por-llave.js', que: 'un descuento anti-duplicado va por LLAVE, no por un LIKE sobre prosa (GOTCHAS §86)', push: true, ms: 851 },
+  { nombre: 'imp-agenda', script: 'check-importer-sin-agenda.js', que: 'ningún carril con latido se queda sin quién lo dispare (un carril que no corre no escribe rojo: no escribe nada)', push: true, ms: 1022 },
+
+  // ── Necesitan base o red: NO al push, sí a `npm run check`. ms medidos contra prod el 2026-12-07.
+  // ⚠️ Las de `database/scripts/` van por `cmd`, NO por `script`: el runner arma la ruta con
+  //    `path.join(RAIZ, 'scripts', g.script)` y con `script` buscaria el archivo en la carpeta
+  //    equivocada. Por eso ninguna de ellas puede llevar `push: true` sin mover el archivo.
+  { nombre: 'corte-cobro', cmd: 'node database/scripts/check-corte-sin-cobro.js', que: 'cada corte de sucursal tiene su cobro en Kepler', push: false, ms: 3271 },
+  { nombre: 'prov-borrado', cmd: 'node database/scripts/check-proveedor-borrado-con-pagos.js', que: 'ningun proveedor borrado se queda con pagos colgando', push: false, ms: 1532 },
+  { nombre: 'cobro-oculto', cmd: 'node database/scripts/check-cobro-escondido.js', que: 'ningun cobro se esconde por colision de folio', push: false, ms: 1551 },
+  { nombre: 'cobro-monto', cmd: 'node database/scripts/check-cobro-monto-desfasado.js', que: 'el cobro se excluye por origen_ref, no por monto', push: false, ms: 1509 },
+  { nombre: 'camioneta', cmd: 'node database/scripts/check-camioneta-sin-cobro.js', que: 'ninguna camioneta entrega sin su cobro', push: false, ms: 4398 },
+  { nombre: 'bandeja-res', cmd: 'node database/scripts/check-bandeja-residuo.js', que: 'la bandeja vacia es lo unico que prueba que el carril corrio', push: false, ms: 2638 },
+  { nombre: 'suite-pub', script: 'check-suite-publica.js', que: 'la suite se abre entera desde todos los orígenes revisados', push: false, ms: 18876 },
+  { nombre: 'compuerta-ci', cmd: 'sh ops/prod/test-compuerta-ci.sh', que: 'el candado `ci-green` se mueve solo cuando build y secret-scan pasan', push: false },
+
+  /**
    * ⭐⭐ `[ETQ-FIT.4]` LA ETIQUETA SE MIDE RENDERIZADA, Y EN LOS DOS ESCENARIOS.
    *
    * La etiqueta de anaquel es **papel**: sale de la impresora, se pega en el mostrador y el
