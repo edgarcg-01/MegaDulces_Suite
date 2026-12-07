@@ -59,6 +59,49 @@ export interface ConfiguracionCobroTerminalDto {
   motivos: string[];
 }
 
+/** `[CB.103.3]` Con qué se vio que la tienda volvió a cobrar un depósito: las mismas tres reglas del candado, al revés. */
+export type ReglaCobroDobleDto = 'mismo_importe' | 'sumado' | 'rotulo_en_el_corte';
+
+/** Un `U-A-5` de la tienda, en el Kepler de su sucursal. */
+export interface CobroDeLaTiendaDto {
+  sucursal: string;
+  folio: string;
+  /** Con impuestos. En el rótulo, lo que aplicó a ese corte. */
+  importe_con_impuestos: number;
+}
+
+/**
+ * `[CB.103.3]` **Un depósito que la Suite cobró en Kepler y que la tienda volvió a cobrar**: el corte quedó sobrecobrado
+ * y alguien tiene que cancelar uno de los dos. Puede ser un aviso falso (dos importes que coinciden por azar): por eso
+ * trae el cobro de la tienda con su importe, para descartarlo de un vistazo.
+ */
+export interface CobroDobleTerminalDto {
+  renglon_banco: string;
+  movimiento: string | null;
+  sucursal: string;
+  fecha_banco: string;
+  dia_venta: string;
+  /** Con impuestos: es lo que abonó el banco. */
+  importe_con_impuestos: number;
+  /** El `U-A-5` de la Suite. */
+  folio_suite: string;
+  cobros_de_la_tienda: CobroDeLaTiendaDto[];
+  regla: ReglaCobroDobleDto;
+  /** Qué se vio, en llano. */
+  detalle: string;
+}
+
+/**
+ * `[CB.103.3]` El vigía del cobro doble sobre lo que la Suite escribió en el rango. Sin bitácora, `null` en todo (NO
+ * MEDIDO). `fuera_de_la_ventana` = escritos cuyo depósito no estaba en lo leído: no se vigilaron, y no cuentan como
+ * limpios.
+ */
+export interface VigiaCobrosDoblesDto {
+  vigilados: number | null;
+  fuera_de_la_ventana: number | null;
+  cobros_dobles: CobroDobleTerminalDto[] | null;
+}
+
 export interface CobrosTerminalKeplerDto {
   desde: string;
   hasta: string;
@@ -83,4 +126,6 @@ export interface CobrosTerminalKeplerDto {
   };
   escrituras: EscrituraCobroTerminalDto[];
   detenidos: DiaDetenidoDto[];
+  /** `[CB.103.3]` Lo que la Suite escribió y la tienda volvió a cobrar. */
+  vigia: VigiaCobrosDoblesDto;
 }

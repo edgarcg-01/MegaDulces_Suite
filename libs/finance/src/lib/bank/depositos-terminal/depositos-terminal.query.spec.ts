@@ -1,7 +1,8 @@
 import { CAPTURISTA_SUITE } from '../../customer-ledger/cobro.armador';
 import { llaveDeTerminal } from '../comisiones-kepler/comisiones-kepler.armador';
+import type { TurnoArqueo } from './detector';
 import {
-  entradaDelDetector, type AplicacionLeida, type CobroLeido, type CorteLeido, type DepositoLeido, type HechosDepositosTerminal,
+  cobrosDoblesDeLaSuite, entradaDelDetector, type AplicacionLeida, type EscritoDeLaSuite, type CobroLeido, type CorteLeido, type DepositoLeido, type HechosDepositosTerminal,
 } from './depositos-terminal.query';
 
 /**
@@ -160,5 +161,113 @@ describe('[CB.103.2] entradaDelDetector: la tarjeta, no la cuenta', () => {
     const depositos = [dep('L1', 300.1, '2026-11-29'), dep('L2', 199.95, '2026-11-30')];
     const e = entradaDelDetector(hechos({ depositos, cobros: [ua5('0000201', 'BCO9001', 500.05, CAPTURISTA_SUITE)] }), sinSuite);
     expect(e.cobrados.size).toBe(0);
+  });
+});
+
+/**
+ * `[CB.103.3]` El vigía del cobro doble: lo que la Suite escribió y la tienda volvió a cobrar. Cada regla lleva su
+ * CONTROL (sin el cobro de la tienda, no hay aviso) y su NEGATIVA (lo que se parece y no es). Datos de MENTIRA.
+ */
+describe('[CB.103.3] cobrosDoblesDeLaSuite: la tienda vuelve a cobrar lo que la Suite ya cobró', () => {
+  const turno = (dia: string, caja: string, folio: string, tarjeta = 300): TurnoArqueo => ({ sucursal: SUC, dia, caja, folio, tarjeta, cerrado: true });
+  const escrito = (deposito: string, folio = '0000700', diaVenta = '2026-11-29'): EscritoDeLaSuite => ({ deposito, sucursal: SUC, folio, diaVenta });
+  /** El depósito L1 de 300 (30-nov) de la venta del 29-nov, que la Suite cobró con el 0000700 aplicado al corte 101. */
+  const base = (p: Partial<HechosDepositosTerminal> = {}): HechosDepositosTerminal => hechos({
+    depositos: [dep('L1', 300)],
+    turnos: [turno('2026-11-29', '1', '101'), turno('2026-11-29', '2', '102', 0)],
+    cortes: [
+      corte('0000101', 300, [apl('U-A-5', '0000700', 'BCO9001', 300, CAPTURISTA_SUITE)]),
+      { ...corte('0000102', 500, []), referencia: 'Caja 2-102' },
+    ],
+    cobros: [ua5('0000700', 'BCO9001', 300, CAPTURISTA_SUITE)],
+    ...p,
+  });
+
+  it('CONTROL: lo que la Suite escribió y nadie más cobró no es doble, y se cuenta como vigilado', () => {
+    const v = cobrosDoblesDeLaSuite(base(), [escrito('L1')]);
+    expect(v).toEqual({ vigilados: 1, fueraDeLaVentana: 0, dobles: [] });
+  });
+
+  it('mismo_importe: la tienda tecleó un U-A-5 por el mismo depósito ($1, ±7 días), con su sucursal, folio e importe', () => {
+    const v = cobrosDoblesDeLaSuite(base({
+      cobros: [ua5('0000700', 'BCO9001', 300, CAPTURISTA_SUITE), ua5('0000801', 'BCO9001', 300.4, 'CAJERA', '2026-12-04')],
+    }), [escrito('L1')]);
+    expect(v.dobles).toHaveLength(1);
+    expect(v.dobles[0]).toMatchObject({ regla: 'mismo_importe', folioSuite: '0000700', sucursal: SUC, diaVenta: '2026-11-29' });
+    expect(v.dobles[0].cobrosTienda).toEqual([{ sucursal: SUC, folio: '0000801', importe: 300.4 }]);
+    expect(v.dobles[0].deposito.id).toBe('L1');
+  });
+
+  it('NEGATIVA: el cobro de la propia Suite no es doble, aunque otra persona lo haya reeditado (su folio está en lo escrito)', () => {
+    const v = cobrosDoblesDeLaSuite(base({ cobros: [ua5('0000700', 'BCO9001', 300, 'REEDITADO')] }), [escrito('L1')]);
+    expect(v.dobles).toEqual([]);
+  });
+
+  it('NEGATIVA: otro importe (a más de $1), otra cuenta o a más de 7 días no es su depósito', () => {
+    for (const u of [ua5('0000801', 'BCO9001', 301.5), ua5('0000801', 'BCO9002', 300), ua5('0000801', 'BCO9001', 300, 'CAJERA', '2026-12-08')]) {
+      const v = cobrosDoblesDeLaSuite(base({ cobros: [ua5('0000700', 'BCO9001', 300, CAPTURISTA_SUITE), u] }), [escrito('L1')]);
+      expect(v.dobles).toEqual([]);
+    }
+  });
+
+  it('sumado: la tienda tecleó un U-A-5 por este depósito más un vecino de su sucursal (al centavo)', () => {
+    const v = cobrosDoblesDeLaSuite(base({
+      depositos: [dep('L1', 300), dep('L2', 150.25, '2026-12-01')],
+      cobros: [ua5('0000700', 'BCO9001', 300, CAPTURISTA_SUITE), ua5('0000802', 'BCO9001', 450.25)],
+    }), [escrito('L1')]);
+    expect(v.dobles.map((x) => [x.regla, x.cobrosTienda.map((c) => c.folio)])).toEqual([['sumado', ['0000802']]]);
+  });
+
+  it('NEGATIVA: la misma suma tecleada en OTRA sucursal no es doble', () => {
+    const v = cobrosDoblesDeLaSuite(base({
+      depositos: [dep('L1', 300), dep('L2', 150.25, '2026-12-01')],
+      cobros: [ua5('0000700', 'BCO9001', 300, CAPTURISTA_SUITE), ua5('0000802', 'BCO9001', 450.25, 'CAJERA', '2026-11-30', '07')],
+    }), [escrito('L1')]);
+    expect(v.dobles).toEqual([]);
+  });
+
+  it('rotulo_en_el_corte: la tienda aplicó un U-A-5 rotulado «tarjeta» a OTRA caja del mismo día (la tienda escoge una cualquiera)', () => {
+    const v = cobrosDoblesDeLaSuite(base({
+      cortes: [
+        corte('0000101', 300, [apl('U-A-5', '0000700', 'BCO9001', 300, CAPTURISTA_SUITE)]),
+        { ...corte('0000102', 500, [apl('U-A-5', '0000803', 'EFEC01', 280, 'CAJERA', 'TARJETA DEL DIA')]), referencia: 'Caja 2-102' },
+      ],
+    }), [escrito('L1')]);
+    expect(v.dobles.map((x) => [x.regla, x.cobrosTienda])).toEqual([['rotulo_en_el_corte', [{ sucursal: SUC, folio: '0000803', importe: 280 }]]]);
+  });
+
+  it('NEGATIVA: el efectivo que la tienda aplica al corte (PRACTICAJA) no es doble, ni la tarjeta de un corte de OTRO día', () => {
+    const efectivo = cobrosDoblesDeLaSuite(base({
+      cortes: [
+        corte('0000101', 300, [apl('U-A-5', '0000700', 'BCO9001', 300, CAPTURISTA_SUITE)]),
+        { ...corte('0000102', 500, [apl('U-A-5', '0000803', 'EFEC01', 280, 'CAJERA', 'PRACTICAJA')]), referencia: 'Caja 2-102' },
+      ],
+    }), [escrito('L1')]);
+    expect(efectivo.dobles).toEqual([]);
+    const otroDia = cobrosDoblesDeLaSuite(base({
+      turnos: [turno('2026-11-29', '1', '101'), turno('2026-11-30', '2', '102')],
+      cortes: [
+        corte('0000101', 300, [apl('U-A-5', '0000700', 'BCO9001', 300, CAPTURISTA_SUITE)]),
+        { ...corte('0000102', 500, [apl('U-A-5', '0000803', 'EFEC01', 280, 'CAJERA', 'TARJETA')]), referencia: 'Caja 2-102' },
+      ],
+    }), [escrito('L1')]);
+    expect(otroDia.dobles).toEqual([]);
+  });
+
+  it('el depósito que no está en lo leído no se vigila: se cuenta aparte, nunca como limpio', () => {
+    const v = cobrosDoblesDeLaSuite(base(), [escrito('L1'), escrito('NO-ESTA', '0000701')]);
+    expect(v).toEqual({ vigilados: 1, fueraDeLaVentana: 1, dobles: [] });
+  });
+
+  it('una regla por depósito, la más directa primero: mismo importe gana a la suma y al rótulo', () => {
+    const v = cobrosDoblesDeLaSuite(base({
+      depositos: [dep('L1', 300), dep('L2', 150.25, '2026-12-01')],
+      cobros: [ua5('0000700', 'BCO9001', 300, CAPTURISTA_SUITE), ua5('0000801', 'BCO9001', 300), ua5('0000802', 'BCO9001', 450.25)],
+      cortes: [
+        corte('0000101', 300, [apl('U-A-5', '0000700', 'BCO9001', 300, CAPTURISTA_SUITE)]),
+        { ...corte('0000102', 500, [apl('U-A-5', '0000803', 'EFEC01', 280, 'CAJERA', 'TARJETA')]), referencia: 'Caja 2-102' },
+      ],
+    }), [escrito('L1')]);
+    expect(v.dobles.map((x) => x.regla)).toEqual(['mismo_importe']);
   });
 });

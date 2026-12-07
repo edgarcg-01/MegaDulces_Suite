@@ -1,9 +1,10 @@
 import type { Knex } from 'knex';
 
-import { depositoDeTarjeta, llaveDeTerminal, type RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
+import { depositoDeTarjeta, esSuDeposito, llaveDeTerminal, type RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
 import { acreedoresDeLasCuentas, terminalesDeLaVentana } from '../comisiones-kepler/comisiones-kepler.query';
 import {
-  depositosYaCobrados, diceTarjeta, VENTANA_DIAS, type CorteKepler, type DepositoTerminal, type EntradaDepositosTerminal, type TurnoArqueo,
+  depositosYaCobrados, diceTarjeta, referenciaDeCorte, sumaQueLoCobra, TOLERANCIA_CANDADO, vecinosDelDeposito, VENTANA_DIAS,
+  type CorteKepler, type DepositoTerminal, type EntradaDepositosTerminal, type TurnoArqueo,
 } from './detector';
 
 /**
@@ -249,6 +250,99 @@ export function entradaDelDetector(h: HechosDepositosTerminal, suite: LoDeLaSuit
     cobrados: depositosYaCobrados(h.depositos, deLaTienda, undefined, { sucursalDe: sucursalDelDeposito(h) }),
     descargaHasta: h.descargaHasta,
   };
+}
+
+/** `[CB.103.3]` Un depósito que la Suite ya escribió en Kepler, para el vigía. */
+export interface EscritoDeLaSuite {
+  /** El renglón del banco (`statement_line_id`). */
+  deposito: string;
+  sucursal: string;
+  /** El `U-A-5` de la Suite. */
+  folio: string;
+  diaVenta: string;
+}
+
+/** Con qué regla se vio que la tienda volvió a cobrar un depósito: las mismas tres del candado. */
+export type ReglaCobroDoble = 'mismo_importe' | 'sumado' | 'rotulo_en_el_corte';
+
+/** `[CB.103.3]` Un depósito que la Suite cobró en Kepler y que la tienda volvió a cobrar. */
+export interface CobroDobleTerminal {
+  deposito: DepositoLeido;
+  sucursal: string;
+  diaVenta: string;
+  folioSuite: string;
+  /**
+   * Los `U-A-5` de la tienda que lo cobran otra vez, con la sucursal de su Kepler (cada sucursal tiene su base) y su
+   * importe —el del documento; en el rótulo, lo que aplicó a ese corte—, para descartar un aviso falso de un vistazo.
+   */
+  cobrosTienda: CobroDeLaTiendaVisto[];
+  regla: ReglaCobroDoble;
+}
+
+export interface CobroDeLaTiendaVisto { sucursal: string; folio: string; importe: number }
+
+export interface VigiaCobrosDobles {
+  /** Escritos de la Suite cuyo depósito está en los hechos leídos: los únicos que se pudieron vigilar. */
+  vigilados: number;
+  /** Escritos cuyo depósito quedó fuera de la ventana leída: NO se vigilaron (se dice, no se cuenta como limpio). */
+  fueraDeLaVentana: number;
+  dobles: CobroDobleTerminal[];
+}
+
+/**
+ * `[CB.103.3]` — **El vigía del cobro doble: lo que la Suite escribió y la tienda volvió a teclear.** Pura.
+ *
+ * El candado (`depositosYaCobrados` y el escritor, `[CB.102.2]`–`[CB.103.2]`) cubre un solo orden: la tienda teclea
+ * ANTES y la Suite cede. El otro orden —la Suite escribe y después la tienda teclea el mismo depósito, por costumbre, o
+ * porque se apagó su sucursal y volvió a capturar— sobrecobra el corte y **ningún candado lo puede impedir**: la Suite
+ * ya escribió. Se ve con las mismas tres reglas del candado, al revés, sobre cada depósito que la Suite escribió:
+ *  1. `mismo_importe`: un `U-A-5` de la tienda que es «su depósito» (`esSuDeposito`, $1, ±7 días);
+ *  2. `sumado`: uno que lo cobra sumado con 1 o 2 vecinos de su misma sucursal (`sumaQueLoCobra`);
+ *  3. `rotulo_en_el_corte`: uno rotulado «tarjeta» (`diceTarjeta`) aplicado a un corte de la sucursal y el día de venta
+ *     que la Suite cobró —a cualquier caja del día: la tienda aplica a una caja cualquiera (anexo DT §2.2, punto 5)—.
+ *
+ * ⛔ Errar aquí es avisar de más, nunca callar: un aviso falso lo descarta una persona en un minuto; un cobro doble
+ * callado deja el corte sobrecobrado. Lo de la Suite se aparta como en `entradaDelDetector` (capturista o folio en la
+ * bitácora). Un escrito cuyo depósito no está en los hechos leídos se cuenta aparte (`fueraDeLaVentana`), no como
+ * vigilado: el recorte se declara.
+ */
+export function cobrosDoblesDeLaSuite(h: HechosDepositosTerminal, escritos: readonly EscritoDeLaSuite[]): VigiaCobrosDobles {
+  const folios = new Set(escritos.map((e) => `${e.sucursal}|${e.folio}`));
+  const deLaSuite = (sucursal: string, folio: string, capturista: string): boolean =>
+    capturista === SUITE || folios.has(`${sucursal}|${folio}`);
+  const etiquetaDe = new Map([...h.claveDe].map(([e, c]) => [c, e]));
+  const tienda = h.cobros
+    .filter((c) => !deLaSuite(c.sucursal, c.folio, c.capturista) && etiquetaDe.has(c.clave))
+    .map((c) => ({ cuenta: etiquetaDe.get(c.clave) as string, importe: c.importe, fecha: c.fecha, sucursal: c.sucursal, folio: c.folio }));
+  const porId = new Map(h.depositos.map((d) => [d.id, d]));
+  const sucursalDe = sucursalDelDeposito(h);
+  const corteDe = new Map(h.cortes.map((c) => [`${c.sucursal}|${c.referencia}`, c]));
+  const cortesDelDia = (sucursal: string, dia: string): CorteLeido[] => h.turnos
+    .filter((x) => x.sucursal === sucursal && x.dia === dia)
+    .map((x) => corteDe.get(`${sucursal}|${referenciaDeCorte(x.caja, x.folio)}`))
+    .filter((c): c is CorteLeido => !!c);
+
+  const out: VigiaCobrosDobles = { vigilados: 0, fueraDeLaVentana: 0, dobles: [] };
+  for (const e of escritos) {
+    const d = porId.get(e.deposito);
+    if (!d) { out.fueraDeLaVentana++; continue; }
+    out.vigilados++;
+    const caso = (regla: ReglaCobroDoble, cobros: CobroDeLaTiendaVisto[]): void => {
+      const unicos = [...new Map(cobros.map((c) => [`${c.sucursal}|${c.folio}`, { sucursal: c.sucursal, folio: c.folio, importe: c.importe }])).values()]
+        .sort((a, b) => a.sucursal.localeCompare(b.sucursal) || a.folio.localeCompare(b.folio));
+      out.dobles.push({ deposito: d, sucursal: e.sucursal, diaVenta: e.diaVenta, folioSuite: e.folio, cobrosTienda: unicos, regla });
+    };
+    const uno = tienda.filter((u) => esSuDeposito(u, d, TOLERANCIA_CANDADO));
+    if (uno.length) { caso('mismo_importe', uno); continue; }
+    const s = sucursalDe(d);
+    const vecinos = s ? vecinosDelDeposito(d, h.depositos, sucursalDe) : [];
+    const suma = vecinos.length ? tienda.filter((u) => u.sucursal === s && sumaQueLoCobra(d, vecinos, u)) : [];
+    if (suma.length) { caso('sumado', suma); continue; }
+    const rotulados = cortesDelDia(e.sucursal, e.diaVenta).flatMap((c) => c.aplicaciones)
+      .filter((a) => esUA5(a.doc) && !deLaSuite(e.sucursal, a.folio, a.capturista) && diceTarjeta(a.referencia));
+    if (rotulados.length) caso('rotulo_en_el_corte', rotulados.map((a) => ({ sucursal: e.sucursal, folio: a.folio, importe: a.aplicado })));
+  }
+  return out;
 }
 
 /** `[CB.103.2]` La sucursal de un depósito: la de su terminal (`[CB.62.33]`). La usan el candado sumado y la pasada. */

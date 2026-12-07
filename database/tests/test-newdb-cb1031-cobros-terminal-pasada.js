@@ -22,6 +22,9 @@
  *      mismo cobro capturado por la tienda sí lo detiene—. `[CB.103.2]`: el efectivo que la tienda teclea al corte desde
  *      la cuenta de terminal no lo detiene (CONTROL: rotulado «tarjeta», sí), y un cobro por la SUMA de dos depósitos sí
  *      (NEGATIVA: tecleado en otra sucursal, no).
+ *   H. `[CB.103.3]` El vigía del cobro doble: sin cobro de la tienda, ninguno (CONTROL); la tienda vuelve a teclear un
+ *      depósito escrito → la lectura lo nombra con los dos folios; con las nueve APAGADAS la pasada lo sigue viendo (lee
+ *      los hechos, no llama al escritor), y sin nada escrito en la ventana, apagada no lee nada (NEGATIVA).
  *   G. Las restricciones de la tabla (estado, folio, referencia, importe, llave única), el RLS y que `app_runtime`
  *      no borra.
  *   Sin la tabla (falta la migración): NO MEDIDO, nunca verde.
@@ -293,6 +296,33 @@ function escritorDeGuion() {
       const e7 = await leerEstado(dep, '2026-11-15', HOY);
       ok(e7.resumen.con_dia_probado === 3 && !e7.detenidos.some((x) => x.dia === '2026-11-28'),
         '[CB.103.2] NEGATIVA: la misma suma tecleada en OTRA sucursal no lo detiene', e7.detenidos);
+      extra = {};
+
+      // ── H. [CB.103.3] El vigía del cobro doble ──────────────────────────────────────────────────────────────
+      // Escritos por la Suite: el crédito (0000777) y el de 400 (0000778). El débito lo cedió a la tienda (0000500).
+      const h1 = await leerEstado(dep, '2026-11-15', HOY);
+      ok(h1.vigia.vigilados === 2 && h1.vigia.fuera_de_la_ventana === 0 && h1.vigia.cobros_dobles.length === 0,
+        '[CB.103.3] CONTROL: los 2 escritos de la Suite se vigilan y, sin otro cobro de la tienda, ninguno es doble', h1.vigia);
+      // La tienda vuelve a teclear el crédito (900.25) cuatro días después: el corte del 28 queda sobrecobrado.
+      extra = { cobros: [{ sucursal: SUC, folio: '0000901', clave: 'BCO9001', importe: 900.25, fecha: '2026-12-03', capturista: 'CAJERA' }] };
+      const h2 = await leerEstado(dep, '2026-11-15', HOY);
+      const d2 = h2.vigia.cobros_dobles[0];
+      ok(h2.vigia.cobros_dobles.length === 1 && d2.renglon_banco === ids.credito && d2.regla === 'mismo_importe' && d2.folio_suite === '0000777'
+        && JSON.stringify(d2.cobros_de_la_tienda) === JSON.stringify([{ sucursal: SUC, folio: '0000901', importe_con_impuestos: 900.25 }])
+        && d2.dia_venta === '2026-11-28' && /0000901/.test(d2.detalle) && /0000777/.test(d2.detalle),
+        '[CB.103.3] la tienda vuelve a teclear un depósito escrito → la lectura lo nombra: el depósito, los dos folios y el importe', h2.vigia);
+      // Con las nueve apagadas, lo escrito se sigue vigilando: la pasada lee los hechos y no llama al escritor.
+      esc.encendidas = [];
+      const lecturasH = lecturas, llamadasH = esc.llamadas.length;
+      const rh = await correrPasada(dep, HOY);
+      ok(rh.apagado && lecturas === lecturasH + 1 && esc.llamadas.length === llamadasH && rh.candidatos === 0 && rh.vigilados === 2
+        && rh.cobros_dobles.length === 1 && /0000901/.test(rh.cobros_dobles[0]),
+        '[CB.103.3] con las nueve APAGADAS el vigía sigue: lee los hechos, ve el cobro doble y no llama al escritor', { rh, lecturas });
+      // NEGATIVA: sin nada escrito en la ventana (21 días antes de un HOY lejano), apagada no lee nada.
+      const rl = await correrPasada(dep, '2027-03-01');
+      ok(rl.apagado && lecturas === lecturasH + 1 && rl.vigilados === 0 && rl.cobros_dobles.length === 0,
+        '[CB.103.3] NEGATIVA: apagada y sin nada escrito en la ventana, la pasada ni lee los hechos', { rl, lecturas });
+      esc.encendidas = [SUC];
       extra = {};
 
       // ── G. Restricciones, RLS, sin borrar ───────────────────────────────────────────────────────────────────

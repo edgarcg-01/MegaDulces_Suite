@@ -1,12 +1,15 @@
 import type { Knex } from 'knex';
 import type {
-  CobrosTerminalKeplerDto, ConfiguracionCobroTerminalDto, EscrituraCobroTerminalDto,
+  CobroDobleTerminalDto, CobrosTerminalKeplerDto, ConfiguracionCobroTerminalDto, EscrituraCobroTerminalDto,
 } from '@megadulces/contracts';
 
 import { referenciaDeCobroTerminal } from '../../customer-ledger/cobro.armador';
 import type { EntregaCobroTerminal, ResultadoCobroTerminalKepler } from '../../customer-ledger/kepler-cobro-sink.adapter';
 import { depositosConDiaProbado, vecinosDelDeposito } from './detector';
-import { entradaDelDetector, sucursalDelDeposito, type HechosDepositosTerminal } from './depositos-terminal.query';
+import {
+  cobrosDoblesDeLaSuite, entradaDelDetector, sucursalDelDeposito, type CobroDobleTerminal, type EscritoDeLaSuite,
+  type HechosDepositosTerminal,
+} from './depositos-terminal.query';
 import {
   camposDelResultado, candidatosDeLaPasada, evidenciaCongelada, foliosDeLaSuite, type EstadoCobroTerminal,
   type FilaBitacoraCobroTerminal,
@@ -28,6 +31,10 @@ import {
  *     b. llama al escritor, que relee el Kepler vivo (la referencia, el candado, la regla del día, los saldos);
  *     c. guarda lo que pasó (`camposDelResultado`). Si el escritor revienta, queda `en_duda`: se reintenta, y el
  *        escritor busca su referencia antes de escribir.
+ *
+ * `[CB.103.3]` **El vigía del cobro doble corre en cada pasada, también con las nueve apagadas** si la bitácora tiene algo
+ * escrito en la ventana: apagar una tienda es justo cuando vuelve a teclear, y lo que la Suite ya escribió no se borra
+ * al apagarla. Sin nada escrito, apagada sigue sin leer los hechos.
  */
 
 type Db = Knex | Knex.Transaction;
@@ -80,11 +87,45 @@ export interface ResultadoPasadaCobrosTerminal {
   en_duda: number;
   /** Lo que no se escribió, con su porqué (para el registro del worker). */
   fallas: string[];
+  /** `[CB.103.3]` Escritos de la Suite que el vigía pudo mirar en esta pasada. */
+  vigilados: number;
+  /** `[CB.103.3]` Lo que la Suite escribió y la tienda volvió a cobrar, en llano (para el registro del worker). */
+  cobros_dobles: string[];
 }
 
 export async function tablaExiste(db: Db): Promise<boolean> {
   return !!(await db.raw(`SELECT to_regclass(?) AS r`, [TABLA])).rows[0]?.r;
 }
+
+/** `[CB.103.3]` ¿La bitácora tiene algo escrito por la Suite desde ese día de venta? (Para vigilar con todo apagado.) */
+export async function hayEscritosDesde(db: Db, tenantId: string, desde: string): Promise<boolean> {
+  return !!(await db(TABLA).where({ tenant_id: tenantId, status: 'escrito' }).andWhere('sale_date', '>=', desde).first('id'));
+}
+
+/** `[CB.103.3]` Lo que la Suite escribió, desde la bitácora: lo que el vigía mira. */
+export function escritosDeLaBitacora(filas: readonly FilaBitacora[]): EscritoDeLaSuite[] {
+  return filas.filter((b) => b.status === 'escrito' && b.kepler_folio)
+    .map((b) => ({ deposito: b.statement_line_id, sucursal: b.kepler_branch, folio: b.kepler_folio as string, diaVenta: b.sale_date }));
+}
+
+const pesos = (n: number): string => `$${n.toFixed(2)}`;
+
+/** `[CB.103.3]` Qué vio el vigía, en llano: quién lo volvió a cobrar, por cuánto y con qué folio lo había cobrado la Suite. */
+export function detalleDelCobroDoble(x: CobroDobleTerminal): string {
+  const tienda = x.cobrosTienda.map((c) => `el U-A-5 ${c.folio} de la ${c.sucursal} por ${pesos(c.importe)}`).join(', ');
+  const suite = `el U-A-5 ${x.folioSuite} de la ${x.sucursal}`;
+  const dep = `el depósito del ${x.deposito.fecha} por ${pesos(x.deposito.importe)}`;
+  if (x.regla === 'mismo_importe') return `La tienda tecleó ${tienda} por ${dep}, que la Suite ya cobró con ${suite}`;
+  if (x.regla === 'sumado') return `La tienda tecleó ${tienda}: ${dep} sumado con otros, que la Suite ya cobró con ${suite}`;
+  return `La tienda aplicó ${tienda}, rotulado «tarjeta», a un corte del ${x.diaVenta}; la Suite ya cobró ${dep} de ese día con ${suite}`;
+}
+
+const dtoDoble = (x: CobroDobleTerminal): CobroDobleTerminalDto => ({
+  renglon_banco: x.deposito.id, movimiento: x.deposito.movimiento, sucursal: x.sucursal, fecha_banco: x.deposito.fecha, dia_venta: x.diaVenta,
+  importe_con_impuestos: x.deposito.importe, folio_suite: x.folioSuite,
+  cobros_de_la_tienda: x.cobrosTienda.map((c) => ({ sucursal: c.sucursal, folio: c.folio, importe_con_impuestos: c.importe })),
+  regla: x.regla, detalle: detalleDelCobroDoble(x),
+});
 
 export async function leerBitacora(db: Db, tenantId: string, f: { desde?: string; hasta?: string; id?: string } = {}): Promise<FilaBitacora[]> {
   const q = db(TABLA).where({ tenant_id: tenantId }).select(
@@ -111,14 +152,23 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   const encendidas = new Set(dep.escritor.sucursalesTerminalEncendidas());
   const r: ResultadoPasadaCobrosTerminal = {
     apagado: !encendidas.size, encendidas: [...encendidas].sort(), candidatos: 0, escritos: 0, cedidos: 0, rechazados: 0, en_duda: 0, fallas: [],
+    vigilados: 0, cobros_dobles: [],
   };
-  if (!encendidas.size) return r;
-
   const desde = masDias(hoy, -DIAS_DE_LA_PASADA);
+  // [CB.103.3] Apagada no escribe, pero lo ya escrito se sigue vigilando; sin nada escrito, ni se leen los hechos.
+  if (!encendidas.size && !(await dep.run(async (trx) => (await tablaExiste(trx)) && (await hayEscritosDesde(trx, dep.tenantId, desde))))) return r;
+
   const { h, filas } = await dep.run(async (trx) => {
     if (!(await tablaExiste(trx))) throw new Error(`No existe ${TABLA}: falta la migración de [CB.103.1]`);
     return { h: await dep.leerHechos(trx, { desde, hasta: hoy }), filas: await leerBitacora(trx, dep.tenantId) };
   });
+  // [CB.103.3] El vigía, antes de escribir: lo que escriba esta pasada se vigila en la siguiente.
+  const vigia = cobrosDoblesDeLaSuite(h, escritosDeLaBitacora(filas).filter((e) => e.diaVenta >= desde));
+  r.vigilados = vigia.vigilados;
+  r.cobros_dobles = vigia.dobles.map(detalleDelCobroDoble);
+  if (vigia.fueraDeLaVentana) r.fallas.push(`${vigia.fueraDeLaVentana} cobro(s) de la Suite sin su depósito en lo leído: NO se vigilaron`);
+  if (!encendidas.size) return r;
+
   const porRenglon = new Map(filas.map((b) => [b.statement_line_id, b]));
   const det = depositosConDiaProbado(entradaDelDetector(h, { folios: foliosDeLaSuite(filas) }));
   const movimientoDe = new Map(h.depositos.map((d) => [d.id, d.movimiento]));
@@ -207,6 +257,13 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
       por_escribir: hay ? candidatosDeLaPasada(conDia, porRenglon, encendidas, desde, ahora()).length : null,
     },
     escrituras: filas.map(dto),
+    // [CB.103.3] Sin bitácora no se sabe qué escribió la Suite: el vigía no mide nada (null, nunca «0 dobles»).
+    vigia: hay
+      ? (() => {
+        const v = cobrosDoblesDeLaSuite(h, escritosDeLaBitacora(filas));
+        return { vigilados: v.vigilados, fuera_de_la_ventana: v.fueraDeLaVentana, cobros_dobles: v.dobles.map(dtoDoble) };
+      })()
+      : { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null },
     detenidos: det.detenidos.filter((x) => x.dia >= desde)
       .map((x) => ({ sucursal: x.sucursal, dia: x.dia, motivo: x.motivo, detalle: x.detalle, depositos: x.depositos.length })),
   };

@@ -31,10 +31,12 @@ export class CobrosTerminalKeplerService {
     };
   }
 
-  /** La pasada: escribe en Kepler los cobros de terminal que el banco y el arqueo prueban. Idempotente. */
+  /**
+   * La pasada: escribe en Kepler los cobros de terminal que el banco y el arqueo prueban, y vigila que la tienda no vuelva
+   * a cobrar lo ya escrito. Idempotente. `[CB.103.3]` Con las nueve apagadas también pide el tenant: el vigía mira si la
+   * bitácora tiene algo escrito (una consulta a una tabla chica) y, si no, termina sin leer los hechos.
+   */
   async pasada(hoy = todayMx()): Promise<ResultadoPasadaCobrosTerminal> {
-    // Con las nueve sucursales apagadas no se pide ni el tenant: no se lee nada.
-    if (!this.kepler.sucursalesTerminalEncendidas().length) return correrPasada(this.dependencias(''), hoy);
     return correrPasada(this.dependencias(this.tenantCtx.requireTenantId()), hoy);
   }
 
