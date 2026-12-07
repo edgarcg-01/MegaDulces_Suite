@@ -77,6 +77,27 @@ export const CAJA_TABS: readonly PageTab[] = [
   },
   {
     /**
+     * ⭐⭐ `[LE.E2]` **Cajas chicas** — el efectivo de las sucursales, que hasta hoy no tenía dónde
+     * verse. Va TERCERA, después de Arqueos: Captura y Arqueos son el cajón de la Caja General;
+     * esta pestaña es el mismo oficio una sucursal más allá, y antes de Cuadre, que ya compara
+     * contra el ERP.
+     *
+     * ⛔ La PRIMERA cuenta de una caja la ABRE y no acusa a nadie; por eso vive acá y no en
+     * «Arqueos», donde una diferencia nace como hallazgo con dueño.
+     *
+     * ⚠️ Mismo gate que su ruta, copiado de `app.routes.ts`: VER, GESTIONAR o AUTORIZAR.
+     */
+    label: 'Cajas chicas',
+    route: '/finanzas/caja-general/cajas-chicas',
+    icon: 'pi pi-wallet',
+    anyOf: [
+      Permission.FINANCE_CAJA_VER,
+      Permission.FINANCE_CAJA_GESTIONAR,
+      Permission.FINANCE_CAJA_AUTORIZAR,
+    ],
+  },
+  {
+    /**
      * ⭐ `[CGA-A.67]` **Cuadre** — el libro contra la Caja General de Kepler, día por día. Vivía en
      * «Control (histórico)», fuera de esta barra: la revisión diaria del libro no estaba en el área
      * de quien opera la caja. Va después de Arqueos: el arqueo dice si el cajón cuadra con el libro;

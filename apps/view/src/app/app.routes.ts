@@ -827,6 +827,15 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.FINANCE_CAJA_VER, Permission.FINANCE_BANK_VER)]
       },
       {
+        // ⭐⭐ `[LE.E2]` **Cajas chicas**: el efectivo de cada sucursal y el acto que lo pone a
+        // trabajar. La PRIMERA cuenta de una caja la ABRE; no acusa a nadie — el libro dice cero
+        // porque nunca la miró. De la segunda en adelante son arqueos, y ésos viven en «Arqueos».
+        // ⚠️ Mismo gate que Captura: GESTIONAR es quien abre, y la firma la da AUTORIZAR.
+        path: 'caja-general/cajas-chicas',
+        loadComponent: () => import('./modules/finanzas/pages/caja-general/finanzas-cajas-chicas.component').then(m => m.FinanzasCajasChicasComponent),
+        canActivate: [anyPermissionGuard(Permission.FINANCE_CAJA_VER, Permission.FINANCE_CAJA_GESTIONAR, Permission.FINANCE_CAJA_AUTORIZAR)]
+      },
+      {
         // ⚠️ La ruta vieja NO se borra: se redirige. `[CG.105]` la publicó y quien la tenga
         // guardada caería en un 404 que se lee como «la pantalla desapareció».
         path: 'caja-general/expediente',

@@ -3242,6 +3242,31 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  'cajas-chicas': {
+    title: 'Cajas chicas — qué significa cada estado',
+    intro:
+      'Cada sucursal guarda efectivo para sus gastos del día. Esta pantalla dice cuánto tiene cada una según la Suite, y cuáles todavía no se han contado nunca.',
+    groups: [
+      {
+        heading: 'Los estados',
+        entries: [
+          { term: 'Sin abrir', def: 'Nadie ha contado esa caja todavía, así que la Suite no sabe cuánto tiene. No quiere decir que esté vacía. Mientras siga así, lo que esa sucursal gasta no puede entrar.' },
+          { term: 'Abierta', def: 'Alguien contó el efectivo y otra persona lo firmó. Desde ese momento la Suite lleva la cuenta sola: cada gasto baja el saldo y cada reposición lo sube.' },
+          { term: 'Abrir caja', def: 'La primera cuenta de una caja. Se teclean las piezas que hay y la Suite saca el total. No es un arqueo y no señala a nadie: es el punto de partida.' },
+          { term: 'Efectivo', def: 'Lo que la Suite dice que debe haber en esa caja ahora. Es billete contado: no lleva impuestos.' },
+          { term: 'Fondo', def: 'La cantidad fija con la que se decidió que trabaje esa caja. «Sin dato» quiere decir que nadie la ha fijado todavía.' },
+          { term: 'Último conteo', def: 'Cuándo se contó esa caja por última vez. «—» quiere decir que no se ha contado desde que se abrió.' },
+        ],
+      },
+      {
+        heading: 'Quién hace qué',
+        entries: [
+          { term: 'Quien cuenta', def: 'La persona de la sucursal que abre el cajón y captura las piezas.' },
+          { term: 'Quien firma', def: 'Otra persona, desde Captura. Nadie abre su propia caja solo.' },
+        ],
+      },
+    ],
+  },
   'anticipos-proveedor': {
     title: 'Anticipos a proveedor — qué hacer con cada uno',
     intro:
