@@ -172,10 +172,11 @@ niveles que la pantalla declara: **primario** = el total con impuestos; **secund
 - **En pantallas anchas el panel ocupa un tercio** y el resto queda vacío. Es de la página que lo aloja, no del panel.
 - **Pedidos largos (TK.UI.12)** siguen con el botón lejos del total.
 
-⛔ **Sin validación visual.** Los cambios están en el árbol y pasan las pruebas del componente (20 de 20), las de la
-página y `check:pantalla`, pero **nadie los ha visto pintados**: levantar el front en local está prohibido y el
-instrumento mide contra lo desplegado. Al llegar a producción se corre `medicion-auditoria.e2e.ts` y se miran las
-fotos; hasta entonces D1–D8 son «en código», no «cerrados». El alto de 44 px de la confirmación va por clase propia en sus dos botones, porque PrimeNG pinta el diálogo fuera del componente.
+✅ **Vistos en producción (2026-12-07, commit `314da7029`).** Con el cambio desplegado se corrió la suite completa contra
+el bundle de prod: **21 de 21**, y se miraron las fotos en claro, oscuro y 390 px. Medido: el foco de la confirmación
+nace en «Cancelar» y al cerrarla vuelve al botón de cobrar; sus dos botones miden 44 px en táctil (35 con mouse);
+contraste sin textos bajos en claro ni oscuro; «con impuestos» ya no se parte a 390 px. **NO MEDIDO:** que el foco
+pase al resultado al terminar de cobrar (el instrumento no lo pregunta todavía).
 
 ## 5. Veredicto por capa
 
