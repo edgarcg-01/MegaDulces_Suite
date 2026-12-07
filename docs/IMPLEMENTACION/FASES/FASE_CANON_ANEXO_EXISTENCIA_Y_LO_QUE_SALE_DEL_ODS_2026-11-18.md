@@ -463,3 +463,50 @@ el que está muerto.
   la reemplaza. Uso medido: 110 llamadas en 90 días, 16 en noviembre y de `direccion`/`superadmin` — en
   octubre, cuando corría el piloto, eran 174 con `almacenista`. Recomendación: **que la reemplace UB**,
   porque el auxiliar por lote lleva una sola fila desde que existe.
+
+---
+
+## 6. Re-medido el 2026-12-07 — ¿lo que no sale del ODS de verdad no puede?
+
+> **Pedido, literal (Edgar, 2026-12-07):** «revisa que todo lo que no salga del ODS verdaderamente no pueda salir del
+> mismo. Siempre hay que simplificar todo».
+>
+> **Cómo se midió:** horario vivo del pod `feeds-cron` y los grupos sin comentar de `run-prod-feeds.js`; qué conexión abre
+> cada script (`git grep` de sus variables de conexión, no de sus comentarios); prod en sólo lectura (`pg-prod`,
+> `system_identifier` 7688376744939610156) y el consolidado en `pgvector-md`. **El árbitro de cada venta fue la base
+> Kepler de la propia sucursal** (por `dblink` desde el consolidado), con la misma huella por (sucursal, día) de
+> `[OPS.IO.3]`: renglones y `md5` de 10 columnas, montos redondeados a 4 decimales.
+
+**Universo hoy:** 42 scripts con reloj en la ingesta (eran 61 el 11-nov y 46 el 18-nov), más 10 carriles en ciclo y 3
+CronJobs del ODS. Los que leen una fuente que **no** es un ODS, con su veredicto:
+
+| Fuente | Quién la lee | Veredicto | Lo medido |
+|---|---|---|---|
+| **`mart.ventas`, parte de sucursales** (`md_01`…`md_08`) | `import-sales-fact` (loop 60 s + nocturno), `rotation-`, `top-sellers-from-consolidado`, `customer-sales`; la alimenta `refresh-consolidado` cada 2 min | ✅ **SÍ sale del ODS, y mejor** | 60 días × 8 sucursales: 449 de 480 sucursal-días idénticos. Los 31 distintos (02, 06, 08), arbitrados contra la base de la sucursal: **el ODS acierta 31 de 31; el mart, 0**. El mart sólo rehace los últimos 7 días, así que lo que Kepler cambia después nunca le llega: es una copia **peor** que el ODS. → `[CANON.2.1]` |
+| **Push de camionetas de Padre Hidalgo** (`ruta_21`…`ruta_28` = almacenes `01-001`…`01-006`) | `route-push-lines`, `route-push-monthly`, `sales-fact` | ✅ **Ya está en el ODS** (base 01), al día siguiente | Semana 24–30 nov: 1,055 de 1,059 folios iguales al centavo. Los otros 4: tres tickets de $0.01 y uno de $285. Hoy el push trae lo del día y el ODS todavía no (la camioneta sincroniza al cerrar): **el push sólo aporta lo intradía**. Además el mart la cuenta dos veces (`md_01` y `ruta_2x`) |
+| **Push de camionetas de Canindo** (`ruta_501`…`ruta_505` = `06-001`…`06-005`) | `canindo-routes-monthly`, `reconcile-route-provenance`, `sales-fact` | ⛔ **NO está en el ODS** | 0 folios en el ODS; ~$566 mil por semana. Cada camioneta corre su propio Kepler y la base 06 sólo recibe fragmentos. → **D4** (firmada el 17-nov: que el push entre al ODS). ⚠️ Riesgo medido para su diseño: **una camioneta reutiliza folios** (`01-006` / `0001309` existe el 31-ago en la base 01 y otra vez el 27-nov en la camioneta): la llave no puede ser sólo almacén + folio |
+| **ContPAQi por SQL Server directo** | `contpaqi-polizas` y `-bank-movements` (cada minuto), `-ledger` y `-suppliers` (cada 2 h), `-cfdis` ×2 (cada 5 min) + completo nocturno, `derivar-reglas` (mensual) | ✅ **SÍ sale de `contpaqi_ods`** | Las 14 tablas que leen están en `contpaqi_ods`, todas con filas (pólizas, movimientos, cuentas, saldos, proveedores, `asoccfdis`, y de ADD comprobante, conceptos, documento e impuestos), con la contabilidad cada ~5 min y lo demás cada hora (`contpaqi_replica_ct` / `_resto` en `ok`). Hoy son ~3,500 corridas al día contra el SQL Server para traer lo que la réplica ya trajo. Costo de repuntar: pólizas y bancos pasan de 1 a ~5 min de frescura mientras no haya Change Tracking (decide Edgar) |
+| **Tickets en vivo** (`store-poller`, cada 25 s) | lee las réplicas de sucursal directo | 🟡 **Puede salir del ODS por evento** | Los carriles `ods-live-*` corren 9/9 sucursales en ciclo. ⚠️ **NO MEDIDO**: la latencia del ODS contra los 25 s del poller. Se mide antes de mover nada |
+| **Réplica directa `md.*`** en `product-sales-daily` y `ledger-chain` | sólo con `--source=branch` | ✅ ya leen el ODS por omisión | La rama `--source=branch` es código muerto: se borra |
+| **Wincaja** | `mv_wincaja_sales_daily` (refresco nocturno de `AnalyticsRefreshService`) | Historia anterior a Kepler: no puede salir del ODS, **pero no necesita reloj** | Último dato importado el 29-sep. El refresco nocturno recalcula 69 días seguidos lo mismo: se retira el refresco y la tabla queda como historia congelada |
+| CAOS, relojes checadores, GPS de flota, descargas del banco | sus carriles propios | ⛔ **Fuentes de origen**: no son Kepler | Correcto que no salgan del ODS |
+
+**Lo que de verdad no puede salir del ODS hoy:** la venta de las 5 camionetas de Canindo (D4) y las fuentes de origen
+que no son Kepler. Todo lo demás de la tabla tiene su dato en un ODS y hoy lo lee de otro lado.
+
+⛔ **Hallazgo de seguridad:** `refresh-consolidado.js` y `import-route-push-lines.js` traen como valor por omisión una
+cadena de conexión al consolidado **con su contraseña en claro**, y el repo es público. Es la misma clase del hallazgo de
+ContPAQi del 17-nov. Credenciales: regla 7, decide Edgar (rotar y quitar el valor por omisión).
+
+**Orden propuesto (dinero × esfuerzo):**
+
+1. **ContPAQi → `contpaqi_ods`** (7 importers, talla M; sólo pide la firma de Edgar sobre la frescura).
+2. **Venta → `sales_daily` desde el ODS** (`[CANON.2.1]`): la raíz de la cadena de Pedido. Con eso mueren
+   `refresh-consolidado`, la copia de 10 GB y el doble conteo de Padre Hidalgo. Talla XL; Canindo entra por D4.
+3. **D4, el push de Canindo al ODS**, con la llave que aguante folios reutilizados.
+4. **Talla S:** borrar `--source=branch`, retirar el refresco de Wincaja y, medida antes la latencia, los tickets en vivo
+   por evento.
+
+⚠️ `[OPS.IO.3]` (2026-12-07) abarató el refresco de una copia que, medido aquí, **no debería existir**: sirve mientras
+viva el mart y se va con él. El `VACUUM FULL` de `mart.ventas` quedó agendado **una sola vez** para el 8-dic a las 00:30
+(pedido de Edgar; `md:~/ops/prod/vacuum-mart-ventas-una-vez.sh`, bitácora en `vacuum-mart-ventas-2026-12-08.log`).
