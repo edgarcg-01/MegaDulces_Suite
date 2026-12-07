@@ -243,6 +243,7 @@ Y se actualiza el símbolo al avanzar:
 - [ ] **[EA.2.3]** ⬜ A3, compuertas de texto que se ejecutan: conectar `check-voseo.js`, términos vetados, códigos internos y error crudo (sólo reglas sin falsos positivos, con su prueba negativa); `check:montos` también lee `data-label`.
 - [ ] **[EA.2.4]** ⬜ A4, la ficha de decisión antes de generar, con una compuerta que verifica que exista.
 - [ ] **[EA.2.5]** ⬜ A5, `check:pantalla` pide tira de cifras y frescura según el tipo de pantalla (después de B1).
+- [x] **[EA.2.6]** ✅ 2026-12-07 La clave de producto se llama «SKU» (Edgar, 2026-12-07): el [vocabulario](../VOCABULARIO_DE_PANTALLA.md) la fija en títulos y columnas, y retira «clave», «código de producto» e «ID». Completa lo que [EA.2.2] dejó esperando.
 - [ ] **[EA.3]** ⬜ B1 a B5 del anexo: tipos de pantalla, una referencia por tipo, captura antes de soltar, componentes compartidos y catálogo para la IA. Esperan D1, D2 y D4 (anexo §6).
 
 ### Fase ICR — Inventario físico total con cuadre a cero · abierta por Edgar el 2026-11-27 · **plan reemplazado el 2026-12-01** · ⚠️ **sin dueño ni fecha de cierre comprometida** · plan en [`FASE_ICR_PLAN_CUADRE_A_CERO`](FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md) (el anterior, [`FASE_ICR`](FASES/FASE_ICR_INVENTARIO_POR_RECORRIDO.md), queda como historia)

@@ -12,7 +12,7 @@ MÉTODO:   cuatro frentes — (1) consistencia, medida en el código de apps/vie
 NIVEL:    C — código y documentos. NINGUNA pantalla se vio encendida para esta investigación.
 EVIDENCIA: los cuatro informes completos, en FASE_EA_INVESTIGACION_INTERFACES/ (01 a 04).
 ESTADO:   D3 firmada por Edgar el 2026-12-07: vive DENTRO de EA. A1 y A2 firmados por Edgar el mismo
-          día (docs/REGLAS_DE_INTERFAZ.md y docs/VOCABULARIO_DE_PANTALLA.md), salvo la clave de producto.
+          día (docs/REGLAS_DE_INTERFAZ.md y docs/VOCABULARIO_DE_PANTALLA.md); la clave de producto se llama SKU.
           El resto de §6, abierto.
 ```
 
