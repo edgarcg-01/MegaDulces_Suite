@@ -12,10 +12,9 @@ import { BILLETES_MXN, MONEDAS_MXN, valorDePiezas, type CajaChica, type GastoPor
 import { LoadStateComponent } from '../../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../../shared/components/metric-strip/metric-strip.component';
 import { FreshnessPillComponent } from '../../../../shared/components/freshness-pill/freshness-pill.component';
-import { PageTabsComponent } from '../../../../shared/components/page-tabs/page-tabs.component';
 import { ContextHelpComponent } from '../../../../shared/context-help/context-help.component';
 import { SucursalPipe } from '../../../../shared/pipes/sucursal.pipe';
-import { CAJA_TABS } from '../../caja-tabs';
+import { CajaTabsComponent } from '../../caja-tabs.component';
 import { LibroEfectivoService } from '../../libro-efectivo.service';
 import { motivoHttp } from '../../../almacen/shared/http-motivo';
 import { money } from '../../../../shared/util';
@@ -59,7 +58,7 @@ import { money } from '../../../../shared/util';
   standalone: true,
   imports: [
     FormsModule, ButtonModule, DialogModule, InputNumberModule, TableModule, TagModule, ToastModule,
-    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, PageTabsComponent, SucursalPipe, ContextHelpComponent,
+    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, CajaTabsComponent, SucursalPipe, ContextHelpComponent,
   ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -79,7 +78,7 @@ import { money } from '../../../../shared/util';
           </button>
         </div>
       </header>
-      <app-page-tabs [tabs]="tabs" />
+      <app-caja-tabs />
 
       <section class="cc-body">
         <app-load-state [loading]="cargando()" [error]="error()" [skeletonRows]="9"
@@ -225,7 +224,6 @@ export class FinanzasCajasChicasComponent {
   private readonly avisos = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly tabs = CAJA_TABS;
   readonly billetes = BILLETES_MXN;
   readonly monedas = MONEDAS_MXN;
 
