@@ -1,0 +1,249 @@
+import type { Knex } from 'knex';
+
+import { depositoDeTarjeta, type RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
+import { acreedoresDeLasCuentas, terminalesDeLaVentana } from '../comisiones-kepler/comisiones-kepler.query';
+import {
+  depositosYaCobrados, VENTANA_DIAS, type CorteKepler, type DepositoTerminal, type EntradaDepositosTerminal, type TurnoArqueo,
+} from './detector';
+
+/**
+ * `[CB.103.1]` — **Lo que la pasada lee de la base para el detector de `[CB.102]`.** Dos piezas, a propósito:
+ *
+ *  1. `leerHechosDeDepositosTerminal` lee los HECHOS, sin decidir nada: los depósitos de terminal de la descarga, el mapa
+ *     de terminales (`terminalesDeLaVentana`, el de `[CB.62.33]`), el arqueo del POS, los cortes `U-D-23-1` con CADA
+ *     aplicación que recibieron y quién la capturó, los `U-A-5` de las cuentas de terminal y hasta dónde llega la
+ *     descarga de cada cuenta. Todo de una vista o tabla principal del ODS (regla 1): nada se copia.
+ *  2. `entradaDelDetector` (pura) decide con eso la entrada del detector, **apartando lo que escribió la Suite**: un
+ *     cobro de la Suite no es «la tienda ya lo tecleó», y el saldo de un corte se mide sin lo que la Suite le aplicó.
+ *     Sin eso, el depósito que la pasada escribió hoy detendría mañana a los demás depósitos de su día.
+ *
+ * ── Las ventanas ────────────────────────────────────────────────────────────────────────────────────────────────
+ * Los días de venta que se evalúan van de `desde − VENTANA_DIAS` a `hasta`: los cinco días de antes no se escriben
+ * (los descarta el servicio), pero se evalúan para que un depósito que cuadra con un día anterior se vea en los dos
+ * (`deposito_en_dos_dias`) y no se le atribuya al primero por no haber mirado el otro. Los depósitos, de un día después
+ * del primer día evaluado a `hasta`; los `U-A-5`, siete días más a cada lado (el candado de `[CB.102.2]` mira ±7).
+ */
+
+type Db = Knex | Knex.Transaction;
+
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const masDias = (f: string, n: number): string => new Date(Date.parse(`${f}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const t = (v: unknown): string => String(v ?? '').trim();
+const r2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** Un depósito de terminal, con la liga a su movimiento del libro (`bank_movements`) para la pantalla. */
+export interface DepositoLeido extends DepositoTerminal {
+  movimiento: string | null;
+}
+
+/** Una aplicación (`kdm5` vigente) que recibió un corte, con el documento que la hizo. */
+export interface AplicacionLeida {
+  /** `U-A-5`, `U-A-7`, …: `c2-c3-c4` del documento que aplica. */
+  doc: string;
+  folio: string;
+  /** `kdm1.c45` del documento (la clave de tesorería de Kepler). */
+  clave: string;
+  /** `kdm1.c67`. */
+  capturista: string;
+  aplicado: number;
+}
+
+export interface CorteLeido {
+  sucursal: string;
+  folio: string;
+  referencia: string;
+  importe: number;
+  estatus: string;
+  aplicaciones: AplicacionLeida[];
+}
+
+/** Un `U-A-5` vivo de una cuenta de terminal. */
+export interface CobroLeido {
+  sucursal: string;
+  folio: string;
+  clave: string;
+  importe: number;
+  fecha: string;
+  capturista: string;
+}
+
+export interface HechosDepositosTerminal {
+  /** El rango que se pidió: los días de venta que el servicio puede escribir. */
+  desde: string;
+  hasta: string;
+  depositos: DepositoLeido[];
+  terminales: Map<string, { sucursal: string }>;
+  turnos: TurnoArqueo[];
+  cortes: CorteLeido[];
+  cobros: CobroLeido[];
+  descargaHasta: Map<string, string>;
+  /** Etiqueta de la cuenta en la Suite (`account_label`) → su clave en Kepler (`kdb1.c1` = `kdm1.c45`). */
+  claveDe: Map<string, string>;
+}
+
+/** El capturista con el que firma el escritor (`CAPTURISTA_SUITE` del armador). Literal para no importar el armador aquí. */
+const SUITE = 'SUITE';
+
+/**
+ * Los hechos, del ODS y de la descarga del banco. Sólo lee. Las consultas entran a los índices medidos el 2026-12-06:
+ * `kdm1` por `c9::date` (cortes, parcial `U-D`) y por `btrim(c45)` (cobros); `kdm5` por su llave de cargo; el arqueo y
+ * las aplicaciones son tablas chicas (≈7 mil y ≈82 mil filas).
+ */
+export async function leerHechosDeDepositosTerminal(
+  db: Db, tenantId: string, rango: { desde: string; hasta: string },
+): Promise<HechosDepositosTerminal> {
+  const { desde, hasta } = rango;
+  if (!FECHA.test(desde) || !FECHA.test(hasta) || desde > hasta) throw new Error(`Rango inválido: ${desde} a ${hasta}`);
+  const d0 = masDias(desde, -VENTANA_DIAS);
+  const vacio: HechosDepositosTerminal = {
+    desde, hasta, depositos: [], terminales: new Map(), turnos: [], cortes: [], cobros: [], descargaHasta: new Map(), claveDe: new Map(),
+  };
+
+  // 1) Los depósitos de terminal: los reconoce `depositoDeTarjeta` (`[CB.62.9]`), la misma regla de las comisiones.
+  const lineas = (await db.raw(`
+    SELECT l.id::text AS id, ba.account_label AS cuenta, to_char(l.movement_date, 'YYYY-MM-DD') AS fecha, l.seq,
+           l.concept AS concepto, l.amount_in::float AS entra, l.amount_out::float AS sale, bm.id::text AS movimiento
+      FROM finance.bank_statement_lines l
+      JOIN finance.bank_accounts ba ON ba.id = l.bank_account_id
+      LEFT JOIN finance.bank_movements bm ON bm.tenant_id = l.tenant_id AND bm.client_uuid = 'banco:' || l.line_key AND bm.deleted_at IS NULL
+     WHERE l.tenant_id = ? AND l.movement_date BETWEEN ?::date AND ?::date AND ba.account_label IS NOT NULL AND l.amount_in > 0`,
+  [tenantId, masDias(d0, 1), hasta])).rows as (RenglonDescarga & { movimiento: string | null })[];
+  const depositos: DepositoLeido[] = [];
+  for (const r of lineas) {
+    const tj = depositoDeTarjeta({ concepto: r.concepto, entra: Number(r.entra), sale: Number(r.sale) });
+    if (!tj) continue;
+    depositos.push({
+      id: r.id, cuenta: t(r.cuenta), fecha: r.fecha, importe: Number(r.entra), terminal: tj.terminal, clase: tj.clase, movimiento: r.movimiento ?? null,
+    });
+  }
+  if (!depositos.length) return vacio;
+  const cuentas = [...new Set(depositos.map((x) => x.cuenta))].sort();
+
+  // 2) Hasta dónde llegó la descarga de cada cuenta (cualquier renglón, no sólo depósitos). ⛔ Topado en `hasta`: los
+  //    depósitos se leyeron hasta ahí, y decirle al detector que la descarga sigue le haría buscar combinaciones sin
+  //    los depósitos que faltan (un día al final del rango «cuadraría» con lo que sí se leyó).
+  const descargaHasta = new Map<string, string>(((await db.raw(`
+    SELECT ba.account_label AS cuenta, to_char(least(max(l.movement_date), ?::date), 'YYYY-MM-DD') AS hasta
+      FROM finance.bank_statement_lines l JOIN finance.bank_accounts ba ON ba.id = l.bank_account_id
+     WHERE l.tenant_id = ? AND ba.account_label = ANY(?) GROUP BY 1`, [hasta, tenantId, cuentas])).rows as { cuenta: string; hasta: string }[])
+    .map((r) => [t(r.cuenta), r.hasta]));
+
+  // 3) La clave de Kepler de cada cuenta: la misma resolución que `analytics.kepler_bank_movements` y los traspasos
+  //    (la clave igual a la etiqueta, o la que termina en ella). El escritor busca la plantilla y el candado por `c45`.
+  const claveDe = new Map<string, string>(((await db.raw(`
+    WITH kb AS (
+      SELECT DISTINCT ON (btrim(c1)) btrim(c1) AS clave FROM kepler_ods.kdb1
+       WHERE btrim(coalesce(c1, '')) <> '' AND btrim(c5) LIKE '102%' ORDER BY btrim(c1), sucursal)
+    SELECT e.etiqueta, (SELECT kb.clave FROM kb WHERE kb.clave = e.etiqueta OR (length(e.etiqueta) >= 3 AND kb.clave LIKE '%' || e.etiqueta)
+                         ORDER BY (kb.clave = e.etiqueta) DESC, length(kb.clave) LIMIT 1) AS clave
+      FROM unnest(?::text[]) AS e(etiqueta)`, [cuentas])).rows as { etiqueta: string; clave: string | null }[])
+    .filter((r) => r.clave).map((r) => [t(r.etiqueta), t(r.clave)]));
+  const etiquetaDe = new Map([...claveDe].map(([e, c]) => [c, e]));
+  const claves = [...etiquetaDe.keys()];
+
+  // 4) Qué sucursal es cada terminal: el mapa de las comisiones, derivado en su ventana ancha y guardado una hora.
+  const terminales = await terminalesDeLaVentana(db, tenantId, cuentas, hasta, await acreedoresDeLasCuentas(db, cuentas, hasta));
+  const sucursales = [...new Set([...terminales.values()].map((x) => x.sucursal))].sort();
+  if (!sucursales.length) return { ...vacio, depositos, descargaHasta, claveDe };
+
+  // 5) El arqueo del POS: lo que cada caja cobró con tarjeta cada día (crédito y débito sumados).
+  const turnos: TurnoArqueo[] = ((await db.raw(`
+    SELECT btrim(sucursal) AS sucursal, to_char(c5::date, 'YYYY-MM-DD') AS dia, btrim(c2::text) AS caja, btrim(c3::text) AS folio,
+           (coalesce(c16, 0)::numeric + coalesce(c17, 0)::numeric)::float AS tarjeta, to_char(c10::date, 'YYYY-MM-DD') AS cierre
+      FROM kepler_ods.kdpv_folio_caja
+     WHERE btrim(c1) = btrim(sucursal) AND btrim(sucursal) = ANY(?) AND c5::date BETWEEN ?::date AND ?::date`,
+  [sucursales, d0, hasta])).rows as { sucursal: string; dia: string; caja: string; folio: string; tarjeta: number; cierre: string | null }[])
+    .map((r) => ({
+      sucursal: r.sucursal, dia: r.dia, caja: r.caja, folio: r.folio, tarjeta: Number(r.tarjeta),
+      cerrado: !!r.cierre && r.cierre !== '1800-01-01',
+    }));
+
+  // 6) Los cortes de esos días (un día más a cada lado: el corte puede fecharse al cerrar) y lo que recibió cada uno.
+  const cabeceras = (await db.raw(`
+    SELECT btrim(h.sucursal) AS sucursal, btrim(h.c6) AS folio, btrim(coalesce(h.c11, '')) AS referencia, h.c16::float AS importe,
+           btrim(coalesce(h.c43, '')) AS estatus
+      FROM kepler_ods.kdm1 h
+     WHERE h.c2 = 'U' AND h.c3 = 'D' AND h.c9::date BETWEEN ?::date AND ?::date AND h.c4::integer = 23 AND h.c5::integer = 1
+       AND btrim(h.c1) = btrim(h.sucursal) AND btrim(h.sucursal) = ANY(?)`,
+  [masDias(d0, -1), masDias(hasta, 1), sucursales])).rows as Omit<CorteLeido, 'aplicaciones'>[];
+  const cortes = new Map<string, CorteLeido>(cabeceras.map((c) => [`${c.sucursal}|${c.folio}`, { ...c, importe: Number(c.importe), aplicaciones: [] }]));
+  if (cortes.size) {
+    const apl = (await db.raw(`
+      SELECT k.sucursal AS sucursal, btrim(k.c11) AS corte, k.c13::float AS aplicado,
+             btrim(k.c2) || '-' || btrim(k.c3) || '-' || btrim(k.c4::text) AS doc, btrim(k.c6) AS folio,
+             btrim(coalesce(h.c45, '')) AS clave, btrim(coalesce(h.c67, '')) AS capturista
+        FROM analytics.kepler_kdm5_vigente k
+        LEFT JOIN kepler_ods.kdm1 h ON h.sucursal = k.sucursal AND h.c1 = k.c1 AND h.c2 = k.c2 AND h.c3 = k.c3 AND h.c4 = k.c4
+                                   AND h.c5 = k.c5 AND h.c6 = k.c6
+       WHERE k.c2 = 'U' AND btrim(k.c1) = ANY(?) AND btrim(k.c8) = 'D' AND btrim(k.c9::text) = '23' AND btrim(k.c10::text) = '1'
+         AND btrim(k.c11) = ANY(?)`,
+    [sucursales, [...new Set(cabeceras.map((c) => c.folio))]])).rows as (AplicacionLeida & { sucursal: string; corte: string })[];
+    for (const a of apl) {
+      cortes.get(`${t(a.sucursal)}|${a.corte}`)?.aplicaciones.push({
+        doc: a.doc, folio: a.folio, clave: a.clave, capturista: a.capturista, aplicado: Number(a.aplicado),
+      });
+    }
+  }
+
+  // 7) Los U-A-5 vivos de las cuentas de terminal (el candado de [CB.102.2]), con quién los capturó.
+  const cobros: CobroLeido[] = !claves.length ? [] : ((await db.raw(`
+    SELECT btrim(sucursal) AS sucursal, btrim(c6) AS folio, btrim(c45) AS clave, c16::float AS importe,
+           to_char(c9::date, 'YYYY-MM-DD') AS fecha, btrim(coalesce(c67, '')) AS capturista
+      FROM kepler_ods.kdm1
+     WHERE btrim(coalesce(c45, '')) <> '' AND btrim(c45) = ANY(?) AND c2 = 'U' AND c3 = 'A' AND c4::integer = 5
+       AND btrim(c1) = btrim(sucursal) AND btrim(coalesce(c43, '')) <> 'C' AND c9::date BETWEEN ?::date AND ?::date`,
+  [claves, masDias(d0, -7), masDias(hasta, 7)])).rows as CobroLeido[]).map((c) => ({ ...c, importe: Number(c.importe) }));
+
+  return { desde, hasta, depositos, terminales, turnos, cortes: [...cortes.values()], cobros, descargaHasta, claveDe };
+}
+
+/** Los cobros que escribió la Suite: firmados con su capturista, o con su folio en la bitácora. */
+export interface LoDeLaSuite {
+  /** `sucursal|folio` de los `U-A-5` que la bitácora tiene escritos. */
+  folios: ReadonlySet<string>;
+}
+
+const esUA5 = (doc: string): boolean => doc === 'U-A-5';
+
+/**
+ * La entrada del detector, desde los hechos. Pura.
+ *
+ * ⛔ **Lo de la Suite se aparta en tres lugares**, y en los tres por la misma razón —un cobro de la Suite no es un
+ * hecho de la tienda—: no cuenta como depósito ya cobrado (`cobrados`), no marca el corte como cobrado con tarjeta
+ * (`conTarjeta`), y lo que aplicó se le devuelve al saldo del corte (el saldo «antes de la Suite»). El escritor relee
+ * todo en el Kepler vivo antes de escribir: aquí sólo se decide qué intentar.
+ *
+ * `conTarjeta` = el corte recibió un `U-A-5` de una persona desde una cuenta de terminal: la definición de
+ * `CorteKepler.conTarjeta`. ⚠️ Una cuenta de terminal también recibe efectivo (Practicaja) y transferencias, que aquí
+ * cuentan como tarjeta: el error es hacia ceder, nunca hacia escribir doble (`[CB.103.2]`).
+ */
+export function entradaDelDetector(h: HechosDepositosTerminal, suite: LoDeLaSuite): EntradaDepositosTerminal {
+  const deLaSuite = (sucursal: string, folio: string, capturista: string): boolean =>
+    capturista === SUITE || suite.folios.has(`${sucursal}|${folio}`);
+  const clavesDeTerminal = new Set(h.claveDe.values());
+  const etiquetaDe = new Map([...h.claveDe].map(([e, c]) => [c, e]));
+
+  const cortes: CorteKepler[] = h.cortes.filter((c) => c.estatus !== 'C').map((c) => {
+    let aplicado = 0;
+    let conTarjeta = false;
+    for (const a of c.aplicaciones) {
+      const suya = esUA5(a.doc) && deLaSuite(c.sucursal, a.folio, a.capturista);
+      if (!suya) aplicado += a.aplicado;
+      if (esUA5(a.doc) && !suya && clavesDeTerminal.has(a.clave)) conTarjeta = true;
+    }
+    return { sucursal: c.sucursal, folio: c.folio, referencia: c.referencia, saldo: r2(c.importe - aplicado), conTarjeta };
+  });
+
+  const deLaTienda = h.cobros
+    .filter((c) => !deLaSuite(c.sucursal, c.folio, c.capturista) && etiquetaDe.has(c.clave))
+    .map((c) => ({ cuenta: etiquetaDe.get(c.clave) as string, importe: c.importe, fecha: c.fecha }));
+
+  return {
+    depositos: h.depositos,
+    terminales: h.terminales,
+    turnos: h.turnos,
+    cortes,
+    cobrados: depositosYaCobrados(h.depositos, deLaTienda),
+    descargaHasta: h.descargaHasta,
+  };
+}

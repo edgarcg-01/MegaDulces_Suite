@@ -1,0 +1,86 @@
+/**
+ * `[CB.103.1]` — **La lectura de los cobros de terminal que la Suite escribe en Kepler** (`finance/bank/cobros-terminal`).
+ *
+ * Plan: docs/IMPLEMENTACION/FASES/FASE_CB_ANEXO_DEPOSITOS_DE_TERMINAL.md §4 C2. Sólo lee: la escritura la hace la pasada
+ * del worker con cada carga del banco, bajo un interruptor por sucursal (`KEPLER_COBRO_TERMINAL_ESCRITURA_<NN>`). Ver =
+ * `FINANCE_BANK_VER`, como los traspasos. La pantalla (`[CB.104]`) se construye sobre esto: lo escrito, lo detenido con
+ * su motivo, y si la escritura de cada sucursal está encendida.
+ */
+
+/** El estado de un depósito en la bitácora (`finance.bank_terminal_kepler_writes.status`). */
+export type EstadoCobroTerminalDto = 'escribiendo' | 'escrito' | 'cedido' | 'rechazado' | 'en_duda' | 'apagado';
+
+/** Por qué el detector no probó el día de venta de un grupo de depósitos (`MotivoDia` de `[CB.102]`). */
+export type MotivoDiaDetenidoDto =
+  | 'cajas_abiertas' | 'descarga_incompleta' | 'sin_combinacion' | 'varias_combinaciones' | 'demasiadas_combinaciones'
+  | 'deposito_en_dos_dias' | 'la_tienda_ya_lo_tecleo' | 'corte_no_existe' | 'corte_debe_menos';
+
+/** Un renglón de la bitácora: lo que la Suite hizo con un depósito. */
+export interface EscrituraCobroTerminalDto {
+  id: string;
+  /** El renglón del banco (la llave). */
+  renglon_banco: string;
+  /** El movimiento del libro de Bancos (para abrirlo), si ya pasó al libro. */
+  movimiento: string | null;
+  sucursal: string;
+  /** La clave de tesorería en Kepler (`kdm1.c45`). */
+  cuenta: string;
+  fecha_banco: string;
+  dia_venta: string;
+  /** Con impuestos: es lo que abonó el banco. */
+  importe_con_impuestos: number;
+  /** La referencia del cobro en Kepler (`kdm1.c11`): `SUITE-DT-…`. */
+  referencia: string;
+  estado: EstadoCobroTerminalDto;
+  /** El `U-A-5` que cubre el depósito: el de la Suite (`escrito`) o el de la tienda (`cedido`). */
+  folio: string | null;
+  poliza: number | null;
+  /** Qué pasó, en llano. */
+  nota: string | null;
+  intentos: number;
+  siguiente_intento: string | null;
+  escrito_en: string | null;
+  actualizado_en: string;
+}
+
+/** Un día cuyo día de venta no se probó, con su motivo y los depósitos que esperan. */
+export interface DiaDetenidoDto {
+  sucursal: string;
+  dia: string;
+  motivo: MotivoDiaDetenidoDto;
+  detalle: string;
+  depositos: number;
+}
+
+/** La escritura de una sucursal: encendida, o qué falta para encenderla (sin intentar escribir). */
+export interface ConfiguracionCobroTerminalDto {
+  sucursal: string;
+  encendida: boolean;
+  motivos: string[];
+}
+
+export interface CobrosTerminalKeplerDto {
+  desde: string;
+  hasta: string;
+  /**
+   * `false` si la bitácora todavía no existe en esta base: entonces lo que hizo la Suite NO se sabe y sus cifras van
+   * `null` (nunca 0: cero diría «la Suite no escribió nada»). Lo del banco y el detector sí se mide.
+   */
+  medido: boolean;
+  motivo: string | null;
+  configuracion: ConfiguracionCobroTerminalDto[];
+  resumen: {
+    /** Depósitos de terminal en la descarga del rango. */
+    depositos: number;
+    /** Con su día de venta probado por el banco y el arqueo, juntos. */
+    con_dia_probado: number;
+    escritos_por_la_suite: number | null;
+    cedidos_a_la_tienda: number | null;
+    rechazados: number | null;
+    en_duda: number | null;
+    /** Probados, de una sucursal encendida, que la siguiente pasada intentará. */
+    por_escribir: number | null;
+  };
+  escrituras: EscrituraCobroTerminalDto[];
+  detenidos: DiaDetenidoDto[];
+}

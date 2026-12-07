@@ -17,6 +17,10 @@ import { KeplerTraspasoSinkAdapter } from './traspasos-entre-cuentas/kepler-tras
 import { TraspasosKeplerService } from './traspasos-entre-cuentas/traspasos-kepler.service';
 import { TraspasosKeplerAvisoService } from './traspasos-entre-cuentas/traspasos-kepler.aviso.service';
 import { TraspasosKeplerController } from './traspasos-entre-cuentas/traspasos-kepler.controller';
+import { FinanceCollectionDepositsModule } from '../collection-deposits/finance-collection-deposits.module';
+import { CobrosTerminalKeplerService } from './depositos-terminal/cobros-terminal-kepler.service';
+import { CobrosTerminalKeplerAvisoService } from './depositos-terminal/cobros-terminal-kepler.aviso.service';
+import { CobrosTerminalKeplerController } from './depositos-terminal/cobros-terminal-kepler.controller';
 
 /**
  * CB.2 — Conciliación bancaria (ADR-033). Tablero de bancos sobre `finance.bank_*`:
@@ -52,6 +56,12 @@ import { TraspasosKeplerController } from './traspasos-entre-cuentas/traspasos-k
  * (nadie más lo usa: una sola instancia, un solo pozo de conexiones a Kepler 00), su servicio, su controlador y el oyente
  * del worker que lo escribe solo con cada carga del banco (`bancos_movimientos`, por el mismo `PgListenService`).
  *
+ * CB.103.1 — Los cobros de terminal (`depositos-terminal/`): su servicio, su lectura y el oyente del worker que los
+ * escribe solos con cada carga del banco. El escritor (`KeplerCobroSinkAdapter`) es el de `[CC.33]` y vive en
+ * `FinanceCollectionDepositsModule`, que lo exporta: **se importa el módulo, no se declara el adaptador**, por la misma
+ * razón que los escritores de CB.62.4 (una segunda instancia = un segundo pozo de conexiones a cada Kepler). Sin ciclo:
+ * `FinanceCollectionDepositsModule` no importa nada de Bancos (verificado el 2026-12-06).
+ *
  * ⛔ **`CajaRealtimeModule` se importa por `PgListenService`, y NO se provee acá.** No es global:
  * lo exporta ese módulo a propósito —*«para que el autollenado se cuelgue del MISMO canal con la
  * MISMA conexión»* (`[CG.197]`)—. Declararlo en los `providers` de este módulo compila igual y
@@ -60,11 +70,12 @@ import { TraspasosKeplerController } from './traspasos-entre-cuentas/traspasos-k
  * `UnknownDependenciesException`, que es lo que pasó el 2026-10-21 (el typecheck estaba limpio).
  */
 @Module({
-  imports: [BancosRealtimeModule, FinanceJobsModule, CajaRealtimeModule, FinanceExpenseProofsModule, FinancePaymentCalendarModule],
-  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController],
+  imports: [BancosRealtimeModule, FinanceJobsModule, CajaRealtimeModule, FinanceExpenseProofsModule, FinancePaymentCalendarModule, FinanceCollectionDepositsModule],
+  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController, CobrosTerminalKeplerController],
   providers: [
     FinanceBankService, SheetSyncService, BankReconPorAvisoService, EstadoDeCuentaService, ComisionesKeplerService, ComisionesKeplerEscritorService,
     KeplerTraspasoSinkAdapter, TraspasosKeplerService, TraspasosKeplerAvisoService,
+    CobrosTerminalKeplerService, CobrosTerminalKeplerAvisoService,
   ],
   exports: [FinanceBankService],
 })

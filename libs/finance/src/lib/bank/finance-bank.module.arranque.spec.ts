@@ -18,6 +18,11 @@ import { KeplerTraspasoSinkAdapter } from './traspasos-entre-cuentas/kepler-tras
 import { TraspasosKeplerService } from './traspasos-entre-cuentas/traspasos-kepler.service';
 import { TraspasosKeplerAvisoService } from './traspasos-entre-cuentas/traspasos-kepler.aviso.service';
 import { TraspasosKeplerController } from './traspasos-entre-cuentas/traspasos-kepler.controller';
+import { CobrosTerminalKeplerService } from './depositos-terminal/cobros-terminal-kepler.service';
+import { CobrosTerminalKeplerAvisoService } from './depositos-terminal/cobros-terminal-kepler.aviso.service';
+import { CobrosTerminalKeplerController } from './depositos-terminal/cobros-terminal-kepler.controller';
+import { KeplerCobroSinkAdapter } from '../customer-ledger/kepler-cobro-sink.adapter';
+import { FinanceCollectionDepositsModule } from '../collection-deposits/finance-collection-deposits.module';
 
 /**
  * `[CB.53.1]` — **Que compile no es que arranque.**
@@ -283,5 +288,61 @@ describe('[CB.96] los traspasos a Kepler están registrados y sus dependencias a
     Reflect.defineMetadata('providers', [TraspasosKeplerService], SinEscritor);
     Reflect.defineMetadata('imports', [], SinEscritor);
     expect(alcanceDe(SinEscritor).has(KeplerTraspasoSinkAdapter)).toBe(false);
+  });
+});
+
+/**
+ * `[CB.103.1]` **Los cobros de terminal a Kepler arrancan.** Su servicio, su controlador y el oyente del worker viven en
+ * este módulo; el escritor (`KeplerCobroSinkAdapter`, el de `[CC.33]`) NO: lo provee `FinanceCollectionDepositsModule` y lo
+ * EXPORTA. Si este módulo lo declarara también, Nest crearía una segunda instancia con su propio pozo de conexiones contra
+ * cada Kepler de sucursal (la misma forma de error que la de `CajaRealtimeModule`); si el otro dejara de exportarlo, la
+ * API no arrancaría con el typecheck en verde (#414).
+ */
+describe('[CB.103.1] los cobros de terminal a Kepler están registrados y su escritor al alcance', () => {
+  it('servicio y oyente entre los providers; el controlador entre los controllers', () => {
+    const providers = meta<unknown>('providers', FinanceBankModule);
+    expect(providers).toContain(CobrosTerminalKeplerService);
+    expect(providers).toContain(CobrosTerminalKeplerAvisoService);
+    expect(meta<unknown>('controllers', FinanceBankModule)).toContain(CobrosTerminalKeplerController);
+  });
+
+  it('cuántas dependencias pide cada uno (si cambian, revisar el arranque)', () => {
+    expect(CobrosTerminalKeplerService.length).toBe(3);
+    expect(CobrosTerminalKeplerAvisoService.length).toBe(4);
+    expect(CobrosTerminalKeplerController.length).toBe(1);
+  });
+
+  it('el escritor está al alcance por el import, y este módulo NO lo provee (un solo pozo de conexiones a Kepler)', () => {
+    expect(alcanceDe(FinanceBankModule).has(KeplerCobroSinkAdapter)).toBe(true);
+    expect(meta<unknown>('providers', FinanceBankModule)).not.toContain(KeplerCobroSinkAdapter);
+    expect(meta<unknown>('providers', FinanceCollectionDepositsModule)).toContain(KeplerCobroSinkAdapter);
+  });
+
+  it('sólo el worker se suscribe, a bancos_movimientos; DISABLE_COBROS_TERMINAL_KEPLER lo apaga entero', () => {
+    const anterior = process.env.WORKER;
+    const disable = process.env.DISABLE_COBROS_TERMINAL_KEPLER;
+    try {
+      for (const [worker, apagado, esperado] of [['false', undefined, []], ['true', undefined, [CANAL_BANCOS]], ['true', 'true', []]] as const) {
+        process.env.WORKER = worker;
+        if (apagado === undefined) delete process.env.DISABLE_COBROS_TERMINAL_KEPLER; else process.env.DISABLE_COBROS_TERMINAL_KEPLER = apagado;
+        const escuchar = vi.fn().mockReturnValue(() => undefined);
+        const svc = new CobrosTerminalKeplerAvisoService({} as never, {} as never, {} as never, { escuchar } as never);
+        svc.onModuleInit();
+        expect(escuchar.mock.calls.map((c) => c[0])).toEqual(esperado);
+        svc.onModuleDestroy();
+      }
+    } finally {
+      if (anterior === undefined) delete process.env.WORKER; else process.env.WORKER = anterior;
+      if (disable === undefined) delete process.env.DISABLE_COBROS_TERMINAL_KEPLER; else process.env.DISABLE_COBROS_TERMINAL_KEPLER = disable;
+    }
+  });
+
+  it('PRUEBA NEGATIVA: si FinanceCollectionDepositsModule deja de EXPORTAR el escritor, no está al alcance (la API no arrancaría)', () => {
+    class CobranzaSinExport {}
+    Reflect.defineMetadata('exports', [], CobranzaSinExport);
+    class ModuloConEseImport {}
+    Reflect.defineMetadata('imports', [CobranzaSinExport], ModuloConEseImport);
+    Reflect.defineMetadata('providers', [CobrosTerminalKeplerService], ModuloConEseImport);
+    expect(alcanceDe(ModuloConEseImport).has(KeplerCobroSinkAdapter)).toBe(false);
   });
 });

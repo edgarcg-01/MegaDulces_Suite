@@ -35,6 +35,8 @@ import { CustomerDepositPublicController, CustomerDepositsController } from './c
   // ⛔ Escribir no es timbrar: el complemento lo emite el programa de Kepler (CC.26).
   providers: [CollectionDepositsService, CobranzaGateway, CobranzaGapScannerService, CustomerDepositsService,
     PgListenService, FichasAvisoBancoService, KeplerCobroSinkAdapter],
-  exports: [CollectionDepositsService, CustomerDepositsService],
+  // [CB.103.1] El escritor se EXPORTA para que la pasada de los cobros de terminal (FinanceBankModule) use esta misma
+  // instancia: declararlo otra vez allá abriría un segundo pozo de conexiones contra cada Kepler de sucursal.
+  exports: [CollectionDepositsService, CustomerDepositsService, KeplerCobroSinkAdapter],
 })
 export class FinanceCollectionDepositsModule {}

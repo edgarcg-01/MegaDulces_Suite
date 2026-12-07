@@ -273,6 +273,19 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
     return { encendida: !motivos.length, motivos };
   }
 
+  /**
+   * `[CB.103.1]` Las sucursales con el cobro de terminal encendido Y configurado (con su URL). La pasada la pregunta
+   * antes de leer nada: con las nueve apagadas no toca la base.
+   */
+  sucursalesTerminalEncendidas(): string[] {
+    const out = new Set<string>();
+    for (const k of Object.keys(this.env)) {
+      const m = /^KEPLER_COBRO_TERMINAL_ESCRITURA_(\d{2})$/.exec(k);
+      if (m && this.configuracionTerminal(m[1]).encendida) out.add(m[1]);
+    }
+    return [...out].sort();
+  }
+
   private async saldoDe(c: PoolClient, sucursal: string, f: { tipo: number; serie: number; folio: string }) {
     const r = await c.query(SALDO_SQL, [sucursal, f.tipo, f.serie, f.folio]);
     if (r.rowCount !== 1) return null;

@@ -82,6 +82,18 @@ describe('[CB.103] el interruptor del cobro de terminal, por sucursal', () => {
     expect(escrituraDeCobroTerminalEncendida('1', { KEPLER_COBRO_TERMINAL_ESCRITURA_1: 'encendida' }).ok).toBe(false);
   });
 
+  it('[CB.103.1] sucursalesTerminalEncendidas: sólo las encendidas Y con su URL; la pasada no lee nada si sale vacía', () => {
+    expect(new AdaptadorDePrueba({}).sucursalesTerminalEncendidas()).toEqual([]);
+    expect(new AdaptadorDePrueba({
+      KEPLER_COBRO_TERMINAL_ESCRITURA_05: 'encendida', KEPLER_PUSH_URL_05: 'postgres://x', // CONTROL: ésta sí
+      KEPLER_COBRO_TERMINAL_ESCRITURA_01: 'encendida', KEPLER_PUSH_URL_01: 'postgres://x',
+      KEPLER_COBRO_TERMINAL_ESCRITURA_07: 'encendida', // sin URL: no está configurada
+      KEPLER_COBRO_TERMINAL_ESCRITURA_03: 'apagada', KEPLER_PUSH_URL_03: 'postgres://x',
+      KEPLER_PUSH_URL_08: 'postgres://x', // con URL pero sin interruptor
+      KEPLER_COBRO_ESCRITURA_04: 'encendida', KEPLER_PUSH_URL_04: 'postgres://x', // el interruptor del cobro de CLIENTE no cuenta
+    }).sucursalesTerminalEncendidas()).toEqual(['01', '05']);
+  });
+
   it('⛔ apagado NO abre ninguna conexión a Kepler', async () => {
     const { a, sql } = adaptador({ KEPLER_PUSH_URL_01: 'postgres://x' });
     expect((await a.entregarTerminal(entrega())).estado).toBe('apagado');

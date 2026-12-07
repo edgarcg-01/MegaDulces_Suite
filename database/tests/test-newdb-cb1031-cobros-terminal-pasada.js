@@ -1,0 +1,303 @@
+/**
+ * `[CB.103.1]` LA PASADA QUE ESCRIBE LOS COBROS DE TERMINAL EN KEPLER, CONTRA POSTGRES REAL — el motor
+ * (`libs/finance/src/lib/bank/depositos-terminal/cobros-terminal.motor.ts`), el mismo código que corre el worker, con la
+ * bitácora `finance.bank_terminal_kepler_writes` de verdad, **como `app_runtime` y con el tenant fijado**. Todo en UNA
+ * transacción que se revierte, y se prueba el rollback.
+ *
+ * Lo que se sustituye, y por qué: los HECHOS (la descarga del banco, el arqueo, los cortes de Kepler) son sintéticos —el
+ * CI no tiene el ODS, y el lector real ya se validó en sólo lectura contra prod—, y el ESCRITOR es un doble con guion
+ * que responde por depósito (Kepler no existe en el CI; el escritor real se ensayó con ROLLBACK en `[CB.103]`). Lo que
+ * es real: el detector, la elección de candidatos, el reclamo optimista, lo que se guarda, las restricciones, el RLS.
+ *
+ *   A. Apagada: con las nueve sucursales apagadas no se lee nada (los hechos ni se piden) y no queda renglón.
+ *   B. CONTROL: dos días probados, tres depósitos. Uno se escribe (folio, póliza, referencia, evidencia), dos se
+ *      rechazan con su `next_at`; el escritor recibe la CLAVE de Kepler y un reparto que suma el depósito.
+ *   C. Idempotencia: la pasada siguiente no llama al escritor.
+ *   D. Reclamo optimista: cuando vence el `next_at`, otra pasada reclama un depósito a media corrida; ésta lo deja.
+ *      Y si el escritor revienta, el depósito queda `en_duda`, no `rechazado`.
+ *   E. `en_duda` se retoma (y la tienda gana: `cedido` con SU folio); un `escribiendo` fresco no se toca, ni lo
+ *      retoman dos pasadas a la vez (el reclamo exige los intentos, no sólo el estado); uno
+ *      abandonado sí.
+ *   F. La lectura (`leerEstado`): cuenta lo que hizo la Suite, y el cobro de la Suite NO detiene su día —NEGATIVA: el
+ *      mismo cobro capturado por la tienda sí lo detiene—.
+ *   G. Las restricciones de la tabla (estado, folio, referencia, importe, llave única), el RLS y que `app_runtime`
+ *      no borra.
+ *   Sin la tabla (falta la migración): NO MEDIDO, nunca verde.
+ */
+const path = require('path');
+const fs = require('fs');
+const { randomUUID } = require('crypto');
+try { require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env'), quiet: true }); } catch { /* opcional */ }
+const RAIZ = path.resolve(__dirname, '..', '..');
+
+let pass = 0, fail = 0, nm = 0;
+const ok = (c, m, extra) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗', m, extra !== undefined ? JSON.stringify(extra) : ''); } };
+const noMedido = (m) => { nm++; console.log('  ·  NO MEDIDO —', m); };
+
+let motor, armador;
+try {
+  // `experimentalDecorators`: el lector importa (transitivo) `@megadulces/platform-core`, que trae decoradores de Nest.
+  require('ts-node').register({
+    transpileOnly: true, skipProject: true,
+    compilerOptions: { module: 'commonjs', target: 'es2020', esModuleInterop: true, moduleResolution: 'node', ignoreDeprecations: '6.0',
+      experimentalDecorators: true, emitDecoratorMetadata: true },
+  });
+  require('reflect-metadata');
+  const ts = require('typescript');
+  const cfg = ts.parseConfigFileTextToJson('tsconfig.base.json', fs.readFileSync(path.join(RAIZ, 'tsconfig.base.json'), 'utf8')).config;
+  const paths = cfg.compilerOptions.paths || {};
+  const Module = require('module');
+  const orig = Module._resolveFilename;
+  Module._resolveFilename = function (req, ...rest) {
+    return orig.call(this, paths[req] ? path.join(RAIZ, paths[req][0]) : req, ...rest);
+  };
+  const LIB = path.join(RAIZ, 'libs/finance/src/lib');
+  motor = require(path.join(LIB, 'bank/depositos-terminal/cobros-terminal.motor.ts'));
+  armador = require(path.join(LIB, 'customer-ledger/cobro.armador.ts'));
+} catch (e) {
+  console.log(`  ·  NO MEDIDO — no se pudo cargar el motor con ts-node: ${e.message}`);
+  process.exit(2);
+}
+const { correrPasada, leerEstado, leerBitacora, TABLA } = motor;
+
+const knex = require('knex')(require('../knexfile-newdb.js').development);
+require('./_lib/assert-safe-target').assertSafeTarget('test-newdb-cb1031-cobros-terminal-pasada');
+
+const T = '00000000-0000-0000-0000-00000000d01c';
+const OTRO = '00000000-0000-0000-0000-0000000cb103';
+const SUC = '05';
+const HOY = '2026-12-06';
+
+/**
+ * Los hechos de mentira (repo público): una cuenta de terminal `9001` (clave de Kepler `BCO9001`) de la sucursal 05.
+ * Día 28-nov: la tarjeta del arqueo (1,000.00 + 500.50) la igualan al centavo un crédito y un débito del 29.
+ * Día 30-nov: 400.00 de tarjeta, un depósito del 1-dic. Una sola combinación por día: los dos días quedan probados.
+ */
+function hechosDe(ids, extra = {}) {
+  const dep = (id, fecha, importe, clase) => ({ id, cuenta: '9001', terminal: '1111111', clase, fecha, importe, movimiento: null });
+  const corte = (folio, caja, f, importe, aplicaciones = []) =>
+    ({ sucursal: SUC, folio, referencia: `Caja ${caja}-${f}`, importe, estatus: '', aplicaciones });
+  return {
+    desde: '2026-11-15', hasta: HOY,
+    depositos: [dep(ids.credito, '2026-11-29', 900.25, 'CREDITO'), dep(ids.debito, '2026-11-29', 600.25, 'DEBITO'), dep(ids.d400, '2026-12-01', 400, 'CREDITO')],
+    terminales: new Map([['9001|1111111', { sucursal: SUC }]]),
+    turnos: [
+      { sucursal: SUC, dia: '2026-11-28', caja: '1', folio: '50', tarjeta: 1000, cerrado: true },
+      { sucursal: SUC, dia: '2026-11-28', caja: '2', folio: '51', tarjeta: 500.5, cerrado: true },
+      { sucursal: SUC, dia: '2026-11-30', caja: '3', folio: '52', tarjeta: 400, cerrado: true },
+    ],
+    cortes: [corte('0000101', 1, 50, 1000, extra.aplicaciones101 || []), corte('0000102', 2, 51, 500.5), corte('0000103', 3, 52, 400)],
+    cobros: extra.cobros || [],
+    descargaHasta: new Map([['9001', '2026-12-05']]),
+    claveDe: new Map([['9001', 'BCO9001']]),
+  };
+}
+
+/** El escritor de mentira: responde por depósito según el guion y anota lo que le pidieron. */
+function escritorDeGuion() {
+  const e = {
+    encendidas: [SUC], llamadas: [], guion: new Map(),
+    sucursalesTerminalEncendidas: () => e.encendidas.slice(),
+    configuracionTerminal: (s) => ({ encendida: e.encendidas.includes(s), motivos: e.encendidas.includes(s) ? [] : ['apagada'] }),
+    entregarTerminal: async (entrega) => {
+      e.llamadas.push(entrega);
+      const r = (e.guion.get(entrega.deposito.id) || []).shift();
+      if (!r) throw new Error(`el guion no tiene respuesta para ${entrega.deposito.id}`);
+      return typeof r === 'function' ? r(entrega) : r;
+    },
+  };
+  return e;
+}
+
+(async () => {
+  try {
+    console.log('\n[CB.103.1] La pasada de los cobros de terminal — el motor REAL contra Postgres, como app_runtime\n');
+    const id = (await knex.raw('SELECT system_identifier::text sid, current_database() db FROM pg_control_system()')).rows[0];
+    console.log(`   base ${id.db} · system_identifier ${id.sid}`);
+    if (!(await knex.raw('SELECT to_regclass(?) t', [TABLA])).rows[0].t) {
+      noMedido(`la base no tiene ${TABLA} (falta la migración 20261206175801)`);
+      return;
+    }
+
+    const ids = { credito: randomUUID(), debito: randomUUID(), d400: randomUUID() };
+    const todos = Object.values(ids);
+    await knex.transaction(async (trx) => {
+      await trx.raw('SET LOCAL ROLE app_runtime');
+      const fijarTenant = (t) => trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [t]);
+      await fijarTenant(T);
+      // `pg` devuelve un Date: Date.parse(Date) pasaría por toString() y perdería los milisegundos.
+      const T0 = new Date((await trx.raw('SELECT now() AS t')).rows[0].t).getTime();
+      let reloj = T0;
+      const a = (min) => { reloj = T0 + min * 60_000; };
+      let sp = 0;
+      /** Algo que hace «otra pasada» justo antes de la transacción número `en` (para meterse entre leer y reclamar). */
+      let gancho = null;
+      // Cada llamada en su SAVEPOINT, como una transacción propia del servicio: un error no aborta la prueba.
+      const run = async (fn) => {
+        const k = ++sp;
+        if (gancho && gancho.en === k) { const g = gancho; gancho = null; await g.fn(); }
+        const n = `sp_cb1031_${k}`;
+        await trx.raw(`SAVEPOINT ${n}`);
+        try { const r = await fn(trx); await trx.raw(`RELEASE SAVEPOINT ${n}`); return r; }
+        catch (e) { await trx.raw(`ROLLBACK TO SAVEPOINT ${n}`); throw e; }
+      };
+      const falla = async (fn) => { try { await run(fn); return null; } catch (e) { return e.message; } };
+      const esc = escritorDeGuion();
+      let lecturas = 0;
+      let extra = {};
+      const dep = {
+        tenantId: T, run, escritor: esc, ahora: () => new Date(reloj).toISOString(),
+        leerHechos: async () => { lecturas++; return hechosDe(ids, extra); },
+      };
+      const fila = async (sid) => (await leerBitacora(trx, T)).find((b) => b.statement_line_id === sid);
+      const crudo = async (sid) => (await trx.raw(`SELECT evidence, amount::text AS amount, created_at FROM ${TABLA} WHERE statement_line_id = ?`, [sid])).rows[0];
+
+      // ── A. Apagada ──────────────────────────────────────────────────────────────────────────────────────────
+      esc.encendidas = [];
+      const r0 = await correrPasada(dep, HOY);
+      ok(r0.apagado && lecturas === 0 && esc.llamadas.length === 0 && (await leerBitacora(trx, T)).filter((b) => todos.includes(b.statement_line_id)).length === 0,
+        'A. con las nueve apagadas: apagado, los hechos ni se piden, el escritor no se llama, ningún renglón', { r0, lecturas });
+      esc.encendidas = [SUC];
+
+      // ── B. CONTROL: la primera pasada ───────────────────────────────────────────────────────────────────────
+      const escrito = (folio, poliza) => (entrega) => ({ estado: 'escrito', referencia: armador.referenciaDeCobroTerminal(entrega.deposito.id),
+        kepler: { sucursal: SUC, folio, caja: '1', poliza, tablaPoliza: 'kdm1p2611', facturas: 1, total: entrega.deposito.importe, saldos: [], timbrado: false } });
+      const rechazo = { estado: 'rechazado', motivo: 'Kepler no contestó a tiempo', reintentable: true };
+      esc.guion.set(ids.credito, [escrito('0000777', 4242)]);
+      esc.guion.set(ids.debito, [rechazo]);
+      esc.guion.set(ids.d400, [rechazo]);
+      a(0);
+      const r1 = await correrPasada(dep, HOY);
+      ok(!r1.apagado && r1.candidatos === 3 && r1.escritos === 1 && r1.rechazados === 2 && r1.fallas.length === 2,
+        'B. CONTROL: 3 candidatos de 2 días probados → 1 escrito, 2 rechazados (con su porqué en fallas)', r1);
+      const llamadaCredito = esc.llamadas.find((l) => l.deposito.id === ids.credito);
+      ok(llamadaCredito && llamadaCredito.deposito.cuenta === 'BCO9001' && llamadaCredito.sucursal === SUC && llamadaCredito.diaVenta === '2026-11-28',
+        'B. el escritor recibe la CLAVE de Kepler (BCO9001), no la etiqueta de la Suite, y el día de venta probado', llamadaCredito);
+      const suma = (xs) => Math.round(xs.reduce((s, x) => s + x.importe, 0) * 100) / 100;
+      ok(esc.llamadas.every((l) => suma(l.aplicaciones) === l.deposito.importe),
+        'B. cada entrega reparte entre cortes exactamente el importe del depósito', esc.llamadas.map((l) => [l.deposito.importe, suma(l.aplicaciones)]));
+      const fc = await fila(ids.credito);
+      const rc = await crudo(ids.credito);
+      ok(fc && fc.status === 'escrito' && fc.kepler_folio === '0000777' && fc.kepler_poliza === 4242 && fc.attempts === 1 && fc.written_at
+        && fc.reference === armador.referenciaDeCobroTerminal(ids.credito) && fc.account_key === 'BCO9001' && fc.sale_date === '2026-11-28'
+        && fc.deposit_date === '2026-11-29' && rc.amount === '900.25',
+        'B. el escrito guarda folio, póliza, cuándo, la referencia SUITE-DT del depósito, la clave, los dos días y el importe', fc);
+      ok(rc.evidence.version === 'CB.102' && rc.evidence.deposito.clave_kepler === 'BCO9001' && suma(rc.evidence.aplicaciones) === 900.25,
+        'B. la evidencia queda congelada (versión del detector, la clave y el reparto)', rc.evidence);
+      const fd = await fila(ids.debito);
+      ok(fd.status === 'rechazado' && fd.attempts === 1 && fd.next_at === new Date(T0 + 15 * 60_000).toISOString() && /no contestó/.test(fd.note || ''),
+        'B. el rechazo pasajero queda con su next_at (+15 min) y su nota', fd);
+
+      // ── C. Idempotencia ─────────────────────────────────────────────────────────────────────────────────────
+      const antes = esc.llamadas.length;
+      const r2 = await correrPasada(dep, HOY);
+      ok(r2.candidatos === 0 && esc.llamadas.length === antes, 'C. la pasada siguiente no llama al escritor: lo escrito no se repite y el next_at no ha llegado', r2);
+
+      // ── D. Reclamo optimista y el escritor que revienta ─────────────────────────────────────────────────────
+      a(16);
+      // El débito (29-nov) va antes que el de 400 (1-dic). Mientras se escribe el débito, OTRA pasada reclama el de 400.
+      esc.guion.set(ids.debito, [async () => {
+        await trx(TABLA).where({ tenant_id: T, statement_line_id: ids.d400 })
+          .update({ status: 'escribiendo', attempts: trx.raw('attempts + 1'), next_at: null, updated_at: new Date(reloj).toISOString() });
+        throw new Error('se cortó la conexión');
+      }]);
+      const llamadas3 = esc.llamadas.length;
+      const r3 = await correrPasada(dep, HOY);
+      const nuevas3 = esc.llamadas.slice(llamadas3).map((l) => l.deposito.id);
+      ok(r3.candidatos === 2 && nuevas3.length === 1 && nuevas3[0] === ids.debito,
+        'D. vencido el next_at entran los dos, pero el que otra pasada reclamó a media corrida NO se escribe (el reclamo exige los intentos que leyó)', { r3, nuevas3 });
+      const fd3 = await fila(ids.debito);
+      ok(fd3.status === 'en_duda' && fd3.attempts === 2 && fd3.next_at === null && /COMMIT en duda/.test(fd3.note || '') && r3.en_duda === 1,
+        'D. el escritor que revienta deja el depósito en_duda (Kepler pudo haberlo guardado), no rechazado', fd3);
+      const f4003 = await fila(ids.d400);
+      ok(f4003.status === 'escribiendo' && f4003.attempts === 2, 'D. el reclamo de la otra pasada queda intacto', f4003);
+
+      // ── E. en_duda se retoma; escribiendo fresco no, abandonado sí ──────────────────────────────────────────
+      esc.guion.set(ids.debito, [{ estado: 'cede', folio: '0000500', motivo: 'la tienda ya cobró este depósito' }]);
+      const llamadas4 = esc.llamadas.length;
+      const r4 = await correrPasada(dep, HOY);
+      const nuevas4 = esc.llamadas.slice(llamadas4).map((l) => l.deposito.id);
+      const fd4 = await fila(ids.debito);
+      ok(nuevas4.length === 1 && nuevas4[0] === ids.debito && fd4.status === 'cedido' && fd4.kepler_folio === '0000500' && fd4.attempts === 3 && r4.cedidos === 1,
+        'E. en_duda se retoma, y si la tienda ya lo tenía queda cedido con el folio de la TIENDA', { nuevas4, fd4 });
+      ok(!nuevas4.includes(ids.d400), 'E. un escribiendo de hace 0 min no se toca (otra pasada lo está escribiendo)');
+      // ⭐ El caso en que el reclamo depende de los INTENTOS y no del estado: dos pasadas ven el mismo `escribiendo`
+      // abandonado; la otra lo reclama entre nuestra lectura y nuestro reclamo, y el estado sigue siendo `escribiendo`.
+      a(16 + 11);
+      gancho = { en: sp + 2, fn: () => trx(TABLA).where({ tenant_id: T, statement_line_id: ids.d400 })
+        .update({ attempts: trx.raw('attempts + 1'), updated_at: new Date(reloj).toISOString() }) };
+      const llamadas5 = esc.llamadas.length;
+      const r5 = await correrPasada(dep, HOY);
+      const f4005 = await fila(ids.d400);
+      ok(r5.candidatos === 1 && esc.llamadas.length === llamadas5 && f4005.status === 'escribiendo' && f4005.attempts === 3,
+        'E. un escribiendo abandonado que OTRA pasada retoma a la vez no se escribe dos veces: el estado no cambió, los intentos sí', { r5, f4005 });
+      a(16 + 11 + 11);
+      esc.guion.set(ids.d400, [escrito('0000778', 4243)]);
+      const r5b = await correrPasada(dep, HOY);
+      const f4005b = await fila(ids.d400);
+      ok(r5b.candidatos === 1 && f4005b.status === 'escrito' && f4005b.kepler_folio === '0000778' && f4005b.attempts === 4,
+        'E. un escribiendo abandonado más de 10 min se retoma (el proceso murió a media escritura) y se escribe', { r5b, f4005b });
+      const llamadas6 = esc.llamadas.length;
+      const r6 = await correrPasada(dep, HOY);
+      ok(r6.candidatos === 0 && esc.llamadas.length === llamadas6, 'E. con los tres cerrados, la pasada no hace nada', r6);
+
+      // ── F. La lectura ───────────────────────────────────────────────────────────────────────────────────────
+      const e1 = await leerEstado(dep, '2026-11-15', HOY);
+      ok(e1.medido && e1.resumen.escritos_por_la_suite === 2 && e1.resumen.cedidos_a_la_tienda === 1 && e1.resumen.rechazados === 0
+        && e1.resumen.en_duda === 0 && e1.resumen.por_escribir === 0 && e1.resumen.con_dia_probado === 3,
+        'F. la lectura cuenta lo que hizo la Suite (2 escritos, 1 cedido, 0 por escribir) sobre 3 depósitos con día probado', e1.resumen);
+      ok(e1.escrituras.filter((x) => todos.includes(x.renglon_banco)).length === 3 && e1.configuracion.some((c) => c.sucursal === SUC && c.encendida),
+        'F. trae las tres escrituras y la configuración de la sucursal', e1.configuracion);
+      // El cobro que escribió la Suite ya está en Kepler (folio 0000777, aplicado al corte del 28): no detiene su día.
+      const ua5 = (folio, capturista) => ({
+        aplicaciones101: [{ doc: 'U-A-5', folio, clave: 'BCO9001', capturista, aplicado: 900.25 }],
+        cobros: [{ sucursal: SUC, folio, clave: 'BCO9001', importe: 900.25, fecha: '2026-11-29', capturista }],
+      });
+      extra = ua5('0000777', 'REEDITADO');
+      const e2 = await leerEstado(dep, '2026-11-15', HOY);
+      ok(e2.resumen.con_dia_probado === 3 && !e2.detenidos.some((x) => x.dia === '2026-11-28'),
+        'F. el cobro de la Suite en Kepler (por su folio en la bitácora) NO detiene su día', e2.detenidos);
+      extra = ua5('0000999', 'CAJERA');
+      const e3 = await leerEstado(dep, '2026-11-15', HOY);
+      ok(e3.resumen.con_dia_probado === 1 && e3.detenidos.some((x) => x.dia === '2026-11-28' && x.motivo === 'la_tienda_ya_lo_tecleo'),
+        'F. NEGATIVA: el mismo cobro capturado por la tienda SÍ detiene el día (la_tienda_ya_lo_tecleo)', e3.detenidos);
+      extra = {};
+
+      // ── G. Restricciones, RLS, sin borrar ───────────────────────────────────────────────────────────────────
+      const base = (p = {}) => ({
+        tenant_id: T, statement_line_id: randomUUID(), kepler_branch: SUC, account_key: 'BCO9001', deposit_date: '2026-11-29',
+        sale_date: '2026-11-28', amount: 10, reference: 'SUITE-DT-0123456789a', status: 'rechazado', evidence: '{}', ...p,
+      });
+      const ins = (p) => falla((t) => t(TABLA).insert(base(p)));
+      ok(/status_ck/.test(await ins({ status: 'inventado' }) || ''), 'G. un estado que no existe → rechazado por la base (status_ck)');
+      ok(/folio_ck/.test(await ins({ status: 'escrito', kepler_folio: null }) || ''), 'G. escrito sin folio → rechazado (folio_ck): sin folio no se puede decir que Kepler lo tiene');
+      ok(/folio_ck/.test(await ins({ status: 'cedido', kepler_folio: '12' }) || ''), 'G. cedido con un folio que no es de 7 dígitos → rechazado (folio_ck)');
+      ok(/reference_ck/.test(await ins({ reference: 'OTRA-COSA' }) || ''), 'G. una referencia que no es SUITE-DT-<hash> → rechazada (reference_ck)');
+      ok(/amount_ck/.test(await ins({ amount: 0 }) || ''), 'G. importe cero → rechazado (amount_ck)');
+      ok(await ins({}) === null, 'G. CONTROL: el mismo renglón, bien formado, sí entra');
+      ok(/unique|duplicate|duplicad/i.test(await ins({ statement_line_id: ids.credito }) || ''), 'G. el mismo depósito dos veces → llave única (tenant, renglón del banco)');
+      ok(/permission|permiso/i.test(await falla((t) => t(TABLA).where({ statement_line_id: ids.credito }).del()) || ''),
+        'G. app_runtime NO borra: una escritura en Kepler no se olvida');
+      await fijarTenant(OTRO);
+      const ajenas = (await leerBitacora(trx, OTRO)).length + (await trx(TABLA).whereIn('statement_line_id', todos).count({ n: '*' }))[0].n * 1;
+      ok(ajenas === 0, 'G. RLS: con otro tenant no se ve ningún renglón', ajenas);
+      ok(/row-level security|seguridad|pol[ií]tica/i.test(await ins({}) || ''), 'G. RLS: con otro tenant no se puede escribir un renglón de éste (WITH CHECK)');
+      await fijarTenant(T);
+
+      throw Object.assign(new Error('rollback'), { esRollback: true });
+    }).catch((e) => { if (!e.esRollback) throw e; });
+
+    const quedaron = await knex.transaction(async (t) => {
+      await t.raw(`SELECT set_config('app.tenant_id', ?, true)`, [T]);
+      return (await t.raw(`SELECT count(*)::int n FROM ${TABLA} WHERE statement_line_id = ANY(?::uuid[])`, [todos])).rows[0].n;
+    });
+    ok(quedaron === 0, 'ROLLBACK real: no quedó ningún renglón de la prueba');
+  } catch (e) {
+    fail++;
+    console.log('  ✗ error inesperado:', e.stack || e.message);
+  } finally {
+    await knex.destroy();
+    console.log(`\n  ${pass} ✓ · ${fail} ✗ · ${nm} no medido`);
+    process.exit(fail ? 1 : (pass ? 0 : 2));
+  }
+})();

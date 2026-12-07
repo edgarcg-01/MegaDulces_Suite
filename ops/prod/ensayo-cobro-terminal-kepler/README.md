@@ -44,11 +44,14 @@ repo: el ensayo se empaqueta en un archivo y corre en un contenedor que se borra
 
 ## Lo que encontró (2026-12-06)
 
-- **Los 11 depósitos de noviembre que el control de `[CB.102.2]` daba por «no tecleados» SÍ están tecleados**: los
-  cortes de sus 5 días ya tienen un cobro con tarjeta de la tienda (medido en el ODS), a veces **un solo `U-A-5` por la
-  suma de varios depósitos** (en la 04, un cobro iguala al centavo la suma de dos depósitos, dos veces). El candado por
-  depósito no los ve; los detiene la regla del día (el corte ya cobrado con tarjeta), que el escritor relee en vivo.
-  Ensayados 6 de los 11: los 6 ceden.
+- **De los 11 depósitos de noviembre que el control de `[CB.102.2]` daba por «no tecleados», 8 sí están tecleados**:
+  la tienda los cobró con **un solo `U-A-5` por la suma de 2 o 3 depósitos** de la misma cuenta, al centavo (en la 04,
+  dos veces con dos depósitos). Placebo, con los cobros corridos de fecha: 0 de 55. **Los otros 3 siguen sin explicar.**
+  El candado por depósito no los ve; los detiene la regla del día, que el escritor relee en vivo — pero esa regla cede
+  ante cualquier `U-A-5` de una persona en el corte, también de efectivo (`[CB.103.2]`). Ensayados 6 de los 11: los 6
+  ceden.
+  ⛔ Corregido el mismo día (`[CB.103.1]`): este punto decía «los 11». Casaba sumas con ±$1 y hasta 5 depósitos, y con
+  esa tolerancia el placebo también casaba 8 de 11: no distinguía nada.
 - **Ensayo sintético de 1 centavo** sobre cortes reales todavía sin cobrar (el patrón del ensayo del traspaso): un
   corte y dos cortes en la 04, uno fechado en noviembre (la póliza del mes anterior), y dos cortes en la 05. **Cuatro de
   cuatro verdes**: los abonos `115` en los renglones 1…n y el cargo `102` al final, `c9 = c5`, `c7` = la referencia y

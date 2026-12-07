@@ -354,6 +354,20 @@ async function plantillas(db: Db, pares: { sucursal: string; acreedor: string }[
   return out;
 }
 
+/**
+ * El banco como acreedor de cada cuenta de tesorería: voto de sus `X-D-26` a bancos (`GB…`) de los últimos 120 días.
+ * Lo usan la propuesta de comisiones y el mapa de terminales; `[CB.103.1]` lo saca de `leerPropuesta` para que la
+ * pasada de los cobros de terminal derive el mismo mapa sin copiar la consulta (ADR-056).
+ */
+export async function acreedoresDeLasCuentas(db: Db, cuentas: readonly string[], hasta: string): Promise<Map<string, string>> {
+  if (!cuentas.length) return new Map();
+  return new Map<string, string>((await db.raw(`
+    SELECT DISTINCT ON (cta) cta, acr FROM (
+      SELECT btrim(c45) AS cta, btrim(c10) AS acr, count(*) AS n FROM kepler_ods.kdm1
+       WHERE c2 = 'X' AND c3 = 'D' AND c4 = 26 AND c43 <> 'C' AND btrim(c10) LIKE 'GB%' AND btrim(c45) = ANY(?) AND c9 >= ?::date - 120
+       GROUP BY 1, 2) x ORDER BY cta, n DESC`, [[...cuentas], hasta])).rows.map((r: { cta: string; acr: string }) => [r.cta, r.acr]));
+}
+
 /** Cuántos días atrás se mira para saber de qué sucursal es cada terminal. */
 export const DIAS_DE_TERMINALES = 120;
 
@@ -485,12 +499,7 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
        WHERE l.id = ANY(?)`, [todos.map((c) => c.id)])).rows as { id: string; movimiento: string }[])
       .map((r) => [r.id, r.movimiento]));
 
-  // El banco como acreedor de cada cuenta de tesorería: voto de sus X-D-26 a bancos de los últimos 120 días.
-  const acreedorDe = new Map<string, string>((await db.raw(`
-    SELECT DISTINCT ON (cta) cta, acr FROM (
-      SELECT btrim(c45) AS cta, btrim(c10) AS acr, count(*) AS n FROM kepler_ods.kdm1
-       WHERE c2 = 'X' AND c3 = 'D' AND c4 = 26 AND c43 <> 'C' AND btrim(c10) LIKE 'GB%' AND btrim(c45) = ANY(?) AND c9 >= ?::date - 120
-       GROUP BY 1, 2) x ORDER BY cta, n DESC`, [cuentas, f1])).rows.map((r: { cta: string; acr: string }) => [r.cta, r.acr]));
+  const acreedorDe = await acreedoresDeLasCuentas(db, cuentas, f1);
 
   const depositos: DepositoKepler[] = (await db.raw(`
     SELECT sucursal, folio, account_label AS cuenta, importe::float AS importe, to_char(fecha_valor, 'YYYY-MM-DD') AS fecha, coalesce(concepto, '') AS concepto
