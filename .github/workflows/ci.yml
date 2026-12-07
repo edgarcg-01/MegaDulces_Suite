@@ -569,6 +569,36 @@ jobs:
         id: g-powershell
         if: ${{ !cancelled() }}
         run: node scripts/check-powershell.js
+
+      # -- [LE4.E7] / [LE.E1] LA MISMA FALLA DE 2026-10-14, OTRA VEZ --
+      #
+      # Medido el 2026-12-06: de las 46 compuertas declaradas en package.json, **18 no las corre
+      # NADIE** -- ni el catalogo de scripts/compuertas.js, ni este CI, ni los hooks. Entre ellas
+      # estaban check:vigilancia (escrita ese mismo dia) y check:montos y check:unidades, que
+      # CLAUDE.md nombra como reglas del proyecto. Es el bloque de arriba repitiendose: un candado
+      # que nadie corre no es un candado, es un archivo.
+      #
+      # Estas dos se arreglan aca. Las otras 16 quedan declaradas como deuda con nombre.
+      #
+      # El :self va ANTES que la compuerta a proposito: una compuerta que no puede ponerse roja
+      # no vale, y el orden deja eso escrito en el registro del job (regla 12).
+      - name: Vigilancia del libro, prueba negativa (se tiene que poder poner roja)
+        id: g-vigilancia-self
+        if: ${{ !cancelled() }}
+        run: npm run check:vigilancia:self
+
+      - name: Vigilancia del libro (cada detector sale en vigilar(), reporta universo y tiene dueno)
+        id: g-vigilancia
+        if: ${{ !cancelled() }}
+        run: npm run check:vigilancia
+
+      # NOTA: solo el :self. check:jornada necesita leer cashbook.business_days de una base VIVA,
+      #       y el runner de GitHub no llega a la LAN. Contra una base efimera diria NO MEDIDO,
+      #       que es verdad pero no sirve de compuerta. Se corre contra prod con PROD_DB_URL.
+      - name: Jornada del libro, prueba negativa (el tope de 36 h se cruza y se nota)
+        id: g-jornada-self
+        if: ${{ !cancelled() }}
+        run: npm run check:jornada:self
       - name: Comment gate (comentario que se cierra solo en template/styles)
         id: g-templates
         if: ${{ !cancelled() }}

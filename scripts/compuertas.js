@@ -391,6 +391,9 @@ const COMPUERTAS = [
   // [MSH.2] H2: la confidencialidad de la cola de RH se rompe cuando alguien escribe una consulta NUEVA a `servicedesk.requests` sin saber
   // que existe lo confidencial. La lista de lectores es CERRADA: uno nuevo rompe el build y quien lo agrega escribe por qué es seguro.
   { nombre: 'sd-confid', script: 'check-service-desk-confidential-reads.js', que: 'sólo los lectores listados leen servicedesk.requests (lo confidencial no se filtra por una consulta nueva)', push: true, ms: 150 },
+  // `[LE4.E7]` Los cinco detectores del libro de efectivo tenían su compuerta desde el 2026-12-06 y **nadie la corría**:
+  // no estaba acá, ni en el CI, ni en los hooks. Medida el mismo día: 90 ms, estática, sin red ni DB. Entra al push.
+  { nombre: 'vigilancia', script: 'check-vigilancia.js', que: 'cada detector del libro sale en cashbook.vigilar(), reporta universo, tiene dueño y un caso que lo pone en rojo', push: true, ms: 100 },
   /**
    * ⭐⭐ `[ETQ-FIT.4]` LA ETIQUETA SE MIDE RENDERIZADA, Y EN LOS DOS ESCENARIOS.
    *
