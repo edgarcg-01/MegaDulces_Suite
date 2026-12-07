@@ -46,6 +46,13 @@ export interface ConfiguracionFolio {
   supervisores: readonly Persona[];
   firmante: Persona;
   parametros?: Parametros13;
+  /**
+   * `[ICR.PB.4]` Anaqueles preconteados (cerrados antes del corte) cuyo sello nadie ha revisado. Mientras haya uno,
+   * la condición 1 del acta no se cumple: lo preconteado sólo vale con el sello confirmado.
+   */
+  sellosPendientes?: readonly string[];
+  /** `[ICR.PB.4]` Quienes contaron en el preconteo: sus veredictos no cuentan para el alto temprano del día. */
+  precontadores?: readonly Persona[];
 }
 
 export type TipoTarea = 'dirigido' | 'tercer_conteo' | 'busqueda' | 'muestra' | 'recuento_completo' | 'escalamiento' | 'anaquel' | 'barrido';
@@ -708,7 +715,8 @@ export class Folio1313 {
     }
     if (v === 'aprobado' || v === 'escalado') {
       m.veredicto = v;
-      this.veredictosEnOrden.push(v);
+      // `[ICR.PB.4]` La muestra de quien preconteó no dice nada del arranque del día: no entra al alto temprano.
+      if (!(this.cfg.precontadores ?? []).includes(persona)) this.veredictosEnOrden.push(v);
       this.registrar({ e: 'veredicto', persona, veredicto: v });
       if (v === 'escalado') {
         // Se corta en el segundo error: lo que faltaba de la muestra se cancela y TODO lo suyo se recuenta.
@@ -834,6 +842,7 @@ export class Folio1313 {
   /** Paso 8: las cinco condiciones. ⛔ «Cumple» sólo si las cinco están MEDIDAS y cumplidas (regla 8). */
   acta(): EstadoActa {
     const abiertos = [...this.anaqueles].filter(([, a]) => !a.cerrado).map(([id]) => id);
+    const sellos = [...(this.cfg.sellosPendientes ?? [])];
     const pend = this.pendientes();
     const deProducto = pend.filter((t) => t.tipo === 'dirigido' || t.tipo === 'tercer_conteo' || t.tipo === 'busqueda');
     const enEspera = this.skus().filter((s) => this.cajon(s) === 'espera');
@@ -846,7 +855,13 @@ export class Folio1313 {
     const deEscalados = pend.filter((t) => t.tipo === 'escalamiento' || t.tipo === 'recuento_completo' || t.tipo === 'anaquel');
     const barridos = [...this.tareas.values()].filter((t) => t.tipo === 'barrido');
     const condiciones: CondicionActa[] = [
-      { numero: 1, nombre: 'Todos los anaqueles cerrados', medida: true, cumple: abiertos.length === 0, detalle: abiertos.length ? `abiertos: ${abiertos.join(', ')}` : 'todos cerrados' },
+      {
+        numero: 1,
+        nombre: 'Todos los anaqueles cerrados',
+        medida: true,
+        cumple: abiertos.length === 0 && sellos.length === 0,
+        detalle: [abiertos.length ? `abiertos: ${abiertos.join(', ')}` : '', sellos.length ? `sellos sin revisar: ${sellos.length}` : ''].filter(Boolean).join(' · ') || 'todos cerrados',
+      },
       {
         numero: 2,
         nombre: 'Recuentos, búsquedas y terceros conteos resueltos',

@@ -185,6 +185,27 @@ export class InventoryCountController {
     return this.service.openCount(body);
   }
 
+  /** `[ICR.PB.4]` El corte de un folio que viene del preconteo: la foto del libro, la hora y el congelamiento. */
+  @SupervisorDelFolioPuede()
+  @Post(':id/cut')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Cortar un folio en preconteo: foto del libro + hora de corte + congelar — ICR.PB.4' })
+  cut(@Param('id') id: string, @Body() body: { freeze_movements?: boolean }) {
+    return this.service.cortarPreconteo(id, body ?? {});
+  }
+
+  /**
+   * `[ICR.PB.4]` Revisar el sello de un anaquel preconteado: `intacto` (vale lo preconteado) o `roto` (se deshace y
+   * vuelve a la cola). Cualquiera del folio menos quien lo contó; no devuelve cantidades.
+   */
+  @ContadorPuede()
+  @Post(':id/seal')
+  @UseGuards(ContarOAsignadoGuard)
+  @ApiOperation({ summary: 'Revisar el sello de un anaquel preconteado (intacto · roto) — ICR.PB.4' })
+  seal(@Param('id') id: string, @Body() body: { aisle_id?: string; sello?: string }) {
+    return this.service.revisarSello(id, body ?? {});
+  }
+
   @Post('open-cycle')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({

@@ -40,6 +40,8 @@ import {
 } from './inventory-level-help.service';
 import { catalogoDelTelefono, type FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
 import { condicionDeReserva, leerReserva, prohibidasPara, primeroLoReservado } from './reserva-por-tipo';
+import { condicionDePreconteo, enPreconteo, MOTIVO_SIN_PRECONTEO } from './preconteo';
+import { selloExiste } from './trece-mas-trece/entradas-de-la-base';
 import { METODO_13_13 } from './trece-mas-trece/metodo';
 import { reconciliar13, type ResultadoReconciliacion } from './trece-mas-trece/reconciliador';
 
@@ -139,7 +141,7 @@ export interface TomarSiguienteRespuesta {
    * conteo quedó cerrado (de ahí se sortea tu muestra); `pausado` = alto temprano (D-F10), la cola no entrega
    * anaqueles hasta `pausa.hasta`; un recontador de fuera recibe `recontador` (no cuenta anaqueles).
    */
-  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado';
+  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado' | 'preconteo';
   /** `[ICR.13+13.O6.C1]` Sólo en `pausado`: hasta cuándo y por qué. */
   pausa?: { hasta: string; motivo: string | null };
   /** `[ICR.Z1.16]` Sólo en `ayuda`: el anaquel, mis niveles, de quién salieron y los que él sigue contando. */
@@ -166,6 +168,8 @@ interface FolioDeConteo {
   es_prueba?: boolean | null;
   /** `[ICR.13+13.O6]` `trece_mas_trece` o `dos_vueltas` (`undefined` sin la migración 20261204163437). */
   method?: string | null;
+  /** `[ICR.PB.4]` La hora de corte; `null` en preconteo. */
+  cut_at?: string | Date | null;
 }
 
 /** Lo que devuelve el `RETURNING` de tomar un rack, y lo que `rackDe` lee de la fila. */
@@ -321,9 +325,17 @@ export interface TableroDeRacks {
      * dijo (no está cerrado, o se cerró antes de que existiera la columna).
      */
     closed_empty: boolean | null;
+    /** `[ICR.PB.4]` true = cerrado en el preconteo (antes del corte). */
+    precontado: boolean;
+    /** `[ICR.PB.4]` El sello: `null` = sin revisar (o sin columna), `intacto`, `roto`. */
+    sello: 'intacto' | 'roto' | null;
   }[];
   /** `vacios` (`[ICR.Z1.2]`) = cuántos de los `terminados` se cerraron declarados vacíos. */
   resumen: { libres: number; tomados: number; terminados: number; vacios: number };
+  /** `[ICR.PB.4]` true = el folio está en preconteo (sin corte). */
+  preconteo?: boolean;
+  /** `[ICR.PB.4]` La hora de corte (ISO), o `null` sin corte. */
+  cut_at?: string | null;
 }
 
 @Injectable()
@@ -700,6 +712,11 @@ export class InventoryRackQueueService {
       // ⭐ `[ICR.PB.2]` La reserva por tipo de ubicación: un anaquel con un nivel reservado a OTRA persona no se
       // entrega, y a quien tiene reserva se le entrega primero lo suyo. Sin reservas en el folio, `true` y `0`.
       const reserva = await leerReserva(trx, countId, uid);
+      // ⭐ `[ICR.PB.4]` En preconteo sólo cuenta quien tiene reserva, y sólo anaqueles de PURA reserva suya.
+      const precontando = enPreconteo(folio);
+      if (precontando && !reserva.mias.length)
+        return { estado: 'preconteo', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: MOTIVO_SIN_PRECONTEO };
+      const soloLaBodega = precontando ? condicionDePreconteo('wb', reserva.mias) : { sql: 'true', bindings: [] as string[][] };
       const soloSiNoEsAjeno = condicionDeReserva('wb', reserva);
       const loMioPrimero = primeroLoReservado('wb', reserva);
       const { rows } = await trx.raw(
@@ -726,6 +743,7 @@ export class InventoryRackQueueService {
                         AND p.pass < r.pass
                         AND ?::uuid = ANY(p.held_by))
                AND ${soloSiNoEsAjeno.sql}
+               AND ${soloLaBodega.sql}
              ORDER BY r.pass ASC,
                       (r.aisle_id IS NULL) ASC,
                       ${loMioPrimero.sql} ASC,
@@ -742,7 +760,7 @@ export class InventoryRackQueueService {
              LIMIT 1
              FOR UPDATE OF r SKIP LOCKED)
         RETURNING s.aisle_id, s.pass, s.taken_at`,
-        [uid, uid, uid, uid, countId, uid, uid, ...soloSiNoEsAjeno.bindings, ...loMioPrimero.bindings],
+        [uid, uid, uid, uid, countId, uid, uid, ...soloSiNoEsAjeno.bindings, ...soloLaBodega.bindings, ...loMioPrimero.bindings],
       );
 
       const tomado = (rows as FilaDeRack[])[0];
@@ -1347,10 +1365,13 @@ export class InventoryRackQueueService {
     return this.tk.run(async (trx) => {
       const folio = await this.folioOrThrow(trx, countId);
       if (uid) await this.ensureQueue(trx, folio, uid);
+      // `[ICR.PB.4]` El sello sólo se lee si la base ya lo guarda.
+      const conSello = await selloExiste(trx);
+      const corte = folio.cut_at ? new Date(folio.cut_at as unknown as string).getTime() : null;
 
       const { rows } = await trx.raw(
         `SELECT s.aisle_id, s.pass, s.status, s.taken_at, s.finished_at, s.released_at,
-                s.release_reason, s.held_by, s.closed_empty,
+                s.release_reason, s.held_by, s.closed_empty, ${conSello ? 's.seal_status' : 'NULL::text AS seal_status'},
                 a.code, a.name, a.walk_sequence,
                 u.nombre AS holder_nombre, u.username AS holder_username, s.holder_id,
                 (SELECT count(DISTINCT l.item_id)
@@ -1407,6 +1428,11 @@ export class InventoryRackQueueService {
           : null,
         /** `[ICR.Z1.2]` true = cerrado VACÍO a propósito; false = cerrado normal; null = no se dijo. */
         closed_empty: r.closed_empty === null || r.closed_empty === undefined ? null : r.closed_empty === true,
+        precontado:
+          Number(r.pass) === 1 &&
+          ((r as unknown as { seal_status?: string | null }).seal_status != null ||
+            (r.status === 'done' && corte !== null && !!r.finished_at && new Date(r.finished_at).getTime() < corte)),
+        sello: ((r as unknown as { seal_status?: string | null }).seal_status ?? null) as 'intacto' | 'roto' | null,
       }));
 
       return {
@@ -1425,6 +1451,8 @@ export class InventoryRackQueueService {
           terminados: racks.filter((r) => r.status === 'done').length,
           vacios: racks.filter((r) => r.closed_empty === true).length,
         },
+        preconteo: enPreconteo(folio),
+        cut_at: corte === null ? null : new Date(corte).toISOString(),
       };
     });
   }

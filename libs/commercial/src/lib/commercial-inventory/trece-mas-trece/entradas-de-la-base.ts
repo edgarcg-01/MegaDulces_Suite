@@ -73,10 +73,20 @@ export interface LecturaParaRepetir {
     started_at: Date | string | null;
     created_at: Date | string;
     paused_until: Date | string | null;
+    /** `[ICR.PB.4]` La hora de corte; `null` = el folio sigue en preconteo (sin foto). */
+    cut_at?: Date | string | null;
   };
   roles: { user_id: string; rol: string; work_finished_at: Date | string | null }[];
   niveles: { aisle_id: string; bin_id: string }[];
-  racks: { aisle_id: string | null; pass: number; status: string; finished_by: string | null; finished_at: Date | string | null }[];
+  racks: {
+    aisle_id: string | null;
+    pass: number;
+    status: string;
+    finished_by: string | null;
+    finished_at: Date | string | null;
+    /** `[ICR.PB.4]` El sello de un anaquel preconteado (`null` = sin revisar, o la base sin la columna). */
+    seal_status?: string | null;
+  }[];
   items: { item_id: string; product_id: string | null; expected_qty: number | null; count_1: number | null }[];
   /** Con `unit` y `unit_factor` nulo = la captura quedó SIN EQUIVALENCIA a la unidad de Kepler (`[ICR.M55]`). */
   capturas: (CapturaConNivel & { unit?: string | null; unit_factor?: number | null })[];
@@ -88,11 +98,19 @@ export interface LecturaParaRepetir {
 const num = (v: unknown): number | null => (v == null ? null : Number(v));
 const ms = (v: Date | string): number => (v instanceof Date ? v.getTime() : new Date(v).getTime());
 
+/** `[ICR.PB.4]` ¿La base ya guarda el sello del anaquel? */
+export async function selloExiste(db: Knex | Knex.Transaction): Promise<boolean> {
+  const { rows } = (await db.raw(
+    `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.inventory_count_rack_state') AND attname = 'seal_status' AND NOT attisdropped) AS ok`,
+  )) as { rows: { ok: boolean }[] };
+  return !!rows[0]?.ok;
+}
+
 /** Sólo lectura. La transacción y el tenant los pone quien llama (RLS). */
 export async function leerParaRepetir(db: Knex | Knex.Transaction, countId: string): Promise<LecturaParaRepetir> {
   const folio = await db('commercial.inventory_counts')
     .where({ id: countId })
-    .first('id', 'tenant_id', 'folio', 'status', 'method', 'method_params', 'sample_seed', 'started_at', 'created_at', 'paused_until');
+    .first('id', 'tenant_id', 'folio', 'status', 'method', 'method_params', 'sample_seed', 'started_at', 'created_at', 'paused_until', 'cut_at');
   if (!folio) throw new Error(`folio ${countId} no existe`);
   const roles = await db('commercial.inventory_count_assignments').where({ count_id: countId }).select('user_id', 'assignment_role as rol', 'work_finished_at');
   const niveles = (
@@ -105,7 +123,11 @@ export async function leerParaRepetir(db: Knex | Knex.Transaction, countId: stri
       [countId],
     )
   ).rows as LecturaParaRepetir['niveles'];
-  const racks = await db('commercial.inventory_count_rack_state').where({ count_id: countId }).select('aisle_id', 'pass', 'status', 'finished_by', 'finished_at');
+  // `[ICR.PB.4]` El sello sólo se lee si la base ya tiene la columna (migración 20261207155641).
+  const conSello = await selloExiste(db);
+  const racks = await db('commercial.inventory_count_rack_state')
+    .where({ count_id: countId })
+    .select('aisle_id', 'pass', 'status', 'finished_by', 'finished_at', ...(conSello ? ['seal_status'] : []));
   const items = (await db('commercial.inventory_count_items').where({ count_id: countId }).select('id as item_id', 'product_id', 'expected_qty', 'count_1')).map(
     (r: Record<string, unknown>) => ({ item_id: r['item_id'] as string, product_id: (r['product_id'] as string) ?? null, expected_qty: num(r['expected_qty']), count_1: num(r['count_1']) }),
   );
@@ -315,6 +337,21 @@ export function armarRepeticion(l: LecturaParaRepetir): RepeticionArmada {
   }
 
   lista.sort((a, b) => a.t - b.t || a.o - b.o || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  // `[ICR.PB.4]` El preconteo: lo que se cerró y se capturó ANTES del corte. Sin corte no hay preconteo que separar.
+  const corte = l.folio.cut_at ? ms(l.folio.cut_at) : null;
+  const sellosPendientes =
+    corte === null
+      ? []
+      : racks1
+          .filter((r) => r.aisle_id && enElCroquis.has(r.aisle_id) && r.status === 'done' && r.finished_at && ms(r.finished_at) < corte && !r.seal_status)
+          .map((r) => r.aisle_id!)
+          .sort();
+  const precontadores =
+    corte === null
+      ? []
+      : [...new Set(capturasVivasConNivel(l.capturas.filter((x) => x.slot === 'count_1')).filter((c) => c.applied_by && ms(c.applied_at) < corte).map((c) => c.applied_by!))].sort();
+
   const cfg: ConfiguracionFolio = {
     folio: l.folio.folio,
     semilla: l.folio.sample_seed!,
@@ -325,6 +362,8 @@ export function armarRepeticion(l: LecturaParaRepetir): RepeticionArmada {
     supervisores,
     firmante: m.firmante_user_id ?? '—',
     parametros: m.parametros,
+    ...(sellosPendientes.length ? { sellosPendientes } : {}),
+    ...(precontadores.length ? { precontadores } : {}),
   };
   return { cfg, entradas: lista.map((x) => x.e), no_modelado, anaquelDeNivel, minuto, inicio };
 }

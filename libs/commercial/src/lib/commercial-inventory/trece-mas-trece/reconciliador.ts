@@ -149,6 +149,27 @@ export async function reconciliar13(trx: Knex.Transaction, countId: string, acto
   const { l, a, r } = rec;
   const d = diagnosticar13(rec);
 
+  /*
+    ⛔ `[ICR.PB.4]` **En preconteo (folio 'open', sin corte) el motor no escribe nada.** No hay foto de Kepler: el
+    teórico de un renglón es el que el libro tenía cuando alguien lo encontró, y repartir contra eso mandaría a
+    recontar por una diferencia que no existe. Se reconstruye igual (la lectura del estado lo necesita), pero ni
+    tareas, ni cancelaciones, ni pausa: todo eso nace al cortar, con la foto del corte.
+  */
+  if (l.folio.status === 'open' && !l.folio.cut_at) {
+    return {
+      count_id: countId,
+      insertadas: 0,
+      canceladas: 0,
+      pausa: null,
+      acta: r.folio.acta(),
+      veredictos: r.folio.veredictos(),
+      inconsistencias: d.inconsistencias,
+      no_modelado: [...d.no_modelado, 'folio en preconteo: sin foto de Kepler, el motor no reparte hasta el corte'],
+      capturas_vs_count_1: d.capturas_vs_count_1,
+      ms: Date.now() - t0,
+    };
+  }
+
   const productoDe = new Map(l.items.map((i) => [i.item_id, i.product_id]));
   const nuevas = d.faltan.map(([, t]) => filaDeTareaNueva(t, { tenant_id: l.folio.tenant_id, count_id: countId, actor, productoDe }));
   if (nuevas.length) {
