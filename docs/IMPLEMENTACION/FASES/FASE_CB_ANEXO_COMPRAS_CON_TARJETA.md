@@ -23,8 +23,10 @@ DUEÑO:     ⬜ falta (DTJ4)
 CIERRE:    ⬜ falta (DTJ4)
 ESTADO:    🔨 — abierto por Edgar el 2026-12-07 («sí, sigue con las compras con tarjeta», después de «sigue tú con lo
            tuyo de automatizar todo lo que salga de los estados de cuenta»). C0 medido (§2): el banco trae el comercio
-           (RFC), la tarjeta dice la sucursal y la factura del comercio existe en 84 de cada 100 compras. Antes de C1:
-           las decisiones DTJ1–DTJ3.
+           (RFC), la tarjeta dice la sucursal y la factura del comercio existe en 84 de cada 100 compras.
+           `[CB.110.1]` (§2): el reparto del gasto entre departamentos NO se deriva (lo decide la unidad y el viaje, que
+           nada trae). **DTJ5 decidida por Edgar el 2026-12-07**: la Suite arma todo y una persona sólo
+           confirma el reparto propuesto. C1 arranca; DTJ1–DTJ3 deciden cuándo y desde qué sucursal se escribe.
 ```
 
 ---
@@ -59,9 +61,26 @@ cuenta empieza en noviembre).
 | **La factura del comercio** | **337 de 400 compras (84.3 %)** tienen una factura recibida del MISMO comercio por su importe (±$1, ±10 días); asignando cada factura a una sola compra, 335. **Placebo** (el mismo comercio, importe + $13.37): **13** | `fiscal.cfdis` (rol recibidas) |
 | **Sin ninguna factura** | 2 de 26 RFC no tienen ninguna en la ventana: **59 compras** (parecen casetas) | `fiscal.cfdis` |
 
-⛔ **Lo que C0 todavía no midió** (`[CB.110.1]`): de dónde salen el **proyecto y el departamento** del gasto (en las
-comisiones, la plantilla del último gasto del mismo acreedor y sucursal, 255 de 255), si el gasto de Finanzas **lleva el
-UUID** de la factura, y qué agrupa a los 42 gastos con varias compras (¿una factura que ampara varios tickets?).
+⭐ **`[CB.110.1]` — lo que le faltaba al dato** (mismas 340 compras casadas, 244 gastos `X-A-10`; sólo lectura,
+2026-12-07). La pregunta era de dónde sacar el resto del gasto. La respuesta cambia el plan:
+
+| Hecho | Cifra | Árbitro / control |
+|---|---|---|
+| **El gasto no guarda el UUID** | **0 de 244** gastos tienen algo con forma de UUID en cualquier columna de la cabecera o del detalle | `kdm1` + `kdm6` completos |
+| **Pero la referencia nombra la factura** | en **136 de 244 (56 %)** la referencia que teclea Finanzas es el **final del UUID** (104) o el **folio** (32) de una factura del mismo comercio; vacía 35, otra cosa 73. **Placebo** (los mismos caracteres corridos): **1** | `fiscal.cfdis` del mismo emisor |
+| **La factura de la referencia es la del importe** | en los gastos de una compra con la forma más clara, **11 de 11** | la factura que casa por importe (§2) |
+| **Los gastos con varias compras** | **42**: 41 del mismo comercio, 28 del mismo día, 39 suman exacto. **Ninguno** tiene una factura por la suma; en 25 cada compra trae la suya y en 17 no hay ninguna (casetas) | `fiscal.cfdis` |
+| **El gasto se REPARTE** | **98 de 244 (40 %)** tienen de 2 a 6 renglones, con cuenta, proyecto y departamento distintos (combustible de ventas, de traspaso, de arrastre de compras, casetas…); en **60** de ellos se reparte **un solo ticket**, y sólo 25 en partes iguales | `kdm6` |
+| **Qué predice el reparto** | dejando fuera el caso: la tarjeta × el comercio acierta el **71 %**; la tarjeta sola, el 65 %; la sucursal × el comercio, el 58 %. Proyecto y departamento, **72 % como mucho**. Cuenta (91 %) y área (98 %) se predicen mejor | leave-one-out |
+| **Ni con historia unánime** | los gastos cuya tarjeta × comercio tiene 2 o más casos anteriores **todos iguales**: 9 de 244, y aun así fallan 1 | leave-one-out |
+| **La unidad es la que decide, y nada la trae** | el gasto lleva la unidad como **texto libre** (173 distintas en 244 gastos). **La tarjeta no es de una unidad**: 15 de 27 tarjetas cargaron 6 unidades o más; la unidad más común de su tarjeta cubre **59 de 241** gastos. Y la unidad sola acierta el reparto el 72 % de las veces que tiene historia | `kdm1` + leave-one-out |
+| **La Suite no tiene catálogo de tarjetas ni de unidades con tarjeta** | ninguna tabla con una columna de tarjeta de flotilla | `information_schema` |
+
+⛔⛔ **Conclusión:** del renglón del banco se derivan el comercio, el acreedor, la sucursal, la factura, la cuenta y el
+área. **El reparto entre departamentos no se deriva**: depende de qué unidad cargó y de para qué viaje, y eso no lo
+dice el banco, ni la tarjeta, ni la factura, ni la historia de Kepler. Escribirlo con la mejor predicción sería
+cargar mal 3 de cada 10 gastos a otro departamento, y nadie lo vería. Por eso DTJ5 (§5), **decidida el 2026-12-07**: el
+reparto se propone y una persona lo confirma.
 
 ---
 
@@ -92,12 +111,12 @@ Finanzas teclee por costumbre se **reporta** (como `[CB.62.38]`), no frena.
 | # | Item | Estado | Evidencia |
 |---|---|---|---|
 | CB.110 | El universo, la forma de la captura, RFC → acreedor, tarjeta → sucursal y la factura (§2) | ✅ 2026-12-07 | §2 |
-| CB.110.1 | Proyecto y departamento del gasto; si el gasto lleva el UUID; qué agrupan los gastos con varias compras | ⬜ | — |
+| CB.110.1 | Proyecto y departamento del gasto; si el gasto lleva el UUID; qué agrupan los gastos con varias compras | ✅ 2026-12-07 | §2: el reparto no se deriva → DTJ5 |
 
 ### C1 · Dominio
 | # | Item | Estado |
 |---|---|---|
-| CB.111 | **El armador**: del renglón del banco a la entrega de la cadena de comisiones (acreedor por RFC, sucursal por tarjeta, plantilla, factura). Lo que no se resuelva queda detenido con su motivo, nunca adivinado | ⬜ espera DTJ1–DTJ3 |
+| CB.111 | **El armador**: del renglón del banco a la entrega de la cadena de comisiones (acreedor por RFC, sucursal por tarjeta, plantilla, factura). Lo que no se resuelva queda detenido con su motivo, nunca adivinado. **El reparto se PROPONE** (el último de esa tarjeta y ese comercio, DTJ5) y la compra queda «por confirmar»: el armador nunca lo da por bueno | 🔨 DTJ5 decidida; DTJ1–DTJ3 deciden cuándo se escribe, no qué se arma |
 
 ### C2 · API y escritura
 | # | Item | Estado |
@@ -107,7 +126,7 @@ Finanzas teclee por costumbre se **reporta** (como `[CB.62.38]`), no frena.
 ### C3 · UI
 | # | Item | Estado |
 |---|---|---|
-| CB.113 | En Bancos › Contra Kepler: lo escrito, lo detenido con su motivo y quién lo destraba. Sin botón de escribir | ⬜ |
+| CB.113 | En Bancos › Contra Kepler: lo escrito, lo detenido con su motivo y quién lo destraba, y **la confirmación del reparto** (DTJ5): la compra llega armada con el reparto propuesto; la persona lo acepta o lo cambia y la Suite escribe. Es el único toque que queda, y existe porque el dato no existe | ⬜ |
 
 ---
 
@@ -116,12 +135,14 @@ Finanzas teclee por costumbre se **reporta** (como `[CB.62.38]`), no frena.
 | # | Decisión | Quién | Recomendación | Estado |
 |---|---|---|---|---|
 | **DTJ1** | **¿El gasto espera la factura del comercio?** | Edgar con Contabilidad (deducibilidad) | **Sí, con plazo**: se escribe ligado a su factura en cuanto aparece (84 %); a los N días sin factura (las casetas, 15 %), se escribe declarando que no la tiene, y queda en la lista de Contabilidad | ⬜ |
-| **DTJ2** | **¿Una compra = un gasto, o una factura = un gasto?** | Edgar con Contabilidad | **Una factura = un gasto** cuando la factura ampara varias compras; si no, una compra = un gasto (hoy 202 de 244 ya son uno a uno). Se confirma con `[CB.110.1]` | ⬜ |
+| **DTJ2** | **¿Una compra = un gasto, o una factura = un gasto?** | Edgar con Contabilidad | **Una compra = un gasto.** Medido en `[CB.110.1]`: ninguna factura ampara varias compras (0 de 42 gastos agrupados), cada ticket trae la suya, y la referencia del gasto sólo puede nombrar una. Hoy 202 de 244 ya son uno a uno | ⬜ |
 | **DTJ3** | **Finanzas deja de capturar las compras con tarjeta** desde el encendido de cada sucursal | Edgar (personas y proceso) | **Sí**, igual que en comisiones (D1/D3): la Suite escribe; lo que se teclee después se reporta | ⬜ |
 | **DTJ4** | **Dueño y fecha de cierre** | Edgar | — | ⬜ |
+| **DTJ5** | **¿De dónde sale el reparto del gasto entre departamentos?** Hoy lo decide Finanzas, viaje por viaje, y ninguna fuente lo predice arriba del 72 % (§2) | Edgar con Contabilidad y Flotilla | **Por ahora, la Suite arma todo y la persona sólo confirma el reparto**: comercio, acreedor, sucursal, factura, cuenta, área y pago llegan armados, con el último reparto de esa tarjeta y ese comercio propuesto; la persona lo acepta o lo cambia, y la Suite escribe. De ~15 campos tecleados se pasa a una confirmación, sin adivinar ni un departamento. **Para llegar a cero:** que la unidad se declare al cargar (anexo FCO de Flotilla) y que Contabilidad fije el reparto por unidad; entonces el reparto sale solo. ⚠️ Esto cambia lo que dice `CB.113` («sin botón de escribir»): aquí habría una confirmación, porque el dato no existe | ✅ **Edgar, 2026-12-07** («sigue con DTJ5 como recomiendas») |
 
-⚠️ **La tarjeta dice la sucursal, no la unidad.** Saber qué vehículo cargó cada litro es la Flotilla (anexo FCO,
-pausado): este frente no lo resuelve ni lo inventa.
+⚠️ **La tarjeta dice la sucursal, no la unidad** — y `[CB.110.1]` midió que eso importa: la unidad decide el reparto
+del gasto. Saber qué vehículo cargó cada litro es la Flotilla (anexo FCO, pausado): este frente no lo resuelve ni lo
+inventa (DTJ5).
 
 ---
 
@@ -132,6 +153,7 @@ pausado): este frente no lo resuelve ni lo inventa.
 | Dos pagos de la misma compra (Finanzas + Suite) | Claude | el candado de §3 y DTJ3 |
 | Un RFC sin acreedor en Kepler, o con dos | Claude | se detiene con su motivo (el dato dice cuál falta dar de alta); nunca se escribe al acreedor equivocado |
 | Una tarjeta nueva sin historia | Claude | se detiene hasta que su sucursal se conozca; nunca se adivina |
+| Escribir un reparto adivinado: el gasto cuadra y el departamento está mal, y nadie lo ve | Claude | DTJ5 (decidida): el reparto lo confirma una persona hasta que exista la unidad por carga; el escritor se niega a escribir una compra sin confirmación |
 | Permisos de Kepler por sucursal (el GRANT del gasto, como en comisiones) | Sistemas | `ops/prod/kepler-grants/pgp123_comprobacion_gasto.sql` |
 
 ---
@@ -153,3 +175,5 @@ pausado): este frente no lo resuelve ni lo inventa.
 | Fecha | Qué pasó | Quién |
 |---|---|---|
 | 2026-12-07 | Edgar: *«sigue tú con lo tuyo de automatizar todo lo que salga de los estados de cuenta»* y *«sí, sigue con las compras con tarjeta»*. Se mide qué sigue tecleando una persona de lo que trae el banco, y el tercer montón son las compras con la tarjeta de BanBajío. C0 (§2): 407 compras en noviembre, 338 de una persona; el comercio viene en el concepto (98 %) y dice su acreedor (97.6 %); la tarjeta dice la sucursal (95.8 %); la factura del comercio existe en 84 % (placebo 3 %). Se plantean DTJ1–DTJ4 | Edgar · Claude |
+| 2026-12-07 | `[CB.110.1]`: el gasto no guarda el UUID (0 de 244), pero la referencia que teclea Finanzas nombra la factura en 56 % (placebo: 1). Ninguna factura ampara varias compras (0 de 42): DTJ2 pasa a «una compra = un gasto». ⛔ El reparto entre departamentos (40 % de los gastos, hasta en un solo ticket) no se deriva: depende de la unidad y el viaje, la tarjeta no es de una unidad (15 de 27 cargan 6 o más) y ninguna fuente pasa del 72 %. Se plantea DTJ5 | Claude |
+| 2026-12-07 | Edgar decide **DTJ5** como se recomendó (*«sigue con DTJ5 como recomiendas»*): la Suite arma la compra entera y propone el último reparto de esa tarjeta y ese comercio; una persona lo confirma o lo cambia y la Suite escribe. Para llegar a cero, la unidad por carga (anexo FCO). C1 (`[CB.111]`) arranca | Edgar · Claude |
