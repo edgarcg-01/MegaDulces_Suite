@@ -39,7 +39,9 @@
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: gt-postgres, namespace: obs, labels: { app: gt-postgres } }
+# ⭐ `[AUD.2026-12-07]` SINGLETON DE VERDAD: dos Postgres sobre el mismo `PGDATA` de `hostPath`
+# corrompen la base. Ya tenía `Recreate`; faltaba decirlo donde la compuerta lo lee.
+metadata: { name: gt-postgres, namespace: obs, labels: { app: gt-postgres, singleton: "true", migracion: migrado } }
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -80,9 +82,14 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: gt-valkey, namespace: obs, labels: { app: gt-valkey } }
+# ⭐ `[AUD.2026-12-07]` SINGLETON, y no por el disco —no tiene: `--save "" --appendonly no`— sino
+# porque es el BROKER de celery. Dos copias detrás de un mismo Service parten la cola: la tarea
+# que entra en una no la consume el worker conectado a la otra. No se pierde con ruido, se pierde
+# en silencio, que es el modo de fallar que este repo persigue. `Recreate` por lo mismo.
+metadata: { name: gt-valkey, namespace: obs, labels: { app: gt-valkey, singleton: "true", migracion: migrado } }
 spec:
   replicas: 1
+  strategy: { type: Recreate }
   selector: { matchLabels: { app: gt-valkey } }
   template:
     metadata: { labels: { app: gt-valkey } }
@@ -148,7 +155,13 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: glitchtip-web, namespace: obs, labels: { app: glitchtip-web } }
+# ⭐ `[AUD.2026-12-07]` APÁTRIDA, Y UNA SOLA A PROPÓSITO: es Django detrás de un Service, sí se
+# podría replicar. No se hace porque la segunda copia reserva otros 256 Mi en el MISMO nodo que
+# sirve la venta —donde el build de la api ya mató a `pg-prod` dos veces— y lo único que compraría
+# es un rollout sin parpadeo del tablero de errores, que nadie pidió.
+# `migracion: migrado` MEDIDO el 2026-12-07: `:30086/` da 200 y `/_health/` da 200 — y ese health
+# consulta la base, así que el 200 es también el testigo de `gt-postgres`.
+metadata: { name: glitchtip-web, namespace: obs, labels: { app: glitchtip-web, singleton: "una-sola-a-proposito", migracion: migrado } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: glitchtip-web } }
@@ -186,9 +199,15 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: glitchtip-worker, namespace: obs, labels: { app: glitchtip-worker } }
+# ⛔ `[AUD.2026-12-07]` SINGLETON, y es el caso más claro de los siete: corre
+# `run-celery-with-beat.sh` — o sea que **adentro viene el reloj (beat)**, no sólo el worker. Dos
+# beats no se reparten el trabajo: disparan CADA tarea periódica dos veces. `Recreate` por eso.
+# ⚠️ `migracion: migrado` DECLARADO por arrastre, no medido solo: no publica puerto. Lo aplica el
+# mismo `kubectl apply -f` de este archivo, y `glitchtip-web` sí se midió sirviendo.
+metadata: { name: glitchtip-worker, namespace: obs, labels: { app: glitchtip-worker, singleton: "true", migracion: migrado } }
 spec:
   replicas: 1
+  strategy: { type: Recreate }
   selector: { matchLabels: { app: glitchtip-worker } }
   template:
     metadata: { labels: { app: glitchtip-worker } }

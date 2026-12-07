@@ -41,7 +41,13 @@ kind: Deployment
 metadata:
   name: deploy-log
   namespace: obs
-  labels: { app: deploy-log }
+  # ⭐ `[AUD.2026-12-07]` APÁTRIDA, Y UNA SOLA A PROPÓSITO. Es un `tail -F` sobre un `hostPath`
+  # montado **de sólo lectura**: dos copias no corromperían nada, sólo escribirían el mismo log
+  # dos veces en Dozzle — que empeora justo lo que este pod existe para mejorar.
+  # ⚠️ `migracion: migrado` DECLARADO, no medido en vivo: no publica puerto, así que no tiene
+  # testigo externo. Lo que sí consta es su propio encabezado («el pod corre desde el
+  # 2026-10-03») y que `[OPS.CONF.1]` recuperó este archivo DESDE `md`, donde ya corría.
+  labels: { app: deploy-log, singleton: "una-sola-a-proposito", migracion: migrado }
 spec:
   replicas: 1
   selector:

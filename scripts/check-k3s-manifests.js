@@ -93,10 +93,41 @@ function revisar(doc, archivo) {
     // su naturaleza en la etiqueta `singleton`, y la regla sigue a lo que dice — no al revés.
     // Y la etiqueta es OBLIGATORIA: omitirla no puede significar «no es singleton», porque
     // justo lo que se quiere evitar es que alguien agregue un carril sin pensarlo.
+    // ⭐⭐ `[AUD.2026-12-07]` HAY UN TERCER CASO, y por no tenerlo la regla pedía o una mentira
+    // o un cambio en prod. Medido hoy sobre los 7 Deployments sin etiqueta:
+    //
+    //   gt-postgres · gt-valkey · glitchtip-worker · garage ....... singleton de verdad
+    //   dozzle · deploy-log · glitchtip-web ....................... apátridas, 1 réplica
+    //
+    // Los cuatro primeros entran como `"true"` sin discusión (PGDATA por `hostPath`, el broker en
+    // memoria que al partirse pierde tareas, **celery BEAT** —dos relojes disparan cada tarea dos
+    // veces— y un almacén `RWO`). Los otros tres no comparten estado: declararlos `"true"` sería
+    // escribir algo falso en el manifiesto. Pero `"false"` **obliga a `replicas >= 2`**, y eso es
+    // un cambio real en el nodo que ya mató a `pg-prod` dos veces por memoria durante un build.
+    //
+    // ⛔ Y la razón por la que `replicas >= 2` existe NO les aplica: esa regla compra **despliegue
+    // sin caída**, que es un servicio que alguien prometió. Nadie prometió que el visor de logs no
+    // parpadee veinte segundos durante un rollout. En un clúster de UN nodo, la segunda réplica
+    // tampoco protege de lo único que de verdad deja ciego: que el nodo se caiga.
+    //
+    // ⛔⛔ Por eso el tercer valor NO es una exención, y la diferencia está en que **tiene pared, y
+    // la pared la revisa la compuerta**: sólo vale en el namespace `obs` —los instrumentos— y
+    // exige `replicas: 1` de verdad. Un Deployment de `prod` que lo intente sigue en rojo. Si
+    // mañana alguien quiere eximir al `api`, tiene que venir a discutir esta línea, que es
+    // exactamente lo que debe pasar.
+    const SOLA = 'una-sola-a-proposito';
     const singleton = campo(doc, 'singleton');
-    r.push([singleton === 'true' || singleton === 'false',
+    r.push([singleton === 'true' || singleton === 'false' || singleton === SOLA,
       `${et}: declara la etiqueta singleton (es ${singleton === null ? 'AUSENTE' : singleton})`
       + ' — sin ella no se puede decidir si replicarlo pierde datos']);
+    if (singleton === SOLA) {
+      const replicas = campo(doc, 'replicas');
+      const ns = campo(doc, 'namespace');
+      r.push([replicas === '1',
+        `${et}: «${SOLA}» con replicas=1 (es ${replicas}) — decir «una sola a propósito» y correr dos no es haber decidido nada`]);
+      r.push([ns === 'obs',
+        `${et}: «${SOLA}» sólo vale en el namespace obs (es ${ns || 'AUSENTE'}) — lo que sirve al negocio no se exime de su despliegue sin caída`]);
+    }
     if (singleton === 'true') {
       const replicas = campo(doc, 'replicas');
       const strategy = campo(doc, 'type');
@@ -662,6 +693,20 @@ function revisar(doc, archivo) {
   const malo2 = ['kind: Deployment', 'name: x', 'singleton: "true"', 'replicas: 1'];
   A(revisar(malo2, 'test').some(([c, m]) => !c && /RollingUpdate/.test(m)),
     'strategy AUSENTE se detecta (es el caso peligroso: nadie lo escribió mal, lo omitió)');
+  // ── `[AUD.2026-12-07]` el tercer valor: que tenga pared se prueba rompiéndola ───────────────
+  const sola1 = ['kind: Deployment', 'name: x', 'namespace: obs', 'singleton: "una-sola-a-proposito"', 'replicas: 1'];
+  A(!revisar(sola1, 'test').some(([c]) => !c),
+    'un apátrida de `obs` en 1 réplica pasa limpio: ni se le exige Recreate ni una segunda copia');
+  const sola2 = ['kind: Deployment', 'name: x', 'namespace: prod', 'singleton: "una-sola-a-proposito"', 'replicas: 1'];
+  A(revisar(sola2, 'test').some(([c, m]) => !c && /sólo vale en el namespace obs/.test(m)),
+    'y en `prod` NO pasa: el tercer valor tiene pared, y por eso no es una exención');
+  const sola3 = ['kind: Deployment', 'name: x', 'namespace: obs', 'singleton: "una-sola-a-proposito"', 'replicas: 2'];
+  A(revisar(sola3, 'test').some(([c, m]) => !c && /con replicas=1/.test(m)),
+    'y decir «una sola a propósito» corriendo dos tampoco: eso no es haber decidido');
+  const sola4 = ['kind: Deployment', 'name: x', 'namespace: obs', 'singleton: "una-sola"', 'replicas: 1'];
+  A(revisar(sola4, 'test').some(([c, m]) => !c && /declara la etiqueta singleton/.test(m)),
+    'y un valor PARECIDO no cuela: la etiqueta se escribe entera o no vale');
+
   const malo3 = ['kind: CronJob', 'name: y', 'concurrencyPolicy: Allow', 'backoffLimit: 0', 'timeZone: X'];
   A(revisar(malo3, 'test').some(([c, m]) => !c && /concurrencyPolicy/.test(m)), 'concurrencyPolicy=Allow se detecta');
   const malo4 = ['kind: CronJob', 'name: ods-reconcile-z', 'concurrencyPolicy: Forbid',

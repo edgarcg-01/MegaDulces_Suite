@@ -621,6 +621,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run check:reposicion-por-caja:self
 
+      # NOTA: otra vez solo el :self. check:caos-sin-orden lee cashbook.entries y
+      #       cashbook.withdrawal_orders de una base VIVA. Medida contra prod el 2026-12-07:
+      #       NO MEDIDA -- NUNCA se emitio una orden de retiro, asi que no hay piso desde el
+      #       cual exigirla. Lo que hay del otro lado se DECLARA: 199 retiros de CAOS por
+      #       $6,465,570.00 en efectivo, 0 ordenes, 0 arqueos, 0 topes de cajon, y 199 de 199
+      #       sin authorized_by. Control de RLS hecho: mismo conteo con y sin app.tenant_id.
+      - name: Retiro de CAOS sin orden, prueba negativa (roja, verde y NO MEDIDA donde toca)
+        id: g-caos-sin-orden-self
+        if: ${{ !cancelled() }}
+        run: npm run check:caos-sin-orden:self
+
       # -- [AUD.2026-12-07] LAS COMPUERTAS QUE EXISTIAN Y NO CORRIA NADIE, TERCERA PASADA --
       #
       # 2026-10-14: 7 de 31. 2026-12-06: 18 de 46. Hoy, sobre las 50 declaradas en package.json:

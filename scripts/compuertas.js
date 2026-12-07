@@ -412,6 +412,18 @@ const COMPUERTAS = [
    */
   { nombre: 'repo-x-caja', script: 'check-reposicion-por-caja.js', que: 'la compuerta de la hoja por caja se puede poner roja, verde y NO MEDIDA — 7 de 7 mutantes muertos', push: true, ms: 120 },
   /**
+   * `[LE.E5]` De CAOS no sale un peso sin una orden que alguien firmó (ADR-112).
+   * Igual que las dos de arriba: al push entra la **prueba negativa**; la medición contra la
+   * base se pide con `npm run check:caos-sin-orden` desde dentro de la LAN.
+   *
+   * ⚠️ Medida contra prod el 2026-12-07: **NO MEDIDA**, y lo que hay del otro lado de ese
+   *    silencio son **199 retiros por $6,465,570.00 en efectivo**, cero órdenes, cero arqueos
+   *    y cero topes de cajón. Control de RLS hecho: el mismo conteo con y sin
+   *    `app.tenant_id`, así que el cero es un cero y no una ceguera.
+   * 180/182/203 ms, misma tanda.
+   */
+  { nombre: 'caos-sin-orden', script: 'check-caos-sin-orden.js', que: 'la compuerta del retiro sin orden se puede poner roja, verde y NO MEDIDA — 8 de 8 mutantes muertos', push: true, ms: 190 },
+  /**
    * ⭐⭐ `[AUD.2026-12-07]` LAS DOCE QUE EXISTÍAN Y NO CORRÍA NADIE.
    *
    * Tercera vez que este archivo recibe el mismo hallazgo, y por eso vale escribir la cifra: el

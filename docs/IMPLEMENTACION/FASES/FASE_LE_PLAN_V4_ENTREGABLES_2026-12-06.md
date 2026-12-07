@@ -501,7 +501,7 @@ aprobar(solicitud, estado) →
 | **Reglas** | ⛔ **fail closed**: si la Suite no contesta, la reserva **caduca sola a los 15 min y no se entrega** · el camino de excepción —aprobar a mano en la consola— **nace como hallazgo abierto**, nunca como silencio · toda decisión se asienta: quién, cuándo, contra qué orden |
 | **Pruebas** | las 6 ramas en spec puro · el carril contra base real · ⛔ **ejercido una vez contra una solicitud viva** antes de declararlo |
 | **Prueba negativa** | ⛔⛔ **obligatoria y presencial: pedir un retiro sin orden vigente y VER que el equipo no entrega el billete.** Hasta que eso se vea con los ojos, el control es una intención |
-| **Compuerta** | `check:caos-sin-orden` — una dispensación sin orden es rojo |
+| **Compuerta** | `check:caos-sin-orden` ✅ **entregada el 2026-12-07** — y no con dos estados sino con **tres**, por lo mismo que E3: hoy **no puede** ser verde ni roja. ⭐ **El piso es DERIVADO, no escrito**: la primera orden que se emitió. Antes de ella nadie pudo pedir una, y reclamarla hacia atrás es reclamar lo imposible. ⛔⛔ **Medido contra prod el 2026-12-07, con control de RLS** (el mismo conteo con y sin `app.tenant_id`, así que el cero es un cero y no una ceguera): **199 retiros de CAOS por $6,465,570.00 en efectivo** —todos del 2026-10-27, asentados por el carril `libro-caos` leyendo la máquina, no por una persona en una ventanilla— contra **0 órdenes emitidas, 0 arqueos (`cashbook.counts`), 0 topes de cajón (`cashbook.drawer_limits`) y 199 de 199 sin `authorized_by`**. La compuerta dice **NO MEDIDA** y nombra el monto: *«No es que estén bien: es que no hay con qué decirlo.»* · 16 casos, **8 de 8 mutantes muertos**. ⚠️ **NO MEDIDO y declarado**: el cruce que decide si un retiro está ordenado vive en el SQL (`state IN ('vigente','usada')`) y el `:self` lo recibe ya resuelto — se ejercerá el día que exista una orden contra la cual hacerlo, porque una prueba contra una tabla vacía no prueba nada |
 | **Criterio** | **M3: hoy 0 de 565 ($24,629,830.00)** → 100 % de lo que el equipo trata como retiro |
 
 ⚠️ **Alcance honesto, medido:** esto cubre **$24.6 M** y **deja fuera $2,978,250.00** de «Vaciar
@@ -796,7 +796,7 @@ es una visita al equipo con Sistemas.
 | `check:cajas-con-fondo` | una caja viva no tiene fondo vigente | ✔ |
 | `check:gasto-sin-caja` ✅ | una caja **con fondo** tiene gasto de Kepler sin asentar (sin fondo: **NO MEDIDA**) | ✔ 16 casos, 7/7 mutantes |
 | `check:reposicion-por-caja` ✅ | una hoja nacida desde que la sucursal tiene caja no cae en UNA caja viva | ✔ 15 casos, 7/7 mutantes |
-| `check:caos-sin-orden` | una dispensación no tiene orden | ✔ |
+| `check:caos-sin-orden` ✅ | un retiro de CAOS **posterior a la primera orden emitida** no tiene la suya vigente o usada (sin ninguna orden jamás: **NO MEDIDA**) | ✔ 16 casos, 8/8 mutantes |
 | `check:arqueo-cadencia` | una caja se pasó de su cadencia | ✔ |
 | `check:vigilancia` | un detector **no puede** devolver algo distinto de 0 | ✔ |
 | `check:silencio` | una caja lleva 2 días hábiles sin reportar | ✔ |
