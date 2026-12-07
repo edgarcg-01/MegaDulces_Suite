@@ -19,7 +19,9 @@
  *      retoman dos pasadas a la vez (el reclamo exige los intentos, no sólo el estado); uno
  *      abandonado sí.
  *   F. La lectura (`leerEstado`): cuenta lo que hizo la Suite, y el cobro de la Suite NO detiene su día —NEGATIVA: el
- *      mismo cobro capturado por la tienda sí lo detiene—.
+ *      mismo cobro capturado por la tienda sí lo detiene—. `[CB.103.2]`: el efectivo que la tienda teclea al corte desde
+ *      la cuenta de terminal no lo detiene (CONTROL: rotulado «tarjeta», sí), y un cobro por la SUMA de dos depósitos sí
+ *      (NEGATIVA: tecleado en otra sucursal, no).
  *   G. Las restricciones de la tabla (estado, folio, referencia, importe, llave única), el RLS y que `app_runtime`
  *      no borra.
  *   Sin la tabla (falta la migración): NO MEDIDO, nunca verde.
@@ -86,7 +88,7 @@ function hechosDe(ids, extra = {}) {
       { sucursal: SUC, dia: '2026-11-28', caja: '2', folio: '51', tarjeta: 500.5, cerrado: true },
       { sucursal: SUC, dia: '2026-11-30', caja: '3', folio: '52', tarjeta: 400, cerrado: true },
     ],
-    cortes: [corte('0000101', 1, 50, 1000, extra.aplicaciones101 || []), corte('0000102', 2, 51, 500.5), corte('0000103', 3, 52, 400)],
+    cortes: [corte('0000101', 1, 50, extra.importe101 || 1000, extra.aplicaciones101 || []), corte('0000102', 2, 51, 500.5), corte('0000103', 3, 52, 400)],
     cobros: extra.cobros || [],
     descargaHasta: new Map([['9001', '2026-12-05']]),
     claveDe: new Map([['9001', 'BCO9001']]),
@@ -173,6 +175,11 @@ function escritorDeGuion() {
       const llamadaCredito = esc.llamadas.find((l) => l.deposito.id === ids.credito);
       ok(llamadaCredito && llamadaCredito.deposito.cuenta === 'BCO9001' && llamadaCredito.sucursal === SUC && llamadaCredito.diaVenta === '2026-11-28',
         'B. el escritor recibe la CLAVE de Kepler (BCO9001), no la etiqueta de la Suite, y el día de venta probado', llamadaCredito);
+      // [CB.103.2] y con quién pudo sumarlo la tienda: los otros depósitos de su cuenta y sucursal a ±3 días (el débito del
+      // mismo día y el del 1-dic), para que el escritor repita el candado sumado contra el Kepler vivo.
+      const vecinosCredito = (llamadaCredito?.vecinos || []).map((v) => v.id).sort();
+      ok(JSON.stringify(vecinosCredito) === JSON.stringify([ids.debito, ids.d400].sort()) && llamadaCredito.vecinos.every((v) => v.fecha && v.importe > 0),
+        '[CB.103.2] el escritor recibe los vecinos del depósito (misma cuenta y sucursal, ±3 días), con fecha e importe', llamadaCredito?.vecinos);
       const suma = (xs) => Math.round(xs.reduce((s, x) => s + x.importe, 0) * 100) / 100;
       ok(esc.llamadas.every((l) => suma(l.aplicaciones) === l.deposito.importe),
         'B. cada entrega reparte entre cortes exactamente el importe del depósito', esc.llamadas.map((l) => [l.deposito.importe, suma(l.aplicaciones)]));
@@ -261,6 +268,31 @@ function escritorDeGuion() {
       const e3 = await leerEstado(dep, '2026-11-15', HOY);
       ok(e3.resumen.con_dia_probado === 1 && e3.detenidos.some((x) => x.dia === '2026-11-28' && x.motivo === 'la_tienda_ya_lo_tecleo'),
         'F. NEGATIVA: el mismo cobro capturado por la tienda SÍ detiene el día (la_tienda_ya_lo_tecleo)', e3.detenidos);
+      // [CB.103.2] Sólo la tarjeta detiene el día. El corte del 28 vende también 99.75 en efectivo, que la tienda teclea
+      // desde la cuenta de terminal (Practicaja): antes eso detenía el día; ahora no. Rotulado «tarjeta», sí.
+      const efectivo = (referencia) => ({
+        importe101: 1099.75,
+        aplicaciones101: [{ doc: 'U-A-5', folio: '0000888', clave: 'BCO9001', capturista: 'CAJERA', referencia, aplicado: 99.75 }],
+        cobros: [{ sucursal: SUC, folio: '0000888', clave: 'BCO9001', importe: 99.75, fecha: '2026-11-29', capturista: 'CAJERA' }],
+      });
+      extra = efectivo('PRACTICAJA');
+      const e4 = await leerEstado(dep, '2026-11-15', HOY);
+      ok(e4.resumen.con_dia_probado === 3 && !e4.detenidos.some((x) => x.dia === '2026-11-28'),
+        '[CB.103.2] el efectivo que la tienda teclea al corte desde la cuenta de terminal NO detiene el día', e4.detenidos);
+      extra = efectivo('TARJETA');
+      const e5 = await leerEstado(dep, '2026-11-15', HOY);
+      ok(e5.resumen.con_dia_probado === 1 && e5.detenidos.some((x) => x.dia === '2026-11-28' && x.motivo === 'la_tienda_ya_lo_tecleo'),
+        '[CB.103.2] CONTROL: el mismo cobro rotulado «tarjeta» SÍ lo detiene', e5.detenidos);
+      // El candado sumado: la tienda tecleó UN cobro por el crédito y el débito juntos (900.25 + 600.25).
+      const sumado = (sucursal) => ({ cobros: [{ sucursal, folio: '0000889', clave: 'BCO9001', importe: 1500.5, fecha: '2026-11-29', capturista: 'CAJERA' }] });
+      extra = sumado(SUC);
+      const e6 = await leerEstado(dep, '2026-11-15', HOY);
+      ok(e6.resumen.con_dia_probado === 1 && e6.detenidos.some((x) => x.dia === '2026-11-28' && x.motivo === 'la_tienda_ya_lo_tecleo'),
+        '[CB.103.2] un cobro de la tienda por la SUMA de dos depósitos detiene su día', e6.detenidos);
+      extra = sumado('07');
+      const e7 = await leerEstado(dep, '2026-11-15', HOY);
+      ok(e7.resumen.con_dia_probado === 3 && !e7.detenidos.some((x) => x.dia === '2026-11-28'),
+        '[CB.103.2] NEGATIVA: la misma suma tecleada en OTRA sucursal no lo detiene', e7.detenidos);
       extra = {};
 
       // ── G. Restricciones, RLS, sin borrar ───────────────────────────────────────────────────────────────────

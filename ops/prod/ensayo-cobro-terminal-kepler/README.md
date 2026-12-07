@@ -36,8 +36,8 @@ repo: el ensayo se empaqueta en un archivo y corre en un contenedor que se borra
 
 - **Verde** = `"resultado": {"estado": "escrito", …}`, `"deshecho": true`, `"fallas": []` y `revisado` con el documento,
   la cartera, las aplicaciones, los renglones de la póliza y lo que subió `kdc126`.
-- `"estado": "cede"` también es un resultado correcto: la tienda ya cobró ese depósito, o ya cobró con tarjeta un corte
-  de ese día. No ejerce la escritura.
+- `"estado": "cede"` también es un resultado correcto: la tienda ya cobró ese depósito (solo o sumado con otros), o ya
+  aplicó al corte un cobro que rotuló «tarjeta». El motivo dice cuál vio y con qué folio. No ejerce la escritura.
 - La última línea es el **control**, con otra conexión: las filas con la referencia del ensayo en `kdm1`, `kdue` y la
   póliza tienen que ser **0** (si no, sale con código 2: avisar a quien administra Kepler). ⛔ No se mira el folio ni el
   contador: una persona puede tomar el folio que el `ROLLBACK` liberó (lo aprendió el ensayo de `[CC.23]`).
@@ -62,6 +62,20 @@ repo: el ensayo se empaqueta en un archivo y corre en un contenedor que se borra
   desde `[CC.35]`. El núcleo común (póliza, `kdc126`) quedó ejercido por el `U-A-5`.
 - Una cuenta de terminal de la 04 tiene un `U-A-5` **fechado a futuro** (13-dic, tecleado el 6): por eso la plantilla
   se elige por folio (la última capturada), no por fecha.
+
+## El re-ensayo de `[CB.103.2]` (2026-12-06): la regla del día, sólo de tarjeta
+
+La entrada lleva ahora `vecinos`: los otros depósitos de la misma cuenta y sucursal a ±3 días, para el candado sumado.
+
+- **En la 04, un corte del 30-nov con el efectivo de la tienda aplicado y la tarjeta sin teclear** (su único cobro de
+  la tienda casa con un renglón DEPOSITO del banco): un centavo sintético **se escribe**, el corte baja exactamente su
+  centavo, la revisión sale completa y quedan 0 filas después del `ROLLBACK`. Con la regla anterior, ese corte cedía.
+- **Los 4 depósitos reales de la 04** que antes cedían por la regla amplia ceden ahora por el **candado sumado**, y el
+  motivo dice cuál cobro de la tienda los suma.
+- **En la 05, los 2 depósitos de un día que la tienda tecleó «TARJETA» con otros importes** ceden por el **rótulo**.
+  Sin esa regla, el escritor los habría cobrado otra vez.
+- ⚠️ **La 04 no rotula su tarjeta**: escribe la fecha («2511», «3011») y su efectivo lleva el número de ficha. Ahí el
+  rótulo es ciego: la protegen los candados por importe y el saldo del corte.
 
 ## Después del ensayo verde: el canario
 

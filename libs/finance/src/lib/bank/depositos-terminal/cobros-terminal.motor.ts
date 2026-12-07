@@ -5,8 +5,8 @@ import type {
 
 import { referenciaDeCobroTerminal } from '../../customer-ledger/cobro.armador';
 import type { EntregaCobroTerminal, ResultadoCobroTerminalKepler } from '../../customer-ledger/kepler-cobro-sink.adapter';
-import { depositosConDiaProbado } from './detector';
-import { entradaDelDetector, type HechosDepositosTerminal } from './depositos-terminal.query';
+import { depositosConDiaProbado, vecinosDelDeposito } from './detector';
+import { entradaDelDetector, sucursalDelDeposito, type HechosDepositosTerminal } from './depositos-terminal.query';
 import {
   camposDelResultado, candidatosDeLaPasada, evidenciaCongelada, foliosDeLaSuite, type EstadoCobroTerminal,
   type FilaBitacoraCobroTerminal,
@@ -122,6 +122,7 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   const porRenglon = new Map(filas.map((b) => [b.statement_line_id, b]));
   const det = depositosConDiaProbado(entradaDelDetector(h, { folios: foliosDeLaSuite(filas) }));
   const movimientoDe = new Map(h.depositos.map((d) => [d.id, d.movimiento]));
+  const sucursalDe = sucursalDelDeposito(h);
   const candidatos = candidatosDeLaPasada(det.cobros, porRenglon, encendidas, desde, ahora()).slice(0, TOPE_POR_PASADA);
   r.candidatos = candidatos.length;
 
@@ -154,6 +155,8 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
       res = await dep.escritor.entregarTerminal({
         sucursal: c.sucursal, deposito: { id: d.id, cuenta: clave, fecha: d.fecha, importe: d.importe }, diaVenta: c.diaVenta,
         aplicaciones: c.aplicaciones.map((a) => ({ corte: a.corte, referencia: a.referencia, importe: a.importe })),
+        // [CB.103.2] con quién pudo sumarlo la tienda: misma cuenta y sucursal, ±3 días (el candado sumado, en vivo)
+        vecinos: vecinosDelDeposito(d, h.depositos, sucursalDe).map((v) => ({ id: v.id, fecha: v.fecha, importe: v.importe })),
       });
     } catch (e) {
       res = { estado: 'rechazado', reintentable: true, motivo: `COMMIT en duda: el escritor falló sin decir qué pasó (${(e as Error)?.message})` };

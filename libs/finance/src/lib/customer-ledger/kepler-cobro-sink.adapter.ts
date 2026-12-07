@@ -5,7 +5,7 @@ import { normalizarSucursal, reservarFolioKepler, urlDeServidor, valorDeEnv, typ
 import { clonarFila, setDe } from '../shared/kepler-filas';
 import { columnasKdc126 } from '../shared/kepler-contable';
 import { esSuDeposito } from '../bank/comisiones-kepler/comisiones-kepler.armador';
-import { TOLERANCIA_CANDADO } from '../bank/depositos-terminal/detector';
+import { TOLERANCIA_CANDADO, diceTarjeta, sumaQueLoCobra } from '../bank/depositos-terminal/detector';
 import {
   CAPTURISTA_SUITE, POLIZA_INGRESOS, SERIE_COBRO, SERIE_CORTE, TIPO_COBRO, TIPO_COBRO_TERMINAL, TIPO_CORTE,
   armarCobro, referenciaDeCobroTerminal, tablaDePoliza, type FacturaDelCobro, type PlanCobro,
@@ -69,6 +69,11 @@ export interface EntregaCobroTerminal {
   diaVenta: string;
   /** Los cortes `U-D-23-1` a los que se aplica: su folio, su referencia («Caja k-f») y cuánto. */
   aplicaciones: readonly { corte: string; referencia: string; importe: number }[];
+  /**
+   * `[CB.103.2]` Los otros depósitos de terminal de la MISMA cuenta y sucursal a ±3 días: con ellos el candado sumado ve
+   * el `U-A-5` que la tienda tecleó por la suma de varios (`sumaQueLoCobra`). Vacío = no hay con quién sumar.
+   */
+  vecinos: readonly { id: string; fecha: string; importe: number }[];
 }
 
 export interface KeplerCobroEscrito {
@@ -92,7 +97,8 @@ export type ResultadoCobroKepler =
 
 /**
  * `[CB.103]` El resultado del cobro de terminal. `cede` es la regla del anexo DT §2.3: si la tienda ya cobró este
- * depósito, o ya cobró con tarjeta un corte de ese día, la Suite no escribe — el hecho capturado gana.
+ * depósito (solo o sumado con otros), o ya aplicó al corte un cobro que rotuló «tarjeta», la Suite no escribe — el hecho
+ * capturado gana. El motivo dice cuál de las tres vio y con qué folio.
  */
 export type ResultadoCobroTerminalKepler =
   | { estado: 'escrito'; kepler: KeplerCobroEscrito; referencia: string }
@@ -192,16 +198,19 @@ const CANDADO_SQL = `
      AND c9::date BETWEEN $4::date - $5::int AND $4::date + $5::int`;
 
 /**
- * `[CB.103]` ¿Ya cobró la TIENDA con tarjeta este corte? Un `U-A-5` vivo aplicado a él y no capturado por la Suite.
- * Si sí, la tienda ya tecleó ese día y la Suite cede (anexo DT §2.3): lo mismo que el detector, releído al escribir.
+ * `[CB.103]` Los `U-A-5` vivos que la TIENDA (no la Suite) aplicó a este corte, de cualquier cuenta, con su referencia.
+ * `[CB.103.2]` Sólo cede el que la tienda rotuló «tarjeta» (`diceTarjeta`, la misma regla del detector): el efectivo,
+ * la Practicaja y las transferencias que sigue tecleando al corte no son la tarjeta. Antes cedía ante cualquiera, y con
+ * DDT1 habría detenido 52 de 54 días de noviembre.
  */
-const CORTE_COBRADO_SQL = `
-  SELECT btrim(k.c6) AS folio FROM md.kdm5 m
+const COBROS_DE_LA_TIENDA_AL_CORTE_SQL = `
+  SELECT btrim(k.c6) AS folio, btrim(coalesce(k.c11, '')) AS referencia, round(k.c16::numeric, 2) AS importe
+    FROM md.kdm5 m
     JOIN md.kdm1 k ON k.c1 = m.c1 AND k.c2 = m.c2 AND k.c3 = m.c3 AND k.c4 = m.c4 AND k.c5 = m.c5 AND k.c6 = m.c6
    WHERE m.c1 = $1 AND m.c2 = 'U' AND m.c3 = 'A' AND m.c4 = $2::numeric AND m.c8 = 'D' AND m.c9 = $3::numeric
      AND m.c10 = $4::numeric AND btrim(m.c11) = $5
      AND btrim(coalesce(k.c43, '')) <> 'C' AND btrim(coalesce(k.c67, '')) <> $6
-   LIMIT 1`;
+   ORDER BY k.c6`;
 
 const NOMBRE_SQL = `SELECT btrim(coalesce(c3, '')) AS nombre, btrim(coalesce(c10, '')) AS rfc FROM md.kdud WHERE btrim(c2) = $1 LIMIT 1`;
 
@@ -570,9 +579,10 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
   /**
    * `[CB.103]` **Escribe el `U-A-5` de un depósito de terminal**, aplicado a los cortes de su día de venta.
    *
-   * ⛔ Cede ante la tienda en dos lugares, releyendo el Kepler vivo justo antes de escribir: si ya hay un `U-A-5` de
-   * ese depósito (el candado de `[CB.102.2]`, que también ve lo que escribió la Suite), o si un corte de ese día ya
-   * recibió un cobro con tarjeta de una persona. Y nunca aplica más de lo que el corte debe hoy (el armador se niega).
+   * ⛔ Cede ante la tienda en tres lugares, releyendo el Kepler vivo justo antes de escribir: si ya hay un `U-A-5` de
+   * ese depósito (el candado de `[CB.102.2]`, que también ve lo que escribió la Suite), si un `U-A-5` lo cobró sumado
+   * con 1 o 2 de sus vecinos (`[CB.103.2]`), o si la tienda ya aplicó a uno de sus cortes un cobro que rotuló «tarjeta»
+   * (`[CB.103.2]`). Y nunca aplica más de lo que el corte debe hoy (el armador se niega).
    */
   async entregarTerminal(e: EntregaCobroTerminal): Promise<ResultadoCobroTerminalKepler> {
     const conf = this.configuracionTerminal(e.sucursal);
@@ -609,6 +619,17 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
       if (suyo) {
         return { estado: 'cede', folio: String(suyo.folio), motivo: `Kepler ya tiene el cobro U-A-5 ${suyo.folio} de este depósito (${suyo.fecha}, ${Number(suyo.importe).toFixed(2)}).` };
       }
+      // ── [CB.103.2] El candado sumado: ¿un U-A-5 de esta cuenta es este depósito más 1 o 2 de sus vecinos? ─────────
+      const deposito = { id: d.id, cuenta, fecha: d.fecha, importe: Number(d.importe) };
+      for (const u of vivos) {
+        const con = sumaQueLoCobra(deposito, e.vecinos ?? [], { cuenta, importe: Number(u.importe), fecha: String(u.fecha) });
+        if (con) {
+          return {
+            estado: 'cede', folio: String(u.folio),
+            motivo: `La tienda cobró este depósito sumado con otros: el U-A-5 ${u.folio} (${u.fecha}, ${Number(u.importe).toFixed(2)}) es este ${Number(d.importe).toFixed(2)} + ${con.map((v) => `${Number(v.importe).toFixed(2)} del ${v.fecha}`).join(' + ')}.`,
+          };
+        }
+      }
 
       // ── La plantilla: el cobro de terminal anterior de la misma cuenta; de él salen la caja y el cliente ─────────
       const pl = (await c.query(PLANTILLA_TERMINAL_SQL,
@@ -620,7 +641,7 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
         };
       }
 
-      // ── Lo vivo de cada corte: existe, está vivo, es el de esa referencia, y la tienda no lo cobró con tarjeta ────
+      // ── Lo vivo de cada corte: existe, está vivo, es el de esa referencia, y la tienda no le tecleó la tarjeta ────
       const facturas: FacturaDelCobro[] = [];
       for (const a of e.aplicaciones) {
         const id = `${TIPO_CORTE}-${SERIE_CORTE}-${a.corte}`;
@@ -630,10 +651,14 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
         if (s.referencia !== String(a.referencia).trim()) {
           return { estado: 'rechazado', reintentable: false, motivo: `El corte ${id} es «${s.referencia}» en Kepler, no «${a.referencia}»: no se aplica contra otro corte.` };
         }
-        const tienda = (await c.query(CORTE_COBRADO_SQL,
-          [e.sucursal, TIPO_COBRO_TERMINAL, TIPO_CORTE, SERIE_CORTE, a.corte, CAPTURISTA_SUITE])).rows[0];
-        if (tienda) {
-          return { estado: 'cede', folio: String(tienda.folio), motivo: `La tienda ya cobró con tarjeta el corte ${a.referencia} (U-A-5 ${tienda.folio}): ese día lo capturó ella.` };
+        const tienda = (await c.query(COBROS_DE_LA_TIENDA_AL_CORTE_SQL,
+          [e.sucursal, TIPO_COBRO_TERMINAL, TIPO_CORTE, SERIE_CORTE, a.corte, CAPTURISTA_SUITE])).rows as { folio: string; referencia: string; importe: string }[];
+        const tarjeta = tienda.find((u) => diceTarjeta(u.referencia));
+        if (tarjeta) {
+          return {
+            estado: 'cede', folio: String(tarjeta.folio),
+            motivo: `La tienda ya tecleó la tarjeta del corte ${a.referencia}: el U-A-5 ${tarjeta.folio} dice «${tarjeta.referencia}» (${Number(tarjeta.importe).toFixed(2)}).`,
+          };
         }
         facturas.push({ tipo: TIPO_CORTE, serie: SERIE_CORTE, folio: a.corte, monto: Number(a.importe), saldo: s.saldo, referencia: s.referencia });
       }

@@ -9,7 +9,9 @@
  * Entrada por stdin, una línea cada una (la conexión nunca va en la línea de comandos):
  *   1. la URL de `kepler_push` del servidor de la sucursal
  *   2. JSON: un arreglo de `EntregaCobroTerminal` ({ sucursal, deposito: {id, cuenta, fecha, importe}, diaVenta,
- *      aplicaciones: [{corte, referencia, importe}] }), todos de esa sucursal. Cada uno en su propia transacción.
+ *      aplicaciones: [{corte, referencia, importe}], vecinos: [{id, fecha, importe}] }), todos de esa sucursal. Cada uno
+ *      en su propia transacción. `vecinos` (`[CB.103.2]`): los otros depósitos de la misma cuenta y sucursal a ±3 días,
+ *      para el candado sumado; sin él, ese candado no tiene con quién sumar.
  *      Un elemento con `"tipo": 7` es un cobro a cliente (`EntregaCobro`: { tipo: 7, sucursal, cliente, fecha,
  *      facturas: [{tipo, serie, folio, monto}] }): corre `entregar`, el camino de `[CC.33]`, con la misma revisión.
  */

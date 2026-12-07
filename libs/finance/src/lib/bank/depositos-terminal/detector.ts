@@ -24,8 +24,10 @@
  *  - **Un depósito cuadra con dos días**: no es de ninguno de los dos hasta que algo más lo diga.
  *  - **El día tiene cajas sin cerrar**, o **la descarga no llega a D+5**: la suma todavía puede cambiar, y la unicidad
  *    medida era sobre la ventana completa.
- *  - ⛔ **La tienda ya tecleó parte del día** (un depósito ya tiene su `U-A-5`, o un corte del día ya recibió un cobro
- *    de tarjeta): la Suite cede ante el hecho capturado (§2.3 del plan) y no escribe NADA de ese día.
+ *  - ⛔ **La tienda ya tecleó la tarjeta de parte del día** (un depósito ya tiene su `U-A-5`, solo o sumado con otros
+ *    —`depositosYaCobrados`—, o un corte del día ya recibió un cobro que la tienda rotuló «tarjeta» —`diceTarjeta`—):
+ *    la Suite cede ante el hecho capturado (§2.3 del plan) y no escribe NADA de ese día. `[CB.103.2]`: sólo la TARJETA;
+ *    el efectivo, la Practicaja o una transferencia que la tienda sigue tecleando al corte no detienen el día.
  *  - **El corte del turno no está en Kepler, o debe menos de lo que se le aplicaría**: no se escribe contra otro corte.
  */
 import { esSuDeposito, llaveDeTerminal, type DepositoKepler, type ToleranciaDeposito } from '../comisiones-kepler/comisiones-kepler.armador';
@@ -73,7 +75,11 @@ export interface CorteKepler {
   /** `kdm1.c11` del corte: «Caja k-f». Es lo que el cobro pone en `kdm5.c14`. */
   referencia: string;
   saldo: number;
-  /** Si ya recibió un cobro de tarjeta (un `U-A-5` de una cuenta de terminal): entonces la tienda ya tecleó ese día. */
+  /**
+   * `[CB.103.2]` Si la TIENDA (no la Suite) ya le aplicó un `U-A-5` rotulado «tarjeta» (`diceTarjeta`), de cualquier
+   * cuenta: entonces tecleó la tarjeta de ese día. El efectivo, la Practicaja y las transferencias que la tienda aplica
+   * al corte —también desde las cuentas de terminal— NO cuentan.
+   */
   conTarjeta: boolean;
 }
 
@@ -136,14 +142,86 @@ export const TOLERANCIA_CANDADO: ToleranciaDeposito = { centavos: 100, dias: 7 }
  * ⛔ Conservador a propósito: un `U-A-5` que casa con dos depósitos marca a los dos. Ceder de más deja un día a la
  * vista; escribir doble sobrecobra el corte en silencio. El escritor (`[CB.103]`) repite esta búsqueda contra el
  * Kepler vivo, dentro de su transacción: el ODS puede venir atrasado.
+ *
+ * `[CB.103.2]` Con `sumado` marca también lo que la tienda cobró **sumado con otros depósitos** (`sumaQueLoCobra`). Sólo
+ * se miran los cobros que traen su sucursal: sin ella el candado sumado es ruido (ver `CANDADO_SUMADO`).
  */
 export function depositosYaCobrados(
-  depositos: readonly DepositoTerminal[], cobros: readonly Pick<DepositoKepler, 'cuenta' | 'importe' | 'fecha'>[],
+  depositos: readonly DepositoTerminal[], cobros: readonly CobroDeLaTienda[],
   tolerancia: ToleranciaDeposito = TOLERANCIA_CANDADO,
+  sumado?: { sucursalDe: (d: DepositoTerminal) => string | undefined },
 ): Set<string> {
   const out = new Set<string>();
-  for (const d of depositos) if (cobros.some((u) => esSuDeposito(u, d, tolerancia))) out.add(d.id);
+  for (const d of depositos) {
+    if (cobros.some((u) => esSuDeposito(u, d, tolerancia))) { out.add(d.id); continue; }
+    if (!sumado) continue;
+    const s = sumado.sucursalDe(d);
+    if (!s) continue;
+    const vecinos = vecinosDelDeposito(d, depositos, sumado.sucursalDe);
+    if (vecinos.length && cobros.some((u) => u.sucursal === s && sumaQueLoCobra(d, vecinos, u))) out.add(d.id);
+  }
   return out;
+}
+
+/** Un `U-A-5` de la tienda, para los candados. La sucursal hace falta sólo para el candado sumado. */
+export interface CobroDeLaTienda extends Pick<DepositoKepler, 'cuenta' | 'importe' | 'fecha'> { sucursal?: string }
+
+/**
+ * `[CB.103.2]` **El candado sumado: la tienda a veces teclea UN `U-A-5` por la suma de 2 o 3 depósitos**, que el candado
+ * de un depósito no ve. Es su cobro si iguala **al centavo** el depósito más 1 o 2 de sus vecinos (misma cuenta, MISMA
+ * sucursal, a ±3 días), con la ventana de fechas del candado (±7 días).
+ *
+ * *Medido en noviembre, contra el Kepler del ODS:* explica **8 depósitos** que el candado de uno no veía. Placebo, con
+ * los importes de los cobros corridos: casa ~0.6 % de los
+ * depósitos por azar (5 de 811). ⛔ **Sin limitarlo a la sucursal es ruido**: una cuenta de terminal recibe los depósitos
+ * de hasta 5 sucursales, y el mismo placebo casaba 210 de 811. Ceder por azar cuesta un día a la vista; no ver una suma,
+ * un cobro doble.
+ */
+export const CANDADO_SUMADO = { centavos: 1, diasVecinos: 3, vecinosMax: 2 } as const;
+
+const entreDias = (a: string, b: string): number => Math.round((Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86_400_000);
+
+/** Los depósitos con los que la tienda pudo sumar a `d`: misma cuenta, misma sucursal, a ±3 días, distintos de él. */
+export function vecinosDelDeposito(
+  d: DepositoTerminal, depositos: readonly DepositoTerminal[], sucursalDe: (x: DepositoTerminal) => string | undefined,
+): DepositoTerminal[] {
+  const s = sucursalDe(d);
+  if (!s) return [];
+  return depositos.filter((x) => x.id !== d.id && x.cuenta === d.cuenta && sucursalDe(x) === s
+    && Math.abs(entreDias(x.fecha, d.fecha)) <= CANDADO_SUMADO.diasVecinos);
+}
+
+/**
+ * Si el cobro `u` es `d` más 1 o 2 de sus `vecinos` (al centavo; misma cuenta; a ±7 días de `d`), esos vecinos; si no,
+ * `null`. ⛔ Los vecinos tienen que ser de la misma sucursal que `d` y que `u`: lo garantiza quien los arma
+ * (`vecinosDelDeposito`, o el Kepler de la sucursal en el escritor).
+ */
+export function sumaQueLoCobra<V extends Pick<DepositoTerminal, 'id' | 'fecha' | 'importe'>>(
+  d: Pick<DepositoTerminal, 'id' | 'cuenta' | 'fecha' | 'importe'>, vecinos: readonly V[], u: Pick<DepositoKepler, 'cuenta' | 'importe' | 'fecha'>,
+): V[] | null {
+  if (u.cuenta !== d.cuenta || Math.abs(entreDias(u.fecha, d.fecha)) > TOLERANCIA_CANDADO.dias) return null;
+  const v = vecinos.filter((x) => x.id !== d.id && Math.abs(entreDias(x.fecha, d.fecha)) <= CANDADO_SUMADO.diasVecinos);
+  const falta = centavos(u.importe) - centavos(d.importe);
+  const casa = (c: number): boolean => Math.abs(falta - c) <= CANDADO_SUMADO.centavos;
+  for (let i = 0; i < v.length; i++) {
+    if (casa(centavos(v[i].importe))) return [v[i]];
+    for (let j = i + 1; j < v.length; j++) if (casa(centavos(v[i].importe) + centavos(v[j].importe))) return [v[i], v[j]];
+  }
+  return null;
+}
+
+/**
+ * `[CB.103.2]` **¿La tienda rotuló este cobro como tarjeta?** La referencia (`kdm1.c11`) del `U-A-5`, sin lo que no son
+ * letras, dice TARJ… o una de sus erratas medidas (TRJETA, TAJETA, TARJTA).
+ *
+ * *Medido en noviembre, con un testigo independiente (el importe):* de los 763 `U-A-5` aplicados a cortes que el importe
+ * prueba tarjeta, **723 lo dicen (95 %)**; lo que no detenía nada después de DDT1 dice PRACTICAJA, TRANSFERENCIA,
+ * EFECTIVO, una ruta o un número. Atrapa el caso que ningún importe ve: en noviembre, una tienda tecleó la tarjeta de un
+ * día con otros importes que los del banco (dos cobros «TARJETA» por ~$1.8 mil contra dos depósitos por ~$2.2 mil);
+ * sin esta regla la Suite lo habría cobrado otra vez. Equivocarse aquí es ceder: nunca escribe de más.
+ */
+export function diceTarjeta(referencia: string | null | undefined): boolean {
+  return /TARJ|TRJ|TAJET/.test(String(referencia ?? '').toUpperCase().replace(/[^A-Z]/g, ''));
 }
 
 export interface Busqueda { soluciones: DepositoTerminal[][]; agotada: boolean }
@@ -327,7 +405,9 @@ export function depositosConDiaProbado(
     const conTarjeta = cortesDelDia.filter((x) => x.corte?.conTarjeta);
     if (tecleados.length || conTarjeta.length) {
       detener(sucursal, dia, 'la_tienda_ya_lo_tecleo',
-        tecleados.length ? `${tecleados.length} depósito(s) del día ya tienen su U-A-5 en Kepler` : `el corte ${conTarjeta[0].corte!.referencia} ya recibió un cobro de tarjeta`, depositos);
+        tecleados.length
+          ? `${tecleados.length} depósito(s) del día ya tienen su U-A-5 en Kepler, solo o sumado con otros`
+          : `el corte ${conTarjeta[0].corte!.referencia} ya recibió un cobro que la tienda rotuló «tarjeta»`, depositos);
       continue;
     }
     // Los cortes con tarjeta primero (su tarjeta es lo que deben recibir), luego los demás del día, por caja y folio.

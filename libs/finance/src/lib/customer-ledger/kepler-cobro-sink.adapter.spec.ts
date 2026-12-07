@@ -6,7 +6,8 @@ import {
 
 /**
  * `[CB.103]` Las guardas del cobro de terminal (`entregarTerminal`) contra un Kepler **simulado**: el interruptor por
- * sucursal, el reparto, la idempotencia, el candado en vivo, la regla del día y la plantilla. No toca ninguna base.
+ * sucursal, el reparto, la idempotencia, el candado en vivo (uno y sumado), la regla del corte (`[CB.103.2]`: sólo lo que
+ * la tienda rotuló tarjeta) y la plantilla. No toca ninguna base.
  * Cada guarda con su control: el mismo escenario, sin la causa, pasa hasta `BEGIN`.
  *
  * La escritura misma (los `INSERT`, la póliza, `kdc126`) la probó el **ensayo con ROLLBACK** del 2026-12-06 desde `md`
@@ -19,7 +20,8 @@ interface Escenario {
   vivos?: { folio: string; fecha: string; importe: number }[];
   plantilla?: boolean;
   corte?: { saldo?: number; referencia?: string; estatus?: string } | null;
-  tienda?: string | null;
+  /** Los U-A-5 que la tienda aplicó al corte, con su referencia (`kdm1.c11`). */
+  tienda?: { folio: string; referencia: string; importe?: number }[];
 }
 
 function clienteFalso(s: Escenario) {
@@ -41,7 +43,10 @@ function clienteFalso(s: Escenario) {
       const k = s.corte ?? {};
       return { rows: [{ importe: 5000, saldo: k.saldo ?? 5000, referencia: k.referencia ?? 'Caja 1-50', estatus: k.estatus ?? 'N' }], rowCount: 1 };
     }
-    if (/FROM md\.kdm5 m JOIN md\.kdm1 k/.test(t)) return s.tienda ? { rows: [{ folio: s.tienda }], rowCount: 1 } : { rows: [], rowCount: 0 };
+    if (/FROM md\.kdm5 m JOIN md\.kdm1 k/.test(t)) {
+      const rows = (s.tienda ?? []).map((u) => ({ folio: u.folio, referencia: u.referencia, importe: String(u.importe ?? 1000) }));
+      return { rows, rowCount: rows.length };
+    }
     if (/FROM md\.kdud/.test(t)) return { rows: [{ nombre: 'CLIENTE CONTADO', rfc: '' }], rowCount: 1 };
     return { rows: [], rowCount: 0 };
   };
@@ -58,7 +63,7 @@ class AdaptadorDePrueba extends KeplerCobroSinkAdapter {
 const ENV = { KEPLER_COBRO_TERMINAL_ESCRITURA_01: 'encendida', KEPLER_PUSH_URL_01: 'postgres://x' };
 const entrega = (o: Partial<EntregaCobroTerminal> = {}): EntregaCobroTerminal => ({
   sucursal: '01', deposito: { id: 'renglon-banco-1', cuenta: '9001', fecha: '2026-12-06', importe: 1000 },
-  diaVenta: '2026-12-05', aplicaciones: [{ corte: '0000050', referencia: 'Caja 1-50', importe: 1000 }], ...o,
+  diaVenta: '2026-12-05', aplicaciones: [{ corte: '0000050', referencia: 'Caja 1-50', importe: 1000 }], vecinos: [], ...o,
 });
 
 function adaptador(env: Record<string, string>, s: Escenario = {}) {
@@ -145,12 +150,46 @@ describe('[CB.103] las guardas antes de escribir', () => {
     }
   });
 
-  it('⛔ la regla del día: si la tienda ya cobró con tarjeta el corte, cede — aunque ningún cobro case con el depósito', async () => {
-    // Medido en el ensayo: la tienda teclea a veces UN cobro por la suma de varios depósitos, que el candado no ve.
-    const { a, sql } = adaptador(ENV, { tienda: '0000146' });
+  it('⛔ la regla del corte: si la tienda le aplicó un cobro que rotuló tarjeta, cede — aunque ningún importe case', async () => {
+    // [CB.103.2] Medido en noviembre: una tienda tecleó la tarjeta de un día con otros importes que los del banco.
+    const { a, sql } = adaptador(ENV, { tienda: [{ folio: '0000145', referencia: 'EFECTIVO' }, { folio: '0000146', referencia: 'TARJETA', importe: 1234.56 }] });
     const r = await a.entregarTerminal(entrega());
     expect(r.estado).toBe('cede');
+    if (r.estado === 'cede') {
+      expect(r.folio).toBe('0000146');
+      expect(r.motivo).toMatch(/tecleó la tarjeta del corte Caja 1-50: el U-A-5 0000146 dice «TARJETA» \(1234\.56\)/);
+    }
     expect(llegoABegin(sql)).toBe(false);
+  });
+
+  it('⛔ [CB.103.2] el efectivo, la Practicaja o la transferencia de la tienda en el corte NO detienen: se escribe', async () => {
+    // Antes cedía ante cualquier U-A-5 de una persona: con DDT1 habría detenido 52 de 54 días de noviembre.
+    const refs = ['EFECTIVO', 'PRACTICAJA', 'TRANSFERENCIA', 'RV MORELIA', '123456', ''];
+    const { a, sql } = adaptador(ENV, { tienda: refs.map((referencia, i) => ({ folio: `000020${i}`, referencia })) });
+    await a.entregarTerminal(entrega());
+    expect(llegoABegin(sql)).toBe(true);
+  });
+
+  it('⛔ [CB.103.2] el candado sumado, en vivo: un U-A-5 por este depósito más un vecino lo cobró la tienda → cede', async () => {
+    const vecinos = [{ id: 'renglon-banco-2', fecha: '2026-12-07', importe: 500.25 }];
+    const { a, sql } = adaptador(ENV, { vivos: [{ folio: '0000410', fecha: '2026-12-07', importe: 1500.25 }] });
+    const r = await a.entregarTerminal(entrega({ vecinos }));
+    expect(r.estado).toBe('cede');
+    if (r.estado === 'cede') {
+      expect(r.folio).toBe('0000410');
+      expect(r.motivo).toMatch(/sumado con otros: el U-A-5 0000410 .* es este 1000\.00 \+ 500\.25 del 2026-12-07/);
+    }
+    expect(llegoABegin(sql)).toBe(false);
+  });
+
+  it('el control del candado sumado: sin vecinos, o a 2 ¢, ya no es su cobro', async () => {
+    const vivos = [{ folio: '0000410', fecha: '2026-12-07', importe: 1500.25 }];
+    const sinVecinos = adaptador(ENV, { vivos });
+    await sinVecinos.a.entregarTerminal(entrega());
+    expect(llegoABegin(sinVecinos.sql)).toBe(true);
+    const lejos = adaptador(ENV, { vivos });
+    await lejos.a.entregarTerminal(entrega({ vecinos: [{ id: 'renglon-banco-2', fecha: '2026-12-07', importe: 500.23 }] }));
+    expect(llegoABegin(lejos.sql)).toBe(true);
   });
 
   it('⛔ sin un cobro de terminal anterior de la cuenta, no se inventan la caja ni el cliente', async () => {

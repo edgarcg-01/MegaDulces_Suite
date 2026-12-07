@@ -15,12 +15,12 @@ import {
 const SUC = '05';
 const dep = (id: string, importe: number, fecha = '2026-11-30', cuenta = '9001'): DepositoLeido =>
   ({ id, cuenta, terminal: '1111111', clase: 'CREDITO', fecha, importe, movimiento: null });
-const apl = (doc: string, folio: string, clave: string, aplicado: number, capturista = 'CAJERA'): AplicacionLeida =>
-  ({ doc, folio, clave, capturista, aplicado });
+const apl = (doc: string, folio: string, clave: string, aplicado: number, capturista = 'CAJERA', referencia = 'TARJETA'): AplicacionLeida =>
+  ({ doc, folio, clave, capturista, referencia, aplicado });
 const corte = (folio: string, importe: number, aplicaciones: AplicacionLeida[], estatus = ''): CorteLeido =>
   ({ sucursal: SUC, folio, referencia: `Caja 1-${Number(folio)}`, importe, estatus, aplicaciones });
-const ua5 = (folio: string, clave: string, importe: number, capturista = 'CAJERA', fecha = '2026-11-30'): CobroLeido =>
-  ({ sucursal: SUC, folio, clave, importe, fecha, capturista });
+const ua5 = (folio: string, clave: string, importe: number, capturista = 'CAJERA', fecha = '2026-11-30', sucursal = SUC): CobroLeido =>
+  ({ sucursal, folio, clave, importe, fecha, capturista });
 
 /** Dos cuentas de terminal (9001, 9002) con su clave de Kepler; la de efectivo (EFEC01) NO es de terminal. */
 const hechos = (p: Partial<HechosDepositosTerminal>): HechosDepositosTerminal => ({
@@ -78,7 +78,7 @@ describe('[CB.103.1] entradaDelDetector: lo de la Suite no es un hecho de la tie
   it('el efectivo de la tienda baja el saldo pero NO marca el corte con tarjeta, y su U-A-5 no cobra ningún depósito', () => {
     const e = entradaDelDetector(hechos({
       depositos: [dep('L1', 300)],
-      cortes: [corte('0000101', 1000, [apl('U-A-5', '0000301', 'EFEC01', 400)])],
+      cortes: [corte('0000101', 1000, [apl('U-A-5', '0000301', 'EFEC01', 400, 'CAJERA', 'EFECTIVO')])],
       cobros: [ua5('0000301', 'EFEC01', 300)],
     }), sinSuite);
     expect(e.cortes[0]).toMatchObject({ saldo: 600, conTarjeta: false });
@@ -95,7 +95,7 @@ describe('[CB.103.1] entradaDelDetector: lo de la Suite no es un hecho de la tie
   it('un corte cancelado (estatus C) no entra; la Suite y la tienda en el mismo corte se separan al centavo', () => {
     const e = entradaDelDetector(hechos({
       cortes: [
-        corte('0000101', 1000.1, [apl('U-A-5', '0000201', 'BCO9001', 300.05, CAPTURISTA_SUITE), apl('U-A-5', '0000202', 'EFEC01', 200.02)]),
+        corte('0000101', 1000.1, [apl('U-A-5', '0000201', 'BCO9001', 300.05, CAPTURISTA_SUITE), apl('U-A-5', '0000202', 'EFEC01', 200.02, 'CAJERA', 'EFECTIVO')]),
         corte('0000102', 500, [], 'C'),
       ],
     }), sinSuite);
@@ -108,5 +108,57 @@ describe('[CB.103.1] entradaDelDetector: lo de la Suite no es un hecho de la tie
       cobros: [ua5('0000201', 'BCO9002', 300)],
     }), sinSuite);
     expect([...e.cobrados]).toEqual(['L1']);
+  });
+});
+
+/**
+ * `[CB.103.2]` **Sólo la tarjeta detiene un día.** El corte queda «con tarjeta» por lo que la tienda ROTULÓ (`diceTarjeta`),
+ * no por la cuenta: las de terminal reciben también Practicaja y transferencias (medido: con DDT1, la regla por cuenta
+ * detenía 30 de 54 días de noviembre). Y el candado ve también el cobro por la SUMA de varios depósitos.
+ */
+describe('[CB.103.2] entradaDelDetector: la tarjeta, no la cuenta', () => {
+  it('⛔ la Practicaja o la transferencia tecleada DESDE una cuenta de terminal ya no marca el corte; CONTROL: rotulada tarjeta, sí', () => {
+    for (const ref of ['PRACTICAJA', 'TRANSFERENCIA', 'EFECTIVO', 'RV MORELIA', '123456', '']) {
+      const e = entradaDelDetector(hechos({ cortes: [corte('0000101', 1000, [apl('U-A-5', '0000301', 'BCO9001', 400, 'CAJERA', ref)])] }), sinSuite);
+      expect(e.cortes[0]).toMatchObject({ saldo: 600, conTarjeta: false });
+    }
+    const control = entradaDelDetector(hechos({ cortes: [corte('0000101', 1000, [apl('U-A-5', '0000301', 'BCO9001', 400, 'CAJERA', 'TARJETAS')])] }), sinSuite);
+    expect(control.cortes[0]).toMatchObject({ saldo: 600, conTarjeta: true });
+  });
+
+  it('⛔ la tarjeta tecleada en OTRA cuenta (no de terminal) sí marca el corte: la tienda dijo que era tarjeta', () => {
+    const e = entradaDelDetector(hechos({ cortes: [corte('0000101', 1000, [apl('U-A-5', '0000301', 'EFEC01', 400, 'CAJERA', 'Tarjeta')])] }), sinSuite);
+    expect(e.cortes[0]).toMatchObject({ conTarjeta: true });
+  });
+
+  it('el rótulo sólo cuenta en un U-A-5 de la tienda: el de la Suite, o un U-A-7 que diga tarjeta, no marcan', () => {
+    const e = entradaDelDetector(hechos({
+      cortes: [corte('0000101', 1000, [apl('U-A-5', '0000201', 'BCO9001', 300, CAPTURISTA_SUITE), apl('U-A-7', '0000401', 'BCO9001', 100)])],
+    }), sinSuite);
+    expect(e.cortes[0]).toMatchObject({ saldo: 900, conTarjeta: false });
+  });
+
+  it('el candado sumado: un U-A-5 de la tienda por la suma de dos depósitos de su cuenta y su sucursal marca a los dos', () => {
+    const depositos = [dep('L1', 300.1, '2026-11-29'), dep('L2', 199.95, '2026-11-30'), dep('L3', 77, '2026-11-30')];
+    const e = entradaDelDetector(hechos({ depositos, cobros: [ua5('0000201', 'BCO9001', 500.05)] }), sinSuite);
+    expect([...e.cobrados].sort()).toEqual(['L1', 'L2']);
+  });
+
+  it('NEGATIVA: el mismo cobro tecleado en OTRA sucursal no suma los depósitos de ésta (sin la sucursal, el candado sumado es ruido)', () => {
+    const depositos = [dep('L1', 300.1, '2026-11-29'), dep('L2', 199.95, '2026-11-30')];
+    const e = entradaDelDetector(hechos({ depositos, cobros: [ua5('0000201', 'BCO9001', 500.05, 'CAJERA', '2026-11-30', '07')] }), sinSuite);
+    expect(e.cobrados.size).toBe(0);
+  });
+
+  it('NEGATIVA: un depósito de una terminal sin sucursal conocida no entra al candado sumado', () => {
+    const depositos = [{ ...dep('L1', 300.1, '2026-11-29'), terminal: '9999999' }, { ...dep('L2', 199.95, '2026-11-30'), terminal: '9999999' }];
+    const e = entradaDelDetector(hechos({ depositos, cobros: [ua5('0000201', 'BCO9001', 500.05)] }), sinSuite);
+    expect(e.cobrados.size).toBe(0);
+  });
+
+  it('el cobro de la Suite no entra al candado sumado (no es un hecho de la tienda)', () => {
+    const depositos = [dep('L1', 300.1, '2026-11-29'), dep('L2', 199.95, '2026-11-30')];
+    const e = entradaDelDetector(hechos({ depositos, cobros: [ua5('0000201', 'BCO9001', 500.05, CAPTURISTA_SUITE)] }), sinSuite);
+    expect(e.cobrados.size).toBe(0);
   });
 });

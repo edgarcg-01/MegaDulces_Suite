@@ -1,9 +1,9 @@
 import type { Knex } from 'knex';
 
-import { depositoDeTarjeta, type RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
+import { depositoDeTarjeta, llaveDeTerminal, type RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
 import { acreedoresDeLasCuentas, terminalesDeLaVentana } from '../comisiones-kepler/comisiones-kepler.query';
 import {
-  depositosYaCobrados, VENTANA_DIAS, type CorteKepler, type DepositoTerminal, type EntradaDepositosTerminal, type TurnoArqueo,
+  depositosYaCobrados, diceTarjeta, VENTANA_DIAS, type CorteKepler, type DepositoTerminal, type EntradaDepositosTerminal, type TurnoArqueo,
 } from './detector';
 
 /**
@@ -45,6 +45,8 @@ export interface AplicacionLeida {
   clave: string;
   /** `kdm1.c67`. */
   capturista: string;
+  /** `[CB.103.2]` `kdm1.c11` del documento: la tienda rotula ahí si el cobro es tarjeta (`diceTarjeta`). */
+  referencia: string;
   aplicado: number;
 }
 
@@ -171,7 +173,7 @@ export async function leerHechosDeDepositosTerminal(
     const apl = (await db.raw(`
       SELECT k.sucursal AS sucursal, btrim(k.c11) AS corte, k.c13::float AS aplicado,
              btrim(k.c2) || '-' || btrim(k.c3) || '-' || btrim(k.c4::text) AS doc, btrim(k.c6) AS folio,
-             btrim(coalesce(h.c45, '')) AS clave, btrim(coalesce(h.c67, '')) AS capturista
+             btrim(coalesce(h.c45, '')) AS clave, btrim(coalesce(h.c67, '')) AS capturista, btrim(coalesce(h.c11, '')) AS referencia
         FROM analytics.kepler_kdm5_vigente k
         LEFT JOIN kepler_ods.kdm1 h ON h.sucursal = k.sucursal AND h.c1 = k.c1 AND h.c2 = k.c2 AND h.c3 = k.c3 AND h.c4 = k.c4
                                    AND h.c5 = k.c5 AND h.c6 = k.c6
@@ -180,7 +182,7 @@ export async function leerHechosDeDepositosTerminal(
     [sucursales, [...new Set(cabeceras.map((c) => c.folio))]])).rows as (AplicacionLeida & { sucursal: string; corte: string })[];
     for (const a of apl) {
       cortes.get(`${t(a.sucursal)}|${a.corte}`)?.aplicaciones.push({
-        doc: a.doc, folio: a.folio, clave: a.clave, capturista: a.capturista, aplicado: Number(a.aplicado),
+        doc: a.doc, folio: a.folio, clave: a.clave, capturista: a.capturista, referencia: a.referencia ?? '', aplicado: Number(a.aplicado),
       });
     }
   }
@@ -213,14 +215,15 @@ const esUA5 = (doc: string): boolean => doc === 'U-A-5';
  * (`conTarjeta`), y lo que aplicó se le devuelve al saldo del corte (el saldo «antes de la Suite»). El escritor relee
  * todo en el Kepler vivo antes de escribir: aquí sólo se decide qué intentar.
  *
- * `conTarjeta` = el corte recibió un `U-A-5` de una persona desde una cuenta de terminal: la definición de
- * `CorteKepler.conTarjeta`. ⚠️ Una cuenta de terminal también recibe efectivo (Practicaja) y transferencias, que aquí
- * cuentan como tarjeta: el error es hacia ceder, nunca hacia escribir doble (`[CB.103.2]`).
+ * `[CB.103.2]` **Sólo la tarjeta detiene un día**, nunca el efectivo que la tienda sigue tecleando al corte:
+ *  - `conTarjeta` = el corte recibió un `U-A-5` de la tienda **rotulado tarjeta** (`diceTarjeta`), de cualquier cuenta.
+ *    Antes era cualquier `U-A-5` desde una cuenta de terminal, y esas cuentas reciben también Practicaja,
+ *    transferencias y efectivo: con DDT1 habría detenido 30 de 54 días de noviembre; ahora, ninguno.
+ *  - `cobrados` = el candado de un depósito y el **sumado** (`depositosYaCobrados` con la sucursal de cada depósito).
  */
 export function entradaDelDetector(h: HechosDepositosTerminal, suite: LoDeLaSuite): EntradaDepositosTerminal {
   const deLaSuite = (sucursal: string, folio: string, capturista: string): boolean =>
     capturista === SUITE || suite.folios.has(`${sucursal}|${folio}`);
-  const clavesDeTerminal = new Set(h.claveDe.values());
   const etiquetaDe = new Map([...h.claveDe].map(([e, c]) => [c, e]));
 
   const cortes: CorteKepler[] = h.cortes.filter((c) => c.estatus !== 'C').map((c) => {
@@ -229,21 +232,26 @@ export function entradaDelDetector(h: HechosDepositosTerminal, suite: LoDeLaSuit
     for (const a of c.aplicaciones) {
       const suya = esUA5(a.doc) && deLaSuite(c.sucursal, a.folio, a.capturista);
       if (!suya) aplicado += a.aplicado;
-      if (esUA5(a.doc) && !suya && clavesDeTerminal.has(a.clave)) conTarjeta = true;
+      if (esUA5(a.doc) && !suya && diceTarjeta(a.referencia)) conTarjeta = true;
     }
     return { sucursal: c.sucursal, folio: c.folio, referencia: c.referencia, saldo: r2(c.importe - aplicado), conTarjeta };
   });
 
   const deLaTienda = h.cobros
     .filter((c) => !deLaSuite(c.sucursal, c.folio, c.capturista) && etiquetaDe.has(c.clave))
-    .map((c) => ({ cuenta: etiquetaDe.get(c.clave) as string, importe: c.importe, fecha: c.fecha }));
+    .map((c) => ({ cuenta: etiquetaDe.get(c.clave) as string, importe: c.importe, fecha: c.fecha, sucursal: c.sucursal }));
 
   return {
     depositos: h.depositos,
     terminales: h.terminales,
     turnos: h.turnos,
     cortes,
-    cobrados: depositosYaCobrados(h.depositos, deLaTienda),
+    cobrados: depositosYaCobrados(h.depositos, deLaTienda, undefined, { sucursalDe: sucursalDelDeposito(h) }),
     descargaHasta: h.descargaHasta,
   };
+}
+
+/** `[CB.103.2]` La sucursal de un depósito: la de su terminal (`[CB.62.33]`). La usan el candado sumado y la pasada. */
+export function sucursalDelDeposito(h: Pick<HechosDepositosTerminal, 'terminales'>): (d: DepositoTerminal) => string | undefined {
+  return (d) => h.terminales.get(llaveDeTerminal(d.cuenta, d.terminal))?.sucursal;
 }
