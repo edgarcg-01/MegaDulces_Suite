@@ -7,7 +7,12 @@ import { FormsModule } from '@angular/forms';
 import { TableModule } from 'primeng/table';
 import { DialogModule } from 'primeng/dialog';
 import { ButtonModule } from 'primeng/button';
-import { BankService, ThreeWay, ThreeWayRow, ThreeWayAccount, ThreeWaySource, ChequesTransito, ThreeWayDetail, ThreeWayDaily, BankMovDetail, BankMovSource } from '../../bank.service';
+import { BankService, ThreeWay, ThreeWayRow, ThreeWayAccount, ThreeWaySource, ChequesTransito, ThreeWayDetail, ThreeWayDaily, BankMovDetail, BankMovSource, type QuienEscribioEnKepler } from '../../bank.service';
+
+/** [CB.120.1] Quién escribió el documento de Kepler, en la columna del Excel. */
+function escribioTxt(q: QuienEscribioEnKepler | null | undefined): string {
+  return q === 'suite' ? 'Suite' : q === 'persona' ? 'A mano' : '';
+}
 import { money, dmShort } from './bancos-shared';
 import { SortState, toggleSort, sortIcon, ariaSort, sortRows } from '../../../../shared/util';
 import { exportXlsx, XlsxSheet } from '../../../../shared/export/xlsx-export';
@@ -398,10 +403,17 @@ import { ExplainAccount, ExplainMovement, PAIR_META, TwPair, TwRow,
           <button type="button" [attr.aria-pressed]="drillMode()==='dia'" [class.on]="drillMode()==='dia'" (click)="setDrillMode('dia')">Por día</button>
         </div>
         @if (drillMode() === 'movimientos') {
-        <p class="dlg-lead">Cada movimiento del <b>banco</b> marca si <b>Kepler</b> (tesorería) y <b>ContPAQi</b> (libros) lo tienen, por monto+dirección. Abajo, lo que Kepler o ContPAQi registran y el banco no movió (huérfanos).@if (dfDay(); as dy) { <span class="tw-dayfilter">· filtrado al día <b>{{ dy }}</b> <button type="button" class="tw-daychip" (click)="dfDay.set('')">quitar ✕</button></span> }</p>
+        <p class="dlg-lead">Cada movimiento del <b>banco</b> marca si <b>Kepler</b> (tesorería) y <b>ContPAQi</b> (libros) lo tienen, por monto+dirección. Abajo, lo que Kepler o ContPAQi registran y el banco no movió (huérfanos).@if (dfDay(); as dy) { <span class="tw-dayfilter">· filtrado al día <b>{{ dy }}</b> <button type="button" class="tw-daychip" (click)="dfDay.set('')">quitar ✕</button></span> }@if (dfQuien(); as qn) { <span class="tw-dayfilter">· sólo lo escrito {{ qn === 'suite' ? 'por la Suite' : 'a mano' }} <button type="button" class="tw-daychip" (click)="dfQuien.set('')">quitar ✕</button></span> }</p>
         <div class="tw-drill-kpis">
           <span><b>{{ dd.totals.excel_n }}</b> movs banco</span>
           <span class="ok"><b>{{ dd.totals.excel_en_kepler }}</b> en Kepler</span>
+          @if (dd.autoria; as au) {
+            @if (au.medida) {
+              @if (au.suite + au.persona) {
+                <span class="tw-kpi-sep">De ellos, <button type="button" class="tw-dlink" [attr.aria-pressed]="dfQuien() === 'suite'" (click)="filtrarQuien('suite')"><b>{{ au.suite }}</b> los escribió la Suite</button> y <button type="button" class="tw-dlink" [attr.aria-pressed]="dfQuien() === 'persona'" (click)="filtrarQuien('persona')"><b>{{ au.persona }}</b> a mano</button></span>
+              }
+            } @else { <span class="tw-kpi-sep muted">Quién los escribió: sin dato</span> }
+          }
           <span class="ok"><b>{{ dd.totals.excel_en_contpaqi }}</b> en ContPAQi</span>
           @if (dd.totals.kepler_only_n) { <span class="warn"><b>{{ dd.totals.kepler_only_n }}</b> solo Kepler ({{ dd.totals.kepler_only_monto | currency:'MXN':'symbol-narrow':'1.2-2' }})</span> }
           @if (dd.totals.contpaqi_only_n) { <span class="warn"><b>{{ dd.totals.contpaqi_only_n }}</b> solo ContPAQi ({{ dd.totals.contpaqi_only_monto | currency:'MXN':'symbol-narrow':'1.2-2' }})</span> }
@@ -452,7 +464,7 @@ import { ExplainAccount, ExplainMovement, PAIR_META, TwPair, TwRow,
                   <td class="mono muted nowrap">{{ dmShort(e.fecha) }}</td>
                   <td class="ta-c"><i [class]="e.dir === 'in' ? 'pi pi-arrow-down-left tw-in-ico' : 'pi pi-arrow-up-right tw-out-ico'" aria-hidden="true"></i><span class="sr-only">{{ e.dir === 'in' ? 'Depósito' : 'Retiro' }}</span></td>
                   <td class="ta-r mono"><button type="button" class="tw-dlink" (click)="openMov('workbook', e.key)" title="Ver detalle (estado de cuenta)">{{ e.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</button></td>
-                  <td class="ta-r mono">@if (e.kepler) { <button type="button" class="tw-dlink" [title]="'Ver detalle (Kepler) · ' + (e.kepler_doc || '')" [class.tw-cent]="e.kepler_importe !== e.importe" (click)="openMov('kepler', e.kepler_key)">{{ e.kepler_importe | currency:'MXN':'symbol-narrow':'1.2-2' }}@if (e.kepler_importe !== e.importe) {<span class="sr-only"> (distinto del banco)</span>}</button> } @else { <i class="pi pi-minus tw-faint" aria-hidden="true"></i><span class="sr-only">no está</span> }</td>
+                  <td class="ta-r mono">@if (e.kepler) { <button type="button" class="tw-dlink" [title]="'Ver detalle (Kepler) · ' + (e.kepler_doc || '') + autoriaTxt(e.kepler_escribio, e.kepler_capturado, e.fecha)" [class.tw-cent]="e.kepler_importe !== e.importe" (click)="openMov('kepler', e.kepler_key)">{{ e.kepler_importe | currency:'MXN':'symbol-narrow':'1.2-2' }}@if (e.kepler_importe !== e.importe) {<span class="sr-only"> (distinto del banco)</span>}@if (e.kepler_escribio === 'persona') {<span class="sr-only"> · capturado a mano</span>}</button>@if (e.kepler_escribio === 'suite') { <span class="tw-suite">Suite</span> } } @else { <i class="pi pi-minus tw-faint" aria-hidden="true"></i><span class="sr-only">no está</span> }</td>
                   <td class="ta-r mono">@if (e.contpaqi) { <button type="button" class="tw-dlink" [title]="'Ver detalle (ContPAQi) · ' + (e.contpaqi_poliza || '')" [class.tw-cent]="e.contpaqi_importe !== e.importe" (click)="openMov('contpaqi', e.contpaqi_key)">{{ e.contpaqi_importe | currency:'MXN':'symbol-narrow':'1.2-2' }}@if (e.contpaqi_importe !== e.importe) {<span class="sr-only"> (distinto del banco)</span>}</button> } @else { <i class="pi pi-minus tw-faint" aria-hidden="true"></i><span class="sr-only">no está</span> }</td>
                   <td class="tw-concept">{{ e.concepto || '—' }}</td>
                   <td><span [class]="reconClass(e.recon)" [title]="reconTitle(e.recon)">{{ reconLabel(e.recon) }}</span></td>
@@ -486,7 +498,7 @@ import { ExplainAccount, ExplainMovement, PAIR_META, TwPair, TwRow,
                       <p class="tw-grp-sub muted">{{ grupo.explica }}</p>
                       @if (grupoAbierto()[grupo.key] !== false) {
                         <table class="tw-tbl"><tbody>
-                          @for (k of grupo.rows; track k.key) { <tr class="tw-clickable" tabindex="0" (click)="openMov('kepler', k.key)" (keydown.enter)="openMov('kepler', k.key)" (keydown.space)="$event.preventDefault(); openMov('kepler', k.key)" title="Ver detalle (Kepler)"><td class="mono muted nowrap">{{ dmShort(k.fecha) }}</td><td class="ta-c"><i [class]="k.dir === 'in' ? 'pi pi-arrow-down-left tw-in-ico' : 'pi pi-arrow-up-right tw-out-ico'" [attr.title]="k.dir === 'in' ? 'Ingreso' : 'Egreso'" aria-hidden="true"></i><span class="sr-only">{{ k.dir === 'in' ? 'Depósito' : 'Retiro' }}</span></td><td class="ta-r mono">{{ k.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</td><td class="tw-concept">{{ k.concepto || k.doc }}@if (k.casado_otro_periodo; as cp) { <span class="tw-otro-per" [title]="'Casado con un movimiento del banco del ' + cp.period + ' (' + dmShort(cp.fecha_banco) + ')'">cobrado en {{ cp.period }}</span> }<i class="pi pi-search-plus tw-drill-ico" aria-hidden="true"></i></td></tr> }
+                          @for (k of grupo.rows; track k.key) { <tr class="tw-clickable" tabindex="0" (click)="openMov('kepler', k.key)" (keydown.enter)="openMov('kepler', k.key)" (keydown.space)="$event.preventDefault(); openMov('kepler', k.key)" title="Ver detalle (Kepler)"><td class="mono muted nowrap">{{ dmShort(k.fecha) }}</td><td class="ta-c"><i [class]="k.dir === 'in' ? 'pi pi-arrow-down-left tw-in-ico' : 'pi pi-arrow-up-right tw-out-ico'" [attr.title]="k.dir === 'in' ? 'Ingreso' : 'Egreso'" aria-hidden="true"></i><span class="sr-only">{{ k.dir === 'in' ? 'Depósito' : 'Retiro' }}</span></td><td class="ta-r mono">{{ k.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</td><td class="tw-concept">{{ k.concepto || k.doc }}@if (k.escribio === 'suite') { <span class="tw-suite" [title]="'Lo escribió la Suite' + (k.capturado ? ' el ' + dmShort(k.capturado) : '')">Suite</span> }@if (k.casado_otro_periodo; as cp) { <span class="tw-otro-per" [title]="'Casado con un movimiento del banco del ' + cp.period + ' (' + dmShort(cp.fecha_banco) + ')'">cobrado en {{ cp.period }}</span> }<i class="pi pi-search-plus tw-drill-ico" aria-hidden="true"></i></td></tr> }
                         </tbody></table>
                       }
                     </div>
@@ -522,7 +534,7 @@ import { ExplainAccount, ExplainMovement, PAIR_META, TwPair, TwRow,
               </div>
             } }
           </div>
-          @if (dfDir() || dfDay() || dfSearch().trim()) { <p class="tw-orphan-note muted">Huérfanos filtrados igual que la tabla (dirección · día · búsqueda).</p> }
+          @if (dfDir() || dfDay() || dfSearch().trim() || dfQuien()) { <p class="tw-orphan-note muted">Huérfanos filtrados igual que la tabla (dirección · día · búsqueda · quién lo escribió).</p> }
         }
         }
         @if (drillMode() === 'dia') {
@@ -651,6 +663,9 @@ import { ExplainAccount, ExplainMovement, PAIR_META, TwPair, TwRow,
       font-size: var(--fs-xs); color: var(--text-muted); border: 1px solid var(--border-color);
       border-radius: var(--r-pill); white-space: nowrap; }
     .tw-orphan-tot { color: var(--text-muted); font-weight: 400; font-family: var(--font-mono); }
+    /* [CB.120.1] Lo que escribió la Suite: una palabra, neutra; quién lo escribió no es bien ni mal. */
+    .tw-suite { display: inline-block; margin-left: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-xs);
+      color: var(--text-muted); border: 1px solid var(--border-color); border-radius: var(--r-pill); white-space: nowrap; }
     .tw-orphan-note { font-size: var(--fs-xs); margin: var(--sp-1) 0 0; }
     /* CB.50 — los tres motivos. El que hay que investigar lleva la barra de aviso; los otros
        dos son informativos y se leen en gris: el color marca la ACCIÓN, no la categoría. */
@@ -794,6 +809,16 @@ export class BancosThreeWayComponent {
   // CB.37 — filtros del detalle 3 vías.
   readonly dfDir = signal<'' | 'in' | 'out'>('');
   readonly dfEstado = signal<'' | 'casado' | 'descuadre'>('');
+  /** [CB.120.1] Sólo lo que escribió la Suite, o sólo lo capturado a mano. */
+  readonly dfQuien = signal<'' | QuienEscribioEnKepler>('');
+  filtrarQuien(q: QuienEscribioEnKepler): void { this.dfQuien.set(this.dfQuien() === q ? '' : q); }
+  /** [CB.120.1] Quién escribió el documento de Kepler y cuántos días después del banco, para el título del importe. */
+  autoriaTxt(quien: QuienEscribioEnKepler | null | undefined, capturado: string | null | undefined, fechaBanco: unknown): string {
+    if (!quien) return '';
+    const dias = capturado ? Math.round((Date.parse(capturado.slice(0, 10)) - Date.parse(String(fechaBanco ?? '').slice(0, 10))) / 86400000) : NaN;
+    const cuando = capturado ? ` el ${this.dmShort(capturado)}${Number.isFinite(dias) && dias > 0 ? ` (${dias} ${dias === 1 ? 'día' : 'días'} después del banco)` : ''}` : '';
+    return ` · ${quien === 'suite' ? 'lo escribió la Suite' : 'capturado a mano'}${cuando}`;
+  }
   readonly dfSearch = signal('');
   /** [CB.88] Lo que se teclea; dfSearch (lo que filtra) lo toma 200 ms después de la última tecla. */
   readonly dfSearchTxt = signal('');
@@ -842,9 +867,10 @@ export class BancosThreeWayComponent {
 
   readonly drillRows = computed(() => {
     const dd = this.drill(); if (!dd) return [];
-    const dir = this.dfDir(), est = this.dfEstado(), q = this.dfSearch().trim().toLowerCase(), day = this.dfDay();
+    const dir = this.dfDir(), est = this.dfEstado(), q = this.dfSearch().trim().toLowerCase(), day = this.dfDay(), quien = this.dfQuien();
     const filtered = dd.excel.filter((e) => {
       if (dir && e.dir !== dir) return false;
+      if (quien && e.kepler_escribio !== quien) return false;
       if (day && String(e.fecha || '').slice(0, 10) !== day) return false;
       if (est === 'casado' && !(e.kepler && e.contpaqi)) return false;
       // "Falta en alguna" ahora = excepciones REALES (sin_match), no los traspasos/ventas partidas.
@@ -858,10 +884,12 @@ export class BancosThreeWayComponent {
 
   /** Los huérfanos ("En Kepler/ContPAQi, sin banco") respetan los MISMOS filtros que la tabla
    *  (dirección · día · búsqueda). Antes mostraban SIEMPRE todo → al filtrar por día engañaban. */
-  private orphanFilter<T extends { fecha: any; dir: string; importe: number; concepto: string | null }>(rows: T[] | undefined): T[] {
-    const dir = this.dfDir(), day = this.dfDay(), q = this.dfSearch().trim().toLowerCase();
+  private orphanFilter<T extends { fecha: any; dir: string; importe: number; concepto: string | null; escribio?: QuienEscribioEnKepler | null }>(rows: T[] | undefined): T[] {
+    const dir = this.dfDir(), day = this.dfDay(), q = this.dfSearch().trim().toLowerCase(), quien = this.dfQuien();
     return (rows || []).filter((r) => {
       if (dir && r.dir !== dir) return false;
+      // [CB.120.1] Una póliza de ContPAQi no tiene autor en Kepler: con el filtro puesto, no entra.
+      if (quien && r.escribio !== quien) return false;
       if (day && String(r.fecha || '').slice(0, 10) !== day) return false;
       if (q && !`${r.concepto || ''} ${r.importe}`.toLowerCase().includes(q)) return false;
       return true;
@@ -1093,6 +1121,7 @@ export class BancosThreeWayComponent {
     const f: string[] = [];
     if (this.dfDir()) f.push(this.dfDir() === 'in' ? 'solo depositos' : 'solo retiros');
     if (this.dfEstado()) f.push(this.dfEstado() === 'casado' ? 'solo los que estan en las 3' : 'solo los que faltan en alguna');
+    if (this.dfQuien()) f.push(this.dfQuien() === 'suite' ? 'solo lo escrito por la Suite' : 'solo lo capturado a mano');
     if (this.dfSearch().trim()) f.push('busqueda "' + this.dfSearch().trim() + '"');
     const so = this.drillSort();
     if (so) f.push('orden ' + so.field + ' ' + (so.dir === 'asc' ? 'ascendente' : 'descendente'));
@@ -1113,6 +1142,8 @@ export class BancosThreeWayComponent {
           { header: 'Banco', get: (r: any) => r.importe, type: 'money', total: true },
           { header: 'Kepler', get: (r: any) => r.kepler_importe, type: 'money', total: true },
           { header: 'Doc Kepler', get: (r: any) => r.kepler_doc, width: 16 },
+          { header: 'Lo escribio', get: (r: any) => escribioTxt(r.kepler_escribio), width: 11 },
+          { header: 'Capturado en Kepler', get: (r: any) => r.kepler_capturado, type: 'date', width: 12 },
           { header: 'ContPAQi', get: (r: any) => r.contpaqi_importe, type: 'money', total: true },
           { header: 'Poliza ContPAQi', get: (r: any) => r.contpaqi_poliza, width: 16 },
           { header: 'Concepto', get: (r: any) => r.concepto, width: 46 },
@@ -1130,6 +1161,7 @@ export class BancosThreeWayComponent {
             { header: 'Doc', get: (r: any) => r.doc, width: 16 },
             { header: 'Importe', get: (r: any) => r.importe, type: 'money', total: true },
             { header: 'Metodo', get: (r: any) => r.metodo, width: 14 },
+            { header: 'Lo escribio', get: (r: any) => escribioTxt(r.escribio), width: 11 },
             { header: 'Concepto', get: (r: any) => r.concepto, width: 46 },
           ],
         });
@@ -1195,7 +1227,7 @@ export class BancosThreeWayComponent {
     this.drillAcct = `${r.bank} ${r.account_label}`;
     this.drillPeriod = period; this.drillAcctLabel = r.account_label;
     this.drillMode.set('movimientos'); this.daily.set(null);
-    this.dfDir.set(''); this.dfEstado.set(''); this.limpiarBusqueda(); this.drillSort.set(null);
+    this.dfDir.set(''); this.dfEstado.set(''); this.dfQuien.set(''); this.limpiarBusqueda(); this.drillSort.set(null);
     this.drill.set(null); this.drillErr.set(null); this.drillOpen.set(true); this.drillLoading.set(true);
     this.api.threeWayDetail(period, r.account_label).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (dd) => { this.drill.set(dd); this.drillLoading.set(false); },
@@ -1216,7 +1248,7 @@ export class BancosThreeWayComponent {
     }
   }
   /** Clic en un día → filtra la tabla de Movimientos a ese día (vuelve a 'movimientos'). */
-  focusDay(dia: string): void { this.drillMode.set('movimientos'); this.limpiarBusqueda(); this.dfDir.set(''); this.dfEstado.set(''); this.dfDay.set(dia); }
+  focusDay(dia: string): void { this.drillMode.set('movimientos'); this.limpiarBusqueda(); this.dfDir.set(''); this.dfEstado.set(''); this.dfQuien.set(''); this.dfDay.set(dia); }
   readonly dfDay = signal<string>('');
 
   /**

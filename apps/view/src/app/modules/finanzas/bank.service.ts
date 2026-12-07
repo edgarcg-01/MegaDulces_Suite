@@ -406,7 +406,17 @@ export interface ThreeWayDetailExcel {
   kepler_importe: number | null; contpaqi_importe: number | null;
   kepler_doc: string | null; contpaqi_poliza: string | null;
   kepler_key: string | null; contpaqi_key: string | null;
+  /** [CB.120.1] Quién escribió el documento de Kepler; `null` = sin documento o sin dato de su cabecera. */
+  kepler_escribio?: QuienEscribioEnKepler | null;
+  /** [CB.120.1] Cuándo se capturó en Kepler (`YYYY-MM-DD`). */
+  kepler_capturado?: string | null;
 }
+/** [CB.120.1] Quién escribió un documento en Kepler: la Suite o una persona. */
+export type QuienEscribioEnKepler = 'suite' | 'persona';
+/** [CB.120.1] Cuántos documentos de Kepler del detalle escribió la Suite y cuántos una persona. `medida: false` = sin dato. */
+export type AutoriaDelDetalle =
+  | { medida: true; suite: number; persona: number; sin_dato: number; kepler_only_suite: number }
+  | { medida: false; suite: null; persona: null; sin_dato: null; kepler_only_suite: null };
 export interface ThreeWayDetail {
   period: string;
   account: { bank: string; account_label: string; contpaqi_cuenta: string | null; contpaqi_nombre: string | null; linked_cpq: boolean };
@@ -420,7 +430,9 @@ export interface ThreeWayDetail {
      * CB.50 — por qué no casó, resuelto en el backend para que todas las vistas cuenten lo mismo.
      * `otro_periodo` y `banco_agrupa` están EXPLICADOS; sólo `sin_casar` es excepción a investigar.
      */
-    motivo?: 'otro_periodo' | 'despues_del_banco' | 'banco_agrupa' | 'sin_casar' }[];
+    motivo?: 'otro_periodo' | 'despues_del_banco' | 'banco_agrupa' | 'sin_casar';
+    /** [CB.120.1] Quién escribió el documento y cuándo se capturó. */
+    escribio?: QuienEscribioEnKepler | null; capturado?: string | null }[];
   contpaqi_only: { source: 'contpaqi'; key: string; poliza: string; fecha: string; importe: number; dir: string; concepto: string | null;
     /**
      * [CB.85] Sin pareja en el banco cargado mientras el banco no cubre el mes: su abono puede llegar después (ContPAQi
@@ -443,6 +455,8 @@ export interface ThreeWayDetail {
   banco_hasta?: string | null;
   /** [CB.85] De dónde sale el banco de esta cuenta, desde qué día manda la descarga y por qué no, si no. */
   banco_fuente?: 'descarga' | 'libro'; banco_desde?: string | null; banco_motivo?: string | null;
+  /** [CB.120.1] Quién escribió los documentos de Kepler del detalle. */
+  autoria?: AutoriaDelDetalle;
 }
 
 export interface ThreeWayDailyRow {
