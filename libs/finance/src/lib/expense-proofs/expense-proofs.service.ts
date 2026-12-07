@@ -1,4 +1,5 @@
 import { Inject, Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
+import type { Readable } from 'node:stream';
 import { ExpenseProofsGateway } from './expense-proofs.gateway';
 import { valeDuplicadoMensaje } from './vale-duplicado';
 import { agruparPorDepartamento, repartirPorDepartamento, type DepartamentoDelVale, type RenglonesDeDepartamento } from './departamentos-del-vale';
@@ -2185,7 +2186,7 @@ export class ExpenseProofsService {
     });
   }
 
-  async evidenciaPdf(id: string, archivo: string, quien: QuienAbreExpediente) {
+  async evidenciaPdf(id: string, archivo: string, quien: QuienAbreExpediente): Promise<{ stream: Readable; length?: number }> {
     const tenantId = this.tenantCtx.requireTenantId();
     const carpeta = `finance/${tenantId}/expense-proofs/`;
     const llave = await this.tk.run(async (trx) => {
