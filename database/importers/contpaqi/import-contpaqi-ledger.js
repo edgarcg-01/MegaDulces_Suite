@@ -28,6 +28,8 @@ const { Client } = require('pg');
 const TENANT = process.env.CONTPAQI_TENANT_ID || '00000000-0000-0000-0000-00000000d01c';
 const DST = process.env.DATABASE_URL_NEW || (() => { throw new Error('falta la URL de la DB destino: exporta DATABASE_URL_NEW — la copia local :5433/postgres_platform fue PURGADA 2026-09-08 (ver reference_prod_db_connection_topology)'); })();
 const APPLY = process.argv.includes('--apply');
+/** [CANON.7.8] Para un borrado grande que SÍ es real (contabilidad depuró cuentas): salta el tope, a mano. */
+const SIN_TOPE = process.argv.includes('--sin-tope');
 const BATCH = 1000;
 
 const anioMes = (y, p) => (p <= 12 ? `${y}-${String(p).padStart(2, '0')}` : `${y}-${p}`);
@@ -95,6 +97,25 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
   console.log(`  Σcargos $${round2(totC).toLocaleString()}  Σabonos $${round2(totA).toLocaleString()}  Δ $${round2(totC - totA)}`);
   console.log(`  muestra:`, out.slice(0, 3).map((r) => `${r[1]} ${r[9]} C:${r[11]} A:${r[12]}`).join(' | '));
 
+  // ── [CANON.7.8] Lo que ContPAQi YA NO TIENE ──────────────────────────────────────────────────
+  // Este importer sólo hacía UPSERT: el renglón (cuenta, mes) que contabilidad dejaba en cero se quedaba aquí con su
+  // valor viejo, para siempre. Medido el 2026-12-07: 49 renglones de jun–nov 2026, y el grueso era la «Cuenta de
+  // Cuadre» con $12.9 M de abonos (jul–oct) que en ContPAQi ya estaba en cero. Lo que no está en `out` se borra.
+  // ⛔ Con TOPE: si la réplica viniera vacía o a medias (una recarga completa la deja así mientras corre), «lo que no
+  // está» sería casi toda la tabla. Arriba del tope no se borra nada y la corrida termina en error, con el motivo.
+  const vivas = new Set(out.map((r) => `${r[1]}|${r[7]}|${r[8]}`));
+  const enTabla = (await pg.query(
+    'SELECT cuenta, ejercicio, periodo, cargos, abonos FROM analytics.contpaqi_ledger_monthly WHERE tenant_id = $1', [TENANT])).rows;
+  const muertas = enTabla.filter((r) => !vivas.has(`${r.cuenta}|${r.ejercicio}|${r.periodo}`));
+  const TOPE_BORRADO = Math.max(500, Math.ceil(enTabla.length * 0.01));
+  const sumaDe = (k) => round2(muertas.reduce((s, r) => s + Number(r[k] || 0), 0)).toLocaleString();
+  console.log(`  ya no están en ContPAQi: ${muertas.length} renglones de ${enTabla.length}`
+    + ` (Σcargos $${sumaDe('cargos')} · Σabonos $${sumaDe('abonos')}) · tope de borrado ${TOPE_BORRADO}`);
+  if (muertas.length > TOPE_BORRADO && !SIN_TOPE) {
+    throw new Error(`${muertas.length} renglones ya no están en la réplica (tope ${TOPE_BORRADO}): ¿la réplica está vacía o`
+      + ' recargándose? No se borra ni se escribe nada. Si es real, corre con --sin-tope.');
+  }
+
   if (!APPLY) { console.log('DRY-RUN — nada escrito. Corre con --apply.'); await pg.end(); return; }
 
   const COLS = 14;
@@ -116,6 +137,14 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
       vals);
     done += chunk.length;
   }
+  let borradas = 0;
+  if (muertas.length) {
+    borradas = (await pg.query(
+      `DELETE FROM analytics.contpaqi_ledger_monthly t
+        USING unnest($2::text[], $3::int[], $4::int[]) AS k(cuenta, ejercicio, periodo)
+        WHERE t.tenant_id = $1 AND (t.cuenta, t.ejercicio, t.periodo) = (k.cuenta, k.ejercicio, k.periodo)`,
+      [TENANT, muertas.map((r) => r.cuenta), muertas.map((r) => r.ejercicio), muertas.map((r) => r.periodo)])).rowCount;
+  }
   await pg.end();
-  console.log(`✅ UPSERT ${done} filas en analytics.contpaqi_ledger_monthly`);
+  console.log(`✅ UPSERT ${done} filas en analytics.contpaqi_ledger_monthly · ${borradas} borradas (ya no están en ContPAQi)`);
 })().catch((e) => { console.error('ERROR:', e.message); process.exit(1); });
