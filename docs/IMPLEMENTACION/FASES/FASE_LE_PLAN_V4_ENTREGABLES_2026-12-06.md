@@ -230,8 +230,15 @@ ON CONFLICT (tenant_id, code) DO NOTHING;
 ⭐ **Nueve filas, cero módulos.** Esto es lo que vale de haber construido las custodias genéricas:
 `holder_kind` / `holder_ref` ya sostienen `POR_RENDIR:RUTA:27`. La décima sucursal será otra fila.
 
-> ✅ **ESCRITA Y EJERCIDA, 2026-12-06** — `20261206201714_le_e2_una_caja_por_sucursal`. En código,
-> **no aplicada**.
+> ✅ **EN PROD, 2026-12-06 — lote 1365** (`20261206201714_le_e2_una_caja_por_sucursal`).
+> `CAJA:00` … `CAJA:08`: **0 → 9**, cuentas totales 26 → 35, y `drawer_limits` ganó `account_id`
+> y `valid_from`. **M1 cumplida: 9 de 9.**
+>
+> ⭐ **Sanidad verificada DESPUÉS de aplicar**, no antes: la cadena sigue íntegra (**0 problemas
+> en 960 asientos**), los cinco detectores de E7 conservan sus universos (960 · 0 · 0 · 3 · 2) y
+> **no abrieron ni un hallazgo nuevo** —nueve cuentas físicas nuevas en cero podían haber
+> disparado un falso positivo y no lo hicieron—, las nueve quedan en saldo 0 con las viejas
+> intactas, y `CAJA_MXN` sigue siendo **única**, así que el arqueo de cierre no se confunde.
 >
 > ⛔ **El SQL de arriba NO corre, y conviene que quede escrito por qué.** Usa
 > `holder_kind = 'sucursal'`, y el vocabulario real de `accounts_holder_kind_check` es
