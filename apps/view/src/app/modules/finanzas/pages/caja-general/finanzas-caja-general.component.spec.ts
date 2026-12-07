@@ -6215,6 +6215,62 @@ describe('[CG.160] cierre de un corte con conteo ya sellado', () => {
       fx.detectChanges();
       return fx;
     };
+    /**
+     * ⭐ `[LE.E4b]` **La hoja es de ZONA; cada peso ya dice de qué caja es.** Medido contra prod el
+     * 2026-12-07 (sólo lectura): **275 de 275 renglones vigentes traen su sucursal, 0 sin ella**, por
+     * $1,665,656.36 con impuestos, y **11 hojas mezclan la 07 y la 08**. Lo que faltaba no era el dato:
+     * era publicarlo, para que nadie sume a mano para saber cuánto de la hoja es de cada tienda.
+     */
+    const reparto = (fx: { nativeElement: HTMLElement }) =>
+      (ventana(fx).querySelector('[data-testid="rp-hoja-reparto"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+    it('[LE.E4b] la hoja de zona publica su reparto por caja, con el nombre de cada tienda', () => {
+      const fx = enControl(HOJA({ estado: 'pagada', pago: DEPOSITADA() }), 'todas');
+      expect(reparto(fx)).toContain('Morelia Abastos $83,981.89 · 1 pago');
+    });
+
+    it('⛔ [LE.E4b] una caja sin pagos en la hoja lo DICE: no pinta $0.00', () => {
+      const fx = enControl(HOJA({ estado: 'pagada', pago: DEPOSITADA() }), 'todas');
+      expect(reparto(fx)).toContain('Morelia Madero sin pagos en esta hoja');
+      expect(reparto(fx)).not.toContain('$0.00');
+    });
+
+    it('[LE.E4b] una zona de UNA sola caja no muestra reparto: el total de la hoja ya lo contesta', () => {
+      const fx = enControl(HOJA({ id: 'h7', folio: 'HG-7', zona: 'canindo', nombre_zona: 'Zona Canindo',
+        estado: 'pagada', pago: DEPOSITADA(), por_sucursal: [{ sucursal: '06', renglones: 1, total: 83981.89 }] }), 'todas');
+      expect(reparto(fx)).toBe('');
+    });
+
+    // ⛔ La hoja se ve en DOS superficies —«Por pagar hoy» y el control— y la prueba negativa lo
+    // delató: un mutante que quitaba el reparto de UNA de las dos sobrevivía, porque sólo se probaba
+    // la otra. Donde se decide pagar es justamente donde más importa saber de qué caja es cada peso.
+    it('⛔ [LE.E4b] el reparto también se ve donde se PAGA, no sólo en el control', () => {
+      const fx = montar({ hojasDeGastos: vi.fn(() => of(HOJAS({ cerradas: [HOJA()] }))) });
+      fx.detectChanges();
+      reposicion(fx).alternar('hoja|h3');
+      fx.detectChanges();
+      expect(reparto(fx)).toContain('Morelia Abastos $83,981.89 · 1 pago');
+      expect(reparto(fx)).toContain('Morelia Madero sin pagos en esta hoja');
+    });
+
+    it('[LE.E4b] y en la hoja ABIERTA, que es la que se está armando', () => {
+      const fx = montar({ hojasDeGastos: vi.fn(() => of(HOJAS({ abiertas: [ABIERTA({
+        por_sucursal: [{ sucursal: '08', renglones: 1, total: 83981.89 }, { sucursal: '07', renglones: 0, total: 0 }] })], cerradas: [] }))) });
+      fx.detectChanges();
+      reposicion(fx).alternar('abierta|morelia');
+      fx.detectChanges();
+      expect(reparto(fx)).toContain('Morelia Abastos $83,981.89 · 1 pago');
+    });
+
+    it('[LE.E4b] el reparto cuadra con el total de la hoja: lo de cada caja suma lo que se repone', () => {
+      const h = HOJA({ estado: 'pagada', pago: DEPOSITADA(), total: 150_000,
+        por_sucursal: [{ sucursal: '08', renglones: 2, total: 100_000 }, { sucursal: '07', renglones: 1, total: 50_000 }] });
+      const fx = enControl(h, 'todas');
+      expect(h.por_sucursal.reduce((a, x) => a + x.total, 0)).toBe(h.total);
+      expect(reparto(fx)).toContain('Morelia Abastos $100,000.00 · 2 pagos');
+      expect(reparto(fx)).toContain('Morelia Madero $50,000.00 · 1 pago');
+    });
+
     const folios = (fx: { nativeElement: HTMLElement }) =>
       [...ventana(fx).querySelectorAll('[data-testid="rp-ctl-fila"]')].map((tr) => tr.getAttribute('data-hoja'));
     const DEPOSITADA = () => PAGO({ estado: 'depositada', diferencia: 0.11, nota: null,

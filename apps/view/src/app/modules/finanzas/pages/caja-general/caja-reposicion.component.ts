@@ -158,7 +158,22 @@ export function avisoDePagoHoja(
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <!-- [LE.6.36] Piezas que se usan en los dos bloques (por pagar y pagadas): una sola plantilla, no dos copias. -->
-    <ng-template #renglonesHoja let-rs>
+    <ng-template #renglonesHoja let-rs let-reparto="reparto">
+      <!-- [LE.E4] La hoja es de ZONA, pero cada peso ya dice de qué caja es: el reparto se PUBLICA, no se
+           deja para que alguien sume. Medido el 2026-12-07: 275 de 275 renglones vigentes traen su
+           sucursal y 11 hojas mezclan la 07 y la 08. Sólo con más de una caja: con una, el total ya lo dice. -->
+      @if (reparto && reparto.length > 1) {
+        <p class="rp-desglose rp-reparto" data-testid="rp-hoja-reparto">
+          <strong>Por caja:</strong>
+          @for (s of reparto; track s.sucursal) {
+            <span>{{ nombre(s.sucursal) }}
+              @if (s.renglones) {
+                <span class="rp-mono">{{ money(s.total) }}</span> · {{ s.renglones }} {{ s.renglones === 1 ? 'pago' : 'pagos' }}
+              } @else { <span class="rp-dim">sin pagos en esta hoja</span> }
+            </span>
+          }
+        </p>
+      }
       <p-table [value]="rs" size="small" class="rp-mini">
         <ng-template #header>
           <tr><th>Sucursal</th><th>Día de pago</th><th>Documento de Kepler</th><th>Beneficiario</th><th class="rp-num-h">Importe</th></tr>
@@ -348,7 +363,7 @@ export function avisoDePagoHoja(
                       Al pagarla, sus {{ f.a.renglones.length }} pagos quedan ligados a un solo retiro y se deposita el total en la cuenta de la zona.
                       Lo que sale del cajón se cuenta por pieza antes de pagar.
                     </p>
-                    <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.a.renglones }" />
+                    <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.a.renglones, reparto: f.a.por_sucursal }" />
                     @if (f.a.detenidos.length) {
                       <p class="rp-desglose">Esperan su aprobación y no entran a esta reposición:</p>
                       <p-table [value]="f.a.detenidos" size="small" class="rp-mini" data-testid="rp-detenidos">
@@ -372,7 +387,7 @@ export function avisoDePagoHoja(
                       al pagarla, sus {{ f.h.renglones.length }} pagos quedan ligados a un solo retiro y se deposita el total en la cuenta de la zona.
                     </p>
                     <ng-container *ngTemplateOutlet="depositoHoja; context: { $implicit: f.h }" />
-                    <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.h.renglones }" />
+                    <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.h.renglones, reparto: f.h.por_sucursal }" />
                   }
                 </td>
               </tr>
@@ -457,7 +472,7 @@ export function avisoDePagoHoja(
                       Cerró {{ f.h.cerrada_por_nombre ?? 'sin nombre' }}@if (f.h.aprobada_por_nombre) { · aprobó {{ f.h.aprobada_por_nombre }} }@if (f.h.motivo) { · {{ f.h.motivo }} }.
                     </p>
                   }
-                  <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.h.renglones }" />
+                  <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.h.renglones, reparto: f.h.por_sucursal }" />
                 </td>
               </tr>
             </ng-template>
@@ -811,6 +826,7 @@ export function avisoDePagoHoja(
     .rp-sp { flex:1 1 auto; }
     .rp-warn { color:var(--warn-soft-fg); font-size:var(--fs-xs); }
     .rp-kpis { display:block; margin-bottom:var(--sp-3); }
+    .rp-reparto { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--sp-1) var(--sp-4); }
     .rp-hojas { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--sp-2); margin:0 0 var(--sp-2);
                 font-size:var(--fs-sm); color:var(--fg-2); }
     /* [LE.6.36] Dos bloques, uno por acto. El grupo lo hace el espacio, no una caja (Gestalt). */
