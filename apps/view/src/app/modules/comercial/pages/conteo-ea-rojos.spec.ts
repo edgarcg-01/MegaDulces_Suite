@@ -144,6 +144,11 @@ describe('[EA.1.7] «Lo anotado» muestra TODO el anaquel, por nivel, y lo dice'
     expect(p).toContain('[attr.aria-expanded]="g.actual || nivelAbierto(g.bin_id)"');
   });
 
+  it('(re-captura) con un solo nivel anotado, «Ocultar» oculta: no hay un plegado que no se pliega', () => {
+    expect(CONTEO).toContain('return this.nivelesAbiertos().includes(bin) || (bin === null && this.historial().niveles.length === 1);');
+    expect(CONTEO).not.toContain('return this.historial().niveles.length === 1 || this.nivelesAbiertos().includes(bin);');
+  });
+
   it('«Corregir» no se ofrece en un producto repartido en dos niveles (reemplazaría los dos)', () => {
     expect(plantillaDe(CONTEO)).toContain('@if (!esTrece() && !e.enOtrosNiveles) {');
   });

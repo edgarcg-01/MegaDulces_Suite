@@ -2077,7 +2077,9 @@ export class ComercialInventoryCountComponent {
   /** Los niveles que la persona abrió (el suyo siempre va abierto). */
   readonly nivelesAbiertos = signal<readonly (string | null)[]>([]);
   nivelAbierto(bin: string | null): boolean {
-    return this.historial().niveles.length === 1 || this.nivelesAbiertos().includes(bin);
+    // [EA.1.7] (re-captura) Un nivel que no es el tuyo se abre con un toque, aunque sea el único: si no, «Ocultar» no
+    // ocultaba nada. Sólo el montón sin nivel de un anaquel sin mapa va siempre abierto (no lleva encabezado).
+    return this.nivelesAbiertos().includes(bin) || (bin === null && this.historial().niveles.length === 1);
   }
   alternarNivel(bin: string | null): void {
     this.nivelesAbiertos.update((l) => (l.includes(bin) ? l.filter((x) => x !== bin) : [...l, bin]));
