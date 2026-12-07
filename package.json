@@ -151,7 +151,10 @@
     "check:texto": "node scripts/check-texto-pantalla.js",
     "check:texto:self": "node scripts/check-texto-pantalla.js --self-test",
     "check:voseo": "node scripts/check-voseo.js",
-    "check:voseo:self": "node scripts/check-voseo.js --self"
+    "check:voseo:self": "node scripts/check-voseo.js --self",
+    "check:ficha": "node scripts/check-ficha-pantalla.js",
+    "check:ficha:self": "node scripts/check-ficha-pantalla.js --self-test",
+    "check:ficha:medir": "node scripts/check-ficha-pantalla.js --medir"
   },
   "dependencies": {
     "@angular/cdk": "22.2.5",

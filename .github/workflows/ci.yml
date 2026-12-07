@@ -621,6 +621,31 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run check:montos:self
 
+      # -- [EA.2.4] LA FICHA DE PANTALLA: las cinco preguntas en el commit que cambia una pantalla --
+      # Revisa desde el ultimo sello (ci-green), NO desde NX_BASE: main no tiene una corrida entera verde y
+      # nx-set-shas cae al commit padre, que pierde los commits de las corridas que la cola cancelo (15 de
+      # las ultimas 30, medido el 2026-12-07). Lo anterior a la regla no se cobra (corte por topologia).
+      - name: Ficha de pantalla, prueba negativa (con el hook commit-msg real)
+        id: g-ficha-self
+        if: ${{ !cancelled() }}
+        run: npm run check:ficha:self
+
+      - name: Ficha de pantalla en los commits que cambian una pantalla (las cinco preguntas)
+        id: g-ficha
+        if: ${{ !cancelled() }}
+        env:
+          EVENTO: ${{ github.event_name }}
+          ANTES: ${{ github.event.before }}
+        run: |
+          if [ "$EVENTO" = "pull_request" ]; then
+            BASE=$(git merge-base origin/main HEAD)
+          else
+            git fetch -q --no-tags origin ci-green:refs/remotes/origin/ci-green || true
+            BASE=$(git rev-parse -q --verify origin/ci-green || echo "$ANTES")
+            BASE=$(git merge-base "$BASE" HEAD || echo "$ANTES")
+          fi
+          npm run --silent check:ficha -- --rango "$BASE..HEAD"
+
       # NOTA: solo el :self. check:jornada necesita leer cashbook.business_days de una base VIVA,
       #       y el runner de GitHub no llega a la LAN. Contra una base efimera diria NO MEDIDO,
       #       que es verdad pero no sirve de compuerta. Se corre contra prod con PROD_DB_URL.

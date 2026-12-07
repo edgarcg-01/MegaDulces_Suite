@@ -106,6 +106,27 @@ cuyo autor no puede contestarlas en una línea cada una no está diseñada: est�
 > Ninguna compuerta (`check:pantalla`, `ngc`, vitest) dijo nada: las cinco preguntas no tienen
 > instrumento. Por eso se contestan por escrito, siempre.
 
+### La ficha va en el commit (`[EA.2.4]`, 2026-12-07)
+
+Escríbela **antes** de generar (es la misma del plan) y pégala en el mensaje de todo commit que agrega o
+cambia un `*.component.ts` o un `.html` de `apps/{view,vendor,portal}/src/app/`, una línea por respuesta:
+
+```
+Ficha de pantalla: /compras/oc-abiertas
+1. Ve, en orden: la OC que acaba de salir, arriba; luego las que esperan proveedor
+2. No ve: las internas cerradas (a un clic, con su conteo)
+3. Alcance: buscable por folio y proveedor; la requisición de origen a un clic
+4. Ligas: viene de la requisición (folio en la fila), va a la recepción
+5. Le toca: sí; el pago vive en Calendario de pagos
+```
+
+Si el cambio no toca ninguna decisión de diseño (un tipo, un import, un renombre):
+`Ficha de pantalla: no aplica — <por qué, en una frase>`. El hook `commit-msg` frena el commit sin ficha; el
+push avisa y el CI marca lo que se coló (`commit-tree`, `--no-verify`). Si armas el commit con
+`commit-tree -F`, la ficha va en ese archivo. La compuerta verifica que la ficha **exista**, no que sea
+buena. *Cifra: de 964 commits de pantalla desde el 2026-10-29, ninguno la traía.* Cuántos la traen hoy:
+`npm run check:ficha:medir`.
+
 ## 1. Antes de escribir una línea: medir la pantalla
 
 ⛔ **No abras el archivo vecino para "ser consistente".** Ya costó: `/logistica/gasto-ruta` se

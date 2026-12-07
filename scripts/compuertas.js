@@ -289,6 +289,15 @@ const COMPUERTAS = [
   { nombre: 'texto de pantalla', script: 'check-texto-pantalla.js', que: 'ningún texto NUEVO de pantalla con código interno, tabla, «ODS», aviso «Error» o error del servidor sin motivoHttp', push: true, ms: 3500 },
   { nombre: 'voseo', script: 'check-voseo.js', que: 'ningún voseo NUEVO en texto de pantalla (la interfaz habla de tú)', push: true, ms: 2600 },
   /**
+   * `[EA.2.4]` LA FICHA DE PANTALLA: el commit que cambia una pantalla trae las cinco preguntas de `diseno` §0b
+   * (o «no aplica» con su motivo). Medido el 2026-12-07: 964 commits de pantalla desde el 2026-10-29, 0 con ficha.
+   * `push: false` porque no es un escaneo del árbol sino de COMMITS: la frena `.githooks/commit-msg` antes de que
+   * el commit exista, `gate-push` la avisa (CAPA 3b) y el CI la marca desde `ci-green`. Aquí, sin argumentos,
+   * revisa tus commits sin empujar (`origin/main..HEAD`). `:self` con 31 casos (9 contra un repo git temporal
+   * con el hook real); 11 de 11 mutantes muertos.
+   */
+  { nombre: 'ficha', script: 'check-ficha-pantalla.js', que: 'cada commit sin empujar que cambia una pantalla trae su ficha (las cinco preguntas de diseno §0b)', push: false, ms: 400 },
+  /**
    * `[PGP.230]` Si un CFDI sirve lo decide la norma fiscal (`normaFiscalDelCfdi`, anexo NF de PGP), no una comparación
    * a mano. Nace del 2026-11-30: el ajuste de abono filtraba con `estatus_sat <> 'Cancelado'`, que el CHECK de la columna
    * hace imposible (sólo minúsculas): el filtro no excluía nada. Rojo SIEMPRE ante un valor imposible (libs, apps y
