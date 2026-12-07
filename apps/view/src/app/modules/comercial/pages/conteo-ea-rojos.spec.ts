@@ -159,3 +159,26 @@ describe('[EA.1.5] «anótalo sin nombre» sin código no se ofrece', () => {
     expect(plantillaDe(CONTEO)).toContain('[puedeSinNombre]="!!codigoParaAnotar()"');
   });
 });
+
+/** El `finally` de un método: de `} finally {` a su cierre (el primer `}` con la sangría del cuerpo del método). */
+const finallyDe = (m: string): string => {
+  const i = m.indexOf('} finally {');
+  if (i < 0) return '';
+  const fin = m.indexOf('\n    }', i);
+  return fin < 0 ? m.slice(i) : m.slice(i, fin);
+};
+
+describe('⛔ [ICR.MOVIL.1] después de «Deshacer», el lector vuelve a escribir en el campo del código', () => {
+  it('deshacerUltima devuelve el foco al terminar, haya salido bien o mal (en el finally)', () => {
+    const d = metodoDe(CONTEO, '  async deshacerUltima(', '  palabraDeUnidad(');
+    expect(finallyDe(d)).toContain('this.focusCode();');
+  });
+  it('NEGATIVA: el fuente de antes (sin el foco en el finally) no pasa', () => {
+    const d = metodoDe(CONTEO, '  async deshacerUltima(', '  palabraDeUnidad(');
+    const i = d.indexOf('} finally {');
+    const f = finallyDe(d);
+    const antes = d.slice(0, i) + f.replace(/\n\s*this\.focusCode\(\);/, '') + d.slice(i + f.length);
+    expect(antes).not.toBe(d);
+    expect(finallyDe(antes)).not.toContain('this.focusCode();');
+  });
+});

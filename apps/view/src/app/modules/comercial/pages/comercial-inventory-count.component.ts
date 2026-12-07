@@ -2382,6 +2382,9 @@ export class ComercialInventoryCountComponent {
       this.toast.add({ severity: 'warn', summary: 'No se pudo deshacer', detail: 'Inténtalo de nuevo.' });
     } finally {
       this.deshaciendo.set(null);
+      // ⛔ `[ICR.MOVIL.1]` El foco vuelve al campo del lector: el botón «Deshacer» se lo llevaba y el SIGUIENTE escaneo
+      // se perdía sin aviso (medido en Playwright a 360-844 px; el lector es un teclado y el campo tiene inputmode=none).
+      this.focusCode();
     }
   }
 
