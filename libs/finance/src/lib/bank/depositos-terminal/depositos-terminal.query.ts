@@ -19,10 +19,13 @@ import {
  *     Sin eso, el depósito que la pasada escribió hoy detendría mañana a los demás depósitos de su día.
  *
  * ── Las ventanas ────────────────────────────────────────────────────────────────────────────────────────────────
- * Los días de venta que se evalúan van de `desde − VENTANA_DIAS` a `hasta`: los cinco días de antes no se escriben
- * (los descarta el servicio), pero se evalúan para que un depósito que cuadra con un día anterior se vea en los dos
- * (`deposito_en_dos_dias`) y no se le atribuya al primero por no haber mirado el otro. Los depósitos, de un día después
- * del primer día evaluado a `hasta`; los `U-A-5`, siete días más a cada lado (el candado de `[CB.102.2]` mira ±7).
+ * Los días de venta que se evalúan van de `desde − VENTANA_DIAS` a `hasta + VENTANA_DIAS`: los cinco de cada lado no se
+ * publican (los descarta el servicio), pero se evalúan para que un depósito que cuadra con un día vecino se vea en los
+ * dos (`deposito_en_dos_dias`) y no se le atribuya a uno por no haber mirado el otro. Los depósitos, de un día después
+ * del primer día evaluado a `hasta + VENTANA_DIAS`; los `U-A-5`, siete días más a cada lado (el candado mira ±7).
+ * `[CB.104]` ⛔ Medido en vivo el 2026-12-07: con los depósitos topados en `hasta`, en un mes ya cerrado los últimos cinco
+ * días salían SIEMPRE «falta la descarga» (39 en noviembre) aunque diciembre ya estuviera subido: sus depósitos llegan
+ * de D+1 a D+5. En la pasada `hasta` es hoy, así que la ventana de la derecha cae en el futuro y no cambia nada.
  */
 
 type Db = Knex | Knex.Transaction;
@@ -98,6 +101,8 @@ export async function leerHechosDeDepositosTerminal(
   const { desde, hasta } = rango;
   if (!FECHA.test(desde) || !FECHA.test(hasta) || desde > hasta) throw new Error(`Rango inválido: ${desde} a ${hasta}`);
   const d0 = masDias(desde, -VENTANA_DIAS);
+  // [CB.104] El último día que se lee: los depósitos de los días del rango llegan hasta D+5.
+  const d9 = masDias(hasta, VENTANA_DIAS);
   const vacio: HechosDepositosTerminal = {
     desde, hasta, depositos: [], terminales: new Map(), turnos: [], cortes: [], cobros: [], descargaHasta: new Map(), claveDe: new Map(),
   };
@@ -110,7 +115,7 @@ export async function leerHechosDeDepositosTerminal(
       JOIN finance.bank_accounts ba ON ba.id = l.bank_account_id
       LEFT JOIN finance.bank_movements bm ON bm.tenant_id = l.tenant_id AND bm.client_uuid = 'banco:' || l.line_key AND bm.deleted_at IS NULL
      WHERE l.tenant_id = ? AND l.movement_date BETWEEN ?::date AND ?::date AND ba.account_label IS NOT NULL AND l.amount_in > 0`,
-  [tenantId, masDias(d0, 1), hasta])).rows as (RenglonDescarga & { movimiento: string | null })[];
+  [tenantId, masDias(d0, 1), d9])).rows as (RenglonDescarga & { movimiento: string | null })[];
   const depositos: DepositoLeido[] = [];
   for (const r of lineas) {
     const tj = depositoDeTarjeta({ concepto: r.concepto, entra: Number(r.entra), sale: Number(r.sale) });
@@ -122,13 +127,13 @@ export async function leerHechosDeDepositosTerminal(
   if (!depositos.length) return vacio;
   const cuentas = [...new Set(depositos.map((x) => x.cuenta))].sort();
 
-  // 2) Hasta dónde llegó la descarga de cada cuenta (cualquier renglón, no sólo depósitos). ⛔ Topado en `hasta`: los
+  // 2) Hasta dónde llegó la descarga de cada cuenta (cualquier renglón, no sólo depósitos). ⛔ Topado en `d9`: los
   //    depósitos se leyeron hasta ahí, y decirle al detector que la descarga sigue le haría buscar combinaciones sin
   //    los depósitos que faltan (un día al final del rango «cuadraría» con lo que sí se leyó).
   const descargaHasta = new Map<string, string>(((await db.raw(`
     SELECT ba.account_label AS cuenta, to_char(least(max(l.movement_date), ?::date), 'YYYY-MM-DD') AS hasta
       FROM finance.bank_statement_lines l JOIN finance.bank_accounts ba ON ba.id = l.bank_account_id
-     WHERE l.tenant_id = ? AND ba.account_label = ANY(?) GROUP BY 1`, [hasta, tenantId, cuentas])).rows as { cuenta: string; hasta: string }[])
+     WHERE l.tenant_id = ? AND ba.account_label = ANY(?) GROUP BY 1`, [d9, tenantId, cuentas])).rows as { cuenta: string; hasta: string }[])
     .map((r) => [t(r.cuenta), r.hasta]));
 
   // 3) La clave de Kepler de cada cuenta: la misma resolución que `analytics.kepler_bank_movements` y los traspasos
@@ -155,7 +160,7 @@ export async function leerHechosDeDepositosTerminal(
            (coalesce(c16, 0)::numeric + coalesce(c17, 0)::numeric)::float AS tarjeta, to_char(c10::date, 'YYYY-MM-DD') AS cierre
       FROM kepler_ods.kdpv_folio_caja
      WHERE btrim(c1) = btrim(sucursal) AND btrim(sucursal) = ANY(?) AND c5::date BETWEEN ?::date AND ?::date`,
-  [sucursales, d0, hasta])).rows as { sucursal: string; dia: string; caja: string; folio: string; tarjeta: number; cierre: string | null }[])
+  [sucursales, d0, d9])).rows as { sucursal: string; dia: string; caja: string; folio: string; tarjeta: number; cierre: string | null }[])
     .map((r) => ({
       sucursal: r.sucursal, dia: r.dia, caja: r.caja, folio: r.folio, tarjeta: Number(r.tarjeta),
       cerrado: !!r.cierre && r.cierre !== '1800-01-01',
@@ -168,7 +173,7 @@ export async function leerHechosDeDepositosTerminal(
       FROM kepler_ods.kdm1 h
      WHERE h.c2 = 'U' AND h.c3 = 'D' AND h.c9::date BETWEEN ?::date AND ?::date AND h.c4::integer = 23 AND h.c5::integer = 1
        AND btrim(h.c1) = btrim(h.sucursal) AND btrim(h.sucursal) = ANY(?)`,
-  [masDias(d0, -1), masDias(hasta, 1), sucursales])).rows as Omit<CorteLeido, 'aplicaciones'>[];
+  [masDias(d0, -1), masDias(d9, 1), sucursales])).rows as Omit<CorteLeido, 'aplicaciones'>[];
   const cortes = new Map<string, CorteLeido>(cabeceras.map((c) => [`${c.sucursal}|${c.folio}`, { ...c, importe: Number(c.importe), aplicaciones: [] }]));
   if (cortes.size) {
     const apl = (await db.raw(`
@@ -195,7 +200,7 @@ export async function leerHechosDeDepositosTerminal(
       FROM kepler_ods.kdm1
      WHERE btrim(coalesce(c45, '')) <> '' AND btrim(c45) = ANY(?) AND c2 = 'U' AND c3 = 'A' AND c4::integer = 5
        AND btrim(c1) = btrim(sucursal) AND btrim(coalesce(c43, '')) <> 'C' AND c9::date BETWEEN ?::date AND ?::date`,
-  [claves, masDias(d0, -7), masDias(hasta, 7)])).rows as CobroLeido[]).map((c) => ({ ...c, importe: Number(c.importe) }));
+  [claves, masDias(d0, -7), masDias(d9, 7)])).rows as CobroLeido[]).map((c) => ({ ...c, importe: Number(c.importe) }));
 
   return { desde, hasta, depositos, terminales, turnos, cortes: [...cortes.values()], cobros, descargaHasta, claveDe };
 }

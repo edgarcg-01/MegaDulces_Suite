@@ -339,6 +339,11 @@ function escritorDeGuion() {
         '[CB.103.3] NEGATIVA: apagada y sin nada escrito en la ventana, la pasada ni lee los hechos', { rl, lecturas });
       esc.encendidas = [SUC];
       extra = {};
+      // [CB.104] El lector evalúa cinco días de cada lado; la lectura publica SÓLO el rango pedido. Hasta el 28-nov: el día
+      // 28 (2 depósitos) sí; el 30 (el de 400) no, aunque se evalúe; y los depósitos del rango por fecha del banco: 0.
+      const eR = await leerEstado(dep, '2026-11-15', '2026-11-28');
+      ok(eR.resumen.con_dia_probado === 2 && eR.resumen.depositos === 0 && !eR.detenidos.some((x) => x.dia > '2026-11-28'),
+        '[CB.104] la lectura publica sólo el rango pedido: el día 30 se evalúa pero no se publica', eR.resumen);
 
       // ── G. Restricciones, RLS, sin borrar ───────────────────────────────────────────────────────────────────
       const base = (p = {}) => ({

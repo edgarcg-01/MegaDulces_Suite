@@ -252,7 +252,9 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
   const tarjetaCent = new Map<string, number>();
   for (const t of h.turnos) tarjetaCent.set(`${t.sucursal}|${t.dia}`, (tarjetaCent.get(`${t.sucursal}|${t.dia}`) ?? 0) + Math.round(t.tarjeta * 100));
   const tarjetaDelDia = new Map([...tarjetaCent].map(([k, c]) => [k, c / 100]));
-  const conDia = det.cobros.filter((c) => c.diaVenta >= desde);
+  // [CB.104] El lector evalúa cinco días de cada lado (para ver al vecino de un depósito); se publica sólo el rango.
+  const enRango = (dia: string): boolean => dia >= desde && dia <= hasta;
+  const conDia = det.cobros.filter((c) => enRango(c.diaVenta));
   // ⛔ Sin bitácora, lo que hizo la Suite no se sabe: `null`, nunca 0 (regla 11).
   const por = (s: EstadoCobroTerminal): number | null => (hay ? filas.filter((b) => b.status === s).length : null);
   return {
@@ -260,7 +262,7 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
     motivo: hay ? null : 'La bitácora de los cobros de terminal todavía no existe en esta base (falta la migración de CB.103.1).',
     configuracion,
     resumen: {
-      depositos: h.depositos.filter((d) => d.fecha >= desde).length,
+      depositos: h.depositos.filter((d) => enRango(d.fecha)).length,
       con_dia_probado: conDia.length,
       escritos_por_la_suite: por('escrito'),
       cedidos_a_la_tienda: por('cedido'),
@@ -276,7 +278,7 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
         return { vigilados: v.vigilados, fuera_de_la_ventana: v.fueraDeLaVentana, cobros_dobles: v.dobles.map(dtoDoble) };
       })()
       : { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null },
-    detenidos: det.detenidos.filter((x) => x.dia >= desde).map((x) => {
+    detenidos: det.detenidos.filter((x) => enRango(x.dia)).map((x) => {
       // [CB.104] el peso del día y sus depósitos, para abrirlo en la pantalla. El detector guarda sus IDs: se resuelven
       // contra lo leído (un ID que no esté no se inventa; se cae de la lista y `depositos` sigue diciendo cuántos eran).
       const deps = x.depositos.map((id) => depositoDe.get(id)).filter((d): d is DepositoLeido => !!d)
