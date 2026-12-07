@@ -212,19 +212,20 @@ describe('[CB.100] BBVA histórico (.xlsx: trae la cuenta y el importe con signo
 });
 
 describe('[CB.57] BanBajío (.xlsx con encabezado y totales declarados)', () => {
-  async function bajio(opts: { cargosDeclarados: number; quitarUno?: boolean }) {
+  async function bajio(opts: { cargosDeclarados: number; quitarUno?: boolean; conteoDeclarado?: string; numeros?: [number, number] }) {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('ConsultaMovimientos');
     ws.getRow(2).values = [null, 'Datos Generales'];
     ws.getRow(3).values = [null, 'Nombre cliente', null, 'CLIENTE DE PRUEBA'];
-    ws.getRow(4).values = [null, 'Número cliente', null, '12345678', 'Movimientos', 'Rango de Fechas', 'No. de Movimientos', '2'];
+    ws.getRow(4).values = [null, 'Número cliente', null, '12345678', 'Movimientos', 'Rango de Fechas', 'No. de Movimientos', opts.conteoDeclarado ?? '2'];
     ws.getRow(5).values = [null, 'Tipo producto', null, 'Conecta BanBajio', 'Tipo de movimiento', 'TODOS', 'Cargos Totales', -opts.cargosDeclarados];
     ws.getRow(6).values = [null, 'Subtipo producto', null, '01', 'Fechas', '01-Nov-2026 al 02-Nov-2026', 'Abonos Totales', 0];
     ws.getRow(9).values = [null, 'Movimientos'];
     ws.getRow(10).values = [null, '#', 'Fecha Movimiento', 'Hora', 'Recibo', 'Descripción', 'Cargos', 'Abonos', 'Saldo'];
-    ws.getRow(11).values = [null, 1, new Date(Date.UTC(2026, 10, 2)), new Date(Date.UTC(2026, 10, 2, 12, 4)), '9000000002', 'Compra - Disposicion por POS por (200.00) mxn en GASOLINERA DE PRUEBA | RFC GPR 010101AB1', 200, null, 800];
+    const [n1, n2] = opts.numeros ?? [1, 2];
+    ws.getRow(11).values = [null, n1, new Date(Date.UTC(2026, 10, 2)), new Date(Date.UTC(2026, 10, 2, 12, 4)), '9000000002', 'Compra - Disposicion por POS por (200.00) mxn en GASOLINERA DE PRUEBA | RFC GPR 010101AB1', 200, null, 800];
     const fila = 12 + (opts.quitarUno ? 0 : 1);
-    if (!opts.quitarUno) ws.getRow(12).values = [null, 2, new Date(Date.UTC(2026, 10, 1)), new Date(Date.UTC(2026, 10, 1, 10, 42)), '9000000001', 'Compra - Disposicion por POS por (100.00) mxn en GASOLINERA DE PRUEBA', 100, null, 1000];
+    if (!opts.quitarUno) ws.getRow(12).values = [null, n2, new Date(Date.UTC(2026, 10, 1)), new Date(Date.UTC(2026, 10, 1, 10, 42)), '9000000001', 'Compra - Disposicion por POS por (100.00) mxn en GASOLINERA DE PRUEBA', 100, null, 1000];
     ws.getRow(fila).values = [null, 'Nota: La información contenida en este archivo es exclusivamente de carácter informativo.'];
     return Buffer.from(await wb.xlsx.writeBuffer());
   }
@@ -250,6 +251,34 @@ describe('[CB.57] BanBajío (.xlsx con encabezado y totales declarados)', () => 
     const r = await leerEstadoDeCuenta(await bajio({ cargosDeclarados: 300, quitarUno: true }));
     expect(r?.movimientos).toHaveLength(1);
     expect(r?.declarado?.coinciden).toBe(false);
+  });
+
+  // [CB.105] Medido el 2026-12-07: un encabezado de BanBajío declaró 144 movimientos y el mismo banco los numeró del 1
+  // al 145, con los cargos y abonos idénticos al centavo. El conteo lo atestigua la numeración; el dinero, los totales.
+  it('[CB.105] el encabezado cuenta uno de menos, pero el banco numera del 1 al N y el dinero cuadra: coinciden, y se dice', async () => {
+    const r = await leerEstadoDeCuenta(await bajio({ cargosDeclarados: 300, conteoDeclarado: '1' }));
+    expect(r?.movimientos).toHaveLength(2);
+    expect(r?.declarado).toMatchObject({ movimientos: 1, numeracion_hasta: 2, coinciden: true });
+    expect(r?.declarado?.nota).toContain('declara 1 movimientos');
+    expect(r?.declarado?.nota).toContain('del 1 al 2');
+  });
+
+  it('[CB.105] NEGATIVA: con el conteo mal Y el dinero distinto, no coinciden (la numeración no absuelve el dinero)', async () => {
+    const r = await leerEstadoDeCuenta(await bajio({ cargosDeclarados: 999, conteoDeclarado: '1' }));
+    expect(r?.declarado?.coinciden).toBe(false);
+    expect(r?.declarado?.nota ?? null).toBeNull();
+  });
+
+  it('[CB.105] NEGATIVA: con la numeración del banco con hueco (1 y 3), el conteo mal no se absuelve', async () => {
+    const r = await leerEstadoDeCuenta(await bajio({ cargosDeclarados: 300, conteoDeclarado: '1', numeros: [1, 3] }));
+    expect(r?.declarado?.numeracion_hasta).toBeNull();
+    expect(r?.declarado?.coinciden).toBe(false);
+  });
+
+  it('[CB.105] CONTROL: con el conteo bien no hay nota (sólo se dice lo que se absolvió)', async () => {
+    const r = await leerEstadoDeCuenta(await bajio({ cargosDeclarados: 300 }));
+    expect(r?.declarado).toMatchObject({ coinciden: true, numeracion_hasta: 2 });
+    expect(r?.declarado?.nota ?? null).toBeNull();
   });
 });
 
