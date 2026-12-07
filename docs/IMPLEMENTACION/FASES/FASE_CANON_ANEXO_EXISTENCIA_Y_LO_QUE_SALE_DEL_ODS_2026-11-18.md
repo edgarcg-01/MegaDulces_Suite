@@ -553,6 +553,40 @@ sigue leyendo el SQL Server. El único otro consumidor de esas tablas (`rep-de-f
 2. La firma de pólizas no incluye `AsocCFDIs`: si se quita la asociación de un CFDI sin tocar la póliza, `cfdi_uuid`
    conserva el viejo. Medido: 8 patas de una póliza (2026-07, tipo 2, folio 116). `--full` lo corrige.
 
-**Lo que sigue simplificando** (decide Edgar, porque borra tablas): bancos, balanza y proveedores son copias exactas de
+**Lo que seguía simplificando** (borra tablas: lo decidió Edgar el mismo día, hecho en §6.2): bancos, balanza y proveedores son copias exactas de
 la réplica que sólo lee la API. Como **vista** sobre `contpaqi_ods` mueren sus tres importers y el defecto 1 desaparece
 solo. Pólizas no puede: `gl_polizas` también guarda las pólizas de Kepler (84 mil de 157 mil).
+
+### 6.2 Bancos, balanza y proveedores, de copia a VISTA (`[CANON.7.9]`)
+
+> **Pedido (Edgar, 2026-12-07):** «sí, empuja y prepara las vistas» — incluido borrar las tres tablas copia.
+
+Las tres tablas pasan a ser **vistas sobre `contpaqi_ods`** con el mismo nombre, las mismas columnas, los mismos tipos y
+el mismo orden: ningún lector cambia (`migración 20261207160945`; índices de la réplica en `20261207160943`). Sus tres
+importers se retiran, y con ellos el grupo `contpaqi-slow` y su renglón del crontab. Tras cada vuelta de la réplica sólo
+corren las pólizas.
+
+**Paridad, celda por celda, cuerpo de vista contra tabla** (prod, sólo lectura):
+
+| Copia | Iguales | Sólo en la tabla | Distintas | Quién tiene razón |
+|---|---:|---:|---|---|
+| Bancos | 171,281 | 0 | `concepto` en **1,886** | la **vista**: Contabilidad corrigió el encabezado de esas pólizas y el importer, que comparaba la versión del movimiento, nunca se enteró |
+| Balanza | 58,959 | **49** | 9 importes de nov-2026 | la **vista**: los 49 son los de `[CANON.7.8]` y los 9, frescura (tabla 14:25, réplica 15:00–16:07) |
+| Proveedores | 3,444 | 0 | 0 | — |
+
+- **El redondeo no cambia nada:** `round(x::numeric, 2)` y el `Math.round(x*100)/100` de los importers coinciden en las
+  206,359 celdas de la balanza y los 411,019 movimientos desde 2024.
+- **Las llaves son únicas en la réplica:** ninguna póliza, saldo, cuenta afectable ni proveedor repetido; ninguna (cuenta,
+  ejercicio) con cargos sin abonos o al revés.
+- **Ensayada contra prod en una transacción que se deshizo** (desde el pod `api`, el entorno del aplicador): `up()` →
+  `up()` otra vez → `down()` → `ROLLBACK`, verde en los 10 controles. Encontró una **cuarta** vista dependiente que la
+  medición a mano no vio (`v_pago_sugerido`, sobre `v_supplier_account_proposal`): la migración las guarda y las recrea
+  desde su definición viva, sin nombrarlas.
+
+**Lo que cuesta:** leer una vista calcula. Con los lectores reales: bancos 152–245 ms (tabla 1–50 ms), balanza por cuenta
+369 ms, un mes 879 ms, y `v_expense_arbiter` (Presupuestos › Resultado) **1.8 s contra 245 ms**. La balanza por prefijo
+de cuenta sale *más rápida* que la tabla (369 ms contra 1,774 ms): la copia pesaba 177 MB para 59 mil renglones.
+
+**Lo que se declara:** una carga **completa** manual de la réplica vacía con `TRUNCATE` y rellena fuera de transacción;
+mientras corre, las tres vistas se leen a medias. Va fuera de horario. La sincronía de cada 5 min recopia por tramos,
+cada uno en su transacción. Sin la réplica (CI, dev) la migración no hace nada y las copias siguen siendo tablas.

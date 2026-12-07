@@ -4357,7 +4357,8 @@ export class CommercialAnalyticsService {
       const fueraDeAlcance = await this.incomeOutOfScope(trx, from, to);
       const contpaqi = mesesEnteros ? await this.contpaqiIngreso(trx, mesIni, mesFin) : null;
       const cfdi = await this.cfdiEmitido(trx, from, to);
-      const edadContpaqi = await stepAt(trx, 'feed_contpaqi-slow', tenantId);
+      // [CANON.7.9] La balanza es VISTA sobre la réplica: su edad es la de la última vuelta de la contabilidad.
+      const edadContpaqi = await stepAt(trx, 'contpaqi_replica_ct', tenantId);
 
       const edadFeed = await stepAt(trx, 'feed_nightly/import-sales-by-channel.js', tenantId);
       const pct = (v: number | null) => (v == null || !contable ? null : +(((v - contable) / contable) * 100).toFixed(1));
