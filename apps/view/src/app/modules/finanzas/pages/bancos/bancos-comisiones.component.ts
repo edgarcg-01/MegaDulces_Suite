@@ -94,7 +94,7 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
                      [class.pi-exclamation-triangle]="b.motor.tono !== 'vivo'"></i>
                   {{ b.motor.titulo }}
                   @if (b.motor.ultima) {
-                    <app-freshness-pill measures="process" [since]="b.motor.ultima" label="corrió"
+                    <app-freshness-pill measures="data" [since]="b.motor.ultima" label="corrió"
                                         [staleAfterSec]="86400" />
                   }
                 </p>
