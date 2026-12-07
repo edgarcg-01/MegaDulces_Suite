@@ -44,6 +44,9 @@ import { BancosComisionesComponent } from './bancos/bancos-comisiones.component'
 // `[CB.62.11b]` Cuántos aceptó la corrida en seco: la regla vive en el archivo puro, con sus pruebas.
 import { cuantosSeTerminan } from './bancos/bancos-comisiones';
 import { BancosTraspasosComponent } from './bancos/bancos-traspasos.component';
+import { BancosTerminalComponent } from './bancos/bancos-terminal.component';
+import { rangoDelPeriodo, trabajoDeLaPestana } from './bancos/bancos-terminal';
+import { CobrosTerminalKeplerApi } from '../cobros-terminal-kepler.service';
 import { BANCOS_STYLES } from './bancos/bancos.styles';
 import { FINANZAS_SHARED_STYLES } from './finanzas-shared.styles';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
@@ -100,7 +103,7 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
 @Component({
   selector: 'app-finanzas-bancos',
   standalone: true,
-  imports: [DatePipe, FormsModule, ButtonModule, MenuModule, TableModule, ToastModule, SelectModule, CheckboxModule, InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent, FreshnessPillComponent, ContextHelpComponent, BancosConcentradoComponent, BancosConciliacionComponent, BancosCuentasComponent, BancosIngresosComponent, BancosEstadoBancoComponent, BancosDescargasAvisoComponent, BancosCierreComponent, BancosMovimientosComponent, BancosAdminComponent, BancosFactorajeComponent, BancosThreeWayComponent, BancosComisionesComponent, BancosTraspasosComponent, PageTabsComponent, SidePeekComponent, DecimalPipe, ConfirmDialogModule],
+  imports: [DatePipe, FormsModule, ButtonModule, MenuModule, TableModule, ToastModule, SelectModule, CheckboxModule, InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent, FreshnessPillComponent, ContextHelpComponent, BancosConcentradoComponent, BancosConciliacionComponent, BancosCuentasComponent, BancosIngresosComponent, BancosEstadoBancoComponent, BancosDescargasAvisoComponent, BancosCierreComponent, BancosMovimientosComponent, BancosAdminComponent, BancosFactorajeComponent, BancosThreeWayComponent, BancosComisionesComponent, BancosTraspasosComponent, BancosTerminalComponent, PageTabsComponent, SidePeekComponent, DecimalPipe, ConfirmDialogModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService, ConfirmationService],
   template: `
@@ -246,6 +249,11 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
         <bancos-traspasos [periodo]="period()" (irAEstados)="goView('estados')" />
       }
 
+      <!-- ── COBROS DE TARJETA: el cobro de la venta con tarjeta de cada tienda; la Suite lo escribe solo en Kepler (CB.104). ── -->
+      @if (view() === 'terminal') {
+        <bancos-terminal [periodo]="period()" />
+      }
+
 
       <!-- ── CUENTAS: cuadre de saldos por cuenta (clic → sus movimientos) ── -->
       <!-- ── ESTADOS DE CUENTA: la descarga del banco, la que reemplaza al libro (CB.59) ── -->
@@ -360,6 +368,9 @@ export class FinanzasBancosComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly sock = inject(BancosSocketService);
   private readonly auth = inject(AuthService);
+  private readonly cobrosTerminal = inject(CobrosTerminalKeplerApi);
+  /** [CB.104] Lo que pide trabajo en Cobros de tarjeta (el número de su pestaña); `null` = no medido o cargando. */
+  readonly terminalTrabajo = signal<{ dobles: number; atender: number } | null>(null);
 
   /** WS en vivo: verde cuando el socket `/bancos` está conectado. */
   readonly wsConnected = computed(() => this.sock.connected());
@@ -529,6 +540,21 @@ export class FinanzasBancosComponent implements OnInit {
       comisionesListas: com?.medido ? com.resumen.listos : null,
       // [BFU.4.5.13] Ingresos y egresos: lo que falta explicar (sin medir, la pestaña no lleva número).
       porLigar: (() => { const e = this.diagnostico()?.cobertura_categoria?.explicado; return e ? { n: e.por_ligar.n, atrasados: e.atrasados } : null; })(),
+      terminal: this.terminalTrabajo(),
+    });
+  }
+
+  /**
+   * [CB.104] El número de Cobros de tarjeta: los cobros dobles y lo que pide a una persona en el periodo. Una sola lectura
+   * (~1 s, menos que Comisiones); si falla o no se pudo medir, la pestaña va sin número, nunca con un 0.
+   */
+  private cargarTrabajoDeTerminal(p: string): void {
+    this.terminalTrabajo.set(null);
+    const rango = rangoDelPeriodo(p, new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date()));
+    if (!rango) return;
+    this.cobrosTerminal.leer(rango.desde, rango.hasta).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => { if (p === this.period()) this.terminalTrabajo.set(trabajoDeLaPestana(d)); },
+      error: () => { if (p === this.period()) this.terminalTrabajo.set(null); },
     });
   }
 
@@ -1071,6 +1097,7 @@ export class FinanzasBancosComponent implements OnInit {
     if (this.view() === 'contpaqi') this.loadFactoraje();
     if (this.view() === 'cuadre') this.loadThreeWay();
     if (this.view() === 'conciliacion') this.loadDifferences();
+    this.cargarTrabajoDeTerminal(p);
     this.api.concentrado(p).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (c) => { if (!vigente()) return; this.concentrado.set(c); this.loading.set(false); },
       error: () => { if (!vigente()) return; this.concError.set('No se pudo cargar el concentrado del periodo.'); this.loading.set(false); },

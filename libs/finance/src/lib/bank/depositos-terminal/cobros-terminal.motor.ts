@@ -7,7 +7,7 @@ import { referenciaDeCobroTerminal } from '../../customer-ledger/cobro.armador';
 import type { EntregaCobroTerminal, ResultadoCobroTerminalKepler } from '../../customer-ledger/kepler-cobro-sink.adapter';
 import { depositosConDiaProbado, vecinosDelDeposito } from './detector';
 import {
-  cobrosDoblesDeLaSuite, entradaDelDetector, sucursalDelDeposito, type CobroDobleTerminal, type EscritoDeLaSuite,
+  cobrosDoblesDeLaSuite, entradaDelDetector, sucursalDelDeposito, type CobroDobleTerminal, type DepositoLeido, type EscritoDeLaSuite,
   type HechosDepositosTerminal,
 } from './depositos-terminal.query';
 import {
@@ -240,6 +240,7 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
   const encendidas = new Set(configuracion.filter((c) => c.encendida).map((c) => c.sucursal));
   const det = depositosConDiaProbado(entradaDelDetector(h, { folios: foliosDeLaSuite(filas) }));
   const porRenglon = new Map(filas.map((b) => [b.statement_line_id, b]));
+  const depositoDe = new Map(h.depositos.map((d) => [d.id, d]));
   const conDia = det.cobros.filter((c) => c.diaVenta >= desde);
   // ⛔ Sin bitácora, lo que hizo la Suite no se sabe: `null`, nunca 0 (regla 11).
   const por = (s: EstadoCobroTerminal): number | null => (hay ? filas.filter((b) => b.status === s).length : null);
@@ -264,7 +265,19 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
         return { vigilados: v.vigilados, fuera_de_la_ventana: v.fueraDeLaVentana, cobros_dobles: v.dobles.map(dtoDoble) };
       })()
       : { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null },
-    detenidos: det.detenidos.filter((x) => x.dia >= desde)
-      .map((x) => ({ sucursal: x.sucursal, dia: x.dia, motivo: x.motivo, detalle: x.detalle, depositos: x.depositos.length })),
+    detenidos: det.detenidos.filter((x) => x.dia >= desde).map((x) => {
+      // [CB.104] el peso del día y sus depósitos, para abrirlo en la pantalla. El detector guarda sus IDs: se resuelven
+      // contra lo leído (un ID que no esté no se inventa; se cae de la lista y `depositos` sigue diciendo cuántos eran).
+      const deps = x.depositos.map((id) => depositoDe.get(id)).filter((d): d is DepositoLeido => !!d)
+        .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.importe - b.importe));
+      return {
+        sucursal: x.sucursal, dia: x.dia, motivo: x.motivo, detalle: x.detalle, depositos: x.depositos.length,
+        // en centavos: la suma no arrastra flotantes
+        importe_con_impuestos: Math.round(deps.reduce((s, d) => s + Math.round(d.importe * 100), 0)) / 100,
+        renglones: deps.map((d) => ({
+          renglon_banco: d.id, movimiento: d.movimiento ?? null, fecha_banco: d.fecha, cuenta: d.cuenta, clase: d.clase, importe_con_impuestos: d.importe,
+        })),
+      };
+    }),
   };
 }

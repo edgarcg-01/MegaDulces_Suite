@@ -8,7 +8,9 @@ describe('[CB.59] barra de Bancos por proceso', () => {
   it('cada vista vive en un grupo que existe, en el orden del trabajo', () => {
     const grupos = VIEW_GRUPOS.map((g) => g.key);
     expect(WORK_VIEWS.every((v) => grupos.includes(v.grupo))).toBe(true);
-    expect(WORK_VIEWS.map((v) => v.key)).toEqual(['cierre', 'estados', 'ingresos', 'cuentas', 'conciliacion', 'cuadre', 'comisiones', 'traspasos', 'concentrado', 'contpaqi']);
+    // [CB.104] Cobros de tarjeta, junto a Comisiones y Traspasos: lo que el banco movió y la Suite escribe sola.
+    expect(WORK_VIEWS.map((v) => v.key)).toEqual(['cierre', 'estados', 'ingresos', 'cuentas', 'conciliacion', 'cuadre', 'comisiones', 'traspasos', 'terminal', 'concentrado', 'contpaqi']);
+    expect(WORK_VIEWS.filter((v) => v.grupo === 'kepler').map((v) => v.label)).toEqual(['Conciliación', 'Cuadre 3 vías', 'Comisiones', 'Traspasos', 'Cobros de tarjeta']);
     // [CB.78] Capturas WhatsApp salió de la barra (0 capturas en toda su vida).
     expect(WORK_VIEWS.filter((v) => v.grupo === 'mas').map((v) => v.label)).toEqual(['Concentrado', 'Factoraje']);
   });
@@ -46,5 +48,14 @@ describe('[CB.59] barra de Bancos por proceso', () => {
     expect(numeroDePestana('comisiones', { ...BASE, comisionesListas: 8 })).toEqual({ texto: '8', aria: '8 cargos de comisión listos para Kepler', aviso: false });
     expect(numeroDePestana('comisiones', { ...BASE, comisionesListas: 0 })).toBeNull();
     expect(numeroDePestana('comisiones', { ...BASE, comisionesListas: null })).toBeNull();
+  });
+
+  it('[CB.104] Cobros de tarjeta: lo que pide a una persona; aviso sólo con un cobro doble; sin medir, sin número', () => {
+    expect(numeroDePestana('terminal', { ...BASE, terminal: { dobles: 1, atender: 2 } })).toEqual({ texto: '3', aria: '1 cobro doble y 2 para atender', aviso: true });
+    expect(numeroDePestana('terminal', { ...BASE, terminal: { dobles: 0, atender: 2 } })).toEqual({ texto: '2', aria: '2 para atender', aviso: false });
+    expect(numeroDePestana('terminal', { ...BASE, terminal: { dobles: 2, atender: 0 } })?.aria).toBe('2 cobros dobles');
+    expect(numeroDePestana('terminal', { ...BASE, terminal: { dobles: 0, atender: 0 } })).toBeNull();
+    expect(numeroDePestana('terminal', { ...BASE, terminal: null })).toBeNull();
+    expect(numeroDePestana('terminal', BASE)).toBeNull();
   });
 });

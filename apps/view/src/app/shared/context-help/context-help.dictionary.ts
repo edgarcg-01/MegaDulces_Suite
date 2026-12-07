@@ -1843,6 +1843,23 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
 
+  bancos_cobros_terminal: {
+    title: 'Cobros de tarjeta de las tiendas',
+    intro: 'Cada venta con tarjeta de una tienda llega al banco como uno o varios depósitos de la terminal, uno o varios días después. En Kepler, ese dinero se registra como un cobro (U-A-5) aplicado al corte de caja de la tienda. Hoy lo teclea la tienda; la Suite puede escribirlo sola cuando el banco y el arqueo del POS prueban juntos, al centavo, de qué día de venta es cada depósito.',
+    groups: [
+      {
+        heading: 'Cómo leerla',
+        entries: [
+          { term: 'Escritos por la Suite', def: 'Depósitos cuyo cobro escribió la Suite en Kepler, con su folio y su póliza. Cada uno lleva en su referencia la marca SUITE-DT para ubicarlo. El cobro de terminal no tiene PDF ni factura.' },
+          { term: 'Cedidos a la tienda', def: 'La Suite iba a escribirlo, volvió a mirar Kepler justo antes y la tienda ya lo había tecleado: no escribe encima.' },
+          { term: 'Días detenidos', def: 'Días de venta cuyo día no se pudo probar. Cada uno dice por qué y quién lo destraba: unos se destraban solos (falta la descarga del banco, hay cajas sin cerrar), otros piden a alguien (un corte que no está en Kepler) y otros no tienen arreglo hoy (la tarjeta que registró el POS no iguala lo que depositó el banco: espera el detalle del banco).' },
+          { term: 'Cobro doble', def: 'La Suite escribió el cobro de un depósito y después la tienda tecleó otro por lo mismo: el corte quedó cobrado dos veces. Se cancela uno en Kepler. Puede ser un aviso falso si dos depósitos distintos tienen casi el mismo importe: por eso se muestran los dos importes.' },
+          { term: 'Encendida o apagada', def: 'La escritura se enciende tienda por tienda. Apagada, la Suite no escribe nada, pero esta vista sigue diciendo qué haría y sigue vigilando lo que ya escribió.' },
+        ],
+      },
+    ],
+  },
+
   bancos_saldo_no_cuadra: {
     title: 'El saldo de una cuenta no cierra',
     intro: 'Saldo inicial + depósitos − retiros debería dar el saldo final del estado de cuenta. Si no da, falta capturar un movimiento o un saldo/monto está mal tecleado.',

@@ -43,6 +43,19 @@ export interface EscrituraCobroTerminalDto {
   actualizado_en: string;
 }
 
+/** `[CB.104]` Un depósito del banco que espera a que su día se pruebe (para abrir el día en la pantalla). */
+export interface DepositoDetenidoDto {
+  renglon_banco: string;
+  movimiento: string | null;
+  fecha_banco: string;
+  /** La cuenta del banco, como la nombra la Suite. */
+  cuenta: string;
+  /** La clase de tarjeta que dice el banco (crédito, débito, …). */
+  clase: string;
+  /** Con impuestos: es lo que abonó el banco. */
+  importe_con_impuestos: number;
+}
+
 /** Un día cuyo día de venta no se probó, con su motivo y los depósitos que esperan. */
 export interface DiaDetenidoDto {
   sucursal: string;
@@ -50,6 +63,10 @@ export interface DiaDetenidoDto {
   motivo: MotivoDiaDetenidoDto;
   detalle: string;
   depositos: number;
+  /** `[CB.104]` Lo que suman esos depósitos, con impuestos. */
+  importe_con_impuestos: number;
+  /** `[CB.104]` Los depósitos del día, del más viejo al más nuevo. */
+  renglones: DepositoDetenidoDto[];
 }
 
 /** La escritura de una sucursal: encendida, o qué falta para encenderla (sin intentar escribir). */
