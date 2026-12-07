@@ -1,41 +1,44 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 199 KB, 1841 líneas, 29 secciones.
+> **Índice navegable** — 220 KB, 2090 líneas, 32 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 41 | 52 | 1 | Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026) |
-| 53 | 64 | 1 | 1. Qué es |
-| 65 | 79 | 3 | 2. El flujo, en orden |
-| 80 | 89 | 1 | 3. Quién hace qué |
-| 90 | 102 | 1 | 4. Las reglas que nunca se rompen |
-| 103 | 109 | 1 | 5. Qué significa «funciona» |
-| 110 | 113 | 1 | 6. Plan B por pieza |
-| 114 | 123 | 1 | 7. Fuera de alcance el 8 (declarado) |
-| 124 | 137 | 1 | 8. Lo que falta para firmar |
-| 138 | 169 | 5 | 9. Objetivos y entregables |
-| 170 | 171 | 1 | 10. Avance y hallazgos |
-| 172 | 195 | 3 | O3 · La red — hecha en local, falta verla en el CI |
-| 196 | 215 | 2 | O2 · El modelo — hecho |
-| 216 | 246 | 3 | O6 · La estructura en la base (C0) — hecha en local |
-| 247 | 315 | 6 | O6 · El motor (C1) — hecho en local |
-| 316 | 374 | 6 | O6 · La API del recuento (C2) — hecha en local |
-| 375 | 450 | 6 | O6 · Las pantallas (C3) — diseño, escrito antes de construir |
-| 451 | 554 | 13 | O6 · Las pantallas (C3) — hechas en local |
-| 555 | 606 | 6 | O4 · El simulador de piso — diseño, escrito antes de construir |
-| 607 | 764 | 14 | O4 · El simulador de piso — hecho en local |
-| 765 | 857 | 9 | O7 · El catálogo de escenarios — diseño, escrito antes de construir |
-| 858 | 1152 | 31 | O7 · El catálogo de escenarios — hecho en local |
-| 1153 | 1225 | 13 | O5 · Los arreglos del conteo — diseño, escrito antes de construir |
-| 1226 | 1567 | 38 | O5 · Los arreglos del conteo — hechos en local |
-| 1568 | 1627 | 6 | O8 · El plan B — diseño, escrito antes de construir |
-| 1628 | 1759 | 11 | O8 · El plan B — hecho en local |
-| 1760 | 1802 | 7 | O9 · La tabla pieza por pieza — propuesta, espera la firma de Edgar |
-| 1803 | 1863 | 5 | O13 · El protocolo del día — borrador, lo revisa Edgar |
-| 1864 | 1882 | 8 | Bitácora |
+| 44 | 55 | 1 | Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026) |
+| 56 | 67 | 1 | 1. Qué es |
+| 68 | 82 | 3 | 2. El flujo, en orden |
+| 83 | 92 | 1 | 3. Quién hace qué |
+| 93 | 105 | 1 | 4. Las reglas que nunca se rompen |
+| 106 | 112 | 1 | 5. Qué significa «funciona» |
+| 113 | 116 | 1 | 6. Plan B por pieza |
+| 117 | 126 | 1 | 7. Fuera de alcance el 8 (declarado) |
+| 127 | 140 | 1 | 8. Lo que falta para firmar |
+| 141 | 172 | 5 | 9. Objetivos y entregables |
+| 173 | 174 | 1 | 10. Avance y hallazgos |
+| 175 | 198 | 3 | O3 · La red — hecha en local, falta verla en el CI |
+| 199 | 218 | 2 | O2 · El modelo — hecho |
+| 219 | 249 | 3 | O6 · La estructura en la base (C0) — hecha en local |
+| 250 | 318 | 6 | O6 · El motor (C1) — hecho en local |
+| 319 | 377 | 6 | O6 · La API del recuento (C2) — hecha en local |
+| 378 | 453 | 6 | O6 · Las pantallas (C3) — diseño, escrito antes de construir |
+| 454 | 557 | 13 | O6 · Las pantallas (C3) — hechas en local |
+| 558 | 609 | 6 | O4 · El simulador de piso — diseño, escrito antes de construir |
+| 610 | 767 | 14 | O4 · El simulador de piso — hecho en local |
+| 768 | 860 | 9 | O7 · El catálogo de escenarios — diseño, escrito antes de construir |
+| 861 | 1155 | 31 | O7 · El catálogo de escenarios — hecho en local |
+| 1156 | 1228 | 13 | O5 · Los arreglos del conteo — diseño, escrito antes de construir |
+| 1229 | 1570 | 38 | O5 · Los arreglos del conteo — hechos en local |
+| 1571 | 1630 | 6 | O8 · El plan B — diseño, escrito antes de construir |
+| 1631 | 1766 | 11 | O8 · El plan B — hecho en local |
+| 1767 | 1809 | 7 | O9 · La tabla pieza por pieza — propuesta, espera la firma de Edgar |
+| 1810 | 1869 | 6 | O13 · El protocolo del día — borrador, lo revisa Edgar |
+| 1870 | 1938 | 4 | O11 · La Piedad lista — lo que se puede medir desde el sistema |
+| 1939 | 2029 | 6 | O12 · La gente lista — lo que se puede medir desde el sistema, y la capacitación en borrador |
+| 2030 | 2111 | 7 | O8 · La vigilancia — tres listas de pistas, hechas y probadas en local |
+| 2112 | 2134 | 10 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026)
@@ -1731,6 +1734,7 @@ Después del arreglo, 2,305 renglones caen en el mismo cajón y 14 cambian, todo
 - De los nueve scripts que pide O8 se construyeron **cuatro**, los que son plan B de los pasos 3 a 6. Los cinco de
   vigilancia (caja contra pieza, anaqueles que repiten a otro, niveles declarados vacíos, rechazos y «0 por subir»)
   y el de exactitud **no se construyeron**. O9 lo tiene que decir pieza por pieza.
+  *(Después de escribir esto se construyeron tres de los cinco de vigilancia: ver «O8 · La vigilancia», más abajo.)*
 - El script **no recibe** los recuentos hechos en papel, **no decide** con los tres testigos, **no aplica** los
   recuentos que el sistema sí registró (cada renglón dice cómo va su tarea) y **no hace** el escalamiento ni el
   anaquel con dos errores.
@@ -1749,6 +1753,9 @@ Después del arreglo, 2,305 renglones caen en el mismo cajón y 14 cambian, todo
 - Después de corregir el motor **no se volvió a correr** el catálogo completo (385 escenarios) ni el piso de tamaño
   La Piedad: con las demás pruebas corrió la parte «siempre». El cambio sólo se nota cuando lo tecleado y lo
   convertido difieren, y eso el catálogo nunca lo hace.
+  *(Se volvieron a correr el mismo día, con el arreglo puesto: el catálogo, 384 de 385 escenarios en verde o con su
+  defecto declarado —las 3 pruebas rojas son la deuda de O7-1 y O7-2, y la repetición de Yurécuaro de tamaño real no
+  se corrió—; y el piso tamaño La Piedad (K5), en verde.)*
 - La pantalla «Contar» no se tocó, y nada de esto se ha visto en un teléfono.
 
 **Decisión que espera a Edgar:**
@@ -1780,7 +1787,7 @@ herramienta de reemplazo construida: si la pieza falla, se hace a mano y así se
 | 7 | Alto temprano | La pausa se escribe cuando 4 de los primeros 5 escalan (K4) | Medido: cuando la pausa llega ya no queda ningún anaquel por asignar, así que no pausa nada (D-O4-1) | **Sin plan B.** El capitán mira los veredictos en el panel y detiene la entrega de anaqueles de palabra | No depender de esta pieza el 8. La decide D-O4-1 |
 | 8 | Acta: las cinco condiciones y la exactitud con su límite inferior | El acta no dice «cumple» con una condición sin medir; ocho roturas de la base cambian el veredicto, cada una por su causa (O4). La exactitud coincide con la cuenta a mano (K1) | Un renglón del acta se lee mal: dice «0 tareas pendientes» con muestra y barrido pendientes (O7-8). El guion de exactitud independiente **no se construyó** | **Sin plan B.** Si falla, la exactitud se calcula a mano con la clave del plan B, y eso no es un acta del sistema (D-F13) | Sistema |
 | — | Panel del supervisor | Quién tiene qué anaquel, escalados y avance; el supervisor del folio no ve el teórico (O6·C3) | Lo que enseña a media jornada, con cosas todavía tomadas | **Plan B listo:** `resumen` cada hora: cuántos hay en cada lista y qué contadores terminaron | Sistema |
-| — | Vigilancia de las ocho reglas, cada hora | El motor compara lo que reconstruye contra el `count_1` del servicio y lo escribe en el registro del servidor. El simulador revisa las ocho reglas al final de cada escenario | Los cinco guiones de vigilancia de O8 **no se construyeron** (caja contra pieza, anaqueles que repiten a otro, niveles vacíos, rechazos, «0 por subir»). El aviso del registro no tiene destinatario | **Sin herramienta.** El capitán corre `resumen` cada hora y lee lo «DECLARADO» | Decir el hueco en el protocolo (O13) |
+| — | Vigilancia de las ocho reglas, cada hora | El motor compara lo que reconstruye contra el `count_1` del servicio y lo escribe en el registro del servidor. El simulador revisa las ocho reglas al final de cada escenario | De los cinco guiones de vigilancia de O8 hay **tres** (caja contra pieza, anaqueles que repiten a otro, niveles vacíos por persona): dan pistas, no veredictos, y sus umbrales se calibraron con un solo folio (§10 «O8 · La vigilancia»). Rechazos y «0 por subir» **no se construyeron**. El aviso del registro no tiene destinatario | **Herramienta parcial.** El capitán corre cada hora el `resumen` del plan B y el de la vigilancia (`vigilancia-13-13.js`), lee lo «DECLARADO» y manda a mirar lo que señalen | Decir el hueco en el protocolo (O13) |
 
 **Lo que esta tabla no puede decir, y decide el ensayo:**
 
@@ -1830,6 +1837,7 @@ Hora de inicio: ________ · Hora de corte de Kepler: ________ · Folio: ________
 | Supervisor | Las tareas de recuento tomadas | Una tarea tomada hace mucho | Va con la persona. Si se fue, suelta la tarea |
 | Capitán | El resumen del plan B, desde una computadora: `node database/scripts/icr/plan-b-13-13.js <FOLIO>` | La lista de recuento crece mucho más rápido que lo que se recuenta | Avisa a Edgar: hacen falta más recontadores o hay un error que se repite |
 | Capitán | Lo «DECLARADO» de ese resumen | Capturas fuera del croquis, sin equivalencia de unidad o de un recontador | Las anota y manda a alguien a verlas: esas capturas no las cubre ninguna lista |
+| Capitán | El resumen de la vigilancia: `node database/scripts/icr/vigilancia-13-13.js <FOLIO>`, y la lista que traiga algo (`unidad`, `repiten`, `vacios`) | Un par de anaqueles que repiten; un producto cuya diferencia cuadra con otra unidad; una persona señalada por niveles vacíos | Manda al supervisor **al anaquel**, a mirar. Son pistas: no se corrige ninguna cantidad desde la hoja, y la hoja **no se le enseña** a quien cuenta ni a quien recuenta (trae cantidades) |
 | Capitán | Los veredictos de la muestra en el panel | Dos o más contadores escalados | Ver «Alto temprano», abajo |
 
 **A quién se llama**
@@ -1857,7 +1865,247 @@ Aplica si **4 de los primeros 5 contadores** que reciben veredicto salen escalad
 
 El acta se firma sólo con sus cinco condiciones cumplidas y medidas. Si alguna no se cumple, no se fuerza: se le lleva a Edgar con el motivo. El ajuste en Kepler **no** es el 8.
 
-**Lo que este protocolo no cubre** (declarado): no hay guiones de vigilancia por regla (caja contra pieza, anaqueles que repiten a otro, niveles declarados vacíos, rechazos); el aviso que el servidor escribe cuando sus dos cuentas no cuadran no le llega a nadie; y nada de esta página se ha ensayado todavía con gente. El ensayo del lunes 7 la corrige.
+**Lo que este protocolo no cubre** (declarado): no hay guion para los rechazos ni para lo que un teléfono tiene por subir; las tres listas de vigilancia que sí hay (unidad, anaqueles que repiten, niveles vacíos) son pistas con umbrales calibrados en un solo folio; el aviso que el servidor escribe cuando sus dos cuentas no cuadran no le llega a nadie; y nada de esta página se ha ensayado todavía con gente. El ensayo del lunes 7 la corrige.
+
+### O11 · La Piedad lista — lo que se puede medir desde el sistema
+
+Medido el 2026-12-06 en producción, en sólo lectura. Esto cubre la mitad de O11 que vive en la base (el croquis y
+el punto de partida de Kepler). La otra mitad es física y la firma el encargado: carteles, wifi, teléfonos y
+lectores. **De esa mitad no hay ninguna medición.**
+
+**El croquis que el folio va a usar**
+
+| Qué | Medido |
+|---|---:|
+| Niveles activos (cada uno es una etiqueta que se escanea) | 317 |
+| Anaqueles (el folio reparte y cierra por anaquel) | 66 |
+| Pasillos de tienda | 7 (A a G) |
+| Anaqueles de bodega | 1, con un solo nivel |
+| Niveles sin anaquel, o dados de baja | 0 |
+| Códigos de nivel repetidos | 0 |
+| Códigos que no siguen la regla zona + pasillo + anaquel + nivel | 0 |
+
+El croquis se capturó el 2026-12-04, casi todo en dos horas y por una sola persona. No tiene cambios desde ese día.
+Es más grande que el piso con el que se ensayó en el simulador (60 anaqueles): 66.
+
+**Lo que el encargado tiene que confirmar parado frente al anaquel.** El sistema no puede saber si un hueco en la
+numeración es un anaquel que no existe o uno que faltó capturar. Lo que no esté en el croquis **no se puede
+contar**: no tiene etiqueta que escanear y ningún paso del método lo echa de menos.
+
+| Dónde | Lo que se ve en el croquis | La pregunta |
+|---|---|---|
+| Pasillo D | Hay anaqueles del 1 al 14, sin el 11 ni el 13 | ¿Existen el 11 y el 13? |
+| Pasillo F | Del 1 al 6 están todos; del 7 al 26 sólo los pares (faltan diez) | ¿Los nones no existen, o faltó capturarlos? |
+| Anaquel F16 | Tiene los niveles 1, 2, 3 y 5 | ¿Existe el nivel 4? |
+| Anaqueles F12, F26 y G01 | Un solo nivel cada uno | ¿Son anaqueles de un nivel, o cabeceras o exhibidores dados de alta como anaquel? |
+| Pasillo G | Un solo anaquel, de un solo nivel | ¿Es un pasillo? |
+| Anaquel F08 | Dos niveles | ¿Correcto? |
+| Anaqueles E01, E03, E04 y F01 | Ocho niveles cada uno (lo normal son cinco) | ¿Correcto? |
+| Bodega | **Toda la bodega es un anaquel con un nivel** | Ver abajo |
+
+**La bodega es una sola ubicación.** Quien cuente la bodega anota todo en un nivel. El método funciona así, pero
+pierde tres cosas ahí: el cierre por niveles no detecta un tramo sin contar, el recuento dirigido manda a «la
+bodega» sin decir dónde, y el barrido de la bodega es volver a recorrerla entera. Si la bodega es grande, conviene
+partirla en ubicaciones antes del 8. Es decisión del encargado y de Edgar; partirla es capturar etiquetas, no
+programar.
+
+**Cinco niveles no tienen tipo de ubicación** (el de bodega y cuatro del pasillo D). No estorba: el método sólo
+pide que el nivel esté activo y no dado de baja (`niveles-del-rack.ts`). Se anota para que nadie lo lea después
+como un defecto del conteo.
+
+**El punto de partida de Kepler**
+
+| Qué | La Piedad Abastos | Yurécuaro (referencia) |
+|---|---:|---:|
+| Renglones del libro con existencia distinta de cero | 3,198 | 1,642 |
+| De ellos, con existencia negativa | 361 | 47 |
+
+El libro es casi el doble que el de Yurécuaro y trae más de siete veces sus negativos. Un negativo que nadie anota
+al contar no sale a búsqueda: pasa a cero solo. Los que sí se anotan salen a recuento o a verificación de sobrante.
+El simulador se ensayó con 2,500 productos; aquí hay 3,198 renglones de libro, más lo que aparezca sin estar en el
+libro.
+
+La sucursal tiene cuatro folios anteriores, todos cancelados en junio. No hay ningún folio abierto.
+
+**Lo que NO se midió** (regla 11):
+
+- Nada físico: carteles impresos y pegados, cobertura de wifi en cada pasillo y en la bodega, teléfonos cargados,
+  lectores que lean las etiquetas de nivel.
+- Si el croquis corresponde al piso. Lo de arriba son las rarezas que se ven en los datos, no una verificación.
+- Cuánto tarda en abrirse el folio con un libro de este tamaño. En el simulador, con 2,500 productos, abrió sin
+  problema; con 3,198 no se ha abierto ninguno. Se ve en el simulacro (O14), que abre un folio sobre esta sucursal.
+- La frescura del libro al momento del corte: depende de la hora de corte (§8), que no está decidida.
+
+### O12 · La gente lista — lo que se puede medir desde el sistema, y la capacitación en borrador
+
+Medido el 2026-12-06 en producción, en sólo lectura. La lista de personas la da Edgar (§8); esto dice con qué
+cuentas y permisos se parte hoy, y cuánto falta.
+
+**Las cuentas**
+
+| Qué | Medido |
+|---|---:|
+| Cuentas activas de La Piedad Abastos | 11 |
+| De ellas, de una persona (las otras son de un dispositivo o de un puesto compartido) | alrededor de 9 |
+| De ellas, que deben cambiar su contraseña al entrar | 5 |
+| Fichas de personal de la sucursal sin acceso al sistema | 62 |
+| Personas asignadas al último folio de Yurécuaro, como referencia | 30 contadores y 5 supervisores |
+
+**No alcanza con la gente que hoy tiene cuenta en la sucursal.** Yurécuaro, con la mitad del libro, asignó a 35
+personas. Aquí hay unas 9 cuentas personales. O se dan de alta cuentas para el personal de la sucursal, o cuentan
+personas de otras sucursales con su propia cuenta. Las dos cosas llevan tiempo y se hacen **antes** del simulacro:
+el simulacro pide que cada persona entre con su cuenta y llegue a su pantalla.
+
+⛔ Regla del método: **una persona, una cuenta**. Con una cuenta compartida, «nadie recuenta lo suyo» y «la
+muestra es de cada contador» dejan de significar algo: la base no puede distinguir a dos personas que entran igual.
+
+**Los permisos**
+
+| Para | Qué pide el sistema | Quién lo tiene hoy |
+|---|---|---|
+| Contar | Estar asignado al folio como contador. No pide permiso de puesto | Nadie: se asigna al abrir el folio |
+| Recontar | Estar asignado al folio como recontador. No pide permiso de puesto | Nadie: se asigna al abrir el folio |
+| Abrir el folio y ver el panel del supervisor | El permiso de supervisar inventario | 5 puestos (15 cuentas, **ninguna de la sucursal**) y 8 personas a título personal (**una de la sucursal**) |
+| Armar el equipo | El permiso de asignar | Los mismos puestos, 3 personas a título personal y el encargado de tienda |
+| Tercer conteo | Estar asignado al folio como supervisor o recontador. No pide permiso de puesto | Nadie: se asigna al abrir el folio |
+| Autorizar el ajuste del saldo (después del 8) | El permiso de reconciliar | 4 de esos puestos y 3 personas a título personal |
+
+Dos consecuencias para el 8:
+
+- **El encargado de la sucursal puede armar el equipo pero no abrir el folio ni ver el panel.** Si va a supervisar,
+  le falta el permiso de supervisar. Es una decisión de Edgar (quién supervisa), y repartirlo es un cambio de
+  permisos en producción: se hace cuando esté la lista.
+- **Cinco personas van a tener que cambiar su contraseña la primera vez que entren.** Que sea en el simulacro, no
+  el 8 a la hora de empezar.
+
+La entrega del 13+13 **no creó ningún permiso nuevo**: usa los que ya existían. Lo que falta repartir es a
+personas, no una clave nueva.
+
+**La carga de recuento, estimada.** Es una proporción tomada de Yurécuaro y aplicada al libro de La Piedad. No es
+una medición: Yurécuaro se contó con el método anterior y con las fallas que documenta el anexo de fiabilidad.
+
+| | Yurécuaro (medido, 2,319 renglones) | La Piedad (estimado, 3,198 renglones de libro) |
+|---|---:|---:|
+| Recuentos dirigidos y sobrantes por verificar | 492 (21 %) | alrededor de 680 |
+| Productos por buscar | 468 (20 %) | alrededor de 650 |
+| Muestra | — | 13 renglones por contador, en la primera ronda |
+
+Cuántos recontadores hacen falta depende de cuánto tarda una persona en un recuento, y eso **no está medido**: el
+simulador mide al sistema (un par de segundos por recuento), no a la gente. Se mide en el simulacro, con reloj.
+
+**Capacitación de una página — borrador.** Para leerla en voz alta antes de empezar. Los nombres de los botones son
+los de la pantalla. **Sin validación visual:** se escribió leyendo el programa, no viendo un teléfono; el
+simulacro la corrige.
+
+> **Si cuentas** (pantalla «Contar»)
+>
+> 1. Entra con **tu** cuenta, en un teléfono que sólo usas tú hoy. No lo prestes y no cierres sesión hasta el final.
+> 2. Toca **«Pedir anaquel»**. Ve al anaquel que te tocó.
+> 3. Escanea la **etiqueta del nivel** donde vas a empezar. Cuenta ese nivel completo antes de pasar al siguiente.
+> 4. Escanea un producto y escribe **cuántas hay**. Si contaste en cajas o en paquetes, **elige esa unidad** donde
+>    dice «¿En qué contaste?». Nunca escribas cajas como si fueran piezas.
+> 5. Si la unidad en que contaste no aparece, usa **«Otra unidad»** y escribe su nombre. Ese producto lo va a
+>    recontar otra persona: es normal.
+> 6. Si el código no aparece, toca **«No aparece: anotar sin nombre»** y sigue. Tu supervisor le pone nombre después.
+> 7. Si te equivocaste, toca **«Deshacer»** en esa captura y vuelve a anotarla. No la «compenses» con otra.
+> 8. Un nivel sin nada: el teléfono te lo va a preguntar. Contesta **«Sí, está vacío»** sólo si lo viste vacío.
+> 9. Al terminar el anaquel, el teléfono tiene que decir que **no queda nada por subir**. Si no sube, no cambies de
+>    teléfono: avisa a tu supervisor.
+> 10. Cuenta lo que ves, no lo que crees que debería haber. Nadie te va a enseñar cuánto dice el sistema.
+>
+> **Si recuentas** (pantalla «Recontar»)
+>
+> 1. Entra con tu cuenta y toca **«Recontar»**. El teléfono te da una tarea a la vez.
+> 2. Lee qué te pide: contar un producto **en toda la sucursal**, contarlo **sólo en un nivel**, **buscarlo**, o
+>    **anotar todo lo que veas** en un anaquel.
+> 3. Escribe el número **en la unidad que dice la pantalla**. Si no hay nada, escribe 0.
+> 4. No preguntes cuánto contó la otra persona ni abras las pantallas de existencia. Tu número vale porque no viste
+>    el de nadie.
+> 5. Si no puedes hacer una tarea, suéltala para que la tome otro; no la dejes tomada.
+
+**Lo que NO se midió** (regla 11): si las personas que van a contar saben usar la pantalla; cuánto tarda una persona
+en contar un anaquel o en hacer un recuento; si las cuentas que deben cambiar contraseña pueden entrar; y la
+lista misma, que no existe todavía.
+
+### O8 · La vigilancia — tres listas de pistas, hechas y probadas en local
+
+**Qué es.** Un segundo script de sólo lectura, hermano del plan B, que cubre lo que §7 deja fuera de alcance el 8 y
+promete vigilar con un script: la **unidad equivocada** (caja o paquete contra pieza) y el **anaquel equivocado**
+(un anaquel contado con los productos de otro). Suma una tercera lista: los **niveles declarados vacíos, por
+persona**. Las tres son **pistas para mandar a alguien a mirar**; ninguna decide nada, ninguna escribe nada y
+ninguna entra al acta.
+
+**Para qué pregunta sirve cada lista:**
+
+| Lista | La pregunta | Cuándo sale un renglón |
+|---|---|---|
+| `unidad` | ¿Qué productos tienen una diferencia contra Kepler que desaparece si se contó en una presentación y se guardó como otra? | Lo anotado no coincide con Kepler, y existe un par de presentaciones (la pieza, las que el folio vio y la escalera de Kepler de esa sucursal) con el que lo anotado queda a 10 % o menos de la diferencia original y a 15 % o menos de Kepler. Dice en qué presentación se habría contado, como cuál se guardó y cuánto sería |
+| `repiten` | ¿Qué pares de anaqueles tienen casi los mismos productos? | Comparten 5 productos o más, y esos son la mitad o más del anaquel más chico. Dice quién contó cada uno |
+| `vacios` | ¿Quién declara vacíos muchos de los niveles que trabaja? | Una fila por persona. Se **señala** a quien declaró vacíos 3 niveles o más que son el 30 % o más de los que trabajó. Cuenta aparte los niveles declarados vacíos donde esa misma persona sí anotó algo |
+
+**Cómo se usa** (desde la raíz del repositorio; lee la base del `.env`, en una transacción de sólo lectura con
+tiempo límite):
+
+```text
+node database/scripts/icr/vigilancia-13-13.js <FOLIO>                    el resumen: cuántos hay en cada lista
+node database/scripts/icr/vigilancia-13-13.js <FOLIO> unidad             la lista de unidad (también: repiten, vacios)
+node database/scripts/icr/vigilancia-13-13.js <FOLIO> repiten --csv      la misma lista, para abrir en hoja de cálculo
+node database/scripts/icr/vigilancia-13-13.js <FOLIO> unidad --vuelta 2  sobre los recuentos (por omisión, el primer conteo)
+```
+
+⛔ **Estas hojas no son ciegas.** La de unidad trae lo anotado y Kepler: es para el capitán y el supervisor, y lo
+dice en su primera línea. **No se le da a quien cuenta ni a quien recuenta.** Lo que señalan se resuelve yendo al
+anaquel, o esperando al recuento que el método ya manda; no se corrige ninguna cantidad desde la hoja.
+
+**Aceptación: sobre las capturas de Yurécuaro da lo que ya se conocía** (folio `INV-2026-00023`, leído de
+producción en sólo lectura):
+
+| Lista | Primer conteo | Segundo conteo | El hecho conocido |
+|---|---|---|---|
+| `repiten` | 0 pares entre 49 anaqueles | 2 pares entre 48 | **TA13 repite a TA01 al 98 %**: es el anaquel equivocado que se encontró a mano en ese inventario (G9). El control está en el primer conteo: ningún par |
+| `unidad` | 14 productos de 1,609 | 16 de 1,502 | El primero de la lista es el **producto que se guardó como 19 cajas de 192 habiendo contado 19 paquetes de 6**: anotado 3,650, Kepler 125, sería 114 |
+| `vacios` | 35 niveles, 13 personas, 3 señaladas | 50 niveles, 15 personas, 4 señaladas | 35 + 50 = 85, que es el total de niveles declarados vacíos en ese folio. De esta lista **no había un hecho conocido** contra qué compararla: sólo cuadra su suma |
+
+**Hallazgos:**
+
+| # | Qué se halló | Qué se hizo |
+|---|---|---|
+| V-1 | **La primera versión de `unidad` no veía el caso conocido.** Pedía que la hipótesis coincidiera con Kepler dentro de la tolerancia del método (2 % o una pieza) y sólo conocía las presentaciones que el folio había visto. El caso conocido falla las dos: lo real eran unas 114 piezas contra un Kepler de 125 (9 % de diferencia), y el paquete de 6 nunca se tecleó en ese folio: está en la escalera de Kepler | Se cambió el criterio (que la hipótesis borre casi toda la diferencia y quede cerca de Kepler) y se lee la escalera de la sucursal del folio. Rojo a verde: el caso pasó de no salir a encabezar la lista. Queda como prueba con su control: sin la presentación de 6, no sale |
+| V-2 | **Un segundo par que no se conocía: TA07 y TB07 comparten el 95 % en el segundo conteo.** Mismo número de anaquel en dos pasillos | **No se investigó**: el folio está cancelado. Se anota porque es justo el error que la lista busca, y porque dice que el caso de G9 no fue el único |
+| V-3 | Con cantidades chicas la tolerancia mínima de una pieza hacía pasar cualquier hipótesis (3 contra 1 «cuadraba» con una unidad de 2) | El límite del 10 % de la diferencia lo frena. Prueba con el caso y su vecino que sí debe salir |
+
+**Cómo se probó:**
+
+- **Sin base** (`trece-mas-trece/vigilancia.spec.ts`), 18 pruebas: los dos casos conocidos con su forma real, y por
+  cada regla el caso que no debe salir y el umbral torcido que lo hace salir; el armado completo desde capturas
+  (usa la cantidad convertida y no la tecleada, respeta «deshacer», lee la escalera, declara lo que no puede ver).
+- **Mutaciones:** se torcieron 21 reglas del script, una por una, y las pruebas se pusieron rojas en las **21**.
+  Las pruebas pasaron en verde a la primera, así que la confianza sale de aquí y de Yurécuaro. Antes de mutar, al
+  revisar las pruebas contra la lista de mutaciones, se endurecieron cinco casos que no habrían visto la suya (lo
+  que ya coincide, Kepler en cero, la mejor de dos hipótesis, el mínimo de productos en común y la captura
+  deshecha); eso se vio por análisis, no se midió con la versión floja.
+- **Con base real:** las dos corridas sobre el folio de Yurécuaro de arriba. **No hay prueba con base en el CI**
+  para este script: su lectura sólo se ejerció contra producción, en sólo lectura.
+
+**Lo que NO se hizo, o no se midió** (regla 11):
+
+- De los cinco scripts de vigilancia que pide O8 quedan **dos sin construir**: **rechazos** y **«0 por subir»**. El
+  de **exactitud** tampoco se construyó. «0 por subir» vive en cada teléfono y no en la base: desde un script no se
+  puede ver.
+- Los umbrales (10 %, 15 %, 5 productos, 50 %, 3 niveles, 30 %) se calibraron con **un solo folio**, el de
+  Yurécuaro. En La Piedad pueden dar de más o de menos; están arriba del script y se cambian en un lugar.
+- `unidad` **no ve** el error cuando Kepler también está mal por mucho, cuando el producto sólo tiene la pieza
+  como presentación conocida (57 de 1,609 en Yurécuaro) ni en las capturas sin equivalencia (11). Lo dice en su
+  bloque «DECLARADO».
+- La escalera que usa es la **capturada** en Kepler, sin el testigo de costo que el servicio exige para convertir.
+  Aquí sólo propone una hipótesis; no convierte nada.
+- `repiten` **no distingue** el anaquel equivocado de dos anaqueles que de verdad tienen el mismo surtido. Por eso
+  manda a mirar y no acusa. En el primer conteo de Yurécuaro no hubo ningún par, así que ahí no es ruido; en La
+  Piedad no se sabe.
+- De las 14 y 16 pistas de `unidad` sólo se confirmó la primera. Las demás **no se revisaron una por una**: no se
+  sabe cuántas son errores de unidad y cuántas coincidencia.
+- No se corrió sobre un folio del método 13+13 (no existe ninguno todavía): Yurécuaro es de dos vueltas. El script
+  lee las mismas tablas en los dos métodos.
 
 ---
 
@@ -1879,3 +2127,7 @@ El acta se firma sólo con sus cinco condiciones cumplidas y medidas. Si alguna 
 | 2026-12-06 | O9 y O13, en borrador: la tabla pieza por pieza (evidencia, lo no medido, plan B y propuesta de cada paso) y el protocolo del día en una página. Las dos esperan a Edgar: la tabla, su firma; el protocolo, su revisión y los nombres | Claude |
 | 2026-12-06 | O10, primera mitad: el código del 13+13 está en `main` (commit `73bc1a562`). La compuerta local frenó el primer intento por un tipo de retorno faltante en `setAssignments`; se corrigió y entró. El CI lo selló (`ci-green`): compilación y escaneo de secretos en verde, y el job nuevo «Inventario contra Postgres real» corrió por primera vez en el CI y pasó. **No verdes:** «Caja General · base real», que ya venía roja en los cinco commits anteriores de `main`; y «Lint & test», por dos errores de lint de este commit en scripts de análisis (corregidos en el commit siguiente). En ese mismo job el paso de pruebas se canceló por tiempo a los 20 minutos: 12 proyectos pasaron (entre ellos `commercial` y `api`), `whatsapp` falló por tiempo de espera en tres suites que este commit no toca (no se midió si ya fallaba antes) y las pruebas de `view` no terminaron: **NO MEDIDO en el CI**. **Falta:** aplicar la migración `20261204163437` en producción, soltar, repartir los permisos y leer `/api/health`. Producción sigue en el commit anterior. ⚠️ Mientras la migración esté pendiente, cualquier «soltar» deja el despliegue detenido | Claude, autorizado por Edgar («te autorizo») |
 | 2026-12-06 | O10, segunda mitad: **el 13+13 está en producción.** La migración `20261204163437` se aplicó sola (lote 1366) y se verificó en sólo lectura: columnas y tabla nueva en su lugar, ningún CHECK sin validar, permisos iguales a los de la tabla hermana, los 20 folios existentes como `dos_vueltas`. Antes de soltar se corrió en el CI la prueba de arranque del API y del worker sobre el mismo commit (el cambio agrega servicios y controladores, y eso sólo falla al arrancar): verde. Soltado; `/api/health` sirve `a241da631` y una ruta nueva del método contesta 401 donde una inventada contesta 404. **Lo que esto NO dice:** nadie ha abierto un folio 13+13 en producción ni ha visto las pantallas en un teléfono (O14), y los permisos no se han repartido (O12): hasta entonces el módulo no está entregado. El despliegue sacó también `[LE.E1]` y `[LE.E2]`, de otra sesión, que ya estaban sellados | Claude, autorizado por Edgar («te autorizo», dos veces: empujar, y después migrar y soltar) |
+| 2026-12-06 | O11, la mitad que vive en la base, medida en producción en sólo lectura: el croquis de La Piedad Abastos existe (317 niveles en 66 anaqueles) y la bodega entera es un solo nivel; ocho rarezas de numeración que el encargado confirma frente al anaquel; el libro de Kepler es casi el doble que el de Yurécuaro, con 361 negativos. Lo físico (carteles, wifi, teléfonos, lectores) **no se midió**: lo firma el encargado | Claude, pedido por Edgar («sigue») |
+| 2026-12-06 | O12, lo que se ve desde el sistema, y la capacitación de una página en borrador: con las cuentas que hoy tiene la sucursal no alcanza para un equipo como el de Yurécuaro; contar y recontar se dan por asignación al folio; abrir el folio pide un permiso que ningún puesto de la sucursal trae. Carga estimada: unos 680 recuentos y 650 búsquedas. Espera a Edgar: la lista de personas, las cuentas que faltan y quién abre el folio | Claude |
+| 2026-12-06 | O8, la vigilancia: un script de sólo lectura con tres listas de pistas (unidad equivocada, anaqueles que repiten a otro, niveles vacíos por persona). Sobre el folio de Yurécuaro encuentra los dos hechos conocidos (el anaquel equivocado, al 98 %, y el producto de 19 paquetes guardados como cajas); la primera versión no veía el segundo y se corrigió. Halló además un segundo par de anaqueles al 95 % que no se conocía. 18 pruebas y 21 de 21 mutaciones en rojo. La tabla O9 y el protocolo O13 se actualizaron: ya no dicen que no hay guiones. Siguen sin construir rechazos, «0 por subir» y exactitud | Claude |
+| 2026-12-06 | Con el arreglo del motor de O8 puesto se volvieron a correr, en local contra la base de prueba, el catálogo completo y el piso tamaño La Piedad. Catálogo: 384 escenarios, todos pasan o tienen su defecto declarado; las 3 pruebas rojas son las de la deuda ya declarada (O7-1 y O7-2, esperan D-O7-1); la repetición de Yurécuaro de tamaño real no se corrió (pide `SIM13_Y=1`). K5 (60 anaqueles, 2,500 productos, 12 contadores): 48 de 48 pruebas en verde. Las pruebas de pantallas del teléfono que el CI no alcanzó a medir (su paso se corta a los 20 minutos) se corrieron en local: 16 de 16 archivos, 463 pruebas en verde | Claude |
