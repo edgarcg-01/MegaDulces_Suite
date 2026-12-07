@@ -3514,7 +3514,8 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
   // [CSU.42] Anexo TF: la pestaña «Tickets sin factura» y su conversión a factura no fiscal (UD1201, ADR-129).
   'tickets-sin-factura': {
     title: 'Tickets sin factura',
-    intro: 'Todo ticket de contado debe terminar en una factura. Aquí se ven, por día, los tickets de más de 3 días que ninguna factura viva cubre (lo mismo que Kepler ofrece en «Docto previo» de Alta de factura directa), y se pueden convertir en factura no fiscal sin capturarlos uno por uno.',
+    // [CSU.45] Desde el 2026-12-07 se ven también los del día en curso: el límite es el corte cerrado, no 3 días.
+    intro: 'Todo ticket de contado debe terminar en una factura. Aquí se ven, por día —el de hoy incluido—, los tickets que ninguna factura viva cubre (lo mismo que Kepler ofrece en «Docto previo» de Alta de factura directa), y se pueden convertir en factura no fiscal sin capturarlos uno por uno en cuanto su corte de caja está cerrado.',
     groups: [
       {
         heading: 'Qué es cada ticket',
@@ -3523,7 +3524,9 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'Ya facturado', def: 'Una factura viva ya lo cubre. Kepler puede seguir mostrándole saldo y estado abierto: es un saldo que no es real, y facturarlo otra vez lo facturaría dos veces. No se toca.' },
           { term: 'No cuadra', def: 'Sus renglones no suman su total, o Kepler dice que un renglón ya se facturó y ninguna factura lo cubre. Se revisa en Kepler, a mano.' },
           { term: 'Sin costo estándar', def: 'Se podría convertir, pero un producto no tiene costo estándar en la ficha de la sucursal en Kepler (o la sucursal no tiene su ficha). La factura no fiscal lleva el costo de cada producto, y la Suite no escribe uno inventado. El ticket dice qué producto es; se convierte en cuanto la ficha tenga su costo.' },
-          { term: 'Espera su global', def: 'Tickets de los últimos 3 días: la factura global del día todavía puede salir (en 2026 siempre salió a más tardar 2 días después).' },
+          { term: 'Corte por confirmar', def: 'Su corte de caja todavía no está cerrado en Kepler (lo normal en los tickets del día), o no se identificó uno solo. Se convierte en cuanto el corte cierra.' },
+          { term: 'Del día en curso', def: 'Se pueden convertir en cuanto su corte cierra, sin esperar la factura global del día. Lo que se convierte ya no entra a esa global: Kepler no ofrece en «Docto previo» un ticket que una factura viva ya cubre.' },
+          { term: 'Fecha posterior a hoy', def: 'Kepler le puso al ticket una fecha que todavía no llega. No se convierte: se revisa en Kepler.' },
         ],
       },
       {
