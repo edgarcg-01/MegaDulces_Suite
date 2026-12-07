@@ -394,7 +394,8 @@ test('modo conteo · 4. dos productos con el mismo código: ¿pregunta cuál, co
   await escanear(page, COMPARTIDO);
   await page.waitForTimeout(2_500);
   const conSenal = {
-    producto_mostrado: await page.locator('.ic-prod-name').innerText().catch(() => null),
+    // [EA.1.8] Con el arreglo no hay producto reconocido: la lectura no puede esperar sin tope.
+    producto_mostrado: await page.locator('.ic-prod-name').innerText({ timeout: 2_000 }).catch(() => null),
     pregunta_cual: await page.getByText(/Tenedor desechable|Cuchara desechable/).count(),
     pidio_al_servidor: e.todas.slice(antes).map((x) => `${x.m} ${x.p}`),
   };
