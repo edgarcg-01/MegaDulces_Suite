@@ -11,6 +11,13 @@ description: Sistema de diseño "Mercado" de Mega Dulces. OBLIGATORIO antes de c
 > reglas de acá. `DESIGN.md` y esta skill son **cómo se cumple ese estándar con el sistema
 > «Mercado»**; si se contradicen, gana el estándar.
 
+> ⛔⛔ **Antes que cualquier otra cosa de esta skill: [`docs/REGLAS_DE_INTERFAZ.md`](../../../docs/REGLAS_DE_INTERFAZ.md)**
+> (la hoja corta, 22 reglas, menos de 6 KB) y, al escribir cualquier texto que vea el usuario,
+> [`docs/VOCABULARIO_DE_PANTALLA.md`](../../../docs/VOCABULARIO_DE_PANTALLA.md). Léelas enteras: son lo
+> que más retrabajo ha costado. Lo de abajo es el detalle; si algo de abajo choca con la hoja, gana la
+> hoja, y si la hoja choca con el estándar, gana el estándar. *Por qué existe: la guía completa no cabe
+> en lo que se lee de una vez y se cumplía a medias ([investigación EA, 2026-12-07](../../../docs/IMPLEMENTACION/FASES/FASE_EA_ANEXO_QUE_NOS_FALTA_PARA_GENERAR_BUENAS_INTERFACES_2026-12-07.md)).*
+
 `DESIGN.md` (raíz del repo) es la fuente operativa y es **binding**. Esta skill no lo reemplaza: lo
 vuelve ejecutable. Dice **qué medir antes de opinar, en qué orden revisar, y qué comando lo prueba**.
 
