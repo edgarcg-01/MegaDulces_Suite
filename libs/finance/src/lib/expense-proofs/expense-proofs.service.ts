@@ -86,7 +86,7 @@ import { FILTRO_HISTORIAL_VACIO, type FiltroHistorial } from '@megadulces/contra
 import { ESTADOS_ABIERTOS, TOPE_ABIERTOS, unirAbiertosYCerrados } from './mis-gastos-abiertos';
 import { debeComprobante, soloCotizacion as esSoloCotizacion } from './debe-comprobante';
 import { agruparGastosPorSolicitud, datosKeplerDeLaFila } from './mis-gastos-kepler';
-import { esDuenoDelVale, puedeVerCualquierExpediente, MENSAJE_EXPEDIENTE_AJENO, MENSAJE_PROPIO_VALE, type IdentidadQueDecide, type QuienAbreExpediente } from '@megadulces/contracts';
+import { esDuenoDelVale, puedeVerCualquierExpediente, MENSAJE_EXPEDIENTE_AJENO, MENSAJE_PROPIO_VALE, type DuenosDelVale, type IdentidadQueDecide, type QuienAbreExpediente } from '@megadulces/contracts';
 // `[PGP.79]` Firmar autoriza la solicitud en Kepler (kdm1.c43 N→A). Apagado por default.
 import { KeplerAutorizacionGastoAdapter } from './autorizacion-kepler/kepler-autorizacion-gasto.adapter';
 import type { ResultadoAutorizacionKepler } from './autorizacion-kepler/autorizacion-kepler';
@@ -2157,10 +2157,7 @@ export class ExpenseProofsService {
        * después de quién es. Al revés, un id inexistente y uno ajeno darían la misma
        * respuesta y no habría forma de distinguir «no está» de «no te toca».
        */
-      if (quien && !puedeVerCualquierExpediente(quien, isPlatformAdminRole)) {
-        const yo = await this.identidadConNombre(trx, quien);
-        if (!esDuenoDelVale(r, yo)) throw new ForbiddenException(MENSAJE_EXPEDIENTE_AJENO);
-      }
+      if (quien) await this.autorizarLecturaExpediente(trx, r, quien);
       const files = typeof r.files === 'string' ? JSON.parse(r.files || '[]') : (r.files || []);
       // `[GX.39]` La etapa de ejercicio + el documento que Kepler genera al aplicar el gasto.
       const [conEtapa] = this.conEtapa([r], await this.keplerPorFolio(trx, [r]));
@@ -2186,6 +2183,33 @@ export class ExpenseProofsService {
         storage_ok: this.storage.isConfigured(),
       };
     });
+  }
+
+  async evidenciaPdf(id: string, archivo: string, quien: QuienAbreExpediente) {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const carpeta = `finance/${tenantId}/expense-proofs/`;
+    const llave = await this.tk.run(async (trx) => {
+      const vale = await trx<DuenosDelVale & { id: string; files: unknown }>('finance.expense_proofs')
+        .where({ id }).first('created_by', 'evidencia_por', 'files');
+      if (!vale) throw new NotFoundException('solicitud de reembolso no encontrada');
+      await this.autorizarLecturaExpediente(trx, vale, quien);
+      if (typeof archivo !== 'string' || !archivo.startsWith(carpeta)
+          || !/^[\w-]+\.[a-z0-9]+$/i.test(archivo.slice(carpeta.length))
+          || !archivosDe(vale.files).some((f) => f && (f.public_id || f.url) === archivo
+            && (f.kind === 'pdf' || /\.pdf$/i.test(archivo)))) {
+        throw new NotFoundException('PDF no encontrado en este vale');
+      }
+      return archivo;
+    });
+    const pdf = await this.storage.readStream(llave);
+    if (!pdf) throw new NotFoundException('PDF no disponible');
+    return pdf;
+  }
+
+  private async autorizarLecturaExpediente(trx: Knex.Transaction, vale: DuenosDelVale, quien: QuienAbreExpediente): Promise<void> {
+    if (puedeVerCualquierExpediente(quien, isPlatformAdminRole)) return;
+    const yo = await this.identidadConNombre(trx, quien);
+    if (!esDuenoDelVale(vale, yo)) throw new ForbiddenException(MENSAJE_EXPEDIENTE_AJENO);
   }
 
   /**

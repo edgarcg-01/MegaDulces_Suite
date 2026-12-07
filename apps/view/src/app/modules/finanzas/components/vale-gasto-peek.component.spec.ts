@@ -7,6 +7,7 @@ import { ComprobacionesService, type ValeGasto } from '../comprobaciones.service
 import { of } from 'rxjs';
 import { provideRouter } from '@angular/router';
 import type { ComprobacionEnLaCola } from '@megadulces/contracts';
+import { EvidenciaPdfService } from './evidencia-pdf.service';
 
 /**
  * `[GX.27]` Candado del **visor del vale**, el panel que comparten Aprobación y el Historial.
@@ -534,6 +535,31 @@ describe('ValeGastoPeekComponent', () => {
    * (pedido del usuario, 2026-11-06).
    */
   describe('[GX.99] la evidencia en el panel', () => {
+    it('en táctil abre el PDF privado en el visor del vale con un toque', () => {
+      // jsdom no implementa matchMedia ni el lienzo. La carga real se verifica en Chromium.
+      const matchMedia = vi.fn((query: string) => ({ matches: query === '(pointer: coarse)' }));
+      vi.stubGlobal('matchMedia', matchMedia);
+      const abrirAparte = vi.spyOn(window, 'open');
+      const abrirPdf = vi.fn(() => ({ archivo: new Promise(() => {}), documento: new Promise(() => {}), cerrar() {} }));
+      TestBed.overrideProvider(EvidenciaPdfService, { useValue: { abrir: abrirPdf } });
+      try {
+        const llave = 'finance/tenant/expense-proofs/prueba.pdf';
+        montar(V({ files: [{ role: 'comprobante_1', kind: 'pdf', public_id: llave, url: 'https://ejemplo/f.pdf' }] }));
+        const boton = fix.nativeElement.querySelector('button.vp-mini') as HTMLButtonElement;
+        expect(boton.querySelector('iframe')).toBeNull();
+        boton.click();
+        fix.detectChanges();
+        expect(c.visorAbierto()).toBe(true);
+        expect(abrirPdf).toHaveBeenCalledWith(expect.objectContaining({
+          urlApi: `/api/finance/expenses/proofs/v1/evidencia-pdf?archivo=${encodeURIComponent(llave)}`,
+        }));
+        expect(abrirAparte).not.toHaveBeenCalled();
+      } finally {
+        abrirAparte.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('cada archivo es un botón que abre el visor grande en ESE archivo', () => {
       montar(V({ files: [
         { role: 'comprobante_1', url: 'https://ejemplo/1.jpg', kind: 'image' },
