@@ -13,7 +13,9 @@
  * los acentos — `abrí` casaba dentro de `abría`.
  *
  * Uso:
- *   node scripts/check-voseo.js                 → reporta y sale 1 si hay voseo
+ *   node scripts/check-voseo.js                 → sale 1 si un archivo tiene MÁS voseo que su deuda
+ *   node scripts/check-voseo.js --todo          → lista cada uso (lo que hacía antes por omisión)
+ *   node scripts/check-voseo.js --sellar-deuda  → re-sella la línea base (check-voseo.deuda.json)
  *   node scripts/check-voseo.js --aplicar       → reescribe los casos seguros
  *   node scripts/check-voseo.js --ambiguos      → lista los -ir (elegí/abrí/…)
  *   node scripts/check-voseo.js --self          → prueba negativa de la compuerta
@@ -36,6 +38,15 @@ const AMBITOS = [
 
 const EXCLUIR_DIR = new Set(['node_modules', 'dist', '.angular', 'coverage', '.nx']);
 const EXT = new Set(['.ts', '.html']);
+const DEUDA_FILE = path.join(__dirname, 'check-voseo.deuda.json');
+
+/**
+ * `[EA.2.3]` Un `.spec.ts` no es pantalla: sus cadenas son datos de prueba. Medido el 2026-12-07,
+ * 3 de los 59 usos estaban en specs (`cash-ledger.grupos-real.spec.ts`, `presentaciones.it.spec.ts`,
+ * `inventory-offline.service.spec.ts`). Si un spec afirma un texto de pantalla, el texto se arregla
+ * en el componente y el spec lo sigue.
+ */
+const esDePantalla = (nombre) => EXT.has(path.extname(nombre)) && !nombre.endsWith('.spec.ts');
 
 function listarArchivos(dir, acc) {
   let entradas;
@@ -48,7 +59,7 @@ function listarArchivos(dir, acc) {
     if (e.isDirectory()) {
       if (EXCLUIR_DIR.has(e.name)) continue;
       listarArchivos(path.join(dir, e.name), acc);
-    } else if (EXT.has(path.extname(e.name))) {
+    } else if (esDePantalla(e.name)) {
       acc.push(path.join(dir, e.name));
     }
   }
@@ -264,6 +275,13 @@ function escanear(abs, src) {
   );
 }
 
+/** Los archivos con más usos que su deuda. Un archivo sin deuda tiene deuda cero. */
+function excedentes(conteo, deuda) {
+  return Object.entries(conteo)
+    .filter(([rel, n]) => n > (deuda[rel] || 0))
+    .map(([rel, n]) => ({ rel, n, base: deuda[rel] || 0 }));
+}
+
 function aplicar(src, hallazgos) {
   let salida = src;
   // de atrás hacia adelante: así los offsets anteriores siguen siendo válidos
@@ -278,6 +296,8 @@ function main() {
   const args = process.argv.slice(2);
   const modoAplicar = args.includes('--aplicar');
   const soloAmbiguos = args.includes('--ambiguos');
+  const modoTodo = args.includes('--todo') || modoAplicar || soloAmbiguos;
+  const sellar = args.includes('--sellar-deuda');
   const verSelf = args.includes('--self');
 
   if (verSelf) return self();
@@ -298,11 +318,22 @@ function main() {
         .filter((f) => f.hallazgos.length)
     : todos;
 
+  const relDe = (abs) => path.relative(RAIZ, abs).replace(/\\/g, '/');
+  const conteo = Object.fromEntries(todos.map((f) => [relDe(f.abs), f.hallazgos.length]));
+
+  if (sellar) {
+    fs.writeFileSync(DEUDA_FILE, JSON.stringify(Object.fromEntries(Object.entries(conteo).sort()), null, 2) + '\n');
+    const tot = Object.values(conteo).reduce((a, b) => a + b, 0);
+    console.log(`check:voseo — deuda sellada: ${tot} uso(s) en ${Object.keys(conteo).length} archivo(s).`);
+    return;
+  }
+
   let total = 0;
   for (const f of filtrados) {
-    const rel = path.relative(RAIZ, f.abs).replace(/\\/g, '/');
+    const rel = relDe(f.abs);
     for (const h of f.hallazgos) {
       total++;
+      if (!modoTodo) continue;
       console.log(`${rel}:${h.linea}  ${h.palabra} → ${h.sugerencia}`);
       console.log(`    ${h.contexto}`);
     }
@@ -323,11 +354,19 @@ function main() {
     return;
   }
 
-  if (total === 0) {
-    console.log('check:voseo — sin voseo en texto de interfaz.');
+  // `[EA.2.3]` El trinquete: frena el archivo con MÁS usos que su deuda; lo de antes queda declarado.
+  const deuda = fs.existsSync(DEUDA_FILE) ? JSON.parse(fs.readFileSync(DEUDA_FILE, 'utf8')) : {};
+  const nuevos = excedentes(conteo, deuda);
+  if (nuevos.length === 0) {
+    console.log(`check:voseo — sin voseo NUEVO en texto de interfaz (${total} en deuda declarada).`);
     process.exit(0);
   }
-  console.log(`\n✗ check:voseo — ${total} usos de voseo en texto de interfaz.`);
+  for (const { rel, n, base } of nuevos) {
+    const f = todos.find((x) => relDe(x.abs) === rel);
+    console.log(`${rel}  ${n} uso(s) contra ${base} en deuda:`);
+    for (const h of f.hallazgos) console.log(`  ${rel}:${h.linea}  ${h.palabra} → ${h.sugerencia}`);
+  }
+  console.log(`\n✗ check:voseo — voseo NUEVO en texto de interfaz (${nuevos.length} archivo(s)).`);
   console.log('  La interfaz le habla de TÚ (es-MX). Corré: node scripts/check-voseo.js --aplicar');
   console.log('  Si la forma es 1ª persona legítima ("recibí tu archivo"), agregala a');
   console.log('  EXCEPCIONES en scripts/voseo-map.js, con el motivo escrito.');
@@ -454,6 +493,22 @@ function self() {
     if (!ok) fallos++;
   }
   // El rojo también se prueba: un archivo con voseo tiene que producir hallazgos.
+  // `[EA.2.3]` Un spec no es pantalla, y el trinquete frena sólo lo que crece.
+  const specOk = !esDePantalla('x.component.spec.ts') && !esDePantalla('y.it.spec.ts')
+    && esDePantalla('x.component.ts') && esDePantalla('x.html');
+  console.log(`${specOk ? '✓' : '✗'} un .spec.ts no es pantalla; un .ts y un .html sí`);
+  if (!specOk) fallos++;
+  const tr = [
+    [{ a: 2 }, { a: 2 }, 0, 'igual a la deuda → pasa'],
+    [{ a: 3 }, { a: 2 }, 1, 'uno más que la deuda → frena'],
+    [{ a: 1 }, { a: 2 }, 0, 'menos que la deuda → pasa'],
+    [{ b: 1 }, {}, 1, 'archivo sin deuda con voseo → frena'],
+  ];
+  for (const [conteo, deuda, n, nombre] of tr) {
+    const ok = excedentes(conteo, deuda).length === n;
+    console.log(`${ok ? '✓' : '✗'} trinquete: ${nombre}`);
+    if (!ok) fallos++;
+  }
   const rojo = escanear('x.ts', `const m = 'Tenés que elegir';`).length > 0;
   console.log(`${rojo ? '✓' : '✗'} la compuerta se pone roja cuando hay voseo`);
   if (!rojo) fallos++;
@@ -465,6 +520,6 @@ function self() {
   console.log('\n✓ check:voseo --self: la compuerta ve el texto y NO los comentarios.');
 }
 
-module.exports = { escanear, tramosTexto, aplicar };
+module.exports = { escanear, tramosTexto, aplicar, excedentes, esDePantalla };
 
 if (require.main === module) main();
